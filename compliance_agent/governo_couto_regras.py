@@ -243,7 +243,7 @@ class Ctx:
         return self.W.execute("SELECT ug_emitente, credor, nome_credor, valor, dt, processo FROM ob "
                               "WHERE status='Contabilizado' AND dt BETWEEN ? AND ?", (d0, d1)).fetchall()
 
-    def refs_ob(self, doc, limite: int = 3, d0: str = G0, d1: str | None = None) -> list[str]:
+    def refs_ob(self, doc, limite: int = 3, d0: str = G0, d1: str | None = None, ug: str | None = None) -> list[str]:
         """Prova primária: as maiores OB Contabilizadas do credor (CNPJ de 14 dígitos ou raiz de 8) desde P0, com nº,
         UG, data e valor — o leitor confere uma a uma no SIAFE. Índice montado uma vez, sob demanda."""
         if not hasattr(self, "_idx_ob"):
@@ -258,7 +258,9 @@ class Ctx:
         d = dig(doc)
         # só OB DENTRO da janela da regra — prova fora dela não prova o caso
         fim = d1 or self.GFIM
-        todas = sorted((x for x in self._idx_ob.get(d, ()) if d0 <= x[3] <= fim), key=lambda x: -x[0])
+        # `ug`: prova no mesmo recorte do número do card (juiz 21/11/2026: D05 somava OB do CNPJ em outra UG)
+        todas = sorted((x for x in self._idx_ob.get(d, ()) if d0 <= x[3] <= fim
+                        and (ug is None or str(x[2]).zfill(6) == str(ug).zfill(6))), key=lambda x: -x[0])
         top, resto = todas[:limite], todas[limite:]
         out = [f"OB {num} · UG {ug} · {dt} · {brl(round(v, 2))} (SIAFE, Contabilizado)" for v, num, ug, dt in top]
         if resto:   # corte declarado (17/11/2026: o 🔴 D14 somava 5 OB e listava 3 sem dizer)
@@ -1585,7 +1587,7 @@ def anexar_provas(c: Ctx, res: dict) -> None:
             if rid == "D09":
                 p = c.refs_ob(x.get(campo), d0=P0, d1=P1)
             elif rid == "D05":      # prova dentro da janela declarada da regra (G0→G1), não até a última coleta
-                p = c.refs_ob(x.get(campo), d0=G0, d1=c.G1)
+                p = c.refs_ob(x.get(campo), d0=G0, d1=c.G1, ug=x.get("ug"))
             elif rid == "D14":      # prova só de OB DENTRO da vigência da sanção (antes: OB de meses anteriores)
                 p = c.refs_ob(x.get(campo), d0=max(G0, x.get("inicio") or G0), d1=x.get("fim") or None)
                 p += [f"contrato na vigência da sanção: {k}" for k in x.get("contratos_na_vigencia") or []]

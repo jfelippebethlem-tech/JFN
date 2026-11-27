@@ -247,6 +247,20 @@ def test_prova_de_ob_declara_o_que_ficou_fora_da_lista():
     assert GR.Ctx.refs_ob(c, NOVA, d0="2026-03-23", limite=5)[-1].startswith("OB ")      # nada cortado, nada declarado
 
 
+def test_prova_do_d05_so_soma_ob_da_ug_do_card():
+    """Juiz 21/11/2026 (SUB-05, D05 AGILE CORP × SEEDUC 180100): o card dizia R$ 142,1 mi pagos pela UG e a prova
+    fechava '282 OB, R$ 150,6 mi no total' — somava as OB do mesmo CNPJ em OUTRA UG (266500). Dois totais no
+    mesmo card; a prova do D05 tem de medir o mesmo recorte (UG) que o número do card."""
+    from types import SimpleNamespace
+    obs = [(100.0, f"2026OB0000{i}", "180100", f"2026-0{i}-10") for i in range(4, 9)]
+    obs += [(7.0, "2026OB00099", "266500", "2026-05-10")]
+    c = SimpleNamespace(_idx_ob={NOVA: obs}, GFIM="2026-12-31")
+    p = GR.Ctx.refs_ob(c, NOVA, d0="2026-03-23", ug="180100")
+    assert not any("266500" in x for x in p)
+    assert p[-1].endswith("5 OB, R$ 500,00 no total")
+    assert GR.Ctx.refs_ob(c, NOVA, d0="2026-03-23")[-1].endswith("6 OB, R$ 507,00 no total")   # sem ug: como antes
+
+
 # ───────────── juiz de qualidade 15/11/2026: D04 (SUB-02/03), D05 (SUB-03), D14 (SUB-02/03) ─────────────
 
 def _ctx_de(base, tmp_path):
