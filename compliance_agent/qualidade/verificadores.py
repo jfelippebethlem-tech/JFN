@@ -72,7 +72,8 @@ QUALIFICADORES = (r"ind[ií]cios?", r"sina(?:l|is)", r"suspeitas?", r"hip[oó]te
                   r"a verificar", r"a conferir", r"a apurar", r"risco", r"perfil", r"candidat[oa]s?", r"n[aã]o comprovad",
                   r"n[aã]o [eé]", r"sem prova", r"alegad", r"supost", r"potencia(?:l|is)", r"≠", r"nunca", r"score",
                   r"triagem", r"fator(?:es)?", r"apura[cç][aã]o", r"n[aã]o acusa", r"presun",
-                  r"sem concluir")  # 21/11/2026: «… sem concluir por fraude» é a ressalva, não a acusação
+                  r"sem concluir",  # 21/11/2026: «… sem concluir por fraude» é a ressalva, não a acusação
+                  r"(?:sem [\wÀ-ÿ]+|n[aã]o) confirmad")  # 27/11/2026: «sem fachada confirmada» nega, não acusa
 _RE_QUALIF = re.compile(r"(?i)(" + "|".join(QUALIFICADORES) + r")")
 _RE_CORTE = re.compile(r"(?<!\d)[.!?]+(?!\d)|[.!?]+(?=\s|$)|\n|\|")
 

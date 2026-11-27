@@ -35,6 +35,10 @@ def test_linguagem_acusatoria_e_acusada():
     assert not v.linguagem_acusatoria("Sanção não é prova de fraude; é sinal para priorizar a leitura")
     assert not v.linguagem_acusatoria("A regra D03 registra 21 de 100 estreantes, sem concluir por fraude")
     assert not v.linguagem_acusatoria("Laranjal Paulista assinou o convênio")      # palavra dentro de outra não conta
+    # 27/11/2026: negação explícita («sem X confirmada», «X não confirmada») é ressalva, não acusação
+    assert not v.linguagem_acusatoria("Administração estadual (conjunto de UGs); credores sem fachada confirmada")
+    assert not v.linguagem_acusatoria("Fachada não confirmada no cadastro")
+    assert v.linguagem_acusatoria("Fachada confirmada no cadastro")               # afirmação continua barrada
 
 
 def test_estado_fora_do_vocabulario_e_acusado():
