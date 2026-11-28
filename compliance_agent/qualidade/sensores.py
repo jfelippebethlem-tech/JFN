@@ -239,7 +239,10 @@ def sensor_manchetes_variacao(ctx: Ctx) -> list[dict]:
         mediu += 1
         serie = hist.setdefault(m["id"], [])
         anterior = serie[-1]["valores"] if serie else {}
-        for nome in sorted(set(anterior) | set(atual)):
+        # estado instantâneo do próprio sistema (ex.: motores rodando agora) oscila por natureza: guarda, não acusa.
+        # Só vale para esfera sistema — número de Estado (pago, alertas) nunca sai do CST-02 por esta marca.
+        instantanea = m.get("variacao") == "instantanea" and m.get("esfera") == "sistema"
+        for nome in ([] if instantanea else sorted(set(anterior) | set(atual))):
             for msg in v.variacao_brusca(anterior.get(nome), atual.get(nome)):
                 out.append(violacao("CST-02", "painel", f"{m['id']}:{nome}", f"manchete {m['id']} ({nome}) variou sem explicação",
                                     f"{msg} — leitura anterior em {serie[-1]['em']}",

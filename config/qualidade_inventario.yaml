@@ -137,6 +137,9 @@ manchetes:
     consome: ["dono (painel)"]
     detector: null
     campos: {contagem: resumo.rodando}
+    # 28/11/2026: resumo.rodando = motores rodando NESTE instante (systemd); oscila 0–6 por hora e caiu com a parada
+    # de obras de 24/11 — causa de 31 rodadas de CST-02 sem defeito. Estado instantâneo: histórico guardado, sem CST-02.
+    variacao: instantanea
     lista: motores
   - id: v63-ob
     superficie: "Início v63 — seção 02, número 'pago em OB · último dia no SIAFE'"

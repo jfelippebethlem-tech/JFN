@@ -85,6 +85,33 @@ def test_prova_variacao_brusca_entre_execucoes(tmp_path):
     assert len(serie) == 3
 
 
+def test_estado_instantaneo_do_sistema_nao_dispara_cst02(tmp_path):
+    """Caso real v63-run: `resumo.rodando` é quantos motores rodam AGORA (systemd) — oscilar 1→3 é a natureza do
+    número, não defeito. Declarado `variacao: instantanea` com esfera sistema, guarda histórico e não acusa."""
+    m = [{"id": "v63-x", "rota": "/api/v", "esfera": "sistema", "variacao": "instantanea",
+          "campos": {"contagem": "resumo.rodando"}}]
+    assert not sensores.sensor_manchetes_variacao(_ctx(tmp_path, {"/api/v": {"resumo": {"rodando": 1}}}, m))
+    assert not sensores.sensor_manchetes_variacao(_ctx(tmp_path, {"/api/v": {"resumo": {"rodando": 3}}}, m))
+    assert not sensores.sensor_manchetes_variacao(_ctx(tmp_path, {"/api/v": {"resumo": {"rodando": 0}}}, m))
+    assert len(json.loads((tmp_path / "data" / "qualidade_manchetes.json").read_text())["v63-x"]) == 3
+
+
+def test_instantanea_fora_do_sistema_continua_acusada(tmp_path):
+    """Controle negativo: a marca não silencia número de Estado (pago, alertas) — só esfera sistema."""
+    m = [{"id": "cki-p", "rota": "/api/p", "esfera": "estado", "variacao": "instantanea", "campos": {"valor": "total"}}]
+    sensores.sensor_manchetes_variacao(_ctx(tmp_path, {"/api/p": {"total": 100.0}}, m))
+    vio = sensores.sensor_manchetes_variacao(_ctx(tmp_path, {"/api/p": {"total": 10.0}}, m))
+    assert [x["regra"] for x in vio] == ["CST-02"]
+
+
+def test_inventario_v63_run_e_estado_instantaneo():
+    """O inventário real declara v63-run como estado instantâneo do sistema (causa da reincidência CST-02)."""
+    from pathlib import Path
+    inv = yaml.safe_load((Path(__file__).resolve().parents[1] / "config" / "qualidade_inventario.yaml").read_text(encoding="utf-8"))
+    run = next(m for m in inv["manchetes"] if m["id"] == "v63-run")
+    assert run["variacao"] == "instantanea" and run["esfera"] == "sistema"
+
+
 def test_leitura_repetida_nao_engorda_o_historico(tmp_path):
     for _ in range(3):
         sensores.sensor_manchetes_variacao(_ctx(tmp_path, {"/api/x": {"total": 5.0, "n": 1}}, M))
