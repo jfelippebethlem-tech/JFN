@@ -22,7 +22,7 @@ def _con():
 
 def test_so_fornecedor_privado_entra(tmp_path, monkeypatch):
     monkeypatch.setattr(S.ug_nomes, "subordinacao", lambda u, a: "FUNDACAO SAUDE")
-    d = S.gerar(_con(), tmp_path, sistema_fn=dict)
+    d = S.gerar(_con(), tmp_path)
     assert d["inicio"]["pago_fornecedores"]["valor"] == 1000.0                  # só a empresa privada
     assert d["inicio"]["fora_por_ser_ente_publico"]["valor"] == 17000.0         # fundo (nome) + consórcio (natureza 1xxx)
     assert [f["nome"] for f in d["orgao"]["fornecedores"]] == ["EMPRESA REAL LTDA"]
@@ -37,7 +37,7 @@ def test_repasse_a_municipio_casa_com_ibge_e_fora_do_rj_fica_listado(tmp_path, m
                 "'44.555.666/0001-81','Fundo Municipal De Saude De Duque De Caxias',500.0,2026)")
     con.execute("INSERT INTO ob_orcamentaria_siafe VALUES ('7','296100','01/11/2026','Contabilizado','','',"
                 "'55.666.777/0001-81','FUNDO MUN. DE SAUDE DE S. PEDRO DA ALDEIA',300.0,2026)")
-    t = S.gerar(con, tmp_path, sistema_fn=dict)["transferencias"]
+    t = S.gerar(con, tmp_path)["transferencias"]
     nomes = {m["nome_oficial"]: m["valor"] for m in t["por_municipio"]}
     assert nomes["Duque de Caxias"] == 500.0 and nomes["São Pedro da Aldeia"] == 300.0     # abreviação «S.» expandida
     assert "X" in t["municipios_sem_casar"]                                                  # o «fundo de X» não some
@@ -45,7 +45,7 @@ def test_repasse_a_municipio_casa_com_ibge_e_fora_do_rj_fica_listado(tmp_path, m
 
 def test_contagem_de_ob_da_base_e_do_ultimo_dia(tmp_path, monkeypatch):
     monkeypatch.setattr(S.ug_nomes, "subordinacao", lambda u, a: "FUNDACAO SAUDE")
-    i = S.gerar(_con(), tmp_path, sistema_fn=dict)["inicio"]
+    i = S.gerar(_con(), tmp_path)["inicio"]
     assert i["ob_pagas_na_base"]["valor"] == 5 and i["ob_no_ultimo_dia"]["valor"] == 1      # só a de 26/11
 
 
@@ -76,9 +76,22 @@ def test_espelho_que_falha_falha_a_rotina_sem_marca(tmp_path, monkeypatch):
     assert not (tmp_path / "data" / "site_dados_marca.json").exists()       # site velho nunca passa como «ok»
 
 
-def test_sistema_sem_pg_e_indisponivel_nunca_zero(monkeypatch):
-    from compliance_agent.fluxo import fila
-    def falha():
-        raise OSError("sem PG")
-    monkeypatch.setattr(fila, "conectar", falha)
-    assert S.sistema()["estado"] == "INDISPONIVEL"
+def _trilha_con(emp, anul, liq, pago):
+    con = _con()
+    con.execute("CREATE TABLE ne_siafe (numero, ug_emitente, exercicio, status, tipo_alt, valor)")
+    con.execute("CREATE TABLE nl_siafe (numero, ug_emitente, exercicio, status, tipo_alt, valor)")
+    con.executemany("INSERT INTO ne_siafe VALUES (?,?,?,?,?,?)", [
+        ("N1", "294200", 2026, "Contabilizado", "", emp), ("N2", "294200", 2026, "Contabilizado", "Anulação", anul),
+        ("N3", "294200", 2026, "Anulado", "", 999999.0)])                  # documento desfeito: não conta
+    con.execute("INSERT INTO nl_siafe VALUES ('L1','294200',2026,'Contabilizado','',?)", (liq,))
+    con.execute("UPDATE ob_orcamentaria_siafe SET valor = ? WHERE numero_ob = '1'", (pago,))
+    return con
+
+
+def test_trilha_liquida_de_anulacao_e_confere_a_ordem(tmp_path, monkeypatch):
+    monkeypatch.setattr(S.ug_nomes, "subordinacao", lambda u, a: "FUNDACAO SAUDE")
+    d = S.gerar(_trilha_con(50000.0, 1000.0, 40000.0, 1000.0), tmp_path)["dinheiro"]   # a UG já tem R$ 31 mil em OB
+    assert (d["empenhado"]["valor"], d["liquidado"]["valor"]) == (49000.0, 40000.0) and d["exercicio"] == 2026
+    assert d["pago"]["valor"] == 31000.0 and d["empenhado"]["estado"] == "VERIFICADO"
+    ruim = S.gerar(_trilha_con(500.0, 0.0, 3000.0, 1000.0), tmp_path)["dinheiro"]   # liquidado > empenhado
+    assert ruim["empenhado"]["estado"] == "INDISPONIVEL" and "violada" in ruim["nota"]

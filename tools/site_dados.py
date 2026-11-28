@@ -93,42 +93,42 @@ def transferencias(con, paga: str, publicos: set, ibge: list[dict]) -> dict:
     }
 
 
-FONTE_FLUXO = "Motor de fluxo do JFN (PostgreSQL, esquema fluxo)"
+# trilha da despesa (27/11/2026): empenhado e liquidado LÍQUIDOS (original + reforço − anulação − estorno, só
+# documento Contabilizado — o "Anulado"/"Excluído" é o próprio documento desfeito) e o PAGO pela OB (regra única).
+_LIQUIDO = ("round(sum(CASE WHEN tipo_alt IN ('Anulação','Estorno') THEN -valor ELSE valor END), 2) FROM {t} "
+            "WHERE ug_emitente = ? AND exercicio = ? AND status = 'Contabilizado'")
 
 
-def sistema(con_pg=None) -> dict:
-    """Números do MOTOR para a aba Sistema (27/11/2026): jobs concluídos e com falha em 24 h, fila do OCR, saúde
-    honesta (planejador.saude: o pior estado vence), máquinas vivas e estágios liberados. Sem PG = INDISPONÍVEL
-    (nunca zero)."""
-    if con_pg is None:
-        try:
-            from compliance_agent.fluxo import fila
-            con_pg = fila.conectar()
-        except (OSError, RuntimeError, ValueError, ImportError) as e:
-            return {"estado": "INDISPONIVEL", "motivo": f"PG do fluxo inacessível ({type(e).__name__})"}
-    from compliance_agent.fluxo import grafo as G
-    from compliance_agent.fluxo import planejador
-    g = G.carregar()
-    feitos, falhas = con_pg.execute(
-        "SELECT count(*) FILTER (WHERE estado = 'feito'), count(*) FILTER (WHERE estado IN ('quarentena', "
-        "'falhou_efeito')) FROM jobs WHERE concluido_em > now() - interval '24 hours'").fetchone()
-    fila_ocr = con_pg.execute("SELECT count(*) FROM jobs WHERE tipo = 'ocr' AND estado IN ('fila', 'reservado')"
-                              ).fetchone()[0]
-    nos = [n for (n,) in con_pg.execute("SELECT no FROM nos WHERE heartbeat_em > now() - interval '5 minutes' "
-                                        "ORDER BY no")]
-    lib = con_pg.execute("SELECT count(DISTINCT estagio) FROM liberacao").fetchone()[0]
-    sd = planejador.saude(con_pg, tuple(g.nos), g.grafo_planejador(), g.terminais(), g.dividas())
-    nomes = {"vm1": "VM-1", "vm2": "VM-2", "itcampo": "it-campo"}
-    return {"estado": "VERIFICADO", "fonte": FONTE_FLUXO,
-            "jobs_24h": _n(int(feitos), FONTE_FLUXO, "jobs concluídos com efeito conferido nas últimas 24 h"),
-            "falhas_24h": _n(int(falhas), FONTE_FLUXO, "quarentena ou efeito não conferido nas últimas 24 h"),
-            "fila_ocr": _n(int(fila_ocr), FONTE_FLUXO, "páginas escaneadas na fila do OCR (E5)"),
-            "saude": _n(sd.get("estado"), FONTE_FLUXO, "; ".join(sd.get("motivos") or [])[:300] or "sem motivo"),
-            "nos_vivos": _n([nomes.get(n, n) for n in nos], FONTE_FLUXO, "heartbeat nos últimos 5 min"),
-            "estagios_liberados": _n(int(lib), FONTE_FLUXO, "estágios E1–E18 liberados na religação")}
+def trilha(con, paga: str, ug: str) -> dict:
+    """Empenhado → liquidado → pago da UG no exercício MAIS RECENTE com empenho coletado (a coleta de NE/NL cobre poucas
+    UGs). Sem cobertura: INDISPONÍVEL (≠ 0). A ordem empenhado ≥ liquidado ≥ pago é conferida; violada, nada é
+    publicado como dado (vira INDISPONÍVEL com o motivo)."""
+    fonte_ne, fonte_nl = "SIAFE-Rio · Nota de Empenho", "SIAFE-Rio · Nota de Liquidação"
+    try:
+        ex = con.execute("SELECT max(exercicio) FROM ne_siafe WHERE ug_emitente = ?", (ug,)).fetchone()[0]
+    except sqlite3.OperationalError:               # tabela da coleta NE/NL ausente nesta base: INDISPONÍVEL
+        ex = None
+    if ex is None:
+        return {"empenhado": _n(None, fonte_ne, f"UG {ug}", "INDISPONIVEL"),
+                "liquidado": _n(None, fonte_nl, f"UG {ug}", "INDISPONIVEL"),
+                "nota": f"NE e NL da UG {ug} ainda não coletadas; o pago (OB) existe"}
+    emp = con.execute("SELECT " + _LIQUIDO.format(t="ne_siafe"), (ug, ex)).fetchone()[0] or 0.0
+    liq = con.execute("SELECT " + _LIQUIDO.format(t="nl_siafe"), (ug, ex)).fetchone()[0] or 0.0
+    pago, n_ob = con.execute(f"SELECT round(sum(valor), 2), count(*) FROM ob_orcamentaria_siafe WHERE {paga} AND "
+                             "ug_pagadora = ? AND exercicio = ?", (ug, ex)).fetchone()
+    pago = pago or 0.0
+    recorte = f"UG {ug}, exercício {ex} (empenho e liquidação líquidos de anulação)"
+    if not (emp >= liq >= pago > 0):
+        motivo = f"ordem empenhado ≥ liquidado ≥ pago violada ({emp} / {liq} / {pago}) — coleta a conferir"
+        return {"empenhado": _n(None, fonte_ne, recorte, "INDISPONIVEL"), "liquidado": _n(None, fonte_nl, recorte,
+                "INDISPONIVEL"), "nota": motivo}
+    return {"ug": ug, "exercicio": ex,
+            "empenhado": _n(emp, fonte_ne, recorte), "liquidado": _n(liq, fonte_nl, recorte),
+            "pago": _n(pago, FONTE_OB, f"UG {ug}, exercício {ex} · {n_ob} OB"),
+            "nota": "empenhado e liquidado da coleta SIAFE por UG (cobertura a conferir com o total oficial do órgão)"}
 
 
-def gerar(con: sqlite3.Connection, vault: Path, sistema_fn=None) -> dict:
+def gerar(con: sqlite3.Connection, vault: Path) -> dict:
     paga = _ob_paga(con)
     # ente público NÃO é fornecedor (regra da casa): nome (entidades_gov.eh_nao_fornecedor — fundos, prefeituras, AAE,
     # tributos) OU natureza jurídica 1xxx da Receita (orgao_esfera). 27/11: sem isso o «maior fornecedor» do Fundo
@@ -157,14 +157,6 @@ def gerar(con: sqlite3.Connection, vault: Path, sistema_fn=None) -> dict:
     ug = max(por_ug, key=lambda u: sum(x["valor"] for x in por_ug[u]))
     ug_total = sum(x["valor"] for x in por_ug[ug])
     forn = sorted(por_ug[ug], key=lambda x: -x["valor"])[:24]
-    def _cob(tab):
-        try:
-            n, ugs, a0, a1 = con.execute(f"SELECT count(*), count(DISTINCT ug_emitente), min(exercicio), max(exercicio) "
-                                         f"FROM {tab}").fetchone()
-        except sqlite3.OperationalError:
-            return "coleta ausente nesta base"
-        return f"coleta parcial: {n} notas de {ugs} UG(s), exercícios {a0}–{a1}" if n else "coleta ausente nesta base"
-    cobertura_ne, cobertura_nl = _cob("ne_siafe"), _cob("nl_siafe")
     casos = sorted(vault.glob("*.md"))
     ibge = json.loads((Path(__file__).resolve().parent.parent / "config" / "ibge_municipios_rj.json").read_text())["municipios"]
     for m in ibge:
@@ -172,7 +164,6 @@ def gerar(con: sqlite3.Connection, vault: Path, sistema_fn=None) -> dict:
     ibge_idx = [{**m, "nome": m["nome"]} for m in ibge]
     trans = transferencias(con, paga, publicos, [{**m, "nome": m["chave"], "nome_oficial": m["nome"]} for m in ibge_idx])
     return {
-        "sistema": (sistema_fn or sistema)(),
         "transferencias": trans,
         "gerado_em": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "inicio": {
@@ -191,14 +182,7 @@ def gerar(con: sqlite3.Connection, vault: Path, sistema_fn=None) -> dict:
             "fornecedores": forn,
             "nota": "altura do prédio = OB paga no exercício; indício não é marcado aqui (ver Casos)",
         },
-        "dinheiro": {
-            "orgao": ug_nomes.subordinacao(ug, ano_fim) or ug, "exercicio": ano_fim,
-            "pago": _n(round(ug_total, 2), FONTE_OB, f"UG {ug}, exercício {ano_fim}, credores com CNPJ"),
-            "empenhado": _n(None, "SIAFE-Rio · Nota de Empenho", cobertura_ne, "INDISPONIVEL"),
-            "liquidado": _n(None, "SIAFE-Rio · Nota de Liquidação", cobertura_nl, "INDISPONIVEL"),
-            "nota": ("empenho e liquidação ainda não são exibidos: a coleta de NE/NL cobre poucas UGs e a régua do valor "
-                     "líquido (reforço soma, anulação subtrai, restos a pagar) aguarda o lote contábil do dono"),
-        },
+        "dinheiro": trilha(con, paga, ug),
     }
 
 
