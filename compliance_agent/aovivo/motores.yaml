@@ -14,6 +14,8 @@
 #             (🟡 "rodando sem efeito"). Uma de: {db, tabela, coluna} (MAX de coluna de data; só
 #             tabela pequena ou coluna indexada) · {arquivo} (mtime) · {log, regex} (hora em que o
 #             1º grupo MUDOU de valor). Não medível = None, nunca "parado".
+#   rotina    (opcional) id da rotina em config/fluxo.yaml; se lá ela está `ativa: false` + `substituida_por`,
+#             o motor legado não roda mais (O9.0) → efeito.parado = None + efeito.substituida_por
 #
 # NUNCA se transmite linha bruta de log: o que não casa a lista branca é ignorado, e o que casa
 # ainda passa pelo saneamento (`saneamento.py`).
@@ -39,6 +41,7 @@ motores:
     classe: motor
     descricao: Drena a fila de íntegras SEI (baixa e arquiva processos)
     unidade: jfn-integra-fila
+    rotina: sei_integra_fila    # config/fluxo.yaml: ativa false + substituida_por → efeito não medido (O9.0, 25/11)
     # laudo 13/11/2026: 255 "ok" em 7 dias, 48 de 48 com captura vazia — o painel mostrava "agendado".
     # Efeito = último "proc: ok"; antes da correção de 13/11 08:04 o "ok" valia para captura vazia (`desde`).
     efeito: {log: data/sei_integra_fila.log, regex: '^\[[^\]]+\]\s+\S+: ok\s*$', desde: '2026-11-13 08:05:00', horas: 48}
@@ -63,6 +66,7 @@ motores:
     classe: motor
     descricao: Varredura periódica de processos SEI (cron)
     trava: /tmp/varredura_sei.lock
+    rotina: varredura_sei_lane  # config/fluxo.yaml: ativa false + substituida_por → efeito não medido (O9.0, 25/11)
     # 11/11/2026: girava a cada 10 min com `resumo: {}` e aparecia saudável
     efeito: {db: compliance.db, tabela: sei_leitura_dupla, coluna: lido_em, horas: 24}
   - id: dados-abertos-rj

@@ -55,6 +55,20 @@ def catalogo() -> list[dict]:
     return yaml.safe_load((_AQUI / "motores.yaml").read_text(encoding="utf-8"))["motores"]
 
 
+def rotinas_substituidas() -> dict[str, str]:
+    """{rotina: estágio} das rotinas legadas que config/fluxo.yaml desligou (`ativa: false` + `substituida_por`).
+
+    O motor do catálogo que aponta (`rotina:`) para uma delas não roda mais: o trabalho passou ao estágio nativo
+    (O9.0). Fluxo ilegível = {} (nada é dispensado do 🟡 por omissão)."""
+    try:
+        rot = yaml.safe_load((_REPO / "config" / "fluxo.yaml").read_text(encoding="utf-8")).get("rotinas") or {}
+    except (OSError, yaml.YAMLError, AttributeError) as exc:
+        logger.debug("ao vivo: config/fluxo.yaml ilegível: %s", exc)
+        return {}
+    return {k: str(v["substituida_por"]) for k, v in rot.items()
+            if isinstance(v, dict) and v.get("ativa") is False and v.get("substituida_por")}
+
+
 def _iso(ts: float | None) -> str | None:
     return datetime.fromtimestamp(ts).astimezone().isoformat(timespec="seconds") if ts else None
 
@@ -301,6 +315,7 @@ class Coletor:
         self._ult_efeito = 0.0
         self._efeito: dict[str, float | None] = {}
         self._sem_efeito_ant: dict[str, bool] = {}
+        self._subst: dict[str, str] = {}          # rotinas legadas substituídas no fluxo (config/fluxo.yaml)
         self._seq = 0
         self._ult_id = 0
         self._ult_leitura = 0.0                       # hora da leitura anterior (a transição aconteceu depois dela)
@@ -497,6 +512,7 @@ class Coletor:
                 self._ler_territorio()
             if agora - self._ult_efeito >= INTERVALO_EFEITO:
                 self._ult_efeito = agora
+                self._subst = rotinas_substituidas()
                 for m in self.cat:
                     if m.get("efeito"):
                         self._efeito[m["id"]] = medir_efeito(m["efeito"])
@@ -550,8 +566,12 @@ class Coletor:
                     h = float(m["efeito"].get("horas") or 24)
                     ult = self._efeito.get(m["id"])
                     # motor que falhou ou está indisponível já aparece como tal; o 🟡 é para o "saudável" que não produz
-                    parado = efeito_parado(ult, h, agora) if d["estado"] in ("rodando", "agendado", "ocioso") else None
+                    subst = self._subst.get(m.get("rotina") or "")
+                    # rotina legada substituída no fluxo (O9.0) não roda: não é "rodando sem efeito"
+                    parado = efeito_parado(ult, h, agora) if d["estado"] in ("rodando", "agendado", "ocioso") and not subst else None
                     d["efeito"] = {"ultimo": _iso(ult), "horas": h, "parado": parado}
+                    if subst:
+                        d["efeito"]["substituida_por"] = subst
                     if parado and not self._sem_efeito_ant.get(m["id"]):
                         self._emitir(m["id"], "estado", f"{m['nome']}: rodando sem efeito há {(agora - ult) / 3600:.0f} h")
                     self._sem_efeito_ant[m["id"]] = bool(parado)

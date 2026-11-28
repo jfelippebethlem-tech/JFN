@@ -155,6 +155,47 @@ def test_efeito_por_log_desde_ignora_o_ok_que_mentia(tmp_path):
     assert coleta.medir_efeito(cfg) == datetime(2026, 11, 14, 3, 40).timestamp()
 
 
+# 28/11/2026 (CST-03 reincidente, 99 rodadas): `sei-integras` e `sei-varredura` acendiam "rodando sem efeito" com o
+# último efeito em 24/11 ~11h — a hora da PARADA DE OBRAS. As rotinas legadas deles (`sei_integra_fila`,
+# `varredura_sei_lane`) estão `ativa: false` + `substituida_por` em config/fluxo.yaml (O9.0): não rodam, o trabalho
+# passou ao estágio nativo. Rotina substituída não é motor "rodando sem efeito": efeito não medido (None) + o porquê.
+def _coletor_com_rotina(tmp_path, monkeypatch, rotina):
+    f = tmp_path / "saida.csv"
+    f.write_text("x")
+    os.utime(f, (AGORA - 96 * 3600, AGORA - 96 * 3600))
+    monkeypatch.setattr(coleta, "catalogo", lambda: [
+        {"id": "sei-varredura", "nome": "SEI · varredura", "classe": "motor", "trava": str(tmp_path / "x.lock"),
+         "rotina": rotina, "efeito": {"arquivo": str(f), "horas": 24}}])
+    monkeypatch.setattr(coleta, "ler_systemd", lambda units: {})
+    monkeypatch.setattr(coleta, "travas_presas", lambda: set())
+    monkeypatch.setattr(coleta, "rotinas_substituidas", lambda: {"varredura_sei_lane": "E2"})
+    c = coleta.Coletor()
+    c.tick(forcar=True)
+    return c
+
+
+def test_rotina_substituida_no_fluxo_nao_e_motor_sem_efeito(tmp_path, monkeypatch):
+    c = _coletor_com_rotina(tmp_path, monkeypatch, "varredura_sei_lane")
+    m = c.motores[0]
+    assert m["efeito"]["parado"] is None and m["efeito"]["substituida_por"] == "E2"
+    assert c.snapshot()["resumo"]["sem_efeito"] == 0
+    assert not [e for e in c.eventos_publicos() if "sem efeito" in e["texto"]]
+
+
+def test_rotina_ativa_no_fluxo_segue_acendendo(tmp_path, monkeypatch):
+    """Controle negativo: rotina que o fluxo NÃO substituiu continua 🟡 quando não produz."""
+    c = _coletor_com_rotina(tmp_path, monkeypatch, "outra_rotina")
+    assert c.motores[0]["efeito"]["parado"] is True and "substituida_por" not in c.motores[0]["efeito"]
+
+
+def test_rotinas_substituidas_le_o_fluxo_versionado():
+    sub = coleta.rotinas_substituidas()
+    assert sub.get("sei_integra_fila") == "E3" and sub.get("varredura_sei_lane") == "E2"
+    por_id = {m["id"]: m for m in coleta.catalogo()}
+    assert por_id["sei-integras"]["rotina"] == "sei_integra_fila"
+    assert por_id["sei-varredura"]["rotina"] == "varredura_sei_lane"
+
+
 # 21/11/2026: com retrato em mãos, a leitura vencida vai para 2º plano — o request não espera systemd/logs (8–40 s sob
 # carga no percurso do painel). Sem retrato (1ª visita) a leitura segue síncrona.
 def test_snapshot_vencido_nao_espera_a_leitura(monkeypatch):
