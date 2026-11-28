@@ -128,6 +128,37 @@ def trilha(con, paga: str, ug: str) -> dict:
             "nota": "empenhado e liquidado da coleta SIAFE por UG (cobertura a conferir com o total oficial do órgão)"}
 
 
+FONTE_MOTOR = "Motor de fluxo do JFN (PostgreSQL fluxo.jobs / fluxo.nos)"
+
+
+def sistema() -> dict:
+    """Números VIVOS do motor (27/11/2026): jobs concluídos em 24 h, quarentena aberta, fila do OCR, a saúde honesta
+    do planejador e os nós vivos. Sem PG (DSN ausente/erro): INDISPONÍVEL — nunca zero."""
+    try:
+        import psycopg
+
+        from compliance_agent.fluxo import fila, grafo, planejador
+        con = fila.conectar()
+    except (ImportError, OSError, RuntimeError, psycopg.Error) as e:
+        motivo = f"motor inacessível ({type(e).__name__})"
+        return {k: _n(None, FONTE_MOTOR, motivo, "INDISPONIVEL") for k in ("jobs_24h", "quarentena", "fila_ocr")} | {
+            "saude": _n(None, FONTE_MOTOR, motivo, "INDISPONIVEL"), "nos": []}
+    try:
+        feitos = con.execute("SELECT count(*) FROM jobs WHERE estado = 'feito' AND concluido_em > now() - interval "
+                             "'24 hours'").fetchone()[0]
+        quar = con.execute("SELECT count(*) FROM jobs WHERE estado = 'quarentena'").fetchone()[0]
+        ocr = con.execute("SELECT count(*) FROM jobs WHERE tipo = 'ocr' AND estado IN ('fila', 'reservado')").fetchone()[0]
+        g = grafo.carregar()
+        sd = planejador.saude(con, tuple(g.nos), g.grafo_planejador(), g.terminais(), g.dividas())
+        nos = [r[0] for r in con.execute("SELECT no FROM nos WHERE heartbeat_em > now() - interval '5 minutes' ORDER BY no")]
+    finally:
+        con.close()
+    return {"jobs_24h": _n(feitos, FONTE_MOTOR, "jobs com efeito conferido nas últimas 24 h"),
+            "quarentena": _n(quar, FONTE_MOTOR, "jobs em quarentena (só saem por gente)"),
+            "fila_ocr": _n(ocr, FONTE_MOTOR, "páginas/documentos na fila do OCR (GPU do it-campo)"),
+            "saude": _n(sd.get("estado"), FONTE_MOTOR, "; ".join(sd.get("motivos") or [])[:300]), "nos": nos}
+
+
 def gerar(con: sqlite3.Connection, vault: Path) -> dict:
     paga = _ob_paga(con)
     # ente público NÃO é fornecedor (regra da casa): nome (entidades_gov.eh_nao_fornecedor — fundos, prefeituras, AAE,
@@ -183,6 +214,7 @@ def gerar(con: sqlite3.Connection, vault: Path) -> dict:
             "nota": "altura do prédio = OB paga no exercício; indício não é marcado aqui (ver Casos)",
         },
         "dinheiro": trilha(con, paga, ug),
+        "sistema": sistema(),
     }
 
 
