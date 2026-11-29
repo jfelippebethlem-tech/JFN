@@ -50,10 +50,12 @@ def _ranking(de, ate):
             pub = A._publicos(con)
             por_ug: dict = {}
             paga = A._paga(con)
-            for ug, c, nm, v in con.execute(
-                    f"SELECT ug_emitente, credor, max(nome_credor), sum(valor) FROM ob_orcamentaria_siafe "
-                    f"WHERE {paga} AND {A.CNPJ14} AND {w} GROUP BY ug_emitente, credor", a):
-                if A._dig(c) in pub or A.eh_nao_fornecedor(nm or ""):
+            linhas = con.execute(
+                f"SELECT ug_emitente, credor, max(nome_credor), sum(valor) FROM ob_orcamentaria_siafe "
+                f"WHERE {paga} AND {A.CNPJ14} AND {w} GROUP BY ug_emitente, credor", a).fetchall()
+            fora = A.nao_fornecedores(con, [r[1] for r in linhas])
+            for ug, c, nm, v in linhas:
+                if A._dig(c) in pub or A._dig(c) in fora:
                     continue
                 por_ug.setdefault(ug, []).append({"cnpj": A._dig(c), "nome": (nm or "").strip(), "valor": round(v or 0, 2)})
             out = []

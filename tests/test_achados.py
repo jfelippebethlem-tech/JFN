@@ -93,3 +93,14 @@ def test_dezembro_so_com_ano_completo_e_pico(con):
 
 def test_governo_que_nao_comecou(con):
     assert A.achados(con, "orgao", "100", governo="douglas_ruas", casos={})["achados"] == []
+
+
+def test_nao_fornecedor_por_cnpj_em_qualquer_grafia(con):
+    """O mesmo CNPJ com dois nomes (associação de apoio à escola × nome curto): fica fora em QUALQUER recorte."""
+    con.execute("INSERT INTO ob_orcamentaria_siafe VALUES ('A1','100','100','2025-07-01','Contabilizado','','','66666666000166',"
+                "'ASSOCIACAO DE APOIO A ESCOLA DO CIEP 201',500.0,2025)")
+    con.execute("INSERT INTO ob_orcamentaria_siafe VALUES ('A2','100','100','2025-08-01','Contabilizado','','','66666666000166',"
+                "'Gp 201 - Aarao Streinbruch',500.0,2025)")
+    assert A.nao_fornecedores(con, ["66.666.666/0001-66", "11111111000111"]) == {"66666666000166"}
+    so_agosto = A.pago_por_fornecedor(con, "100", "2025-08-01", "2025-08-31")      # só o nome curto aparece aqui
+    assert all(f["cnpj"] != "66666666000166" for f in so_agosto)

@@ -253,6 +253,69 @@ def casos_publicos(con, paga: str, vault: Path, limite: int = 40) -> list[dict]:
     return out[:limite]
 
 
+def orgaos_por_recorte(con, paga: str, eh_fornecedor, ano_fim: int, n_orgaos: int = 8, n_forn: int = 24) -> dict:
+    """Seletor do site (dono, 29/11/2026: «todo recorte tem que vir por data ou por governo»): os `n_orgaos` órgãos
+    que mais pagaram a fornecedores de 2021 em diante, cada um por GOVERNO (só os que têm OB do SIAFE) e por
+    EXERCÍCIO. Órgão = UG EMITENTE (quem gastou; a pagadora 999900 centraliza R$ 114 bi de outros órgãos). Cada
+    recorte traz o total pago a fornecedores e os `n_forn` maiores — a «metade do dinheiro» se calcula na tela."""
+    from compliance_agent import recorte as R
+    from compliance_agent.achados import nome_orgao
+    recortes = []
+    for g in R.governos():
+        jan = R.janela(governo=g["id"])
+        if jan is None:
+            continue
+        cob = R.cobertura("ob", *jan)
+        if cob["estado"] == "INDISPONIVEL" or (cob.get("coberto_de") or jan[0]) < "2021-01-01":
+            de = max(jan[0], "2021-01-01")           # antes de 2021 o SIAFE é parcial: o site não mostra metade de mentira
+            if de > jan[1]:
+                continue
+            nota = f"só de {de[8:10]}/{de[5:7]}/{de[:4]} em diante (antes, a base do SIAFE é parcial)" if de != jan[0] else ""
+        else:
+            de, nota = jan[0], ""
+        recortes.append({"id": g["id"], "rotulo": f"governo {g['rotulo']}", "de": de, "ate": jan[1], "nota": nota})
+    for ano in range(2021, ano_fim + 1):
+        recortes.append({"id": str(ano), "rotulo": str(ano), "de": f"{ano}-01-01", "ate": f"{ano}-12-31", "nota": ""})
+    tops = [u for u, _ in con.execute(f"SELECT ug_emitente, sum(valor) v FROM ob_orcamentaria_siafe WHERE {paga} AND {CNPJ} "
+                                      "AND exercicio >= 2021 GROUP BY ug_emitente ORDER BY v DESC LIMIT ?", (n_orgaos * 3,))]
+    # tira o que não é órgão-comprador (nome que já é fornecedor público etc.) e fica com os n maiores
+    nomes = {u: nome_orgao(con, u, ano_fim) for u in tops}
+    tops = [u for u in tops if not nomes[u].startswith("UG ")][:n_orgaos]
+    # UMA varredura (era uma por recorte: 5 min na VM-1): soma por órgão × credor × exercício × governo
+    gov = [r for r in recortes if not r["id"].isdigit()]
+    caso_gov = "CASE " + " ".join("WHEN data_emissao_iso BETWEEN ? AND ? THEN ?" for _ in gov) + " END"
+    marca = ",".join("?" * len(tops))
+    args = [x for r in gov for x in (r["de"], r["ate"], r["id"])] + list(tops)
+    soma: dict = {}
+    nomes_c: dict = {}
+    from compliance_agent.achados import nao_fornecedores
+    linhas = con.execute(
+        f"SELECT ug_emitente, credor, max(nome_credor), exercicio, {caso_gov} g, sum(valor), count(*) FROM ob_orcamentaria_siafe "
+        f"WHERE {paga} AND {CNPJ} AND ug_emitente IN ({marca}) AND exercicio >= 2021 GROUP BY ug_emitente, credor, exercicio, g", args).fetchall()
+    fora = nao_fornecedores(con, [r[1] for r in linhas])          # por CNPJ, qualquer grafia do nome
+    for u, c, nm, ex, g, v, k in linhas:
+        if not eh_fornecedor(c, nm) or re.sub(r"\D", "", c or "") in fora:
+            continue
+        nomes_c[c] = (nm or "").strip()
+        for rid in (str(ex), g):
+            if rid:
+                x = soma.setdefault((u, rid, c), [0.0, 0])
+                x[0] += v or 0; x[1] += k
+    dados = {}
+    for r in recortes:
+        for u in tops:
+            fs = sorted(({"cnpj": c, "nome": nomes_c[c], "valor": round(v, 2), "obs": k}
+                         for (uu, rid, c), (v, k) in soma.items() if uu == u and rid == r["id"]), key=lambda x: -x["valor"])
+            tot = round(sum(x["valor"] for x in fs), 2)
+            rec = f"UG {u} (emitente), {r['rotulo']} ({r['de'][8:10]}/{r['de'][5:7]}/{r['de'][:4]} a {r['ate'][8:10]}/{r['ate'][5:7]}/{r['ate'][:4]}), credores com CNPJ"
+            dados[f"{u}|{r['id']}"] = {"ug": u, "nome": nomes[u], "recorte": r["id"], "recorte_rotulo": r["rotulo"],
+                                       "exercicio": r["rotulo"], "nota_recorte": r["nota"], "n_fornecedores": len(fs),
+                                       "pago_fornecedores": _n(tot, FONTE_OB, rec) if fs else _n(None, FONTE_OB, rec, "INDISPONIVEL"),
+                                       "fornecedores": fs[:n_forn],
+                                       "nota": "altura do prédio = OB paga no recorte; indício não é marcado aqui (ver Casos)"}
+    return {"orgaos": [{"ug": u, "nome": nomes[u]} for u in tops], "recortes": recortes, "dados": dados}
+
+
 def gerar(con: sqlite3.Connection, vault: Path) -> dict:
     paga = _ob_paga(con)
     # ente público NÃO é fornecedor (regra da casa): nome (entidades_gov.eh_nao_fornecedor — fundos, prefeituras, AAE,
@@ -282,6 +345,7 @@ def gerar(con: sqlite3.Connection, vault: Path) -> dict:
     ug = max(por_ug, key=lambda u: sum(x["valor"] for x in por_ug[u]))
     ug_total = sum(x["valor"] for x in por_ug[ug])
     forn = sorted(por_ug[ug], key=lambda x: -x["valor"])[:24]
+    seletor = orgaos_por_recorte(con, paga, eh_fornecedor, ano_fim)
     casos = sorted(vault.glob("*.md"))
     ibge = json.loads((Path(__file__).resolve().parent.parent / "config" / "ibge_municipios_rj.json").read_text())["municipios"]
     for m in ibge:
@@ -301,12 +365,14 @@ def gerar(con: sqlite3.Connection, vault: Path) -> dict:
             "ob_pagas_na_base": _n(n_base, FONTE_OB, "todas as OB pagas, qualquer credor"),
             "ob_no_ultimo_dia": _n(n_ultimo, FONTE_OB, "OB pagas emitidas na data mais recente da base"),
         },
-        "orgao": {
+        # o órgão de abertura: o maior do seletor no exercício mais recente (mesma régua do seletor: UG emitente)
+        "orgao": seletor["dados"].get(f"{seletor['orgaos'][0]['ug']}|{ano_fim}") if seletor["orgaos"] else {
             "ug": ug, "nome": ug_nomes.subordinacao(ug, ano_fim) or ug, "exercicio": ano_fim,
             "pago_fornecedores": _n(round(ug_total, 2), FONTE_OB, f"UG {ug}, exercício {ano_fim}, credores com CNPJ"),
             "fornecedores": forn,
             "nota": "altura do prédio = OB paga no exercício; indício não é marcado aqui (ver Casos)",
         },
+        "orgaos_recortes": seletor,
         "dinheiro": trilha(con, paga, ug),
         "casos": casos_publicos(con, paga, vault),
         "sistema": sistema(),

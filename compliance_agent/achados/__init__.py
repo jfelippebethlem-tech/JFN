@@ -84,6 +84,21 @@ def _janela_sql(de, ate) -> tuple[str, tuple]:
     return " AND ".join(cond), tuple(args)
 
 
+def nao_fornecedores(con, cnpjs) -> set[str]:
+    """CNPJs que NÃO são fornecedor por QUALQUER grafia do nome na base inteira (29/11/2026: o mesmo CNPJ aparece como
+    "ASSOCIACAO DE APOIO A ESCOLA DO CIEP 201" e "Gp 201 - Aarao Streinbruch"; olhar um nome só fazia a mesma entidade
+    entrar ou sair conforme o recorte). Classificação por CNPJ, estável em qualquer janela."""
+    cnpjs = list({_dig(c) for c in cnpjs if c})
+    fora = set()
+    for i in range(0, len(cnpjs), 500):
+        lote = cnpjs[i:i + 500]
+        for c, nm in con.execute(f"SELECT DISTINCT credor, nome_credor FROM ob_orcamentaria_siafe WHERE credor IN "  # ob-qualquer-status
+                                 f"({','.join('?' * len(lote))})", lote):
+            if eh_nao_fornecedor(nm or ""):
+                fora.add(_dig(c))
+    return fora
+
+
 def pago_por_fornecedor(con, ug: str, de, ate) -> list[dict]:
     """OB paga pela UG a fornecedores (CNPJ, não ente público), por credor, na janela. O órgão é a UG EMITENTE (quem
     gastou): medido 29/11, 35% do valor desde 2021 (R$ 151,61 bi) sai por UG pagadora diferente — só a 999900,
@@ -92,10 +107,11 @@ def pago_por_fornecedor(con, ug: str, de, ate) -> list[dict]:
     pub = _publicos(con)
     out = []
     paga = _paga(con)
-    for c, nm, v, k in con.execute(f"SELECT credor, max(nome_credor), sum(valor), count(*) FROM ob_orcamentaria_siafe "
-                                   f"WHERE {paga} AND {CNPJ14} AND ug_emitente = ? AND {w} GROUP BY credor",
-                                   (ug, *a)):
-        if _dig(c) in pub or eh_nao_fornecedor(nm or ""):
+    linhas = con.execute(f"SELECT credor, max(nome_credor), sum(valor), count(*) FROM ob_orcamentaria_siafe "
+                         f"WHERE {paga} AND {CNPJ14} AND ug_emitente = ? AND {w} GROUP BY credor", (ug, *a)).fetchall()
+    fora = nao_fornecedores(con, [r[0] for r in linhas])
+    for c, nm, v, k in linhas:
+        if _dig(c) in pub or _dig(c) in fora:
             continue
         out.append({"cnpj": _dig(c), "nome": (nm or "").strip(), "valor": round(v or 0, 2), "obs": k})
     return sorted(out, key=lambda x: -x["valor"])
@@ -316,6 +332,7 @@ def pago_por_orgao(con, cnpj: str, de, ate) -> list[dict]:
 
 
 def _nome_credor(con, cnpj: str) -> str:
+    # ob-qualquer-status: só o NOME do credor (metadado), não soma valor
     r = con.execute("SELECT max(nome_credor) FROM ob_orcamentaria_siafe WHERE credor = ?", (cnpj,)).fetchone()
     return (r[0] or "").strip() if r and r[0] else f"CNPJ {cnpj}"
 
