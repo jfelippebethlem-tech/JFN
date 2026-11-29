@@ -2652,7 +2652,7 @@ rotinas:
     estagio: E12
     descricao: Conferência do Opus do que saiu em contingência — por evento, dentro do ritmo
     comando: ['{py}', -m, compliance_agent.llm.conferencia_opus, --conferir, '30']
-    timeout_s: 1500
+    timeout_s: 2700   # 29/11: com JFN_CONFERENTE_SONNET a rodada faz até 30 do Sonnet (~18 s) antes dos 30 do Opus (~27 s)
     efeito: {descricao: 'Conferência do Opus do que saiu em contingência — por evento, dentro do ritmo: rodou até o fim sem traceback', so_rc: o derivado
         não declara arquivo de efeito no propagacao.yaml; declarar ao portar}
     trava: data/locks/conferencia_opus.lock

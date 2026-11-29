@@ -51,7 +51,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 TAREFA = "conferencia_sonnet"
-PROMPT_VERSION = "cs-1"             # mesma entrada e mesmo sistema do produtor; muda se o envelope mudar
+PROMPT_VERSION = "cs-2"             # mesma entrada; sistema do produtor + CALIBRA da tarefa (cs-2, 29/11/2026)
 MODELO = "claude-sonnet-5-5"        # = claude_api.MODELO_VOLUME (conferido no teste)
 STATUS_SONNET = "sonnet"            # aguardando o Sonnet
 STATUS_FECHADO = "conferido_sonnet"
@@ -68,8 +68,36 @@ _COLUNAS = (("modelo_sonnet", "TEXT"), ("veredito_sonnet", "TEXT"), ("nivel_sonn
             ("resposta_sonnet", "TEXT"), ("sonnet_em", "TEXT"), ("sonnet_decisao", "TEXT"))
 
 
+# CALIBRAÇÃO do Sonnet por tarefa (automelhoria, dono 29/11/2026: "ensine ao Sonnet onde ele deixou escapar").
+# Medido em 80 pares Sonnet×Opus da execução (bancada 29/11): nos 4 casos em que o Opus deu ≥4 e o Sonnet 3, o Sonnet
+# JÁ listava o indício e errava a fronteira 3|4 — a regra (5) do `lex_execucao._SYS` só calibra 7-10. Entra só aqui
+# (o `_SYS` comum do Opus e da cascata não muda). Cada lição nova vem de um ESCAPE medido (`vigia`), nunca de palpite.
+CALIBRA = {"pericia_execucao": (
+    " (10) FRONTEIRA 3|4 — nota 4-6 = ATENÇÃO sem achado grave. Dê nota ≥4 quando um indício que VOCÊ MESMO "
+    "listou for MATERIAL e NÃO se resolver dentro do próprio processo, em qualquer destes tipos: "
+    "(a) tributo/retenção destacado na NF que não aparece retido na NL/OB nem tem dispensa citada; "
+    "(b) atesto que declara cumprida uma obrigação que, pela data, ainda não podia estar cumprida (ex.: serviço "
+    "de 12 meses atestado no dia seguinte à NF), sobretudo com pagamento antecipado integral; "
+    "(c) pagamento por TAC/reconhecimento de dívida/indenização REITERADO para o mesmo serviço contínuo "
+    "(execução sem cobertura contratual regular); "
+    "(d) quantidade faturada (kg, horas, postos, m², aplicações) cujo atesto é genérico E sem a memória que a "
+    "sustente (pesagem, frequência, medição do período); "
+    "(e) cobrança RECORRENTE (mensal) cuja evidência não prova serviço NOVO no período cobrado — a própria "
+    "evidência fala de efeito residual/plurimensal (ex.: 'aferição após 180 dias de aplicação') ou repete as "
+    "mesmas áreas/fotos já faturadas. "
+    "Nota ≤3 fica para indício formal, de redação ou que a conta e os documentos do próprio processo resolvem. "
+    "A mera ausência de documento continua sem subir a nota (regra 2).")}
+FREIO = Path(__file__).resolve().parents[2] / "data" / "conferente_sonnet_freio.json"
+LICOES = Path(__file__).resolve().parents[2] / "data" / "conferente_sonnet_licoes_pendentes.json"
+FREIO_MIN_AMOSTRA = 20      # amostra sorteada (1/8) já conferida pelo Opus antes de julgar a taxa
+FREIO_TAXA = 0.05           # escape (Sonnet e motor 0, Opus ≥1) acima de 5% da amostra ⇒ freio
+
+
 def ativo() -> bool:
-    return os.environ.get("JFN_CONFERENTE_SONNET", "").strip().lower() in ("1", "true", "on", "sim")
+    """Ligado pela flag E sem freio automático da automelhoria (`vigia`). Freio = tudo volta ao Opus."""
+    if os.environ.get("JFN_CONFERENTE_SONNET", "").strip().lower() not in ("1", "true", "on", "sim"):
+        return False
+    return not FREIO.exists()
 
 
 def limiar_alto() -> float:
@@ -85,8 +113,11 @@ def tarefas() -> tuple[str, ...]:
 
 
 def modo_divergencia() -> str:
+    """`atencao` (padrão, dono 29/11/2026: dupla checagem): só fecha com o Sonnet quando ELE e o motor grátis dão 0 —
+    qualquer atenção de qualquer um sobe ao Opus. Medido em 66 pares: 79% sobem, 1 grau 1 escapa, 0 grave.
+    `grave`/`qualquer` = modos antigos da D4 (divergência entre os dois), por variável."""
     m = os.environ.get("JFN_CONFERENTE_DIVERGENCIA", "").strip().lower()
-    return "qualquer" if m == "qualquer" else "grave"     # D4: o padrão é `grave` (o único modo com ganho medido)
+    return m if m in ("qualquer", "grave") else "atencao"
 
 
 def _sorteado(chave: str) -> bool:
@@ -116,12 +147,51 @@ def depois_do_sonnet(nivel_motor, nivel_sonnet, chave: str, modo: str | None = N
         return "opus", "sonnet_sem_nivel"
     if nivel_sonnet == 2:
         return "opus", "sonnet_grave"
+    if modo == "atencao":
+        if nivel_motor is None:
+            return "opus", "motor_sem_nivel"
+        if nivel_sonnet >= 1 or nivel_motor >= 1:
+            return "opus", "atencao"
+        return ("opus", "sonnet_amostra") if _sorteado(chave) else ("fecha", "dupla_zero")
     if nivel_motor is not None and nivel_motor != nivel_sonnet:
         if modo == "qualquer" or abs(int(nivel_motor) - int(nivel_sonnet)) >= 2:
             return "opus", "sonnet_divergiu"
     if _sorteado(chave):
         return "opus", "sonnet_amostra"
     return "fecha", "sonnet_concorda" if nivel_motor == nivel_sonnet else "sonnet_divergencia_leve"
+
+
+def vigia(con: sqlite3.Connection | None = None, *, agora: str | None = None) -> dict:
+    """AUTOMELHORIA do conferente: mede, na amostra sorteada (fechável pelo Sonnet mas mandada ao Opus), quantas o
+    Opus pegou com atenção (≥1) onde Sonnet e motor deram 0 — o ESCAPE. Escapes viram `LICOES` (insumo da próxima
+    calibração de `CALIBRA`, com o texto do Opus). Taxa > FREIO_TAXA com amostra ≥ FREIO_MIN_AMOSTRA, ou qualquer
+    escape grave (Opus 2): grava `FREIO` e o funil para (tudo volta ao Opus) até o dono/sessão recalibrar e apagar."""
+    from compliance_agent.llm import conferencia_opus as CO
+    proprio = con is None
+    con = con or CO.conectar()
+    try:
+        garantir_colunas(con)
+        rows = con.execute("SELECT item, nivel, nivel_sonnet, nivel_opus, resposta_opus FROM fila WHERE "
+                           "sonnet_decisao='sonnet_amostra' AND status='conferido' AND nivel_opus IS NOT NULL").fetchall()
+    finally:
+        if proprio:
+            con.close()
+    n = len(rows)
+    esc = [{"item": it, "motor": m, "sonnet": s, "opus": o, "opus_txt": (t or "")[:4000]}
+           for it, m, s, o, t in rows if (s or 0) == 0 and (m or 0) == 0 and (o or 0) >= 1]
+    graves = [e for e in esc if e["opus"] >= 2]
+    r = {"amostra": n, "escapes": len(esc), "graves": len(graves), "taxa": (len(esc) / n) if n else None}
+    agora = agora or datetime.now().isoformat(timespec="seconds")
+    if esc:
+        LICOES.write_text(json.dumps({"em": agora, **r, "casos": esc}, ensure_ascii=False, indent=1), encoding="utf-8")
+    if graves or (n >= FREIO_MIN_AMOSTRA and len(esc) / n > FREIO_TAXA):
+        motivo = "escape grave" if graves else f"taxa de escape {len(esc)}/{n} > {FREIO_TAXA:.0%}"
+        if not FREIO.exists():
+            FREIO.write_text(json.dumps({"em": agora, "motivo": motivo, **r}, ensure_ascii=False), encoding="utf-8")
+            logger.warning("conferente Sonnet: FREIO da automelhoria (%s) — tudo volta ao Opus; lições em %s",
+                           motivo, LICOES.name)
+        r["freio"] = motivo
+    return r
 
 
 def regua_cumprida() -> bool:
@@ -147,6 +217,33 @@ def status_de_entrada(status: str, motivos, *, tarefa: str, item: str | None, va
     return "pendente" if rota(motivos, valor, tarefa=tarefa, valor_aplica=proc is not None) == "opus" else STATUS_SONNET
 
 
+def migrar(con: sqlite3.Connection | None = None, *, limite: int | None = None) -> dict:
+    """Leva ao funil o que JÁ estava `pendente` antes da flag (a entrada só vale para itens novos). Mesma `rota` da
+    entrada, com o valor JÁ gravado na fila (`valor`); valor ausente de item de processo fica com o Opus (INDISPONÍVEL
+    ≠ 0 — sem consulta ao SIAFE aqui). Só com a flag."""
+    if not ativo():
+        return {"migrados": 0, "motivo": "flag desligada ou freio"}
+    from compliance_agent.llm import conferencia_opus as CO
+    from compliance_agent.llm import conferencia_risco as risco
+    proprio = con is None
+    con = con or CO.conectar()
+    try:
+        garantir_colunas(con)
+        q = "SELECT id, tarefa, item, risco, valor FROM fila WHERE status='pendente' AND tarefa IN ({})".format(
+            ",".join("?" * len(tarefas())))
+        rows = con.execute(q + (" LIMIT ?" if limite else ""), (*tarefas(), *((limite,) if limite else ()))).fetchall()
+        ids = [fid for fid, t, it, rsc, v in rows
+               if rota([m for m in (rsc or "").split(",") if m], v, tarefa=t,
+                       valor_aplica=risco.processo_do_item(it) is not None) == "sonnet"]
+        for fid in ids:
+            con.execute("UPDATE fila SET status=? WHERE id=? AND status='pendente'", (STATUS_SONNET, fid))
+        con.commit()
+        return {"lidos": len(rows), "migrados": len(ids), "ficam_com_o_opus": len(rows) - len(ids)}
+    finally:
+        if proprio:
+            con.close()
+
+
 def garantir_colunas(con: sqlite3.Connection) -> None:
     tem = {r[1] for r in con.execute("PRAGMA table_info(fila)")}
     for nome, tipo in _COLUNAS:
@@ -162,6 +259,9 @@ def conferir(n: int = 8, *, pensar=None, con: sqlite3.Connection | None = None, 
              executar_em=None) -> list[dict]:
     """O Sonnet da assinatura confere até `n` itens `sonnet`. Sem a flag não faz nada. Mesma trava de ritmo e mesmo
     executor da conferência do Opus; teste injeta `pensar`/`escolher`/`ritmo`/`executar_em`."""
+    if not ativo():
+        return []
+    vigia(con)
     if not ativo():
         return []
     from compliance_agent.llm import claude_motor, cruzamento
@@ -190,7 +290,8 @@ def conferir(n: int = 8, *, pensar=None, con: sqlite3.Connection | None = None, 
                            f"WHERE status=? {CO._ORDEM} LIMIT ?", (STATUS_SONNET, max(1, n))).fetchall()
         for fid, chave, tarefa, item, blob, sistema, motor, ver, niv, rsc in rows:
             entrada = zlib.decompress(blob).decode("utf-8", "replace") if blob else ""
-            p = pensar(TAREFA, entrada, modelo=MODELO, sistema=sistema or "", backend="cli", timeout=TIMEOUT_S,
+            p = pensar(TAREFA, entrada, modelo=MODELO, sistema=(sistema or "") + CALIBRA.get(tarefa, ""), backend="cli",
+                       timeout=TIMEOUT_S,
                        espera=ESPERA_TRAVA_S, **extra)
             if p is None:
                 if not CO._RE_RECUSA_ITEM.search(claude_motor.ultimo_motivo or ""):
@@ -236,7 +337,10 @@ TEMPOS_S = {"pericia_execucao": {"opus": 26.6, "sonnet": 18.4},
 # motor nos conferidos da fila (execução 214/302, integral 117/150); "grave" = |Δ| ≥ 2 ou 🔴 (execução 39/302,
 # integral 33/150). Na bancada da execução, o próprio Sonnet: 20/49 (qualquer) e 2/49 (grave) — o lado otimista.
 ESCALA = {"qualquer": {"pericia_execucao": 214 / 302, "pericia_integral": 117 / 150, "outros": 214 / 302},
-          "grave": {"pericia_execucao": 39 / 302, "pericia_integral": 33 / 150, "outros": 39 / 302}}
+          "grave": {"pericia_execucao": 39 / 302, "pericia_integral": 33 / 150, "outros": 39 / 302},
+          # "atencao" (29/11/2026): Sonnet OU motor grátis ≥1 sobe — bancada 29/11, execução 52/66 (só motores
+          # grátis), integral 48/50 (Sonnet ≥1; por isso a integral não ganha com o funil).
+          "atencao": {"pericia_execucao": 52 / 66, "pericia_integral": 48 / 50, "outros": 52 / 66}}
 ESCALA_OTIMISTA = {"qualquer": {"pericia_execucao": 20 / 49}, "grave": {"pericia_execucao": 2 / 49}}
 
 
@@ -348,7 +452,15 @@ def _main(argv=None) -> int:
     s.add_argument("--retidos", type=float, default=0.491)
     s.add_argument("--alto", type=float, default=LIMIAR_ALTO_PADRAO)
     ap.add_argument("--conferir", type=int, metavar="N")
+    sub.add_parser("migrar", help="leva ao funil os pendentes de antes da flag (só com JFN_CONFERENTE_SONNET=1)")
+    sub.add_parser("vigia", help="automelhoria: taxa de escape na amostra; freia se passar do teto")
     a = ap.parse_args(argv)
+    if a.cmd == "migrar":
+        print(json.dumps(migrar(), ensure_ascii=False))
+        return 0
+    if a.cmd == "vigia":
+        print(json.dumps(vigia(), ensure_ascii=False))
+        return 0
     if a.cmd == "simular":
         itens = json.loads(Path(a.proposta).read_text(encoding="utf-8"))["itens"]
         print(json.dumps({"mix": mix_da_proposta(itens, a.alto),

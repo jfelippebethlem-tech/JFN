@@ -24,6 +24,8 @@ def _isola(tmp_path, monkeypatch):
               "JFN_CONFERENCIA_PROPAGAR", "JFN_CONFERENCIA_EXECUTOR"):
         monkeypatch.delenv(v, raising=False)
     monkeypatch.setattr(Q, "RETENTAR_S", (0.0, 0.0))
+    monkeypatch.setattr(CS, "FREIO", tmp_path / "freio.json")          # automelhoria: nunca no data/ real
+    monkeypatch.setattr(CS, "LICOES", tmp_path / "licoes.json")
     RG._CACHE.clear()
     yield
     RG._CACHE.clear()
@@ -108,6 +110,7 @@ def _fila_sonnet(monkeypatch, entradas=("e1",)):
 
 
 def test_sonnet_concorda_fecha_mas_continua_nao_julgado(monkeypatch):
+    monkeypatch.setenv("JFN_CONFERENTE_DIVERGENCIA", "grave")     # modo da D4; o `atencao` tem teste próprio
     ch = next(e for e in (f"x{i}" for i in range(200)) if not CS._sorteado(Q.chave_de("pericia_execucao", e)))
     con = _fila_sonnet(monkeypatch, (ch,))
     f = CS.conferir(5, pensar=_sonnet(_exec("parcial", 5)), con=con)
@@ -164,6 +167,7 @@ def test_regua_aprovada_tira_o_fechado_da_pendencia(tmp_path, monkeypatch):
     import copy
 
     import yaml
+    monkeypatch.setenv("JFN_CONFERENTE_DIVERGENCIA", "grave")     # o fechamento aqui é o da D4 (nível 1 = 1)
     ch = next(e for e in (f"w{i}" for i in range(200)) if not CS._sorteado(Q.chave_de("pericia_execucao", e)))
     con = _fila_sonnet(monkeypatch, (ch,))
     CS.conferir(5, pensar=_sonnet(_exec("parcial", 5)), con=con)
@@ -220,3 +224,73 @@ def test_cenarios_e_semana_pelo_ritmo():
     assert [c["cenario"] for c in cs] == ["S0", "S1", "S1", "S2", "S2", "S3", "S3", "S3-so-opus"]
     assert 7 < CS.capacidade_semanal_dias() < 8                       # sábado acima da linha vale < 1 dia
     assert all(c["fracao_que_fecha_semana"] >= c["fracao_que_fecha"] for c in cs)
+
+
+def test_modo_atencao_e_o_padrao_dupla_checagem():
+    """Dono 29/11/2026: Sonnet OU motor grátis com atenção (≥1) ⇒ Opus; só os dois em 0 fecham com o Sonnet."""
+    assert CS.modo_divergencia() == "atencao"
+    ch = next(e for e in (f"a{i}" for i in range(200)) if not CS._sorteado(e))
+    assert CS.depois_do_sonnet(0, 0, ch) == ("fecha", "dupla_zero")
+    assert CS.depois_do_sonnet(1, 0, ch) == ("opus", "atencao")          # motor viu, Sonnet não: sobe
+    assert CS.depois_do_sonnet(0, 1, ch) == ("opus", "atencao")          # Sonnet viu, motor não: sobe
+    assert CS.depois_do_sonnet(1, 1, ch) == ("opus", "atencao")          # os dois veem atenção: o Opus confere
+    assert CS.depois_do_sonnet(None, 0, ch) == ("opus", "motor_sem_nivel")
+    sort = next(e for e in (f"b{i}" for i in range(200)) if CS._sorteado(e))
+    assert CS.depois_do_sonnet(0, 0, sort) == ("opus", "sonnet_amostra")  # a amostra que mede o escape
+
+
+def test_sonnet_recebe_a_calibracao_da_tarefa(monkeypatch):
+    ch = next(e for e in (f"c{i}" for i in range(200)) if not CS._sorteado(Q.chave_de("pericia_execucao", e)))
+    con = _fila_sonnet(monkeypatch, (ch,))
+    vistos = []
+
+    def pensar(tarefa, entrada, **kw):
+        vistos.append(kw["sistema"])
+        return Pensamento(texto=_exec("parcial", 5), modelo=CS.MODELO, segundos=1.0, tarefa=tarefa)
+    CS.conferir(5, pensar=pensar, con=con)
+    assert vistos and vistos[0].endswith(CS.CALIBRA["pericia_execucao"]) and "FRONTEIRA 3|4" in vistos[0]
+
+
+def _conferidos_amostra(con, linhas):
+    CS.garantir_colunas(con)
+    base = con.execute("SELECT COUNT(*) FROM fila").fetchone()[0]
+    for i, (m, s, o) in enumerate(linhas, start=base):
+        con.execute("INSERT INTO fila(chave, tarefa, item, motor, nivel, status, tentativas, criado_em, sonnet_decisao, "
+                    "nivel_sonnet, nivel_opus, resposta_opus) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (f"k{i}", "pericia_execucao", f"sei:SEI-9/{i}/2025", "groq", m, "conferido", 0, "2026-11-29T00:00:00",
+                     "sonnet_amostra", s, o, "texto do opus"))
+    con.commit()
+
+
+def test_vigia_freia_com_taxa_de_escape_alta_e_guarda_a_licao(monkeypatch):
+    monkeypatch.setenv("JFN_CONFERENTE_SONNET", "1")
+    con = Q.conectar()
+    _conferidos_amostra(con, [(0, 0, 0)] * 18 + [(0, 0, 1)] * 2)       # 2/20 = 10% > 5%
+    r = CS.vigia(con)
+    assert r["escapes"] == 2 and r["amostra"] == 20 and "freio" in r
+    assert CS.FREIO.exists() and not CS.ativo()                          # freio ⇒ tudo volta ao Opus
+    assert json.loads(CS.LICOES.read_text())["casos"][0]["opus_txt"] == "texto do opus"
+
+
+def test_vigia_controle_negativo_e_escape_grave(monkeypatch):
+    monkeypatch.setenv("JFN_CONFERENTE_SONNET", "1")
+    con = Q.conectar()
+    _conferidos_amostra(con, [(0, 0, 0)] * 19 + [(0, 0, 1)])            # 1/20 = 5%: não passa do teto
+    assert "freio" not in CS.vigia(con) and CS.ativo()
+    _conferidos_amostra(con, [(0, 0, 2)])                                # um escape GRAVE freia na hora
+    assert CS.vigia(con)["freio"] == "escape grave" and not CS.ativo()
+
+
+def test_migrar_leva_ao_funil_so_o_que_a_rota_manda(monkeypatch):
+    monkeypatch.setenv("JFN_CONFERENTE_SONNET", "1")
+    _enfileira(item="sei:SEI-1/1/2025", valor=2_000_000.0, entrada="m1")         # valor médio: vai ao Sonnet
+    _enfileira(item="sei:SEI-1/2/2025", valor=50_000_000.0, entrada="m2")        # alto: fica com o Opus
+    con = Q.conectar()
+    con.execute("UPDATE fila SET status='pendente'")                              # simula pendentes de antes da flag
+    con.execute("UPDATE fila SET valor=NULL WHERE chave=?", (Q.chave_de("pericia_execucao", "m2"),))
+    con.commit()
+    r = CS.migrar(con)
+    assert r["migrados"] == 1 and r["ficam_com_o_opus"] == 1
+    assert _status(con, "m1")[0] == CS.STATUS_SONNET and _status(con, "m2")[0] == "pendente"   # sem valor ⇒ Opus
+    monkeypatch.delenv("JFN_CONFERENTE_SONNET")
+    assert CS.migrar(con)["migrados"] == 0                                        # sem a flag não migra nada

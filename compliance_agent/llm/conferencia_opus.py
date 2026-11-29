@@ -605,6 +605,11 @@ def _main(argv=None) -> int:
             con.close()
         return 0
     if a.conferir:
+        if sonnet.ativo():                         # funil (dono 29/11/2026): o Sonnet tria antes; o que sobe vem ao Opus
+            rs = sonnet.conferir(a.conferir)
+            print(f"[{_agora()}] conferente Sonnet: {len(rs)} item(ns) — "
+                  + json.dumps({"opus": sum(x.get("decisao") == "opus" for x in rs),
+                                "fechou": sum(x.get("decisao") == "fecha" for x in rs)}, ensure_ascii=False))
         r = conferir(a.conferir)
         print(f"[{_agora()}] conferência Opus: {len(r)} item(ns) — "
               + json.dumps([{k: x.get(k) for k in ('tarefa', 'item', 'antes', 'opus', 'concorda', 'aplicado', 'estado', 'executor')
