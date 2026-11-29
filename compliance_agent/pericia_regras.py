@@ -21,6 +21,7 @@ premissa para quem julga. Ausência de peça é LACUNA (R1) — nenhuma regra da
 from __future__ import annotations
 
 import re
+import sqlite3
 from dataclasses import asdict, dataclass, field
 from datetime import date
 
@@ -269,7 +270,8 @@ def sancao(cnpj: str | None, *, sancoes=None, suja=None) -> ResultadoRegra:
             sancoes = L.sancoes_siga if sancoes is None else sancoes
             suja = L.lista_suja if suja is None else suja
         s, ls = sancoes(dig) or [], suja(dig)
-    except Exception as e:  # noqa: BLE001 — base ausente no nó = INDISPONÍVEL, nunca "nada consta"
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError, sqlite3.Error) as e:
+        # base ausente/ilegível no nó = INDISPONÍVEL, nunca "nada consta"
         return ResultadoRegra("R_SANCAO", ("S2",), INDISPONIVEL, None, False,
                               f"bases de sanção indisponíveis: {type(e).__name__}", FONTE_SANCAO)
     vig = [x for x in s if str(x.get("status") or "").lower().startswith("vigente")]

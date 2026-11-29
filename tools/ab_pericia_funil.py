@@ -88,7 +88,7 @@ def selecionar(n: int) -> int:
         try:
             if P.preparar(com[k], []).fora_da_porta:       # texto à espera na origem: nem o E11 julga — fora do A/B
                 continue
-        except Exception:  # noqa: BLE001 — sem acervo neste nó: fora do A/B (declarado no total de candidatos)
+        except (P.ErroPermanente, OSError, ValueError, KeyError):   # sem acervo neste nó: fora do A/B
             continue
         d = obs_por_processo(con, [com[k]], autos=True, so_pagos=True).get(k)
         cands.append({"processo": com[k], "grau_opus": g, "ob": None if not d else d.get("total"),
@@ -114,7 +114,7 @@ def estimar() -> int:
         fatos = _fatos(pg, it["processo"])
         try:
             p = P.preparar(it["processo"], fatos)
-        except Exception as e:  # noqa: BLE001 — acervo ausente no nó: declarado, não chutado
+        except (P.ErroPermanente, OSError, ValueError, KeyError) as e:   # acervo ausente no nó: declarado
             it["estimativa"] = {"erro": f"{type(e).__name__}: {str(e)[:120]}"}
             continue
         rs = PR.avaliar(fatos, ob_paga=it["ob"], datas_ob=it.get("datas_ob"), cnpj=_cnpj(fatos))
