@@ -166,7 +166,7 @@ class Filho:
 
 # 27/11/2026 (dono: «use todo o poder de todas as máquinas»): leituras da assinatura simultâneas POR NÓ. As VMs
 # (2 vCPU) seguem com 1; o it-campo vai a 4 (= slot `llm` dele). O total da conta segue no teto `assinatura_claude`.
-VAGAS_CLAUDE = {"itcampo": 4}
+VAGAS_CLAUDE = {"itcampo": 2}       # 4→2 em 28/11 22h: dono «neste ritmo a cota não chega a quarta-feira»
 
 
 @dataclass
