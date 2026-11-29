@@ -1715,9 +1715,9 @@ rotinas:
     comando: ['{py}', tools/handoff_watcher.py]
     nos: [vm1]
     timeout_s: 60
-    nota: timer OnUnitActiveSec=60 → cron de minuto
+    nota: 'timer OnUnitActiveSec=60 → cron de minuto; 29/11 (auditoria P9): 5 min — passagens da VM-2 são raras (última 18/11) e 3.406 rodadas/semana custavam ~6,5 h de CPU na VM-1'
     agenda:
-    - {cron: '* * * * *'}
+    - {cron: '*/5 * * * *'}
     origem: [vm1-timer-handoff-watcher]
     efeito: {descricao: 'Vigia de passagem de sessão: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}
