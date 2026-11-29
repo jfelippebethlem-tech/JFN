@@ -166,7 +166,7 @@ def _termos(s: str) -> list[str]:
     return [t for t in re.findall(r"[a-z]{4,}", s) if t not in _PARADAS]
 
 
-def candidatas(descartes: list[dict], minimo: int = 3) -> list[dict]:
+def candidatas(descartes: list[dict], minimo: int = 3, ignorar: frozenset = frozenset()) -> list[dict]:
     """Descartes 'nao_classificada' → pares de termos que se repetem em pelo menos `minimo` PROCESSOS distintos.
     É a taxonomia crescendo: cada proposta traz os exemplos; nome, regex e lição são escritos em candidatos/ e
     passam pelo portão como qualquer mudança."""
@@ -175,7 +175,7 @@ def candidatas(descartes: list[dict], minimo: int = 3) -> list[dict]:
     for d in descartes:
         if d.get("armadilha") != NAO_CLASSIFICADA:
             continue
-        ts = sorted(set(_termos(d.get("porque") or "")))
+        ts = sorted(set(_termos(d.get("porque") or "")) - ignorar)
         for i, a in enumerate(ts):
             for b in ts[i + 1:]:
                 onde.setdefault((a, b), set()).add(d.get("numero_sei"))
@@ -188,4 +188,41 @@ def candidatas(descartes: list[dict], minimo: int = 3) -> list[dict]:
             continue
         cobertos |= procs
         out.append({"termos": [a, b], "processos": n, "exemplos": [e["porque"][:240] for e in exemplos[(a, b)][:3]]})
+    return out
+
+
+# ── conferência do Opus como fonte de lição (29/11/2026, dono: «as lições das conferências do Opus devem compor a
+# automelhoria») ─────────────────────────────────────────────────────────────────────────────────────────────────
+# Onde o Opus REBAIXOU o laudo grátis (nivel > nivel_opus), cada indício dele que traz a explicação regular é o
+# «porquê» de um descarte — o mesmo papel do motivo escrito por quem leu a fonte primária. Medido na fila de 29/11:
+# 398 de 524 conferências rebaixaram; 541 frases explicativas em 294 processos, 395 já casam com armadilhas.
+_RE_REBAIXA = re.compile(r"compat[ií]ve(l|is) com|presum\w* regular|\bregular\b|INDISPON[IÍ]VEL|n[aã]o (prova|configura|"
+                         r"[eé] irregular|indica)|\bnormal\b|esperad", re.I)
+# bordão do próprio laudo («Indício a verificar…», «lacuna», «fragilidade»): aparece em quase toda frase e
+# fabricava pares sem sentido nas candidatas (medido: «indicio+verificar» em 33 processos)
+BORDAO = frozenset({"indicio", "indicios", "verificar", "prova", "fragilidade", "compativel", "compativeis", "regular",
+                    "lacuna", "indisponivel", "irregularidade", "consta", "constam", "lista", "documentos",
+                    "documento", "processo"})
+
+
+def descartes_do_opus(linhas) -> list[dict]:
+    """(item, nivel, nivel_opus, resposta_opus) da fila da conferência → descartes no formato do ledger, com
+    `origem='opus'`. Só onde o Opus rebaixou, só frases explicativas; resposta sem JSON é ignorada."""
+    import json
+    out = []
+    for item, nivel, nivel_opus, resposta in linhas:
+        if nivel is None or nivel_opus is None or nivel <= nivel_opus:
+            continue
+        m = re.search(r"\{.*\}", resposta or "", re.S)
+        try:
+            ind = json.loads(m.group(0)).get("indicios") if m else None
+        except (ValueError, AttributeError):
+            ind = None
+        if not isinstance(ind, list):
+            continue
+        ns = str(item or "").removeprefix("sei:")
+        for t in ind:
+            if isinstance(t, str) and _RE_REBAIXA.search(t):
+                out.append({"numero_sei": ns, "armadilha": classificar("", t), "porque": t, "texto": "",
+                            "origem": "opus"})
     return out

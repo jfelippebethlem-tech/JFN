@@ -22,6 +22,8 @@ def auto(tmp_path, monkeypatch):
     # 21/11/2026: com o cache vazio, L._regras_calibracao() chamava llm.memoria.lembrar → create_all no banco de
     # PRODUÇÃO (em checkout limpo criava data/compliance.db; passada-final.md §6.5). As lições de memória não são o alvo.
     monkeypatch.setattr(L, "_REGRAS_CACHE", [])
+    # 29/11/2026: a Pesquisa lê também a conferência do Opus — nunca a base real nos testes
+    monkeypatch.setenv("JFN_CONFERENCIA_DB", str(tmp_path / "conf_inexistente.db"))
     con = ledger.conectar()
     registro.preparar(con)
     yield con
@@ -271,7 +273,7 @@ def test_agentes_propoem_so_em_candidatos_e_nao_repetem(auto, monkeypatch):
     _ledger_com_descartes(auto)
     fraq = agentes.pesquisa(auto)
     assert fraq["armadilhas"][0] == {"id": "ob_existe_no_siafe", "nome": armadilhas.POR_ID["ob_existe_no_siafe"]["nome"],
-                                     "processos": 4, "tem_filtro": True}
+                                     "processos": 4, "processos_opus": 0, "tem_filtro": True}
     props = agentes.propor(auto, fraq)
     assert [(p["como"], p["armadilha"]) for p in props] == [("filtros", "ob_existe_no_siafe"), ("licoes", "ob_existe_no_siafe")]
     assert all(p["revisao"]["aprovada"] and "REFUTADA se" in p["hipotese"] for p in props)
@@ -435,3 +437,42 @@ def test_motor_fora_para_a_rodada_no_caso_seguinte(auto, tmp_path, monkeypatch):
     rot = [{"numero_sei": f"SEI-100001/00000{i}/2025", "nota": 8, "alto_verificado": 0, "indicios": ["x"]} for i in range(1, 4)]
     casos = reexecucao.por_prompt(rot, {"licoes": ["retencao_tributaria"], "filtros": []}, gerar, db)
     assert casos == [] and len(vistos) == 1
+
+
+
+# ── 29/11/2026: lições das conferências do Opus compõem a automelhoria (RETOMADA item 3) ───────────────────────
+def _conf(item, nivel, nivel_opus, indicios):
+    return (item, nivel, nivel_opus, json.dumps({"indicios": indicios, "nota_risco_execucao": 3}))
+
+
+def test_descartes_do_opus_so_onde_o_opus_rebaixou_e_so_frase_que_explica():
+    linhas = [_conf("sei:SEI-1/1/2025", 2, 1, ["A diferença de 1,2% é compatível com retenção de IR: pagamento líquido "
+                                               "regular.", "Indício a verificar: atesto genérico."]),
+              _conf("sei:SEI-2/1/2025", 1, 1, ["Compatível com retenção de IR."]),             # não rebaixou
+              _conf("sei:SEI-3/1/2025", 2, 0, "não é lista"),
+              ("sei:SEI-4/1/2025", 2, 0, "resposta sem json")]
+    d = armadilhas.descartes_do_opus(linhas)
+    assert [(x["numero_sei"], x["armadilha"], x["origem"]) for x in d] == [
+        ("SEI-1/1/2025", "retencao_tributaria", "opus")]
+
+
+def test_candidatas_ignoram_o_bordao_do_laudo():
+    base = "Indício a verificar: lacuna de prova, fragilidade compatível"
+    desc = [{"numero_sei": f"S{i}", "armadilha": armadilhas.NAO_CLASSIFICADA,
+             "porque": f"{base} — carimbo do almoxarifado traz recebimento {i}"} for i in range(3)]
+    termos = [c["termos"] for c in armadilhas.candidatas(desc, ignorar=armadilhas.BORDAO)]
+    assert termos and all(not set(t) & armadilhas.BORDAO for t in termos)
+    assert ["carimbo", "recebimento"] in termos or ["almoxarifado", "carimbo"] in termos
+
+
+def test_pesquisa_soma_o_suporte_do_opus_sem_o_conjunto_de_teste(auto, monkeypatch):
+    monkeypatch.setattr(ledger, "conjunto_de", lambda ns: "teste" if ns.endswith("9/1/2025") else "treino")
+    rebaixa = ["A OB 2025OB01234 consta paga no SIAFE (campo processo vazio): pagamento regular, não há ausência."]
+    linhas = [_conf(f"sei:SEI-{i}/1/2025", 2, 1, rebaixa) for i in (5, 6, 7, 9)]
+    fraq = agentes.pesquisa(auto, conferencias=linhas)
+    arm = {a["id"]: a for a in fraq["armadilhas"]}["ob_existe_no_siafe"]
+    assert arm["processos"] == 0 and arm["processos_opus"] == 3                     # o do teste não entra
+    assert fraq["conferencias_opus"] == {"rebaixadas": 3, "frases": 3}
+    props = agentes.propor(auto, fraq)                                               # 0 na fonte + 3 do Opus = suporte
+    assert ("licoes", "ob_existe_no_siafe") in [(p["como"], p["armadilha"]) for p in props]
+    assert all(p["revisao"]["aprovada"] for p in props)

@@ -46,7 +46,9 @@ def _ciclo(dry_run, pastas_agentes, gerar, n_fila, fontes) -> dict:
         r["calibracao"] = calibracao.calibrar(con)
         fraq = agentes.pesquisa(con)
         r["fraquezas"] = {"descartes": fraq["descartes"], "armadilhas": fraq["armadilhas"],
-                          "nao_classificadas": fraq["nao_classificadas"]}
+                          "nao_classificadas": fraq["nao_classificadas"],
+                          "nao_classificadas_opus": fraq.get("nao_classificadas_opus") or [],
+                          "conferencias_opus": fraq.get("conferencias_opus") or {}}
         valid = ledger.rotulos(con, ("validacao",), com_texto=True)
         campeao = registro.campeao(con)["conteudo"]
         r["candidatos"] = []
@@ -189,8 +191,9 @@ def relatorio(con, r: dict, fila: list[dict]) -> str:
               f"{_v(val['brier_calibrada'], 4)} (dizer sempre a taxa-base: {_v(val['brier_taxa_base'], 4)}).", ""]
     L += ["Faixas certificadas para sair como risco alto sem ir à fonte: "
           + (", ".join(c["motor"] for c in cal["certificadas"]) or "**nenhuma**") + ".", "",
-          "## 3. Armadilhas (indícios que caíram na fonte primária)", "", "| Armadilha | Processos |", "|---|---:|"]
-    L += [f"| {a['nome']} | {a['processos']} |" for a in r["fraquezas"]["armadilhas"]]
+          "## 3. Armadilhas (indícios que caíram na fonte primária ou que o Opus rebaixou)", "",
+          "| Armadilha | Processos (fonte) | Processos (Opus) |", "|---|---:|---:|"]
+    L += [f"| {a['nome']} | {a['processos']} | {a.get('processos_opus', 0)} |" for a in r["fraquezas"]["armadilhas"]]
     L += ["", "## 4. Candidatos do ciclo e veredito do portão", ""]
     for c in r["candidatos"] or []:
         L.append(f"- `{c['chave']}` ({c['como']}: {c['armadilha']}) — **{c['status']}**")
