@@ -834,7 +834,7 @@ rotinas:
     origem: [vm1-cron-sweep-360-sh]
     recursos: [cpu_pesado]
     nos: [vm1]
-    timeout_s: 900
+    timeout_s: 2700   # 29/11: o script declara até 40 min de juízo; 900 s matava toda rodada (5 tentativas × 15 min de cpu_pesado travando o E10)
     efeito: {descricao: 'Sweep 360 (processo completo): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}
   sweep_avaliacao_total:
