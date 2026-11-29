@@ -15,6 +15,7 @@ Saída: data/painel_inventario.json
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import re
 import time
@@ -132,7 +133,7 @@ def sondar(base: str, rota: str, teto: float = 60.0) -> dict:
             status, ctype = r.status, r.headers.get("content-type", "")
     except urllib.error.HTTPError as e:
         return {"status": e.code, "seg": round(time.monotonic() - t0, 2)}
-    except Exception as e:  # noqa: BLE001 — registro da falha é o produto aqui
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:  # rede, teto, socket
         return {"status": None, "erro": type(e).__name__, "seg": round(time.monotonic() - t0, 2)}
     out = {"status": status, "seg": round(time.monotonic() - t0, 2), "bytes": len(corpo), "content_type": ctype}
     if "json" not in ctype:
