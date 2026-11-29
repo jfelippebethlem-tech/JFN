@@ -358,6 +358,10 @@ class _StaticAssets(_StaticVersionado):
 app.mount("/static/assets", _StaticAssets(directory="static/assets"), name="assets")  # fontes/libs self-hosted do painel
 app.mount("/static/css", _StaticVersionado(directory="static/css"), name="css")
 app.mount("/static/js", _StaticVersionado(directory="static/js"), name="js")
+# Painel cinematográfico v2 (dono 29/11/2026): o build interno do ~/jfn-site (vite --base=/painel/ --outDir dist-painel)
+# serve /painel; o painel operacional antigo segue em /operacional. Atrás do mesmo login (middleware de auth).
+PAINEL_V2 = Path.home() / "jfn-site" / "dist-painel"
+app.mount("/painel", _StaticAssets(directory=str(PAINEL_V2), html=True, check_dir=False), name="painel_v2")
 
 # GZIP — não havia nenhum. O painel mandava 519 KB de texto sem compressão em TODA carga; HTML, CSS
 # e JS comprimem 4-6× nesse tipo de conteúdo. `minimum_size` evita gastar CPU com resposta pequena,
@@ -404,6 +408,10 @@ async def _manutencao(request: Request, call_next):
     resp = await call_next(request)
     ctype = resp.headers.get("content-type", "")
     if resp.status_code != 200 or not ctype.startswith("text/html") or resp.headers.get("content-encoding"):
+        return resp
+    # o painel v2 (/painel) lê o dados.json gerado na hora e mostra a própria data no selo «Dados reais · SIAFE até …»:
+    # a faixa de «dados congelados» (que é do painel operacional) ali seria falsa e cobriria o topo (dono 29/11/2026)
+    if request.url.path.rstrip("/") == "/painel" or request.url.path.startswith("/painel/"):
         return resp
     corpo = b"".join([c async for c in resp.body_iterator])
     faixa = _faixa_manutencao()
@@ -850,7 +858,14 @@ async def auditoria_ui():
 
 @app.get("/painel", response_class=HTMLResponse)
 async def painel_fiscalizacao():
-    """Painel de fiscalização unificado (leve, Tailwind): visão geral, auditoria/alertas, SIAFE, sweeps, cartel."""
+    """Painel cinematográfico v2 (5 cenas 3D, dados reais); sem o build, cai no painel operacional."""
+    idx = PAINEL_V2 / "index.html"
+    return FileResponse(idx if idx.is_file() else "static/jfn-painel.html", headers=_HTML_REVALIDA)
+
+
+@app.get("/operacional", response_class=HTMLResponse)
+async def painel_operacional():
+    """Painel operacional (antigo /painel): cockpit, auditoria/alertas, SIAFE, sweeps, cartel."""
     return FileResponse("static/jfn-painel.html", headers=_HTML_REVALIDA)
 
 

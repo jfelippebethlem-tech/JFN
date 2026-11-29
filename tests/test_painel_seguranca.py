@@ -69,3 +69,15 @@ def test_pecas_do_login_abrem_pelo_tunel_e_a_isencao_nao_alargou(cli):
     for p in ("/static/assets/portal-hero.jpg", "/static/assets/fonts/IBMPlexSans-Regular.woff2",
               "/static/js/painel.bundle.js", "/painel"):
         assert cli.get(p, headers=_TUNEL, follow_redirects=False).status_code == 303, p
+
+
+def test_painel_v2_exige_login_e_sem_faixa_de_congelado(cli, monkeypatch, tmp_path):
+    """/painel serve o build v2 do jfn-site (dono 29/11); /operacional mantém o antigo e a faixa de manutenção."""
+    (tmp_path / "index.html").write_text("<!doctype html><html><body><main>v2</main></body></html>")
+    monkeypatch.setattr(server, "PAINEL_V2", tmp_path)
+    monkeypatch.setattr(server, "_MANUTENCAO", True)
+    assert cli.get("/painel", headers={"Tailscale-User-Login": "x@y"}, follow_redirects=False).status_code in (303, 401)
+    v2 = cli.get("/painel")
+    assert v2.status_code == 200 and "v2" in v2.text and "jfn-manutencao" not in v2.text
+    op = cli.get("/operacional")
+    assert op.status_code == 200 and "jfn-manutencao" in op.text
