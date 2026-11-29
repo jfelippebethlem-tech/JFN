@@ -1,0 +1,68 @@
+# Mandatos do Governo do Estado do RJ — fonte única do FILTRO POR GOVERNO (decisão do dono 29/11/2026: governo é
+# filtro global — Todos | Pezão | Witzel | Castro | Couto | Douglas Ruas). Datas conferidas em fonte em 29/11/2026.
+# `ate` é o último dia no cargo (inclusive). Interinidade do vice dentro do mandato conta para o titular (dono, 29/11:
+# as interinidades do Dornelles — 28/03 a 31/10/2016 e 29/11 a 31/12/2018 — contam dentro do Pezão; rótulo só "Pezão").
+# Castro conta desde que assumiu em exercício (afastamento de Witzel pelo STJ). Couto tem de bater com
+# compliance_agent/governo_couto.INICIO (catraca em tests/test_recorte.py).
+governos:
+  - id: pezao
+    rotulo: Pezão
+    de: "2014-04-04"
+    ate: "2018-12-31"
+    fontes:
+      - "https://en.wikipedia.org/wiki/Luiz_Fernando_Pez%C3%A3o (mandato desde 04/04/2014, após a renúncia de Cabral em 03/04/2014)"
+      - "https://istoe.com.br/vice-de-pezao-dornelles-assume-governo-do-rio/ (Dornelles assume após a prisão de Pezão, 29/11/2018)"
+    nota: "Inclui as interinidades de Francisco Dornelles (28/03–31/10/2016, licença médica; 29/11–31/12/2018, prisão)."
+  - id: witzel
+    rotulo: Witzel
+    de: "2019-01-01"
+    ate: "2020-08-27"
+    fontes:
+      - "https://www.cnnbrasil.com.br/nacional/stj-decide-afastar-governador-do-rio-wilson-witzel/ (afastado pelo STJ em 28/08/2020)"
+    nota: "Afastado em 28/08/2020; impeachment definitivo em 30/04/2021."
+  - id: castro
+    rotulo: Castro
+    de: "2020-08-28"
+    ate: "2026-03-22"
+    fontes:
+      - "https://www.cnnbrasil.com.br/politica/claudio-castro-toma-posse-como-governador-do-rj/ (titular em 01/05/2021)"
+      - "https://agenciabrasil.ebc.com.br/politica/noticia/2026-03/entenda-o-que-acontece-no-rio-com-renuncia-de-claudio-castro (renúncia em 23/03/2026)"
+    nota: "Em exercício desde 28/08/2020; titular desde 01/05/2021; renunciou em 23/03/2026."
+  - id: couto
+    rotulo: Couto
+    de: "2026-03-23"
+    ate: "2027-01-05"
+    fontes:
+      - "https://agenciabrasil.ebc.com.br/politica/noticia/2026-03/entenda-o-que-acontece-no-rio-com-renuncia-de-claudio-castro"
+    nota: "Ricardo Couto, presidente do TJRJ, governador interino até a posse do eleito."
+  - id: douglas_ruas
+    rotulo: Douglas Ruas
+    de: "2027-01-06"
+    ate: null
+    fontes:
+      - "https://diariodorio.com/politica/2026/10/08/douglas-ruas-tomara-posse-como-governador-do-rio-em-6-de-janeiro-de-2027-entenda-a-mudanca.html"
+      - "https://agenciabrasil.ebc.com.br/justica/noticia/2026-10/tre-rj-proclama-douglas-ruas-eleito-para-o-governo-do-rio-de-janeiro"
+    nota: "Posse em 06/01/2027 (EC 111/2021)."
+
+# Cobertura de cada fonte usada no recorte (o que a base TEM, medido em 29/11/2026). Fora dela = INDISPONÍVEL, nunca 0.
+fontes:
+  ob:
+    rotulo: "Ordem Bancária (SIAFE)"
+    tabela: ob_orcamentaria_siafe
+    completo_de: "2021-01-01"
+    parcial_de: "2016-01-01"
+    nota_parcial: "2016–2020 só a parte do SIAFE antigo coletada (~R$ 0,6–0,7 bi/ano): não é o total pago."
+  contratos:
+    rotulo: "Contratos (SIGA)"
+    tabela: contratos_siga
+    completo_de: "2012-01-01"
+    parcial_de: "2011-05-01"
+    nota_parcial: "2011 começa em maio no SIGA."
+  aditivos:
+    rotulo: "Aditivos (PNCP)"
+    tabela: contrato_aditivo
+    completo_de: "2021-01-01"
+  territorio:
+    rotulo: "Território (contratos com lugar)"
+    tabela: territorio_contrato_estado
+    completo_de: "2023-01-01"
