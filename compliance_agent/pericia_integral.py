@@ -1019,8 +1019,15 @@ NATUREZAS_CONTRATACAO = ("contratacao", "aditivo", "indefinido")
 
 
 def _elegivel(pasta: Path, naturezas: tuple[str, ...] | None) -> tuple[bool, str]:
-    """(íntegra capturada E natureza de contratação?, natureza)."""
+    """(captura COMPLETA E natureza de contratação?, natureza). Dono 29/11/2026: «primeiro captura todos os
+    documentos e só depois faz qualquer perícia — não faz sentido periciar algo incompleto». O critério era
+    `captura_integra` (60% dos documentos com texto): dos 173 laudos do Opus de 27–29/11, só 23 passavam no portão
+    estrito (28 com documento faltando, 122 com OCR não confirmado). Agora é o MESMO portão do E11
+    (`leitura_integral.portao`: declarada completa, nada faltando, OCR confirmado, todo documento com texto)."""
+    from compliance_agent import leitura_integral as LI
     from compliance_agent.sei import manifesto_norm
+    if not LI.portao(pasta)[0]:
+        return False, "?"
     try:
         man = json.loads((pasta / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):

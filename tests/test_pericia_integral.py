@@ -32,10 +32,10 @@ def _isolado(tmp_path, monkeypatch):
     con.close()
 
 
-def _pasta(acervo, nome, docs):
+def _pasta(acervo, nome, docs, **man_extra):
     p = acervo / nome
     (p / "texto").mkdir(parents=True)
-    man = {"processo": nome.replace("_", "/"), "docs": []}
+    man = {"processo": nome.replace("_", "/"), "docs": [], "captura_completa": True, **man_extra}
     for i, (titulo, texto) in enumerate(docs):
         rel = f"texto/{i:03d}.txt"
         (p / rel).write_text(texto, encoding="utf-8")
@@ -118,6 +118,11 @@ def test_fila_ordena_por_valor_pago_e_pula_sem_integra_e_ja_periciado():
     _pasta(a, "100001_000005_2025", [("Nota de Empenho Original - NE (1)", TXT_CONTRATO),     # processo financeiro
                                      ("Ordem Bancária 2025OB00001 (2)", TXT_CONTRATO)])
     vazio = _pasta(a, "100001_000004_2025", [("Capa", TXT_CONTRATO)])
+    # dono 29/11/2026: «primeiro captura todos os documentos e só depois faz qualquer perícia»
+    _pasta(a, "100001_000006_2025", [("Contrato nº 14/2025", TXT_CONTRATO)], docs_faltantes=[{"i": "7"}])
+    _pasta(a, "100001_000007_2025", [("Contrato nº 15/2025", TXT_CONTRATO)], captura_completa=None)
+    _ob("SEI-100001/000006/2025", 77777.0)
+    _ob("SEI-100001/000007/2025", 66666.0)
     (vazio / "texto" / "000.txt").write_text("[Capa]", encoding="utf-8")       # sem íntegra (só etiqueta)
     _ob("SEI-100001/000001/2025", 10.0)
     _ob("SEI-100001/000002/2025", 900.0)
