@@ -1,0 +1,114 @@
+# -*- coding: utf-8 -*-
+"""Rotas do recorte global (período / governo) e dos achados avaliados por código — painel v2 «por quem».
+
+``GET /api/recorte/governos`` — mandatos e cobertura de cada fonte (a barra de recorte do painel).
+``GET /api/orgaos/ranking?governo=&de=&ate=`` — órgãos (UG pagadora) pelo pago a fornecedores no recorte, com a
+  «metade do dinheiro» de cada um (k de n fornecedores).
+``GET /api/achados?entidade=orgao&id=<UG>&governo=&de=&ate=`` — o que o JFN achou naquele órgão e recorte.
+Tudo por código (compliance_agent.achados); OB só SIAFE pela regra `_ob_paga`; fora da cobertura = INDISPONÍVEL.
+"""
+from __future__ import annotations
+
+import os
+import sqlite3
+from pathlib import Path
+
+from fastapi import APIRouter
+from fastapi.responses import JSONResponse
+
+router = APIRouter()
+RAIZ = Path(__file__).resolve().parent.parent
+_TTL = 3600
+
+
+def _con():
+    db = Path(os.environ.get("JFN_DATA_DIR", RAIZ / "data")) / "compliance.db"
+    return sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)
+
+
+def _janela(governo: str, de: str, ate: str):
+    from compliance_agent import recorte as R
+    return R.janela(governo=governo or None, de=de or None, ate=ate or None)
+
+
+@router.get("/api/recorte/governos")
+def api_recorte_governos():
+    from compliance_agent import recorte as R
+    cfg = R._cfg()
+    return JSONResponse({"ok": True, "governos": [{k: g[k] for k in ("id", "rotulo", "de", "ate", "nota")} for g in R.governos()],
+                         "fontes": {k: {"rotulo": f["rotulo"], "completo_de": f["completo_de"], "parcial_de": f.get("parcial_de")}
+                                    for k, f in cfg["fontes"].items()}})
+
+
+def _ranking(de, ate):
+    def calcular():
+        from compliance_agent import achados as A
+        con = _con()
+        try:
+            w, a = A._janela_sql(de, ate)
+            pub = A._publicos(con)
+            por_ug: dict = {}
+            for ug, c, nm, v in con.execute(
+                    f"SELECT ug_emitente, credor, max(nome_credor), sum(valor) FROM ob_orcamentaria_siafe "
+                    f"WHERE {A._paga(con)} AND {A.CNPJ14} AND {w} GROUP BY ug_emitente, credor", a):
+                if A._dig(c) in pub or A.eh_nao_fornecedor(nm or ""):
+                    continue
+                por_ug.setdefault(ug, []).append({"cnpj": A._dig(c), "nome": (nm or "").strip(), "valor": round(v or 0, 2)})
+            out = []
+            for ug, forn in por_ug.items():
+                forn.sort(key=lambda x: -x["valor"])
+                k, s, tot = A._metade(forn)
+                nome = A.nome_orgao(con, ug, int(ate[:4]))
+                out.append({"ug": ug, "nome": nome, "pago_fornecedores": round(tot, 2), "fornecedores": len(forn),
+                            "metade_k": k, "maior": forn[0]["nome"] if forn else None,
+                            "maior_parte": round(forn[0]["valor"] / tot, 4) if forn and tot else None})
+            out.sort(key=lambda x: -x["pago_fornecedores"])
+            return {"orgaos": out}
+        finally:
+            con.close()
+    return calcular
+
+
+@router.get("/api/orgaos/ranking")
+def api_orgaos_ranking(governo: str = "", de: str = "", ate: str = ""):
+    from compliance_agent import recorte as R
+    from rotas.investigacao import _cache_calc
+    try:
+        jan = _janela(governo, de, ate)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "erro": str(exc)}, status_code=400)
+    if jan is None:
+        return JSONResponse({"ok": True, "orgaos": [], "nota": "Esse governo ainda não começou."})
+    cob = R.cobertura("ob", *jan)
+    if cob["estado"] == "INDISPONIVEL":
+        return JSONResponse({"ok": True, "orgaos": [], "de": jan[0], "ate": jan[1], "cobertura": cob})
+    try:
+        d = _cache_calc(f"orgaos_ranking:{jan[0]}:{jan[1]}:v1", _TTL, _ranking(*jan))
+    except sqlite3.Error as exc:
+        return JSONResponse({"ok": False, "erro": f"{type(exc).__name__}: {exc}"}, status_code=500)
+    return JSONResponse({"ok": True, **d, "de": jan[0], "ate": jan[1], "governo": governo or None, "cobertura": cob,
+                         "fonte": "SIAFE-Rio · Ordem Bancária paga a fornecedores (CNPJ, sem entes públicos)"})
+
+
+@router.get("/api/achados")
+def api_achados(entidade: str = "orgao", id: str = "", governo: str = "", de: str = "", ate: str = ""):
+    from compliance_agent import achados as A
+    from rotas.investigacao import _cache_calc
+    if entidade != "orgao" or not id.strip().isdigit():
+        return JSONResponse({"ok": False, "erro": "use entidade=orgao&id=<código da UG>"}, status_code=400)
+    try:
+        jan = _janela(governo, de, ate)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "erro": str(exc)}, status_code=400)
+
+    def calcular():
+        con = _con()
+        try:
+            return A.achados(con, entidade, id.strip(), governo=governo or None, de=de or None, ate=ate or None)
+        finally:
+            con.close()
+    try:
+        chave = f"achados:{entidade}:{id.strip()}:{governo}:{jan[0] if jan else ''}:{jan[1] if jan else ''}:v1"
+        return JSONResponse({"ok": True, **_cache_calc(chave, _TTL, calcular)})
+    except (sqlite3.Error, ValueError) as exc:
+        return JSONResponse({"ok": False, "erro": f"{type(exc).__name__}: {exc}"}, status_code=500)

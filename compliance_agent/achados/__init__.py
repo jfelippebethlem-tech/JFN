@@ -1,0 +1,278 @@
+# -*- coding: utf-8 -*-
+"""Achados avaliados por CÓDIGO (sem LLM, sem cota) — o que o JFN encontrou num recorte de órgão ou fornecedor.
+
+Pedido do dono (29/11/2026): o painel tem de AVISAR os achados e as correlações, não só mostrar tabela; todo
+recorte vem por data ou por governo. Cada achado é uma frase humana com o número, a fonte, a cobertura do período
+(COMPLETO / PARCIAL / INDISPONIVEL — `compliance_agent.recorte`) e o natureza: FATO (conta da fonte) ou INDÍCIO
+(correlação que pede diligência; indício ≠ acusação). Número só da fonte (OB pela regra única `_ob_paga`, SIAFE).
+
+    from compliance_agent.achados import achados
+    achados(con, "orgao", "296100", governo="castro")
+"""
+from __future__ import annotations
+
+import re
+import sqlite3
+from pathlib import Path
+
+from compliance_agent import recorte as R
+from compliance_agent.cruzamentos_intel import _ob_paga
+from compliance_agent.entidades_gov import eh_administracao_publica, eh_nao_fornecedor
+
+FONTE_OB = "SIAFE-Rio · Ordem Bancária paga"
+CNPJ14 = "length(replace(replace(replace(credor,'.',''),'/',''),'-','')) = 14"
+CASOS = Path.home() / "vault" / "casos"
+
+
+def _brl(v: float) -> str:
+    s = f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"R$ {s}"
+
+
+def _bi(v: float) -> str:
+    if v >= 1e9:
+        return f"R$ {v / 1e9:,.2f} bi".replace(",", "X").replace(".", ",").replace("X", ".")
+    if v >= 1e6:
+        return f"R$ {v / 1e6:,.2f} mi".replace(",", "X").replace(".", ",").replace("X", ".")
+    return _brl(v)
+
+
+def _pct(x: float) -> str:
+    return f"{x:.1f}%".replace(".", ",")
+
+
+def _dt(iso: str | None) -> str:
+    return f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}" if iso else "o início da base"
+
+
+def _dig(s) -> str:
+    return re.sub(r"\D", "", str(s or ""))
+
+
+
+def _paga(con) -> str:
+    return _ob_paga(con)
+
+
+def _publicos(con) -> set[str]:
+    try:
+        return {c for c, nat in con.execute("SELECT cnpj, natureza FROM orgao_esfera") if eh_administracao_publica(nat)}
+    except sqlite3.Error:
+        return set()
+
+
+def nome_orgao(con, ug: str, ano: int | None = None) -> str:
+    """Nome do órgão NO PRÓPRIO REGISTRO e na data dele (dono 29/11: UG sem dicionário). Ordem: unidade do contrato
+    SIGA com esse código no ano (ou o mais recente) → subordinação do SIAFE no exercício → o código."""
+    try:
+        r = con.execute("SELECT unidade FROM contratos_siga WHERE cod_ug = ? AND unidade IS NOT NULL "
+                        "ORDER BY abs(coalesce(ano_contratacao, 0) - ?) LIMIT 1", (ug, ano or 9999)).fetchone()
+        if r:
+            return r[0]
+    except sqlite3.Error:
+        pass
+    try:
+        from compliance_agent import ug_nomes
+        s = ug_nomes.subordinacao(ug, ano)
+        if s:
+            return s
+    except Exception:  # noqa: BLE001 — nome é cortesia; sem ele fica o código
+        pass
+    return f"UG {ug}"
+
+
+def _janela_sql(de, ate) -> tuple[str, tuple]:
+    cond, args = ["data_emissao_iso <= ?"], [ate]
+    if de:
+        cond.append("data_emissao_iso >= ?"); args.append(de)
+    anos = (int(de[:4]) if de else 2000, int(ate[:4]))
+    cond.append("exercicio BETWEEN ? AND ?"); args.extend(anos)
+    return " AND ".join(cond), tuple(args)
+
+
+def pago_por_fornecedor(con, ug: str, de, ate) -> list[dict]:
+    """OB paga pela UG a fornecedores (CNPJ, não ente público), por credor, na janela. O órgão é a UG EMITENTE (quem
+    gastou): medido 29/11, 35% do valor desde 2021 (R$ 151,61 bi) sai por UG pagadora diferente — só a 999900,
+    pagadora centralizada, R$ 114 bi — e contar pela pagadora punha esse dinheiro num "órgão" sem nome."""
+    w, a = _janela_sql(de, ate)
+    pub = _publicos(con)
+    out = []
+    for c, nm, v, k in con.execute(f"SELECT credor, max(nome_credor), sum(valor), count(*) FROM ob_orcamentaria_siafe "
+                                   f"WHERE {_paga(con)} AND {CNPJ14} AND ug_emitente = ? AND {w} GROUP BY credor",
+                                   (ug, *a)):
+        if _dig(c) in pub or eh_nao_fornecedor(nm or ""):
+            continue
+        out.append({"cnpj": _dig(c), "nome": (nm or "").strip(), "valor": round(v or 0, 2), "obs": k})
+    return sorted(out, key=lambda x: -x["valor"])
+
+
+def _metade(forn: list[dict]) -> tuple[int, float, float]:
+    tot = sum(f["valor"] for f in forn)
+    s, k = 0.0, 0
+    for f in forn:
+        if s >= tot / 2:
+            break
+        s += f["valor"]; k += 1
+    return k, s, tot
+
+
+def _rotulo_recorte(governo, de, ate) -> str:
+    if governo:
+        return f"no governo {R.governo(governo)['rotulo']} ({_dt(de)} a {_dt(ate)})"
+    return f"de {_dt(de)} a {_dt(ate)}"
+
+
+def _base(regra, titulo, frase, natureza, valor, cob, fonte=FONTE_OB, **kw) -> dict:
+    estado = "INDISPONIVEL" if cob["estado"] == "INDISPONIVEL" else ("PARCIAL" if cob["estado"] == "PARCIAL" else "VERIFICADO")
+    if cob["estado"] == "PARCIAL":
+        frase += f" Atenção: {cob['nota']}"
+    return {"regra": regra, "titulo": titulo, "frase": frase, "natureza": natureza, "valor": round(valor, 2),
+            "estado": estado, "fonte": fonte, "cobertura": cob, **kw}
+
+
+# ── regras do órgão ────────────────────────────────────────────────────────────────────────────────────────────
+def r_concentracao(con, ug, de, ate, governo, nome) -> list[dict]:
+    cob = R.cobertura("ob", de, ate)
+    if cob["estado"] == "INDISPONIVEL":
+        return [_base("concentracao", "Concentração do dinheiro", f"Sem Ordem Bancária na base {_rotulo_recorte(governo, de, ate)}: "
+                      f"não se mede para quem foi o dinheiro da {nome}.", "FATO", 0, cob)]
+    forn = pago_por_fornecedor(con, ug, de, ate)
+    if not forn:                                # zero medido na cobertura que existe — dito, nunca calado
+        return [_base("concentracao", "Metade do dinheiro", f"Nenhuma Ordem Bancária paga a fornecedor pela {nome} "
+                      f"{_rotulo_recorte(governo, de, ate)} na base.", "FATO", 0, cob, k=0, n=0, maiores=[], gravidade=0)]
+    k, s, tot = _metade(forn)
+    nomes = ", ".join(f["nome"] for f in forn[:min(k, 3)])
+    rot = _rotulo_recorte(governo, de, ate)
+    frase = (f"{rot[0].upper() + rot[1:]}, {k} de {len(forn)} fornecedores receberam metade "
+             f"({_pct(100 * s / tot)}) dos {_bi(tot)} pagos pela {nome} a fornecedores"
+             + (f": {nomes}{' e outros' if k > 3 else ''}." if nomes else "."))
+    return [_base("concentracao", "Metade do dinheiro", frase, "FATO", tot, cob, k=k, n=len(forn),
+                  maiores=forn[:max(k, 10)], gravidade=3 if k <= 3 else 2 if k <= 10 else 1)]
+
+
+def r_mudanca_governos(con, ug, nome) -> list[dict]:
+    """Fornecedor que virou dominante de um governo para o seguinte (só governos com OB na base)."""
+    ant, out = None, []
+    for g in R.governos():
+        jan = R.janela(governo=g["id"])
+        if jan is None:
+            continue
+        cob = R.cobertura("ob", *jan)
+        if cob["estado"] == "INDISPONIVEL":
+            continue
+        forn = pago_por_fornecedor(con, ug, *jan)
+        tot = sum(f["valor"] for f in forn)
+        atual = {"g": g, "jan": jan, "cob": cob, "forn": forn, "tot": tot}
+        if ant and forn and tot > 0:
+            top = forn[0]
+            antes = {f["cnpj"]: i for i, f in enumerate(ant["forn"][:10])}
+            parte = top["valor"] / tot
+            if top["cnpj"] not in antes and parte >= 0.10:
+                cobs = cob if cob["estado"] != "COMPLETO" else ant["cob"]
+                out.append(_base("mudanca_governo", "Novo dominante",
+                                 f"No governo {g['rotulo']}, {top['nome']} virou o maior fornecedor da {nome}: "
+                                 f"{_bi(top['valor'])} ({_pct(100 * parte)} do pago a fornecedores). No governo "
+                                 f"{ant['g']['rotulo']} não estava entre os 10 maiores.", "INDÍCIO", top["valor"], cobs,
+                                 cnpj=top["cnpj"], gravidade=2))
+        ant = atual
+    return out
+
+
+_IMPEDE = re.compile(r"Inc\.?\s*(III|IV)\b|suspens|inid[oô]ne|impediment|declara", re.I)
+
+
+def _sancionados(con, cnpjs: set[str]) -> dict[str, tuple[str, bool]]:
+    """CNPJ → (descrição, impeditiva?). Advertência e multa (art. 87, I e II) não impedem de contratar; suspensão e
+    inidoneidade (III e IV) impedem — o peso do achado segue isso."""
+    out: dict = {}
+    for sql, rot in (("SELECT doc, enquadramento, data_efetivacao FROM siga_sancoes", "sanção no SIGA"),
+                     ("SELECT cpf_cnpj, cadastro || ' ' || coalesce(categoria,''), data_inicio FROM sancoes_federais",
+                      "cadastro federal de sanções")):
+        try:
+            for d, t, dt in con.execute(sql):
+                c = _dig(d)
+                if c not in cnpjs:
+                    continue
+                imp = bool(_IMPEDE.search(t or ""))
+                desc = f"{rot}: {(t or '').strip()}" + (f", desde {dt[:10]}" if dt else "")
+                if c not in out or (imp and not out[c][1]):
+                    out[c] = (desc, imp)
+        except sqlite3.Error:
+            pass
+    return out
+
+
+def _casos_por_cnpj(pasta: Path = CASOS) -> dict[str, str]:
+    out = {}
+    for arq in (pasta.glob("*.md") if pasta.is_dir() else ()):
+        t = arq.read_text(encoding="utf-8", errors="ignore")
+        m = re.match(r"---\n(.*?)\n---", t, re.S)
+        cn = re.search(r"^cnpj:\s*\"?([\d./-]+)", m[1], re.M) if m else None
+        if cn and len(_dig(cn[1])) == 14:
+            out.setdefault(_dig(cn[1]), arq.stem)
+    return out
+
+
+def r_cruzamento(con, conc: dict, nome, casos=None) -> list[dict]:
+    """Quem concentra o dinheiro E tem sanção registrada ou caso aberto no acervo."""
+    if not conc or conc.get("estado") == "INDISPONIVEL":
+        return []
+    maiores = conc.get("maiores") or []
+    alvo = {f["cnpj"]: f for f in maiores}
+    sanc = _sancionados(con, set(alvo))
+    casos = _casos_por_cnpj() if casos is None else casos
+    out = []
+    for c, f in alvo.items():
+        sc = sanc.get(c)
+        motivos = [m for m in (sc[0] if sc else None, f"caso no acervo: {casos[c]}" if c in casos else None) if m]
+        if motivos:
+            grav = 3 if (sc and sc[1]) else 2 if c in casos else 1
+            out.append(_base("cruzamento", "Concentra e tem registro",
+                             f"{f['nome']} está entre os maiores fornecedores da {nome} ({_bi(f['valor'])}) e tem "
+                             f"{' e '.join(motivos)}. Indício a verificar, não acusação.", "INDÍCIO", f["valor"],
+                             conc["cobertura"], cnpj=c, gravidade=grav))
+    return out
+
+
+def r_dezembro(con, ug, de, ate, governo, nome) -> list[dict]:
+    cob = R.cobertura("ob", de, ate)
+    if cob["estado"] == "INDISPONIVEL":
+        return []
+    w, a = _janela_sql(de, ate)
+    rows = con.execute(f"SELECT exercicio, substr(data_emissao_iso,6,2) m, sum(valor) FROM ob_orcamentaria_siafe "
+                       f"WHERE {_paga(con)} AND ug_emitente = ? AND {w} GROUP BY exercicio, m", (ug, *a)).fetchall()
+    por_ano: dict = {}
+    for ano, m, v in rows:
+        por_ano.setdefault(ano, {})[m] = v or 0
+    out = []
+    for ano, meses in sorted(por_ano.items()):
+        if len(meses) < 12:
+            continue                                  # ano incompleto na janela: não compara
+        media = sum(meses.values()) / 12
+        dez = meses.get("12", 0)
+        if media > 0 and dez >= 2 * media and dez - media >= 1e6:
+            vezes = str(round(dez / media, 1)).replace(".", ",")
+            out.append(_base("dezembro", "Corrida de dezembro",
+                             f"Em dezembro de {ano}, a {nome} pagou {_bi(dez)}, {vezes} vezes a média mensal do ano "
+                             f"({_bi(media)}).",
+                             "INDÍCIO", dez, cob, ano=ano, gravidade=1))
+    return out
+
+
+def achados(con, entidade: str, ident: str, *, governo: str | None = None, de: str | None = None,
+            ate: str | None = None, casos: dict | None = None) -> dict:
+    jan = R.janela(governo=governo, de=de, ate=ate)
+    if jan is None:
+        return {"entidade": entidade, "id": ident, "achados": [], "nota": "Esse governo ainda não começou."}
+    de, ate = jan
+    if entidade != "orgao":
+        raise ValueError("v1: só entidade=orgao (fornecedor e cidade vêm no passo seguinte)")
+    nome_completo = nome_orgao(con, ident, int(ate[:4]))
+    nome = nome_completo.split(" - ")[0].strip() if " - " in nome_completo else nome_completo
+    conc = r_concentracao(con, ident, de, ate, governo, nome)
+    lista = conc + r_cruzamento(con, conc[0] if conc else None, nome, casos) + r_dezembro(con, ident, de, ate, governo, nome)
+    if not governo and not de:
+        lista += r_mudanca_governos(con, ident, nome)
+    lista.sort(key=lambda a: (a["regra"] != "concentracao", -a.get("gravidade", 0), -a["valor"]))
+    return {"entidade": entidade, "id": ident, "nome": nome_completo, "sigla": nome, "de": de, "ate": ate, "governo": governo,
+            "achados": lista, "metodo": "Regras determinísticas (compliance_agent/achados); OB pela regra _ob_paga."}

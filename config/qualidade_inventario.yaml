@@ -673,6 +673,9 @@ rotas:
   "/api/territorio/estado": {classe: afirma, afirma: "Mapa dos 92 municípios do RJ: valor contratado/pago por município, por grau de certeza da atribuição, e baldes do que não tem município.", fonte: "data/territorio.db via compliance_agent.territorio (PNCP + SIGA/TCE-RJ + DOERJ; pago = OB SIAFE pela perícia contábil)"}
   "/api/territorio/estado/{cod_ibge}": {classe: afirma, afirma: "Ficha de um município: contratos do Estado atribuídos a ele, órgãos, fornecedores, série por ano e mês e indícios da perícia contábil.", fonte: "data/territorio.db (territorio_contrato_estado)"}
   "/api/territorio/pcrj": {classe: afirma, afirma: "Mapa das 5 APs da Prefeitura do Rio: valor contratado por área.", fonte: "data/territorio.db via compliance_agent.territorio"}
+  "/api/achados": {classe: afirma, afirma: "O que o JFN achou num órgão e recorte (período/governo): metade do dinheiro, novo dominante entre governos, quem concentra e tem sanção ou caso, corrida de dezembro — fato ou indício, com cobertura.", fonte: "compliance_agent.achados (OB SIAFE pela regra _ob_paga, siga_sancoes, sancoes_federais, vault/casos)"}
+  "/api/orgaos/ranking": {classe: afirma, afirma: "Órgãos pelo pago a fornecedores no recorte, com quantos fornecedores levaram metade do dinheiro.", fonte: "compliance_agent.achados (OB SIAFE pela regra _ob_paga)"}
+  "/api/recorte/governos": {classe: operacional, afirma: "Mandatos do Governo do RJ e cobertura de cada fonte para o filtro global.", fonte: "config/governos.yaml"}
   "/api/territorio/pcrj/{ap}": {classe: afirma, afirma: "Ficha de uma AP: contratos da Prefeitura atribuídos a ela.", fonte: "data/territorio.db (territorio_contrato_pcrj)"}
   "/api/trace/{correlation_id}": {classe: operacional, afirma: "Etapas registradas de um request (correlation-id) para depuração.", fonte: "A DECLARAR"}
   "/api/tunnel/collect": {classe: operacional, afirma: "Dispara coleta de OBs pelo tunnel Windows.", fonte: "A DECLARAR"}
