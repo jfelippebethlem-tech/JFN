@@ -41,6 +41,7 @@ _SEM_UI_POR_DESENHO = {
     "/api/tunnel/status", "/api/tunnel/collect", "/tunnel", "/ws", "/otp",
     # autenticação e páginas (destino de link, não de fetch)
     "/login_jfn", "/logout_jfn", "/", "/painel", "/auditoria", "/cockpit", "/chat", "/hermes",
+    "/operacional",   # 29/11: painel operacional antigo; entra pelo botão «Operacional» do painel v2 (bundle do jfn-site)
     "/graph", "/controle",
     # downloads servidos por link direto
     "/reports/{filename}", "/screenshots", "/exports",
