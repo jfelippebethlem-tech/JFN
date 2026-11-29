@@ -798,6 +798,8 @@ _EXTRA = {
     "runcrate":    ("https://api.runcrate.ai/v1",             "deepseek-ai/DeepSeek-V4.1-Flash", ["RUNCRATE_API_KEY"],      "RUNCRATE_MODEL"),
     # AxForge (UE): 3 mi tokens/30 dias grátis após "card check" — CARTÃO CADASTRADO: cap baixo (abaixo do grátis).
     "axforge":     ("https://api.axforge.ai/v1",              "qwen3.8-27b",                ["AXFORGE_API_KEY"],              "AXFORGE_MODEL"),
+    # AionLabs: 20 mil tokens/dia grátis compartilhados (doc oficial de rate limits); cartão verificado, não cobra.
+    "aion":        ("https://api.aionlabs.ai/v1",             "aion-labs/aion-3.5-mini",    ["AION_API_KEY"],                 "AION_MODEL"),
     # Gonka Broker: 100 mil tokens iniciais grátis (SMS +55 recusado) — gasta e acaba; sem cartão.
     "gonka":       ("https://proxy.gonkabroker.com/v1",       "zai-org/GLM-5.3-Flash",      ["GONKA_API_KEY"],                "GONKA_MODEL"),
     # Mistral (tier Experiment ~1B tok/mês): small default; Codestral (coding) via MISTRAL_MODEL=codestral-latest.
@@ -826,6 +828,7 @@ _MONTH_CAP = {
     "runcrate":      2000,   # cota semanal grátis em 5 modelos; saldo 0 sem cartão (o pago dá erro, não cobra)
     "axforge":       250,    # 3 mi tok/30 d grátis; cartão cadastrado → 250 req × ≤ 10 mil tok fica abaixo do grátis
     "gonka":         20,     # 100 mil tokens iniciais, uma vez só
+    "aion":          400,    # 20 mil tok/dia grátis: ~13 req/dia de ≤ 1,5 mil tokens
 }
 _MONTH_CAP = {k: int(os.environ.get(f"CAP_{k.upper()}", v)) for k, v in _MONTH_CAP.items()}
 _MONTH_CAP = {k: v for k, v in _MONTH_CAP.items() if v > 0}

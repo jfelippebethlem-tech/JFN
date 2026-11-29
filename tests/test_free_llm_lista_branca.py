@@ -123,4 +123,5 @@ def test_novos_gratis_tem_cap_e_ficam_fora_da_ordem_automatica():
     na cascata automática antes da bancada de coleta (regra do dono: ≥ Sonnet e zero erro)."""
     from compliance_agent.llm import free_llm as F
     assert F._MONTH_CAP["axforge"] <= 300 and F._MONTH_CAP["gonka"] <= 20 and "runcrate" in F._MONTH_CAP
-    assert not {"runcrate", "axforge", "gonka"} & set(F._get_provider_order())
+    assert not {"runcrate", "axforge", "gonka", "aion"} & set(F._get_provider_order())
+    assert F._MONTH_CAP["aion"] <= 400
