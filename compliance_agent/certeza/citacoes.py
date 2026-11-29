@@ -285,9 +285,19 @@ def varrer(con: sqlite3.Connection, superficies: dict, raiz: Path | None = None,
     if cer.get("busca") and buscar:
         # 34 valores superados para 12 buscas por ciclo (medido em 20/11/2026): a fila é em rodízio — primeiro o
         # valor conferido há mais tempo — e cada busca que responde é uma unidade lida, que cura a sua divergência.
+        # A divergência ABERTA vai à frente (29/11/2026: com 354 valores, a volta do rodízio leva ~6 dias e a nota já
+        # corrigida seguia acusada até chegar a sua vez) — rebuscá-la no ciclo seguinte é o que a cura ou confirma.
+        # Até metade do teto: aberta que persiste não pode tomar o ciclo inteiro e parar o rodízio do resto.
         ultima = dict(con.execute("SELECT nome, MAX(em) FROM medida WHERE nome LIKE 'busca_indice:%' GROUP BY nome"))
+        con.executescript(DDL)
+        abertas_idx = set(con.execute("SELECT fato_id, encontrado FROM divergencia "
+                                      "WHERE fechada_em IS NULL AND superficie='cerebro_indice'"))
         fila = sorted(((a, antigo) for a in alv if a["unidade"] == "BRL" for antigo in a["superados"]),
                       key=lambda p: ultima.get(f"busca_indice:{p[0]['fato_id']}:{p[1]}", 0))
+        frente = [i for i, (a, antigo) in enumerate(fila)
+                  if (a["fato_id"], fatos.formatar(antigo, "BRL")) in abertas_idx][:max(1, config.TETO_BUSCAS_CEREBRO // 2)]
+        na_frente = set(frente)
+        fila = [fila[i] for i in frente] + [p for i, p in enumerate(fila) if i not in na_frente]
         inteira = len(fila) <= config.TETO_BUSCAS_CEREBRO
         for a, antigo in fila[:config.TETO_BUSCAS_CEREBRO]:
             s_ant = fatos.formatar(antigo, "BRL")

@@ -160,6 +160,23 @@ def test_controle_busca_que_nao_respondeu_nao_cura_a_divergencia_do_indice(cz, m
     assert r["abertas"] == 2 and v["indisponiveis"]
 
 
+def test_divergencia_aberta_do_indice_e_rebuscada_no_ciclo_seguinte_antes_do_rodizio(cz, monkeypatch):
+    """Produção 29/11/2026: 354 valores superados, 12 buscas por ciclo — a volta do rodízio leva ~6 dias. A nota já
+    corrigida (e o índice já reindexado) seguia acusada por dias, porque a unidade aberta só voltava na sua vez."""
+    monkeypatch.setattr(config, "TETO_BUSCAS_CEREBRO", 2)
+    _muitos_superados(cz)
+    sup = {"cerebro": {"busca": True}}
+    so_f4 = lambda q, k: _velho(q, k) if q.startswith("1.000.004") else []   # noqa: E731
+    for ciclo in range(3):                                      # 3 ciclos: todos os 5 valores conferidos uma vez
+        v = citacoes.varrer(cz, sup, buscar=so_f4, agora=1000.0 + ciclo)
+        citacoes.conciliar(cz, v["divergencias"], v["conferidas"], 1000.0 + ciclo)
+    assert [d["fato_id"] for d in citacoes.abertas(cz)] == ["teste:f4:valor"]
+    pedidas = []
+    v = citacoes.varrer(cz, sup, buscar=lambda q, k: pedidas.append(q) or [], agora=1010.0)
+    assert "1.000.004,11" in pedidas, "a unidade aberta tem de ser rebuscada já, não na próxima volta do rodízio"
+    assert citacoes.conciliar(cz, v["divergencias"], v["conferidas"], 1010.0)["abertas"] == 0
+
+
 def test_indice_respeita_a_pasta_ignorada_do_vault_o_alarme_nao_se_realimenta(tres_versoes):
     sup = {"vault": {"pasta": "/nao/existe", "ignorar": ["aprendizados/automelhoria"]}, "cerebro": {"busca": True}}
     eco = [{"source": "vault", "path": "aprendizados/automelhoria/2026-11-20.md", "heading": "",
