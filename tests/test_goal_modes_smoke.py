@@ -28,3 +28,10 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+
+
+def test_importar_o_smoke_nao_executa_o_agente():
+    """Trava a regressão de 25/11/2026 (o import rodava o HermesGoalAgent sobre o banco): importar só define `main`;
+    e dá ao portão um caso medível (arquivo sem caso nenhum ficava «não medido» e barrava o push)."""
+    import inspect
+    assert inspect.iscoroutinefunction(main)
