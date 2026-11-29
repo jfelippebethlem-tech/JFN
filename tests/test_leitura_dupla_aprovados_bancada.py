@@ -18,7 +18,7 @@ from compliance_agent.llm import free_llm as F
 
 
 def test_aprovados_sao_so_os_da_bancada_e_todos_free():
-    assert M._APROVADOS_LEITURA == (("openrouter", "particle-ai/particle-1:free"), ("nous", "qwen/qwen4-max:free"))
+    assert M._APROVADOS_LEITURA == (("openrouter", "particle-ai/particle-1:free"),)   # qwen4-max:free saiu da Nous (29/11)
     assert all(m.endswith(":free") for _, m in M._APROVADOS_LEITURA)
 
 

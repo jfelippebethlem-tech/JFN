@@ -489,7 +489,8 @@ _NUNCA = frozenset({"gemini", "cerebras"})
 #   qwen/qwen4-max:free (nous)    90,0% × Sonnet 88,0% (37 × 42 erros), 0 invenção · mediana 106 s; 429 "fair-share"
 # Fora: as 4 Nemotron `:free` (inventaram valor/dispositivo contra a fonte), cohere e dots-3-note (< Sonnet; o dots
 # saiu do catálogo do OpenRouter em 21/11). Scripts e resultados: ~/.local/state/jfn-bancada-free-20261120/.
-_APROVADOS_LEITURA = (("openrouter", "particle-ai/particle-1:free"), ("nous", "qwen/qwen4-max:free"))
+# 29/11/2026: qwen4-max:free SUMIU da Nous (só a versão paga, US$ 1,425/4,275 por 1M) — fora (§4.1; jfn-brain 2200)
+_APROVADOS_LEITURA = (("openrouter", "particle-ai/particle-1:free"),)
 _TIMEOUT_OPENROUTER_S = 60      # mediana 20,7 s na bancada; a janela inteira tem `_LIMITE_S` = 150 s para a cadeia toda
 
 
