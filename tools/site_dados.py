@@ -206,10 +206,11 @@ def casos_publicos(con, paga: str, vault: Path, limite: int = 40) -> list[dict]:
         cnpj_fmt = f"{cnpj[:2]}.{cnpj[2:5]}.{cnpj[5:8]}/{cnpj[8:12]}-{cnpj[12:]}" if cnpj else ""
         nome = v = a0 = a1 = None
         if cnpj and p.get("esfera") != "municipal-rio":    # SIAFE é do Estado; Prefeitura não tem OB nesta base
-            cond = f"{paga} AND replace(replace(replace(credor,'.',''),'/',''),'-','') = ?" + (" AND ug_pagadora = ?" if ug else "")
+            por_ug = " AND ug_pagadora = ?" if ug else ""
             nome, v, _, a0, a1 = con.execute(
                 f"SELECT max(nome_credor), sum(valor), count(*), min(exercicio), max(exercicio) FROM ob_orcamentaria_siafe "
-                f"WHERE {cond}", (cnpj, ug) if ug else (cnpj,)).fetchone()
+                f"WHERE {paga} AND replace(replace(replace(credor,'.',''),'/',''),'-','') = ?{por_ug}",
+                (cnpj, ug) if ug else (cnpj,)).fetchone()
         sev = p.get("severidade", "")
         motivo = re.search(r"\((.*)\)", sev)
         nome_nota = re.sub(r"\s*[(×].*", "", p.get("entidade") or p.get("fornecedor") or "")

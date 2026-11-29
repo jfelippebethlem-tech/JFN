@@ -50,7 +50,7 @@ def _ler(proc: str, modelo: str) -> tuple[list[dict], int, int]:
         try:
             resp = asyncio.run(dc.gerar_gemini(msgs, model=modelo, max_tokens=8000, json_saida=True,
                                                tarefa="bancada_leitura_gratis"))
-        except Exception as e:                      # noqa: BLE001 — falha do provedor conta como inválida
+        except (RuntimeError, OSError, ValueError) as e:   # falha do provedor (TimeoutError é OSError) = inválida
             print(f"  ! {proc}: {str(e)[:120]}", flush=True)
             resp = None
         ids = {d["doc_id"] for d in f["docs"]}
