@@ -1084,7 +1084,13 @@ def avisar_telegram(texto: str, enviar=None) -> int | None:
 
 
 def avisar(texto: str, rodar=subprocess.run, log=print) -> bool:
+    """Dono 29/11/2026: «não quero o Yoda me mandando várias coisas aleatórias» (e "Yoda só fala quando pedido", 22/11).
+    O aviso vai SÓ para o log; o Telegram só com JFN_RELIGAR_TELEGRAM=1 (o dono pediu explicitamente)."""
+    import os
     import shlex
+    if os.environ.get("JFN_RELIGAR_TELEGRAM", "").strip() != "1":
+        log(f"[aviso] só no log (Telegram desligado, dono 29/11): {texto}")
+        return True
     rc = rodar_cmd("vm1", AVISO_CMD.format(texto=shlex.quote(texto)), rodar)
     log(f"[aviso] {'entregue' if rc == 0 else 'NÃO entregue'}: {texto}")
     return rc == 0

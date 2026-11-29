@@ -199,7 +199,16 @@ def test_executar_roda_o_comando_do_e15_antes_do_e16(monkeypatch):
     assert any(k == "cmd" for k, _ in ordem[i15:i16])
 
 
+def test_aviso_nao_vai_ao_telegram_sem_pedido_do_dono(monkeypatch):
+    """Dono 29/11/2026: o Yoda não manda aviso sozinho — sem JFN_RELIGAR_TELEGRAM=1 nada é enviado."""
+    monkeypatch.delenv("JFN_RELIGAR_TELEGRAM", raising=False)
+    feito = []
+    monkeypatch.setattr(R, "rodar_cmd", lambda no, c, rodar=None: feito.append(c) or 0)
+    assert R.avisar("x", log=lambda *a: 0) is True and feito == []
+
+
 def test_executar_sem_aviso_de_inicio_nao_faz_nada(monkeypatch):
+    monkeypatch.setenv("JFN_RELIGAR_TELEGRAM", "1")
     feito = []
     monkeypatch.setattr(R, "rodar_cmd", lambda no, c, rodar=None: feito.append(c) or 1)   # aviso falha
     assert R.executar(R.plano_religar(REAL, []), REAL, 0, con=None, log=lambda *a: 0) == 1
