@@ -95,3 +95,19 @@ def test_trilha_liquida_de_anulacao_e_confere_a_ordem(tmp_path, monkeypatch):
     assert d["pago"]["valor"] == 31000.0 and d["empenhado"]["estado"] == "VERIFICADO"
     ruim = S.gerar(_trilha_con(500.0, 0.0, 3000.0, 1000.0), tmp_path)["dinheiro"]   # liquidado > empenhado
     assert ruim["empenhado"]["estado"] == "INDISPONIVEL" and "violada" in ruim["nota"]
+
+
+def test_casos_publicos_so_empresa_rj_e_valor_da_ob(tmp_path, monkeypatch):
+    """28/11/2026 (dono: «pode colocar nome das empresas»): o nome vem do SIAFE; federal fica fora (escopo RJ);
+    CNPJ de ente público (Estado/Prefeitura) nunca aparece como empresa — vale a linha «Fornecedor» do parecer;
+    valor = OB paga, e sem OB é INDISPONIVEL (nunca 0)."""
+    fm = "---\nstatus: aberto\ngrau: \"🔴\"\nesfera: {e}\ncnpj: \"{c}\"\nug: \"{u}\"\nseveridade: 🔴 alto (motivo 123.456.789-00)\n---\n{corpo}"
+    (tmp_path / "a.md").write_text(fm.format(e="estadual", c="11.222.333/0001-81", u="294200", corpo=""))
+    (tmp_path / "b.md").write_text(fm.format(e="federal", c="55.666.777/0001-81", u="", corpo=""))
+    (tmp_path / "c.md").write_text(fm.format(e="municipal-rio", c="42.498.733/0001-48", u="",
+                                             corpo="| **Fornecedor** | EMPRESA DO PARECER LTDA |\n"))
+    (tmp_path / "d.md").write_text(fm.format(e="estadual", c="42.498.600/0001-71", u="", corpo="").replace("aberto", "aberto"))
+    c = S.casos_publicos(_con(), S._ob_paga(_con()), tmp_path)
+    assert [x["empresa"] for x in c] == ["EMPRESA REAL LTDA", "EMPRESA DO PARECER LTDA"]
+    assert c[0]["pago"]["valor"] == 1000.0 and "123.456.789-00" not in c[0]["motivo"]
+    assert c[1]["pago"]["estado"] == "INDISPONIVEL" and c[1]["pago"]["valor"] is None

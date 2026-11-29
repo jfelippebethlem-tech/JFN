@@ -159,6 +159,72 @@ def sistema() -> dict:
             "saude": _n(sd.get("estado"), FONTE_MOTOR, "; ".join(sd.get("motivos") or [])[:300]), "nos": nos}
 
 
+# raízes de CNPJ do próprio Estado do RJ (42.498.600) e do Município do Rio (42.498.733): ente público, nunca empresa
+RAIZ_GOV_RJ = {"42498600", "42498733"}
+_CPF = re.compile(r"\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)")
+
+
+def _frontmatter(arq: Path) -> dict:
+    t = arq.read_text(encoding="utf-8", errors="ignore")
+    m = re.match(r"---\n(.*?)\n---", t, re.S)
+    out = {}
+    for linha in (m[1].splitlines() if m else []):
+        k = re.match(r"([a-z_]+):\s*(.*)", linha)
+        if k:
+            out[k[1]] = k[2].strip().strip('"')
+    return out
+
+
+def casos_publicos(con, paga: str, vault: Path, limite: int = 40) -> list[dict]:
+    """Casos ABERTOS 🔴/🟡 do acervo para o site público (dono 28/11: «pode colocar nome das empresas»).
+    Nome da empresa = o do credor no SIAFE (fonte oficial) e, sem OB, o da nota. O valor é a OB PAGA do SIAFE da UG
+    do caso ao CNPJ do caso (regra _ob_paga) — nunca o valor declarado na nota. Sem OB = INDISPONIVEL, nunca 0.
+    CPF é removido do motivo. Rótulo de indício fica no site (indício ≠ acusação)."""
+    publicos = {c for c, nat in con.execute("SELECT cnpj, natureza FROM orgao_esfera") if eh_administracao_publica(nat)}
+    out = []
+    for arq in sorted(vault.glob("*.md")):
+        p = _frontmatter(arq)
+        grau, cnpj = p.get("grau", ""), re.sub(r"\D", "", p.get("cnpj", ""))
+        if p.get("status") != "aberto" or grau not in ("🔴", "🟡") or p.get("esfera") == "federal":
+            continue                                   # escopo do dono: só RJ (Estado e Prefeitura do Rio)
+        if len(cnpj) != 14 or cnpj in publicos or cnpj[:8] in RAIZ_GOV_RJ or eh_nao_fornecedor(p.get("entidade") or ""):
+            # parecer de contrato: o `cnpj` da nota é o do ÓRGÃO; a empresa está na linha «Fornecedor» do corpo
+            corpo = arq.read_text(encoding="utf-8", errors="ignore")
+            f = re.search(r"\*\*Fornecedor\*\*\s*\|\s*([^|\n]+)", corpo)
+            if not f:
+                continue
+            p["fornecedor"] = f[1].strip()
+            cnpj = re.sub(r"\D", "", (re.search(r"\(([\d./-]{14,18})\)", f[1]) or [None, ""])[1])
+            o = re.search(r"\*\*Órgão\*\*\s*\|\s*([^|\n]+)", corpo)
+            p["orgao"] = p.get("orgao") or (o[1].strip() if o else "")
+            p["entidade"] = ""
+            if cnpj in publicos or cnpj[:8] in RAIZ_GOV_RJ:
+                continue
+        if len(cnpj) != 14:
+            cnpj = ""
+        ug = re.sub(r"\D", "", p.get("ug", ""))
+        cnpj_fmt = f"{cnpj[:2]}.{cnpj[2:5]}.{cnpj[5:8]}/{cnpj[8:12]}-{cnpj[12:]}" if cnpj else ""
+        nome = v = a0 = a1 = None
+        if cnpj and p.get("esfera") != "municipal-rio":    # SIAFE é do Estado; Prefeitura não tem OB nesta base
+            cond = f"{paga} AND replace(replace(replace(credor,'.',''),'/',''),'-','') = ?" + (" AND ug_pagadora = ?" if ug else "")
+            nome, v, _, a0, a1 = con.execute(
+                f"SELECT max(nome_credor), sum(valor), count(*), min(exercicio), max(exercicio) FROM ob_orcamentaria_siafe "
+                f"WHERE {cond}", (cnpj, ug) if ug else (cnpj,)).fetchone()
+        sev = p.get("severidade", "")
+        motivo = re.search(r"\((.*)\)", sev)
+        nome_nota = re.sub(r"\s*[(×].*", "", p.get("entidade") or p.get("fornecedor") or "")
+        out.append({
+            "empresa": (nome or nome_nota or "").strip() or cnpj_fmt, "cnpj": cnpj_fmt,
+            "orgao": p.get("orgao", ""), "ug": ug, "grau": grau, "estado": p.get("estado") or "PENDENTE",
+            "motivo": _CPF.sub("[CPF omitido]", motivo[1] if motivo else "")[:220],
+            "pago": _n(round(v, 2), FONTE_OB, f"OB paga da UG {ug or 'qualquer'} ao CNPJ, {a0}–{a1}") if v
+            else _n(None, FONTE_OB, "sem OB paga na base (Prefeitura do Rio não está no SIAFE do Estado)" if p.get("esfera") == "municipal-rio" else "sem OB paga na base para este par UG × CNPJ", "INDISPONIVEL"),
+            "atualizado": p.get("data", ""),
+        })
+    out.sort(key=lambda c: (c["grau"] != "🔴", -(c["pago"]["valor"] or 0)))
+    return out[:limite]
+
+
 def gerar(con: sqlite3.Connection, vault: Path) -> dict:
     paga = _ob_paga(con)
     # ente público NÃO é fornecedor (regra da casa): nome (entidades_gov.eh_nao_fornecedor — fundos, prefeituras, AAE,
@@ -214,6 +280,7 @@ def gerar(con: sqlite3.Connection, vault: Path) -> dict:
             "nota": "altura do prédio = OB paga no exercício; indício não é marcado aqui (ver Casos)",
         },
         "dinheiro": trilha(con, paga, ug),
+        "casos": casos_publicos(con, paga, vault),
         "sistema": sistema(),
     }
 
