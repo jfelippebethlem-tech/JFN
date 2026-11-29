@@ -178,6 +178,10 @@ def gravar(con, processo: str, ap: dict, ctx: Contexto, outdir: Path, inicio: st
                                    for v in ap["versoes"]])
         cur.executemany(_INS_VER, [(processo, v["doc_id"], v["sha256"], ORIGEM, em, aid, v["id_documento"] or None,
                                     v["titulo"] or None) for v in ap["versoes"]])
+        from compliance_agent.aplicacao.estagios import binario_onde as BO
+        for v in ap["versoes"]:                    # índice de onde está o binário (captura_006)
+            fp = (outdir / v["arquivo"]).resolve()
+            BO.registrar(con, v["sha256"], ctx.no, fp, "e3", fp.stat().st_size if fp.is_file() else None)
     novas = con.execute("SELECT count(*) FROM versoes WHERE aquisicao_id = %s", (aid,)).fetchone()[0]
     return {"processo": processo, "aquisicao_id": aid, "outdir": str(outdir),
             "versoes": [[v["doc_id"], v["sha256"], v["arquivo"]] for v in ap["versoes"]],

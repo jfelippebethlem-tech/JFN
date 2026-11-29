@@ -280,12 +280,19 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
         # manifesto existir; não achou (ou achou outro sha) ⇒ traz a cópia canônica UMA vez e procura de novo.
         if not trouxe and not any(p.is_file() and sha256_arquivo(p) == sha for p in candidatos) and trazer_captura(outdir):
             candidatos = _do_manifesto(outdir, processo, doc_id)
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
     for p in candidatos:
         if p.is_file():
             if sha256_arquivo(p) != sha:
                 raise ErroPermanente(f"{processo} {doc_id}: {p.name} não é a versão {sha[:12]} (sha256 diferente)")
+            BO.registrar(con, sha, BO.no_atual(), p.resolve(), "localizador", p.stat().st_size)
             return p
-    raise RuntimeError(f"{processo} {doc_id}: binário {sha[:12]} não está no disco (procurei {len(candidatos)})")
+    # 29/11/2026 (dono: «tem que ter índice nisso tudo»): não está aqui ⇒ o índice diz em que nó está e traz UM arquivo
+    achado = BO.buscar(con, sha, A.RAIZ)
+    if achado is not None:
+        return achado
+    raise RuntimeError(f"{processo} {doc_id}: binário {sha[:12]} não está no disco (procurei {len(candidatos)}) "
+                       "nem no índice de onde está cada binário (binario_onde)")
 
 
 # ══ 5. registro no PG ═══════════════════════════════════════════════════════════════════════════════════════════

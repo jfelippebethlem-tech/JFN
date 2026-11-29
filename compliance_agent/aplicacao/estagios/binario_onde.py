@@ -1,0 +1,86 @@
+# -*- coding: utf-8 -*-
+"""Índice de ONDE está cada binário capturado (tabela `binario_onde`, captura_006 — dono 29/11/2026: «tem que ter
+índice nisso tudo»).
+
+Cada nó tem uma cópia PARCIAL da pasta de captura (e o HD externo do it-campo guarda o que saiu das VMs): o localizador
+adivinhava — o próprio disco, uma cópia da VM-2 — e desistia. Agora: todo arquivo achado com sha conferido é
+REGISTRADO, e o que falta aqui é BUSCADO no nó que o índice aponta, para `data/binario_cache/<sha256>.pdf` (nunca
+dentro da pasta de captura: os manifestos dos nós diferem e um nome igual pode ser de outro documento). Cópia que não
+confere mais (apagada, outro sha) sai do índice."""
+from __future__ import annotations
+
+import hashlib
+import os
+import socket
+import subprocess
+from pathlib import Path
+
+# como ESTE nó alcança os outros por ssh (o it-campo não serve arquivo do WSL por ssh: o que só ele tem roda nele)
+SSH_DO_NO = {"vm1": "vm1-ts", "vm2": "vm2-ts"}
+NO_HD = "itcampo-hd"
+
+
+def no_atual() -> str:
+    """O nó que o supervisor declarou ao job (`JFN_NO`); fora do fluxo, o nome da máquina."""
+    return (os.environ.get("JFN_NO") or socket.gethostname()).strip()
+
+
+def _ssh_do_no(no: str) -> str | None:
+    extra = dict(x.split("=", 1) for x in (os.environ.get("JFN_NO_SSH") or "").split(",") if "=" in x)
+    return extra.get(no) or SSH_DO_NO.get(no)
+
+
+def sha256_arquivo(p: Path) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def registrar(con, sha256: str, no: str, caminho: Path | str, fonte: str, bytes_: int | None = None) -> None:
+    con.execute("INSERT INTO binario_onde(sha256, no, caminho, bytes, fonte) VALUES (%s,%s,%s,%s,%s) "
+                "ON CONFLICT (sha256, no, caminho) DO UPDATE SET visto_em = now(), bytes = excluded.bytes",
+                (sha256, no, str(caminho), bytes_, fonte))
+
+
+def esquecer(con, sha256: str, no: str, caminho: Path | str) -> None:
+    con.execute("DELETE FROM binario_onde WHERE sha256 = %s AND no = %s AND caminho = %s", (sha256, no, str(caminho)))
+
+
+def copias(con, sha256: str) -> list[tuple[str, str]]:
+    return [(n, c) for n, c in con.execute("SELECT no, caminho FROM binario_onde WHERE sha256 = %s "
+                                          "ORDER BY visto_em DESC", (sha256,))]
+
+
+def cache_local(raiz: Path) -> Path:
+    return Path(raiz) / "data" / "binario_cache"
+
+
+def buscar(con, sha256: str, raiz: Path, rodar=subprocess.run) -> Path | None:
+    """Acha o binário pelo índice: cópia local (este nó ou o HD montado aqui) ou rsync de UM arquivo do nó que o
+    tem para `data/binario_cache/<sha>.pdf`. Sha conferido sempre; cópia que não confere sai do índice."""
+    aqui = no_atual()
+    destino = cache_local(raiz) / f"{sha256}.pdf"
+    if destino.is_file() and sha256_arquivo(destino) == sha256:
+        return destino
+    locais = {aqui, NO_HD} if aqui == "itcampo" else {aqui}
+    for no, caminho in sorted(copias(con, sha256), key=lambda x: x[0] not in locais):   # local antes da rede
+        p = Path(caminho)
+        if no in locais:
+            if p.is_file() and sha256_arquivo(p) == sha256:
+                return p
+            esquecer(con, sha256, no, caminho)
+            continue
+        host = _ssh_do_no(no)
+        if not host:
+            continue
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        r = rodar(["rsync", "-a", "--timeout=120", f"{host}:{caminho}", str(destino)], capture_output=True,
+                  text=True, timeout=900)
+        if r.returncode == 0 and destino.is_file():
+            if sha256_arquivo(destino) == sha256:
+                registrar(con, sha256, aqui, destino, "localizador", destino.stat().st_size)
+                return destino
+            destino.unlink()
+    return None

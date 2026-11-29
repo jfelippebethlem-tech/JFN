@@ -1,0 +1,87 @@
+# -*- coding: utf-8 -*-
+"""Índice de onde está cada binário (captura_006; dono 29/11/2026: «tem que ter índice nisso tudo»). Medido: dos 441
+PDFs que o it-campo não tinha, 438 estavam na VM-2 e 3 só na VM-1 — e nada dizia onde."""
+import hashlib
+import subprocess
+
+from compliance_agent.aplicacao.estagios import binario_onde as BO
+from tests.fluxo_pg import precisa_pg
+from tests.test_estagio_arvore import pg  # noqa: F401 — esquema temporário da captura
+
+
+def _pdf(p, corpo=b"%PDF-1.4 teste"):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(corpo)
+    return hashlib.sha256(corpo).hexdigest()
+
+
+@precisa_pg
+def test_registra_sem_duplicar_e_acha_a_copia_local(pg, tmp_path, monkeypatch):  # noqa: F811
+    con, _ = pg
+    monkeypatch.setenv("JFN_NO", "vm2")
+    sha = _pdf(tmp_path / "integra_x" / "001.pdf")
+    BO.registrar(con, sha, "vm2", tmp_path / "integra_x" / "001.pdf", "e3", 15)
+    BO.registrar(con, sha, "vm2", tmp_path / "integra_x" / "001.pdf", "localizador", 15)
+    assert BO.copias(con, sha) == [("vm2", str(tmp_path / "integra_x" / "001.pdf"))]
+    assert BO.buscar(con, sha, tmp_path) == tmp_path / "integra_x" / "001.pdf"
+
+
+@precisa_pg
+def test_copia_que_sumiu_sai_do_indice_e_a_de_outro_no_vem_por_rsync(pg, tmp_path, monkeypatch):  # noqa: F811
+    con, _ = pg
+    monkeypatch.setenv("JFN_NO", "itcampo")
+    corpo = b"%PDF-1.4 documento da VM-2"
+    sha = hashlib.sha256(corpo).hexdigest()
+    BO.registrar(con, sha, "itcampo", tmp_path / "sumiu.pdf", "varredura")           # não existe mais aqui
+    BO.registrar(con, sha, "vm2", "/home/ubuntu/JFN-worker/data/sei_cache/integra_y/615.pdf", "e3")
+    pedidos = []
+
+    def rodar(argv, **k):
+        pedidos.append(argv)
+        open(argv[-1], "wb").write(corpo)                                              # o rsync trouxe o arquivo
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    achado = BO.buscar(con, sha, tmp_path, rodar=rodar)
+    assert achado == tmp_path / "data" / "binario_cache" / f"{sha}.pdf"
+    assert pedidos[0][-2] == "vm2-ts:/home/ubuntu/JFN-worker/data/sei_cache/integra_y/615.pdf"
+    nos = {n for n, _ in BO.copias(con, sha)}
+    assert "itcampo" in nos and str(tmp_path / "sumiu.pdf") not in {c for _, c in BO.copias(con, sha)}
+
+
+@precisa_pg
+def test_rsync_com_outro_conteudo_nao_vale(pg, tmp_path, monkeypatch):  # noqa: F811
+    con, _ = pg
+    monkeypatch.setenv("JFN_NO", "itcampo")
+    sha = hashlib.sha256(b"o certo").hexdigest()
+    BO.registrar(con, sha, "vm1", "/x/y.pdf", "e3")
+
+    def rodar(argv, **k):
+        open(argv[-1], "wb").write(b"outro arquivo")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    assert BO.buscar(con, sha, tmp_path, rodar=rodar) is None
+    assert not (tmp_path / "data" / "binario_cache" / f"{sha}.pdf").exists()
+
+
+@precisa_pg
+def test_no_itcampo_o_hd_montado_e_local(pg, tmp_path, monkeypatch):  # noqa: F811
+    con, _ = pg
+    monkeypatch.setenv("JFN_NO", "itcampo")
+    sha = _pdf(tmp_path / "hd" / "integra_z" / "003.pdf")
+    BO.registrar(con, sha, BO.NO_HD, tmp_path / "hd" / "integra_z" / "003.pdf", "varredura")
+    assert BO.buscar(con, sha, tmp_path, rodar=lambda *a, **k: 1 / 0) == tmp_path / "hd" / "integra_z" / "003.pdf"
+
+
+@precisa_pg
+def test_varredura_registra_pelo_sha_so_o_que_e_versao_e_nao_refaz(pg, tmp_path):  # noqa: F811
+    import json
+    from tools import indice_binarios as IB
+    con, _ = pg
+    sha = _pdf(tmp_path / "integra_a" / "000.pdf", b"%PDF versao capturada")
+    _pdf(tmp_path / "integra_a" / "001.pdf", b"%PDF arquivo sem versao no PG")
+    con.execute("INSERT INTO aquisicao(id, fonte, concluida_em, detalhe) VALUES ('aq-t', 'sei:e3', now(), %s)",
+                (json.dumps({"processo": "1/1/2025"}),))
+    con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, ocr, vista_em, hash_de, aquisicao_id) "
+                "VALUES ('1/1/2025','sei:1',%s,0,'sei:e3',NULL,'2026-11-29 10:00:00','binario','aq-t')", (sha,))
+    r = IB.varrer(con, "vm2", [tmp_path], log=lambda *_: None)
+    assert (r["arquivos"], r["registrados"], r["sem_versao"]) == (2, 1, 1)
+    assert BO.copias(con, sha) == [("vm2", str((tmp_path / "integra_a" / "000.pdf").resolve()))]
+    assert IB.varrer(con, "vm2", [tmp_path], log=lambda *_: None)["ja_indexados"] == 1
