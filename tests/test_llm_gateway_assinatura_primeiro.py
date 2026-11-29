@@ -26,6 +26,11 @@ def _isolado(tmp_path, monkeypatch):
     return tmp_path
 
 
+# 29/11/2026: a cascata grátis recebe `interno` (liberação do dono) e vem ANTES da paga — para provar a trava da
+# paga, assinatura e cascata dublês caem
+SEM_GRATIS = ("assinatura_claude", "cascata_dc")
+
+
 def _dubles(falham=()):
     vistos = []
 
@@ -92,11 +97,11 @@ def test_politica_real_toda_tarefa_com_paga_tem_a_assinatura():
 
 # ── 2. sem autorização do dono, nenhuma rota paga é chamada ─────────────────────────────────────────────────
 def test_sem_autorizacao_a_api_nunca_e_chamada_e_o_item_fica_nao_julgado(_isolado):
-    vistos, bk = _dubles(falham=("assinatura_claude",))
+    vistos, bk = _dubles(falham=SEM_GRATIS)
     with pytest.raises(G.PagaNaoAutorizada, match="API paga não autorizada pelo dono") as e:
         G.chamar("pericia_execucao", MSG, prompt_version="v1", classe_dado="interno", backends=bk)
     assert isinstance(e.value, G.SemProvedor) and "NÃO JULGADO" in str(e.value)
-    assert vistos == ["assinatura_claude"]                  # a API dublê nunca foi chamada
+    assert vistos == list(SEM_GRATIS)                       # a API dublê nunca foi chamada
     linhas = _trace(_isolado)
     assert ("api_anthropic", 0, "recusado: API paga não autorizada pelo dono", None, None, None) in linhas
 
@@ -138,7 +143,7 @@ def test_autorizacao_invalida_recusa(caso, _isolado, monkeypatch):
     monkeypatch.setenv("JFN_LLM_AUTORIZACOES", str(p))
     if caso != "sem_id":
         monkeypatch.setenv("JFN_LLM_AUTORIZACAO_PAGA", "AUT-OUTRA" if caso == "id_inexistente" else ID)
-    vistos, bk = _dubles(falham=("assinatura_claude",))
+    vistos, bk = _dubles(falham=SEM_GRATIS)
     with pytest.raises(G.PagaNaoAutorizada):
         G.chamar("pericia_execucao", MSG, prompt_version="v1", classe_dado="interno", backends=bk)
     assert "api_anthropic" not in vistos
@@ -146,9 +151,9 @@ def test_autorizacao_invalida_recusa(caso, _isolado, monkeypatch):
 
 def test_com_autorizacao_valida_chama_e_registra_quem_e_quando(_isolado, monkeypatch):
     e = autorizar(_isolado, monkeypatch, tarefas=["pericia_execucao"])
-    vistos, bk = _dubles(falham=("assinatura_claude",))
+    vistos, bk = _dubles(falham=SEM_GRATIS)
     r = G.chamar("pericia_execucao", MSG, prompt_version="v1", classe_dado="interno", backends=bk)
-    assert r.provedor == "api_anthropic" and vistos == ["assinatura_claude", "api_anthropic"]
+    assert r.provedor == "api_anthropic" and vistos == [*SEM_GRATIS, "api_anthropic"]
     ult = _trace(_isolado)[-1]
     assert ult[:4] == ("api_anthropic", 1, None, ID) and ult[4] == e["quem"]
     assert datetime.fromisoformat(ult[5]) == datetime.fromisoformat(e["quando"])
@@ -157,7 +162,7 @@ def test_com_autorizacao_valida_chama_e_registra_quem_e_quando(_isolado, monkeyp
 
 def test_autorizacao_por_chamada_sem_ambiente(_isolado, monkeypatch):
     autorizar(_isolado, monkeypatch, tarefas=["pericia_execucao"], definir_id=False)
-    vistos, bk = _dubles(falham=("assinatura_claude",))
+    vistos, bk = _dubles(falham=SEM_GRATIS)
     with pytest.raises(G.PagaNaoAutorizada):
         G.chamar("pericia_execucao", MSG, prompt_version="v1", classe_dado="interno", backends=bk)
     r = G.chamar("pericia_execucao", MSG, prompt_version="v1", classe_dado="interno", backends=bk,
@@ -173,7 +178,7 @@ def test_teto_da_autorizacao_soma_o_trace_do_id(_isolado, monkeypatch):
                 "VALUES('gateway', 'api_anthropic', 1, 1, 1, 0.4999, ?)", (ID,))
     con.commit()
     con.close()
-    vistos, bk = _dubles(falham=("assinatura_claude",))
+    vistos, bk = _dubles(falham=SEM_GRATIS)
     with pytest.raises(G.SemProvedor, match="teto da autorização"):
         G.chamar("pericia_execucao", MSG, prompt_version="v1", classe_dado="interno", backends=bk)
     assert "api_anthropic" not in vistos
