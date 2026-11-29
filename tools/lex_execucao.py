@@ -594,7 +594,12 @@ def _alvos(con: sqlite3.Connection, top: int, reavaliar: bool) -> list[tuple]:
                              -(pago.get(_chave_processo(r[0])) or {}).get("total", 0.0)))   # estável: n_docs no empate
     # FOCO (22/11/2026): metade do lote do período Couto; dentro de cada metade, a ordem acima (compliance_agent/foco)
     from compliance_agent.foco import data_processo, intercalar
-    rows = intercalar((r for r in rows if r[0] not in ja), lambda r: data_processo(r[0]), limite=top)
+    # dono 29/11/2026: «primeiro captura todos os documentos e só depois faz qualquer perícia» — processo com captura
+    # incompleta não é periciado (filtro preguiçoso: só até encher o lote). Desligar: JFN_PERICIA_SO_CAPTURA_COMPLETA=0
+    from compliance_agent.leitura_integral import portao_do_processo
+    so_completa = os.environ.get("JFN_PERICIA_SO_CAPTURA_COMPLETA", "1") != "0"
+    rows = intercalar((r for r in rows if r[0] not in ja and (not so_completa or portao_do_processo(r[0])[0])),
+                      lambda r: data_processo(r[0]), limite=top)
     out = []
     for ns, obj, val, docs, rf in rows:
         try:

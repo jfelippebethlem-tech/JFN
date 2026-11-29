@@ -60,6 +60,20 @@ ato, decisao, justificativa, parecer, condicao, ressalva, assinatura."""
 
 
 # ── 1. fatiamento ─────────────────────────────────────────────────────────────────────────────────────
+def portao_do_processo(numero: str) -> tuple[bool, str, str | None]:
+    """(completa?, motivo, gerado_em do manifesto) pelo NÚMERO do processo ('sei:SEI-…', 'SEI-…' ou '…/…/…'). A
+    mesma porta de `portao`, para quem só tem o número: perícia de execução e conferência do Opus (dono, 29/11/2026:
+    «primeiro captura todos os documentos e só depois faz qualquer perícia»)."""
+    from compliance_agent import evidencias as EV
+    pasta = EV.ARQUIVO / str(numero or "").removeprefix("sei:").replace("SEI-", "").replace("/", "_")
+    try:
+        gerado = json.loads((pasta / "manifest.json").read_text(encoding="utf-8")).get("gerado_em")
+    except (OSError, ValueError):
+        return False, "sem acervo capturado", None
+    ok, motivo = portao(pasta)
+    return ok, motivo, gerado
+
+
 def portao(pasta: Path) -> tuple[bool, str]:
     """Porta do lote (dono, 23/11/2026: "só entra no lote o que sabemos ser 100% correto"): só processo com a
     captura DECLARADA completa, sem documento faltando e não vazia. Estado desconhecido não é completo (medido:

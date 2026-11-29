@@ -23,6 +23,7 @@ NS = "SEI-270001/000123/2025"
 @pytest.fixture(autouse=True)
 def _isolar(monkeypatch, tmp_path):
     monkeypatch.setattr(L, "_regras_calibracao", lambda: "(teste)")
+    monkeypatch.setenv("JFN_PERICIA_SO_CAPTURA_COMPLETA", "0")   # porta: test_fila_so_pericia_captura_completa
     monkeypatch.setattr(manifesto_norm, "_BASE", tmp_path / "sei_arquivo")
 
 

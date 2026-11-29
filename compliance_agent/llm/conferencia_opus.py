@@ -190,8 +190,9 @@ def _com_amostra(con: sqlite3.Connection, ids: list, n: int) -> list:
     if k <= 0:
         return ids
     escolhidos = {fid for fid, _ in ids}
-    limpos = [r for r in con.execute("SELECT id, item FROM fila WHERE status='pendente' AND COALESCE(nivel,0)=0 "
-                                     "ORDER BY RANDOM() LIMIT ?", (k + len(ids),)) if r[0] not in escolhidos][:k]
+    limpos = [(fid, item) for fid, item, em in con.execute(
+        "SELECT id, item, criado_em FROM fila WHERE status='pendente' AND COALESCE(nivel,0)=0 ORDER BY RANDOM() "
+        "LIMIT ?", (4 * (k + len(ids)),)) if fid not in escolhidos and conferivel(item, em)][:k]
     if not limpos:
         return ids
     base = [r for r in ids if r[0] not in {fid for fid, _ in limpos}][: max(0, n - len(limpos))]
@@ -368,6 +369,19 @@ def _registrar_divergencia(tarefa: str, item: str | None, motor: str, antes, dep
         logger.warning("conferência Opus: correção não registrada no cérebro (%s)", type(e).__name__)
 
 
+def conferivel(item: str | None, criado_em: str | None) -> bool:
+    """Dono 29/11/2026: «primeiro captura todos os documentos e só depois faz qualquer perícia». Item de processo SEI
+    só vai ao Opus com a captura COMPLETA (`leitura_integral.portao_do_processo`) e laudo POSTERIOR a ela — laudo
+    feito antes de a captura fechar leu material incompleto e espera ser refeito. Fica pendente, nunca descartado
+    (medido: 4.179 dos 4.423 pendentes eram de processo incompleto). Outro item (sem processo) confere sempre.
+    Desligar: JFN_CONFERENCIA_SO_CAPTURA_COMPLETA=0."""
+    if not (item or "").startswith("sei:") or os.environ.get("JFN_CONFERENCIA_SO_CAPTURA_COMPLETA", "1") == "0":
+        return True
+    from compliance_agent.leitura_integral import portao_do_processo
+    ok, _motivo, gerado = portao_do_processo(item)
+    return ok and (not gerado or not criado_em or str(criado_em)[:19] >= str(gerado)[:19])
+
+
 def _data_do_item(item: str | None) -> str | None:
     """Item `sei:<processo>` (perícia integral, perícia de execução) → data do período Couto; outro item → None."""
     from compliance_agent.foco import data_processo
@@ -407,7 +421,9 @@ def conferir(n: int = 8, *, pensar=None, con: sqlite3.Connection | None = None, 
         garantir_origem(con)
         if producao:
             valorar_pendentes(con)
-        ids = list(intercalar(con.execute(f"SELECT id, item FROM fila WHERE status='pendente' {_ORDEM}"),
+        ids = list(intercalar(((fid, item) for fid, item, em in con.execute(
+                                  f"SELECT id, item, criado_em FROM fila WHERE status='pendente' {_ORDEM}")
+                               if conferivel(item, em)),
                               lambda r: _data_do_item(r[1]), limite=max(1, n)))
         antes = {fid for fid, _ in ids}
         ids = _com_amostra(con, ids, max(1, n))

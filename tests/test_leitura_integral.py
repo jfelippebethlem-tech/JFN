@@ -202,3 +202,23 @@ def test_assinatura_sem_cota_para_sem_marcar_lido(tmp_path, monkeypatch):
     r = L.ler_pela_assinatura(con, ["100001/000009/2025"], pensar=lambda *a, **k: None)
     assert r == {"processos_lidos": 0, "fatias": 0, "parou_sem_cota": True}
     assert con.execute("SELECT COUNT(*) FROM leituras").fetchone()[0] == 0
+
+
+def test_portao_do_processo_por_numero_com_data_da_captura(tmp_path, monkeypatch):
+    """29/11/2026, dono: «primeiro captura todos os documentos e só depois faz qualquer perícia». Uma porta por
+    número de processo (perícia de execução e conferência do Opus usam a mesma)."""
+    import json as _j
+    from compliance_agent import evidencias as EV
+    from compliance_agent import leitura_integral as LI
+    monkeypatch.setattr(EV, "ARQUIVO", tmp_path)
+    p = tmp_path / "020001_000001_2025"
+    (p / "texto").mkdir(parents=True)
+    (p / "texto" / "0.txt").write_text("conteúdo do contrato " * 5, encoding="utf-8")
+    man = {"gerado_em": "2026-11-20T10:00:00+00:00", "captura_completa": True,
+           "docs": [{"i": "0", "titulo": "Contrato", "texto": "texto/0.txt"}]}
+    (p / "manifest.json").write_text(_j.dumps(man), encoding="utf-8")
+    assert LI.portao_do_processo("sei:SEI-020001/000001/2025") == (True, "", "2026-11-20T10:00:00+00:00")
+    man["docs_faltantes"] = [{"i": "1"}]
+    (p / "manifest.json").write_text(_j.dumps(man), encoding="utf-8")
+    assert LI.portao_do_processo("SEI-020001/000001/2025")[:2] == (False, "documentos faltando na captura")
+    assert LI.portao_do_processo("SEI-020009/000001/2025")[:2] == (False, "sem acervo capturado")

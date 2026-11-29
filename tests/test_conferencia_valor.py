@@ -13,6 +13,7 @@ from compliance_agent.llm import conferencia_opus as Q
 def _isola(tmp_path, monkeypatch):
     monkeypatch.setenv("JFN_CLAUDE_DADOS", str(tmp_path / "dados"))
     monkeypatch.setenv("JFN_CONFERENCIA_DB", str(tmp_path / "conf.db"))
+    monkeypatch.setenv("JFN_CONFERENCIA_SO_CAPTURA_COMPLETA", "0")   # porta: test_conferencia_captura_completa
     monkeypatch.setenv("JFN_CRUZAMENTO_DB", str(tmp_path / "cruz.db"))
     monkeypatch.setenv("JFN_CLAUDE_API", "0")
 

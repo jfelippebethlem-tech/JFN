@@ -23,6 +23,7 @@ def _isola(tmp_path, monkeypatch):
     monkeypatch.setenv("JFN_CLAUDE_DADOS", str(tmp_path / "dados"))
     monkeypatch.setenv("JFN_CLAUDE_CWD", str(tmp_path / "cwd"))
     monkeypatch.setenv("JFN_CONFERENCIA_DB", str(tmp_path / "conf.db"))
+    monkeypatch.setenv("JFN_CONFERENCIA_SO_CAPTURA_COMPLETA", "0")   # porta: test_conferencia_captura_completa
     monkeypatch.setenv("JFN_CRUZAMENTO_DB", str(tmp_path / "cruz.db"))
     monkeypatch.setenv("JFN_CLAUDE_API", "0")                    # nunca a API paga
     for v in ("JFN_CLAUDE_CONTINGENCIA", "JFN_CLAUDE_MOTOR", "JFN_CLAUDE_MAX_CHAMADAS_DIA", "JFN_CLAUDE_MAX_SEGUNDOS_DIA",

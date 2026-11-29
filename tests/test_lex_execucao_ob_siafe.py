@@ -21,6 +21,7 @@ def _sem_memoria_real(monkeypatch):
     """`_regras_calibracao` abre a memória pelo ORM, que CRIA data/compliance.db vazio — no CI isso fazia
     /api/ugs responder 500 noutro teste do mesmo lote (29/10/2026)."""
     monkeypatch.setattr(L, "_regras_calibracao", lambda: "(teste)")
+    monkeypatch.setenv("JFN_PERICIA_SO_CAPTURA_COMPLETA", "0")   # porta: test_fila_so_pericia_captura_completa
     # o pré-filtro lê o manifesto do sei_arquivo: o acervo REAL não pode decidir o teste
     from compliance_agent.sei import manifesto_norm
     monkeypatch.setattr(manifesto_norm, "_BASE", Path("/nonexistent-sei-arquivo"))
@@ -169,3 +170,19 @@ def test_prompt_leva_os_fatos_de_execucao_da_leitura_integral(monkeypatch):
     L.avaliar_processo(None, "SEI-330002/031566/2024", "obj", "",
                        [{"tipo": "aceite", "ponto": "Termo de recebimento definitivo"}], [], _gerar, {})
     assert "FATOS VERIFICADOS DA LEITURA INTEGRAL" in vistos[0] and "«NF nº 123»" in vistos[0]
+
+
+def test_fila_so_pericia_captura_completa(monkeypatch):
+    """Dono 29/11/2026: «primeiro captura todos os documentos e só depois faz qualquer perícia»."""
+    monkeypatch.setenv("JFN_PERICIA_SO_CAPTURA_COMPLETA", "1")
+    monkeypatch.setattr("compliance_agent.leitura_integral.portao_do_processo",
+                        lambda n: (n == "SEI-330002/031567/2024", "", None))
+    con = _base()
+    con.execute("CREATE TABLE lex_execucao (numero_sei TEXT, indicios TEXT, resumo TEXT, nota_risco INT, em TEXT, "
+                "execucao_comprovada TEXT)")
+    con.execute("CREATE TABLE sei_ficha (numero_sei TEXT, objeto TEXT, valores TEXT, documentos TEXT, "
+                "red_flags TEXT, n_docs INT)")
+    con.executemany("INSERT INTO sei_ficha VALUES (?,?,?,?,?,?)", [
+        ("SEI-330002/031567/2024", "completo", "", "[]", "[]", 2),
+        ("SEI-330002/031566/2024", "incompleto, mais pago", "", "[]", "[]", 1)])
+    assert [a[0] for a in L._alvos(con, 3, False)] == ["SEI-330002/031567/2024"]
