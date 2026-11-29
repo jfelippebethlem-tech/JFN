@@ -196,11 +196,27 @@ def motivo_desligado(*, canario: bool = False, tarefa: str = "") -> str | None:
 
 
 # ── execução do CLI ───────────────────────────────────────────────────────────────────────────────
-def montar_comando(modelo: str, sistema: str, ferramentas=()) -> list[str]:
+def montar_comando(modelo: str, sistema: str, ferramentas=(), esforco: str | None = None) -> list[str]:
     # nunca --bare: ele troca a assinatura por chave de API
     return ["nice", "-n", "10", *_bin(), "-p", "--model", modelo, "--output-format", "json",
             "--strict-mcp-config", "--setting-sources", "local", "--no-session-persistence",
+            *(["--effort", esforco] if esforco else []),
             "--tools", ",".join(ferramentas), "--system-prompt", sistema]
+
+
+# P4 (dono 29/11/2026): teto de raciocínio por tarefa — `claude -p --effort low|medium|high|xhigh|max` (CLI 2.1.332,
+# `claude --help`; vale para a assinatura, sem --bare). ~70% da saída do Opus na perícia era raciocínio (medido 28/11).
+# `JFN_CLAUDE_ESFORCO="pericia_integral=medium,conferencia_opus=medium"`; vazio (padrão) = o esforço padrão do CLI,
+# exatamente como antes. Só liga depois do A/B (tools/ab_pericia_funil.py): concordância ≥ 95%, zero grave perdido.
+NIVEIS_ESFORCO = ("low", "medium", "high", "xhigh", "max")
+
+
+def esforco_da_tarefa(tarefa: str) -> str | None:
+    for par in os.environ.get("JFN_CLAUDE_ESFORCO", "").split(","):
+        t, _, nivel = par.partition("=")
+        if t.strip() == tarefa and nivel.strip().lower() in NIVEIS_ESFORCO:
+            return nivel.strip().lower()
+    return None
 
 
 def ambiente_limpo() -> dict:
@@ -368,7 +384,8 @@ def _pensar_cli(tarefa: str, prompt: str, *, schema=None, modelo: str = MODELO_V
             entrada = prompt + (instrucao_schema(schema) if schema is not None else "")
             ini = time.monotonic()
             try:
-                rc, out, err = executar(montar_comando(modelo, sistema or SISTEMA_PADRAO, ferramentas),
+                rc, out, err = executar(montar_comando(modelo, sistema or SISTEMA_PADRAO, ferramentas,
+                                                       esforco_da_tarefa(tarefa)),
                                         entrada, ambiente_da_tarefa(tarefa), pasta, timeout)
             except subprocess.TimeoutExpired:
                 _falhar(tarefa, f"passou do prazo de {timeout:.0f} s", contar_erro=True,
