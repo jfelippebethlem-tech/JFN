@@ -16,8 +16,11 @@ Regras (a primeira que casa decide; processo MISTO não é simples):
 A fonte de recurso NÃO entra: contrato privado pago com dinheiro de convênio federal não é simples."""
 from __future__ import annotations
 
+import logging
 import re
 import sqlite3
+
+logger = logging.getLogger(__name__)
 
 TETO_VALOR = 1_000_000.00
 
@@ -77,7 +80,7 @@ def _valor_contrato(con, numero: str) -> float | None:
             vals += [v for (v,) in con.execute(f"SELECT valor_contrato FROM {t} WHERE sei_norm = ?", (chave,))
                      if v is not None]
         except sqlite3.Error:
-            pass
+            logger.debug("triagem: %s ilegível — valor de contrato dessa fonte fica de fora", t, exc_info=True)
     return max(vals) if vals else None
 
 
@@ -96,6 +99,7 @@ def _empenhado(con, numero: str) -> float:
 
 def classificar(numero: str, ob: dict | None, con: sqlite3.Connection) -> dict:
     """{simples, regra, motivo, ...}. `ob` = o dict de `ob_processo.obs_por_processo` do processo (OBs PAGAS)."""
+    from compliance_agent.reporting.intel_base import moeda
     obs = [o for o in ((ob or {}).get("obs") or []) if o.get("credor")]
     credores = {str(o["credor"]).strip() for o in obs}
     if obs:
@@ -116,7 +120,7 @@ def classificar(numero: str, ob: dict | None, con: sqlite3.Connection) -> dict:
         ref, fonte = max(_empenhado(con, numero), pago), "empenho_e_ob"
     if ref and ref < TETO_VALOR and pago < TETO_VALOR:
         return {"simples": True, "regra": "valor_baixo", "valor_ref": round(ref, 2), "fonte_valor": fonte,
-                "motivo": f"valor de referência R$ {ref:,.2f} ({fonte}) abaixo de R$ 1 mi"}
+                "motivo": f"valor de referência R$ {moeda(ref)} ({fonte}) abaixo de R$ 1 mi"}
     return {"simples": False, "regra": None, "valor_ref": round(ref, 2) if ref else None, "fonte_valor": fonte,
             "motivo": "não é conta recorrente, repasse público nem valor abaixo de R$ 1 mi" if ref else
                       "sem valor de referência (contrato, empenho e OB ausentes) — fica com o Opus"}
