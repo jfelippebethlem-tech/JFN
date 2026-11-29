@@ -981,6 +981,8 @@ def _classificar_erro(exc: Exception) -> tuple[str, float]:
     if status is None:
         status = getattr(exc, "codigo", None)
     s = (str(exc) or "").lower()
+    if (status == 429 or "429" in s) and ("perday" in s or "per day" in s or "daily" in s):
+        return ("cota-diaria", 1800.0)   # 29/11/2026: 1.161 recusas/dia ao Gemini com 45 s; 30 min (há 11 chaves)
     if status == 429 or "429" in s or "rate limit" in s or "quota" in s or "too many requests" in s:
         return ("rate-limit", 45.0)
     if status in (401, 403) or "unauthor" in s or "invalid api key" in s or "invalid_api_key" in s \
@@ -992,16 +994,60 @@ def _classificar_erro(exc: Exception) -> tuple[str, float]:
         return ("server", 30.0)
     return ("erro", 15.0)
 
+# Cooldown COMPARTILHADO entre processos (29/11/2026): na esteira cada job é um processo novo, e o dicionário em
+# memória morria com ele — o job seguinte batia de novo no provedor recusado (1.161 recusas de cota diária do Gemini
+# em 24 h, 660 só na perícia integral). Arquivo pequeno, prazo em relógio de parede; best-effort (falha de I/O cai
+# no comportamento antigo, só em memória). `JFN_LLM_COOLDOWN` desvia o arquivo (teste não suja o real).
+_COOLDOWN_MIN_COMPARTILHAR = 60.0     # pausas curtas (timeout 20 s, erro 15 s) não valem o I/O
+
+
+def _cooldown_arquivo() -> pathlib.Path:
+    import os
+    return pathlib.Path(os.environ.get("JFN_LLM_COOLDOWN") or (pathlib.Path(__file__).resolve().parents[2]
+                                                               / "data" / "llm_cooldown.json"))
+
+
+def _cooldown_ler() -> dict:
+    try:
+        return json.loads(_cooldown_arquivo().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _cooldown_gravar(d: dict) -> None:
+    import os
+    arq = _cooldown_arquivo()
+    agora = time.time()
+    try:
+        tmp = arq.with_name(f".{arq.name}.{os.getpid()}")
+        tmp.write_text(json.dumps({k: v for k, v in d.items() if v > agora}), encoding="utf-8")
+        os.replace(tmp, arq)
+    except OSError:
+        pass                                  # best-effort: o cooldown em memória continua valendo
+
+
 def _em_cooldown(provider: str) -> bool:
-    return _COOLDOWN.get(provider, 0.0) > time.monotonic()
+    if _COOLDOWN.get(provider, 0.0) > time.monotonic():
+        return True
+    return float(_cooldown_ler().get(provider) or 0.0) > time.time()
+
 
 def _marcar_cooldown(provider: str, exc: Exception) -> tuple[str, float]:
     motivo, dur = _classificar_erro(exc)
     _COOLDOWN[provider] = time.monotonic() + dur
+    if dur >= _COOLDOWN_MIN_COMPARTILHAR:
+        d = _cooldown_ler()
+        d[provider] = max(float(d.get(provider) or 0.0), time.time() + dur)
+        _cooldown_gravar(d)
     return motivo, dur
+
 
 def _limpar_cooldown(provider: str) -> None:
     _COOLDOWN.pop(provider, None)
+    d = _cooldown_ler()
+    if provider in d:
+        d.pop(provider)
+        _cooldown_gravar(d)
 
 _TRACE_DB = pathlib.Path(__file__).resolve().parents[2] / "data" / "llm_trace.db"
 
