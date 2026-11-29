@@ -7,13 +7,14 @@ from compliance_agent import triagem_simples as T
 
 def _con():
     c = sqlite3.connect(":memory:")
-    c.execute("CREATE TABLE ob_orcamentaria_siafe(credor TEXT, nome_credor TEXT)")
+    c.execute("CREATE TABLE ob_orcamentaria_siafe(credor TEXT, nome_credor TEXT, status TEXT DEFAULT 'Contabilizado')")
     c.execute("CREATE TABLE contratos_tcerj(sei_norm TEXT, valor_contrato REAL)")
     c.execute("CREATE TABLE contratos_siga(sei_norm TEXT, valor_contrato REAL)")
     c.execute("CREATE TABLE ne_siafe(processo TEXT, valor REAL)")
-    c.executemany("INSERT INTO ob_orcamentaria_siafe VALUES(?,?)", [
+    c.executemany("INSERT INTO ob_orcamentaria_siafe(credor, nome_credor) VALUES(?,?)", [
         ("11128809000101", "Fundo Municipal De Saude De Duque De Caxias"),
-        ("12345678000199", "SINDICATO DOS TRABALHADORES DO ESTADO DO RIO DE JANEIRO"),
+        ("00000000000191", "Banco Do Brasil S/a"), ("00360305000104", "Caixa Economica Federal"),
+        ("01773012000100", "LUMINUS ELETRICIDADE GERADORES E SERVICOS EIRELI"),
         ("10547330000100", "Hydra Engenharia E Saneamento Ltda")])
     return c
 
@@ -37,8 +38,8 @@ def test_repasse_a_orgao_publico_por_cnpj_ug_ou_nome():
     assert T.classificar("SEI-1/1/2025", _obs("00000000000191", "00360305000104"), c)["regra"] == "repasse_publico"
     assert T.classificar("SEI-1/1/2025", _obs("294200"), c)["regra"] == "repasse_publico"            # UG do Estado
     assert T.classificar("SEI-1/1/2025", _obs("11128809000101"), c)["regra"] == "repasse_publico"    # fundo municipal
-    # controle negativo: «... do Estado do Rio de Janeiro» no nome de entidade privada não é órgão público
-    assert not T.classificar("SEI-1/1/2025", _obs("12345678000199"), c)["simples"]
+    # controle negativo: empresa privada de nome «elétrico» fora da lista fechada não é conta nem órgão público
+    assert not T.classificar("SEI-1/1/2025", _obs("01773012000100"), c)["simples"]
 
 
 def test_valor_baixo_pelo_contrato_e_sem_contrato_pelo_maior_entre_empenhado_e_pago():

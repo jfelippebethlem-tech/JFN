@@ -4,9 +4,10 @@ abaixo de 1 mi, contratos padrão e recorrentes de luz, água, combustível, tic
 órgãos públicos ou de órgãos públicos: cidades, governo federal, Banco do Brasil, Caixa, governo do estado»).
 
 Regras (a primeira que casa decide; processo MISTO não é simples):
-  repasse_publico   — TODAS as OBs pagas vão a credor público: BB/CEF (CNPJ básico), UG do Estado (código de 6
-                      dígitos no lugar do CNPJ) ou nome que COMEÇA por ente/fundo público. «… do Estado do Rio de
-                      Janeiro» no meio do nome de sindicato ou associação NÃO conta (controle negativo no teste).
+  repasse_publico   — TODAS as OBs pagas vão a credor que NÃO é fornecedor pela régua canônica
+                      (`cruzamentos_intel.classificador_credor`: ente público pela natureza 1xxx da Receita ou pela
+                      peneira de nome; BB, CEF e banco de repasse; tributo/encargo) ou a UG do Estado (código de 6
+                      dígitos no lugar do CNPJ). empresa privada fora da lista não conta (controle negativo no teste).
   conta_recorrente  — TODAS as OBs vão a CNPJ da lista fechada abaixo (energia, água, combustível, alimentação),
                       tirada dos credores REAIS do SIAFE em 29/11/2026. Regex por nome dava falso positivo
                       perigoso (empreiteira «Hydra Engenharia e Saneamento», pavimentadora «PAVIBRAS», «LE CARD» × Cardoso).
@@ -41,11 +42,6 @@ CONTAS = {
     "02959392": ("alimentacao", "Up Brasil Administração e Serviços"),
     "04740876": ("alimentacao", "Alelo S/A"),
 }
-BANCOS_PUBLICOS = {"00000000": "Banco do Brasil S/A", "00360305": "Caixa Econômica Federal"}
-_RE_ENTE = re.compile(r"^\W*(\d[\d.\- ]*-\s*)?(munic[ií]pio|prefeitura|fundo (municipal|estadual|nacional)|tesouro|"
-                      r"uni[aã]o\b|minist[eé]rio|secretaria (de estado|municipal|do tesouro))", re.I)
-
-
 def _digitos(s) -> str:
     return re.sub(r"\D", "", str(s or ""))
 
@@ -53,22 +49,24 @@ def _digitos(s) -> str:
 def _nomes(con, credores: set[str]) -> dict[str, str]:
     if not credores:
         return {}
+    from compliance_agent.cruzamentos_intel import _ob_paga
     q = ",".join("?" * len(credores))
-    try:
+    try:     # nome do credor só de OB PAGA (CNF-02: régua única `_ob_paga`)
         return {c: n for c, n in con.execute(
-            f"SELECT credor, MAX(nome_credor) FROM ob_orcamentaria_siafe WHERE credor IN ({q}) GROUP BY credor",
-            sorted(credores))}
+            f"SELECT credor, MAX(nome_credor) FROM ob_orcamentaria_siafe WHERE credor IN ({q}) AND {_ob_paga(con)} "
+            "GROUP BY credor", sorted(credores))}
     except sqlite3.Error:
         return {}
 
 
-def _publico(credor: str, nome: str | None) -> bool:
+def _publico(credor: str, nome: str | None, motivo_nao_fornecedor) -> bool:
+    """Ente público pela RÉGUA CANÔNICA (`cruzamentos_intel.classificador_credor`: natureza 1xxx da Receita, peneira
+    `entidades_gov.eh_nao_fornecedor`, banco/previdência) ou UG do Estado (código de 6 dígitos no lugar do CNPJ).
+    Uma lista própria de padrões aqui seria a cópia divergente que deixava passar «Funco Municipal…» (23/11/2026)."""
     d = _digitos(credor)
-    if len(d) == 14 and d[:8] in BANCOS_PUBLICOS:
+    if len(d) == 6 and d == str(credor).strip():
         return True
-    if len(d) == 6 and d == str(credor).strip():                     # UG do Estado no lugar do CNPJ
-        return True
-    return bool(nome and _RE_ENTE.search(nome))
+    return motivo_nao_fornecedor(nome, credor) is not None
 
 
 def _valor_contrato(con, numero: str) -> float | None:
@@ -105,8 +103,9 @@ def classificar(numero: str, ob: dict | None, con: sqlite3.Connection) -> dict:
         if all(len(_digitos(c)) == 14 and _digitos(c)[:8] in CONTAS for c in credores):
             return {"simples": True, "regra": "conta_recorrente", "categorias": sorted(cats),
                     "motivo": f"todas as {len(obs)} OB(s) a concessionária/cartão de {', '.join(sorted(cats))}"}
-        nomes = _nomes(con, credores)
-        if all(_publico(c, nomes.get(c)) for c in credores):
+        from compliance_agent.cruzamentos_intel import classificador_credor
+        nomes, motivo = _nomes(con, credores), classificador_credor(con)
+        if all(_publico(c, nomes.get(c), motivo) for c in credores):
             return {"simples": True, "regra": "repasse_publico",
                     "motivo": f"todas as {len(obs)} OB(s) a órgão público ({len(credores)} credor(es))"}
     pago = float((ob or {}).get("total") or 0.0)
