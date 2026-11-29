@@ -219,6 +219,7 @@ GET /graph -> graph_page
 GET /hermes -> hermes_ui
 GET /login_jfn -> login_jfn_form
 GET /logout_jfn -> logout_jfn
+GET /operacional -> painel_operacional
 GET /painel -> painel_fiscalizacao
 GET /reports/{filename} -> serve_report
 GET /screenshots -> list_screenshots
@@ -264,6 +265,7 @@ POST /api/tunnel/collect -> api_tunnel_collect
 POST /login_jfn -> login_jfn_post
 POST /otp -> submit_otp
 WS /output -> Mount
+WS /painel -> Mount
 WS /screenshots -> Mount
 WS /static/assets -> Mount
 WS /static/css -> Mount
