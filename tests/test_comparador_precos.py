@@ -88,3 +88,11 @@ def test_ranking_sem_aba_so_tem_compra_do_rj(db):
 
 def test_ressalva_presente(db):
     assert "Indício" in CP.buscar_grupos("x", db_path=db)["ressalva"]
+
+
+def test_rotulo_item_colapsa_so_repeticao_exata():
+    from compliance_agent.comparador_precos import rotulo_item
+    assert rotulo_item("Controle Qualidade - Laboratório Controle Qualidade - Laboratório") == "Controle Qualidade - Laboratório"
+    assert rotulo_item("TREINAMENTO QUALIFICAÇÃO  PROFISSIONAL TREINAMENTO QUALIFICAÇÃO PROFISSIONAL") == "TREINAMENTO QUALIFICAÇÃO PROFISSIONAL"
+    assert rotulo_item("Papel A4 papel A4") == "Papel A4 papel A4"          # caixa diferente: não é repetição exata
+    assert rotulo_item("Seringa") == "Seringa" and rotulo_item("Óleo óleo") == "Óleo óleo" and rotulo_item(None) == ""

@@ -163,6 +163,16 @@ def comparacao_homogenea(con, min_amostra: int = 5, min_certames: int = 4,
 _MEMO_COMP: dict = {}
 
 
+def rotulo_item(d: str | None) -> str:
+    """Descrição para EXIBIR. 29/11/2026: 82 de 2.181 grupos do catálogo vinham com a descrição da fonte repetida
+    ("Controle Qualidade - Laboratório Controle Qualidade - Laboratório") e o painel mostrava o título em dobro.
+    Só colapsa a repetição EXATA das duas metades; não muda agrupamento nem a descrição gravada."""
+    t = " ".join(str(d or "").split())
+    pal = t.split(" ")
+    h = len(pal) // 2
+    return " ".join(pal[:h]) if len(pal) >= 2 and len(pal) % 2 == 0 and pal[:h] == pal[h:] else t
+
+
 def _comparacao_homogenea(con, min_amostra: int, min_certames: int, min_orgaos: int) -> dict:
     from compliance_agent.preco_normalizado import agrupar
     ok, fora = [], []
@@ -278,7 +288,7 @@ def buscar_grupos(termo: str, db_path: str | None = None, min_compras: int = 3,
             med = _mediana(precos)
             achados.append({
                 "grupo": base, "unidade_medida": itens[0]["un"],
-                "exemplo": itens[0]["d"], "n_compras": len(itens), "n_orgaos": len(orgaos),
+                "exemplo": rotulo_item(itens[0]["d"]), "n_compras": len(itens), "n_orgaos": len(orgaos),
                 "mediana": round(med, 2), "min": round(precos[0], 2), "max": round(precos[-1], 2),
                 "dispersao": round(precos[-1] / precos[0], 1) if precos[0] > 0 else None})
         achados.sort(key=lambda a: -(a["dispersao"] or 0))
@@ -294,7 +304,7 @@ def buscar_grupos(termo: str, db_path: str | None = None, min_compras: int = 3,
                     continue
                 precos = sorted(r["vu"] for r in itens)
                 parecidos.append({"grupo": base, "unidade_medida": itens[0]["un"],
-                                  "exemplo": itens[0]["d"], "n_compras": len(itens),
+                                  "exemplo": rotulo_item(itens[0]["d"]), "n_compras": len(itens),
                                   "n_orgaos": len(orgaos),
                                   "mediana": round(_mediana(precos), 2),
                                   "min": round(precos[0], 2), "max": round(precos[-1], 2),
@@ -375,7 +385,7 @@ def catalogo(db_path: str | None = None, esfera: str | None = None,
             continue
         precos = sorted(r["vu"] for r in itens)
         med = _mediana(precos)
-        g = {"grupo": base, "unidade_medida": itens[0]["un"], "exemplo": itens[0]["d"],
+        g = {"grupo": base, "unidade_medida": itens[0]["un"], "exemplo": rotulo_item(itens[0]["d"]),
              "n_compras": len(itens), "n_orgaos": len(orgaos), "mediana": round(med, 2),
              "min": round(precos[0], 2), "max": round(precos[-1], 2),
              "dispersao": round(precos[-1] / precos[0], 1) if precos[0] > 0 else None}
@@ -434,7 +444,7 @@ def comparar(grupo: str, unidade: str | None = None, db_path: str | None = None,
         orgaos = _rank(lambda r: r["unidade_nome"] or r["orgao_nome"])
         fornecedores = _rank(lambda r: r["fornecedor_nome"], lambda r: r["fornecedor_cnpj"])
         return {"ok": True, "grupo": grupo, "unidade_medida": itens[0]["un"],
-                "exemplo": itens[0]["d"], "mediana_geral": round(med_geral, 2),
+                "exemplo": rotulo_item(itens[0]["d"]), "mediana_geral": round(med_geral, 2),
                 "n_compras": len(val), "n_orgaos": len(orgaos), "n_fornecedores": len(fornecedores),
                 "orgaos": orgaos, "fornecedores": fornecedores[:60],
                 "explicacao": ("Preço unitário mediano por órgão e por fornecedor para o MESMO item. "
