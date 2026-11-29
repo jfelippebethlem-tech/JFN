@@ -476,7 +476,8 @@ def motivo_classe(classe_dado: str, provedor: str, pol: dict) -> str | None:
     if exige == "nada":
         return None
     if exige == "data_policy_conhecida":
-        return None if p.get("data_policy") == "conhecida" else \
+        # liberação EXPLÍCITA do dono (data + onde) vale como a política conhecida só para esta exigência (29/11/2026)
+        return None if p.get("data_policy") == "conhecida" or p.get("liberado_interno_dono") else \
             f"{provedor}: data_policy '{p.get('data_policy')}' — classe '{classe_dado}' exige política de dados conhecida"
     if exige == "aprovada_dono":
         return None if (p.get("data_policy") == "conhecida" and p.get("aprovada_dono") is True) else \

@@ -240,11 +240,16 @@ def test_rotina_base_segue_com_a_cascata_e_marca(monkeypatch, tmp_path):
     monkeypatch.setattr(M, "ultimo_motivo", "limite de uso da assinatura — pausa até 02:32")
     monkeypatch.setattr(C, "cascata", lambda tarefa, prompt, **k: ({"hipoteses": [1]}, "gemini:gemini-3.6-flash"))
     # 24/11/2026 (gateway): `camada_subjetiva` é classe `interno` na política ⇒ a cascata grátis (data_policy
-    # desconhecida) é RECUSADA, com o motivo do Claude e o da recusa — nunca em silêncio
+    # desconhecida) é RECUSADA, com o motivo do Claude e o da recusa — nunca em silêncio. 29/11/2026: o dono liberou
+    # `interno` na cascata (`liberado_interno_dono`); a trava segue testada numa política sem a liberação.
+    import yaml
+    pol0 = yaml.safe_load(G._caminho_politica().read_text(encoding="utf-8"))
+    pol0["provedores"]["cascata_dc"].pop("liberado_interno_dono", None)
+    (tmp_path / "pol0.yaml").write_text(yaml.safe_dump(pol0, allow_unicode=True), encoding="utf-8")
+    monkeypatch.setenv("JFN_LLM_POLITICA", str(tmp_path / "pol0.yaml"))
     r, motivo = R.pensar("camada_subjetiva", "p", schema=esquema)
     assert r is None and "limite de uso da assinatura — pausa até 02:32" in motivo and "RECUSADA" in motivo
     # a contingência segue valendo onde a política permite (aqui: a tarefa relaxada para `publico` num arquivo de teste)
-    import yaml
     pol = yaml.safe_load(G._caminho_politica().read_text(encoding="utf-8"))
     pol["tarefas"]["camada_subjetiva"]["classe_dado"] = "publico"
     (tmp_path / "pol.yaml").write_text(yaml.safe_dump(pol, allow_unicode=True), encoding="utf-8")

@@ -239,9 +239,20 @@ def test_paridade_sem_assinatura_cai_na_api(cid, tarefa, resp, chamar, espera, p
         assert s_new == s_old                      # @api: PENDENTE nos dois (aguarda o Opus)
 
 
+def _sem_liberacao(tmp_path, monkeypatch):
+    """Política real SEM a liberação do dono de 29/11 (`liberado_interno_dono` da cascata): a trava da classe
+    `interno` segue testada aqui; com a política real a cascata recebe `interno` (ver test_paridade_interno_*)."""
+    pol = yaml.safe_load(G._caminho_politica().read_text(encoding="utf-8"))
+    pol["provedores"]["cascata_dc"].pop("liberado_interno_dono", None)
+    p = tmp_path / "pol_sem_liberacao.yaml"
+    p.write_text(yaml.safe_dump(pol, allow_unicode=True), encoding="utf-8")
+    monkeypatch.setenv("JFN_LLM_POLITICA", str(p))
+
+
 # ── 3. o que MUDA: a cascata grátis não recebe classe `interno` (recusa explícita, nada sai) ───────────
 @pytest.mark.parametrize("cid,tarefa,resp,chamar,espera,prazo,modelo", CHAMADORES, ids=IDS)
 def test_muda_cascata_recusada_para_interno(cid, tarefa, resp, chamar, espera, prazo, modelo, monkeypatch, _isolado):
+    _sem_liberacao(_isolado, monkeypatch)
     assert G.classe_da_tarefa(tarefa) == "interno"
     # (a) com o Claude respondendo: o legado rodava a cascata em paralelo (tarefas com normalizador); o novo, nunca
     _, u_old, c_old = rodar(chamar, Mundo(resp), monkeypatch, _isolado, legado=True)
@@ -259,6 +270,7 @@ def test_muda_cascata_recusada_para_interno(cid, tarefa, resp, chamar, espera, p
 
 
 def test_muda_recusa_chega_ao_chamador_com_motivo(monkeypatch, _isolado):
+    _sem_liberacao(_isolado, monkeypatch)
     m = Mundo(EXEC, assinatura=False, api=False)
     s, u, _ = rodar(_c18_execucao, m, monkeypatch, _isolado, legado=False)
     assert s[0] == "ERRO" and "RECUSADA pela política" in s[1] and "data_policy" in s[1]
@@ -270,6 +282,7 @@ def test_muda_recusa_chega_ao_chamador_com_motivo(monkeypatch, _isolado):
 
 def test_muda_triagem_sem_segunda_leitura_fica_pendente(monkeypatch, _isolado):
     """Antes: Claude ⚪ + cascata concordante ⇒ VERIFICADO. Agora a cascata não lê alerta `interno` ⇒ PENDENTE."""
+    _sem_liberacao(_isolado, monkeypatch)
     s_old, _, _ = rodar(_c11_triagem, Mundo(TRIA), monkeypatch, _isolado, legado=True)
     s_new, _, _ = rodar(_c11_triagem, Mundo(TRIA), monkeypatch, _isolado, legado=False)
     assert s_old["estado"] == "VERIFICADO" and s_new["estado"] == "PENDENTE"
@@ -301,6 +314,7 @@ def test_paridade_total_quando_a_politica_permite(cid, tarefa, resp, chamar, esp
 
 # ── 5. o que MUDA: teto mensal e máscara ──────────────────────────────────────────────────────────────
 def test_muda_teto_mensal_barra_a_api_que_o_auto_chamaria(monkeypatch, _isolado):
+    _sem_liberacao(_isolado, monkeypatch)
     con = sqlite3.connect(_isolado / "trace.db")
     G.migrar(con)
     con.execute("INSERT INTO llm_trace(ts, origem, pago, custo_usd, provedor, ok) VALUES(?, 'gateway', 1, 99.0, "
@@ -338,6 +352,7 @@ def test_muda_cpf_sai_mascarado_e_volta_desmascarado(monkeypatch, _isolado):
 
 
 def test_trace_por_chamada_com_tarefa_classe_e_versao(monkeypatch, _isolado):
+    _sem_liberacao(_isolado, monkeypatch)
     rodar(_c18_execucao, Mundo(EXEC), monkeypatch, _isolado, legado=False)
     con = sqlite3.connect(_isolado / "trace.db")
     linhas = con.execute("SELECT tarefa, classe_dado, prompt_version, provedor, ok, erro FROM llm_trace "
@@ -405,6 +420,7 @@ def test_rotina_sem_assinatura_api_com_o_modelo_do_claude_api_e_fila_do_opus(mon
 
 
 def test_rotina_muda_contingencia_recusada_para_interno(monkeypatch, _isolado):
+    _sem_liberacao(_isolado, monkeypatch)
     chamou = []
     monkeypatch.setattr(contingencia, "cascata", lambda *a, **k: chamou.append(1) or ({"hipoteses": []}, "g:x"))
     r, motivo = _c12(monkeypatch, Mundo(HIP, assinatura=False, api=False))
@@ -424,3 +440,17 @@ def test_rotina_contingencia_quando_a_politica_permite(monkeypatch, _isolado):
 def test_rotina_abstencao_volta_com_motivo(monkeypatch, _isolado):
     r, motivo = _c12(monkeypatch, Mundo(json.dumps({"absteve": True, "motivo": "dados insuficientes"})))
     assert r is None and "absteve-se: dados insuficientes" in motivo
+
+
+@pytest.mark.parametrize("cenario", ["assinatura", "so_cascata"])
+@pytest.mark.parametrize("cid,tarefa,resp,chamar,espera,prazo,modelo", CHAMADORES, ids=IDS)
+def test_paridade_interno_com_a_liberacao_do_dono(cid, tarefa, resp, chamar, espera, prazo, modelo, cenario,
+                                                  monkeypatch, _isolado):
+    """29/11/2026: com a política REAL (cascata liberada pelo dono para `interno`) legado e novo coincidem."""
+    assert G.classe_da_tarefa(tarefa) == "interno"
+    kw = {"assinatura": {}, "so_cascata": {"assinatura": False, "api": False}}[cenario]
+    s_old, u_old, c_old = rodar(chamar, Mundo(resp, **kw), monkeypatch, _isolado, legado=True)
+    s_new, u_new, c_new = rodar(chamar, Mundo(resp, **kw), monkeypatch, _isolado, legado=False)
+    assert sorted(c_new) == sorted(c_old) and s_new == s_old
+    for k in ("exibido", "outro", "divergencia", "conferencia_pendente"):
+        assert u_new.get(k) == u_old.get(k), k

@@ -55,7 +55,11 @@ provedores:
   cascata_dc:
     pago: false
     data_policy: desconhecida     # gemini → groq → openrouter:free → nvidia → cohere → _EXTRA: sem termos conferidos
-    aprovada_dono: false
+    aprovada_dono: false          # dado PESSOAL segue barrado
+    # classe `interno` liberada pelo dono (29/11/2026, ~/vault/refatoracao/PLANO-MESTRE-20261129.md §3 trilha C:
+    # «tudo vai às grátis sem máscara»). RISCO REGISTRADO: os termos do Gemini não pago usam o conteúdo para
+    # melhorar produtos, com revisores humanos (https://aistudio.google.com/docs/terms).
+    liberado_interno_dono: "2026-11-29 PLANO-MESTRE-20261129 §3"
     fonte: null
 
 # CLASSES DE DADO (§3.11) → o que o provedor precisa ter para receber. O chamador DECLARA a classe; sem classe

@@ -182,3 +182,14 @@ def test_assinatura_desligada_e_pulada_sem_tentar(monkeypatch):
     r = G.chamar("pericia_execucao", MSG, prompt_version="v1", classe_dado="publico",
                  backends={"api_anthropic": faz("api_anthropic")})
     assert vistos == ["api_anthropic"] and "pausado" in r.motivo_escalonamento
+
+
+def test_interno_vai_a_cascata_liberada_pelo_dono_e_pessoal_nao():
+    """29/11/2026 (dono, PLANO-MESTRE-20261129 §3 trilha C): «tudo vai às grátis». A perícia de execução perdia 129
+    chamadas/dia («recusado: classe de dado») porque a cascata tem data_policy desconhecida. A liberação do dono vale
+    para `interno`; dado `pessoal`/`restrito` continua exigindo política conhecida + ✅ (aprovada_dono)."""
+    pol = G.politica()
+    assert pol["provedores"]["cascata_dc"].get("liberado_interno_dono")
+    assert G.motivo_classe("interno", "cascata_dc", pol) is None
+    assert G.motivo_classe("pessoal", "cascata_dc", pol)
+    assert G.motivo_classe("interno", "free_llm", pol)                     # só onde o dono liberou
