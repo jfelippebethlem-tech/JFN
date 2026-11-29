@@ -165,3 +165,30 @@ def test_triagem_nao_afirma_sem_sinal_com_regra_de_efeito_nao_medida():
     rs = PR.avaliar([], ob_paga=5_000.0, datas_ob=None, cnpj=None)
     t = FU.triar(rs, ob_paga=5_000.0, chave="x")
     assert t["vai_ao_juizo"] and any(m.startswith("regras_nao_medidas") for m in t["motivos"])
+
+
+# ── R_OB_LIQUIDA (29/11, auditoria P7): a «discrepância NF × OB» que o rascunho grátis aponta é, quase sempre, a
+#    retenção (bruto − guias = OB). A conta sai do código; a IA não recalcula.
+def test_ob_liquida_positivo_guias_fecham_a_conta_verificado():
+    fatos = [F("nf", "R$ 186.565,56", "valor da nota fiscal", "NFS-e nº 7823 no valor de R$ 186.565,56"),
+             F("valor", "R$ 2.238,79", "retenção de IRRF", "guia de recolhimento do IRRF de R$ 2.238,79")]
+    r = PR.ob_liquida(fatos, [184326.77])
+    assert r.estado == PR.VERIFICADO and r.sinal is False and "retenç" in r.resumo.lower()
+
+
+def test_ob_liquida_faixa_de_retencao_sem_guia_e_pendente():
+    fatos = [F("nf", "R$ 100.000,00", "valor da nota fiscal", "Nota Fiscal nº 12 — R$ 100.000,00")]
+    r = PR.ob_liquida(fatos, [95000.00])
+    assert r.estado == PR.PENDENTE and r.sinal is False      # 5% cabe em retenção; falta a guia nos autos
+
+
+def test_ob_liquida_negativo_ob_maior_que_a_nf_e_bandeira():
+    fatos = [F("nf", "R$ 100.000,00", "valor da nota fiscal", "Nota Fiscal nº 12 — R$ 100.000,00")]
+    r = PR.ob_liquida(fatos, [130000.00])
+    assert r.sinal is True                                   # pagou mais que o bruto de toda NF citada
+
+
+def test_ob_liquida_sem_ob_ou_sem_nf_e_indisponivel():
+    nf = [F("nf", "R$ 100.000,00", "valor da nota fiscal", "Nota Fiscal nº 12 — R$ 100.000,00")]
+    assert PR.ob_liquida(nf, None).estado == PR.INDISPONIVEL and PR.ob_liquida(nf, None).sinal is None
+    assert PR.ob_liquida([], [95000.0]).sinal is None

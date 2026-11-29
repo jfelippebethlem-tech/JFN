@@ -303,13 +303,72 @@ def dea_indenizacao(fatos: list[dict]) -> ResultadoRegra:
                           FONTE_DEA, tuple(_ev(f) for f in hits[:3]))
 
 
+# ══ R_OB_LIQUIDA — OB (SIAFE) = bruto da NF − retenções (auditoria P7, 29/11/2026) ════════════════════════════════
+# Nas 409 perícias de execução conferidas, o rascunho grátis dava nota +1,9 acima do Opus; boa parte das «discrepâncias
+# NF × OB» que ele apontava eram retenção (IRRF, ISS, INSS, PIS/COFINS/CSLL): a OB é o LÍQUIDO. Retenções federais +
+# INSS + ISS somam, no máximo usual, ~22% do bruto — acima de `RETENCAO_MAX` a diferença não se explica assim.
+FONTE_RETENCAO = ("Lei 4.320/1964, arts. 62–64 (pagamento após liquidação); IN RFB 1.234/2012 (retenções federais na "
+                  "fonte); Lei 8.212/1991, art. 31 (INSS 11% na cessão de mão de obra); LC 116/2003, art. 6º (ISS)")
+RETENCAO_MAX = 0.25
+_RX_RETENCAO = re.compile(r"\b(guia|darf|dam|gps|reten[çc][ãa]o|retid[oa]|irrf|inss|iss\b|issqn|pis|cofins|csll)", re.I)
+_TOL_CENTAVOS = 0.05
+
+
+def ob_liquida(fatos: list[dict], obs_valores: list[float] | None) -> ResultadoRegra:
+    nome, pontos = "R_OB_LIQUIDA", ("O6", "P3")
+    if not obs_valores:
+        return ResultadoRegra(nome, pontos, INDISPONIVEL, None, False,
+                              "OB do processo INDISPONÍVEL (SIAFE não consultado ou sem OB casada) — não é R$ 0,00",
+                              "régua `_ob_paga`")
+    nfs = [(valor_de(f.get("valor")), f) for f in fatos if str(f.get("tipo")) == "nf"]
+    nfs = [(v, f) for v, f in nfs if v]
+    if not nfs:
+        return ResultadoRegra(nome, pontos, INDISPONIVEL, None, False,
+                              "nenhuma NF com valor nos fatos verificados", FONTE_RETENCAO)
+    ret = [(valor_de(f.get("valor")), f) for f in fatos
+           if _RX_RETENCAO.search(f"{f.get('descricao') or ''} {f.get('citacao') or ''}") and str(f.get("tipo")) != "nf"]
+    ret = [(v, f) for v, f in ret if v]
+    maior_nf = max(v for v, _ in nfs)
+    linhas, pendente, ev = [], False, []
+    for ob in obs_valores:
+        if ob > maior_nf * (1 + 0.005):
+            return ResultadoRegra(nome, pontos, VERIFICADO, True, True,
+                                  f"OB {brl(ob)} MAIOR que o bruto de toda NF citada (maior {brl(maior_nf)}): "
+                                  "retenção não explica — pode ser NF não capturada ou pagamento acumulado (juízo)",
+                                  FONTE_RETENCAO, tuple(_ev(f) for _, f in nfs[:3]))
+        casou = None
+        for v, f in nfs:
+            dif = v - ob
+            if -_TOL_CENTAVOS <= dif <= v * RETENCAO_MAX:
+                guias = [g for g, _ in ret if abs(g - dif) <= _TOL_CENTAVOS]
+                soma_todas = sum(g for g, _ in ret)
+                fecha = bool(guias) or (ret and abs(soma_todas - dif) <= _TOL_CENTAVOS) or abs(dif) <= _TOL_CENTAVOS
+                casou = (v, f, dif, fecha)
+                if fecha:
+                    break
+        if casou is None:
+            linhas.append(f"OB {brl(ob)} sem NF cujo bruto menos até {RETENCAO_MAX:.0%} de retenção a explique")
+            pendente = True
+            continue
+        v, f, dif, fecha = casou
+        ev.append(_ev(f))
+        linhas.append(f"NF {brl(v)} − OB {brl(ob)} = {brl(dif)} ({dif / v:.1%})"
+                      + (" = retenções citadas nos autos" if fecha else " — compatível com retenção; guia não está nos fatos"))
+        pendente = pendente or not fecha
+    estado = PENDENTE if pendente else VERIFICADO
+    return ResultadoRegra(nome, pontos, estado, False, False,
+                          "; ".join(linhas) + ". Diferença NF × OB explicada por retenção NÃO é discrepância.",
+                          FONTE_RETENCAO, tuple(ev[:3]))
+
+
 # ══ tudo junto ══════════════════════════════════════════════════════════════════════════════════════════════════
 def avaliar(fatos: list[dict], *, ob_paga: float | None, datas_ob: list[str] | None, cnpj: str | None,
-            sancoes=None, suja=None) -> list[ResultadoRegra]:
+            sancoes=None, suja=None, obs_valores: list[float] | None = None) -> list[ResultadoRegra]:
     fatos = [f for f in (fatos or []) if f.get("citacao")]
     r_reg, lei = regime(fatos)
     return [r_reg, dispensa_teto(fatos, lei), ob_acima_do_contrato(fatos, ob_paga), seq_pagamento(fatos, datas_ob),
-            documentos(fatos), sancao(cnpj, sancoes=sancoes, suja=suja), dea_indenizacao(fatos)]
+            documentos(fatos), sancao(cnpj, sancoes=sancoes, suja=suja), dea_indenizacao(fatos),
+            ob_liquida(fatos, obs_valores)]
 
 
 # regras que medem EFEITO financeiro/legal: sem elas medidas o código não afirma "sem sinal" (vai ao juízo)

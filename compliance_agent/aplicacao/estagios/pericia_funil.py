@@ -48,6 +48,14 @@ def datas_ob_siafe(processo: str, fonte) -> list[str] | None:
     return list(d.get("datas") or []) if d else None
 
 
+def valores_ob_siafe(processo: str, fonte) -> list[float] | None:
+    """Valores (efetivos) das OB PAGAS do processo, mesma régua das datas — insumo do R_OB_LIQUIDA (29/11/2026)."""
+    from compliance_agent.ob_processo import chave_processo, obs_por_processo
+    k = chave_processo(processo)
+    d = obs_por_processo(fonte, [processo], autos=True, so_pagos=True).get(k) if k else None
+    return [x["valor_efetivo"] for x in d.get("obs") or [] if x["valor_efetivo"] > 0] or None if d else None
+
+
 def triar(resultados, *, ob_paga: float | None, chave: str) -> dict:
     from compliance_agent import pericia_regras as PR
     from compliance_agent.llm import conferencia_risco as CR
@@ -149,12 +157,13 @@ def juiz_modelo(modelo: str, con_fluxo=None):
 def periciar_funil(con, processo: str, juiz_sonnet, juiz_opus, *, fatos: list[dict], ob_paga: float | None,
                    datas_ob: list[str] | None = None, cnpj: str | None = None, cerebro: dict | None = None,
                    eixos: tuple[str, ...] | None = None, con_cap=None, sancoes=None, suja=None,
-                   gravar: bool = True) -> dict:
+                   gravar: bool = True, obs_valores: list[float] | None = None) -> dict:
     from compliance_agent import pericia_regras as PR
     p = P.preparar(processo, fatos, eixos=eixos, con_cap=con_cap, textos_lidos={})
     cnpj_fato = next((f.get("valor") for f in fatos if f.get("tipo") == "cnpj" and
                       len(re.sub(r"\D", "", str(f.get("valor") or ""))) == 14), None)
-    rs = PR.avaliar(fatos, ob_paga=ob_paga, datas_ob=datas_ob, cnpj=cnpj or cnpj_fato, sancoes=sancoes, suja=suja)
+    rs = PR.avaliar(fatos, ob_paga=ob_paga, datas_ob=datas_ob, cnpj=cnpj or cnpj_fato, sancoes=sancoes, suja=suja,
+                    obs_valores=obs_valores)
     tri = triar(rs, ob_paga=ob_paga, chave=processo)
     regras = [r.como_dict() for r in rs]
     cerebro = cerebro if cerebro is not None else {"estado": P.INDISPONIVEL, "motivo": "não consultado"}
