@@ -74,6 +74,7 @@ class Lente:
     eixos_extra: tuple[str, ...] = ()
     paridade: str = ""
     indisponivel: str = ""                        # motivo: lente declarada sem fonte no escopo (nunca casa, sem número)
+    seletor: bool = True                          # aparece no seletor de lente do painel (29/11: mgs_iterj fora — dono)
 
     @property
     def derivada(self) -> bool:
@@ -186,7 +187,8 @@ def carregar(caminho: Path | None = None, indice: Path | None = None) -> dict[st
                           regra_processo=r_proc, regra_credor=r_cred, orgaos_pcrj=orgaos,
                           conferir_pcrj=tuple(sorted(conf_pcrj.items())), emendas_recortes=recortes,
                           cota_esforco=cota, cota_ref=cota_ref, eixos_extra=eixos,
-                          paridade=str(c.get("paridade") or "").strip(), indisponivel=indisp)
+                          paridade=str(c.get("paridade") or "").strip(), indisponivel=indisp,
+                          seletor=c.get("seletor", True) is not False)
     return out
 
 

@@ -151,3 +151,11 @@ def test_paridade_relata_o_que_falta(tmp_path, monkeypatch):
     assert r["capturados_sweep_antigo"] == 2 and r["contido"] is False and r["faltando_lista"] == ["270999/000001/2024"]
     r2 = A.paridade(fonte, res, "bombeiros", log, extras={"legado_sei_sweep": {"270999/000001/2024"}})
     assert r2["contido"] and r2["capturados_so_pelo_legado"] == 1
+
+
+def test_mgs_iterj_fora_do_seletor_mas_no_motor():
+    """29/11/2026 (dono): ITERJ é um órgão, não lente global — sai do menu do painel; o recorte segue no motor."""
+    from compliance_agent.fluxo import lentes as L
+    cfg = L.carregar()
+    assert cfg["mgs_iterj"].seletor is False and "133100" in cfg["mgs_iterj"].ugs
+    assert all(l.seletor for n, l in cfg.items() if n != "mgs_iterj")

@@ -32,7 +32,7 @@ def api_esteira_lentes():
     for nome, l in cfg.items():
         f = fr.get(f"lente_{nome}") or {}
         lentes.append({"lente": nome, "descricao": l.descricao, "esfera": l.esfera, "prioridade": l.prioridade,
-                       "eixos_extra": list(l.eixos_extra), "paridade": l.paridade,
+                       "eixos_extra": list(l.eixos_extra), "paridade": l.paridade, "seletor": l.seletor,
                        "visao": {"estado": f.get("estado", "INDISPONIVEL"), "gerado_em": f.get("gerado_em"),
                                  "idade_s": f.get("idade_s"), "slo_s": f.get("slo_s"), "universo": f.get("universo")}})
     return JSONResponse({"ok": True, "fonte": "config/lentes.yaml + data/visoes/lente_*.meta.json (E15)",

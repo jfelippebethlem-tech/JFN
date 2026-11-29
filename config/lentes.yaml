@@ -81,6 +81,7 @@ lentes:
     detectores_extra: []
     produto: dossie_orgao
     alerta: nenhum
+    seletor: false   # 29/11/2026, dono: um órgão só não é lente global — fica no motor (recorte/paridade), fora do menu
     paridade: >-
       tools/_arquivo/mgs_iterj_2021/relatorio_iterj_mgs_padrao.py (OB do SIAFE com ug_emitente 133100 e credor MGS
       19.088.605/0001-04): as 65 OB do recorte antigo estão todas na lente (63 pagas, R$ 5.828.352,68; as 2 restantes
