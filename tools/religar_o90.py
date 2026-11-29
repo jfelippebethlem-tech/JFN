@@ -666,18 +666,27 @@ def estagio_parcial(g, estagio: str) -> bool:
 
 
 def conferir_estagio(con, estagio: str, chaves: list[str], parcial: bool = False, decorrido_s: float = 0.0,
-                     espera_parcial_s: float = ESPERA_PARCIAL_S, fila: bool = False) -> dict:
+                     espera_parcial_s: float = ESPERA_PARCIAL_S, fila: bool = False, desde=None) -> dict:
     """Efeito do estágio: primeira volta inteira em `feito` e nada do estágio em quarentena/falhou_efeito desde a
     liberação. `pendentes` > 0 = ainda não dá para decidir. `parcial` (estágio de LLM): passada a espera mínima,
     vale ≥ 1 feito com o resto só esperando, sem erro (ESPERA_PARCIAL_S)."""
+    # 29/11/2026: job RECORRENTE (legado reaberto por evento, ex. cge_confronto a cada ~2 h) volta à fila logo depois
+    # do `feito`; o evento `concluido` da própria chave (gravado na transação do feito) desde ESTA liberação prova que
+    # fechou — sem isto a conferência o achava sempre «pendente» e o E10 bloqueava a etapa 2 inteira
+    refeitas = {r[0] for r in con.execute(
+        "SELECT DISTINCT e.chave FROM eventos e JOIN jobs j ON j.chave = e.chave WHERE e.chave = ANY(%s) "
+        "AND e.tipo = 'concluido' AND e.quando >= %s AND j.estado IN ('fila', 'reservado')",
+        (chaves, desde))} if chaves and desde is not None else set()
+    vivas = [c for c in chaves if c not in refeitas]
     est = dict(con.execute("SELECT estado, count(*) FROM jobs WHERE chave = ANY(%s) GROUP BY estado",
-                           (chaves,)).fetchall()) if chaves else {}
+                           (vivas,)).fetchall()) if vivas else {}
+    est["feito"] = est.get("feito", 0) + len(refeitas)
     # 27/11/2026: «fora da porta do E8» (documento à espera do OCR/conferência de um estágio ANTERIOR) é espera na
     # origem declarada pelo próprio E8 (achado 1.13: falhou_efeito com motivo, a propagação reabre) — não é erro do
     # estágio. Contado aqui como erro, bloqueou a etapa 2 inteira com 75 de 382.
     esperando = [(c, None if ESPERA_ORIGEM in (r or "") else e) for c, e, r in con.execute(
         "SELECT chave, erro_tipo, erro_resumo FROM jobs WHERE chave = ANY(%s) AND estado IN ('fila', 'reservado') "
-        "ORDER BY chave", (chaves,)).fetchall()] if chaves else []
+        "ORDER BY chave", (vivas,)).fetchall()] if vivas else []
     # resultado declarado do domínio (processo restrito/sigilo, ForaDeAlcance) não é erro do estágio (26/11/2026)
     ruins, fora = con.execute(
         "SELECT count(*) FILTER (WHERE coalesce(j.erro_resumo, '') NOT LIKE '[fora\\_de\\_alcance]%%' AND "
@@ -715,12 +724,12 @@ def conferir_estagio(con, estagio: str, chaves: list[str], parcial: bool = False
 def esperar_estagio(con, estagio: str, chaves: list[str], espera_max_s: float = ESPERA_MAX_S,
                     poll_s: float = POLL_S, dormir: Callable[[float], None] = time.sleep,
                     relogio: Callable[[], float] = time.monotonic, parcial: bool = False,
-                    espera_parcial_s: float = ESPERA_PARCIAL_S, fila: bool = False) -> dict:
+                    espera_parcial_s: float = ESPERA_PARCIAL_S, fila: bool = False, desde=None) -> dict:
     """Espera a decisão (o script é a janela da religação, com o dono olhando — não um laço residente)."""
     ini = relogio()
     fim = ini + espera_max_s
     while True:
-        r = conferir_estagio(con, estagio, chaves, parcial, relogio() - ini, espera_parcial_s, fila)
+        r = conferir_estagio(con, estagio, chaves, parcial, relogio() - ini, espera_parcial_s, fila, desde)
         if r["ok"] or r["ruins"] or r["pendentes"] == 0 or relogio() >= fim:
             r["esgotou"] = r["pendentes"] > 0 and not r["ok"]   # passou do teto ainda pendente = BLOQUEADO
             return r
@@ -748,10 +757,11 @@ def religar_estagios(con, g, espera_max_s: float = ESPERA_MAX_S, so: list[str] |
             bloqueados.add(e)
             log(f"[{e}] NÃO liberado: depende de {sorted(trava)}")
             continue
+        desde = con.execute("SELECT now()").fetchone()[0]
         chaves = liberar_estagio(con, g, e, PARADA if e == "E1" else None)
         log(f"[{e}] liberado; primeira volta: {len(chaves)} job(s)")
         r = esperar_estagio(con, e, chaves, espera_max_s, dormir=dormir, parcial=estagio_parcial(g, e),
-                            fila=e in ESTAGIOS_DE_FILA)
+                            fila=e in ESTAGIOS_DE_FILA, desde=desde)
         if r["ok"] and apos is not None:
             extra = apos(e, r)
             if extra:

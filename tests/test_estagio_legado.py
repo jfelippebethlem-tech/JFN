@@ -207,3 +207,16 @@ def test_registro_resolve_a_familia_legado():
 
 def test_python_do_placeholder_e_o_deste_processo():
     assert L.expandir("{py}") == sys.executable
+
+
+def test_rc_75_e_adiado_sem_gastar_tentativa(raiz, monkeypatch):
+    """29/11/2026: `padroes_no_itcampo.sh` sai com 75 (EX_TEMPFAIL, «adiado: it-campo fora e VM-1 em carga») e o
+    executor tratava como falha — 5 adiamentos em 28/11 gastaram as 5 tentativas e o job foi à QUARENTENA, bloqueando
+    o E10 da religação. 75 em todos os passos = fila.Adiado; 75 junto de outro erro segue falha."""
+    from compliance_agent.fluxo.fila import Adiado
+    _grafo(raiz, monkeypatch, adia=dict(comando=[PY, "-c", "import sys; sys.exit(75)"]),
+           mista=dict(passos=[[PY, "-c", "raise SystemExit(75)"], [PY, "-c", "raise SystemExit(2)"]]))
+    with pytest.raises(Adiado, match="rc=75"):
+        L.handler({"rotina": "adia"}, _ctx("adia"))
+    with pytest.raises(L.FalhaTransitoria, match=r"rc=\[75, 2\]"):
+        L.handler({"rotina": "mista"}, _ctx("mista"))

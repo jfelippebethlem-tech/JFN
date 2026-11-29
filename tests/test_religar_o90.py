@@ -623,3 +623,21 @@ def test_liberar_antecipa_retido_agendado_que_nunca_rodou(con):
     assert R.antecipar_retidos(con, ["novo", "adiado", "falhou"]) == ["novo"]
     futuros = {c for (c,) in con.execute("SELECT chave FROM jobs WHERE disponivel_em > now()")}
     assert futuros == {"adiado", "falhou"}
+
+
+@precisa_pg
+def test_recorrente_que_concluiu_nesta_rodada_conta_como_feito(con):
+    """29/11/2026: o E10 bloqueou na 2f porque `legado:cge_confronto` (recorrente, reaberto por evento a cada ~2 h)
+    estava de novo na fila com a próxima rodada agendada — tinha concluído minutos antes. Evento `concluido` da
+    própria chave DESDE o início desta liberação = feito; o de antes não vale."""
+    con.execute("INSERT INTO liberacao(estagio, por) VALUES ('E10', 't')")
+    _job(con, "a", "feito", "E10")
+    _job(con, "rec", "fila", "E10")
+    desde = con.execute("SELECT now() - interval '1 second'").fetchone()[0]
+    con.execute("INSERT INTO eventos(fonte, chave, tipo, detalhe, quando) VALUES ('x', 'rec', 'concluido', '{}', "
+                "now() - interval '1 hour')")
+    assert not R.conferir_estagio(con, "E10", ["a", "rec"], desde=desde)["ok"]             # concluiu ANTES
+    con.execute("INSERT INTO eventos(fonte, chave, tipo, detalhe) VALUES ('x', 'rec', 'concluido', '{}')")
+    r = R.conferir_estagio(con, "E10", ["a", "rec"], desde=desde)
+    assert r["ok"] and r["feitos"] == 2 and r["pendentes"] == 0
+    assert not R.conferir_estagio(con, "E10", ["a", "rec"])["ok"]                          # sem `desde`: como antes

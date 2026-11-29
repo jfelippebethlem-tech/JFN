@@ -34,13 +34,16 @@ from zoneinfo import ZoneInfo
 
 from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, Estagio
 from compliance_agent.fluxo import grafo as G
-from compliance_agent.fluxo.fila import Resultado
+from compliance_agent.fluxo.fila import Adiado, Resultado
 
 RAIZ = G.RAIZ
 PASTA_LOG = Path("data") / "logs" / "fluxo"
 FUSO = ZoneInfo("America/Sao_Paulo")
 ENV_GRAFO = "JFN_FLUXO_GRAFO"                   # teste aponta para um yaml próprio
 _RX_ENV = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$")
+
+
+RC_ADIADO = 75   # EX_TEMPFAIL: contrato das rotinas (padroes_no_itcampo.sh, dossie_couto.sh, sei_integra_completa.py)
 
 
 class FalhaTransitoria(RuntimeError):
@@ -187,6 +190,10 @@ def handler(payload: dict, ctx: Contexto) -> Resultado:
             ate = log.tell()
         fim = time.time()
     ruins = [rc for rc in rcs if rc != 0]
+    if ruins and set(ruins) == {RC_ADIADO}:
+        # 29/11/2026: 75 = EX_TEMPFAIL, a rotina declarou espera conhecida («adiado»: nó fora, VM em carga). Contado
+        # como falha, 5 adiamentos levaram `padroes` à quarentena em 28/11 e bloquearam o E10 da religação.
+        raise Adiado(f"rotina '{rid}': rc=75 adiado pela própria rotina (ver {log_rel})")
     if ruins:
         motivo = f"estourou o teto de {teto:.0f} s" if 124 in ruins else f"rc={ruins}"
         raise FalhaTransitoria(f"rotina '{rid}': {motivo} (ver {log_rel})")
