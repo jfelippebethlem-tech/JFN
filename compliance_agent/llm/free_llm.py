@@ -1022,8 +1022,8 @@ def _cooldown_gravar(d: dict) -> None:
         tmp = arq.with_name(f".{arq.name}.{os.getpid()}")
         tmp.write_text(json.dumps({k: v for k, v in d.items() if v > agora}), encoding="utf-8")
         os.replace(tmp, arq)
-    except OSError:
-        pass                                  # best-effort: o cooldown em memória continua valendo
+    except OSError as e:                      # best-effort: o cooldown em memória continua valendo
+        logger.debug("cooldown compartilhado não gravado (%s)", type(e).__name__)
 
 
 def _em_cooldown(provider: str) -> bool:
