@@ -1,4 +1,5 @@
 """Achados por código: controle positivo e negativo de cada regra (base sintética)."""
+import re
 import sqlite3
 
 import pytest
@@ -25,7 +26,7 @@ def con():
     def ob(cnpj, nome, v, d, status="Contabilizado"):
         n[0] += 1
         c.execute("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                  (f"OB{n[0]}", "100", "100", d, status, "", "", cnpj, nome, v, int(d[:4])))
+                  (f"OB{n[0]}", "100", "100", d, status, "", "", re.sub(r"\D", "", cnpj), nome, v, int(d[:4])))   # SIAFE: só dígitos
     ob("11.111.111/0001-11", "GRANDE LTDA", 600.0, "2025-03-10")
     ob("22.222.222/0001-22", "MEDIA LTDA", 300.0, "2025-04-10")
     ob("33.333.333/0001-33", "PEQUENA LTDA", 100.0, "2025-05-10")
@@ -81,7 +82,7 @@ def test_cruzamento_controle_negativo_sem_registro(con):
 def test_dezembro_so_com_ano_completo_e_pico(con):
     for m in range(1, 13):
         con.execute("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                    (f"D{m}", "100", "100", f"2024-{m:02d}-15", "Contabilizado", "", "", "55.555.555/0001-55", "D LTDA",
+                    (f"D{m}", "100", "100", f"2024-{m:02d}-15", "Contabilizado", "", "", "55555555000155", "D LTDA",
                      10_000_000.0 if m == 12 else 1_000_000.0, 2024))
     r = A.achados(con, "orgao", "100", de="2024-01-01", ate="2024-12-31", casos={})
     dz = [a for a in r["achados"] if a["regra"] == "dezembro"]

@@ -158,6 +158,20 @@ def baldes_estado(c: sqlite3.Connection, periodo: str = "tudo") -> dict:
     return b
 
 
+def sem_municipio_por_orgao(c: sqlite3.Connection, periodo: str = "tudo", n: int = 12) -> list[dict]:
+    """Os órgãos com mais contrato SEM município (o balde `sem_municipio`), com quantos objetos citam uma unidade de
+    saúde/escola e quantos dizem só «conforme processo» — onde a atribuição pode melhorar lendo o processo."""
+    w = PERIODOS.get(periodo, PERIODOS["tudo"])
+    sem = "cod_ibge IS NULL AND multi=0 AND regiao IS NULL AND abrangencia IS NULL"
+    out = []
+    for orgao, k, v, k_proc, v_proc in c.execute(
+            f"SELECT orgao, COUNT(*), COALESCE(SUM(valor),0), "
+            f"SUM(upper(coalesce(objeto,'')) LIKE 'CONFORME %'), COALESCE(SUM(CASE WHEN upper(coalesce(objeto,'')) LIKE 'CONFORME %' THEN valor END),0) "
+            f"FROM territorio_contrato_estado WHERE {sem} AND {w} GROUP BY orgao ORDER BY 3 DESC LIMIT ?", (n,)):
+        out.append({"orgao": orgao, "n": k, "valor": round(v, 2), "n_objeto_vago": k_proc, "valor_objeto_vago": round(v_proc, 2)})
+    return out
+
+
 def baldes_pcrj(c: sqlite3.Connection, periodo: str = "tudo") -> dict:
     w = PERIODOS.get(periodo, PERIODOS["tudo"])
     um = lambda cond: dict(c.execute(  # noqa: E731

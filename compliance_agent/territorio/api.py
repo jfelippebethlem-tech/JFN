@@ -348,6 +348,7 @@ def territorio_baldes(request: Request, periodo: str = Query("tudo")):
         if not _versao_ok(c):
             return _desatualizado()
         return _responder(request, {"fonte": "data/territorio.db", "atualizado_em": base.meta(c, "atualizado_em"), "periodo": p,
-                                    "estado": agrega.baldes_estado(c, p), "pcrj": agrega.baldes_pcrj(c, p)})
+                                    "estado": agrega.baldes_estado(c, p), "pcrj": agrega.baldes_pcrj(c, p),
+                                    "sem_municipio_orgaos": agrega.sem_municipio_por_orgao(c, p)})
     finally:
         c.close()

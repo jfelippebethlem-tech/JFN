@@ -630,3 +630,19 @@ def test_repasses_ob_paga_a_ente_municipal_vai_ao_municipio(tmp_path, monkeypatc
     assert rp["valor"] == 1500.0 and rp["n_obs"] == 2 and rp["periodo_ini"] == "2022-03" and rp["fonte"]
     assert rp["credores"][0]["nome"] == "FUNDO MUNICIPAL DE SAUDE DE NITEROI" and rp["credores"][0]["natureza"].startswith("fundo")
     assert [a["ano"] for a in rp["por_ano"]][-1] == "2022" and f["kpis"]["valor_contratado"] == 0
+
+
+def test_sem_municipio_por_orgao_conta_objeto_vago():
+    """Cidades (painel v2): o balde sem município por órgão, com o objeto «conforme processo» separado (29/11/2026)."""
+    import sqlite3
+    from compliance_agent.territorio import agrega
+    c = sqlite3.connect(":memory:")
+    c.execute("CREATE TABLE territorio_contrato_estado (orgao TEXT, objeto TEXT, valor REAL, cod_ibge TEXT, multi INT, "
+              "regiao TEXT, abrangencia TEXT, status TEXT, vig_fim TEXT)")
+    c.executemany("INSERT INTO territorio_contrato_estado VALUES (?,?,?,?,?,?,?,?,?)", [
+        ("FES", "CONFORME PROCESSO EM COMENTO.", 100.0, None, 0, None, None, "em_execucao", None),
+        ("FES", "Limpeza hospitalar", 50.0, None, 0, None, None, "em_execucao", None),
+        ("FES", "Obra em Niterói", 999.0, "3303302", 0, None, None, "em_execucao", None),        # tem município: fora
+        ("SECC", "Software", 70.0, None, 0, None, "orgao_proprio", "em_execucao", None)])          # balde próprio: fora
+    r = agrega.sem_municipio_por_orgao(c)
+    assert r == [{"orgao": "FES", "n": 2, "valor": 150.0, "n_objeto_vago": 1, "valor_objeto_vago": 100.0}]

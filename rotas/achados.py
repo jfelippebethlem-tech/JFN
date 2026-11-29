@@ -4,7 +4,8 @@
 ``GET /api/recorte/governos`` — mandatos e cobertura de cada fonte (a barra de recorte do painel).
 ``GET /api/orgaos/ranking?governo=&de=&ate=`` — órgãos (UG pagadora) pelo pago a fornecedores no recorte, com a
   «metade do dinheiro» de cada um (k de n fornecedores).
-``GET /api/achados?entidade=orgao&id=<UG>&governo=&de=&ate=`` — o que o JFN achou naquele órgão e recorte.
+``GET /api/achados?entidade=orgao|fornecedor&id=<UG|CNPJ>&governo=&de=&ate=`` — o que o JFN achou naquele
+  órgão ou fornecedor e recorte.
 Tudo por código (compliance_agent.achados); OB só SIAFE pela regra `_ob_paga`; fora da cobertura = INDISPONÍVEL.
 """
 from __future__ import annotations
@@ -95,8 +96,10 @@ def api_orgaos_ranking(governo: str = "", de: str = "", ate: str = ""):
 def api_achados(entidade: str = "orgao", id: str = "", governo: str = "", de: str = "", ate: str = ""):
     from compliance_agent import achados as A
     from rotas.investigacao import _cache_calc
-    if entidade != "orgao" or not id.strip().isdigit():
-        return JSONResponse({"ok": False, "erro": "use entidade=orgao&id=<código da UG>"}, status_code=400)
+    ident = "".join(ch for ch in id if ch.isdigit())
+    if entidade not in ("orgao", "fornecedor") or not ident or (entidade == "fornecedor" and len(ident) != 14):
+        return JSONResponse({"ok": False, "erro": "use entidade=orgao&id=<código da UG> ou entidade=fornecedor&id=<CNPJ>"},
+                            status_code=400)
     try:
         jan = _janela(governo, de, ate)
     except ValueError as exc:
@@ -105,11 +108,11 @@ def api_achados(entidade: str = "orgao", id: str = "", governo: str = "", de: st
     def calcular():
         con = _con()
         try:
-            return A.achados(con, entidade, id.strip(), governo=governo or None, de=de or None, ate=ate or None)
+            return A.achados(con, entidade, ident, governo=governo or None, de=de or None, ate=ate or None)
         finally:
             con.close()
     try:
-        chave = f"achados:{entidade}:{id.strip()}:{governo}:{jan[0] if jan else ''}:{jan[1] if jan else ''}:v1"
+        chave = f"achados:{entidade}:{ident}:{governo}:{jan[0] if jan else ''}:{jan[1] if jan else ''}:v1"
         return JSONResponse({"ok": True, **_cache_calc(chave, _TTL, calcular)})
     except (sqlite3.Error, ValueError) as exc:
         return JSONResponse({"ok": False, "erro": f"{type(exc).__name__}: {exc}"}, status_code=500)

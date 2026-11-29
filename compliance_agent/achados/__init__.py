@@ -114,6 +114,8 @@ def _metade(forn: list[dict]) -> tuple[int, float, float]:
 def _rotulo_recorte(governo, de, ate) -> str:
     if governo:
         return f"no governo {R.governo(governo)['rotulo']} ({_dt(de)} a {_dt(ate)})"
+    if not de:
+        return f"em toda a base (até {_dt(ate)})"
     return f"de {_dt(de)} a {_dt(ate)}"
 
 
@@ -212,13 +214,13 @@ def _sancionados(con, cnpjs: set[str]) -> dict[str, dict]:
     return out
 
 
-def _pago_entre(con, ug: str, cnpj: str, de: str, ate: str) -> tuple[float, int]:
-    """OB paga pela UG ao CNPJ com data de emissão entre `de` e `ate` (inclusive)."""
+def _pago_entre(con, ug: str | None, cnpj: str, de: str, ate: str) -> tuple[float, int]:
+    """OB paga (pela UG, ou por qualquer órgão se `ug` é None) ao CNPJ com emissão entre `de` e `ate` (inclusive).
+    O credor no SIAFE é só dígitos (medido 29/11) — casa pelo índice."""
     paga = _paga(con)
-    v, n = con.execute(f"SELECT coalesce(sum(valor), 0), count(*) FROM ob_orcamentaria_siafe WHERE {paga} AND "
-                       "ug_emitente = ? AND data_emissao_iso BETWEEN ? AND ? AND exercicio BETWEEN ? AND ? AND "
-                       "replace(replace(replace(credor,'.',''),'/',''),'-','') = ?",
-                       (ug, de, ate, int(de[:4]), int(ate[:4]), cnpj)).fetchone()
+    sql = (f"SELECT coalesce(sum(valor), 0), count(*) FROM ob_orcamentaria_siafe WHERE {paga} AND credor = ? AND "
+           "data_emissao_iso BETWEEN ? AND ?" + (" AND ug_emitente = ?" if ug else ""))
+    v, n = con.execute(sql, (cnpj, de, ate, *((ug,) if ug else ()))).fetchone()
     return round(v or 0, 2), n
 
 
@@ -301,14 +303,120 @@ def r_dezembro(con, ug, de, ate, governo, nome) -> list[dict]:
     return out
 
 
+# ── regras do fornecedor ───────────────────────────────────────────────────────────────────────────────────────
+def pago_por_orgao(con, cnpj: str, de, ate) -> list[dict]:
+    """OB paga ao CNPJ na janela, por órgão (UG emitente), com o nome do órgão no próprio registro."""
+    w, a = _janela_sql(de, ate)
+    paga = _paga(con)
+    out = []
+    for ug, v, k in con.execute(f"SELECT ug_emitente, sum(valor), count(*) FROM ob_orcamentaria_siafe "
+                                f"WHERE {paga} AND credor = ? AND {w} GROUP BY ug_emitente", (cnpj, *a)):
+        out.append({"ug": ug, "nome": nome_orgao(con, ug, int(ate[:4])), "valor": round(v or 0, 2), "obs": k})
+    return sorted(out, key=lambda x: -x["valor"])
+
+
+def _nome_credor(con, cnpj: str) -> str:
+    r = con.execute("SELECT max(nome_credor) FROM ob_orcamentaria_siafe WHERE credor = ?", (cnpj,)).fetchone()
+    return (r[0] or "").strip() if r and r[0] else f"CNPJ {cnpj}"
+
+
+def r_origem(con, cnpj, de, ate, governo, nome) -> list[dict]:
+    cob = R.cobertura("ob", de, ate)
+    if cob["estado"] == "INDISPONIVEL":
+        return [_base("origem", "De quem recebeu", f"Sem Ordem Bancária na base {_rotulo_recorte(governo, de, ate)}: não se "
+                      f"mede quanto {nome} recebeu do Estado.", "FATO", 0, cob)]
+    orgs = pago_por_orgao(con, cnpj, de, ate)
+    rot = _rotulo_recorte(governo, de, ate)
+    if not orgs:
+        return [_base("origem", "De quem recebeu", f"{rot[0].upper() + rot[1:]}, a base não tem Ordem Bancária do Estado a {nome}.",
+                      "FATO", 0, cob, orgaos=[])]
+    tot = sum(o["valor"] for o in orgs)
+    top = orgs[0]
+    frase = (f"{rot[0].upper() + rot[1:]}, {nome} recebeu {_bi(tot)} do Estado, de {len(orgs)} órgão"
+             f"{'s' if len(orgs) > 1 else ''}; {_pct(100 * top['valor'] / tot)} veio de {top['nome']}.")
+    return [_base("origem", "De quem recebeu", frase, "FATO", tot, cob, orgaos=orgs[:20], gravidade=0)]
+
+
+def r_sancao_fornecedor(con, cnpj, de, ate, nome) -> list[dict]:
+    sc = _sancionados(con, {cnpj}).get(cnpj)
+    if not sc:
+        return []
+    partes, grav, extra = [sc["texto"]], 1, {}
+    if sc["impede"]:
+        grav = 2
+        if sc["de"]:
+            fim = min(sc["ate"] or ate, ate)
+            ini = max(sc["de"], de or sc["de"])
+            if ini <= fim:
+                v, n = _pago_entre(con, None, cnpj, ini, fim)
+                extra = {"pago_na_sancao": v, "obs_na_sancao": n}
+                if v > 0:
+                    grav = 3
+                    partes.append(f"o Estado pagou a ela {_bi(v)} em {n} Ordens Bancárias enquanto a sanção valia "
+                                  f"(de {_dt(ini)} a {_dt(fim)})")
+                else:
+                    partes.append(f"a base não tem Ordem Bancária do Estado a ela enquanto a sanção valia (de {_dt(ini)} a {_dt(fim)})")
+    return [_base("sancao", "Sanção", f"{nome}: " + "; ".join(partes) + ". Indício a verificar, não acusação.", "INDÍCIO",
+                  extra.get("pago_na_sancao", 0), R.cobertura("ob", de, ate), gravidade=grav, **extra)]
+
+
+def r_governos_fornecedor(con, cnpj, nome) -> list[dict]:
+    """Quanto recebeu em cada governo (só os que têm OB na base) — e se o valor por dia de mandato saltou."""
+    linhas = []
+    for g in R.governos():
+        jan = R.janela(governo=g["id"])
+        if jan is None:
+            continue
+        cob = R.cobertura("ob", *jan)
+        if cob["estado"] == "INDISPONIVEL":
+            continue
+        de_c = cob.get("coberto_de") or jan[0]
+        v = sum(o["valor"] for o in pago_por_orgao(con, cnpj, de_c, jan[1]))
+        from datetime import date
+        dias = max((date.fromisoformat(jan[1]) - date.fromisoformat(de_c)).days + 1, 1)
+        linhas.append({"governo": g["rotulo"], "de": de_c, "ate": jan[1], "valor": round(v, 2), "por_dia": v / dias,
+                       "parcial": cob["estado"] != "COMPLETO"})
+    if not any(x["valor"] for x in linhas):
+        return []
+    def _um(x):                      # zero numa cobertura parcial é falta de dado, não zero
+        if x["parcial"] and not x["valor"]:
+            return f"{x['governo']} sem dado na base (cobertura parcial)"
+        return f"{x['governo']} {_bi(x['valor'])}{' (cobertura parcial)' if x['parcial'] else ''}"
+    txt = "; ".join(_um(x) for x in linhas)
+    out = [_base("governos", "Por governo", f"{nome} recebeu do Estado, por governo: {txt}.", "FATO",
+                 sum(x["valor"] for x in linhas), {"estado": "COMPLETO"}, serie=linhas, gravidade=0)]
+    for a, b in zip(linhas, linhas[1:]):
+        if a["por_dia"] > 0 and b["por_dia"] >= 3 * a["por_dia"] and b["valor"] >= 1e6 and not a["parcial"]:
+            vezes = str(round(b["por_dia"] / a["por_dia"], 1)).replace(".", ",")
+            out.append(_base("salto_governo", "Salto entre governos",
+                             f"Por dia de mandato, {nome} recebeu {vezes} vezes mais no governo {b['governo']} do que no "
+                             f"governo {a['governo']}.", "INDÍCIO", b["valor"], {"estado": "COMPLETO"}, gravidade=2))
+    return out
+
+
 def achados(con, entidade: str, ident: str, *, governo: str | None = None, de: str | None = None,
             ate: str | None = None, casos: dict | None = None) -> dict:
     jan = R.janela(governo=governo, de=de, ate=ate)
     if jan is None:
         return {"entidade": entidade, "id": ident, "achados": [], "nota": "Esse governo ainda não começou."}
     de, ate = jan
+    if entidade == "fornecedor":
+        cnpj = _dig(ident)
+        if len(cnpj) != 14:
+            raise ValueError("fornecedor: CNPJ com 14 dígitos")
+        nome = _nome_credor(con, cnpj)
+        casos = _casos_por_cnpj() if casos is None else casos
+        lista = r_origem(con, cnpj, de, ate, governo, nome) + r_sancao_fornecedor(con, cnpj, de, ate, nome)
+        if cnpj in casos:
+            lista.append(_base("caso", "Caso no acervo", f"Há caso aberto no acervo do JFN sobre {nome}: «{casos[cnpj]}».",
+                               "INDÍCIO", 0, {"estado": "COMPLETO"}, gravidade=2))
+        if not governo and not de:
+            lista += r_governos_fornecedor(con, cnpj, nome)
+        lista.sort(key=lambda a: (a["regra"] != "origem", -a.get("gravidade", 0), -a["valor"]))
+        return {"entidade": entidade, "id": cnpj, "nome": nome, "de": de, "ate": ate, "governo": governo,
+                "achados": lista, "metodo": "Regras determinísticas (compliance_agent/achados); OB pela regra _ob_paga."}
     if entidade != "orgao":
-        raise ValueError("v1: só entidade=orgao (fornecedor e cidade vêm no passo seguinte)")
+        raise ValueError("entidade: orgao ou fornecedor")
     nome_completo = nome_orgao(con, ident, int(ate[:4]))
     nome = nome_completo.split(" - ")[0].strip() if " - " in nome_completo else nome_completo
     conc = r_concentracao(con, ident, de, ate, governo, nome)
