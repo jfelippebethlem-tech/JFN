@@ -73,6 +73,17 @@ def _fonte(p):
     return p
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _disco_real_fora_da_paridade():
+    """29/11/2026: com o disco das VMs em 84–85%, a guarda de 80% abortava a FIXTURE e os 7 testes de paridade davam
+    ERRO (o portão travava todo push que tocasse o grafo). A guarda tem teste próprio (`test_recusa_vm1_e_disco`,
+    limite explícito); aqui só o limite PADRÃO vira 100% — quem passa `limite=` continua sendo obedecido."""
+    original = ap.conferir_disco
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(ap, "conferir_disco", lambda destino, est, limite=1.0: original(destino, est, limite))
+        yield
+
+
 @pytest.fixture(scope="module")
 def base(tmp_path_factory):
     d = tmp_path_factory.mktemp("analitico")
