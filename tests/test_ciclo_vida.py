@@ -40,3 +40,11 @@ def test_vigencias_do_texto_e_recebimento():
     assert CV.vigencias_do_texto("31/02/2026 a 01/03/2026") == []          # data impossível
     assert CV.tem_recebimento_definitivo(["Termo de Recebimento Definitivo do objeto"])
     assert not CV.tem_recebimento_definitivo(["recebimento provisório"])
+
+
+def test_fins_do_texto_ate_data_e_sem_aritmetica_de_meses():
+    assert CV.fins_do_texto("Prazo contratual até o referido mês: 12 meses (até 01/08/2027)") == [date(2027, 8, 1)]
+    assert CV.fins_do_texto("prorrogado o prazo de vigência até 31/12/2026") == [date(2026, 12, 31)]
+    assert CV.fins_do_texto("Vigência: 13/05/2026 a 12/05/2027") == [date(2027, 5, 12)]
+    assert CV.fins_do_texto("PRAZO DE VIGÊNCIA DO CONTRATO: 36 (trinta e seis) meses") == []     # meses: não chuta
+    assert CV.fins_do_texto("pagamento até 10/12/2026") == []                                   # «até» sem vigência/prazo

@@ -51,7 +51,8 @@ def medir(limite: int | None = None, hoje: date | None = None) -> dict:
     pg = P.E8.conectar(None)
     try:
         for proc, txt in pg.execute("SELECT processo, concat_ws(' ', valor, descricao, citacao) FROM fatos WHERE estado = %s "
-                                    "AND (descricao ~* 'vig[êe]ncia|recebimento definitivo|encerramento' OR tipo = 'contrato')",
+                                    "AND (concat_ws(' ', valor, descricao, citacao) ~* 'vig[êe]ncia|prazo|prorrog|recebimento definitivo|encerramento' "
+                                    "OR tipo = 'contrato')",
                                     (P.E8.VERIFICADO,)):
             fatos.setdefault(dig(proc), []).append(txt)
     finally:
@@ -66,11 +67,11 @@ def medir(limite: int | None = None, hoje: date | None = None) -> dict:
         ultima = max((d for d in (_data_br(x) for x in (ob or {}).get("datas") or []) if d), default=None)
         cs = contratos.get(dig(proc), [])
         txts = fatos.get(dig(proc), [])
-        fins = [vf for _, vf in cs if vf] + [fim for t in txts for _, fim in CV.vigencias_do_texto(t)]
+        fins = [vf for _, vf in cs if vf] + [fim for t in txts for fim in CV.fins_do_texto(t)]
         e = CV.estado_processo(hoje=hoje, status_contratos=[s for s, _ in cs], fins_vigencia=fins, ultima_ob=ultima,
                                recebimento_definitivo=CV.tem_recebimento_definitivo(txts))
         cont[e.estado] += 1
-        fontes.update(f for f, ok in (("território", bool(cs)), ("fatos E8", any(CV.vigencias_do_texto(t) for t in txts)),
+        fontes.update(f for f, ok in (("território", bool(cs)), ("fatos E8", any(CV.fins_do_texto(t) for t in txts)),
                                        ("OB", ultima is not None)) if ok)
         itens.append({"processo": proc, "estado": e.estado, "motivo": e.motivo,
                       "fim_vigencia": e.fim_vigencia.isoformat() if e.fim_vigencia else None,

@@ -51,6 +51,17 @@ def vigencias_do_texto(texto: str) -> list[tuple[date, date]]:
     return out
 
 
+_RX_ATE = re.compile(r"(?:vig[êe]ncia|prazo|vigente|prorrog)[^.;]{0,80}?\bat[ée]\s+" + _RX_DATA, re.I)
+
+
+def fins_do_texto(texto: str) -> list[date]:
+    """Fins de vigência citados: faixas «dd/mm/aaaa a dd/mm/aaaa» e «vigência/prazo/prorrogado … até dd/mm/aaaa».
+    Prazo em MESES não entra (precisaria da data de início certa — prorrogação e prazo da obra confundem)."""
+    fins = [fim for _, fim in vigencias_do_texto(texto)]
+    fins += [d for d in (_d(*m.group(1, 2, 3)) for m in _RX_ATE.finditer(str(texto or ""))) if d]
+    return sorted(set(fins))
+
+
 def tem_recebimento_definitivo(textos) -> bool:
     return any(_RX_RECEB.search(str(t or "")) for t in (textos or []))
 
@@ -87,5 +98,5 @@ def estado_processo(*, hoje: date, status_contratos=(), fins_vigencia=(), ultima
     return Estado(ENCERRANDO, f"vigência terminou há {dias} dias, mas {falta}: na dúvida, relê", fim, ultima_ob)
 
 
-__all__ = ["estado_processo", "vigencias_do_texto", "tem_recebimento_definitivo", "Estado",
+__all__ = ["estado_processo", "vigencias_do_texto", "fins_do_texto", "tem_recebimento_definitivo", "Estado",
            "VIVO", "ENCERRANDO", "ENCERRADO", "SEM_VIGENCIA"]
