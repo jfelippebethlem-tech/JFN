@@ -115,7 +115,54 @@ def garantir_origem(con: sqlite3.Connection) -> None:
         con.execute("ALTER TABLE fila ADD COLUMN origem TEXT")
     if "risco" not in tem:
         con.execute("ALTER TABLE fila ADD COLUMN risco TEXT")
+    if "valor_consultado_em" not in tem:
+        con.execute("ALTER TABLE fila ADD COLUMN valor_consultado_em TEXT")
     con.commit()
+
+
+# P8 (dono 29/11/2026: «pode gravar o valor na fila e priorizar»): os produtores enfileiravam sem valor (100% dos
+# 4.538 pendentes de execução com `valor` NULO), e a `_ORDEM` (nível, depois valor) virava ordem de chegada. Antes de
+# cada rodada, os pendentes ainda não consultados recebem a OB PAGA do processo (SIAFE, régua única `ob_processo` →
+# `_ob_paga`, devolução descontada). Sem OB paga: valor NULO + `valor_consultado_em` (não se consulta de novo a cada
+# hora) — INDISPONÍVEL nunca vira R$ 0,00. Fonte fora do ar: nada marcado, tenta na próxima.
+VALORAR_POR_RODADA = 500
+
+
+def _ob_paga_por_processo(procs: list[str]) -> dict[str, float]:
+    from compliance_agent.ob_processo import chave_processo, obs_por_processo
+    fonte = sqlite3.connect(f"file:{_REPO / 'data' / 'compliance.db'}?mode=ro", uri=True, timeout=60)
+    try:
+        mapa = obs_por_processo(fonte, procs, autos=True, so_pagos=True)
+    finally:
+        fonte.close()
+    out = {}
+    for p in procs:
+        d = mapa.get(chave_processo(p) or "")
+        if d and d.get("n"):
+            out[p] = float(d["total"])
+    return out
+
+
+def valorar_pendentes(con: sqlite3.Connection, *, ob_de=None, limite: int = VALORAR_POR_RODADA) -> int:
+    """Grava a OB paga nos pendentes ainda não consultados; devolve quantos ganharam valor."""
+    garantir_origem(con)
+    rows = con.execute("SELECT id, item FROM fila WHERE status='pendente' AND valor IS NULL "
+                       "AND valor_consultado_em IS NULL AND item LIKE 'sei:%' ORDER BY id LIMIT ?", (limite,)).fetchall()
+    if not rows:
+        return 0
+    procs = {fid: item.split(":", 1)[1] for fid, item in rows}
+    try:
+        pagos = (ob_de or _ob_paga_por_processo)(sorted(set(procs.values())))
+    except (OSError, sqlite3.Error) as e:
+        logger.warning("conferência Opus: valor da fila não consultado agora (%s: %s)", type(e).__name__, e)
+        return 0
+    agora, n = _agora(), 0
+    for fid, p in procs.items():
+        v = pagos.get(p)
+        con.execute("UPDATE fila SET valor=?, valor_consultado_em=? WHERE id=? AND valor IS NULL", (v, agora, fid))
+        n += v is not None
+    con.commit()
+    return n
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS fila(
@@ -358,6 +405,8 @@ def conferir(n: int = 8, *, pensar=None, con: sqlite3.Connection | None = None, 
         # FOCO (22/11/2026): metade do lote do período Couto; dentro de cada metade, `_ORDEM` (compliance_agent/foco).
         # A entrada (blob) só é lida para os escolhidos.
         garantir_origem(con)
+        if producao:
+            valorar_pendentes(con)
         ids = list(intercalar(con.execute(f"SELECT id, item FROM fila WHERE status='pendente' {_ORDEM}"),
                               lambda r: _data_do_item(r[1]), limite=max(1, n)))
         antes = {fid for fid, _ in ids}
@@ -535,7 +584,15 @@ def _main(argv=None) -> int:
     ap.add_argument("--reaplicar", type=int, metavar="N", help="reaplica até N conferidos cujo aplicador falhou")
     ap.add_argument("--piso", action="store_true", help="concordância por motor × tarefa e quem cairia no piso")
     ap.add_argument("--aplicar-piso", action="store_true", help="com --piso: grava o rebaixamento (cascata_ajuste)")
+    ap.add_argument("--valorar", type=int, metavar="N", help="grava a OB paga (SIAFE) em até N pendentes sem valor")
     a = ap.parse_args(argv)
+    if a.valorar:
+        con = conectar()
+        try:
+            print(json.dumps({"com_valor": valorar_pendentes(con, limite=a.valorar)}, ensure_ascii=False))
+        finally:
+            con.close()
+        return 0
     if a.reaplicar:
         print(json.dumps(reaplicar(a.reaplicar), ensure_ascii=False))
         return 0
