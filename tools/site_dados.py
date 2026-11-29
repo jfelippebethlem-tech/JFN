@@ -131,6 +131,26 @@ def trilha(con, paga: str, ug: str) -> dict:
 FONTE_MOTOR = "Motor de fluxo do JFN (PostgreSQL fluxo.jobs / fluxo.nos)"
 
 
+def estagios_da_esteira(estagios: dict, rotina_estagio: dict, linhas) -> list[dict]:
+    """A esteira E1–E18 com os números do motor, um registro por estágio, na ordem E1…E18 (29/11/2026, site v2).
+    `linhas` = (tipo do job, feitos em 24 h, na fila/reservado, em quarentena) agrupadas por tipo. O job conta no
+    estágio cujo `tipo` é o dele; rotina legada (`legado:<nome>`) conta no estágio declarado dela no fluxo.yaml.
+    `expandir:*` (desdobramento interno) e tipo desconhecido ficam fora — nunca chutados para um estágio."""
+    por_tipo = {e.tipo: eid for eid, e in estagios.items()}
+    soma = {eid: [0, 0, 0] for eid in estagios}
+    for tipo, feitos, fila, quar in linhas:
+        eid = por_tipo.get(tipo)
+        if eid is None and tipo.startswith("legado:"):
+            eid = rotina_estagio.get(tipo.split(":", 1)[1])
+        if eid not in soma:
+            continue
+        for k, v in enumerate((feitos, fila, quar)):
+            soma[eid][k] += int(v or 0)
+    ordem = sorted(estagios, key=lambda e: int(e[1:]))
+    return [{"id": eid, "nome": estagios[eid].nome, "feitos_24h": soma[eid][0], "fila": soma[eid][1],
+             "quarentena": soma[eid][2]} for eid in ordem]
+
+
 def sistema() -> dict:
     """Números VIVOS do motor (27/11/2026): jobs concluídos em 24 h, quarentena aberta, fila do OCR, a saúde honesta
     do planejador e os nós vivos. Sem PG (DSN ausente/erro): INDISPONÍVEL — nunca zero."""
@@ -142,7 +162,7 @@ def sistema() -> dict:
     except (ImportError, OSError, RuntimeError, psycopg.Error) as e:
         motivo = f"motor inacessível ({type(e).__name__})"
         return {k: _n(None, FONTE_MOTOR, motivo, "INDISPONIVEL") for k in ("jobs_24h", "quarentena", "fila_ocr")} | {
-            "saude": _n(None, FONTE_MOTOR, motivo, "INDISPONIVEL"), "nos": []}
+            "saude": _n(None, FONTE_MOTOR, motivo, "INDISPONIVEL"), "nos": [], "estagios": []}
     try:
         feitos = con.execute("SELECT count(*) FROM jobs WHERE estado = 'feito' AND concluido_em > now() - interval "
                              "'24 hours'").fetchone()[0]
@@ -151,12 +171,19 @@ def sistema() -> dict:
         g = grafo.carregar()
         sd = planejador.saude(con, tuple(g.nos), g.grafo_planejador(), g.terminais(), g.dividas())
         nos = [r[0] for r in con.execute("SELECT no FROM nos WHERE heartbeat_em > now() - interval '5 minutes' ORDER BY no")]
+        por_tipo = con.execute(
+            "SELECT tipo, count(*) FILTER (WHERE estado = 'feito' AND concluido_em > now() - interval '24 hours'), "
+            "count(*) FILTER (WHERE estado IN ('fila', 'reservado')), count(*) FILTER (WHERE estado = 'quarentena') "
+            "FROM jobs GROUP BY tipo").fetchall()
+        esteira = estagios_da_esteira(g.estagios, {n: r.estagio for n, r in g.rotinas.items()}, por_tipo)
     finally:
         con.close()
     return {"jobs_24h": _n(feitos, FONTE_MOTOR, "jobs com efeito conferido nas últimas 24 h"),
             "quarentena": _n(quar, FONTE_MOTOR, "jobs em quarentena (só saem por gente)"),
             "fila_ocr": _n(ocr, FONTE_MOTOR, "páginas/documentos na fila do OCR (GPU do it-campo)"),
-            "saude": _n(sd.get("estado"), FONTE_MOTOR, "; ".join(sd.get("motivos") or [])[:300]), "nos": nos}
+            "saude": _n(sd.get("estado"), FONTE_MOTOR, "; ".join(sd.get("motivos") or [])[:300]), "nos": nos,
+            "estagios": esteira, "estagios_recorte": "por estágio: feitos em 24 h, na fila (inclui reservado) e em "
+            "quarentena; rotina legada conta no estágio declarado no fluxo.yaml"}
 
 
 # raízes de CNPJ do próprio Estado do RJ (42.498.600) e do Município do Rio (42.498.733): ente público, nunca empresa

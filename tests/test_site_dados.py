@@ -111,3 +111,16 @@ def test_casos_publicos_so_empresa_rj_e_valor_da_ob(tmp_path, monkeypatch):
     assert [x["empresa"] for x in c] == ["EMPRESA REAL LTDA", "EMPRESA DO PARECER LTDA"]
     assert c[0]["pago"]["valor"] == 1000.0 and "123.456.789-00" not in c[0]["motivo"]
     assert c[1]["pago"]["estado"] == "INDISPONIVEL" and c[1]["pago"]["valor"] is None
+
+
+def test_esteira_por_estagio_soma_nativo_e_legado_e_ignora_expandir():
+    """29/11/2026 (site v2, aba Sistema): a esteira E1–E18 com o número de cada estágio. Rotina legada conta no
+    estágio declarado; `expandir:*` e tipo desconhecido não são chutados para estágio nenhum."""
+    from types import SimpleNamespace as N
+    est = {"E10": N(tipo="detectar", nome="Detectar"), "E2": N(tipo="arvore", nome="Árvore"), "E1": N(tipo="coletar", nome="Coletar")}
+    linhas = [("arvore", 159, 4528, 14), ("legado:sweep_sei", 3, 1, 0), ("expandir:arvore", 99, 99, 99),
+              ("detectar", 14, 0, 0), ("misterio", 7, 7, 7), ("legado:sem_rotina", 5, 5, 5)]
+    e = S.estagios_da_esteira(est, {"sweep_sei": "E2"}, linhas)
+    assert [x["id"] for x in e] == ["E1", "E2", "E10"]                          # ordem numérica, não alfabética
+    assert e[1] == {"id": "E2", "nome": "Árvore", "feitos_24h": 162, "fila": 4529, "quarentena": 14}
+    assert e[0]["feitos_24h"] == 0 and e[2]["feitos_24h"] == 14                 # estágio sem job = 0 medido
