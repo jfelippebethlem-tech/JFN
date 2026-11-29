@@ -87,6 +87,11 @@ def portao_completo(pasta: Path) -> tuple[bool, str]:
 
 
 _RESTRITOS_CACHE: dict | None = None
+try:
+    from psycopg import Error as _PGErro
+except ImportError:                                  # venv sem psycopg: nenhum erro do PG a capturar
+    class _PGErro(Exception):
+        pass
 
 
 def restritos_no_sei(numero: str) -> set[str]:
@@ -108,7 +113,7 @@ def restritos_no_sei(numero: str) -> set[str]:
                         _RESTRITOS_CACHE.setdefault(pid.curta, set()).add(ns)
             finally:
                 cap.close()
-        except Exception as e:                       # noqa: BLE001 — PG fora: sem marca, nada é presumido restrito
+        except (_PGErro, OSError, RuntimeError, ValueError, KeyError, ImportError) as e:   # PG fora: nada é restrito
             print(f"leitura_integral: restritos do PG indisponíveis ({type(e).__name__})", file=sys.stderr)
     pid = analisar(str(numero or "").removeprefix("sei:"))
     return set(_RESTRITOS_CACHE.get(pid.curta, ())) if pid else set()
