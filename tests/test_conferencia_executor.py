@@ -163,3 +163,16 @@ def test_negativo_sem_executor_a_fila_espera():
     f = Q.conferir(1, pensar=lambda *a, **k: chamou.append(1), con=con, ritmo=lambda t: None,
                    escolher=lambda: (None, "ninguém"), piso=False)
     assert f == [] and chamou == []
+
+
+def test_executor_que_e_o_proprio_no_roda_local_sem_ssh(monkeypatch):
+    """28/11/2026: o E12 nativo roda NA VM-2; o ssh para «vm2» de dentro dela não resolvia e gastava o teto."""
+    chamados = []
+    monkeypatch.setenv("JFN_NO", "vm2")
+    ex = E.executar_em("vm2", rodar=lambda cmd, *a: chamados.append(cmd) or (0, "{}", ""))
+    ex(["claude", "-p"], "x", {}, "/tmp", 60)
+    assert chamados == [["claude", "-p"]]                         # o comando local, sem ssh
+    monkeypatch.setenv("JFN_NO", "vm1")
+    ex2 = E.executar_em("vm2", rodar=lambda cmd, *a: chamados.append(cmd) or (0, "{}", ""))
+    ex2(["claude", "-p"], "x", {}, "/tmp", 60)
+    assert chamados[-1][0] == "ssh"                               # de outro nó: o ssh de sempre

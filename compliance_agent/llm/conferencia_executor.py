@@ -123,6 +123,13 @@ def executar_em(nome: str, rodar=None):
     """Executor no contrato de `claude_motor.pensar(executar=...)`: (cmd, entrada, env, cwd, timeout) → (rc, out, err)."""
     from compliance_agent.llm import claude_motor
     rodar = rodar or claude_motor._executar_cli
+    if os.environ.get("JFN_NO") == nome:
+        # 28/11/2026: o E12 NATIVO roda DENTRO da VM-2/it-campo (o supervisor põe JFN_NO). O ssh para o próprio nó
+        # falhava em 2 s ("Could not resolve hostname vm2") e cada falha gastava o teto diário: 60 «conferências»
+        # sem nenhuma lida. Executor = este nó ⇒ o CLI local, como o motor faz.
+        def ex(cmd, entrada, env, cwd, timeout):
+            return rodar(cmd, entrada, env, cwd, timeout)
+        return ex
     if nome == "itcampo":
         wrapper = str(_REPO / "tools" / "claude_no_itcampo.sh")
 
