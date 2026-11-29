@@ -159,8 +159,15 @@ def conferir(pdf: Path, e5: dict, numeros: list[dict], leitores: dict[str, Leito
                     r3 |= {"motivo": str(e)}
             out.append(r3)
             # 4º passo (só se nenhum OCR confirmou): IA grátis com visão sobre o MESMO recorte (`LeitorVisao`)
-            if r3["estado"] != "confere" and leitores.get(FAMILIA_VISAO) is not None:
-                out.append(_ler(leitores[FAMILIA_VISAO], base | {"passo": 4}, bbs))
+            if r3["estado"] != "confere":
+                if leitores.get(FAMILIA_VISAO) is None:
+                    out.append(base | {"estado": "sem_leitor", "familia_pedida": FAMILIA_VISAO, "passo": 4})
+                else:
+                    try:
+                        out.append(_ler(leitores[FAMILIA_VISAO], base | {"passo": 4}, bbs))
+                    except LeitorIndisponivel as e:
+                        out.append(base | {"estado": "sem_leitor", "familia_pedida": FAMILIA_VISAO, "passo": 4,
+                                           "motivo": str(e)})
     return out
 
 
@@ -200,6 +207,15 @@ class LeitorTesseract:
     def ler_imagem(self, img) -> str:
         import pytesseract
         return pytesseract.image_to_string(img, lang="por", config="--psm 6")
+
+
+_CHAVES_VISAO = ("GEMINI_API_KEYS", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "NVIDIA_API_KEY", "CLOUDFLARE_API_TOKEN")
+
+
+def visao_com_chave() -> bool:
+    """Este nó tem chave de algum provedor da cascata de visão? (o worker do it-campo não tem — por desenho)"""
+    return os.environ.get("JFN_VISAO_OFF", "").strip() != "1" and any(os.environ.get(k, "").strip()
+                                                                        for k in _CHAVES_VISAO)
 
 
 def gpu_no_ar(timeout: float = 3.0) -> bool:
@@ -262,7 +278,9 @@ class LeitorVisao:
         buf = io.BytesIO()
         (img if isinstance(img, Image.Image) else Image.fromarray(img)).save(buf, format="PNG")
         r = visao.descrever(buf.getvalue(), _PROMPT_VISAO, max_tokens=120)
-        return str(r.get("texto") or "") if r.get("ok") else ""
+        if not r.get("ok"):              # 29/11: «sem provedor com chave» virava texto vazio = «não confere» (853×)
+            raise LeitorIndisponivel(f"visão: {str(r.get('motivo') or 'sem resposta')[:160]}")
+        return str(r.get("texto") or "")
 
 
 def leitores_do_no() -> dict[str, Leitor]:
@@ -277,6 +295,6 @@ def leitores_do_no() -> dict[str, Leitor]:
             out["tesseract"] = LeitorTesseract()
     if find_spec("surya") is not None and os.environ.get("JFN_RECORTE_GPU", "1") != "0" and gpu_no_ar():
         out["gpu"] = LeitorGPU()
-    if os.environ.get("JFN_RECORTE_VISAO", "1") != "0":
+    if os.environ.get("JFN_RECORTE_VISAO", "1") != "0" and visao_com_chave():
         out[FAMILIA_VISAO] = LeitorVisao()
     return out

@@ -102,7 +102,8 @@ def test_terceira_leitura_confirma_onde_a_primeira_nao_conferiu(tmp_path):
     assert [(x["estado"], x.get("passo", 1)) for x in r] == [("nao_confere", 1), ("confere", 3)]
     # sem a GPU no nó: a 3ª leitura fica DECLARADA (familia_pedida), nunca confirmada por omissão
     r = R.conferir(pdf, _e5(motor="ppocrv6@3.4 (CPU)"), NUM[:1], {"tesseract": LeitorFalso("tesseract", "R$ 9,99")})
-    assert r[-1]["estado"] == "sem_leitor" and r[-1]["familia_pedida"] == "gpu" and r[-1]["passo"] == 3
+    r3 = next(x for x in r if x.get("passo") == 3)
+    assert r3["estado"] == "sem_leitor" and r3["familia_pedida"] == "gpu"
     assert R.chaves_confirmadas(r) == {}
 
 
@@ -148,3 +149,21 @@ def test_gpu_que_cai_no_meio_vira_sem_leitor_e_segue_para_a_visao(tmp_path):
 def test_gpu_no_ar_sem_servidor_responde_falso(monkeypatch):
     monkeypatch.setenv("SURYA_INFERENCE_URL", "http://127.0.0.1:9/v1")
     assert R.gpu_no_ar(timeout=0.5) is False
+
+
+
+def test_visao_sem_chave_fica_declarada_e_nao_vira_nao_confere(tmp_path, monkeypatch):
+    """29/11/2026: no it-campo a visão respondia «sem provedor com chave»; o texto vazio era gravado como
+    «não confere» (853 vezes). Agora: sem chave o leitor nem entra; resposta sem sucesso = `sem_leitor` declarado."""
+    for k in R._CHAVES_VISAO:
+        monkeypatch.delenv(k, raising=False)
+    assert R.visao_com_chave() is False
+    monkeypatch.setattr("compliance_agent.llm.visao.descrever", lambda img, prompt, **k: {"ok": False,
+                                                                                          "motivo": "sem provedor"})
+    pdf = _pdf_repetido(tmp_path / "f.pdf", [230])
+    leitores = {"tesseract": LeitorFalso("tesseract", "R$ 9,99"), "gpu": LeitorFalso("gpu", "R$ 8,88"),
+                "visao": R.LeitorVisao()}
+    r = R.conferir(pdf, _e5(motor="ppocrv6@3.4 (CPU)"), NUM[:1], leitores)
+    assert r[-1]["estado"] == "sem_leitor" and r[-1]["passo"] == 4 and "sem provedor" in r[-1]["motivo"]
+    del leitores["visao"]
+    assert R.conferir(pdf, _e5(motor="ppocrv6@3.4 (CPU)"), NUM[:1], leitores)[-1]["estado"] == "sem_leitor"
