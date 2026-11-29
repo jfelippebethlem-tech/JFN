@@ -51,6 +51,9 @@ def test_conflito_via_socio(tmp_path, monkeypatch):
     assert achado["valor_doacao"] == 25000.0 and achado["total_ob"] == 500000.0
     # o doador irrelevante não entra
     assert not any(x["doador"] == "Zé Ninguem" for x in rede)
+    # LGPD (29/11/2026): o TSE traz o CPF INTEIRO do doador; a saída (rota, visão E15, relatório) leva só a máscara
+    assert achado["doc"] == "***.456.789-**"
+    assert "12345678901" not in str(r)
 
 
 def test_conflito_homonimo_de_cpf_diferente_e_mascara_sem_nome_nao_entram(tmp_path, monkeypatch):

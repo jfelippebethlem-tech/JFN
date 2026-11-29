@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 VERIFICADO, HOMONIMO, INDETERMINADO = "VERIFICADO", "HOMONIMO", "INDETERMINADO"   # = identidade_pessoa
 
 
-from compliance_agent.cpf_cnpj import digitos as _digits  # noqa: E402
+from compliance_agent.cpf_cnpj import digitos as _digits, mascarar_doc as _mascarar_doc  # noqa: E402
 
 
 def _norm_nome(s: str) -> str:
@@ -207,7 +207,7 @@ def conflito(cnpj: str | None = None, candidato: str | None = None, limite: int 
                     continue
                 e = emp[c]
                 rede.append({
-                    "doador": nome_doador, "doc": doc_doador, "candidato": cand, "partido": partido,
+                    "doador": nome_doador, "doc": _mascarar_doc(doc_doador), "candidato": cand, "partido": partido,
                     "ano": ano, "valor_doacao": round(float(valor or 0), 2),
                     "empresa_cnpj": c, "n_ob": e["n_ob"], "total_ob": round(e["total"], 2),
                     "via": meta["via"], "sinais": meta["sinais"],
