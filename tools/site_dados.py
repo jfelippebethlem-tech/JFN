@@ -318,7 +318,8 @@ def main(argv: list[str]) -> int:
     d = gerar(con, Path.home() / "vault" / "casos")
     texto = json.dumps(d, ensure_ascii=False, indent=1)
     site = Path(os.environ.get("JFN_SITE_DIR") or Path.home() / "jfn-site")   # topologia fora do yaml (repo público)
-    destinos = argv[1:] or [site / "public" / "dados.json", site / "dist" / "dados.json"]
+    destinos = argv[1:] or [site / "public" / "dados.json", site / "dist" / "dados.json",
+                             site / "dist-painel" / "dados.json"]       # 29/11: painel interno /painel (build base=/painel/)
     gravados = []
     for destino in destinos:                     # 27/11: fonte (public/) e o que está no ar (dist/), troca atômica
         alvo = Path(destino).expanduser()
