@@ -45,6 +45,7 @@ b = next((p for p in (casa + "/.npm-global/bin/claude", casa + "/.local/bin/clau
 cwd = casa + "/.local/state/jfn-claude-motor"
 os.makedirs(cwd, mode=0o700, exist_ok=True)
 env = {k: v for k, v in os.environ.items() if k not in P["tirar"]}
+env.update(P.get("por") or {})
 p = subprocess.Popen(["nice", "-n", "10", b] + P["args"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                      stderr=subprocess.PIPE, text=True, env=env, cwd=cwd, start_new_session=True)
 try:
@@ -119,6 +120,11 @@ def _args_do_cmd(cmd: list[str]) -> list[str]:
     return list(cmd[cmd.index("-p"):])
 
 
+# P3 (29/11/2026): o ambiente da TAREFA (claude_motor.ambiente_da_tarefa) não atravessava o ssh — a conferência
+# remota seguia gravando cache que ninguém relê. Lista FECHADA do que atravessa; credencial nunca.
+ATRAVESSA = ("DISABLE_PROMPT_CACHING",)
+
+
 def executar_em(nome: str, rodar=None):
     """Executor no contrato de `claude_motor.pensar(executar=...)`: (cmd, entrada, env, cwd, timeout) → (rc, out, err)."""
     from compliance_agent.llm import claude_motor
@@ -139,7 +145,8 @@ def executar_em(nome: str, rodar=None):
     if nome == "vm2":
         def ex(cmd, entrada, env, cwd, timeout):
             payload = json.dumps({"args": _args_do_cmd(cmd), "entrada": entrada, "timeout": max(1.0, timeout - 15),
-                                  "tirar": list(claude_motor.VARIAVEIS_PROIBIDAS)})
+                                  "tirar": list(claude_motor.VARIAVEIS_PROIBIDAS),
+                                  "por": {k: env[k] for k in ATRAVESSA if k in (env or {})}})
             script = _RECEPTOR_VM2.replace("__PAYLOAD__", repr(payload))
             return rodar([*_SSH, HOST["vm2"], "python3", "-"], script, env, cwd, timeout)
         return ex

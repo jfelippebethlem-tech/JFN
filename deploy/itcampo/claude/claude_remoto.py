@@ -28,6 +28,16 @@ PROIBIDAS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 LOG = Path(r"C:\JFN-Nativo\claude_remoto.log")   # só hora, modelo, rc e segundos — nunca prompt nem resposta
 
 
+ATRAVESSA = ("DISABLE_PROMPT_CACHING",)        # P3 (29/11/2026): o que o motor manda no pedido; lista fechada
+
+
+def ambiente(pedido_env: dict, base: dict) -> dict:
+    """Ambiente do CLI: o do Windows sem chave paga + só as variáveis da lista fechada vindas do motor."""
+    env = {k: v for k, v in base.items() if k not in PROIBIDAS}
+    env.update({k: str(v) for k, v in (pedido_env or {}).items() if k in ATRAVESSA})
+    return env
+
+
 def _registrar(modelo: str, rc: int, ini: float) -> None:
     with LOG.open("a", encoding="utf-8") as f:
         f.write(json.dumps({"em": time.strftime("%Y-%m-%d %H:%M:%S"), "modelo": modelo, "rc": rc,
@@ -44,7 +54,7 @@ def main() -> int:
         sys.stdout.buffer.write(json.dumps(pedido, ensure_ascii=False).encode("utf-8"))
         return 0
     VAZIA.mkdir(parents=True, exist_ok=True)
-    env = {k: v for k, v in os.environ.items() if k not in PROIBIDAS}
+    env = ambiente(pedido.get("env") or {}, dict(os.environ))
     ini = time.time()
     modelo = args[args.index("--model") + 1] if "--model" in args[:-1] else ""
     try:

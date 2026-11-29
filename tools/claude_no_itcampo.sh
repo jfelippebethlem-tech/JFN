@@ -18,5 +18,8 @@ if [ -e "$J/data/.claude_local" ] || ! timeout 20 "${SSH[@]}" "if (Test-Path '$R
 fi
 "$J/.venv/bin/python" -c '
 import json, sys
-sys.stdout.buffer.write(json.dumps({"args": sys.argv[1:], "entrada": sys.stdin.buffer.read().decode("utf-8")}).encode("utf-8"))
+import os
+env = {k: os.environ[k] for k in ("DISABLE_PROMPT_CACHING",) if k in os.environ}   # P3: lista fechada (29/11)
+sys.stdout.buffer.write(json.dumps({"args": sys.argv[1:], "entrada": sys.stdin.buffer.read().decode("utf-8"),
+                                    "env": env}).encode("utf-8"))
 ' "$@" | "${SSH[@]}" "& '$PY' '$REC'"

@@ -176,3 +176,33 @@ def test_executor_que_e_o_proprio_no_roda_local_sem_ssh(monkeypatch):
     ex2 = E.executar_em("vm2", rodar=lambda cmd, *a: chamados.append(cmd) or (0, "{}", ""))
     ex2(["claude", "-p"], "x", {}, "/tmp", 60)
     assert chamados[-1][0] == "ssh"                               # de outro nó: o ssh de sempre
+
+
+def test_p3_sem_cache_atravessa_para_a_vm2(tmp_path):
+    """29/11: o P3 (DISABLE_PROMPT_CACHING na conferência) valia no CLI local e NÃO no executor remoto — a conferência
+    (75% da cota) seguia gravando ~10 mil tokens de cache por chamada. Só a lista fechada atravessa; chave nunca."""
+    casa = tmp_path / "casa"
+    b = casa / ".local" / "bin"
+    b.mkdir(parents=True)
+    falso = b / "claude"
+    falso.write_text('#!/bin/sh\ncat >/dev/null\necho "{\\"cache\\": \\"${DISABLE_PROMPT_CACHING:-}\\", \\"x\\": \\"${JFN_SEGREDO:-}\\"}"\n')
+    falso.chmod(0o755)
+    capturado = {}
+    E.executar_em("vm2", lambda cmd, entrada, *a: capturado.update(script=entrada) or (0, "", ""))(
+        _cmd(), "oi", {"DISABLE_PROMPT_CACHING": "1", "JFN_SEGREDO": "nao-vai"}, str(tmp_path), 60.0)
+    r = subprocess.run([sys.executable, "-"], input=capturado["script"], capture_output=True, text=True, timeout=60,
+                       env={"HOME": str(casa), "PATH": "/usr/bin:/bin"})
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == {"cache": "1", "x": ""}
+
+
+def test_p3_sem_cache_atravessa_para_o_itcampo(tmp_path):
+    """O wrapper do it-campo leva DISABLE_PROMPT_CACHING no JSON e o receptor do Windows o aplica (só a lista fechada)."""
+    sh = (E._REPO / "tools" / "claude_no_itcampo.sh").read_text()
+    assert "DISABLE_PROMPT_CACHING" in sh
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("claude_remoto", E._REPO / "deploy" / "itcampo" / "claude" / "claude_remoto.py")
+    rem = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rem)
+    assert rem.ambiente({"DISABLE_PROMPT_CACHING": "1", "ANTHROPIC_API_KEY": "x", "OUTRA": "y"},
+                        {"ANTHROPIC_API_KEY": "z", "PATH": "p"}) == {"PATH": "p", "DISABLE_PROMPT_CACHING": "1"}
