@@ -503,7 +503,30 @@ def montar_entrada(pasta: Path | str, *, avaliar: Callable | None = None, obs: d
         linhas.append(f"[{nome}] " + (_json_curto(v) if v not in (None, [], {}) else "nada consta"))
     return {"processo": numero, "status": "OK", "pasta": str(pasta), "bloco": "\n".join(linhas),
             "documentos": documentos, "cobertura": cobertura, "valor_pago": round((ob or {}).get("total", 0.0), 2),
-            "cnpj": cnpj, "captura_integra": integra}
+            "cnpj": cnpj, "captura_integra": integra, "triagem": _triagem(numero, ob)}
+
+
+def _triagem(numero: str, ob: dict | None) -> dict:
+    """Processo simples (conta recorrente, repasse a/de órgão público, valor < R$ 1 mi) vai ao Sonnet (dono 29/11/2026).
+    Triagem ilegível = não simples (fica com o Opus). Desligar: JFN_INTEGRAL_TRIAGEM=0."""
+    if os.environ.get("JFN_INTEGRAL_TRIAGEM", "1").strip() == "0":
+        return {"simples": False, "motivo": "triagem desligada (JFN_INTEGRAL_TRIAGEM=0)"}
+    from compliance_agent import triagem_simples
+    try:
+        con = _ro()
+    except sqlite3.Error as e:
+        return {"simples": False, "motivo": f"triagem indisponível ({type(e).__name__})"}
+    try:
+        return triagem_simples.classificar(numero, ob, con)
+    except (sqlite3.Error, ValueError, TypeError) as e:
+        return {"simples": False, "motivo": f"triagem indisponível ({type(e).__name__})"}
+    finally:
+        con.close()
+
+
+def modelo_da_pericia(entrada: dict) -> str:
+    """Opus (juízo) por padrão; Sonnet (volume) no processo simples da triagem."""
+    return claude_motor.MODELO_VOLUME if (entrada.get("triagem") or {}).get("simples") else claude_motor.MODELO_JUIZO
 
 
 # ── prompt ────────────────────────────────────────────────────────────────────────────────────────────
@@ -899,7 +922,7 @@ def periciar(pasta: Path | str, *, pensar: Callable | None = None, cascata: Call
 
     # sorteio=1.0 desliga o few-shot GLOBAL do co-motor nesta tarefa (o "resumo" dele seriam só instruções); os
     # exemplos úteis são os POR EIXO, em A/B dentro de `_c` (`bloco_calibracao`).
-    gerar = comotor.juizo(TAREFA, modelo=claude_motor.MODELO_JUIZO, pensar=_p, cascata=_c, sorteio=lambda: 1.0,
+    gerar = comotor.juizo(TAREFA, modelo=modelo_da_pericia(entrada), pensar=_p, cascata=_c, sorteio=lambda: 1.0,
                           espera=ESPERA_TRAVA, timeout_claude=TIMEOUT_CLAUDE)
     try:
         txt = gerar(prompt, sistema, TIMEOUT_CASCATA, item=f"sei:{proc}")
@@ -923,7 +946,8 @@ def periciar(pasta: Path | str, *, pensar: Callable | None = None, cascata: Call
     try:
         rodada = gravar(proc, eixos, modelo=exibido if do_claude else (cap.get("modelo_cascata") or exibido),
                         provedor=provedor, conferido_opus=1 if do_claude else 0, valor_pago=entrada["valor_pago"],
-                        extra_global={"cobertura": entrada["cobertura"], "captura_integra": entrada["captura_integra"]})
+                        extra_global={"cobertura": entrada["cobertura"], "captura_integra": entrada["captura_integra"],
+                                      "triagem": entrada.get("triagem")})
     except _FALHAS_DB as e:
         return {"processo": proc, "status": "NAO_GRAVADO", "motivo": f"{type(e).__name__}: {str(e)[:120]}"}
     return {"processo": proc, "status": "OK", "rodada": rodada, "motor": exibido, "grau_global": grau_global(eixos),

@@ -321,6 +321,25 @@ def fatos_pg(processo: str, dsn: str | None = None) -> list[dict]:
     return [{"doc_id": r[0], "tipo": r[1], "valor": r[2], "descricao": r[3], "citacao": r[4]} for r in rows]
 
 
+MODELO_SIMPLES = "claude-sonnet-5-5"              # = claude_api.MODELO_VOLUME (triagem de processo simples)
+
+
+def modelo_da_triagem(processo: str, fonte: sqlite3.Connection) -> str:
+    """Dono 29/11/2026: conta recorrente (luz, água, combustível, alimentação), repasse a/de órgão público e valor
+    < R$ 1 mi vão ao Sonnet; o resto, ao Opus. Triagem ilegível ou JFN_INTEGRAL_TRIAGEM=0 = Opus."""
+    if os.environ.get("JFN_INTEGRAL_TRIAGEM", "1").strip() == "0":
+        return MODELO
+    from compliance_agent import triagem_simples
+    from compliance_agent.ob_processo import chave_processo as cp
+    from compliance_agent.ob_processo import obs_por_processo
+    try:
+        k = cp(processo)
+        d = obs_por_processo(fonte, [processo], autos=True, so_pagos=True).get(k) if k else None
+        return MODELO_SIMPLES if triagem_simples.classificar(processo, d, fonte)["simples"] else MODELO
+    except (sqlite3.Error, ValueError, TypeError):
+        return MODELO
+
+
 def ob_paga_siafe(processo: str, fonte: sqlite3.Connection) -> float | None:
     """R$ de OB PAGA no SIAFE ligada ao processo (`ob_processo`, régua `_ob_paga`); None = não consultável."""
     from compliance_agent.ob_processo import chave_processo as cp
@@ -815,7 +834,7 @@ def motivo_assinatura(con_fluxo=None) -> str | None:
     return ritmo.motivo_local(TAREFA)               # contingência + a exceção do dono (só no escopo do ensaio O8.5)
 
 
-def juiz_assinatura(con_fluxo=None) -> Juiz:
+def juiz_assinatura(con_fluxo=None, modelo: str = MODELO) -> Juiz:
     """Opus pela ASSINATURA via gateway (camada 2 só), com os documentos em `documentos` (o gateway faz o datamarking
     e a detecção de injeção). Ritmo contido ⇒ None."""
     from compliance_agent.adaptadores.llm import gateway as G
@@ -825,12 +844,12 @@ def juiz_assinatura(con_fluxo=None) -> Juiz:
             return None
         try:
             r = G.chamar(TAREFA, [{"role": "system", "content": sis}, {"role": "user", "content": instr}],
-                         prompt_version=PROMPT_VERSION, modelo_pref=MODELO, classe_dado="interno",
+                         prompt_version=PROMPT_VERSION, modelo_pref=modelo, classe_dado="interno",
                          documentos=documentos, max_tokens=MAX_TOKENS_SAIDA, timeout=900, so_camadas=[2])
         except (G.SemProvedor, G.OrcamentoEsgotado, G.CamadaForaDaPolitica) as e:
             print(f"periciar: assinatura não julgou — {str(e)[:200]}", file=sys.stderr)
             return None
-        return Julgamento(texto=r.texto, motor=f"{r.modelo or MODELO}@assinatura")
+        return Julgamento(texto=r.texto, motor=f"{r.modelo or modelo}@assinatura")
     return julgar
 
 
@@ -965,6 +984,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     fonte = E8.abrir_fonte(payload.get("fonte") or os.environ.get(E8.ENV_FONTE))
     try:
         ob = ob_paga_siafe(processo, fonte)
+        modelo = modelo_da_triagem(processo, fonte)
         datas_ob = FUNIL.datas_ob_siafe(processo, fonte) if FUNIL.ativo() else None
         obs_valores = FUNIL.valores_ob_siafe(processo, fonte) if FUNIL.ativo() else None
         ob_por_credor = FUNIL.ob_por_credor_siafe(processo, fonte) if FUNIL.ativo() else None
@@ -984,9 +1004,9 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                                              obs_valores=obs_valores, ob_por_credor=ob_por_credor,
                                              cerebro=contexto_cerebro(processo), eixos=eixos, con_cap=cap)
                 else:
-                    r = periciar(pg, processo, juiz_assinatura(cf), fatos=fatos_pg(processo, payload.get("dsn")),
+                    r = periciar(pg, processo, juiz_assinatura(cf, modelo), fatos=fatos_pg(processo, payload.get("dsn")),
                                  ob_paga=ob, cnpj=payload.get("cnpj"), cerebro=contexto_cerebro(processo), eixos=eixos,
-                                 con_cap=cap)
+                                 con_cap=cap, modelo=modelo)
             finally:
                 cf.close()
         finally:
