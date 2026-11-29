@@ -792,6 +792,14 @@ _EXTRA = {
     # Kilo (gateway OpenAI-compat): SÓ ids da lista branca viva (`guarda_gratis`); saldo zero (`isDepleted`) faz o
     # pago dar 402. Fora do pool geral (não está em `_get_provider_order`): só quem pede pelo nome (E8, leitura dupla).
     "kilo":        (KILO_BASE,                                 "particle-ai/particle-1:free", ["KILO_API_KEY"],             "KILO_MODEL"),
+    # 29/11/2026 (dono: «tudo gratuito pode usar»). Fora de `_get_provider_order`: só quem pede pelo nome, depois da
+    # bancada de coleta (≥ Sonnet, zero erro). Guarda anti-cobrança em `_extra_cfg` e cap mensal em `_MONTH_CAP`.
+    # Runcrate: cota SEMANAL grátis em 5 modelos (login GitHub, saldo US$ 0, sem cartão) — só a lista branca.
+    "runcrate":    ("https://api.runcrate.ai/v1",             "deepseek-ai/DeepSeek-V4.1-Flash", ["RUNCRATE_API_KEY"],      "RUNCRATE_MODEL"),
+    # AxForge (UE): 3 mi tokens/30 dias grátis após "card check" — CARTÃO CADASTRADO: cap baixo (abaixo do grátis).
+    "axforge":     ("https://api.axforge.ai/v1",              "qwen3.8-27b",                ["AXFORGE_API_KEY"],              "AXFORGE_MODEL"),
+    # Gonka Broker: 100 mil tokens iniciais grátis (SMS +55 recusado) — gasta e acaba; sem cartão.
+    "gonka":       ("https://proxy.gonkabroker.com/v1",       "zai-org/GLM-5.3-Flash",      ["GONKA_API_KEY"],                "GONKA_MODEL"),
     # Mistral (tier Experiment ~1B tok/mês): small default; Codestral (coding) via MISTRAL_MODEL=codestral-latest.
     "mistral":     ("https://api.mistral.ai/v1",              "mistral-small-latest",       ["MISTRAL_API_KEY"],              "MISTRAL_MODEL"),
 }
@@ -815,6 +823,9 @@ _MONTH_CAP = {
     "routeway":      3000,   # gateway :free
     "mistral":       8000,   # tier Experiment ~1B tok/mes
     "kilo":          4000,   # 200/h por IP (doc); cap conservador — a lista branca é quem impede cobrança
+    "runcrate":      2000,   # cota semanal grátis em 5 modelos; saldo 0 sem cartão (o pago dá erro, não cobra)
+    "axforge":       250,    # 3 mi tok/30 d grátis; cartão cadastrado → 250 req × ≤ 10 mil tok fica abaixo do grátis
+    "gonka":         20,     # 100 mil tokens iniciais, uma vez só
 }
 _MONTH_CAP = {k: int(os.environ.get(f"CAP_{k.upper()}", v)) for k, v in _MONTH_CAP.items()}
 _MONTH_CAP = {k: v for k, v in _MONTH_CAP.items() if v > 0}
@@ -859,6 +870,12 @@ def extra_available(name: str) -> bool:
     spec = _EXTRA.get(name)
     return bool(spec and _envk(*spec[2]) and _cap_ok(name)) and not desligado(name)  # cap mensal (§4.1) impede cobrança
 
+# Runcrate: SÓ os modelos que a documentação OFICIAL mostra na cota semanal grátis (llms-full.txt, 29/11/2026:
+# "deepseek-ai/DeepSeek-V4.1-Flash (free tier)", "openai/gpt-oss-120b (free tier)"). O painel diz "5 open models",
+# mas os outros 3 (GLM-5.3, GLM-5.3-Flash, Qwen3.8-Flash) vêm de lista de terceiros, sem prova — ficam fora até prova.
+RUNCRATE_GRATIS = frozenset({"deepseek-ai/DeepSeek-V4.1-Flash", "openai/gpt-oss-120b"})
+
+
 def _extra_cfg(name: str):
     base, dmodel, keys, menv = _EXTRA[name]
     model = os.environ.get(menv, dmodel)
@@ -868,6 +885,8 @@ def _extra_cfg(name: str):
         model = "z-ai/glm-4.7-flash:free"  # guard anti-cobrança: só modelos :free
     if name == "routeway" and not model.endswith(":free"):
         model = "llama-3.3-70b-instruct:free"  # guard anti-cobrança: só :free
+    if name == "runcrate" and model not in RUNCRATE_GRATIS:
+        raise ModeloNaoGratis(f"runcrate: {model!r} fora dos 5 modelos grátis da cota semanal")
     return base, _envk(*keys), model
 
 def extra_chat(name: str, prompt: str, system: str = "", max_tokens: int = 1024) -> str:

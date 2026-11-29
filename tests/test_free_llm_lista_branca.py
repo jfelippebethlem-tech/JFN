@@ -104,3 +104,23 @@ def test_catalogo_velho_e_renovado_no_uso(catalogo, monkeypatch):
     FL._requisicao(FL.KILO_BASE, "k", "particle-ai/particle-1:free", MSG, 10, None)
     FL._requisicao(FL.KILO_BASE, "k", "particle-ai/particle-1:free", MSG, 10, None)
     assert chamadas == [1]                                   # 1 GET por dia, não por chamada
+
+
+def test_runcrate_so_modelos_gratis_comprovados(monkeypatch):
+    """29/11/2026: na Runcrate só os modelos que a doc OFICIAL mostra na cota grátis; o resto é recusado antes da rede."""
+    import pytest
+    from compliance_agent.llm import free_llm as F
+    monkeypatch.setenv("RUNCRATE_API_KEY", "rc_live_teste")
+    monkeypatch.setenv("RUNCRATE_MODEL", "deepseek-ai/DeepSeek-V4.1-Flash")
+    assert F._extra_cfg("runcrate")[2] == "deepseek-ai/DeepSeek-V4.1-Flash"
+    monkeypatch.setenv("RUNCRATE_MODEL", "Qwen/Qwen3-Coder-480B-A35B-Instruct-Turbo")    # pago no catálogo
+    with pytest.raises(F.ModeloNaoGratis):
+        F._extra_cfg("runcrate")
+
+
+def test_novos_gratis_tem_cap_e_ficam_fora_da_ordem_automatica():
+    """AxForge tem cartão cadastrado: cap abaixo da cota grátis; Gonka são 100 mil tokens uma vez. Nenhum dos três entra
+    na cascata automática antes da bancada de coleta (regra do dono: ≥ Sonnet e zero erro)."""
+    from compliance_agent.llm import free_llm as F
+    assert F._MONTH_CAP["axforge"] <= 300 and F._MONTH_CAP["gonka"] <= 20 and "runcrate" in F._MONTH_CAP
+    assert not {"runcrate", "axforge", "gonka"} & set(F._get_provider_order())
