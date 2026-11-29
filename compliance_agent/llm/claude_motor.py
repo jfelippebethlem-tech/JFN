@@ -207,6 +207,21 @@ def ambiente_limpo() -> dict:
     return {k: v for k, v in os.environ.items() if k not in VARIAVEIS_PROIBIDAS}
 
 
+# P3 (dono 28/11/2026): tarefas de prompt ÚNICO por item (o cache gravado nunca é relido: 21–28/11 a conferência
+# gravou 21,08 mi e leu 1,84 mi) vão SEM cache — a gravação custa 1,25 × a entrada; sem cache, 1 ×. Medido 28/11 no
+# CLI: com DISABLE_PROMPT_CACHING=1 os tokens saem de cache_creation para input_tokens. Tarefas de sistema repetido
+# (execução, autoaprimoramento, leitura integral) ficam com cache. JFN_CLAUDE_SEM_CACHE troca a lista ("" = nenhuma).
+SEM_CACHE_PADRAO = "conferencia_opus,pericia_integral,juiz_qualidade"
+
+
+def ambiente_da_tarefa(tarefa: str) -> dict:
+    env = ambiente_limpo()
+    sem_cache = {t.strip() for t in os.environ.get("JFN_CLAUDE_SEM_CACHE", SEM_CACHE_PADRAO).split(",") if t.strip()}
+    if tarefa in sem_cache:
+        env["DISABLE_PROMPT_CACHING"] = "1"
+    return env
+
+
 _PR_SET_PDEATHSIG = 1
 
 
@@ -354,7 +369,7 @@ def _pensar_cli(tarefa: str, prompt: str, *, schema=None, modelo: str = MODELO_V
             ini = time.monotonic()
             try:
                 rc, out, err = executar(montar_comando(modelo, sistema or SISTEMA_PADRAO, ferramentas),
-                                        entrada, ambiente_limpo(), pasta, timeout)
+                                        entrada, ambiente_da_tarefa(tarefa), pasta, timeout)
             except subprocess.TimeoutExpired:
                 _falhar(tarefa, f"passou do prazo de {timeout:.0f} s", contar_erro=True,
                         segundos=time.monotonic() - ini, tipo="prazo")

@@ -214,3 +214,14 @@ def test_usage_ausente_ou_torto_nao_derruba_a_chamada(usage):
     assert r and r.texto == "ok"
     linha = [l for l in M._log_arq().read_text(encoding="utf-8").splitlines() if "tarefa=pericia_integral ok" in l][-1]
     assert " tok " not in linha
+
+
+def test_p3_sem_cache_so_nas_tarefas_de_prompt_unico(monkeypatch):
+    """P3 (28/11/2026): conferência/perícia integral/juiz sem cache (gravação 1,25 × nunca relida); o resto com cache."""
+    from compliance_agent.llm import claude_motor as M
+    monkeypatch.delenv("JFN_CLAUDE_SEM_CACHE", raising=False)
+    monkeypatch.delenv("DISABLE_PROMPT_CACHING", raising=False)
+    assert M.ambiente_da_tarefa("conferencia_opus")["DISABLE_PROMPT_CACHING"] == "1"
+    assert "DISABLE_PROMPT_CACHING" not in M.ambiente_da_tarefa("pericia_execucao")
+    monkeypatch.setenv("JFN_CLAUDE_SEM_CACHE", "")
+    assert "DISABLE_PROMPT_CACHING" not in M.ambiente_da_tarefa("conferencia_opus")

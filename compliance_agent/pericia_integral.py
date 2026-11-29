@@ -877,6 +877,11 @@ def periciar(pasta: Path | str, *, pensar: Callable | None = None, cascata: Call
         return r
 
     def _c(p, s, timeout, json_saida):
+        # P2 (dono 28/11/2026): sem o Claude, a cascata grátis só gerava "NÃO JULGADO — proposta" que ninguém relê
+        # (D3) e esgotava a cota diária do Gemini (~90 tentativas/h, 1 útil) que a coleta e os produtos usam. Sem o
+        # Claude, a perícia não sai (SEM_MOTOR) e o processo volta na próxima rodada. Religar: JFN_INTEGRAL_CASCATA=1.
+        if cascata is None and os.environ.get("JFN_INTEGRAL_CASCATA", "").strip() != "1":
+            raise RuntimeError("cascata grátis desligada na perícia integral (P2, dono 28/11/2026)")
         if random.random() < FRACAO_CALIBRACAO:
             bloco = bloco_calibracao()
             if bloco:

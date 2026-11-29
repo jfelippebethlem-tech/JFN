@@ -528,3 +528,17 @@ def test_refazer_nao_troca_laudo_do_opus_pela_cascata(tmp_path, monkeypatch):
     con.commit()
     assert PI._refazer_por_leitura(con) == set()
     con.close()
+
+
+def test_p2_sem_claude_a_cascata_gratis_nao_roda(tmp_path, monkeypatch):
+    """P2 (dono 28/11/2026): sem o Claude, a perícia integral NÃO cai no Gemini/cascata (rascunho que ninguém relê);
+    sai SEM_MOTOR e o processo volta depois. JFN_INTEGRAL_CASCATA=1 religa."""
+    import compliance_agent.pericia_integral as P
+    chamou = []
+    monkeypatch.delenv("JFN_INTEGRAL_CASCATA", raising=False)
+    monkeypatch.setattr(P, "_cascata_longa", lambda *a, **k: chamou.append(1) or ("{}", "gemini:x"))
+    monkeypatch.setattr(P, "montar_entrada", lambda *a, **k: {"processo": "SEI-1", "status": "OK"})
+    monkeypatch.setattr(P, "montar_prompt", lambda e: ("s", "p"))
+    monkeypatch.setattr(P, "_fonte_do_prompt", lambda p: {})
+    r = P.periciar(tmp_path, pensar=lambda *a, **k: None)
+    assert chamou == [] and r["status"] == "SEM_MOTOR"
