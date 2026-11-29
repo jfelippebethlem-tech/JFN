@@ -17,6 +17,7 @@ Puro sobre um leitor injetável (`Leitor`): os testes usam um falso; o real é R
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from pathlib import Path
 from typing import Protocol
@@ -30,8 +31,14 @@ ESCALA = 2                       # ampliação do recorte (linha de 25–35 px v
 # o detector de linha parte "82.526,42" em duas caixas e a montagem junta com espaço ("82.526, 42", "0 , 00"):
 # medido em 9 de 146 recortes de NF (23/11). Só o espaço COLADO num separador entre dígitos sai — nunca dígito-espaço-dígito
 _RX_ESPACO_SEP = re.compile(r"(?<=\d)\s*([.,/-])\s*(?=\d)")
+# 29/11/2026: `ppocrv6` (609 dos 1.048 documentos «a_conferir») não tinha família — todo número ficava `sem_leitor`.
+# RapidOCR roda modelos PP-OCR (mesma linhagem do ppocrv6): o recorte dele é o Tesseract.
 _FAMILIA_DO_RECORTE = {"gpu": "rapidocr", "surya": "rapidocr", "rapidocr": "tesseract", "reserva": "tesseract",
-                       "tesseract": "rapidocr"}
+                       "tesseract": "rapidocr", "ppocrv6": "tesseract"}
+# 3ª LEITURA (dono 29/11/2026: «leitura na GPU do it-campo e depois uma IA grátis com visão se necessário»): a família
+# que não leu a página nem fez o 1º recorte. Página Surya → Tesseract (roda sem GPU); as outras → GPU (Surya, it-campo).
+_TERCEIRA_FAMILIA = {"gpu": "tesseract", "surya": "tesseract", "rapidocr": "gpu", "reserva": "gpu",
+                     "tesseract": "gpu", "ppocrv6": "gpu"}
 
 
 class Leitor(Protocol):
@@ -48,6 +55,11 @@ def familia_do_motor(motor: str) -> str:
         if m.startswith(f) or f in m.split("@")[0]:
             return f
     return m.split("@")[0]
+
+
+def terceira_familia(motor_da_pagina: str) -> str | None:
+    """Família da 3ª leitura do recorte: nem a da página, nem a do 1º recorte."""
+    return _TERCEIRA_FAMILIA.get(familia_do_motor(motor_da_pagina))
 
 
 def familia_para(motor_da_pagina: str) -> str | None:
@@ -104,36 +116,47 @@ def conferir(pdf: Path, e5: dict, numeros: list[dict], leitores: dict[str, Leito
         alvo.setdefault(k[2], []).append(x)
     for n in sorted(alvo):
         pg = pags.get(str(n)) or {}
-        fam = familia_para(pg.get("motor") or "")
-        leitor = leitores.get(fam or "")
-        img = None
-        lidos_bbox: dict[tuple, tuple] = {}          # bbox → (texto, sha): o bloco grande do Surya é lido UMA vez
-        for x in alvo[n]:
-            r = {"tipo": x["tipo"], "norma": x["norma"], "pagina": n}
-            bbs = linhas_com(pg, x["tipo"], x["norma"])
-            if not bbs:
-                out.append(r | {"estado": "sem_bbox"})
-                continue
-            if leitor is None:
-                out.append(r | {"estado": "sem_leitor", "familia_pedida": fam})
-                continue
-            if img is None:
-                img = next(i for _, i, _, _ in O._imagens(pdf, [n]))
-            r |= {"estado": "nao_confere", "motor": leitor.motor()}
+        fam, fam3 = familia_para(pg.get("motor") or ""), terceira_familia(pg.get("motor") or "")
+        img: list = []
+        lidos_bbox: dict[tuple, tuple] = {}          # (família, bbox) → (texto, sha): cada caixa é lida UMA vez por motor
+
+        def _ler(leitor, base: dict, bbs: list) -> dict:
+            if not img:
+                img.append(next(i for _, i, _, _ in O._imagens(pdf, [n])))
+            r = base | {"estado": "nao_confere", "motor": leitor.motor()}
             for bb in bbs:
-                if tuple(bb) not in lidos_bbox:
-                    c = recortar(img, bb)
-                    lidos_bbox[tuple(bb)] = (leitor.ler_imagem(c), hashlib.sha256(c.tobytes()).hexdigest()) \
+                k = (leitor.familia, tuple(bb))
+                if k not in lidos_bbox:
+                    c = recortar(img[0], bb)
+                    lidos_bbox[k] = (leitor.ler_imagem(c), hashlib.sha256(c.tobytes()).hexdigest()) \
                         if c is not None else None
-                if lidos_bbox[tuple(bb)] is None:
+                if lidos_bbox[k] is None:
                     continue
-                txt, sha_c = lidos_bbox[tuple(bb)]
-                lidos = _lidos(txt)
+                txt, sha_c = lidos_bbox[k]
                 r |= {"bbox": bb, "texto": txt, "recorte_sha": sha_c}
-                if (x["tipo"], x["norma"]) in lidos:
+                if (base["tipo"], base["norma"]) in _lidos(txt):
                     r["estado"] = "confere"
                     break
+            return r
+
+        for x in alvo[n]:
+            base = {"tipo": x["tipo"], "norma": x["norma"], "pagina": n}
+            bbs = linhas_com(pg, x["tipo"], x["norma"])
+            if not bbs:
+                out.append(base | {"estado": "sem_bbox"})
+                continue
+            leitor = leitores.get(fam or "")
+            r = _ler(leitor, base, bbs) if leitor is not None else base | {"estado": "sem_leitor", "familia_pedida": fam}
             out.append(r)
+            if r["estado"] == "confere" or not fam3:
+                continue
+            leitor3 = leitores.get(fam3)
+            r3 = (_ler(leitor3, base | {"passo": 3}, bbs) if leitor3 is not None
+                  else base | {"estado": "sem_leitor", "familia_pedida": fam3, "passo": 3})
+            out.append(r3)
+            # 4º passo (só se nenhum OCR confirmou): IA grátis com visão sobre o MESMO recorte (`LeitorVisao`)
+            if r3["estado"] != "confere" and leitores.get(FAMILIA_VISAO) is not None:
+                out.append(_ler(leitores[FAMILIA_VISAO], base | {"passo": 4}, bbs))
     return out
 
 
@@ -175,6 +198,47 @@ class LeitorTesseract:
         return pytesseract.image_to_string(img, lang="por", config="--psm 6")
 
 
+FAMILIA_VISAO = "visao"
+_PROMPT_VISAO = ("Transcreva EXATAMENTE os caracteres desta imagem recortada de um documento (números, pontuação e "
+                 "palavras), sem corrigir, completar nem comentar. Se um caractere estiver ilegível, escreva ?. "
+                 "Responda só com a transcrição.")
+
+
+class LeitorGPU:
+    """3ª leitura na GPU do it-campo (Surya pelo `ocr.ExecutorGPU`, com a trava da GPU dele)."""
+    familia = "gpu"
+
+    def __init__(self):
+        self._ex = O.ExecutorGPU()
+
+    def motor(self) -> str:
+        return self._ex.motor().replace("dpi", "recorte dpi")
+
+    def ler_imagem(self, img) -> str:
+        import numpy as np
+        return self._ex.ler_img(np.ascontiguousarray(img)).texto
+
+
+class LeitorVisao:
+    """4º passo (dono 29/11/2026): IA GRÁTIS com visão (`llm/visao.descrever`: teto por processo, kill-switch
+    JFN_VISAO_OFF, só provedor grátis). O prompt não leva o número esperado; quem decide é a igualdade literal."""
+    familia = FAMILIA_VISAO
+
+    def motor(self) -> str:
+        return "visao-gratis (llm/visao)"
+
+    def ler_imagem(self, img) -> str:
+        import io
+
+        from PIL import Image
+
+        from compliance_agent.llm import visao
+        buf = io.BytesIO()
+        (img if isinstance(img, Image.Image) else Image.fromarray(img)).save(buf, format="PNG")
+        r = visao.descrever(buf.getvalue(), _PROMPT_VISAO, max_tokens=120)
+        return str(r.get("texto") or "") if r.get("ok") else ""
+
+
 def leitores_do_no() -> dict[str, Leitor]:
     """Os leitores de recorte que este nó tem (sem o pacote, a família fica de fora: `sem_leitor`, declarado)."""
     from importlib.util import find_spec
@@ -185,4 +249,8 @@ def leitores_do_no() -> dict[str, Leitor]:
         from compliance_agent.sei import ocr_docs
         if ocr_docs._tesseract_ok():
             out["tesseract"] = LeitorTesseract()
+    if find_spec("surya") is not None and os.environ.get("JFN_RECORTE_GPU", "1") != "0":   # só o it-campo tem
+        out["gpu"] = LeitorGPU()
+    if os.environ.get("JFN_RECORTE_VISAO", "1") != "0":
+        out[FAMILIA_VISAO] = LeitorVisao()
     return out

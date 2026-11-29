@@ -50,7 +50,7 @@ from compliance_agent.fluxo.fila import Resultado
 from compliance_agent.sei import ocr_ia_prova as P
 from compliance_agent.fluxo import fonte_coleta
 
-VERSAO = "e6-2"                              # e6-2 (O3.6): recorte, concordantes, precedência, barras primeiro
+VERSAO = "e6-3"                              # e6-3 (29/11): 3ª leitura (GPU) + IA grátis com visão; ppocrv6 → Tesseract
 NIVEL_A = "A"
 FONTES_A = ("leitura:", "siafe_ob", "siafe_ne", "barras", "recorte:")
 PRECEDENCIA = ("barras", "siafe_ob", "siafe_ne", "recorte:", "leitura:")      # a fonte gravada = a 1ª que concorda

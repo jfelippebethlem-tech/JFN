@@ -39,14 +39,14 @@ def test_familia_do_recorte_nunca_e_a_da_pagina():
 def test_recorte_confirma_so_o_numero_igual_e_amplia(tmp_path):
     pdf = _pdf_repetido(tmp_path / "a.pdf", [230])
     lt = LeitorFalso("rapidocr", "Total R$ 1.234,56  CNPJ 11.222.333/0001-81")
-    out = {r["tipo"]: r for r in R.conferir(pdf, _e5(), NUM, {"rapidocr": lt})}
+    out = {r["tipo"]: r for r in R.conferir(pdf, _e5(), NUM, {"rapidocr": lt}) if r.get("passo", 1) == 1}
     assert out["valor"]["estado"] == "confere" and out["cnpj"]["estado"] == "confere"
     assert "nf" not in out                                               # NF depende de palavra-chave: fora do recorte
     assert lt.formas[0][:2] == ((230 - 200 + 2 * R.MARGEM) * R.ESCALA, (300 - 100 + 2 * R.MARGEM) * R.ESCALA)
     assert R.chaves_confirmadas(list(out.values())) == {"recorte:rapidocr@teste": {("valor", "1234.56"),
                                                                                    ("cnpj", "11222333000181")}}
     lt2 = LeitorFalso("rapidocr", "Total R$ 1.284,56")                   # dígito trocado no recorte: não confere
-    r = {x["tipo"]: x for x in R.conferir(pdf, _e5(), NUM, {"rapidocr": lt2})}
+    r = {x["tipo"]: x for x in R.conferir(pdf, _e5(), NUM, {"rapidocr": lt2}) if x.get("passo", 1) == 1}
     assert r["valor"]["estado"] == "nao_confere" and R.chaves_confirmadas(list(r.values())) == {}
 
 
@@ -79,3 +79,54 @@ def test_mesma_bbox_lida_uma_vez(tmp_path):
     lt = LeitorFalso("rapidocr", "Total R$ 1.234,56 CNPJ 11.222.333/0001-81")
     out = R.conferir(pdf, e5, NUM, {"rapidocr": lt})
     assert len(lt.formas) == 1 and {r["estado"] for r in out} == {"confere"}
+
+
+def test_ppocrv6_tem_familia_de_recorte_e_nao_e_a_do_rapidocr():
+    """29/11/2026: 609 dos 1.048 documentos «a_conferir» foram lidos por ppocrv6, que não tinha família de recorte
+    (todo número ficava `sem_leitor`). RapidOCR roda modelos PP-OCR — mesma linhagem: o recorte é o Tesseract."""
+    assert R.familia_para("ppocrv6@3.4 PP-OCRv6 (CPU) dpi200") == "tesseract"
+
+
+def test_terceira_leitura_confirma_onde_a_primeira_nao_conferiu(tmp_path):
+    """Dono 29/11/2026: «leitura na GPU do it-campo e depois uma IA grátis com visão se necessário». A 3ª família
+    (a que não leu a página nem fez o 1º recorte) relê o recorte; só confirma com o número IGUAL ao do OCR."""
+    pdf = _pdf_repetido(tmp_path / "c.pdf", [230])
+    leitores = {"tesseract": LeitorFalso("tesseract", "Total R$ 1.284,56"),      # 1º recorte: dígito trocado
+                "gpu": LeitorFalso("gpu", "Total R$ 1.234,56")}                    # 3ª família: igual ao OCR
+    r = R.conferir(pdf, _e5(motor="ppocrv6@3.4 (CPU)"), NUM[:1], leitores)
+    assert [(x["estado"], x.get("passo", 1)) for x in r] == [("nao_confere", 1), ("confere", 3)]
+    assert R.chaves_confirmadas(r) == {"recorte:gpu@teste": {("valor", "1234.56")}}
+    # página Surya: 1º recorte RapidOCR, 3ª família Tesseract (roda na VM-1, sem GPU)
+    leitores = {"rapidocr": LeitorFalso("rapidocr", "Total R$ 7.234,56"), "tesseract": LeitorFalso("tesseract", "1.234,56")}
+    r = R.conferir(pdf, _e5(), NUM[:1], leitores)
+    assert [(x["estado"], x.get("passo", 1)) for x in r] == [("nao_confere", 1), ("confere", 3)]
+    # sem a GPU no nó: a 3ª leitura fica DECLARADA (familia_pedida), nunca confirmada por omissão
+    r = R.conferir(pdf, _e5(motor="ppocrv6@3.4 (CPU)"), NUM[:1], {"tesseract": LeitorFalso("tesseract", "R$ 9,99")})
+    assert r[-1]["estado"] == "sem_leitor" and r[-1]["familia_pedida"] == "gpu" and r[-1]["passo"] == 3
+    assert R.chaves_confirmadas(r) == {}
+
+
+def test_ia_gratis_com_visao_so_depois_das_tres_leituras_e_so_com_numero_igual(tmp_path):
+    """Dono 29/11/2026: «…e depois uma IA grátis com visão se necessário». 4º passo, só onde nenhum motor de OCR
+    confirmou; o prompt NÃO leva o número esperado e só confirma com o número IGUAL ao do OCR."""
+    pdf = _pdf_repetido(tmp_path / "d.pdf", [230])
+    visao = LeitorFalso("visao", "R$ 1.234,56")
+    leitores = {"tesseract": LeitorFalso("tesseract", "R$ 1.284,56"), "gpu": LeitorFalso("gpu", "R$ 7.234,56"),
+                "visao": visao}
+    r = R.conferir(pdf, _e5(motor="ppocrv6@3.4 (CPU)"), NUM[:1], leitores)
+    assert [(x["estado"], x.get("passo", 1)) for x in r] == [("nao_confere", 1), ("nao_confere", 3), ("confere", 4)]
+    assert R.chaves_confirmadas(r) == {"recorte:visao@teste": {("valor", "1234.56")}}
+    # confirmou antes: a visão nem é chamada
+    visao.formas.clear()
+    leitores["gpu"] = LeitorFalso("gpu", "R$ 1.234,56")
+    R.conferir(pdf, _e5(motor="ppocrv6@3.4 (CPU)"), NUM[:1], leitores)
+    assert visao.formas == []
+
+
+def test_leitor_de_visao_nao_manda_o_numero_esperado(monkeypatch):
+    import numpy as np
+    pedidos = []
+    monkeypatch.setattr("compliance_agent.llm.visao.descrever",
+                        lambda img, prompt, **k: pedidos.append(prompt) or {"ok": True, "texto": "1.234,56"})
+    assert R.LeitorVisao().ler_imagem(np.zeros((20, 60, 3), dtype="uint8")) == "1.234,56"
+    assert "1.234" not in pedidos[0] and "1234" not in pedidos[0]
