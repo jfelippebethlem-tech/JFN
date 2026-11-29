@@ -335,6 +335,10 @@ def test_executar_etapa_2_recusa_antes_da_virada_e_sem_etapa(monkeypatch, capsys
     assert not R.virou_assinatura(datetime(2026, 11, 28, 21, 59, tzinfo=timezone.utc))
     assert R.virou_assinatura(datetime(2026, 11, 28, 22, 0, tzinfo=timezone.utc))
     monkeypatch.setattr(R, "virou_assinatura", lambda agora=None: False)
+    # 29/11/2026: com a liberação da semana VÁLIDA no disco a porta não recusava e o main() EXECUTAVA a etapa 2 no PG
+    # real (a suíte ficou dormindo na espera do E8, em paralelo à religação de verdade) — isolado e com trava
+    monkeypatch.setattr(R, "cota_liberada_pelo_dono", lambda agora=None: False)
+    monkeypatch.setattr(R, "executar", lambda *a, **k: pytest.fail("teste chegou a executar a religação"))
     monkeypatch.setattr(R, "estado_nos", lambda sha, rodar=None: {})
     assert R.main(["--executar", "--confirmo-dono-avisado", "--etapa", "2"]) == 2
     assert R.main(["--executar", "--confirmo-dono-avisado"]) == 2
@@ -605,3 +609,17 @@ def test_fora_da_porta_do_e8_e_espera_na_origem_nao_erro(con):
     con.execute("INSERT INTO jobs(tipo, chave, estado, payload, erro_tipo, erro_resumo) VALUES ('fatos', 'x', 'fila', "
                 "%s, 'efeito', 'efeito não conferido: recontados 3 ≠ 5')", (json.dumps({"estagio": "E8"}),))
     assert not R.conferir_estagio(con, "E8", ["a", "p", "q", "x"], parcial=True, decorrido_s=1e9)["ok"]
+
+
+@precisa_pg
+def test_liberar_antecipa_retido_agendado_que_nunca_rodou(con):
+    """29/11/2026: a etapa 2 bloqueou 2× no E10 por job retido com agenda FUTURA (cge_confronto às 19h38Z, sweep
+    reagendado): a conferência esperava o teto e «esgotava». Retido que nunca rodou vem para agora; o adiado por
+    espera conhecida (E8 «esperando texto», SemCota) e o que já falhou ficam com a sua agenda."""
+    for chave, erro, tent in (("novo", None, 0), ("adiado", "adiado", 1), ("falhou", "erro", 2)):
+        con.execute("INSERT INTO jobs(tipo, chave, estado, payload, erro_tipo, tentativas, disponivel_em) VALUES "
+                    "('t', %s, 'fila', %s, %s, %s, now() + interval '5 hours')",
+                    (chave, json.dumps({"estagio": "E10"}), erro, tent))
+    assert R.antecipar_retidos(con, ["novo", "adiado", "falhou"]) == ["novo"]
+    futuros = {c for (c,) in con.execute("SELECT chave FROM jobs WHERE disponivel_em > now()")}
+    assert futuros == {"adiado", "falhou"}

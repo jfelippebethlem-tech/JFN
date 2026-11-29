@@ -635,7 +635,19 @@ def liberar_estagio(con, g, estagio: str, desde: str | None = None) -> list[str]
         fila.enfileirar(con, tipo, chave, p, prioridade=c["prioridade"], recursos=c["recursos"], volta=c["volta"],
                         no_preferido=c["no_preferido"], correlation_id=f"religar:{estagio}")
         chaves.append(chave)
+    antecipar_retidos(con, retidos)
     return chaves + [c for c in retidos if c not in chaves]
+
+
+def antecipar_retidos(con, chaves: list[str]) -> list[str]:
+    """Retido com agenda FUTURA que nunca rodou vem para agora — sem isto a conferência esperava o teto e «esgotava»
+    (29/11/2026: etapa 2 bloqueou 2× no E10 por cge_confronto agendado e antecipado à mão). Adiado por espera conhecida
+    e job que já falhou mantêm a agenda (a espera é deles, não da religação)."""
+    if not chaves:
+        return []
+    return sorted(r[0] for r in con.execute(
+        "UPDATE jobs SET disponivel_em = now() WHERE chave = ANY(%s) AND estado = 'fila' AND disponivel_em > now() "
+        "AND tentativas = 0 AND erro_tipo IS NULL RETURNING chave", (chaves,)))
 
 
 def estagio_de_llm(g, estagio: str) -> bool:
