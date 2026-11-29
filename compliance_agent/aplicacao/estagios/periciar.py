@@ -961,9 +961,11 @@ def _payload(payload: dict, ctx: Contexto | None = None) -> str:
 def _handler(payload: dict, ctx: Contexto) -> Resultado:
     processo = _payload(payload, ctx)
     eixos = eixos_pedidos(list(payload.get("eixos_extra") or []) + eixos_da_lente(payload.get("lentes") or []))
+    from compliance_agent.aplicacao.estagios import pericia_funil as FUNIL
     fonte = E8.abrir_fonte(payload.get("fonte") or os.environ.get(E8.ENV_FONTE))
     try:
         ob = ob_paga_siafe(processo, fonte)
+        datas_ob = FUNIL.datas_ob_siafe(processo, fonte) if FUNIL.ativo() else None
     finally:
         fonte.close()
     pg = conectar(payload.get("dsn"), payload.get("esquema"))
@@ -973,9 +975,15 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         try:
             cf = fila.conectar()
             try:
-                r = periciar(pg, processo, juiz_assinatura(cf), fatos=fatos_pg(processo, payload.get("dsn")),
-                             ob_paga=ob, cnpj=payload.get("cnpj"), cerebro=contexto_cerebro(processo), eixos=eixos,
-                             con_cap=cap)
+                if FUNIL.ativo():          # JFN_PERICIA_FUNIL=1 — desligado até o A/B (tools/ab_pericia_funil.py)
+                    r = FUNIL.periciar_funil(pg, processo, FUNIL.juiz_modelo(FUNIL.MODELO_SONNET, cf),
+                                             FUNIL.juiz_modelo(MODELO, cf), fatos=fatos_pg(processo, payload.get("dsn")),
+                                             ob_paga=ob, datas_ob=datas_ob, cnpj=payload.get("cnpj"),
+                                             cerebro=contexto_cerebro(processo), eixos=eixos, con_cap=cap)
+                else:
+                    r = periciar(pg, processo, juiz_assinatura(cf), fatos=fatos_pg(processo, payload.get("dsn")),
+                                 ob_paga=ob, cnpj=payload.get("cnpj"), cerebro=contexto_cerebro(processo), eixos=eixos,
+                                 con_cap=cap)
             finally:
                 cf.close()
         finally:

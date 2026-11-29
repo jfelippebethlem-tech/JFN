@@ -1,0 +1,331 @@
+# -*- coding: utf-8 -*-
+"""pericia_regras — CAMADA DETERMINÍSTICA do funil da perícia (E11): o que é CÁLCULO sai do código, não da IA.
+
+Origem (29/11/2026, dono: "pode aprovar tudo"): das 160 divergências cascata × Opus da perícia integral
+(`data/conferencia_opus.db`, `fila`, tarefa `pericia_integral`, conferido, concorda = 0 — ver
+`~/vault/refatoracao/funil-pericia-divergencias.md`), os pontos que mais divergiam eram ou CÁLCULO (datas, tetos,
+somas, presença de peça) ou a regra R1 (ausência ≠ irregularidade). Esta camada responde os calculáveis por código,
+com teste de controle POSITIVO e NEGATIVO (`tests/test_pericia_regras.py`), e o funil (`aplicacao/estagios/
+pericia_funil.py`) só manda ao juízo o que ela sinalizou e depende de EFEITO (R4), valor alto ou sorteio 1/8.
+
+O QUE NÃO SE REESCREVE (regra "detector novo → conferir se já existe"): o regime é `dominio.regime.regime_contrato`;
+o teto de dispensa é `limites_dispensa.teto_dispensa` / `situacao_no_teto`; a OB paga é a régua única `_ob_paga`
+(via `ob_processo.obs_por_processo`); sanção é `lex_conflito.sancoes_siga` / `lista_suja`. Aqui só se liga o FATO
+verificado do E8 (citação literal conferida por código) à regra que já existe.
+
+SAÍDA: `ResultadoRegra` por regra. `sinal`: True = bandeira · False = sem sinal · None = não avaliável
+(INDISPONÍVEL ≠ "sem sinal"). `estado` = VERIFICADO só quando TODOS os insumos vêm de fato verificado/SIAFE/tabela
+legal e a conta fecha por código; senão PENDENTE ou INDISPONIVEL. Bandeira NUNCA é irregularidade nem grau: é
+premissa para quem julga. Ausência de peça é LACUNA (R1) — nenhuma regra daqui dá sinal por ausência.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass, field
+from datetime import date
+
+VERIFICADO, PENDENTE, INDISPONIVEL = "VERIFICADO", "PENDENTE", "INDISPONIVEL"
+VERSAO = "pr-1"
+
+# ── fontes normativas (texto literal; cópias com md5 em ~/vault/fontes/juridicas/, como em dominio/regime.py) ──
+FONTE_L4320_62 = ("Lei 4.320/1964, art. 62: \"O pagamento da despesa só será efetuado quando ordenado após sua "
+                  "regular liquidação.\"")
+FONTE_L14_125 = ("Lei 14.133/2021, art. 125: \"... o contratado será obrigado a aceitar, nas mesmas condições "
+                 "contratuais, acréscimos ou supressões de até 25% (vinte e cinco por cento) do valor inicial "
+                 "atualizado do contrato ... e, no caso de reforma de edifício ou de equipamento, o limite para os "
+                 "acréscimos será de 50% (cinquenta por cento).\"; Lei 8.666/1993, art. 65, §1º (mesmos limites)")
+FONTE_DISPENSA = ("Lei 14.133/2021, art. 75, I e II (valores atualizados por decreto — `limites_dispensa`); "
+                  "Lei 8.666/1993, art. 24, I e II")
+FONTE_REGIME = "Lei 14.133/2021, arts. 190, 191 e 193, II (red. LC 198/2023) — `dominio.regime`"
+FONTE_SANCAO = "Lei 14.133/2021, art. 156 e art. 14, III; CEIS/CNEP e sanções do Estado (SIGA)"
+
+_MESES = {m: i + 1 for i, m in enumerate(("janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho",
+                                          "agosto", "setembro", "outubro", "novembro", "dezembro"))}
+_RX_DMY = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b")
+_RX_EXT = re.compile(r"\b(\d{1,2})º?\s+de\s+([a-zç]+)\s+de\s+(\d{4})\b", re.I)
+_RX_VALOR = re.compile(r"(\d{1,3}(?:\.\d{3})*,\d{2})")
+
+
+def data_de(v) -> date | None:
+    """'19/12/2025' | '07 de novembro de 2024' → date; o resto → None (nunca chuta)."""
+    s = str(v or "")
+    m = _RX_DMY.search(s)
+    try:
+        if m:
+            return date(int(m[3]), int(m[2]), int(m[1]))
+        m = _RX_EXT.search(s)
+        if m:
+            mes = _MESES.get(m[2].lower().replace("ç", "c"))
+            return date(int(m[3]), mes, int(m[1])) if mes else None
+    except ValueError:
+        return None
+    return None
+
+
+def valor_de(v) -> float | None:
+    """'R$ 1.127.083,91' | '1.127.083,91' → float; sem valor → None (ausência ≠ 0)."""
+    m = _RX_VALOR.search(str(v or ""))
+    return float(m[1].replace(".", "").replace(",", ".")) if m else None
+
+
+@dataclass(frozen=True)
+class ResultadoRegra:
+    regra: str
+    pontos: tuple[str, ...]          # pontos do E11 (periciar.EIXOS) que a regra informa
+    estado: str                      # VERIFICADO | PENDENTE | INDISPONIVEL
+    sinal: bool | None               # True bandeira · False sem sinal · None não avaliável
+    precisa_efeito: bool             # R4: virar grau 2 depende de EFEITO, que é juízo — vai ao juiz
+    resumo: str
+    fonte: str
+    evidencias: tuple[dict, ...] = field(default_factory=tuple)   # {doc_id, citacao} dos fatos usados
+
+    def como_dict(self) -> dict:
+        return asdict(self)
+
+
+def brl(v: float) -> str:
+    return "R$ " + f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _ev(f: dict) -> dict:
+    return {"doc_id": f.get("doc_id"), "citacao": str(f.get("citacao") or "")[:300]}
+
+
+def _de(fatos, tipo: str | None, rx: re.Pattern, campo: str = "descricao") -> list[dict]:
+    return [f for f in fatos if (tipo is None or f.get("tipo") == tipo) and rx.search(str(f.get(campo) or ""))]
+
+
+# ══ R_REGIME — regime legal pela citação e pela data (premissa de todas as outras) ══════════════════════════════
+_RX_ASSIN = re.compile(r"assinatura d[oe] (contrato|instrumento)|contrato.{0,30}(assinad|celebrad|firmad)", re.I)
+_RX_EDITAL = re.compile(r"(publica[çc][ãa]o|data) d[oe] (edital|aviso)|ratifica[çc][ãa]o da (dispensa|inexig)", re.I)
+_RX_LEI = re.compile(r"14[.\s]?133|(?<![\d.])8[.\s]?666(?!\d)|13[.\s]?303|10[.\s]?520|14[.\s]?065|13[.\s]?979")
+
+
+def regime(fatos: list[dict]) -> tuple[ResultadoRegra, str | None]:
+    """(resultado, regime p/ `teto_dispensa`). Fundamento = citações verificadas que citam lei de licitação."""
+    from compliance_agent.dominio import regime as R
+    cits = [f for f in fatos if _RX_LEI.search(str(f.get("citacao") or ""))]
+    assin = sorted(d for d in (data_de(f.get("valor")) for f in _de(fatos, "data", _RX_ASSIN)) if d)
+    edit = sorted(d for d in (data_de(f.get("valor")) for f in _de(fatos, "data", _RX_EDITAL)) if d)
+    dec = R.regime_contrato(lei_declarada_texto=" | ".join(str(f["citacao"]) for f in cits) or None,
+                            data_edital=edit[0] if edit else None, data_assinatura=assin[0] if assin else None)
+    ev = tuple(_ev(f) for f in cits[:5])
+    if dec.regime == R.Regime.INDETERMINADO:
+        # citar as duas leis é comum e regular ("a 14.133, que revogou a 8.666"): não é bandeira, é premissa a ler
+        # no instrumento (medido 29/11 em 403 processos: 36 "conflitos", nenhum com efeito por si só)
+        return (ResultadoRegra("R_REGIME", ("J1",), INDISPONIVEL, None, False,
+                               f"regime INDETERMINADO: {dec.fonte_da_decisao}", FONTE_REGIME, ev), None)
+    lei = {"L8666": "8666", "L14133": "14133", "L13303": "13303", "L14065_PANDEMIA": "14065",
+           "L13979_COVID": "13979"}.get(dec.regime.value)
+    return (ResultadoRegra("R_REGIME", ("J1",), VERIFICADO if cits else PENDENTE, False, False,
+                           f"regime {dec.regime.value}: {dec.fonte_da_decisao}"
+                           + (f" (ressalvas: {'; '.join(dec.ressalvas)})" if dec.ressalvas else ""),
+                           FONTE_REGIME, ev), lei)
+
+
+# ══ R_DISPENSA_TETO — dispensa POR VALOR acima do teto legal da data ════════════════════════════════════════════
+_RX_DISP_VALOR = re.compile(r"(art(?:igo)?\.?\s*)(75|24)\s*,?\s*(?:inciso\s+)?(I{1,2})(?![IVX])", re.I)
+_RX_VALOR_CONTRATO = re.compile(r"valor\s+(global|total|anual|estimado|inicial|original)?\s*(previsto\s+)?"
+                                r"(do|deste|desse|da)\s+(contrat|dispensa|aquisi)|valor\s+contratad|valor\s+global",
+                                re.I)
+_RX_OBRA = re.compile(r"\bobras?\b|engenharia", re.I)
+
+
+def dispensa_teto(fatos: list[dict], lei: str | None) -> ResultadoRegra:
+    disp = [f for f in fatos if _RX_DISP_VALOR.search(str(f.get("citacao") or ""))]
+    disp = [f for f in disp if (m := _RX_DISP_VALOR.search(str(f["citacao"]))) and
+            ((m[2] == "75" and lei == "14133") or (m[2] == "24" and lei in ("8666", "14065")))]
+    if not disp:
+        return ResultadoRegra("R_DISPENSA_TETO", ("J1",), INDISPONIVEL, None, False,
+                              "sem dispensa por valor citada nos fatos verificados (ou regime não decidido)",
+                              FONTE_DISPENSA)
+    from compliance_agent.limites_dispensa import situacao_no_teto, teto_dispensa
+    # o valor tem de vir do MESMO documento que cita a dispensa por valor: medido 29/11, o maior valor do processo
+    # (outra contratação, o orçamento da UG) punha R$ 209 mi "acima do teto" de uma dispensa de compras
+    docs_disp = {f.get("doc_id") for f in disp}
+    valores = [(valor_de(f.get("valor")), f) for f in _de(fatos, "valor", _RX_VALOR_CONTRATO)
+               if f.get("doc_id") in docs_disp]
+    valores = [(v, f) for v, f in valores if v]
+    datas = sorted(d for d in (data_de(f.get("valor")) for f in fatos if f.get("tipo") == "data") if d)
+    if not valores or not datas:
+        return ResultadoRegra("R_DISPENSA_TETO", ("J1",), INDISPONIVEL, None, False,
+                              "dispensa por valor citada, mas sem valor da contratação ou sem data verificada",
+                              FONTE_DISPENSA, tuple(_ev(f) for f in disp[:2]))
+    v, fv = max(valores, key=lambda x: x[0])
+    tipo = "obras" if any(_RX_OBRA.search(str(f.get("citacao") or "")) for f in disp) else "compras"
+    teto = teto_dispensa(lei=lei, tipo=tipo, data_fato=datas[0])
+    sit = situacao_no_teto(v, teto)
+    ev = tuple(_ev(f) for f in (disp[0], fv))
+    if sit == "INDETERMINADO":
+        return ResultadoRegra("R_DISPENSA_TETO", ("J1", "C6"), INDISPONIVEL, None, False,
+                              f"teto indeterminado: {teto.motivo}", FONTE_DISPENSA, ev)
+    acima = sit == "ACIMA"
+    return ResultadoRegra("R_DISPENSA_TETO", ("J1", "C6"), VERIFICADO, acima, acima,
+                          f"valor {brl(v)} {'ACIMA' if acima else 'dentro'} do teto de dispensa ({teto.ato}: "
+                          f"{brl(teto.valor)}, {tipo}, {datas[0].isoformat()})" if teto.valor is not None else
+                          f"valor {brl(v)} {sit} da faixa de tetos possíveis", FONTE_DISPENSA, ev)
+
+
+# ══ R_OB_CONTRATO — OB paga (SIAFE, `_ob_paga`) × valor do contrato + teto de acréscimo ═════════════════════════
+_RX_REFORMA = re.compile(r"reforma\s+(de\s+)?(edif|pr[ée]dio|im[óo]vel|equipamento)", re.I)
+TOLERANCIA = 0.01          # 1%: arredondamento de retenção/GD; acima disso a diferença é fato, não ruído
+
+
+def ob_acima_do_contrato(fatos: list[dict], ob_paga: float | None) -> ResultadoRegra:
+    if ob_paga is None:
+        return ResultadoRegra("R_OB_CONTRATO", ("O6", "P3"), INDISPONIVEL, None, False,
+                              "OB paga INDISPONÍVEL (SIAFE não consultado) — não é R$ 0,00", "régua `_ob_paga`")
+    valores = [(valor_de(f.get("valor")), f) for f in _de(fatos, "valor", _RX_VALOR_CONTRATO)]
+    valores = [(v, f) for v, f in valores if v]
+    if not valores:
+        return ResultadoRegra("R_OB_CONTRATO", ("O6", "P3"), INDISPONIVEL, None, False,
+                              "valor do contrato não está nos fatos verificados", "régua `_ob_paga`")
+    v, fv = max(valores, key=lambda x: x[0])     # o MAIOR valor citado (já inclui aditivos citados): conservador
+    fator = 1.5 if any(_RX_REFORMA.search(str(f.get("citacao") or "")) for f in fatos) else 1.25
+    limite = v * fator
+    acima = ob_paga > limite * (1 + TOLERANCIA)
+    return ResultadoRegra("R_OB_CONTRATO", ("O6", "P3", "X3"), VERIFICADO, acima, acima,
+                          f"OB paga {brl(ob_paga)} × maior valor de contrato citado {brl(v)} × {fator:.2f} "
+                          f"(teto de acréscimo) = {brl(limite)}: {'ACIMA' if acima else 'dentro'}"
+                          + (" — pode ser contrato contínuo prorrogado (o valor renova a cada prorrogação): juízo"
+                             if acima else ""), FONTE_L14_125 + " · régua `_ob_paga`", (_ev(fv),))
+
+
+# ══ R_SEQ_PAGAMENTO — OB (SIAFE) antes de TODO atesto / de TODA NF dos autos ════════════════════════════════════
+_RX_ATESTO = re.compile(r"(?<!solicit)(?<!solicitando )\batest(ad|o|a[çc][ãa]o)|recebimento\s+(definitivo|provis)", re.I)
+_RX_SOLICITA = re.compile(r"solicit|pedid|aguard", re.I)
+_RX_NF = re.compile(r"emiss[ãa]o.{0,25}(nota\s+fiscal|\bnf|danfe|fatura)|(nota\s+fiscal|\bnf\b|danfe).{0,25}emitid",
+                    re.I)
+
+
+def seq_pagamento(fatos: list[dict], datas_ob: list[str] | None) -> ResultadoRegra:
+    """Conservadora de propósito: processo de pagamento tem vários ciclos; só há sinal quando a ÚLTIMA OB paga é
+    anterior ao PRIMEIRO atesto (ou à primeira NF) — aí nenhum ciclo dos autos tem atesto antes do pagamento."""
+    obs = sorted(d for d in (data_de(x) for x in (datas_ob or [])) if d)
+    if not obs:
+        return ResultadoRegra("R_SEQ_PAGAMENTO", ("X6", "O3", "O5"), INDISPONIVEL, None, False,
+                              "sem data de OB paga no SIAFE para o processo", FONTE_L4320_62)
+    at = [f for f in _de(fatos, "data", _RX_ATESTO) if not _RX_SOLICITA.search(str(f.get("descricao") or ""))]
+    nf = _de(fatos, "data", _RX_NF)
+    d_at = sorted([(d, f) for d, f in ((data_de(f.get("valor")), f) for f in at) if d], key=lambda x: x[0])
+    d_nf = sorted([(d, f) for d, f in ((data_de(f.get("valor")), f) for f in nf) if d], key=lambda x: x[0])
+    if not d_at and not d_nf:
+        return ResultadoRegra("R_SEQ_PAGAMENTO", ("X6", "O3", "O5"), INDISPONIVEL, None, False,
+                              "sem data de atesto nem de NF nos fatos verificados (lacuna, não irregularidade — R1)",
+                              FONTE_L4320_62)
+    antes_at = bool(d_at) and obs[-1] < d_at[0][0]
+    antes_nf = bool(d_nf) and obs[-1] < d_nf[0][0]
+    sinal = antes_at or antes_nf
+    ev = tuple(_ev(f) for _, f in (d_at[:1] + d_nf[:1]))
+    partes = []
+    if d_at:
+        partes.append(f"1º atesto {d_at[0][0].isoformat()}")
+    if d_nf:
+        partes.append(f"1ª NF {d_nf[0][0].isoformat()}")
+    return ResultadoRegra("R_SEQ_PAGAMENTO", ("X6", "O3", "O5"), VERIFICADO, sinal, sinal,
+                          f"OB paga de {obs[0].isoformat()} a {obs[-1].isoformat()} × {', '.join(partes)}: "
+                          + ("TODA OB anterior ao 1º " + ("atesto" if antes_at else "NF") + " dos autos — "
+                             "pode ser ciclo cujo atesto não foi capturado: juízo" if sinal else
+                             "há atesto/NF dos autos até a última OB"), FONTE_L4320_62, ev)
+
+
+# ══ R_DOCS — peças obrigatórias PRESENTES (ausência é lacuna, nunca sinal — R1) ═════════════════════════════════
+PECAS = (
+    ("parecer_juridico", ("J4",), re.compile(r"parecer.{0,40}jur[ií]dic|assessoria jur[ií]dica|procuradoria", re.I)),
+    ("designacao_fiscal", ("X1",), re.compile(r"(design|portaria).{0,60}fiscal|fiscal.{0,40}design", re.I)),
+    ("atesto", ("X4", "X6"), _RX_ATESTO),
+    ("nota_fiscal", ("X3",), re.compile(r"nota\s+fiscal|\bnf-?e?\b|danfe|fatura", re.I)),
+    ("pesquisa_precos", ("P1",), re.compile(r"pesquisa\s+de\s+pre[çc]|cota[çc][ãa]o|mapa\s+comparativo", re.I)),
+    ("termo_referencia", ("C1",), re.compile(r"termo\s+de\s+refer[êe]ncia|projeto\s+b[áa]sico", re.I)),
+    ("etp", ("C1",), re.compile(r"estudo\s+t[ée]cnico\s+preliminar|\bETP\b", re.I)),
+    ("dotacao", ("O1",), re.compile(r"dota[çc][ãa]o|disponibilidade\s+or[çc]ament", re.I)),
+)
+
+
+def documentos(fatos: list[dict]) -> ResultadoRegra:
+    presentes, ev = [], []
+    for nome, _pts, rx in PECAS:
+        achado = next((f for f in fatos if rx.search(str(f.get("descricao") or "")) or
+                       rx.search(str(f.get("citacao") or ""))), None)
+        if achado:
+            presentes.append(nome)
+            ev.append(_ev(achado))
+    ausentes = [n for n, _, _ in PECAS if n not in presentes]
+    return ResultadoRegra("R_DOCS", tuple(p for _, pts, _ in PECAS for p in pts), VERIFICADO, None, False,
+                          f"peças citadas nos fatos: {', '.join(presentes) or 'nenhuma'}; não localizadas nos autos "
+                          f"lidos (LACUNA, R1 — nunca irregularidade): {', '.join(ausentes) or 'nenhuma'}",
+                          "R1 do E11 (ausência = lacuna)", tuple(ev))
+
+
+# ══ R_SANCAO — sanção/lista suja do CNPJ do contratado (bases da casa) ══════════════════════════════════════════
+def sancao(cnpj: str | None, *, sancoes=None, suja=None) -> ResultadoRegra:
+    dig = re.sub(r"\D", "", cnpj or "")
+    if len(dig) != 14:
+        return ResultadoRegra("R_SANCAO", ("S2",), INDISPONIVEL, None, False, "CNPJ do contratado não resolvido",
+                              FONTE_SANCAO)
+    try:
+        if sancoes is None or suja is None:
+            from compliance_agent import lex_conflito as L
+            sancoes = L.sancoes_siga if sancoes is None else sancoes
+            suja = L.lista_suja if suja is None else suja
+        s, ls = sancoes(dig) or [], suja(dig)
+    except Exception as e:  # noqa: BLE001 — base ausente no nó = INDISPONÍVEL, nunca "nada consta"
+        return ResultadoRegra("R_SANCAO", ("S2",), INDISPONIVEL, None, False,
+                              f"bases de sanção indisponíveis: {type(e).__name__}", FONTE_SANCAO)
+    vig = [x for x in s if str(x.get("status") or "").lower().startswith("vigente")]
+    sinal = bool(vig or ls)
+    return ResultadoRegra("R_SANCAO", ("S2",), VERIFICADO, sinal, sinal,
+                          (f"{len(vig)} sanção(ões) vigente(s) no SIGA" if vig else "nenhuma sanção vigente no SIGA")
+                          + ("; consta na lista suja do MTE" if ls else "")
+                          + (" — a vigência NA DATA do contrato/pagamento é juízo" if sinal else ""), FONTE_SANCAO)
+
+
+# ══ R_DEA_INDENIZACAO — pagamento sem cobertura contratual (DEA, reconhecimento de dívida, indenização, TAC) ═══════
+FONTE_DEA = ("Lei 4.320/1964, art. 37 (despesas de exercícios encerrados); Decreto RJ 41.880/2009, art. 15, §2º "
+             "(identificação dos servidores responsáveis pelos atos ou omissões motivadores da dívida); Lei 14.133/2021, "
+             "art. 149 (indenização e apuração de responsabilidade)")
+_RX_DEA = re.compile(r"despesas?\s+de\s+exerc[ií]cios?\s+anterior|\bDEA\b|reconhecimento\s+de\s+d[ií]vida|"
+                     r"\bindeniza[çc][ãa]o\b|termo\s+de\s+ajuste\s+de\s+contas|\bTAC\b", re.I)
+
+
+def dea_indenizacao(fatos: list[dict]) -> ResultadoRegra:
+    """Medido 29/11: grau 2 do Opus (070002/002062/2024, DEA "fabricada pela anulação do saldo") passava pela triagem
+    sem bandeira. O fato (há DEA/indenização) é verificável por código; se houve motivo e apuração é juízo (O4)."""
+    hits = [f for f in fatos if _RX_DEA.search(str(f.get("citacao") or "")) or
+            _RX_DEA.search(str(f.get("descricao") or ""))]
+    sinal = bool(hits)
+    return ResultadoRegra("R_DEA_INDENIZACAO", ("O4", "O7"), VERIFICADO, sinal, sinal,
+                          (f"{len(hits)} fato(s) verificado(s) de DEA/reconhecimento de dívida/indenização/TAC — a "
+                           "motivação e a apuração de responsabilidade são juízo") if sinal else
+                          "nenhum fato de DEA/reconhecimento de dívida/indenização/TAC nos fatos verificados",
+                          FONTE_DEA, tuple(_ev(f) for f in hits[:3]))
+
+
+# ══ tudo junto ══════════════════════════════════════════════════════════════════════════════════════════════════
+def avaliar(fatos: list[dict], *, ob_paga: float | None, datas_ob: list[str] | None, cnpj: str | None,
+            sancoes=None, suja=None) -> list[ResultadoRegra]:
+    fatos = [f for f in (fatos or []) if f.get("citacao")]
+    r_reg, lei = regime(fatos)
+    return [r_reg, dispensa_teto(fatos, lei), ob_acima_do_contrato(fatos, ob_paga), seq_pagamento(fatos, datas_ob),
+            documentos(fatos), sancao(cnpj, sancoes=sancoes, suja=suja), dea_indenizacao(fatos)]
+
+
+# regras que medem EFEITO financeiro/legal: sem elas medidas o código não afirma "sem sinal" (vai ao juízo)
+REGRAS_DE_EFEITO = ("R_OB_CONTRATO", "R_SEQ_PAGAMENTO", "R_SANCAO")
+
+
+def bandeiras(resultados: list[ResultadoRegra]) -> list[ResultadoRegra]:
+    """As que vão ao juízo: sinal True e dependem de EFEITO (R4)."""
+    return [r for r in resultados if r.sinal is True and r.precisa_efeito]
+
+
+def premissas(resultados: list[ResultadoRegra]) -> str:
+    """Bloco de texto para o juiz: resultado das regras como PREMISSAS calculadas (não citáveis)."""
+    linhas = ["RESULTADOS DA CAMADA DETERMINÍSTICA (calculados por código sobre fatos verificados e SIAFE; são "
+              "PREMISSAS — não as recalcule nem as cite como documento; confirme ou afaste cada BANDEIRA com o "
+              "documento dos autos):"]
+    for r in resultados:
+        marca = {True: "BANDEIRA", False: "sem sinal", None: "não avaliável"}[r.sinal]
+        linhas.append(f"- {r.regra} [{marca}; {r.estado}; pontos {', '.join(r.pontos)}]: {r.resumo} "
+                      f"(fonte: {r.fonte})")
+    return "\n".join(linhas)
