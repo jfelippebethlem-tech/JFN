@@ -158,4 +158,14 @@ def test_mgs_iterj_fora_do_seletor_mas_no_motor():
     from compliance_agent.fluxo import lentes as L
     cfg = L.carregar()
     assert cfg["mgs_iterj"].seletor is False and "133100" in cfg["mgs_iterj"].ugs
-    assert all(l.seletor for n, l in cfg.items() if n != "mgs_iterj")
+    assert all(l.seletor for n, l in cfg.items() if n not in ("mgs_iterj", "couto"))
+
+
+def test_couto_fora_do_seletor_virou_filtro_de_governo():
+    """29/11/2026 (dono): governo é FILTRO global (Período/Governo, config/governos.yaml), não lente; o recorte do
+    período Couto segue no motor (foco, paridade) e a data é a mesma do filtro."""
+    from compliance_agent import governo_couto, recorte
+    from compliance_agent.fluxo import lentes as L
+    cfg = L.carregar()
+    assert cfg["couto"].seletor is False
+    assert recorte.governo("couto")["de"] == governo_couto.INICIO

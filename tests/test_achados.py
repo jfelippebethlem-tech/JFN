@@ -59,6 +59,18 @@ def test_cruzamento_pesa_sancao_impeditiva_e_caso(con):
     assert cz["11111111000111"]["gravidade"] == 3 and cz["22222222000122"]["gravidade"] == 1
     assert cz["33333333000133"]["gravidade"] == 2 and "caso-x" in cz["33333333000133"]["frase"]
     assert all(a["natureza"] == "INDÍCIO" and "não acusação" in a["frase"] for a in cz.values())
+    # impedida e ainda recebe: a OB de 10/03/2025 caiu dentro da sanção (desde 02/01/2024, sem fim)
+    assert cz["11111111000111"]["pago_na_sancao"] == 600.0 and "enquanto a sanção valia" in cz["11111111000111"]["frase"]
+    assert "Advertência (não impede contratar)" in cz["22222222000122"]["frase"]
+    assert "pago_na_sancao" not in cz["22222222000122"]                 # advertência: não se soma "pago na sanção"
+
+
+def test_sancao_depois_do_pagamento_nao_soma(con):
+    con.execute("INSERT INTO siga_sancoes VALUES ('11.111.111/0001-11','Lei 8.666/93, art. 87, Inc. IV. (Inidoneidade)','2025-11-01')")
+    r = A.achados(con, "orgao", "100", de="2025-01-01", ate="2025-12-31", casos={})
+    a = next(x for x in r["achados"] if x["regra"] == "cruzamento")
+    assert a["pago_na_sancao"] == 0 and a["gravidade"] == 2 and "pagou a ela" not in a["frase"]
+    assert "a base não tem Ordem Bancária" in a["frase"]          # o zero medido é dito, não calado
 
 
 def test_cruzamento_controle_negativo_sem_registro(con):

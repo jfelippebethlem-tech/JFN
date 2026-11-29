@@ -173,64 +173,105 @@ def r_mudanca_governos(con, ug, nome) -> list[dict]:
     return out
 
 
-def _sancionados(con, cnpjs: set[str]) -> dict[str, tuple[str, bool]]:
-    """CNPJ → (descrição, impeditiva?), pelo módulo de abrangência (`sancao_abrangencia`): advertência e multa não
-    impedem contratar; suspensão, impedimento e inidoneidade impedem (federal: só se alcança o Estado do RJ —
-    `detalhar(...)["veda_alvo"]`). Vigência na data do pagamento NÃO é conferida aqui: o achado diz para conferir."""
+def _iso(v) -> str | None:
+    v = str(v or "").strip()[:10]
+    return v if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v) else None
+
+
+def _sancionados(con, cnpjs: set[str]) -> dict[str, dict]:
+    """CNPJ → {texto, impede, de, ate} pela régua de `sancao_abrangencia`: advertência e multa não impedem contratar;
+    suspensão, impedimento e inidoneidade impedem. Federal (CEIS/CNEP) só pesa se alcança o Estado do RJ
+    (`detalhar(...)["veda_alvo"]`). Fica a sanção mais grave de cada CNPJ."""
     out: dict = {}
+
+    def guardar(c, reg):
+        if c not in out or (reg["impede"] and not out[c]["impede"]):
+            out[c] = reg
     if con.execute("SELECT 1 FROM sqlite_master WHERE name = 'siga_sancoes'").fetchone():
         for d, t, dt in con.execute("SELECT doc, enquadramento, data_efetivacao FROM siga_sancoes"):
             c = _dig(d)
             if c in cnpjs:
-                imp = classificar_sancao(t, t)["abrangencia"] != "nenhuma"
-                desc = f"sanção estadual (SIGA): {(t or '').strip()}" + (f", de {_dt(str(dt)[:10])}" if dt else "")
-                if c not in out or (imp and not out[c][1]):
-                    out[c] = (desc, imp)
+                cl = classificar_sancao(t, t)
+                de = _iso(dt)
+                guardar(c, {"texto": f"sanção do Estado no SIGA: {cl['rotulo']}" + (f", aplicada em {_dt(de)}" if de else ""),
+                            "impede": cl["abrangencia"] != "nenhuma", "de": de, "ate": None})
     if con.execute("SELECT 1 FROM sqlite_master WHERE name = 'sancoes_federais'").fetchone():
         fab = con.row_factory
         con.row_factory = sqlite3.Row
         try:
             for c in cnpjs:
-                det = detalhar(c, con)
-                for s_ in det["sancoes"][:1]:
-                    imp = bool(s_["veda_alvo"])
-                    desc = f"sanção federal ({s_['cadastro']}): {s_['rotulo']}, {s_['vigencia']}"
-                    if c not in out or (imp and not out[c][1]):
-                        out[c] = (desc, imp)
+                for s_ in detalhar(c, con)["sancoes"][:1]:            # já vem ordenada: a que veda o RJ primeiro
+                    de, ate = (_iso(x) for x in (s_["vigencia"].split("→") + [""])[:2])
+                    periodo = f" de {_dt(de)} a {_dt(ate) if ate else 'sem prazo final'}" if de else ""
+                    rot = s_["rotulo"].split(" — ")[0]
+                    alcance = "que alcança o Estado do RJ" if s_["veda_alvo"] else "que não alcança o Estado do RJ"
+                    guardar(c, {"texto": f"sanção no cadastro federal ({s_['cadastro']}): {rot}, {alcance}{periodo}",
+                                "impede": bool(s_["veda_alvo"]), "de": de, "ate": ate})
         finally:
             con.row_factory = fab
     return out
 
 
+def _pago_entre(con, ug: str, cnpj: str, de: str, ate: str) -> tuple[float, int]:
+    """OB paga pela UG ao CNPJ com data de emissão entre `de` e `ate` (inclusive)."""
+    paga = _paga(con)
+    v, n = con.execute(f"SELECT coalesce(sum(valor), 0), count(*) FROM ob_orcamentaria_siafe WHERE {paga} AND "
+                       "ug_emitente = ? AND data_emissao_iso BETWEEN ? AND ? AND exercicio BETWEEN ? AND ? AND "
+                       "replace(replace(replace(credor,'.',''),'/',''),'-','') = ?",
+                       (ug, de, ate, int(de[:4]), int(ate[:4]), cnpj)).fetchone()
+    return round(v or 0, 2), n
+
+
 def _casos_por_cnpj(pasta: Path = CASOS) -> dict[str, str]:
+    """CNPJ → título do caso (1º título da nota fora do bloco de propriedades; sem título, o nome do arquivo)."""
     out = {}
     for arq in (pasta.glob("*.md") if pasta.is_dir() else ()):
         t = arq.read_text(encoding="utf-8", errors="ignore")
         m = re.match(r"---\n(.*?)\n---", t, re.S)
         cn = re.search(r"^cnpj:\s*\"?([\d./-]+)", m[1], re.M) if m else None
         if cn and len(_dig(cn[1])) == 14:
-            out.setdefault(_dig(cn[1]), arq.stem)
+            tit = re.search(r"^# (?!jfn:)(.+)$", t, re.M)
+            out.setdefault(_dig(cn[1]), (tit[1].strip() if tit else arq.stem)[:140])
     return out
 
 
-def r_cruzamento(con, conc: dict, nome, casos=None) -> list[dict]:
-    """Quem concentra o dinheiro E tem sanção registrada ou caso aberto no acervo."""
+def r_cruzamento(con, conc: dict, nome, ug: str, ate_janela: str, casos=None) -> list[dict]:
+    """Quem concentra o dinheiro E tem sanção registrada ou caso aberto no acervo. Sanção que impede contratar com o
+    RJ e tem data: soma o que o órgão pagou ao fornecedor DURANTE a sanção (o «impedido e ainda recebe»)."""
     if not conc or conc.get("estado") == "INDISPONIVEL":
         return []
-    maiores = conc.get("maiores") or []
-    alvo = {f["cnpj"]: f for f in maiores}
+    alvo = {f["cnpj"]: f for f in conc.get("maiores") or []}
     sanc = _sancionados(con, set(alvo))
     casos = _casos_por_cnpj() if casos is None else casos
     out = []
     for c, f in alvo.items():
-        sc = sanc.get(c)
-        motivos = [m for m in (sc[0] if sc else None, f"caso no acervo: {casos[c]}" if c in casos else None) if m]
-        if motivos:
-            grav = 3 if (sc and sc[1]) else 2 if c in casos else 1
-            out.append(_base("cruzamento", "Concentra e tem registro",
-                             f"{f['nome']} está entre os maiores fornecedores da {nome} ({_bi(f['valor'])}) e tem "
-                             f"{' e '.join(motivos)}. Indício a verificar, não acusação; conferir a vigência na data do pagamento.", "INDÍCIO", f["valor"],
-                             conc["cobertura"], cnpj=c, gravidade=grav))
+        sc, caso = sanc.get(c), casos.get(c)
+        if not sc and not caso:
+            continue
+        partes, grav, extra = [], 1, {}
+        if sc:
+            partes.append(sc["texto"])
+            if sc["impede"]:
+                grav = 2
+                if sc["de"]:
+                    fim = min(sc["ate"] or ate_janela, ate_janela)
+                    if sc["de"] <= fim:
+                        v, n = _pago_entre(con, ug, c, sc["de"], fim)
+                        extra = {"pago_na_sancao": v, "obs_na_sancao": n}
+                        if v > 0:
+                            grav = 3
+                            partes.append(f"a {nome} pagou a ela {_bi(v)} em {n} Ordens Bancárias enquanto a sanção "
+                                          f"valia (de {_dt(sc['de'])} a {_dt(fim)})")
+                        else:
+                            partes.append(f"a base não tem Ordem Bancária da {nome} a ela enquanto a sanção valia "
+                                          f"(de {_dt(sc['de'])} a {_dt(fim)})")
+        if caso:
+            partes.append(f"há caso aberto no acervo do JFN («{caso}»)")
+            grav = max(grav, 2)
+        out.append(_base("cruzamento", "Concentra e tem registro",
+                         f"{f['nome']} está entre os maiores fornecedores da {nome} ({_bi(f['valor'])}). Além disso: "
+                         + "; ".join(partes) + ". Indício a verificar, não acusação.", "INDÍCIO", f["valor"],
+                         conc["cobertura"], cnpj=c, gravidade=grav, **extra))
     return out
 
 
@@ -271,7 +312,7 @@ def achados(con, entidade: str, ident: str, *, governo: str | None = None, de: s
     nome_completo = nome_orgao(con, ident, int(ate[:4]))
     nome = nome_completo.split(" - ")[0].strip() if " - " in nome_completo else nome_completo
     conc = r_concentracao(con, ident, de, ate, governo, nome)
-    lista = conc + r_cruzamento(con, conc[0] if conc else None, nome, casos) + r_dezembro(con, ident, de, ate, governo, nome)
+    lista = conc + r_cruzamento(con, conc[0] if conc else None, nome, ident, ate, casos) + r_dezembro(con, ident, de, ate, governo, nome)
     if not governo and not de:
         lista += r_mudanca_governos(con, ident, nome)
     lista.sort(key=lambda a: (a["regra"] != "concentracao", -a.get("gravidade", 0), -a["valor"]))

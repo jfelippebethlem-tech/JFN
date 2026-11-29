@@ -33,6 +33,9 @@ PAINEL_V2_ROTAS = {
     "/api/pericia/integrais": "jfn-site src/painel/vistas/pericias.js (Casos › Perícias, lista)",
     "/api/pericia/integral": "jfn-site src/painel/vistas/pericias.js (ficha da perícia: 10 eixos + histórico)",
     "/api/fluxo/esteira": "jfn-site src/painel/vistas/esteira.js (Sistema › Esteira E1–E18)",
+    "/api/recorte/governos": "jfn-site src/painel/recorte.js (barra Governo · Período no alto de toda folha)",
+    "/api/orgaos/ranking": "jfn-site src/painel/vistas/orgaos.js e vistas/achados.js (lista de Órgãos; Início › O que o JFN achou)",
+    "/api/achados": "jfn-site src/painel/vistas/orgaos.js e vistas/achados.js (ficha do órgão; cartões de achado)",
 }
 _STATIC = _RAIZ / "static"
 

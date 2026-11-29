@@ -61,6 +61,7 @@ lentes:
     cota_esforco: foco.periodo_couto.fracao
     prioridade: 0.0
     detectores_extra: []
+    seletor: false   # 29/11/2026, dono: governo é FILTRO global (Período/Governo do painel), não lente — fica no motor
     produto: dossie_orgao
     alerta: nenhum
     paridade: >-
