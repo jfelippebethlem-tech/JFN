@@ -879,11 +879,11 @@ def extra_available(name: str) -> bool:
 # Runcrate: SÓ os modelos que a documentação OFICIAL mostra na cota semanal grátis (llms-full.txt, 29/11/2026:
 # "deepseek-ai/DeepSeek-V4.1-Flash (free tier)", "openai/gpt-oss-120b (free tier)"). O painel diz "5 open models",
 # mas os outros 3 (GLM-5.3, GLM-5.3-Flash, Qwen3.8-Flash) vêm de lista de terceiros, sem prova — ficam fora até prova.
-# Provedores de crédito novo (29/11/2026) de cota RENOVÁVEL que só entram em produção DEPOIS da bancada de leitura
-# (≥ Sonnet, zero erro grave): fora de `_get_provider_order` e da reserva do `direcionamento_cerebro._gerar_default`.
-# Crédito ÚNICO (Gonka 100 mil tokens, Scaleway 1 mi) fica FORA desta lista — dono 29/11: «se testar pela bancada vão
-# acabar»: entram direto na reserva da cascata e o que produzem vai à fila de conferência do Opus (PENDENTE até lá).
-SO_BANCADA = frozenset({"runcrate", "axforge", "aion"})
+# Provedores que só a bancada chama (fora da reserva do `direcionamento_cerebro._gerar_default`). VAZIO desde 29/11/2026
+# — dono: «por que não bota elas pra produção e depois conferência Opus?»: tudo o que a cascata grátis produz já fica
+# PENDENTE até a conferência do Opus, então bancada antes só atrasa (e esgota crédito único). Guardas que seguem:
+# RUNCRATE_GRATIS (só modelos grátis), _MONTH_CAP (AxForge 250 com cartão no arquivo, Aion 400, Gonka 20, Scaleway 150).
+SO_BANCADA: frozenset = frozenset()
 RUNCRATE_GRATIS = frozenset({"deepseek-ai/DeepSeek-V4.1-Flash", "openai/gpt-oss-120b"})
 
 
