@@ -212,7 +212,8 @@ async def _gerar_default(messages: list[dict], json_saida: bool = True, tarefa: 
             provedores.append(("openrouter", lambda: openrouter_chat_async(usr_txt, sys_txt, smart=True, max_tokens=4000)))
         if cerebras_available():  # desligado por padrão (free_llm._DESLIGADOS); religável por env
             provedores.append(("cerebras", lambda: cerebras_chat_async(usr_txt, sys_txt, smart=True, max_tokens=2000)))
-        for prov in (["nvidia", "cohere"] + [p for p in _EXTRA if p not in ("nvidia", "cohere")]):
+        from compliance_agent.llm.free_llm import SO_BANCADA   # crédito novo só depois da bancada (29/11/2026)
+        for prov in (["nvidia", "cohere"] + [p for p in _EXTRA if p not in ("nvidia", "cohere") and p not in SO_BANCADA]):
             if extra_available(prov):
                 provedores.append((prov, lambda p=prov: extra_chat_async(p, usr_txt, sys_txt, max_tokens=2000)))
         if "groq" in reb:                            # rebaixado na tarefa: depois dos extras, não antes

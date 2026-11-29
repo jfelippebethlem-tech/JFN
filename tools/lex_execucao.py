@@ -146,6 +146,25 @@ def _licoes_da_rubrica() -> list[str]:
         return []
 
 
+# Lições destiladas das CONFERÊNCIAS DO OPUS (automelhoria, dono 29/11/2026: "mais lições para as IAs gratuitas com as
+# conferências do Opus"). Medido em 498 perícias de execução conferidas: a cascata grátis deu nota ≥7 (grau 2) em 391 e
+# o Opus manteve grau 2 em 35 — rebaixou 315 a atenção (4-6) e 41 a 0-3, sempre pelos três motivos abaixo. Vão PRIMEIRO
+# CANDIDATA, NÃO injetada: só entra no prompt pelo portão da automelhoria (a parecida `ausencia_no_recorte` foi
+# reprovada por perder 2 altos verdadeiros). A/B em ~/.local/state/jfn-licao-gratis-20261129.
+LICOES_DO_OPUS = (
+    "NOTA ≥7 SÓ COM ACHADO PRESENTE — antes de dar 7-10, confira os três erros que o Opus mais corrige: "
+    "(1) CAPTURA INCOMPLETA não é grave: NF/medição/atesto não capturado, atesto genérico, relatório parcial = "
+    "fragilidade a verificar, nota 4-6 (re-coleta), nunca 7+; "
+    "(2) DESCRIÇÃO CONTRADITÓRIA com valor e NF coerentes (objeto, modelo, dimensão ou natureza escritos errado em "
+    "atesto/despacho) = provável erro material, nota 4-6, salvo se o pagamento ou a quantidade também divergirem; "
+    "(3) FAÇA A CONTA antes de falar em discrepância: bruto da NF − retenções (IRRF, INSS, ISS, CSRF) = OB/NL fecha? "
+    "Se fecha, não há discrepância financeira. "
+    "7-10 exige achado PRESENTE e não explicável por erro de captura ou de redação: volume pago fisicamente "
+    "incompatível com a evidência que EXISTE, documento que contradiz o pagamento em valor/quantidade, ou os "
+    "sinais da regra (5).",
+)
+
+
 def _regras_calibracao() -> str:
     """Reinjeta as lições de perícia aprendidas (memoria 'metodo', chave 'pericia:*') — as MESMAS que o
     sei_ficha já injeta — para o scorer de execução também aprender a calibrar. Best-effort (cacheado)."""

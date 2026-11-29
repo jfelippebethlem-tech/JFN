@@ -126,3 +126,13 @@ def test_novos_gratis_tem_cap_e_ficam_fora_da_ordem_automatica():
     assert not {"runcrate", "axforge", "gonka", "aion", "scaleway"} & set(F._get_provider_order())
     assert F._MONTH_CAP["scaleway"] <= 150
     assert F._MONTH_CAP["aion"] <= 400
+
+
+def test_credito_novo_fora_da_reserva_da_cascata(monkeypatch):
+    """29/11/2026: os provedores de crédito novo só rodam pela bancada — nem na ordem do pool nem na reserva final
+    do direcionamento_cerebro (que percorria TODO o _EXTRA)."""
+    import inspect
+
+    from compliance_agent import direcionamento_cerebro as D
+    assert {"runcrate", "axforge", "gonka", "aion", "scaleway"} <= FL.SO_BANCADA <= set(FL._EXTRA)
+    assert "SO_BANCADA" in inspect.getsource(D._gerar_default)
