@@ -264,7 +264,7 @@ def espelhar(outdir: Path, no: str | None) -> dict | None:
     """Captura feita FORA da VM-2 (it-campo) é espelhada nela e conferida do outro lado — o E4 roda na VM-2 e lê dali
     (26/11/2026: o E3 do it-campo gravava só no disco dele e todo job de texto falhava em < 1 s, «manifest.json
     ausente»). Destino em JFN_E3_ESPELHO ("host:caminho/da/sei_cache"). Na VM-2, ou sem destino, nada a fazer (None).
-    Não conferiu (rsync falhou, md5 do manifesto ou nº de arquivos diferentes) ⇒ RuntimeError: a captura não conta."""
+    Não conferiu (rsync falhou, md5 do manifesto diferente ou arquivo daqui ausente lá) ⇒ RuntimeError: não conta."""
     destino = os.environ.get("JFN_E3_ESPELHO")
     if not destino or no == NO_DO_ESPELHO:
         return None
@@ -275,10 +275,14 @@ def espelhar(outdir: Path, no: str | None) -> dict | None:
     if r.returncode != 0:
         raise RuntimeError(f"espelho da captura em {host} falhou (rsync rc={r.returncode}): {r.stderr[-300:]}")
     md5 = hashlib.md5((outdir / "manifest.json").read_bytes()).hexdigest()
-    n = sum(1 for _ in outdir.iterdir())
+    nomes = sorted(p.name for p in outdir.iterdir())
+    n = len(nomes)
+    # lá conta quantos arquivos DAQUI existem (29/11: a pasta da VM-2 guarda capturas anteriores — 27 lá × 4 aqui com
+    # md5 igual reprovava captura certa); o conteúdo já veio conferido pelo rsync --checksum
     v = subprocess.run(["ssh", "-o", "BatchMode=yes", host,
-                        f"cd {alvo} && md5sum manifest.json | cut -d' ' -f1 && ls -1A | wc -l"],
-                       capture_output=True, text=True, timeout=120)
+                        f"cd {alvo} && md5sum manifest.json | cut -d' ' -f1 && "
+                        "while IFS= read -r f; do [ -e \"$f\" ] && echo; done | wc -l"],
+                       input="\n".join(nomes) + "\n", capture_output=True, text=True, timeout=120)
     lado = (v.stdout or "").split()
     if v.returncode != 0 or lado[:2] != [md5, str(n)]:
         raise RuntimeError(f"espelho da captura em {host} não conferiu: local md5={md5} n={n}, "

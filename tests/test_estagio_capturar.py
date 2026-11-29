@@ -169,3 +169,32 @@ def test_continua_so_com_progresso_e_sem_defeito():
     assert C.continua({**base, "novas_nesta_posse": 0}) is False
     assert C.continua({**base, "novas_nesta_posse": 3, "sha256_recalculado": False}) is False
     assert C.continua({**base, "novas_nesta_posse": 3, "ok": True}) is False
+
+
+def test_espelho_com_arquivos_antigos_la_conta(tmp_path, monkeypatch):
+    """29/11: a pasta na VM-2 guarda documentos de capturas anteriores (27 lá × 4 aqui) e a conferência por Nº TOTAL
+    reprovava captura certa (md5 igual). Vale: md5 do manifesto igual + TODOS os arquivos daqui presentes lá."""
+    out = tmp_path / "integra_1_2_2026"
+    out.mkdir()
+    (out / "manifest.json").write_text('{"docs": []}')
+    (out / "d1.pdf").write_bytes(b"%PDF")
+    import hashlib
+    md5 = hashlib.md5((out / "manifest.json").read_bytes()).hexdigest()
+    vistos = {}
+
+    def rodar(argv, **k):
+        vistos["input"] = k.get("input")
+        presentes = len((k.get("input") or "").split()) if argv[0] == "ssh" else 0
+        class R:
+            returncode = 0
+            stdout = f"{md5}\n{presentes}\n" if argv[0] == "ssh" else ""     # lá há 27, mas os 2 daqui estão
+            stderr = ""
+        return R()
+    monkeypatch.setattr(C.subprocess, "run", rodar)
+    monkeypatch.setenv("JFN_E3_ESPELHO", "vm2-ts:JFN-worker/data/sei_cache")
+    assert C.espelhar(out, no="itcampo")["ok"]
+    assert sorted(vistos["input"].split()) == ["d1.pdf", "manifest.json"]
+    monkeypatch.setattr(C.subprocess, "run", lambda argv, **k: type("R", (), {"returncode": 0, "stdout": f"{md5}\n1\n",
+                                                                             "stderr": ""})())
+    with pytest.raises(RuntimeError, match="espelho"):
+        C.espelhar(out, no="itcampo")                                # falta um arquivo daqui lá: não conta
