@@ -99,6 +99,27 @@ def test_parcial_com_progresso_continua_sem_gastar_tentativa(con, esquema_tmp):
 
 
 @precisa_pg
+def test_esperando_texto_adia_6h_sem_gastar_tentativa(con, esquema_tmp):
+    """29/11/2026 (dono): o E8 "fora da porta" (documento ainda sem texto — OCR a conferir, captura incompleta) não é
+    falha. Antes: 5 voltas e falhou_efeito (91 jobs em 1 h inflando a saúde). Agora: volta à fila com o motivo
+    "esperando texto", sem gastar tentativa, reabrindo em ESPERA_TEXTO_S."""
+    fila.enfileirar(con, "eco", "eco:sem_texto", {"esperando_texto": True}, max_tentativas=1)
+    sup = _sup(esquema_tmp)
+    try:
+        for _ in range(3):                                               # 3 voltas com max_tentativas=1: nunca esgota
+            con.execute("UPDATE jobs SET disponivel_em = now()")
+            sup.uma_volta()
+            tot = sup.drenar(120)
+            assert tot["esperando_texto"] == 1 and not tot.get("falhou_efeito"), tot
+    finally:
+        sup.fechar()
+    est, tent, et, er, espera = con.execute(
+        "SELECT estado, tentativas, erro_tipo, erro_resumo, extract(epoch FROM disponivel_em - now()) FROM jobs").fetchone()
+    assert (est, tent, et) == ("fila", 0, "adiado") and er.startswith("esperando texto")
+    assert S.ESPERA_TEXTO_S - 120 < espera <= S.ESPERA_TEXTO_S
+
+
+@precisa_pg
 def test_efeito_nao_conferido_volta_e_esgotado_vira_falhou_efeito(con, esquema_tmp):
     fila.enfileirar(con, "eco", "eco:mente", {"falhar_efeito": True}, max_tentativas=2)
     sup = _sup(esquema_tmp)

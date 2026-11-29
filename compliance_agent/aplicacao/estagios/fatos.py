@@ -797,6 +797,8 @@ def conferir(con, efeito: dict, amostra: int = AMOSTRA_EFEITO, con_cap=None) -> 
     if efeito.get("fora_da_porta"):
         out["motivo"] = (f"fora da porta do E8: {efeito['fora_da_porta']} — nada lido; não é feito (volta quando a "
                          "fonte mudar)")
+        # 29/11/2026 (dono): espera do texto (OCR/captura) não é falha — o supervisor adia sem gastar tentativa
+        out["esperando_texto"] = True
     if r is None or efeito.get("ja_lido") or efeito.get("fora_da_porta"):
         return out
     fatias = list(efeito.get("fatias") or [])

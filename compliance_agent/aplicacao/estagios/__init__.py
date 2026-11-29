@@ -79,6 +79,9 @@ def _eco(payload: dict, ctx: Contexto) -> Resultado:
 
 
 def _eco_efeito(payload: dict, ctx: Contexto, resultado: Resultado) -> bool:
+    if payload.get("esperando_texto"):                # simula o E8 sem texto na origem (29/11/2026)
+        resultado.efeito["conferencia"] = {"ok": False, "esperando_texto": True, "motivo": "fora da porta: sem texto"}
+        return False
     if payload.get("parcial_com_progresso"):          # simula um estágio por janela que avançou mas não terminou
         resultado.efeito["conferencia"] = {"ok": False, "continua": True, "faltam": 1, "novas_nesta_posse": 1}
         return False

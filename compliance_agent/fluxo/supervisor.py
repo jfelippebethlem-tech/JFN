@@ -59,6 +59,7 @@ ESPERA_OCIOSA_S = 60.0
 ESPERA_COM_FILHO_S = 2.0
 SAIDA_PERMANENTE = 3                  # = executar.SAIDA_PERMANENTE (sem importar o filho: catraca)
 SAIDA_ADIADO = 4                      # = executar.SAIDA_ADIADO: espera conhecida, sem gastar tentativa
+ESPERA_TEXTO_S = 6 * 3600      # E8 "esperando texto": reabre em 6 h (JFN_E8_ESPERA_TEXTO_S sobrepõe)
 
 
 def _bytes(txt: str) -> int:
@@ -312,7 +313,8 @@ class Supervisor:
             return ""
 
     def _colher(self) -> dict:
-        r = {"feito": 0, "falhou_efeito": 0, "volta_efeito": 0, "falhou": 0, "adiado": 0, "recusado": 0}
+        r = {"feito": 0, "falhou_efeito": 0, "volta_efeito": 0, "falhou": 0, "adiado": 0, "esperando_texto": 0,
+             "recusado": 0}
         for f in list(self.filhos):
             rc = f.proc.poll()
             if rc is None:
@@ -341,7 +343,16 @@ class Supervisor:
                 res = Resultado(efeito=efeito, efeito_conferido=ok, eventos=(f.resultado or {}).get("eventos") or [])
                 motivo = None if ok else ("efeito não conferido: " + json.dumps(conf, ensure_ascii=False, default=str)
                                           if conf is not None else "efeito não conferido (a conferência não disse por quê)")
-                if not ok and isinstance(conf, dict) and conf.get("continua"):
+                if not ok and isinstance(conf, dict) and conf.get("esperando_texto"):
+                    # ESPERANDO TEXTO (29/11/2026, dono): o estágio não leu porque o documento ainda não tem texto
+                    # (OCR a conferir, captura incompleta). Não é falha nem gasta tentativa: volta à fila daqui a
+                    # JFN_E8_ESPERA_TEXTO_S (padrão 6 h) com o motivo; antes ia a falhou_efeito depois de 5 voltas.
+                    from datetime import datetime, timedelta, timezone
+                    espera = int(os.environ.get("JFN_E8_ESPERA_TEXTO_S", ESPERA_TEXTO_S))
+                    self._contar(r, fila.adiar(self.con, f.job.ficha, "esperando texto: " + motivo,
+                                               datetime.now(timezone.utc) + timedelta(seconds=espera)),
+                                 "esperando_texto")
+                elif not ok and isinstance(conf, dict) and conf.get("continua"):
                     # parcial COM progresso nesta posse (estágio por janela, ex. E3 em lotes de 40): continua já,
                     # sem gastar tentativa — 26/11/2026: processo grande ia à quarentena avançando a cada volta
                     from datetime import datetime, timedelta, timezone
