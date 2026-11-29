@@ -1,5 +1,5 @@
 {
- "gerado_em": "2026-11-29T05:24:54",
+ "gerado_em": "2026-11-29T07:45:58",
  "fonte": "o76_abas.json + GET http://127.0.0.1:8000",
  "nota": "só tipos/contagens, nenhum valor; rota nao_sondada não é chamada",
  "abas": {
@@ -815,8 +815,8 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.11,
-    "bytes": 29132,
+    "seg": 0.03,
+    "bytes": 22814,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -825,48 +825,6 @@
      "eventos_min": "numero"
     },
     "listas": [
-     {
-      "caminho": "$.eventos",
-      "linhas": 60,
-      "campos": {
-       "id": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 60,
-        "vazios": 0
-       },
-       "t": {
-        "tipo": "data",
-        "filtro": "linha_do_tempo",
-        "distintos": 47,
-        "vazios": 0
-       },
-       "motor": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 11,
-        "vazios": 0
-       },
-       "tipo": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 3,
-        "vazios": 0
-       },
-       "texto": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 50,
-        "vazios": 0
-       },
-       "hora_real": {
-        "tipo": "booleano",
-        "filtro": "tres_estados",
-        "distintos": 1,
-        "vazios": 58
-       }
-      }
-     },
      {
       "caminho": "$.motores",
       "linhas": 33,
@@ -934,8 +892,8 @@
        "ultimo_evento": {
         "tipo": "objeto",
         "filtro": "detalhe",
-        "distintos": 11,
-        "vazios": 22
+        "distintos": 10,
+        "vazios": 23
        },
        "efeito": {
         "tipo": "objeto",
@@ -946,7 +904,7 @@
        "atividade": {
         "tipo": "lista",
         "filtro": "contem",
-        "distintos": 6,
+        "distintos": 8,
         "vazios": 0
        },
        "uso": {
@@ -956,9 +914,51 @@
         "vazios": 32
        }
       }
+     },
+     {
+      "caminho": "$.eventos",
+      "linhas": 20,
+      "campos": {
+       "id": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 20,
+        "vazios": 0
+       },
+       "t": {
+        "tipo": "data",
+        "filtro": "linha_do_tempo",
+        "distintos": 15,
+        "vazios": 0
+       },
+       "motor": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 10,
+        "vazios": 0
+       },
+       "tipo": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "texto": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 12,
+        "vazios": 0
+       },
+       "hora_real": {
+        "tipo": "booleano",
+        "filtro": "tres_estados",
+        "distintos": 1,
+        "vazios": 19
+       }
+      }
      }
     ],
-    "principal": "$.eventos"
+    "principal": "$.motores"
    }
   },
   "/api/ao-vivo/stream": {
@@ -1383,7 +1383,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.09,
+    "seg": 0.08,
     "bytes": 7126,
     "content_type": "application/json",
     "formato": "json",
@@ -1525,8 +1525,8 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 2.58,
-    "bytes": 1278007,
+    "seg": 0.31,
+    "bytes": 1278021,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -1654,8 +1654,8 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.14,
-    "bytes": 558905,
+    "seg": 0.12,
+    "bytes": 558906,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -1929,6 +1929,276 @@
       }
      },
      {
+      "caminho": "$.atos.decretos",
+      "linhas": 211,
+      "campos": {
+       "numero": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 211,
+        "vazios": 0
+       },
+       "data": {
+        "tipo": "data",
+        "filtro": "linha_do_tempo",
+        "distintos": 102,
+        "vazios": 0
+       },
+       "ementa": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 201,
+        "vazios": 1
+       },
+       "categoria": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 7,
+        "vazios": 0
+       },
+       "valor_ementa": {
+        "tipo": "moeda",
+        "filtro": "faixa_histograma",
+        "distintos": 67,
+        "vazios": 144
+       },
+       "publicado": {
+        "tipo": "data",
+        "filtro": "linha_do_tempo",
+        "distintos": 100,
+        "vazios": 0
+       },
+       "url": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 105,
+        "vazios": 0
+       },
+       "id_doerj": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 202,
+        "vazios": 0
+       }
+      }
+     },
+     {
+      "caminho": "$.contratacoes.por_orgao",
+      "linhas": 94,
+      "campos": {
+       "orgao": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 94,
+        "vazios": 0
+       },
+       "n": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 48,
+        "vazios": 0
+       },
+       "valor": {
+        "tipo": "moeda",
+        "filtro": "faixa_histograma",
+        "distintos": 94,
+        "vazios": 0
+       },
+       "n_diretas": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 31,
+        "vazios": 0
+       }
+      }
+     },
+     {
+      "caminho": "$.atos.pessoal",
+      "linhas": 47,
+      "campos": {
+       "ato": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "nome": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 40,
+        "vazios": 0
+       },
+       "cargo": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 8,
+        "vazios": 0
+       },
+       "simbolo": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 3,
+        "vazios": 0
+       },
+       "orgao": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 34,
+        "vazios": 0
+       },
+       "data": {
+        "tipo": "data",
+        "filtro": "linha_do_tempo",
+        "distintos": 21,
+        "vazios": 0
+       },
+       "publicado": {
+        "tipo": "data",
+        "filtro": "linha_do_tempo",
+        "distintos": 21,
+        "vazios": 0
+       },
+       "url": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 21,
+        "vazios": 0
+       }
+      }
+     },
+     {
+      "caminho": "$.execucao.por_orgao",
+      "linhas": 41,
+      "campos": {
+       "orgao": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 41,
+        "vazios": 0
+       },
+       "nome": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 41,
+        "vazios": 0
+       },
+       "n_obs": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 41,
+        "vazios": 0
+       },
+       "pago": {
+        "tipo": "moeda",
+        "filtro": "faixa_histograma",
+        "distintos": 41,
+        "vazios": 0
+       },
+       "pago_anterior": {
+        "tipo": "moeda",
+        "filtro": "faixa_histograma",
+        "distintos": 40,
+        "vazios": 1
+       },
+       "variacao_pct": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 39,
+        "vazios": 1
+       },
+       "ugs": {
+        "tipo": "lista",
+        "filtro": "contem",
+        "distintos": 41,
+        "vazios": 0
+       }
+      }
+     },
+     {
+      "caminho": "$.execucao.credores",
+      "linhas": 40,
+      "campos": {
+       "tipo": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "doc": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 40,
+        "vazios": 0
+       },
+       "nome": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 40,
+        "vazios": 0
+       },
+       "n_obs": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 35,
+        "vazios": 0
+       },
+       "pago": {
+        "tipo": "moeda",
+        "filtro": "faixa_histograma",
+        "distintos": 40,
+        "vazios": 0
+       }
+      }
+     },
+     {
+      "caminho": "$.contratacoes.por_modalidade",
+      "linhas": 4,
+      "campos": {
+       "modalidade": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 4,
+        "vazios": 0
+       },
+       "n": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 4,
+        "vazios": 0
+       },
+       "valor": {
+        "tipo": "moeda",
+        "filtro": "faixa_histograma",
+        "distintos": 4,
+        "vazios": 0
+       }
+      }
+     },
+     {
+      "caminho": "$.execucao.nao_contabilizadas",
+      "linhas": 4,
+      "campos": {
+       "status": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 4,
+        "vazios": 0
+       },
+       "n": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 4,
+        "vazios": 0
+       },
+       "valor": {
+        "tipo": "moeda",
+        "filtro": "faixa_histograma",
+        "distintos": 4,
+        "vazios": 0
+       }
+      }
+     },
+     {
       "caminho": "$.controle.tce.itens",
       "linhas": 80,
       "campos": {
@@ -2163,276 +2433,6 @@
       }
      },
      {
-      "caminho": "$.atos.decretos",
-      "linhas": 211,
-      "campos": {
-       "numero": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 211,
-        "vazios": 0
-       },
-       "data": {
-        "tipo": "data",
-        "filtro": "linha_do_tempo",
-        "distintos": 102,
-        "vazios": 0
-       },
-       "ementa": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 201,
-        "vazios": 1
-       },
-       "categoria": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 7,
-        "vazios": 0
-       },
-       "valor_ementa": {
-        "tipo": "moeda",
-        "filtro": "faixa_histograma",
-        "distintos": 67,
-        "vazios": 144
-       },
-       "publicado": {
-        "tipo": "data",
-        "filtro": "linha_do_tempo",
-        "distintos": 100,
-        "vazios": 0
-       },
-       "url": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 105,
-        "vazios": 0
-       },
-       "id_doerj": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 202,
-        "vazios": 0
-       }
-      }
-     },
-     {
-      "caminho": "$.contratacoes.por_orgao",
-      "linhas": 94,
-      "campos": {
-       "orgao": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 94,
-        "vazios": 0
-       },
-       "n": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 48,
-        "vazios": 0
-       },
-       "valor": {
-        "tipo": "moeda",
-        "filtro": "faixa_histograma",
-        "distintos": 94,
-        "vazios": 0
-       },
-       "n_diretas": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 31,
-        "vazios": 0
-       }
-      }
-     },
-     {
-      "caminho": "$.atos.pessoal",
-      "linhas": 47,
-      "campos": {
-       "ato": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "nome": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 40,
-        "vazios": 0
-       },
-       "cargo": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 8,
-        "vazios": 0
-       },
-       "simbolo": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 3,
-        "vazios": 0
-       },
-       "orgao": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 34,
-        "vazios": 0
-       },
-       "data": {
-        "tipo": "data",
-        "filtro": "linha_do_tempo",
-        "distintos": 21,
-        "vazios": 0
-       },
-       "publicado": {
-        "tipo": "data",
-        "filtro": "linha_do_tempo",
-        "distintos": 21,
-        "vazios": 0
-       },
-       "url": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 21,
-        "vazios": 0
-       }
-      }
-     },
-     {
-      "caminho": "$.execucao.por_orgao",
-      "linhas": 41,
-      "campos": {
-       "orgao": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 41,
-        "vazios": 0
-       },
-       "nome": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 41,
-        "vazios": 0
-       },
-       "n_obs": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 41,
-        "vazios": 0
-       },
-       "pago": {
-        "tipo": "moeda",
-        "filtro": "faixa_histograma",
-        "distintos": 41,
-        "vazios": 0
-       },
-       "pago_anterior": {
-        "tipo": "moeda",
-        "filtro": "faixa_histograma",
-        "distintos": 40,
-        "vazios": 1
-       },
-       "variacao_pct": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 40,
-        "vazios": 1
-       },
-       "ugs": {
-        "tipo": "lista",
-        "filtro": "contem",
-        "distintos": 41,
-        "vazios": 0
-       }
-      }
-     },
-     {
-      "caminho": "$.execucao.credores",
-      "linhas": 40,
-      "campos": {
-       "tipo": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "doc": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 40,
-        "vazios": 0
-       },
-       "nome": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 40,
-        "vazios": 0
-       },
-       "n_obs": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 35,
-        "vazios": 0
-       },
-       "pago": {
-        "tipo": "moeda",
-        "filtro": "faixa_histograma",
-        "distintos": 40,
-        "vazios": 0
-       }
-      }
-     },
-     {
-      "caminho": "$.contratacoes.por_modalidade",
-      "linhas": 4,
-      "campos": {
-       "modalidade": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 4,
-        "vazios": 0
-       },
-       "n": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 4,
-        "vazios": 0
-       },
-       "valor": {
-        "tipo": "moeda",
-        "filtro": "faixa_histograma",
-        "distintos": 4,
-        "vazios": 0
-       }
-      }
-     },
-     {
-      "caminho": "$.execucao.nao_contabilizadas",
-      "linhas": 4,
-      "campos": {
-       "status": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 4,
-        "vazios": 0
-       },
-       "n": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 4,
-        "vazios": 0
-       },
-       "valor": {
-        "tipo": "moeda",
-        "filtro": "faixa_histograma",
-        "distintos": 4,
-        "vazios": 0
-       }
-      }
-     },
-     {
       "caminho": "$.controle.tce.por_orgao",
       "linhas": 26,
       "campos": {
@@ -2511,7 +2511,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.02,
+    "seg": 0.01,
     "bytes": 92569,
     "content_type": "application/json",
     "formato": "json",
@@ -2760,7 +2760,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.02,
+    "seg": 0.01,
     "bytes": 70731,
     "content_type": "application/json",
     "formato": "json",
@@ -2945,8 +2945,8 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
-    "bytes": 1909,
+    "seg": 0.0,
+    "bytes": 1911,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -3042,7 +3042,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 5.4,
+    "seg": 0.49,
     "bytes": 17335,
     "content_type": "application/json",
     "formato": "json",
@@ -3156,7 +3156,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.03,
+    "seg": 0.02,
     "bytes": 230502,
     "content_type": "application/json",
     "formato": "json",
@@ -3173,528 +3173,6 @@
      "estado": "categoria"
     },
     "listas": [
-     {
-      "caminho": "$.esferas.Estado do RJ.consumo_continuo.itens",
-      "linhas": 22,
-      "campos": {
-       "esfera": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "orgao": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 14,
-        "vazios": 0
-       },
-       "ug": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 14,
-        "vazios": 0
-       },
-       "contrato": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 22,
-        "vazios": 0
-       },
-       "processo": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 22,
-        "vazios": 0
-       },
-       "fornecedor": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 13,
-        "vazios": 0
-       },
-       "fornecedor_doc": {
-        "tipo": "cnpj",
-        "filtro": "entidade",
-        "distintos": 13,
-        "vazios": 0
-       },
-       "objeto": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 21,
-        "vazios": 0
-       },
-       "categoria": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "subtipo": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 3,
-        "vazios": 0
-       },
-       "motivo": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 0,
-        "vazios": 22
-       },
-       "valor_atualizado": {
-        "tipo": "moeda",
-        "filtro": "faixa_histograma",
-        "distintos": 21,
-        "vazios": 0
-       },
-       "fonte_valor": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 0,
-        "vazios": 22
-       },
-       "devido": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 21,
-        "vazios": 0
-       },
-       "pago": {
-        "tipo": "moeda",
-        "filtro": "faixa_histograma",
-        "distintos": 22,
-        "vazios": 0
-       },
-       "diferenca": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 22,
-        "vazios": 0
-       },
-       "excesso_global": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 22,
-        "vazios": 0
-       },
-       "n_obs": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 10,
-        "vazios": 0
-       },
-       "vig_inicio": {
-        "tipo": "data",
-        "filtro": "linha_do_tempo",
-        "distintos": 12,
-        "vazios": 9
-       },
-       "vig_fim": {
-        "tipo": "data",
-        "filtro": "linha_do_tempo",
-        "distintos": 13,
-        "vazios": 9
-       },
-       "encerrado": {
-        "tipo": "booleano",
-        "filtro": "tres_estados",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "corte": {
-        "tipo": "data",
-        "filtro": "linha_do_tempo",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "obs_mesma_nl": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "valor_mesma_nl": {
-        "tipo": "moeda",
-        "filtro": "faixa_histograma",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "obs_mesma_competencia": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "valor_mesma_competencia": {
-        "tipo": "moeda",
-        "filtro": "faixa_histograma",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "obs_mesma_nl_mesmo_dia": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "obs_mesma_nl_nao_confirmadas": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "valor_mesma_nl_nao_confirmadas": {
-        "tipo": "moeda",
-        "filtro": "faixa_histograma",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "criterio_devido": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 7,
-        "vazios": 0
-       },
-       "ressalvas": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 22,
-        "vazios": 0
-       },
-       "fonte_pago": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "grupo_ata": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 0,
-        "vazios": 22
-       },
-       "grupo_n": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "grupo_pago": {
-        "tipo": "nulo",
-        "filtro": "nenhum",
-        "distintos": 0,
-        "vazios": 22
-       },
-       "grupo_regua": {
-        "tipo": "nulo",
-        "filtro": "nenhum",
-        "distintos": 0,
-        "vazios": 22
-       },
-       "grupo_regua_conservadora": {
-        "tipo": "nulo",
-        "filtro": "nenhum",
-        "distintos": 0,
-        "vazios": 22
-       },
-       "grupo_diferenca": {
-        "tipo": "nulo",
-        "filtro": "nenhum",
-        "distintos": 0,
-        "vazios": 22
-       },
-       "grupo_n_obs": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "verificacao": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "prova_primaria": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 22,
-        "vazios": 0
-       },
-       "rotulo": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 1,
-        "vazios": 0
-       }
-      }
-     },
-     {
-      "caminho": "$.esferas.Estado do RJ.duplicidades.itens",
-      "linhas": 2,
-      "campos": {
-       "esfera": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "orgao": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "ug": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "contrato": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "processo": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "fornecedor": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "fornecedor_doc": {
-        "tipo": "cnpj",
-        "filtro": "entidade",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "objeto": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "categoria": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "subtipo": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 0,
-        "vazios": 2
-       },
-       "motivo": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "valor_atualizado": {
-        "tipo": "moeda",
-        "filtro": "faixa_histograma",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "fonte_valor": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 0,
-        "vazios": 2
-       },
-       "devido": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "pago": {
-        "tipo": "moeda",
-        "filtro": "faixa_histograma",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "diferenca": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "excesso_global": {
-        "tipo": "nulo",
-        "filtro": "nenhum",
-        "distintos": 0,
-        "vazios": 2
-       },
-       "n_obs": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "vig_inicio": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 1,
-        "vazios": 1
-       },
-       "vig_fim": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 1,
-        "vazios": 1
-       },
-       "encerrado": {
-        "tipo": "booleano",
-        "filtro": "tres_estados",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "corte": {
-        "tipo": "data",
-        "filtro": "linha_do_tempo",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "obs_mesma_nl": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "valor_mesma_nl": {
-        "tipo": "moeda",
-        "filtro": "faixa_histograma",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "obs_mesma_competencia": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "valor_mesma_competencia": {
-        "tipo": "moeda",
-        "filtro": "faixa_histograma",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "obs_mesma_nl_mesmo_dia": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "obs_mesma_nl_nao_confirmadas": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "valor_mesma_nl_nao_confirmadas": {
-        "tipo": "moeda",
-        "filtro": "faixa_histograma",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "criterio_devido": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "ressalvas": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "fonte_pago": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "grupo_ata": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 0,
-        "vazios": 2
-       },
-       "grupo_n": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "grupo_pago": {
-        "tipo": "nulo",
-        "filtro": "nenhum",
-        "distintos": 0,
-        "vazios": 2
-       },
-       "grupo_regua": {
-        "tipo": "nulo",
-        "filtro": "nenhum",
-        "distintos": 0,
-        "vazios": 2
-       },
-       "grupo_regua_conservadora": {
-        "tipo": "nulo",
-        "filtro": "nenhum",
-        "distintos": 0,
-        "vazios": 2
-       },
-       "grupo_diferenca": {
-        "tipo": "nulo",
-        "filtro": "nenhum",
-        "distintos": 0,
-        "vazios": 2
-       },
-       "grupo_n_obs": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "verificacao": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "prova_primaria": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "rotulo": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "motivo_txt": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 1,
-        "vazios": 0
-       }
-      }
-     },
      {
       "caminho": "$.esferas.Estado do RJ.a_maior",
       "linhas": 54,
@@ -4260,6 +3738,528 @@
       }
      },
      {
+      "caminho": "$.esferas.Estado do RJ.consumo_continuo.itens",
+      "linhas": 22,
+      "campos": {
+       "esfera": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "orgao": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 14,
+        "vazios": 0
+       },
+       "ug": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 14,
+        "vazios": 0
+       },
+       "contrato": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 22,
+        "vazios": 0
+       },
+       "processo": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 22,
+        "vazios": 0
+       },
+       "fornecedor": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 13,
+        "vazios": 0
+       },
+       "fornecedor_doc": {
+        "tipo": "cnpj",
+        "filtro": "entidade",
+        "distintos": 13,
+        "vazios": 0
+       },
+       "objeto": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 21,
+        "vazios": 0
+       },
+       "categoria": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "subtipo": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 3,
+        "vazios": 0
+       },
+       "motivo": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 0,
+        "vazios": 22
+       },
+       "valor_atualizado": {
+        "tipo": "moeda",
+        "filtro": "faixa_histograma",
+        "distintos": 21,
+        "vazios": 0
+       },
+       "fonte_valor": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 0,
+        "vazios": 22
+       },
+       "devido": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 21,
+        "vazios": 0
+       },
+       "pago": {
+        "tipo": "moeda",
+        "filtro": "faixa_histograma",
+        "distintos": 22,
+        "vazios": 0
+       },
+       "diferenca": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 22,
+        "vazios": 0
+       },
+       "excesso_global": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 22,
+        "vazios": 0
+       },
+       "n_obs": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 10,
+        "vazios": 0
+       },
+       "vig_inicio": {
+        "tipo": "data",
+        "filtro": "linha_do_tempo",
+        "distintos": 12,
+        "vazios": 9
+       },
+       "vig_fim": {
+        "tipo": "data",
+        "filtro": "linha_do_tempo",
+        "distintos": 13,
+        "vazios": 9
+       },
+       "encerrado": {
+        "tipo": "booleano",
+        "filtro": "tres_estados",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "corte": {
+        "tipo": "data",
+        "filtro": "linha_do_tempo",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "obs_mesma_nl": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "valor_mesma_nl": {
+        "tipo": "moeda",
+        "filtro": "faixa_histograma",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "obs_mesma_competencia": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "valor_mesma_competencia": {
+        "tipo": "moeda",
+        "filtro": "faixa_histograma",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "obs_mesma_nl_mesmo_dia": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "obs_mesma_nl_nao_confirmadas": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "valor_mesma_nl_nao_confirmadas": {
+        "tipo": "moeda",
+        "filtro": "faixa_histograma",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "criterio_devido": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 7,
+        "vazios": 0
+       },
+       "ressalvas": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 22,
+        "vazios": 0
+       },
+       "fonte_pago": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "grupo_ata": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 0,
+        "vazios": 22
+       },
+       "grupo_n": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "grupo_pago": {
+        "tipo": "nulo",
+        "filtro": "nenhum",
+        "distintos": 0,
+        "vazios": 22
+       },
+       "grupo_regua": {
+        "tipo": "nulo",
+        "filtro": "nenhum",
+        "distintos": 0,
+        "vazios": 22
+       },
+       "grupo_regua_conservadora": {
+        "tipo": "nulo",
+        "filtro": "nenhum",
+        "distintos": 0,
+        "vazios": 22
+       },
+       "grupo_diferenca": {
+        "tipo": "nulo",
+        "filtro": "nenhum",
+        "distintos": 0,
+        "vazios": 22
+       },
+       "grupo_n_obs": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "verificacao": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "prova_primaria": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 22,
+        "vazios": 0
+       },
+       "rotulo": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 1,
+        "vazios": 0
+       }
+      }
+     },
+     {
+      "caminho": "$.esferas.Estado do RJ.duplicidades.itens",
+      "linhas": 2,
+      "campos": {
+       "esfera": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "orgao": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "ug": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "contrato": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "processo": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "fornecedor": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "fornecedor_doc": {
+        "tipo": "cnpj",
+        "filtro": "entidade",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "objeto": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "categoria": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "subtipo": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 0,
+        "vazios": 2
+       },
+       "motivo": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "valor_atualizado": {
+        "tipo": "moeda",
+        "filtro": "faixa_histograma",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "fonte_valor": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 0,
+        "vazios": 2
+       },
+       "devido": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "pago": {
+        "tipo": "moeda",
+        "filtro": "faixa_histograma",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "diferenca": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "excesso_global": {
+        "tipo": "nulo",
+        "filtro": "nenhum",
+        "distintos": 0,
+        "vazios": 2
+       },
+       "n_obs": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "vig_inicio": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 1,
+        "vazios": 1
+       },
+       "vig_fim": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 1,
+        "vazios": 1
+       },
+       "encerrado": {
+        "tipo": "booleano",
+        "filtro": "tres_estados",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "corte": {
+        "tipo": "data",
+        "filtro": "linha_do_tempo",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "obs_mesma_nl": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "valor_mesma_nl": {
+        "tipo": "moeda",
+        "filtro": "faixa_histograma",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "obs_mesma_competencia": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "valor_mesma_competencia": {
+        "tipo": "moeda",
+        "filtro": "faixa_histograma",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "obs_mesma_nl_mesmo_dia": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "obs_mesma_nl_nao_confirmadas": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "valor_mesma_nl_nao_confirmadas": {
+        "tipo": "moeda",
+        "filtro": "faixa_histograma",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "criterio_devido": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "ressalvas": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "fonte_pago": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "grupo_ata": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 0,
+        "vazios": 2
+       },
+       "grupo_n": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "grupo_pago": {
+        "tipo": "nulo",
+        "filtro": "nenhum",
+        "distintos": 0,
+        "vazios": 2
+       },
+       "grupo_regua": {
+        "tipo": "nulo",
+        "filtro": "nenhum",
+        "distintos": 0,
+        "vazios": 2
+       },
+       "grupo_regua_conservadora": {
+        "tipo": "nulo",
+        "filtro": "nenhum",
+        "distintos": 0,
+        "vazios": 2
+       },
+       "grupo_diferenca": {
+        "tipo": "nulo",
+        "filtro": "nenhum",
+        "distintos": 0,
+        "vazios": 2
+       },
+       "grupo_n_obs": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "verificacao": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "prova_primaria": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "rotulo": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "motivo_txt": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 1,
+        "vazios": 0
+       }
+      }
+     },
+     {
       "caminho": "$.esferas.Estado do RJ.grupos_ata.dentro",
       "linhas": 40,
       "campos": {
@@ -4812,7 +4812,7 @@
       }
      }
     ],
-    "principal": "$.esferas.Estado do RJ.consumo_continuo.itens"
+    "principal": "$.esferas.Estado do RJ.a_maior"
    }
   },
   "/api/sweeps": {
@@ -4831,7 +4831,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.04,
+    "seg": 0.11,
     "bytes": 172514,
     "content_type": "application/json",
     "formato": "json",
@@ -5010,7 +5010,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 1.51,
     "bytes": 52688,
     "content_type": "application/json",
     "formato": "json",
@@ -5136,8 +5136,8 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.09,
-    "bytes": 10706,
+    "seg": 0.06,
+    "bytes": 10705,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -5217,8 +5217,8 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 17.53,
-    "bytes": 856302,
+    "seg": 15.7,
+    "bytes": 856601,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -5227,48 +5227,6 @@
      "ressalva": "texto"
     },
     "listas": [
-     {
-      "caminho": "$.orgaos[].problemas[].achados",
-      "linhas": 1,
-      "campos": {
-       "codigo": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "status": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "titulo": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "evidencia": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "score": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "fonte": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 1,
-        "vazios": 0
-       }
-      }
-     },
      {
       "caminho": "$.orgaos",
       "linhas": 80,
@@ -5412,9 +5370,51 @@
         "vazios": 13
        }
       }
+     },
+     {
+      "caminho": "$.orgaos[].problemas[].achados",
+      "linhas": 1,
+      "campos": {
+       "codigo": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "status": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "titulo": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "evidencia": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "score": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "fonte": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 1,
+        "vazios": 0
+       }
+      }
      }
     ],
-    "principal": "$.orgaos[].problemas[].achados"
+    "principal": "$.orgaos"
    }
   },
   "/api/orcamento_orgao": {
@@ -5425,7 +5425,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.09,
+    "seg": 0.08,
     "bytes": 493986,
     "content_type": "application/json",
     "formato": "json",
@@ -6463,8 +6463,8 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.08,
-    "bytes": 176596,
+    "seg": 0.14,
+    "bytes": 176780,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -6475,66 +6475,6 @@
      "ressalva": "texto"
     },
     "listas": [
-     {
-      "caminho": "$.detectores[].itens",
-      "linhas": 40,
-      "campos": {
-       "ug": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 13,
-        "vazios": 0
-       },
-       "processo": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 40,
-        "vazios": 0
-       },
-       "escopo": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "score": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "motivo": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 0,
-        "vazios": 40
-       },
-       "explicacao_inocente": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "gerado_em": {
-        "tipo": "data",
-        "filtro": "linha_do_tempo",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "valores": {
-        "tipo": "objeto",
-        "filtro": "detalhe",
-        "distintos": 40,
-        "vazios": 0
-       },
-       "evidencia": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 28,
-        "vazios": 0
-       }
-      }
-     },
      {
       "caminho": "$.detectores",
       "linhas": 15,
@@ -6594,9 +6534,69 @@
         "vazios": 14
        }
       }
+     },
+     {
+      "caminho": "$.detectores[].itens",
+      "linhas": 40,
+      "campos": {
+       "ug": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 17,
+        "vazios": 0
+       },
+       "processo": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 40,
+        "vazios": 0
+       },
+       "escopo": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "score": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "motivo": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 0,
+        "vazios": 40
+       },
+       "explicacao_inocente": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "gerado_em": {
+        "tipo": "data",
+        "filtro": "linha_do_tempo",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "valores": {
+        "tipo": "objeto",
+        "filtro": "detalhe",
+        "distintos": 40,
+        "vazios": 0
+       },
+       "evidencia": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 22,
+        "vazios": 0
+       }
+      }
      }
     ],
-    "principal": "$.detectores[].itens"
+    "principal": "$.detectores"
    }
   },
   "/api/intel/socio_sancionada": {
@@ -6607,7 +6607,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.0,
+    "seg": 0.02,
     "bytes": 11161,
     "content_type": "application/json",
     "formato": "json",
@@ -6713,7 +6713,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.12,
+    "seg": 0.09,
     "bytes": 21629,
     "content_type": "application/json",
     "formato": "json",
@@ -6851,8 +6851,8 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.06,
-    "bytes": 25529,
+    "seg": 0.11,
+    "bytes": 27752,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -6865,7 +6865,7 @@
     "listas": [
      {
       "caminho": "$.itens",
-      "linhas": 45,
+      "linhas": 48,
       "campos": {
        "orgao": {
         "tipo": "categoria",
@@ -6876,13 +6876,13 @@
        "titulo": {
         "tipo": "texto",
         "filtro": "texto",
-        "distintos": 45,
+        "distintos": 48,
         "vazios": 0
        },
        "url": {
         "tipo": "texto",
         "filtro": "texto",
-        "distintos": 45,
+        "distintos": 48,
         "vazios": 0
        },
        "fonte": {
@@ -6894,7 +6894,7 @@
        "data": {
         "tipo": "data",
         "filtro": "linha_do_tempo",
-        "distintos": 45,
+        "distintos": 48,
         "vazios": 0
        },
        "adversa": {
@@ -6930,7 +6930,7 @@
        "adversas": {
         "tipo": "numero",
         "filtro": "faixa_histograma",
-        "distintos": 6,
+        "distintos": 7,
         "vazios": 0
        }
       }
@@ -6947,7 +6947,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.02,
+    "seg": 0.03,
     "bytes": 83242,
     "content_type": "application/json",
     "formato": "json",
@@ -7630,7 +7630,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.02,
+    "seg": 0.03,
     "bytes": 139052,
     "content_type": "application/json",
     "formato": "json",
@@ -8242,7 +8242,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.04,
+    "seg": 0.02,
     "bytes": 454475,
     "content_type": "application/json",
     "formato": "json",
@@ -8362,7 +8362,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.03,
     "bytes": 931,
     "content_type": "application/json",
     "formato": "json",
@@ -8386,7 +8386,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.0,
+    "seg": 0.03,
     "bytes": 16142,
     "content_type": "application/json",
     "formato": "json",
@@ -8494,7 +8494,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.04,
     "bytes": 33,
     "content_type": "application/json",
     "formato": "json",
@@ -8515,7 +8515,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.05,
     "bytes": 15750,
     "content_type": "application/json",
     "formato": "json",
@@ -8623,7 +8623,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.03,
     "bytes": 1679,
     "content_type": "application/json",
     "formato": "json",
@@ -8668,7 +8668,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.06,
     "bytes": 65508,
     "content_type": "application/json",
     "formato": "json",
@@ -8942,7 +8942,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 1.16,
+    "seg": 15.68,
     "bytes": 4081,
     "content_type": "application/json",
     "formato": "json",
@@ -9097,7 +9097,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.16,
+    "seg": 0.46,
     "bytes": 4637,
     "content_type": "application/json",
     "formato": "json",
@@ -9198,7 +9198,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.02,
+    "seg": 0.11,
     "bytes": 4337,
     "content_type": "application/json",
     "formato": "json",
@@ -9269,7 +9269,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.02,
+    "seg": 1.34,
     "bytes": 5067588,
     "content_type": "application/json",
     "formato": "json",
@@ -9468,7 +9468,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.02,
+    "seg": 0.11,
     "bytes": 1149,
     "content_type": "application/json",
     "formato": "json",
@@ -9521,7 +9521,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.34,
+    "seg": 1.44,
     "bytes": 5169935,
     "content_type": "application/json",
     "formato": "json",
@@ -9636,7 +9636,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 2.75,
+    "seg": 17.07,
     "bytes": 203662,
     "content_type": "application/json",
     "formato": "json",
@@ -9795,7 +9795,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.06,
+    "seg": 0.29,
     "bytes": 122271,
     "content_type": "application/json",
     "formato": "json",
@@ -9963,7 +9963,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.02,
     "bytes": 89303,
     "content_type": "application/json",
     "formato": "json",
@@ -10134,7 +10134,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.04,
     "bytes": 11884,
     "content_type": "application/json",
     "formato": "json",
@@ -10253,7 +10253,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 1.82,
+    "seg": 2.86,
     "bytes": 104687,
     "content_type": "application/json",
     "formato": "json",
@@ -10332,7 +10332,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.06,
+    "seg": 0.29,
     "bytes": 861,
     "content_type": "application/json",
     "formato": "json",
@@ -10407,7 +10407,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.06,
     "bytes": 213916,
     "content_type": "application/json",
     "formato": "json",
@@ -10507,7 +10507,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 20.01,
+    "seg": 20.14,
     "bytes": 230,
     "content_type": "application/json",
     "formato": "json",
@@ -10545,7 +10545,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.37,
+    "seg": 0.77,
     "bytes": 77465,
     "content_type": "application/json",
     "formato": "json",
@@ -10668,7 +10668,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.02,
     "bytes": 3800,
     "content_type": "application/json",
     "formato": "json",
@@ -10835,7 +10835,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.03,
     "bytes": 24343,
     "content_type": "application/json",
     "formato": "json",
@@ -11154,7 +11154,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.02,
     "bytes": 39,
     "content_type": "application/json",
     "formato": "json",
@@ -11173,7 +11173,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.62,
+    "seg": 0.44,
     "bytes": 164929,
     "content_type": "application/json",
     "formato": "json",
@@ -11310,7 +11310,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.08,
+    "seg": 0.15,
     "bytes": 22361,
     "content_type": "application/json",
     "formato": "json",
@@ -11421,7 +11421,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.05,
+    "seg": 0.01,
     "bytes": 301,
     "content_type": "application/json",
     "formato": "json",
@@ -11530,7 +11530,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.02,
+    "seg": 0.22,
     "bytes": 30376,
     "content_type": "application/json",
     "formato": "json",
@@ -11628,7 +11628,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.23,
     "bytes": 969,
     "content_type": "application/json",
     "formato": "json",
@@ -11713,7 +11713,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 3.37,
+    "seg": 4.03,
     "bytes": 1077,
     "content_type": "application/json",
     "formato": "json",
@@ -11798,7 +11798,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.04,
     "bytes": 19132,
     "content_type": "application/json",
     "formato": "json",
@@ -11857,7 +11857,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.03,
+    "seg": 0.06,
     "bytes": 207,
     "content_type": "application/json",
     "formato": "json",
@@ -11924,7 +11924,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.04,
     "bytes": 167,
     "content_type": "application/json",
     "formato": "json",
@@ -11947,7 +11947,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.04,
     "bytes": 127,
     "content_type": "application/json",
     "formato": "json",
@@ -11971,7 +11971,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.03,
+    "seg": 0.05,
     "bytes": 119184,
     "content_type": "application/json",
     "formato": "json",
@@ -12074,7 +12074,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 24.06,
+    "seg": 29.43,
     "bytes": 13208,
     "content_type": "application/json",
     "formato": "json",
@@ -12277,7 +12277,7 @@
    "forma": {
     "status": 200,
     "seg": 0.01,
-    "bytes": 182874,
+    "bytes": 184425,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -12326,7 +12326,7 @@
        "valor_doacao": {
         "tipo": "moeda",
         "filtro": "faixa_histograma",
-        "distintos": 48,
+        "distintos": 47,
         "vazios": 0
        },
        "empresa_cnpj": {
@@ -12386,7 +12386,7 @@
        "seis": {
         "tipo": "lista",
         "filtro": "contem",
-        "distintos": 74,
+        "distintos": 75,
         "vazios": 0
        }
       }
@@ -12440,7 +12440,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 5.71,
+    "seg": 6.71,
     "bytes": 2259,
     "content_type": "application/json",
     "formato": "json",
@@ -12502,7 +12502,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.0,
+    "seg": 7.15,
     "bytes": 19380,
     "content_type": "application/json",
     "formato": "json",
@@ -12550,7 +12550,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 6.26,
     "bytes": 11599,
     "content_type": "application/json",
     "formato": "json",
@@ -12648,7 +12648,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.02,
     "bytes": 36,
     "content_type": "application/json",
     "formato": "json",
@@ -12668,104 +12668,17 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.0,
-    "bytes": 4945,
+    "seg": 20.02,
+    "bytes": 196,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
      "ok": "booleano",
-     "fonte": "categoria",
-     "n_analisados": "numero",
-     "_fonte": "categoria",
+     "indisponivel": "booleano",
      "_nota": "texto"
     },
-    "listas": [
-     {
-      "caminho": "$.processos",
-      "linhas": 7,
-      "campos": {
-       "ref": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 7,
-        "vazios": 0
-       },
-       "fonte": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "objeto": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 7,
-        "vazios": 0
-       },
-       "modalidade": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "valor": {
-        "tipo": "moeda",
-        "filtro": "faixa_histograma",
-        "distintos": 4,
-        "vazios": 3
-       },
-       "score": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 4,
-        "vazios": 0
-       },
-       "red_flags": {
-        "tipo": "lista",
-        "filtro": "contem",
-        "distintos": 5,
-        "vazios": 0
-       },
-       "exigencias": {
-        "tipo": "lista",
-        "filtro": "contem",
-        "distintos": 4,
-        "vazios": 0
-       },
-       "link": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 7,
-        "vazios": 0
-       }
-      }
-     },
-     {
-      "caminho": "$.processos[].red_flags",
-      "linhas": 3,
-      "campos": {
-       "rf": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 3,
-        "vazios": 0
-       },
-       "grav": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "obs": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 3,
-        "vazios": 0
-       }
-      }
-     }
-    ],
-    "principal": "$.processos"
+    "listas": [],
+    "principal": null
    }
   },
   "/api/sobrepreco": {
@@ -12877,7 +12790,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.02,
     "bytes": 22393,
     "content_type": "application/json",
     "formato": "json",
@@ -12996,7 +12909,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.02,
     "bytes": 34322,
     "content_type": "application/json",
     "formato": "json",
@@ -13097,8 +13010,8 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
-    "bytes": 18487,
+    "seg": 0.02,
+    "bytes": 18486,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -13145,7 +13058,7 @@
        "n_obs": {
         "tipo": "numero",
         "filtro": "faixa_histograma",
-        "distintos": 68,
+        "distintos": 67,
         "vazios": 0
        },
        "razao": {
@@ -13168,7 +13081,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.04,
     "bytes": 6052,
     "content_type": "application/json",
     "formato": "json",
@@ -13239,8 +13152,8 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
-    "bytes": 51152,
+    "seg": 0.03,
+    "bytes": 51153,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -13326,7 +13239,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.07,
     "bytes": 10233,
     "content_type": "application/json",
     "formato": "json",
@@ -13456,7 +13369,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.05,
     "bytes": 1586,
     "content_type": "application/json",
     "formato": "json",
@@ -13567,7 +13480,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.06,
     "bytes": 8222,
     "content_type": "application/json",
     "formato": "json",
@@ -13622,7 +13535,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.1,
+    "seg": 0.36,
     "bytes": 588,
     "content_type": "application/json",
     "formato": "json",
@@ -13680,7 +13593,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.09,
+    "seg": 0.1,
     "bytes": 1196559,
     "content_type": "application/json",
     "formato": "json",
@@ -14654,7 +14567,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.07,
+    "seg": 0.19,
     "bytes": 24378,
     "content_type": "application/json",
     "formato": "json",
@@ -14753,7 +14666,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.02,
+    "seg": 0.03,
     "bytes": 2738,
     "content_type": "application/json",
     "formato": "json",
@@ -14807,7 +14720,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 6.76,
+    "seg": 11.64,
     "bytes": 7891,
     "content_type": "application/json",
     "formato": "json",
@@ -14951,7 +14864,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.53,
+    "seg": 4.25,
     "bytes": 140186,
     "content_type": "application/json",
     "formato": "json",
@@ -15119,7 +15032,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.09,
     "bytes": 130738,
     "content_type": "application/json",
     "formato": "json",
@@ -15534,66 +15447,9 @@
     "g_sweeps"
    ],
    "forma": {
-    "status": 200,
-    "seg": 0.19,
-    "bytes": 1813,
-    "content_type": "application/json",
-    "formato": "json",
-    "kpis": {
-     "ok": "booleano",
-     "pausado": "booleano"
-    },
-    "listas": [
-     {
-      "caminho": "$.pipelines",
-      "linhas": 31,
-      "campos": {
-       "nome": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 31,
-        "vazios": 0
-       },
-       "estado": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 4,
-        "vazios": 0
-       }
-      }
-     },
-     {
-      "caminho": "$.sweeps",
-      "linhas": 3,
-      "campos": {
-       "nome": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 3,
-        "vazios": 0
-       },
-       "vivo": {
-        "tipo": "booleano",
-        "filtro": "tres_estados",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "supervisor": {
-        "tipo": "booleano",
-        "filtro": "tres_estados",
-        "distintos": 1,
-        "vazios": 1
-       },
-       "atividade_s": {
-        "tipo": "numero",
-        "filtro": "faixa_histograma",
-        "distintos": 2,
-        "vazios": 1
-       }
-      }
-     }
-    ],
-    "principal": "$.pipelines"
+    "status": null,
+    "erro": "TimeoutError",
+    "seg": 60.06
    }
   },
   "/api/sweeps/status": {
@@ -15604,7 +15460,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.71,
+    "seg": 1.76,
     "bytes": 657,
     "content_type": "application/json",
     "formato": "json",
@@ -15625,8 +15481,8 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.11,
-    "bytes": 2990113,
+    "seg": 0.38,
+    "bytes": 2990728,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -15817,7 +15673,7 @@
        "estado": {
         "tipo": "categoria",
         "filtro": "facetas",
-        "distintos": 6,
+        "distintos": 7,
         "vazios": 0
        },
        "ultimo": {
@@ -15829,8 +15685,8 @@
        "sujo_ha_s": {
         "tipo": "numero",
         "filtro": "faixa_histograma",
-        "distintos": 33,
-        "vazios": 44
+        "distintos": 34,
+        "vazios": 42
        },
        "frescor_max_s": {
         "tipo": "numero",
@@ -15959,6 +15815,30 @@
         "vazios": 0
        }
       }
+     },
+     {
+      "caminho": "$.ciclo.extracao.mudancas",
+      "linhas": 6,
+      "campos": {
+       "fato_id": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 6,
+        "vazios": 0
+       },
+       "antes": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 6,
+        "vazios": 0
+       },
+       "depois": {
+        "tipo": "numero",
+        "filtro": "faixa_histograma",
+        "distintos": 6,
+        "vazios": 0
+       }
+      }
      }
     ],
     "principal": "$.fatos"
@@ -15972,8 +15852,8 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.23,
-    "bytes": 80699,
+    "seg": 0.99,
+    "bytes": 78996,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -16037,19 +15917,19 @@
        "sujo_desde": {
         "tipo": "numero",
         "filtro": "faixa_histograma",
-        "distintos": 33,
-        "vazios": 3
+        "distintos": 34,
+        "vazios": 1
        },
        "eventos_pendentes": {
         "tipo": "numero",
         "filtro": "faixa_histograma",
-        "distintos": 36,
+        "distintos": 37,
         "vazios": 0
        },
        "motivos": {
         "tipo": "lista",
         "filtro": "contem",
-        "distintos": 23,
+        "distintos": 26,
         "vazios": 0
        },
        "ultimo_inicio": {
@@ -16181,7 +16061,7 @@
        "detalhe": {
         "tipo": "categoria",
         "filtro": "facetas",
-        "distintos": 39,
+        "distintos": 37,
         "vazios": 0
        }
       }
@@ -16372,8 +16252,8 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.2,
-    "bytes": 37318,
+    "seg": 0.6,
+    "bytes": 37812,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -16463,13 +16343,13 @@
        "medido_em": {
         "tipo": "data",
         "filtro": "linha_do_tempo",
-        "distintos": 6,
+        "distintos": 7,
         "vazios": 0
        },
        "idade_s": {
         "tipo": "numero",
         "filtro": "faixa_histograma",
-        "distintos": 6,
+        "distintos": 7,
         "vazios": 0
        },
        "estado": {
@@ -16481,7 +16361,7 @@
        "motivo": {
         "tipo": "texto",
         "filtro": "texto",
-        "distintos": 62,
+        "distintos": 42,
         "vazios": 0
        }
       }
@@ -16498,7 +16378,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.09,
+    "seg": 0.41,
     "bytes": 1133,
     "content_type": "application/json",
     "formato": "json",
@@ -16518,7 +16398,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.0,
+    "seg": 0.09,
     "bytes": 2318,
     "content_type": "application/json",
     "formato": "json",
@@ -16594,7 +16474,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.46,
+    "seg": 1.98,
     "bytes": 28849,
     "content_type": "application/json",
     "formato": "json",
@@ -16654,7 +16534,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.55,
+    "seg": 2.84,
     "bytes": 79,
     "content_type": "application/json",
     "formato": "json",
@@ -16675,7 +16555,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.18,
+    "seg": 0.69,
     "bytes": 1280,
     "content_type": "application/json",
     "formato": "json",
@@ -16696,7 +16576,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.05,
     "bytes": 3667,
     "content_type": "application/json",
     "formato": "json",
@@ -16783,7 +16663,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.04,
     "bytes": 276,
     "content_type": "application/json",
     "formato": "json",
@@ -16803,7 +16683,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 6.72,
+    "seg": 24.74,
     "bytes": 2957,
     "content_type": "application/json",
     "formato": "json",
@@ -16829,7 +16709,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.06,
     "bytes": 5487,
     "content_type": "application/json",
     "formato": "json",
@@ -16927,7 +16807,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.47,
+    "seg": 4.25,
     "bytes": 681,
     "content_type": "application/json",
     "formato": "json",
@@ -16956,8 +16836,8 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.67,
-    "bytes": 8648,
+    "seg": 7.68,
+    "bytes": 8645,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -16990,7 +16870,7 @@
        "idade_h": {
         "tipo": "numero",
         "filtro": "faixa_histograma",
-        "distintos": 24,
+        "distintos": 22,
         "vazios": 1
        },
        "slo_h": {
@@ -17026,7 +16906,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.03,
+    "seg": 0.05,
     "bytes": 154,
     "content_type": "application/json",
     "formato": "json",
@@ -17053,7 +16933,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.19,
+    "seg": 0.25,
     "bytes": 1713873,
     "content_type": "application/json",
     "formato": "json",
@@ -17177,8 +17057,8 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
-    "bytes": 119,
+    "seg": 0.02,
+    "bytes": 35,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -17203,7 +17083,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.04,
     "bytes": 50429,
     "content_type": "application/json",
     "formato": "json",
@@ -17296,7 +17176,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.0,
+    "seg": 0.03,
     "bytes": 14246,
     "content_type": "application/json",
     "formato": "json",
@@ -17382,8 +17262,8 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 5.24,
-    "bytes": 10706,
+    "seg": 23.47,
+    "bytes": 10695,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -17435,8 +17315,8 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.04,
-    "bytes": 194708,
+    "seg": 0.38,
+    "bytes": 194775,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -17450,66 +17330,6 @@
      "total_bloqueantes": "numero"
     },
     "listas": [
-     {
-      "caminho": "$.sistemas[].itens",
-      "linhas": 60,
-      "campos": {
-       "regra": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 7,
-        "vazios": 0
-       },
-       "sistema": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 1,
-        "vazios": 0
-       },
-       "chave": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 60,
-        "vazios": 0
-       },
-       "titulo": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 60,
-        "vazios": 0
-       },
-       "detalhe": {
-        "tipo": "texto",
-        "filtro": "texto",
-        "distintos": 60,
-        "vazios": 0
-       },
-       "acao_humana": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 3,
-        "vazios": 1
-       },
-       "sensor": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 3,
-        "vazios": 0
-       },
-       "severidade": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 2,
-        "vazios": 0
-       },
-       "titulo_regra": {
-        "tipo": "categoria",
-        "filtro": "facetas",
-        "distintos": 7,
-        "vazios": 0
-       }
-      }
-     },
      {
       "caminho": "$.dividas_catraca",
       "linhas": 20,
@@ -17661,6 +17481,66 @@
       }
      },
      {
+      "caminho": "$.sistemas[].itens",
+      "linhas": 60,
+      "campos": {
+       "regra": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 6,
+        "vazios": 0
+       },
+       "sistema": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 1,
+        "vazios": 0
+       },
+       "chave": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 60,
+        "vazios": 0
+       },
+       "titulo": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 60,
+        "vazios": 0
+       },
+       "detalhe": {
+        "tipo": "texto",
+        "filtro": "texto",
+        "distintos": 60,
+        "vazios": 0
+       },
+       "acao_humana": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 2,
+        "vazios": 1
+       },
+       "sensor": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "severidade": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 2,
+        "vazios": 0
+       },
+       "titulo_regra": {
+        "tipo": "categoria",
+        "filtro": "facetas",
+        "distintos": 6,
+        "vazios": 0
+       }
+      }
+     },
+     {
       "caminho": "$.juiz.avaliacoes",
       "linhas": 40,
       "campos": {
@@ -17745,13 +17625,13 @@
        "abertas": {
         "tipo": "numero",
         "filtro": "faixa_histograma",
-        "distintos": 12,
+        "distintos": 11,
         "vazios": 0
        }
       }
      }
     ],
-    "principal": "$.sistemas[].itens"
+    "principal": "$.dividas_catraca"
    }
   },
   "/api/eval/hermeneutica": {
@@ -17762,7 +17642,7 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
+    "seg": 0.02,
     "bytes": 943,
     "content_type": "application/json",
     "formato": "json",
@@ -17792,8 +17672,8 @@
    ],
    "forma": {
     "status": 200,
-    "seg": 0.01,
-    "bytes": 1406,
+    "seg": 54.82,
+    "bytes": 1700,
     "content_type": "application/json",
     "formato": "json",
     "kpis": {
@@ -17855,13 +17735,13 @@
        "classe": {
         "tipo": "categoria",
         "filtro": "facetas",
-        "distintos": 3,
+        "distintos": 2,
         "vazios": 0
        },
        "leitura": {
         "tipo": "texto",
         "filtro": "texto",
-        "distintos": 3,
+        "distintos": 2,
         "vazios": 0
        }
       }

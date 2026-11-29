@@ -112,10 +112,11 @@ _NOME_PRINCIPAL = re.compile(r"^(achados|itens|linhas|casos|resultados|lista|dad
 
 
 def ordem_lista(x: dict) -> tuple:
-    """Lista principal = a de nome de lista de resultado (achados/itens/linhas…), depois a mais rasa, depois a maior.
-    Só o tamanho elegia `indeterminados.discrepancias_de_salto` (40) no lugar de `achados` (2) no sobrepreço."""
+    """Lista principal = a mais RASA, depois a de nome de lista de resultado (achados/itens/linhas…), depois a maior.
+    Só o tamanho elegia `indeterminados.discrepancias_de_salto` (40) no lugar de `achados` (2) no sobrepreço; nome
+    antes da profundidade elegia `orgaos[].problemas[].achados` (1) no lugar de `orgaos` (80) na Comissão."""
     ultimo = x["caminho"].split(".")[-1].rstrip("[]")
-    return (0 if _NOME_PRINCIPAL.match(ultimo) else 1, x["caminho"].count("."), -x["linhas"])
+    return (x["caminho"].count("."), 0 if _NOME_PRINCIPAL.match(ultimo) else 1, -x["linhas"])
 
 
 def _kpis(obj) -> dict:
