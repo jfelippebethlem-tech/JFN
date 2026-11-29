@@ -134,17 +134,44 @@ def julgado(con: sqlite3.Connection, chave: str, veredito: dict) -> str:
     para = "sombra" if veredito.get("aprovado") else "reprovado"
     mover(con, chave, para, "aprovado no portão — entra em sombra" if para == "sombra" else f"reprovado no portão — {falhas}",
           "portao", veredito)
+    if para == "sombra" and config.PROMOCAO_AUTOMATICA and not config.morto():
+        promover(con, _fundir_com_campeao(con, chave, veredito), config.QUEM_AUTOMATICO, automatico=True)
+        return "campeao"
     return para
 
 
-def promover(con: sqlite3.Connection, chave: str, quem: str) -> None:
-    """Sombra → campeão. Ato humano: exige `quem`, a amostra mínima de laudos em sombra e o kill desligado."""
+def _fundir_com_campeao(con: sqlite3.Connection, chave: str, veredito: dict) -> str:
+    """A candidata é «campeão de quando foi proposta + 1 lição»: se o campeão andou desde então (outra aprovada na
+    mesma rodada), promover só ela APAGARIA a lição já aprovada. Entra a união (cada parte aprovada no portão),
+    no teto de lições ativas — a mais nova fica, as mais antigas saem primeiro. Devolve a chave a promover."""
+    cand, atual = ler(con, chave), campeao(con)
+    if not atual:
+        return chave
+    c, a = cand["conteudo"], atual["conteudo"]
+    teto = config.ORCAMENTO["max_licoes_ativas"]
+    junto = {k: list(dict.fromkeys(a.get(k, []) + c.get(k, []))) for k in ("licoes", "filtros")}
+    junto["licoes"] = junto["licoes"][-teto:]
+    if all(set(junto[k]) == set(c.get(k, [])) for k in junto):
+        return chave
+    fus = registrar(con, {**c, **junto, "nota": f"fusão de {chave} com o campeão {atual['chave']}"},
+                    f"promoção automática: {chave} ∪ {atual['chave']}")
+    mover(con, fus, "sombra", f"fusão de partes aprovadas no portão ({chave}, {atual['chave']})", "portao", veredito)
+    return fus
+
+
+def promover(con: sqlite3.Connection, chave: str, quem: str, automatico: bool = False) -> None:
+    """Sombra → campeão. Humano: exige `quem`, a amostra mínima de laudos em sombra e o kill desligado. Automático
+    (29/11/2026, decisão do dono): só a partir de `julgado` com o portão APROVADO — o veredito gravado é a prova."""
     if not quem or quem in ("sistema", "portao", "ciclo"):
         raise PermissionError("promoção a campeão é ato humano: informe quem promove")
     if config.morto():
         raise PermissionError("kill switch ativo")
+    v = ler(con, chave)
+    if automatico and not (config.PROMOCAO_AUTOMATICA and v and v["status"] == "sombra"
+                           and (v.get("validacao") or {}).get("aprovado")):
+        raise PermissionError("promoção automática só de versão em sombra aprovada no portão")
     n = con.execute("SELECT COUNT(*) FROM laudo_sombra WHERE chave=?", (chave,)).fetchone()[0]
-    if n < config.SOMBRA_MIN_LAUDOS:
+    if not automatico and n < config.SOMBRA_MIN_LAUDOS:
         raise PermissionError(f"só {n} laudo(s) em sombra (mínimo {config.SOMBRA_MIN_LAUDOS})")
     atual = campeao(con)
     if atual:

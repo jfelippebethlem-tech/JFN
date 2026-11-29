@@ -2,7 +2,7 @@
 """CLI: python -m compliance_agent.autoaprimoramento <comando>
 
   ciclo [--dry-run] [--agentes PASTA ...] [-n 30]   roda o ciclo (real exige JFN_AUTOAPRIMORAMENTO=1)
-  reexecutar CHAVE ... [--max-casos 40] [--gerador cascata|assinatura]
+  reexecutar CHAVE ...|proximo|pendentes [--max-casos 40] [--gerador cascata|assinatura]
                                                     lições candidatas × campeão reexecutado com o MESMO gerador, na
                                                     VALIDAÇÃO, e veredito do portão (exige JFN_AUTOAPRIMORAMENTO=1)
   status                                            versões, campeão, kill, último ciclo
@@ -42,8 +42,9 @@ def _gerador_assinatura():
     return gerar
 
 
-def _proximo_candidato() -> list[str]:
-    """O candidato reexecutado há mais tempo (ou nunca) — `reexecutar proximo` julga um por noite."""
+def _proximo_candidato(todos: bool = False) -> list[str]:
+    """Candidatos do reexecutado há mais tempo (ou nunca) ao mais recente — `proximo` julga um; `pendentes` (29/11/2026,
+    dono: «não precisa parar nada em candidato, o sistema produz tudo automaticamente») julga todos na rodada."""
     con = registro.abrir()
     try:
         cands = [c for (c,) in con.execute("SELECT chave FROM versao WHERE status='candidato' ORDER BY n")]
@@ -51,7 +52,8 @@ def _proximo_candidato() -> list[str]:
         con.close()
     pasta = config.dados() / "reexecucao"
     idade = {c: (pasta / f"{c}.json").stat().st_mtime if (pasta / f"{c}.json").exists() else 0.0 for c in cands}
-    return sorted(cands, key=lambda c: idade[c])[:1]
+    ordem = sorted(cands, key=lambda c: idade[c])
+    return ordem if todos else ordem[:1]
 
 
 def main(argv=None) -> int:
@@ -97,8 +99,8 @@ def main(argv=None) -> int:
             from compliance_agent.direcionamento_cerebro import gerar_sync
             gerar, nome = gerar_sync, "cascata grátis (direcionamento_cerebro.gerar_sync)"
         chaves = a.chaves
-        if chaves == ["proximo"]:          # rodízio noturno: UM candidato por rodada, o reexecutado há mais tempo
-            chaves = _proximo_candidato()
+        if chaves in (["proximo"], ["pendentes"]):   # rodízio: um (proximo) ou todos (pendentes), o mais antigo antes
+            chaves = _proximo_candidato(todos=chaves == ["pendentes"])
             if not chaves:
                 print("nenhum candidato para reexecutar")
                 return 0

@@ -19,6 +19,10 @@ ORCAMENTO = {"max_candidatos_ciclo": 3, "max_chamadas_llm_ciclo": 0, "max_casos_
 # Portão determinístico (portao.py). Mudar estes números é decisão do dono, registrada no documento.
 PORTAO = {"min_casos": 30, "min_altos_verdadeiros": 3, "melhora_minima": 0.05, "regressao_maxima": 0.0,
           "p_mcnemar": 0.05, "min_metades_estaveis": 2}
+# 29/11/2026, dono: «lição que passa no portão entra sozinha no prompt das IAs grátis». Nada gravava laudo_sombra
+# (a promoção humana nunca foi possível: 0 lições na produção). Voltar ao ato humano: JFN_AUTOAPRIMORAMENTO_PROMOCAO_HUMANA=1
+PROMOCAO_AUTOMATICA = os.environ.get("JFN_AUTOAPRIMORAMENTO_PROMOCAO_HUMANA", "").strip() != "1"
+QUEM_AUTOMATICO = "automatico:portao (dono 29/11/2026)"
 SOMBRA_MIN_LAUDOS = 50      # laudos em sombra antes de o desafiante poder virar campeão
 ALFA_FP = 0.10              # taxa de falso alto tolerada numa faixa "certificada" (limite superior de Jeffreys a 95%)
 

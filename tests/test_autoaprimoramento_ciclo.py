@@ -86,7 +86,8 @@ def test_registro_versao_imutavel_e_transicoes(auto):
         "candidato", "reprovado"]
 
 
-def test_promocao_e_humana_exige_sombra_e_tem_rollback(auto):
+def test_promocao_e_humana_exige_sombra_e_tem_rollback(auto, monkeypatch):
+    monkeypatch.setattr(config, "PROMOCAO_AUTOMATICA", False)                    # modo humano (variável de volta)
     base = registro.campeao(auto)["chave"]
     ch = registro.registrar(auto, {"licoes": ["retencao_tributaria"]}, "t")
     assert registro.julgado(auto, ch, portao.julgar(_casos(60, 30))) == "sombra"
@@ -105,6 +106,7 @@ def test_promocao_e_humana_exige_sombra_e_tem_rollback(auto):
 
 
 def test_kill_devolve_a_producao_a_rubrica_de_partida(auto, monkeypatch):
+    monkeypatch.setattr(config, "PROMOCAO_AUTOMATICA", False)
     ch = registro.registrar(auto, {"licoes": ["ocr_digito"]}, "t")
     registro.julgado(auto, ch, portao.julgar(_casos(60, 30)))
     auto.executemany("INSERT INTO laudo_sombra(chave,numero_sei,em) VALUES(?,?,'x')", [(ch, f"S{i}") for i in range(50)])
@@ -226,6 +228,7 @@ def _gerador(licao_derruba=True, licao_perde_real=False, falha_desafiante=False,
 
 def test_reexecutar_candidato_registrado_controle_positivo_vai_a_sombra(auto, tmp_path, monkeypatch):
     db = _validacao_sintetica(tmp_path, monkeypatch)
+    monkeypatch.setattr(config, "PROMOCAO_AUTOMATICA", False)
     ch = registro.registrar(auto, {"licoes": ["retencao_tributaria"]}, "t")
     with pytest.raises(SystemExit):
         orquestrador.reexecutar([ch], _gerador(), compliance_db=db)                 # sem a chave não muda o registro
@@ -476,3 +479,37 @@ def test_pesquisa_soma_o_suporte_do_opus_sem_o_conjunto_de_teste(auto, monkeypat
     props = agentes.propor(auto, fraq)                                               # 0 na fonte + 3 do Opus = suporte
     assert ("licoes", "ob_existe_no_siafe") in [(p["como"], p["armadilha"]) for p in props]
     assert all(p["revisao"]["aprovada"] for p in props)
+
+
+
+def test_aprovado_no_portao_vira_campeao_sozinho_e_tem_rollback(auto):
+    """29/11/2026, dono: lição que passa no portão entra sozinha no prompt das IAs grátis (nada gravava
+    laudo_sombra: a promoção humana nunca aconteceu e a produção recebia 0 lições)."""
+    base = registro.campeao(auto)["chave"]
+    ch = registro.registrar(auto, {"licoes": ["retencao_tributaria"]}, "t")
+    assert registro.julgado(auto, ch, portao.julgar(_casos(60, 30))) == "campeao"
+    assert registro.campeao(auto)["chave"] == ch and "IRRF" in L._regras_calibracao().splitlines()[0]
+    quem = [e[0] for e in auto.execute("SELECT quem FROM evento_registro WHERE chave=? AND para='campeao'", (ch,))]
+    assert quem == [config.QUEM_AUTOMATICO]
+    reprovada = registro.registrar(auto, {"licoes": ["ocr_digito"]}, "t")
+    assert registro.julgado(auto, reprovada, portao.julgar(_casos(60, 0))) == "reprovado"   # reprovado não promove
+    with pytest.raises(PermissionError):
+        registro.promover(auto, reprovada, config.QUEM_AUTOMATICO, automatico=True)
+    assert registro.rollback(auto, "dono", "piorou") == base
+
+
+def test_promocao_automatica_respeita_o_kill(auto):
+    monitor.matar("teste")
+    ch = registro.registrar(auto, {"licoes": ["retencao_tributaria"]}, "t")
+    base = registro.campeao(auto)["chave"]
+    assert registro.julgado(auto, ch, portao.julgar(_casos(60, 30))) != "campeao"
+    assert registro.campeao(auto)["chave"] == base
+
+
+
+def test_duas_aprovadas_na_rodada_nao_apagam_a_primeira(auto):
+    a = registro.registrar(auto, {"licoes": ["retencao_tributaria"]}, "t")
+    b = registro.registrar(auto, {"licoes": ["ocr_digito"]}, "t")                   # ambas sobre o campeão antigo
+    assert registro.julgado(auto, a, portao.julgar(_casos(60, 30))) == "campeao"
+    assert registro.julgado(auto, b, portao.julgar(_casos(60, 30))) == "campeao"
+    assert set(registro.campeao(auto)["conteudo"]["licoes"]) == {"retencao_tributaria", "ocr_digito"}

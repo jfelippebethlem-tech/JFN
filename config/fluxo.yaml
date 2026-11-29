@@ -1468,10 +1468,11 @@ rotinas:
         para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
   autoaprimoramento_reexecutar:
     estagio: E13
-    descricao: 'Autoaprimoramento: reexecutar próximo (cascata grátis)'
+    descricao: 'Autoaprimoramento: reexecutar todas as candidatas pendentes (cascata grátis)'
     # 29/11/2026: era `assinatura` — o ritmo da cota barrava toda noite (0 casos julgados desde 19/11; 6 lições
     # candidatas nunca testadas). As lições vão ao prompt da CASCATA: testar nela é o alvo certo e não gasta cota.
-    comando: ['{py}', -m, compliance_agent.autoaprimoramento, reexecutar, proximo, --max-casos, '40', --gerador, cascata]
+    # 29/11/2026, dono: nada fica parado em candidato — todas por rodada; aprovada no portão vira campeã sozinha
+    comando: ['{py}', -m, compliance_agent.autoaprimoramento, reexecutar, pendentes, --max-casos, '40', --gerador, cascata]
     timeout_s: 10800
     trava: data/locks/autoaprimoramento_reexec.lock
     env: {JFN_AUTOAPRIMORAMENTO: '1', JFN_CLAUDE_MAX_AUTOAPRIMORAMENTO: '120'}
