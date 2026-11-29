@@ -24,6 +24,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tests.superficie import PAINEL_V2_ROTAS
+
 _RAIZ = Path(__file__).resolve().parent.parent
 _STATIC = _RAIZ / "static"
 
@@ -54,14 +56,7 @@ _SEM_UI_POR_DESENHO = {
     "/static/login",   # 2026-11-09: mídia da tela de login (mount do 33821cd9, entrou no golden em 1676e85b)
 }
 
-# Rotas cujo ponto de entrada é o PAINEL v2 (bundle do ~/jfn-site, outro repositório — esta catraca não o lê).
-# Nominais, uma a uma, com o arquivo consumidor; não é padrão que engole rota nova.
-_PAINEL_V2 = {
-    "/api/pericia/integrais",   # 29/11: ~/jfn-site src/painel/vistas/pericias.js (Casos › Perícias, lista)
-    "/api/pericia/integral",    # 29/11: idem, ficha da perícia (10 eixos + histórico)
-    "/api/fluxo/esteira",       # 29/11: ~/jfn-site src/painel/vistas/esteira.js (Sistema › Esteira E1–E18)
-}
-
+# Rotas do PAINEL v2 (outro repositório): lista única em `tests/superficie.py` (PAINEL_V2_ROTAS).
 _RE_ROTA = re.compile(r"^\S+\s+(\S+)\s+->")
 
 
@@ -104,7 +99,7 @@ def orfas() -> list[str]:
     front = _texto_do_front()
     fora = []
     for p in sorted(_rotas_declaradas()):
-        if p in _SEM_UI_POR_DESENHO or p in _PAINEL_V2:
+        if p in _SEM_UI_POR_DESENHO or p in PAINEL_V2_ROTAS:
             continue
         if p in front or _base_do_path(p) in front:
             continue

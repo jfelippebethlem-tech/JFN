@@ -68,8 +68,9 @@ def _texto_do_painel() -> str:
 
 def sem_superficie() -> list[str]:
     painel = _texto_do_painel()
+    from tests.superficie import PAINEL_V2_ROTAS     # consumidas pelo painel v2 (outro repositório), lista nominal
     return [r for r in _rotas_api()
-            if not _usada(r, painel) and not _CONTROLE.match(r)]
+            if not _usada(r, painel) and not _CONTROLE.match(r) and r not in PAINEL_V2_ROTAS]
 
 
 def test_o_numero_de_rotas_sem_superficie_nao_sobe():

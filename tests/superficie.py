@@ -25,6 +25,15 @@ from __future__ import annotations
 from pathlib import Path
 
 _RAIZ = Path(__file__).resolve().parents[1]
+
+# Rotas cujo ponto de entrada é o PAINEL v2 — bundle do ~/jfn-site, OUTRO repositório, que estas catracas não leem.
+# Fonte ÚNICA para as duas (órfãs e sem-superfície): nominal, uma a uma, com o arquivo consumidor — não é padrão
+# que engole rota nova. Rota sai daqui quando o painel antigo também a usar ou quando o consumidor for removido.
+PAINEL_V2_ROTAS = {
+    "/api/pericia/integrais": "jfn-site src/painel/vistas/pericias.js (Casos › Perícias, lista)",
+    "/api/pericia/integral": "jfn-site src/painel/vistas/pericias.js (ficha da perícia: 10 eixos + histórico)",
+    "/api/fluxo/esteira": "jfn-site src/painel/vistas/esteira.js (Sistema › Esteira E1–E18)",
+}
 _STATIC = _RAIZ / "static"
 
 PAINEL = _STATIC / "jfn-painel.html"
