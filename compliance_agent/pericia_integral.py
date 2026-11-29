@@ -1026,7 +1026,7 @@ def _elegivel(pasta: Path, naturezas: tuple[str, ...] | None) -> tuple[bool, str
     (`leitura_integral.portao`: declarada completa, nada faltando, OCR confirmado, todo documento com texto)."""
     from compliance_agent import leitura_integral as LI
     from compliance_agent.sei import manifesto_norm
-    if not LI.portao(pasta)[0]:
+    if not LI.portao_completo(pasta)[0]:           # restrito no SEI (sem via nossa) não barra: sai declarado
         return False, "?"
     try:
         man = json.loads((pasta / "manifest.json").read_text(encoding="utf-8"))

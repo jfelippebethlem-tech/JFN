@@ -258,6 +258,7 @@ class Acervo:
     fora_da_porta: str | None
     docs: list[dict] = field(default_factory=list)          # formato de `LI._docs` (+ `ocr_confirmado` no estágio)
     pendencias: list[dict] = field(default_factory=list)    # [{doc_id, motivo}] do que barrou a porta
+    inobteniveis: list[dict] = field(default_factory=list)  # [{doc_id, titulo, motivo}] restrito no SEI: não barra
 
 
 def _caminho_gravado(rel: str | None) -> Path | None:
@@ -328,10 +329,18 @@ def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) 
     (`textos_ja_lidos`: saida_sha → linha de `docs_lidos`), o texto que o modelo JÁ leu nesta versão do prompt nem é
     aberto — o documento entra sem `texto`, com o sha e o tamanho gravados e `reuso` = de onde vêm os fatos."""
     from compliance_agent.aplicacao.estagios import texto as T
-    docs = con_cap.execute("SELECT doc_id, posicao, titulo FROM documentos WHERE processo = %s ORDER BY posicao, "
-                           "doc_id", (processo,)).fetchall()
-    if not docs:
+    todos = con_cap.execute("SELECT doc_id, posicao, titulo, restrito FROM documentos WHERE processo = %s ORDER BY "
+                            "posicao, doc_id", (processo,)).fetchall()
+    if not todos:
         return None
+    # 29/11/2026, dono: «completo = todas as nossas capacidades de conseguir os documentos esgotadas; doc restrito pelo
+    # SEI que não conseguimos pegar ainda é completo». `restrito` só nasce na pesquisa PÚBLICA (sem link e sem CRC —
+    # medido: 498 de 498): não barra; vai declarado ao laudo como INDISPONÍVEL (nunca lido como ausência).
+    inob = [{"doc_id": d, "titulo": t, "motivo": "restrito no SEI: pesquisa pública e conferência de autenticidade sem "
+             "acesso — INDISPONÍVEL, não ausência"} for d, _p, t, r in todos if r]
+    docs = [(d, p, t) for d, p, t, r in todos if not r]
+    if not docs:
+        return Acervo(FONTE_ESTAGIO, "sem documento obtenível: todos restritos no SEI", inobteniveis=inob)
     e3 = con_cap.execute("SELECT detalhe->'omitidos' FROM aquisicao WHERE fonte = 'sei:e3' AND detalhe->>'processo' "
                          "= %s ORDER BY concluida_em DESC NULLS LAST, criada_em DESC LIMIT 1", (processo,)).fetchone()
     if e3 is None:
@@ -370,11 +379,11 @@ def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) 
             pend.append({"doc_id": doc_id, "motivo": "texto inválido no E4 (pede recaptura)"})
         alvos.append((doc_id, pos, titulo, e4, e5, ocr, conf))
     if any(m["motivo"].startswith(("omitido", "sem versão binária")) for m in pend):
-        return Acervo(FONTE_ESTAGIO, "documentos faltando na captura", pendencias=pend)
+        return Acervo(FONTE_ESTAGIO, "documentos faltando na captura", pendencias=pend, inobteniveis=inob)
     if any(m["motivo"].startswith("OCR") for m in pend):
-        return Acervo(FONTE_ESTAGIO, "documento de OCR ainda não confirmado", pendencias=pend)
+        return Acervo(FONTE_ESTAGIO, "documento de OCR ainda não confirmado", pendencias=pend, inobteniveis=inob)
     if pend:
-        return Acervo(FONTE_ESTAGIO, "documento sem texto", pendencias=pend)
+        return Acervo(FONTE_ESTAGIO, "documento sem texto", pendencias=pend, inobteniveis=inob)
     out, quebra, memoria = [], [], {}
     for doc_id, pos, titulo, e4, e5, ocr, conf in alvos:
         tr = e5 if e5 is not None else e4
@@ -401,10 +410,10 @@ def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) 
             continue
         out.append({**base, "texto": texto, "sha": _sha(texto), "cabeca": cabeca, "corte": corte})
     if quebra:
-        return Acervo(FONTE_ESTAGIO, "texto do estágio não confere com o PG", out, quebra)
+        return Acervo(FONTE_ESTAGIO, "texto do estágio não confere com o PG", out, quebra, inobteniveis=inob)
     if pend:
-        return Acervo(FONTE_ESTAGIO, "documento sem texto", out, pend)
-    return Acervo(FONTE_ESTAGIO, None, out)
+        return Acervo(FONTE_ESTAGIO, "documento sem texto", out, pend, inobteniveis=inob)
+    return Acervo(FONTE_ESTAGIO, None, out, inobteniveis=inob)
 
 
 def acervo(processo: str, con_cap=None, textos_lidos: dict | None = None) -> Acervo:
@@ -437,7 +446,7 @@ def preparar(processo: str, ja_lidos: set[str], tabelas_lidas: set[str], *, alvo
     if p.fora_da_porta:
         p.texto_sha = _sha(f"{FORA_DA_PORTA}:{p.fora_da_porta}")
         p.chave = chave_processo(processo, p.texto_sha, prompt_version, modelo)
-        p.pecas_nao_lidas = ac.pendencias or [{"doc_id": "*", "motivo": p.fora_da_porta}]
+        p.pecas_nao_lidas = (ac.pendencias + ac.inobteniveis) or [{"doc_id": "*", "motivo": p.fora_da_porta}]
         p.cobertura = {"chars_existentes": None, "chars_enviados": 0, "fracao": 0.0, "leitura": FORA_DA_PORTA}
         return p
     lidos = ac.docs                              # O8.5: lidos UMA vez; o fatiador recebe a mesma lista
@@ -457,7 +466,7 @@ def preparar(processo: str, ja_lidos: set[str], tabelas_lidas: set[str], *, alvo
         p.fatias.append(Fatia(idx=f["id"], texto=texto, mapa=mapa, chave=chave_fatia(processo, texto, prompt_version,
                                                                                      modelo),
                               docs=docs, shas=[(d["sha"], d["doc_id"]) for d in docs.values()]))
-    p.pecas_nao_lidas = espera
+    p.pecas_nao_lidas = espera + ac.inobteniveis     # restrito no SEI: declarado ao laudo, não barra
     p.cobertura = {k: cob[k] for k in ("chars_existentes", "chars_enviados", "fracao", "leitura")}
     # leitura única por texto: o documento que não foi às fatias por ter o MESMO texto já lido (neste processo ou
     # antes, nesta versão do prompt) recebe os fatos ancorados daquela leitura — citação, página e offset valem

@@ -70,8 +70,72 @@ def portao_do_processo(numero: str) -> tuple[bool, str, str | None]:
         gerado = json.loads((pasta / "manifest.json").read_text(encoding="utf-8")).get("gerado_em")
     except (OSError, ValueError):
         return False, "sem acervo capturado", None
+    return (*portao_completo(pasta), gerado)
+
+
+def portao_completo(pasta: Path) -> tuple[bool, str]:
+    """`portao` + a definição do dono (29/11/2026): completo = esgotadas TODAS as nossas vias de obter os documentos;
+    peça que o SEI restringe (pesquisa pública sem link nem CRC) não deixa o processo incompleto — sai declarada."""
     ok, motivo = portao(pasta)
-    return ok, motivo, gerado
+    if not ok and motivo in ("documentos faltando na captura", "captura não declarada completa"):
+        restr = restritos_no_sei(pasta.name.replace("_", "/"))
+        if restr:
+            ok2, n = _portao_sem_restritos(pasta, restr)
+            if ok2:
+                return True, f"{n} documento(s) restrito(s) no SEI — INDISPONÍVEL"
+    return ok, motivo
+
+
+_RESTRITOS_CACHE: dict | None = None
+
+
+def restritos_no_sei(numero: str) -> set[str]:
+    """Números SEI dos documentos que a pesquisa PÚBLICA mostra sem link nem CRC (`documentos.restrito` no PG da
+    captura — só ela grava a marca: 498 de 498 em 29/11/2026). Carregado uma vez por processo Python; PG fora = vazio
+    (sem marca, a faltante continua barrando: nunca se presume restrição)."""
+    global _RESTRITOS_CACHE
+    from compliance_agent.dominio.processo_id import analisar
+    from compliance_agent.sei.manifesto_norm import numero_sei_do_titulo
+    if _RESTRITOS_CACHE is None:
+        _RESTRITOS_CACHE = {}
+        try:
+            from compliance_agent.aplicacao.estagios import fatos as E8
+            cap = E8._conectar_captura({})
+            try:
+                for proc, titulo in cap.execute("SELECT processo, titulo FROM documentos WHERE restrito"):
+                    pid, ns = analisar(proc), numero_sei_do_titulo(titulo)
+                    if pid and ns:
+                        _RESTRITOS_CACHE.setdefault(pid.curta, set()).add(ns)
+            finally:
+                cap.close()
+        except Exception as e:                       # noqa: BLE001 — PG fora: sem marca, nada é presumido restrito
+            print(f"leitura_integral: restritos do PG indisponíveis ({type(e).__name__})", file=sys.stderr)
+    pid = analisar(str(numero or "").removeprefix("sei:"))
+    return set(_RESTRITOS_CACHE.get(pid.curta, ())) if pid else set()
+
+
+def _portao_sem_restritos(pasta: Path, restritos: set[str]) -> tuple[bool, int]:
+    """O `portao` com as peças restritas no SEI fora da conta: todo o resto da árvore tem de ter vindo (régua única
+    `manifesto_norm.conferir_documentos`), com OCR confirmado e texto. Devolve (ok, nº de restritas ignoradas)."""
+    from compliance_agent.sei.manifesto_norm import conferir_documentos, numero_sei_do_titulo
+    try:
+        man = json.loads((pasta / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False, 0
+    if man.get("captura_vazia"):
+        return False, 0
+    conf = conferir_documentos(pasta, man)
+    restam = [f for f in conf["docs_faltantes"] if f.get("numero_sei") not in restritos]
+    ignorados = len(conf["docs_faltantes"]) - len(restam)
+    if not conf["medido"] or restam or conf["faltam_sem_identificacao"] or not ignorados:
+        return False, 0
+    docs = [d for d in man.get("docs") or [] if isinstance(d, dict)
+            and numero_sei_do_titulo(d.get("titulo")) not in restritos]
+    if any(_eh_ocr(d) and (pasta.name, str(d.get("i"))) not in _ocr_confirmados() for d in docs):
+        return False, 0
+    if any(not d.get("texto") for d in docs):
+        return False, 0
+    return True, ignorados
 
 
 def portao(pasta: Path) -> tuple[bool, str]:

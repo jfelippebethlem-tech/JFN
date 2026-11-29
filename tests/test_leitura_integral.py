@@ -222,3 +222,31 @@ def test_portao_do_processo_por_numero_com_data_da_captura(tmp_path, monkeypatch
     (p / "manifest.json").write_text(_j.dumps(man), encoding="utf-8")
     assert LI.portao_do_processo("SEI-020001/000001/2025")[:2] == (False, "documentos faltando na captura")
     assert LI.portao_do_processo("SEI-020009/000001/2025")[:2] == (False, "sem acervo capturado")
+
+
+def test_portao_ignora_so_a_faltante_que_o_sei_restringe(tmp_path, monkeypatch):
+    """29/11/2026, dono: doc restrito pelo SEI que não conseguimos pegar não deixa o processo incompleto. No manifesto
+    legado a peça restrita é `nao_capturado`; a marca vem do PG da captura (pesquisa pública sem link nem CRC)."""
+    import json as _j
+    from compliance_agent import evidencias as EV
+    from compliance_agent import leitura_integral as LI
+    monkeypatch.setattr(EV, "ARQUIVO", tmp_path)
+    p = tmp_path / "020001_000002_2025"
+    (p / "texto").mkdir(parents=True)
+    (p / "texto" / "0.txt").write_text("conteúdo do contrato assinado " * 5, encoding="utf-8")
+    man = {"gerado_em": "2026-11-20T10:00:00+00:00", "captura_completa": False, "total_arvore": 2,
+           "docs": [{"i": "0", "titulo": "Contrato (11111111)", "texto": "texto/0.txt"},
+                    {"i": "1", "titulo": "Parecer jurídico (22222222)", "texto": "", "nao_capturado": True}],
+           "docs_faltantes": [{"i": "1", "numero_sei": "22222222", "motivo": "nao_capturado"}]}
+    (p / "manifest.json").write_text(_j.dumps(man), encoding="utf-8")
+    monkeypatch.setattr(LI, "restritos_no_sei", lambda numero: set())
+    assert LI.portao_do_processo("SEI-020001/000002/2025")[0] is False        # sem marca: falha nossa, barra
+    monkeypatch.setattr(LI, "restritos_no_sei", lambda numero: {"22222222"})
+    ok, motivo, _ = LI.portao_do_processo("SEI-020001/000002/2025")
+    assert ok and motivo == "1 documento(s) restrito(s) no SEI — INDISPONÍVEL"
+    # controle negativo: além da restrita, falta OUTRA peça sem marca → barra
+    man["docs"].append({"i": "2", "titulo": "Nota fiscal (33333333)", "texto": "", "nao_capturado": True})
+    man["docs_faltantes"].append({"i": "2", "numero_sei": "33333333", "motivo": "nao_capturado"})
+    man["total_arvore"] = 3
+    (p / "manifest.json").write_text(_j.dumps(man), encoding="utf-8")
+    assert LI.portao_do_processo("SEI-020001/000002/2025")[0] is False

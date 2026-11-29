@@ -307,3 +307,21 @@ def test_mesmo_texto_lido_1x_e_fatos_reaproveitados_por_documento(cap, fat, sem_
         c = F.conferir(fat, r, con_cap=cap)                       # a conferência relê o texto de cada documento
         assert F._efeito_ok(r, c) and not c["divergentes"]
     assert F.ler_processo(fat, p2, falso, con_cap=cap)["ja_lido"] and len(falso.chamadas) == 2
+
+
+@precisa_pg
+def test_documento_restrito_no_sei_nao_barra_e_vai_declarado(cap, sem_legado):
+    """29/11/2026, dono: «processo completo = todas as nossas capacidades de conseguir os documentos esgotadas; doc
+    restrito pelo SEI que não conseguimos pegar ainda é completo». `restrito` no PG só nasce da pesquisa pública
+    (sem link nem CRC — medido: 498 de 498). Não barra a porta; vai a `inobteniveis` (o laudo declara INDISPONÍVEL)."""
+    _semear(cap, sem_legado / "texto", _dois())
+    cap.execute("INSERT INTO documentos(processo, doc_id, posicao, titulo, tipo, fase, visto_em, restrito) VALUES "
+                "(%s,'sei:333',9,'Parecer jurídico (333)','','','2026-11-25 10:00:00', true)", (PROC,))
+    a = F.acervo(PROC, cap)
+    assert a.fora_da_porta is None and [x["doc_id"] for x in a.inobteniveis] == ["sei:333"]
+    assert "restrito no SEI" in a.inobteniveis[0]["motivo"]
+    p = F.preparar(PROC, set(), set(), con_cap=cap)
+    assert p.fora_da_porta is None and any(x["doc_id"] == "sei:333" for x in p.pecas_nao_lidas)
+    # controle negativo: o MESMO documento sem a marca de restrito (falha nossa de captura) barra
+    cap.execute("UPDATE documentos SET restrito = NULL WHERE doc_id = 'sei:333'")
+    assert F.acervo(PROC, cap).fora_da_porta == "documentos faltando na captura"

@@ -419,7 +419,7 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
     p.fora_da_porta, p.fonte_texto = ac.fora_da_porta, ac.fonte
     if p.fora_da_porta:
         p.chave = chave_laudo(processo, [_sha(f"fora_da_porta:{p.fora_da_porta}")], p.fatos_sha, eixos)
-        p.pecas_nao_lidas = ac.pendencias or [{"doc_id": "*", "motivo": p.fora_da_porta}]
+        p.pecas_nao_lidas = (ac.pendencias + ac.inobteniveis) or [{"doc_id": "*", "motivo": p.fora_da_porta}]
         p.cobertura = {"chars_existentes": None, "chars_enviados": 0, "fracao": 0.0, "leitura": "fora_da_porta",
                        "fatias": 0}
         return p
@@ -435,7 +435,8 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
     p.meta = {d["sha"]: (d["texto_sha"], d["cabeca"], d["corte"], len(d["texto"])) for d in lidos if "cabeca" in d}
     reusados = {r["doc_id"] for r in p.reusos}
     p.pecas_nao_lidas = ([{"doc_id": x, "motivo": "OCR ainda não confirmado"} for x in cob["docs_ocr_pendente"]]
-                         + [{"doc_id": x, "motivo": "tabela aguardando o leitor por código"} for x in cob["docs_tabela"]])
+                         + [{"doc_id": x, "motivo": "tabela aguardando o leitor por código"} for x in cob["docs_tabela"]]
+                         + ac.inobteniveis)             # restrito no SEI: declarado ao laudo, não barra
     for f in brutas:
         mapa: dict = {}
         docs = []
