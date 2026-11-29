@@ -130,3 +130,21 @@ def test_leitor_de_visao_nao_manda_o_numero_esperado(monkeypatch):
                         lambda img, prompt, **k: pedidos.append(prompt) or {"ok": True, "texto": "1.234,56"})
     assert R.LeitorVisao().ler_imagem(np.zeros((20, 60, 3), dtype="uint8")) == "1.234,56"
     assert "1.234" not in pedidos[0] and "1234" not in pedidos[0]
+
+
+def test_gpu_que_cai_no_meio_vira_sem_leitor_e_segue_para_a_visao(tmp_path):
+    """29/11/2026: o servidor do Surya fora derrubava o job (SpawnError). Agora é passo declarado e a visão segue."""
+    class GPUFora(LeitorFalso):
+        def ler_imagem(self, img):
+            raise R.LeitorIndisponivel("GPU: SpawnError: not reachable")
+    pdf = _pdf_repetido(tmp_path / "e.pdf", [230])
+    leitores = {"tesseract": LeitorFalso("tesseract", "R$ 1.284,56"), "gpu": GPUFora("gpu", ""),
+                "visao": LeitorFalso("visao", "R$ 1.234,56")}
+    r = R.conferir(pdf, _e5(motor="ppocrv6@3.4 (CPU)"), NUM[:1], leitores)
+    assert [(x["estado"], x.get("passo", 1)) for x in r] == [("nao_confere", 1), ("sem_leitor", 3), ("confere", 4)]
+    assert "SpawnError" in r[1]["motivo"]
+
+
+def test_gpu_no_ar_sem_servidor_responde_falso(monkeypatch):
+    monkeypatch.setenv("SURYA_INFERENCE_URL", "http://127.0.0.1:9/v1")
+    assert R.gpu_no_ar(timeout=0.5) is False

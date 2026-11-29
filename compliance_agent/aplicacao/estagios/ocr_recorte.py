@@ -151,8 +151,12 @@ def conferir(pdf: Path, e5: dict, numeros: list[dict], leitores: dict[str, Leito
             if r["estado"] == "confere" or not fam3:
                 continue
             leitor3 = leitores.get(fam3)
-            r3 = (_ler(leitor3, base | {"passo": 3}, bbs) if leitor3 is not None
-                  else base | {"estado": "sem_leitor", "familia_pedida": fam3, "passo": 3})
+            r3 = base | {"estado": "sem_leitor", "familia_pedida": fam3, "passo": 3}
+            if leitor3 is not None:
+                try:
+                    r3 = _ler(leitor3, base | {"passo": 3}, bbs)
+                except LeitorIndisponivel as e:
+                    r3 |= {"motivo": str(e)}
             out.append(r3)
             # 4º passo (só se nenhum OCR confirmou): IA grátis com visão sobre o MESMO recorte (`LeitorVisao`)
             if r3["estado"] != "confere" and leitores.get(FAMILIA_VISAO) is not None:
@@ -198,6 +202,25 @@ class LeitorTesseract:
         return pytesseract.image_to_string(img, lang="por", config="--psm 6")
 
 
+def gpu_no_ar(timeout: float = 3.0) -> bool:
+    """O servidor do Surya (vLLM) responde neste nó? 29/11/2026: o pacote instalado sem o servidor no ar derrubava o
+    job do E6 (`SpawnError … not reachable at /health`). Sem servidor, a 3ª leitura fica `sem_leitor` (vai à visão)."""
+    import urllib.request
+    url = (os.environ.get("SURYA_INFERENCE_URL") or "").rstrip("/")
+    if not url:
+        return True                                  # sem servidor declarado: o worker do it-campo sobe o próprio
+    base = url[:-3] if url.endswith("/v1") else url
+    try:
+        with urllib.request.urlopen(f"{base}/health", timeout=timeout) as r:
+            return r.status == 200
+    except (OSError, ValueError):
+        return False
+
+
+class LeitorIndisponivel(RuntimeError):
+    """O motor caiu no meio da leitura: o passo vira `sem_leitor` (declarado), nunca derruba o job."""
+
+
 FAMILIA_VISAO = "visao"
 _PROMPT_VISAO = ("Transcreva EXATAMENTE os caracteres desta imagem recortada de um documento (números, pontuação e "
                  "palavras), sem corrigir, completar nem comentar. Se um caractere estiver ilegível, escreva ?. "
@@ -216,7 +239,10 @@ class LeitorGPU:
 
     def ler_imagem(self, img) -> str:
         import numpy as np
-        return self._ex.ler_img(np.ascontiguousarray(img)).texto
+        try:
+            return self._ex.ler_img(np.ascontiguousarray(img)).texto
+        except (OSError, RuntimeError, ImportError) as e:   # SpawnError do surya é RuntimeError
+            raise LeitorIndisponivel(f"GPU: {type(e).__name__}: {str(e)[:160]}") from e
 
 
 class LeitorVisao:
@@ -249,7 +275,7 @@ def leitores_do_no() -> dict[str, Leitor]:
         from compliance_agent.sei import ocr_docs
         if ocr_docs._tesseract_ok():
             out["tesseract"] = LeitorTesseract()
-    if find_spec("surya") is not None and os.environ.get("JFN_RECORTE_GPU", "1") != "0":   # só o it-campo tem
+    if find_spec("surya") is not None and os.environ.get("JFN_RECORTE_GPU", "1") != "0" and gpu_no_ar():
         out["gpu"] = LeitorGPU()
     if os.environ.get("JFN_RECORTE_VISAO", "1") != "0":
         out[FAMILIA_VISAO] = LeitorVisao()
