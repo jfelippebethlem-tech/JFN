@@ -348,6 +348,15 @@ def api_ob_retiradas():
         return JSONResponse(content={"ok": False, "erro": str(e)}, status_code=500)
 
 
+@router.get("/api/fluxo/esteira")
+def api_fluxo_esteira():
+    """Esteira E1–E18 AO VIVO para o painel v2: a MESMA função do `dados.json` do site (`tools.site_dados.sistema`):
+    jobs feitos em 24 h, quarentena, fila do OCR, saúde do planejador, nós vivos e, por estágio, feitos/fila/
+    quarentena. Sem PG = INDISPONÍVEL (nunca zero). Só leitura."""
+    from tools.site_dados import sistema
+    return JSONResponse(sistema())
+
+
 @router.get("/api/sweeps/status")
 def api_sweeps_status():
     """Status dos SWEEPS (coleta contínua): SEI (lê processos SEI das OBs) + SIAFE 2 (OB Orçamentária).

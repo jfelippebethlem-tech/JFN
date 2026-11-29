@@ -59,6 +59,7 @@ _SEM_UI_POR_DESENHO = {
 _PAINEL_V2 = {
     "/api/pericia/integrais",   # 29/11: ~/jfn-site src/painel/vistas/pericias.js (Casos › Perícias, lista)
     "/api/pericia/integral",    # 29/11: idem, ficha da perícia (10 eixos + histórico)
+    "/api/fluxo/esteira",       # 29/11: ~/jfn-site src/painel/vistas/esteira.js (Sistema › Esteira E1–E18)
 }
 
 _RE_ROTA = re.compile(r"^\S+\s+(\S+)\s+->")
