@@ -967,6 +967,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         ob = ob_paga_siafe(processo, fonte)
         datas_ob = FUNIL.datas_ob_siafe(processo, fonte) if FUNIL.ativo() else None
         obs_valores = FUNIL.valores_ob_siafe(processo, fonte) if FUNIL.ativo() else None
+        ob_por_credor = FUNIL.ob_por_credor_siafe(processo, fonte) if FUNIL.ativo() else None
     finally:
         fonte.close()
     pg = conectar(payload.get("dsn"), payload.get("esquema"))
@@ -980,7 +981,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                     r = FUNIL.periciar_funil(pg, processo, FUNIL.juiz_modelo(FUNIL.MODELO_SONNET, cf),
                                              FUNIL.juiz_modelo(MODELO, cf), fatos=fatos_pg(processo, payload.get("dsn")),
                                              ob_paga=ob, datas_ob=datas_ob, cnpj=payload.get("cnpj"),
-                                             obs_valores=obs_valores,
+                                             obs_valores=obs_valores, ob_por_credor=ob_por_credor,
                                              cerebro=contexto_cerebro(processo), eixos=eixos, con_cap=cap)
                 else:
                     r = periciar(pg, processo, juiz_assinatura(cf), fatos=fatos_pg(processo, payload.get("dsn")),

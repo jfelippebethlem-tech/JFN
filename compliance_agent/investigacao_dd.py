@@ -146,6 +146,10 @@ def _situacao_com_data(cnpj: str, db_path=None) -> tuple[str, dt.date | None]:
         return str(r[0] or ""), None
 
 
+# nome público para quem precisa da mesma régua fora daqui (funil da perícia, R_SITUACAO_NA_DATA) — uma leitura só
+situacao_com_data = _situacao_com_data
+
+
 def _motivo_situacao(cnpj: str) -> str:
     """Código do MOTIVO da situação cadastral no dump da Receita ('02' incorporação, '15' inexistente de
     fato…). Base ausente → '' (o chamador trata como motivo não apurado)."""

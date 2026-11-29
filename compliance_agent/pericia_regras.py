@@ -26,7 +26,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date
 
 VERIFICADO, PENDENTE, INDISPONIVEL = "VERIFICADO", "PENDENTE", "INDISPONIVEL"
-VERSAO = "pr-2"   # pr-2 (29/11): datas com ano de 2 dígitos + R_EMPENHO_PREVIO (O2)
+VERSAO = "pr-3"   # pr-2 (29/11): datas aa + R_EMPENHO_PREVIO (O2); pr-3: R_SITUACAO_NA_DATA (F4)
 
 # ── fontes normativas (texto literal; cópias com md5 em ~/vault/fontes/juridicas/, como em dominio/regime.py) ──
 FONTE_L4320_62 = ("Lei 4.320/1964, art. 62: \"O pagamento da despesa só será efetuado quando ordenado após sua "
@@ -426,14 +426,57 @@ def empenho_previo(fatos: list[dict]) -> ResultadoRegra:
                           "reconhecimento de dívida) e qual o efeito é juízo", FONTE_L4320_60, ev)
 
 
+# ══ R_SITUACAO_NA_DATA — fornecedor baixado/inapto e PAGO DEPOIS disso (ponto F4; funil §7.3, 29/11/2026) ═══════════
+# A régua da casa (memória situacao-cadastral-vigencia-na-data, 04/08/2026): o teste é a situação NA DATA DO ATO, não
+# o retrato de hoje — 78,7% dos CNPJs hoje irregulares tiveram TODO o pagamento antes da irregularidade. A situação e
+# a data vêm da base primária da Receita (`investigacao_dd.situacao_com_data`), injetadas pelo funil.
+FONTE_SITUACAO = ("Lei 14.133/2021, arts. 62 e 68 (regularidade fiscal/jurídica na contratação e na execução); "
+                  "Receita Federal, situação cadastral e data da situação (dump oficial `receita_estab.db`)")
+
+
+def _ativa(s: str) -> bool:
+    s = str(s or "").strip().upper()
+    return s in ("02", "2") or s.startswith("ATIV")
+
+
+def situacao_na_data(situacao: tuple[str, date | None] | None, datas_ob: list[str] | None) -> ResultadoRegra:
+    nome, pontos = "R_SITUACAO_NA_DATA", ("F4",)
+    sit, quando = situacao or ("", None)
+    if not sit:
+        return ResultadoRegra(nome, pontos, INDISPONIVEL, None, False,
+                              "situação cadastral do fornecedor INDISPONÍVEL (sem CNPJ ou fora da base da Receita)", FONTE_SITUACAO)
+    if _ativa(sit):
+        return ResultadoRegra(nome, pontos, VERIFICADO, False, False, "fornecedor ATIVO na Receita", FONTE_SITUACAO)
+    if quando is None:
+        return ResultadoRegra(nome, pontos, PENDENTE, None, False,
+                              f"situação {sit} sem data na Receita: não se apura se o pagamento foi antes ou depois",
+                              FONTE_SITUACAO)
+    obs = sorted(d for d in (data_de(x) for x in (datas_ob or [])) if d)
+    if not obs:
+        return ResultadoRegra(nome, pontos, PENDENTE, None, False,
+                              f"situação {sit} desde {quando.isoformat()}, mas nenhuma OB paga A ESSE CNPJ no processo",
+                              FONTE_SITUACAO)
+    depois = [d for d in obs if d > quando]
+    if not depois:
+        return ResultadoRegra(nome, pontos, VERIFICADO, False, False,
+                              f"situação {sit} desde {quando.isoformat()}, posterior a TODA OB do processo (última "
+                              f"{obs[-1].isoformat()}): irregularidade posterior ao pagamento não é sinal", FONTE_SITUACAO)
+    return ResultadoRegra(nome, pontos, VERIFICADO, True, True,
+                          f"{len(depois)} OB paga(s) DEPOIS de {quando.isoformat()}, quando o fornecedor já estava "
+                          f"{sit} (de {depois[0].isoformat()} a {depois[-1].isoformat()}) — se havia regularização e qual o "
+                          "efeito é juízo", FONTE_SITUACAO)
+
+
 # ══ tudo junto ══════════════════════════════════════════════════════════════════════════════════════════════════
 def avaliar(fatos: list[dict], *, ob_paga: float | None, datas_ob: list[str] | None, cnpj: str | None,
-            sancoes=None, suja=None, obs_valores: list[float] | None = None) -> list[ResultadoRegra]:
+            sancoes=None, suja=None, obs_valores: list[float] | None = None,
+            situacao: tuple[str, date | None] | None = None,
+            datas_situacao: list[str] | None = None) -> list[ResultadoRegra]:
     fatos = [f for f in (fatos or []) if f.get("citacao")]
     r_reg, lei = regime(fatos)
     return [r_reg, dispensa_teto(fatos, lei), ob_acima_do_contrato(fatos, ob_paga), seq_pagamento(fatos, datas_ob),
             documentos(fatos), sancao(cnpj, sancoes=sancoes, suja=suja), dea_indenizacao(fatos),
-            ob_liquida(fatos, obs_valores), empenho_previo(fatos)]
+            ob_liquida(fatos, obs_valores), empenho_previo(fatos), situacao_na_data(situacao, datas_situacao)]
 
 
 # regras que medem EFEITO financeiro/legal: sem elas medidas o código não afirma "sem sinal" (vai ao juízo)

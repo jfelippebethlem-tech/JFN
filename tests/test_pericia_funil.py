@@ -104,3 +104,13 @@ def test_sem_cota_do_sonnet_nao_marca_periciado(tmp_path, monkeypatch):
     with pytest.raises(P.SemCota):
         F.periciar_funil(None, PROC, lambda *a: None, lambda *a: None, fatos=FATOS_BANDEIRA, ob_paga=5_000.0,
                          datas_ob=["01/03/2026"], cnpj=None, gravar=False)
+
+
+def test_situacao_mede_o_credor_e_as_ob_pagas_a_ele():
+    """29/11: o CNPJ citado nos fatos não era o credor das OB → falso positivo. A situação é do credor, com as OB dele."""
+    from compliance_agent.aplicacao.estagios import pericia_funil as F
+    por = {"30570278000165": ["30/12/2025"], "CG0012858": ["24/03/2026"]}
+    assert F._alvo_situacao(None, "41308762000137", por) == ("30570278000165", ["30/12/2025"])   # credor, não o fato
+    assert F._alvo_situacao("41.308.762/0001-37", None, por) == ("41308762000137", None)         # do contrato, sem OB a ele
+    assert F._alvo_situacao(None, "41308762000137", {"CG0012858": ["24/03/2026"]}) == ("41308762000137", None)
+    assert F._alvo_situacao(None, None, None) == (None, None)

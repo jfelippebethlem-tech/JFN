@@ -250,3 +250,16 @@ def test_empenho_previo_ne_original_sem_data_nao_e_compensada_por_fatos_repetido
           F("data", "29/10/26", "Data de emissão e contabilização da nota de empenho", "Emitido/contabilizado em 29/10/26")]
     r = PR.empenho_previo(fs)
     assert r.estado == PR.PENDENTE and r.sinal is None, r.resumo
+
+
+# ── R_SITUACAO_NA_DATA (F4, 29/11): o teste é a situação NA DATA DO ATO, não o retrato de hoje ──
+def test_situacao_na_data_ramos():
+    d = date(2024, 1, 10)
+    assert PR.situacao_na_data(("BAIXADA", d), ["01/03/2024", "15/12/2023"]).sinal is True            # pago depois
+    r = PR.situacao_na_data(("08", d), ["15/12/2023", "05/01/2024"])
+    assert r.sinal is False and r.estado == PR.VERIFICADO and "posterior a TODA OB" in r.resumo         # tudo antes
+    assert PR.situacao_na_data(("02", None), ["01/03/2024"]).sinal is False                           # ativa
+    assert PR.situacao_na_data(("INAPTA", None), ["01/03/2024"]).estado == PR.PENDENTE                # sem data
+    assert PR.situacao_na_data(("BAIXADA", d), None).estado == PR.PENDENTE                           # sem OB
+    assert PR.situacao_na_data(None, ["01/03/2024"]).estado == PR.INDISPONIVEL
+    assert any(x.regra == "R_SITUACAO_NA_DATA" for x in PR.avaliar([], ob_paga=None, datas_ob=None, cnpj=None))
