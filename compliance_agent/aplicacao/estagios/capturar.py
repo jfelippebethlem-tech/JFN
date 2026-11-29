@@ -29,9 +29,11 @@ CLI (teste real mínimo, um processo — navegador real):
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -307,6 +309,50 @@ def capturar(con, nav, processo: str, ctx: Contexto, raiz: Path, lente: list[str
     return ef
 
 
+SUFIXO_PUBLICA = "__publica"
+
+
+def complemento_publico(con, processo: str, ctx: Contexto, raiz: Path, lente: list[str], aid_logada: str | None,
+                        nav_pub=None) -> dict | None:
+    """Dono 29/11/2026: «completo = esgotadas TODAS as nossas vias»; «dá seu jeito de capturar». A via logada (unidade
+    itkava) perde documento que a pesquisa PÚBLICA serve: medido em SEI-150001/004088/2025 — 81 capturados × 174 na
+    pública, 50 que já existiam na captura, todos com link na pública. Depois da logada, a árvore pública é lida e o que
+    tem link/CRC e ainda não tem versão é baixado por ela, numa AQUISIÇÃO PRÓPRIA (pasta `integra_<p>__publica`, id
+    `chave|publica`: a da logada não é sobrescrita nem no espelho). O omitido da logada que a pública não recupera segue
+    declarado omitido (a porta do E8 lê a última aquisição). None = nada a complementar."""
+    nav_pub = nav_pub or A.obter_navegador_publico(A.pares_crc(con, processo))
+    try:
+        lido = A.ler_arvore(nav_pub, processo)
+    except (RuntimeError, OSError, ValueError) as e:      # a pública fora não desfaz a captura logada
+        return {"ok": None, "motivo": f"pesquisa pública indisponível ({type(e).__name__}: {str(e)[:120]})"}
+    docs = lido["docs"]
+    ids = DI.ids_documentos([{"titulo": d.get("t", ""), "i": i} for i, d in enumerate(docs)])
+    tem = A.capturados(con, processo)
+    faltam = [k for k, d in zip(ids, docs) if k not in tem and (d.get("u") or d.get("crc"))]
+    if not faltam:
+        return None
+    inicio = time.strftime("%Y-%m-%d %H:%M:%S%z")
+    tmp = Path(raiz) / "_complemento_publico"
+    saida = nav_pub.capturar(processo, guardados_do_pg(con, processo), tmp)
+    destino = Path(raiz) / f"integra_{PI.pasta(processo)}{SUFIXO_PUBLICA}"
+    if destino.exists():
+        shutil.rmtree(destino)
+    Path(saida).rename(destino)
+    ap = apurar(destino, tem, {str(d["id_documento"]) for d in docs if d.get("restrito") and d.get("id_documento")})
+    if aid_logada:                                      # omitido da logada que a pública não trouxe continua faltando
+        r = con.execute("SELECT detalhe->'omitidos' FROM aquisicao WHERE id = %s", (aid_logada,)).fetchone()
+        novos = {v["doc_id"] for v in ap["versoes"]} | tem
+        ja_omit = {o["doc_id"] for o in ap["omitidos"]}
+        ap["omitidos"] += [o for o in ((r[0] if r else None) or []) if isinstance(o, dict)
+                           and o.get("doc_id") not in novos and o.get("doc_id") not in ja_omit]
+    esp = espelhar(destino, ctx.no)
+    ef = gravar(con, processo, ap, dataclasses.replace(ctx, chave=f"{ctx.chave}|publica"), destino, inicio, lente)
+    ef["faltavam_na_logada"] = len(faltam)
+    if esp:
+        ef["espelho"] = esp
+    return ef
+
+
 def _handler(payload: dict, ctx: Contexto) -> Resultado:
     processo = A.processo_do(payload, ctx)
     raiz = Path(payload.get("raiz") or RAIZ_PADRAO)
@@ -317,10 +363,16 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         nav = (A.obter_navegador_publico(A.pares_crc(con, processo)) if A.via_vigente(con, processo) == VIA_PUBLICA
                else A.obter_navegador())
         ef = capturar(con, nav, processo, ctx, raiz, A._lente(payload))
+        comp = None
+        if A.via_vigente(con, processo) != VIA_PUBLICA and os.environ.get("JFN_E3_COMPLEMENTO_PUBLICO", "1") != "0":
+            comp = complemento_publico(con, processo, ctx, raiz, A._lente(payload), ef.get("aquisicao_id"))
+            if comp is not None:
+                ef["complemento_publico"] = comp
     finally:
         con.close()
     ev = [{"fonte": "capturar", "tipo": "versao_nova", "chave": processo,
-           "detalhe": {"aquisicao_id": ef["aquisicao_id"], "n": len(ef["versoes"])}}] if ef["versoes"] else []
+           "detalhe": {"aquisicao_id": x["aquisicao_id"], "n": len(x["versoes"])}}
+          for x in (ef, comp) if x and x.get("aquisicao_id") and x.get("versoes")]
     return Resultado(efeito=ef, eventos=ev)
 
 
@@ -328,6 +380,10 @@ def _efeito(payload: dict, ctx: Contexto, resultado: Resultado) -> bool:
     con = A.conectar(payload.get("dsn"), payload.get("esquema"))
     try:
         c = conferir(con, resultado.efeito)
+        comp = resultado.efeito.get("complemento_publico") or {}
+        if comp.get("aquisicao_id"):                      # a aquisição da pública confere pelo mesmo contrato
+            comp["conferencia"] = conferir(con, comp)
+            c = {**c, "ok": bool(c["ok"]) and bool(comp["conferencia"]["ok"]), "complemento_publico": comp["conferencia"]}
     finally:
         con.close()
     resultado.efeito["conferencia"] = c

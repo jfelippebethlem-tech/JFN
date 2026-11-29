@@ -80,6 +80,8 @@ def _isola_db(request, tmp_path, monkeypatch):
     # testes que não são dela rodam sem ela. Os da porta ligam com "1" (test_conferencia_captura_completa e cia).
     monkeypatch.setenv("JFN_CONFERENCIA_SO_CAPTURA_COMPLETA", "0")
     monkeypatch.setenv("JFN_PERICIA_SO_CAPTURA_COMPLETA", "0")
+    # 29/11/2026: o complemento do E3 pela pesquisa PÚBLICA abriria a rede; testes o ligam com um navegador falso
+    monkeypatch.setenv("JFN_E3_COMPLEMENTO_PUBLICO", "0")
     if not __import__("os").environ.get("JFN_LLM_TRACE_DB"):
         monkeypatch.setenv("JFN_LLM_TRACE_DB", str(tmp_path / "llm_trace_teste.db"))
     # 22/11/2026: a fila de íntegras grava o tempo por etapa de cada processo — processo de teste não entra na medição.

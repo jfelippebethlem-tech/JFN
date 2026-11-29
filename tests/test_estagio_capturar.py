@@ -198,3 +198,27 @@ def test_espelho_com_arquivos_antigos_la_conta(tmp_path, monkeypatch):
                                                                              "stderr": ""})())
     with pytest.raises(RuntimeError, match="espelho"):
         C.espelhar(out, no="itcampo")                                # falta um arquivo daqui lá: não conta
+
+
+@precisa_pg
+def test_complemento_pela_pesquisa_publica_traz_o_que_a_logada_perdeu(pg, monkeypatch, tmp_path):  # noqa: F811
+    """29/11/2026, dono: «completo = esgotadas todas as nossas vias»; medido: a via logada tinha 81 documentos de
+    SEI-150001/004088/2025 e a pública 174 (50 já existiam na captura). O E3 complementa pela pública numa aquisição
+    PRÓPRIA (pasta e id distintos) e as duas conferem."""
+    con, nome = pg
+    monkeypatch.setenv("JFN_E3_COMPLEMENTO_PUBLICO", "1")
+    logada, publica = SEIFalso(arvore_falsa(5)), SEIFalso(arvore_falsa(7))
+    monkeypatch.setattr(A, "obter_navegador", lambda: logada)
+    monkeypatch.setattr(A, "obter_navegador_publico", lambda pares=None: publica)
+    _e2(logada, nome, 1)
+    r, ok = _e3(nome, 1, tmp_path)
+    comp = r.efeito["complemento_publico"]
+    assert ok and comp["faltavam_na_logada"] == 2 and len(comp["versoes"]) == 2
+    assert comp["aquisicao_id"] != r.efeito["aquisicao_id"] and comp["outdir"].endswith("__publica")
+    assert con.execute("SELECT count(DISTINCT doc_id) FROM versoes WHERE processo = %s AND hash_de = 'binario'",
+                       (PROC,)).fetchone()[0] == 7
+    outdirs = {x for (x,) in con.execute("SELECT detalhe->>'outdir' FROM aquisicao WHERE fonte = 'sei:e3'")}
+    assert len(outdirs) == 2                                            # a logada não foi sobrescrita
+    # nada mais a complementar: a 2ª posse não cria aquisição pública nova
+    r2, ok2 = _e3(nome, 2, tmp_path)
+    assert ok2 and "complemento_publico" not in r2.efeito

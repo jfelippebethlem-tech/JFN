@@ -153,14 +153,13 @@ def test_porta_barra_o_que_o_e6_nao_confirmou(cap, sem_legado, e6, motivo):
 
 
 @precisa_pg
-def test_a_conferir_nao_vai_ao_modelo_mas_nao_trava_o_processo(cap, sem_legado):
-    """27/11/2026: «a_conferir» é a DECISÃO do E6 (número sem confirmação nível A). O documento não é enviado nem vira
-    fato — vai para as peças não lidas com o motivo — e o resto do processo é lido (antes: processo barrado para sempre)."""
+def test_a_conferir_barra_o_processo_ate_o_ocr_ser_conferido(cap, sem_legado):
+    """29/11/2026, dono: «primeiro confere o OCR todo» — «a_conferir» (número sem nível A no E6) barra o processo
+    inteiro; nada vai ao modelo. (27/11 seguia sem a peça e o processo era periciado duas vezes.)"""
     _semear(cap, sem_legado / "texto", _dois(e6="a_conferir"))
     p = F.preparar(PROC, set(), set(), con_cap=cap)
-    assert p.fora_da_porta is None and p.fatias
-    assert all("sei:222" not in f.docs and OCR_P2[:40] not in f.texto for f in p.fatias)   # nada do não confirmado sai
-    assert {"doc_id": "sei:222", "motivo": "OCR ainda não confirmado"} in p.pecas_nao_lidas
+    assert p.fora_da_porta == "documento de OCR ainda não confirmado" and not p.fatias
+    assert any(x["doc_id"] == "sei:222" and "a_conferir" in x["motivo"] for x in p.pecas_nao_lidas)
 
 
 @precisa_pg
