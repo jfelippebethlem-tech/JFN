@@ -1150,6 +1150,13 @@ def aplicar_conferencia(item: str, resposta: str, modelo: str, concorda, con: sq
 
 
 # ── status ────────────────────────────────────────────────────────────────────────────────────────────
+# Rodada VIGENTE de cada processo: a última `_global` ainda válida (0 = proposta da cascata na fila do Opus, 1 = do
+# Opus); 2 = substituída pela conferência do Opus. Uma regra só, usada aqui e pelo painel (`pericia_integral_painel`).
+SQL_RODADA_VIGENTE = ("SELECT p.* FROM pericia_integral p JOIN (SELECT processo, MAX(id) mid FROM pericia_integral "
+                      "WHERE eixo='_global' AND conferido_opus IN (0,1) GROUP BY processo) u ON u.processo=p.processo "
+                      "AND p.rodada=(SELECT rodada FROM pericia_integral WHERE id=u.mid)")
+
+
 def status() -> dict:
     try:
         con = _ro()
@@ -1157,9 +1164,7 @@ def status() -> dict:
         return {"disponivel": False, "motivo": str(e)}
     try:
         try:
-            ult = ("SELECT p.* FROM pericia_integral p JOIN (SELECT processo, MAX(id) mid FROM pericia_integral "
-                   "WHERE eixo='_global' AND conferido_opus IN (0,1) GROUP BY processo) u ON u.processo=p.processo "
-                   "AND p.rodada=(SELECT rodada FROM pericia_integral WHERE id=u.mid)")
+            ult = SQL_RODADA_VIGENTE
             proc = con.execute(f"SELECT COUNT(DISTINCT processo), SUM(conferido_opus=0 AND eixo='_global') "
                                f"FROM ({ult})").fetchone()
             por_eixo = {}

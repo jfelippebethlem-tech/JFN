@@ -61,6 +61,22 @@ def api_pericia_contabil():
                        "diária, madrugada")
 
 
+@router.get("/api/pericia/integrais")
+def api_pericia_integrais(limite: int = 5000):
+    """Perícias integrais por processo, na rodada vigente (VERIFICADO = Opus; NÃO JULGADO = proposta na fila)."""
+    from compliance_agent.pericia_integral_painel import listar
+    r = listar(max(1, min(int(limite or 5000), 20000)))
+    return JSONResponse(r, status_code=200 if r.get("ok") else 503)
+
+
+@router.get("/api/pericia/integral")
+def api_pericia_integral(processo: str = ""):
+    """Uma perícia integral: os 10 eixos da rodada vigente (achados com citação literal) + histórico de rodadas."""
+    from compliance_agent.pericia_integral_painel import detalhe
+    r = detalhe(processo[:80])
+    return JSONResponse(r, status_code=200 if r.get("ok") else (400 if "informe" in r.get("erro", "") else 404))
+
+
 @router.get("/api/cge_confronto")
 def api_cge_confronto():
     """Recall do JFN contra as contratações auditadas pela CGE (por processo) + histórico semanal."""
