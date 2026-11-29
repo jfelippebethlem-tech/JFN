@@ -303,6 +303,62 @@ def triar_lote(con: sqlite3.Connection, n: int = 8, *, gerar=None) -> list[dict]
     return feitos
 
 
+# ── 1º FILTRO GRÁTIS por CONSENSO (dono 29/11/2026, atrás de flag até medir) ──────────────────────────────────
+# `JFN_TRIAGEM_CONSENSO_GRATIS=1`. Dois grátis da lista branca (Kilo, `free_llm.guarda_gratis`) leem o alerta; cada
+# leitura passa pela MESMA régua (rubrica + citação literal no alerta). Só o ⚪/não-avaliável em que os DOIS concordam
+# fecha sem o Claude — e fecha PENDENTE (grátis nunca dá VERIFICADO nem decide 🔴/🟡). Divergência, leitura
+# descartada e todo 🔴/🟡 vão ao Opus da assinatura (`opus_pendente = 1`), como sempre.
+ENV_CONSENSO = "JFN_TRIAGEM_CONSENSO_GRATIS"
+MODELOS_CONSENSO = ("particle-ai/particle-1:free", "baidu/ernie-5.5-flash-preview:free")
+
+
+def consenso_ativo() -> bool:
+    import os
+    return os.environ.get(ENV_CONSENSO, "").strip().lower() in ("1", "true", "on", "sim")
+
+
+def _leitor_kilo(modelo: str):
+    import os
+
+    from compliance_agent.llm import free_llm as FL
+
+    def ler(prompt: str, sistema: str) -> str:
+        return FL._openai_compat_chat_sync_retry(FL.KILO_BASE, os.environ.get("KILO_API_KEY", ""), modelo,
+                                                 FL._cf_msgs(prompt, sistema), max_tokens=600)
+    return ler
+
+
+def decidir_consenso(a: dict, ra: dict, rb: dict) -> tuple[str, str]:
+    """('fecha'|'claude', motivo). Fecha só ⚪/não-avaliável com as duas leituras válidas e iguais."""
+    ma, mb = _conferir(a, ra), _conferir(a, rb)
+    if ma or mb:
+        return "claude", f"leitura grátis descartada: {ma or mb}"
+    if ra["prioridade"] != rb["prioridade"]:
+        return "claude", f"grátis divergiram ({ra['prioridade']} × {rb['prioridade']})"
+    if ra["prioridade"] in ACHADO:
+        return "claude", f"{ra['prioridade']}: todo 🔴/🟡 vai ao Opus"
+    return "fecha", f"consenso de 2 grátis ({ra['prioridade']}) — não julgado pelo Claude"
+
+
+def triar_consenso_gratis(con: sqlite3.Connection, n: int = 20, *, ler_a=None, ler_b=None) -> list[dict]:
+    if not consenso_ativo() and ler_a is None:
+        return []
+    ler_a = ler_a or _leitor_kilo(MODELOS_CONSENSO[0])
+    ler_b = ler_b or _leitor_kilo(MODELOS_CONSENSO[1])
+    feitos = []
+    for a in selecionar(con, n):
+        try:
+            ra, rb = interpretar(ler_a(montar_prompt(a), _SYS)), interpretar(ler_b(montar_prompt(a), _SYS))
+        except (RuntimeError, OSError, ValueError) as e:      # inclui ModeloNaoGratis e HTTP: fica para o Claude
+            logger.warning("triagem consenso: alerta %s sem leitura grátis (%s)", a["id"], type(e).__name__)
+            continue
+        rota, motivo = decidir_consenso(a, ra, rb)
+        _gravar(con, a, ra, motor=f"{MODELOS_CONSENSO[0]}@kilo", estado=PENDENTE, leitura_b=rb.get("prioridade"),
+                motor_b=f"{MODELOS_CONSENSO[1]}@kilo", motivo=motivo, contingencia=(rota == "claude"))
+        feitos.append({"id": a["id"], "rota": rota, "motivo": motivo, "prioridade": ra.get("prioridade")})
+    return feitos
+
+
 # ── volume: Batch API (Haiku) + 2ª leitura pela cascata ─────────────────────────────────────────────
 def _prompt_grupo(alertas: list[dict]) -> str:
     blocos = "\n\n---\n\n".join(texto_do_alerta(a) for a in alertas)

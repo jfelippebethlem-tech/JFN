@@ -397,7 +397,14 @@ def conteudo_real(d: dict) -> str:
 # Só ids `:free` entram (a conta nous não tem crédito, mas a guarda não depende disso).
 # 13/11/2026 — `beam-1.0` responde 404 "free period has ended" desde 10/11 (~122 linhas "MORTO (404"
 # nos logs do sweep e da varredura): sai do padrão. A troca automática segue valendo para o próximo.
-_PADRAO_SWEEP = "meituan/longcat-2.5:free"
+# 29/11/2026 — `longcat-2.5:free` SUMIU da Nous (catálogo de 28/11: só solar-mini4, hy4-flash e step-3.7-flash
+# grátis). Bancada mínima (5 processos do cache, extrair_ficha, régua de literalidade: valor/CNPJ da ficha no texto):
+#   tencent/hy4-flash:free ...... 3/5 fichas válidas, 7/7 valores/CNPJ literais, ~125 s/proc (1 JSON inválido,
+#                                 1 corte no teto de raciocínio)                                  <- ÚNICO vivo
+#   stepfun/step-3.7-flash:free . 0/5 — 404 Not Found (listado no /models, mas não serve)
+#   upstage/solar-mini4:free .... 0/5 — 404/400
+# É coleta (ficha "não conferida — use só como pista"), nunca veredito. Lento: sweep "aos poucos".
+_PADRAO_SWEEP = "tencent/hy4-flash:free"
 MODELOS_SWEEP = [m.strip() for m in (
     ([os.environ["SEI_MODELO_SWEEP"]] if os.environ.get("SEI_MODELO_SWEEP") else [])
     + os.environ.get("SEI_MODELOS_SWEEP", _PADRAO_SWEEP).split(","))

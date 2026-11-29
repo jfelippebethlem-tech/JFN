@@ -615,7 +615,7 @@ def gravar_fatia(con, processo: str, fatia: Fatia, fatos: list[dict], motor: str
         con.execute("DELETE FROM fatos WHERE chave = %s", (fatia.chave,))
         con.cursor().executemany(_INS_FATO, [
             (processo, f["doc_id"], f.get("tipo"), f.get("valor"), f.get("descricao"), f.get("citacao"), f["estado"],
-             f.get("motivo"), motor, PROMPT_VERSION, _sha(fatia.texto), agora, f.get("doc_sha"), f.get("pagina"),
+             f.get("motivo"), f.get("motor") or motor, PROMPT_VERSION, _sha(fatia.texto), agora, f.get("doc_sha"), f.get("pagina"),
              f.get("inicio"), f.get("fim"), f.get("contexto"), fatia.chave, VERSAO) for f in fatos])
     return len(fatos)
 
@@ -694,8 +694,61 @@ def leitor_assinatura(con_fluxo=None) -> Leitor:
     return ler
 
 
+# ── 2º LEITOR GRÁTIS (dono 29/11/2026, aprovado: particle-1:free pela Kilo SOMANDO ao Haiku, nunca no lugar) ──────
+# Bancada 28/11 (`~/vault/refatoracao/apis-gratis-20261128.md` §2.1): recall 51,9% contra o Haiku, 37 fatos extras
+# que passaram na régua literal, 0 conflito — é UNIÃO, não substituição. DESLIGADO por padrão:
+# `JFN_E8_SEGUNDO_LEITOR=kilo`. O fato do 2º leitor passa pela MESMA âncora literal (`ancorar`); se ele cita o MESMO
+# trecho (sobreposto, mesmo documento e tipo) com VALOR diferente do Haiku, os DOIS saem como `CONFLITO_LEITORES`
+# (nunca VERIFICADO): grátis não decide, mas a divergência não pode virar fato verificado.
+ENV_SEGUNDO_LEITOR = "JFN_E8_SEGUNDO_LEITOR"
+MOTOR_KILO = "particle-ai/particle-1:free@kilo"
+CONFLITO = "CONFLITO_LEITORES"
+
+
+def segundo_leitor() -> "Leitor | None":
+    if os.environ.get(ENV_SEGUNDO_LEITOR, "").strip().lower() != "kilo":
+        return None
+    from compliance_agent.llm import free_llm as FL
+
+    def ler(sistema: str, texto: str) -> Leitura | None:
+        try:
+            t = FL.extra_chat("kilo", texto, sistema, max_tokens=MAX_TOKENS_SAIDA)
+        except (RuntimeError, OSError, ValueError) as e:      # inclui ModeloNaoGratis e HTTP: o Haiku segue sozinho
+            print(f"fatos: 2º leitor (kilo) não leu — {type(e).__name__}: {str(e)[:160]}", file=sys.stderr)
+            return None
+        return Leitura(texto=t, motor=MOTOR_KILO) if t and t.strip() else None
+    return ler
+
+
+def _num(v) -> str:
+    return re.sub(r"\D", "", str(v or ""))
+
+
+def somar_leituras(principal: list[dict], segundo: list[dict], motor_segundo: str = MOTOR_KILO) -> list[dict]:
+    """União dos fatos dos dois leitores. Duplicata (mesmo doc, trecho sobreposto, mesmo tipo e valor) sai;
+    divergência de valor no mesmo trecho marca os dois como CONFLITO. Só fato VERIFICADO do 2º leitor entra."""
+    out = [dict(f) for f in principal]
+    ver = [f for f in out if f.get("estado") == VERIFICADO]
+    for g in segundo:
+        if g.get("estado") != VERIFICADO:
+            continue
+        sobre = [f for f in ver if f["doc_id"] == g["doc_id"] and f.get("tipo") == g.get("tipo")
+                 and f["inicio"] < g["fim"] and g["inicio"] < f["fim"]]
+        if any(_num(f.get("valor")) == _num(g.get("valor")) for f in sobre):
+            continue                                            # o mesmo fato: nada a somar
+        if sobre and _num(g.get("valor")):
+            for f in sobre:
+                f["estado"], f["motivo"] = CONFLITO, f"2º leitor ({motor_segundo}) leu {g.get('valor')!r} no trecho"
+            out.append({**g, "estado": CONFLITO, "motivo": "valor diverge do leitor principal no mesmo trecho",
+                        "motor": motor_segundo})
+            continue
+        out.append({**g, "motor": motor_segundo})
+    return out
+
+
 # ══ 5. o processo inteiro (handler) e a conferência (efeito) ═══════════════════════════════════════════════════
-def ler_processo(con, processo: str, leitor: Leitor, via: str = "assinatura", con_cap=None) -> dict:
+def ler_processo(con, processo: str, leitor: Leitor, via: str = "assinatura", con_cap=None,
+                 segundo: "Leitor | None" = None) -> dict:
     lidos = ja_lidos(con)
     p = preparar(processo, lidos, tabelas_lidas(con), con_cap=con_cap, textos_lidos=textos_ja_lidos(con))
     registrar_textos(con, p, lidos)
@@ -721,6 +774,11 @@ def ler_processo(con, processo: str, leitor: Leitor, via: str = "assinatura", co
         if fatos is None:
             invalidas.append(f)
             continue
+        if segundo is not None:
+            r2 = segundo(SISTEMA, f.texto)
+            extra = interpretar(r2.texto, f.docs, f.mapa) if r2 is not None else None
+            if extra:
+                fatos = somar_leituras(fatos, extra, r2.motor)
         gravar_fatia(con, processo, f, fatos, r.motor)
     base["reuso"] = copiar_fatos(con, p)
     base["fatos_gravados"] = int(con.execute("SELECT count(*) FROM fatos WHERE chave = ANY(%s)",
@@ -798,7 +856,8 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         try:
             cf = fila.conectar()
             try:
-                r = ler_processo(pg, processo, leitor_assinatura(cf), via="assinatura", con_cap=cap)
+                r = ler_processo(pg, processo, leitor_assinatura(cf), via="assinatura", con_cap=cap,
+                                 segundo=segundo_leitor())
             finally:
                 cf.close()
         finally:

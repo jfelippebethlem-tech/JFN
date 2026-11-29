@@ -110,6 +110,104 @@ def _sem_raciocinio(base_url: str, payload: dict) -> None:
         payload["chat_template_kwargs"] = {"enable_thinking": False}
 
 
+# ── LISTA BRANCA DE GRÁTIS NA PORTA COMUM (§4.1, dono 29/11/2026) ─────────────────────────────────────────────
+# "Comentário 'free' não é prova": a prova é o catálogo do provedor (Kilo: `isFree: true` e preço 0 em
+# GET {KILO_BASE}/models, lido com a nossa chave) ou a página oficial de preços (Z.AI: "GLM-4.7-Flash | Free" em
+# https://docs.z.ai/guides/overview/pricing, 28/11/2026; `glm-5.3-flash`/`-flashx` são PAGOS). Falha FECHADA: sem
+# catálogo vivo (≤ 48 h) a Kilo não é chamada.
+KILO_BASE = os.environ.get("KILO_BASE_URL", "https://api.kilo.ai/api/gateway")
+# fora mesmo grátis: o auto e o openrouter/free roteiam às cegas; o glyph "retains prompts" (levantamento 28/11)
+KILO_FORA = frozenset({"kilo-auto/free", "openrouter/free", "stealth/glyph-cluster"})
+KILO_CATALOGO = pathlib.Path(os.environ.get("JFN_KILO_CATALOGO") or
+                             pathlib.Path(__file__).resolve().parents[2] / "data" / "kilo_catalogo_free.json")
+KILO_VALIDADE_S = 48 * 3600
+_ZAI_GRATIS = re.compile(r"^glm-4(\.\d+)?v?-flash$")      # glm-4.7-flash, glm-4.5-flash, glm-4.6v-flash
+_ZAI_HOSTS = ("api.z.ai", "bigmodel.cn")
+
+
+class ModeloNaoGratis(RuntimeError):
+    """O modelo pedido não está na lista branca de grátis do provedor: a chamada NÃO sai (nunca cobra)."""
+
+
+def kilo_ids_free(agora: float | None = None) -> frozenset:
+    """Ids grátis vivos da Kilo (catálogo diário). Catálogo ausente/velho ⇒ vazio (falha fechada)."""
+    try:
+        d = json.loads(KILO_CATALOGO.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return frozenset()
+    if (agora or time.time()) - float(d.get("em_epoch") or 0) > KILO_VALIDADE_S:
+        return frozenset()
+    return frozenset(x for x in d.get("ids") or [] if x not in KILO_FORA)
+
+
+def kilo_free_do_catalogo(modelos: list[dict]) -> list[str]:
+    """Do /models da Kilo: só `isFree: true` COM todos os preços zerados (as duas provas juntas)."""
+    out = []
+    for m in modelos or []:
+        pr = m.get("pricing") or {}
+        try:
+            zerado = bool(pr) and all(float(v or 0) == 0.0 for v in pr.values())
+        except (TypeError, ValueError):
+            zerado = False
+        if m.get("isFree") is True and zerado and m.get("id") and m["id"] not in KILO_FORA:
+            out.append(m["id"])
+    return sorted(out)
+
+
+def atualizar_catalogo_kilo(cliente=None) -> dict:
+    """Catálogo VIVO: regrava os ids grátis a partir do /models (o que sumiu sai — `qwen4-max:free` e
+    `longcat-2.5:free` sumiram sem aviso em 28/11). Rodar 1×/dia: `python -m compliance_agent.llm.free_llm kilo`."""
+    k = os.environ.get("KILO_API_KEY", "")
+    if not k:
+        return {"ok": False, "motivo": "KILO_API_KEY ausente"}
+    cli = cliente or httpx.Client(timeout=30)
+    r = cli.get(f"{KILO_BASE}/models", headers={"Authorization": f"Bearer {k}"})
+    r.raise_for_status()
+    corpo = r.json()
+    ids = kilo_free_do_catalogo(corpo.get("data", corpo) if isinstance(corpo, dict) else corpo)
+    antes = set()
+    try:
+        antes = set(json.loads(KILO_CATALOGO.read_text(encoding="utf-8")).get("ids") or [])
+    except (OSError, ValueError):
+        pass
+    d = {"em_epoch": time.time(), "em": time.strftime("%Y-%m-%dT%H:%M:%S"), "ids": ids,
+         "sumiram": sorted(antes - set(ids)), "fonte": f"{KILO_BASE}/models (isFree e preço 0)"}
+    KILO_CATALOGO.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    return {"ok": True, **d}
+
+
+KILO_RENOVAR_S = 24 * 3600
+_kilo_tentou_em = 0.0
+
+
+def _kilo_renovar_se_velho() -> None:
+    """Catálogo diário SEM cron: o 1º uso depois de 24 h renova (1 GET /models, grátis), no máximo 1×/h por processo.
+    Falhou a renovação: vale o catálogo até 48 h; depois, falha fechada."""
+    global _kilo_tentou_em
+    try:
+        idade = time.time() - float(json.loads(KILO_CATALOGO.read_text(encoding="utf-8")).get("em_epoch") or 0)
+    except (OSError, ValueError):
+        idade = float("inf")
+    if idade < KILO_RENOVAR_S or time.time() - _kilo_tentou_em < 3600:
+        return
+    _kilo_tentou_em = time.time()
+    try:
+        atualizar_catalogo_kilo()
+    except (httpx.HTTPError, OSError, ValueError) as e:
+        logger.warning("kilo: catálogo não renovado (%s) — vale o anterior até 48 h", type(e).__name__)
+
+
+def guarda_gratis(base_url: str, model: str) -> None:
+    """Porta comum: recusa (ModeloNaoGratis) o que não está provado grátis na Kilo e na Z.AI."""
+    b = base_url or ""
+    if "kilo.ai" in b:
+        _kilo_renovar_se_velho()
+    if "kilo.ai" in b and model not in kilo_ids_free():
+        raise ModeloNaoGratis(f"kilo: {model!r} fora da lista branca grátis viva ({KILO_CATALOGO.name})")
+    if any(h in b for h in _ZAI_HOSTS) and not _ZAI_GRATIS.match(str(model or "")):
+        raise ModeloNaoGratis(f"z.ai: só glm-4.x-flash é grátis (doc oficial); {model!r} recusado")
+
+
 def _requisicao(base_url: str, api_key: str, model: str, messages: list[dict], max_tokens: int,
                 extra_headers: dict | None) -> tuple[dict, dict]:
     """(cabeçalhos, payload) de toda chamada OpenAI-compatível — a ÚNICA porta, com e sem retry."""
@@ -127,6 +225,7 @@ def _requisicao(base_url: str, api_key: str, model: str, messages: list[dict], m
     # `:free` é sufixo do OpenRouter.
     if OPENROUTER_BASE in (base_url or ""):
         model = _forcar_free(model)
+    guarda_gratis(base_url, model)
 
     payload = {
         "model": model,
@@ -690,6 +789,9 @@ _EXTRA = {
     "ofox":        ("https://api.ofox.ai/v1",                 "z-ai/glm-4.7-flash:free",    ["OFOX_API_KEY"],                 "OFOX_MODEL"),
     # Routeway: OpenRouter-style; catálogo tem pagos → guard força ':free' (llama-3.3-70b-instruct:free).
     "routeway":    ("https://api.routeway.ai/v1",             "llama-3.3-70b-instruct:free", ["ROUTEWAY_API_KEY"],            "ROUTEWAY_MODEL"),
+    # Kilo (gateway OpenAI-compat): SÓ ids da lista branca viva (`guarda_gratis`); saldo zero (`isDepleted`) faz o
+    # pago dar 402. Fora do pool geral (não está em `_get_provider_order`): só quem pede pelo nome (E8, leitura dupla).
+    "kilo":        (KILO_BASE,                                 "particle-ai/particle-1:free", ["KILO_API_KEY"],             "KILO_MODEL"),
     # Mistral (tier Experiment ~1B tok/mês): small default; Codestral (coding) via MISTRAL_MODEL=codestral-latest.
     "mistral":     ("https://api.mistral.ai/v1",              "mistral-small-latest",       ["MISTRAL_API_KEY"],              "MISTRAL_MODEL"),
 }
@@ -712,6 +814,7 @@ _MONTH_CAP = {
     "ofox":          3000,   # gateway :free
     "routeway":      3000,   # gateway :free
     "mistral":       8000,   # tier Experiment ~1B tok/mes
+    "kilo":          4000,   # 200/h por IP (doc); cap conservador — a lista branca é quem impede cobrança
 }
 _MONTH_CAP = {k: int(os.environ.get(f"CAP_{k.upper()}", v)) for k, v in _MONTH_CAP.items()}
 _MONTH_CAP = {k: v for k, v in _MONTH_CAP.items() if v > 0}
@@ -1095,3 +1198,13 @@ def status_provedores() -> dict:
         "preferencia": FREE_LLM_PREFER,
         "ordem_fallback": _get_provider_order(),
     }
+
+
+if __name__ == "__main__":                       # python -m compliance_agent.llm.free_llm kilo
+    import sys as _sys
+    if _sys.argv[1:2] == ["kilo"]:
+        from dotenv import load_dotenv
+        load_dotenv(pathlib.Path(__file__).resolve().parents[2] / ".env")
+        _r = atualizar_catalogo_kilo()
+        print(json.dumps({k: v for k, v in _r.items() if k != "em_epoch"}, ensure_ascii=False))
+        raise SystemExit(0 if _r.get("ok") else 1)
