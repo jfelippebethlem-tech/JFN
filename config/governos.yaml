@@ -55,6 +55,7 @@ fontes:
   contratos:
     rotulo: "Contratos (SIGA)"
     tabela: contratos_siga
+    coletor: "python -m compliance_agent.collectors.siga_contratos --baixar --ingerir --conferir"
     completo_de: "2012-01-01"
     parcial_de: "2011-05-01"
     nota_parcial: "2011 começa em maio no SIGA."

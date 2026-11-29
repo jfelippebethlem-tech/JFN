@@ -5,6 +5,7 @@ GET /api/acervo/documento -> api_acervo_documento
 GET /api/acervo/estatisticas -> api_acervo_estatisticas
 GET /api/acervo/processo -> api_acervo_processo
 GET /api/acervo/regras -> api_acervo_regras
+GET /api/achados -> api_achados
 GET /api/agenda -> api_agenda
 GET /api/anomalias -> api_anomalias
 GET /api/ao-vivo/claude -> ao_vivo_claude
@@ -132,6 +133,7 @@ GET /api/motor/fotografia -> api_motor_fotografia
 GET /api/ob/retiradas -> api_ob_retiradas
 GET /api/orcamento_orgao -> api_orcamento_orgao
 GET /api/orgao/cidades -> api_orgao_cidades
+GET /api/orgaos/ranking -> api_orgaos_ranking
 GET /api/osint/agente_publico -> api_agente_publico
 GET /api/osint/beneficiario_final -> api_beneficiario_final
 GET /api/osint/cocontato_certame -> api_cocontato_certame
@@ -179,6 +181,7 @@ GET /api/ppp/triagem -> api_ppp_triagem
 GET /api/processo -> api_processo
 GET /api/qualidade/conformidade -> api_qualidade_conformidade
 GET /api/radar/status -> api_radar_status
+GET /api/recorte/governos -> api_recorte_governos
 GET /api/requerimentos -> api_requerimentos
 GET /api/requerimentos/minuta -> api_requerimentos_minuta
 GET /api/responsaveis -> api_responsaveis

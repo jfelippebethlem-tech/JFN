@@ -48,9 +48,10 @@ def _ranking(de, ate):
             w, a = A._janela_sql(de, ate)
             pub = A._publicos(con)
             por_ug: dict = {}
+            paga = A._paga(con)
             for ug, c, nm, v in con.execute(
                     f"SELECT ug_emitente, credor, max(nome_credor), sum(valor) FROM ob_orcamentaria_siafe "
-                    f"WHERE {A._paga(con)} AND {A.CNPJ14} AND {w} GROUP BY ug_emitente, credor", a):
+                    f"WHERE {paga} AND {A.CNPJ14} AND {w} GROUP BY ug_emitente, credor", a):
                 if A._dig(c) in pub or A.eh_nao_fornecedor(nm or ""):
                     continue
                 por_ug.setdefault(ug, []).append({"cnpj": A._dig(c), "nome": (nm or "").strip(), "valor": round(v or 0, 2)})

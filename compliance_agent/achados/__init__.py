@@ -18,6 +18,8 @@ from pathlib import Path
 from compliance_agent import recorte as R
 from compliance_agent.cruzamentos_intel import _ob_paga
 from compliance_agent.entidades_gov import eh_administracao_publica, eh_nao_fornecedor
+from compliance_agent.reporting.intel_base import moeda
+from compliance_agent.sancao_abrangencia import classificar_sancao, detalhar
 
 FONTE_OB = "SIAFE-Rio · Ordem Bancária paga"
 CNPJ14 = "length(replace(replace(replace(credor,'.',''),'/',''),'-','')) = 14"
@@ -25,15 +27,14 @@ CASOS = Path.home() / "vault" / "casos"
 
 
 def _brl(v: float) -> str:
-    s = f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    return f"R$ {s}"
+    return f"R$ {moeda(v)}"
 
 
 def _bi(v: float) -> str:
     if v >= 1e9:
-        return f"R$ {v / 1e9:,.2f} bi".replace(",", "X").replace(".", ",").replace("X", ".")
+        return f"R$ {moeda(v / 1e9)} bi"
     if v >= 1e6:
-        return f"R$ {v / 1e6:,.2f} mi".replace(",", "X").replace(".", ",").replace("X", ".")
+        return f"R$ {moeda(v / 1e6)} mi"
     return _brl(v)
 
 
@@ -55,30 +56,23 @@ def _paga(con) -> str:
 
 
 def _publicos(con) -> set[str]:
-    try:
-        return {c for c, nat in con.execute("SELECT cnpj, natureza FROM orgao_esfera") if eh_administracao_publica(nat)}
-    except sqlite3.Error:
-        return set()
+    return {c for c, nat in con.execute("SELECT cnpj, natureza FROM orgao_esfera") if eh_administracao_publica(nat)}
 
 
 def nome_orgao(con, ug: str, ano: int | None = None) -> str:
     """Nome do órgão NO PRÓPRIO REGISTRO e na data dele (dono 29/11: UG sem dicionário). Ordem: unidade do contrato
     SIGA com esse código no ano (ou o mais recente) → subordinação do SIAFE no exercício → o código."""
+    from compliance_agent import ug_nomes
+    tem_siga = con.execute("SELECT 1 FROM sqlite_master WHERE name = 'contratos_siga'").fetchone()
+    r = con.execute("SELECT unidade FROM contratos_siga WHERE cod_ug = ? AND unidade IS NOT NULL "
+                    "ORDER BY abs(coalesce(ano_contratacao, 0) - ?) LIMIT 1", (ug, ano or 9999)).fetchone() if tem_siga else None
+    if r:
+        return r[0]
     try:
-        r = con.execute("SELECT unidade FROM contratos_siga WHERE cod_ug = ? AND unidade IS NOT NULL "
-                        "ORDER BY abs(coalesce(ano_contratacao, 0) - ?) LIMIT 1", (ug, ano or 9999)).fetchone()
-        if r:
-            return r[0]
-    except sqlite3.Error:
-        pass
-    try:
-        from compliance_agent import ug_nomes
         s = ug_nomes.subordinacao(ug, ano)
-        if s:
-            return s
-    except Exception:  # noqa: BLE001 — nome é cortesia; sem ele fica o código
-        pass
-    return f"UG {ug}"
+    except (sqlite3.Error, OSError, ValueError):      # sem a base de subordinação: fica o código, dito como código
+        s = None
+    return s or f"UG {ug}"
 
 
 def _janela_sql(de, ate) -> tuple[str, tuple]:
@@ -97,8 +91,9 @@ def pago_por_fornecedor(con, ug: str, de, ate) -> list[dict]:
     w, a = _janela_sql(de, ate)
     pub = _publicos(con)
     out = []
+    paga = _paga(con)
     for c, nm, v, k in con.execute(f"SELECT credor, max(nome_credor), sum(valor), count(*) FROM ob_orcamentaria_siafe "
-                                   f"WHERE {_paga(con)} AND {CNPJ14} AND ug_emitente = ? AND {w} GROUP BY credor",
+                                   f"WHERE {paga} AND {CNPJ14} AND ug_emitente = ? AND {w} GROUP BY credor",
                                    (ug, *a)):
         if _dig(c) in pub or eh_nao_fornecedor(nm or ""):
             continue
@@ -178,27 +173,32 @@ def r_mudanca_governos(con, ug, nome) -> list[dict]:
     return out
 
 
-_IMPEDE = re.compile(r"Inc\.?\s*(III|IV)\b|suspens|inid[oô]ne|impediment|declara", re.I)
-
-
 def _sancionados(con, cnpjs: set[str]) -> dict[str, tuple[str, bool]]:
-    """CNPJ → (descrição, impeditiva?). Advertência e multa (art. 87, I e II) não impedem de contratar; suspensão e
-    inidoneidade (III e IV) impedem — o peso do achado segue isso."""
+    """CNPJ → (descrição, impeditiva?), pelo módulo de abrangência (`sancao_abrangencia`): advertência e multa não
+    impedem contratar; suspensão, impedimento e inidoneidade impedem (federal: só se alcança o Estado do RJ —
+    `detalhar(...)["veda_alvo"]`). Vigência na data do pagamento NÃO é conferida aqui: o achado diz para conferir."""
     out: dict = {}
-    for sql, rot in (("SELECT doc, enquadramento, data_efetivacao FROM siga_sancoes", "sanção no SIGA"),
-                     ("SELECT cpf_cnpj, cadastro || ' ' || coalesce(categoria,''), data_inicio FROM sancoes_federais",
-                      "cadastro federal de sanções")):
-        try:
-            for d, t, dt in con.execute(sql):
-                c = _dig(d)
-                if c not in cnpjs:
-                    continue
-                imp = bool(_IMPEDE.search(t or ""))
-                desc = f"{rot}: {(t or '').strip()}" + (f", desde {dt[:10]}" if dt else "")
+    if con.execute("SELECT 1 FROM sqlite_master WHERE name = 'siga_sancoes'").fetchone():
+        for d, t, dt in con.execute("SELECT doc, enquadramento, data_efetivacao FROM siga_sancoes"):
+            c = _dig(d)
+            if c in cnpjs:
+                imp = classificar_sancao(t, t)["abrangencia"] != "nenhuma"
+                desc = f"sanção estadual (SIGA): {(t or '').strip()}" + (f", de {_dt(str(dt)[:10])}" if dt else "")
                 if c not in out or (imp and not out[c][1]):
                     out[c] = (desc, imp)
-        except sqlite3.Error:
-            pass
+    if con.execute("SELECT 1 FROM sqlite_master WHERE name = 'sancoes_federais'").fetchone():
+        fab = con.row_factory
+        con.row_factory = sqlite3.Row
+        try:
+            for c in cnpjs:
+                det = detalhar(c, con)
+                for s_ in det["sancoes"][:1]:
+                    imp = bool(s_["veda_alvo"])
+                    desc = f"sanção federal ({s_['cadastro']}): {s_['rotulo']}, {s_['vigencia']}"
+                    if c not in out or (imp and not out[c][1]):
+                        out[c] = (desc, imp)
+        finally:
+            con.row_factory = fab
     return out
 
 
@@ -229,7 +229,7 @@ def r_cruzamento(con, conc: dict, nome, casos=None) -> list[dict]:
             grav = 3 if (sc and sc[1]) else 2 if c in casos else 1
             out.append(_base("cruzamento", "Concentra e tem registro",
                              f"{f['nome']} está entre os maiores fornecedores da {nome} ({_bi(f['valor'])}) e tem "
-                             f"{' e '.join(motivos)}. Indício a verificar, não acusação.", "INDÍCIO", f["valor"],
+                             f"{' e '.join(motivos)}. Indício a verificar, não acusação; conferir a vigência na data do pagamento.", "INDÍCIO", f["valor"],
                              conc["cobertura"], cnpj=c, gravidade=grav))
     return out
 
@@ -239,8 +239,9 @@ def r_dezembro(con, ug, de, ate, governo, nome) -> list[dict]:
     if cob["estado"] == "INDISPONIVEL":
         return []
     w, a = _janela_sql(de, ate)
+    paga = _paga(con)
     rows = con.execute(f"SELECT exercicio, substr(data_emissao_iso,6,2) m, sum(valor) FROM ob_orcamentaria_siafe "
-                       f"WHERE {_paga(con)} AND ug_emitente = ? AND {w} GROUP BY exercicio, m", (ug, *a)).fetchall()
+                       f"WHERE {paga} AND ug_emitente = ? AND {w} GROUP BY exercicio, m", (ug, *a)).fetchall()
     por_ano: dict = {}
     for ano, m, v in rows:
         por_ano.setdefault(ano, {})[m] = v or 0

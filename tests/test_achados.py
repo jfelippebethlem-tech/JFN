@@ -16,7 +16,8 @@ def con():
       CREATE TABLE orgao_esfera (cnpj TEXT, natureza TEXT);
       CREATE TABLE contratos_siga (cod_ug TEXT, unidade TEXT, ano_contratacao INT);
       CREATE TABLE siga_sancoes (doc TEXT, enquadramento TEXT, data_efetivacao TEXT);
-      CREATE TABLE sancoes_federais (cpf_cnpj TEXT, cadastro TEXT, categoria TEXT, data_inicio TEXT);
+      CREATE TABLE sancoes_federais (cadastro TEXT, cpf_cnpj TEXT, nome TEXT, categoria TEXT, data_inicio TEXT,
+        data_fim TEXT, orgao TEXT, uf TEXT, processo TEXT, fundamentacao TEXT, abrangencia TEXT, esfera_sancionador TEXT);
     """)
     c.execute("INSERT INTO contratos_siga VALUES ('100','ORG - ÓRGÃO DE TESTE',2025)")
     n = [0]
