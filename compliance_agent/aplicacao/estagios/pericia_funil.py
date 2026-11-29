@@ -56,24 +56,25 @@ def valores_ob_siafe(processo: str, fonte) -> list[float] | None:
     return [x["valor_efetivo"] for x in d.get("obs") or [] if x["valor_efetivo"] > 0] or None if d else None
 
 
-def ob_por_credor_siafe(processo: str, fonte) -> dict[str, list[str]] | None:
-    """{credor: [datas dd/mm/aaaa]} das OB PAGAS do processo (mesma régua das datas) — insumo do R_SITUACAO_NA_DATA:
+def ob_por_credor_siafe(processo: str, fonte) -> dict[str, list[tuple[str, float]]] | None:
+    """{credor: [(data dd/mm/aaaa, valor efetivo)]} das OB PAGAS do processo (mesma régua das datas) — insumo do
+    R_SITUACAO_NA_DATA e do R_IDADE_FORNECEDOR:
     a situação cadastral de um CNPJ só se compara com as OB pagas A ELE (29/11: o CNPJ citado nos fatos de dois
     processos não era o credor das OB e virava falso positivo)."""
     from compliance_agent.ob_processo import chave_processo, obs_por_processo
     k = chave_processo(processo)
     d = obs_por_processo(fonte, [processo], autos=True, so_pagos=True).get(k) if k else None
-    out: dict[str, list[str]] = {}
+    out: dict[str, list[tuple[str, float]]] = {}
     for x in (d or {}).get("obs") or []:
         if x.get("valor_efetivo", 0) > 0 and x.get("credor"):
             dg = re.sub(r"\D", "", str(x["credor"]))
-            out.setdefault(dg if len(dg) in (11, 14) else str(x["credor"]), []).append(x.get("data"))   # CG… fica como veio
+            out.setdefault(dg if len(dg) in (11, 14) else str(x["credor"]), []).append((x.get("data"), x["valor_efetivo"]))   # CG… fica como veio
     return out or None
 
 
 def _alvo_situacao(cnpj: str | None, cnpj_fato: str | None, ob_por_credor: dict | None) -> tuple[str | None, list | None]:
-    """CNPJ cuja situação se mede e as datas das OB pagas A ELE: o do contrato (parâmetro); senão o credor-CNPJ que mais
-    recebeu OB; o CNPJ dos fatos só vale se for credor. Sem OB a ele: datas None (a regra fica PENDENTE)."""
+    """CNPJ cuja situação se mede e as OB pagas A ELE [(data, valor)]: o do contrato (parâmetro); senão o credor-CNPJ que
+    mais recebeu OB; o CNPJ dos fatos só vale se for credor. Sem OB a ele: None (a regra fica PENDENTE)."""
     por = {c: v for c, v in (ob_por_credor or {}).items() if len(c) == 14}
     alvo = re.sub(r"\D", "", cnpj or "") or None
     if not alvo and por:
@@ -191,13 +192,13 @@ def periciar_funil(con, processo: str, juiz_sonnet, juiz_opus, *, fatos: list[di
     cnpj_fato = next((f.get("valor") for f in fatos if f.get("tipo") == "cnpj" and
                       len(re.sub(r"\D", "", str(f.get("valor") or ""))) == 14), None)
     # situação cadastral NA DATA do CNPJ que RECEBEU (base primária da Receita, 0 ms por CNPJ) × as OB pagas a ele
-    alvo_sit, datas_sit = _alvo_situacao(cnpj, cnpj_fato, ob_por_credor)
-    situacao = None
+    alvo_sit, obs_alvo = _alvo_situacao(cnpj, cnpj_fato, ob_por_credor)
+    situacao = abertura = None
     if alvo_sit:
-        from compliance_agent.investigacao_dd import situacao_com_data
-        situacao = situacao_com_data(alvo_sit)
+        from compliance_agent.investigacao_dd import data_abertura, situacao_com_data
+        situacao, abertura = situacao_com_data(alvo_sit), data_abertura(alvo_sit)
     rs = PR.avaliar(fatos, ob_paga=ob_paga, datas_ob=datas_ob, cnpj=cnpj or cnpj_fato, sancoes=sancoes, suja=suja,
-                    obs_valores=obs_valores, situacao=situacao, datas_situacao=datas_sit)
+                    obs_valores=obs_valores, situacao=situacao, obs_credor=obs_alvo, abertura=abertura)
     tri = triar(rs, ob_paga=ob_paga, chave=processo)
     regras = [r.como_dict() for r in rs]
     cerebro = cerebro if cerebro is not None else {"estado": P.INDISPONIVEL, "motivo": "não consultado"}

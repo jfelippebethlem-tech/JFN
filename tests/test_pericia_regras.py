@@ -263,3 +263,16 @@ def test_situacao_na_data_ramos():
     assert PR.situacao_na_data(("BAIXADA", d), None).estado == PR.PENDENTE                           # sem OB
     assert PR.situacao_na_data(None, ["01/03/2024"]).estado == PR.INDISPONIVEL
     assert any(x.regra == "R_SITUACAO_NA_DATA" for x in PR.avaliar([], ob_paga=None, datas_ob=None, cnpj=None))
+
+
+# ── R_IDADE_FORNECEDOR (F2, 29/11): régua da casa — aberta ≤ 365 dias antes da 1ª OB e ≥ R$ 500 mil ──
+def test_idade_fornecedor_ramos():
+    ab = date(2024, 1, 10)
+    r = PR.idade_fornecedor(ab, [("01/06/2024", 400_000.0), ("01/07/2024", 200_000.0)])
+    assert r.sinal is True and "143 dias" in r.resumo and "R$ 600.000,00" in r.resumo
+    assert PR.idade_fornecedor(ab, [("01/06/2024", 100_000.0)]).sinal is False                 # recente, valor baixo
+    assert PR.idade_fornecedor(ab, [("01/06/2026", 9e6)]).sinal is False                        # antiga
+    assert PR.idade_fornecedor(ab, [("01/06/2023", 9e6)]).estado == PR.PENDENTE                 # OB antes da abertura
+    assert PR.idade_fornecedor(ab, None).estado == PR.PENDENTE
+    assert PR.idade_fornecedor(None, [("01/06/2024", 9e6)]).estado == PR.INDISPONIVEL
+    assert PR.idade_fornecedor(date(2023, 6, 1), [("31/05/2024", 5e5)]).sinal is True           # limite inclusivo (365, 500 mil)

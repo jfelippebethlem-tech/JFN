@@ -109,8 +109,23 @@ def test_sem_cota_do_sonnet_nao_marca_periciado(tmp_path, monkeypatch):
 def test_situacao_mede_o_credor_e_as_ob_pagas_a_ele():
     """29/11: o CNPJ citado nos fatos não era o credor das OB → falso positivo. A situação é do credor, com as OB dele."""
     from compliance_agent.aplicacao.estagios import pericia_funil as F
-    por = {"30570278000165": ["30/12/2025"], "CG0012858": ["24/03/2026"]}
-    assert F._alvo_situacao(None, "41308762000137", por) == ("30570278000165", ["30/12/2025"])   # credor, não o fato
+    ob = [("30/12/2025", 5801338.4)]
+    por = {"30570278000165": ob, "CG0012858": [("24/03/2026", 6600.0)]}
+    assert F._alvo_situacao(None, "41308762000137", por) == ("30570278000165", ob)               # credor, não o fato
     assert F._alvo_situacao("41.308.762/0001-37", None, por) == ("41308762000137", None)         # do contrato, sem OB a ele
-    assert F._alvo_situacao(None, "41308762000137", {"CG0012858": ["24/03/2026"]}) == ("41308762000137", None)
+    assert F._alvo_situacao(None, "41308762000137", {"CG0012858": [("24/03/2026", 1.0)]}) == ("41308762000137", None)
     assert F._alvo_situacao(None, None, None) == (None, None)
+
+
+def test_data_abertura_e_da_empresa_nao_da_filial(tmp_path):
+    """29/11: filial aberta em 2024 de empresa de 1967 parecia 'aberta às vésperas'. Idade = estabelecimento mais antigo."""
+    import sqlite3
+    from compliance_agent.investigacao_dd import data_abertura
+    db = tmp_path / "receita_estab.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE estabelecimentos (cnpj TEXT, cnpj_basico TEXT, data_inicio_atividade TEXT)")
+    c.executemany("INSERT INTO estabelecimentos VALUES (?,?,?)", [("32410037000184", "32410037", "19670621"),
+                  ("32410037002047", "32410037", "20240509"), ("11111111000100", "11111111", "00000000")])
+    c.commit(); c.close()
+    assert str(data_abertura("32.410.037/0020-47", db)) == "1967-06-21"
+    assert data_abertura("11111111000100", db) is None and data_abertura("99999999000100", db) is None

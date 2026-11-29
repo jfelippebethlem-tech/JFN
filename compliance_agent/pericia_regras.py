@@ -26,7 +26,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date
 
 VERIFICADO, PENDENTE, INDISPONIVEL = "VERIFICADO", "PENDENTE", "INDISPONIVEL"
-VERSAO = "pr-3"   # pr-2 (29/11): datas aa + R_EMPENHO_PREVIO (O2); pr-3: R_SITUACAO_NA_DATA (F4)
+VERSAO = "pr-4"   # pr-2 (29/11): datas aa + R_EMPENHO_PREVIO (O2); pr-3: R_SITUACAO_NA_DATA (F4); pr-4: R_IDADE_FORNECEDOR (F2)
 
 # ── fontes normativas (texto literal; cópias com md5 em ~/vault/fontes/juridicas/, como em dominio/regime.py) ──
 FONTE_L4320_62 = ("Lei 4.320/1964, art. 62: \"O pagamento da despesa só será efetuado quando ordenado após sua "
@@ -467,16 +467,50 @@ def situacao_na_data(situacao: tuple[str, date | None] | None, datas_ob: list[st
                           "efeito é juízo", FONTE_SITUACAO)
 
 
+# ══ R_IDADE_FORNECEDOR — empresa aberta às vésperas do 1º pagamento (ponto F2; funil §7.3, 29/11/2026) ═══════════
+# Mesma régua das duas que a casa já usa e concordam (`empresa_fantasma._s_aberta_as_vesperas`, Couto D03): aberta
+# ≤ 365 dias antes da 1ª OB paga A ELA e ≥ R$ 500 mil recebidos. Aqui medida no processo (OB do credor no processo).
+FONTE_IDADE = ("Receita Federal, data de início de atividade (dump oficial `receita_estab.db`); OB SIAFE pagas ao credor; "
+               "régua da casa `empresa_fantasma.aberta_as_vesperas` / Couto D03 (≤ 365 dias e ≥ R$ 500 mil)")
+DIAS_VESPERAS, VALOR_VESPERAS = 365, 500_000.0
+
+
+def idade_fornecedor(abertura: date | None, obs_credor: list[tuple[str, float]] | None) -> ResultadoRegra:
+    nome, pontos = "R_IDADE_FORNECEDOR", ("F2",)
+    if abertura is None:
+        return ResultadoRegra(nome, pontos, INDISPONIVEL, None, False,
+                              "data de abertura do credor INDISPONÍVEL (sem CNPJ credor ou fora da base da Receita)", FONTE_IDADE)
+    obs = sorted((d, float(v or 0)) for d, v in ((data_de(x), v) for x, v in (obs_credor or [])) if d)
+    if not obs:
+        return ResultadoRegra(nome, pontos, PENDENTE, None, False,
+                              f"aberta em {abertura.isoformat()}, mas nenhuma OB paga a esse CNPJ no processo", FONTE_IDADE)
+    primeira, total = obs[0][0], sum(v for _, v in obs)
+    dias = (primeira - abertura).days
+    if dias < 0:
+        return ResultadoRegra(nome, pontos, PENDENTE, None, False,
+                              f"1ª OB ({primeira.isoformat()}) ANTES da abertura ({abertura.isoformat()}): conferir o CNPJ "
+                              "(filial/sucessão)", FONTE_IDADE)
+    if dias <= DIAS_VESPERAS and total >= VALOR_VESPERAS:
+        return ResultadoRegra(nome, pontos, VERIFICADO, True, True,
+                              f"aberta {dias} dias antes da 1ª OB do processo ({primeira.isoformat()}); {brl(total)} pagos "
+                              "a ela no processo — capacidade técnica/econômica na habilitação é juízo", FONTE_IDADE)
+    return ResultadoRegra(nome, pontos, VERIFICADO, False, False,
+                          f"aberta {dias} dias antes da 1ª OB do processo (régua: ≤ {DIAS_VESPERAS} dias e ≥ R$ 500 mil)",
+                          FONTE_IDADE)
+
+
 # ══ tudo junto ══════════════════════════════════════════════════════════════════════════════════════════════════
 def avaliar(fatos: list[dict], *, ob_paga: float | None, datas_ob: list[str] | None, cnpj: str | None,
             sancoes=None, suja=None, obs_valores: list[float] | None = None,
             situacao: tuple[str, date | None] | None = None,
-            datas_situacao: list[str] | None = None) -> list[ResultadoRegra]:
+            obs_credor: list[tuple[str, float]] | None = None,
+            abertura: date | None = None) -> list[ResultadoRegra]:
     fatos = [f for f in (fatos or []) if f.get("citacao")]
     r_reg, lei = regime(fatos)
     return [r_reg, dispensa_teto(fatos, lei), ob_acima_do_contrato(fatos, ob_paga), seq_pagamento(fatos, datas_ob),
             documentos(fatos), sancao(cnpj, sancoes=sancoes, suja=suja), dea_indenizacao(fatos),
-            ob_liquida(fatos, obs_valores), empenho_previo(fatos), situacao_na_data(situacao, datas_situacao)]
+            ob_liquida(fatos, obs_valores), empenho_previo(fatos), situacao_na_data(situacao, [d for d, _ in obs_credor or []] or None),
+            idade_fornecedor(abertura, obs_credor)]
 
 
 # regras que medem EFEITO financeiro/legal: sem elas medidas o código não afirma "sem sinal" (vai ao juízo)

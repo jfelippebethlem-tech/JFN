@@ -99,3 +99,11 @@ def test_indisponivel_nao_inventa():
     # sem capital nem total → não pode afirmar incompatibilidade (INDISPONÍVEL≠0)
     r = avaliar_perfil(_perfil(capital_social=None, total_recebido=None))
     assert "capital_incompativel" not in {s["id"] for s in r["sinais"]}
+
+
+def test_aberta_as_vesperas_usa_a_idade_da_empresa_nao_da_filial():
+    """29/11/2026: filial nova de empresa antiga não é 'aberta às vésperas' (33 falsos no SIAFE)."""
+    from compliance_agent.empresa_fantasma import _s_aberta_as_vesperas
+    base = {"primeira_ob": "2023-12-21", "total_recebido": 42_032_228.79, "data_abertura": "20230427"}
+    assert _s_aberta_as_vesperas(base) is not None                                        # só a data da filial: dispara
+    assert _s_aberta_as_vesperas({**base, "data_abertura_empresa": "19970701"}) is None   # empresa de 1997: não

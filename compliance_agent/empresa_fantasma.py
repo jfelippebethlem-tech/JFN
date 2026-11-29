@@ -140,7 +140,7 @@ def _s_endereco_residencial(p):
 
 
 def _s_aberta_as_vesperas(p):
-    ab, ob = _para_data(p.get("data_abertura")), _para_data(p.get("primeira_ob"))
+    ab, ob = _para_data(p.get("data_abertura_empresa") or p.get("data_abertura")), _para_data(p.get("primeira_ob"))
     tot = p.get("total_recebido") or 0
     if ab and ob:
         dias = (ob - ab).days
@@ -331,6 +331,10 @@ def _receita_primaria(p: dict, cnpj: str) -> None:
                             "cnae_principal FROM estabelecimentos WHERE cnpj=?", (cnpj,)).fetchone()
             m = con.execute("SELECT razao_social, capital_social, natureza_cod FROM empresas WHERE cnpj_basico=?",
                             (cnpj[:8],)).fetchone()
+            # idade da EMPRESA = estabelecimento mais antigo do CNPJ básico (29/11/2026: pela data da filial, 33
+            # credores ≥ R$ 500 mil pareciam "abertos às vésperas" — ex. filial de 2023 de empresa de 1997)
+            ab = con.execute("SELECT MIN(data_inicio_atividade) FROM estabelecimentos WHERE cnpj_basico=? "
+                             "AND data_inicio_atividade GLOB '[12][0-9][0-9][0-9]*'", (cnpj[:8],)).fetchone()
         finally:
             con.close()
     except sqlite3.Error as exc:
@@ -345,6 +349,8 @@ def _receita_primaria(p: dict, cnpj: str) -> None:
         p["motivo_situacao"] = e[2]
         if not p.get("data_abertura"):
             p["data_abertura"] = e[3]
+        if ab and ab[0]:
+            p["data_abertura_empresa"] = ab[0]
         if not p.get("cnae"):
             p["cnae"] = e[4]
     if m:

@@ -150,6 +150,34 @@ def _situacao_com_data(cnpj: str, db_path=None) -> tuple[str, dt.date | None]:
 situacao_com_data = _situacao_com_data
 
 
+def data_abertura(cnpj: str, db_path=None) -> dt.date | None:
+    """Data de início de atividade da EMPRESA na base PRIMÁRIA da Receita (`receita_estab.db`): o estabelecimento mais
+    antigo do CNPJ básico. 29/11/2026: a data do próprio estabelecimento fazia filial aberta em 2024 de empresa de 1967
+    parecer "aberta às vésperas" (32.410.037/0020-47). Base ausente, CNPJ fora dela ou data inválida → None."""
+    import sqlite3
+    from pathlib import Path as _Path
+    base = _Path(db_path or (_dir_dados() / "receita_estab.db"))
+    if not base.exists():
+        return None
+    try:
+        con = sqlite3.connect(f"file:{base}?mode=ro", uri=True, timeout=10)
+        try:
+            r = con.execute("SELECT MIN(data_inicio_atividade) FROM estabelecimentos WHERE cnpj_basico=? "
+                            "AND data_inicio_atividade GLOB '[12][0-9][0-9][0-9]*' AND data_inicio_atividade <> '00000000'",
+                            (_digitos(cnpj)[:8],)).fetchone()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return None
+    bruta = str((r or [""])[0] or "").replace("-", "")
+    if len(bruta) != 8 or not bruta.isdigit() or bruta == "00000000":
+        return None
+    try:
+        return dt.date(int(bruta[:4]), int(bruta[4:6]), int(bruta[6:]))
+    except ValueError:
+        return None
+
+
 def _motivo_situacao(cnpj: str) -> str:
     """Código do MOTIVO da situação cadastral no dump da Receita ('02' incorporação, '15' inexistente de
     fato…). Base ausente → '' (o chamador trata como motivo não apurado)."""

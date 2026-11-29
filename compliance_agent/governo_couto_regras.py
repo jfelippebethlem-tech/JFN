@@ -620,8 +620,11 @@ def d03(c: Ctx) -> dict:
             prim[d] = (nm, p, v)
     casos = []
     for d, (nm, p, v) in prim.items():
-        r = c.W.execute("SELECT data_inicio_atividade, situacao_cadastral FROM r.estabelecimentos WHERE cnpj=?",
-                        (d,)).fetchone()
+        # idade da EMPRESA = estabelecimento mais antigo do CNPJ básico (29/11/2026: a data da filial fazia empresa
+        # antiga parecer RECENTE — 33 credores ≥ R$ 500 mil no SIAFE); a situação segue a do estabelecimento pago
+        r = c.W.execute("SELECT (SELECT MIN(data_inicio_atividade) FROM r.estabelecimentos WHERE cnpj_basico=? "
+                        "AND data_inicio_atividade GLOB '[12][0-9][0-9][0-9]*'), situacao_cadastral "
+                        "FROM r.estabelecimentos WHERE cnpj=?", (d[:8], d)).fetchone()
         e = c.W.execute("SELECT capital_social, porte_txt FROM m.empresas_cadastro WHERE cnpj_basico=?",
                         (d[:8],)).fetchone()
         if not r or not r[0]:
