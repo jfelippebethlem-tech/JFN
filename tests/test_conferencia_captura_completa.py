@@ -5,6 +5,7 @@ from compliance_agent.llm import conferencia_opus as C
 
 
 def test_so_confere_processo_completo_e_laudo_depois_da_captura(monkeypatch):
+    monkeypatch.setenv("JFN_CONFERENCIA_SO_CAPTURA_COMPLETA", "1")
     estado = {"SEI-1/1/2025": (True, "", "2026-11-20T10:00:00+00:00"),
               "SEI-2/1/2025": (False, "documento de OCR ainda não confirmado", "2026-11-20T10:00:00+00:00")}
     monkeypatch.setattr("compliance_agent.leitura_integral.portao_do_processo",

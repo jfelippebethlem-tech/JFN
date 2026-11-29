@@ -76,6 +76,10 @@ def _isola_db(request, tmp_path, monkeypatch):
     # 11/11/2026: o trace do LLM (free_llm._trace) passou a gravar cada tentativa do Gemini — teste com
     # HTTP mockado não pode entrar no `data/llm_trace.db` real e inflar a medição de volume (§4.1).
     monkeypatch.setenv("JFN_LLM_COOLDOWN", str(tmp_path / "llm_cooldown_teste.json"))   # cooldown entre processos
+    # 29/11/2026: porta «só com captura completa» (perícia de execução e conferência do Opus) lê o acervo REAL; os
+    # testes que não são dela rodam sem ela. Os da porta ligam com "1" (test_conferencia_captura_completa e cia).
+    monkeypatch.setenv("JFN_CONFERENCIA_SO_CAPTURA_COMPLETA", "0")
+    monkeypatch.setenv("JFN_PERICIA_SO_CAPTURA_COMPLETA", "0")
     if not __import__("os").environ.get("JFN_LLM_TRACE_DB"):
         monkeypatch.setenv("JFN_LLM_TRACE_DB", str(tmp_path / "llm_trace_teste.db"))
     # 22/11/2026: a fila de íntegras grava o tempo por etapa de cada processo — processo de teste não entra na medição.
