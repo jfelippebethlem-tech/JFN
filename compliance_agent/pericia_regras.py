@@ -26,7 +26,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date
 
 VERIFICADO, PENDENTE, INDISPONIVEL = "VERIFICADO", "PENDENTE", "INDISPONIVEL"
-VERSAO = "pr-4"   # pr-2 (29/11): datas aa + R_EMPENHO_PREVIO (O2); pr-3: R_SITUACAO_NA_DATA (F4); pr-4: R_IDADE_FORNECEDOR (F2)
+VERSAO = "pr-5"   # pr-2 (29/11): datas aa + R_EMPENHO_PREVIO (O2); pr-3: R_SITUACAO_NA_DATA (F4); pr-4: R_IDADE_FORNECEDOR (F2); pr-5: R_PORTE_FATURAMENTO (F3)
 
 # ── fontes normativas (texto literal; cópias com md5 em ~/vault/fontes/juridicas/, como em dominio/regime.py) ──
 FONTE_L4320_62 = ("Lei 4.320/1964, art. 62: \"O pagamento da despesa só será efetuado quando ordenado após sua "
@@ -499,18 +499,51 @@ def idade_fornecedor(abertura: date | None, obs_credor: list[tuple[str, float]] 
                           FONTE_IDADE)
 
 
+# ══ R_PORTE_FATURAMENTO — ME/EPP que recebeu do Estado, num ano, acima do teto do porte (ponto F3; funil §7.3) ═══════
+# Régua do Couto D04 (a mais fina da casa): OB paga à EMPRESA (CNPJ básico) por ano-calendário, todas as UGs — o pago
+# pelo Estado é PISO da receita bruta; sinal só acima de (1 + 20%) × teto (LC 123/2006, art. 3º, §9º-A).
+FONTE_PORTE = ("LC 123/2006, art. 3º, I e II e §9º-A (teto anual e tolerância de 20%); Receita Federal, porte atual "
+               "(`empresas_cadastro`); OB SIAFE paga à empresa por ano-calendário (régua do Couto D04)")
+
+
+def porte_faturamento(porte: str | None, pico: tuple[int, float] | None) -> ResultadoRegra:
+    from compliance_agent.limites_porte import TETO_ANUAL_POR_PORTE, TOLERANCIA_PORTE
+    nome, pontos = "R_PORTE_FATURAMENTO", ("F3",)
+    if not porte:
+        return ResultadoRegra(nome, pontos, INDISPONIVEL, None, False,
+                              "porte do credor INDISPONÍVEL (sem CNPJ credor ou fora do cadastro da Receita)", FONTE_PORTE)
+    teto = TETO_ANUAL_POR_PORTE.get(porte)
+    if teto is None:
+        return ResultadoRegra(nome, pontos, VERIFICADO, False, False,
+                              f"porte '{porte}': sem teto de receita (não é ME/EPP)", FONTE_PORTE)
+    if not pico:
+        return ResultadoRegra(nome, pontos, PENDENTE, None, False,
+                              f"{porte} (teto {brl(teto)}/ano), sem OB paga à empresa para medir o ano de pico", FONTE_PORTE)
+    ano, v = pico
+    limite = teto * (1 + TOLERANCIA_PORTE)
+    if v > limite:
+        return ResultadoRegra(nome, pontos, VERIFICADO, True, True,
+                              f"{porte} hoje (teto {brl(teto)}/ano) e recebeu {brl(v)} do Estado em {ano} — acima de 1,2 × "
+                              "o teto; o pago é piso da receita bruta. Porte é o retrato ATUAL: o declarado no certame e "
+                              "a fruição do benefício são juízo", FONTE_PORTE)
+    return ResultadoRegra(nome, pontos, VERIFICADO, False, False,
+                          f"{porte}: maior ano {ano} com {brl(v)} do Estado (limite com tolerância {brl(limite)})"
+                          + (" — dentro da tolerância de 20%" if v > teto else ""), FONTE_PORTE)
+
+
 # ══ tudo junto ══════════════════════════════════════════════════════════════════════════════════════════════════
 def avaliar(fatos: list[dict], *, ob_paga: float | None, datas_ob: list[str] | None, cnpj: str | None,
             sancoes=None, suja=None, obs_valores: list[float] | None = None,
             situacao: tuple[str, date | None] | None = None,
             obs_credor: list[tuple[str, float]] | None = None,
-            abertura: date | None = None) -> list[ResultadoRegra]:
+            abertura: date | None = None, porte: str | None = None,
+            pico_empresa: tuple[int, float] | None = None) -> list[ResultadoRegra]:
     fatos = [f for f in (fatos or []) if f.get("citacao")]
     r_reg, lei = regime(fatos)
     return [r_reg, dispensa_teto(fatos, lei), ob_acima_do_contrato(fatos, ob_paga), seq_pagamento(fatos, datas_ob),
             documentos(fatos), sancao(cnpj, sancoes=sancoes, suja=suja), dea_indenizacao(fatos),
             ob_liquida(fatos, obs_valores), empenho_previo(fatos), situacao_na_data(situacao, [d for d, _ in obs_credor or []] or None),
-            idade_fornecedor(abertura, obs_credor)]
+            idade_fornecedor(abertura, obs_credor), porte_faturamento(porte, pico_empresa)]
 
 
 # regras que medem EFEITO financeiro/legal: sem elas medidas o código não afirma "sem sinal" (vai ao juízo)

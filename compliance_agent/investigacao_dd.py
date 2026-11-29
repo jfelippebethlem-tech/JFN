@@ -150,6 +150,35 @@ def _situacao_com_data(cnpj: str, db_path=None) -> tuple[str, dt.date | None]:
 situacao_com_data = _situacao_com_data
 
 
+def pico_anual_empresa(cnpj: str, db_path=None) -> tuple[int, float] | None:
+    """(ano, valor) do ano-calendário em que a EMPRESA (CNPJ básico: matriz + filiais) mais recebeu do Estado em OB
+    paga, todas as UGs — receita bruta é da pessoa jurídica (régua do Couto D04). Sem OB/base → None."""
+    import sqlite3
+    from pathlib import Path as _Path
+    b = _digitos(cnpj)[:8]
+    base = _Path(db_path or _caminho_db())
+    if len(b) != 8 or not base.exists():
+        return None
+    try:
+        con = sqlite3.connect(f"file:{base}?mode=ro", uri=True, timeout=10)
+        try:
+            r = con.execute("SELECT substr(data_emissao,7,4) ano, SUM(valor) v FROM ob_orcamentaria_siafe "
+                            f"WHERE credor >= ? AND credor < ? AND length(credor) = 14 AND {_ob_paga(con)} "
+                            "GROUP BY ano ORDER BY v DESC LIMIT 1", (b, b + "~")).fetchone()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return None
+    return (int(r[0]), float(r[1])) if r and r[1] and str(r[0]).isdigit() else None
+
+
+def porte_declarado(cnpj: str, db_path=None) -> str | None:
+    """Porte atual no dump da Receita (`empresas_cadastro.porte_txt`, por CNPJ básico). Retrato de HOJE: o porte
+    declarado no certame pode ter sido outro — quem usa diz isso."""
+    c = _cadastro_dump(_digitos(cnpj)[:8], db_path)
+    return (c or {}).get("porte_txt") or None
+
+
 def data_abertura(cnpj: str, db_path=None) -> dt.date | None:
     """Data de início de atividade da EMPRESA na base PRIMÁRIA da Receita (`receita_estab.db`): o estabelecimento mais
     antigo do CNPJ básico. 29/11/2026: a data do próprio estabelecimento fazia filial aberta em 2024 de empresa de 1967

@@ -652,7 +652,7 @@ def d03(c: Ctx) -> dict:
 
 # LC 123/2006, art. 3º, §9º-A: excesso de receita de até 20% sobre o teto só produz efeito (desenquadramento) no
 # ano-calendário SEGUINTE; acima disso, com efeito no próprio ano. O caso do D04 é quem passa de (1 + 20%) × teto.
-TOLERANCIA_PORTE = 0.20
+from compliance_agent.limites_porte import TOLERANCIA_PORTE  # noqa: E402 — fonte única (29/11/2026)
 
 
 def d04(c: Ctx) -> dict:

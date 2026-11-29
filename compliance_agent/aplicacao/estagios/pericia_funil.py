@@ -193,12 +193,14 @@ def periciar_funil(con, processo: str, juiz_sonnet, juiz_opus, *, fatos: list[di
                       len(re.sub(r"\D", "", str(f.get("valor") or ""))) == 14), None)
     # situação cadastral NA DATA do CNPJ que RECEBEU (base primária da Receita, 0 ms por CNPJ) × as OB pagas a ele
     alvo_sit, obs_alvo = _alvo_situacao(cnpj, cnpj_fato, ob_por_credor)
-    situacao = abertura = None
+    situacao = abertura = porte = pico = None
     if alvo_sit:
-        from compliance_agent.investigacao_dd import data_abertura, situacao_com_data
+        from compliance_agent.investigacao_dd import data_abertura, pico_anual_empresa, porte_declarado, situacao_com_data
         situacao, abertura = situacao_com_data(alvo_sit), data_abertura(alvo_sit)
+        porte, pico = porte_declarado(alvo_sit), pico_anual_empresa(alvo_sit)
     rs = PR.avaliar(fatos, ob_paga=ob_paga, datas_ob=datas_ob, cnpj=cnpj or cnpj_fato, sancoes=sancoes, suja=suja,
-                    obs_valores=obs_valores, situacao=situacao, obs_credor=obs_alvo, abertura=abertura)
+                    obs_valores=obs_valores, situacao=situacao, obs_credor=obs_alvo, abertura=abertura,
+                    porte=porte, pico_empresa=pico)
     tri = triar(rs, ob_paga=ob_paga, chave=processo)
     regras = [r.como_dict() for r in rs]
     cerebro = cerebro if cerebro is not None else {"estado": P.INDISPONIVEL, "motivo": "não consultado"}

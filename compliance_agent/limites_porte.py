@@ -18,3 +18,7 @@ TETO_ANUAL_POR_PORTE: dict[str, float] = {
     "Microempresa": TETO_ME,
     "Empresa de Pequeno Porte": TETO_EPP,
 }
+
+# LC 123/2006, art. 3º, §9º-A: excesso de receita de até 20% sobre o teto só desenquadra no ano-calendário SEGUINTE;
+# acima disso, no próprio ano. Indício de enquadramento indevido = receita do ano > (1 + TOLERANCIA_PORTE) × teto.
+TOLERANCIA_PORTE = 0.20

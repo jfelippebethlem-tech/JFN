@@ -276,3 +276,16 @@ def test_idade_fornecedor_ramos():
     assert PR.idade_fornecedor(ab, None).estado == PR.PENDENTE
     assert PR.idade_fornecedor(None, [("01/06/2024", 9e6)]).estado == PR.INDISPONIVEL
     assert PR.idade_fornecedor(date(2023, 6, 1), [("31/05/2024", 5e5)]).sinal is True           # limite inclusivo (365, 500 mil)
+
+
+# ── R_PORTE_FATURAMENTO (F3, 29/11): régua do Couto D04 — ano de pico da empresa > 1,2 × teto ──
+def test_porte_faturamento_ramos():
+    epp, me = "Empresa de Pequeno Porte", "Microempresa"
+    assert PR.porte_faturamento(epp, (2025, 6_000_000.0)).sinal is True                      # > 5,76 mi
+    r = PR.porte_faturamento(epp, (2025, 5_500_000.0))
+    assert r.sinal is False and "tolerância" in r.resumo                                     # entre teto e 1,2×
+    assert PR.porte_faturamento(epp, (2025, 5_760_000.0)).sinal is False                     # limite inclusivo
+    assert PR.porte_faturamento(me, (2024, 432_000.01)).sinal is True
+    assert PR.porte_faturamento("Demais", (2024, 9e9)).sinal is False
+    assert PR.porte_faturamento(me, None).estado == PR.PENDENTE
+    assert PR.porte_faturamento(None, (2024, 1.0)).estado == PR.INDISPONIVEL
