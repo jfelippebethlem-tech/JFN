@@ -4,7 +4,8 @@
 # A captura SEI visivel (JFN-SEI-Paralelo) continua no LOGON - esta tarefa nao abre janela.
 # Passos: (1) sobe o WSL e confere/monta o D: (montar_d.sh, como root do WSL, sem sudo);
 #         (2) roda o supervisor em ~/JFN-worker e o religa se sair (o wsl.exe vivo segura a VM do WSL acordada).
-# Ambiente (O9.0): deploy/fluxo/producao.env da arvore do worker; JFN_ASSINATURA_ESCOPO sempre fora (so do ensaio).
+# Ambiente (O9.0): deploy/fluxo/producao.env da arvore do worker; + ~/.config/jfn/visao.env (600, fora do git) com SO as
+# chaves de visao gratis do 4o passo do OCR (dono 29/11/2026); JFN_ASSINATURA_ESCOPO sempre fora (so do ensaio).
 # DSN do PG: o supervisor ACHA pelo resolvedor (compliance_agent.credenciais, VM-1 por ssh); nada copiado para ca.
 # Instalar/atualizar: tools/religar_o90.py passo R2 copia este arquivo da arvore para C:\JFN-Fluxo\ (md5 conferido).
 # Log: C:\JFN-Fluxo\boot.log    Pausar sem desabilitar: criar C:\JFN-Fluxo\PAUSA
@@ -21,7 +22,7 @@ while ($true) {
   # 26/11/2026: o vLLM do Surya (GPU) sobe NESTA mesma chamada do wsl.exe, antes do supervisor: processo lancado por
   # uma chamada curta do wsl.exe morre quando ela termina (SIGTERM medido as 15h27). O E5 (ExecutorGPU) e so o
   # CLIENTE dele; sem o servidor a GPU fica parada e o OCR cai na CPU. vllm_surya.sh nao religa se a 8790 responde.
-  & wsl.exe -d Ubuntu --cd /home/iterj/JFN-worker -e bash -lc 'bash deploy/itcampo/ocr_gpu/vllm_surya.sh | grep -E "PRONTO|checkpoint"; set -a; . deploy/fluxo/producao.env || exit 3; set +a; unset JFN_ASSINATURA_ESCOPO; PYTHONPATH=. exec .venv/bin/python -m compliance_agent.fluxo supervisor --no itcampo' 2>&1 | ForEach-Object { Diga "sup: $_" }
+  & wsl.exe -d Ubuntu --cd /home/iterj/JFN-worker -e bash -lc 'bash deploy/itcampo/ocr_gpu/vllm_surya.sh | grep -E "PRONTO|checkpoint"; set -a; . deploy/fluxo/producao.env || exit 3; [ -f ~/.config/jfn/visao.env ] && . ~/.config/jfn/visao.env; set +a; unset JFN_ASSINATURA_ESCOPO; PYTHONPATH=. exec .venv/bin/python -m compliance_agent.fluxo supervisor --no itcampo' 2>&1 | ForEach-Object { Diga "sup: $_" }
   Diga "supervisor saiu (codigo $LASTEXITCODE) - religo em 30 s"
   Start-Sleep -Seconds 30
 }
