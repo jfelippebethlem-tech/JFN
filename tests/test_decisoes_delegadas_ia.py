@@ -209,7 +209,9 @@ def test_sonnet_padroes_da_religacao_saem_da_simulacao(monkeypatch):
     monkeypatch.delenv("JFN_CONFERENTE_TAREFAS", raising=False)
     assert CS.ativo() is False                                                 # pronta, não ligada
     assert CS.TAREFAS_PADRAO == CS.tarefas_com_ganho() == ("pericia_execucao",)
-    assert CS.modo_divergencia() == "grave"
+    assert CS.modo_divergencia() == "atencao"          # dono 29/11/2026: dupla checagem (Sonnet OU grátis ≥1 sobe)
+    # com o Sonnet gastando cota, a dupla não ganha do só-Opus com peso ≥ 0,5 — por isso a flag ficou desligada
+    assert CS.custo_relativo("pericia_execucao", "atencao", 0.5) > 1
     assert all(CS.custo_relativo("pericia_execucao", "grave", w) < 1 for w in CS.PESOS_AVALIADOS)
     assert CS.custo_relativo("pericia_execucao", "qualquer", 1.0) > 1                # no `qualquer` não há ganho
     monkeypatch.setenv("JFN_CONFERENTE_DIVERGENCIA", "qualquer")
