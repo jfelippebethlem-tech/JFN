@@ -134,5 +134,6 @@ def test_credito_novo_fora_da_reserva_da_cascata(monkeypatch):
     import inspect
 
     from compliance_agent import direcionamento_cerebro as D
-    assert {"runcrate", "axforge", "gonka", "aion", "scaleway"} <= FL.SO_BANCADA <= set(FL._EXTRA)
+    assert {"runcrate", "axforge", "aion"} <= FL.SO_BANCADA <= set(FL._EXTRA)
+    assert not {"gonka", "scaleway"} & FL.SO_BANCADA          # crédito único: direto na reserva, conferido depois
     assert "SO_BANCADA" in inspect.getsource(D._gerar_default)
