@@ -26,7 +26,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date
 
 VERIFICADO, PENDENTE, INDISPONIVEL = "VERIFICADO", "PENDENTE", "INDISPONIVEL"
-VERSAO = "pr-1"
+VERSAO = "pr-2"   # pr-2 (29/11): datas com ano de 2 dígitos + R_EMPENHO_PREVIO (O2)
 
 # ── fontes normativas (texto literal; cópias com md5 em ~/vault/fontes/juridicas/, como em dominio/regime.py) ──
 FONTE_L4320_62 = ("Lei 4.320/1964, art. 62: \"O pagamento da despesa só será efetuado quando ordenado após sua "
@@ -43,6 +43,7 @@ FONTE_SANCAO = "Lei 14.133/2021, art. 156 e art. 14, III; CEIS/CNEP e sanções 
 _MESES = {m: i + 1 for i, m in enumerate(("janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho",
                                           "agosto", "setembro", "outubro", "novembro", "dezembro"))}
 _RX_DMY = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b")
+_RX_DMY2 = re.compile(r"(?<![\d/.-])(\d{1,2})[/.-](\d{1,2})[/.-](\d{2})(?![\d/.-])")
 _RX_EXT = re.compile(r"\b(\d{1,2})º?\s+de\s+([a-zç]+)\s+de\s+(\d{4})\b", re.I)
 _RX_VALOR = re.compile(r"(\d{1,3}(?:\.\d{3})*,\d{2})")
 
@@ -54,6 +55,11 @@ def data_de(v) -> date | None:
     try:
         if m:
             return date(int(m[3]), int(m[2]), int(m[1]))
+        # ano com 2 dígitos (NE do SIAFE: «09/10/26»; 11% das datas do E8): até o ano corrente + 1 → 20aa, senão 19aa
+        m = _RX_DMY2.search(s)
+        if m:
+            aa, lim = int(m[3]), date.today().year % 100 + 1
+            return date((2000 if aa <= lim else 1900) + aa, int(m[2]), int(m[1]))
         m = _RX_EXT.search(s)
         if m:
             mes = _MESES.get(m[2].lower().replace("ç", "c"))
@@ -361,6 +367,65 @@ def ob_liquida(fatos: list[dict], obs_valores: list[float] | None) -> ResultadoR
                           FONTE_RETENCAO, tuple(ev[:3]))
 
 
+# ══ R_EMPENHO_PREVIO — execução iniciada antes do 1º empenho (ponto O2; funil §7.2, 29/11/2026) ══════════════════
+# Medido no E8 (29/11): 151 processos com data de NE, 57 com data de início de execução, 26 com as duas. Conservadora:
+# processo plurianual tem uma NE por exercício e a do 1º ano pode não ter sido capturada — por isso o sinal exige
+# o 1º empenho DATADO no MESMO exercício do início e nenhuma NE desse exercício sem data (que poderia ser a anterior).
+# Reforço/complemento/anulação não é o empenho que autoriza a despesa: fica fora.
+FONTE_L4320_60 = 'Lei 4.320/1964, art. 60: "É vedada a realização de despesa sem prévio empenho."'
+_RX_NE = re.compile(r"(nota\s+de\s+)?empenh|\bNE\b", re.I)
+_RX_NE_NAO_ORIGINAL = re.compile(r"refor[çc]|complement|anula|cancel|compet[êe]ncia", re.I)
+_RX_INICIO = re.compile(r"in[ií]cio\s+d[aoe]s?\s+(execu|servi|presta|obra|fornec|ativid)|ordem\s+de\s+(in[ií]cio|servi|fornec)",
+                        re.I)
+_RX_NUM_NE = re.compile(r"\b20\d{2}NE\d{3,6}\b", re.I)
+
+
+def empenho_previo(fatos: list[dict]) -> ResultadoRegra:
+    nome, pontos = "R_EMPENHO_PREVIO", ("O2",)
+    ini = sorted([(d, f) for d, f in ((data_de(f.get("valor")), f) for f in _de(fatos, "data", _RX_INICIO)) if d],
+                 key=lambda x: x[0])
+    nes = []
+    for f in fatos:
+        txt = f"{f.get('descricao') or ''}"
+        if not _RX_NE.search(txt) or _RX_NE_NAO_ORIGINAL.search(txt):
+            continue
+        # a data vem do valor (fato do tipo «data») ou de «emitida em dd/mm/aa» na descrição (fato do tipo «ne»)
+        d = data_de(f.get("valor")) if f.get("tipo") == "data" else data_de(txt)
+        if d:
+            nes.append((d, f))
+    nes.sort(key=lambda x: x[0])
+    if not ini or not nes:
+        falta = " e ".join(x for x, ok in (("início da execução", ini), ("emissão de empenho", nes)) if not ok)
+        return ResultadoRegra(nome, pontos, INDISPONIVEL, None, False,
+                              f"sem data de {falta} nos fatos verificados (lacuna, não irregularidade — R1)", FONTE_L4320_60)
+    d_ini, f_ini = ini[0]
+    d_ne, f_ne = nes[0]
+    ev = (_ev(f_ini), _ev(f_ne))
+    if d_ne <= d_ini:
+        return ResultadoRegra(nome, pontos, VERIFICADO, False, False,
+                              f"1º empenho {d_ne.isoformat()} ≤ início da execução {d_ini.isoformat()}", FONTE_L4320_60, ev)
+    # NE numerada do exercício do início (ou anterior) sem data nos fatos pode ser o empenho prévio que faltou datar
+    numeradas = {m.group(0).upper() for f in fatos
+                 for m in _RX_NUM_NE.finditer(f"{f.get('valor') or ''} {f.get('descricao') or ''} {f.get('citacao') or ''}")}
+    outro_exercicio = d_ne.year != d_ini.year
+    ne_anterior = any(int(n[:4]) < d_ini.year for n in numeradas)
+    # casar por NÚMERO: NE do exercício do início que não aparece em nenhum fato datado pode ser a original sem data.
+    # (Contar fatos não serve: dois fatos datados da MESMA NE posterior «compensavam» a original — caso 080001/040644/2026.)
+    datadas = {m.group(0).upper() for _, f in nes
+               for m in _RX_NUM_NE.finditer(f"{f.get('valor') or ''} {f.get('descricao') or ''} {f.get('citacao') or ''}")}
+    sem_data_no_ano = any(int(n[:4]) == d_ini.year and n not in datadas for n in numeradas)
+    if outro_exercicio or ne_anterior or sem_data_no_ano:
+        return ResultadoRegra(nome, pontos, PENDENTE, None, False,
+                              f"início da execução {d_ini.isoformat()} e 1º empenho DATADO {d_ne.isoformat()}"
+                              + (" (outro exercício)" if d_ne.year != d_ini.year else "")
+                              + ": o empenho do exercício do início pode não ter sido capturado — lacuna (R1)",
+                              FONTE_L4320_60, ev)
+    return ResultadoRegra(nome, pontos, VERIFICADO, True, True,
+                          f"início da execução {d_ini.isoformat()} ANTES do 1º empenho {d_ne.isoformat()} "
+                          f"({(d_ne - d_ini).days} dias) no mesmo exercício — se houve regularização (emergência, DEA, "
+                          "reconhecimento de dívida) e qual o efeito é juízo", FONTE_L4320_60, ev)
+
+
 # ══ tudo junto ══════════════════════════════════════════════════════════════════════════════════════════════════
 def avaliar(fatos: list[dict], *, ob_paga: float | None, datas_ob: list[str] | None, cnpj: str | None,
             sancoes=None, suja=None, obs_valores: list[float] | None = None) -> list[ResultadoRegra]:
@@ -368,7 +433,7 @@ def avaliar(fatos: list[dict], *, ob_paga: float | None, datas_ob: list[str] | N
     r_reg, lei = regime(fatos)
     return [r_reg, dispensa_teto(fatos, lei), ob_acima_do_contrato(fatos, ob_paga), seq_pagamento(fatos, datas_ob),
             documentos(fatos), sancao(cnpj, sancoes=sancoes, suja=suja), dea_indenizacao(fatos),
-            ob_liquida(fatos, obs_valores)]
+            ob_liquida(fatos, obs_valores), empenho_previo(fatos)]
 
 
 # regras que medem EFEITO financeiro/legal: sem elas medidas o código não afirma "sem sinal" (vai ao juízo)

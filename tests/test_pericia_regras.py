@@ -14,6 +14,13 @@ def test_datas_e_valores_em_formato_dos_autos():
     assert PR.data_de("19/12/2025") == date(2025, 12, 19)
     assert PR.data_de("07 de novembro de 2024") == date(2024, 11, 7)
     assert PR.data_de("Janeiro/2026") is None            # competência não é data: não se chuta o dia
+    # 29/11/2026: 1.711 de 15.776 datas verificadas do E8 vêm com ano de 2 dígitos (NE do SIAFE: «09/10/26»)
+    assert PR.data_de("09/10/26") == date(2026, 10, 9)
+    assert PR.data_de("emitida em 06/11/24 para DRA") == date(2024, 11, 6)
+    assert PR.data_de("31/12/98") == date(1998, 12, 31)  # aa acima do ano corrente + 1 → século passado
+    assert PR.data_de("processo 12/34/567") is None       # não casa pedaço de número maior
+    assert PR.data_de("1/2/345") is None
+    assert PR.data_de("31/02/26") is None                 # data impossível não vira data
     assert PR.valor_de("R$ 1.127.083,91") == 1127083.91
     assert PR.valor_de("sem valor") is None               # ausência ≠ 0
 
@@ -192,3 +199,54 @@ def test_ob_liquida_sem_ob_ou_sem_nf_e_indisponivel():
     nf = [F("nf", "R$ 100.000,00", "valor da nota fiscal", "Nota Fiscal nº 12 — R$ 100.000,00")]
     assert PR.ob_liquida(nf, None).estado == PR.INDISPONIVEL and PR.ob_liquida(nf, None).sinal is None
     assert PR.ob_liquida([], [95000.0]).sinal is None
+
+
+# ── R_EMPENHO_PREVIO (O2, 29/11): execução iniciada antes do 1º empenho — conservadora contra NE não capturada ──
+def _ini(d):
+    return F("data", d, "Data de início da execução dos serviços", f"início da execução em {d}")
+
+
+def _ne(d, extra=""):
+    return F("data", d, f"Data de emissão da nota de empenho{extra}", f"Nota de Empenho emitida em {d}")
+
+
+def test_empenho_previo_positivo_mesmo_exercicio():
+    r = PR.empenho_previo([_ini("02/03/2025"), _ne("20/05/25")])
+    assert r.sinal is True and r.estado == PR.VERIFICADO and r.precisa_efeito and "79 dias" in r.resumo
+
+
+def test_empenho_previo_negativo_empenho_antes():
+    r = PR.empenho_previo([_ini("02/03/2025"), _ne("10/02/2025"), _ne("20/05/2025", " de reforço")])
+    assert r.sinal is False and r.estado == PR.VERIFICADO
+
+
+def test_empenho_previo_reforco_nao_conta_como_primeiro():
+    # só o reforço está datado depois do início: não há empenho ORIGINAL datado → não avaliável
+    r = PR.empenho_previo([_ini("02/03/2025"), _ne("20/05/2025", " — reforço")])
+    assert r.sinal is None and r.estado == PR.INDISPONIVEL
+
+
+def test_empenho_previo_outro_exercicio_ou_ne_sem_data_e_pendente():
+    assert PR.empenho_previo([_ini("02/03/2024"), _ne("15/01/2025")]).estado == PR.PENDENTE
+    sem_data = F("ne", "2025NE00774", "Nota de empenho vinculada ao processo", "2025NE00774")
+    com_data = F("ne", "2025NE00900", "NE 2025NE00900 emitida em 20/05/25", "2025NE00900\n20/05/25")
+    r = PR.empenho_previo([_ini("02/03/2025"), com_data, sem_data])
+    assert r.estado == PR.PENDENTE and r.sinal is None
+    anterior = F("ne", "2024NE01234", "Nota de empenho do exercício anterior", "2024NE01234")
+    assert PR.empenho_previo([_ini("02/03/2025"), _ne("20/05/25"), anterior]).estado == PR.PENDENTE
+
+
+def test_empenho_previo_sem_datas_e_indisponivel():
+    assert PR.empenho_previo([_ne("20/05/25")]).estado == PR.INDISPONIVEL
+    assert PR.empenho_previo([_ini("02/03/2025")]).sinal is None
+    assert any(r.regra == "R_EMPENHO_PREVIO" for r in PR.avaliar([_ini("02/03/2025")], ob_paga=None, datas_ob=None, cnpj=None))
+
+
+def test_empenho_previo_ne_original_sem_data_nao_e_compensada_por_fatos_repetidos():
+    # caso real 080001/040644/2026: a NE original (07719) sem data; DOIS fatos datados da MESMA NE posterior (09565)
+    fs = [F("data", "27/10/2026", "Data de emissão da ordem de serviço", "Data da Emissão: 27/10/2026"),
+          F("ne", "2026NE07719", "Nota de empenho vinculada à liquidação", "Nota de Empenho\n2026NE07719"),
+          F("ne", "2026NE09565", "Nota de Empenho original emitida em 29/10/26 para a Huna", "2026NE09565"),
+          F("data", "29/10/26", "Data de emissão e contabilização da nota de empenho", "Emitido/contabilizado em 29/10/26")]
+    r = PR.empenho_previo(fs)
+    assert r.estado == PR.PENDENTE and r.sinal is None, r.resumo
