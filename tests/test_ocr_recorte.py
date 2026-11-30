@@ -167,3 +167,28 @@ def test_visao_sem_chave_fica_declarada_e_nao_vira_nao_confere(tmp_path, monkeyp
     assert r[-1]["estado"] == "sem_leitor" and r[-1]["passo"] == 4 and "sem provedor" in r[-1]["motivo"]
     del leitores["visao"]
     assert R.conferir(pdf, _e5(motor="ppocrv6@3.4 (CPU)"), NUM[:1], leitores)[-1]["estado"] == "sem_leitor"
+
+
+def test_chaves_de_visao_vem_do_env_do_worker_sem_o_resto(tmp_path, monkeypatch):
+    """30/11/2026: o supervisor do fluxo não carrega o `.env`; `visao_com_chave()` dava falso em TODOS os nós e o 4º passo
+    (IA grátis com visão, decisão do dono de 29/11) nunca rodou na produção. Traz SÓ as chaves da visão, sem sobrescrever
+    o ambiente e sem trazer flag nenhuma do `.env` (o supervisor roda outros estágios no mesmo processo)."""
+    for k in (*R._CHAVES_VISAO, "CLOUDFLARE_ACCOUNT_ID", "JFN_FLAG_QUALQUER"):
+        monkeypatch.delenv(k, raising=False)
+    (tmp_path / ".env").write_text('GEMINI_API_KEY="g-1"\nNVIDIA_API_KEY=do-arquivo\nJFN_FLAG_QUALQUER=1\n# x=y\n'
+                                   "CLOUDFLARE_ACCOUNT_ID=conta\n", encoding="utf-8")
+    assert R.visao_com_chave() is False
+    monkeypatch.setenv("NVIDIA_API_KEY", "do-ambiente")             # o ambiente do processo vence o arquivo
+    trazidas = R.trazer_chaves_visao(tmp_path)
+    assert sorted(trazidas) == ["CLOUDFLARE_ACCOUNT_ID", "GEMINI_API_KEY"]
+    import os
+    assert os.environ["GEMINI_API_KEY"] == "g-1" and os.environ["NVIDIA_API_KEY"] == "do-ambiente"
+    assert "JFN_FLAG_QUALQUER" not in os.environ and R.visao_com_chave() is True
+    for k in ("GEMINI_API_KEY", "CLOUDFLARE_ACCOUNT_ID"):
+        monkeypatch.delenv(k, raising=False)
+
+
+def test_sem_env_no_worker_nada_muda(tmp_path, monkeypatch):
+    for k in R._CHAVES_VISAO:
+        monkeypatch.delenv(k, raising=False)
+    assert R.trazer_chaves_visao(tmp_path) == [] and R.visao_com_chave() is False

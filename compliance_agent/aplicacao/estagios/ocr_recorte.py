@@ -212,6 +212,29 @@ class LeitorTesseract:
 _CHAVES_VISAO = ("GEMINI_API_KEYS", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "NVIDIA_API_KEY", "CLOUDFLARE_API_TOKEN")
 
 
+_RAIZ_PROJETO = Path(__file__).resolve().parents[3]
+
+
+def trazer_chaves_visao(raiz: Path | None = None) -> list[str]:
+    """Traz do `.env` do worker SÓ as chaves da cascata de visão (e a conta da Cloudflare), sem sobrescrever o ambiente.
+    30/11/2026: o supervisor do fluxo não carrega o `.env` — `visao_com_chave()` dava falso em TODOS os nós e o 4º passo
+    (decisão do dono de 29/11) nunca rodou na produção. Não traz mais nada: o supervisor roda outros estágios no mesmo
+    processo, e uma flag do `.env` mudaria o comportamento deles. Nó sem as chaves no `.env` (it-campo) segue sem visão."""
+    nomes = {*_CHAVES_VISAO, "CLOUDFLARE_ACCOUNT_ID"}
+    try:
+        linhas = ((raiz or _RAIZ_PROJETO) / ".env").read_text(encoding="utf-8-sig", errors="ignore").splitlines()
+    except OSError:
+        return []
+    trazidas = []
+    for linha in linhas:
+        k, sep, v = linha.strip().partition("=")
+        k, v = k.strip(), v.strip().strip('"').strip("'")
+        if sep and k in nomes and v and not os.environ.get(k, "").strip():
+            os.environ[k] = v
+            trazidas.append(k)
+    return trazidas
+
+
 def visao_com_chave() -> bool:
     """Este nó tem chave de algum provedor da cascata de visão? (o worker do it-campo não tem — por desenho)"""
     return os.environ.get("JFN_VISAO_OFF", "").strip() != "1" and any(os.environ.get(k, "").strip()
@@ -295,6 +318,8 @@ def leitores_do_no() -> dict[str, Leitor]:
             out["tesseract"] = LeitorTesseract()
     if find_spec("surya") is not None and os.environ.get("JFN_RECORTE_GPU", "1") != "0" and gpu_no_ar():
         out["gpu"] = LeitorGPU()
+    if os.environ.get("JFN_RECORTE_VISAO", "1") != "0":
+        trazer_chaves_visao()
     if os.environ.get("JFN_RECORTE_VISAO", "1") != "0" and visao_com_chave():
         out[FAMILIA_VISAO] = LeitorVisao()
     return out
