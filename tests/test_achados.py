@@ -207,3 +207,38 @@ def test_apostilamento_e_rescisao_nao_contam_como_aditivo(con):
                     "'2025-05-01',?)", (tipo,))
     r = A.achados(con, "orgao", "400", de="2025-01-01", ate="2025-12-31", casos={})
     assert not [a for a in r["achados"] if a["regra"].startswith("aditivo")]
+
+
+# ── dinheiro sem cidade (contratos do TCE-RJ no território que não dizem onde o serviço acontece) ─────────────────────
+def _territorio(con):
+    con.executescript("ALTER TABLE contratos_siga ADD COLUMN url_pncp TEXT;")
+    con.execute("INSERT INTO contratos_siga (cod_ug, unidade, ano_contratacao) VALUES ('100','ORG - ANTIGO NOME',2019)")
+    t = sqlite3.connect(":memory:")
+    t.execute("CREATE TABLE territorio_contrato_estado (contrato_id TEXT, orgao TEXT, valor REAL, cod_ibge TEXT, multi INT,"
+              " regiao TEXT, abrangencia TEXT, objeto TEXT, data_assinatura TEXT)")
+    for cid, org, v, ibge, ab, obj, d in [
+            ("c1", "ORG - ÓRGÃO DE TESTE", 600.0, None, None, "CONFORME PROCESSO", "2025-03-01"),   # sem cidade, vago
+            ("c2", "ORG - ANTIGO NOME", 100.0, None, None, "Limpeza", "2025-04-01"),                # sem cidade, nome antigo
+            ("c3", "ORG - ÓRGÃO DE TESTE", 300.0, "3304557", None, "Obra", "2025-05-01"),           # com cidade
+            ("c4", "ORG - ÓRGÃO DE TESTE", 900.0, None, "estado_inteiro", "Rede", "2025-06-01"),    # estado inteiro: não é «sem cidade»
+            ("c5", "OUTRO - ÓRGÃO", 5000.0, None, None, "x", "2025-03-01")]:                        # outro órgão
+        t.execute("INSERT INTO territorio_contrato_estado VALUES (?,?,?,?,0,NULL,?,?,?)", (cid, org, v, ibge, ab, obj, d))
+    return t
+
+
+def test_sem_cidade_controle_positivo(con):
+    t = _territorio(con)
+    r = A.achados(con, "orgao", "100", de="2025-01-01", ate="2025-12-31", casos={}, territorio=t)
+    a = next(x for x in r["achados"] if x["regra"] == "sem_cidade")
+    assert a["valor"] == 700.0 and a["n"] == 2 and a["total"] == 1900.0 and a["n_objeto_vago"] == 1
+    assert a["natureza"] == "FATO" and "36,8%" in a["frase"] and "conforme processo" in a["frase"].lower()
+
+
+def test_sem_cidade_fora_da_janela_e_controle_negativo(con):
+    t = _territorio(con)
+    r = A.achados(con, "orgao", "100", de="2025-05-01", ate="2025-12-31", casos={}, territorio=t)
+    z = [x for x in r["achados"] if x["regra"] == "sem_cidade"]                  # só com cidade e estado inteiro:
+    assert len(z) == 1 and z[0]["valor"] == 0 and "0,0%" in z[0]["frase"] and z[0]["gravidade"] == 0   # zero é dito
+    t.execute("DROP TABLE territorio_contrato_estado")                           # base do território ausente: não quebra
+    assert not [x for x in A.achados(con, "orgao", "100", de="2025-01-01", ate="2025-12-31", casos={}, territorio=t)["achados"]
+                if x["regra"] == "sem_cidade"]

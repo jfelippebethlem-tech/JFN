@@ -42,6 +42,10 @@ def _pct(x: float) -> str:
     return f"{x:.1f}%".replace(".", ",")
 
 
+def _n(k: int) -> str:
+    return f"{k:,}".replace(",", ".")
+
+
 def _dt(iso: str | None) -> str:
     return f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}" if iso else "o início da base"
 
@@ -414,21 +418,21 @@ def r_aditivos(con, de, ate, governo, nome, *, ug: str | None = None, cnpj: str 
     if pendentes:
         k = len(pendentes)
         out.append(_base("aditivo_teto_pendente", "Aditivos a conferir",
-                         f"{k} contrato{'s' if k > 1 else ''} passa{'m' if k > 1 else ''} de 25% pelo valor inicial "
+                         f"{_n(k)} contrato{'s' if k > 1 else ''} passa{'m' if k > 1 else ''} de 25% pelo valor inicial "
                          f"publicado, mas a prova não fecha ({pendentes[0]['resumo'].split(': ')[-1]}). Pede leitura "
                          f"do termo; não é estouro.", "INDÍCIO", sum(p["acrescimo"] for p in pendentes), cob, fonte=fonte,
                          gravidade=1, contratos=pendentes))
-    nao_medidos = (f" Outros {sem_valor} contratos têm termo aditivo publicado sem o valor acrescido (não medidos)."
+    nao_medidos = (f" Outros {_n(sem_valor)} contratos têm termo aditivo publicado sem o valor acrescido (não medidos)."
                    if sem_valor else "")
     if lidos and not out:
         out.append(_base("aditivo_teto", "Aditivos acima de 25%",
-                         f"Nenhum dos {lidos} contratos com termo aditivo de valor legível assinado "
+                         f"Nenhum dos {_n(lidos)} contratos com termo aditivo de valor legível assinado "
                          f"{_rotulo_recorte(governo, de, ate)} passou do limite legal.{nao_medidos}", "FATO", 0, cob,
                          fonte=fonte, gravidade=0, n=lidos, sem_valor=sem_valor))
     elif sem_valor and not lidos:
         rot = _rotulo_recorte(governo, de, ate)
         out.append(_base("aditivo_teto", "Aditivos acima de 25%",
-                         f"{rot[0].upper() + rot[1:]}, {sem_valor} contrato{'s' if sem_valor > 1 else ''} de {nome} "
+                         f"{rot[0].upper() + rot[1:]}, {_n(sem_valor)} contrato{'s' if sem_valor > 1 else ''} de {nome} "
                          f"{'têm' if sem_valor > 1 else 'tem'} termo aditivo no PNCP, mas o termo foi publicado sem o valor "
                          f"acrescido: não se mede se passou de 25%. Pede o termo no processo.", "FATO", 0,
                          {**cob, "estado": "INDISPONIVEL", "nota": "termo publicado sem o valor acrescido"},
@@ -437,6 +441,66 @@ def r_aditivos(con, de, ate, governo, nome, *, ug: str | None = None, cnpj: str 
         out[-1]["frase"] += nao_medidos
         out[-1]["sem_valor"] = sem_valor
     return out
+
+
+def _territorio_padrao():
+    try:
+        from compliance_agent.territorio import base as TB
+        return TB.abrir()
+    except (sqlite3.Error, OSError, ImportError):
+        return None
+
+
+def _sem_cidade_abrindo(con, territorio, *args) -> list[dict]:
+    """`territorio` dado (teste, chamada em lote) é usado; senão abre a base do território e fecha ao fim."""
+    if territorio is not None:
+        return r_sem_cidade(con, territorio, *args)
+    terr = _territorio_padrao()
+    try:
+        return r_sem_cidade(con, terr, *args)
+    finally:
+        if terr is not None:
+            terr.close()
+
+
+def r_sem_cidade(con, terr, ug, de, ate, governo, nome) -> list[dict]:
+    """Quanto do que a UG contratou não diz EM QUE CIDADE o serviço acontece (pedido do dono, 29/11: «metade do dinheiro
+    jogado no meio do nada»). Contrato do território (TCE-RJ) ligado à UG pelo próprio registro: todos os nomes de
+    unidade que o SIGA dá a essa UG (medido 29/11: 133 nomes, nenhum com duas UGs; 2 UGs renomeadas) e o nº PNCP que o
+    contrato do SIGA traz. O balde é o do mapa (`territorio.agrega.SEM_MUNICIPIO_ESTADO`)."""
+    from compliance_agent.territorio.agrega import SEM_MUNICIPIO_ESTADO
+    if terr is None or not _tem(terr, "territorio_contrato_estado"):
+        return []
+    cob = R.cobertura("territorio", de, ate)
+    fonte = "TCE-RJ · contratos com lugar (território)"
+    if cob["estado"] == "INDISPONIVEL":
+        return [_base("sem_cidade", "Dinheiro sem cidade", f"Sem contrato com lugar na base {_rotulo_recorte(governo, de, ate)}: "
+                      f"não se mede onde a {nome} gastou.", "FATO", 0, cob, fonte=fonte, gravidade=0)]
+    nomes = [u for (u,) in con.execute("SELECT DISTINCT unidade FROM contratos_siga WHERE cod_ug = ? AND unidade IS NOT NULL",
+                                       (ug,))] if _tem(con, "contratos_siga") else []
+    ids = _contratos_pncp_do_estado(con, ug=ug) if nomes else []
+    if not nomes and not ids:
+        return []
+    lo = de or "0000-00-00"
+    cond = " OR ".join(x for x in (f"orgao IN ({','.join('?' * len(nomes))})" if nomes else "",
+                                    f"contrato_id IN ({','.join('?' * len(ids))})" if ids else "") if x)
+    n = tot = sem = n_sem = vago = 0
+    for v, s_, obj in terr.execute(
+            f"SELECT valor, {SEM_MUNICIPIO_ESTADO}, upper(coalesce(objeto,'')) LIKE 'CONFORME %' FROM ("
+            f"SELECT DISTINCT contrato_id, valor, cod_ibge, multi, regiao, abrangencia, objeto FROM territorio_contrato_estado "
+            f"WHERE ({cond}) AND data_assinatura BETWEEN ? AND ?)", (*nomes, *ids, lo, ate)):
+        n += 1; tot += v or 0
+        if s_:
+            n_sem += 1; sem += v or 0; vago += bool(obj)
+    if not n or tot <= 0:
+        return []
+    pct = 100 * sem / tot
+    rot = _rotulo_recorte(governo, de, ate)
+    frase = (f"{rot[0].upper() + rot[1:]}, a {nome} assinou {_n(n)} contratos ({_bi(tot)}); {_pct(pct)} desse valor "
+             f"({_bi(sem)}, {_n(n_sem)} contratos) não diz em que cidade o serviço acontece"
+             + (f" — {_n(vago)} {'dizem' if vago > 1 else 'diz'} só «conforme processo»" if vago else "") + ". Sem a cidade, o dinheiro não entra no mapa.")
+    return [_base("sem_cidade", "Dinheiro sem cidade", frase, "FATO", sem, cob, fonte=fonte, n=n_sem, total=round(tot, 2),
+                  n_contratos=n, n_objeto_vago=vago, gravidade=2 if pct >= 50 else 1 if pct >= 25 else 0)]
 
 
 # ── regras do fornecedor ───────────────────────────────────────────────────────────────────────────────────────
@@ -532,7 +596,7 @@ def r_governos_fornecedor(con, cnpj, nome) -> list[dict]:
 
 
 def achados(con, entidade: str, ident: str, *, governo: str | None = None, de: str | None = None,
-            ate: str | None = None, casos: dict | None = None) -> dict:
+            ate: str | None = None, casos: dict | None = None, territorio=None) -> dict:
     jan = R.janela(governo=governo, de=de, ate=ate)
     if jan is None:
         return {"entidade": entidade, "id": ident, "achados": [], "nota": "Esse governo ainda não começou."}
@@ -559,7 +623,8 @@ def achados(con, entidade: str, ident: str, *, governo: str | None = None, de: s
     nome = nome_completo.split(" - ")[0].strip() if " - " in nome_completo else nome_completo
     conc = r_concentracao(con, ident, de, ate, governo, nome)
     lista = (conc + r_cruzamento(con, conc[0] if conc else None, nome, ident, ate, casos)
-             + r_dezembro(con, ident, de, ate, governo, nome) + r_aditivos(con, de, ate, governo, nome, ug=ident))
+             + r_dezembro(con, ident, de, ate, governo, nome) + r_aditivos(con, de, ate, governo, nome, ug=ident)
+             + _sem_cidade_abrindo(con, territorio, ident, de, ate, governo, nome))
     if not governo and not de:
         lista += r_mudanca_governos(con, ident, nome)
     lista.sort(key=lambda a: (a["regra"] != "concentracao", -a.get("gravidade", 0), -a["valor"]))

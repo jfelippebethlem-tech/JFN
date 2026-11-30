@@ -26,6 +26,9 @@ from pathlib import Path
 from compliance_agent.territorio import base
 from compliance_agent.territorio.geo import nome_municipio, ras_por_ap
 
+# «Sem cidade»: o contrato não diz onde o serviço acontece — nem município, nem vários, nem região, nem abrangência
+# (estado inteiro / despesa do próprio órgão). Fonte única do balde (painel, ficha do órgão em `achados`).
+SEM_MUNICIPIO_ESTADO = "cod_ibge IS NULL AND multi=0 AND regiao IS NULL AND abrangencia IS NULL"
 PERIODOS = {"vigentes": "status='em_execucao'", "2023": "(vig_fim IS NULL OR vig_fim>='2023-01-01')", "tudo": "1=1"}
 GRAUS = ("explicito", "unidade")
 GRAUS_PADRAO = GRAUS
@@ -142,7 +145,7 @@ def baldes_estado(c: sqlite3.Connection, periodo: str = "tudo") -> dict:
     w = PERIODOS.get(periodo, PERIODOS["tudo"])
     um = lambda cond: dict(c.execute(  # noqa: E731
         f"SELECT COUNT(*) n, COALESCE(SUM(valor),0) valor FROM territorio_contrato_estado WHERE {cond} AND {w}").fetchone())
-    b = {"sem_municipio": um("cod_ibge IS NULL AND multi=0 AND regiao IS NULL AND abrangencia IS NULL"),
+    b = {"sem_municipio": um(SEM_MUNICIPIO_ESTADO),
          "estado_inteiro": um("cod_ibge IS NULL AND multi=0 AND abrangencia='estado_inteiro'"),
          # despesa do PRÓPRIO órgão (ex-grau `sede`): sem território, não é investimento em cidade — nunca vai ao mapa
          "orgao_proprio": um("cod_ibge IS NULL AND multi=0 AND abrangencia='orgao_proprio'"), "multimunicipio": um("multi=1"),
@@ -162,7 +165,7 @@ def sem_municipio_por_orgao(c: sqlite3.Connection, periodo: str = "tudo", n: int
     """Os órgãos com mais contrato SEM município (o balde `sem_municipio`), com quantos objetos citam uma unidade de
     saúde/escola e quantos dizem só «conforme processo» — onde a atribuição pode melhorar lendo o processo."""
     w = PERIODOS.get(periodo, PERIODOS["tudo"])
-    sem = "cod_ibge IS NULL AND multi=0 AND regiao IS NULL AND abrangencia IS NULL"
+    sem = SEM_MUNICIPIO_ESTADO
     out = []
     for orgao, k, v, k_proc, v_proc in c.execute(
             f"SELECT orgao, COUNT(*), COALESCE(SUM(valor),0), "
