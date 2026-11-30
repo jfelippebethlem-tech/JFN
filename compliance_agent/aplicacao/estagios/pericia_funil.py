@@ -170,7 +170,7 @@ def juiz_modelo(modelo: str, con_fluxo=None):
     from compliance_agent.adaptadores.llm import gateway as G
 
     def julgar(sis: str, instr: str, documentos: list):
-        if P.motivo_assinatura(con_fluxo):
+        if P.motivo_assinatura(con_fluxo) and not P._freebuff_julga(P.TAREFA, modelo):
             return None
         try:
             r = G.chamar(P.TAREFA, [{"role": "system", "content": sis}, {"role": "user", "content": instr}],
@@ -178,7 +178,7 @@ def juiz_modelo(modelo: str, con_fluxo=None):
                          documentos=documentos, max_tokens=P.MAX_TOKENS_SAIDA, timeout=900, so_camadas=[2])
         except (G.SemProvedor, G.OrcamentoEsgotado, G.CamadaForaDaPolitica):
             return None
-        return P.Julgamento(texto=r.texto, motor=f"{r.modelo or modelo}@assinatura")
+        return P.Julgamento(texto=r.texto, motor=P.rotulo_motor(r.modelo, modelo))
     return julgar
 
 

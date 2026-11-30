@@ -200,6 +200,10 @@ def chamar_opus(prompt: str, executor: str) -> tuple[str | None, str, str]:
     """(texto, modelo, motivo). Só a ASSINATURA (`backend="cli"`): sem ela, None — nunca a API paga."""
     from compliance_agent.llm import claude_motor
     from compliance_agent.llm import conferencia_executor as CE
+    from tools import freebuff_p
+    if freebuff_p.juiz_ligado(TAREFA):           # dono 30/11: freebuff no lugar do Opus (esquema sombra; teste)
+        r = freebuff_p.julgar(TAREFA, prompt, sistema=SISTEMA)
+        return (r[0], r[1], "") if r else (None, "", claude_motor.ultimo_motivo or "freebuff sem resposta")
     p = claude_motor.pensar(TAREFA, prompt, modelo=claude_motor.MODELO_JUIZO, sistema=SISTEMA, backend="cli",
                             timeout=TIMEOUT_S, executar=CE.executar_em(executor))
     if p is None:
@@ -291,7 +295,9 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         if estado is not None:
             _gravar(con, esq, ctx, alvo, ref, item, m, decisao, estado, motivo)
             return _resultado(alvo, ref, m, decisao, estado, motivo, esq)
-        recusa, executor = porta_opus()
+        from tools import freebuff_p
+        # freebuff no lugar do Opus: a porta da ASSINATURA (ritmo, teto da semana, executor) não se aplica a ele
+        recusa, executor = (None, "freebuff") if freebuff_p.juiz_ligado(TAREFA) else porta_opus()
         if recusa:
             _gravar(con, esq, ctx, alvo, ref, item, m, decisao, ABSTEVE, recusa)
             raise SemCota(f"{ABSTEVE}({recusa}) — {alvo} {ref}, motivos {','.join(m['motivos'])}")

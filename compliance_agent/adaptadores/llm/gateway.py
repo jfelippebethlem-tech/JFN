@@ -543,6 +543,12 @@ def _assinatura_nao_tentou(tarefa: str, motivo: str) -> bool:
 def _backend_assinatura(*, tarefa, sistema, prompt, schema, modelo_pref, max_tokens, timeout,
                         espera=None) -> Retorno | None:
     from compliance_agent.llm import claude_motor
+    from tools import freebuff_p
+    if freebuff_p.juiz_ligado(tarefa) and freebuff_p.opus_fora(tarefa, modelo_pref or ""):
+        r = freebuff_p.julgar(tarefa, prompt, sistema=sistema, schema=schema, timeout=timeout)
+        if r is None:
+            raise RuntimeError(claude_motor.ultimo_motivo or "freebuff sem resposta")
+        return Retorno(texto=r[0], modelo=r[1])
     p = claude_motor.pensar(tarefa, prompt, schema=schema, modelo=modelo_pref or claude_motor.MODELO_VOLUME,
                             sistema=sistema, timeout=timeout, backend="cli",
                             **({"espera": espera} if espera is not None else {}))

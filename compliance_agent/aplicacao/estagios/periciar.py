@@ -835,13 +835,24 @@ def motivo_assinatura(con_fluxo=None) -> str | None:
     return ritmo.motivo_local(TAREFA)               # contingência + a exceção do dono (só no escopo do ensaio O8.5)
 
 
+def rotulo_motor(quem: str | None, modelo: str) -> str:
+    """`<modelo>@assinatura`; o freebuff já vem rotulado (`…@teste`) e não é a assinatura."""
+    return quem if (quem or "").startswith("freebuff:") else f"{quem or modelo}@assinatura"
+
+
+def _freebuff_julga(tarefa: str, modelo: str) -> bool:
+    """Dono 30/11: o freebuff julga no lugar do Opus (o ritmo da ASSINATURA não se aplica a ele)."""
+    from tools import freebuff_p
+    return freebuff_p.juiz_ligado(tarefa) and bool(freebuff_p.opus_fora(tarefa, modelo))
+
+
 def juiz_assinatura(con_fluxo=None, modelo: str = MODELO) -> Juiz:
     """Opus pela ASSINATURA via gateway (camada 2 só), com os documentos em `documentos` (o gateway faz o datamarking
     e a detecção de injeção). Ritmo contido ⇒ None."""
     from compliance_agent.adaptadores.llm import gateway as G
 
     def julgar(sis: str, instr: str, documentos: list) -> Julgamento | None:
-        if motivo_assinatura(con_fluxo):
+        if motivo_assinatura(con_fluxo) and not _freebuff_julga(TAREFA, modelo):
             return None
         try:
             r = G.chamar(TAREFA, [{"role": "system", "content": sis}, {"role": "user", "content": instr}],
@@ -850,7 +861,7 @@ def juiz_assinatura(con_fluxo=None, modelo: str = MODELO) -> Juiz:
         except (G.SemProvedor, G.OrcamentoEsgotado, G.CamadaForaDaPolitica) as e:
             print(f"periciar: assinatura não julgou — {str(e)[:200]}", file=sys.stderr)
             return None
-        return Julgamento(texto=r.texto, motor=f"{r.modelo or modelo}@assinatura")
+        return Julgamento(texto=r.texto, motor=rotulo_motor(r.modelo, modelo))
     return julgar
 
 

@@ -233,3 +233,36 @@ def test_memoria_vai_para_o_agents_md_e_a_sombra_grava_a_versao(monkeypatch, tmp
     assert "fila-1/AGENTS.md" in enviados[0][0] and "Nota 7 a 10 SÓ" in enviados[0][1]
     falhou = F.instalar_memoria(("vm3",), remover=True, rodar=lambda a, **k: SimpleNamespace(returncode=1))
     assert falhou == {"vm3": False} and F.memoria_instalada() == F.MEMORIA_VERSAO   # falha não muda o estado
+
+
+def test_sem_opus_na_pericia_e_conferencia_so_com_a_chave(monkeypatch):
+    """Dono 30/11 ~10h30: «evite o opus nas perícias e conferência, de resto pode o claude»."""
+    from compliance_agent.llm import claude_motor as CM
+    monkeypatch.delenv("JFN_OPUS_FORA_PERICIA", raising=False)
+    assert F.opus_fora("pericia_integral", CM.MODELO_JUIZO) is None            # sem a chave: nada muda
+    monkeypatch.setenv("JFN_OPUS_FORA_PERICIA", "1")
+    assert F.opus_fora("conferencia_opus", CM.MODELO_JUIZO)
+    assert F.opus_fora("pericia_integral", CM.MODELO_VOLUME) is None           # Sonnet segue
+    assert F.opus_fora("parecer_juridico", CM.MODELO_JUIZO) is None            # fora da perícia: Opus segue
+    assert CM.pensar("conferencia_opus", "x", modelo=CM.MODELO_JUIZO, executar=lambda *a, **k: 1 / 0) is None
+    assert "Opus fora" in CM.ultimo_motivo                                     # nem o CLI nem a API foram tocados
+
+
+def test_freebuff_julga_o_e11_pelo_gateway_e_o_e12(monkeypatch):
+    from compliance_agent.adaptadores.llm import gateway as G
+    from compliance_agent.aplicacao.estagios import conferir as E12
+    from compliance_agent.llm import claude_motor as CM
+    monkeypatch.setenv("JFN_OPUS_FORA_PERICIA", "1")
+    monkeypatch.setenv("JFN_FREEBUFF_JUIZ", "1")
+    pedidos = []
+    monkeypatch.setattr(F, "pensar", lambda t, p, **k: pedidos.append((t, p)) or SimpleNamespace(texto="{}"))
+    r = G._backend_assinatura(tarefa="pericia_integral", sistema="s", prompt="autos", schema=None,
+                              modelo_pref=CM.MODELO_JUIZO, max_tokens=10, timeout=60)
+    assert r.texto == "{}" and r.modelo == F.MODELO_JUIZ
+    texto, modelo, _ = E12.chamar_opus("confira", "freebuff")
+    assert modelo == F.MODELO_JUIZ and [t for t, _ in pedidos] == ["pericia_integral", "conferencia_e12"]
+    monkeypatch.setenv("JFN_FREEBUFF_JUIZ", "0")                               # sem a chave: o E12 volta ao Opus
+    assert E12.chamar_opus("confira", "vm2")[0] is None and "Opus fora" in CM.ultimo_motivo
+
+
+from types import SimpleNamespace  # noqa: E402

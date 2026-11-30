@@ -320,6 +320,37 @@ def pensar(tarefa: str, entrada: str, *, sistema: str = "", timeout: float = 600
     return None
 
 
+# ── FREEBUFF NO LUGAR DO OPUS NA PERÍCIA E NA CONFERÊNCIA (dono 30/11 ~10h30: «religue com o freebuff pra testar e
+# sem opus» + «só quero que evite o opus nas perícias e conferência, de resto pode o claude se precisar»).
+# Só a esteira nova (E11 pelo gateway, E12), que grava no esquema `sombra` do PG — nenhuma rota lê. Fora dela, o Opus
+# nessas tarefas só é BARRADO (`opus_fora`, em `claude_motor.pensar`): cai na cascata/contingência que já existia.
+TAREFAS_SEM_OPUS = ("pericia_integral", "pericia_execucao", "pericia_fornecedor", "conferencia_e12",
+                    "conferencia_opus", "verificacao_opus")
+TAREFAS_JUIZ_FREEBUFF = ("pericia_integral", "conferencia_e12")       # as da esteira nova (esquema sombra)
+MODELO_JUIZ = "freebuff:deepseek-v4.1-flash@teste"
+
+
+def opus_fora(tarefa: str, modelo: str) -> str | None:
+    """Motivo para NÃO chamar o Opus (None = pode). Chave: JFN_OPUS_FORA_PERICIA=1."""
+    if os.environ.get("JFN_OPUS_FORA_PERICIA", "").strip() != "1" or "opus" not in (modelo or "").lower():
+        return None
+    return "Opus fora da perícia e da conferência (dono 30/11)" if tarefa in TAREFAS_SEM_OPUS else None
+
+
+def juiz_ligado(tarefa: str) -> bool:
+    """O freebuff julga esta tarefa no lugar do Opus? Chave: JFN_FREEBUFF_JUIZ=1 (só no nó com conta do freebuff)."""
+    return os.environ.get("JFN_FREEBUFF_JUIZ", "").strip() == "1" and tarefa in TAREFAS_JUIZ_FREEBUFF
+
+
+def julgar(tarefa: str, prompt: str, *, sistema: str = "", schema=None, timeout: float = 900) -> tuple[str, str] | None:
+    """(texto, modelo) do freebuff, ou None. Com `schema`, a instrução de formato vai no fim do prompt."""
+    if schema is not None:
+        from compliance_agent.llm.json_resposta import instrucao_schema
+        prompt = prompt + instrucao_schema(schema)
+    p = pensar(tarefa, prompt, sistema=sistema, timeout=timeout)
+    return (p.texto, MODELO_JUIZ) if p is not None else None
+
+
 SOMBRA = Path(__file__).resolve().parents[1] / "data" / "conferencia_freebuff.db"
 
 
