@@ -23,17 +23,22 @@ def chaves(cap) -> list[str]:
         "WHERE c.estado = 'a_conferir' ORDER BY 1, 2")]
 
 
-def reabrir(con, ks: list[str]) -> int:
+def reabrir(con, ks: list[str], so_no: str | None = None) -> int:
+    """`so_no`: restringe os jobs reabertos a UM nó pelo `payload->'nos'` (o mesmo filtro da reserva; a `volta` do
+    estágio segue valendo se o nó cair). 30/11/2026: só a VM-2 tem as chaves da IA com visão (4º passo) — reabrir sem
+    restrição deixava o it-campo, ocioso, repetir a mesma leitura sem visão."""
+    nos = "" if not so_no else ", payload = jsonb_set(payload, '{nos}', to_jsonb(ARRAY[%s]::text[])), no_preferido = %s"
     r = con.execute(
         "UPDATE jobs SET estado = 'fila', tentativas = 0, erro_tipo = NULL, erro_resumo = NULL, efeito = NULL, "
-        "dono = NULL, prazo = NULL, concluido_em = NULL, disponivel_em = now() "
-        "WHERE chave = ANY(%s) AND estado = 'feito' RETURNING chave", (ks,)).fetchall()
+        "dono = NULL, prazo = NULL, concluido_em = NULL, disponivel_em = now()" + nos +
+        " WHERE chave = ANY(%s) AND estado = 'feito' RETURNING chave", ((so_no, so_no, ks) if so_no else (ks,))).fetchall()
     return len(r)
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="reabrir_ocr_a_conferir")
     ap.add_argument("--executar", action="store_true")
+    ap.add_argument("--so-no", help="reabre restrito a este nó (ex.: vm2, o único com as chaves da visão)")
     a = ap.parse_args(argv)
     from compliance_agent.aplicacao.estagios import fatos as E8
     from compliance_agent.fluxo import fila
@@ -48,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
                                  (ks,)).fetchall()
         print(f"documentos a_conferir: {len(ks)}; jobs na fila por estado: {dict(existentes)}")
         if a.executar:
-            print(f"reabertos: {reabrir(con, ks)}")
+            print(f"reabertos: {reabrir(con, ks, a.so_no)}" + (f" (só no nó {a.so_no})" if a.so_no else ""))
         else:
             print("ensaio: nada reaberto (use --executar)")
     finally:
