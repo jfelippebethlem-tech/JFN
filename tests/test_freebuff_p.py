@@ -266,3 +266,13 @@ def test_freebuff_julga_o_e11_pelo_gateway_e_o_e12(monkeypatch):
 
 
 from types import SimpleNamespace  # noqa: E402
+
+
+def test_ritmo_da_assinatura_nao_segura_o_que_o_freebuff_julga(monkeypatch):
+    from compliance_agent.fluxo import ritmo
+    monkeypatch.setattr(ritmo, "ler", lambda con: (None, 0))                   # sem medição: porta fechada
+    assert ritmo.motivo(None, "conferencia_e12")
+    monkeypatch.setenv("JFN_OPUS_FORA_PERICIA", "1")
+    monkeypatch.setenv("JFN_FREEBUFF_JUIZ", "1")
+    assert ritmo.motivo(None, "conferencia_e12") is None and ritmo.motivo(None, "pericia_integral") is None
+    assert ritmo.motivo(None, "leitura_integral")                              # o E8 (Claude) segue no ritmo

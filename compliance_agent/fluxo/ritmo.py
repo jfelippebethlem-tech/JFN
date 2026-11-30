@@ -46,6 +46,9 @@ def ler(con) -> tuple[dict | None, float | None]:
 def motivo(con, tarefa: str) -> str | None:
     """Por que o job desta tarefa NÃO reserva agora (None = pode). Mesmas regras de `contingencia.motivo_bloqueio`
     para o ritmo semanal: contido segura tudo menos o canário; economia segura o que não é RESERVA_OPUS."""
+    from tools import freebuff_p
+    if freebuff_p.juiz_ligado(tarefa) and freebuff_p.opus_fora(tarefa, "opus"):
+        return None                     # dono 30/11: o freebuff julga no lugar do Opus — não gasta a assinatura
     try:
         m, idade = ler(con)
     except psycopg.Error as exc:
