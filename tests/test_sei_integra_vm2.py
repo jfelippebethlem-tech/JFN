@@ -23,6 +23,9 @@ def _isolar(monkeypatch, tmp_path):
     monkeypatch.setattr(F, "ARQUIVO", tmp_path / "data" / "sei_arquivo")
     monkeypatch.setattr(V, "RAIZ", tmp_path)
     monkeypatch.setattr(V, "PRE", tmp_path / "pre_ausente.json")   # sem isto lia o pré-cálculo REAL da VM-1
+    # RESERVA é calculada no import (RAIZ real): sem isto `exportar(no="vm2")` gravava/lia a reserva REAL da VM-2
+    monkeypatch.setattr(V, "RESERVA", tmp_path / "data" / ".integras_vm2_reserva.json")
+    monkeypatch.setattr(F, "RESERVA_VM2", tmp_path / "data" / ".integras_vm2_reserva.json")
     monkeypatch.setattr(F, "_fila_reler_por_ob", lambda: [])
     monkeypatch.setattr(F, "_fila_execucao", lambda: [])                # sem isto lia a sei_fila_captura REAL
     monkeypatch.setattr(F, "_fila_inscrita", lambda: ["SEI-300000/000003/2025"])
