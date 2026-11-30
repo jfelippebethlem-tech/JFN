@@ -45,11 +45,11 @@ def test_nenhum_resultado_sem_controle_positivo_e_transitorio(monkeypatch):
 
 
 def test_nenhum_resultado_com_controle_positivo_e_permanente(monkeypatch):
-    with pytest.raises(ErroPermanente, match="controle positivo"):
-        _e2_vazio(monkeypatch, sem_resultado=True, controle_positivo=True)
     from compliance_agent.sei import pesquisa_publica as PP
     monkeypatch.setattr(A, "obter_navegador_publico", lambda pares=None: PP.NavegadorPublico(
         sessao=object(), consultar_fn=lambda s, p: (PP.NAO_ACHADO, None)))       # O3.8: nem a pesquisa pública o acha
+    with pytest.raises(ErroPermanente, match="controle positivo.*pesquisa pública não o encontra"):
+        _e2_vazio(monkeypatch, sem_resultado=True, controle_positivo=True)
     with pytest.raises(ErroPermanente, match="RESTRITO.*não o encontra"):
         _e2_vazio(monkeypatch, restrito="Unidade atual não possui acesso")
 
@@ -340,3 +340,16 @@ def test_documento_sem_link_com_par_do_acervo_sai_pela_conferencia(pg, monkeypat
     r, ok = _e3(nome, 1, tmp_path)
     assert ok and conferidos == [("90000003", "05E0B8EB")]
     assert _e2(nome, 2)["faltantes"] == 0
+
+
+@precisa_pg
+def test_nenhum_resultado_no_sei_interno_le_pela_pesquisa_publica(pg, monkeypatch, tmp_path):  # noqa: F811
+    """30/11/2026: o matriz do MUV (SEI-330018/000655/2021) dava «Nenhum resultado» com controle positivo no SEI
+    interno e era declarado invisível — e a pesquisa pública o abria com 1.826 documentos. O E2 tenta a pública ANTES
+    de declarar sigilo integral."""
+    con, nome = pg
+    pub = _publico([])
+    monkeypatch.setattr(A, "obter_navegador", lambda: _NavVazio(sem_resultado=True, controle_positivo=True))
+    monkeypatch.setattr(A, "obter_navegador_publico", lambda pares=None: pub)
+    ef = _e2(nome, 1)
+    assert ef["via"] == "pesquisa_publica" and ef["faltantes"] == 2 and ef["restritos"] == 1

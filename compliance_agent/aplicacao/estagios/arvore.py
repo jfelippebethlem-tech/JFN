@@ -455,9 +455,12 @@ def _lente(payload: dict) -> list[str]:
 def _handler(payload: dict, ctx: Contexto) -> Resultado:
     processo = processo_do(payload, ctx)
     lido = ler_arvore(obter_navegador(), processo)
-    if not lido["docs"] and lido["restrito"]:
+    invisivel = not lido["docs"] and lido["sem_resultado"] and lido.get("controle_positivo") is True
+    if not lido["docs"] and (lido["restrito"] or invisivel):
         # O3.8 (27/11/2026): RESTRITO é da UNIDADE logada, não do público — a pesquisa pública abre árvore e documentos
         # de boa parte deles. Só vira ForaDeAlcance se nem ela tiver documento com link.
+        # 30/11/2026: o mesmo vale para «Nenhum resultado» com controle positivo — o matriz do MUV
+        # (SEI-330018/000655/2021) era declarado invisível e a pesquisa pública o abria com 1.826 documentos.
         c0 = conectar(payload.get("dsn"), payload.get("esquema"))
         try:
             pares = pares_crc(c0, processo)
@@ -465,14 +468,14 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
             c0.close()
         pub = ler_arvore(obter_navegador_publico(pares), processo)
         if not any(d.get("u") or d.get("crc") for d in pub["docs"]):
-            raise ForaDeAlcance(f"{processo}: SEI respondeu RESTRITO ({lido['restrito']}) e a pesquisa pública "
-                                f"{'só mostra a árvore' if pub['docs'] else 'não o encontra'} ({len(pub['docs'])} doc)"
-                                " — rota: conferência de autenticidade ou ofício")
+            como = f"{'só mostra a árvore' if pub['docs'] else 'não o encontra'} ({len(pub['docs'])} doc)"
+            if lido["restrito"]:
+                raise ForaDeAlcance(f"{processo}: SEI respondeu RESTRITO ({lido['restrito']}) e a pesquisa pública "
+                                    f"{como} — rota: conferência de autenticidade ou ofício")
+            raise ForaDeAlcance(f"{processo}: 'Nenhum resultado' com controle positivo na mesma sessão e a pesquisa "
+                                f"pública {como} — invisível à pesquisa (sigilo integral); rota: requisição formal")
         lido = pub
     if not lido["docs"]:
-        if lido["sem_resultado"] and lido.get("controle_positivo") is True:
-            raise ForaDeAlcance(f"{processo}: 'Nenhum resultado' com controle positivo na mesma sessão — invisível à "
-                                 "pesquisa (sigilo integral); rota: requisição formal")
         if lido["sem_resultado"]:
             raise RuntimeError(f"{processo}: INDISPONIVEL — 'Nenhum resultado' SEM controle positivo na sessão "
                                f"(controle={lido.get('controle_positivo')!r}): 0 ambíguo, transitório")
