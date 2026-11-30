@@ -262,6 +262,13 @@ EMPENHO (NE) → LIQUIDAÇÃO → PAGAMENTO (OB)
 - **Dupla numeração de UG** (detalhe em "UGs Relevantes" acima): dados abertos **TFE** (que alimentam
   `compliance.db`) usam 6 dígitos (ex.: `133100`); **SIAFE-Rio 2** usa numeração própria. Órgão resolve pelo
   **código** da UG (`compliance_agent/ugs.py` + `data/ug_canonico.json`), nunca pelo texto da OB. **ITERJ = `133100`** (TFE) / `270042` (SIAFE).
+- **Siglas SIAFE × TFE (conferido em fonte, 30/11/2026):** **SIAFE-Rio** = o sistema de execução orçamentária e
+  financeira onde a OB nasce (a fonte). **TFE** = aplicação de consulta pública da SEFAZ-RJ em
+  `tfe.fazenda.rj.gov.br`, que a própria SEFAZ chama de «Aplicação TFE» (Plano de Dados Abertos,
+  portal.fazenda.rj.gov.br/transparencia/wp-content/uploads/sites/16/2025/03/Plano_de_Dados_Abertos.pdf); o conjunto
+  oficial `tfe-despesa` (dadosabertos.rj.gov.br, organização SEFAZ) diz: «despesas públicas estaduais de forma online
+  (um dia de defasagem), como espelho do SIAFE-Rio». **A expansão da sigla NÃO aparece em fonte oficial**: não
+  escrever «Tesouro da Fazenda Estadual» nem outra por suposição. Na tela, dizer «espelho do SIAFE (TFE/SEFAZ)».
 - **SIAFE-Rio 2 — WAF/exercícios:** o WAF bloqueia IP não-gov (acesso só por login real; detalhe de automação
   em "MOTOR DE RELATÓRIOS"/`docs/SIAFE-RIO2-GUIA-AUTOMACAO.md`). Rotina diária `siafe_runner diario`
   (cron 05:00, incremental) + backfill por sweep. Códigos de exercício: **2024=`3`, 2025=`2`, 2026=`1`**
