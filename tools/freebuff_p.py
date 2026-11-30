@@ -41,12 +41,22 @@ def _tmux(*a: str) -> str:
     return subprocess.run(["tmux", *a], capture_output=True, text=True).stdout
 
 
-def _viva() -> bool:
-    return subprocess.run(["tmux", "has-session", "-t", SESSAO], capture_output=True).returncode == 0
+def _viva(sessao: str = SESSAO) -> bool:
+    return subprocess.run(["tmux", "has-session", "-t", sessao], capture_output=True).returncode == 0
 
 
-def _estado() -> dict:
-    p = ESTADO / "estado.json"
+def lugar(conta: str = "") -> tuple[Path, Path, str, Path | None]:
+    """(pasta, estado, sessão tmux, HOME do freebuff) de uma CONTA. Dono 30/11: «tem 4 credenciais do google no
+    it-campo… abre um freebuff em cada máquina pra dar velocidade» — cada conta tem HOME próprio (~/fb-conta-<c>, onde
+    o freebuff guarda a credencial em .config/manicode), sessão, trava e estado próprios. Conta vazia = a padrão."""
+    if not conta:
+        return PASTA, ESTADO, SESSAO, None
+    c = re.sub(r"[^\w-]", "_", conta)[:20]
+    return PASTA.parent / f"fila-{c}", ESTADO / c, f"{SESSAO}-{c}", Path.home() / f"fb-conta-{c}"
+
+
+def _estado(estado: Path = ESTADO) -> dict:
+    p = estado / "estado.json"
     hoje = date.today().isoformat()
     try:
         e = json.loads(p.read_text())
@@ -57,8 +67,8 @@ def _estado() -> dict:
     return e
 
 
-def _gravar(e: dict) -> None:
-    (ESTADO / "estado.json").write_text(json.dumps(e, ensure_ascii=False))
+def _gravar(e: dict, estado: Path = ESTADO) -> None:
+    (estado / "estado.json").write_text(json.dumps(e, ensure_ascii=False))
 
 
 def pedido(n: int, rotulo: str, arq: str) -> str:
@@ -67,17 +77,19 @@ def pedido(n: int, rotulo: str, arq: str) -> str:
             "só a resposta final, no formato pedido, em resposta.txt. Não mexa em outros arquivos nem rode comandos.")
 
 
-def perguntar(prompt: str, rotulo: str = "", timeout: int = 600, ja_limpo: bool = False) -> tuple[int, str]:
+def perguntar(prompt: str, rotulo: str = "", timeout: int = 600, ja_limpo: bool = False,
+              conta: str = "") -> tuple[int, str]:
     """`ja_limpo`: o nó remoto (VM-3) não tem o .env do JFN — quem chama já tirou as credenciais."""
     if not ja_limpo:
         prompt = sem_credenciais(prompt)
-    ESTADO.mkdir(parents=True, exist_ok=True)
-    PASTA.mkdir(parents=True, exist_ok=True)
+    PASTA_, ESTADO_, SESSAO_, home = lugar(conta)
+    ESTADO_.mkdir(parents=True, exist_ok=True)
+    PASTA_.mkdir(parents=True, exist_ok=True)
     intervalo = int(os.environ.get("JFN_FREEBUFF_INTERVALO", "120"))
     teto = int(os.environ.get("JFN_FREEBUFF_TETO_DIA", "40"))
-    with open(ESTADO / "trava", "w") as trava:
+    with open(ESTADO_ / "trava", "w") as trava:
         fcntl.flock(trava, fcntl.LOCK_EX)
-        e = _estado()
+        e = _estado(ESTADO_)
         if e["desligado"]:
             return 4, f"freebuff desligado hoje: {e['desligado']}"
         if e["chamadas"] >= teto:
@@ -85,31 +97,33 @@ def perguntar(prompt: str, rotulo: str = "", timeout: int = 600, ja_limpo: bool 
         espera = e["ultima"] + intervalo - time.time()
         if espera > 0:
             time.sleep(espera)
-        if not _viva():
-            _tmux("new-session", "-d", "-s", SESSAO, "-x", "200", "-y", "50", f"cd {PASTA} && node {LANCADOR}")
+        if not _viva(SESSAO_):
+            com_home = f"HOME={home} " if home else ""
+            _tmux("new-session", "-d", "-s", SESSAO_, "-x", "200", "-y", "50",
+                  f"cd {PASTA_} && {com_home}node {LANCADOR}")
             time.sleep(20)
         n = e["chamadas"]
         arq = f"tarefa_{int(time.time())}.txt"
-        for velho in PASTA.glob("tarefa_*.txt"):
+        for velho in PASTA_.glob("tarefa_*.txt"):
             velho.unlink()
-        (PASTA / "resposta.txt").unlink(missing_ok=True)
-        (PASTA / arq).write_text(prompt, encoding="utf-8")
-        _tmux("send-keys", "-t", SESSAO, "/new", "Enter")
+        (PASTA_ / "resposta.txt").unlink(missing_ok=True)
+        (PASTA_ / arq).write_text(prompt, encoding="utf-8")
+        _tmux("send-keys", "-t", SESSAO_, "/new", "Enter")
         time.sleep(3)
-        _tmux("send-keys", "-t", SESSAO, pedido(n, rotulo, arq), "Enter")
+        _tmux("send-keys", "-t", SESSAO_, pedido(n, rotulo, arq), "Enter")
         e["chamadas"], e["ultima"] = n + 1, time.time()
-        _gravar(e)
+        _gravar(e, ESTADO_)
         t0, tam, estavel = time.time(), -1, 0
         try:
             while time.time() - t0 < timeout:
                 time.sleep(3)
-                tela = _tmux("capture-pane", "-t", SESSAO, "-p")
+                tela = _tmux("capture-pane", "-t", SESSAO_, "-p")
                 if any(a in tela for a in AVISO):
                     e["desligado"] = f"aviso de política às {time.strftime('%H:%M')}"
-                    _gravar(e)
-                    _tmux("kill-session", "-t", SESSAO)
+                    _gravar(e, ESTADO_)
+                    _tmux("kill-session", "-t", SESSAO_)
                     return 3, tela[-600:]
-                r = PASTA / "resposta.txt"
+                r = PASTA_ / "resposta.txt"
                 if r.exists() and r.stat().st_size > 0:
                     t = r.stat().st_size
                     estavel = estavel + 3 if t == tam else 0
@@ -119,7 +133,7 @@ def perguntar(prompt: str, rotulo: str = "", timeout: int = 600, ja_limpo: bool 
             return 2, ""
         finally:
             e["ultima"] = time.time()
-            _gravar(e)
+            _gravar(e, ESTADO_)
 
 
 MODELO = "freebuff:deepseek-v4.1-flash"
@@ -159,7 +173,8 @@ def sem_credenciais(texto: str) -> str:
     return texto
 
 
-def perguntar_remoto(no: str, prompt: str, rotulo: str = "", timeout: int = 600, rodar=subprocess.run) -> tuple[int, str]:
+def perguntar_remoto(no: str, prompt: str, rotulo: str = "", timeout: int = 600, rodar=subprocess.run,
+                     conta: str = "") -> tuple[int, str]:
     """O mesmo `perguntar`, rodando em `no`. Credenciais tiradas já aqui, antes de sair da VM-1.
     Nó Linux (VM-3, ociosa — dono 30/11: «melhor na vm3»): este arquivo copiado para ~/freebuff-teste/, prompt pelo
     stdin, resposta pelo stdout. it-campo (Windows+WSL): prompt e resposta por arquivo (scp) — o stdout passando por
@@ -168,7 +183,8 @@ def perguntar_remoto(no: str, prompt: str, rotulo: str = "", timeout: int = 600,
     if no != "it-campo":
         try:
             r = rodar(["ssh", "-o", "BatchMode=yes", no, "python3 ~/freebuff-teste/freebuff_p.py --ja-limpo "
-                       f"--rotulo '{re.sub(r'[^\w./-]', '_', rotulo)[:80]}' --timeout {timeout}"],
+                       f"--rotulo '{re.sub(r'[^\w./-]', '_', rotulo)[:80]}' --timeout {timeout}"
+                       + (f" --conta {re.sub(r'[^\w-]', '_', conta)[:20]}" if conta else "")],
                       input=sem_credenciais(prompt), capture_output=True, text=True, errors="replace", timeout=timeout + 600)
         except subprocess.TimeoutExpired:
             return 2, f"{no} não respondeu no prazo"
@@ -182,7 +198,7 @@ def perguntar_remoto(no: str, prompt: str, rotulo: str = "", timeout: int = 600,
             return 2, f"scp para {no} falhou"
         win = "/mnt/c/Users/iterj"
         cmd = (f'wsl -e bash -lc "cd ~/JFN-worker && .venv/bin/python -m tools.freebuff_p --rotulo \'{rot}\' '
-               f'--timeout {timeout} < {win}/fbq_{tag}.txt > {win}/fbr_{tag}.txt 2>&1; echo RC=$?; rm -f {win}/fbq_{tag}.txt"')
+               f'--timeout {timeout}{" --conta " + re.sub(r"[^\w-]", "_", conta)[:20] if conta else ""} < {win}/fbq_{tag}.txt > {win}/fbr_{tag}.txt 2>&1; echo RC=$?; rm -f {win}/fbq_{tag}.txt"')
         try:
             out = rodar(["ssh", "-o", "BatchMode=yes", no, cmd], capture_output=True, text=True, errors="replace",
                         timeout=timeout + 600).stdout
@@ -203,8 +219,9 @@ def pensar(tarefa: str, entrada: str, *, sistema: str = "", timeout: float = 600
     from types import SimpleNamespace
     from compliance_agent.llm import claude_motor
     prompt = f"{sistema}\n\n{entrada}" if sistema else entrada
-    no = os.environ.get("JFN_FREEBUFF_NO", "")
-    rc, texto = perguntar_remoto(no, prompt, tarefa, int(timeout)) if no else perguntar(prompt, tarefa, int(timeout))
+    no, conta = os.environ.get("JFN_FREEBUFF_NO", ""), os.environ.get("JFN_FREEBUFF_CONTA", "")
+    rc, texto = (perguntar_remoto(no, prompt, tarefa, int(timeout), conta=conta) if no
+                 else perguntar(prompt, tarefa, int(timeout), conta=conta))
     if rc == 0 and texto.strip():
         return SimpleNamespace(texto=texto, modelo=MODELO)
     # sem resposta pode ser a cota diária acabando (o texto do aviso de fim de cota não é conhecido): para a rodada
@@ -218,18 +235,21 @@ SOMBRA = Path(__file__).resolve().parents[1] / "data" / "conferencia_freebuff.db
 
 def _sombra_con():
     import sqlite3
-    con = sqlite3.connect(f"file:{SOMBRA}", uri=True)        # uri: o relatório anexa a fila em modo leitura
+    con = sqlite3.connect(f"file:{SOMBRA}", uri=True, timeout=60)   # uri: o relatório anexa a fila (leitura)
     con.execute("CREATE TABLE IF NOT EXISTS sombra (fila_id INTEGER PRIMARY KEY, tarefa TEXT, item TEXT, "
                 "nivel_cascata INTEGER, veredito_cascata TEXT, nivel_freebuff INTEGER, veredito_freebuff TEXT, "
-                "resposta TEXT, segundos REAL, no TEXT, em TEXT)")
+                "resposta TEXT, segundos REAL, no TEXT, em TEXT, estado TEXT DEFAULT 'feito')")
     con.execute("CREATE TABLE IF NOT EXISTS chamada (em TEXT, no TEXT, rc INTEGER, segundos REAL, item TEXT)")
     return con
 
 
-def sombra(n: int, tarefa: str = "pericia_execucao", pensar_fn=None) -> list[dict]:
+NUNCA_NO_FREEBUFF = ("pericia_integral",)          # dono 30/11: «só não use a conferência ou perícia integral do opus»
+
+
+def sombra(n: int, tarefa: str = "", pensar_fn=None) -> list[dict]:
     """Semana de teste (dono 30/11: «vamos testando durante a semana quanto ele consegue produzir com suas 5 horas
-    diárias»). O E12 (conferência) segue SEGURADO: o freebuff responde itens PENDENTES da fila do Opus e o resultado
-    vai só para `data/conferencia_freebuff.db` — nada é aplicado. Comparação: com a cascata agora; com o Opus quando
+    diárias» + «testando tudo»: todas as tarefas pendentes da fila, menos `NUNCA_NO_FREEBUFF`). O E12 (conferência)
+    segue SEGURADO: o freebuff responde itens PENDENTES da fila do Opus e o resultado vai só para `data/conferencia_freebuff.db` — nada é aplicado. Comparação: com a cascata agora; com o Opus quando
     o Opus conferir o mesmo item (`--relatorio`)."""
     import sqlite3
     import zlib
@@ -237,27 +257,42 @@ def sombra(n: int, tarefa: str = "pericia_execucao", pensar_fn=None) -> list[dic
     pensar_fn = pensar_fn or pensar
     fila = sqlite3.connect(f"file:{CO.caminho()}?mode=ro", uri=True)
     sb = _sombra_con()
-    feitos = {r[0] for r in sb.execute("SELECT fila_id FROM sombra")}
+    # reserva antes de chamar: vários freebuffs (contas/máquinas) em paralelo nunca pegam o mesmo item; reserva de
+    # rodada que morreu (mais de 1 h) volta a valer
+    sb.execute("DELETE FROM sombra WHERE estado='em_curso' AND em < datetime('now','localtime','-1 hour')")
+    sb.commit()
+    no = f"{os.environ.get('JFN_FREEBUFF_NO', 'local')}/{os.environ.get('JFN_FREEBUFF_CONTA', '')}".rstrip("/")
     out = []
-    for fid, item, blob, sistema, ver, niv in fila.execute(
-            f"SELECT id, item, entrada, sistema, veredito, nivel FROM fila WHERE status='pendente' AND tarefa=? "
-            f"{CO._ORDEM}", (tarefa,)):
+    filtro, args = ("AND tarefa = ?", (tarefa,)) if tarefa else (
+        f"AND tarefa NOT IN ({','.join('?' * len(NUNCA_NO_FREEBUFF))})", NUNCA_NO_FREEBUFF)
+    for fid, tarefa_i, item, blob, sistema, ver, niv in fila.execute(
+            f"SELECT id, tarefa, item, entrada, sistema, veredito, nivel FROM fila WHERE status='pendente' {filtro} "
+            f"{CO._ORDEM}", args):
+        if tarefa_i in NUNCA_NO_FREEBUFF:
+            continue
         if len(out) >= n:
             break
-        if fid in feitos or not blob:
+        if not blob:
+            continue
+        try:                                    # a reserva É a chave primária: quem inserir primeiro leva o item
+            sb.execute("INSERT INTO sombra (fila_id, tarefa, item, no, em, estado) "
+                       "VALUES (?,?,?,?,datetime('now','localtime'),'em_curso')", (fid, tarefa_i, item, no))
+            sb.commit()
+        except sqlite3.IntegrityError:
             continue
         entrada = zlib.decompress(blob).decode("utf-8", "replace")
         t0 = time.time()
-        p = pensar_fn(tarefa, entrada, sistema=sistema or "", timeout=600)
+        p = pensar_fn(tarefa_i, entrada, sistema=sistema or "", timeout=600)
         seg = time.time() - t0
-        no = os.environ.get("JFN_FREEBUFF_NO", "local")
         sb.execute("INSERT INTO chamada VALUES (datetime('now','localtime'),?,?,?,?)", (no, 0 if p else 1, seg, item))
-        sb.commit()
         if p is None:
+            sb.execute("DELETE FROM sombra WHERE fila_id=? AND estado='em_curso'", (fid,))
+            sb.commit()
             break
-        v, nv = CO._normalizar(tarefa, p.texto)
-        sb.execute("INSERT OR REPLACE INTO sombra VALUES (?,?,?,?,?,?,?,?,?,?,datetime('now','localtime'))",
-                   (fid, tarefa, item, niv, ver, nv, (v or None) and str(v)[:80], p.texto[:60000], seg, no))
+        v, nv = CO._normalizar(tarefa_i, p.texto)
+        sb.execute("UPDATE sombra SET nivel_cascata=?, veredito_cascata=?, nivel_freebuff=?, veredito_freebuff=?, "
+                   "resposta=?, segundos=?, em=datetime('now','localtime'), estado='feito' WHERE fila_id=?",
+                   (niv, ver, nv, (v or None) and str(v)[:80], p.texto[:60000], seg, fid))
         sb.commit()
         out.append({"item": item, "cascata": niv, "freebuff": nv, "segundos": round(seg)})
     return out
@@ -269,14 +304,14 @@ def relatorio() -> dict:
     sb.execute(f"ATTACH DATABASE 'file:{CO.caminho()}?mode=ro' AS f")
     dias = [dict(zip(("dia", "respostas", "segundos_medio", "fora_do_formato", "igual_cascata", "graves"), r)) for r in sb.execute(
         "SELECT substr(em,1,10), count(*), round(avg(segundos)), sum(nivel_freebuff IS NULL), "
-        "sum(nivel_freebuff = nivel_cascata), sum(nivel_freebuff = 2) FROM sombra GROUP BY 1 ORDER BY 1")]
+        "sum(nivel_freebuff = nivel_cascata), sum(nivel_freebuff = 2) FROM sombra WHERE estado='feito' GROUP BY 1 ORDER BY 1")]
     falhas = dict(sb.execute("SELECT substr(em,1,10), sum(rc != 0) FROM chamada GROUP BY 1").fetchall())
     for d in dias:
         d["chamadas_sem_resposta"] = falhas.get(d["dia"], 0)
     op = sb.execute("SELECT count(*), sum(s.nivel_freebuff = q.nivel_opus), sum(q.nivel_opus = 2), "
                     "sum(q.nivel_opus = 2 AND coalesce(s.nivel_freebuff, 0) < 2), "
                     "sum(coalesce(q.nivel_opus, 0) < 2 AND s.nivel_freebuff = 2) "
-                    "FROM sombra s JOIN f.fila q ON q.id = s.fila_id WHERE q.nivel_opus IS NOT NULL").fetchone()
+                    "FROM sombra s JOIN f.fila q ON q.id = s.fila_id WHERE q.nivel_opus IS NOT NULL AND s.estado='feito'").fetchone()
     return {"por_dia": dias, "contra_o_opus": dict(zip(("com_opus", "igual", "graves_opus", "graves_perdidos",
                                                         "alarmes_falsos"), op))}
 
@@ -285,6 +320,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="freebuff_p")
     ap.add_argument("--rotulo", default="")
     ap.add_argument("--timeout", type=int, default=600)
+    ap.add_argument("--conta", default="", help="conta do freebuff (HOME próprio em ~/fb-conta-<c>)")
     ap.add_argument("--ja-limpo", action="store_true", help="nó remoto sem o .env: quem chamou já tirou as credenciais")
     ap.add_argument("--sombra", type=int, metavar="N", help="responde até N pendentes SEM aplicar (semana de teste)")
     ap.add_argument("--ate", default="", help="com --sombra: não roda depois desta data (AAAA-MM-DD)")
@@ -298,7 +334,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         print(json.dumps(sombra(a.sombra), ensure_ascii=False))
         return 0
-    rc, texto = perguntar(sys.stdin.read(), a.rotulo, a.timeout, a.ja_limpo)
+    rc, texto = perguntar(sys.stdin.read(), a.rotulo, a.timeout, a.ja_limpo, a.conta)
     (sys.stdout if rc == 0 else sys.stderr).write(texto)
     return rc
 

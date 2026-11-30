@@ -9,7 +9,7 @@ def _montar(monkeypatch, tmp_path, tela="", resposta='{"ok": 1}'):
     enviados = []
     monkeypatch.setattr(F, "PASTA", tmp_path / "fila")
     monkeypatch.setattr(F, "ESTADO", tmp_path / "estado")
-    monkeypatch.setattr(F, "_viva", lambda: True)
+    monkeypatch.setattr(F, "_viva", lambda *a: True)
     monkeypatch.setattr(F.time, "sleep", lambda s: None)
     monkeypatch.setenv("JFN_FREEBUFF_INTERVALO", "0")
 
@@ -128,3 +128,53 @@ def test_sombra_responde_sem_aplicar_e_para_na_falha(monkeypatch, tmp_path):
     assert sqlite3.connect(fila).execute("SELECT * FROM fila").fetchall() == antes   # nada aplicado
     rel = F.relatorio()
     assert rel["por_dia"][0]["respostas"] == 1 and rel["por_dia"][0]["chamadas_sem_resposta"] == 1
+
+
+def test_cada_conta_tem_home_sessao_e_estado_proprios(monkeypatch, tmp_path):
+    _montar(monkeypatch, tmp_path)
+    (tmp_path / "fila").mkdir(parents=True, exist_ok=True)       # o simulador grava a resposta na pasta padrão
+    novas = []
+    monkeypatch.setattr(F, "_viva", lambda sessao=F.SESSAO: False)
+    orig = F._tmux
+
+    def tmux(*a):
+        if a[0] == "new-session":
+            novas.append(a)
+        return orig(*a)
+    monkeypatch.setattr(F, "_tmux", tmux)
+    pasta, estado, sessao, home = F.lugar("g2")
+    assert sessao == "jfn-freebuff-g2" and home.name == "fb-conta-g2" and estado != F.ESTADO
+    (pasta).mkdir(parents=True, exist_ok=True)
+    rc, _ = F.perguntar("x", conta="g2", timeout=1)
+    assert novas and novas[0][3] == "jfn-freebuff-g2" and "HOME=" in novas[0][-1]
+    assert F.lugar("") == (F.PASTA, F.ESTADO, F.SESSAO, None)
+
+
+def test_sombra_dois_freebuffs_nao_pegam_o_mesmo_item(monkeypatch, tmp_path):
+    import sqlite3
+    import zlib
+    from types import SimpleNamespace
+    from compliance_agent.llm import conferencia_opus as CO
+    fila = tmp_path / "fila.db"
+    c = sqlite3.connect(fila)
+    c.execute("CREATE TABLE fila (id INTEGER PRIMARY KEY, item TEXT, entrada BLOB, sistema TEXT, veredito TEXT, "
+              "nivel INTEGER, valor REAL, status TEXT, tarefa TEXT, nivel_opus INTEGER)")
+    for i, tarefa in ((1, "pericia_execucao"), (2, "pericia_integral"), (3, "camada_subjetiva")):
+        c.execute("INSERT INTO fila VALUES (?,?,?,?,?,?,?,?,?,NULL)",
+                  (i, f"sei:P{i}", zlib.compress(b"autos"), "", "v", 1, 0, "pendente", tarefa))
+    c.commit()
+    c.close()
+    monkeypatch.setattr(CO, "caminho", lambda: fila)
+    monkeypatch.setattr(CO, "_normalizar", lambda t, x: ("v", 1))
+    monkeypatch.setattr(F, "SOMBRA", tmp_path / "sombra.db")
+    vistos = []
+
+    def pensar_fn(tarefa, entrada, **k):
+        vistos.append(tarefa)
+        if len(vistos) == 1:            # enquanto o 1º responde, um 2º freebuff roda em paralelo
+            vistos.extend(x["item"] for x in F.sombra(5, pensar_fn=lambda *a, **kk: SimpleNamespace(texto="{}")))
+        return SimpleNamespace(texto="{}")
+    r = F.sombra(5, pensar_fn=pensar_fn)
+    todos = [x["item"] for x in r] + [v for v in vistos if v.startswith("sei:")]
+    assert sorted(todos) == ["sei:P1", "sei:P3"]                 # cada item uma vez; perícia integral nunca
+    assert "pericia_integral" not in vistos
