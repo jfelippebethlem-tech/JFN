@@ -335,8 +335,8 @@ def _sombra_con():
     for tab in ("sombra", "sombra_integral"):
         try:
             con.execute(f"ALTER TABLE {tab} ADD COLUMN memoria TEXT DEFAULT ''")
-        except sqlite3.OperationalError:
-            pass
+        except sqlite3.OperationalError:          # a coluna já existe (banco criado depois de 30/11)
+            continue
     return con
 
 
