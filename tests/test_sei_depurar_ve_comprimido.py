@@ -53,6 +53,8 @@ def acervo(tmp_path, monkeypatch):
     monkeypatch.setattr(D, "CACHE", cache)
     db = tmp_path / "compliance.db"
     monkeypatch.setattr(D, "DB", db)  # o próprio `_conectar` cria o schema — não substituí-lo
+    # a marca incremental vive em data/: gravá-la de verdade faria o depurar REAL pular blobs anteriores
+    monkeypatch.setattr(D, "MARCA", tmp_path / ".sei_depurar_watermark")
     return db
 
 

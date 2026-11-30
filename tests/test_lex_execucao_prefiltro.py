@@ -25,6 +25,8 @@ def _isolar(monkeypatch, tmp_path):
     monkeypatch.setattr(L, "_regras_calibracao", lambda: "(teste)")
     monkeypatch.setenv("JFN_PERICIA_SO_CAPTURA_COMPLETA", "0")   # porta: test_fila_so_pericia_captura_completa
     monkeypatch.setattr(manifesto_norm, "_BASE", tmp_path / "sei_arquivo")
+    # a revisão "contestado sem documento" grava em data/: o teste não pode sujar a fila REAL nem lê-la
+    monkeypatch.setattr(L, "_REVISTOS_SEM_DOC", tmp_path / "lex_contestados_sem_doc.json")
 
 
 def _arquivo(tmp_path, docs):
