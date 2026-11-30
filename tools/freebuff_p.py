@@ -131,6 +131,7 @@ def perguntar(prompt: str, rotulo: str = "", timeout: int = 600, ja_limpo: bool 
                     return 2, "sessão liberada pelo servidor (ociosa); a próxima chamada abre uma nova"
                 if any(a in tela for a in AVISO):
                     e["desligado"] = f"aviso de política às {time.strftime('%H:%M')}"
+                    e["tela_aviso"] = tela[-4000:]          # 30/11: a do aviso da VM-2 se perdeu — real ou falso?
                     _gravar(e, ESTADO_)
                     _tmux("kill-session", "-t", SESSAO_)
                     return 3, tela[-600:]
@@ -235,30 +236,36 @@ LICOES = {"pericia_execucao": """
 CALIBRAÇÃO DA NOTA (aprendida com o auditor sênior que revisa este trabalho — siga-a à risca):
 Você tende a dar nota 2 a 3 pontos acima do revisor para indícios FRACOS, mas acerta quando há indício FORTE. Os
 indícios que você encontra estão certos; o que muda é o PESO. Decida em DOIS passos, nesta ordem:
-PASSO 1 — GATILHOS FORTES. Se QUALQUER um destes estiver PRESENTE nos documentos, a nota é 7 ou mais, MESMO que exista
-explicação regular plausível (nesse caso a explicação vira diligência a pedir, NUNCA motivo para baixar a nota):
- (a) incoerência física volume × evidência: grande volume/valor liquidado de uma vez, em prazo curto, apoiado só em
-     atesto genérico, NF de item único ou relatório que cobre poucos locais;
- (b) pagamento ANTES da execução: NF/OB anterior ao evento ou à entrega, «atestado provisório», atesto de serviço que
-     «será executado», pagamento integral de contrato longo numa medição só;
- (c) documento que se contradiz no VALOR ou no OBJETO: NF cuja soma não fecha com preço × quantidade; valor do período
-     inteiro cobrado por fração do período (ex.: mês cheio por 8 dias); atesto que se refere a região/local/objeto
-     diferente do faturado; liquidação muito acima do empenho (ex.: NE de R$ 1,00 sustentando milhões);
+PASSO 1 — GATILHOS FORTES. Gatilho forte é uma CONTRADIÇÃO entre o que foi PAGO/FATURADO e o que foi ENTREGUE, provada
+por DOIS números ou documentos que você cita lado a lado. Se não consegue citar os dois, NÃO é gatilho. Presente
+qualquer um, a nota é 7 ou mais, MESMO com explicação regular plausível (que vira diligência, nunca desconto):
+ (a) impossibilidade física CALCULADA: quantidade ÷ prazo, pessoas ÷ postos ou locais ÷ dias que não cabe (ex.: 480
+     projetos «concluídos» em 22 dias). Atesto genérico, por si só, NÃO é gatilho, por maior que seja o valor;
+ (b) pagamento ANTES da execução: NF/OB com data anterior ao evento ou à entrega, «atestado provisório», atesto de
+     serviço que «será executado», pagamento integral de contrato longo numa medição só;
+ (c) o valor FATURADO contradiz o objeto ENTREGUE: NF cuja soma não fecha com preço × quantidade; período inteiro
+     cobrado por fração dele (ex.: mês cheio por 8 dias); atesto de região/local/objeto diferente do faturado;
  (d) DUPLICIDADE: duas OBs iguais; OBs somando o dobro (ou múltiplo) do liquidado; a MESMA NF em duas liquidações;
      duas NLs idênticas (mesmo valor, mesmas NFs, mesma NE).
+NÃO SÃO GATILHO (são fragilidade «a verificar», nota 4 a 6 — ou menos, se a execução está bem documentada):
+problemas de EMPENHO e ORÇAMENTO (NE de valor ínfimo ou menor que o liquidado, saldo de dotação negativo, empenho
+posterior ao serviço — pode ser NE estimativa, reforço ou captura parcial); horário da autorização posterior ao da
+PD/OB; atesto genérico; aditivo ou termo citado e não juntado; NF emitida por filial com pagamento à matriz; TAC ou
+parecer jurídico com ressalvas; documento de outra empresa juntado por engano.
 PASSO 2 — SÓ SE NENHUM GATILHO FORTE estiver presente, pese a hipótese inocente: «existe explicação regular plausível
 (erro de digitação, aditivo/apostilamento não juntado, novo período contratual, captura parcial, imprecisão de
 referência)?» Se existe, o indício é «a verificar» e a nota fica em 4 a 6, no máximo.
-Nota 4 a 6: documentação existe e fecha aritmeticamente (bruto − retenções = OB), mas há fragilidade relevante a verificar
-(atesto genérico para volume médio, e-mail pessoal na tramitação, divergência cadastral/de CNPJ provavelmente material,
-acumulado acima do contratado SEM aditivo juntado mas com medições detalhadas, pagamentos fora da vigência documentada).
+Nota 4 a 6: documentação existe e fecha aritmeticamente (bruto − retenções = OB), mas há fragilidade relevante a verificar.
 Nota 0 a 3: medição detalhada, atesto da comissão/fiscal, valores que fecham entre NF, NL e OB, volume fisicamente
-plausível — as divergências restantes são formais.
+plausível — as divergências restantes são formais ou orçamentárias.
 Exemplos do revisor: e-mails @gmail na tramitação + medição detalhada que fecha com a NF e a OB → 5. Acumulado das OBs
 68% acima do contrato, sem aditivo juntado, mas medições detalhadas → 5. CNPJ do contrato diferente do da NF numa só
-posição (provável digitação) + descontos por indisponibilidade aplicados → 5. OBs somando exatamente o DOBRO do
-liquidado, ainda que possa ser outra competência → 7. Mesma NF usada em duas liquidações → 7. Valor mensal integral
-para 8 dias de serviço → 7. Pagamento integral antes do evento → 7–8. 480 projetos «concluídos» em 22 dias → 7.
+posição (provável digitação) + descontos por indisponibilidade aplicados → 5. Atesto único e genérico para 4 meses de
+serviço + TAC com parecer jurídico de ressalvas → 5. Atestos genéricos para R$ 513 mil de material gráfico + NE menor
+que o liquidado → 5. NE de R$ 1,00 sustentando NLs de R$ 3,1 milhões + autorização da PD posterior à OB, com atesto
+e NFs que fecham com a OB → 3. OBs somando exatamente o DOBRO do liquidado, ainda que possa ser outra competência → 7.
+Mesma NF usada em duas liquidações → 7. Valor mensal integral para 8 dias de serviço → 7. Pagamento integral antes do
+evento → 7–8. 480 projetos «concluídos» em 22 dias → 7.
 """}
 
 
@@ -266,7 +273,8 @@ para 8 dias de serviço → 7. Pagamento integral antes do evento → 7–8. 480
 # sozinho o AGENTS.md da pasta em que roda («Follow them for the rest of the session» — lido no binário 0.2.38). As
 # lições vão para lá, versionadas; a sombra grava em cada resposta a versão da memória que estava instalada, e o
 # `--relatorio` compara versões contra o Opus. Versão nova só se instala depois da bancada com × sem.
-MEMORIA_VERSAO = "fb-2"   # fb-1 (30/11): reduziu alarme mas rebaixou 3/6 graves — gatilho cedia à hipótese inocente
+MEMORIA_VERSAO = "fb-3"   # fb-1 (30/11): reduziu alarme mas rebaixou 3/6 graves — gatilho cedia à hipótese inocente
+# fb-2 (30/11): 0/5 graves perdidos, mas alarme 5/7 — os gatilhos «atesto genérico» e «NE de R$ 1,00» eram largos
 MEMORIA_ESTADO = Path(__file__).resolve().parents[1] / "data" / "freebuff_memoria.json"
 _GATILHO = {"pericia_execucao": "avaliar se a EXECUÇÃO de um contrato foi comprovada (resposta JSON com "
                                 "`nota_risco_execucao`)"}

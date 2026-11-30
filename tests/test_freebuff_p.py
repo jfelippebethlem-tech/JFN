@@ -2,6 +2,8 @@
 """Travas do freebuff no estilo `claude -p` (tools/freebuff_p.py): aviso de política desliga o dia, teto diário,
 pedido diferente a cada chamada, credencial nunca sai (o dado do JFN vai inteiro — dono 30/11), o contrato de `pensar`
 da conferência do Opus e o modo sombra (responde sem aplicar)."""
+import json
+
 from tools import freebuff_p as F
 
 
@@ -52,6 +54,7 @@ def test_aviso_de_politica_desliga_o_dia(monkeypatch, tmp_path):
     assert rc == 3
     rc2, motivo = F.perguntar("b")
     assert rc2 == 4 and "desligado" in motivo
+    assert any("strike 2" in json.loads(f.read_text()).get("tela_aviso", "") for f in (tmp_path / "estado").rglob("*.json"))
 
 
 def test_teto_do_dia(monkeypatch, tmp_path):
