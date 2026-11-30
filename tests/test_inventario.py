@@ -1,0 +1,59 @@
+# -*- coding: utf-8 -*-
+"""Inventário de todo arquivo de cada nó (captura_007; dono 29/11/2026: «faça índices de tudo pra não se perder»).
+Medido: três cópias antigas da fila de conferência na VM-1 guardavam 428 entradas dadas por perdidas — e nada dizia."""
+from tools import inventario as INV
+from tests.fluxo_pg import precisa_pg
+from tests.test_estagio_arvore import pg  # noqa: F401 — esquema temporário da captura
+
+
+def _arq(p, corpo=b"x"):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(corpo)
+    return p
+
+
+@precisa_pg
+def test_varre_pula_instalacao_e_so_hasheia_banco(pg, tmp_path):  # noqa: F811
+    con, _ = pg
+    _arq(tmp_path / "JFN" / "data" / "backups" / "conferencia_opus_20261118.db", b"SQLite format 3")
+    _arq(tmp_path / "JFN" / "relatorio.md")
+    _arq(tmp_path / "JFN" / ".venv" / "lib" / "x.py")
+    _arq(tmp_path / ".cache" / "pip" / "y.whl")
+    r = INV.varrer(con, "vm1", [tmp_path], log=lambda *_: None)
+    assert (r["arquivos"], r["hash"]) == (2, 1)
+    achados = INV.buscar(con, "conferencia_opus")
+    assert [x["caminho"].endswith("conferencia_opus_20261118.db") for x in achados] == [True]
+    assert achados[0]["sha256"] and achados[0]["no"] == "vm1"
+    assert INV.buscar(con, achados[0]["sha256"])[0]["caminho"] == achados[0]["caminho"]
+    assert INV.buscar(con, ".venv") == []
+
+
+@precisa_pg
+def test_nao_rehasheia_o_que_nao_mudou_e_marca_o_que_sumiu(pg, tmp_path):  # noqa: F811
+    con, _ = pg
+    banco = _arq(tmp_path / "a.db", b"v1")
+    _arq(tmp_path / "b.gz", b"gz")
+    contas = []
+
+    def hash_(p):
+        contas.append(p.name)
+        return "0" * 64
+    INV.varrer(con, "vm2", [tmp_path], log=lambda *_: None, hash_=hash_)
+    assert sorted(contas) == ["a.db", "b.gz"]
+    contas.clear()
+    (tmp_path / "b.gz").unlink()
+    r = INV.varrer(con, "vm2", [tmp_path], log=lambda *_: None, hash_=hash_)
+    assert contas == [] and r["sumidos"] == 1
+    sumido = [x for x in INV.buscar(con, "b.gz")]
+    assert sumido and sumido[0]["sumido_em"]
+    assert INV.buscar(con, "a.db")[0]["sumido_em"] is None and banco.exists()
+
+
+@precisa_pg
+def test_nota_do_vault_resume_por_no_e_lista_bancos(pg, tmp_path):  # noqa: F811
+    con, _ = pg
+    _arq(tmp_path / "dados" / "snapshot-20261124" / "conferencia_opus.db", b"SQLite format 3")
+    INV.varrer(con, "itcampo-hd", [tmp_path / "dados"], log=lambda *_: None)
+    texto = INV.nota(con, tmp_path / "ONDE.md").read_text(encoding="utf-8")
+    assert "| itcampo-hd | 1 |" in texto and "conferencia_opus.db" in texto
+    assert "python -m tools.inventario buscar" in texto

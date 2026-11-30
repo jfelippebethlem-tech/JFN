@@ -1,0 +1,207 @@
+# -*- coding: utf-8 -*-
+"""Inventário de TODO arquivo de cada nó (tabela `inventario_arquivo`, captura_007 — dono 29/11/2026: «faça índices
+de tudo pra não se perder. monta second brain de tudo»).
+
+A porta de armazenamento só sabe o que foi para a nuvem; o `binario_onde`, os PDFs capturados. O que vive SÓ num nó
+(backup de banco, snapshot, base SQLite, log, planilha) não estava em índice nenhum: em 29/11 três cópias antigas da
+fila de conferência na VM-1 guardavam 428 entradas dadas por perdidas. Agora cada nó varre as suas raízes, registra
+caminho/tamanho/data e o sha256 dos bancos, backups e compactados (só quando o arquivo mudou); o que sumiu ganha
+`sumido_em`. A busca (`buscar`) também entra no `armazenamento onde`, e `nota` regenera o resumo no vault
+(~/vault/indices/ONDE-ESTA-TUDO.md), que o segundo cérebro (jfn-brain) indexa.
+
+    python -m tools.inventario varrer --no vm1 --raiz ~
+    python -m tools.inventario buscar conferencia_opus
+    python -m tools.inventario nota
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import os
+import sys
+import time
+from collections import defaultdict
+from pathlib import Path
+
+# pastas que são instalação/cache regenerável, não dado do JFN
+PULAR = {".git", ".venv", "venv", "node_modules", "__pycache__", ".npm", ".cargo", ".rustup", ".pytest_cache",
+         ".mypy_cache", ".ruff_cache", "site-packages", ".gradle", "proc", ".nv", ".triton"}
+PULAR_CAMINHO = (".cache/pip", ".cache/uv", ".cache/huggingface", ".cache/ms-playwright", ".local/share/uv",
+                 ".local/lib", ".vscode-server", ".cursor-server", "snap/")
+# o que merece sha256: bancos, backups, compactados, tabelas de dados
+HASH_EXT = {".db", ".sqlite", ".sqlite3", ".gz", ".zst", ".xz", ".bz2", ".zip", ".tar", ".7z", ".parquet",
+            ".duckdb", ".dump", ".bak", ".jsonl", ".csv", ".xlsx"}
+TETO_HASH = 20 * 1024 ** 3            # acima de 20 GB não calcula (registra sem sha)
+LOTE = 2000
+
+
+def _pula_pasta(raiz: str, nome: str) -> bool:
+    if nome in PULAR:
+        return True
+    cam = f"{raiz}/{nome}/"
+    return any(f"/{p}" in cam or cam.endswith(f"/{p.rstrip('/')}/") for p in PULAR_CAMINHO)
+
+
+def merece_hash(p: Path) -> bool:
+    suf = [s.lower() for s in p.suffixes]
+    return bool(set(suf) & HASH_EXT) or ".bak" in p.name.lower()
+
+
+def varrer(con, no: str, raizes: list[Path], log=print, hash_=None) -> dict:
+    """Upsert de cada arquivo das raízes; sha só do que mudou (tamanho/data); o não visto ganha `sumido_em`."""
+    if hash_ is None:
+        from compliance_agent.aplicacao.estagios.binario_onde import sha256_arquivo as hash_
+    antes = {c: (b, m, s) for c, b, m, s in con.execute(
+        "SELECT caminho, bytes, mtime, sha256 FROM inventario_arquivo WHERE no = %s", (no,))}
+    r = {"arquivos": 0, "novos": 0, "mudados": 0, "hash": 0, "sumidos": 0, "erros": 0}
+    vistos: set[str] = set()
+    lote: list[tuple] = []
+    t0 = time.time()
+
+    def gravar():
+        if lote:
+            with con.cursor() as cur:
+                cur.executemany(
+                    "INSERT INTO inventario_arquivo(no, caminho, bytes, mtime, sha256, visto_em, sumido_em) "
+                    "VALUES (%s,%s,%s,%s,%s,now(),NULL) ON CONFLICT (no, caminho) DO UPDATE SET bytes=excluded.bytes, "
+                    "mtime=excluded.mtime, sha256=excluded.sha256, visto_em=now(), sumido_em=NULL", lote)
+            con.commit()
+            lote.clear()
+
+    for raiz in raizes:
+        for d, dirs, nomes in os.walk(raiz):
+            dirs[:] = [x for x in dirs if not _pula_pasta(d, x)]
+            for nome in nomes:
+                p = Path(d) / nome
+                try:
+                    st = p.lstat()
+                except OSError:
+                    r["erros"] += 1
+                    continue
+                if not p.is_file() or p.is_symlink():
+                    continue
+                cam = str(p)
+                vistos.add(cam)
+                r["arquivos"] += 1
+                mtime = dt.datetime.fromtimestamp(int(st.st_mtime), dt.timezone.utc)
+                ant = antes.get(cam)
+                mudou = ant is None or ant[0] != st.st_size or ant[1] != mtime
+                sha = None if ant is None else ant[2]
+                if mudou:
+                    r["novos" if ant is None else "mudados"] += 1
+                    sha = None
+                    if merece_hash(p) and st.st_size <= TETO_HASH:
+                        try:
+                            sha = hash_(p)
+                            r["hash"] += 1
+                        except OSError:
+                            r["erros"] += 1
+                lote.append((no, cam, st.st_size, mtime, sha))
+                if len(lote) >= LOTE:
+                    gravar()
+                    log(f"  {no}: {r['arquivos']} arquivos ({time.time() - t0:.0f}s)")
+    gravar()
+    prefixos = tuple(str(x).rstrip("/") + "/" for x in raizes)
+    sumiram = [c for c in antes if c not in vistos and c.startswith(prefixos)]
+    for i in range(0, len(sumiram), LOTE):
+        con.execute("UPDATE inventario_arquivo SET sumido_em = now() WHERE no = %s AND caminho = ANY(%s) "
+                    "AND sumido_em IS NULL", (no, sumiram[i:i + LOTE]))
+    con.commit()
+    r["sumidos"] = len(sumiram)
+    return r
+
+
+def buscar(con, termo: str, limite: int = 200) -> list[dict]:
+    """Por trecho do caminho/nome (sem caixa) ou sha256 exato; o que sumiu vem marcado."""
+    termo = termo.strip()
+    if len(termo) == 64 and all(c in "0123456789abcdef" for c in termo.lower()):
+        rows = con.execute("SELECT no, caminho, bytes, mtime, sha256, sumido_em FROM inventario_arquivo "
+                           "WHERE sha256 = %s ORDER BY sumido_em NULLS FIRST, mtime DESC LIMIT %s",
+                           (termo.lower(), limite))
+    else:
+        rows = con.execute("SELECT no, caminho, bytes, mtime, sha256, sumido_em FROM inventario_arquivo "
+                           "WHERE caminho ILIKE %s ORDER BY sumido_em NULLS FIRST, mtime DESC LIMIT %s",
+                           (f"%{termo}%", limite))
+    return [{"no": n, "caminho": c, "bytes": b, "mtime": m.isoformat(), "sha256": s,
+             "sumido_em": su.isoformat() if su else None} for n, c, b, m, s, su in rows]
+
+
+def _gb(b: int) -> str:
+    return f"{b / 1024 ** 3:,.2f} GB".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _n(x: int) -> str:
+    return f"{x:,}".replace(",", ".")
+
+
+def nota(con, destino: Path | None = None) -> Path:
+    """Resumo por nó e por tipo no vault (o jfn-brain indexa a cada 10 min) — sempre REGENERADO, nunca empilhado."""
+    destino = destino or Path.home() / "vault" / "indices" / "ONDE-ESTA-TUDO.md"
+    por_no = con.execute("SELECT no, count(*), sum(bytes), max(visto_em) FROM inventario_arquivo "
+                         "WHERE sumido_em IS NULL GROUP BY 1 ORDER BY 1").fetchall()
+    tipos: dict[str, list] = defaultdict(list)
+    for no, ext, n, b in con.execute(
+            "SELECT no, lower(substring(caminho from '\\.([A-Za-z0-9]{1,8})$')) AS ext, count(*), sum(bytes) "
+            "FROM inventario_arquivo WHERE sumido_em IS NULL GROUP BY 1, 2 ORDER BY 1, 4 DESC"):
+        if len(tipos[no]) < 8:
+            tipos[no].append((ext or "(sem extensão)", n, b))
+    bancos = con.execute(
+        "SELECT no, caminho, bytes, mtime FROM inventario_arquivo WHERE sumido_em IS NULL AND sha256 IS NOT NULL "
+        "AND (caminho ~* '\\.(db|sqlite|duckdb|dump)(\\.gz|\\.zst)?$' OR caminho ~* '(bak|backup|snapshot)') "
+        "ORDER BY bytes DESC LIMIT 40").fetchall()
+    sumidos = con.execute("SELECT count(*) FROM inventario_arquivo WHERE sumido_em > now() - interval '8 days'"
+                          ).fetchone()[0]
+    L = ["---", "tipo: indice", "gerado_por: tools/inventario.py nota", "---", "",
+         "# Onde está tudo — inventário de arquivos dos nós do JFN", "",
+         f"> Gerado em {time.strftime('%d/%m/%Y %H:%M')} a partir da tabela `inventario_arquivo` (PG de evidências). "
+         "Este arquivo é REGENERADO a cada varredura — não editar à mão.", "",
+         "## 1. Como achar qualquer coisa", "",
+         "| O que procuro | Comando |", "|---|---|",
+         "| Qualquer arquivo (nome/trecho do caminho ou sha256) | `python -m tools.inventario buscar <termo>` |",
+         "| O que foi para a nuvem (Drive/B2/R2/MEGA) e trazer de volta | `python -m compliance_agent.armazenamento onde <termo>` / `obter()` |",
+         "| PDF capturado de um processo (por sha da versão) | tabela `binario_onde` (localizador busca sozinho) |",
+         "| HD externo do it-campo | nó `itcampo-hd` neste inventário + `D:\\JFN-Frio\\_indice\\indice.jsonl` |", "",
+         "> Antes de dizer «não existe» ou «foi perdido»: consultar os três (inventário, armazenamento, binario_onde).", "",
+         "## 2. Por nó", "", "| Nó | Arquivos | Tamanho | Última varredura |", "|---|---:|---:|---|"]
+    L += [f"| {no} | {_n(n)} | {_gb(b or 0)} | {v:%d/%m/%Y %H:%M} |" for no, n, b, v in por_no]
+    L += ["", "## 3. Tipos que mais pesam, por nó", ""]
+    for no, lst in tipos.items():
+        L += [f"**{no}**: " + " · ".join(f"{e} {_n(n)} ({_gb(b or 0)})" for e, n, b in lst), ""]
+    L += ["## 4. Bancos, backups e snapshots (os 40 maiores, com sha256)", "",
+          "| Nó | Caminho | Tamanho | Data |", "|---|---|---:|---|"]
+    L += [f"| {no} | `{c}` | {_gb(b)} | {m:%d/%m/%Y} |" for no, c, b, m in bancos]
+    L += ["", f"Arquivos que sumiram nos últimos 8 dias: **{_n(sumidos)}** "
+          "(`SELECT * FROM inventario_arquivo WHERE sumido_em IS NOT NULL`).", ""]
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_text("\n".join(L), encoding="utf-8")
+    return destino
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="inventario")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    v = sub.add_parser("varrer")
+    v.add_argument("--no", required=True, help="vm1 | vm2 | itcampo | itcampo-hd")
+    v.add_argument("--raiz", action="append", required=True)
+    b = sub.add_parser("buscar")
+    b.add_argument("termo")
+    sub.add_parser("nota")
+    a = ap.parse_args(argv)
+    from compliance_agent.aplicacao.estagios import fatos as E8
+    con = E8._conectar_captura({})
+    try:
+        if a.cmd == "varrer":
+            print(f"inventario {a.no}:", varrer(con, a.no, [Path(os.path.expanduser(x)) for x in a.raiz]))
+        elif a.cmd == "buscar":
+            for x in buscar(con, a.termo):
+                print(f"{x['no']:<11} {x['bytes']:>14,} {x['mtime'][:10]} {x['caminho']}"
+                      + (f"  [sumiu {x['sumido_em'][:10]}]" if x["sumido_em"] else ""))
+        else:
+            print("nota:", nota(con))
+    finally:
+        con.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

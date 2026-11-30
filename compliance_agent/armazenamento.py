@@ -986,6 +986,24 @@ def onde(consulta: str) -> list[dict]:
     return out
 
 
+def _onde_nos(consulta: str) -> list[dict]:
+    """O que vive SÓ num nó (VM-1, VM-2, it-campo, HD): inventário de arquivos no PG (tools/inventario.py, dono
+    29/11/2026). Sem o PG a busca diz que não consultou — nunca devolve «não existe» por ele."""
+    try:
+        from compliance_agent.aplicacao.estagios import fatos as E8
+        from tools import inventario as INV
+        con = E8._conectar_captura({})
+    except (ImportError, OSError, RuntimeError, KeyError) as e:
+        print(f"# inventário dos nós NÃO consultado ({type(e).__name__}: {e})", file=sys.stderr)
+        return []
+    try:
+        rs = INV.buscar(con, consulta)
+    finally:
+        con.close()
+    print(f"# {len(rs)} arquivo(s) no inventário dos nós", file=sys.stderr)
+    return rs
+
+
 def cache_frio() -> Path:
     return Path(os.environ.get("JFN_CACHE_FRIO", str(HOME / ".cache" / "jfn-frio")))
 
@@ -1571,8 +1589,11 @@ def main(argv=None) -> int:
         rs = onde(a.consulta)
         for r in rs[:200]:
             print(json.dumps(r, ensure_ascii=False, default=str))
-        print(f"# {len(rs)} registro(s)", file=sys.stderr)
-        return 0 if rs else 1
+        print(f"# {len(rs)} registro(s) no índice das nuvens", file=sys.stderr)
+        nos = _onde_nos(a.consulta)
+        for r in nos:
+            print(json.dumps({**r, "indice": "inventario_arquivo"}, ensure_ascii=False, default=str))
+        return 0 if rs or nos else 1
     if a.cmd == "obter":
         print(obter(a.caminho, restaurar=a.restaurar))
         return 0
