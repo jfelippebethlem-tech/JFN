@@ -170,9 +170,9 @@ def test_visao_sem_chave_fica_declarada_e_nao_vira_nao_confere(tmp_path, monkeyp
 
 
 def test_chaves_de_visao_vem_do_env_do_worker_sem_o_resto(tmp_path, monkeypatch):
-    """30/11/2026: o supervisor do fluxo não carrega o `.env`; `visao_com_chave()` dava falso em TODOS os nós e o 4º passo
-    (IA grátis com visão, decisão do dono de 29/11) nunca rodou na produção. Traz SÓ as chaves da visão, sem sobrescrever
-    o ambiente e sem trazer flag nenhuma do `.env` (o supervisor roda outros estágios no mesmo processo)."""
+    """30/11/2026: o supervisor da VM-2 não carrega o `.env`; lá `visao_com_chave()` dava falso e o 4º passo (IA grátis com
+    visão, decisão do dono de 29/11) não rodava. Traz SÓ as chaves da visão, sem sobrescrever o ambiente e sem trazer flag
+    nenhuma do `.env` (o supervisor roda outros estágios no mesmo processo)."""
     for k in (*R._CHAVES_VISAO, "CLOUDFLARE_ACCOUNT_ID", "JFN_FLAG_QUALQUER"):
         monkeypatch.delenv(k, raising=False)
     (tmp_path / ".env").write_text('GEMINI_API_KEY="g-1"\nNVIDIA_API_KEY=do-arquivo\nJFN_FLAG_QUALQUER=1\n# x=y\n'

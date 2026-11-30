@@ -217,9 +217,10 @@ _RAIZ_PROJETO = Path(__file__).resolve().parents[3]
 
 def trazer_chaves_visao(raiz: Path | None = None) -> list[str]:
     """Traz do `.env` do worker SÓ as chaves da cascata de visão (e a conta da Cloudflare), sem sobrescrever o ambiente.
-    30/11/2026: o supervisor do fluxo não carrega o `.env` — `visao_com_chave()` dava falso em TODOS os nós e o 4º passo
-    (decisão do dono de 29/11) nunca rodou na produção. Não traz mais nada: o supervisor roda outros estágios no mesmo
-    processo, e uma flag do `.env` mudaria o comportamento deles. Nó sem as chaves no `.env` (it-campo) segue sem visão."""
+    30/11/2026: o supervisor da VM-2 (systemd, `producao.env`) não carrega o `.env` — lá `visao_com_chave()` dava falso
+    e o 4º passo (decisão do dono de 29/11) não rodava nos jobs do E6 que a VM-2 pegava. O it-campo já tinha a visão
+    desde 29/11 19h30 (o boot carrega `~/.config/jfn/visao.env`). Não traz mais nada: o supervisor roda outros estágios
+    no mesmo processo, e uma flag do `.env` mudaria o comportamento deles."""
     nomes = {*_CHAVES_VISAO, "CLOUDFLARE_ACCOUNT_ID"}
     try:
         linhas = ((raiz or _RAIZ_PROJETO) / ".env").read_text(encoding="utf-8-sig", errors="ignore").splitlines()
@@ -236,7 +237,8 @@ def trazer_chaves_visao(raiz: Path | None = None) -> list[str]:
 
 
 def visao_com_chave() -> bool:
-    """Este nó tem chave de algum provedor da cascata de visão? (o worker do it-campo não tem — por desenho)"""
+    """Este nó tem chave de algum provedor da cascata de visão? (it-campo: pelo `~/.config/jfn/visao.env` do boot;
+    VM-2/VM-1: pelo `.env` do worker, trazido por `trazer_chaves_visao`)"""
     return os.environ.get("JFN_VISAO_OFF", "").strip() != "1" and any(os.environ.get(k, "").strip()
                                                                         for k in _CHAVES_VISAO)
 
