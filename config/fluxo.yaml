@@ -2538,6 +2538,22 @@ rotinas:
       agrupar: true
     origem: [vm1-deriv-vault-retratos]
     nos: [vm1]
+  vault_entidades:
+    estagio: E14
+    descricao: Fichas de fornecedor e de órgão no vault (nome, onde aparece no acervo, achados do motor) → segundo cérebro
+    comando: ['{py}', -m, tools.vault_entidades]
+    timeout_s: 14400
+    recursos: [cpu_pesado]
+    efeito: {descricao: 'Fichas de entidade no vault: rodou até o fim sem traceback', so_rc: o derivado não declara arquivo
+        de efeito no propagacao.yaml; as fichas ficam em ~/vault/entidades}
+    prioridade: 85
+    evento:
+      depende: [vault_casos, siafe_ob, cerebro_ponte]
+      debounce_s: 3600
+      intervalo_min_s: 86400
+      agrupar: true
+    origem: [vm1-deriv-vault-entidades]
+    nos: [vm1]
   conformidade:
     estagio: E18
     descricao: Conformidade — sensores das regras de qualidade
