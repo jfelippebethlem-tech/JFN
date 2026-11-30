@@ -287,7 +287,13 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
                 raise ErroPermanente(f"{processo} {doc_id}: {p.name} não é a versão {sha[:12]} (sha256 diferente)")
             BO.registrar(con, sha, BO.no_atual(), p.resolve(), "localizador", p.stat().st_size)
             return p
-    # 29/11/2026 (dono: «tem que ter índice nisso tudo»): não está aqui ⇒ o índice diz em que nó está e traz UM arquivo
+    # 29/11/2026 (dono: «tem que ter índice nisso tudo»; «devem estar nas nuvens»): não está aqui ⇒ 1º a porta única de
+    # armazenamento pelo caminho do manifesto (arquivado a partir daqui), 2º o índice de onde está cada binário
+    for p in candidatos:
+        nuvem = BO.da_nuvem(p, sha)
+        if nuvem is not None:
+            BO.registrar(con, sha, BO.no_atual(), nuvem.resolve(), "nuvem", nuvem.stat().st_size)
+            return nuvem
     achado = BO.buscar(con, sha, A.RAIZ)
     if achado is not None:
         return achado

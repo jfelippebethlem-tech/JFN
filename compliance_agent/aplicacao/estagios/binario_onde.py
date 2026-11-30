@@ -57,7 +57,19 @@ def cache_local(raiz: Path) -> Path:
     return Path(raiz) / "data" / "binario_cache"
 
 
-def buscar(con, sha256: str, raiz: Path, rodar=subprocess.run) -> Path | None:
+def da_nuvem(caminho: Path | str, sha256: str, obter=None) -> Path | None:
+    """A porta ÚNICA de armazenamento (`compliance_agent.armazenamento.obter`: índice próprio + Drive/B2/R2/MEGA)
+    traz o arquivo arquivado a partir de `caminho`; vale só com o sha256 da versão."""
+    if obter is None:
+        from compliance_agent.armazenamento import obter
+    try:
+        p = Path(obter(caminho))
+    except (OSError, RuntimeError, ValueError, LookupError):
+        return None
+    return p if p.is_file() and sha256_arquivo(p) == sha256 else None
+
+
+def buscar(con, sha256: str, raiz: Path, rodar=subprocess.run, obter=None) -> Path | None:
     """Acha o binário pelo índice: cópia local (este nó ou o HD montado aqui) ou rsync de UM arquivo do nó que o
     tem para `data/binario_cache/<sha>.pdf`. Sha conferido sempre; cópia que não confere sai do índice."""
     aqui = no_atual()
@@ -74,6 +86,10 @@ def buscar(con, sha256: str, raiz: Path, rodar=subprocess.run) -> Path | None:
             continue
         host = _ssh_do_no(no)
         if not host:
+            nuvem = da_nuvem(caminho, sha256, obter)
+            if nuvem is not None:
+                registrar(con, sha256, aqui, nuvem, "nuvem", nuvem.stat().st_size)
+                return nuvem
             continue
         destino.parent.mkdir(parents=True, exist_ok=True)
         r = rodar(["rsync", "-a", "--timeout=120", f"{host}:{caminho}", str(destino)], capture_output=True,
@@ -83,4 +99,8 @@ def buscar(con, sha256: str, raiz: Path, rodar=subprocess.run) -> Path | None:
                 registrar(con, sha256, aqui, destino, "localizador", destino.stat().st_size)
                 return destino
             destino.unlink()
+        nuvem = da_nuvem(caminho, sha256, obter)          # o nó não tem mais: foi para a nuvem pela porta única
+        if nuvem is not None:
+            registrar(con, sha256, aqui, nuvem, "nuvem", nuvem.stat().st_size)
+            return nuvem
     return None

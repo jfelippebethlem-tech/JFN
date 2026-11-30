@@ -85,3 +85,25 @@ def test_varredura_registra_pelo_sha_so_o_que_e_versao_e_nao_refaz(pg, tmp_path)
     assert (r["arquivos"], r["registrados"], r["sem_versao"]) == (2, 1, 1)
     assert BO.copias(con, sha) == [("vm2", str((tmp_path / "integra_a" / "000.pdf").resolve()))]
     assert IB.varrer(con, "vm2", [tmp_path], log=lambda *_: None)["ja_indexados"] == 1
+
+
+@precisa_pg
+def test_nuvem_pela_porta_unica_quando_nenhum_no_tem(pg, tmp_path, monkeypatch):  # noqa: F811
+    """Dono 29/11/2026: «devem estar nas nuvens» — a porta única de armazenamento (Drive/B2/R2/MEGA) é a última via."""
+    con, _ = pg
+    monkeypatch.setenv("JFN_NO", "itcampo")
+    corpo = b"%PDF arquivado no frio"
+    sha = hashlib.sha256(corpo).hexdigest()
+    BO.registrar(con, sha, "vm1", "/home/ubuntu/JFN/data/sei_cache/integra_q/002.pdf", "varredura")
+    restaurado = tmp_path / "cache-frio" / "002.pdf"
+
+    def obter(caminho):
+        assert str(caminho).endswith("integra_q/002.pdf")
+        restaurado.parent.mkdir(parents=True, exist_ok=True)
+        restaurado.write_bytes(corpo)
+        return restaurado
+    falha = lambda argv, **k: subprocess.CompletedProcess(argv, 23, "", "no such file")  # noqa: E731
+    assert BO.buscar(con, sha, tmp_path, rodar=falha, obter=obter) == restaurado
+    assert ("itcampo", str(restaurado)) in BO.copias(con, sha)
+    # hash errado vindo da nuvem não vale
+    assert BO.da_nuvem("/x.pdf", "0" * 64, obter=lambda c: restaurado) is None
