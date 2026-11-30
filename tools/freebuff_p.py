@@ -36,6 +36,8 @@ AVISO = ("usage policy", "strike", "Scripted or automated")
 # 30/11 07h09: «Limited access without a subscription allows one session across CLI and Desktop. Take over…» — a conta
 # grátis tem UMA sessão por vez. Nunca tomar a vez (derrubaria outro trabalhador nosso): devolve ocupado.
 OCUPADA = ("allows one session", "Take over to stop the other session")
+# 30/11 07h25: a sessão tmux da véspera ficou «released» (ociosa) — sem isto a chamada esperava até o prazo.
+LIBERADA = ("This session was released",)
 ABERTURAS = ("Tenho uma tarefa nova", "Próximo item para analisar", "Mais uma leitura, por favor", "Agora outro caso",
              "Preciso da sua análise de mais um item", "Segue mais um pedido")
 
@@ -124,6 +126,9 @@ def perguntar(prompt: str, rotulo: str = "", timeout: int = 600, ja_limpo: bool 
                 if any(a in tela for a in OCUPADA):
                     _tmux("kill-session", "-t", SESSAO_)
                     return 4, "conta em uso por outra sessão (freebuff grátis: 1 sessão por conta)"
+                if any(a in tela for a in LIBERADA):
+                    _tmux("kill-session", "-t", SESSAO_)
+                    return 2, "sessão liberada pelo servidor (ociosa); a próxima chamada abre uma nova"
                 if any(a in tela for a in AVISO):
                     e["desligado"] = f"aviso de política às {time.strftime('%H:%M')}"
                     _gravar(e, ESTADO_)

@@ -188,3 +188,15 @@ def test_conta_em_uso_nao_toma_a_vez(monkeypatch, tmp_path):
     rc, motivo = F.perguntar("a")
     assert rc == 4 and "1 sessão por conta" in motivo
     assert "Enter" not in [e for e in enviados if e not in ("/new",)][1:]       # nunca apertou «take over»
+
+
+def test_sessao_liberada_pelo_servidor_fecha_e_reabre_na_proxima(monkeypatch, tmp_path):
+    """30/11 07h25: a sessão tmux da véspera foi «released» pelo servidor; o script esperava resposta até o prazo."""
+    mortos = []
+    _montar(monkeypatch, tmp_path, resposta=None,
+            tela="This session was released. Choose a model to start a new session.\nEnter: retry  Esc: back to draft")
+    tmux = F._tmux
+    monkeypatch.setattr(F, "_tmux", lambda *a: (mortos.append(a) if a[0] == "kill-session" else None) or tmux(*a))
+    rc, motivo = F.perguntar("a")
+    assert rc == 2 and "liberada" in motivo
+    assert mortos                                                     # a próxima chamada abre sessão nova
