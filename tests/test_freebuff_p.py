@@ -100,7 +100,9 @@ def test_remoto_linux_pelo_stdin_ja_limpo(monkeypatch):
     def rodar(cmd, **kw):
         visto["cmd"], visto["input"] = cmd, kw.get("input")
         return R()
+    monkeypatch.setenv("JFN_FREEBUFF_TETO_DIA", "150")
     assert F.perguntar_remoto("vm3", "CPF 123.456.789-00 senha=segredo123", "t", 30, rodar=rodar) == (0, "ok")
+    assert visto["cmd"][-1].startswith("JFN_FREEBUFF_TETO_DIA=150 python3")
     assert "--ja-limpo" in visto["cmd"][-1] and "segredo123" not in visto["input"]
 
 
@@ -178,3 +180,11 @@ def test_sombra_dois_freebuffs_nao_pegam_o_mesmo_item(monkeypatch, tmp_path):
     todos = [x["item"] for x in r] + [v for v in vistos if v.startswith("sei:")]
     assert sorted(todos) == ["sei:P1", "sei:P3"]                 # cada item uma vez; perícia integral nunca
     assert "pericia_integral" not in vistos
+
+
+def test_conta_em_uso_nao_toma_a_vez(monkeypatch, tmp_path):
+    enviados = _montar(monkeypatch, tmp_path, resposta=None,
+                       tela="Limited access without a subscription allows one session across CLI and Desktop.")
+    rc, motivo = F.perguntar("a")
+    assert rc == 4 and "1 sessão por conta" in motivo
+    assert "Enter" not in [e for e in enviados if e not in ("/new",)][1:]       # nunca apertou «take over»

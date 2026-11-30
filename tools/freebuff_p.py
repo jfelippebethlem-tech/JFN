@@ -33,6 +33,9 @@ PASTA = Path.home() / "freebuff-teste" / "fila"
 ESTADO = Path.home() / ".local" / "state" / "jfn-freebuff"
 SESSAO = "jfn-freebuff"                        # a mesma da bancada: nunca duas sessões ao mesmo tempo
 AVISO = ("usage policy", "strike", "Scripted or automated")
+# 30/11 07h09: «Limited access without a subscription allows one session across CLI and Desktop. Take over…» — a conta
+# grátis tem UMA sessão por vez. Nunca tomar a vez (derrubaria outro trabalhador nosso): devolve ocupado.
+OCUPADA = ("allows one session", "Take over to stop the other session")
 ABERTURAS = ("Tenho uma tarefa nova", "Próximo item para analisar", "Mais uma leitura, por favor", "Agora outro caso",
              "Preciso da sua análise de mais um item", "Segue mais um pedido")
 
@@ -118,6 +121,9 @@ def perguntar(prompt: str, rotulo: str = "", timeout: int = 600, ja_limpo: bool 
             while time.time() - t0 < timeout:
                 time.sleep(3)
                 tela = _tmux("capture-pane", "-t", SESSAO_, "-p")
+                if any(a in tela for a in OCUPADA):
+                    _tmux("kill-session", "-t", SESSAO_)
+                    return 4, "conta em uso por outra sessão (freebuff grátis: 1 sessão por conta)"
                 if any(a in tela for a in AVISO):
                     e["desligado"] = f"aviso de política às {time.strftime('%H:%M')}"
                     _gravar(e, ESTADO_)
@@ -130,6 +136,8 @@ def perguntar(prompt: str, rotulo: str = "", timeout: int = 600, ja_limpo: bool 
                     tam = t
                     if estavel >= 6:
                         return 0, r.read_text(encoding="utf-8", errors="replace")
+            # sem resposta: guarda o fim da tela — é como se descobre a mensagem do fim da cota diária (desconhecida)
+            e["ultima_tela"] = _tmux("capture-pane", "-t", SESSAO_, "-p")[-1500:]
             return 2, ""
         finally:
             e["ultima"] = time.time()
@@ -182,7 +190,9 @@ def perguntar_remoto(no: str, prompt: str, rotulo: str = "", timeout: int = 600,
     import tempfile
     if no != "it-campo":
         try:
-            r = rodar(["ssh", "-o", "BatchMode=yes", no, "python3 ~/freebuff-teste/freebuff_p.py --ja-limpo "
+            amb = " ".join(f"{k}={int(os.environ[k])}" for k in ("JFN_FREEBUFF_INTERVALO", "JFN_FREEBUFF_TETO_DIA")
+                           if os.environ.get(k, "").isdigit())        # o ambiente não atravessa o ssh
+            r = rodar(["ssh", "-o", "BatchMode=yes", no, f"{amb} python3 ~/freebuff-teste/freebuff_p.py --ja-limpo "
                        f"--rotulo '{re.sub(r'[^\w./-]', '_', rotulo)[:80]}' --timeout {timeout}"
                        + (f" --conta {re.sub(r'[^\w-]', '_', conta)[:20]}" if conta else "")],
                       input=sem_credenciais(prompt), capture_output=True, text=True, errors="replace", timeout=timeout + 600)
