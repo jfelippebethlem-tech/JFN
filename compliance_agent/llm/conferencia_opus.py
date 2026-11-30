@@ -459,12 +459,14 @@ def conferir(n: int = 8, *, pensar=None, con: sqlite3.Connection | None = None, 
                 logger.warning("conferência Opus: cruzamento não gravado (%s)", type(e).__name__)
             aplicado = _aplicar(tarefa, item, p.texto, p.modelo, concorda)
             # aplicador que falhou: a ENTRADA fica (o aplicador da perícia integral relê dela) para `reaplicar`;
-            # antes ela era apagada e o veredito do Opus nunca chegava ao registro (22/11/2026)
+            # antes ela era apagada e o veredito do Opus nunca chegava ao registro (22/11/2026).
+            # A entrada FICA sempre (29/11/2026, dono): é o conjunto de validação das IAs que substituem o Opus
+            # (bancada Codex/Sonnet × Opus) — apagá-la deixou 13 de 548 perícias reaproveitáveis.
             con.execute("UPDATE fila SET status='conferido', conferido_em=?, modelo_opus=?, veredito_opus=?, "
-                        "nivel_opus=?, resposta_opus=?, concorda=?, aplicado=?, origem=?, "
-                        "entrada=CASE WHEN ? THEN entrada ELSE NULL END WHERE id=?",
+                        "nivel_opus=?, resposta_opus=?, concorda=?, aplicado=?, origem=? "
+                        "WHERE id=?",
                         (_agora(), p.modelo, (v_op or None) and str(v_op)[:80], n_op, p.texto[:60000], concorda,
-                         aplicado, origem, int(aplicado == 0), fid))
+                         aplicado, origem, fid))
             con.commit()
             if concorda == 0:                          # prosa sem régua (None) não tem o que comparar
                 _registrar_divergencia(tarefa, item, motor, ver, v_op, p.modelo)
@@ -480,7 +482,7 @@ def conferir(n: int = 8, *, pensar=None, con: sqlite3.Connection | None = None, 
 
 def reaplicar(n: int = 50, con: sqlite3.Connection | None = None) -> list[dict]:
     """Conferido cujo aplicador falhou (aplicado=0), com aplicador e com a ENTRADA guardada: roda o aplicador de novo
-    com a resposta do Opus já gravada — sem nova chamada. Aplicou ⇒ aplicado=1 e a entrada é apagada. Sem a entrada
+    com a resposta do Opus já gravada — sem nova chamada. Aplicou ⇒ aplicado=1 (a entrada fica: conjunto de validação). Sem a entrada
     (os 4 de antes de 24/11) não reaplica: o aplicador da perícia integral leria a entrada de OUTRA linha do item."""
     proprio = con is None
     con = con or conectar()
@@ -493,7 +495,7 @@ def reaplicar(n: int = 50, con: sqlite3.Connection | None = None) -> list[dict]:
         for fid, tarefa, item, resp, modelo, concorda, tem_entrada in rows:
             ap = _aplicar(tarefa, item, resp, modelo or "", concorda)
             if ap == 1:
-                con.execute("UPDATE fila SET aplicado=1, entrada=NULL WHERE id=?", (fid,))
+                con.execute("UPDATE fila SET aplicado=1 WHERE id=?", (fid,))   # entrada fica: validação
                 con.commit()
             out.append({"id": fid, "tarefa": tarefa, "item": item, "aplicado": ap, "tinha_entrada": bool(tem_entrada)})
         return out

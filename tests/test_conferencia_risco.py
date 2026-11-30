@@ -207,7 +207,7 @@ def test_aplicador_que_falha_guarda_a_entrada_e_reaplicar_conclui(monkeypatch):
     estado["falha"] = False
     r = Q.reaplicar(10, con=con)
     assert r[0]["aplicado"] == 1
-    assert con.execute("SELECT aplicado, entrada IS NULL FROM fila").fetchone() == (1, 1)
+    assert con.execute("SELECT aplicado, entrada IS NOT NULL FROM fila").fetchone() == (1, 1)  # fica: validação
     assert Q.reaplicar(10, con=con) == []                         # nada mais a reaplicar
 
 
