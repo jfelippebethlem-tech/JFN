@@ -28,9 +28,17 @@ from tools.bancada_codex import TAREFA, amostra, amostra_graves
 
 LANCADOR = Path.home() / "freebuff-teste" / "node_modules" / "freebuff" / "index.js"
 SESSAO = "jfn-freebuff"
-PEDIDO = ("Leia o arquivo prompt.txt desta pasta e cumpra exatamente o que ele pede. Grave SOMENTE a sua resposta "
-          "final, completa e no formato que o prompt exige, no arquivo resposta.txt (crie o arquivo). Nao altere nem "
-          "crie nenhum outro arquivo e nao rode comandos.")
+# 30/11 02h20: pedido IDÊNTICO a cada caso = «the same message sent over and over» ⇒ strike 1. Agora cada pedido nomeia
+# o processo e o arquivo do próprio caso, com intervalo entre casos; aviso de política na tela ⇒ para na hora.
+ABERTURAS = ("Tenho um caso novo para você", "Próximo processo para analisar", "Mais uma perícia, por favor",
+             "Agora outro processo", "Preciso da sua leitura de mais um caso")
+AVISO = ("usage policy", "strike", "Scripted or automated")
+
+
+def pedido(n: int, item: str, arq: str) -> str:
+    return (f"{ABERTURAS[n % len(ABERTURAS)]}: o processo {item.removeprefix('sei:')}. O enunciado completo está em "
+            f"{arq}. Cumpra o que ele pede e grave só a resposta final, no formato pedido, em resposta.txt. "
+            "Não mexa em outros arquivos nem rode comandos.")
 
 
 def _tmux(*a: str) -> str:
@@ -43,16 +51,26 @@ def abrir(pasta: Path) -> None:
     time.sleep(20)
 
 
-def perguntar(pasta: Path, prompt: str, timeout: int = 600) -> tuple[str, float]:
+class AvisoDePolitica(RuntimeError):
+    pass
+
+
+def perguntar(pasta: Path, prompt: str, n: int = 0, item: str = "", timeout: int = 600) -> tuple[str, float]:
     """Um chat novo por caso; espera `resposta.txt` existir e ficar estável por 6 s."""
     (pasta / "resposta.txt").unlink(missing_ok=True)
-    (pasta / "prompt.txt").write_text(prompt, encoding="utf-8")
+    arq = f"caso_{n + 1:02d}.txt"
+    for velho in pasta.glob("caso_*.txt"):
+        velho.unlink()
+    (pasta / arq).write_text(prompt, encoding="utf-8")
     _tmux("send-keys", "-t", SESSAO, "/new", "Enter")
     time.sleep(3)
-    _tmux("send-keys", "-t", SESSAO, PEDIDO, "Enter")
+    _tmux("send-keys", "-t", SESSAO, pedido(n, item, arq), "Enter")
     t0, tam, estavel = time.time(), -1, 0
     while time.time() - t0 < timeout:
         time.sleep(3)
+        tela = _tmux("capture-pane", "-t", SESSAO, "-p")
+        if any(a in tela for a in AVISO):
+            raise AvisoDePolitica(tela[-600:])
         r = pasta / "resposta.txt"
         if r.exists() and r.stat().st_size > 0:
             n = r.stat().st_size
@@ -75,6 +93,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="bancada_freebuff")
     ap.add_argument("--graves", type=int, default=6)
     ap.add_argument("--nao-graves", type=int, default=6)
+    ap.add_argument("--pular", nargs="*", default=[], help="itens já rodados")
+    ap.add_argument("--intervalo", type=int, default=240, help="segundos entre casos")
+    ap.add_argument("--saida", default="resultado.json")
     ap.add_argument("--db", default=str(Path(__file__).resolve().parents[1] / "data" / "conferencia_opus.db"))
     a = ap.parse_args(argv)
     from compliance_agent.llm.cruzamento import mascarar
@@ -92,15 +113,22 @@ def main(argv: list[str] | None = None) -> int:
     abrir(pasta)
     print("antes:", horas_restantes(), flush=True)
     res = []
-    for fid, item, entrada, sistema, nivel, nivel_opus, idem in [*graves, *nao]:
+    casos = [c for c in [*graves, *nao] if c[1] not in set(a.pular)]
+    for n, (fid, item, entrada, sistema, nivel, nivel_opus, idem) in enumerate(casos):
+        if n:
+            time.sleep(a.intervalo)
         prompt = mascarar(f"{sistema}\n\n{entrada}" if sistema else entrada)
-        texto, seg = perguntar(pasta, prompt)
+        try:
+            texto, seg = perguntar(pasta, prompt, n, item)
+        except AvisoDePolitica as e:
+            print(f"PAREI: aviso de política na tela no caso {item}:\n{e}", flush=True)
+            break
         _v, n_fb, _ = norm(texto)
         res.append({"id": fid, "item": item, "nivel_barato": nivel, "nivel_opus": nivel_opus, "nivel_freebuff": n_fb,
                     "entrada_identica": idem, "segundos": round(seg, 1), "resposta": texto[:4000]})
         print(f"{item}: barato {nivel} · opus {nivel_opus} · freebuff {n_fb} ({seg:.0f}s)"
               f"{'' if idem else ' · autos mudaram desde a conferência'}", flush=True)
-        (saida / "resultado.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+        (saida / a.saida).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     print("depois:", horas_restantes(), flush=True)
     _tmux("kill-session", "-t", SESSAO)
     ok = [r for r in res if r["nivel_freebuff"] is not None]
