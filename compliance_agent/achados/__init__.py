@@ -319,6 +319,126 @@ def r_dezembro(con, ug, de, ate, governo, nome) -> list[dict]:
     return out
 
 
+def _tem(con, tabela: str) -> bool:
+    return bool(con.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (tabela,)).fetchone())
+
+
+# Termo do PNCP que não é aditivo (medido 29/11: 255 apostilamentos e 63 rescisões entre os termos do Executivo).
+NAO_ADITIVO = {"Termo de Apostilamento", "Termo de Rescisão"}
+_RE_URL_PNCP = re.compile(r"/contratos/(\d{14})/(\d{4})/(\d+)")
+
+
+def _contratos_pncp_do_estado(con, *, ug: str | None = None, cnpj: str | None = None) -> list[str]:
+    """Nº de controle PNCP dos contratos do ESTADO (SIGA) da UG ou do fornecedor. A ponte é o link do PNCP gravado no
+    próprio contrato do SIGA (`/contratos/{cnpj}/{ano}/{seq}` ↔ `{cnpj}-2-{seq:06d}/{ano}`), com a UG do registro —
+    sem dicionário de UG (dono 29/11). Medido 29/11: 15.397 contratos com link; 804 dos 1.302 com termo aditivo."""
+    if not (_tem(con, "contratos_siga") and _tem(con, "pcrj_contratos") and _tem(con, "contrato_aditivo")):
+        return []
+    if "url_pncp" not in {r[1] for r in con.execute("PRAGMA table_info(contratos_siga)")}:
+        return []
+    cond, args = ["url_pncp LIKE '%/contratos/%'"], []
+    if ug:
+        cond.append("cod_ug = ?"); args.append(ug)
+    if cnpj:
+        cond.append("cnpj = ?"); args.append(cnpj)
+    out = []
+    for (u,) in con.execute(f"SELECT DISTINCT url_pncp FROM contratos_siga WHERE {' AND '.join(cond)}", args):
+        m = _RE_URL_PNCP.search(u or "")
+        if m:
+            out.append(f"{m[1]}-2-{int(m[3]):06d}/{m[2]}")
+    return out
+
+
+def r_aditivos(con, de, ate, governo, nome, *, ug: str | None = None, cnpj: str | None = None) -> list[dict]:
+    """Acréscimo acima do teto do art. 125 (25%; 50% reforma). A DECISÃO é a régua única
+    `limites_aditivo.avaliar_contrato` (só acréscimo quantitativo conta; reajuste, reequilíbrio, prorrogação e supressão
+    não). O contrato entra no recorte pela data de assinatura de um termo de acréscimo. PENDENTE (a prova não fecha)
+    sai num achado só, fraco, com o motivo — nunca como estouro."""
+    from compliance_agent.limites_aditivo import avaliar_contrato
+    cob = R.cobertura("aditivos", de, ate)
+    fonte = "PNCP · termos aditivos (contrato do SIGA)"
+    if cob["estado"] == "INDISPONIVEL":
+        return [_base("aditivo_teto", "Aditivos acima de 25%", f"Sem termo aditivo na base {_rotulo_recorte(governo, de, ate)}: "
+                      f"não se mede se {nome} teve acréscimo acima do limite legal.", "FATO", 0, cob, fonte=fonte,
+                      gravidade=0)]
+    ccs = _contratos_pncp_do_estado(con, ug=ug, cnpj=cnpj)
+    if not ccs:
+        return []
+    fab = con.row_factory
+    con.row_factory = sqlite3.Row
+    try:
+        termos: dict[str, list[dict]] = {}
+        contratos: dict[str, dict] = {}
+        for i in range(0, len(ccs), 500):
+            lote = ccs[i:i + 500]
+            q = ",".join("?" * len(lote))
+            for r in con.execute(f"SELECT * FROM contrato_aditivo WHERE numero_controle_pncp IN ({q})", lote):
+                termos.setdefault(r["numero_controle_pncp"], []).append(dict(r))
+            for r in con.execute(f"SELECT numero_controle_pncp, fornecedor_nome, fornecedor_documento, objeto, valor_inicial,"
+                                 f" valor_global, aditivos_checados FROM pcrj_contratos WHERE numero_controle_pncp IN ({q})", lote):
+                contratos[r["numero_controle_pncp"]] = dict(r)
+    finally:
+        con.row_factory = fab
+    estouros, pendentes, lidos, sem_valor = [], [], 0, 0
+    lo = de or "0000-00-00"
+    for cc, ts in termos.items():
+        c = contratos.get(cc)
+        ts = [t for t in ts if t.get("tipo_termo") not in NAO_ADITIVO]
+        if not c or not any(lo <= str(t.get("data_assinatura") or "")[:10] <= ate for t in ts):
+            continue                          # sem termo assinado no recorte (termo sem data não entra em recorte)
+        if not any(float(t.get("valor_acrescido") or 0) for t in ts):
+            sem_valor += 1                    # termo publicado sem o valor acrescido: percentual não medível
+            continue
+        lidos += 1
+        av = avaliar_contrato(c["valor_inicial"], ts, c["objeto"], valor_global=c["valor_global"],
+                              termos_coletados=None if c["aditivos_checados"] is None else bool(c["aditivos_checados"]))
+        datas = [str(t.get("data") or "")[:10] for t in av["termos"] if t.get("conta_no_teto")]
+        if not any(lo <= d <= ate for d in datas):
+            continue                          # o acréscimo foi assinado fora do recorte
+        item = {"contrato": cc, "fornecedor": (c["fornecedor_nome"] or "").strip(), "cnpj": _dig(c["fornecedor_documento"]),
+                "valor_inicial": c["valor_inicial"], "acrescimo": round(av["acrescimo"] or 0, 2),
+                "pct": av["pct"], "teto_pct": av["teto_pct"], "ato": av["ato"], "resumo": av["resumo"]}
+        if av["estado"] == "VERIFICADO":
+            estouros.append(item)
+        elif av["estado"] == "PENDENTE":
+            pendentes.append(item)
+    out = []
+    for e in sorted(estouros, key=lambda x: -x["acrescimo"]):
+        quem = e["fornecedor"] if ug else f"a {nome}"
+        out.append(_base("aditivo_teto", "Aditivos acima de 25%",
+                         f"Contrato {e['contrato']} com {quem}: os termos de acréscimo somam {_bi(e['acrescimo'])}, "
+                         f"{_pct(100 * e['pct'])} do valor inicial publicado ({_bi(e['valor_inicial'])}); o limite é "
+                         f"{e['teto_pct']}% ({e['ato']}). Percentual sobre o inicial não atualizado. Indício a "
+                         f"verificar, não acusação.", "INDÍCIO", e["acrescimo"], cob, fonte=fonte, gravidade=3,
+                         contrato=e["contrato"], cnpj=e["cnpj"]))
+    if pendentes:
+        k = len(pendentes)
+        out.append(_base("aditivo_teto_pendente", "Aditivos a conferir",
+                         f"{k} contrato{'s' if k > 1 else ''} passa{'m' if k > 1 else ''} de 25% pelo valor inicial "
+                         f"publicado, mas a prova não fecha ({pendentes[0]['resumo'].split(': ')[-1]}). Pede leitura "
+                         f"do termo; não é estouro.", "INDÍCIO", sum(p["acrescimo"] for p in pendentes), cob, fonte=fonte,
+                         gravidade=1, contratos=pendentes))
+    nao_medidos = (f" Outros {sem_valor} contratos têm termo aditivo publicado sem o valor acrescido (não medidos)."
+                   if sem_valor else "")
+    if lidos and not out:
+        out.append(_base("aditivo_teto", "Aditivos acima de 25%",
+                         f"Nenhum dos {lidos} contratos com termo aditivo de valor legível assinado "
+                         f"{_rotulo_recorte(governo, de, ate)} passou do limite legal.{nao_medidos}", "FATO", 0, cob,
+                         fonte=fonte, gravidade=0, n=lidos, sem_valor=sem_valor))
+    elif sem_valor and not lidos:
+        rot = _rotulo_recorte(governo, de, ate)
+        out.append(_base("aditivo_teto", "Aditivos acima de 25%",
+                         f"{rot[0].upper() + rot[1:]}, {sem_valor} contrato{'s' if sem_valor > 1 else ''} de {nome} "
+                         f"{'têm' if sem_valor > 1 else 'tem'} termo aditivo no PNCP, mas o termo foi publicado sem o valor "
+                         f"acrescido: não se mede se passou de 25%. Pede o termo no processo.", "FATO", 0,
+                         {**cob, "estado": "INDISPONIVEL", "nota": "termo publicado sem o valor acrescido"},
+                         fonte=fonte, gravidade=0, sem_valor=sem_valor))
+    elif sem_valor:
+        out[-1]["frase"] += nao_medidos
+        out[-1]["sem_valor"] = sem_valor
+    return out
+
+
 # ── regras do fornecedor ───────────────────────────────────────────────────────────────────────────────────────
 def pago_por_orgao(con, cnpj: str, de, ate) -> list[dict]:
     """OB paga ao CNPJ na janela, por órgão (UG emitente), com o nome do órgão no próprio registro."""
@@ -429,6 +549,7 @@ def achados(con, entidade: str, ident: str, *, governo: str | None = None, de: s
                                "INDÍCIO", 0, {"estado": "COMPLETO"}, gravidade=2))
         if not governo and not de:
             lista += r_governos_fornecedor(con, cnpj, nome)
+        lista += r_aditivos(con, de, ate, governo, nome, cnpj=cnpj)
         lista.sort(key=lambda a: (a["regra"] != "origem", -a.get("gravidade", 0), -a["valor"]))
         return {"entidade": entidade, "id": cnpj, "nome": nome, "de": de, "ate": ate, "governo": governo,
                 "achados": lista, "metodo": "Regras determinísticas (compliance_agent/achados); OB pela regra _ob_paga."}
@@ -437,7 +558,8 @@ def achados(con, entidade: str, ident: str, *, governo: str | None = None, de: s
     nome_completo = nome_orgao(con, ident, int(ate[:4]))
     nome = nome_completo.split(" - ")[0].strip() if " - " in nome_completo else nome_completo
     conc = r_concentracao(con, ident, de, ate, governo, nome)
-    lista = conc + r_cruzamento(con, conc[0] if conc else None, nome, ident, ate, casos) + r_dezembro(con, ident, de, ate, governo, nome)
+    lista = (conc + r_cruzamento(con, conc[0] if conc else None, nome, ident, ate, casos)
+             + r_dezembro(con, ident, de, ate, governo, nome) + r_aditivos(con, de, ate, governo, nome, ug=ident))
     if not governo and not de:
         lista += r_mudanca_governos(con, ident, nome)
     lista.sort(key=lambda a: (a["regra"] != "concentracao", -a.get("gravidade", 0), -a["valor"]))

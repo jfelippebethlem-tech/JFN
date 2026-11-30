@@ -104,3 +104,106 @@ def test_nao_fornecedor_por_cnpj_em_qualquer_grafia(con):
     assert A.nao_fornecedores(con, ["66.666.666/0001-66", "11111111000111"]) == {"66666666000166"}
     so_agosto = A.pago_por_fornecedor(con, "100", "2025-08-01", "2025-08-31")      # só o nome curto aparece aqui
     assert all(f["cnpj"] != "66666666000166" for f in so_agosto)
+
+
+# ── aditivos acima do teto do art. 125 (régua única `limites_aditivo.avaliar_contrato`) ─────────────────────────────
+def _aditivos(con):
+    con.executescript("""
+      ALTER TABLE contratos_siga ADD COLUMN url_pncp TEXT;
+      ALTER TABLE contratos_siga ADD COLUMN cnpj TEXT;
+      CREATE TABLE pcrj_contratos (numero_controle_pncp TEXT, fornecedor_nome TEXT, fornecedor_documento TEXT,
+        objeto TEXT, valor_inicial REAL, valor_global REAL, aditivos_checados INT);
+      CREATE TABLE contrato_aditivo (numero_controle_pncp TEXT, sequencial_termo INT, objeto TEXT, valor_acrescido REAL,
+        valor_global REAL, prazo_aditado_dias INT, qualif_acrescimo TEXT, qualif_vigencia TEXT, qualif_reajuste TEXT,
+        fundamento_legal TEXT, data_assinatura TEXT, tipo_termo TEXT);
+    """)
+
+    def contrato(seq, ug, cnpj, vi, termos):
+        cc = f"99999999000199-2-{seq:06d}/2024"
+        con.execute("INSERT INTO contratos_siga (cod_ug, unidade, ano_contratacao, url_pncp, cnpj) VALUES (?,?,?,?,?)",
+                    (ug, "ORG - ÓRGÃO DE TESTE", 2024, f"https://pncp.gov.br/app/contratos/99999999000199/2024/{seq}", cnpj))
+        con.execute("INSERT INTO pcrj_contratos VALUES (?,?,?,?,?,?,1)",
+                    (cc, f"FORN {seq} LTDA", cnpj, "Prestação de serviços de limpeza", vi, vi + sum(t[0] for t in termos)))
+        for i, (v, obj, data) in enumerate(termos, 1):
+            con.execute("INSERT INTO contrato_aditivo VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (cc, i, obj, v, None, None, None, None, None, "art. 125 da Lei 14.133/2021", data, "Termo Aditivo"))
+    ac = "Acréscimo quantitativo do objeto"
+    contrato(1, "100", "77777777000177", 100_000.0, [(40_000.0, ac, "2025-02-01")])            # 40%: estoura
+    contrato(2, "100", "88888888000188", 100_000.0, [(20_000.0, ac, "2025-02-01")])            # 20%: dentro
+    contrato(3, "100", "88888888000188", 100_000.0, [(30_000.0, "Prorrogação do prazo de vigência por 12 meses", "2025-03-01")])
+    contrato(4, "200", "77777777000177", 100_000.0, [(90_000.0, ac, "2025-02-01")])            # outro órgão
+    contrato(5, "100", "66666666000166", 100_000.0,                                            # termo declara 25%
+             [(60_000.0, "Acréscimo de 25% (vinte e cinco por cento) do valor inicial atualizado", "2025-04-01")])
+
+
+def test_aditivo_acima_do_teto_controle_positivo(con):
+    _aditivos(con)
+    r = A.achados(con, "orgao", "100", de="2025-01-01", ate="2025-12-31", casos={})
+    ad = [a for a in r["achados"] if a["regra"] == "aditivo_teto"]
+    assert len(ad) == 1 and ad[0]["contrato"] == "99999999000199-2-000001/2024"
+    a = ad[0]
+    assert a["natureza"] == "INDÍCIO" and a["gravidade"] == 3 and a["valor"] == 40_000.0
+    assert "40,0%" in a["frase"] and "25%" in a["frase"] and "art. 125" in a["frase"] and "não acusação" in a["frase"]
+
+
+def test_aditivo_pendente_e_dito_sem_virar_estouro(con):
+    _aditivos(con)
+    r = A.achados(con, "orgao", "100", de="2025-01-01", ate="2025-12-31", casos={})
+    p = [a for a in r["achados"] if a["regra"] == "aditivo_teto_pendente"]
+    assert len(p) == 1 and p[0]["gravidade"] == 1 and p[0]["contratos"][0]["contrato"].endswith("000005/2024")
+    assert "a prova não fecha" in p[0]["frase"]
+
+
+def test_aditivo_controle_negativo_prorrogacao_e_dentro_do_teto(con):
+    _aditivos(con)
+    r = A.achados(con, "orgao", "100", de="2025-01-01", ate="2025-12-31", casos={})
+    citados = {a.get("contrato") for a in r["achados"]} | {c["contrato"] for a in r["achados"] for c in a.get("contratos", [])}
+    assert not any(c and (c.endswith("000002/2024") or c.endswith("000003/2024") or c.endswith("000004/2024")) for c in citados)
+
+
+def test_aditivo_fornecedor_e_janela(con):
+    _aditivos(con)
+    r = A.achados(con, "fornecedor", "77777777000177", de="2025-01-01", ate="2025-12-31", casos={})
+    assert {a["contrato"] for a in r["achados"] if a["regra"] == "aditivo_teto"} == {
+        "99999999000199-2-000001/2024", "99999999000199-2-000004/2024"}
+    fora = A.achados(con, "orgao", "100", de="2025-06-01", ate="2025-12-31", casos={})   # termos antes da janela
+    assert not [a for a in fora["achados"] if a["regra"].startswith("aditivo_teto")]
+
+
+def test_aditivo_fora_da_cobertura_e_indisponivel(con):
+    _aditivos(con)
+    r = A.achados(con, "orgao", "100", de="2016-01-01", ate="2018-12-31", casos={})
+    a = [x for x in r["achados"] if x["regra"] == "aditivo_teto"]
+    assert len(a) == 1 and a[0]["estado"] == "INDISPONIVEL" and "não se mede" in a[0]["frase"]
+
+
+def test_sem_tabela_de_aditivo_nao_quebra(con):
+    assert not [a for a in A.achados(con, "orgao", "100", de="2025-01-01", ate="2025-12-31", casos={})["achados"]
+                if a["regra"].startswith("aditivo")]
+
+
+def test_termo_publicado_sem_valor_e_indisponivel_nunca_dentro_do_limite(con):
+    """Medido 29/11: o Executivo publica no PNCP os 1.103 termos com valor_acrescido = 0 — não se mede o percentual."""
+    _aditivos(con)
+    con.execute("INSERT INTO contratos_siga (cod_ug, unidade, ano_contratacao, url_pncp, cnpj) VALUES "
+                "('300','OUTRO - OUTRO ÓRGÃO',2024,'https://pncp.gov.br/app/contratos/99999999000199/2024/9','12121212000112')")
+    con.execute("INSERT INTO pcrj_contratos VALUES ('99999999000199-2-000009/2024','F9','12121212000112','Serviço',"
+                "100000,190000,1)")
+    con.execute("INSERT INTO contrato_aditivo VALUES ('99999999000199-2-000009/2024',1,'Termo aditivo',0,190000,0,'0','0',"
+                "'0',NULL,'2025-05-01','Termo Aditivo')")
+    r = A.achados(con, "orgao", "300", de="2025-01-01", ate="2025-12-31", casos={})
+    a = [x for x in r["achados"] if x["regra"] == "aditivo_teto"]
+    assert len(a) == 1 and a[0]["estado"] == "INDISPONIVEL" and "sem o valor acrescido" in a[0]["frase"]
+    assert "passou do limite" not in a[0]["frase"]
+
+
+def test_apostilamento_e_rescisao_nao_contam_como_aditivo(con):
+    _aditivos(con)
+    con.execute("INSERT INTO contratos_siga (cod_ug, unidade, ano_contratacao, url_pncp, cnpj) VALUES "
+                "('400','QUARTO - ÓRGÃO',2024,'https://pncp.gov.br/app/contratos/99999999000199/2024/8','13131313000113')")
+    con.execute("INSERT INTO pcrj_contratos VALUES ('99999999000199-2-000008/2024','F8','13131313000113','Serviço',100000,100000,1)")
+    for tipo in ("Termo de Apostilamento", "Termo de Rescisão"):
+        con.execute("INSERT INTO contrato_aditivo VALUES ('99999999000199-2-000008/2024',1,'x',0,0,0,'0','0','0',NULL,"
+                    "'2025-05-01',?)", (tipo,))
+    r = A.achados(con, "orgao", "400", de="2025-01-01", ate="2025-12-31", casos={})
+    assert not [a for a in r["achados"] if a["regra"].startswith("aditivo")]
