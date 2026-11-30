@@ -124,6 +124,7 @@ def test_sombra_responde_sem_aplicar_e_para_na_falha(monkeypatch, tmp_path):
     monkeypatch.setattr(CO, "caminho", lambda: fila)
     monkeypatch.setattr(CO, "_normalizar", lambda t, x: ("v", 2))
     monkeypatch.setattr(F, "SOMBRA", tmp_path / "sombra.db")
+    monkeypatch.setattr(F, "integrais_do_opus", lambda con: [])
     respostas = iter([SimpleNamespace(texto="{}", modelo=F.MODELO), None])
     r = F.sombra(5, pensar_fn=lambda *a, **k: next(respostas))
     assert [x["item"] for x in r] == ["sei:P1"]                     # a 2ª ficou sem resposta: a rodada parou
@@ -169,6 +170,7 @@ def test_sombra_dois_freebuffs_nao_pegam_o_mesmo_item(monkeypatch, tmp_path):
     monkeypatch.setattr(CO, "caminho", lambda: fila)
     monkeypatch.setattr(CO, "_normalizar", lambda t, x: ("v", 1))
     monkeypatch.setattr(F, "SOMBRA", tmp_path / "sombra.db")
+    monkeypatch.setattr(F, "integrais_do_opus", lambda con: [])
     vistos = []
 
     def pensar_fn(tarefa, entrada, **k):
@@ -178,8 +180,7 @@ def test_sombra_dois_freebuffs_nao_pegam_o_mesmo_item(monkeypatch, tmp_path):
         return SimpleNamespace(texto="{}")
     r = F.sombra(5, pensar_fn=pensar_fn)
     todos = [x["item"] for x in r] + [v for v in vistos if v.startswith("sei:")]
-    assert sorted(todos) == ["sei:P1", "sei:P3"]                 # cada item uma vez; perícia integral nunca
-    assert "pericia_integral" not in vistos
+    assert sorted(todos) == ["sei:P1", "sei:P2", "sei:P3"]       # cada item uma vez (integral liberada 30/11 ~9h)
 
 
 def test_conta_em_uso_nao_toma_a_vez(monkeypatch, tmp_path):
@@ -200,3 +201,22 @@ def test_sessao_liberada_pelo_servidor_fecha_e_reabre_na_proxima(monkeypatch, tm
     rc, motivo = F.perguntar("a")
     assert rc == 2 and "liberada" in motivo
     assert mortos                                                     # a próxima chamada abre sessão nova
+
+
+def test_integral_em_sombra_compara_com_o_opus_sem_gravar_no_sistema(monkeypatch, tmp_path):
+    """Dono 30/11 ~9h: «pode fazer todas as perícias integrais nele pra comparar também» — sempre em sombra."""
+    import sqlite3
+    from types import SimpleNamespace
+    from compliance_agent import pericia_integral as PI
+    monkeypatch.setattr(F, "SOMBRA", tmp_path / "sb.db")
+    monkeypatch.setattr(F, "integrais_do_opus", lambda con: [("SEI-1/2/3", {"juridico": 2, "_global": 2}, 10.0)])
+    (tmp_path / "1_2_3").mkdir()
+    monkeypatch.setattr(PI, "ACERVO", tmp_path)
+    monkeypatch.setattr(PI, "montar_entrada", lambda pasta: {"status": "OK"})
+    monkeypatch.setattr(PI, "montar_prompt", lambda e: ("sis", "prompt"))
+    monkeypatch.setattr(PI, "interpretar", lambda t, f: {n: {"grau": 1 if n == "juridico" else 0} for n in PI.NOMES_EIXOS})
+    monkeypatch.setattr(PI, "gravar", lambda *a, **k: (_ for _ in ()).throw(AssertionError("gravou no sistema")))
+    out = F.sombra(5, tarefa="pericia_integral", pensar_fn=lambda *a, **k: SimpleNamespace(texto="{}"))
+    assert out == [{"item": "SEI-1/2/3", "opus": 2, "freebuff": 1, "segundos": 0}]
+    rel = F._rel_integral(F._sombra_con())
+    assert rel["por_eixo"]["juridico"]["graves_perdidos"] == 1

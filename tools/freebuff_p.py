@@ -254,11 +254,64 @@ def _sombra_con():
     con.execute("CREATE TABLE IF NOT EXISTS sombra (fila_id INTEGER PRIMARY KEY, tarefa TEXT, item TEXT, "
                 "nivel_cascata INTEGER, veredito_cascata TEXT, nivel_freebuff INTEGER, veredito_freebuff TEXT, "
                 "resposta TEXT, segundos REAL, no TEXT, em TEXT, estado TEXT DEFAULT 'feito')")
+    con.execute("CREATE TABLE IF NOT EXISTS sombra_integral (processo TEXT PRIMARY KEY, graus_opus TEXT, "
+                "graus_freebuff TEXT, resposta TEXT, segundos REAL, no TEXT, em TEXT, estado TEXT)")
     con.execute("CREATE TABLE IF NOT EXISTS chamada (em TEXT, no TEXT, rc INTEGER, segundos REAL, item TEXT)")
     return con
 
 
-NUNCA_NO_FREEBUFF = ("pericia_integral",)          # dono 30/11: «só não use a conferência ou perícia integral do opus»
+# dono 30/11 madrugada: «só não use a conferência ou perícia integral do opus»; dono 30/11 ~9h: «pode fazer todas as
+# perícias integrais nele pra comparar também» — liberadas, SEMPRE em sombra (nada aplicado).
+NUNCA_NO_FREEBUFF: tuple[str, ...] = ()
+_OPUS = "(modelo LIKE '%opus%' OR modelo LIKE '%Opus%')"
+
+
+def integrais_do_opus(con) -> list[tuple[str, dict, float]]:
+    """(processo, {eixo: grau do Opus}, valor pago) — a rodada pi-3 MAIS RECENTE do Opus em cada processo, por valor."""
+    from compliance_agent import pericia_integral as PI
+    ult = con.execute(f"SELECT processo, max(criado_em) FROM pericia_integral WHERE versao_prompt = ? AND {_OPUS} "
+                      "AND eixo = '_global' GROUP BY processo", (PI.VERSAO_PROMPT,)).fetchall()
+    out = []
+    for proc, em in ult:
+        linhas = con.execute(f"SELECT eixo, grau, coalesce(valor_pago, 0) FROM pericia_integral WHERE processo = ? "
+                             f"AND criado_em = ? AND versao_prompt = ? AND {_OPUS}", (proc, em, PI.VERSAO_PROMPT)).fetchall()
+        out.append((proc, {e: g for e, g, _ in linhas}, max((v for *_, v in linhas), default=0.0)))
+    return sorted(out, key=lambda x: -x[2])
+
+
+def _integral(sb, proc: str, graus_opus: dict, no: str, pensar_fn) -> dict | None:
+    """Uma perícia integral em sombra: o MESMO prompt da perícia (remontado agora — os autos podem ter crescido desde o
+    Opus), resposta interpretada pela MESMA régua (`interpretar`, citação literal conferida). Nada vai ao compliance.db.
+    Devolve None quando o freebuff parou (a rodada para); {} quando o processo não tem pasta/texto."""
+    from compliance_agent import pericia_integral as PI
+    pasta = PI.ACERVO / proc.removeprefix("SEI-").replace("/", "_")
+    if not pasta.is_dir():
+        sb.execute("UPDATE sombra_integral SET estado='sem_pasta' WHERE processo=?", (proc,))
+        sb.commit()
+        return {}
+    entrada = PI.montar_entrada(pasta)
+    if entrada.get("status") != "OK":
+        sb.execute("UPDATE sombra_integral SET estado='sem_texto' WHERE processo=?", (proc,))
+        sb.commit()
+        return {}
+    sistema, prompt = PI.montar_prompt(entrada)
+    t0 = time.time()
+    p = pensar_fn(PI.TAREFA, prompt, sistema=sistema, timeout=900)
+    seg = time.time() - t0
+    sb.execute("INSERT INTO chamada VALUES (datetime('now','localtime'),?,?,?,?)", (no, 0 if p else 1, seg, proc))
+    if p is None:
+        sb.execute("DELETE FROM sombra_integral WHERE processo=? AND estado='em_curso'", (proc,))
+        sb.commit()
+        return None
+    eixos = PI.interpretar(p.texto, PI._fonte_do_prompt(prompt))
+    graus_fb = {n: eixos[n]["grau"] for n in PI.NOMES_EIXOS} if eixos else {}
+    if eixos:
+        graus_fb["_global"] = PI.grau_global(eixos)
+    sb.execute("UPDATE sombra_integral SET graus_freebuff=?, resposta=?, segundos=?, em=datetime('now','localtime'), "
+               "estado=? WHERE processo=?", (json.dumps(graus_fb), p.texto[:120000], seg,
+                                              "feito" if eixos else "fora_do_formato", proc))
+    sb.commit()
+    return {"item": proc, "opus": graus_opus.get("_global"), "freebuff": graus_fb.get("_global"), "segundos": round(seg)}
 
 
 def sombra(n: int, tarefa: str = "", pensar_fn=None) -> list[dict]:
@@ -278,6 +331,35 @@ def sombra(n: int, tarefa: str = "", pensar_fn=None) -> list[dict]:
     sb.commit()
     no = f"{os.environ.get('JFN_FREEBUFF_NO', 'local')}/{os.environ.get('JFN_FREEBUFF_CONTA', '')}".rstrip("/")
     out = []
+    sb.execute("DELETE FROM sombra_integral WHERE estado='em_curso' AND em < datetime('now','localtime','-1 hour')")
+    sb.commit()
+    integrais = iter(())
+    if not tarefa or tarefa == "pericia_integral":
+        cpi = sqlite3.connect(f"file:{Path(__file__).resolve().parents[1] / 'data' / 'compliance.db'}?mode=ro", uri=True)
+        feitos = {r[0] for r in sb.execute("SELECT processo FROM sombra_integral")}
+        integrais = iter([x for x in integrais_do_opus(cpi) if x[0] not in feitos])
+        cpi.close()
+
+    def _vez_integral() -> bool | None:
+        """Alterna integral × fila (1:1). True = fez uma; False = acabaram; None = freebuff parou."""
+        for proc, graus, _v in integrais:
+            try:
+                sb.execute("INSERT INTO sombra_integral (processo, graus_opus, no, em, estado) "
+                           "VALUES (?,?,?,datetime('now','localtime'),'em_curso')", (proc, json.dumps(graus), no))
+                sb.commit()
+            except sqlite3.IntegrityError:
+                continue
+            r = _integral(sb, proc, graus, no, pensar_fn)
+            if r is None:
+                return None
+            if r:
+                out.append(r)
+                return True
+        return False
+    if tarefa == "pericia_integral":
+        while len(out) < n and (v := _vez_integral()):
+            pass
+        return out
     filtro, args = ("AND tarefa = ?", (tarefa,)) if tarefa else (
         f"AND tarefa NOT IN ({','.join('?' * len(NUNCA_NO_FREEBUFF))})", NUNCA_NO_FREEBUFF)
     for fid, tarefa_i, item, blob, sistema, ver, niv in fila.execute(
@@ -286,6 +368,8 @@ def sombra(n: int, tarefa: str = "", pensar_fn=None) -> list[dict]:
         if tarefa_i in NUNCA_NO_FREEBUFF:
             continue
         if len(out) >= n:
+            break
+        if _vez_integral() is None or len(out) >= n:
             break
         if not blob:
             continue
@@ -328,7 +412,26 @@ def relatorio() -> dict:
                     "sum(coalesce(q.nivel_opus, 0) < 2 AND s.nivel_freebuff = 2) "
                     "FROM sombra s JOIN f.fila q ON q.id = s.fila_id WHERE q.nivel_opus IS NOT NULL AND s.estado='feito'").fetchone()
     return {"por_dia": dias, "contra_o_opus": dict(zip(("com_opus", "igual", "graves_opus", "graves_perdidos",
-                                                        "alarmes_falsos"), op))}
+                                                        "alarmes_falsos"), op)), "integral_contra_o_opus": _rel_integral(sb)}
+
+
+def _rel_integral(sb) -> dict:
+    """Perícia integral, eixo a eixo (null = indeterminado conta como grau próprio): concordância, grave do Opus
+    rebaixado, grave que o Opus não deu."""
+    est = dict(sb.execute("SELECT estado, count(*) FROM sombra_integral GROUP BY 1").fetchall())
+    eixos: dict[str, list[int]] = {}
+    for go, gf in sb.execute("SELECT graus_opus, graus_freebuff FROM sombra_integral WHERE estado='feito'"):
+        go, gf = json.loads(go or "{}"), json.loads(gf or "{}")
+        for e, g in go.items():
+            c = eixos.setdefault(e, [0, 0, 0, 0, 0])
+            f = gf.get(e)
+            c[0] += 1
+            c[1] += f == g
+            c[2] += g == 2
+            c[3] += g == 2 and f != 2
+            c[4] += g != 2 and f == 2
+    return {"estados": est, "por_eixo": {e: dict(zip(("n", "igual", "graves_opus", "graves_perdidos", "alarmes_falsos"), c))
+                                          for e, c in sorted(eixos.items())}}
 
 
 def main(argv: list[str] | None = None) -> int:
