@@ -319,3 +319,38 @@ def test_nome_terminado_em_ponto_nao_dobra_o_ponto(con):
     a = next(x for x in A.achados(con, "cidade", "3300100", de="2025-01-01", ate="2025-12-31", casos={}, territorio=t)["achados"]
              if x["regra"] == "concentracao_cidade")
     assert ".." not in a["frase"]
+
+
+# ── contratações por governo (SIGA, 2012+ — responde Pezão, Witzel e Castro 2020–22 sem nova coleta) ─────────────────
+def _siga(con):
+    con.executescript("""
+      ALTER TABLE contratos_siga ADD COLUMN data_contratacao TEXT; ALTER TABLE contratos_siga ADD COLUMN status TEXT;
+      ALTER TABLE contratos_siga ADD COLUMN valor_contrato REAL; ALTER TABLE contratos_siga ADD COLUMN emergencial INT;
+      ALTER TABLE contratos_siga ADD COLUMN cnpj TEXT; ALTER TABLE contratos_siga ADD COLUMN fornecedor TEXT;
+      ALTER TABLE contratos_siga ADD COLUMN codigo TEXT;
+    """)
+    for cod, d, st, v, em, cnpj in [("a", "2018-03-01", "Ativo", 1000.0, 0, "11111111000111"),
+                                    ("b", "2018-05-01", "Encerrado", 3000.0, 1, "22222222000122"),
+                                    ("c", "2018-06-01", "Cancelado", 9999.0, 0, "11111111000111"),
+                                    ("d", "2019-06-01", "Ativo", 500.0, 0, "11111111000111")]:
+        con.execute("INSERT INTO contratos_siga (cod_ug, unidade, ano_contratacao, codigo, data_contratacao, status, "
+                    "valor_contrato, emergencial, cnpj, fornecedor) VALUES ('100','ORG - ÓRGÃO DE TESTE',?,?,?,?,?,?,?,?)",
+                    (int(d[:4]), cod, d, st, v, em, cnpj, f"F {cnpj[:2]}"))
+
+
+def test_contratacoes_do_orgao_no_recorte(con):
+    _siga(con)
+    a = next(x for x in A.achados(con, "orgao", "100", de="2018-01-01", ate="2018-12-31", casos={})["achados"]
+             if x["regra"] == "contratacoes")
+    assert a["n"] == 2 and a["valor"] == 4000.0 and a["n_emergenciais"] == 1 and a["valor_emergenciais"] == 3000.0
+    assert "2 contratos" in a["frase"] and "75,0%" in a["frase"] and "cancelados" in a["frase"] and a["natureza"] == "FATO"
+    assert "1 marcado como emergencial no SIGA soma" in a["frase"]
+
+
+def test_contratacoes_do_fornecedor_e_fora_da_cobertura(con):
+    _siga(con)
+    a = next(x for x in A.achados(con, "fornecedor", "11111111000111", de="2018-01-01", ate="2019-12-31", casos={})["achados"]
+             if x["regra"] == "contratacoes")
+    assert a["n"] == 2 and a["valor"] == 1500.0                  # o cancelado de R$ 9.999 fica fora
+    z = [x for x in A.achados(con, "orgao", "100", de="2008-01-01", ate="2010-12-31", casos={})["achados"] if x["regra"] == "contratacoes"]
+    assert len(z) == 1 and z[0]["estado"] == "INDISPONIVEL"

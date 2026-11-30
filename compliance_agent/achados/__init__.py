@@ -513,6 +513,48 @@ def _em(cidade: str) -> str:
     return f"no {cidade}" if cidade.strip().lower() == "rio de janeiro" else f"em {cidade}"
 
 
+# Status do SIGA que não são contratação feita (medido 30/11/2026: 22.857 cancelados, R$ 11,26 bi).
+NAO_CONTRATADO = ("Cancelado", "Rejeitado", "Em Edição")
+
+
+def r_contratacoes(con, de, ate, governo, nome, *, ug: str | None = None, cnpj: str | None = None) -> list[dict]:
+    """Quanto foi CONTRATADO no recorte, pelo SIGA (o mesmo cadastro que alimenta o TCE-RJ; 2012 em diante — responde
+    Pezão, Witzel e Castro 2020–22 sem nova coleta). Data = data da contratação; cancelados fora. Contratado não é
+    pago. Emergencial = a marca do próprio SIGA."""
+    cob = R.cobertura("contratos", de, ate)
+    if cob["estado"] == "INDISPONIVEL":
+        return [_base("contratacoes", "Contratações", f"Sem contrato na base {_rotulo_recorte(governo, de, ate)}: não se mede "
+                      f"o que {nome} contratou.", "FATO", 0, cob, fonte="SIGA · contratos", gravidade=0)]
+    if not _tem(con, "contratos_siga"):
+        return []
+    cols = {r[1] for r in con.execute("PRAGMA table_info(contratos_siga)")}
+    if not {"data_contratacao", "valor_contrato", "status"} <= cols:
+        return []
+    cond, args = ["substr(data_contratacao,1,10) BETWEEN ? AND ?", f"status NOT IN ({','.join('?' * len(NAO_CONTRATADO))})"], \
+        [de or "0000-00-00", ate, *NAO_CONTRATADO]
+    if ug:
+        cond.append("cod_ug = ?"); args.append(ug)
+    if cnpj:
+        cond.append("cnpj = ?"); args.append(cnpj)
+    em = "coalesce(emergencial,0)" if "emergencial" in cols else "0"
+    n, v, ne, ve = con.execute(f"SELECT count(*), coalesce(sum(valor_contrato),0), sum({em} = 1), "
+                               f"coalesce(sum(CASE WHEN {em} = 1 THEN valor_contrato END),0) FROM contratos_siga "
+                               f"WHERE {' AND '.join(cond)}", args).fetchone()
+    if not n:
+        return []
+    rot = _rotulo_recorte(governo, de, ate)
+    quem = f"a {nome}" if ug else nome
+    frase = (f"{rot[0].upper() + rot[1:]}, {quem} {'assinou' if ug else 'teve'} {_n(n)} contrato{'s' if n > 1 else ''} "
+             f"({_bi(v)} contratados, sem os cancelados)"
+             + (f"; {_n(ne)} {'marcados' if ne > 1 else 'marcado'} como emergencia{'is' if ne > 1 else 'l'} no SIGA "
+                f"{'somam' if ne > 1 else 'soma'} {_bi(ve)} ({'menos de 0,1%' if 100 * ve / v < 0.1 else _pct(100 * ve / v)} "
+                f"do valor; a marca é rara no SIGA e pode subcontar)" if ne and v else "")
+             + ". Contratado não é pago.")
+    return [_base("contratacoes", "Contratações", frase, "FATO", round(v, 2), cob, fonte="SIGA · contratos", n=n,
+                  n_emergenciais=ne or 0, valor_emergenciais=round(ve or 0, 2),
+                  gravidade=1 if v and (ve or 0) / v >= 0.25 else 0)]
+
+
 # ── regras da cidade (código IBGE) ──────────────────────────────────────────────────────────────────────────────
 def _achados_cidade(con, terr, ibge: str, de, ate, governo, casos) -> dict:
     """O que o JFN achou numa cidade do RJ: concentração do CONTRATADO com execução nela (território, TCE-RJ; contrato
@@ -699,6 +741,7 @@ def achados(con, entidade: str, ident: str, *, governo: str | None = None, de: s
         if not governo and not de:
             lista += r_governos_fornecedor(con, cnpj, nome)
         lista += r_aditivos(con, de, ate, governo, nome, cnpj=cnpj)
+        lista += r_contratacoes(con, de, ate, governo, nome, cnpj=cnpj)
         lista.sort(key=lambda a: (a["regra"] != "origem", -a.get("gravidade", 0), -a["valor"]))
         return {"entidade": entidade, "id": cnpj, "nome": nome, "de": de, "ate": ate, "governo": governo,
                 "achados": lista, "metodo": "Regras determinísticas (compliance_agent/achados); OB pela regra _ob_paga."}
@@ -709,7 +752,8 @@ def achados(con, entidade: str, ident: str, *, governo: str | None = None, de: s
     conc = r_concentracao(con, ident, de, ate, governo, nome)
     lista = (conc + r_cruzamento(con, conc[0] if conc else None, nome, ident, ate, casos)
              + r_dezembro(con, ident, de, ate, governo, nome) + r_aditivos(con, de, ate, governo, nome, ug=ident)
-             + _sem_cidade_abrindo(con, territorio, ident, de, ate, governo, nome))
+             + _sem_cidade_abrindo(con, territorio, ident, de, ate, governo, nome)
+             + r_contratacoes(con, de, ate, governo, nome, ug=ident))
     if not governo and not de:
         lista += r_mudanca_governos(con, ident, nome)
     lista.sort(key=lambda a: (a["regra"] != "concentracao", -a.get("gravidade", 0), -a["valor"]))
