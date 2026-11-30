@@ -279,3 +279,17 @@ def test_ritmo_da_assinatura_nao_segura_o_que_o_freebuff_julga(monkeypatch):
     monkeypatch.setenv("JFN_FREEBUFF_JUIZ", "1")
     assert ritmo.motivo(None, "conferencia_e12") is None and ritmo.motivo(None, "pericia_integral") is None
     assert ritmo.motivo(None, "leitura_integral")                              # o E8 (Claude) segue no ritmo
+
+
+def test_intervalo_sorteado_entre_minimo_e_maximo(monkeypatch, tmp_path):
+    """Dono 30/11 noite: «usos randômicos entre 1–10 minutos pra ficar menos automatizado»."""
+    _montar(monkeypatch, tmp_path)
+    esperas = []
+    monkeypatch.setattr(F.time, "sleep", lambda s: esperas.append(s))
+    monkeypatch.setenv("JFN_FREEBUFF_INTERVALO", "60")
+    monkeypatch.setenv("JFN_FREEBUFF_INTERVALO_MAX", "600")
+    sorteios = []
+    monkeypatch.setattr(F.random, "uniform", lambda a, b: sorteios.append((a, b)) or 300.0)
+    F.perguntar("a"); F.perguntar("b")
+    assert sorteios and all(s == (60, 600) for s in sorteios)
+    assert any(295 <= e <= 300 for e in esperas)          # a 2ª chamada esperou o sorteado, não o mínimo

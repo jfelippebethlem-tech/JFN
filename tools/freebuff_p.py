@@ -5,6 +5,7 @@ própria e troca arquivos numa pasta só dele (o mesmo método de `tools/bancada
 
 Travas (a conta é do dono e os termos punem uso automatizado — em 30/11 02h20 veio o «strike 1» por mensagem repetida):
   · uma chamada por vez (flock) e intervalo mínimo entre pedidos (`JFN_FREEBUFF_INTERVALO`, padrão 120 s);
+    com `JFN_FREEBUFF_INTERVALO_MAX`, o intervalo é sorteado a cada pedido entre o mínimo e o máximo;
   · teto por dia (`JFN_FREEBUFF_TETO_DIA`, padrão 40);
   · cada pedido tem texto diferente (nomeia o rótulo e um arquivo novo por chamada);
   · aviso de política na tela ⇒ grava o desligador do dia e sai com código 3 — ninguém religa antes da meia-noite;
@@ -20,6 +21,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import os
+import random
 import re
 import json
 import subprocess
@@ -91,6 +93,9 @@ def perguntar(prompt: str, rotulo: str = "", timeout: int = 600, ja_limpo: bool 
     ESTADO_.mkdir(parents=True, exist_ok=True)
     PASTA_.mkdir(parents=True, exist_ok=True)
     intervalo = int(os.environ.get("JFN_FREEBUFF_INTERVALO", "120"))
+    teto_int = int(os.environ.get("JFN_FREEBUFF_INTERVALO_MAX", "0") or 0)
+    if teto_int > intervalo:       # dono 30/11 noite: «usos randômicos entre 1–10 minutos pra ficar menos automatizado»
+        intervalo = random.uniform(intervalo, teto_int)
     teto = int(os.environ.get("JFN_FREEBUFF_TETO_DIA", "40"))
     with open(ESTADO_ / "trava", "w") as trava:
         fcntl.flock(trava, fcntl.LOCK_EX)
@@ -196,7 +201,7 @@ def perguntar_remoto(no: str, prompt: str, rotulo: str = "", timeout: int = 600,
     import tempfile
     if no != "it-campo":
         try:
-            amb = " ".join(f"{k}={int(os.environ[k])}" for k in ("JFN_FREEBUFF_INTERVALO", "JFN_FREEBUFF_TETO_DIA")
+            amb = " ".join(f"{k}={int(os.environ[k])}" for k in ("JFN_FREEBUFF_INTERVALO", "JFN_FREEBUFF_INTERVALO_MAX", "JFN_FREEBUFF_TETO_DIA")
                            if os.environ.get(k, "").isdigit())        # o ambiente não atravessa o ssh
             r = rodar(["ssh", "-o", "BatchMode=yes", no, f"{amb} python3 ~/freebuff-teste/freebuff_p.py --ja-limpo "
                        f"--rotulo '{re.sub(r'[^\w./-]', '_', rotulo)[:80]}' --timeout {timeout}"
