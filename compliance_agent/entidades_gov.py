@@ -50,6 +50,15 @@ def eh_administracao_publica(natureza_cod) -> bool:
     return str(natureza_cod or "").strip().startswith("1")
 
 
+# FORMA JURÍDICA DE EMPRESA no nome vence a palavra de ente (29/11/2026): `tesouro` solto varria «Tesouro Laser Copias
+# E Comercio Ltda.», `\baae\b` varria «Aae - Metalpartes Produtos E Servicos Ltda», `previd` varria a Dataprev S.A.
+# (estatal 2xxx é fornecedor, ver `eh_administracao_publica`) e a Mapfre Vida e Previdência S.A. Medido na OB paga:
+# 5 credores, R$ 4,10 mi; nenhum ente nem AAE escolar tem forma de empresa. S.A. exige ponto ou barra: «Mem De Sa»
+# (nome de escola) não é sociedade anônima.
+_FORMA_EMPRESA = re.compile(r"\b(ltda|eireli|epp|sociedade\s+an[oô]nima)\b|\bs\s?[./]\s?a\b\.?", re.I)
+
+
 def eh_nao_fornecedor(nome: str) -> bool:
     """True se `nome` é uma entidade intra-governamental/tributo (não um fornecedor de compra)."""
-    return bool(_NAO_FORNECEDOR.search(nome or ""))
+    nome = nome or ""
+    return bool(_NAO_FORNECEDOR.search(nome)) and not _FORMA_EMPRESA.search(nome)
