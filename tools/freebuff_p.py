@@ -8,17 +8,19 @@ Travas (a conta é do dono e os termos punem uso automatizado — em 30/11 02h20
   · teto por dia (`JFN_FREEBUFF_TETO_DIA`, padrão 40);
   · cada pedido tem texto diferente (nomeia o rótulo e um arquivo novo por chamada);
   · aviso de política na tela ⇒ grava o desligador do dia e sai com código 3 — ninguém religa antes da meia-noite;
-  · CPF mascarado antes de sair da máquina (`llm.cruzamento.mascarar`).
+  · só CREDENCIAL sai do texto (`sem_credenciais`); o dado do JFN vai inteiro (dono 30/11: «não precisa mascarar cpf»).
 Códigos de saída: 0 resposta; 2 sem resposta no prazo; 3 desligado (aviso de política); 4 teto/desligado do dia.
 
     echo "prompt" | python -m tools.freebuff_p --rotulo "SEI-490001/000203/2026"
-    python -m tools.freebuff_p --conferir 5        # no lugar do Opus na fila de conferência
+    JFN_FREEBUFF_NO=vm3 python -m tools.freebuff_p --sombra 12   # semana de teste: responde sem aplicar
+    python -m tools.freebuff_p --relatorio
 """
 from __future__ import annotations
 
 import argparse
 import fcntl
 import os
+import re
 import json
 import subprocess
 import sys
@@ -65,11 +67,10 @@ def pedido(n: int, rotulo: str, arq: str) -> str:
             "só a resposta final, no formato pedido, em resposta.txt. Não mexa em outros arquivos nem rode comandos.")
 
 
-def perguntar(prompt: str, rotulo: str = "", timeout: int = 600, ja_mascarado: bool = False) -> tuple[int, str]:
-    """`ja_mascarado`: o nó remoto (VM-3) não tem o JFN — quem chama mascarou antes de mandar."""
-    if not ja_mascarado:
-        from compliance_agent.llm.cruzamento import mascarar
-        prompt = mascarar(prompt)
+def perguntar(prompt: str, rotulo: str = "", timeout: int = 600, ja_limpo: bool = False) -> tuple[int, str]:
+    """`ja_limpo`: o nó remoto (VM-3) não tem o .env do JFN — quem chama já tirou as credenciais."""
+    if not ja_limpo:
+        prompt = sem_credenciais(prompt)
     ESTADO.mkdir(parents=True, exist_ok=True)
     PASTA.mkdir(parents=True, exist_ok=True)
     intervalo = int(os.environ.get("JFN_FREEBUFF_INTERVALO", "120"))
@@ -123,20 +124,52 @@ def perguntar(prompt: str, rotulo: str = "", timeout: int = 600, ja_mascarado: b
 
 MODELO = "freebuff:deepseek-v4.1-flash"
 
+# Dono 30/11/2026: «não precisa mascarar cpf nem ocultar nenhum dado do jfn, apenas cuidado com nossas credenciais no
+# freebuff». O dado do JFN vai inteiro; só credencial sai: valor literal de toda variável de segredo do .env + formatos.
+_NOME_SEGREDO = re.compile(r"KEY|TOKEN|SECRET|SENHA|PASSW|PWD|COOKIE|CREDENC|AUTH", re.I)
+_FORMATOS = [
+    re.compile(r"\beyJ[\w-]{8,}\.[\w-]{8,}(?:\.[\w-]+)?"),                                       # JWT
+    re.compile(r"\b(?:bearer|basic)\s+[\w.~+/=-]{12,}", re.I),
+    re.compile(r"\b(?:sk|pk|rk|gsk|ghp|gho|ghu|ghs|github_pat|xox[abps]|hf|nvapi|csk|AIza|ya29)[-_][-_A-Za-z0-9]{12,}"),
+    re.compile(r"\b(?:api[_-]?key|token|secret|senha|password|passwd)\b\s*[:=]\s*['\"]?[^\s'\"]{6,}", re.I),
+]
+
+
+def _segredos_do_env() -> list[str]:
+    vals = []
+    for arq in (Path(__file__).resolve().parents[1] / ".env", Path.home() / ".config" / "jfn" / "visao.env"):
+        try:
+            linhas = arq.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for ln in linhas:
+            k, sep, v = ln.strip().removeprefix("export ").partition("=")
+            v = v.strip().strip("'\"")
+            if sep and _NOME_SEGREDO.search(k) and len(v) >= 8:
+                vals.append(v)
+    vals += [v for k, v in os.environ.items() if _NOME_SEGREDO.search(k) and len(v) >= 8]
+    return sorted(set(vals), key=len, reverse=True)
+
+
+def sem_credenciais(texto: str) -> str:
+    for v in _segredos_do_env():
+        texto = texto.replace(v, "[credencial]")
+    for rx in _FORMATOS:
+        texto = rx.sub("[credencial]", texto)
+    return texto
+
 
 def perguntar_remoto(no: str, prompt: str, rotulo: str = "", timeout: int = 600, rodar=subprocess.run) -> tuple[int, str]:
-    """O mesmo `perguntar`, rodando em `no`. CPF mascarado já aqui, antes de sair da VM-1.
+    """O mesmo `perguntar`, rodando em `no`. Credenciais tiradas já aqui, antes de sair da VM-1.
     Nó Linux (VM-3, ociosa — dono 30/11: «melhor na vm3»): este arquivo copiado para ~/freebuff-teste/, prompt pelo
     stdin, resposta pelo stdout. it-campo (Windows+WSL): prompt e resposta por arquivo (scp) — o stdout passando por
     ssh → PowerShell → WSL perde acento."""
-    import re
     import tempfile
-    from compliance_agent.llm.cruzamento import mascarar
     if no != "it-campo":
         try:
-            r = rodar(["ssh", "-o", "BatchMode=yes", no, "python3 ~/freebuff-teste/freebuff_p.py --ja-mascarado "
+            r = rodar(["ssh", "-o", "BatchMode=yes", no, "python3 ~/freebuff-teste/freebuff_p.py --ja-limpo "
                        f"--rotulo '{re.sub(r'[^\w./-]', '_', rotulo)[:80]}' --timeout {timeout}"],
-                      input=mascarar(prompt), capture_output=True, text=True, errors="replace", timeout=timeout + 600)
+                      input=sem_credenciais(prompt), capture_output=True, text=True, errors="replace", timeout=timeout + 600)
         except subprocess.TimeoutExpired:
             return 2, f"{no} não respondeu no prazo"
         return (r.returncode if r.returncode in (0, 2, 3, 4) else 2), (r.stdout if r.returncode == 0 else r.stderr)
@@ -144,7 +177,7 @@ def perguntar_remoto(no: str, prompt: str, rotulo: str = "", timeout: int = 600,
     rot = re.sub(r"[^\w./-]", "_", rotulo)[:80]
     with tempfile.TemporaryDirectory() as d:
         q, r = Path(d) / "q.txt", Path(d) / "r.txt"
-        q.write_text(mascarar(prompt), encoding="utf-8")
+        q.write_text(sem_credenciais(prompt), encoding="utf-8")
         if rodar(["scp", "-q", "-o", "BatchMode=yes", str(q), f"{no}:fbq_{tag}.txt"], timeout=120).returncode:
             return 2, f"scp para {no} falhou"
         win = "/mnt/c/Users/iterj"
@@ -164,9 +197,9 @@ def perguntar_remoto(no: str, prompt: str, rotulo: str = "", timeout: int = 600,
 
 
 def pensar(tarefa: str, entrada: str, *, sistema: str = "", timeout: float = 600, **_kw):
-    """Mesmo contrato de `claude_motor.pensar` para `conferencia_opus.conferir(pensar=...)` (dono 30/11/2026: «o
-    freebuff entrará substituindo o opus em tudo»). O conferido fica com `modelo_opus = freebuff:…`: dá para separar e
-    reconferir pelo Opus depois. Sem resposta no prazo = falha DO ITEM («passou do prazo»); desligado = para a rodada."""
+    """Mesmo contrato de `claude_motor.pensar` (dono 30/11/2026: «o freebuff entrará substituindo o opus em tudo» +
+    «só não use a conferência ou perícia integral do opus»): o freebuff NÃO escreve na fila do Opus nem faz perícia
+    integral — só o modo sombra (`sombra`) o usa. Qualquer falha devolve None e para a rodada."""
     from types import SimpleNamespace
     from compliance_agent.llm import claude_motor
     prompt = f"{sistema}\n\n{entrada}" if sistema else entrada
@@ -174,24 +207,98 @@ def pensar(tarefa: str, entrada: str, *, sistema: str = "", timeout: float = 600
     rc, texto = perguntar_remoto(no, prompt, tarefa, int(timeout)) if no else perguntar(prompt, tarefa, int(timeout))
     if rc == 0 and texto.strip():
         return SimpleNamespace(texto=texto, modelo=MODELO)
-    claude_motor.ultimo_motivo = "freebuff: passou do prazo" if rc == 2 else f"freebuff parado: {texto[:200]}"
+    # sem resposta pode ser a cota diária acabando (o texto do aviso de fim de cota não é conhecido): para a rodada
+    # em vez de gastar tentativa do item — por isso não usa «passou do prazo» (que o `conferir` conta como falha do item)
+    claude_motor.ultimo_motivo = f"freebuff parado (rc {rc}): {texto[:200]}"
     return None
+
+
+SOMBRA = Path(__file__).resolve().parents[1] / "data" / "conferencia_freebuff.db"
+
+
+def _sombra_con():
+    import sqlite3
+    con = sqlite3.connect(f"file:{SOMBRA}", uri=True)        # uri: o relatório anexa a fila em modo leitura
+    con.execute("CREATE TABLE IF NOT EXISTS sombra (fila_id INTEGER PRIMARY KEY, tarefa TEXT, item TEXT, "
+                "nivel_cascata INTEGER, veredito_cascata TEXT, nivel_freebuff INTEGER, veredito_freebuff TEXT, "
+                "resposta TEXT, segundos REAL, no TEXT, em TEXT)")
+    con.execute("CREATE TABLE IF NOT EXISTS chamada (em TEXT, no TEXT, rc INTEGER, segundos REAL, item TEXT)")
+    return con
+
+
+def sombra(n: int, tarefa: str = "pericia_execucao", pensar_fn=None) -> list[dict]:
+    """Semana de teste (dono 30/11: «vamos testando durante a semana quanto ele consegue produzir com suas 5 horas
+    diárias»). O E12 (conferência) segue SEGURADO: o freebuff responde itens PENDENTES da fila do Opus e o resultado
+    vai só para `data/conferencia_freebuff.db` — nada é aplicado. Comparação: com a cascata agora; com o Opus quando
+    o Opus conferir o mesmo item (`--relatorio`)."""
+    import sqlite3
+    import zlib
+    from compliance_agent.llm import conferencia_opus as CO
+    pensar_fn = pensar_fn or pensar
+    fila = sqlite3.connect(f"file:{CO.caminho()}?mode=ro", uri=True)
+    sb = _sombra_con()
+    feitos = {r[0] for r in sb.execute("SELECT fila_id FROM sombra")}
+    out = []
+    for fid, item, blob, sistema, ver, niv in fila.execute(
+            f"SELECT id, item, entrada, sistema, veredito, nivel FROM fila WHERE status='pendente' AND tarefa=? "
+            f"{CO._ORDEM}", (tarefa,)):
+        if len(out) >= n:
+            break
+        if fid in feitos or not blob:
+            continue
+        entrada = zlib.decompress(blob).decode("utf-8", "replace")
+        t0 = time.time()
+        p = pensar_fn(tarefa, entrada, sistema=sistema or "", timeout=600)
+        seg = time.time() - t0
+        no = os.environ.get("JFN_FREEBUFF_NO", "local")
+        sb.execute("INSERT INTO chamada VALUES (datetime('now','localtime'),?,?,?,?)", (no, 0 if p else 1, seg, item))
+        sb.commit()
+        if p is None:
+            break
+        v, nv = CO._normalizar(tarefa, p.texto)
+        sb.execute("INSERT OR REPLACE INTO sombra VALUES (?,?,?,?,?,?,?,?,?,?,datetime('now','localtime'))",
+                   (fid, tarefa, item, niv, ver, nv, (v or None) and str(v)[:80], p.texto[:60000], seg, no))
+        sb.commit()
+        out.append({"item": item, "cascata": niv, "freebuff": nv, "segundos": round(seg)})
+    return out
+
+
+def relatorio() -> dict:
+    from compliance_agent.llm import conferencia_opus as CO
+    sb = _sombra_con()
+    sb.execute(f"ATTACH DATABASE 'file:{CO.caminho()}?mode=ro' AS f")
+    dias = [dict(zip(("dia", "respostas", "segundos_medio", "fora_do_formato", "igual_cascata", "graves"), r)) for r in sb.execute(
+        "SELECT substr(em,1,10), count(*), round(avg(segundos)), sum(nivel_freebuff IS NULL), "
+        "sum(nivel_freebuff = nivel_cascata), sum(nivel_freebuff = 2) FROM sombra GROUP BY 1 ORDER BY 1")]
+    falhas = dict(sb.execute("SELECT substr(em,1,10), sum(rc != 0) FROM chamada GROUP BY 1").fetchall())
+    for d in dias:
+        d["chamadas_sem_resposta"] = falhas.get(d["dia"], 0)
+    op = sb.execute("SELECT count(*), sum(s.nivel_freebuff = q.nivel_opus), sum(q.nivel_opus = 2), "
+                    "sum(q.nivel_opus = 2 AND coalesce(s.nivel_freebuff, 0) < 2), "
+                    "sum(coalesce(q.nivel_opus, 0) < 2 AND s.nivel_freebuff = 2) "
+                    "FROM sombra s JOIN f.fila q ON q.id = s.fila_id WHERE q.nivel_opus IS NOT NULL").fetchone()
+    return {"por_dia": dias, "contra_o_opus": dict(zip(("com_opus", "igual", "graves_opus", "graves_perdidos",
+                                                        "alarmes_falsos"), op))}
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="freebuff_p")
     ap.add_argument("--rotulo", default="")
     ap.add_argument("--timeout", type=int, default=600)
-    ap.add_argument("--ja-mascarado", action="store_true", help="nó remoto sem o JFN: quem chamou já mascarou")
-    ap.add_argument("--conferir", type=int, metavar="N", help="o freebuff confere até N itens da fila do Opus")
+    ap.add_argument("--ja-limpo", action="store_true", help="nó remoto sem o .env: quem chamou já tirou as credenciais")
+    ap.add_argument("--sombra", type=int, metavar="N", help="responde até N pendentes SEM aplicar (semana de teste)")
+    ap.add_argument("--ate", default="", help="com --sombra: não roda depois desta data (AAAA-MM-DD)")
+    ap.add_argument("--relatorio", action="store_true", help="produção por dia e concordância com cascata e Opus")
     a = ap.parse_args(argv)
-    if a.conferir:
-        from compliance_agent.llm import conferencia_opus
-        r = conferencia_opus.conferir(a.conferir, pensar=pensar)
-        print(json.dumps([{k: x.get(k) for k in ("tarefa", "item", "antes", "opus", "concorda", "aplicado", "estado")
-                           if x.get(k) is not None} for x in r], ensure_ascii=False))
+    if a.relatorio:
+        print(json.dumps(relatorio(), ensure_ascii=False, indent=1))
         return 0
-    rc, texto = perguntar(sys.stdin.read(), a.rotulo, a.timeout, a.ja_mascarado)
+    if a.sombra:
+        if a.ate and date.today().isoformat() > a.ate:
+            return 0
+        print(json.dumps(sombra(a.sombra), ensure_ascii=False))
+        return 0
+    rc, texto = perguntar(sys.stdin.read(), a.rotulo, a.timeout, a.ja_limpo)
     (sys.stdout if rc == 0 else sys.stderr).write(texto)
     return rc
 

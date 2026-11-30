@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Travas do freebuff no estilo `claude -p` (tools/freebuff_p.py): aviso de política desliga o dia, teto diário,
-pedido diferente a cada chamada, CPF mascarado e o contrato de `pensar` da conferência do Opus."""
+pedido diferente a cada chamada, credencial nunca sai (o dado do JFN vai inteiro — dono 30/11), o contrato de `pensar`
+da conferência do Opus e o modo sombra (responde sem aplicar)."""
 from tools import freebuff_p as F
 
 
@@ -22,12 +23,17 @@ def _montar(monkeypatch, tmp_path, tela="", resposta='{"ok": 1}'):
     return enviados
 
 
-def test_resposta_volta_e_cpf_sai_mascarado(monkeypatch, tmp_path):
+def test_dado_vai_inteiro_e_credencial_sai(monkeypatch, tmp_path):
     enviados = _montar(monkeypatch, tmp_path)
-    rc, txt = F.perguntar("sócio 123.456.789-00 do processo", "SEI-1")
+    monkeypatch.setenv("JFN_TESTE_API_KEY", "valor-secreto-do-env-123")
+    prompt = ("sócio 123.456.789-00 do processo; chave gsk_abcdefghijklmnop1234 e valor-secreto-do-env-123; "
+              "Authorization: Bearer abcdefghijklmnopqrstu")
+    rc, txt = F.perguntar(prompt, "SEI-1")
     assert rc == 0 and txt == '{"ok": 1}'
     tarefa = next((tmp_path / "fila").glob("tarefa_*.txt")).read_text()
-    assert "123.456.789-00" not in tarefa
+    assert "123.456.789-00" in tarefa                       # dado do JFN inteiro (dono 30/11)
+    assert "gsk_abcdefghijklmnop1234" not in tarefa and "valor-secreto-do-env-123" not in tarefa
+    assert "abcdefghijklmnopqrstu" not in tarefa
     assert "SEI-1" in enviados[1]
 
 
@@ -60,10 +66,9 @@ def test_pensar_no_contrato_da_conferencia(monkeypatch, tmp_path):
     _montar(monkeypatch, tmp_path)
     p = F.pensar("conferencia_opus", "entrada", sistema="sis", timeout=30, modelo="x", backend="cli", espera=1)
     assert p.texto == '{"ok": 1}' and p.modelo.startswith("freebuff:")
-    monkeypatch.setattr(F, "perguntar", lambda *a, **k: (2, ""))
-    assert F.pensar("t", "e") is None and "passou do prazo" in claude_motor.ultimo_motivo
-    monkeypatch.setattr(F, "perguntar", lambda *a, **k: (3, "aviso"))
-    assert F.pensar("t", "e") is None and "passou do prazo" not in claude_motor.ultimo_motivo
+    for rc in (2, 3, 4):              # sem resposta pode ser fim da cota: para a rodada, não gasta tentativa do item
+        monkeypatch.setattr(F, "perguntar", lambda *a, rc=rc, **k: (rc, ""))
+        assert F.pensar("t", "e") is None and "passou do prazo" not in claude_motor.ultimo_motivo
 
 
 def test_remoto_vai_e_volta_por_arquivo_e_mascara_antes_de_sair(monkeypatch, tmp_path):
@@ -80,13 +85,13 @@ def test_remoto_vai_e_volta_por_arquivo_e_mascara_antes_de_sair(monkeypatch, tmp
         elif cmd[0] == "scp":
             open(cmd[-1], "w", encoding="utf-8").write("resposta ção")
         return R(out="RC=0\n" if cmd[0] == "ssh" and "freebuff_p" in cmd[-1] else "")
-    rc, txt = F.perguntar_remoto("it-campo", "CPF 123.456.789-00", "pericia/x y", 30, rodar=rodar)
+    rc, txt = F.perguntar_remoto("it-campo", "CPF 123.456.789-00 token=abcdef123456", "pericia/x y", 30, rodar=rodar)
     assert rc == 0 and txt == "resposta ção"
-    assert "123.456.789-00" not in enviado["q"]
+    assert "123.456.789-00" in enviado["q"] and "abcdef123456" not in enviado["q"]
     assert "pericia/x_y" in chamadas[1][-1]
 
 
-def test_remoto_linux_pelo_stdin_ja_mascarado(monkeypatch):
+def test_remoto_linux_pelo_stdin_ja_limpo(monkeypatch):
     visto = {}
 
     class R:
@@ -95,5 +100,31 @@ def test_remoto_linux_pelo_stdin_ja_mascarado(monkeypatch):
     def rodar(cmd, **kw):
         visto["cmd"], visto["input"] = cmd, kw.get("input")
         return R()
-    assert F.perguntar_remoto("vm3", "CPF 123.456.789-00", "t", 30, rodar=rodar) == (0, "ok")
-    assert "--ja-mascarado" in visto["cmd"][-1] and "123.456.789-00" not in visto["input"]
+    assert F.perguntar_remoto("vm3", "CPF 123.456.789-00 senha=segredo123", "t", 30, rodar=rodar) == (0, "ok")
+    assert "--ja-limpo" in visto["cmd"][-1] and "segredo123" not in visto["input"]
+
+
+def test_sombra_responde_sem_aplicar_e_para_na_falha(monkeypatch, tmp_path):
+    import sqlite3
+    import zlib
+    from compliance_agent.llm import conferencia_opus as CO
+    from types import SimpleNamespace
+    fila = tmp_path / "fila.db"
+    c = sqlite3.connect(fila)
+    c.execute("CREATE TABLE fila (id INTEGER PRIMARY KEY, item TEXT, entrada BLOB, sistema TEXT, veredito TEXT, "
+              "nivel INTEGER, valor REAL, status TEXT, tarefa TEXT, nivel_opus INTEGER)")
+    for i in (1, 2, 3):
+        c.execute("INSERT INTO fila VALUES (?,?,?,?,?,?,?,?,?,NULL)",
+                  (i, f"sei:P{i}", zlib.compress(b"autos"), "", "v", 1, 0, "pendente", "pericia_execucao"))
+    c.commit()
+    antes = c.execute("SELECT * FROM fila").fetchall()
+    c.close()
+    monkeypatch.setattr(CO, "caminho", lambda: fila)
+    monkeypatch.setattr(CO, "_normalizar", lambda t, x: ("v", 2))
+    monkeypatch.setattr(F, "SOMBRA", tmp_path / "sombra.db")
+    respostas = iter([SimpleNamespace(texto="{}", modelo=F.MODELO), None])
+    r = F.sombra(5, pensar_fn=lambda *a, **k: next(respostas))
+    assert [x["item"] for x in r] == ["sei:P1"]                     # a 2ª ficou sem resposta: a rodada parou
+    assert sqlite3.connect(fila).execute("SELECT * FROM fila").fetchall() == antes   # nada aplicado
+    rel = F.relatorio()
+    assert rel["por_dia"][0]["respostas"] == 1 and rel["por_dia"][0]["chamadas_sem_resposta"] == 1
