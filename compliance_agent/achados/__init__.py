@@ -503,6 +503,77 @@ def r_sem_cidade(con, terr, ug, de, ate, governo, nome) -> list[dict]:
                   n_contratos=n, n_objeto_vago=vago, gravidade=2 if pct >= 50 else 1 if pct >= 25 else 0)]
 
 
+def _em(cidade: str) -> str:
+    """«em Angra dos Reis», «em Rio das Ostras», mas «no Rio de Janeiro» (só a capital leva artigo no uso corrente)."""
+    return f"no {cidade}" if cidade.strip().lower() == "rio de janeiro" else f"em {cidade}"
+
+
+# ── regras da cidade (código IBGE) ──────────────────────────────────────────────────────────────────────────────
+def _achados_cidade(con, terr, ibge: str, de, ate, governo, casos) -> dict:
+    """O que o JFN achou numa cidade do RJ: concentração do CONTRATADO com execução nela (território, TCE-RJ; contrato
+    de vários municípios fica fora — atribuir seria inventar), quem concentra e tem sanção ou caso, e o repasse PAGO
+    pelo Estado aos entes do município (credores do motor do território, soma do SIAFE pela regra `_ob_paga`, data
+    exata da OB)."""
+    r = terr.execute("SELECT nome FROM territorio_mun_agg WHERE cod_ibge = ?", (ibge,)).fetchone() \
+        if terr is not None and _tem(terr, "territorio_mun_agg") else None
+    if not r:
+        raise ValueError("cidade: código IBGE de município do RJ (7 dígitos) não encontrado no território")
+    nome, lo, rot = r[0], de or "0000-00-00", _rotulo_recorte(governo, de, ate)
+    Rot = rot[0].upper() + rot[1:]
+    lista: list[dict] = []
+    cob = R.cobertura("territorio", de, ate)
+    fonte_t = "TCE-RJ · contratos com lugar (território)"
+    if cob["estado"] == "INDISPONIVEL":
+        lista.append(_base("concentracao_cidade", "Metade do contratado", f"Sem contrato com lugar na base {rot}: não se "
+                           f"mede para quem foi o dinheiro contratado {_em(nome)}.", "FATO", 0, cob, fonte=fonte_t))
+    else:
+        forn = [{"cnpj": _dig(c), "nome": (nm or "").strip(), "valor": round(v or 0, 2), "contratos": k}
+                for c, nm, v, k in terr.execute(
+                    "SELECT fornecedor_cnpj, max(fornecedor_nome), sum(valor), count(*) FROM (SELECT DISTINCT contrato_id, "
+                    "fornecedor_cnpj, fornecedor_nome, valor FROM territorio_contrato_estado WHERE cod_ibge = ? AND multi = 0 "
+                    "AND data_assinatura BETWEEN ? AND ?) GROUP BY fornecedor_cnpj", (ibge, lo, ate)) if (v or 0) > 0]
+        forn.sort(key=lambda x: -x["valor"])
+        if not forn:
+            lista.append(_base("concentracao_cidade", "Metade do contratado", f"{Rot}, a base não tem contrato do Estado com "
+                               f"execução só {_em(nome)}.", "FATO", 0, cob, fonte=fonte_t, k=0, n=0, maiores=[], gravidade=0))
+        else:
+            k, s_, tot = _metade(forn)
+            nomes = ", ".join(f["nome"] for f in forn[:min(k, 3)])
+            conc = _base("concentracao_cidade", "Metade do contratado",
+                         f"{Rot}, {_n(k)} de {_n(len(forn))} fornecedores ficaram com metade ({_pct(100 * s_ / tot)}) dos "
+                         f"{_bi(tot)} contratados pelo Estado com execução {_em(nome)}: {nomes}{' e outros' if k > 3 else ''}. "
+                         f"É valor contratado, não pago.", "FATO", tot, cob, fonte=fonte_t, k=k, n=len(forn),
+                         maiores=forn[:max(k, 10)], gravidade=3 if k <= 3 else 2 if k <= 10 else 1)
+            lista.append(conc)
+            alvo = {f["cnpj"]: f for f in conc["maiores"] if len(f["cnpj"]) == 14}
+            sanc = _sancionados(con, set(alvo))
+            casos = _casos_por_cnpj() if casos is None else casos
+            for c, f in alvo.items():
+                sc, caso = sanc.get(c), casos.get(c)
+                if not sc and not caso:
+                    continue
+                partes = ([sc["texto"]] if sc else []) + ([f"há caso aberto no acervo do JFN («{caso}»)"] if caso else [])
+                grav = 2 if (sc and sc["impede"]) or caso else 1
+                lista.append(_base("cruzamento_cidade", "Concentra e tem registro",
+                                   f"{f['nome']} está entre os maiores contratados {_em(nome)} ({_bi(f['valor'])}). Além disso: "
+                                   + "; ".join(partes) + ". Indício a verificar, não acusação.", "INDÍCIO", f["valor"], cob,
+                                   fonte=fonte_t, cnpj=c, gravidade=grav))
+    cob_ob = R.cobertura("ob", de, ate)
+    credores = terr.execute("SELECT DISTINCT credor_cnpj, max(credor_nome) FROM territorio_repasse WHERE cod_ibge = ? "
+                            "GROUP BY credor_cnpj", (ibge,)).fetchall() if _tem(terr, "territorio_repasse") else []
+    if credores and cob_ob["estado"] != "INDISPONIVEL":
+        v = n = 0
+        for c, _nm in credores:
+            vv, nn = _pago_entre(con, None, _dig(c), lo, ate)
+            v += vv; n += nn
+        lista.append(_base("repasse_cidade", "Repasse pago", f"{Rot}, o Estado pagou {_bi(v)} em {_n(n)} Ordens Bancárias a "
+                           f"{_n(len(credores))} entes municipais de {nome} (prefeitura, fundos, autarquias). Repasse é pago; "
+                           f"contrato é contratado — não se somam.", "FATO", v, cob_ob, n_obs=n, gravidade=0))
+    lista.sort(key=lambda a: (a["regra"] != "concentracao_cidade", -a.get("gravidade", 0), -a["valor"]))
+    return {"entidade": "cidade", "id": ibge, "nome": nome, "de": de, "ate": ate, "governo": governo, "achados": lista,
+            "metodo": "Regras determinísticas (compliance_agent/achados); contratado do território; repasse pela regra _ob_paga."}
+
+
 # ── regras do fornecedor ───────────────────────────────────────────────────────────────────────────────────────
 def pago_por_orgao(con, cnpj: str, de, ate) -> list[dict]:
     """OB paga ao CNPJ na janela, por órgão (UG emitente), com o nome do órgão no próprio registro."""
@@ -601,6 +672,15 @@ def achados(con, entidade: str, ident: str, *, governo: str | None = None, de: s
     if jan is None:
         return {"entidade": entidade, "id": ident, "achados": [], "nota": "Esse governo ainda não começou."}
     de, ate = jan
+    if entidade == "cidade":
+        if territorio is not None:
+            return _achados_cidade(con, territorio, _dig(ident), de, ate, governo, casos)
+        terr = _territorio_padrao()
+        try:
+            return _achados_cidade(con, terr, _dig(ident), de, ate, governo, casos)
+        finally:
+            if terr is not None:
+                terr.close()
     if entidade == "fornecedor":
         cnpj = _dig(ident)
         if len(cnpj) != 14:
@@ -618,7 +698,7 @@ def achados(con, entidade: str, ident: str, *, governo: str | None = None, de: s
         return {"entidade": entidade, "id": cnpj, "nome": nome, "de": de, "ate": ate, "governo": governo,
                 "achados": lista, "metodo": "Regras determinísticas (compliance_agent/achados); OB pela regra _ob_paga."}
     if entidade != "orgao":
-        raise ValueError("entidade: orgao ou fornecedor")
+        raise ValueError("entidade: orgao, fornecedor ou cidade")
     nome_completo = nome_orgao(con, ident, int(ate[:4]))
     nome = nome_completo.split(" - ")[0].strip() if " - " in nome_completo else nome_completo
     conc = r_concentracao(con, ident, de, ate, governo, nome)

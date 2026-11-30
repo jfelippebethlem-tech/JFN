@@ -242,3 +242,63 @@ def test_sem_cidade_fora_da_janela_e_controle_negativo(con):
     t.execute("DROP TABLE territorio_contrato_estado")                           # base do território ausente: não quebra
     assert not [x for x in A.achados(con, "orgao", "100", de="2025-01-01", ate="2025-12-31", casos={}, territorio=t)["achados"]
                 if x["regra"] == "sem_cidade"]
+
+
+# ── achados por CIDADE (código IBGE) ───────────────────────────────────────────────────────────────────────────────
+def _cidade(con):
+    t = sqlite3.connect(":memory:")
+    t.executescript("""
+      CREATE TABLE territorio_contrato_estado (contrato_id TEXT, orgao TEXT, fornecedor_cnpj TEXT, fornecedor_nome TEXT,
+        valor REAL, cod_ibge TEXT, multi INT, data_assinatura TEXT);
+      CREATE TABLE territorio_mun_agg (cod_ibge TEXT, nome TEXT);
+      CREATE TABLE territorio_repasse (cod_ibge TEXT, credor_cnpj TEXT, credor_nome TEXT, natureza_cod TEXT, ano_mes TEXT,
+        n_obs INT, valor REAL);
+      INSERT INTO territorio_mun_agg VALUES ('3300100', 'Angra dos Reis');
+      INSERT INTO territorio_repasse VALUES ('3300100', '29172467000109', 'MUNICIPIO DE ANGRA DOS REIS', '1244', '2025-03', 1, 0);
+    """)
+    for cid, cnpj, nm, v, ibge, multi, d in [
+            ("k1", "11111111000111", "GRANDE LTDA", 700.0, "3300100", 0, "2025-02-01"),
+            ("k2", "22222222000122", "MEDIA LTDA", 200.0, "3300100", 0, "2025-03-01"),
+            ("k3", "33333333000133", "PEQUENA LTDA", 100.0, "3300100", 0, "2025-04-01"),
+            ("k4", "99999999000199", "VARIAS LTDA", 9000.0, None, 1, "2025-04-01"),       # vários municípios: fora
+            ("k5", "88888888000188", "OUTRA CIDADE LTDA", 9000.0, "3304557", 0, "2025-04-01")]:
+        t.execute("INSERT INTO territorio_contrato_estado VALUES (?,?,?,?,?,?,?,?)", (cid, "ORG", cnpj, nm, v, ibge, multi, d))
+    con.execute("INSERT INTO ob_orcamentaria_siafe VALUES ('R1','100','100','2025-03-10','Contabilizado','','',"
+                "'29172467000109','MUNICIPIO DE ANGRA DOS REIS',5000.0,2025)")
+    return t
+
+
+def test_cidade_concentracao_do_contratado(con):
+    t = _cidade(con)
+    r = A.achados(con, "cidade", "3300100", de="2025-01-01", ate="2025-12-31", casos={}, territorio=t)
+    assert r["nome"] == "Angra dos Reis"
+    a = next(x for x in r["achados"] if x["regra"] == "concentracao_cidade")
+    assert a["k"] == 1 and a["n"] == 3 and a["valor"] == 1000.0 and "contratad" in a["frase"] and "GRANDE LTDA" in a["frase"]
+    assert "VARIAS" not in a["frase"] and "OUTRA CIDADE" not in a["frase"]
+
+
+def test_cidade_repasse_pago_com_data_exata(con):
+    t = _cidade(con)
+    rep = lambda de, ate: next(x for x in A.achados(con, "cidade", "3300100", de=de, ate=ate, casos={},  # noqa: E731
+                                                     territorio=t)["achados"] if x["regra"] == "repasse_cidade")
+    assert rep("2025-01-01", "2025-12-31")["valor"] == 5000.0
+    assert rep("2025-03-11", "2025-12-31")["valor"] == 0                           # a OB é de 10/03: fora
+
+
+def test_cidade_cruzamento_com_sancao_e_caso(con):
+    t = _cidade(con)
+    con.execute("INSERT INTO siga_sancoes VALUES ('11.111.111/0001-11','Lei 8.666/93, art. 87, Inc. IV. (Inidoneidade)','2024-01-02')")
+    r = A.achados(con, "cidade", "3300100", de="2025-01-01", ate="2025-12-31", casos={"22222222000122": "caso-y"}, territorio=t)
+    cz = {x["cnpj"]: x for x in r["achados"] if x["regra"] == "cruzamento_cidade"}
+    assert cz["11111111000111"]["gravidade"] == 2 and cz["22222222000122"]["gravidade"] == 2 and "caso-y" in cz["22222222000122"]["frase"]
+    assert all("não acusação" in x["frase"] for x in cz.values())
+
+
+def test_cidade_desconhecida_e_erro(con):
+    with pytest.raises(ValueError):
+        A.achados(con, "cidade", "9999999", casos={}, territorio=_cidade(con))
+
+
+def test_preposicao_da_cidade():
+    assert A._em("Rio de Janeiro") == "no Rio de Janeiro" and A._em("Rio das Ostras") == "em Rio das Ostras"
+    assert A._em("Angra dos Reis") == "em Angra dos Reis" and A._em("Rio Bonito") == "em Rio Bonito"

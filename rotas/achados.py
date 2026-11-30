@@ -4,8 +4,8 @@
 ``GET /api/recorte/governos`` — mandatos e cobertura de cada fonte (a barra de recorte do painel).
 ``GET /api/orgaos/ranking?governo=&de=&ate=`` — órgãos (UG pagadora) pelo pago a fornecedores no recorte, com a
   «metade do dinheiro» de cada um (k de n fornecedores).
-``GET /api/achados?entidade=orgao|fornecedor&id=<UG|CNPJ>&governo=&de=&ate=`` — o que o JFN achou naquele
-  órgão ou fornecedor e recorte.
+``GET /api/achados?entidade=orgao|fornecedor|cidade&id=<UG|CNPJ|IBGE>&governo=&de=&ate=`` — o que o JFN achou
+  naquele órgão, fornecedor ou cidade e recorte.
 Tudo por código (compliance_agent.achados); OB só SIAFE pela regra `_ob_paga`; fora da cobertura = INDISPONÍVEL.
 """
 from __future__ import annotations
@@ -99,9 +99,10 @@ def api_achados(entidade: str = "orgao", id: str = "", governo: str = "", de: st
     from compliance_agent import achados as A
     from rotas.investigacao import _cache_calc
     ident = "".join(ch for ch in id if ch.isdigit())
-    if entidade not in ("orgao", "fornecedor") or not ident or (entidade == "fornecedor" and len(ident) != 14):
-        return JSONResponse({"ok": False, "erro": "use entidade=orgao&id=<código da UG> ou entidade=fornecedor&id=<CNPJ>"},
-                            status_code=400)
+    if (entidade not in ("orgao", "fornecedor", "cidade") or not ident or (entidade == "fornecedor" and len(ident) != 14)
+            or (entidade == "cidade" and len(ident) != 7)):
+        return JSONResponse({"ok": False, "erro": "use entidade=orgao&id=<código da UG>, entidade=fornecedor&id=<CNPJ> ou "
+                                                  "entidade=cidade&id=<código IBGE do município>"}, status_code=400)
     try:
         jan = _janela(governo, de, ate)
     except ValueError as exc:
