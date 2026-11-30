@@ -432,3 +432,10 @@ echo "seg=$(( $(date +%s) - t0 ))"
     assert (tmp_path / "parado1").exists() and not (tmp_path / "parado2").exists()
     assert (tmp_path / "rc2").read_text().strip() == "0"
     assert int(r.stdout.split("seg=")[1]) < 30                 # não esperou os 60 s do processo parado
+
+
+def test_saida_do_no_em_latin1_nao_derruba_o_portao():
+    """30/11/2026: o PowerShell do it-campo respondeu com «não» em latin-1 e o portão caiu com UnicodeDecodeError —
+    o push falhou por infraestrutura, não por teste."""
+    rc, out = portao._rodar(("bash", "-c", "printf 'erro: n\\343o achou'"), "", 30)
+    assert rc == 0 and "erro: n" in out and "achou" in out

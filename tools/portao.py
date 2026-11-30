@@ -81,7 +81,7 @@ NOS: tuple[No, ...] = (
 def _rodar(argv: tuple[str, ...], script: str, timeout: int) -> tuple[int, str]:
     """ÚNICA porta para o ssh (os testes trocam esta função por um fake)."""
     try:
-        r = subprocess.run(list(argv), input=script, capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(list(argv), input=script, capture_output=True, text=True, errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired as e:
         saida = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
         return 124, saida + f"\nPORTAO_INFRA ssh sem resposta em {timeout} s"
