@@ -17,7 +17,7 @@ from tools import lex_execucao as L
 
 
 @pytest.fixture(autouse=True)
-def _sem_memoria_real(monkeypatch):
+def _sem_memoria_real(monkeypatch, tmp_path):
     """`_regras_calibracao` abre a memória pelo ORM, que CRIA data/compliance.db vazio — no CI isso fazia
     /api/ugs responder 500 noutro teste do mesmo lote (29/10/2026)."""
     monkeypatch.setattr(L, "_regras_calibracao", lambda: "(teste)")
@@ -25,6 +25,8 @@ def _sem_memoria_real(monkeypatch):
     # o pré-filtro lê o manifesto do sei_arquivo: o acervo REAL não pode decidir o teste
     from compliance_agent.sei import manifesto_norm
     monkeypatch.setattr(manifesto_norm, "_BASE", Path("/nonexistent-sei-arquivo"))
+    # a revisão "contestado sem documento" grava em data/: o teste não pode sujar a fila REAL nem lê-la
+    monkeypatch.setattr(L, "_REVISTOS_SEM_DOC", tmp_path / "lex_contestados_sem_doc.json")
 
 
 def _base():
