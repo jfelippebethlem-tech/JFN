@@ -245,11 +245,16 @@ def _pago_entre(con, ug: str | None, cnpj: str, de: str, ate: str) -> tuple[floa
 
 
 def _casos_por_cnpj(pasta: Path = CASOS) -> dict[str, str]:
-    """CNPJ → título do caso (1º título da nota fora do bloco de propriedades; sem título, o nome do arquivo)."""
+    """CNPJ → título do caso (1º título da nota fora do bloco de propriedades; sem título, o nome do arquivo). Só nota
+    de CASO (`tipo: caso` ou sem tipo): minuta e anexo trazem o CNPJ do caso mas não são o caso (30/11/2026: a minuta
+    de requerimento do IDESI saía como «caso aberto» com título «MINUTA — REQUERIMENTO…»). Ordem por nome: estável."""
     out = {}
-    for arq in (pasta.glob("*.md") if pasta.is_dir() else ()):
+    for arq in (sorted(pasta.glob("*.md")) if pasta.is_dir() else ()):
         t = arq.read_text(encoding="utf-8", errors="ignore")
         m = re.match(r"---\n(.*?)\n---", t, re.S)
+        tipo = re.search(r"^tipo:\s*\"?(\w+)", m[1], re.M) if m else None
+        if tipo and tipo[1].lower() != "caso":
+            continue
         cn = re.search(r"^cnpj:\s*\"?([\d./-]+)", m[1], re.M) if m else None
         if cn and len(_dig(cn[1])) == 14:
             tit = re.search(r"^# (?!jfn:)(.+)$", t, re.M)
@@ -538,7 +543,7 @@ def _achados_cidade(con, terr, ibge: str, de, ate, governo, casos) -> dict:
                                f"execução só {_em(nome)}.", "FATO", 0, cob, fonte=fonte_t, k=0, n=0, maiores=[], gravidade=0))
         else:
             k, s_, tot = _metade(forn)
-            nomes = ", ".join(f["nome"] for f in forn[:min(k, 3)])
+            nomes = ", ".join(f["nome"] for f in forn[:min(k, 3)]).rstrip(".")
             conc = _base("concentracao_cidade", "Metade do contratado",
                          f"{Rot}, {_n(k)} de {_n(len(forn))} fornecedores ficaram com metade ({_pct(100 * s_ / tot)}) dos "
                          f"{_bi(tot)} contratados pelo Estado com execução {_em(nome)}: {nomes}{' e outros' if k > 3 else ''}. "

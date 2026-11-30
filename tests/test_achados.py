@@ -302,3 +302,20 @@ def test_cidade_desconhecida_e_erro(con):
 def test_preposicao_da_cidade():
     assert A._em("Rio de Janeiro") == "no Rio de Janeiro" and A._em("Rio das Ostras") == "em Rio das Ostras"
     assert A._em("Angra dos Reis") == "em Angra dos Reis" and A._em("Rio Bonito") == "em Rio Bonito"
+
+
+def test_so_nota_de_caso_vale_como_caso(tmp_path):
+    """Minuta/anexo com o CNPJ do caso não é «caso aberto» (medido 30/11: minuta de requerimento do IDESI aparecia
+    como título do caso). Nota sem `tipo` é caso (18 no vault)."""
+    (tmp_path / "a-minuta.md").write_text('---\ntipo: minuta\ncnpj: "11.111.111/0001-11"\n---\n# MINUTA — REQUERIMENTO\n')
+    (tmp_path / "b-caso.md").write_text('---\ntipo: caso\ncnpj: "11111111000111"\n---\n# Caso — Grande\n')
+    (tmp_path / "c-sem-tipo.md").write_text('---\ncnpj: "22222222000122"\n---\n# Média — achado\n')
+    assert A._casos_por_cnpj(tmp_path) == {"11111111000111": "Caso — Grande", "22222222000122": "Média — achado"}
+
+
+def test_nome_terminado_em_ponto_nao_dobra_o_ponto(con):
+    t = _cidade(con)
+    t.execute("UPDATE territorio_contrato_estado SET fornecedor_nome = 'GRANDE LTDA.' WHERE contrato_id = 'k1'")
+    a = next(x for x in A.achados(con, "cidade", "3300100", de="2025-01-01", ate="2025-12-31", casos={}, territorio=t)["achados"]
+             if x["regra"] == "concentracao_cidade")
+    assert ".." not in a["frase"]
