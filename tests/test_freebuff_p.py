@@ -230,7 +230,7 @@ def test_memoria_vai_para_o_agents_md_e_a_sombra_grava_a_versao(monkeypatch, tmp
     ok = F.instalar_memoria(("vm3", "vm2"), rodar=lambda a, **k: enviados.append((a[-1], k["input"])) or
                             SimpleNamespace(returncode=0))
     assert ok == {"vm3": True, "vm2": True} and F.memoria_instalada() == F.MEMORIA_VERSAO
-    assert "fila-1/AGENTS.md" in enviados[0][0] and "Nota 7 a 10 SÓ" in enviados[0][1]
+    assert "fila-1/AGENTS.md" in enviados[0][0] and "GATILHOS FORTES" in enviados[0][1]
     falhou = F.instalar_memoria(("vm3",), remover=True, rodar=lambda a, **k: SimpleNamespace(returncode=1))
     assert falhou == {"vm3": False} and F.memoria_instalada() == F.MEMORIA_VERSAO   # falha não muda o estado
 

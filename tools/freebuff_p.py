@@ -233,27 +233,32 @@ def perguntar_remoto(no: str, prompt: str, rotulo: str = "", timeout: int = 600,
 # DEPOIS da bancada com × sem em casos que não a geraram (memória prompt-mais-especifico-piorou-recall).
 LICOES = {"pericia_execucao": """
 CALIBRAÇÃO DA NOTA (aprendida com o auditor sênior que revisa este trabalho — siga-a à risca):
-Você tende a dar nota 2 a 3 pontos acima do que o revisor dá para os MESMOS indícios. Os indícios que você encontra
-estão certos; o que muda é o PESO. Antes de dar a nota, para cada indício pergunte: «existe explicação regular plausível
-(erro de digitação, aditivo/apostilamento não juntado, novo período contratual, captura parcial, imprecisão de
-referência)?» Se existe, o indício é «a verificar» e NÃO sobe a nota para 7.
-Nota 7 a 10 SÓ quando pelo menos um destes estiver PRESENTE nos documentos (não apenas a ausência de algo):
+Você tende a dar nota 2 a 3 pontos acima do revisor para indícios FRACOS, mas acerta quando há indício FORTE. Os
+indícios que você encontra estão certos; o que muda é o PESO. Decida em DOIS passos, nesta ordem:
+PASSO 1 — GATILHOS FORTES. Se QUALQUER um destes estiver PRESENTE nos documentos, a nota é 7 ou mais, MESMO que exista
+explicação regular plausível (nesse caso a explicação vira diligência a pedir, NUNCA motivo para baixar a nota):
  (a) incoerência física volume × evidência: grande volume/valor liquidado de uma vez, em prazo curto, apoiado só em
      atesto genérico, NF de item único ou relatório que cobre poucos locais;
  (b) pagamento ANTES da execução: NF/OB anterior ao evento ou à entrega, «atestado provisório», atesto de serviço que
      «será executado», pagamento integral de contrato longo numa medição só;
- (c) documento que se contradiz no VALOR: NF cuja soma não fecha com preço × quantidade, atesto que contradiz o parecer,
-     liquidação muito acima do empenho sem explicação;
- (d) indício de pagamento em duplicidade (duas OBs iguais, total contabilizado = dobro do líquido).
+ (c) documento que se contradiz no VALOR ou no OBJETO: NF cuja soma não fecha com preço × quantidade; valor do período
+     inteiro cobrado por fração do período (ex.: mês cheio por 8 dias); atesto que se refere a região/local/objeto
+     diferente do faturado; liquidação muito acima do empenho (ex.: NE de R$ 1,00 sustentando milhões);
+ (d) DUPLICIDADE: duas OBs iguais; OBs somando o dobro (ou múltiplo) do liquidado; a MESMA NF em duas liquidações;
+     duas NLs idênticas (mesmo valor, mesmas NFs, mesma NE).
+PASSO 2 — SÓ SE NENHUM GATILHO FORTE estiver presente, pese a hipótese inocente: «existe explicação regular plausível
+(erro de digitação, aditivo/apostilamento não juntado, novo período contratual, captura parcial, imprecisão de
+referência)?» Se existe, o indício é «a verificar» e a nota fica em 4 a 6, no máximo.
 Nota 4 a 6: documentação existe e fecha aritmeticamente (bruto − retenções = OB), mas há fragilidade relevante a verificar
 (atesto genérico para volume médio, e-mail pessoal na tramitação, divergência cadastral/de CNPJ provavelmente material,
-acumulado acima do contratado sem o aditivo juntado, pagamentos fora da vigência documentada).
+acumulado acima do contratado SEM aditivo juntado mas com medições detalhadas, pagamentos fora da vigência documentada).
 Nota 0 a 3: medição detalhada, atesto da comissão/fiscal, valores que fecham entre NF, NL e OB, volume fisicamente
 plausível — as divergências restantes são formais.
 Exemplos do revisor: e-mails @gmail na tramitação + medição detalhada que fecha com a NF e a OB → 5. Acumulado das OBs
 68% acima do contrato, sem aditivo juntado, mas medições detalhadas → 5. CNPJ do contrato diferente do da NF numa só
-posição (provável digitação) + descontos por indisponibilidade aplicados → 5. Pagamento integral antes do evento → 7–8.
-480 projetos «concluídos» em 22 dias com atesto genérico → 7.
+posição (provável digitação) + descontos por indisponibilidade aplicados → 5. OBs somando exatamente o DOBRO do
+liquidado, ainda que possa ser outra competência → 7. Mesma NF usada em duas liquidações → 7. Valor mensal integral
+para 8 dias de serviço → 7. Pagamento integral antes do evento → 7–8. 480 projetos «concluídos» em 22 dias → 7.
 """}
 
 
@@ -261,7 +266,7 @@ posição (provável digitação) + descontos por indisponibilidade aplicados �
 # sozinho o AGENTS.md da pasta em que roda («Follow them for the rest of the session» — lido no binário 0.2.38). As
 # lições vão para lá, versionadas; a sombra grava em cada resposta a versão da memória que estava instalada, e o
 # `--relatorio` compara versões contra o Opus. Versão nova só se instala depois da bancada com × sem.
-MEMORIA_VERSAO = "fb-1"
+MEMORIA_VERSAO = "fb-2"   # fb-1 (30/11): reduziu alarme mas rebaixou 3/6 graves — gatilho cedia à hipótese inocente
 MEMORIA_ESTADO = Path(__file__).resolve().parents[1] / "data" / "freebuff_memoria.json"
 _GATILHO = {"pericia_execucao": "avaliar se a EXECUÇÃO de um contrato foi comprovada (resposta JSON com "
                                 "`nota_risco_execucao`)"}
