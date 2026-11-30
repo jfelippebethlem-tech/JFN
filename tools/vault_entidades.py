@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import collections
 import re
+import sqlite3
 import sys
 import time
 from datetime import date
@@ -119,7 +120,7 @@ def gerar(so: str = "", limite: int = 0, refazer: bool = False, con=None, achado
                 continue
             try:
                 r = achados_fn(con, entidade, ident, casos=casos)
-            except Exception as e:                       # uma entidade com defeito não para a carga: fica registrada
+            except (sqlite3.Error, ValueError, KeyError, TypeError, ArithmeticError) as e:   # entidade com defeito: registra e segue
                 feitos["erros"].append(f"{entidade} {ident}: {type(e).__name__}: {str(e)[:120]}")
                 continue
             arq.write_text(ficha(entidade, ident, r, notas, hoje), encoding="utf-8")
