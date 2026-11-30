@@ -240,17 +240,22 @@ PASSO 1 — GATILHOS FORTES. Gatilho forte é uma CONTRADIÇÃO entre o que foi 
 por DOIS números ou documentos que você cita lado a lado. Se não consegue citar os dois, NÃO é gatilho. Presente
 qualquer um, a nota é 7 ou mais, MESMO com explicação regular plausível (que vira diligência, nunca desconto):
  (a) impossibilidade física CALCULADA: quantidade ÷ prazo, pessoas ÷ postos ou locais ÷ dias que não cabe (ex.: 480
-     projetos «concluídos» em 22 dias). Atesto genérico, por si só, NÃO é gatilho, por maior que seja o valor;
+     projetos «concluídos» em 22 dias);
+ (e) pagamento DESPROPORCIONAL: um mês/medição pago com valor muito acima do valor periódico do contrato (ex.: R$ 16
+     mi num mês de contrato de R$ 3,8 mi/mês), ou uma medição equivalente a todo o histórico anterior; ou pagamento
+     INTEGRAL de escopo com vários itens sem medição/planilha que ligue quantidade entregue a valor pago, quando a
+     evidência só cobre parte do escopo. Aqui o atesto genérico AGRAVA (vulto sem lastro) — não atenua;
  (b) pagamento ANTES da execução: NF/OB com data anterior ao evento ou à entrega, «atestado provisório», atesto de
      serviço que «será executado», pagamento integral de contrato longo numa medição só;
  (c) o valor FATURADO contradiz o objeto ENTREGUE: NF cuja soma não fecha com preço × quantidade; período inteiro
      cobrado por fração dele (ex.: mês cheio por 8 dias); atesto de região/local/objeto diferente do faturado;
- (d) DUPLICIDADE: duas OBs iguais; OBs somando o dobro (ou múltiplo) do liquidado; a MESMA NF em duas liquidações;
-     duas NLs idênticas (mesmo valor, mesmas NFs, mesma NE).
+ (d) DUPLICIDADE: duas OBs iguais; OBs somando o dobro (ou múltiplo) do liquidado ou do líquido da NF; a MESMA NF em
+     duas liquidações; duas NLs idênticas (mesmo valor, mesmas NFs, mesma NE). SEMPRE some as OBs e compare com o
+     liquidado e com o líquido das NFs — conta que muitas vezes só aparece somando.
 NÃO SÃO GATILHO (são fragilidade «a verificar», nota 4 a 6 — ou menos, se a execução está bem documentada):
 problemas de EMPENHO e ORÇAMENTO (NE de valor ínfimo ou menor que o liquidado, saldo de dotação negativo, empenho
 posterior ao serviço — pode ser NE estimativa, reforço ou captura parcial); horário da autorização posterior ao da
-PD/OB; atesto genérico; aditivo ou termo citado e não juntado; NF emitida por filial com pagamento à matriz; TAC ou
+PD/OB; atesto genérico para valor PROPORCIONAL ao período (mensalidade normal do contrato); aditivo ou termo citado e não juntado; NF emitida por filial com pagamento à matriz; TAC ou
 parecer jurídico com ressalvas; documento de outra empresa juntado por engano.
 PASSO 2 — SÓ SE NENHUM GATILHO FORTE estiver presente, pese a hipótese inocente: «existe explicação regular plausível
 (erro de digitação, aditivo/apostilamento não juntado, novo período contratual, captura parcial, imprecisão de
@@ -263,7 +268,9 @@ Exemplos do revisor: e-mails @gmail na tramitação + medição detalhada que fe
 posição (provável digitação) + descontos por indisponibilidade aplicados → 5. Atesto único e genérico para 4 meses de
 serviço + TAC com parecer jurídico de ressalvas → 5. Atestos genéricos para R$ 513 mil de material gráfico + NE menor
 que o liquidado → 5. NE de R$ 1,00 sustentando NLs de R$ 3,1 milhões + autorização da PD posterior à OB, com atesto
-e NFs que fecham com a OB → 3. OBs somando exatamente o DOBRO do liquidado, ainda que possa ser outra competência → 7.
+e NFs que fecham com a OB → 3. NL de R$ 16,4 mi num mês de contrato de R$ 3,8 mi/mês, fiscalização genérica → 7.
+Pagamento integral de R$ 25,7 mi (carnaval: câmeras, drones, bombeiros, equipe) com relatório que só descreve as
+câmeras e sem medição → 7. Soma das 3 OBs = 2 × líquido da NF + saldo de outro evento → 7. OBs somando exatamente o DOBRO do liquidado, ainda que possa ser outra competência → 7.
 Mesma NF usada em duas liquidações → 7. Valor mensal integral para 8 dias de serviço → 7. Pagamento integral antes do
 evento → 7–8. 480 projetos «concluídos» em 22 dias → 7.
 """}
@@ -273,8 +280,9 @@ evento → 7–8. 480 projetos «concluídos» em 22 dias → 7.
 # sozinho o AGENTS.md da pasta em que roda («Follow them for the rest of the session» — lido no binário 0.2.38). As
 # lições vão para lá, versionadas; a sombra grava em cada resposta a versão da memória que estava instalada, e o
 # `--relatorio` compara versões contra o Opus. Versão nova só se instala depois da bancada com × sem.
-MEMORIA_VERSAO = "fb-3"   # fb-1 (30/11): reduziu alarme mas rebaixou 3/6 graves — gatilho cedia à hipótese inocente
+MEMORIA_VERSAO = "fb-4"   # fb-1 (30/11): reduziu alarme mas rebaixou 3/6 graves — gatilho cedia à hipótese inocente
 # fb-2 (30/11): 0/5 graves perdidos, mas alarme 5/7 — os gatilhos «atesto genérico» e «NE de R$ 1,00» eram largos
+# fb-3 (30/11): rebaixou 3/6 graves — «atesto genérico não é gatilho» tirou pagamento DESPROPORCIONAL; não somava OBs
 MEMORIA_ESTADO = Path(__file__).resolve().parents[1] / "data" / "freebuff_memoria.json"
 _GATILHO = {"pericia_execucao": "avaliar se a EXECUÇÃO de um contrato foi comprovada (resposta JSON com "
                                 "`nota_risco_execucao`)"}
