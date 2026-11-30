@@ -696,6 +696,19 @@ derivados:
     prioridade: 9
     efeito: {arquivo: data/cerebro_bateria/ultimo.json}
     antes: "não existia — a qualidade da busca só foi medida à mão, em 14/11 (rodada cega) e 19/11/2026"
+  vault_entidades:
+    nome: Fichas de fornecedor e de órgão no vault (nome, onde aparece no acervo, achados do motor) → segundo cérebro
+    onde: vault ~/vault/entidades/{fornecedores,orgaos}/ → jfn-brain (indexa a cada 10 min; `cnpj:`/`ug:` no frontmatter)
+    # dono 30/11/2026: «colocar cada caso, cada fornecedor, órgão, achado nosso no second brain — assim conseguiremos
+    # correlacionar tudo». Sem LLM; só lê o compliance.db. ~40 s por fornecedor grande e ~50 s por órgão: pesado.
+    depende: [vault_casos, siafe_ob, cerebro_ponte]
+    comando: ["{py}", "-m", "tools.vault_entidades"]
+    peso: pesado
+    debounce_s: 3600
+    intervalo_min_s: 86400
+    timeout_s: 14400
+    prioridade: 9
+    antes: "não existia — o CNPJ chegava ao cérebro sem nome e os achados do motor não chegavam"
   vault_retratos:
     nome: Retratos do JFN no vault (perícia, orçamento por exercício e mês, gestão Couto, CGE × JFN, municípios, sobrepreço, sinais críticos)
     onde: vault ~/vault/jfn/ (índice jfn/00-retratos.md) → segundo cérebro (indexa a cada 10 min)
