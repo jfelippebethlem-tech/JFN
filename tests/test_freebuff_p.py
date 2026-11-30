@@ -220,3 +220,16 @@ def test_integral_em_sombra_compara_com_o_opus_sem_gravar_no_sistema(monkeypatch
     assert out == [{"item": "SEI-1/2/3", "opus": 2, "freebuff": 1, "segundos": 0}]
     rel = F._rel_integral(F._sombra_con())
     assert rel["por_eixo"]["juridico"]["graves_perdidos"] == 1
+
+
+def test_memoria_vai_para_o_agents_md_e_a_sombra_grava_a_versao(monkeypatch, tmp_path):
+    """Dono 30/11: «ve se consegue ir colocando na memória dele essas lições» — o freebuff lê o AGENTS.md da pasta."""
+    from types import SimpleNamespace
+    monkeypatch.setattr(F, "MEMORIA_ESTADO", tmp_path / "mem.json")
+    enviados = []
+    ok = F.instalar_memoria(("vm3", "vm2"), rodar=lambda a, **k: enviados.append((a[-1], k["input"])) or
+                            SimpleNamespace(returncode=0))
+    assert ok == {"vm3": True, "vm2": True} and F.memoria_instalada() == F.MEMORIA_VERSAO
+    assert "fila-1/AGENTS.md" in enviados[0][0] and "Nota 7 a 10 SÓ" in enviados[0][1]
+    falhou = F.instalar_memoria(("vm3",), remover=True, rodar=lambda a, **k: SimpleNamespace(returncode=1))
+    assert falhou == {"vm3": False} and F.memoria_instalada() == F.MEMORIA_VERSAO   # falha não muda o estado

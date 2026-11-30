@@ -227,6 +227,81 @@ def perguntar_remoto(no: str, prompt: str, rotulo: str = "", timeout: int = 600,
         return (int(m.group(1)) if m else 2), texto
 
 
+# Dono 30/11 ~10h: «vamos calibrando e ensinando ele». Medido em 32 perícias de execução × Opus (bancadas de 30/11): o
+# freebuff acha os MESMOS indícios, mas dá nota 2–3 pontos acima (Opus 5 → freebuff 7–8): 0/12 não-graves iguais, 8/8
+# graves mantidos. A lição abaixo é o critério que o Opus aplicou nesses 32 (resumos lidos um a um); só vale no prompt
+# DEPOIS da bancada com × sem em casos que não a geraram (memória prompt-mais-especifico-piorou-recall).
+LICOES = {"pericia_execucao": """
+CALIBRAÇÃO DA NOTA (aprendida com o auditor sênior que revisa este trabalho — siga-a à risca):
+Você tende a dar nota 2 a 3 pontos acima do que o revisor dá para os MESMOS indícios. Os indícios que você encontra
+estão certos; o que muda é o PESO. Antes de dar a nota, para cada indício pergunte: «existe explicação regular plausível
+(erro de digitação, aditivo/apostilamento não juntado, novo período contratual, captura parcial, imprecisão de
+referência)?» Se existe, o indício é «a verificar» e NÃO sobe a nota para 7.
+Nota 7 a 10 SÓ quando pelo menos um destes estiver PRESENTE nos documentos (não apenas a ausência de algo):
+ (a) incoerência física volume × evidência: grande volume/valor liquidado de uma vez, em prazo curto, apoiado só em
+     atesto genérico, NF de item único ou relatório que cobre poucos locais;
+ (b) pagamento ANTES da execução: NF/OB anterior ao evento ou à entrega, «atestado provisório», atesto de serviço que
+     «será executado», pagamento integral de contrato longo numa medição só;
+ (c) documento que se contradiz no VALOR: NF cuja soma não fecha com preço × quantidade, atesto que contradiz o parecer,
+     liquidação muito acima do empenho sem explicação;
+ (d) indício de pagamento em duplicidade (duas OBs iguais, total contabilizado = dobro do líquido).
+Nota 4 a 6: documentação existe e fecha aritmeticamente (bruto − retenções = OB), mas há fragilidade relevante a verificar
+(atesto genérico para volume médio, e-mail pessoal na tramitação, divergência cadastral/de CNPJ provavelmente material,
+acumulado acima do contratado sem o aditivo juntado, pagamentos fora da vigência documentada).
+Nota 0 a 3: medição detalhada, atesto da comissão/fiscal, valores que fecham entre NF, NL e OB, volume fisicamente
+plausível — as divergências restantes são formais.
+Exemplos do revisor: e-mails @gmail na tramitação + medição detalhada que fecha com a NF e a OB → 5. Acumulado das OBs
+68% acima do contrato, sem aditivo juntado, mas medições detalhadas → 5. CNPJ do contrato diferente do da NF numa só
+posição (provável digitação) + descontos por indisponibilidade aplicados → 5. Pagamento integral antes do evento → 7–8.
+480 projetos «concluídos» em 22 dias com atesto genérico → 7.
+"""}
+
+
+# MEMÓRIA DO FREEBUFF (dono 30/11: «ve se consegue ir colocando na memória dele essas lições»): o freebuff carrega
+# sozinho o AGENTS.md da pasta em que roda («Follow them for the rest of the session» — lido no binário 0.2.38). As
+# lições vão para lá, versionadas; a sombra grava em cada resposta a versão da memória que estava instalada, e o
+# `--relatorio` compara versões contra o Opus. Versão nova só se instala depois da bancada com × sem.
+MEMORIA_VERSAO = "fb-1"
+MEMORIA_ESTADO = Path(__file__).resolve().parents[1] / "data" / "freebuff_memoria.json"
+_GATILHO = {"pericia_execucao": "avaliar se a EXECUÇÃO de um contrato foi comprovada (resposta JSON com "
+                                "`nota_risco_execucao`)"}
+
+
+def memoria_md() -> str:
+    partes = [f"# Memória de trabalho ({MEMORIA_VERSAO})\n\nVocê trabalha como perito de controle externo. Estas são "
+              "lições aprendidas comparando seus pareceres com os de um auditor sênior. Aplique a seção da tarefa que "
+              "receber; as demais não se aplicam a ela.\n"]
+    for t, lic in LICOES.items():
+        partes.append(f"## Quando a tarefa for {_GATILHO.get(t, t)}\n{lic.strip()}\n")
+    return "\n".join(partes)
+
+
+def memoria_instalada() -> str:
+    try:
+        return json.loads(MEMORIA_ESTADO.read_text()).get("versao") or ""
+    except (OSError, ValueError):
+        return ""
+
+
+def instalar_memoria(nos: tuple[str, ...] = ("vm3", "vm2"), conta: str = "1", rodar=subprocess.run,
+                     remover: bool = False) -> dict:
+    """Grava (ou tira, `remover`) o AGENTS.md na pasta da conta em cada nó. Devolve {nó: ok}."""
+    pasta = f"~/freebuff-teste/fila-{re.sub(r'[^\w-]', '_', conta)[:20]}" if conta else "~/freebuff-teste/fila"
+    cmd = f"rm -f {pasta}/AGENTS.md" if remover else f"mkdir -p {pasta} && cat > {pasta}/AGENTS.md"
+    ok = {no: rodar(["ssh", "-o", "BatchMode=yes", no, cmd], input="" if remover else memoria_md(),
+                    capture_output=True, text=True, timeout=60).returncode == 0 for no in nos}
+    if all(ok.values()):
+        MEMORIA_ESTADO.write_text(json.dumps({"versao": "" if remover else MEMORIA_VERSAO, "nos": list(nos),
+                                              "em": time.strftime("%Y-%m-%d %H:%M")}))
+    return ok
+
+
+def com_licao(tarefa: str, prompt: str) -> str:
+    """O prompt com a lição da tarefa (antes do pedido final). Sem lição para a tarefa: o prompt inalterado."""
+    lic = LICOES.get(tarefa)
+    return f"{prompt}\n{lic}" if lic else prompt
+
+
 def pensar(tarefa: str, entrada: str, *, sistema: str = "", timeout: float = 600, **_kw):
     """Mesmo contrato de `claude_motor.pensar` (dono 30/11/2026: «o freebuff entrará substituindo o opus em tudo» +
     «só não use a conferência ou perícia integral do opus»): o freebuff NÃO escreve na fila do Opus nem faz perícia
@@ -257,6 +332,11 @@ def _sombra_con():
     con.execute("CREATE TABLE IF NOT EXISTS sombra_integral (processo TEXT PRIMARY KEY, graus_opus TEXT, "
                 "graus_freebuff TEXT, resposta TEXT, segundos REAL, no TEXT, em TEXT, estado TEXT)")
     con.execute("CREATE TABLE IF NOT EXISTS chamada (em TEXT, no TEXT, rc INTEGER, segundos REAL, item TEXT)")
+    for tab in ("sombra", "sombra_integral"):
+        try:
+            con.execute(f"ALTER TABLE {tab} ADD COLUMN memoria TEXT DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
     return con
 
 
@@ -331,6 +411,7 @@ def sombra(n: int, tarefa: str = "", pensar_fn=None) -> list[dict]:
     sb.commit()
     no = f"{os.environ.get('JFN_FREEBUFF_NO', 'local')}/{os.environ.get('JFN_FREEBUFF_CONTA', '')}".rstrip("/")
     out = []
+    mem = memoria_instalada()
     sb.execute("DELETE FROM sombra_integral WHERE estado='em_curso' AND em < datetime('now','localtime','-1 hour')")
     sb.commit()
     integrais = iter(())
@@ -344,8 +425,8 @@ def sombra(n: int, tarefa: str = "", pensar_fn=None) -> list[dict]:
         """Alterna integral × fila (1:1). True = fez uma; False = acabaram; None = freebuff parou."""
         for proc, graus, _v in integrais:
             try:
-                sb.execute("INSERT INTO sombra_integral (processo, graus_opus, no, em, estado) "
-                           "VALUES (?,?,?,datetime('now','localtime'),'em_curso')", (proc, json.dumps(graus), no))
+                sb.execute("INSERT INTO sombra_integral (processo, graus_opus, no, em, estado, memoria) "
+                           "VALUES (?,?,?,datetime('now','localtime'),'em_curso',?)", (proc, json.dumps(graus), no, mem))
                 sb.commit()
             except sqlite3.IntegrityError:
                 continue
@@ -374,8 +455,8 @@ def sombra(n: int, tarefa: str = "", pensar_fn=None) -> list[dict]:
         if not blob:
             continue
         try:                                    # a reserva É a chave primária: quem inserir primeiro leva o item
-            sb.execute("INSERT INTO sombra (fila_id, tarefa, item, no, em, estado) "
-                       "VALUES (?,?,?,?,datetime('now','localtime'),'em_curso')", (fid, tarefa_i, item, no))
+            sb.execute("INSERT INTO sombra (fila_id, tarefa, item, no, em, estado, memoria) "
+                       "VALUES (?,?,?,?,datetime('now','localtime'),'em_curso',?)", (fid, tarefa_i, item, no, mem))
             sb.commit()
         except sqlite3.IntegrityError:
             continue
@@ -407,12 +488,15 @@ def relatorio() -> dict:
     falhas = dict(sb.execute("SELECT substr(em,1,10), sum(rc != 0) FROM chamada GROUP BY 1").fetchall())
     for d in dias:
         d["chamadas_sem_resposta"] = falhas.get(d["dia"], 0)
-    op = sb.execute("SELECT count(*), sum(s.nivel_freebuff = q.nivel_opus), sum(q.nivel_opus = 2), "
-                    "sum(q.nivel_opus = 2 AND coalesce(s.nivel_freebuff, 0) < 2), "
-                    "sum(coalesce(q.nivel_opus, 0) < 2 AND s.nivel_freebuff = 2) "
-                    "FROM sombra s JOIN f.fila q ON q.id = s.fila_id WHERE q.nivel_opus IS NOT NULL AND s.estado='feito'").fetchone()
-    return {"por_dia": dias, "contra_o_opus": dict(zip(("com_opus", "igual", "graves_opus", "graves_perdidos",
-                                                        "alarmes_falsos"), op)), "integral_contra_o_opus": _rel_integral(sb)}
+    op = {(m or "sem memória"): dict(zip(("com_opus", "igual", "graves_opus", "graves_perdidos", "alarmes_falsos"), r))
+          for m, *r in sb.execute(
+              "SELECT coalesce(s.memoria, ''), count(*), sum(s.nivel_freebuff = q.nivel_opus), sum(q.nivel_opus = 2), "
+              "sum(q.nivel_opus = 2 AND coalesce(s.nivel_freebuff, 0) < 2), "
+              "sum(coalesce(q.nivel_opus, 0) < 2 AND s.nivel_freebuff = 2) "
+              "FROM sombra s JOIN f.fila q ON q.id = s.fila_id WHERE q.nivel_opus IS NOT NULL AND s.estado='feito' "
+              "GROUP BY 1")}
+    return {"por_dia": dias, "memoria_instalada": memoria_instalada() or "nenhuma",
+            "contra_o_opus_por_memoria": op, "integral_contra_o_opus": _rel_integral(sb)}
 
 
 def _rel_integral(sb) -> dict:
@@ -443,7 +527,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sombra", type=int, metavar="N", help="responde até N pendentes SEM aplicar (semana de teste)")
     ap.add_argument("--ate", default="", help="com --sombra: não roda depois desta data (AAAA-MM-DD)")
     ap.add_argument("--relatorio", action="store_true", help="produção por dia e concordância com cascata e Opus")
+    ap.add_argument("--memoria", choices=("instalar", "tirar", "ver"),
+                    help="AGENTS.md das lições nas pastas do freebuff (VM-3 e VM-2) — só depois da bancada com × sem")
     a = ap.parse_args(argv)
+    if a.memoria:
+        print(memoria_md() if a.memoria == "ver" else json.dumps(instalar_memoria(remover=a.memoria == "tirar")))
+        return 0
     if a.relatorio:
         print(json.dumps(relatorio(), ensure_ascii=False, indent=1))
         return 0
