@@ -79,8 +79,11 @@ def perguntar_codex(prompt: str, rodar=subprocess.run, timeout: int = 600) -> tu
     t0 = time.time()
     script = (f"Get-ChildItem Env: | Where-Object Name -like 'OPENAI*' | Remove-Item; $p = [Console]::In.ReadToEnd(); $p | {CODEX} exec --skip-git-repo-check "
               "--sandbox read-only -o $env:TEMP\\codex_ult.txt - 2>&1 | Out-Null; Get-Content -Raw $env:TEMP\\codex_ult.txt")
-    r = rodar(["ssh", "-o", "BatchMode=yes", "it-campo", script], input=prompt.encode("utf-8"),
-              capture_output=True, timeout=timeout)
+    try:
+        r = rodar(["ssh", "-o", "BatchMode=yes", "it-campo", script], input=prompt.encode("utf-8"),
+                  capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:          # 29/11: uma chamada passou de 10 min — vira «sem resposta»
+        return "", time.time() - t0
     return r.stdout.decode("utf-8", "replace"), time.time() - t0
 
 

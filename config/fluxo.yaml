@@ -1559,6 +1559,64 @@ rotinas:
     origem: [vm2-timer-zelador-armazenamento]
     efeito: {descricao: 'Zelador da VM-2: aplicar (1º domingo do mês): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina
         para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+  inventario_vm1:
+    estagio: E17
+    descricao: 'Inventário de todo arquivo do nó vm1 (tabela inventario_arquivo; busca única do `armazenamento onde`)'
+    # 29/11/2026, dono: «faça índices de tudo pra não se perder» — backups só locais não estavam em índice nenhum
+    comando: ['{py}', -m, tools.inventario, varrer, --no, vm1, --raiz, '~']
+    nos: [vm1]
+    timeout_s: 14400
+    recursos: [disco]
+    agenda:
+    - {cron: '0 2 * * 0'}
+    origem: [novo-20261129-inventario]
+    efeito: {descricao: 'inventário do nó vm1 gravado: linhas com visto_em de hoje em inventario_arquivo', so_rc: 'rc 0 + log sem traceback'}
+  inventario_vm2:
+    estagio: E17
+    descricao: 'Inventário de todo arquivo do nó vm2 (tabela inventario_arquivo; busca única do `armazenamento onde`)'
+    # 29/11/2026, dono: «faça índices de tudo pra não se perder» — backups só locais não estavam em índice nenhum
+    comando: ['{py}', -m, tools.inventario, varrer, --no, vm2, --raiz, '~']
+    nos: [vm2]
+    timeout_s: 14400
+    recursos: [disco]
+    agenda:
+    - {cron: '0 2 * * 0'}
+    origem: [novo-20261129-inventario]
+    efeito: {descricao: 'inventário do nó vm2 gravado: linhas com visto_em de hoje em inventario_arquivo', so_rc: 'rc 0 + log sem traceback'}
+  inventario_itcampo:
+    estagio: E17
+    descricao: 'Inventário de todo arquivo do nó itcampo (tabela inventario_arquivo; busca única do `armazenamento onde`)'
+    # 29/11/2026, dono: «faça índices de tudo pra não se perder» — backups só locais não estavam em índice nenhum
+    comando: ['{py}', -m, tools.inventario, varrer, --no, itcampo, --raiz, '~']
+    nos: [itcampo]
+    timeout_s: 14400
+    recursos: [disco]
+    agenda:
+    - {cron: '0 2 * * 0'}
+    origem: [novo-20261129-inventario]
+    efeito: {descricao: 'inventário do nó itcampo gravado: linhas com visto_em de hoje em inventario_arquivo', so_rc: 'rc 0 + log sem traceback'}
+  inventario_itcampo_hd:
+    estagio: E17
+    descricao: 'Inventário de todo arquivo do nó itcampo-hd (tabela inventario_arquivo; busca única do `armazenamento onde`)'
+    # 29/11/2026, dono: «faça índices de tudo pra não se perder» — backups só locais não estavam em índice nenhum
+    comando: ['{py}', -m, tools.inventario, varrer, --no, itcampo-hd, --raiz, '/mnt/d']
+    nos: [itcampo]
+    timeout_s: 14400
+    recursos: [disco]
+    agenda:
+    - {cron: '0 4 * * 0'}
+    origem: [novo-20261129-inventario]
+    efeito: {descricao: 'inventário do nó itcampo-hd gravado: linhas com visto_em de hoje em inventario_arquivo', so_rc: 'rc 0 + log sem traceback'}
+  inventario_nota:
+    estagio: E17
+    descricao: 'Resumo «onde está tudo» regenerado no vault (~/vault/indices/ONDE-ESTA-TUDO.md; o jfn-brain indexa)'
+    comando: ['{py}', -m, tools.inventario, nota]
+    nos: [vm1]
+    timeout_s: 900
+    agenda:
+    - {cron: '0 9 * * 0'}
+    origem: [novo-20261129-inventario]
+    efeito: {descricao: 'nota do vault regenerada', so_rc: 'rc 0 + log sem traceback'}
   mediafire_sessao:
     estagio: E17
     descricao: Renovar a sessão do MediaFire (conta grátis expira parada)
