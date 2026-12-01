@@ -427,11 +427,13 @@ Some as OBs do processo e compare com o liquidado e com o líquido das NFs. Ante
 2. **«Pagamento Complementar»:** a OB principal paga o código de barras inteiro e lista as complementares no
    espelho. Somar as duas dá o DOBRO sem ter havido dois pagamentos.
 3. **OB anulada, devolvida ou excluída** não é pagamento. OB reemitida (mesmo credor, UG, valor e processo em até
-   10 dias, a primeira não confirmada) também não conta duas vezes.
+   10 dias, a primeira não confirmada) também não conta duas vezes. OB com status de envio **«Erro no
+   Pagamento»** foi RECUSADA pelo banco: o órgão emite outra OB (outra PD) para a MESMA NL. Só a segunda pagou —
+   medido 1/12: 5 de 35 «duplicidades» graves vinham de somar a OB recusada.
 4. **Duplicidade só FECHA com a MESMA NF (ou o mesmo documento de cobrança) em duas OBs/NLs.** Em serviço
    continuado, «mês pago 2×» costuma ser retroativo de repactuação (CCT), ciclo de renovação diferente do ano civil,
    pagamento dividido (mesmo RE) ou atraso de um mês pago junto com o seguinte. Valor mensal igual é o esperado.
-Se depois desses 4 filtros a soma ainda dá o dobro, é gatilho forte (e você cita as OBs e a NF).
+Se depois desses filtros a soma ainda dá o dobro, é gatilho forte (e você cita as OBs e a NF).
 
 ## Armadilhas de leitura
 - **Data:** a certidão ou o documento se avalia na DATA DO ATO, não hoje. Vencida hoje e válida no ato = regular.
