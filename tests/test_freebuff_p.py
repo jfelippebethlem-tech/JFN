@@ -416,3 +416,15 @@ def test_casos_calibrados_vao_numa_skill_do_freebuff_por_tarefa(monkeypatch, tmp
     enviados.clear()
     F.instalar_memoria(("local",), remover=True, rodar=lambda a, **k: enviados.append(a) or SimpleNamespace(returncode=0))
     assert "jfn-" in enviados[0][-1] and "AGENTS.md" in enviados[0][-1]   # tirar apaga AGENTS.md e as skills jfn-*
+
+
+def test_skill_de_leitura_do_siafe_so_entra_aprovada_e_ensina_os_filtros_da_duplicidade(monkeypatch):
+    monkeypatch.setattr(F, "ANCORAS_NA_MEMORIA", ())
+    monkeypatch.setattr(F, "SKILLS_NA_MEMORIA", ())
+    assert F.skills_md() == {} and "jfn-leitura-siafe" not in F.memoria_md()
+    monkeypatch.setattr(F, "SKILLS_NA_MEMORIA", ("jfn-leitura-siafe",))
+    sk = F.skills_md()[".agents/skills/jfn-leitura-siafe/SKILL.md"]
+    assert sk.startswith("---\nname: jfn-leitura-siafe\ndescription: ")
+    for chave in ("Só a OB é pagamento", "Pagamento Complementar", "Retenções", "MESMA NF"):
+        assert chave in sk
+    assert "jfn-leitura-siafe" in F.memoria_md()

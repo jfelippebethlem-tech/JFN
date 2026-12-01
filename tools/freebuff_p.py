@@ -375,11 +375,57 @@ def memoria_md() -> str:
     partes = [f"# Memória de trabalho ({MEMORIA_VERSAO})\n\nVocê trabalha como perito de controle externo. Estas são "
               "lições aprendidas comparando seus pareceres com os de um auditor sênior. Aplique a seção da tarefa que "
               "receber; as demais não se aplicam a ela.\n"]
+    if SKILLS_NA_MEMORIA:
+        partes.append("Skills de conhecimento da casa (ferramenta `skill`; carregue quando a tarefa pedir): "
+                      + "; ".join(f"`{n}` — {SKILLS_CONHECIMENTO[n][0]}" for n in SKILLS_NA_MEMORIA) + "\n")
     for t, lic in LICOES.items():
         sk = (f"\nANTES de responder, carregue a skill `{_skill(t)}` (ferramenta `skill`): casos reais calibrados pelo "
               "auditor sênior para esta tarefa.\n" if t in ANCORAS_NA_MEMORIA else "")
         partes.append(f"## Quando a tarefa for {_GATILHO.get(t, t)}\n{lic.strip()}\n{sk}")
     return "\n".join(partes)
+
+
+# Skills de CONHECIMENTO (valem para todas as tarefas; o freebuff carrega sob demanda). Fonte: a metodologia da casa
+# (docs/CLAUDE-REFERENCIA-COMPLETA.md §2 e «Ciclo Orçamentário») e as armadilhas medidas no SIAFE (memória da casa:
+# ob-pagamento-complementar-e-grafias, duplicidade-competencia, pericia-execucao-negava-ob-do-siafe, instruir-ias-
+# fracas-licoes). Entram na memória só as de SKILLS_NA_MEMORIA, depois da bancada.
+SKILLS_CONHECIMENTO = {"jfn-leitura-siafe": ("Como ler NE, NL, PD e OB do SIAFE-Rio e somar pagamentos sem cair nas "
+                                             "armadilhas que fabricam duplicidade e falso alarme. Carregue sempre que "
+                                             "a tarefa citar empenho, liquidação, OB ou retenções.", """
+# Leitura do SIAFE-Rio — o que a casa já aprendeu (siga à risca)
+
+## Ciclo da despesa (Lei 4.320/64)
+EMPENHO (NE) → LIQUIDAÇÃO (NL, o ateste de entrega) → PROGRAMAÇÃO (PD) → PAGAMENTO (OB).
+- **Só a OB é pagamento.** Empenho é reserva de dotação: pode ser anulado, reforçado ou ser estimativo.
+- **NE de valor ínfimo** (ex.: R$ 1,00) sustentando liquidações grandes quase sempre é NE por estimativa, com
+  reforços, ou captura parcial do espelho. É diligência («conferir reforços no SIAFE»), não indício de fraude.
+- **Saldo de dotação negativo** no espelho da NE é dado orçamentário. Não prova nada sobre a entrega.
+- **DEA** (despesa de exercícios anteriores) e **restos a pagar**: pagar em um ano o serviço do ano anterior é o
+  rito normal. Não é pagamento sem cobertura.
+- Pagamento registrado no SIAFE **não pode ser negado**: avalie a ENTREGA, não a existência da OB.
+
+## Somar OBs sem fabricar duplicidade
+Some as OBs do processo e compare com o liquidado e com o líquido das NFs. Antes de chamar de duplicidade:
+1. **Retenções:** bruto − retenções (INSS, IR, ISS) = líquido. As retenções saem em OBs PRÓPRIAS. OB do líquido
+   mais OBs de retenção = bruto, e isso NÃO é pagar duas vezes.
+2. **«Pagamento Complementar»:** a OB principal paga o código de barras inteiro e lista as complementares no
+   espelho. Somar as duas dá o DOBRO sem ter havido dois pagamentos.
+3. **OB anulada, devolvida ou excluída** não é pagamento. OB reemitida (mesmo credor, UG, valor e processo em até
+   10 dias, a primeira não confirmada) também não conta duas vezes.
+4. **Duplicidade só FECHA com a MESMA NF (ou o mesmo documento de cobrança) em duas OBs/NLs.** Em serviço
+   continuado, «mês pago 2×» costuma ser retroativo de repactuação (CCT), ciclo de renovação diferente do ano civil,
+   pagamento dividido (mesmo RE) ou atraso de um mês pago junto com o seguinte. Valor mensal igual é o esperado.
+Se depois desses 4 filtros a soma ainda dá o dobro, é gatilho forte (e você cita as OBs e a NF).
+
+## Armadilhas de leitura
+- **Data:** a certidão ou o documento se avalia na DATA DO ATO, não hoje. Vencida hoje e válida no ato = regular.
+- **Mesmo CNPJ = mesma empresa**, mesmo com razão social diferente. Filial e matriz (mesma raiz de 8 dígitos) são a
+  mesma pessoa jurídica.
+- **Número do documento e posição na árvore do SEI não provam ordem.** Ordem entre atos só com as DATAS citadas.
+- **Documento que não está nos autos lidos é lacuna**, nunca achado.
+"""),
+}
+SKILLS_NA_MEMORIA: tuple[str, ...] = ()
 
 
 def _skill(tarefa: str) -> str:
@@ -390,13 +436,15 @@ def skills_md() -> dict[str, str]:
     """1/12: o freebuff tem skills nativas (`.agents/skills/<nome>/SKILL.md`, frontmatter YAML, carregadas sob demanda
     pela ferramenta `skill`). Os casos calibrados do banco vão numa skill POR TAREFA — mais casos (16) sem pesar nas
     outras tarefas; o AGENTS.md só manda carregá-la."""
-    out = {}
+    out = {f".agents/skills/{nome}/SKILL.md": f"---\nname: {nome}\ndescription: {json.dumps(desc, ensure_ascii=False)}\n---\n{corpo}"
+           for nome, (desc, corpo) in SKILLS_CONHECIMENTO.items() if nome in SKILLS_NA_MEMORIA}
     for t in ANCORAS_NA_MEMORIA:
         anc = ancoras(t, k=16)
         if anc:
             out[f".agents/skills/{_skill(t)}/SKILL.md"] = (
-                f"---\nname: {_skill(t)}\ndescription: Casos reais calibrados (perito de referência × modelo que "
-                f"errou) para {_GATILHO.get(t, t)}. Carregue antes de dar a nota.\n---\n\n{anc}\n")
+                f"---\nname: {_skill(t)}\ndescription: " + json.dumps(
+                    f"Casos reais calibrados (perito de referência × modelo que errou) para {_GATILHO.get(t, t)}. "
+                    "Carregue antes de dar a nota.", ensure_ascii=False) + f"\n---\n\n{anc}\n")
     return out
 
 
