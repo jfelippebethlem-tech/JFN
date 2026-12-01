@@ -428,3 +428,27 @@ def test_skill_de_leitura_do_siafe_so_entra_aprovada_e_ensina_os_filtros_da_dupl
     for chave in ("Só a OB é pagamento", "Pagamento Complementar", "Retenções", "MESMA NF"):
         assert chave in sk
     assert "jfn-leitura-siafe" in F.memoria_md()
+
+
+def test_agente_ocioso_sem_resposta_reenvia_em_vez_de_esperar_o_prazo(monkeypatch, tmp_path):
+    """1/12 1h, VM-1: o agente terminou com erro de ferramenta e voltou a «Enter a coding task» sem gravar a
+    resposta — a chamada esperava os 20 min do prazo. Ocioso por 2 telas seguidas (depois de 30 s) ⇒ reenvia, uma vez."""
+    _montar(monkeypatch, tmp_path, resposta=None)
+    relogio = {"t": 1_000_000.0}
+    monkeypatch.setattr(F.time, "time", lambda: relogio["t"])
+    monkeypatch.setattr(F.time, "sleep", lambda s: relogio.__setitem__("t", relogio["t"] + s))
+    estado = {"pedidos": 0, "t_envio": 0.0}
+
+    def tmux(*a):
+        if a[0] == "send-keys" and a[3] != "/new":
+            estado["pedidos"] += 1; estado["t_envio"] = relogio["t"]
+            if estado["pedidos"] == 2:
+                (tmp_path / "fila" / "resposta.txt").write_text('{"ok": 1}')
+        if a[0] == "capture-pane":
+            trabalhando = relogio["t"] - estado["t_envio"] < 60
+            return "working...\n▍Add to the current task" if trabalhando else "x-guidance erro\n▍Enter a coding task or / for commands"
+        return ""
+    monkeypatch.setattr(F, "_tmux", tmux)
+    t0 = relogio["t"]
+    rc, txt = F.perguntar("a", timeout=1200)
+    assert rc == 0 and estado["pedidos"] == 2 and relogio["t"] - t0 < 300

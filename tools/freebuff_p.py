@@ -43,6 +43,8 @@ OCUPADA = ("allows one session", "Take over to stop the other session")
 LIBERADA = ("This session was released",)
 # 1/12 0h: o plano grátis encerra a sessão NO MEIO do trabalho; a resposta não vem e o prazo inteiro se perdia
 ENCERRADA = ("Your free session ended",)
+# 1/12 1h: o agente terminou (erro de ferramenta) e voltou ao prompt vazio SEM gravar a resposta
+OCIOSA = ("Enter a coding task",)
 ABERTURAS = ("Tenho uma tarefa nova", "Próximo item para analisar", "Mais uma leitura, por favor", "Agora outro caso",
              "Preciso da sua análise de mais um item", "Segue mais um pedido")
 
@@ -131,7 +133,7 @@ def perguntar(prompt: str, rotulo: str = "", timeout: int = 600, ja_limpo: bool 
         # Enquanto a posição na fila muda, o tempo não conta no prazo — até JFN_FREEBUFF_FILA_MAX (padrão 40 min).
         fila_max = int(os.environ.get("JFN_FREEBUFF_FILA_MAX", "2400"))
         na_fila, pos_antes, t_antes = 0.0, None, t0
-        reenvios = 0
+        reenvios, reenvios_ociosa, ociosas, t_envio = 0, 0, 0, t0
         try:
             while time.time() - t0 - na_fila < timeout:
                 time.sleep(3)
@@ -156,6 +158,7 @@ def perguntar(prompt: str, rotulo: str = "", timeout: int = 600, ja_limpo: bool 
                     time.sleep(20)
                     _tmux("send-keys", "-t", SESSAO_, pedido(n, rotulo, arq), "Enter")
                     t0, na_fila, pos_antes, t_antes, tam, estavel = time.time(), 0.0, None, time.time(), -1, 0
+                    t_envio, ociosas = t0, 0
                     continue
                 if any(a in tela for a in AVISO):
                     e["desligado"] = f"aviso de política às {time.strftime('%H:%M')}"
@@ -164,6 +167,19 @@ def perguntar(prompt: str, rotulo: str = "", timeout: int = 600, ja_limpo: bool 
                     _tmux("kill-session", "-t", SESSAO_)
                     return 3, tela[-600:]
                 r = PASTA_ / "resposta.txt"
+                sem_resp = not (r.exists() and r.stat().st_size > 0)
+                ociosa = sem_resp and any(o in tela for o in OCIOSA) and agora - t_envio > 30
+                ociosas = ociosas + 1 if ociosa else 0
+                if ociosas >= 2:                           # parou sem responder: reenvia o mesmo pedido, uma vez
+                    if reenvios_ociosa >= 1:
+                        return 2, "agente parou sem gravar a resposta (liberada); a próxima chamada tenta de novo"
+                    reenvios_ociosa += 1
+                    _tmux("send-keys", "-t", SESSAO_, "/new", "Enter")
+                    time.sleep(3)
+                    _tmux("send-keys", "-t", SESSAO_, pedido(n, rotulo, arq), "Enter")
+                    t0, na_fila, pos_antes, ociosas = time.time(), 0.0, None, 0
+                    t_antes = t_envio = t0
+                    continue
                 if r.exists() and r.stat().st_size > 0:
                     t = r.stat().st_size
                     estavel = estavel + 3 if t == tam else 0
