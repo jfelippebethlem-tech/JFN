@@ -376,9 +376,28 @@ def memoria_md() -> str:
               "lições aprendidas comparando seus pareceres com os de um auditor sênior. Aplique a seção da tarefa que "
               "receber; as demais não se aplicam a ela.\n"]
     for t, lic in LICOES.items():
-        anc = ancoras(t) if t in ANCORAS_NA_MEMORIA else ""
-        partes.append(f"## Quando a tarefa for {_GATILHO.get(t, t)}\n{lic.strip()}\n" + (f"\n{anc}\n" if anc else ""))
+        sk = (f"\nANTES de responder, carregue a skill `{_skill(t)}` (ferramenta `skill`): casos reais calibrados pelo "
+              "auditor sênior para esta tarefa.\n" if t in ANCORAS_NA_MEMORIA else "")
+        partes.append(f"## Quando a tarefa for {_GATILHO.get(t, t)}\n{lic.strip()}\n{sk}")
     return "\n".join(partes)
+
+
+def _skill(tarefa: str) -> str:
+    return "jfn-" + tarefa.replace("_", "-")
+
+
+def skills_md() -> dict[str, str]:
+    """1/12: o freebuff tem skills nativas (`.agents/skills/<nome>/SKILL.md`, frontmatter YAML, carregadas sob demanda
+    pela ferramenta `skill`). Os casos calibrados do banco vão numa skill POR TAREFA — mais casos (16) sem pesar nas
+    outras tarefas; o AGENTS.md só manda carregá-la."""
+    out = {}
+    for t in ANCORAS_NA_MEMORIA:
+        anc = ancoras(t, k=16)
+        if anc:
+            out[f".agents/skills/{_skill(t)}/SKILL.md"] = (
+                f"---\nname: {_skill(t)}\ndescription: Casos reais calibrados (perito de referência × modelo que "
+                f"errou) para {_GATILHO.get(t, t)}. Carregue antes de dar a nota.\n---\n\n{anc}\n")
+    return out
 
 
 def memoria_instalada() -> str:
@@ -390,10 +409,15 @@ def memoria_instalada() -> str:
 
 def instalar_memoria(nos: tuple[str, ...] = ("local", "vm3", "vm2"), conta: str = "1", rodar=subprocess.run,
                      remover: bool = False) -> dict:
-    """Grava (ou tira, `remover`) o AGENTS.md na pasta da conta em cada nó. Devolve {nó: ok}."""
+    """Grava (ou tira, `remover`) o AGENTS.md e as skills `jfn-*` na pasta da conta em cada nó. Devolve {nó: ok}.
+    Os arquivos vão como JSON {caminho: conteúdo} pelo stdin (um só ssh por nó); gravar troca as skills jfn-* todas."""
     pasta = f"~/freebuff-teste/fila-{re.sub(r'[^\w-]', '_', conta)[:20]}" if conta else "~/freebuff-teste/fila"
-    cmd = f"rm -f {pasta}/AGENTS.md" if remover else f"mkdir -p {pasta} && cat > {pasta}/AGENTS.md"
-    md = "" if remover else memoria_md()
+    limpar = f"rm -rf {pasta}/AGENTS.md {pasta}/.agents/skills/jfn-*"
+    cmd = limpar if remover else (
+        f"{limpar}; mkdir -p {pasta} && cd {pasta} && python3 -c \"import json, os, sys\n"
+        "for c, t in json.load(sys.stdin).items():\n"
+        "    os.makedirs(os.path.dirname(c) or '.', exist_ok=True); open(c, 'w', encoding='utf-8').write(t)\"")
+    md = "" if remover else json.dumps({"AGENTS.md": memoria_md(), **skills_md()}, ensure_ascii=False)
     ok = {no: rodar(["bash", "-c", cmd] if no == "local" else ["ssh", "-o", "BatchMode=yes", no, cmd], input=md,
                     capture_output=True, text=True, timeout=60).returncode == 0 for no in nos}   # local = VM-1 (1/12)
     if all(ok.values()):

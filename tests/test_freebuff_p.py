@@ -233,7 +233,8 @@ def test_memoria_vai_para_o_agents_md_e_a_sombra_grava_a_versao(monkeypatch, tmp
     ok = F.instalar_memoria(("vm3", "vm2"), rodar=lambda a, **k: enviados.append((a[-1], k["input"])) or
                             SimpleNamespace(returncode=0))
     assert ok == {"vm3": True, "vm2": True} and F.memoria_instalada() == F.MEMORIA_VERSAO
-    assert "fila-1/AGENTS.md" in enviados[0][0] and "GATILHOS FORTES" in enviados[0][1]
+    arquivos = json.loads(enviados[0][1])
+    assert "fila-1" in enviados[0][0] and "GATILHOS FORTES" in arquivos["AGENTS.md"]
     falhou = F.instalar_memoria(("vm3",), remover=True, rodar=lambda a, **k: SimpleNamespace(returncode=1))
     assert falhou == {"vm3": False} and F.memoria_instalada() == F.MEMORIA_VERSAO   # falha não muda o estado
 
@@ -356,10 +357,11 @@ def test_ancoras_vem_do_banco_do_comotor_nas_duas_direcoes(monkeypatch):
 def test_memoria_leva_ancoras_so_da_tarefa_aprovada_e_renovar_nao_instala_versao_nova(monkeypatch, tmp_path):
     monkeypatch.setattr(F, "ancoras", lambda t, **k: f"CASOS CALIBRADOS de {t}")
     monkeypatch.setattr(F, "ANCORAS_NA_MEMORIA", ())
-    assert "CASOS CALIBRADOS" not in F.memoria_md()
+    assert "jfn-pericia-execucao" not in F.memoria_md() and F.skills_md() == {}
     monkeypatch.setattr(F, "ANCORAS_NA_MEMORIA", ("pericia_execucao",))
-    md = F.memoria_md()
-    assert "CASOS CALIBRADOS de pericia_execucao" in md and "CASOS CALIBRADOS de conferencia_e12" not in md
+    sk = "\n".join(F.skills_md().values())
+    assert "CASOS CALIBRADOS de pericia_execucao" in sk and "CASOS CALIBRADOS de conferencia_e12" not in sk
+    assert "jfn-pericia-execucao" in F.memoria_md()
     monkeypatch.setattr(F, "MEMORIA_ESTADO", tmp_path / "mem.json")
     (tmp_path / "mem.json").write_text('{"versao": "fb-velha"}')
     chamou = []
@@ -394,3 +396,23 @@ def test_sessao_gratis_encerrada_de_novo_desiste(monkeypatch, tmp_path):
     _montar(monkeypatch, tmp_path, tela="Your free session ended, so the agent stopped here.", resposta=None)
     rc, txt = F.perguntar("a", timeout=600)
     assert rc == 2 and "liberada" in txt
+
+
+def test_casos_calibrados_vao_numa_skill_do_freebuff_por_tarefa(monkeypatch, tmp_path):
+    """1/12: o freebuff tem skills nativas (`.agents/skills/<nome>/SKILL.md`, frontmatter YAML, ferramenta `skill`).
+    O AGENTS.md fica com a lição curta e manda carregar a skill; a skill leva os casos calibrados do banco."""
+    from types import SimpleNamespace
+    monkeypatch.setattr(F, "MEMORIA_ESTADO", tmp_path / "mem.json")
+    monkeypatch.setattr(F, "ancoras", lambda t, k=8, **kw: f"CASOS CALIBRADOS de {t} (k={k})")
+    monkeypatch.setattr(F, "ANCORAS_NA_MEMORIA", ("pericia_execucao",))
+    enviados = []
+    F.instalar_memoria(("local",), rodar=lambda a, **k: enviados.append(k["input"]) or SimpleNamespace(returncode=0))
+    arq = json.loads(enviados[0])
+    sk = arq[".agents/skills/jfn-pericia-execucao/SKILL.md"]
+    assert sk.startswith("---\nname: jfn-pericia-execucao\ndescription: ") and "CASOS CALIBRADOS de pericia_execucao" in sk
+    assert "k=16" in sk                                                   # a skill comporta mais casos
+    assert "jfn-pericia-execucao" in arq["AGENTS.md"] and "CASOS CALIBRADOS" not in arq["AGENTS.md"]
+    assert not any("conferencia" in k for k in arq if k.startswith(".agents"))   # tarefa sem âncoras aprovadas: sem skill
+    enviados.clear()
+    F.instalar_memoria(("local",), remover=True, rodar=lambda a, **k: enviados.append(a) or SimpleNamespace(returncode=0))
+    assert "jfn-" in enviados[0][-1] and "AGENTS.md" in enviados[0][-1]   # tirar apaga AGENTS.md e as skills jfn-*
