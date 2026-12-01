@@ -41,6 +41,8 @@ FILA = re.compile(r"Still in the queue: #(\d+)")
 OCUPADA = ("allows one session", "Take over to stop the other session")
 # 30/11 07h25: a sessão tmux da véspera ficou «released» (ociosa) — sem isto a chamada esperava até o prazo.
 LIBERADA = ("This session was released",)
+# 1/12 0h: o plano grátis encerra a sessão NO MEIO do trabalho; a resposta não vem e o prazo inteiro se perdia
+ENCERRADA = ("Your free session ended",)
 ABERTURAS = ("Tenho uma tarefa nova", "Próximo item para analisar", "Mais uma leitura, por favor", "Agora outro caso",
              "Preciso da sua análise de mais um item", "Segue mais um pedido")
 
@@ -129,6 +131,7 @@ def perguntar(prompt: str, rotulo: str = "", timeout: int = 600, ja_limpo: bool 
         # Enquanto a posição na fila muda, o tempo não conta no prazo — até JFN_FREEBUFF_FILA_MAX (padrão 40 min).
         fila_max = int(os.environ.get("JFN_FREEBUFF_FILA_MAX", "2400"))
         na_fila, pos_antes, t_antes = 0.0, None, t0
+        reenvios = 0
         try:
             while time.time() - t0 - na_fila < timeout:
                 time.sleep(3)
@@ -143,6 +146,17 @@ def perguntar(prompt: str, rotulo: str = "", timeout: int = 600, ja_limpo: bool 
                 if any(a in tela for a in LIBERADA):
                     _tmux("kill-session", "-t", SESSAO_)
                     return 2, "sessão liberada pelo servidor (ociosa); a próxima chamada abre uma nova"
+                if any(a in tela for a in ENCERRADA):
+                    _tmux("kill-session", "-t", SESSAO_)
+                    if reenvios >= 1:
+                        return 2, "sessão grátis encerrada de novo no meio (liberada); a próxima chamada abre outra"
+                    reenvios += 1                          # abre outra sessão e reenvia o MESMO pedido, uma vez
+                    _tmux("new-session", "-d", "-s", SESSAO_, "-x", "200", "-y", "50",
+                          f"cd {PASTA_} && {f'HOME={home} ' if home else ''}node {LANCADOR}")
+                    time.sleep(20)
+                    _tmux("send-keys", "-t", SESSAO_, pedido(n, rotulo, arq), "Enter")
+                    t0, na_fila, pos_antes, t_antes, tam, estavel = time.time(), 0.0, None, time.time(), -1, 0
+                    continue
                 if any(a in tela for a in AVISO):
                     e["desligado"] = f"aviso de política às {time.strftime('%H:%M')}"
                     e["tela_aviso"] = tela[-4000:]          # 30/11: a do aviso da VM-2 se perdeu — real ou falso?

@@ -365,3 +365,32 @@ def test_memoria_leva_ancoras_so_da_tarefa_aprovada_e_renovar_nao_instala_versao
     chamou = []
     monkeypatch.setattr(F, "instalar_memoria", lambda **k: chamou.append(1) or {})
     assert F.main(["--memoria", "renovar"]) == 0 and not chamou          # instalada ≠ código: não instala nada
+
+
+def test_sessao_gratis_encerrada_no_meio_reabre_e_reenvia_uma_vez(monkeypatch, tmp_path):
+    """1/12 0h: «Your free session ended, so the agent stopped here. Send a message to start a new session and
+    continue.» — não era reconhecida: esperava o prazo inteiro (20 min) e devolvia rc=2."""
+    _montar(monkeypatch, tmp_path, resposta=None)
+    estado = {"pedidos": 0, "mortes": 0}
+    fim = "Error\nYour free session ended, so the agent stopped here. Send a message to start a new session"
+
+    def tmux(*a):
+        if a[0] == "kill-session":
+            estado["mortes"] += 1
+        if a[0] == "send-keys" and a[3] != "/new":
+            estado["pedidos"] += 1
+            if estado["pedidos"] == 2:                 # o reenvio responde
+                (tmp_path / "fila" / "resposta.txt").write_text('{"ok": 1}')
+        if a[0] == "capture-pane":
+            return fim if estado["pedidos"] == 1 else "working..."
+        return ""
+    monkeypatch.setattr(F, "_tmux", tmux)
+    monkeypatch.setattr(F, "_viva", lambda *a: estado["mortes"] == 0)
+    rc, txt = F.perguntar("a", timeout=600)
+    assert rc == 0 and txt == '{"ok": 1}' and estado["pedidos"] == 2 and estado["mortes"] == 1
+
+
+def test_sessao_gratis_encerrada_de_novo_desiste(monkeypatch, tmp_path):
+    _montar(monkeypatch, tmp_path, tela="Your free session ended, so the agent stopped here.", resposta=None)
+    rc, txt = F.perguntar("a", timeout=600)
+    assert rc == 2 and "liberada" in txt
