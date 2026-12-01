@@ -292,6 +292,20 @@ Pagamento integral de R$ 25,7 mi (carnaval: câmeras, drones, bombeiros, equipe)
 câmeras e sem medição → 7. Soma das 3 OBs = 2 × líquido da NF + saldo de outro evento → 7. OBs somando exatamente o DOBRO do liquidado, ainda que possa ser outra competência → 7.
 Mesma NF usada em duas liquidações → 7. Valor mensal integral para 8 dias de serviço → 7. Pagamento integral antes do
 evento → 7–8. 480 projetos «concluídos» em 22 dias → 7.
+""",
+"conferencia_e12": """
+COMO LER O ITEM (aprendido comparando seus vereditos com os do auditor sênior — siga à risca):
+1. O que você confere é o ESTADO do item (`estado`: INDICIO, INCERTO…; no laudo, `grau_global`/`estado_global`). O
+   campo `inferencia` é a DESCRIÇÃO GERAL DA REGRA — o mesmo texto vale para todos os disparos dela, inclusive os que
+   terminam em INCERTO. Ele NÃO afirma que ESTE caso é indício. Nunca rebaixe nem divirja por causa da `inferencia`.
+2. Item já INCERTO (contexto) cujos fatos mostram exatamente o que a regra manda tratar como INCERTO → «confirma».
+   Ex.: sede real suspeita + foto `casa_residencial`/`predio_residencial`, item INCERTO e a observação dizendo «só
+   fecha com sinal RESIDENCIAL — fica como contexto» → confirma (o detector já rebaixou; não há o que rebaixar).
+3. «rebaixa» só quando o item afirma MAIS do que os fatos sustentam (INDICIO que deveria ser INCERTO/contexto).
+   «diverge» só quando os fatos CONTRADIZEM o item ou uma hipótese inocente explica melhor com base nos fatos.
+   Falta de dado não é divergência: se o item é INCERTO justamente porque falta dado, ele se sustenta → confirma.
+4. Releia o `estado` antes de responder: a justificativa tem de citar o estado do item e dizer por que ele se
+   sustenta ou não. Se você escreveu «o item já se declara INCERTO», o veredito é «confirma».
 """}
 
 
@@ -304,7 +318,9 @@ MEMORIA_VERSAO = "fb-4"   # fb-1 (30/11): reduziu alarme mas rebaixou 3/6 graves
 # fb-3 (30/11): rebaixou 3/6 graves — «atesto genérico não é gatilho» tirou pagamento DESPROPORCIONAL; não somava OBs
 MEMORIA_ESTADO = Path(__file__).resolve().parents[1] / "data" / "freebuff_memoria.json"
 _GATILHO = {"pericia_execucao": "avaliar se a EXECUÇÃO de um contrato foi comprovada (resposta JSON com "
-                                "`nota_risco_execucao`)"}
+                                "`nota_risco_execucao`)",
+            "conferencia_e12": "conferir UM item como conferente independente (E12), com veredito "
+                               "confirma/rebaixa/diverge"}
 
 
 def memoria_md() -> str:
