@@ -293,3 +293,43 @@ def test_intervalo_sorteado_entre_minimo_e_maximo(monkeypatch, tmp_path):
     F.perguntar("a"); F.perguntar("b")
     assert sorteios and all(s == (60, 600) for s in sorteios)
     assert any(295 <= e <= 300 for e in esperas)          # a 2ª chamada esperou o sorteado, não o mínimo
+
+
+def test_tempo_na_fila_do_servidor_nao_conta_no_prazo(monkeypatch, tmp_path):
+    """1/12 madrugada: 7 de 8 casos da bancada fb-4 voltaram rc=2 — «Still in the queue: #135 (about 250s)» comia o
+    prazo de 600 s antes de o modelo começar. A espera na fila (posição mudando) não conta; só o trabalho conta."""
+    _montar(monkeypatch, tmp_path, resposta=None)
+    relogio = {"t": 1_000_000.0, "telas": 0}
+    monkeypatch.setattr(F.time, "time", lambda: relogio["t"])
+    monkeypatch.setattr(F.time, "sleep", lambda s: relogio.__setitem__("t", relogio["t"] + s))
+    fila = "".join(f"Still in the queue: #{p} (about {p * 2}s)… " for p in range(400, 99, -1))
+
+    def tmux(*a):
+        if a[0] != "capture-pane":
+            return ""
+        relogio["telas"] += 1
+        k = relogio["telas"]
+        if k <= 300:                                   # ~900 s na fila, posição andando a cada tela
+            return fila[: fila.index(f"#{400 - k} ") + 10]
+        if k == 340:                                   # ~120 s depois de sair da fila, a resposta chega
+            (tmp_path / "fila" / "resposta.txt").write_text('{"ok": 1}')
+        return fila + "\n working... "
+    monkeypatch.setattr(F, "_tmux", tmux)
+    rc, txt = F.perguntar("a", timeout=600)
+    assert rc == 0 and txt == '{"ok": 1}'
+
+
+def test_fila_parada_nao_segura_para_sempre(monkeypatch, tmp_path):
+    _montar(monkeypatch, tmp_path, resposta=None)
+    relogio = {"t": 1_000_000.0, "k": 0}
+    monkeypatch.setattr(F.time, "time", lambda: relogio["t"])
+    monkeypatch.setattr(F.time, "sleep", lambda s: relogio.__setitem__("t", relogio["t"] + s))
+
+    def tmux(*a):
+        relogio["k"] += 1
+        return f"Still in the queue: #{relogio['k']} " if a[0] == "capture-pane" else ""   # fila infinita
+    monkeypatch.setattr(F, "_tmux", tmux)
+    monkeypatch.setenv("JFN_FREEBUFF_FILA_MAX", "1800")
+    t0 = relogio["t"]
+    rc, _ = F.perguntar("a", timeout=600)
+    assert rc == 2 and relogio["t"] - t0 <= 600 + 1800 + 60

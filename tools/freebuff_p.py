@@ -35,6 +35,7 @@ PASTA = Path.home() / "freebuff-teste" / "fila"
 ESTADO = Path.home() / ".local" / "state" / "jfn-freebuff"
 SESSAO = "jfn-freebuff"                        # a mesma da bancada: nunca duas sessões ao mesmo tempo
 AVISO = ("usage policy", "strike", "Scripted or automated")
+FILA = re.compile(r"Still in the queue: #(\d+)")
 # 30/11 07h09: «Limited access without a subscription allows one session across CLI and Desktop. Take over…» — a conta
 # grátis tem UMA sessão por vez. Nunca tomar a vez (derrubaria outro trabalhador nosso): devolve ocupado.
 OCUPADA = ("allows one session", "Take over to stop the other session")
@@ -124,10 +125,18 @@ def perguntar(prompt: str, rotulo: str = "", timeout: int = 600, ja_limpo: bool 
         e["chamadas"], e["ultima"] = n + 1, time.time()
         _gravar(e, ESTADO_)
         t0, tam, estavel = time.time(), -1, 0
+        # 1/12: a fila do servidor («Still in the queue: #135 (about 250s)») comia o prazo antes de o modelo começar.
+        # Enquanto a posição na fila muda, o tempo não conta no prazo — até JFN_FREEBUFF_FILA_MAX (padrão 40 min).
+        fila_max = int(os.environ.get("JFN_FREEBUFF_FILA_MAX", "2400"))
+        na_fila, pos_antes, t_antes = 0.0, None, t0
         try:
-            while time.time() - t0 < timeout:
+            while time.time() - t0 - na_fila < timeout:
                 time.sleep(3)
                 tela = _tmux("capture-pane", "-t", SESSAO_, "-p")
+                agora, pos = time.time(), FILA.findall(tela)[-1:] or None
+                if pos and pos != pos_antes and na_fila < fila_max:
+                    na_fila += agora - t_antes
+                pos_antes, t_antes = pos, agora
                 if any(a in tela for a in OCUPADA):
                     _tmux("kill-session", "-t", SESSAO_)
                     return 4, "conta em uso por outra sessão (freebuff grátis: 1 sessão por conta)"
@@ -192,6 +201,11 @@ def sem_credenciais(texto: str) -> str:
     return texto
 
 
+def _folga_remota() -> int:
+    """Além do prazo do modelo: a fila do servidor (até FILA_MAX), o intervalo sorteado e a espera pela trava da conta."""
+    return int(os.environ.get("JFN_FREEBUFF_FILA_MAX", "2400")) + int(os.environ.get("JFN_FREEBUFF_INTERVALO_MAX", "0") or 0) + 1200
+
+
 def perguntar_remoto(no: str, prompt: str, rotulo: str = "", timeout: int = 600, rodar=subprocess.run,
                      conta: str = "") -> tuple[int, str]:
     """O mesmo `perguntar`, rodando em `no`. Credenciais tiradas já aqui, antes de sair da VM-1.
@@ -201,12 +215,12 @@ def perguntar_remoto(no: str, prompt: str, rotulo: str = "", timeout: int = 600,
     import tempfile
     if no != "it-campo":
         try:
-            amb = " ".join(f"{k}={int(os.environ[k])}" for k in ("JFN_FREEBUFF_INTERVALO", "JFN_FREEBUFF_INTERVALO_MAX", "JFN_FREEBUFF_TETO_DIA")
+            amb = " ".join(f"{k}={int(os.environ[k])}" for k in ("JFN_FREEBUFF_INTERVALO", "JFN_FREEBUFF_INTERVALO_MAX", "JFN_FREEBUFF_TETO_DIA", "JFN_FREEBUFF_FILA_MAX")
                            if os.environ.get(k, "").isdigit())        # o ambiente não atravessa o ssh
             r = rodar(["ssh", "-o", "BatchMode=yes", no, f"{amb} python3 ~/freebuff-teste/freebuff_p.py --ja-limpo "
                        f"--rotulo '{re.sub(r'[^\w./-]', '_', rotulo)[:80]}' --timeout {timeout}"
                        + (f" --conta {re.sub(r'[^\w-]', '_', conta)[:20]}" if conta else "")],
-                      input=sem_credenciais(prompt), capture_output=True, text=True, errors="replace", timeout=timeout + 600)
+                      input=sem_credenciais(prompt), capture_output=True, text=True, errors="replace", timeout=timeout + _folga_remota())
         except subprocess.TimeoutExpired:
             return 2, f"{no} não respondeu no prazo"
         return (r.returncode if r.returncode in (0, 2, 3, 4) else 2), (r.stdout if r.returncode == 0 else r.stderr)
@@ -222,7 +236,7 @@ def perguntar_remoto(no: str, prompt: str, rotulo: str = "", timeout: int = 600,
                f'--timeout {timeout}{" --conta " + re.sub(r"[^\w-]", "_", conta)[:20] if conta else ""} < {win}/fbq_{tag}.txt > {win}/fbr_{tag}.txt 2>&1; echo RC=$?; rm -f {win}/fbq_{tag}.txt"')
         try:
             out = rodar(["ssh", "-o", "BatchMode=yes", no, cmd], capture_output=True, text=True, errors="replace",
-                        timeout=timeout + 600).stdout
+                        timeout=timeout + _folga_remota()).stdout
         except subprocess.TimeoutExpired:
             return 2, f"{no} não respondeu no prazo"
         rodar(["scp", "-q", "-o", "BatchMode=yes", f"{no}:fbr_{tag}.txt", str(r)], timeout=120)
