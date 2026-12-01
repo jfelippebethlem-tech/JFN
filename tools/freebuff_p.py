@@ -549,7 +549,7 @@ def sombra(n: int, tarefa: str = "", pensar_fn=None) -> list[dict]:
             continue
         entrada = zlib.decompress(blob).decode("utf-8", "replace")
         t0 = time.time()
-        p = pensar_fn(tarefa_i, entrada, sistema=sistema or "", timeout=600)
+        p = pensar_fn(tarefa_i, entrada, sistema=sistema or "", timeout=1200)   # 1/12: com a lição ele raciocina 10–15 min; 600 s cortava
         seg = time.time() - t0
         sb.execute("INSERT INTO chamada VALUES (datetime('now','localtime'),?,?,?,?)", (no, 0 if p else 1, seg, item))
         if p is None:
