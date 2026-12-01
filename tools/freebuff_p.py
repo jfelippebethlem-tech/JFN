@@ -316,6 +316,9 @@ COMO LER O ITEM (aprendido comparando seus vereditos com os do auditor sênior �
 MEMORIA_VERSAO = "fb-4"   # fb-1 (30/11): reduziu alarme mas rebaixou 3/6 graves — gatilho cedia à hipótese inocente
 # fb-2 (30/11): 0/5 graves perdidos, mas alarme 5/7 — os gatilhos «atesto genérico» e «NE de R$ 1,00» eram largos
 # fb-3 (30/11): rebaixou 3/6 graves — «atesto genérico não é gatilho» tirou pagamento DESPROPORCIONAL; não somava OBs
+# Tarefas cuja memória leva os CASOS CALIBRADOS do banco do co-motor (renovados todo dia por `--memoria renovar`).
+# Entra uma tarefa só depois da bancada com × sem âncoras (integral: exemplos não ajudaram a cascata — A/B 16/11).
+ANCORAS_NA_MEMORIA: tuple[str, ...] = ()
 MEMORIA_ESTADO = Path(__file__).resolve().parents[1] / "data" / "freebuff_memoria.json"
 _GATILHO = {"pericia_execucao": "avaliar se a EXECUÇÃO de um contrato foi comprovada (resposta JSON com "
                                 "`nota_risco_execucao`)",
@@ -323,12 +326,44 @@ _GATILHO = {"pericia_execucao": "avaliar se a EXECUÇÃO de um contrato foi comp
                                "confirma/rebaixa/diverge"}
 
 
+_NIVEL = {0: "sem sinal (0–3)", 1: "atenção (4–6)", 2: "grave (7–10)"}
+
+
+def ancoras(tarefa: str, k: int = 8, con=None, semente: str | None = None) -> str:
+    """Casos REAIS do banco do co-motor (`cruzamento.exemplo`: perito de referência × modelo que divergiu), metade
+    onde o outro modelo EXAGEROU, metade onde SUBESTIMOU. Sorteio fixo por dia (`semente`); não mexe no rodízio
+    (`usos`) do co-motor. Dono 1/12: «já temos muita calibração nos nossos bancos — use no freebuff também»."""
+    proprio = con is None
+    if proprio:
+        from compliance_agent.llm import cruzamento
+        con = cruzamento.conectar()
+    try:
+        rows = con.execute("SELECT id, entrada, referencia, nivel_claude, nivel_outro FROM exemplo WHERE tarefa=? "
+                           "AND nivel_claude IS NOT NULL AND nivel_outro IS NOT NULL AND nivel_claude <> nivel_outro",
+                           (tarefa,)).fetchall()
+    finally:
+        if proprio:
+            con.close()
+    rnd = random.Random(f"{tarefa}:{semente or time.strftime('%Y-%m-%d')}")
+    exag = [r for r in rows if r[4] > r[3]]
+    sub = [r for r in rows if r[4] < r[3]]
+    escolha = rnd.sample(exag, min(len(exag), k - min(len(sub), k // 2))) + rnd.sample(sub, min(len(sub), k // 2))
+    if not escolha:
+        return ""
+    linhas = [f"- [{'outro modelo exagerou' if r[4] > r[3] else 'outro modelo subestimou'}: deu "
+              f"{_NIVEL.get(r[4], r[4])}] {' '.join(str(r[1]).split())[:480]} → perito: {str(r[2])[:80]}"
+              for r in sorted(escolha, key=lambda r: r[0])]
+    return ("CASOS CALIBRADOS (perito de referência × outro modelo que errou — aplique o CRITÉRIO do perito; os casos "
+            "não são fonte de fatos do processo que você julga):\n" + "\n".join(linhas))
+
+
 def memoria_md() -> str:
     partes = [f"# Memória de trabalho ({MEMORIA_VERSAO})\n\nVocê trabalha como perito de controle externo. Estas são "
               "lições aprendidas comparando seus pareceres com os de um auditor sênior. Aplique a seção da tarefa que "
               "receber; as demais não se aplicam a ela.\n"]
     for t, lic in LICOES.items():
-        partes.append(f"## Quando a tarefa for {_GATILHO.get(t, t)}\n{lic.strip()}\n")
+        anc = ancoras(t) if t in ANCORAS_NA_MEMORIA else ""
+        partes.append(f"## Quando a tarefa for {_GATILHO.get(t, t)}\n{lic.strip()}\n" + (f"\n{anc}\n" if anc else ""))
     return "\n".join(partes)
 
 
@@ -339,23 +374,26 @@ def memoria_instalada() -> str:
         return ""
 
 
-def instalar_memoria(nos: tuple[str, ...] = ("vm3", "vm2"), conta: str = "1", rodar=subprocess.run,
+def instalar_memoria(nos: tuple[str, ...] = ("local", "vm3", "vm2"), conta: str = "1", rodar=subprocess.run,
                      remover: bool = False) -> dict:
     """Grava (ou tira, `remover`) o AGENTS.md na pasta da conta em cada nó. Devolve {nó: ok}."""
     pasta = f"~/freebuff-teste/fila-{re.sub(r'[^\w-]', '_', conta)[:20]}" if conta else "~/freebuff-teste/fila"
     cmd = f"rm -f {pasta}/AGENTS.md" if remover else f"mkdir -p {pasta} && cat > {pasta}/AGENTS.md"
-    ok = {no: rodar(["ssh", "-o", "BatchMode=yes", no, cmd], input="" if remover else memoria_md(),
-                    capture_output=True, text=True, timeout=60).returncode == 0 for no in nos}
+    md = "" if remover else memoria_md()
+    ok = {no: rodar(["bash", "-c", cmd] if no == "local" else ["ssh", "-o", "BatchMode=yes", no, cmd], input=md,
+                    capture_output=True, text=True, timeout=60).returncode == 0 for no in nos}   # local = VM-1 (1/12)
     if all(ok.values()):
         MEMORIA_ESTADO.write_text(json.dumps({"versao": "" if remover else MEMORIA_VERSAO, "nos": list(nos),
                                               "em": time.strftime("%Y-%m-%d %H:%M")}))
     return ok
 
 
-def com_licao(tarefa: str, prompt: str) -> str:
-    """O prompt com a lição da tarefa (antes do pedido final). Sem lição para a tarefa: o prompt inalterado."""
+def com_licao(tarefa: str, prompt: str, com_ancoras: bool = False) -> str:
+    """O prompt com a lição da tarefa (antes do pedido final). Sem lição para a tarefa: o prompt inalterado.
+    `com_ancoras`: + casos calibrados do banco do co-motor (braço B da bancada)."""
     lic = LICOES.get(tarefa)
-    return f"{prompt}\n{lic}" if lic else prompt
+    anc = ancoras(tarefa) if com_ancoras else ""
+    return "\n".join(x for x in (prompt, lic, anc) if x) if (lic or anc) else prompt
 
 
 def pensar(tarefa: str, entrada: str, *, sistema: str = "", timeout: float = 600, **_kw):
@@ -614,9 +652,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sombra", type=int, metavar="N", help="responde até N pendentes SEM aplicar (semana de teste)")
     ap.add_argument("--ate", default="", help="com --sombra: não roda depois desta data (AAAA-MM-DD)")
     ap.add_argument("--relatorio", action="store_true", help="produção por dia e concordância com cascata e Opus")
-    ap.add_argument("--memoria", choices=("instalar", "tirar", "ver"),
+    ap.add_argument("--memoria", choices=("instalar", "tirar", "ver", "renovar"),
                     help="AGENTS.md das lições nas pastas do freebuff (VM-3 e VM-2) — só depois da bancada com × sem")
     a = ap.parse_args(argv)
+    if a.memoria == "renovar":       # cron diário: a versão INSTALADA, com casos novos do banco (nunca instala versão nova)
+        if memoria_instalada() != MEMORIA_VERSAO:
+            print(json.dumps({"renovado": False, "motivo": f"instalada {memoria_instalada()!r} ≠ código {MEMORIA_VERSAO!r}"}))
+            return 0
+        print(json.dumps({"renovado": instalar_memoria()}))
+        return 0
     if a.memoria:
         print(memoria_md() if a.memoria == "ver" else json.dumps(instalar_memoria(remover=a.memoria == "tirar")))
         return 0

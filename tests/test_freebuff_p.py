@@ -333,3 +333,35 @@ def test_fila_parada_nao_segura_para_sempre(monkeypatch, tmp_path):
     t0 = relogio["t"]
     rc, _ = F.perguntar("a", timeout=600)
     assert rc == 2 and relogio["t"] - t0 <= 600 + 1800 + 60
+
+
+def test_ancoras_vem_do_banco_do_comotor_nas_duas_direcoes(monkeypatch):
+    """Dono 1/12: «já temos muita calibração nos nossos bancos… isso já devia fazer parte da automelhoria» — a memória
+    do freebuff puxa casos do `cruzamento.exemplo` (perito × modelo que divergiu), dos dois lados do erro."""
+    import sqlite3
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE exemplo (id INTEGER PRIMARY KEY, tarefa TEXT, item TEXT, entrada TEXT, referencia TEXT, "
+                "nivel_claude INTEGER, modelo_divergente TEXT, nivel_outro INTEGER, usos INTEGER, em TEXT)")
+    for i, (nc, no) in enumerate([(1, 2)] * 6 + [(0, 2)] * 3 + [(1, 0)] * 3):
+        con.execute("INSERT INTO exemplo (tarefa, entrada, referencia, nivel_claude, nivel_outro, usos) VALUES "
+                    "('pericia_execucao', ?, ?, ?, ?, 0)", (f"caso {i} " + "x" * 900, f"veredito=parcial/nota {nc * 3}", nc, no))
+    txt = F.ancoras("pericia_execucao", k=6, con=con, semente="2026-12-01")
+    assert txt.count("→ perito:") == 6
+    assert "exagerou" in txt and "subestimou" in txt                     # as duas direções do erro
+    assert all(len(l) < 700 for l in txt.splitlines())                    # caso curto (o resumo, não o processo)
+    assert F.ancoras("pericia_execucao", k=6, con=con, semente="2026-12-01") == txt   # mesmo dia, mesmo bloco
+    assert con.execute("SELECT sum(usos) FROM exemplo").fetchone()[0] == 0          # não mexe no rodízio do co-motor
+
+
+def test_memoria_leva_ancoras_so_da_tarefa_aprovada_e_renovar_nao_instala_versao_nova(monkeypatch, tmp_path):
+    monkeypatch.setattr(F, "ancoras", lambda t, **k: f"CASOS CALIBRADOS de {t}")
+    monkeypatch.setattr(F, "ANCORAS_NA_MEMORIA", ())
+    assert "CASOS CALIBRADOS" not in F.memoria_md()
+    monkeypatch.setattr(F, "ANCORAS_NA_MEMORIA", ("pericia_execucao",))
+    md = F.memoria_md()
+    assert "CASOS CALIBRADOS de pericia_execucao" in md and "CASOS CALIBRADOS de conferencia_e12" not in md
+    monkeypatch.setattr(F, "MEMORIA_ESTADO", tmp_path / "mem.json")
+    (tmp_path / "mem.json").write_text('{"versao": "fb-velha"}')
+    chamou = []
+    monkeypatch.setattr(F, "instalar_memoria", lambda **k: chamou.append(1) or {})
+    assert F.main(["--memoria", "renovar"]) == 0 and not chamou          # instalada ≠ código: não instala nada
