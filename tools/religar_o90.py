@@ -1199,7 +1199,9 @@ def executar(passos: list[Passo], g, espera_max_s: float, rodar=subprocess.run, 
                 return {"ok": False, "falhou_cmd": c[:200], "rc": rc, "faixa_voltou_rc": volta}
         return None
 
-    if etapa == 2 and (porta := porta_llm(con, g)):
+    # a porta é do LLM: só vale se algum estágio desta passada tem `ritmo` (1/12: E15 sozinho parava nela)
+    if (etapa == 2 and any(g.estagios[e].ritmo for e in estagios if e in g.estagios)
+            and (porta := porta_llm(con, g))):
         log(f"[etapa 2] porta da assinatura FECHADA — nada liberado: {porta}")
         avisar(f"JFN {titulo}: PAROU antes do E8 — {porta[:200]}. Repetir com --so-estagios quando abrir", rodar, log)
         return 1

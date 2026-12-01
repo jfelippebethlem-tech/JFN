@@ -464,6 +464,20 @@ def test_etapa_2_nao_libera_llm_com_a_porta_do_ritmo_fechada(monkeypatch):
     assert chamou == []
 
 
+def test_etapa_2_so_com_estagio_sem_llm_ignora_a_porta(monkeypatch):
+    """1/12/2026: religar só o E15 (materializar, sem LLM) parou na porta da assinatura (33% da semana). A porta é do
+    E8/LLM: com nenhum estágio de `ritmo` entre os passos ela não vale."""
+    chamou = []
+    monkeypatch.setattr(R, "avisar", lambda *a, **k: True)
+    monkeypatch.setattr(R, "porta_llm", lambda con, g: "porta fechada: assinatura perto do ritmo")
+    monkeypatch.setattr(R, "bloqueados_da_etapa1", lambda con: set())
+    monkeypatch.setattr(R, "religar_estagios", lambda *a, **k: chamou.append(k["so"]) or {"E15": {"ok": True}})
+    passos = [x for x in R.plano_religar(REAL, [], None, 2) if x.estagio == "E15"]
+    assert passos and not REAL.estagios["E15"].ritmo
+    assert R.executar(passos, REAL, 0, con=object(), log=lambda *a: 0, etapa=2) == 0
+    assert chamou == [["E15"]]
+
+
 def test_log_do_religar_sai_na_hora_com_stdout_em_arquivo(monkeypatch, tmp_path):
     """Janela 1: `> arquivo` só mostrava os [E…] no fim (stdout em bloco)."""
     import io
