@@ -605,7 +605,8 @@ def _integral(sb, proc: str, graus_opus: dict, no: str, pensar_fn) -> dict | Non
         return {}
     sistema, prompt = PI.montar_prompt(entrada)
     t0 = time.time()
-    p = pensar_fn(PI.TAREFA, prompt, sistema=sistema, timeout=900)
+    # 1/12: com 900 s, 12 acertos (média 878 s, máx 1.680 s) × 30 cortes = 10,2 h de cota jogadas fora
+    p = pensar_fn(PI.TAREFA, prompt, sistema=sistema, timeout=1800)
     seg = time.time() - t0
     sb.execute("INSERT INTO chamada VALUES (datetime('now','localtime'),?,?,?,?)", (no, 0 if p else 1, seg, proc))
     if p is None:
