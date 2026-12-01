@@ -223,3 +223,37 @@ def test_carregar_grupo_reproduz_o_disparo(db):
     d = det.detectar(anotar(det.carregar(src).itens))[0]
     g = det.carregar_grupo(src, d.grupo)
     assert [x.entradas for x in det.detectar(anotar(g.itens), g.contexto)] == [d.entradas]
+
+
+# ── denominador como fato (dono 1/12/2026: «anexar o denominador como fato») ──
+def _contexto(d):
+    fs = [f for f in d.evidencias if f.papel.value == "contexto" and f.tipo == "agregado_ob"]
+    assert len(fs) == 1 and fs[0].fonte == "ob_orcamentaria_siafe" and fs[0].descricao
+    return fs[0]
+
+
+def test_d09_disparo_traz_a_base_semanal_como_fato(db):
+    con, p = db
+    ob(con, "10/02/2026", "44444444000144", "DELTA LTDA", 1e6)
+    ob(con, "18/03/2026", "44444444000144", "DELTA LTDA", 4e6)
+    f = _contexto(rodar(T._PicoVespera(corte=CORTE), con, p)[0][0])
+    assert float(f.valor) == 1e6 and f.dados["n_ob"] == 1 and f.dados["de"] == "2026-01-01"
+    assert f.dados["ate"] == "2026-03-15" and f.dados["semanas"] > 10
+
+
+def test_d10_disparo_traz_o_historico_consultado_como_fato(db):
+    con, p = db
+    ob(con, "10/05/2023", "77777777000177", "OUTRA LTDA", 10.0)
+    ob(con, "10/05/2026", "55555555000155", "EPSILON LTDA", 6e6)
+    f = _contexto(rodar(T._CredorEstreante(corte=CORTE), con, p)[0][0])
+    assert f.dados["de"] == "2021-01-01" and f.dados["ate"] == "2026-03-22"
+    assert f.valor is None and f.dados["raizes_com_historico"] == 1 and f.dados["raiz"] == "55555555" and f.dados["raiz_no_historico"] is False
+
+
+def test_d05_disparo_traz_o_total_da_ug_como_fato(db):
+    con, p = db
+    ob(con, "10/04/2025", "22222222000122", "BETA COMERCIO LTDA", 3e6)
+    ob(con, "10/04/2026", "11111111000111", "ALFA SERVICOS LTDA", 7e6)
+    ob(con, "11/04/2026", "22222222000122", "BETA COMERCIO LTDA", 4e6)
+    f = _contexto(rodar(T._Concentracao(corte=CORTE), con, p)[0][0])
+    assert float(f.valor) == 11e6 and f.dados["total_ug_ano_anterior"] == 3e6 and f.dados["pago_credor_ano_anterior"] == 0

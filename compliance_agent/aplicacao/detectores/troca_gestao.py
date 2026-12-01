@@ -130,6 +130,13 @@ def _por_veredito(itens: list[dict]) -> dict:
     return dict(sorted(Counter(c.get("e9") or "?:SEM_LINHA_E9" for c in itens).items()))
 
 
+def _fato_agregado(descricao: str, valor: float | None, dados: dict) -> Fato:
+    """O denominador que a observação afirma, como fato CONTEXTO (dono 1/12/2026): agregado calculado pelo detector
+    sobre a fonte — número declarado da fonte, não verificação independente."""
+    return Fato(papel=Papel.CONTEXTO, tipo="agregado_ob", fonte="ob_orcamentaria_siafe", descricao=descricao,
+                valor=None if valor is None else Decimal(str(round(valor, 2))), dados=dados)
+
+
 class _Regra:
     """Contrato de detector do E10 (ver `aplicacao/detectores/__init__`) para regras de janela: `carregar` lê tudo
     uma vez por conexão (a conferência de amostra relê da fonte, uma vez, e filtra o grupo)."""
@@ -347,7 +354,7 @@ class _EmergencialIncumbente(_Regra):
 
 # ── D05 / D09 / D10 / D20: OB do SIAFE ──────────────────────────────────────────────────────────────────────────
 class _Concentracao(_Regra):
-    ID, UNIDADE, VERSAO = "e10.tg_concentracao", "ob_siafe", "e10-tg-d05-1"
+    ID, UNIDADE, VERSAO = "e10.tg_concentracao", "ob_siafe", "e10-tg-d05-2"   # 2: denominador como fato
     MIN_UG, MIN_CREDOR, MIN_SHARE, NOVA, SUBIU = 10e6, 5e6, 0.30, 0.10, 0.15
 
     def _ler(self, con, exercicio):
@@ -368,6 +375,7 @@ class _Concentracao(_Regra):
 
     def detectar(self, itens, contexto=None):
         tot, por, nome = Counter(), Counter(), {}
+        ctx = contexto or {}
         for c in itens:
             if elegivel(c):
                 tot[(c["janela"], c["ug"])] += c["valor"]
@@ -396,7 +404,15 @@ class _Concentracao(_Regra):
                           "n_ob": len(ms)},
                 valores={"pago_ob": round(v, 2), "total_ug": round(tg, 2), "share": round(sh, 4),
                          "share_ano_anterior": None if shb is None else round(shb, 4), "tipo": tipo},
-                evidencias=[_fato_ob(c) for c in ms[:30]]))
+                evidencias=[_fato_agregado(
+                    f"Total pago pela UG {ug} a fornecedores de {ctx.get('corte')} a {ctx.get('g1')}: {reais(tg)}; "
+                    f"no mesmo intervalo do ano anterior ({ctx.get('b0')} a {ctx.get('b1')}): {reais(tb or 0)}, dos "
+                    f"quais {reais(por.get(('B', ug, cr), 0))} ao credor.", tg,
+                    {"ug": ug, "de": ctx.get("corte"), "ate": ctx.get("g1"), "total_ug": round(tg, 2),
+                     "ano_anterior_de": ctx.get("b0"), "ano_anterior_ate": ctx.get("b1"),
+                     "total_ug_ano_anterior": round(tb or 0, 2),
+                     "pago_credor_ano_anterior": round(por.get(("B", ug, cr), 0), 2)})]
+                + [_fato_ob(c) for c in ms[:30]]))
         return out
 
     def resumo(self, itens, disparos):
@@ -404,7 +420,7 @@ class _Concentracao(_Regra):
 
 
 class _PicoVespera(_Regra):
-    ID, UNIDADE, VERSAO = "e10.tg_pico_vespera", "ob_siafe", "e10-tg-d09-1"
+    ID, UNIDADE, VERSAO = "e10.tg_pico_vespera", "ob_siafe", "e10-tg-d09-2"   # 2: denominador como fato
     MIN_SEMANA, VEZES = 3e6, 5
 
     def _ler(self, con, exercicio):
@@ -421,12 +437,16 @@ class _PicoVespera(_Regra):
                                             "nao_fornecedor": fora})
 
     def detectar(self, itens, contexto=None):
-        semanas = (contexto or {}).get("semanas_base") or 1
-        base, ult, ugv = Counter(), Counter(), defaultdict(Counter)
+        ctx = contexto or {}
+        semanas = ctx.get("semanas_base") or 1
+        ate = ((date.fromisoformat(ctx["ini_ultima_semana"]) - timedelta(days=1)).isoformat()
+               if ctx.get("ini_ultima_semana") else None)
+        base, ult, ugv, nbase = Counter(), Counter(), defaultdict(Counter), Counter()
         nome = {}
         for c in itens:
             if elegivel(c):
                 (ult if c["janela"] == "ULT" else base)[c["cnpj"]] += c["valor"]
+                nbase[c["cnpj"]] += c["janela"] != "ULT"
                 nome[c["cnpj"]] = c["nome"]
                 if c["janela"] == "ULT":
                     ugv[c["cnpj"]][c["ug"]] += c["valor"]
@@ -448,7 +468,12 @@ class _PicoVespera(_Regra):
                           "obs": [c["chave_e9"] for c in ms]},
                 valores={"pago_semana": round(v, 2), "media_semanal_antes": round(mw, 2),
                          "x": round(v / mw, 1) if mw else None, "ug_principal": ug},
-                evidencias=[_fato_ob(c) for c in ms[:30]]))
+                evidencias=[_fato_agregado(
+                    f"Base da média: {reais(base[d])} pagos ao credor em {nbase[d]} OB de {ctx.get('p0')} a {ate} "
+                    f"({semanas:.1f} semanas) = {reais(mw)} por semana.", base[d],
+                    {"cnpj": d, "de": ctx.get("p0"), "ate": ate, "n_ob": nbase[d], "semanas": round(semanas, 2),
+                     "media_semanal": round(mw, 2)})]
+                + [_fato_ob(c) for c in ms[:30]]))
         return out
 
     def resumo(self, itens, disparos):
@@ -456,7 +481,7 @@ class _PicoVespera(_Regra):
 
 
 class _CredorEstreante(_Regra):
-    ID, UNIDADE, VERSAO = "e10.tg_credor_estreante", "ob_siafe", "e10-tg-d10-1"
+    ID, UNIDADE, VERSAO = "e10.tg_credor_estreante", "ob_siafe", "e10-tg-d10-2"   # 2: denominador como fato
     MIN_CREDOR = 5e6
 
     def _hist(self, con) -> set:
@@ -483,6 +508,8 @@ class _CredorEstreante(_Regra):
                                             "rotulo_grupo_receita": "INDISPONIVEL (Receita fora da fonte do E10)"})
 
     def detectar(self, itens, contexto=None):
+        ctx = contexto or {}
+        vespera = ((date.fromisoformat(ctx["corte"]) - timedelta(days=1)).isoformat() if ctx.get("corte") else None)
         agg: dict = defaultdict(list)
         for c in itens:
             if elegivel(c):
@@ -511,7 +538,13 @@ class _CredorEstreante(_Regra):
                           "ugs": {str(k): round(x, 2) for k, x in sorted(ugs.items(), key=str)}},
                 valores={"pago_ob": round(v, 2), "n_ob": len(obs), "primeira_ob": prim,
                          "ug_principal": ugs.most_common(1)[0][0], "n_ugs": len(ugs), "rotulo": rot},
-                evidencias=[_fato_ob(c) for c in obs[:30]]))
+                evidencias=[_fato_agregado(
+                    f"Histórico consultado: OB pagas de valor > 0 de {ANO_MIN}-01-01 a {vespera} — "
+                    f"{ctx.get('raizes_com_historico')} raízes de CNPJ com histórico; a raiz {cr[:8]} não está entre "
+                    "elas.", None, {"de": f"{ANO_MIN}-01-01", "ate": vespera,
+                                 "raizes_com_historico": ctx.get("raizes_com_historico"), "raiz": cr[:8],
+                                 "raiz_no_historico": False})]
+                + [_fato_ob(c) for c in obs[:30]]))
         return out
 
     def resumo(self, itens, disparos):
