@@ -113,6 +113,37 @@ def test_identidade_funcional_nao_corta_o_ato():
     assert [o["termo"] for o in ocorrencias(txt, NOME, CNPJ)] == ["multa"]
 
 
+# Forma real da pub 46673 (DOERJ 2026-10): SEM "Id:" entre a portaria que designa comissão (com o
+# dever genérico de informar "indícios de irregularidades") e o despacho seguinte, que aplica
+# ADVERTÊNCIA à empresa. Sem o corte, os dois viravam um ato "sancionador único" e a
+# 'irregularidade' da portaria era atribuída à empresa — tupla híbrida (FP da triagem, alerta 96902).
+BLOCO_SEM_ID_ENTRE_ATOS = (
+    "PORTARIA SEPPEN/SUBRSP Nº 10 DE 19 DE OUTUBRO DE 2026\nDESIGNA SERVIDORES PARA COMPOR "
+    "COMISSÃO DE FISCALIZAÇÃO DO ACORDO DE COOPERAÇÃO TÉCNICA Nº 003/287/2026. Art. 4º - Caberá "
+    "aos fiscais: II - informar ao seu superior hierárquico a existência de fatos que comprometam "
+    "as metas do Plano de trabalho e de indícios de irregularidades na gestão dos recursos. "
+    + "Art. 5º - Esta Portaria entrará em vigor na data de sua publicação. " * 30 +
+    "VAGNER FERREIRA DE OLIVEIRA\nSubsecretário de Reintegração e Saúde Prisional\n"
+    "SECRETARIA DE ESTADO DE POLÍCIA PENAL\nSUBSECRETARIA DE ADMINISTRAÇÃO\n"
+    "DESPACHO DO SUBSECRETÁRIO\nDE 19.10.2026\nPROCESSO N° SEI-210001/058337/2026 - DECIDE pela "
+    f"aplicação ACME SERVICOS DE LIMPEZA LTDA CNPJ nº {CNPJ_FMT}, a penalidade de ADVERTÊNCIA ao "
+    "contrato nº 10/2026. Id: 2740011"
+)
+
+
+def test_cabecalho_datado_sem_id_separa_os_atos():
+    assert ocorrencias(BLOCO_SEM_ID_ENTRE_ATOS, NOME, CNPJ) == []
+
+
+def test_citacao_de_portaria_no_corpo_nao_corta_o_ato():
+    """Referência em caixa mista no corpo ('nos termos da Portaria nº 5 de 2 de janeiro de 2026')
+    não é cabeçalho de ato novo: cortar ali separaria a empresa da multa."""
+    txt = ("DESPACHO DO SUBSECRETÁRIO DE 19.10.2026 PROCESSO Nº SEI-210001/000001/2026 - DECIDE pela "
+           f"aplicação à empresa ACME SERVICOS DE LIMPEZA LTDA, CNPJ nº {CNPJ_FMT}, nos termos da "
+           "Portaria SEPOL nº 5 de 2 de janeiro de 2026, da penalidade de Multa de 0,1%. Id: 2740012")
+    assert [o["termo"] for o in ocorrencias(txt, NOME, CNPJ)] == ["multa"]
+
+
 @pytest.mark.parametrize("nome,esperado", [
     ("Rio De Janeiro Sec.de Estado Da Defesa Civil", True),
     ("SECRETARIA DE ESTADO DE FAZENDA - SEFAZ", True),

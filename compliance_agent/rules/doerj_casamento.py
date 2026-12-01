@@ -171,9 +171,24 @@ def padrao_nome(nome: str) -> re.Pattern | None:
     return re.compile(r"(?<![A-Z0-9])" + r"\W*".join(re.escape(t) for t in toks) + r"(?![A-Z0-9])")
 
 
-def atos(texto_norm: str) -> list[tuple[int, int]]:
-    """Fatias [ini, fim) de cada ato da publicação, cortadas no marcador de fim de ato."""
+# Início de ato novo quando o DOERJ NÃO pôs o "Id:" entre dois atos (pub 46673, 01/12/2026): cabeçalho
+# DATADO ("PORTARIA SEPPEN/SUBRSP Nº 10 DE 19 DE OUTUBRO DE 2026", "DESPACHO DO SUBSECRETÁRIO DE
+# 19.10.2026"). Sem o corte, a portaria de comissão ("indícios de irregularidades") e o despacho de
+# advertência seguinte viravam um ato "sancionador único" — tupla híbrida. Só corta se o cabeçalho
+# está em CAIXA ALTA no original: citação no corpo ("nos termos da Portaria nº 5 de 2 de janeiro de
+# 2026") vem em caixa mista e não pode separar a empresa da multa.
+_INICIO_DE_ATO = re.compile(
+    r"\b(?:PORTARIA|DESPACHO|RESOLUCAO)\b[^.;]{0,80}?\bDE (?:\d{1,2}[./]\d{1,2}[./]\d{4}|\d{1,2} DE [A-Z]+ DE \d{4})")
+
+
+def atos(texto_norm: str, original: str = "", idx: list[int] | None = None) -> list[tuple[int, int]]:
+    """Fatias [ini, fim) de cada ato da publicação, cortadas no marcador de fim de ato e, se o
+    original for dado, também no cabeçalho datado em caixa alta de um ato novo."""
     cortes = [m.end() for m in _FIM_DE_ATO.finditer(texto_norm or "")]
+    if original and idx:
+        cortes += [m.start() for m in _INICIO_DE_ATO.finditer(texto_norm)
+                   if not any(ch.islower() for ch in original[idx[m.start()]:idx[m.end() - 1] + 1])]
+        cortes = sorted(set(cortes))
     bordas = [0] + cortes + [len(texto_norm or "")]
     return [(a, b) for a, b in zip(bordas, bordas[1:]) if b > a]
 
@@ -197,7 +212,7 @@ def ocorrencias(texto: str, nome: str, cpf_cnpj: str = "") -> list[dict]:
     cnpj_fav = re.sub(r"\D", "", cpf_cnpj or "")
     termos = [(t, re.compile(r"(?<![A-Z])" + rx + r"(?![A-Z])")) for t, rx in _RX_TERMO.items()]
     achados: list[dict] = []
-    for ini, fim in atos(norm):
+    for ini, fim in atos(norm, texto, idx):
         seg = norm[ini:fim]
         mencoes = sorted({m.start() for p in pads for m in p.finditer(seg)})
         if not mencoes or eh_ato_de_pessoal(seg):
