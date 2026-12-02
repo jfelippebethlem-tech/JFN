@@ -1449,8 +1449,26 @@ def _siafe_pago_total() -> dict:
 
 @router.get("/api/fontes/frescor")
 def api_fontes_frescor():
-    """Visão materializada `fontes_frescor` (E15, SLO 1 h); ausente → cálculo legado."""
-    return _visao("fontes_frescor") or _legado("fontes_frescor", _api_fontes_frescor_legado())
+    """Visão materializada `fontes_frescor` (E15, SLO 1 h); ausente → cálculo legado. A idade e o estado de cada fonte
+    são recalculados AGORA (1/12/2026: com o E15 parado o painel mostrava «dado 23/11» com idade 0)."""
+    r = _visao("fontes_frescor")
+    if r is None:
+        return _legado("fontes_frescor", _api_fontes_frescor_legado())
+    cab = {k: v for k, v in r.headers.items() if k.lower().startswith("x-jfn-")}
+    return JSONResponse(_frescor_na_leitura(json.loads(r.body)), headers=cab)
+
+
+def _frescor_na_leitura(corpo: dict, agora=None) -> dict:
+    """idade_dias/estado de cada fonte a partir de `ultimo`, na hora da leitura (régua da folha para as folhas)."""
+    from compliance_agent.nomeados_candidatos import estado_folha
+    for f in corpo.get("fontes") or []:
+        if "idade_dias" not in f:                  # só o que o cálculo carimbou (paridade visão × legado)
+            continue
+        idade = _idade_dias(f.get("ultimo"), agora)
+        f["idade_dias"] = idade
+        f["estado"] = (estado_folha(idade) if str(f.get("fonte", "")).startswith("Folha · ")
+                       else _estado_frescor(idade, f.get("detalhe")))
+    return corpo
 
 
 def _api_fontes_frescor_legado():

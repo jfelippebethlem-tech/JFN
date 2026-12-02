@@ -46,6 +46,11 @@ ESFERA_FONTE = {
 }
 
 
+def estado_folha(idade) -> str:
+    """Régua da folha mensal: ok ≤ 45 dias · atencao ≤ 75 · critico (ou idade ilegível)."""
+    return "critico" if idade is None or idade > 75 else "atencao" if idade > 45 else "ok"
+
+
 def frescor_folhas(con, agora=None) -> list[dict]:
     """Frescor de CADA fonte de folha, com a esfera de cada uma — para /api/fontes/frescor.
 
@@ -76,7 +81,7 @@ def frescor_folhas(con, agora=None) -> list[dict]:
             idade = max(0, (agora - (d if d.tzinfo else d.replace(tzinfo=agora.tzinfo))).days)
         except (TypeError, ValueError):
             pass
-        estado = "critico" if idade is None or idade > 75 else "atencao" if idade > 45 else "ok"
+        estado = estado_folha(idade)
         out.append({"chave": fonte or "", "fonte": f"Folha · {rot}", "esfera": esf, "ultimo": ultimo,
                     "idade_dias": idade, "estado": estado, "detalhe": detalhe})
     return out
