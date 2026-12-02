@@ -55,8 +55,9 @@ def motivo_para_ficar(rec: dict, local: Path, no_hd: dict[str, int]) -> str | No
 
 
 def inventario_hd(prefixo: str) -> dict[str, int]:
+    from compliance_agent import credenciais
     from compliance_agent.aplicacao.estagios import fatos as E8
-    con = E8._conectar_captura({})
+    con = E8._conectar_captura({"dsn": credenciais.obter("JFN_EVIDENCIAS_DSN")})   # resolvedor da casa (VM-1 por ssh)
     try:
         return {c: b for c, b in con.execute("SELECT caminho, bytes FROM inventario_arquivo WHERE no = 'itcampo-hd' "
                                              "AND sumido_em IS NULL AND caminho LIKE %s", (prefixo + "%",))}
