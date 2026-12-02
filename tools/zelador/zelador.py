@@ -102,6 +102,7 @@ class Perfil:
     limpar_navegadores: bool = False               # só os perfis reais: nunca num teste (incidente 21/11)
     tmp_globs: list = field(default_factory=list)  # ex.: /tmp/pytest-of-* parado há > 2 dias
     horas_envio: float = 5.0                       # teto de tempo do envio; o que subiu até ali é liberado
+    disco_alvo: str = "/"                          # o disco que o ciclo mede (it-campo: o C:, onde mora o vhdx do WSL)
 
 
 def perfis() -> dict[str, Perfil]:
@@ -151,11 +152,15 @@ def perfis() -> dict[str, Perfil]:
         "itcampo": Perfil(
             "itcampo",
             raizes=[
-                Raiz(Path("/mnt/c/JFN-Arquivo/sei_pdfs"), "sei_pdf", idade_dias=1, so_backup=True),  # `--itcampo-local`
+                # 2/12/2026 (dono: «o it-campo não deve ficar com esses arquivos do JFN, e sim deve ir pro HD externo»;
+                # «tem que liberar storage no C:»): no it-campo o re-obtível vai para o HD (JFN_DESTINO_REOBTIVEL=hd na
+                # rotina) e SAI do C: — o sei_pdfs deixou de ser só cópia. Os originais da VM-1 já chegam no HD.
+                Raiz(Path("/mnt/c/JFN-Arquivo/sei_pdfs"), "sei_pdf", idade_dias=1),
                 Raiz(Path("/mnt/c/JFN-Arquivo/sei_fotos"), "sei_foto", idade_dias=1),
                 Raiz(Path("/mnt/c/JFN-Arquivo/sei_fotos_orig"), "sei_foto", idade_dias=1),
-                # 2/12/2026: originais das páginas compactadas da VM-1 no HD externo (o HD é o lugar; a nuvem, a cópia)
-                Raiz(Path("/mnt/d/JFN-Frio/sei/fotos_orig_vm1"), "sei_foto", idade_dias=1, so_backup=True),
+                # sessões de captura do itkava (paradas desde a parada de 24/11; 212 GB dentro do vhdx do WSL, no C:)
+                Raiz(HOME / "JFN-sessoes", "sei_cache", idade_dias=7, subpastas="*/data/sei_cache/integra_*"),
+                Raiz(HOME / "JFN-sessoes", "sei_cache", idade_dias=7, subpastas="*/data/sei_arquivo/*"),
                 Raiz(Path("/mnt/c/JFN-Arquivo/vm2_quarentena"), "quarentena", idade_dias=1),
                 Raiz(Path("/mnt/c/JFN-Arquivo/vm2_substituidos"), "substituido", idade_dias=1),
                 Raiz(Path("/mnt/c/JFN-Arquivo/sei_arquivo_substituido"), "substituido", idade_dias=1),
@@ -163,6 +168,9 @@ def perfis() -> dict[str, Perfil]:
             montagens=[Path("/mnt/c")],
             teto_gb=60.0,
             caches_regeneraveis=[".cache/pip", ".cache/uv"],
+            # 1.221 pastas de artefato de navegador órfãs nas sessões (15–24/11, ~100 GB)
+            tmp_globs=[str(HOME / "JFN-sessoes" / "*" / "tmp" / "playwright-artifacts-*")],
+            disco_alvo="/mnt/c",
         ),
     }
 
@@ -510,8 +518,8 @@ def aberto_algo_dentro(d: Path) -> bool:
     return any(x.startswith(pre) for x in abertos_agora())
 
 
-def disco_pct() -> float:
-    t, u, _ = shutil.disk_usage("/")
+def disco_pct(alvo: str = "/") -> float:
+    t, u, _ = shutil.disk_usage(alvo)
     return u * 100 / t
 
 
@@ -600,7 +608,7 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
     con = con or A.conectar()
     c = Ciclo(perfil, aplicar, rc or A.Rclone(), con, teto_gb or perfil.teto_gb)
     c.id = f"{perfil.nome}-{dt.datetime.now():%Y%m%d-%H%M%S-%f}"
-    antes = disco_pct()
+    antes = disco_pct(perfil.disco_alvo)
     con.execute("INSERT INTO ciclos VALUES(?,?,?,?,?,?,?,?)",
                 (c.id, A.maquina(), perfil.nome, "aplicar" if aplicar else "ensaio", A.agora(), None, "rodando", None))
     con.commit()
@@ -635,7 +643,7 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
         exp = A.exportar_indice(con, c.rc)
         if not A.indice_exportado(exp):
             c.falhar(f"índice não exportado: {exp}")
-    depois = disco_pct()
+    depois = disco_pct(perfil.disco_alvo)
     status = "abortado" if c.falhas else "ok"
     recusas = list(dict.fromkeys(c.rc.orcamento.recusas)) if c.rc.orcamento else []
     for m in recusas:
@@ -681,6 +689,8 @@ def main(argv=None) -> int:
     g.add_argument("--ensaio", action="store_true", help="mostra o que faria; não sobe nem apaga nada")
     g.add_argument("--aplicar", action="store_true")
     ap.add_argument("--teto-gb", type=float, default=None)
+    ap.add_argument("--se-precisar", type=float, default=None, metavar="PCT",
+                    help="só age se o disco do perfil estiver ≥ PCT%% (rotina diária: dono 2/12, «sempre que necessário»)")
     a = ap.parse_args(argv)
     if a.vigiar:
         A.sincronizar_indices()
@@ -688,7 +698,11 @@ def main(argv=None) -> int:
         return 0
     if not a.perfil:
         ap.error("--perfil é obrigatório")
-    rel = rodar(perfis()[a.perfil], aplicar=a.aplicar, teto_gb=a.teto_gb)
+    perfil = perfis()[a.perfil]
+    if a.se_precisar is not None and (pct := disco_pct(perfil.disco_alvo)) < a.se_precisar:
+        print(json.dumps({"status": "ok", "pulado": f"disco {perfil.disco_alvo} em {pct:.1f}% < {a.se_precisar:.0f}%"}))
+        return 0
+    rel = rodar(perfil, aplicar=a.aplicar, teto_gb=a.teto_gb)
     print(json.dumps({k: v for k, v in rel.items() if k not in ("acoes", "lista_candidatos")},
                      ensure_ascii=False, indent=1))
     return 0 if rel["status"] == "ok" else 2

@@ -16,6 +16,18 @@
   "partilha_por_maquina": {"vm1": 0.6, "vm2": 0.3, "itcampo": 0.1},
   "partilha_desconhecida": 0.1,
   "remotos": {
+    "hd": {
+      "tipo": "local",
+      "raiz": "hd:",
+      "frio": "hd:frio",
+      "medir": "about",
+      "margem_gb": 50,
+      "preferencia_download": 1,
+      "limites": {},
+      "so_no": "itcampo",
+      "_restricoes": "HD externo Seagate 932 GB no it-campo (D:); remoto rclone `hd` = alias para /mnt/d/JFN-Frio/porta. SÓ o it-campo o carrega (so_no). Dono 2/12/2026: «o it campo não deve ficar com esses arquivos do JFN, e sim deve ir pro HD externo» — destino do RE-OBTÍVEL lá (JFN_DESTINO_REOBTIVEL=hd na rotina do zelador do it-campo); o insubstituível continua na nuvem.",
+      "fontes": ["df no it-campo em 2/12/2026: D: 932 GB, 710 GB livres"]
+    },
     "gdrive": {
       "tipo": "drive",
       "raiz": "gdrive:",

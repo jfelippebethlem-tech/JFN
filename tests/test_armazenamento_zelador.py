@@ -938,3 +938,48 @@ def test_subpastas_filtra_o_que_vira_pacote(amb):
                       aviso_disco_pct=101)
     rel = Z.rodar(perfil, aplicar=False, rc=NuvemFalsa(tmp / "nuvem"), con=A.conectar(), avisar_fn=lambda t: True)
     assert rel["status"] == "ok" and rel["candidatos"] == 2 and (vivo / "siafe_state.json").exists()
+
+
+def test_hd_externo_so_existe_no_it_campo_e_vira_destino_do_reobtivel_la(monkeypatch):
+    """Dono 2/12/2026: «o it-campo não deve ficar com esses arquivos do JFN, e sim deve ir pro HD externo». O remoto
+    `hd` (D:\\JFN-Frio pelo rclone local) só é carregado no it-campo — nas VMs nem existe (o inventário das nuvens
+    abortaria o zelador por um remoto que não está lá)."""
+    monkeypatch.setenv("JFN_MAQUINA", "vm1")
+    monkeypatch.delenv("JFN_DESTINO_REOBTIVEL", raising=False)
+    A.configurar()
+    assert "hd" not in A.NUVENS["remotos"] and "hd" not in A.DESTINOS
+    monkeypatch.setenv("JFN_MAQUINA", "itcampo")
+    monkeypatch.setenv("JFN_DESTINO_REOBTIVEL", "hd")
+    A.configurar()
+    assert A.POLITICA["reobtivel"] == (("hd",),) and A.DESTINOS["hd"] == "hd:frio"
+    assert "hd" not in A.POLITICA["insubstituivel"][1]                          # insubstituível segue na nuvem
+    monkeypatch.setenv("JFN_MAQUINA", "vm2")
+    with pytest.raises(ValueError):
+        A.configurar()                                                         # VM pedindo o HD: recusa
+    monkeypatch.delenv("JFN_DESTINO_REOBTIVEL")
+    monkeypatch.setenv("JFN_MAQUINA", "teste")
+    A.configurar()
+
+
+def test_se_precisar_so_age_com_o_disco_do_perfil_acima_do_limite(monkeypatch, amb):
+    """Dono 2/12/2026: «zelador tem que rodar sempre que necessário» — rotina diária que só age acima do limite; no
+    it-campo o disco que importa é o C: (o vhdx do WSL mora lá), não o / do WSL."""
+    tmp, raiz = amb
+    medidos = []
+    monkeypatch.setattr(Z, "disco_pct", lambda alvo="/": medidos.append(alvo) or 70.0)
+    rodou = []
+    monkeypatch.setattr(Z, "rodar", lambda *a, **k: rodou.append(1) or {"status": "ok"})
+    monkeypatch.setattr(Z, "perfis", lambda: {"x": Z.Perfil("x", raizes=[], disco_alvo="/mnt/c")})
+    assert Z.main(["--perfil", "x", "--aplicar", "--se-precisar", "85"]) == 0 and rodou == [] and medidos == ["/mnt/c"]
+    monkeypatch.setattr(Z, "disco_pct", lambda alvo="/": 91.0)
+    assert Z.main(["--perfil", "x", "--aplicar", "--se-precisar", "85"]) == 0 and rodou == [1]
+    assert Z.perfis()["x"].disco_alvo == "/mnt/c"
+
+
+def test_perfil_do_it_campo_tira_as_sessoes_antigas_e_mede_o_c():
+    it = Z.perfis()["itcampo"]
+    assert it.disco_alvo == "/mnt/c"
+    subs = {r.subpastas for r in it.raizes if r.caminho.name == "JFN-sessoes"}
+    assert {"*/data/sei_cache/integra_*", "*/data/sei_arquivo/*"} <= subs
+    assert any("playwright-artifacts" in g for g in it.tmp_globs)
+    assert not any(r.so_backup and str(r.caminho).startswith("/mnt/c") for r in it.raizes)   # C: sai, não só copia

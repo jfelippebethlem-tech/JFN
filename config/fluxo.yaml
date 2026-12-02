@@ -1559,6 +1559,46 @@ rotinas:
     origem: [vm2-timer-zelador-armazenamento]
     efeito: {descricao: 'Zelador da VM-2: aplicar (1º domingo do mês): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina
         para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+  zelador_vm1_se_precisar:
+    estagio: E17
+    descricao: 'Zelador da VM-1 sempre que necessário: diário, só age com o disco ≥ 85% (dono 2/12/2026)'
+    comando: ['{py}', tools/zelador/zelador.py, --perfil, vm1, --aplicar, --se-precisar, '85']
+    env: {JFN_MAQUINA: vm1}
+    nos: [vm1]
+    timeout_s: 21600
+    trava: data/locks/zelador.lock
+    recursos: [disco]
+    agenda:
+    - {cron: 15 3 * * *}
+    origem: [novo-20261202-zelador-sempre]
+    efeito: {descricao: 'Zelador da VM-1 sempre que necessário: rodou até o fim sem traceback', so_rc: 'rc 0 + log sem traceback (o relatório do ciclo vai para ~/.zelador)'}
+  zelador_vm2_se_precisar:
+    estagio: E17
+    descricao: 'Zelador da VM-2 sempre que necessário: diário, só age com o disco ≥ 85% (dono 2/12/2026)'
+    comando: ['{py}', tools/zelador/zelador.py, --perfil, vm2, --aplicar, --se-precisar, '85']
+    env: {JFN_MAQUINA: vm2}
+    nos: [vm2]
+    timeout_s: 21600
+    trava: data/locks/zelador.lock
+    recursos: [disco]
+    agenda:
+    - {cron: 45 3 * * *}
+    origem: [novo-20261202-zelador-sempre]
+    efeito: {descricao: 'Zelador da VM-2 sempre que necessário: rodou até o fim sem traceback', so_rc: 'rc 0 + log sem traceback (o relatório do ciclo vai para ~/.zelador)'}
+  zelador_itcampo_aplicar:
+    estagio: E17
+    descricao: 'Zelador do it-campo: diário — o re-obtível do JFN sai do C: (vhdx do WSL) para o HD externo D:/JFN-Frio (dono 2/12/2026)'
+    comando: ['{py}', tools/zelador/zelador.py, --perfil, itcampo, --aplicar]
+    env: {JFN_MAQUINA: itcampo, JFN_DESTINO_REOBTIVEL: hd}
+    nos: [itcampo]
+    timeout_s: 21600
+    trava: data/locks/zelador.lock
+    recursos: [disco]
+    nota: 'remoto rclone `hd` = alias de /mnt/d/JFN-Frio/porta (só o it-campo o carrega: so_no no config das nuvens); insubstituível segue na nuvem'
+    agenda:
+    - {cron: 0 4 * * *}
+    origem: [novo-20261202-zelador-sempre]
+    efeito: {descricao: 'Zelador do it-campo: rodou até o fim sem traceback', so_rc: 'rc 0 + log sem traceback (o relatório do ciclo vai para ~/.zelador)'}
   inventario_vm1:
     estagio: E17
     descricao: 'Inventário de todo arquivo do nó vm1 (tabela inventario_arquivo; busca única do `armazenamento onde`)'

@@ -94,7 +94,9 @@ def configurar(caminho: Path | str | None = None) -> dict:
     padrão do rclone é compartilhado e o Drive responde `rateLimitExceeded`)."""
     global NUVENS, DESTINOS, INDICE_REMOTO, PREFERENCIA_DOWNLOAD, POLITICA
     cfg = json.loads(Path(caminho or caminho_config_nuvens()).read_text(encoding="utf-8"))
-    rem = cfg["remotos"]
+    # remoto preso a uma máquina (`so_no`, ex.: o HD externo do it-campo) só existe nela (2/12/2026)
+    rem = {n: c for n, c in cfg["remotos"].items() if c.get("so_no") in (None, maquina())}
+    cfg = {**cfg, "remotos": rem}
     principal = cfg["principal"]
     fora = suspensas()                  # remoto suspenso pelo verificador sai da 2ª cópia até voltar
     segunda = tuple(n for n in cfg.get("segunda_copia", []) if n in rem and n != principal and n not in fora)
@@ -113,8 +115,6 @@ def configurar(caminho: Path | str | None = None) -> dict:
     POLITICA = {"reobtivel": ((reob,),), "insubstituivel": ((principal,), segunda)}
     return cfg
 
-
-configurar()
 
 
 def destinos_da_politica(natureza: str) -> set[str]:
@@ -152,6 +152,9 @@ def maquina() -> str:
     if Path("/mnt/c/Windows").exists():
         return "itcampo"
     return h
+
+
+configurar()                        # depois de maquina(): o remoto preso a um nó (`so_no`) depende dela
 
 
 def caminho_indice() -> Path:
