@@ -89,8 +89,11 @@ def test_paridade_propagacao_derivados_fontes_e_ponte():
 
 
 def test_paridade_pesado_sh_vira_slot_cpu_pesado():
-    for rid in ("gitnexus_refresh", "ocr_contratos_imagem", "sei_compactar"):
+    for rid in ("gitnexus_refresh", "ocr_contratos_imagem"):
         assert REAL.contrato_da_rotina(rid)["recursos"] == ["cpu_pesado"], rid
+    # 2/12/2026: sei_compactar saiu do semáforo de CPU para a vaga `disco` — é manutenção que LIBERA disco, e com
+    # cpu_pesado ficava presa pelo próprio disco cheio (governador.decidir mantém `disco` aberto com disco baixo)
+    assert REAL.contrato_da_rotina("sei_compactar")["recursos"] == ["disco"]
     assert "cpu_pesado" in governador.PESADOS                   # só reserva com folga de PSI (o antigo semáforo)
 
 

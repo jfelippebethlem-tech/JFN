@@ -59,7 +59,8 @@ def test_contido_por_cpu_ou_mem_so_deixa_o_que_nao_gasta_cpu():
 
 def test_disco_baixo_corta_pesado_mesmo_com_folga():
     d = G.decidir(G.Medida(disco_livre_pct=8), BASE)
-    assert d.estado == "folga" and d.livres["disco"] == d.livres["cpu_pesado"] == 0 and d.livres["cpu_leve"] == 2
+    # 2/12/2026: a vaga `disco` (quem LIBERA espaço) segue aberta; o resto do pesado fecha
+    assert d.estado == "folga" and d.livres["cpu_pesado"] == 0 and d.livres["disco"] == 1 and d.livres["cpu_leve"] == 2
     assert any("disco" in m for m in d.motivos)
 
 
@@ -149,3 +150,16 @@ def test_cpu_mede_a_pressao_dos_jobs_do_motor_nao_a_do_sistema(tmp_path):
     assert G.decidir(m, BASE).estado == "folga"
     m2 = G.medir(str(proc), str(tmp_path), cgroup=str(tmp_path / "nao_existe"))
     assert m2.cpu_some == 79.5                                    # sem a fatia: a regra antiga
+
+
+def test_disco_baixo_mantem_a_vaga_de_quem_libera_disco():
+    """2/12/2026: com o disco da VM-1 < 10% o governador zerava TODO pesado — inclusive `disco` (zelador, E7 arquivar,
+    compactação), que é justamente quem libera espaço: a máquina ficava presa no disco cheio. `disco` só fecha com a
+    máquina contida por CPU/memória."""
+    base = {"cpu_pesado": 1, "disco": 1, "cpu_leve": 2}
+    d = G.decidir(G.Medida(cpu_some=10, disco_livre_pct=8), base)
+    assert d.livres["disco"] == 1 and d.livres["cpu_pesado"] == 0
+    d = G.decidir(G.Medida(cpu_some=45, disco_livre_pct=8), base)            # neutro: disco segue aberto
+    assert d.livres["disco"] == 1 and d.livres["cpu_pesado"] == 0
+    d = G.decidir(G.Medida(cpu_some=70, disco_livre_pct=8), base)            # contido: fecha
+    assert d.livres["disco"] == 0

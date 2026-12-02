@@ -2795,7 +2795,7 @@ rotinas:
     descricao: Compactação das páginas escaneadas do arquivo SEI (WebP cinza local + original no it-campo)
     comando: ['{py}', -m, tools.sei_compactar, --limite, '40']
     timeout_s: 3300
-    recursos: [cpu_pesado]
+    recursos: [disco]          # 2/12: manutenção que LIBERA disco — com cpu_pesado ficava presa pelo próprio disco cheio
     efeito: {descricao: 'Compactação das páginas escaneadas do arquivo SEI (WebP cinza local + original no it-campo): rodou até o fim sem traceback', so_rc: o
         derivado não declara arquivo de efeito no propagacao.yaml; declarar ao portar}
     trava: data/locks/sei_compactar.lock

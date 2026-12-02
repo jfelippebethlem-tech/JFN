@@ -168,8 +168,11 @@ def decidir(m: Medida, base: Mapping[str, int], ocupados: Mapping[str, int] | No
     ocupados = ocupados or {}
     estado, motivos = classificar(m)
     livres = {r: max(0, int(n) - int(ocupados.get(r, 0))) for r, n in base.items()}
+    # 2/12/2026: disco baixo NÃO fecha a vaga de quem libera disco (zelador, E7 arquivar, compactação) — fechava, e a
+    # VM-1 ficava presa no disco cheio; só a máquina contida por CPU/memória a fecha
+    libera_disco = {"disco"} if m.disco_livre_pct < DISCO_MIN_PCT and estado != "contido" else set()
     if estado != "folga":
-        for r in PESADOS & livres.keys():
+        for r in (PESADOS - libera_disco) & livres.keys():
             livres[r] = 0
     if estado == "contido":
         for r in livres:
@@ -177,7 +180,7 @@ def decidir(m: Medida, base: Mapping[str, int], ocupados: Mapping[str, int] | No
                 livres[r] = 0
     if m.disco_livre_pct < DISCO_MIN_PCT:
         motivos.append(f"disco livre {m.disco_livre_pct:.0f}% < {DISCO_MIN_PCT:.0f}%")
-        for r in PESADOS & livres.keys():
+        for r in (PESADOS - libera_disco) & livres.keys():
             livres[r] = 0
     acao = None
     if m.mem_full > MEM_FULL_MATAR and m.mem_disp_pct and m.mem_disp_pct >= MEM_DISP_MATAR_PCT:
