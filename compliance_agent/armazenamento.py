@@ -100,6 +100,8 @@ def configurar(caminho: Path | str | None = None) -> dict:
     principal = cfg["principal"]
     fora = suspensas()                  # remoto suspenso pelo verificador sai da 2ª cópia até voltar
     segunda = tuple(n for n in cfg.get("segunda_copia", []) if n in rem and n != principal and n not in fora)
+    # remoto preso a esta máquina (o HD do it-campo) é a ÚLTIMA opção da 2ª cópia: outro meio físico, fora da nuvem
+    segunda += tuple(n for n, c in rem.items() if c.get("so_no") and n not in segunda and n != principal)
     if principal not in rem or not segunda:
         raise ValueError("config das nuvens: principal ausente ou segunda_copia vazia")
     reob = os.environ.get("JFN_DESTINO_REOBTIVEL", principal)

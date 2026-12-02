@@ -947,12 +947,14 @@ def test_hd_externo_so_existe_no_it_campo_e_vira_destino_do_reobtivel_la(monkeyp
     monkeypatch.setenv("JFN_MAQUINA", "vm1")
     monkeypatch.delenv("JFN_DESTINO_REOBTIVEL", raising=False)
     A.configurar()
-    assert "hd" not in A.NUVENS["remotos"] and "hd" not in A.DESTINOS
+    assert "hd" not in A.NUVENS["remotos"] and "hd" not in A.DESTINOS and "hd" not in A.POLITICA["insubstituivel"][1]
     monkeypatch.setenv("JFN_MAQUINA", "itcampo")
     monkeypatch.setenv("JFN_DESTINO_REOBTIVEL", "hd")
     A.configurar()
     assert A.POLITICA["reobtivel"] == (("hd",),) and A.DESTINOS["hd"] == "hd:frio"
-    assert "hd" not in A.POLITICA["insubstituivel"][1]                          # insubstituível segue na nuvem
+    # insubstituível: Drive + a 2ª nuvem que couber; o HD só como ÚLTIMA opção da 2ª vaga (2/12: B2 e R2 cheios e o
+    # rclone do it-campo sem outras nuvens — o índice não tinha 2º lugar e todo ciclo abortava no fim)
+    assert A.POLITICA["insubstituivel"][1][-1] == "hd" and A.INDICE_REMOTO["hd"] == "hd:indice"
     monkeypatch.setenv("JFN_MAQUINA", "vm2")
     with pytest.raises(ValueError):
         A.configurar()                                                         # VM pedindo o HD: recusa

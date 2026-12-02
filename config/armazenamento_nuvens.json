@@ -20,6 +20,7 @@
       "tipo": "local",
       "raiz": "hd:",
       "frio": "hd:frio",
+      "indice": "hd:indice",
       "medir": "about",
       "margem_gb": 50,
       "preferencia_download": 1,
