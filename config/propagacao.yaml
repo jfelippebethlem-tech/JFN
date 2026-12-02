@@ -774,7 +774,7 @@ derivados:
       "periodo/ob_siafe": "periodo:ob_siafe"
       "orcamento_orgao": "orcamento_orgao:"
       "governo_couto": "governo_couto:base"
-      "fontes/frescor": "fontes:frescor"
+      # fontes/frescor: visão do E15 (fontes_frescor) desde a O9 — quem renova é o E15 (2/12/2026)
     peso: pesado
     debounce_s: 600
     intervalo_min_s: 1800
@@ -920,7 +920,7 @@ derivados:
     depende: [contratos_tcerj]
     prefixos: ["conluio:"]
     urls:
-      "pncp/conluio?esfera=estado": "conluio:estado"
+      # pncp/conluio?esfera=estado: visão do E15 (pncp_conluio_estado) desde a O9 — quem renova é o E15 (2/12/2026)
       "pncp/conluio?esfera=prefeitura": "conluio:prefeitura"
       "pncp/conluio": "conluio:todos"
     peso: pesado

@@ -40,6 +40,17 @@ def test_mapa_de_producao_e_valido_e_sem_ciclo():
     assert len(cfg["derivados"]) >= 10 and len(cfg["fontes"]) >= 15
 
 
+def test_derivado_de_cache_nao_espera_rota_servida_por_visao():
+    """2/12/2026: `/api/fontes/frescor` e `/api/pncp/conluio?esfera=estado` viraram visão materializada (E15) e não
+    regravam mais a chave do cache antigo; painel_ob e painel_conluio esperavam a chave 240 s, falhavam 5× e iam à
+    quarentena (o E15 ficou BLOQUEADO na religação). Rota de visão quem renova é o E15."""
+    from compliance_agent.aplicacao.estagios.materializar import VISOES
+    rotas = {v.rota for v in VISOES.values()}
+    ruins = [(did, u) for did, d in P.carregar()["derivados"].items() if d.get("tipo") == "cache"
+             for u in d.get("urls", {}) if f"/api/{u}" in rotas]
+    assert ruins == []
+
+
 def test_todo_comando_do_mapa_existe_no_repositorio():
     """Derivado que aponta para módulo/arquivo que não existe falharia calado a cada evento."""
     for did, d in P.carregar(RAIZ / "config" / "propagacao.yaml")["derivados"].items():
