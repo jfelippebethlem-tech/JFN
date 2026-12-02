@@ -2415,7 +2415,7 @@ rotinas:
     efeito: {descricao: 'Mapa por município / AP (territorio.db): rodou até o fim sem traceback', so_rc: o derivado não declara arquivo de efeito no propagacao.yaml;
         declarar ao portar}
     nota: trava_externa data/territorio.lock é segurada pela própria tarefa
-    prioridade: 65
+    prioridade: 40   # 2/12: era 65 — painel (E15) parado atrás das rotinas legadas 45 na única vaga pesada da VM-1
     evento:
       depende: [contratos_tcerj, siafe_ob, regra_territorio]
       debounce_s: 900
@@ -2471,7 +2471,7 @@ rotinas:
     timeout_s: 1800
     recursos: [cpu_pesado]
     efeito: {descricao: 'dados.json do site regravado depois do início', arquivo: data/site_dados_marca.json, log_contem: 'site_dados: ok'}
-    prioridade: 60
+    prioridade: 40   # 2/12: era 60 — painel (E15) parado atrás das rotinas legadas 45 na única vaga pesada da VM-1
     evento:
       depende: [siafe_ob, vault_casos_md]
       debounce_s: 900
@@ -2515,7 +2515,7 @@ rotinas:
     recursos: [cpu_pesado]
     efeito: {descricao: data/lentes_estado.json regravado depois do início, arquivo: data/lentes_estado.json}
     trava: data/.lentes.lock
-    prioridade: 75
+    prioridade: 40   # 2/12: era 75 — painel (E15) parado atrás das rotinas legadas 45 na única vaga pesada da VM-1
     evento:
       depende: [siafe_ob, siafe_status]
       debounce_s: 1800
