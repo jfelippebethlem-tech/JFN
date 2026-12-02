@@ -982,7 +982,7 @@ def test_perfil_do_it_campo_tira_as_sessoes_antigas_e_mede_o_c():
     subs = {r.subpastas for r in it.raizes if r.caminho.name == "JFN-sessoes"}
     assert {"*/data/sei_cache/integra_*", "*/data/sei_arquivo/*"} <= subs
     assert any("playwright-artifacts" in g for g in it.tmp_globs)
-    assert not any(r.so_backup and str(r.caminho).startswith("/mnt/c") for r in it.raizes)   # C: sai, não só copia
+    assert not any(str(r.caminho).startswith("/mnt/") for r in it.raizes)       # 9p do WSL trava: C: sai pelo Windows
 
 
 def test_pasta_ilegivel_agora_e_pulada_sem_derrubar_o_ciclo(amb, monkeypatch):

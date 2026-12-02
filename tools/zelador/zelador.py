@@ -153,20 +153,14 @@ def perfis() -> dict[str, Perfil]:
         "itcampo": Perfil(
             "itcampo",
             raizes=[
-                # 2/12/2026 (dono: «o it-campo não deve ficar com esses arquivos do JFN, e sim deve ir pro HD externo»;
-                # «tem que liberar storage no C:»): no it-campo o re-obtível vai para o HD (JFN_DESTINO_REOBTIVEL=hd na
-                # rotina) e SAI do C: — o sei_pdfs deixou de ser só cópia. Os originais da VM-1 já chegam no HD.
-                Raiz(Path("/mnt/c/JFN-Arquivo/sei_pdfs"), "sei_pdf", idade_dias=1, lote_mb=500),
-                Raiz(Path("/mnt/c/JFN-Arquivo/sei_fotos"), "sei_foto", idade_dias=1, lote_mb=500),
-                Raiz(Path("/mnt/c/JFN-Arquivo/sei_fotos_orig"), "sei_foto", idade_dias=1, lote_mb=500),
+                # 2/12/2026 (dono: «tem que liberar storage no C:»; «o it-campo não deve ficar com esses arquivos do JFN, e
+                # sim deve ir pro HD externo»): o C:\JFN-Arquivo sai pelo WINDOWS (deploy/itcampo/empacotar_para_hd.py,
+                # pacotes de 1 GB conferidos por md5) — o /mnt/c do WSL travava o zelador em p9_client_rpc (estado D).
+                # Aqui só o que é nativo do WSL. O re-obtível vai ao HD (JFN_DESTINO_REOBTIVEL=hd na rotina).
                 # sessões de captura do itkava (paradas desde a parada de 24/11; 212 GB dentro do vhdx do WSL, no C:)
                 Raiz(HOME / "JFN-sessoes", "sei_cache", idade_dias=7, subpastas="*/data/sei_cache/integra_*", lote_mb=500),
                 Raiz(HOME / "JFN-sessoes", "sei_cache", idade_dias=7, subpastas="*/data/sei_arquivo/*", lote_mb=500),
-                Raiz(Path("/mnt/c/JFN-Arquivo/vm2_quarentena"), "quarentena", idade_dias=1, lote_mb=500),
-                Raiz(Path("/mnt/c/JFN-Arquivo/vm2_substituidos"), "substituido", idade_dias=1, lote_mb=500),
-                Raiz(Path("/mnt/c/JFN-Arquivo/sei_arquivo_substituido"), "substituido", idade_dias=1, lote_mb=500),
             ],
-            montagens=[Path("/mnt/c")],
             teto_gb=60.0,
             caches_regeneraveis=[".cache/pip", ".cache/uv"],
             # 1.221 pastas de artefato de navegador órfãs nas sessões (15–24/11, ~100 GB)
