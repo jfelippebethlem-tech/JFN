@@ -396,3 +396,19 @@ def test_migracao_legada_so_aplica_no_fluxo_com_zero_perda(monkeypatch):
     assert aplicados == []
     assert L.aplicar_no_fluxo({"perdidos": 0}, {"p": 1}, lambda: con) == {"jobs_novos": 3, "eventos_novos": 1}
     assert aplicados == [{"p": 1}]
+
+
+def test_pdf_legado_nao_achado_fora_do_itcampo_espera_em_vez_de_falhar(monkeypatch, tmp_path):
+    """2/12/2026 (dono: «a fila de OCR tem que funcionar sempre de algum jeito em alguma máquina»): os PDFs da fila
+    legada moram no HD do it-campo. Na volta da VM-2 (it-campo fora) não achar o PDF era falha — 5 e quarentena.
+    Fora do it-campo é ESPERA (não gasta tentativa); no it-campo continua sendo erro."""
+    from compliance_agent import armazenamento
+    from compliance_agent.fluxo.fila import Adiado
+    from compliance_agent.aplicacao.estagios import ocr as O
+    monkeypatch.setattr(O, "raizes_legado", lambda: [tmp_path])
+    monkeypatch.setattr(armazenamento, "obter", lambda p: (_ for _ in ()).throw(FileNotFoundError(str(p))))
+    with pytest.raises(Adiado):
+        O.localizar_pdf(None, "p", "d", "", {"rel": "integra_x/001.pdf"}, no="vm2")
+    with pytest.raises(RuntimeError) as e:
+        O.localizar_pdf(None, "p", "d", "", {"rel": "integra_x/001.pdf"}, no="itcampo")
+    assert not isinstance(e.value, Adiado)

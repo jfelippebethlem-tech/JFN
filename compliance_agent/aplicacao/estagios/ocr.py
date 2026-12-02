@@ -655,7 +655,7 @@ def raizes_legado() -> list[Path]:
                     Path("/mnt/d/JFN-Frio/sei/pdfs_escaneados"), Path("/mnt/d/JFN-Frio/sei/integras_cache")]
 
 
-def localizar_pdf(con, processo: str, doc_id: str, sha: str, payload: dict) -> Path:
+def localizar_pdf(con, processo: str, doc_id: str, sha: str, payload: dict, no: str | None = None) -> Path:
     """O binário do E3 (pela aquisição) ou, na fila legada, `rel` (`integra_<tag>/NNN.pdf`) nas raízes conhecidas e,
     não achando, pela porta única (`armazenamento.obter`) antes de concluir que não existe."""
     if not payload.get("rel"):
@@ -673,6 +673,9 @@ def localizar_pdf(con, processo: str, doc_id: str, sha: str, payload: dict) -> P
     try:
         return armazenamento.obter(A.RAIZ / "data" / "sei_cache" / rel)
     except FileNotFoundError as e:
+        if no and no != "itcampo":           # 2/12/2026: o legado mora no HD do it-campo — fora dele é espera, não falha
+            from compliance_agent.fluxo.fila import Adiado
+            raise Adiado(f"{rel}: PDF só no HD do it-campo — espera o it-campo voltar") from e
         raise RuntimeError(f"{rel}: PDF não está em nenhuma raiz nem na porta única (HD desligado?)") from e
 
 
@@ -724,7 +727,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     raiz = Path(payload["raiz_texto"]) if payload.get("raiz_texto") else None
     con = T.conectar(payload.get("dsn"), payload.get("esquema"))
     try:
-        pdf = localizar_pdf(con, processo, doc_id, sha, payload)
+        pdf = localizar_pdf(con, processo, doc_id, sha, payload, ctx.no)
         sha = sha or T.sha256_arquivo(pdf)                    # item legado: a versão é o arquivo achado
         e4 = e4_do(con, processo, doc_id, sha, pdf, raiz)
         principal, segundo = obter_executores(ctx.no)
