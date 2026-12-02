@@ -383,3 +383,16 @@ def test_ppocrv6_le_a_resposta_do_servidor():
         assert le.texto == "Valor R$ 1.234,56" and le.linhas[0]["conf"] == 0.99 and le.largura == 10
     finally:
         srv.shutdown()
+
+
+def test_migracao_legada_so_aplica_no_fluxo_com_zero_perda(monkeypatch):
+    """2/12/2026 (dono: «a fila de OCR tem que funcionar sempre»): a fila legada (16.956 PDFs da GPU + conferências)
+    nunca foi aplicada no fluxo — o replay provava 0 perda num esquema temporário e parava. O passo de produção só
+    roda com o replay limpo, pela MESMA função idempotente."""
+    aplicados = []
+    monkeypatch.setattr(L, "aplicar", lambda con, plano: aplicados.append(plano) or {"jobs_novos": 3, "eventos_novos": 1})
+    con = type("C", (), {"close": lambda self: None, "commit": lambda self: None})()
+    assert L.aplicar_no_fluxo({"perdidos": 2}, {"p": 1}, lambda: con)["recusado"]
+    assert aplicados == []
+    assert L.aplicar_no_fluxo({"perdidos": 0}, {"p": 1}, lambda: con) == {"jobs_novos": 3, "eventos_novos": 1}
+    assert aplicados == [{"p": 1}]

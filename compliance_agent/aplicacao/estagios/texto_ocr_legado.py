@@ -263,7 +263,8 @@ def reconferir(con, plano: dict) -> dict:
                                                ).fetchone()[0]}
 
 
-def replay(dados: Path, desde: str, esquema_pg: str | None = None, dsn: str | None = None) -> dict:
+def replay(dados: Path, desde: str, esquema_pg: str | None = None, dsn: str | None = None,
+           no_fluxo: bool = False) -> dict:
     import psycopg
 
     from compliance_agent import evidencias as EV
@@ -295,10 +296,25 @@ def replay(dados: Path, desde: str, esquema_pg: str | None = None, dsn: str | No
     finally:
         adm.execute(f'DROP SCHEMA IF EXISTS "{nome}" CASCADE')
         adm.close()
-    return {"desde": desde, "md5_das_filas": f["md5"], "tags": len(tags), "tags_com_processo_no_pg": len(proc),
+    prod = aplicar_no_fluxo(rec, plano, lambda: fila.conectar(dsn)) if no_fluxo else None
+    return {"producao": prod, "desde": desde, "md5_das_filas": f["md5"], "tags": len(tags), "tags_com_processo_no_pg": len(proc),
             "itens": len(plano["itens"]) + len(plano["sem_rel"]), "jobs": len(plano["jobs"]),
             "eventos": len(plano["feitos"]), "aplicacao_1": a1, "aplicacao_2": a2, **rec,
             "esquema_temporario": nome, "segundos": round(time.monotonic() - t0, 1)}
+
+
+def aplicar_no_fluxo(rec: dict, plano: dict, conectar) -> dict:
+    """O passo de PRODUÇÃO (2/12/2026: a fila legada nunca chegou ao fluxo): só com o replay em 0 perda, pela mesma
+    função idempotente do replay — repetir não cria nada."""
+    if rec.get("perdidos") != 0:
+        return {"recusado": f"replay com {rec.get('perdidos')} perdido(s): nada aplicado no fluxo"}
+    con = conectar()
+    try:
+        r = aplicar(con, plano)
+        getattr(con, "commit", lambda: None)()
+        return r
+    finally:
+        con.close()
 
 
 def listar(dados: Path, raiz_cache: Path) -> dict:
@@ -325,11 +341,12 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--desde", required=True)
     r.add_argument("--esquema-pg")
     r.add_argument("--saida")
+    r.add_argument("--aplicar-no-fluxo", action="store_true", help="com o replay em 0 perda, aplica na fila de produção")
     a = ap.parse_args(argv)
     if a.cmd == "listar":
         print(json.dumps(listar(Path(a.dados), Path(a.cache)), ensure_ascii=False))
         return 0
-    out = replay(Path(a.dados), a.desde, a.esquema_pg)
+    out = replay(Path(a.dados), a.desde, a.esquema_pg, no_fluxo=a.aplicar_no_fluxo)
     if a.saida:
         Path(a.saida).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({k: v for k, v in out.items() if k != "amostra_perdidos"}, ensure_ascii=False))
