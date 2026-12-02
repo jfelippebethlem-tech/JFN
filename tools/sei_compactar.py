@@ -45,7 +45,9 @@ ARQUIVO = DADOS / "sei_arquivo"
 INDICE = DADOS / "sei_arquivo_frio.jsonl"
 NO = "it-campo"
 RSYNC_PATH = "wsl -d Ubuntu -e rsync"
-DEST = "/mnt/c/JFN-Arquivo/sei_fotos_orig"
+# 2/12/2026: o C: do it-campo está a 91% e o D: (HD externo, só do JFN) a 24% — os originais vão para o HD; o zelador
+# do it-campo sobe a pasta para a nuvem (so_backup, índice único). O que já foi para o C: continua lá (índice abaixo).
+DEST = os.environ.get("JFN_COMPACTAR_DEST") or "/mnt/d/JFN-Frio/sei/fotos_orig_vm1"
 REGISTRO = "compactado.json"
 ORIGINAIS = {".jpg", ".jpeg", ".png"}
 LADO = 1600              # as páginas do arquivador já saem com ~1.240 px: o ganho vem do cinza + WebP, não do corte

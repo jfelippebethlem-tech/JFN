@@ -154,6 +154,8 @@ def perfis() -> dict[str, Perfil]:
                 Raiz(Path("/mnt/c/JFN-Arquivo/sei_pdfs"), "sei_pdf", idade_dias=1, so_backup=True),  # `--itcampo-local`
                 Raiz(Path("/mnt/c/JFN-Arquivo/sei_fotos"), "sei_foto", idade_dias=1),
                 Raiz(Path("/mnt/c/JFN-Arquivo/sei_fotos_orig"), "sei_foto", idade_dias=1),
+                # 2/12/2026: originais das páginas compactadas da VM-1 no HD externo (o HD é o lugar; a nuvem, a cópia)
+                Raiz(Path("/mnt/d/JFN-Frio/sei/fotos_orig_vm1"), "sei_foto", idade_dias=1, so_backup=True),
                 Raiz(Path("/mnt/c/JFN-Arquivo/vm2_quarentena"), "quarentena", idade_dias=1),
                 Raiz(Path("/mnt/c/JFN-Arquivo/vm2_substituidos"), "substituido", idade_dias=1),
                 Raiz(Path("/mnt/c/JFN-Arquivo/sei_arquivo_substituido"), "substituido", idade_dias=1),

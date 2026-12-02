@@ -2748,9 +2748,8 @@ rotinas:
     - {cron: 25 * * * *}
   sei_compactar:
     estagio: E7
-    ativa: false
-    substituida_por: E7
-    bloqueio: 'O9.0 (25/11/2026): substituída pelo nativo E7 arquivar (O3.4, 13c3935e; O0.2 fechado em cb01a5db): apaga só com md5 duplo. volta ao legado: tools/religar_o90.py --desfazer'
+    ativa: true
+    nota: '2/12/2026 religada SÓ na VM-1: o E7 arquivar cobre as versões da VM-2; as páginas escaneadas de data/sei_arquivo/*/fotos da VM-1 ficaram sem saída (disco a 91%). Original → HD do it-campo (D:/JFN-Frio/sei/fotos_orig_vm1, sha256 conferido lá antes de sair) e zelador do it-campo → nuvem.'
     descricao: Compactação das páginas escaneadas do arquivo SEI (WebP cinza local + original no it-campo)
     comando: ['{py}', -m, tools.sei_compactar, --limite, '40']
     timeout_s: 3300
