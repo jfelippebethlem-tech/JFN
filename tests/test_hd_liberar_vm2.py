@@ -29,3 +29,13 @@ def test_so_apaga_com_as_quatro_provas(tmp_path):
 
 def test_caminho_do_hd_vira_o_do_wsl():
     assert H.caminho_wsl("D:/JFN-Frio/sei/a.pdf") == "/mnt/d/JFN-Frio/sei/a.pdf"
+
+
+def test_le_o_indice_da_migracao_e_os_complementos(tmp_path, monkeypatch):
+    """2/12/2026: 12.368 PDFs chegaram ao HD depois do índice de 24/11 — o complemento (md5 dos dois lados) entra
+    pela mesma porta das quatro provas."""
+    monkeypatch.setattr(H, "MIG", tmp_path)
+    (tmp_path / "indice_sei_pdfs.jsonl").write_text("{}\n")
+    (tmp_path / "indice_sei_pdfs_complemento_20261202.jsonl").write_text("{}\n")
+    (tmp_path / "indice_sei_pdfs_outra.jsonl").write_text("{}\n")             # não é complemento: fora
+    assert [p.name for p in H.indices("sei_pdfs")] == ["indice_sei_pdfs.jsonl", "indice_sei_pdfs_complemento_20261202.jsonl"]

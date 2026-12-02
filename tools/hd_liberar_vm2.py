@@ -54,6 +54,11 @@ def motivo_para_ficar(rec: dict, local: Path, no_hd: dict[str, int]) -> str | No
     return None
 
 
+def indices(src: str) -> list[Path]:
+    """O índice da migração e os complementos (md5 conferido dos dois lados depois dela)."""
+    return [p for p in [MIG / f"indice_{src}.jsonl", *sorted(MIG.glob(f"indice_{src}_complemento*.jsonl"))] if p.exists()]
+
+
 def inventario_hd(prefixo: str) -> dict[str, int]:
     from compliance_agent import credenciais
     from compliance_agent.aplicacao.estagios import fatos as E8
@@ -73,12 +78,12 @@ def main(argv=None) -> int:
     no_hd = inventario_hd("/mnt/d/JFN-Frio/")
     total = {"apagados": 0, "bytes": 0, "ficam": {}}
     for src in a.fonte or FONTES:
-        ind = MIG / f"indice_{src}.jsonl"
-        if not ind.exists():
+        inds = indices(src)
+        if not inds:
             total["ficam"][f"{src}: sem índice"] = 1
             continue
         log = open(MIG / f"liberado_{src}.jsonl", "a", encoding="utf-8") if a.aplicar else None
-        for linha in open(ind, encoding="utf-8"):
+        for linha in (ln for ind in inds for ln in open(ind, encoding="utf-8")):
             rec = json.loads(linha)
             local = FRIO / src / rec["origem_rel"]
             m = motivo_para_ficar(rec, local, no_hd)
