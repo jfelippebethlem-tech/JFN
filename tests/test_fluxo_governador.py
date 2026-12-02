@@ -104,7 +104,8 @@ def test_slots_iniciais_da_secao_3_4():
     assert {k: v for k, v in g.slots_do_no("vm1").items() if k != "navegador"} == G.SLOTS_INICIAIS["vm1"]
     assert g.slots_do_no("vm2") == G.SLOTS_INICIAIS["vm2"] and g.slots_do_no("itcampo") == G.SLOTS_INICIAIS["itcampo"]
     assert G.SLOTS_INICIAIS["vm2"]["navegador"] == 1 and "gpu" not in G.SLOTS_INICIAIS["vm2"]
-    assert G.SLOTS_INICIAIS["itcampo"]["gpu"] == 1 and G.SLOTS_INICIAIS["itcampo"]["navegador"] == 6
+    # gpu 1→2 (2/12/2026): o vLLM do Surya junta dois documentos em lote (ocr._trava_gpu com 2 vagas)
+    assert G.SLOTS_INICIAIS["itcampo"]["gpu"] == 2 and G.SLOTS_INICIAIS["itcampo"]["navegador"] == 6
 
 
 def test_medir_le_a_maquina_sem_quebrar(tmp_path):

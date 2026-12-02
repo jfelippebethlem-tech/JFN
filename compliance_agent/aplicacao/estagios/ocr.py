@@ -489,16 +489,31 @@ def _ppocrv6_disponivel(url: str | None = None) -> bool:
 
 @contextlib.contextmanager
 def _trava_gpu():
-    """Uma leitura por vez na GPU deste nó (a mesma placa serve as sessões SEI e o lote)."""
+    """Até `JFN_OCR_GPU_VAGAS` leituras ao mesmo tempo na GPU deste nó (padrão 2). 2/12/2026: com uma vaga só, um PDF
+    longo (25+ min) parava a fila inteira; o vLLM do Surya junta pedidos simultâneos em lote (a VRAM dele é fixa). A
+    vaga 0 é o `e5.lock` de sempre — o lote legado e a sombra O3.6 seguram o mesmo arquivo e seguem coordenados."""
     import fcntl
-    caminho = Path(os.environ.get(ENV_TRAVA_GPU) or Path.home() / "jfn-gpu" / "ocr" / "e5.lock")
-    caminho.parent.mkdir(parents=True, exist_ok=True)
-    with open(caminho, "w") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
+    base = Path(os.environ.get(ENV_TRAVA_GPU) or Path.home() / "jfn-gpu" / "ocr" / "e5.lock")
+    base.parent.mkdir(parents=True, exist_ok=True)
+    n = max(1, int(os.environ.get("JFN_OCR_GPU_VAGAS") or 2))
+    vagas = [base] + [base.with_name(f"{base.name}.{i}") for i in range(1, n)]
+    f = None
+    for c in vagas:
+        g = open(c, "w")
         try:
-            yield
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
+            fcntl.flock(g, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            f = g
+            break
+        except BlockingIOError:
+            g.close()
+    if f is None:                                     # todas ocupadas: espera a vaga 0
+        f = open(base, "w")
+        fcntl.flock(f, fcntl.LOCK_EX)
+    try:
+        yield
+    finally:
+        fcntl.flock(f, fcntl.LOCK_UN)
+        f.close()
 
 
 def _gpu_disponivel() -> bool:
