@@ -45,7 +45,10 @@ def _gerar(tipo: str, payload: dict) -> list[tuple[str, dict]]:
                     continue
             except ErroPermanente:              # detector sem exigência na E9: fora (o E10 o recusaria igual)
                 continue
-            out.append((f"detectar:{did}:{ex or 'todos'}", {"detector": did, **({"exercicio": ex} if ex else {})}))
+            # a VERSAO da regra na chave (2/12/2026): versão nova = job novo — sem ela a regra que subia de versão nunca
+            # rodava (a chave antiga já estava `feito`); o sha do módulo fica de fora (comentário não re-roda tudo)
+            v = DM.carregar_detector(did).VERSAO
+            out.append((f"detectar:{did}:{ex or 'todos'}@{v}", {"detector": did, **({"exercicio": ex} if ex else {})}))
         return out
     if tipo in ("conferir", "caso"):
         rodada = str(payload.get("rodada") or "").strip()

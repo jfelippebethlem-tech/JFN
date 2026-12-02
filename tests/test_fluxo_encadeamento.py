@@ -521,3 +521,21 @@ def test_um_job_da_assinatura_por_no(con, esquema_tmp, tmp_path):
     finally:
         sup.filhos = []
         sup.fechar()
+
+
+def test_expandir_detectar_poe_a_versao_da_regra_na_chave(monkeypatch):
+    """2/12/2026: o E10 de pico/estreante/concentração subiu de versão (denominador como fato) e NADA rodou — a chave
+    `detectar:<regra>:todos` já estava `feito` e a expansão não reabre. Com a VERSAO na chave, versão nova = job novo;
+    a mesma versão segue idempotente (o sha do módulo NÃO entra: editar um comentário não re-roda tudo)."""
+    from types import SimpleNamespace
+    from compliance_agent.aplicacao import detectores as DM
+    from compliance_agent.aplicacao.estagios import detectar as D
+    from compliance_agent.fluxo import expandir as X
+    monkeypatch.setattr(DM, "MODULOS", {"e10.x": "m"})
+    monkeypatch.setattr(D, "exigencia", lambda did: ("ob_siafe", "?"))
+    v = {"VERSAO": "e10-x-1"}
+    monkeypatch.setattr(DM, "carregar_detector", lambda did: SimpleNamespace(**v))
+    k1 = [c for c, _ in X._gerar("detectar", {"unidade": "ob_siafe"})]
+    v["VERSAO"] = "e10-x-2"
+    k2 = [c for c, _ in X._gerar("detectar", {"unidade": "ob_siafe"})]
+    assert k1 == ["detectar:e10.x:todos@e10-x-1"] and k2 == ["detectar:e10.x:todos@e10-x-2"]
