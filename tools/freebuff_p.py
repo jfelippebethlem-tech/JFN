@@ -528,8 +528,24 @@ TAREFAS_JUIZ_FREEBUFF = ("pericia_integral", "conferencia_e12")       # as da es
 MODELO_JUIZ = "freebuff:deepseek-v4.1-flash@teste"
 
 
+# Dono 2/12/2026: «não é pra colocar assinatura no fluxo do JFN agora, e sim fazer ele rodar bem com o freebuff».
+# JFN_SEM_ASSINATURA=1 (drop-in do serviço do FLUXO; painel/Yoda seguem como estão): nenhuma tarefa chega ao CLI/API
+# do Claude; no nó com freebuff (JFN_FREEBUFF_JUIZ=1) ele atende toda tarefa de LLM menos estas — a conferência do
+# Opus espera o Opus (nunca VERIFICADO sem ele) e o canário mede a assinatura, não o freebuff.
+ENV_SEM_ASSINATURA = "JFN_SEM_ASSINATURA"
+MOTIVO_SEM_ASSINATURA = "assinatura fora do fluxo do JFN (dono 2/12: só freebuff)"
+TAREFAS_SO_OPUS = ("conferencia_opus", "verificacao_opus", "canario")
+
+
+def sem_assinatura() -> bool:
+    return os.environ.get(ENV_SEM_ASSINATURA, "").strip() == "1"
+
+
 def opus_fora(tarefa: str, modelo: str) -> str | None:
-    """Motivo para NÃO chamar o Opus (None = pode). Chave: JFN_OPUS_FORA_PERICIA=1."""
+    """Motivo para NÃO chamar o Opus (None = pode). Chave: JFN_OPUS_FORA_PERICIA=1. Com JFN_SEM_ASSINATURA=1, nenhum
+    modelo do Claude (o motivo vale para todos)."""
+    if sem_assinatura():
+        return MOTIVO_SEM_ASSINATURA
     if os.environ.get("JFN_OPUS_FORA_PERICIA", "").strip() != "1" or "opus" not in (modelo or "").lower():
         return None
     return "Opus fora da perícia e da conferência (dono 30/11)" if tarefa in TAREFAS_SEM_OPUS else None
@@ -537,7 +553,9 @@ def opus_fora(tarefa: str, modelo: str) -> str | None:
 
 def juiz_ligado(tarefa: str) -> bool:
     """O freebuff julga esta tarefa no lugar do Opus? Chave: JFN_FREEBUFF_JUIZ=1 (só no nó com conta do freebuff)."""
-    return os.environ.get("JFN_FREEBUFF_JUIZ", "").strip() == "1" and tarefa in TAREFAS_JUIZ_FREEBUFF
+    if os.environ.get("JFN_FREEBUFF_JUIZ", "").strip() != "1":
+        return False
+    return tarefa not in TAREFAS_SO_OPUS if sem_assinatura() else tarefa in TAREFAS_JUIZ_FREEBUFF
 
 
 def julgar(tarefa: str, prompt: str, *, sistema: str = "", schema=None, timeout: float = 900) -> tuple[str, str] | None:

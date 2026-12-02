@@ -698,6 +698,8 @@ def leitor_assinatura(con_fluxo=None) -> Leitor:
         except (G.SemProvedor, G.OrcamentoEsgotado, G.CamadaForaDaPolitica) as e:
             print(f"fatos: assinatura não leu — {str(e)[:200]}", file=sys.stderr)
             return None
+        if (r.modelo or "").startswith("freebuff:"):   # dono 2/12: fluxo sem assinatura — quem leu foi o freebuff
+            return Leitura(texto=r.texto, motor=r.modelo)
         return Leitura(texto=r.texto, motor=f"{r.modelo or MODELO}@assinatura")
     return ler
 

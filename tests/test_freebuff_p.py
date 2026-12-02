@@ -452,3 +452,43 @@ def test_agente_ocioso_sem_resposta_reenvia_em_vez_de_esperar_o_prazo(monkeypatc
     t0 = relogio["t"]
     rc, txt = F.perguntar("a", timeout=1200)
     assert rc == 0 and estado["pedidos"] == 2 and relogio["t"] - t0 < 300
+
+
+def test_fluxo_sem_assinatura_freebuff_atende_o_e8_e_nada_chama_o_claude(monkeypatch):
+    """Dono 2/12/2026: «não é pra colocar assinatura no fluxo do JFN agora, e sim fazer ele rodar bem com o freebuff».
+    JFN_SEM_ASSINATURA=1 (só no serviço do fluxo): nenhuma tarefa chega ao CLI/API do Claude; no nó com freebuff ele
+    atende as tarefas de LLM (inclusive a leitura integral do E8), menos a conferência do Opus (nunca VERIFICADO sem
+    o Opus) e o canário."""
+    from compliance_agent.llm import claude_motor as CM
+    monkeypatch.setenv("JFN_SEM_ASSINATURA", "1")
+    monkeypatch.delenv("JFN_OPUS_FORA_PERICIA", raising=False)
+    monkeypatch.setenv("JFN_FREEBUFF_JUIZ", "1")
+    assert F.juiz_ligado("leitura_integral") and F.juiz_ligado("pericia_integral")
+    assert not F.juiz_ligado("conferencia_opus") and not F.juiz_ligado("canario")
+    assert F.opus_fora("leitura_integral", CM.MODELO_VOLUME)                  # Haiku/Sonnet também ficam fora
+    assert CM.pensar("lex_execucao", "x", modelo=CM.MODELO_VOLUME, executar=lambda *a, **k: 1 / 0) is None
+    assert "assinatura fora do fluxo" in CM.ultimo_motivo
+    monkeypatch.setenv("JFN_FREEBUFF_JUIZ", "0")                              # nó sem freebuff: ninguém atende
+    assert not F.juiz_ligado("leitura_integral")
+
+
+def test_porta_do_ritmo_no_fluxo_sem_assinatura(monkeypatch):
+    from compliance_agent.fluxo import ritmo as R
+    monkeypatch.setenv("JFN_SEM_ASSINATURA", "1")
+    monkeypatch.setenv("JFN_FREEBUFF_JUIZ", "1")
+    assert R.motivo(object(), "leitura_integral") is None and R.motivo_local("leitura_integral") is None
+    monkeypatch.setenv("JFN_FREEBUFF_JUIZ", "0")
+    assert "assinatura fora do fluxo" in R.motivo(object(), "leitura_integral")
+    assert "assinatura fora do fluxo" in R.motivo_local("leitura_integral")
+
+
+def test_e8_le_pelo_freebuff_no_fluxo_sem_assinatura(monkeypatch):
+    """O leitor do E8 (gateway, só a camada 2) chega ao freebuff, não ao Claude."""
+    from compliance_agent.aplicacao.estagios import fatos as E8
+    monkeypatch.setenv("JFN_SEM_ASSINATURA", "1")
+    monkeypatch.setenv("JFN_FREEBUFF_JUIZ", "1")
+    pedidos = []
+    monkeypatch.setattr(F, "pensar", lambda t, p, **k: pedidos.append(t) or SimpleNamespace(texto='{"fatos": []}'))
+    r = E8.leitor_assinatura(None)("sistema", "texto da fatia")
+    assert r is not None and r.texto == '{"fatos": []}' and pedidos == ["leitura_integral"]
+    assert r.motor == F.MODELO_JUIZ and "assinatura" not in r.motor            # proveniência: quem leu de verdade
