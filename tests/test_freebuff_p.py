@@ -510,3 +510,28 @@ def test_pool_usa_a_conta_livre_e_cada_uma_uma_vez(monkeypatch, tmp_path):
         fcntl.flock(ocupada, fcntl.LOCK_EX)
         assert F.pensar("leitura_integral", "x").texto == "ok vm3"
     assert usados == ["local", "vm3"]
+
+
+def test_pool_poe_em_resfriamento_a_conta_que_falha(monkeypatch, tmp_path):
+    """2/12/2026: a VM-3 recusou ssh (penalidade do sshd) e, sempre «livre», atraiu 508 jobs em rajada. Conta que
+    falha sai do pool por um tempo; com todas fora, ninguém é chamado."""
+    monkeypatch.setattr(F, "LOCKS_POOL", tmp_path)
+    monkeypatch.setenv("JFN_FREEBUFF_POOL", "vm3,vm1")
+    monkeypatch.delenv("JFN_FREEBUFF_NO", raising=False)
+    monkeypatch.setattr(F.random, "shuffle", lambda x: None)
+    chamados = []
+
+    def remoto(no, p, r, t, conta=""):
+        chamados.append(no)
+        return (2, "ssh: connect to host x port 22: Connection refused") if no == "vm3" else (0, "ok vm1")
+    monkeypatch.setattr(F, "perguntar_remoto", remoto)
+    assert F.pensar("conferencia_e12", "x") is None                          # vm3 falhou: resfria
+    assert F.pensar("conferencia_e12", "x").texto == "ok vm1"                # pula a vm3
+    assert chamados == ["vm3", "vm1"]
+    monkeypatch.setattr(F, "perguntar_remoto", lambda *a, **k: (2, "falhou"))
+    assert F.pensar("conferencia_e12", "x") is None                          # vm1 falha também: as duas fora
+    chamados.clear()
+    monkeypatch.setattr(F, "perguntar_remoto", remoto)
+    assert F.pensar("conferencia_e12", "x") is None and chamados == []        # ninguém chamado
+    from compliance_agent.llm import claude_motor
+    assert "pool" in claude_motor.ultimo_motivo

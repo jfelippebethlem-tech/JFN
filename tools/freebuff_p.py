@@ -507,21 +507,43 @@ def _membros_pool() -> list[str]:
     return [m.strip() for m in os.environ.get("JFN_FREEBUFF_POOL", "").split(",") if m.strip()]
 
 
+RESFRIAR_S, RESFRIAR_TETO_S = 600, 3600
+
+
+def _arq_pool(m: str, ext: str) -> Path:
+    return LOCKS_POOL / f"freebuff_pool_{re.sub(r'[^\w-]', '_', m)}.{ext}"
+
+
+def _resfriar(m: str, rc: int) -> None:
+    """Conta que falhou sai do pool por um tempo (2/12/2026: a VM-3 recusou ssh e, sempre «livre», atraiu 508 jobs
+    em rajada — a falha instantânea faz a conta parecer a mais desocupada). Teto do dia (rc 4): 1 h."""
+    _arq_pool(m, "fora").write_text(str(time.time() + (RESFRIAR_TETO_S if rc == 4 else RESFRIAR_S)))
+
+
+def _fora(m: str) -> bool:
+    try:
+        return float(_arq_pool(m, "fora").read_text() or 0) > time.time()
+    except (OSError, ValueError):
+        return False
+
+
 def _reservar_membro(membros: list[str]):
-    """(membro, trava aberta) — a 1ª conta livre em ordem sorteada; todas ocupadas ⇒ espera numa sorteada.
-    Dono 2/12/2026: «use 100% dos freebuffs» — uma chamada por conta de cada vez, as contas em paralelo."""
+    """(membro, trava aberta) — a 1ª conta livre em ordem sorteada; todas ocupadas ⇒ espera numa sorteada; todas em
+    resfriamento ⇒ (None, None). Dono 2/12/2026: «use 100% dos freebuffs» — uma chamada por conta de cada vez."""
     LOCKS_POOL.mkdir(parents=True, exist_ok=True)
-    ordem = list(membros)
+    ordem = [m for m in membros if not _fora(m)]
+    if not ordem:
+        return None, None
     random.shuffle(ordem)
     for m in ordem:
-        fh = open(LOCKS_POOL / f"freebuff_pool_{re.sub(r'[^\w-]', '_', m)}.lock", "w")
+        fh = open(_arq_pool(m, "lock"), "w")
         try:
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return m, fh
         except BlockingIOError:
             fh.close()
     m = ordem[0]
-    fh = open(LOCKS_POOL / f"freebuff_pool_{re.sub(r'[^\w-]', '_', m)}.lock", "w")
+    fh = open(_arq_pool(m, "lock"), "w")
     fcntl.flock(fh, fcntl.LOCK_EX)
     return m, fh
 
@@ -534,9 +556,12 @@ def pensar(tarefa: str, entrada: str, *, sistema: str = "", timeout: float = 600
     from compliance_agent.llm import claude_motor
     prompt = f"{sistema}\n\n{entrada}" if sistema else entrada
     no, conta = os.environ.get("JFN_FREEBUFF_NO", ""), os.environ.get("JFN_FREEBUFF_CONTA", "")
-    trava = None
+    trava = m = None
     if (membros := _membros_pool()) and not no:
         m, trava = _reservar_membro(membros)
+        if m is None:
+            claude_motor.ultimo_motivo = "freebuff parado: todas as contas do pool em resfriamento"
+            return None
         no = "" if m == "local" else m
     try:
         rc, texto = (perguntar_remoto(no, prompt, tarefa, int(timeout), conta=conta) if no
@@ -544,6 +569,8 @@ def pensar(tarefa: str, entrada: str, *, sistema: str = "", timeout: float = 600
     finally:
         if trava is not None:
             trava.close()
+    if m is not None and not (rc == 0 and texto.strip()):
+        _resfriar(m, rc)
     if rc == 0 and texto.strip():
         return SimpleNamespace(texto=texto, modelo=MODELO)
     # sem resposta pode ser a cota diária acabando (o texto do aviso de fim de cota não é conhecido): para a rodada
