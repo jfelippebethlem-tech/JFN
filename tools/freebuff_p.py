@@ -500,6 +500,32 @@ def com_licao(tarefa: str, prompt: str, com_ancoras: bool = False) -> str:
     return "\n".join(x for x in (prompt, lic, anc) if x) if (lic or anc) else prompt
 
 
+LOCKS_POOL = Path(__file__).resolve().parents[1] / "data" / "locks"
+
+
+def _membros_pool() -> list[str]:
+    return [m.strip() for m in os.environ.get("JFN_FREEBUFF_POOL", "").split(",") if m.strip()]
+
+
+def _reservar_membro(membros: list[str]):
+    """(membro, trava aberta) — a 1ª conta livre em ordem sorteada; todas ocupadas ⇒ espera numa sorteada.
+    Dono 2/12/2026: «use 100% dos freebuffs» — uma chamada por conta de cada vez, as contas em paralelo."""
+    LOCKS_POOL.mkdir(parents=True, exist_ok=True)
+    ordem = list(membros)
+    random.shuffle(ordem)
+    for m in ordem:
+        fh = open(LOCKS_POOL / f"freebuff_pool_{re.sub(r'[^\w-]', '_', m)}.lock", "w")
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return m, fh
+        except BlockingIOError:
+            fh.close()
+    m = ordem[0]
+    fh = open(LOCKS_POOL / f"freebuff_pool_{re.sub(r'[^\w-]', '_', m)}.lock", "w")
+    fcntl.flock(fh, fcntl.LOCK_EX)
+    return m, fh
+
+
 def pensar(tarefa: str, entrada: str, *, sistema: str = "", timeout: float = 600, **_kw):
     """Mesmo contrato de `claude_motor.pensar` (dono 30/11/2026: «o freebuff entrará substituindo o opus em tudo» +
     «só não use a conferência ou perícia integral do opus»): o freebuff NÃO escreve na fila do Opus nem faz perícia
@@ -508,8 +534,16 @@ def pensar(tarefa: str, entrada: str, *, sistema: str = "", timeout: float = 600
     from compliance_agent.llm import claude_motor
     prompt = f"{sistema}\n\n{entrada}" if sistema else entrada
     no, conta = os.environ.get("JFN_FREEBUFF_NO", ""), os.environ.get("JFN_FREEBUFF_CONTA", "")
-    rc, texto = (perguntar_remoto(no, prompt, tarefa, int(timeout), conta=conta) if no
-                 else perguntar(prompt, tarefa, int(timeout), conta=conta))
+    trava = None
+    if (membros := _membros_pool()) and not no:
+        m, trava = _reservar_membro(membros)
+        no = "" if m == "local" else m
+    try:
+        rc, texto = (perguntar_remoto(no, prompt, tarefa, int(timeout), conta=conta) if no
+                     else perguntar(prompt, tarefa, int(timeout), conta=conta))
+    finally:
+        if trava is not None:
+            trava.close()
     if rc == 0 and texto.strip():
         return SimpleNamespace(texto=texto, modelo=MODELO)
     # sem resposta pode ser a cota diária acabando (o texto do aviso de fim de cota não é conhecido): para a rodada

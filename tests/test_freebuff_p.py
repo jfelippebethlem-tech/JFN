@@ -492,3 +492,21 @@ def test_e8_le_pelo_freebuff_no_fluxo_sem_assinatura(monkeypatch):
     r = E8.leitor_assinatura(None)("sistema", "texto da fatia")
     assert r is not None and r.texto == '{"fatos": []}' and pedidos == ["leitura_integral"]
     assert r.motor == F.MODELO_JUIZ and "assinatura" not in r.motor            # proveniência: quem leu de verdade
+
+
+def test_pool_usa_a_conta_livre_e_cada_uma_uma_vez(monkeypatch, tmp_path):
+    """Dono 2/12: «use 100% dos freebuffs» — o nó do fluxo usa as contas ao alcance (JFN_FREEBUFF_POOL=local,vm3,vm1),
+    uma chamada por conta de cada vez; ocupada a 1ª, vai na seguinte."""
+    import fcntl
+    monkeypatch.setattr(F, "LOCKS_POOL", tmp_path)
+    monkeypatch.setenv("JFN_FREEBUFF_POOL", "local,vm3")
+    monkeypatch.delenv("JFN_FREEBUFF_NO", raising=False)
+    monkeypatch.setattr(F.random, "shuffle", lambda x: None)                  # ordem fixa no teste
+    usados = []
+    monkeypatch.setattr(F, "perguntar", lambda p, r, t, conta="": usados.append("local") or (0, "ok local"))
+    monkeypatch.setattr(F, "perguntar_remoto", lambda no, p, r, t, conta="": usados.append(no) or (0, f"ok {no}"))
+    assert F.pensar("leitura_integral", "x").texto == "ok local"
+    with open(tmp_path / "freebuff_pool_local.lock", "w") as ocupada:       # outra chamada segura a conta local
+        fcntl.flock(ocupada, fcntl.LOCK_EX)
+        assert F.pensar("leitura_integral", "x").texto == "ok vm3"
+    assert usados == ["local", "vm3"]
