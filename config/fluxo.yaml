@@ -144,7 +144,9 @@ estagios:
     tipo: fatos
     nome: Fatos do processo
     recursos: [llm]
-    nos: [vm2, itcampo]
+    # vm1 (2/12/2026): fluxo sem assinatura — a conta do freebuff da VM-1 lê o E8; na VM-2 o pool fica com o E12 (30)
+    # e o E11 (40), que pela prioridade seguravam o E8 (45) parado (811 na fila, 0 lidos)
+    nos: [vm2, itcampo, vm1]
     volta:
       nos: [vm2]
     timeout_s: 3600
