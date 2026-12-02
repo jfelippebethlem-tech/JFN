@@ -1015,3 +1015,22 @@ def test_lote_junta_pastas_pequenas_num_pacote_e_indexa_cada_membro(amb):
     con = A.conectar()
     origens = {r[0] for r in con.execute("SELECT caminho FROM membros")}
     assert len(origens) == 6 and all("integra_" in o for o in origens)          # cada PDF achável pelo caminho
+
+
+def test_stat_no_hd_local_pede_so_md5_e_sha1(tmp_path, monkeypatch):
+    """2/12/2026: no HD (remoto `local`) o rclone calcula TODOS os hashes ao conferir — 607 s para um pacote de 1,67 GB,
+    acima do prazo de 600 s: a cópia virava 'sumida' e o ciclo abortava. Local: só md5 e sha1. Nuvem: igual (os hashes
+    vêm dos metadados e o Dropbox/dosya dependem de outros tipos)."""
+    monkeypatch.setenv("JFN_MAQUINA", "itcampo")
+    A.configurar()
+    try:
+        rc = _rc(tmp_path)
+        rc.orcamento.maq = "itcampo"
+        rc.stat("hd:frio/x.tar")
+        rc.stat("gdrive:frio/x.tar")
+        hd, gd = [c for c in rc.chamadas if c[0] == "lsjson"]
+        assert "--hash-type" in hd and "md5" in hd and "sha1" in hd and hd.count("--hash-type") == 2
+        assert "--hash-type" not in gd
+    finally:
+        monkeypatch.setenv("JFN_MAQUINA", "teste")
+        A.configurar()

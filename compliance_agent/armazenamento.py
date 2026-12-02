@@ -625,7 +625,11 @@ class Rclone:
         nome, motivo = self._gate("stat", remoto)
         if motivo:
             return None
-        r = self._run(["lsjson", "--stat", "--hash", remoto], timeout=600)
+        # remoto LOCAL (o HD do it-campo): o rclone calcularia todos os hashes (blake3, whirlpool…) — 607 s num pacote de
+        # 1,67 GB, acima do prazo, e a cópia virava 'sumida' (2/12/2026). Só os que a conferência usa.
+        so = (["--hash-type", "md5", "--hash-type", "sha1"]
+              if NUVENS["remotos"].get(nome, {}).get("tipo") == "local" else [])
+        r = self._run(["lsjson", "--stat", "--hash", *so, remoto], timeout=600)
         self._registrar(nome, "stat", r)
         if r.returncode != 0:
             return None
