@@ -77,6 +77,7 @@ class Raiz:
     fila_viva: list = field(default_factory=list)   # arquivos com listas de relativos que não podem sair
     so_backup: bool = False                         # sobe e indexa, mas não apaga o local
     recursivo: bool = True                          # 'arquivos': False = só o 1º nível (as subpastas vão em pacote)
+    subpastas: str = "*"                            # 'pastas': só as subpastas que casam (2/12: sei_cache tem estado vivo)
 
 
 def _itcampo_original(p: Path) -> Path:
@@ -112,6 +113,11 @@ def perfis() -> dict[str, Perfil]:
                 Raiz(J / "data" / "vm2_quarentena", "quarentena", idade_dias=2),
                 Raiz(J / "data" / "vm2_entrega" / "_substituidos", "substituido", idade_dias=2),
                 Raiz(J / "data" / "sei_arquivo" / "_substituido", "substituido", idade_dias=7),
+                # 2/12/2026 (dono: «o fluxo todo tem que rodar, qualquer coisa tem as nuvens e o hd externo»): as
+                # íntegras da VM-1 ficaram sem saída quando o sei_arquivo_frio virou E7 (que só cuida da VM-2) — disco a
+                # 91% e o governador segurando todo cpu_pesado. Re-obtível: 1 cópia no Drive pela porta; quem precisa do
+                # PDF acha por binario_onde → armazenamento.obter. O estado vivo de sei_cache (SIAFE, travas) fica.
+                Raiz(J / "data" / "sei_cache", "sei_pdf", idade_dias=7, subpastas="integra_*"),
                 Raiz(HOME / "Desktop" / "it-campo" / "vm1", "quarentena", idade_dias=0, original=_itcampo_original),
                 Raiz(HOME / ".claude" / "projects", "sessao_claude", modo="arquivos", idade_dias=21,
                      padrao="*.jsonl"),
@@ -320,7 +326,7 @@ def coletar(c: Ciclo) -> None:
                     continue                    # subpasta: é de outra raiz (modo pastas), não unidade solta
                 grupos.append((f, [f]))
         else:
-            for sub in sorted(p for p in raiz.caminho.iterdir() if p.is_dir() and not p.is_symlink()):
+            for sub in sorted(p for p in raiz.caminho.glob(raiz.subpastas) if p.is_dir() and not p.is_symlink()):
                 grupos.append((sub, [f for f in sub.rglob("*") if f.is_file() or f.is_symlink()]))
         for alvo, arquivos in grupos:
             if not arquivos:

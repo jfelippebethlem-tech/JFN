@@ -925,3 +925,16 @@ def test_podar_nada_sai_se_o_backup_mais_novo_nao_cumpre_a_politica(amb):
     assert con.execute("SELECT count(*) FROM journal WHERE acao='apagar_nuvem'").fetchone()[0] == 0
     with pytest.raises(ValueError):
         A.podar(con, nuvem, pref, manter_principal=0, manter_outros=1)
+
+
+def test_subpastas_filtra_o_que_vira_pacote(amb):
+    """2/12/2026: na VM-1 `data/sei_cache` guarda as íntegras (`integra_*`, re-obtíveis) E estado vivo (sessão do SIAFE,
+    checkpoints): só as subpastas que casam com `subpastas` são candidatas — o resto nem é olhado."""
+    tmp, raiz = amb
+    vivo = raiz / "_retomada"
+    vivo.mkdir()
+    (vivo / "siafe_state.json").write_text("{}")
+    perfil = Z.Perfil("teste", raizes=[Z.Raiz(raiz, "sei_pdf", idade_dias=1, subpastas="integra_*")],
+                      aviso_disco_pct=101)
+    rel = Z.rodar(perfil, aplicar=False, rc=NuvemFalsa(tmp / "nuvem"), con=A.conectar(), avisar_fn=lambda t: True)
+    assert rel["status"] == "ok" and rel["candidatos"] == 2 and (vivo / "siafe_state.json").exists()
