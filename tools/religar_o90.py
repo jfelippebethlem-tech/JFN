@@ -155,6 +155,9 @@ MOTIVO_ROTINA = {
     "deploy_vm2": "deploy por evento do worker da VM-2 (O2.4); religado na O9.0",
     "e2_semear": "semeador do backlog do E2 (O9.0): enfileira jobs NATIVOS arvore:<processo> na prioridade única; não "
                  "abre navegador (a porta continua sendo o E2 nativo)",
+    "sei_compactar": "2/12/2026: manutenção de armazenamento da VM-1 (E17) — as páginas escaneadas de "
+                     "data/sei_arquivo/*/fotos viram WebP local e o original vai ao HD do it-campo; o E7 nativo arquiva "
+                     "as VERSÕES da VM-2 e não cobre essas fotos (disco da VM-1 a 91% segurava todo cpu_pesado)",
 }
 
 
