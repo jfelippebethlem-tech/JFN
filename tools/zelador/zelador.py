@@ -78,6 +78,7 @@ class Raiz:
     so_backup: bool = False                         # sobe e indexa, mas não apaga o local
     recursivo: bool = True                          # 'arquivos': False = só o 1º nível (as subpastas vão em pacote)
     subpastas: str = "*"                            # 'pastas': só as subpastas que casam (2/12: sei_cache tem estado vivo)
+    lote_mb: int = 0                                # 'pastas': junta subpastas pequenas num pacote de até N MB (0 = uma por pacote)
 
 
 def _itcampo_original(p: Path) -> Path:
@@ -118,7 +119,7 @@ def perfis() -> dict[str, Perfil]:
                 # íntegras da VM-1 ficaram sem saída quando o sei_arquivo_frio virou E7 (que só cuida da VM-2) — disco a
                 # 91% e o governador segurando todo cpu_pesado. Re-obtível: 1 cópia no Drive pela porta; quem precisa do
                 # PDF acha por binario_onde → armazenamento.obter. O estado vivo de sei_cache (SIAFE, travas) fica.
-                Raiz(J / "data" / "sei_cache", "sei_pdf", idade_dias=7, subpastas="integra_*"),
+                Raiz(J / "data" / "sei_cache", "sei_pdf", idade_dias=7, subpastas="integra_*", lote_mb=300),
                 Raiz(HOME / "Desktop" / "it-campo" / "vm1", "quarentena", idade_dias=0, original=_itcampo_original),
                 Raiz(HOME / ".claude" / "projects", "sessao_claude", modo="arquivos", idade_dias=21,
                      padrao="*.jsonl"),
@@ -155,15 +156,15 @@ def perfis() -> dict[str, Perfil]:
                 # 2/12/2026 (dono: «o it-campo não deve ficar com esses arquivos do JFN, e sim deve ir pro HD externo»;
                 # «tem que liberar storage no C:»): no it-campo o re-obtível vai para o HD (JFN_DESTINO_REOBTIVEL=hd na
                 # rotina) e SAI do C: — o sei_pdfs deixou de ser só cópia. Os originais da VM-1 já chegam no HD.
-                Raiz(Path("/mnt/c/JFN-Arquivo/sei_pdfs"), "sei_pdf", idade_dias=1),
-                Raiz(Path("/mnt/c/JFN-Arquivo/sei_fotos"), "sei_foto", idade_dias=1),
-                Raiz(Path("/mnt/c/JFN-Arquivo/sei_fotos_orig"), "sei_foto", idade_dias=1),
+                Raiz(Path("/mnt/c/JFN-Arquivo/sei_pdfs"), "sei_pdf", idade_dias=1, lote_mb=500),
+                Raiz(Path("/mnt/c/JFN-Arquivo/sei_fotos"), "sei_foto", idade_dias=1, lote_mb=500),
+                Raiz(Path("/mnt/c/JFN-Arquivo/sei_fotos_orig"), "sei_foto", idade_dias=1, lote_mb=500),
                 # sessões de captura do itkava (paradas desde a parada de 24/11; 212 GB dentro do vhdx do WSL, no C:)
-                Raiz(HOME / "JFN-sessoes", "sei_cache", idade_dias=7, subpastas="*/data/sei_cache/integra_*"),
-                Raiz(HOME / "JFN-sessoes", "sei_cache", idade_dias=7, subpastas="*/data/sei_arquivo/*"),
-                Raiz(Path("/mnt/c/JFN-Arquivo/vm2_quarentena"), "quarentena", idade_dias=1),
-                Raiz(Path("/mnt/c/JFN-Arquivo/vm2_substituidos"), "substituido", idade_dias=1),
-                Raiz(Path("/mnt/c/JFN-Arquivo/sei_arquivo_substituido"), "substituido", idade_dias=1),
+                Raiz(HOME / "JFN-sessoes", "sei_cache", idade_dias=7, subpastas="*/data/sei_cache/integra_*", lote_mb=500),
+                Raiz(HOME / "JFN-sessoes", "sei_cache", idade_dias=7, subpastas="*/data/sei_arquivo/*", lote_mb=500),
+                Raiz(Path("/mnt/c/JFN-Arquivo/vm2_quarentena"), "quarentena", idade_dias=1, lote_mb=500),
+                Raiz(Path("/mnt/c/JFN-Arquivo/vm2_substituidos"), "substituido", idade_dias=1, lote_mb=500),
+                Raiz(Path("/mnt/c/JFN-Arquivo/sei_arquivo_substituido"), "substituido", idade_dias=1, lote_mb=500),
             ],
             montagens=[Path("/mnt/c")],
             teto_gb=60.0,
@@ -342,6 +343,7 @@ def coletar(c: Ciclo) -> None:
                 except OSError as exc:      # 2/12: ENOMEM do /mnt/c (9p) numa pasta matava o ciclo inteiro
                     k = f"pasta ilegível agora ({exc.__class__.__name__} {exc.errno})"
                     c.recusados[k] = c.recusados.get(k, 0) + 1
+        i0 = len(c.candidatos)
         for alvo, arquivos in grupos:
             if not arquivos:
                 continue
@@ -371,6 +373,27 @@ def coletar(c: Ciclo) -> None:
             total += tam
             narq += len(bons)
             c.candidatos.append((raiz, alvo, bons, tam, ass))
+        if raiz.lote_mb and raiz.modo != "arquivos":
+            _agrupar(c, raiz, i0)
+
+
+def _agrupar(c: Ciclo, raiz: Raiz, i0: int) -> None:
+    """Junta as pastas candidatas desta raiz em pacotes de até `lote_mb` (2/12/2026: 641 pastas pequenas da VM-1 em 5 h —
+    o custo do Drive é por objeto). O pacote tem a raiz como base: cada membro guarda o caminho original no índice."""
+    itens, lote, tam_lote = c.candidatos[i0:], [], 0
+    del c.candidatos[i0:]
+
+    def fechar():
+        if lote:
+            c.candidatos.append((raiz, raiz.caminho, lote[:], tam_lote, A.assinatura_de(lote, raiz.caminho)))
+    for _, _, bons, tam, _ in itens:
+        if lote and tam_lote + tam > raiz.lote_mb * 1e6:
+            fechar()
+            lote.clear()
+            tam_lote = 0
+        lote.extend(bons)
+        tam_lote += tam
+    fechar()
 
 
 def enviar(c: Ciclo) -> None:
@@ -395,7 +418,8 @@ def enviar(c: Ciclo) -> None:
                 orig = raiz.original(alvo) if raiz.original else alvo
                 u = A.unidade_arquivo(alvo, raiz.classe, original=orig)
             else:
-                u = A.unidade_pacote(alvo, arquivos, raiz.classe, tmp, c.id, original_de=raiz.original)
+                u = A.unidade_pacote(alvo, arquivos, raiz.classe, tmp, c.id, original_de=raiz.original,
+                                     sufixo=ass[:12] if alvo == raiz.caminho else "")
             u.assinatura = ass
             res = A.enviar_unidade(c.con, c.rc, u, c.id)
             if not A.vagas_satisfeitas(u.natureza, A.copias_ok(res)):

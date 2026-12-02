@@ -998,3 +998,20 @@ def test_pasta_ilegivel_agora_e_pulada_sem_derrubar_o_ciclo(amb, monkeypatch):
     rel = Z.rodar(_perfil(raiz), aplicar=False, rc=NuvemFalsa(tmp / "nuvem"), con=A.conectar(), avisar_fn=lambda t: True)
     assert rel["status"] == "ok" and rel["candidatos"] == 1
     assert any("ilegível" in k for k in rel["recusados"])
+
+
+def test_lote_junta_pastas_pequenas_num_pacote_e_indexa_cada_membro(amb):
+    """2/12/2026: na VM-1 o zelador subiu 641 pastas pequenas em 5 h (0,7 GB): o custo é por pacote (~20 s no Drive).
+    Com `lote_mb`, pastas pequenas da mesma raiz vão juntas — cada arquivo segue indexado pelo caminho original."""
+    tmp, raiz = amb
+    perfil = Z.Perfil("teste", raizes=[Z.Raiz(raiz, "sei_pdf", idade_dias=1, lote_mb=50)], aviso_disco_pct=101)
+    rel = Z.rodar(perfil, aplicar=False, rc=NuvemFalsa(tmp / "nuvem"), con=A.conectar(), avisar_fn=lambda t: True)
+    assert rel["status"] == "ok" and rel["candidatos"] == 1                      # 2 pastas → 1 pacote
+    Z.rodar(perfil, aplicar=False, rc=NuvemFalsa(tmp / "nuvem"), con=A.conectar(), avisar_fn=lambda t: True)
+    flag = Z.ESTADO / "ensaio_ok-teste.json"
+    rel = Z.rodar(perfil, aplicar=True, rc=NuvemFalsa(tmp / "nuvem"), con=A.conectar(), avisar_fn=lambda t: True,
+                  ensaio_flag=flag)
+    assert rel["status"] == "ok" and rel["enviados"] == 1 and _arquivos(raiz) == []
+    con = A.conectar()
+    origens = {r[0] for r in con.execute("SELECT caminho FROM membros")}
+    assert len(origens) == 6 and all("integra_" in o for o in origens)          # cada PDF achável pelo caminho

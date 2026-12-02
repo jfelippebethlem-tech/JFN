@@ -759,12 +759,12 @@ def unidade_arquivo(p: Path, classe: str, original: Path | None = None, maq: str
 
 
 def unidade_pacote(pasta: Path, arquivos: list[Path], classe: str, tmpdir: Path, ciclo: str,
-                   original_de=None, maq: str | None = None) -> Unidade:
+                   original_de=None, maq: str | None = None, sufixo: str = "") -> Unidade:
     """Empacota (tar sem compressão: PDF/JPG já são comprimidos) para não subir 100 mil objetos pequenos."""
     maq = maq or maquina()
     original_de = original_de or (lambda p: p)
     orig_pasta = original_de(pasta)
-    base_chave = chave_de(orig_pasta, maq)
+    base_chave = chave_de(orig_pasta, maq) + (f"__lote_{sufixo}" if sufixo else "")   # lote: vários pacotes por raiz
     tmpdir.mkdir(parents=True, exist_ok=True)
     tar_path = tmpdir / (re.sub(r"[^A-Za-z0-9_.-]", "_", base_chave)[-170:] + f"__{ciclo}.tar")
     membros = []
