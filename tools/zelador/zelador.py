@@ -337,7 +337,11 @@ def coletar(c: Ciclo) -> None:
                 grupos.append((f, [f]))
         else:
             for sub in sorted(p for p in raiz.caminho.glob(raiz.subpastas) if p.is_dir() and not p.is_symlink()):
-                grupos.append((sub, [f for f in sub.rglob("*") if f.is_file() or f.is_symlink()]))
+                try:
+                    grupos.append((sub, [f for f in sub.rglob("*") if f.is_file() or f.is_symlink()]))
+                except OSError as exc:      # 2/12: ENOMEM do /mnt/c (9p) numa pasta matava o ciclo inteiro
+                    k = f"pasta ilegível agora ({exc.__class__.__name__} {exc.errno})"
+                    c.recusados[k] = c.recusados.get(k, 0) + 1
         for alvo, arquivos in grupos:
             if not arquivos:
                 continue

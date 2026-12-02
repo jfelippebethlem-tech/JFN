@@ -983,3 +983,18 @@ def test_perfil_do_it_campo_tira_as_sessoes_antigas_e_mede_o_c():
     assert {"*/data/sei_cache/integra_*", "*/data/sei_arquivo/*"} <= subs
     assert any("playwright-artifacts" in g for g in it.tmp_globs)
     assert not any(r.so_backup and str(r.caminho).startswith("/mnt/c") for r in it.raizes)   # C: sai, não só copia
+
+
+def test_pasta_ilegivel_agora_e_pulada_sem_derrubar_o_ciclo(amb, monkeypatch):
+    """2/12/2026: no it-campo o /mnt/c (9p) devolveu ENOMEM ao listar UMA pasta e o ciclo inteiro morreu em traceback."""
+    tmp, raiz = amb
+    real = Path.rglob
+
+    def rglob(self, pad):
+        if self.name == "integra_070002_021988_2025":
+            raise OSError(12, "Cannot allocate memory")
+        return real(self, pad)
+    monkeypatch.setattr(Path, "rglob", rglob)
+    rel = Z.rodar(_perfil(raiz), aplicar=False, rc=NuvemFalsa(tmp / "nuvem"), con=A.conectar(), avisar_fn=lambda t: True)
+    assert rel["status"] == "ok" and rel["candidatos"] == 1
+    assert any("ilegível" in k for k in rel["recusados"])
