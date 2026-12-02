@@ -655,6 +655,47 @@ def raizes_legado() -> list[Path]:
                     Path("/mnt/d/JFN-Frio/sei/pdfs_escaneados"), Path("/mnt/d/JFN-Frio/sei/integras_cache")]
 
 
+# 2/12/2026: o C:\JFN-Arquivo do it-campo foi para o HD em pacotes .tar (deploy/itcampo/empacotar_para_hd.py); o
+# manifesto (uma linha por arquivo: origem, pacote, membro, md5) é o índice. 656 PDFs da fila legada só existem lá.
+MANIFESTO_TAR = Path(os.environ.get("JFN_OCR_MANIFESTO_TAR") or "/mnt/d/JFN-Frio/_indice/itcampo_c_tar_20261202.jsonl")
+EXTRAIDO = A.RAIZ / "data" / "hd_tar_extraido"     # o zelador do it-campo limpa (tmp_globs, > 2 dias)
+_PACOTES: dict[str, dict] | None = None
+
+
+def _pacotes_sei_pdfs() -> dict[str, dict]:
+    global _PACOTES
+    if _PACOTES is None:
+        _PACOTES = {}
+        if MANIFESTO_TAR.is_file():
+            with MANIFESTO_TAR.open(encoding="utf-8") as f:
+                for ln in f:
+                    if "/JFN-Arquivo/sei_pdfs/" in ln:
+                        d = json.loads(ln)
+                        _PACOTES[d["origem"].split("/JFN-Arquivo/sei_pdfs/", 1)[1]] = d
+    return _PACOTES
+
+
+def _do_pacote(rel: str) -> Path | None:
+    """`rel` extraído do .tar do HD (conferido pelo md5 do manifesto); None se não estiver em pacote nenhum."""
+    import hashlib
+    import tarfile
+    d = _pacotes_sei_pdfs().get(rel)
+    if not d:
+        return None
+    pac = Path("/mnt/" + d["pacote"][0].lower() + d["pacote"][2:]) if d["pacote"][1:2] == ":" else Path(d["pacote"])
+    alvo = EXTRAIDO / rel
+    if not (alvo.is_file() and hashlib.md5(alvo.read_bytes()).hexdigest() == d["md5"]):
+        with tarfile.open(pac, "r:") as t:
+            corpo = t.extractfile(d["membro"]).read()
+        if hashlib.md5(corpo).hexdigest() != d["md5"]:
+            raise ErroPermanente(f"{rel}: md5 do membro em {pac.name} difere do manifesto")
+        alvo.parent.mkdir(parents=True, exist_ok=True)
+        tmp = alvo.with_suffix(".parcial")
+        tmp.write_bytes(corpo)
+        tmp.replace(alvo)
+    return alvo
+
+
 def localizar_pdf(con, processo: str, doc_id: str, sha: str, payload: dict, no: str | None = None) -> Path:
     """O binário do E3 (pela aquisição) ou, na fila legada, `rel` (`integra_<tag>/NNN.pdf`) nas raízes conhecidas e,
     não achando, pela porta única (`armazenamento.obter`) antes de concluir que não existe."""
@@ -669,6 +710,10 @@ def localizar_pdf(con, processo: str, doc_id: str, sha: str, payload: dict, no: 
             if sha and T.sha256_arquivo(p) != sha:
                 raise ErroPermanente(f"{rel}: sha256 diferente do declarado na migração")
             return p
+    if (p := _do_pacote(rel)) is not None:
+        if sha and T.sha256_arquivo(p) != sha:
+            raise ErroPermanente(f"{rel}: sha256 diferente do declarado na migração")
+        return p
     from compliance_agent import armazenamento
     try:
         return armazenamento.obter(A.RAIZ / "data" / "sei_cache" / rel)

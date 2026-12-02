@@ -164,7 +164,9 @@ def perfis() -> dict[str, Perfil]:
             teto_gb=60.0,
             caches_regeneraveis=[".cache/pip", ".cache/uv"],
             # 1.221 pastas de artefato de navegador órfãs nas sessões (15–24/11, ~100 GB)
-            tmp_globs=[str(HOME / "JFN-sessoes" / "*" / "tmp" / "playwright-artifacts-*")],
+            tmp_globs=[str(HOME / "JFN-sessoes" / "*" / "tmp" / "playwright-artifacts-*"),
+                       # PDFs que o OCR tirou dos .tar do HD (ocr._do_pacote): o original continua no pacote
+                       str(HOME / "JFN-worker" / "data" / "hd_tar_extraido" / "integra_*")],
             disco_alvo="/mnt/c",
         ),
     }

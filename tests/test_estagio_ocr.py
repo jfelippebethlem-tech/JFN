@@ -412,3 +412,35 @@ def test_pdf_legado_nao_achado_fora_do_itcampo_espera_em_vez_de_falhar(monkeypat
     with pytest.raises(RuntimeError) as e:
         O.localizar_pdf(None, "p", "d", "", {"rel": "integra_x/001.pdf"}, no="itcampo")
     assert not isinstance(e.value, Adiado)
+
+
+def test_pdf_legado_sai_do_pacote_tar_do_hd_conferido_pelo_md5(monkeypatch, tmp_path):
+    """2/12/2026: o C:\\JFN-Arquivo\\sei_pdfs foi para o HD em .tar; 656 PDFs da fila legada só existem lá. O OCR
+    extrai o membro pelo manifesto e confere o md5; md5 diferente é erro permanente, nunca PDF trocado."""
+    import hashlib
+    import io
+    import json
+    import tarfile
+    from compliance_agent.aplicacao.estagios import ocr as O
+    corpo = b"%PDF-1.4 teste"
+    pac = tmp_path / "p.tar"
+    with tarfile.open(pac, "w") as t:
+        ti = tarfile.TarInfo("integra_x/001.pdf")
+        ti.size = len(corpo)
+        t.addfile(ti, io.BytesIO(corpo))
+    man = tmp_path / "man.jsonl"
+    linha = {"origem": "it-campo:C:/JFN-Arquivo/sei_pdfs/integra_x/001.pdf", "pacote": str(pac),
+             "membro": "integra_x/001.pdf", "md5": hashlib.md5(corpo).hexdigest()}
+    man.write_text(json.dumps(linha) + "\n")
+    monkeypatch.setattr(O, "MANIFESTO_TAR", man)
+    monkeypatch.setattr(O, "EXTRAIDO", tmp_path / "ext")
+    monkeypatch.setattr(O, "_PACOTES", None)
+    monkeypatch.setattr(O, "raizes_legado", lambda: [tmp_path / "nada"])
+    p = O.localizar_pdf(None, "p", "d", "", {"rel": "integra_x/001.pdf"}, no="itcampo")
+    assert p.read_bytes() == corpo
+    assert O._do_pacote("integra_y/002.pdf") is None
+    man.write_text(json.dumps(linha | {"md5": "0" * 32}) + "\n")
+    monkeypatch.setattr(O, "_PACOTES", None)
+    p.unlink()
+    with pytest.raises(O.ErroPermanente):
+        O.localizar_pdf(None, "p", "d", "", {"rel": "integra_x/001.pdf"}, no="itcampo")
