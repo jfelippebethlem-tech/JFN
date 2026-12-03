@@ -785,6 +785,14 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         pdf = localizar_pdf(con, processo, doc_id, sha, payload, ctx.no)
         sha = sha or T.sha256_arquivo(pdf)                    # item legado: a versão é o arquivo achado
         e4 = e4_do(con, processo, doc_id, sha, pdf, raiz)
+        if payload.get("rel") and not any(pg["perfil"] == T.ESCANEADA for pg in e4["paginas"]):
+            # 3/12/2026: a fila LEGADA mandou ao E5 documento só com páginas nativas (24/h iam à quarentena). Sem página
+            # escaneada não há OCR a fazer: conclui como o E4 concluiria — `texto/sem_ocr` leva ao E7 (arquivar)
+            det = {"sha256": sha, "rel": str(payload["rel"])}
+            return Resultado(efeito={"sem_escaneadas": True, "processo": processo, "doc_id": doc_id,
+                                     "entrada_sha": sha, "pdf": str(pdf), "versao": VERSAO},
+                             eventos=[{"fonte": "texto", "tipo": "sem_ocr", "chave": f"{processo}|{doc_id}",
+                                       "detalhe": det}])
         principal, segundo = obter_executores(ctx.no)
         cache = CacheImagem((raiz or T.raiz_texto()) / PASTA_DEDUP)
         with rasterizacao_unica() as ras:
@@ -833,6 +841,12 @@ def obter_executores(no: str) -> tuple[Executor, Executor | None]:
 
 
 def conferir(con, ef: dict) -> dict:
+    if ef.get("sem_escaneadas"):            # item legado só nativo: o PDF é a versão e, relido, não tem página escaneada
+        p = Path(ef.get("pdf") or "")
+        if not p.is_file() or T.sha256_arquivo(p) != ef.get("entrada_sha"):
+            return {"ok": False, "motivo": "PDF do item sem página escaneada não confere com a versão"}
+        esc = T.extrair(p).get("escaneadas") or []
+        return {"ok": not esc, "motivo": "" if not esc else f"o PDF tem página escaneada: {esc[:5]}"}
     if not ef.get("gravado"):
         return {"ok": False, "motivo": f"páginas vazias sem 2ª leitura: {ef.get('pendentes')} (vazio não é feito)"}
     t = transformacao_da_versao(con, ef["processo"], ef["doc_id"], ef["entrada_sha"], ef.get("versao") or VERSAO)

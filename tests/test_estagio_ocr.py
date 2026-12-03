@@ -480,3 +480,22 @@ def test_pdf_legado_com_outra_versao_numa_raiz_segue_procurando(monkeypatch, tmp
     monkeypatch.setattr(O, "raizes_legado", lambda: [a])
     with pytest.raises(O.ErroPermanente, match="nenhuma cópia"):
         O.localizar_pdf(None, "p", "d", sha, {"rel": "integra_x/001.pdf"})
+
+
+def test_item_legado_so_nativo_conclui_sem_ocr_e_vai_ao_e7(monkeypatch, tmp_path):
+    """3/12/2026: a fila legada mandava ao E5 documento sem página escaneada → quarentena (24/h). Agora conclui com
+    `texto/sem_ocr` (→ E7) e a conferência reabre o PDF; controle: PDF com página escaneada não passa nessa via."""
+    leg = tmp_path / "leg"
+    (leg / "integra_x").mkdir(parents=True)
+    pdf = pdf_de(leg / "integra_x" / "001.pdf", ["nativa", "nativa"])
+    sha = T.sha256_arquivo(pdf)
+    monkeypatch.setattr(O, "raizes_legado", lambda: [leg])
+    monkeypatch.setattr(O.T, "conectar", lambda *a, **k: type("C", (), {"close": lambda s: None})())
+    monkeypatch.setattr(O, "obter_executores", lambda no: (_ for _ in ()).throw(AssertionError("não lê OCR")))
+    pl = {"processo": PROC, "doc_id": "sei:1", "sha256": sha, "rel": "integra_x/001.pdf",
+          "raiz_texto": str(tmp_path / "texto")}
+    r = O._handler(pl, ctx("ocr", "sei:1", sha, 1))
+    assert [(e["fonte"], e["tipo"], e["detalhe"]["rel"]) for e in r.eventos] == [("texto", "sem_ocr", "integra_x/001.pdf")]
+    assert O.conferir(None, r.efeito)["ok"]
+    misto = pdf_de(tmp_path / "m.pdf", ["nativa", "escaneada"])
+    assert not O.conferir(None, {**r.efeito, "pdf": str(misto), "entrada_sha": T.sha256_arquivo(misto)})["ok"]

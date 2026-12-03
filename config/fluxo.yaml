@@ -3299,7 +3299,7 @@ nativos:
     E2: [arvore/documento_novo, sei_relacionado/citado]
     E3: [capturar/versao_nova]
     E4: [texto/texto_novo, texto/pagina_escaneada, texto/sem_ocr, texto/invalido]
-    E5: [ocr/texto_novo, ocr/numero_ia]
+    E5: [ocr/texto_novo, ocr/numero_ia, texto/sem_ocr]
     E6: [confirmar_ocr/confirmado, confirmar_ocr/a_conferir]
     E7: [arquivar/arquivado]
     E8: [fatos/mudou]
