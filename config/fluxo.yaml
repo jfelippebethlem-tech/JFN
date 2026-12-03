@@ -2078,6 +2078,39 @@ rotinas:
     - {cron: '17 */6 * * *'}
     origem: [vm2-git-pull-no-inicio-dos-scripts]
     efeito: {descricao: 'o HEAD do worker é o anunciado pelo origin e a árvore confere por md5 (a CLI só imprime depois de conferir)', log_contem: 'deploy_worker: HEAD [0-9a-f]{40} confere'}
+  limpar_copias_vm1:
+    estagio: E17
+    descricao: 'Cópia quente redundante de PDF SEI (vm1): sai só o que o E7 já guardou no frio com md5 (plano de storage 3/12, passo 3)'
+    comando: ['{py}', -m, tools.limpar_copias_redundantes, --no, vm1, --aplicar, --teto-gb, '40']
+    recursos: [disco]
+    nos: [vm1]
+    timeout_s: 10800
+    agenda:
+    - {cron: '40 4 * * *'}
+    origem: [novo-20261203-limpar-copias]
+    efeito: {descricao: 'imprime o relatório da limpeza (candidatos, recentes, divergentes, apagados, GB)', log_contem: 'limpar_copias_redundantes: \{'}
+  limpar_copias_vm2:
+    estagio: E17
+    descricao: 'Cópia quente redundante de PDF SEI (vm2): sai só o que o E7 já guardou no frio com md5 (plano de storage 3/12, passo 3)'
+    comando: ['{py}', -m, tools.limpar_copias_redundantes, --no, vm2, --aplicar, --teto-gb, '40']
+    recursos: [disco]
+    nos: [vm2]
+    timeout_s: 10800
+    agenda:
+    - {cron: '10 5 * * *'}
+    origem: [novo-20261203-limpar-copias]
+    efeito: {descricao: 'imprime o relatório da limpeza (candidatos, recentes, divergentes, apagados, GB)', log_contem: 'limpar_copias_redundantes: \{'}
+  limpar_copias_itcampo:
+    estagio: E17
+    descricao: 'Cópia quente redundante de PDF SEI (itcampo): sai só o que o E7 já guardou no frio com md5 (plano de storage 3/12, passo 3)'
+    comando: ['{py}', -m, tools.limpar_copias_redundantes, --no, itcampo, --aplicar, --teto-gb, '40']
+    recursos: [disco]
+    nos: [itcampo]
+    timeout_s: 10800
+    agenda:
+    - {cron: '40 5 * * *'}
+    origem: [novo-20261203-limpar-copias]
+    efeito: {descricao: 'imprime o relatório da limpeza (candidatos, recentes, divergentes, apagados, GB)', log_contem: 'limpar_copias_redundantes: \{'}
   deploy_itcampo:
     estagio: E17
     descricao: 'Deploy no it-campo (manter:deploy_itcampo): o mesmo deploy_worker da VM-2 na árvore ~/JFN-worker do WSL, sem recarga (cada job roda em processo novo)'

@@ -1,0 +1,58 @@
+# -*- coding: utf-8 -*-
+"""tools/limpar_copias_redundantes (plano de storage de 3/12/2026, passo 3): só sai a cópia quente cujo sha256 o E7
+já guardou no frio; recente fica; arquivo trocado fica; ensaio não apaga; o que sai entra no jsonl e sai do índice."""
+import hashlib
+import json
+import os
+import time
+
+from tools import limpar_copias_redundantes as L
+
+
+def _pdf(p, conteudo: bytes, dias: float):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(conteudo)
+    t = time.time() - dias * 86400
+    os.utime(p, (t, t))
+    os.utime(p.parent, (t, t))
+    return hashlib.sha256(conteudo).hexdigest()
+
+
+def _montar(tmp_path, monkeypatch):
+    velho = tmp_path / "integra_a" / "001.pdf"
+    novo = tmp_path / "integra_b" / "001.pdf"
+    trocado = tmp_path / "integra_c" / "001.pdf"
+    s1 = _pdf(velho, b"pdf velho", 10)
+    s2 = _pdf(novo, b"pdf em uso", 0)
+    _pdf(trocado, b"outro conteudo", 10)
+    linhas = [(s1, str(velho), 9, "chave/a"), (s2, str(novo), 10, "chave/b"),
+              ("f" * 64, str(trocado), 14, "chave/c"), ("e" * 64, str(tmp_path / "sumiu.pdf"), 1, "chave/d")]
+    monkeypatch.setattr(L, "candidatos", lambda con, no: linhas)
+    esquecidos = []
+    monkeypatch.setattr(L.BO, "esquecer", lambda con, sha, no, cam: esquecidos.append(cam))
+    return velho, novo, trocado, esquecidos
+
+
+def test_ensaio_conta_e_nao_apaga(tmp_path, monkeypatch):
+    velho, novo, trocado, esq = _montar(tmp_path, monkeypatch)
+    rel = L.rodar(None, "vm1", aplicar=False, saida=tmp_path / "log")
+    assert rel["candidatos"] == 4 and rel["recentes"] == 1 and rel["sumidos"] == 1
+    assert velho.exists() and trocado.exists() and esq == [] and not (tmp_path / "log").exists()
+
+
+def test_aplicar_apaga_so_a_copia_conferida_e_registra(tmp_path, monkeypatch):
+    velho, novo, trocado, esq = _montar(tmp_path, monkeypatch)
+    rel = L.rodar(None, "vm1", aplicar=True, saida=tmp_path / "log")
+    assert not velho.exists()                                   # positivo: sha bate e está no frio
+    assert novo.exists() and rel["recentes"] == 1               # negativo: pasta em uso fica
+    assert trocado.exists() and rel["divergentes"] == 1         # controle: outro arquivo no lugar fica
+    assert rel["apagados"] == 1 and rel["sumidos"] == 1
+    assert sorted(esq) == sorted([str(velho), str(tmp_path / "sumiu.pdf")])
+    linhas = [json.loads(x) for f in (tmp_path / "log").glob("*.jsonl") for x in f.read_text().splitlines()]
+    assert [x["caminho"] for x in linhas] == [str(velho)] and linhas[0]["copia_no_frio"] == "chave/a"
+
+
+def test_teto_para_o_ciclo(tmp_path, monkeypatch):
+    _montar(tmp_path, monkeypatch)
+    rel = L.rodar(None, "vm1", aplicar=False, teto_gb=1e-9)
+    assert rel["teto"] and rel["apagados"] == 0
