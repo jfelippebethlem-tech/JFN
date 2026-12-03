@@ -197,7 +197,11 @@ def jobs_nativos(dep: Mapping, chave: str | None, detalhe: Mapping | None) -> li
         sha = str(det.get("sha256") or "").strip().lower()
         if not proc or not doc or not _RX_SHA.match(sha):
             raise ValueError(f"documento sem processo|doc_id ou sha256 válido: {k!r} {sha[:16]!r}")
-        return [(tipo, f"{tipo}:{proc}|{doc}|{sha[:16]}", {"processo": proc, "doc_id": doc, "sha256": sha})]
+        pl = {"processo": proc, "doc_id": doc, "sha256": sha}
+        # 3/12/2026: o item da fila LEGADA não tem aquisição no PG — o caminho do PDF (`rel`/`arquivo`) tem de seguir no
+        # job seguinte, senão o E6 vai à quarentena («versão binária … sem aquisição no PG»: 3.179 jobs em 2 dias)
+        pl.update({c: str(det[c]) for c in ("rel", "arquivo") if det.get(c)})
+        return [(tipo, f"{tipo}:{proc}|{doc}|{sha[:16]}", pl)]
     if forma == "aquisicao":
         aq = str(det.get("aquisicao_id") or "").strip()
         if not aq:

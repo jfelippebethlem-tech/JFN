@@ -184,3 +184,16 @@ def test_contrato_novo_vale_para_quem_ainda_espera_na_fila(con):
     assert pr == c["prioridade"] and rec == c["recursos"] and pay["nos"] == c["nos"] and pay["x"] == 1
     assert con.execute("SELECT prioridade FROM jobs WHERE chave = 'confirmar_ocr:b'").fetchone()[0] == 99
     assert P.reaplicar_contrato(con, g) == {}                        # idempotente: nada mais a mudar
+
+
+def test_documento_leva_rel_e_arquivo_do_evento_ao_job():
+    """3/12/2026: o `numero_ia` do OCR legado trazia o `rel` no detalhe, mas o job do E6 nascia só com
+    processo/doc_id/sha256 — 3.179 confirmar_ocr à quarentena («sem aquisição no PG»). Sem `rel`, nada muda."""
+    from compliance_agent.fluxo import planejador as P
+    sha = "a" * 64
+    dep = {"tipo": "confirmar_ocr", "forma": "documento"}
+    [(t, ch, pl)] = P.jobs_nativos(dep, "330001/000497/2024|sei:1", {"sha256": sha, "rel": "integra_x/210.pdf",
+                                                                    "texto_sha": "b" * 64})
+    assert pl == {"processo": "330001/000497/2024", "doc_id": "sei:1", "sha256": sha, "rel": "integra_x/210.pdf"}
+    [(_, _, pl2)] = P.jobs_nativos(dep, "330001/000497/2024|sei:1", {"sha256": sha})
+    assert pl2 == {"processo": "330001/000497/2024", "doc_id": "sei:1", "sha256": sha}
