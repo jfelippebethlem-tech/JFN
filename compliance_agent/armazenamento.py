@@ -1173,7 +1173,17 @@ def testar_recuperacao(con: sqlite3.Connection, rc: Rclone, amostra: int = 3, ma
         escolhidos = random.sample(lst, min(amostra, len(lst)))
         sem_hash = []
         for r in escolhidos:
+            # limite grátis do dia (pré-voo, ou o 403 que o provedor acabou de dar e o orçamento registrou): a
+            # listagem não aconteceu — adiada, não «sumida» (3/12/2026: B2 esgotado abortava o zelador da VM-1)
+            if (motivo := rc.pode("stat", url(d, r["chave"]))) is not None:
+                res.append({"chave": r["chave"], "destino": d, "ok": True, "modo": "listagem adiada",
+                            "detalhe": motivo})
+                continue
             st, _, det = conferir_copia(rc, d, r["chave"], r["bytes"], r["md5"], r["sha1"], permitir_download=False)
+            if st == "sumida" and (motivo := rc.pode("stat", url(d, r["chave"]))) is not None:
+                res.append({"chave": r["chave"], "destino": d, "ok": True, "modo": "listagem adiada",
+                            "detalhe": motivo})
+                continue
             if st == "sem_hash":
                 sem_hash.append(r)
                 continue

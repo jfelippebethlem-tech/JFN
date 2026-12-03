@@ -1051,3 +1051,24 @@ def test_inventario_que_falha_so_bloqueia_nuvem_que_guarda_copia(amb):
     assert falhas == [f"inventário de {com} falhou"]
     assert len(avisos) == 1 and avisos[0].startswith(f"inventário de {vazia} falhou")
     assert Z.inventario_falhou(con, {com: 3, vazia: 0}) == ([], [])
+
+
+def test_recuperacao_com_b2_esgotado_adia_a_listagem_e_nao_falha(amb):
+    """3/12: B2 no limite grátis do dia devolvia stat None → «sumida» → zelador abortado. Esgotado = adiado."""
+    nuvem, con = _caso_b2(amb, com_pequeno=True)
+    nuvem.orcamento.esgotar("b2", "403 cap exceeded")
+    res = [r for r in A.testar_recuperacao(con, nuvem, amostra=2, maximo_mb=300) if r["destino"] == "b2"]
+    assert res and all(r["ok"] for r in res)
+    assert any(r["modo"] == "listagem adiada" and "esgotado" in r["detalhe"] for r in res)
+    assert not any(r["modo"] == "listagem" for r in res)                    # nem chamou o B2
+
+
+def test_recuperacao_copia_sumida_de_verdade_continua_falhando(amb):
+    """Controle: B2 com saldo e objeto apagado lá → falha (o adiamento não engole cópia sumida)."""
+    nuvem, con = _caso_b2(amb, com_pequeno=True)
+    for r in con.execute("SELECT url FROM copias WHERE destino='b2'").fetchall():
+        nuvem._p(r["url"]).unlink()
+    res = [r for r in A.testar_recuperacao(con, nuvem, amostra=2, maximo_mb=300)
+           if r["destino"] == "b2" and r["modo"] == "listagem"]
+    assert res and not any(r["ok"] for r in res)
+    assert all("não listado" in r["detalhe"] for r in res)
