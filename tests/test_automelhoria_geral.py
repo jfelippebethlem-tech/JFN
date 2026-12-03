@@ -5,6 +5,8 @@ import json
 
 import tools.automelhoria_geral as A
 
+_CONCILIAR = A.conciliar          # original, antes de qualquer dublê
+
 
 def _p(sig, area="slo"):
     return A._p(area, sig, f"titulo {sig}")
@@ -662,6 +664,10 @@ def test_cache_do_opus_desperdicado():
 def _main_com_argv(tmp_path, monkeypatch, argv):
     import sys
     monkeypatch.setattr(A, "FILA", tmp_path / "fila.json")
+    # o padrão `fila_path=FILA` do conciliar foi fixado na definição: sem isto a rodada gravava «slo:x» (remédio
+    # «echo conserta») na data/automelhoria_fila.json REAL
+    monkeypatch.setattr(A, "conciliar", lambda p, dispensados=frozenset():
+                        _CONCILIAR(p, A.FILA, dispensados=dispensados))
     monkeypatch.setattr(A, "RELATORIOS", tmp_path / "rel")
     monkeypatch.setattr(A, "dispensados_dono", lambda: set())
     monkeypatch.setattr(A, "sentir", lambda: ([_rem("x")], {}))
