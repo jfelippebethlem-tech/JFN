@@ -482,9 +482,10 @@ def test_porta_do_ritmo_no_fluxo_sem_assinatura(monkeypatch):
     assert "assinatura fora do fluxo" in R.motivo_local("leitura_integral")
 
 
-def test_e8_le_pelo_freebuff_no_fluxo_sem_assinatura(monkeypatch):
+def test_e8_le_pelo_freebuff_no_fluxo_sem_assinatura(monkeypatch, tmp_path):
     """O leitor do E8 (gateway, só a camada 2) chega ao freebuff, não ao Claude."""
     from compliance_agent.aplicacao.estagios import fatos as E8
+    monkeypatch.setenv("JFN_CLAUDE_DADOS", str(tmp_path / "dados"))  # o gateway grava o circuito em data/ real
     monkeypatch.setenv("JFN_SEM_ASSINATURA", "1")
     monkeypatch.setenv("JFN_FREEBUFF_JUIZ", "1")
     pedidos = []
