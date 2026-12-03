@@ -623,6 +623,20 @@ def vigiar_outros(avisar_fn=avisar, dias_max: float = 38.5) -> list[str]:  # 38,
     return msgs
 
 
+def inventario_falhou(con, inv: dict) -> tuple[list[str], list[str]]:
+    """(falhas, avisos) do inventário das nuvens. Listagem que falhou só bloqueia o ciclo se a nuvem guarda cópia
+    'ok' do índice — sem cópia lá não há o que sumir (3/12/2026: o MediaFire, vazio, perde a sessão em horas e
+    abortou o zelador da VM-1 três ciclos seguidos sem liberar nada, com o disco a 91%)."""
+    falhas, avisos = [], []
+    for nome in A.NUVENS["remotos"]:
+        if inv.get(nome) != "erro":
+            continue
+        guarda = con.execute("SELECT 1 FROM copias WHERE destino=? AND status='ok' LIMIT 1", (nome,)).fetchone()
+        (falhas if guarda else avisos).append(f"inventário de {nome} falhou" +
+                                             ("" if guarda else " (nenhuma cópia guardada lá: não bloqueia)"))
+    return falhas, avisos
+
+
 def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rclone | None = None,
           con=None, avisar_fn=avisar, ensaio_flag: Path | None = None) -> dict:
     ESTADO.mkdir(parents=True, exist_ok=True)
@@ -649,9 +663,10 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
         except OSError as e:
             c.falhar(f"importar manifestos: {e}")
         inv = A.inventariar_nuvens(con, c.rc)          # foto das 3 nuvens; cópia do índice que sumiu = falha
-        for nome in A.NUVENS["remotos"]:
-            if inv.get(nome) == "erro":
-                c.falhar(f"inventário de {nome} falhou")
+        falhas, avisos = inventario_falhou(con, inv)
+        for f in falhas:
+            c.falhar(f)
+        c.acoes.extend(avisos)
         for chave, dest in inv.get("copias_sumidas_ou_divergentes", [])[:20]:
             c.falhar(f"cópia sumida/divergente na nuvem: {dest} {chave}")
     if aplicar and not c.falhas and c.enviados:

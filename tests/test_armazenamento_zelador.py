@@ -1036,3 +1036,18 @@ def test_stat_no_hd_local_pede_so_md5_e_sha1(tmp_path, monkeypatch):
     finally:
         monkeypatch.setenv("JFN_MAQUINA", "teste")
         A.configurar()
+
+
+def test_inventario_que_falha_so_bloqueia_nuvem_que_guarda_copia(amb):
+    """3/12: MediaFire vazio sem sessão abortava o zelador da VM-1 todo dia. Sem cópia lá → aviso; com cópia → falha."""
+    tmp, raiz = amb
+    nuvem = NuvemFalsa(tmp / "nuvem")
+    con = A.conectar()
+    A.guardar(_arquivos(raiz)[0], "backup_db", rc=nuvem, con=con)
+    com = next(r["destino"] for r in con.execute("SELECT destino FROM copias WHERE status='ok'"))
+    vazia = next(n for n in A.NUVENS["remotos"]
+                 if not con.execute("SELECT 1 FROM copias WHERE destino=? AND status='ok'", (n,)).fetchone())
+    falhas, avisos = Z.inventario_falhou(con, {com: "erro", vazia: "erro"})
+    assert falhas == [f"inventário de {com} falhou"]
+    assert len(avisos) == 1 and avisos[0].startswith(f"inventário de {vazia} falhou")
+    assert Z.inventario_falhou(con, {com: 3, vazia: 0}) == ([], [])
