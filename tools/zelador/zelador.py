@@ -119,7 +119,9 @@ def perfis() -> dict[str, Perfil]:
                 # íntegras da VM-1 ficaram sem saída quando o sei_arquivo_frio virou E7 (que só cuida da VM-2) — disco a
                 # 91% e o governador segurando todo cpu_pesado. Re-obtível: 1 cópia no Drive pela porta; quem precisa do
                 # PDF acha por binario_onde → armazenamento.obter. O estado vivo de sei_cache (SIAFE, travas) fica.
-                Raiz(J / "data" / "sei_cache", "sei_pdf", idade_dias=7, subpastas="integra_*", lote_mb=300),
+                # 3/12/2026 (dono: «planeje bem… pra não ficar uma bagunça»): PDF SEI tem UM dono — o E7 `arquivar`
+                # (vault/refatoracao/PLANO-STORAGE-20261203.md §3). Rota congelada até o E7 cobrir a VM-1 (passo 3).
+                # Raiz(J / "data" / "sei_cache", "sei_pdf", idade_dias=7, subpastas="integra_*", lote_mb=300),
                 Raiz(HOME / "Desktop" / "it-campo" / "vm1", "quarentena", idade_dias=0, original=_itcampo_original),
                 Raiz(HOME / ".claude" / "projects", "sessao_claude", modo="arquivos", idade_dias=21,
                      padrao="*.jsonl"),
@@ -146,11 +148,6 @@ def perfis() -> dict[str, Perfil]:
                 # backup no Drive (indexado, re-obtível) até o OCR aprender a buscar pelo `obter()`.
                 Raiz(HOME / "arquivo_frio" / "sei_pdfs", "sei_pdf", idade_dias=1, so_backup=True),
                 Raiz(HOME / "arquivo_frio" / "sei_cache", "sei_cache", idade_dias=1, so_backup=True),
-                # 3/12/2026: a VM-2 a 95% com 64 GB de íntegras em JFN-worker/data/sei_cache sem saída (o ciclo só fazia
-                # backup do frio, nada liberava). Mesma raiz da VM-1 (re-obtível, 1 cópia; o PDF volta por binario_onde
-                # → armazenamento.obter); o destino é o HD do it-campo (JFN_DESTINO_REOBTIVEL=hd na rotina)
-                Raiz(HOME / "JFN-worker" / "data" / "sei_cache", "sei_pdf", idade_dias=7, subpastas="integra_*",
-                     lote_mb=300),
             ],
             caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache"],
             limpar_navegadores=True, tmp_globs=["/tmp/pytest-of-*"],
