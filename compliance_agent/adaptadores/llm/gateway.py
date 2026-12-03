@@ -636,6 +636,17 @@ BACKENDS: dict[str, Backend] = {
 }
 
 
+def _vai_ao_freebuff(tarefa: str, modelo_pref: str | None) -> bool:
+    """A camada 2 desta tarefa é atendida pelo freebuff (o mesmo teste de `_backend_assinatura`)? Então o canário, o
+    kill-switch e o ritmo da ASSINATURA não valem: 3/12/2026, o canário reprovou a assinatura («só freebuff») às 07:13 e
+    o pré-teste barrou o E8 inteiro — 0 fatos no dia com as contas do freebuff livres."""
+    try:
+        from tools import freebuff_p
+    except ImportError:
+        return False
+    return bool(freebuff_p.juiz_ligado(tarefa) and freebuff_p.opus_fora(tarefa, modelo_pref or ""))
+
+
 def _pre_assinatura(tarefa: str) -> str | None:
     """Motivo para nem tentar a assinatura (kill-switch, contingência/ritmo, canário) — lido do motor, não refeito."""
     try:
@@ -808,7 +819,7 @@ def chamar(tarefa: str, mensagens: list[dict], *, prompt_version: str, modelo_pr
             motivos.append(f"{prov}: {aberto}")
             so_orcamento = False
             continue
-        if prov == "assinatura_claude" and backends.get(prov) is BACKENDS[prov]:
+        if prov == "assinatura_claude" and backends.get(prov) is BACKENDS[prov] and not _vai_ao_freebuff(tarefa, mp):
             pre = _pre_assinatura(tarefa)
             if pre:
                 motivos.append(f"{prov}: {pre}")

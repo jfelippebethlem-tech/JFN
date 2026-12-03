@@ -535,3 +535,20 @@ def test_pool_poe_em_resfriamento_a_conta_que_falha(monkeypatch, tmp_path):
     assert F.pensar("conferencia_e12", "x") is None and chamados == []        # ninguém chamado
     from compliance_agent.llm import claude_motor
     assert "pool" in claude_motor.ultimo_motivo
+
+
+def test_canario_da_assinatura_nao_barra_o_e8_no_freebuff(monkeypatch):
+    """3/12/2026: o canário reprovou a ASSINATURA («só freebuff») às 07:13 e o pré-teste do gateway pulou a camada 2
+    inteira — o E8 ficou com 0 fatos no dia e 125 SemCota com as contas do freebuff livres. O canário mede o Claude;
+    a tarefa que o freebuff atende não passa por ele. Controle: nó sem freebuff segue barrado."""
+    from compliance_agent.adaptadores.llm import gateway as G
+    from compliance_agent.aplicacao.estagios import fatos as E8
+    monkeypatch.setenv("JFN_SEM_ASSINATURA", "1")
+    monkeypatch.setenv("JFN_FREEBUFF_JUIZ", "1")
+    monkeypatch.setattr(G, "_pre_assinatura", lambda t: "desligado pelo canário de hoje: assinatura fora do fluxo")
+    pedidos = []
+    monkeypatch.setattr(F, "pensar", lambda t, p, **k: pedidos.append(t) or SimpleNamespace(texto='{"fatos": []}'))
+    r = E8.leitor_assinatura(None)("sistema", "texto da fatia")
+    assert r is not None and r.motor == F.MODELO_JUIZ and pedidos == ["leitura_integral"]
+    monkeypatch.setenv("JFN_FREEBUFF_JUIZ", "0")
+    assert not G._vai_ao_freebuff("leitura_integral", None)
