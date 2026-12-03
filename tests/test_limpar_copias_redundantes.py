@@ -56,3 +56,17 @@ def test_teto_para_o_ciclo(tmp_path, monkeypatch):
     _montar(tmp_path, monkeypatch)
     rel = L.rodar(None, "vm1", aplicar=False, teto_gb=1e-9)
     assert rel["teto"] and rel["apagados"] == 0
+
+
+def test_apagar_o_primeiro_nao_faz_a_pasta_parecer_recente(tmp_path, monkeypatch):
+    """3/12: na 1ª rodada real só 647 de 29 mil saíram — o unlink do 1º arquivo muda o mtime da PASTA e os
+    seguintes viravam «recentes». A idade da pasta é lida uma vez, antes de apagar."""
+    a = tmp_path / "integra_x" / "001.pdf"
+    b = tmp_path / "integra_x" / "002.pdf"
+    s1, s2 = _pdf(a, b"um", 10), _pdf(b, b"dois", 10)
+    t = time.time() - 10 * 86400
+    os.utime(a.parent, (t, t))
+    monkeypatch.setattr(L, "candidatos", lambda con, no: [(s1, str(a), 2, "k1"), (s2, str(b), 4, "k2")])
+    monkeypatch.setattr(L.BO, "esquecer", lambda *x: None)
+    rel = L.rodar(None, "vm1", aplicar=True, saida=tmp_path / "log")
+    assert rel["apagados"] == 2 and rel["recentes"] == 0 and not a.exists() and not b.exists()

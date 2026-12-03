@@ -41,9 +41,13 @@ def candidatos(con, no: str) -> list[tuple[str, str, int | None, str]]:
     return [tuple(r) for r in con.execute(SQL, (no,)).fetchall()]
 
 
-def _parada(p: Path, idade_s: float, agora: float) -> bool:
+def _parada(p: Path, idade_s: float, agora: float, pastas: dict) -> bool:
+    """A pasta é lida UMA vez, antes de qualquer remoção nela (3/12: o unlink muda o mtime da pasta e os arquivos
+    seguintes viravam «recentes» — 647 de 29 mil saíram na 1ª rodada real)."""
     try:
-        return agora - max(p.stat().st_mtime, p.parent.stat().st_mtime) >= idade_s
+        if p.parent not in pastas:
+            pastas[p.parent] = p.parent.stat().st_mtime
+        return agora - max(p.stat().st_mtime, pastas[p.parent]) >= idade_s
     except OSError:
         return False
 
@@ -53,7 +57,7 @@ def rodar(con, no: str, aplicar: bool, idade_dias: float = 3.0, teto_gb: float =
     agora, idade_s, teto = time.time(), idade_dias * 86400, teto_gb * 1e9
     rel = {"no": no, "modo": "aplicar" if aplicar else "ensaio", "candidatos": 0, "sumidos": 0, "recentes": 0,
            "divergentes": 0, "apagados": 0, "bytes": 0, "teto": False}
-    log = None
+    log, pastas = None, {}
     if aplicar:
         saida = saida or RAIZ / "data" / "limpeza_copias"
         saida.mkdir(parents=True, exist_ok=True)
@@ -67,7 +71,7 @@ def rodar(con, no: str, aplicar: bool, idade_dias: float = 3.0, teto_gb: float =
                 if aplicar:
                     BO.esquecer(con, sha, no, caminho)          # o índice deixa de apontar para o que não existe
                 continue
-            if not _parada(p, idade_s, agora):
+            if not _parada(p, idade_s, agora, pastas):
                 rel["recentes"] += 1
                 continue
             tam = p.stat().st_size
