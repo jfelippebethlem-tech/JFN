@@ -1611,7 +1611,7 @@ rotinas:
     timeout_s: 14400
     recursos: [disco]
     agenda:
-    - {cron: '0 2 * * 0'}
+    - {cron: '0 2 * * *'}
     origem: [novo-20261129-inventario]
     efeito: {descricao: 'inventário do nó vm1 gravado: linhas com visto_em de hoje em inventario_arquivo', so_rc: 'rc 0 + log sem traceback'}
   inventario_vm2:
@@ -1623,7 +1623,7 @@ rotinas:
     timeout_s: 14400
     recursos: [disco]
     agenda:
-    - {cron: '0 2 * * 0'}
+    - {cron: '0 2 * * *'}
     origem: [novo-20261129-inventario]
     efeito: {descricao: 'inventário do nó vm2 gravado: linhas com visto_em de hoje em inventario_arquivo', so_rc: 'rc 0 + log sem traceback'}
   inventario_itcampo:
@@ -1635,7 +1635,7 @@ rotinas:
     timeout_s: 14400
     recursos: [disco]
     agenda:
-    - {cron: '0 2 * * 0'}
+    - {cron: '0 2 * * *'}
     origem: [novo-20261129-inventario]
     efeito: {descricao: 'inventário do nó itcampo gravado: linhas com visto_em de hoje em inventario_arquivo', so_rc: 'rc 0 + log sem traceback'}
   inventario_itcampo_hd:
