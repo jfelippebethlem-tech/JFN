@@ -70,3 +70,18 @@ def test_apagar_o_primeiro_nao_faz_a_pasta_parecer_recente(tmp_path, monkeypatch
     monkeypatch.setattr(L.BO, "esquecer", lambda *x: None)
     rel = L.rodar(None, "vm1", aplicar=True, saida=tmp_path / "log")
     assert rel["apagados"] == 2 and rel["recentes"] == 0 and not a.exists() and not b.exists()
+
+
+def test_pasta_tocada_por_remocao_anterior_nao_vira_recente(tmp_path, monkeypatch):
+    """A 2ª rodada real (3/12) achou 32.600 «recentes»: as pastas tinham mtime novo só por causa das remoções."""
+    a = tmp_path / "integra_y" / "002.pdf"
+    s1 = _pdf(a, b"resto", 10)
+    os.utime(a.parent, None)                                   # a pasta foi «mexida» agora (remoção anterior)
+    monkeypatch.setattr(L, "candidatos", lambda con, no: [(s1, str(a), 5, "k")])
+    monkeypatch.setattr(L.BO, "esquecer", lambda *x: None)
+    assert L.rodar(None, "vm1", aplicar=True, saida=tmp_path / "log")["apagados"] == 1
+    novo = tmp_path / "integra_z" / "001.pdf"                  # controle: arquivo novo na pasta segura a pasta
+    s2 = _pdf(novo, b"velho", 10)
+    _pdf(tmp_path / "integra_z" / "009.pdf", b"chegou agora", 0)
+    monkeypatch.setattr(L, "candidatos", lambda con, no: [(s2, str(novo), 5, "k")])
+    assert L.rodar(None, "vm1", aplicar=True, saida=tmp_path / "log")["recentes"] == 1 and novo.exists()

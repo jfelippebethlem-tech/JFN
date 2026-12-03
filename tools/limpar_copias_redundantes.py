@@ -42,11 +42,12 @@ def candidatos(con, no: str) -> list[tuple[str, str, int | None, str]]:
 
 
 def _parada(p: Path, idade_s: float, agora: float, pastas: dict) -> bool:
-    """A pasta é lida UMA vez, antes de qualquer remoção nela (3/12: o unlink muda o mtime da pasta e os arquivos
-    seguintes viravam «recentes» — 647 de 29 mil saíram na 1ª rodada real)."""
+    """Pasta parada = o arquivo MAIS NOVO dentro dela tem mais de `idade_s` (lido uma vez por pasta). O mtime da própria
+    pasta não serve: o unlink o muda (3/12: na 1ª rodada real só 647 de 29 mil saíram, e na 2ª as 647 pastas
+    tocadas pareciam «recentes»)."""
     try:
         if p.parent not in pastas:
-            pastas[p.parent] = p.parent.stat().st_mtime
+            pastas[p.parent] = max((f.stat().st_mtime for f in p.parent.iterdir() if f.is_file()), default=0.0)
         return agora - max(p.stat().st_mtime, pastas[p.parent]) >= idade_s
     except OSError:
         return False
