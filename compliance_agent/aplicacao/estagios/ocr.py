@@ -704,16 +704,26 @@ def localizar_pdf(con, processo: str, doc_id: str, sha: str, payload: dict, no: 
     rel = str(payload["rel"])
     if ".." in Path(rel).parts or Path(rel).is_absolute():
         raise ErroPermanente(f"rel inválido: {rel!r}")
+    # 3/12/2026: a mesma `rel` pode ter OUTRA versão numa raiz (recaptura) — o E5 leu uma cópia e o E6, noutro nó, achava
+    # outra e ia à quarentena. Cópia com sha errado é pulada; a busca segue (raízes, pacote do HD, índice pelo sha256)
+    outra = False
     for raiz in raizes_legado():
         p = raiz / rel
         if p.is_file():
             if sha and T.sha256_arquivo(p) != sha:
-                raise ErroPermanente(f"{rel}: sha256 diferente do declarado na migração")
+                outra = True
+                continue
             return p
     if (p := _do_pacote(rel)) is not None:
-        if sha and T.sha256_arquivo(p) != sha:
-            raise ErroPermanente(f"{rel}: sha256 diferente do declarado na migração")
-        return p
+        if not sha or T.sha256_arquivo(p) == sha:
+            return p
+        outra = True
+    if sha and con is not None:
+        from compliance_agent.aplicacao.estagios import binario_onde as BO
+        if (p := BO.buscar(con, sha, A.RAIZ)) is not None:
+            return p
+    if outra:
+        raise ErroPermanente(f"{rel}: sha256 diferente do declarado na migração (nenhuma cópia com o sha certo)")
     from compliance_agent import armazenamento
     try:
         return armazenamento.obter(A.RAIZ / "data" / "sei_cache" / rel)

@@ -461,3 +461,22 @@ def test_e5_legado_leva_o_rel_no_evento_do_e6(pg, tmp_path, monkeypatch):  # noq
     r = O._handler(pl, ctx("ocr", "sei:111", pl["sha256"], 1))
     assert {e["tipo"]: e["detalhe"].get("rel") for e in r.eventos} == {"texto_novo": "integra_x/001.pdf",
                                                                        "numero_ia": "integra_x/001.pdf"}
+
+
+def test_pdf_legado_com_outra_versao_numa_raiz_segue_procurando(monkeypatch, tmp_path):
+    """3/12/2026: o E6 achava OUTRA versão na mesma `rel` (recaptura) e ia à quarentena. Cópia com sha errado é
+    pulada: acha a certa noutra raiz; só sem nenhuma cópia certa é erro permanente."""
+    import hashlib
+    from compliance_agent.aplicacao.estagios import ocr as O
+    a, b = tmp_path / "a", tmp_path / "b"
+    (a / "integra_x").mkdir(parents=True)
+    (b / "integra_x").mkdir(parents=True)
+    (a / "integra_x" / "001.pdf").write_bytes(b"versao nova")
+    (b / "integra_x" / "001.pdf").write_bytes(b"versao lida")
+    sha = hashlib.sha256(b"versao lida").hexdigest()
+    monkeypatch.setattr(O, "raizes_legado", lambda: [a, b])
+    monkeypatch.setattr(O, "_do_pacote", lambda rel: None)
+    assert O.localizar_pdf(None, "p", "d", sha, {"rel": "integra_x/001.pdf"}) == b / "integra_x" / "001.pdf"
+    monkeypatch.setattr(O, "raizes_legado", lambda: [a])
+    with pytest.raises(O.ErroPermanente, match="nenhuma cópia"):
+        O.localizar_pdf(None, "p", "d", sha, {"rel": "integra_x/001.pdf"})
