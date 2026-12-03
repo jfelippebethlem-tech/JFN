@@ -2077,6 +2077,20 @@ rotinas:
     - {cron: '17 */6 * * *'}
     origem: [vm2-git-pull-no-inicio-dos-scripts]
     efeito: {descricao: 'o HEAD do worker é o anunciado pelo origin e a árvore confere por md5 (a CLI só imprime depois de conferir)', log_contem: 'deploy_worker: HEAD [0-9a-f]{40} confere'}
+  deploy_itcampo:
+    estagio: E17
+    descricao: 'Deploy no it-campo (manter:deploy_itcampo): o mesmo deploy_worker da VM-2 na árvore ~/JFN-worker do WSL, sem recarga (cada job roda em processo novo)'
+    comando: ['{py}', -m, tools.deploy_worker, --unit, jfn-fluxo@itcampo.service, --sem-recarga]
+    recursos: [cpu_leve]
+    nos: [itcampo]
+    timeout_s: 600
+    prioridade: 15
+    nota: '3/12/2026: o worker do it-campo não tinha atualização automática — ficou em ee66f97b enquanto a correção do E5 legado (rel no evento do E6) e a do gateway (freebuff × canário) já estavam no main. Sem recarga: o supervisor do it-campo sobe pelo JFN-Fluxo-Boot do Windows, e o job novo já pega o código novo'
+    evento: {depende: [codigo_commit], debounce_s: 60, agrupar: true}
+    agenda:
+    - {cron: '47 */2 * * *'}
+    origem: [novo-20261203-deploy-itcampo]
+    efeito: {descricao: 'o HEAD do worker do it-campo é o anunciado pelo origin e a árvore confere por md5', log_contem: 'deploy_worker: HEAD [0-9a-f]{40} confere'}
   sentinela_integridade:
     estagio: E18
     descricao: Sentinela de integridade (VM-2)
