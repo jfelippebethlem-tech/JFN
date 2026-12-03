@@ -1536,7 +1536,7 @@ rotinas:
     descricao: 'Zelador da VM-1: aplicar (1º domingo do mês)'
     comando: ['{py}', tools/zelador/zelador.py, --perfil, vm1, --aplicar]
     condicao: {dia_semana_iso: 7}
-    env: {JFN_MAQUINA: vm1}
+    env: {JFN_MAQUINA: vm1, JFN_DESTINO_REOBTIVEL: hd}
     nos: [vm1]
     timeout_s: 21600
     trava: data/locks/zelador.lock
@@ -1551,6 +1551,7 @@ rotinas:
     descricao: 'Zelador da VM-2: aplicar (1º domingo do mês)'
     comando: ['{py}', tools/zelador/zelador.py, --perfil, vm2, --aplicar]
     condicao: {dia_semana_iso: 7}
+    env: {JFN_MAQUINA: vm2, JFN_DESTINO_REOBTIVEL: hd}
     nos: [vm2]
     timeout_s: 21600
     recursos: [disco]
@@ -1565,7 +1566,7 @@ rotinas:
     estagio: E17
     descricao: 'Zelador da VM-1 sempre que necessário: diário, só age com o disco ≥ 85% (dono 2/12/2026)'
     comando: ['{py}', tools/zelador/zelador.py, --perfil, vm1, --aplicar, --se-precisar, '85']
-    env: {JFN_MAQUINA: vm1}
+    env: {JFN_MAQUINA: vm1, JFN_DESTINO_REOBTIVEL: hd}
     nos: [vm1]
     timeout_s: 21600
     trava: data/locks/zelador.lock
@@ -1578,7 +1579,7 @@ rotinas:
     estagio: E17
     descricao: 'Zelador da VM-2 sempre que necessário: diário, só age com o disco ≥ 85% (dono 2/12/2026)'
     comando: ['{py}', tools/zelador/zelador.py, --perfil, vm2, --aplicar, --se-precisar, '85']
-    env: {JFN_MAQUINA: vm2}
+    env: {JFN_MAQUINA: vm2, JFN_DESTINO_REOBTIVEL: hd}
     nos: [vm2]
     timeout_s: 21600
     trava: data/locks/zelador.lock

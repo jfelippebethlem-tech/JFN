@@ -95,7 +95,10 @@ def configurar(caminho: Path | str | None = None) -> dict:
     global NUVENS, DESTINOS, INDICE_REMOTO, PREFERENCIA_DOWNLOAD, POLITICA
     cfg = json.loads(Path(caminho or caminho_config_nuvens()).read_text(encoding="utf-8"))
     # remoto preso a uma máquina (`so_no`, ex.: o HD externo do it-campo) só existe nela (2/12/2026)
-    rem = {n: c for n, c in cfg["remotos"].items() if c.get("so_no") in (None, maquina())}
+    # 3/12/2026 (dono: «use o storage que tem no hd externo do it campo»): `so_no` pode ser uma LISTA — o HD chega à
+    # VM-1 e à VM-2 por sftp sobre o ssh do it-campo (remoto `hd` = alias para a MESMA pasta D:\JFN-Frio\porta)
+    rem = {n: c for n, c in cfg["remotos"].items()
+           if c.get("so_no") is None or maquina() in ([c["so_no"]] if isinstance(c["so_no"], str) else c["so_no"])}
     cfg = {**cfg, "remotos": rem}
     principal = cfg["principal"]
     fora = suspensas()                  # remoto suspenso pelo verificador sai da 2ª cópia até voltar

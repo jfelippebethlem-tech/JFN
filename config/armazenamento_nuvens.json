@@ -25,8 +25,8 @@
       "margem_gb": 50,
       "preferencia_download": 1,
       "limites": {},
-      "so_no": "itcampo",
-      "_restricoes": "HD externo Seagate 932 GB no it-campo (D:); remoto rclone `hd` = alias para /mnt/d/JFN-Frio/porta. SÓ o it-campo o carrega (so_no). Dono 2/12/2026: «o it campo não deve ficar com esses arquivos do JFN, e sim deve ir pro HD externo» — destino do RE-OBTÍVEL lá (JFN_DESTINO_REOBTIVEL=hd na rotina do zelador do it-campo); o insubstituível continua na nuvem.",
+      "so_no": ["itcampo", "vm1", "vm2"],
+      "_restricoes": "HD externo Seagate 932 GB no it-campo (D:); remoto rclone `hd` = alias para /mnt/d/JFN-Frio/porta. SÓ o it-campo o carrega (so_no). Dono 2/12/2026: «o it campo não deve ficar com esses arquivos do JFN, e sim deve ir pro HD externo» — destino do RE-OBTÍVEL lá (JFN_DESTINO_REOBTIVEL=hd na rotina do zelador do it-campo); o insubstituível continua na nuvem. 3/12/2026 (dono: «use o storage que tem no hd externo do it campo»): a VM-1 e a VM-2 chegam ao MESMO D:\\JFN-Frio\\porta por sftp sobre o ssh do it-campo (rclone `hd_sftp`: sftp, ssh=`ssh -o BatchMode=yes it-campo`, shell_type=powershell; `hd` = alias `hd_sftp:/D:/JFN-Frio/porta`) — md5/sha1 pelo PowerShell, ~5 MB/s medido; laptop desligado = HD inacessível (o pré-voo recusa e o ciclo fica para o próximo).",
       "fontes": ["df no it-campo em 2/12/2026: D: 932 GB, 710 GB livres"]
     },
     "gdrive": {

@@ -841,7 +841,8 @@ class ListagemCifrada(RcloneDeMentira):
 
 
 def test_proton_tamanho_listado_nao_conta_so_o_hash_baixado(tmp_path):
-    assert "proton" in A.POLITICA["insubstituivel"][1] and A.POLITICA["insubstituivel"][1][-1] == "terabox"
+    nuvens = [n for n in A.POLITICA["insubstituivel"][1] if n != "hd"]     # o HD (3/12: também nas VMs) vem por último
+    assert "proton" in nuvens and nuvens[-1] == "terabox"
     rc = ListagemCifrada(168, "a" * 32)
     rc.orcamento = None
     assert A.conferir_copia(rc, "proton", "k", 1000, "a" * 32, "s") == ("ok", "md5-download", "")   # positivo
@@ -944,7 +945,7 @@ def test_hd_externo_so_existe_no_it_campo_e_vira_destino_do_reobtivel_la(monkeyp
     """Dono 2/12/2026: «o it-campo não deve ficar com esses arquivos do JFN, e sim deve ir pro HD externo». O remoto
     `hd` (D:\\JFN-Frio pelo rclone local) só é carregado no it-campo — nas VMs nem existe (o inventário das nuvens
     abortaria o zelador por um remoto que não está lá)."""
-    monkeypatch.setenv("JFN_MAQUINA", "vm1")
+    monkeypatch.setenv("JFN_MAQUINA", "vm3")                    # 3/12: o HD vai ao it-campo, à VM-1 e à VM-2 (sftp)
     monkeypatch.delenv("JFN_DESTINO_REOBTIVEL", raising=False)
     A.configurar()
     assert "hd" not in A.NUVENS["remotos"] and "hd" not in A.DESTINOS and "hd" not in A.POLITICA["insubstituivel"][1]
@@ -955,9 +956,13 @@ def test_hd_externo_so_existe_no_it_campo_e_vira_destino_do_reobtivel_la(monkeyp
     # insubstituível: Drive + a 2ª nuvem que couber; o HD só como ÚLTIMA opção da 2ª vaga (2/12: B2 e R2 cheios e o
     # rclone do it-campo sem outras nuvens — o índice não tinha 2º lugar e todo ciclo abortava no fim)
     assert A.POLITICA["insubstituivel"][1][-1] == "hd" and A.INDICE_REMOTO["hd"] == "hd:indice"
-    monkeypatch.setenv("JFN_MAQUINA", "vm2")
+    for vm in ("vm1", "vm2"):           # dono 3/12: «use o storage que tem no hd externo do it campo» — o MESMO hd:
+        monkeypatch.setenv("JFN_MAQUINA", vm)
+        A.configurar()
+        assert A.POLITICA["reobtivel"] == (("hd",),) and A.DESTINOS["hd"] == "hd:frio"
+    monkeypatch.setenv("JFN_MAQUINA", "vm3")
     with pytest.raises(ValueError):
-        A.configurar()                                                         # VM pedindo o HD: recusa
+        A.configurar()                                                         # nó sem o HD pedindo o HD: recusa
     monkeypatch.delenv("JFN_DESTINO_REOBTIVEL")
     monkeypatch.setenv("JFN_MAQUINA", "teste")
     A.configurar()
