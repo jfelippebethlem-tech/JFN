@@ -444,3 +444,20 @@ def test_pdf_legado_sai_do_pacote_tar_do_hd_conferido_pelo_md5(monkeypatch, tmp_
     p.unlink()
     with pytest.raises(O.ErroPermanente):
         O.localizar_pdf(None, "p", "d", "", {"rel": "integra_x/001.pdf"}, no="itcampo")
+
+
+@precisa_pg
+def test_e5_legado_leva_o_rel_no_evento_do_e6(pg, tmp_path, monkeypatch):  # noqa: F811
+    """3/12/2026: o item da fila legada não tem aquisição no PG; o `numero_ia` saía sem o `rel` e o E6 (confirmar_ocr)
+    procurava o PDF pela aquisição → 2.621 jobs na quarentena. O caminho tem de seguir no detalhe dos eventos."""
+    con, nome = pg
+    leg = tmp_path / "leg"
+    (leg / "integra_x").mkdir(parents=True)
+    pdf = pdf_de(leg / "integra_x" / "001.pdf", ["nativa", "escaneada"])
+    monkeypatch.setattr(O, "raizes_legado", lambda: [leg])
+    monkeypatch.setattr(O, "obter_executores", lambda no: (Falso("rapidocr", {2: "NOTA 1"}), None))
+    pl = {"processo": PROC, "doc_id": "sei:111", "sha256": T.sha256_arquivo(pdf), "rel": "integra_x/001.pdf",
+          "dsn": DSN, "esquema": nome, "raiz_texto": str(tmp_path / "texto")}
+    r = O._handler(pl, ctx("ocr", "sei:111", pl["sha256"], 1))
+    assert {e["tipo"]: e["detalhe"].get("rel") for e in r.eventos} == {"texto_novo": "integra_x/001.pdf",
+                                                                       "numero_ia": "integra_x/001.pdf"}

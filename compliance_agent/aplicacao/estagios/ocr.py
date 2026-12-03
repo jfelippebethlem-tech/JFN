@@ -801,6 +801,10 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     ef.update(rasterizacao)
     k = f"{processo}|{doc_id}"
     det = {"sha256": sha, "texto_sha": ocr["texto_sha"]}
+    if payload.get("rel"):
+        # 3/12/2026: item da fila legada não tem aquisição no PG; sem o `rel` o E6 procurava o PDF pela aquisição e
+        # 2.621 confirmar_ocr foram à quarentena («versão binária … sem aquisição no PG») — o caminho segue com o evento
+        det["rel"] = str(payload["rel"])
     eventos = [{"fonte": "ocr", "tipo": "texto_novo", "chave": k, "detalhe": det}]
     from compliance_agent.sei import ocr_ia_prova as P
     # SEMPRE vai ao E6 (O8.5, frente B1): a porta do E8 exige a conferência do E6 de todo documento com OCR; só com
