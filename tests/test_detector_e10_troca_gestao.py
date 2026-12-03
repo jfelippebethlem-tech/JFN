@@ -100,6 +100,17 @@ def test_d09_negativo_ritmo_constante(db):
     assert rodar(T._PicoVespera(corte=CORTE), con, p)[0] == []
 
 
+def test_d09_sem_base_nao_e_pico_vira_incerto(db):
+    """3/12/2026 (E12 da d09-2): 6 de 22 conferências rebaixaram/divergiram pelo MESMO motivo — 0 OB ao credor de
+    1º/jan à véspera ⇒ média R$ 0,00 e razão «∞», artefato de divisão por zero. Sem base não há pico medível:
+    o caso continua visível, mas INCERTO e dizendo isso (a d10 cobre credor novo desde 2021)."""
+    con, p = db
+    ob(con, "18/03/2026", "44444444000144", "DELTA LTDA", 4e6)
+    ds, _ = rodar(T._PicoVespera(corte=CORTE), con, p)
+    assert [d.chave for d in ds] == ["44444444000144"]
+    assert ds[0].estado == "INCERTO" and ds[0].valores["x"] is None
+    assert "∞" not in ds[0].observacao and "sem base" in ds[0].observacao
+
 # ── D10 ──
 def test_d10_positivo_estreante(db):
     con, p = db

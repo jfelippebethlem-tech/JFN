@@ -420,7 +420,7 @@ class _Concentracao(_Regra):
 
 
 class _PicoVespera(_Regra):
-    ID, UNIDADE, VERSAO = "e10.tg_pico_vespera", "ob_siafe", "e10-tg-d09-2"   # 2: denominador como fato
+    ID, UNIDADE, VERSAO = "e10.tg_pico_vespera", "ob_siafe", "e10-tg-d09-3"   # 2: denominador como fato; 3: sem base ⇒ INCERTO
     MIN_SEMANA, VEZES = 3e6, 5
 
     def _ler(self, con, exercicio):
@@ -458,12 +458,16 @@ class _PicoVespera(_Regra):
             ms = sorted((c for c in itens if c["cnpj"] == d and c["janela"] == "ULT" and elegivel(c)),
                         key=lambda c: (-c["valor"], str(c["numero_ob"])))
             ug = ugv[d].most_common(1)[0][0]
+            # 3/12/2026 (E12 da d09-2: 6/22 rebaixados por «∞» = divisão por zero): sem OB ao credor antes da última
+            # semana não há média para comparar — o pico não é medível; fica visível como INCERTO, sem «∞»
+            comparacao = (f"{v / mw:.1f}× a média semanal desde 1º de janeiro ({reais(mw)})" if mw else
+                          "sem base de comparação: nenhuma OB ao credor desde 1º de janeiro até a véspera (pico não "
+                          "medível; credor novo é a regra D10)")
             out.append(Disparo(
-                chave=d, grupo=d, estado="INDICIO",
+                chave=d, grupo=d, estado="INDICIO" if mw else "INCERTO",
                 observacao=(f"O credor {nome[d]} recebeu {reais(v)} na última semana antes do corte "
                             f"({(contexto or {}).get('ini_ultima_semana')} → {(contexto or {}).get('p1')}), "
-                            f"{'∞' if not mw else f'{v / mw:.1f}×'} a média semanal desde 1º de janeiro "
-                            f"({reais(mw)}). Pode ser obrigação vencida paga antes da troca. Fonte: ob_orcamentaria_siafe."),
+                            f"{comparacao}. Pode ser obrigação vencida paga antes da troca. Fonte: ob_orcamentaria_siafe."),
                 entradas={"cnpj": d, "pago_semana": round(v, 2), "base": round(base[d], 2), "semanas": semanas,
                           "obs": [c["chave_e9"] for c in ms]},
                 valores={"pago_semana": round(v, 2), "media_semanal_antes": round(mw, 2),
