@@ -280,6 +280,8 @@ def test_fora_da_porta_nao_e_feito_e_declara_o_motivo(pg, tmp_path, monkeypatch)
     c = F.conferir(con, r)
     assert r["fora_da_porta"] and not falso.chamadas and c["leitura_no_pg"]
     assert not F._efeito_ok(r, c) and "captura não declarada completa" in c["motivo"]
+    # 4/12/2026: o motivo por peça chega ao efeito e à mensagem (antes, só «não confere» sem dizer qual nem por quê)
+    assert r["pendencias"] and r["pendencias_por_motivo"] and "por motivo:" in c["motivo"]
 
 
 class _FalsoInvalido(_Falso):

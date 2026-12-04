@@ -68,6 +68,7 @@ import random
 import re
 import sqlite3
 import sys
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -759,7 +760,10 @@ def ler_processo(con, processo: str, leitor: Leitor, via: str = "assinatura", co
             "fatias": [f.chave for f in p.fatias] + [r["chave"] for r in p.reusos], "fatias_lidas_agora": 0,
             "fatos_gravados": 0, "fonte_texto": p.fonte_texto}
     if p.fora_da_porta:
-        return {**base, **concluir(con, p, via), "fora_da_porta": p.fora_da_porta, "ja_lido": False}
+        # 4/12/2026: o motivo por documento ficava só em memória — 267 jobs diziam «não confere» sem dizer qual nem por quê
+        pend = list(p.pecas_nao_lidas or [])
+        return {**base, **concluir(con, p, via), "fora_da_porta": p.fora_da_porta, "ja_lido": False,
+                "pendencias": pend[:5], "pendencias_por_motivo": dict(Counter(str(x.get("motivo")) for x in pend))}
     if leitura_concluida(con, processo, p.chave):
         return {**base, "ja_lido": True}
     # sem fatia (tudo já lido pelo sha, ou à espera): a cobertura é registrada sem chamar o modelo. Tabela: o leitor
@@ -798,8 +802,9 @@ def conferir(con, efeito: dict, amostra: int = AMOSTRA_EFEITO, con_cap=None) -> 
                     (proc, ESTAGIO_NOME, versao_chave(), chave)).fetchone()
     out = {"leitura_no_pg": r is not None, "recontados": None, "amostra": 0, "divergentes": []}
     if efeito.get("fora_da_porta"):
+        por = efeito.get("pendencias_por_motivo") or {}
         out["motivo"] = (f"fora da porta do E8: {efeito['fora_da_porta']} — nada lido; não é feito (volta quando a "
-                         "fonte mudar)")
+                         "fonte mudar)" + (f"; por motivo: {json.dumps(por, ensure_ascii=False)[:300]}" if por else ""))
         # 29/11/2026 (dono): espera do texto (OCR/captura) não é falha — o supervisor adia sem gastar tentativa
         out["esperando_texto"] = True
     if r is None or efeito.get("ja_lido") or efeito.get("fora_da_porta"):
