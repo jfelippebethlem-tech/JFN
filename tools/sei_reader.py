@@ -300,8 +300,8 @@ async def login(pg, tentativas=40, orgao: str | None = None) -> bool:
     async def _fechar(d):
         try:
             await d.dismiss()
-        except PWError:
-            pass
+        except PWError as exc:
+            logger.debug("alert do SIP já fechado ao dispensar: %s", exc)
 
     def _no_dialogo(d):
         alertas.append(" ".join((d.message or "").split()))
