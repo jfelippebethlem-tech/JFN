@@ -168,3 +168,27 @@ def test_liberacao_do_dono_vale_ate_a_virada_e_depois_some(monkeypatch):
     assert R.classificar(dict(m, semana_pct=100.0, liberacao=lib), agora)["nivel"] == "contido"   # 100% é 100%
     vencida = {"teto_pct": 100, "ate": R._iso(agora - 60)}
     assert R.classificar(dict(m, liberacao=vencida), agora)["nivel"] == "contido"
+
+
+def test_faixa_do_dono_usa_ate_ela_e_viaja_pela_medicao(monkeypatch):
+    """4/12/2026, dono: «não é pra baixar o teto da assinatura e sim ir fazendo até 85%». Teto e linha viram 85: no meio
+    da semana a linha de ritmo (baixa) não segura antes; na véspera/virada (90/97) o motor para em 85; a liberação da
+    semana não passa dela; a faixa que chega pela medição (PG) vale nos outros nós."""
+    monkeypatch.setattr(R, "liberacao_local", lambda: None)
+    monkeypatch.setattr(R, "teto_dono_local", lambda: None)
+    dono = {"teto_pct": 85}
+    meio = VOLTA - 86400 * 5.0                                          # meio da semana: linha bem abaixo de 85
+    mm = {"medido_ts": meio, "semana_pct": 60.0, "semana_volta": R._iso(VOLTA)}
+    assert R.classificar(mm, meio)["nivel"] == "contido"                # sem a faixa, o ritmo seguraria
+    c = R.classificar(dict(mm, teto_dono=dono), meio)
+    assert c["nivel"] != "contido" and c["linha_pct"] == 85.0
+    agora = VOLTA - 86400 * 1.0                                         # véspera: teto 90
+    m = {"medido_ts": agora, "semana_pct": 86.0, "semana_volta": R._iso(VOLTA)}
+    assert R.classificar(m, agora)["nivel"] != "contido"
+    assert R.classificar(dict(m, teto_dono=dono), agora)["nivel"] == "contido"
+    lib = {"teto_pct": 100, "ate": R._iso(VOLTA)}
+    assert R.classificar(dict(m, teto_dono=dono, liberacao=lib), agora)["nivel"] == "contido"
+    final = VOLTA - 3600
+    assert R.classificar(dict(m, medido_ts=final, teto_dono=dono), final)["nivel"] == "contido"
+    monkeypatch.setattr(R, "teto_dono_local", lambda: dono)             # sem nada na medição: lê o arquivo local
+    assert R.classificar(m, agora)["nivel"] == "contido"

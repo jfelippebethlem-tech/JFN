@@ -133,6 +133,25 @@ def liberacao_local() -> dict | None:
     return d if isinstance(d, dict) and d.get("teto_pct") is not None and d.get("ate") else None
 
 
+TETO_DONO_ARQ = "claude_assinatura_teto_dono.json"
+
+
+def teto_dono_local() -> dict | None:
+    """Faixa do dono para o motor do JFN, sem prazo (4/12/2026: «não é pra baixar o teto da assinatura e sim ir fazendo
+    até 85%»): {"teto_pct": 85, "por": "...", "motivo": "..."} em data/. Teto E linha passam a ser esse número: a linha
+    de ritmo não segura antes e o motor para nele. Vale até o dono mudar.
+    Viaja com a medição para o PG (fluxo/ritmo.publicar), como a liberação."""
+    d = arq.ler_json(arq.dados() / TETO_DONO_ARQ)
+    return d if isinstance(d, dict) and d.get("teto_pct") is not None else None
+
+
+def _teto_dono_valido(d: dict | None) -> float | None:
+    try:
+        return float(d["teto_pct"]) if isinstance(d, dict) else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def _liberacao_valida(lib: dict | None, agora: float) -> float | None:
     if not isinstance(lib, dict):
         return None
@@ -161,6 +180,9 @@ def classificar(m: dict | None, agora: float | None = None) -> dict:
     lib = _liberacao_valida(m.get("liberacao") or liberacao_local(), agora)
     if lib is not None:                                   # dono liberou a semana até `lib` %: teto e linha sobem
         teto, ln = max(teto, lib), max(ln, lib)
+    dono = _teto_dono_valido(m.get("teto_dono") or teto_dono_local())
+    if dono is not None:                                  # faixa do dono (sem prazo): usa até ela, e só até ela
+        teto = ln = min(dono, 100.0)
     out = dict(base, medido=True, semana_pct=pct, linha_pct=ln, semana_volta=m.get("semana_volta"),
                janela_final=final)
     if pct >= teto:
