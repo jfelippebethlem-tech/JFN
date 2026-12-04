@@ -105,6 +105,10 @@ def _isola_db(request, tmp_path, monkeypatch):
     for k in ("JFN_FREEBUFF_JUIZ", "JFN_FREEBUFF_POOL", "JFN_FREEBUFF_CONTA", "JFN_FREEBUFF_NO", "JFN_SEM_ASSINATURA",
               "JFN_OPUS_FORA_PERICIA"):
         monkeypatch.delenv(k, raising=False)
+    # 4/12/2026: o `obter` que não acha baixa os índices dos outros nós (rclone real, ~/.zelador de produção) — teste
+    # nunca; quem testa a sincronização a substitui por um dublê (tests/test_armazenamento_zelador.py)
+    from compliance_agent import armazenamento as _A
+    monkeypatch.setattr(_A, "sincronizar_indices", lambda rc=None: {})
     yield
 
 

@@ -52,6 +52,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -1020,21 +1021,35 @@ def cache_frio() -> Path:
     return Path(os.environ.get("JFN_CACHE_FRIO", str(HOME / ".cache" / "jfn-frio")))
 
 
-def obter(caminho: str | Path, restaurar: bool = False, rc: Rclone | None = None) -> Path:
-    """Devolve um caminho legível para `caminho`: o próprio, se existe; senão baixa do frio, confere o hash e
-    entrega no cache (`~/.cache/jfn-frio/…`, regenerável) — ou no lugar original com `restaurar=True`."""
-    p = Path(caminho)
-    if p.exists():
-        return p
-    rc = rc or Rclone()
-    alvo = p if restaurar else cache_frio() / str(p).lstrip("/")
-    if alvo.exists():
-        return alvo
-    for db in bancos():
-        con = conectar(db)
+# Árvores em que o mesmo `data/...` é o MESMO documento em qualquer nó (captura SEI: processo/documento; quem lê confere o
+# sha da versão). Fora delas (bancos, json de estado) o arquivo de outro nó com o mesmo nome é OUTRO arquivo.
+ARVORES_ENTRE_NOS = ("data/sei_cache/", "data/sei_pdfs/", "data/sei_texto/", "data/sei_arquivo/")
+
+
+def _relativo_ao_repo(p: Path) -> str | None:
+    """`data/sei_.../x` de um caminho de qualquer nó (`/home/iterj/JFN-worker/data/sei_cache/x` → `data/sei_cache/x`);
+    None fora de `ARVORES_ENTRE_NOS`."""
+    partes = p.parts
+    if "data" not in partes:
+        return None
+    rel = "/".join(partes[partes.index("data"):])
+    return rel if rel.startswith(ARVORES_ENTRE_NOS) else None
+
+
+INDICES_VELHOS_S = 6 * 3600
+
+
+def _indices_velhos() -> bool:
+    d = dir_indices_outros()
+    dbs = list(d.glob("*.db")) if d.is_dir() else []
+    return len(dbs) < 2 or min(x.stat().st_mtime for x in dbs) < time.time() - INDICES_VELHOS_S
+
+
+def _baixar_de(db: Path, onde_sql: str, args: tuple, alvo: Path, rc: Rclone) -> Path | None:
+    con = conectar(db)
+    try:
         ms = con.execute("SELECT m.*, u.tipo, u.bytes AS ubytes, u.md5 AS umd5, u.sha1 AS usha1 FROM membros m "
-                         "JOIN unidades u USING(chave) WHERE m.caminho=? ORDER BY u.criado_em DESC",
-                         (str(p),)).fetchall()
+                         f"JOIN unidades u USING(chave) WHERE {onde_sql} ORDER BY u.criado_em DESC", args).fetchall()
         for m in ms:
             cps = {c["destino"]: c for c in con.execute(
                 "SELECT * FROM copias WHERE chave=? AND status='ok'", (m["chave"],)).fetchall()}
@@ -1060,9 +1075,37 @@ def obter(caminho: str | Path, restaurar: bool = False, rc: Rclone | None = None
                     if hashes(tmp_out)[0] != m["md5"]:
                         continue
                     shutil.move(str(tmp_out), alvo)
-                    con.close()
                     return alvo
+    finally:
         con.close()
+    return None
+
+
+def obter(caminho: str | Path, restaurar: bool = False, rc: Rclone | None = None) -> Path:
+    """Devolve um caminho legível para `caminho`: o próprio, se existe; senão baixa do frio, confere o hash e
+    entrega no cache (`~/.cache/jfn-frio/…`, regenerável) — ou no lugar original com `restaurar=True`.
+    4/12/2026: o arquivo arquivado por OUTRO nó tem o caminho de lá (`/home/iterj/JFN-worker/data/...`): sem o caminho
+    exato, vale o mesmo `data/...` em qualquer índice (quem chama confere o sha da versão); e índices dos outros nós
+    ausentes ou velhos são baixados uma vez antes de concluir que não existe (50.883 PDFs arquivados pelo it-campo
+    eram inalcançáveis na VM-1/VM-2)."""
+    p = Path(caminho)
+    if p.exists():
+        return p
+    rc = rc or Rclone()
+    alvo = p if restaurar else cache_frio() / str(p).lstrip("/")
+    if alvo.exists():
+        return alvo
+    rel = _relativo_ao_repo(p)
+    for tentativa in (0, 1):
+        if tentativa and not (rel and _indices_velhos() and sincronizar_indices(rc)):
+            break
+        for db in bancos():
+            if (r := _baixar_de(db, "m.caminho=?", (str(p),), alvo, rc)) is not None:
+                return r
+        if rel:
+            for db in bancos():
+                if (r := _baixar_de(db, "m.caminho LIKE ?", ("%/" + rel,), alvo, rc)) is not None:
+                    return r
     raise FileNotFoundError(f"{p}: não está no disco nem no índice do armazenamento (rode `onde`)")
 
 

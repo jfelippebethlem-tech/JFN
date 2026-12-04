@@ -1096,3 +1096,41 @@ def test_hd2_de_4tb_e_destino_do_reobtivel_nos_tres_nos(monkeypatch):
     monkeypatch.delenv("JFN_DESTINO_REOBTIVEL")
     monkeypatch.setenv("JFN_MAQUINA", "teste")
     A.configurar()
+
+
+def test_obter_acha_o_arquivo_guardado_por_outro_no_pelo_mesmo_data(amb):
+    """4/12/2026: o it-campo arquivou 50.883 PDFs com o caminho dele (/home/iterj/JFN-worker/data/...); na VM-2 o mesmo
+    `data/...` tem outro prefixo e o `obter` procurava só o caminho exato — inalcançáveis fora do it-campo."""
+    tmp, _ = amb
+    nuvem = NuvemFalsa(tmp / "nuvem")
+    f = tmp / "no_a" / "JFN-worker" / "data" / "sei_cache" / "integra_1_2_2026" / "007.pdf"
+    f.parent.mkdir(parents=True)
+    conteudo = os.urandom(4096)
+    f.write_bytes(conteudo)
+    A.guardar(f, "quarentena", apagar_local=True, rc=nuvem, con=A.conectar())
+    assert not f.exists()
+    outro_no = tmp / "no_b" / "JFN" / "data" / "sei_cache" / "integra_1_2_2026" / "007.pdf"
+    assert A.obter(outro_no, rc=nuvem).read_bytes() == conteudo
+    with pytest.raises(FileNotFoundError):                      # fora de `data/`: só o caminho exato vale
+        A.obter(tmp / "no_b" / "integra_1_2_2026" / "007.pdf", rc=nuvem)
+
+
+def test_obter_sincroniza_indices_velhos_uma_vez_antes_de_desistir(amb, monkeypatch):
+    tmp, _ = amb
+    chamadas = []
+    monkeypatch.setattr(A, "sincronizar_indices", lambda rc=None: chamadas.append(1) or {"vm2": "falso"})
+    with pytest.raises(FileNotFoundError):
+        A.obter(tmp / "x" / "data" / "sei_cache" / "nada.pdf", rc=NuvemFalsa(tmp / "nuvem"))
+    assert chamadas == [1]
+
+
+def test_obter_nao_troca_arquivo_de_estado_pelo_homonimo_de_outro_no(amb):
+    """Fora das capturas SEI o mesmo nome em outro nó é OUTRO arquivo (banco, json de estado): só o caminho exato."""
+    tmp, _ = amb
+    nuvem = NuvemFalsa(tmp / "nuvem")
+    f = tmp / "no_a" / "JFN" / "data" / "estado.json"
+    f.parent.mkdir(parents=True)
+    f.write_bytes(b'{"no": "a"}')
+    A.guardar(f, "quarentena", apagar_local=True, rc=nuvem, con=A.conectar())
+    with pytest.raises(FileNotFoundError):
+        A.obter(tmp / "no_b" / "JFN" / "data" / "estado.json", rc=nuvem)
