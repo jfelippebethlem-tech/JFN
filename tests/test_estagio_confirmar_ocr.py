@@ -190,3 +190,17 @@ def test_caminho_do_legado_segue_do_e6_para_o_e7():
     assert C.caminho_do_legado({"rel": "integra_x/001.pdf", "sha256": "a"}) == {"rel": "integra_x/001.pdf"}
     assert C.caminho_do_legado({"arquivo": "data/x.pdf"}) == {"arquivo": "data/x.pdf"}
     assert C.caminho_do_legado({"sha256": "a"}) == {}
+
+
+def test_entrega_crua_do_legado_fora_do_itcampo_espera_em_vez_de_ir_a_quarentena(monkeypatch, tmp_path):
+    # 4/12/2026: 287 E6 na quarentena — a entrega crua só existe no HD do it-campo; na VM-2 é espera, não falha
+    import pytest
+    from compliance_agent.fluxo.fila import Adiado
+    monkeypatch.setattr(C.O, "raizes_legado", lambda: [tmp_path])
+    with pytest.raises(Adiado):
+        C.e5_legado("integra_x/001.pdf", no="vm2")
+    with pytest.raises(RuntimeError):
+        C.e5_legado("integra_x/001.pdf", no="itcampo")
+    (tmp_path / "integra_x").mkdir()
+    (tmp_path / "integra_x" / "001.ocr_gpu.txt").write_text("[página 1]\nR$ 1.234,56 pagos", encoding="utf-8")
+    assert C.e5_legado("integra_x/001.pdf", no="vm2")["paginas"]

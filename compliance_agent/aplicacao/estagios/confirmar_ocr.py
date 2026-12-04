@@ -74,7 +74,7 @@ def numeros_do_ocr(e5: dict) -> list[dict]:
     return out
 
 
-def e5_legado(rel: str) -> dict:
+def e5_legado(rel: str, no: str | None = None) -> dict:
     """Item da fila legada: o texto do OCR é a ENTREGA CRUA do motor legado ao lado do PDF (`NNN.ocr_gpu.txt` do
     Surya, `NNN.ocr_reserva.txt` da reserva; marcadores `[página N]`), no formato do lateral do E5."""
     for raiz in O.raizes_legado():
@@ -86,6 +86,9 @@ def e5_legado(rel: str) -> dict:
                 return {"legado": str(p), "texto_sha": T.sha256_texto(bruto), "paginas": {
                     str(n): {"estado": O.TEXTO if O.util(t) else O.VAZIA_PENDENTE, "motor": motor, "texto": t}
                     for n, t in pags.items()}}
+    if no and no != "itcampo":     # 4/12/2026: como o E5 (ocr.localizar_pdf) — o legado mora no HD do it-campo
+        from compliance_agent.fluxo.fila import Adiado
+        raise Adiado(f"{rel}: entrega crua do OCR legado só no HD do it-campo — espera o it-campo")
     raise RuntimeError(f"{rel}: entrega crua do OCR legado não achada em nenhuma raiz")
 
 
@@ -281,13 +284,16 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     raiz = Path(payload["raiz_texto"]) if payload.get("raiz_texto") else None
     con = T.conectar(payload.get("dsn"), payload.get("esquema"))
     try:
-        pdf_legado = O.localizar_pdf(con, processo, doc_id, sha, payload) if not sha else None
+        # 4/12/2026: sem o nó, a regra «legado fora do it-campo espera» do localizar_pdf nunca valia aqui
+        from compliance_agent.aplicacao.estagios import binario_onde as BO
+        no = BO.no_atual()
+        pdf_legado = O.localizar_pdf(con, processo, doc_id, sha, payload, no=no) if not sha else None
     finally:
         con.close()
     sha = sha or T.sha256_arquivo(pdf_legado)
     lat = T.ler_lateral(T.caminho_lateral(processo, doc_id, sha, "e5", raiz))
     if lat is None and payload.get("rel"):
-        lat = (e5_legado(str(payload["rel"])), "")
+        lat = (e5_legado(str(payload["rel"]), no=no), "")
         T.gravar_lateral(T.caminho_lateral(processo, doc_id, sha, "e5", raiz), lat[0])
     if lat is None:
         raise ErroPermanente(f"{processo} {doc_id}: sem lateral do E5 (o E6 nasce do ocr/numero_ia)")
