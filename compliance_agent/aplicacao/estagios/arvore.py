@@ -658,8 +658,11 @@ def fila(fonte: sqlite3.Connection, lentes_res: dict, lente: str | None = None, 
     sin: dict[str, Sinais] = {}
     for k, it in itens.items():
         b, nomes = L.bonus(lentes_res, it.ugs, k, it.credores, it.data_fato)
+        extra = {n: bool(f(it)) for n, f in sinais.items()}
+        # 4/12/2026: lente `urgente` (contratos vigentes, dono) alimenta a faixa 0 — antes nada a preenchia
+        extra["urgente_dono"] = extra.get("urgente_dono", False) or L.urgente(lentes_res, nomes)
         sin[k] = Sinais(ob_paga=round(it.ob_paga, 2), couto=it.couto, bonus_lente=b, lente=",".join(nomes) or None,
-                        **{n: bool(f(it)) for n, f in sinais.items()})
+                        **extra)
     ordem = ordenar(list(itens.values()), lambda it: sin[it.processo], fracao_couto=fracao_couto)
     out = []
     for it in ordem:

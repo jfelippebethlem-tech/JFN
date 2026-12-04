@@ -14,3 +14,58 @@ def test_restrito_confirmado_e_recente_nao_e_semeado(tmp_path):
     out = E.restritos_confirmados(tmp_path, agora)
     assert out == {__import__("compliance_agent.dominio.processo_id", fromlist=["x"]).chave_processo("070028/000089/2021")}
     assert E.restritos_confirmados(tmp_path / "nada", agora) == set()
+
+
+def test_urgente_do_dono_entra_sem_ob_e_o_resto_sem_ob_fica_fora():
+    """4/12/2026 (dono: «priorizar as perícias de todos os contratos vigentes»): processo da lente urgente entra no
+    semeador mesmo sem OB paga nem fila antiga; sem lente e sem OB continua fora (controle negativo)."""
+    from types import SimpleNamespace as N
+    from tools import e2_semear as E
+    itens = [(N(processo="a", ob_paga=0.0), {"sinais": {"urgente_dono": True}}),     # vigente sem OB: entra
+             (N(processo="b", ob_paga=0.0), {"sinais": {"urgente_dono": False}}),    # sem lente, sem OB: fora
+             (N(processo="c", ob_paga=10.0), {"sinais": {"urgente_dono": False}}),   # com OB: entra (regra antiga)
+             (N(processo="d", ob_paga=0.0), {"sinais": {"urgente_dono": True}})]     # urgente, mas já tem árvore
+    out = E.selecionar(None, {"d"}, 10, {}, lentes_res={}, fila=lambda *a, **k: iter(itens))
+    assert [it.processo for it, _, _ in out] == ["a", "c"]
+
+
+def test_extras_urgentes_so_das_lentes_urgentes():
+    from types import SimpleNamespace as N
+    from tools import e2_semear as E
+    res = {"v": N(urgente=True, processos=frozenset({"p1"})), "o": N(urgente=False, processos=frozenset({"p2"})),
+           "x": N(urgente=True, processos=None)}
+    assert E.extras_urgentes(res) == {"lente_urgente:v": {"p1"}}
+
+
+def test_urgente_com_so_arvore_legada_entra_e_o_comum_nao():
+    """Árvore legada (carga O3.1) não basta para o urgente do dono: 417 vigentes só tinham ela, sem captura."""
+    from types import SimpleNamespace as N
+    from tools import e2_semear as E
+    itens = [(N(processo="leg_urg", ob_paga=0.0), {"sinais": {"urgente_dono": True}}),
+             (N(processo="leg_comum", ob_paga=5.0), {"sinais": {"urgente_dono": False}}),
+             (N(processo="nativo_urg", ob_paga=0.0), {"sinais": {"urgente_dono": True}})]
+    excluir = {"leg_urg", "leg_comum", "nativo_urg"}            # ja_tem(legado=True)
+    excluir_urg = {"nativo_urg"}                                # ja_tem(legado=False): só leitura/job nativo
+    out = E.selecionar(None, excluir, 10, {}, lentes_res={}, fila=lambda *a, **k: iter(itens),
+                       excluir_urgente=excluir_urg)
+    assert [it.processo for it, _, _ in out] == ["leg_urg"]
+
+
+def test_ja_tem_sem_legado_ignora_a_tabela_arvores():
+    from tools import e2_semear as E
+
+    class Pg:
+        def execute(self, sql, args=()):
+            class R:
+                def __init__(s, v): s.v = v
+                def fetchone(s): return s.v
+                def __iter__(s): return iter(s.v)
+            if "to_regclass" in sql:
+                return R(("x",))
+            if "arvore_leitura" in sql:
+                return R([("nat",)])
+            if "public.arvores" in sql:
+                return R([("leg",)])
+            return R([("arvore:job",)])
+    assert E.ja_tem(Pg()) == {"nat", "leg", "job"}
+    assert E.ja_tem(Pg(), legado=False) == {"nat", "job"}

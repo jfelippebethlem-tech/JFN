@@ -41,7 +41,7 @@ ESFERAS = ("estado", "prefeitura", "emendas")
 # Referências aceitas (constante única; nunca o valor copiado). Valor = (módulo, nome) ou leitor do foco.
 _REF_DATA = {"governo_couto.INICIO": ("compliance_agent.governo_couto", "INICIO")}
 _REF_COTA = ("foco.periodo_couto.fracao",)
-_DERIVA_PROCESSO = ("contratos_obra",)
+_DERIVA_PROCESSO = ("contratos_obra", "contratos_vigentes")
 _DERIVA_CREDOR = ("socios_com_beneficio",)
 
 
@@ -75,6 +75,7 @@ class Lente:
     paridade: str = ""
     indisponivel: str = ""                        # motivo: lente declarada sem fonte no escopo (nunca casa, sem número)
     seletor: bool = True                          # aparece no seletor de lente do painel (29/11: mgs_iterj fora — dono)
+    urgente: bool = False                         # faixa 0 da prioridade única: «urgente do dono» (4/12/2026)
 
     @property
     def derivada(self) -> bool:
@@ -181,6 +182,9 @@ def carregar(caminho: Path | None = None, indice: Path | None = None) -> dict[st
             if esfera == "estado" and not (ugs or regra or desde or r_proc or r_cred):
                 raise ErroLente(f"lente {nome}: filtro vazio")
         eixos = tuple(str(x) for x in c.get("eixos_extra") or [])
+        urg = c.get("urgente", False)
+        if not isinstance(urg, bool):
+            raise ErroLente(f"lente {nome}: urgente é true/false: {urg!r}")
         out[nome] = Lente(nome=nome, ugs=frozenset(ugs), prioridade=float(pr), regra_orgao=regra,
                           produto=c.get("produto"), alerta=str(c.get("alerta") or "nenhum"),
                           descricao=str(c.get("descricao") or ""), esfera=esfera, desde=desde, desde_ref=desde_ref,
@@ -188,7 +192,7 @@ def carregar(caminho: Path | None = None, indice: Path | None = None) -> dict[st
                           conferir_pcrj=tuple(sorted(conf_pcrj.items())), emendas_recortes=recortes,
                           cota_esforco=cota, cota_ref=cota_ref, eixos_extra=eixos,
                           paridade=str(c.get("paridade") or "").strip(), indisponivel=indisp,
-                          seletor=c.get("seletor", True) is not False)
+                          seletor=c.get("seletor", True) is not False, urgente=urg)
     return out
 
 
@@ -295,6 +299,36 @@ def conferir_recortes_emendas(lente: Lente, fonte: sqlite3.Connection) -> dict:
     return {r: n[r] for r in lente.emendas_recortes}
 
 
+STATUS_VIGENTE = ("Ativo", "Em Aberto", "Em Alteração")   # SIGA: Cancelado/Encerrado/em edição não estão em vigor
+
+
+def derivar_contratos_vigentes(fonte: sqlite3.Connection, hoje: str | None = None) -> tuple[frozenset[str], dict]:
+    """Processos (chave canônica) dos contratos do SIGA em vigor HOJE: status em `STATUS_VIGENTE` e
+    vig_inicio ≤ hoje ≤ vig_fim (4/12/2026, dono: «priorizar as perícias de todos os contratos vigentes»).
+    Sem vig_fim = INDETERMINADO: contado na medida, nunca incluído (não se presume vigência)."""
+    from datetime import date
+
+    from compliance_agent.dominio import processo_id as PI
+    hoje = hoje or date.today().isoformat()
+    marcas = ",".join("?" * len(STATUS_VIGENTE))
+    procs: set[str] = set()
+    n = sem_chave = 0
+    valor = 0.0
+    for proc, v in fonte.execute(f"SELECT processo, valor_contrato FROM contratos_siga WHERE status IN ({marcas}) "
+                                 "AND vig_inicio <= ? AND vig_fim >= ?", (*STATUS_VIGENTE, hoje, hoje)):
+        n += 1
+        valor += float(v or 0.0)
+        k = PI.chave_processo(proc or "")
+        if k:
+            procs.add(k)
+        else:
+            sem_chave += 1
+    indet = fonte.execute(f"SELECT count(*) FROM contratos_siga WHERE status IN ({marcas}) AND "
+                          "COALESCE(vig_fim,'') = ''", STATUS_VIGENTE).fetchone()[0]
+    return frozenset(procs), {"hoje": hoje, "contratos": n, "processos": len(procs), "sem_processo_sei": sem_chave,
+                              "valor_contratado": round(valor, 2), "vigencia_indeterminada": indet}
+
+
 def _tem(fonte, tabela: str) -> bool:
     return fonte.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tabela,)).fetchone() is not None
 
@@ -312,8 +346,13 @@ def resolver(lentes: dict[str, Lente], fonte: sqlite3.Connection | None, *, exte
                                        int(l.regra_orgao.get("minimo_obs", 100)))
             med.update({"orgao_sei": pre, "medida": dict(sorted(m.items(), key=lambda x: -x[1][0])[:5])})
             l = replace(l, orgao_sei=frozenset(pre))
-        if l.regra_processo and fonte is not None and _tem(fonte, "contratos_tcerj"):
+        regra_p = (l.regra_processo or {}).get("derivar")
+        if regra_p == "contratos_obra" and fonte is not None and _tem(fonte, "contratos_tcerj"):
             procs, m = derivar_contratos_obra(fonte)
+            med["processo"] = m
+            l = replace(l, processos=procs)
+        elif regra_p == "contratos_vigentes" and fonte is not None and _tem(fonte, "contratos_siga"):
+            procs, m = derivar_contratos_vigentes(fonte)
             med["processo"] = m
             l = replace(l, processos=procs)
         if l.regra_credor and externas:
@@ -346,7 +385,8 @@ def casa(lente: Lente, ugs: Iterable[str], processo: str | None, credores: Itera
     if processo and str(processo)[:2] in lente.orgao_sei:
         return f"orgao_sei:{str(processo)[:2]}"
     if lente.processos and processo and processo in lente.processos:
-        return "processo:obra"
+        return "processo:vigente" if (lente.regra_processo or {}).get("derivar") == "contratos_vigentes" \
+            else "processo:obra"
     if lente.credores:
         c = sorted(set(credores) & lente.credores)
         if c:
@@ -363,3 +403,8 @@ def bonus(lentes: dict[str, Lente], ugs: Iterable[str], processo: str | None, cr
     ugs, credores = set(ugs), set(credores)
     nomes = sorted(n for n, l in lentes.items() if l.derivada and casa(l, ugs, processo, credores, data_fato))
     return round(sum(lentes[n].prioridade for n in nomes), 6), nomes
+
+
+def urgente(lentes: dict[str, Lente], nomes: Iterable[str]) -> bool:
+    """Alguma das lentes que casaram (`bonus(...)[1]`) é urgente do dono ⇒ faixa 0 da prioridade única."""
+    return any(lentes[n].urgente for n in nomes if n in lentes)

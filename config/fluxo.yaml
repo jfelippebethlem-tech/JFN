@@ -2971,6 +2971,20 @@ rotinas:
     - {cron: '50 * * * *'}
     origem: [dono-04-12-quarentena-automatica]
     efeito: {descricao: 'a linha final do remédio diz nada ou curado', log_contem: 'remedio quarentena: (nada|curado) — '}
+  priorizar_urgentes:
+    estagio: E18
+    descricao: 'urgente do dono em TODA a cadeia (4/12/2026, dono: «priorizar as perícias de todos os contratos vigentes no Governo do Estado do RJ»): job em fila de processo de lente urgente (config/lentes.yaml: contratos_vigentes, derivada do SIGA) fica 1 ponto à frente do seu estágio (prioridade do contrato − 1; contratos são múltiplos de 5, nunca passa outro estágio). Sem isto a fila do estágio anda por chegada: 8.552 árvores na frente, ~99/dia'
+    comando: ['{py}', -m, tools.priorizar_urgentes, --aplicar]
+    recursos: [cpu_leve]
+    nos: [vm1]
+    timeout_s: 600
+    trava: data/locks/priorizar_urgentes.lock
+    volta: {nos: [], nota: 'sem volta: lê o compliance.db da VM-1 e escreve a fila do PG'}
+    nota: 'idempotente; reaplicar_contrato (yaml recarregado) devolve ao valor do contrato e a próxima rodada refaz. Desligar: tirar urgente: true da lente e rodar python -m tools.priorizar_urgentes --desfazer'
+    agenda:
+    - {cron: '*/10 * * * *'}
+    origem: [dono-04-12-contratos-vigentes]
+    efeito: {descricao: 'a linha final diz quantos jobs foram ajustados', log_contem: 'priorizar_urgentes: aplicado — '}
   graphify_retencao:
     estagio: E17
     descricao: 'retenção do graphify-out: só os 3 snapshots datados mais novos'

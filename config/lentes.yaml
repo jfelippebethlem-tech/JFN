@@ -173,3 +173,17 @@ lentes:
       tira 374 falsos positivos medidos — 334 'mão de obra' (locação de mão de obra, limpeza, vigilância) e 40 em que
       "obra" é pedaço de outra palavra (petrobras, cobrança, dobra, manobra, sobra, desdobramento). O que fica é
       subconjunto exato do antigo (nenhum contrato novo entra).
+  contratos_vigentes:
+    descricao: 'Contratos do Governo do Estado do RJ EM VIGOR hoje (SIGA: status Ativo/Em Aberto/Em Alteração e vigência cobrindo a data) — prioridade do dono para as perícias (4/12/2026)'
+    filtro:
+      processo: {derivar: contratos_vigentes}
+    prioridade: 0.0
+    urgente: true
+    detectores_extra: []
+    produto: dossie_orgao
+    alerta: nenhum
+    paridade: >-
+      Medido em 4/12/2026 sobre contratos_siga (extração de 29/11): 6.966 contratos em vigor (6.777 Ativo, 171 Em
+      Aberto, 18 Em Alteração; R$ 22,43 bi contratados nos Ativo) em 5.244 processos SEI; 199 sem nº SEI identificável
+      (processo E- em papel) e os Ativo sem fim de vigência ficam fora e contados (INDETERMINADO, nunca presumido).
+      Não há script antigo: a régua é a própria derivação (lentes.derivar_contratos_vigentes), reproduzida no teste.

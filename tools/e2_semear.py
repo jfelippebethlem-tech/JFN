@@ -79,12 +79,14 @@ def restritos_confirmados(pasta: Path = None, agora: datetime | None = None) -> 
     return out
 
 
-def ja_tem(con_pg) -> set[str]:
-    """Processos com leitura de árvore OU com job `arvore:` (qualquer estado). Tabela ausente = vazio declarado."""
+def ja_tem(con_pg, legado: bool = True) -> set[str]:
+    """Processos com leitura de árvore OU com job `arvore:` (qualquer estado). Tabela ausente = vazio declarado.
+    `legado=False` não conta a árvore legada (carga O3.1): para o urgente do dono ela não basta — 417 contratos
+    vigentes tinham só a árvore legada, sem captura nenhuma (4/12/2026)."""
     out: set[str] = set()
     if con_pg is None:
         return out
-    for t in ("public.arvore_leitura", "public.arvores"):     # leitura do E2 nativo e árvore legada (carga O3.1)
+    for t in ("public.arvore_leitura", "public.arvores")[: 2 if legado else 1]:   # E2 nativo e legada (O3.1)
         if con_pg.execute("SELECT to_regclass(%s)", (t,)).fetchone()[0]:
             out |= {r[0] for r in con_pg.execute(f"SELECT DISTINCT processo FROM {t}")}
     if con_pg.execute("SELECT to_regclass('fluxo.jobs')").fetchone()[0]:
@@ -92,8 +94,14 @@ def ja_tem(con_pg) -> set[str]:
     return out
 
 
+def extras_urgentes(lentes_res: dict) -> dict[str, set[str]]:
+    """Fonte do nº das lentes URGENTES do dono (ex.: contratos vigentes do SIGA, 4/12/2026): o processo entra no universo
+    do E2 mesmo sem OB nem fila antiga — sem isto a lente só reordenaria quem já estava lá."""
+    return {f"lente_urgente:{n}": set(l.processos or ()) for n, l in lentes_res.items() if l.urgente and l.processos}
+
+
 def selecionar(fonte: sqlite3.Connection, excluir: set[str], teto: int, extras: dict[str, set[str]],
-               lentes_res: dict | None = None, fila=None) -> list[tuple]:
+               lentes_res: dict | None = None, fila=None, excluir_urgente: set[str] | None = None) -> list[tuple]:
     """[(item, explicar, posição)] — os `teto` primeiros semeáveis na ordem única."""
     from compliance_agent.aplicacao.estagios import arvore as A
     if lentes_res is None:
@@ -104,7 +112,10 @@ def selecionar(fonte: sqlite3.Connection, excluir: set[str], teto: int, extras: 
     antigas = {PI.chave_processo(p) for p in antigas} - {None, ""}
     out = []
     for pos, (it, e) in enumerate((fila or A.fila)(fonte, lentes_res, None, extras=extras), start=1):
-        if it.processo in excluir or not (it.ob_paga > 0 or it.processo in antigas):
+        urgente = bool((e.get("sinais") or {}).get("urgente_dono"))
+        # urgente do dono (lente `urgente`, ex.: contratos vigentes — 4/12/2026) entra mesmo sem OB paga
+        fora = excluir_urgente if (urgente and excluir_urgente is not None) else excluir
+        if it.processo in fora or not (it.ob_paga > 0 or it.processo in antigas or urgente):
             continue
         out.append((it, e, pos))
         if len(out) >= teto:
@@ -159,9 +170,13 @@ def main(argv: list[str] | None = None) -> int:
         extras = {**A.extras_locais(None), **filas_antigas()}
         if pg is not None and pg.execute("SELECT to_regclass('public.processos')").fetchone()[0]:
             extras["identidade_pg"] = {r[0] for r in pg.execute("SELECT processo FROM public.processos")}
+        from compliance_agent.fluxo import lentes as L
+        lentes_res, _ = L.resolver(L.carregar(), fonte)
+        extras.update(extras_urgentes(lentes_res))
         restritos = restritos_confirmados()
         excluir = ja_tem(pg) | restritos
-        escolhidos = selecionar(fonte, excluir, a.teto, extras)
+        escolhidos = selecionar(fonte, excluir, a.teto, extras, lentes_res,
+                                excluir_urgente=ja_tem(pg, legado=False) | restritos)
     finally:
         fonte.close()
         if pg is not None:

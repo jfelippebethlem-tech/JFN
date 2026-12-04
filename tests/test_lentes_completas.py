@@ -20,7 +20,8 @@ from compliance_agent.aplicacao import lentes_resumo as R
 from compliance_agent.fluxo import lentes as L
 
 RAIZ = Path(__file__).resolve().parents[1]
-NOMES = {"bombeiros", "couto", "mgs_iterj", "beneficios", "fserj", "pcrj_saude", "emendas", "obras"}
+NOMES = {"bombeiros", "couto", "mgs_iterj", "beneficios", "fserj", "pcrj_saude", "emendas", "obras",
+         "contratos_vigentes"}
 INDICE = {"160100": "SEDEC", "166100": "FUNESBOM", "161601": "Sedec", "133100": "ITERJ", "294200": "FS",
           "226300": "FSERJ", "300100": "OUTRA"}
 
@@ -451,3 +452,51 @@ def test_inventario_e_js_toda_manchete_de_detector_passa_pelo_gate():
         else:
             assert f"mancheteLiberada('{i}')" in tudo, i
     assert not re.search(r"34 (alertas )?conferidos|13 não se sustentaram|conferidos 34", tudo)   # sai o "34/13"
+
+
+
+# ── contratos vigentes: urgente do dono (4/12/2026) ─────────────────────────────────────────────────────────────────
+def _siga(linhas):
+    import sqlite3
+    f = sqlite3.connect(":memory:")
+    f.execute("CREATE TABLE contratos_siga (processo, status, vig_inicio, vig_fim, valor_contrato)")
+    f.executemany("INSERT INTO contratos_siga VALUES (?,?,?,?,?)", linhas)
+    return f
+
+
+def test_contratos_vigentes_controle_positivo_e_negativo():
+    f = _siga([
+        ("SEI-150016/030820/2026", "Ativo", "2026-01-01", "2026-12-31", 100.0),          # vigente
+        ("SEI-150016/030821/2026", "Em Alteração", "2025-01-01", "2027-01-01", 50.0),    # vigente
+        ("SEI-150016/030822/2026", "Cancelado", "2026-01-01", "2026-12-31", 999.0),      # cancelado: fora
+        ("SEI-150016/030823/2026", "Ativo", "2025-01-01", "2026-12-03", 999.0),          # venceu ontem: fora
+        ("SEI-150016/030824/2026", "Ativo", "2026-12-05", "2027-12-31", 999.0),          # começa amanhã: fora
+        ("SEI-150016/030825/2026", "Ativo", "2026-01-01", "", 999.0),                    # sem fim: INDETERMINADO
+        ("E-09/000120/2508/2011", "Ativo", "2026-01-01", "2026-12-31", 7.0),             # nº antigo sem chave SEI
+    ])
+    procs, m = L.derivar_contratos_vigentes(f, hoje="2026-12-04")
+    from compliance_agent.dominio import processo_id as PI
+    assert procs == {PI.chave_processo("SEI-150016/030820/2026"), PI.chave_processo("SEI-150016/030821/2026")}
+    assert m["contratos"] == 3 and m["vigencia_indeterminada"] == 1 and m["valor_contratado"] == 157.0
+    assert not any(x in p for p in procs for x in ("030822", "030823", "030824", "030825"))
+
+
+def test_lente_real_de_vigentes_e_urgente_e_alimenta_a_faixa_0(indice):
+    cfg = L.carregar()
+    v = cfg["contratos_vigentes"]
+    assert v.urgente and v.prioridade == 0.0 and v.regra_processo == {"derivar": "contratos_vigentes"}
+    assert not any(cfg[n].urgente for n in NOMES - {"contratos_vigentes"})
+    f = _siga([("SEI-150016/030820/2026", "Ativo", "2026-01-01", "2099-12-31", 1.0)])
+    res, med = L.resolver({"contratos_vigentes": v}, f)
+    k = next(iter(res["contratos_vigentes"].processos))
+    assert L.casa(res["contratos_vigentes"], set(), k) == "processo:vigente"
+    _, nomes = L.bonus(res, set(), k)
+    assert L.urgente(res, nomes) and not L.urgente(res, [])
+
+
+def test_urgente_nao_booleano_e_recusado(tmp_path, indice):
+    p = tmp_path / "l.yaml"
+    p.write_text("versao: 1\nlentes:\n  x:\n    filtro: {processo: {derivar: contratos_vigentes}}\n"
+                 "    urgente: 'sim'\n", encoding="utf-8")
+    with pytest.raises(L.ErroLente, match="urgente"):
+        L.carregar(p, indice=indice)
