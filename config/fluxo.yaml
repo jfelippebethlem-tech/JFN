@@ -28,7 +28,7 @@ concorrencia:
   pncp: {max: 1, motivo: 'API PNCP: uma coleta por vez (limite de taxa)'}
   tcerj: {max: 1, motivo: 'portal aberto do TCE-RJ: uma coleta por vez'}
   receita_cadastro: {max: 1, motivo: 'consulta cadastral (dump/sweep de empresas): uma por vez'}
-  assinatura_claude: {max: 14, motivo: 'CLI da assinatura (it-campo 6 + VM-2 4 + VM-1 3), com a faixa do dono (85%, llm/ritmo_assinatura); 4→6 em 27/11 (dono: «use todo o poder de todas as máquinas»); 6→14 em 4/12 (dono: «força máxima»)'}
+  assinatura_claude: {max: 16, motivo: 'CLI da assinatura (it-campo 8 + VM-2 4 + VM-1 3, +1 folga), com a faixa do dono (85%, llm/ritmo_assinatura); 4→6 em 27/11 (dono: «use todo o poder de todas as máquinas»); 6→14 em 4/12 (dono: «força máxima»); 14→16 em 4/12 (dono: chegar a 85% hoje; vagas do it-campo 6→8 pelo interruptor)'}
   llm_batch: {max: 2, motivo: lotes Batch (Haiku) em voo ao mesmo tempo}
   api_paga: {max: 1, motivo: 'API paga com teto de US$ 100/mês: um consumidor por vez (nunca assumir free tier)'}
   painel: {max: 1, motivo: 'recálculo do cache do painel: um pedido por vez (o painel entrega o anterior e recalcula em 2º plano)'}
