@@ -137,6 +137,39 @@ def test_dependente_nao_espera_montante_que_ainda_junta_eventos(con, base):
 
 
 @precisa_pg
+def test_montante_segura_so_o_mesmo_processo_e_o_global(con, base):
+    """4/12/2026: «um juízo por processo» — a espera era por TIPO no mundo todo e 2.607 `fatos` de outros processos
+    seguraram 817 perícias por 24 h. O montante do MESMO processo segura; o de outro processo não; o global (sem
+    processo) segura todos; o dependente sem processo só espera o global."""
+    g = G.validar_dict(base)
+
+    def enq(rid, chave, processo=None):
+        c = g.contrato_da_rotina(rid)
+        pl = g.payload(rid, evento=True) | ({"processo": processo} if processo else {})
+        return fila.enfileirar(con, G.tipo_da_rotina(rid), chave, pl, recursos=c["recursos"], volta=c["volta"],
+                               no_preferido=c["no_preferido"])
+
+    enq("up", "up:B", "B")                                                     # montante de OUTRO processo
+    enq("dn", "dn:A", "A")
+    con.execute("UPDATE jobs SET recursos = '{gpu}' WHERE chave = 'up:B'")    # u pronto, mas não sai daqui
+    _ja(con)
+    assert fila.reservar(con, "vm1", {"cpu_leve": 2}).chave == "dn:A"         # B não segura A
+    enq("up", "up:C", "C")
+    enq("dn", "dn:C", "C")
+    con.execute("UPDATE jobs SET recursos = '{gpu}' WHERE chave = 'up:C'")
+    _ja(con)
+    assert fila.reservar(con, "vm1", {"cpu_leve": 2}) is None                 # o do mesmo processo segura
+    enq("dn", "dn:sem")                                                        # dependente sem processo
+    _ja(con)
+    assert fila.reservar(con, "vm1", {"cpu_leve": 2}).chave == "dn:sem"       # só o global o seguraria
+    enq("up", "up:global")
+    enq("dn", "dn:D", "D")
+    con.execute("UPDATE jobs SET recursos = '{gpu}' WHERE chave = 'up:global'")
+    _ja(con)
+    assert fila.reservar(con, "vm1", {"cpu_leve": 2}) is None                 # o global segura todos
+
+
+@precisa_pg
 def test_dependente_nao_espera_montante_barrado_ha_muito(con, base):
     """u elegível mas parado (sem slot) há mais que ESPERA_MONTANTE_MAX_S: barrado por fora, d segue."""
     g = G.validar_dict(base)

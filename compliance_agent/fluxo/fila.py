@@ -135,7 +135,10 @@ def reservar(con, no: str, recursos_livres: Mapping[str, int] | Iterable[str], p
         todo não reserva mais; `por_fonte:<rotina>` lê o teto de `por_fonte`;
       · RITMO da assinatura: job com `payload.ritmo` na lista `ritmo_bloqueado` fica na fila;
       · MONTANTE (`payload.montante`): espera o derivado a montante que está RODANDO ou PRONTO (elegível há menos de
-        ESPERA_MONTANTE_MAX_S) — o que ainda junta eventos, ou está barrado há muito, não segura ninguém.
+        ESPERA_MONTANTE_MAX_S) — o que ainda junta eventos, ou está barrado há muito, não segura ninguém. «Um juízo
+        por processo» (fluxo.yaml): segura o montante do MESMO `payload.processo` e o montante global (sem processo).
+        4/12/2026: a espera era por TIPO no mundo todo — com 2.607 `fatos` de outros processos sempre rodando ou
+        prontos, o E11 ficou 24 h sem uma perícia (771 de 817 não tinham fatos pendente do próprio processo).
       · LIBERAÇÃO (`liberacao=True`, o supervisor sempre): job com `payload.estagio` só sai se o estágio estiver em
         `liberacao` (O9.0: o planejador libera estágio por estágio; antes disso o job espera na fila, nada se perde);
       · RESTRITOS (`restritos` = recurso → tipos permitidos): o slot TRANSITÓRIO declarado no yaml (D1: navegador
@@ -176,7 +179,7 @@ cheias AS (
   SELECT coalesce(array_agg(tag), '{}') AS tags FROM ocupadas
   WHERE n >= coalesce((%(tetos)s::jsonb ->> split_part(tag, ':', 1))::int, 2147483647)),
 seguram AS (
-  SELECT coalesce(array_agg(DISTINCT u.tipo), '{}') AS tipos FROM jobs u
+  SELECT coalesce(array_agg(DISTINCT u.tipo || '|' || coalesce(u.payload->>'processo', '')), '{}') AS chaves FROM jobs u
   WHERE u.estado = 'reservado'
      OR (u.estado = 'fila' AND u.disponivel_em <= now() AND u.disponivel_em > now() - make_interval(secs => %(espera)s))),
 vivos AS (
@@ -196,7 +199,8 @@ WHERE id = (
                  <@ %(livres)s::text[]))
     AND NOT (j.payload ? 'ritmo' AND j.payload->>'ritmo' = ANY(%(ritmo)s::text[]))
     AND NOT (coalesce(j.payload->'concorrencia', '[]'::jsonb) ?| cheias.tags)
-    AND NOT (coalesce(j.payload->'montante', '[]'::jsonb) ?| seguram.tipos)
+    AND NOT (ARRAY(SELECT m || '|' || x FROM jsonb_array_elements_text(coalesce(j.payload->'montante', '[]'::jsonb)) m,
+                   unnest(ARRAY['', coalesce(j.payload->>'processo', '')]) x) && seguram.chaves)
     AND (NOT %(liberacao)s OR NOT (j.payload ? 'estagio') OR j.payload->>'estagio' = ANY(liberados.estagios))
     AND (NOT (j.recursos && %(rec_restrito)s::text[]) OR j.tipo = ANY(%(tipos_permitidos)s::text[]))
   ORDER BY j.prioridade, (j.no_preferido IS DISTINCT FROM %(no)s), j.disponivel_em, j.id
