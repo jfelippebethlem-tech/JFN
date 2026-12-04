@@ -47,6 +47,10 @@ def cenario(tmp_path, monkeypatch):
         z.write(csv, "Empresas0.csv")
 
     monkeypatch.setattr("tools.empresas_rj_build._DUMP", dump)
+    # 4/12/2026: `_guarda` espera o load cair abaixo de 4 SEM prazo — com a máquina carregada (VM-1 ~9, VM-2 ~7) o
+    # teste ficava parado para sempre e o portão abortava o lote inteiro nos 3 nós. A guarda é de produção (dump de
+    # 63 milhões de linhas), não do teste de 3 linhas.
+    monkeypatch.setattr("tools.empresas_rj_build._guarda", lambda: None)
     return estab
 
 
