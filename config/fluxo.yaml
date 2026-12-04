@@ -3225,6 +3225,7 @@ rotinas:
     - ['{py}', -m, compliance_agent.aplicacao.estagios.materializar, rodar, --visao, siafe_stats]
     - ['{py}', -m, compliance_agent.aplicacao.estagios.materializar, rodar, --visao, lente_beneficios]
     - ['{py}', -m, compliance_agent.aplicacao.estagios.materializar, rodar, --visao, lente_bombeiros]
+    - ['{py}', -m, compliance_agent.aplicacao.estagios.materializar, rodar, --visao, lente_contratos_vigentes]
     - ['{py}', -m, compliance_agent.aplicacao.estagios.materializar, rodar, --visao, lente_couto]
     - ['{py}', -m, compliance_agent.aplicacao.estagios.materializar, rodar, --visao, lente_emendas]
     - ['{py}', -m, compliance_agent.aplicacao.estagios.materializar, rodar, --visao, lente_fserj]
