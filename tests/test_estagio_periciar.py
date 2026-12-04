@@ -411,3 +411,16 @@ def test_eixo_nao_julgado_com_global_zero_e_incerto(tmp_path, monkeypatch):
     c = P.interpretar(_resposta({n: _eixo(grau=0) for n in p.eixos}), p, p.fatias[0], ob_paga=None)
     laudo = P.montar_laudo(p, [c], [], modelo="m", ob_paga=None, cnpj_resolvido=True, cerebro=CEREBRO)
     assert laudo["estado_global"] == P.PROPOSTA and "eixos_nao_julgados" not in laudo
+
+
+def test_sem_acervo_pede_a_arvore_e_so_nesse_caso():
+    """4/12/2026: 943 laudos «sem acervo capturado» nunca tiveram árvore/captura — o E11 passa a pedir o E2."""
+    from compliance_agent.aplicacao.estagios import fatos as E8
+    ev = P.eventos_do_laudo("020001/000750/2026", {"nova_versao": True, "fora_da_porta": E8.SEM_ACERVO})
+    assert [e["tipo"] for e in ev] == ["laudo", "sem_acervo"] and ev[1]["chave"] == "020001/000750/2026"
+    # mesma chave (já periciado vazio): não há laudo novo, mas a árvore ainda é pedida (idempotente no E2)
+    assert [e["tipo"] for e in P.eventos_do_laudo("p", {"ja_periciado": True, "fora_da_porta": E8.SEM_ACERVO})] \
+        == ["sem_acervo"]
+    # controles negativos: outra porta fechada (texto não confere, OCR pendente) e laudo com acervo NÃO pedem o E2
+    for fp in ("texto do estágio não confere com o PG", "captura não declarada completa", None):
+        assert [e["tipo"] for e in P.eventos_do_laudo("p", {"nova_versao": True, "fora_da_porta": fp})] == ["laudo"]

@@ -938,7 +938,7 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
         registrar_julgados(con, p, {d for f in p.fatias if f not in invalidas for d in f.doc_ids})
     return {**base, "ja_periciado": False, "versao": g["versao"], "laudo_id": g["id"], "nova_versao": g["nova"],
             "grau_global": laudo["grau_global"], "estado_global": laudo["estado_global"],
-            "achados": sum(len(e["achados"]) for e in laudo["eixos"].values())}
+            "achados": sum(len(e["achados"]) for e in laudo["eixos"].values()), "fora_da_porta": p.fora_da_porta}
 
 
 def conferir(con, efeito: dict, amostra: int = AMOSTRA_EFEITO, con_cap=None) -> dict:
@@ -1025,8 +1025,18 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
             cap.close()
     finally:
         pg.close()
+    return Resultado(efeito=r, eventos=eventos_do_laudo(processo, r))
+
+
+def eventos_do_laudo(processo: str, r: dict) -> list[dict]:
+    """Puro. `periciar/laudo` quando há versão nova (o E12 confere). 4/12/2026: processo apontado pelo E10 e periciado
+    SEM acervo (nem E2–E5 nem manifesto legado) virava laudo vazio e parava — 943 de 1.014 laudos «sem acervo» nunca
+    tiveram job de árvore/captura. `periciar/sem_acervo` pede o E2; a cadeia E3→E4→E8 reabre o E11 pelo `fatos/mudou`."""
     novo = not r.get("ja_periciado") and r.get("nova_versao")
-    return Resultado(efeito=r, eventos=[{"fonte": "periciar", "tipo": "laudo", "chave": processo}] if novo else [])
+    eventos = [{"fonte": "periciar", "tipo": "laudo", "chave": processo}] if novo else []
+    if r.get("fora_da_porta") == E8.SEM_ACERVO:
+        eventos.append({"fonte": "periciar", "tipo": "sem_acervo", "chave": processo})
+    return eventos
 
 
 def _efeito(payload: dict, ctx: Contexto, resultado: Resultado) -> bool:

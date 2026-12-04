@@ -96,6 +96,7 @@ AMOSTRA_EFEITO = 20
 VERIFICADO = "VERIFICADO"
 FALHA_CITACAO = "INDETERMINADO_FALHA_CITACAO"
 FORA_DA_PORTA = "fora_da_porta"
+SEM_ACERVO = "sem acervo capturado"         # nem saída do E2–E5 no PG nem manifesto legado (o E11 pede o E2 — 4/12)
 MOTIVO_JSON_INVALIDO = "resposta do modelo inválida (JSON)"   # peça não lida: a fatia dela é relida na reexecução
 ESQUEMA_PADRAO = "public"                        # onde as tabelas do piloto moram (medido 24/11/2026)
 ENV_ESQUEMA = "JFN_FATOS_ESQUEMA"
@@ -422,7 +423,7 @@ def acervo(processo: str, con_cap=None, textos_lidos: dict | None = None) -> Ace
     fonte = f"{FONTE_LEGADO}: {por_que}"
     pasta = pasta_do(processo)
     if not (pasta / "manifest.json").exists():
-        return Acervo(fonte, "sem acervo capturado")
+        return Acervo(fonte, SEM_ACERVO)
     ok, motivo = LI.portao(pasta)
     return Acervo(fonte, None, LI._docs(pasta)) if ok else Acervo(fonte, motivo)
 
