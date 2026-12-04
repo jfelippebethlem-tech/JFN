@@ -3322,7 +3322,7 @@ nativos:
     E8: [fatos/mudou]
     E9: [elegibilidade/mudou]
     E10: [detectar/achados, detectar/achado_processo]
-    E11: [periciar/laudo, periciar/sem_acervo]
+    E11: [periciar/laudo, periciar/sem_acervo, periciar/sem_captura]
     E12: [conferir/veredito]
     E13: [calibrar/tier]
     E14: [caso/versao]
@@ -3349,6 +3349,7 @@ nativos:
     - {evento: detectar/achado_processo, estagio: E11, forma: processo}
     - {evento: periciar/laudo, estagio: E12, forma: laudo}
     - {evento: periciar/sem_acervo, estagio: E2, forma: processo, nota: '4/12: processo apontado pelo E10 sem acervo capturado — a perícia pede a árvore; a cadeia E3→E4→E8 reabre o E11 pelo fatos/mudou'}
+    - {evento: periciar/sem_captura, estagio: E3, forma: processo, nota: '4/12: árvore no PG (carga legada) sem aquisição do E3 — a perícia pede a captura; E4→E8 reabre o E11'}
     - {evento: conferir/veredito, estagio: E13, forma: agrupado}
     - {evento: coleta/conferidos, estagio: E13, forma: agrupado, nota: veredito novo da triagem/Opus coletado pelo E1}
     - {evento: coleta/fonte_mudou, estagio: E15, forma: fixo, chave: siafe_stats, payload: {visao: siafe_stats},

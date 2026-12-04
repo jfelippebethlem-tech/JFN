@@ -1031,11 +1031,14 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
 def eventos_do_laudo(processo: str, r: dict) -> list[dict]:
     """Puro. `periciar/laudo` quando há versão nova (o E12 confere). 4/12/2026: processo apontado pelo E10 e periciado
     SEM acervo (nem E2–E5 nem manifesto legado) virava laudo vazio e parava — 943 de 1.014 laudos «sem acervo» nunca
-    tiveram job de árvore/captura. `periciar/sem_acervo` pede o E2; a cadeia E3→E4→E8 reabre o E11 pelo `fatos/mudou`."""
+    tiveram job de árvore/captura. `periciar/sem_acervo` pede o E2; a cadeia E3→E4→E8 reabre o E11 pelo `fatos/mudou`.
+    Idem `periciar/sem_captura` → E3: árvore no PG (carga legada) sem aquisição do E3 — 99 de 100 sem job de captura."""
     novo = not r.get("ja_periciado") and r.get("nova_versao")
     eventos = [{"fonte": "periciar", "tipo": "laudo", "chave": processo}] if novo else []
     if r.get("fora_da_porta") == E8.SEM_ACERVO:
         eventos.append({"fonte": "periciar", "tipo": "sem_acervo", "chave": processo})
+    elif r.get("fora_da_porta") == E8.SEM_CAPTURA:
+        eventos.append({"fonte": "periciar", "tipo": "sem_captura", "chave": processo})
     return eventos
 
 
@@ -1151,15 +1154,21 @@ def main(argv: list[str] | None = None) -> int:
             con.close()
         print(f"periciar: schema aplicado em {esquema_vigente()}")
         return 0
-    if a.cmd == "preparar":
-        p = preparar(a.processo, [], eixos=eixos_pedidos(a.eixos_extra))
-        print(json.dumps({"processo": p.processo, "chave": p.chave, "fora_da_porta": p.fora_da_porta,
-                          "fatias": len(p.fatias), "cobertura": p.cobertura, "pecas_nao_lidas": p.pecas_nao_lidas},
-                         ensure_ascii=False, indent=1))
-        return 0
-    if a.cmd == "estimar":
-        procs = [ln.strip() for ln in Path(a.processos).read_text(encoding="utf-8").splitlines() if ln.strip()]
-        print(json.dumps(estimar([preparar(x, []) for x in procs]), ensure_ascii=False, indent=1))
+    if a.cmd in ("preparar", "estimar"):
+        # 4/12/2026: a MESMA porta do handler (PG da captura). Sem `con_cap` o preparo caía sempre no legado e dizia
+        # «sem acervo capturado» para processo com 102 documentos capturados — o diagnóstico mentia.
+        cap = E8._conectar_captura({})
+        try:
+            if a.cmd == "preparar":
+                p = preparar(a.processo, [], eixos=eixos_pedidos(a.eixos_extra), con_cap=cap)
+                print(json.dumps({"processo": p.processo, "chave": p.chave, "fora_da_porta": p.fora_da_porta,
+                                  "fatias": len(p.fatias), "cobertura": p.cobertura,
+                                  "pecas_nao_lidas": p.pecas_nao_lidas}, ensure_ascii=False, indent=1))
+            else:
+                procs = [ln.strip() for ln in Path(a.processos).read_text(encoding="utf-8").splitlines() if ln.strip()]
+                print(json.dumps(estimar([preparar(x, [], con_cap=cap) for x in procs]), ensure_ascii=False, indent=1))
+        finally:
+            cap.close()
         return 0
     if a.cmd == "fornecedor":
         fonte = E8.abrir_fonte(a.fonte)

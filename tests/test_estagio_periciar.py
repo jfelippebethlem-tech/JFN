@@ -422,5 +422,35 @@ def test_sem_acervo_pede_a_arvore_e_so_nesse_caso():
     assert [e["tipo"] for e in P.eventos_do_laudo("p", {"ja_periciado": True, "fora_da_porta": E8.SEM_ACERVO})] \
         == ["sem_acervo"]
     # controles negativos: outra porta fechada (texto não confere, OCR pendente) e laudo com acervo NÃO pedem o E2
-    for fp in ("texto do estágio não confere com o PG", "captura não declarada completa", None):
+    for fp in ("texto do estágio não confere com o PG", "documento de OCR ainda não confirmado", None):
         assert [e["tipo"] for e in P.eventos_do_laudo("p", {"nova_versao": True, "fora_da_porta": fp})] == ["laudo"]
+
+
+def test_captura_nao_declarada_pede_o_e3():
+    """4/12/2026: 99 de 100 laudos «captura não declarada completa» tinham árvore (carga legada) e NUNCA job de captura."""
+    from compliance_agent.aplicacao.estagios import fatos as E8
+    ev = P.eventos_do_laudo("p", {"ja_periciado": True, "fora_da_porta": E8.SEM_CAPTURA})
+    assert [e["tipo"] for e in ev] == ["sem_captura"] and ev[0]["chave"] == "p"
+    assert "sem_acervo" not in [e["tipo"] for e in P.eventos_do_laudo("p", {"fora_da_porta": E8.SEM_CAPTURA})]
+
+
+def test_cli_preparar_usa_a_porta_da_captura_como_o_handler(monkeypatch, capsys):
+    """4/12/2026: o CLI chamava `preparar` sem `con_cap` e respondia «sem acervo capturado» para processo capturado."""
+    from types import SimpleNamespace
+
+    from compliance_agent.aplicacao.estagios import fatos as E8
+    visto, fechado = {}, []
+
+    class Cap:
+        def close(self):
+            fechado.append(True)
+
+    def falso_preparar(processo, fatos, **kw):
+        visto["con_cap"] = kw.get("con_cap")
+        return SimpleNamespace(processo=processo, chave="k", fatias=[], cobertura={}, pecas_nao_lidas=[],
+                               fora_da_porta=None)
+    cap = Cap()
+    monkeypatch.setattr(E8, "_conectar_captura", lambda payload: cap)
+    monkeypatch.setattr(P, "preparar", falso_preparar)
+    assert P.main(["preparar", "--processo", "020001/000750/2026"]) == 0
+    assert visto["con_cap"] is cap and fechado == [True]
