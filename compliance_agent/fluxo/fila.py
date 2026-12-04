@@ -138,7 +138,10 @@ def reservar(con, no: str, recursos_livres: Mapping[str, int] | Iterable[str], p
         ESPERA_MONTANTE_MAX_S) — o que ainda junta eventos, ou está barrado há muito, não segura ninguém. «Um juízo
         por processo» (fluxo.yaml): segura o montante do MESMO `payload.processo` e o montante global (sem processo).
         4/12/2026: a espera era por TIPO no mundo todo — com 2.607 `fatos` de outros processos sempre rodando ou
-        prontos, o E11 ficou 24 h sem uma perícia (771 de 817 não tinham fatos pendente do próprio processo).
+        prontos, o E11 ficou 24 h sem uma perícia (771 de 817 não tinham fatos pendente do próprio processo). E o
+        montante do MESMO processo segura enquanto estiver na fila, em qualquer idade: a janela ESPERA_MONTANTE_MAX_S
+        («barrado há muito») vale só para o global — com ela, 10 de 17 perícias saíram INCERTO sem texto, antes dos
+        fatos do próprio processo, que esperavam vaga havia horas.
       · LIBERAÇÃO (`liberacao=True`, o supervisor sempre): job com `payload.estagio` só sai se o estágio estiver em
         `liberacao` (O9.0: o planejador libera estágio por estágio; antes disso o job espera na fila, nada se perde);
       · RESTRITOS (`restritos` = recurso → tipos permitidos): o slot TRANSITÓRIO declarado no yaml (D1: navegador
@@ -201,6 +204,9 @@ WHERE id = (
     AND NOT (coalesce(j.payload->'concorrencia', '[]'::jsonb) ?| cheias.tags)
     AND NOT (ARRAY(SELECT m || '|' || x FROM jsonb_array_elements_text(coalesce(j.payload->'montante', '[]'::jsonb)) m,
                    unnest(ARRAY['', coalesce(j.payload->>'processo', '')]) x) && seguram.chaves)
+    AND NOT (j.payload ? 'processo' AND jsonb_typeof(j.payload->'montante') = 'array' AND EXISTS (
+          SELECT 1 FROM jobs u WHERE u.estado = 'fila' AND u.payload->>'processo' = j.payload->>'processo'
+             AND u.tipo IN (SELECT jsonb_array_elements_text(j.payload->'montante'))))
     AND (NOT %(liberacao)s OR NOT (j.payload ? 'estagio') OR j.payload->>'estagio' = ANY(liberados.estagios))
     AND (NOT (j.recursos && %(rec_restrito)s::text[]) OR j.tipo = ANY(%(tipos_permitidos)s::text[]))
   ORDER BY j.prioridade, (j.no_preferido IS DISTINCT FROM %(no)s), j.disponivel_em, j.id

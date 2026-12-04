@@ -170,6 +170,25 @@ def test_montante_segura_so_o_mesmo_processo_e_o_global(con, base):
 
 
 @precisa_pg
+def test_montante_do_mesmo_processo_segura_em_qualquer_idade(con, base):
+    """4/12/2026: com a janela «barrado há muito» também no montante do processo, 10 de 17 perícias saíram INCERTO sem
+    texto — os fatos do próprio processo esperavam vaga havia horas. Do processo: segura enquanto estiver na fila."""
+    g = G.validar_dict(base)
+
+    def enq(rid, chave, processo):
+        c = g.contrato_da_rotina(rid)
+        return fila.enfileirar(con, G.tipo_da_rotina(rid), chave, g.payload(rid, evento=True) | {"processo": processo},
+                               recursos=c["recursos"], volta=c["volta"], no_preferido=c["no_preferido"])
+
+    enq("up", "up:A", "A")
+    enq("dn", "dn:A", "A")
+    con.execute("UPDATE jobs SET recursos = '{gpu}', disponivel_em = now() - make_interval(secs => %s) "
+                "WHERE chave = 'up:A'", (fila.ESPERA_MONTANTE_MAX_S * 10,))           # esperando vaga há horas
+    _ja(con)
+    assert fila.reservar(con, "vm1", {"cpu_leve": 2}) is None                 # ainda segura o do mesmo processo
+
+
+@precisa_pg
 def test_dependente_nao_espera_montante_barrado_ha_muito(con, base):
     """u elegível mas parado (sem slot) há mais que ESPERA_MONTANTE_MAX_S: barrado por fora, d segue."""
     g = G.validar_dict(base)
