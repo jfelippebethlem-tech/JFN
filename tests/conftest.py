@@ -99,6 +99,12 @@ def _isola_db(request, tmp_path, monkeypatch):
     # nem lê o livro real; quem testa a camada paga grava um livro temporário (tests/autorizacao_paga_dubles.py).
     monkeypatch.delenv("JFN_LLM_AUTORIZACAO_PAGA", raising=False)
     monkeypatch.setenv("JFN_LLM_AUTORIZACOES", str(tmp_path / "sem_autorizacoes.yaml"))
+    # 4/12/2026: teste rodado num nó do fluxo herdou JFN_FREEBUFF_JUIZ/POOL e mandou o prompt de teste («S»/«p») ao
+    # freebuff REAL da VM-3 — o agente leu o script e o detector derrubou a conta o dia todo. Nenhum teste herda a
+    # conta real: quem testa o freebuff liga as variáveis com monkeypatch (tests/test_freebuff_p.py).
+    for k in ("JFN_FREEBUFF_JUIZ", "JFN_FREEBUFF_POOL", "JFN_FREEBUFF_CONTA", "JFN_FREEBUFF_NO", "JFN_SEM_ASSINATURA",
+              "JFN_OPUS_FORA_PERICIA"):
+        monkeypatch.delenv(k, raising=False)
     yield
 
 

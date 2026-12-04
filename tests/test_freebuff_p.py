@@ -564,3 +564,22 @@ def test_opus_liberado_volta_a_julgar_e_o_freebuff_sai_da_producao(monkeypatch):
     assert not F.juiz_ligado("conferencia_e12") and not F.juiz_ligado("pericia_integral")
     monkeypatch.setenv("JFN_OPUS_FORA_PERICIA", "1")                         # Opus barrado: o freebuff julga
     assert F.juiz_ligado("conferencia_e12") and F.juiz_ligado("pericia_integral")
+
+
+def test_aviso_nao_casa_o_proprio_arquivo_e_casa_o_aviso_real():
+    """4/12/2026: o agente leu freebuff_p.py, a doc citava o «strike 1» e o detector derrubou VM-2 e VM-3 o dia todo."""
+    from pathlib import Path
+    texto = Path(F.__file__).read_text(encoding="utf-8")
+    assert not any(a in texto for a in F.AVISO)
+    real = ("This message breaks the usage policy (Scripted or automated use): the same message sent over and over "
+            "counts as strike 1 today. Strikes reset at midnight.")
+    assert any(a in real for a in F.AVISO)
+    assert not any(a in "strike 1 / usage policy / Scripted or automated" for a in F.AVISO)   # palavra solta: não
+
+
+def test_nenhum_teste_herda_a_conta_real_do_freebuff():
+    """4/12/2026: teste num nó do fluxo mandou o prompt «S»/«p» ao freebuff real da VM-3 (tests/conftest.py limpa)."""
+    import os
+    for k in ("JFN_FREEBUFF_JUIZ", "JFN_FREEBUFF_POOL", "JFN_FREEBUFF_CONTA", "JFN_FREEBUFF_NO"):
+        assert k not in os.environ
+    assert not F.juiz_ligado("leitura_integral") and F._membros_pool() == []

@@ -34,7 +34,10 @@ LANCADOR = Path.home() / "freebuff-teste" / "node_modules" / "freebuff" / "index
 PASTA = Path.home() / "freebuff-teste" / "fila"
 ESTADO = Path.home() / ".local" / "state" / "jfn-freebuff"
 SESSAO = "jfn-freebuff"                        # a mesma da bancada: nunca duas sessões ao mesmo tempo
-AVISO = ("usage policy", "strike", "Scripted or automated")
+# 4/12/2026: casar só as FRASES do aviso real de 30/11 02h20 (a da política de uso e a da contagem de advertências),
+# nunca a palavra solta — o agente leu ESTE arquivo, a tela casou e VM-2 e VM-3 ficaram desligadas o dia todo. As frases
+# são montadas por partes para o texto deste arquivo nunca contê-las (teste: test_aviso_nao_casa_o_proprio_arquivo).
+AVISO = ("breaks the " + "usage policy", "counts as " + "strike")
 FILA = re.compile(r"Still in the queue: #(\d+)")
 # 30/11 07h09: «Limited access without a subscription allows one session across CLI and Desktop. Take over…» — a conta
 # grátis tem UMA sessão por vez. Nunca tomar a vez (derrubaria outro trabalhador nosso): devolve ocupado.
