@@ -187,6 +187,15 @@ def _ficha_estado(canon: str) -> dict:
                 f"FROM doerj_tac WHERE processo IN ({q}) ORDER BY data_doe", vars_)]
             f["cobertura"]["doerj_tac"] = (f"{len(f['tac'])} extrato(s) de TAC no DOERJ citam este processo" if f["tac"]
                                            else "nenhum extrato de TAC no DOERJ cita este processo (DOERJ lido desde 02/01/2026)")
+        # 4/12/2026 (dono): vigência de CADA contrato do processo — vigente, encerrado (prazo ou status), cancelado,
+        # compra pontual ou indeterminado — pela régua única `vigencia` (a mesma da lente contratos_vigentes), com
+        # a conferência do TCE-RJ e a última OB paga ao CNPJ pela UG (2º sinal de execução).
+        if con is not None:
+            from compliance_agent import vigencia as _V
+            f["vigencia"] = _V.do_processo(con, _V.so_digitos(canon))
+            _n = len(f["vigencia"]["contratos"])
+            f["cobertura"]["vigencia"] = (f"{f['vigencia']['situacao']}: {_n} contrato(s) no SIGA classificados"
+                                          if _n else f"{f['vigencia']['situacao']} (SIGA)")
         if _tem(con, "sei_fila_captura"):
             r = con.execute(f"SELECT * FROM sei_fila_captura WHERE numero_sei IN ({q}) OR processo IN ({q})", vars_ + vars_).fetchone() \
                 if "processo" in [c[1] for c in con.execute("PRAGMA table_info(sei_fila_captura)")] else None

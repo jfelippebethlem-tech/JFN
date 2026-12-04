@@ -459,8 +459,10 @@ def test_inventario_e_js_toda_manchete_de_detector_passa_pelo_gate():
 def _siga(linhas):
     import sqlite3
     f = sqlite3.connect(":memory:")
-    f.execute("CREATE TABLE contratos_siga (processo, status, vig_inicio, vig_fim, valor_contrato)")
-    f.executemany("INSERT INTO contratos_siga VALUES (?,?,?,?,?)", linhas)
+    f.execute("CREATE TABLE contratos_siga (processo, status, vig_inicio, vig_fim, valor_contrato, "
+              "tipo_aquisicao DEFAULT 'Pregão Eletrônico - 14.133/2021', cnpj DEFAULT '', cod_ug DEFAULT '')")
+    f.executemany("INSERT INTO contratos_siga (processo, status, vig_inicio, vig_fim, valor_contrato) "
+                  "VALUES (?,?,?,?,?)", linhas)
     return f
 
 
@@ -477,7 +479,7 @@ def test_contratos_vigentes_controle_positivo_e_negativo():
     procs, m = L.derivar_contratos_vigentes(f, hoje="2026-12-04")
     from compliance_agent.dominio import processo_id as PI
     assert procs == {PI.chave_processo("SEI-150016/030820/2026"), PI.chave_processo("SEI-150016/030821/2026")}
-    assert m["contratos"] == 3 and m["vigencia_indeterminada"] == 1 and m["valor_contratado"] == 157.0
+    assert m["por_classe"]["INDETERMINADO_SEM_VIGENCIA"] == 1 and m["vigentes_sem_processo_sei"] == 1
     assert not any(x in p for p in procs for x in ("030822", "030823", "030824", "030825"))
 
 
@@ -486,7 +488,7 @@ def test_lente_real_de_vigentes_e_urgente_e_alimenta_a_faixa_0(indice):
     v = cfg["contratos_vigentes"]
     assert v.urgente and v.prioridade == 0.0 and v.regra_processo == {"derivar": "contratos_vigentes"}
     assert not any(cfg[n].urgente for n in NOMES - {"contratos_vigentes"})
-    f = _siga([("SEI-150016/030820/2026", "Ativo", "2026-01-01", "2099-12-31", 1.0)])
+    f = _siga([("SEI-150016/030820/2026", "Ativo", "2026-01-01", "2027-12-31", 1.0)])
     res, med = L.resolver({"contratos_vigentes": v}, f)
     k = next(iter(res["contratos_vigentes"].processos))
     assert L.casa(res["contratos_vigentes"], set(), k) == "processo:vigente"

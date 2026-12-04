@@ -303,30 +303,11 @@ STATUS_VIGENTE = ("Ativo", "Em Aberto", "Em Alteração")   # SIGA: Cancelado/En
 
 
 def derivar_contratos_vigentes(fonte: sqlite3.Connection, hoje: str | None = None) -> tuple[frozenset[str], dict]:
-    """Processos (chave canônica) dos contratos do SIGA em vigor HOJE: status em `STATUS_VIGENTE` e
-    vig_inicio ≤ hoje ≤ vig_fim (4/12/2026, dono: «priorizar as perícias de todos os contratos vigentes»).
-    Sem vig_fim = INDETERMINADO: contado na medida, nunca incluído (não se presume vigência)."""
-    from datetime import date
-
-    from compliance_agent.dominio import processo_id as PI
-    hoje = hoje or date.today().isoformat()
-    marcas = ",".join("?" * len(STATUS_VIGENTE))
-    procs: set[str] = set()
-    n = sem_chave = 0
-    valor = 0.0
-    for proc, v in fonte.execute(f"SELECT processo, valor_contrato FROM contratos_siga WHERE status IN ({marcas}) "
-                                 "AND vig_inicio <= ? AND vig_fim >= ?", (*STATUS_VIGENTE, hoje, hoje)):
-        n += 1
-        valor += float(v or 0.0)
-        k = PI.chave_processo(proc or "")
-        if k:
-            procs.add(k)
-        else:
-            sem_chave += 1
-    indet = fonte.execute(f"SELECT count(*) FROM contratos_siga WHERE status IN ({marcas}) AND "
-                          "COALESCE(vig_fim,'') = ''", STATUS_VIGENTE).fetchone()[0]
-    return frozenset(procs), {"hoje": hoje, "contratos": n, "processos": len(procs), "sem_processo_sei": sem_chave,
-                              "valor_contratado": round(valor, 2), "vigencia_indeterminada": indet}
+    """Processos (chave canônica) com ao menos um contrato do SIGA VIGENTE hoje pela régua ÚNICA de
+    `compliance_agent.vigencia` (a mesma da ficha do processo): fora compra pontual, cancelado, encerrado, data
+    impossível e sem vigência (INDETERMINADO, contado, nunca presumido). 4/12/2026, dono."""
+    from compliance_agent import vigencia as V
+    return V.vigentes(fonte, hoje)
 
 
 def _tem(fonte, tabela: str) -> bool:

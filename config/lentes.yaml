@@ -174,7 +174,7 @@ lentes:
       "obra" é pedaço de outra palavra (petrobras, cobrança, dobra, manobra, sobra, desdobramento). O que fica é
       subconjunto exato do antigo (nenhum contrato novo entra).
   contratos_vigentes:
-    descricao: 'Contratos do Governo do Estado do RJ EM VIGOR hoje (SIGA: status Ativo/Em Aberto/Em Alteração e vigência cobrindo a data) — prioridade do dono para as perícias (4/12/2026)'
+    descricao: 'Contratos do Governo do Estado do RJ EM VIGOR hoje pela régua única compliance_agent/vigencia.py (SIGA: status vigente, instrumento contratual — sem Solicitação de Compra/Pequenas Compras —, vigência válida cobrindo a data; TCE-RJ confere; OB ao CNPJ pela UG separa com/sem execução recente) — prioridade do dono para as perícias (4/12/2026)'
     filtro:
       processo: {derivar: contratos_vigentes}
     prioridade: 0.0
@@ -183,7 +183,9 @@ lentes:
     produto: dossie_orgao
     alerta: nenhum
     paridade: >-
-      Medido em 4/12/2026 sobre contratos_siga (extração de 29/11): 6.966 contratos em vigor (6.777 Ativo, 171 Em
-      Aberto, 18 Em Alteração; R$ 22,43 bi contratados nos Ativo) em 5.244 processos SEI; 199 sem nº SEI identificável
-      (processo E- em papel) e os Ativo sem fim de vigência ficam fora e contados (INDETERMINADO, nunca presumido).
-      Não há script antigo: a régua é a própria derivação (lentes.derivar_contratos_vigentes), reproduzida no teste.
+      Medido em 4/12/2026 sobre contratos_siga (extração de 29/11). A 1ª régua (só status Ativo + datas) dava 6.966
+      contratos / 5.244 processos — INFLADA (dono: «não é possível ter tantos»): 2.693 eram Solicitação de Compra
+      (compra pontual), 70 com fim de vigência impossível (2102, 9201…). Régua única (vigencia.py): 4.189 contratos
+      vigentes em 3.264 processos; TCE-RJ confirma 3.911 (93%), 261 sem registro lá; 2.808 com OB paga ao mesmo CNPJ
+      pela mesma UG nos últimos 180 dias, 1.381 sem (vigente no papel sem execução recente — declarado, não achado).
+      Não há script antigo: a régua é a própria derivação, reproduzida no teste (tests/test_vigencia.py).

@@ -264,6 +264,22 @@ async function acervoAbrir(numero){
         <td class="num">${c.valor != null ? fmtRc(c.valor) : '—'}</td><td class="num">${c.total_pago != null ? fmtRc(c.total_pago) : '—'}</td><td class="dim">${esc(c.vigencia_ini || '')}${c.vigencia_fim ? ' → ' + esc(c.vigencia_fim) : ''}</td>
         <td>${c.url_ccon ? `<a href="${esc(c.url_ccon)}" target="_blank" rel="noopener">anexos</a>` : ''}</td></tr>`).join('') + `</tbody></table></div>`;
   }
+  const vg = f.vigencia;
+  if (vg && (vg.contratos || []).length) {
+    const ROT = {VIGENTE_COM_EXECUCAO: ['vigente · com OB recente', 'var(--emerald, #16a34a)'], VIGENTE_SEM_EXECUCAO_RECENTE: ['vigente · sem OB nos últimos ' + (vg.janela_execucao_dias || 180) + ' dias', 'var(--amber)'],
+      ENCERRADO_PRAZO: ['encerrado (prazo vencido)', 'var(--slate, #64748b)'], ENCERRADO_STATUS: ['encerrado', 'var(--slate, #64748b)'], CANCELADO: ['cancelado', 'var(--slate, #64748b)'],
+      A_INICIAR: ['a iniciar', 'var(--sky, #0284c7)'], COMPRA_PONTUAL: ['compra pontual (não é contrato continuado)', 'var(--slate, #64748b)'], NAO_FORMALIZADO: ['não formalizado', 'var(--amber)'],
+      INDETERMINADO_SEM_VIGENCIA: ['INDETERMINADO — SIGA sem vigência', 'var(--amber)'], INDETERMINADO_DATA_INVALIDA: ['INDETERMINADO — data impossível', 'var(--amber)']};
+    const iso2br = d => d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : '—';
+    h += sec('Vigência dos contratos — situação em ' + iso2br(vg.hoje), vg.contratos.length) + card(`<div style="font-weight:700">${esc(vg.situacao)}</div>
+      <div class="dim">Fonte: ${esc(vg.fonte || '')}. Vigente = status do SIGA vigente e prazo cobrindo hoje; «com OB recente» = OB paga ao CNPJ do contrato pela mesma UG nos últimos ${esc(vg.janela_execucao_dias || 180)} dias (2º sinal, não prova de execução). Sem vigência no SIGA = INDETERMINADO, nunca presumido.</div>
+      <div style="overflow-x:auto"><table class="tb"><thead><tr><th>contratação</th><th>situação</th><th>fornecedor</th><th>tipo</th><th>vigência</th><th class="right">valor</th><th>última OB ao contratado</th><th>TCE-RJ</th></tr></thead><tbody>`
+      + vg.contratos.map(c => { const r = ROT[c.classe] || [c.classe, 'var(--slate, #64748b)'];
+        const t = c.tce ? (c.tce.concorda ? '<span class="dim">confere</span>' : tag('diverge: ' + (c.tce.tce_status || '') + ' até ' + iso2br(c.tce.tce_fim), 'var(--amber)')) : '<span class="dim">sem registro</span>';
+        return `<tr><td>${esc(c.contratacao)}</td><td>${tag(r[0], r[1])}</td><td>${esc(c.fornecedor || '')}<div class="dim">${esc(c.cnpj || '')}</div></td><td class="dim">${esc((c.tipo || '').slice(0, 40))}</td>
+          <td class="dim">${iso2br(c.inicio)} → ${iso2br(c.fim)}</td><td class="num right">${fmtRc(c.valor)}</td><td class="dim">${c.ultima_ob_ao_contratado ? iso2br(c.ultima_ob_ao_contratado) : '—'}</td><td>${t}</td></tr>`; }).join('')
+      + `</tbody></table></div>`);
+  } else if (vg) h += sec('Vigência dos contratos') + card(`<div class="dim">${esc(vg.situacao)}${vg.motivo ? ' — ' + esc(vg.motivo) : ''}</div>`);
   h += _secCronologia(f) + _secInexig(f) + _secNoturnas(f) + _secAditivos(f) + _secLeitura(f) + _secFamilia(f);
   h += sec('Achados', (f.achados || []).length) + _secAchados(f);
   h += sec('Perícias') + _secPericias(f);
