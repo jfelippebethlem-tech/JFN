@@ -4,7 +4,8 @@ diminuir"). Quantas sessões o SEI aguenta pelo mesmo IP não é chute: o motor 
 AIMD sobre a taxa de falha de CONEXÃO dos jobs do SEI (árvore E2 e captura E3) numa janela recente:
   · taxa < 2 %  → +1 sessão (até o teto declarado no yaml, `concorrencia.sei_rj_ip.max`);
   · taxa > 5 %  → metade (mínimo 1);
-  · entre os dois, ou amostra < 10 jobs → mantém (o corte não espera amostra: 3+ falhas acima de 5 % já cortam).
+  · entre os dois, ou amostra < 10 jobs → mantém (o corte não espera amostra: 3+ falhas acima de 5 % já cortam);
+  · NENHUM job na janela → não decide: a decisão anterior não é renovada e vence em VALIDADE_S (4/12/2026).
 Medido na janela 1 da religação: serial, 0 conexão fechada em 74 árvores; 6 em paralelo com login novo por árvore,
 10 ERR_CONNECTION_CLOSED em 45 (22 %). A falha é do método (login novo a cada árvore), não bloqueio — por isso a
 medida decide e o teto pode voltar a subir quando o método melhorar.
@@ -88,6 +89,18 @@ def nivel_que_falhou(con, etiqueta: str = ETIQUETA) -> int | None:
 def rodar(con, *, maximo: int, atual_padrao: int = 2, etiqueta: str = ETIQUETA) -> dict:
     atual = vigente(con, maximo=maximo, etiqueta=etiqueta) or atual_padrao
     m = medir(con)
+    if m["n"] == 0:
+        # 4/12/2026: sem NENHUMA medida a rodada não renova a decisão anterior (fica registrada como
+        # `teto_adaptativo_sem_medida`, que o `vigente` não lê): ela vence em VALIDADE_S e volta a valer o yaml.
+        # Antes, «amostra pequena: mantém» se renovava a cada 15 min — o corte 6→1 das 13h30 (falha de CREDENCIAL
+        # contada como conexão) ficou 6 h vigente sem um job medido, e a vaga única dividida com a rotina legada do
+        # SEI não deixava a amostra crescer.
+        motivo = (f"sem medida na janela ({m['janela_s']} s, 0 jobs do SEI): a decisão anterior ({atual}) não é "
+                  f"renovada — vence em {VALIDADE_S // 3600} h e vale o yaml")
+        con.execute("INSERT INTO metricas(no, nome, valor, rotulos) VALUES (NULL, 'teto_adaptativo_sem_medida', %s, %s)",
+                    (atual, json.dumps({"etiqueta": etiqueta, "anterior": atual, "medida": m, "motivo": motivo},
+                                ensure_ascii=False),))
+        return {"etiqueta": etiqueta, "anterior": atual, "novo": None, "motivo": motivo, "medida": m}
     falhou = nivel_que_falhou(con, etiqueta)
     limite = min(maximo, falhou - 1) if falhou else maximo
     novo, motivo = decidir(atual, m["n"], m["erros"], maximo=max(1, atual, limite))

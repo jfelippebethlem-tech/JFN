@@ -57,3 +57,16 @@ def test_nao_volta_ao_nivel_que_falhou(con):
                     "now())", (f"arvore:m{i}",))
     r = T.rodar(con, maximo=6)
     assert r["novo"] == 2 and "falhou" in r["motivo"]
+
+
+@precisa_pg
+def test_sem_medida_nao_renova_a_decisao_anterior(con):
+    """4/12/2026: o corte 6→1 (falha de credencial contada como conexão) se renovava a cada 15 min por «amostra
+    pequena» com ZERO jobs medidos — ficou 6 h vigente. Sem medida a rodada não decide: a decisão anterior vence."""
+    con.execute("INSERT INTO metricas(no, nome, valor, quando, rotulos) VALUES (NULL, 'teto_adaptativo', 1, "
+                "now() - make_interval(secs => %s), %s)", (T.VALIDADE_S - 60, json.dumps({"etiqueta": "sei_rj_ip"})))
+    r = T.rodar(con, maximo=6)
+    assert r["novo"] is None and "não é renovada" in r["motivo"]
+    assert T.vigente(con, maximo=6) == 1                          # a anterior segue valendo até vencer...
+    con.execute("UPDATE metricas SET quando = quando - interval '2 minutes' WHERE nome = 'teto_adaptativo'")
+    assert T.vigente(con, maximo=6) is None                       # ...e vence: vale o yaml (a rodada sem medida não conta)
