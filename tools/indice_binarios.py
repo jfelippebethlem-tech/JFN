@@ -20,7 +20,9 @@ from pathlib import Path
 EXTENSOES = {".pdf", ".html", ".htm"}
 
 
-def varrer(con, no: str, pastas: list[Path], limite: int | None = None, log=print) -> dict:
+def varrer(con, no: str, pastas: list[Path], limite: int | None = None, log=print, todos: bool = False) -> dict:
+    """`todos` (4/12/2026): registra também o que não tem versão capturada — a fila legada de OCR não tem sha e acha
+    o PDF pelo caminho relativo (`ocr.localizar_pdf`); 2.769 PDFs movidos ao frio em 24/11 ficaram fora do índice."""
     from compliance_agent.aplicacao.estagios import binario_onde as BO
     shas = {s for (s,) in con.execute("SELECT DISTINCT sha256 FROM versoes WHERE hash_de = 'binario'")}
     ja = {c for (c,) in con.execute("SELECT caminho FROM binario_onde WHERE no = %s", (no,))}
@@ -41,7 +43,7 @@ def varrer(con, no: str, pastas: list[Path], limite: int | None = None, log=prin
                 except OSError:
                     r["erros"] += 1
                     continue
-                if sha in shas:
+                if todos or sha in shas:
                     BO.registrar(con, sha, no, p, "varredura", p.stat().st_size)
                     r["registrados"] += 1
                 else:
@@ -59,11 +61,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no", required=True, help="vm1 | vm2 | itcampo | itcampo-hd")
     ap.add_argument("--pasta", action="append", required=True)
     ap.add_argument("--limite", type=int)
+    ap.add_argument("--todos", action="store_true", help="registra mesmo sem versão capturada (fila legada)")
     a = ap.parse_args(argv)
     from compliance_agent.aplicacao.estagios import fatos as E8
     con = E8._conectar_captura({})
     try:
-        r = varrer(con, a.no, [Path(os.path.expanduser(x)) for x in a.pasta], a.limite)
+        r = varrer(con, a.no, [Path(os.path.expanduser(x)) for x in a.pasta], a.limite, todos=a.todos)
     finally:
         con.close()
     print(f"indice_binarios {a.no}: {r}")

@@ -327,6 +327,35 @@ def credencial_recusada(alerta: str) -> bool:
     return bool(_RX_CREDENCIAL_RECUSADA.search(alerta or ""))
 
 
+ESTAGIOS_QUE_LOGAM = ("E2", "E3")
+
+
+def suspender_sei_por_credencial(alerta: str, conectar=None) -> bool:
+    """Disjuntor (dono 4/12/2026: «cuide para que nenhum desses erros aconteça novamente»). Uma sessão parar na 1ª
+    recusa não basta: as OUTRAS sessões e nós seguiam tentando a mesma senha até alguém tirar E2/E3 da `liberacao`
+    à mão. Agora a 1ª recusa tira E2/E3 da liberação no PG (a reserva só pega estágio liberado) e deixa o motivo em
+    `metricas` (nome `sei_credencial_recusada`). Religar é ato manual, depois da senha nova:
+        INSERT INTO fluxo.liberacao(estagio, por) VALUES ('E2','<quem>'),('E3','<quem>')
+    PG fora: devolve False e loga erro — o login já não repete, o resto da frota é que não foi parada."""
+    import json
+    import psycopg
+    try:
+        if conectar is None:
+            from compliance_agent.fluxo.fila import conectar
+        with conectar() as con:
+            n = con.execute("DELETE FROM liberacao WHERE estagio = ANY(%s)", (list(ESTAGIOS_QUE_LOGAM),)).rowcount
+            con.execute("INSERT INTO metricas(no, nome, valor, rotulos) VALUES (%s, %s, %s, %s)",
+                        (os.environ.get("JFN_NO") or os.uname().nodename, "sei_credencial_recusada", float(n),
+                         json.dumps({"alerta": alerta[:200], "suspensos": list(ESTAGIOS_QUE_LOGAM)})))
+            con.commit()
+        logger.error("SEI recusou a credencial (%s): E2/E3 suspensos no PG (%d linha(s) da liberação) até a senha nova",
+                     alerta[:160], n)
+        return True
+    except (psycopg.Error, OSError, RuntimeError) as exc:
+        logger.error("SEI recusou a credencial e NÃO consegui suspender E2/E3 no PG: %s", exc)
+        return False
+
+
 async def _login(pg, tentativas, orgao, alertas: list[str]) -> bool:
     global ULTIMA_FALHA_LOGIN, CREDENCIAL_RECUSADA
     for _ in range(tentativas):
@@ -355,6 +384,7 @@ async def _login(pg, tentativas, orgao, alertas: list[str]) -> bool:
             CREDENCIAL_RECUSADA = True
             ULTIMA_FALHA_LOGIN = (f"credencial recusada pelo SEI (alert: {alerta[:160]!r}) — conferir SEI_USER/SEI_PASS "
                                   f"do nó; não repito a senha recusada")
+            suspender_sei_por_credencial(alerta)
             return False
         ULTIMA_FALHA_LOGIN = (f"continuou no login depois de enviar: "
                               f"{('alert=' + repr(alerta[:160]) + ' ') if alerta else ''}{await _descrever_pagina(pg)}")

@@ -505,3 +505,20 @@ def test_hd2_do_itcampo_e_raiz_da_fila_legada():
     # 4/12/2026: os PDFs da fila legada que foram ao frio da VM-2 sem índice voltam ao it-campo pelo HD2 (F:)
     from pathlib import Path
     assert Path("/mnt/f/JFN-Frio/sei_pdfs") in O.raizes_legado()
+
+
+def test_pdf_legado_sem_sha_e_achado_pelo_rel_no_indice(monkeypatch, tmp_path):
+    # 4/12/2026: PDF movido para outro nó sem o job saber — o índice pelo caminho relativo devolve o sha e o buscar traz
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    monkeypatch.setattr(O, "raizes_legado", lambda: [tmp_path / "vazio"])
+    monkeypatch.setattr(O, "_do_pacote", lambda rel: None)
+    alvo = tmp_path / "trazido.pdf"
+    alvo.write_bytes(b"%PDF-1.4")
+
+    class _Con:
+        def execute(self, sql, args=()):
+            assert args == ("%/integra_x/001.pdf",)
+            return [("abc123",)]
+
+    monkeypatch.setattr(BO, "buscar", lambda con, s, raiz, **k: alvo if s == "abc123" else None)
+    assert O.localizar_pdf(_Con(), "p", "d", "", {"rel": "integra_x/001.pdf"}, no="itcampo") == alvo

@@ -699,6 +699,12 @@ def _do_pacote(rel: str) -> Path | None:
     return alvo
 
 
+def shas_pelo_rel(con, rel: str) -> list[str]:
+    """Os sha256 que o índice `binario_onde` conhece para um caminho terminado em `/<rel>` (qualquer nó)."""
+    return [s for (s,) in con.execute(
+        "SELECT DISTINCT sha256 FROM binario_onde WHERE caminho LIKE %s", ("%/" + rel,))]
+
+
 def localizar_pdf(con, processo: str, doc_id: str, sha: str, payload: dict, no: str | None = None) -> Path:
     """O binário do E3 (pela aquisição) ou, na fila legada, `rel` (`integra_<tag>/NNN.pdf`) nas raízes conhecidas e,
     não achando, pela porta única (`armazenamento.obter`) antes de concluir que não existe."""
@@ -721,10 +727,13 @@ def localizar_pdf(con, processo: str, doc_id: str, sha: str, payload: dict, no: 
         if not sha or T.sha256_arquivo(p) == sha:
             return p
         outra = True
-    if sha and con is not None:
+    if con is not None:
         from compliance_agent.aplicacao.estagios import binario_onde as BO
-        if (p := BO.buscar(con, sha, A.RAIZ)) is not None:
-            return p
+        # 4/12/2026: item legado sem sha (fila_gpu) — acha pelo caminho relativo no índice e segue pelo sha de lá
+        # (2.769 PDFs foram ao frio da VM-2 em 24/11 e o job, só do it-campo, falhava «nem no índice»)
+        for s_ in ([sha] if sha else shas_pelo_rel(con, rel)):
+            if (p := BO.buscar(con, s_, A.RAIZ)) is not None:
+                return p
     if outra:
         raise ErroPermanente(f"{rel}: sha256 diferente do declarado na migração (nenhuma cópia com o sha certo)")
     from compliance_agent import armazenamento
