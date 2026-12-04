@@ -210,3 +210,12 @@ def test_sha_remoto_pergunta_de_novo_pelo_que_faltou(monkeypatch):
                         subprocess.CompletedProcess([], 0, next(respostas), ""))
     assert C.sha_remoto(Path("p"), ["x.jpg", "y.jpg"]) == {"x.jpg": "a" * 64, "y.jpg": "b" * 64}
     assert "y.jpg" in pedidos[2] and "x.jpg" not in pedidos[2]
+
+
+def test_espaco_livre_e_medido_no_hd_do_destino_nao_no_c():
+    # 4/12/2026: media /mnt/c (vhdx do it-campo) e deixava encher o HD de destino sem perceber
+    from tools import sei_compactar as SC
+    assert SC.ponto_de_montagem("/mnt/f/JFN-Frio/sei/fotos_orig_vm1") == "/mnt/f"
+    assert SC.ponto_de_montagem("/mnt/d/JFN-Frio") == "/mnt/d"
+    assert SC.ponto_de_montagem("/home/x") == "/"
+    assert SC.DEST.startswith("/mnt/f/") or "JFN_COMPACTAR_DEST" in __import__("os").environ

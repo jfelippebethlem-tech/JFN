@@ -47,7 +47,9 @@ NO = "it-campo"
 RSYNC_PATH = "wsl -d Ubuntu -e rsync"
 # 2/12/2026: o C: do it-campo está a 91% e o D: (HD externo, só do JFN) a 24% — os originais vão para o HD; o zelador
 # do it-campo sobe a pasta para a nuvem (so_backup, índice único). O que já foi para o C: continua lá (índice abaixo).
-DEST = os.environ.get("JFN_COMPACTAR_DEST") or "/mnt/d/JFN-Frio/sei/fotos_orig_vm1"
+# 4/12/2026 (dono: «jogue tudo o que puder pro hd de 4 tb»): originais novos vão ao HD2 (F:, 4 TB); os de antes
+# continuam no HD1 (D:) — o destino de cada pasta fica registrado em data/sei_arquivo_frio.jsonl.
+DEST = os.environ.get("JFN_COMPACTAR_DEST") or "/mnt/f/JFN-Frio/sei/fotos_orig_vm1"
 REGISTRO = "compactado.json"
 ORIGINAIS = {".jpg", ".jpeg", ".png"}
 LADO = 1600              # as páginas do arquivador já saem com ~1.240 px: o ganho vem do cinza + WebP, não do corte
@@ -153,9 +155,16 @@ def _remoto_uma(script: str, timeout: int) -> subprocess.CompletedProcess:
         return subprocess.CompletedProcess(cmd, 255, "", f"{type(e).__name__}: {e}")
 
 
+def ponto_de_montagem(dest: str) -> str:
+    """`/mnt/<letra>` do destino no WSL (o HD); fora de /mnt, a raiz. Puro."""
+    partes = dest.split("/")
+    return "/".join(partes[:3]) if len(partes) > 2 and partes[1] == "mnt" else "/"
+
+
 def livre_no_gb() -> int | None:
     try:
-        r = _remoto("df -BG --output=avail /mnt/c | tail -1", timeout=60)
+        # 4/12/2026: media o /mnt/c (vhdx do it-campo), não o HD do destino — mede o ponto de montagem de DEST
+        r = _remoto(f"df -BG --output=avail {shlex.quote(ponto_de_montagem(DEST))} | tail -1", timeout=60)
         return int("".join(c for c in r.stdout if c.isdigit())) if r.returncode == 0 else None
     except (subprocess.SubprocessError, ValueError):
         return None
