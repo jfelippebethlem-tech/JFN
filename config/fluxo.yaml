@@ -669,11 +669,14 @@ rotinas:
   folha_estado_historico:
     estagio: E1
     descricao: 'Folha do Executivo do RJ (GESPERJ) desde 2020-01 no it-campo (~/folhas, um arquivo por competência): no máximo 6 pendentes por execução; competência só COMPLETA com todos os cargos lidos e o total batendo com o da API (±0,5%) — senão é refeita; alimenta a concomitância servidor × benefício (dono 27/11)'
-    comando: [bash, tools/folha_estado_historico.sh]
+    # 4/12/2026: rodava na VM-1 disparando por ssh no it-campo — 0/83 competências em 8 dias: o processo do WSL morre com
+    # a sessão ssh, o WSL recusava instância (E_ILLEGAL_STATE_CHANGE) e o it-campo some de madrugada; cada competência
+    # leva ~3 h (≈8 mil páginas) e 6 em 3 vagas (~6 h) colava no timeout. Agora roda NO it-campo, 3 por execução.
+    comando: ['{py}', -m, tools.folha_estado_historico, --max, '3', --paralelo, '3']   # pasta: ~/folhas (padrão do script)
     agenda:
     - {cron: '0 1 * * *'}
     origem: [dono-27-11-folhas-desde-2020]
-    nos: [vm1]
+    nos: [itcampo]
     timeout_s: 21600
     efeito: {descricao: 'competências completas nesta execução e no histórico', log_contem: 'folha_estado_historico: ok'}
   atualizar_itcampo:

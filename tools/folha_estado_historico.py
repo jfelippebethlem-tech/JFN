@@ -87,7 +87,7 @@ def competencia(d: Path, comp: str) -> dict:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("dir", type=Path)
+    ap.add_argument("dir", type=Path, nargs="?", default=Path.home() / "folhas")   # 4/12: o fluxo não passa caminho de casa
     ap.add_argument("--de", default="2020-01")
     from datetime import date
     h = date.today()
