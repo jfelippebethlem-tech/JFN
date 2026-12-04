@@ -1588,7 +1588,10 @@ rotinas:
     trava: data/locks/zelador.lock
     recursos: [disco]
     agenda:
-    - {cron: 45 3 * * *}
+    # 4/12/2026: era diário (03:45) — o `hd` do it-campo ficou inacessível às 08h15 UTC, o ciclo abortou inteiro e o
+    # disco da VM-2 foi a 94% (governador pausou o E4 por < 10% livre) até o dia seguinte. De hora em hora: abaixo de
+    # 85% o --se-precisar sai sem agir (custo ~0); a trava impede sobreposição.
+    - {cron: 45 * * * *}
     origem: [novo-20261202-zelador-sempre]
     efeito: {descricao: 'Zelador da VM-2 sempre que necessário: rodou até o fim sem traceback', so_rc: 'rc 0 + log sem traceback (o relatório do ciclo vai para ~/.zelador)'}
   zelador_itcampo_aplicar:
