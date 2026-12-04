@@ -286,10 +286,51 @@ async def login(pg, tentativas=40, orgao: str | None = None) -> bool:
     comportamento histórico dos 18 chamadores existentes.
 
     Falhando, o motivo da ÚLTIMA tentativa fica em `ULTIMA_FALHA_LOGIN` (22/11/2026: 42 logins falhos no it-campo sem
-    uma linha de causa — rede, formulário ou SEI recusando não se distinguiam)."""
-    global ULTIMA_FALHA_LOGIN
+    uma linha de causa — rede, formulário ou SEI recusando não se distinguiam).
+
+    O SEI responde a credencial recusada por `alert()` (4/12/2026, it-campo: 'Usuário ou Senha Inválida.') e o
+    Playwright descarta diálogo calado quando ninguém escuta `dialog` — o motivo sumia e as 8 sessões repetiam a senha
+    recusada 25× cada (é assim que uma conta se bloqueia). Agora o texto do alert entra no motivo e credencial recusada
+    encerra o login na hora, com `CREDENCIAL_RECUSADA` = True."""
+    global ULTIMA_FALHA_LOGIN, CREDENCIAL_RECUSADA
     ULTIMA_FALHA_LOGIN = ""
+    CREDENCIAL_RECUSADA = False
+    alertas: list[str] = []
+
+    async def _fechar(d):
+        try:
+            await d.dismiss()
+        except PWError:
+            pass
+
+    def _no_dialogo(d):
+        alertas.append(" ".join((d.message or "").split()))
+        asyncio.ensure_future(_fechar(d))
+
+    escuta = hasattr(pg, "on")
+    if escuta:
+        pg.on("dialog", _no_dialogo)
+    try:
+        return await _login(pg, tentativas, orgao, alertas)
+    finally:
+        if escuta and hasattr(pg, "remove_listener"):
+            pg.remove_listener("dialog", _no_dialogo)
+
+
+_RX_CREDENCIAL_RECUSADA = re.compile(
+    r"senha\s+inv[aá]lid|usu[aá]rio\s+inv[aá]lid|senha\s+(?:expirad|incorret)|usu[aá]rio\s+(?:bloquead|desativad|inativ)",
+    re.I)
+
+
+def credencial_recusada(alerta: str) -> bool:
+    """O alert do SIP diz que o problema é a credencial (não rede, não formulário)? Puro."""
+    return bool(_RX_CREDENCIAL_RECUSADA.search(alerta or ""))
+
+
+async def _login(pg, tentativas, orgao, alertas: list[str]) -> bool:
+    global ULTIMA_FALHA_LOGIN, CREDENCIAL_RECUSADA
     for _ in range(tentativas):
+        alertas.clear()
         if not await _goto_retry(pg, URL, 3):
             ULTIMA_FALHA_LOGIN = f"navegação ao login falhou: {_ULTIMO_ERRO_GOTO or 'sem resposta'}"
             continue
@@ -309,12 +350,20 @@ async def login(pg, tentativas=40, orgao: str | None = None) -> bool:
         await _ate(pg, lambda: _sair_do_login(pg), 6000)
         if "login.php" not in pg.url:
             return True
-        ULTIMA_FALHA_LOGIN = f"continuou no login depois de enviar: {await _descrever_pagina(pg)}"
+        alerta = " | ".join(alertas)
+        if credencial_recusada(alerta):
+            CREDENCIAL_RECUSADA = True
+            ULTIMA_FALHA_LOGIN = (f"credencial recusada pelo SEI (alert: {alerta[:160]!r}) — conferir SEI_USER/SEI_PASS "
+                                  f"do nó; não repito a senha recusada")
+            return False
+        ULTIMA_FALHA_LOGIN = (f"continuou no login depois de enviar: "
+                              f"{('alert=' + repr(alerta[:160]) + ' ') if alerta else ''}{await _descrever_pagina(pg)}")
         await pg.wait_for_timeout(1500)
     return False
 
 
 ULTIMA_FALHA_LOGIN = ""
+CREDENCIAL_RECUSADA = False
 
 
 async def abrir_pesquisa(pg) -> bool:

@@ -32,7 +32,8 @@ _RX_CONEXAO = re.compile(r"ERR_CONNECTION|ERR_TIMED_OUT|ERR_NAME_NOT_RESOLVED|ER
 
 
 def e_erro_de_conexao(texto: str | None) -> bool:
-    return bool(texto) and bool(_RX_CONEXAO.search(texto))
+    """Credencial recusada pelo SEI (alert do SIP, 4/12/2026) não é conexão: cortar o teto por ela só travava a fila."""
+    return bool(texto) and bool(_RX_CONEXAO.search(texto)) and "credencial recusada" not in texto
 
 
 def decidir(atual: int, n: int, erros: int, *, maximo: int, minimo: int = 1) -> tuple[int, str]:

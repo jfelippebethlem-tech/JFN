@@ -25,6 +25,9 @@ def test_erro_de_conexao_reconhecido():
     assert T.e_erro_de_conexao("TimeoutError: Page.goto: Timeout 30000ms exceeded")
     assert not T.e_erro_de_conexao("[fora_de_alcance] SEI respondeu RESTRITO")
     assert not T.e_erro_de_conexao("árvore vazia (via 'campo de pesquisa não apareceu')")
+    # 4/12/2026: senha recusada pelo SIP derrubou o teto de 6 a 1 como se fosse rede
+    assert not T.e_erro_de_conexao("RuntimeError: login no SEI falhou — credencial recusada pelo SEI "
+                                   "(alert: 'Usuário ou Senha Inválida.')")
 
 
 @precisa_pg

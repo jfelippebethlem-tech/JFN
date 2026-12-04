@@ -55,3 +55,64 @@ def test_login_sem_rede_guarda_o_erro_de_navegacao():
 def test_login_que_volta_ao_login_php_guarda_a_pagina():
     assert asyncio.run(SR.login(_PgLoginRecusado(), tentativas=2)) is False
     assert "login.php" in SR.ULTIMA_FALHA_LOGIN and "senha inválida" in SR.ULTIMA_FALHA_LOGIN
+
+
+class _Dialogo:
+    type = "alert"
+
+    def __init__(self, msg):
+        self.message = msg
+        self.fechado = False
+
+    async def dismiss(self):
+        self.fechado = True
+
+
+class _PgAlertCredencial(_PgLoginRecusado):
+    """Medido em 4/12/2026 no it-campo: POST com a credencial do .env → o SIP volta ao login.php e responde por
+    alert() 'Usuário ou Senha Inválida.' — o corpo da página só tem a lista de órgãos."""
+
+    def __init__(self, alerta="Usuário ou Senha Inválida."):
+        self.alerta, self.ouvintes, self.envios, self.dialogos = alerta, [], 0, []
+
+    def on(self, evento, f):
+        assert evento == "dialog"
+        self.ouvintes.append(f)
+
+    def remove_listener(self, evento, f):
+        self.ouvintes.remove(f)
+
+    async def evaluate(self, js, *a):
+        if "b.click()" in js:
+            self.envios += 1
+            d = _Dialogo(self.alerta)
+            self.dialogos.append(d)
+            for f in list(self.ouvintes):
+                f(d)
+            return None
+        if "innerText" in js:
+            return "GOVERNO DO ESTADO DO RIO DE JANEIRO Sistema Eletrônico de Informações AGENERSA AGERIO"
+        return await super().evaluate(js, *a)
+
+
+def test_alert_de_credencial_recusada_vira_motivo_e_nao_repete():
+    pg = _PgAlertCredencial()
+    assert asyncio.run(SR.login(pg, tentativas=25)) is False
+    assert pg.envios == 1, "senha recusada não se repete (25× por sessão bloqueia a conta)"
+    assert SR.CREDENCIAL_RECUSADA is True
+    assert "credencial recusada" in SR.ULTIMA_FALHA_LOGIN and "Usuário ou Senha Inválida." in SR.ULTIMA_FALHA_LOGIN
+    assert pg.dialogos[0].fechado and pg.ouvintes == []
+
+
+def test_alert_que_nao_e_credencial_entra_no_motivo_e_segue_tentando():
+    pg = _PgAlertCredencial(alerta="Escolha um Órgão.")
+    assert asyncio.run(SR.login(pg, tentativas=2)) is False
+    assert pg.envios == 2 and SR.CREDENCIAL_RECUSADA is False
+    assert "Escolha um Órgão." in SR.ULTIMA_FALHA_LOGIN and "continuou no login" in SR.ULTIMA_FALHA_LOGIN
+
+
+def test_credencial_recusada_reconhece_os_textos_do_sip():
+    for t in ("Usuário ou Senha Inválida.", "Senha expirada.", "Usuário bloqueado."):
+        assert SR.credencial_recusada(t), t
+    for t in ("", "Escolha um Órgão.", "Informe a Senha."):
+        assert not SR.credencial_recusada(t), t
