@@ -116,6 +116,19 @@ def caminho_lateral(processo: str, doc_id: str, sha_binario: str, etapa: str, ra
 NO_CANONICO = "vm2"                 # onde o texto mora (§3.5); fora dela o lateral é espelhado / trazido
 
 
+def lateral_local(gravado: str | None) -> Path | None:
+    """O lateral gravado no PG (`parametros.lateral`), NESTE nó. Relativo = à raiz do repo (E4). Absoluto de outro nó
+    (E5 no it-campo grava `/home/iterj/JFN-worker/data/sei_texto/...`) = o mesmo `<pasta>/<arquivo>` sob a raiz do texto
+    daqui — o lateral é sempre `<raiz>/<pasta>/<arquivo>` (`caminho_lateral`). 4/12/2026: 267 processos parados em
+    «lateral ausente» na VM-1 e na VM-2 tinham o lateral espelhado, só com o caminho do outro nó."""
+    if not gravado:
+        return None
+    p = Path(gravado)
+    if not p.is_absolute():
+        return A.RAIZ / p
+    return p if p.exists() else raiz_texto() / p.parent.name / p.name
+
+
 def _espelho_texto(p: Path) -> tuple[str, str] | None:
     """(host, caminho remoto) do lateral na VM-2, ou None se não se aplica (sem JFN_TEXTO_ESPELHO, ou `p` fora da
     raiz do texto). 26/11/2026: o E5 rodava no it-campo e o E6 na VM-2 caía em quarentena «sem lateral do E5»."""
@@ -340,7 +353,7 @@ def extracao_feita(con, sha: str) -> dict | None:
             (TIPO_TRANSFORMACAO, sha, MOTOR, versao_motor(), VERSAO)):
         if not rel:
             continue
-        lat = ler_lateral(Path(rel) if Path(rel).is_absolute() else A.RAIZ / rel)
+        lat = ler_lateral(lateral_local(rel))
         if lat is not None and lat[1] == lat_sha and lat[0].get("entrada_sha") == sha \
                 and all(k in lat[0] for k in _CHAVES_EX):
             return {k: lat[0][k] for k in _CHAVES_EX}
@@ -430,7 +443,7 @@ def conferir(con, ef: dict) -> dict:
                          ef.get("versao") or VERSAO)
     if t is None:
         return {"ok": False, "motivo": "transformacao texto_nativo desta versão do estágio não está no PG"}
-    lat = ler_lateral(Path(ef["lateral"]))
+    lat = ler_lateral(lateral_local(ef["lateral"]))
     c = {"lateral_existe": lat is not None,
          "lateral_sha": lat is not None and lat[1] == (t["parametros"] or {}).get("lateral_sha"),
          "saida_sha": t["saida_sha"] == ef["texto_sha"]}

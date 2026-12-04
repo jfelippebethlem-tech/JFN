@@ -249,3 +249,16 @@ def test_confirmar_ocr_pede_cpu_pesado():
     from compliance_agent.fluxo import supervisor as S
     rec = estagio_de("confirmar_ocr").recursos
     assert "cpu_pesado" in rec and S.limites_do_job(rec)[0] == "3G"    # + fonte_coleta (presença do SIAFE, 26/11)
+
+
+def test_lateral_local_resolve_o_caminho_gravado_por_outro_no(tmp_path, monkeypatch):
+    """4/12/2026: o E5 no it-campo grava `/home/iterj/.../sei_texto/<pasta>/<arq>`; na VM-1/VM-2 o mesmo lateral está
+    sob a raiz local — 267 processos parados em «lateral ausente» com o arquivo no lugar."""
+    monkeypatch.setenv(T.ENV_RAIZ_TEXTO, str(tmp_path / "texto"))
+    alvo = tmp_path / "texto" / "integra_1_2_2026" / "sei_9.abcd.e5.json"
+    alvo.parent.mkdir(parents=True)
+    alvo.write_text("{}")
+    assert T.lateral_local("/home/iterj/JFN-worker/data/sei_texto/integra_1_2_2026/sei_9.abcd.e5.json") == alvo
+    assert T.lateral_local(str(alvo)) == alvo                                     # absoluto que existe aqui: ele mesmo
+    assert T.lateral_local("data/sei_texto/x/y.json") == T.A.RAIZ / "data/sei_texto/x/y.json"   # E4: relativo ao repo
+    assert T.lateral_local(None) is None and T.lateral_local("") is None

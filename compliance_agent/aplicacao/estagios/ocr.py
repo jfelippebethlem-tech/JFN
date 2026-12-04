@@ -864,7 +864,7 @@ def conferir(con, ef: dict) -> dict:
     t = transformacao_da_versao(con, ef["processo"], ef["doc_id"], ef["entrada_sha"], ef.get("versao") or VERSAO)
     if t is None:
         return {"ok": False, "motivo": "transformacao ocr desta versão do estágio não está no PG"}
-    lat = T.ler_lateral(Path(ef["lateral"]))
+    lat = T.ler_lateral(T.lateral_local(ef["lateral"]))
     if lat is None:
         return {"ok": False, "motivo": "lateral do E5 ausente"}
     d, lat_sha = lat

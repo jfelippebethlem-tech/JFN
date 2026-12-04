@@ -261,19 +261,12 @@ class Acervo:
     inobteniveis: list[dict] = field(default_factory=list)  # [{doc_id, titulo, motivo}] restrito no SEI: não barra
 
 
-def _caminho_gravado(rel: str | None) -> Path | None:
-    if not rel:
-        return None
-    p = Path(rel)
-    return p if p.is_absolute() else RAIZ / p
-
-
 def _texto_gravado(tr: dict, etapa: str) -> tuple[str | None, str]:
     """(texto, '') do lateral que o estágio GRAVOU na `transformacao`, conferido: sha256 do arquivo = o gravado e
     sha256 do texto composto = `saida_sha`. Senão (None, motivo) — nunca outro texto no lugar."""
     from compliance_agent.aplicacao.estagios import texto as T
     par = tr.get("parametros") or {}
-    p = _caminho_gravado(par.get("lateral"))
+    p = T.lateral_local(par.get("lateral"))
     lat = T.ler_lateral(p) if p else None
     if lat is None:
         return None, f"lateral do {etapa} ausente ou ilegível"
