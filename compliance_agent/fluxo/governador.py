@@ -24,13 +24,14 @@ from typing import Mapping
 # Slots iniciais da §3.4 (o O1.6/O1.10 ajusta). Recurso ausente vale 0 no nó. `disco` (E7/E17) não estava na
 # tabela: 1 por nó para o arquivamento e a manutenção não ficarem sem lugar.
 SLOTS_INICIAIS: dict[str, dict[str, int]] = {
-    "vm1": {"cpu_leve": 2, "cpu_pesado": 1, "llm": 2, "materializar": 1, "disco": 1},
-    "vm2": {"cpu_leve": 2, "cpu_pesado": 1, "navegador": 1, "llm": 3, "disco": 1},
+    "vm1": {"cpu_leve": 2, "cpu_pesado": 1, "llm": 3, "materializar": 1, "disco": 1},
+    "vm2": {"cpu_leve": 2, "cpu_pesado": 1, "navegador": 1, "llm": 4, "disco": 1},
     # disco 1→4 (27/11): E7 arquivar levava ~40 s/job, limitado pela VAGA (entravam ~590/h, saíam ~175/h, fila
     # 7.906→9.031); o trabalho é rede (Drive) e o índice é SQLite WAL com timeout 60 s. A VM-2 fica com 1 (PG).
     # disco 4→6 (27/11, dono: «use todo o poder de todas as máquinas»): fila do E7 com 4.070 elegíveis.
+    # llm vm1 2→3, vm2 3→4, itcampo 4→8 (4/12/2026, dono: «força máxima», assinatura liberada até 85%)
     # gpu 1→2 (2/12/2026): um PDF longo segurava a fila de OCR inteira; o vLLM junta os dois em lote (ocr._trava_gpu)
-    "itcampo": {"cpu_leve": 10, "cpu_pesado": 8, "navegador": 6, "gpu": 2, "llm": 4, "disco": 6},
+    "itcampo": {"cpu_leve": 10, "cpu_pesado": 8, "navegador": 6, "gpu": 2, "llm": 8, "disco": 6},
 }
 PESADOS = frozenset({"cpu_pesado", "navegador", "gpu", "disco"})
 SEM_CPU = frozenset({"llm", "materializar"})        # espera de rede / painel: seguem mesmo contido
