@@ -18,7 +18,7 @@ NATIVO = "Nota de liquidação 2026NL000123 — valor R$ 1.234,56 — credor 11.
 
 
 def pdf_de(caminho, paginas):
-    """`paginas`: lista de 'nativa' | 'escaneada' | 'branca' | ('escaneada', 'carimbo')."""
+    """`paginas`: lista de 'nativa' | 'escaneada' | 'branca' | 'vetorial' | ('escaneada', 'carimbo')."""
     import fitz
     doc = fitz.open()
     for k, p in enumerate(paginas):
@@ -26,6 +26,9 @@ def pdf_de(caminho, paginas):
         pg = doc.new_page()
         if tipo == "nativa":
             pg.insert_text((72, 72), NATIVO, fontsize=9)
+        elif tipo == "vetorial":                     # texto impresso em CURVAS (sem fonte): ficha do SIGA, NE do SIAFE
+            for j in range(40):
+                pg.draw_line((72 + 3 * j, 100), (74 + 3 * j, 110))
         elif tipo == "escaneada":
             pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 60, 80), 0)
             pix.set_rect(pix.irect, (200, 200, 200 - k))       # uma imagem por página (dedup por hash é O3.6)
@@ -262,3 +265,13 @@ def test_lateral_local_resolve_o_caminho_gravado_por_outro_no(tmp_path, monkeypa
     assert T.lateral_local(str(alvo)) == alvo                                     # absoluto que existe aqui: ele mesmo
     assert T.lateral_local("data/sei_texto/x/y.json") == T.A.RAIZ / "data/sei_texto/x/y.json"   # E4: relativo ao repo
     assert T.lateral_local(None) is None and T.lateral_local("") is None
+
+
+def test_pagina_de_texto_vetorial_vai_ao_ocr_e_a_vazia_segue_branca(tmp_path):
+    """4/12/2026: NE/NF/ficha do SIGA impressas com o texto em curvas (0 caractere, 0 fonte) eram «branca» e ninguém as
+    lia — 1.535 documentos em 371 processos. Controle positivo (vetorial → escaneada) e negativo (vazia → branca)."""
+    ex = T.extrair(pdf_de(tmp_path / "v.pdf", ["vetorial", "branca", "nativa"]))
+    assert [p["perfil"] for p in ex["paginas"]] == [T.ESCANEADA, T.BRANCA, T.NATIVA]
+    assert ex["escaneadas"] == [1] and ex["paginas"][0]["tracos"] >= T.MIN_TRACOS_VETOR
+    assert ex["paginas"][1]["tracos"] == 0 and ex["paginas"][2]["tracos"] == 0       # nativa: nem conta (custo)
+    assert T.perfil_pagina("", 0.0, T.MIN_TRACOS_VETOR - 1) == T.BRANCA              # moldura/linha solta: não

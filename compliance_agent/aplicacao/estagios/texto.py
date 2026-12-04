@@ -51,12 +51,16 @@ from compliance_agent.dominio import processo_id as PI
 from compliance_agent.fluxo.fila import Resultado
 from compliance_agent.sei import ocr_docs
 
-VERSAO = "e4-1"
+VERSAO = "e4-2"                     # 2 (4/12/2026): texto vetorial (sem camada de texto) vai ao OCR, não é «branca»
 ORIGEM = "sei:e4"
 TIPO_TRANSFORMACAO = "texto_nativo"
 MOTOR = "pymupdf"
 MIN_CHARS = ocr_docs.MIN_CHARS_POR_PAGINA                   # 40: abaixo disso a página não tem camada de texto
 FRACAO_IMAGEM = ocr_docs._FRACAO_IMAGEM_PAGINA              # 0,35: imagem grande = página escaneada
+# 4/12/2026: página impressa da web/SIAFE com o texto em CURVAS (0 caractere, 0 fonte, imagem pequena) era «branca» e
+# ninguém a lia — 1.535 documentos (NE, NF, NAD, NL, certidões, ficha do SIGA) em 371 processos. Com traços vetoriais
+# ela tem conteúdo: vai ao OCR, que decide. Só é branca a página sem texto, sem imagem grande e sem desenho.
+MIN_TRACOS_VETOR = 20
 NATIVA, ESCANEADA, BRANCA, MISTA, INVALIDA = "nativa", "escaneada", "branca", "mista", "invalida"
 RAIZ_TEXTO_PADRAO = A.RAIZ / "data" / "sei_texto"
 ENV_RAIZ_TEXTO = "JFN_TEXTO_RAIZ"
@@ -188,9 +192,9 @@ def _fracao_imagem(pg) -> float:
     return max((abs(fitz.Rect(im["bbox"])) / area for im in pg.get_image_info()), default=0.0)
 
 
-def perfil_pagina(texto: str, fracao_imagem: float) -> str:
+def perfil_pagina(texto: str, fracao_imagem: float, tracos: int = 0) -> str:
     chars = len((texto or "").strip())
-    if chars < MIN_CHARS and fracao_imagem >= FRACAO_IMAGEM:
+    if chars < MIN_CHARS and (fracao_imagem >= FRACAO_IMAGEM or tracos >= MIN_TRACOS_VETOR):
         return ESCANEADA
     if chars == 0:
         return BRANCA
@@ -226,8 +230,10 @@ def extrair(pdf: Path) -> dict:
             pg = doc.load_page(i)
             t = pg.get_text("text") or ""
             fr = _fracao_imagem(pg)
-            paginas.append({"pagina": i + 1, "perfil": perfil_pagina(t, fr), "chars": len(t.strip()),
-                            "imagem": round(fr, 4), "texto": t})
+            # traços só onde decidem (pouco texto e sem imagem grande): get_drawings custa em página pesada
+            tr = len(pg.get_drawings()) if len(t.strip()) < MIN_CHARS and fr < FRACAO_IMAGEM else 0
+            paginas.append({"pagina": i + 1, "perfil": perfil_pagina(t, fr, tr), "chars": len(t.strip()),
+                            "imagem": round(fr, 4), "tracos": tr, "texto": t})
     composto = QUEBRA.join(p["texto"] for p in paginas)
     motivo = invalido(composto)
     return {"paginas": paginas, "perfil": perfil_documento(paginas, motivo), "invalido": motivo,
@@ -369,6 +375,7 @@ def registrar(con, processo: str, doc_id: str, sha: str, ex: dict, lateral: Path
         rel = str(lateral)
     params = {"perfil": ex["perfil"], "paginas": [[p["pagina"], p["perfil"], p["chars"]] for p in ex["paginas"]],
               "lateral": rel, "lateral_sha": lateral_sha, "min_chars": MIN_CHARS, "fracao_imagem": FRACAO_IMAGEM,
+              "min_tracos": MIN_TRACOS_VETOR,
               "invalido": ex["invalido"] or None, "versao": VERSAO, "job": ctx.chave, "ficha": ctx.ficha}
     com_texto = ex["chars"] > 0 and ex["perfil"] != INVALIDA
     with con.transaction():
