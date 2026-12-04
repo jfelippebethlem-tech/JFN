@@ -1040,9 +1040,20 @@ INDICES_VELHOS_S = 6 * 3600
 
 
 def _indices_velhos() -> bool:
+    """Índices dos outros nós ausentes ou velhos E nenhuma tentativa de baixá-los nas últimas INDICES_VELHOS_S — a
+    marca é gravada ANTES de baixar: download que falha não vira um download por arquivo ausente (nem N workers
+    baixando juntos)."""
     d = dir_indices_outros()
     dbs = list(d.glob("*.db")) if d.is_dir() else []
-    return len(dbs) < 2 or min(x.stat().st_mtime for x in dbs) < time.time() - INDICES_VELHOS_S
+    corte = time.time() - INDICES_VELHOS_S
+    if dbs and len(dbs) >= 2 and min(x.stat().st_mtime for x in dbs) >= corte:
+        return False
+    marca = d / ".tentativa"
+    if marca.exists() and marca.stat().st_mtime >= corte:
+        return False
+    d.mkdir(parents=True, exist_ok=True)
+    marca.touch()
+    return True
 
 
 def _baixar_de(db: Path, onde_sql: str, args: tuple, alvo: Path, rc: Rclone) -> Path | None:
@@ -1097,14 +1108,15 @@ def obter(caminho: str | Path, restaurar: bool = False, rc: Rclone | None = None
         return alvo
     rel = _relativo_ao_repo(p)
     for tentativa in (0, 1):
-        if tentativa and not (rel and _indices_velhos() and sincronizar_indices(rc)):
+        if tentativa and not (rel and processo_de(rel) and _indices_velhos() and sincronizar_indices(rc)):
             break
         for db in bancos():
             if (r := _baixar_de(db, "m.caminho=?", (str(p),), alvo, rc)) is not None:
                 return r
-        if rel:
+        proc = processo_de(rel) if rel else None
+        if proc:   # pelo índice de processo (LIKE '%…' sozinho varre a tabela: 1,8 s por ausente no índice da VM-1)
             for db in bancos():
-                if (r := _baixar_de(db, "m.caminho LIKE ?", ("%/" + rel,), alvo, rc)) is not None:
+                if (r := _baixar_de(db, "m.processo = ? AND m.caminho LIKE ?", (proc, "%/" + rel), alvo, rc)) is not None:
                     return r
     raise FileNotFoundError(f"{p}: não está no disco nem no índice do armazenamento (rode `onde`)")
 

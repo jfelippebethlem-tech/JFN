@@ -30,6 +30,10 @@ def test_dentro_do_motor_quem_decide_a_carga_e_o_governador(monkeypatch):
     supervisor põe JFN_NO no filho) não espera de novo; fora do motor a guarda segue igual."""
     monkeypatch.setattr(G, "_load1", lambda: 9.9)
     monkeypatch.setattr(G, "_meminfo_available_gb", lambda: 8.0)
+    # 4/12/2026: itcampo_sei_paralelo grava VM_GUARD_MAX_LOAD=28 no os.environ; no mesmo lote do portão o 28 vazava e
+    # o 9,9 passava como seguro — o limite deste teste é o padrão por núcleos
+    monkeypatch.delenv("VM_GUARD_MAX_LOAD", raising=False)
+    monkeypatch.setattr(G.os, "cpu_count", lambda: 2)
     monkeypatch.setenv("JFN_NO", "vm2")
     ok, motivo = G.preflight()
     assert ok and "governador" in motivo
