@@ -68,6 +68,9 @@ CHAVES: dict[str, Chave] = {
                                   "data/claude_assinatura_teto_dono.json"),
     "vagas_claude": Chave("JFN_CLAUDE_VAGAS", "vagas", None,
                           "`claude` simultâneos no nó; sem valor = supervisor.VAGAS_CLAUDE"),
+    "orcamento_diario_livre": Chave("JFN_CLAUDE_ORCAMENTO_LIVRE", "bool", "0",
+                                    "1 = o orçamento DIÁRIO do motor por nó não trava; só a faixa semanal segura "
+                                    "(dono 4/12: chegar a 85% hoje) — llm/orcamento.livre"),
 }
 
 

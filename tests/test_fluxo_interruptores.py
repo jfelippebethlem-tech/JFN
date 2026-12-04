@@ -18,7 +18,8 @@ def test_chaves_cobrem_os_setups_do_dono_e_cada_uma_tem_a_sua_variavel():
     assert {c: I.CHAVES[c].env for c in I.CHAVES} == {
         "sem_assinatura": "JFN_SEM_ASSINATURA", "opus_fora_pericia": "JFN_OPUS_FORA_PERICIA",
         "freebuff_juiz": "JFN_FREEBUFF_JUIZ", "destino_reobtivel": "JFN_DESTINO_REOBTIVEL",
-        "faixa_assinatura_pct": "JFN_ASSINATURA_FAIXA_PCT", "vagas_claude": "JFN_CLAUDE_VAGAS"}
+        "faixa_assinatura_pct": "JFN_ASSINATURA_FAIXA_PCT", "vagas_claude": "JFN_CLAUDE_VAGAS",
+        "orcamento_diario_livre": "JFN_CLAUDE_ORCAMENTO_LIVRE"}
 
 
 @pytest.mark.parametrize("chave,valor,esperado", [
@@ -200,3 +201,19 @@ def test_cli_interruptor_definir_status_limpar(esquema_tmp, monkeypatch, capsys)
     capsys.readouterr()
     M.main(["interruptor", "status"])
     assert json.loads(capsys.readouterr().out)["definidos"] == []
+
+
+def test_orcamento_diario_livre_solta_os_tetos_do_dia_e_desligado_e_como_sempre(monkeypatch):
+    # 4/12/2026: o orçamento diário por nó travava o it-campo em ~30 min; o dono quer a faixa SEMANAL como único teto
+    from compliance_agent.fluxo import interruptores as I
+    from compliance_agent.llm import orcamento as O
+    assert I.normalizar("orcamento_diario_livre", "1") == "1" and I.CHAVES["orcamento_diario_livre"].padrao == "0"
+    monkeypatch.delenv(O.ENV_LIVRE, raising=False)
+    monkeypatch.delenv("JFN_CLAUDE_MAX_CONFERENCIA_E12", raising=False)
+    monkeypatch.delenv("JFN_CLAUDE_MAX_CHAMADAS_DIA", raising=False)
+    assert O.teto_tarefa("conferencia_e12") == O.TETOS_TAREFA["conferencia_e12"]
+    assert O.teto_total() == O.TETO_CHAMADAS_DIA
+    monkeypatch.setenv(O.ENV_LIVRE, "1")
+    assert O.teto_total() == O.teto_segundos() == O.teto_tarefa("conferencia_e12") == O.TETO_LIVRE
+    monkeypatch.setenv(O.ENV_LIVRE, "0")
+    assert O.teto_tarefa("conferencia_e12") == O.TETOS_TAREFA["conferencia_e12"]

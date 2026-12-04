@@ -51,15 +51,29 @@ def int_env(nome: str, padrao: int) -> int:
         return padrao
 
 
+# 4/12/2026, dono: «ainda hoje chegar a 85% de uso da assinatura … com seletores para ligar ou desligar». O orçamento
+# DIÁRIO por nó (600 chamadas / 8 h de CLI; conferencia_e12 60/dia) travava o it-campo em ~30 min com 8 sessões, bem
+# antes da faixa SEMANAL que o dono fixou. Interruptor `orcamento_diario_livre` (fluxo.interruptores → este env): 1 =
+# os tetos diários não travam e quem segura a conta é só o ritmo semanal (faixa do dono); 0/ausente = como sempre.
+ENV_LIVRE = "JFN_CLAUDE_ORCAMENTO_LIVRE"
+TETO_LIVRE = 10 ** 9
+
+
+def livre() -> bool:
+    return os.environ.get(ENV_LIVRE, "").strip() == "1"
+
+
 def teto_total() -> int:
-    return int_env("JFN_CLAUDE_MAX_CHAMADAS_DIA", TETO_CHAMADAS_DIA)
+    return TETO_LIVRE if livre() else int_env("JFN_CLAUDE_MAX_CHAMADAS_DIA", TETO_CHAMADAS_DIA)
 
 
 def teto_segundos() -> int:
-    return int_env("JFN_CLAUDE_MAX_SEGUNDOS_DIA", TETO_SEGUNDOS_DIA)
+    return TETO_LIVRE if livre() else int_env("JFN_CLAUDE_MAX_SEGUNDOS_DIA", TETO_SEGUNDOS_DIA)
 
 
 def teto_tarefa(tarefa: str) -> int:
+    if livre():
+        return TETO_LIVRE
     return int_env(f"JFN_CLAUDE_MAX_{tarefa.upper()}", TETOS_TAREFA.get(tarefa, TETO_TAREFA_PADRAO))
 
 
