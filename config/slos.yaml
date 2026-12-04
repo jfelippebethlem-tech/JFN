@@ -290,7 +290,7 @@ slos:
     severidade: alta
     fonte: fluxo.jobs (estado = 'quarentena')
     runbook: 'quarentena = erro permanente ou tentativas esgotadas; erro_tipo + erro_resumo dizem por quê'
-    remediar: 'ler erro_resumo; corrigir a causa; reabrir pelo enfileirar(reabrir) — nunca apagar a linha'
+    remediar: 'remediar:quarentena — triagem R1/R2/R3 (fluxo/triagem_quarentena.py); o que sobra: ler erro_resumo, corrigir a causa, reabrir — nunca apagar a linha'
     origem: [planejador.saude]
   fila_orfaos:
     sensor: fila.orfaos

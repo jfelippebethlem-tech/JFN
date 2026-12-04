@@ -149,7 +149,14 @@ def mundo_real(raiz: Path = RAIZ) -> Mundo:
     return Mundo(sondar=sondar, quick_check=quick_check, reiniciar=reiniciar, esperar_painel=esperar_painel)
 
 
-REMEDIOS = {"painel_shm": painel_shm, "painel_travado": painel_travado}
+def quarentena(_m: Mundo | None = None) -> dict:
+    """4/12/2026: triagem automática da quarentena (R1 superado · R2 trava ocupada · R3 transitório, no máx. 2 voltas
+    por chave) — o resto fica «só por gente». Regras e controles em fluxo/triagem_quarentena.py."""
+    from compliance_agent.fluxo import triagem_quarentena
+    return triagem_quarentena.remediar()
+
+
+REMEDIOS = {"painel_shm": painel_shm, "painel_travado": painel_travado, "quarentena": quarentena}
 SEM_ERRO = ("nada", "confirmar", "curado")
 
 

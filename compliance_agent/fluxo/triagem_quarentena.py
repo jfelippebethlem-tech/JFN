@@ -1,0 +1,113 @@
+# -*- coding: utf-8 -*-
+"""Triagem automática da quarentena — o remédio `quarentena` do E18 (fluxo/remedios.REMEDIOS, SLO fila_quarentena).
+
+Gabarito: a triagem manual de 4/12/2026 (1.255 jobs presos, um por um — vault/refatoracao/UNTANGLE-2026-12-04.md).
+Só as classes que lá se mostraram MECÂNICAS viram regra; o resto continua «só por gente» e a saúde as nomeia.
+
+  R1 superado        rotina da AGENDA ou do religar (chave `…:agenda:…`/`…:religar:…`) com execução POSTERIOR do mesmo tipo em `feito`
+                     ⇒ cancelado (o horário seguinte já fez o trabalho; a linha antiga só sujava a saúde)
+  R2 trava_ocupada   «trava … ocupada (a rotina já roda fora deste job)» ⇒ cancelado (correto: rodou fora)
+  R3 transitorio     tempo estourado, SIGTERM/SIGKILL, rede caída, WSL sem instância, 5xx do provedor ⇒ volta à fila,
+                     no MÁXIMO `MAX_REABERTURAS` vezes por chave (contador em payload.triagem) e só depois de `ESPERA_S`
+                     na quarentena — nunca laço
+
+NÃO toca (fica para gente): `fora_de_alcance` (SEI RESTRITO etc.), ErroPermanente de conteúdo («não é a versão»,
+«sha256 diferente»), decisão do dono (calibrar sem fonte), rotina de agenda sem execução posterior boa (defeito vivo:
+a folha do Estado ficou 8 dias assim — reabrir esconderia). Nunca apaga linha (runbook do SLO).
+
+    python -m compliance_agent.fluxo.triagem_quarentena            # simula: o que faria e por quê
+    python -m compliance_agent.fluxo.triagem_quarentena --aplicar
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from collections import Counter
+
+MAX_REABERTURAS = 2
+ESPERA_S = 3600
+_RX_TRAVA = re.compile(r"trava \S+ ocupada \(a rotina já roda fora deste job\)")
+_RX_TRANSITORIO = re.compile(
+    r"rc=(?:124|-15|-9)\b|tempo estourado|timed out after|Connection timed out|not responding|Connection reset"
+    r"|E_ILLEGAL_STATE_CHANGE|Internal Server Error|\b50[234]\b|chrome-error://")
+_RX_NUNCA = re.compile(r"\[fora_de_alcance\]|não é a versão|sha256 diferente|não está no config/fluxo\.yaml"
+                       r"|fonte de conferidos inexistente")
+
+
+def classificar(tipo: str, chave: str, erro: str, reaberturas: int, feito_depois: bool) -> str | None:
+    """A regra que vale para o job, ou None (fica para gente). Puro."""
+    erro = erro or ""
+    if _RX_NUNCA.search(erro):
+        return None
+    if (":agenda:" in chave or ":religar:" in chave) and feito_depois:      # religar = disparo único (O9.0)
+        return "R1_superado"
+    if _RX_TRAVA.search(erro):
+        return "R2_trava_ocupada"
+    if _RX_TRANSITORIO.search(erro) and reaberturas < MAX_REABERTURAS and ":agenda:" not in chave:
+        return "R3_transitorio"            # rotina de agenda transitória espera o próximo horário (R1 a encerra)
+    return None
+
+
+_SQL_CANDIDATOS = """
+SELECT j.id, j.tipo, j.chave, coalesce(j.erro_resumo, ''), coalesce((j.payload->'triagem'->>'n')::int, 0),
+       EXISTS (SELECT 1 FROM jobs f WHERE f.tipo = j.tipo AND f.estado = 'feito' AND f.concluido_em > j.concluido_em)
+FROM jobs j WHERE j.estado = 'quarentena' AND j.concluido_em < now() - make_interval(secs => %s)"""
+
+
+def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:
+    regras: dict[int, tuple[str, str, str]] = {}
+    for jid, tipo, chave, erro, n, depois in con.execute(_SQL_CANDIDATOS, (espera_s,)).fetchall():
+        r = classificar(tipo, chave, erro, n, depois)
+        if r:
+            regras[jid] = (r, tipo, chave)
+    por = Counter(r for r, _, _ in regras.values())
+    if aplicar and regras:
+        with con.transaction():
+            for jid, (r, _, _) in regras.items():
+                nota = json.dumps({"regra": r})
+                if r == "R3_transitorio":
+                    con.execute(
+                        "UPDATE jobs SET estado = 'fila', tentativas = 0, dono = NULL, prazo = NULL, concluido_em = NULL, "
+                        "disponivel_em = now(), erro_tipo = 'reaberto', "
+                        "payload = jsonb_set(payload, '{triagem}', jsonb_build_object('n', "
+                        "coalesce((payload->'triagem'->>'n')::int, 0) + 1, 'ultima', %s::jsonb, 'em', now()::text)), "
+                        "erro_resumo = 'triagem_quarentena R3 (transitório): ' || left(coalesce(erro_resumo, ''), 300) "
+                        "WHERE id = %s AND estado = 'quarentena'", (nota, jid))
+                else:
+                    con.execute(
+                        "UPDATE jobs SET estado = 'cancelado', erro_resumo = 'triagem_quarentena ' || %s || ': ' || "
+                        "left(coalesce(erro_resumo, ''), 300) WHERE id = %s AND estado = 'quarentena'", (r, jid))
+    return {"aplicado": aplicar, "total": len(regras), "por_regra": dict(por),
+            "amostra": [{"regra": r, "tipo": t, "chave": c[:90]} for r, t, c in list(regras.values())[:10]]}
+
+
+def remediar(_mundo=None, aplicar: bool = True) -> dict:
+    """Assinatura de `remedios.REMEDIOS`: devolve {acao, motivo}. `curado` quando agiu, `nada` sem candidato."""
+    from compliance_agent.fluxo.fila import conectar
+    con = conectar()
+    try:
+        r = triar(con, aplicar=aplicar)
+    finally:
+        con.close()
+    return {"acao": "curado" if r["total"] else "nada",
+            "motivo": f"{r['total']} job(s) da quarentena triado(s) {r['por_regra']}" if r["total"]
+            else "nenhum job da quarentena casa com R1/R2/R3 (o resto é só por gente)"}
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m compliance_agent.fluxo.triagem_quarentena")
+    ap.add_argument("--aplicar", action="store_true")
+    a = ap.parse_args(argv)
+    from compliance_agent.fluxo.fila import conectar
+    con = conectar()
+    try:
+        print(json.dumps(triar(con, aplicar=a.aplicar), ensure_ascii=False, indent=1))
+    finally:
+        con.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

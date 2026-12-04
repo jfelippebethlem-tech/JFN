@@ -2954,6 +2954,20 @@ rotinas:
     - {cron: '*/2 * * * *'}
     origem: [vm1-cron-painel-vigia-sh]
     efeito: {descricao: 'a linha final do remédio diz nada, confirmar ou curado (escalar/falha saem com rc 1)', log_contem: 'remedio painel_travado: (nada|confirmar|curado) — '}
+  remediar_quarentena:
+    estagio: E18
+    descricao: 'remédio quarentena (4/12/2026): triagem automática da dead-letter — R1 superado (agenda/religar com execução posterior feita) e R2 trava ocupada ⇒ cancelado; R3 transitório (tempo, SIGTERM, rede, WSL, 5xx) ⇒ volta à fila, no máx. 2 vezes por chave e só após 1 h; o resto (fora_de_alcance, conteúdo, decisão do dono, defeito vivo) fica só por gente'
+    comando: ['{py}', -m, compliance_agent.fluxo.remedios, quarentena]
+    recursos: [cpu_leve]
+    nos: [vm1]
+    timeout_s: 300
+    trava: data/locks/remediar_quarentena.lock
+    volta: {nos: [], nota: 'sem volta: só lê/escreve a fila do PG; a VM-1 é a do planejador'}
+    nota: 'gabarito = triagem manual de 4/12 (1.255 jobs; backtest concordou com o veredito manual nas classes R1/R2 e deixou para gente os 14 que eram defeito ou decisão). Regras e controles positivo/negativo em compliance_agent/fluxo/triagem_quarentena.py; simular: python -m compliance_agent.fluxo.triagem_quarentena'
+    agenda:
+    - {cron: '50 * * * *'}
+    origem: [dono-04-12-quarentena-automatica]
+    efeito: {descricao: 'a linha final do remédio diz nada ou curado', log_contem: 'remedio quarentena: (nada|curado) — '}
   graphify_retencao:
     estagio: E17
     descricao: 'retenção do graphify-out: só os 3 snapshots datados mais novos'
