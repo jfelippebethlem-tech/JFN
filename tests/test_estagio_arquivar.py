@@ -147,3 +147,15 @@ def test_retomada_termina_registro_apagado_false_cujo_arquivo_sumiu(pg, tmp_path
     r, ok = _e7(nome, tmp_path, pdf, sha, nuvem, monkeypatch, ficha=3)
     assert ok and r.efeito["ja_arquivado"] and r.efeito["apagado"]
     assert con.execute("SELECT count(*), bool_and(apagado) FROM arquivamento").fetchone() == (1, True)
+
+
+def test_copia_basta_reobtivel_guardado_sob_a_politica_de_ontem(monkeypatch):
+    # 4/12/2026: o re-obtível passou do Drive ao HD2 e 102 arquivamentos com o Drive conferido reprovavam na conferência
+    from compliance_agent import armazenamento as AR
+    from compliance_agent.aplicacao.estagios import arquivar as E7
+    monkeypatch.setattr(AR, "POLITICA", {"reobtivel": (("hd2",),), "insubstituivel": (("gdrive",), ("b2", "r2"))})
+    assert E7.copia_basta("reobtivel", {"gdrive"}) is True           # guardado ontem no Drive: seguro
+    assert E7.copia_basta("reobtivel", {"hd2"}) is True
+    assert E7.copia_basta("reobtivel", set()) is False                # nenhuma cópia: não
+    assert E7.copia_basta("insubstituivel", {"gdrive"}) is False      # insubstituível: todas as vagas de hoje
+    assert E7.copia_basta("insubstituivel", {"gdrive", "r2"}) is True

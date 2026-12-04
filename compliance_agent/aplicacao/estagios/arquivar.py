@@ -102,7 +102,7 @@ class PortaUnica:
                                                      (chave,))}
         finally:
             con.close()
-        return u is not None and u["md5"] == md5 and AR.vagas_satisfeitas(u["natureza"], oks)
+        return u is not None and u["md5"] == md5 and copia_basta(u["natureza"], oks)
 
     def registrar_apagado(self, chave: str, arquivo: Path) -> None:
         from compliance_agent import armazenamento as AR
@@ -113,6 +113,15 @@ class PortaUnica:
             con.commit()
         finally:
             con.close()
+
+
+def copia_basta(natureza: str, oks: set[str]) -> bool:
+    """A conferência DEPOIS de arquivar: o re-obtível guardado está seguro com UMA cópia conferida em qualquer remoto.
+    4/12/2026: comparar com a política de HOJE reprovava o que foi guardado sob a de ontem — o re-obtível passou do Drive
+    ao HD2 e 102 `arquivar` (Drive conferido, md5 certo) ficaram em falhou_efeito com «copia_no_indice: false». O
+    insubstituível segue exigindo todas as vagas da política vigente. Puro (fora `AR.vagas_satisfeitas`)."""
+    from compliance_agent import armazenamento as AR
+    return AR.vagas_satisfeitas(natureza, oks) or (natureza == "reobtivel" and bool(oks))
 
 
 def obter_destino() -> Destino:
