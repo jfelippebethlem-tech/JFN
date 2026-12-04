@@ -182,3 +182,11 @@ def test_leitura_independente_por_pagina_nunca_a_mesma_familia(monkeypatch, tmp_
     r = C.leitura_independente(tmp_path / "x.pdf", [1, 2, 3], {1: "surya@a", 2: "tesseract@b", 3: "rapidocr@c"})
     assert pedidas == {"rapidocr": [2], "tesseract": [1, 3]}
     assert r == {"leitura:rapidocr@t": "rapid p2", "leitura:tesseract": "tess"}
+
+
+def test_caminho_do_legado_segue_do_e6_para_o_e7():
+    # 4/12/2026: sem o `rel` no evento do E6, o E7 do item legado ia à quarentena («sem aquisição no PG»)
+    from compliance_agent.aplicacao.estagios import confirmar_ocr as C
+    assert C.caminho_do_legado({"rel": "integra_x/001.pdf", "sha256": "a"}) == {"rel": "integra_x/001.pdf"}
+    assert C.caminho_do_legado({"arquivo": "data/x.pdf"}) == {"arquivo": "data/x.pdf"}
+    assert C.caminho_do_legado({"sha256": "a"}) == {}

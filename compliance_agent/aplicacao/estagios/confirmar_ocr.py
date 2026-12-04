@@ -332,7 +332,15 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     return Resultado(efeito=ef, eventos=[{"fonte": "confirmar_ocr", "tipo": ef["estado"],
                                           "chave": f"{processo}|{doc_id}",
                                           "detalhe": {"texto_sha": ef["texto_sha"], "a_conferir": ef["a_conferir"],
-                                                      "sha256": sha}}])   # o E7 (forma documento) nasce daqui
+                                                      "sha256": sha, **caminho_do_legado(payload)}}])
+    # ↑ o E7 (forma documento) nasce daqui
+
+
+def caminho_do_legado(payload: dict) -> dict:
+    """4/12/2026: o item da fila legada não tem aquisição no PG — o caminho do PDF (`rel`/`arquivo`) tem de seguir até o
+    E7, como o E5 já faz até o E6 (3/12); sem ele 37 `arquivar` foram à quarentena («versão binária … sem aquisição
+    no PG»). Puro."""
+    return {c: str(payload[c]) for c in ("rel", "arquivo") if payload.get(c)}
 
 
 def conferir(con, ef: dict) -> dict:
