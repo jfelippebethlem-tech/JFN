@@ -499,3 +499,9 @@ def test_item_legado_so_nativo_conclui_sem_ocr_e_vai_ao_e7(monkeypatch, tmp_path
     assert O.conferir(None, r.efeito)["ok"]
     misto = pdf_de(tmp_path / "m.pdf", ["nativa", "escaneada"])
     assert not O.conferir(None, {**r.efeito, "pdf": str(misto), "entrada_sha": T.sha256_arquivo(misto)})["ok"]
+
+
+def test_hd2_do_itcampo_e_raiz_da_fila_legada():
+    # 4/12/2026: os PDFs da fila legada que foram ao frio da VM-2 sem índice voltam ao it-campo pelo HD2 (F:)
+    from pathlib import Path
+    assert Path("/mnt/f/JFN-Frio/sei_pdfs") in O.raizes_legado()

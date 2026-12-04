@@ -648,10 +648,13 @@ def ocr_documento(pdf: Path, e4: dict, principal: Executor, segundo: Executor | 
 
 # ── onde está o PDF ────────────────────────────────────────────────────────────────────────────────────────────
 def raizes_legado() -> list[Path]:
-    """Onde o PDF da fila legada pode estar, na ordem: o cache da VM-1, o morno da VM-2, o disco e o HD do it-campo."""
+    """Onde o PDF da fila legada pode estar, na ordem: o cache da VM-1, o morno da VM-2, o disco e os HDs do it-campo.
+    4/12/2026: 2.769 PDFs da fila legada foram ao frio da VM-2 (2/12) sem índice e o job é só do it-campo — cópia
+    conferida por md5 no HD2 (F:, 4 TB) em `/mnt/f/JFN-Frio/sei_pdfs`, mesmo layout `integra_<tag>/NNN.pdf`."""
     extra = [Path(p) for p in (os.environ.get(ENV_RAIZES) or "").split(":") if p]
     return extra + [A.RAIZ / "data" / "sei_cache", Path.home() / "arquivo_frio" / "sei_cache",
                     Path.home() / "arquivo_frio" / "sei_pdfs", Path("/mnt/c/JFN-Arquivo/sei_pdfs"),
+                    Path("/mnt/f/JFN-Frio/sei_pdfs"),
                     Path("/mnt/d/JFN-Frio/sei/pdfs_escaneados"), Path("/mnt/d/JFN-Frio/sei/integras_cache")]
 
 
