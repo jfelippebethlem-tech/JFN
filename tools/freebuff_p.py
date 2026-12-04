@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import hashlib
 import os
 import random
 import re
@@ -239,6 +240,10 @@ def _folga_remota() -> int:
     return int(os.environ.get("JFN_FREEBUFF_FILA_MAX", "2400")) + int(os.environ.get("JFN_FREEBUFF_INTERVALO_MAX", "0") or 0) + 1200
 
 
+COPIA_REMOTA = "~/freebuff-teste/freebuff_p.py"   # nós Linux sem o repo: a cópia deste arquivo que o ssh roda
+RC_COPIA_VELHA = 9
+
+
 def perguntar_remoto(no: str, prompt: str, rotulo: str = "", timeout: int = 600, rodar=subprocess.run,
                      conta: str = "") -> tuple[int, str]:
     """O mesmo `perguntar`, rodando em `no`. Credenciais tiradas já aqui, antes de sair da VM-1.
@@ -247,15 +252,29 @@ def perguntar_remoto(no: str, prompt: str, rotulo: str = "", timeout: int = 600,
     ssh → PowerShell → WSL perde acento."""
     import tempfile
     if no != "it-campo":
-        try:
-            amb = " ".join(f"{k}={int(os.environ[k])}" for k in ("JFN_FREEBUFF_INTERVALO", "JFN_FREEBUFF_INTERVALO_MAX", "JFN_FREEBUFF_TETO_DIA", "JFN_FREEBUFF_FILA_MAX")
-                           if os.environ.get(k, "").isdigit())        # o ambiente não atravessa o ssh
-            r = rodar(["ssh", "-o", "BatchMode=yes", no, f"{amb} python3 ~/freebuff-teste/freebuff_p.py --ja-limpo "
-                       f"--rotulo '{re.sub(r'[^\w./-]', '_', rotulo)[:80]}' --timeout {timeout}"
-                       + (f" --conta {re.sub(r'[^\w-]', '_', conta)[:20]}" if conta else "")],
-                      input=sem_credenciais(prompt), capture_output=True, text=True, errors="replace", timeout=timeout + _folga_remota())
-        except subprocess.TimeoutExpired:
-            return 2, f"{no} não respondeu no prazo"
+        amb = " ".join(f"{k}={int(os.environ[k])}" for k in ("JFN_FREEBUFF_INTERVALO", "JFN_FREEBUFF_INTERVALO_MAX", "JFN_FREEBUFF_TETO_DIA", "JFN_FREEBUFF_FILA_MAX")
+                       if os.environ.get(k, "").isdigit())        # o ambiente não atravessa o ssh
+        md5 = hashlib.md5(Path(__file__).read_bytes()).hexdigest()
+        cmd = (f'[ "$(md5sum < {COPIA_REMOTA} 2>/dev/null | cut -c1-32)" = {md5} ] || exit {RC_COPIA_VELHA}; '
+               f"{amb} python3 {COPIA_REMOTA} --ja-limpo "
+               f"--rotulo '{re.sub(r'[^\w./-]', '_', rotulo)[:80]}' --timeout {timeout}"
+               + (f" --conta {re.sub(r'[^\w-]', '_', conta)[:20]}" if conta else ""))
+        for _ in range(2):
+            try:
+                r = rodar(["ssh", "-o", "BatchMode=yes", no, cmd], input=sem_credenciais(prompt), capture_output=True,
+                          text=True, errors="replace", timeout=timeout + _folga_remota())
+            except subprocess.TimeoutExpired:
+                return 2, f"{no} não respondeu no prazo"
+            if r.returncode != RC_COPIA_VELHA:
+                break
+            # 4/12/2026: a cópia do nó é ESTE arquivo — divergiu (deploy esquecido, VM-3 sem o repo), vai a versão daqui
+            tmp = f"{COPIA_REMOTA}.novo"
+            if rodar(["scp", "-q", "-o", "BatchMode=yes", __file__, f"{no}:{tmp.replace('~/', '')}"], timeout=120).returncode \
+                    or rodar(["ssh", "-o", "BatchMode=yes", no, f"mkdir -p ~/freebuff-teste && mv {tmp} {COPIA_REMOTA}"],
+                             capture_output=True, text=True, timeout=60).returncode:
+                return 2, f"{no}: cópia do freebuff_p.py velha e não deu para atualizar"
+        else:
+            return 2, f"{no}: cópia do freebuff_p.py segue diferente depois de atualizada"
         return (r.returncode if r.returncode in (0, 2, 3, 4) else 2), (r.stdout if r.returncode == 0 else r.stderr)
     tag = f"{os.getpid()}_{int(time.time())}"
     rot = re.sub(r"[^\w./-]", "_", rotulo)[:80]
@@ -859,9 +878,17 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(relatorio(), ensure_ascii=False, indent=1))
         return 0
     if a.sombra:
+        # 4/12/2026: o log só tinha «[]» — sem hora, nó nem motivo, 22 rodadas mortas da VM-2/VM-3 passaram caladas
+        linha = {"em": time.strftime("%Y-%m-%d %H:%M:%S"),
+                 "no": f"{os.environ.get('JFN_FREEBUFF_NO', 'local')}/{os.environ.get('JFN_FREEBUFF_CONTA', '')}".rstrip("/")}
         if a.ate and date.today().isoformat() > a.ate:
+            print(json.dumps({**linha, "feitos": [], "motivo": f"--ate {a.ate} vencido: rodada não sai"}, ensure_ascii=False))
             return 0
-        print(json.dumps(sombra(a.sombra), ensure_ascii=False))
+        feitos = sombra(a.sombra)
+        if not feitos:
+            from compliance_agent.llm import claude_motor
+            linha["motivo"] = getattr(claude_motor, "ultimo_motivo", "") or "nada pendente"
+        print(json.dumps({**linha, "feitos": feitos}, ensure_ascii=False))
         return 0
     rc, texto = perguntar(sys.stdin.read(), a.rotulo, a.timeout, a.ja_limpo, a.conta)
     (sys.stdout if rc == 0 else sys.stderr).write(texto)

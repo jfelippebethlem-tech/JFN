@@ -105,7 +105,7 @@ def test_remoto_linux_pelo_stdin_ja_limpo(monkeypatch):
         return R()
     monkeypatch.setenv("JFN_FREEBUFF_TETO_DIA", "150")
     assert F.perguntar_remoto("vm3", "CPF 123.456.789-00 senha=segredo123", "t", 30, rodar=rodar) == (0, "ok")
-    assert visto["cmd"][-1].startswith("JFN_FREEBUFF_TETO_DIA=150 python3")
+    assert "JFN_FREEBUFF_TETO_DIA=150 python3" in visto["cmd"][-1]
     assert "--ja-limpo" in visto["cmd"][-1] and "segredo123" not in visto["input"]
 
 
@@ -583,3 +583,45 @@ def test_nenhum_teste_herda_a_conta_real_do_freebuff():
     for k in ("JFN_FREEBUFF_JUIZ", "JFN_FREEBUFF_POOL", "JFN_FREEBUFF_CONTA", "JFN_FREEBUFF_NO"):
         assert k not in os.environ
     assert not F.juiz_ligado("leitura_integral") and F._membros_pool() == []
+
+
+def test_remoto_com_copia_velha_envia_este_arquivo_e_repete(monkeypatch):
+    """4/12/2026: a cópia da VM-2 divergia e o conserto do aviso foi copiado à mão — a cópia do nó segue este arquivo."""
+    passos = []
+
+    class R:
+        def __init__(self, rc, out=""):
+            self.returncode, self.stdout, self.stderr = rc, out, ""
+
+    def rodar(cmd, **kw):
+        passos.append(cmd[0] if cmd[0] == "scp" else ("mv" if " mv " in cmd[-1] else "chamada"))
+        if passos[-1] == "chamada":
+            return R(F.RC_COPIA_VELHA) if passos.count("chamada") == 1 else R(0, "ok")
+        if cmd[0] == "scp":
+            assert cmd[-2] == F.__file__ and cmd[-1] == "vm3:freebuff-teste/freebuff_p.py.novo"
+        return R(0)
+    assert F.perguntar_remoto("vm3", "p", "t", 30, rodar=rodar) == (0, "ok")
+    assert passos == ["chamada", "scp", "mv", "chamada"]
+
+
+def test_remoto_que_nao_atualiza_a_copia_nao_finge_resposta():
+    class R:
+        def __init__(self, rc):
+            self.returncode, self.stdout, self.stderr = rc, "", ""
+    rc, txt = F.perguntar_remoto("vm3", "p", "t", 30,
+                                 rodar=lambda cmd, **kw: R(F.RC_COPIA_VELHA if cmd[0] == "ssh" else 1))
+    assert rc == 2 and "não deu para atualizar" in txt
+
+
+def test_log_da_sombra_tem_hora_no_e_motivo(monkeypatch, capsys):
+    """4/12/2026: o log só tinha «[]» — 22 rodadas mortas passaram caladas."""
+    from compliance_agent.llm import claude_motor
+    monkeypatch.setattr(F, "sombra", lambda n: [])
+    monkeypatch.setattr(claude_motor, "ultimo_motivo", "freebuff parado (rc 4): desligado")
+    monkeypatch.setenv("JFN_FREEBUFF_NO", "vm2")
+    monkeypatch.setenv("JFN_FREEBUFF_CONTA", "1")
+    assert F.main(["--sombra", "3"]) == 0
+    linha = json.loads(capsys.readouterr().out)
+    assert linha["no"] == "vm2/1" and linha["feitos"] == [] and "rc 4" in linha["motivo"] and linha["em"]
+    assert F.main(["--sombra", "3", "--ate", "2000-01-01"]) == 0
+    assert "vencido" in json.loads(capsys.readouterr().out)["motivo"]
