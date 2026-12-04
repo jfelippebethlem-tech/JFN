@@ -58,19 +58,20 @@ def _ordena_docs_por_cpf(documentos: list) -> list:
     return sorted(documentos or [], key=lambda d: 0 if any(
         t in (d.get("texto") or "").lower() for t in _DOC_CPF_RICO) else 1)
 
-# ── Login interno autenticado (usuário ITKAVA) ────────────────────────────────
+# ── Login interno autenticado (usuário do .env) ───────────────────────────────
 # O app autenticado do SEI (SIP) não passa pela pesquisa pública (WAF/CAPTCHA).
-# IMPORTANTE: o usuário é MINÚSCULO ("itkava") — faz diferença no login do SIP.
-SEI_USER = os.environ.get("SEI_USER", "itkava")
+# IMPORTANTE: o usuário vai MINÚSCULO — faz diferença no login do SIP. 4/12/2026: sem padrão no código (o itkava saiu;
+# o login é o do .env) — sem SEI_USER/SEI_PASS o login não é tentado (`_tem_credenciais_sei`).
+SEI_USER = os.environ.get("SEI_USER", "")
 SEI_PASS = os.environ.get("SEI_PASS", "")
-SEI_ORGAO = os.environ.get("SEI_ORGAO", "ERJ")       # órgão do SEI-RJ (Estado do Rio de Janeiro)
+SEI_ORGAO = os.environ.get("SEI_ORGAO", "ITERJ")     # órgão do login (dono 4/12/2026: ITERJ, como o leitor canônico tools/sei_reader.py)
 SEI_LOGIN_URL = os.environ.get(
     "SEI_LOGIN_URL",
     "https://sei.rj.gov.br/sip/login.php?sigla_orgao_sistema=ERJ&sigla_sistema=SEI&infra_url=L3NlaS8=")
 
 
 def _tem_credenciais_sei() -> bool:
-    return bool(SEI_PASS)
+    return bool(SEI_USER and SEI_PASS)
 
 
 _JS_PREENCHE_LOGIN = r"""
@@ -101,7 +102,7 @@ _JS_CLICA_LOGIN = r"""
 
 async def login_sei_interno(page) -> dict:
     """Loga no SEI interno (SIP) com o usuário ITKAVA (minúsculo). Contorna a pesquisa pública (WAF/CAPTCHA).
-    Configuração via .env: SEI_USER (default 'itkava'), SEI_PASS, SEI_ORGAO, SEI_LOGIN_URL. Retorna {ok}/{erro}."""
+    Configuração via .env: SEI_USER, SEI_PASS (sem padrão), SEI_ORGAO, SEI_LOGIN_URL. Retorna {ok}/{erro}."""
     if not _tem_credenciais_sei():
         return {"erro": "SEI_PASS não configurado no .env — login interno indisponível"}
     try:

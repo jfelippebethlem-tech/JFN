@@ -34,7 +34,8 @@ logger = logging.getLogger(__name__)
 
 URL = os.environ.get("SEI_LOGIN_URL") or \
     "https://sei.rj.gov.br/sip/login.php?sigla_orgao_sistema=ERJ&sigla_sistema=SEI&infra_url=L3NlaS8="
-U, P, ORG = os.environ.get("SEI_USER", "itkava"), os.environ.get("SEI_PASS", ""), os.environ.get("SEI_ORGAO", "iterj")
+# 4/12/2026: usuário sem padrão no código — o itkava saiu; o login é o do .env (SEI_USER/SEI_PASS)
+U, P, ORG = os.environ.get("SEI_USER", ""), os.environ.get("SEI_PASS", ""), os.environ.get("SEI_ORGAO", "iterj")
 # TTL do cache de leitura (antes hardcoded 86400 em 3 pontos): processo em ebulição (sessão
 # marcada amanhã) pode pedir SEI_CACHE_TTL menor sem tocar código.
 CACHE_TTL = int(os.environ.get("SEI_CACHE_TTL", "86400"))
