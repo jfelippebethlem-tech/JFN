@@ -403,8 +403,14 @@ def saude(con, nos_esperados: tuple[str, ...] = (), grafo: Mapping[str, list] | 
     desc = con.execute("SELECT count(*) FROM eventos WHERE detalhe ? 'descartado' AND processado_em > now() - "
                        "interval '24 hours'").fetchone()[0]
     if desc:
+        # 4/12/2026: QUAIS chaves presas descartam — a contagem sozinha escondeu `siafe_status_releitura` 5 dias
+        presas = con.execute(
+            "SELECT x, count(*) FROM eventos, jsonb_array_elements_text(detalhe->'descartado') x "
+            "WHERE detalhe ? 'descartado' AND processado_em > now() - interval '24 hours' "
+            "AND x ~ ' em (quarentena|cancelado) ' GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 3").fetchall()
+        quais = "; ".join(f"{x.split(' (')[0]} ×{n}" for x, n in presas)
         motivos.append(("DEGRADADO", f"{desc} evento(s) descartado(s) nas últimas 24 h (dependente em "
-                                     "quarentena/cancelado, ou evento malformado)"))
+                                     "quarentena/cancelado, ou evento malformado)" + (f" — {quais}" if quais else "")))
     estado = max((m[0] for m in motivos), key=_ORDEM.index, default="SAUDAVEL")
     return {"estado": estado, "motivos": [f"{e}: {t}" for e, t in motivos], "jobs": contagem,
             "nos_vivos": sorted(vivos), "ritmo_segura": segurados}

@@ -174,6 +174,9 @@ def test_evento_descartado_fica_registrado_e_a_saude_ve(con, real):
     assert "capturar:p9 em quarentena" in desc[0][0] and "sha256" in desc[1][0]
     s = P.saude(con, grafo=gp, terminais=term)
     assert any("2 evento(s) descartado(s)" in m for m in s["motivos"])
+    # 4/12/2026: a saúde diz QUAIS chaves presas descartam eventos — `siafe_status_releitura` ficou 5 dias calada
+    # na quarentena descartando o evento `siafe_ob` e só a contagem agregada aparecia
+    assert any("capturar:p9 em quarentena ×1" in m for m in s["motivos"])
 
 
 @precisa_pg

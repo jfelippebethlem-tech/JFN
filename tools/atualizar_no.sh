@@ -34,7 +34,7 @@ if [ "$NO" = "itcampo" ]; then cc_antes="windows"; cc_depois="windows"; else
 cc_antes=$(como_usuario "claude --version 2>/dev/null" | awk '{print $1}')
 rodar "como_usuario 'claude update >/dev/null 2>&1'" || erros+=("claude update")
 rodar "como_usuario 'claude plugin marketplace update >/dev/null 2>&1'" || true
-for p in $(como_usuario "claude plugin list 2>/dev/null" | grep -oE '[A-Za-z0-9._-]+@[A-Za-z0-9._-]+' | grep -v '@synced$' | sort -u); do
+for p in $(como_usuario "claude plugin list 2>/dev/null" | grep -oE '[A-Za-z0-9._-]+@[A-Za-z0-9._-]+' | grep -vE '@(synced|builtin)$' | sort -u); do   # 4/12: @builtin vem com o Claude Code e não se atualiza («not found») — falso erro pôs os 3 nós na quarentena em 29/11
   rodar "como_usuario 'claude plugin update $p >/dev/null 2>&1'" || erros+=("plugin $p")
 done
 cc_depois=$(como_usuario "claude --version 2>/dev/null" | awk '{print $1}')
