@@ -190,7 +190,7 @@ estagios:
     timeout_s: 3600
     prioridade: 40                # 26/11: regra única — o de baixo vem antes do de cima que disputa o mesmo recurso (catraca test_estagio_de_baixo_vem_antes…)
     efeito: laudo v2 por eixo com release_ia, cobertura e abstenção gravados
-    concorrencia: [assinatura_claude, llm_batch]
+    concorrencia: [assinatura_claude]        # 4/12: llm_batch (máx 2, lotes da API) saiu — o E11 julga pela ASSINATURA; segurava a perícia em 2 simultâneas
     depende: [E8, E10]
     ritmo: pericia_integral               # a tarefa do handler (TAREFA): a reserva segura o job com a porta fechada
     espera_montante: true          # espera o E8/E10 (E12: E10/E11) rodando ou pronto: um juízo por processo
