@@ -616,7 +616,11 @@ def juiz_ligado(tarefa: str) -> bool:
     """O freebuff julga esta tarefa no lugar do Opus? Chave: JFN_FREEBUFF_JUIZ=1 (só no nó com conta do freebuff)."""
     if os.environ.get("JFN_FREEBUFF_JUIZ", "").strip() != "1":
         return False
-    return tarefa not in TAREFAS_SO_OPUS if sem_assinatura() else tarefa in TAREFAS_JUIZ_FREEBUFF
+    if sem_assinatura():
+        return tarefa not in TAREFAS_SO_OPUS
+    # dono 4/12/2026: «coloca os opus e assinaturas pra rodarem» — o freebuff só julga NO LUGAR do Opus quando o Opus
+    # está barrado (JFN_OPUS_FORA_PERICIA=1); com o Opus liberado ele sai da produção e fica na sombra (calibração)
+    return tarefa in TAREFAS_JUIZ_FREEBUFF and bool(opus_fora(tarefa, "opus"))
 
 
 def julgar(tarefa: str, prompt: str, *, sistema: str = "", schema=None, timeout: float = 900) -> tuple[str, str] | None:

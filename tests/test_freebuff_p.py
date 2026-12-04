@@ -552,3 +552,15 @@ def test_canario_da_assinatura_nao_barra_o_e8_no_freebuff(monkeypatch):
     assert r is not None and r.motor == F.MODELO_JUIZ and pedidos == ["leitura_integral"]
     monkeypatch.setenv("JFN_FREEBUFF_JUIZ", "0")
     assert not G._vai_ao_freebuff("leitura_integral", None)
+
+
+def test_opus_liberado_volta_a_julgar_e_o_freebuff_sai_da_producao(monkeypatch):
+    """Dono 4/12/2026: «coloca os opus e assinaturas pra rodarem. enquanto isso vamos calibrando os 3 freebuffs». Sem
+    JFN_OPUS_FORA_PERICIA (e sem JFN_SEM_ASSINATURA), o freebuff NÃO julga no lugar do Opus — nem o E11 nem o E12 —
+    mesmo com JFN_FREEBUFF_JUIZ=1 no nó: a produção vai ao Opus e o freebuff fica para a sombra (calibração)."""
+    monkeypatch.delenv("JFN_SEM_ASSINATURA", raising=False)
+    monkeypatch.delenv("JFN_OPUS_FORA_PERICIA", raising=False)
+    monkeypatch.setenv("JFN_FREEBUFF_JUIZ", "1")
+    assert not F.juiz_ligado("conferencia_e12") and not F.juiz_ligado("pericia_integral")
+    monkeypatch.setenv("JFN_OPUS_FORA_PERICIA", "1")                         # Opus barrado: o freebuff julga
+    assert F.juiz_ligado("conferencia_e12") and F.juiz_ligado("pericia_integral")
