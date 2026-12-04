@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 import urllib.error
 import urllib.request
@@ -134,13 +135,26 @@ def liberacao_local() -> dict | None:
 
 
 TETO_DONO_ARQ = "claude_assinatura_teto_dono.json"
+ENV_FAIXA = "JFN_ASSINATURA_FAIXA_PCT"   # interruptor `faixa_assinatura_pct` (fluxo/interruptores.py, dono 4/12)
+
+
+def faixa_do_interruptor() -> dict | None:
+    """A faixa que o supervisor do fluxo tirou do interruptor (dono 4/12/2026: «crie interruptores pros nossos
+    setups»): vence a do arquivo e a que veio com a medição — mudar no PG vale em todos os nós sem esperar medir."""
+    v = os.environ.get(ENV_FAIXA, "").strip()
+    try:
+        return {"teto_pct": float(v), "por": "interruptor faixa_assinatura_pct"} if v else None
+    except ValueError:
+        return None
 
 
 def teto_dono_local() -> dict | None:
     """Faixa do dono para o motor do JFN, sem prazo (4/12/2026: «não é pra baixar o teto da assinatura e sim ir fazendo
     até 85%»): {"teto_pct": 85, "por": "...", "motivo": "..."} em data/. Teto E linha passam a ser esse número: a linha
     de ritmo não segura antes e o motor para nele. Vale até o dono mudar.
-    Viaja com a medição para o PG (fluxo/ritmo.publicar), como a liberação."""
+    Viaja com a medição para o PG (fluxo/ritmo.publicar), como a liberação. O interruptor do fluxo vence o arquivo."""
+    if (f := faixa_do_interruptor()) is not None:
+        return f
     d = arq.ler_json(arq.dados() / TETO_DONO_ARQ)
     return d if isinstance(d, dict) and d.get("teto_pct") is not None else None
 
@@ -180,7 +194,7 @@ def classificar(m: dict | None, agora: float | None = None) -> dict:
     lib = _liberacao_valida(m.get("liberacao") or liberacao_local(), agora)
     if lib is not None:                                   # dono liberou a semana até `lib` %: teto e linha sobem
         teto, ln = max(teto, lib), max(ln, lib)
-    dono = _teto_dono_valido(m.get("teto_dono") or teto_dono_local())
+    dono = _teto_dono_valido(faixa_do_interruptor() or m.get("teto_dono") or teto_dono_local())
     if dono is not None:                                  # faixa do dono (sem prazo): usa até ela, e só até ela
         teto = ln = min(dono, 100.0)
     out = dict(base, medido=True, semana_pct=pct, linha_pct=ln, semana_volta=m.get("semana_volta"),

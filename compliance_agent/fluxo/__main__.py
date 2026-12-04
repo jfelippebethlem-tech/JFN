@@ -6,6 +6,7 @@
     python -m compliance_agent.fluxo eco <chave>        # enfileira um job E0 de teste (prova ponta a ponta)
     python -m compliance_agent.fluxo agenda sincronizar  # fluxo.agenda ← config/fluxo.yaml (linha nova: ativo=false)
     python -m compliance_agent.fluxo ritmo medir|status  # assinatura: mede e publica em fluxo.metricas / o que o motor lê
+    python -m compliance_agent.fluxo interruptor status|definir <chave> <valor> [--no X] [--motivo ...]|limpar <chave> [--no X]
 O schema: `python -m compliance_agent.fluxo.schema verificar|aplicar`.
 """
 from __future__ import annotations
@@ -57,6 +58,19 @@ def main(argv: list[str] | None = None) -> int:
     rt = sub.add_parser("ritmo", help="ritmo da assinatura no PG (fluxo/ritmo.py)")
     rt.add_argument("acao", choices=("medir", "status"))
     rt.add_argument("--no", default="vm1")
+    # dono 4/12/2026: «crie interruptores pros nossos setups» (fluxo/interruptores.py; o supervisor relê a cada 60 s)
+    it = sub.add_parser("interruptor", help="interruptores dos setups no PG (fluxo/interruptores.py)")
+    it_sub = it.add_subparsers(dest="acao", required=True)
+    it_sub.add_parser("status", help="o que está definido, o efetivo por nó e o que cada supervisor aplicou")
+    itd = it_sub.add_parser("definir")
+    itd.add_argument("chave")
+    itd.add_argument("valor")
+    itd.add_argument("--no", default=None, help="só neste nó (sem: todos os nós)")
+    itd.add_argument("--motivo", default=None)
+    itd.add_argument("--por", default=None, help="quem definiu (padrão: usuário@máquina)")
+    itl = it_sub.add_parser("limpar")
+    itl.add_argument("chave")
+    itl.add_argument("--no", default=None)
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     if a.cmd == "supervisor":
@@ -90,6 +104,23 @@ def main(argv: list[str] | None = None) -> int:
                 m, idade = ritmo.ler(con)
                 r = {"medicao": m, "idade_s": idade,
                      "motivo_por_tarefa": {t: ritmo.motivo(con, t) for t in ("triagem", "conferencia_opus", "canario")}}
+        elif a.cmd == "interruptor":
+            from compliance_agent.fluxo import grafo, interruptores
+            try:
+                if a.acao == "definir":
+                    import getpass
+                    import socket
+                    por = a.por or f"{getpass.getuser()}@{socket.gethostname()}"
+                    r = {"definido": a.chave, "no": a.no or "todos",
+                         "valor": interruptores.definir(con, a.chave, a.valor, no=a.no, por=por, motivo=a.motivo),
+                         "vale_em": f"até {interruptores.RELER_S:.0f} s (próxima releitura do supervisor)"}
+                elif a.acao == "limpar":
+                    r = {"limpo": a.chave, "no": a.no or "todos", "linhas": interruptores.limpar(con, a.chave, no=a.no)}
+                else:
+                    r = interruptores.status(con, tuple(grafo.carregar().nos))
+            except ValueError as exc:
+                print(json.dumps({"erro": str(exc)}, ensure_ascii=False), file=sys.stderr)
+                return 2
         else:
             r = {"id": fila.enfileirar(con, "eco", f"eco:{a.chave}", {"origem": "cli"})}
     finally:

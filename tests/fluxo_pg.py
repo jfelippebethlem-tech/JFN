@@ -36,7 +36,7 @@ def con(esquema_tmp):
     """Conexão no esquema temporário, com as tabelas esvaziadas antes de cada teste (só no temporário)."""
     from compliance_agent.fluxo import fila
     c = fila.conectar(DSN, esquema_tmp)
-    c.execute("TRUNCATE jobs, eventos, agenda, nos, metricas, liberacao, eventos_arquivo RESTART IDENTITY")
+    c.execute("TRUNCATE jobs, eventos, agenda, nos, metricas, liberacao, eventos_arquivo, interruptores RESTART IDENTITY")
     yield c
     c.close()
 

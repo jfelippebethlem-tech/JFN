@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Callable, Mapping
 
 from compliance_agent.evidencias import ENV_DSN, dsn_vigente
-from compliance_agent.fluxo import fila, fonte_coleta, governador, planejador, schema
+from compliance_agent.fluxo import fila, fonte_coleta, governador, interruptores, planejador, schema
 from compliance_agent.fluxo import grafo as grafo_mod
 from compliance_agent.fluxo.fila import Job, Resultado
 
@@ -196,6 +196,9 @@ class Supervisor:
         self.esquema = schema.validar_esquema(self.esquema or fila.esquema_vigente())
         slots_dados = self.slots is not None
         self.slots = dict(self.slots if slots_dados else governador.SLOTS_INICIAIS.get(self.no, {}))
+        self._env_boot = interruptores.capturar_ambiente()   # drop-in/.env do nó: o degrau «ambiente» dos interruptores
+        self._interruptores_lidos_em = 0.0
+        self._interruptores_publicados: dict | None = None
         self._hash_grafo = None                      # só o grafo REAL (lido do yaml) se recarrega a quente
         self._teto_vivo: dict[str, int] = {}         # teto adaptativo vigente (fluxo.teto_adaptativo), relido a cada 60 s
         self._teto_lido_em = 0.0
@@ -217,9 +220,6 @@ class Supervisor:
         self.dividas = dict(self.dividas or {})
         self.nos_esperados = tuple(self.nos_esperados or ())
         self.ritmos = set(self.ritmos or ())
-        # vagas do `claude` neste nó: o env vale para os filhos (claude_motor.vagas_claude lê o mesmo número)
-        self.vagas_claude = max(1, int(os.environ.get("JFN_CLAUDE_VAGAS") or VAGAS_CLAUDE.get(self.no, 1)))
-        os.environ["JFN_CLAUDE_VAGAS"] = str(self.vagas_claude)
         if self.isolamento == "auto":
             self.isolamento = "systemd" if systemd_disponivel() else "subprocesso"
         self.restritos = dict(self.restritos or {})
@@ -229,6 +229,7 @@ class Supervisor:
         v = schema.verificar(self.con, self.esquema)
         if not v["ok"]:
             raise RuntimeError(f"schema {self.esquema} incompleto: {v['faltando']}")
+        self.aplicar_interruptores()
         self._con_lider = None
         self._lider = False
         self._ultimo_plano = 0.0
@@ -432,6 +433,32 @@ class Supervisor:
              json.dumps({**m.como_dict(), "estado": d.estado, "motivos": d.motivos, "livres": d.livres}),
              self.versao))
 
+    def aplicar_interruptores(self) -> dict | None:
+        """Dono 4/12/2026 («crie interruptores pros nossos setups»): relê `interruptores` no PG a cada
+        `interruptores.RELER_S` e põe o valor efetivo no ambiente deste processo — os filhos herdam (_env_filho).
+        PG ilegível ⇒ vale o ambiente do boot (drop-in) e a origem diz que não leu. Publica em `metricas` o que aplicou
+        quando muda (o `interruptor status` mostra por nó)."""
+        if time.monotonic() - self._interruptores_lidos_em < interruptores.RELER_S:
+            return None
+        import psycopg
+        self._interruptores_lidos_em = time.monotonic()
+        efetivos = interruptores.aplicar(self.no, self._env_boot, con=self.con)
+        # vagas do `claude` neste nó: o env vale para os filhos (claude_motor.vagas_claude lê o mesmo número)
+        try:
+            self.vagas_claude = max(1, int(os.environ.get("JFN_CLAUDE_VAGAS") or VAGAS_CLAUDE.get(self.no, 1)))
+        except ValueError:
+            self.vagas_claude = VAGAS_CLAUDE.get(self.no, 1)
+        os.environ["JFN_CLAUDE_VAGAS"] = str(self.vagas_claude)
+        efetivos["vagas_claude"]["valor"] = str(self.vagas_claude)
+        if efetivos != self._interruptores_publicados:
+            log.info("interruptores aplicados em %s: %s", self.no, efetivos)
+            try:
+                interruptores.publicar(self.con, self.no, efetivos)
+                self._interruptores_publicados = efetivos
+            except psycopg.Error as exc:             # publicar é registro; não derruba o laço
+                log.warning("interruptores: não publiquei o que apliquei (%s)", type(exc).__name__)
+        return efetivos
+
     def _motivo_ritmo(self, tarefa: str) -> str | None:
         """O ritmo publicado no PG (vale em qualquer nó; ausente/velho = porta fechada) E o guarda local da
         contingência (limite da conta, teto diário do motor — arquivos da VM-1). Qualquer um fechando, fecha."""
@@ -492,6 +519,7 @@ class Supervisor:
 
     def uma_volta(self) -> dict:
         r: dict = {"no": self.no}
+        self.aplicar_interruptores()
         if time.monotonic() - self._ultimo_plano >= PLANEJAR_A_CADA_S:
             rec = self.recarregar_grafo_se_mudou()
             if rec:

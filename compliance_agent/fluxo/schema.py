@@ -37,6 +37,7 @@ TABELAS = {
     "migracoes": ("versao", "aplicada_em"),
     "liberacao": ("estagio", "liberado_em", "por", "nota"),                       # fluxo_002 (O9.0)
     "eventos_arquivo": ("id", "fonte", "tipo", "quando", "processado_em"),         # fluxo_002 (histórico)
+    "interruptores": ("chave", "no", "valor", "por", "motivo", "em"),              # fluxo_003 (dono 4/12)
 }
 
 

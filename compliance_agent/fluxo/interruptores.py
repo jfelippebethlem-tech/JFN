@@ -1,0 +1,282 @@
+# -*- coding: utf-8 -*-
+"""Interruptores dos setups no PostgreSQL do fluxo (dono 4/12/2026: «crie interruptores pros nossos setups» / «assim
+não precisa ficar colocando e tirando coisa dos nós. muito mais simples embutir seletores»).
+
+Antes, cada setup era uma variável de ambiente posta à mão em cada nó (drop-in do jfn-fluxo@vm1/vm2, visao.env no
+it-campo). Agora a tabela `interruptores` (deploy/vm2/postgres/fluxo_003.sql) guarda o valor; precedência:
+
+    interruptor do nó  >  interruptor global (no NULL)  >  ambiente do nó (drop-in/.env)  >  padrão do código
+
+Quem lê é o SUPERVISOR de cada nó (a cada `RELER_S`): `aplicar` põe o valor efetivo no `os.environ` dele, e os
+filhos (estágios, rotinas legadas) herdam — os pontos de consumo (tools/freebuff_p, armazenamento.configurar,
+claude_motor.vagas_claude, ritmo_assinatura.teto_dono_local) seguem lendo a MESMA variável. Por quê assim e não uma
+consulta ao PG em cada ponto: (1) `freebuff_p.sem_assinatura` também roda no painel e no Yoda, onde o dono quer a
+assinatura como está («drop-in do serviço do FLUXO; painel/Yoda seguem como estão», 2/12); (2) os pontos são
+chamados a cada LLM/arquivo em processos curtos — uma conexão por processo; aqui é uma leitura por nó por minuto.
+O env fixo de rotina no yaml (ex.: zelador `JFN_DESTINO_REOBTIVEL: hd2`) também perde para o interruptor: o
+supervisor marca em `ENV_VINDOS_DO_PG` o que veio do PG e `legado.montar_env` reaplica por cima.
+
+PG ilegível ⇒ vale o ambiente do boot/padrão e a origem DIZ «PG ilegível» (log + `ULTIMO_ERRO`) — nunca finge que
+leu. O que cada supervisor aplicou vai a `metricas` (nome `METRICA`, só quando muda) — o `status` mostra por nó.
+
+    python -m compliance_agent.fluxo interruptor status
+    python -m compliance_agent.fluxo interruptor definir <chave> <valor> [--no X] [--motivo ...]
+    python -m compliance_agent.fluxo interruptor limpar  <chave> [--no X]
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Mapping
+
+import psycopg
+
+log = logging.getLogger("fluxo.interruptores")
+
+RELER_S = 60.0
+METRICA = "interruptores_aplicados"
+ENV_VINDOS_DO_PG = "JFN_INTERRUPTORES"          # json {VARIÁVEL: valor} do que o supervisor tirou do PG
+ULTIMO_ERRO: str | None = None
+_RX_NO = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+_NUVENS = Path(__file__).resolve().parents[2] / "config" / "armazenamento_nuvens.json"
+
+
+@dataclass(frozen=True)
+class Chave:
+    env: str
+    tipo: str                       # bool | pct | vagas | remoto
+    padrao: str | None              # None = quem consome decide (arquivo, tabela por nó, principal da config)
+    descricao: str
+
+
+CHAVES: dict[str, Chave] = {
+    "sem_assinatura": Chave("JFN_SEM_ASSINATURA", "bool", "0",
+                            "fluxo sem a assinatura do Claude (dono 2/12) — tools/freebuff_p.sem_assinatura"),
+    "opus_fora_pericia": Chave("JFN_OPUS_FORA_PERICIA", "bool", "0",
+                               "Opus fora da perícia e da conferência (dono 30/11) — tools/freebuff_p.opus_fora"),
+    "freebuff_juiz": Chave("JFN_FREEBUFF_JUIZ", "bool", "0",
+                           "o freebuff julga neste nó (só nó com conta: VM-1/VM-2) — tools/freebuff_p.juiz_ligado"),
+    "destino_reobtivel": Chave("JFN_DESTINO_REOBTIVEL", "remoto", None,
+                               "destino do re-obtível (gdrive|hd|hd2); sem valor = o principal da config das nuvens"),
+    "faixa_assinatura_pct": Chave("JFN_ASSINATURA_FAIXA_PCT", "pct", None,
+                                  "faixa da assinatura em % da semana (dono 4/12: até 85%); sem valor = "
+                                  "data/claude_assinatura_teto_dono.json"),
+    "vagas_claude": Chave("JFN_CLAUDE_VAGAS", "vagas", None,
+                          "`claude` simultâneos no nó; sem valor = supervisor.VAGAS_CLAUDE"),
+}
+
+
+def _remotos() -> set[str]:
+    try:
+        return set(json.loads(_NUVENS.read_text(encoding="utf-8"))["remotos"])
+    except (OSError, ValueError, KeyError):
+        return set()
+
+
+def normalizar(chave: str, valor) -> str:
+    """O valor canônico (texto) ou ValueError — a CLI recusa antes de gravar; o leitor ignora linha inválida."""
+    if chave not in CHAVES:
+        raise ValueError(f"interruptor desconhecido: {chave!r} (conhecidos: {', '.join(CHAVES)})")
+    t, v = CHAVES[chave].tipo, str(valor if valor is not None else "").strip()
+    if t == "bool":
+        if v not in ("0", "1"):
+            raise ValueError(f"{chave}: use 0 ou 1 (veio {v!r})")
+        return v
+    if t == "pct":
+        try:
+            f = float(v)
+        except ValueError:
+            raise ValueError(f"{chave}: número de 1 a 100 (veio {v!r})") from None
+        if not 1 <= f <= 100:
+            raise ValueError(f"{chave}: número de 1 a 100 (veio {v!r})")
+        return f"{f:g}"
+    if t == "vagas":
+        if not v.isdigit() or not 1 <= int(v) <= 32:
+            raise ValueError(f"{chave}: inteiro de 1 a 32 (veio {v!r})")
+        return str(int(v))
+    rem = _remotos()
+    if v not in rem:
+        raise ValueError(f"{chave}: remoto de config/armazenamento_nuvens.json (veio {v!r}; há {sorted(rem)})")
+    return v
+
+
+def _valido(chave: str, valor) -> str | None:
+    try:
+        return normalizar(chave, valor)
+    except ValueError:
+        return None
+
+
+def resolver(chave: str, no: str, linhas: list[Mapping], ambiente: Mapping[str, str]) -> tuple[str | None, str]:
+    """(valor, origem) pela precedência nó > global > ambiente > padrão. Linha com valor inválido é pulada (log)."""
+    c = CHAVES[chave]
+    for alvo, origem in ((no, f"interruptor do nó {no}"), (None, "interruptor global")):
+        for ln in linhas:
+            if ln["chave"] == chave and ln["no"] == alvo:
+                v = _valido(chave, ln["valor"])
+                if v is not None:
+                    return v, origem
+                log.warning("interruptor %s (%s) com valor inválido no PG: %r — ignorado", chave, origem, ln["valor"])
+    amb = (ambiente.get(c.env) or "").strip()
+    if amb:
+        return amb, f"ambiente ({c.env})"
+    return c.padrao, "padrão do código"
+
+
+# ── leitura do PG ────────────────────────────────────────────────────────────────────────────────────
+_CACHE: dict[tuple, tuple[float, list[dict]]] = {}
+
+
+def limpar_cache() -> None:
+    _CACHE.clear()
+
+
+def linhas(con) -> list[dict]:
+    cols = ("chave", "no", "valor", "por", "motivo", "em")
+    return [dict(zip(cols, r)) for r in
+            con.execute("SELECT chave, no, valor, por, motivo, em FROM interruptores ORDER BY chave, no NULLS FIRST")]
+
+
+def _registrar_erro(exc: Exception | str) -> str:
+    global ULTIMO_ERRO
+    nome = exc if isinstance(exc, str) else type(exc).__name__
+    ULTIMO_ERRO = f"PG ilegível ({nome}) em {time.strftime('%Y-%m-%d %H:%M:%S')}"
+    log.warning("interruptores: %s — vale o ambiente do nó/padrão do código", ULTIMO_ERRO)
+    return ULTIMO_ERRO
+
+
+def _ler_linhas(con=None, dsn: str | None = None, esquema: str | None = None) -> tuple[list[dict] | None, str | None]:
+    """(linhas, None) ou (None, erro). Cache de RELER_S por (dsn, esquema) quando a conexão é aberta aqui."""
+    if con is not None:
+        try:
+            return linhas(con), None
+        except psycopg.Error as exc:                 # qualquer falha do PG: cai no ambiente (e diz)
+            return None, _registrar_erro(exc)
+    from compliance_agent.evidencias import dsn_vigente
+    from compliance_agent.fluxo import fila
+    dsn = dsn_vigente() if dsn is None else dsn
+    if not dsn:
+        return None, _registrar_erro("sem DSN")
+    try:
+        esq = fila.esquema_vigente() if esquema is None else esquema
+    except ValueError as exc:
+        return None, _registrar_erro(exc)
+    k = (dsn, esq)
+    if k in _CACHE and time.monotonic() - _CACHE[k][0] < RELER_S:
+        return _CACHE[k][1], None
+    try:
+        with psycopg.connect(dsn, autocommit=True, connect_timeout=5) as c:
+            c.execute(f'SET search_path TO "{esq}"')
+            ls = linhas(c)
+    except (psycopg.Error, OSError) as exc:
+        return None, _registrar_erro(exc)
+    _CACHE[k] = (time.monotonic(), ls)
+    return ls, None
+
+
+def ler(chave: str, no: str, *, con=None, dsn: str | None = None, esquema: str | None = None,
+        ambiente: Mapping[str, str] | None = None) -> tuple[str | None, str]:
+    """(valor efetivo, origem) desta chave neste nó. PG ilegível ⇒ ambiente/padrão com «PG ilegível» na origem."""
+    if chave not in CHAVES:
+        raise ValueError(f"interruptor desconhecido: {chave!r}")
+    ls, erro = _ler_linhas(con, dsn, esquema)
+    v, origem = resolver(chave, no, ls or [], os.environ if ambiente is None else ambiente)
+    return v, (f"{origem} — {erro}" if erro else origem)
+
+
+# ── escrita (só pela CLI) ────────────────────────────────────────────────────────────────────────────
+def _no(no: str | None) -> str | None:
+    if no is not None and not _RX_NO.match(no):
+        raise ValueError(f"nome de nó inválido: {no!r}")
+    return no
+
+
+def definir(con, chave: str, valor, *, no: str | None = None, por: str | None = None, motivo: str | None = None) -> str:
+    v = normalizar(chave, valor)
+    con.execute("INSERT INTO interruptores(chave, no, valor, por, motivo) VALUES (%s, %s, %s, %s, %s) "
+                "ON CONFLICT (chave, (COALESCE(no, ''))) DO UPDATE SET valor = EXCLUDED.valor, por = EXCLUDED.por, "
+                "motivo = EXCLUDED.motivo, em = now()", (chave, _no(no), v, por, motivo))
+    limpar_cache()
+    return v
+
+
+def limpar(con, chave: str, *, no: str | None = None) -> int:
+    if chave not in CHAVES:
+        raise ValueError(f"interruptor desconhecido: {chave!r}")
+    n = con.execute("DELETE FROM interruptores WHERE chave = %s AND COALESCE(no, '') = COALESCE(%s, '')",
+                    (chave, _no(no))).rowcount
+    limpar_cache()
+    return n
+
+
+# ── supervisor: PG → ambiente dos filhos ─────────────────────────────────────────────────────────────
+def capturar_ambiente() -> dict[str, str]:
+    """O ambiente do boot do supervisor (drop-in/.env) para as chaves: é o degrau «ambiente» da precedência e o que
+    volta quando o interruptor é limpo."""
+    return {c.env: os.environ[c.env] for c in CHAVES.values() if c.env in os.environ}
+
+
+def aplicar(no: str, boot: Mapping[str, str], *, con=None, linhas: list[Mapping] | None = None,
+            erro: str | None = None) -> dict[str, dict]:
+    """Põe no `os.environ` o valor efetivo de cada chave e devolve {chave: {valor, origem}}. `linhas` None com
+    `con` lê o PG; PG ilegível ⇒ só o ambiente do boot/padrão (e a origem diz que não leu)."""
+    if linhas is None and con is not None and erro is None:
+        linhas, erro = _ler_linhas(con)
+    elif erro is not None:
+        erro = _registrar_erro(erro)
+    out: dict[str, dict] = {}
+    vindos: dict[str, str] = {}
+    for chave, c in CHAVES.items():
+        v, origem = resolver(chave, no, linhas or [], boot)
+        if origem.startswith("interruptor"):
+            os.environ[c.env] = v
+            vindos[c.env] = v
+        elif c.env in boot:
+            os.environ[c.env] = boot[c.env]
+        else:
+            os.environ.pop(c.env, None)
+        out[chave] = {"valor": v, "origem": f"{origem} — {erro}" if erro else origem}
+    os.environ[ENV_VINDOS_DO_PG] = json.dumps(vindos, sort_keys=True)
+    return out
+
+
+def vindos_do_pg(ambiente: Mapping[str, str] | None = None) -> dict[str, str]:
+    """{VARIÁVEL: valor} que o supervisor tirou do PG (para reaplicar por cima do env fixo da rotina do yaml)."""
+    try:
+        d = json.loads((os.environ if ambiente is None else ambiente).get(ENV_VINDOS_DO_PG) or "{}")
+    except ValueError:
+        return {}
+    return {k: str(v) for k, v in d.items() if k in {c.env for c in CHAVES.values()}} if isinstance(d, dict) else {}
+
+
+def publicar(con, no: str, efetivos: Mapping[str, Mapping]) -> int:
+    return con.execute("INSERT INTO metricas(no, nome, valor, rotulos) VALUES (%s, %s, %s, %s) RETURNING id",
+                       (no, METRICA, float(len(efetivos)), json.dumps(efetivos))).fetchone()[0]
+
+
+def status(con, nos: tuple[str, ...]) -> dict:
+    """O que está definido no PG, o valor que cada nó TERIA pelo PG (sem PG/ambiente: o nó decide) e o que cada
+    supervisor publicou que APLICOU (inclui o ambiente do nó, que daqui não se vê)."""
+    ls = linhas(con)
+    por_no = {}
+    for no in nos:
+        por_no[no] = {}
+        for chave in CHAVES:
+            v, origem = resolver(chave, no, ls, {})
+            if not origem.startswith("interruptor"):
+                v, origem = None, "sem interruptor — vale o ambiente do nó ou o padrão do código (ver `aplicado`)"
+            por_no[no][chave] = {"valor": v, "origem": origem}
+    aplicado = {}
+    for no, rot, quando in con.execute(
+            "SELECT DISTINCT ON (no) no, rotulos, quando FROM metricas WHERE nome = %s AND no = ANY(%s) "
+            "ORDER BY no, quando DESC", (METRICA, list(nos))):
+        aplicado[no] = {**dict(rot), "_em": quando.isoformat()}
+    return {"definidos": [{**ln, "em": ln["em"].isoformat() if hasattr(ln["em"], "isoformat") else ln["em"]}
+                          for ln in ls],
+            "nos": por_no, "aplicado": aplicado,
+            "chaves": {k: {"env": c.env, "padrao": c.padrao, "descricao": c.descricao} for k, c in CHAVES.items()}}

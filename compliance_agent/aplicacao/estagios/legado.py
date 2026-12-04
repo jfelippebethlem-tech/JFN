@@ -116,6 +116,9 @@ def montar_env(r: G.Rotina) -> dict[str, str]:
     if r.path_extra:
         env["PATH"] = os.pathsep.join([os.path.expanduser(p) for p in r.path_extra] + [env.get("PATH", "")])
     env.update(r.env)
+    # dono 4/12/2026 («muito mais simples embutir seletores»): o interruptor do PG vence o env fixo da rotina no yaml
+    from compliance_agent.fluxo import interruptores
+    env.update(interruptores.vindos_do_pg(os.environ))
     return env
 
 
