@@ -155,9 +155,11 @@ def ocr_pendente(con, processo: str, doc_id: str, sha: str, rel: str | None, rai
 def localizar(con, processo: str, doc_id: str, sha: str, payload: dict) -> Path | None:
     """O original local (sem baixar do frio: o que já saiu não é para trazer de volta)."""
     if payload.get("rel"):
+        # 4/12/2026: a 1ª raiz pode ter a RECAPTURA (outra versão) e a do job estar no frio — cópia com sha errado é
+        # pulada, como no `ocr.localizar_pdf` (5 de 5 na quarentena tinham a versão certa na raiz seguinte)
         for raiz in O.raizes_legado():
             p = raiz / str(payload["rel"])
-            if p.is_file():
+            if p.is_file() and (not sha or T.sha256_arquivo(p) == sha):     # sem sha (fila_gpu): a 1ª cópia
                 return p
         return None
     try:

@@ -159,3 +159,19 @@ def test_copia_basta_reobtivel_guardado_sob_a_politica_de_ontem(monkeypatch):
     assert E7.copia_basta("reobtivel", set()) is False                # nenhuma cópia: não
     assert E7.copia_basta("insubstituivel", {"gdrive"}) is False      # insubstituível: todas as vagas de hoje
     assert E7.copia_basta("insubstituivel", {"gdrive", "r2"}) is True
+
+
+def test_rel_pula_a_copia_de_outra_versao_e_acha_a_certa_na_raiz_seguinte(tmp_path, monkeypatch):
+    """4/12/2026: item legado (`rel`) — a 1ª raiz tem a RECAPTURA (outra versão) e a versão do job está no frio. O E7
+    pegava a 1ª cópia e ia à quarentena («161.pdf não é a versão …»): 5 de 5 tinham a certa em arquivo_frio/HD.
+    Mesma regra do `ocr.localizar_pdf` (3/12): cópia com sha errado é pulada, a busca segue."""
+    quente, frio = tmp_path / "quente", tmp_path / "frio"
+    rel = "integra_330001_000619_2026/161.pdf"
+    for r, corpo in ((quente, b"%PDF recaptura"), (frio, b"%PDF versao do job")):
+        (r / rel).parent.mkdir(parents=True)
+        (r / rel).write_bytes(corpo)
+    monkeypatch.setattr(O, "raizes_legado", lambda: [quente, frio])
+    sha = T.sha256_arquivo(frio / rel)
+    assert E7.localizar(None, "330001/000619/2026", "sei:134000311", sha, {"rel": rel}) == frio / rel
+    # nenhuma cópia com o sha do job ⇒ None (não está no disco), nunca a cópia de outra versão
+    assert E7.localizar(None, "330001/000619/2026", "sei:134000311", "0" * 64, {"rel": rel}) is None
