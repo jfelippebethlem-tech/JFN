@@ -50,11 +50,17 @@ def aplicar(con, procs: set[str], base: dict[str, int], desfazer: bool = False) 
     out: dict[str, int] = {}
     lista = sorted(procs)
     for tipo, pr in sorted(base.items()):
-        de, para = (pr - 1, pr) if desfazer else (pr, pr - 1)
-        sql = ("UPDATE jobs SET prioridade = %s WHERE tipo = %s AND estado = 'fila' AND prioridade = %s"
-               + ("" if desfazer else " AND payload->>'processo' = ANY(%s)"))
-        args = (para, tipo, de) if desfazer else (para, tipo, de, lista)
-        n = con.execute(sql, args).rowcount
+        if desfazer:
+            n = con.execute("UPDATE jobs SET prioridade = %s WHERE tipo = %s AND estado = 'fila' AND prioridade = %s",
+                            (pr, tipo, pr - 1)).rowcount
+        else:
+            n = con.execute("UPDATE jobs SET prioridade = %s WHERE tipo = %s AND estado = 'fila' AND prioridade = %s "
+                            "AND payload->>'processo' = ANY(%s)", (pr - 1, tipo, pr, lista)).rowcount
+            # quem deixou de ser urgente (a régua mudou ou o contrato venceu) volta ao lugar do estágio
+            v = con.execute("UPDATE jobs SET prioridade = %s WHERE tipo = %s AND estado = 'fila' AND prioridade = %s "
+                            "AND NOT (COALESCE(payload->>'processo', '') = ANY(%s))", (pr, tipo, pr - 1, lista)).rowcount
+            if v:
+                out[f"{tipo}:devolvidos"] = v
         if n:
             out[tipo] = n
     return out

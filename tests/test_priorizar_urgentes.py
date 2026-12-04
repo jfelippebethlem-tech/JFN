@@ -24,7 +24,12 @@ def test_urgente_um_ponto_a_frente_e_controle_negativo(con):
     assert r == {"arvore": 1, "periciar": 1}
     assert (_pr(con, "arvore:vig"), _pr(con, "periciar:vig")) == (49, 39)
     assert (_pr(con, "arvore:comum"), _pr(con, "arvore:mao"), _pr(con, "arvore:feito")) == (50, 10, 50)
-    assert PU.aplicar(con, {"vig"}, BASE) == {}                                             # idempotente
+    assert PU.aplicar(con, {"vig", "vig2", "vig3"}, BASE) == {}                             # idempotente
+    assert PU.aplicar(con, {"vig"}, BASE) == {}                     # vig2 (ajuste à mão, 10) não é tocado
+    fila.enfileirar(con, "arvore", "arvore:saiu", {"processo": "saiu"}, prioridade=50)
+    assert PU.aplicar(con, {"vig", "saiu"}, BASE) == {"arvore": 1}
+    assert PU.aplicar(con, {"vig"}, BASE) == {"arvore:devolvidos": 1}   # deixou de ser urgente: volta a 50
+    assert _pr(con, "arvore:saiu") == 50
     assert PU.aplicar(con, set(), BASE, desfazer=True) == {"arvore": 1, "periciar": 1}
     assert (_pr(con, "arvore:vig"), _pr(con, "periciar:vig")) == (50, 40)
 
