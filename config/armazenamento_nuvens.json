@@ -29,6 +29,19 @@
       "_restricoes": "HD externo Seagate 932 GB no it-campo (D:); remoto rclone `hd` = alias para /mnt/d/JFN-Frio/porta. SÓ o it-campo o carrega (so_no). Dono 2/12/2026: «o it campo não deve ficar com esses arquivos do JFN, e sim deve ir pro HD externo» — destino do RE-OBTÍVEL lá (JFN_DESTINO_REOBTIVEL=hd na rotina do zelador do it-campo); o insubstituível continua na nuvem. 3/12/2026 (dono: «use o storage que tem no hd externo do it campo»): a VM-1 e a VM-2 chegam ao MESMO D:\\JFN-Frio\\porta por sftp sobre o ssh do it-campo (rclone `hd_sftp`: sftp, ssh=`ssh -o BatchMode=yes it-campo`, shell_type=powershell; `hd` = alias `hd_sftp:/D:/JFN-Frio/porta`) — md5/sha1 pelo PowerShell, ~5 MB/s medido; laptop desligado = HD inacessível (o pré-voo recusa e o ciclo fica para o próximo).",
       "fontes": ["df no it-campo em 2/12/2026: D: 932 GB, 710 GB livres"]
     },
+    "hd2": {
+      "tipo": "local",
+      "raiz": "hd2:",
+      "frio": "hd2:frio",
+      "indice": "hd2:indice",
+      "medir": "about",
+      "margem_gb": 50,
+      "preferencia_download": 1,
+      "limites": {},
+      "so_no": ["itcampo", "vm1", "vm2"],
+      "_restricoes": "HD2 = JFN-HD2, Seagate Portable 4 TB (série NT3FAJTY) no it-campo (F:), ligado em 4/12/2026. Dono: «coloquei um hd de 4tb externo no it campo. vá numerando os hds» + «jogue tudo o que puder pro hd de 4 tb pra liberar espaço». Remoto `hd2` = alias para /mnt/f/JFN-Frio/porta no it-campo e hd_sftp:/F:/JFN-Frio/porta na VM-1/VM-2 (mesmo transporte do HD1). Destino do RE-OBTÍVEL desde 4/12 (JFN_DESTINO_REOBTIVEL=hd2); o HD1 (`hd`, D:) segue lido. Numeração e séries: D:/HDS-DO-JFN.md e F:/HDS-DO-JFN.md.",
+      "fontes": ["Get-Volume no it-campo em 4/12/2026: F: 3726 GB, 3726 GB livres"]
+    },
     "gdrive": {
       "tipo": "drive",
       "raiz": "gdrive:",
