@@ -1159,9 +1159,21 @@ def sensor_motor() -> list[dict]:
             "SELECT tipo, estado, coalesce(erro_tipo, ''), coalesce(erro_resumo, '') FROM jobs "
             "WHERE erro_resumo IS NOT NULL AND estado IN ('quarentena', 'falhou_efeito', 'fila') "
             "AND coalesce(concluido_em, iniciado_em, criado_em) > now() - interval '24 hours'").fetchall()
+        disjuntor = con.execute(   # 4/12/2026: E2/E3 suspensos pela senha recusada não geram erro em jobs — só silêncio
+            "SELECT max(quando), max(rotulos->>'alerta') FROM metricas WHERE nome = 'sei_credencial_recusada' "
+            "AND NOT EXISTS (SELECT 1 FROM liberacao WHERE estagio = 'E2')").fetchone()
     finally:
         con.close()
-    return problemas_motor(linhas)
+    return problemas_motor(linhas) + problema_disjuntor_sei(disjuntor)
+
+
+def problema_disjuntor_sei(linha) -> list[dict]:
+    """O disjuntor do SEI desligou E2/E3 (senha recusada) e ainda não foram religados: só o dono resolve."""
+    if not linha or linha[0] is None:
+        return []
+    return [_p("motor", "sei_credencial_recusada", "motor: SEI parado — credencial recusada (E2/E3 suspensos)",
+               f"desde {linha[0]:%d/%m %H:%M}; alert do SIP: {linha[1]}",
+               acao_humana="dono: senha nova do itkava nos .env das 3 máquinas; depois religar E2/E3 na liberação")]
 
 
 _SENSORES = {"slo": (sensor_slo, "rotinas (SLO)"), "ci": (sensor_ci, "CI"),
