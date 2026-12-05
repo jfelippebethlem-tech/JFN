@@ -301,9 +301,26 @@ def test_recarga_suave_nao_reserva_e_espera_o_filho(con, esquema_tmp):
     assert con.execute("SELECT estado FROM jobs WHERE chave = 'eco:novo'").fetchone()[0] == "fila"
 
 
+def test_recarga_suave_com_filho_longo_segue_trabalhando(monkeypatch):
+    """Zelador da VM-2 leva ~5 h: com filho longo o nó segue reservando; sem ele, drena e sai."""
+    import time as _t
+    from types import SimpleNamespace as NS
+    sup = S.Supervisor.__new__(S.Supervisor)
+    sup._recarga_ate = None
+    sup.filhos = [NS(inicio=_t.monotonic() - 2 * S.LONGO_S)]
+    assert not sup._drenando()                                              # sem recarga pedida
+    sup.recarregar_suave()
+    assert not sup._drenando() and not sup.recarga_pronta()                 # filho longo: segue normal
+    sup.filhos = [NS(inicio=_t.monotonic())]
+    assert sup._drenando() and not sup.recarga_pronta()                     # só curto: drena e espera
+    sup.filhos = []
+    assert sup.recarga_pronta()
+
+
 def test_recarga_suave_tem_teto_e_sinal_so_ao_principal(monkeypatch):
     sup = S.Supervisor.__new__(S.Supervisor)
-    sup._recarga_ate, sup.filhos = None, [object()]
+    from types import SimpleNamespace as NS
+    sup._recarga_ate, sup.filhos = None, [NS(inicio=0.0)]
     monkeypatch.setattr(S, "RECARGA_MAX_S", 0.0)
     sup.recarregar_suave()
     assert sup.recarga_pronta()                                             # teto vencido: sai mesmo com filho

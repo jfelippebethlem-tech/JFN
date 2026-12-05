@@ -11,7 +11,7 @@ Agora é um job só, por evento (`codigo_commit`) com a agenda de rede de segura
      (cada arquivo versionado fora de `data/`, byte a byte) — entrega conferida por md5 dos dois lados;
   4. só se o HEAD MUDOU e conferiu: agenda a RECARGA SUAVE do supervisor num timer transitório (60 s), FORA do
      cgroup deste job: SIGUSR1 só ao processo principal (`--kill-whom=main`; o KillMode=mixed mandaria o sinal aos
-     filhos e os mataria) — ele para de reservar, espera os filhos acabarem (teto 3 h) e sai; o systemd sobe o
+     filhos e os mataria) — ele para de reservar, espera os filhos (o longo segue trabalhando; teto 6 h) e sai; o systemd sobe o
      código novo. Antes (até 4/12/2026) era `try-restart`: todo push matava o zelador/folha no meio.
 
 Idempotente: HEAD igual = "sem novidade", sem recarga. A última linha é o efeito (`fluxo.yaml`, log_contem).
