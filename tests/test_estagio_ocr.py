@@ -522,3 +522,34 @@ def test_pdf_legado_sem_sha_e_achado_pelo_rel_no_indice(monkeypatch, tmp_path):
 
     monkeypatch.setattr(BO, "buscar", lambda con, s, raiz, **k: alvo if s == "abc123" else None)
     assert O.localizar_pdf(_Con(), "p", "d", "", {"rel": "integra_x/001.pdf"}, no="itcampo") == alvo
+
+
+def test_lateral_de_versao_antiga_do_e4_nao_vale(tmp_path):
+    """4/12/2026: o E5 no it-campo lia um lateral `e4-1` («branca») da mesma versão binária enquanto o E4 `e4-2` dizia
+    «escaneada»: 14 quarentenas/dia. Lateral de outra versão do E4 é ignorado e o documento é reextraído."""
+    pdf = pdf_de(tmp_path / "e.pdf", ["escaneada"])
+    sha = T.sha256_arquivo(pdf)
+    raiz = tmp_path / "texto"
+    lat = T.caminho_lateral(PROC, "sei:9", sha, "e4", raiz)
+    lat.parent.mkdir(parents=True, exist_ok=True)
+    velho = {**T.extrair(pdf), "versao": "e4-1", "perfil": "branca"}
+    velho["paginas"] = [{**p, "perfil": "branca"} for p in velho["paginas"]]
+    T.gravar_lateral(lat, velho)
+    e4 = O.e4_do(None, PROC, "sei:9", sha, pdf, raiz)
+    assert e4["e4_implicito"] and e4.get("e4_lateral_antigo") == "e4-1"
+    assert any(p["perfil"] == T.ESCANEADA for p in e4["paginas"])
+    atual = {**velho, "versao": T.VERSAO}                                     # controle: versão atual vale
+    T.gravar_lateral(lat, atual)
+    assert O.e4_do(None, PROC, "sei:9", sha, pdf, raiz)["e4_implicito"] is False
+
+
+def test_evento_sem_pagina_escaneada_conclui_sem_ocr_qualquer_origem(monkeypatch, tmp_path):
+    """4/12/2026: a saída `texto/sem_ocr` valia só para a fila legada (`rel`); job vindo de evento ia à quarentena."""
+    pdf = pdf_de(tmp_path / "n.pdf", ["nativa"])
+    sha = T.sha256_arquivo(pdf)
+    monkeypatch.setattr(O, "localizar_pdf", lambda *a, **k: pdf)
+    monkeypatch.setattr(O.T, "conectar", lambda *a, **k: type("C", (), {"close": lambda s: None})())
+    monkeypatch.setattr(O, "obter_executores", lambda no: (_ for _ in ()).throw(AssertionError("não lê OCR")))
+    pl = {"processo": PROC, "doc_id": "sei:2", "sha256": sha, "raiz_texto": str(tmp_path / "texto")}
+    r = O._handler(pl, ctx("ocr", "sei:2", sha, 1))
+    assert [(e["tipo"], "rel" in e["detalhe"]) for e in r.eventos] == [("sem_ocr", False)]

@@ -749,9 +749,13 @@ def localizar_pdf(con, processo: str, doc_id: str, sha: str, payload: dict, no: 
 def e4_do(con, processo: str, doc_id: str, sha: str, pdf: Path, raiz: Path | None) -> dict:
     """O lateral do E4 desta versão; sem ele (fila legada, antes da esteira), extrai agora — declarado `e4_implicito`."""
     lat = T.ler_lateral(T.caminho_lateral(processo, doc_id, sha, "e4", raiz))
-    if lat is not None:
+    if lat is not None and lat[0].get("versao") == T.VERSAO:
         return lat[0] | {"e4_implicito": False}
-    return T.extrair(pdf) | {"e4_implicito": True}
+    # 4/12/2026: o nome do lateral é chaveado pela versão do ARQUIVO, não do E4 — o E5 no it-campo lia um lateral
+    # `e4-1` (página em curvas = «branca») enquanto o E4 `e4-2` da VM-1 dizia «escaneada» e mandava ao E5: 14
+    # quarentenas/dia «sem página escaneada». Lateral de outra versão do E4 não vale: reextrai com a régua atual.
+    antigo = None if lat is None else lat[0].get("versao")
+    return T.extrair(pdf) | {"e4_implicito": True, **({"e4_lateral_antigo": antigo} if antigo else {})}
 
 
 # ── PG ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -797,10 +801,11 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         pdf = localizar_pdf(con, processo, doc_id, sha, payload, ctx.no)
         sha = sha or T.sha256_arquivo(pdf)                    # item legado: a versão é o arquivo achado
         e4 = e4_do(con, processo, doc_id, sha, pdf, raiz)
-        if payload.get("rel") and not any(pg["perfil"] == T.ESCANEADA for pg in e4["paginas"]):
+        if not any(pg["perfil"] == T.ESCANEADA for pg in e4["paginas"]):
             # 3/12/2026: a fila LEGADA mandou ao E5 documento só com páginas nativas (24/h iam à quarentena). Sem página
-            # escaneada não há OCR a fazer: conclui como o E4 concluiria — `texto/sem_ocr` leva ao E7 (arquivar)
-            det = {"sha256": sha, "rel": str(payload["rel"])}
+            # escaneada não há OCR a fazer: conclui como o E4 concluiria — `texto/sem_ocr` leva ao E7 (arquivar).
+            # 4/12/2026: vale para QUALQUER origem (evento do E4 de outra versão/nó também chegava aqui).
+            det = {"sha256": sha, **({"rel": str(payload["rel"])} if payload.get("rel") else {})}
             return Resultado(efeito={"sem_escaneadas": True, "processo": processo, "doc_id": doc_id,
                                      "entrada_sha": sha, "pdf": str(pdf), "versao": VERSAO},
                              eventos=[{"fonte": "texto", "tipo": "sem_ocr", "chave": f"{processo}|{doc_id}",
