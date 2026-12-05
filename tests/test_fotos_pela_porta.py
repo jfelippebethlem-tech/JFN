@@ -62,3 +62,21 @@ def test_foto_nova_no_disco_soma_com_a_arquivada(amb, monkeypatch):  # noqa: F81
     (proc / "fotos" / "003_p05.jpg").write_bytes(b"nova")             # recaptura depois do arquivamento
     monkeypatch.setattr(A, "Rclone", lambda: nuvem)
     assert sorted(p.name for p in FM._fotos_do_processo(proc)) == ["001_p01.jpg", "002_p03.jpg", "003_p05.jpg"]
+
+
+def test_pacote_com_varias_pastas_devolve_so_a_pedida(amb, monkeypatch):  # noqa: F811
+    tmp, _ = amb
+    proc, conteudo = _fotos(tmp)
+    outro = proc.parent / "070002_999999_2025"
+    (outro / "fotos").mkdir(parents=True)
+    (outro / "fotos" / "009_p01.jpg").write_bytes(b"de outro processo")
+    nuvem = NuvemFalsa(tmp / "nuvem")
+    perfil = Z.Perfil("teste", raizes=[Z.Raiz(proc.parent, "sei_foto", idade_dias=1, subpastas="*/fotos",
+                                              lote_mb=300)], aviso_disco_pct=101)
+    con = A.conectar()
+    for aplicar in (False, True):
+        Z.rodar(perfil, aplicar=aplicar, rc=nuvem, con=con, avisar_fn=lambda t: True)
+    assert not (proc / "fotos").exists() and not (outro / "fotos").exists()
+    assert con.execute("SELECT count(*) FROM unidades").fetchone()[0] == 1           # um pacote só
+    obtidos = A.obter_pasta(proc / "fotos", rc=nuvem)
+    assert {p.name: p.read_bytes() for p in obtidos} == conteudo

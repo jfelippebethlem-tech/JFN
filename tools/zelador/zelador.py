@@ -124,9 +124,10 @@ def perfis() -> dict[str, Perfil]:
                 # Raiz(J / "data" / "sei_cache", "sei_pdf", idade_dias=7, subpastas="integra_*", lote_mb=300),
                 Raiz(HOME / "Desktop" / "it-campo" / "vm1", "quarentena", idade_dias=0, original=_itcampo_original),
                 # 5/12/2026 (dono: «imagens antigas de páginas… pode mandar pra lá [HD2]»): ~32 GB em 333 mil imagens.
-                # Uma `fotos/` por pacote (parada há 7 dias: 28,6 dos 31,9 GB); quem lê foto (`foto_medicao`, dossiê) recebe a pasta
-                # inteira da porta num download só (`armazenamento.obter_pasta`) e soma com o que o disco tiver de novo.
-                Raiz(J / "data" / "sei_arquivo", "sei_foto", idade_dias=7, subpastas="*/fotos"),
+                # As `fotos/` paradas há 7 dias (28,6 dos 31,9 GB), juntas em pacotes de até 300 MB (uma por pacote: ~20 s
+                # de conexão + hash no HD por pasta, 3 mil pastas = 18 h); quem lê foto (`foto_medicao`, dossiê) recebe a
+                # pasta inteira da porta num download só (`armazenamento.obter_pasta`) e soma com o que o disco tiver.
+                Raiz(J / "data" / "sei_arquivo", "sei_foto", idade_dias=7, subpastas="*/fotos", lote_mb=300),
                 Raiz(HOME / ".claude" / "projects", "sessao_claude", modo="arquivos", idade_dias=21,
                      padrao="*.jsonl"),
                 Raiz(Path("/tmp/claude-1001/-home-ubuntu"), "trabalho", idade_dias=14),
