@@ -36,3 +36,12 @@ def test_so_conferido_pelo_md5_entra_e_nada_e_sobrescrito(tmp_path):
         ("hd2:frio/a", "ok", "m1")
     assert con.execute("SELECT hash FROM copias WHERE chave='d' AND destino='hd2'").fetchone() == ("x",)
     assert con.execute("SELECT count(*) FROM journal").fetchone() == (1,)
+
+
+def test_aposentar_hd1_so_onde_ha_hd2(tmp_path):
+    con = _con()
+    con.execute("INSERT INTO copias(chave, destino, url, status) VALUES('a','hd2','hd2:frio/a','ok')")
+    r = R.aposentar_hd1(con, "agora", "vm1")
+    assert r["aposentadas"] == 2 and r["sem_hd2"] == 2                     # a e d têm hd2; b e c não
+    st = dict(con.execute("SELECT chave, status FROM copias WHERE destino='hd'").fetchall())
+    assert st == {"a": "hd1_esvaziado", "b": "ok", "c": "ok", "d": "hd1_esvaziado"}

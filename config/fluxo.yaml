@@ -540,7 +540,7 @@ rotinas:
     ativa: false
     bloqueio: 'parada de obras (24/11/2026): religa na O9.0. Antes de ligar: (1) o worker do it-campo precisa de psycopg + DSN pelo resolvedor (hoje não tem); (2) um produtor semanal tem de depositar no HD a pasta snapshot-AAAAMMDD com MD5SUMS, o dump do PG, o compliance.db e as contagens da origem tiradas no MESMO instante (pg_contagens.json e contagens*.json) — sem elas a rotina falha de propósito'
     nota: 'Primeira restauração real em 24/11/2026 no it-campo (PG 18.6 sem root, binários extraídos por dpkg -x em ~/jfn-restauro/pg). O dump noturno de 24/11 02:40 era anterior à carga de 15:55–16:12 UTC: restaurado ≠ contagem viva, por isso a régua tem de ser a contagem gravada junto com o backup'
-    env: {JFN_RESTAURO_FONTE: /mnt/d/JFN-Frio}
+    env: {JFN_RESTAURO_FONTE: /mnt/f/JFN-Frio}
     agenda:
     - {cron: 0 7 * * 0}
     origem: [o8.2-plano-mestre-v2]
@@ -1597,14 +1597,14 @@ rotinas:
     efeito: {descricao: 'Zelador da VM-2 sempre que necessário: rodou até o fim sem traceback', so_rc: 'rc 0 + log sem traceback (o relatório do ciclo vai para ~/.zelador)'}
   zelador_itcampo_aplicar:
     estagio: E17
-    descricao: 'Zelador do it-campo: diário — o re-obtível do JFN sai do C: (vhdx do WSL) para o HD externo D:/JFN-Frio (dono 2/12/2026)'
+    descricao: 'Zelador do it-campo: diário — o re-obtível do JFN sai do C: (vhdx do WSL) para o HD externo (dono 2/12/2026; desde 5/12 o HD2, F:/JFN-Frio)'
     comando: ['{py}', tools/zelador/zelador.py, --perfil, itcampo, --aplicar]
     env: {JFN_MAQUINA: itcampo, JFN_DESTINO_REOBTIVEL: hd2}
     nos: [itcampo]
     timeout_s: 21600
     trava: data/locks/zelador.lock
     recursos: [disco]
-    nota: 'remoto rclone `hd` = alias de /mnt/d/JFN-Frio/porta (só o it-campo o carrega: so_no no config das nuvens); insubstituível segue na nuvem'
+    nota: 're-obtível vai ao remoto rclone `hd2` (F:/JFN-Frio/porta, 5/12/2026; o `hd` era o HD1) (só o it-campo o carrega: so_no no config das nuvens); insubstituível segue na nuvem'
     agenda:
     - {cron: 0 4 * * *}
     origem: [novo-20261202-zelador-sempre]
@@ -1649,7 +1649,7 @@ rotinas:
     estagio: E17
     descricao: 'Inventário de todo arquivo do nó itcampo-hd (tabela inventario_arquivo; busca única do `armazenamento onde`)'
     # 29/11/2026, dono: «faça índices de tudo pra não se perder» — backups só locais não estavam em índice nenhum
-    comando: ['{py}', -m, tools.inventario, varrer, --no, itcampo-hd, --raiz, '/mnt/d']
+    comando: ['{py}', -m, tools.inventario, varrer, --no, itcampo-hd, --raiz, '/mnt/f']
     nos: [itcampo]
     timeout_s: 14400
     recursos: [disco]

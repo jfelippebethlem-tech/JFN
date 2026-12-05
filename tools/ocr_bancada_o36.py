@@ -39,7 +39,7 @@ DPI = 200
 MOTORES_MEDIDOS = ("surya", "rapidocr", "ppocrv6", "tesseract", "oxr", "paddlevl", "ppocrv6_arm")
 ERROS_PDF = (RuntimeError, ValueError, OSError)            # fitz.FileDataError ⊂ RuntimeError
 # o snapshot só-leitura de 24/11 (o do HD passa pelo 9P: a consulta do SIAFE travava em D-state); cópia local primeiro
-SNAPSHOT = Path(os.environ.get("JFN_O36_SNAPSHOT") or "/mnt/d/JFN-Frio/snapshot-20261124/compliance.db")
+SNAPSHOT = Path(os.environ.get("JFN_O36_SNAPSHOT") or "/mnt/f/JFN-Frio/snapshot-20261124/compliance.db")
 
 
 def _local(hd: str) -> Path:

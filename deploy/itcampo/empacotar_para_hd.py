@@ -19,7 +19,7 @@ import tarfile
 import time
 from pathlib import Path
 
-ORIGEM = Path(r"C:\JFN-Arquivo"); DESTINO = Path(r"D:\JFN-Frio\itcampo_c_tar"); IDX = Path(r"D:\JFN-Frio\_indice")
+ORIGEM = Path(r"C:\JFN-Arquivo"); DESTINO = Path(r"F:\JFN-Frio\itcampo_c_tar"); IDX = Path(r"F:\JFN-Frio\_indice")   # 5/12/2026: HD2
 MANIF = IDX / "itcampo_c_tar_20261202.jsonl"; LOG = IDX / "empacotar.log"
 LOTE = 1024 * 1024 * 1024
 COMPRIMIR = {"sei_arquivo_substituido", "vm2_quarentena", "vm2_substituidos"}     # JSON/texto: gz rende

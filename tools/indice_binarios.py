@@ -7,7 +7,7 @@ o conjunto de sha256 das versões capturadas, calcula o sha de cada arquivo das 
 Já indexado (mesmo nó + caminho) é pulado. Leitura pesada de disco: rodar com nice/ionice, um nó por vez.
 
     python -m tools.indice_binarios --no vm2 --pasta ~/JFN-worker/data/sei_cache
-    python -m tools.indice_binarios --no itcampo-hd --pasta /mnt/d/JFN-Frio/sei/integras_cache
+    python -m tools.indice_binarios --no itcampo-hd --pasta /mnt/f/JFN-Frio/sei/integras_cache
 """
 from __future__ import annotations
 

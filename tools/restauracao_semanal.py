@@ -16,10 +16,10 @@ O que faz, numa pasta de backup com `MD5SUMS` (o snapshot do HD do it-campo, cam
 `executar` só usa a biblioteca padrão (roda no it-campo sem venv nem DSN, por stdin se preciso); `gravar` precisa do
 DSN do PostgreSQL (resolvido por `compliance_agent.evidencias.dsn_vigente`, nunca impresso). `semanal` = os dois.
 
-    python -m tools.restauracao_semanal executar --pasta /mnt/d/JFN-Frio/snapshot-AAAAMMDD \\
+    python -m tools.restauracao_semanal executar --pasta /mnt/f/JFN-Frio/snapshot-AAAAMMDD \\
         --pg-bin ~/jfn-restauro/pg/usr/lib/postgresql/18/bin [--pg-origem origem_pg.json] [--saida r.json]
     python -m tools.restauracao_semanal gravar --resultado r.json --no itcampo
-    python -m tools.restauracao_semanal semanal --raiz /mnt/d/JFN-Frio --no itcampo     # a rotina (O9.0)
+    python -m tools.restauracao_semanal semanal --raiz /mnt/f/JFN-Frio --no itcampo     # a rotina (O9.0)
 """
 from __future__ import annotations
 
@@ -288,7 +288,7 @@ def main(argv: list[str] | None = None) -> int:
         if nome == "executar":
             p.add_argument("--pasta", required=True, type=Path)
         else:
-            p.add_argument("--raiz", type=Path, default=Path(os.environ.get("JFN_RESTAURO_FONTE", "/mnt/d/JFN-Frio")))
+            p.add_argument("--raiz", type=Path, default=Path(os.environ.get("JFN_RESTAURO_FONTE", "/mnt/f/JFN-Frio")))
             p.add_argument("--no", required=True, choices=("vm1", "vm2", "itcampo"))
         p.add_argument("--pg-bin", type=Path, default=os.environ.get("JFN_RESTAURO_PG_BIN") or _pg_bin_padrao())
         p.add_argument("--trabalho", type=Path, default=Path(os.environ.get(

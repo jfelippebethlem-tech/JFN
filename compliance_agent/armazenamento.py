@@ -62,6 +62,12 @@ REPO = Path(__file__).resolve().parent.parent
 # ── nuvens: caminhos, capacidade e limites grátis num lugar SÓ (`config/armazenamento_nuvens.json`) ──────────
 # Dono, 21/11/2026: B2 e R2 SÓ no grátis (teto de gasto ZERO); Drive é o principal; remoto novo entra só por
 # config. Nada aqui repete número de limite: tudo vem do JSON (com a URL oficial de cada limite).
+# 5/12/2026 (dono: «libera todo o hd1 jogando tudo pro 2 que é maior»): o HD externo do JFN no it-campo é o HD2 (F:,
+# 4 TB), com o MESMO layout que o HD1 (D:) tinha — `deploy/itcampo/hd1_para_hd2.py`. Visto do WSL do it-campo. Quem lia
+# `/mnt/d/JFN-Frio` lê daqui; o HD1 sai do sistema.
+HD_EXTERNO = Path(os.environ.get("JFN_HD_EXTERNO", "/mnt/f/JFN-Frio"))
+
+
 def caminho_config_nuvens() -> Path:
     return Path(os.environ.get("JFN_NUVENS_CONFIG") or REPO / "config" / "armazenamento_nuvens.json")
 

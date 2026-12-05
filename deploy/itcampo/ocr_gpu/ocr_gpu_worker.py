@@ -42,11 +42,11 @@ from PIL import Image
 BASE = Path(os.environ.get("OCR_BASE", str(Path.home() / "jfn-gpu" / "ocr")))
 UMA_VEZ = os.environ.get("OCR_UMA_VEZ") == "1"          # lote avulso: acabou a fila, sai (não puxa a da VM-1)
 ARQUIVO_LOCAL = Path(os.environ.get("OCR_ARQUIVO_LOCAL", "/mnt/c/JFN-Arquivo/sei_pdfs"))
-# 23/11/2026: o morno da VM-2 foi para o HD externo do it-campo (D:\JFN-Frio, índice em _indice/indice.jsonl). Lê
+# 23/11/2026: o morno da VM-2 foi para o HD externo do it-campo (5/12: HD2, F:\JFN-Frio; índice em _indice/indice.jsonl). Lê
 # local de várias raízes, na ordem; HD desplugado = a raiz não existe e o item segue o caminho antigo (rsync da VM-2).
 ARQUIVOS_LOCAIS = [Path(p) for p in os.environ.get(
     "OCR_ARQUIVOS_LOCAIS",
-    f"{ARQUIVO_LOCAL}:/mnt/d/JFN-Frio/sei/pdfs_escaneados:/mnt/d/JFN-Frio/sei/integras_cache").split(":") if p]
+    f"{ARQUIVO_LOCAL}:/mnt/f/JFN-Frio/sei/pdfs_escaneados:/mnt/f/JFN-Frio/sei/integras_cache").split(":") if p]
 
 
 def pdf_local(rel: str) -> Path | None:

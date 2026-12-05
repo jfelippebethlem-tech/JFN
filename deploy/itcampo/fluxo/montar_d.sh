@@ -1,20 +1,21 @@
 #!/bin/bash
-# montar_d.sh — confere o HD externo (D:, Seagate) em /mnt/d e o monta se faltar (O1.10). Roda como root do WSL
+# montar_d.sh — confere o HD externo (5/12/2026: o HD2, F:, Seagate 4 TB; antes o HD1, D:) e o monta se faltar (O1.10). Roda como root do WSL
 # (wsl -u root), chamado por jfn_fluxo_boot.ps1. Idempotente. rc 0 = montado e conferido; 3 = D: ausente no Windows.
 # Por que não só o automount: o D: é USB; se não estiver no ar quando o WSL sobe, o automount não o vê depois,
 # e o que existe hoje foi montado à mão (com `metadata`, que o automount padrão não põe).
 set -u
-ALVO=/mnt/d
+LETRA=F:                                  # 5/12/2026: HD1 (D:) esvaziado, tudo no HD2
+ALVO=/mnt/f
 OPC="metadata,uid=1000,gid=1000"
-CONFERE=/mnt/d/JFN-Frio/_indice           # índice do HD (hd_indice --publicar); sem ele o D: não é o nosso HD
+CONFERE=$ALVO/JFN-Frio/_indice            # índice do HD (manifestos e LEIAME); sem ele não é o nosso HD
 if mountpoint -q "$ALVO" && [ -d "$CONFERE" ]; then echo "montar_d: $ALVO já montado e conferido"; exit 0; fi
 mountpoint -q "$ALVO" && umount "$ALVO" 2>/dev/null      # montagem velha/vazia (HD replugado)
 mkdir -p "$ALVO"
 for i in 1 2 3 4 5 6; do                                  # o HD USB pode demorar a aparecer no boot
-  if mount -t drvfs D: "$ALVO" -o "$OPC" 2>/dev/null && [ -d "$CONFERE" ]; then
-    echo "montar_d: D: montado em $ALVO ($OPC) na tentativa $i"; exit 0
+  if mount -t drvfs "$LETRA" "$ALVO" -o "$OPC" 2>/dev/null && [ -d "$CONFERE" ]; then
+    echo "montar_d: $LETRA montado em $ALVO ($OPC) na tentativa $i"; exit 0
   fi
   mountpoint -q "$ALVO" && umount "$ALVO" 2>/dev/null
   sleep 20
 done
-echo "montar_d: D: AUSENTE (ou sem $CONFERE) — o fluxo segue sem o HD (o HD é morno, §3.5)"; exit 3
+echo "montar_d: $LETRA AUSENTE (ou sem $CONFERE) — o fluxo segue sem o HD (o HD é morno, §3.5)"; exit 3

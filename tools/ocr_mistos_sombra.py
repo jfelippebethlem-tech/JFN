@@ -464,7 +464,7 @@ def indice(d: Path) -> dict:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("etapa", choices=["fila", "rodar", "governar", "medir_gpu", "resumo", "indice"])
-    ap.add_argument("--dir", default="/mnt/d/JFN-Frio/sombra-o36-mistos")
+    ap.add_argument("--dir", default="/mnt/f/JFN-Frio/sombra-o36-mistos")
     ap.add_argument("--modo", choices=["cpu", "gpu"], default="cpu")
     ap.add_argument("--fatia", default="0/1", help="k/n: posição k no governador; sem --dinamico, também a fatia")
     ap.add_argument("--dinamico", action="store_true", help="documentos por reserva atômica (GPU e CPU juntos)")

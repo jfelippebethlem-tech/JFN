@@ -67,6 +67,7 @@ from typing import Protocol
 
 from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, Estagio
 from compliance_agent.aplicacao.estagios import arvore as A
+from compliance_agent.armazenamento import HD_EXTERNO
 from compliance_agent.aplicacao.estagios import texto as T
 from compliance_agent.fluxo.fila import Resultado
 
@@ -654,13 +655,12 @@ def raizes_legado() -> list[Path]:
     extra = [Path(p) for p in (os.environ.get(ENV_RAIZES) or "").split(":") if p]
     return extra + [A.RAIZ / "data" / "sei_cache", Path.home() / "arquivo_frio" / "sei_cache",
                     Path.home() / "arquivo_frio" / "sei_pdfs", Path("/mnt/c/JFN-Arquivo/sei_pdfs"),
-                    Path("/mnt/f/JFN-Frio/sei_pdfs"),
-                    Path("/mnt/d/JFN-Frio/sei/pdfs_escaneados"), Path("/mnt/d/JFN-Frio/sei/integras_cache")]
+                    HD_EXTERNO / "sei_pdfs", HD_EXTERNO / "sei" / "pdfs_escaneados", HD_EXTERNO / "sei" / "integras_cache"]
 
 
 # 2/12/2026: o C:\JFN-Arquivo do it-campo foi para o HD em pacotes .tar (deploy/itcampo/empacotar_para_hd.py); o
 # manifesto (uma linha por arquivo: origem, pacote, membro, md5) é o índice. 656 PDFs da fila legada só existem lá.
-MANIFESTO_TAR = Path(os.environ.get("JFN_OCR_MANIFESTO_TAR") or "/mnt/d/JFN-Frio/_indice/itcampo_c_tar_20261202.jsonl")
+MANIFESTO_TAR = Path(os.environ.get("JFN_OCR_MANIFESTO_TAR") or HD_EXTERNO / "_indice" / "itcampo_c_tar_20261202.jsonl")
 EXTRAIDO = A.RAIZ / "data" / "hd_tar_extraido"     # o zelador do it-campo limpa (tmp_globs, > 2 dias)
 _PACOTES: dict[str, dict] | None = None
 
@@ -685,7 +685,8 @@ def _do_pacote(rel: str) -> Path | None:
     d = _pacotes_sei_pdfs().get(rel)
     if not d:
         return None
-    pac = Path("/mnt/" + d["pacote"][0].lower() + d["pacote"][2:]) if d["pacote"][1:2] == ":" else Path(d["pacote"])
+    # o manifesto diz D:/JFN-Frio/… (HD1, 2/12); o pacote está no HD externo de hoje, mesmo layout (5/12/2026)
+    pac = HD_EXTERNO / d["pacote"].split("/JFN-Frio/", 1)[1] if "/JFN-Frio/" in d["pacote"] else Path(d["pacote"])
     alvo = EXTRAIDO / rel
     if not (alvo.is_file() and hashlib.md5(alvo.read_bytes()).hexdigest() == d["md5"]):
         with tarfile.open(pac, "r:") as t:

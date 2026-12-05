@@ -15,7 +15,7 @@ $Log  = Join-Path $Base 'boot.log'
 function Diga($m) { Add-Content -Path $Log -Value ("[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) }
 Diga "boot: subindo o WSL (Ubuntu)"
 & wsl.exe -d Ubuntu -u root -e bash /mnt/c/JFN-Fluxo/montar_d.sh 2>&1 | ForEach-Object { Diga "montar_d: $_" }
-Diga "montar_d saiu com $LASTEXITCODE (0 = D: montado e conferido; 3 = D: ausente, segue sem o HD)"
+Diga "montar_d saiu com $LASTEXITCODE (0 = HD2 F: montado e conferido; 3 = ausente, segue sem o HD)"
 while ($true) {
   if (Test-Path (Join-Path $Base 'PAUSA')) { Diga "PAUSA presente - espero 60 s"; Start-Sleep -Seconds 60; continue }
   Diga "supervisor: subindo (no itcampo, ~/JFN-worker)"
