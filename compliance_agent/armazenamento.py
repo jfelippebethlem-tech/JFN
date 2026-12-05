@@ -1075,20 +1075,23 @@ def _indices_velhos() -> bool:
     return True
 
 
+def _urls_da_unidade(con: sqlite3.Connection, chave: str, nbytes: int, rc: Rclone) -> list[str]:
+    """As cópias conferidas da unidade na ordem de download; nenhuma cabe no teto → só a 1ª (a recusa fica registrada)."""
+    cps = {c["destino"]: c for c in con.execute("SELECT * FROM copias WHERE chave=? AND status='ok'", (chave,))}
+    ordem = [cps[d]["url"] for d in PREFERENCIA_DOWNLOAD if d in cps]
+    return [u for u in ordem if rc.pode("baixar", u, nbytes) is None] or ordem[:1]
+
+
 def _baixar_de(db: Path, onde_sql: str, args: tuple, alvo: Path, rc: Rclone) -> Path | None:
     con = conectar(db)
     try:
         ms = con.execute("SELECT m.*, u.tipo, u.bytes AS ubytes, u.md5 AS umd5, u.sha1 AS usha1 FROM membros m "
                          f"JOIN unidades u USING(chave) WHERE {onde_sql} ORDER BY u.criado_em DESC", args).fetchall()
         for m in ms:
-            cps = {c["destino"]: c for c in con.execute(
-                "SELECT * FROM copias WHERE chave=? AND status='ok'", (m["chave"],)).fetchall()}
-            ordem = [d for d in PREFERENCIA_DOWNLOAD if d in cps]
-            livres = [d for d in ordem if rc.pode("baixar", cps[d]["url"], int(m["ubytes"] or 0)) is None]
-            for d in livres or ordem[:1]:   # nenhum cabe → tenta o 1º só para a recusa ficar registrada
+            for url_ in _urls_da_unidade(con, m["chave"], int(m["ubytes"] or 0), rc):
                 with tempfile.TemporaryDirectory(dir=_tmp_base()) as td:
                     baixado = Path(td) / "u"
-                    ok, _ = rc.baixar(cps[d]["url"], baixado, nbytes=int(m["ubytes"] or 0))
+                    ok, _ = rc.baixar(url_, baixado, nbytes=int(m["ubytes"] or 0))
                     if not ok or not baixado.exists() or hashes(baixado)[0] != m["umd5"]:
                         continue
                     alvo.parent.mkdir(parents=True, exist_ok=True)
@@ -1138,6 +1141,76 @@ def obter(caminho: str | Path, restaurar: bool = False, rc: Rclone | None = None
                 if (r := _baixar_de(db, "m.processo = ? AND m.caminho LIKE ?", (proc, "%/" + rel), alvo, rc)) is not None:
                     return r
     raise FileNotFoundError(f"{p}: não está no disco nem no índice do armazenamento (rode `onde`)")
+
+
+def obter_pasta(pasta: str | Path, rc: Rclone | None = None) -> list[Path]:
+    """Os arquivos que a porta guardou de `pasta` (ex.: `sei_arquivo/<proc>/fotos`, 5/12/2026), no cache — UM download
+    por unidade (o pacote inteiro), cada membro conferido pelo md5 antes de entrar. Só pastas de processo (o índice
+    é consultado por processo). Nada guardado = []. O que já está no cache não é baixado de novo."""
+    p = Path(pasta)
+    proc = processo_de(str(p))
+    if not proc:
+        return []
+    rel = _relativo_ao_repo(p)
+    sufixo = "/" + rel.rstrip("/") + "/" if rel else None
+    pre = str(p).rstrip("/") + "/"
+    base = cache_frio() / str(p).lstrip("/")
+    achados: dict[str, Path] = {}
+    for db in bancos():
+        con = conectar(db)
+        try:
+            por_chave: dict[str, list] = {}
+            for m in con.execute("SELECT m.*, u.tipo, u.bytes AS ubytes, u.md5 AS umd5 FROM membros m "
+                                 "JOIN unidades u USING(chave) WHERE m.processo=? ORDER BY u.criado_em DESC", (proc,)):
+                c = m["caminho"]
+                if c.startswith(pre):
+                    resto = c[len(pre):]
+                elif sufixo and sufixo in c:
+                    resto = c.split(sufixo, 1)[1]
+                else:
+                    continue
+                if resto not in achados:
+                    por_chave.setdefault(m["chave"], []).append((resto, m))
+            for chave, itens in por_chave.items():
+                faltam = [(r, m) for r, m in itens if r not in achados]
+                for r, m in list(faltam):
+                    if (base / r).is_file():
+                        achados[r] = base / r
+                faltam = [(r, m) for r, m in faltam if r not in achados]
+                if not faltam:
+                    continue
+                rc = rc or Rclone()
+                m0 = faltam[0][1]
+                for url_ in _urls_da_unidade(con, chave, int(m0["ubytes"] or 0), rc):
+                    with tempfile.TemporaryDirectory(dir=_tmp_base()) as td:
+                        baixado = Path(td) / "u"
+                        ok, _ = rc.baixar(url_, baixado, nbytes=int(m0["ubytes"] or 0))
+                        if not ok or not baixado.exists() or hashes(baixado)[0] != m0["umd5"]:
+                            continue
+                        tf = tarfile.open(baixado) if m0["tipo"] == "pacote" else None   # aberto 1 vez
+                        try:
+                            for r, m in faltam:
+                                tmp_out = Path(td) / "membro"
+                                if tf is not None:
+                                    src = tf.extractfile(m["nome"])
+                                    if src is None:
+                                        continue
+                                    with open(tmp_out, "wb") as f:
+                                        shutil.copyfileobj(src, f)
+                                else:
+                                    shutil.copyfile(baixado, tmp_out)
+                                if hashes(tmp_out)[0] != m["md5"]:
+                                    continue
+                                (base / r).parent.mkdir(parents=True, exist_ok=True)
+                                shutil.move(str(tmp_out), base / r)
+                                achados[r] = base / r
+                        finally:
+                            if tf is not None:
+                                tf.close()
+                    break
+        finally:
+            con.close()
+    return [achados[r] for r in sorted(achados)]
 
 
 def _tmp_base() -> str:

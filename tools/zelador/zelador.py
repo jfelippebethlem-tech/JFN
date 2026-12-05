@@ -123,6 +123,10 @@ def perfis() -> dict[str, Perfil]:
                 # (vault/refatoracao/PLANO-STORAGE-20261203.md §3). Rota congelada até o E7 cobrir a VM-1 (passo 3).
                 # Raiz(J / "data" / "sei_cache", "sei_pdf", idade_dias=7, subpastas="integra_*", lote_mb=300),
                 Raiz(HOME / "Desktop" / "it-campo" / "vm1", "quarentena", idade_dias=0, original=_itcampo_original),
+                # 5/12/2026 (dono: «imagens antigas de páginas… pode mandar pra lá [HD2]»): ~32 GB em 333 mil imagens.
+                # Uma `fotos/` por pacote (parada há 7 dias: 28,6 dos 31,9 GB); quem lê foto (`foto_medicao`, dossiê) recebe a pasta
+                # inteira da porta num download só (`armazenamento.obter_pasta`) e soma com o que o disco tiver de novo.
+                Raiz(J / "data" / "sei_arquivo", "sei_foto", idade_dias=7, subpastas="*/fotos"),
                 Raiz(HOME / ".claude" / "projects", "sessao_claude", modo="arquivos", idade_dias=21,
                      padrao="*.jsonl"),
                 Raiz(Path("/tmp/claude-1001/-home-ubuntu"), "trabalho", idade_dias=14),
@@ -133,7 +137,9 @@ def perfis() -> dict[str, Perfil]:
                 Raiz(J / "data" / "backups", "backup_db", idade_dias=14),
             ],
             montagens=[HOME / "Desktop" / "it-campo"],
-            caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache", ".cache/go-build", ".cache/node-gyp"],
+            # .cache/jfn-frio: o que `obter`/`obter_pasta` trouxeram da porta — a porta traz de novo quando pedir
+            caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache", ".cache/go-build", ".cache/node-gyp",
+                                 ".cache/jfn-frio"],
             limpar_navegadores=True, tmp_globs=["/tmp/pytest-of-*"],
         ),
         "vm2": Perfil(
@@ -151,7 +157,7 @@ def perfis() -> dict[str, Perfil]:
                 Raiz(HOME / "arquivo_frio" / "sei_pdfs", "sei_pdf", idade_dias=1),
                 Raiz(HOME / "arquivo_frio" / "sei_cache", "sei_cache", idade_dias=1),
             ],
-            caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache"],
+            caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache", ".cache/jfn-frio"],
             limpar_navegadores=True, tmp_globs=["/tmp/pytest-of-*"],
         ),
         "itcampo": Perfil(

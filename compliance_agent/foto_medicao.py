@@ -137,20 +137,46 @@ def exif_resumo(caminho) -> dict:
     return dados
 
 
+def _arquivadas(fotos: Path) -> dict[str, Path]:
+    """`fotos/` que o zelador levou ao HD2 pela porta única (5/12/2026): relativo → cópia no cache, conferida."""
+    import sqlite3
+    import tarfile
+    from compliance_agent import armazenamento
+    try:
+        return {str(p.relative_to(armazenamento.cache_frio() / str(fotos).lstrip("/"))): p
+                for p in armazenamento.obter_pasta(fotos)}
+    except (OSError, sqlite3.Error, tarfile.TarError, armazenamento.ErroArmazenamento) as e:  # porta fora: só o disco
+        logger.warning("fotos arquivadas de %s indisponíveis pela porta: %s", fotos, e)
+        return {}
+
+
 def _fotos_do_processo(dir_processo: Path) -> list[Path]:
+    """As imagens do processo: as do disco somadas às que a porta guardou (o disco vence no mesmo nome)."""
     base = Path(dir_processo)
-    alvo = base / "fotos" if (base / "fotos").is_dir() else base
-    return sorted(p for p in alvo.rglob("*") if p.is_file() and p.suffix.lower() in _EXTS)
+    fotos = base / "fotos"
+    alvo = fotos if fotos.is_dir() else base
+    tem = {str(p.relative_to(alvo)): p for p in alvo.rglob("*") if p.is_file() and p.suffix.lower() in _EXTS}
+    for rel, p in _arquivadas(fotos).items():
+        if p.suffix.lower() in _EXTS:
+            tem.setdefault(rel, p)
+    return [tem[k] for k in sorted(tem)]
 
 
 def foto_local(dir_processo, rel: str) -> Path | None:
-    """O arquivo do manifesto (`fotos/NNN_pPP.jpg`) como está HOJE no disco: o próprio, ou a versão compacta
-    `.webp` que `tools/sei_compactar` deixou no lugar da página (original no it-campo, ver `compactado.json`)."""
+    """O arquivo do manifesto (`fotos/NNN_pPP.jpg`) como está HOJE: o próprio, a versão compacta `.webp` que
+    `tools/sei_compactar` deixou no lugar da página (original no it-campo, ver `compactado.json`), ou a cópia que a
+    porta única trouxe do HD2 (5/12/2026)."""
     p = Path(dir_processo) / rel
-    if p.is_file():
-        return p
-    w = p.with_suffix(".webp")
-    return w if w.is_file() else None
+    for c in (p, p.with_suffix(".webp")):
+        if c.is_file():
+            return c
+    if Path(rel).parts[:1] == ("fotos",):
+        arq = _arquivadas(Path(dir_processo) / "fotos")
+        sub = str(Path(*Path(rel).parts[1:]))
+        for c in (sub, str(Path(sub).with_suffix(".webp"))):
+            if c in arq:
+                return arq[c]
+    return None
 
 
 _RESSALVA = ("indício a apurar, não acusação; INDISPONÍVEL ≠ irregular; ausência de EXIF não é vício; "
