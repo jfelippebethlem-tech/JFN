@@ -70,3 +70,12 @@ def test_sem_medida_nao_renova_a_decisao_anterior(con):
     assert T.vigente(con, maximo=6) == 1                          # a anterior segue valendo até vencer...
     con.execute("UPDATE metricas SET quando = quando - interval '2 minutes' WHERE nome = 'teto_adaptativo'")
     assert T.vigente(con, maximo=6) is None                       # ...e vence: vale o yaml (a rodada sem medida não conta)
+
+
+def test_teto_baixo_nao_fica_preso_por_amostra():
+    """5/12/2026: em 1 vaga, com captura de ~5 min, a janela de 30 min nunca junta 10 jobs — «amostra pequena: mantém
+    1» se renovava a cada 15 min e o E2 ficou 31 h sem vaga. A amostra para SUBIR é proporcional ao teto (3 por vaga)."""
+    assert T.decidir(1, 3, 0, maximo=6)[0] == 2
+    assert T.decidir(1, 2, 0, maximo=6)[0] == 1
+    assert T.decidir(2, 6, 0, maximo=6)[0] == 3 and T.decidir(2, 5, 0, maximo=6)[0] == 2
+    assert T.decidir(1, 3, 1, maximo=6)[0] == 1                   # com falha não sobe

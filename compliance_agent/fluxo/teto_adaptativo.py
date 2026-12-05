@@ -24,7 +24,8 @@ ETIQUETA = "sei_rj_ip"
 TIPOS = ("arvore", "capturar")
 JANELA_S = 1800
 VALIDADE_S = 2 * 3600
-MIN_AMOSTRA = 10          # para SUBIR
+MIN_AMOSTRA = 10          # para SUBIR (teto ≥ 4); abaixo, 3 por vaga — em 1 vaga a janela nunca juntava 10 (5/12/2026)
+AMOSTRA_POR_VAGA = 3
 MIN_ERROS_CORTE = 3       # para DESCER basta isto acima de DESCE_ACIMA
 MEMORIA_CORTE_S = 6 * 3600  # o nível que sofreu corte não volta por 6 h (sem isso oscilava 2→3→corte a cada ~45 min)
 SOBE_ABAIXO, DESCE_ACIMA = 0.02, 0.05
@@ -44,8 +45,9 @@ def decidir(atual: int, n: int, erros: int, *, maximo: int, minimo: int = 1) -> 
         # corte NÃO espera amostra: falha em massa derruba a vazão, e a vazão baixa travava a descida (26/11 17h15)
         novo = max(minimo, atual // 2)
         return novo, f"falha de conexão {erros / n:.1%} ({erros} em {n}) > {DESCE_ACIMA:.0%}: {atual} → {novo}"
-    if n < MIN_AMOSTRA:
-        return atual, f"amostra pequena ({n} < {MIN_AMOSTRA} jobs na janela): mantém {atual}"
+    minimo_amostra = min(MIN_AMOSTRA, AMOSTRA_POR_VAGA * atual)
+    if n < minimo_amostra:
+        return atual, f"amostra pequena ({n} < {minimo_amostra} jobs na janela): mantém {atual}"
     taxa = erros / n
     if taxa > DESCE_ACIMA:
         novo = max(minimo, atual // 2)
