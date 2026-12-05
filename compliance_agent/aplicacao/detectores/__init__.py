@@ -30,6 +30,9 @@ Fatia 2 (fracionamento_siafe_sweep, governo_couto_regras com data de corte, fam�
 
 Regras únicas perdidas que a auditoria de 27/11/2026 achou (mapa O1.2 × sistema novo):
   e10.c_concentracao_nicho      fornecedor com > 60% de um nicho de objeto > R$ 5 mi na unidade/exercício (#14)
+
+Lacunas das tipologias (docs/TIPOLOGIAS-CORRUPCAO-E-DETECCAO.md §4, 5/12/2026):
+  e10.r052_pe_na_porta          OCP R052: 1º contrato pequeno (direto) → 2º ≥ 3,66× em até 365 dias, mesma unidade
 """
 from __future__ import annotations
 
@@ -58,6 +61,8 @@ MODULOS = {
     "e10.c_sede_fachada": "compliance_agent.aplicacao.detectores.sede_fachada",
     # 27/11/2026: regras únicas que a auditoria achou perdidas (mapa O1.2 × sistema novo)
     "e10.c_concentracao_nicho": "compliance_agent.aplicacao.detectores.concentracao_nicho",
+    # 5/12/2026: lacuna 4.1 de docs/TIPOLOGIAS-CORRUPCAO-E-DETECCAO.md (OCP R052 no Estado)
+    "e10.r052_pe_na_porta": "compliance_agent.aplicacao.detectores.pe_na_porta",
 }
 
 

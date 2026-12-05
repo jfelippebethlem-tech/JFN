@@ -149,7 +149,7 @@ VERSOES: dict[str, tuple[RegraVersao, ...]] = {
     **{rid: _sinal(rid) for rid in (
         "e10.tg_direta_salto", "e10.tg_emergencial_incumbente", "e10.tg_concentracao", "e10.tg_pico_vespera",
         "e10.tg_credor_estreante", "e10.tg_ob_anulada", "e10.tg_tac_aceleracao", "e10.c_sede_fachada",
-        "e10.c_concentracao_nicho")},
+        "e10.c_concentracao_nicho", "e10.r052_pe_na_porta")},
 }
 
 

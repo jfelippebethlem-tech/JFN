@@ -3142,6 +3142,7 @@ rotinas:
     - ['{py}', -m, compliance_agent.aplicacao.estagios.detectar, rodar, --detector, e10.tg_tac_aceleracao]
     - ['{py}', -m, compliance_agent.aplicacao.estagios.detectar, rodar, --detector, e10.c_sede_fachada]
     - ['{py}', -m, compliance_agent.aplicacao.estagios.detectar, rodar, --detector, e10.c_concentracao_nicho]
+    - ['{py}', -m, compliance_agent.aplicacao.estagios.detectar, rodar, --detector, e10.r052_pe_na_porta]
     parar_no_erro: true
     recursos: [cpu_pesado]
     nos: [vm2]

@@ -5635,6 +5635,39 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  e10.r052_pe_na_porta:
+    modulo: compliance_agent/aplicacao/detectores/pe_na_porta.py
+    simbolo: detectar
+    afirma: 'Pé na porta (OCP R052): os dois primeiros contratos do fornecedor na unidade — 1º ≥ R$ 10.000,00, 2º ≥
+      R$ 1.000.000,00 e ≥ 3,66× o 1º (cerca de Tukey medida), ≥ 7 dias entre eles; INDICIO quando o 1º foi contratação
+      direta e o 2º veio em até 365 dias (fornecedor-teste), INCERTO nos demais'
+    fonte:
+    - contratos_tcerj
+    - contratos_siga (forma de aquisição pelo nº SEI)
+    - dominio.elegibilidade (E9, exigência fornecedor)
+    grava: PG jfn_evidencias, esquema sombra (execucao_regra + achado), via estágio E10 detectar
+    consome:
+    - perícia E11 (ficha, sinais do E10 por processo)
+    - docs/TIPOLOGIAS-CORRUPCAO-E-DETECCAO.md §4.1
+    manchete: false
+    controle_positivo: tests/test_detector_e10_pe_na_porta.py::test_positivo_fornecedor_teste_direto_depois_grande
+    controle_negativo: tests/test_detector_e10_pe_na_porta.py::test_negativo_abaixo_da_cerca_mesmo_dia_estatal_e_simbolico
+    hipoteses_inocentes:
+    - hipotese: valor simbólico de registro (R$ 0,10 · R$ 1) no 1º contrato
+      excluida_por: compliance_agent/aplicacao/detectores/pe_na_porta.py:avaliar_par
+    - hipotese: instrumentos complementares do mesmo processo no mesmo dia
+      excluida_por: compliance_agent/aplicacao/detectores/pe_na_porta.py:avaliar_par
+    - hipotese: estatal ou ente público contratado diretamente por natureza
+      excluida_por: compliance_agent/aplicacao/detectores/pe_na_porta.py:avaliar_par
+    - hipotese: expansão legítima do serviço, piloto bem-sucedido ou emergência real seguida de licitação
+      excluida_por: null
+    dominio: contratos do espelho TCE-RJ elegíveis na E9 (fornecedor = E), por fornecedor × unidade
+    fp_medida: null
+    estado: ativo
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   e10.ob_paga_acima_liquidado:
     modulo: compliance_agent/aplicacao/detectores/contabil_siafe.py
     simbolo: _PagoAcima
