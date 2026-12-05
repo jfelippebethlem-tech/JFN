@@ -12,23 +12,10 @@
   ],
   "principal": "gdrive",
   "segunda_copia": ["b2", "r2", "mega", "dropbox", "blomp", "koofr", "box", "pcloud", "jottacloud", "idrive", "yandex", "filen", "drime", "dosya", "mediafire", "proton", "terabox"],
-  "remotos_fora": {"internxt": "conta grátis criada (22/11/2026), mas o plano grátis NÃO permite acesso por programa: rclone e a CLI oficial respondem 402 \"access not allowed for this user tier\" — só pelo site; fica fora (coordenador, 22/11/2026)"},
+  "remotos_fora": {"hd": "HD1 (JFN-HD1, 932 GB, D: no it-campo) APOSENTADO em 05/12/2026 — dono: «libera todo o hd1 jogando tudo pro 2 que é maior». Conteúdo copiado ao HD2 (remoto hd2) com md5 por arquivo (manifesto F:/JFN-Frio/_indice/hd1_para_hd2_20261205.jsonl, 0 erro); toda cópia `hd` do índice já tinha `hd2` ok (vm1 2, vm2 2.651, itcampo 51); após o esvaziamento as cópias `hd` viram hd1_esvaziado (tools/hd1_para_hd2_reindexar --aposentar-hd1). Era: local, hd:frio, hd:indice, so_no itcampo/vm1/vm2.", "internxt": "conta grátis criada (22/11/2026), mas o plano grátis NÃO permite acesso por programa: rclone e a CLI oficial respondem 402 \"access not allowed for this user tier\" — só pelo site; fica fora (coordenador, 22/11/2026)"},
   "partilha_por_maquina": {"vm1": 0.6, "vm2": 0.3, "itcampo": 0.1},
   "partilha_desconhecida": 0.1,
   "remotos": {
-    "hd": {
-      "tipo": "local",
-      "raiz": "hd:",
-      "frio": "hd:frio",
-      "indice": "hd:indice",
-      "medir": "about",
-      "margem_gb": 50,
-      "preferencia_download": 1,
-      "limites": {},
-      "so_no": ["itcampo", "vm1", "vm2"],
-      "_restricoes": "HD externo Seagate 932 GB no it-campo (D:); remoto rclone `hd` = alias para /mnt/d/JFN-Frio/porta. SÓ o it-campo o carrega (so_no). Dono 2/12/2026: «o it campo não deve ficar com esses arquivos do JFN, e sim deve ir pro HD externo» — destino do RE-OBTÍVEL lá (JFN_DESTINO_REOBTIVEL=hd na rotina do zelador do it-campo); o insubstituível continua na nuvem. 3/12/2026 (dono: «use o storage que tem no hd externo do it campo»): a VM-1 e a VM-2 chegam ao MESMO D:\\JFN-Frio\\porta por sftp sobre o ssh do it-campo (rclone `hd_sftp`: sftp, ssh=`ssh -o BatchMode=yes it-campo`, shell_type=powershell; `hd` = alias `hd_sftp:/D:/JFN-Frio/porta`) — md5/sha1 pelo PowerShell, ~5 MB/s medido; laptop desligado = HD inacessível (o pré-voo recusa e o ciclo fica para o próximo).",
-      "fontes": ["df no it-campo em 2/12/2026: D: 932 GB, 710 GB livres"]
-    },
     "hd2": {
       "tipo": "local",
       "raiz": "hd2:",

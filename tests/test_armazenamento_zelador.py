@@ -948,18 +948,19 @@ def test_hd_externo_so_existe_no_it_campo_e_vira_destino_do_reobtivel_la(monkeyp
     monkeypatch.setenv("JFN_MAQUINA", "vm3")                    # 3/12: o HD vai ao it-campo, à VM-1 e à VM-2 (sftp)
     monkeypatch.delenv("JFN_DESTINO_REOBTIVEL", raising=False)
     A.configurar()
-    assert "hd" not in A.NUVENS["remotos"] and "hd" not in A.DESTINOS and "hd" not in A.POLITICA["insubstituivel"][1]
+    assert "hd2" not in A.NUVENS["remotos"] and "hd2" not in A.DESTINOS and "hd2" not in A.POLITICA["insubstituivel"][1]
+    assert "hd" not in A.NUVENS["remotos"]          # 5/12/2026: HD1 aposentado (dono: «libera todo o hd1»)
     monkeypatch.setenv("JFN_MAQUINA", "itcampo")
-    monkeypatch.setenv("JFN_DESTINO_REOBTIVEL", "hd")
+    monkeypatch.setenv("JFN_DESTINO_REOBTIVEL", "hd2")
     A.configurar()
-    assert A.POLITICA["reobtivel"] == (("hd",),) and A.DESTINOS["hd"] == "hd:frio"
+    assert A.POLITICA["reobtivel"] == (("hd2",),) and A.DESTINOS["hd2"] == "hd2:frio" and "hd" not in A.DESTINOS
     # insubstituível: Drive + a 2ª nuvem que couber; o HD só como ÚLTIMA opção da 2ª vaga (2/12: B2 e R2 cheios e o
     # rclone do it-campo sem outras nuvens — o índice não tinha 2º lugar e todo ciclo abortava no fim)
-    assert set(A.POLITICA["insubstituivel"][1][-2:]) == {"hd", "hd2"} and A.INDICE_REMOTO["hd"] == "hd:indice"
+    assert A.POLITICA["insubstituivel"][1][-1] == "hd2" and A.INDICE_REMOTO["hd2"] == "hd2:indice"
     for vm in ("vm1", "vm2"):           # dono 3/12: «use o storage que tem no hd externo do it campo» — o MESMO hd:
         monkeypatch.setenv("JFN_MAQUINA", vm)
         A.configurar()
-        assert A.POLITICA["reobtivel"] == (("hd",),) and A.DESTINOS["hd"] == "hd:frio"
+        assert A.POLITICA["reobtivel"] == (("hd2",),) and A.DESTINOS["hd2"] == "hd2:frio"
     monkeypatch.setenv("JFN_MAQUINA", "vm3")
     with pytest.raises(ValueError):
         A.configurar()                                                         # nó sem o HD pedindo o HD: recusa
@@ -1033,7 +1034,7 @@ def test_stat_no_hd_local_pede_so_md5_e_sha1(tmp_path, monkeypatch):
     try:
         rc = _rc(tmp_path)
         rc.orcamento.maq = "itcampo"
-        rc.stat("hd:frio/x.tar")
+        rc.stat("hd2:frio/x.tar")
         rc.stat("gdrive:frio/x.tar")
         hd, gd = [c for c in rc.chamadas if c[0] == "lsjson"]
         assert "--hash-type" in hd and "md5" in hd and "sha1" in hd and hd.count("--hash-type") == 2
@@ -1088,7 +1089,7 @@ def test_hd2_de_4tb_e_destino_do_reobtivel_nos_tres_nos(monkeypatch):
         monkeypatch.setenv("JFN_MAQUINA", no)
         A.configurar()
         assert A.POLITICA["reobtivel"] == (("hd2",),) and A.DESTINOS["hd2"] == "hd2:frio"
-        assert "hd" in A.DESTINOS and "hd" in A.PREFERENCIA_DOWNLOAD
+        assert "hd" not in A.DESTINOS and "hd" not in A.PREFERENCIA_DOWNLOAD   # HD1 aposentado em 05/12/2026
         assert A.INDICE_REMOTO["hd2"] == "hd2:indice"
     monkeypatch.setenv("JFN_MAQUINA", "vm3")
     with pytest.raises(ValueError):
