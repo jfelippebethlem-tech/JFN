@@ -32,3 +32,9 @@ def test_item_legado_sem_aquisicao_vai_ao_itcampo_so_a_partir_de_outro_no():
 def test_no_unico_ou_sem_pista_cai_no_erro_normal():
     assert E7.no_do_original(_Con("itcampo"), "p", "sei:1", "abc", {"nos": ["vm2"]}, "vm2") is None
     assert E7.no_do_original(_Con(None), "p", "sei:1", "abc", NOS, "vm2") is None
+
+
+def test_ocr_pendente_e_espera_e_nao_gasta_tentativa():
+    from compliance_agent.fluxo.fila import Adiado
+    e = E7.OcrPendente("p sei:1: 2 página(s) escaneada(s) sem OCR terminado")
+    assert isinstance(e, Adiado) and isinstance(e, RuntimeError) and e.reabre_em is not None

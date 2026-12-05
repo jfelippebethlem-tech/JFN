@@ -10,7 +10,7 @@ Entrada: `arquivar:<processo>|<doc_id>|<sha16>` — o evento `confirmar_ocr/*` (
 
 TRAVAS, na ordem (cada uma testada):
   1. NADA QUE O E5 AINDA PRECISA SAI: a versão tem página `escaneada` no E4 e não tem `transformacao` `ocr` ⇒
-     `OcrPendente` (o job volta com backoff; o PDF fica quente na VM-2). Também a fila LEGADA de OCR
+     `OcrPendente` (espera conhecida: `Adiado`, volta em 1 h sem gastar tentativa; o PDF fica quente na VM-2). Também a fila LEGADA de OCR
      (`data/sei_ocr_gpu_fila.txt` e o que a reserva tem reservado), enquanto ela existir;
   2. o arquivo É a versão: sha256 recalculado = o da versão (senão ErroPermanente — outro arquivo no lugar);
   3. GUARDAR pela porta única (`Destino.guardar`, classe `sei_pdf` = re-obtível, 1 cópia no Drive);
@@ -52,8 +52,17 @@ CLASSE = "sei_pdf"
 FILA_OCR_LEGADA = A.RAIZ / "data" / "sei_ocr_gpu_fila.txt"
 
 
-class OcrPendente(RuntimeError):
-    """O OCR desta versão ainda não terminou: o original não sai da VM-2 (o job tenta de novo depois)."""
+OCR_PENDENTE_REABRE_S = 3600
+
+
+class OcrPendente(Adiado):
+    """O OCR desta versão ainda não terminou: o original não sai da VM-2 (o job tenta de novo depois).
+    5/12/2026: era RuntimeError e gastava as tentativas — 90 jobs na quarentena só por esperar o OCR (fila de ~11 mil).
+    Esperar o produtor é `Adiado`: volta em 1 h sem gastar tentativa."""
+
+    def __init__(self, motivo: str):
+        import datetime as _dt
+        super().__init__(motivo, reabre_em=_dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(seconds=OCR_PENDENTE_REABRE_S))
 
 
 def md5_arquivo(p: Path) -> str:
