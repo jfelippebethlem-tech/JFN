@@ -307,7 +307,7 @@ rotinas:
     estagio: E2
     descricao: 'Semeador do backlog do E2 (O9.0): processos SEI-RJ com OB paga e sem árvore viram jobs nativos arvore:<processo> na prioridade única (arvore.fila / prioridade.ordenar, cota Couto como reserva), teto por ciclo, idempotente pela chave'
     comando: ['{py}', -m, tools.e2_semear, --teto, '40']
-    recursos: [cpu_leve]
+    recursos: [cpu_pesado]     # 4/12/2026: pico medido 1,15 GB (/usr/bin/time; `arvore.fila` ordena o universo inteiro) > 1G do cpu_leve — o kernel matava por OOM no cgroup e o fluxo registrava «rc=-15» (2 rodadas em quarentena, 3 canceladas)
     nos: [vm1]
     timeout_s: 1800
     volta: {nos: [], nota: 'sem volta: o compliance.db só existe na VM-1'}
