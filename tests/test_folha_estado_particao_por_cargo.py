@@ -31,6 +31,7 @@ def lock_isolado(tmp_path, monkeypatch):
     """O lock de instância única mora num caminho fixo: sem isolar, um run de verdade em curso
     faz o teste sair por 'já em execução' e passar/falhar por motivo alheio ao que ele mede."""
     monkeypatch.setattr(F, "_LOCK", tmp_path / "folha_estado.lock")
+    monkeypatch.setattr(F, "_VARRIDAS", tmp_path / "varridas.json")
 
 
 @pytest.fixture()
@@ -54,17 +55,21 @@ def api_falsa(monkeypatch):
 
     def _get_falso(_client, params):
         pedidos.append(dict(params))
+        if "codCargo" not in params and "codTipoVinculo" not in params:    # total da competência
+            return {"totalElements": 0}
         pagina = params["page"]
+        part = params.get("codCargo", f"v{params.get('codTipoVinculo')}")
         if pagina >= 2:
             return {"totalPages": 2, "remuneracoes": []}
         return {"totalPages": 2, "remuneracoes": [{
-            "nomeServidor": f"FULANO {params['codCargo']}-{pagina}", "funcaoCargo": "CARGO",
-            "orgao": "ORGAO", "matriculaServidor": f"{params['codCargo']}{pagina}",
+            "nomeServidor": f"FULANO {part}-{pagina}", "funcaoCargo": "CARGO",
+            "orgao": "ORGAO", "matriculaServidor": f"{part}{pagina}",
             "cpf": "***.889.157-**", "vinculo": "CONCURSO PUBLICO",
             "totalVantagens": 1, "valorLiquido": 1, "totalDescontos": 0}]}
 
     monkeypatch.setattr(F, "_get", _get_falso)
     monkeypatch.setattr(F, "_cargos", lambda _client: [10, 20, 30])
+    monkeypatch.setattr(F, "_pensoes", lambda _client: [22])
     return pedidos
 
 
@@ -86,8 +91,9 @@ def test_toda_pagina_pedida_traz_codcargo(api_falsa, monkeypatch, db):
     F.coletar(paginas_por_run=50, pausa=0, db_path=db)
 
     assert api_falsa, "nenhuma página pedida"
-    assert all("codCargo" in p for p in api_falsa), (
-        f"pediu sem partição: {[p for p in api_falsa if 'codCargo' not in p][:2]}")
+    paginas = [p for p in api_falsa if p.get("size") != 10]                 # size 10 = conferência do total
+    assert all("codCargo" in p or "codTipoVinculo" in p for p in paginas), (
+        f"pediu sem partição: {[p for p in paginas if 'codCargo' not in p][:2]}")
 
 
 def test_percorre_todos_os_cargos(api_falsa, monkeypatch, db):
@@ -96,7 +102,8 @@ def test_percorre_todos_os_cargos(api_falsa, monkeypatch, db):
 
     F.coletar(paginas_por_run=50, pausa=0, db_path=db)
 
-    assert {p["codCargo"] for p in api_falsa} == {10, 20, 30}
+    assert {p["codCargo"] for p in api_falsa if "codCargo" in p} == {10, 20, 30}
+    assert {p["codTipoVinculo"] for p in api_falsa if "codTipoVinculo" in p} == {22}     # pensionistas (4/12)
 
 
 def test_retoma_do_cargo_e_pagina_do_progresso(api_falsa, monkeypatch, db):
@@ -107,7 +114,7 @@ def test_retoma_do_cargo_e_pagina_do_progresso(api_falsa, monkeypatch, db):
     F.coletar(paginas_por_run=50, pausa=0, db_path=db)
 
     assert api_falsa[0]["codCargo"] == 20 and api_falsa[0]["page"] == 1, api_falsa[0]
-    assert 10 not in {p["codCargo"] for p in api_falsa}, "refez um cargo já concluído"
+    assert 10 not in {p.get("codCargo") for p in api_falsa}, "refez um cargo já concluído"
 
 
 def test_so_marca_completa_no_ultimo_cargo(api_falsa, monkeypatch, db):
@@ -119,7 +126,7 @@ def test_so_marca_completa_no_ultimo_cargo(api_falsa, monkeypatch, db):
 
     marcados = [s for s in salvos if s["completa"]]
     assert marcados, "varreu os 3 cargos e nunca marcou completa"
-    assert all(s["cargo"] == 30 for s in marcados), (
+    assert all(s["cargo"] == "v22" for s in marcados), (
         f"marcou completa antes do último cargo: {marcados}")
     assert r.get("completa") is True
 
@@ -170,3 +177,18 @@ def test_sem_lista_de_cargos_nao_varre_global(monkeypatch, db):
 
     assert r.get("erro"), "silenciou a falta da lista de cargos"
     assert not r.get("completa")
+
+
+def test_completa_volta_a_ser_varrida_quando_a_api_cresce(monkeypatch, db, tmp_path):
+    """4/12/2026: 2026-11 «completa» com 2.611 de 438.680 e 2026-10 abandonada com 1 — o coletor nunca mais olhava.
+    Agora o alvo é a competência mais antiga da janela com banco abaixo da API e não varrida com ESTE total."""
+    totais = {(2026, 9): 3, (2026, 10): 5, (2026, 11): 7}
+    con = sqlite3.connect(db)
+    con.executemany("INSERT INTO registros_folha (nome, competencia, fonte) VALUES (?,?,?)",
+                    [(f"n{i}", "2026-09", F._FONTE) for i in range(3)] + [("x", "2026-10", F._FONTE)])
+    monkeypatch.setattr(F, "_total_api", lambda c, a, m: totais.get((a, m), 0))
+    assert F._alvo(None, con, (2026, 11)) == ("2026-10", 5)                 # 09 está em dia; 10 abandonada
+    F._VARRIDAS.write_text('{"2026-10": 5}')
+    assert F._alvo(None, con, (2026, 11)) == ("2026-11", 7)                 # 10 varrida com este total: lacuna
+    totais[(2026, 10)] = 9                                                  # a fonte publicou mais
+    assert F._alvo(None, con, (2026, 11)) == ("2026-10", 9)

@@ -170,13 +170,18 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "(`codCargo=0` → total 0). Eles só existem na listagem global, onde a janela de 10.000 "
             "páginas volta a valer: medido por amostra, ~42% deles (≈96.750) caberiam numa passada "
             "global complementar; **~131 mil (14,4% do universo) ficam fora dos dois eixos**. "
-            "Permanece: `size` ≤ 50 (>50 → HTTP 400) e `nome` só com o nome completo exato."),
+            "Permanece: `size` ≤ 50 (>50 → HTTP 400) e `nome` só com o nome completo exato. "
+            "**SUPERADO em 4/12/2026:** o `/v3/api-docs` da própria API lista os filtros OFICIAIS "
+            "(`empCodigo`, `subempCodigo`, `situacao`, `codCargo`, `codTipoVinculo`, `matricula`, `cpf`); "
+            "`codTipoVinculo` filtra (PENSÃO = 22: 91.243 em 2020-01; códigos 19–24 são pensão). "
+            "`/remuneracoes/csv` sem filtro estoura (HTTP 504 em 60 s). A ordem da listagem global "
+            "NÃO é estável entre chamadas (a página 0 alterna o 1º registro) — paginar o global é inseguro."),
         caminho_alternativo=(
-            "Implementado para quem TEM cargo: `collectors/folha_estado.py` varre cargo a cargo "
-            "com `codCargo` (1.136 códigos de `/remuneracoes/cargos`). Para os pensionistas, falta "
-            "uma passada global complementar (páginas 0–9.999, guardando só os sem cargo) — "
-            "recupera ~42% deles; o restante exige LAI à SEPLAG/RIOPREVIDÊNCIA."),
-        medido_em="2026-08-01",
+            "`collectors/folha_estado.py` e `tools/folha_estado_historico.py` (4/12/2026): partição por "
+            "cargo (`codCargo`) + partição de pensão (`codTipoVinculo` 19–24, só as linhas sem cargo). "
+            "O que ainda ficar fora (sem cargo e sem vínculo de pensão) é medido contra o totalElements e "
+            "declarado (`fora_das_particoes`), nunca contado como 0."),
+        medido_em="2026-12-04",
     ),
     LimiteDeFonte(
         fonte="Folha do TJRJ (Anexo VIII CNJ) e Câmara Municipal do Rio",

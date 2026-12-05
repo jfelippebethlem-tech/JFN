@@ -36,6 +36,16 @@ def meses(de: str, ate: str) -> list[str]:
     return out
 
 
+def pensoes(c: httpx.Client) -> list[int]:
+    """Códigos de `codTipoVinculo` de pensão (filtro oficial do /v3/api-docs da API; `vinculo`/`folhaRef` são
+    IGNORADOS por ela e devolvem o total inteiro — medido 4/12/2026)."""
+    try:
+        vs = c.get(f"{F._BASE}/remuneracoes/vinculos", headers=F._H, timeout=60).json()
+    except Exception:
+        return []
+    return sorted(int(v["codigo"]) for v in vs if "PENS" in str(v.get("descricao") or "").upper())
+
+
 def competencia(d: Path, comp: str) -> dict:
     marca = d / f"ok_{comp}"
     if marca.exists():
@@ -48,16 +58,24 @@ def competencia(d: Path, comp: str) -> dict:
         cargos = F._cargos(c)
         if not cargos or not api:
             return {**tot, "erro": "API sem cargos ou sem total para a competência"}
-        for cargo in cargos:
+        if not pensoes(c):
+            return {**tot, "erro": "API sem a lista de vínculos (pensões) — partição incompleta, não coleta"}
+        # partição 1: por cargo (só alcança quem TEM cargo). Partição 2: pensionistas, que não têm cargo — medido em
+        # 4/12/2026 na competência 2020-01: soma por cargo = 408.363 de 512.527 (a diferença inteira eram linhas sem
+        # cargo; PENSÃO 91.243 + PENSÃO ESPECIAL 6.554). Na 2 só entra linha SEM cargo (a com cargo já veio na 1).
+        particoes = [("codCargo", cg, False) for cg in cargos] + [("codTipoVinculo", v, True) for v in pensoes(c)]
+        tot["sem_cargo"] = 0
+        for campo, cargo, so_sem_cargo in particoes:
             pagina = 0
             while True:
-                j = F._get(c, {"page": pagina, "size": F._SIZE, "ano": ano, "mes": mes, "codCargo": cargo})
+                j = F._get(c, {"page": pagina, "size": F._SIZE, "ano": ano, "mes": mes, campo: cargo})
                 if j is None:
                     tot["erros"] += 1
                     break
                 for r in j.get("remuneracoes") or []:
-                    if not r.get("nomeServidor"):
+                    if not r.get("nomeServidor") or (so_sem_cargo and r.get("funcaoCargo")):
                         continue
+                    tot["sem_cargo"] += so_sem_cargo
                     out.write(json.dumps({"nome": r["nomeServidor"], "cpf": F._cpf_middle6(r.get("cpf") or ""),
                                           "orgao": r.get("orgao") or "", "cargo": r.get("funcaoCargo") or "",
                                           "vinculo": (r.get("vinculo") or "")[:50],

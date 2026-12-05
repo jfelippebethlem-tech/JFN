@@ -38,6 +38,8 @@ from compliance_agent.collectors import folha_estado as F
 def lock_isolado(tmp_path, monkeypatch):
     """Sem isolar o lock, um run de verdade em curso faz `coletar` sair por 'já em execução'."""
     monkeypatch.setattr(F, "_LOCK", tmp_path / "folha_estado.lock")
+    monkeypatch.setattr(F, "_VARRIDAS", tmp_path / "varridas.json")
+    monkeypatch.setattr(F, "_pensoes", lambda _c: [22])          # nunca a rede (4/12/2026)
 
 
 def test_existe_teto_de_pagina_declarado():

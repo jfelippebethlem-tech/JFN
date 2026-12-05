@@ -52,6 +52,12 @@ _FONTE = "gesperj_estado"
 _PROGRESSO = dir_dados() / "folha_estado_progresso.json"
 # lock de instância única, como constante para o teste não disputar o flock de um run em curso
 _LOCK = dir_dados() / "folha_estado.lock"
+# {competência: totalElements da API quando a varredura TERMINOU} — 4/12/2026: o progresso marcava «completa» e o
+# coletor nunca mais olhava a competência; a API publica aos poucos (2026-11 varrida com 2.611 de 438.680; 2026-10
+# abandonada com 1 de 495.154). Agora a competência é revarrida quando o total da API mudou desde a varredura.
+_VARRIDAS = dir_dados() / "folha_estado_varridas.json"
+_JANELA_COMPETENCIAS = 3          # as N mais recentes com dado são conferidas, da mais antiga para a mais nova
+_TOLERANCIA = 0.005
 _SIZE = 50  # máximo aceito pela API (validação rejeita >50 e <10)
 # TETO DE JANELA DO BACKEND. Medido em 31/07/26: a partir da página 10.000 a API devolve HTTP 200
 # com a MESMA fatia de 50 registros (páginas 12825, 12826, 12840, 12864 e 17000 têm overlap 50/50),
@@ -127,6 +133,51 @@ def _cargos(client: httpx.Client) -> list[int]:
     return []
 
 
+def _pensoes(client: httpx.Client) -> list[int]:
+    """`codTipoVinculo` de pensão: partição dos pensionistas, que NÃO têm cargo e por isso nenhuma partição por cargo
+    os alcança (soma por cargo de 2020-01 = 408.363 de 512.527; a diferença inteira era pensão). Filtro OFICIAL do
+    /v3/api-docs (`vinculo`, `folhaRef`, `orgao` são ignorados pela API e devolvem o total inteiro — 4/12/2026)."""
+    try:
+        vs = client.get(f"{_BASE}/remuneracoes/vinculos", headers=_H, timeout=60).json()
+    except Exception:
+        return []
+    return sorted(int(v["codigo"]) for v in vs if "PENS" in str(v.get("descricao") or "").upper())
+
+
+def _total_api(client: httpx.Client, ano: int, mes: int) -> int:
+    j = _get(client, {"page": 0, "size": 10, "ano": ano, "mes": mes}) or {}
+    return int(j.get("totalElements") or 0)
+
+
+def _varridas() -> dict:
+    try:
+        v = json.loads(_VARRIDAS.read_text())
+        return v if isinstance(v, dict) else {}
+    except Exception:
+        return {}
+
+
+def _alvo(client: httpx.Client, con, ultima: tuple[int, int]) -> tuple[str, int] | None:
+    """A competência mais ANTIGA (entre as `_JANELA_COMPETENCIAS` mais recentes) que falta: banco abaixo do total da
+    API e não varrida até o fim com ESTE total. None = todas em dia."""
+    a, m = ultima
+    comps = []
+    for _ in range(_JANELA_COMPETENCIAS):
+        comps.append((a, m))
+        a, m = (a - 1, 12) if m == 1 else (a, m - 1)
+    feitas = _varridas()
+    for a, m in reversed(comps):
+        comp = f"{a:04d}-{m:02d}"
+        api = _total_api(client, a, m)
+        if not api:
+            continue
+        no_banco = con.execute("SELECT count(*) FROM registros_folha WHERE fonte=? AND competencia=?",
+                               (_FONTE, comp)).fetchone()[0]
+        if no_banco < api * (1 - _TOLERANCIA) and feitas.get(comp) != api:
+            return comp, api
+    return None
+
+
 def _carregar_progresso() -> dict:
     """{"competencia","cargo","pagina","completa"} do último run, ou {} (ausente/corrompido)."""
     try:
@@ -177,17 +228,23 @@ def coletar(paginas_por_run: int = 1500, pausa: float = 0.35, db_path: str | Non
                 comp_am = ultima_competencia(client)
                 if not comp_am:
                     return {**tot, "erro": "nenhuma competência com dado (API fora?)"}
-                ano, mes = comp_am
-                comp = f"{ano:04d}-{mes:02d}"
+                alvo = _alvo(client, con, comp_am)
+                if alvo is None:
+                    return {**tot, "competencia": f"{comp_am[0]:04d}-{comp_am[1]:02d}", "completa": True}
+                comp = alvo[0]
+                ano, mes = int(comp[:4]), int(comp[5:7])
                 pagina = 0
-                if prog.get("competencia") == comp and prog.get("completa"):
-                    return {**tot, "competencia": comp, "completa": True}
             tot["competencia"] = comp
             # PARTIÇÃO POR CARGO: sem ela a varredura global morre no teto de janela (55%).
             cargos = _cargos(client)
             if not cargos:
                 return {**tot, "competencia": comp,
                         "erro": "lista de cargos indisponível (/remuneracoes/cargos)"}
+            pens = _pensoes(client)
+            if not pens:
+                return {**tot, "competencia": comp,
+                        "erro": "lista de vínculos indisponível (/remuneracoes/vinculos): sem a partição de pensão"}
+            cargos = list(cargos) + [f"v{v}" for v in pens]      # partição: cargo (int) ou vínculo de pensão ("v22")
             cargo_prog = prog.get("cargo") if prog.get("competencia") == comp else None
             if cargo_prog in cargos:
                 i0 = cargos.index(cargo_prog)
@@ -234,8 +291,8 @@ def coletar(paginas_por_run: int = 1500, pausa: float = 0.35, db_path: str | Non
                 if idx > i0:
                     pagina = 0
                 while tot["paginas"] < paginas_por_run:
-                    j = _get(client, {"page": pagina, "size": _SIZE, "ano": ano, "mes": mes,
-                                      "codCargo": cargo})
+                    filtro = ({"codTipoVinculo": int(cargo[1:])} if isinstance(cargo, str) else {"codCargo": cargo})
+                    j = _get(client, {"page": pagina, "size": _SIZE, "ano": ano, "mes": mes, **filtro})
                     if j is None:
                         tot["erros"] += 1
                         break
@@ -275,6 +332,16 @@ def coletar(paginas_por_run: int = 1500, pausa: float = 0.35, db_path: str | Non
                     break
             _gravar(completa=fim)
             tot["completa"] = fim
+            if fim:
+                # varredura até o fim: registra o total da API desta varredura e DECLARA o que ficou fora das
+                # partições (sem cargo e sem vínculo de pensão — inalcançável pela API, medido, nunca 0)
+                api = _total_api(client, ano, mes)
+                no_banco = con.execute("SELECT count(*) FROM registros_folha WHERE fonte=? AND competencia=?",
+                                       (_FONTE, comp)).fetchone()[0]
+                v = _varridas()
+                v[comp] = api
+                gravar_atomico(_VARRIDAS, json.dumps(v))
+                tot.update(total_api=api, no_banco=no_banco, fora_das_particoes=max(api - no_banco, 0))
     finally:
         con.close()
         lock.close()  # solta o flock
