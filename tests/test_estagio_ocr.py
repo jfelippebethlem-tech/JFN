@@ -553,3 +553,22 @@ def test_evento_sem_pagina_escaneada_conclui_sem_ocr_qualquer_origem(monkeypatch
     pl = {"processo": PROC, "doc_id": "sei:2", "sha256": sha, "raiz_texto": str(tmp_path / "texto")}
     r = O._handler(pl, ctx("ocr", "sei:2", sha, 1))
     assert [(e["tipo"], "rel" in e["detalhe"]) for e in r.eventos] == [("sem_ocr", False)]
+
+
+def test_ppocrv6_500_leva_o_motivo_do_servidor(monkeypatch):
+    """5/12/2026: o 500 do servidor traz {"erro": ...}; a quarentena precisa do motivo, não só «HTTP Error 500»."""
+    import io
+    import urllib.error
+    import urllib.request
+
+    import numpy as np
+    import pytest
+
+    from compliance_agent.aplicacao.estagios import ocr as O
+
+    def _falha(req, timeout=0):
+        raise urllib.error.HTTPError(req.full_url, 500, "Internal Server Error", {},
+                                     io.BytesIO(b'{"erro": "RuntimeError: CUDA out of memory"}'))
+    monkeypatch.setattr(urllib.request, "urlopen", _falha)
+    with pytest.raises(O.ErroInferencia, match="HTTP 500: .*CUDA out of memory"):
+        O.ExecutorPPOCRv6("http://x").ler_img(np.zeros((8, 8, 3), dtype=np.uint8))

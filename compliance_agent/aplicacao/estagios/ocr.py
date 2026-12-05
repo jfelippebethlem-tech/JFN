@@ -470,6 +470,12 @@ class ExecutorPPOCRv6:
         try:
             with urllib.request.urlopen(req, timeout=300) as r:
                 d = json.loads(r.read().decode())
+        except urllib.error.HTTPError as e:        # 5/12/2026: o 500 traz o motivo no corpo ({"erro": ...}); sem ele a
+            try:                                   # quarentena só dizia «HTTP Error 500» (13 jobs sem causa)
+                corpo = e.read().decode(errors="replace")[:300]
+            except OSError:
+                corpo = ""
+            raise ErroInferencia(f"PP-OCRv6: HTTP {e.code}: {corpo}") from e
         except (urllib.error.URLError, OSError, ValueError) as e:      # servidor fora/erro HTTP/JSON: tenta de novo
             raise ErroInferencia(f"PP-OCRv6: {type(e).__name__}: {str(e)[:200]}") from e
         if "texto" not in d:
