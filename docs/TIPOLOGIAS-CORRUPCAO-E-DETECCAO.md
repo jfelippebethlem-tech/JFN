@@ -1,6 +1,6 @@
 # Tipologias de corrupção e irregularidade × como o JFN detecta
 
-**Versão:** 1.2 · 05/12/2026 (§6 livros e doutrina · §7 casos do RJ · §8 lei 8.666 × 14.133 · §9 dúvidas abertas) · pedido do dono (5/12): «pesquise as principais formas de corrupção e irregularidades nos
+**Versão:** 1.3 · 05/12/2026 (§10 ideias novas medidas no dado · §6 livros e doutrina · §7 casos do RJ · §8 lei 8.666 × 14.133 · §9 dúvidas abertas) · pedido do dono (5/12): «pesquise as principais formas de corrupção e irregularidades nos
 contratos e licitações e no serviço público, depois pense em como nosso sistema pode identificar»
 **Esfera:** controle externo (TCE-RJ / ALERJ). Sinal de alerta = **indício**, nunca acusação; presunção de regularidade;
 INDISPONÍVEL ≠ 0; CPF mascarado.
@@ -310,3 +310,14 @@ Decreto 12.807/2025 ([Planalto](https://www.planalto.gov.br/ccivil_03/_ato2023-2
 4. **TCE-RJ sobre OS de saúde** (quarteirização, taxa de administração) — buscar no portal de jurisprudência do TCE-RJ; nada achado na web aberta.
 5. **Situação processual** de Fatura Exposta, Quinto do Ouro (AP 897 no STJ) e Tris in Idem — imputação ≠ condenação.
 6. Livro de 6.1.5: autor confirmado — **Fernando Antônio de Alencar Alves de Oliveira Júnior** (tese UnB 2022, [repositório](https://repositorio.unb.br/bitstream/10482/46490/1/2022_FernandoAnt%c3%b4niodeAlencarAlvesdeOliveiraJ%c3%banior_.pdf); 2ª ed. 2026, 478 p.): ler a parte empírica (casos CADE 1994–2019) para o controle positivo do conluio.
+
+## 10. Ideias novas — o que foi implementado e o que a base não sustenta (05/12/2026, 17h40)
+
+| # | Ideia | Estado | Medida no dado real |
+|---|---|---|---|
+| 4 | Amontoado logo abaixo do teto de dispensa, por UG/exercício | **Implementado** — `compliance_agent/amontoado_teto_ug.py` (tier 3, sem manchete, sob demanda; controles + e − em `tests/test_amontoado_teto_ug.py`) | 1.388.414 OB do SIAFE (2016–2026). 1ª rodada: 16 UG/exercício — as duas do topo eram **valor tabelado** (UG 156100/2026: 109 de 111 OB de R$ 60.000,00 exatos; 150100/2025: 153 de 167). Com a hipótese inocente «mesmo valor exato a ≥ 5 credores» fora: **12 UG/exercício, 8 em 2021–2023** (teto da Lei 8.666, R$ 17.600,00). É SINAL: falta ler as contratações. |
+| 1 | Fornecedor que acompanha o gestor | **Não implementado — limite de fonte** | A base não diz quem ordenou cada pagamento: `ob_orcamentaria_siafe.assinatura_digital` = «Não Solicitado» ou vazio em 100% das 1.388.414 OB; `nl_siafe.assinatura_eletronica` idem (116.983). O DOERJ da casa cobre só 02/01–04/12/2026 e o ato de nomeação/exoneração não traz a UG. Montar por regex no DOERJ geraria vínculo pessoa→UG sem prova primária. |
+| 6 | Efeito saída (aceleração de OB antes da exoneração do ordenador) | **Não implementado — mesmo limite** | Precisa da data de saída do ordenador de cada UG; mesma lacuna do item 1. |
+
+**O que destrava 1 e 6:** uma fonte de «ordenador de despesa por UG e período» — candidatos: (a) espelho da OB/NE no SIAFE (a tela traz o responsável pela assinatura quando há assinatura eletrônica; hoje vem «Não Solicitado»); (b) coleta do DOERJ de 2021–2025 + tabela manual órgão→UG conferida; (c) rol de responsáveis da prestação de contas no TCE-RJ. Nenhum é automático hoje — decisão do dono sobre qual perseguir.
+
