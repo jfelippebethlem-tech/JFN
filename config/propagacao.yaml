@@ -673,7 +673,8 @@ derivados:
     onde: registro do cérebro (data/propagacao.db) → jfn-brain · vault ~/vault/jfn/pericias-agente/ e jfn/automelhoria-licoes.md · docs/ARQUITETURA-SEGUNDO-CEREBRO.md
     # sem LLM e sem rede: só registra; quem envia é este despachante. Nível de prova medido por código (citação
     # literal no texto arquivado do processo; OB por número e valor no SIAFE). Só relê o processo de laudo novo/alterado.
-    depende: [pericia_agentes, autoaprimoramento_registro]
+    # vault_casos_md (05/12/2026): caso escrito à mão ficava sem esfera/ug (CNF-12) até a próxima perícia
+    depende: [pericia_agentes, autoaprimoramento_registro, vault_casos_md]
     comando: ["{py}", "-m", "compliance_agent.cerebro_ponte", "sincronizar"]
     peso: leve
     debounce_s: 600

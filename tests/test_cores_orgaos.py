@@ -93,3 +93,17 @@ def test_esfera_e_poder_cnf12_sem_chute():
     autor = co.marcar_nota("---\ntipo: caso\nesfera: federal\ntags: [caso]\n---\nc\n", "180100", NOMES)
     assert "esfera: federal" in autor and autor.count("esfera:") == 1          # o autor vence
     assert co.esfera_poder("x", {"x": "Tribunal de Justiça do Estado"}, "") == ("estadual", "Judiciário")
+
+
+def test_caso_escrito_a_mao_dispara_o_marcador_cnf12():
+    # 05/12/2026: caso novo com ug válida ficou sem esfera (CNF-12) — o marcador só roda em `cerebro_ponte sincronizar`,
+    # que só era disparado por perícia/automelhoria; editar caso no vault (fonte `vault_casos_md`) não o acordava
+    import yaml
+    nota = ('---\ntipo: caso\nstatus: aberto\ntags: [caso, locacao]\n# jfn:propriedades — x\norgao: "Departamento X"\n'
+            'ug: "263100"\ncnpj:\n# jfn:propriedades:fim\n---\nc\n')
+    m = co.marcar_nota(nota, None, {"263100": "Departamento de Transito do RIO de Janeiro"})
+    assert "esfera: estadual" in m and "poder: Executivo" in m
+    prop = yaml.safe_load((co.RAIZ / "config" / "propagacao.yaml").read_text(encoding="utf-8"))
+    assert "vault_casos_md" in prop["derivados"]["cerebro_ponte"]["depende"]
+    fluxo = yaml.safe_load((co.RAIZ / "config" / "fluxo.yaml").read_text(encoding="utf-8"))
+    assert "vault_casos_md" in fluxo["rotinas"]["cerebro_ponte"]["evento"]["depende"]

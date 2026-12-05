@@ -2710,7 +2710,7 @@ rotinas:
     efeito: {descricao: data/cerebro_ponte_estado.json regravado depois do início, arquivo: data/cerebro_ponte_estado.json}
     prioridade: 85
     evento:
-      depende: [pericia_agentes, autoaprimoramento_registro]
+      depende: [pericia_agentes, autoaprimoramento_registro, vault_casos_md]   # 05/12: caso à mão sem esfera (CNF-12)
       debounce_s: 600
       intervalo_min_s: 1800
       agrupar: true
