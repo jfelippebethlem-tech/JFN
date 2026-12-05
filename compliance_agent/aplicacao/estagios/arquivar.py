@@ -45,7 +45,7 @@ from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, Estagi
 from compliance_agent.aplicacao.estagios import arvore as A
 from compliance_agent.aplicacao.estagios import ocr as O
 from compliance_agent.aplicacao.estagios import texto as T
-from compliance_agent.fluxo.fila import Resultado
+from compliance_agent.fluxo.fila import Adiado, Resultado
 
 VERSAO = "e7-1"
 CLASSE = "sei_pdf"
@@ -168,6 +168,27 @@ def localizar(con, processo: str, doc_id: str, sha: str, payload: dict) -> Path 
         return None
 
 
+def no_do_original(con, processo: str, doc_id: str, sha: str, payload: dict, aqui: str) -> str | None:
+    """O OUTRO nó da lista do job que guarda o original, ou None (5/12/2026).
+
+    O E7 aceita `[vm2, itcampo]` e quem reserva primeiro pode não ter o arquivo: em 5/12, 254 jobs foram à quarentena
+    («não está no disco») com os 177 originais no it-campo. Versão com aquisição registrada: o nó da aquisição. Item da
+    fila legada (`rel`) sem aquisição: o it-campo, único com os HDs (D:/F:) de `ocr.raizes_legado`. Nunca devolve o
+    próprio nó — quem foi apontado e também não acha cai no erro normal (sem pingue-pongue)."""
+    outros = [n for n in (payload.get("nos") or []) if n != aqui]
+    if not outros:
+        return None
+    if sha:
+        r = con.execute("SELECT a.no FROM versoes v JOIN aquisicao a ON a.id = v.aquisicao_id WHERE v.processo = %s "
+                        "AND v.doc_id = %s AND v.sha256 = %s AND v.hash_de = 'binario' AND a.no IS NOT NULL LIMIT 1",
+                        (processo, doc_id, sha)).fetchone()
+        if r is not None:
+            return r[0] if r[0] in outros else None
+    if payload.get("rel") and "itcampo" in outros:
+        return "itcampo"
+    return None
+
+
 # ── PG ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 def registro(con, processo: str, doc_id: str, sha: str, destino: str) -> dict | None:
     r = con.execute("SELECT md5, bytes, chave, copias, origem, apagado FROM arquivamento WHERE processo = %s AND "
@@ -202,6 +223,10 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                 ef = {"processo": processo, "doc_id": doc_id, "sha256": sha, "destino": destino.nome, **ja,
                       "ja_arquivado": True, "liberado_bytes": 0, "versao": VERSAO}
                 return Resultado(efeito=ef, eventos=[])
+            outro = no_do_original(con, processo, doc_id, sha, payload, ctx.no)
+            if outro:
+                raise Adiado(f"{processo} {doc_id}: original {sha[:12]} está no nó {outro}, não em {ctx.no} — "
+                             f"espera o nó certo reservar")
             raise RuntimeError(f"{processo} {doc_id}: original {sha[:12]} não está no disco e não há arquivamento")
         motivo = ocr_pendente(con, processo, doc_id, sha, payload.get("rel"), raiz, obter_fila_legada())
         if motivo:
