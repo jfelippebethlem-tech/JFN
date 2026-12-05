@@ -111,6 +111,19 @@ ENV_ESQUEMA = "JFN_E11_ESQUEMA"
 RAIZ = Path(__file__).resolve().parents[3]
 SQL_SCHEMA = RAIZ / "deploy" / "vm2" / "postgres" / "periciar_001.sql"
 ARQ_LENTES = RAIZ / "config" / "lentes.yaml"
+# 5/12/2026 — PERÍCIA POR CONTRATO: o processo lido costuma ser o de PAGAMENTO; contratação, aditivos e parecer moram
+# em processos da FAMÍLIA (pericia_ficha.familia). Até ORIGEM_MAX_PROC deles, no acervo, entram com as peças de
+# contratação (título), teto ORIGEM_MAX_CHARS (≈ 3 fatias), ancoráveis e rotuladas [ORIGEM <processo>] — e NÃO são
+# registradas como julgadas (a perícia do próprio processo de origem continua íntegra).
+ORIGEM_MAX_PROC = 3
+ORIGEM_MAX_TENTATIVAS = 8    # familiares consultados no acervo (a marca no_acervo é do legado da VM-1, não da captura)
+ORIGEM_MAX_CHARS = 66_000
+_RX_ORIGEM = (re.compile(r"\bcontrato\b(?!\s+social)|aditivo|apostil", re.I),
+              re.compile(r"edital|termo de refer|projeto b[aá]sico|estudo t[eé]cnico|ratifica|homolog|adjudic|"
+                         r"dispensa|inexigib", re.I),
+              re.compile(r"parecer|pesquisa de pre|mapa comparativo|planilha de custos|proposta|justificativa|"
+                         r"\bata\b", re.I))
+_RX_ORIGEM_FORA = re.compile(r"consulta|saldo|medi[cç][aã]o|contrato social|publica[cç][aã]o|minuta", re.I)
 DOC_FATOS = "fatos_e8"                           # o bloco de fatos/linha do tempo (dado marcado, NÃO citável)
 
 
@@ -429,6 +442,7 @@ class Preparo:
     fonte_texto: str = ""
     reusos: list[dict] = field(default_factory=list)      # [{doc_id, sha, src}] texto já julgado nesta versão
     meta: dict = field(default_factory=dict)              # sha → (texto_sha, cabeça, corte, chars) do que foi lido
+    origem: dict = field(default_factory=dict)            # doc_id → processo de origem (peça da família)
 
 
 def _sha(t: str) -> str:
@@ -446,8 +460,46 @@ def chave_fatia(processo: str, documentos: list, fatos_txt: str, eixos: tuple[st
     return _sha("|".join([processo, _sha(corpo), _sha(fatos_txt), ",".join(eixos), prompt_version, modelo, VERSAO]))
 
 
+def prioridade_origem(titulo: str) -> int | None:
+    """0 contrato/aditivo · 1 edital/TR/ETP/ratificação · 2 parecer/preço/proposta · None = não é peça de contratação."""
+    t = str(titulo or "")
+    if _RX_ORIGEM_FORA.search(t):
+        return None
+    return next((i for i, rx in enumerate(_RX_ORIGEM) if rx.search(t)), None)
+
+
+def docs_de_origem(origem: list[str], con_cap=None, ja: set[str] | None = None,
+                   teto: int = ORIGEM_MAX_CHARS) -> tuple[list[dict], dict]:
+    """As peças de CONTRATAÇÃO dos processos da família (ordem dada), por prioridade de título, até `teto` chars.
+    Devolve (docs no formato do acervo, com título rotulado e `origem`) e o resumo {processos, fora, docs, chars}."""
+    escolhidos: list[tuple[int, int, dict]] = []
+    resumo = {"processos": [], "fora": [], "docs": 0, "chars": 0}
+    for i, outro in enumerate(origem[:ORIGEM_MAX_TENTATIVAS]):
+        if len(resumo["processos"]) >= ORIGEM_MAX_PROC:
+            break
+        ac = E8.acervo(outro, con_cap, None)
+        if ac.fora_da_porta:
+            resumo["fora"].append({"processo": outro, "motivo": ac.fora_da_porta})
+            continue
+        resumo["processos"].append(outro)
+        for d in ac.docs:
+            pr = prioridade_origem(d.get("titulo"))
+            if pr is not None and "texto" in d and d["doc_id"] not in (ja or set()):
+                escolhidos.append((pr, i, {**d, "titulo": f"[ORIGEM {outro}] {d.get('titulo') or ''}",
+                                           "origem": outro}))
+    out, tam = [], 0
+    for _pr, _i, d in sorted(escolhidos, key=lambda x: (x[0], x[1])):
+        if tam + len(d["texto"]) > teto:
+            continue
+        out.append(d)
+        tam += len(d["texto"])
+    resumo["docs"], resumo["chars"] = len(out), tam
+    return out, resumo
+
+
 def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None = None, alvo: int = ALVO_CHARS,
-             tabelas_lidas: set[str] | None = None, con_cap=None, textos_lidos: dict | None = None) -> Preparo:
+             tabelas_lidas: set[str] | None = None, con_cap=None, textos_lidos: dict | None = None,
+             origem: list[str] | None = None) -> Preparo:
     """Tudo o que se sabe antes do modelo. SEM TETO por processo: todo documento com texto certo entra em alguma
     fatia (o fatiador do E8 — a perícia relê o que o E8 já extraiu, para JULGAR). O que não entra é declarado em
     `pecas_nao_lidas` com o motivo.
@@ -484,7 +536,17 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
     p.pecas_nao_lidas = ([{"doc_id": x, "motivo": "OCR ainda não confirmado"} for x in cob["docs_ocr_pendente"]]
                          + [{"doc_id": x, "motivo": "tabela aguardando o leitor por código"} for x in cob["docs_tabela"]]
                          + ac.inobteniveis)             # restrito no SEI: declarado ao laudo, não barra
-    for f in brutas:
+    extras: list[dict] = []
+    if origem:
+        ods, res = docs_de_origem(origem, con_cap, set(p.originais))
+        if ods:
+            extras, _cob = LI.fatiar(pasta, alvo=alvo, sobreposicao=LI.SOBREPOSICAO, docs=ods)
+            for d in ods:
+                p.originais[d["doc_id"]] = {"texto": d["texto"], "sha": d["sha"], "titulo": d["titulo"]}
+                p.origem[d["doc_id"]] = d["origem"]
+        p.pecas_nao_lidas += [{"doc_id": "*", "motivo": f"processo de origem {x['processo']}: {x['motivo']}"}
+                              for x in res["fora"]]
+    for f in brutas + [{**x, "id": len(brutas) + k} for k, x in enumerate(extras)]:
         mapa: dict = {}
         docs = []
         ids = []
@@ -509,6 +571,8 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
     p.cobertura = {k: cob[k] for k in ("chars_existentes", "chars_enviados", "fracao", "leitura")}
     p.cobertura["fatias"] = len(p.fatias)
     p.cobertura["docs_reaproveitados"] = [{"doc_id": r["doc_id"], "de": r["src"]} for r in p.reusos]
+    if origem:
+        p.cobertura["origem"] = {**res, "docs_ids": sorted(p.origem)}
     return p
 
 
@@ -527,6 +591,10 @@ def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: d
               f"COBERTURA DO PROCESSO: {p.cobertura.get('fracao')} do texto em {len(p.fatias)} fatia(s); peças não lidas: "
               f"{nao_lidas}",
               f"EIXOS A JULGAR: {', '.join(p.eixos)}"]
+    if p.origem:
+        linhas.append("PEÇAS DE ORIGEM: os documentos com título «[ORIGEM <processo>]» são da CONTRATAÇÃO, em outro "
+                      "processo da família (contrato, aditivos, edital/TR, parecer). São autos e PODEM ser citados — "
+                      "diga no achado que a peça é do processo de origem; julgue a execução DESTE processo contra eles")
     from compliance_agent.aplicacao.estagios import pericia_ficha as PF
     linhas += [M.mascarar(x, fatia.mapa, estrito=True)[0] for x in PF.bloco(ficha)]
     if regras:          # 5/12: a camada determinística (pericia_regras) — premissas calculadas, não citáveis
@@ -823,7 +891,7 @@ def textos_ja_julgados(con) -> dict[str, dict]:
 def registrar_julgados(con, p: Preparo, lidas: set[str]) -> int:
     """Os documentos julgados agora (fatias válidas) entram em `pericia_textos_lidos` (1ª perícia do texto vale)."""
     linhas = [(d["sha"], versao_julgamento(), p.processo, doc_id, p.chave, *(p.meta.get(d["sha"]) or (None,) * 4))
-              for doc_id, d in p.originais.items() if doc_id in lidas]
+              for doc_id, d in p.originais.items() if doc_id in lidas and doc_id not in p.origem]
     if linhas:
         con.cursor().executemany(
             "INSERT INTO pericia_textos_lidos(sha, versao, processo, doc_id, laudo_chave, texto_sha, cabeca, corte, "
@@ -968,11 +1036,27 @@ def montar_laudo(p: Preparo, contribs: list[dict], invalidas: list[Fatia], *, mo
     return laudo
 
 
+def origem_da_ficha(ficha: dict | None) -> list[str]:
+    """Candidatos da família, mais citados primeiro (a marca `no_acervo` — do legado da VM-1 — só desempata: quem decide
+    se há texto é o acervo do nó, em `docs_de_origem`)."""
+    fa = (ficha or {}).get("familia") or {}
+    if fa.get("estado") != "OK":
+        return []
+    xs = (fa.get("cita") or []) + (fa.get("citado_por") or [])
+    vistos, out = set(), []
+    for x in sorted(xs, key=lambda x: (-int(x.get("n_docs") or 0), not x.get("no_acervo"))):
+        if x["processo"] not in vistos:
+            vistos.add(x["processo"])
+            out.append(x["processo"])
+    return out[:ORIGEM_MAX_TENTATIVAS]
+
+
 def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: float | None, cnpj: str | None = None,
              cerebro: dict | None = None, eixos: tuple[str, ...] | None = None, modelo: str = MODELO,
              sinais: list[dict] | None = None, con_cap=None, ficha: dict | None = None,
              regras: list | None = None) -> dict:
-    p = preparar(processo, fatos, eixos=eixos, con_cap=con_cap, textos_lidos=textos_ja_julgados(con))
+    p = preparar(processo, fatos, eixos=eixos, con_cap=con_cap, textos_lidos=textos_ja_julgados(con),
+                 origem=origem_da_ficha(ficha))
     base = {"processo": processo, "chave": p.chave, "fatias": [f.chave for f in p.fatias], "fatias_julgadas_agora": 0,
             "fonte_texto": p.fonte_texto, "docs_reaproveitados": len(p.reusos)}
     v = laudo_vigente(con, processo)

@@ -533,3 +533,40 @@ def test_regras_do_codigo_entram_como_premissas_nao_citaveis(tmp_path, monkeypat
     assert "R_OB_CONTRATO [BANDEIRA; VERIFICADO" in instr and "R_EMPENHO_PREVIO [não avaliável; PENDENTE" in instr
     _, sem = P.montar_prompt(p, p.fatias[0], ob_paga=None, cerebro={})
     assert "CAMADA DETERMINÍSTICA" not in sem                                  # controle negativo
+
+
+def test_pecas_da_contratacao_de_origem_entram_rotuladas_e_ancoraveis(tmp_path, monkeypatch):
+    """5/12 (perícia por contrato): as peças de CONTRATAÇÃO do processo da família entram rotuladas [ORIGEM], citáveis,
+    só as de contratação (contrato social/medição/consulta ficam fora) e NÃO registradas como julgadas."""
+    orig = "SEI-330009/000777/2024"
+    _acervo(tmp_path, monkeypatch, [("Contrato nº 12/2024 (2000001)", "CLÁUSULA SEGUNDA - O valor global é de R$ "
+                                     "250.000,00 pelo prazo de 12 meses."),
+                                    ("Contrato Social (2000002)", "A sociedade ACME LTDA tem por objeto limpeza."),
+                                    ("Anexo 3ª medição (2000003)", "Medição de março.")],
+            proc=orig.replace("SEI-", ""))
+    p = _prep(tmp_path, monkeypatch, origem=[orig, "SEI-999999/000001/2020"])
+    tit = [d.metadados.get("titulo") for f in p.fatias for d in f.documentos if d.metadados]
+    assert any(t.startswith(f"[ORIGEM {orig}] Contrato nº 12/2024") for t in tit)
+    assert not any("Contrato Social" in t or "medição" in t for t in tit)                       # controle negativo
+    assert set(p.origem.values()) == {orig} and len(p.origem) == 1
+    assert any("SEI-999999/000001/2020" in x["motivo"] for x in p.pecas_nao_lidas)              # fora: declarado
+    assert p.cobertura["origem"]["docs"] == 1
+    _, instr = P.montar_prompt(p, p.fatias[-1], ob_paga=None, cerebro={})
+    assert "PEÇAS DE ORIGEM" in instr
+
+    class _Con:
+        linhas: list = []
+        def cursor(self): return self
+        def executemany(self, _sql, linhas): _Con.linhas = list(linhas)
+    P.registrar_julgados(_Con(), p, {d for f in p.fatias for d in f.doc_ids})
+    assert _Con.linhas and not any(l[3] in p.origem for l in _Con.linhas)               # origem não vira "julgada"
+    assert P.prioridade_origem("Termo Aditivo nº 2") == 0 and P.prioridade_origem("Parecer jurídico") == 2
+    assert P.prioridade_origem("Despacho de encaminhamento") is None
+
+
+def test_origem_da_ficha_ordena_por_citacoes_sem_filtrar_pela_marca_do_legado():
+    ficha = {"familia": {"estado": "OK", "cita": [{"processo": "A", "n_docs": 2, "no_acervo": True},
+                                                  {"processo": "B", "n_docs": 9, "no_acervo": False}],
+                         "citado_por": [{"processo": "C", "n_docs": 5, "no_acervo": True}]}}
+    assert P.origem_da_ficha(ficha) == ["B", "C", "A"]          # quem tem texto, decide o acervo do nó
+    assert P.origem_da_ficha(None) == [] and P.origem_da_ficha({"familia": {"estado": "INDISPONIVEL"}}) == []
