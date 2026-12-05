@@ -1,6 +1,6 @@
 # Tipologias de corrupção e irregularidade × como o JFN detecta
 
-**Versão:** 1.1 · 05/12/2026 (§6 e §7: livros, doutrina e casos do RJ) · pedido do dono (5/12): «pesquise as principais formas de corrupção e irregularidades nos
+**Versão:** 1.2 · 05/12/2026 (§6 livros e doutrina · §7 casos do RJ · §8 lei 8.666 × 14.133 · §9 dúvidas abertas) · pedido do dono (5/12): «pesquise as principais formas de corrupção e irregularidades nos
 contratos e licitações e no serviço público, depois pense em como nosso sistema pode identificar»
 **Esfera:** controle externo (TCE-RJ / ALERJ). Sinal de alerta = **indício**, nunca acusação; presunção de regularidade;
 INDISPONÍVEL ≠ 0; CPF mascarado.
