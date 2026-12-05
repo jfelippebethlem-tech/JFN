@@ -143,11 +143,13 @@ def perfis() -> dict[str, Perfil]:
                 Raiz(HOME / "arquivo_frio" / "vm2_substituidos", "substituido", idade_dias=2),
                 Raiz(HOME / "arquivo_frio" / "sei_arquivo_substituido", "substituido", idade_dias=2),
                 Raiz(HOME / "arquivo_frio" / "sei_fotos", "sei_foto", idade_dias=7),
-                # PDFs escaneados: insumo do OCR da GPU. A fila (`tools/sei_ocr_gpu_fila.py`) só enxerga o PDF
-                # que EXISTE no frio da VM-2 — apagar aqui tiraria o documento do OCR em silêncio. Então: só
-                # backup no Drive (indexado, re-obtível) até o OCR aprender a buscar pelo `obter()`.
-                Raiz(HOME / "arquivo_frio" / "sei_pdfs", "sei_pdf", idade_dias=1, so_backup=True),
-                Raiz(HOME / "arquivo_frio" / "sei_cache", "sei_cache", idade_dias=1, so_backup=True),
+                # PDFs escaneados: insumo do OCR. Era só backup «até o OCR aprender a buscar pelo `obter()`» — 5/12/2026
+                # (dono: «liberar bastante storage… jogar pro hd externo 2»): aprendeu. O E5 (`ocr.localizar_pdf`)
+                # procura nas raízes, no pacote do HD, no `binario_onde` e por fim na porta (`armazenamento.obter`); a
+                # `sei_ocr_gpu_fila` que só via o frio da VM-2 está desativada (O9.0). 27 dos 36 GB já têm cópia
+                # conferida no HD e no HD2 (índice da VM-2): o ciclo reconfere sem reenviar e só então apaga.
+                Raiz(HOME / "arquivo_frio" / "sei_pdfs", "sei_pdf", idade_dias=1),
+                Raiz(HOME / "arquivo_frio" / "sei_cache", "sei_cache", idade_dias=1),
             ],
             caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache"],
             limpar_navegadores=True, tmp_globs=["/tmp/pytest-of-*"],
