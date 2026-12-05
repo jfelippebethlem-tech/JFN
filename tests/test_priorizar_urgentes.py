@@ -38,3 +38,15 @@ def test_menos_um_nunca_passa_outro_estagio_e_so_a_cadeia_da_pericia():
     base = PU.prioridades_base()
     assert all(p % 5 == 0 for p in base.values()), base
     assert {"arvore", "capturar", "texto", "fatos", "periciar"} <= set(base) and "arquivar" not in base
+
+
+def test_citado_por_urgente_tambem_sobe(con):
+    """5/12 (perícia passo 1): a contratação de origem mora no processo CITADO pelo de pagamento; com o citado no fim da
+    FIFO do E2 (8,6 mil na frente), a família do vigente nunca chegava ao acervo e a perícia lia só o pagamento."""
+    fila.enfileirar(con, "arvore", "arvore:origem", {"processo": "orig", "citado_por": "vig"}, prioridade=50)
+    fila.enfileirar(con, "arvore", "arvore:alheio", {"processo": "x", "citado_por": "outro"}, prioridade=50)
+    assert PU.aplicar(con, {"vig"}, BASE) == {"arvore": 1}
+    assert (_pr(con, "arvore:origem"), _pr(con, "arvore:alheio")) == (49, 50)
+    assert PU.aplicar(con, {"vig"}, BASE) == {}                                             # idempotente
+    assert PU.aplicar(con, set(), BASE) == {"arvore:devolvidos": 1}                        # vig saiu: o citado volta
+    assert _pr(con, "arvore:origem") == 50

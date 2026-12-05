@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sqlite3
 import sys
 from datetime import datetime
@@ -35,6 +36,7 @@ DB = RAIZ / "data" / "compliance.db"
 FILAS_ANTIGAS = ("sei_fila_dinheiro.json", "sei_fila_vinculo_ob.json", "bombeiros_sei_fila.json",
                  "sei_fila_licitacao.json")   # 27/11: processo da licitação citado (tools/e2_licitacao_relacionada)
 TETO = 40
+COTA_FAMILIA = 0.25                   # família dos urgentes: até 10 de 40 por lote (o resto segue para os vigentes)
 CORRELACAO = "e2_semear"
 
 
@@ -100,9 +102,48 @@ def extras_urgentes(lentes_res: dict) -> dict[str, set[str]]:
     return {f"lente_urgente:{n}": set(l.processos or ()) for n, l in lentes_res.items() if l.urgente and l.processos}
 
 
+def familia_dos_urgentes(lentes_res: dict, pasta: Path = RAIZ / "data") -> dict[str, str]:
+    """{familiar: processo urgente que o cita} (5/12/2026, perícia passo 1). A contratação de origem mora no processo
+    CITADO pelo de pagamento; sem herdar a urgência ele não tem OB própria e nunca era semeado (70 vigentes com família
+    conhecida, 674 familiares sem nenhum job de árvore). Fontes: `sei_familia.json` (citação no texto do acervo) e
+    `sei_fila_licitacao.json` (licitação citada). O familiar que já é urgente fica como está. Ausente = vazio."""
+    from compliance_agent.dominio import processo_id as PI
+    urg = set().union(*(set(l.processos or ()) for l in lentes_res.values() if getattr(l, "urgente", False)))
+    if not urg:
+        return {}
+    pares: list[tuple[str, str]] = []
+    fam, lic = pasta / "sei_familia.json", pasta / "sei_fila_licitacao.json"
+    if fam.exists():
+        cita = json.loads(fam.read_text(encoding="utf-8")).get("cita") or {}
+        pares += [(pai, filho) for pai, filhos in cita.items() for filho in (filhos or {})]
+    if lic.exists():
+        pares += [(x.get("origem") or "", x.get("sei") or "") for x in json.loads(lic.read_text(encoding="utf-8"))
+                  if isinstance(x, dict)]
+    out: dict[str, str] = {}
+    for pai, filho in pares:
+        pai, filho = PI.chave_processo(pai), PI.chave_processo(filho)
+        if pai in urg and filho and filho not in urg:
+            out.setdefault(filho, pai)
+    return out
+
+
+def com_familia(lentes_res: dict, familia: dict[str, str]) -> dict:
+    """Cópia das lentes com uma lente urgente a mais, `familia_urgente`, só para o semeador (a lente do painel não muda)."""
+    from dataclasses import replace
+    base = next((l for l in lentes_res.values() if getattr(l, "urgente", False)), None)
+    if base is None or not familia:
+        return lentes_res
+    return {**lentes_res, "familia_urgente": replace(base, nome="familia_urgente", processos=frozenset(familia),
+                                                     prioridade=0.0)}
+
+
 def selecionar(fonte: sqlite3.Connection, excluir: set[str], teto: int, extras: dict[str, set[str]],
-               lentes_res: dict | None = None, fila=None, excluir_urgente: set[str] | None = None) -> list[tuple]:
-    """[(item, explicar, posição)] — os `teto` primeiros semeáveis na ordem única."""
+               lentes_res: dict | None = None, fila=None, excluir_urgente: set[str] | None = None,
+               familia: set[str] | None = None, cota_familia: float = COTA_FAMILIA) -> list[tuple]:
+    """[(item, explicar, posição)] — os `teto` primeiros semeáveis na ordem única. A família dos urgentes ocupa no
+    máximo `cota_familia` do lote (5/12/2026: sem cota ela levava 40 de 40 e os vigentes sem job paravam)."""
+    teto_fam = math.ceil(teto * cota_familia) if familia else 0
+    n_fam = 0
     from compliance_agent.aplicacao.estagios import arvore as A
     if lentes_res is None:
         from compliance_agent.fluxo import lentes as L
@@ -117,13 +158,17 @@ def selecionar(fonte: sqlite3.Connection, excluir: set[str], teto: int, extras: 
         fora = excluir_urgente if (urgente and excluir_urgente is not None) else excluir
         if it.processo in fora or not (it.ob_paga > 0 or it.processo in antigas or urgente):
             continue
+        if familia and it.processo in familia:
+            if n_fam >= teto_fam:
+                continue
+            n_fam += 1
         out.append((it, e, pos))
         if len(out) >= teto:
             break
     return out
 
 
-def semear(con_fluxo, g, escolhidos: list[tuple]) -> dict:
+def semear(con_fluxo, g, escolhidos: list[tuple], familia: dict[str, str] | None = None) -> dict:
     """Enfileira `arvore:<processo>` com o contrato do estágio nativo E2. Idempotente pela chave."""
     from compliance_agent.fluxo import fila
     c = g.contrato_do_estagio("E2")
@@ -131,6 +176,8 @@ def semear(con_fluxo, g, escolhidos: list[tuple]) -> dict:
     novos = 0
     for it, e, pos in escolhidos:
         p = {**base, "processo": it.processo, "prioridade": {**e, "posicao": pos}, "origem": CORRELACAO}
+        if familia and it.processo in familia:      # priorizar_urgentes mantém o citado do urgente 1 ponto à frente
+            p["citado_por"] = familia[it.processo]
         if fila.enfileirar(con_fluxo, "arvore", f"arvore:{it.processo}", p, prioridade=c["prioridade"],
                            recursos=c["recursos"], volta=c["volta"], no_preferido=c["no_preferido"],
                            correlation_id=CORRELACAO) is not None:
@@ -172,11 +219,16 @@ def main(argv: list[str] | None = None) -> int:
             extras["identidade_pg"] = {r[0] for r in pg.execute("SELECT processo FROM public.processos")}
         from compliance_agent.fluxo import lentes as L
         lentes_res, _ = L.resolver(L.carregar(), fonte)
+        # a família só depois do pai: o vigente cujo processo já tem job/árvore nativa puxa a contratação de origem;
+        # sem isso os familiares (com mais sinais) passavam à frente de 2.905 vigentes ainda sem job (medido 5/12)
+        nativos = ja_tem(pg, legado=False) if pg is not None else set()
+        familia = {f: pai for f, pai in familia_dos_urgentes(lentes_res).items() if pai in nativos}
+        lentes_res = com_familia(lentes_res, familia)
         extras.update(extras_urgentes(lentes_res))
         restritos = restritos_confirmados()
         excluir = ja_tem(pg) | restritos
         escolhidos = selecionar(fonte, excluir, a.teto, extras, lentes_res,
-                                excluir_urgente=ja_tem(pg, legado=False) | restritos)
+                                excluir_urgente=ja_tem(pg, legado=False) | restritos, familia=set(familia))
     finally:
         fonte.close()
         if pg is not None:
@@ -190,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
     from compliance_agent.fluxo import fila
     con = fila.conectar()
     try:
-        r = semear(con, G.carregar(), escolhidos)
+        r = semear(con, G.carregar(), escolhidos, familia)
     finally:
         con.close()
     print(f"e2_semear: semeados {r['novos']} de {r['escolhidos']} (teto {a.teto})")

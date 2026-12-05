@@ -45,6 +45,11 @@ def prioridades_base() -> dict[str, int]:
     return {g.estagios[ek].tipo: int(g.contrato_do_estagio(ek)["prioridade"]) for ek in CADEIA}
 
 
+# o processo é urgente OU foi citado por um urgente (5/12/2026, perícia passo 1: a contratação de origem mora no citado
+# — com ele no fim da FIFO do E2, a família do vigente nunca chegava ao acervo e a perícia lia só o pagamento)
+_DO_URGENTE = ("(COALESCE(payload->>'processo', '') = ANY(%s) OR COALESCE(payload->>'citado_por', '') = ANY(%s))")
+
+
 def aplicar(con, procs: set[str], base: dict[str, int], desfazer: bool = False) -> dict[str, int]:
     """Ajusta (ou desfaz) e devolve {tipo: n}. Uma instrução por tipo, só sobre 'fila'."""
     out: dict[str, int] = {}
@@ -55,10 +60,10 @@ def aplicar(con, procs: set[str], base: dict[str, int], desfazer: bool = False) 
                             (pr, tipo, pr - 1)).rowcount
         else:
             n = con.execute("UPDATE jobs SET prioridade = %s WHERE tipo = %s AND estado = 'fila' AND prioridade = %s "
-                            "AND payload->>'processo' = ANY(%s)", (pr - 1, tipo, pr, lista)).rowcount
+                            f"AND {_DO_URGENTE}", (pr - 1, tipo, pr, lista, lista)).rowcount
             # quem deixou de ser urgente (a régua mudou ou o contrato venceu) volta ao lugar do estágio
             v = con.execute("UPDATE jobs SET prioridade = %s WHERE tipo = %s AND estado = 'fila' AND prioridade = %s "
-                            "AND NOT (COALESCE(payload->>'processo', '') = ANY(%s))", (pr, tipo, pr - 1, lista)).rowcount
+                            f"AND NOT {_DO_URGENTE}", (pr, tipo, pr - 1, lista, lista)).rowcount
             if v:
                 out[f"{tipo}:devolvidos"] = v
         if n:
@@ -87,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
                 r = aplicar(con, procs, base, desfazer=a.desfazer)
         else:
             r = {t: con.execute("SELECT count(*) FROM jobs WHERE tipo = %s AND estado = 'fila' AND prioridade = %s "
-                                "AND payload->>'processo' = ANY(%s)", (t, p, sorted(procs))).fetchone()[0]
+                                f"AND {_DO_URGENTE}", (t, p, sorted(procs), sorted(procs))).fetchone()[0]
                  for t, p in base.items()}
             r = {t: n for t, n in r.items() if n}
     finally:

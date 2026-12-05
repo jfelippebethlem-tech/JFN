@@ -69,3 +69,52 @@ def test_ja_tem_sem_legado_ignora_a_tabela_arvores():
             return R([("arvore:job",)])
     assert E.ja_tem(Pg()) == {"nat", "leg", "job"}
     assert E.ja_tem(Pg(), legado=False) == {"nat", "job"}
+
+
+def test_familia_dos_urgentes_vem_da_familia_e_da_fila_de_licitacao(tmp_path):
+    """5/12/2026 (perícia passo 1): 70 vigentes tinham família conhecida e 674 familiares NENHUM job de árvore — a
+    contratação de origem nunca chegava ao acervo. O familiar de um urgente herda a urgência (só no semeador)."""
+    import json
+    from types import SimpleNamespace as N
+    from tools import e2_semear as E
+    (tmp_path / "sei_familia.json").write_text(json.dumps(
+        {"cita": {"SEI-010001/000001/2026": {"SEI-010001/000009/2024": 3, "SEI-010001/000002/2026": 1},
+                  "SEI-020002/000005/2026": {"SEI-020002/000006/2025": 2}}}), encoding="utf-8")
+    (tmp_path / "sei_fila_licitacao.json").write_text(json.dumps(
+        [{"sei": "030003/000007/2023", "origem": "010001/000001/2026"},
+         {"sei": "040004/000008/2023", "origem": "999999/000001/2026"}]), encoding="utf-8")
+    res = {"vig": N(urgente=True, processos=frozenset({"010001/000001/2026", "010001/000002/2026"})),
+           "outra": N(urgente=False, processos=frozenset({"020002/000005/2026"}))}
+    fam = E.familia_dos_urgentes(res, tmp_path)
+    # o familiar que já é urgente não entra; o pai não urgente não conta; a licitação citada pelo urgente entra
+    assert fam == {"010001/000009/2024": "010001/000001/2026", "030003/000007/2023": "010001/000001/2026"}
+    assert E.familia_dos_urgentes(res, tmp_path / "nada") == {}
+
+
+def test_semear_grava_citado_por_do_familiar():
+    from types import SimpleNamespace as N
+    from tools import e2_semear as E
+    gravados = []
+
+    class G:
+        def contrato_do_estagio(self, e): return {"prioridade": 50, "recursos": [], "volta": None, "no_preferido": None}
+        def payload_do_estagio(self, e): return {"estagio": "E2"}
+    import compliance_agent.fluxo.fila as F
+    orig = F.enfileirar
+    F.enfileirar = lambda con, tipo, chave, p, **k: gravados.append(p) or 1
+    try:
+        E.semear(None, G(), [(N(processo="fam"), {}, 1), (N(processo="outro"), {}, 2)], familia={"fam": "vig"})
+    finally:
+        F.enfileirar = orig
+    assert gravados[0]["citado_por"] == "vig" and "citado_por" not in gravados[1]
+
+
+def test_familia_tem_cota_no_lote():
+    from types import SimpleNamespace as N
+    from tools import e2_semear as E
+    itens = [(N(processo=f"f{i}", ob_paga=1.0), {"sinais": {"urgente_dono": True}}) for i in range(10)] + \
+            [(N(processo=f"v{i}", ob_paga=0.0), {"sinais": {"urgente_dono": True}}) for i in range(10)]
+    out = E.selecionar(None, set(), 8, {}, lentes_res={}, fila=lambda *a, **k: iter(itens),
+                       familia={f"f{i}" for i in range(10)})
+    nomes = [it.processo for it, _, _ in out]
+    assert sum(n.startswith("f") for n in nomes) == 2 and len(nomes) == 8     # 25% de 8
