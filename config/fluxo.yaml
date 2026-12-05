@@ -955,6 +955,18 @@ rotinas:
     nos: [vm1]
     efeito: {descricao: 'DOERJ: Diário Oficial do Estado (ontem de manhã, hoje ao meio-dia): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar
         ao portar a rotina para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+  doerj_agentes:
+    estagio: E1
+    descricao: 'DOERJ: gestores e fiscais de contrato designados (pessoa, papel, processo SEI) — dono 5/12/2026'
+    comando: ['{py}', -m, compliance_agent.doerj_agentes]
+    timeout_s: 900
+    concorrencia: [doerj]
+    agenda:
+    - cron: 30 13 * * *
+    recursos: [cpu_leve]
+    nos: [vm1]
+    efeito: {descricao: 'tabela doerj_agentes_contrato regravada a partir de publicacoes_doerj: rodou até o fim sem traceback',
+      so_rc: 'rc 0 + log sem traceback (derivado idempotente: INSERT OR REPLACE)'}
   lista_suja_mte:
     estagio: E1
     descricao: Lista suja do trabalho escravo (MTE)
