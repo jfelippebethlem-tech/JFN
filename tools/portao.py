@@ -302,6 +302,14 @@ class Veredito:
     pulados: list[str] = field(default_factory=list)      # "itcampo pulado: carga …" (vai para o log)
 
 
+def falhas_da_rodada(v: Veredito, teto: int = 12) -> list[str]:
+    """As falhas DESTA rodada, por nó (5/12/2026: sem elas na mensagem, li o log acumulado de todas as rodadas,
+    tomei falhas de 29/11 como do meu diff e dei --no-verify indevido)."""
+    out = [f"{r.no}: {f}" for r in v.resultados if r.estado == "falhou" for f in r.falhas]
+    vistos = list(dict.fromkeys(out))
+    return vistos[:teto] + ([f"… e mais {len(vistos) - teto}"] if len(vistos) > teto else [])
+
+
 def executar(sha: str, testes: list[str], custo: dict[str, int] | None = None,
              nos: tuple[No, ...] | None = None, ref: str = "") -> Veredito:
     run = f"{time.strftime('%Y%m%d%H%M%S')}-{os.getpid()}"
@@ -523,6 +531,8 @@ def pre_push(remoto: str, url: str, linhas: list[str], repo: Path) -> int:
         v = medir(repo, base, sha)
         if v.estado == "reprovado":
             print(f"[portão] ❌ BLOQUEADO — {v.motivo or 'teste falhando'} em {sha[:10]} (o CI mandaria e-mail de falha)")
+            for ln in falhas_da_rodada(v):
+                print(f"[portão]    {ln}")
             return 1
         if v.estado == "nao_medido":
             push_divida.registrar(sha=sha, ref_local=ref_local, ref_remota=ref_remota, remoto=remoto, url=url,
