@@ -61,3 +61,13 @@ def test_main_recusa_e_nao_apaga_com_problema(tmp_path, monkeypatch):
     (d / "sei" / "novo.pdf").unlink()
     assert E.main(["--aplicar"]) == 0
     assert not (d / "sei").exists() and (tmp_path / "LEIAME.md").exists() and (f / "sei" / "a.pdf").exists()
+
+
+def test_manter_so_deixa_no_hd1_e_nao_vira_exclusao(tmp_path):
+    """--manter: o arquivo com problema explicado fica no HD1 e deixa de bloquear o resto; nunca é apagado."""
+    d, f, man = _cenario(tmp_path)
+    (f / "sei" / "b.pdf").unlink()                                  # sumiu do HD2 (ex.: o E7 arquivou na porta)
+    chave = (d / "sei" / "b.pdf").as_posix()
+    p = E.planejar([(d, f)], man, {chave: "arquivado na porta do HD2 pelo E7"})
+    assert p["problemas"] == [] and [a[0].name for a in p["apagar"]] == ["a.pdf"]
+    assert p["mantidos"] == [{"arquivo": chave, "motivo": "arquivado na porta do HD2 pelo E7"}]

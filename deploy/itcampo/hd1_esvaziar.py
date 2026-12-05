@@ -13,6 +13,10 @@ No fim o HD1 recebe `LEIAME-HD1-ESVAZIADO.md` (para onde foi e o manifesto) e as
 
 Uso (Windows): py -3 hd1_esvaziar.py             # ensaio: diz o que apagaria, apaga nada
                py -3 hd1_esvaziar.py --aplicar
+               py -3 hd1_esvaziar.py --manter manter.json [--aplicar]
+`--manter`: lista JSON de {"arquivo": "D:/...", "motivo": "..."} que FICAM no HD1 sem bloquear o resto (o problema
+foi explicado fora daqui, ex.: arquivado depois na porta do HD2 pelo E7, ou índice ainda exportado ao HD1). Só faz
+apagar MENOS — nunca transforma um problema em exclusão.
 """
 import json
 import os
@@ -42,13 +46,17 @@ def ler_manifesto(manif: Path) -> dict:
     return out
 
 
-def planejar(pares, man: dict) -> dict:
-    apagar, problemas = [], []
+def planejar(pares, man: dict, manter: dict | None = None) -> dict:
+    apagar, problemas, mantidos = [], [], []
+    manter = manter or {}
     for de, para in pares:
         if not de.exists():
             continue
         for src in arquivos(de):
             chave = src.as_posix()
+            if chave in manter:
+                mantidos.append({"arquivo": chave, "motivo": manter[chave]})
+                continue
             r = man.get(chave)
             dst = para / src.relative_to(de)
             if not r or r.get("estado") not in OK or not r.get("md5"):
@@ -59,7 +67,7 @@ def planejar(pares, man: dict) -> dict:
                 problemas.append({"arquivo": chave, "motivo": "ausente ou de outro tamanho no HD2"})
             else:
                 apagar.append((src, dst, r["md5"], int(r["bytes"])))
-    return {"apagar": apagar, "problemas": problemas}
+    return {"apagar": apagar, "problemas": problemas, "mantidos": mantidos}
 
 
 def amostra_confere(apagar, n_min=50, fracao=200, md5=md5_de) -> list:
@@ -77,11 +85,17 @@ def apagar_vazias(raiz: Path) -> int:
 
 
 def main(argv=None) -> int:
-    aplicar = "--aplicar" in (argv if argv is not None else sys.argv[1:])
-    plano = planejar(PARES, ler_manifesto(MANIF))
+    args = list(argv if argv is not None else sys.argv[1:])
+    aplicar = "--aplicar" in args
+    manter = {}
+    if "--manter" in args:
+        manter = {m["arquivo"]: m["motivo"] for m in json.loads(Path(args[args.index("--manter") + 1]).read_text(
+            encoding="utf-8"))}
+    plano = planejar(PARES, ler_manifesto(MANIF), manter)
     ap, pb = plano["apagar"], plano["problemas"]
     rel = {"em": time.strftime("%Y-%m-%d %H:%M:%S"), "modo": "aplicar" if aplicar else "ensaio",
-           "a_apagar": len(ap), "bytes": sum(b for *_, b in ap), "problemas": len(pb), "exemplos_problema": pb[:200]}
+           "a_apagar": len(ap), "bytes": sum(b for *_, b in ap), "problemas": len(pb), "exemplos_problema": pb[:200],
+           "mantidos_no_hd1": plano["mantidos"]}
     if pb:
         rel["recusado"] = "há arquivo das pastas copiadas sem prova de cópia no HD2 — nada apagado"
     else:
@@ -97,7 +111,9 @@ def main(argv=None) -> int:
             "# HD1 (JFN-HD1, 932 GB) — esvaziado em " + rel["em"] + "\n\n"
             "Pedido do dono (5/12/2026): «libera todo o hd1 jogando tudo pro 2». Todo o conteúdo de D:\\JFN-Frio e\n"
             "D:\\Dossies está no HD2 (JFN-HD2, 4 TB, F:) no MESMO caminho (F:\\JFN-Frio, F:\\Dossies), copiado e\n"
-            f"conferido por md5. Manifesto: {MANIF} ({len(ap)} arquivos). Relatório: {RELATORIO}.\n", encoding="utf-8")
+            f"conferido por md5. Manifesto: {MANIF} ({len(ap)} arquivos). Relatório: {RELATORIO}.\n"
+            + ("\nFicaram aqui de propósito (motivo no relatório):\n" + "".join(f"- {m['arquivo']}\n" for m in plano["mantidos"])
+               if plano["mantidos"] else ""), encoding="utf-8")
     RELATORIO.write_text(json.dumps(rel, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({k: v for k, v in rel.items() if k != "exemplos_problema"}, ensure_ascii=False))
     return 0 if "recusado" not in rel else 2
