@@ -117,7 +117,48 @@ def publicar(gz: Path, nos: dict | None = None) -> dict:
             out["nos"][no] = (r.stdout.strip().splitlines() or [f"sem saída rc={r.returncode} {r.stderr[-200:]}"])[-1]
         except (subprocess.SubprocessError, OSError) as exc:
             out["nos"][no] = f"falhou: {type(exc).__name__}: {str(exc)[:160]}"
+            continue
+        if out["nos"][no] == "ok":
+            out.setdefault("familia", {})[no] = _publicar_familia(ssh, sh, shc)
     return out
+
+
+def _publicar_familia(ssh: list[str], sh: str, shc: str) -> str:
+    """4/12/2026: o mapa de família (só na VM-1) vai DEPOIS da base instalada, em passo próprio — falha aqui nunca
+    impede a cópia da base (o E11 declara a família INDISPONÍVEL); nó com código antigo só ignora o comando."""
+    if not FAMILIA_JSON.is_file():
+        return "sem sei_familia.json na VM-1"
+    alvo = "jfn-fonte-coleta/sei_familia.json.tmp"
+    try:
+        with open(FAMILIA_JSON, "rb") as f:
+            subprocess.run([*ssh, f"{shc} 'cat > ~/{alvo}'"], stdin=f, check=True, timeout=1800)
+        script = (f"cd ~/JFN-worker && .venv/bin/python -m compliance_agent.fluxo.fonte_coleta instalar_familia "
+                  f"~/{alvo} {_md5(FAMILIA_JSON)}; rm -f ~/{alvo}\n")
+        r = subprocess.run([*ssh, sh], input=script, capture_output=True, text=True, timeout=1800)
+        return (r.stdout.strip().splitlines() or [f"sem saída rc={r.returncode}"])[-1]
+    except (subprocess.SubprocessError, OSError) as exc:
+        return f"falhou: {type(exc).__name__}: {str(exc)[:160]}"
+
+
+def instalar_familia(js: Path, md5_esperado: str, destino: Path | None = None) -> str:
+    """No NÓ: confere o md5 do JSON e grava `familia.db` (só a tabela `sei_familia`) com troca atômica — a base da
+    fonte NUNCA é escrita (os estágios a abrem com immutable=1). 'familia ok: N linhas' ou o motivo."""
+    destino = destino or FAMILIA_DB
+    if _md5(js) != md5_esperado:
+        return "familia: md5 divergente — tabela anterior mantida"
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    tmp = destino.with_suffix(".db.tmp")
+    tmp.unlink(missing_ok=True)
+    c = sqlite3.connect(tmp)
+    try:
+        n = embutir_familia(c, js)
+    finally:
+        c.close()
+    if not n:
+        tmp.unlink(missing_ok=True)
+        return "familia: JSON sem linhas — tabela anterior mantida"
+    os.replace(tmp, destino)
+    return f"familia ok: {n} linhas"
 
 
 def _md5(p: Path) -> str:
@@ -129,6 +170,7 @@ def _md5(p: Path) -> str:
 
 
 FAMILIA_JSON = VIVO.parent / "sei_familia.json"      # tools/acervo_regras_e_familia (só na VM-1)
+FAMILIA_DB = RENOVADA.parent / "familia.db"          # no nó: arquivo próprio (a base da fonte é só-leitura/imutável)
 
 
 def embutir_familia(dst: sqlite3.Connection, arq: Path | None = None) -> int:
@@ -194,6 +236,10 @@ def main(argv: list[str] | None = None) -> int:
         r = instalar_gz(Path(argv[1]).expanduser(), argv[2])
         print(r)
         return 0 if r == "ok" else 1
+    if argv[:1] == ["instalar_familia"] and len(argv) == 3:
+        r = instalar_familia(Path(argv[1]).expanduser(), argv[2])
+        print(r)
+        return 0 if r.startswith("familia ok") else 1
     if argv[:1] == ["publicar"] and len(argv) == 2:
         r = publicar(Path(argv[1]))
         print(f"fonte_coleta: {json.dumps(r, ensure_ascii=False)}")

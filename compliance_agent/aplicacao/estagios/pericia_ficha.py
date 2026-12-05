@@ -31,13 +31,22 @@ def _tem(con, t: str) -> bool:
 
 def familia(fonte: sqlite3.Connection, processo: str) -> dict:
     """Processos que ESTE cita e que o CITAM (nº de documentos que citam), da tabela embutida na fonte."""
-    if not _tem(fonte, TABELA_FAMILIA):
-        return {"estado": "INDISPONIVEL", "motivo": "mapa de família ausente nesta fonte"}
+    con, propria = fonte, False
+    if not _tem(fonte, TABELA_FAMILIA):          # nó: a família vem em arquivo próprio ao lado da fonte
+        from compliance_agent.fluxo.fonte_coleta import FAMILIA_DB
+        if not FAMILIA_DB.is_file():
+            return {"estado": "INDISPONIVEL", "motivo": "mapa de família ausente neste nó"}
+        con, propria = sqlite3.connect(f"file:{FAMILIA_DB}?mode=ro", uri=True), True
     n = V.so_digitos(processo)
     out = {"estado": "OK", "cita": [], "citado_por": []}
-    for outro, direcao, k, no_acervo in fonte.execute(
+    try:
+        rows = con.execute(
             f"SELECT outro, direcao, n_docs, no_acervo FROM {TABELA_FAMILIA} WHERE processo_norm = ? "
-            f"ORDER BY n_docs DESC", (n,)):
+            f"ORDER BY n_docs DESC", (n,)).fetchall()
+    finally:
+        if propria:
+            con.close()
+    for outro, direcao, k, no_acervo in rows:
         lista = out["cita" if direcao == "cita" else "citado_por"]
         if len(lista) < MAX_FAMILIA:
             lista.append({"processo": outro, "n_docs": k, "no_acervo": bool(no_acervo)})
