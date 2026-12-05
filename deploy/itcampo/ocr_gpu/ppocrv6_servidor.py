@@ -46,6 +46,18 @@ def montar(eng):
     return ler
 
 
+def _falha(h, e: Exception, sair=os._exit) -> None:
+    """500 com o motivo no corpo e no log. 5/12/2026: CUDA sem memória ENVENENA o processo — depois do 1º OOM até imagem
+    de 200×100 falhava (12 jobs na quarentena) enquanto um processo novo alocava 5 GB na mesma placa; só religar cura.
+    Então o processo sai e o systemd (Restart=always) o religa em 15 s; o job tenta de novo (ErroInferencia)."""
+    erro = f"{type(e).__name__}: {str(e)[:300]}"
+    print(f"[ppocrv6] /ler 500 — {erro}", flush=True)
+    h._json(500, {"erro": erro})
+    if "out of memory" in str(e):
+        print("[ppocrv6] CUDA sem memória: processo envenenado, saindo para o systemd religar", flush=True)
+        sair(1)
+
+
 def main() -> None:
     from paddleocr import PaddleOCR
     from PIL import Image
@@ -75,7 +87,7 @@ def main() -> None:
                     out = ler(img)
                 self._json(200, {**out, "largura": int(img.shape[1]), "altura": int(img.shape[0]), "motor": nome})
             except (OSError, ValueError, RuntimeError) as e:          # imagem ilegível / falha do motor: o cliente vê
-                self._json(500, {"erro": f"{type(e).__name__}: {str(e)[:300]}"})
+                _falha(self, e)
 
         def log_message(self, *a):                                    # sem log por pedido
             pass
