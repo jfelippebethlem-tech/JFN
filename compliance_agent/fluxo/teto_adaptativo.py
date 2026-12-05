@@ -61,12 +61,14 @@ def decidir(atual: int, n: int, erros: int, *, maximo: int, minimo: int = 1) -> 
 
 def medir(con, janela_s: int = JANELA_S) -> dict:
     """Jobs do SEI que terminaram (feito) ou falharam por conexão na janela. O erro conta pelo texto do último erro
-    do job (erro_resumo) quando a tentativa caiu dentro da janela."""
+    do job (erro_resumo) quando a tentativa caiu dentro da janela. Job `reservado` não conta (5/12/2026): o erro_resumo
+    dele é da tentativa ANTERIOR — a árvore que falhou na queda do SEI das 11h40 era recontada a cada nova reserva e
+    renovava o «mantém 1» (a árvore ficou parada a tarde toda com o SEI respondendo em 0,1 s)."""
     feitos = con.execute(
         "SELECT count(*) FROM jobs WHERE tipo = ANY(%s) AND estado = 'feito' "
         "AND concluido_em > now() - make_interval(secs => %s)", (list(TIPOS), janela_s)).fetchone()[0]
     falhas = [r[0] for r in con.execute(
-        "SELECT erro_resumo FROM jobs WHERE tipo = ANY(%s) AND estado <> 'feito' AND erro_resumo IS NOT NULL "
+        "SELECT erro_resumo FROM jobs WHERE tipo = ANY(%s) AND estado NOT IN ('feito', 'reservado') AND erro_resumo IS NOT NULL "
         "AND coalesce(concluido_em, iniciado_em) > now() - make_interval(secs => %s)", (list(TIPOS), janela_s))]
     erros = sum(1 for e in falhas if e_erro_de_conexao(e))
     return {"n": feitos + erros, "feitos": feitos, "erros": erros, "janela_s": janela_s}

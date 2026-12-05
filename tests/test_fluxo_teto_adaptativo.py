@@ -79,3 +79,11 @@ def test_teto_baixo_nao_fica_preso_por_amostra():
     assert T.decidir(1, 2, 0, maximo=6)[0] == 1
     assert T.decidir(2, 6, 0, maximo=6)[0] == 3 and T.decidir(2, 5, 0, maximo=6)[0] == 2
     assert T.decidir(1, 3, 1, maximo=6)[0] == 1                   # com falha não sobe
+
+
+@precisa_pg
+def test_reservado_com_erro_da_tentativa_anterior_nao_conta(con):
+    """5/12/2026: a reserva nova renova iniciado_em e o erro_resumo ainda é o da queda anterior — era recontado."""
+    con.execute("INSERT INTO jobs(tipo, chave, estado, payload, erro_resumo, iniciado_em) VALUES ('arvore', 'a:1', "
+                "'reservado', %s, 'login no SEI falhou — net::ERR_CONNECTION_CLOSED', now())", (json.dumps({}),))
+    assert T.medir(con)["erros"] == 0
