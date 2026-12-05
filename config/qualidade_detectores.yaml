@@ -5961,3 +5961,31 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  amontoado_teto_ug:
+    modulo: compliance_agent/amontoado_teto_ug.py
+    simbolo: amontoado_por_ug
+    afirma: Sinal de pagamentos amontoados logo abaixo do teto de dispensa numa unidade gestora (Lei 14.133 art. 75 §1º; Lei 8.666 art. 23 §5º)
+    fonte:
+    - ob_orcamentaria_siafe
+    grava: sob demanda
+    consome:
+    - python -m compliance_agent.amontoado_teto_ug
+    manchete: false
+    controle_positivo: tests/test_amontoado_teto_ug.py::test_controle_positivo_degrau_com_credores_diferentes
+    controle_negativo: tests/test_amontoado_teto_ug.py::test_controle_negativo_distribuicao_suave_nao_sinaliza
+    hipoteses_inocentes:
+    - hipotese: parcela fixa de contrato contínuo do mesmo credor
+      excluida_por: compliance_agent/amontoado_teto_ug.py:amontoado_por_ug
+    - hipotese: valor tabelado (prêmio, auxílio, fomento de valor fixo)
+      excluida_por: compliance_agent/amontoado_teto_ug.py:amontoado_por_ug
+    - hipotese: restos a pagar
+      excluida_por: compliance_agent/amontoado_teto_ug.py:amontoado_por_ug
+    - hipotese: teto errado no regime de transição 2021–2023
+      excluida_por: compliance_agent/limites_dispensa.py:limite_dispensa
+    dominio: UGs do Estado com OB no SIAFE (2016–2026)
+    fp_medida: null
+    estado: ativo
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
