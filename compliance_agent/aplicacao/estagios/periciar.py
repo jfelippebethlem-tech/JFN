@@ -86,8 +86,10 @@ from compliance_agent.dominio import processo_id as PID
 from compliance_agent.dominio.estados import EstadoSaida
 from compliance_agent.fluxo.fila import Adiado, Resultado
 
-VERSAO = "e11-1"                                 # lógica do estágio (validação, agregação, chaves)
-PROMPT_VERSION = "pv2-1"                         # prompt do laudo v2 (`SISTEMA`)
+VERSAO = "e11-2"                                 # lógica do estágio (validação, agregação, chaves)
+# e11-2 (4/12/2026): ficha oficial + sinais do E10 no prompt; achado com força da prova, valor em risco e
+# consequência de controle externo; grau 2 exige prova DIRETA
+PROMPT_VERSION = "pv3-1"                         # pv3: MÉTODO (formas de pensar) + pontos S7/O8/X7/C8
 TAREFA = "pericia_integral"                      # política do gateway: camada 2 (assinatura) só
 MODELO = "claude-opus-5-5"                       # = claude_api.MODELO_JUIZO (conferido no teste)
 ESTAGIO_NOME = "periciar"
@@ -102,6 +104,8 @@ ABSTEVE = EstadoSaida.ABSTEVE.value
 INDISPONIVEL = EstadoSaida.INDISPONIVEL.value
 FALHA_CITACAO = E8.FALHA_CITACAO
 VALORES_PONTO = ("desconforme", "conforme", "nao_se_aplica", "indeterminado")     # ordem = precedência na agregação
+FORCAS_PROVA = ("direta", "indireta", "inferencia")                               # R10: grau 2 só com "direta"
+CONSEQUENCIAS = ("ressalva", "determinacao", "glosa", "debito", "multa", "representacao")   # M7: controle externo
 ESQUEMA_PADRAO = "sombra"
 ENV_ESQUEMA = "JFN_E11_ESQUEMA"
 RAIZ = Path(__file__).resolve().parents[3]
@@ -127,7 +131,10 @@ EIXOS: tuple[dict, ...] = (
                 _p("C5", "não há direcionamento (exigência restritiva, marca, atestado desproporcional, prazo exíguo)"),
                 _p("C6", "não há fracionamento para fugir de modalidade/limite de dispensa (mesmo objeto, mesmo "
                          "exercício, mesma UG)"),
-                _p("C7", "não há participante único nem desclassificação sistemática sem motivo")),
+                _p("C7", "não há participante único nem desclassificação sistemática sem motivo"),
+                _p("C8", "o processo de ORIGEM da contratação (licitação/dispensa, contrato, aditivos) está identificado "
+                         "e o objeto pago aqui corresponde a ele (use a FAMÍLIA da ficha; fora dos autos = lacuna nomeando "
+                         "o processo)")),
      "absorve": ("pericia_integral.planejamento", "pericia_integral.conformidade_procedimental",
                  "pericia_integral.anticorrupcao[A1,A3,A4,A5]", "lex_analise_conteudo R2/R3/R5/R7/R9/R10/R15")},
     {"nome": "preco", "dominio": "preco", "padrao": True,
@@ -150,7 +157,9 @@ EIXOS: tuple[dict, ...] = (
                 _p("X4", "há recebimento/atesto por quem não é o próprio demandante interessado (segregação)"),
                 _p("X5", "há prova material da entrega (fotos, relatórios, listas) específica, não genérica; a "
                          "quantidade é plausível para o que foi medido"),
-                _p("X6", "não há pagamento anterior à execução ou sem atesto")),
+                _p("X6", "não há pagamento anterior à execução ou sem atesto"),
+                _p("X7", "quando o contrato prevê nível de serviço/IMR, ocorrência ou penalidade, o fiscal aferiu e a "
+                         "glosa/desconto devido aparece na medição ou na nota (falha registrada sem glosa = desconforme)")),
      "absorve": ("pericia_integral.execucao_fisica", "tools/lex_execucao (prestação de contas, fiscalização, relatório "
                  "fotográfico, plausibilidade)", "pericia_bombeiros_reconcilia", "lex_bombeiros*")},
     {"nome": "juridico", "dominio": "juridico", "padrao": True,
@@ -171,7 +180,8 @@ EIXOS: tuple[dict, ...] = (
                  "lex_redflags", "lex_sancoes (subeixo sanção)", "lex_indicadores_fraude (tipologias)")},
     {"nome": "contabil", "dominio": "contabil", "padrao": True,
      "pergunta": "A despesa percorreu dotação → empenho → liquidação → OB regularmente? (só a OB é pagamento)",
-     "base": "L4320 arts. 36, 37, 58-64; LC 101/2000 arts. 15-17 e 42; L14 arts. 72 IV, 141, 145 e 149",
+     "base": "L4320 arts. 36, 37, 58-64; LC 101/2000 arts. 15-17 e 42; L14 arts. 72 IV, 141, 145 e 149; Lei 8.212/1991 "
+             "art. 31; LC 116/2003 art. 6º",
      "pontos": (_p("O1", "há indicação de dotação antes da contratação"),
                 _p("O2", "o empenho é PRÉVIO à despesa (compare as DATAS citadas — art. 60 da L4320)"),
                 _p("O3", "cada OB tem liquidação prévia com atesto; OB não supera o liquidado na mesma NL"),
@@ -179,19 +189,25 @@ EIXOS: tuple[dict, ...] = (
                          "e com apuração de responsabilidade"),
                 _p("O5", "não há pagamento antecipado fora das hipóteses legais (L14 art. 145)"),
                 _p("O6", "devido × pago fecha (pró-rata, devolução por GD descontada); não há OB repetida"),
-                _p("O7", "despesa de exercício anterior/restos a pagar reconhecidos regularmente")),
+                _p("O7", "despesa de exercício anterior/restos a pagar reconhecidos regularmente"),
+                _p("O8", "as retenções obrigatórias na liquidação (INSS na cessão de mão de obra, IR, ISS) foram feitas "
+                         "sobre a base certa, e a OB é o líquido da nota (bruto − retenções − glosas)")),
      "absorve": ("pericia_integral.orcamentario_contabil", "pericia_contabil (régua devido × pago)", "lex_fatos "
                  "(C-PAGO>NL, C-OB<NL → E10)", "lex_forense (hipóteses inocentes)")},
     {"nome": "societario", "dominio": "societario", "padrao": True, "exige_cnpj": True,
      "pergunta": "O contratado existe, tem capacidade e regularidade, e não há conflito de interesse nem conluio?",
-     "base": "L14 arts. 7º, 9º, 14, 62-70, 156; LC 123/2006 arts. 3º e 48; Lei 12.813/2013; SV 13; Lei 12.846/2013",
+     "base": "L14 arts. 7º, 9º, 14, 62-70, 156; LC 123/2006 arts. 3º e 48; Lei 12.813/2013; SV 13; Lei 12.846/2013; "
+             "Lei RJ 7.753/2017",
      "pontos": (_p("S1", "CNAE, idade, capital e porte ME/EPP compatíveis com o objeto e o valor"),
                 _p("S2", "situação cadastral ativa e sem sanção/impedimento NA DATA da contratação e do pagamento"),
                 _p("S3", "sem sinal de fachada (endereço, quadro de pessoal, capacidade operacional)"),
                 _p("S4", "sem sócio/administrador com vínculo com o órgão CONTRATANTE nem parentesco com agentes do "
                          "processo"),
                 _p("S5", "sem sinal de conluio (propostas gêmeas, mesmo endereço/sócio/telefone, rodízio, cobertura)"),
-                _p("S6", "sem concentração/rodízio do mesmo grupo econômico no órgão")),
+                _p("S6", "sem concentração/rodízio do mesmo grupo econômico no órgão"),
+                _p("S7", "quando o contrato está no alcance da Lei RJ 7.753/2017 (programa de integridade — confira o "
+                         "limiar de valor e prazo no texto vigente citado nos autos), a exigência consta do contrato e a "
+                         "comprovação/sanção do art. 6º aparece no processo")),
      "absorve": ("pericia_integral.fornecedor", "pericia_integral.compliance_integridade",
                  "pericia_integral.anticorrupcao[A2,A6]", "lex_conflito", "lex_pesquisa_internet",
                  "lex_aprendizado_cruzado (contexto, não reforça)")},
@@ -226,7 +242,35 @@ REGRAS = (
     "a hipótese inocente.\n"
     "R7. Pagamento informado como registrado no SIAFE NÃO pode ser negado: avalie a ENTREGA, não a existência da OB.\n"
     "R8. Esta é UMA FATIA do processo: julgue só o que está nela; o que depende de peça de outra fatia é `indeterminado` "
-    "(o código junta as fatias). Não invente o que não leu.\n")
+    "(o código junta as fatias). Não invente o que não leu.\n"
+    "R9. FICHA OFICIAL e SINAIS são contexto calculado: confronte-os com os autos. Autos que CONTRADIZEM a ficha (data, "
+    "valor, contratado, vigência, NL) são achado — cite o documento. Sinal de detector é confirmado ou AFASTADO com a "
+    "hipótese inocente; nunca repetido sem prova do documento.\n"
+    "R10. Grau 2 exige prova DIRETA (`forca_prova = direta`: o documento mostra o próprio ato/valor/data). Prova indireta "
+    "ou inferência é no máximo grau 1. Quando os três da R4 estão provados diretamente, o grau é 2 — a prudência mora na "
+    "exigência de prova, não em rebaixar o grau.\n")
+
+METODO = (
+    "MÉTODO (como um perito pensa — use em cada fatia):\n"
+    "M1. HIPÓTESES CONCORRENTES. Para cada ponto, formule a explicação REGULAR e a IRREGULAR e pergunte: que documento, "
+    "data ou valor seria diferente entre elas? Procure esse discriminante. Só ele decide; o resto é ruído.\n"
+    "M2. SIGA O DINHEIRO. Dotação → empenho → liquidação (atesto, NF, medição) → OB → credor. Em cada elo: a data é "
+    "anterior à seguinte? o valor fecha com o anterior (bruto, retenções, glosas, líquido)? o credor da OB é o contratado? "
+    "OB acima do liquidado, NF anterior ao serviço, atesto posterior ao pagamento e pagamento a quem não é o contratado "
+    "são os elos que quebram.\n"
+    "M3. QUANTIDADE × CAPACIDADE × TEMPO. O medido cabe no período, na equipe e no material declarados? Quantidade "
+    "redonda e repetida mês a mês, relatório fotográfico genérico ou reutilizado e medição igual ao teto contratual são "
+    "sinais de execução no papel.\n"
+    "M4. OPORTUNIDADE (falha de controle). Segregação de funções (quem demanda, quem fiscaliza, quem atesta, quem paga), "
+    "parecer prévio, publicidade, pesquisa de preço independente. O controle que falhou é onde o desvio passa — aponte o "
+    "controle, não a pessoa.\n"
+    "M5. PADRÃO NO TEMPO. Emergência que se repete, aditivo que se encadeia até o teto, prorrogação sem nova pesquisa, "
+    "pagamento concentrado na véspera de marco (fim de exercício, troca de gestão) e o mesmo fornecedor em rodízio.\n"
+    "M6. QUANTIFIQUE. Todo achado com efeito financeiro estima `valor_em_risco` (R$) pela conta mostrada na descrição "
+    "(ex.: pago − liquidado; preço − referência × quantidade; glosa devida não aplicada). Sem base para a conta: null.\n"
+    "M7. CONSEQUÊNCIA NA ESFERA DE CONTROLE EXTERNO, nunca penal: `ressalva` (falha formal), `determinacao` (corrigir "
+    "rotina), `glosa` (descontar do contratado), `debito` (dano ao erário a ressarcir), `multa` (ato ilegal), "
+    "`representacao` (fato que excede a competência do TCE). Não qualifique crime, dolo ou improbidade.\n")
 
 GRAU_TEXTO = ("Escala do grau (SÓ estes valores): 0 = sem sinal; 1 = atenção (indício a diligenciar); 2 = grave (indício "
               "forte, com prova citada); null = INDETERMINADO. Grau 1 ou 2 exige achado com citação literal.")
@@ -260,11 +304,14 @@ def sistema(eixos: tuple[str, ...]) -> str:
     eixo_js = ('{"grau": 0|1|2|null, "incerto": false, "pontos": {"<id>": "conforme|desconforme|nao_se_aplica|'
                'indeterminado"}, "achados": [{"doc_id": "documento_id EXATO do cabeçalho do documento", "citacao": '
                '"trecho LITERAL do documento, 25 a 300 caracteres", "descricao": "o que o trecho indica", "grau": 1|2, '
-               '"fundamento": "dispositivo legal", "ponto": "<id>", "hipotese_inocente": "explicação regular considerada"}], '
+               '"fundamento": "dispositivo legal", "ponto": "<id>", "hipotese_inocente": "explicação regular considerada", '
+               '"discriminante": "o que distingue a hipótese regular da irregular (M1)", "forca_prova": '
+               '"direta|indireta|inferencia", "valor_em_risco": número em R$ ou null, "consequencia": '
+               '"ressalva|determinacao|glosa|debito|multa|representacao"}], '
                '"lacunas": ["documento que faltou"], "diligencias": ["pedido concreto"]}')
     return ("Você é perito de controle externo (TCE-RJ) e faz a PERÍCIA de um processo de contratação pública do Estado "
             "do RJ por eixos. Indício não é acusação; presunção de regularidade.\n\n"
-            f"EIXOS:\n{blocos}\n\n{REGRAS}\n{GRAU_TEXTO}\n\n"
+            f"EIXOS:\n{blocos}\n\n{METODO}\n{REGRAS}\n{GRAU_TEXTO}\n\n"
             "CITAÇÃO: o código confere cada citação letra a letra no texto ORIGINAL do documento indicado em `doc_id`; "
             "citação que não está lá derruba o achado. O CONTEXTO DO CÉREBRO e o bloco de FATOS são referência: não "
             "são documentos dos autos e não podem ser citados como prova (cite o documento de onde o fato veio).\n\n"
@@ -466,7 +513,7 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
 
 
 def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: dict,
-                  sinais: list[dict] | None = None) -> tuple[str, str]:
+                  sinais: list[dict] | None = None, ficha: dict | None = None) -> tuple[str, str]:
     """(sistema, instruções) da fatia. O CÉREBRO entra AQUI — nas instruções, fora do bloco de dados; os documentos
     vão à parte (`fatia.documentos`) e só o `prompt_seguro.montar` (do gateway) os põe entre os marcadores."""
     from compliance_agent.reporting.intel_base import moeda
@@ -479,13 +526,18 @@ def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: d
               f"COBERTURA DO PROCESSO: {p.cobertura.get('fracao')} do texto em {len(p.fatias)} fatia(s); peças não lidas: "
               f"{nao_lidas}",
               f"EIXOS A JULGAR: {', '.join(p.eixos)}"]
+    from compliance_agent.aplicacao.estagios import pericia_ficha as PF
+    linhas += [M.mascarar(x, fatia.mapa, estrito=True)[0] for x in PF.bloco(ficha)]
     if sinais:
         # achados do E10 (detectores) — CONTEXTO: o laudo antigo citava estes blocos calculados como se fossem autos
         # (paridade O6.4: ~80 de 102 citações sem âncora); aqui eles orientam, e a prova tem de vir do documento.
         linhas.append("SINAIS DOS DETECTORES (E10; calculados por código, NÃO são documentos dos autos e NÃO podem ser "
                       "citados — confirme ou afaste cada um com o documento):")
         linhas += [f"- {M.mascarar(str(x.get('detector') or '?'), fatia.mapa)[0]}: "
-                   f"{M.mascarar(str(x.get('resumo') or '')[:300], fatia.mapa, estrito=True)[0]}" for x in sinais[:30]]
+                   f"{M.mascarar(str(x.get('resumo') or '')[:300], fatia.mapa, estrito=True)[0]}"
+                   + (f" | hipótese inocente a testar: "
+                      f"{M.mascarar('; '.join(x['hipoteses_inocentes'])[:200], fatia.mapa, estrito=True)[0]}"
+                      if x.get("hipoteses_inocentes") else "") for x in sinais[:30]]
     txt = str((cerebro or {}).get("texto") or "")
     if (cerebro or {}).get("estado") == "OK" and txt:
         txt = M.mascarar(txt, fatia.mapa, estrito=True)[0]
@@ -523,6 +575,19 @@ def grau_valido(v) -> tuple[bool, int | None]:
     return (True, v) if v in GRAUS else (False, None)
 
 
+def _enum(v, validos: tuple[str, ...]) -> str | None:
+    """Valor do enum ou None (fora do enum NÃO é adivinhado)."""
+    x = str(v or "").strip().lower().replace("ç", "c").replace("ã", "a").replace("ê", "e").replace("é", "e")
+    return x if x in validos else None
+
+
+def _valor(v) -> float | None:
+    """R$ ≥ 0 com no máximo 2 casas, ou None. Texto, bool, negativo, NaN ⇒ None (não é clampado)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v < 0:
+        return None
+    return round(float(v), 2)
+
+
 def ancorar_achado(a: dict, originais: dict, mapa: dict) -> dict:
     """Achado do modelo → achado com âncora (doc_sha, página, offset) ou com `estado = FALHA_CITACAO` e o motivo."""
     doc_id = str(a.get("doc_id") or "")
@@ -531,6 +596,10 @@ def ancorar_achado(a: dict, originais: dict, mapa: dict) -> dict:
             "descricao": M.desmascarar(str(a.get("descricao") or ""), mapa)[:400],
             "fundamento": str(a.get("fundamento") or "")[:200], "ponto": str(a.get("ponto") or "")[:8],
             "hipotese_inocente": M.desmascarar(str(a.get("hipotese_inocente") or ""), mapa)[:400],
+            "discriminante": M.desmascarar(str(a.get("discriminante") or ""), mapa)[:400],
+            "forca_prova": _enum(a.get("forca_prova"), FORCAS_PROVA),
+            "valor_em_risco": _valor(a.get("valor_em_risco")),
+            "consequencia": _enum(a.get("consequencia"), CONSEQUENCIAS),
             "doc_sha": None, "pagina": None, "inicio": None, "fim": None}
     ok, g = grau_valido(a.get("grau"))
     if not ok or g not in (1, 2):
@@ -575,6 +644,8 @@ def validar_eixo(nome: str, bruto, originais: dict, mapa: dict, *, ob_paga: floa
             r = {**r, "estado": FALHA_CITACAO, "motivo": "achado só de ausência: é lacuna (R1)"}
         if r["estado"] == E8.VERIFICADO and r["grau"] == 2 and not r["fundamento"].strip():
             r = {**r, "grau": 1, "nota": "grau 2 sem norma violada vira 1 (R4)"}
+        if r["estado"] == E8.VERIFICADO and r["grau"] == 2 and r["forca_prova"] != "direta":
+            r = {**r, "grau": 1, "nota": f"grau 2 sem prova direta ({r['forca_prova']}) vira 1 (R10)"}
         (validos if r["estado"] == E8.VERIFICADO else fora).append(r)
     nota = None
     if g in (1, 2):
@@ -895,7 +966,7 @@ def montar_laudo(p: Preparo, contribs: list[dict], invalidas: list[Fatia], *, mo
 
 def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: float | None, cnpj: str | None = None,
              cerebro: dict | None = None, eixos: tuple[str, ...] | None = None, modelo: str = MODELO,
-             sinais: list[dict] | None = None, con_cap=None) -> dict:
+             sinais: list[dict] | None = None, con_cap=None, ficha: dict | None = None) -> dict:
     p = preparar(processo, fatos, eixos=eixos, con_cap=con_cap, textos_lidos=textos_ja_julgados(con))
     base = {"processo": processo, "chave": p.chave, "fatias": [f.chave for f in p.fatias], "fatias_julgadas_agora": 0,
             "fonte_texto": p.fonte_texto, "docs_reaproveitados": len(p.reusos)}
@@ -911,7 +982,7 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
         if salvo is not None:
             contribs.append(salvo)
             continue
-        sis, instr = montar_prompt(p, f, ob_paga=ob_paga, cerebro=cerebro, sinais=sinais)
+        sis, instr = montar_prompt(p, f, ob_paga=ob_paga, cerebro=cerebro, sinais=sinais, ficha=ficha)
         r = juiz(sis, instr, f.documentos)
         if r is None:
             raise SemCota(f"{processo}: juiz sem cota na fatia {f.idx} de {len(p.fatias)} ({len(p.originais)} peça(s) "
@@ -930,6 +1001,14 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
     if p.fora_da_porta:
         laudo["fora_da_porta"] = p.fora_da_porta
     laudo["fonte_texto"] = p.fonte_texto
+    # o que o juiz VIU além dos autos (rastreável; fora da chave: OB nova não refaz a perícia sozinha)
+    laudo["contexto_visto"] = {
+        "vigencia": (ficha or {}).get("vigencia", {}).get("situacao") or INDISPONIVEL,
+        "obs": {k: (ficha or {}).get("obs", {}).get(k) for k in ("estado", "n", "total")},
+        "familia": {"estado": (ficha or {}).get("familia", {}).get("estado") or INDISPONIVEL,
+                    "n": len((ficha or {}).get("familia", {}).get("cita") or [])
+                    + len((ficha or {}).get("familia", {}).get("citado_por") or [])},
+        "sinais_e10": sorted({str(x.get("detector")) for x in sinais or []})}
     for nome, xs in achados_reaproveitados(con, p).items():
         if nome in laudo["eixos"]:
             laudo["eixos"][nome]["achados_reaproveitados"] = xs
@@ -993,9 +1072,11 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     processo = _payload(payload, ctx)
     eixos = eixos_pedidos(list(payload.get("eixos_extra") or []) + eixos_da_lente(payload.get("lentes") or []))
     from compliance_agent.aplicacao.estagios import pericia_funil as FUNIL
+    from compliance_agent.aplicacao.estagios import pericia_ficha as PF
     fonte = E8.abrir_fonte(payload.get("fonte") or os.environ.get(E8.ENV_FONTE))
     try:
         ob = ob_paga_siafe(processo, fonte)
+        ficha = PF.ficha(fonte, processo)
         modelo = modelo_da_triagem(processo, fonte)
         datas_ob = FUNIL.datas_ob_siafe(processo, fonte) if FUNIL.ativo() else None
         obs_valores = FUNIL.valores_ob_siafe(processo, fonte) if FUNIL.ativo() else None
@@ -1018,7 +1099,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                 else:
                     r = periciar(pg, processo, juiz_assinatura(cf, modelo), fatos=fatos_pg(processo, payload.get("dsn")),
                                  ob_paga=ob, cnpj=payload.get("cnpj"), cerebro=contexto_cerebro(processo), eixos=eixos,
-                                 con_cap=cap, modelo=modelo)
+                                 con_cap=cap, modelo=modelo, ficha=ficha, sinais=PF.sinais_e10(processo))
             finally:
                 cf.close()
         finally:

@@ -128,6 +128,32 @@ def _md5(p: Path) -> str:
     return h.hexdigest()
 
 
+FAMILIA_JSON = VIVO.parent / "sei_familia.json"      # tools/acervo_regras_e_familia (só na VM-1)
+
+
+def embutir_familia(dst: sqlite3.Connection, arq: Path | None = None) -> int:
+    """4/12/2026: a perícia (E11, VM-2/it-campo) precisa da FAMÍLIA do processo (quem ele cita e quem o cita) e o
+    JSON só existia na VM-1. Vai na cópia distribuída como tabela — mesmo canal, mesmo md5. Sem o JSON: tabela não
+    é criada (o leitor declara INDISPONÍVEL). Devolve o nº de linhas."""
+    arq = arq or FAMILIA_JSON
+    try:
+        fam = json.loads(arq.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    so = lambda x: "".join(ch for ch in str(x) if ch.isdigit())          # noqa: E731
+    no_acervo = set(fam.get("no_acervo") or [])
+    linhas = [(so(p), o, direcao, int(k), int(o in no_acervo))
+              for direcao, chave in (("cita", "cita"), ("citado_por", "citado_por"))
+              for p, outros in (fam.get(chave) or {}).items() for o, k in (outros or {}).items()]
+    dst.execute("DROP TABLE IF EXISTS sei_familia")
+    dst.execute("CREATE TABLE sei_familia(processo_norm TEXT, outro TEXT, direcao TEXT, n_docs INTEGER, "
+                "no_acervo INTEGER)")
+    dst.executemany("INSERT INTO sei_familia VALUES (?,?,?,?,?)", linhas)
+    dst.execute("CREATE INDEX sei_familia_ix ON sei_familia(processo_norm)")
+    dst.commit()
+    return len(linhas)
+
+
 def distribuir(origem: Path = VIVO, nos: dict[str, str] | None = None) -> dict:
     """VM-1: cópia consistente do compliance.db vivo (API de backup, sem travar o coletor) → md5 → cada nó recebe em
     .tmp, confere o md5 lá e troca atomicamente. Nó que falha fica com a cópia anterior (registrado, não calado)."""
@@ -137,6 +163,7 @@ def distribuir(origem: Path = VIVO, nos: dict[str, str] | None = None) -> dict:
     dst = sqlite3.connect(tmp)
     try:
         src.backup(dst, pages=4096)
+        embutir_familia(dst)
     finally:
         dst.close()
         src.close()

@@ -82,7 +82,7 @@ def test_citacao_inexistente_invalida_o_achado_e_derruba_o_grau(tmp_path, monkey
     p = _prep(tmp_path, monkeypatch)
     f = p.fatias[0]
     inventado = {"doc_id": "sei:1000001", "citacao": "Autorizo o pagamento de R$ 99.999,00 à empresa ACME LTDA",
-                 "descricao": "valor pago acima do contratado", "grau": 2, "fundamento": "L14 art. 124"}
+                 "descricao": "valor pago acima do contratado", "grau": 2, "fundamento": "L14 art. 124", "forca_prova": "direta"}
     r = P.validar_eixo("preco", _eixo(grau=2, achados=[inventado]), p.originais, f.mapa, ob_paga=None)
     assert r["achados"] == [] and r["descartados"][0]["estado"] == P.FALHA_CITACAO
     assert r["descartados"][0]["motivo"] == "citação não existe no documento"
@@ -119,7 +119,7 @@ def test_gates_genericos_nega_ob_ausencia_e_r4(tmp_path, monkeypatch):
 def test_eixo_incerto_nao_puxa_o_global(tmp_path, monkeypatch):
     p = _prep(tmp_path, monkeypatch)
     cit = {"doc_id": "sei:1000001", "citacao": "Autorizo o pagamento de R$ 10.000,00 à empresa ACME LTDA",
-           "descricao": "pagamento sem cobertura contratual", "grau": 2, "fundamento": "L4320 art. 60"}
+           "descricao": "pagamento sem cobertura contratual", "grau": 2, "fundamento": "L4320 art. 60", "forca_prova": "direta"}
     resp = {n: _eixo(grau=0) for n in p.eixos}
     resp["contabil"] = _eixo(grau=2, achados=[cit], incerto=True)          # o modelo disse: incerto
     resp["preco"] = _eixo(grau=1, achados=[{**cit, "grau": 1}])
@@ -454,3 +454,67 @@ def test_cli_preparar_usa_a_porta_da_captura_como_o_handler(monkeypatch, capsys)
     monkeypatch.setattr(P, "preparar", falso_preparar)
     assert P.main(["preparar", "--processo", "020001/000750/2026"]) == 0
     assert visto["con_cap"] is cap and fechado == [True]
+
+
+# ── pv3 / e11-2 (4/12/2026): força da prova, valor em risco, consequência, ficha e sinais ──────────────────────────
+_CIT = "Autorizo o pagamento de R$ 10.000,00 à empresa ACME LTDA"
+
+
+def test_grau_2_so_com_prova_direta_controle_positivo_e_negativo(tmp_path, monkeypatch):
+    """R10: os 1.832 achados dos 418 laudos não tinham NENHUM grau 2; agora o grau 2 é explícito e só com prova direta."""
+    p = _prep(tmp_path, monkeypatch)
+    base = {"doc_id": "sei:1000001", "citacao": _CIT, "descricao": "pago acima do liquidado", "grau": 2,
+            "fundamento": "L4320 art. 62", "valor_em_risco": 1500.456, "consequencia": "Débito"}
+    direta = P.ancorar_achado({**base, "forca_prova": "direta"}, p.originais, p.fatias[0].mapa)
+    assert (direta["grau"], direta["forca_prova"], direta["valor_em_risco"], direta["consequencia"]) == \
+        (2, "direta", 1500.46, "debito")
+    r = P.validar_eixo("contabil", _eixo(grau=2, achados=[{**base, "forca_prova": "direta"}]), p.originais,
+                       p.fatias[0].mapa, ob_paga=None)
+    assert r["grau"] == 2                                                        # controle positivo
+    for forca in ("indireta", "inferencia", None, "forte"):                     # controle negativo
+        r = P.validar_eixo("contabil", _eixo(grau=2, achados=[{**base, "forca_prova": forca}]), p.originais,
+                           p.fatias[0].mapa, ob_paga=None)
+        assert r["grau"] == 1 and "R10" in r["achados"][0]["nota"], forca
+
+
+def test_campos_novos_fora_do_dominio_viram_none_sem_adivinhar(tmp_path, monkeypatch):
+    p = _prep(tmp_path, monkeypatch)
+    for v in (-1, "1.000,00", True, float("nan"), "muito"):
+        a = P.ancorar_achado({"doc_id": "sei:1000001", "citacao": _CIT, "descricao": "x", "grau": 1,
+                              "valor_em_risco": v, "consequencia": "prisão", "forca_prova": "alta"},
+                             p.originais, p.fatias[0].mapa)
+        assert (a["valor_em_risco"], a["consequencia"], a["forca_prova"]) == (None, None, None), v
+    assert P._enum("Determinação", P.CONSEQUENCIAS) == "determinacao"
+
+
+def test_sistema_traz_metodo_e_pontos_novos_e_nao_qualifica_crime():
+    s = P.sistema(P.eixos_pedidos())
+    for k in ("M1. HIPÓTESES CONCORRENTES", "M2. SIGA O DINHEIRO", "R10.", "C8:", "X7:", "O8:", "S7:", "forca_prova",
+              "valor_em_risco", "Lei RJ 7.753/2017"):
+        assert k in s, k
+    assert set(P.CONSEQUENCIAS) == {"ressalva", "determinacao", "glosa", "debito", "multa", "representacao"}
+
+
+def test_ficha_e_sinais_entram_mascarados_e_rotulados_nao_citaveis(tmp_path, monkeypatch):
+    p = _prep(tmp_path, monkeypatch)
+    ficha = {"vigencia": {"situacao": "VIGENTE", "hoje": "2026-12-04", "contratos": [
+                 {"contratacao": "2025/77", "tipo": "Contrato", "status": "Ativo", "inicio": "2025-01-01",
+                  "fim": "2027-01-01", "valor": 1234567.8, "classe": "VIGENTE_COM_EXECUCAO",
+                  "ultima_ob_ao_contratado": "2026-11-30", "objeto": "limpeza", "tce": None}]},
+             "obs": {"estado": "OK", "n": 1, "total": 10000.0, "itens": [
+                 {"data": "2026-11-30", "valor": 10000.0, "nl": "2026NL00001", "numero_ob": "2026OB1",
+                  "credor": "12345678000190", "ug": "133100"},
+                 {"data": "2026-10-30", "valor": 500.0, "nl": "2026NL00002", "numero_ob": "2026OB2",
+                  "credor": "11122233300", "ug": "133100"}]},
+             "familia": {"estado": "OK", "cita": [{"processo": "SEI-020007/002385/2023", "n_docs": 17,
+                                                   "no_acervo": False}], "citado_por": []}}
+    sinais = [{"detector": "e10.p4_fracionamento_objeto", "resumo": "3 dispensas do mesmo objeto",
+               "hipoteses_inocentes": ["demandas imprevisíveis distintas"]}]
+    _, instr = P.montar_prompt(p, p.fatias[0], ob_paga=10000.0, cerebro={}, sinais=sinais, ficha=ficha)
+    assert "FICHA OFICIAL" in instr and "NÃO pode ser citada" in instr and "R$ 1.234.567,80" in instr
+    assert "NL 2026NL00001" in instr and "CITA SEI-020007/002385/2023" in instr and "fora do acervo" in instr
+    assert "11122233300" not in instr and "[CPF_" in instr                    # credor pessoa física: CPF mascarado
+    assert "12345678000190" in instr                                          # CNPJ é público (como nos documentos)
+    assert "hipótese inocente a testar: demandas imprevisíveis distintas" in instr
+    _, sem = P.montar_prompt(p, p.fatias[0], ob_paga=None, cerebro={}, ficha=None)
+    assert "FICHA OFICIAL: INDISPONÍVEL" in sem                               # ausência declarada, não 'nada consta'

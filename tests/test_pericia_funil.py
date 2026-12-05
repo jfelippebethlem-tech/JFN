@@ -25,7 +25,7 @@ def _juiz(grau, registro, nome):
         registro.append({"nome": nome, "instr": instr, "docs": [d.documento_id for d in docs]})
         cit = "Atesto que os serviços foram prestados integralmente"
         ach = [{"doc_id": "sei:1000002", "citacao": cit, "descricao": "pagamento antes do atesto", "grau": grau,
-                "fundamento": "L4320 art. 62", "ponto": "X6"}] if grau else []
+                "fundamento": "L4320 art. 62", "ponto": "X6", "forca_prova": "direta"}] if grau else []
         eixos = {n: {"grau": grau if n == "execucao" else 0, "pontos": {}, "achados": ach if n == "execucao" else [],
                      "lacunas": []} for n in P.eixos_pedidos()}
         return P.Julgamento(texto=json.dumps({"eixos": eixos}), motor=f"{nome}@teste")
