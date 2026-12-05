@@ -1,0 +1,52 @@
+"""tools/pncp_datas_certame — datas do certame do Estado no PNCP (lacuna 4.2, 5/12/2026)."""
+import sqlite3
+
+from tools import pncp_datas_certame as P
+
+
+class _R:
+    def __init__(self, code, corpo=None, texto=False):
+        self.status_code, self._c, self._t = code, corpo, texto
+
+    def json(self):
+        if self._t:
+            raise ValueError("html")
+        return self._c
+
+
+class _S:
+    def __init__(self, resp):
+        self.resp, self.urls = resp, []
+
+    def get(self, url, **kw):
+        self.urls.append(url)
+        return self.resp
+
+
+def test_id_e_url():
+    assert P.partes("42498600000171-1-000081/2024") == ("42498600000171", 2024, 81)
+    assert P.partes("lixo") is None
+    s = _S(_R(200, {"processo": "SEI-1", "dataPublicacaoPncp": "2024-01-02T10:00:00"}))
+    http, d = P.buscar("42498600000171-1-000081/2024", s)
+    assert http == 200 and d["processo"] == "SEI-1" and s.urls[0].endswith("/42498600000171/compras/2024/81")
+
+
+def test_estados_ok_ausente_erro_e_200_sem_json():
+    assert P.linha("x", 200, {"processo": "p"})[1] == "ok"
+    assert P.linha("x", 204, None)[1] == "ausente" and P.linha("x", 404, None)[1] == "ausente"
+    assert P.linha("x", 503, None)[1] == "erro" and P.linha("x", 0, None)[1] == "erro"
+    assert P.buscar("42498600000171-1-000081/2024", _S(_R(200, texto=True))) == (200, None)
+
+
+def test_pendentes_retenta_erro_e_pula_feito():
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE pncp_resultado(certame, orgao_cnpj)")
+    con.executemany("INSERT INTO pncp_resultado VALUES (?,?)",
+                    [("42498600000171-1-000001/2024", P.CNPJ_ESTADO), ("42498600000171-1-000002/2024", P.CNPJ_ESTADO),
+                     ("42498600000171-1-000003/2024", P.CNPJ_ESTADO), ("00000000000191-1-000009/2024", "00000000000191")])
+    con.execute(P.DDL)
+    con.execute("INSERT INTO pncp_certame_datas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                P.linha("42498600000171-1-000001/2024", 200, {"processo": "p"}))
+    con.execute("INSERT INTO pncp_certame_datas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                P.linha("42498600000171-1-000002/2024", 503, None))
+    assert P.pendentes(con) == ["42498600000171-1-000002/2024", "42498600000171-1-000003/2024"]

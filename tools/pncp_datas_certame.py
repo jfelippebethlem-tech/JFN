@@ -1,0 +1,113 @@
+# -*- coding: utf-8 -*-
+"""Datas do certame do Estado no PNCP — insumo da lacuna 4.2 (`docs/TIPOLOGIAS-CORRUPCAO-E-DETECCAO.md`, 5/12/2026).
+
+Para cada compra do Estado do RJ que a casa já conhece (`pncp_resultado.certame`, formato `<cnpj>-<n>-<seq>/<ano>`),
+busca na API de CONSULTA do PNCP (`/orgaos/{cnpj}/compras/{ano}/{seq}`) as datas que a casa não tinha: publicação
+no PNCP, abertura e encerramento do recebimento de propostas, processo, modalidade, situação e unidade.
+
+Grava em `pncp_certame_datas` (compliance.db). Retomável: compra já gravada com estado 'ok' não é pedida de novo;
+'erro' é retentada na próxima rodada. 204/404 do PNCP = 'ausente' (fato da fonte, não falha). 5xx/rede = 'erro'
+(INDISPONÍVEL ≠ «sem data»). Ritmo: 1 requisição por segundo (API pública, sem login).
+
+    python -m tools.pncp_datas_certame [--limite N] [--ensaio]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sqlite3
+import time
+from datetime import datetime
+from pathlib import Path
+
+import requests
+
+RAIZ = Path(__file__).resolve().parent.parent
+DB = RAIZ / "data" / "compliance.db"
+CNPJ_ESTADO = "42498600000171"
+URL = "https://pncp.gov.br/api/consulta/v1/orgaos/{cnpj}/compras/{ano}/{seq}"
+INTERVALO_S = 1.0
+ID = re.compile(r"^(\d{14})-\d+-(\d+)/(\d{4})$")
+
+DDL = """CREATE TABLE IF NOT EXISTS pncp_certame_datas (
+    certame TEXT PRIMARY KEY, estado TEXT NOT NULL, http INTEGER, processo TEXT, modalidade_id INTEGER,
+    modalidade TEXT, situacao TEXT, unidade_codigo TEXT, unidade TEXT, objeto TEXT, srp INTEGER,
+    data_publicacao TEXT, data_abertura TEXT, data_encerramento TEXT, valor_estimado REAL,
+    amparo_legal TEXT, coletado_em TEXT NOT NULL)"""
+
+
+def partes(certame: str) -> tuple[str, int, int] | None:
+    m = ID.match(certame or "")
+    return (m.group(1), int(m.group(3)), int(m.group(2))) if m else None
+
+
+def linha(certame: str, http: int, d: dict | None) -> tuple:
+    agora = datetime.now().isoformat(timespec="seconds")
+    if not d:
+        return (certame, "ausente" if http in (204, 404) else "erro", http) + (None,) * 13 + (agora,)
+    uni = d.get("unidadeOrgao") or {}
+    amp = d.get("amparoLegal") or {}
+    return (certame, "ok", http, d.get("processo"), d.get("modalidadeId"), d.get("modalidadeNome"),
+            d.get("situacaoCompraNome"), uni.get("codigoUnidade"), uni.get("nomeUnidade"),
+            (d.get("objetoCompra") or "")[:500], int(bool(d.get("srp"))), d.get("dataPublicacaoPncp"),
+            d.get("dataAberturaProposta"), d.get("dataEncerramentoProposta"), d.get("valorTotalEstimado"),
+            amp.get("nome") or amp.get("descricao"), agora)
+
+
+def pendentes(con: sqlite3.Connection) -> list[str]:
+    feitos = {r[0] for r in con.execute("SELECT certame FROM pncp_certame_datas WHERE estado IN ('ok', 'ausente')")}
+    todos = [r[0] for r in con.execute("SELECT DISTINCT certame FROM pncp_resultado WHERE orgao_cnpj=? "
+                                       "ORDER BY certame", (CNPJ_ESTADO,))]
+    return [c for c in todos if c not in feitos and partes(c)]
+
+
+def buscar(certame: str, sessao=requests) -> tuple[int, dict | None]:
+    cnpj, ano, seq = partes(certame)
+    try:
+        r = sessao.get(URL.format(cnpj=cnpj, ano=ano, seq=seq), timeout=60,
+                       headers={"User-Agent": "JFN-Compliance/2.0"})
+    except requests.RequestException:
+        return 0, None
+    if r.status_code == 200:
+        try:
+            return 200, r.json()
+        except ValueError:                      # 200 com corpo que não é JSON (página de erro) = erro, não dado
+            return 200, None
+    return r.status_code, None
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--limite", type=int, default=0)
+    ap.add_argument("--ensaio", action="store_true", help="só conta o que falta")
+    a = ap.parse_args(argv)
+    con = sqlite3.connect(DB, timeout=60)
+    con.execute(DDL)
+    fila = pendentes(con)
+    if a.limite:
+        fila = fila[:a.limite]
+    if a.ensaio:
+        print(json.dumps({"pendentes": len(fila)}))
+        return 0
+    cont = {"ok": 0, "ausente": 0, "erro": 0}
+    erros_seguidos = 0
+    for i, c in enumerate(fila):
+        http, d = buscar(c)
+        ln = linha(c, http, d)
+        con.execute("INSERT OR REPLACE INTO pncp_certame_datas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", ln)
+        cont[ln[1]] += 1
+        erros_seguidos = erros_seguidos + 1 if ln[1] == "erro" else 0
+        if i % 50 == 0:
+            con.commit()
+        if erros_seguidos >= 20:                # fonte fora do ar: para e deixa o resto para a próxima rodada
+            cont["parou"] = f"20 erros seguidos (último HTTP {http}) — PNCP INDISPONÍVEL, retomar depois"
+            break
+        time.sleep(INTERVALO_S)
+    con.commit()
+    print(json.dumps({"pedidos": sum(v for k, v in cont.items() if k != "parou"), **cont}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
