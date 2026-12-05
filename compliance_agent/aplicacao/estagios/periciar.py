@@ -117,7 +117,7 @@ ARQ_LENTES = RAIZ / "config" / "lentes.yaml"
 # registradas como julgadas (a perícia do próprio processo de origem continua íntegra).
 ORIGEM_MAX_PROC = 3
 ORIGEM_MAX_TENTATIVAS = 8    # familiares consultados no acervo (a marca no_acervo é do legado da VM-1, não da captura)
-ORIGEM_MAX_CHARS = 66_000
+ORIGEM_MAX_CHARS = 3 * ALVO_CHARS          # ≈ 3 fatias de peças de origem
 _RX_ORIGEM = (re.compile(r"\bcontrato\b(?!\s+social)|aditivo|apostil", re.I),
               re.compile(r"edital|termo de refer|projeto b[aá]sico|estudo t[eé]cnico|ratifica|homolog|adjudic|"
                          r"dispensa|inexigib", re.I),
