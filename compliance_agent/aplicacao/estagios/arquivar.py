@@ -103,15 +103,20 @@ class PortaUnica:
         return {"chave": r["chave"], "md5": u["md5"] if u else None, "copias": r["copias"]}
 
     def conferir(self, chave: str, md5: str) -> bool:
+        """No índice deste nó e nas cópias dos índices dos outros (5/12/2026: a VM-2 arquivou e apagou, o it-campo
+        conferia só no dele e o job voltava em laço — 134 `arquivar` com «copia_no_indice: false»)."""
         from compliance_agent import armazenamento as AR
-        con = AR.conectar()
-        try:
-            u = con.execute("SELECT md5, natureza FROM unidades WHERE chave = ?", (chave,)).fetchone()
-            oks = {c["destino"] for c in con.execute("SELECT destino FROM copias WHERE chave = ? AND status = 'ok'",
-                                                     (chave,))}
-        finally:
-            con.close()
-        return u is not None and u["md5"] == md5 and copia_basta(u["natureza"], oks)
+        for db in AR.bancos():
+            con = AR.conectar(db)
+            try:
+                u = con.execute("SELECT md5, natureza FROM unidades WHERE chave = ?", (chave,)).fetchone()
+                oks = {c["destino"] for c in con.execute(
+                    "SELECT destino FROM copias WHERE chave = ? AND status = 'ok'", (chave,))}
+            finally:
+                con.close()
+            if u is not None and u["md5"] == md5 and copia_basta(u["natureza"], oks):
+                return True
+        return False
 
     def registrar_apagado(self, chave: str, arquivo: Path) -> None:
         from compliance_agent import armazenamento as AR
@@ -172,9 +177,13 @@ def localizar(con, processo: str, doc_id: str, sha: str, payload: dict) -> Path 
                 return p
         return None
     try:
-        return T.localizar_binario(con, processo, doc_id, sha, payload.get("arquivo"))
+        p = T.localizar_binario(con, processo, doc_id, sha, payload.get("arquivo"))
     except RuntimeError:
         return None
+    # 5/12/2026: a cópia que a porta trouxe para o cache (`obter`, para o OCR) NÃO é o original — ele já foi arquivado;
+    # arquivá-la de novo duplicava a unidade e o job entrava em laço
+    from compliance_agent import armazenamento as AR
+    return None if p is not None and AR.cache_frio().resolve() in Path(p).resolve().parents else p
 
 
 def no_do_original(con, processo: str, doc_id: str, sha: str, payload: dict, aqui: str) -> str | None:
