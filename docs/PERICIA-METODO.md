@@ -58,7 +58,7 @@
 |---|---|---|
 | Contratos do SIGA com classe de vigência e conferência do TCE-RJ | `vigencia.do_processo` | contratação, vigência, valor, objeto, divergência SIGA × TCE |
 | OB pagas com data, valor, **NL**, nº e credor | `ob_processo` (régua única) | O2/O3/O6: datas e valores contra empenho, liquidação e atesto |
-| Família (quem o processo cita e quem o cita) | `sei_familia` embutida na fonte distribuída | C8: onde está a contratação; lacuna nomeando o processo |
+| Família (quem o processo cita e quem o cita) | `sei_familia` (VM-1: `data/sei_familia.json`; nós: `~/jfn-fonte-coleta/familia.db`, levado pelo `publicar` do backup diário) | C8: onde está a contratação; lacuna nomeando o processo |
 | Sinais do E10 (casados pelos dígitos, inclusive vínculo múltiplo) com hipótese inocente | PG do E10 | R9: confirmar ou afastar |
 
 Tudo rotulado **não citável**. Fonte ausente = INDISPONÍVEL declarado. CPF mascarado (CNPJ é público). O laudo grava em `contexto_visto` o resumo do que o juiz viu (fora da chave: OB nova não refaz a perícia sozinha).
