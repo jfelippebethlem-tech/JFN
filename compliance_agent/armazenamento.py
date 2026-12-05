@@ -574,6 +574,10 @@ class Rclone:
         r = self._run(["copyto", remoto, str(local)])
         real = Path(local).stat().st_size if Path(local).exists() else 0
         self._registrar(nome, "baixar", r, max(real, nbytes), amostra=amostra)
+        if r.returncode == 0 and not Path(local).exists():
+            # HEAD recusado (B2 com a Classe B do dia esgotada): o rclone toma a origem por «diretório» vazio e sai 0
+            # sem gravar nada (medido 5/12/2026) — sair 0 não é prova de download
+            return False, SEM_ARQUIVO
         return r.returncode == 0, (r.stderr or "")[-500:]
 
     def copiar(self, origem: str, destino: str, nbytes: int) -> tuple[bool, str]:
@@ -637,13 +641,28 @@ class Rclone:
               if NUVENS["remotos"].get(nome, {}).get("tipo") == "local" else [])
         r = self._run(["lsjson", "--stat", "--hash", *so, remoto], timeout=600)
         self._registrar(nome, "stat", r)
-        if r.returncode != 0:
-            return None
         try:
-            d = json.loads(r.stdout or "null")
+            d = json.loads(r.stdout or "null") if r.returncode == 0 else None
+        except ValueError:
+            d = None
+        if isinstance(d, dict) and not d.get("IsDir"):
+            return d
+        return self._stat_pela_pasta(nome, remoto, so)
+
+    def _stat_pela_pasta(self, nome: str, remoto: str, so: list[str]) -> dict | None:
+        """O `stat` de objeto no B2 é um HEAD (Classe B); com a cota do dia esgotada o B2 responde 403 e o rclone
+        devolve um «diretório» de tamanho −1 — a cópia virava 'sumida' e o zelador da VM-1 abortava (5/12/2026,
+        objeto presente na listagem). Antes de dizer que não existe, a listagem da pasta-mãe (outra classe)."""
+        pasta, _, arq = remoto.rpartition("/")
+        if not pasta or not arq or pasta.endswith(":"):
+            return None
+        r = self._run(["lsjson", "--files-only", "--hash", *so, pasta], timeout=600)
+        self._registrar(nome, "listar", r)
+        try:
+            itens = json.loads(r.stdout or "[]") if r.returncode == 0 else []
         except ValueError:
             return None
-        return d if isinstance(d, dict) and not d.get("IsDir") else None
+        return next((i for i in itens if isinstance(i, dict) and i.get("Name") == arq), None)
 
     def hash_baixando(self, remoto: str, tipo: str = "md5", nbytes: int = 0) -> str | None:
         nome, motivo = self._gate("hash_baixando", remoto, nbytes)
@@ -1211,6 +1230,9 @@ def inventariar_nuvens(con: sqlite3.Connection, rc: Rclone, bases: dict[str, str
     return out
 
 
+SEM_ARQUIVO = "rclone saiu 0 sem gravar o arquivo (provedor recusou o HEAD/download — cota do dia?)"
+
+
 def testar_recuperacao(con: sqlite3.Connection, rc: Rclone, amostra: int = 3, maximo_mb: int = 300) -> list[dict]:
     """A cópia que não volta não é cópia — mas sem queimar o grátis (dono 21/11):
 
@@ -1260,6 +1282,13 @@ def testar_recuperacao(con: sqlite3.Connection, rc: Rclone, amostra: int = 3, ma
             with tempfile.TemporaryDirectory(dir=_tmp_base()) as td:
                 p = Path(td) / "t"
                 ok, err = rc.baixar(r["url"], p, nbytes=int(r["bytes"] or 0), amostra=True)
+                if err == SEM_ARQUIVO:
+                    # o provedor recusou o download; a cópia só passa se a LISTAGEM provar tamanho e hash dela
+                    st, _, det = conferir_copia(rc, d, r["chave"], r["bytes"], r["md5"], r["sha1"],
+                                                permitir_download=False)
+                    res.append({"chave": r["chave"], "destino": d, "ok": st == "ok", "modo": "download adiado",
+                                "detalhe": SEM_ARQUIVO + ("" if st == "ok" else f"; listagem: {st} {det}")})
+                    continue
                 h = hashes(p)[0] if ok and p.exists() else None
                 res.append({"chave": r["chave"], "destino": d, "ok": h == r["md5"], "modo": "download",
                             "detalhe": "" if h == r["md5"] else (err or f"hash {h} ≠ {r['md5']}")[-300:]})

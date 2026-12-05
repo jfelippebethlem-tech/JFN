@@ -1141,3 +1141,39 @@ def test_obter_nao_troca_arquivo_de_estado_pelo_homonimo_de_outro_no(amb):
     A.guardar(f, "quarentena", apagar_local=True, rc=nuvem, con=A.conectar())
     with pytest.raises(FileNotFoundError):
         A.obter(tmp / "no_b" / "JFN" / "data" / "estado.json", rc=nuvem)
+
+
+class B2ClasseBEsgotada(RcloneDeMentira):
+    """`lsjson --stat` devolve «diretório» de −1 (403 do HEAD com a Classe B do dia esgotada); a listagem da pasta
+    (Classe C) ainda responde — 5/12/2026, o zelador da VM-1 abortava com cópia presente."""
+
+    def __init__(self, presentes):
+        super().__init__()
+        self.presentes = presentes
+
+    def _run(self, args, timeout=None):
+        self.chamadas.append(args)
+        cp = subprocess.CompletedProcess
+        if args[0] == "lsjson" and "--stat" in args:
+            return cp(args, 0, json.dumps({"Path": "", "Size": -1, "IsDir": True}), "")
+        if args[0] == "lsjson":
+            return cp(args, 0, json.dumps([{"Name": n, "Size": 7, "Hashes": {"sha1": "abc"}} for n in self.presentes]), "")
+        if args[0] == "copyto":
+            return cp(args, 0, "", "")                      # sai 0 e não grava nada (HEAD recusado)
+        return super()._run(args, timeout)
+
+
+def test_stat_com_head_recusado_confere_pela_listagem_da_pasta(tmp_path):
+    rc = B2ClasseBEsgotada(["a.json"])
+    rc.orcamento = A.Orcamento(caminho=tmp_path / "consumo.json", maq="vm1")
+    pasta = A.NUVENS["remotos"]["b2"]["frio"] + "/vm1/p"
+    assert rc.stat(pasta + "/a.json") == {"Name": "a.json", "Size": 7, "Hashes": {"sha1": "abc"}}
+    assert rc.stat(pasta + "/sumiu.json") is None                       # controle negativo: ausente segue ausente
+
+
+def test_baixar_que_sai_zero_sem_arquivo_nao_e_download(tmp_path):
+    rc = B2ClasseBEsgotada(["a.json"])
+    rc.orcamento = A.Orcamento(caminho=tmp_path / "consumo.json", maq="vm1")
+    alvo = A.NUVENS["remotos"]["b2"]["frio"] + "/vm1/p/a.json"
+    ok, err = rc.baixar(alvo, tmp_path / "nao_criado", nbytes=7, amostra=True)
+    assert not ok and err == A.SEM_ARQUIVO
