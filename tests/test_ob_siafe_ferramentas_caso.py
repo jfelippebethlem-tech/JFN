@@ -81,6 +81,16 @@ def test_dossie_aponta_o_par_fora_do_siafe_como_indisponivel(emendatio):
     assert "INDISPONÍVEL" in html and "4.000.000" not in html and "20.400.000" not in html   # contagem, nunca valor
 
 
+def test_dossie_nao_afirma_o_que_o_proprio_texto_desmente(emendatio):
+    """Juiz de qualidade (21/11/2026): o título '24 horas' contradiz as datas do texto (qualificação 10/12, sessão
+    29/12, assinatura 30/12) e 'mesmo dono de fato' da SOLAZER vinha sem qualificador — o texto só sustenta que
+    Raphael PRESIDE a SOLAZER e é APONTADO como operador de fato da Con-tato."""
+    D, _ = emendatio
+    html = D.build_html()
+    assert "em 24 horas" not in html and "mesmo dono de fato" not in html
+    assert "Contrato assinado no dia seguinte à sessão do chamamento" in html
+
+
 def test_dossie_mascara_cpf_no_pad04():
     from tools.dossie_emendatio import _pad04
     assert _pad04("***111222**") == "***.111.222-**" == _pad04("***.111.222-**")

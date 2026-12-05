@@ -551,7 +551,7 @@ def build_html() -> str:
 <div class="kpis">
   <div class="kpi"><div class="n">R$ {_brl(ong_tot[1])}</div><div class="l">pago pelo Estado à ONG Con-tato ({ong_tot[0]} OBs, SIAFE)</div></div>
   <div class="kpi"><div class="n">R$ {_brl(seas_tot)}</div><div class="l">só da SEAS (240100), 2022–2024</div></div>
-  <div class="kpi"><div class="n">R$ {_brl(sol_tot[1])}</div><div class="l">pago à SOLAZER (mesmo dono de fato)</div></div>
+  <div class="kpi"><div class="n">R$ {_brl(sol_tot[1])}</div><div class="l">pago à SOLAZER (presidida pelo apontado operador da Con-tato)</div></div>
   <div class="kpi"><div class="n">R$ 96 mi</div><div class="l">contrato de gestão SEAS após aditivos (imprensa)</div></div>
   <div class="kpi"><div class="n">R$ 100 mi</div><div class="l">bloqueio patrimonial — STF</div></div>
   <div class="kpi"><div class="n">09/07/2026</div><div class="l">deflagração da Operação Emendatio (PF)</div></div>
@@ -586,7 +586,7 @@ OB do SIAFE pela régua da casa (exclui cancelada, anulada, devolvida pelo banco
 Base legal: Lei Estadual 6.470/2013 (OS ambiental) e Decreto 45.792/2016. Fonte de recurso:
 <b>FECAM — Fonte 151</b> (Fundo Estadual de Conservação Ambiental). Dados lidos nos instrumentos
 originais publicados pela própria contratada (OCR).</p>
-<div class="callout"><div class="t">🚩 Qualificação, chamamento e assinatura em 24 horas</div>
+<div class="callout"><div class="t">🚩 Contrato assinado no dia seguinte à sessão do chamamento</div>
 A OS foi qualificada por ato publicado no <b>DOERJ de 10/12/2021</b>; a sessão pública do chamamento
 ocorreu em <b>29/12/2021</b> e o contrato foi assinado <b>no dia seguinte, 30/12/2021</b> — janela de
 um dia entre seleção e assinatura, ao apagar do exercício. Houve chamamento (não foi dispensa), mas a
