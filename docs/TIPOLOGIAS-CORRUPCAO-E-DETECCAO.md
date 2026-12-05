@@ -196,7 +196,7 @@ que é conta → 4. **Grau 2 só com prova direta** (R10) → 5. Dossiê/requeri
 | 6.1.2 | **Lucas Rocha Furtado — *Brasil e corrupção: análise de casos (inclusive a Lava Jato)*** (Fórum, 2018) e ***As raízes da corrupção no Brasil*** (Fórum, 2015) | casos decompostos em mecanismo; autor foi procurador-geral do MP junto ao TCU | [STJ](https://bdjur.stj.jus.br/jspui/bitstream/2011/132355/brasil_corrupcao_analise_furtado.pdf) · [STJ](https://bdjur.stj.jus.br/jspui/bitstream/2011/91189/raizes_corrupcao_brasil.pdf) |
 | 6.1.3 | **CADE — *Combate a Cartéis em Licitações: Guia Prático para Agentes de Contratação*** | cobertura, supressão, rodízio, divisão de mercado e os indicadores de conluio — base do eixo §2.3 | [PDF oficial](https://cdn.cade.gov.br/Portal/centrais-de-conteudo/publicacoes/guias-do-cade/guia-de-combate-a-carteis-em-licitacao-versao-final-1.pdf) |
 | 6.1.4 | **ENAP/CADE — *Prevenção e detecção de cartéis em licitações*** (4 módulos) | curso com exemplos de propostas e padrões de preço | [ENAP](https://repositorio.enap.gov.br/handle/1/6495) |
-| 6.1.5 | ***A necessária e complexa relação entre concorrência e corrupção*** (2026) — mapeia **todos os cartéis em licitação condenados pelo CADE desde 1994** | base empírica para calibrar o detector de conluio contra casos condenados (controle positivo) | [Martins Fontes](https://www.martinsfontespaulista.com.br/a-necessaria-e-complexa-relacao-entre-concorrencia-e-corrupcao---2026-1216010/p) — **autor: só o prenome na página; conferir antes de citar** |
+| 6.1.5 | ***A necessária e complexa relação entre concorrência e corrupção*** (2026) — mapeia **todos os cartéis em licitação condenados pelo CADE desde 1994** | base empírica para calibrar o detector de conluio contra casos condenados (controle positivo) | [Martins Fontes](https://www.martinsfontespaulista.com.br/a-necessaria-e-complexa-relacao-entre-concorrencia-e-corrupcao---2026-1216010/p) — autor: Fernando Antônio de Alencar Alves de Oliveira Júnior (ver §9.6) |
 | 6.1.6 | **DNIT — *Métodos de detecção de fraude*** | roteiro de detecção em obra | [PDF](https://www.gov.br/dnit/pt-br/assuntos/integridade/coordenacao-geral-de-integridade/MetodosDetecodeFraude.pdf) |
 | 6.1.7 | **TCU — *Medidas para evitar o superfaturamento decorrente dos «jogos de planilha» em obras públicas*** (pós-graduação do TCU) | mecânica do jogo de planilha e como achá-lo na medição | [TCU](https://sites.tcu.gov.br/trabalhos-pos-graduacao/pdfs/Medidas%20para%20evitar%20o%20superfaturamento%20decorrente%20dos%20_jogos%20de%20planilha_%20em%20obras%20p%C3%BAblicas.pdf) |
 | 6.1.8 | **TCU — *A corrupção no orçamento: fraudes em licitações e contratos com o emprego de empresas inidôneas*** | empresa inidônea/fachada como veículo | [TCU](https://sites.tcu.gov.br/trabalhos-pos-graduacao/pdfs/A%20corrup%C3%A7%C3%A3o%20no%20or%C3%A7amento_%20fraudes%20em%20licita%C3%A7%C3%B5es%20e%20contratos%20com%20o%20emprego%20de%20empresas%20inid%C3%B4neas.pdf) |
@@ -242,7 +242,7 @@ TCU registra falsos positivos e qualidade de dado — [CGU](https://www.gov.br/c
 | 7.2 | **Quinto do Ouro (2017)** — 5 conselheiros do TCE-RJ presos; AP 897 no STJ (julgamento retomado em 2026) | propina de ~1% dos contratos a conselheiros para «vista grossa» (delação de Jonas Lopes) | **fora do dado**: só se vê pelo efeito — processo de contas parado, ressalvas sem determinação. Uso: não tomar «aprovado pelo TCE» como prova de regularidade | ⛔ (por natureza) — [STJ](https://www.stj.jus.br/sites/portalp/Paginas/Comunicacao/Noticias-antigas/2017/2017-04-07_17-06_Determinado-afastamento-de-seis-conselheiros-do-TCE-do-Rio.aspx) |
 | 7.3 | **Ponto Final (2017)** — Fetranspor | «caixinha» paga a cada reajuste de tarifa; MPF estimou R$ 266 mi (2010–2016) | reajuste de tarifa e subsídio × contratos/aditivos dos concessionários; doações e vínculos | ⛔ concessão/tarifa fora do escopo atual (lacuna §3) — [Diário do Transporte](https://diariodotransporte.com.br/2018/08/16/empresarios-de-onibus-pagaram-propinas-de-r-250-milhoes-no-rio-diz-traca/) |
 | 7.4 | **Cadeia Velha (2017) → Furna da Onça (2018)** — ALERJ | «mensalinho» de R$ 20 mil a R$ 100 mil a deputados (R$ 54,5 mi no 2º mandato de Cabral, segundo a PF), pago com **sobrepreço** em contratos; **loteamento de cargos do DETRAN** por área de influência | nomeações em comissão concentradas por padrinho/região (DOERJ); contrato com sobrepreço no órgão loteado | 🟡 nomeação e folha existem; **falta o cruzamento «cargo loteado × contrato do mesmo órgão»** — [Jovem Pan](https://jovempan.com.br/brasil/operacao-furna-da-onca-mensalinho-da-alerj-movimentou-ao-menos-r-54-milhoes-diz-pf/) |
-| 7.5 | **Placebo → Favorito → Tris in Idem (2020)** — governo Witzel | «caixinha» das **OS de saúde e seus fornecedores** + **percentual sobre restos a pagar** quitados; OS Iabas: R$ 835 mi em contratação **emergencial** para 7 hospitais de campanha | (a) pagamento de restos a pagar fora da ordem cronológica a fornecedores ligados; (b) emergencial de valor alto a OS sem histórico; (c) fornecedor da OS que também é fornecedor do Estado | 🟡 emergência ✅; **lacuna: quebra de ordem cronológica de pagamento** (art. 141 da Lei 14.133) e quarteirização da OS — [Agência Brasil](https://agenciabrasil.ebc.com.br/justica/noticia/2020-08/mpf-chegou-pedir-prisao-preventiva-do-governador-do-rio-de-janeiro) · [Diário do Poder](https://diariodopoder.com.br/politica/governo-witzel-tinha-caixinha-da-propina-com-repasse-a-governador-via-primeira-dama) |
+| 7.5 | **Placebo → Favorito → Tris in Idem (2020)** — governo Witzel | «caixinha» das **OS de saúde e seus fornecedores** + **percentual sobre restos a pagar** quitados; OS Iabas: R$ 835 mi em contratação **emergencial** para 7 hospitais de campanha | (a) pagamento de restos a pagar fora da ordem cronológica a fornecedores ligados; (b) emergencial de valor alto a OS sem histórico; (c) fornecedor da OS que também é fornecedor do Estado | 🟡 emergência ✅ e **ordem cronológica ✅** (`ordem_cronologica_siafe.py`, pulo PG10 — NL × OB por UG/fonte/ano); **lacuna: quarteirização da OS** (0 ocorrência no código) — [Agência Brasil](https://agenciabrasil.ebc.com.br/justica/noticia/2020-08/mpf-chegou-pedir-prisao-preventiva-do-governador-do-rio-de-janeiro) · [Diário do Poder](https://diariodopoder.com.br/politica/governo-witzel-tinha-caixinha-da-propina-com-repasse-a-governador-via-primeira-dama) |
 | 7.6 | **Calvário (RJ, MPRJ 2018)** — Cruz Vermelha/RS | OS de outro estado ganha a gestão de hospitais (Albert Schweitzer, Estadual dos Lagos); R$ 605 mi em contratos desde 2015; desvio pelo repasse | OS sem sede nem histórico no RJ; repasse × despesa comprovada; fornecedores da OS ligados aos dirigentes | 🟡 perfil do contratado ✅; **repasse × prestação de contas da OS não está na casa** — [MPRJ](https://www.mprj.mp.br/web/guest/visualizar?noticiaId=67941) |
 | 7.7 | **Antracito / Esculápio (PF-CGU, 2024–2025)** — OS em municípios do RJ (São Gonçalo, Saquarema…) | OS contratada sem seleção objetiva; R$ 1,6 bi pagos (Antracito) | chamamento sem concorrentes; mesma OS em vários municípios | 🟡 (municípios fora do escopo, salvo Capital) — [Agência Gov](https://agenciagov.ebc.com.br/noticias/202403/pf-e-cgu-deflagram-operacao-esculapio-contra-desvios-de-verba-da-saude-de-sao-goncalo-rj) |
 | 7.8 | **Sanguessugas (2006)** — Planam, paradigma nacional de **emenda parlamentar** | emenda dirigida à compra de ambulância superfaturada; **fracionamento** para cair em convite; **falsa concorrência** entre empresas ligadas; filantrópicas de fachada | emenda → município → licitação vencida pelo mesmo grupo; sócios comuns entre concorrentes | ✅ fracionamento, sócio comum; 🟡 **rastro emenda → licitação** — [Congresso em Foco](https://www.congressoemfoco.com.br/noticia/97931/como-opera-a-mafia-da-ambulancia) |
@@ -257,11 +257,56 @@ a configurá-lo (Ac. 3.706/2024-1ª Câmara); aditivo deve preservar o **descont
 
 ### 7.11 O que os casos acrescentam ao plano (§4)
 
-1. **Ordem cronológica de pagamento** (Tris in Idem: «% sobre restos a pagar»): o SIAFE tem data da liquidação e da
-   OB — medir furo de fila por credor. Lacuna nova, dado em casa. **Prioridade alta.**
-2. **Jogo de planilha / desconto global** (TCU): aditivo que acresce item caro e suprime item barato — exige planilha
-   de medição (SEI). Encaixa no eixo de execução (§2.5).
+1. **Ordem cronológica de pagamento** (Tris in Idem: «% sobre restos a pagar»): **já existe** —
+   `compliance_agent/ordem_cronologica_siafe.py` (art. 141 + Decreto RJ 49.134/2024, controle positivo e negativo,
+   roda no pulo PG10 e em `/api/intel/ordem_cronologica`). O que os casos acrescentam: o crime do **art. 337-H do CP**
+   (4 a 8 anos) e a **Resolução Atricon 03/2022**, que manda os TCs auditar a ordem por amostra e representar ao MP —
+   ganchos para o Lex. *(Correção da v1.1: a primeira redação desta seção dava a ordem cronológica como lacuna; medido
+   no código, não é.)*
+2. **Jogo de planilha / desconto global** (TCU): **já existe** — detector X5 (`detectores/x5_jogo_planilha.py`,
+   correlação entre desvio unitário e variação de quantidade). Falta só a regra do **desconto global** do Ac.
+   2.638/2026 como critério explícito no texto do achado.
 3. **Loteamento × contrato** (Furna da Onça): nomeação em comissão por padrinho no DOERJ cruzada com contrato do mesmo
    órgão. Dado em casa, cruzamento novo.
 4. **Série de preço unitário de OPME/saúde** (Fatura Exposta): Painel de Preços/PNCP por item.
 5. **Controle positivo do conluio** com os casos condenados pelo CADE (6.1.5) — calibração, não acusação.
+
+
+---
+
+## 8. Lei antiga × lei nova — o que muda para detectar
+
+> Pesquisa de 05/12/2026; dispositivos conferidos onde indicado. A régua de valores da casa
+> (`compliance_agent/limites_dispensa.py`) já separa as duas leis ano a ano — conferida nesta pesquisa contra o
+> Decreto 12.807/2025 (2026: **R$ 130.984,20** obras / **R$ 65.492,11** compras — confere).
+
+| Tema | Lei 8.666/1993 | Lei 14.133/2021 | Efeito no detector |
+|---|---|---|---|
+| **Vigência** | revogada em 30/12/2023 (art. 193 da 14.133) | opção entre as duas até 30/12/2023 (art. 191); contrato firmado pela 8.666 segue regido por ela até o fim (ultratividade) | 2021–2023: o teto certo depende da lei **escolhida no edital** — a régua devolve o da 14.133 (maior, erra para menos achado) e a perícia lê a lei no processo |
+| **Modalidades** | concorrência, tomada de preços, convite, concurso, leilão (+ pregão pela Lei 10.520) | pregão, concorrência, concurso, leilão, **diálogo competitivo** (art. 28); convite e tomada de preços extintos | o «convite entre 3 conhecidos» (Sanguessugas) só existe em processo antigo; na lei nova o equivalente é a **dispensa eletrônica** |
+| **Dispensa por valor** | art. 24, I e II: 10% do convite — R$ 15.000/8.000 (1998–2018), R$ 33.000/17.600 (Decreto 9.412/2018); R$ 100 mil/50 mil na calamidade de 2020 (Lei 14.065) | art. 75, I e II, corrigido todo ano pelo IPCA-E (art. 182) | ✅ tabela por ano nas duas leis |
+| **Fracionamento** | vedado (art. 23, §5º) | o somatório do **exercício** e do **mesmo ramo de atividade** conta para o limite (art. 75, §1º) | ✅ P4/fracionamento; a régua do «ramo» é o ponto frágil (CNAE ≠ objeto) |
+| **Emergência** | art. 24, IV: até 180 dias, **vedada prorrogação** | art. 75, VIII: até **1 ano**, vedada a **recontratação da mesma empresa**; o §6º manda apurar quem deu causa à emergência | ✅ emergência recorrente. **STF, ADI 6.890:** a vedação vale para recontratação **pela mesma situação** emergencial — fato novo permite (TCE-PR, Ac. 1.435/2026, aplica). **Emergência fabricada** (desídia/má-fé) segue combatida pelo TCU (Ac. 1.122/2017 citado pela doutrina) → o sinal é emergência + incumbente + processo licitatório parado |
+| **Sobrepreço / superfaturamento** | sem definição legal (construção do TCU) | **definidos**: sobrepreço (art. 6º, LVI — fase interna, preço acima do referencial) e superfaturamento (art. 6º, LVII — dano na execução: medição acima do executado, entre outros; rol exemplificativo) | o detector pode citar o inciso; execução de contrato com sobrepreço já é superfaturamento |
+| **Aditivo** | art. 65, §1º: 25% (50% em reforma) | art. 125: mesmo teto; **desconto global** preservado (jurisprudência do TCU, Ac. 2.638/2026) | ✅ `limites_aditivo.py` (natureza: valor × prazo × reajuste × reequilíbrio) |
+| **Ordem cronológica** | art. 5º: alteração por «relevantes razões de interesse público» (genérico) | art. 141: só nas hipóteses do §1º, com justificativa **prévia** e publicação mensal (§3º); **crime do art. 337-H do CP** | ✅ `ordem_cronologica_siafe.py`; a publicação mensal do §3º é dado a coletar (ausência = achado formal) |
+| **Crimes** | arts. 89 a 99 da própria lei | levados ao **Código Penal, arts. 337-E a 337-P**, penas maiores (337-E: 4 a 8 anos) | o Lex cita o tipo pela data do fato (lei penal mais benéfica retroage) |
+| **Transparência** | publicação em diário e jornal | **PNCP** obrigatório; ordem cronológica e contratos publicados | ausência no PNCP vira sinal; o PNCP **não publica ata nem proposta do perdedor** (ver `limites_de_fonte.py`) |
+
+**Material de apoio:** Senado, *Lei de licitações e contratos administrativos* (6ª ed. 2026, texto atualizado até
+jul/2026) — [PDF](https://www2.senado.leg.br/jspui/bitstream/id/962232/1/Lei_licitacoes_contratos_administrativos_6ed_2026.pdf);
+TCU, *Licitações e Contratos — Orientações e Jurisprudência* (emergência:
+[5.10.2.19](https://licitacoesecontratos.tcu.gov.br/5-10-2-19-emergencia-ou-calamidade-publica-inciso-viii/);
+pagamento: [6.1.7](https://licitacoesecontratos.tcu.gov.br/6-1-7-pagamento/)); TCE-SP, Lei 14.133 comentada
+([art. 141](https://www.tce.sp.gov.br/legislacao-comentada/lei-14133-1o-abril-2021/141)); Atricon,
+[Resolução 03/2022](https://atricon.org.br/wp-content/uploads/2022/09/Resolucao-no-03-de-30-de-setembro-de-2022-Ordem-Cronologica-de-Pagamentos.pdf);
+Decreto 12.807/2025 ([Planalto](https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2025/decreto/d12807.htm)).
+
+## 9. Dúvidas que seguem abertas (próxima rodada de pesquisa)
+
+1. Íntegra da **ADI 6.890** e do **Ac. TCU 1.122/2017** (emergência fabricada) — conferir ementa na base oficial antes de peça.
+2. **Ac. 2.638/2026-Plenário** (desconto global) — texto integral; vira critério do X5.
+3. **Furna da Onça × DETRAN-RJ**: quais contratos do DETRAN a PF apontou com sobrepreço — testar o cruzamento «cargo loteado × contrato».
+4. **TCE-RJ sobre OS de saúde** (quarteirização, taxa de administração) — buscar no portal de jurisprudência do TCE-RJ; nada achado na web aberta.
+5. **Situação processual** de Fatura Exposta, Quinto do Ouro (AP 897 no STJ) e Tris in Idem — imputação ≠ condenação.
+6. Livro de 6.1.5: autor confirmado — **Fernando Antônio de Alencar Alves de Oliveira Júnior** (tese UnB 2022, [repositório](https://repositorio.unb.br/bitstream/10482/46490/1/2022_FernandoAnt%c3%b4niodeAlencarAlvesdeOliveiraJ%c3%banior_.pdf); 2ª ed. 2026, 478 p.): ler a parte empírica (casos CADE 1994–2019) para o controle positivo do conluio.
