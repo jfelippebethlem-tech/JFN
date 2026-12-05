@@ -217,23 +217,52 @@ def perfil_documento(paginas: list[dict], motivo_invalido: str = "") -> str:
     return tipos.pop() if len(tipos) == 1 else MISTA
 
 
+# 5/12/2026: o PyMuPDF DIAGRAMA o HTML inteiro antes da 1ª página — um HTML do SEI de 4,6 MB passava de 31 min
+# (rc=124, 3 jobs do E4 na quarentena). Acima disto o HTML é lido pelo lxml (1 página); abaixo nada muda.
+HTML_GRANDE_BYTES = 1_000_000
+
+
+def _paginas_html(arq: Path) -> list[dict]:
+    """O texto do HTML grande como UMA página nativa (sem script/style), sem diagramar. O SEI também entrega planilha e
+    documento do Office com extensão .html (o de 4,6 MB era um .xlsx): pelos bytes, esses vão ao extrator de Office da
+    casa (`sei.office_texto`, teto SEI_MAX_CHARS_DOC)."""
+    corpo = arq.read_bytes()
+    if corpo[:4] in (b"PK\x03\x04", b"\xd0\xcf\x11\xe0"):
+        from compliance_agent.sei.office_texto import texto_de_office
+        t = texto_de_office(corpo)
+        return [{"pagina": 1, "perfil": perfil_pagina(t, 0.0, 0), "chars": len(t.strip()), "imagem": 0.0, "tracos": 0,
+                 "texto": t}]
+    import lxml.html
+    raiz = lxml.html.fromstring(corpo)
+    for el in raiz.xpath("//script|//style"):
+        el.drop_tree()
+    for el in raiz.xpath("//br|//p|//div|//tr|//li|//h1|//h2|//h3|//h4|//table"):
+        el.tail = "\n" + (el.tail or "")
+    t = "\n".join(ln.strip() for ln in raiz.text_content().splitlines() if ln.strip()) + "\n"
+    return [{"pagina": 1, "perfil": perfil_pagina(t, 0.0, 0), "chars": len(t.strip()), "imagem": 0.0, "tracos": 0,
+             "texto": t}]
+
+
 def extrair(pdf: Path) -> dict:
     """Texto nativo e perfil de CADA página (1-based). PDF que não abre ⇒ ErroPermanente (o binário é o que é)."""
     import fitz
-    try:
-        doc = fitz.open(pdf)
-    except (RuntimeError, ValueError) as e:
-        raise ErroPermanente(f"{pdf.name}: não abre como documento ({type(e).__name__}: {str(e)[:120]})") from e
-    paginas = []
-    with doc:
-        for i in range(doc.page_count):
-            pg = doc.load_page(i)
-            t = pg.get_text("text") or ""
-            fr = _fracao_imagem(pg)
-            # traços só onde decidem (pouco texto e sem imagem grande): get_drawings custa em página pesada
-            tr = len(pg.get_drawings()) if len(t.strip()) < MIN_CHARS and fr < FRACAO_IMAGEM else 0
-            paginas.append({"pagina": i + 1, "perfil": perfil_pagina(t, fr, tr), "chars": len(t.strip()),
-                            "imagem": round(fr, 4), "tracos": tr, "texto": t})
+    if pdf.suffix.lower() in (".html", ".htm") and pdf.stat().st_size > HTML_GRANDE_BYTES:
+        paginas = _paginas_html(pdf)
+    else:
+        try:
+            doc = fitz.open(pdf)
+        except (RuntimeError, ValueError) as e:
+            raise ErroPermanente(f"{pdf.name}: não abre como documento ({type(e).__name__}: {str(e)[:120]})") from e
+        paginas = []
+        with doc:
+            for i in range(doc.page_count):
+                pg = doc.load_page(i)
+                t = pg.get_text("text") or ""
+                fr = _fracao_imagem(pg)
+                # traços só onde decidem (pouco texto e sem imagem grande): get_drawings custa em página pesada
+                tr = len(pg.get_drawings()) if len(t.strip()) < MIN_CHARS and fr < FRACAO_IMAGEM else 0
+                paginas.append({"pagina": i + 1, "perfil": perfil_pagina(t, fr, tr), "chars": len(t.strip()),
+                                "imagem": round(fr, 4), "tracos": tr, "texto": t})
     composto = QUEBRA.join(p["texto"] for p in paginas)
     motivo = invalido(composto)
     return {"paginas": paginas, "perfil": perfil_documento(paginas, motivo), "invalido": motivo,
