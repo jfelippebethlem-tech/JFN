@@ -139,7 +139,7 @@ def _pensoes(client: httpx.Client) -> list[int]:
     /v3/api-docs (`vinculo`, `folhaRef`, `orgao` são ignorados pela API e devolvem o total inteiro — 4/12/2026)."""
     try:
         vs = client.get(f"{_BASE}/remuneracoes/vinculos", headers=_H, timeout=60).json()
-    except Exception:
+    except (httpx.HTTPError, ValueError):     # rede ou corpo não-JSON
         return []
     return sorted(int(v["codigo"]) for v in vs if "PENS" in str(v.get("descricao") or "").upper())
 
@@ -153,7 +153,7 @@ def _varridas() -> dict:
     try:
         v = json.loads(_VARRIDAS.read_text())
         return v if isinstance(v, dict) else {}
-    except Exception:
+    except (OSError, ValueError):           # ausente ou corrompido: nada varrido
         return {}
 
 

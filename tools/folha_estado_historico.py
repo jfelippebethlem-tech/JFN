@@ -41,7 +41,7 @@ def pensoes(c: httpx.Client) -> list[int]:
     IGNORADOS por ela e devolvem o total inteiro — medido 4/12/2026)."""
     try:
         vs = c.get(f"{F._BASE}/remuneracoes/vinculos", headers=F._H, timeout=60).json()
-    except Exception:
+    except (httpx.HTTPError, ValueError):     # rede ou corpo não-JSON
         return []
     return sorted(int(v["codigo"]) for v in vs if "PENS" in str(v.get("descricao") or "").upper())
 
