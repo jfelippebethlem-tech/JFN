@@ -396,8 +396,14 @@ def saude(con, nos_esperados: tuple[str, ...] = (), grafo: Mapping[str, list] | 
         if no not in vivos:
             motivos.append(("DEGRADADO", f"nó {no} sem heartbeat"))
     contagem = dict(con.execute("SELECT estado, count(*) FROM jobs GROUP BY estado").fetchall())
-    if contagem.get("quarentena"):
-        motivos.append(("DEGRADADO", f"{contagem['quarentena']} job(s) em quarentena (só sai por gente)"))
+    # 5/12/2026: `[fora_de_alcance]` (SEI RESTRITO sem rota pública) é resultado DECLARADO do domínio — lista do dono
+    # para ofício (estagios.ForaDeAlcance) —, não falha: 544 deles faziam a saúde dizer DEGRADADO e escondiam a
+    # quarentena de verdade. Contados à parte em `fora_de_alcance`; o resto da quarentena segue DEGRADADO.
+    fora = con.execute("SELECT count(*) FROM jobs WHERE estado = 'quarentena' AND erro_resumo LIKE '[fora_de_alcance]%%'"
+                       ).fetchone()[0]
+    falha_q = (contagem.get("quarentena") or 0) - fora
+    if falha_q:
+        motivos.append(("DEGRADADO", f"{falha_q} job(s) em quarentena (só sai por gente)"))
     if contagem.get("falhou_efeito"):
         motivos.append(("DEGRADADO", f"{contagem['falhou_efeito']} job(s) em falhou_efeito (tentativas esgotadas)"))
     desc = con.execute("SELECT count(*) FROM eventos WHERE detalhe ? 'descartado' AND processado_em > now() - "
@@ -413,7 +419,7 @@ def saude(con, nos_esperados: tuple[str, ...] = (), grafo: Mapping[str, list] | 
                                      "quarentena/cancelado, ou evento malformado)" + (f" — {quais}" if quais else "")))
     estado = max((m[0] for m in motivos), key=_ORDEM.index, default="SAUDAVEL")
     return {"estado": estado, "motivos": [f"{e}: {t}" for e, t in motivos], "jobs": contagem,
-            "nos_vivos": sorted(vivos), "ritmo_segura": segurados}
+            "nos_vivos": sorted(vivos), "ritmo_segura": segurados, "fora_de_alcance": fora}
 
 
 def ciclo(con, grafo: Mapping[str, list] | None = None, contrato: Mapping[str, Mapping] | None = None,

@@ -197,3 +197,18 @@ def test_documento_leva_rel_e_arquivo_do_evento_ao_job():
     assert pl == {"processo": "330001/000497/2024", "doc_id": "sei:1", "sha256": sha, "rel": "integra_x/210.pdf"}
     [(_, _, pl2)] = P.jobs_nativos(dep, "330001/000497/2024|sei:1", {"sha256": sha})
     assert pl2 == {"processo": "330001/000497/2024", "doc_id": "sei:1", "sha256": sha}
+
+
+@precisa_pg
+def test_saude_fora_de_alcance_e_lista_do_dono_nao_degrada(con):
+    """5/12/2026: SEI RESTRITO sem rota pública vai à quarentena marcado `[fora_de_alcance]` — não é falha."""
+    _no(con, "vm2", None)
+    fila.enfileirar(con, "eco", "eco:restrito")
+    fila.falhar(con, fila.reservar(con, "vm2", ["cpu_leve"]).ficha, "[fora_de_alcance] SEI respondeu RESTRITO",
+                transitorio=False)
+    s = P.saude(con)
+    assert s["estado"] == "SAUDAVEL" and s["fora_de_alcance"] == 1
+    fila.enfileirar(con, "eco", "eco:falha")
+    fila.falhar(con, fila.reservar(con, "vm2", ["cpu_leve"]).ficha, "x", transitorio=False)
+    s = P.saude(con)
+    assert s["estado"] == "DEGRADADO" and any("1 job(s) em quarentena" in m for m in s["motivos"])
