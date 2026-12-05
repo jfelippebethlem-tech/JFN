@@ -92,14 +92,13 @@ def main(argv=None) -> int:
         return 0
     cont = {"ok": 0, "ausente": 0, "erro": 0}
     erros_seguidos = 0
-    for i, c in enumerate(fila):
+    for c in fila:
         http, d = buscar(c)
         ln = linha(c, http, d)
         con.execute("INSERT OR REPLACE INTO pncp_certame_datas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", ln)
-        cont[ln[1]] += 1
+        con.commit()        # 5/12: commit a cada 50 segurava a trava de escrita do compliance.db ~50 s — doerj,
+        cont[ln[1]] += 1    # tcerj_aberto e sei_busca_credor caíram em «database is locked»
         erros_seguidos = erros_seguidos + 1 if ln[1] == "erro" else 0
-        if i % 50 == 0:
-            con.commit()
         if erros_seguidos >= 20:                # fonte fora do ar: para e deixa o resto para a próxima rodada
             cont["parou"] = f"20 erros seguidos (último HTTP {http}) — PNCP INDISPONÍVEL, retomar depois"
             break
