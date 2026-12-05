@@ -538,12 +538,13 @@ def test_pool_poe_em_resfriamento_a_conta_que_falha(monkeypatch, tmp_path):
     assert "pool" in claude_motor.ultimo_motivo
 
 
-def test_canario_da_assinatura_nao_barra_o_e8_no_freebuff(monkeypatch):
+def test_canario_da_assinatura_nao_barra_o_e8_no_freebuff(monkeypatch, tmp_path):
     """3/12/2026: o canário reprovou a ASSINATURA («só freebuff») às 07:13 e o pré-teste do gateway pulou a camada 2
     inteira — o E8 ficou com 0 fatos no dia e 125 SemCota com as contas do freebuff livres. O canário mede o Claude;
     a tarefa que o freebuff atende não passa por ele. Controle: nó sem freebuff segue barrado."""
     from compliance_agent.adaptadores.llm import gateway as G
     from compliance_agent.aplicacao.estagios import fatos as E8
+    monkeypatch.setenv("JFN_CLAUDE_DADOS", str(tmp_path / "dados"))  # o gateway grava o circuito em data/ real
     monkeypatch.setenv("JFN_SEM_ASSINATURA", "1")
     monkeypatch.setenv("JFN_FREEBUFF_JUIZ", "1")
     monkeypatch.setattr(G, "_pre_assinatura", lambda t: "desligado pelo canário de hoje: assinatura fora do fluxo")
