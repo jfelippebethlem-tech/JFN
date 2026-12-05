@@ -146,7 +146,7 @@ Fontes: [TCU — Referencial (texto integral, CGU)](https://repositorio.cgu.gov.
 
 | # | Lacuna | Indicador proposto | Dado | Esforço | Por quê primeiro |
 |---|---|---|---|:-:|---|
-| 4.1 | Pé na porta (R052) | 1ª OB do credor na UG < X e soma posterior ≥ 10× em ≤ 24 meses | SIAFE (já local) | baixo | 100% determinístico, dado em casa |
+| 4.1 | Pé na porta (R052) — ✅ **feito 5/12** (`e10.r052_pe_na_porta`) | 2 primeiros contratos do fornecedor na unidade: 2º ≥ 3,66× o 1º (Tukey); INDICIO se o 1º foi direto e o 2º veio em ≤ 365 dias | TCE-RJ + forma do SIGA | baixo | rodado na base: 131 achados (38 INDICIO, 93 INCERTO), conferidos |
 | 4.2 | Tempo de decisão (R015, R060–R062) | z-score por modalidade/UG das datas abertura→homologação→assinatura | PNCP (já coletado) | baixo | datas já existem; só falta a régua |
 | 4.3 | Concentração (R040, R050, R051) | HHI por UG × nicho (CATMAT/CATSER) por ano | SIAFE, SIGA | baixo | separa o «grande» do «dominante» |
 | 4.4 | Fornecedor faz-tudo (R048) | nº de nichos distintos por CNPJ × porte | SIGA | baixo | complementa a fachada |
