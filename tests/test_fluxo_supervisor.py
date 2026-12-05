@@ -329,3 +329,15 @@ def test_recarga_suave_tem_teto_e_sinal_so_ao_principal(monkeypatch):
     monkeypatch.setattr(D.subprocess, "run", lambda a, **k: chamadas.append(a))
     D.agendar_recarga("jfn-fluxo@vm2.service", "a" * 40)
     assert "--kill-whom=main" in chamadas[0] and "--signal=SIGUSR1" in chamadas[0] and "try-restart" not in chamadas[0]
+
+
+@precisa_pg
+def test_sessao_de_lideranca_tem_keepalive_curto(con, esquema_tmp):
+    """5/12/2026: supervisor morto atrás do NAT segurou o lock 42 por 1,5 h (keepalive padrão de 2 h)."""
+    sup = _sup(esquema_tmp)
+    try:
+        assert sup._liderar()
+        for k, v in S.KEEPALIVE_LIDER.items():
+            assert int(sup._con_lider.execute(f"SHOW {k}").fetchone()[0].rstrip("s")) == v
+    finally:
+        sup.fechar()

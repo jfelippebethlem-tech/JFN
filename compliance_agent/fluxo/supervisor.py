@@ -61,6 +61,7 @@ ESPERA_COM_FILHO_S = 2.0
 # Filho LONGO (rodando há mais de LONGO_S) não para o nó: enquanto houver um, o supervisor segue trabalhando com o
 # código antigo; sem nenhum, para de reservar, espera os curtos (minutos) e sai. Medido 4/12/2026: o zelador da VM-2
 # leva ~5 h — esperar com o nó parado custaria horas por deploy, e matá-lo fazia o disco ficar em 95%.
+KEEPALIVE_LIDER = {"tcp_keepalives_idle": 60, "tcp_keepalives_interval": 15, "tcp_keepalives_count": 4}
 RECARGA_MAX_S = 6 * 3600.0
 LONGO_S = 600.0
 SAIDA_PERMANENTE = 3                  # = executar.SAIDA_PERMANENTE (sem importar o filho: catraca)
@@ -273,6 +274,11 @@ class Supervisor:
     def _liderar(self) -> bool:
         if self._con_lider is None or self._con_lider.closed:
             self._con_lider = fila.conectar(self.dsn, self.esquema)
+            # o lock 42 vive enquanto o PG acha a sessão viva: supervisor morto atrás do NAT do WSL/Tailscale não
+            # manda FIN e, com o keepalive padrão (7200 s + 9×75 s), ninguém planejou por 1,5 h (5/12/2026).
+            # Keepalive curto só nesta sessão: par morto cai em ~2 min e outro nó assume.
+            for k, v in KEEPALIVE_LIDER.items():
+                self._con_lider.execute(f"SET {k} = {int(v)}")
         self._lider = planejador.tentar_lideranca(self._con_lider, self.chave_lideranca)
         return self._lider
 
