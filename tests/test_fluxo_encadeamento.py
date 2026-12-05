@@ -83,10 +83,11 @@ def test_grafo_real_encadeia_os_nativos(real):
               "texto/pagina_escaneada": "ocr", "ocr/numero_ia": "confirmar_ocr", "texto/sem_ocr": "arquivar",
               "texto/texto_novo": "fatos", "confirmar_ocr/confirmado": "fatos",
               "coleta/fonte_mudou": "elegibilidade", "elegibilidade/mudou": "detectar",
-              "detectar/achado_processo": "periciar", "fatos/mudou": "periciar", "periciar/laudo": "conferir",
-              "conferir/veredito": "calibrar"}
+              "detectar/achado_processo": "periciar", "fatos/mudou": "periciar", "periciar/laudo": "conferir"}
     for ev, tipo in cadeia.items():
         assert tipo in [d["tipo"] for d in gp[ev]], ev
+    # 5/12/2026: E13 desligado por decisão (calibrar só sombra) — o veredito é terminal DECLARADO, não rota morta
+    assert "conferir/veredito" not in gp and "E13 DESLIGADO" in term["conferir/veredito"]
     # 26/11/2026: o original só sai (E7) DEPOIS de o E6 conferir — nunca direto do E5 (corrida E6 × E7)
     assert "ocr/terminado" not in gp
     for ev in ("confirmar_ocr/confirmado", "confirmar_ocr/a_conferir"):

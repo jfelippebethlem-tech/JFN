@@ -3370,8 +3370,6 @@ nativos:
     - {evento: periciar/laudo, estagio: E12, forma: laudo}
     - {evento: periciar/sem_acervo, estagio: E2, forma: processo, nota: '4/12: processo apontado pelo E10 sem acervo capturado — a perícia pede a árvore; a cadeia E3→E4→E8 reabre o E11 pelo fatos/mudou'}
     - {evento: periciar/sem_captura, estagio: E3, forma: processo, nota: '4/12: árvore no PG (carga legada) sem aquisição do E3 — a perícia pede a captura; E4→E8 reabre o E11'}
-    - {evento: conferir/veredito, estagio: E13, forma: agrupado}
-    - {evento: coleta/conferidos, estagio: E13, forma: agrupado, nota: veredito novo da triagem/Opus coletado pelo E1}
     - {evento: coleta/fonte_mudou, estagio: E15, forma: fixo, chave: siafe_stats, payload: {visao: siafe_stats},
        nota: 'a visão do painel que lê a OB do SIAFE (as demais visões ainda são do materializador legado)'}
     - {evento: detectar/achados, estagio: E12, forma: achados, nota: 'um conferir por achado da rodada; o E12 decide por risco'}
@@ -3386,6 +3384,8 @@ nativos:
   terminais:
     arquivar/arquivado: 'original guardado com md5 conferido: nenhum estágio depende'
     calibrar/tier: 'o tier calibrado é configuração que o E10 lê (não é aresta: senão haveria ciclo E10→E13→E10)'
+    conferir/veredito: 'E13 DESLIGADO por decisão (calibrar só sombra, parada de obras 24/11; gravar tier só com o ✅ do dono). 5/12/2026: como rota, cada veredito criava um calibrar que nunca roda e o evento era descartado (510/dia, saúde DEGRADADO). Religar = voltar a rota {evento: …, estagio: E13, forma: agrupado}'
+    coleta/conferidos: 'E13 DESLIGADO por decisão (calibrar só sombra, parada de obras 24/11; gravar tier só com o ✅ do dono). 5/12/2026: como rota, cada veredito criava um calibrar que nunca roda e o evento era descartado (510/dia, saúde DEGRADADO). Religar = voltar a rota {evento: …, estagio: E13, forma: agrupado}'
     materializar/visao: 'visão pronta: a rota do painel só lê'
     entregar/dossie: 'dossiê exportado: fim da cadeia'
     observar/metricas: 'métrica gravada em fluxo.metricas; a automelhoria (O8.4) lê a tabela, não o evento'

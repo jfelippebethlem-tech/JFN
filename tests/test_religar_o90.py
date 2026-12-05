@@ -59,7 +59,8 @@ def test_todo_nativo_tem_produtor_de_entrada_e_nenhuma_rotina_fica_orfa():
     assert R.entradas_sem_produtor(REAL) == {}
     assert R.orfas(REAL) == []
     assert REAL.rotinas["e1_eventos"].ativa and REAL.rotinas["e1_eventos"].estagio == "E1"
-    assert set(E1.EMITE) <= {r.evento for r in REAL.nativos.rotas}
+    # todo evento do E1 tem rota ou é terminal DECLARADO (5/12: coleta/conferidos com o E13 desligado por decisão)
+    assert set(E1.EMITE) <= {r.evento for r in REAL.nativos.rotas} | set(REAL.nativos.terminais)
 
 
 def test_substituida_por_exige_rotina_desligada_e_estagio_com_nativo():
