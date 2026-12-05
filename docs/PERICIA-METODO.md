@@ -73,9 +73,42 @@ Tudo rotulado **não citável**. Fonte ausente = INDISPONÍVEL declarado. CPF ma
 | `discriminante` | texto livre | — |
 | grau 2 sem `forca_prova = direta` | — | vira 1 com nota (R10) |
 
-## 6. Próximos passos (não feitos aqui)
+## 6. Os 3 passos antes de religar (pedido do dono, 4–5/12/2026)
 
-1. **Perícia por contrato, não por processo:** juntar ao laudo as peças do processo de origem (C8) quando estiver no acervo.
-2. **Contábil por código:** O2/O3/O6 calculáveis a partir de NE/NL/OB sem LLM — regra determinística em `pericia_regras`.
-3. **Ouro congelado** para medir o efeito do `pv3-1` contra o `pv2-1` antes de tirar o «NÃO JULGADO» (régua §3.10).
-4. Religar o E11/E12 só por decisão do dono; a re-perícia dos 418 julgados com `pv3-1` gera versão nova (custo de assinatura).
+| # | Passo | Estado | Commit |
+|---|---|---|---|
+| 6.1 | Perícia por contrato: peças `[ORIGEM]` da família no laudo (C8) | código pronto; **ganho dependia da captura** → família dos vigentes entra no E2 (cota de 25% do lote, `citado_por` 1 ponto à frente) | `65f5710c`, `e2_semear` 5/12 |
+| 6.2 | Contábil por código: 12 regras `pericia_regras` (pr-6) como premissas não citáveis | feito; R_OB_CONTRATO usa o SIGA (BANDEIRA PENDENTE) | `8de8a114` |
+| 6.3 | Piloto `pv3-1` × `pv2-1` | feito (§7) | — |
+
+## 7. Piloto pv3-1 × pv2-1 (05/12/2026, VM-2, esquema `ensaio_pv3`, 6 processos, 15 fatias, ~11 min de assinatura)
+
+Amostra: sorteio com semente fixa entre os 418 julgados com ≤ 4 fatias, um por órgão. **Viés declarado:** saíram
+pagamentos pequenos (R$ 989 a R$ 25 mil), sem contrato no SIGA e sem família — a ficha e as regras tiveram pouco a usar.
+
+| Medida | pv2-1 | pv3-1 |
+|---|---:|---:|
+| Achados | 19 | 15 |
+| Achados com `forca_prova` | 0 (0%) | 15 (100%) — 8 direta · 6 indireta · 1 inferência |
+| Achados com `discriminante` (M1) | 0 | 15 (100%) |
+| Achados com `valor_em_risco` | 0 | 3 |
+| Grau global igual | — | 6 de 6 |
+| Achados de grau 2 | 0 | 0 |
+| Pontos `indeterminado` (média dos 6) | 30% | 33% |
+| Regras de código por laudo | — | 12 (2–4 VERIFICADO; 8–10 INDISPONÍVEL: sem contrato no SIGA) |
+
+**Leitura.** O pv3 não mudou o grau de nenhum laudo e enxugou achados; o ganho é de **qualidade do raciocínio
+exposto** (força da prova e discriminante em 100%), não de volume. Não há sinal de piora.
+
+**Achados que mudam a decisão de religar:**
+1. Só **1** dos 418 julgados tem sinal do E10 (e tem 26 fatias): os sinais no laudo não alteram o acervo julgado.
+2. Dos 3.255 contratos **vigentes** (prioridade do dono), **102 têm laudo e os 102 estão vazios** (sem texto
+   capturado); nenhum vigente foi julgado. Para eles o gargalo é a CAPTURA (E2/E3), não o prompt.
+3. Religar o E11 agora re-periciaria os 418 julgados (versão nova, custo de assinatura) com ganho de forma, não de
+   conclusão. O que rende é deixar a captura dos vigentes andar e periciar quando o texto chegar.
+
+## 8. Próximos passos
+
+1. Religar o E11/E12 só por decisão do dono (recomendação: religar só para processos SEM laudo julgado — vigentes
+   com texto novo —, sem re-periciar em massa os 418).
+2. Ouro congelado n ≥ 125 (régua §3.10) quando houver vigentes julgados para estratificar.
