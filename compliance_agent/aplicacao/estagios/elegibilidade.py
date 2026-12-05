@@ -107,6 +107,7 @@ RECENTE_90D = (date(2026, 8, 26), None)      # rules.ob_*: "OB recente (janela d
 # detector → {unidade: exigência} (+ janela de data do fato). Cobre TODO detector do registro cuja `fonte` cruza
 # TABELAS_BRUTAS (teste: tests/test_estagio_elegibilidade.py::test_todo_detector_de_contratacao_tem_exigencia).
 DETECTORES: dict[str, dict] = {
+    "amontoado_teto_ug": {"ob_siafe": "soma_art75"},   # 5/12/2026: degrau abaixo do teto por UG (= intel.fracionamento)
     "anomalias": {"ob_tfe": "fornecedor"},
     "cge_confronto": {"ob_siafe": "universo"},
     "competencia_futura": {"ob_siafe": "execucao"},

@@ -12,7 +12,7 @@ Complementa `cruzamentos_intel` (que olha o MESMO credor no mesmo mês): aqui a 
 credores diferentes — o fatiamento entre fornecedores combinados, que o recorte por credor não vê.
 
 Régua: `limites_dispensa.limite_dispensa(exercicio, "compras")` — já com 2021–2023 pela Lei 8.666 (✅ do dono,
-05/12/2026). Sem isso o degrau de 2023 ficava em R$ 57.208,33 e o amontoado real (abaixo de R$ 17.600,00) sumia.
+05/12/2026). Sem isso o degrau de 2023 ficava no teto da 14.133 (3,25× maior) e o amontoado real da 8.666 sumia.
 
 SINAL, nunca achado: OB é pagamento, não contratação. Hipóteses inocentes tratadas no código:
   · parcela fixa de contrato contínuo (o mesmo credor pago todo mês logo abaixo do teto) → conta CREDORES DISTINTOS
@@ -56,7 +56,7 @@ def amontoado_por_ug(db_path: str | Path | None = None, *, min_na_faixa: int = 1
                      razao_min: float = 2.0, limite: int = 200, min_tabelado: int = 5) -> dict:
     con = sqlite3.connect(f"file:{db_path or DB}?mode=ro", uri=True, timeout=60)
     try:
-        anos = [r[0] for r in con.execute(
+        anos = [r[0] for r in con.execute(      # ob-qualquer-status: só lista os exercícios presentes (metadado)
             "SELECT DISTINCT CAST(exercicio AS INTEGER) FROM ob_orcamentaria_siafe WHERE exercicio IS NOT NULL")
             if r[0]]
         if not anos:
