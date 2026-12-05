@@ -84,7 +84,7 @@ class NuvemFalsa(A.Rclone):
     def acessivel(self, base):
         return self._dest(base) not in self.fora
 
-    def listar(self, base):
+    def listar(self, base, hash=True):
         return []
 
 
@@ -622,7 +622,7 @@ def test_encher_respeita_alvo_e_prioridade(amb, monkeypatch):
 class NuvemListavel(NuvemFalsa):
     """Lista de verdade (Path relativo à base, Size, md5) e copia remoto → remoto — para a consolidação."""
 
-    def listar(self, base):
+    def listar(self, base, hash=True):
         raiz = self._p(base)
         if not raiz.exists():
             return []
@@ -1177,3 +1177,21 @@ def test_baixar_que_sai_zero_sem_arquivo_nao_e_download(tmp_path):
     alvo = A.NUVENS["remotos"]["b2"]["frio"] + "/vm1/p/a.json"
     ok, err = rc.baixar(alvo, tmp_path / "nao_criado", nbytes=7, amostra=True)
     assert not ok and err == A.SEM_ARQUIVO
+
+
+def test_inventario_do_hd_externo_lista_sem_hash(amb, monkeypatch):
+    """5/12/2026: `lsjson --hash` no HD (tipo local, via sftp) relia 90 GB a ~5 MB/s, passava das 2 h e o «inventário
+    de hd falhou» abortava o zelador antes de liberar. HD lista só tamanho; nuvem continua com hash."""
+    pedidos = {}
+
+    class Rc(A.Rclone):
+        def __init__(self):
+            self.orcamento = None
+
+        def listar(self, base, hash=True):
+            pedidos[base] = hash
+            return []
+    monkeypatch.setitem(A.NUVENS, "remotos", {"hd": {"tipo": "local", "raiz": "hd:"},
+                                               "gdrive": {"tipo": "drive", "raiz": "gdrive:"}})
+    A.inventariar_nuvens(A.conectar(), Rc())
+    assert pedidos == {"hd:": False, "gdrive:": True}

@@ -688,11 +688,11 @@ class Rclone:
         self._registrar(nome, "apagar", r)
         return r.returncode == 0, (r.stderr or "")[-500:]
 
-    def listar(self, base: str) -> list[dict] | None:
+    def listar(self, base: str, hash: bool = True) -> list[dict] | None:
         nome, motivo = self._gate("listar", base)
         if motivo:
             return None
-        r = self._run(["lsjson", "-R", "--files-only", "--hash", base], timeout=7200)
+        r = self._run(["lsjson", "-R", "--files-only", *(["--hash"] if hash else []), base], timeout=7200)
         try:
             itens = json.loads(r.stdout or "[]") if r.returncode == 0 else None
         except ValueError:
@@ -1283,7 +1283,10 @@ def inventariar_nuvens(con: sqlite3.Connection, rc: Rclone, bases: dict[str, str
                 rc.orcamento.recusas.append(f"listar {base}: {motivo}")
                 out[nome] = "recusado: " + motivo
                 continue
-        itens = rc.listar(base)
+        # HD externo (tipo local, via sftp): --hash relê cada byte pelo PowerShell (~5 MB/s) — 90 GB do HD1 passavam
+        # das 2 h do timeout e o «inventário de hd falhou» abortava o zelador da VM-1 antes de liberar (5/12/2026).
+        # A divergência abaixo é por tamanho; hash da cópia é conferido no download da recuperação.
+        itens = rc.listar(base, hash=NUVENS["remotos"].get(nome, {}).get("tipo") != "local")
         if itens is None:
             out[nome] = "erro"
             continue
