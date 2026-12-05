@@ -92,7 +92,7 @@ def test_grafo_real_encadeia_os_nativos(real):
     for ev in ("confirmar_ocr/confirmado", "confirmar_ocr/a_conferir"):
         assert "arquivar" in [d["tipo"] for d in gp[ev]], ev
     dep = gp["arvore/documento_novo"][0]
-    assert dep["payload"]["estagio"] == "E3" and dep["payload"]["concorrencia"] == ["sei_rj_ip"]
+    assert dep["payload"]["estagio"] == "E3" and dep["payload"]["concorrencia"] == ["sei_rj_ip", "sei_captura"]
     assert ct["capturar"]["recursos"] == ["navegador"] and ct["expandir:texto"]["recursos"] == ["cpu_leve"]
     alvo = gp["capturar/versao_nova"][0]["payload"]["alvo"]
     assert alvo["tipo"] == "texto" and alvo["payload"]["estagio"] == "E4"

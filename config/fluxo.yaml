@@ -24,6 +24,7 @@ concorrencia:
   por_fonte: {max: 1, motivo: 'uma coleta por fonte externa ao mesmo tempo (circuit breaker por fonte, §3.4)'}
   siafe_sessao: {max: 1, motivo: 'uma sessão SIAFE por vez; na VM-2, SEI ou SIAFE, nunca os dois (memória vm2-sweeps-e-siafe-sessao-unica)'}
   sei_rj_ip: {max: 6, motivo: 'TETO do controle ADAPTATIVO (compliance_agent/fluxo/teto_adaptativo.py, rotina teto_adaptativo_sei a cada 15 min): a sessão vigente sobe/desce pela taxa de falha de conexão medida (< 2 % +1, > 5 % metade). Medido 26/11: serial 0 conexão fechada em 74; 6 com login novo por árvore, 10 em 45'}
+  sei_captura: {max: 3, motivo: 'FATIA do E3 dentro do sei_rj_ip (5/12/2026): E3 (45) passa à frente do E2 (50) e, com 75 capturas sempre na fila, a árvore ficou 31 h sem rodar (9.147 na fila, último feito 4/12 03h31). Com o teto do SEI em 4–6, sobra vaga ao E2'}
   doerj: {max: 1, motivo: uma leitura do Diário Oficial por vez}
   pncp: {max: 1, motivo: 'API PNCP: uma coleta por vez (limite de taxa)'}
   tcerj: {max: 1, motivo: 'portal aberto do TCE-RJ: uma coleta por vez'}
@@ -86,7 +87,7 @@ estagios:
     timeout_s: 3600
     prioridade: 45                # 26/11: à frente do E2 (50) — no empate o E2 ganhava e o E3 ficou 2,5 h sem rodar (374 na fila)
     efeito: só os documentos novos (delta por id_documento) + versoes sha256; conferência por marcador com 0 omitido
-    concorrencia: [sei_rj_ip]
+    concorrencia: [sei_rj_ip, sei_captura]   # 5/12: fatia própria — sem ela o E2 morria de fome atrás do E3
     depende: [E2]
     sem_itcampo: VM-2
   E4:
