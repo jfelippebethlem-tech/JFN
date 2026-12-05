@@ -161,9 +161,11 @@ Fontes: [TCU — Referencial (texto integral, CGU)](https://repositorio.cgu.gov.
 
 | # | Bloqueio medido | O que destrava |
 |---|---|---|
-| 4.2 | `tcerj_licitante` (datas de homologação) cobre só **91 municípios** — o Estado não está; no SIGA, `data_public_doerj` repete `vig_inicio` em 72% (15.130/20.864): não é data independente de publicação; vigência antes da assinatura só em 9 de 7.989 | coletar do PNCP as datas do certame do Estado (abertura de propostas, encerramento, homologação) — coleta nova |
+| 4.2 | `tcerj_licitante` (datas de homologação) cobre só **91 municípios** — o Estado não está; no SIGA, `data_public_doerj` repete `vig_inicio` em 72% (15.130/20.864): não é data independente de publicação; vigência antes da assinatura só em 9 de 7.989 | coletar do PNCP as datas do certame do Estado (abertura de propostas, encerramento, homologação) — coleta nova. **Coletor pronto 5/12** (`tools/pncp_datas_certame.py`, 3.343 compras do Estado, retomável); PNCP em 503 na madrugada de 5/12, coleta roda quando a fonte voltar |
 | 4.4 | o classificador de nicho por palavra-chave deixa **66,6% dos contratos (64,9% do valor) em «OUTROS»**: contar nichos por CNPJ fabricaria o sinal | taxonomia de objeto (CATMAT/CATSER por item, via PNCP/SIGA itens) antes de medir |
 | 4.6 | folha do Executivo (`gesperj_estado`) só de **05/2026 a 11/2026**; histórico só Defensoria (2016–2025) e TJ (2024–2026) | série histórica da folha do Executivo (Portal da Transparência RJ) — sem ela «saiu da folha» não é observável |
+| 4.7 | `decisoes_tce` está **vazia** (0 linhas); no DOERJ (01–12/2026), 583 atos citam «impugna», 261 perto de termo de licitação, mas quase todos são ruído (delegação de competência «aprovar e impugnar prestações de contas», concurso, auto de infração). Com certame + CNPJ e sem esse ruído, sobram **6 atos** (3 de suspensão de sessão), **nenhum** com nº SEI | impugnações e recursos por compra no PNCP/SIGA (o edital registra, o DOERJ não), ou acórdãos do TCE-RJ coletados — sem isso a taxa seria do que se publica, não do que acontece |
+| 4.10 | assunto eleitoral: pela regra da casa, nada de eleição entra no repositório do JFN (que é público) | se o dono pedir, fora do repo, como contexto — nunca grau 2 |
 
 **Regras que valem para todos:** cada indicador novo entra no `catalogo_vicios` (id, fase, norma, hipótese inocente),
 com teste de calibração no dado real (taxa de falso positivo medida, não presumida), e só sai do «sombra» com
