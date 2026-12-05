@@ -513,7 +513,8 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
 
 
 def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: dict,
-                  sinais: list[dict] | None = None, ficha: dict | None = None) -> tuple[str, str]:
+                  sinais: list[dict] | None = None, ficha: dict | None = None,
+                  regras: list | None = None) -> tuple[str, str]:
     """(sistema, instruções) da fatia. O CÉREBRO entra AQUI — nas instruções, fora do bloco de dados; os documentos
     vão à parte (`fatia.documentos`) e só o `prompt_seguro.montar` (do gateway) os põe entre os marcadores."""
     from compliance_agent.reporting.intel_base import moeda
@@ -528,6 +529,9 @@ def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: d
               f"EIXOS A JULGAR: {', '.join(p.eixos)}"]
     from compliance_agent.aplicacao.estagios import pericia_ficha as PF
     linhas += [M.mascarar(x, fatia.mapa, estrito=True)[0] for x in PF.bloco(ficha)]
+    if regras:          # 5/12: a camada determinística (pericia_regras) — premissas calculadas, não citáveis
+        from compliance_agent import pericia_regras as PR
+        linhas += [M.mascarar(x, fatia.mapa, estrito=True)[0] for x in PR.premissas(regras).splitlines()]
     if sinais:
         # achados do E10 (detectores) — CONTEXTO: o laudo antigo citava estes blocos calculados como se fossem autos
         # (paridade O6.4: ~80 de 102 citações sem âncora); aqui eles orientam, e a prova tem de vir do documento.
@@ -966,7 +970,8 @@ def montar_laudo(p: Preparo, contribs: list[dict], invalidas: list[Fatia], *, mo
 
 def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: float | None, cnpj: str | None = None,
              cerebro: dict | None = None, eixos: tuple[str, ...] | None = None, modelo: str = MODELO,
-             sinais: list[dict] | None = None, con_cap=None, ficha: dict | None = None) -> dict:
+             sinais: list[dict] | None = None, con_cap=None, ficha: dict | None = None,
+             regras: list | None = None) -> dict:
     p = preparar(processo, fatos, eixos=eixos, con_cap=con_cap, textos_lidos=textos_ja_julgados(con))
     base = {"processo": processo, "chave": p.chave, "fatias": [f.chave for f in p.fatias], "fatias_julgadas_agora": 0,
             "fonte_texto": p.fonte_texto, "docs_reaproveitados": len(p.reusos)}
@@ -982,7 +987,7 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
         if salvo is not None:
             contribs.append(salvo)
             continue
-        sis, instr = montar_prompt(p, f, ob_paga=ob_paga, cerebro=cerebro, sinais=sinais, ficha=ficha)
+        sis, instr = montar_prompt(p, f, ob_paga=ob_paga, cerebro=cerebro, sinais=sinais, ficha=ficha, regras=regras)
         r = juiz(sis, instr, f.documentos)
         if r is None:
             raise SemCota(f"{processo}: juiz sem cota na fatia {f.idx} de {len(p.fatias)} ({len(p.originais)} peça(s) "
@@ -1009,6 +1014,9 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
                     "n": len((ficha or {}).get("familia", {}).get("cita") or [])
                     + len((ficha or {}).get("familia", {}).get("citado_por") or [])},
         "sinais_e10": sorted({str(x.get("detector")) for x in sinais or []})}
+    if regras is not None:
+        from compliance_agent import pericia_regras as PR
+        laudo["regras_codigo"] = {"versao": PR.VERSAO, "resultados": [r.como_dict() for r in regras]}
     for nome, xs in achados_reaproveitados(con, p).items():
         if nome in laudo["eixos"]:
             laudo["eixos"][nome]["achados_reaproveitados"] = xs
@@ -1078,9 +1086,9 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         ob = ob_paga_siafe(processo, fonte)
         ficha = PF.ficha(fonte, processo)
         modelo = modelo_da_triagem(processo, fonte)
-        datas_ob = FUNIL.datas_ob_siafe(processo, fonte) if FUNIL.ativo() else None
-        obs_valores = FUNIL.valores_ob_siafe(processo, fonte) if FUNIL.ativo() else None
-        ob_por_credor = FUNIL.ob_por_credor_siafe(processo, fonte) if FUNIL.ativo() else None
+        datas_ob = FUNIL.datas_ob_siafe(processo, fonte)
+        obs_valores = FUNIL.valores_ob_siafe(processo, fonte)
+        ob_por_credor = FUNIL.ob_por_credor_siafe(processo, fonte)
     finally:
         fonte.close()
     pg = conectar(payload.get("dsn"), payload.get("esquema"))
@@ -1097,9 +1105,14 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                                              obs_valores=obs_valores, ob_por_credor=ob_por_credor,
                                              cerebro=contexto_cerebro(processo), eixos=eixos, con_cap=cap)
                 else:
-                    r = periciar(pg, processo, juiz_assinatura(cf, modelo), fatos=fatos_pg(processo, payload.get("dsn")),
+                    fatos = fatos_pg(processo, payload.get("dsn"))
+                    regras = FUNIL.regras_processo(fatos, ob_paga=ob, datas_ob=datas_ob, obs_valores=obs_valores,
+                                                   ob_por_credor=ob_por_credor, cnpj=payload.get("cnpj"),
+                                                   contratos_siga=(ficha.get("vigencia") or {}).get("contratos"))
+                    r = periciar(pg, processo, juiz_assinatura(cf, modelo), fatos=fatos,
                                  ob_paga=ob, cnpj=payload.get("cnpj"), cerebro=contexto_cerebro(processo), eixos=eixos,
-                                 con_cap=cap, modelo=modelo, ficha=ficha, sinais=PF.sinais_e10(processo))
+                                 con_cap=cap, modelo=modelo, ficha=ficha, sinais=PF.sinais_e10(processo),
+                                 regras=regras)
             finally:
                 cf.close()
         finally:

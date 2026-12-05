@@ -518,3 +518,18 @@ def test_ficha_e_sinais_entram_mascarados_e_rotulados_nao_citaveis(tmp_path, mon
     assert "hipótese inocente a testar: demandas imprevisíveis distintas" in instr
     _, sem = P.montar_prompt(p, p.fatias[0], ob_paga=None, cerebro={}, ficha=None)
     assert "FICHA OFICIAL: INDISPONÍVEL" in sem                               # ausência declarada, não 'nada consta'
+
+
+def test_regras_do_codigo_entram_como_premissas_nao_citaveis(tmp_path, monkeypatch):
+    """5/12: a camada determinística (pericia_regras) chega ao caminho normal do E11 — antes só ao funil, desligado."""
+    from compliance_agent import pericia_regras as PR
+    p = _prep(tmp_path, monkeypatch)
+    rs = [PR.ResultadoRegra("R_OB_CONTRATO", ("O6",), PR.VERIFICADO, True, True,
+                            "OB paga R$ 546.118,08 > valor do contrato citado R$ 252.658,02", PR.FONTE_L14_125),
+          PR.ResultadoRegra("R_EMPENHO_PREVIO", ("O2",), PR.PENDENTE, None, False, "sem data de empenho nos fatos",
+                            "Lei 4.320/1964, art. 60")]
+    _, instr = P.montar_prompt(p, p.fatias[0], ob_paga=546118.08, cerebro={}, regras=rs)
+    assert "CAMADA DETERMINÍSTICA" in instr and "não as recalcule nem as cite" in instr
+    assert "R_OB_CONTRATO [BANDEIRA; VERIFICADO" in instr and "R_EMPENHO_PREVIO [não avaliável; PENDENTE" in instr
+    _, sem = P.montar_prompt(p, p.fatias[0], ob_paga=None, cerebro={})
+    assert "CAMADA DETERMINÍSTICA" not in sem                                  # controle negativo

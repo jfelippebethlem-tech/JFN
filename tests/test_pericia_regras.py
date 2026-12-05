@@ -289,3 +289,13 @@ def test_porte_faturamento_ramos():
     assert PR.porte_faturamento("Demais", (2024, 9e9)).sinal is False
     assert PR.porte_faturamento(me, None).estado == PR.PENDENTE
     assert PR.porte_faturamento(None, (2024, 1.0)).estado == PR.INDISPONIVEL
+
+
+def test_ob_contrato_usa_valor_do_siga_sem_fato_e_fica_pendente():
+    """5/12: sem valor de contrato nos fatos, o registrado no SIGA (soma do processo) — PENDENTE (aditivo pode faltar)."""
+    siga = [{"valor": 200000.0}, {"valor": 52658.02}, {"valor": None}]
+    r = PR.ob_acima_do_contrato([], 546118.08, siga)
+    assert r.sinal is True and r.estado == PR.PENDENTE and "R$ 252.658,02" in r.resumo and "2 contrato(s)" in r.resumo
+    assert PR.ob_acima_do_contrato([], 300000.0, siga).sinal is False               # controle negativo (≤ 1,25×)
+    assert PR.ob_acima_do_contrato([], 546118.08, []).estado == PR.INDISPONIVEL      # sem registro: não afirma
+    assert PR.ob_acima_do_contrato([], None, siga).estado == PR.INDISPONIVEL

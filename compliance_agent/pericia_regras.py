@@ -26,7 +26,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date
 
 VERIFICADO, PENDENTE, INDISPONIVEL = "VERIFICADO", "PENDENTE", "INDISPONIVEL"
-VERSAO = "pr-5"   # pr-2 (29/11): datas aa + R_EMPENHO_PREVIO (O2); pr-3: R_SITUACAO_NA_DATA (F4); pr-4: R_IDADE_FORNECEDOR (F2); pr-5: R_PORTE_FATURAMENTO (F3)
+VERSAO = "pr-6"   # pr-6 (5/12): R_OB_CONTRATO usa o valor registrado no SIGA quando os fatos não trazem o do contrato; pr-2 (29/11): datas aa + R_EMPENHO_PREVIO (O2); pr-3: R_SITUACAO_NA_DATA (F4); pr-4: R_IDADE_FORNECEDOR (F2); pr-5: R_PORTE_FATURAMENTO (F3)
 
 # ── fontes normativas (texto literal; cópias com md5 em ~/vault/fontes/juridicas/, como em dominio/regime.py) ──
 FONTE_L4320_62 = ("Lei 4.320/1964, art. 62: \"O pagamento da despesa só será efetuado quando ordenado após sua "
@@ -178,15 +178,15 @@ _RX_REFORMA = re.compile(r"reforma\s+(de\s+)?(edif|pr[ée]dio|im[óo]vel|equipam
 TOLERANCIA = 0.01          # 1%: arredondamento de retenção/GD; acima disso a diferença é fato, não ruído
 
 
-def ob_acima_do_contrato(fatos: list[dict], ob_paga: float | None) -> ResultadoRegra:
+def ob_acima_do_contrato(fatos: list[dict], ob_paga: float | None,
+                         contratos_siga: list[dict] | None = None) -> ResultadoRegra:
     if ob_paga is None:
         return ResultadoRegra("R_OB_CONTRATO", ("O6", "P3"), INDISPONIVEL, None, False,
                               "OB paga INDISPONÍVEL (SIAFE não consultado) — não é R$ 0,00", "régua `_ob_paga`")
     valores = [(valor_de(f.get("valor")), f) for f in _de(fatos, "valor", _RX_VALOR_CONTRATO)]
     valores = [(v, f) for v, f in valores if v]
     if not valores:
-        return ResultadoRegra("R_OB_CONTRATO", ("O6", "P3"), INDISPONIVEL, None, False,
-                              "valor do contrato não está nos fatos verificados", "régua `_ob_paga`")
+        return _ob_contrato_siga(ob_paga, contratos_siga)
     v, fv = max(valores, key=lambda x: x[0])     # o MAIOR valor citado (já inclui aditivos citados): conservador
     fator = 1.5 if any(_RX_REFORMA.search(str(f.get("citacao") or "")) for f in fatos) else 1.25
     limite = v * fator
@@ -196,6 +196,24 @@ def ob_acima_do_contrato(fatos: list[dict], ob_paga: float | None) -> ResultadoR
                           f"(teto de acréscimo) = {brl(limite)}: {'ACIMA' if acima else 'dentro'}"
                           + (" — pode ser contrato contínuo prorrogado (o valor renova a cada prorrogação): juízo"
                              if acima else ""), FONTE_L14_125 + " · régua `_ob_paga`", (_ev(fv),))
+
+
+def _ob_contrato_siga(ob_paga: float, contratos: list[dict] | None) -> ResultadoRegra:
+    """5/12/2026: sem valor de contrato nos fatos, o valor REGISTRADO no SIGA para o processo (soma dos contratos do
+    mesmo nº — a OB do processo paga todos). PENDENTE, nunca VERIFICADO: o registro pode não trazer aditivo nem
+    prorrogação (o TCE-RJ não publica termos aditivos) — a bandeira manda o juiz procurá-los nos autos."""
+    vals = [float(c["valor"]) for c in contratos or [] if isinstance(c.get("valor"), (int, float)) and c["valor"] > 0]
+    if not vals:
+        return ResultadoRegra("R_OB_CONTRATO", ("O6", "P3"), INDISPONIVEL, None, False,
+                              "valor do contrato não está nos fatos verificados nem no SIGA", "régua `_ob_paga`")
+    v = sum(vals)
+    limite = v * 1.25
+    acima = ob_paga > limite * (1 + TOLERANCIA)
+    return ResultadoRegra("R_OB_CONTRATO", ("O6", "P3", "X3"), PENDENTE, acima, acima,
+                          f"OB paga {brl(ob_paga)} × valor REGISTRADO no SIGA {brl(v)} ({len(vals)} contrato(s)) × 1,25 "
+                          f"= {brl(limite)}: {'ACIMA' if acima else 'dentro'} — registro pode omitir aditivo/prorrogação"
+                          + ("; procure-os nos autos (contínuo prorrogado renova o valor): juízo" if acima else ""),
+                          FONTE_L14_125 + " · contratos_siga · régua `_ob_paga`")
 
 
 # ══ R_SEQ_PAGAMENTO — OB (SIAFE) antes de TODO atesto / de TODA NF dos autos ════════════════════════════════════
@@ -537,10 +555,11 @@ def avaliar(fatos: list[dict], *, ob_paga: float | None, datas_ob: list[str] | N
             situacao: tuple[str, date | None] | None = None,
             obs_credor: list[tuple[str, float]] | None = None,
             abertura: date | None = None, porte: str | None = None,
-            pico_empresa: tuple[int, float] | None = None) -> list[ResultadoRegra]:
+            pico_empresa: tuple[int, float] | None = None,
+            contratos_siga: list[dict] | None = None) -> list[ResultadoRegra]:
     fatos = [f for f in (fatos or []) if f.get("citacao")]
     r_reg, lei = regime(fatos)
-    return [r_reg, dispensa_teto(fatos, lei), ob_acima_do_contrato(fatos, ob_paga), seq_pagamento(fatos, datas_ob),
+    return [r_reg, dispensa_teto(fatos, lei), ob_acima_do_contrato(fatos, ob_paga, contratos_siga), seq_pagamento(fatos, datas_ob),
             documentos(fatos), sancao(cnpj, sancoes=sancoes, suja=suja), dea_indenizacao(fatos),
             ob_liquida(fatos, obs_valores), empenho_previo(fatos), situacao_na_data(situacao, [d for d, _ in obs_credor or []] or None),
             idade_fornecedor(abertura, obs_credor), porte_faturamento(porte, pico_empresa)]
