@@ -53,7 +53,8 @@ RESSALVA = ("Indício para apuração interna, não acusação. Sanção impedit
 from compliance_agent.limites_dispensa import LIMITES as _LIMITES_DISP, LIMITES_8666 as _LIMITES_8666
 
 # exercício anterior à 14.133 usa o teto da Lei 8.666 (art. 24, II) — sem isso o CASE caía no ELSE (teto de 2026)
-_TETO_DISPENSA = {a: v["compras"] for a, v in {**_LIMITES_8666, **_LIMITES_DISP}.items()}
+# a 8.666 por cima: na transição 2021–2023 o padrão é o teto dela (limites_dispensa, ✅ do dono 05/12/2026)
+_TETO_DISPENSA = {a: v["compras"] for a, v in {**_LIMITES_DISP, **_LIMITES_8666}.items()}
 _TETO_DEFAULT = _TETO_DISPENSA[max(_TETO_DISPENSA)]
 
 

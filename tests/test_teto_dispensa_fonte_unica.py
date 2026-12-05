@@ -75,8 +75,17 @@ def _literais_de_teto(caminho: pathlib.Path) -> set[str]:
 
 # ───────────────────────────── a tabela canônica ──────────────────────────────────────────────
 
+def test_transicao_2021_2023_usa_teto_da_8666():
+    """05/12/2026 (dono, medido): de 2021 a 2023 quase toda contratação do RJ seguiu a 8.666 — compras diretas do
+    TCE-RJ 2023: 5.983 × 3; SIGA 2021–2023: 919 × 0. O teto da 14.133 (3,25× maior) escondia o achado."""
+    for ano in (2021, 2022, 2023):
+        assert limite_dispensa(ano, "compras") == 17600.00 and limite_dispensa(ano, "obras") == 33000.00
+        assert "8.666" in ato_normativo(ano) and "14.133" in ato_normativo(ano)   # a ressalva do art. 191 vai junto
+    assert LIMITES[2023] == {"obras": 114416.65, "compras": 57208.33, "ato": "Decreto 11.317, de 29/12/2022"}
+    assert limite_dispensa(2023, "compras", lei="14133", data_fato=__import__("datetime").date(2023, 6, 1)) == 57208.33
+
+
 @pytest.mark.parametrize("ano,compras,obras", [
-    (2023, 57208.33, 114416.65),
     (2024, 59906.02, 119812.02),
     (2025, 62725.59, 125451.15),
     (2026, 65492.11, 130984.20),
@@ -89,7 +98,7 @@ def test_tetos_por_exercicio(ano, compras, obras):
 def test_teto_muda_de_ano_para_ano():
     """O ponto que as cópias congeladas ignoravam: o número NÃO é constante."""
     anos = sorted(LIMITES)
-    valores = [limite_dispensa(a, "compras") for a in anos]
+    valores = [LIMITES[a]["compras"] for a in anos]       # a régua da 14.133 (2021–2023 o padrão é a 8.666)
     assert len(set(valores)) == len(valores), "cada exercício tem seu próprio teto"
     assert valores == sorted(valores), "o teto só sobe (correção por IPCA-E, art. 182)"
 

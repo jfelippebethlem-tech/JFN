@@ -42,12 +42,21 @@ LIMITES_8666: dict[int, dict] = {
     # menos achado (sem ele, dispensa de R$ 40 mil em 2020 virava "acima do teto").
     2020: {"obras": 100000.00, "compras": 50000.00,
            "ato": "Lei 14.065/2020, art. 1º, I (MP 961/2020 — calamidade covid; antes de 06/05/2020: Decreto 9.412/2018)"},
+    # 2021–2023 (transição do art. 191 da 14.133): o padrão é o teto da 8.666. Dono, 05/12/2026: «2021 a 2023
+    # basicamente todo mundo usou a lei antiga» — MEDIDO no mesmo dia: compras diretas do TCE-RJ de 2023 citam a
+    # 8.666/10.520 em 5.983 e a 14.133 em 3; contratos do SIGA 2021–2023, 919 × 0; fichas SEI 2021–2023, 1.798 × 70.
+    # Antes, a régua devolvia o teto da 14.133 (2023: R$ 57.208,33, 3,25× o da 8.666) e escondia dispensa acima do
+    # teto e fracionamento em quase todo o triênio. Processo que adotou a 14.133 passa `lei="14133"` (teto_dispensa).
+    **{a: {"obras": 33000.00, "compras": 17600.00,
+           "ato": "Lei 8.666/1993, art. 24, I e II, c/c Decreto 9.412/2018 (regime de quase todas as contratações do "
+                  "RJ em 2021–2023, medido em 05/12/2026; se o edital adotou a Lei 14.133 — art. 191 —, o teto é o "
+                  "do art. 75 do exercício)"} for a in range(2021, 2024)},
 }
 
 
 def _info(ano: int) -> dict:
     ano = int(ano)
-    if ano < min(LIMITES) and ano in LIMITES_8666:
+    if ano in LIMITES_8666:                 # < 2021 e a transição 2021–2023 (padrão 8.666, medido — ver a tabela)
         return LIMITES_8666[ano]
     return LIMITES.get(ano) or LIMITES[max(LIMITES)]
 

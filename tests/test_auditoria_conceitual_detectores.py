@@ -79,7 +79,9 @@ def test_teto_antes_de_2021_e_o_da_8666():
 
 def test_teto_da_14133_continua():
     from compliance_agent.limites_dispensa import limite_dispensa
-    assert limite_dispensa(2021) == 50000.00 and limite_dispensa(2026) == 65492.11
+    from compliance_agent.limites_dispensa import LIMITES
+    assert LIMITES[2021]["compras"] == 50000.00 and limite_dispensa(2026) == 65492.11
+    assert limite_dispensa(2021) == 17600.00            # transição 2021–2023: padrão 8.666 (✅ do dono, 05/12/2026)
     assert limite_dispensa(2099) == 65492.11            # ano à frente da tabela: o mais recente conhecido
 
 

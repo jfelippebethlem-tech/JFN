@@ -367,18 +367,19 @@ def _tetos_para_prompt() -> str:
     Prompt não passa por revisão de código e o número envelhece calado; por isso a tabela é
     derivada de `limites_dispensa.LIMITES` em tempo de montagem e nunca redigida aqui.
     """
-    from compliance_agent.limites_dispensa import LIMITES, ato_normativo
+    from compliance_agent.limites_dispensa import LIMITES, ato_normativo, limite_dispensa
 
     def _brl(v: float) -> str:
         return f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
-    linhas = [
-        f"    · {ano}: R$ {_brl(LIMITES[ano]['compras'])} compras / "
-        f"R$ {_brl(LIMITES[ano]['obras'])} obras ({ato_normativo(ano)})"
+    linhas = [                          # valor e ato da MESMA régua (2021–2023: padrão 8.666, ✅ do dono 05/12/2026)
+        f"    · {ano}: R$ {_brl(limite_dispensa(ano, 'compras'))} compras / "
+        f"R$ {_brl(limite_dispensa(ano, 'obras'))} obras ({ato_normativo(ano)})"
         for ano in sorted(LIMITES)
     ]
     return (
-        "  O teto do art. 75 da Lei 14.133/2021 é POR EXERCÍCIO — use o do ano da OB:\n"
+        "  O teto de dispensa por valor é POR EXERCÍCIO (até 2023, Lei 8.666 art. 24; depois, Lei 14.133 art. 75) — "
+        "use o do ano da OB:\n"
         + "\n".join(linhas)
         + "\n  A conferência do enquadramento é do sistema; não afirme o teto de memória.\n"
     )

@@ -29,7 +29,9 @@ D = date
 def _legado(ano, tipo="compras", *, duplicado=False):
     """Cópia CONGELADA do corpo de `limite_dispensa` no HEAD 1b97df55 (antes da O4.5). Não editar."""
     ano = int(ano)
-    if ano < min(LIMITES) and ano in LIMITES_8666:
+    if ano in range(2021, 2024):        # ✅ do dono 05/12/2026: transição 2021–2023 = teto da 8.666 (medido)
+        info = {"obras": 33000.00, "compras": 17600.00}
+    elif ano < min(LIMITES) and ano in LIMITES_8666:
         info = LIMITES_8666[ano]
     else:
         info = LIMITES.get(ano) or LIMITES[max(LIMITES)]
@@ -37,10 +39,12 @@ def _legado(ano, tipo="compras", *, duplicado=False):
 
 
 def test_tabelas_antigas_intocadas():
-    """LIMITES e LIMITES_8666 são as do HEAD 1b97df55 (hash). Mudar valor exige ✅ do dono, não a O4.5."""
+    """LIMITES e LIMITES_8666 congeladas por hash. Mudar valor exige ✅ do dono, não a O4.5.
+    05/12/2026 — ✅ do dono («2021 a 2023 basicamente todo mundo usou a lei antiga», medido): LIMITES_8666 ganhou
+    2021–2023 com o teto da 8.666; LIMITES (régua da 14.133) intocada."""
     h = hashlib.sha256(json.dumps({"L": LIMITES, "L8": LIMITES_8666}, sort_keys=True,
                                   ensure_ascii=False).encode()).hexdigest()
-    assert h == "b7ebb69557305fe4cd4f8acd7a40d1c35ad701b2475d85f123f2a719e5995367"
+    assert h == "79d531d087efba125ae93c2e1c2c1d31fc97d15af8ea598b2d9624fb306fb07f"
 
 
 @pytest.mark.parametrize("ano", range(1990, 2036))
