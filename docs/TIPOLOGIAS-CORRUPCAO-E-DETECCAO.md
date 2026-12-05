@@ -1,6 +1,6 @@
 # Tipologias de corrupção e irregularidade × como o JFN detecta
 
-**Versão:** 1.0 · 05/12/2026 · pedido do dono (5/12): «pesquise as principais formas de corrupção e irregularidades nos
+**Versão:** 1.1 · 05/12/2026 (§6 e §7: livros, doutrina e casos do RJ) · pedido do dono (5/12): «pesquise as principais formas de corrupção e irregularidades nos
 contratos e licitações e no serviço público, depois pense em como nosso sistema pode identificar»
 **Esfera:** controle externo (TCE-RJ / ALERJ). Sinal de alerta = **indício**, nunca acusação; presunção de regularidade;
 INDISPONÍVEL ≠ 0; CPF mascarado.
@@ -179,3 +179,89 @@ controle positivo. Indicador agregado nunca vira acusação individual.
 (SIGA, TCE-RJ, OB+NL, família) e confirma ou afasta (R9) → 3. **Regras determinísticas** (`pericia_regras`) fecham o
 que é conta → 4. **Grau 2 só com prova direta** (R10) → 5. Dossiê/requerimento na esfera de controle externo
 (ressalva · determinação · glosa · débito · multa · representação).
+
+---
+
+## 6. Bibliografia brasileira densa (para a perícia e o Lex)
+
+> Levantamento em 05/12/2026. **Existência e edição conferidas em catálogo** (acervo do STJ/TSE, editora ou
+> lançamento); **conteúdo não lido** salvo onde dito. Antes de citar trecho numa peça, abrir a obra — nunca citar de
+> memória (ver [[citacoes-fabricadas-e-indice-tcu]]).
+
+### 6.1 Fraude em licitação e contrato — método de detecção
+
+| # | Obra | O que traz para o JFN | Conferência |
+|---|---|---|---|
+| 6.1.1 | **Franklin Brasil Santos e Kleberson Roberto de Souza — *Como combater a corrupção em licitações: detecção e prevenção de fraudes*** (Fórum, 4ª ed. 2024, 447 p.) | a referência prática mais próxima do JFN: tipologia de fraude por fase, com sinais de alerta e casos da CGU. **Prioridade 1 de leitura** | ficha da Fórum; 3ª ed. 2020 no acervo do [STJ](https://bdjur.stj.jus.br/jspui/bitstream/2011/150034/combater_corrupcao_licitacoes_santos_3.ed.pdf) |
+| 6.1.2 | **Lucas Rocha Furtado — *Brasil e corrupção: análise de casos (inclusive a Lava Jato)*** (Fórum, 2018) e ***As raízes da corrupção no Brasil*** (Fórum, 2015) | casos decompostos em mecanismo; autor foi procurador-geral do MP junto ao TCU | [STJ](https://bdjur.stj.jus.br/jspui/bitstream/2011/132355/brasil_corrupcao_analise_furtado.pdf) · [STJ](https://bdjur.stj.jus.br/jspui/bitstream/2011/91189/raizes_corrupcao_brasil.pdf) |
+| 6.1.3 | **CADE — *Combate a Cartéis em Licitações: Guia Prático para Agentes de Contratação*** | cobertura, supressão, rodízio, divisão de mercado e os indicadores de conluio — base do eixo §2.3 | [PDF oficial](https://cdn.cade.gov.br/Portal/centrais-de-conteudo/publicacoes/guias-do-cade/guia-de-combate-a-carteis-em-licitacao-versao-final-1.pdf) |
+| 6.1.4 | **ENAP/CADE — *Prevenção e detecção de cartéis em licitações*** (4 módulos) | curso com exemplos de propostas e padrões de preço | [ENAP](https://repositorio.enap.gov.br/handle/1/6495) |
+| 6.1.5 | ***A necessária e complexa relação entre concorrência e corrupção*** (2026) — mapeia **todos os cartéis em licitação condenados pelo CADE desde 1994** | base empírica para calibrar o detector de conluio contra casos condenados (controle positivo) | [Martins Fontes](https://www.martinsfontespaulista.com.br/a-necessaria-e-complexa-relacao-entre-concorrencia-e-corrupcao---2026-1216010/p) — **autor: só o prenome na página; conferir antes de citar** |
+| 6.1.6 | **DNIT — *Métodos de detecção de fraude*** | roteiro de detecção em obra | [PDF](https://www.gov.br/dnit/pt-br/assuntos/integridade/coordenacao-geral-de-integridade/MetodosDetecodeFraude.pdf) |
+| 6.1.7 | **TCU — *Medidas para evitar o superfaturamento decorrente dos «jogos de planilha» em obras públicas*** (pós-graduação do TCU) | mecânica do jogo de planilha e como achá-lo na medição | [TCU](https://sites.tcu.gov.br/trabalhos-pos-graduacao/pdfs/Medidas%20para%20evitar%20o%20superfaturamento%20decorrente%20dos%20_jogos%20de%20planilha_%20em%20obras%20p%C3%BAblicas.pdf) |
+| 6.1.8 | **TCU — *A corrupção no orçamento: fraudes em licitações e contratos com o emprego de empresas inidôneas*** | empresa inidônea/fachada como veículo | [TCU](https://sites.tcu.gov.br/trabalhos-pos-graduacao/pdfs/A%20corrup%C3%A7%C3%A3o%20no%20or%C3%A7amento_%20fraudes%20em%20licita%C3%A7%C3%B5es%20e%20contratos%20com%20o%20emprego%20de%20empresas%20inid%C3%B4neas.pdf) |
+
+### 6.2 Tipicidade — o que é crime, improbidade ou só falha
+
+| # | Obra | Uso |
+|---|---|---|
+| 6.2.1 | **Vicente Greco Filho, Ana Márcia Greco e João Daniel Rassi — *Dos crimes em licitações e contratos administrativos*** (Thomson Reuters, 2021; 2ª ed.) — comenta os arts. 337-E a 337-P do CP | enquadramento penal de cada sinal (ex.: 337-E contratação direta ilegal, 4 a 8 anos) — [STJ](https://bdjur.stj.jus.br/jspui/bitstream/2011/157791/crimes_licitacoes_administrativos_greco_2.ed.pdf) |
+| 6.2.2 | **Igor Pereira Pinheiro — *Crimes licitatórios*** (Mizuno, 2021) — cap. 1 sobre contratação pública, corrupção e eleições | idem — [lançamento](https://www.migalhas.com.br/agenda/350735/editora-mizuno-lanca-livro-crimes-licitatorios) |
+| 6.2.3 | **Fábio Medina Osório — *Direito Administrativo Sancionador*** (RT, 10ª ed. 2024) e ***Teoria da Improbidade Administrativa*** (RT, 6ª ed. 2022) | dolo depois da Lei 14.230/2021: separa má gestão de improbidade — essencial para o grau do achado |
+| 6.2.4 | **Emerson Garcia e Rogério Pacheco Alves — *Improbidade Administrativa*** (Saraiva; última edição confirmada: 9ª, 2017 — **anterior à Lei 14.230/2021**) | clássico; usar com a ressalva da reforma |
+
+### 6.3 Ciência política e economia da corrupção (contexto, não prova)
+
+- **Avritzer, Bignotto, Guimarães e Starling (org.) — *Corrupção: ensaios e críticas*** (Ed. UFMG, 2008; 61 autores) — [UFMG](https://www.ufmg.br/online/arquivos/030964.shtml).
+- **Avritzer e Filgueiras (org.) — *Corrupção e sistema político no Brasil*** (Civilização Brasileira, 2012) — [editora](https://www.record.com.br/en/products/corrupcao-e-sistema-politico-no-brasil).
+
+### 6.4 Pesquisa empírica que dá para reproduzir com o dado da casa
+
+| Trabalho | Método | Por que interessa |
+|---|---|---|
+| **UERJ, 2022 — Tainá Ayres Sá**, *Métodos de classificação supervisionados aplicados à identificação de fraudes de fornecedores do Estado do RJ* | classificação sobre licitações e fornecedores do Portal da Transparência do RJ (2017–2021) | **mesmo universo do JFN**: comparar as variáveis dela com as nossas — [UERJ](https://www.bdtd.uerj.br:8443/bitstream/1/19530/2/Disserta%c3%a7%c3%a3o%20-%20Tain%c3%a1%20Ayres%20S%c3%a1%20-%202022%20-%20completa.pdf) |
+| **UnB — Nilson Romero Michiles Júnior** | aprendizado de máquina + explicação (SHAP); AUC 0,86 | modelo explicável — exigência da casa (nada de caixa-preta no painel) — [UnB](https://repositorio.unb.br/bitstream/10482/54565/1/NilsonRomeroMichilesJunior_DISSERT.pdf) |
+| **UFS — Eduardo Marques Braga Faria** | Lei de Benford + coeficiente de variação em 900 mil registros de preço | sobrepreço/preço de referência (§2.1) — [UFS](https://ri.ufs.br/bitstream/riufs/23180/2/EDUARDO_MARQUES_BRAGA_FARIA.pdf) |
+| **UFPB, 2023 — David Pereira Galvão Júnior** | agrupamento por interseção de participantes | conluio por co-participação (§2.3) — [UFPB](https://repositorio.ufpb.br/jspui/bitstream/123456789/29850/1/DavidPereiraGalv%c3%a3oJ%c3%banior_Dissert.pdf) |
+| **UFRJ, 2024 — tese (PPED) sobre OS na saúde estadual do RJ em 10 anos** | irregularidades apontadas pelos órgãos de controle | eixo OS/TAC da FSERJ — [UFRJ](https://www.ie.ufrj.br/images/IE/PPED/Teses/2024/Tese%20PPED%20Renata%20Odete.pdf) |
+
+**Ferramentas oficiais equivalentes:** ALICE (CGU 2014, depois TCU; cruza 46 bases e alarma o auditor; o próprio
+TCU registra falsos positivos e qualidade de dado — [CGU](https://www.gov.br/compras/pt-br/acesso-a-informacao/perguntas-frequentes/alice)).
+É o espelho do E10 do JFN — e a mesma lição: alarme sem perícia não é achado.
+
+---
+
+## 7. Casos concretos do RJ (e paradigmas nacionais) → mecanismo → sinal que o JFN mede
+
+> Fatos como **noticiados pelas fontes indicadas** (MPF, PF, STJ, imprensa); vários processos **não têm trânsito em
+> julgado** — a casa trata como **imputação**, nunca como culpa. Valores divergem entre fontes: está dito onde.
+
+| # | Caso | Mecanismo descrito | Sinal mensurável no dado público | Cobertura JFN |
+|---|---|---|---|---|
+| 7.1 | **Fatura Exposta (2017) / Ressonância (2018)** — próteses do INTO e da SES-RJ | cartel de fornecedores (1996–2017 segundo o MPF) + propina a gestores (R$ 16,4 mi descritos); prejuízo estimado de R$ 300 mi a R$ 1,5 bi conforme a fonte | mesmos fornecedores se revezando em pregões de OPME; preço unitário acima da referência; concentração por item | 🟡 conluio e sobrepreço existem; **falta série de preço unitário de OPME** — [Congresso em Foco](https://congressoemfoco.com.br/noticia/35487/pf-prende-ex-secretario-de-saude-de-cabral-e-dois-empresarios-da-iskin-na-operacao-fratura-exposta) |
+| 7.2 | **Quinto do Ouro (2017)** — 5 conselheiros do TCE-RJ presos; AP 897 no STJ (julgamento retomado em 2026) | propina de ~1% dos contratos a conselheiros para «vista grossa» (delação de Jonas Lopes) | **fora do dado**: só se vê pelo efeito — processo de contas parado, ressalvas sem determinação. Uso: não tomar «aprovado pelo TCE» como prova de regularidade | ⛔ (por natureza) — [STJ](https://www.stj.jus.br/sites/portalp/Paginas/Comunicacao/Noticias-antigas/2017/2017-04-07_17-06_Determinado-afastamento-de-seis-conselheiros-do-TCE-do-Rio.aspx) |
+| 7.3 | **Ponto Final (2017)** — Fetranspor | «caixinha» paga a cada reajuste de tarifa; MPF estimou R$ 266 mi (2010–2016) | reajuste de tarifa e subsídio × contratos/aditivos dos concessionários; doações e vínculos | ⛔ concessão/tarifa fora do escopo atual (lacuna §3) — [Diário do Transporte](https://diariodotransporte.com.br/2018/08/16/empresarios-de-onibus-pagaram-propinas-de-r-250-milhoes-no-rio-diz-traca/) |
+| 7.4 | **Cadeia Velha (2017) → Furna da Onça (2018)** — ALERJ | «mensalinho» de R$ 20 mil a R$ 100 mil a deputados (R$ 54,5 mi no 2º mandato de Cabral, segundo a PF), pago com **sobrepreço** em contratos; **loteamento de cargos do DETRAN** por área de influência | nomeações em comissão concentradas por padrinho/região (DOERJ); contrato com sobrepreço no órgão loteado | 🟡 nomeação e folha existem; **falta o cruzamento «cargo loteado × contrato do mesmo órgão»** — [Jovem Pan](https://jovempan.com.br/brasil/operacao-furna-da-onca-mensalinho-da-alerj-movimentou-ao-menos-r-54-milhoes-diz-pf/) |
+| 7.5 | **Placebo → Favorito → Tris in Idem (2020)** — governo Witzel | «caixinha» das **OS de saúde e seus fornecedores** + **percentual sobre restos a pagar** quitados; OS Iabas: R$ 835 mi em contratação **emergencial** para 7 hospitais de campanha | (a) pagamento de restos a pagar fora da ordem cronológica a fornecedores ligados; (b) emergencial de valor alto a OS sem histórico; (c) fornecedor da OS que também é fornecedor do Estado | 🟡 emergência ✅; **lacuna: quebra de ordem cronológica de pagamento** (art. 141 da Lei 14.133) e quarteirização da OS — [Agência Brasil](https://agenciabrasil.ebc.com.br/justica/noticia/2020-08/mpf-chegou-pedir-prisao-preventiva-do-governador-do-rio-de-janeiro) · [Diário do Poder](https://diariodopoder.com.br/politica/governo-witzel-tinha-caixinha-da-propina-com-repasse-a-governador-via-primeira-dama) |
+| 7.6 | **Calvário (RJ, MPRJ 2018)** — Cruz Vermelha/RS | OS de outro estado ganha a gestão de hospitais (Albert Schweitzer, Estadual dos Lagos); R$ 605 mi em contratos desde 2015; desvio pelo repasse | OS sem sede nem histórico no RJ; repasse × despesa comprovada; fornecedores da OS ligados aos dirigentes | 🟡 perfil do contratado ✅; **repasse × prestação de contas da OS não está na casa** — [MPRJ](https://www.mprj.mp.br/web/guest/visualizar?noticiaId=67941) |
+| 7.7 | **Antracito / Esculápio (PF-CGU, 2024–2025)** — OS em municípios do RJ (São Gonçalo, Saquarema…) | OS contratada sem seleção objetiva; R$ 1,6 bi pagos (Antracito) | chamamento sem concorrentes; mesma OS em vários municípios | 🟡 (municípios fora do escopo, salvo Capital) — [Agência Gov](https://agenciagov.ebc.com.br/noticias/202403/pf-e-cgu-deflagram-operacao-esculapio-contra-desvios-de-verba-da-saude-de-sao-goncalo-rj) |
+| 7.8 | **Sanguessugas (2006)** — Planam, paradigma nacional de **emenda parlamentar** | emenda dirigida à compra de ambulância superfaturada; **fracionamento** para cair em convite; **falsa concorrência** entre empresas ligadas; filantrópicas de fachada | emenda → município → licitação vencida pelo mesmo grupo; sócios comuns entre concorrentes | ✅ fracionamento, sócio comum; 🟡 **rastro emenda → licitação** — [Congresso em Foco](https://www.congressoemfoco.com.br/noticia/97931/como-opera-a-mafia-da-ambulancia) |
+| 7.9 | **«Emendas Pix» (TCU 2026, TC 010.856/2025-0, Rede Integrar com 28 TCs)** | transferência especial sem convênio, sem rastro do destino; em uma amostra, 14 de 18 municípios moveram o dinheiro da conta específica | dinheiro saindo da conta da emenda; objeto genérico no plano de trabalho | 🟡 emendas PCRJ ✅; **conta específica não é dado aberto** — [TCU](https://portal.tcu.gov.br/imprensa/noticias/tcu-apresenta-relatorio-consolidado-de-auditorias-em-emendas-parlamentares) |
+| 7.10 | **«Rachadinha»** — jurisprudência fragmentada (STF Inq 1926; acordo do STF no caso Silas Câmara, 2023; tipicidade discutida na doutrina — [FGV](https://direitosp.fgv.br/sites/default/files/arquivos/a-adequacao-tipica-no-injusto-da-rachadinha-contornos-da-responsabilidade-penal-do-agente-publico-que-comercializa-a-funcao-e-divide-a-remuneracao-do-nomeado.pdf)) | devolução de parte do salário do nomeado | em dado público só **sinais fracos** (rotatividade, parentes, nomeado sem frequência); a prova está no COAF/quebra de sigilo, fora do controle externo | ⛔ confirma a lacuna §3 |
+
+**Jurisprudência do TCU útil para o grau do achado** (números conferir no portal antes de citar):
+jogo de planilha **independe de dolo** (Ac. 1.721/2016-Plenário); acréscimo em item sobrepreçado na execução tende
+a configurá-lo (Ac. 3.706/2024-1ª Câmara); aditivo deve preservar o **desconto global** da licitação
+(Ac. 2.638/2026-Plenário) — [Zênite](https://zenite.blog.br/tcu-a-caracterizacao-do-jogo-de-planilhas-independe-da-demonstracao-de-dolo-das-partes-envolvidas/) ·
+[Mattos Filho](https://www.mattosfilho.com.br/unico/tcu-licitacoes-contratos-2024/).
+
+### 7.11 O que os casos acrescentam ao plano (§4)
+
+1. **Ordem cronológica de pagamento** (Tris in Idem: «% sobre restos a pagar»): o SIAFE tem data da liquidação e da
+   OB — medir furo de fila por credor. Lacuna nova, dado em casa. **Prioridade alta.**
+2. **Jogo de planilha / desconto global** (TCU): aditivo que acresce item caro e suprime item barato — exige planilha
+   de medição (SEI). Encaixa no eixo de execução (§2.5).
+3. **Loteamento × contrato** (Furna da Onça): nomeação em comissão por padrinho no DOERJ cruzada com contrato do mesmo
+   órgão. Dado em casa, cruzamento novo.
+4. **Série de preço unitário de OPME/saúde** (Fatura Exposta): Painel de Preços/PNCP por item.
+5. **Controle positivo do conluio** com os casos condenados pelo CADE (6.1.5) — calibração, não acusação.
