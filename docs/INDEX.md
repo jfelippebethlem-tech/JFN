@@ -25,6 +25,7 @@
 | [PLAYBOOK-EXECUTOR.md](PLAYBOOK-EXECUTOR.md) · [PLAYBOOK-SEI.md](PLAYBOOK-SEI.md) | Como executar tarefas (passos idempotentes) / caminho único do SEI. |
 | [AUTOAPRIMORAMENTO-JFN.md](AUTOAPRIMORAMENTO-JFN.md) | Autoaprimoramento da perícia: ledger de verdade de chão, calibração por motor, armadilhas, portão determinístico, campeão × desafiante. |
 | [PERICIA-METODO.md](PERICIA-METODO.md) | Como o perito (E11) pensa: diagnóstico medido, referenciais (ACFE, TCU, NBASP, L4320, L14.133), método M1–M7, regras R9/R10, ficha oficial e validação dos campos novos. |
+| [TIPOLOGIAS-CORRUPCAO-E-DETECCAO.md](TIPOLOGIAS-CORRUPCAO-E-DETECCAO.md) | Tipologias de corrupção e irregularidade (TCU, OCP R001–R073, ACFE, OCDE) × cobertura medida do JFN por fase; 10 lacunas priorizadas (pé na porta, tempo de decisão, HHI, lances, renúncia fiscal…). |
 | [ARQUITETURA-DE-CERTEZA.md](ARQUITETURA-DE-CERTEZA.md) | Certeza sobre tudo: registro de fatos com id e nível de prova, portão de toda escrita, grafo único auditado, verificador de citações no vault/cérebro, painel `/api/sistema/certeza`. |
 | [RUNBOOK-BOOT-E-ANTIIDLE.md](RUNBOOK-BOOT-E-ANTIIDLE.md) | Boot da VM + guarda anti-idle (Oracle Always Free). |
 | [METODOLOGIA-EMPRESA-FANTASMA.md](METODOLOGIA-EMPRESA-FANTASMA.md) | Método /fantasma (8 sinais determinísticos). |
