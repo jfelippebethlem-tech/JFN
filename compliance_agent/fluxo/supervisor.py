@@ -57,6 +57,8 @@ RLIMIT_FILHO = resource.RLIMIT_DATA
 PLANEJAR_A_CADA_S = 10.0
 ESPERA_OCIOSA_S = 60.0
 ESPERA_COM_FILHO_S = 2.0
+# recarga suave (SIGUSR1): teto de espera pelos filhos antes de sair matando o que sobrou (o job volta à fila)
+RECARGA_MAX_S = 3 * 3600.0
 SAIDA_PERMANENTE = 3                  # = executar.SAIDA_PERMANENTE (sem importar o filho: catraca)
 SAIDA_ADIADO = 4                      # = executar.SAIDA_ADIADO: espera conhecida, sem gastar tentativa
 ESPERA_TEXTO_S = 6 * 3600      # E8 "esperando texto": reabre em 6 h (JFN_E8_ESPERA_TEXTO_S sobrepõe)
@@ -235,6 +237,7 @@ class Supervisor:
         self._ultimo_plano = 0.0
         self._contido_seguidas = 0
         self._parar = False
+        self._recarga_ate: float | None = None     # SIGUSR1: recarga suave (sem job novo; sai quando os filhos acabam)
         self.versao = self._versao()
 
     # ── utilidades ──
@@ -540,7 +543,7 @@ class Supervisor:
         livres.update(fonte_coleta.capacidades(self.no))   # presença da fonte da coleta neste nó (26/11/2026)
         if bloqueados:
             r["ritmo_bloqueado"] = bloqueados
-        while not self._parar:
+        while not self._parar and self._recarga_ate is None:
             job = fila.reservar(self.con, self.no, livres, self.prazo_s, tetos=self.tetos_efetivos(),
                                 ritmo_bloqueado=self._bloqueio_da_reserva(bloqueados), liberacao=True,
                                 restritos=self.restritos)
@@ -570,6 +573,16 @@ class Supervisor:
         devolve os jobs à fila é `encerrar_filhos`, chamado pelo laço ao sair (`rodar`)."""
         self._parar = True
 
+    def recarregar_suave(self, *_):
+        """SIGUSR1 (deploy, 4/12/2026): o `try-restart` matava job de horas no meio (zelador, folha) a cada push e ele
+        recomeçava do zero. Agora: só levanta a bandeira; o laço deixa de reservar, colhe os filhos até acabarem (ou
+        `RECARGA_MAX_S`) e sai com 0 — o systemd (Restart=always) sobe o supervisor já com o código novo."""
+        if self._recarga_ate is None:
+            self._recarga_ate = time.monotonic() + RECARGA_MAX_S
+
+    def recarga_pronta(self) -> bool:
+        return self._recarga_ate is not None and (not self.filhos or time.monotonic() >= self._recarga_ate)
+
     def encerrar_filhos(self, motivo: str = "supervisor parado (SIGTERM)") -> int:
         """Mata os filhos vivos e devolve os jobs à fila já (sem esperar o lease vencer). Fora do handler de sinal."""
         n = 0
@@ -583,11 +596,16 @@ class Supervisor:
     def rodar(self) -> None:
         import psycopg
         signal.signal(signal.SIGTERM, self.parar)
+        signal.signal(signal.SIGUSR1, self.recarregar_suave)
         escuta = psycopg.connect(self.dsn, autocommit=True)
         escuta.execute("LISTEN jfn_jobs")
         try:
             while not self._parar:
                 log.info("%s", self.uma_volta())
+                if self.recarga_pronta():
+                    log.info("recarga suave: %d filho(s) ainda vivo(s) — saindo para o systemd subir o código novo",
+                             len(self.filhos))
+                    break
                 espera = ESPERA_COM_FILHO_S if self.filhos else ESPERA_OCIOSA_S
                 for _ in escuta.notifies(timeout=espera, stop_after=1):
                     pass

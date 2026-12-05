@@ -9,8 +9,10 @@ Agora é um job só, por evento (`codigo_commit`) com a agenda de rede de segura
   2. `git fetch` + `git merge --ff-only @{u}` (= `pull --ff-only`, sem merge nem reset);
   3. confere: HEAD == o sha que o `origin` anuncia AGORA (`ls-remote`) e md5 da árvore de trabalho == md5 do HEAD
      (cada arquivo versionado fora de `data/`, byte a byte) — entrega conferida por md5 dos dois lados;
-  4. só se o HEAD MUDOU e conferiu: agenda o `try-restart` do supervisor num timer transitório (60 s), FORA do
-     cgroup deste job — o supervisor, ao parar, mata os filhos e devolveria este job à fila (laço).
+  4. só se o HEAD MUDOU e conferiu: agenda a RECARGA SUAVE do supervisor num timer transitório (60 s), FORA do
+     cgroup deste job: SIGUSR1 só ao processo principal (`--kill-whom=main`; o KillMode=mixed mandaria o sinal aos
+     filhos e os mataria) — ele para de reservar, espera os filhos acabarem (teto 3 h) e sai; o systemd sobe o
+     código novo. Antes (até 4/12/2026) era `try-restart`: todo push matava o zelador/folha no meio.
 
 Idempotente: HEAD igual = "sem novidade", sem recarga. A última linha é o efeito (`fluxo.yaml`, log_contem).
 
@@ -73,7 +75,7 @@ def md5_trabalho(raiz: Path) -> str:
 
 def agendar_recarga(unit: str, sha: str) -> None:
     subprocess.run(["systemd-run", "--user", "--collect", f"--unit=jfn-deploy-recarga-{sha[:8]}", "--on-active=60",
-                    "systemctl", "--user", "try-restart", unit], check=True, capture_output=True, timeout=60)
+                    "systemctl", "--user", "kill", "--kill-whom=main", "--signal=SIGUSR1", unit], check=True, capture_output=True, timeout=60)
 
 
 def deploy(raiz: Path, unit: str | None, recarregar=agendar_recarga, sha: str | None = None) -> dict:

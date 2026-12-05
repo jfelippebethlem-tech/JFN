@@ -279,3 +279,36 @@ def test_no_publica_a_capacidade_de_presenca(con, esquema_tmp, monkeypatch):
     finally:
         sup.fechar()
     assert con.execute("SELECT (slots->>'fonte_coleta')::int FROM nos WHERE no = 'teste'").fetchone()[0] == FC.VAGAS
+
+
+@precisa_pg
+def test_recarga_suave_nao_reserva_e_espera_o_filho(con, esquema_tmp):
+    """SIGUSR1 (deploy): o job que roda termina inteiro; job na fila NÃO é pego; pronta só sem filho (4/12/2026)."""
+    fila.enfileirar(con, "eco", "eco:rodando")
+    sup = _sup(esquema_tmp)
+    try:
+        assert sup.uma_volta()["lancados"] == 1
+        sup.recarregar_suave()
+        assert not sup.recarga_pronta()                                     # filho vivo: espera
+        fila.enfileirar(con, "eco", "eco:novo")
+        tot = sup.drenar(120)
+        assert sup.uma_volta()["lancados"] == 0                             # não pega o novo
+        assert sup.recarga_pronta()
+    finally:
+        sup.fechar()
+    assert tot["feito"] == 1
+    assert con.execute("SELECT estado FROM jobs WHERE chave = 'eco:rodando'").fetchone()[0] == "feito"
+    assert con.execute("SELECT estado FROM jobs WHERE chave = 'eco:novo'").fetchone()[0] == "fila"
+
+
+def test_recarga_suave_tem_teto_e_sinal_so_ao_principal(monkeypatch):
+    sup = S.Supervisor.__new__(S.Supervisor)
+    sup._recarga_ate, sup.filhos = None, [object()]
+    monkeypatch.setattr(S, "RECARGA_MAX_S", 0.0)
+    sup.recarregar_suave()
+    assert sup.recarga_pronta()                                             # teto vencido: sai mesmo com filho
+    from tools import deploy_worker as D
+    chamadas = []
+    monkeypatch.setattr(D.subprocess, "run", lambda a, **k: chamadas.append(a))
+    D.agendar_recarga("jfn-fluxo@vm2.service", "a" * 40)
+    assert "--kill-whom=main" in chamadas[0] and "--signal=SIGUSR1" in chamadas[0] and "try-restart" not in chamadas[0]
