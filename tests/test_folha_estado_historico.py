@@ -25,6 +25,7 @@ def _api(monkeypatch, total_api, erro_no_cargo=None, linhas_por_cargo=3, sem_car
     monkeypatch.setattr(H.F, "_cargos", lambda c: [1, 2])
     monkeypatch.setattr(H, "pensoes", lambda c: [22])
     monkeypatch.setattr(H, "PAUSA", 0)
+    monkeypatch.setattr(H, "ESPERA_PAGINA_S", 0)
 
 
 def test_pagina_com_erro_nao_marca(tmp_path, monkeypatch):
@@ -78,3 +79,19 @@ def test_sem_lista_de_pensoes_nao_coleta(tmp_path, monkeypatch):
     _api(monkeypatch, 6)
     monkeypatch.setattr(H, "pensoes", lambda c: [])
     assert "pensões" in H.competencia(tmp_path, "2020-01")["erro"]
+
+
+def test_pagina_que_falha_e_volta_nao_derruba_a_competencia(tmp_path, monkeypatch):
+    """5/12/2026: ~470 de ~1.500 páginas por mês falhavam à noite (4 tentativas curtas do `_get`) e a competência era
+    refeita do zero a cada rodada — 0/83 em 8 dias. Página que falha e volta = página lida."""
+    _api(monkeypatch, 6)
+    original, falhas = H.F._get, {"n": 0}
+
+    def instavel(c, params):
+        if params.get("codCargo") == 2 and falhas["n"] < 2:
+            falhas["n"] += 1
+            return None
+        return original(c, params)
+    monkeypatch.setattr(H.F, "_get", instavel)
+    r = H.competencia(tmp_path, "2020-01")
+    assert "erro" not in r and r["linhas"] == 6 and (tmp_path / "ok_2020-01").exists()

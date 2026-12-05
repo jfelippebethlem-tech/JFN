@@ -25,6 +25,21 @@ import httpx
 from compliance_agent.collectors import folha_estado as F
 
 PAUSA = 0.35
+# 5/12/2026: a API falha em rajadas à noite (~470 de ~1.500 páginas por mês no it-campo, 4/12–5/12) e o `_get` desiste
+# em ~40 s; uma página perdida reprova o mês inteiro, refeito do zero — 0/83 competências em 8 dias. A página espera a
+# API voltar (RODADAS × espera crescente) antes de contar como erro; a regra «incompleta não marca» não muda.
+RODADAS_PAGINA = 5
+ESPERA_PAGINA_S = 30.0
+
+
+def pagina(c: httpx.Client, params: dict) -> dict | None:
+    for n in range(RODADAS_PAGINA):
+        j = F._get(c, params)
+        if j is not None:
+            return j
+        if n + 1 < RODADAS_PAGINA:
+            time.sleep(ESPERA_PAGINA_S * (n + 1))
+    return None
 
 
 def meses(de: str, ate: str) -> list[str]:
@@ -66,9 +81,9 @@ def competencia(d: Path, comp: str) -> dict:
         particoes = [("codCargo", cg, False) for cg in cargos] + [("codTipoVinculo", v, True) for v in pensoes(c)]
         tot["sem_cargo"] = 0
         for campo, cargo, so_sem_cargo in particoes:
-            pagina = 0
+            pag = 0
             while True:
-                j = F._get(c, {"page": pagina, "size": F._SIZE, "ano": ano, "mes": mes, campo: cargo})
+                j = pagina(c, {"page": pag, "size": F._SIZE, "ano": ano, "mes": mes, campo: cargo})
                 if j is None:
                     tot["erros"] += 1
                     break
@@ -84,10 +99,10 @@ def competencia(d: Path, comp: str) -> dict:
                                           "matricula": (r.get("matriculaServidor") or "").strip()}, ensure_ascii=False) + "\n")
                     tot["linhas"] += 1
                 tot["paginas"] += 1
-                pagina += 1
-                if pagina >= (j.get("totalPages") or 0):
+                pag += 1
+                if pag >= (j.get("totalPages") or 0):
                     break
-                if pagina >= F._PAGINA_MAX:
+                if pag >= F._PAGINA_MAX:
                     tot["teto"] += 1
                     break
                 time.sleep(PAUSA)
