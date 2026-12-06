@@ -1196,3 +1196,19 @@ def test_inventario_do_hd_externo_lista_sem_hash(amb, monkeypatch):
                                                "gdrive": {"tipo": "drive", "raiz": "gdrive:"}})
     A.inventariar_nuvens(A.conectar(), Rc())
     assert pedidos == {"hd:": False, "gdrive:": True}
+
+
+def test_inventario_copia_de_zero_byte_nao_vira_divergente(amb, monkeypatch):
+    """Revisão de 5/12: `int(0 or -1) != int(0 or -2)` marcava cópia íntegra de 0 byte como «divergente»."""
+    class Rc(A.Rclone):
+        def __init__(self):
+            self.orcamento = None
+
+        def listar(self, base, hash=True):
+            return [{"Path": A._prefixo_frio("gdrive") + "vazio.txt", "Size": 0}]
+    monkeypatch.setitem(A.NUVENS, "remotos", {"gdrive": {"tipo": "drive", "raiz": "gdrive:", "frio": "gdrive:frio"}})
+    con = A.conectar()
+    con.execute("INSERT INTO copias(chave, destino, url, status, bytes) VALUES('vazio.txt','gdrive','x','ok',0)")
+    con.commit()
+    A.inventariar_nuvens(con, Rc())
+    assert con.execute("SELECT status FROM copias WHERE chave='vazio.txt'").fetchone()[0] == "ok"

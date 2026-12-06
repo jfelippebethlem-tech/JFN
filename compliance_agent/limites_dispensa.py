@@ -75,7 +75,8 @@ def limite_dispensa(ano: int, tipo: str = "compras", *, duplicado: bool = False,
 
     O4.5 (SOMBRA ⚖️): com `lei=`, `ente=` ou `data_fato=` a resposta sai de `teto_dispensa` (regime e data do
     fato, nunca o ano corrente) e um teto INDETERMINADO levanta `TetoIndeterminado` em vez de devolver um número.
-    SEM esses argumentos o comportamento é exatamente o anterior (teste de paridade sobre todos os chamadores)."""
+    SEM esses argumentos vale a régua por ano — que, desde 05/12/2026 (✅ do dono), usa a Lei 8.666 em 2021–2023
+    (`LIMITES_8666`, R$ 17.600,00 para compras). Dispensa feita pela 14.133 nesses anos precisa de `lei="14133"`."""
     if lei is not None or ente is not None or data_fato is not None:
         t = teto_dispensa(lei=lei, tipo=tipo, ano=ano, data_fato=data_fato,
                           ente=ente or ("consorcio_publico" if duplicado else None))

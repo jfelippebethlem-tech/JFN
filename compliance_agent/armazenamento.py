@@ -1303,7 +1303,7 @@ def inventariar_nuvens(con: sqlite3.Connection, rc: Rclone, bases: dict[str, str
             continue
         r = con.execute("SELECT bytes FROM remotos WHERE remoto=? AND caminho=?",
                         (c["destino"], _prefixo_frio(c["destino"]) + c["chave"])).fetchone()
-        if r is None or int(r["bytes"] or -1) != int(c["bytes"] or -2):
+        if r is None or (-1 if r["bytes"] is None else int(r["bytes"])) != (-2 if c["bytes"] is None else int(c["bytes"])):
             sumidas.append((c["chave"], c["destino"]))
             con.execute("UPDATE copias SET status=?, detalhe=? WHERE chave=? AND destino=?",
                         ("sumida" if r is None else "divergente", "inventário " + agora(), c["chave"], c["destino"]))

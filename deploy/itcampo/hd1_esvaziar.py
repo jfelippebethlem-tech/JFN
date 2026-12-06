@@ -89,6 +89,10 @@ def main(argv=None) -> int:
     aplicar = "--aplicar" in args
     manter = {}
     if "--manter" in args:
+        i = args.index("--manter") + 1
+        if i >= len(args) or args[i].startswith("--"):
+            print("uso: --manter <arquivo.json> (lista de {arquivo, motivo})", file=sys.stderr)
+            return 2
         manter = {m["arquivo"]: m["motivo"] for m in json.loads(Path(args[args.index("--manter") + 1]).read_text(
             encoding="utf-8"))}
     plano = planejar(PARES, ler_manifesto(MANIF), manter)
