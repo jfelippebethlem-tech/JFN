@@ -572,3 +572,23 @@ def test_ppocrv6_500_leva_o_motivo_do_servidor(monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", _falha)
     with pytest.raises(O.ErroInferencia, match="HTTP 500: .*CUDA out of memory"):
         O.ExecutorPPOCRv6("http://x").ler_img(np.zeros((8, 8, 3), dtype=np.uint8))
+
+
+def test_pdf_legado_arquivado_pela_raiz_antiga_do_hd_e_achado_na_porta(monkeypatch, tmp_path):
+    """6/12/2026: 801 jobs de OCR do it-campo «não está em nenhuma raiz nem na porta única». O E7 arquivou os PDFs da
+    fila legada com a chave do lugar onde ESTAVAM (`/mnt/d/JFN-Frio/sei/integras_cache/…`, o HD1); o OCR só pedia à
+    porta `data/sei_cache/<rel>`. Pede também pelas raízes do HD (atual e antiga)."""
+    from compliance_agent import armazenamento
+    from compliance_agent.aplicacao.estagios import ocr as O
+    monkeypatch.setattr(O, "raizes_legado", lambda: [tmp_path / "nada"])
+    achado = tmp_path / "cache" / "124.pdf"
+    pedidos = []
+
+    def obter(p):
+        pedidos.append(str(p))
+        if str(p) == "/mnt/d/JFN-Frio/sei/integras_cache/integra_030001_087722_2024/124.pdf":
+            return achado
+        raise FileNotFoundError(str(p))
+    monkeypatch.setattr(armazenamento, "obter", obter)
+    assert O.localizar_pdf(None, "p", "d", "", {"rel": "integra_030001_087722_2024/124.pdf"}, no="itcampo") == achado
+    assert pedidos[0].endswith("data/sei_cache/integra_030001_087722_2024/124.pdf")      # o caminho de sempre primeiro

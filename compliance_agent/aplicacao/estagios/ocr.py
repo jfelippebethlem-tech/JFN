@@ -654,6 +654,10 @@ def ocr_documento(pdf: Path, e4: dict, principal: Executor, segundo: Executor | 
 
 
 # ── onde está o PDF ────────────────────────────────────────────────────────────────────────────────────────────
+HD1_ANTIGO = Path("/mnt/d/JFN-Frio")      # HD1 (aposentado 6/12/2026): ainda é o caminho nas chaves da porta
+SUBS_HD = ("sei/integras_cache", "sei/pdfs_escaneados", "sei_pdfs")
+
+
 def raizes_legado() -> list[Path]:
     """Onde o PDF da fila legada pode estar, na ordem: o cache da VM-1, o morno da VM-2, o disco e os HDs do it-campo.
     4/12/2026: 2.769 PDFs da fila legada foram ao frio da VM-2 (2/12) sem índice e o job é só do it-campo — cópia
@@ -744,13 +748,18 @@ def localizar_pdf(con, processo: str, doc_id: str, sha: str, payload: dict, no: 
     if outra:
         raise ErroPermanente(f"{rel}: sha256 diferente do declarado na migração (nenhuma cópia com o sha certo)")
     from compliance_agent import armazenamento
-    try:
-        return armazenamento.obter(A.RAIZ / "data" / "sei_cache" / rel)
-    except FileNotFoundError as e:
-        if no and no != "itcampo":           # 2/12/2026: o legado mora no HD do it-campo — fora dele é espera, não falha
-            from compliance_agent.fluxo.fila import Adiado
-            raise Adiado(f"{rel}: PDF só no HD do it-campo — espera o it-campo voltar") from e
-        raise RuntimeError(f"{rel}: PDF não está em nenhuma raiz nem na porta única (HD desligado?)") from e
+    # 6/12/2026: o E7 arquivou PDFs da fila legada com a chave do lugar onde ESTAVAM — as pastas do HD (o atual e a
+    # montagem antiga do HD1 em /mnt/d) —; pedir só por `data/sei_cache/<rel>` deixava 801 jobs «nem na porta»
+    ultimo: FileNotFoundError | None = None
+    for base in [A.RAIZ / "data" / "sei_cache"] + [r / sub for r in (HD_EXTERNO, HD1_ANTIGO) for sub in SUBS_HD]:
+        try:
+            return armazenamento.obter(base / rel)
+        except FileNotFoundError as e:
+            ultimo = e
+    if no and no != "itcampo":               # 2/12/2026: o legado mora no HD do it-campo — fora dele é espera, não falha
+        from compliance_agent.fluxo.fila import Adiado
+        raise Adiado(f"{rel}: PDF só no HD do it-campo — espera o it-campo voltar") from ultimo
+    raise RuntimeError(f"{rel}: PDF não está em nenhuma raiz nem na porta única (HD desligado?)") from ultimo
 
 
 def e4_do(con, processo: str, doc_id: str, sha: str, pdf: Path, raiz: Path | None) -> dict:
