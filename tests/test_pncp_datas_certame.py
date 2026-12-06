@@ -50,3 +50,23 @@ def test_pendentes_retenta_erro_e_pula_feito():
     con.execute("INSERT INTO pncp_certame_datas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 P.linha("42498600000171-1-000002/2024", 503, None))
     assert P.pendentes(con) == ["42498600000171-1-000002/2024", "42498600000171-1-000003/2024"]
+
+
+def test_gravar_espera_trava_do_banco_e_nao_derruba_a_coleta():
+    class _Con:
+        def __init__(self, falhas):
+            self.falhas, self.gravou = falhas, []
+
+        def execute(self, sql, ln):
+            if self.falhas:
+                self.falhas -= 1
+                raise sqlite3.OperationalError("database is locked")
+            self.gravou.append(ln)
+
+        def commit(self):
+            pass
+
+    con, esperas = _Con(2), []
+    assert P.gravar(con, ("x",), espera=esperas.append) is True
+    assert con.gravou == [("x",)] and len(esperas) == 2
+    assert P.gravar(_Con(99), ("y",), tentativas=3, espera=esperas.append) is False   # trava persistente: pula, não cai

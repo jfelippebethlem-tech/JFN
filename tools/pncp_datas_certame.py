@@ -77,6 +77,21 @@ def buscar(certame: str, sessao=requests) -> tuple[int, dict | None]:
     return r.status_code, None
 
 
+def gravar(con, ln: tuple, tentativas: int = 6, espera=time.sleep) -> bool:
+    """Grava uma linha; trava do compliance.db (outro escritor > 60 s) espera e tenta de novo. Trava persistente
+    devolve False e a compra fica para a próxima rodada — antes derrubava a coleta inteira (5/12 18h, 1.811 pendentes)."""
+    for _ in range(tentativas):
+        try:
+            con.execute("INSERT OR REPLACE INTO pncp_certame_datas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", ln)
+            con.commit()
+            return True
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e):
+                raise
+            espera(30)
+    return False
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--limite", type=int, default=0)
@@ -95,16 +110,17 @@ def main(argv=None) -> int:
     for c in fila:
         http, d = buscar(c)
         ln = linha(c, http, d)
-        con.execute("INSERT OR REPLACE INTO pncp_certame_datas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", ln)
-        con.commit()        # 5/12: commit a cada 50 segurava a trava de escrita do compliance.db ~50 s — doerj,
-        cont[ln[1]] += 1    # tcerj_aberto e sei_busca_credor caíram em «database is locked»
+        if not gravar(con, ln):     # commit por linha (5/12: commit a cada 50 segurava a trava ~50 s)
+            cont["trava"] = cont.get("trava", 0) + 1
+            continue
+        cont[ln[1]] += 1
         erros_seguidos = erros_seguidos + 1 if ln[1] == "erro" else 0
         if erros_seguidos >= 20:                # fonte fora do ar: para e deixa o resto para a próxima rodada
             cont["parou"] = f"20 erros seguidos (último HTTP {http}) — PNCP INDISPONÍVEL, retomar depois"
             break
         time.sleep(INTERVALO_S)
     con.commit()
-    print(json.dumps({"pedidos": sum(v for k, v in cont.items() if k != "parou"), **cont}, ensure_ascii=False))
+    print(json.dumps({"pedidos": sum(v for k, v in cont.items() if k not in ("parou", "trava")), **cont}, ensure_ascii=False))
     return 0
 
 
