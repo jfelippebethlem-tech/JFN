@@ -70,3 +70,8 @@ def test_gravar_espera_trava_do_banco_e_nao_derruba_a_coleta():
     assert P.gravar(con, ("x",), espera=esperas.append) is True
     assert con.gravou == [("x",)] and len(esperas) == 2
     assert P.gravar(_Con(99), ("y",), tentativas=3, espera=esperas.append) is False   # trava persistente: pula, não cai
+
+
+def test_410_publicacao_excluida_e_ausente_nao_erro():
+    """06/12/2026: os 51 certames que sobravam respondiam 410 (excluídos no PNCP) e travavam a rodada em «indisponível»."""
+    assert P.linha("x", 410, None)[1] == "ausente"

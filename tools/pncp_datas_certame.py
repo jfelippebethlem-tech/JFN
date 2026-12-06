@@ -6,7 +6,7 @@ busca na API de CONSULTA do PNCP (`/orgaos/{cnpj}/compras/{ano}/{seq}`) as datas
 no PNCP, abertura e encerramento do recebimento de propostas, processo, modalidade, situação e unidade.
 
 Grava em `pncp_certame_datas` (compliance.db). Retomável: compra já gravada com estado 'ok' não é pedida de novo;
-'erro' é retentada na próxima rodada. 204/404 do PNCP = 'ausente' (fato da fonte, não falha). 5xx/rede = 'erro'
+'erro' é retentada na próxima rodada. 204/404/410 do PNCP = 'ausente' (410 = publicação excluída no PNCP, medido 06/12/2026 nos 51 que sobraram) (fato da fonte, não falha). 5xx/rede = 'erro'
 (INDISPONÍVEL ≠ «sem data»). Ritmo: 1 requisição por segundo (API pública, sem login).
 
     python -m tools.pncp_datas_certame [--limite N] [--ensaio]
@@ -45,7 +45,7 @@ def partes(certame: str) -> tuple[str, int, int] | None:
 def linha(certame: str, http: int, d: dict | None) -> tuple:
     agora = datetime.now().isoformat(timespec="seconds")
     if not d:
-        return (certame, "ausente" if http in (204, 404) else "erro", http) + (None,) * 13 + (agora,)
+        return (certame, "ausente" if http in (204, 404, 410) else "erro", http) + (None,) * 13 + (agora,)
     uni = d.get("unidadeOrgao") or {}
     amp = d.get("amparoLegal") or {}
     return (certame, "ok", http, d.get("processo"), d.get("modalidadeId"), d.get("modalidadeNome"),
