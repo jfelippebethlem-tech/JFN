@@ -46,6 +46,32 @@ def montar(eng):
     return ler
 
 
+LADO_MAX = 4000            # o PP-OCR já reduz a este lado maior (max_side_limit) — reduzir antes não muda a leitura
+PIXELS_MAX = 2_000_000_000  # trava de verdade contra arquivo absurdo; o limite padrão do Pillow (179 Mpx) barrava scan A0
+
+
+def abrir(dados: bytes, lado_max: int = LADO_MAX):
+    """(ndarray RGB com lado maior ≤ `lado_max`, fator original/reduzida, (largura, altura) originais). 5/12/2026:
+    página de 228.922.500 px dava DecompressionBombError (500) — e, aberta inteira, ~690 MB de RGB por pedido."""
+    import io
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = PIXELS_MAX
+    im = Image.open(io.BytesIO(dados))
+    larg, alt = im.size
+    fator = max(larg, alt) / lado_max if max(larg, alt) > lado_max else 1.0
+    if fator > 1:
+        im.draft("RGB", (int(larg / fator), int(alt / fator)))      # JPEG decodifica já reduzido
+        im.thumbnail((lado_max, lado_max))
+    return np.asarray(im.convert("RGB")), fator, (larg, alt)
+
+
+def reescalar(linhas: list[dict], fator: float) -> list[dict]:
+    """Caixas de volta à escala da imagem ENVIADA (o cliente não percebe a redução)."""
+    if fator == 1.0:
+        return linhas
+    return [{**ln, "bbox": [round(v * fator, 1) for v in ln["bbox"]]} for ln in linhas]
+
+
 def _falha(h, e: Exception, sair=os._exit) -> None:
     """500 com o motivo no corpo e no log. 5/12/2026: CUDA sem memória ENVENENA o processo — depois do 1º OOM até imagem
     de 200×100 falhava (12 jobs na quarentena) enquanto um processo novo alocava 5 GB na mesma placa; só religar cura.
@@ -60,8 +86,6 @@ def _falha(h, e: Exception, sair=os._exit) -> None:
 
 def main() -> None:
     from paddleocr import PaddleOCR
-    from PIL import Image
-    import io
     eng = PaddleOCR(text_detection_model_name="PP-OCRv6_medium_det", text_recognition_model_name="PP-OCRv6_medium_rec",
                     use_doc_orientation_classify=False, use_doc_unwarping=False, use_textline_orientation=False,
                     device="gpu:0")
@@ -82,10 +106,11 @@ def main() -> None:
                 return self._json(404, {})
             n = int(self.headers.get("Content-Length") or 0)
             try:
-                img = np.asarray(Image.open(io.BytesIO(self.rfile.read(n))).convert("RGB"))
+                img, fator, (larg, alt) = abrir(self.rfile.read(n))
                 with _trava:
                     out = ler(img)
-                self._json(200, {**out, "largura": int(img.shape[1]), "altura": int(img.shape[0]), "motor": nome})
+                out["linhas"] = reescalar(out["linhas"], fator)
+                self._json(200, {**out, "largura": int(larg), "altura": int(alt), "motor": nome})
             except (OSError, ValueError, RuntimeError) as e:          # imagem ilegível / falha do motor: o cliente vê
                 _falha(self, e)
 
