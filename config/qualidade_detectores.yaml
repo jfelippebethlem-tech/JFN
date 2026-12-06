@@ -5961,6 +5961,37 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  fornecedor_segue_servidor:
+    modulo: compliance_agent/fornecedor_segue_servidor.py
+    simbolo: fornecedor_segue_servidor
+    afirma: Sinal de servidor designado gestor/fiscal de contratos do mesmo fornecedor de nicho em órgãos diferentes (ideia 1, fornecedor que acompanha o servidor)
+    fonte:
+    - doerj_agentes_contrato
+    - contratos_siga
+    grava: sob demanda
+    consome:
+    - python -m compliance_agent.fornecedor_segue_servidor
+    manchete: false
+    controle_positivo: tests/test_fornecedor_segue_servidor.py::test_controle_positivo_servidor_gere_o_mesmo_fornecedor_em_duas_ugs
+    controle_negativo: tests/test_fornecedor_segue_servidor.py::test_controle_negativo_fornecedor_presente_em_todo_o_estado
+    hipoteses_inocentes:
+    - hipotese: fornecedor presente em todo o Estado (Correios, concessionária)
+      excluida_por: compliance_agent/fornecedor_segue_servidor.py:fornecedor_segue_servidor
+    - hipotese: mesmo processo lançado em duas UGs (sucessão de órgão, órgão × fundo)
+      excluida_por: compliance_agent/fornecedor_segue_servidor.py:fornecedor_segue_servidor
+    - hipotese: UGs da mesma casa (central × hospital × fundo)
+      excluida_por: compliance_agent/fornecedor_segue_servidor.py:_orgao
+    - hipotese: a casa do servidor autua para outras UGs (compra corporativa)
+      excluida_por: compliance_agent/fornecedor_segue_servidor.py:fornecedor_segue_servidor
+    - hipotese: homônimo
+      excluida_por: compliance_agent/fornecedor_segue_servidor.py:_pessoa
+    dominio: contratos do SIGA cujo processo SEI tem designação de gestor/fiscal no DOERJ (2026; retroativo 2021–2025 em coleta)
+    fp_medida: null
+    estado: ativo
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   amontoado_teto_ug:
     modulo: compliance_agent/amontoado_teto_ug.py
     simbolo: amontoado_por_ug
