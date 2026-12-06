@@ -56,3 +56,36 @@ def test_valor_tabelado_pago_a_muitos_credores_nao_sinaliza(tmp_path):
     """Prêmio/auxílio de valor fixo: o MESMO valor exato para 20 credores (medido: R$ 60.000,00 × 109 na UG 156100)."""
     linhas = [("156100", 2026, _cnpj(i), 60000.00 / limite_dispensa(2026, "compras")) for i in range(20)]
     assert M.amontoado_por_ug(_base(tmp_path, linhas))["n"] == 0
+
+
+def _base_mes(tmp_path, linhas, exercicio_txt=None):
+    """linhas: (credor, fração do teto, mês)."""
+    db = tmp_path / "m.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE ob_orcamentaria_siafe(numero_ob, ug_emitente, data_emissao, status, tipo_ob, credor, "
+                "valor REAL, exercicio, status_envio, tipo_regularizacao)")
+    for i, (credor, frac, mes) in enumerate(linhas):
+        con.execute("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (f"OB{i}", "210700", f"20/{mes:02d}/2022", "Contabilizado", "", credor,
+                     round(17600.00 * frac, 2), exercicio_txt or 2022, "", ""))
+    con.commit()
+    return db
+
+
+def test_parcela_mensal_de_varios_credores_sai_e_lote_no_mesmo_mes_fica(tmp_path):
+    """Triagem de 05/12: Oracle 12×, CS Brasil 7×, Simpress — parcela MENSAL de contrato contínuo dominava a faixa.
+    Credor pago na faixa em ≥ 3 meses distintos sai; lote no MESMO mês (Bio Service, 7 × R$ 16.300 em 20/12) fica."""
+    mensais = [(_cnpj(c), 0.95, m) for c in range(3) for m in range(1, 5)]                  # 3 credores × 4 meses
+    avulsos = [(_cnpj(10 + i), 0.92 + i * 0.01, 6) for i in range(3)]
+    baixa = [(_cnpj(40), 0.85, 2)]
+    assert M.amontoado_por_ug(_base_mes(tmp_path, mensais + avulsos + baixa))["n"] == 0     # sobram 3 < 10
+    lote = [(_cnpj(20), 16300 / 17600, 12) for _ in range(7)]
+    r = M.amontoado_por_ug(_base_mes(tmp_path / "x" if (tmp_path / "x").mkdir() is None else tmp_path,
+                                     mensais + avulsos + lote + baixa))
+    assert r["n"] == 1 and r["grupos"][0]["n_faixa_90_100"] == 10
+
+
+def test_exercicio_gravado_como_texto_decimal_nao_some(tmp_path):
+    linhas = [(_cnpj(i), 0.91 + i * 0.007, 1 + i % 2) for i in range(12)] + [(_cnpj(50), 0.85, 1)]
+    r = M.amontoado_por_ug(_base_mes(tmp_path, linhas, exercicio_txt="2022.0"))
+    assert r["n"] == 1 and r["grupos"][0]["teto"] == 17600.00

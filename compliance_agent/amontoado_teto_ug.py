@@ -26,6 +26,10 @@ SINAL, nunca achado: OB é pagamento, não contratação. Hipóteses inocentes t
     distintos na UG/exercício sai da contagem. Medido em 05/12/2026: a 1ª rodada pôs no topo a UG 156100/2026 com
     109 de 111 pagamentos de R$ 60.000,00 exatos (106 credores) e a 150100/2025 com 153 de 167 — programa de valor
     fixo, não fatiamento.
+  · PARCELA MENSAL de contrato contínuo → credor pago na faixa de cima em ≥ `min_meses_parcela` meses distintos sai
+    da UG/exercício. Triagem de 05/12/2026 nos 5 primeiros grupos: Oracle 12 × R$ 16.533,59 (116100/2021), CS Brasil
+    Frotas 2 parcelas/mês (530100/2022), Simpress (locação de impressoras) dominavam a faixa. Lote no MESMO mês
+    (Bio Service: 7 × R$ 16.300,00 em 20/12/2022) continua contando — é o padrão que interessa.
 O teto usado é o de COMPRAS (o menor): pagamento de obra entre 90% e 100% do teto de compras não está perto do teto
 de obras — por isso o sinal pede vários credores e não lê objeto. Quem confirma é a leitura das contratações.
 """
@@ -48,12 +52,13 @@ def _faixas_sql(con: sqlite3.Connection, anos: list[int]) -> str:
     partes = []
     for a in anos:
         t = limite_dispensa(a, "compras")
-        partes.append(f"WHEN exercicio = {int(a)} THEN {t!r}")
+        partes.append(f"WHEN CAST(exercicio AS INTEGER) = {int(a)} THEN {t!r}")   # '2023.0'/' 2023' também casam
     return "CASE " + " ".join(partes) + " END"
 
 
 def amontoado_por_ug(db_path: str | Path | None = None, *, min_na_faixa: int = 10, min_credores: int = 3,
-                     razao_min: float = 2.0, limite: int = 200, min_tabelado: int = 5) -> dict:
+                     razao_min: float = 2.0, limite: int = 200, min_tabelado: int = 5,
+                     min_meses_parcela: int = 3) -> dict:
     con = sqlite3.connect(f"file:{db_path or DB}?mode=ro", uri=True, timeout=60)
     try:
         anos = [r[0] for r in con.execute(      # ob-qualquer-status: só lista os exercícios presentes (metadado)
@@ -67,11 +72,15 @@ def amontoado_por_ug(db_path: str | Path | None = None, *, min_na_faixa: int = 1
         nao_rp = f"AND COALESCE(tipo_ob,'') NOT IN ({rp})" if "tipo_ob" in cols else ""
         q = f"""
         WITH b AS (
-          SELECT ug_emitente ug, CAST(exercicio AS INTEGER) exercicio, credor, valor, {teto} teto
+          SELECT ug_emitente ug, CAST(exercicio AS INTEGER) exercicio, credor, valor, {teto} teto,
+                 substr(data_emissao, 4, 7) mes
           FROM ob_orcamentaria_siafe
           WHERE {_ob_paga(con)} AND length(credor) = 14 AND valor > 0 {nao_rp}),
         tab AS (SELECT ug, exercicio, valor FROM b GROUP BY ug, exercicio, valor
-                HAVING COUNT(DISTINCT credor) >= {int(min_tabelado)})
+                HAVING COUNT(DISTINCT credor) >= {int(min_tabelado)}),
+        mensal AS (SELECT ug, exercicio, credor FROM b
+                   WHERE valor >= {FAIXA_ALTA[0]}*teto AND valor < teto
+                   GROUP BY ug, exercicio, credor HAVING COUNT(DISTINCT mes) >= {int(min_meses_parcela)})
         SELECT ug, exercicio, MAX(teto) teto,
                SUM(valor >= {FAIXA_BAIXA[0]}*teto AND valor < {FAIXA_BAIXA[1]}*teto) n_baixa,
                SUM(valor >= {FAIXA_ALTA[0]}*teto AND valor < {FAIXA_ALTA[1]}*teto) n_alta,
@@ -81,6 +90,7 @@ def amontoado_por_ug(db_path: str | Path | None = None, *, min_na_faixa: int = 1
                SUM(CASE WHEN valor >= {FAIXA_ALTA[0]}*teto AND valor < teto THEN valor ELSE 0 END) soma_alta
         FROM b WHERE teto IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM tab WHERE tab.ug = b.ug AND tab.exercicio = b.exercicio AND tab.valor = b.valor)
+          AND NOT EXISTS (SELECT 1 FROM mensal x WHERE x.ug = b.ug AND x.exercicio = b.exercicio AND x.credor = b.credor)
         GROUP BY ug, exercicio
         HAVING n_alta >= ? AND credores_alta >= ?"""
         grupos = []
@@ -99,7 +109,8 @@ def amontoado_por_ug(db_path: str | Path | None = None, *, min_na_faixa: int = 1
                 "criterio": (f"faixa [{FAIXA_ALTA[0]:.0%}, {FAIXA_ALTA[1]:.0%}) do teto de compras do exercício com "
                              f"≥ {min_na_faixa} pagamentos, ≥ {min_credores} credores e ≥ {razao_min}× a faixa "
                              f"[{FAIXA_BAIXA[0]:.0%}, {FAIXA_BAIXA[1]:.0%}) em pagamentos E em credores; valor exato pago a "
-                             f"≥ {min_tabelado} credores (tabelado) fora"),
+                             f"≥ {min_tabelado} credores (tabelado) fora; credor pago na faixa em ≥ {min_meses_parcela} "
+                             f"meses distintos (parcela de contrato contínuo) fora"),
                 "ressalva": ("Indício ≠ acusação. O fracionamento se prova no processo de contratação (mesmo objeto, "
                              "mesmo exercício). Teto de COMPRAS; 2021–2023 pela Lei 8.666 — se o edital adotou a "
                              "14.133, o teto do ano é outro e a UG sai da lista.")}
