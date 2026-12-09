@@ -95,3 +95,21 @@ def test_pagina_que_falha_e_volta_nao_derruba_a_competencia(tmp_path, monkeypatc
     monkeypatch.setattr(H.F, "_get", instavel)
     r = H.competencia(tmp_path, "2020-01")
     assert "erro" not in r and r["linhas"] == 6 and (tmp_path / "ok_2020-01").exists()
+
+
+def test_pagina_que_falha_e_retomada_no_fim_e_o_mes_fecha(tmp_path, monkeypatch):
+    """9/12/2026: 0/83 competências em 13 dias — cada mês tem ~11 mil páginas e 1–2 falhavam; a falha cortava o RESTO
+    da partição (≈6 mil linhas a menos) e o mês inteiro era refeito do zero (~3 h). Agora a página que falhou é
+    retomada dali ao fim da passada; só o que segue falhando reprova o mês."""
+    _api(monkeypatch, 6)
+    get_ok = H.F._get
+    falhas = {"n": 0}
+
+    def get(c, params):
+        if params.get("codCargo") == 2 and falhas["n"] < H.RODADAS_PAGINA:   # a passada principal esgota as rodadas
+            falhas["n"] += 1
+            return None
+        return get_ok(c, params)
+    monkeypatch.setattr(H.F, "_get", get)
+    r = H.competencia(tmp_path, "2020-01")
+    assert "erro" not in r and r["linhas"] == 6 and r["retomadas"] == 1 and (tmp_path / "ok_2020-01").exists()

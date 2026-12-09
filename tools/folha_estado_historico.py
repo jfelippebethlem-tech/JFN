@@ -61,6 +61,33 @@ def pensoes(c: httpx.Client) -> list[int]:
     return sorted(int(v["codigo"]) for v in vs if "PENS" in str(v.get("descricao") or "").upper())
 
 
+def _paginar(c, out, tot: dict, ano: int, mes: int, campo: str, cargo, so_sem_cargo: bool, pag: int) -> int | None:
+    """Lê a partição a partir de `pag` até o fim. None = completa; senão a página onde a API não respondeu."""
+    while True:
+        j = pagina(c, {"page": pag, "size": F._SIZE, "ano": ano, "mes": mes, campo: cargo})
+        if j is None:
+            return pag
+        for r in j.get("remuneracoes") or []:
+            if not r.get("nomeServidor") or (so_sem_cargo and r.get("funcaoCargo")):
+                continue
+            tot["sem_cargo"] += so_sem_cargo
+            out.write(json.dumps({"nome": r["nomeServidor"], "cpf": F._cpf_middle6(r.get("cpf") or ""),
+                                  "orgao": r.get("orgao") or "", "cargo": r.get("funcaoCargo") or "",
+                                  "vinculo": (r.get("vinculo") or "")[:50],
+                                  "bruta": float(r.get("totalVantagens") or 0),
+                                  "liquido": float(r.get("valorLiquido") or 0),
+                                  "matricula": (r.get("matriculaServidor") or "").strip()}, ensure_ascii=False) + "\n")
+            tot["linhas"] += 1
+        tot["paginas"] += 1
+        pag += 1
+        if pag >= (j.get("totalPages") or 0):
+            return None
+        if pag >= F._PAGINA_MAX:
+            tot["teto"] += 1
+            return None
+        time.sleep(PAUSA)
+
+
 def competencia(d: Path, comp: str) -> dict:
     marca = d / f"ok_{comp}"
     if marca.exists():
@@ -80,32 +107,20 @@ def competencia(d: Path, comp: str) -> dict:
         # cargo; PENSÃO 91.243 + PENSÃO ESPECIAL 6.554). Na 2 só entra linha SEM cargo (a com cargo já veio na 1).
         particoes = [("codCargo", cg, False) for cg in cargos] + [("codTipoVinculo", v, True) for v in pensoes(c)]
         tot["sem_cargo"] = 0
+        tot["retomadas"] = 0
+        # 9/12/2026: 0/83 em 13 dias — a página que falhava cortava o RESTO da partição e reprovava o mês (~11 mil
+        # páginas, refeito do zero). Agora a falha guarda onde parou e é retomada dali ao fim da passada.
+        falhas = []
         for campo, cargo, so_sem_cargo in particoes:
-            pag = 0
-            while True:
-                j = pagina(c, {"page": pag, "size": F._SIZE, "ano": ano, "mes": mes, campo: cargo})
-                if j is None:
-                    tot["erros"] += 1
-                    break
-                for r in j.get("remuneracoes") or []:
-                    if not r.get("nomeServidor") or (so_sem_cargo and r.get("funcaoCargo")):
-                        continue
-                    tot["sem_cargo"] += so_sem_cargo
-                    out.write(json.dumps({"nome": r["nomeServidor"], "cpf": F._cpf_middle6(r.get("cpf") or ""),
-                                          "orgao": r.get("orgao") or "", "cargo": r.get("funcaoCargo") or "",
-                                          "vinculo": (r.get("vinculo") or "")[:50],
-                                          "bruta": float(r.get("totalVantagens") or 0),
-                                          "liquido": float(r.get("valorLiquido") or 0),
-                                          "matricula": (r.get("matriculaServidor") or "").strip()}, ensure_ascii=False) + "\n")
-                    tot["linhas"] += 1
-                tot["paginas"] += 1
-                pag += 1
-                if pag >= (j.get("totalPages") or 0):
-                    break
-                if pag >= F._PAGINA_MAX:
-                    tot["teto"] += 1
-                    break
-                time.sleep(PAUSA)
+            parou = _paginar(c, out, tot, ano, mes, campo, cargo, so_sem_cargo, 0)
+            if parou is not None:
+                falhas.append((campo, cargo, so_sem_cargo, parou))
+        if falhas:
+            time.sleep(ESPERA_PAGINA_S * 4)
+        for campo, cargo, so_sem_cargo, pag in falhas:
+            tot["retomadas"] += 1
+            if _paginar(c, out, tot, ano, mes, campo, cargo, so_sem_cargo, pag) is not None:
+                tot["erros"] += 1
     tot["total_api"] = api
     tot["diferenca_api"] = api - tot["linhas"]
     if tot["erros"] or tot["teto"]:
