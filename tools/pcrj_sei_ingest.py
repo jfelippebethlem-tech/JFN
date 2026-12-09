@@ -219,7 +219,8 @@ def resolver_assinantes(db_path=None) -> dict:
     """Matrícula do assinante no SEI (8 dígitos com zeros à esquerda) = matrícula da folha municipal
     (pcrj_folha_pref) como inteiro: 3.207 de 3.828 casaram (84%, 15/09/2026). Materializa
     pcrj_sei_assinante (matricula, nome, orgao, sigla_ua, competencia) — quem assina cada documento.
-    UMA varredura da folha (12,6 mi linhas) para uma tabela temporária; nunca um SELECT por matrícula."""
+    Só as matrículas novas, cada uma pelo índice da chave da folha (9/12/2026 — a varredura de 12,6 mi linhas
+    estourava o teto do job)."""
     pcrj_db.inicializar(db_path)
     con = pcrj_db.conectar(db_path)
     try:
@@ -230,25 +231,30 @@ def resolver_assinantes(db_path=None) -> dict:
             CREATE TEMP TABLE _mats AS SELECT DISTINCT matricula, CAST(matricula AS INTEGER) AS m
                 FROM pcrj_sei_assinatura WHERE matricula GLOB '[0-9]*';
             CREATE INDEX ix__mats_m ON _mats(m);""")
-        # incremental: sem matrícula nova, não varre a folha (o scan agrupado custa ~14 min)
-        novas = con.execute("SELECT count(*) FROM _mats WHERE matricula NOT IN (SELECT matricula FROM pcrj_sei_assinante)").fetchone()[0]
-        if not novas:
-            tot = con.execute("SELECT count(*) FROM pcrj_sei_assinante").fetchone()[0]
-            return {"assinantes": 0, "total": tot, "matriculas": con.execute("SELECT count(*) FROM _mats").fetchone()[0], "motivo": "nada novo"}
-        # 1 scan agrupado da folha (12,6 mi linhas → ~310 mil matrículas, última competência), depois o join
-        con.execute("""CREATE TEMP TABLE _f AS
-            SELECT matricula, max(competencia) AS competencia, max(nome) AS nome, max(orgao) AS orgao, max(sigla_ua) AS sigla_ua
-            FROM pcrj_folha_pref WHERE matricula GLOB '[0-9]*' GROUP BY matricula""")
-        con.execute("CREATE INDEX ix__f_m ON _f(CAST(matricula AS INTEGER))")
-        cur = con.execute("""INSERT OR REPLACE INTO pcrj_sei_assinante (matricula, matricula_int, nome, orgao, sigla_ua, competencia)
-            SELECT x.matricula, x.m, f.nome, f.orgao, f.sigla_ua, f.competencia FROM _mats x
-            JOIN _f f ON CAST(f.matricula AS INTEGER) = x.m""")
+        # 9/12/2026: a varredura agrupada da folha (12,6 mi linhas) passou de 2 h e estourou o teto de 7.500 s em 6, 7 e
+        # 8/12 — e rodava TODO dia, porque a matrícula que nunca casa (16 %) segue «nova» para sempre. Agora cada nova
+        # é buscada pelo índice da chave primária (matricula, …): a folha grava a matrícula com zeros à esquerda em
+        # larguras de 3 a 7 dígitos, o SEI com 8 — tenta cada largura. Mesmo resultado do JOIN por CAST(... INTEGER)
+        # (a única matrícula não numérica da folha é '0.-', que vale 0).
+        novas = con.execute("SELECT matricula, m FROM _mats WHERE matricula NOT IN "
+                            "(SELECT matricula FROM pcrj_sei_assinante)").fetchall()
+        linhas = []
+        for mat, m in novas:
+            if not m:
+                continue
+            cands = sorted({str(m).zfill(w) for w in range(len(str(m)), 9)})
+            f = con.execute("SELECT max(competencia), max(nome), max(orgao), max(sigla_ua) FROM pcrj_folha_pref "
+                            f"WHERE matricula IN ({','.join('?' * len(cands))})", cands).fetchone()
+            if f[0]:
+                linhas.append((mat, m, f[1], f[2], f[3], f[0]))
+        con.executemany("INSERT OR REPLACE INTO pcrj_sei_assinante (matricula, matricula_int, nome, orgao, sigla_ua, "
+                        "competencia) VALUES (?,?,?,?,?,?)", linhas)
         con.commit()
         tot = con.execute("SELECT count(*) FROM pcrj_sei_assinante").fetchone()[0]
         n_mats = con.execute("SELECT count(*) FROM _mats").fetchone()[0]
     finally:
         con.close()
-    return {"assinantes": cur.rowcount, "total": tot, "matriculas": n_mats}
+    return {"assinantes": len(linhas), "total": tot, "matriculas": n_mats}
 
 
 def main() -> None:
