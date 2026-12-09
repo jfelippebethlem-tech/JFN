@@ -59,6 +59,22 @@ def test_nao_volta_ao_nivel_que_falhou(con):
     assert r["novo"] == 2 and "falhou" in r["motivo"]
 
 
+
+@precisa_pg
+def test_motivo_diz_a_memoria_de_corte_mesmo_acima_dela(con):
+    """9/12/2026: corte 2→1 às 03:53; o teto voltou a 2 e ficou nele — o log dizia «já no teto do yaml (2)», que é
+    falso (o yaml diz 6): quem segura é a memória do corte do nível 2."""
+    con.execute("INSERT INTO metricas(no, nome, valor, rotulos) VALUES (NULL, 'teto_adaptativo', 1, %s)",
+                (json.dumps({"etiqueta": "sei_rj_ip", "corte_de": 2}),))
+    con.execute("INSERT INTO metricas(no, nome, valor, rotulos) VALUES (NULL, 'teto_adaptativo', 2, %s)",
+                (json.dumps({"etiqueta": "sei_rj_ip"}),))
+    for i in range(30):
+        con.execute("INSERT INTO jobs(tipo, chave, estado, payload, concluido_em) VALUES ('arvore', %s, 'feito', '{}', "
+                    "now())", (f"arvore:k{i}",))
+    r = T.rodar(con, maximo=6)
+    assert r["novo"] == 2 and "nível 2 falhou" in r["motivo"] and "yaml" not in r["motivo"]
+
+
 @precisa_pg
 def test_sem_medida_nao_renova_a_decisao_anterior(con):
     """4/12/2026: o corte 6→1 (falha de credencial contada como conexão) se renovava a cada 15 min por «amostra

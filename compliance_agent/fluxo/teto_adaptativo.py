@@ -108,7 +108,7 @@ def rodar(con, *, maximo: int, atual_padrao: int = 2, etiqueta: str = ETIQUETA) 
     falhou = nivel_que_falhou(con, etiqueta)
     limite = min(maximo, falhou - 1) if falhou else maximo
     novo, motivo = decidir(atual, m["n"], m["erros"], maximo=max(1, atual, limite))
-    if limite < maximo and novo == atual == limite and "já no teto" in motivo:
+    if limite < maximo and novo == atual >= limite and "já no teto" in motivo:   # acima do limite também (9/12)
         motivo = (f"falha de conexão {m['erros'] / max(1, m['n']):.1%} em {m['n']}; não sobe: o nível {falhou} "
                   f"falhou nas últimas {MEMORIA_CORTE_S // 3600} h")
     rot = {"etiqueta": etiqueta, "anterior": atual, "medida": m, "motivo": motivo}
