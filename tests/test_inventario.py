@@ -57,3 +57,21 @@ def test_nota_do_vault_resume_por_no_e_lista_bancos(pg, tmp_path):  # noqa: F811
     texto = INV.nota(con, tmp_path / "ONDE.md").read_text(encoding="utf-8")
     assert "| itcampo-hd | 1 |" in texto and "conferencia_opus.db" in texto
     assert "python -m tools.inventario buscar" in texto
+
+
+@precisa_pg
+def test_lote_a_lote_e_sumido_so_sob_a_raiz_varrida(pg, tmp_path, monkeypatch):  # noqa: F811
+    """9/12/2026: o varrer carregava o inventário inteiro do nó (1,95 mi de linhas na VM-1) e morria por OOM no teto
+    de 1 GB. Agora compara lote a lote; o «sumido» vem do visto_em anterior ao início, e só sob a raiz varrida."""
+    con, _ = pg
+    monkeypatch.setattr(INV, "LOTE", 1)
+    a, b = tmp_path / "a", tmp_path / "b"
+    _arq(a / "1.db", b"1")
+    _arq(a / "2.db", b"2")
+    _arq(b / "fora.db", b"3")
+    INV.varrer(con, "vm1", [a, b], log=lambda *_: None, hash_=lambda p: "0" * 64)
+    (a / "2.db").unlink()
+    (b / "fora.db").unlink()                         # sumiu, mas a raiz b não é varrida desta vez
+    r = INV.varrer(con, "vm1", [a], log=lambda *_: None, hash_=lambda p: "0" * 64)
+    assert (r["arquivos"], r["novos"], r["sumidos"]) == (1, 0, 1)
+    assert INV.buscar(con, "2.db")[0]["sumido_em"] and INV.buscar(con, "fora.db")[0]["sumido_em"] is None

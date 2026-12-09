@@ -48,25 +48,50 @@ def merece_hash(p: Path) -> bool:
 
 
 def varrer(con, no: str, raizes: list[Path], log=print, hash_=None) -> dict:
-    """Upsert de cada arquivo das raízes; sha só do que mudou (tamanho/data); o não visto ganha `sumido_em`."""
+    """Upsert de cada arquivo das raízes; sha só do que mudou (tamanho/data); o não visto ganha `sumido_em`.
+
+    Memória limitada (9/12/2026): carregava o inventário INTEIRO do nó num dicionário antes de olhar o disco — com os
+    1,95 milhão de linhas da VM-1 passou de 1 GB (o teto do recurso `disco`) e o job morreu por OOM em 6, 7, 8 e 9/12
+    antes de gravar a 1ª linha. Agora compara lote a lote (só os caminhos do lote vêm do banco) e «sumido» é o que,
+    sob as raízes, não foi visto nesta varredura (visto_em anterior ao início)."""
     if hash_ is None:
         from compliance_agent.aplicacao.estagios.binario_onde import sha256_arquivo as hash_
-    antes = {c: (b, m, s) for c, b, m, s in con.execute(
-        "SELECT caminho, bytes, mtime, sha256 FROM inventario_arquivo WHERE no = %s", (no,))}
+    inicio = con.execute("SELECT clock_timestamp()").fetchone()[0]
+    con.commit()
     r = {"arquivos": 0, "novos": 0, "mudados": 0, "hash": 0, "sumidos": 0, "erros": 0}
-    vistos: set[str] = set()
-    lote: list[tuple] = []
+    pend: list[tuple[Path, os.stat_result]] = []
     t0 = time.time()
 
     def gravar():
-        if lote:
-            with con.cursor() as cur:
-                cur.executemany(
-                    "INSERT INTO inventario_arquivo(no, caminho, bytes, mtime, sha256, visto_em, sumido_em) "
-                    "VALUES (%s,%s,%s,%s,%s,now(),NULL) ON CONFLICT (no, caminho) DO UPDATE SET bytes=excluded.bytes, "
-                    "mtime=excluded.mtime, sha256=excluded.sha256, visto_em=now(), sumido_em=NULL", lote)
-            con.commit()
-            lote.clear()
+        if not pend:
+            return
+        antes = {c: (b, m, s) for c, b, m, s in con.execute(
+            "SELECT caminho, bytes, mtime, sha256 FROM inventario_arquivo WHERE no = %s AND caminho = ANY(%s)",
+            (no, [str(p) for p, _ in pend]))}
+        lote = []
+        for p, st in pend:
+            cam = str(p)
+            mtime = dt.datetime.fromtimestamp(int(st.st_mtime), dt.timezone.utc)
+            ant = antes.get(cam)
+            mudou = ant is None or ant[0] != st.st_size or ant[1] != mtime
+            sha = None if ant is None else ant[2]
+            if mudou:
+                r["novos" if ant is None else "mudados"] += 1
+                sha = None
+                if merece_hash(p) and st.st_size <= TETO_HASH:
+                    try:
+                        sha = hash_(p)
+                        r["hash"] += 1
+                    except OSError:
+                        r["erros"] += 1
+            lote.append((no, cam, st.st_size, mtime, sha))
+        with con.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO inventario_arquivo(no, caminho, bytes, mtime, sha256, visto_em, sumido_em) "
+                "VALUES (%s,%s,%s,%s,%s,now(),NULL) ON CONFLICT (no, caminho) DO UPDATE SET bytes=excluded.bytes, "
+                "mtime=excluded.mtime, sha256=excluded.sha256, visto_em=now(), sumido_em=NULL", lote)
+        con.commit()
+        pend.clear()
 
     for raiz in raizes:
         for d, dirs, nomes in os.walk(raiz):
@@ -80,34 +105,18 @@ def varrer(con, no: str, raizes: list[Path], log=print, hash_=None) -> dict:
                     continue
                 if not p.is_file() or p.is_symlink():
                     continue
-                cam = str(p)
-                vistos.add(cam)
                 r["arquivos"] += 1
-                mtime = dt.datetime.fromtimestamp(int(st.st_mtime), dt.timezone.utc)
-                ant = antes.get(cam)
-                mudou = ant is None or ant[0] != st.st_size or ant[1] != mtime
-                sha = None if ant is None else ant[2]
-                if mudou:
-                    r["novos" if ant is None else "mudados"] += 1
-                    sha = None
-                    if merece_hash(p) and st.st_size <= TETO_HASH:
-                        try:
-                            sha = hash_(p)
-                            r["hash"] += 1
-                        except OSError:
-                            r["erros"] += 1
-                lote.append((no, cam, st.st_size, mtime, sha))
-                if len(lote) >= LOTE:
+                pend.append((p, st))
+                if len(pend) >= LOTE:
                     gravar()
                     log(f"  {no}: {r['arquivos']} arquivos ({time.time() - t0:.0f}s)")
     gravar()
-    prefixos = tuple(str(x).rstrip("/") + "/" for x in raizes)
-    sumiram = [c for c in antes if c not in vistos and c.startswith(prefixos)]
-    for i in range(0, len(sumiram), LOTE):
-        con.execute("UPDATE inventario_arquivo SET sumido_em = now() WHERE no = %s AND caminho = ANY(%s) "
-                    "AND sumido_em IS NULL", (no, sumiram[i:i + LOTE]))
+    for x in raizes:
+        pre = str(x).rstrip("/") + "/"
+        cur = con.execute("UPDATE inventario_arquivo SET sumido_em = now() WHERE no = %s AND sumido_em IS NULL "
+                          "AND visto_em < %s AND left(caminho, %s) = %s", (no, inicio, len(pre), pre))
+        r["sumidos"] += cur.rowcount
     con.commit()
-    r["sumidos"] = len(sumiram)
     return r
 
 
