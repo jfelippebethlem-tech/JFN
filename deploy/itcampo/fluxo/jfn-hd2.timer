@@ -1,0 +1,9 @@
+[Unit]
+Description=JFN: confere o HD2 a cada 5 min
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

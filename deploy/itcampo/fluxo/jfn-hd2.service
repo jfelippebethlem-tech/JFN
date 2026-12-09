@@ -1,0 +1,9 @@
+# Remonta o HD2 (F: → /mnt/f) se caiu com o WSL no ar (9/12/2026). Instalar como root no WSL do it-campo:
+#   cp jfn-hd2.service jfn-hd2.timer /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now jfn-hd2.timer
+[Unit]
+Description=JFN: confere e remonta o HD2 (/mnt/f)
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /home/iterj/JFN-worker/deploy/itcampo/fluxo/montar_d.sh
+SuccessExitStatus=3
