@@ -1455,6 +1455,17 @@ rotinas:
     nos: [vm1]
     efeito: {descricao: 'Ritmo da assinatura (medir): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}
+  sei_disjuntor_sonda:
+    estagio: E17
+    descricao: 'Sonda do disjuntor do SEI: com E2/E3 suspensos por credencial recusada, 1 login a cada 6 h; passou → religa (a recusa de 6/12 era flap e parou o SEI 2 dias)'
+    comando: ['{py}', -m, tools.sei_disjuntor_sonda]
+    timeout_s: 600
+    nos: [itcampo]
+    agenda:
+    - {cron: 41 */6 * * *}
+    origem: [claude-vm1-9-12-disjuntor-sei]
+    recursos: [navegador]
+    efeito: {descricao: 'linha de decisão da sonda (liberados, parada_geral, fora_do_disjuntor, religado ou login falhou)', log_contem: 'sei_disjuntor_sonda: '}
   verificacao_humana_manter:
     estagio: E17
     descricao: Manter sessões de verificação humana
