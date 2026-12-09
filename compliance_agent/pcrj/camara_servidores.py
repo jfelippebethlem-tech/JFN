@@ -67,6 +67,8 @@ def baixar_ano(ano: int, session: requests.Session, timeout: int = 60) -> list[d
         session.get(_API.format(ano=ano), verify=False, timeout=timeout)
         resp = session.get(_TMP, verify=False, timeout=timeout)
         resp.raise_for_status()
+    except requests.ConnectionError:
+        raise                       # host fora do ar: `coletar` desiste dos outros anos (9/12/2026)
     except requests.RequestException as exc:
         print(f"  [ano {ano}] ERRO de rede: {exc}")
         return []
@@ -102,9 +104,18 @@ def coletar(ano_min: int = ANO_MIN, ano_max: int | None = None,
     session = requests.Session()
     total = 0
     anos_com_dado = 0
+    erro = None
     try:
         for ano in range(ano_min, ano_max + 1):
-            linhas = baixar_ano(ano, session)
+            # 9/12/2026: com o host fora do ar (sem conexão nem do it-campo), cada ano esperava 2 × 60 s — 18 min nos
+            # 9 anos do orquestrador, que estourava o teto de 1.200 s antes do TJRJ e do Estado; e o resumo saía sem
+            # ok=False, como se a Câmara tivesse coletado. Sem conexão no 1º ano que falha: desiste e declara.
+            try:
+                linhas = baixar_ano(ano, session)
+            except requests.ConnectionError as exc:
+                erro = f"sem conexão com a fonte no ano {ano}: {type(exc).__name__}"
+                print(f"  [ano {ano}] {erro} — anos seguintes não tentados")
+                break
             if not linhas:
                 continue
             anos_com_dado += 1
@@ -133,7 +144,7 @@ def coletar(ano_min: int = ANO_MIN, ano_max: int | None = None,
     finally:
         con.close()
     return {"anos": anos_com_dado, "linhas": total, "pessoas_distintas": distintos,
-            "gabinetes": gab}
+            "gabinetes": gab, **({"ok": False, "erro": erro} if erro else {})}
 
 
 def bridge_para_folha(db_path=None) -> dict:

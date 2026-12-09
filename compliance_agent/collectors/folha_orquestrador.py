@@ -23,6 +23,11 @@ import httpx
 from compliance_agent.collectors.arquivos import abrir_banco, caminho_db, dir_dados
 
 _LOG = dir_dados() / "folha_orquestrador.log"
+# 9/12/2026: = timeout_s da rotina em config/fluxo.yaml. O Estado (último) recebe o que sobra, com folga — o coletor
+# novo usa de fato os 600 s e o run estourou o teto (com a Câmara fora do ar levando 18 min antes dele).
+_TETO_S = 1200
+_FOLGA_S = 120
+_inicio = time.monotonic()
 
 
 def _no_ar(url: str, timeout: int = 12) -> bool:
@@ -54,7 +59,10 @@ def _coletor_estado() -> dict:
     """Executivo do Estado (GESPERJ — API REST da SPA /remuneracao, descoberta 2026-07-17).
     Pelo CSV por partição (a paginação JSON da API é quebrada — 9/12/2026), 600 s por run, retomável."""
     from compliance_agent.collectors import folha_estado
-    return folha_estado.coletar(segundos=600)
+    resta = int(_TETO_S - _FOLGA_S - (time.monotonic() - _inicio))
+    if resta < 60:
+        return {"ok": False, "erro": f"sem tempo no run ({resta} s até o teto): fica para o próximo"}
+    return folha_estado.coletar(segundos=min(600, resta))
 
 
 def _coletor_camara() -> dict:
@@ -111,6 +119,8 @@ def _total_por_orgao() -> dict:
 
 
 def rodar() -> dict:
+    global _inicio
+    _inicio = time.monotonic()
     res = {}
     for orgao, health, run in _FONTES:
         if not _no_ar(health):
