@@ -46,3 +46,15 @@ def test_nunca_toca_fora_de_alcance_nem_conteudo_nem_decisao_do_dono():
 
 def test_registrado_como_remedio_do_e18():
     assert "quarentena" in remedios.REMEDIOS
+
+
+def test_r3_queda_de_conexao_do_navegador_e_do_tls():
+    """9/12/2026: rajada de logins após religar E2/E3 fez o SEI fechar as conexões do it-campo por ~10 min; as
+    capturas foram à quarentena com ERR_CONNECTION_CLOSED / UNEXPECTED_EOF e nenhuma regra as reabria."""
+    for e in ("navegação ao login falhou: Page.goto: net::ERR_CONNECTION_CLOSED at https://sei.rj.gov.br/sip/login.php",
+              "httpx.ConnectError: [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol",
+              "net::ERR_CONNECTION_RESET", "net::ERR_TIMED_OUT", "curl: (35) Send failure: Broken pipe"):
+        assert classificar("capturar", "capturar:080001/001849/2025", e, 0, False) == "R3_transitorio", e
+    # negativo: leitura que abriu a sessão e não achou a árvore é ambígua — fica para gente
+    assert classificar("capturar", "capturar:x", "login OK\nSEM ÁRVORE (processo não abriu) abrir_processo=falhou",
+                       0, False) is None

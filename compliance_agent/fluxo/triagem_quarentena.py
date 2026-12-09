@@ -31,7 +31,8 @@ ESPERA_S = 3600
 _RX_TRAVA = re.compile(r"trava \S+ ocupada \(a rotina já roda fora deste job\)")
 _RX_TRANSITORIO = re.compile(
     r"rc=(?:124|-15|-9)\b|tempo estourado|timed out after|Connection timed out|not responding|Connection reset"
-    r"|E_ILLEGAL_STATE_CHANGE|Internal Server Error|\b50[234]\b|chrome-error://")
+    r"|E_ILLEGAL_STATE_CHANGE|Internal Server Error|\b50[234]\b|chrome-error://"
+    r"|ERR_CONNECTION_(?:CLOSED|RESET|REFUSED)|ERR_TIMED_OUT|UNEXPECTED_EOF_WHILE_READING|Broken pipe")  # 9/12: rajada SEI
 _RX_NUNCA = re.compile(r"\[fora_de_alcance\]|não é a versão|sha256 diferente|não está no config/fluxo\.yaml"
                        r"|fonte de conferidos inexistente")
 
