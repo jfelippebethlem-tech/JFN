@@ -58,3 +58,11 @@ def test_r3_queda_de_conexao_do_navegador_e_do_tls():
     # negativo: leitura que abriu a sessão e não achou a árvore é ambígua — fica para gente
     assert classificar("capturar", "capturar:x", "login OK\nSEM ÁRVORE (processo não abriu) abrir_processo=falhou",
                        0, False) is None
+
+
+def test_r3_hd_desmontado_apos_reinicio():
+    """9/12/2026: o it-campo reiniciou, /mnt/f (HD2) ficou «No such device» e 643 confirmar_ocr foram à quarentena;
+    remontado o HD, o trabalho é o mesmo — volta à fila."""
+    e = "OSError: [Errno 19] No such device: '/mnt/f/JFN-Frio/sei_pdfs/integra_020001_000625_2026/017.pdf'"
+    assert classificar("confirmar_ocr", "confirmar_ocr:x", e, 0, False) == "R3_transitorio"
+    assert classificar("confirmar_ocr", "confirmar_ocr:x", e, 2, False) is None   # teto de reaberturas vale
