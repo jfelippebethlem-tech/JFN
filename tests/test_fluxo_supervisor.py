@@ -341,3 +341,22 @@ def test_sessao_de_lideranca_tem_keepalive_curto(con, esquema_tmp):
             assert int(sup._con_lider.execute(f"SHOW {k}").fetchone()[0].rstrip("s")) == v
     finally:
         sup.fechar()
+
+
+def test_partida_mata_escopos_de_job_do_supervisor_anterior():
+    """9/12/2026: o governador congela (SIGSTOP) o grupo do job — o `timeout` junto —; se o serviço do supervisor
+    cai nesse intervalo, o escopo (fora do cgroup do serviço) fica congelado para sempre segurando trava e vaga
+    (VM-1: pericia_integral 22 h; VM-2: 7 dias). Na partida o supervisor não tem filho: escopo `jfn-job-*` ATIVO
+    é órfão. Escopo 'failed'/'inactive' já não tem processo e não é tocado."""
+    from compliance_agent.fluxo import supervisor as S
+    saida = ("jfn-job-1-10-rodar.scope loaded active running /usr/bin/timeout -k 10 1210 …\n"
+             "jfn-job-2-20-conferir.scope loaded failed failed /usr/bin/timeout …\n"
+             "jfn-job-3-30-rodar.scope loaded active abandoned /usr/bin/timeout …\n")
+    chamadas = []
+
+    def rodar(cmd, **kw):
+        chamadas.append(cmd)
+        return type("R", (), {"stdout": saida if "list-units" in cmd else "", "returncode": 0})()
+    mortos = S.matar_escopos_orfaos(rodar)
+    assert mortos == ["jfn-job-1-10-rodar", "jfn-job-3-30-rodar"]
+    assert [c[-1] for c in chamadas if "kill" in c] == ["jfn-job-1-10-rodar.scope", "jfn-job-3-30-rodar.scope"]

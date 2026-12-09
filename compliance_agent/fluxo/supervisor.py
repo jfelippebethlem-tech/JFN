@@ -113,6 +113,28 @@ def matar_escopo(unidade: str | None) -> None:
                        capture_output=True, timeout=15)
 
 
+def matar_escopos_orfaos(rodar=subprocess.run) -> list[str]:
+    """Na PARTIDA (9/12/2026): o supervisor ainda não tem filho, logo todo escopo `jfn-job-*` ATIVO é do supervisor
+    anterior — o escopo do `systemd-run --scope` vive fora do cgroup do serviço e sobrevive à queda dele. Congelado
+    pelo governador (SIGSTOP leva o `timeout` junto), ficava para sempre segurando trava e vaga (VM-1 22 h, VM-2 7
+    dias). A reserva dele no PG já não renova: o job volta à fila pelo lease. Mata o escopo inteiro."""
+    try:
+        r = rodar(["systemctl", "--user", "list-units", "--type=scope", "--no-legend", "--plain", "jfn-job-*"],
+                  capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    mortos = []
+    for linha in (r.stdout or "").splitlines():
+        partes = linha.split()
+        if len(partes) >= 3 and partes[0].startswith("jfn-job-") and partes[0].endswith(".scope") \
+                and partes[2] == "active":
+            unidade = partes[0].removesuffix(".scope")
+            rodar(["systemctl", "--user", "kill", "--signal=SIGKILL", f"{unidade}.scope"], capture_output=True,
+                  timeout=15)
+            mortos.append(unidade)
+    return mortos
+
+
 def systemd_disponivel() -> bool:
     """O systemd do usuário aceita escopo transitório? (cron sem barramento e contêiner não aceitam)."""
     if not shutil.which("systemd-run"):
@@ -615,6 +637,8 @@ class Supervisor:
         import psycopg
         signal.signal(signal.SIGTERM, self.parar)
         signal.signal(signal.SIGUSR1, self.recarregar_suave)
+        if self.isolamento == "systemd" and not self.filhos and (orfaos := matar_escopos_orfaos()):
+            log.warning("partida: %d escopo(s) de job do supervisor anterior mortos: %s", len(orfaos), orfaos)
         escuta = psycopg.connect(self.dsn, autocommit=True)
         escuta.execute("LISTEN jfn_jobs")
         try:
