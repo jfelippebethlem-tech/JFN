@@ -660,7 +660,8 @@ async def main():
                 txt = ((c or {}).get("conteudo") or "").strip()
                 if len(txt) < 15:
                     motivos[fp.name] = (f"sem texto ({len(txt)} car.; via={(c or {}).get('via')}, "
-                                        f"anexo={len((c or {}).get('anexo_bytes') or b'')} bytes)")
+                                        f"anexo={len((c or {}).get('anexo_bytes') or b'')} bytes)"
+                                        + (f": {SR.ULTIMA_FALHA_CONTEUDO}" if not c and SR.ULTIMA_FALHA_CONTEUDO else ""))
                     return False
                 if parece_pagina_de_unidade(txt):
                     # o SEI não serviu o documento: devolveu a tela de unidades.

@@ -395,6 +395,10 @@ async def _login(pg, tentativas, orgao, alertas: list[str]) -> bool:
 
 ULTIMA_FALHA_LOGIN = ""
 CREDENCIAL_RECUSADA = False
+# 9/12/2026: por que a última leitura pela árvore não rendeu conteúdo (só diagnóstico — nenhum retorno muda). As
+# capturas novas desistiam de anexos com «0 car., anexo 0 bytes» e não se sabia se era link ausente, download
+# recusado, tipo sem texto (ZIP/DWG) ou OCR vazio.
+ULTIMA_FALHA_CONTEUDO = ""
 
 
 async def abrir_pesquisa(pg) -> bool:
@@ -1008,12 +1012,16 @@ async def _conteudo_via_arvore(pg, doc: dict) -> dict | None:
     ``ifrVisualizacao`` com contexto/hash CORRETOS. Doc NATIVO = texto inline do editor; doc
     ESCANEADO/EXTERNO = placeholder "…nova janela" → segue o link ``documento_download_anexo`` (PDF/
     imagem, hash válido, request.get na sessão) → OCR. Degrada honesto (None)."""
+    global ULTIMA_FALHA_CONTEUDO
+    ULTIMA_FALHA_CONTEUDO = ""
     m = re.search(r"id_documento=(\d+)", doc.get("url") or "")
     if not m:
+        ULTIMA_FALHA_CONTEUDO = "url sem id_documento"
         return None
     idd = m.group(1)
     arv = await _frame_arvore(pg)
     if arv is None:
+        ULTIMA_FALHA_CONTEUDO = "sem frame da árvore"
         return None
     vf = await _frame_visualizacao(pg)
     url_antes = (vf.url if vf else "") or ""
@@ -1035,8 +1043,10 @@ async def _conteudo_via_arvore(pg, doc: dict) -> dict | None:
                  .find(x=>x.href.includes('id_documento='+idd)); if(a){a.click();return true;} return false;}""",
             idd)
     except PWError:
+        ULTIMA_FALHA_CONTEUDO = "clique no nó falhou"
         return None
     if not clicou:
+        ULTIMA_FALHA_CONTEUDO = "nó do documento não está na árvore"
         return None
     # espera EVENT-BASED o ifrVisualizacao trocar de conteúdo (teto ~6s; nativo carrega em <1s)
     txt = ""
@@ -1072,6 +1082,7 @@ async def _conteudo_via_arvore(pg, doc: dict) -> dict | None:
                 "()=>[...document.querySelectorAll('a[href]')].map(a=>a.getAttribute('href')||'').filter(Boolean)") if vf else []
         except PWError:
             links = []
+        tentativas: list[str] = []
         for s in links:
             mm = re.search(r"controlador\.php\?[^'\"]*(?:documento_download|download_anexo)[^'\"]*", s or "")
             if not mm:
@@ -1081,6 +1092,7 @@ async def _conteudo_via_arvore(pg, doc: dict) -> dict | None:
             try:
                 r = await pg.context.request.get(full, timeout=45000)
                 if not r.ok:
+                    tentativas.append(f"download HTTP {r.status}")
                     continue
                 body = await r.body()
                 ct = (r.headers.get("content-type") or "").lower()
@@ -1098,6 +1110,8 @@ async def _conteudo_via_arvore(pg, doc: dict) -> dict | None:
                     if off and len(off.strip()) > 20:
                         return {"doc": (doc.get("texto") or "")[:80],
                                 "conteudo": off.strip()[:MAX_CHARS_DOC], "via": "office"}
+                    tentativas.append(f"tipo sem texto extraível (content-type {ct[:40] or '?'}, "
+                                      f"{len(body)} bytes, início {body[:4]!r})")
                     continue
                 txt_ocr = await loop.run_in_executor(None, lambda: ocr_documento(body, tipo=tipo))
                 liberar_memoria_pdf()       # laço de centenas de anexos: sem isto o RSS sobe a ~0,6 GB e fica
@@ -1107,12 +1121,17 @@ async def _conteudo_via_arvore(pg, doc: dict) -> dict | None:
                     # ADITIVA: outros chamadores leem só conteudo/doc/via.
                     return {"doc": (doc.get("texto") or "")[:80], "conteudo": txt_ocr.strip()[:MAX_CHARS_DOC],
                             "via": "ocr", "anexo_bytes": body if tipo == "pdf" else None}
+                tentativas.append(f"OCR do {tipo} sem texto ({len(body)} bytes)")
             except (PWError, RuntimeError, OSError, ValueError) as exc:
+                tentativas.append(f"{type(exc).__name__}: {str(exc)[:60]}")
                 logger.warning("download/OCR do anexo (via árvore) %r falhou: %s", (doc.get("texto") or "")[:60], str(exc)[:80])
+        ULTIMA_FALHA_CONTEUDO = ("; ".join(tentativas) if tentativas else
+                                 f"placeholder sem link de download ({len(txt)} car. no frame, {len(links)} links)")
         return None
     # documento NATIVO (editor): texto inline já renderizado no ifrVisualizacao
     if len(txt) > 50:
         return {"doc": (doc.get("texto") or "")[:80], "conteudo": txt[:MAX_CHARS_DOC], "via": "arvore"}
+    ULTIMA_FALHA_CONTEUDO = f"texto nativo curto ({len(txt)} car.)"
     return None
 
 

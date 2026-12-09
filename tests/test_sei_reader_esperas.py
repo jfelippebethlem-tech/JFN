@@ -179,3 +179,17 @@ def test_resposta_da_pesquisa_nao_confunde_o_formulario_com_a_resposta():
     assert r(_PaginaPesquisa(corpo="Nenhum resultado encontrado.")) is True
     assert r(_PaginaPesquisa(corpo="Unidade atual não possui acesso ao processo restrito SEI-270006/000001/2024")) is True
     assert r(_PaginaPesquisa(corpo="1 registro", tem_link=True)) is True
+
+
+def test_leitura_sem_conteudo_registra_o_motivo_e_a_que_le_limpa():
+    """9/12/2026: anexos desistidos saíam com «0 car., anexo 0 bytes» e nada mais. O motivo fica em
+    ULTIMA_FALHA_CONTEUDO (só diagnóstico: o retorno continua None)."""
+    pg, vf = _pagina_com_documento([0, None] + [None] * 60 + [[]])
+    assert asyncio.run(SR._conteudo_via_arvore(pg, {"url": "https://sei/?id_documento=42", "texto": "Anexo"})) is None
+    assert SR.ULTIMA_FALHA_CONTEUDO.startswith("placeholder sem link de download")
+    nativo = "Despacho de encaminhamento. " * 10
+    pg, vf = _pagina_com_documento([0, None, ["complete", nativo]])
+    assert asyncio.run(SR._conteudo_via_arvore(pg, {"url": "https://sei/?id_documento=43", "texto": "Despacho"}))
+    assert SR.ULTIMA_FALHA_CONTEUDO == ""
+    assert asyncio.run(SR._conteudo_via_arvore(pg, {"url": "https://sei/sem-id", "texto": "x"})) is None
+    assert SR.ULTIMA_FALHA_CONTEUDO == "url sem id_documento"
