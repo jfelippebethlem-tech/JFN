@@ -109,3 +109,26 @@ def test_bruto_e_o_total_de_creditos_e_total_geral_nao_e_servidor():
             "<td>9.001,00</td></tr></table>")
     regs = T.parsear(html, "2024-07")
     assert [(r["nome"], r["bruto"]) for r in regs] == [("FULANA DE TAL", 35000.0), ("TOTA LIMA", 10.0)]
+
+
+def test_reconferir_bruto_so_atualiza_o_valor_e_nao_apaga(monkeypatch):
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE registros_folha (id INTEGER PRIMARY KEY, nome, cargo, competencia, remuneracao_bruta, fonte)")
+    con.executemany("INSERT INTO registros_folha (nome,cargo,competencia,remuneracao_bruta,fonte) VALUES (?,?,?,?,?)",
+                    [("FULANA", "JUIZ", "2025-01", 40000.0, T._FONTE), ("BELTRANO", "TECNICO", "2025-01", 99.0, T._FONTE),
+                     ("SICRANO", "ANALISTA", "2025-01", 5.0, T._FONTE)])
+
+    class _C:
+        def __getattr__(self, k):
+            return (lambda: None) if k == "close" else getattr(con, k)
+    monkeypatch.setattr(T, "abrir_banco", lambda: _C())
+
+    def baixar(y, m, cli):
+        if m == 2:
+            raise NotImplementedError("x")
+        return [{"nome": "FULANA", "cargo": "JUIZ", "bruto": 35000.0}, {"nome": "BELTRANO", "cargo": "TECNICO", "bruto": 99.0}]
+    r = T.reconferir_bruto(["2025-01", "2025-02"], baixar=baixar)
+    assert r["meses"]["2025-01"] == {"linhas": 3, "corrigidas": 1, "sem_par_no_arquivo": 1}
+    assert r["falhas"][0].startswith("2025-02")
+    assert dict(con.execute("SELECT nome, remuneracao_bruta FROM registros_folha")) == {
+        "FULANA": 35000.0, "BELTRANO": 99.0, "SICRANO": 5.0}

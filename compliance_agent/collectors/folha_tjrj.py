@@ -232,6 +232,46 @@ def coletar(max_meses: int = 6) -> dict:
     return res
 
 
+def reconferir_bruto(competencias: list[str], baixar=None) -> dict:
+    """Recalcula o bruto dos meses JÁ gravados pela coluna «Total de Créditos (5)» (9/12/2026: antes era o maior valor
+    da linha) — só UPDATE do valor das linhas que casam (nome, cargo, mês); nada é apagado e mês que falha fica como
+    está. Homônimo com o mesmo cargo no mês (a ingestão guarda um só) fica com o 1º valor do arquivo, como na ingestão."""
+    baixar = baixar or baixar_mes
+    res: dict = {"meses": {}, "falhas": []}
+    with httpx.Client(verify=False, timeout=180, headers=_H, follow_redirects=True) as cli:
+        for comp in competencias:
+            y, m = int(comp[:4]), int(comp[5:7])
+            try:
+                regs = baixar(y, m, cli)
+            except (httpx.HTTPError, zipfile.BadZipFile, RuntimeError, OSError, NotImplementedError) as e:
+                res["falhas"].append(f"{comp}: {type(e).__name__}: {str(e)[:120]}")
+                continue
+            if not regs:
+                res["falhas"].append(f"{comp}: arquivo sem linhas")
+                continue
+            novo: dict = {}
+            for r in regs:
+                novo.setdefault((r["nome"], r["cargo"]), r["bruto"])
+            con = abrir_banco()
+            con.execute("PRAGMA busy_timeout=60000")
+            try:
+                atual = con.execute("SELECT id, nome, cargo, remuneracao_bruta FROM registros_folha WHERE fonte=? "
+                                    "AND competencia=?", (_FONTE, comp)).fetchall()
+                mudar = [(novo[(n, c)], i) for i, n, c, v in atual
+                         if (n, c) in novo and round(novo[(n, c)] or 0, 2) != round(v or 0, 2)]
+                con.executemany("UPDATE registros_folha SET remuneracao_bruta=? WHERE id=?", mudar)
+                con.commit()
+            finally:
+                con.close()
+            res["meses"][comp] = {"linhas": len(atual), "corrigidas": len(mudar),
+                                  "sem_par_no_arquivo": sum(1 for _, n, c, _ in atual if (n, c) not in novo)}
+    return res
+
+
 if __name__ == "__main__":
     import json
-    print(json.dumps(coletar(), ensure_ascii=False))
+    import sys
+    if sys.argv[1:2] == ["--reconferir-bruto"]:
+        print(json.dumps(reconferir_bruto(sys.argv[2:]), ensure_ascii=False))
+    else:
+        print(json.dumps(coletar(), ensure_ascii=False))
