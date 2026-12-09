@@ -85,7 +85,7 @@ def test_fracao_zero_e_desligado_devolvem_a_ordem_antiga(tmp_path, monkeypatch):
 
 def test_configuracao_unica_e_inicio_da_constante():
     c = foco.config(RAIZ / "config" / "foco.yaml")
-    assert c == {"inicio": INICIO, "fracao": 0.5, "ligado": True}
+    assert c == {"inicio": INICIO, "fracao": 0.5, "ligado": True, "exclusivo": True}
     # a data NÃO é copiada no módulo nem no yaml (constante duplicada vira falso positivo)
     assert INICIO not in (RAIZ / "compliance_agent" / "foco.py").read_text(encoding="utf-8")
     assert "inicio:" not in (RAIZ / "config" / "foco.yaml").read_text(encoding="utf-8").split("periodo_couto:")[1]
@@ -238,3 +238,16 @@ def test_juiz_metade_afirmacoes_da_gestao():
     ordem = juiz.fila(cands, {}, datetime(2026, 11, 22))
     # vaga reservada de cada grupo primeiro (a, T1); sem a cota viria b, c, T2
     assert [a.id for a in ordem] == ["painel:a", "painel:gestao:T1", "painel:gestao:T2", "painel:b", "painel:c"]
+
+
+def test_exclusivo_so_couto_sem_completar_com_o_resto(tmp_path, monkeypatch):
+    """9/12/2026 dono: «apenas o período Couto, até segunda ordem» — o resto não completa o lote."""
+    itens = [_r(1), _c(1), _r(2), _c(2), _c(3)]
+    cfg = tmp_path / "foco.yaml"
+    cfg.write_text("periodo_couto:\n  ligado: true\n  fracao: 0.5\n  exclusivo: true\n", encoding="utf-8")
+    monkeypatch.setattr(foco, "CONFIG", cfg)
+    assert _ids(foco.intercalar(itens, lambda x: x["d"])) == ["c1", "c2", "c3"]
+    assert _ids(foco.intercalar(itens, lambda x: x["d"], limite=2)) == ["c1", "c2"]
+    assert _ids(foco.intercalar([_r(1)], lambda x: x["d"])) == []
+    cfg.write_text("periodo_couto:\n  ligado: false\n  exclusivo: true\n", encoding="utf-8")
+    assert _ids(foco.intercalar(itens, lambda x: x["d"])) == ["r1", "c1", "r2", "c2", "c3"]   # desligado vence

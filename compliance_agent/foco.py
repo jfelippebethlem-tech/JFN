@@ -45,7 +45,7 @@ _MEMO: dict = {}
 
 
 def config(caminho: Path | None = None) -> dict:
-    """{"inicio", "fracao", "ligado"} — `inicio` sempre da constante; arquivo ausente/ilegível ⇒ 0,5 ligado."""
+    """{"inicio", "fracao", "ligado", "exclusivo"} — `inicio` sempre da constante; arquivo ausente/ilegível ⇒ 0,5 ligado."""
     cfg: dict = {}
     try:
         import yaml
@@ -56,7 +56,8 @@ def config(caminho: Path | None = None) -> dict:
         fracao = min(1.0, max(0.0, float(cfg.get("fracao", 0.5))))
     except (TypeError, ValueError):
         fracao = 0.5
-    return {"inicio": INICIO, "fracao": fracao, "ligado": bool(cfg.get("ligado", True))}
+    return {"inicio": INICIO, "fracao": fracao, "ligado": bool(cfg.get("ligado", True)),
+            "exclusivo": bool(cfg.get("exclusivo", False))}
 
 
 def iso(d) -> str | None:
@@ -88,9 +89,13 @@ def intercalar(itens: Iterable[T], chave_data: Callable[[T], object], fracao: fl
     `chave_data(item)` → data (str/date) ou bool. `limite` corta o lote E consome `itens` de forma preguiçosa
     (para assim que as duas metades estão cheias) — serve à fila cujo filtro por item é caro. `fracao=None` lê
     `config/foco.yaml`; desligado lá ⇒ a ordem de entrada, intacta."""
+    exclusivo = False
     if fracao is None:
         c = config()
         fracao = c["fracao"] if c["ligado"] else 0.0
+        exclusivo = c["ligado"] and c["exclusivo"]     # 9/12/2026 dono: «apenas o período Couto, até segunda ordem»
+    if exclusivo:                                      # só Couto: o resto NÃO completa o lote (a fila fica menor)
+        return list(itertools.islice((x for x in itens if eh_couto(chave_data(x))), limite))
     fracao = min(1.0, max(0.0, float(fracao)))
     if fracao <= 0:                                    # foco desligado: a ordem de entrada, sem separar grupos
         return list(itertools.islice(itens, limite))

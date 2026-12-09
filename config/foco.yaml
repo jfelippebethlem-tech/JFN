@@ -11,6 +11,11 @@
 # OB/execução/contratação, vale a DATA (≥ 23/03/2026 é Couto); atos do governador seguem pela assinatura (aba).
 #
 # ligado: false → todas as filas voltam à ordem antiga, sem mexer em código.
+#
+# exclusivo: true → SÓ itens do período Couto entram no lote (o resto não completa; a fila fica menor).
+# Pedido do dono 9/12/2026: «vamos fazer perícias etc apenas sobre o período do governo Couto, até segunda ordem».
+# Para voltar aos 50%: exclusivo: false.
 periodo_couto:
   ligado: true
   fracao: 0.5
+  exclusivo: true

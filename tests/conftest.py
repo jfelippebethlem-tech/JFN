@@ -192,3 +192,13 @@ def servidor_sem_boot_externo():
     mp.setattr(migrar, "verificar_schema", lambda *_a, **_k: {"ok": True, "atual": "teste", "head": "teste"})
     yield
     mp.undo()
+
+
+@pytest.fixture(autouse=True)
+def _foco_meio_a_meio(tmp_path_factory, monkeypatch):
+    """A suíte não lê o config/foco.yaml VIVO: o dono liga/desliga o `exclusivo` (9/12/2026, «só o período Couto») e
+    os testes medem a reserva padrão de 50%. Quem testa o yaml real passa o caminho a `foco.config(caminho)`."""
+    from compliance_agent import foco
+    cfg = tmp_path_factory.mktemp("foco") / "foco.yaml"
+    cfg.write_text("periodo_couto:\n  ligado: true\n  fracao: 0.5\n", encoding="utf-8")
+    monkeypatch.setattr(foco, "CONFIG", cfg)
