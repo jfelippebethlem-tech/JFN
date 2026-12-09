@@ -233,6 +233,11 @@ def _nota_laudo(laudo: dict, conf: dict, mtime: float) -> str:
     ob = "não conferidas por código" if conf["ob_ok"] is None else f"{conf['ob_ok']} de {conf['ob_total']} conferidas no SIAFE"
     ugs = Counter(_digitos(o.get("ug")) for o in pago.get("obs") or [] if isinstance(o, dict) and _digitos(o.get("ug")))
     ug = next((u for u, n in ugs.most_common(1) if 2 * n > sum(ugs.values())), None)     # maioria estrita das OB, ou nenhuma
+    nomes = cores_orgaos.nomes_ug()
+    if ug is None:      # 9/12/2026: sem maioria nas OB, vale a UG que a nota já declara (o aplicar_vault a resolveu na
+        atual = VAULT / "jfn" / "pericias-agente" / f"{tag}.md"   # fonte); sem isto a nota oscilava a cada rodada
+        m = re.search(r'^ug: *(.*)$', atual.read_text(encoding="utf-8")[:1500], re.M) if atual.exists() else None
+        ug = cores_orgaos._ug_valida(m.group(1), nomes) if m else None
     return cores_orgaos.marcar_nota("\n".join([
         "---", "tipo: pericia-agente", f"processo: {laudo.get('processo', tag)}",
         f"entidade: {limpar(cred.get('nome', '')).replace(':', ' -')}", f"cnpj: {cred.get('cnpj', '')}",
@@ -251,7 +256,7 @@ def _nota_laudo(laudo: dict, conf: dict, mtime: float) -> str:
         + ("" if conf["fonte_lida"] else "**Texto do processo INDISPONÍVEL nesta máquina: nada foi conferido.**"), "",
         "| Grau | Achado | Valor envolvido | Prova |", "|---|---|---:|---|", *lin, "",
         "## Lição candidata (não validada pelo portão)", "", limpar(laudo.get("aprendizado") or "—"), "",
-        "## Ligações", "", " · ".join(f"[[{x}]]" for x in links) or "—", "[[jfn/pericias-agente]] · [[jfn/automelhoria-licoes]]", ""]), ug, cores_orgaos.nomes_ug())
+        "## Ligações", "", " · ".join(f"[[{x}]]" for x in links) or "—", "[[jfn/pericias-agente]] · [[jfn/automelhoria-licoes]]", ""]), ug, nomes)
 
 
 def _escrever(caminho: Path, texto: str) -> int:

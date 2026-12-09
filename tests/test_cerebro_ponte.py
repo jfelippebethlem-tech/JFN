@@ -138,3 +138,21 @@ def test_sincronizar_grava_registro_entidades_e_vault_e_e_idempotente(tmp_path, 
 def test_whatsapp_nunca_entra(tmp_path):
     with pytest.raises(ValueError):
         ponte.fatos_do_laudo({**LAUDO, "aprendizado": "visto no WhatsApp do grupo"}, ponte.conferir(LAUDO, CORPUS, None))
+
+
+def test_nota_sem_ug_pelas_ob_mantem_a_ug_que_ja_declara(tmp_path, monkeypatch):
+    """9/12/2026: laudo sem maioria de UG nas OB regravava a nota como `orgao/indeterminado`, apagando a UG que o
+    `aplicar_vault` resolvera na fonte; na rodada seguinte ele a repunha. 83 notas oscilavam a cada ciclo."""
+    vault = tmp_path / "vault"
+    destino = vault / "jfn" / "pericias-agente" / f"{LAUDO['tag']}.md"
+    destino.parent.mkdir(parents=True)
+    monkeypatch.setattr(ponte, "VAULT", vault)
+    sem_ob = {**LAUDO, "pago_ob": {}}
+    conf = {"nivel": 1, "achados": [], "ob_ok": None, "ob_total": 0, "fonte_lida": False}
+    nota = ponte._nota_laudo(sem_ob, conf, 0)
+    assert "orgao/indeterminado" in nota                       # sem fonte nenhuma, segue indeterminado
+    destino.write_text(nota.replace("tags: [jfn, pericia, fonte/sei, fonte/siafe, orgao/indeterminado]",
+                                    'tags: [jfn, pericia, fonte/sei, fonte/siafe, ug/180100, orgao/seeduc]\nug: "180100"'),
+                       encoding="utf-8")
+    de_novo = ponte._nota_laudo(sem_ob, conf, 0)
+    assert 'ug: "180100"' in de_novo and "orgao/indeterminado" not in de_novo
