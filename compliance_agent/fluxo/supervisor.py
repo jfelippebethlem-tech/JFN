@@ -105,6 +105,16 @@ def _hash_yaml() -> str:
     return hashlib.sha256(Path(grafo_mod.CAMINHO).read_bytes()).hexdigest()
 
 
+LOG_VIDA_S = 300.0
+
+
+def volta_com_movimento(r: dict) -> bool:
+    """A volta fez algo (colheu, lançou, perdeu lease, planejou, recarregou o grafo)? 9/12/2026: a volta quieta ia ao
+    log em INFO a cada ~0,5 s — o boot.log do it-campo chegou a 210 MB (~40 MB/dia no C:). Quieta vai em DEBUG."""
+    return bool(any((r.get("colhidos") or {}).values()) or r.get("lancados") or r.get("leases_perdidos")
+                or "grafo" in r or "planejador" in r)
+
+
 def matar_escopo(unidade: str | None) -> None:
     """Mata o escopo INTEIRO do job (25/11/2026: neto destacado sobrevivia ao `timeout`/killpg — o despachante antigo
     ficou órfão horas com 1 GB). Escopo já vazio/inexistente: nada a fazer."""
@@ -656,8 +666,14 @@ class Supervisor:
         escuta = psycopg.connect(self.dsn, autocommit=True)
         escuta.execute("LISTEN jfn_jobs")
         try:
+            ultimo_info = 0.0
             while not self._parar:
-                log.info("%s", self.uma_volta())
+                r = self.uma_volta()
+                if volta_com_movimento(r) or time.monotonic() - ultimo_info >= LOG_VIDA_S:
+                    log.info("%s", r)
+                    ultimo_info = time.monotonic()
+                else:
+                    log.debug("%s", r)
                 if self.recarga_pronta():
                     log.info("recarga suave: %d filho(s) ainda vivo(s) — saindo para o systemd subir o código novo",
                              len(self.filhos))

@@ -376,3 +376,15 @@ def test_governador_so_congela_job_de_prazo_longo():
     assert S.alvo_da_suspensao([curto_pesado], rss) is None
     longo_pesado.parado = True
     assert S.alvo_da_suspensao([curto_pesado, longo_leve, longo_pesado], rss) is longo_leve
+
+
+def test_volta_quieta_nao_vai_ao_log_info():
+    """9/12/2026: boot.log do it-campo com 210 MB de voltas sem nada."""
+    from compliance_agent.fluxo.supervisor import volta_com_movimento
+    quieta = {"no": "itcampo", "colhidos": {"feito": 0, "falhou": 0}, "leases_perdidos": 0, "estado": "folga",
+              "lancados": 0, "rodando": 11, "ritmo_bloqueado": ["triagem"]}
+    assert not volta_com_movimento(quieta)
+    assert volta_com_movimento({**quieta, "colhidos": {"feito": 1}})
+    assert volta_com_movimento({**quieta, "lancados": 2})
+    assert volta_com_movimento({**quieta, "leases_perdidos": 1})
+    assert volta_com_movimento({**quieta, "planejador": {}})
