@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import json
 import re
 import sqlite3
 import sys
@@ -95,6 +96,16 @@ def ficha(entidade: str, ident: str, r: dict, notas: list[str], hoje: str) -> st
     return "\n".join(linhas)
 
 
+_DATAS = (re.compile(r"^atualizado: .*$", re.M), re.compile(r"até \d\d/\d\d/\d{4}"), re.compile(r"até \d{4}-\d\d-\d\d"))
+
+
+def sem_datas(texto: str) -> str:
+    """A ficha sem as marcas de data que mudam todo dia — o que sobra é o conteúdo."""
+    for rx in _DATAS:
+        texto = rx.sub("<data>", texto)
+    return texto
+
+
 def gerar(so: str = "", limite: int = 0, refazer: bool = False, con=None, achados_fn=None) -> dict:
     from compliance_agent.cruzamentos_intel import _ro
     from compliance_agent import achados as A
@@ -103,7 +114,14 @@ def gerar(so: str = "", limite: int = 0, refazer: bool = False, con=None, achado
     casos = A._casos_por_cnpj()
     cn, ug = universo()
     hoje = date.today().isoformat()
-    feitos = {"fornecedor": 0, "orgao": 0, "pulados": 0, "erros": []}
+    feitos = {"fornecedor": 0, "orgao": 0, "pulados": 0, "sem_mudanca": 0, "erros": []}
+    # 9/12/2026: a ficha cujo conteúdo não mudou (só as datas) NÃO é reescrita — 433 de 528 eram, todo dia, e cada uma
+    # refazia o embedding do segundo cérebro na VM-2. A data em que foi conferida fica aqui, para o pulo do mesmo dia.
+    estado = DESTINO / ".conferidas.json"
+    try:
+        conferidas = json.loads(estado.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        conferidas = {}
     for entidade, mapa, pasta in (("fornecedor", cn, "fornecedores"), ("orgao", ug, "orgaos")):
         if so and so != entidade:
             continue
@@ -113,7 +131,8 @@ def gerar(so: str = "", limite: int = 0, refazer: bool = False, con=None, achado
             if limite and n >= limite:
                 break
             arq = DESTINO / pasta / f"{ident}.md"
-            if not refazer and arq.exists() and f"atualizado: {hoje}" in arq.read_text(encoding="utf-8", errors="replace"):
+            if not refazer and arq.exists() and (conferidas.get(f"{pasta}/{ident}") == hoje or f"atualizado: {hoje}"
+                                                 in arq.read_text(encoding="utf-8", errors="replace")):
                 feitos["pulados"] += 1
                 continue
             if entidade == "fornecedor" and len(ident) != 14:
@@ -123,9 +142,15 @@ def gerar(so: str = "", limite: int = 0, refazer: bool = False, con=None, achado
             except (sqlite3.Error, ValueError, KeyError, TypeError, ArithmeticError) as e:   # entidade com defeito: registra e segue
                 feitos["erros"].append(f"{entidade} {ident}: {type(e).__name__}: {str(e)[:120]}")
                 continue
-            arq.write_text(ficha(entidade, ident, r, notas, hoje), encoding="utf-8")
-            feitos[entidade] += 1
+            texto = ficha(entidade, ident, r, notas, hoje)
+            conferidas[f"{pasta}/{ident}"] = hoje
             n += 1
+            if arq.exists() and sem_datas(arq.read_text(encoding="utf-8", errors="replace")) == sem_datas(texto):
+                feitos["sem_mudanca"] += 1
+                continue
+            arq.write_text(texto, encoding="utf-8")
+            feitos[entidade] += 1
+    estado.write_text(json.dumps(conferidas, sort_keys=True), encoding="utf-8")
     return feitos
 
 
@@ -137,7 +162,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     t0 = time.time()
     r = gerar(a.so, a.limite, a.refazer)
-    print(f"fichas: {r['fornecedor']} fornecedor(es), {r['orgao']} órgão(s); {r['pulados']} já de hoje; "
+    print(f"fichas: {r['fornecedor']} fornecedor(es), {r['orgao']} órgão(s); {r['pulados']} já de hoje; {r['sem_mudanca']} sem mudança (não reescritas); "
           f"{len(r['erros'])} erro(s) em {time.time() - t0:.0f} s")
     for e in r["erros"][:20]:
         print("  ", e)

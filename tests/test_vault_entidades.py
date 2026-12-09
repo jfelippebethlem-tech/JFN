@@ -58,3 +58,39 @@ def test_entidade_com_defeito_nao_para_a_carga(tmp_path, monkeypatch):
         return {"nome": "X", "achados": []}
     r = V.gerar(con=object(), achados_fn=achados_fn)
     assert r["fornecedor"] == 1 and r["erros"] and "orgao 660100" in r["erros"][0]
+
+
+def test_ficha_que_so_mudaria_a_data_nao_e_reescrita(tmp_path, monkeypatch):
+    """9/12/2026: as 528 fichas eram reescritas todo dia, 433 só pela data («atualizado», «até DD/MM/AAAA») — e cada
+    reescrita refazia o embedding do segundo cérebro na VM-2 (10–25 s por ficha), CPU que segurava a vaga do SEI."""
+    import datetime as dt
+
+    import compliance_agent.achados as A
+    v = _vault(tmp_path)
+    monkeypatch.setattr(V, "VAULT", v)
+    monkeypatch.setattr(V, "DESTINO", v / "entidades")
+    monkeypatch.setattr(A, "_casos_por_cnpj", lambda: {})
+    dia, valor, chamadas = ["2026-12-08"], [100.0], []
+
+    class _Data(dt.date):
+        @classmethod
+        def today(cls):
+            return dt.date.fromisoformat(dia[0])
+    monkeypatch.setattr(V, "date", _Data)
+
+    def achados_fn(con, entidade, ident, casos=None):
+        chamadas.append(ident)
+        br = dt.date.fromisoformat(dia[0]).strftime("%d/%m/%Y")
+        return {"nome": "X", "ate": dia[0], "achados": [{"regra": "origem", "titulo": "De quem recebeu",
+                "estado": "PARCIAL", "valor": valor[0], "frase": f"Em toda a base (até {br}), recebeu"}]}
+    V.gerar(con=object(), achados_fn=achados_fn)
+    arq = v / "entidades" / "fornecedores" / "48479530000190.md"
+    antes = arq.read_text()
+    dia[0] = "2026-12-09"
+    r = V.gerar(con=object(), achados_fn=achados_fn)
+    assert r["sem_mudanca"] == 2 and r["fornecedor"] == 0 and arq.read_text() == antes
+    n = len(chamadas)
+    assert V.gerar(con=object(), achados_fn=achados_fn)["pulados"] == 2 and len(chamadas) == n   # já conferida hoje
+    dia[0], valor[0] = "2026-12-10", 200.0
+    r = V.gerar(con=object(), achados_fn=achados_fn)
+    assert r["fornecedor"] == 1 and "atualizado: 2026-12-10" in arq.read_text()
