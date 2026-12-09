@@ -1110,6 +1110,12 @@ async def _conteudo_via_arvore(pg, doc: dict) -> dict | None:
                     if off and len(off.strip()) > 20:
                         return {"doc": (doc.get("texto") or "")[:80],
                                 "conteudo": off.strip()[:MAX_CHARS_DOC], "via": "office"}
+                    # anexo ZIP (pacote de PDFs/planilhas: «Contrato e garantia», 13–19 MB, 9/12/2026)
+                    from compliance_agent.sei.zip_texto import texto_de_zip
+                    zt = await loop.run_in_executor(None, lambda: texto_de_zip(body))
+                    if zt and len(zt.strip()) > 20:
+                        return {"doc": (doc.get("texto") or "")[:80],
+                                "conteudo": zt.strip()[:MAX_CHARS_DOC], "via": "zip"}
                     tentativas.append(f"tipo sem texto extraível (content-type {ct[:40] or '?'}, "
                                       f"{len(body)} bytes, início {body[:4]!r})")
                     continue
