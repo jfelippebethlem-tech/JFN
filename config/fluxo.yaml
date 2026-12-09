@@ -2464,6 +2464,7 @@ rotinas:
     descricao: Dossiê-mestre da gestão Couto (PDF verificado — execução por OB paga, contratações, atos, achados nos portões)
     comando: [bash, tools/dossie_couto.sh]
     timeout_s: 7200
+    recursos: [cpu_pesado]  # 9/12: sem recurso valia o teto cpu_leve (1 GB) e o Chromium do PDF morria por OOM (5 tentativas); 3 G, 1 slot
     efeito: {descricao: data/dossie_couto/verificacao.json regravado depois do início, arquivo: data/dossie_couto/verificacao.json}
     prioridade: 75
     evento:
