@@ -45,17 +45,25 @@ def _estado(con) -> tuple[set[str], datetime | None, datetime | None]:
 
 
 async def _um_login() -> tuple[bool, str]:
+    """UM login pelo MESMO caminho da produção (estágio arvore): `SR.navegador_sei` (no it-campo, o navegador FIXO já
+    logado via SEI_CDP_URL; fora dele, Chromium com UA desktop e os args do vm_guard), sob o browser_lock, e
+    `SR.entrar`, que reaproveita a sessão viva antes de digitar a senha. 9/12/2026: a sonda lançava um Chromium cru
+    com o UA headless e levava ERR_CONNECTION_CLOSED nos 3 nós; a falha era do método, não do acesso."""
+    import os
     from playwright.async_api import async_playwright
-
+    from compliance_agent.recursos import browser_lock_async
     from tools import sei_reader as R
-    async with async_playwright() as pw:
-        b = await pw.chromium.launch(headless=True, args=["--no-sandbox", "--ignore-certificate-errors"])
+    from tools import vm_guard as G
+    async with browser_lock_async(espera_max=600), async_playwright() as pw:
+        b, ctx, fixo = await R.navegador_sei(
+            pw, args=G.guarded_launch_args(os.environ.get("SEI_CHROMIUM_ARGS", "").split() or None))
+        pg = await ctx.new_page()
         try:
-            ctx = await b.new_context(ignore_https_errors=True, locale="pt-BR")
-            ok = await R.login(await ctx.new_page(), tentativas=3)
+            await pg.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined})")
+            ok = await R.entrar(pg, fixo=fixo, tentativas=3)
             return ok, ("credencial recusada: " if R.CREDENCIAL_RECUSADA else "") + (R.ULTIMA_FALHA_LOGIN or "")[:200]
         finally:
-            await b.close()
+            await R.fechar_sei(b, pg, fixo=fixo)
 
 
 def main(argv: list[str] | None = None) -> int:
