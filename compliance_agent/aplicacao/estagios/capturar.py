@@ -119,7 +119,8 @@ def apurar(outdir: Path, ja_tinha: set[str], restritos: set[str]) -> dict:
         elif idd and idd in restritos:
             restr.append(k)
         else:
-            omitidos.append({"doc_id": k, "i": e.get("i"), "titulo": e.get("titulo", ""), "via": e.get("via")})
+            omitidos.append({"doc_id": k, "i": e.get("i"), "titulo": e.get("titulo", ""), "via": e.get("via"),
+                             **({"motivo": e["motivo"]} if e.get("motivo") else {})})
     lotes = man.get("pdf_lotes") or {}
     marcador = {"via_pdf": lotes.get("via_pdf", 0), "lotes_ok": lotes.get("lotes_ok", 0),
                 "lotes_pedidos": lotes.get("lotes_pedidos", 0),

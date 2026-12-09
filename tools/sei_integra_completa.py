@@ -642,6 +642,10 @@ async def main():
                 etapas["arvore_tempos"] = dump["tempos"]
             print(f"baixando {len(docs)} docs…", flush=True)
             paths = []
+            # 9/12/2026: o motivo de cada documento pulado ia só para o stdout, que a fila não guarda — 20 capturas em
+            # falhou_efeito com 1 documento faltando (anexos: projetos, «PD zipadas»…) e nenhuma pista do porquê.
+            # Agora vai no manifesto (e daí para o `omitidos` da aquisição no PG).
+            motivos: dict[str, str] = {}
 
             async def baixa_um(x, fp):
                 # CONTEÚDO só pela ÁRVORE VIVA (_conteudo_doc). O GET-direto que existia
@@ -655,11 +659,14 @@ async def main():
                 c = await SR._conteudo_doc(pg, {"url": x["u"], "texto": x["t"]})
                 txt = ((c or {}).get("conteudo") or "").strip()
                 if len(txt) < 15:
+                    motivos[fp.name] = (f"sem texto ({len(txt)} car.; via={(c or {}).get('via')}, "
+                                        f"anexo={len((c or {}).get('anexo_bytes') or b'')} bytes)")
                     return False
                 if parece_pagina_de_unidade(txt):
                     # o SEI não serviu o documento: devolveu a tela de unidades.
                     # Gravar isso seria inventar teor — melhor registrar a falta.
                     print(f"  doc NÃO SERVIDO (tela de unidade): {x['t'][:40]}", flush=True)
+                    motivos[fp.name] = "não servido (tela de unidade)"
                     return False
                 # gravar_doc preserva o PDF ORIGINAL quando escaneado (imagens = fotos de
                 # prova) e usa texto p/ nativo; nunca deixa página em branco (confere o
@@ -667,6 +674,7 @@ async def main():
                 from compliance_agent.sei.pdf_texto import gravar_doc
                 if not gravar_doc(fp, x["t"], txt, (c or {}).get("anexo_bytes")):
                     print(f"  doc sem teor gravável: {x['t'][:40]}", flush=True)
+                    motivos[fp.name] = "sem teor gravável"
                     return False
                 # o OCR deste anexo já foi pago aqui: fica ao lado do PDF para o `sei_arquivar` não refazê-lo do
                 # zero (ver `_ocr_da_captura`). Texto cortado no teto de caracteres NÃO serve — o arquivador lê inteiro.
@@ -807,11 +815,13 @@ async def main():
                             paths.append(fp); ok = True; via = "arvore"
                     except (asyncio.TimeoutError, PWError, httpx.HTTPError, RuntimeError, OSError, ValueError) as e:
                         print(f"  doc {i} pulado: {str(e)[:35]}", flush=True)
+                        motivos[fp.name] = f"{type(e).__name__}: {str(e)[:120]}"
                 if ok:
                     registrar_dono(outdir, i, x)
                 manifest.append({"i": i, "arquivo": fp.name, "titulo": x.get("t") or "",
                                  "contexto": x.get("pai") or "", "url": x.get("u") or "",
-                                 "id_documento": id_documento(x), "ok": ok, **({"via": via} if via else {})})
+                                 "id_documento": id_documento(x), "ok": ok, **({"via": via} if via else {}),
+                                 **({"motivo": motivos[fp.name]} if not ok and fp.name in motivos else {})})
                 _grava(manifest, False)
                 if i % 15 == 0:
                     print(f"  {i}/{len(docs)} ({len(paths)} ok)", flush=True)

@@ -222,3 +222,15 @@ def test_complemento_pela_pesquisa_publica_traz_o_que_a_logada_perdeu(pg, monkey
     # nada mais a complementar: a 2ª posse não cria aquisição pública nova
     r2, ok2 = _e3(nome, 2, tmp_path)
     assert ok2 and "complemento_publico" not in r2.efeito
+
+
+def test_apurar_leva_o_motivo_do_documento_pulado(tmp_path):
+    """9/12/2026: 20 capturas em falhou_efeito com 1 documento faltando e o motivo perdido no stdout da captura."""
+    import json
+    docs = arvore_falsa(2)
+    out = _manifesto(tmp_path, docs, ok={0}, donos={"000.pdf": "500000"})
+    man = json.loads((out / "manifest.json").read_text())
+    man["docs"][1]["motivo"] = "sem texto (0 car.; via=None, anexo=0 bytes)"
+    (out / "manifest.json").write_text(json.dumps(man))
+    ap = C.apurar(out, ja_tinha=set(), restritos=set())
+    assert ap["omitidos"][0]["motivo"].startswith("sem texto")
