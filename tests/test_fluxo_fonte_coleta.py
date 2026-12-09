@@ -83,3 +83,33 @@ def test_publicar_gz_no_proprio_no(tmp_path, monkeypatch):
     r = FC.instalar_gz(gz, FC._md5(gz), destino)
     assert r == "ok" and sqlite3.connect(destino).execute("SELECT x FROM t").fetchone() == (7,)
     assert FC.instalar_gz(gz, "0" * 32, destino).startswith("md5 divergente")
+
+
+def test_publicar_tenta_de_novo_o_envio_que_cai(tmp_path, monkeypatch):
+    """9/12/2026: o envio do .gz ao it-campo caía (4, 5 e 8/12) e a cópia do nó venceu → confirmar_ocr sem nó. Uma
+    queda de envio é tentada de novo; falha persistente devolve rc + stderr (antes: a mensagem cortava o rc)."""
+    import subprocess
+    gz = tmp_path / "f.gz"
+    gz.write_bytes(b"x")
+    chamadas = {"envio": 0}
+
+    def falso(cmd, **kw):
+        if "cat >" in cmd[-1]:
+            chamadas["envio"] += 1
+            if chamadas["envio"] < 2 or kw.get("_sempre"):
+                raise subprocess.CalledProcessError(255, cmd, stderr=b"Connection reset by peer")
+            return subprocess.CompletedProcess(cmd, 0)
+        return subprocess.CompletedProcess(cmd, 0, stdout="ok\n", stderr="")
+    monkeypatch.setattr(FC.subprocess, "run", falso)
+    monkeypatch.setattr(FC, "ESPERA_REENVIO_S", 0)
+    monkeypatch.setattr(FC, "FAMILIA_JSON", tmp_path / "ausente.json")
+    r = FC.publicar(gz, {"itcampo": (["ssh", "x"], "bash -s", "bash -c")})
+    assert r["nos"]["itcampo"] == "ok" and chamadas["envio"] == 2
+
+    def sempre(cmd, **kw):
+        if "cat >" in cmd[-1]:
+            raise subprocess.CalledProcessError(255, cmd, stderr=b"Connection reset by peer")
+        return subprocess.CompletedProcess(cmd, 0, stdout="ok\n", stderr="")
+    monkeypatch.setattr(FC.subprocess, "run", sempre)
+    r = FC.publicar(gz, {"itcampo": (["ssh", "x"], "bash -s", "bash -c")})
+    assert "rc=255" in r["nos"]["itcampo"] and "Connection reset" in r["nos"]["itcampo"]

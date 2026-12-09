@@ -22,6 +22,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 CAPACIDADE = "fonte_coleta"
@@ -100,6 +101,29 @@ def instalar_gz(gz: Path, md5_esperado: str, destino: Path = RENOVADA) -> str:
     return "ok"
 
 
+ENVIOS_MAX = 3
+ESPERA_REENVIO_S = 60
+
+
+def _enviar(arq: Path, cmd: list[str], timeout: int) -> None:
+    """9/12/2026: o envio do .gz ao it-campo caía (4, 5 e 8/12; 300 MB passam em 12 s) e a cópia do nó venceu em
+    48 h → nó sem `fonte_coleta` e o confirmar_ocr preso na VM-2. Queda de envio = nova tentativa; a última
+    falha sobe com rc + cauda do stderr (antes o motivo era cortado antes do rc)."""
+    for n in range(1, ENVIOS_MAX + 1):
+        try:
+            with open(arq, "rb") as f:
+                subprocess.run(cmd, stdin=f, stderr=subprocess.PIPE, check=True, timeout=timeout)
+            return
+        except subprocess.CalledProcessError as exc:
+            err = (exc.stderr or b"")[-200:].decode("utf-8", "replace").strip()
+            if n == ENVIOS_MAX:
+                raise OSError(f"envio rc={exc.returncode} após {n} tentativas: {err}") from None
+        except subprocess.TimeoutExpired:
+            if n == ENVIOS_MAX:
+                raise
+        time.sleep(ESPERA_REENVIO_S)
+
+
 def publicar(gz: Path, nos: dict | None = None) -> dict:
     """VM-1, dentro do E17 do backup diário: manda o .gz JÁ conferido (≈1/4 do cru) a cada nó e roda `instalar`
     lá. Nó que falha fica com a cópia anterior e o motivo é devolvido (a cópia vence em 48 h → BLOQUEADO visível)."""
@@ -108,9 +132,7 @@ def publicar(gz: Path, nos: dict | None = None) -> dict:
     for no, (ssh, sh, shc) in (_REMOTO if nos is None else nos).items():
         alvo = "jfn-fonte-coleta/compliance.db.gz.tmp"
         try:
-            with open(gz, "rb") as f:
-                subprocess.run([*ssh, f"{shc} 'mkdir -p ~/jfn-fonte-coleta && cat > ~/{alvo}'"], stdin=f,
-                               check=True, timeout=7200)
+            _enviar(gz, [*ssh, f"{shc} 'mkdir -p ~/jfn-fonte-coleta && cat > ~/{alvo}'"], 7200)
             script = (f"cd ~/JFN-worker && .venv/bin/python -m compliance_agent.fluxo.fonte_coleta instalar "
                       f"~/{alvo} {md5}; rm -f ~/{alvo}\n")
             r = subprocess.run([*ssh, sh], input=script, capture_output=True, text=True, timeout=3600)
