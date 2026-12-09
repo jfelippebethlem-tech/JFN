@@ -63,6 +63,20 @@ async def _sessao_viva(pg) -> bool:
     return await pg.evaluate("()=>!!document.querySelector('#txtPesquisaRapida')")
 
 
+def _disjuntor_aberto() -> bool:
+    """O disjuntor do SEI está desarmado por credencial recusada e ainda não foi religado? (regra única da sonda,
+    `tools/sei_disjuntor_sonda.decidir`). 9/12/2026: o disjuntor só tirava E2/E3 da liberação; ferramenta fora do motor
+    (sei_busca_credor, de hora em hora na VM-1) chegava aqui e repetia a senha recusada. PG fora → False (como antes)."""
+    import psycopg
+    from compliance_agent.fluxo.fila import conectar
+    from tools import sei_disjuntor_sonda as D
+    try:
+        with conectar() as con:
+            return D.decidir(*D._estado(con)) == "testar"
+    except (psycopg.Error, OSError, RuntimeError):
+        return False
+
+
 async def abrir_sessao(pw, *, force: bool = False, tentativas_login: int = 30):
     """Retorna (browser, ctx, pg, ok). pg já está AUTENTICADO e na sessão SEI.
     Reusa o storage_state salvo (sem re-logar) sempre que possível; só loga se a sessão morreu."""
@@ -73,7 +87,11 @@ async def abrir_sessao(pw, *, force: bool = False, tentativas_login: int = 30):
     await pg.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined})")
     if usar_state and await _sessao_viva(pg):
         return b, ctx, pg, True  # reusou a sessão — SEM login (sem flap do WAF)
-    # sessão morta/ausente → loga uma vez e PERSISTE
+    # sessão morta/ausente → loga uma vez e PERSISTE — se o disjuntor não estiver desarmado (a sonda é quem testa)
+    if _disjuntor_aberto():
+        print("sei_session: disjuntor do SEI desarmado por credencial recusada — sem login até a sonda religar",
+              file=sys.stderr)
+        return b, ctx, pg, False
     if not await SR.login(pg, tentativas=tentativas_login):
         return b, ctx, pg, False
     STATE.parent.mkdir(parents=True, exist_ok=True)
