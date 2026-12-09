@@ -266,6 +266,25 @@ def test_teto_adaptativo_vigente_limita_o_do_yaml(con, esquema_tmp):
         sup.fechar()
 
 
+@precisa_pg
+def test_fatia_da_captura_deixa_vaga_do_sei_para_a_arvore(con, esquema_tmp):
+    """9/12/2026: teto do SEI em 2 com fatia da captura em 3 — as capturas tomavam as 2 vagas e a árvore passou 11 h
+    sem rodar. A fatia efetiva fica em teto − 1."""
+    sup = _sup(esquema_tmp, tetos={"sei_rj_ip": 6, "sei_captura": 3})
+    try:
+        assert sup.tetos_efetivos()["sei_captura"] == 3
+        con.execute("INSERT INTO metricas(no, nome, valor, rotulos) VALUES (NULL, 'teto_adaptativo', 2, %s)",
+                    (json.dumps({"etiqueta": "sei_rj_ip"}),))
+        sup._teto_lido_em = 0.0
+        assert sup.tetos_efetivos()["sei_captura"] == 1
+        con.execute("INSERT INTO metricas(no, nome, valor, rotulos) VALUES (NULL, 'teto_adaptativo', 1, %s)",
+                    (json.dumps({"etiqueta": "sei_rj_ip"}),))
+        sup._teto_lido_em = 0.0
+        assert sup.tetos_efetivos()["sei_captura"] == 1   # com 1 vaga não há o que dividir: a fatia não zera a captura
+    finally:
+        sup.fechar()
+
+
 
 @precisa_pg
 def test_no_publica_a_capacidade_de_presenca(con, esquema_tmp, monkeypatch):

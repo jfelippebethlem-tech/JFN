@@ -574,7 +574,14 @@ class Supervisor:
                 self._teto_vivo = {TA.ETIQUETA: v} if v else {}
             else:
                 self._teto_vivo = {}
-        return {**self.tetos, **{k: min(v, self.tetos.get(k, v)) for k, v in self._teto_vivo.items()}}
+        t = {**self.tetos, **{k: min(v, self.tetos.get(k, v)) for k, v in self._teto_vivo.items()}}
+        # 9/12/2026: a fatia do E3 (sei_captura 3) foi pensada para o teto do SEI em 4–6; com o adaptativo preso em 2
+        # as capturas (prioridade 45) ocupavam as 2 vagas sem parar e a árvore (E2) ficou 11 h sem rodar (11.446 na
+        # fila). A fatia nunca passa de teto − 1: sobra sempre uma vaga do SEI para quem não é captura.
+        ip = t.get(TA.ETIQUETA)
+        if ip and ip >= 2 and "sei_captura" in t:
+            t["sei_captura"] = min(t["sei_captura"], ip - 1)
+        return t
 
     def uma_volta(self) -> dict:
         r: dict = {"no": self.no}
