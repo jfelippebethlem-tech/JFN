@@ -79,7 +79,7 @@ def texto_de_zip(body: bytes) -> str:
         total += len(dados)
         try:
             txt = (_texto_do_membro(nome, dados) or "").strip()
-        except Exception as exc:          # extrator de terceiro em arquivo hostil: um membro não derruba o pacote
+        except (RuntimeError, ValueError, OSError) as exc:   # membro hostil (fitz/PIL) não derruba o pacote
             logger.warning("zip_texto: membro %r falhou: %s", nome[:60], str(exc)[:80])
             txt = ""
         if txt:
