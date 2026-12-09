@@ -314,6 +314,15 @@ def gravar(con, esquema: str, did: str, versao: str, escopo: str, rodada: str, a
 
     from compliance_agent.adaptadores.achados import gravar as gravar_achados
     r = gravar_achados(con, esquema, achados)
+    # 9/12/2026: o achado IGUAL ao de uma rodada anterior (mesma origem e hash de entradas) bate no ON CONFLICT e
+    # ficava com o `resultado` (rodada, vínculo) da rodada velha — a conferência contava só os novos (declarou 102,
+    # contou 84: 4 detectores em falhou_efeito). A rodada atual passa a marcar todos os seus achados; o que deixou de
+    # disparar segue com a rodada em que disparou.
+    con.cursor().executemany(
+        f'UPDATE "{esquema}".execucao_regra SET resultado = %s WHERE origem = %s AND regra_id = %s '
+        "AND regra_versao = %s AND entradas_hash = %s AND resultado IS DISTINCT FROM %s",
+        [(Jsonb(a.execucao.resultado), a.execucao.origem, a.execucao.regra_id, a.execucao.versao,
+          a.execucao.entradas_hash, Jsonb(a.execucao.resultado)) for a in achados])
     res = {**resumo, "rodada": rodada, "escopo": escopo, "n_achados": len(achados), "e9_versao": E9.VERSAO,
            "geracao": "e10"}
     eh = hash_entradas({"rodada": rodada, "resumo": resumo})

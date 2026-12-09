@@ -182,6 +182,24 @@ def test_handler_idempotente_le_a_e9_e_efeito_conferido(pg, fonte):
 
 
 @precisa_pg
+def test_rodada_nova_leva_o_achado_que_se_repete(pg, fonte):
+    """9/12/2026: com a rodada nova (conjunto de disparos mudou), o achado IGUAL ao da rodada anterior batia no ON
+    CONFLICT e ficava com a rodada velha — a conferência contava só os novos (declarou 102, contou 84) e o job ia a
+    falhou_efeito. Agora a rodada atual marca TODOS os seus achados; o que deixou de disparar fica na rodada velha."""
+    con, e9, e10, veredito = pg
+    did = "e10.ob_antes_da_liquidacao"
+    payload = {"detector": did, "fonte": str(fonte), "dsn": DSN, "esquema": e10, "esquema_e9": e9}
+    r1 = D.ESTAGIO.handler(payload, _ctx(did))
+    assert r1.efeito["achados"] == 1
+    veredito("010100|2025OB2|2025", "E")                                # a OB2 passa a disparar: rodada nova
+    r2 = D.ESTAGIO.handler(payload, _ctx(did))
+    assert r2.efeito["rodada"] != r1.efeito["rodada"] and r2.efeito["achados"] == 2
+    assert r2.efeito["achados_novos"] == 1                               # a OB1 não vira achado duplicado
+    assert D.ESTAGIO.efeito(payload, _ctx(did), r2) is True
+    assert con.execute(f'SELECT count(*) FROM "{e10}".achado').fetchone()[0] == 2
+
+
+@precisa_pg
 def test_sem_elegivel_zero_achado_declarado_e_conferido(pg, fonte):
     con, e9, e10, veredito = pg
     veredito("010100|2025OB1|2025", "I:TRANSFERENCIA")
