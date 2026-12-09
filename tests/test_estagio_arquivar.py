@@ -175,3 +175,42 @@ def test_rel_pula_a_copia_de_outra_versao_e_acha_a_certa_na_raiz_seguinte(tmp_pa
     assert E7.localizar(None, "330001/000619/2026", "sei:134000311", sha, {"rel": rel}) == frio / rel
     # nenhuma cópia com o sha do job ⇒ None (não está no disco), nunca a cópia de outra versão
     assert E7.localizar(None, "330001/000619/2026", "sei:134000311", "0" * 64, {"rel": rel}) is None
+
+
+def _indice(tmp_path, nome, caminho, status="ok"):
+    import sqlite3
+    db = tmp_path / nome
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE membros(maquina, caminho, chave, nome, bytes, md5, processo, cnpj, local_apagado_em)")
+    c.execute("CREATE TABLE copias(chave, destino, url, status, conferido_em)")
+    c.execute("INSERT INTO membros VALUES ('vm2', ?, 'k1', 'x.pdf', 10, 'abc', NULL, NULL, NULL)", (caminho,))
+    c.execute("INSERT INTO copias VALUES ('k1', 'hd2', 'u', ?, NULL)", (status,))
+    c.commit()
+    c.close()
+    return db
+
+
+def test_legado_ja_guardado_por_outro_no_e_achado_no_indice_sincronizado(tmp_path):
+    """8/12/2026: 121 jobs do E7 na quarentena «original não está no disco e não há arquivamento» — o PDF legado tinha
+    sido guardado pelo zelador da VM-2 (índice vm2.db, cópia hd2 ok) e o OCR leu da porta; o E7 só olhava o disco."""
+    rel = "integra_270006_012291_2024/054.pdf"
+    vm2 = _indice(tmp_path, "vm2.db", f"/home/ubuntu/arquivo_frio/sei_cache/{rel}")
+    achado = E7.na_porta_legado(rel, bancos=[_indice(tmp_path, "local.db", "/outro/caminho.pdf"), vm2])
+    assert achado and achado["chave"] == "k1" and achado["indice"] == "vm2.db"
+    assert E7.na_porta_legado("integra_270006_012291_2024/05.pdf", bancos=[vm2]) is None      # sufixo exato, com '/'
+
+
+def test_legado_com_copia_que_nao_confere_nao_conta(tmp_path):
+    rel = "integra_270006_012291_2024/054.pdf"
+    assert E7.na_porta_legado(rel, bancos=[_indice(tmp_path, "vm2.db", f"/x/{rel}", status="falhou")]) is None
+
+
+def test_conferir_do_ja_na_porta_nao_exige_registro_no_pg(tmp_path, monkeypatch):
+    rel = "integra_270006_012291_2024/054.pdf"
+    monkeypatch.setattr(E7, "na_porta_legado", lambda r, bancos=None: {"chave": "k1"} if r == rel else None)
+    monkeypatch.setattr(O, "raizes_legado", lambda: [tmp_path / "raiz"])
+    c = E7.conferir(None, {"ja_na_porta": True, "rel": rel})
+    assert c["ok"] is True
+    (tmp_path / "raiz" / rel).parent.mkdir(parents=True)
+    (tmp_path / "raiz" / rel).write_bytes(b"%PDF")
+    assert E7.conferir(None, {"ja_na_porta": True, "rel": rel})["ok"] is False   # o original reapareceu: o E7 tem trabalho

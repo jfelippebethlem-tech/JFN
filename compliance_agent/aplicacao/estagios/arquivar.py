@@ -186,6 +186,29 @@ def localizar(con, processo: str, doc_id: str, sha: str, payload: dict) -> Path 
     return None if p is not None and AR.cache_frio().resolve() in Path(p).resolve().parents else p
 
 
+def na_porta_legado(rel: str, bancos: list | None = None) -> dict | None:
+    """Item da fila legada (`rel`) já guardado na porta por QUALQUER nó: o índice local e os sincronizados das outras
+    máquinas (`armazenamento.bancos()`), com cópia conferida (status ok). None se nenhum índice tem.
+
+    8/12/2026: 121 jobs do E7 iam à quarentena «original não está no disco e não há arquivamento» — o zelador da VM-2
+    tinha guardado o PDF (índice vm2.db, hd2 ok), o OCR do it-campo leu da porta e o evento do OCR criou o E7, que só
+    olhava o disco e o PG. Casa pelo sufixo `/<rel>` (integra_<tag>/NNN.pdf), o mesmo nome em qualquer raiz."""
+    import sqlite3
+    if bancos is None:
+        from compliance_agent import armazenamento as AR
+        bancos = AR.bancos()
+    for db in bancos:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)
+        try:
+            r = con.execute("SELECT m.chave, m.caminho, m.md5 FROM membros m JOIN copias c ON c.chave = m.chave "
+                            "WHERE m.caminho LIKE ? AND c.status = 'ok' LIMIT 1", ("%/" + rel,)).fetchone()
+        finally:
+            con.close()
+        if r:
+            return {"chave": r[0], "caminho": r[1], "md5": r[2], "indice": Path(db).name}
+    return None
+
+
 def no_do_original(con, processo: str, doc_id: str, sha: str, payload: dict, aqui: str) -> str | None:
     """O OUTRO nó da lista do job que guarda o original, ou None (5/12/2026).
 
@@ -241,6 +264,12 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                 ef = {"processo": processo, "doc_id": doc_id, "sha256": sha, "destino": destino.nome, **ja,
                       "ja_arquivado": True, "liberado_bytes": 0, "versao": VERSAO}
                 return Resultado(efeito=ef, eventos=[])
+            if payload.get("rel") and not ja:               # legado já guardado por outro nó (8/12/2026)
+                np_ = na_porta_legado(str(payload["rel"]))
+                if np_:
+                    ef = {"processo": processo, "doc_id": doc_id, "sha256": sha, "rel": str(payload["rel"]),
+                          "ja_na_porta": True, "porta": np_, "liberado_bytes": 0, "versao": VERSAO}
+                    return Resultado(efeito=ef, eventos=[])
             outro = no_do_original(con, processo, doc_id, sha, payload, ctx.no)
             if outro:
                 raise Adiado(f"{processo} {doc_id}: original {sha[:12]} está no nó {outro}, não em {ctx.no} — "
@@ -285,6 +314,11 @@ def obter_fila_legada() -> set[str]:
 
 
 def conferir(con, ef: dict) -> dict:
+    if ef.get("ja_na_porta"):                    # legado guardado por outro nó: nada a liberar aqui
+        c = {"copia_na_porta": na_porta_legado(ef["rel"]) is not None,
+             "sem_original_local": not any((r / ef["rel"]).is_file() for r in O.raizes_legado())}
+        c["ok"] = all(c.values())
+        return c
     r = registro(con, ef["processo"], ef["doc_id"], ef["sha256"], ef["destino"])
     if r is None:
         return {"ok": False, "motivo": "arquivamento não está no PG (cópia não conferida — o original ficou)"}
