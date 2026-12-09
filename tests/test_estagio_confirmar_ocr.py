@@ -204,3 +204,30 @@ def test_entrega_crua_do_legado_fora_do_itcampo_espera_em_vez_de_ir_a_quarentena
     (tmp_path / "integra_x").mkdir()
     (tmp_path / "integra_x" / "001.ocr_gpu.txt").write_text("[página 1]\nR$ 1.234,56 pagos", encoding="utf-8")
     assert C.e5_legado("integra_x/001.pdf", no="vm2")["paginas"]
+
+
+def test_pdf_para_os_numeros_fora_do_itcampo_tambem_espera(monkeypatch):
+    # 9/12/2026: a 2ª busca do PDF (a das páginas com número) não passava o nó; 20 E6 na VM-2 foram à quarentena com
+    # «PDF não está em nenhuma raiz nem na porta única (HD desligado?)» em vez de esperar o it-campo
+    import pytest
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    from compliance_agent.fluxo.fila import Adiado
+
+    class _Con:
+        def close(self):
+            pass
+    chamadas = []
+
+    def _localizar(con, processo, doc_id, sha, payload, no=None):
+        chamadas.append(no)
+        raise Adiado("PDF só no HD do it-campo")
+    monkeypatch.setattr(C.T, "alvo_do", lambda payload, ctx: ("300001/003004/2026", "135530824", "abc"))
+    monkeypatch.setattr(C.T, "conectar", lambda *a: _Con())
+    monkeypatch.setattr(BO, "no_atual", lambda: "vm2")
+    monkeypatch.setattr(C.T, "ler_lateral", lambda caminho: ({"paginas": []}, ""))
+    monkeypatch.setattr(C, "numeros_do_ocr", lambda e5: [{"pagina": 1, "motor": "surya"}])
+    monkeypatch.setattr(C, "obter_fontes", lambda: object())
+    monkeypatch.setattr(C.O, "localizar_pdf", _localizar)
+    with pytest.raises(Adiado):
+        C._handler({"rel": "integra_300001_003004_2026/032.pdf"}, None)
+    assert chamadas == ["vm2"]

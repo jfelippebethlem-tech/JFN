@@ -308,7 +308,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
             {"disponivel": False, "motivo": "sem número", "chaves": {}}, []
         rasterizacao = {}
         if numeros:
-            pdf = O.localizar_pdf(con, processo, doc_id, sha, payload)
+            pdf = O.localizar_pdf(con, processo, doc_id, sha, payload, no=no)    # 9/12: sem o nó, ia à quarentena
             # uma abertura do PDF e uma rasterização por (página, dpi) no job: a leitura independente e o recorte
             # usam a MESMA imagem a 200 dpi (antes, cada um renderizava e abria o PDF de novo)
             with O.rasterizacao_unica() as ras:
