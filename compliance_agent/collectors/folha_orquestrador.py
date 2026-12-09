@@ -52,9 +52,9 @@ def _coletor_tjrj() -> dict:
 
 def _coletor_estado() -> dict:
     """Executivo do Estado (GESPERJ — API REST da SPA /remuneracao, descoberta 2026-07-17).
-    ~482k registros/competência em páginas de 50 → teto por run + retomada via progresso."""
+    Pelo CSV por partição (a paginação JSON da API é quebrada — 9/12/2026), 600 s por run, retomável."""
     from compliance_agent.collectors import folha_estado
-    return folha_estado.coletar(paginas_por_run=1500)
+    return folha_estado.coletar(segundos=600)
 
 
 def _coletor_camara() -> dict:

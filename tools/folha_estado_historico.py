@@ -4,11 +4,15 @@ desde 2020». Roda no it-campo (disco folgado; não pesa o compliance.db da VM-1
 cargo, vínculo, bruta, líquido e matrícula.
 
 CONFIABILIDADE (regra do dono: nenhuma margem de erro):
-  • competência só conta como COMPLETA com TODOS os cargos paginados até o fim, sem página com erro e sem bater no
-    teto de janela da API; aí, e só aí, grava ok_<AAAA-MM> com as contagens. Incompleta = refeita do zero na
-    próxima chamada (o arquivo parcial nunca é lido: o casador exige o marcador).
-  • a contagem gravada é conferida contra o totalElements da API para a competência (diferença vai no marcador).
-Reusa as funções do coletor da casa (`folha_estado._get/_cargos/_cpf_middle6`): mesma consulta, mesma máscara.
+  • 9/12/2026: a paginação JSON da API é QUEBRADA (página 1 repete 49 das 50 da página 0) — por isso 0/83 em 13 dias.
+    Agora é o mesmo método do coletor da casa (`folha_estado`): `/remuneracoes/csv` por partição (cargo; vínculo para
+    quem não tem cargo), linha DISTINTA gravada (o CSV repete linhas por artefato do servidor), CPF por (ID funcional,
+    nome) do mapa `cpf_por_id.json.gz` (semeado da cópia `fonte_coleta` do compliance.db e crescendo com as
+    consultas `?matricula=`), conferência da SOMA DAS LINHAS BRUTAS contra o totalElements (que conta as repetições).
+  • competência só conta como COMPLETA com TODAS as partições lidas e inteiras (distintas == linhas: a API só entrega
+    inteira a consulta de até 1.000 linhas — 9/12/2026), todo CPF desconhecido consultado e a soma das
+    brutas a ≤ 0,5 % do total; aí, e só aí, grava ok_<AAAA-MM>. Incompleta = refeita na próxima chamada (o arquivo
+    parcial nunca é lido: o casador exige o marcador; o que já se consultou de CPF fica no mapa).
 Uso: python -m tools.folha_estado_historico <dir> [--de 2020-01] [--ate AAAA-MM (padrão: mês passado)] [--max 6] [--paralelo 3]
 No fluxo: rotina diária no it-campo; cada execução faz no máximo --max competências pendentes (retoma pelos marcadores)."""
 from __future__ import annotations
@@ -16,6 +20,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -24,22 +29,8 @@ import httpx
 
 from compliance_agent.collectors import folha_estado as F
 
-PAUSA = 0.35
-# 5/12/2026: a API falha em rajadas à noite (~470 de ~1.500 páginas por mês no it-campo, 4/12–5/12) e o `_get` desiste
-# em ~40 s; uma página perdida reprova o mês inteiro, refeito do zero — 0/83 competências em 8 dias. A página espera a
-# API voltar (RODADAS × espera crescente) antes de contar como erro; a regra «incompleta não marca» não muda.
-RODADAS_PAGINA = 5
-ESPERA_PAGINA_S = 30.0
-
-
-def pagina(c: httpx.Client, params: dict) -> dict | None:
-    for n in range(RODADAS_PAGINA):
-        j = F._get(c, params)
-        if j is not None:
-            return j
-        if n + 1 < RODADAS_PAGINA:
-            time.sleep(ESPERA_PAGINA_S * (n + 1))
-    return None
+PAUSA = 0.2
+TOLERANCIA = 0.005
 
 
 def meses(de: str, ate: str) -> list[str]:
@@ -51,83 +42,90 @@ def meses(de: str, ate: str) -> list[str]:
     return out
 
 
-def pensoes(c: httpx.Client) -> list[int]:
-    """Códigos de `codTipoVinculo` de pensão (filtro oficial do /v3/api-docs da API; `vinculo`/`folhaRef` são
-    IGNORADOS por ela e devolvem o total inteiro — medido 4/12/2026)."""
+def carregar_mapa(d: Path) -> dict:
+    """(ID, nome) → (cpf, matrícula): o arquivo do próprio backfill + o que a cópia `fonte_coleta` do compliance.db
+    já sabe (sem ela, só o arquivo — o que faltar é consultado na API)."""
+    mapa: dict = {}
+    arq = d / "cpf_por_id.json.gz"
+    if arq.exists():
+        for k, v in json.load(gzip.open(arq, "rt")).items():
+            ident, _, nome = k.partition("|")
+            mapa[(ident, nome)] = tuple(v)
     try:
-        vs = c.get(f"{F._BASE}/remuneracoes/vinculos", headers=F._H, timeout=60).json()
-    except (httpx.HTTPError, ValueError):     # rede ou corpo não-JSON
-        return []
-    return sorted(int(v["codigo"]) for v in vs if "PENS" in str(v.get("descricao") or "").upper())
+        import sqlite3
+
+        from compliance_agent.fluxo import fonte_coleta
+        con = sqlite3.connect(f"file:{fonte_coleta.caminho()}?mode=ro", uri=True, timeout=60)
+        for k, v in F._mapa_cpf(con).items():
+            mapa.setdefault(k, v)
+        con.close()
+    except Exception as e:                    # sem a cópia: segue só com o arquivo, e diz
+        print(f"folha_estado_historico: sem a cópia do compliance.db para o mapa de CPF ({e})")
+    return mapa
 
 
-def _paginar(c, out, tot: dict, ano: int, mes: int, campo: str, cargo, so_sem_cargo: bool, pag: int) -> int | None:
-    """Lê a partição a partir de `pag` até o fim. None = completa; senão a página onde a API não respondeu."""
-    while True:
-        j = pagina(c, {"page": pag, "size": F._SIZE, "ano": ano, "mes": mes, campo: cargo})
-        if j is None:
-            return pag
-        for r in j.get("remuneracoes") or []:
-            if not r.get("nomeServidor") or (so_sem_cargo and r.get("funcaoCargo")):
-                continue
-            tot["sem_cargo"] += so_sem_cargo
-            out.write(json.dumps({"nome": r["nomeServidor"], "cpf": F._cpf_middle6(r.get("cpf") or ""),
-                                  "orgao": r.get("orgao") or "", "cargo": r.get("funcaoCargo") or "",
-                                  "vinculo": (r.get("vinculo") or "")[:50],
-                                  "bruta": float(r.get("totalVantagens") or 0),
-                                  "liquido": float(r.get("valorLiquido") or 0),
-                                  "matricula": (r.get("matriculaServidor") or "").strip()}, ensure_ascii=False) + "\n")
-            tot["linhas"] += 1
-        tot["paginas"] += 1
-        pag += 1
-        if pag >= (j.get("totalPages") or 0):
-            return None
-        if pag >= F._PAGINA_MAX:
-            tot["teto"] += 1
-            return None
-        time.sleep(PAUSA)
+_TRAVA_MAPA = threading.Lock()
+SALVAR_A_CADA = 2000    # consultas: o job tem teto de 6 h e o mapa precisa sobreviver a um mês interrompido
 
 
-def competencia(d: Path, comp: str) -> dict:
+def salvar_mapa(d: Path, mapa: dict) -> None:
+    with _TRAVA_MAPA:
+        tmp = d / "cpf_por_id.json.gz.tmp"
+        with gzip.open(tmp, "wt") as f:
+            json.dump({f"{i}|{n}": list(v) for (i, n), v in list(mapa.items())}, f)
+        tmp.replace(d / "cpf_por_id.json.gz")
+
+
+def competencia(d: Path, comp: str, mapa: dict) -> dict:
     marca = d / f"ok_{comp}"
     if marca.exists():
         return json.loads(marca.read_text())
     ano, mes = int(comp[:4]), int(comp[5:7])
     arq = d / f"gesperj_{comp}.jsonl.gz"
-    tot = {"competencia": comp, "linhas": 0, "paginas": 0, "erros": 0, "teto": 0}
-    with httpx.Client(timeout=40) as c, gzip.open(arq, "wt", encoding="utf-8") as out:
-        api = (F._get(c, {"page": 0, "size": 10, "ano": ano, "mes": mes}) or {}).get("totalElements")
-        cargos = F._cargos(c)
-        if not cargos or not api:
-            return {**tot, "erro": "API sem cargos ou sem total para a competência"}
-        if not pensoes(c):
-            return {**tot, "erro": "API sem a lista de vínculos (pensões) — partição incompleta, não coleta"}
-        # partição 1: por cargo (só alcança quem TEM cargo). Partição 2: pensionistas, que não têm cargo — medido em
-        # 4/12/2026 na competência 2020-01: soma por cargo = 408.363 de 512.527 (a diferença inteira eram linhas sem
-        # cargo; PENSÃO 91.243 + PENSÃO ESPECIAL 6.554). Na 2 só entra linha SEM cargo (a com cargo já veio na 1).
-        particoes = [("codCargo", cg, False) for cg in cargos] + [("codTipoVinculo", v, True) for v in pensoes(c)]
-        tot["sem_cargo"] = 0
-        tot["retomadas"] = 0
-        # 9/12/2026: 0/83 em 13 dias — a página que falhava cortava o RESTO da partição e reprovava o mês (~11 mil
-        # páginas, refeito do zero). Agora a falha guarda onde parou e é retomada dali ao fim da passada.
-        falhas = []
-        for campo, cargo, so_sem_cargo in particoes:
-            parou = _paginar(c, out, tot, ano, mes, campo, cargo, so_sem_cargo, 0)
-            if parou is not None:
-                falhas.append((campo, cargo, so_sem_cargo, parou))
-        if falhas:
-            time.sleep(ESPERA_PAGINA_S * 4)
-        for campo, cargo, so_sem_cargo, pag in falhas:
-            tot["retomadas"] += 1
-            if _paginar(c, out, tot, ano, mes, campo, cargo, so_sem_cargo, pag) is not None:
-                tot["erros"] += 1
+    tot = {"competencia": comp, "linhas": 0, "particoes": 0, "brutas": 0, "cpf_consultados": 0, "sem_cpf": 0}
+    with httpx.Client(timeout=60) as c, gzip.open(arq, "wt", encoding="utf-8") as out:
+        api = F._total_api(c, ano, mes)
+        cargos, vinc = F._cargos(c), F._vinculos_sem_cargo(c)
+        if not cargos or not api or not vinc:
+            return {**tot, "erro": "API sem cargos, sem vínculos ou sem total para a competência"}
+        for part in [{"codCargo": cg} for cg in cargos] + [{"codTipoVinculo": v} for v in vinc]:
+            brutas = F._csv(c, ano, mes, part)
+            if brutas is None:
+                return {**tot, "erro": f"partição {part} sem resposta — será refeita"}
+            if "codTipoVinculo" in part:          # na partição por vínculo só entra quem NÃO tem cargo
+                brutas = [x for x in brutas if not x[6].strip()]
+            tot["brutas"] += len(brutas)
+            distintas = dict.fromkeys(tuple(x) for x in brutas)
+            # consulta com mais de 1.000 linhas troca as que faltam por cópias (9/12/2026): o total bate, as distintas
+            # não — o mês com uma partição assim NÃO é completo, por mais que a soma bata
+            tot["particoes_incompletas"] = tot.get("particoes_incompletas", 0) + (len(distintas) != len(brutas))
+            for x in distintas:
+                ident, nome = F._id(x[3]), x[4]
+                cm = mapa.get((ident, nome))
+                if cm is None:
+                    cm = F._cpf_api(c, ano, mes, ident, nome)
+                    tot["cpf_consultados"] += 1
+                    if cm is None:
+                        return {**tot, "erro": "consulta de CPF sem resposta — será refeita"}
+                    mapa[(ident, nome)] = cm
+                    if tot["cpf_consultados"] % SALVAR_A_CADA == 0:
+                        salvar_mapa(d, mapa)
+                    time.sleep(PAUSA)
+                tot["sem_cpf"] += not cm[0]
+                out.write(json.dumps({"nome": nome, "cpf": cm[0], "orgao": x[2], "cargo": x[6], "vinculo": x[5][:50],
+                                      "bruta": F._num(x[12]), "liquido": F._num(x[14]), "matricula": cm[1]},
+                                     ensure_ascii=False) + "\n")
+                tot["linhas"] += 1
+            tot["particoes"] += 1
+            time.sleep(PAUSA)
     tot["total_api"] = api
-    tot["diferenca_api"] = api - tot["linhas"]
-    if tot["erros"] or tot["teto"]:
-        tot["erro"] = "incompleta: página com erro ou teto de janela — será refeita"
+    tot["diferenca_api"] = api - tot["brutas"]
+    if tot.get("particoes_incompletas"):
+        tot["erro"] = (f"incompleta: {tot['particoes_incompletas']} partição(ões) acima de 1.000 linhas, que a API não "
+                       "entrega inteiras — não marca")
         return tot
-    if abs(tot["diferenca_api"]) > 0.005 * api:          # a partição por cargo perdeu linhas: não é completa
-        tot["erro"] = f"incompleta: {tot['linhas']} linhas contra {api} da API — será refeita"
+    if abs(tot["diferenca_api"]) > TOLERANCIA * api:    # linha fora das partições: não é completa
+        tot["erro"] = f"incompleta: {tot['brutas']} linhas brutas contra {api} da API — será refeita"
         return tot
     marca.write_text(json.dumps(tot))
     return tot
@@ -156,8 +154,12 @@ def main(argv=None) -> int:
         return 1
     todas = meses(a.de, a.ate)
     pendentes = [c for c in todas if not (a.dir / f"ok_{c}").exists()][:a.max]
-    with ThreadPoolExecutor(a.paralelo) as ex:
-        res = list(ex.map(lambda c: competencia(a.dir, c), pendentes))
+    mapa = carregar_mapa(a.dir)
+    try:
+        with ThreadPoolExecutor(a.paralelo) as ex:
+            res = list(ex.map(lambda c: competencia(a.dir, c, mapa), pendentes))
+    finally:
+        salvar_mapa(a.dir, mapa)              # o CPF consultado não se pede de novo, nem se o mês falhou
     ok = [r for r in res if "erro" not in r]
     feitas = sum(1 for c in todas if (a.dir / f"ok_{c}").exists())
     estado = "ok" if len(ok) == len(res) else "INCOMPLETO"

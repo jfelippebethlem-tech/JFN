@@ -1,6 +1,16 @@
 # -*- coding: utf-8 -*-
 """folha_estado — folha de ATIVOS do Executivo do Estado do RJ (GESPERJ).
 
+9/12/2026 — A PAGINAÇÃO JSON DA API É QUEBRADA e a coleta passou a ser pelo CSV. Medido: a página 1 repete 49 das
+50 linhas da página 0 (sem filtro, por cargo, em 2020 e 2026; `sort` ignorado); no cargo 1 de 2020-01 a paginação
+inteira trouxe 51 linhas distintas de 83. Por isso `registros_folha` tinha 19–66 % do total (2026-09: 324.051 de
+493.865). Agora: `/remuneracoes/csv` por PARTIÇÃO (cargo; vínculo para quem não tem cargo) traz o conjunto inteiro
+(o do mês inteiro dá 504). O CSV repete linhas idênticas por artefato do servidor (1.000 em dobro e 349 em triplo no
+vínculo 3; a consulta por matrícula de cada uma devolve 1 linha) e o `totalElements` conta as repetições — por isso
+a conferência é a SOMA DAS LINHAS BRUTAS das partições contra o total, e o que se grava é a linha distinta. O CSV não
+traz CPF: vem do que a base já sabe por (ID funcional, nome) e, faltando, da consulta `?matricula=` (1 pedido).
+O histórico abaixo descreve a coleta antiga pela paginação, mantido como registro do que já se mediu.
+
 A SPA https://www.rj.gov.br/remuneracao/ consome uma API REST aberta (descoberta no bundle
 2026-07-17): ``/remuneracao/api/rest/remuneracoes?page=&size=&ano=&mes=``, com órgão, nome,
 CPF mascarado (middle-6), cargo, vínculo e valores.
@@ -39,7 +49,10 @@ por banco ocupado nunca marca. Grava em ``registros_folha`` (fonte=gesperj_estad
 """
 from __future__ import annotations
 
+import csv
+import io
 import json
+import sqlite3
 import time
 from datetime import date
 
@@ -49,7 +62,6 @@ from compliance_agent.collectors.arquivos import abrir_banco, dir_dados, gravar_
 _BASE = "https://www.rj.gov.br/remuneracao/api/rest"
 _H = {"User-Agent": "Mozilla/5.0 (X11; Linux) JFN-Compliance/2.0"}
 _FONTE = "gesperj_estado"
-_PROGRESSO = dir_dados() / "folha_estado_progresso.json"
 # lock de instância única, como constante para o teste não disputar o flock de um run em curso
 _LOCK = dir_dados() / "folha_estado.lock"
 # {competência: totalElements da API quando a varredura TERMINOU} — 4/12/2026: o progresso marcava «completa» e o
@@ -57,7 +69,6 @@ _LOCK = dir_dados() / "folha_estado.lock"
 # abandonada com 1 de 495.154). Agora a competência é revarrida quando o total da API mudou desde a varredura.
 _VARRIDAS = dir_dados() / "folha_estado_varridas.json"
 _JANELA_COMPETENCIAS = 3          # as N mais recentes com dado são conferidas, da mais antiga para a mais nova
-_TOLERANCIA = 0.005
 _SIZE = 50  # máximo aceito pela API (validação rejeita >50 e <10)
 # TETO DE JANELA DO BACKEND. Medido em 31/07/26: a partir da página 10.000 a API devolve HTTP 200
 # com a MESMA fatia de 50 registros (páginas 12825, 12826, 12840, 12864 e 17000 têm overlap 50/50),
@@ -71,10 +82,6 @@ _PAGINA_MAX = 10_000
 # Esperas pelo banco antes de desistir do lote: 15+30+...+90 s ≈ 5,5 min. A varredura completa
 # leva horas e cruza com o `sweep_sei` (cron */30) escrevendo no mesmo compliance.db.
 _ESPERAS_BANCO = 6
-_SQL_INSERT = (
-    "INSERT INTO registros_folha (cpf,nome,orgao_codigo,orgao_nome,cargo,vinculo,competencia,"
-    "remuneracao_bruta,remuneracao_liquida,abonos,descontos,matricula,fonte,created_at) "
-    f"VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'{_FONTE}',datetime('now'))")
 
 
 def _get(client: httpx.Client, params: dict) -> dict | None:
@@ -133,15 +140,80 @@ def _cargos(client: httpx.Client) -> list[int]:
     return []
 
 
-def _pensoes(client: httpx.Client) -> list[int]:
-    """`codTipoVinculo` de pensão: partição dos pensionistas, que NÃO têm cargo e por isso nenhuma partição por cargo
-    os alcança (soma por cargo de 2020-01 = 408.363 de 512.527; a diferença inteira era pensão). Filtro OFICIAL do
-    /v3/api-docs (`vinculo`, `folhaRef`, `orgao` são ignorados pela API e devolvem o total inteiro — 4/12/2026)."""
+# Vínculos sem linha SEM cargo (9/12/2026): EFETIVO tem ~330 mil linhas e o CSV dele estoura (504); se um mês tiver
+# linha sem cargo nesses vínculos, a soma das partições fica abaixo do total e a conferência ACUSA (nunca some calada).
+_SO_COM_CARGO = {"EFETIVO", "CONCURSO PUBLICO"}
+_STAGE = "folha_estado_stage"            # linhas da competência em coleta; viram registros_folha só no fim, juntas
+_STAGE_PART = "folha_estado_stage_part"  # partições já lidas (é o progresso: retomada sem arquivo à parte)
+
+
+def _vinculos_sem_cargo(client: httpx.Client) -> list[int]:
+    """`codTipoVinculo` de todos os vínculos menos `_SO_COM_CARGO`: a partição de quem não tem cargo. Até 9/12 era só a
+    pensão; ficavam fora PARTIC PEOp, REQUISICAO INTERNA (Segurança Presente), CONTR TEMPORARIO, FUNCAO DE CONFIANCA…"""
     try:
         vs = client.get(f"{_BASE}/remuneracoes/vinculos", headers=_H, timeout=60).json()
     except (httpx.HTTPError, ValueError):     # rede ou corpo não-JSON
         return []
-    return sorted(int(v["codigo"]) for v in vs if "PENS" in str(v.get("descricao") or "").upper())
+    return sorted(int(v["codigo"]) for v in vs
+                  if str(v.get("descricao") or "").strip().upper() not in _SO_COM_CARGO)
+
+
+def _csv(client: httpx.Client, ano: int, mes: int, filtro: dict) -> list[list[str]] | None:
+    """Linhas BRUTAS (com as repetições do servidor) do CSV da partição, sem o cabeçalho. None = não veio."""
+    for tent in range(4):
+        try:
+            r = client.get(f"{_BASE}/remuneracoes/csv", params={"ano": ano, "mes": mes, **filtro}, headers=_H,
+                           timeout=300)
+        except httpx.HTTPError:
+            time.sleep(2 * (tent + 1))
+            continue
+        if r.status_code == 200:
+            linhas = list(csv.reader(io.StringIO(r.content.decode("utf-8-sig")), delimiter=";"))
+            if not linhas or linhas[0][:5] != _CABECALHO[:5]:
+                return None                  # corpo que não é o CSV esperado (página de erro com 200)
+            return [x for x in linhas[1:] if len(x) >= len(_CABECALHO)]
+        if r.status_code in (429, 502, 503, 504):
+            time.sleep(4 * (tent + 1))
+            continue
+        return None
+    return None
+
+
+_CABECALHO = ["Competência", "Folha", "Órgão", "ID Funcional do Servidor", "Nome do Servidor", "Vínculo", "Cargo",
+              "Regime Jurídico", "Data de Exercício", "Data de Aposentadoria", "Carga Horária", "Data de Exoneração",
+              "Total Vantagens", "Total Descontos", "Remuneração Líquida", "Lotação"]
+
+
+def _num(v: str) -> float:
+    """"19.681,33" → 19681.33 (vazio → 0)."""
+    return float(v.replace(".", "").replace(",", ".")) if v.strip() else 0.0
+
+
+def _id(matricula: str) -> str:
+    """ID funcional do CSV ↔ matrícula da API sem o dígito ("50959204-2" → "50959204"), sem zeros à esquerda."""
+    return (matricula or "").split("-")[0].strip().lstrip("0")
+
+
+def _mapa_cpf(con) -> dict[tuple[str, str], tuple[str, str]]:
+    """(ID, nome) → (cpf middle-6, matrícula com dígito) do que a base já tem. Por (ID, nome) e não só ID: medido em
+    9/12, 297 IDs da base têm mais de uma pessoa (um deles, centenas) — ID sozinho trocaria o CPF de gente."""
+    m: dict[tuple[str, str], tuple[str, str]] = {}
+    for mat, nome, cpf in con.execute("SELECT matricula, nome, cpf FROM registros_folha WHERE fonte=? "
+                                      "AND coalesce(cpf,'')<>'' AND coalesce(matricula,'')<>''", (_FONTE,)):
+        m.setdefault((_id(mat), nome), (cpf, mat))
+    return m
+
+
+def _cpf_api(client: httpx.Client, ano: int, mes: int, ident: str, nome: str) -> tuple[str, str] | None:
+    """CPF (middle-6) e matrícula pela consulta `?matricula=` (page 0 — só a paginação é quebrada). None = a API não
+    respondeu (tentar de novo depois); ("", ident) = respondeu e não há a pessoa com esse nome."""
+    j = _get(client, {"page": 0, "size": _SIZE, "ano": ano, "mes": mes, "matricula": ident})
+    if j is None:
+        return None
+    for r in j.get("remuneracoes") or []:
+        if r.get("nomeServidor") == nome and _id(r.get("matriculaServidor") or "") == ident:
+            return _cpf_middle6(r.get("cpf") or ""), (r.get("matriculaServidor") or ident).strip()
+    return "", ident
 
 
 def _total_api(client: httpx.Client, ano: int, mes: int) -> int:
@@ -158,8 +230,9 @@ def _varridas() -> dict:
 
 
 def _alvo(client: httpx.Client, con, ultima: tuple[int, int]) -> tuple[str, int] | None:
-    """A competência mais ANTIGA (entre as `_JANELA_COMPETENCIAS` mais recentes) que falta: banco abaixo do total da
-    API e não varrida até o fim com ESTE total. None = todas em dia."""
+    """A competência mais ANTIGA (entre as `_JANELA_COMPETENCIAS` mais recentes) que falta: não varrida até o fim com
+    o total ATUAL da API (a API publica aos poucos). None = todas em dia. Não compara com a contagem do banco: o
+    total da API conta as linhas repetidas do servidor, a base guarda as distintas."""
     a, m = ultima
     comps = []
     for _ in range(_JANELA_COMPETENCIAS):
@@ -169,186 +242,190 @@ def _alvo(client: httpx.Client, con, ultima: tuple[int, int]) -> tuple[str, int]
     for a, m in reversed(comps):
         comp = f"{a:04d}-{m:02d}"
         api = _total_api(client, a, m)
-        if not api:
-            continue
-        no_banco = con.execute("SELECT count(*) FROM registros_folha WHERE fonte=? AND competencia=?",
-                               (_FONTE, comp)).fetchone()[0]
-        if no_banco < api * (1 - _TOLERANCIA) and feitas.get(comp) != api:
+        if api and feitas.get(comp) != api:
             return comp, api
     return None
 
 
-def _carregar_progresso() -> dict:
-    """{"competencia","cargo","pagina","completa"} do último run, ou {} (ausente/corrompido)."""
-    try:
-        p = json.loads(_PROGRESSO.read_text())
-        return p if isinstance(p, dict) else {}
-    except Exception:
-        return {}
+def _preparar(con) -> None:
+    cols = {r[1] for r in con.execute("PRAGMA table_info(registros_folha)")}
+    if "matricula" not in cols:   # matrícula desambigua homônimos (2 "JOSE DA SILVA" PROFESSOR no mesmo órgão)
+        con.execute("ALTER TABLE registros_folha ADD COLUMN matricula VARCHAR(30)")
+    con.execute(f"CREATE TABLE IF NOT EXISTS {_STAGE} (competencia TEXT, particao TEXT, cpf TEXT, nome TEXT, "
+                "orgao_nome TEXT, cargo TEXT, vinculo TEXT, bruta REAL, liquida REAL, descontos REAL, matricula TEXT)")
+    con.execute(f"CREATE TABLE IF NOT EXISTS {_STAGE_PART} (competencia TEXT, particao TEXT, brutas INTEGER, "
+                "distintas INTEGER, PRIMARY KEY (competencia, particao))")
+    con.commit()
 
 
-def _salvar_progresso(comp: str, pagina: int, completa: bool = False,
-                      cargo: int | None = None) -> None:
-    # atômico: JSON truncado por crash faria o run recomeçar da pág. 0
-    gravar_atomico(_PROGRESSO, json.dumps({"competencia": comp, "cargo": cargo, "pagina": pagina,
-                                           "completa": completa}))
+def _escrever(con, fn) -> bool:
+    """Transação com espera pelo banco (o `sweep_sei` escreve no mesmo compliance.db). False = ocupado demais."""
+    for tent in range(_ESPERAS_BANCO):
+        try:
+            with con:
+                fn()
+            return True
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e).lower() and "busy" not in str(e).lower():
+                raise
+            time.sleep(15 * (tent + 1))
+    return False
 
 
-def coletar(paginas_por_run: int = 1500, pausa: float = 0.35, db_path: str | None = None) -> dict:
-    """Coleta incremental da competência mais recente. Idempotente (dedup) e resumível.
-    Lock de instância única: sweep manual × cron do orquestrador ao MESMO tempo leriam o mesmo
-    dedup inicial e duplicariam linhas — o segundo processo sai limpo."""
+def coletar(segundos: float = 600, pausa: float = 0.35, db_path: str | None = None) -> dict:
+    """Coleta a competência-alvo partição a partição pelo CSV, dentro de `segundos`; retoma de onde parou (as
+    partições lidas ficam em `_STAGE_PART`). Quando todas foram lidas, a competência inteira SUBSTITUI a anterior em
+    `registros_folha` numa só transação — o banco nunca fica com mês pela metade. Lock de instância única."""
     import fcntl
-    import sqlite3
+    inicio = time.monotonic()
     lock = open(_LOCK, "w")  # noqa: SIM115 — vive até o fim do run
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         lock.close()
-        return {"fonte": _FONTE, "erro": "já em execução (lock)", "paginas": 0, "novos": 0}
+        return {"fonte": _FONTE, "erro": "já em execução (lock)", "particoes": 0, "novos": 0}
     con = abrir_banco(db_path)
     con.execute("PRAGMA busy_timeout=60000")
-    # migração leve: matrícula desambigua homônimos (2 "JOSE DA SILVA" PROFESSOR na mesma
-    # secretaria são servidores DISTINTOS) e torna o dedup resumível sem subcontar
-    cols = {r[1] for r in con.execute("PRAGMA table_info(registros_folha)")}
-    if "matricula" not in cols:
-        con.execute("ALTER TABLE registros_folha ADD COLUMN matricula VARCHAR(30)")
-        con.commit()
-    tot = {"fonte": _FONTE, "paginas": 0, "novos": 0, "vistos": 0, "erros": 0}
+    tot = {"fonte": _FONTE, "particoes": 0, "linhas": 0, "sem_cpf": 0, "erros": 0}
     try:
-        with httpx.Client(timeout=40) as client:
-            # competência-alvo: TERMINAR a do progresso antes de pular para uma recém-publicada
-            # (senão a anterior ficaria ~parcial p/ sempre, indistinguível de completa)
-            prog = _carregar_progresso()
-            if prog.get("competencia") and not prog.get("completa"):
-                comp = prog["competencia"]
-                ano, mes = int(comp[:4]), int(comp[5:7])
-                pagina = int(prog.get("pagina", 0))
+        _preparar(con)
+        with httpx.Client(timeout=60) as client:
+            em_curso = con.execute(f"SELECT competencia FROM {_STAGE_PART} ORDER BY competencia LIMIT 1").fetchone()
+            if em_curso:                       # terminar a começada antes de pular para outra
+                comp = em_curso[0]
             else:
-                comp_am = ultima_competencia(client)
-                if not comp_am:
+                ult = ultima_competencia(client)
+                if not ult:
                     return {**tot, "erro": "nenhuma competência com dado (API fora?)"}
-                alvo = _alvo(client, con, comp_am)
-                if alvo is None:
-                    return {**tot, "competencia": f"{comp_am[0]:04d}-{comp_am[1]:02d}", "completa": True}
+                alvo = _alvo(client, con, ult)
+                if alvo is None:            # nada a coletar: o tempo vai para os CPFs pendentes
+                    return {**tot, "competencia": f"{ult[0]:04d}-{ult[1]:02d}", "completa": True,
+                            **_completar_cpf(client, con, inicio + segundos, pausa)}
                 comp = alvo[0]
-                ano, mes = int(comp[:4]), int(comp[5:7])
-                pagina = 0
+            ano, mes = int(comp[:4]), int(comp[5:7])
             tot["competencia"] = comp
-            # PARTIÇÃO POR CARGO: sem ela a varredura global morre no teto de janela (55%).
-            cargos = _cargos(client)
-            if not cargos:
-                return {**tot, "competencia": comp,
-                        "erro": "lista de cargos indisponível (/remuneracoes/cargos)"}
-            pens = _pensoes(client)
-            if not pens:
-                return {**tot, "competencia": comp,
-                        "erro": "lista de vínculos indisponível (/remuneracoes/vinculos): sem a partição de pensão"}
-            cargos = list(cargos) + [f"v{v}" for v in pens]      # partição: cargo (int) ou vínculo de pensão ("v22")
-            cargo_prog = prog.get("cargo") if prog.get("competencia") == comp else None
-            if cargo_prog in cargos:
-                i0 = cargos.index(cargo_prog)
-            else:  # progresso de antes da partição (ou cargo extinto): recomeça a varredura
-                i0, pagina = 0, 0
-            tot["cargos_total"], tot["cargos_feitos"] = len(cargos), i0
-            # dedup: o que já existe desta fonte nesta competência (matrícula desambigua homônimo)
-            vistos = {(r[0], r[1], r[2], r[3] or "") for r in con.execute(
-                "SELECT nome, cargo, orgao_nome, matricula FROM registros_folha "
-                "WHERE fonte=? AND competencia=?", (_FONTE, comp))}
-            lote: list[tuple] = []
-            cargo = cargos[i0]
-            fim = False  # acabou a competência inteira (último cargo esgotado)
-
-            def _gravar(completa: bool) -> bool:
-                """Grava o lote e o progresso. False = banco ocupado, o run tem de parar limpo.
-
-                A varredura inteira leva horas e o `sweep_sei` (cron */30) escreve no MESMO
-                compliance.db, segurando o lock por mais que o busy_timeout. Estourar ali perderia
-                o lote E o progresso; então espera, e se não der, para sem avançar o progresso —
-                as páginas não confirmadas voltam a ser pedidas no próximo run."""
-                nonlocal lote
-                if lote:
-                    for tent in range(_ESPERAS_BANCO):
-                        try:
-                            con.executemany(_SQL_INSERT, lote)
-                            con.commit()
-                            break
-                        except sqlite3.OperationalError as e:
-                            if "locked" not in str(e).lower() and "busy" not in str(e).lower():
-                                raise
-                            con.rollback()
-                            time.sleep(15 * (tent + 1))
-                    else:
-                        tot["erro"] = "banco ocupado por outro processo — run encerrado sem perder lugar"
-                        return False
-                    tot["novos"] += len(lote)
-                    lote = []
-                _salvar_progresso(comp, pagina, completa=completa, cargo=cargo)
-                return True
-
-            for idx in range(i0, len(cargos)):
-                cargo = cargos[idx]
-                if idx > i0:
-                    pagina = 0
-                while tot["paginas"] < paginas_por_run:
-                    filtro = ({"codTipoVinculo": int(cargo[1:])} if isinstance(cargo, str) else {"codCargo": cargo})
-                    j = _get(client, {"page": pagina, "size": _SIZE, "ano": ano, "mes": mes, **filtro})
-                    if j is None:
-                        tot["erros"] += 1
-                        break
-                    regs = j.get("remuneracoes") or []
-                    for r in regs:
-                        chave = (r.get("nomeServidor"), r.get("funcaoCargo"), r.get("orgao"),
-                                 (r.get("matriculaServidor") or "").strip())
-                        if not chave[0] or chave in vistos:
-                            tot["vistos"] += 1
-                            continue
-                        vistos.add(chave)
-                        lote.append((_cpf_middle6(r.get("cpf") or ""), r["nomeServidor"], "",
-                                     r.get("orgao") or "", r.get("funcaoCargo") or "",
-                                     (r.get("vinculo") or "")[:50], comp,
-                                     float(r.get("totalVantagens") or 0),
-                                     float(r.get("valorLiquido") or 0), 0.0,
-                                     float(r.get("totalDescontos") or 0), chave[3]))
-                    tot["paginas"] += 1
-                    pagina += 1
-                    # Fim da PARTIÇÃO (esperado) × teto de janela dentro dela (não deveria ocorrer:
-                    # a maior partição medida tem 340 páginas — se ocorrer, é aviso, não "completa").
-                    fim_cargo = fim_real = pagina >= (j.get("totalPages") or 0)
-                    if pagina >= _PAGINA_MAX and not fim_real:
-                        tot["teto_da_fonte"] = True  # parou por guarda, NÃO por ter acabado
-                        fim_cargo = True
-                    if len(lote) >= 1000 or fim_cargo:
-                        # só o ÚLTIMO cargo esgotado DE VERDADE fecha a competência
-                        fim = fim_real and idx == len(cargos) - 1
-                        if not _gravar(completa=fim):
-                            tot["completa"] = False
-                            return tot
-                    if fim_cargo:
-                        tot["cargos_feitos"] = idx + 1
-                        break
-                    time.sleep(pausa)
-                if tot["erros"] or tot["paginas"] >= paginas_por_run:
+            cargos, vinc = _cargos(client), _vinculos_sem_cargo(client)
+            if not cargos or not vinc:
+                return {**tot, "erro": "lista de cargos ou de vínculos indisponível — partição incompleta, não coleta"}
+            particoes = [f"c{c}" for c in cargos] + [f"v{v}" for v in vinc]
+            feitas = {r[0] for r in con.execute(f"SELECT particao FROM {_STAGE_PART} WHERE competencia=?", (comp,))}
+            mapa = _mapa_cpf(con)
+            for part in particoes:
+                if part in feitas:
+                    continue
+                if time.monotonic() - inicio > segundos:
                     break
-            _gravar(completa=fim)
-            tot["completa"] = fim
-            if fim:
-                # varredura até o fim: registra o total da API desta varredura e DECLARA o que ficou fora das
-                # partições (sem cargo e sem vínculo de pensão — inalcançável pela API, medido, nunca 0)
-                api = _total_api(client, ano, mes)
-                no_banco = con.execute("SELECT count(*) FROM registros_folha WHERE fonte=? AND competencia=?",
-                                       (_FONTE, comp)).fetchone()[0]
-                v = _varridas()
-                v[comp] = api
-                gravar_atomico(_VARRIDAS, json.dumps(v))
-                tot.update(total_api=api, no_banco=no_banco, fora_das_particoes=max(api - no_banco, 0))
+                filtro = {"codCargo": int(part[1:])} if part[0] == "c" else {"codTipoVinculo": int(part[1:])}
+                brutas = _csv(client, ano, mes, filtro)
+                if brutas is None:
+                    tot["erros"] += 1
+                    break
+                if part[0] == "v":             # na partição por vínculo só entra quem NÃO tem cargo
+                    brutas = [x for x in brutas if not x[6].strip()]
+                linhas = []
+                for x in dict.fromkeys(tuple(x) for x in brutas):     # distintas, na ordem
+                    ident, nome = _id(x[3]), x[4]
+                    cpf, mat = mapa.get((ident, nome), ("", ident))   # sem CPF conhecido: pendente, `_completar_cpf`
+                    tot["sem_cpf"] += not cpf
+                    linhas.append((comp, part, cpf, nome, x[2], x[6], x[5][:50], _num(x[12]), _num(x[14]),
+                                   _num(x[13]), mat))
+
+                # completa só se as distintas == brutas: o CSV de consulta com mais de 1.000 linhas troca as que faltam
+                # por cópias (o total bate, as distintas não). Na partição por vínculo, só a fração sem cargo conta.
+                distintas = len(set(tuple(x) for x in brutas))
+
+                def _gravar_part(linhas=linhas, n=len(brutas), part=part, d=distintas):
+                    con.execute(f"DELETE FROM {_STAGE} WHERE competencia=? AND particao=?", (comp, part))
+                    con.executemany(f"INSERT INTO {_STAGE} VALUES (?,?,?,?,?,?,?,?,?,?,?)", linhas)
+                    con.execute(f"INSERT OR REPLACE INTO {_STAGE_PART} VALUES (?,?,?,?)", (comp, part, n, d))
+                if not _escrever(con, _gravar_part):
+                    tot["erro"] = "banco ocupado por outro processo — run encerrado sem perder lugar"
+                    return tot
+                feitas.add(part)
+                tot["particoes"] += 1
+                tot["linhas"] += len(linhas)
+                time.sleep(pausa)
+            tot.update(particoes_total=len(particoes), particoes_feitas=len(feitas & set(particoes)))
+            tot["completa"] = set(particoes) <= feitas
+            if tot["completa"]:
+                tot.update(_fechar(client, con, comp, ano, mes))
+            tot.update(_completar_cpf(client, con, inicio + segundos, pausa))
     finally:
         con.close()
         lock.close()  # solta o flock
     return tot
 
 
+def _completar_cpf(client: httpx.Client, con, prazo: float, pausa: float) -> dict:
+    """Preenche o CPF das linhas que entraram sem ele (pessoa que a base ainda não conhecia — medido 9/12: os ~100 mil
+    pensionistas por mês, que a paginação nunca trouxe), da competência mais recente para trás, até `prazo`
+    (time.monotonic). Uma consulta `?matricula=` por pessoa vale para TODAS as competências dela (mesmo ID e nome)."""
+    r = {"cpf_consultados": 0, "cpf_preenchidos": 0}
+    pend = con.execute("SELECT matricula, nome, max(competencia) FROM registros_folha WHERE fonte=? AND "
+                       "coalesce(cpf,'')='' AND coalesce(matricula,'')<>'' AND instr(matricula,'-')=0 "
+                       "GROUP BY matricula, nome ORDER BY 3 DESC", (_FONTE,)).fetchall()
+    r["cpf_pendentes"] = len(pend)
+    for ident, nome, comp in pend:
+        if time.monotonic() > prazo:
+            break
+        cm = _cpf_api(client, int(comp[:4]), int(comp[5:7]), ident, nome)
+        r["cpf_consultados"] += 1
+        if cm is None:
+            break                                # API sem resposta: o resto fica para o próximo run
+        cpf, mat = cm
+        # não achada (cpf "") vira matrícula com "-?" para não ser consultada todo dia; o CPF segue vazio (PENDENTE)
+        mat = mat if cpf else f"{ident}-?"
+        if not _escrever(con, lambda: con.execute(
+                "UPDATE registros_folha SET cpf=?, matricula=? WHERE fonte=? AND matricula=? AND nome=? "
+                "AND coalesce(cpf,'')=''", (cpf, mat, _FONTE, ident, nome))):
+            break
+        r["cpf_preenchidos"] += bool(cpf)
+        time.sleep(pausa)
+    return r
+
+
+def _fechar(client: httpx.Client, con, comp: str, ano: int, mes: int) -> dict:
+    """Todas as partições lidas: ACRESCENTA a `registros_folha` as linhas que a base ainda não tem (chave nome, cargo,
+    órgão) numa transação e declara o que se sabe da completude. Não substitui: medido em 9/12/2026, a API só entrega
+    completa a consulta de até 1.000 linhas (acima, troca linhas por cópias — no JSON e no CSV); a coleta antiga pela
+    paginação tinha 67.670 linhas de 2026-09 que o CSV não trouxe. Toda linha das duas é real; a soma das duas é o
+    mais completo que a fonte permite até a partição fina (≤ 1.000 por consulta) existir."""
+    api = _total_api(client, ano, mes)
+    soma, parts, completas = con.execute(
+        f"SELECT coalesce(sum(brutas),0), count(*), coalesce(sum(brutas=distintas),0) FROM {_STAGE_PART} "
+        "WHERE competencia=?", (comp,)).fetchone()
+    antes = con.execute("SELECT count(*) FROM registros_folha WHERE fonte=? AND competencia=?",
+                        (_FONTE, comp)).fetchone()[0]
+    r = {"total_api": api, "soma_brutas": soma, "diferenca_api": api - soma, "antes": antes,
+         "particoes_completas": completas, "particoes_incompletas": parts - completas}
+    if not api:
+        return {**r, "erro": "total da API indisponível no fechamento — tenta de novo"}
+    # chave com o valor bruto: a mesma pessoa tem uma linha por folha (Mensal, 13º, OPERACOES SEGOV…) — a coleta antiga
+    # guardava uma só; sem o valor na chave, a folha extra de quem já estava na base nunca entraria
+    tem = {(n, c or "", o or "", round(b or 0, 2)) for n, c, o, b in con.execute(
+        "SELECT nome, cargo, orgao_nome, remuneracao_bruta FROM registros_folha WHERE fonte=? AND competencia=?",
+        (_FONTE, comp))}
+    novas = [x for x in con.execute(f"SELECT cpf,nome,orgao_nome,cargo,vinculo,competencia,bruta,liquida,descontos,"
+                                    f"matricula FROM {_STAGE} WHERE competencia=?", (comp,))
+             if (x[1], x[3] or "", x[2] or "", round(x[6] or 0, 2)) not in tem]
+
+    def _acrescentar():
+        con.executemany("INSERT INTO registros_folha (cpf,nome,orgao_codigo,orgao_nome,cargo,vinculo,competencia,"
+                        "remuneracao_bruta,remuneracao_liquida,abonos,descontos,matricula,fonte,created_at) "
+                        f"VALUES (?,?,'',?,?,?,?,?,?,0,?,?,'{_FONTE}',datetime('now'))", novas)
+        con.execute(f"DELETE FROM {_STAGE} WHERE competencia=?", (comp,))
+        con.execute(f"DELETE FROM {_STAGE_PART} WHERE competencia=?", (comp,))
+    if not _escrever(con, _acrescentar):
+        return {**r, "erro": "banco ocupado no fechamento — as partições ficam, o fechamento é refeito no próximo run"}
+    v = _varridas()
+    v[comp] = api
+    gravar_atomico(_VARRIDAS, json.dumps(v))
+    # conferida só com TODA partição completa e a soma batendo; senão a lacuna fica DECLARADA no retorno, nunca 0
+    return {**r, "acrescentadas": len(novas), "depois": antes + len(novas),
+            "conferida": completas == parts and soma == api}
+
+
 if __name__ == "__main__":
     import sys
-    teto = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 1500
-    print(json.dumps(coletar(paginas_por_run=teto), ensure_ascii=False), flush=True)
+    seg = float(sys.argv[1]) if len(sys.argv) > 1 else 600
+    print(json.dumps(coletar(segundos=seg), ensure_ascii=False), flush=True)

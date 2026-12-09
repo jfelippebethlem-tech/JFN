@@ -175,13 +175,21 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "(`empCodigo`, `subempCodigo`, `situacao`, `codCargo`, `codTipoVinculo`, `matricula`, `cpf`); "
             "`codTipoVinculo` filtra (PENSÃO = 22: 91.243 em 2020-01; códigos 19–24 são pensão). "
             "`/remuneracoes/csv` sem filtro estoura (HTTP 504 em 60 s). A ordem da listagem global "
-            "NÃO é estável entre chamadas (a página 0 alterna o 1º registro) — paginar o global é inseguro."),
+            "NÃO é estável entre chamadas (a página 0 alterna o 1º registro) — paginar o global é inseguro. "
+            "**9/12/2026 — regra medida: a API (JSON e `/csv`) só entrega INTEIRA a consulta de até 1.000 "
+            "linhas**; acima disso troca as que faltam por cópias — o `totalElements` (contagem verdadeira) bate "
+            "e as distintas não (cargo 418, 2026-09: 25.396 linhas, 4.756 distintas; nome=CARLOS 991→991, "
+            "nome=PEREIRA 1.087→1.002). Por isso a base tinha 19–66 % da folha e nenhum pensionista. O CSV não "
+            "traz CPF; `nome` exige ≥ 5 letras e casa por «contém»; matrícula só exata; `sort` ignorado."),
         caminho_alternativo=(
-            "`collectors/folha_estado.py` e `tools/folha_estado_historico.py` (4/12/2026): partição por "
-            "cargo (`codCargo`) + partição de pensão (`codTipoVinculo` 19–24, só as linhas sem cargo). "
-            "O que ainda ficar fora (sem cargo e sem vínculo de pensão) é medido contra o totalElements e "
-            "declarado (`fora_das_particoes`), nunca contado como 0."),
-        medido_em="2026-12-04",
+            "`collectors/folha_estado.py` (9/12/2026): `/remuneracoes/csv` por partição — cargo e, para quem "
+            "não tem cargo, vínculo (todos menos EFETIVO e CONCURSO PUBLICO) —, linhas ACRESCENTADAS à base "
+            "(nunca troca: a paginação antiga trouxe linhas que o CSV não traz), partição acima de 1.000 linhas "
+            "declarada incompleta, soma contra o totalElements declarada, CPF por (ID funcional, nome) da base ou "
+            "PENDENTE até a consulta `?matricula=`. Completar 100 % exige partir cada consulta a ≤ 1.000 (trechos "
+            "de nome: 600 consultas → 98,4 % de um cargo de 10.254) — custo a decidir pelo dono. "
+            "`tools/folha_estado_historico.py` não marca mês com partição incompleta."),
+        medido_em="2026-12-09",
     ),
     LimiteDeFonte(
         fonte="Folha do TJRJ (Anexo VIII CNJ) e Câmara Municipal do Rio",
