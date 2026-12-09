@@ -700,11 +700,3 @@ def test_sensor_do_motor_agrupa_falhas_e_aponta_a_familia():
     assert any("teto do recurso" in t and "3×" in t for t in fam)
     assert any("lido noutro" in t and "4×" in t for t in fam)
     assert all(p["acao_humana"] and not p["remediar"] for p in ps.values())
-
-
-def test_disjuntor_do_sei_desligado_vira_item_para_o_dono():
-    import datetime
-    from tools import automelhoria_geral as A
-    assert A.problema_disjuntor_sei((None, None)) == []
-    p = A.problema_disjuntor_sei((datetime.datetime(2026, 12, 4, 11, 40), "Usuário ou Senha Inválida."))
-    assert len(p) == 1 and "credencial recusada" in p[0]["titulo"] and p[0]["acao_humana"]

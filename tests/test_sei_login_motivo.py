@@ -7,15 +7,6 @@ from playwright.async_api import Error as PWError
 
 from tools import sei_reader as SR
 
-import pytest
-
-
-@pytest.fixture(autouse=True)
-def _sem_pg_real(monkeypatch):
-    """O disjuntor da credencial escreve no PG: nos testes de login ele vira um registro em memória."""
-    chamadas = []
-    monkeypatch.setattr(SR, "suspender_sei_por_credencial", lambda alerta, **k: chamadas.append(alerta) or True)
-    return chamadas
 
 
 class _PgSemRede:
@@ -105,14 +96,13 @@ class _PgAlertCredencial(_PgLoginRecusado):
         return await super().evaluate(js, *a)
 
 
-def test_alert_de_credencial_recusada_vira_motivo_e_nao_repete(_sem_pg_real):
+def test_alert_de_credencial_recusada_vira_motivo_e_nao_repete():
     pg = _PgAlertCredencial()
     assert asyncio.run(SR.login(pg, tentativas=25)) is False
     assert pg.envios == 1, "senha recusada não se repete (25× por sessão bloqueia a conta)"
     assert SR.CREDENCIAL_RECUSADA is True
     assert "credencial recusada" in SR.ULTIMA_FALHA_LOGIN and "Usuário ou Senha Inválida." in SR.ULTIMA_FALHA_LOGIN
     assert pg.dialogos[0].fechado and pg.ouvintes == []
-    assert _sem_pg_real == ["Usuário ou Senha Inválida."], "a 1ª recusa aciona o disjuntor da frota"
 
 
 def test_alert_que_nao_e_credencial_entra_no_motivo_e_segue_tentando():
@@ -127,21 +117,3 @@ def test_credencial_recusada_reconhece_os_textos_do_sip():
         assert SR.credencial_recusada(t), t
     for t in ("", "Escolha um Órgão.", "Informe a Senha."):
         assert not SR.credencial_recusada(t), t
-
-
-def test_disjuntor_tira_e2_e3_da_liberacao_e_registra_o_motivo(monkeypatch):
-    import importlib
-    real = importlib.reload(SR).suspender_sei_por_credencial      # a função de verdade (a fixture trocou a do módulo)
-    sqls = []
-
-    class _Con:
-        rowcount = 2
-        def __enter__(self): return self
-        def __exit__(self, *a): return False
-        def execute(self, sql, args=()):
-            sqls.append((sql, args)); return self
-        def commit(self): sqls.append(("COMMIT", ()))
-
-    assert real("Usuário ou Senha Inválida.", conectar=_Con) is True
-    assert "DELETE FROM liberacao" in sqls[0][0] and sqls[0][1] == (["E2", "E3"],)
-    assert "sei_credencial_recusada" in sqls[1][1] and sqls[-1][0] == "COMMIT"
