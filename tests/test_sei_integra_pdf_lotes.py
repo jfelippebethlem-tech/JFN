@@ -269,3 +269,13 @@ def test_fila_sobe_o_teto_so_para_arvore_grande(tmp_path, monkeypatch):
     assert F._teto_processo("330001/000568/2025", {}) == max(F.TETO_PROCESSO_S, F.TETO_PROCESSO_GRANDE_S)
     assert F._teto_processo("330001/000568/2025", {"SEI_PDF_LOTES": "0"}) == F.TETO_PROCESSO_S
     assert F._teto_processo("270006/012756/2024", {}) == F.TETO_PROCESSO_S
+
+
+def test_documento_nao_tentado_pela_janela_leva_o_motivo_ao_manifesto():
+    """9/12/2026: 20 omitidos «sem motivo» em 070002/001779/2020 eram só a janela esgotada (lotes 0/4 no corte do SEI)."""
+    from pathlib import Path
+    import tools.sei_integra_completa as M
+    src = Path(M.__file__).read_text(encoding="utf-8")
+    ramo = src[src.index("JANELA esgotada no doc"):]
+    assert ramo.index('motivos[fp.name] = ("não tentado: janela da captura esgotada"') < ramo.index("else:")
+    assert '**({"motivo": motivos[fp.name]} if not ok and fp.name in motivos else {})' in ramo

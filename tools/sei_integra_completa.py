@@ -790,6 +790,10 @@ async def main():
                     if not cortado_janela:
                         print(f"JANELA esgotada no doc {i}/{len(docs)} — o resto fica para a próxima passada", flush=True)
                     cortado_janela = True
+                    # 9/12/2026: omitido sem motivo parecia defeito de leitura; é só «não tentado nesta passada»
+                    motivos[fp.name] = ("não tentado: janela da captura esgotada" +
+                                        (" (os lotes de PDF não o entregaram)" if i in pendentes else "") +
+                                        " — a próxima passada retoma")
                 else:
                     if hora_de_renovar(baixados_desde):
                         import time as _t
