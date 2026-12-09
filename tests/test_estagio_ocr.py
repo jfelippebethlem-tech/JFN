@@ -592,3 +592,26 @@ def test_pdf_legado_arquivado_pela_raiz_antiga_do_hd_e_achado_na_porta(monkeypat
     monkeypatch.setattr(armazenamento, "obter", obter)
     assert O.localizar_pdf(None, "p", "d", "", {"rel": "integra_030001_087722_2024/124.pdf"}, no="itcampo") == achado
     assert pedidos[0].endswith("data/sei_cache/integra_030001_087722_2024/124.pdf")      # o caminho de sempre primeiro
+
+
+def test_pdf_legado_cópia_certa_indexada_mas_fora_de_alcance_espera(monkeypatch, tmp_path):
+    """9/12/2026: 63 confirmar_ocr foram à quarentena como «sha256 diferente … nenhuma cópia» (ErroPermanente) com a
+    cópia certa indexada no HD2 do it-campo — que estava desligado/montado errado em 6–8/12. Cópia certa CONHECIDA
+    e inalcançável é espera (transitório), não falha permanente; sem nenhuma cópia indexada segue permanente."""
+    import hashlib
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    from compliance_agent.aplicacao.estagios import ocr as O
+    a = tmp_path / "a"
+    (a / "integra_x").mkdir(parents=True)
+    (a / "integra_x" / "001.pdf").write_bytes(b"versao nova")
+    sha = hashlib.sha256(b"versao lida").hexdigest()
+    monkeypatch.setattr(O, "raizes_legado", lambda: [a])
+    monkeypatch.setattr(O, "_do_pacote", lambda rel: None)
+    monkeypatch.setattr(BO, "buscar", lambda con, s, raiz: None)
+    monkeypatch.setattr(BO, "copias", lambda con, s: [("itcampo", "/mnt/f/JFN-Frio/sei_pdfs/integra_x/001.pdf")])
+    with pytest.raises(RuntimeError, match="indexada") as e:
+        O.localizar_pdf(object(), "p", "d", sha, {"rel": "integra_x/001.pdf"})
+    assert not isinstance(e.value, O.ErroPermanente)
+    monkeypatch.setattr(BO, "copias", lambda con, s: [])
+    with pytest.raises(O.ErroPermanente, match="nenhuma cópia"):
+        O.localizar_pdf(object(), "p", "d", sha, {"rel": "integra_x/001.pdf"})

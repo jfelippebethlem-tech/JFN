@@ -746,6 +746,12 @@ def localizar_pdf(con, processo: str, doc_id: str, sha: str, payload: dict, no: 
             if (p := BO.buscar(con, s_, A.RAIZ)) is not None:
                 return p
     if outra:
+        # 9/12/2026: 63 foram à quarentena «permanente» com a cópia certa indexada no HD2 do it-campo, desligado
+        # em 6–8/12. Cópia certa CONHECIDA e fora de alcance = espera (transitório); permanente só sem nenhuma.
+        if con is not None and sha and (conhecidas := BO.copias(con, sha)):
+            no_, cam = conhecidas[0]
+            raise RuntimeError(f"{rel}: cópia com o sha certo indexada em {no_}:{cam}, fora de alcance agora "
+                               "(HD desligado?) — tento de novo")
         raise ErroPermanente(f"{rel}: sha256 diferente do declarado na migração (nenhuma cópia com o sha certo)")
     from compliance_agent import armazenamento
     # 6/12/2026: o E7 arquivou PDFs da fila legada com a chave do lugar onde ESTAVAM — as pastas do HD (o atual e a
