@@ -2466,7 +2466,7 @@ rotinas:
     timeout_s: 7200
     recursos: [cpu_pesado]  # 9/12: sem recurso valia o teto cpu_leve (1 GB) e o Chromium do PDF morria por OOM (5 tentativas); 3 G, 1 slot
     efeito: {descricao: data/dossie_couto/verificacao.json regravado depois do início, arquivo: data/dossie_couto/verificacao.json}
-    prioridade: 75
+    prioridade: 20          # 9/12/2026 dono: «dossiê Couto sempre com prioridade alta» (fila ordena crescente; deploys 15 seguem à frente)
     evento:
       depende: [siafe_ob, siafe_status, contratos_tcerj, compras_diretas_tcerj, doerj, sancoes, governo_couto_regras, regra_governo_couto]
       debounce_s: 3600
