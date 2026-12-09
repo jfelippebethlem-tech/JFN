@@ -194,6 +194,19 @@ class Filho:
     unidade: str | None = None                  # escopo systemd nomeado (morto inteiro ao encerrar)
 
 
+# 9/12/2026: o SIGSTOP congela o grupo inteiro, `timeout` junto — e o relógio dele é de parede: o job curto congelado
+# estoura o prazo ao voltar sem ter rodado (observar: lançado 04:27, congelado 04:30, rc=124 às 04:43; 3–14 por dia).
+# Só job com prazo longo é congelável; o curto acaba logo e libera a CPU sozinho.
+SUSPENDER_MIN_S = 1800.0
+
+
+def alvo_da_suspensao(filhos, rss: dict):
+    """O filho a congelar sob pressão: o de maior RSS entre os não parados com prazo ≥ SUSPENDER_MIN_S (None se não
+    houver)."""
+    elegiveis = [f for f in filhos if not f.parado and f.tempo_max >= SUSPENDER_MIN_S]
+    return max(elegiveis, key=lambda f: rss.get(id(f), 0), default=None)
+
+
 # 27/11/2026 (dono: «use todo o poder de todas as máquinas»): leituras da assinatura simultâneas POR NÓ. As VMs
 # (2 vCPU) seguem com 1; o it-campo vai a 4 (= slot `llm` dele). O total da conta segue no teto `assinatura_claude`.
 VAGAS_CLAUDE = {"itcampo": 6, "vm2": 4, "vm1": 3}   # 4→2 em 28/11 (cota); 4/12 dono: «força máxima», assinatura até 85%
@@ -447,10 +460,11 @@ class Supervisor:
                 self._matar(alvo)
                 fila.falhar(self.con, alvo.job.ficha, f"morto pelo governador: {d.motivos}", True, "pressao")
                 self._encerrar(alvo)
-            elif alvo and not any(f.parado for f in self.filhos):     # um suspenso por vez
-                log.warning("governador: SIGSTOP em %s (%s)", alvo.job.chave, d.motivos)
-                os.killpg(alvo.proc.pid, signal.SIGSTOP)
-                alvo.parado = True
+            elif d.acao == "suspender" and not any(f.parado for f in self.filhos):     # um suspenso por vez
+                if (susp := alvo_da_suspensao(self.filhos, rss)) is not None:
+                    log.warning("governador: SIGSTOP em %s (%s)", susp.job.chave, d.motivos)
+                    os.killpg(susp.proc.pid, signal.SIGSTOP)
+                    susp.parado = True
         elif d.estado == "folga":
             for f in self.filhos:
                 if f.parado:

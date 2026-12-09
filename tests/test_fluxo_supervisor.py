@@ -360,3 +360,19 @@ def test_partida_mata_escopos_de_job_do_supervisor_anterior():
     mortos = S.matar_escopos_orfaos(rodar)
     assert mortos == ["jfn-job-1-10-rodar", "jfn-job-3-30-rodar"]
     assert [c[-1] for c in chamadas if "kill" in c] == ["jfn-job-1-10-rodar.scope", "jfn-job-3-30-rodar.scope"]
+
+
+def test_governador_so_congela_job_de_prazo_longo():
+    """9/12/2026: SIGSTOP congela o `timeout` junto, e o relógio dele é de parede — o `observar` (prazo ~16 min)
+    congelado às 04:30 estourou às 04:43 sem ter rodado. Job curto não é congelado; entre os longos, o mais pesado."""
+    from types import SimpleNamespace as N
+
+    from compliance_agent.fluxo import supervisor as S
+    curto_pesado = N(parado=False, tempo_max=975.0)
+    longo_leve = N(parado=False, tempo_max=3615.0)
+    longo_pesado = N(parado=False, tempo_max=7215.0)
+    rss = {id(curto_pesado): 900_000, id(longo_leve): 100_000, id(longo_pesado): 400_000}
+    assert S.alvo_da_suspensao([curto_pesado, longo_leve, longo_pesado], rss) is longo_pesado
+    assert S.alvo_da_suspensao([curto_pesado], rss) is None
+    longo_pesado.parado = True
+    assert S.alvo_da_suspensao([curto_pesado, longo_leve, longo_pesado], rss) is longo_leve
