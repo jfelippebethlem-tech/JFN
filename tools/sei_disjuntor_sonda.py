@@ -60,7 +60,10 @@ async def _um_login() -> tuple[bool, str]:
         pg = await ctx.new_page()
         try:
             await pg.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined})")
-            ok = await R.entrar(pg, fixo=fixo, tentativas=3)
+            # 25 = o mesmo da produção (estágio arvore). A nota canônica: «Chromium real passa de forma intermitente →
+            # retry+backoff resolve». As tentativas repetem a NAVEGAÇÃO; senha recusada encerra na hora (o _login
+            # devolve False e levanta o disjuntor), então no máximo UMA senha é enviada e recusada.
+            ok = await R.entrar(pg, fixo=fixo, tentativas=25)
             return ok, ("credencial recusada: " if R.CREDENCIAL_RECUSADA else "") + (R.ULTIMA_FALHA_LOGIN or "")[:200]
         finally:
             await R.fechar_sei(b, pg, fixo=fixo)
