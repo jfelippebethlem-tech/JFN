@@ -555,9 +555,10 @@ async def api_agenda():
         # 10/12/2026: a aba Instrumentação lia `jobs` e a rota só devolvia `texto` — o painel dizia «agenda vazia»
         # com 146 agendamentos ativos. E o texto lê systemd/crontab, desligados na parada de obras (24/11): quem
         # agenda é `fluxo.agenda` (PG). `jobs` vem de lá, com o último job de cada tipo; falha = INDISPONÍVEL.
+        import psycopg
         try:
             jobs = await asyncio.to_thread(_agenda_fluxo)
-        except Exception as exc:  # noqa: BLE001 — PG fora não derruba o texto do Yoda
+        except (psycopg.Error, OSError, ImportError) as exc:   # PG fora não derruba o texto do Yoda
             return JSONResponse(content={"ok": True, "texto": texto, "jobs_erro": str(exc)[:200]})
         return JSONResponse(content={"ok": True, "texto": texto, "jobs": jobs, "fonte_jobs": "fluxo.agenda (PG)"})
     except Exception as e:  # noqa: BLE001
