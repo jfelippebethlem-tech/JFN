@@ -9,7 +9,8 @@ import re
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from rotas.intel_pessoas import api_intel_socio_oculto, api_intel_socio_servidor
+from rotas.intel_pessoas import (api_intel_nepotismo, api_intel_porta_giratoria, api_intel_socio_oculto,
+                                 api_intel_socio_servidor)
 
 router = APIRouter()
 
@@ -48,7 +49,38 @@ def _ficha_fontes():
             return None, {}
         return json.loads(_FILA_JSON.read_text(encoding="utf-8")), {"itens": "Agente público × entidade paga"}
 
-    return {"poder": poder, "socio_servidor": socserv, "socio_oculto": ocult, "agente_publico": agente}
+    def comis():
+        from rotas.pcrj import api_pcrj_comissionados_candidatos
+        return json.loads(api_pcrj_comissionados_candidatos(limite=1000).body), {
+            "comissionados": "Comissionado da Prefeitura × candidato"}
+
+    def benef():
+        from rotas.pcrj import api_pcrj_beneficios_vinculo
+        return json.loads(api_pcrj_beneficios_vinculo().body), {"casos": "Benefício social × vínculo público"}
+
+    def nepot():   # grupo de parentes: casa se a pessoa é MEMBRO; o grupo vem inteiro
+        return json.loads(api_intel_nepotismo(limite=150).body), {
+            "achados": "Nepotismo", "hipoteses": "Nepotismo — hipótese (mesmo sobrenome no órgão)"}
+
+    def porta():
+        return json.loads(api_intel_porta_giratoria(limite=150).body), {
+            "achados": "Porta giratória", "indeterminados": "Porta giratória — indeterminado"}
+
+    # mesmos parâmetros das abas = mesmas chaves de cache (nada recalculado)
+    return {"poder": poder, "socio_servidor": socserv, "socio_oculto": ocult, "agente_publico": agente,
+            "comissionados_pcrj": comis, "beneficios": benef, "nepotismo": nepot, "porta_giratoria": porta}
+
+
+def _nome_do(x: dict) -> str:
+    return x.get("nome") or x.get("socio") or x.get("agente") or x.get("nome_pcrj") or x.get("nome_norm") or ""
+
+
+def _cpf_masc(x: dict) -> str:
+    cpf = str(x.get("cpf_mascarado") or x.get("doc") or "")
+    if _RX_CPF_MASC.match(cpf):
+        return cpf
+    f = str(x.get("cpf_frag") or "")
+    return f"***.{f[:3]}.{f[3:]}-**" if re.fullmatch(r"\d{6}", f) else ""
 
 
 @router.get("/api/pessoa/ficha")
@@ -72,14 +104,21 @@ def api_pessoa_ficha(nome: str = ""):
             for x in d.get(lista) or []:
                 if not isinstance(x, dict):
                     continue
-                if _norm_nome(x.get("nome") or x.get("socio") or x.get("agente") or "") != alvo:
+                membro = None
+                if isinstance(x.get("membros"), list):
+                    membro = next((m for m in x["membros"] if isinstance(m, dict)
+                                   and _norm_nome(_nome_do(m)) == alvo), None)
+                    if membro is None:
+                        continue
+                elif _norm_nome(_nome_do(x)) != alvo:
                     continue
-                cpf = str(x.get("cpf_mascarado") or x.get("doc") or "")
+                cpf = _cpf_masc(membro or x)
                 registros.append({
                     "fonte": fonte, "lista": lista, "rotulo": rotulo,
-                    "selo": x.get("selo") or x.get("verificacao") or x.get("identidade") or "",
+                    "selo": (x.get("selo") or x.get("verificacao") or x.get("identidade") or x.get("certeza")
+                             or x.get("confianca") or ""),
                     "motivo": x.get("motivo") or x.get("motivo_verificacao") or x.get("identidade_motivo") or "",
-                    "cpf_mascarado": cpf if _RX_CPF_MASC.match(cpf) else "",
+                    "cpf_mascarado": cpf,
                     "item": x})
                 n += 1
         fontes.append({"fonte": fonte, "estado": "OK", "n": n})

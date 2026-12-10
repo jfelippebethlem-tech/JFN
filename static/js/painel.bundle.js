@@ -14251,7 +14251,7 @@
       const homon = x.homonimo_provavel ? ` <span class="tag" title="candidatou em 3+ cidades — provável homônimo, não a mesma pessoa">homônimo provável</span>` : "";
       return card(
         `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0">
-      <div style="font-weight:700">${esc(x.nome_pcrj)}${x.n_postos > 1 ? ` <span class="tag" style="font-weight:400">${x.n_postos} nomeações</span>` : ""}${homon}</div>
+      <div style="font-weight:700">${pessoaLink(x.nome_pcrj)}${x.n_postos > 1 ? ` <span class="tag" style="font-weight:400">${x.n_postos} nomeações</span>` : ""}${homon}</div>
       ${postos}</div>
       <div class="right" style="text-align:right">${cands}</div></div>`
       );
@@ -14324,7 +14324,7 @@
       const selo = idOk ? '<span class="sev alta" title="um só servidor com este nome + CPF bate — é esta pessoa">identidade confere</span>' : '<span class="sev media" title="nome comum — confirmar CPF antes de usar">conferir homônimo</span>';
       return card(
         `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0">
-      <div style="font-weight:800;font-size:15px">${esc(x.nome)}</div>
+      <div style="font-weight:800;font-size:15px">${pessoaLink(x.nome)}</div>
       <div class="muted" style="font-size:12.5px;margin-top:2px">${[x.poder, (x.orgao || "").slice(0, 44), (x.cargo || "").slice(0, 30), x.partido].filter(Boolean).map(esc).join(" · ")}</div>
       <div class="dim" style="margin-top:3px">${[x.natureza, x.situacao, x.cargo ? "" : "cargo não informado pela fonte"].filter(Boolean).map(esc).join(" · ")}</div></div>
       <div class="right">${selo}
@@ -15398,6 +15398,8 @@
       x.n_empresas >= 5 ? "hl" : ""
     )).join("") + `</div>`;
     if (d.n_indeterminados) h += `<div class="dim" style="margin-top:10px">Fora da lista: <b>${fmtN(d.n_indeterminados)}</b> sócio(s) sem documento no QSA — só o nome coincide entre as empresas, e homônimo não desambiguado não é achado.</div>`;
+    if ((d.indeterminados || []).length) h += `<details style="margin-top:6px"><summary style="cursor:pointer">Ver os ${fmtN(d.indeterminados.length)} par(es) indeterminados</summary>
+    <table style="margin-top:6px"><thead><tr><th>pessoa</th><th>empresa</th><th>órgão</th><th>por que não é achado</th></tr></thead><tbody>${d.indeterminados.map((x) => `<tr><td>${pessoaLink(x.socio || x.nome)}</td><td>${esc(x.empresa || (x.empresas || []).join(", "))}</td><td>${esc(x.ex_orgao || x.orgao || "")}</td><td class="dim">${esc(x.motivo || x.falta || "")}</td></tr>`).join("")}</tbody></table></details>`;
     h += `<div class="note">${esc(d.identidade || "")} ${esc(d.ressalva || "")}</div>`;
     return h;
   }
@@ -15441,7 +15443,7 @@
       <div class="muted" style="font-size:12.5px;margin-top:2px">${esc((x.orgao || "").slice(0, 44))}</div>
       <div class="dim" style="margin-top:2px">${Math.round(x.concentracao * 100)}% das ${x.total_folha} pessoas desse sobrenome na folha</div></div>
       <div class="right"><div class="num" style="font-weight:800;font-size:20px">${x.n_membros}</div><div class="dim">parentes?</div></div></div>
-      <table style="margin-top:10px"><tbody>${(x.membros || []).map((m) => `<tr><td>${esc(m.nome)}</td><td class="dim">${esc(m.cargo || "")}${m.cpf_frag ? " · CPF …" + esc(m.cpf_frag) : ""}</td></tr>`).join("")}</tbody></table>
+      <table style="margin-top:10px"><tbody>${(x.membros || []).map((m) => `<tr><td>${pessoaLink(m.nome)}</td><td class="dim">${esc(m.cargo || "")}${m.cpf_frag ? " · CPF …" + esc(m.cpf_frag) : ""}</td></tr>`).join("")}</tbody></table>
       ${leitura(`<b>${x.n_membros}</b> pessoas com o sobrenome <b>${esc(x.sobrenome)}</b> (${Math.round(x.concentracao * 100)}% de todos com esse sobrenome na folha) ocupam cargo de confiança no mesmo órgão. ${x.membros.some((m) => m.cpf_frag) ? "Fragmentos de CPF distintos confirmam pessoas diferentes. " : ""}${ehHip ? "<b>Só o sobrenome as liga</b> — hipótese, não achado. Falta: " + esc(x.falta || "") + "." : esc(x.motivo || "") + " Confirmar o parentesco e a cadeia de nomeação."}`)}`,
       ehHip ? "" : "hl"
     );
@@ -15538,7 +15540,7 @@
     )}</div>`;
     h += `<div class="search" style="margin-top:14px"><span class="mag"></span><input placeholder="filtrar por nome, empresa ou órgão…" oninput="filtrar(this,'#porta-list .card')"></div>`;
     h += `<div id="porta-list" class="grid">` + a.map((x) => card(
-      `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0"><div style="font-weight:700">${esc(x.socio)}</div>
+      `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0"><div style="font-weight:700">${pessoaLink(x.socio)}</div>
       <div class="muted" style="font-size:12.5px;margin-top:2px">${esc(x.qualificacao)} de ${clk(x.cnpj, x.empresa)}</div>
       <div class="dim" style="margin-top:2px">ex: ${esc(x.ex_cargo || "—")} · ${esc((x.ex_orgao || "").slice(0, 34))} <span class="tag amber">${esc(x.vinculo)}</span></div></div>
       <div class="right"><span class="tag ${x.confianca === "ALTA" ? "rose" : "accent"}">${esc(x.confianca)}</span><div class="num" style="margin-top:6px;font-weight:800">${fmtRc(x.total_pago)}</div></div></div>
@@ -15546,6 +15548,8 @@
       x.confianca === "ALTA" ? "hl" : ""
     )).join("") + `</div>`;
     if (d.n_indeterminados) h += `<div class="dim" style="margin-top:10px">Fora da lista: <b>${fmtN(d.n_indeterminados)}</b> par(es) em que só o NOME coincide (a folha da fonte não publica CPF) — homônimo não desambiguado não é achado.</div>`;
+    if ((d.indeterminados || []).length) h += `<details style="margin-top:6px"><summary style="cursor:pointer">Ver os ${fmtN(d.indeterminados.length)} par(es) indeterminados</summary>
+    <table style="margin-top:6px"><thead><tr><th>pessoa</th><th>empresa</th><th>órgão</th><th>por que não é achado</th></tr></thead><tbody>${d.indeterminados.map((x) => `<tr><td>${pessoaLink(x.socio || x.nome)}</td><td>${esc(x.empresa || (x.empresas || []).join(", "))}</td><td>${esc(x.ex_orgao || x.orgao || "")}</td><td class="dim">${esc(x.motivo || x.falta || "")}</td></tr>`).join("")}</tbody></table></details>`;
     h += `<div class="note">${esc(d.ressalva || "")}</div>`;
     return h;
   }

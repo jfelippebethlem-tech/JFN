@@ -51,3 +51,17 @@ def test_fonte_quebrada_e_indisponivel_nao_some(monkeypatch):
 def test_nome_de_uma_palavra_e_recusado():
     r = ip.api_pessoa_ficha(nome="ANA")
     assert r.status_code == 400
+
+
+def test_grupo_de_parentes_casa_pelo_membro_e_vem_inteiro(monkeypatch):
+    grupo = {"sobrenome": "LESSA", "selo": "INDETERMINADO",
+             "membros": [{"nome": "RAPHAEL DA MOTA LESSA", "cpf_frag": "460027"}, {"nome": "OUTRO LESSA"}]}
+    _fontes(monkeypatch, {"nepotismo": lambda: ({"hipoteses": [grupo]}, {"hipoteses": "Nepotismo"}),
+                          "comis": lambda: ({"comissionados": [{"nome_pcrj": "Raphael da Mota Lessa",
+                                                                "identidade": "PROVAVEL"}]},
+                                            {"comissionados": "Comissionado"})})
+    d = _chamar("RAPHAEL DA MOTA LESSA")
+    assert [r["rotulo"] for r in d["registros"]] == ["Nepotismo", "Comissionado"]
+    assert d["registros"][0]["item"] == grupo
+    assert d["registros"][0]["cpf_mascarado"] == "***.460.027-**"
+    assert d["registros"][1]["selo"] == "PROVAVEL"
