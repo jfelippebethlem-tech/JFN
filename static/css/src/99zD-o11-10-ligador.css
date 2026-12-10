@@ -4,3 +4,6 @@ a.lig-auto{color:inherit;text-decoration:underline dotted;text-decoration-color:
   text-underline-offset:2px;cursor:pointer;border-radius:3px}
 a.lig-auto:hover,a.lig-auto:focus-visible{color:#1546D8;text-decoration-style:solid;text-decoration-color:#1546D8;outline:none;
   background:rgba(29,91,255,.08)}
+/* linha de tabela que cita processo/CNPJ: clicável inteira (abre a 1ª entidade) */
+tr.lig-linha{cursor:pointer}
+tr.lig-linha:hover>td{background:rgba(29,91,255,.05)}

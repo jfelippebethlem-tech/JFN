@@ -74,7 +74,21 @@ export function ligar(raiz) {
     if (i < t.length) frag.append(t.slice(i));
     n.replaceWith(frag);
   }
+  _linhas(raiz);
   return feitos;
+}
+
+/* A LINHA INTEIRA (9/12/2026, auditoria: 3.009 linhas de tabela sem caminho): linha que cita processo ou CNPJ
+   ligado fica clicável inteira — o clique fora de link/botão abre a 1ª entidade dela, processo antes de CNPJ
+   (o processo leva à ficha que já lista o fornecedor). Só marca; quem age é o ouvinte único abaixo. */
+function _linhas(raiz) {
+  raiz.querySelectorAll('tbody tr:not(.lig-linha)').forEach(tr => {
+    if (tr.querySelector('a.lig-auto[data-acervo="buscar"], a.lig-auto[data-acervo="dossie"]')) tr.classList.add('lig-linha');
+  });
+}
+
+function _alvoDaLinha(tr) {
+  return tr.querySelector('a.lig-auto[data-acervo="buscar"]') || tr.querySelector('a.lig-auto[data-acervo="dossie"]');
 }
 
 export function ligadorBoot() {
@@ -84,4 +98,11 @@ export function ligadorBoot() {
   new MutationObserver(() => { clearTimeout(passe); passe = setTimeout(() => ligar(v), 120); })
     .observe(v, { childList: true, subtree: true });
   ligar(v);
+  v.addEventListener('click', ev => {
+    const tr = ev.target.closest && ev.target.closest('tr.lig-linha');
+    if (!tr || ev.target.closest('a,button,input,select,textarea,summary,label')) return;
+    if (window.getSelection && String(window.getSelection()).length) return;   // selecionando texto: não navega
+    const a = _alvoDaLinha(tr);
+    if (a) { ev.preventDefault(); a.click(); }
+  });
 }

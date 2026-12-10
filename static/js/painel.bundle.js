@@ -1152,7 +1152,16 @@
       if (i < t.length) frag.append(t.slice(i));
       n.replaceWith(frag);
     }
+    _linhas(raiz);
     return feitos;
+  }
+  function _linhas(raiz) {
+    raiz.querySelectorAll("tbody tr:not(.lig-linha)").forEach((tr) => {
+      if (tr.querySelector('a.lig-auto[data-acervo="buscar"], a.lig-auto[data-acervo="dossie"]')) tr.classList.add("lig-linha");
+    });
+  }
+  function _alvoDaLinha(tr) {
+    return tr.querySelector('a.lig-auto[data-acervo="buscar"]') || tr.querySelector('a.lig-auto[data-acervo="dossie"]');
   }
   function ligadorBoot() {
     const v = $("view");
@@ -1163,6 +1172,16 @@
       passe = setTimeout(() => ligar(v), 120);
     }).observe(v, { childList: true, subtree: true });
     ligar(v);
+    v.addEventListener("click", (ev) => {
+      const tr = ev.target.closest && ev.target.closest("tr.lig-linha");
+      if (!tr || ev.target.closest("a,button,input,select,textarea,summary,label")) return;
+      if (window.getSelection && String(window.getSelection()).length) return;
+      const a = _alvoDaLinha(tr);
+      if (a) {
+        ev.preventDefault();
+        a.click();
+      }
+    });
   }
 
   // static/js/src/aovivo/formato.js
@@ -3898,7 +3917,7 @@
   };
   var _raf4 = 0;
   var _pacotes = [];
-  var _linhas = [];
+  var _linhas2 = [];
   var _cv2 = null;
   var _cx = null;
   var _W = 0;
@@ -3914,7 +3933,7 @@
     if (rb.width < 1100) return false;
     const rn = nuc.getBoundingClientRect();
     const cx = rn.left - rb.left + rn.width / 2, cy = rn.top - rb.top + rn.height / 2;
-    _linhas = [...g.children].map((el) => {
+    _linhas2 = [...g.children].map((el) => {
       const r = el.getBoundingClientRect();
       const esq = r.left - rb.left + r.width / 2 < cx;
       return {
@@ -3936,7 +3955,7 @@
     _cv2.style.height = _H + "px";
     _cx = _cv2.getContext("2d");
     _cx.setTransform(_dpr, 0, 0, _dpr, 0, 0);
-    return _linhas.length > 0;
+    return _linhas2.length > 0;
   }
   var _ctrl = (L) => ({ x: L.x0 + (L.x1 - L.x0) * 0.62, y: L.y0 });
   function _ponto(L, t) {
@@ -3951,7 +3970,7 @@
     const parado = _redMotion || _sobrio;
     _cx.clearRect(0, 0, _W, _H);
     const cor = FIO[esfera] || FIO.inicio;
-    for (const L of _linhas) {
+    for (const L of _linhas2) {
       const c = _ctrl(L);
       const g = _cx.createLinearGradient(L.x0, L.y0, L.x1, L.y1);
       g.addColorStop(0, `rgba(${cor},.26)`);
@@ -3973,7 +3992,7 @@
     }
     _pacotes = _pacotes.filter((p) => agora - p.t0 < DUR2);
     for (const p of _pacotes) {
-      const L = _linhas[p.i];
+      const L = _linhas2[p.i];
       if (!L) continue;
       const t = (agora - p.t0) / DUR2;
       const q = _ponto(L, t);
@@ -4007,14 +4026,14 @@
     if (_raf4) cancelAnimationFrame(_raf4);
     _raf4 = 0;
     _pacotes = [];
-    _linhas = [];
+    _linhas2 = [];
     _cx = null;
     _cv2 = null;
   }
   function energiaPacote(tipo) {
-    if (_redMotion || _sobrio || !_linhas.length || !_cx) return;
+    if (_redMotion || _sobrio || !_linhas2.length || !_cx) return;
     const alvo = EV_DOMINIO[tipo];
-    const i = _linhas.findIndex((L) => L.id === alvo);
+    const i = _linhas2.findIndex((L) => L.id === alvo);
     if (i < 0) return;
     _pacotes.push({ i, t0: performance.now(), c: EV_COR[tipo] || "95,217,255" });
     if (_pacotes.length > TETO3) _pacotes.splice(0, _pacotes.length - TETO3);
@@ -4025,7 +4044,7 @@
     energiaLigar();
   }
   var energiaCenso = () => ({
-    linhas: _linhas.length,
+    linhas: _linhas2.length,
     pacotes: _pacotes.length,
     laco: !!_raf4,
     ligada: !!(_cv2 && !_cv2.hidden)
