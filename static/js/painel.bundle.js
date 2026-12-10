@@ -4681,7 +4681,7 @@
     const sei = (c.sei || []).filter((n) => !(c.pareceres || []).some((p) => p.numero === n)).slice(0, 3).map((n) => `<span class="cs-sei">${esc(n)}</span>`).join("");
     const mais = Math.max(0, (c.sei || []).length - (c.pareceres || []).length - 3);
     const cnpj = (c.cnpjs || []).slice(0, 4).map((x) => `<button type="button" class="cs-cnpj" data-cs-cnpj="${esc(x)}" title="Abrir o dossiê da empresa">${esc(x)}</button>`).join("");
-    return `<article class="card cs-caso" style="--cs:${_cor(c.nivel_rotulo)}">
+    return `<article class="card cs-caso" data-cs-slug="${esc(c.slug)}" tabindex="0" role="button" aria-label="Abrir o dossiê: ${esc(c.titulo)}" style="--cs:${_cor(c.nivel_rotulo)}">
     <div class="cs-topo">
       <span class="cs-nivel" title="${esc(c.grau || c.nivel_rotulo)}">${_ic(c.nivel_rotulo)} ${esc(c.nivel_rotulo)}</span>
       <span class="cs-sit ${esc(c.situacao)}">${esc(c.situacao)}</span>
@@ -4798,6 +4798,20 @@
       if (c) {
         ev.preventDefault();
         abrirDossie(c.dataset.csCnpj, "");
+        return;
+      }
+      const k = ev.target.closest("article.cs-caso[data-cs-slug]");
+      if (k && !ev.target.closest("a,button,input,select,textarea")) {
+        ev.preventDefault();
+        _abrirNota(k.dataset.csSlug);
+      }
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      const k = ev.target && ev.target.matches && ev.target.matches("article.cs-caso[data-cs-slug]") ? ev.target : null;
+      if (k) {
+        ev.preventDefault();
+        _abrirNota(k.dataset.csSlug);
       }
     });
     let tm = null;

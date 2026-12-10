@@ -3450,6 +3450,10 @@
   .cs-wl{color:var(--accent)}
   @media (max-width:520px){.cs-tit{font-size:15px}.cs-data{margin-left:0}}
 }
+/* 9/12/2026: o cartão inteiro abre o dossiê (abas/casos.js) */
+article.cs-caso[data-cs-slug]{cursor:pointer}
+article.cs-caso[data-cs-slug]:hover{box-shadow:0 0 0 2px color-mix(in srgb,var(--cs,#1546D8) 35%,transparent)}
+article.cs-caso[data-cs-slug]:focus-visible{outline:2px solid #1546D8;outline-offset:2px}
 /* ══ MÍDIA (2026-11-09) — ilustrações dos estados vazios + botão de som do cabeçalho ══════════════
    Na camada v59 (como `97-casos`) para não vencer as variantes de degradação da cauda `!important`.
    As figuras são ARTE GERADA (static/assets/gen/), nunca composta aqui; o CSS só posiciona. E só
