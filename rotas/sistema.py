@@ -558,7 +558,7 @@ async def api_agenda():
         import psycopg
         try:
             jobs = await asyncio.to_thread(_agenda_fluxo)
-        except (psycopg.Error, OSError, ImportError) as exc:   # PG fora não derruba o texto do Yoda
+        except (psycopg.Error, OSError, ImportError, RuntimeError) as exc:   # PG fora/sem DSN não derruba o texto
             return JSONResponse(content={"ok": True, "texto": texto, "jobs_erro": str(exc)[:200]})
         return JSONResponse(content={"ok": True, "texto": texto, "jobs": jobs, "fonte_jobs": "fluxo.agenda (PG)"})
     except Exception as e:  # noqa: BLE001
