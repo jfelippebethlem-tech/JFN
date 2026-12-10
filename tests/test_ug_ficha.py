@@ -84,3 +84,24 @@ def test_ob_sem_linha_no_siafe_e_indisponivel_e_numero_invalido_recusado(tmp_pat
     _base_ob(tmp_path, monkeypatch)
     assert json.loads(U.api_ob_ficha(numero="2026OB99999").body)["estado"] == "INDISPONIVEL"
     assert U.api_ob_ficha(numero="abc").status_code == 400
+
+
+def test_ficha_por_raiz_lista_cnpjs_pagos_e_cadastro(tmp_path, monkeypatch):
+    db = tmp_path / "r.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE empresas_cadastro (cnpj_basico, razao_social, natureza_cod, capital_social, porte_txt, fonte_mes)")
+    con.execute("INSERT INTO empresas_cadastro VALUES ('12345678','EMPRESA A','2062',1000,'ME','2026-11')")
+    con.execute("CREATE TABLE ob_orcamentaria_siafe (credor, nome_credor, status, valor, data_emissao_iso, ug_emitente)")
+    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?)", [
+        ("12345678000199", "EMPRESA A", "Contabilizado", 10.0, "2025-01-01", "133100"),
+        ("12345678000270", "EMPRESA A FILIAL", "Contabilizado", 5.0, "2025-02-01", "200200"),
+        ("12345678000199", "EMPRESA A", "Cancelado", 99.0, "2025-03-01", "133100")])
+    con.commit(); con.close()
+    monkeypatch.setattr(U, "_ro", lambda linhas=False: _con(db))
+    d = json.loads(U.api_empresa_raiz(raiz="12.345.678").body)
+    assert d["cadastro"]["razao_social"] == "EMPRESA A"
+    assert [(x["cnpj"], x["total"]) for x in d["pagamento"]["cnpjs"]] == [
+        ("12.345.678/0001-99", 10.0), ("12.345.678/0002-70", 5.0)]
+    d = json.loads(U.api_empresa_raiz(raiz="87654321").body)
+    assert d["pagamento"]["estado"] == "INDISPONIVEL" and d["cadastro"] is None
+    assert U.api_empresa_raiz(raiz="123").status_code == 400

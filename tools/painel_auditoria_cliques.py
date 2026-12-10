@@ -36,8 +36,11 @@ _JS = r"""
   };
   const vis = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const raiz = document.querySelector('#view, main, #conteudo') || document.body;
+  // 10/12/2026: cartão/linha com um link DENTRO (nome → ficha de pessoa, UG, OB, CNPJ) tem caminho; antes só contava
+  // o elemento inteiro clicável e chamava de «sem caminho» o cartão cujo nome abre a ficha.
+  const temCaminho = e => clicavel(e) || !!e.querySelector('a[href],button,[data-drill],[data-pessoa],[data-ug],[data-ob],[data-acervo]');
   const conta = sel => { let c = 0, s = 0; raiz.querySelectorAll(sel).forEach(e => { if (!vis(e)) return;
-      clicavel(e) ? c++ : s++; }); return {clicaveis: c, sem_caminho: s}; };
+      temCaminho(e) ? c++ : s++; }); return {clicaveis: c, sem_caminho: s}; };
   const RX = {
     cnpj: /\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g,
     sei: /\bSEI[- ]?\d{6}\/\d{6}\/\d{4}\b|\b\d{6}\/\d{6}\/\d{4}\b/g,

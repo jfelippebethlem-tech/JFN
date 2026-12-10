@@ -1410,7 +1410,7 @@ def nepotismo(db_path: str | None = None, min_membros: int = 2, max_raridade: in
                     "tem_autoridade": any(m["autoridade"] for m in mm),
                     "selo": selo["selo"], "grau": selo["grau"], "motivo": selo["motivo"],
                     "prevalencia": selo["prevalencia"], "falta": selo["falta"],
-                    "membros": [{"nome": m["nome"], "cargo": m["cargo"], "cpf_frag": m["cpf_frag"]} for m in mm[:8]]}
+                    "membros": [{"nome": m["nome"], "cargo": m["cargo"], "cpf_frag": m["cpf_frag"]} for m in mm]}  # todos (eram 8)
                 (achados if selo["selo"] == _ip.INDICIO else hipoteses).append(item)
         # autoridade no cluster + mais membros + maior concentração primeiro
         chave = lambda a: (not a["tem_autoridade"], -a["n_membros"], -a["concentracao"])  # noqa: E731
@@ -2509,8 +2509,11 @@ def hub_compartilhado(chave: str = "endereco", min_cnpjs: int = 5,
             n_raizes, n_pub = r["n_raizes"] or 0, r["n_publicos"] or 0
             n_setores = r["n_setores"] or 0
             total = float(r["total_recebido_ob"] or 0.0)
+            # TODOS os CNPJs do ponto, os que recebem OB do Estado primeiro (10/12/2026, dono: «não é pra perder
+            # informação nenhuma» — era uma amostra de 20 sem critério, em endereços com até 406 CNPJs).
             amostra = [x["cnpj"] for x in con.execute(
-                f"SELECT cnpj FROM estab.estabelecimentos WHERE {col} = ? LIMIT 20", (valor,))]
+                f"SELECT e.cnpj FROM estab.estabelecimentos e LEFT JOIN favorecido_resumo f ON f.favorecido_cpf = e.cnpj "
+                f"WHERE e.{col} = ? ORDER BY COALESCE(f.total_pago, 0) DESC, e.cnpj", (valor,))]
             risco, motivo = _hub_risco(chave, valor, n, n_ativos, n_ob, total,
                                        n_raizes, n_pub, n_setores)
             grupos.append({

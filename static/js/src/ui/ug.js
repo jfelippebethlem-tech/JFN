@@ -54,3 +54,31 @@ export async function abrirUG(ug) {
   box.innerHTML = fechar + sec(`UG ${esc(ug)}${d && d.nome ? ' — ' + esc(d.nome) : ''}`)
     + (!d || d.ok === false ? card(`<div class="warn">Ficha indisponível: ${esc((d && d.erro) || 'sem resposta')}</div>`) : _corpo(d));
 }
+
+/* FICHA POR RAIZ DE CNPJ (10/12/2026): onde o painel só tem a raiz (8 dígitos) — Comunidades, holding do Sócio
+ * oculto. Cadastro da Receita + cada CNPJ da raiz pago no SIAFE; o CNPJ completo vira link do dossiê (ligador). */
+export async function abrirRaiz(raiz, nome) {
+  const alvo = $('drill-out') || $('view');
+  if (!alvo || !raiz) return;
+  const velho = $('drill-box');
+  if (velho) velho.remove();
+  const fechar = `<button type="button" class="btn ghost" data-drill-fechar="1" style="float:right">Fechar</button>`;
+  const tit = `${esc(nome || 'Empresa')} — raiz ${esc(raiz)}`;
+  alvo.insertAdjacentHTML('afterbegin', `<div id="drill-box" class="drill-box">${fechar}${sec(tit)}<div class="dim">Lendo o cadastro e o SIAFE…</div></div>`);
+  const box = $('drill-box');
+  if (box && box.scrollIntoView) box.scrollIntoView({ block: 'start' });
+  const d = await J('/api/empresa/raiz?raiz=' + encodeURIComponent(raiz), { tetoMs: 60000 });
+  if (!box || !box.isConnected) return;
+  let h = fechar + sec(tit);
+  if (!d || d.ok === false) { box.innerHTML = h + card(`<div class="warn">Ficha indisponível: ${esc((d && d.erro) || 'sem resposta')}</div>`); return; }
+  const c = d.cadastro;
+  h += c ? card(`<dl class="pes-dl"><dt>razão social</dt><dd>${esc(c.razao_social || '—')}</dd><dt>natureza</dt><dd>${esc(c.natureza_cod || '—')}</dd>
+      <dt>capital social</dt><dd class="num">${fmtR(c.capital_social)}</dd><dt>porte</dt><dd>${esc(c.porte_txt || '—')}</dd><dt>base da Receita</dt><dd>${esc(c.fonte_mes || '—')}</dd></dl>`)
+    : card('<div class="dim">Raiz sem cadastro na base da Receita da casa.</div>');
+  const p = d.pagamento || {};
+  h += sec('CNPJs desta raiz pagos no SIAFE', (p.cnpjs || []).length);
+  h += (p.cnpjs || []).length ? _tabela(['CNPJ', 'nome', 'OB', 'pago', 'UGs', 'primeira', 'última'], p.cnpjs.map(x =>
+      `<tr><td class="num">${esc(x.cnpj)}</td><td>${esc(x.nome || '')}</td><td class="right">${fmtN(x.n_ob)}</td><td class="right num">${fmtR(x.total)}</td><td class="right">${fmtN(x.n_ugs)}</td><td>${esc(x.primeira || '')}</td><td>${esc(x.ultima || '')}</td></tr>`), 'CNPJs')
+    : card('<div class="warn">Pagamento INDISPONÍVEL: nenhum CNPJ desta raiz tem OB paga na base (≠ R$ 0,00).</div>');
+  box.innerHTML = h + `<div class="note">${esc(p.fonte || '')}. ${esc(d.ressalva || '')}</div>`;
+}

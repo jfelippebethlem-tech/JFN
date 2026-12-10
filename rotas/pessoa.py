@@ -66,9 +66,15 @@ def _ficha_fontes():
         return json.loads(api_intel_porta_giratoria(limite=150).body), {
             "achados": "Porta giratória", "indeterminados": "Porta giratória — indeterminado"}
 
+    def fant():   # Fantasmas (Câmara/PCRJ) — a aba pede limite=800, faixa vazia
+        from rotas.pcrj import api_pcrj_fantasmas
+        return json.loads(api_pcrj_fantasmas(faixa="", limite=800).body), {
+            "itens": "Servidor-fantasma (Câmara/PCRJ) — sinais"}
+
     # mesmos parâmetros das abas = mesmas chaves de cache (nada recalculado)
     return {"poder": poder, "socio_servidor": socserv, "socio_oculto": ocult, "agente_publico": agente,
-            "comissionados_pcrj": comis, "beneficios": benef, "nepotismo": nepot, "porta_giratoria": porta}
+            "comissionados_pcrj": comis, "beneficios": benef, "nepotismo": nepot, "porta_giratoria": porta,
+            "fantasmas_pcrj": fant}
 
 
 def _nome_do(x: dict) -> str:
@@ -116,7 +122,7 @@ def api_pessoa_ficha(nome: str = ""):
                 registros.append({
                     "fonte": fonte, "lista": lista, "rotulo": rotulo,
                     "selo": (x.get("selo") or x.get("verificacao") or x.get("identidade") or x.get("certeza")
-                             or x.get("confianca") or ""),
+                             or x.get("confianca") or x.get("faixa") or ""),
                     "motivo": x.get("motivo") or x.get("motivo_verificacao") or x.get("identidade_motivo") or "",
                     "cpf_mascarado": cpf,
                     "item": x})

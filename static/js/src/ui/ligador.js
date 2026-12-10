@@ -17,7 +17,7 @@
  */
 import { $ } from '../nucleo/dom.js';
 import { abrirPessoa } from './pessoa.js';
-import { abrirUG } from './ug.js';
+import { abrirRaiz, abrirUG } from './ug.js';
 import { abrirOB } from './ob.js';
 
 const RX = new RegExp([
@@ -114,6 +114,8 @@ export function ligadorBoot() {
     if (pes) { ev.preventDefault(); abrirPessoa(pes.dataset.pessoa); return; }
     const ugA = ev.target.closest && ev.target.closest('a[data-ug]');
     if (ugA) { ev.preventDefault(); abrirUG(ugA.dataset.ug); return; }
+    const rzA = ev.target.closest && ev.target.closest('a[data-raiz]');
+    if (rzA) { ev.preventDefault(); abrirRaiz(rzA.dataset.raiz, rzA.dataset.nome || ''); return; }
     const obA = ev.target.closest && ev.target.closest('a[data-ob]');
     if (obA) { ev.preventDefault(); abrirOB(obA.dataset.ob, obA.dataset.obUg || ''); return; }
     const tr = ev.target.closest && ev.target.closest('tr.lig-linha');

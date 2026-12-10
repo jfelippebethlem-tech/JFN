@@ -1214,6 +1214,31 @@
     if (!box || !box.isConnected) return;
     box.innerHTML = fechar + sec(`UG ${esc(ug)}${d && d.nome ? " — " + esc(d.nome) : ""}`) + (!d || d.ok === false ? card(`<div class="warn">Ficha indisponível: ${esc(d && d.erro || "sem resposta")}</div>`) : _corpo(d));
   }
+  async function abrirRaiz(raiz, nome2) {
+    const alvo = $("drill-out") || $("view");
+    if (!alvo || !raiz) return;
+    const velho = $("drill-box");
+    if (velho) velho.remove();
+    const fechar = `<button type="button" class="btn ghost" data-drill-fechar="1" style="float:right">Fechar</button>`;
+    const tit = `${esc(nome2 || "Empresa")} — raiz ${esc(raiz)}`;
+    alvo.insertAdjacentHTML("afterbegin", `<div id="drill-box" class="drill-box">${fechar}${sec(tit)}<div class="dim">Lendo o cadastro e o SIAFE…</div></div>`);
+    const box = $("drill-box");
+    if (box && box.scrollIntoView) box.scrollIntoView({ block: "start" });
+    const d = await J("/api/empresa/raiz?raiz=" + encodeURIComponent(raiz), { tetoMs: 6e4 });
+    if (!box || !box.isConnected) return;
+    let h = fechar + sec(tit);
+    if (!d || d.ok === false) {
+      box.innerHTML = h + card(`<div class="warn">Ficha indisponível: ${esc(d && d.erro || "sem resposta")}</div>`);
+      return;
+    }
+    const c = d.cadastro;
+    h += c ? card(`<dl class="pes-dl"><dt>razão social</dt><dd>${esc(c.razao_social || "—")}</dd><dt>natureza</dt><dd>${esc(c.natureza_cod || "—")}</dd>
+      <dt>capital social</dt><dd class="num">${fmtR(c.capital_social)}</dd><dt>porte</dt><dd>${esc(c.porte_txt || "—")}</dd><dt>base da Receita</dt><dd>${esc(c.fonte_mes || "—")}</dd></dl>`) : card('<div class="dim">Raiz sem cadastro na base da Receita da casa.</div>');
+    const p = d.pagamento || {};
+    h += sec("CNPJs desta raiz pagos no SIAFE", (p.cnpjs || []).length);
+    h += (p.cnpjs || []).length ? _tabela(["CNPJ", "nome", "OB", "pago", "UGs", "primeira", "última"], p.cnpjs.map((x) => `<tr><td class="num">${esc(x.cnpj)}</td><td>${esc(x.nome || "")}</td><td class="right">${fmtN(x.n_ob)}</td><td class="right num">${fmtR(x.total)}</td><td class="right">${fmtN(x.n_ugs)}</td><td>${esc(x.primeira || "")}</td><td>${esc(x.ultima || "")}</td></tr>`), "CNPJs") : card('<div class="warn">Pagamento INDISPONÍVEL: nenhum CNPJ desta raiz tem OB paga na base (≠ R$ 0,00).</div>');
+    box.innerHTML = h + `<div class="note">${esc(p.fonte || "")}. ${esc(d.ressalva || "")}</div>`;
+  }
 
   // static/js/src/ui/ob.js
   function _linha(r) {
@@ -1336,6 +1361,12 @@
       if (ugA) {
         ev.preventDefault();
         abrirUG(ugA.dataset.ug);
+        return;
+      }
+      const rzA = ev.target.closest && ev.target.closest("a[data-raiz]");
+      if (rzA) {
+        ev.preventDefault();
+        abrirRaiz(rzA.dataset.raiz, rzA.dataset.nome || "");
         return;
       }
       const obA = ev.target.closest && ev.target.closest("a[data-ob]");
@@ -13230,7 +13261,14 @@
     h += `<div id="hub-list" class="grid">` + a.map((x) => card(
       `<div style="font-weight:700">${esc(x.ancora || x.endereco || x.valor || "—")} <span class="tag">${esc(x.tipo || x.chave || "endereço")}</span>${x.risco ? ` <span class="tag ${_ehAlto(x) ? "rose" : ""}">risco ${esc(x.risco)}</span>` : ""}</div>
      ${x.motivo ? `<div class="dim" style="margin-top:3px">${esc(x.motivo)}</div>` : ""}
-     <div class="muted" style="font-size:12.5px;margin-top:3px">${esc((x.empresas || x.cnpjs || []).join(" · "))}${(x.n_cnpjs || 0) > (x.cnpjs || []).length && (x.cnpjs || []).length ? " · … (amostra de " + fmtN((x.cnpjs || []).length) + ")" : ""}</div>
+     <div class="muted" style="font-size:12.5px;margin-top:3px">${(() => {
+        const f = (c) => {
+          const d2 = String(c).replace(/\D/g, "");
+          return d2.length === 14 ? `${d2.slice(0, 2)}.${d2.slice(2, 5)}.${d2.slice(5, 8)}/${d2.slice(8, 12)}-${d2.slice(12)}` : String(c);
+        };
+        const l = (x.empresas || x.cnpjs || []).map(f);
+        return esc(l.slice(0, 20).join(" · ")) + (l.length > 20 ? ` <details style="display:inline"><summary style="cursor:pointer;display:inline" class="dim">+${fmtN(l.length - 20)} CNPJ(s)</summary>${esc(l.slice(20).join(" · "))}</details>` : "") + ((x.n_cnpjs || 0) > l.length && l.length ? ` <span class="dim">(${fmtN(l.length)} de ${fmtN(x.n_cnpjs)})</span>` : "");
+      })()}</div>
      <div class="dim" style="margin-top:4px">${fmtN(x.n_cnpjs || x.n || (x.empresas || []).length)} CNPJs${x.n_recebem_ob != null ? " · " + fmtN(x.n_recebem_ob) + " com ordem bancária do Estado" : ""}</div>`,
       _ehAlto(x) ? "hl" : ""
     )).join("") + `</div>`;
@@ -14648,7 +14686,7 @@
     const _itF = d.itens || [];
     const _montarF = (x) => card(
       `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0">
-      <div style="font-weight:700">${esc(x.nome)}${x.homonimo ? ' <span class="tag amber" title="nome existe em ≥3 municípios — confirmar por CPF/matrícula">homônimo?</span>' : ""}</div>
+      <div style="font-weight:700">${pessoaLink(x.nome)}${x.homonimo ? ' <span class="tag amber" title="nome existe em ≥3 municípios — confirmar por CPF/matrícula">homônimo?</span>' : ""}</div>
       <div class="muted" style="font-size:12.5px;margin-top:2px">${esc(corta(x.gabinetes || "—", 60))} · ${esc(corta(x.cargos_camara || "—", 40))}</div>
       <div class="dim" style="margin-top:4px">${esc(corta(x.sinais, 200))}</div></div>
       <div class="right"><span class="sev ${x.faixa === "forte" ? "alta" : "media"}">${esc(x.faixa)}</span><div class="dim" style="margin-top:4px">score ${x.score}</div></div></div>`,
@@ -15368,14 +15406,24 @@
     h += `<div class="dim" style="margin-top:8px">${esc(d.escala || "").replace(/\b([a-z]+_[a-z_]+)\b/g, (m) => rot(m))}</div>`;
     h += `<div class="search" style="margin-top:12px"><span class="mag"></span><input placeholder="filtrar por empresa, pessoa ou órgão…" oninput="filtrar(this,'#com-list .card')"></div>`;
     h += `<div id="com-list" class="grid">` + a.map((x) => {
-      const emp = (x.membros || []).filter((m) => m.tipo === "empresa").slice(0, 4).map((m) => esc(m.label));
-      const pes = (x.membros || []).filter((m) => m.tipo === "pessoa").slice(0, 3).map((m) => esc(m.label));
-      const org = (x.membros || []).filter((m) => m.tipo === "orgao").slice(0, 2).map((m) => esc(m.label));
+      const _m2 = (t) => (x.membros || []).filter((m) => m.tipo === t);
+      const _emp = (m) => {
+        const r = String(m.id || "").replace(/^emp:/, "");
+        return /^\d{8}$/.test(r) ? `<a href="#" data-raiz="${r}" data-nome="${esc(m.label)}" title="Cadastro e CNPJs pagos desta empresa">${esc(m.label)}</a>` : esc(m.label);
+      };
+      const _org = (m) => {
+        const u = /^org:ug(\d{6})$/.exec(m.id || "");
+        return u ? `<a href="#" data-ug="${u[1]}">${esc(m.label)}</a>` : esc(m.label);
+      };
+      const _lista2 = (arr, fmt, n, rot2) => !arr.length ? "—" : arr.slice(0, n).map(fmt).join(" · ") + (arr.length > n ? ` <details style="display:inline"><summary style="cursor:pointer;display:inline" class="dim">+${fmtN(arr.length - n)} ${rot2}</summary>${arr.slice(n).map(fmt).join(" · ")}</details>` : "");
+      const emp = _lista2(_m2("empresa"), _emp, 4, "empresa(s)");
+      const pes = _lista2(_m2("pessoa"), (m) => pessoaLink(m.label), 3, "pessoa(s)");
+      const org = _lista2(_m2("orgao"), _org, 2, "órgão(s)");
       return card(
         `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0">
       <div style="font-weight:700">${x.rating} Comunidade #${x.id} · ${x.n_empresas} empresa(s), ${x.n_pessoas} pessoa(s), ${x.n_orgaos} órgão(s)</div>
-      <div class="muted" style="font-size:12.5px;margin-top:3px">${emp.join(" · ") || "—"}</div>
-      <div class="muted" style="font-size:12.5px">${pes.join(" · ") || "—"} &nbsp; 🏛️ ${org.join(" · ") || "—"}</div>
+      <div class="muted" style="font-size:12.5px;margin-top:3px">${emp}</div>
+      <div class="muted" style="font-size:12.5px">${pes} &nbsp; 🏛️ ${org}</div>
       <div class="muted" style="font-size:12.5px;margin-top:4px">${(x.sinais || []).map((s) => `<span class="tag ${s.peso >= 20 ? "rose" : "amber"}">${esc(s.sinal)} +${s.peso}</span>`).join(" ")}</div></div>
       <div class="right"><div class="num" style="font-weight:800;font-size:22px;color:${x.score >= 50 ? "var(--rose)" : "var(--amber)"}">${x.score}</div><div class="dim">${fmtRc(x.valor_total)}</div></div></div>
       ${leitura(`Cluster com <b>${x.n_empresas}</b> empresa(s) e <b>${x.n_pessoas}</b> pessoa(s) movimentando <b>${fmtRc(x.valor_total)}</b>${(x.sinais || []).length ? ", com sinais: " + esc(x.sinais.map((s) => s.sinal + (s.detalhe ? " (" + s.detalhe + ")" : "")).join("; ")) : ""}. Densidade ${x.densidade}. Mapa de onde olhar — não prova de conluio.`)}`,
@@ -15383,8 +15431,8 @@
       );
     }).join("") + `</div>`;
     if (d.articuladores && d.articuladores.length) {
-      h += sec("Articuladores (pontes entre grupos)") + `<div class="grid">` + d.articuladores.slice(0, 10).map((x) => card(
-        `<div style="display:flex;justify-content:space-between;gap:10px"><div><b>${esc(x.label)}</b> <span class="dim">${esc(x.tipo)}</span></div>
+      h += sec("Articuladores (pontes entre grupos)") + `<div class="grid">` + d.articuladores.map((x) => card(
+        `<div style="display:flex;justify-content:space-between;gap:10px"><div><b>${x.tipo === "pessoa" ? pessoaLink(x.label) : /^emp:\d{8}$/.test(x.id || "") ? `<a href="#" data-raiz="${x.id.slice(4)}" data-nome="${esc(x.label)}">${esc(x.label)}</a>` : esc(x.label)}</b> <span class="dim">${esc(x.tipo)}</span></div>
        <div class="right"><span class="num">${x.grau}</span> <span class="dim">conexões</span></div></div>`
       )).join("") + `</div>`;
     }
@@ -15496,7 +15544,7 @@
     )}${kpi(a.filter((x) => x.holding).length, "Holdings/PJ", null, "🏢", { drill: "holdings" })}</div>`;
     h += `<div class="search" style="margin-top:14px"><span class="mag"></span><input placeholder="filtrar por sócio ou empresa…" oninput="filtrar(this,'#ocult-list .card')"></div>`;
     h += `<div id="ocult-list" class="grid">` + a.map((x) => card(
-      `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0"><div style="font-weight:700">${x.holding ? esc(x.socio) : pessoaLink(x.socio)} ${x.holding ? '<span class="tag purple">holding/PJ</span>' : ""}</div>
+      `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0"><div style="font-weight:700">${x.holding ? /^\d{8}$/.test(String(x.doc || "")) ? `<a href="#" data-raiz="${esc(x.doc)}" data-nome="${esc(x.socio)}">${esc(x.socio)}</a>` : esc(x.socio) : pessoaLink(x.socio)} ${x.holding ? '<span class="tag purple">holding/PJ</span>' : ""}</div>
       <div class="muted" style="font-size:12.5px;margin-top:3px">${esc((x.empresas || []).slice(0, 4).join(" · "))}${(x.empresas || []).length > 4 ? " …" : ""}</div></div>
       <div class="right"><div class="num" style="font-weight:800;font-size:20px;color:var(--amber)">${x.n_empresas}</div><div class="dim">empresas · ${fmtRc(x.total)}</div></div></div>
       ${leitura(`<b>${esc(x.socio)}</b> é sócio de <b>${x.n_empresas}</b> empresas que receberam do Estado (${fmtRc(x.total)} somados). Um mesmo dono em vários fornecedores permite simular concorrência entre empresas do próprio grupo — cruzar se disputam os mesmos certames/órgãos.`)}

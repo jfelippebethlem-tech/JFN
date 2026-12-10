@@ -588,7 +588,11 @@ export async function renderHubFisico(){
   h+=`<div id="hub-list" class="grid">`+a.map(x=>card(
     `<div style="font-weight:700">${esc(x.ancora||x.endereco||x.valor||'—')} <span class="tag">${esc(x.tipo||x.chave||'endereço')}</span>${x.risco?` <span class="tag ${_ehAlto(x)?'rose':''}">risco ${esc(x.risco)}</span>`:''}</div>
      ${x.motivo?`<div class="dim" style="margin-top:3px">${esc(x.motivo)}</div>`:''}
-     <div class="muted" style="font-size:12.5px;margin-top:3px">${esc((x.empresas||x.cnpjs||[]).join(' · '))}${(x.n_cnpjs||0)>(x.cnpjs||[]).length&&(x.cnpjs||[]).length?' · … (amostra de '+fmtN((x.cnpjs||[]).length)+')':''}</div>
+     <div class="muted" style="font-size:12.5px;margin-top:3px">${(()=>{ /* CNPJ formatado vira link do dossiê (ligador); 20 à vista, o resto recolhido — nunca cortado */
+       const f=c=>{const d=String(c).replace(/\D/g,'');return d.length===14?`${d.slice(0,2)}.${d.slice(2,5)}.${d.slice(5,8)}/${d.slice(8,12)}-${d.slice(12)}`:String(c);};
+       const l=(x.empresas||x.cnpjs||[]).map(f);
+       return esc(l.slice(0,20).join(' · '))+(l.length>20?` <details style="display:inline"><summary style="cursor:pointer;display:inline" class="dim">+${fmtN(l.length-20)} CNPJ(s)</summary>${esc(l.slice(20).join(' · '))}</details>`:'')
+         +((x.n_cnpjs||0)>l.length&&l.length?` <span class="dim">(${fmtN(l.length)} de ${fmtN(x.n_cnpjs)})</span>`:'');})()}</div>
      <div class="dim" style="margin-top:4px">${fmtN(x.n_cnpjs||x.n||(x.empresas||[]).length)} CNPJs${x.n_recebem_ob!=null?' · '+fmtN(x.n_recebem_ob)+' com ordem bancária do Estado':''}</div>`,
     _ehAlto(x)?'hl':'')).join('')+`</div>`;
   h+=`<div class="note">${esc(d.ressalva||'Coworking, escritório virtual e prédio comercial hospedam empresas sem relação — a âncora é indício, não prova.')}</div>`;
@@ -1756,7 +1760,7 @@ export async function renderFantasmasPref(){
   const _itF=d.itens||[];
   const _montarF=x=>card(
     `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0">
-      <div style="font-weight:700">${esc(x.nome)}${x.homonimo?' <span class="tag amber" title="nome existe em ≥3 municípios — confirmar por CPF/matrícula">homônimo?</span>':''}</div>
+      <div style="font-weight:700">${pessoaLink(x.nome)}${x.homonimo?' <span class="tag amber" title="nome existe em ≥3 municípios — confirmar por CPF/matrícula">homônimo?</span>':''}</div>
       <div class="muted" style="font-size:12.5px;margin-top:2px">${esc(corta(x.gabinetes||'—',60))} · ${esc(corta(x.cargos_camara||'—',40))}</div>
       <div class="dim" style="margin-top:4px">${esc(corta(x.sinais,200))}</div></div>
       <div class="right"><span class="sev ${x.faixa==='forte'?'alta':'media'}">${esc(x.faixa)}</span><div class="dim" style="margin-top:4px">score ${x.score}</div></div></div>`,
@@ -2283,21 +2287,29 @@ export async function renderComunidades(){
   h+=`<div class="dim" style="margin-top:8px">${esc(d.escala||'').replace(/\b([a-z]+_[a-z_]+)\b/g,m=>rot(m))}</div>`;
   h+=`<div class="search" style="margin-top:12px"><span class="mag"></span><input placeholder="filtrar por empresa, pessoa ou órgão…" oninput="filtrar(this,'#com-list .card')"></div>`;
   h+=`<div id="com-list" class="grid">`+a.map(x=>{
-    const emp=(x.membros||[]).filter(m=>m.tipo==='empresa').slice(0,4).map(m=>esc(m.label));
-    const pes=(x.membros||[]).filter(m=>m.tipo==='pessoa').slice(0,3).map(m=>esc(m.label));
-    const org=(x.membros||[]).filter(m=>m.tipo==='orgao').slice(0,2).map(m=>esc(m.label));
+    /* 10/12/2026 (dono: «não é pra perder informação nenhuma»): TODOS os membros — eram 4 empresas, 3 pessoas e
+       2 órgãos à vista (e o servidor só mandava 35). À vista ficam os primeiros; o resto, recolhido. Pessoa abre a
+       ficha de pessoa; órgão com código de UG abre a ficha da UG; empresa leva a raiz do CNPJ (8 dígitos — o dossiê
+       pede os 14, então não há link falso). */
+    const _m=t=>(x.membros||[]).filter(m=>m.tipo===t);
+    const _emp=m=>{const r=String(m.id||'').replace(/^emp:/,'');return /^\d{8}$/.test(r)?`<a href="#" data-raiz="${r}" data-nome="${esc(m.label)}" title="Cadastro e CNPJs pagos desta empresa">${esc(m.label)}</a>`:esc(m.label);};
+    const _org=m=>{const u=/^org:ug(\d{6})$/.exec(m.id||'');return u?`<a href="#" data-ug="${u[1]}">${esc(m.label)}</a>`:esc(m.label);};
+    const _lista=(arr,fmt,n,rot)=>!arr.length?'—':arr.slice(0,n).map(fmt).join(' · ')+(arr.length>n?` <details style="display:inline"><summary style="cursor:pointer;display:inline" class="dim">+${fmtN(arr.length-n)} ${rot}</summary>${arr.slice(n).map(fmt).join(' · ')}</details>`:'');
+    const emp=_lista(_m('empresa'),_emp,4,'empresa(s)');
+    const pes=_lista(_m('pessoa'),m=>pessoaLink(m.label),3,'pessoa(s)');
+    const org=_lista(_m('orgao'),_org,2,'órgão(s)');
     return card(
     `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0">
       <div style="font-weight:700">${x.rating} Comunidade #${x.id} · ${x.n_empresas} empresa(s), ${x.n_pessoas} pessoa(s), ${x.n_orgaos} órgão(s)</div>
-      <div class="muted" style="font-size:12.5px;margin-top:3px">${emp.join(' · ')||'—'}</div>
-      <div class="muted" style="font-size:12.5px">${pes.join(' · ')||'—'} &nbsp; 🏛️ ${org.join(' · ')||'—'}</div>
+      <div class="muted" style="font-size:12.5px;margin-top:3px">${emp}</div>
+      <div class="muted" style="font-size:12.5px">${pes} &nbsp; 🏛️ ${org}</div>
       <div class="muted" style="font-size:12.5px;margin-top:4px">${(x.sinais||[]).map(s=>`<span class="tag ${s.peso>=20?'rose':'amber'}">${esc(s.sinal)} +${s.peso}</span>`).join(' ')}</div></div>
       <div class="right"><div class="num" style="font-weight:800;font-size:22px;color:${x.score>=50?'var(--rose)':'var(--amber)'}">${x.score}</div><div class="dim">${fmtRc(x.valor_total)}</div></div></div>
       ${leitura(`Cluster com <b>${x.n_empresas}</b> empresa(s) e <b>${x.n_pessoas}</b> pessoa(s) movimentando <b>${fmtRc(x.valor_total)}</b>${(x.sinais||[]).length?', com sinais: '+esc(x.sinais.map(s=>s.sinal+(s.detalhe?' ('+s.detalhe+')':'')).join('; ')):''}. Densidade ${x.densidade}. Mapa de onde olhar — não prova de conluio.`)}`,
     x.score>=50?'hl':'');}).join('')+`</div>`;
   if(d.articuladores&&d.articuladores.length){
-    h+=sec('Articuladores (pontes entre grupos)')+`<div class="grid">`+d.articuladores.slice(0,10).map(x=>card(
-      `<div style="display:flex;justify-content:space-between;gap:10px"><div><b>${esc(x.label)}</b> <span class="dim">${esc(x.tipo)}</span></div>
+    h+=sec('Articuladores (pontes entre grupos)')+`<div class="grid">`+d.articuladores.map(x=>card(
+      `<div style="display:flex;justify-content:space-between;gap:10px"><div><b>${x.tipo==='pessoa'?pessoaLink(x.label):/^emp:\d{8}$/.test(x.id||'')?`<a href="#" data-raiz="${x.id.slice(4)}" data-nome="${esc(x.label)}">${esc(x.label)}</a>`:esc(x.label)}</b> <span class="dim">${esc(x.tipo)}</span></div>
        <div class="right"><span class="num">${x.grau}</span> <span class="dim">conexões</span></div></div>`)).join('')+`</div>`;}
   h+=`<div class="note">${esc(d.ressalva||'')}</div>`;return h;
 }
@@ -2366,7 +2378,7 @@ export async function renderSocioOculto(){
         {sobre:'O caso extremo da lista: quantas empresas pagas pelo Estado o sócio mais ramificado detém. Número alto pode ser grupo econômico declarado — a pergunta que ele levanta é se essas empresas se encontram no mesmo certame.'})}${kpi(a.filter(x=>x.holding).length,'Holdings/PJ',null,'🏢',{drill:'holdings'})}</div>`;
   h+=`<div class="search" style="margin-top:14px"><span class="mag"></span><input placeholder="filtrar por sócio ou empresa…" oninput="filtrar(this,'#ocult-list .card')"></div>`;
   h+=`<div id="ocult-list" class="grid">`+a.map(x=>card(
-    `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0"><div style="font-weight:700">${x.holding?esc(x.socio):pessoaLink(x.socio)} ${x.holding?'<span class="tag purple">holding/PJ</span>':''}</div>
+    `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0"><div style="font-weight:700">${x.holding?(/^\d{8}$/.test(String(x.doc||''))?`<a href="#" data-raiz="${esc(x.doc)}" data-nome="${esc(x.socio)}">${esc(x.socio)}</a>`:esc(x.socio)):pessoaLink(x.socio)} ${x.holding?'<span class="tag purple">holding/PJ</span>':''}</div>
       <div class="muted" style="font-size:12.5px;margin-top:3px">${esc((x.empresas||[]).slice(0,4).join(' · '))}${(x.empresas||[]).length>4?' …':''}</div></div>
       <div class="right"><div class="num" style="font-weight:800;font-size:20px;color:var(--amber)">${x.n_empresas}</div><div class="dim">empresas · ${fmtRc(x.total)}</div></div></div>
       ${leitura(`<b>${esc(x.socio)}</b> é sócio de <b>${x.n_empresas}</b> empresas que receberam do Estado (${fmtRc(x.total)} somados). Um mesmo dono em vários fornecedores permite simular concorrência entre empresas do próprio grupo — cruzar se disputam os mesmos certames/órgãos.`)}

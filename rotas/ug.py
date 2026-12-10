@@ -137,3 +137,37 @@ def api_ob_ficha(numero: str = "", ug: str = ""):
                      "devolvida, não complementar, não reemitida). O espelho TFE é confronto, nunca pagamento. "
                      "Sem linha no SIAFE = INDISPONÍVEL na nossa coleta, não «não pago»."),
     })
+
+
+@router.get("/api/empresa/raiz")
+def api_empresa_raiz(raiz: str = ""):
+    """Ficha pela RAIZ do CNPJ (8 dígitos) — para onde o painel só conhece a raiz (Comunidades, holding do Sócio
+    oculto). Cadastro da Receita + cada CNPJ (matriz/filial) desta raiz pago no SIAFE (régua `_ob_paga`), que o
+    painel liga ao dossiê. Raiz sem OB paga = INDISPONÍVEL no pagamento, não zero."""
+    raiz = re.sub(r"\D", "", raiz or "")[:8]
+    if len(raiz) != 8:
+        return JSONResponse({"ok": False, "erro": "informe a raiz do CNPJ (8 dígitos)"}, status_code=400)
+    from compliance_agent.cruzamentos_intel import _ob_paga
+    con = _ro(linhas=True)
+    try:
+        cad = con.execute("SELECT razao_social, natureza_cod, capital_social, porte_txt, fonte_mes "
+                          "FROM empresas_cadastro WHERE cnpj_basico=?", (raiz,)).fetchone()
+        pagos = [dict(r) for r in con.execute(
+            f"SELECT credor cnpj, MAX(nome_credor) nome, COUNT(*) n_ob, ROUND(SUM(valor),2) total, "
+            f"MIN(data_emissao_iso) primeira, MAX(data_emissao_iso) ultima, COUNT(DISTINCT ug_emitente) n_ugs "
+            f"FROM ob_orcamentaria_siafe WHERE credor GLOB ? AND length(credor)=14 AND {_ob_paga(con)} "
+            f"GROUP BY credor ORDER BY total DESC", (raiz + "*",))]
+    except (sqlite3.Error, OSError) as exc:
+        return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
+    finally:
+        con.close()
+    for p in pagos:
+        d = p["cnpj"]
+        p["cnpj"] = f"{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}"
+    return JSONResponse({
+        "ok": True, "raiz": raiz, "cadastro": dict(cad) if cad else None,
+        "pagamento": {"estado": "VERIFICADO" if pagos else "INDISPONIVEL", "cnpjs": pagos,
+                      "total": round(sum(p["total"] or 0 for p in pagos), 2),
+                      "fonte": "SIAFE-Rio — OB paga (régua _ob_paga), matriz e filiais pela raiz"},
+        "ressalva": "Sem OB paga na base = INDISPONÍVEL, não R$ 0,00. Cadastro = Receita Federal (empresas_cadastro).",
+    })

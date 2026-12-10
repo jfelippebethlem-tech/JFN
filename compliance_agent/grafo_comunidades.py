@@ -241,7 +241,8 @@ def detectar_comunidades(db_path: str | None = None, min_tamanho: int = 4, top: 
                 dom = max(por_org, key=por_org.get)
                 sinais.append({"sinal": "orgao_dominante", "peso": 15,
                                "detalhe": G.nodes[dom]["label"]})
-            orgs_top = sorted(por_org, key=por_org.get, reverse=True)[:5]
+            # 10/12/2026 (dono: «não é pra perder informação nenhuma»): TODOS os membros e órgãos — eram 30 + 5.
+            orgs_top = sorted(por_org, key=por_org.get, reverse=True)
             sub = H.subgraph(nodes)
             membros = sorted(nodes, key=lambda n: -sub.degree(n))
             out.append({
@@ -250,9 +251,11 @@ def detectar_comunidades(db_path: str | None = None, min_tamanho: int = 4, top: 
                 "sinais": sinais, "valor_total": valor,
                 "n_empresas": len(emps), "n_pessoas": len(pess), "n_orgaos": len(por_org),
                 "densidade": round(nx.density(sub), 3),
+                # o desenho (d3) segue com os mesmos 30 + 5 de antes; a lista `membros` agora vai inteira
+                "_ids_grafo": membros[:30] + orgs_top[:5],
                 "membros": [{"id": n, "tipo": G.nodes[n]["tipo"],
                              "label": G.nodes[n]["label"],
-                             "grau": sub.degree(n)} for n in membros[:30]]
+                             "grau": sub.degree(n)} for n in membros]
                            + [{"id": o, "tipo": "orgao", "label": G.nodes[o]["label"],
                                "grau": 0} for o in orgs_top],
             })
@@ -270,9 +273,9 @@ def detectar_comunidades(db_path: str | None = None, min_tamanho: int = 4, top: 
 
     d3 = None
     if incluir_grafo_d3 and out:
-        top_nodes = [m["id"] for c in out[:10] for m in c["membros"]][:600]
+        top_nodes = [i for c in out[:10] for i in c["_ids_grafo"]][:600]
         sub = G.subgraph(top_nodes)
-        com_de = {m["id"]: c["id"] for c in out[:10] for m in c["membros"]}
+        com_de = {i: c["id"] for c in out[:10] for i in c["_ids_grafo"]}
         d3 = {"nodes": [{"id": n, "label": sub.nodes[n]["label"], "tipo": sub.nodes[n]["tipo"],
                          "comunidade": com_de.get(n), "valor": sub.nodes[n].get("valor", 0.0)}
                         for n in sub.nodes],
@@ -280,6 +283,8 @@ def detectar_comunidades(db_path: str | None = None, min_tamanho: int = 4, top: 
                          "weight": round(sub.edges[u, v].get("weight", 1.0), 2)}
                         for u, v in sub.edges]}
 
+    for c in out:
+        c.pop("_ids_grafo", None)
     return {"ok": True, "comunidades": out, "n": n_total, "n_por_rating": n_por_rating, "mostradas": len(out),
             "grafo": {"nos": G.number_of_nodes(), "arestas": G.number_of_edges(),
                       "comunidades_brutas": len(comm)},

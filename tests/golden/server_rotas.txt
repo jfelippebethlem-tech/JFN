@@ -52,6 +52,7 @@ GET /api/diario -> api_diario
 GET /api/doador_contrato -> api_doador_contrato
 GET /api/doerj/tac_recorrente -> api_doerj_tac_recorrente
 GET /api/empresa -> api_empresa
+GET /api/empresa/raiz -> api_empresa_raiz
 GET /api/esteira/lente -> api_esteira_lente
 GET /api/esteira/lentes -> api_esteira_lentes
 GET /api/eval/hermeneutica -> api_eval_hermeneutica
