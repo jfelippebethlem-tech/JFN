@@ -173,6 +173,7 @@ GET /api/pericia_contabil -> api_pericia_contabil
 GET /api/pericias -> api_pericias
 GET /api/periodo/fontes -> api_periodo_fontes
 GET /api/periodo/{fonte} -> api_periodo
+GET /api/pessoa/ficha -> api_pessoa_ficha
 GET /api/pipelines -> api_pipelines
 GET /api/pncp -> api_pncp
 GET /api/pncp/conluio -> api_pncp_conluio
