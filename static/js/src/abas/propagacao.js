@@ -6,6 +6,7 @@
 import {esc, card, kpi, sec, cover} from '../nucleo/dom.js';
 import {J, cardErro} from '../nucleo/http.js';
 import {fmtN} from '../nucleo/formato.js';
+import {detalheAttr} from '../ui/detalhe.js';
 
 const _css = '<style>.pg-txt th,.pg-txt td{text-align:left;vertical-align:top}.pg-txt th.right,.pg-txt td.right{text-align:right}</style>';
 const _hora = t => (t ? new Date(t * 1000).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}) : '—');
@@ -45,7 +46,7 @@ function _situacao(x, agora){
 
 function _derivados(d){
   const nomes = _nomes(d);
-  const lin = (d.derivados || []).map(x => `<tr>
+  const lin = (d.derivados || []).map(x => `<tr${detalheAttr(x, 'Derivado — ' + (x.nome || ''))}>
       <td><b>${esc(x.nome)}</b><div class="dim" style="font-size:11px">${esc(x.onde || '')}</div></td>
       <td>${_situacao(x, d.gerado_em)}${x.ultimo_erro ? `<div style="font-size:12px;color:var(--rose)">${esc(x.ultimo_erro)}</div>` : ''}</td>
       <td style="font-size:12px">${_motivos(x.motivos, nomes, 4) || '<span class="dim">—</span>'}${x.eventos_pendentes > (x.motivos || []).length ? `<div class="dim" style="font-size:11px">${fmtN(x.eventos_pendentes)} evento(s) pendente(s) no total</div>` : ''}</td>
@@ -57,7 +58,7 @@ function _derivados(d){
 
 function _fontes(d){
   const nomes = _nomes(d);
-  const lin = (d.fontes || []).map(f => `<tr><td><b>${esc(f.nome)}</b></td>
+  const lin = (d.fontes || []).map(f => `<tr${detalheAttr(f, 'Fonte — ' + (f.nome || ''))}><td><b>${esc(f.nome)}</b></td>
       <td style="font-size:13px">${f.manual ? '<span class="dim">manual</span>' : f.erro ? `<b style="color:var(--rose)">INDISPONÍVEL</b><div style="font-size:12px">${esc(f.erro)}</div>` : (f.visto_em ? `conferida ${_ha(f.visto_em, d.gerado_em)}` : '<span class="dim">ainda não conferida</span>')}</td>
       <td style="font-size:13px;white-space:nowrap">${f.mudou_em ? _hora(f.mudou_em) : '<span class="dim">sem mudança desde a ligação</span>'}</td>
       <td style="font-size:12px">${(f.alimenta || []).map(x => esc(nomes[x] || x)).join(', ') || '<span class="dim">só o segundo cérebro</span>'}</td></tr>`).join('');
@@ -68,7 +69,7 @@ function _fontes(d){
 function _execucoes(d){
   const ex = d.execucoes || [], nomes = _nomes(d);
   if (!ex.length) return card('<div class="dim">Nenhum recálculo feito pela propagação até agora.</div>');
-  const lin = ex.map(e => `<tr><td style="white-space:nowrap">${_hora(e.inicio)}</td><td><b>${esc(nomes[e.derivado] || e.derivado)}</b></td>
+  const lin = ex.map(e => `<tr${detalheAttr(e, 'Recálculo — ' + (nomes[e.derivado] || e.derivado || ''))}><td style="white-space:nowrap">${_hora(e.inicio)}</td><td><b>${esc(nomes[e.derivado] || e.derivado)}</b></td>
       <td>${e.estado === 'ok' ? '<b style="color:var(--green)">recalculado</b>' : '<b style="color:var(--rose)">falhou</b>'}</td>
       <td class="right">${_dur(e.inicio, e.fim)}</td>
       <td style="font-size:12px">${_motivos(e.motivos, nomes, 3)}${e.erro ? `<div style="color:var(--rose)">${esc(e.erro)}</div>` : ''}</td></tr>`).join('');
@@ -107,7 +108,7 @@ function _slos(s){
   if (!s || s.ok === false) return sec('SLOs da esteira', '—') + card(`<div class="warn"><b>INDISPONÍVEL</b> — ${esc((s && (s.motivo || s.erro)) || 'sem leitura dos sensores')}.</div>`);
   const c = s.contagem || {};
   const ruins = (s.itens || []).filter(i => i.estado && i.estado !== 'SAUDAVEL' && i.estado !== 'INDISPONIVEL');
-  const linhas = ruins.map(i => `<tr><td><b style="color:${_COR_SLO[i.estado] || 'inherit'}">${esc(i.estado)}</b></td><td>${esc(i.descricao || i.slo)}</td><td>${esc(i.no || '')}</td><td class="right">${i.valor == null ? '—' : esc(String(i.valor))} ${esc(i.unidade || '')}</td><td style="font-size:12px">${esc(i.remediar || '')}</td></tr>`).join('');
+  const linhas = ruins.map(i => `<tr${detalheAttr(i, 'SLO — ' + (i.descricao || i.slo || ''))}><td><b style="color:${_COR_SLO[i.estado] || 'inherit'}">${esc(i.estado)}</b></td><td>${esc(i.descricao || i.slo)}</td><td>${esc(i.no || '')}</td><td class="right">${i.valor == null ? '—' : esc(String(i.valor))} ${esc(i.unidade || '')}</td><td style="font-size:12px">${esc(i.remediar || '')}</td></tr>`).join('');
   // O8.1: alerta por SLO — BLOQUEADO, ou fora do SLO com severidade alta/crítica, sobe ao topo com o remédio declarado
   const alertas = ruins.filter(i => i.estado === 'BLOQUEADO' || ['alta', 'critica'].includes(i.severidade));
   const alerta = alertas.length ? `<div class="warn" style="margin-bottom:8px"><b>${fmtN(alertas.length)} alerta(s) de SLO</b><ul style="margin:6px 0 0 18px">${alertas.map(i => `<li><b>${esc(i.estado)}</b> · ${esc(i.slo)}${i.no ? ` @ ${esc(i.no)}` : ''} — ${esc(i.motivo || '')}</li>`).join('')}</ul></div>` : '';

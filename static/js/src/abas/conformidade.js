@@ -3,6 +3,7 @@
 // A rota só LÊ a fotografia dos sensores, o juiz e as catracas — não mede na hora. Sem fotografia = INDISPONÍVEL,
 // e o painel diz isso em vez de mostrar "0 violações". Sem delegação de eventos: a linha do sistema abre a lista
 // de itens alternando a linha seguinte (handler inline sem nome global — nada novo no `window`).
+import {detalheAttr} from '../ui/detalhe.js';
 import {esc, card, kpi, sec, cover} from '../nucleo/dom.js';
 import {J, cardErro} from '../nucleo/http.js';
 import {fmtN} from '../nucleo/formato.js';
@@ -18,7 +19,7 @@ const _nota = v => (v == null ? '—' : Number(v).toLocaleString('pt-BR', {maxim
 function _itens(s){
   const it = s.itens || [];
   if (!it.length) return `<div class="dim" style="font-size:12px">${s.violacoes_abertas == null ? 'Sem fotografia dos sensores — não há como listar.' : 'Nenhuma violação aberta neste sistema.'}</div>`;
-  const lin = it.map(a => `<tr><td style="white-space:nowrap"><b>${esc(a.regra)}</b></td>
+  const lin = it.map(a => `<tr${detalheAttr(a, 'Regra — ' + (a.regra || ''))}><td style="white-space:nowrap"><b>${esc(a.regra)}</b></td>
       <td style="font-size:13px"><b>${esc(a.titulo)}</b><div class="dim" style="font-size:12px">${esc(a.titulo_regra || '')}</div></td>
       <td style="font-size:13px">${esc(a.detalhe || '')}</td><td>${_sev(a.severidade)}</td>
       <td style="font-size:13px">${esc(a.acao_humana || '')}<div class="dim" style="font-size:11px">sensor ${esc(a.sensor || '—')}</div></td></tr>`).join('');
@@ -58,7 +59,7 @@ function _juiz(j){
       if (n != null && n <= 2) baixas.push({a, c, n});
     }
   }
-  const lin = baixas.map(({a, c, n}) => `<tr><td style="font-size:13px"><b>${esc(a.rotulo || a.id)}</b><div class="dim" style="font-size:11px">${esc(a.sistema || '')} · ${esc(a.veredito || '')}</div></td>
+  const lin = baixas.map(({a, c, n}) => `<tr${detalheAttr({a, c, n}, 'Afirmação — ' + (a.rotulo || a.id || ''))}><td style="font-size:13px"><b>${esc(a.rotulo || a.id)}</b><div class="dim" style="font-size:11px">${esc(a.sistema || '')} · ${esc(a.veredito || '')}</div></td>
       <td>${esc(c)}</td><td class="right"><b style="color:${n <= 1 ? 'var(--rose)' : 'var(--amber)'}">${fmtN(n)}</b></td>
       <td style="font-size:13px">${esc((a.motivos || {})[c] || '')}</td><td style="font-size:13px">${esc(a.o_que_falta || '')}</td>
       <td style="font-size:12px">${a.escalar ? `<b>sim</b>${a.motivo_escalar ? ` — ${esc(a.motivo_escalar)}` : ''}` : 'não'}</td></tr>`).join('');
@@ -69,8 +70,8 @@ function _juiz(j){
 }
 
 function _divida(d){
-  const cat = (d.dividas_catraca || []).map(x => `<tr><td>${esc(x.catraca)}</td><td class="right">${fmtN(x.ocorrencias)}</td><td class="right">${fmtN(x.itens)}</td></tr>`).join('');
-  const reg = (d.dividas_regra || []).map(x => `<tr><td style="white-space:nowrap"><b>${esc(x.regra)}</b></td><td style="font-size:13px">${esc(x.titulo)}</td><td style="font-size:13px">${(x.falta || []).map(esc).join('<br>')}</td></tr>`).join('');
+  const cat = (d.dividas_catraca || []).map(x => `<tr${detalheAttr(x, 'Dívida de catraca — ' + (x.catraca || ''))}><td>${esc(x.catraca)}</td><td class="right">${fmtN(x.ocorrencias)}</td><td class="right">${fmtN(x.itens)}</td></tr>`).join('');
+  const reg = (d.dividas_regra || []).map(x => `<tr${detalheAttr(x, 'Dívida de regra — ' + (x.regra || ''))}><td style="white-space:nowrap"><b>${esc(x.regra)}</b></td><td style="font-size:13px">${esc(x.titulo)}</td><td style="font-size:13px">${(x.falta || []).map(esc).join('<br>')}</td></tr>`).join('');
   return sec('Dívida') + card(`<div class="dim" style="font-size:12px">Por catraca: o que já existia quando a catraca foi travada — só pode descer.</div>
     ${cat ? `<table class="tb cf-txt" style="margin-top:6px"><thead><tr><th>Catraca</th><th class="right">Ocorrências travadas</th><th class="right">Itens</th></tr></thead><tbody>${cat}</tbody></table>` : '<div class="dim" style="font-size:12px">Nenhuma dívida travada em catraca.</div>'}
     <div class="dim" style="font-size:12px;margin-top:12px">Regras ainda com verificação manual — o que falta para a máquina cobrar.</div>

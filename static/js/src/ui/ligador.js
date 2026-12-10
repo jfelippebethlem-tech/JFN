@@ -19,6 +19,7 @@ import { $ } from '../nucleo/dom.js';
 import { abrirPessoa } from './pessoa.js';
 import { abrirRaiz, abrirUG } from './ug.js';
 import { abrirOB } from './ob.js';
+import { abrirDetalhe } from './detalhe.js';
 
 const RX = new RegExp([
   String.raw`(?<cnpj>\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b)`,
@@ -118,6 +119,11 @@ export function ligadorBoot() {
     if (rzA) { ev.preventDefault(); abrirRaiz(rzA.dataset.raiz, rzA.dataset.nome || ''); return; }
     const obA = ev.target.closest && ev.target.closest('a[data-ob]');
     if (obA) { ev.preventDefault(); abrirOB(obA.dataset.ob, obA.dataset.obUg || ''); return; }
+    const det = ev.target.closest && ev.target.closest('[data-det]');
+    if (det && !ev.target.closest('a,button,input,select,textarea,summary,label')
+        && !(window.getSelection && String(window.getSelection()).length)) {
+      ev.preventDefault(); abrirDetalhe(det.dataset.det); return;
+    }
     const tr = ev.target.closest && ev.target.closest('tr.lig-linha');
     if (!tr || ev.target.closest('a,button,input,select,textarea,summary,label')) return;
     if (window.getSelection && String(window.getSelection()).length) return;   // selecionando texto: não navega

@@ -6662,3 +6662,6 @@ a.pes-link:hover{color:#1546D8}
 .pes-dl dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .pes-dl-sub{padding:4px 0 4px 8px;border-left:2px solid var(--line,#ddd)}
 .pes-lista{margin:0;padding-left:18px}
+/* Detalhe da linha (ui/detalhe.js, 10/12/2026) */
+[data-det]{cursor:pointer}
+tr[data-det]:hover td{background:rgba(21,70,216,.05)}

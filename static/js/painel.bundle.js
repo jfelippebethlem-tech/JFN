@@ -1268,6 +1268,29 @@
     box.innerHTML = h;
   }
 
+  // static/js/src/ui/detalhe.js
+  var _REG2 = /* @__PURE__ */ new Map();
+  var _seq = 0;
+  function detalheAttr(registro, titulo) {
+    _seq += 1;
+    _REG2.set(String(_seq), { registro, titulo });
+    if (_REG2.size > 2e4) _REG2.delete(_REG2.keys().next().value);
+    return ` data-det="${_seq}" title="Clique para ver o registro completo"`;
+  }
+  function abrirDetalhe(id) {
+    const d = _REG2.get(String(id));
+    const alvo = $("drill-out") || $("view");
+    if (!d || !alvo) return;
+    const velho = $("drill-box");
+    if (velho) velho.remove();
+    alvo.insertAdjacentHTML("afterbegin", `<div id="drill-box" class="drill-box">
+    <button type="button" class="btn ghost" data-drill-fechar="1" style="float:right">Fechar</button>
+    ${sec(esc(d.titulo || "Registro completo"))}${card(_valor(d.registro))}
+    <div class="note">Registro completo como veio do servidor — nenhum campo omitido.</div></div>`);
+    const box = $("drill-box");
+    if (box && box.scrollIntoView) box.scrollIntoView({ block: "start" });
+  }
+
   // static/js/src/ui/ligador.js
   var RX = new RegExp([
     String.raw`(?<cnpj>\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b)`,
@@ -1373,6 +1396,12 @@
       if (obA) {
         ev.preventDefault();
         abrirOB(obA.dataset.ob, obA.dataset.obUg || "");
+        return;
+      }
+      const det = ev.target.closest && ev.target.closest("[data-det]");
+      if (det && !ev.target.closest("a,button,input,select,textarea,summary,label") && !(window.getSelection && String(window.getSelection()).length)) {
+        ev.preventDefault();
+        abrirDetalhe(det.dataset.det);
         return;
       }
       const tr = ev.target.closest && ev.target.closest("tr.lig-linha");
@@ -5610,13 +5639,13 @@
     } catch (e) {
     }
   };
-  var _seq = 0;
+  var _seq2 = 0;
   var _blocos = /* @__PURE__ */ new Map();
   function periodoAtual() {
     return { ano: _P.ano, mes: _P.mes };
   }
   function blocoPeriodo(fontes, titulo) {
-    const id = "per-" + ++_seq;
+    const id = "per-" + ++_seq2;
     _blocos.set(id, fontes);
     _quandoNaTela(id);
     return `<div style="height:16px"></div>${sec(titulo || "Por ano e mês")}<section class="per" id="${id}" aria-live="polite">
@@ -8018,7 +8047,7 @@
   var _io4 = null;
   var _m = null;
   var _sel = null;
-  var _seq2 = 0;
+  var _seq3 = 0;
   var _ler4 = () => {
     try {
       return localStorage.getItem(CHAVE4) === "globo" ? "globo" : "tabela";
@@ -8093,13 +8122,13 @@
   }
   async function _abrir(raiz) {
     const corpo = raiz.querySelector("[data-gl-corpo]");
-    const meu = ++_seq2;
+    const meu = ++_seq3;
     _sair3d();
     corpo.innerHTML = '<div class="dim" aria-busy="true">Carregando os arcos…</div>';
     const k = _cfg.chave();
     if (!_G || _GK !== k) {
       const d = await _cfg.buscar();
-      if (meu !== _seq2 || !raiz.isConnected) return;
+      if (meu !== _seq3 || !raiz.isConnected) return;
       if (!d || d.ok === false || !d.globo) {
         corpo.innerHTML = `<div class="warn">Arcos INDISPONÍVEIS agora (${esc(d && d.erro || "sem resposta")}) — não é zero.</div>`;
         return;
@@ -8131,7 +8160,7 @@
       corpo.innerHTML = `<div class="warn">Malha do RJ INDISPONÍVEL (${esc(e.message)}).</div>`;
       return;
     }
-    if (meu !== _seq2 || !raiz.isConnected) return;
+    if (meu !== _seq3 || !raiz.isConnected) return;
     const parado = soParado();
     corpo.innerHTML = `${_conferencia(m, orgaos.length)}
     ${m.confere ? `<div class="gl-palco" data-gl-palco>${svgParado(m, topo2, _centros, { sel: _sel })}</div>
@@ -8149,7 +8178,7 @@
       if (dica2) dica2.textContent = "Globo 3D INDISPONÍVEL (o módulo não carregou); a imagem parada acima tem os mesmos arcos.";
       return;
     }
-    if (meu !== _seq2 || !palco.isConnected) return;
+    if (meu !== _seq3 || !palco.isConnected) return;
     const dica = corpo.querySelector("[data-gl-dica]");
     const host = document.createElement("div");
     host.className = "gl-3d";
@@ -8245,7 +8274,7 @@
         });
         if (_modo2 === "globo") _abrir(raiz);
         else {
-          ++_seq2;
+          ++_seq3;
           _sair3d();
           raiz.querySelector("[data-gl-corpo]").innerHTML = '<div class="dim">A tabela órgão a órgão está abaixo. "Globo" mostra o mesmo pago, por destino, e confere a soma com ela.</div>';
         }
@@ -8756,7 +8785,7 @@
     )}
   </div>`;
     if (!c.medido) return h + card(`<div class="dim">${esc(c.motivo || "Sem cruzamentos ainda")} — nada a medir.</div>`);
-    const tab = ls.map((x) => `<tr><td style="text-align:left">${esc(String(x.tarefa).replace(/_/g, " "))}</td><td style="text-align:left">${esc(x.modelo)}</td>
+    const tab = ls.map((x) => `<tr${detalheAttr(x, "Tarefa — " + (x.tarefa || ""))}><td style="text-align:left">${esc(String(x.tarefa).replace(/_/g, " "))}</td><td style="text-align:left">${esc(x.modelo)}</td>
     <td class="num">${fmtN(x.n)}</td><td class="num">${taxaCom(x.taxa_acordo, x.n)}</td><td class="num">${fmtN(x.graves)}</td><td class="num">${fmtN(x.indeterminados)}</td></tr>`).join("");
     h += card(`<div style="font-weight:700;margin-bottom:6px">Concordância por tarefa × modelo</div>
     <div class="dim" style="margin-bottom:6px">${esc(c.legenda || "")}. Abaixo de ${AMOSTRA_MINIMA} pares a taxa é indicação, não medida.</div>
@@ -8770,12 +8799,12 @@
     h += card(`<div style="font-weight:700;margin-bottom:6px">Matriz ⚪🟡🔴 por tarefa</div>
     <div class="dim" style="margin-bottom:6px">Linha = nível do Claude; coluna = nível do outro motor. Diagonal = acordo; canto 🔴×⚪ = divergência grave.</div>
     <div style="display:flex;flex-wrap:wrap;gap:16px">${matrizes || '<span class="dim">sem pares com os dois lados determinados</span>'}</div>`);
-    const ab = ls.filter((x) => x.n_com_exemplos || x.n_sem_exemplos).map((x) => `<tr><td style="text-align:left">${esc(String(x.tarefa).replace(/_/g, " "))}</td><td style="text-align:left">${esc(x.modelo)}</td>
+    const ab = ls.filter((x) => x.n_com_exemplos || x.n_sem_exemplos).map((x) => `<tr${detalheAttr(x, "Tarefa — " + (x.tarefa || ""))}><td style="text-align:left">${esc(String(x.tarefa).replace(/_/g, " "))}</td><td style="text-align:left">${esc(x.modelo)}</td>
     <td class="num">${taxaCom(x.taxa_com_exemplos, x.n_com_exemplos)}</td><td class="num">${taxaCom(x.taxa_sem_exemplos, x.n_sem_exemplos)}</td></tr>`).join("");
     h += card(`<div style="font-weight:700;margin-bottom:6px">Efeito dos exemplos (com × sem)</div>
     <div class="dim" style="margin-bottom:6px">Os exemplos são divergências passadas usadas como few-shot na cascata. Só se acredita que ajudaram quando os DOIS lados têm amostra mínima — mexer em prompt sem A/B medido já derrubou recall de 3/6 para 0/6.</div>
     <div style="overflow-x:auto"><table class="tb"><thead><tr><th>Tarefa</th><th>Modelo</th><th>Acordo com exemplos</th><th>Acordo sem exemplos</th></tr></thead><tbody>${ab || '<tr><td colspan="4" class="dim">sem medição</td></tr>'}</tbody></table></div>`);
-    const rv = (c.revisoes || []).map((r) => `<tr><td class="num">${esc((r.em || "").slice(0, 16).replace("T", " "))}</td><td style="text-align:left">${esc(String(r.tarefa).replace(/_/g, " "))}</td>
+    const rv = (c.revisoes || []).map((r) => `<tr${detalheAttr(r, "Revisão — " + (r.em || ""))}><td class="num">${esc((r.em || "").slice(0, 16).replace("T", " "))}</td><td style="text-align:left">${esc(String(r.tarefa).replace(/_/g, " "))}</td>
     <td style="text-align:left">${esc(r.item || "—")}</td><td>${NIV[r.nivel_claude] || "?"} ${esc(r.veredito_claude || "")} <span class="dim">${esc(r.modelo_claude || "")}</span></td>
     <td>${NIV[r.nivel_outro] || "?"} ${esc(r.veredito_outro || "")} <span class="dim">${esc(r.modelo_outro || "")}</span></td></tr>`).join("");
     h += card(`<div style="font-weight:700;margin-bottom:6px">Revisões pendentes</div>
@@ -8834,12 +8863,12 @@
     )}
   </div>`;
     if (!c.disponivel) return h + card("<b>INDISPONÍVEL</b> — a fila de conferência não pôde ser lida. Sem leitura não há número: INDISPONÍVEL ≠ 0.");
-    const tab = (c.por_tarefa || []).map((x) => `<tr><td style="text-align:left">${esc(String(x.tarefa).replace(/_/g, " "))}</td><td style="text-align:left">${esc(x.motor)}</td>
+    const tab = (c.por_tarefa || []).map((x) => `<tr${detalheAttr(x, "Tarefa — " + (x.tarefa || ""))}><td style="text-align:left">${esc(String(x.tarefa).replace(/_/g, " "))}</td><td style="text-align:left">${esc(x.motor)}</td>
     <td class="num">${fmtN(x.pendentes)}</td><td class="num">${fmtN(x.graves)}</td><td class="num">${fmtN(x.conferidos)}</td><td class="num">${fmtN(x.concordou)}</td><td class="num">${fmtN(x.divergiu)}</td><td class="num">${fmtN(x.erro)}</td></tr>`).join("");
     h += card(`<div style="font-weight:700;margin-bottom:6px">Fila por tarefa × modelo que produziu</div>
     <div class="dim" style="margin-bottom:6px">${esc(c.legenda || "")} Ordem de conferência: 🔴 primeiro, depois 🟡, indeterminado e ⚪; dentro do nível, maior valor.</div>
     <div style="overflow-x:auto"><table class="tb"><thead><tr><th>Tarefa</th><th>Modelo que produziu</th><th>Pendentes</th><th>🔴 pendentes</th><th>Conferidos</th><th>Opus concordou</th><th>Opus divergiu</th><th>Sem conferência válida</th></tr></thead><tbody>${tab || '<tr><td colspan="8" class="dim">fila vazia — nada foi produzido sem o Claude da assinatura</td></tr>'}</tbody></table></div>`);
-    const its = (c.itens || []).map((r) => `<tr><td class="num">${esc(String(r.desde || "").slice(0, 16).replace("T", " "))}</td><td style="text-align:left">${esc(String(r.tarefa).replace(/_/g, " "))}</td>
+    const its = (c.itens || []).map((r) => `<tr${detalheAttr(r, "Item da conferência")}><td class="num">${esc(String(r.desde || "").slice(0, 16).replace("T", " "))}</td><td style="text-align:left">${esc(String(r.tarefa).replace(/_/g, " "))}</td>
     <td style="text-align:left">${esc(r.item || "—")}</td><td>${NIV[r.nivel] || "?"} ${esc(r.veredito || "")}</td><td style="text-align:left">${esc(r.motor || "")}</td><td style="text-align:left" class="dim">${esc(r.motivo || "")}</td></tr>`).join("");
     if (its) h += card(`<div style="font-weight:700;margin-bottom:6px">Próximos ${fmtN((c.itens || []).length)} da fila</div>
     <div style="overflow-x:auto"><table class="tb"><thead><tr><th>Desde</th><th>Tarefa</th><th>Item</th><th>Leitura do outro modelo (pendente)</th><th>Modelo</th><th>Por que o Claude não respondeu</th></tr></thead><tbody>${its}</tbody></table></div>`);
@@ -8957,7 +8986,7 @@
         if (s.includes("verm") || s.includes("erro") || s.includes("crit")) return "#ff7a8a";
         return f.idade_dias == null ? "#63718f" : f.idade_dias <= 2 ? "#5fe0a1" : f.idade_dias <= 10 ? "#f2b544" : "#ff7a8a";
       };
-      box.innerHTML = `<div class="ck-flabel">Fontes de dados — frescor ao vivo</div><div class="ck-fgrid">` + d.fontes.map((f) => `<div class="ck-fchip" title="${esc(f.detalhe || "")}"><span class="fled" style="background:${cor(f)}"></span>
+      box.innerHTML = `<div class="ck-flabel">Fontes de dados — frescor ao vivo</div><div class="ck-fgrid">` + d.fontes.map((f) => `<div class="ck-fchip"${detalheAttr(f, "Fonte — " + (f.fonte || ""))}><span class="fled" style="background:${cor(f)}"></span>
         <span class="fnm">${esc((f.fonte || "").replace(/·/g, "·"))}</span><span class="fage">${f.idade_dias == null ? "—" : f.idade_dias + "d"}</span></div>`).join("") + `</div>`;
     });
   }
@@ -9025,7 +9054,7 @@
   function _itens(s) {
     const it = s.itens || [];
     if (!it.length) return `<div class="dim" style="font-size:12px">${s.violacoes_abertas == null ? "Sem fotografia dos sensores — não há como listar." : "Nenhuma violação aberta neste sistema."}</div>`;
-    const lin = it.map((a) => `<tr><td style="white-space:nowrap"><b>${esc(a.regra)}</b></td>
+    const lin = it.map((a) => `<tr${detalheAttr(a, "Regra — " + (a.regra || ""))}><td style="white-space:nowrap"><b>${esc(a.regra)}</b></td>
       <td style="font-size:13px"><b>${esc(a.titulo)}</b><div class="dim" style="font-size:12px">${esc(a.titulo_regra || "")}</div></td>
       <td style="font-size:13px">${esc(a.detalhe || "")}</td><td>${_sev(a.severidade)}</td>
       <td style="font-size:13px">${esc(a.acao_humana || "")}<div class="dim" style="font-size:11px">sensor ${esc(a.sensor || "—")}</div></td></tr>`).join("");
@@ -9062,7 +9091,7 @@
         if (n != null && n <= 2) baixas.push({ a, c, n });
       }
     }
-    const lin = baixas.map(({ a, c, n }) => `<tr><td style="font-size:13px"><b>${esc(a.rotulo || a.id)}</b><div class="dim" style="font-size:11px">${esc(a.sistema || "")} · ${esc(a.veredito || "")}</div></td>
+    const lin = baixas.map(({ a, c, n }) => `<tr${detalheAttr({ a, c, n }, "Afirmação — " + (a.rotulo || a.id || ""))}><td style="font-size:13px"><b>${esc(a.rotulo || a.id)}</b><div class="dim" style="font-size:11px">${esc(a.sistema || "")} · ${esc(a.veredito || "")}</div></td>
       <td>${esc(c)}</td><td class="right"><b style="color:${n <= 1 ? "var(--rose)" : "var(--amber)"}">${fmtN(n)}</b></td>
       <td style="font-size:13px">${esc((a.motivos || {})[c] || "")}</td><td style="font-size:13px">${esc(a.o_que_falta || "")}</td>
       <td style="font-size:12px">${a.escalar ? `<b>sim</b>${a.motivo_escalar ? ` — ${esc(a.motivo_escalar)}` : ""}` : "não"}</td></tr>`).join("");
@@ -9072,8 +9101,8 @@
       ${baixas.length ? `<div style="max-height:520px;overflow:auto"><table class="tb cf-txt"><thead><tr><th>Afirmação</th><th>Critério</th><th class="right">Nota</th><th>Motivo</th><th>O que falta</th><th>Escala ao dono</th></tr></thead><tbody>${lin}</tbody></table></div>` : '<div class="dim" style="font-size:12px">Nenhuma nota ≤ 2 nas avaliações vigentes.</div>'}</details>`);
   }
   function _divida(d) {
-    const cat = (d.dividas_catraca || []).map((x) => `<tr><td>${esc(x.catraca)}</td><td class="right">${fmtN(x.ocorrencias)}</td><td class="right">${fmtN(x.itens)}</td></tr>`).join("");
-    const reg = (d.dividas_regra || []).map((x) => `<tr><td style="white-space:nowrap"><b>${esc(x.regra)}</b></td><td style="font-size:13px">${esc(x.titulo)}</td><td style="font-size:13px">${(x.falta || []).map(esc).join("<br>")}</td></tr>`).join("");
+    const cat = (d.dividas_catraca || []).map((x) => `<tr${detalheAttr(x, "Dívida de catraca — " + (x.catraca || ""))}><td>${esc(x.catraca)}</td><td class="right">${fmtN(x.ocorrencias)}</td><td class="right">${fmtN(x.itens)}</td></tr>`).join("");
+    const reg = (d.dividas_regra || []).map((x) => `<tr${detalheAttr(x, "Dívida de regra — " + (x.regra || ""))}><td style="white-space:nowrap"><b>${esc(x.regra)}</b></td><td style="font-size:13px">${esc(x.titulo)}</td><td style="font-size:13px">${(x.falta || []).map(esc).join("<br>")}</td></tr>`).join("");
     return sec("Dívida") + card(`<div class="dim" style="font-size:12px">Por catraca: o que já existia quando a catraca foi travada — só pode descer.</div>
     ${cat ? `<table class="tb cf-txt" style="margin-top:6px"><thead><tr><th>Catraca</th><th class="right">Ocorrências travadas</th><th class="right">Itens</th></tr></thead><tbody>${cat}</tbody></table>` : '<div class="dim" style="font-size:12px">Nenhuma dívida travada em catraca.</div>'}
     <div class="dim" style="font-size:12px;margin-top:12px">Regras ainda com verificação manual — o que falta para a máquina cobrar.</div>
@@ -9143,7 +9172,7 @@
   }
   function _derivados(d) {
     const nomes = _nomes(d);
-    const lin = (d.derivados || []).map((x) => `<tr>
+    const lin = (d.derivados || []).map((x) => `<tr${detalheAttr(x, "Derivado — " + (x.nome || ""))}>
       <td><b>${esc(x.nome)}</b><div class="dim" style="font-size:11px">${esc(x.onde || "")}</div></td>
       <td>${_situacao(x, d.gerado_em)}${x.ultimo_erro ? `<div style="font-size:12px;color:var(--rose)">${esc(x.ultimo_erro)}</div>` : ""}</td>
       <td style="font-size:12px">${_motivos(x.motivos, nomes, 4) || '<span class="dim">—</span>'}${x.eventos_pendentes > (x.motivos || []).length ? `<div class="dim" style="font-size:11px">${fmtN(x.eventos_pendentes)} evento(s) pendente(s) no total</div>` : ""}</td>
@@ -9154,7 +9183,7 @@
   }
   function _fontes2(d) {
     const nomes = _nomes(d);
-    const lin = (d.fontes || []).map((f) => `<tr><td><b>${esc(f.nome)}</b></td>
+    const lin = (d.fontes || []).map((f) => `<tr${detalheAttr(f, "Fonte — " + (f.nome || ""))}><td><b>${esc(f.nome)}</b></td>
       <td style="font-size:13px">${f.manual ? '<span class="dim">manual</span>' : f.erro ? `<b style="color:var(--rose)">INDISPONÍVEL</b><div style="font-size:12px">${esc(f.erro)}</div>` : f.visto_em ? `conferida ${_ha(f.visto_em, d.gerado_em)}` : '<span class="dim">ainda não conferida</span>'}</td>
       <td style="font-size:13px;white-space:nowrap">${f.mudou_em ? _hora3(f.mudou_em) : '<span class="dim">sem mudança desde a ligação</span>'}</td>
       <td style="font-size:12px">${(f.alimenta || []).map((x) => esc(nomes[x] || x)).join(", ") || '<span class="dim">só o segundo cérebro</span>'}</td></tr>`).join("");
@@ -9164,7 +9193,7 @@
   function _execucoes(d) {
     const ex = d.execucoes || [], nomes = _nomes(d);
     if (!ex.length) return card('<div class="dim">Nenhum recálculo feito pela propagação até agora.</div>');
-    const lin = ex.map((e) => `<tr><td style="white-space:nowrap">${_hora3(e.inicio)}</td><td><b>${esc(nomes[e.derivado] || e.derivado)}</b></td>
+    const lin = ex.map((e) => `<tr${detalheAttr(e, "Recálculo — " + (nomes[e.derivado] || e.derivado || ""))}><td style="white-space:nowrap">${_hora3(e.inicio)}</td><td><b>${esc(nomes[e.derivado] || e.derivado)}</b></td>
       <td>${e.estado === "ok" ? '<b style="color:var(--green)">recalculado</b>' : '<b style="color:var(--rose)">falhou</b>'}</td>
       <td class="right">${_dur(e.inicio, e.fim)}</td>
       <td style="font-size:12px">${_motivos(e.motivos, nomes, 3)}${e.erro ? `<div style="color:var(--rose)">${esc(e.erro)}</div>` : ""}</td></tr>`).join("");
@@ -9197,7 +9226,7 @@
     if (!s || s.ok === false) return sec("SLOs da esteira", "—") + card(`<div class="warn"><b>INDISPONÍVEL</b> — ${esc(s && (s.motivo || s.erro) || "sem leitura dos sensores")}.</div>`);
     const c = s.contagem || {};
     const ruins = (s.itens || []).filter((i) => i.estado && i.estado !== "SAUDAVEL" && i.estado !== "INDISPONIVEL");
-    const linhas = ruins.map((i) => `<tr><td><b style="color:${_COR_SLO[i.estado] || "inherit"}">${esc(i.estado)}</b></td><td>${esc(i.descricao || i.slo)}</td><td>${esc(i.no || "")}</td><td class="right">${i.valor == null ? "—" : esc(String(i.valor))} ${esc(i.unidade || "")}</td><td style="font-size:12px">${esc(i.remediar || "")}</td></tr>`).join("");
+    const linhas = ruins.map((i) => `<tr${detalheAttr(i, "SLO — " + (i.descricao || i.slo || ""))}><td><b style="color:${_COR_SLO[i.estado] || "inherit"}">${esc(i.estado)}</b></td><td>${esc(i.descricao || i.slo)}</td><td>${esc(i.no || "")}</td><td class="right">${i.valor == null ? "—" : esc(String(i.valor))} ${esc(i.unidade || "")}</td><td style="font-size:12px">${esc(i.remediar || "")}</td></tr>`).join("");
     const alertas = ruins.filter((i) => i.estado === "BLOQUEADO" || ["alta", "critica"].includes(i.severidade));
     const alerta = alertas.length ? `<div class="warn" style="margin-bottom:8px"><b>${fmtN(alertas.length)} alerta(s) de SLO</b><ul style="margin:6px 0 0 18px">${alertas.map((i) => `<li><b>${esc(i.estado)}</b> · ${esc(i.slo)}${i.no ? ` @ ${esc(i.no)}` : ""} — ${esc(i.motivo || "")}</li>`).join("")}</ul></div>` : "";
     const cegos = (s.itens || []).filter((i) => i.estado === "INDISPONIVEL");

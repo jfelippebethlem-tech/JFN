@@ -16,7 +16,7 @@ const _COR = s => /^VERIFICADO$/i.test(s) ? 'teal' : /PROVAVEL|PROVÁVEL/i.test(
   : /HOMONIMO|HOMÔNIMO/i.test(s) ? 'rose' : 'accent';
 
 /** Valor qualquer → HTML, sem cortar nada (lista longa fica, só recolhida quando passa de 12). */
-function _valor(v, fundo = 0, chave = '') {
+export function _valor(v, fundo = 0, chave = '') {
   if (v == null || v === '') return '<span class="dim">—</span>';
   if (Array.isArray(v)) {
     if (!v.length) return '<span class="dim">nenhum</span>';

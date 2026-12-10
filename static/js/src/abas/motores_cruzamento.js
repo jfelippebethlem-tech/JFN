@@ -14,6 +14,7 @@
 
    Regra de leitura que a tela repete: acordo com o Claude é REFERÊNCIA, não gabarito; amostra abaixo
    de 20 pares não sustenta taxa; rota que não respondeu é INDISPONÍVEL, nunca zero. */
+import {detalheAttr} from '../ui/detalhe.js';
 import {esc, kpi, sec, card} from '../nucleo/dom.js';
 import {fmtN} from '../nucleo/formato.js';
 import {J} from '../nucleo/http.js';
@@ -56,7 +57,7 @@ function _cruz(c) {
   </div>`;
   if (!c.medido) return h + card(`<div class="dim">${esc(c.motivo || 'Sem cruzamentos ainda')} — nada a medir.</div>`);
 
-  const tab = ls.map(x => `<tr><td style="text-align:left">${esc(String(x.tarefa).replace(/_/g, ' '))}</td><td style="text-align:left">${esc(x.modelo)}</td>
+  const tab = ls.map(x => `<tr${detalheAttr(x, 'Tarefa — ' + (x.tarefa || ''))}><td style="text-align:left">${esc(String(x.tarefa).replace(/_/g, ' '))}</td><td style="text-align:left">${esc(x.modelo)}</td>
     <td class="num">${fmtN(x.n)}</td><td class="num">${taxaCom(x.taxa_acordo, x.n)}</td><td class="num">${fmtN(x.graves)}</td><td class="num">${fmtN(x.indeterminados)}</td></tr>`).join('');
   h += card(`<div style="font-weight:700;margin-bottom:6px">Concordância por tarefa × modelo</div>
     <div class="dim" style="margin-bottom:6px">${esc(c.legenda || '')}. Abaixo de ${AMOSTRA_MINIMA} pares a taxa é indicação, não medida.</div>
@@ -72,13 +73,13 @@ function _cruz(c) {
     <div class="dim" style="margin-bottom:6px">Linha = nível do Claude; coluna = nível do outro motor. Diagonal = acordo; canto 🔴×⚪ = divergência grave.</div>
     <div style="display:flex;flex-wrap:wrap;gap:16px">${matrizes || '<span class="dim">sem pares com os dois lados determinados</span>'}</div>`);
 
-  const ab = ls.filter(x => x.n_com_exemplos || x.n_sem_exemplos).map(x => `<tr><td style="text-align:left">${esc(String(x.tarefa).replace(/_/g, ' '))}</td><td style="text-align:left">${esc(x.modelo)}</td>
+  const ab = ls.filter(x => x.n_com_exemplos || x.n_sem_exemplos).map(x => `<tr${detalheAttr(x, 'Tarefa — ' + (x.tarefa || ''))}><td style="text-align:left">${esc(String(x.tarefa).replace(/_/g, ' '))}</td><td style="text-align:left">${esc(x.modelo)}</td>
     <td class="num">${taxaCom(x.taxa_com_exemplos, x.n_com_exemplos)}</td><td class="num">${taxaCom(x.taxa_sem_exemplos, x.n_sem_exemplos)}</td></tr>`).join('');
   h += card(`<div style="font-weight:700;margin-bottom:6px">Efeito dos exemplos (com × sem)</div>
     <div class="dim" style="margin-bottom:6px">Os exemplos são divergências passadas usadas como few-shot na cascata. Só se acredita que ajudaram quando os DOIS lados têm amostra mínima — mexer em prompt sem A/B medido já derrubou recall de 3/6 para 0/6.</div>
     <div style="overflow-x:auto"><table class="tb"><thead><tr><th>Tarefa</th><th>Modelo</th><th>Acordo com exemplos</th><th>Acordo sem exemplos</th></tr></thead><tbody>${ab || '<tr><td colspan="4" class="dim">sem medição</td></tr>'}</tbody></table></div>`);
 
-  const rv = (c.revisoes || []).map(r => `<tr><td class="num">${esc((r.em || '').slice(0, 16).replace('T', ' '))}</td><td style="text-align:left">${esc(String(r.tarefa).replace(/_/g, ' '))}</td>
+  const rv = (c.revisoes || []).map(r => `<tr${detalheAttr(r, 'Revisão — ' + (r.em || ''))}><td class="num">${esc((r.em || '').slice(0, 16).replace('T', ' '))}</td><td style="text-align:left">${esc(String(r.tarefa).replace(/_/g, ' '))}</td>
     <td style="text-align:left">${esc(r.item || '—')}</td><td>${NIV[r.nivel_claude] || '?'} ${esc(r.veredito_claude || '')} <span class="dim">${esc(r.modelo_claude || '')}</span></td>
     <td>${NIV[r.nivel_outro] || '?'} ${esc(r.veredito_outro || '')} <span class="dim">${esc(r.modelo_outro || '')}</span></td></tr>`).join('');
   h += card(`<div style="font-weight:700;margin-bottom:6px">Revisões pendentes</div>
@@ -125,12 +126,12 @@ function _conf(c) {
       {sobre: 'Conferências em que o Opus NÃO deu o mesmo nível que o modelo de contingência (ou a tarefa é texto, sem régua). Nesses casos vale o resultado do Opus; a leitura anterior fica registrada. Divergência de dois níveis (🔴×⚪) vira também revisão humana.'})}
   </div>`;
   if (!c.disponivel) return h + card('<b>INDISPONÍVEL</b> — a fila de conferência não pôde ser lida. Sem leitura não há número: INDISPONÍVEL ≠ 0.');
-  const tab = (c.por_tarefa || []).map(x => `<tr><td style="text-align:left">${esc(String(x.tarefa).replace(/_/g, ' '))}</td><td style="text-align:left">${esc(x.motor)}</td>
+  const tab = (c.por_tarefa || []).map(x => `<tr${detalheAttr(x, 'Tarefa — ' + (x.tarefa || ''))}><td style="text-align:left">${esc(String(x.tarefa).replace(/_/g, ' '))}</td><td style="text-align:left">${esc(x.motor)}</td>
     <td class="num">${fmtN(x.pendentes)}</td><td class="num">${fmtN(x.graves)}</td><td class="num">${fmtN(x.conferidos)}</td><td class="num">${fmtN(x.concordou)}</td><td class="num">${fmtN(x.divergiu)}</td><td class="num">${fmtN(x.erro)}</td></tr>`).join('');
   h += card(`<div style="font-weight:700;margin-bottom:6px">Fila por tarefa × modelo que produziu</div>
     <div class="dim" style="margin-bottom:6px">${esc(c.legenda || '')} Ordem de conferência: 🔴 primeiro, depois 🟡, indeterminado e ⚪; dentro do nível, maior valor.</div>
     <div style="overflow-x:auto"><table class="tb"><thead><tr><th>Tarefa</th><th>Modelo que produziu</th><th>Pendentes</th><th>🔴 pendentes</th><th>Conferidos</th><th>Opus concordou</th><th>Opus divergiu</th><th>Sem conferência válida</th></tr></thead><tbody>${tab || '<tr><td colspan="8" class="dim">fila vazia — nada foi produzido sem o Claude da assinatura</td></tr>'}</tbody></table></div>`);
-  const its = (c.itens || []).map(r => `<tr><td class="num">${esc(String(r.desde || '').slice(0, 16).replace('T', ' '))}</td><td style="text-align:left">${esc(String(r.tarefa).replace(/_/g, ' '))}</td>
+  const its = (c.itens || []).map(r => `<tr${detalheAttr(r, 'Item da conferência')}><td class="num">${esc(String(r.desde || '').slice(0, 16).replace('T', ' '))}</td><td style="text-align:left">${esc(String(r.tarefa).replace(/_/g, ' '))}</td>
     <td style="text-align:left">${esc(r.item || '—')}</td><td>${NIV[r.nivel] || '?'} ${esc(r.veredito || '')}</td><td style="text-align:left">${esc(r.motor || '')}</td><td style="text-align:left" class="dim">${esc(r.motivo || '')}</td></tr>`).join('');
   if (its) h += card(`<div style="font-weight:700;margin-bottom:6px">Próximos ${fmtN((c.itens || []).length)} da fila</div>
     <div style="overflow-x:auto"><table class="tb"><thead><tr><th>Desde</th><th>Tarefa</th><th>Item</th><th>Leitura do outro modelo (pendente)</th><th>Modelo</th><th>Por que o Claude não respondeu</th></tr></thead><tbody>${its}</tbody></table></div>`);

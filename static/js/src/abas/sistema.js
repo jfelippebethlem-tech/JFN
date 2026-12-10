@@ -7,6 +7,7 @@
    motores, o frescor das fontes e as funções mestras saíram do Início para cá.
 
    Custo de API e uso da assinatura NÃO aparecem (dono, 14/11: "isso polui"). */
+import {detalheAttr} from '../ui/detalhe.js';
 import {$, esc, svgIco, card, cover} from '../nucleo/dom.js';
 import {J} from '../nucleo/http.js';
 import {a11yfy} from '../ui/index.js';
@@ -38,7 +39,7 @@ function frescorMontar(box){
       if(s.includes('amar')||s.includes('aten')||s.includes('velh'))return '#f2b544';if(s.includes('verm')||s.includes('erro')||s.includes('crit'))return '#ff7a8a';
       return f.idade_dias==null?'#63718f':(f.idade_dias<=2?'#5fe0a1':(f.idade_dias<=10?'#f2b544':'#ff7a8a'));};
     box.innerHTML=`<div class="ck-flabel">Fontes de dados — frescor ao vivo</div><div class="ck-fgrid">`+
-      d.fontes.map(f=>`<div class="ck-fchip" title="${esc(f.detalhe||'')}"><span class="fled" style="background:${cor(f)}"></span>
+      d.fontes.map(f=>`<div class="ck-fchip"${detalheAttr(f,'Fonte — '+(f.fonte||''))}><span class="fled" style="background:${cor(f)}"></span>
         <span class="fnm">${esc((f.fonte||'').replace(/·/g,'·'))}</span><span class="fage">${f.idade_dias==null?'—':f.idade_dias+'d'}</span></div>`).join('')+`</div>`;});
 }
 function blocoComandosMestres(){
