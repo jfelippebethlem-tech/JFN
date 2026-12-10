@@ -1099,6 +1099,78 @@
     }, 700);
   }
 
+  // static/js/src/ui/pessoa.js
+  var _ROT = (k) => esc(String(k).replace(/_/g, " "));
+  var _COR = (s) => /^VERIFICADO$/i.test(s) ? "teal" : /PROVAVEL|PROVÁVEL/i.test(s) ? "amber" : /HOMONIMO|HOMÔNIMO/i.test(s) ? "rose" : "accent";
+  function _valor(v, fundo = 0, chave = "") {
+    if (v == null || v === "") return '<span class="dim">—</span>';
+    if (Array.isArray(v)) {
+      if (!v.length) return '<span class="dim">nenhum</span>';
+      const itens = v.map((x) => `<li>${_valor(x, fundo + 1, chave)}</li>`).join("");
+      const lista = `<ul class="pes-lista">${itens}</ul>`;
+      return v.length > 12 ? `<details><summary>${fmtN(v.length)} itens</summary>${lista}</details>` : lista;
+    }
+    if (typeof v === "object") {
+      return `<dl class="pes-dl${fundo ? " pes-dl-sub" : ""}">${Object.entries(v).map(([k, x]) => `<dt>${_ROT(k)}</dt><dd>${_valor(x, fundo + 1, k)}</dd>`).join("")}</dl>`;
+    }
+    if (typeof v === "number") {
+      if (/^(ano|ug|codigo|cod_|matricula|cpf|cnpj)/i.test(chave)) return `<span class="num">${esc(String(v))}</span>`;
+      if (/total|valor|^ob_|pago|recebid/i.test(chave)) return `<span class="num">${esc(fmtR(v))}</span>`;
+      return `<span class="num">${esc(v.toLocaleString("pt-BR"))}</span>`;
+    }
+    return esc(String(v));
+  }
+  function _registro(r) {
+    return card(`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <b>${esc(r.rotulo)}</b>${r.selo ? `<span class="tag ${_COR(r.selo)}">${esc(r.selo)}</span>` : ""}
+      ${r.cpf_mascarado ? `<span class="num dim">CPF ${esc(r.cpf_mascarado)}</span>` : ""}</div>
+    ${r.motivo ? `<div class="dim" style="font-size:12.5px;margin-top:4px">${esc(r.motivo)}</div>` : ""}
+    <div style="margin-top:8px">${_valor(r.item)}</div>`);
+  }
+  function _grupos(d) {
+    const por = /* @__PURE__ */ new Map();
+    for (const r of d.registros) {
+      const k = r.cpf_mascarado || "";
+      if (!por.has(k)) por.set(k, []);
+      por.get(k).push(r);
+    }
+    const cpfs = d.cpfs || [];
+    let h = "";
+    cpfs.forEach((c, i) => {
+      const t = cpfs.length > 1 ? `Pessoa ${i + 1} — CPF ${c}` : `Mesma pessoa pelo CPF ${c}`;
+      h += sec(t, por.get(c).length) + por.get(c).map(_registro).join("");
+    });
+    const sem = por.get("") || [];
+    if (sem.length) {
+      h += sec(cpfs.length ? "Mesmo nome, fonte sem CPF para conferir" : "Registros (a fonte não publica CPF)", sem.length) + `<div class="dim" style="font-size:12.5px;margin-bottom:6px">${cpfs.length ? "Não dá para afirmar que é a mesma pessoa dos blocos acima: estas fontes não trazem CPF. Vale o selo de cada uma." : "Vale o selo de identidade de cada fonte."}</div>` + sem.map(_registro).join("");
+    }
+    return h;
+  }
+  async function abrirPessoa(nome2) {
+    const alvo = $("drill-out") || $("view");
+    if (!alvo || !nome2) return;
+    const velho = $("drill-box");
+    if (velho) velho.remove();
+    alvo.insertAdjacentHTML("afterbegin", `<div id="drill-box" class="drill-box">
+    <button type="button" class="btn ghost" data-drill-fechar="1" style="float:right">Fechar</button>
+    ${sec("Ficha de pessoa — " + esc(nome2))}<div class="dim">Juntando as fontes…</div></div>`);
+    const box = $("drill-box");
+    if (box && box.scrollIntoView) box.scrollIntoView({ block: "start" });
+    const d = await J("/api/pessoa/ficha?nome=" + encodeURIComponent(nome2), { tetoMs: 12e4 });
+    if (!box || !box.isConnected) return;
+    let h = `<button type="button" class="btn ghost" data-drill-fechar="1" style="float:right">Fechar</button>` + sec("Ficha de pessoa — " + esc(nome2), d && d.registros ? d.registros.length : null);
+    if (!d || d.ok === false) {
+      h += card(`<div class="warn">Ficha indisponível: ${esc(d && d.erro || "sem resposta")}</div>`);
+    } else {
+      const fontes = (d.fontes || []).map((f) => f.estado === "OK" ? `${esc(f.fonte.replace(/_/g, " "))}: ${fmtN(f.n)}` : `<b style="color:var(--amber)">${esc(f.fonte.replace(/_/g, " "))}: INDISPONÍVEL</b> <span class="dim">(${esc(f.erro || "")})</span>`).join(" · ");
+      h += `<div class="dim" style="font-size:12.5px;margin-bottom:8px">Fontes consultadas — ${fontes}</div>`;
+      h += d.registros.length ? _grupos(d) : card('<div class="dim">Nenhuma fonte de pessoa traz este nome.</div>');
+      h += `<div class="note">${esc(d.ressalva || "")}</div>`;
+    }
+    box.innerHTML = h;
+  }
+  var pessoaLink = (nome2, texto) => nome2 ? `<a href="#" class="pes-link" data-pessoa="${esc(nome2)}" title="Abrir a ficha desta pessoa">${esc(texto || nome2)}</a>` : esc(texto || "");
+
   // static/js/src/ui/ligador.js
   var RX = new RegExp([
     String.raw`(?<cnpj>\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b)`,
@@ -1173,6 +1245,12 @@
     }).observe(v, { childList: true, subtree: true });
     ligar(v);
     v.addEventListener("click", (ev) => {
+      const pes = ev.target.closest && ev.target.closest("[data-pessoa]");
+      if (pes) {
+        ev.preventDefault();
+        abrirPessoa(pes.dataset.pessoa);
+        return;
+      }
       const tr = ev.target.closest && ev.target.closest("tr.lig-linha");
       if (!tr || ev.target.closest("a,button,input,select,textarea,summary,label")) return;
       if (window.getSelection && String(window.getSelection()).length) return;
@@ -4844,7 +4922,7 @@
   }
 
   // static/js/src/abas/comissao.js
-  var _ROT = {
+  var _ROT2 = {
     "T07-DUPLICIDADE-COMP": "Competência paga 2×",
     "T02-STATUS-PAGO": "OB anulada sem reemissão",
     "T04-REAJUSTE-MO-CCT": "Reajuste acima da CCT",
@@ -4852,7 +4930,7 @@
     "T01-3WAY": "Cadeia NL→RE→PD→OB"
   };
   function _rotulo(a) {
-    return _ROT[a.codigo] || a.titulo || a.codigo;
+    return _ROT2[a.codigo] || a.titulo || a.codigo;
   }
   function _dup(d) {
     if (!d) return "";
@@ -12053,7 +12131,7 @@
       return card(
         `<div style="display:flex;justify-content:space-between;gap:10px">
          <div style="min-width:0">
-           <div style="font-weight:700">${x.novo ? "🆕 " : ""}${x.comissionado ? "★ " : ""}${esc(x.agente)}</div>
+           <div style="font-weight:700">${x.novo ? "🆕 " : ""}${x.comissionado ? "★ " : ""}${pessoaLink(x.agente)}</div>
            <div class="muted" style="font-size:12.5px">${esc(x.cargo || "")} · ${esc(x.orgao || "")}</div>
            <div style="font-size:13px;margin-top:4px">${esc(x.entidade)}${x.terceiro_setor ? ' <span class="dim">[3º setor]</span>' : ""}</div>
            <div class="dim" style="font-size:12px;margin-top:3px">${v || "sem desembolso — só contrato"}</div>
@@ -14801,7 +14879,7 @@
     const cand = (x.candidaturas || []).map((c) => `<div style="font-size:13px;margin-top:3px">${c.verificacao === "VERIFICADO" ? "✔" : "?"} <b>${esc(String(c.ano))}</b> · ${esc(c.cargo || "—")}${c.municipio ? " · " + esc(c.municipio) : ""}${c.partido ? " · " + esc(c.partido) : ""}${c.resultado ? " · " + esc(c.resultado) : ""}
       <div class="dim" style="font-size:11.5px;margin-left:16px">${esc(c.nota || "")}</div></div>`).join("");
     return card(`<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
-      <div style="min-width:0;font-weight:700">${esc(x.nome)}</div>
+      <div style="min-width:0;font-weight:700">${pessoaLink(x.nome)}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">${_pdTag(x.verificacao)}${x.esfera !== "estado" ? `<span class="tag purple">${esc(_pdEsf[x.esfera] || x.esfera)}</span>` : ""}${x.comissionado ? '<span class="tag rose">comissão</span>' : ""}</div></div>
     <div class="dim" style="font-size:12px;margin-top:4px">${esc(x.motivo_verificacao || "")}</div>
     <div style="margin-top:6px">${vin}</div><div style="margin-top:6px">${cand}</div>`, x.verificacao === "VERIFICADO" && x.comissionado ? "hl" : "");
@@ -14865,7 +14943,7 @@
     const vincs = (x.vinculos || []).map(_snfVinc).join("");
     return card(
       `<div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap">
-      <div><b style="font-size:15px">${esc(x.nome)}</b> <span class="dim num">${esc(x.cpf_mascarado)}</span></div>
+      <div><b style="font-size:15px">${pessoaLink(x.nome)}</b> <span class="dim num">${esc(x.cpf_mascarado)}</span></div>
       <div>${marcas} <span class="tag ${cor}">${rot2}</span></div></div>
     <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-top:8px">
       <div><div class="dim" style="font-size:11px;letter-spacing:.04em;text-transform:uppercase">Vínculo público</div>${vincs || '<div class="dim">—</div>'}</div>
@@ -14877,7 +14955,7 @@
   function _snfCurto(x) {
     const v = (x.vinculos || [])[0] || {};
     const e = (x.empresas || [])[0] || {};
-    return card(`<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div><b>${esc(x.nome)}</b> <span class="dim num">${esc(x.cpf_mascarado)}</span>
+    return card(`<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div><b>${pessoaLink(x.nome)}</b> <span class="dim num">${esc(x.cpf_mascarado)}</span>
     <div class="dim">${esc(v.fonte_rotulo || "")} · ${esc(v.orgao || "")} · sócio de ${esc(e.empresa || "")}</div></div>
     <span class="tag ${(_SNF_SELO[x.selo] || ["accent"])[0]}">${(_SNF_SELO[x.selo] || ["", x.selo])[1]}</span></div>
     <div class="dim" style="font-size:12.5px;margin-top:4px">${esc(x.motivo)}</div>`);
@@ -15312,7 +15390,7 @@
     )}${kpi(a.filter((x) => x.holding).length, "Holdings/PJ", null, "🏢", { drill: "holdings" })}</div>`;
     h += `<div class="search" style="margin-top:14px"><span class="mag"></span><input placeholder="filtrar por sócio ou empresa…" oninput="filtrar(this,'#ocult-list .card')"></div>`;
     h += `<div id="ocult-list" class="grid">` + a.map((x) => card(
-      `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0"><div style="font-weight:700">${esc(x.socio)} ${x.holding ? '<span class="tag purple">holding/PJ</span>' : ""}</div>
+      `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0"><div style="font-weight:700">${x.holding ? esc(x.socio) : pessoaLink(x.socio)} ${x.holding ? '<span class="tag purple">holding/PJ</span>' : ""}</div>
       <div class="muted" style="font-size:12.5px;margin-top:3px">${esc((x.empresas || []).slice(0, 4).join(" · "))}${(x.empresas || []).length > 4 ? " …" : ""}</div></div>
       <div class="right"><div class="num" style="font-weight:800;font-size:20px;color:var(--amber)">${x.n_empresas}</div><div class="dim">empresas · ${fmtRc(x.total)}</div></div></div>
       ${leitura(`<b>${esc(x.socio)}</b> é sócio de <b>${x.n_empresas}</b> empresas que receberam do Estado (${fmtRc(x.total)} somados). Um mesmo dono em vários fornecedores permite simular concorrência entre empresas do próprio grupo — cruzar se disputam os mesmos certames/órgãos.`)}

@@ -17,6 +17,7 @@ import {mdSimples} from '../nucleo/markdown.js';
 import {esfera, aba} from '../app/estado.js';
 import {abrirDossie, abrirCertame, jsq, jfnToast, jfnConfirm} from '../ui/index.js';
 import {blocoPeriodo} from './periodo.js';
+import {pessoaLink} from '../ui/pessoa.js';
 import {mancheteEstado, detectorLiberado, detectorMotivo} from '../ui/manchete.js';
 
 // ═══ RESPONSÁVEIS pelo processo (ordenador · gestor · fiscal) ═══
@@ -2018,7 +2019,7 @@ function _pdCard(x){
   const cand=(x.candidaturas||[]).map(c=>`<div style="font-size:13px;margin-top:3px">${c.verificacao==='VERIFICADO'?'✔':'?'} <b>${esc(String(c.ano))}</b> · ${esc(c.cargo||'—')}${c.municipio?' · '+esc(c.municipio):''}${c.partido?' · '+esc(c.partido):''}${c.resultado?' · '+esc(c.resultado):''}
       <div class="dim" style="font-size:11.5px;margin-left:16px">${esc(c.nota||'')}</div></div>`).join('');
   return card(`<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
-      <div style="min-width:0;font-weight:700">${esc(x.nome)}</div>
+      <div style="min-width:0;font-weight:700">${pessoaLink(x.nome)}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">${_pdTag(x.verificacao)}${x.esfera!=='estado'?`<span class="tag purple">${esc(_pdEsf[x.esfera]||x.esfera)}</span>`:''}${x.comissionado?'<span class="tag rose">comissão</span>':''}</div></div>
     <div class="dim" style="font-size:12px;margin-top:4px">${esc(x.motivo_verificacao||'')}</div>
     <div style="margin-top:6px">${vin}</div><div style="margin-top:6px">${cand}</div>`,x.verificacao==='VERIFICADO'&&x.comissionado?'hl':'');
@@ -2080,7 +2081,7 @@ function _snfCard(x) {
     + (x.gerencia ? '<span class="tag amber">gerência</span>' : '');
   const vincs = (x.vinculos || []).map(_snfVinc).join('');
   return card(`<div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap">
-      <div><b style="font-size:15px">${esc(x.nome)}</b> <span class="dim num">${esc(x.cpf_mascarado)}</span></div>
+      <div><b style="font-size:15px">${pessoaLink(x.nome)}</b> <span class="dim num">${esc(x.cpf_mascarado)}</span></div>
       <div>${marcas} <span class="tag ${cor}">${rot}</span></div></div>
     <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-top:8px">
       <div><div class="dim" style="font-size:11px;letter-spacing:.04em;text-transform:uppercase">Vínculo público</div>${vincs || '<div class="dim">—</div>'}</div>
@@ -2091,7 +2092,7 @@ function _snfCard(x) {
 function _snfCurto(x) {
   const v = (x.vinculos || [])[0] || {};
   const e = (x.empresas || [])[0] || {};
-  return card(`<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div><b>${esc(x.nome)}</b> <span class="dim num">${esc(x.cpf_mascarado)}</span>
+  return card(`<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div><b>${pessoaLink(x.nome)}</b> <span class="dim num">${esc(x.cpf_mascarado)}</span>
     <div class="dim">${esc(v.fonte_rotulo || '')} · ${esc(v.orgao || '')} · sócio de ${esc(e.empresa || '')}</div></div>
     <span class="tag ${(_SNF_SELO[x.selo] || ['accent'])[0]}">${(_SNF_SELO[x.selo] || ['', x.selo])[1]}</span></div>
     <div class="dim" style="font-size:12.5px;margin-top:4px">${esc(x.motivo)}</div>`);
@@ -2365,7 +2366,7 @@ export async function renderSocioOculto(){
         {sobre:'O caso extremo da lista: quantas empresas pagas pelo Estado o sócio mais ramificado detém. Número alto pode ser grupo econômico declarado — a pergunta que ele levanta é se essas empresas se encontram no mesmo certame.'})}${kpi(a.filter(x=>x.holding).length,'Holdings/PJ',null,'🏢',{drill:'holdings'})}</div>`;
   h+=`<div class="search" style="margin-top:14px"><span class="mag"></span><input placeholder="filtrar por sócio ou empresa…" oninput="filtrar(this,'#ocult-list .card')"></div>`;
   h+=`<div id="ocult-list" class="grid">`+a.map(x=>card(
-    `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0"><div style="font-weight:700">${esc(x.socio)} ${x.holding?'<span class="tag purple">holding/PJ</span>':''}</div>
+    `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0"><div style="font-weight:700">${x.holding?esc(x.socio):pessoaLink(x.socio)} ${x.holding?'<span class="tag purple">holding/PJ</span>':''}</div>
       <div class="muted" style="font-size:12.5px;margin-top:3px">${esc((x.empresas||[]).slice(0,4).join(' · '))}${(x.empresas||[]).length>4?' …':''}</div></div>
       <div class="right"><div class="num" style="font-weight:800;font-size:20px;color:var(--amber)">${x.n_empresas}</div><div class="dim">empresas · ${fmtRc(x.total)}</div></div></div>
       ${leitura(`<b>${esc(x.socio)}</b> é sócio de <b>${x.n_empresas}</b> empresas que receberam do Estado (${fmtRc(x.total)} somados). Um mesmo dono em vários fornecedores permite simular concorrência entre empresas do próprio grupo — cruzar se disputam os mesmos certames/órgãos.`)}

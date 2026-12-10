@@ -16,6 +16,7 @@
  * estar dentro de <a> e o filtro o rejeita.
  */
 import { $ } from '../nucleo/dom.js';
+import { abrirPessoa } from './pessoa.js';
 
 const RX = new RegExp([
   String.raw`(?<cnpj>\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b)`,
@@ -99,6 +100,8 @@ export function ligadorBoot() {
     .observe(v, { childList: true, subtree: true });
   ligar(v);
   v.addEventListener('click', ev => {
+    const pes = ev.target.closest && ev.target.closest('[data-pessoa]');
+    if (pes) { ev.preventDefault(); abrirPessoa(pes.dataset.pessoa); return; }
     const tr = ev.target.closest && ev.target.closest('tr.lig-linha');
     if (!tr || ev.target.closest('a,button,input,select,textarea,summary,label')) return;
     if (window.getSelection && String(window.getSelection()).length) return;   // selecionando texto: não navega

@@ -21,6 +21,7 @@ import {$, esc, card, kpi, sec, cover, leitura} from '../nucleo/dom.js';
 import {registrarDrill, drillSeCompleto} from '../nucleo/drill.js';
 import {fmtN, fmtRc} from '../nucleo/formato.js';
 import {J, erroHumano, cardErro} from '../nucleo/http.js';
+import {pessoaLink} from '../ui/pessoa.js';
 
 // ═══ VÍNCULOS — beneficiário final · parentesco · histórico societário ═══
 export async function renderVinculos(){
@@ -447,7 +448,7 @@ async function vincAgentePublico(filtro){
     return card(
       `<div style="display:flex;justify-content:space-between;gap:10px">
          <div style="min-width:0">
-           <div style="font-weight:700">${x.novo?'🆕 ':''}${x.comissionado?'★ ':''}${esc(x.agente)}</div>
+           <div style="font-weight:700">${x.novo?'🆕 ':''}${x.comissionado?'★ ':''}${pessoaLink(x.agente)}</div>
            <div class="muted" style="font-size:12.5px">${esc(x.cargo||'')} · ${esc(x.orgao||'')}</div>
            <div style="font-size:13px;margin-top:4px">${esc(x.entidade)}${x.terceiro_setor?' <span class="dim">[3º setor]</span>':''}</div>
            <div class="dim" style="font-size:12px;margin-top:3px">${v||'sem desembolso — só contrato'}</div>

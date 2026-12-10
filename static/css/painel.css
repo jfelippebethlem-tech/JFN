@@ -6654,3 +6654,11 @@ a.lig-auto:hover,a.lig-auto:focus-visible{color:#1546D8;text-decoration-style:so
 /* linha de tabela que cita processo/CNPJ: clicável inteira (abre a 1ª entidade) */
 tr.lig-linha{cursor:pointer}
 tr.lig-linha:hover>td{background:rgba(29,91,255,.05)}
+/* Ficha de pessoa (ui/pessoa.js, 10/12/2026) */
+a.pes-link{color:inherit;text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}
+a.pes-link:hover{color:#1546D8}
+.pes-dl{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:3px 12px;margin:0;font-size:13px}
+.pes-dl dt{color:var(--dim,#667);text-transform:capitalize}
+.pes-dl dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.pes-dl-sub{padding:4px 0 4px 8px;border-left:2px solid var(--line,#ddd)}
+.pes-lista{margin:0;padding-left:18px}
