@@ -765,7 +765,7 @@ export async function renderInstrumentacao(){
            pago da unidade), não pelo percentual: 93% de uma unidade que pagou R$ 0,9 mi não é o
            maior ponto cego.</span></div>
          <div style="margin-top:6px">`+(rx.por_unidade||[]).map(u=>
-           `<div class="kv"><span class="k">${esc(u.ug)} — ${esc(u.nome||'')}</span>`+
+           `<div class="kv"><span class="k"><a href="#" data-ug="${esc(u.ug)}" title="Abrir a ficha da UG">${esc(u.ug)} — ${esc(u.nome||'')}</a></span>`+
            `<b>${u.pct.toFixed(0)}% restrito</b> <span class="dim">(${u.restritos} de ${u.lidos} · `+
            `unidade pagou ${fmtRc(u.valor_pago)})</span></div>`
          ).join('')+`</div>`
@@ -839,11 +839,11 @@ export async function renderInstrumentacao(){
     const us=tk.unidades.slice(0,8), topo=us[0];
     h+=card(`<div class="grid g3">
         <div><div class="dim">Mediana entre ${fmtN(tk.unidades.length)} unidades</div><div style="font-size:1.5rem;font-weight:700">${tk.mediana_pct}%</div></div>
-        <div><div class="dim">Mais alta: ${esc(topo.ug)}</div><div style="font-size:1.5rem;font-weight:700">${topo.pct}%</div></div>
+        <div><div class="dim">Mais alta: <a href="#" data-ug="${esc(topo.ug)}">${esc(topo.ug)}</a></div><div style="font-size:1.5rem;font-weight:700">${topo.pct}%</div></div>
         <div><div class="dim">Valor via TAC nessa unidade</div><div style="font-size:1.5rem;font-weight:700">${fmtRc(topo.total_tac)}</div></div>
       </div>
       <div style="margin-top:8px">`+us.map(u=>
-        `<div class="kv"><span class="k">${esc(u.ug)} — ${esc(u.nome||'')}</span>`+
+        `<div class="kv"><span class="k"><a href="#" data-ug="${esc(u.ug)}" title="Abrir a ficha da UG">${esc(u.ug)} — ${esc(u.nome||'')}</a></span>`+
         `<b>${u.pct}%</b> <span class="dim">${fmtRc(u.total_tac)} de ${fmtRc(u.total)}</span></div>`
       ).join('')+`</div>
       <div class="dim" style="margin-top:6px">${esc(tk.nota||'')}</div>`, topo.pct>=25?'hl':'');

@@ -13536,7 +13536,7 @@
            pago da unidade), não pelo percentual: 93% de uma unidade que pagou R$ 0,9 mi não é o
            maior ponto cego.</span></div>
          <div style="margin-top:6px">` + (rx.por_unidade || []).map(
-        (u) => `<div class="kv"><span class="k">${esc(u.ug)} — ${esc(u.nome || "")}</span><b>${u.pct.toFixed(0)}% restrito</b> <span class="dim">(${u.restritos} de ${u.lidos} · unidade pagou ${fmtRc(u.valor_pago)})</span></div>`
+        (u) => `<div class="kv"><span class="k"><a href="#" data-ug="${esc(u.ug)}" title="Abrir a ficha da UG">${esc(u.ug)} — ${esc(u.nome || "")}</a></span><b>${u.pct.toFixed(0)}% restrito</b> <span class="dim">(${u.restritos} de ${u.lidos} · unidade pagou ${fmtRc(u.valor_pago)})</span></div>`
       ).join("") + `</div>` : "";
       h += card(`<div class="grid g3">
         <div><div class="dim">Processos legíveis</div><div style="font-size:1.5rem;font-weight:700">${a.integro} <span class="dim" style="font-size:.9rem">de ${cc.processos_com_ob_paga} com OB paga (${cc.pct_utilizavel}%)</span></div></div>
@@ -13586,11 +13586,11 @@
       const us2 = tk.unidades.slice(0, 8), topo2 = us2[0];
       h += card(`<div class="grid g3">
         <div><div class="dim">Mediana entre ${fmtN(tk.unidades.length)} unidades</div><div style="font-size:1.5rem;font-weight:700">${tk.mediana_pct}%</div></div>
-        <div><div class="dim">Mais alta: ${esc(topo2.ug)}</div><div style="font-size:1.5rem;font-weight:700">${topo2.pct}%</div></div>
+        <div><div class="dim">Mais alta: <a href="#" data-ug="${esc(topo2.ug)}">${esc(topo2.ug)}</a></div><div style="font-size:1.5rem;font-weight:700">${topo2.pct}%</div></div>
         <div><div class="dim">Valor via TAC nessa unidade</div><div style="font-size:1.5rem;font-weight:700">${fmtRc(topo2.total_tac)}</div></div>
       </div>
       <div style="margin-top:8px">` + us2.map(
-        (u) => `<div class="kv"><span class="k">${esc(u.ug)} — ${esc(u.nome || "")}</span><b>${u.pct}%</b> <span class="dim">${fmtRc(u.total_tac)} de ${fmtRc(u.total)}</span></div>`
+        (u) => `<div class="kv"><span class="k"><a href="#" data-ug="${esc(u.ug)}" title="Abrir a ficha da UG">${esc(u.ug)} — ${esc(u.nome || "")}</a></span><b>${u.pct}%</b> <span class="dim">${fmtRc(u.total_tac)} de ${fmtRc(u.total)}</span></div>`
       ).join("") + `</div>
       <div class="dim" style="margin-top:6px">${esc(tk.nota || "")}</div>`, topo2.pct >= 25 ? "hl" : "");
     } else {

@@ -249,8 +249,12 @@ def api_motor_fotografia():
     `tools/pos_correcao` usa para o antes/depois, então o painel e o diff nunca divergem.
     """
     try:
+        from rotas.investigacao import _cache_calc
         from tools.pos_correcao import fotografia
-        return JSONResponse(content=fotografia())
+        # 10/12/2026: sem cache, 8,4 s a frio e > 30 s com a VM em carga e os 12 pedidos da Instrumentação juntos —
+        # a aba mostrava «Estado do motor INDISPONÍVEL». Cálculo único + 30 min (= intervalo do prewarm, que já a
+        # chama). O antes/depois do `tools/pos_correcao` chama `fotografia()` direto e não passa por aqui.
+        return JSONResponse(content=_cache_calc("motor:fotografia", 1800, fotografia))
     except (ImportError, OSError, ValueError, KeyError, TypeError) as e:
         return JSONResponse(content={"ok": False, "erro": str(e)}, status_code=500)
 
