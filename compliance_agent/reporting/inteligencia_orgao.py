@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+import time
 import sys
 from collections import OrderedDict, defaultdict
 from datetime import date
@@ -201,6 +202,13 @@ def listar_ugs(filtro: Optional[str] = None, limite: int = 50) -> dict:
     out = {"ok": True, "filtro": filtro or "", "n": 0, "n_total": 0, "ugs": [], "texto": ""}
     if not _DB.exists():
         out["ok"] = False; out["texto"] = "Base local indisponível."; return out
+    # 9/12/2026: o catálogo inteiro (GROUP BY em ordens_bancarias + pago SIAFE por UG) custava 26 s a CADA chamada,
+    # mesmo para 15 UGs — a aba Instrumentação ficava em «carregando…». Guardado por `_UGS_TTL_S` por base; filtro e
+    # limite seguem valendo sobre a cópia. Catálogo de UG muda no máximo poucas vezes por dia.
+    chave = str(_DB)
+    em_cache = _UGS_CACHE.get(chave)
+    if em_cache and time.monotonic() - em_cache[0] < _UGS_TTL_S:
+        return _ugs_responder(out, [dict(x) for x in em_cache[1]], filtro, limite)
     con = sqlite3.connect(_DB); con.row_factory = sqlite3.Row
     try:
         rows = con.execute(
@@ -222,6 +230,15 @@ def listar_ugs(filtro: Optional[str] = None, limite: int = 50) -> dict:
     for cod, (n, v, _f) in pago.items():           # UG paga no SIAFE que o espelho não conhece
         if cod not in _vistas:
             itens.append({"ug": cod, "nome": ugs.nome_canonico(cod, "") or f"UG {cod}", "n_obs": n, "total": v})
+    _UGS_CACHE[chave] = (time.monotonic(), [dict(x) for x in itens])
+    return _ugs_responder(out, itens, filtro, limite)
+
+
+_UGS_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_UGS_TTL_S = 1800.0
+
+
+def _ugs_responder(out: dict, itens: list[dict], filtro: Optional[str], limite: int) -> dict:
     out["n_total"] = len(itens)
     if filtro:
         f = _sem_acento(filtro); fdig = so_digitos(filtro)
