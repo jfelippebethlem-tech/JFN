@@ -39,6 +39,7 @@ URLS=(
   "intel/radar?limite=6"
   # 2026-12-09: Instrumentação pede o catálogo de UGs (26 s a frio; cache de 30 min em listar_ugs) — mesma URL.
   "ugs?limite=15"
+  "motor/fotografia"      # 2026-12-09: Instrumentação — 5,6 s a frio, 0,8 s com cache
   "intel/comunidades"
   "intel/lift"
   "intel/fenix"
