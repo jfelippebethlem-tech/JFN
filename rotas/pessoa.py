@@ -61,7 +61,7 @@ def api_pessoa_ficha(nome: str = ""):
     for fonte, ler in _ficha_fontes().items():
         try:
             d, listas = ler()
-        except Exception as exc:  # noqa: BLE001 — fonte quebrada vira INDISPONÍVEL declarado, não some
+        except (OSError, ValueError, ImportError, RuntimeError) as exc:  # fonte quebrada = INDISPONÍVEL declarado
             fontes.append({"fonte": fonte, "estado": "INDISPONIVEL", "erro": str(exc)[:200]})
             continue
         if not d or d.get("ok") is False:
