@@ -216,6 +216,7 @@ GET /api/territorio/estado/{cod_ibge} -> territorio_municipio
 GET /api/territorio/pcrj -> territorio_pcrj
 GET /api/territorio/pcrj/{ap} -> territorio_ap
 GET /api/trace/{correlation_id} -> _get_trace
+GET /api/triagem/amarelos -> api_triagem_amarelos
 GET /api/tunnel/status -> api_tunnel_status
 GET /api/ug/ficha -> api_ug_ficha
 GET /api/ugs -> api_ugs

@@ -11,8 +11,8 @@
     "(as três falam com a MESMA conta; o contador é local). Armazenamento não é partilhado: é medido no remoto."
   ],
   "principal": "gdrive",
-  "segunda_copia": ["b2", "r2", "mega", "dropbox", "blomp", "koofr", "box", "pcloud", "jottacloud", "idrive", "yandex", "filen", "drime", "dosya", "mediafire", "proton", "terabox"],
-  "remotos_fora": {"hd": "HD1 (JFN-HD1, 932 GB, D: no it-campo) APOSENTADO em 05/12/2026 — dono: «libera todo o hd1 jogando tudo pro 2 que é maior». Conteúdo copiado ao HD2 (remoto hd2) com md5 por arquivo (manifesto F:/JFN-Frio/_indice/hd1_para_hd2_20261205.jsonl, 0 erro); toda cópia `hd` do índice já tinha `hd2` ok (vm1 2, vm2 2.651, itcampo 51); após o esvaziamento as cópias `hd` viram hd1_esvaziado (tools/hd1_para_hd2_reindexar --aposentar-hd1). Era: local, hd:frio, hd:indice, so_no itcampo/vm1/vm2.", "internxt": "conta grátis criada (22/11/2026), mas o plano grátis NÃO permite acesso por programa: rclone e a CLI oficial respondem 402 \"access not allowed for this user tier\" — só pelo site; fica fora (coordenador, 22/11/2026)"},
+  "segunda_copia": ["b2", "r2", "mega", "dropbox", "blomp", "koofr", "box", "pcloud", "jottacloud", "yandex", "filen", "drime", "dosya", "mediafire", "proton", "terabox"],
+  "remotos_fora": {"hd": "HD1 (JFN-HD1, 932 GB, D: no it-campo) APOSENTADO em 05/12/2026 — dono: «libera todo o hd1 jogando tudo pro 2 que é maior». Conteúdo copiado ao HD2 (remoto hd2) com md5 por arquivo (manifesto F:/JFN-Frio/_indice/hd1_para_hd2_20261205.jsonl, 0 erro); toda cópia `hd` do índice já tinha `hd2` ok (vm1 2, vm2 2.651, itcampo 51); após o esvaziamento as cópias `hd` viram hd1_esvaziado (tools/hd1_para_hd2_reindexar --aposentar-hd1). Era: local, hd:frio, hd:indice, so_no itcampo/vm1/vm2.", "internxt": "conta grátis criada (22/11/2026), mas o plano grátis NÃO permite acesso por programa: rclone e a CLI oficial respondem 402 \"access not allowed for this user tier\" — só pelo site; fica fora (coordenador, 22/11/2026)", "idrive": "IDrive e2 FORA em 10/12/2026: a chave deixou de existir (S3 403 InvalidAccessKeyId «does not exist in our records»), depois de 503 «Server down» desde 06/12; 0 cópias no índice (nada guardado lá). Era o remoto idrive:jfn-jfelippe/JFN, 10 GB grátis — acima disso e na saída o plano COBRA; não religar sem conferir o pricing na fonte e criar chave nova."},
   "partilha_por_maquina": {"vm1": 0.6, "vm2": 0.3, "itcampo": 0.1},
   "partilha_desconhecida": 0.1,
   "remotos": {
@@ -143,13 +143,6 @@
       "medir": "about", "margem_gb": 0.3, "apagar_libera": false, "preferencia_download": 7, "limites": {},
       "_restricoes": "4,66 GiB (5,0 GB pelo rclone about). O que se apaga vai para a LIXEIRA e continua ocupando a cota (apagar_libera: false). md5 na listagem.",
       "fontes": ["coordenador da sessão, 21/11/2026 (prova de sha256 ok)"]
-    },
-    "idrive": {
-      "tipo": "s3", "raiz": "idrive:jfn-jfelippe/JFN", "frio": "idrive:jfn-jfelippe/JFN/frio", "indice": "idrive:jfn-jfelippe/JFN/indice",
-      "medir": "size", "armazenamento_gb": 10, "margem_gb": 1.0, "preferencia_download": 6,
-      "limites": {"download_bytes_mes": 3000000000},
-      "_restricoes": "IDrive e2 grátis 10 GB (região Oregon-2, s3.us-west-4.idrivee2.com). S3 sem `about` → mede com size. Saída grátis só até 3× o volume armazenado (acima: US$ 0,01/GB) e passar de 10 GB cobra US$ 0,006/GB/mês → margem 1 GB e download 3 GB/mês (= 3× de 1 GB, conservador). Chave 'jfn-rclone' sem permissão de apagar bucket.",
-      "fontes": ["https://www.idrive.com/s3-storage-e2/pricing ('Try with 10 GB Free'; 'Download less than or equal to 3X your active storage volume for free'; 'Free API Calls'; overuse $0.006/GB/Month; egress $0.01/GB beyond free) — lido 22/11/2026", "coordenador da sessão, 22/11/2026 (prova de 10 MB: sha256 idêntico, 3,3 MB/s subida, 3,0 MB/s descida)"]
     },
     "yandex": {
       "tipo": "yandex", "raiz": "yandex:JFN", "frio": "yandex:JFN/frio", "indice": "yandex:JFN/indice",

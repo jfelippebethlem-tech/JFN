@@ -628,8 +628,8 @@ rotinas:
         declarar ao portar a rotina para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
   triagem_amarelos:
     estagio: E16
-    descricao: Triagem semanal dos amarelos (envio ao dono)
-    comando: ['{py}', -m, tools.triagem_amarelos, --top, '15', --enviar]
+    descricao: Triagem semanal dos amarelos (ranking no painel; sem envio)
+    comando: ['{py}', -m, tools.triagem_amarelos, --top, '15']   # 10/12/2026: sem --enviar (Telegram calado); o ranking é lido em /api/triagem/amarelos
     agenda:
     - {cron: 0 9 * * 1}
     origem: [vm1-cron-tools-triagem-amarelos]
