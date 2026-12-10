@@ -123,7 +123,7 @@ def checar(abas: list[str], *, todas: bool = False) -> dict:
                     # painel sem tela de senha (ou seletor mudou): segue para /painel. Silenciar
                     # aqui esconderia uma mudança de login que faria o check medir a tela errada.
                     print(f"[boot] login não aplicado ({str(e)[:70]}); seguindo sem sessão", flush=True)
-            pg.goto(f"{_BASE}/painel", wait_until="load")
+            pg.goto(f"{_BASE}/operacional", wait_until="load")   # 9/12: /painel virou a capa v2 (~/jfn-site); as abas moram em /operacional
             pg.wait_for_timeout(3000)
             laudo["boot"]["pageerror"] = [e for e in erros if e.startswith("PAGEERROR") and _relevante(e)]
             laudo["boot"]["console"] = [e for e in erros if e.startswith("CONSOLE") and _relevante(e)]

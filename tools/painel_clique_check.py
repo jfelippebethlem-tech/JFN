@@ -114,7 +114,7 @@ async def _rodar(larguras: list[int]) -> dict:
         pg = await nav.new_page(viewport={"width": larguras[0], "height": 900})
         erros: list[str] = []
         pg.on("pageerror", lambda e: erros.append(str(e)))
-        await pg.goto(f"{BASE}/painel", wait_until="load")
+        await pg.goto(f"{BASE}/operacional", wait_until="load")   # 9/12: /painel virou a capa v2; abas em /operacional
         await pg.wait_for_timeout(2000)
         if "login" in pg.url:
             fora["_login"] = "servidor pede login — rode contra o loopback, que nao pede"

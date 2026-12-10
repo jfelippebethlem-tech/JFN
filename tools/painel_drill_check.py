@@ -108,7 +108,7 @@ def checar(abas=ABAS, espera_ms: int = 9000) -> dict:
             pg.fill("input[name=senha]", s)
             pg.press("input[name=senha]", "Enter")
             pg.wait_for_timeout(1200)
-        pg.goto(f"{_BASE}/painel", wait_until="load")
+        pg.goto(f"{_BASE}/operacional", wait_until="load")   # 9/12: /painel virou a capa v2 (~/jfn-site); as abas moram em /operacional
         pg.wait_for_timeout(2500)
 
         for aba in abas:

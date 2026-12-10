@@ -19,7 +19,7 @@ import asyncio
 import json
 import sys
 
-URL = "http://127.0.0.1:8000/painel"
+URL = "http://127.0.0.1:8000/operacional"   # 9/12: /painel virou a capa v2; abas em /operacional
 # trecho do título de cada seção esperada — casado por texto, que é o que o fiscal vê
 # CASO-INSENSÍVEL de propósito: os títulos passam por `text-transform: uppercase` e o
 # `inner_text` do navegador devolve o texto TRANSFORMADO — procurar "Concentração por GRUPO"
