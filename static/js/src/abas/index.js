@@ -18,6 +18,7 @@ import {esfera, aba} from '../app/estado.js';
 import {abrirDossie, abrirCertame, jsq, jfnToast, jfnConfirm} from '../ui/index.js';
 import {blocoPeriodo} from './periodo.js';
 import {pessoaLink} from '../ui/pessoa.js';
+import {detalheAttr} from '../ui/detalhe.js';
 import {mancheteEstado, detectorLiberado, detectorMotivo} from '../ui/manchete.js';
 
 // ═══ RESPONSÁVEIS pelo processo (ordenador · gestor · fiscal) ═══
@@ -970,13 +971,16 @@ export async function renderInstrumentacao(){
      vazia é informação — dizer "indisponível" nos dois casos inventa uma falha que não houve. */
   }else h+=card(`<div class="dim">${pp&&pp.ok===false?'Pipelines indisponíveis nesta execução'+(pp.erro?': '+esc(pp.erro):'')+'.':'Nenhum pipeline registrado — a rota respondeu, a lista está vazia.'}</div>`);
 
-  h+=sec('Agenda (timers e crons)');
   const js=(ag&&(ag.jobs||ag.itens||ag.agenda))||[];
+  h+=sec('Agenda do fluxo',js.length||null);
+  if(ag&&ag.jobs_erro)h+=card(`<div class="warn">Agenda do fluxo INDISPONÍVEL: ${esc(ag.jobs_erro)}</div>`);
   if(js.length){
-    h+=`<table class="tb"><thead><tr><th>Job</th><th>Quando</th><th>Último</th></tr></thead><tbody>`;
-    for(const j of js.slice(0,40))
-      h+=`<tr><td>${esc(j.nome||j.id||'—')}</td><td class="dim">${esc(j.quando||j.cron||j.schedule||'—')}</td>
-          <td class="dim">${esc(j.ultimo||j.last||'—')}</td></tr>`;
+    /* todas as entradas (eram as 40 primeiras); a linha abre o registro completo (payload, dono, último job) */
+    h+=`<table class="tb"><thead><tr><th>Job</th><th>Quando</th><th>Próximo (UTC)</th><th>Último</th></tr></thead><tbody>`;
+    for(const j of js)
+      h+=`<tr${detalheAttr(j,'Agendamento — '+(j.nome||''))}><td>${esc(j.nome||j.id||'—')}${j.ativo===false?' <span class="tag">desligado</span>':''}</td><td class="dim">${esc(j.quando||j.cron||j.schedule||'—')}</td>
+          <td class="dim">${esc(String(j.proximo||'—').slice(0,16).replace('T',' '))}</td>
+          <td class="${/quarentena|falhou|erro/.test(j.ultimo_estado||'')?'bad':'dim'}">${esc(j.ultimo||j.last||'—')}</td></tr>`;
     h+=`</tbody></table>`;
   }else h+=card(`<div class="dim">${ag&&ag.ok===false?'Agenda indisponível nesta execução'+(ag.erro?': '+esc(ag.erro):'')+'.':'Nenhum job agendado — a rota respondeu, a agenda está vazia.'}</div>`);
 

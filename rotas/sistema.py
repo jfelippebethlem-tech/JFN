@@ -521,6 +521,29 @@ def api_eval_lift():
         return JSONResponse(content={"ok": False, "erro": str(e)}, status_code=500)
 
 
+def _agenda_fluxo() -> list[dict]:
+    """Agenda do fluxo (PG) + o último job de cada tipo (DISTINCT ON numa varredura só: 1,2 s; o LATERAL por
+    linha levava 50 s sem índice em `tipo`)."""
+    from compliance_agent.fluxo import fila
+    c = fila.conectar()
+    try:
+        ag = c.execute("SELECT id, cron_expr, proximo, tipo_job, ativo, dono, payload FROM fluxo.agenda "
+                       "ORDER BY ativo DESC, proximo").fetchall()
+        ult = {t: (e, q) for t, e, q in c.execute(
+            "SELECT DISTINCT ON (tipo) tipo, estado, criado_em FROM fluxo.jobs "
+            "WHERE tipo IN (SELECT tipo_job FROM fluxo.agenda) ORDER BY tipo, criado_em DESC").fetchall()}
+    finally:
+        c.close()
+    out = []
+    for i, cron, prox, tipo, ativo, dono, payload in ag:
+        e, q = ult.get(tipo, (None, None))
+        out.append({"nome": i, "cron": cron, "proximo": prox.isoformat() if prox else None, "tipo": tipo,
+                    "ativo": bool(ativo), "dono": dono, "payload": payload,
+                    "ultimo_estado": e, "ultimo_em": q.isoformat() if q else None,
+                    "ultimo": f"{e} · {q.isoformat()[:16].replace('T', ' ')} UTC" if q else "nunca rodou"})
+    return out
+
+
 @router.get("/api/agenda")
 async def api_agenda():
     """Observabilidade central: timers systemd + crons + pausas num relatório só (determinístico, leitura-só).
@@ -529,7 +552,14 @@ async def api_agenda():
         from compliance_agent import agenda_jobs
         import asyncio
         texto = await asyncio.to_thread(agenda_jobs.render)  # subprocessos systemctl fora do event loop
-        return JSONResponse(content={"ok": True, "texto": texto})
+        # 10/12/2026: a aba Instrumentação lia `jobs` e a rota só devolvia `texto` — o painel dizia «agenda vazia»
+        # com 146 agendamentos ativos. E o texto lê systemd/crontab, desligados na parada de obras (24/11): quem
+        # agenda é `fluxo.agenda` (PG). `jobs` vem de lá, com o último job de cada tipo; falha = INDISPONÍVEL.
+        try:
+            jobs = await asyncio.to_thread(_agenda_fluxo)
+        except Exception as exc:  # noqa: BLE001 — PG fora não derruba o texto do Yoda
+            return JSONResponse(content={"ok": True, "texto": texto, "jobs_erro": str(exc)[:200]})
+        return JSONResponse(content={"ok": True, "texto": texto, "jobs": jobs, "fonte_jobs": "fluxo.agenda (PG)"})
     except Exception as e:  # noqa: BLE001
         return JSONResponse(content={"ok": False, "erro": str(e)}, status_code=500)
 
