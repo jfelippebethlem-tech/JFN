@@ -2,7 +2,7 @@
 declara fonte quebrada como INDISPONÍVEL (≠ «sem registro»)."""
 import json
 
-import rotas.intel_pessoas as ip
+import rotas.pessoa as ip
 
 
 def _fontes(monkeypatch, fontes):
