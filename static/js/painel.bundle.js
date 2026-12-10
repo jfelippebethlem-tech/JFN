@@ -1099,6 +1099,72 @@
     }, 700);
   }
 
+  // static/js/src/ui/ligador.js
+  var RX = new RegExp([
+    String.raw`(?<cnpj>\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b)`,
+    String.raw`(?<sei>\b(?:SEI[- ]?)?\d{6}\/\d{6}\/\d{4}\b)`,
+    String.raw`(?<pcrj>\b[A-Z]{2,6}-PRO-\d{4}\/\d{3,6}\b)`
+  ].join("|"), "g");
+  var FORA = "a,button,input,textarea,select,option,script,style,svg,code,pre,nav,header,[contenteditable],[data-acervo],[data-drill],[data-ir],[data-cs-abrir],[data-cs-cnpj],[onclick],.lig-auto";
+  function _ancora(m) {
+    const a = document.createElement("a");
+    a.href = "#";
+    a.className = "lig-auto";
+    const g = m.groups;
+    if (g.cnpj) {
+      a.dataset.acervo = "dossie";
+      a.dataset.cnpj = g.cnpj;
+      a.title = "Abrir o dossiê da empresa";
+    } else {
+      const n = (g.sei || g.pcrj).replace(/^SEI[- ]?/, "");
+      a.dataset.acervo = "buscar";
+      a.dataset.q = g.sei ? "SEI-" + n : n;
+      a.title = "Abrir a ficha do processo no Acervo";
+    }
+    a.textContent = m[0];
+    return a;
+  }
+  function ligar(raiz) {
+    if (!raiz) return 0;
+    const alvos = [];
+    const w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT, {
+      acceptNode(n) {
+        const t = n.nodeValue;
+        if (!t || t.length < 14 || !/\d{4}/.test(t)) return NodeFilter.FILTER_REJECT;
+        const p = n.parentElement;
+        if (!p || p.closest(FORA)) return NodeFilter.FILTER_REJECT;
+        RX.lastIndex = 0;
+        return RX.test(t) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      }
+    });
+    for (let n = w.nextNode(); n; n = w.nextNode()) alvos.push(n);
+    let feitos = 0;
+    for (const n of alvos) {
+      const t = n.nodeValue, frag = document.createDocumentFragment();
+      let i = 0;
+      RX.lastIndex = 0;
+      for (const m of t.matchAll(RX)) {
+        if (m.index > i) frag.append(t.slice(i, m.index));
+        frag.append(_ancora(m));
+        i = m.index + m[0].length;
+        feitos++;
+      }
+      if (i < t.length) frag.append(t.slice(i));
+      n.replaceWith(frag);
+    }
+    return feitos;
+  }
+  function ligadorBoot() {
+    const v = $("view");
+    if (!v) return;
+    let passe = 0;
+    new MutationObserver(() => {
+      clearTimeout(passe);
+      passe = setTimeout(() => ligar(v), 120);
+    }).observe(v, { childList: true, subtree: true });
+    ligar(v);
+  }
+
   // static/js/src/aovivo/formato.js
   function haQuanto(iso, agora = Date.now()) {
     const t = iso ? Date.parse(iso) : NaN;
@@ -7312,7 +7378,7 @@
     TO: [-9.46, -48.26]
   };
   var PONTO_INDISPONIVEL = [-24.2, -38.6];
-  var FORA = /* @__PURE__ */ new Set(["X:pf", "X:generico", "X:ug", "X:exterior"]);
+  var FORA2 = /* @__PURE__ */ new Set(["X:pf", "X:generico", "X:ug", "X:exterior"]);
   var cent = (v) => Math.round(Number(v) * 100);
   var reais = (c) => fmtR(c / 100);
   function nomeLugar(g, k) {
@@ -7339,7 +7405,7 @@
     let somaArcos = 0, somaTrac = 0, somaFora = 0;
     for (const l of linhas) {
       const c = cent(l.v);
-      if (FORA.has(l.d)) {
+      if (FORA2.has(l.d)) {
         fora.set(l.d, (fora.get(l.d) || 0) + c);
         somaFora += c;
         continue;
@@ -17255,6 +17321,7 @@ ${esc((d.resumo || "").slice(0, 500))}` + (pdf ? `
   ligarPeriodo();
   ligarLai();
   ligarAcervo();
+  ligadorBoot();
   ligarManutencao();
   ligarDrill();
   ligarMidia();

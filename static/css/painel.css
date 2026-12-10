@@ -6641,3 +6641,9 @@ html.v63 .v63-estado.não-calibrado{background:rgba(11,27,58,.07);color:var(--mu
   html.v60 .lente-seletor{margin-right:2px}
   html.v60 .lente-sel{max-width:150px;padding:6px 8px;font-size:13px}
 }
+/* ══ 9/12/2026 · LIGADOR (ui/ligador.js) — processo SEI e CNPJ citados no texto viram atalho para a ficha.
+   Discreto (não compete com o dado): mesma cor do texto, sublinhado pontilhado; no hover/foco, cobalto. ══ */
+a.lig-auto{color:inherit;text-decoration:underline dotted;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent);
+  text-underline-offset:2px;cursor:pointer;border-radius:3px}
+a.lig-auto:hover,a.lig-auto:focus-visible{color:#1546D8;text-decoration-style:solid;text-decoration-color:#1546D8;outline:none;
+  background:rgba(29,91,255,.08)}

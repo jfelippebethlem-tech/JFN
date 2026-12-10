@@ -58,7 +58,8 @@ SEQUENCIA = [
     "chamada:ligarOrcamentoOrgao()",   # 2026-11-14: delegacao `data-oo-*` (aba Orcamento por orgao: exercicio, mes, ranking, unidades)
     "chamada:ligarPeriodo()",          # 2026-11-13: delegacao `data-per-*` (seletor Ano/Mes + quebra por ano e mes)
     "chamada:ligarLai()",              # 2026-09-15: delegacao `data-lai` (LAI automatizada), colada na ligarFila
-    "chamada:ligarAcervo()",           # 2026-09-20: delegacao `data-acervo` (busca unica + ficha do processo)
+    "chamada:ligarAcervo()",           'chamada:ligadorBoot()',  # 9/12/2026: ligador (ui/ligador.js) depois do ouvinte do Acervo que ele usa
+    # 2026-09-20: delegacao `data-acervo` (busca unica + ficha do processo)
     "chamada:ligarManutencao()",       # 2026-11-25 O10.1: em manutencao, controle de escrita nasce desabilitado
     # 2026-08-06: delegacao das METRICAS CLICAVEIS. Colada no `ligarVinculos` de proposito — as
     # duas prendem UM ouvinte no `document`, que sobrevive a troca de `innerHTML` do `#view`, e

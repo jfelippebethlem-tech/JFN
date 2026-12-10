@@ -31,6 +31,7 @@ import {conscienciaLigar, conscienciaEvento, conscienciaBatimento,
    As ~40 leituras espalhadas pelo painel nao mudaram: `export let` da binding VIVO. */
 import {_redMotion, _sobrio} from './capacidade/estado.js';
 import {movimentoBoot} from './ui/movimento.js';
+import {ligadorBoot} from './ui/ligador.js';
 import {v60Boot} from './ui/v60.js';
 import {toqueBoot} from './ui/toque.js';
 import {v61Boot} from './ui/v61.js';
@@ -440,6 +441,8 @@ ligarOrcamentoOrgao();
 ligarPeriodo();
 ligarLai();
 ligarAcervo();
+/* 9/12/2026: processo SEI e CNPJ soltos no texto de qualquer aba → ficha do Acervo / dossiê (ui/ligador.js). */
+ligadorBoot();
 ligarManutencao();
 /* Um ouvinte para TODAS as métricas clicáveis do painel — ver nucleo/drill.js. */
 ligarDrill();
