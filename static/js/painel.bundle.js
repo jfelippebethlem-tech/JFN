@@ -15801,11 +15801,22 @@
     baixa: ["⚪", "Baixa", "Sinal fraco / informativo."]
   };
   async function renderAlertas() {
-    const [p] = await Promise.all([J("/api/compliance/painel"), mancheteEstado()]);
+    const [p, , tri] = await Promise.all([J("/api/compliance/painel"), mancheteEstado(), J("/api/triagem/amarelos?limite=50")]);
     const lst = p.lista_alertas || [];
+    const triagem = (() => {
+      const it = tri && tri.itens || [];
+      if (tri && tri.ok === false) return sec("Triagem da zona cinzenta") + card(`<div class="warn">Triagem INDISPONÍVEL nesta execução${tri.erro ? ": " + esc(tri.erro) : ""}.</div>`);
+      if (!it.length) return "";
+      return `<div style="height:14px"></div>` + sec("Triagem da zona cinzenta — pede veredito", it.length) + card(`<div class="note">${esc(tri.criterio || "")}. ${esc(tri.ressalva || "")}</div>
+      <table class="tb"><thead><tr><th>#</th><th>Fornecedor</th><th>UG</th><th class="r">Pago (OB)</th><th class="r">OBs</th><th class="r">Score</th><th>Sanção federal</th></tr></thead><tbody>` + it.map((x, i) => `<tr${detalheAttr(x, "Triagem — " + (x.favorecido || x.cnpj || ""))}><td class="dim">${i + 1}</td>
+        <td><a href="#" data-raiz="${esc(String(x.cnpj || "").slice(0, 8))}" data-nome="${esc(x.favorecido || "")}">${esc(x.favorecido || x.cnpj || "—")}</a><div class="dim" style="font-size:12px">${esc(x.resumo || "")}</div></td>
+        <td><a href="#" data-ug="${esc(x.ug || "")}">${esc(x.ug || "—")}</a></td><td class="r num">${fmtR(x.total_pago || 0)}</td>
+        <td class="r num">${fmtN(x.n_obs || 0)}</td><td class="r num">${esc(String(x.score ?? "—"))}</td>
+        <td>${x.n_sancoes ? `<span class="sev alta">${fmtN(x.n_sancoes)}</span>` : '<span class="dim">—</span>'}</td></tr>`).join("") + `</tbody></table>`);
+    })();
     const _tri = detectorLiberado("rules.engine") ? "" : card(`<div class="mch-bloq"><b>Fila de triagem — não é manchete.</b> ${esc(detectorMotivo("rules.engine"))}. Cada alerta é indício a conferir na fonte primária; a cor mede a força do sinal, não a probabilidade de irregularidade.</div>`);
     const porMes = blocoPeriodo(["alertas"], "Alertas por ano e mês de detecção");
-    if (!lst.length) return sec("Auditoria") + card('<div class="muted">Sem alertas no momento. 🟢</div>') + porMes;
+    if (!lst.length) return sec("Auditoria") + card('<div class="muted">Sem alertas no momento. 🟢</div>') + triagem + porMes;
     let h = cover("estado", "Alertas de auditoria", "Sinais automáticos de irregularidade nas contas. A <b>cor</b> indica a força do indício, não uma acusação.", "🚨") + _tri;
     h += card(`<div style="font-weight:700;margin-bottom:8px">Como ler as cores</div>` + Object.values(SEV_LEGENDA).map(([ic, nome2, desc]) => `<div class="kv"><span class="k" style="min-width:110px"><span class="sev ${nome2.toLowerCase() === "alta" ? "alta" : nome2.toLowerCase() === "média" ? "media" : "baixa"}">${ic} ${nome2}</span></span><b style="font-weight:500;color:var(--tx2);text-align:right">${desc}</b></div>`).join(""));
     const porTipo = {};
@@ -15820,10 +15831,10 @@
       <div style="min-width:0"><div style="font-weight:700">${ic} ${esc(nome2)}</div><div class="muted" style="font-size:12.5px;margin-top:3px">${esc(desc)}</div></div>
       <div class="right">${nAlta ? `<span class="sev alta">${nAlta} 🔴</span> ` : ""}${nMed ? `<span class="sev media">${nMed} 🟡</span>` : ""}</div></div>
       <div class="exp" onclick="toggle(this)" style="margin-top:8px"><div class="dim"><span class="chev">▸</span> ver os ${alertas.length} casos</div>
-      <div class="objs">${alertas.slice(0, 40).map((a) => `<div class="obj">${a.severidade === "alta" ? "🔴" : "🟡"} <b>${esc((a.titulo || "").replace(/^[^—]*—\\s*/, ""))}</b>${a.descricao ? ` — <span class="muted">${esc(a.descricao)}</span>` : ""}</div>`).join("")}</div></div>`);
+      <div class="objs">${alertas.map((a) => `<div class="obj">${a.severidade === "alta" ? "🔴" : "🟡"} <b>${esc((a.titulo || "").replace(/^[^—]*—\\s*/, ""))}</b>${a.descricao ? ` — <span class="muted">${esc(a.descricao)}</span>` : ""}</div>`).join("")}</div></div>`);
     }).join("") + `</div>`;
     h += `<div class="note">Indício para apuração interna — não é acusação. 🔴 = sinal forte; 🟡 = merece checagem.</div>`;
-    return h + porMes;
+    return h + triagem + porMes;
   }
   async function renderSiafe() {
     const s = await J("/api/siafe/stats");

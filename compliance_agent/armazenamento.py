@@ -567,7 +567,7 @@ class Rclone:
         nome, motivo = self._gate("enviar", remoto, n, substitui=substitui)
         if motivo:
             return False, motivo
-        r = self._run(["copyto", "--checksum", str(local), remoto])
+        r = self._run(["copyto", "--checksum", *_flags_envio(nome), str(local), remoto])
         self._registrar(nome, "enviar", r, n)
         if r.returncode == 0 and nome and self.orcamento:
             self.orcamento.somar_uso(nome, n - substitui)
@@ -592,7 +592,7 @@ class Rclone:
         nd, md = (None, None) if mo else self._gate("enviar", destino, nbytes)
         if mo or md:
             return False, mo or md
-        r = self._run(["copyto", "--checksum", origem, destino])
+        r = self._run(["copyto", "--checksum", *_flags_envio(nd), origem, destino])
         self._registrar(no, "baixar", r, nbytes)
         self._registrar(nd, "enviar", r, nbytes)
         if r.returncode == 0 and nd and self.orcamento:
@@ -707,6 +707,16 @@ class Rclone:
         r = self._run(["lsf", "--max-depth", "1", base], timeout=300)
         self._registrar(nome, "acessivel", r)
         return r.returncode == 0 or "directory not found" in (r.stderr or "")
+
+
+def _flags_envio(nome: str | None) -> list[str]:
+    """Flags de envio por tipo de remoto. Drive: pedaço de 512 MB. Com o padrão (8 MB) o backup de 2,9 GB virava
+    ~360 PUTs e o Google respondia 429 «Sorry…» na finalização (o envio subia inteiro e o rclone recomeçava; 3
+    tentativas falharam em 10/12/2026). Com 512 MB: 6 PUTs, 1 min 48 s, sem 429 (medido 10/12/2026). Custa até
+    512 MB de RAM por transferência (uma por vez aqui)."""
+    if nome and NUVENS["remotos"].get(nome, {}).get("tipo") == "drive":
+        return ["--drive-chunk-size", "512M"]
+    return []
 
 
 def url(destino: str, chave: str) -> str:

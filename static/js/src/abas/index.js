@@ -2561,12 +2561,25 @@ const SEV_LEGENDA={
   baixa:['⚪','Baixa','Sinal fraco / informativo.'],
 };
 export async function renderAlertas(){
-  const [p]=await Promise.all([J('/api/compliance/painel'),mancheteEstado()]);const lst=p.lista_alertas||[];
+  const [p,,tri]=await Promise.all([J('/api/compliance/painel'),mancheteEstado(),J('/api/triagem/amarelos?limite=50')]);const lst=p.lista_alertas||[];
+  /* 10/12/2026: a triagem semanal da zona cinzenta ia ao Telegram (calado por regra); agora mora aqui. Cada linha
+     abre o registro; o nome abre a ficha da empresa pela raiz e a UG a ficha da unidade. */
+  const triagem=(()=>{const it=(tri&&tri.itens)||[];
+    if(tri&&tri.ok===false)return sec('Triagem da zona cinzenta')+card(`<div class="warn">Triagem INDISPONÍVEL nesta execução${tri.erro?': '+esc(tri.erro):''}.</div>`);
+    if(!it.length)return '';
+    return `<div style="height:14px"></div>`+sec('Triagem da zona cinzenta — pede veredito',it.length)+
+      card(`<div class="note">${esc(tri.criterio||'')}. ${esc(tri.ressalva||'')}</div>
+      <table class="tb"><thead><tr><th>#</th><th>Fornecedor</th><th>UG</th><th class="r">Pago (OB)</th><th class="r">OBs</th><th class="r">Score</th><th>Sanção federal</th></tr></thead><tbody>`+
+      it.map((x,i)=>`<tr${detalheAttr(x,'Triagem — '+(x.favorecido||x.cnpj||''))}><td class="dim">${i+1}</td>
+        <td><a href="#" data-raiz="${esc(String(x.cnpj||'').slice(0,8))}" data-nome="${esc(x.favorecido||'')}">${esc(x.favorecido||x.cnpj||'—')}</a><div class="dim" style="font-size:12px">${esc(x.resumo||'')}</div></td>
+        <td><a href="#" data-ug="${esc(x.ug||'')}">${esc(x.ug||'—')}</a></td><td class="r num">${fmtR(x.total_pago||0)}</td>
+        <td class="r num">${fmtN(x.n_obs||0)}</td><td class="r num">${esc(String(x.score??'—'))}</td>
+        <td>${x.n_sancoes?`<span class="sev alta">${fmtN(x.n_sancoes)}</span>`:'<span class="dim">—</span>'}</td></tr>`).join('')+`</tbody></table>`);})();
   /* O7.3: a capa da aba diz o que a lista É — fila de triagem do motor de regras —, com o tier calculado hoje. Só
      com o detector no Tier 1 a contagem poderia ser manchete; até lá, nenhum número daqui vai à capa do Início. */
   const _tri=detectorLiberado('rules.engine')?'':card(`<div class="mch-bloq"><b>Fila de triagem — não é manchete.</b> ${esc(detectorMotivo('rules.engine'))}. Cada alerta é indício a conferir na fonte primária; a cor mede a força do sinal, não a probabilidade de irregularidade.</div>`);
   const porMes=blocoPeriodo(['alertas'],'Alertas por ano e mês de detecção');
-  if(!lst.length)return sec('Auditoria')+card('<div class="muted">Sem alertas no momento. 🟢</div>')+porMes;
+  if(!lst.length)return sec('Auditoria')+card('<div class="muted">Sem alertas no momento. 🟢</div>')+triagem+porMes;
   // legenda da escala (o que 🔴/🟡 significam) — resolve "não entendo o amarelo"
   let h=cover('estado','Alertas de auditoria','Sinais automáticos de irregularidade nas contas. A <b>cor</b> indica a força do indício, não uma acusação.','🚨')+_tri;
   h+=card(`<div style="font-weight:700;margin-bottom:8px">Como ler as cores</div>`+
@@ -2581,10 +2594,10 @@ export async function renderAlertas(){
       <div style="min-width:0"><div style="font-weight:700">${ic} ${esc(nome)}</div><div class="muted" style="font-size:12.5px;margin-top:3px">${esc(desc)}</div></div>
       <div class="right">${nAlta?`<span class="sev alta">${nAlta} 🔴</span> `:''}${nMed?`<span class="sev media">${nMed} 🟡</span>`:''}</div></div>
       <div class="exp" onclick="toggle(this)" style="margin-top:8px"><div class="dim"><span class="chev">▸</span> ver os ${alertas.length} casos</div>
-      <div class="objs">${alertas.slice(0,40).map(a=>`<div class="obj">${a.severidade==='alta'?'🔴':'🟡'} <b>${esc((a.titulo||'').replace(/^[^—]*—\\s*/,''))}</b>${a.descricao?` — <span class="muted">${esc(a.descricao)}</span>`:''}</div>`).join('')}</div></div>`);
+      <div class="objs">${alertas.map(a=>`<div class="obj">${a.severidade==='alta'?'🔴':'🟡'} <b>${esc((a.titulo||'').replace(/^[^—]*—\\s*/,''))}</b>${a.descricao?` — <span class="muted">${esc(a.descricao)}</span>`:''}</div>`).join('')}</div></div>`);
   }).join('')+`</div>`;
   h+=`<div class="note">Indício para apuração interna — não é acusação. 🔴 = sinal forte; 🟡 = merece checagem.</div>`;
-  return h+porMes;
+  return h+triagem+porMes;
 }
 export async function renderSiafe(){
   const s=await J('/api/siafe/stats');if(!s.ok)return sec('SIAFE')+card('<div class="muted">SIAFE indisponível.</div>');
