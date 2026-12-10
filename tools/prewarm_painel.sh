@@ -37,6 +37,8 @@ URLS=(
   "comparador/vedada"
   "comparador/dossie"
   "intel/radar?limite=6"
+  # 2026-12-09: Instrumentação pede o catálogo de UGs (26 s a frio; cache de 30 min em listar_ugs) — mesma URL.
+  "ugs?limite=15"
   "intel/comunidades"
   "intel/lift"
   "intel/fenix"
