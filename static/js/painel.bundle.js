@@ -1171,11 +1171,57 @@
   }
   var pessoaLink = (nome2, texto) => nome2 ? `<a href="#" class="pes-link" data-pessoa="${esc(nome2)}" title="Abrir a ficha desta pessoa">${esc(texto || nome2)}</a>` : esc(texto || "");
 
+  // static/js/src/ui/ug.js
+  var _LIM = 60;
+  function _tabela(cab, linhas, titulo) {
+    if (!linhas.length) return card('<div class="dim">Nenhum registro.</div>');
+    const t = `<table><thead><tr>${cab.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${linhas.join("")}</tbody></table>`;
+    return linhas.length > _LIM ? card(`<details><summary style="cursor:pointer">Ver ${fmtN(linhas.length)} ${titulo}</summary>${t}</details>`) : card(t);
+  }
+  function _corpo(d) {
+    const p = d.pagamento || {};
+    let h = `<div class="dim" style="font-size:12.5px;margin-bottom:8px">${esc(p.fonte || "")} · base de ${esc((p.janela || [])[0] || "—")} a ${esc((p.janela || [])[1] || "—")}</div>`;
+    if (p.estado !== "VERIFICADO") h += card('<div class="warn">Pagamento INDISPONÍVEL: a base do SIAFE não tem OB paga desta UG (≠ R$ 0,00).</div>');
+    else {
+      h += sec("Pagamento por exercício", (p.por_exercicio || []).length);
+      h += _tabela(
+        ["exercício", "OB a terceiros", "pago a terceiros", "OB a código interno", "pago a código interno"],
+        (p.por_exercicio || []).map((a) => `<tr><td>${esc(String(a.exercicio))}</td><td class="right">${fmtN(a.n_ob)}</td><td class="right num">${fmtR(a.total)}</td><td class="right">${fmtN(a.n_ob_outros)}</td><td class="right num">${fmtR(a.total_outros)}</td></tr>`).concat([`<tr><td><b>Total</b></td><td class="right"><b>${fmtN(p.n_ob)}</b></td><td class="right num"><b>${fmtR(p.total)}</b></td><td class="right"><b>${fmtN(p.n_ob_outros)}</b></td><td class="right num"><b>${fmtR(p.total_outros)}</b></td></tr>`]),
+        "exercícios"
+      );
+      h += `<div class="dim" style="font-size:12px">${esc(p.regua || "")}</div>`;
+    }
+    const cr = d.credores || [];
+    h += sec("Credores pagos pela UG", cr.length);
+    h += _tabela(["credor", "nome", "OB", "pago", "primeira", "última"], cr.map((c) => `<tr><td class="num">${esc(c.credor || "")}${c.terceiro ? "" : ' <span class="tag">código interno</span>'}</td><td>${esc(c.nome || "")}</td><td class="right">${fmtN(c.n_ob)}</td><td class="right num">${fmtR(c.total)}</td><td>${esc(c.primeira || "")}</td><td>${esc(c.ultima || "")}</td></tr>`), "credores");
+    const pe = d.pericias || {};
+    const graus = Object.entries(pe.por_grau || {}).map(([g, n]) => `${esc(g)} ${fmtN(n)}`).join(" · ");
+    h += sec("Perícias de fornecedor nesta UG", pe.n || 0);
+    if (graus) h += `<div class="dim" style="font-size:12.5px;margin-bottom:6px">${graus} — ${esc(pe.fonte || "")}</div>`;
+    h += _tabela(["grau", "fornecedor", "CNPJ", "score", "pago (perícia)", "resumo"], (pe.itens || []).map((x) => `<tr><td>${esc(x.grau || "⚪")}</td><td>${esc(x.favorecido || "")}</td><td class="num">${esc(x.cnpj || "")}</td><td class="right">${fmtN(x.score)}</td><td class="right num">${fmtR(x.total_pago)}</td><td class="dim" style="font-size:12px">${esc(x.resumo || "")}</td></tr>`), "perícias");
+    return h + `<div class="note">${esc(d.ressalva || "")}</div>`;
+  }
+  async function abrirUG(ug) {
+    const alvo = $("drill-out") || $("view");
+    if (!alvo || !ug) return;
+    const velho = $("drill-box");
+    if (velho) velho.remove();
+    const fechar = `<button type="button" class="btn ghost" data-drill-fechar="1" style="float:right">Fechar</button>`;
+    alvo.insertAdjacentHTML("afterbegin", `<div id="drill-box" class="drill-box">${fechar}${sec("UG " + esc(ug))}<div class="dim">Lendo o SIAFE e as perícias desta UG…</div></div>`);
+    const box = $("drill-box");
+    if (box && box.scrollIntoView) box.scrollIntoView({ block: "start" });
+    const d = await J("/api/ug/ficha?ug=" + encodeURIComponent(ug), { tetoMs: 12e4 });
+    if (!box || !box.isConnected) return;
+    box.innerHTML = fechar + sec(`UG ${esc(ug)}${d && d.nome ? " — " + esc(d.nome) : ""}`) + (!d || d.ok === false ? card(`<div class="warn">Ficha indisponível: ${esc(d && d.erro || "sem resposta")}</div>`) : _corpo(d));
+  }
+
   // static/js/src/ui/ligador.js
   var RX = new RegExp([
     String.raw`(?<cnpj>\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b)`,
     String.raw`(?<sei>\b(?:SEI[- ]?)?\d{6}\/\d{6}\/\d{4}\b)`,
-    String.raw`(?<pcrj>\b[A-Z]{2,6}-PRO-\d{4}\/\d{3,6}\b)`
+    String.raw`(?<pcrj>\b[A-Z]{2,6}-PRO-\d{4}\/\d{3,6}\b)`,
+    String.raw`\bUG[ :]?(?<ug>\d{6})\b`
+    // 10/12: «UG 133100» → ficha da UG (ui/ug.js)
   ].join("|"), "g");
   var FORA = "a,button,input,textarea,select,option,script,style,svg,code,pre,nav,header,[contenteditable],[data-acervo],[data-drill],[data-ir],[data-cs-abrir],[data-cs-cnpj],[onclick],.lig-auto";
   function _ancora(m) {
@@ -1183,7 +1229,10 @@
     a.href = "#";
     a.className = "lig-auto";
     const g = m.groups;
-    if (g.cnpj) {
+    if (g.ug) {
+      a.dataset.ug = g.ug;
+      a.title = "Abrir a ficha da UG";
+    } else if (g.cnpj) {
       a.dataset.acervo = "dossie";
       a.dataset.cnpj = g.cnpj;
       a.title = "Abrir o dossiê da empresa";
@@ -1202,7 +1251,7 @@
     const w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT, {
       acceptNode(n) {
         const t = n.nodeValue;
-        if (!t || t.length < 14 || !/\d{4}/.test(t)) return NodeFilter.FILTER_REJECT;
+        if (!t || t.length < 9 || !/\d{4}/.test(t)) return NodeFilter.FILTER_REJECT;
         const p = n.parentElement;
         if (!p || p.closest(FORA)) return NodeFilter.FILTER_REJECT;
         RX.lastIndex = 0;
@@ -1249,6 +1298,12 @@
       if (pes) {
         ev.preventDefault();
         abrirPessoa(pes.dataset.pessoa);
+        return;
+      }
+      const ugA = ev.target.closest && ev.target.closest("a[data-ug]");
+      if (ugA) {
+        ev.preventDefault();
+        abrirUG(ugA.dataset.ug);
         return;
       }
       const tr = ev.target.closest && ev.target.closest("tr.lig-linha");
@@ -5166,7 +5221,7 @@
   var _T = {};
   var _F = { q: "", cam: "", gr: "", cat: "" };
   var _passa = (r) => (!_F.q || r.o == null || r.o.includes(_F.q)) && (r.c == null || (!_F.cam || r.c === _F.cam) && (!_F.gr || r.g === _F.gr)) && (r.k == null || !_F.cat || r.k === _F.cat);
-  function _corpo(id) {
+  function _corpo2(id) {
     const t = _T[id], vis = t.rows.filter(_passa);
     if (!vis.length) return `<tr><td colspan="9" class="dim">${t.rows.length ? "Nenhuma linha neste filtro." : "Sem linhas."}</td></tr>`;
     return vis.slice(0, t.mostr).map((r) => r.h).join("");
@@ -5179,14 +5234,14 @@
     <button type="button" class="btn ghost" data-gc-mais="${id}">Mostrar mais ${fmtN(Math.min(resta, _LOTE * 2))}</button>
     <button type="button" class="btn ghost" data-gc-mais="${id}" data-gc-todas="1">Mostrar todas (${fmtN(n)})</button></div>`;
   }
-  function _tabela(id, cab, rows, alto) {
+  function _tabela2(id, cab, rows, alto) {
     _T[id] = { rows, mostr: _LOTE };
-    const tb2 = `<table class="tb gc-txt"><thead><tr>${cab}</tr></thead><tbody data-gc-tb="${id}">${_corpo(id)}</tbody></table>`;
+    const tb2 = `<table class="tb gc-txt"><thead><tr>${cab}</tr></thead><tbody data-gc-tb="${id}">${_corpo2(id)}</tbody></table>`;
     return `<div style="overflow-x:auto${alto ? `;max-height:${alto}px;overflow-y:auto` : ""}">${tb2}</div><div data-gc-pe="${id}">${_pe(id)}</div>`;
   }
   function _repintar(id) {
     const tb2 = document.querySelector(`#gc-raiz [data-gc-tb="${id}"]`), pe = document.querySelector(`#gc-raiz [data-gc-pe="${id}"]`);
-    if (tb2) tb2.innerHTML = _corpo(id);
+    if (tb2) tb2.innerHTML = _corpo2(id);
     if (pe) pe.innerHTML = _pe(id);
   }
   var _verifTag = (x) => (x.verificacao === "VERIFICADO" ? '<span class="tag teal">VERIFICADO</span>' : `<span class="tag amber">PENDENTE</span>`) + `<div class="dim" style="font-size:11px;margin-top:2px">${esc(x.verificacao_motivo || "")}</div>`;
@@ -5274,7 +5329,7 @@
     return card(`<div class="dim" style="font-size:12px;margin-bottom:6px"><b>${fmtN(nv)}</b> verificados (credor identificado por CNPJ na fonte) · <b>${fmtN(b.itens.length - nv)}</b> pendentes (agregado, hipótese ou casamento por nome — possível homônimo, não verificado).</div>
     <div class="chips">${chip("camada", "", "Todas as camadas", 1)}${chip("camada", "deterministica", `Determinística (${fmtN(pc.deterministica || 0)})`)}${chip("camada", "subjetiva", `Subjetiva (${fmtN(pc.subjetiva || 0)})`)}</div>
     <div class="chips">${chip("grau", "", "Todos os graus", 1)}${["🔴", "🟡", "⚪"].map((g) => chip("grau", g, `${g} ${fmtN(pg[g] || 0)}`)).join("")}</div>
-    <div style="margin-top:8px">${_tabela("pt", '<th>Grau e verificação</th><th>Indício (regra ou hipótese)</th><th class="right">OB</th><th>Explicação inocente</th><th>Próximo passo</th>', rows)}</div>
+    <div style="margin-top:8px">${_tabela2("pt", '<th>Grau e verificação</th><th>Indício (regra ou hipótese)</th><th class="right">OB</th><th>Explicação inocente</th><th>Próximo passo</th>', rows)}</div>
     <div class="dim" style="font-size:12px;margin-top:6px">Atualizado em ${esc(b.atualizado_em || "—")}. Indício não é acusação: a explicação inocente fica sempre ao lado. VERIFICADO = o fato está na fonte citada; não é juízo de irregularidade.</div>
     ${b.por_verificacao ? `<div class="dim" style="font-size:12px;margin-top:4px"><b>Verificação:</b> ${Object.entries(b.por_verificacao).map(([k, v]) => `${esc(k)} ${fmtN(v)}`).join(" · ")}${b.camada_subjetiva ? ` · camada subjetiva: ${esc(b.camada_subjetiva.estado || "")}${b.camada_subjetiva.motivo ? " (" + esc(b.camada_subjetiva.motivo) + ")" : ""}` : ""}</div>
       <div class="dim" style="font-size:12px;margin-top:2px">${esc(b.verificacao_definicao || "")}</div>` : '<div class="warn" style="font-size:12px;margin-top:4px">Arquivo sem estado de verificação por ponto — tratar todos como PENDENTES.</div>'}${_fonte(b)}`);
@@ -5293,9 +5348,9 @@
     <div class="dim" style="font-size:12px;margin-top:4px">Orçamentários: ${fmtN(b.n_orcamentarios)} decreto(s); soma dos valores escritos nas ementas ${fmtR(b.valor_orcamentario_ementas)} (crédito aberto ≠ gasto).</div>
     <div class="chips" style="margin-top:8px"><button type="button" class="chip on" data-gc-cat-f="">Todos</button>${Object.keys(b.por_categoria || {}).map((k) => `<button type="button" class="chip" data-gc-cat-f="${esc(k)}">${esc(k)}</button>`).join("")}</div>
     <details style="margin-top:8px" open><summary style="cursor:pointer"><b>Decretos numerados</b> (${fmtN((b.decretos || []).length)})</summary>
-      ${_tabela("dec", "<th>Decreto</th><th>Ementa</th><th>Tipo</th>", decs)}</details>
+      ${_tabela2("dec", "<th>Decreto</th><th>Ementa</th><th>Tipo</th>", decs)}</details>
     <details style="margin-top:8px" open><summary style="cursor:pointer"><b>Nomeações e exonerações do 1º escalão</b> (${fmtN((b.pessoal || []).length)}) — o próprio ato no DOERJ é a fonte</summary>
-      ${_tabela("pes", "<th>Data</th><th>Ato</th><th>Nome</th><th>Cargo — órgão</th><th>Fonte</th>", pes)}</details>`);
+      ${_tabela2("pes", "<th>Data</th><th>Ato</th><th>Nome</th><th>Cargo — órgão</th><th>Fonte</th>", pes)}</details>`);
   }
   function _marcas(m) {
     return (m || []).map((x) => `<div style="font-size:12px">${esc(x.grau)} ${esc(x.rotulo)}</div>`).join("");
@@ -5318,10 +5373,10 @@
       ${fmtN(b.n_marcadas)} com marca de perícia/detector · ${fmtN(b.n_cancelados)} canceladas fora do total</div>
     <div class="grid two" style="margin-top:10px">
       <div style="overflow-x:auto"><table class="tb gc-txt"><thead><tr><th>Modalidade</th><th class="right">Nº</th><th class="right">Contratado</th></tr></thead><tbody>${mod}</tbody></table></div>
-      <div>${_tabela("corg", '<th>Órgão</th><th class="right">Nº</th><th class="right">Diretas</th><th class="right">Contratado</th>', org)}</div>
+      <div>${_tabela2("corg", '<th>Órgão</th><th class="right">Nº</th><th class="right">Diretas</th><th class="right">Contratado</th>', org)}</div>
     </div>
     <details style="margin-top:10px" open><summary style="cursor:pointer"><b>Destaques</b> — diretas, emergenciais e marcadas pelos detectores (${fmtN((b.lista || []).length)} de ${fmtN(b.n_destaques)}, maior valor primeiro)</summary>
-      ${_tabela("dest", '<th>Data</th><th>Fornecedor e objeto</th><th>Modalidade e marcas</th><th class="right">Contratado</th>', dest)}</details>
+      ${_tabela2("dest", '<th>Data</th><th>Fornecedor e objeto</th><th>Modalidade e marcas</th><th class="right">Contratado</th>', dest)}</details>
     <details style="margin-top:8px"><summary style="cursor:pointer"><b>Termos aditivos publicados no PNCP</b> (${fmtN(ad.n)} · ${fmtR(ad.valor_acrescido)} acrescidos · último coletado ${fmtData(ad.ultimo_coletado)})</summary>
       <div style="overflow-x:auto"><table class="tb gc-txt"><thead><tr><th>Data</th><th>Termo</th><th>Objeto</th><th class="right">Acréscimo</th></tr></thead><tbody>${adit}</tbody></table></div></details>`);
   }
@@ -5341,9 +5396,9 @@
       mesma janela de ${esc(String(a.inicio || "").slice(0, 4))} (gestão anterior): ${fmtR(a.pago)} em ${fmtN(a.n_obs)} OB (${fmtPct(b.variacao_pct)})</div>
     ${fora ? `<div class="dim" style="font-size:12px;margin-top:4px">Fora da soma (não é pagamento): ${fora}</div>` : ""}
     <details style="margin-top:10px" open><summary style="cursor:pointer"><b>Por órgão</b> (${fmtN((b.por_orgao || []).length)})</summary>
-      ${_tabela("eorg", `<th>Órgão</th><th class="right">OB</th><th class="right">Pago (gestão)</th><th class="right">Mesma janela ${esc(String(a.inicio || "").slice(0, 4))}</th><th class="right">Variação</th>`, org)}</details>
+      ${_tabela2("eorg", `<th>Órgão</th><th class="right">OB</th><th class="right">Pago (gestão)</th><th class="right">Mesma janela ${esc(String(a.inicio || "").slice(0, 4))}</th><th class="right">Variação</th>`, org)}</details>
     <details style="margin-top:8px"><summary style="cursor:pointer"><b>Maiores credores</b> (${fmtN((b.credores || []).length)}; inclui UGs e repasses)</summary>
-      ${_tabela("cred", '<th>Credor</th><th class="right">OB</th><th class="right">Pago</th>', cred)}</details>`);
+      ${_tabela2("cred", '<th>Credor</th><th class="right">OB</th><th class="right">Pago</th>', cred)}</details>`);
   }
   function _controle(b) {
     if (b.estado === "indisponivel") return _indisp(b);
@@ -5360,14 +5415,14 @@
     const td = b.tce_decisoes || {};
     return card(`${_fonte(b)}
     <details open><summary style="cursor:pointer"><b>Auditorias do Decreto 50.254/2026 no DOERJ</b> (${fmtN(au.n)} publicações; ${fmtN(au.n_instauracoes)} instauram auditoria/comissão)</summary>
-      ${_tabela("aud", "<th>Data</th><th>Ato</th><th>Fonte</th>", aud)}</details>
+      ${_tabela2("aud", "<th>Data</th><th>Ato</th><th>Fonte</th>", aud)}</details>
     <details style="margin-top:8px"><summary style="cursor:pointer"><b>TCE-RJ — penalidades com sessão no período</b> (${fmtN(tce.n)} · ${fmtR(tce.valor)} · última sessão coletada ${fmtData(tce.ultima_sessao)})</summary>
-      ${_tabela("tce", '<th>Sessão</th><th>Órgão</th><th>Tipo</th><th class="right">Valor</th>', pen)}</details>
+      ${_tabela2("tce", '<th>Sessão</th><th>Órgão</th><th>Tipo</th><th class="right">Valor</th>', pen)}</details>
     ${td.estado === "indisponivel" ? `<div class="dim" style="font-size:12px;margin-top:6px">Acórdãos do TCE-RJ: INDISPONÍVEL — ${esc(td.motivo || "")}</div>` : ""}
     <details style="margin-top:8px"><summary style="cursor:pointer"><b>Perícias do JFN sobre credores pagos no período</b> (${fmtN(per.n)}; ${fmtN(per.n_vermelho)} 🔴) — credor casado por CNPJ</summary>
-      ${_tabela("per", '<th>Fornecedor</th><th class="right">UGs</th><th class="right">Pago (perícia, todo o histórico)</th>', pr)}</details>
+      ${_tabela2("per", '<th>Fornecedor</th><th class="right">UGs</th><th class="right">Pago (perícia, todo o histórico)</th>', pr)}</details>
     <details style="margin-top:8px"><summary style="cursor:pointer"><b>Achados confirmados dos detectores</b> sobre credores do período (${fmtN(det.n)}) — credor casado por CNPJ</summary>
-      ${_tabela("det", "<th>Detector</th><th>CNPJ</th><th>Motivo</th>", dt)}</details>
+      ${_tabela2("det", "<th>Detector</th><th>CNPJ</th><th>Motivo</th>", dt)}</details>
     <div style="margin-top:10px"><b>Casos do vault</b><ul style="margin:6px 0 0 18px">${casos}</ul></div>`);
   }
   function _filtrar() {
@@ -8260,7 +8315,7 @@
   }
   var _aberto2 = /* @__PURE__ */ new Set();
   var _visiveis = (d) => (d.orgaos || []).filter((o) => !_S.q || normalizar(o.nome).includes(_S.q) || o.orgao === _S.q || (o.ugs || []).some((x) => normalizar(x.nome).includes(_S.q) || x.ug === _S.q));
-  function _tabela2(d) {
+  function _tabela3(d) {
     const vis = _visiveis(d), t = d.total || {};
     const corpo = vis.map(_linhaOrgao).join("") || '<tr><td colspan="11" class="dim">Nenhum órgão neste filtro.</td></tr>';
     const pe = `<tfoot><tr><td><b>Estado — soma de todos os órgãos</b><div class="dim" style="font-size:11px">${fmtN(t.n_orgaos)} órgãos · ${fmtN(t.n_ugs)} UG${d.controles.intraorcamentario_empenhado ? ` · inclui ${fmtR(d.controles.intraorcamentario_empenhado)} de empenho intraorçamentário (modalidade 91)` : ""}</div></td>${_valores(t)}</tr></tfoot>`;
@@ -8278,14 +8333,14 @@
     <div class="dim" style="font-size:12px;margin-top:6px">${c.empenhado_que_cruza_de_orgao == null ? "" : `Crédito que cruza de órgão (UG de um órgão executando crédito de outro): ${fmtR(c.empenhado_que_cruza_de_orgao)} do empenhado, medido no TFE na posição ${esc(d.cruzado_posicao_ref || "—")}. `}OB sem número (linha repetida da coleta) fora da soma: ${fmtN((c.ob_sem_numero_fora || {}).n)}. OB do SIAFE emitidas até ${c.ob_emitida_ate ? fmtData(c.ob_emitida_ate) : "—"}; nesta tela, contadas até ${esc(MESES2[(d.ob_ate_mes || 12) - 1])}.</div>
     <div class="dim" style="font-size:12px;margin-top:6px">Calculado em ${esc(d.gerado_em || "—")} (a base de cada exercício fica em cache por 1 hora).</div>`);
   }
-  function _corpo2(d) {
+  function _corpo3(d) {
     let h = _seletor2(d);
     h += sec("Estado do Rio de Janeiro — " + esc(d.periodo)) + _placar2(d);
     h += sec("Para onde foi o pago — UG → sede de quem recebeu") + card(globoSecao());
     h += _ranking(d);
     h += sec("Órgão a órgão", (d.orgaos || []).length) + card(`<label style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><b>Filtrar</b>
       <input type="search" data-oo-filtro value="${esc(_S.qTexto || "")}" placeholder="órgão, unidade ou código — ex.: Saúde, DETRAN, 296100" style="flex:1;min-width:200px"></label>
-    <div data-oo-tabela>${_tabela2(d)}</div>`);
+    <div data-oo-tabela>${_tabela3(d)}</div>`);
     h += _fontes(d);
     return h + "<style>.oo-txt th,.oo-txt td{text-align:left;vertical-align:top}.oo-txt th.right,.oo-txt td.right{text-align:right;white-space:nowrap}</style>";
   }
@@ -8318,12 +8373,12 @@
     }
     _D = d;
     _aberto2.clear();
-    r2.innerHTML = _corpo2(d);
+    r2.innerHTML = _corpo3(d);
     globoDepoisDePintar();
   }
   function _repintarTabela() {
     const el = document.querySelector("#oo-raiz [data-oo-tabela]");
-    if (el && _D) el.innerHTML = _tabela2(_D);
+    if (el && _D) el.innerHTML = _tabela3(_D);
   }
   var _ligado8 = false;
   function ligarOrcamentoOrgao() {
@@ -8350,7 +8405,7 @@
         _S.crit = b.dataset.ooCrit;
         const raiz = document.getElementById("oo-raiz");
         if (raiz) {
-          raiz.innerHTML = _corpo2(_D);
+          raiz.innerHTML = _corpo3(_D);
           globoDepoisDePintar();
         }
         return;
@@ -8405,7 +8460,7 @@
     _D = d;
     _aberto2.clear();
     _globoQuandoMontar();
-    return h + `<div id="oo-raiz">${_corpo2(d)}</div>`;
+    return h + `<div id="oo-raiz">${_corpo3(d)}</div>`;
   }
 
   // static/js/src/abas/rotinas.js

@@ -17,11 +17,13 @@
  */
 import { $ } from '../nucleo/dom.js';
 import { abrirPessoa } from './pessoa.js';
+import { abrirUG } from './ug.js';
 
 const RX = new RegExp([
   String.raw`(?<cnpj>\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b)`,
   String.raw`(?<sei>\b(?:SEI[- ]?)?\d{6}\/\d{6}\/\d{4}\b)`,
   String.raw`(?<pcrj>\b[A-Z]{2,6}-PRO-\d{4}\/\d{3,6}\b)`,
+  String.raw`\bUG[ :]?(?<ug>\d{6})\b`,   // 10/12: «UG 133100» → ficha da UG (ui/ug.js)
 ].join('|'), 'g');
 
 const FORA = 'a,button,input,textarea,select,option,script,style,svg,code,pre,nav,header,[contenteditable],'
@@ -32,7 +34,10 @@ function _ancora(m) {
   a.href = '#';
   a.className = 'lig-auto';
   const g = m.groups;
-  if (g.cnpj) {
+  if (g.ug) {
+    a.dataset.ug = g.ug;
+    a.title = 'Abrir a ficha da UG';
+  } else if (g.cnpj) {
     a.dataset.acervo = 'dossie';
     a.dataset.cnpj = g.cnpj;
     a.title = 'Abrir o dossiê da empresa';
@@ -53,7 +58,7 @@ export function ligar(raiz) {
   const w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT, {
     acceptNode(n) {
       const t = n.nodeValue;
-      if (!t || t.length < 14 || !/\d{4}/.test(t)) return NodeFilter.FILTER_REJECT;
+      if (!t || t.length < 9 || !/\d{4}/.test(t)) return NodeFilter.FILTER_REJECT;   // 9 = «UG 133100»
       const p = n.parentElement;
       if (!p || p.closest(FORA)) return NodeFilter.FILTER_REJECT;
       RX.lastIndex = 0;
@@ -102,6 +107,8 @@ export function ligadorBoot() {
   v.addEventListener('click', ev => {
     const pes = ev.target.closest && ev.target.closest('[data-pessoa]');
     if (pes) { ev.preventDefault(); abrirPessoa(pes.dataset.pessoa); return; }
+    const ugA = ev.target.closest && ev.target.closest('a[data-ug]');
+    if (ugA) { ev.preventDefault(); abrirUG(ugA.dataset.ug); return; }
     const tr = ev.target.closest && ev.target.closest('tr.lig-linha');
     if (!tr || ev.target.closest('a,button,input,select,textarea,summary,label')) return;
     if (window.getSelection && String(window.getSelection()).length) return;   // selecionando texto: não navega
