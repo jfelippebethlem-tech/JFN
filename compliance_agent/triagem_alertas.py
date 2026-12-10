@@ -138,6 +138,9 @@ _SEM_ACUSACAO = "COALESCE(a.descricao,'') NOT LIKE 'NÃO é acusação%'"
 # de FP_MIN_N: sem julgamento novo, os vereditos velhos saem da janela em até 30 dias e o detector volta em
 # "liberdade vigiada" — se ainda errar, juntam-se FP_MIN_N vereditos e ele sai de novo. Corte num lugar só: aqui.
 FP_SUSPENDE, FP_MIN_N, FP_JANELA_DIAS = 0.50, 30, 30
+# Alerta que a correção do detector descartou (`evidencias.descarte` = motivo + commit, ex.: fracionamento OB de
+# 24/11/2026, c525247b) é da versão velha: veredito dele não mede o detector de hoje.
+_SEM_DESCARTE = "(CASE WHEN json_valid(a.evidencias) THEN json_extract(a.evidencias,'$.descarte') END) IS NULL"
 
 
 def precisao_por_detector(con: sqlite3.Connection, dias: int = FP_JANELA_DIAS) -> list[tuple[str, int, int]]:
@@ -145,10 +148,13 @@ def precisao_por_detector(con: sqlite3.Connection, dias: int = FP_JANELA_DIAS) -
 
     Mede o que o detector AINDA manda ao juiz: veredito de alerta que hoje se declara "NÃO é acusação" (ramo já
     corrigido) fica fora. Sem isso a taxa de 21/11/2026 do D9 era 37% (158 dos 190 FP eram de ramos que a triagem
-    já pula; nos que acusam, 32 de 346 = 9%) e um detector consertado seguia suspenso por até 30 dias."""
+    já pula; nos que acusam, 32 de 346 = 9%) e um detector consertado seguia suspenso por até 30 dias.
+    Idem o alerta descartado pela correção (`_SEM_DESCARTE`): em 02/12/2026 os 107 vereditos de `fracionamento`
+    (68% FP) eram todos dos 107 alertas descartados em 24/11; os 68 da regra nova não tinham veredito."""
     return [(t, n, fp or 0) for t, n, fp in con.execute(
         "SELECT a.tipo, COUNT(*), SUM(t.prioridade='provavel_falso_positivo') FROM alertas_triagem t "
-        f"JOIN alertas a ON a.id=t.alerta_id WHERE t.em >= date('now', ?) AND {_SEM_ACUSACAO} GROUP BY 1",
+        f"JOIN alertas a ON a.id=t.alerta_id WHERE t.em >= date('now', ?) AND {_SEM_ACUSACAO} AND {_SEM_DESCARTE} "
+        "GROUP BY 1",
         (f"-{int(dias)} day",))]
 
 

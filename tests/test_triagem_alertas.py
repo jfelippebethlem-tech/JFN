@@ -250,6 +250,22 @@ def test_veredito_de_ramo_que_hoje_nao_acusa_fica_fora_da_medida(con):
     assert T.detectores_suspensos(con) == {}
 
 
+def test_veredito_de_alerta_descartado_pela_correcao_do_detector_fica_fora_da_medida(con):
+    """02/12/2026: `fracionamento` seguia suspenso com 68% de FP em 107 vereditos — todos dos 107 alertas antigos
+    que a correção de 24/11 (commit c525247b, OB acima do teto = parcela) marcou com `evidencias.descarte` e
+    arquivou. Os 68 alertas da regra nova não tinham veredito nenhum (suspenso não é julgado): a medida punia a
+    versão já corrigida e só soltaria quando os vereditos velhos saíssem da janela. (Conserto de 33c7d46a nunca
+    integrado; reaplicado em 10/12/2026, quando o item já tinha 154 rodadas.)"""
+    _vereditos(con, "fracionamento", 30, 30)                       # 30 FP da versão antiga…
+    con.execute("UPDATE alertas SET status='arquivado', evidencias=json_object('total',1,'descarte',"
+                "json_object('motivo','OB acima do teto/parcela'))WHERE tipo='fracionamento'")
+    _vereditos(con, "fracionamento", 30, 3)                        # controle: regra nova, 10%
+    assert dict((t, (n, fp)) for t, n, fp in T.precisao_por_detector(con))["fracionamento"] == (30, 3)
+    assert T.detectores_suspensos(con) == {}
+    con.execute("UPDATE alertas SET evidencias=NULL WHERE id=(SELECT MAX(id) FROM alertas)")   # evidência nula conta
+    assert dict((t, (n, fp)) for t, n, fp in T.precisao_por_detector(con))["fracionamento"] == (30, 3)
+
+
 def test_detector_volta_sozinho_quando_os_vereditos_saem_da_janela(con):
     _vereditos(con, "direcionamento", 40, 40, em="-31 days")       # todo o histórico ruim, fora da janela
     assert T.detectores_suspensos(con) == {}
