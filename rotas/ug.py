@@ -93,3 +93,47 @@ def api_ug_ficha(ug: str = ""):
         return JSONResponse(_cache_calc(f"ugficha:{ug}", 1800, lambda: _ficha(ug)))
     except (sqlite3.Error, OSError) as exc:
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
+
+
+def _mascarar_doc(v):
+    d = str(v or "")
+    if len(d) == 11 and d.isdigit():
+        return f"***.{d[3:6]}.{d[6:9]}-**"
+    return v
+
+
+@router.get("/api/ob/ficha")
+def api_ob_ficha(numero: str = "", ug: str = ""):
+    """Ficha de UMA Ordem Bancária: a(s) linha(s) INTEIRA(s) do SIAFE (a fonte do pagamento) e do espelho TFE (só
+    confronto), com o veredito da régua `_ob_paga` para cada linha do SIAFE. CPF de pessoa física mascarado."""
+    numero = (numero or "").strip().upper()
+    ug = re.sub(r"\D", "", ug or "")
+    if not re.fullmatch(r"\d{4}OB\d{3,6}", numero):
+        return JSONResponse({"ok": False, "erro": "informe o número da OB (AAAAOBnnnnn)"}, status_code=400)
+    from compliance_agent.cruzamentos_intel import _ob_paga
+    con = _ro(linhas=True)
+    try:
+        filtro_ug = " AND ug_emitente=?" if ug else ""
+        siafe = [dict(r) for r in con.execute(
+            f"SELECT *, ({_ob_paga(con)}) AS _e_pagamento FROM ob_orcamentaria_siafe WHERE numero_ob=?{filtro_ug}",
+            (numero, *([ug] if ug else [])))]
+        tfe = [dict(r) for r in con.execute(
+            f"SELECT * FROM ordens_bancarias WHERE numero_ob=?{' AND ug_codigo=?' if ug else ''}",
+            (numero, *([ug] if ug else [])))]
+    except (sqlite3.Error, OSError) as exc:
+        return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
+    finally:
+        con.close()
+    for r in siafe:
+        r["credor"] = _mascarar_doc(r.get("credor"))
+        r["_e_pagamento"] = bool(r.get("_e_pagamento"))
+    for r in tfe:
+        r["favorecido_cpf"] = _mascarar_doc(r.get("favorecido_cpf"))
+        r.pop("raw_json", None)   # cópia crua da fonte: pode trazer CPF sem máscara; as colunas já têm tudo
+    return JSONResponse({
+        "ok": True, "numero": numero, "ug": ug or None, "siafe": siafe, "tfe": tfe,
+        "estado": "VERIFICADO" if siafe else "INDISPONIVEL",
+        "ressalva": ("Pagamento = linha do SIAFE com _e_pagamento verdadeiro (régua _ob_paga: contabilizada, não "
+                     "devolvida, não complementar, não reemitida). O espelho TFE é confronto, nunca pagamento. "
+                     "Sem linha no SIAFE = INDISPONÍVEL na nossa coleta, não «não pago»."),
+    })

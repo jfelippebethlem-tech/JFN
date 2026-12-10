@@ -17,6 +17,10 @@ const NOME = {
   tfe_defasado: 'espelho ainda não publicou', ausente_no_tfe: 'ausente no espelho, sem explicação',
 };
 const nome = c => NOME[c] || c;
+const _ug = u => `<a href="#" data-ug="${esc(u)}">${esc(u)}</a>`;
+const _ob = (n, u) => `<a href="#" data-ob="${esc(n)}" data-ob-ug="${esc(u || '')}">${esc(n)}</a>`;
+/* 10/12/2026 (dono: «não é pra perder informação nenhuma»): lista longa mostra as primeiras e RECOLHE o resto — nunca corta. */
+const _resto = (primeiras, resto, rotulo) => primeiras + (resto ? `<details style="margin-top:4px"><summary style="cursor:pointer">${rotulo}</summary>${resto}</details>` : '');
 const tb = (cab, linhas) => `<div style="overflow-x:auto"><table class="tb"><thead><tr>${cab}</tr></thead><tbody>${linhas}</tbody></table></div>`;
 
 function _classes(cl) {
@@ -47,21 +51,32 @@ function _render(d) {
       <td class="right">${fmtR(a.diferenca)}</td><td class="right">${a.razao_siafe_tfe == null ? '—' : String(a.razao_siafe_tfe).replace('.', ',') + '×'}</td>
       <td class="right">${fmtN(a.casadas_numero)}</td><td>${_classes(a.classes_siafe)}</td><td>${_classes(a.classes_tfe)}</td>
       <td class="right">${fmtN(a.pares_parciais)} / ${fmtN(a.pares_indisponiveis)}</td></tr>`).join('')));
-  const ugs = (d.por_ug || []).slice(0, 15);
+  const ugs = d.por_ug || [];
   if (ugs.length) {
-    h += `<div class="dim" style="margin:10px 2px 4px">${fmtN(ugs.length)} pares (UG, exercício) de maior divergência, de ${fmtN(d.por_ug_total)} — critério: ${esc(d.por_ug_criterio || '')}</div>`;
-    h += card(tb('<th>Exercício</th><th>UG</th><th class="right">SIAFE pago</th><th class="right">TFE</th><th class="right">diferença</th><th>cobertura SIAFE</th><th>explicação (só no TFE)</th>',
-      ugs.map(u => `<tr><td>${esc(u.ano)}</td><td>${esc(u.ug)} <span class="dim">${esc(u.ug_nome || '')}</span></td>
+    h += `<div class="dim" style="margin:10px 2px 4px">${fmtN(ugs.length)} de ${fmtN(d.por_ug_total)} pares (UG, exercício) — critério: ${esc(d.por_ug_criterio || '')}</div>`;
+    const cabUg = '<th>Exercício</th><th>UG</th><th class="right">SIAFE pago</th><th class="right">TFE</th><th class="right">diferença</th><th>cobertura SIAFE</th><th>explicação (só no TFE)</th>';
+    const linUg = u => `<tr><td>${esc(u.ano)}</td><td>${_ug(u.ug)} <span class="dim">${esc(u.ug_nome || '')}</span></td>
         <td class="right">${fmtR(u.siafe_pago_valor)}</td><td class="right">${fmtR(u.tfe_valor)}</td><td class="right">${fmtR(u.diferenca)}</td>
         <td>${esc(u.cobertura_siafe)}${u.pct_ausente_siafe != null ? ` <span class="dim">(${String(u.pct_ausente_siafe).replace('.', ',')}% do espelho ausente)</span>` : ''}</td>
-        <td>${_classes(u.classes_tfe)}</td></tr>`).join('')));
+        <td>${_classes(u.classes_tfe)}</td></tr>`;
+    // as 15 de maior |diferença| à vista; o resto (todos os pares, por exercício) recolhido
+    const topo = [...ugs].sort((x, y) => Math.abs(y.diferenca) - Math.abs(x.diferenca)).slice(0, 15);
+    h += card(_resto(tb(cabUg, topo.map(linUg).join('')),
+      ugs.length > 15 ? tb(cabUg, ugs.map(linUg).join('')) : '',
+      `Ver todos os ${fmtN(ugs.length)} pares, por exercício`));
   }
-  const am = (titulo, lst) => !(lst || []).length ? '' : `<div class="dim" style="margin:10px 2px 4px">${esc(titulo)}</div>` + card(tb(
+  const am = (titulo, lst) => !(lst || []).length ? '' : `<div class="dim" style="margin:10px 2px 4px">${esc(titulo)} (${fmtN(lst.length)})</div>` + card(tb(
     '<th>OB</th><th>UG</th><th>data</th><th>favorecido</th><th class="right">valor</th><th>explicação</th>',
-    lst.slice(0, 10).map(x => `<tr><td>${esc(x.numero_ob)}</td><td>${esc(x.ug)}</td><td>${esc(fmtData(x.data))}</td>
+    lst.map(x => `<tr><td>${_ob(x.numero_ob, x.ug)}</td><td>${_ug(x.ug)}</td><td>${esc(fmtData(x.data))}</td>
       <td>${esc(x.favorecido || '—')}</td><td class="right">${fmtR(x.valor)}</td><td>${esc(x.explicacao || nome(x.classe))}</td></tr>`).join('')));
   h += am('Maiores OB que o espelho lista e o SIAFE não paga', d.maiores_so_tfe);
   h += am('Maiores OB pagas no SIAFE que o espelho não lista (fornecedor, sem explicação)', d.maiores_so_siafe);
+  /* vinha na resposta e nunca era mostrada */
+  const dv = d.maiores_casadas_valor_diverge || [];
+  if (dv.length) h += `<div class="dim" style="margin:10px 2px 4px">OB casadas pelo número cujo VALOR difere entre SIAFE e espelho (${fmtN(dv.length)})</div>` + card(tb(
+    '<th>OB</th><th>UG</th><th>data</th><th>favorecido</th><th class="right">SIAFE</th><th class="right">TFE</th><th class="right">|diferença|</th>',
+    dv.map(x => `<tr><td>${_ob(x.numero_ob, x.ug)}</td><td>${_ug(x.ug)}</td><td>${esc(fmtData(x.data))}</td><td>${esc(x.favorecido || '—')}</td>
+      <td class="right">${fmtR(x.valor_siafe)}</td><td class="right">${fmtR(x.valor_tfe)}</td><td class="right">${fmtR(x.dif_abs)}</td></tr>`).join('')));
   const la = d.linhas_alheias_tfe || {};
   if (la.n) h += `<div class="note">${fmtN(la.n)} linha(s) alheia(s) dentro de <code>ordens_bancarias</code> (sem número AAAAOB* ou sem data) — fora de toda soma.</div>`;
   return h;

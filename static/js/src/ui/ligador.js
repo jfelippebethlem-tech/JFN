@@ -18,12 +18,14 @@
 import { $ } from '../nucleo/dom.js';
 import { abrirPessoa } from './pessoa.js';
 import { abrirUG } from './ug.js';
+import { abrirOB } from './ob.js';
 
 const RX = new RegExp([
   String.raw`(?<cnpj>\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b)`,
   String.raw`(?<sei>\b(?:SEI[- ]?)?\d{6}\/\d{6}\/\d{4}\b)`,
   String.raw`(?<pcrj>\b[A-Z]{2,6}-PRO-\d{4}\/\d{3,6}\b)`,
-  String.raw`\bUG[ :]?(?<ug>\d{6})\b`,   // 10/12: «UG 133100» → ficha da UG (ui/ug.js)
+  String.raw`\bUG[ :]?(?<ug>\d{6})\b`,
+  String.raw`\b(?<ob>20\d{2}OB\d{3,6})\b`,   // 10/12: nº de OB → ficha da OB (ui/ob.js)   // 10/12: «UG 133100» → ficha da UG (ui/ug.js)
 ].join('|'), 'g');
 
 const FORA = 'a,button,input,textarea,select,option,script,style,svg,code,pre,nav,header,[contenteditable],'
@@ -34,7 +36,10 @@ function _ancora(m) {
   a.href = '#';
   a.className = 'lig-auto';
   const g = m.groups;
-  if (g.ug) {
+  if (g.ob) {
+    a.dataset.ob = g.ob;
+    a.title = 'Abrir a ficha da Ordem Bancária';
+  } else if (g.ug) {
     a.dataset.ug = g.ug;
     a.title = 'Abrir a ficha da UG';
   } else if (g.cnpj) {
@@ -109,6 +114,8 @@ export function ligadorBoot() {
     if (pes) { ev.preventDefault(); abrirPessoa(pes.dataset.pessoa); return; }
     const ugA = ev.target.closest && ev.target.closest('a[data-ug]');
     if (ugA) { ev.preventDefault(); abrirUG(ugA.dataset.ug); return; }
+    const obA = ev.target.closest && ev.target.closest('a[data-ob]');
+    if (obA) { ev.preventDefault(); abrirOB(obA.dataset.ob, obA.dataset.obUg || ''); return; }
     const tr = ev.target.closest && ev.target.closest('tr.lig-linha');
     if (!tr || ev.target.closest('a,button,input,select,textarea,summary,label')) return;
     if (window.getSelection && String(window.getSelection()).length) return;   // selecionando texto: não navega

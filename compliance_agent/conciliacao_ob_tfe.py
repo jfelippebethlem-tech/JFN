@@ -276,9 +276,11 @@ def _montar(pares, nomes_ug, so_tfe, so_siafe, diverge, tfe_ultimo, alheias, ano
 
     linhas_ug = [_linha(a, p, ug) for (a, ug), p in pares.items()]
     linhas_ug.sort(key=lambda x: abs(x["diferenca"]), reverse=True)
-    por_ug: list[dict[str, Any]] = []   # os 25 pares de maior |diferença| de CADA exercício
+    # TODOS os pares, por exercício e, dentro dele, maior |diferença| primeiro (10/12/2026, dono: «não é pra perder
+    # informação nenhuma» — até aqui saíam só os 25 maiores de cada ano: 150 de 761).
+    por_ug: list[dict[str, Any]] = []
     for a in sorted(por_ano):
-        por_ug += [x for x in linhas_ug if x["ano"] == a][:25]
+        por_ug += [x for x in linhas_ug if x["ano"] == a]
 
     def _ex(lst, campos):
         return [dict(zip(campos, x)) | {"explicacao": EXPLICACAO.get(dict(zip(campos, x)).get("classe"), "")}
@@ -293,7 +295,7 @@ def _montar(pares, nomes_ug, so_tfe, so_siafe, diverge, tfe_ultimo, alheias, ano
         "tfe_ultimo_dia": tfe_ultimo,
         "explicacao_classes": EXPLICACAO,
         "por_ano": [_linha(a, por_ano[a]) for a in sorted(por_ano)],
-        "por_ug": por_ug, "por_ug_total": len(linhas_ug), "por_ug_criterio": "25 pares de maior |diferença| por exercício",
+        "por_ug": por_ug, "por_ug_total": len(linhas_ug), "por_ug_criterio": "todos os pares (UG, exercício); em cada exercício, maior |diferença| primeiro",
         "maiores_so_tfe": _ex(so_tfe, ("valor", "numero_ob", "ug", "data", "doc", "favorecido", "classe",
                                        "status_siafe", "status_envio_siafe")),
         "maiores_so_siafe": _ex(so_siafe, ("valor", "numero_ob", "ug", "data", "credor", "favorecido", "classe")),

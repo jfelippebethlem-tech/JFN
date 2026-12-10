@@ -130,6 +130,7 @@ GET /api/lista -> api_lista
 GET /api/manchetes/estado -> api_manchetes_estado
 GET /api/memoria -> api_memoria
 GET /api/motor/fotografia -> api_motor_fotografia
+GET /api/ob/ficha -> api_ob_ficha
 GET /api/ob/retiradas -> api_ob_retiradas
 GET /api/orcamento_orgao -> api_orcamento_orgao
 GET /api/orgao/cidades -> api_orgao_cidades

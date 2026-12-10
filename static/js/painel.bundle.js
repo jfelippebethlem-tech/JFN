@@ -1215,13 +1215,42 @@
     box.innerHTML = fechar + sec(`UG ${esc(ug)}${d && d.nome ? " — " + esc(d.nome) : ""}`) + (!d || d.ok === false ? card(`<div class="warn">Ficha indisponível: ${esc(d && d.erro || "sem resposta")}</div>`) : _corpo(d));
   }
 
+  // static/js/src/ui/ob.js
+  function _linha(r) {
+    return `<dl class="pes-dl">${Object.entries(r).filter(([k]) => !k.startsWith("_")).map(([k, v]) => `<dt>${esc(k.replace(/_/g, " "))}</dt><dd>${v == null || v === "" ? '<span class="dim">—</span>' : k === "valor" && typeof v === "number" ? `<span class="num">${esc(fmtR(v))}</span>` : k.startsWith("ug") && /^\d{6}$/.test(String(v)) ? `<a href="#" data-ug="${esc(String(v))}">${esc(String(v))}</a>` : esc(String(v))}</dd>`).join("")}</dl>`;
+  }
+  async function abrirOB(numero, ug) {
+    const alvo = $("drill-out") || $("view");
+    if (!alvo || !numero) return;
+    const velho = $("drill-box");
+    if (velho) velho.remove();
+    const fechar = `<button type="button" class="btn ghost" data-drill-fechar="1" style="float:right">Fechar</button>`;
+    const tit = `OB ${esc(numero)}${ug ? " · UG " + esc(ug) : ""}`;
+    alvo.insertAdjacentHTML("afterbegin", `<div id="drill-box" class="drill-box">${fechar}${sec(tit)}<div class="dim">Lendo o SIAFE e o espelho…</div></div>`);
+    const box = $("drill-box");
+    if (box && box.scrollIntoView) box.scrollIntoView({ block: "start" });
+    const d = await J("/api/ob/ficha?numero=" + encodeURIComponent(numero) + (ug ? "&ug=" + encodeURIComponent(ug) : ""), { tetoMs: 6e4 });
+    if (!box || !box.isConnected) return;
+    let h = fechar + sec(tit);
+    if (!d || d.ok === false) h += card(`<div class="warn">Ficha indisponível: ${esc(d && d.erro || "sem resposta")}</div>`);
+    else {
+      h += sec("SIAFE — fonte do pagamento", d.siafe.length);
+      h += d.siafe.length ? d.siafe.map((r) => card(`<div style="margin-bottom:6px">${r._e_pagamento ? '<span class="tag teal">PAGAMENTO (régua _ob_paga)</span>' : '<span class="tag amber">NÃO conta como pagamento (régua _ob_paga)</span>'}</div>${_linha(r)}`)).join("") : card('<div class="warn">INDISPONÍVEL — a coleta do SIAFE da casa não tem esta OB (≠ «não paga»).</div>');
+      h += sec("Espelho TFE — só confronto", d.tfe.length);
+      h += d.tfe.length ? d.tfe.map((r) => card(_linha(r))).join("") : card('<div class="dim">O espelho não lista esta OB.</div>');
+      h += `<div class="note">${esc(d.ressalva || "")}</div>`;
+    }
+    box.innerHTML = h;
+  }
+
   // static/js/src/ui/ligador.js
   var RX = new RegExp([
     String.raw`(?<cnpj>\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b)`,
     String.raw`(?<sei>\b(?:SEI[- ]?)?\d{6}\/\d{6}\/\d{4}\b)`,
     String.raw`(?<pcrj>\b[A-Z]{2,6}-PRO-\d{4}\/\d{3,6}\b)`,
-    String.raw`\bUG[ :]?(?<ug>\d{6})\b`
-    // 10/12: «UG 133100» → ficha da UG (ui/ug.js)
+    String.raw`\bUG[ :]?(?<ug>\d{6})\b`,
+    String.raw`\b(?<ob>20\d{2}OB\d{3,6})\b`
+    // 10/12: nº de OB → ficha da OB (ui/ob.js)   // 10/12: «UG 133100» → ficha da UG (ui/ug.js)
   ].join("|"), "g");
   var FORA = "a,button,input,textarea,select,option,script,style,svg,code,pre,nav,header,[contenteditable],[data-acervo],[data-drill],[data-ir],[data-cs-abrir],[data-cs-cnpj],[onclick],.lig-auto";
   function _ancora(m) {
@@ -1229,7 +1258,10 @@
     a.href = "#";
     a.className = "lig-auto";
     const g = m.groups;
-    if (g.ug) {
+    if (g.ob) {
+      a.dataset.ob = g.ob;
+      a.title = "Abrir a ficha da Ordem Bancária";
+    } else if (g.ug) {
       a.dataset.ug = g.ug;
       a.title = "Abrir a ficha da UG";
     } else if (g.cnpj) {
@@ -1304,6 +1336,12 @@
       if (ugA) {
         ev.preventDefault();
         abrirUG(ugA.dataset.ug);
+        return;
+      }
+      const obA = ev.target.closest && ev.target.closest("a[data-ob]");
+      if (obA) {
+        ev.preventDefault();
+        abrirOB(obA.dataset.ob, obA.dataset.obUg || "");
         return;
       }
       const tr = ev.target.closest && ev.target.closest("tr.lig-linha");
@@ -5591,7 +5629,7 @@
     indisponivel: '<span class="tag" title="a fonte não cobre este período — não é zero">INDISPONÍVEL</span>'
   };
   var _val = (b, k) => b.v == null ? '<span class="dim">—</span>' : fmtR(b.v[k]);
-  function _linha(f, b, cab, ir3, on, cls) {
+  function _linha2(f, b, cab, ir3, on, cls) {
     const ind = b.status === "indisponivel";
     const cel = ind ? `<td colspan="${1 + f.medidas.length}" class="dim">INDISPONÍVEL</td>` : `<td class="right num">${b.n == null ? "—" : fmtN(b.n)}</td>${f.medidas.map((k) => `<td class="right num">${_val(b, k)}</td>`).join("")}`;
     const c = [cls, ir3 ? "per-ir" : "", on ? "on" : ""].filter(Boolean).join(" ");
@@ -5606,13 +5644,13 @@
     let corpo = "";
     for (const a of [...q.anos].reverse()) {
       const aberto = fil.ano ? fil.ano === a.ano : a === q.anos[q.anos.length - 1];
-      corpo += _linha(f, a, `<b>${a.ano}</b>`, `${a.ano}-0`, fil.ano === a.ano && !fil.mes, "per-ano");
+      corpo += _linha2(f, a, `<b>${a.ano}</b>`, `${a.ano}-0`, fil.ano === a.ano && !fil.mes, "per-ano");
       if (a.meses && aberto) {
-        for (const m of a.meses) corpo += _linha(f, m, `<span class="per-mes">${MESES[m.mes - 1]}/${a.ano}</span>`, `${a.ano}-${m.mes}`, fil.ano === a.ano && fil.mes === m.mes);
-        if (a.sem_mes && a.sem_mes.n) corpo += _linha(f, { ...a.sem_mes, status: "ok" }, '<span class="per-mes dim">sem mês na fonte</span>');
+        for (const m of a.meses) corpo += _linha2(f, m, `<span class="per-mes">${MESES[m.mes - 1]}/${a.ano}</span>`, `${a.ano}-${m.mes}`, fil.ano === a.ano && fil.mes === m.mes);
+        if (a.sem_mes && a.sem_mes.n) corpo += _linha2(f, { ...a.sem_mes, status: "ok" }, '<span class="per-mes dim">sem mês na fonte</span>');
       }
     }
-    if (q.sem_data.n) corpo += _linha(f, { ...q.sem_data, status: "ok" }, '<span class="dim">Sem data na fonte</span>');
+    if (q.sem_data.n) corpo += _linha2(f, { ...q.sem_data, status: "ok" }, '<span class="dim">Sem data na fonte</span>');
     const tfoot = `<tfoot><tr><td><b>Total geral</b></td><td class="right num"><b>${fmtN(q.total_geral.n)}</b></td>${f.medidas.map((k) => `<td class="right num"><b>${fmtR(q.total_geral.v[k])}</b></td>`).join("")}</tr></tfoot>`;
     const anual = q.granularidade === "ano" ? `<div class="per-aviso">Fonte <b>anual</b>: publica só o acumulado do exercício — não existe valor por mês, e o painel não inventa um.</div>` : "";
     const recorte = fil.ano ? _recorte(f, sel, r) : "";
@@ -8793,6 +8831,9 @@
     ausente_no_tfe: "ausente no espelho, sem explicação"
   };
   var nome = (c) => NOME[c] || c;
+  var _ug = (u) => `<a href="#" data-ug="${esc(u)}">${esc(u)}</a>`;
+  var _ob = (n, u) => `<a href="#" data-ob="${esc(n)}" data-ob-ug="${esc(u || "")}">${esc(n)}</a>`;
+  var _resto = (primeiras, resto, rotulo) => primeiras + (resto ? `<details style="margin-top:4px"><summary style="cursor:pointer">${rotulo}</summary>${resto}</details>` : "");
   var tb = (cab, linhas) => `<div style="overflow-x:auto"><table class="tb"><thead><tr>${cab}</tr></thead><tbody>${linhas}</tbody></table></div>`;
   function _classes(cl) {
     const ks = Object.keys(cl || {}).filter((k) => !k.startsWith("casada"));
@@ -8826,24 +8867,34 @@
       <td class="right">${fmtN(a.casadas_numero)}</td><td>${_classes(a.classes_siafe)}</td><td>${_classes(a.classes_tfe)}</td>
       <td class="right">${fmtN(a.pares_parciais)} / ${fmtN(a.pares_indisponiveis)}</td></tr>`).join("")
     ));
-    const ugs = (d.por_ug || []).slice(0, 15);
+    const ugs = d.por_ug || [];
     if (ugs.length) {
-      h += `<div class="dim" style="margin:10px 2px 4px">${fmtN(ugs.length)} pares (UG, exercício) de maior divergência, de ${fmtN(d.por_ug_total)} — critério: ${esc(d.por_ug_criterio || "")}</div>`;
-      h += card(tb(
-        '<th>Exercício</th><th>UG</th><th class="right">SIAFE pago</th><th class="right">TFE</th><th class="right">diferença</th><th>cobertura SIAFE</th><th>explicação (só no TFE)</th>',
-        ugs.map((u) => `<tr><td>${esc(u.ano)}</td><td>${esc(u.ug)} <span class="dim">${esc(u.ug_nome || "")}</span></td>
+      h += `<div class="dim" style="margin:10px 2px 4px">${fmtN(ugs.length)} de ${fmtN(d.por_ug_total)} pares (UG, exercício) — critério: ${esc(d.por_ug_criterio || "")}</div>`;
+      const cabUg = '<th>Exercício</th><th>UG</th><th class="right">SIAFE pago</th><th class="right">TFE</th><th class="right">diferença</th><th>cobertura SIAFE</th><th>explicação (só no TFE)</th>';
+      const linUg = (u) => `<tr><td>${esc(u.ano)}</td><td>${_ug(u.ug)} <span class="dim">${esc(u.ug_nome || "")}</span></td>
         <td class="right">${fmtR(u.siafe_pago_valor)}</td><td class="right">${fmtR(u.tfe_valor)}</td><td class="right">${fmtR(u.diferenca)}</td>
         <td>${esc(u.cobertura_siafe)}${u.pct_ausente_siafe != null ? ` <span class="dim">(${String(u.pct_ausente_siafe).replace(".", ",")}% do espelho ausente)</span>` : ""}</td>
-        <td>${_classes(u.classes_tfe)}</td></tr>`).join("")
+        <td>${_classes(u.classes_tfe)}</td></tr>`;
+      const topo2 = [...ugs].sort((x, y) => Math.abs(y.diferenca) - Math.abs(x.diferenca)).slice(0, 15);
+      h += card(_resto(
+        tb(cabUg, topo2.map(linUg).join("")),
+        ugs.length > 15 ? tb(cabUg, ugs.map(linUg).join("")) : "",
+        `Ver todos os ${fmtN(ugs.length)} pares, por exercício`
       ));
     }
-    const am = (titulo, lst) => !(lst || []).length ? "" : `<div class="dim" style="margin:10px 2px 4px">${esc(titulo)}</div>` + card(tb(
+    const am = (titulo, lst) => !(lst || []).length ? "" : `<div class="dim" style="margin:10px 2px 4px">${esc(titulo)} (${fmtN(lst.length)})</div>` + card(tb(
       '<th>OB</th><th>UG</th><th>data</th><th>favorecido</th><th class="right">valor</th><th>explicação</th>',
-      lst.slice(0, 10).map((x) => `<tr><td>${esc(x.numero_ob)}</td><td>${esc(x.ug)}</td><td>${esc(fmtData(x.data))}</td>
+      lst.map((x) => `<tr><td>${_ob(x.numero_ob, x.ug)}</td><td>${_ug(x.ug)}</td><td>${esc(fmtData(x.data))}</td>
       <td>${esc(x.favorecido || "—")}</td><td class="right">${fmtR(x.valor)}</td><td>${esc(x.explicacao || nome(x.classe))}</td></tr>`).join("")
     ));
     h += am("Maiores OB que o espelho lista e o SIAFE não paga", d.maiores_so_tfe);
     h += am("Maiores OB pagas no SIAFE que o espelho não lista (fornecedor, sem explicação)", d.maiores_so_siafe);
+    const dv = d.maiores_casadas_valor_diverge || [];
+    if (dv.length) h += `<div class="dim" style="margin:10px 2px 4px">OB casadas pelo número cujo VALOR difere entre SIAFE e espelho (${fmtN(dv.length)})</div>` + card(tb(
+      '<th>OB</th><th>UG</th><th>data</th><th>favorecido</th><th class="right">SIAFE</th><th class="right">TFE</th><th class="right">|diferença|</th>',
+      dv.map((x) => `<tr><td>${_ob(x.numero_ob, x.ug)}</td><td>${_ug(x.ug)}</td><td>${esc(fmtData(x.data))}</td><td>${esc(x.favorecido || "—")}</td>
+      <td class="right">${fmtR(x.valor_siafe)}</td><td class="right">${fmtR(x.valor_tfe)}</td><td class="right">${fmtR(x.dif_abs)}</td></tr>`).join("")
+    ));
     const la = d.linhas_alheias_tfe || {};
     if (la.n) h += `<div class="note">${fmtN(la.n)} linha(s) alheia(s) dentro de <code>ordens_bancarias</code> (sem número AAAAOB* ou sem data) — fora de toda soma.</div>`;
     return h;
@@ -16674,7 +16725,7 @@ ${esc((d.resumo || "").slice(0, 500))}` + (pdf ? `
   }
 
   // static/js/src/abas/lai.js
-  function _linha2(it) {
+  function _linha3(it) {
     const venc = it.vencido ? '<span class="warn"> vencido</span>' : "";
     const links = [it.url_docx ? `<a href="${esc(it.url_docx)}" target="_blank" rel="noopener">docx</a>` : "", it.url_md ? `<a href="${esc(it.url_md)}" target="_blank" rel="noopener">md</a>` : ""].filter(Boolean).join(" · ");
     return `<tr><td>#${it.id}</td><td style="white-space:nowrap">${esc(it.alvo)}</td><td>${esc(it.esfera || "")}</td><td>${esc(it.status)}${venc}</td><td>${esc(it.protocolo || "—")}</td><td>${esc(it.prazo_resposta || "—")}</td><td>${links || "—"}</td><td style="white-space:nowrap"><button type="button" class="btn ghost" data-lai="status" data-id="${it.id}" data-st="protocolado">protocolado</button> <button type="button" class="btn ghost" data-lai="status" data-id="${it.id}" data-st="respondido">respondido</button> <button type="button" class="btn ghost" data-lai="status" data-id="${it.id}" data-st="negado">negado</button></td></tr>`;
@@ -16714,7 +16765,7 @@ ${esc((d.resumo || "").slice(0, 500))}` + (pdf ? `
       h += `<div style="overflow-x:auto"><table class="tb" style="min-width:820px"><thead><tr><th></th><th>fornecedor</th><th>órgão</th><th>processo</th><th>pago</th><th>leitura</th><th></th></tr></thead><tbody>` + emItens.map((e) => `<tr><td>${esc(e.grau)}</td><td>${esc((e.favorecido_nome || "").slice(0, 40))}</td><td>${esc((e.orgao || "").slice(0, 34))}</td><td>${esc(e.processo || "")}</td><td>${fmtN(Math.round(e.total_pago || 0))}</td><td class="dim">${esc((e.detalhe || "").slice(0, 120))}</td><td><button type="button" class="btn ghost" data-lai="alvo" data-alvo="${esc(e.processo || e.contrato)}">📨 LAI</button></td></tr>`).join("") + `</tbody></table></div>`;
     }
     h += sec("Requerimentos", itens.length);
-    h += itens.length ? `<div style="overflow-x:auto"><table class="tb" style="min-width:860px"><thead><tr><th>#</th><th>alvo</th><th>esfera</th><th>status</th><th>protocolo</th><th>prazo</th><th>arquivos</th><th>marcar</th></tr></thead><tbody>${itens.map(_linha2).join("")}</tbody></table></div>` : card('<div class="dim">Nenhum requerimento ainda. Informe um alvo acima.</div>');
+    h += itens.length ? `<div style="overflow-x:auto"><table class="tb" style="min-width:860px"><thead><tr><th>#</th><th>alvo</th><th>esfera</th><th>status</th><th>protocolo</th><th>prazo</th><th>arquivos</th><th>marcar</th></tr></thead><tbody>${itens.map(_linha3).join("")}</tbody></table></div>` : card('<div class="dim">Nenhum requerimento ainda. Informe um alvo acima.</div>');
     h += `<div class="dim" style="margin-top:8px">Requerente: <code>data/lai_requerente.json</code> (nome, cargo, CPF, e-mail) — sem ele o texto sai com «placeholders». Canais: Carioca Digital → Acesso à Informação (PCRJ); e-SIC RJ (Estado).</div>`;
     return h;
   }
@@ -16745,7 +16796,7 @@ ${esc((d.resumo || "").slice(0, 500))}` + (pdf ? `
       <details style="margin-top:8px"><summary>texto do requerimento</summary><pre id="lai-texto" style="white-space:pre-wrap;font-size:12px">${esc(d.texto || "")}</pre></details>`);
       const tb2 = document.querySelector("table.tb tbody");
       if (tb2) {
-        tb2.insertAdjacentHTML("afterbegin", _linha2({ ...d, status: "rascunho", vencido: false }));
+        tb2.insertAdjacentHTML("afterbegin", _linha3({ ...d, status: "rascunho", vencido: false }));
       }
     } catch (e) {
       o.innerHTML = cardErro(String(e));
@@ -16765,7 +16816,7 @@ ${esc((d.resumo || "").slice(0, 500))}` + (pdf ? `
       const it = d.item || {};
       const cel = [...document.querySelectorAll("table.tb tbody tr")].find((tr) => tr.firstElementChild && tr.firstElementChild.textContent === `#${id}`);
       if (cel) {
-        cel.outerHTML = _linha2({ ...it, vencido: false });
+        cel.outerHTML = _linha3({ ...it, vencido: false });
       }
     } catch (e) {
       alert(erroHumano(String(e)));

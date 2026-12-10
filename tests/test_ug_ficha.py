@@ -53,3 +53,34 @@ def test_ug_sem_ob_e_indisponivel(tmp_path, monkeypatch):
 
 def test_codigo_invalido_recusado():
     assert U.api_ug_ficha(ug="12").status_code == 400
+
+
+def _base_ob(tmp_path, monkeypatch):
+    db = tmp_path / "o.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob, ug_emitente, credor, status, valor)")
+    con.execute("CREATE TABLE ordens_bancarias (numero_ob, ug_codigo, favorecido_cpf, valor, raw_json)")
+    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?)", [
+        ("2026OB00001", "133100", "12345678901", "Contabilizado", 10.0),
+        ("2026OB00001", "200200", "12345678000199", "Cancelado", 20.0)])
+    con.execute("INSERT INTO ordens_bancarias VALUES ('2026OB00001','133100','12345678901',10.0,'{\"cpf\":\"12345678901\"}')")
+    con.commit(); con.close()
+    monkeypatch.setattr(U, "_ro", lambda linhas=False: _con(db))
+
+
+def test_ficha_de_ob_traz_linhas_inteiras_com_veredito_e_cpf_mascarado(tmp_path, monkeypatch):
+    _base_ob(tmp_path, monkeypatch)
+    d = json.loads(U.api_ob_ficha(numero="2026ob00001").body)
+    assert d["estado"] == "VERIFICADO" and len(d["siafe"]) == 2          # sem UG: todas as UGs
+    por_ug = {r["ug_emitente"]: r for r in d["siafe"]}
+    assert por_ug["133100"]["_e_pagamento"] is True and por_ug["200200"]["_e_pagamento"] is False
+    assert por_ug["133100"]["credor"] == "***.456.789-**"
+    assert d["tfe"][0]["favorecido_cpf"] == "***.456.789-**" and "raw_json" not in d["tfe"][0]
+    d = json.loads(U.api_ob_ficha(numero="2026OB00001", ug="200200").body)
+    assert [r["ug_emitente"] for r in d["siafe"]] == ["200200"] and d["tfe"] == []
+
+
+def test_ob_sem_linha_no_siafe_e_indisponivel_e_numero_invalido_recusado(tmp_path, monkeypatch):
+    _base_ob(tmp_path, monkeypatch)
+    assert json.loads(U.api_ob_ficha(numero="2026OB99999").body)["estado"] == "INDISPONIVEL"
+    assert U.api_ob_ficha(numero="abc").status_code == 400
