@@ -731,6 +731,35 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
     return rel
 
 
+def refrescar_indice(rc: A.Rclone | None = None) -> str:
+    """Cópia de FRESCOR do índice deste nó no hd2 (o 1º remoto de onde os outros nós baixam). 11/12/2026: só o ciclo
+    completo exportava o índice; com o disco folgado o `--se-precisar` pulava todo dia, as cópias da VM-1 e da VM-2
+    pararam em 06/12 e a conferência do E7 noutro nó reprovava o que estava arquivado. Não substitui `exportar_indice`
+    (durabilidade em 2 provedores, no ciclo): o hd2 não tem teto nem versões, o B2 guarda versão (10 GB grátis)."""
+    import sqlite3
+    import tempfile
+    if "hd2" not in A.INDICE_REMOTO:
+        return "sem hd2 na config"
+    rc = rc or A.Rclone()
+    con = A.conectar()
+    try:
+        with tempfile.TemporaryDirectory(dir=A._tmp_base()) as td:
+            snap = Path(td) / f"{A.maquina()}.db"
+            dst = sqlite3.connect(str(snap))
+            con.backup(dst)
+            dst.close()
+            url = f"{A.INDICE_REMOTO['hd2']}/{snap.name}"
+            ok, err = rc.enviar(snap, url)
+            st = rc.stat(url) if ok else None
+            if st and A.tamanho_confere("hd2", st.get("Size"), snap.stat().st_size):
+                return "ok"
+            return f"falhou: {(err or 'tamanho não confere')[-200:]}"
+    except (OSError, sqlite3.Error) as e:        # frescor é acessório: nunca derruba o dia do zelador
+        return f"falhou: {type(e).__name__}: {str(e)[:200]}"
+    finally:
+        con.close()
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Zelador semanal de armazenamento do JFN")
     ap.add_argument("--perfil", choices=sorted(perfis()))
@@ -750,7 +779,8 @@ def main(argv=None) -> int:
         ap.error("--perfil é obrigatório")
     perfil = perfis()[a.perfil]
     if a.se_precisar is not None and (pct := disco_pct(perfil.disco_alvo)) < a.se_precisar:
-        print(json.dumps({"status": "ok", "pulado": f"disco {perfil.disco_alvo} em {pct:.1f}% < {a.se_precisar:.0f}%"}))
+        print(json.dumps({"status": "ok", "pulado": f"disco {perfil.disco_alvo} em {pct:.1f}% < {a.se_precisar:.0f}%",
+                          "indice_hd2": refrescar_indice()}))
         return 0
     rel = rodar(perfil, aplicar=a.aplicar, teto_gb=a.teto_gb)
     print(json.dumps({k: v for k, v in rel.items() if k not in ("acoes", "lista_candidatos")},

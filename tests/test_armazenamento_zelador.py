@@ -975,10 +975,12 @@ def test_se_precisar_so_age_com_o_disco_do_perfil_acima_do_limite(monkeypatch, a
     tmp, raiz = amb
     medidos = []
     monkeypatch.setattr(Z, "disco_pct", lambda alvo="/": medidos.append(alvo) or 70.0)
-    rodou = []
+    rodou, frescor = [], []
     monkeypatch.setattr(Z, "rodar", lambda *a, **k: rodou.append(1) or {"status": "ok"})
+    monkeypatch.setattr(Z, "refrescar_indice", lambda *a, **k: frescor.append(1) or "ok")
     monkeypatch.setattr(Z, "perfis", lambda: {"x": Z.Perfil("x", raizes=[], disco_alvo="/mnt/c")})
     assert Z.main(["--perfil", "x", "--aplicar", "--se-precisar", "85"]) == 0 and rodou == [] and medidos == ["/mnt/c"]
+    assert frescor == [1]                                  # 11/12: pulou o ciclo, mas o índice sai fresco no hd2
     monkeypatch.setattr(Z, "disco_pct", lambda alvo="/": 91.0)
     assert Z.main(["--perfil", "x", "--aplicar", "--se-precisar", "85"]) == 0 and rodou == [1]
     assert Z.perfis()["x"].disco_alvo == "/mnt/c"
@@ -1212,3 +1214,28 @@ def test_inventario_copia_de_zero_byte_nao_vira_divergente(amb, monkeypatch):
     con.commit()
     A.inventariar_nuvens(con, Rc())
     assert con.execute("SELECT status FROM copias WHERE chave='vazio.txt'").fetchone()[0] == "ok"
+
+
+def test_refrescar_indice_manda_snapshot_ao_hd2_e_confere_o_tamanho(amb, monkeypatch):
+    """11/12/2026: as cópias dos índices da VM-1/VM-2 pararam em 06/12 porque só o ciclo completo exportava."""
+    tmp, raiz = amb
+    monkeypatch.setitem(A.INDICE_REMOTO, "hd2", "hd2:indice")
+    enviados = {}
+
+    class Rc:
+        def enviar(self, local, remoto):
+            enviados[remoto] = Path(local).stat().st_size
+            return True, ""
+
+        def stat(self, remoto):
+            return {"Size": enviados.get(remoto)}
+
+    assert Z.refrescar_indice(Rc()) == "ok" and list(enviados) == [f"hd2:indice/{A.maquina()}.db"]
+
+    class RcMente(Rc):
+        def stat(self, remoto):
+            return {"Size": 1}
+
+    assert Z.refrescar_indice(RcMente()).startswith("falhou")
+    monkeypatch.delitem(A.INDICE_REMOTO, "hd2")
+    assert Z.refrescar_indice(Rc()) == "sem hd2 na config"
