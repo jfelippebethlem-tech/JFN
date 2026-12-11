@@ -30,3 +30,30 @@ def test_juiz_manda_o_contexto_no_sistema(monkeypatch):
     P.juiz_assinatura()("SIS", _instr(1), [])
     assert vistos[0][0]["content"].startswith("SIS\n\n=== CONTEXTO DO PROCESSO 080002/1/2026")
     assert vistos[0][1]["content"] == "PROCESSO 080002/1/2026 — fatia 1 de 3"
+
+
+def test_indice_do_processo_lista_todos_os_documentos_e_a_fatia_de_cada():
+    p = P.Preparo(processo="080002/1/2026", eixos=("execucao",),
+                  originais={"a": {"titulo": "Contrato"}, "b": {"titulo": "Nota fiscal"}},
+                  fatias=[P.Fatia(idx=0, chave="k0", mapa={}, documentos=[], doc_ids=["a"]),
+                          P.Fatia(idx=1, chave="k1", mapa={}, documentos=[], doc_ids=["b"])])
+    ind = P.indice_do_processo(p)
+    assert ind[0].startswith("ÍNDICE DOS DOCUMENTOS DO PROCESSO")
+    assert "- a — Contrato (fatia 1)" in ind and "- b — Nota fiscal (fatia 2)" in ind
+
+
+def test_formato_de_saida_no_sistema_fora_da_chave_do_laudo():
+    s = P.sistema(tuple(P._EIXO))
+    assert P.FORMATO_SAIDA_TEXTO in s and "ponto omitido vale «indeterminado»" in s
+    assert P.FORMATO_SAIDA not in P.PROMPT_VERSION                      # não re-pericia o acervo
+    assert P.release_ia(P.MODELO, ("execucao",))["formato_saida"] == P.FORMATO_SAIDA
+
+
+def test_ponto_omitido_vale_indeterminado_como_o_escrito():
+    """A economia de saída não muda o julgamento: omitir o ponto = escrever «indeterminado»."""
+    ids = [x["id"] for x in P._EIXO["execucao"]["pontos"]]
+    cheio = {"grau": 0, "pontos": {i: "indeterminado" for i in ids} | {ids[0]: "conforme"}, "achados": []}
+    curto = {"grau": 0, "pontos": {ids[0]: "conforme"}, "achados": []}
+    a = P.validar_eixo("execucao", cheio, {}, {}, ob_paga=None)
+    b = P.validar_eixo("execucao", curto, {}, {}, ob_paga=None)
+    assert a["pontos"] == b["pontos"] and a["grau"] == b["grau"]
