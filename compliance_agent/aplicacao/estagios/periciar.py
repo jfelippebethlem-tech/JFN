@@ -309,20 +309,6 @@ def eixos_da_lente(nomes: list[str] | tuple[str, ...]) -> list[str]:
     return out
 
 
-# FORMATO DA SAÍDA (11/12/2026, dono: «meça todos os gastos desnecessários de assinatura… corte sem perder qualidade»).
-# Medido em 400 fatias: 4.939 caracteres de saída por fatia — lacunas 26%, diligências 23%, pontos 19% (88% deles
-# «indeterminado»), achados 15%. Cada fatia listava como LACUNA documento que está em OUTRA fatia do mesmo processo
-# (o modelo só via a sua) — custo e lacuna falsa no laudo. O julgamento não muda: ponto omitido já vale «indeterminado»
-# na leitura (`_validar_eixo`), e o ÍNDICE do processo inteiro vai no contexto (cacheado). NÃO entra na PROMPT_VERSION:
-# ela compõe a chave do laudo e trocá-la mandaria re-periciar ~750 processos/dia já periciados; vai no release_ia.
-FORMATO_SAIDA = "fs-2"
-FORMATO_SAIDA_TEXTO = (
-    "FORMATO (só o necessário): em `pontos`, liste SOMENTE os pontos que esta fatia DECIDE (conforme, desconforme ou "
-    "nao_se_aplica) — ponto omitido vale «indeterminado». Em `lacunas` e `diligencias`, só documento que NÃO consta do "
-    "ÍNDICE DOS DOCUMENTOS DO PROCESSO (peça que está em outra fatia não é lacuna); nada faltando no processo ⇒ listas "
-    "vazias. Sem repetir a mesma lacuna em vários eixos.")
-
-
 def sistema(eixos: tuple[str, ...]) -> str:
     """O sistema FIXO (prefixo cacheável): papel, eixos e pontos, regras, escala e schema. Não leva dado do processo."""
     blocos = "\n".join(
@@ -343,8 +329,7 @@ def sistema(eixos: tuple[str, ...]) -> str:
             "citação que não está lá derruba o achado. O CONTEXTO DO CÉREBRO e o bloco de FATOS são referência: não "
             "são documentos dos autos e não podem ser citados como prova (cite o documento de onde o fato veio).\n\n"
             'Responda SOMENTE um JSON: {"eixos": {' + ", ".join(f'"{n}": EIXO' for n in eixos) + '}} onde EIXO é '
-            f"{eixo_js}. Se não puder julgar com segurança: {{\"absteve\": true, \"motivo\": \"…\"}}.\n\n"
-            f"{FORMATO_SAIDA_TEXTO}")
+            f"{eixo_js}. Se não puder julgar com segurança: {{\"absteve\": true, \"motivo\": \"…\"}}.")
 
 
 # ══ 1. entrada: fatos do E8, linha do tempo, OB paga, cérebro ═══════════════════════════════════════════════════
@@ -591,21 +576,6 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
     return p
 
 
-INDICE_MAX_DOCS = 400
-
-
-def indice_do_processo(p: Preparo) -> list[str]:
-    """Todos os documentos do processo e a fatia de cada um — o mesmo em todas as fatias (vai ao prefixo cacheado)."""
-    onde = {d: f.idx + 1 for f in p.fatias for d in f.doc_ids}
-    if not onde:
-        return []
-    itens = [f"- {d} — {str((p.originais.get(d) or {}).get('titulo') or '')[:90]} (fatia {n})"
-             for d, n in list(onde.items())[:INDICE_MAX_DOCS]]
-    resto = len(onde) - len(itens)
-    return (["ÍNDICE DOS DOCUMENTOS DO PROCESSO (todas as fatias; o que está aqui EXISTE nos autos):"] + itens
-            + ([f"- … e mais {resto} documento(s)"] if resto > 0 else []))
-
-
 def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: dict,
                   sinais: list[dict] | None = None, ficha: dict | None = None,
                   regras: list | None = None) -> tuple[str, str]:
@@ -625,7 +595,6 @@ def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: d
         linhas.append("PEÇAS DE ORIGEM: os documentos com título «[ORIGEM <processo>]» são da CONTRATAÇÃO, em outro "
                       "processo da família (contrato, aditivos, edital/TR, parecer). São autos e PODEM ser citados — "
                       "diga no achado que a peça é do processo de origem; julgue a execução DESTE processo contra eles")
-    linhas += [M.mascarar(x, fatia.mapa, estrito=True)[0] for x in indice_do_processo(p)]
     from compliance_agent.aplicacao.estagios import pericia_ficha as PF
     linhas += [M.mascarar(x, fatia.mapa, estrito=True)[0] for x in PF.bloco(ficha)]
     if regras:          # 5/12: a camada determinística (pericia_regras) — premissas calculadas, não citáveis
@@ -843,8 +812,7 @@ def release_ia(modelo: str, eixos: tuple[str, ...]) -> dict:
     rid = _sha("|".join([VERSAO, PROMPT_VERSION, modelo, _sha(sis)]))[:16]
     from compliance_agent.qualidade import regua      # O6.6: o rótulo vem da régua por par (config/regras_novas.yaml)
     r = regua.checar(TAREFA, modelo, PROMPT_VERSION, rid)
-    return {"id": rid, "estagio_versao": VERSAO, "prompt_version": PROMPT_VERSION, "formato_saida": FORMATO_SAIDA,
-            "modelo": modelo,
+    return {"id": rid, "estagio_versao": VERSAO, "prompt_version": PROMPT_VERSION, "modelo": modelo,
             "sistema_sha": _sha(sis), "regua": "cumprida" if r["julgado"] else "nao_cumprida",
             "regua_estado": r["estado"], "regua_par": r["par"], "rotulo": r["rotulo"],
             "motivo": r["motivo"] if r["julgado"] else
