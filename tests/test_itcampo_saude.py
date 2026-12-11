@@ -73,3 +73,11 @@ def test_sensor_da_automelhoria(tmp_path):
     itens = sensor_itcampo(arq, AGORA)
     assert [i["assinatura"] for i in itens] == ["itcampo:gpu"]
     assert sensor_itcampo(tmp_path / "nao_existe.json", AGORA)[0]["assinatura"] == "itcampo:sensor"
+
+
+def test_gpu_que_some_dentro_do_wsl_vira_item_com_remedio():
+    """11/12/2026: driver trocado com o WSL rodando — Windows ok, NVML do WSL falhando, OCR com CUDA 999."""
+    itens = s.avaliar({**BOM, "gpu_wsl": "falha"}, AGORA)
+    assert [i["chave"] for i in itens] == ["gpu_wsl"] and "wsl --shutdown" in itens[0]["acao_humana"]
+    assert s.avaliar({**BOM, "gpu_wsl": "nao_medido"}, AGORA) == []     # não medido não vira alarme
+    assert "gpu_wsl" not in chaves({**BOM, "gpu_responde": False, "gpu_wsl": "falha"})   # GPU travada já é o item «gpu»

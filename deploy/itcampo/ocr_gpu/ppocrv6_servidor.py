@@ -79,8 +79,9 @@ def _falha(h, e: Exception, sair=os._exit) -> None:
     erro = f"{type(e).__name__}: {str(e)[:300]}"
     print(f"[ppocrv6] /ler 500 — {erro}", flush=True)
     h._json(500, {"erro": erro})
-    if "out of memory" in str(e):
-        print("[ppocrv6] CUDA sem memória: processo envenenado, saindo para o systemd religar", flush=True)
+    # 11/12/2026: «CUDA error(999), unknown error» depois da troca do driver também envenena — qualquer erro de CUDA sai
+    if "out of memory" in str(e) or "CUDA error" in str(e):
+        print("[ppocrv6] erro de CUDA: processo envenenado, saindo para o systemd religar", flush=True)
         sair(1)
 
 

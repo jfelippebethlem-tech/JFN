@@ -96,7 +96,20 @@ def sondar() -> dict:
         d = json.loads(r.stdout.strip().splitlines()[-1])
     except (OSError, subprocess.TimeoutExpired, ValueError, IndexError) as e:
         return {"t": agora, "ok": False, "erro": type(e).__name__}
-    return {"t": agora, "ok": True, **d}
+    return {"t": agora, "ok": True, **d, "gpu_wsl": sondar_gpu_wsl()}
+
+
+def sondar_gpu_wsl() -> str:
+    """A GPU vista DE DENTRO do WSL, onde o OCR roda: "ok" | "falha" | "nao_medido". 11/12/2026: depois da troca do driver
+    no Windows o nvidia-smi do Windows respondia, mas no WSL «Failed to initialize NVML» e o PP-OCRv6 (com /saude
+    «pronto») devolvia CUDA 999 em toda página — só `wsl --shutdown` recarrega as bibliotecas do driver."""
+    try:
+        r = _ssh("wsl -d Ubuntu -u iterj -- bash -s", entrada="timeout 20 nvidia-smi -L >/dev/null 2>&1 && echo ok || echo falha\n",
+                 prazo=60)
+        linhas = [x.strip() for x in r.stdout.replace("\x00", "").splitlines() if x.strip()]
+        return linhas[-1] if linhas and linhas[-1] in ("ok", "falha") else "nao_medido"
+    except (OSError, subprocess.TimeoutExpired):
+        return "nao_medido"
 
 
 def ler_integridade(saida: str) -> dict:
@@ -162,6 +175,11 @@ def avaliar(est: dict | None, agora: float | None = None) -> list[dict]:
                     + (f", {est.get('nvsmi_presos')} preso(s)" if est.get("nvsmi_presos") else "") + ")",
                     "acao_humana": "driver da NVIDIA travado: reiniciar o it-campo (skill itcampo-queda); "
                                    "se o reinício pendurar, desligamento forçado pelo dono"})
+    if est.get("gpu_responde") and est.get("gpu_wsl") == "falha":
+        out.append({"chave": "gpu_wsl", "titulo": "GPU responde no Windows mas some dentro do WSL (NVML falha) — o OCR "
+                    "da GPU devolve erro de CUDA em toda página",
+                    "acao_humana": "`wsl --shutdown` no it-campo (o JFN-Fluxo-Boot religa supervisor e OCR em ~30 s); "
+                                   "causa típica: driver NVIDIA trocado com o WSL rodando"})
     if est.get("tdr_24h") and not est.get("tdr_recuperou_24h"):
         out.append({"chave": "tdr", "titulo": f"{est['tdr_24h']} TDR do driver NVIDIA em 24 h sem recuperação",
                     "acao_humana": "conferir driver (oficial mais novo) e o que usava a GPU na hora (vLLM do OCR)"})

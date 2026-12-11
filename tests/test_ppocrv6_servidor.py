@@ -58,3 +58,10 @@ def test_pagina_gigante_e_reduzida_antes_de_abrir_e_caixas_voltam_a_escala_origi
     Image.new("RGB", (800, 600)).save(b, "PNG")
     img, fator, dims = S.abrir(b.getvalue())
     assert img.shape[:2] == (600, 800) and fator == 1.0 and dims == (800, 600)    # pequena: intocada
+
+
+def test_qualquer_erro_de_cuda_envenena_e_sai(capsys):
+    """11/12/2026: CUDA 999 depois da troca do driver — toda página falhava com /saude dizendo «pronto»."""
+    h, saidas = Handler(), []
+    S._falha(h, OSError("(External) CUDA error(999), unknown error."), sair=saidas.append)
+    assert saidas == [1]
