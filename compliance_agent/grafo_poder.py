@@ -235,6 +235,32 @@ def _expandir(con, node: str, so_contrato: bool) -> list[tuple]:
     return out
 
 
+def _rotulo_raiz(con, raiz: str) -> str | None:
+    """Nome legível do nó central (dono, 10/12/2026: «nomes de empresas, não códigos»). Os vizinhos já vêm com nome
+    no atributo da aresta; a raiz não tinha. CNPJ → nome do favorecido na OB (ou razão social do QSA); UG → nome
+    canônico; sócio/candidato → o próprio nome. Sem achado → None (a tela cai no código formatado)."""
+    tipo, _, val = raiz.partition(":")
+    if tipo == "cnpj":
+        for sql in ("SELECT favorecido_nome FROM ordens_bancarias WHERE REPLACE(REPLACE(REPLACE(favorecido_cpf,'.',''),'/',''),'-','')=? "
+                    "AND COALESCE(favorecido_nome,'')<>'' LIMIT 1",
+                    "SELECT razao_social FROM socios_fornecedor WHERE cnpj=? AND COALESCE(razao_social,'')<>'' LIMIT 1"):
+            try:
+                r = con.execute(sql, (val,)).fetchone()
+            except sqlite3.OperationalError:            # coluna/tabela ausente numa base parcial: tenta a próxima fonte
+                continue
+            if r and r[0]:
+                return str(r[0]).strip()
+        return None
+    if tipo == "ug":
+        from compliance_agent import ugs as _ugs
+        nome = _ugs.nome_canonico(val, fallback="")
+        if not nome:
+            r = con.execute("SELECT ug_nome FROM ordens_bancarias WHERE ug_codigo=? AND COALESCE(ug_nome,'')<>'' LIMIT 1", (val,)).fetchone()
+            nome = r[0] if r else ""
+        return nome or None
+    return val or None
+
+
 def vizinhanca(alvo: str, saltos: int = 2, so_contrato: bool = False) -> dict:
     """Subgrafo ao redor do alvo até `saltos` (BFS limitado). Retorna {ok, alvo, nos, arestas, n_nos}."""
     if not _resolver_db().exists():
@@ -246,7 +272,7 @@ def vizinhanca(alvo: str, saltos: int = 2, so_contrato: bool = False) -> dict:
         if not raiz:
             return {"ok": True, "alvo": alvo, "nos": [], "arestas": [],
                     "_nota": f"INDISPONÍVEL: alvo '{alvo}' não encontrado (CNPJ/UG/nome)."}
-        nos: dict[str, dict] = {raiz: {"id": raiz, "tipo": raiz.split(":")[0], "salto": 0}}
+        nos: dict[str, dict] = {raiz: {"id": raiz, "tipo": raiz.split(":")[0], "salto": 0, "label": _rotulo_raiz(con, raiz)}}
         arestas: list[dict] = []
         vistas: set[tuple] = set()
         fronteira = [raiz]
