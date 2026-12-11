@@ -53,7 +53,7 @@ def test_repasse_ponta_a_ponta(monkeypatch):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Alvo)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     monkeypatch.setattr(PC, "ALVO", f"http://127.0.0.1:{srv.server_address[1]}")
-    monkeypatch.setattr(PC, "_estado", {"url": None, "falhou": None, "pedidos": 0, "tirados": 0})
+    monkeypatch.setattr(PC, "_estado", {"url": None, "falhou": None, "pedidos": 0, "tirados": 0, "pid": None})
     import httpx
     u = PC.url()
     corpo = {"messages": [{"role": "user", "content": [{"type": "text", "text": "d", "cache_control": {"type": "ephemeral"}}]}]}
@@ -77,3 +77,29 @@ def test_motor_aponta_o_cli_para_o_proxy(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_BASE_URL")
     monkeypatch.setattr(PC, "url", lambda: None)
     assert "ANTHROPIC_BASE_URL" not in M.ambiente_da_tarefa("pericia_integral")
+
+
+def test_processo_filho_de_fork_sobe_o_proprio_proxy():
+    """11/12/2026: na VM-1 um filho de fork herdou a URL sem a thread que escuta (ECONNREFUSED no CLI)."""
+    import os
+    u = PC.url()
+    assert u and PC._escutando(u)
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        os.close(r)
+        filho = PC.url()
+        os.write(w, f"{filho}|{PC._escutando(filho) if filho else False}".encode())
+        os._exit(0)
+    os.close(w)
+    os.waitpid(pid, 0)
+    filho, ok = os.read(r, 200).decode().split("|")
+    assert filho != u and ok == "True"
+
+
+def test_porta_morta_nao_vai_para_o_cli(monkeypatch):
+    import os
+    monkeypatch.setattr(PC, "_estado", {"url": "http://127.0.0.1:9", "falhou": None, "pedidos": 0, "tirados": 0,
+                                        "pid": os.getpid()})
+    u = PC.url()
+    assert u != "http://127.0.0.1:9" and PC._escutando(u)

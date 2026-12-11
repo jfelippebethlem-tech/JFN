@@ -22,7 +22,7 @@ TAREFAS_PADRAO = "pericia_integral,leitura_integral"
 _PULA = {"host", "content-length", "connection", "accept-encoding", "transfer-encoding", "keep-alive"}
 
 _trava = threading.Lock()
-_estado: dict = {"url": None, "falhou": None, "pedidos": 0, "tirados": 0}
+_estado: dict = {"url": None, "falhou": None, "pedidos": 0, "tirados": 0, "pid": None}
 
 
 def tirar_cache_da_ultima(corpo: dict) -> int:
@@ -98,9 +98,25 @@ def ligado(tarefa: str) -> bool:
     return tarefa in tarefas
 
 
+def _escutando(u: str) -> bool:
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", int(u.rsplit(":", 1)[1])), timeout=1.0):
+            return True
+    except OSError:
+        return False
+
+
 def url() -> str | None:
     """URL do proxy deste processo (sobe na 1ª vez); None se não subiu — o chamador segue direto."""
     with _trava:
+        if _estado.get("pid") != os.getpid():
+            # 11/12/2026 (ECONNREFUSED na VM-1): processo FILHO de um fork herda a URL mas não a thread que escuta —
+            # cada processo sobe o seu
+            _estado.update(url=None, falhou=None, pid=os.getpid())
+        if _estado["url"] and not _escutando(_estado["url"]):
+            log.warning("proxy_cache: %s não responde — subindo de novo", _estado["url"])
+            _estado["url"] = None
         if _estado["url"] or _estado["falhou"]:
             return _estado["url"]
         try:
@@ -109,7 +125,8 @@ def url() -> str | None:
             srv = ThreadingHTTPServer(("127.0.0.1", 0), _handler(cliente))
             srv.daemon_threads = True
             threading.Thread(target=srv.serve_forever, name="proxy_cache", daemon=True).start()
-            _estado["url"] = f"http://127.0.0.1:{srv.server_address[1]}"
+            u = f"http://127.0.0.1:{srv.server_address[1]}"
+            _estado["url"] = u if _escutando(u) else None
         except (ImportError, OSError) as e:
             _estado["falhou"] = type(e).__name__
             log.warning("proxy_cache: não subiu (%s) — chamadas vão direto", _estado["falhou"])
