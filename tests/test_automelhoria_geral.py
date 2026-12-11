@@ -724,3 +724,13 @@ def test_cache_medido_em_toda_tarefa_com_cache_e_nao_nas_sem_cache():
     assert m == {"pericia_integral": (600000, 12000, 12), "leitura_integral": (12000, 108000, 12)}
     p = A.avaliar_cache_tarefas(m)
     assert [x["assinatura"] for x in p] == ["plataforma:cache_pericia_integral"]
+
+
+def test_teto_diario_que_para_o_motor_abaixo_da_linha_vira_achado():
+    uso = {"total": {"bloqueadas": 258}}
+    (a,) = A.avaliar_teto_diario(uso, {"semana_pct": 61.0, "linha_pct": 80.0}, False)
+    assert a["assinatura"] == "plataforma:teto_diario_parou_motor" and "258" in a["titulo"]
+    assert A.avaliar_teto_diario(uso, {"semana_pct": 61.0, "linha_pct": 80.0}, True) == []      # interruptor livre
+    assert A.avaliar_teto_diario(uso, {"semana_pct": 85.0, "linha_pct": 80.0}, False) == []     # acima da linha: teto certo
+    assert A.avaliar_teto_diario({"total": {"bloqueadas": 0}}, {"semana_pct": 1.0, "linha_pct": 80.0}, False) == []
+    assert A.avaliar_teto_diario(uso, None, False) == []                                         # sem medição

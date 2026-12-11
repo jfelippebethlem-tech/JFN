@@ -940,6 +940,37 @@ def avaliar_cache_tarefas(medidas: dict[str, tuple[int, int, int]]) -> list[dict
     return out
 
 
+def avaliar_teto_diario(uso: dict | None, ritmo: dict | None, livre: bool) -> list[dict]:
+    """11/12/2026 (dono: «24/7 sem gastar toda a cota semanal, e não apenas limitando um uso diário»): o teto DIÁRIO do
+    nó (`llm/orcamento`) parou os 3 nós às ~15h com a semana ABAIXO da linha — a cota sobrava e o sistema dormia.
+    Acusa quando há chamadas bloqueadas no dia, o interruptor `orcamento_diario_livre` está desligado e a semana
+    medida está abaixo da linha do ritmo. Sem medição ⇒ nada (INDISPONÍVEL não vira alarme nem «ok»)."""
+    if livre or not uso or not ritmo:
+        return []
+    bloq = int(((uso.get("total") or {}).get("bloqueadas")) or 0)
+    pct, linha = ritmo.get("semana_pct"), ritmo.get("linha_pct")
+    if bloq == 0 or pct is None or linha is None or float(pct) >= float(linha):
+        return []
+    return [_p("plataforma", "teto_diario_parou_motor",
+               f"teto diário barrou {bloq} chamadas com a semana em {pct:.0f}% (linha {linha:.0f}%)",
+               "o ritmo semanal (linha até a faixa do dono + freio de velocidade) já segura a conta; o teto diário "
+               "só desliga o sistema no resto do dia",
+               acao_humana="interruptor orcamento_diario_livre = 1 (fluxo.interruptores)")]
+
+
+def _teto_diario() -> list[dict]:
+    from compliance_agent.fluxo import interruptores
+    try:
+        uso = json.loads((DATA / "claude_motor_uso.json").read_text())
+        ritmo = json.loads((DATA / "claude_assinatura_uso.json").read_text())
+    except (OSError, ValueError):
+        return []
+    v, origem = interruptores.ler("orcamento_diario_livre", "vm1")     # o PG manda, não o env deste processo
+    if "ilegível" in origem:
+        return []
+    return avaliar_teto_diario(uso, ritmo, str(v).strip() == "1")
+
+
 def _cobertura_acervo() -> tuple[int, int, int, int]:
     from compliance_agent.pericia_integral import TETO_DOC, TETO_TEXTO
     total = alc = procs = cortados = 0
@@ -1030,6 +1061,7 @@ def sensor_plataforma() -> list[dict]:
     out += avaliar_vazao_fila("conferencia_opus", *_vazao_opus())
     out += avaliar_recaptura(*fracao_recaptura_igual(_rodadas_7d()))
     out += avaliar_cache_tarefas(_cache_tarefas())
+    out += _teto_diario()
     return out
 
 
