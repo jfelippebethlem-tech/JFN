@@ -22,11 +22,11 @@ PY=.venv/bin/python
 LOG=data/vm2_analise.log
 say(){ echo "[$(date '+%F %T')] [vm2_analise] $*" | tee -a "$LOG"; }
 
-[ -f data/.pause_vm2_analise ] && { say "pausada"; exit 0; }
+[ -f data/.pause_vm2_analise ] && { say "pausada"; exit 75; }
 L=$(awk '{print int($1)}' /proc/loadavg)
-if [ "$L" -ge 3 ]; then say "load $L — cedendo a vez para a captura"; exit 0; fi
+if [ "$L" -ge 3 ]; then say "load $L — cedendo a vez para a captura"; exit 75; fi
 LIVRE=$(free -g | awk '/^Mem:/{print $7}')
-if [ "${LIVRE:-0}" -lt 2 ]; then say "so ${LIVRE}GB livres — adiado"; exit 0; fi
+if [ "${LIVRE:-0}" -lt 2 ]; then say "so ${LIVRE}GB livres — adiado"; exit 75; fi
 
 PRIO="nice -n 15 ionice -c3"
 say "inicio (load $L, ${LIVRE}GB livres)"

@@ -27,12 +27,12 @@ PY=.venv/bin/python
 LOG=data/fiscalizacao_247.log
 say(){ echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 
-[ -f data/.pause_sweeps ] && { say "pausado (.pause_sweeps)"; exit 0; }
-[ -f data/.pause_fiscalizacao ] && { say "pausado (.pause_fiscalizacao)"; exit 0; }
+[ -f data/.pause_sweeps ] && { say "pausado (.pause_sweeps)"; exit 75; }
+[ -f data/.pause_fiscalizacao ] && { say "pausado (.pause_fiscalizacao)"; exit 75; }
 # Não abrir uma segunda varredura por cima da anterior (o cron repete; a fila não se perde).
-if pgrep -f 'varredura_orgaos_swee[p]' >/dev/null; then say "já rodando — pula"; exit 0; fi
+if pgrep -f 'varredura_orgaos_swee[p]' >/dev/null; then say "já rodando — pula"; exit 75; fi
 # Backstop de VM: com a máquina carregada, adia. O cron volta no próximo slot.
-L=$(awk '{print int($1)}' /proc/loadavg); [ "$L" -ge 4 ] && { say "load $L alto — adia"; exit 0; }
+L=$(awk '{print int($1)}' /proc/loadavg); [ "$L" -ge 4 ] && { say "load $L alto — adia"; exit 75; }
 
 PRIO="nice -n 12 ionice -c2 -n7"
 ANO=$(date +%Y)

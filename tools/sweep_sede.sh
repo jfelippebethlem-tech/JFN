@@ -12,10 +12,10 @@ source "$(dirname "$0")/lib/oom_guard.sh" 2>/dev/null || true
 # estabelecimentos da Receita indexados por prédio, ~7 ms por CNPJ, offline, R$ 0,00.
 set -u
 cd /home/ubuntu/JFN || exit 1
-[ -f data/.pause_sede_sweep ] && { echo "$(date -Is) pausado (.pause_sede_sweep)"; exit 0; }
+[ -f data/.pause_sede_sweep ] && { echo "$(date -Is) pausado (.pause_sede_sweep)"; exit 75; }
 # load-guard: VM de 2 vCPU — não empilhar
 L=$(awk '{print int($1)}' /proc/loadavg)
-[ "${L:-0}" -ge 4 ] && { echo "$(date -Is) load alto ($L) — pula"; exit 0; }
+[ "${L:-0}" -ge 4 ] && { echo "$(date -Is) load alto ($L) — pula"; exit 75; }
 exec flock -n data/.sweep_sede.lock \
   nice -n10 ionice -c2 -n6 timeout 1800 \
   .venv/bin/python -m tools.sweep_sede_real --max-segundos 1500

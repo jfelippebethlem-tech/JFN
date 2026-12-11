@@ -16,7 +16,7 @@ LOG=data/sweep_atas.log
 # VM de 2 vCPU: sweep cede CPU/IO p/ qualquer outro trabalho (painel, crons)
 RUN="nice -n 10 ionice -c 3"
 exec 9>/tmp/sweep_atas_julgamento.lock
-flock -n 9 || { echo "$(date -Is) já rodando — pulo" >> "$LOG"; exit 0; }
+flock -n 9 || { echo "$(date -Is) já rodando — pulo" >> "$LOG"; exit 75; }
 {
   echo "═══ $(date -Is) sweep atas (limite $LIMITE) ═══"
   # 1) baixa atas novas do PNCP (só certames competitivos sem ata; OCR cap 8 pág)

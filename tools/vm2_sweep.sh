@@ -18,9 +18,9 @@ PY=.venv/bin/python
 LOG=data/vm2_sweeps.log
 say(){ echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 
-[ -f data/.pause_vm2 ] && { say "pausado (.pause_vm2)"; exit 0; }
+[ -f data/.pause_vm2 ] && { say "pausado (.pause_vm2)"; exit 75; }
 L=$(awk '{print int($1)}' /proc/loadavg)
-[ "$L" -ge 3 ] && { say "load $L — cedendo a vez (Massare/timers do dono)"; exit 0; }
+[ "$L" -ge 3 ] && { say "load $L — cedendo a vez (Massare/timers do dono)"; exit 75; }
 
 PRIO="nice -n 15 ionice -c3"
 say "início"

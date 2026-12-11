@@ -9,6 +9,6 @@ set -u
 cd /home/ubuntu/JFN || exit 1
 # load-guard: VM de 2 vCPU sem swap — não empilhar
 L=$(awk '{print int($1)}' /proc/loadavg)
-[ "${L:-0}" -ge 4 ] && { echo "$(date -Is) load alto ($L) — pula"; exit 0; }
+[ "${L:-0}" -ge 4 ] && { echo "$(date -Is) load alto ($L) — pula"; exit 75; }
 nice -n10 ionice -c2 -n6 .venv/bin/python -c \
   "from compliance_agent.reporting.inteligencia import atualizar_favorecido_resumo as a; print('$(date -Is)', a())"

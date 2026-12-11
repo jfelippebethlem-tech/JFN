@@ -71,7 +71,7 @@ json.dump(d, open(arq, "w"), ensure_ascii=False, indent=1)
 PYEOF
 }
 
-[ -f data/.pause_siafe_drenar ] && { say "pausado (.pause_siafe_drenar)"; exit 0; }
+[ -f data/.pause_siafe_drenar ] && { say "pausado (.pause_siafe_drenar)"; exit 75; }
 
 # INSTÂNCIA ÚNICA. A sessão do SIAFE é uma por IP: dois drenadores derrubam a sessão um do outro e
 # o log fica ilegível (medido em 2026-08-09, quando lancei o segundo sem ver que o primeiro ainda
@@ -82,7 +82,7 @@ if [ -f "$PIDF" ]; then
   ANT=$(tr -dc '0-9' < "$PIDF")
   if [ -n "$ANT" ] && kill -0 "$ANT" 2>/dev/null && \
      tr '\0' ' ' < "/proc/$ANT/cmdline" 2>/dev/null | grep -q 'siafe_drenar'; then
-    say "já rodando (pid $ANT) — saio sem tocar no SIAFE"; exit 0
+    say "já rodando (pid $ANT) — saio sem tocar no SIAFE"; exit 75
   fi
 fi
 echo $$ > "$PIDF"

@@ -35,7 +35,7 @@ EOF
   # não competir com a VM ocupada (sweeps SEI/SIAFE etc.)
   esperas=0
   while [ "$(awk '{print ($1>1.8)}' /proc/loadavg)" = "1" ]; do
-    esperas=$((esperas + 1)); [ "$esperas" -gt 15 ] && { echo "[sweep] load alto há 30 min — encerro, próximo disparo retoma"; exit 0; }
+    esperas=$((esperas + 1)); [ "$esperas" -gt 15 ] && { echo "[sweep] load alto há 30 min — encerro, próximo disparo retoma"; exit 75; }
     echo "[sweep] load alto, aguardo 120s"; sleep 120
   done
   echo "[sweep] === $ym ==="

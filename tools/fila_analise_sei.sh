@@ -22,20 +22,20 @@ ETAPA=${1:-}
 LOG=data/fila_analise_sei.log
 say(){ echo "[$(date '+%F %T')] $ETAPA: $*" >> "$LOG"; }
 
-[ -f data/.pause_fila_analise ] && { say "pausado (.pause_fila_analise)"; exit 0; }
-[ -f "data/.pause_fila_analise_$ETAPA" ] && { say "pausado (.pause_fila_analise_$ETAPA)"; exit 0; }
+[ -f data/.pause_fila_analise ] && { say "pausado (.pause_fila_analise)"; exit 75; }
+[ -f "data/.pause_fila_analise_$ETAPA" ] && { say "pausado (.pause_fila_analise_$ETAPA)"; exit 75; }
 
 case "$ETAPA" in
   ficha)
-    exec 9>data/.fila_analise_ficha.lock; flock -n 9 || { say "anterior ainda rodando — pula"; exit 0; }
+    exec 9>data/.fila_analise_ficha.lock; flock -n 9 || { say "anterior ainda rodando — pula"; exit 75; }
     nice -n 10 timeout 1500 $PY -m tools.sei_ficha_acervo --ciclo --lote "${FICHA_LOTE:-400}" \
       >> data/sei_ficha_acervo.log 2>&1; say "rc=$?" ;;
   lex)
-    exec 9>data/.fila_analise_lex.lock; flock -n 9 || { say "anterior ainda rodando — pula"; exit 0; }
+    exec 9>data/.fila_analise_lex.lock; flock -n 9 || { say "anterior ainda rodando — pula"; exit 75; }
     JFN_CLAUDE_API=0 nice -n 10 timeout 1700 $PY -m tools.lex_execucao --top "${LEX_TOP:-10}" \
       >> data/lex_execucao.log 2>&1; say "rc=$?" ;;
   sigilo)
-    exec 9>data/.fila_analise_sigilo.lock; flock -n 9 || { say "anterior ainda rodando — pula"; exit 0; }
+    exec 9>data/.fila_analise_sigilo.lock; flock -n 9 || { say "anterior ainda rodando — pula"; exit 75; }
     nice -n 19 ionice -c3 timeout 3000 $PY tools/sei_inventario_captura.py --gravar \
       >> data/sei_inventario_captura.log 2>&1; say "rc=$?" ;;
   *) echo "uso: $0 ficha|lex|sigilo" >&2; exit 2 ;;

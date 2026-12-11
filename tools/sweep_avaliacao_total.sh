@@ -21,15 +21,15 @@ PY=.venv/bin/python
 LOG=data/sweep_avaliacao.log
 say(){ echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 
-[ -f data/.pause_sweeps ] && { say "pausado (.pause_sweeps)"; exit 0; }
-[ -f data/.pause_avaliacao ] && { say "pausado (.pause_avaliacao)"; exit 0; }
+[ -f data/.pause_sweeps ] && { say "pausado (.pause_sweeps)"; exit 75; }
+[ -f data/.pause_avaliacao ] && { say "pausado (.pause_avaliacao)"; exit 75; }
 
 LOCK=data/.lock_avaliacao
 mkdir "$LOCK" 2>/dev/null || { say "outra avaliação em curso — pulei"; exit 0; }
 trap 'rmdir "$LOCK" 2>/dev/null' EXIT
 
 # não concorrer com o 360 pelo mesmo banco (1 escritor por vez — lição de 2026-08-01)
-[ -d data/.lock_360 ] && { say "sweep_360 em curso — adiado p/ o próximo slot"; exit 0; }
+[ -d data/.lock_360 ] && { say "sweep_360 em curso — adiado p/ o próximo slot"; exit 75; }
 
 PRIO="nice -n 19 ionice -c3"
 

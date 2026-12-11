@@ -17,10 +17,10 @@ LOG="$W/data/vm2_amostra.log"
 MAX=${1:-4}
 say(){ echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 
-[ -f "$W/data/.pause_vm2_amostra" ] && { say "pausado (.pause_vm2_amostra) — pulei"; exit 0; }
+[ -f "$W/data/.pause_vm2_amostra" ] && { say "pausado (.pause_vm2_amostra) — pulei"; exit 75; }
 exec 9>"$W/data/.vm2_sei.lock"
 # espera até 20 min (a varredura geral segura a trava até 50 min e solta entre disparos); sem a trava, pula
-flock -w 1200 9 || { say "navegador SEI do worker ocupado há 20 min — pula"; exit 0; }
+flock -w 1200 9 || { say "navegador SEI do worker ocupado há 20 min — pula"; exit 75; }
 
 FILA="$W/data/fila_amostra_vm2.json"
 if ! ssh -o BatchMode=yes -o ConnectTimeout=20 vm1-ts \

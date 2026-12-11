@@ -10,8 +10,8 @@ PY=.venv/bin/python
 LOG=data/sweep_dados.log
 say(){ echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 
-[ -f data/.pause_sweeps ] && { say "pausado (.pause_sweeps) — pulei"; exit 0; }
-L=$(awk '{print int($1)}' /proc/loadavg); [ "$L" -ge 4 ] && { say "load $L alto — adia"; exit 0; }
+[ -f data/.pause_sweeps ] && { say "pausado (.pause_sweeps) — pulei"; exit 75; }
+L=$(awk '{print int($1)}' /proc/loadavg); [ "$L" -ge 4 ] && { say "load $L alto — adia"; exit 75; }
 PRIO="nice -n 10 ionice -c2 -n6"   # qualidade: best-effort, progride sem starvar
 say "início (best-effort baixa prio)"
 if [ -f data/.pause_endereco_sweep ]; then say "endereço pausado — pulei"; else $PRIO timeout 900 $PY -m tools.backfill_verificacao_endereco --limite 100 --pausa 0.4 >> data/endereco_serial.log 2>&1; say "endereço rc=$?"; fi

@@ -13,8 +13,8 @@ PY=.venv/bin/python
 LOG=data/sweep_360.log
 say(){ echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 
-[ -f data/.pause_sweeps ] && { say "pausado (.pause_sweeps)"; exit 0; }
-[ -f data/.pause_360 ] && { say "pausado (.pause_360)"; exit 0; }
+[ -f data/.pause_sweeps ] && { say "pausado (.pause_sweeps)"; exit 75; }
+[ -f data/.pause_360 ] && { say "pausado (.pause_360)"; exit 75; }
 
 # lock: 1 escritor por vez no compliance.db (dois escritores já mataram um lote — 2026-08-01)
 LOCK=data/.lock_360

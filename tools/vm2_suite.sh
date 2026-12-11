@@ -21,9 +21,9 @@ PY=.venv/bin/python
 LOG=data/vm2_suite.log
 say(){ echo "[$(date '+%F %T')] [vm2_suite] $*" | tee -a "$LOG"; }
 
-[ -f data/.pause_vm2_suite ] && { say "pausada (.pause_vm2_suite)"; exit 0; }
+[ -f data/.pause_vm2_suite ] && { say "pausada (.pause_vm2_suite)"; exit 75; }
 L=$(awk '{print int($1)}' /proc/loadavg)
-if [ "$L" -ge 3 ]; then say "load $L — cedendo a vez para a captura"; exit 0; fi
+if [ "$L" -ge 3 ]; then say "load $L — cedendo a vez para a captura"; exit 75; fi
 
 PRIO="nice -n 15 ionice -c3"
 TMP=$(mktemp -d)
