@@ -7,7 +7,8 @@ Só as classes que lá se mostraram MECÂNICAS viram regra; o resto continua «s
   R1 superado        rotina da AGENDA ou do religar (chave `…:agenda:…`/`…:religar:…`) com execução POSTERIOR do mesmo tipo em `feito`
                      ⇒ cancelado (o horário seguinte já fez o trabalho; a linha antiga só sujava a saúde)
   R2 trava_ocupada   «trava … ocupada (a rotina já roda fora deste job)» ⇒ cancelado (correto: rodou fora)
-  R3 transitorio     tempo estourado, SIGTERM/SIGKILL, rede caída, WSL sem instância, 5xx do provedor ⇒ volta à fila,
+  R3 transitorio     tempo estourado, SIGTERM/SIGKILL, rede caída, WSL sem instância, 5xx do provedor, GPU em falha
+                     (CUDA), lease vencido (nó caiu), e o que o próprio código marca «tento de novo» ⇒ volta à fila,
                      no MÁXIMO `MAX_REABERTURAS` vezes por chave (contador em payload.triagem) e só depois de `ESPERA_S`
                      na quarentena — nunca laço
 
@@ -33,7 +34,9 @@ _RX_TRANSITORIO = re.compile(
     r"rc=(?:124|-15|-9)\b|tempo estourado|timed out after|Connection timed out|not responding|Connection reset"
     r"|E_ILLEGAL_STATE_CHANGE|Internal Server Error|\b50[234]\b|chrome-error://"
     r"|ERR_CONNECTION_(?:CLOSED|RESET|REFUSED)|ERR_TIMED_OUT|UNEXPECTED_EOF_WHILE_READING|Broken pipe"  # 9/12: rajada SEI
-    r"|\[Errno 19\] No such device")  # 9/12: HD2 (/mnt/f) obsoleto após reinício do it-campo — 643 OCR presos
+    r"|\[Errno 19\] No such device"  # 9/12: HD2 (/mnt/f) obsoleto após reinício do it-campo — 643 OCR presos
+    # 11/12: queda da GPU do it-campo (TDR 09/12) — o próprio código já declara o transitório na mensagem
+    r"|tento de novo|HD desligado\?|CUDA error\(\d+\)|cudaError|lease vencido")
 _RX_NUNCA = re.compile(r"\[fora_de_alcance\]|não é a versão|sha256 diferente|não está no config/fluxo\.yaml"
                        r"|fonte de conferidos inexistente")
 

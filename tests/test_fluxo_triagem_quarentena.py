@@ -66,3 +66,17 @@ def test_r3_hd_desmontado_apos_reinicio():
     e = "OSError: [Errno 19] No such device: '/mnt/f/JFN-Frio/sei_pdfs/integra_020001_000625_2026/017.pdf'"
     assert classificar("confirmar_ocr", "confirmar_ocr:x", e, 0, False) == "R3_transitorio"
     assert classificar("confirmar_ocr", "confirmar_ocr:x", e, 2, False) is None   # teto de reaberturas vale
+
+
+def test_r3_queda_da_gpu_e_transitorio_declarado_pelo_codigo():
+    """11/12/2026: TDR da GPU do it-campo (09/12) — OCR com CUDA 700, leases vencidos e `confirmar_ocr` que o próprio
+    localizar_pdf marcou «tento de novo» ficaram «só por gente» (o triador não lia a marca)."""
+    for e in ['PP-OCRv6: HTTP 500: {"erro": "OSError: (External) CUDA error(700), an illegal memory access"',
+              "lease vencido com itcampo",
+              "RuntimeError: integra_x/050.pdf: cópia com o sha certo indexada em itcampo:/mnt/f/…, fora de alcance agora "
+              "(HD desligado?) — tento de novo",
+              "integra_x/1.pdf: PDF não está em nenhuma raiz nem na porta única (HD desligado?)"]:
+        assert classificar("ocr", "ocr:x", e, 0, False) == "R3_transitorio", e
+        assert classificar("ocr", "ocr:x", e, MAX_REABERTURAS, False) is None, e      # teto: nunca laço
+    # negativo: sha diferente sem cópia certa continua permanente, mesmo citando o HD
+    assert classificar("confirmar_ocr", "c:x", "sha256 diferente do declarado (HD desligado?)", 0, False) is None
