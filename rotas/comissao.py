@@ -16,8 +16,13 @@ def api_comissao_orgaos(limite: int = 40, orgao: str = ""):
     — perícia 🔴/🟡 com cada indício e a evidência, situação da duplicidade por competência e achados confirmados
     dos detectores. Indício não é acusação; valor = OB Contabilizado do SIAFE."""
     from compliance_agent.comissao_orcamento import montar
+    from rotas.investigacao import _cache_calc
+    lim, org = max(5, min(int(limite or 40), 1000)), (orgao or "").strip()[:2]
     try:
-        return JSONResponse(montar(max(5, min(int(limite or 40), 1000)), orgao=(orgao or "").strip()[:2]))
+        # 11/12/2026 (auditoria do painel): 38–90 s com o cache frio (o _CACHE de montar é só da memória do processo
+        # e some a cada restart) contra o teto de 30 s do painel. _cache_calc: um cálculo por chave, guardado em
+        # disco e servido enquanto recalcula; TTL igual ao de montar (600 s).
+        return JSONResponse(_cache_calc(f"comissao_orgaos:v1:{lim}:{org}", 600, lambda: montar(lim, orgao=org)))
     except (sqlite3.Error, OSError, ValueError, KeyError) as exc:   # a tela mostra o erro em vez de travar
         return JSONResponse({"ok": False, "erro": f"{type(exc).__name__}: {exc}"}, status_code=500)
 
