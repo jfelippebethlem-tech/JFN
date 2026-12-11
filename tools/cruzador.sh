@@ -11,17 +11,18 @@ PY=.venv/bin/python
 LOG=data/cruzador.log
 say(){ echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 
-[ -f data/.pause_sweeps ] && { say "pausado (.pause_sweeps) — pulei este ciclo"; exit 0; }
-# VM = 2 vCPU / 7,8GB / SEM swap → roda à NOITE sozinho; backstop se algo pesado ainda estiver vivo
-L=$(awk '{print int($1)}' /proc/loadavg); [ "$L" -ge 4 ] && { say "load $L alto — adia cruzador"; exit 0; }
+# 11/12/2026: pular é ADIAR (rc 75 = EX_TEMPFAIL, contrato do estágio legado): a esteira devolve à fila sem gastar
+# tentativa. Com rc 0 o job virava «feito» sem ter cruzado nada — 4 noites seguidas (8–11/12) por carga ≥ 4.
+[ -f data/.pause_sweeps ] && { say "pausado (.pause_sweeps) — adiado"; exit 75; }
+# VM = 2 vCPU → backstop se algo pesado ainda estiver vivo
+L=$(awk '{print int($1)}' /proc/loadavg); [ "$L" -ge 4 ] && { say "load $L alto — adia cruzador"; exit 75; }
 PRIO="nice -n 10 ionice -c2 -n6"
 say "início — cruzando dados"
 # 1) OB ↔ SEI (processo ↔ pagamentos)
 $PRIO timeout 1200 $PY -m compliance_agent.correlacao_sei >> "$LOG" 2>&1; say "correlacao_sei rc=$?"
 # 1b) íntegras PNCP × extratos do D.O. Rio → contrato_doe_evento/contrato_doe_sinal (emergência no incumbente, direta, valor divergente)
 $PRIO timeout 900 $PY -m tools.pcrj_integra_x_doe >> "$LOG" 2>&1; say "pcrj_integra_x_doe rc=$?"
-# 1b') cópia analítica do compliance.db para o DuckDB (o sqlite_scanner solta os locks do processo que lê o vivo)
-$PRIO ionice -c3 timeout 1500 $PY -m tools.snapshot_analitico >> "$LOG" 2>&1; say "snapshot_analitico rc=$?"
+# (a cópia analítica do DuckDB saiu daqui em 11/12/2026: rotina própria `snapshot_analitico` na esteira, 22:30)
 # 1c) DOERJ: Termos de Ajuste de Contas recorrentes (quem recebe sem contrato, quantas vezes, quanto) → doerj_tac
 $PRIO timeout 600 $PY -m tools.doerj_tac_recorrente --top 5 >> "$LOG" 2>&1; say "doerj_tac_recorrente rc=$?"
 # 1d) TAC × favorecimento (agente público no QSA, sócio comum, capital ínfimo, fachada, emergência recorrente, doação) → doerj_tac_sinal

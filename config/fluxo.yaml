@@ -463,9 +463,21 @@ rotinas:
     origem: [vm1-cron-cruzador-sh]
     recursos: [llm]
     nos: [vm1]
-    timeout_s: 900
+    timeout_s: 6300
+    nota: '11/12/2026: teto 900 → 6300 s (soma dos timeouts dos passos; em 7/12 o job era morto aos 15 min antes do fim). Carga alta → rc 75 (adiado, volta à fila sem gastar tentativa) em vez de rc 0 calado'
     efeito: {descricao: 'Cruzador noturno: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio (O3–O8);
         até lá: rc 0 + log sem traceback'}
+  snapshot_analitico:
+    estagio: E10
+    descricao: Cópia analítica do compliance.db para o DuckDB (backup do SQLite em lotes, sem travar escritores)
+    comando: [nice, -n, '10', ionice, -c3, '{py}', -m, tools.snapshot_analitico]
+    agenda:
+    - {cron: '30 22 * * *'}
+    recursos: [disco]
+    nos: [vm1]
+    timeout_s: 2400
+    nota: '11/12/2026: saiu do cruzador — lá ficava atrás do gate de carga e do teto de 900 s, e a cópia ficou 85 h velha (painel e cartel lendo dado defasado). Passo leve (ionice idle) e próprio: roda todo dia sozinho; a vaga de disco serializa com o backup'
+    efeito: {descricao: data/compliance_analitico.db regravado depois do início, arquivo: data/compliance_analitico.db}
   sweep_sede:
     estagio: E10
     descricao: Sweep de sede (endereço × fornecedor)

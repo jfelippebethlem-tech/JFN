@@ -10,7 +10,7 @@ o DuckDB nunca tocar o INODE vivo: lê uma cópia (`data/compliance_analitico.db
 backup do SQLite (consistente, sem travar escritores). Análises (cartel, rodízio, calibração) toleram
 um dia de atraso; a integridade do banco vivo, não.
 
-Uso: PYTHONPATH=. .venv/bin/python -m tools.snapshot_analitico   (cruzador 23:00 · nice/ionice)
+Uso: PYTHONPATH=. .venv/bin/python -m tools.snapshot_analitico   (rotina própria da esteira, 22:30 · nice/ionice)
 """
 from __future__ import annotations
 
