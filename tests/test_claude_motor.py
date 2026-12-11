@@ -223,5 +223,7 @@ def test_p3_sem_cache_so_nas_tarefas_de_prompt_unico(monkeypatch):
     monkeypatch.delenv("DISABLE_PROMPT_CACHING", raising=False)
     assert M.ambiente_da_tarefa("conferencia_opus")["DISABLE_PROMPT_CACHING"] == "1"
     assert "DISABLE_PROMPT_CACHING" not in M.ambiente_da_tarefa("pericia_execucao")
+    # a perícia fatia a fatia repete o mesmo sistema em cada chamada: tem de ir COM cache (11/12/2026)
+    assert "DISABLE_PROMPT_CACHING" not in M.ambiente_da_tarefa("pericia_integral")
     monkeypatch.setenv("JFN_CLAUDE_SEM_CACHE", "")
     assert "DISABLE_PROMPT_CACHING" not in M.ambiente_da_tarefa("conferencia_opus")

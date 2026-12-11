@@ -989,6 +989,19 @@ def _freebuff_julga(tarefa: str, modelo: str) -> bool:
     return freebuff_p.juiz_ligado(tarefa) and bool(freebuff_p.opus_fora(tarefa, modelo))
 
 
+def prefixo_do_processo(sis: str, instr: str) -> tuple[str, str]:
+    """Cache da assinatura (dono 11/12/2026: «essa repetição de 40% não é admissível»). O contexto do processo (pagamento,
+    cobertura, eixos, ficha, premissas, sinais, cérebro) é IGUAL em todas as fatias do processo e ia na parte variável,
+    depois da linha «fatia i de n» — cada fatia pagava de novo. Vai para o fim do SISTEMA (prefixo igual ⇒ a 2ª fatia em
+    diante o lê do cache a 0,1 ×); na mensagem fica só a linha da fatia, e os documentos seguem no bloco de dados."""
+    cab, _, resto = instr.partition("\n")
+    if not resto.strip() or not cab.startswith("PROCESSO "):
+        return sis, instr
+    proc = cab.split(" — fatia ")[0]
+    return (f"{sis}\n\n=== CONTEXTO DO {proc} (o mesmo em todas as fatias; não é documento dos autos) ===\n{resto}",
+            cab)
+
+
 def juiz_assinatura(con_fluxo=None, modelo: str = MODELO) -> Juiz:
     """Opus pela ASSINATURA via gateway (camada 2 só), com os documentos em `documentos` (o gateway faz o datamarking
     e a detecção de injeção). Ritmo contido ⇒ None."""
@@ -997,8 +1010,9 @@ def juiz_assinatura(con_fluxo=None, modelo: str = MODELO) -> Juiz:
     def julgar(sis: str, instr: str, documentos: list) -> Julgamento | None:
         if motivo_assinatura(con_fluxo) and not _freebuff_julga(TAREFA, modelo):
             return None
+        sis_c, instr_c = prefixo_do_processo(sis, instr)
         try:
-            r = G.chamar(TAREFA, [{"role": "system", "content": sis}, {"role": "user", "content": instr}],
+            r = G.chamar(TAREFA, [{"role": "system", "content": sis_c}, {"role": "user", "content": instr_c}],
                          prompt_version=PROMPT_VERSION, modelo_pref=modelo, classe_dado="interno",
                          documentos=documentos, max_tokens=MAX_TOKENS_SAIDA, timeout=900, so_camadas=[2])
         except (G.SemProvedor, G.OrcamentoEsgotado, G.CamadaForaDaPolitica) as e:

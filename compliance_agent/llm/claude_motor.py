@@ -227,7 +227,11 @@ def ambiente_limpo() -> dict:
 # gravou 21,08 mi e leu 1,84 mi) vão SEM cache — a gravação custa 1,25 × a entrada; sem cache, 1 ×. Medido 28/11 no
 # CLI: com DISABLE_PROMPT_CACHING=1 os tokens saem de cache_creation para input_tokens. Tarefas de sistema repetido
 # (execução, autoaprimoramento, leitura integral) ficam com cache. JFN_CLAUDE_SEM_CACHE troca a lista ("" = nenhuma).
-SEM_CACHE_PADRAO = "conferencia_opus,pericia_integral,juiz_qualidade"
+# 11/12/2026: `pericia_integral` SAIU da lista. Desde o E11 nativo a perícia julga FATIA a FATIA (21 chamadas por processo
+# na mediana do dia, 94 no maior) com o MESMO sistema de 11,6 mil caracteres (7 eixos, pontos, escala, schema) — ~40%
+# de cada chamada repetido e cobrado cheio. Com cache, a 2ª chamada em diante lê esse prefixo a 0,1 × (dono 11/12:
+# «essa repetição de 40% não é admissível»). Medir pelo `cr=` do log do motor.
+SEM_CACHE_PADRAO = "conferencia_opus,juiz_qualidade"
 
 
 def ambiente_da_tarefa(tarefa: str) -> dict:

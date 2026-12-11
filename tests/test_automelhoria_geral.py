@@ -713,3 +713,14 @@ def test_itcampo_medido_pela_esteira_quando_o_estado_legado_morreu():
     assert not parado[0]["remediar"]                                                     # dono/diagnóstico, não remédio
     cego = avaliar_itcampo_esteira(None)                                                 # PG ilegível ≠ ok
     assert [p["assinatura"] for p in cego] == ["maquinas:itcampo:sem_medida"]
+
+
+def test_cache_medido_em_toda_tarefa_com_cache_e_nao_nas_sem_cache():
+    """11/12/2026: a perícia fatia a fatia pagava o sistema cheio a cada fatia — o sensor mede cada tarefa COM cache."""
+    lin = ["[2026-12-11 10:00:00] tarefa=pericia_integral ok modelo=claude-opus-5-5 70s tok in=2 cw=50000 cr=1000 out=9"] * 12
+    lin += ["[2026-12-11 10:00:00] tarefa=conferencia_opus ok modelo=claude-opus-5-5 70s tok in=9 cw=0 cr=0 out=9"] * 12
+    lin += ["[2026-12-11 10:00:00] tarefa=leitura_integral ok modelo=claude-haiku-5-5 60s tok in=2 cw=1000 cr=9000 out=9"] * 12
+    m = A.cache_por_tarefa(lin, "2026-12-10 00:00:00")
+    assert m == {"pericia_integral": (600000, 12000, 12), "leitura_integral": (12000, 108000, 12)}
+    p = A.avaliar_cache_tarefas(m)
+    assert [x["assinatura"] for x in p] == ["plataforma:cache_pericia_integral"]

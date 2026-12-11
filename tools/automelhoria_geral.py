@@ -918,16 +918,26 @@ def avaliar_recaptura(frac: float, n: int) -> list[dict]:
                acao_humana="Fases 0e/2 do plano: guarda de convergência (árvore+motivo) e captura por delta")]
 
 
-def avaliar_cache_opus(cache_escrito: int, cache_lido: int, chamadas: int) -> list[dict]:
+def avaliar_cache_opus(cache_escrito: int, cache_lido: int, chamadas: int, tarefa: str = "conferencia_opus") -> list[dict]:
     if chamadas < 10 or cache_escrito + cache_lido == 0:
         return []
     frac = cache_lido / (cache_lido + cache_escrito)
     if frac >= PLAT_CACHE_MIN:
         return []
-    return [_p("plataforma", "cache_opus", f"Opus reaproveita só {100 * frac:.0f}% do prompt em cache",
+    sufixo = "opus" if tarefa == "conferencia_opus" else tarefa
+    return [_p("plataforma", f"cache_{sufixo}", f"{tarefa}: só {100 * frac:.0f}% do prompt sai do cache",
                f"{chamadas} chamadas em 7 dias: {cache_escrito} tokens escritos no cache, {cache_lido} lidos — "
-               "a parte variável vem antes da fixa",
-               acao_humana="Fase 4 do plano: instruções e schema fixos ANTES da entrada em todos os prompts")]
+               "a parte variável vem antes da fixa (ou o prefixo muda a cada chamada)",
+               acao_humana="instruções, schema e contexto fixos ANTES da entrada (ver periciar.prefixo_do_processo)")]
+
+
+def avaliar_cache_tarefas(medidas: dict[str, tuple[int, int, int]]) -> list[dict]:
+    """11/12/2026 (dono: «repetição de 40% não é admissível» + «tudo tem que se automelhorar»): toda tarefa da
+    assinatura COM cache ligado é medida, não só a conferência — a perícia fatia a fatia pagava o mesmo sistema cheio."""
+    out = []
+    for t, (cw, cr, n) in sorted(medidas.items()):
+        out += avaliar_cache_opus(cw, cr, n, tarefa=t)
+    return out
 
 
 def _cobertura_acervo() -> tuple[int, int, int, int]:
@@ -980,16 +990,35 @@ def _rodadas_7d(agora: float | None = None) -> list[dict]:
     return out
 
 
-def _cache_opus(agora: float | None = None) -> tuple[int, int, int]:
-    desde = datetime.fromtimestamp((agora or time.time()) - 7 * 86400).strftime("%Y-%m-%d %H:%M:%S")
-    cw = cr = n = 0
-    for ln in (DATA / "claude_motor.log").read_text(errors="replace").splitlines():
-        if "tarefa=conferencia_opus ok" not in ln or ln[1:20] < desde:
+def cache_por_tarefa(linhas, desde: str) -> dict[str, tuple[int, int, int]]:
+    """(escrito, lido, chamadas) por tarefa nas linhas `tarefa=X ok … cw= cr=` do log do motor (só tarefas COM cache)."""
+    from compliance_agent.llm import claude_motor
+    sem = {t.strip() for t in os.environ.get("JFN_CLAUDE_SEM_CACHE", claude_motor.SEM_CACHE_PADRAO).split(",")}
+    out: dict[str, list[int]] = {}
+    for ln in linhas:
+        m = re.search(r"tarefa=(\S+) ok .*cw=(\d+) cr=(\d+)", ln)
+        if not m or ln[1:20] < desde or m[1] in sem:
             continue
-        m = re.search(r"cw=(\d+) cr=(\d+)", ln)
-        if m:
-            cw, cr, n = cw + int(m[1]), cr + int(m[2]), n + 1
-    return cw, cr, n
+        v = out.setdefault(m[1], [0, 0, 0])
+        v[0], v[1], v[2] = v[0] + int(m[2]), v[1] + int(m[3]), v[2] + 1
+    return {k: tuple(v) for k, v in out.items()}
+
+
+def _cache_tarefas(agora: float | None = None) -> dict[str, tuple[int, int, int]]:
+    """Log do motor da VM-1 + o da VM-2 (a perícia roda nos nós): soma por tarefa."""
+    desde = datetime.fromtimestamp((agora or time.time()) - 7 * 86400).strftime("%Y-%m-%d %H:%M:%S")
+    linhas = (DATA / "claude_motor.log").read_text(errors="replace").splitlines()
+    try:
+        r = subprocess.run(["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", "vm2-ts",
+                            "tail -n 40000 ~/JFN-worker/data/claude_motor.log"], capture_output=True, text=True, timeout=40)
+        linhas += r.stdout.splitlines()
+    except (OSError, subprocess.SubprocessError) as e:     # VM-2 fora: mede só a VM-1 (o sensor não cega)
+        logger.warning("automelhoria: log do motor da VM-2 inacessível (%s) — cache medido só na VM-1", type(e).__name__)
+    tot: dict[str, tuple[int, int, int]] = {}
+    for k, (a, b, c) in cache_por_tarefa(linhas, desde).items():
+        x = tot.get(k, (0, 0, 0))
+        tot[k] = (x[0] + a, x[1] + b, x[2] + c)
+    return tot
 
 
 def sensor_plataforma() -> list[dict]:
@@ -1000,7 +1029,7 @@ def sensor_plataforma() -> list[dict]:
     out += avaliar_disco("vm2", pct)
     out += avaliar_vazao_fila("conferencia_opus", *_vazao_opus())
     out += avaliar_recaptura(*fracao_recaptura_igual(_rodadas_7d()))
-    out += avaliar_cache_opus(*_cache_opus())
+    out += avaliar_cache_tarefas(_cache_tarefas())
     return out
 
 
