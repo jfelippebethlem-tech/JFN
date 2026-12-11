@@ -340,7 +340,7 @@ slos:
     severidade: alta
     fonte: fluxo.nos (heartbeat_em)
     runbook: '§3.5 modo sem it-campo: 1 nó fora = DEGRADADO (anda com vazão menor); todos fora = BLOQUEADO'
-    remediar: 'systemctl --user status jfn-fluxo@<no> no nó; it-campo só reinicia com PIN presencial'
+    remediar: 'systemctl --user status jfn-fluxo@<no> no nó; it-campo volta sozinho do reinício (Tailscale em modo autônomo desde 11/12/2026; antes ficava fora até o PIN)'
     origem: [itcampo_vigia, keepalive]
   fila_espera_p95:
     sensor: fila.espera_p95_s
@@ -822,7 +822,7 @@ slos:
     severidade: alta
     fonte: 'ssh BatchMode ao alias do it-campo no ~/.ssh/config da VM-1 (independe do heartbeat do jfn-fluxo)'
     runbook: 'O8.3 it-campo fora; §3.5 modo sem it-campo = DEGRADADO. Modern Standby: tela apagada derruba a rede (monitor/sono nunca)'
-    remediar: 'conferir energia/tela do it-campo (monitor nunca, sono nunca); reinício só com PIN presencial do dono'
+    remediar: 'conferir energia/tela do it-campo (monitor nunca, sono nunca); reinício volta sozinho (Tailscale autônomo, 11/12/2026) — sem rede depois do boot: tailscale debug prefs | ForceDaemon'
     origem: [itcampo_vigia, keepalive]
   leitura_repetida:
     sensor: leitura.repetida_pct
