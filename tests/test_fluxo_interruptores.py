@@ -123,10 +123,13 @@ def test_faixa_do_interruptor_vence_a_faixa_da_medicao(monkeypatch):
     m = {"medido_ts": agora, "semana_pct": 80.0, "teto_dono": {"teto_pct": 85, "por": "arquivo"},
          "semana_volta": datetime.fromtimestamp(agora + 5 * 86400).strftime("%Y-%m-%dT%H:%M:%S")}
     monkeypatch.delenv("JFN_ASSINATURA_FAIXA_PCT", raising=False)
-    assert RA.classificar(m, agora)["linha_pct"] == 85
+    # 11/12/2026: a faixa é o ALVO da linha semanal (sobe em reta até ela na virada), não teto plano
+    def linha(alvo):
+        return round(RA.PISO + (alvo - RA.PISO) * 2 / 7, 1)
+    assert RA.classificar(m, agora)["linha_pct"] == linha(85)
     monkeypatch.setenv("JFN_ASSINATURA_FAIXA_PCT", "75")
     c = RA.classificar(m, agora)
-    assert c["linha_pct"] == 75 and c["nivel"] == "contido"
+    assert c["linha_pct"] == linha(75) and c["nivel"] == "contido"
     assert RA.teto_dono_local()["teto_pct"] == 75.0
 
 

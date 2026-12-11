@@ -180,8 +180,10 @@ def test_faixa_do_dono_usa_ate_ela_e_viaja_pela_medicao(monkeypatch):
     meio = VOLTA - 86400 * 5.0                                          # meio da semana: linha bem abaixo de 85
     mm = {"medido_ts": meio, "semana_pct": 60.0, "semana_volta": R._iso(VOLTA)}
     assert R.classificar(mm, meio)["nivel"] == "contido"                # sem a faixa, o ritmo seguraria
+    # 11/12/2026 (dono: «24/7 sem gastar toda a cota semanal»): a faixa é o ALVO da linha, não um teto plano — no
+    # meio da semana a linha sobe em reta até 85 na virada, e 60% com 2/7 da semana ainda é contido
     c = R.classificar(dict(mm, teto_dono=dono), meio)
-    assert c["nivel"] != "contido" and c["linha_pct"] == 85.0
+    assert c["nivel"] == "contido" and c["linha_pct"] == round(R.PISO + (85 - R.PISO) * 2 / 7, 1)
     agora = VOLTA - 86400 * 1.0                                         # véspera: teto 90
     m = {"medido_ts": agora, "semana_pct": 86.0, "semana_volta": R._iso(VOLTA)}
     assert R.classificar(m, agora)["nivel"] != "contido"
@@ -192,3 +194,24 @@ def test_faixa_do_dono_usa_ate_ela_e_viaja_pela_medicao(monkeypatch):
     assert R.classificar(dict(m, medido_ts=final, teto_dono=dono), final)["nivel"] == "contido"
     monkeypatch.setattr(R, "teto_dono_local", lambda: dono)             # sem nada na medição: lê o arquivo local
     assert R.classificar(m, agora)["nivel"] == "contido"
+
+
+def test_faixa_e_alvo_da_linha_e_trava_de_velocidade(monkeypatch):
+    """11/12/2026: abaixo da linha, mas subindo 7 pontos/h com 28 h até a virada ⇒ ECONOMIA (volta sozinho quando a
+    velocidade normaliza); a mesma medição sem rajada segue NORMAL."""
+    monkeypatch.setattr(R, "liberacao_local", lambda: None)
+    monkeypatch.setattr(R, "teto_dono_local", lambda: None)
+    agora = VOLTA - 4 * 86400                                          # 3/7 da semana: linha ≈ 39 com alvo 80
+    m = {"medido_ts": agora, "semana_pct": 30.0, "semana_volta": R._iso(VOLTA), "teto_dono": {"teto_pct": 80}}
+    assert R.classificar(m, agora)["nivel"] == "normal"
+    c = R.classificar(dict(m, ritmo_h=7.0), agora)
+    assert c["nivel"] == "economia" and "pontos/h" in c["motivo"]
+    assert R.classificar(dict(m, ritmo_h=0.8), agora)["nivel"] == "normal"
+
+
+def test_ritmo_da_ultima_hora_usa_a_medicao_de_50_a_90_min():
+    agora = VOLTA - 86400
+    h = [{"em": R._iso(agora - 3600), "semana_pct": 51.0}, {"em": R._iso(agora - 600), "semana_pct": 57.0},
+         {"em": R._iso(agora - 9000), "semana_pct": 40.0}]
+    assert R.ritmo_da_ultima_hora(h, 58.0, agora) == 7.0
+    assert R.ritmo_da_ultima_hora(h[1:2], 58.0, agora) is None

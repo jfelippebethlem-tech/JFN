@@ -177,6 +177,34 @@ def _liberacao_valida(lib: dict | None, agora: float) -> float | None:
     return min(teto, 100.0) if ate is not None and agora < ate else None
 
 
+# Trava de VELOCIDADE (dono 11/12/2026: 24/7 sem rajada). A linha acumulada deixa o motor «recuperar o atraso» de uma
+# vez quando o uso ficou abaixo dela; a velocidade segura isso: subiu na última hora mais que RAJADA × o ritmo que
+# leva o que resta do teto até a virada ⇒ ECONOMIA (só o Opus que confere) até a velocidade normalizar — sozinho.
+RAJADA = 2.0
+RITMO_MIN_H = 0.5        # pontos/h sempre permitidos (o arredondamento da medição é de 1 ponto)
+
+
+def _velocidade_excessiva(ritmo_h, pct: float, teto: float, volta: float, agora: float) -> str | None:
+    if ritmo_h is None:
+        return None
+    horas = max(1.0, (volta - agora) / 3600)
+    permitido = max(RITMO_MIN_H, (teto - pct) / horas)
+    if float(ritmo_h) <= RAJADA * permitido:
+        return None
+    return (f"assinatura subindo {float(ritmo_h):.1f} pontos/h na última hora — o ritmo que faz {teto:.0f}% durar até a "
+            f"virada é {permitido:.1f}/h: só o Opus que confere até normalizar")
+
+
+def ritmo_da_ultima_hora(historico: list[dict], pct: float, agora: float) -> float | None:
+    """Pontos/h entre a medição mais antiga dos últimos 50–90 min e a atual (None = sem medição na janela)."""
+    janela = [h for h in historico if h.get("semana_pct") is not None and (t := _ts(h.get("em"))) is not None
+              and 3000 <= agora - t <= 5400]
+    if not janela:
+        return None
+    h0 = min(janela, key=lambda h: _ts(h["em"]))
+    return round((pct - float(h0["semana_pct"])) * 3600 / (agora - _ts(h0["em"])), 2)
+
+
 def classificar(m: dict | None, agora: float | None = None) -> dict:
     agora = time.time() if agora is None else agora
     base = {"nivel": "normal", "medido": False, "semana_pct": None, "linha_pct": None, "semana_volta": None,
@@ -195,8 +223,13 @@ def classificar(m: dict | None, agora: float | None = None) -> dict:
     if lib is not None:                                   # dono liberou a semana até `lib` %: teto e linha sobem
         teto, ln = max(teto, lib), max(ln, lib)
     dono = _teto_dono_valido(faixa_do_interruptor() or m.get("teto_dono") or teto_dono_local())
-    if dono is not None:                                  # faixa do dono (sem prazo): usa até ela, e só até ela
-        teto = ln = min(dono, 100.0)
+    if dono is not None:
+        # faixa do dono = ALVO da semana, não teto plano (dono 11/12/2026: «o sistema todo funcione 24/7 sem gastar toda
+        # cota semanal e não apenas limitando um uso diário»). Antes (4/12) a faixa virava linha E teto: 80% liberados a
+        # qualquer hora — 11/12 13h24→14h30 a semana foi de 50% a 58% (7 pontos/h). Agora a linha sobe em reta até a
+        # faixa na virada; véspera e dia da virada (pesado no sábado, 20/11) vão à faixa; nunca acima dela.
+        teto = min(dono, 100.0)
+        ln = teto if (final or vespera) else min(teto, round(PISO + (teto - PISO) * (1 - (volta - agora) / SEMANA_S), 1))
     out = dict(base, medido=True, semana_pct=pct, linha_pct=ln, semana_volta=m.get("semana_volta"),
                janela_final=final)
     if pct >= teto:
@@ -208,10 +241,27 @@ def classificar(m: dict | None, agora: float | None = None) -> dict:
     if pct >= ln:
         return dict(out, nivel="contido", motivo=f"assinatura em {pct:.0f}% da semana, acima do ritmo ({ln:.0f}%) que a "
                                                  f"faz durar até {m['semana_volta'][:16]}")
+    vel = _velocidade_excessiva(m.get("ritmo_h"), pct, teto, volta, agora)
+    if vel:
+        return dict(out, nivel="economia", motivo=vel)
     if pct >= ln - min(FOLGA, ln * FOLGA_REL):
         return dict(out, nivel="economia", motivo=f"assinatura em {pct:.0f}% da semana, perto do ritmo ({ln:.0f}%) — "
                                                   f"só o Opus que confere")
     return dict(out, motivo=f"assinatura em {pct:.0f}% da semana, abaixo do ritmo ({ln:.0f}%)")
+
+
+def _historico_recente(n: int = 40) -> list[dict]:
+    try:
+        linhas = (arq.dados() / "claude_assinatura_uso.jsonl").read_text(encoding="utf-8").splitlines()[-n:]
+    except OSError:
+        return []
+    out = []
+    for ln in linhas:
+        try:
+            out.append(json.loads(ln))
+        except ValueError:
+            continue                     # linha cortada não cega a medição
+    return out
 
 
 def ler() -> dict | None:
@@ -240,6 +290,8 @@ def medir(buscar=None) -> dict:
         return dict(nivel(agora), erro=f"HTTPError {e.code}")
     except (OSError, ValueError, RuntimeError, urllib.error.URLError) as e:
         return dict(nivel(agora), erro=type(e).__name__)
+    if m.get("semana_pct") is not None:
+        m = dict(m, ritmo_h=ritmo_da_ultima_hora(_historico_recente(), float(m["semana_pct"]), agora))
     c = classificar(m, agora)
     m = dict(m, nivel=c["nivel"], linha_pct=c["linha_pct"])
     arq.gravar_json(arquivo(), m)
