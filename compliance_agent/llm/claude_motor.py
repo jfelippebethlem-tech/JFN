@@ -239,6 +239,13 @@ def ambiente_da_tarefa(tarefa: str) -> dict:
     sem_cache = {t.strip() for t in os.environ.get("JFN_CLAUDE_SEM_CACHE", SEM_CACHE_PADRAO).split(",") if t.strip()}
     if tarefa in sem_cache:
         env["DISABLE_PROMPT_CACHING"] = "1"
+    elif os.environ.get("JFN_CLAUDE_CACHE_5M", "1") != "0":
+        # 11/12/2026 MEDIDO: na assinatura o CLI grava o cache com TTL de 1 h (`ephemeral_1h_input_tokens`), que custa
+        # 2 × a entrada; os documentos da fatia são gravados e nunca relidos (~75% do peso da perícia). Com
+        # FORCE_PROMPT_CACHING_5M=1 a gravação vira 5 min (1,25 ×) e o prefixo do processo continua relido
+        # (2ª chamada: cr=24.546). As fatias de um processo saem em sequência (Opus: mediana 23 s, máx 113 s), dentro
+        # dos 5 min. JFN_CLAUDE_CACHE_5M=0 volta ao padrão do CLI sem deploy.
+        env["FORCE_PROMPT_CACHING_5M"] = "1"
     return env
 
 

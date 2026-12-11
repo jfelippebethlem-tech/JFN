@@ -227,3 +227,16 @@ def test_p3_sem_cache_so_nas_tarefas_de_prompt_unico(monkeypatch):
     assert "DISABLE_PROMPT_CACHING" not in M.ambiente_da_tarefa("pericia_integral")
     monkeypatch.setenv("JFN_CLAUDE_SEM_CACHE", "")
     assert "DISABLE_PROMPT_CACHING" not in M.ambiente_da_tarefa("conferencia_opus")
+
+
+def test_cache_de_5_min_onde_ha_cache(monkeypatch):
+    """11/12/2026: o CLI grava cache de 1 h (2 × a entrada) na assinatura; com cache ligado vai FORCE_PROMPT_CACHING_5M
+    (1,25 ×); sem cache não vai; JFN_CLAUDE_CACHE_5M=0 desliga sem deploy."""
+    from compliance_agent.llm import claude_motor as M
+    monkeypatch.delenv("JFN_CLAUDE_SEM_CACHE", raising=False)
+    monkeypatch.delenv("JFN_CLAUDE_CACHE_5M", raising=False)
+    monkeypatch.delenv("FORCE_PROMPT_CACHING_5M", raising=False)
+    assert M.ambiente_da_tarefa("pericia_integral")["FORCE_PROMPT_CACHING_5M"] == "1"
+    assert "FORCE_PROMPT_CACHING_5M" not in M.ambiente_da_tarefa("conferencia_opus")
+    monkeypatch.setenv("JFN_CLAUDE_CACHE_5M", "0")
+    assert "FORCE_PROMPT_CACHING_5M" not in M.ambiente_da_tarefa("pericia_integral")
