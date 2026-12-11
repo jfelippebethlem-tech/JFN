@@ -29,3 +29,19 @@ def test_anomalias_calcula_ranking_e_modelo_uma_vez(monkeypatch, tmp_path):
         d = json.loads(api_anomalias(top=5).body)
         assert d["ok"] and d["n"] == 1 and d["modelo"]["estado"] == "VERIFICADO"
     assert n == {"top": 1, "modelo": 1}
+
+
+def test_valor_antigo_no_cache_nao_quebra_a_rota(monkeypatch, tmp_path):
+    """11/12/2026: 225b6f6c mudou a forma do valor guardado sem mudar a chave; o cache em disco (forma antiga, lista)
+    foi servido e a rota deu 500. A chave nova não pode casar com a antiga."""
+    import time
+
+    import rotas.investigacao as inv
+    from compliance_agent import anomalias
+    from rotas.consultas import api_anomalias
+    monkeypatch.setattr(inv, "_CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(inv, "_cache", {"anomalias:5:None:None:0": (time.time(), [{"numero_ob": "x"}])})
+    monkeypatch.setattr(anomalias, "top_anomalias", lambda *a, **k: [])
+    monkeypatch.setattr(anomalias, "estado_modelo", lambda: {"estado": "INDISPONÍVEL"})
+    r = api_anomalias(top=5)
+    assert r.status_code == 200
