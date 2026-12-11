@@ -677,7 +677,12 @@ async def api_conjunto_portfolio(min_certames: int = 3):
     auditoria temática. Determinístico e auditável; indício ≠ acusação."""
     try:
         from compliance_agent.editais.avaliacao_conjunto import avaliar_portfolio
-        pf = await asyncio.to_thread(avaliar_portfolio, None, max(1, min(int(min_certames), 50)))
+        from rotas.investigacao import _cache_calc
+        mc = max(1, min(int(min_certames), 50))
+        # 11/12/2026 (auditoria do painel): 10–36 s, acima do teto de 30 s do painel. _cache_calc fora do event loop
+        # (a trava do single-flight bloquearia o loop em async): um cálculo por chave, em disco, TTL 1 h.
+        pf = await asyncio.to_thread(_cache_calc, f"conjunto_portfolio:v1:{mc}", 3600,
+                                     lambda: avaliar_portfolio(None, mc))
         return JSONResponse({"ok": True, **pf})
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(e)}, status_code=500)

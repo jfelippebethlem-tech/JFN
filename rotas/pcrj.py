@@ -14,7 +14,7 @@ import sqlite3
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from rotas.investigacao import _cache_get, _cache_put, _ro, logger
+from rotas.investigacao import _cache_calc, _cache_get, _cache_put, _ro, logger
 
 router = APIRouter()
 
@@ -31,35 +31,38 @@ def api_pcrj_comissionados_candidatos(limite: int = 300):
     try:
         lim = max(1, min(int(limite or 300), 1000))
         ck = f"pcrj:comis_cand:v3:{lim}"  # v3: identidade (homônimo visível no TSE/folha)
-        if d := _cache_get(ck, 600):
-            return JSONResponse(d)
-        con = _ro("pcrj.db", linhas=True)
-        try:
-            rows = [dict(r) for r in con.execute(
-                "SELECT nome_norm, nome_pcrj, cargo_pcrj, orgao_pcrj, admissao, exoneracao, "
-                "matricula, cand_ano, cand_cargo, cand_cidade FROM pcrj_comissionado_candidato")]
-            n_linhas = len(rows)
-        finally:
-            con.close()
 
-        from compliance_agent.pcrj.comissionados_candidatos import agrupar_por_pessoa, pessoas_tse_por_nome
-        out_pessoas = agrupar_por_pessoa(rows, pessoas_tse_por_nome())
-        n_pessoas = len(out_pessoas)
-        truncado = len(out_pessoas) > lim
-        out_pessoas = out_pessoas[:lim]
+        # 11/12/2026 (auditoria do painel): 25 s com o cache frio — _cache_calc (um cálculo por chave, último valor
+        # em disco servido enquanto recalcula), como /api/cartel.
+        def _calc():
+            con = _ro("pcrj.db", linhas=True)
+            try:
+                rows = [dict(r) for r in con.execute(
+                    "SELECT nome_norm, nome_pcrj, cargo_pcrj, orgao_pcrj, admissao, exoneracao, "
+                    "matricula, cand_ano, cand_cargo, cand_cidade FROM pcrj_comissionado_candidato")]
+                n_linhas = len(rows)
+            finally:
+                con.close()
 
-        out = {"ok": True, "n": n_linhas, "n_pessoas": n_pessoas, "truncado": truncado,
-               "comissionados": out_pessoas,
-               "explicacao": ("Cruzamento por nome entre a folha de comissionados da Prefeitura do "
-                              "Rio e as candidaturas do TSE. Comissionado que concorreu (ou concorre) "
-                              "a cargo eletivo é sinal de aparelhamento político do cargo de confiança. "
-                              "Cada pessoa aparece uma vez, com o histórico de nomeações abaixo."),
-               "identidade": ("INDETERMINADO — a folha da Prefeitura não publica CPF; só o nome liga as bases. "
-                              "Quando o TSE mostra candidatos DIFERENTES (CPF/título) com o mesmo nome, o item "
-                              "sai marcado como homônimo."),
-               "n_homonimo_visivel": sum(1 for p in out_pessoas if p.get("homonimo_provavel")),
-               "ressalva": "Match por NOME (homônimo possível) — confirmar por CPF antes de citar. Não é achado."}
-        return JSONResponse(_cache_put(ck, out))
+            from compliance_agent.pcrj.comissionados_candidatos import agrupar_por_pessoa, pessoas_tse_por_nome
+            out_pessoas = agrupar_por_pessoa(rows, pessoas_tse_por_nome())
+            n_pessoas = len(out_pessoas)
+            truncado = len(out_pessoas) > lim
+            out_pessoas = out_pessoas[:lim]
+
+            out = {"ok": True, "n": n_linhas, "n_pessoas": n_pessoas, "truncado": truncado,
+                   "comissionados": out_pessoas,
+                   "explicacao": ("Cruzamento por nome entre a folha de comissionados da Prefeitura do "
+                                  "Rio e as candidaturas do TSE. Comissionado que concorreu (ou concorre) "
+                                  "a cargo eletivo é sinal de aparelhamento político do cargo de confiança. "
+                                  "Cada pessoa aparece uma vez, com o histórico de nomeações abaixo."),
+                   "identidade": ("INDETERMINADO — a folha da Prefeitura não publica CPF; só o nome liga as bases. "
+                                  "Quando o TSE mostra candidatos DIFERENTES (CPF/título) com o mesmo nome, o item "
+                                  "sai marcado como homônimo."),
+                   "n_homonimo_visivel": sum(1 for p in out_pessoas if p.get("homonimo_provavel")),
+                   "ressalva": "Match por NOME (homônimo possível) — confirmar por CPF antes de citar. Não é achado."}
+            return out
+        return JSONResponse(_cache_calc(ck, 600, _calc))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 

@@ -65,8 +65,24 @@ def api_pericia_contabil():
 def api_pericia_integrais(limite: int = 5000):
     """Perícias integrais por processo, na rodada vigente (VERIFICADO = Opus; NÃO JULGADO = proposta na fila)."""
     from compliance_agent.pericia_integral_painel import listar
-    r = listar(max(1, min(int(limite or 5000), 20000)))
-    return JSONResponse(r, status_code=200 if r.get("ok") else 503)
+    from rotas.investigacao import _cache_calc
+    lim = max(1, min(int(limite or 5000), 20000))
+    # 11/12/2026 (auditoria do painel): 22 s com o cache frio. Um cálculo por chave, guardado em disco e servido
+    # enquanto recalcula; TTL 10 min (a rodada de perícia muda por hora, não por segundo). Falha não vai ao cache.
+    try:
+        return JSONResponse(_cache_calc(f"pericia_integrais:v1:{lim}", 600, lambda: _so_ok(listar(lim))))
+    except _ListaFalhou as exc:
+        return JSONResponse(exc.args[0], status_code=503)
+
+
+class _ListaFalhou(Exception):
+    """listar() respondeu sem ok: vai ao painel como 503 e NÃO entra no cache."""
+
+
+def _so_ok(r: dict) -> dict:
+    if not r.get("ok"):
+        raise _ListaFalhou(r)
+    return r
 
 
 @router.get("/api/pericia/integral")
