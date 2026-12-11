@@ -29,7 +29,11 @@ def api_anomalias(orgao: Optional[str] = None, fornecedor: Optional[str] = None,
     try:
         from compliance_agent import anomalias
         top = max(1, min(int(top or 20), 200))
-        rows = anomalias.top_anomalias(top, orgao, fornecedor, incluir_gov=incluir_gov)
+        # 11/12/2026 (auditoria do painel): 33–175 s (ORDER BY com subconsulta por OB) contra o teto de 30 s do
+        # painel. Um cálculo por chave + último valor enquanto recalcula, TTL 1 h (como /api/cartel): a OB do SIAFE
+        # e o modelo mudam por dia.
+        rows = _cache_calc(f"anomalias:{top}:{orgao}:{fornecedor}:{int(bool(incluir_gov))}", 3600,
+                           lambda: anomalias.top_anomalias(top, orgao, fornecedor, incluir_gov=incluir_gov))
         itens = [{
             "ob": r.get("numero_ob"), "data": r.get("data_emissao"),
             "ug": r.get("ug_codigo"), "ug_nome": r.get("ug_nome"),

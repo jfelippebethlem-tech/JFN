@@ -134,3 +134,27 @@ def test_so_osint_nao_depende_da_janela_de_limite(cli):
         f"o filtro OSINT ainda depende da janela: limite=5 deu {dp['total']}, "
         f"limite=300 deu {dg['total']} — corte de janela virou 'não há'")
     assert all(x["osint"] for x in dp["itens"]), "veio item sem sinal OSINT no modo só-OSINT"
+
+
+def test_ranking_calcula_uma_vez_e_falha_nao_entra_no_cache(monkeypatch, tmp_path):
+    """11/12/2026 (auditoria do painel): o ranking leva 37–91 s e o painel desiste aos 30 s. A rota guarda o
+    resultado (um cálculo por chave, TTL 1 h) — mas um ranking que FALHOU não pode ficar servido como fila."""
+    import subprocess
+    import types
+
+    import rotas.investigacao as inv
+    from rotas.vinculos import api_fiscal_fila
+    monkeypatch.setattr(inv, "_CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(inv, "_cache", {})
+    chamadas = []
+    saida = {"rc": 1}
+
+    def falso(*a, **k):
+        chamadas.append(a)
+        return types.SimpleNamespace(returncode=saida["rc"], stdout="  1. [ 9 pts] 080002/000001/2026 (alto) — x\n")
+    monkeypatch.setattr(subprocess, "run", falso)
+    assert api_fiscal_fila(limite=7).status_code == 503        # falhou: 503 e nada guardado
+    saida["rc"] = 0
+    assert api_fiscal_fila(limite=7).status_code == 200
+    assert api_fiscal_fila(limite=7).status_code == 200
+    assert len(chamadas) == 2                                  # a falha + UM cálculo; o 3º veio do cache

@@ -633,6 +633,10 @@ def api_pcrj_assinaturas(limite: int = 80, so_identificadas: int = 0):
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
 
+class _RankingFalhou(Exception):
+    """O processo_360_ranking saiu com erro: a rota responde 503 e nada vai ao cache."""
+
+
 @router.get("/api/fiscal/fila")
 def api_fiscal_fila(limite: int = 60, so_osint: int = 0):
     """A FILA DO FISCAL — a ordem em que os autos devem ser abertos.
@@ -643,19 +647,29 @@ def api_fiscal_fila(limite: int = 60, so_osint: int = 0):
     """
     try:
         import subprocess
+        from rotas.investigacao import _cache_calc
         # so_osint usa `--osint` (TODOS os itens com sinal, em qualquer posição), não `--top`:
         # o sinal OSINT pontua pouco e cai para o fundo, então filtrar dentro do top-N dizia "0"
         # quando os itens estavam logo abaixo da janela. Corte de janela não pode virar "não há".
         _args = (["--osint"] if so_osint
                  else ["--top", str(max(1, min(limite, 300)))])
-        r = subprocess.run(
-            [python_do_repo(), str(RAIZ / "tools" / "processo_360_ranking.py"), *_args],
-            capture_output=True, text=True, timeout=300, cwd=str(RAIZ), check=False)
-        if r.returncode != 0:
+        # 11/12/2026 (auditoria do painel): o ranking leva 37–91 s e o painel desiste aos 30 s — a tela terminava
+        # em INDISPONÍVEL. Um cálculo por chave + último valor enquanto recalcula (como o /api/cartel), TTL 1 h: o
+        # ranking muda com a perícia, não por minuto. Erro NÃO entra no cache (stdout None → 503 sem guardar).
+        def _rodar():
+            r = subprocess.run(
+                [python_do_repo(), str(RAIZ / "tools" / "processo_360_ranking.py"), *_args],
+                capture_output=True, text=True, timeout=300, cwd=str(RAIZ), check=False)
+            if r.returncode != 0:
+                raise _RankingFalhou()
+            return {"stdout": r.stdout}
+        try:
+            saida = _cache_calc(f"fiscal_fila:{' '.join(_args)}", 3600, _rodar)["stdout"]
+        except _RankingFalhou:
             return JSONResponse({"ok": False, "erro": "ranking não pôde ser calculado"},
                                 status_code=503)
         itens, resumo = [], ""
-        for linha in r.stdout.splitlines():
+        for linha in saida.splitlines():
             m = re.match(r"\s*(\d+)\.\s*\[\s*(\d+) pts\]\s+(\S+)\s+\(([^)]+)\)\s+—\s*(.*)",
                          linha)
             if m:
