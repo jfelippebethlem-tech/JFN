@@ -711,6 +711,21 @@ def sensor_maquinas() -> list[dict]:
         + avaliar_itcampo_ocioso(hist, time.time())
 
 
+def sensor_itcampo(arq: Path | None = None, agora: float | None = None) -> list[dict]:
+    """Saúde do it-campo (tools/itcampo_saude.py, esteira E18 */15): GPU que não responde, TDR sem recuperação,
+    disco/volume degradado e boot (sobretudo depois de queda) sem verificação de integridade — 11/12/2026: a GPU
+    ficou 27 h travada sem aviso porque o vigia antigo morreu na parada de 24/11."""
+    from tools.itcampo_saude import ESTADO, avaliar
+    arq = arq or ESTADO
+    try:
+        est = json.loads(arq.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        est = None
+    except (OSError, ValueError) as e:
+        return [_p("itcampo", "sensor", f"estado da saúde do it-campo ilegível ({type(e).__name__})")]
+    return [_p("itcampo", x["chave"], x["titulo"], acao_humana=x["acao_humana"]) for x in avaliar(est, agora)]
+
+
 # PRECISÃO POR DETECTOR (19/11/2026, dono: "melhore todos os detectores… de forma sistemática e constante").
 # A triagem já julgou milhares de alertas, mas ninguém lia os vereditos por detector: o D3 tinha 57% de falso
 # positivo. Janela de 30 dias, para o conserto aparecer como CURA quando os vereditos novos melhorarem.
@@ -1176,6 +1191,7 @@ _SENSORES = {"slo": (sensor_slo, "rotinas (SLO)"), "ci": (sensor_ci, "CI"),
              "certeza": (sensor_certeza, "certeza dos números"),
              "propagacao": (sensor_propagacao, "propagação (derivados além do SLO)"),
              "deploy": (sensor_deploy, "deploy pós-commit do painel"), "maquinas": (sensor_maquinas, "uso das máquinas"),
+             "itcampo": (sensor_itcampo, "saúde do it-campo (GPU, quedas, integridade)"),
              "detectores": (sensor_detectores, "precisão dos detectores"),
              "integracao": (sensor_integracao, "integração de agentes (worktrees e remoções)"),
              "modelos": (sensor_modelos, "modelos grátis e fracos (divergência do Opus, disponibilidade)"),

@@ -1162,6 +1162,16 @@ rotinas:
     timeout_s: 900
     efeito: {descricao: 'Autoauditoria do Yoda (sem aviso): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o
         estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+  itcampo_saude:
+    estagio: E18
+    descricao: Saúde do it-campo (GPU, quedas, integridade depois de boot)
+    comando: ['{py}', -m, tools.itcampo_saude]
+    agenda:
+    - {cron: '*/15 * * * *'}
+    nos: [vm1]
+    timeout_s: 9000
+    nota: 11/12/2026 — GPU travada 27 h sem aviso (o vigia antigo morreu na parada de 24/11); só mede, não reinicia. Boot novo → verificação de integridade uma vez (NTFS, ext4, sqlite, git); sensor `itcampo` da automelhoria lê o estado
+    efeito: {descricao: 'Saúde do it-campo medida e gravada em data/itcampo_saude.json', arquivo: data/itcampo_saude.json}
   automelhoria_geral:
     estagio: E18
     descricao: Automelhoria geral (sensores → fila)

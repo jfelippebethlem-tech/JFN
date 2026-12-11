@@ -1,0 +1,75 @@
+"""Saúde do it-campo (11/12/2026): GPU travada 27 h sem aviso e reinício forçado verificado só à mão."""
+import json
+import time
+from datetime import datetime
+
+from tools import itcampo_saude as s
+
+AGORA = time.time()
+T = datetime.fromtimestamp(AGORA - 60).strftime("%Y-%m-%d %H:%M:%S")
+BOM = {"t": T, "ok": True, "boot": "2026-12-11 00:29:24", "gpu_responde": True, "tdr_24h": 0, "tdr_recuperou_24h": 0,
+       "discos": [{"nome": "NVMe", "saude": "Healthy"}], "volumes": [{"letra": "C", "rotulo": "Acer", "saude": "Healthy"}],
+       "integridade": {"boot": "2026-12-11 00:29:24", "ok": True, "falhas": []}}
+
+
+def chaves(est):
+    return {p["chave"] for p in s.avaliar(est, AGORA)}
+
+
+def test_saudavel_nao_abre_item():
+    assert s.avaliar(BOM, AGORA) == []
+
+
+def test_gpu_travada_e_tdr_sem_recuperacao():          # controle positivo: o caso real de 09–11/12
+    est = {**BOM, "gpu_responde": False, "nvsmi_presos": 3, "tdr_24h": 2}
+    assert {"gpu", "tdr"} <= chaves(est)
+
+
+def test_tdr_recuperado_nao_e_problema():
+    assert "tdr" not in chaves({**BOM, "tdr_24h": 1, "tdr_recuperou_24h": 1})
+
+
+def test_inacessivel_e_indisponivel_nao_saudavel():
+    assert chaves({"t": T, "ok": False, "erro": "TimeoutExpired"}) == {"inacessivel"}
+
+
+def test_sem_medida_ou_velha_e_sensor_cego():
+    assert chaves(None) == {"sensor"}
+    velho = datetime.fromtimestamp(AGORA - 2 * 3600).strftime("%Y-%m-%d %H:%M:%S")
+    assert chaves({**BOM, "t": velho}) == {"sensor"}
+
+
+def test_boot_novo_sem_verificacao_fica_pendente():
+    est = {**BOM, "boot": "2026-12-12 08:00:00", "queda_nao_limpa": True}
+    assert "integridade:pendente" in chaves(est)
+    assert "QUEDA" in s.avaliar(est, AGORA)[0]["titulo"]
+
+
+def test_falhas_de_integridade_viram_itens():
+    est = {**BOM, "integridade": {**BOM["integridade"], "falhas": ["db /home/iterj/x.db: malformed"]}}
+    assert "integridade:db /home/iterj/x.db" in chaves(est)
+
+
+def test_ler_integridade():
+    saida = "ntfs|C|NoErrorsFound\nntfs|F|ScanNeeded\next4|0\ndb|/a.db|ok\ndb|/b.db|*** in database main ***\ngit|/r|ok\n"
+    r = s.ler_integridade(saida)
+    assert r["verificados"] == 6
+    assert len(r["falhas"]) == 2 and r["falhas"][0].startswith("ntfs F")
+
+
+def test_precisa_verificar_uma_vez_por_boot_e_tentativas_limitadas():
+    b = "2026-12-11 00:29:24"
+    assert s.precisa_verificar(None, b)
+    assert not s.precisa_verificar({"boot": b, "ok": True}, b)
+    assert s.precisa_verificar({"boot": "2026-12-09 07:34:25", "ok": True}, b)
+    assert s.precisa_verificar({"boot": b, "ok": False, "tentativas": 2}, b)
+    assert not s.precisa_verificar({"boot": b, "ok": False, "tentativas": 3}, b)   # sem laço eterno
+
+
+def test_sensor_da_automelhoria(tmp_path):
+    from tools.automelhoria_geral import sensor_itcampo
+    arq = tmp_path / "itcampo_saude.json"
+    arq.write_text(json.dumps({**BOM, "gpu_responde": False}), encoding="utf-8")
+    itens = sensor_itcampo(arq, AGORA)
+    assert [i["assinatura"] for i in itens] == ["itcampo:gpu"]
+    assert sensor_itcampo(tmp_path / "nao_existe.json", AGORA)[0]["assinatura"] == "itcampo:sensor"

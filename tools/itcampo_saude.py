@@ -1,0 +1,218 @@
+"""Saúde do it-campo — GPU, quedas e integridade depois de queda. Uma passada (esteira, E18, */15 na VM-1).
+
+POR QUE (dono, 11/12/2026: «essa queda não pode gerar corrupção sem ser vista ou lembrada»). Em 09/12 21h37 o driver
+da NVIDIA registrou TDR («UCodeReset», nvlddmkm 153) SEM recuperação; a GPU ficou travada ~27 h (vLLM do OCR em estado
+D, todo `nvidia-smi` pendurado, tela preta, sessão do Windows congelada) e nada avisou: o `tools/itcampo_vigia.py`
+media a GPU, mas morreu na parada de 24/11 e nunca foi portado para a esteira. O reinício forçado de 11/12 00h29 só
+foi verificado à mão. Aqui as duas coisas viram medida + sensor da automelhoria (`sensor_itcampo`).
+
+Passada:
+  1. sonda pelo PowerShell do Windows (NÃO pelo WSL: com o driver preso o `nvidia-smi` do WSL pendura junto):
+     boot, queda não limpa (Kernel-Power 41 / EventLog 6008 desde o boot), TDR do nvlddmkm em 24 h e recuperações
+     (Display 4101), GPU responde (nvidia-smi com prazo; um nvidia-smi velho ainda vivo = travada, sem abrir outro),
+     saúde dos discos físicos e volumes;
+  2. boot novo ainda não verificado → verificação de integridade UMA vez por boot: varredura NTFS online
+     (Repair-Volume -Scan) dos volumes com letra, erros de ext4 no dmesg do WSL, `PRAGMA quick_check` (só leitura)
+     de todo sqlite em /home/iterj e `git fsck` dos repositórios;
+  3. grava `data/itcampo_saude.json` (estado) e uma linha em `data/itcampo_saude.jsonl` (histórico).
+Falha de ssh = INDISPONÍVEL (ok=False), nunca «saudável». Só mede: não reinicia nada (reinício é do dono — skill
+`itcampo-queda`).
+
+    .venv/bin/python -m tools.itcampo_saude              # passada
+    .venv/bin/python -m tools.itcampo_saude --integridade # força a verificação de integridade agora
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import subprocess
+import time
+from datetime import datetime
+from pathlib import Path
+
+J = Path(os.environ.get("JFN_DIR", "/home/ubuntu/JFN"))
+ESTADO = J / "data" / "itcampo_saude.json"
+HIST = J / "data" / "itcampo_saude.jsonl"
+SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "it-campo"]
+ESTADO_VELHO_S = 3600          # sem passada há 1 h = sensor cego (o job roda a cada 15 min)
+
+_SONDA_WIN = r"""
+$ErrorActionPreference = "SilentlyContinue"
+$os = Get-CimInstance Win32_OperatingSystem; $b = $os.LastBootUpTime; $h24 = (Get-Date).AddHours(-24)
+$o = [ordered]@{ boot = $b.ToString("yyyy-MM-dd HH:mm:ss") }
+$o.queda_nao_limpa = [bool](Get-WinEvent -FilterHashtable @{LogName="System"; Id=41,6008; StartTime=$b} -MaxEvents 1)
+$o.tdr_24h = @(Get-WinEvent -FilterHashtable @{LogName="System"; ProviderName="nvlddmkm"; StartTime=$h24} | Where-Object { $_.Level -le 2 }).Count
+$o.tdr_recuperou_24h = @(Get-WinEvent -FilterHashtable @{LogName="System"; Id=4101; StartTime=$h24}).Count
+$velho = @(Get-Process nvidia-smi | Where-Object { $_.StartTime -lt (Get-Date).AddMinutes(-5) }).Count
+$o.nvsmi_presos = $velho
+if ($velho -gt 0) { $o.gpu_responde = $false } else {
+  $f = Join-Path $env:TEMP "jfn_nvsmi.txt"
+  $p = Start-Process nvidia-smi -ArgumentList "--query-gpu=name,driver_version,utilization.gpu,temperature.gpu","--format=csv,noheader,nounits" -NoNewWindow -PassThru -RedirectStandardOutput $f
+  $o.gpu_responde = $p.WaitForExit(20000)
+  if ($o.gpu_responde) { $o.gpu = (Get-Content $f -Raw).Trim() } }
+$o.discos = @(Get-PhysicalDisk | ForEach-Object { [ordered]@{ nome = $_.FriendlyName; saude = [string]$_.HealthStatus } })
+$o.volumes = @(Get-Volume | Where-Object DriveLetter | ForEach-Object { [ordered]@{ letra = [string]$_.DriveLetter; rotulo = $_.FileSystemLabel; saude = [string]$_.HealthStatus } })
+$o | ConvertTo-Json -Depth 4 -Compress
+"""
+
+_NTFS_WIN = r"""
+Get-Volume | Where-Object { $_.DriveLetter -and $_.FileSystem -eq "NTFS" } | ForEach-Object {
+  "ntfs|" + $_.DriveLetter + "|" + (Repair-Volume -DriveLetter $_.DriveLetter -Scan) }
+"""
+
+_INTEGRIDADE_WSL = r"""
+echo "ext4|$(dmesg 2>/dev/null | grep -ciE 'EXT4-fs (error|critical)|I/O error')"
+find /home/iterj -xdev -maxdepth 4 \( -name '*.db' -o -name '*.sqlite' \) -size +1k -not -path '*/.pki/*' 2>/dev/null |
+while read -r db; do
+  r=$(timeout 1500 python3 -c "import sqlite3,sys;c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True);print(c.execute('pragma quick_check').fetchone()[0])" "$db" 2>&1 | tail -1 | tr '|\n' '  ')
+  echo "db|$db|$r"
+done
+for g in /home/iterj/*/.git; do
+  d=${g%/.git}; m=$(git -C "$d" fsck --no-dangling 2>&1 | grep -E '^(error|fatal|missing|broken)' | head -3 | tr '|\n' '  ')
+  echo "git|$d|${m:-ok}"
+done
+"""
+
+
+def _ssh(cmd: list[str] | str, entrada: str | None = None, prazo: int = 120) -> subprocess.CompletedProcess:
+    return subprocess.run([*SSH, *([cmd] if isinstance(cmd, str) else cmd)], input=entrada, capture_output=True,
+                          text=True, encoding="utf-8", errors="replace", timeout=prazo)
+
+
+def _ps(script: str, prazo: int) -> subprocess.CompletedProcess:
+    """PowerShell do Windows com o script inteiro em -EncodedCommand (pela entrada padrão ele roda linha a linha e
+    quebra bloco de várias linhas — 1ª passada real, 11/12)."""
+    script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n" + script
+    enc = base64.b64encode(script.encode("utf-16-le")).decode()
+    return _ssh(f"powershell -NoProfile -NonInteractive -EncodedCommand {enc}", prazo=prazo)
+
+
+def sondar() -> dict:
+    agora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        r = _ps(_SONDA_WIN, prazo=150)
+        d = json.loads(r.stdout.strip().splitlines()[-1])
+    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError) as e:
+        return {"t": agora, "ok": False, "erro": type(e).__name__}
+    return {"t": agora, "ok": True, **d}
+
+
+def ler_integridade(saida: str) -> dict:
+    """Linhas `tipo|alvo|resultado` (NTFS e WSL) → {verificados, falhas[]}. Puro (testável)."""
+    falhas, n = [], 0
+    for ln in saida.splitlines():
+        partes = ln.strip().split("|")
+        if len(partes) == 2 and partes[0] == "ext4":
+            n += 1
+            if partes[1].strip() not in ("", "0"):
+                falhas.append(f"ext4 do WSL: {partes[1].strip()} erro(s) no dmesg")
+            continue
+        if len(partes) != 3:
+            continue
+        tipo, alvo, res = (p.strip() for p in partes)
+        n += 1
+        bom = {"ntfs": res in ("NoErrorsFound", "Fixed"), "db": res == "ok", "git": res == "ok"}.get(tipo, True)
+        if not bom:
+            falhas.append(f"{tipo} {alvo}: {res or 'sem resposta'}"[:200])
+    return {"verificados": n, "falhas": falhas}
+
+
+def verificar_integridade() -> dict:
+    t0 = time.time()
+    saida = []
+    try:
+        saida.append(_ps(_NTFS_WIN, prazo=3600).stdout)
+        saida.append(_ssh("wsl -d Ubuntu -u iterj -- bash -s", _INTEGRIDADE_WSL, prazo=7200).stdout)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return {"t": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "ok": False, "erro": type(e).__name__}
+    r = ler_integridade("\n".join(saida))
+    return {"t": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "ok": r["verificados"] > 0, "seg": round(time.time() - t0),
+            **r}
+
+
+TENTATIVAS_MAX = 3            # verificação que não mediu tenta de novo nas passadas seguintes, até 3 por boot
+
+
+def precisa_verificar(integ: dict | None, boot: str | None, forcar: bool = False) -> bool:
+    """Boot novo → sim; mesmo boot que não mediu → de novo até TENTATIVAS_MAX (depois vira item «cega» para gente,
+    nunca laço eterno); mesmo boot medido → não. Puro (testável)."""
+    if forcar or not integ or integ.get("boot") != boot:
+        return True
+    return not integ.get("ok") and integ.get("tentativas", 1) < TENTATIVAS_MAX
+
+
+def avaliar(est: dict | None, agora: float | None = None) -> list[dict]:
+    """Estado → problemas `{chave, titulo, acao_humana}` para o sensor da automelhoria. Puro (testável)."""
+    agora = agora or time.time()
+    if not est:
+        return [{"chave": "sensor", "titulo": "it-campo sem medida de saúde (data/itcampo_saude.json ausente)",
+                 "acao_humana": "ver o job itcampo_saude da esteira (E18, VM-1)"}]
+    idade = agora - datetime.strptime(est["t"], "%Y-%m-%d %H:%M:%S").timestamp()
+    if idade > ESTADO_VELHO_S:
+        return [{"chave": "sensor", "titulo": f"saúde do it-campo sem medida há {idade / 3600:.1f} h",
+                 "acao_humana": "ver o job itcampo_saude da esteira (E18, VM-1)"}]
+    if not est.get("ok"):
+        return [{"chave": "inacessivel", "titulo": f"it-campo inacessível pelo ssh ({est.get('erro')})",
+                 "acao_humana": "máquina desligada, sem rede ou travada — skill itcampo-queda"}]
+    out = []
+    if not est.get("gpu_responde"):
+        out.append({"chave": "gpu", "titulo": "GPU do it-campo não responde (nvidia-smi pendurado"
+                    + (f", {est.get('nvsmi_presos')} preso(s)" if est.get("nvsmi_presos") else "") + ")",
+                    "acao_humana": "driver da NVIDIA travado: reiniciar o it-campo (skill itcampo-queda); "
+                                   "se o reinício pendurar, desligamento forçado pelo dono"})
+    if est.get("tdr_24h") and not est.get("tdr_recuperou_24h"):
+        out.append({"chave": "tdr", "titulo": f"{est['tdr_24h']} TDR do driver NVIDIA em 24 h sem recuperação",
+                    "acao_humana": "conferir driver (oficial mais novo) e o que usava a GPU na hora (vLLM do OCR)"})
+    for d in est.get("discos") or []:
+        if d.get("saude") not in ("Healthy", None):
+            out.append({"chave": f"disco:{d.get('nome')}", "titulo": f"disco {d.get('nome')}: {d.get('saude')}",
+                        "acao_humana": "disco com saúde degradada: cópia do que não tem réplica e troca"})
+    for v in est.get("volumes") or []:
+        if v.get("saude") not in ("Healthy", None):
+            out.append({"chave": f"volume:{v.get('letra')}", "titulo": f"volume {v.get('letra')}: ({v.get('rotulo')}) "
+                        f"{v.get('saude')}", "acao_humana": "chkdsk do volume (com o dono)"})
+    integ = est.get("integridade") or {}
+    if integ.get("boot") != est.get("boot"):
+        out.append({"chave": "integridade:pendente", "titulo": "boot do it-campo "
+                    + ("depois de QUEDA não limpa " if est.get("queda_nao_limpa") else "") + "ainda sem verificação de "
+                    "integridade", "acao_humana": "a próxima passada verifica; se repetir, rodar "
+                    "`python -m tools.itcampo_saude --integridade`"})
+    elif not integ.get("ok"):
+        out.append({"chave": "integridade:cega", "titulo": f"verificação de integridade não mediu ({integ.get('erro')})",
+                    "acao_humana": "rodar `python -m tools.itcampo_saude --integridade` e ler a saída"})
+    else:
+        for f in integ.get("falhas") or []:
+            out.append({"chave": f"integridade:{f.split(':')[0]}", "titulo": f"integridade pós-boot: {f}",
+                        "acao_humana": "abrir o item: sqlite → recuperar da réplica; git → fsck/refazer o ref; "
+                                       "NTFS → chkdsk com o dono"})
+    return out
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--integridade", action="store_true", help="força a verificação de integridade agora")
+    a = ap.parse_args()
+    try:
+        ant = json.loads(ESTADO.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        ant = {}
+    est = sondar()
+    integ = est["integridade"] = ant.get("integridade")
+    if est.get("ok") and precisa_verificar(integ, est.get("boot"), forcar=a.integridade):
+        tent = (integ or {}).get("tentativas", 0) + 1 if (integ or {}).get("boot") == est.get("boot") else 1
+        est["integridade"] = {"boot": est["boot"], "queda_nao_limpa": est.get("queda_nao_limpa"),
+                              "tentativas": tent, **verificar_integridade()}
+    ESTADO.parent.mkdir(parents=True, exist_ok=True)
+    ESTADO.write_text(json.dumps(est, ensure_ascii=False, indent=1), encoding="utf-8")
+    with HIST.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({k: v for k, v in est.items() if k != "integridade"}, ensure_ascii=False) + "\n")
+    problemas = avaliar(est)
+    print(json.dumps({"t": est["t"], "ok": est.get("ok"), "problemas": [p["titulo"] for p in problemas]},
+                     ensure_ascii=False), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
