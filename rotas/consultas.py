@@ -32,8 +32,11 @@ def api_anomalias(orgao: Optional[str] = None, fornecedor: Optional[str] = None,
         # 11/12/2026 (auditoria do painel): 33–175 s (ORDER BY com subconsulta por OB) contra o teto de 30 s do
         # painel. Um cálculo por chave + último valor enquanto recalcula, TTL 1 h (como /api/cartel): a OB do SIAFE
         # e o modelo mudam por dia.
-        rows = _cache_calc(f"anomalias:{top}:{orgao}:{fornecedor}:{int(bool(incluir_gov))}", 3600,
-                           lambda: anomalias.top_anomalias(top, orgao, fornecedor, incluir_gov=incluir_gov))
+        # O estado_modelo (COUNT/MAX na tabela inteira, ~21 s) vai junto no mesmo valor guardado.
+        calc = _cache_calc(f"anomalias:{top}:{orgao}:{fornecedor}:{int(bool(incluir_gov))}", 3600,
+                           lambda: {"rows": anomalias.top_anomalias(top, orgao, fornecedor, incluir_gov=incluir_gov),
+                                    "modelo": anomalias.estado_modelo()})
+        rows = calc["rows"]
         itens = [{
             "ob": r.get("numero_ob"), "data": r.get("data_emissao"),
             "ug": r.get("ug_codigo"), "ug_nome": r.get("ug_nome"),
@@ -48,7 +51,7 @@ def api_anomalias(orgao: Optional[str] = None, fornecedor: Optional[str] = None,
         if orgao or fornecedor:
             from compliance_agent.analysis.benford import benford_ob
             benford = benford_ob(orgao, fornecedor)
-        modelo = anomalias.estado_modelo()   # INDISPONÍVEL (modelo não rodado sobre o SIAFE) ≠ "0 anomalias"
+        modelo = calc["modelo"]   # INDISPONÍVEL (modelo não rodado sobre o SIAFE) ≠ "0 anomalias"
         return JSONResponse({"ok": True, "n": len(itens) if modelo["estado"] != "INDISPONÍVEL" else None,
                              "itens": itens, "benford": benford, "modelo": modelo,
                              "fonte": "OB paga do SIAFE (régua _ob_paga); TFE fora",
