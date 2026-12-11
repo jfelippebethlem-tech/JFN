@@ -700,3 +700,16 @@ def test_sensor_do_motor_agrupa_falhas_e_aponta_a_familia():
     assert any("teto do recurso" in t and "3×" in t for t in fam)
     assert any("lido noutro" in t and "4×" in t for t in fam)
     assert all(p["acao_humana"] and not p["remediar"] for p in ps.values())
+
+
+def test_itcampo_medido_pela_esteira_quando_o_estado_legado_morreu():
+    """11/12/2026: o itcampo_estado.json morreu na parada de 24/11 e o sensor gritava INDISPONÍVEL toda passada.
+    O uso real do it-campo é a esteira: só é problema OCR na fila sem nada rodando nem concluído na última hora."""
+    from tools.automelhoria_geral import avaliar_itcampo_esteira
+    assert avaliar_itcampo_esteira({"fila_ocr": 6658, "rodando": 15, "feitos_1h": 40}) == []
+    assert avaliar_itcampo_esteira({"fila_ocr": 0, "rodando": 0, "feitos_1h": 0}) == []      # sem trabalho: ok
+    parado = avaliar_itcampo_esteira({"fila_ocr": 120, "rodando": 0, "feitos_1h": 0})
+    assert [p["assinatura"] for p in parado] == ["maquinas:itcampo:esteira_parada_com_fila"]
+    assert not parado[0]["remediar"]                                                     # dono/diagnóstico, não remédio
+    cego = avaliar_itcampo_esteira(None)                                                 # PG ilegível ≠ ok
+    assert [p["assinatura"] for p in cego] == ["maquinas:itcampo:sem_medida"]

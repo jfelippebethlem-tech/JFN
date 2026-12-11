@@ -702,12 +702,51 @@ def avaliar_itcampo_ocioso(hist: list[dict], agora: float) -> list[dict]:
                             len(lidas) else "sem trabalho para a CPU: ver a fila do OCR e o tools/itcampo_vigia.py"))]
 
 
+# 11/12/2026: o itcampo_estado.json (supervisor legado) morreu na parada de 24/11 e o sensor gritava INDISPONÍVEL
+# toda passada. O trabalho do it-campo agora é a esteira: o OCR (E5) só roda lá. Problema = OCR na fila sem nada
+# reservado nem concluído pelo it-campo na última hora. A saúde da máquina (GPU, TDR, disco) é do sensor_itcampo.
+def avaliar_itcampo_esteira(med: dict | None) -> list[dict]:
+    if med is None:
+        return [_p("maquinas", "itcampo:sem_medida", "it-campo: uso não medido — fluxo.jobs ilegível (INDISPONÍVEL)")]
+    if med["fila_ocr"] and not med["rodando"] and not med["feitos_1h"]:
+        return [_p("maquinas", "itcampo:esteira_parada_com_fila", f"it-campo: {med['fila_ocr']} OCR na fila e nada "
+                   "reservado nem concluído por ele na última hora",
+                   acao_humana="ver o sensor_itcampo (GPU/queda) e o supervisor da esteira no it-campo "
+                               "(skill itcampo-queda)")]
+    return []
+
+
+def _esteira_itcampo() -> dict | None:
+    sys.path.insert(0, str(_REPO))
+    try:
+        import psycopg
+        from compliance_agent.fluxo import fila
+    except ImportError:
+        return None
+    try:
+        con = fila.conectar()
+        try:
+            f, r, d = con.execute(
+                "SELECT count(*) FILTER (WHERE tipo = 'ocr' AND estado = 'fila' AND disponivel_em <= now()), "
+                "count(*) FILTER (WHERE dono = 'itcampo' AND estado = 'reservado'), "
+                "count(*) FILTER (WHERE dono = 'itcampo' AND estado = 'feito' "
+                "AND concluido_em > now() - interval '1 hour') FROM jobs "
+                "WHERE estado IN ('fila', 'reservado') OR concluido_em > now() - interval '1 hour'").fetchone()
+        finally:
+            con.close()
+    except (psycopg.Error, OSError, RuntimeError, KeyError):    # PG fora / sem DSN: o sensor está cego, não «tudo ok»
+        return None
+    return {"fila_ocr": f, "rodando": r, "feitos_1h": d}
+
+
 def sensor_maquinas() -> list[dict]:
     la = Path("/proc/loadavg").read_text().split()
     hist = []
     if VIGIA_HIST.exists():
         hist = [json.loads(ln) for ln in VIGIA_HIST.read_text(encoding="utf-8").splitlines()[-40:] if ln.strip()]
-    return avaliar_maquinas((float(la[2]), os.cpu_count() or 1), _carga_vm2(), _estado_itcampo(), _fila_ocr()) \
+    itc = _estado_itcampo()
+    return avaliar_maquinas((float(la[2]), os.cpu_count() or 1), _carga_vm2(), itc or {}, _fila_ocr()) \
+        + (avaliar_itcampo_esteira(_esteira_itcampo()) if itc is None else []) \
         + avaliar_itcampo_ocioso(hist, time.time())
 
 
