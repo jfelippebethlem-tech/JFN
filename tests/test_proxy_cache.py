@@ -1,0 +1,79 @@
+"""Caminho A (11/12/2026): o proxy tira cache_control só da ÚLTIMA mensagem e repassa o resto intacto."""
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from compliance_agent.llm import proxy_cache as PC
+
+
+def test_tira_so_da_ultima_mensagem():
+    corpo = {"system": [{"type": "text", "text": "regras", "cache_control": {"type": "ephemeral"}}],
+             "messages": [{"role": "user", "content": [{"type": "text", "text": "a", "cache_control": {"type": "ephemeral"}}]},
+                          {"role": "assistant", "content": "ok"},
+                          {"role": "user", "content": [{"type": "text", "text": "docs", "cache_control": {"type": "ephemeral"}}]}]}
+    assert PC.tirar_cache_da_ultima(corpo) == 1
+    assert "cache_control" in corpo["system"][0]
+    assert "cache_control" in corpo["messages"][0]["content"][0]
+    assert "cache_control" not in corpo["messages"][-1]["content"][0]
+    assert corpo["messages"][-1]["content"][0]["text"] == "docs"
+
+
+def test_outros_caminhos_e_nao_json_passam_intactos():
+    assert PC.reescrever("/v1/models", b'{"x":1}') == b'{"x":1}'
+    assert PC.reescrever("/v1/messages", b"nao-json") == b"nao-json"
+    assert PC.reescrever("/v1/messages", None) is None
+
+
+def test_ligado_por_tarefa_e_interruptor(monkeypatch):
+    monkeypatch.delenv("JFN_CLAUDE_PROXY_TAREFAS", raising=False)
+    monkeypatch.delenv("JFN_CLAUDE_PROXY_CACHE", raising=False)
+    assert PC.ligado("pericia_integral") and PC.ligado("leitura_integral")
+    assert not PC.ligado("conferencia_opus")
+    monkeypatch.setenv("JFN_CLAUDE_PROXY_CACHE", "0")
+    assert not PC.ligado("pericia_integral")
+
+
+def test_repasse_ponta_a_ponta(monkeypatch):
+    recebido = {}
+
+    class Alvo(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            recebido["corpo"] = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            recebido["auth"] = self.headers.get("authorization")
+            out = b'{"ok":true}'
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Alvo)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setattr(PC, "ALVO", f"http://127.0.0.1:{srv.server_address[1]}")
+    monkeypatch.setattr(PC, "_estado", {"url": None, "falhou": None, "pedidos": 0, "tirados": 0})
+    import httpx
+    u = PC.url()
+    corpo = {"messages": [{"role": "user", "content": [{"type": "text", "text": "d", "cache_control": {"type": "ephemeral"}}]}]}
+    r = httpx.post(u + "/v1/messages", json=corpo, headers={"authorization": "Bearer t"})
+    srv.shutdown()
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert "cache_control" not in recebido["corpo"]["messages"][-1]["content"][0]
+    assert recebido["auth"] == "Bearer t"
+
+
+def test_motor_aponta_o_cli_para_o_proxy(monkeypatch):
+    from compliance_agent.llm import claude_motor as M
+    monkeypatch.delenv("JFN_CLAUDE_SEM_CACHE", raising=False)
+    monkeypatch.delenv("JFN_CLAUDE_PROXY_CACHE", raising=False)
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+    monkeypatch.setattr(PC, "url", lambda: "http://127.0.0.1:9")
+    assert M.ambiente_da_tarefa("pericia_integral")["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:9"
+    assert "ANTHROPIC_BASE_URL" not in M.ambiente_da_tarefa("conferencia_opus")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://gw")
+    assert M.ambiente_da_tarefa("pericia_integral")["ANTHROPIC_BASE_URL"] == "http://gw"
+    monkeypatch.delenv("ANTHROPIC_BASE_URL")
+    monkeypatch.setattr(PC, "url", lambda: None)
+    assert "ANTHROPIC_BASE_URL" not in M.ambiente_da_tarefa("pericia_integral")

@@ -1,0 +1,120 @@
+"""Proxy local do cache (caminho A, 11/12/2026) — só 127.0.0.1, dentro do processo que chama o `claude -p`.
+
+MEDIDO 11/12: na perícia/leitura fatia a fatia, os DOCUMENTOS vão na última mensagem e o CLI marca `cache_control`
+nela — são gravados no cache (1,25 × com FORCE_PROMPT_CACHING_5M) e nunca relidos. Este proxy tira o `cache_control`
+SÓ dos blocos da ÚLTIMA mensagem de POST /v1/messages: os documentos passam a custar 1 × (entrada comum) e o system
+(regras + prefixo do processo) segue gravado e relido (teste: 2ª chamada cr=24.545, docs input=11.043).
+Não mexe em prompt, modelo, saída nem credencial; não registra cabeçalho nem corpo.
+Sobe uma vez por processo (thread daemon, porta livre). Se não subir, `url()` devolve None e o CLI vai direto.
+Interruptor: JFN_CLAUDE_PROXY_CACHE=0 (sem deploy)."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+log = logging.getLogger(__name__)
+
+ALVO = os.environ.get("JFN_CLAUDE_PROXY_ALVO", "https://api.anthropic.com")
+TAREFAS_PADRAO = "pericia_integral,leitura_integral"
+_PULA = {"host", "content-length", "connection", "accept-encoding", "transfer-encoding", "keep-alive"}
+
+_trava = threading.Lock()
+_estado: dict = {"url": None, "falhou": None, "pedidos": 0, "tirados": 0}
+
+
+def tirar_cache_da_ultima(corpo: dict) -> int:
+    """Remove `cache_control` dos blocos da última mensagem; devolve quantos tirou. System e mensagens anteriores ficam."""
+    msgs = corpo.get("messages") or []
+    cont = msgs[-1].get("content") if msgs and isinstance(msgs[-1], dict) else None
+    n = 0
+    if isinstance(cont, list):
+        for b in cont:
+            if isinstance(b, dict) and b.pop("cache_control", None) is not None:
+                n += 1
+    return n
+
+
+def reescrever(caminho: str, dados: bytes | None) -> bytes | None:
+    if not dados or not caminho.split("?")[0].endswith("/v1/messages"):
+        return dados
+    try:
+        corpo = json.loads(dados)
+    except ValueError:
+        return dados                                    # não-JSON: repassa intacto
+    n = tirar_cache_da_ultima(corpo)
+    _estado["pedidos"] += 1
+    _estado["tirados"] += n
+    return json.dumps(corpo, ensure_ascii=False).encode() if n else dados
+
+
+def _handler(cliente):
+    import httpx
+
+    class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *a):
+            pass
+
+        def _repassar(self, metodo: str):
+            n = int(self.headers.get("content-length") or 0)
+            dados = reescrever(self.path, self.rfile.read(n) if n else None)
+            cab = {k: v for k, v in self.headers.items() if k.lower() not in _PULA}
+            try:
+                with cliente.stream(metodo, ALVO + self.path, headers=cab, content=dados) as r:
+                    self.send_response(r.status_code)
+                    for k, v in r.headers.items():
+                        if k.lower() not in _PULA:
+                            self.send_header(k, v)
+                    self.send_header("connection", "close")
+                    self.end_headers()
+                    for pedaco in r.iter_raw():
+                        self.wfile.write(pedaco)
+                        self.wfile.flush()
+            except (httpx.HTTPError, OSError) as e:     # o CLI vê 502 e aplica o próprio retry
+                log.warning("proxy_cache: falha ao repassar (%s)", type(e).__name__)
+                try:
+                    self.send_error(502)
+                except OSError as e2:                   # o CLI já fechou a conexão
+                    log.debug("proxy_cache: 502 não entregue (%s)", type(e2).__name__)
+            self.close_connection = True
+
+        def do_POST(self):
+            self._repassar("POST")
+
+        def do_GET(self):
+            self._repassar("GET")
+
+    return H
+
+
+def ligado(tarefa: str) -> bool:
+    if os.environ.get("JFN_CLAUDE_PROXY_CACHE", "1") == "0":
+        return False
+    tarefas = {t.strip() for t in os.environ.get("JFN_CLAUDE_PROXY_TAREFAS", TAREFAS_PADRAO).split(",") if t.strip()}
+    return tarefa in tarefas
+
+
+def url() -> str | None:
+    """URL do proxy deste processo (sobe na 1ª vez); None se não subiu — o chamador segue direto."""
+    with _trava:
+        if _estado["url"] or _estado["falhou"]:
+            return _estado["url"]
+        try:
+            import httpx
+            cliente = httpx.Client(timeout=httpx.Timeout(3600.0, connect=30.0))
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), _handler(cliente))
+            srv.daemon_threads = True
+            threading.Thread(target=srv.serve_forever, name="proxy_cache", daemon=True).start()
+            _estado["url"] = f"http://127.0.0.1:{srv.server_address[1]}"
+        except (ImportError, OSError) as e:
+            _estado["falhou"] = type(e).__name__
+            log.warning("proxy_cache: não subiu (%s) — chamadas vão direto", _estado["falhou"])
+        return _estado["url"]
+
+
+def estado() -> dict:
+    return dict(_estado)

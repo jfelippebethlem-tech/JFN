@@ -246,6 +246,10 @@ def ambiente_da_tarefa(tarefa: str) -> dict:
         # (2ª chamada: cr=24.546). As fatias de um processo saem em sequência (Opus: mediana 23 s, máx 113 s), dentro
         # dos 5 min. JFN_CLAUDE_CACHE_5M=0 volta ao padrão do CLI sem deploy.
         env["FORCE_PROMPT_CACHING_5M"] = "1"
+    if tarefa not in sem_cache:
+        from compliance_agent.llm import proxy_cache   # caminho A: documentos da fatia sem gravação de cache
+        if "ANTHROPIC_BASE_URL" not in env and proxy_cache.ligado(tarefa) and (u := proxy_cache.url()):
+            env["ANTHROPIC_BASE_URL"] = u
     return env
 
 
