@@ -21,7 +21,8 @@ import psycopg
 from compliance_agent.llm import contingencia, ritmo_assinatura
 
 NOME = "assinatura_ritmo"
-CAMPOS = ("em", "medido_ts", "sessao_pct", "sessao_volta", "semana_pct", "semana_volta")
+CAMPOS = ("em", "medido_ts", "sessao_pct", "sessao_volta", "semana_pct", "semana_volta",
+          "ritmo_h")   # 11/12: sem ele o freio de velocidade só valia na VM-1 (nós liam o PG sem ritmo)
 
 
 def publicar(con, medida: Mapping, no: str = "vm1") -> int:

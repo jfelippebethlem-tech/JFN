@@ -223,6 +223,16 @@ def test_ritmo_no_pg_porta_fechada_sem_medicao_ou_velha(con):
 
 
 @precisa_pg
+def test_freio_de_velocidade_chega_aos_nos_pelo_pg(con):
+    """11/12/2026: o PG não levava `ritmo_h` — o freio de velocidade só valia na VM-1 e a perícia dos nós seguia."""
+    m = _medida(40.0, dias_ate_virada=1.0)
+    ritmo.publicar(con, m)
+    assert ritmo.motivo(con, "pericia_integral") is None                    # ritmo normal
+    ritmo.publicar(con, dict(m, ritmo_h=20.0))                               # 20 pontos/h com 1 dia: estoura a semana
+    assert "ritmo semanal" in (ritmo.motivo(con, "pericia_integral") or "")
+
+
+@precisa_pg
 def test_medir_e_publicar_nao_publica_medicao_que_falhou(con, monkeypatch):
     from compliance_agent.llm import ritmo_assinatura
     assert ritmo.medir_e_publicar(con, medir=lambda: {"nivel": "normal", "erro": "URLError"})["publicado"] is False
