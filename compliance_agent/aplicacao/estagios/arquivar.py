@@ -261,6 +261,11 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                 _marcar_apagado(con, processo, doc_id, sha, destino.nome)
                 ja["apagado"] = True
             if ja and ja["apagado"]:                         # idempotente: já saiu com cópia conferida
+                dono = ja["chave"].split("/", 1)[0]
+                if dono != ctx.no and not destino.conferir(ja["chave"], ja["md5"]):
+                    # 11/12/2026: a cópia do índice de `dono` aqui está velha — conferir daqui reprovava sem perda
+                    raise Adiado(f"{processo} {doc_id}: cópia {ja['chave']} está no índice de {dono}, que aqui "
+                                 f"não confere — espera {dono} reservar")
                 ef = {"processo": processo, "doc_id": doc_id, "sha256": sha, "destino": destino.nome, **ja,
                       "ja_arquivado": True, "liberado_bytes": 0, "versao": VERSAO}
                 return Resultado(efeito=ef, eventos=[])

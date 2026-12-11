@@ -214,3 +214,28 @@ def test_conferir_do_ja_na_porta_nao_exige_registro_no_pg(tmp_path, monkeypatch)
     (tmp_path / "raiz" / rel).parent.mkdir(parents=True)
     (tmp_path / "raiz" / rel).write_bytes(b"%PDF")
     assert E7.conferir(None, {"ja_na_porta": True, "rel": rel})["ok"] is False   # o original reapareceu: o E7 tem trabalho
+
+
+@precisa_pg
+def test_ja_arquivado_por_outro_no_espera_o_dono_da_chave(pg, tmp_path, monkeypatch):  # noqa: F811
+    """11/12/2026: a VM-2 arquivou e apagou; o retry caiu no it-campo, cuja cópia do índice da VM-2 estava velha — o
+    idempotente devolvia a chave `vm2/…`, a conferência reprovava e 3 `arquivar` foram a falhou_efeito sem perda
+    nenhuma. Chave de outro nó que não confere aqui ⇒ Adiado (o dono da chave confere); no próprio nó segue igual."""
+    from compliance_agent.fluxo.fila import Adiado
+    con, nome = pg
+    pdf = pdf_de(tmp_path / "001.pdf", ["nativa"])
+    rodar_e4(nome, tmp_path, pdf)
+    sha = T.sha256_arquivo(pdf)
+    nuvem = NuvemFalsa()
+    r, ok = _e7(nome, tmp_path, pdf, sha, nuvem, monkeypatch)
+    assert ok and r.efeito["apagado"]
+    velho = NuvemFalsa()                                   # o índice da VM-2 visto do it-campo: sem a chave
+    monkeypatch.setattr(E7, "obter_destino", lambda: velho)
+    c = ctx("arquivar", "sei:111", sha, 2)
+    c = type(c)(**{**c.__dict__, "no": "itcampo"})
+    pl = {"processo": PROC, "doc_id": "sei:111", "sha256": sha, "arquivo": str(pdf), "dsn": DSN, "esquema": nome,
+          "raiz_texto": str(tmp_path / "texto")}
+    with pytest.raises(Adiado, match="vm2"):
+        E7._handler(pl, c)
+    r2, ok2 = _e7(nome, tmp_path, pdf, sha, nuvem, monkeypatch, ficha=3)   # no dono (vm2) segue idempotente
+    assert ok2 and r2.efeito["ja_arquivado"]
