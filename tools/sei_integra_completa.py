@@ -511,6 +511,14 @@ async def gerar_pdf_lotes(pg, docs: list[dict], outdir: Path, *, prazo: float | 
     return r
 
 
+def lotes_nesta_posse(lotes_ant: dict | None) -> bool:
+    """Pedir lotes nesta posse? Não, se na posse anterior foram pedidos e NENHUM veio: o laço doc a doc fica com a
+    janela inteira. 11/12/2026: 57 capturas sem progresso — cada lote estourava o teto (4 × 360 s esgotavam a janela) e
+    os pendentes nem iam ao laço; toda posse repetia igual. A posse seguinte (sem `pdf_lotes`) volta a tentar lotes."""
+    a = lotes_ant or {}
+    return not (a.get("lotes_pedidos", 0) > 0 and a.get("lotes_ok", 0) == 0)
+
+
 def resumo_lotes(res: dict, docs: list[dict]) -> dict:
     """O que vai ao manifest (`pdf_lotes`): contagens e, por documento que NÃO veio pelo PDF, id/nº/título/motivo."""
     def _ent(i, motivo):
@@ -741,8 +749,9 @@ async def main():
                 _ant = _json.loads(man_path.read_text(encoding="utf-8"))
                 via_ant = {id_documento(e): e.get("via") for e in (_ant.get("docs") or [])
                            if isinstance(e, dict) and e.get("via") and id_documento(e)}
+                lotes_ant = _ant.get("pdf_lotes")
             except (OSError, ValueError, AttributeError):
-                via_ant = {}
+                via_ant, lotes_ant = {}, None
             ret = preparar_retomada(outdir, docs)   # ANTES do primeiro _grava: lê o dono de cada PDF no manifesto anterior
             if ret["movidos"]:
                 print(f"RETOMADA POR ID: {ret['mantidos']} PDFs no lugar, {ret['movidos']} mudaram de posição "
@@ -754,7 +763,11 @@ async def main():
             # Falha do complemento nunca derruba a captura — o laço segue com tudo o que faltar.
             via_pdf: dict = {}
             pendentes: set = set()
-            if PDF_LOTES:
+            usar_lotes = PDF_LOTES and lotes_nesta_posse(lotes_ant if isinstance(lotes_ant, dict) else None)
+            if PDF_LOTES and not usar_lotes:
+                print("PDF EM LOTES pulado: na passada anterior nenhum lote veio — o laço doc a doc fica com a janela",
+                      flush=True)
+            if usar_lotes:
                 t_l = _tm.monotonic()
                 try:
                     res = await gerar_pdf_lotes(pg, docs, outdir, prazo=t_lock + JANELA_LOTES_S, pular=delta_pular)

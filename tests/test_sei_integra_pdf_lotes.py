@@ -279,3 +279,14 @@ def test_documento_nao_tentado_pela_janela_leva_o_motivo_ao_manifesto():
     ramo = src[src.index("JANELA esgotada no doc"):]
     assert ramo.index('motivos[fp.name] = ("não tentado: janela da captura esgotada"') < ramo.index("else:")
     assert '**({"motivo": motivos[fp.name]} if not ok and fp.name in motivos else {})' in ramo
+
+
+def test_lotes_que_nada_entregaram_na_posse_anterior_cedem_a_janela_ao_laco():
+    """11/12/2026: 57 capturas em falhou_efeito com 0 novas: os lotes estouravam o teto (4 × 360 s = 1.461 s, janela
+    1.200/1.500 s) e os pendentes nem iam ao laço — toda posse repetia a mesma coisa, sem progresso."""
+    from tools.sei_integra_completa import lotes_nesta_posse
+    assert lotes_nesta_posse({}) is True                                    # primeira vez: tenta lotes
+    assert lotes_nesta_posse({"lotes_pedidos": 4, "lotes_ok": 1}) is True   # entregaram algo: valem
+    assert lotes_nesta_posse({"lotes_pedidos": 4, "lotes_ok": 0}) is False  # nada: o laço fica com a janela
+    assert lotes_nesta_posse({"lotes_pedidos": 0, "lotes_ok": 0}) is True   # nem pediu (tudo retomado): neutro
+    assert lotes_nesta_posse(None) is True
