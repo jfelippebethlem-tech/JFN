@@ -23,6 +23,8 @@ Os nós (VM-2, it-campo) puxam do main LOCAL da VM-1; o portão empacota a árvo
    `git push origin "<sha>:refs/heads/main"`.
 8. Mudou rota/servidor → `systemctl --user restart jfn` e MEDIR a rota depois. VM-2 e it-campo pegam no deploy
    (a cada 6 h, jobs `legado:deploy_vm2` / `legado:deploy_itcampo`).
+   Deploy fora de hora: `fila.enfileirar(..., prioridade=15)` — sem prioridade o job fica em 100 e espera atrás da
+   perícia por horas (11/12). Conferir por efeito: `git -C ~/JFN-worker log -1` no nó = SHA publicado.
 
 Mensagem: semântica (`fix:`/`feat:`), o porquê com número medido, trailer Co-Authored-By + Claude-Session.
 Cada commit dispara `graphify update` (carga sobe por ~20 min): espere antes de Chromium/DuckDB na VM-1.
