@@ -128,8 +128,16 @@ def _valores_reais(texto: str) -> list[float]:
 
 
 def _de_manchetes(ctx: sensores.Ctx) -> list[Afirmacao]:
+    # 12/12/2026: só é manchete o que o painel PINTA. Superfície bloqueada pelo gate O7.3 (detector fora do Tier 1)
+    # mostra "—" e o motivo, nunca o número — julgá-la como afirmação pública reprovava 4 cards invisíveis por 209
+    # rodadas. Fora da fila, a poda marca o juízo antigo como retirado; no Tier 1 ela volta a ser julgada.
+    from compliance_agent.qualidade import manchete_painel
+    gate = manchete_painel.estado(inventario=ctx.repo / "config" / "qualidade_inventario.yaml")
+    bloqueadas = {s["id"] for s in gate["superficies"] if not s["liberada"]}
     out = []
     for m in ctx.manchetes():
+        if m["id"] in bloqueadas:
+            continue
         try:
             p = ctx.payload(m["rota"])
         except RuntimeError:
