@@ -202,7 +202,7 @@ def test_log_registra_tokens_do_usage_do_cli():
     r = M.pensar("pericia_integral", "P", executar=Duble(saida=json.dumps(corpo)), espera=0)
     assert r and r.texto == "ok"
     linha = [l for l in M._log_arq().read_text(encoding="utf-8").splitlines() if "tarefa=pericia_integral ok" in l][-1]
-    assert linha.endswith("s tok in=3 cw=70000 cr=9000 out=1234")
+    assert "s tok in=3 cw=70000 cr=9000 out=1234 w1h=0 px=" in linha    # 11/12: + TTL de 1 h e proxy
 
 
 @pytest.mark.parametrize("usage", [None, "x", {"input_tokens": "nao-numero"}])

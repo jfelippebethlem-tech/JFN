@@ -480,7 +480,14 @@ def _tokens_do_corpo(corpo: dict) -> str:
                                            "output_tokens")]
     except (TypeError, ValueError):
         return ""
-    return " tok in={} cw={} cr={} out={}".format(*v)
+    w1h = int(((u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0)) if isinstance(
+        u.get("cache_creation"), dict) else 0
+    from compliance_agent.llm import proxy_cache
+    e = proxy_cache.estado()
+    px = f"{e['tirados']}/{e['pedidos']}" if e.get("url") and e.get("pid") == os.getpid() else "-"
+    # 11/12/2026: w1h = gravação de cache de 1 h (2 × a entrada; deve ser 0 com FORCE_PROMPT_CACHING_5M); px = cache
+    # tirado pelo proxy / pedidos neste processo ("-" = a chamada foi direto, sem o proxy)
+    return " tok in={} cw={} cr={} out={}".format(*v) + f" w1h={w1h} px={px}"
 
 
 def _tratar_tipo(tipo: str, motivo: str, bruto: str = "") -> None:
