@@ -30,7 +30,9 @@ BRACOS = {
     "ruido": {},
     "sonnet": {"modelo": SONNET},
     "esforco_medium": {"env": {"JFN_CLAUDE_ESFORCO": "pericia_integral=medium"}},
+    "esforco_low": {"env": {"JFN_CLAUDE_ESFORCO": "pericia_integral=low"}},
     "indice": {"env": {"JFN_PERICIA_INDICE": "1"}},
+    "marca_curta": {"env": {"JFN_PROMPT_MARCA_CURTA": "pericia_integral"}},
     "sem_rodape": {"env": {"JFN_PERICIA_SEM_RODAPE": "1"}},
 }
 

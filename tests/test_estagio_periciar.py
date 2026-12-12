@@ -635,3 +635,23 @@ def test_rodape_do_sei_sai_so_a_formula_e_fica_quem_assinou(monkeypatch):
     for fora in ("horário oficial", "Decreto nº 48.209", "autenticidade", "CRC", "Referência: Processo"):
         assert fora not in d.texto
     assert fatos.texto == t and len(d.texto) < len(t) * 0.5
+
+
+def test_marcacao_compacta_e_opt_in_e_mantem_o_bloco_fechado_pelo_marcador_inteiro(monkeypatch):
+    """12/12/2026: o marcador de 10 letras por linha era 24% do enviado. Compacta (só nas tarefas listadas): linha com
+    2 letras, abertura/fecho com o marcador inteiro, sem sha no cabeçalho quando não se exige citação. Padrão intacto."""
+    from compliance_agent.adaptadores.llm import prompt_seguro as PS
+    docs = [PS.Documento(documento_id="sei:1", texto="linha um\n\nlinha três", versao_sha256="a" * 64)]
+    tok = "QWERTYUIOP"
+    s0, u0 = PS.montar("SIS", "INSTR", docs, token=tok, abstencao=True)
+    assert f"{tok}| linha um" in u0 and "versao_sha256=" + "a" * 64 in u0 and PS.REGRA_DADOS in s0   # padrão de sempre
+    s1, u1 = PS.montar("SIS", "INSTR", docs, token=tok, abstencao=True, compacto=True)
+    corpo = u1.split(f"<<<DADOS marcador={tok}>>>\n")[1].split(f"\n<<<FIM DOS DADOS marcador={tok}>>>")[0].split("\n")
+    assert all(ln.startswith("QW|") for ln in corpo) and "QW|linha um" in corpo and "QW|" in corpo   # toda linha, até a vazia
+    assert "versao_sha256" not in u1 and tok + "|" not in u1 and len(u1) < len(u0)
+    assert PS.REGRA_DADOS_COMPACTA in s1 and "2 primeiras letras" in s1
+    assert "versao_sha256=" in PS.montar("S", "I", docs, token=tok, citacao=True, compacto=True)[1]    # citação exige o sha
+    monkeypatch.delenv(PS.ENV_MARCA_CURTA, raising=False)
+    assert not PS.compacta("pericia_integral")
+    monkeypatch.setenv(PS.ENV_MARCA_CURTA, "pericia_integral")
+    assert PS.compacta("pericia_integral") and not PS.compacta("leitura_integral")

@@ -763,8 +763,9 @@ def chamar(tarefa: str, mensagens: list[dict], *, prompt_version: str, modelo_pr
         raise MascaraFalhou(f"tarefa '{tarefa}': CPF com DV válido sobrou depois da máscara — nada foi enviado")
     token = PS.novo_token("\n".join([d.texto for d in docs_m] + [str(v) for d in docs_m
                                                                  for v in d.metadados.values()])) if docs else None
+    compacto = bool(docs) and PS.compacta(tarefa)
     sistema, prompt = PS.montar(sist_m, prompt_m, docs_m, token=token, abstencao=schema is not None,
-                                citacao=exigir_citacao)
+                                citacao=exigir_citacao, compacto=compacto)
     n_susp, alvos = PS.alvos_de_injecao(docs, sistema0 + "\n" + prompt0) if docs else (None, set())
 
     def desm(t: str) -> str:
@@ -777,7 +778,7 @@ def chamar(tarefa: str, mensagens: list[dict], *, prompt_version: str, modelo_pr
     comuns = {"injecao_suspeita": n_susp, "mascarados": len(mapa)}
     comp = ch = None
     if cache:
-        comp = C.componentes(montagem=PS.VERSAO_MONTAGEM, tarefa=tarefa, sistema=sistema0, prompt=prompt0,
+        comp = C.componentes(montagem=PS.VERSAO_MONTAGEM_COMPACTA if compacto else PS.VERSAO_MONTAGEM, tarefa=tarefa, sistema=sistema0, prompt=prompt0,
                              documentos=resumo_docs, prompt_version=prompt_version, modelo=modelo_pref, regra=regra,
                              schema=schema_r, contexto=contexto, classe_dado=classe_dado, candidatos=candidatos,
                              exigir_citacao=exigir_citacao)
