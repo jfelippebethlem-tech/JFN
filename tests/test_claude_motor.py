@@ -241,3 +241,8 @@ def test_cache_de_5_min_onde_ha_cache(monkeypatch):
     assert "FORCE_PROMPT_CACHING_5M" not in M.ambiente_da_tarefa("conferencia_opus")
     monkeypatch.setenv("JFN_CLAUDE_CACHE_5M", "0")
     assert "FORCE_PROMPT_CACHING_5M" not in M.ambiente_da_tarefa("pericia_integral")
+
+
+def test_motor_nao_dispara_a_autoatualizacao_do_cli():
+    """12/12/2026: o `npm install` da autoatualização tira o binário do ar por segundos (rc=127 na chamada seguinte)."""
+    assert M.ambiente_da_tarefa("pericia_integral")["DISABLE_AUTOUPDATER"] == "1"

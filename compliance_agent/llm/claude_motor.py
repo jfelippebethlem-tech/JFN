@@ -238,6 +238,10 @@ SEM_CACHE_PADRAO = "conferencia_opus,juiz_qualidade,conferencia_e12"
 
 def ambiente_da_tarefa(tarefa: str) -> dict:
     env = ambiente_limpo()
+    # 12/12/2026: cada `claude -p` do motor disparava a autoatualização (`npm install --global @anthropic-ai/claude-code`,
+    # várias vezes no dia); durante a instalação o binário some e a chamada seguinte falha com rc=127 («claude: No such
+    # file») — derrubou 3 braços de A/B na VM-1. Quem atualiza o CLI é a sessão interativa/update geral, não o motor.
+    env["DISABLE_AUTOUPDATER"] = "1"
     sem_cache = {t.strip() for t in os.environ.get("JFN_CLAUDE_SEM_CACHE", SEM_CACHE_PADRAO).split(",") if t.strip()}
     if tarefa in sem_cache:
         env["DISABLE_PROMPT_CACHING"] = "1"
@@ -259,7 +263,8 @@ def ambiente_da_tarefa(tarefa: str) -> dict:
     if "microsoft" in os.uname().release.lower():
         # 12/12/2026 MEDIDO no it-campo: o `claude` do WSL é o do npm do WINDOWS, e processo do Windows só recebe
         # as variáveis listadas em WSLENV — proxy e cache de 5 min não chegavam (px=0/0, w1h = cw)
-        nossas = [k for k in ("ANTHROPIC_BASE_URL", "FORCE_PROMPT_CACHING_5M", "DISABLE_PROMPT_CACHING") if k in env]
+        nossas = [k for k in ("ANTHROPIC_BASE_URL", "FORCE_PROMPT_CACHING_5M", "DISABLE_PROMPT_CACHING",
+                                   "DISABLE_AUTOUPDATER") if k in env]
         ja = [x for x in env.get("WSLENV", "").split(":") if x]
         env["WSLENV"] = ":".join(ja + [k for k in nossas if k not in ja])
     return env

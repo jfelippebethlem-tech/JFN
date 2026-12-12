@@ -114,4 +114,5 @@ def test_no_wsl_as_variaveis_do_cache_atravessam_para_o_cli_do_windows(monkeypat
     monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
     monkeypatch.setenv("WSLENV", "USERPROFILE/p")
     e = M.ambiente_da_tarefa("pericia_integral")
-    assert e["WSLENV"].split(":") == ["USERPROFILE/p", "ANTHROPIC_BASE_URL", "FORCE_PROMPT_CACHING_5M"]
+    assert e["WSLENV"].split(":") == ["USERPROFILE/p", "ANTHROPIC_BASE_URL", "FORCE_PROMPT_CACHING_5M",
+                                    "DISABLE_AUTOUPDATER"]
