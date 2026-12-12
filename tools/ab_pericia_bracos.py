@@ -23,11 +23,13 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ))
-ESTADO = RAIZ / "data" / "ab_pericia_bracos.json"
+ESTADO = Path(os.environ.get("JFN_AB_ESTADO") or RAIZ / "data" / "ab_pericia_bracos.json")   # uma amostra por arquivo
 SONNET, OPUS = "claude-sonnet-5-5", "claude-opus-5-5"
 # braço → o que muda. `modelo` troca o juiz; `env` liga um interruptor do motor/da perícia só durante a chamada.
 BRACOS = {
     "ruido": {},
+    "ruido2": {},                                  # 2ª tiragem do mesmo modelo: a largura do ruído entre leituras
+    "marca_curta2": {"env": {"JFN_PROMPT_MARCA_CURTA": "pericia_integral"}},
     "sonnet": {"modelo": SONNET},
     "esforco_medium": {"env": {"JFN_CLAUDE_ESFORCO": "pericia_integral=medium"}},
     "esforco_low": {"env": {"JFN_CLAUDE_ESFORCO": "pericia_integral=low"}},

@@ -58,6 +58,7 @@ REGRA_CITACAO = (
 # fecho do bloco seguem com o marcador inteiro (é ele que o documento não consegue forjar — o prefixo de linha é posto
 # em TODA linha, então adivinhá-lo não abre nada). Sem citação exigida, o cabeçalho não leva o sha (64 hex/documento).
 ENV_MARCA_CURTA = "JFN_PROMPT_MARCA_CURTA"
+ENV_MARCA_CURTA_PERICIA = "JFN_PERICIA_MARCA_CURTA"
 VERSAO_MONTAGEM_COMPACTA = "spot-v2c"
 REGRA_DADOS_COMPACTA = REGRA_DADOS.replace(
     "e CADA linha do bloco começa com esse marcador.",
@@ -68,6 +69,8 @@ assert REGRA_DADOS_COMPACTA != REGRA_DADOS
 def compacta(tarefa: str) -> bool:
     import os
     ts = {t.strip() for t in os.environ.get(ENV_MARCA_CURTA, "").split(",") if t.strip()}
+    if tarefa == "pericia_integral" and os.environ.get(ENV_MARCA_CURTA_PERICIA, "0").strip() == "1":
+        return True                               # interruptor `pericia_marca_curta` (fluxo/interruptores.py)
     return bool(tarefa) and (tarefa in ts or "*" in ts)
 
 

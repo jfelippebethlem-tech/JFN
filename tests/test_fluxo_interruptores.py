@@ -23,7 +23,8 @@ def test_chaves_cobrem_os_setups_do_dono_e_cada_uma_tem_a_sua_variavel():
         "freio_pausado_ate": "JFN_ASSINATURA_FREIO_PAUSADO_ATE",
         "pericia_volumoso_sonnet": "JFN_PERICIA_VOLUMOSO_SONNET",
         "pericia_indice_processo": "JFN_PERICIA_INDICE",
-        "pericia_sem_rodape_sei": "JFN_PERICIA_SEM_RODAPE"}
+        "pericia_sem_rodape_sei": "JFN_PERICIA_SEM_RODAPE",
+        "pericia_marca_curta": "JFN_PERICIA_MARCA_CURTA"}
 
 
 @pytest.mark.parametrize("chave,valor,esperado", [

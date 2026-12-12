@@ -87,7 +87,13 @@ CHAVES: dict[str, Chave] = {
     "pericia_sem_rodape_sei": Chave("JFN_PERICIA_SEM_RODAPE", "bool", "0",
                                     "1 = tira do texto ENVIADO as fórmulas do rodapé do SEI (cauda legal da assinatura, "
                                     "bloco de autenticidade, «Referência: Processo»; 3,2% do texto); quem/quando "
-                                    "assinou fica — estagios/periciar.sem_rodape_sei"),
+                                    "assinou fica (A/B 12/12: só −1% em tokens; achados 20 × 23 do ruído) — "
+                                    "estagios/periciar.sem_rodape_sei"),
+    "pericia_marca_curta": Chave("JFN_PERICIA_MARCA_CURTA", "bool", "0",
+                                 "1 = na perícia o marcador de dados por linha tem 2 letras em vez de 10 (abertura e "
+                                 "fecho do bloco seguem inteiros). A/B 12/12, 29 fatias × 2 tiragens: entrada −32%, "
+                                 "peso −17,6%, graus 169 e 171/174 (ruído 169 e 168), achados 21 e 23 (ruído 23 e 23) "
+                                 "— adaptadores/llm/prompt_seguro.compacta"),
 }
 
 

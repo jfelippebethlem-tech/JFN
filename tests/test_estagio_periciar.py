@@ -655,3 +655,6 @@ def test_marcacao_compacta_e_opt_in_e_mantem_o_bloco_fechado_pelo_marcador_intei
     assert not PS.compacta("pericia_integral")
     monkeypatch.setenv(PS.ENV_MARCA_CURTA, "pericia_integral")
     assert PS.compacta("pericia_integral") and not PS.compacta("leitura_integral")
+    monkeypatch.delenv(PS.ENV_MARCA_CURTA)
+    monkeypatch.setenv(PS.ENV_MARCA_CURTA_PERICIA, "1")                      # o interruptor da perícia: só a perícia
+    assert PS.compacta("pericia_integral") and not PS.compacta("leitura_integral")
