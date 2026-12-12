@@ -53,3 +53,11 @@ Faltou a terceira em 11/12: os 4 jobs saíram VAZIOS (`fatias: []`, laudo INCERT
 - Docs da fatia entram como ENTRADA comum pelo proxy (`llm/proxy_cache.py`); log do motor mostra `px=N/N` e `w1h=0`.
   `px=-(motivo)` = foi direto (filtro de saída da fatia, WSL do it-campo — skill jfn/cota §3).
 - Saída ≈ 60% do custo do Sonnet: é onde sobra peso, e só se mexe com A/B (§3).
+- **Marcação compacta** (`pericia_marca_curta`=1 desde 12/12): o marcador de dados por linha tem 2 letras em vez de 10
+  (`prompt_seguro.compacta`); abertura e fecho do bloco seguem inteiros. A/B: entrada −32%, peso −17,6% no Opus, graus e
+  achados dentro do ruído em 2 tiragens; no Sonnet entrada −25%. É a maior alavanca de entrada medida.
+- **Reprovados em 12/12 (não repetir)**: esforço `low` (prosa dos achados −42%, achados 19 × 23); Sonnet achando em
+  fatia comum do Opus (17 achados × 23; graus iguais) — «Sonnet acha, Opus classifica» perde ~1/4 dos achados; rodapé
+  do SEI (`pericia_sem_rodape_sei`) só −1% em tokens, fica desligado.
+- **Régua de ruído**: sempre 2 tiragens (`ruido`, `ruido2`) — a contagem de achados varia ±3 em 29 fatias entre leituras
+  iguais; uma tiragem só já fez um braço bom parecer perda. Amostra separada por arquivo: `JFN_AB_ESTADO`.
