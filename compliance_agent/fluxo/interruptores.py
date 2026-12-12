@@ -89,6 +89,10 @@ CHAVES: dict[str, Chave] = {
                                     "bloco de autenticidade, «Referência: Processo»; 3,2% do texto); quem/quando "
                                     "assinou fica (A/B 12/12: só −1% em tokens; achados 20 × 23 do ruído) — "
                                     "estagios/periciar.sem_rodape_sei"),
+    "pericia_sem_letra_espacada": Chave("JFN_PERICIA_SEM_LETRA_ESPACADA", "bool", "0",
+                                        "1 = no envio da perícia o texto com um espaço entre cada letra (guia de "
+                                        "INSS/FGTS, folha: 12,7% do texto dos maiores processos) vai juntado; a citação "
+                                        "segue ancorada no original — estagios/periciar.sem_letra_espacada"),
     "pericia_marca_curta": Chave("JFN_PERICIA_MARCA_CURTA", "bool", "0",
                                  "1 = na perícia o marcador de dados por linha tem 2 letras em vez de 10 (abertura e "
                                  "fecho do bloco seguem inteiros). A/B 12/12, 29 fatias × 2 tiragens: entrada −32%, "

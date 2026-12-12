@@ -658,3 +658,19 @@ def test_marcacao_compacta_e_opt_in_e_mantem_o_bloco_fechado_pelo_marcador_intei
     monkeypatch.delenv(PS.ENV_MARCA_CURTA)
     monkeypatch.setenv(PS.ENV_MARCA_CURTA_PERICIA, "1")                      # o interruptor da perícia: só a perícia
     assert PS.compacta("pericia_integral") and not PS.compacta("leitura_integral")
+
+
+def test_letra_espacada_vai_juntada_no_envio_e_a_citacao_ancora_no_original(monkeypatch):
+    """12/12/2026: 12,7% do texto dos maiores processos vinha com um espaço entre cada letra. No envio junta; o texto
+    normal não muda; a citação do trecho juntado é achada no original espaçado."""
+    from compliance_agent.adaptadores.llm import prompt_seguro as PS
+    orig = "3 0 0 I N D P E N S I O N I S T      0 , 0 0      3 7 . 1 8 5 , 7 1\nDespacho de a 5 de maio e o resto normal."
+    docs = [PS.Documento(documento_id="sei:9", texto=orig, versao_sha256="b" * 64)]
+    monkeypatch.delenv(P.ENV_SEM_ESPACADO, raising=False)
+    assert P.sem_letra_espacada(docs) is docs
+    monkeypatch.setenv(P.ENV_SEM_ESPACADO, "1")
+    t = P.sem_letra_espacada(docs)[0].texto
+    assert t == "300INDPENSIONIST 0,00 37.185,71\nDespacho de a 5 de maio e o resto normal."
+    ini, fim = P._localizar_espacado("INDPENSIONIST 0,00 37.185,71", orig)
+    assert orig[ini:fim].startswith("I N D") and orig[ini:fim].endswith("7 1")
+    assert P._localizar_espacado("resto normal", "texto sem letra espaçada, resto normal") is None   # só doc espaçado

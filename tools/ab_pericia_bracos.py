@@ -28,6 +28,7 @@ SONNET, OPUS = "claude-sonnet-5-5", "claude-opus-5-5"
 # braço → o que muda. `modelo` troca o juiz; `env` liga um interruptor do motor/da perícia só durante a chamada.
 BRACOS = {
     "ruido": {},
+    "sem_espacado": {"env": {"JFN_PERICIA_SEM_LETRA_ESPACADA": "1"}},
     "ruido2": {},                                  # 2ª tiragem do mesmo modelo: a largura do ruído entre leituras
     "marca_curta2": {"env": {"JFN_PROMPT_MARCA_CURTA": "pericia_integral"}},
     "sonnet": {"modelo": SONNET},

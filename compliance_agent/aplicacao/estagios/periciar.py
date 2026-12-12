@@ -708,7 +708,7 @@ def ancorar_achado(a: dict, originais: dict, mapa: dict) -> dict:
     d = originais.get(doc_id)
     if d is None:
         return {**base, "estado": FALHA_CITACAO, "motivo": f"documento {doc_id!r} não existe no processo"}
-    span = E8.localizar(cit, d["texto"])
+    span = E8.localizar(cit, d["texto"]) or _localizar_espacado(cit, d["texto"])
     if span is None:
         return {**base, "estado": FALHA_CITACAO, "motivo": "citação não existe no documento"}
     ini, fim = span
@@ -1058,6 +1058,46 @@ def sem_rodape_sei(documentos: list) -> list:
     return saida
 
 
+# 12/12/2026 MEDIDO (14 maiores processos de 3 dias, 50,7 M chars): 12,7% do texto periciado vem com UM ESPAÇO ENTRE
+# CADA LETRA («C R E D T R A B A      2 . 2 1 6 , 8 4» — guia de INSS/FGTS, folha), e em dois processos é 40% do
+# texto. O dobro de caracteres e um token por letra. No ENVIO (interruptor `pericia_sem_letra_espacada`) o trecho
+# espaçado é juntado («CREDTRABA 2.216,84»): espaço simples some, dois ou mais viram um. A chave da fatia e o texto
+# guardado não mudam; a citação volta a ser achada no original por `_localizar_espacado`.
+ENV_SEM_ESPACADO = "JFN_PERICIA_SEM_LETRA_ESPACADA"
+def _linha_espacada(ln: str) -> bool:
+    ps = ln.split()
+    return len(ps) >= 6 and sum(1 for x in ps if len(x) == 1) >= 0.8 * len(ps)
+
+
+def _juntar_espacado(texto: str) -> str:
+    if not any(_linha_espacada(ln) for ln in texto.split("\n")):
+        return texto
+    return "\n".join(re.sub(r" +", lambda e: "" if len(e.group(0)) == 1 else " ", ln.strip())
+                     if _linha_espacada(ln) else ln for ln in texto.split("\n"))
+
+
+def sem_letra_espacada(documentos: list) -> list:
+    """Os documentos como vão ao modelo: trechos de letras espaçadas juntados (interruptor acima). Padrão: intactos."""
+    if os.environ.get(ENV_SEM_ESPACADO, "0").strip() != "1":
+        return documentos
+    from dataclasses import replace
+    saida = []
+    for d in documentos:
+        t = d.texto if d.documento_id == DOC_FATOS else _juntar_espacado(d.texto)
+        saida.append(d if t == d.texto else replace(d, texto=t, paginas=None))
+    return saida
+
+
+def _localizar_espacado(citacao: str, texto: str) -> tuple[int, int] | None:
+    """Citação de trecho que foi ao modelo JUNTADO, achada no original espaçado: só a diferença de espaços é tolerada
+    (agora também dentro da palavra), e só em documento que tem letra espaçada."""
+    nucleo = "".join((citacao or "").split())
+    if not nucleo or len(nucleo) > 600 or not any(_linha_espacada(ln) for ln in (texto or "").split("\n")):
+        return None
+    m = re.search(r"\s*".join(re.escape(c) for c in nucleo), texto)
+    return (m.start(), m.end()) if m else None
+
+
 def juiz_assinatura(con_fluxo=None, modelo: str = MODELO) -> Juiz:
     """Opus pela ASSINATURA via gateway (camada 2 só), com os documentos em `documentos` (o gateway faz o datamarking
     e a detecção de injeção). Ritmo contido ⇒ None."""
@@ -1070,7 +1110,7 @@ def juiz_assinatura(con_fluxo=None, modelo: str = MODELO) -> Juiz:
         try:
             r = G.chamar(TAREFA, [{"role": "system", "content": sis_c}, {"role": "user", "content": instr_c}],
                          prompt_version=PROMPT_VERSION, modelo_pref=modelo, classe_dado="interno",
-                         documentos=sem_rodape_sei(documentos), max_tokens=MAX_TOKENS_SAIDA, timeout=900,
+                         documentos=sem_letra_espacada(sem_rodape_sei(documentos)), max_tokens=MAX_TOKENS_SAIDA, timeout=900,
                          so_camadas=[2])
         except (G.SemProvedor, G.OrcamentoEsgotado, G.CamadaForaDaPolitica) as e:
             print(f"periciar: assinatura não julgou — {str(e)[:200]}", file=sys.stderr)
