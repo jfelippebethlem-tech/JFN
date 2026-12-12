@@ -284,7 +284,22 @@ def _morrer_com_o_chamador(pai: int):
     return _pre
 
 
+ESPERA_BINARIO_S = 20.0     # 12/12/2026: a reinstalação do CLI pelo npm tira o binário do ar por alguns segundos
+
+
 def _executar_cli(cmd: list[str], entrada: str, env: dict, cwd: Path, timeout: float) -> tuple[int, str, str]:
+    """`_executar_cli_uma_vez`, repetindo (até 3 esperas) quando o binário do CLI sumiu (rc=127 «No such file»): a
+    autoatualização das sessões interativas reinstala o pacote e a chamada caía como «nenhuma camada respondeu»."""
+    for _ in range(3):
+        rc, out, err = _executar_cli_uma_vez(cmd, entrada, env, cwd, timeout)
+        if rc != 127 or "No such file" not in (err or ""):
+            return rc, out, err
+        logger.warning("claude_motor: binário do CLI ausente (rc=127) — espero %.0f s e repito", ESPERA_BINARIO_S)
+        time.sleep(ESPERA_BINARIO_S)
+    return _executar_cli_uma_vez(cmd, entrada, env, cwd, timeout)
+
+
+def _executar_cli_uma_vez(cmd: list[str], entrada: str, env: dict, cwd: Path, timeout: float) -> tuple[int, str, str]:
     """Roda o CLI em grupo de processo próprio; no prazo estourado mata o GRUPO (por PID, nunca pkill). No Linux o CLI
     morre junto com o chamador (PR_SET_PDEATHSIG)."""
     pre = _morrer_com_o_chamador(os.getpid()) if os.uname().sysname == "Linux" else None

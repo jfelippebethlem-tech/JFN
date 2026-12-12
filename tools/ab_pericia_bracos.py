@@ -31,6 +31,7 @@ BRACOS = {
     "sonnet": {"modelo": SONNET},
     "esforco_medium": {"env": {"JFN_CLAUDE_ESFORCO": "pericia_integral=medium"}},
     "indice": {"env": {"JFN_PERICIA_INDICE": "1"}},
+    "sem_rodape": {"env": {"JFN_PERICIA_SEM_RODAPE": "1"}},
 }
 
 

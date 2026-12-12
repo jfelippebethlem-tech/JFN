@@ -246,3 +246,13 @@ def test_cache_de_5_min_onde_ha_cache(monkeypatch):
 def test_motor_nao_dispara_a_autoatualizacao_do_cli():
     """12/12/2026: o `npm install` da autoatualização tira o binário do ar por segundos (rc=127 na chamada seguinte)."""
     assert M.ambiente_da_tarefa("pericia_integral")["DISABLE_AUTOUPDATER"] == "1"
+
+
+def test_binario_do_cli_ausente_espera_e_repete(monkeypatch):
+    """12/12/2026: `npm install` da autoatualização tira o `claude` do ar; rc=127 não pode virar «não respondeu»."""
+    saidas = [(127, "", "nice: 'claude': No such file or directory"), (0, "{}", "")]
+    monkeypatch.setattr(M, "_executar_cli_uma_vez", lambda *a: saidas.pop(0))
+    monkeypatch.setattr(M, "ESPERA_BINARIO_S", 0.0)
+    assert M._executar_cli(["nice", "claude"], "", {}, None, 1) == (0, "{}", "") and not saidas
+    saidas[:] = [(127, "", "outro erro")]                                   # controle: 127 de outra causa não repete
+    assert M._executar_cli(["x"], "", {}, None, 1)[0] == 127 and not saidas

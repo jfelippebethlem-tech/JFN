@@ -613,3 +613,25 @@ def test_indice_do_processo_so_ligado_e_com_titulo_higienizado(tmp_path, monkeyp
     assert "PEÇAS DO PROCESSO" in com[0] and "Atesto (1000002)" in com[0]
     assert "<<<" not in com[0].split("PEÇAS DO PROCESSO")[1].split("EIXOS")[0] and "{x}" not in com[0]
     assert com[0].split("\n", 1)[1] == com[1].split("\n", 1)[1]          # igual em toda fatia ⇒ cabe no prefixo cacheado
+
+
+def test_rodape_do_sei_sai_so_a_formula_e_fica_quem_assinou(monkeypatch):
+    """12/12/2026: nome, cargo, data e hora da assinatura são prova e ficam; sai a cauda legal, o bloco de autenticidade
+    e a «Referência». Controle negativo: desligado não muda nada; o bloco de fatos nunca é tocado."""
+    from compliance_agent.adaptadores.llm import prompt_seguro as PS
+    t = ("Atesto a execução.\nDocumento assinado eletronicamente por Fulano de Tal, Fiscal do Contrato, em 10/04/2026, "
+         "às 15:32, conforme horário oficial de Brasília, com fundamento nos art. 28º e 29º do Decreto nº 48.209,\n"
+         "de 19 de setembro de 2022.\nA autenticidade deste documento pode ser conferida no site\n"
+         "http://sei.rj.gov.br/sei/controlador_externo.php?acao=documento_conferir&id_orgao_acesso_externo=6,\n"
+         "informando o código verificador 143610062 e o código CRC 7C3D12E7.\n"
+         "Referência: Processo nº SEI-020001/000424/2026\nSEI nº 123283090\nRua X, 10")
+    docs = [PS.Documento(documento_id="sei:1", texto=t), PS.Documento(documento_id=P.DOC_FATOS, texto=t)]
+    monkeypatch.delenv(P.ENV_SEM_RODAPE, raising=False)
+    assert P.sem_rodape_sei(docs) is docs
+    monkeypatch.setenv(P.ENV_SEM_RODAPE, "1")
+    d, fatos = P.sem_rodape_sei(docs)
+    assert "assinado eletronicamente por Fulano de Tal, Fiscal do Contrato, em 10/04/2026, às 15:32" in d.texto
+    assert "Atesto a execução." in d.texto and "Rua X, 10" in d.texto
+    for fora in ("horário oficial", "Decreto nº 48.209", "autenticidade", "CRC", "Referência: Processo"):
+        assert fora not in d.texto
+    assert fatos.texto == t and len(d.texto) < len(t) * 0.5

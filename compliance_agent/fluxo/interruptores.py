@@ -84,6 +84,10 @@ CHAVES: dict[str, Chave] = {
                                      "1 = o contexto do processo lista todas as peças lidas, para a fatia não registrar "
                                      "lacuna/diligência de peça que está em outra fatia (A/B 12/12: lacunas 131→10, "
                                      "graus iguais, achados 3→5) — estagios/periciar.indice_do_processo"),
+    "pericia_sem_rodape_sei": Chave("JFN_PERICIA_SEM_RODAPE", "bool", "0",
+                                    "1 = tira do texto ENVIADO as fórmulas do rodapé do SEI (cauda legal da assinatura, "
+                                    "bloco de autenticidade, «Referência: Processo»; 3,2% do texto); quem/quando "
+                                    "assinou fica — estagios/periciar.sem_rodape_sei"),
 }
 
 

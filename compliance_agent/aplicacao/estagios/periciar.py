@@ -1028,6 +1028,36 @@ def prefixo_do_processo(sis: str, instr: str) -> tuple[str, str]:
             cab)
 
 
+# 12/12/2026 (dono: «pequenos e precisos ganhos fazem toda diferença no final»): fórmulas do rodapé do SEI repetidas em
+# todo documento — medido em 60 processos (4,07 M chars): cauda legal da assinatura 1,20%, bloco de autenticidade
+# 1,55%, «Referência: Processo nº … SEI nº …» 0,42% = 3,2% do texto. QUEM assinou, cargo, data e hora FICAM (é prova:
+# atesto, segregação de funções). Sai só no texto ENVIADO: a chave da fatia e a âncora da citação seguem no original.
+ENV_SEM_RODAPE = "JFN_PERICIA_SEM_RODAPE"
+_RX_RODAPE_SEI = (
+    re.compile(r",\s+conforme\s+hor[áa]rio\s+oficial\s+de\s+Bras[íi]lia,\s+com\s+fundamento\s+no[s]?\s+art[^;]{0,60}?"
+               r"Decreto\s+n[ºo°.]*\s*[\d.]+,\s+de\s+\d{1,2}\s+de\s+\w+\s+de\s+\d{4}\.?", re.I),
+    re.compile(r"A\s+autenticidade\s+deste\s+documento\s+pode\s+ser\s+conferida\s+no\s+site\s+http\S+"
+               r"(?:\s+\S*(?:controlador_externo|acao=|id_orgao)\S*){0,3},?\s+informando\s+o\s+c[óo]digo\s+verificador\s+"
+               r"\d+\s+e\s+o\s+c[óo]digo\s+CRC\s+\w+\.?", re.I),
+    re.compile(r"Refer[êe]ncia:\s*Processo\s+n[ºo°]\s+SEI-[\d/]+\s+SEI\s+n[ºo°]\s+\d+", re.I),
+)
+
+
+def sem_rodape_sei(documentos: list) -> list:
+    """Os documentos como vão ao modelo: sem as fórmulas do rodapé do SEI (interruptor `pericia_sem_rodape_sei`)."""
+    if os.environ.get(ENV_SEM_RODAPE, "0").strip() != "1":
+        return documentos
+    from dataclasses import replace
+    saida = []
+    for d in documentos:
+        t = d.texto
+        if d.documento_id != DOC_FATOS:
+            for rx in _RX_RODAPE_SEI:
+                t = rx.sub("", t)
+        saida.append(d if t == d.texto else replace(d, texto=t, paginas=None))
+    return saida
+
+
 def juiz_assinatura(con_fluxo=None, modelo: str = MODELO) -> Juiz:
     """Opus pela ASSINATURA via gateway (camada 2 só), com os documentos em `documentos` (o gateway faz o datamarking
     e a detecção de injeção). Ritmo contido ⇒ None."""
@@ -1040,7 +1070,8 @@ def juiz_assinatura(con_fluxo=None, modelo: str = MODELO) -> Juiz:
         try:
             r = G.chamar(TAREFA, [{"role": "system", "content": sis_c}, {"role": "user", "content": instr_c}],
                          prompt_version=PROMPT_VERSION, modelo_pref=modelo, classe_dado="interno",
-                         documentos=documentos, max_tokens=MAX_TOKENS_SAIDA, timeout=900, so_camadas=[2])
+                         documentos=sem_rodape_sei(documentos), max_tokens=MAX_TOKENS_SAIDA, timeout=900,
+                         so_camadas=[2])
         except (G.SemProvedor, G.OrcamentoEsgotado, G.CamadaForaDaPolitica) as e:
             print(f"periciar: assinatura não julgou — {str(e)[:200]}", file=sys.stderr)
             return None
