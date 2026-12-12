@@ -576,6 +576,31 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
     return p
 
 
+# 12/12/2026 (plano de cota, alavanca 4): 26% do texto da resposta é lacuna e 23% diligência, boa parte sobre peça que
+# está em OUTRA fatia do mesmo processo (a fatia só vê os seus documentos). Com o interruptor `pericia_indice_processo`
+# o contexto do processo (igual em todas as fatias ⇒ cacheado) lista TODAS as peças lidas. Título é dado do órgão:
+# entra higienizado e curto. Desligado até o A/B (tools/ab_pericia_bracos.py, braço `indice`).
+ENV_INDICE = "JFN_PERICIA_INDICE"
+TETO_INDICE = 12_000
+_RX_TITULO = re.compile(r"[^\w \-/().,ºª°]+")
+
+
+def indice_do_processo(p: Preparo) -> list[str]:
+    if os.environ.get(ENV_INDICE, "0").strip() != "1" or len(p.fatias) < 2:
+        return []
+    linhas, total = [], 0
+    for doc_id, d in p.originais.items():
+        ln = f"- [{doc_id}] {_RX_TITULO.sub(' ', str(d.get('titulo') or ''))[:80].strip()}"
+        if total + len(ln) + 1 > TETO_INDICE:
+            linhas.append(f"- (+{len(p.originais) - len(linhas)} peça(s) além desta lista)")
+            break
+        linhas.append(ln)
+        total += len(ln) + 1
+    return ["PEÇAS DO PROCESSO (lista inteira; CADA uma é lida em alguma fatia — esta fatia traz só parte). Peça desta "
+            "lista que não está nesta fatia NÃO é lacuna nem motivo de diligência: outra fatia a julga. Lacuna é o que "
+            "falta no PROCESSO; diligência é pedido sobre o que o processo não traz:"] + linhas
+
+
 def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: dict,
                   sinais: list[dict] | None = None, ficha: dict | None = None,
                   regras: list | None = None) -> tuple[str, str]:
@@ -591,6 +616,7 @@ def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: d
               f"COBERTURA DO PROCESSO: {p.cobertura.get('fracao')} do texto em {len(p.fatias)} fatia(s); peças não lidas: "
               f"{nao_lidas}",
               f"EIXOS A JULGAR: {', '.join(p.eixos)}"]
+    linhas += [M.mascarar(x, fatia.mapa, estrito=True)[0] for x in indice_do_processo(p)]
     if p.origem:
         linhas.append("PEÇAS DE ORIGEM: os documentos com título «[ORIGEM <processo>]» são da CONTRATAÇÃO, em outro "
                       "processo da família (contrato, aditivos, edital/TR, parecer). São autos e PODEM ser citados — "

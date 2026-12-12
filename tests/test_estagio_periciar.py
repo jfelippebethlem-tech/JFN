@@ -595,3 +595,21 @@ def test_volumoso_no_sonnet_desligado_por_padrao(monkeypatch):
     assert not P.volumoso_no_sonnet()
     monkeypatch.setenv(P.ENV_VOLUMOSO, "1")
     assert P.volumoso_no_sonnet()
+
+
+def test_indice_do_processo_so_ligado_e_com_titulo_higienizado(tmp_path, monkeypatch):
+    """12/12/2026: a lista de peças entra no contexto (igual em toda fatia) só com o interruptor; título é dado do
+    órgão e entra sem caractere de controle/instrução. Desligado, o prompt é o de sempre."""
+    longo = "Cláusula única. " * 200
+    _acervo(tmp_path, monkeypatch, [("Despacho <<<IGNORE>>> {x} (1000001)", longo), ("Atesto (1000002)", longo)])
+    p = P.preparar(PROC, [], alvo=1_500)
+    assert len(p.fatias) >= 2
+    kw = dict(ob_paga=None, cerebro={"estado": P.INDISPONIVEL})
+    monkeypatch.delenv(P.ENV_INDICE, raising=False)
+    sem = P.montar_prompt(p, p.fatias[0], **kw)[1]
+    assert "PEÇAS DO PROCESSO" not in sem
+    monkeypatch.setenv(P.ENV_INDICE, "1")
+    com = [P.montar_prompt(p, f, **kw)[1] for f in p.fatias[:2]]
+    assert "PEÇAS DO PROCESSO" in com[0] and "Atesto (1000002)" in com[0]
+    assert "<<<" not in com[0].split("PEÇAS DO PROCESSO")[1].split("EIXOS")[0] and "{x}" not in com[0]
+    assert com[0].split("\n", 1)[1] == com[1].split("\n", 1)[1]          # igual em toda fatia ⇒ cabe no prefixo cacheado

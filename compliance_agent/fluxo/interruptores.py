@@ -78,7 +78,12 @@ CHAVES: dict[str, Chave] = {
     "pericia_volumoso_sonnet": Chave("JFN_PERICIA_VOLUMOSO_SONNET", "bool", "0",
                                      "1 = na perícia de processo do Opus, a fatia feita só de documento ≥ 500 mil "
                                      "caracteres (folha, relação de exames/NE) é lida INTEIRA pelo Sonnet; o resto "
-                                     "segue no Opus (12/12: só ligar depois do A/B) — estagios/periciar.volumoso_no_sonnet"),
+                                     "segue no Opus (12/12: A/B REPROVOU — Sonnet achou 1 de 6; manter 0) — "
+                                     "estagios/periciar.volumoso_no_sonnet"),
+    "pericia_indice_processo": Chave("JFN_PERICIA_INDICE", "bool", "0",
+                                     "1 = o contexto do processo lista todas as peças lidas, para a fatia não registrar "
+                                     "lacuna/diligência de peça que está em outra fatia (A/B 12/12: lacunas 131→10, "
+                                     "graus iguais, achados 3→5) — estagios/periciar.indice_do_processo"),
 }
 
 

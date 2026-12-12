@@ -21,7 +21,8 @@ def test_chaves_cobrem_os_setups_do_dono_e_cada_uma_tem_a_sua_variavel():
         "faixa_assinatura_pct": "JFN_ASSINATURA_FAIXA_PCT", "vagas_claude": "JFN_CLAUDE_VAGAS",
         "orcamento_diario_livre": "JFN_CLAUDE_ORCAMENTO_LIVRE",
         "freio_pausado_ate": "JFN_ASSINATURA_FREIO_PAUSADO_ATE",
-        "pericia_volumoso_sonnet": "JFN_PERICIA_VOLUMOSO_SONNET"}
+        "pericia_volumoso_sonnet": "JFN_PERICIA_VOLUMOSO_SONNET",
+        "pericia_indice_processo": "JFN_PERICIA_INDICE"}
 
 
 @pytest.mark.parametrize("chave,valor,esperado", [
