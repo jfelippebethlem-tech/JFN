@@ -254,6 +254,12 @@ def ambiente_da_tarefa(tarefa: str) -> dict:
             proxy_cache.anotar("desligado")
         elif u := proxy_cache.url():
             env["ANTHROPIC_BASE_URL"] = u
+    if "microsoft" in os.uname().release.lower():
+        # 12/12/2026 MEDIDO no it-campo: o `claude` do WSL é o do npm do WINDOWS, e processo do Windows só recebe
+        # as variáveis listadas em WSLENV — proxy e cache de 5 min não chegavam (px=0/0, w1h = cw)
+        nossas = [k for k in ("ANTHROPIC_BASE_URL", "FORCE_PROMPT_CACHING_5M", "DISABLE_PROMPT_CACHING") if k in env]
+        ja = [x for x in env.get("WSLENV", "").split(":") if x]
+        env["WSLENV"] = ":".join(ja + [k for k in nossas if k not in ja])
     return env
 
 

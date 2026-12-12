@@ -103,3 +103,15 @@ def test_porta_morta_nao_vai_para_o_cli(monkeypatch):
                                         "pid": os.getpid()})
     u = PC.url()
     assert u != "http://127.0.0.1:9" and PC._escutando(u)
+
+
+def test_no_wsl_as_variaveis_do_cache_atravessam_para_o_cli_do_windows(monkeypatch):
+    """12/12/2026: o CLI do it-campo é o do Windows; sem WSLENV o proxy e o cache de 5 min não chegavam."""
+    import os
+    from compliance_agent.llm import claude_motor as M, proxy_cache as PC
+    monkeypatch.setattr(os, "uname", lambda: os.uname_result(("Linux", "h", "6.6.87.2-microsoft-standard-WSL2", "", "x")))
+    monkeypatch.setattr(PC, "url", lambda: "http://127.0.0.1:18740")
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+    monkeypatch.setenv("WSLENV", "USERPROFILE/p")
+    e = M.ambiente_da_tarefa("pericia_integral")
+    assert e["WSLENV"].split(":") == ["USERPROFILE/p", "ANTHROPIC_BASE_URL", "FORCE_PROMPT_CACHING_5M"]
