@@ -1065,10 +1065,30 @@ def origem_da_ficha(ficha: dict | None) -> list[str]:
     return out[:ORIGEM_MAX_TENTATIVAS]
 
 
+# 12/12/2026 MEDIDO (7 dias, PG sombra): 13 documentos ≥ 500 mil caracteres (folha de pagamento do SIGA, relação de
+# exames, relação de NE, planilha) = 17% de todo o texto periciado; 55% das fatias do Opus (1.123 de 2.054) estavam
+# em processos com um deles. A IA ACHA coisa real dentro deles (292 achados, grau 1: registro duplicado, total que
+# não fecha) — por isso continuam lidos INTEIROS; e o Sonnet, onde leu listagem, achou 96/108/34. A fatia feita SÓ de
+# documento volumoso vai ao Sonnet (metade do custo); o resto do processo segue no modelo da triagem.
+# Desligado (interruptor `pericia_volumoso_sonnet`) até o A/B das mesmas fatias Opus × Sonnet.
+VOLUMOSO_CHARS = 500_000
+ENV_VOLUMOSO = "JFN_PERICIA_VOLUMOSO_SONNET"
+
+
+def volumoso_no_sonnet() -> bool:
+    return os.environ.get(ENV_VOLUMOSO, "0").strip() == "1"
+
+
+def fatia_so_volumoso(p: Preparo, f: Fatia) -> bool:
+    """A fatia só tem documento(s) volumoso(s)? (documento sem texto original conhecido = não)."""
+    return bool(f.doc_ids) and all(len((p.originais.get(d) or {}).get("texto") or "") >= VOLUMOSO_CHARS
+                                   for d in f.doc_ids)
+
+
 def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: float | None, cnpj: str | None = None,
              cerebro: dict | None = None, eixos: tuple[str, ...] | None = None, modelo: str = MODELO,
              sinais: list[dict] | None = None, con_cap=None, ficha: dict | None = None,
-             regras: list | None = None) -> dict:
+             regras: list | None = None, juiz_volumoso: Juiz | None = None) -> dict:
     p = preparar(processo, fatos, eixos=eixos, con_cap=con_cap, textos_lidos=textos_ja_julgados(con),
                  origem=origem_da_ficha(ficha))
     base = {"processo": processo, "chave": p.chave, "fatias": [f.chave for f in p.fatias], "fatias_julgadas_agora": 0,
@@ -1086,13 +1106,17 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
             contribs.append(salvo)
             continue
         sis, instr = montar_prompt(p, f, ob_paga=ob_paga, cerebro=cerebro, sinais=sinais, ficha=ficha, regras=regras)
-        r = juiz(sis, instr, f.documentos)
+        volumoso = juiz_volumoso is not None and fatia_so_volumoso(p, f)
+        r = (juiz_volumoso if volumoso else juiz)(sis, instr, f.documentos)
         if r is None:
             raise SemCota(f"{processo}: juiz sem cota na fatia {f.idx} de {len(p.fatias)} ({len(p.originais)} peça(s) "
                           f"com texto a julgar, {len(p.reusos)} reaproveitada(s), fonte {p.fonte_texto}) — "
                           f"{base['fatias_julgadas_agora']} fatia(s) salva(s); o processo NÃO foi periciado")
         base["fatias_julgadas_agora"] += 1
-        motor = r.motor
+        if volumoso:
+            base["fatias_volumoso"] = base.get("fatias_volumoso", 0) + 1    # o motor de cada fatia fica em laudo_fatias
+        else:
+            motor = r.motor
         c = interpretar(r.texto, p, f, ob_paga=ob_paga)
         if c is None:
             invalidas.append(f)
@@ -1210,7 +1234,9 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                     r = periciar(pg, processo, juiz_assinatura(cf, modelo), fatos=fatos,
                                  ob_paga=ob, cnpj=payload.get("cnpj"), cerebro=contexto_cerebro(processo), eixos=eixos,
                                  con_cap=cap, modelo=modelo, ficha=ficha, sinais=PF.sinais_e10(processo),
-                                 regras=regras)
+                                 regras=regras,
+                                 juiz_volumoso=(juiz_assinatura(cf, FUNIL.MODELO_SONNET)
+                                                if modelo == MODELO and volumoso_no_sonnet() else None))
             finally:
                 cf.close()
         finally:

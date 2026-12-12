@@ -570,3 +570,28 @@ def test_origem_da_ficha_ordena_por_citacoes_sem_filtrar_pela_marca_do_legado():
                          "citado_por": [{"processo": "C", "n_docs": 5, "no_acervo": True}]}}
     assert P.origem_da_ficha(ficha) == ["B", "C", "A"]          # quem tem texto, decide o acervo do nó
     assert P.origem_da_ficha(None) == [] and P.origem_da_ficha({"familia": {"estado": "INDISPONIVEL"}}) == []
+
+
+@precisa_pg
+def test_fatia_so_de_documento_volumoso_vai_ao_juiz_do_volumoso(pg, tmp_path, monkeypatch):
+    """12/12/2026: folha/relação de ≥ 500 mil caracteres continua lida INTEIRA, mas pelo Sonnet; o resto do processo
+    fica no juiz da triagem. Sem `juiz_volumoso` (interruptor desligado) nada muda."""
+    monkeypatch.setattr(P, "VOLUMOSO_CHARS", 3_000)
+    folha = "\n".join(f"Matrícula {i:05d} Fulano de Tal Líquido a receber R$ {1000 + i},00" for i in range(120))
+    _acervo(tmp_path, monkeypatch, [("Despacho (1000001)", DESPACHO), ("Folha de Pagamento (1000003)", folha)])
+    p = P.preparar(PROC, [], alvo=1_500)
+    marcas = [P.fatia_so_volumoso(p, f) for f in p.fatias]
+    assert any(marcas) and not all(marcas)            # controle positivo (folha) e negativo (fatia com o despacho)
+    principal, sonnet = _Juiz(), _Juiz()
+    monkeypatch.setattr(P, "preparar", lambda *a, **k: p)
+    r = P.periciar(pg, PROC, principal, fatos=[], ob_paga=None, cnpj="11222333000181", juiz_volumoso=sonnet)
+    assert len(sonnet.chamadas) == sum(marcas) == r["fatias_volumoso"]
+    assert len(principal.chamadas) == len(marcas) - sum(marcas)
+    assert r["fatias_julgadas_agora"] == len(marcas)                    # tudo lido: nenhuma fatia fica de fora
+
+
+def test_volumoso_no_sonnet_desligado_por_padrao(monkeypatch):
+    monkeypatch.delenv(P.ENV_VOLUMOSO, raising=False)
+    assert not P.volumoso_no_sonnet()
+    monkeypatch.setenv(P.ENV_VOLUMOSO, "1")
+    assert P.volumoso_no_sonnet()

@@ -75,6 +75,10 @@ CHAVES: dict[str, Chave] = {
     "orcamento_diario_livre": Chave("JFN_CLAUDE_ORCAMENTO_LIVRE", "bool", "0",
                                     "1 = o orçamento DIÁRIO do motor por nó não trava; só a faixa semanal segura "
                                     "(dono 4/12: chegar a 85% hoje) — llm/orcamento.livre"),
+    "pericia_volumoso_sonnet": Chave("JFN_PERICIA_VOLUMOSO_SONNET", "bool", "0",
+                                     "1 = na perícia de processo do Opus, a fatia feita só de documento ≥ 500 mil "
+                                     "caracteres (folha, relação de exames/NE) é lida INTEIRA pelo Sonnet; o resto "
+                                     "segue no Opus (12/12: só ligar depois do A/B) — estagios/periciar.volumoso_no_sonnet"),
 }
 
 
