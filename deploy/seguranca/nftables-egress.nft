@@ -57,9 +57,12 @@ table inet jfn_egress {
 	#          painel_shm respondia «nada» sem ter lido rota nenhuma (cego, rc 0)
 	#   5244 = OpenList (WebDAV local das nuvens terabox/proton/mediafire): nuvens_manter_vivas rc=1 por
 	#          «dial tcp 127.0.0.1:5244: connect: connection refused»
+	#   18740-18779 = proxy_cache do motor Claude (compliance_agent/llm/proxy_cache.py, um por processo de job):
+	#          sem ele o CLI da perícia levava reject e gravava os documentos no cache (12/12/2026)
 	set loopback_tcp {
 		type inet_service
-		elements = { 5432, 8000, 5244, 9222, 9333 }
+		flags interval
+		elements = { 5432, 8000, 5244, 9222, 9333, 18740-18779 }
 	}
 
 	chain saida {

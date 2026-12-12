@@ -98,6 +98,22 @@ def ligado(tarefa: str) -> bool:
     return tarefa in tarefas
 
 
+# 12/12/2026 MEDIDO: os jobs rodam na fatia jfn-coletor.slice, cujo filtro de saída (deploy/seguranca/
+# nftables-egress.nft, conjunto loopback_tcp) só libera portas FIXAS de 127.0.0.1 — com porta 0 (aleatória) o CLI
+# dentro do job levava reject e a chamada ia direto (log px=-(porta_nao_conecta)), embora fora da fatia funcionasse.
+# A faixa abaixo é a que o filtro libera; um proxy por processo, então cabem 40 jobs simultâneos por nó.
+PORTAS = range(18740, 18780)
+
+
+def _abrir(handler) -> ThreadingHTTPServer:
+    for porta in PORTAS:
+        try:
+            return ThreadingHTTPServer(("127.0.0.1", porta), handler)
+        except OSError:
+            continue
+    raise OSError(f"nenhuma porta livre em {PORTAS.start}-{PORTAS.stop - 1}")
+
+
 def _escutando(u: str) -> bool:
     import socket
     try:
@@ -122,7 +138,7 @@ def url() -> str | None:
         try:
             import httpx
             cliente = httpx.Client(timeout=httpx.Timeout(3600.0, connect=30.0))
-            srv = ThreadingHTTPServer(("127.0.0.1", 0), _handler(cliente))
+            srv = _abrir(_handler(cliente))
             srv.daemon_threads = True
             threading.Thread(target=srv.serve_forever, name="proxy_cache", daemon=True).start()
             u = f"http://127.0.0.1:{srv.server_address[1]}"

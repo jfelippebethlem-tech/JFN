@@ -36,8 +36,15 @@ def _conjunto(nome: str) -> str:
     return m.group(1)
 
 
+def _portas_loopback() -> set[int]:
+    portas: set[int] = set()
+    for a, b in re.findall(r"(\d+)(?:-(\d+))?", _conjunto("loopback_tcp")):
+        portas.update(range(int(a), int(b or a) + 1))
+    return portas
+
+
 def test_loopback_libera_o_que_as_rotinas_da_fatia_usam():
-    portas = {int(p) for p in re.findall(r"\d+", _conjunto("loopback_tcp"))}
+    portas = _portas_loopback()
     faltam = {p: quem for p, quem in LOOPBACK.items() if p not in portas}
     assert not faltam, f"porta de loopback recusada à fatia, mas usada por: {faltam}"
 
@@ -58,3 +65,9 @@ def test_metadata_e_rfc1918_continuam_recusados():
     assert 'ip daddr 169.254.0.0/16 counter reject' in t
     assert re.search(r"ip daddr \{[^}]*10\.0\.0\.0/8[^}]*100\.64\.0\.0/10[^}]*\} counter reject", t)
     assert 'ip daddr 127.0.0.0/8 counter reject' in t
+
+
+def test_loopback_libera_toda_a_faixa_do_proxy_cache():
+    """12/12/2026: o proxy abria porta aleatória e o CLI dentro da fatia levava reject (documentos no cache)."""
+    from compliance_agent.llm import proxy_cache
+    assert set(proxy_cache.PORTAS) <= _portas_loopback()
