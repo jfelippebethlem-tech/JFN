@@ -36,6 +36,17 @@ Faltou a terceira em 11/12: os 4 jobs saíram VAZIOS (`fatias: []`, laudo INCERT
   Sonnet×Opus em `~/.local/state/jfn-bancada-sonnet-20261129/` (`bancada2.py pericia_integral N`, retomável,
   `TETO_SEMANA=<pct>`). Grátis reprovados para julgar.
 
+- **A/B por braço**: `python -m tools.ab_pericia_bracos selecionar|rodar|relatorio` — referência = resposta já gravada
+  da mesma fatia (`laudo_fatias`, custo zero) + braço `ruido` (o mesmo modelo de novo: o Opus repete só ~92–97% dos
+  graus e perde/ganha achado grau 1). Na VM-1: `JFN_FATOS_FONTE=~/JFN/data/compliance.db` e
+  `JFN_ASSINATURA_FAIXA_PCT=<faixa>` (fora do supervisor o interruptor não vira ambiente). Braço novo = uma linha
+  em `BRACOS` + interruptor. Critério: graus ≥ 95%, zero grave, achados e prosa ≥ ruído.
+- **Medido 12/12** (não repetir): Sonnet em fatia de folha/listagem ≥ 500 mil chars acha 1 de 6 achados do Opus
+  (`pericia_volumoso_sonnet` fica 0); `effort` medium no Opus tem o MESMO peso por fatia; rodapé de assinatura do SEI
+  = 6% do texto (~3% do custo, não vale); documento volumoso NÃO sai da IA (292 achados vieram de dentro deles).
+- **Índice do processo** (`pericia_indice_processo`=1 desde 12/12): lista de peças no contexto cacheado; fatia deixa
+  de registrar lacuna/diligência de peça de outra fatia (lacunas 289 → 59 em 29 fatias, achados 23 → 29, peso −3,6%).
+
 ## 4. Custo (ver jfn/cota)
 - Docs da fatia entram como ENTRADA comum pelo proxy (`llm/proxy_cache.py`); log do motor mostra `px=N/N` e `w1h=0`.
   `px=-(motivo)` = foi direto (filtro de saída da fatia, WSL do it-campo — skill jfn/cota §3).
