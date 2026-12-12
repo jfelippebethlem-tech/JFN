@@ -157,6 +157,12 @@ def perfis() -> dict[str, Perfil]:
                 # conferida no HD e no HD2 (índice da VM-2): o ciclo reconfere sem reenviar e só então apaga.
                 Raiz(HOME / "arquivo_frio" / "sei_pdfs", "sei_pdf", idade_dias=1),
                 Raiz(HOME / "arquivo_frio" / "sei_cache", "sei_cache", idade_dias=1),
+                # 12/12/2026 (dono: «manda pro hd2… já era pra ser automático»): o cache VIVO de captura não tinha
+                # saída — 101 GB de PDF, 2/3 à espera do E4 (fila `texto` com 28 mil) e o disco a 100% (PG fora do ar).
+                # PDF parado há 2 dias vai ao HD2 um a um, pelo próprio caminho: o E4/E5 trazem de volta pela porta
+                # (`binario_onde.da_nuvem`) quando chegar a vez. Manifesto, HTML e estado vivo ficam.
+                Raiz(HOME / "JFN-worker" / "data" / "sei_cache", "sei_pdf", modo="arquivos", idade_dias=2,
+                     padrao="integra_*/*.pdf"),
             ],
             caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache", ".cache/jfn-frio"],
             limpar_navegadores=True, tmp_globs=["/tmp/pytest-of-*"],

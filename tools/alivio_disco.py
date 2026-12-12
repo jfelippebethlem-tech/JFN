@@ -1,0 +1,130 @@
+# -*- coding: utf-8 -*-
+"""Alívio de disco do nó: apaga do cache de captura o PDF que JÁ TEM cópia conferida no arquivo frio.
+
+12/12/2026 (dono: «automatize isso. nada é pra ficar sem storage»): o disco da VM-2 chegou a 100% (o PG parou de
+aceitar conexão) com 101 GB de PDF em `data/sei_cache`. Um terço era DUPLICATA byte a byte de documento que outro nó
+capturou e o E7 já arquivou no HD2 (`arquivamento`: cópias ok, apagado) — o E7 só apaga o arquivo do nó que arquivou,
+e a cópia deste nó ficava para sempre. Aqui: md5 + tamanho iguais aos de um `arquivamento` com TODA cópia «ok» ⇒ o
+local sai (quem precisar acha pelo sha em `binario_onde`/porta única). Nada é enviado; nada sem cópia é tocado.
+
+    python -m tools.alivio_disco --ensaio                 # só conta
+    python -m tools.alivio_disco --aplicar --se-precisar 80 [--ate 70]
+
+rc 0 = rodou (ou não precisava); rc 75 = não mediu (PG ou pasta ausentes) — pular não é concluir.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import shutil
+import sys
+import time
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent
+CACHE = RAIZ / "data" / "sei_cache"
+DIARIO = RAIZ / "data" / "logs" / "alivio_disco.jsonl"
+IDADE_MIN_S = 6 * 3600                     # captura em curso não é candidata
+
+
+def disco_pct(alvo: Path = RAIZ) -> float:
+    u = shutil.disk_usage(alvo)
+    return 100.0 * u.used / u.total
+
+
+def md5_arquivo(p: Path) -> str:
+    h = hashlib.md5()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def arquivados(con) -> dict[tuple[str, int], str]:
+    """(md5, bytes) → chave da cópia, só de arquivamento apagado na origem com TODAS as cópias «ok»."""
+    out = {}
+    for md5, tam, chave, copias in con.execute(
+            "SELECT md5, bytes, chave, copias FROM public.arquivamento WHERE apagado AND md5 IS NOT NULL"):
+        c = copias if isinstance(copias, dict) else json.loads(copias or "{}")
+        if c and all(v == "ok" for v in c.values()):
+            out[(md5, int(tam))] = chave
+    return out
+
+
+def candidatos(cache: Path, agora: float | None = None):
+    agora = agora or time.time()
+    arqs = []
+    for p in cache.glob("integra_*/*.pdf"):
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        if p.is_symlink() or agora - st.st_mtime < IDADE_MIN_S:
+            continue
+        arqs.append((st.st_mtime, st.st_size, p))
+    return sorted(arqs)                     # o mais antigo primeiro
+
+
+def rodar(con, cache: Path, aplicar: bool, ate_pct: float | None, diario: Path = DIARIO, pct=disco_pct) -> dict:
+    copia = arquivados(con)
+    tamanhos = {t for _, t in copia}
+    r = {"vistos": 0, "com_copia": 0, "apagados": 0, "bytes": 0, "sem_copia": 0}
+    diario.parent.mkdir(parents=True, exist_ok=True)
+    with open(diario, "a", encoding="utf-8") as log:
+        for _, tam, p in candidatos(cache):
+            if aplicar and ate_pct is not None and r["vistos"] % 200 == 0 and pct(cache) <= ate_pct:
+                break
+            r["vistos"] += 1
+            if tam not in tamanhos:
+                r["sem_copia"] += 1
+                continue
+            try:
+                md5 = md5_arquivo(p)
+            except OSError:
+                continue
+            chave = copia.get((md5, tam))
+            if chave is None:
+                r["sem_copia"] += 1
+                continue
+            r["com_copia"] += 1
+            r["bytes"] += tam
+            if aplicar:
+                log.write(json.dumps({"em": time.strftime("%Y-%m-%d %H:%M:%S"), "arquivo": str(p), "md5": md5,
+                                      "bytes": tam, "copia": chave}, ensure_ascii=False) + "\n")
+                log.flush()
+                p.unlink()
+                r["apagados"] += 1
+    return r
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    g = ap.add_mutually_exclusive_group(required=True)
+    g.add_argument("--ensaio", action="store_true")
+    g.add_argument("--aplicar", action="store_true")
+    ap.add_argument("--se-precisar", type=float, default=None, help="só age com o disco neste %% ou acima")
+    ap.add_argument("--ate", type=float, default=None, help="para quando o disco chegar a este %%")
+    a = ap.parse_args(argv)
+    antes = disco_pct()
+    if a.se_precisar is not None and antes < a.se_precisar:
+        print(json.dumps({"disco_pct": round(antes, 1), "agiu": False, "motivo": f"abaixo de {a.se_precisar:g}%"}))
+        return 0
+    if not CACHE.is_dir():
+        print(json.dumps({"erro": f"pasta ausente: {CACHE}"}))
+        return 75
+    import psycopg
+    from compliance_agent.fluxo import fila
+    try:
+        con = fila.conectar()
+    except (psycopg.Error, OSError, KeyError, RuntimeError) as e:   # sem PG não sei o que tem cópia: não mediu
+        print(json.dumps({"erro": f"PG inacessível: {type(e).__name__}"}))
+        return 75
+    r = rodar(con, CACHE, a.aplicar, a.ate)
+    print(json.dumps({"disco_pct_antes": round(antes, 1), "disco_pct_depois": round(disco_pct(), 1), "agiu": a.aplicar,
+                      **r, "gb": round(r["bytes"] / 1e9, 2)}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

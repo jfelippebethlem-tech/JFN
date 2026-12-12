@@ -1629,6 +1629,51 @@ rotinas:
     - {cron: 45 * * * *}
     origem: [novo-20261202-zelador-sempre]
     efeito: {descricao: 'Zelador da VM-2 sempre que necessário: rodou até o fim sem traceback', so_rc: 'rc 0 + log sem traceback (o relatório do ciclo vai para ~/.zelador)'}
+  alivio_disco_vm2:
+    estagio: E17
+    descricao: 'Alívio de disco (vm2): apaga do cache de captura o PDF com cópia conferida no arquivo frio; só age com o disco ≥ 80% (dono 12/12/2026: «nada é pra ficar sem storage»)'
+    comando: ['{py}', -m, tools.alivio_disco, --aplicar, --se-precisar, '80', --ate, '70']
+    env: {JFN_MAQUINA: vm2}
+    nos: [vm2]
+    timeout_s: 3300
+    trava: data/locks/alivio_disco.lock
+    recursos: [disco]
+    agenda:
+    # 12/12/2026: disco da VM-2 a 100% (PG fora do ar) com 101 GB de PDF no cache; 1/3 era duplicata de documento que
+    # outro nó já tinha arquivado no HD2. De hora em hora, 15 min antes do zelador: abaixo de 80% sai sem agir.
+    - {cron: 30 * * * *}
+    origem: [novo-20261212-alivio-disco]
+    efeito: {descricao: 'Alívio de disco (vm2): rodou até o fim', so_rc: 'rc 0 + JSON com disco antes/depois e apagados (diário em data/logs/alivio_disco.jsonl)'}
+  alivio_disco_vm1:
+    estagio: E17
+    descricao: 'Alívio de disco (vm1): apaga do cache de captura o PDF com cópia conferida no arquivo frio; só age com o disco ≥ 80% (dono 12/12/2026: «nada é pra ficar sem storage»)'
+    comando: ['{py}', -m, tools.alivio_disco, --aplicar, --se-precisar, '80', --ate, '70']
+    env: {JFN_MAQUINA: vm1}
+    nos: [vm1]
+    timeout_s: 3300
+    trava: data/locks/alivio_disco.lock
+    recursos: [disco]
+    agenda:
+    # 12/12/2026: disco da VM-2 a 100% (PG fora do ar) com 101 GB de PDF no cache; 1/3 era duplicata de documento que
+    # outro nó já tinha arquivado no HD2. De hora em hora, 15 min antes do zelador: abaixo de 80% sai sem agir.
+    - {cron: 30 * * * *}
+    origem: [novo-20261212-alivio-disco]
+    efeito: {descricao: 'Alívio de disco (vm1): rodou até o fim', so_rc: 'rc 0 + JSON com disco antes/depois e apagados (diário em data/logs/alivio_disco.jsonl)'}
+  alivio_disco_itcampo:
+    estagio: E17
+    descricao: 'Alívio de disco (itcampo): apaga do cache de captura o PDF com cópia conferida no arquivo frio; só age com o disco ≥ 80% (dono 12/12/2026: «nada é pra ficar sem storage»)'
+    comando: ['{py}', -m, tools.alivio_disco, --aplicar, --se-precisar, '80', --ate, '70']
+    env: {JFN_MAQUINA: itcampo}
+    nos: [itcampo]
+    timeout_s: 3300
+    trava: data/locks/alivio_disco.lock
+    recursos: [disco]
+    agenda:
+    # 12/12/2026: disco da VM-2 a 100% (PG fora do ar) com 101 GB de PDF no cache; 1/3 era duplicata de documento que
+    # outro nó já tinha arquivado no HD2. De hora em hora, 15 min antes do zelador: abaixo de 80% sai sem agir.
+    - {cron: 30 * * * *}
+    origem: [novo-20261212-alivio-disco]
+    efeito: {descricao: 'Alívio de disco (itcampo): rodou até o fim', so_rc: 'rc 0 + JSON com disco antes/depois e apagados (diário em data/logs/alivio_disco.jsonl)'}
   zelador_itcampo_aplicar:
     estagio: E17
     descricao: 'Zelador do it-campo: diário — o re-obtível do JFN sai do C: (vhdx do WSL) para o HD externo (dono 2/12/2026; desde 5/12 o HD2, F:/JFN-Frio)'
