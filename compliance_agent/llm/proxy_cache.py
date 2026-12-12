@@ -22,7 +22,7 @@ TAREFAS_PADRAO = "pericia_integral,leitura_integral"
 _PULA = {"host", "content-length", "connection", "accept-encoding", "transfer-encoding", "keep-alive"}
 
 _trava = threading.Lock()
-_estado: dict = {"url": None, "falhou": None, "pedidos": 0, "tirados": 0, "pid": None}
+_estado: dict = {"url": None, "falhou": None, "pedidos": 0, "tirados": 0, "pid": None, "motivo": None}
 
 
 def tirar_cache_da_ultima(corpo: dict) -> int:
@@ -126,11 +126,24 @@ def url() -> str | None:
             srv.daemon_threads = True
             threading.Thread(target=srv.serve_forever, name="proxy_cache", daemon=True).start()
             u = f"http://127.0.0.1:{srv.server_address[1]}"
-            _estado["url"] = u if _escutando(u) else None
+            if _escutando(u):
+                _estado.update(url=u, motivo=None)
+            else:
+                srv.server_close()
+                _estado.update(url=None, motivo="porta_nao_conecta")
+                log.warning("proxy_cache: %s não conecta logo após subir — chamadas vão direto", u)
         except (ImportError, OSError) as e:
             _estado["falhou"] = type(e).__name__
+            _estado["motivo"] = f"nao_subiu_{type(e).__name__}"
             log.warning("proxy_cache: não subiu (%s) — chamadas vão direto", _estado["falhou"])
         return _estado["url"]
+
+
+def anotar(motivo: str) -> None:
+    """Por que a última chamada deste processo NÃO passou pelo proxy (vai no log do motor: px=-(motivo))."""
+    if _estado.get("pid") != os.getpid():
+        _estado.update(url=None, falhou=None, pid=os.getpid())
+    _estado["motivo"] = motivo
 
 
 def estado() -> dict:

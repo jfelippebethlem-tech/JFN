@@ -248,7 +248,11 @@ def ambiente_da_tarefa(tarefa: str) -> dict:
         env["FORCE_PROMPT_CACHING_5M"] = "1"
     if tarefa not in sem_cache:
         from compliance_agent.llm import proxy_cache   # caminho A: documentos da fatia sem gravação de cache
-        if "ANTHROPIC_BASE_URL" not in env and proxy_cache.ligado(tarefa) and (u := proxy_cache.url()):
+        if "ANTHROPIC_BASE_URL" in env:
+            proxy_cache.anotar("base_url_ja_definida")
+        elif not proxy_cache.ligado(tarefa):
+            proxy_cache.anotar("desligado")
+        elif u := proxy_cache.url():
             env["ANTHROPIC_BASE_URL"] = u
     return env
 
@@ -484,7 +488,8 @@ def _tokens_do_corpo(corpo: dict) -> str:
         u.get("cache_creation"), dict) else 0
     from compliance_agent.llm import proxy_cache
     e = proxy_cache.estado()
-    px = f"{e['tirados']}/{e['pedidos']}" if e.get("url") and e.get("pid") == os.getpid() else "-"
+    px = (f"{e['tirados']}/{e['pedidos']}" if e.get("url") and e.get("pid") == os.getpid()
+          else f"-({e.get('motivo') or e.get('falhou') or '?'})")
     # 11/12/2026: w1h = gravação de cache de 1 h (2 × a entrada; deve ser 0 com FORCE_PROMPT_CACHING_5M); px = cache
     # tirado pelo proxy / pedidos neste processo ("-" = a chamada foi direto, sem o proxy)
     return " tok in={} cw={} cr={} out={}".format(*v) + f" w1h={w1h} px={px}"
