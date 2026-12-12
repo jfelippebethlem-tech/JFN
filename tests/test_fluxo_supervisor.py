@@ -336,6 +336,20 @@ def test_recarga_suave_com_filho_longo_segue_trabalhando(monkeypatch):
     assert sup.recarga_pronta()
 
 
+def test_recarga_suave_nao_e_adiada_por_filho_que_comecou_depois_do_pedido():
+    """12/12/2026 (it-campo): jobs de 15–35 min se revezando seguraram a recarga por 2 h+. Só o filho longo que já
+    rodava no pedido segura; o que começou depois, mesmo ficando longo, não adia."""
+    import time as _t
+    from types import SimpleNamespace as NS
+    sup = S.Supervisor.__new__(S.Supervisor)
+    sup._recarga_ate, sup.filhos = None, [NS(inicio=_t.monotonic() - 2 * S.LONGO_S)]
+    sup.recarregar_suave()
+    assert not sup._drenando()                                              # controle: o longo de antes segura
+    sup._recarga_ate -= 3 * S.LONGO_S                                       # o pedido foi há 3 × LONGO_S…
+    sup.filhos = [NS(inicio=_t.monotonic() - 2 * S.LONGO_S)]                # …e este filho começou DEPOIS dele
+    assert sup._drenando()
+
+
 def test_recarga_suave_tem_teto_e_sinal_so_ao_principal(monkeypatch):
     sup = S.Supervisor.__new__(S.Supervisor)
     from types import SimpleNamespace as NS

@@ -648,8 +648,11 @@ class Supervisor:
         """Recarga pedida e nenhum filho longo rodando: não reserva mais (os curtos terminam e o nó sai)."""
         if self._recarga_ate is None:
             return False
-        agora = time.monotonic()
-        return not any(agora - f.inicio >= LONGO_S for f in self.filhos)
+        # 12/12/2026: só segura a recarga o filho longo que JÁ rodava quando ela foi pedida. Antes qualquer filho com
+        # mais de LONGO_S segurava — no it-campo os confirmar_ocr (15–35 min, sempre algum no ar) se revezavam e o
+        # supervisor ficou 2 h+ no código velho depois do SIGUSR1, sem aplicar interruptor novo (iria até o teto de 6 h).
+        agora, pedido = time.monotonic(), self._recarga_ate - RECARGA_MAX_S
+        return not any(f.inicio <= pedido and agora - f.inicio >= LONGO_S for f in self.filhos)
 
     def recarga_pronta(self) -> bool:
         return self._recarga_ate is not None and (not self.filhos or time.monotonic() >= self._recarga_ate)
