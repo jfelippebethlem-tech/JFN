@@ -1,0 +1,42 @@
+---
+name: jfn-pericia
+description: "Use ao mexer na perícia do JFN (E11 periciar, E12 conferir, laudo v2, fatias): mudar prompt/formato/modelo, refazer a perícia de um processo, laudo vazio ou INCERTO, fatia que não julga, triagem Opus×Sonnet, custo da perícia na cota."
+---
+# Perícia (E11/E12) — um laudo por processo, julgado fatia a fatia
+
+A perícia é **85–99% do peso da cota** (skill jfn/cota). Código: `compliance_agent/aplicacao/estagios/periciar.py`
+(E11), `conferir.py` (E12, Opus confere), `pericia_funil.py`/`pericia_ficha.py`, `compliance_agent/pericia_regras`
+(camada determinística), `llm/claude_motor.py` (CLI da assinatura). Legado de 1 chamada/processo:
+`compliance_agent/pericia_integral.py` (pi-3, só bancada).
+
+## 1. Como corre
+- Um job `periciar:<processo>` (E11) espera o E8 (fatos) e o E10; julga o TEXTO INTEGRAL em fatias de 8–16k tokens
+  (`leitura_integral.fatiar`), cada documento em UMA fatia. Contexto do processo vai no FIM do sistema
+  (`prefixo_do_processo`) = prefixo cacheado e relido em todas as fatias.
+- Modelo: `modelo_da_triagem` — conta recorrente, repasse público e contrato < R$ 1 mi → Sonnet; resto → Opus
+  (`JFN_INTEGRAL_TRIAGEM=0` = tudo Opus). Pela assinatura, nunca pela API.
+- Grava em PG `jfn_evidencias` (esquema `JFN_E11_ESQUEMA`, padrão `sombra`): `laudos_v2` (laudo versionado),
+  `laudo_fatias` (contribuição por fatia), `pericia_textos_lidos` (texto já julgado → reaproveitado).
+- Efeito do job: `fatias_julgadas_agora`, `docs_reaproveitados`, `achados`, `grau_global`, `conferencia`.
+
+## 2. Refazer a perícia de um processo
+Apagar AS TRÊS coisas do processo — `laudo_fatias`, `laudos_v2` e `pericia_textos_lidos` — e re-enfileirar.
+Faltou a terceira em 11/12: os 4 jobs saíram VAZIOS (`fatias: []`, laudo INCERTO). Conferir por efeito:
+`fatias_julgadas_agora > 0` e pontos decididos no laudo, não pelo «feito».
+
+## 3. O que NÃO mudar sem medir
+- **`PROMPT_VERSION`** (hoje `pv3-1`) compõe `chave_laudo` ⇒ trocar re-pericia o acervo (~750 proc./dia). Ajuste de
+  formato não troca versão.
+- **Formato de saída**: só com A/B da RESPOSTA REAL (mesmas fatias: pontos, achados, graus × versão atual). fs-2
+  («só o decidido») derrubou pontos 146/155 → 0/40 (revertido b15e60ae). A prosa dos achados é o que o dono lê no
+  painel — não encurtar.
+- **Bloco de fatos**: tirar reprovou no A/B de 11/12 (graus 15/18, −9 pontos). Docs de base no prefixo: +16% custo,
+  +4 achados (decisão do dono). `effort` medium não muda nada no Sonnet.
+- **Modelo**: Opus vê o que o Sonnet perde em anticorrupção e orçamentário e gradua melhor o 🔴; bancada
+  Sonnet×Opus em `~/.local/state/jfn-bancada-sonnet-20261129/` (`bancada2.py pericia_integral N`, retomável,
+  `TETO_SEMANA=<pct>`). Grátis reprovados para julgar.
+
+## 4. Custo (ver jfn/cota)
+- Docs da fatia entram como ENTRADA comum pelo proxy (`llm/proxy_cache.py`); log do motor mostra `px=N/N` e `w1h=0`.
+  `px=-(motivo)` = foi direto (filtro de saída da fatia, WSL do it-campo — skill jfn/cota §3).
+- Saída ≈ 60% do custo do Sonnet: é onde sobra peso, e só se mexe com A/B (§3).

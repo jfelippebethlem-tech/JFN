@@ -24,13 +24,19 @@ conferências Opus ~5%. Medir sempre por PESO (tokens × preço), nunca por núm
 ## 3. Cortar
 - **Cache**: tarefa com sistema repetido fica COM cache (`claude_motor.SEM_CACHE_PADRAO` só p/ prompt único). O fixo
   vai ANTES do variável (`periciar.prefixo_do_processo`). Prova: `cr` alto e constante no log a partir da 2ª fatia
-  do mesmo processo. Sensor `cache_<tarefa>` na automelhoria. Os documentos da fatia são gravados (1,25×) e não
-  relidos — limite do CLI, não do motor.
+  do mesmo processo. Sensor `cache_<tarefa>` na automelhoria.
+- **Cache de 5 min + proxy** (12/12): o CLI da assinatura grava cache de 1 h (2× a entrada) — `FORCE_PROMPT_CACHING_5M=1`;
+  e `llm/proxy_cache.py` tira o `cache_control` da última mensagem ⇒ documentos da fatia como entrada comum (Opus
+  5× → 4× nos docs, −12,6%/chamada medido). Log do motor: `w1h=` (tem de ser 0) e `px=tirados/pedidos`;
+  `px=-(motivo)` = foi direto. Furos já vistos: filtro de saída da fatia `jfn-coletor.slice` (porta fixa 18740–18779
+  e `sport` no `nftables-egress.nft`; VM-2 usa CÓPIA em `~/.local/share/jfn-egress` — copiar e `egress.sh carregar`)
+  e WSL do it-campo (CLI do Windows só vê o que está em `WSLENV`). Testar dentro da fatia:
+  `systemd-run --user --scope --slice=jfn-coletor.slice …`, nunca só avulso.
 - **Formato de saída**: NUNCA mexer sem A/B da RESPOSTA REAL (mesmas fatias, antes × depois: pontos decididos,
   achados, grau). O fs-2 («só pontos decididos») passou no teste do parser e derrubou 146/155 → 0/40 (revertido
   b15e60ae). Fatias julgadas com formato ruim são reaproveitadas por `fatia_salva` — apagar e re-enfileirar.
 - **Nunca trocar `PROMPT_VERSION` da perícia por ajuste de formato**: compõe `chave_laudo` ⇒ re-perícia do acervo.
-- **Modelo**: Opus vê o que o Sonnet perde em anticorrupção e orçamentário e gradua melhor o 🔴 (O6.6, 32 proc.);
+- **Modelo**: Opus vê o que o Sonnet perde em anticorrupção e orçamentário e gradua melhor o 🔴 (bancada Sonnet×Opus; skill jfn/pericia §3);
   «Sonnet filtra, Opus só no marcado» não é seguro. Grátis (Gemini, Nemotron, OVH, Qwen no Kaggle) reprovados
   para julgar e para ler fatos (recall 17–52% vs Haiku).
 
