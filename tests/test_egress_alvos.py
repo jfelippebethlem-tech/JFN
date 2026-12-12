@@ -71,3 +71,11 @@ def test_loopback_libera_toda_a_faixa_do_proxy_cache():
     """12/12/2026: o proxy abria porta aleatória e o CLI dentro da fatia levava reject (documentos no cache)."""
     from compliance_agent.llm import proxy_cache
     assert set(proxy_cache.PORTAS) <= _portas_loopback()
+
+
+def test_loopback_deixa_o_proxy_cache_responder():
+    """12/12/2026: com só a ida liberada, a conexão abria e a resposta do proxy (sport) levava reject."""
+    from compliance_agent.llm import proxy_cache
+    t = NFT.read_text(encoding="utf-8")
+    faixa = f"{proxy_cache.PORTAS.start}-{proxy_cache.PORTAS.stop - 1}"
+    assert f'oifname "lo" ip daddr 127.0.0.1 tcp sport {faixa} accept' in t

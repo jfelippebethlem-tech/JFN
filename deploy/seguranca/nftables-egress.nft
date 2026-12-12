@@ -74,6 +74,9 @@ table inet jfn_egress {
 		# DNS pelo stub local
 		oifname "lo" ip daddr { 127.0.0.53, 127.0.0.54 } meta l4proto { tcp, udp } th dport 53 accept
 		oifname "lo" ip daddr 127.0.0.1 tcp dport @loopback_tcp accept
+		# resposta do proxy_cache (servidor DENTRO da fatia) ao CLI do mesmo job: sai da porta do proxy para a
+		# porta efêmera do cliente — sem isto a conexão abria e a resposta levava reject (chamada presa até o prazo)
+		oifname "lo" ip daddr 127.0.0.1 tcp sport 18740-18779 accept
 		ip daddr 127.0.0.0/8 counter reject comment "loopback de outros servicos"
 		ip6 daddr ::1 counter reject comment "loopback v6"
 
