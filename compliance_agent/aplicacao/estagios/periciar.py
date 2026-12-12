@@ -580,6 +580,15 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
 # está em OUTRA fatia do mesmo processo (a fatia só vê os seus documentos). Com o interruptor `pericia_indice_processo`
 # o contexto do processo (igual em todas as fatias ⇒ cacheado) lista TODAS as peças lidas. Título é dado do órgão:
 # entra higienizado e curto. Desligado até o A/B (tools/ab_pericia_bracos.py, braço `indice`).
+# 12/12/2026 MEDIDO (177 laudos, 5.452 fatias, 7 dias): lacunas e diligências são 41–46% do texto da resposta, e a
+# consolidação (`interpretar` guarda 10+5 por eixo da fatia; o laudo guarda 20+10 por eixo do PROCESSO, na ordem das
+# fatias) joga fora 73% delas — 89% nos processos de 50+ fatias. Pagas a peso de saída e descartadas. O interruptor
+# `pericia_lacunas_enxutas` diz ao modelo o teto real; o formato da resposta não muda.
+ENV_LACUNAS_ENXUTAS = "JFN_PERICIA_LACUNAS_ENXUTAS"
+LACUNAS_ENXUTAS = ("LACUNAS E DILIGÊNCIAS: o laudo do processo guarda no máximo 20 lacunas e 10 diligências por eixo, "
+                   "somadas TODAS as fatias. Nesta fatia liste só as que nascem do que ESTA fatia mostra, no máximo 2 "
+                   "lacunas e 1 diligência por eixo, as que mais pesam na conclusão. Lista vazia é a resposta certa "
+                   "quando a fatia nada acrescenta. Isto NÃO limita achados nem pontos: esses seguem completos")
 ENV_INDICE = "JFN_PERICIA_INDICE"
 TETO_INDICE = 12_000
 _RX_TITULO = re.compile(r"[^\w \-/().,ºª°]+")
@@ -617,6 +626,8 @@ def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: d
               f"{nao_lidas}",
               f"EIXOS A JULGAR: {', '.join(p.eixos)}"]
     linhas += [M.mascarar(x, fatia.mapa, estrito=True)[0] for x in indice_do_processo(p)]
+    if len(p.fatias) >= 2 and os.environ.get(ENV_LACUNAS_ENXUTAS, "0").strip() == "1":
+        linhas.append(LACUNAS_ENXUTAS)
     if p.origem:
         linhas.append("PEÇAS DE ORIGEM: os documentos com título «[ORIGEM <processo>]» são da CONTRATAÇÃO, em outro "
                       "processo da família (contrato, aditivos, edital/TR, parecer). São autos e PODEM ser citados — "

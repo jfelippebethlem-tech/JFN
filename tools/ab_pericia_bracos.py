@@ -29,6 +29,7 @@ SONNET, OPUS = "claude-sonnet-5-5", "claude-opus-5-5"
 BRACOS = {
     "ruido": {},
     "sem_espacado": {"env": {"JFN_PERICIA_SEM_LETRA_ESPACADA": "1"}},
+    "lacunas_enxutas": {"env": {"JFN_PERICIA_LACUNAS_ENXUTAS": "1"}},
     "ruido2": {},                                  # 2ª tiragem do mesmo modelo: a largura do ruído entre leituras
     "marca_curta2": {"env": {"JFN_PROMPT_MARCA_CURTA": "pericia_integral"}},
     "sonnet": {"modelo": SONNET},

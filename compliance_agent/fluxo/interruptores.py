@@ -93,6 +93,10 @@ CHAVES: dict[str, Chave] = {
                                         "1 = no envio da perícia o texto com um espaço entre cada letra (guia de "
                                         "INSS/FGTS, folha: 12,7% do texto dos maiores processos) vai juntado; a citação "
                                         "segue ancorada no original — estagios/periciar.sem_letra_espacada"),
+    "pericia_lacunas_enxutas": Chave("JFN_PERICIA_LACUNAS_ENXUTAS", "bool", "0",
+                                     "1 = a fatia é avisada do teto real de lacunas/diligências do laudo (73% das "
+                                     "geradas eram descartadas na consolidação; 41–46% do texto da resposta) — "
+                                     "estagios/periciar.LACUNAS_ENXUTAS; aguarda A/B"),
     "pericia_marca_curta": Chave("JFN_PERICIA_MARCA_CURTA", "bool", "0",
                                  "1 = na perícia o marcador de dados por linha tem 2 letras em vez de 10 (abertura e "
                                  "fecho do bloco seguem inteiros). A/B 12/12, 29 fatias × 2 tiragens: entrada −32%, "

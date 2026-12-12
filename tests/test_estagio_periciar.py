@@ -674,3 +674,18 @@ def test_letra_espacada_vai_juntada_no_envio_e_a_citacao_ancora_no_original(monk
     ini, fim = P._localizar_espacado("INDPENSIONIST 0,00 37.185,71", orig)
     assert orig[ini:fim].startswith("I N D") and orig[ini:fim].endswith("7 1")
     assert P._localizar_espacado("resto normal", "texto sem letra espaçada, resto normal") is None   # só doc espaçado
+
+
+def test_lacunas_enxutas_so_ligado_e_igual_em_toda_fatia(tmp_path, monkeypatch):
+    """12/12/2026: 73% das lacunas/diligências geradas eram descartadas na consolidação. Ligado, a fatia é avisada do
+    teto (texto igual em toda fatia ⇒ prefixo cacheado) e do que NÃO é limitado; desligado, o prompt é o de sempre."""
+    longo = "Cláusula única. " * 200
+    _acervo(tmp_path, monkeypatch, [("Despacho (1000001)", longo), ("Atesto (1000002)", longo)])
+    p = P.preparar(PROC, [], alvo=1_500)
+    kw = dict(ob_paga=None, cerebro={"estado": P.INDISPONIVEL})
+    monkeypatch.delenv(P.ENV_LACUNAS_ENXUTAS, raising=False)
+    assert "LACUNAS E DILIGÊNCIAS:" not in P.montar_prompt(p, p.fatias[0], **kw)[1]
+    monkeypatch.setenv(P.ENV_LACUNAS_ENXUTAS, "1")
+    com = [P.montar_prompt(p, f, **kw)[1] for f in p.fatias[:2]]
+    assert P.LACUNAS_ENXUTAS in com[0] and "NÃO limita achados" in com[0]
+    assert com[0].split("\n", 1)[1] == com[1].split("\n", 1)[1]
