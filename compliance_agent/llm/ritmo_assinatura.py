@@ -184,6 +184,24 @@ RAJADA = 2.0
 RITMO_MIN_H = 0.5        # pontos/h sempre permitidos (o arredondamento da medição é de 1 ponto)
 
 
+PAUSA_MAX_S = 6 * 3600
+
+
+def freio_pausado(agora: float, no: str | None = None) -> str | None:
+    """Interruptor `freio_pausado_ate` (dono 11/12/2026: «faz aí o proxy com cache de 5 min pra termos por 1 hora»):
+    até a hora gravada a trava de VELOCIDADE não segura — faixa, linha e teto seguem. Mais de 6 h à frente, já
+    vencido ou PG ilegível ⇒ None (o freio de sempre)."""
+    from compliance_agent.fluxo import interruptores
+    try:
+        v, _origem = interruptores.ler("freio_pausado_ate", no or os.environ.get("JFN_NO", "vm1"))
+        ate = time.mktime(time.strptime(v, "%Y-%m-%dT%H:%M")) if v else None
+    except (ValueError, TypeError):
+        return None
+    if ate is None or not 0 < ate - agora <= PAUSA_MAX_S:
+        return None
+    return v
+
+
 def _velocidade_excessiva(ritmo_h, pct: float, teto: float, volta: float, agora: float) -> str | None:
     if ritmo_h is None:
         return None
@@ -241,7 +259,7 @@ def classificar(m: dict | None, agora: float | None = None) -> dict:
     if pct >= ln:
         return dict(out, nivel="contido", motivo=f"assinatura em {pct:.0f}% da semana, acima do ritmo ({ln:.0f}%) que a "
                                                  f"faz durar até {m['semana_volta'][:16]}")
-    vel = _velocidade_excessiva(m.get("ritmo_h"), pct, teto, volta, agora)
+    vel = None if freio_pausado(agora) else _velocidade_excessiva(m.get("ritmo_h"), pct, teto, volta, agora)
     if vel:
         return dict(out, nivel="economia", motivo=vel)
     if pct >= ln - min(FOLGA, ln * FOLGA_REL):

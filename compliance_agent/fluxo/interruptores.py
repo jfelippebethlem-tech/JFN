@@ -68,6 +68,10 @@ CHAVES: dict[str, Chave] = {
                                   "data/claude_assinatura_teto_dono.json"),
     "vagas_claude": Chave("JFN_CLAUDE_VAGAS", "vagas", None,
                           "`claude` simultâneos no nó; sem valor = supervisor.VAGAS_CLAUDE"),
+    "freio_pausado_ate": Chave("JFN_ASSINATURA_FREIO_PAUSADO_ATE", "ts", None,
+                               "AAAA-MM-DDTHH:MM (BRT): até essa hora a trava de VELOCIDADE do ritmo não segura "
+                               "(dono 11/12: medir 1 h com o proxy); faixa e teto seguem valendo; no máximo 6 h à frente "
+                               "— llm/ritmo_assinatura.freio_pausado"),
     "orcamento_diario_livre": Chave("JFN_CLAUDE_ORCAMENTO_LIVRE", "bool", "0",
                                     "1 = o orçamento DIÁRIO do motor por nó não trava; só a faixa semanal segura "
                                     "(dono 4/12: chegar a 85% hoje) — llm/orcamento.livre"),
@@ -98,6 +102,12 @@ def normalizar(chave: str, valor) -> str:
         if not 1 <= f <= 100:
             raise ValueError(f"{chave}: número de 1 a 100 (veio {v!r})")
         return f"{f:g}"
+    if t == "ts":
+        try:
+            time.strptime(v, "%Y-%m-%dT%H:%M")
+        except ValueError:
+            raise ValueError(f"{chave}: data-hora AAAA-MM-DDTHH:MM (veio {v!r})") from None
+        return v
     if t == "vagas":
         if not v.isdigit() or not 1 <= int(v) <= 32:
             raise ValueError(f"{chave}: inteiro de 1 a 32 (veio {v!r})")

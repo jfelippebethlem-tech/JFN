@@ -215,3 +215,19 @@ def test_ritmo_da_ultima_hora_usa_a_medicao_de_50_a_90_min():
          {"em": R._iso(agora - 9000), "semana_pct": 40.0}]
     assert R.ritmo_da_ultima_hora(h, 58.0, agora) == 7.0
     assert R.ritmo_da_ultima_hora(h[1:2], 58.0, agora) is None
+
+
+def test_freio_pausado_pelo_dono_so_ate_a_hora_e_no_maximo_6h(monkeypatch):
+    """Dono 11/12/2026: pausa da trava de VELOCIDADE por interruptor com hora para acabar; faixa/teto seguem."""
+    import time as _t
+    from compliance_agent.fluxo import interruptores
+    from compliance_agent.llm import ritmo_assinatura as R
+    agora = _t.mktime(_t.strptime("2026-12-11T22:30", "%Y-%m-%dT%H:%M"))
+    monkeypatch.setattr(interruptores, "ler", lambda chave, no, **k: ("2026-12-11T23:30", "interruptor global"))
+    assert R.freio_pausado(agora) == "2026-12-11T23:30"
+    assert R.freio_pausado(agora + 3601) is None                      # venceu
+    monkeypatch.setattr(interruptores, "ler", lambda chave, no, **k: ("2026-12-12T08:00", "interruptor global"))
+    assert R.freio_pausado(agora) is None                             # > 6 h à frente: recusa
+    monkeypatch.setattr(interruptores, "ler", lambda chave, no, **k: (None, "padrão do código"))
+    assert R.freio_pausado(agora) is None
+    assert interruptores.normalizar("freio_pausado_ate", "2026-12-11T23:30") == "2026-12-11T23:30"

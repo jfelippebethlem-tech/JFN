@@ -19,7 +19,8 @@ def test_chaves_cobrem_os_setups_do_dono_e_cada_uma_tem_a_sua_variavel():
         "sem_assinatura": "JFN_SEM_ASSINATURA", "opus_fora_pericia": "JFN_OPUS_FORA_PERICIA",
         "freebuff_juiz": "JFN_FREEBUFF_JUIZ", "destino_reobtivel": "JFN_DESTINO_REOBTIVEL",
         "faixa_assinatura_pct": "JFN_ASSINATURA_FAIXA_PCT", "vagas_claude": "JFN_CLAUDE_VAGAS",
-        "orcamento_diario_livre": "JFN_CLAUDE_ORCAMENTO_LIVRE"}
+        "orcamento_diario_livre": "JFN_CLAUDE_ORCAMENTO_LIVRE",
+        "freio_pausado_ate": "JFN_ASSINATURA_FREIO_PAUSADO_ATE"}
 
 
 @pytest.mark.parametrize("chave,valor,esperado", [
