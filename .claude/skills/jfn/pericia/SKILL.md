@@ -36,6 +36,8 @@ Faltou a terceira em 11/12: os 4 jobs saíram VAZIOS (`fatias: []`, laudo INCERT
   Sonnet×Opus em `~/.local/state/jfn-bancada-sonnet-20261129/` (`bancada2.py pericia_integral N`, retomável,
   `TETO_SEMANA=<pct>`). Grátis reprovados para julgar.
 
+- **Bancada fechada em 125 (12/12)**: grau global igual 96,8%, 0 grave (IC95 ≤ 3%), mas o Sonnet rebaixou 4 dos 6 🔴
+  do Opus — não ampliar o Sonnet na triagem sem amostra só de 🔴.
 - **A/B por braço**: `python -m tools.ab_pericia_bracos selecionar|rodar|relatorio` — referência = resposta já gravada
   da mesma fatia (`laudo_fatias`, custo zero) + braço `ruido` (o mesmo modelo de novo: o Opus repete só ~92–97% dos
   graus e perde/ganha achado grau 1). Na VM-1: `JFN_FATOS_FONTE=~/JFN/data/compliance.db` e
