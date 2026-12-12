@@ -254,6 +254,20 @@ def test_hipotese_sem_explicacao_inocente_ou_passo_e_descartada():
     assert [x["regra_ou_hipotese"] for x in h] == ["ok"] and h[0]["camada"] == "subjetiva"
 
 
+def test_hipotese_longa_nao_corta_valor_no_meio():
+    """12/12/2026: o corte em 400 caracteres caiu dentro de «R$ 5.997.103,xx» e o painel serviu «R$ 5.997.103» (PAD-03)."""
+    from compliance_agent.governo_couto_regras import hipoteses_validas
+    from compliance_agent.qualidade.verificadores import moeda_fora_do_padrao
+    txt = "x" * 380 + " recebeu R$ 5.997.103,39 em 12 OB na UG"
+    h = hipoteses_validas([{"regra_ou_hipotese": txt, "grau": "🟡", "explicacao_inocente": txt,
+                            "proximo_passo": txt}])[0]
+    for k in ("regra_ou_hipotese", "explicacao_inocente", "proximo_passo"):
+        assert len(h[k]) <= 400 and h[k].endswith("…") and not moeda_fora_do_padrao(h[k]), h[k][-40:]
+    curto = hipoteses_validas([{"regra_ou_hipotese": "R$ 1,00", "grau": "⚪", "explicacao_inocente": "a",
+                                "proximo_passo": "b"}])[0]
+    assert curto["regra_ou_hipotese"] == "R$ 1,00"
+
+
 def test_extrair_creditos_do_texto_do_doerj():
     from compliance_agent.governo_couto_regras import extrair_creditos
     t = ("DECRETO Nº 50.111, DE 10 DE ABRIL DE 2026 ABRE CRÉDITO SUPLEMENTAR NO VALOR GLOBAL DE R$ 1.234.567,89 "

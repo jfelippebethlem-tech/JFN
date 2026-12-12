@@ -1729,6 +1729,14 @@ def prompt_hipoteses(res: dict, top_casos: list[dict]) -> str:
         "número que não esteja acima; pagamento = OB; TAC e contrato não são OB; INDISPONÍVEL não é zero; não cite CPF.")
 
 
+def _cortar(txt: str, n: int = 400) -> str:
+    """Corta em palavra inteira com «…» — corte seco já serviu «R$ 5.997.103» no lugar do valor inteiro (12/12/2026)."""
+    if len(txt) <= n:
+        return txt
+    corte = txt[:n].rsplit(None, 1)[0].rstrip(" ,;:")
+    return re.sub(r"\s*R\$$", "", corte) + "…"
+
+
 def hipoteses_validas(bruto) -> list[dict]:
     """Só entra hipótese com texto, grau válido, explicação inocente E próximo passo. Função pura."""
     if isinstance(bruto, dict):
@@ -1740,8 +1748,9 @@ def hipoteses_validas(bruto) -> list[dict]:
         txt, ino, prox = (str(h.get(k) or "").strip() for k in ("regra_ou_hipotese", "explicacao_inocente", "proximo_passo"))
         if not (txt and ino and prox) or h.get("grau") not in ("🔴", "🟡", "⚪"):
             continue
-        out.append(_base(id=f"H{i + 1}", camada="subjetiva", regra_ou_hipotese=txt[:400], grau=h["grau"],
-                         orgao=(str(h.get("orgao") or "") or None), explicacao_inocente=ino[:400], proximo_passo=prox[:400],
+        out.append(_base(id=f"H{i + 1}", camada="subjetiva", regra_ou_hipotese=_cortar(txt), grau=h["grau"],
+                         orgao=(str(h.get("orgao") or "") or None), explicacao_inocente=_cortar(ino),
+                         proximo_passo=_cortar(prox),
                          confianca=str(h.get("confianca") or "")[:120], regras_base=list(h.get("regras_base") or [])[:10],
                          tipo="hipotese"))
     return out
