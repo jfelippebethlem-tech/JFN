@@ -223,6 +223,90 @@ def relatorio(detalhe: bool) -> int:
     return 0
 
 
+# ══ automático (dono 12/12/2026: «quando os A/B terminarem, liga o que passar… tudo tem que ser automático») ══════
+# Interruptor da perícia publicado DESLIGADO entra aqui com o braço que o mede e a amostra. A rotina `ab_pericia_auto`
+# roda os braços que faltam (dentro da faixa da assinatura), decide pelo critério abaixo e liga o que passar; o
+# veredito (passou ou não, com os números) vai ao segundo cérebro e ao próprio arquivo da amostra. Decidido não roda de
+# novo. Novo corte de cota = nova linha aqui, nunca pedido ao dono.
+PENDENTES = {
+    "sem_espacado": {"interruptor": "pericia_sem_letra_espacada", "estado": "data/ab_pericia_bracos_espacado.json",
+                     "processo": "080001/029084/2026", "n": 12},
+    "lacunas_enxutas": {"interruptor": "pericia_lacunas_enxutas", "estado": "data/ab_pericia_bracos.json"},
+}
+MIN_FATIAS = 8
+
+
+def decidir(d: dict, braco: str) -> tuple[bool | None, str]:
+    """(passou?, números). None = amostra insuficiente. Critério: graus iguais ≥ 95%, zero grave perdido, achados e
+    prosa dentro da faixa do ruído de DUAS tiragens (achados ≥ menor ruído − max(1, 10%); prosa ≥ 85% do menor)."""
+    its = [i for i in d["itens"] if all(b in i["bracos"] and "erro" not in i["bracos"][b]
+                                         for b in ("ruido", "ruido2", braco))]
+    if len(its) < MIN_FATIAS:
+        return None, f"{len(its)} fatia(s) com os 3 braços (mínimo {MIN_FATIAS})"
+    soma = {b: {k: sum(i["bracos"][b].get(k, 0) for i in its) for k in
+                ("pares", "iguais", "perdidos", "achados", "prosa", "peso", "lacunas", "diligencias")}
+            for b in ("ruido", "ruido2", braco)}
+    x, r1, r2 = soma[braco], soma["ruido"], soma["ruido2"]
+    graus = x["iguais"] / x["pares"] if x["pares"] else 1.0
+    ach_min, prosa_min = min(r1["achados"], r2["achados"]), min(r1["prosa"], r2["prosa"])
+    ok = (graus >= 0.95 and x["perdidos"] == 0 and x["achados"] >= ach_min - max(1, round(0.1 * ach_min))
+          and x["prosa"] >= 0.85 * prosa_min)
+    peso_ruido = (r1["peso"] + r2["peso"]) / 2
+    txt = (f"{len(its)} fatias · graus iguais {x['iguais']}/{x['pares']} ({100 * graus:.0f}%) · graves perdidos "
+           f"{x['perdidos']} · achados {x['achados']} × ruído {r1['achados']}/{r2['achados']} · prosa {x['prosa']} × "
+           f"{r1['prosa']}/{r2['prosa']} · lacunas+diligências {x['lacunas'] + x['diligencias']} × "
+           f"{r1['lacunas'] + r1['diligencias']} · peso {x['peso']:.2f} × {peso_ruido:.2f} "
+           f"({100 * (x['peso'] / peso_ruido - 1) if peso_ruido else 0:+.1f}%)")
+    return ok, txt
+
+
+def _registrar_veredito(braco: str, interruptor: str, ok: bool, txt: str) -> None:
+    from compliance_agent import cerebro_compartilhado as CC
+    from compliance_agent.fluxo import fila, interruptores as I
+    if ok:
+        con = fila.conectar()
+        I.definir(con, interruptor, "1", por="ab-automatico", motivo=f"A/B {braco}: {txt}"[:500])
+    texto = (f"A/B automático da perícia ({time.strftime('%d/%m/%Y')}): braço {braco} "
+             f"{'PASSOU — interruptor ' + interruptor + ' LIGADO' if ok else 'REPROVADO — ' + interruptor + ' fica desligado'}. {txt}")
+    import sqlite3
+    try:                                    # o veredito já está no arquivo da amostra; o cérebro é a cópia
+        CC.registrar(f"ab-pericia-{braco}", texto, "experiencial", "perícia E11 — cota", con=CC.conectar())
+    except (sqlite3.Error, OSError, RuntimeError, ValueError) as e:
+        print(f"cérebro: não registrou ({type(e).__name__}: {e})")
+
+
+def automatico(lote: int = 40) -> int:
+    """Roda o que falta de cada PENDENTE, decide e liga o que passar. rc 75 = algo ficou para depois (cota/trava)."""
+    global ESTADO
+    adiado = False
+    for braco, cfg in PENDENTES.items():
+        ESTADO = RAIZ / cfg["estado"]
+        d = _ler()
+        if braco in d.get("decisoes", {}):
+            continue
+        if not d["itens"] and cfg.get("processo"):
+            selecionar(cfg["processo"], [], cfg.get("n", 12), False)
+        for b in ("ruido", "ruido2", braco):
+            d = _ler()
+            if any(b not in i["bracos"] for i in d["itens"]):
+                rodar(b, lote)
+        d = _ler()
+        if any(b not in i["bracos"] for i in d["itens"] for b in ("ruido", "ruido2", braco)):
+            print(f"{braco}: braços incompletos (trava da assinatura) — fica para o próximo ciclo")
+            adiado = True
+            continue
+        ok, txt = decidir(d, braco)
+        print(f"{braco}: {'PASSOU' if ok else 'reprovado' if ok is False else 'insuficiente'} — {txt}")
+        if ok is None:
+            adiado = True
+            continue
+        d.setdefault("decisoes", {})[braco] = {"passou": ok, "numeros": txt, "em": time.strftime("%Y-%m-%d %H:%M"),
+                                               "interruptor": cfg["interruptor"]}
+        _gravar(d)
+        _registrar_veredito(braco, cfg["interruptor"], ok, txt)
+    return 75 if adiado else 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -234,6 +318,8 @@ def main(argv=None) -> int:
     r = sub.add_parser("rodar")
     r.add_argument("--braco", required=True, choices=sorted(BRACOS))
     r.add_argument("--lote", type=int, default=12)
+    au = sub.add_parser("automatico")
+    au.add_argument("--lote", type=int, default=40)
     t = sub.add_parser("relatorio")
     t.add_argument("--detalhe", action="store_true")
     a = ap.parse_args(argv)
@@ -241,6 +327,8 @@ def main(argv=None) -> int:
         return selecionar(a.processo, [int(x) for x in a.idx.split(",") if x.strip()], a.n, a.so_volumoso)
     if a.cmd == "rodar":
         return rodar(a.braco, a.lote)
+    if a.cmd == "automatico":
+        return automatico(a.lote)
     return relatorio(a.detalhe)
 
 

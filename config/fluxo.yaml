@@ -1629,6 +1629,21 @@ rotinas:
     - {cron: 45 * * * *}
     origem: [novo-20261202-zelador-sempre]
     efeito: {descricao: 'Zelador da VM-2 sempre que necessário: rodou até o fim sem traceback', so_rc: 'rc 0 + log sem traceback (o relatório do ciclo vai para ~/.zelador)'}
+  ab_pericia_auto:
+    estagio: E17
+    descricao: 'A/B automático dos cortes de cota da perícia: roda os braços que faltam, decide pelo critério (graus ≥ 95%, zero grave, achados e prosa na faixa de 2 tiragens de ruído) e LIGA o interruptor que passar; veredito no segundo cérebro (dono 12/12/2026: «liga o que passar… eu não deveria ficar pedindo»)'
+    comando: ['{py}', -m, tools.ab_pericia_bracos, automatico]
+    env: {JFN_MAQUINA: vm1, JFN_FATOS_FONTE: data/compliance.db}
+    nos: [vm1]
+    timeout_s: 10800
+    trava: data/locks/ab_pericia.lock
+    recursos: [cpu_leve]             # o motor tem as próprias vagas do claude; `llm` aqui tornaria o E17 «parcial»
+    agenda:
+    # diário, de madrugada: sem pendente decidida, sai em segundos; com cota/trava esgotada, rc 75 (adiado) e volta amanhã.
+    # Gasta a assinatura só dentro da faixa (`faixa_assinatura_pct`) e do orçamento diário do motor.
+    - {cron: 20 4 * * *}
+    origem: [novo-20261212-ab-automatico]
+    efeito: {descricao: 'A/B automático: braços pendentes rodados e decididos', so_rc: 'rc 0 = tudo decidido; rc 75 = adiado pela trava; veredito em data/ab_pericia_bracos*.json (decisoes) e no cérebro (chave ab-pericia-<braço>)'}
   alivio_disco_vm2:
     estagio: E17
     descricao: 'Alívio de disco (vm2): apaga do cache de captura o PDF com cópia conferida no arquivo frio; só age com o disco ≥ 80% (dono 12/12/2026: «nada é pra ficar sem storage»)'

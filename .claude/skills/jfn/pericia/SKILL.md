@@ -61,3 +61,8 @@ Faltou a terceira em 11/12: os 4 jobs saíram VAZIOS (`fatias: []`, laudo INCERT
   do SEI (`pericia_sem_rodape_sei`) só −1% em tokens, fica desligado.
 - **Régua de ruído**: sempre 2 tiragens (`ruido`, `ruido2`) — a contagem de achados varia ±3 em 29 fatias entre leituras
   iguais; uma tiragem só já fez um braço bom parecer perda. Amostra separada por arquivo: `JFN_AB_ESTADO`.
+- **A/B automático (desde 12/12)**: corte de cota novo entra DESLIGADO e ganha uma linha em
+  `tools/ab_pericia_bracos.PENDENTES` (braço, interruptor, amostra). A rotina `ab_pericia_auto` (VM-1, diária 04h20) roda
+  `ruido`, `ruido2` e o braço dentro da faixa da assinatura, decide (`decidir`: graus ≥ 95%, zero grave perdido, achados
+  ≥ menor ruído − max(1, 10%), prosa ≥ 85% do menor ruído, mínimo 8 fatias) e LIGA o interruptor que passar. Veredito em
+  `decisoes` do arquivo da amostra e no cérebro (chave `ab-pericia-<braço>`). Não pedir ao dono para ligar.
