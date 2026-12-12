@@ -231,7 +231,9 @@ def ambiente_limpo() -> dict:
 # na mediana do dia, 94 no maior) com o MESMO sistema de 11,6 mil caracteres (7 eixos, pontos, escala, schema) — ~40%
 # de cada chamada repetido e cobrado cheio. Com cache, a 2ª chamada em diante lê esse prefixo a 0,1 × (dono 11/12:
 # «essa repetição de 40% não é admissível»). Medir pelo `cr=` do log do motor.
-SEM_CACHE_PADRAO = "conferencia_opus,juiz_qualidade"
+# 12/12/2026 MEDIDO (VM-2, 400 chamadas): conferencia_e12 grava 1.270.675 tokens e relê 53.612 (4%), e a gravação sai
+# de 1 h (w1h = cw, 2 × a entrada) mesmo com FORCE_PROMPT_CACHING_5M — prompt único por item: sem cache.
+SEM_CACHE_PADRAO = "conferencia_opus,juiz_qualidade,conferencia_e12"
 
 
 def ambiente_da_tarefa(tarefa: str) -> dict:
