@@ -84,6 +84,15 @@ from compliance_agent.fluxo import fonte_coleta
 VERSAO = "e8-1"                                  # lógica do estágio (âncora, régua da citação, chaves)
 PROMPT_VERSION = LI.VERSAO_PROMPT                # li-2: o MESMO prompt do piloto (`LI.SISTEMA`)
 SISTEMA = LI.SISTEMA
+# 13/12/2026: saída COMPACTA (interruptor `e8_formato_compacto`) — só a instrução de formato muda: fatos agrupados por
+# documento, cada um em lista de 4. Bancada Haiku 10 fatias × 2 tiragens: resposta −18,6% (111,8k × 137,2k car.),
+# verificados 780 × 571; o que um formato achou e o outro não ficou dentro do ruído entre duas tiragens do mesmo.
+ENV_FORMATO_COMPACTO = "JFN_E8_FORMATO_COMPACTO"
+SISTEMA_COMPACTO = SISTEMA[:SISTEMA.index("Responda SÓ com JSON")] + """Responda SÓ com JSON, agrupado por documento; \
+cada fato é uma lista de 4 posições, nesta ordem:
+{"<doc_id>": [["tipo", "valor", "descricao até 20 palavras", "citacao"], ...], "<outro doc_id>": [...]}
+Tipos: valor, cnpj, data, ne, ob, nf, contrato, aditivo, quantidade, objeto,
+ato, decisao, justificativa, parecer, condicao, ressalva, assinatura."""
 MODELO = "claude-haiku-5-5"                      # = claude_api.MODELO_BARATO (conferido no teste)
 TAREFA = LI.TAREFA                               # "leitura_integral": política do gateway e balde do claude_api
 ESTAGIO_NOME = "fatos"
@@ -200,13 +209,30 @@ def ancorar(fato: dict, docs: dict[str, dict], mapa: dict) -> dict:
             "contexto": d["texto"][max(0, ini - CONTEXTO_NUMERO): fim + CONTEXTO_NUMERO] if curta else None}
 
 
+def sistema() -> str:
+    """O prompt do E8 neste processo: o do piloto, ou o de saída compacta com o interruptor ligado."""
+    return SISTEMA_COMPACTO if os.environ.get(ENV_FORMATO_COMPACTO, "0").strip() == "1" else SISTEMA
+
+
+def _de_compacto(dados: dict) -> dict | None:
+    """{"<doc_id>": [[tipo, valor, descricao, citacao], ...]} → {"fatos": [...]}; item fora das 4 posições é
+    descartado como no padrão (fato que não é objeto). Valor que não é lista ⇒ None (nenhum dos dois formatos)."""
+    if not all(isinstance(v, list) for v in dados.values()):
+        return None
+    return {"fatos": [{"tipo": it[0], "valor": it[1], "descricao": it[2], "citacao": it[3], "doc_id": doc}
+                      for doc, itens in dados.items() for it in itens if isinstance(it, list) and len(it) == 4]}
+
+
 def interpretar(resposta: str | None, docs: dict[str, dict], mapa: dict) -> list[dict] | None:
-    """Resposta do modelo → fatos ancorados. JSON inválido ⇒ None (falha de leitura, NÃO "sem fatos")."""
+    """Resposta do modelo → fatos ancorados (formato padrão ou compacto). JSON inválido ⇒ None (falha de leitura,
+    NÃO "sem fatos")."""
     m = re.search(r"\{.*\}", resposta or "", re.S)
     try:
         dados = json.loads(m[0]) if m else None
     except ValueError:
         dados = None
+    if isinstance(dados, dict) and "fatos" not in dados:
+        dados = _de_compacto(dados)
     if not isinstance(dados, dict) or not isinstance(dados.get("fatos"), list):
         return None
     return [ancorar(f, docs, mapa) for f in dados["fatos"] if isinstance(f, dict)]
@@ -721,7 +747,7 @@ def ler_processo(con, processo: str, leitor: Leitor, via: str = "assinatura", co
     for f in p.fatias:
         if fatia_gravada(con, f.chave):
             continue
-        r = leitor(SISTEMA, f.texto)
+        r = leitor(sistema(), f.texto)
         if r is None:
             raise SemCota(f"{processo}: leitor sem cota na fatia {f.idx} — {base['fatias_lidas_agora']} fatia(s) "
                           "gravada(s); o processo NÃO foi marcado como lido")

@@ -71,6 +71,26 @@ def test_resposta_invalida_e_none_nao_lista_vazia():
     assert F.interpretar('{"fatos": []}', {}, {}) == []
 
 
+def test_formato_compacto_atras_do_interruptor_e_lido_como_o_padrao(monkeypatch):
+    """13/12/2026: saída agrupada por documento, fato em lista de 4 (bancada 10 fatias × 2 tiragens: −18,6% de
+    resposta, verificados 780 × 571). Desligado = o prompt do piloto intacto; o leitor aceita os dois formatos."""
+    monkeypatch.delenv(F.ENV_FORMATO_COMPACTO, raising=False)
+    assert F.sistema() == F.SISTEMA == LI.SISTEMA
+    monkeypatch.setenv(F.ENV_FORMATO_COMPACTO, "1")
+    s = F.sistema()
+    assert s != F.SISTEMA and s.startswith(F.SISTEMA[:F.SISTEMA.index("Responda SÓ com JSON")]) and "lista de 4" in s
+    texto = "Nota de empenho 2026NE00206 emitida em favor da contratada, conforme o despacho anterior."
+    docs = {"sei:1": _doc(texto)}
+    padrao = F.interpretar(json.dumps({"fatos": [{"tipo": "ne", "valor": "2026NE00206", "descricao": "empenho",
+                                                  "citacao": "Nota de empenho 2026NE00206", "doc_id": "sei:1"}]}),
+                           docs, {})
+    compacto = F.interpretar(json.dumps({"sei:1": [["ne", "2026NE00206", "empenho", "Nota de empenho 2026NE00206"],
+                                                   ["ato", "", "item torto"]]}), docs, {})
+    assert compacto == padrao and padrao[0]["estado"] == F.VERIFICADO
+    assert F.interpretar('{"sei:1": "não é lista"}', docs, {}) is None    # nem um formato nem outro: relida
+    assert F.interpretar("{}", docs, {}) == []                             # compacto sem fato
+
+
 # ── acervo de brinquedo: máscara antes do envio ─────────────────────────────────────────────────────────────
 def _acervo(tmp_path: Path, monkeypatch, docs: list[tuple[str, str]], proc: str = PROC) -> Path:
     monkeypatch.setattr(EV, "ARQUIVO", tmp_path)
