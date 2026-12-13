@@ -89,10 +89,8 @@ def test_lider_mudo_e_deposto_e_outro_assume(esquema_tmp):
         assert P.tentar_lideranca(b, chave) is True
     finally:
         for c in (a, b):
-            try:
+            if not c.closed:
                 c.close()
-            except Exception:
-                pass
 
 
 @precisa_pg
