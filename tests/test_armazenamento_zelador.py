@@ -1518,3 +1518,15 @@ def test_hd_por_sftp_calcula_o_hash_da_pasta_num_comando_so(tmp_path, monkeypatc
     local._ssh = ssh
     local.stat(f"{pasta}/a.pdf")
     assert len(scripts) == 1
+
+
+def test_ciclo_com_disco_no_limiar_que_nao_libera_nada_nao_e_ok(amb):
+    """12/12/2026: VM-2 a 95% com ciclo «ok» sem liberar um byte. Liberou → ok; nada a liberar no limiar → sem_efeito."""
+    tmp, raiz = amb
+    nuvem, con = NuvemFalsa(tmp / "nuvem"), A.conectar()
+    perfil = Z.Perfil("teste", raizes=[Z.Raiz(raiz, "quarentena", idade_dias=1)], aviso_disco_pct=0)
+    Z.rodar(perfil, aplicar=False, rc=nuvem, con=con, avisar_fn=lambda t: True)
+    assert Z.rodar(perfil, aplicar=True, rc=nuvem, con=con, avisar_fn=lambda t: True)["status"] == "ok"
+    Z.rodar(perfil, aplicar=False, rc=nuvem, con=con, avisar_fn=lambda t: True)
+    rel = Z.rodar(perfil, aplicar=True, rc=nuvem, con=con, avisar_fn=lambda t: True)
+    assert rel["status"] == "sem_efeito" and rel["liberado_gb"] == 0 and not rel["falhas"]

@@ -1659,6 +1659,20 @@ rotinas:
     - {cron: 30 * * * *}
     origem: [novo-20261212-alivio-disco]
     efeito: {descricao: 'Alívio de disco (vm2): rodou até o fim', so_rc: 'rc 0 + JSON com disco antes/depois e apagados (diário em data/logs/alivio_disco.jsonl)'}
+  zelador_vm3:
+    estagio: E17
+    descricao: 'Zelador da VM-3 (rodado da VM-1): mede o disco de lá de hora em hora e, a partir de 80%, limpa só o que se regenera (dono 12/12/2026: «zelador é pro it-campo, vm1, 2 e 3»)'
+    comando: ['{py}', -m, tools.zelador_vm3, --aplicar, --se-precisar, '80']
+    env: {JFN_MAQUINA: vm1}
+    nos: [vm1]
+    timeout_s: 1500
+    recursos: [cpu_leve]
+    agenda:
+    # a VM-3 não é nó do motor (sem repositório, sem rclone, fora do `so_no` do HD2) e não guarda acervo do JFN:
+    # não há o que enviar. rc 2 se a limpeza não tirar o disco do limiar — falha visível, não «feito».
+    - {cron: 20 * * * *}
+    origem: [novo-20261212-zelador-vm3]
+    efeito: {descricao: 'Zelador da VM-3: disco medido e abaixo de 80% (ou limpo até lá)', so_rc: 'rc 0 + JSON com disco antes/depois; rc 2 = segue no limiar; rc 75 = VM-3 inacessível'}
   alivio_disco_vm1:
     estagio: E17
     descricao: 'Alívio de disco (vm1): apaga do cache de captura o PDF com cópia conferida no arquivo frio; só age com o disco ≥ 80% (dono 12/12/2026: «nada é pra ficar sem storage»)'

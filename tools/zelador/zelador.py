@@ -792,6 +792,10 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
             c.falhar(f"índice não exportado: {exp}")
     depois = disco_pct(perfil.disco_alvo)
     status = "abortado" if c.falhas else "ok"
+    # 12/12/2026: a VM-2 ficou a 95% com o ciclo «ok» de hora em hora sem liberar um byte (6 h só reconferindo).
+    # Disco no limiar de aviso e nada liberado não é concluído: sai rc 2 e a rotina aparece como falha.
+    if aplicar and status == "ok" and depois >= perfil.aviso_disco_pct and not (c.liberado_bytes or c.regenerado_bytes):
+        status = "sem_efeito"
     recusas = list(dict.fromkeys(c.rc.orcamento.recusas)) if c.rc.orcamento else []
     for m in recusas:
         A.journal(con, "recusado_prevoo", perfil.nome, m, c.id)
