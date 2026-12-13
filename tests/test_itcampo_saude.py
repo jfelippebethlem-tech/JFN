@@ -81,3 +81,22 @@ def test_gpu_que_some_dentro_do_wsl_vira_item_com_remedio():
     assert [i["chave"] for i in itens] == ["gpu_wsl"] and "wsl --shutdown" in itens[0]["acao_humana"]
     assert s.avaliar({**BOM, "gpu_wsl": "nao_medido"}, AGORA) == []     # não medido não vira alarme
     assert "gpu_wsl" not in chaves({**BOM, "gpu_responde": False, "gpu_wsl": "falha"})   # GPU travada já é o item «gpu»
+
+
+def test_wsl_congelado_vira_item_e_remedio_so_na_segunda_passada():
+    """13/12/2026: WSL congelado 8 h com o Windows de pé; a sonda estourava o prazo e virava «não medido» (calado)."""
+    itens = s.avaliar({**BOM, "gpu_wsl": "sem_resposta", "wsl_mudo": 1}, AGORA)
+    assert [i["chave"] for i in itens] == ["wsl"]
+    assert not s.deve_religar_wsl(1, None, AGORA)                       # uma passada muda pode ser carga
+    assert s.deve_religar_wsl(2, None, AGORA)
+    ha_1h = s.datetime.fromtimestamp(AGORA - 3600).strftime("%Y-%m-%d %H:%M:%S")
+    ha_3h = s.datetime.fromtimestamp(AGORA - 3 * 3600).strftime("%Y-%m-%d %H:%M:%S")
+    assert not s.deve_religar_wsl(5, ha_1h, AGORA)                      # remédio recente não repete (sem laço)
+    assert s.deve_religar_wsl(9, ha_3h, AGORA)
+
+
+def test_estouro_de_prazo_no_wsl_nao_e_nao_medido(monkeypatch):
+    def estoura(*a, **k):
+        raise s.subprocess.TimeoutExpired("ssh", 60)
+    monkeypatch.setattr(s, "_ssh", estoura)
+    assert s.sondar_gpu_wsl() == "sem_resposta"

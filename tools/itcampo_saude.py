@@ -15,8 +15,9 @@ Passada:
      (Repair-Volume -Scan) dos volumes com letra, erros de ext4 no dmesg do WSL, `PRAGMA quick_check` (só leitura)
      de todo sqlite em /home/iterj e `git fsck` dos repositórios;
   3. grava `data/itcampo_saude.json` (estado) e uma linha em `data/itcampo_saude.jsonl` (histórico).
-Falha de ssh = INDISPONÍVEL (ok=False), nunca «saudável». Só mede: não reinicia nada (reinício é do dono — skill
-`itcampo-queda`).
+Falha de ssh = INDISPONÍVEL (ok=False), nunca «saudável». Não reinicia o Windows (reinício é do dono — skill
+`itcampo-queda`). Única ação: WSL que não responde em duas passadas seguidas, com o Windows de pé, leva
+`wsl --shutdown` (13/12/2026: WSL congelado 8 h segurou a liderança da agenda e ninguém viu).
 
     .venv/bin/python -m tools.itcampo_saude              # passada
     .venv/bin/python -m tools.itcampo_saude --integridade # força a verificação de integridade agora
@@ -100,7 +101,9 @@ def sondar() -> dict:
 
 
 def sondar_gpu_wsl() -> str:
-    """A GPU vista DE DENTRO do WSL, onde o OCR roda: "ok" | "falha" | "nao_medido". 11/12/2026: depois da troca do driver
+    """A GPU vista DE DENTRO do WSL, onde o OCR roda: "ok" | "falha" | "sem_resposta" | "nao_medido". "sem_resposta" é
+    o WSL que não devolveu nada no prazo com o Windows respondendo (o nvidia-smi lá dentro tem prazo próprio de 20 s,
+    então GPU presa dá "falha", não estouro). 11/12/2026: depois da troca do driver
     no Windows o nvidia-smi do Windows respondia, mas no WSL «Failed to initialize NVML» e o PP-OCRv6 (com /saude
     «pronto») devolvia CUDA 999 em toda página — só `wsl --shutdown` recarrega as bibliotecas do driver."""
     try:
@@ -108,8 +111,30 @@ def sondar_gpu_wsl() -> str:
                  prazo=60)
         linhas = [x.strip() for x in r.stdout.replace("\x00", "").splitlines() if x.strip()]
         return linhas[-1] if linhas and linhas[-1] in ("ok", "falha") else "nao_medido"
-    except (OSError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        return "sem_resposta"
+    except OSError:
         return "nao_medido"
+
+
+WSL_MUDO_PASSADAS = 2         # passadas seguidas (15 min cada) sem resposta do WSL antes de agir: uma só pode ser carga
+WSL_REMEDIO_INTERVALO_S = 7200
+
+
+def deve_religar_wsl(mudo: int, ultimo: str | None, agora: float) -> bool:
+    """Puro: religa na 2ª passada muda seguida, e no máximo uma vez a cada 2 h (remédio que não cura não vira laço)."""
+    if mudo < WSL_MUDO_PASSADAS:
+        return False
+    return not ultimo or agora - datetime.strptime(ultimo, "%Y-%m-%d %H:%M:%S").timestamp() >= WSL_REMEDIO_INTERVALO_S
+
+
+def religar_wsl() -> None:
+    """`wsl --shutdown`: com o WSL congelado o comando pendura no ssh mas faz efeito; o JFN-Fluxo-Boot religa o
+    supervisor. O efeito se confere na passada seguinte (gpu_wsl volta a responder), não pelo retorno daqui."""
+    try:
+        _ssh("wsl --shutdown", prazo=240)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
 
 
 def ler_integridade(saida: str) -> dict:
@@ -180,6 +205,12 @@ def avaliar(est: dict | None, agora: float | None = None) -> list[dict]:
                     "da GPU devolve erro de CUDA em toda página",
                     "acao_humana": "`wsl --shutdown` no it-campo (o JFN-Fluxo-Boot religa supervisor e OCR em ~30 s); "
                                    "causa típica: driver NVIDIA trocado com o WSL rodando"})
+    if est.get("gpu_wsl") == "sem_resposta":
+        out.append({"chave": "wsl", "titulo": f"WSL do it-campo sem resposta há {est.get('wsl_mudo') or 1} passada(s) com "
+                    "o Windows de pé" + (f" — `wsl --shutdown` automático em {est['wsl_remedio']}"
+                                         if est.get("wsl_remedio") else ""),
+                    "acao_humana": "o job dá `wsl --shutdown` sozinho na 2ª passada; se persistir depois do remédio, "
+                                   "conferir o batimento do nó e a tarefa JFN-Fluxo-Boot (skill itcampo-queda)"})
     if est.get("tdr_24h") and not est.get("tdr_recuperou_24h"):
         out.append({"chave": "tdr", "titulo": f"{est['tdr_24h']} TDR do driver NVIDIA em 24 h sem recuperação",
                     "acao_humana": "conferir driver (oficial mais novo) e o que usava a GPU na hora (vLLM do OCR)"})
@@ -222,6 +253,11 @@ def main() -> int:
         tent = (integ or {}).get("tentativas", 0) + 1 if (integ or {}).get("boot") == est.get("boot") else 1
         est["integridade"] = {"boot": est["boot"], "queda_nao_limpa": est.get("queda_nao_limpa"),
                               "tentativas": tent, **verificar_integridade()}
+    est["wsl_mudo"] = ant.get("wsl_mudo", 0) + 1 if est.get("gpu_wsl") == "sem_resposta" else 0
+    est["wsl_remedio"] = ant.get("wsl_remedio") if est["wsl_mudo"] else None
+    if deve_religar_wsl(est["wsl_mudo"], est["wsl_remedio"], time.time()):
+        religar_wsl()
+        est["wsl_remedio"] = est["t"]
     ESTADO.parent.mkdir(parents=True, exist_ok=True)
     ESTADO.write_text(json.dumps(est, ensure_ascii=False, indent=1), encoding="utf-8")
     with HIST.open("a", encoding="utf-8") as f:
