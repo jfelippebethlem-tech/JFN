@@ -29,6 +29,7 @@ import base64
 import json
 import os
 import subprocess
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -133,8 +134,9 @@ def religar_wsl() -> None:
     supervisor. O efeito se confere na passada seguinte (gpu_wsl volta a responder), não pelo retorno daqui."""
     try:
         _ssh("wsl --shutdown", prazo=240)
-    except (OSError, subprocess.TimeoutExpired):
-        pass
+    except (OSError, subprocess.TimeoutExpired) as e:  # esperado com o WSL congelado: o comando pendura e faz efeito
+        print(f"[itcampo_saude] wsl --shutdown sem retorno ({type(e).__name__}); efeito conferido na próxima passada",
+              file=sys.stderr)
 
 
 def ler_integridade(saida: str) -> dict:
