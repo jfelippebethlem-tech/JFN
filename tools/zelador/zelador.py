@@ -281,6 +281,11 @@ class Ciclo:
     regenerado_bytes: int = 0
     nuvens_antes: dict = field(default_factory=dict)
     n_liberados: int = 0                              # quantos de `enviados` o `liberar` já tratou (marcos)
+    alheios: list | None = None                       # índices das outras máquinas (abertos no 1º uso)
+    reconferidas: dict = field(default_factory=dict)  # chave → a unidade já guardada conferiu neste ciclo
+    repetidos: int = 0                                # arquivos cujo conteúdo já estava guardado: não subiram
+    repetidos_bytes: int = 0
+    defeituosos: list = field(default_factory=list)   # (caminho, defeito): PDF vazio, sem cabeçalho ou cortado
 
     def falhar(self, msg: str) -> None:
         self.falhas.append(msg)
@@ -377,6 +382,15 @@ def coletar(c: Ciclo) -> None:
                 if m and raiz.parcial:      # pasta viva: o PDF novo ou aberto fica, os parados saem
                     c.recusados[m] = c.recusados.get(m, 0) + 1
                     continue
+                if not m and f.suffix.lower() == ".pdf":
+                    try:
+                        defeito = A.pdf_defeito(f)
+                    except OSError as exc:
+                        defeito = f"ilegível ({exc.__class__.__name__})"
+                    if defeito:             # 12/12: parcial ou corrompido segue a guarda (cópia fiel do que há no
+                        c.defeituosos.append((str(f), defeito))     # disco), mas sai listado para a recaptura
+                        if c.aplicar:
+                            A.journal(c.con, "pdf_defeituoso", str(f), defeito, c.id)
                 if m:
                     motivo_grupo = m
                     break
@@ -444,6 +458,12 @@ def enviar(c: Ciclo) -> None:
                     c.enviados.append((ja, raiz))
                     c.acoes.append(f"já na nuvem, reconferido {ja.chave} → {sorted(res)}")
                     continue
+            arquivos, adotado = _adotar_repetidos(c, raiz, arquivos)
+            pendente += adotado
+            if not arquivos:
+                continue
+            if adotado:
+                ass = A.assinatura_de(arquivos, base)
             if raiz.modo == "arquivos":
                 orig = raiz.original(alvo) if raiz.original else alvo
                 u = A.unidade_arquivo(alvo, raiz.classe, original=orig)
@@ -466,6 +486,42 @@ def enviar(c: Ciclo) -> None:
         if c.perfil.liberar_a_cada_gb and pendente >= c.perfil.liberar_a_cada_gb * 1e9 and not c.falhas:
             pendente = 0
             marco(c)
+
+
+def _adotar_repetidos(c: Ciclo, raiz: Raiz, arquivos: list[Path]) -> tuple[list[Path], int]:
+    """Tira do envio os arquivos cujo CONTEÚDO já está guardado (por esta máquina ou outra) e cuja cópia conferiu
+    neste ciclo: o índice local passa a apontar para a unidade que já existe e o arquivo é liberado como os demais.
+    Devolve (o que ainda precisa subir, bytes adotados). Só re-obtível; cópia que não confere agora ⇒ sobe a daqui."""
+    nat = A.CLASSES[raiz.classe]
+    if nat != "reobtivel" or raiz.so_backup:
+        return arquivos, 0
+    if c.alheios is None:
+        c.alheios = A.indices_alheios()
+    novos, adotado = [], 0
+    for f in arquivos:
+        st = f.stat()
+        md5 = A.hashes(f)[0]
+        achado = A.conteudo_guardado(c.con, md5, st.st_size, nat, c.alheios)
+        if achado is None:
+            novos.append(f)
+            continue
+        chave = achado["unidade"]["chave"]
+        m = A.Membro(f, raiz.original(f) if raiz.original else f, achado["nome"], st.st_size, md5, st.st_mtime)
+        u = A.adotar(c.con, achado, m)
+        if chave not in c.reconferidas:
+            c.reconferidas[chave] = A.vagas_satisfeitas(nat, A.copias_ok(A.reconferir_unidade(c.con, c.rc, u, c.id)))
+        if not c.reconferidas[chave]:
+            A.desadotar(c.con, chave, m)
+            novos.append(f)
+            continue
+        c.enviados.append((u, raiz))
+        c.repetidos += 1
+        c.repetidos_bytes += st.st_size
+        adotado += st.st_size
+    if adotado:
+        c.acoes.append(f"conteúdo já guardado, não subiu de novo: {len(arquivos) - len(novos)} arq. "
+                       f"({adotado / 1e6:.1f} MB) de {arquivos[0].parent}")
+    return novos, adotado
 
 
 def marco(c: Ciclo) -> None:
@@ -744,6 +800,8 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
         "candidatos": len(c.candidatos), "candidatos_gb": round(sum(c_[3] for c_ in c.candidatos) / 1e9, 2),
         "enviados": len(c.enviados), "liberado_gb": round(c.liberado_bytes / 1e9, 2),
         "regenerado_gb": round(c.regenerado_bytes / 1e9, 2), "recusados": c.recusados,
+        "repetidos": c.repetidos, "repetidos_gb": round(c.repetidos_bytes / 1e9, 2),
+        "defeituosos": len(c.defeituosos), "defeituosos_lista": c.defeituosos[:200],
         "falhas": c.falhas, "recusas_prevoo": recusas[:200], "nuvens_antes": c.nuvens_antes,
         "nuvens_depois": A.estado_nuvens(c.rc) if c.nuvens_antes else {}, "acoes": c.acoes[:400],
         "lista_candidatos": [f"{r.classe}\t{a}\t{len(fs)}\t{t}" for r, a, fs, t, _ in c.candidatos][:2000],

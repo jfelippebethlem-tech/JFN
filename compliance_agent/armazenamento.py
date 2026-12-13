@@ -933,6 +933,81 @@ def ja_na_nuvem(con: sqlite3.Connection, assinatura: str) -> bool:
     return False
 
 
+# ── o mesmo conteúdo não sobe duas vezes; o defeituoso não passa por bom ─────────────────────────────────────
+# 12/12/2026 MEDIDO nos 3 índices: 59,7 GB de 290,8 GB guardados (20,5%) eram conteúdo repetido — a mesma íntegra
+# capturada por várias sessões e nós, cada cópia empacotada e enviada de novo. A pasta igual já não subia
+# (`assinatura`), mas o ARQUIVO igual em outra pasta ou outra máquina subia.
+def pdf_defeito(p: Path) -> str | None:
+    """None = PDF inteiro; senão o defeito: vazio, sem cabeçalho (página de erro salva como PDF) ou sem o fim
+    (download cortado). Só a estrutura — não abre o documento."""
+    n = p.stat().st_size
+    if n == 0:
+        return "vazio"
+    with p.open("rb") as h:
+        ini = h.read(1024)
+        h.seek(max(0, n - 8192))
+        fim = h.read()
+    if b"%PDF-" not in ini:
+        return "sem cabeçalho de PDF"
+    return None if b"%%EOF" in fim else "sem o fim do PDF (parcial)"
+
+
+def indices_alheios() -> list[sqlite3.Connection]:
+    """Os índices das outras máquinas já sincronizados, só para leitura."""
+    proprio = caminho_indice().resolve()
+    out = []
+    for db in bancos():
+        if db.resolve() != proprio:
+            c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+            c.row_factory = sqlite3.Row
+            out.append(c)
+    return out
+
+
+_COLS_UNIDADE = ("chave", "maquina", "origem", "tipo", "classe", "natureza", "processo", "cnpj", "bytes", "md5", "sha1",
+                 "n_membros", "criado_em", "ciclo", "assinatura")
+
+
+def conteudo_guardado(con: sqlite3.Connection, md5: str, nbytes: int, natureza: str, alheios=()) -> dict | None:
+    """O mesmo conteúdo (md5 + tamanho) já guardado, por esta máquina ou por outra, numa unidade da mesma natureza
+    cujas cópias `ok` cumprem a política. Quem chama ainda RECONFERE a cópia no ciclo antes de apagar o local."""
+    if not md5 or nbytes <= 0:
+        return None
+    for c in (con, *alheios):
+        for m in c.execute("SELECT chave, nome FROM membros WHERE md5=? AND bytes=?", (md5, nbytes)).fetchall():
+            u = c.execute("SELECT * FROM unidades WHERE chave=?", (m["chave"],)).fetchone()
+            if u is None or u["natureza"] != natureza:
+                continue
+            cps = c.execute("SELECT * FROM copias WHERE chave=? AND status='ok'", (m["chave"],)).fetchall()
+            if vagas_satisfeitas(natureza, {x["destino"] for x in cps}):
+                return {"unidade": {k: u[k] for k in u.keys()}, "copias": [tuple(x) for x in cps],
+                        "nome": m["nome"], "local": c is con}
+    return None
+
+
+def adotar(con: sqlite3.Connection, achado: dict, m: Membro, maq: str | None = None) -> Unidade:
+    """Registra NESTE índice que o arquivo `m` é o membro `achado['nome']` de uma unidade já guardada (a unidade e as
+    cópias de outra máquina entram junto: o índice local responde sozinho por `obter`). Nada sobe."""
+    u = achado["unidade"]
+    if not achado["local"]:
+        con.execute(f"INSERT OR IGNORE INTO unidades({', '.join(_COLS_UNIDADE)}) VALUES({','.join('?' * 15)})",
+                    tuple(u.get(k) for k in _COLS_UNIDADE))
+        con.executemany("INSERT OR IGNORE INTO copias VALUES(?,?,?,?,?,?,?,?,?,?,?)", achado["copias"])
+    con.execute("INSERT OR REPLACE INTO membros VALUES(?,?,?,?,?,?,?,?,NULL)",
+                (maq or maquina(), str(m.original), u["chave"], achado["nome"], m.bytes, m.md5,
+                 processo_de(str(m.original)), cnpj_de(str(m.original))))
+    con.commit()
+    return Unidade(u["chave"], u["origem"], u["tipo"], u["classe"], Path(""),
+                   [Membro(m.caminho, m.original, achado["nome"], m.bytes, m.md5, m.mtime)], int(u["bytes"] or 0),
+                   u["md5"] or "", u["sha1"] or "", u.get("assinatura") or "")
+
+
+def desadotar(con: sqlite3.Connection, chave: str, m: Membro, maq: str | None = None) -> None:
+    con.execute("DELETE FROM membros WHERE maquina=? AND caminho=? AND chave=? AND local_apagado_em IS NULL",
+                (maq or maquina(), str(m.original), chave))
+    con.commit()
+
+
 def unidade_do_indice(con: sqlite3.Connection, assinatura: str, arquivos: list[Path], base: Path,
                       original_de=None) -> Unidade | None:
     """Pasta/arquivo que JÁ subiu (mesma assinatura): remonta a Unidade pelo índice, sem empacotar nem subir de

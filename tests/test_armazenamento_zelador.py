@@ -1342,3 +1342,100 @@ def test_pasta_parcial_deixa_o_arquivo_novo_e_leva_os_parados(amb, monkeypatch):
     rel = Z.rodar(perfil, aplicar=True, rc=NuvemFalsa(tmp / "nuvem"), con=A.conectar(), avisar_fn=lambda t: True,
                   ensaio_flag=Z.ESTADO / "ensaio_ok-teste.json")
     assert rel["status"] == "ok" and rel["enviados"] == 2 and _arquivos(raiz) == [novo]
+
+
+# ── 12/12/2026: o mesmo conteúdo não sobe duas vezes; PDF parcial ou corrompido sai listado ───────────────────
+def _pdf(n=2048):
+    return b"%PDF-1.7\n" + os.urandom(n) + b"\n%%EOF\n"
+
+
+def _perfil_sei(raiz):
+    return Z.Perfil("teste", raizes=[Z.Raiz(raiz, "sei_pdf", idade_dias=1, subpastas="integra_*", padrao="*.pdf",
+                                            parcial=True)], aviso_disco_pct=101)
+
+
+def _rodar(perfil, nuvem, con=None):
+    con = con or A.conectar()
+    Z.rodar(perfil, aplicar=False, rc=nuvem, con=con, avisar_fn=lambda t: True)
+    return Z.rodar(perfil, aplicar=True, rc=nuvem, con=con, avisar_fn=lambda t: True,
+                   ensaio_flag=Z.ESTADO / "ensaio_ok-teste.json")
+
+
+def test_pdf_defeito_reconhece_vazio_sem_cabecalho_e_cortado(tmp_path):
+    casos = {"bom.pdf": (_pdf(), None), "vazio.pdf": (b"", "vazio"),
+             "erro.pdf": (b"<html>Sessao expirada</html>" * 50, "sem cabeçalho de PDF"),
+             "cortado.pdf": (_pdf(20_000)[:15_000], "sem o fim do PDF (parcial)")}
+    for nome, (dados, esperado) in casos.items():
+        (tmp_path / nome).write_bytes(dados)
+        assert A.pdf_defeito(tmp_path / nome) == esperado, nome
+
+
+def test_conteudo_ja_guardado_nao_sobe_de_novo_e_volta_pelo_indice(amb):
+    """A mesma íntegra capturada por outra sessão (outra pasta, mesmos bytes): o 2º ciclo não envia nada, aponta o
+    índice para a unidade que já existe, reconfere a cópia e libera o disco; `obter` devolve o arquivo."""
+    tmp, raiz = amb
+    nuvem, con = NuvemFalsa(tmp / "nuvem"), A.conectar()
+    assert _rodar(_perfil_sei(raiz), nuvem, con)["enviados"] == 2
+    objetos = sorted(p.name for p in (tmp / "nuvem").rglob("*") if p.is_file() and "indice" not in str(p))
+    copia = tmp / "dados" / "sessao2" / "integra_070002_021988_2025"
+    copia.mkdir(parents=True)
+    dados = _pdf()
+    (raiz / "integra_070002_021988_2025").mkdir(exist_ok=True)
+    (raiz / "integra_070002_021988_2025" / "000.pdf").write_bytes(dados)
+    assert _rodar(_perfil_sei(raiz), nuvem, con)["repetidos"] == 0          # conteúdo novo: sobe
+    (copia / "777.pdf").write_bytes(dados)                                  # o mesmo conteúdo, noutra pasta
+    rel = _rodar(_perfil_sei(copia.parent), nuvem, con)
+    assert rel["status"] == "ok" and rel["repetidos"] == 1 and _arquivos(copia.parent) == []
+    depois = sorted(p.name for p in (tmp / "nuvem").rglob("*") if p.is_file() and "indice" not in str(p))
+    assert len(depois) == len(objetos) + 1                                  # só o pacote do conteúdo novo; a cópia não
+    assert A.obter(str(copia / "777.pdf"), rc=nuvem).read_bytes() == dados
+
+
+def test_conteudo_guardado_por_outra_maquina_e_adotado(amb, monkeypatch):
+    tmp, raiz = amb
+    nuvem = NuvemFalsa(tmp / "nuvem")
+    dados = _pdf()
+    (raiz / "integra_070002_021988_2025" / "000.pdf").write_bytes(dados)
+    monkeypatch.setattr(A, "caminho_indice", lambda: tmp / "outros" / "vm9.db")     # a outra máquina guarda
+    (tmp / "outros").mkdir()
+    monkeypatch.setenv("JFN_MAQUINA", "vm9")
+    assert _rodar(_perfil_sei(raiz), nuvem)["enviados"] == 2
+    monkeypatch.setattr(A, "caminho_indice", lambda: tmp / "indice.db")             # esta só tem o índice da outra
+    monkeypatch.setenv("JFN_MAQUINA", "teste")
+    monkeypatch.setattr(A, "bancos", lambda: [tmp / "indice.db", tmp / "outros" / "vm9.db"])
+    aqui = tmp / "dados" / "aqui" / "integra_070002_021988_2025"
+    aqui.mkdir(parents=True)
+    (aqui / "000.pdf").write_bytes(dados)
+    rel = _rodar(_perfil_sei(aqui.parent), nuvem)
+    assert rel["repetidos"] == 1 and rel["enviados"] == 1 and _arquivos(aqui.parent) == []
+    assert A.obter(str(aqui / "000.pdf"), rc=nuvem).read_bytes() == dados
+
+
+def test_copia_guardada_que_nao_confere_faz_o_arquivo_subir(amb, monkeypatch):
+    """A cópia antiga não confere neste ciclo: nada de apontar para ela — o arquivo daqui sobe e só então sai.
+    (Cópia SUMIDA do destino já aborta o ciclo inteiro no pré-voo; aqui é a reconferência da unidade que falha.)"""
+    tmp, raiz = amb
+    nuvem, con = NuvemFalsa(tmp / "nuvem"), A.conectar()
+    dados = _pdf()
+    (raiz / "integra_070002_021988_2025" / "000.pdf").write_bytes(dados)
+    _rodar(_perfil_sei(raiz), nuvem, con)
+    monkeypatch.setattr(A, "reconferir_unidade", lambda *a, **k: {})
+    copia = tmp / "dados" / "sessao2" / "integra_070002_021988_2025"
+    copia.mkdir(parents=True)
+    (copia / "777.pdf").write_bytes(dados)
+    rel = _rodar(_perfil_sei(copia.parent), nuvem, con)
+    assert rel["repetidos"] == 0 and rel["enviados"] == 1 and _arquivos(copia.parent) == []
+    assert A.obter(str(copia / "777.pdf"), rc=nuvem).read_bytes() == dados
+
+
+def test_pdf_cortado_sai_listado_no_relatorio_e_no_journal(amb):
+    tmp, raiz = amb
+    cortado = raiz / "integra_070002_021988_2025" / "000.pdf"
+    cortado.write_bytes(_pdf(20_000)[:9_000])
+    for p in _arquivos(raiz):
+        if p != cortado:
+            p.write_bytes(_pdf())
+    con = A.conectar()
+    rel = _rodar(_perfil_sei(raiz), NuvemFalsa(tmp / "nuvem"), con)
+    assert rel["defeituosos"] == 1 and rel["defeituosos_lista"][0][0] == str(cortado)
+    assert [r["alvo"] for r in con.execute("SELECT alvo FROM journal WHERE acao='pdf_defeituoso'")] == [str(cortado)]
