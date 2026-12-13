@@ -233,7 +233,10 @@ PENDENTES = {
     "sem_espacado": {"interruptor": "pericia_sem_letra_espacada", "estado": "data/ab_pericia_bracos_espacado.json",
                      "processo": "080001/029084/2026", "n": 12},
     "lacunas_enxutas": {"interruptor": "pericia_lacunas_enxutas", "estado": "data/ab_pericia_bracos.json"},
-    "prefixo_cache": {"interruptor": "pericia_prefixo_cache", "estado": "data/ab_pericia_bracos_prefixo.json"},
+    # 13/12/2026: entrou sem `processo` e com amostra própria ainda inexistente — nada rodava e o ciclo saía
+    # «insuficiente» para sempre. Amostra de UM processo em fatias seguidas: é onde o prefixo é relido do cache.
+    "prefixo_cache": {"interruptor": "pericia_prefixo_cache", "estado": "data/ab_pericia_bracos_prefixo.json",
+                      "processo": "080001/029084/2026", "n": 12},
 }
 MIN_FATIAS = 8
 
@@ -278,9 +281,10 @@ def _registrar_veredito(braco: str, interruptor: str, ok: bool, txt: str) -> Non
 
 
 def automatico(lote: int = 40) -> int:
-    """Roda o que falta de cada PENDENTE, decide e liga o que passar. rc 75 = algo ficou para depois (cota/trava)."""
+    """Roda o que falta de cada PENDENTE, decide e liga o que passar. rc 75 = algo ficou para depois (cota/trava);
+    rc 2 = pendente sem amostra (nunca rodaria)."""
     global ESTADO
-    adiado = False
+    adiado = sem_amostra = False
     for braco, cfg in PENDENTES.items():
         ESTADO = RAIZ / cfg["estado"]
         d = _ler()
@@ -288,6 +292,10 @@ def automatico(lote: int = 40) -> int:
             continue
         if not d["itens"] and cfg.get("processo"):
             selecionar(cfg["processo"], [], cfg.get("n", 12), False)
+        if not _ler()["itens"]:                  # sem amostra não há o que rodar: defeito de configuração, não espera
+            print(f"{braco}: SEM AMOSTRA ({cfg['estado']} vazio e sem `processo` selecionável) — corrigir PENDENTES")
+            sem_amostra = True
+            continue
         for b in ("ruido", "ruido2", braco):
             d = _ler()
             if any(b not in i["bracos"] for i in d["itens"]):
@@ -306,7 +314,7 @@ def automatico(lote: int = 40) -> int:
                                                "interruptor": cfg["interruptor"]}
         _gravar(d)
         _registrar_veredito(braco, cfg["interruptor"], ok, txt)
-    return 75 if adiado else 0
+    return 2 if sem_amostra else 75 if adiado else 0
 
 
 def main(argv=None) -> int:
