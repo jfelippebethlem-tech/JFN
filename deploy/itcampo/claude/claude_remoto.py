@@ -28,7 +28,7 @@ PROIBIDAS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 LOG = Path(r"C:\JFN-Nativo\claude_remoto.log")   # só hora, modelo, rc e segundos — nunca prompt nem resposta
 
 
-ATRAVESSA = ("DISABLE_PROMPT_CACHING",)        # P3 (29/11/2026): o que o motor manda no pedido; lista fechada
+ATRAVESSA = ("DISABLE_PROMPT_CACHING", "FORCE_PROMPT_CACHING_5M")        # P3 (29/11/2026): o que o motor manda no pedido; lista fechada
 
 
 def ambiente(pedido_env: dict, base: dict) -> dict:

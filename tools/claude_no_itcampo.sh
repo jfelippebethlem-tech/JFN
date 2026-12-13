@@ -13,13 +13,16 @@ LOCAL=/home/ubuntu/.npm-global/bin/claude
 PY='C:\JFN-Nativo\venv\Scripts\python.exe'
 REC='C:\JFN-Nativo\claude_remoto.py'
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=30 -o ServerAliveCountMax=4 it-campo)
-if [ -e "$J/data/.claude_local" ] || ! timeout 20 "${SSH[@]}" "if (Test-Path '$REC') { exit 0 } else { exit 3 }" </dev/null >/dev/null 2>&1; then
+# 13/12/2026 MEDIDO (36 chamadas do A/B): por aqui só atravessava DISABLE_PROMPT_CACHING — o cache de 5 min e o proxy
+# local (ANTHROPIC_BASE_URL em 127.0.0.1 da VM-1) ficavam para trás: gravação de 1 h (2 ×) e px=0/0. Tarefa com proxy
+# roda no CLI LOCAL; nas demais o cache de 5 min atravessa.
+if [ -n "${ANTHROPIC_BASE_URL:-}" ] || [ -e "$J/data/.claude_local" ] || ! timeout 20 "${SSH[@]}" "if (Test-Path '$REC') { exit 0 } else { exit 3 }" </dev/null >/dev/null 2>&1; then
   exec "$LOCAL" "$@"
 fi
 "$J/.venv/bin/python" -c '
 import json, sys
 import os
-env = {k: os.environ[k] for k in ("DISABLE_PROMPT_CACHING",) if k in os.environ}   # P3: lista fechada (29/11)
+env = {k: os.environ[k] for k in ("DISABLE_PROMPT_CACHING", "FORCE_PROMPT_CACHING_5M") if k in os.environ}   # P3: lista fechada (29/11)
 sys.stdout.buffer.write(json.dumps({"args": sys.argv[1:], "entrada": sys.stdin.buffer.read().decode("utf-8"),
                                     "env": env}).encode("utf-8"))
 ' "$@" | "${SSH[@]}" "& '$PY' '$REC'"

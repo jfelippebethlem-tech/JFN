@@ -15,3 +15,13 @@ def test_toda_pendente_nova_declara_o_processo_da_amostra():
     for braco, cfg in AB.PENDENTES.items():
         assert braco in AB.BRACOS, braco
         assert cfg.get("processo") or braco == "lacunas_enxutas", f"{braco}: sem `processo` — o automático não roda"
+
+
+def test_corte_que_pesa_mais_que_o_ruido_nao_passa():
+    """13/12/2026: prefixo cacheável passou na qualidade com peso +24,3% e o automático ligou o interruptor."""
+    def b(peso):
+        return {"pares": 6, "iguais": 6, "perdidos": 0, "achados": 2, "prosa": 100, "peso": peso}
+    def d(peso):
+        return {"itens": [{"bracos": {"ruido": b(0.16), "ruido2": b(0.15), "x": b(peso)}} for _ in range(AB.MIN_FATIAS)]}
+    assert AB.decidir(d(0.20), "x")[0] is False
+    assert AB.decidir(d(0.14), "x")[0] is True

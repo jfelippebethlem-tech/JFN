@@ -235,11 +235,11 @@ PENDENTES = {
     "lacunas_enxutas": {"interruptor": "pericia_lacunas_enxutas", "estado": "data/ab_pericia_bracos.json"},
     # 13/12/2026: entrou sem `processo` e com amostra própria ainda inexistente — nada rodava e o ciclo saía
     # «insuficiente» para sempre. Amostra de UM processo em fatias seguidas: é onde o prefixo é relido do cache.
-    "prefixo_cache": {"interruptor": "pericia_prefixo_cache", "estado": "data/ab_pericia_bracos_prefixo.json",
+    "prefixo_cache": {"interruptor": "pericia_prefixo_cache", "estado": "data/ab_pericia_bracos_prefixo2.json",
                       "processo": "080001/029084/2026", "n": 12},
     # 13/12/2026 (dono: «todo pequeno ganho é importante aqui»): em 12/12 deu peso −1% com UMA tiragem e foi deixado
     # desligado por ganho pequeno. Mesma amostra do prefixo: as duas tiragens de ruído já estão pagas (12 chamadas).
-    "sem_rodape": {"interruptor": "pericia_sem_rodape_sei", "estado": "data/ab_pericia_bracos_prefixo.json",
+    "sem_rodape": {"interruptor": "pericia_sem_rodape_sei", "estado": "data/ab_pericia_bracos_prefixo2.json",
                    "processo": "080001/029084/2026", "n": 12},
 }
 MIN_FATIAS = 8
@@ -260,6 +260,9 @@ def decidir(d: dict, braco: str) -> tuple[bool | None, str]:
     ach_min, prosa_min = min(r1["achados"], r2["achados"]), min(r1["prosa"], r2["prosa"])
     ok = (graus >= 0.95 and x["perdidos"] == 0 and x["achados"] >= ach_min - max(1, round(0.1 * ach_min))
           and x["prosa"] >= 0.85 * prosa_min)
+    # 13/12/2026: o prefixo cacheável passou na qualidade com peso +24,3% e foi LIGADO — corte de cota que pesa mais
+    # que as duas tiragens de ruído não liga
+    ok = ok and x["peso"] <= max(r1["peso"], r2["peso"])
     peso_ruido = (r1["peso"] + r2["peso"]) / 2
     txt = (f"{len(its)} fatias · graus iguais {x['iguais']}/{x['pares']} ({100 * graus:.0f}%) · graves perdidos "
            f"{x['perdidos']} · achados {x['achados']} × ruído {r1['achados']}/{r2['achados']} · prosa {x['prosa']} × "

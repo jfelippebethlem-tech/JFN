@@ -200,7 +200,8 @@ def test_p3_sem_cache_atravessa_para_a_vm2(tmp_path):
 def test_p3_sem_cache_atravessa_para_o_itcampo(tmp_path):
     """O wrapper do it-campo leva DISABLE_PROMPT_CACHING no JSON e o receptor do Windows o aplica (só a lista fechada)."""
     sh = (E._REPO / "tools" / "claude_no_itcampo.sh").read_text()
-    assert "DISABLE_PROMPT_CACHING" in sh
+    assert "DISABLE_PROMPT_CACHING" in sh and "FORCE_PROMPT_CACHING_5M" in sh
+    assert 'if [ -n "${ANTHROPIC_BASE_URL:-}" ] ||' in sh          # tarefa com proxy local não vai ao it-campo
     import importlib.util
     spec = importlib.util.spec_from_file_location("claude_remoto", E._REPO / "deploy" / "itcampo" / "claude" / "claude_remoto.py")
     rem = importlib.util.module_from_spec(spec)
