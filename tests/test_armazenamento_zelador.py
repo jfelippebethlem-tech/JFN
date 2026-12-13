@@ -1439,3 +1439,82 @@ def test_pdf_cortado_sai_listado_no_relatorio_e_no_journal(amb):
     rel = _rodar(_perfil_sei(raiz), NuvemFalsa(tmp / "nuvem"), con)
     assert rel["defeituosos"] == 1 and rel["defeituosos_lista"][0][0] == str(cortado)
     assert [r["alvo"] for r in con.execute("SELECT alvo FROM journal WHERE acao='pdf_defeituoso'")] == [str(cortado)]
+
+
+class PastaComTres(RcloneDeMentira):
+    """Três arquivos numa pasta do remoto; cada `lsjson --stat` é uma ida ao remoto (≈6 s no HD2 por sftp, 12/12/2026)."""
+
+    def __init__(self, tamanho=7):
+        super().__init__()
+        self.itens = [{"Name": n, "Size": tamanho, "Hashes": {"md5": "h" + n}} for n in ("a.pdf", "b.pdf", "c.pdf")]
+
+    def _run(self, args, timeout=None):
+        self.chamadas.append(args)
+        cp = subprocess.CompletedProcess
+        if args[0] == "lsjson" and "--stat" in args:
+            nome = str(args[-1]).rpartition("/")[2]
+            return cp(args, 0, json.dumps(next((i for i in self.itens if i["Name"] == nome), None)), "")
+        if args[0] == "lsjson":
+            return cp(args, 0, json.dumps(self.itens), "")
+        if args[0] in ("copyto", "deletefile"):
+            return cp(args, 0, "", "")
+        return super()._run(args, timeout)
+
+
+def test_conferencia_por_pasta_lista_uma_vez_e_responde_os_irmaos(tmp_path):
+    rc = PastaComTres()
+    rc.orcamento = A.Orcamento(caminho=tmp_path / "consumo.json", maq="vm2")
+    rc.pastas = {}
+    pasta = A.NUVENS["remotos"]["gdrive"]["frio"] + "/vm2/integra_x"
+    for n in ("a.pdf", "b.pdf", "c.pdf"):
+        assert rc.stat(f"{pasta}/{n}")["Hashes"]["md5"] == "h" + n
+    assert len([c for c in rc.chamadas if c[0] == "lsjson"]) == 2          # tamanho + hash, uma vez só; nenhum --stat
+    assert not any("--stat" in c for c in rc.chamadas)
+    assert rc.stat(f"{pasta}/sumiu.pdf") is None                           # controle negativo: confere um a um
+    assert any("--stat" in c for c in rc.chamadas)
+    (tmp_path / "novo").write_bytes(b"1234567")
+    rc.itens.append({"Name": "d.pdf", "Size": 7, "Hashes": {"md5": "hd.pdf"}})
+    rc.enviar(tmp_path / "novo", f"{pasta}/d.pdf")                          # envio esquece a pasta: o novo é visto
+    assert rc.stat(f"{pasta}/d.pdf")["Hashes"]["md5"] == "hd.pdf"
+
+
+def test_conferencia_por_pasta_nao_lista_com_hash_pasta_grande_nem_sem_ligar(tmp_path):
+    rc = PastaComTres(tamanho=A.Rclone.PASTA_LOTE_MAX)                      # 3 × 2 GiB: hash em lote leria tudo
+    rc.orcamento = A.Orcamento(caminho=tmp_path / "consumo.json", maq="vm2")
+    rc.pastas = {}
+    pasta = A.NUVENS["remotos"]["gdrive"]["frio"] + "/vm2/pacotes"
+    assert rc.stat(f"{pasta}/a.pdf")["Name"] == "a.pdf"
+    assert not any(c[0] == "lsjson" and "--hash" in c and "--stat" not in c for c in rc.chamadas)
+    desligado = PastaComTres()
+    desligado.orcamento = A.Orcamento(caminho=tmp_path / "consumo2.json", maq="vm2")
+    desligado.stat(f"{pasta}/a.pdf")
+    assert all("--stat" in c for c in desligado.chamadas if c[0] == "lsjson")   # padrão segue um a um
+
+
+def test_hd_por_sftp_calcula_o_hash_da_pasta_num_comando_so(tmp_path, monkeypatch):
+    monkeypatch.setenv("JFN_MAQUINA", "vm2")
+    rc = PastaComTres()
+    rc.orcamento = A.Orcamento(caminho=tmp_path / "consumo.json", maq="vm2")
+    rc.pastas = {}
+    scripts = []
+
+    def ssh(host, script, timeout=1800):
+        scripts.append((host, script))
+        return subprocess.CompletedProcess([], 0, "a.pdf|7|AABBCCDDEEFF00112233445566778899\n"
+                                                  "b.pdf|9|AABBCCDDEEFF00112233445566778899\nlixo\n", "")
+    rc._ssh = ssh
+    real = json.loads((A.REPO / "config" / "armazenamento_nuvens.json").read_text(encoding="utf-8"))["remotos"]["hd2"]
+    monkeypatch.setitem(A.NUVENS, "remotos", {"hd2": real})                # o atalho é o da configuração de produção
+    pasta = "hd2:frio/vm2/JFN-worker/data/sei_cache/integra_x"
+    assert rc.stat(f"{pasta}/a.pdf")["Hashes"] == {"md5": "aabbccddeeff00112233445566778899"}
+    assert scripts[0][0] == "it-campo" and r"F:\JFN-Frio\porta\frio\vm2\JFN-worker\data\sei_cache\integra_x'" in scripts[0][1]
+    assert not any("--hash" in c for c in rc.chamadas)                    # nenhum hash pelo rclone (10 s por arquivo)
+    assert rc.stat(f"{pasta}/b.pdf")["Hashes"]["md5"] == "hb.pdf"          # tamanho não bate com a listagem: um a um
+    assert len(scripts) == 1
+    monkeypatch.setenv("JFN_MAQUINA", "itcampo")                           # no próprio it-campo o HD é disco local
+    local = PastaComTres()
+    local.orcamento = A.Orcamento(caminho=tmp_path / "c2.json", maq="itcampo")
+    local.pastas = {}
+    local._ssh = ssh
+    local.stat(f"{pasta}/a.pdf")
+    assert len(scripts) == 1

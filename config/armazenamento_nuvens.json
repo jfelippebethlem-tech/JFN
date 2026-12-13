@@ -26,6 +26,7 @@
       "preferencia_download": 1,
       "limites": {},
       "so_no": ["itcampo", "vm1", "vm2"],
+      "hash_em_lote": {"ssh": "it-campo", "raiz": "F:\\JFN-Frio\\porta", "exceto_no": ["itcampo"]},
       "_restricoes": "HD2 = JFN-HD2, Seagate Portable 4 TB (série NT3FAJTY) no it-campo (F:), ligado em 4/12/2026. Dono: «coloquei um hd de 4tb externo no it campo. vá numerando os hds» + «jogue tudo o que puder pro hd de 4 tb pra liberar espaço». Remoto `hd2` = alias para /mnt/f/JFN-Frio/porta no it-campo e hd_sftp:/F:/JFN-Frio/porta na VM-1/VM-2 (mesmo transporte do HD1). Destino do RE-OBTÍVEL desde 4/12 (JFN_DESTINO_REOBTIVEL=hd2); o HD1 (`hd`, D:) segue lido. Numeração e séries: D:/HDS-DO-JFN.md e F:/HDS-DO-JFN.md.",
       "fontes": ["Get-Volume no it-campo em 4/12/2026: F: 3726 GB, 3726 GB livres"]
     },

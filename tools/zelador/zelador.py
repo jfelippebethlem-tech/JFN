@@ -752,6 +752,7 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
         raise SystemExit(f"recusado: rode antes `--perfil {perfil.nome} --ensaio` (1ª rodada desta máquina)")
     con = con or A.conectar()
     c = Ciclo(perfil, aplicar, rc or A.Rclone(), con, teto_gb or perfil.teto_gb)
+    c.rc.pastas = {}                          # conferência por pasta, uma listagem por ciclo (armazenamento._stat_em_lote)
     c.id = f"{perfil.nome}-{dt.datetime.now():%Y%m%d-%H%M%S-%f}"
     antes = disco_pct(perfil.disco_alvo)
     con.execute("INSERT INTO ciclos VALUES(?,?,?,?,?,?,?,?)",

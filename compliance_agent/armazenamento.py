@@ -575,6 +575,7 @@ class Rclone:
         nome, motivo = self._gate("enviar", remoto, n, substitui=substitui)
         if motivo:
             return False, motivo
+        self._esquecer_pasta(remoto)
         r = self._run(["copyto", "--checksum", *_flags_envio(nome), str(local), remoto])
         self._registrar(nome, "enviar", r, n)
         if r.returncode == 0 and nome and self.orcamento:
@@ -653,6 +654,10 @@ class Rclone:
         # 1,67 GB, acima do prazo, e a cópia virava 'sumida' (2/12/2026). Só os que a conferência usa.
         so = (["--hash-type", "md5", "--hash-type", "sha1"]
               if NUVENS["remotos"].get(nome, {}).get("tipo") == "local" else [])
+        if self.pastas is not None:
+            d = self._stat_em_lote(nome, remoto, so)
+            if d is not None:
+                return d
         r = self._run(["lsjson", "--stat", "--hash", *so, remoto], timeout=600)
         self._registrar(nome, "stat", r)
         try:
@@ -662,6 +667,72 @@ class Rclone:
         if isinstance(d, dict) and not d.get("IsDir"):
             return d
         return self._stat_pela_pasta(nome, remoto, so)
+
+    # 12/12/2026 (MEDIDO na VM-2): reconferir cópia já enviada custava um `rclone` por arquivo — 121 arquivos em
+    # 12 min contra o HD2 (sftp), e o ciclo gastava as 6 h só reconferindo, sem enviar nem liberar. Com `pastas`
+    # ligado (o zelador liga por ciclo), a pasta-mãe é listada UMA vez com hash e os irmãos respondem da memória.
+    # Só o que a listagem mostra vale; ausente ou pasta grande demais cai no stat individual (nunca «sumida» daqui).
+    pastas: dict | None = None
+    PASTA_LOTE_MAX = 2 << 30            # acima disto não lista com hash (em sftp o hash lê o arquivo inteiro)
+
+    def _stat_em_lote(self, nome: str, remoto: str, so: list[str]) -> dict | None:
+        pasta, _, arq = remoto.rpartition("/")
+        if not pasta or not arq or pasta.endswith(":"):
+            return None
+        if pasta not in self.pastas:
+            self.pastas[pasta] = None
+            r = self._run(["lsjson", "--files-only", pasta], timeout=600)
+            self._registrar(nome, "listar", r)
+            try:
+                itens = json.loads(r.stdout or "[]") if r.returncode == 0 else None
+            except ValueError:
+                itens = None
+            if itens and sum(int(i.get("Size") or 0) for i in itens) <= self.PASTA_LOTE_MAX:
+                lote = NUVENS["remotos"].get(nome, {}).get("hash_em_lote")
+                if lote and maquina() not in lote.get("exceto_no", []):
+                    self.pastas[pasta] = self._hash_da_pasta_por_ssh(lote, pasta, itens)
+                    return (self.pastas[pasta] or {}).get(arq)
+                r = self._run(["lsjson", "--files-only", "--hash", *so, pasta], timeout=1800)
+                self._registrar(nome, "listar", r)
+                try:
+                    self.pastas[pasta] = ({i["Name"]: i for i in json.loads(r.stdout or "[]")}
+                                          if r.returncode == 0 else None)
+                except (ValueError, KeyError, TypeError):
+                    self.pastas[pasta] = None
+        return (self.pastas[pasta] or {}).get(arq)
+
+    def _ssh(self, host: str, script: str, timeout: int = 1800) -> subprocess.CompletedProcess:
+        return subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", host,
+                               "powershell -NoProfile -Command -"], input=script, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout)
+
+    def _hash_da_pasta_por_ssh(self, lote: dict, pasta: str, itens: list) -> dict | None:
+        """HD do it-campo visto de fora por sftp: o rclone abre um ssh + PowerShell POR ARQUIVO para o hash (10 s cada,
+        medido 12/12/2026); um comando só calcula o md5 da pasta inteira (196 arquivos em 10 s). Só entra o arquivo
+        cujo nome e tamanho batem com a listagem do rclone — o resto fica para o stat individual."""
+        rel = pasta.split(":", 1)[1].strip("/").replace("/", "\\")
+        alvo = (lote["raiz"].rstrip("\\") + "\\" + rel).replace("'", "''")
+        script = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8\n"
+                  f"Get-ChildItem -LiteralPath '{alvo}' -File | ForEach-Object {{ '{{0}}|{{1}}|{{2}}' -f "
+                  "$_.Name,$_.Length,(Get-FileHash -Algorithm MD5 -LiteralPath $_.FullName).Hash }\n")
+        try:
+            r = self._ssh(lote["ssh"], script)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r.returncode != 0:
+            return None
+        tam = {i.get("Name"): int(i.get("Size") or 0) for i in itens}
+        res = {}
+        for ln in (r.stdout or "").splitlines():
+            n, _, resto = ln.strip().rpartition("|")
+            n, _, bytes_ = n.rpartition("|")
+            if n in tam and bytes_.isdigit() and int(bytes_) == tam[n] and re.fullmatch(r"[0-9A-Fa-f]{32}", resto):
+                res[n] = {"Name": n, "Size": tam[n], "Hashes": {"md5": resto.lower()}}
+        return res or None
+
+    def _esquecer_pasta(self, remoto: str) -> None:
+        if self.pastas is not None:
+            self.pastas.pop(remoto.rpartition("/")[0], None)
 
     def _stat_pela_pasta(self, nome: str, remoto: str, so: list[str]) -> dict | None:
         """O `stat` de objeto no B2 é um HEAD (Classe B); com a cota do dia esgotada o B2 responde 403 e o rclone
@@ -692,6 +763,7 @@ class Rclone:
         nome, motivo = self._gate("apagar", remoto)
         if motivo:
             return False, motivo
+        self._esquecer_pasta(remoto)
         r = self._run(["deletefile", remoto], timeout=600)
         self._registrar(nome, "apagar", r)
         return r.returncode == 0, (r.stderr or "")[-500:]
