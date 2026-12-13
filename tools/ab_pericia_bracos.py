@@ -237,6 +237,10 @@ PENDENTES = {
     # «insuficiente» para sempre. Amostra de UM processo em fatias seguidas: é onde o prefixo é relido do cache.
     "prefixo_cache": {"interruptor": "pericia_prefixo_cache", "estado": "data/ab_pericia_bracos_prefixo.json",
                       "processo": "080001/029084/2026", "n": 12},
+    # 13/12/2026 (dono: «todo pequeno ganho é importante aqui»): em 12/12 deu peso −1% com UMA tiragem e foi deixado
+    # desligado por ganho pequeno. Mesma amostra do prefixo: as duas tiragens de ruído já estão pagas (12 chamadas).
+    "sem_rodape": {"interruptor": "pericia_sem_rodape_sei", "estado": "data/ab_pericia_bracos_prefixo.json",
+                   "processo": "080001/029084/2026", "n": 12},
 }
 MIN_FATIAS = 8
 
