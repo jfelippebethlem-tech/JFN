@@ -98,6 +98,10 @@ CHAVES: dict[str, Chave] = {
                                      "1 = a fatia é avisada do teto real de lacunas/diligências do laudo (73% das "
                                      "geradas eram descartadas na consolidação; 41–46% do texto da resposta) — "
                                      "estagios/periciar.LACUNAS_ENXUTAS; aguarda A/B"),
+    "pericia_prefixo_cache": Chave("JFN_PERICIA_PREFIXO_CACHE", "bool", "0",
+                                   "1 = instruções do processo antes da linha da fatia, para o proxy de cache marcar "
+                                   "o prefixo comum (20,8% da mensagem relidos a 0,1 ×) — estagios/periciar."
+                                   "ENV_PREFIXO_CACHE + llm/proxy_cache.CORTE; aguarda A/B"),
     "pericia_marca_curta": Chave("JFN_PERICIA_MARCA_CURTA", "bool", "0",
                                  "1 = na perícia o marcador de dados por linha tem 2 letras em vez de 10 (abertura e "
                                  "fecho do bloco seguem inteiros). A/B 12/12, 29 fatias × 2 tiragens: entrada −32%, "

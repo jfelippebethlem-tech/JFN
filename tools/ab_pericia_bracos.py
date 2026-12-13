@@ -38,6 +38,7 @@ BRACOS = {
     "indice": {"env": {"JFN_PERICIA_INDICE": "1"}},
     "marca_curta": {"env": {"JFN_PROMPT_MARCA_CURTA": "pericia_integral"}},
     "sem_rodape": {"env": {"JFN_PERICIA_SEM_RODAPE": "1"}},
+    "prefixo_cache": {"env": {"JFN_PERICIA_PREFIXO_CACHE": "1"}},
 }
 
 
@@ -232,6 +233,7 @@ PENDENTES = {
     "sem_espacado": {"interruptor": "pericia_sem_letra_espacada", "estado": "data/ab_pericia_bracos_espacado.json",
                      "processo": "080001/029084/2026", "n": 12},
     "lacunas_enxutas": {"interruptor": "pericia_lacunas_enxutas", "estado": "data/ab_pericia_bracos.json"},
+    "prefixo_cache": {"interruptor": "pericia_prefixo_cache", "estado": "data/ab_pericia_bracos_prefixo.json"},
 }
 MIN_FATIAS = 8
 

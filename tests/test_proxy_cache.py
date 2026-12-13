@@ -116,3 +116,21 @@ def test_no_wsl_as_variaveis_do_cache_atravessam_para_o_cli_do_windows(monkeypat
     e = M.ambiente_da_tarefa("pericia_integral")
     assert e["WSLENV"].split(":") == ["USERPROFILE/p", "ANTHROPIC_BASE_URL", "FORCE_PROMPT_CACHING_5M",
                                     "DISABLE_AUTOUPDATER"]
+
+
+def test_prefixo_do_processo_e_marcado_para_cache_e_documento_nao_move_o_corte():
+    """12/12/2026: as instruções do processo (iguais em todas as fatias) viram um bloco com cache; a linha da fatia e os
+    documentos seguem sem cache. Um documento que traga o texto do corte não muda nada: só vale antes do bloco de dados."""
+    proc = "PROCESSO X — 9 fatias\n" + "ficha e sinais do processo\n" * 200
+    resto = PC.CORTE + "fatia 3 de 9 do PROCESSO X\n\n<<<DADOS marcador=ABCDEFGHIJ>>>\nABCDEFGHIJ| peça" + PC.CORTE + "x"
+    corpo = {"system": [{"type": "text", "text": "regras", "cache_control": {"type": "ephemeral"}}],
+             "messages": [{"role": "user", "content": [{"type": "text", "text": proc + resto,
+                                                        "cache_control": {"type": "ephemeral"}}]}]}
+    assert PC.tirar_cache_da_ultima(corpo) == 1 and PC.marcar_prefixo_do_processo(corpo) == 1
+    a, b = corpo["messages"][0]["content"]
+    assert a == {"type": "text", "text": proc, "cache_control": {"type": "ephemeral"}}
+    assert b == {"type": "text", "text": resto} and a["text"] + b["text"] == proc + resto      # nenhum caractere muda
+    sem = {"messages": [{"role": "user", "content": "PROCESSO X — fatia 3 de 9\n\n<<<DADOS marcador=A>>>" + PC.CORTE}]}
+    assert PC.marcar_prefixo_do_processo(sem) == 0                                             # sem o corte: intacto
+    curto = {"messages": [{"role": "user", "content": "curto" + resto}]}
+    assert PC.marcar_prefixo_do_processo(curto) == 0                                           # prefixo que não paga

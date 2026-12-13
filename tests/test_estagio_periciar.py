@@ -689,3 +689,22 @@ def test_lacunas_enxutas_so_ligado_e_igual_em_toda_fatia(tmp_path, monkeypatch):
     com = [P.montar_prompt(p, f, **kw)[1] for f in p.fatias[:2]]
     assert P.LACUNAS_ENXUTAS in com[0] and "NÃO limita achados" in com[0]
     assert com[0].split("\n", 1)[1] == com[1].split("\n", 1)[1]
+
+
+def test_prefixo_cache_poe_a_linha_da_fatia_por_ultimo_sem_mudar_o_resto(tmp_path, monkeypatch):
+    """12/12/2026: com o interruptor, as instruções ficam idênticas em todas as fatias do processo (o proxy as marca
+    para cache) e a linha «fatia i de N» fecha o texto. Desligado (padrão), o prompt é o de antes, byte a byte."""
+    from compliance_agent.llm.proxy_cache import CORTE
+    longo = "Cláusula única. " * 200
+    _acervo(tmp_path, monkeypatch, [("Despacho (1000001)", longo), ("Atesto (1000002)", longo)])
+    p = P.preparar(PROC, [], alvo=1_500)
+    assert len(p.fatias) >= 2
+    monkeypatch.delenv(P.ENV_PREFIXO_CACHE, raising=False)
+    antes = [P.montar_prompt(p, f, ob_paga=10000.0, cerebro=CEREBRO)[1] for f in p.fatias]
+    monkeypatch.setenv(P.ENV_PREFIXO_CACHE, "1")
+    depois = [P.montar_prompt(p, f, ob_paga=10000.0, cerebro=CEREBRO)[1] for f in p.fatias]
+    comuns = {d.rsplit(CORTE, 1)[0] for d in depois}
+    assert len(comuns) == 1                                     # o prefixo é o mesmo em todas as fatias
+    for i, (a, d) in enumerate(zip(antes, depois)):
+        assert d.endswith(f"{CORTE}fatia {i + 1} de {len(p.fatias)} do PROCESSO {p.processo}")
+        assert a.split("\n", 1)[1] == d.rsplit(CORTE, 1)[0].split("\n", 1)[1]      # corpo das instruções intacto

@@ -589,6 +589,9 @@ LACUNAS_ENXUTAS = ("LACUNAS E DILIGÊNCIAS: o laudo do processo guarda no máxim
                    "somadas TODAS as fatias. Nesta fatia liste só as que nascem do que ESTA fatia mostra, no máximo 2 "
                    "lacunas e 1 diligência por eixo, as que mais pesam na conclusão. Lista vazia é a resposta certa "
                    "quando a fatia nada acrescenta. Isto NÃO limita achados nem pontos: esses seguem completos")
+# 12/12/2026: instruções do processo primeiro e a linha da fatia por último — o proxy de cache marca a parte do
+# processo (llm/proxy_cache.CORTE). Nenhuma frase muda; só a posição da linha «fatia i de N». Desligado até o A/B.
+ENV_PREFIXO_CACHE = "JFN_PERICIA_PREFIXO_CACHE"
 ENV_INDICE = "JFN_PERICIA_INDICE"
 TETO_INDICE = 12_000
 _RX_TITULO = re.compile(r"[^\w \-/().,ºª°]+")
@@ -655,6 +658,10 @@ def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: d
     else:
         linhas.append(f"CONTEXTO DO SEGUNDO CÉREBRO: {(cerebro or {}).get('estado') or INDISPONIVEL} — "
                       f"{(cerebro or {}).get('motivo') or 'não consultado'} (não é 'nada consta')")
+    if len(p.fatias) >= 2 and os.environ.get(ENV_PREFIXO_CACHE, "0").strip() == "1":
+        from compliance_agent.llm.proxy_cache import CORTE
+        return sistema(p.eixos), "\n".join([f"PROCESSO {p.processo} — {len(p.fatias)} fatias", *linhas[1:]]) + \
+            f"{CORTE}fatia {fatia.idx + 1} de {len(p.fatias)} do PROCESSO {p.processo}"
     return sistema(p.eixos), "\n".join(linhas)
 
 

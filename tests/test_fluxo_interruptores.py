@@ -26,7 +26,8 @@ def test_chaves_cobrem_os_setups_do_dono_e_cada_uma_tem_a_sua_variavel():
         "pericia_sem_rodape_sei": "JFN_PERICIA_SEM_RODAPE",
         "pericia_marca_curta": "JFN_PERICIA_MARCA_CURTA",
         "pericia_sem_letra_espacada": "JFN_PERICIA_SEM_LETRA_ESPACADA",
-        "pericia_lacunas_enxutas": "JFN_PERICIA_LACUNAS_ENXUTAS"}
+        "pericia_lacunas_enxutas": "JFN_PERICIA_LACUNAS_ENXUTAS",
+        "pericia_prefixo_cache": "JFN_PERICIA_PREFIXO_CACHE"}
 
 
 @pytest.mark.parametrize("chave,valor,esperado", [
