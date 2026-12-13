@@ -3,6 +3,7 @@
 por advisory lock e saúde honesta — os de banco em ESQUEMA TEMPORÁRIO (tests/fluxo_pg.py)."""
 from datetime import datetime
 
+import time
 import pytest
 
 from compliance_agent.fluxo import fila, planejador as P
@@ -66,6 +67,32 @@ def test_agenda_inativa_nao_dispara(con):
     con.execute("INSERT INTO agenda(id, cron_expr, tipo_job, proximo, ativo) VALUES ('x', '* * * * *', 'eco', "
                 "now() - interval '1 hour', false)")
     assert P.materializar_agenda(con) == 0
+
+
+@precisa_pg
+def test_lider_mudo_e_deposto_e_outro_assume(esquema_tmp):
+    """13/12/2026: o WSL do it-campo travou com o kernel vivo — a sessão do líder respondia ao keepalive, o lock 42
+    ficou preso 8 h e 120 horários da agenda venceram. Sessão parada além do limite é derrubada por quem espera."""
+    chave = chave_lock()
+    a, b = fila.conectar(DSN, esquema_tmp), fila.conectar(DSN, esquema_tmp)
+    try:
+        assert P.tentar_lideranca(a, chave) is True
+        assert P.depor_lider_mudo(b, chave, mudo_s=600) is None            # líder com atividade recente: fica
+        assert P.tentar_lideranca(b, chave) is False
+        pid = a.execute("SELECT pg_backend_pid()").fetchone()[0]
+        assert P.depor_lider_mudo(a, chave, mudo_s=0) is None              # ninguém se depõe
+        assert P.depor_lider_mudo(b, chave, mudo_s=0) == pid
+        for _ in range(50):
+            if P.tentar_lideranca(b, chave):
+                break
+            time.sleep(0.1)
+        assert P.tentar_lideranca(b, chave) is True
+    finally:
+        for c in (a, b):
+            try:
+                c.close()
+            except Exception:
+                pass
 
 
 @precisa_pg

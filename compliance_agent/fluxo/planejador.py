@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 from compliance_agent.fluxo import fila
 
 CHAVE_LIDERANCA = 42
+LIDER_MUDO_S = 600.0     # o líder consulta o lock a cada 10 s; sessão parada além disto é nó congelado
 FUSO = ZoneInfo("America/Sao_Paulo")
 NO_SEM_HEARTBEAT_S = fila.NO_SEM_HEARTBEAT_S   # §3.5: heartbeat sumido por > 5 min = nó fora
 FILA_ATRASADA_S = 900               # job elegível esperando mais que isto = ATRASADO
@@ -98,6 +99,22 @@ def tentar_lideranca(con, chave: int = CHAVE_LIDERANCA) -> bool:
     """Lock de SESSÃO: fica com quem pegou enquanto a conexão viver (o supervisor guarda uma só para isto).
     Chamar de novo na mesma sessão devolve True (reentrante)."""
     return bool(con.execute("SELECT pg_try_advisory_lock(%s)", (chave,)).fetchone()[0])
+
+
+def depor_lider_mudo(con, chave: int = CHAVE_LIDERANCA, mudo_s: float = LIDER_MUDO_S) -> int | None:
+    """Derruba a sessão que segura o lock de liderança sem consultar nada há `mudo_s` e devolve o pid (None = líder
+    vivo ou sem líder). 13/12/2026: o WSL do it-campo congelou com o Windows de pé — a pilha TCP seguiu respondendo
+    ao keepalive, o lock 42 ficou preso 8 h e 120 horários da agenda venceram sem ninguém planejar. Quem espera a
+    liderança é quem vigia: líder vivo renova a consulta a cada ciclo; se voltar depois, reconecta e disputa."""
+    r = con.execute(
+        "SELECT a.pid FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE l.locktype = 'advisory' AND l.granted "
+        "AND l.objsubid = 1 AND (l.classid::bigint << 32 | l.objid::bigint) = %s AND a.datname = current_database() "
+        "AND a.pid <> pg_backend_pid() AND coalesce(a.query_start, a.backend_start) <= now() - make_interval(secs => %s)",
+        (chave, float(mudo_s))).fetchone()
+    if not r:
+        return None
+    con.execute("SELECT pg_terminate_backend(%s)", (r[0],))
+    return int(r[0])
 
 
 # ── (a) agenda ────────────────────────────────────────────────────────────────────────────────────────

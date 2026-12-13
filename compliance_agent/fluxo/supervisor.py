@@ -325,6 +325,11 @@ class Supervisor:
             for k, v in KEEPALIVE_LIDER.items():
                 self._con_lider.execute(f"SET {k} = {int(v)}")
         self._lider = planejador.tentar_lideranca(self._con_lider, self.chave_lideranca)
+        if not self._lider:
+            # keepalive não pega nó congelado com a rede de pé (13/12/2026: 8 h sem agenda): quem espera depõe o mudo
+            pid = planejador.depor_lider_mudo(self._con_lider, self.chave_lideranca)
+            if pid:
+                log.warning("líder mudo deposto (pid %s): a liderança volta a ser disputada", pid)
         return self._lider
 
     # ── filhos ──
