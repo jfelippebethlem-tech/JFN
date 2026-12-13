@@ -224,6 +224,37 @@ def test_complemento_pela_pesquisa_publica_traz_o_que_a_logada_perdeu(pg, monkey
     assert ok2 and "complemento_publico" not in r2.efeito
 
 
+@precisa_pg
+def test_complemento_publico_so_baixa_o_que_falta_mesmo_com_identidade_propria(pg, monkeypatch, tmp_path):  # noqa: F811
+    """12/12/2026 MEDIDO: a pública dá `p<nº>` e outro título ao mesmo documento; o plano lia «retificado» e rebaixava
+    o processo inteiro (25.428 de 30.792 versões já existiam pela logada). Só os 2 que faltam descem."""
+    con, nome = pg
+    monkeypatch.setenv("JFN_E3_COMPLEMENTO_PUBLICO", "1")
+    logada = SEIFalso(arvore_falsa(5))
+    publica = SEIFalso([{"t": f"Despacho ({90_000_000 + k})", "u": f"https://sei/publico?doc={k}",
+                         "id_documento": f"p{90_000_000 + k}", "restrito": False} for k in range(7)])
+    monkeypatch.setattr(A, "obter_navegador", lambda: logada)
+    monkeypatch.setattr(A, "obter_navegador_publico", lambda pares=None: publica)
+    _e2(logada, nome, 1)
+    r, ok = _e3(nome, 1, tmp_path)
+    comp = r.efeito["complemento_publico"]
+    assert ok and comp["faltavam_na_logada"] == 2 and len(comp["versoes"]) == 2
+    assert sorted(publica.baixados[-1]) == [5, 6]
+    assert con.execute("SELECT count(*) FROM versoes WHERE processo = %s AND hash_de = 'binario'",
+                       (PROC,)).fetchone()[0] == 7                      # nenhuma 2ª versão do que a logada já tinha
+    # a pública retifica um título que ELA já tinha capturado: esse desce de novo; o resto continua guardado
+    publica.docs[5] = {**publica.docs[5], "t": f"Despacho retificado ({90_000_005})"}
+    logada.docs.append({"t": "Oficio novo (90000099)", "u": "controlador.php?acao=arvore_visualizar&id_documento=599999",
+                        "restrito": False})
+    publica.docs.append({"t": "Oficio (90000099)", "u": "https://sei/publico?doc=99", "id_documento": "p90000099",
+                         "restrito": False})
+    publica.docs.append({"t": "Anexo (90000100)", "u": "https://sei/publico?doc=100", "id_documento": "p90000100",
+                         "restrito": False})
+    _e2(logada, nome, 2)
+    r2, ok2 = _e3(nome, 2, tmp_path)
+    assert ok2 and sorted(publica.baixados[-1]) == [5, 8]
+
+
 def test_apurar_leva_o_motivo_do_documento_pulado(tmp_path):
     """9/12/2026: 20 capturas em falhou_efeito com 1 documento faltando e o motivo perdido no stdout da captura."""
     import json

@@ -208,7 +208,10 @@ def conferir(con, efeito: dict) -> dict:
     ids = DI.ids_documentos([{"titulo": e.get("titulo", ""), "i": e.get("i")} for e in entradas])
     tem = A.capturados(con, proc)
     restr = restritos_da_arvore(con, proc)
-    ret = set(A.retificados(ids, entradas, A.identidade_capturada(con, proc)))   # versão de outra identidade
+    ident = A.identidade_capturada(con, proc)
+    if outdir.name.endswith(SUFIXO_PUBLICA):    # 12/12: a identidade da pública só se compara com versão DELA
+        ident = so_da_publica(ident)
+    ret = set(A.retificados(ids, entradas, ident))                               # versão de outra identidade
     falta = [k for k, e in zip(ids, entradas) if (k not in tem or k in ret)
              and str(e.get("id_documento") or "") not in restr]
     # a árvore VIGENTE do E2 também conta (revisão de falhas caladas S2): um manifesto que lista menos que a árvore
@@ -317,6 +320,33 @@ def capturar(con, nav, processo: str, ctx: Contexto, raiz: Path, lente: list[str
 SUFIXO_PUBLICA = "__publica"
 
 
+def so_da_publica(ident: dict[str, set[tuple[str, str]]]) -> dict[str, set[tuple[str, str]]]:
+    """Das identidades capturadas, só as da via pública (`p<nº>`). A pública e a logada nomeiam o MESMO documento de
+    jeitos diferentes: comparar uma com a outra dava «retificado» em tudo, e a conferência do complemento só fechava
+    com o processo inteiro rebaixado."""
+    return {k: {(i, t) for i, t in v if str(i).startswith("p")} for k, v in ident.items()}
+
+
+def guardados_pela_publica(con, processo: str, ids: list[str], docs: list[dict], tem: set[str]) -> dict:
+    """Os guardados do PG com a identidade que a PÚBLICA dá ao que já tem versão. 12/12/2026 MEDIDO: a pública
+    identifica o documento por `p<nº>` e escreve o título de outro jeito; a logada, pelo id interno. O plano de delta
+    lia todo documento já capturado como «retificado» e o complemento rebaixava o processo inteiro — 25.428 das 30.792
+    versões da via pública (15,3 de 24,0 GB, 30/11 a 12/12) já existiam pela logada, todas com id diferente. Só o que
+    FALTA é baixado. Segue com a identidade do PG (e a pública o baixa, como antes) o que a árvore vigente da logada
+    dá por retificado e o que a própria pública já capturou com outra identidade."""
+    g = guardados_do_pg(con, processo)
+    ident = A.identidade_capturada(con, processo)
+    vig = con.execute("SELECT docs FROM arvore_leitura WHERE processo = %s ORDER BY id DESC LIMIT 1",
+                      (processo,)).fetchone()
+    ret = set(A.retificados(ids, docs, so_da_publica(ident)))
+    if vig:
+        ret |= set(A.retificados([d["doc_id"] for d in vig[0]], vig[0], ident))
+    viva = dict(zip(ids, docs))
+    g["docs"] = [[k, viva[k].get("t", t), c, A.id_documento(viva[k])] if k in tem and k in viva and k not in ret
+                 else [k, t, c, idd] for k, t, c, idd in g["docs"]]
+    return g
+
+
 def complemento_publico(con, processo: str, ctx: Contexto, raiz: Path, lente: list[str], aid_logada: str | None,
                         nav_pub=None) -> dict | None:
     """Dono 29/11/2026: «completo = esgotadas TODAS as nossas vias»; «dá seu jeito de capturar». A via logada (unidade
@@ -338,7 +368,7 @@ def complemento_publico(con, processo: str, ctx: Contexto, raiz: Path, lente: li
         return None
     inicio = time.strftime("%Y-%m-%d %H:%M:%S%z")
     tmp = Path(raiz) / "_complemento_publico"
-    saida = nav_pub.capturar(processo, guardados_do_pg(con, processo), tmp)
+    saida = nav_pub.capturar(processo, guardados_pela_publica(con, processo, ids, docs, tem), tmp)
     destino = Path(raiz) / f"integra_{PI.pasta(processo)}{SUFIXO_PUBLICA}"
     if destino.exists():
         shutil.rmtree(destino)
