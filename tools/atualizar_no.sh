@@ -4,6 +4,7 @@
 #   1. apt: update + upgrade (não interativo, mantém config local); limpeza do que sobrou
 #   2. Claude Code (CLI) e plugins do usuário
 #   3. reinício SÓ se o kernel pedir (/var/run/reboot-required) e o nó não for o it-campo (lá o kernel é do Windows):
+#      só de madrugada e sem sessão do Claude Code ativa (tools/reinicio_seguro.sh; fora disso fica para a próxima rodada);
 #      agendado para +2 min, DEPOIS de registrar o resultado — o motor devolve os jobs (parada não gasta tentativa) e
 #      os serviços sobem sozinhos (systemd); a saúde do nó é conferida pelos sensores do E18 na volta.
 # Não mexe: dependências Python dos venvs (só pelo lock com hashes, revisado), driver de GPU e Windows (do dono).
@@ -44,7 +45,7 @@ fi
 reinicio="nao_precisa"
 if [ -f /var/run/reboot-required ]; then
   if [ "$NO" = "itcampo" ]; then reinicio="pendente_windows"
-  else reinicio="agendado_+2min"; fi
+  else reinicio=$(JFN_PROJETOS_CLAUDE="$(como_usuario 'echo $HOME')/.claude/projects" bash "$(dirname "$0")/reinicio_seguro.sh"); fi
 fi
 
 erros_json=$(printf '%s\n' "${erros[@]:-}" | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()], ensure_ascii=False))')
