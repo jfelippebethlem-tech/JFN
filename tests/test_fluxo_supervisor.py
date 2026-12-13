@@ -336,6 +336,25 @@ def test_recarga_suave_com_filho_longo_segue_trabalhando(monkeypatch):
     assert sup.recarga_pronta()
 
 
+def test_codigo_novo_na_arvore_pede_recarga_suave(monkeypatch):
+    """13/12/2026 (it-campo): o deploy de lá é `--sem-recarga` e o supervisor ficou 10 h no código velho com a árvore
+    já no commit novo (o ritmo é classificado DENTRO do supervisor: a perícia ficou contida). Árvore ≠ versão em
+    memória ⇒ ele mesmo pede a recarga suave; árvore igual ou ilegível ⇒ nada."""
+    sup = S.Supervisor.__new__(S.Supervisor)
+    sup._recarga_ate, sup.versao, sup._ultima_versao = None, "aaa1111", 0.0
+    monkeypatch.setattr(S.Supervisor, "_versao", staticmethod(lambda: "aaa1111"))
+    assert sup.recarregar_se_codigo_mudou() is None and sup._recarga_ate is None
+    for ilegivel in (None, ""):
+        sup._ultima_versao = 0.0
+        monkeypatch.setattr(S.Supervisor, "_versao", staticmethod(lambda v=ilegivel: v))
+        assert sup.recarregar_se_codigo_mudou() is None and sup._recarga_ate is None
+    sup._ultima_versao = 0.0
+    monkeypatch.setattr(S.Supervisor, "_versao", staticmethod(lambda: "bbb2222"))
+    assert sup.recarregar_se_codigo_mudou() == {"de": "aaa1111", "para": "bbb2222"}
+    assert sup._recarga_ate is not None
+    assert sup.recarregar_se_codigo_mudou() is None                         # dentro do intervalo: não relê o git
+
+
 def test_recarga_suave_nao_e_adiada_por_filho_que_comecou_depois_do_pedido():
     """12/12/2026 (it-campo): jobs de 15–35 min se revezando seguraram a recarga por 2 h+. Só o filho longo que já
     rodava no pedido segura; o que começou depois, mesmo ficando longo, não adia."""

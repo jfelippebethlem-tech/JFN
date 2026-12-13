@@ -64,6 +64,7 @@ ESPERA_COM_FILHO_S = 2.0
 KEEPALIVE_LIDER = {"tcp_keepalives_idle": 60, "tcp_keepalives_interval": 15, "tcp_keepalives_count": 4}
 RECARGA_MAX_S = 6 * 3600.0
 LONGO_S = 600.0
+VERSAO_A_CADA_S = 60.0          # confere se a árvore andou (git rev-parse) — ver recarregar_se_codigo_mudou
 SAIDA_PERMANENTE = 3                  # = executar.SAIDA_PERMANENTE (sem importar o filho: catraca)
 SAIDA_ADIADO = 4                      # = executar.SAIDA_ADIADO: espera conhecida, sem gastar tentativa
 ESPERA_TEXTO_S = 6 * 3600      # E8 "esperando texto": reabre em 6 h (JFN_E8_ESPERA_TEXTO_S sobrepõe)
@@ -289,6 +290,7 @@ class Supervisor:
         self._parar = False
         self._recarga_ate: float | None = None     # SIGUSR1: recarga suave (sem job novo; sai quando os filhos acabam)
         self.versao = self._versao()
+        self._ultima_versao = time.monotonic()
 
     # ── utilidades ──
     @staticmethod
@@ -595,6 +597,8 @@ class Supervisor:
             rec = self.recarregar_grafo_se_mudou()
             if rec:
                 r["grafo"] = rec
+        if cod := self.recarregar_se_codigo_mudou():
+            r["codigo_novo"] = cod
         bloqueados = sorted(t for t in self.ritmos if self.ritmo(t))
         if time.monotonic() - self._ultimo_plano >= PLANEJAR_A_CADA_S and self._liderar():
             self._ultimo_plano = time.monotonic()
@@ -658,6 +662,20 @@ class Supervisor:
         # supervisor ficou 2 h+ no código velho depois do SIGUSR1, sem aplicar interruptor novo (iria até o teto de 6 h).
         agora, pedido = time.monotonic(), self._recarga_ate - RECARGA_MAX_S
         return not any(f.inicio <= pedido and agora - f.inicio >= LONGO_S for f in self.filhos)
+
+    def recarregar_se_codigo_mudou(self) -> dict | None:
+        """13/12/2026: árvore num commit ≠ do código em memória ⇒ pede a recarga suave (SIGUSR1 sem sinal). O deploy do
+        it-campo é `--sem-recarga` (o supervisor de lá não é unidade systemd) e o nó ficou 10 h no código velho com a
+        árvore já nova — o ritmo é classificado aqui dentro e a perícia seguiu contida. Vale para todo nó."""
+        if time.monotonic() - self._ultima_versao < VERSAO_A_CADA_S:
+            return None
+        self._ultima_versao = time.monotonic()
+        atual = self._versao()
+        if not atual or not self.versao or atual == self.versao or self._recarga_ate is not None:
+            return None
+        log.info("código novo na árvore (%s → %s): recarga suave", self.versao, atual)
+        self.recarregar_suave()
+        return {"de": self.versao, "para": atual}
 
     def recarga_pronta(self) -> bool:
         return self._recarga_ate is not None and (not self.filhos or time.monotonic() >= self._recarga_ate)
