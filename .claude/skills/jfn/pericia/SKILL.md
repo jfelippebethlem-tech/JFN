@@ -44,7 +44,7 @@ Faltou a terceira em 11/12: os 4 jobs saíram VAZIOS (`fatias: []`, laudo INCERT
   `JFN_ASSINATURA_FAIXA_PCT=<faixa>` (fora do supervisor o interruptor não vira ambiente). Braço novo = uma linha
   em `BRACOS` + interruptor. Critério: graus ≥ 95%, zero grave, achados e prosa ≥ ruído.
 - **Medido 12/12** (não repetir): Sonnet em fatia de folha/listagem ≥ 500 mil chars acha 1 de 6 achados do Opus
-  (`pericia_volumoso_sonnet` fica 0); `effort` medium no Opus tem o MESMO peso por fatia; rodapé de assinatura do SEI
+  (mecanismo removido do código em 13/12); `effort` medium no Opus tem o MESMO peso por fatia; rodapé de assinatura do SEI
   = 6% do texto (~3% do custo, não vale); documento volumoso NÃO sai da IA (292 achados vieram de dentro deles).
 - **Índice do processo** (`pericia_indice_processo`=1 desde 12/12): lista de peças no contexto cacheado; fatia deixa
   de registrar lacuna/diligência de peça de outra fatia (lacunas 289 → 59 em 29 fatias, achados 23 → 29, peso −3,6%).
@@ -58,7 +58,8 @@ Faltou a terceira em 11/12: os 4 jobs saíram VAZIOS (`fatias: []`, laudo INCERT
   achados dentro do ruído em 2 tiragens; no Sonnet entrada −25%. É a maior alavanca de entrada medida.
 - **Reprovados em 12/12 (não repetir)**: esforço `low` (prosa dos achados −42%, achados 19 × 23); Sonnet achando em
   fatia comum do Opus (17 achados × 23; graus iguais) — «Sonnet acha, Opus classifica» perde ~1/4 dos achados; rodapé
-  do SEI (`pericia_sem_rodape_sei`) só −1% em tokens, fica desligado.
+  do SEI: 2 medições (−1% em tokens; peso +2,5% com achados 3 × 4) — reprovado e REMOVIDO do código em 13/12, junto do
+  prefixo cacheável na mensagem (redundante com `prefixo_do_processo`; cw=9185 cr=0).
 - **Régua de ruído**: sempre 2 tiragens (`ruido`, `ruido2`) — a contagem de achados varia ±3 em 29 fatias entre leituras
   iguais; uma tiragem só já fez um braço bom parecer perda. Amostra separada por arquivo: `JFN_AB_ESTADO`.
 - **A/B automático (desde 12/12)**: corte de cota novo entra DESLIGADO e ganha uma linha em

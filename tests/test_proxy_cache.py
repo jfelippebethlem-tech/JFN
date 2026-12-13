@@ -118,33 +118,14 @@ def test_no_wsl_as_variaveis_do_cache_atravessam_para_o_cli_do_windows(monkeypat
                                     "DISABLE_AUTOUPDATER"]
 
 
-def test_prefixo_do_processo_e_marcado_para_cache_e_documento_nao_move_o_corte():
-    """12/12/2026: as instruções do processo (iguais em todas as fatias) viram um bloco com cache; a linha da fatia e os
-    documentos seguem sem cache. Um documento que traga o texto do corte não muda nada: só vale antes do bloco de dados."""
-    proc = "PROCESSO X — 9 fatias\n" + "ficha e sinais do processo\n" * 200
-    resto = PC.CORTE + "fatia 3 de 9 do PROCESSO X\n\n<<<DADOS marcador=ABCDEFGHIJ>>>\nABCDEFGHIJ| peça" + PC.CORTE + "x"
-    corpo = {"system": [{"type": "text", "text": "regras", "cache_control": {"type": "ephemeral"}}],
-             "messages": [{"role": "user", "content": [{"type": "text", "text": proc + resto,
-                                                        "cache_control": {"type": "ephemeral"}}]}]}
-    assert PC.tirar_cache_da_ultima(corpo) == 1 and PC.marcar_prefixo_do_processo(corpo) == 1
-    a, b = corpo["messages"][0]["content"]
-    assert a == {"type": "text", "text": proc, "cache_control": {"type": "ephemeral"}}
-    assert b == {"type": "text", "text": resto} and a["text"] + b["text"] == proc + resto      # nenhum caractere muda
-    sem = {"messages": [{"role": "user", "content": "PROCESSO X — fatia 3 de 9\n\n<<<DADOS marcador=A>>>" + PC.CORTE}]}
-    assert PC.marcar_prefixo_do_processo(sem) == 0                                             # sem o corte: intacto
-    curto = {"messages": [{"role": "user", "content": "curto" + resto}]}
-    assert PC.marcar_prefixo_do_processo(curto) == 0                                           # prefixo que não paga
-
-
-def test_prompt_na_penultima_mensagem_e_marcado_e_perde_o_cache():
+def test_prompt_na_penultima_mensagem_perde_o_cache():
     """13/12/2026: o CLI 2.1.346 fecha o pedido com uma mensagem de papel `system`; o prompt fica na anterior."""
     from compliance_agent.llm import proxy_cache as P
-    texto = "PROCESSO X — 3 fatias\n" + "premissa\n" * 400 + f"{P.CORTE}fatia 1 de 3\n\n{P._ABRE_DADOS}ab>>>\nab|doc"
+    texto = "PROCESSO X — fatia 1 de 3\n\n<<<DADOS marcador=ab>>>\nab|doc"
     corpo = {"messages": [{"role": "user", "content": [{"type": "text", "text": "contexto"},
                                                         {"type": "text", "text": texto,
                                                          "cache_control": {"type": "ephemeral"}}]},
                           {"role": "system", "content": [{"type": "text", "text": "aviso"}]}]}
-    assert P.tirar_cache_da_ultima(corpo) == 1 and P.marcar_prefixo_do_processo(corpo) == 1
+    assert P.tirar_cache_da_ultima(corpo) == 1
     blocos = corpo["messages"][0]["content"]
-    assert [("cache_control" in b) for b in blocos] == [False, True, False]
-    assert blocos[1]["text"] + blocos[2]["text"] == texto and blocos[2]["text"].startswith(P.CORTE)
+    assert [("cache_control" in b) for b in blocos] == [False, False] and blocos[1]["text"] == texto

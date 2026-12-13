@@ -76,20 +76,10 @@ CHAVES: dict[str, Chave] = {
     "orcamento_diario_livre": Chave("JFN_CLAUDE_ORCAMENTO_LIVRE", "bool", "0",
                                     "1 = o orçamento DIÁRIO do motor por nó não trava; só a faixa semanal segura "
                                     "(dono 4/12: chegar a 85% hoje) — llm/orcamento.livre"),
-    "pericia_volumoso_sonnet": Chave("JFN_PERICIA_VOLUMOSO_SONNET", "bool", "0",
-                                     "1 = na perícia de processo do Opus, a fatia feita só de documento ≥ 500 mil "
-                                     "caracteres (folha, relação de exames/NE) é lida INTEIRA pelo Sonnet; o resto "
-                                     "segue no Opus (12/12: A/B REPROVOU — Sonnet achou 1 de 6; manter 0) — "
-                                     "estagios/periciar.volumoso_no_sonnet"),
     "pericia_indice_processo": Chave("JFN_PERICIA_INDICE", "bool", "0",
                                      "1 = o contexto do processo lista todas as peças lidas, para a fatia não registrar "
                                      "lacuna/diligência de peça que está em outra fatia (A/B 12/12: lacunas 131→10, "
                                      "graus iguais, achados 3→5) — estagios/periciar.indice_do_processo"),
-    "pericia_sem_rodape_sei": Chave("JFN_PERICIA_SEM_RODAPE", "bool", "0",
-                                    "1 = tira do texto ENVIADO as fórmulas do rodapé do SEI (cauda legal da assinatura, "
-                                    "bloco de autenticidade, «Referência: Processo»; 3,2% do texto); quem/quando "
-                                    "assinou fica (A/B 12/12: só −1% em tokens; achados 20 × 23 do ruído) — "
-                                    "estagios/periciar.sem_rodape_sei"),
     "pericia_sem_letra_espacada": Chave("JFN_PERICIA_SEM_LETRA_ESPACADA", "bool", "0",
                                         "1 = no envio da perícia o texto com um espaço entre cada letra (guia de "
                                         "INSS/FGTS, folha: 12,7% do texto dos maiores processos) vai juntado; a citação "
@@ -97,12 +87,7 @@ CHAVES: dict[str, Chave] = {
     "pericia_lacunas_enxutas": Chave("JFN_PERICIA_LACUNAS_ENXUTAS", "bool", "0",
                                      "1 = a fatia é avisada do teto real de lacunas/diligências do laudo (73% das "
                                      "geradas eram descartadas na consolidação; 41–46% do texto da resposta) — "
-                                     "estagios/periciar.LACUNAS_ENXUTAS; aguarda A/B"),
-    "pericia_prefixo_cache": Chave("JFN_PERICIA_PREFIXO_CACHE", "bool", "0",
-                                   "1 = instruções do processo antes da linha da fatia, para o proxy de cache marcar "
-                                   "o prefixo comum (20,8% da mensagem relidos a 0,1 ×) — estagios/periciar."
-                                   "ENV_PREFIXO_CACHE + llm/proxy_cache.CORTE. REPROVADO 13/12/2026: redundante "
-                                   "com periciar.prefixo_do_processo e, ligado, quebra o cache do sistema — NÃO ligar"),
+                                     "estagios/periciar.LACUNAS_ENXUTAS (A/B 13/12: peso −8,3%, achados iguais)"),
     "pericia_marca_curta": Chave("JFN_PERICIA_MARCA_CURTA", "bool", "0",
                                  "1 = na perícia o marcador de dados por linha tem 2 letras em vez de 10 (abertura e "
                                  "fecho do bloco seguem inteiros). A/B 12/12, 29 fatias × 2 tiragens: entrada −32%, "

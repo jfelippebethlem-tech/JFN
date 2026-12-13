@@ -38,43 +38,12 @@ def tirar_cache_da_ultima(corpo: dict) -> int:
 
 def _do_pedido(corpo: dict) -> list:
     """A última mensagem do usuário e o que vem depois dela. 13/12/2026 MEDIDO: o CLI 2.1.346 manda o prompt na
-    PENÚLTIMA mensagem e fecha com uma de papel `system` — olhando só `messages[-1]` o prefixo nunca era marcado."""
+    PENÚLTIMA mensagem e fecha com uma de papel `system` — `messages[-1]` sozinho não é o pedido."""
     msgs = [m for m in corpo.get("messages") or [] if isinstance(m, dict)]
     for i in range(len(msgs) - 1, -1, -1):
         if msgs[i].get("role") == "user":
             return msgs[i:]
     return msgs[-1:]
-
-
-# 12/12/2026 MEDIDO (310 fatias de 5 processos): 20,8% da mensagem de cada fatia são as instruções DO PROCESSO (ficha,
-# sinais, premissas, cérebro) — idênticas em todas as fatias e pagas como entrada cheia a cada chamada. Com o
-# interruptor `pericia_prefixo_cache` o periciar põe a linha da fatia por ÚLTIMO, aberta por `CORTE`; aqui o texto é
-# partido nesse ponto e só a parte do processo é marcada para cache (gravada na 1ª fatia, relida a 0,1 × nas demais).
-# O corte só vale ANTES do bloco de dados: texto de documento nunca move o ponto de corte.
-CORTE = "\nESTA CHAMADA — "
-_ABRE_DADOS = "<<<DADOS marcador="
-MIN_PREFIXO = 2_000         # caracteres; prefixo menor não paga a gravação
-
-
-def marcar_prefixo_do_processo(corpo: dict) -> int:
-    """Parte o bloco de texto da última mensagem em [prefixo do processo + cache_control][resto]. Devolve 1 se partiu."""
-    msgs = _do_pedido(corpo)
-    cont = msgs[0].get("content") if msgs else None
-    if isinstance(cont, str):
-        cont = msgs[0]["content"] = [{"type": "text", "text": cont}]
-    if not isinstance(cont, list):
-        return 0
-    for i, b in enumerate(cont):
-        t = b.get("text") if isinstance(b, dict) and b.get("type") == "text" else None
-        if not t or _ABRE_DADOS not in t:
-            continue
-        pos = t.rfind(CORTE, 0, t.index(_ABRE_DADOS))
-        if pos < MIN_PREFIXO:
-            return 0
-        cont[i:i + 1] = [{"type": "text", "text": t[:pos], "cache_control": {"type": "ephemeral"}},
-                         {**b, "text": t[pos:]}]
-        return 1
-    return 0
 
 
 def reescrever(caminho: str, dados: bytes | None) -> bytes | None:
@@ -85,11 +54,9 @@ def reescrever(caminho: str, dados: bytes | None) -> bytes | None:
     except ValueError:
         return dados                                    # não-JSON: repassa intacto
     n = tirar_cache_da_ultima(corpo)
-    m = marcar_prefixo_do_processo(corpo)
     _estado["pedidos"] += 1
     _estado["tirados"] += n
-    _estado["prefixos"] = _estado.get("prefixos", 0) + m
-    return json.dumps(corpo, ensure_ascii=False).encode() if n or m else dados
+    return json.dumps(corpo, ensure_ascii=False).encode() if n else dados
 
 
 def _handler(cliente):

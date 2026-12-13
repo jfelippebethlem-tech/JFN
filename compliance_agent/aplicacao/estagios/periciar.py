@@ -589,9 +589,6 @@ LACUNAS_ENXUTAS = ("LACUNAS E DILIGÊNCIAS: o laudo do processo guarda no máxim
                    "somadas TODAS as fatias. Nesta fatia liste só as que nascem do que ESTA fatia mostra, no máximo 2 "
                    "lacunas e 1 diligência por eixo, as que mais pesam na conclusão. Lista vazia é a resposta certa "
                    "quando a fatia nada acrescenta. Isto NÃO limita achados nem pontos: esses seguem completos")
-# 12/12/2026: instruções do processo primeiro e a linha da fatia por último — o proxy de cache marca a parte do
-# processo (llm/proxy_cache.CORTE). Nenhuma frase muda; só a posição da linha «fatia i de N». Desligado até o A/B.
-ENV_PREFIXO_CACHE = "JFN_PERICIA_PREFIXO_CACHE"
 ENV_INDICE = "JFN_PERICIA_INDICE"
 TETO_INDICE = 12_000
 _RX_TITULO = re.compile(r"[^\w \-/().,ºª°]+")
@@ -658,10 +655,6 @@ def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: d
     else:
         linhas.append(f"CONTEXTO DO SEGUNDO CÉREBRO: {(cerebro or {}).get('estado') or INDISPONIVEL} — "
                       f"{(cerebro or {}).get('motivo') or 'não consultado'} (não é 'nada consta')")
-    if len(p.fatias) >= 2 and os.environ.get(ENV_PREFIXO_CACHE, "0").strip() == "1":
-        from compliance_agent.llm.proxy_cache import CORTE
-        return sistema(p.eixos), "\n".join([f"PROCESSO {p.processo} — {len(p.fatias)} fatias", *linhas[1:]]) + \
-            f"{CORTE}fatia {fatia.idx + 1} de {len(p.fatias)} do PROCESSO {p.processo}"
     return sistema(p.eixos), "\n".join(linhas)
 
 
@@ -1046,34 +1039,6 @@ def prefixo_do_processo(sis: str, instr: str) -> tuple[str, str]:
             cab)
 
 
-# 12/12/2026 (dono: «pequenos e precisos ganhos fazem toda diferença no final»): fórmulas do rodapé do SEI repetidas em
-# todo documento — medido em 60 processos (4,07 M chars): cauda legal da assinatura 1,20%, bloco de autenticidade
-# 1,55%, «Referência: Processo nº … SEI nº …» 0,42% = 3,2% do texto. QUEM assinou, cargo, data e hora FICAM (é prova:
-# atesto, segregação de funções). Sai só no texto ENVIADO: a chave da fatia e a âncora da citação seguem no original.
-ENV_SEM_RODAPE = "JFN_PERICIA_SEM_RODAPE"
-_RX_RODAPE_SEI = (
-    re.compile(r",\s+conforme\s+hor[áa]rio\s+oficial\s+de\s+Bras[íi]lia,\s+com\s+fundamento\s+no[s]?\s+art[^;]{0,60}?"
-               r"Decreto\s+n[ºo°.]*\s*[\d.]+,\s+de\s+\d{1,2}\s+de\s+\w+\s+de\s+\d{4}\.?", re.I),
-    re.compile(r"A\s+autenticidade\s+deste\s+documento\s+pode\s+ser\s+conferida\s+no\s+site\s+http\S+"
-               r"(?:\s+\S*(?:controlador_externo|acao=|id_orgao)\S*){0,3},?\s+informando\s+o\s+c[óo]digo\s+verificador\s+"
-               r"\d+\s+e\s+o\s+c[óo]digo\s+CRC\s+\w+\.?", re.I),
-    re.compile(r"Refer[êe]ncia:\s*Processo\s+n[ºo°]\s+SEI-[\d/]+\s+SEI\s+n[ºo°]\s+\d+", re.I),
-)
-
-
-def sem_rodape_sei(documentos: list) -> list:
-    """Os documentos como vão ao modelo: sem as fórmulas do rodapé do SEI (interruptor `pericia_sem_rodape_sei`)."""
-    if os.environ.get(ENV_SEM_RODAPE, "0").strip() != "1":
-        return documentos
-    from dataclasses import replace
-    saida = []
-    for d in documentos:
-        t = d.texto
-        if d.documento_id != DOC_FATOS:
-            for rx in _RX_RODAPE_SEI:
-                t = rx.sub("", t)
-        saida.append(d if t == d.texto else replace(d, texto=t, paginas=None))
-    return saida
 
 
 # 12/12/2026 MEDIDO (14 maiores processos de 3 dias, 50,7 M chars): 12,7% do texto periciado vem com UM ESPAÇO ENTRE
@@ -1128,7 +1093,7 @@ def juiz_assinatura(con_fluxo=None, modelo: str = MODELO) -> Juiz:
         try:
             r = G.chamar(TAREFA, [{"role": "system", "content": sis_c}, {"role": "user", "content": instr_c}],
                          prompt_version=PROMPT_VERSION, modelo_pref=modelo, classe_dado="interno",
-                         documentos=sem_letra_espacada(sem_rodape_sei(documentos)), max_tokens=MAX_TOKENS_SAIDA, timeout=900,
+                         documentos=sem_letra_espacada(documentos), max_tokens=MAX_TOKENS_SAIDA, timeout=900,
                          so_camadas=[2])
         except (G.SemProvedor, G.OrcamentoEsgotado, G.CamadaForaDaPolitica) as e:
             print(f"periciar: assinatura não julgou — {str(e)[:200]}", file=sys.stderr)
@@ -1180,30 +1145,10 @@ def origem_da_ficha(ficha: dict | None) -> list[str]:
     return out[:ORIGEM_MAX_TENTATIVAS]
 
 
-# 12/12/2026 MEDIDO (7 dias, PG sombra): 13 documentos ≥ 500 mil caracteres (folha de pagamento do SIGA, relação de
-# exames, relação de NE, planilha) = 17% de todo o texto periciado; 55% das fatias do Opus (1.123 de 2.054) estavam
-# em processos com um deles. A IA ACHA coisa real dentro deles (292 achados, grau 1: registro duplicado, total que
-# não fecha) — por isso continuam lidos INTEIROS; e o Sonnet, onde leu listagem, achou 96/108/34. A fatia feita SÓ de
-# documento volumoso vai ao Sonnet (metade do custo); o resto do processo segue no modelo da triagem.
-# Desligado (interruptor `pericia_volumoso_sonnet`) até o A/B das mesmas fatias Opus × Sonnet.
-VOLUMOSO_CHARS = 500_000
-ENV_VOLUMOSO = "JFN_PERICIA_VOLUMOSO_SONNET"
-
-
-def volumoso_no_sonnet() -> bool:
-    return os.environ.get(ENV_VOLUMOSO, "0").strip() == "1"
-
-
-def fatia_so_volumoso(p: Preparo, f: Fatia) -> bool:
-    """A fatia só tem documento(s) volumoso(s)? (documento sem texto original conhecido = não)."""
-    return bool(f.doc_ids) and all(len((p.originais.get(d) or {}).get("texto") or "") >= VOLUMOSO_CHARS
-                                   for d in f.doc_ids)
-
-
 def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: float | None, cnpj: str | None = None,
              cerebro: dict | None = None, eixos: tuple[str, ...] | None = None, modelo: str = MODELO,
              sinais: list[dict] | None = None, con_cap=None, ficha: dict | None = None,
-             regras: list | None = None, juiz_volumoso: Juiz | None = None) -> dict:
+             regras: list | None = None) -> dict:
     p = preparar(processo, fatos, eixos=eixos, con_cap=con_cap, textos_lidos=textos_ja_julgados(con),
                  origem=origem_da_ficha(ficha))
     base = {"processo": processo, "chave": p.chave, "fatias": [f.chave for f in p.fatias], "fatias_julgadas_agora": 0,
@@ -1221,17 +1166,13 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
             contribs.append(salvo)
             continue
         sis, instr = montar_prompt(p, f, ob_paga=ob_paga, cerebro=cerebro, sinais=sinais, ficha=ficha, regras=regras)
-        volumoso = juiz_volumoso is not None and fatia_so_volumoso(p, f)
-        r = (juiz_volumoso if volumoso else juiz)(sis, instr, f.documentos)
+        r = juiz(sis, instr, f.documentos)
         if r is None:
             raise SemCota(f"{processo}: juiz sem cota na fatia {f.idx} de {len(p.fatias)} ({len(p.originais)} peça(s) "
                           f"com texto a julgar, {len(p.reusos)} reaproveitada(s), fonte {p.fonte_texto}) — "
                           f"{base['fatias_julgadas_agora']} fatia(s) salva(s); o processo NÃO foi periciado")
         base["fatias_julgadas_agora"] += 1
-        if volumoso:
-            base["fatias_volumoso"] = base.get("fatias_volumoso", 0) + 1    # o motor de cada fatia fica em laudo_fatias
-        else:
-            motor = r.motor
+        motor = r.motor
         c = interpretar(r.texto, p, f, ob_paga=ob_paga)
         if c is None:
             invalidas.append(f)
@@ -1349,9 +1290,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                     r = periciar(pg, processo, juiz_assinatura(cf, modelo), fatos=fatos,
                                  ob_paga=ob, cnpj=payload.get("cnpj"), cerebro=contexto_cerebro(processo), eixos=eixos,
                                  con_cap=cap, modelo=modelo, ficha=ficha, sinais=PF.sinais_e10(processo),
-                                 regras=regras,
-                                 juiz_volumoso=(juiz_assinatura(cf, FUNIL.MODELO_SONNET)
-                                                if modelo == MODELO and volumoso_no_sonnet() else None))
+                                 regras=regras)
             finally:
                 cf.close()
         finally:

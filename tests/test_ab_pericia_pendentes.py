@@ -5,7 +5,7 @@ from tools import ab_pericia_bracos as AB
 
 def test_pendente_sem_amostra_sai_rc_2_e_nao_adiado(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(AB, "RAIZ", tmp_path)
-    monkeypatch.setattr(AB, "PENDENTES", {"prefixo_cache": {"interruptor": "x", "estado": "amostra.json"}})
+    monkeypatch.setattr(AB, "PENDENTES", {"corte_novo": {"interruptor": "x", "estado": "amostra.json"}})
     assert AB.automatico() == 2
     assert "SEM AMOSTRA" in capsys.readouterr().out
 

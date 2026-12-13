@@ -5,7 +5,7 @@ REFERÊNCIA DE GRAÇA: a resposta já gravada da MESMA fatia em `<esquema>.laudo
 documentos, fatos, eixos, versão). Só o braço novo gasta a assinatura. Braço `ruido` = o mesmo modelo de novo: é a
 régua de quanto duas leituras iguais divergem.
 
-    python -m tools.ab_pericia_bracos selecionar --processo 080001/040636/2026 [--idx 39,247] [--n 12] [--so-volumoso]
+    python -m tools.ab_pericia_bracos selecionar --processo 080001/040636/2026 [--idx 39,247] [--n 12]
     python -m tools.ab_pericia_bracos rodar --braco sonnet --lote 12      # GASTA a assinatura (respeita a trava)
     python -m tools.ab_pericia_bracos relatorio [--detalhe]
 
@@ -37,8 +37,6 @@ BRACOS = {
     "esforco_low": {"env": {"JFN_CLAUDE_ESFORCO": "pericia_integral=low"}},
     "indice": {"env": {"JFN_PERICIA_INDICE": "1"}},
     "marca_curta": {"env": {"JFN_PROMPT_MARCA_CURTA": "pericia_integral"}},
-    "sem_rodape": {"env": {"JFN_PERICIA_SEM_RODAPE": "1"}},
-    "prefixo_cache": {"env": {"JFN_PERICIA_PREFIXO_CACHE": "1"}},
 }
 
 
@@ -104,7 +102,7 @@ def _entrada(P, processo: str):
                "cerebro": P.contexto_cerebro(processo)}, modelo
 
 
-def selecionar(processo: str, idx: list[int], n: int, so_volumoso: bool) -> int:
+def selecionar(processo: str, idx: list[int], n: int) -> int:
     from compliance_agent.aplicacao.estagios import periciar as P
     p, _extra, modelo = _entrada(P, processo)
     pg = P.conectar(None, None)
@@ -118,11 +116,11 @@ def selecionar(processo: str, idx: list[int], n: int, so_volumoso: bool) -> int:
             if idx and f.idx not in idx and novos >= n - len(idx):
                 continue
             salvo = P.fatia_salva(pg, f.chave)
-            if salvo is None or (processo, f.chave) in ja or (so_volumoso and not P.fatia_so_volumoso(p, f)):
+            if salvo is None or (processo, f.chave) in ja:
                 continue                      # sem referência gravada com a MESMA entrada: não é comparável
             motor = pg.execute("SELECT motor FROM laudo_fatias WHERE chave = %s", (f.chave,)).fetchone()[0]
             d["itens"].append({"processo": processo, "idx": f.idx, "chave": f.chave, "modelo_triagem": modelo,
-                               "motor_ref": motor, "volumoso": P.fatia_so_volumoso(p, f), "ref": resumo(salvo),
+                               "motor_ref": motor, "ref": resumo(salvo),
                                "bracos": {}})
             novos += 1
     finally:
@@ -233,13 +231,6 @@ PENDENTES = {
     "sem_espacado": {"interruptor": "pericia_sem_letra_espacada", "estado": "data/ab_pericia_bracos_espacado.json",
                      "processo": "080001/029084/2026", "n": 12},
     "lacunas_enxutas": {"interruptor": "pericia_lacunas_enxutas", "estado": "data/ab_pericia_bracos.json"},
-    # `prefixo_cache` SAIU daqui em 13/12/2026 (MEDIDO): o contexto do processo já vai no fim do SISTEMA desde 11/12
-    # (`periciar.prefixo_do_processo`, lido do cache em toda fatia). Com o interruptor ligado a linha «fatia i de n»
-    # cai dentro do sistema e o cache é regravado a cada chamada (cw=9185 cr=0). Não religar.
-    # 13/12/2026 (dono: «todo pequeno ganho é importante aqui»): em 12/12 deu peso −1% com UMA tiragem e foi deixado
-    # desligado por ganho pequeno. Mesma amostra do prefixo: as duas tiragens de ruído já estão pagas (12 chamadas).
-    "sem_rodape": {"interruptor": "pericia_sem_rodape_sei", "estado": "data/ab_pericia_bracos_prefixo2.json",
-                   "processo": "080001/029084/2026", "n": 12},
 }
 MIN_FATIAS = 8
 
@@ -332,7 +323,6 @@ def main(argv=None) -> int:
     s.add_argument("--processo", required=True)
     s.add_argument("--idx", default="")
     s.add_argument("--n", type=int, default=12)
-    s.add_argument("--so-volumoso", action="store_true")
     r = sub.add_parser("rodar")
     r.add_argument("--braco", required=True, choices=sorted(BRACOS))
     r.add_argument("--lote", type=int, default=12)
@@ -342,7 +332,7 @@ def main(argv=None) -> int:
     t.add_argument("--detalhe", action="store_true")
     a = ap.parse_args(argv)
     if a.cmd == "selecionar":
-        return selecionar(a.processo, [int(x) for x in a.idx.split(",") if x.strip()], a.n, a.so_volumoso)
+        return selecionar(a.processo, [int(x) for x in a.idx.split(",") if x.strip()], a.n)
     if a.cmd == "rodar":
         return rodar(a.braco, a.lote)
     if a.cmd == "automatico":
