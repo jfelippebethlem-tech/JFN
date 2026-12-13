@@ -101,7 +101,8 @@ CHAVES: dict[str, Chave] = {
     "pericia_prefixo_cache": Chave("JFN_PERICIA_PREFIXO_CACHE", "bool", "0",
                                    "1 = instruções do processo antes da linha da fatia, para o proxy de cache marcar "
                                    "o prefixo comum (20,8% da mensagem relidos a 0,1 ×) — estagios/periciar."
-                                   "ENV_PREFIXO_CACHE + llm/proxy_cache.CORTE; aguarda A/B"),
+                                   "ENV_PREFIXO_CACHE + llm/proxy_cache.CORTE. REPROVADO 13/12/2026: redundante "
+                                   "com periciar.prefixo_do_processo e, ligado, quebra o cache do sistema — NÃO ligar"),
     "pericia_marca_curta": Chave("JFN_PERICIA_MARCA_CURTA", "bool", "0",
                                  "1 = na perícia o marcador de dados por linha tem 2 letras em vez de 10 (abertura e "
                                  "fecho do bloco seguem inteiros). A/B 12/12, 29 fatias × 2 tiragens: entrada −32%, "

@@ -233,10 +233,9 @@ PENDENTES = {
     "sem_espacado": {"interruptor": "pericia_sem_letra_espacada", "estado": "data/ab_pericia_bracos_espacado.json",
                      "processo": "080001/029084/2026", "n": 12},
     "lacunas_enxutas": {"interruptor": "pericia_lacunas_enxutas", "estado": "data/ab_pericia_bracos.json"},
-    # 13/12/2026: entrou sem `processo` e com amostra própria ainda inexistente — nada rodava e o ciclo saía
-    # «insuficiente» para sempre. Amostra de UM processo em fatias seguidas: é onde o prefixo é relido do cache.
-    "prefixo_cache": {"interruptor": "pericia_prefixo_cache", "estado": "data/ab_pericia_bracos_prefixo2.json",
-                      "processo": "080001/029084/2026", "n": 12},
+    # `prefixo_cache` SAIU daqui em 13/12/2026 (MEDIDO): o contexto do processo já vai no fim do SISTEMA desde 11/12
+    # (`periciar.prefixo_do_processo`, lido do cache em toda fatia). Com o interruptor ligado a linha «fatia i de n»
+    # cai dentro do sistema e o cache é regravado a cada chamada (cw=9185 cr=0). Não religar.
     # 13/12/2026 (dono: «todo pequeno ganho é importante aqui»): em 12/12 deu peso −1% com UMA tiragem e foi deixado
     # desligado por ganho pequeno. Mesma amostra do prefixo: as duas tiragens de ruído já estão pagas (12 chamadas).
     "sem_rodape": {"interruptor": "pericia_sem_rodape_sei", "estado": "data/ab_pericia_bracos_prefixo2.json",
