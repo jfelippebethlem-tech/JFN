@@ -157,6 +157,12 @@ def _motivo_kill_switch() -> str | None:
 ENV_ESCOPO = "JFN_ASSINATURA_ESCOPO"
 ESCOPO_ENSAIO = "ensaio_o85"
 LIBERACAO_DONO = ".assinatura_liberada_dono.json"
+# A/B de corte de cota da perícia (dono 13/12/2026: «você tem até 20% de uso semanal pra isso»): o teste que decide um
+# corte gasta a assinatura para medir, e a linha de ritmo o adiava a semana inteira. Arquivo próprio e com validade.
+ESCOPO_AB = "ab_pericia"
+LIBERACAO_AB = ".assinatura_liberada_ab.json"
+_ESCOPOS = {ESCOPO_ENSAIO: (LIBERACAO_DONO, ("O8.5", "ASSINATURA"), False),      # escopo → (arquivo, marcas, exige `ate`)
+            ESCOPO_AB: (LIBERACAO_AB, ("A/B", "ASSINATURA"), True)}
 
 
 def ritmo_liberado_pelo_dono() -> bool:
@@ -164,16 +170,21 @@ def ritmo_liberado_pelo_dono() -> bool:
     "pode fazer a passada ou o que precisar antes de sabado tambem") SOMENTE quando o processo declara o escopo do
     ensaio O8.5 (`JFN_ASSINATURA_ESCOPO=ensaio_o85`, exportado pelo filho de `tools/ensaio_o85.py`), o arquivo cobre
     esse escopo pela ASSINATURA e a semana medida está ABAIXO do `teto_semana_pct`. Sem medição, fora do escopo ou
-    no teto: False (a trava de sempre). Kill switch, limite da conta, contingência forçada e tetos diários não cedem."""
-    if os.environ.get(ENV_ESCOPO) != ESCOPO_ENSAIO:
+    no teto: False (a trava de sempre). O escopo `ab_pericia` (A/B de corte de cota) segue a mesma regra com arquivo
+    próprio (`data/.assinatura_liberada_ab.json`) e validade obrigatória (`ate`). Kill switch, limite da conta, contingência forçada e tetos diários não cedem."""
+    cfg = _ESCOPOS.get(os.environ.get(ENV_ESCOPO) or "")
+    if cfg is None:
         return False
+    arquivo, marcas, exige_ate = cfg
     try:
-        d = json.loads((arq.dados() / LIBERACAO_DONO).read_text(encoding="utf-8"))
+        d = json.loads((arq.dados() / arquivo).read_text(encoding="utf-8"))
         teto = float(d["teto_semana_pct"])
+        if exige_ate and time.time() >= time.mktime(time.strptime(str(d["ate"])[:16], "%Y-%m-%dT%H:%M")):
+            return False                                # autorização vencida (vale só até a virada da semana)
     except (OSError, ValueError, KeyError, TypeError):
         return False
     esc = str(d.get("escopo") or "")
-    if "O8.5" not in esc or "ASSINATURA" not in esc:
+    if any(x not in esc for x in marcas):
         return False
     from compliance_agent.llm import ritmo_assinatura
     n = ritmo_assinatura.nivel()

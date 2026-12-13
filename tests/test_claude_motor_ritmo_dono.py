@@ -86,3 +86,27 @@ def test_liberado_continua_so_pela_assinatura(_isola, monkeypatch):
         return 0, json.dumps({"type": "result", "is_error": False, "result": "ok", "model": M.MODELO_JUIZO}), ""
     M.pensar("conferencia_e12", "p", modelo=M.MODELO_JUIZO, backend="cli", executar=executar)
     assert "--bare" not in visto["cmd"] and "ANTHROPIC_API_KEY" not in visto["env"]
+
+
+def _aut_ab(tmp, ate, teto=20.0):
+    (tmp / M.LIBERACAO_AB).write_text(json.dumps({"teto_semana_pct": teto, "ate": ate,
+                                                  "escopo": "A/B de corte de cota da perícia pela ASSINATURA"}))
+
+
+def test_escopo_ab_passa_com_arquivo_valido_e_recusa_vencido_ou_no_teto(_isola, monkeypatch):
+    monkeypatch.setenv(M.ENV_ESCOPO, M.ESCOPO_AB)
+    monkeypatch.setattr(ritmo_assinatura, "nivel", lambda: {"medido": True, "semana_pct": 10.0})
+    assert M.motivo_desligado(tarefa="conferencia_e12") == CONTIDO          # sem arquivo do A/B: a trava de sempre
+    _aut_ab(_isola, "2099-01-01T00:00")
+    assert M.motivo_desligado(tarefa="conferencia_e12") is None
+    monkeypatch.setattr(ritmo_assinatura, "nivel", lambda: {"medido": True, "semana_pct": 20.0})
+    assert M.motivo_desligado(tarefa="conferencia_e12") == CONTIDO          # chegou ao teto autorizado
+    monkeypatch.setattr(ritmo_assinatura, "nivel", lambda: {"medido": True, "semana_pct": 10.0})
+    _aut_ab(_isola, "2020-01-01T00:00")
+    assert M.motivo_desligado(tarefa="conferencia_e12") == CONTIDO          # autorização vencida
+
+
+def test_autorizacao_do_ensaio_nao_serve_ao_ab(_isola, monkeypatch):
+    _aut(_isola)
+    monkeypatch.setenv(M.ENV_ESCOPO, M.ESCOPO_AB)
+    assert M.motivo_desligado(tarefa="conferencia_e12") == CONTIDO

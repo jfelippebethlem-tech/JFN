@@ -284,6 +284,8 @@ def automatico(lote: int = 40) -> int:
     """Roda o que falta de cada PENDENTE, decide e liga o que passar. rc 75 = algo ficou para depois (cota/trava);
     rc 2 = pendente sem amostra (nunca rodaria)."""
     global ESTADO
+    from compliance_agent.llm import claude_motor as M
+    os.environ.setdefault(M.ENV_ESCOPO, M.ESCOPO_AB)     # a trava de ritmo cede só com a autorização do dono em data/
     adiado = sem_amostra = False
     for braco, cfg in PENDENTES.items():
         ESTADO = RAIZ / cfg["estado"]
