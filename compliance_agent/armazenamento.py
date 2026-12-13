@@ -96,6 +96,9 @@ def configurar(caminho: Path | str | None = None) -> dict:
 
     POLITICA: natureza → tupla de VAGAS; cada vaga é uma tupla de remotos aceitáveis (basta UM conferido).
       re-obtível     → ((principal,),)                       1 cópia
+                       ou ((gdrive, hd2),) com `JFN_DESTINO_REOBTIVEL=gdrive,hd2`: UMA cópia, no primeiro da lista
+                       que estiver acessível e com espaço (12/12/2026, dono: «se um drive estiver cheio usa outro…
+                       priorizando os 400 GB do Google Drive»)
       insubstituível → ((principal,), (b2, r2, mega, ...))   principal + a 2ª cópia que couber
     `JFN_DESTINO_REOBTIVEL` troca o destino do re-obtível sem mudar a regra de 1 cópia (21/11: o cliente OAuth
     padrão do rclone é compartilhado e o Drive responde `rateLimitExceeded`)."""
@@ -106,6 +109,7 @@ def configurar(caminho: Path | str | None = None) -> dict:
     # VM-1 e à VM-2 por sftp sobre o ssh do it-campo (remoto `hd` = alias para a MESMA pasta D:\JFN-Frio\porta)
     rem = {n: c for n, c in cfg["remotos"].items()
            if c.get("so_no") is None or maquina() in ([c["so_no"]] if isinstance(c["so_no"], str) else c["so_no"])}
+    todos = set(cfg["remotos"])
     cfg = {**cfg, "remotos": rem}
     principal = cfg["principal"]
     fora = suspensas()                  # remoto suspenso pelo verificador sai da 2ª cópia até voltar
@@ -114,17 +118,19 @@ def configurar(caminho: Path | str | None = None) -> dict:
     segunda += tuple(n for n, c in rem.items() if c.get("so_no") and n not in segunda and n != principal)
     if principal not in rem or not segunda:
         raise ValueError("config das nuvens: principal ausente ou segunda_copia vazia")
-    reob = os.environ.get("JFN_DESTINO_REOBTIVEL", principal)
-    if reob not in rem:
-        raise ValueError(f"JFN_DESTINO_REOBTIVEL inválido: {reob}")
-    for n in (principal, reob):         # `so_copia_extra` (ex.: TeraBox): nunca cópia única
+    pedido = [n.strip() for n in os.environ.get("JFN_DESTINO_REOBTIVEL", principal).split(",") if n.strip()]
+    # lista = ordem de preferência; remoto que não existe NESTE nó (`so_no`) sai da lista, desde que sobre algum
+    reobs = tuple(dict.fromkeys(n for n in pedido if n in rem))
+    if not reobs or (len(pedido) == 1 and pedido[0] not in rem) or any(n not in todos for n in pedido):
+        raise ValueError(f"JFN_DESTINO_REOBTIVEL inválido: {','.join(pedido)}")
+    for n in (principal, *reobs):       # `so_copia_extra` (ex.: TeraBox): nunca cópia única
         if rem[n].get("so_copia_extra"):
             raise ValueError(f"{n} é só 2ª/3ª cópia (so_copia_extra) — não pode ser principal nem o re-obtível")
     NUVENS = cfg
     DESTINOS = {n: c["frio"] for n, c in rem.items()}
     INDICE_REMOTO = {n: c["indice"] for n, c in rem.items() if c.get("indice") and (n == principal or n in segunda)}
     PREFERENCIA_DOWNLOAD = tuple(sorted(rem, key=lambda n: rem[n].get("preferencia_download", 99)))
-    POLITICA = {"reobtivel": ((reob,),), "insubstituivel": ((principal,), segunda)}
+    POLITICA = {"reobtivel": (reobs,), "insubstituivel": ((principal,), segunda)}
     return cfg
 
 
@@ -456,6 +462,8 @@ class Rclone:
                                                  "--drive-chunk-size", "32M", "--contimeout", "60s",
                                                  "--timeout", "300s"])
     orcamento: Orcamento | None = field(default_factory=lambda: Orcamento())
+    desistidos: set = field(default_factory=set)        # destinos que este ciclo desistiu de usar (fallback)
+    falhas_seguidas: dict = field(default_factory=dict)
 
     @staticmethod
     def args_do_remoto(args: list[str]) -> list[str]:
@@ -874,16 +882,28 @@ def enviar_unidade(con: sqlite3.Connection, rc: Rclone, u: Unidade, ciclo: str,
         if len(vaga) == 1:
             res[vaga[0]] = _enviar_a(con, rc, u, vaga[0], ciclo)
             continue
+        fora = getattr(rc, "desistidos", None)
         for d in vaga:
+            if fora is not None and d in fora:   # inacessível no pré-voo ou 3 envios seguidos falhos: não insiste
+                continue
             if rc.pode_enviar(d, u.bytes, alvo=url(d, u.chave)) is not None:
                 continue
             res[d] = _enviar_a(con, rc, u, d, ciclo)
             if res[d] == "ok":
+                if fora is not None:
+                    rc.falhas_seguidas.pop(d, None)
                 break
+            if fora is not None and res[d] != "recusado":
+                rc.falhas_seguidas[d] = rc.falhas_seguidas.get(d, 0) + 1
+                if rc.falhas_seguidas[d] >= 3:
+                    fora.add(d)
+                    journal(con, "destino_fora", d, "3 envios seguidos falharam: o resto do ciclo vai ao próximo "
+                                                    "da lista", ciclo)
         else:
             if not any(res.get(d) == "ok" for d in vaga):
-                motivos = "; ".join(f"{d}: {rc.pode_enviar(d, u.bytes, alvo=url(d, u.chave))}" for d in vaga
-                                    if d not in res)
+                motivos = "; ".join(f"{d}: " + ("fora neste ciclo" if fora is not None and d in fora else
+                                                str(rc.pode_enviar(d, u.bytes, alvo=url(d, u.chave))))
+                                    for d in vaga if d not in res)
                 journal(con, "recusado", u.chave, f"nenhum remoto da vaga {vaga} coube: {motivos}", ciclo)
                 if rc.orcamento is not None:
                     rc.orcamento.recusas.append(f"enviar {u.chave}: nenhum de {'|'.join(vaga)} coube — {motivos}")

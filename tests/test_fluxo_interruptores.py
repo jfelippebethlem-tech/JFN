@@ -115,11 +115,19 @@ def test_interruptor_vence_o_env_fixo_da_rotina_do_yaml(monkeypatch):
     from compliance_agent.aplicacao.estagios import legado
     from compliance_agent.fluxo import grafo as G
     r = G.carregar().rotinas["zelador_vm1_se_precisar"]
-    assert r.env.get("JFN_DESTINO_REOBTIVEL") == "hd2"
+    assert r.env.get("JFN_DESTINO_REOBTIVEL") == "gdrive,hd2"         # 12/12: Drive primeiro, HD2 se não couber
     monkeypatch.setenv(I.ENV_VINDOS_DO_PG, json.dumps({"JFN_DESTINO_REOBTIVEL": "gdrive"}))
     assert legado.montar_env(r)["JFN_DESTINO_REOBTIVEL"] == "gdrive"
     monkeypatch.delenv(I.ENV_VINDOS_DO_PG)
-    assert legado.montar_env(r)["JFN_DESTINO_REOBTIVEL"] == "hd2"
+    assert legado.montar_env(r)["JFN_DESTINO_REOBTIVEL"] == "gdrive,hd2"
+
+
+def test_destino_do_reobtivel_aceita_lista_em_ordem_de_preferencia():
+    """12/12/2026 (dono: «se um drive estiver cheio usa outro»): o interruptor aceita `gdrive,hd2`; nome que não é
+    remoto da config é recusado inteiro."""
+    assert I.normalizar("destino_reobtivel", "gdrive, hd2") == "gdrive,hd2"
+    with pytest.raises(ValueError):
+        I.normalizar("destino_reobtivel", "gdrive,nao_existe")
 
 
 def test_faixa_do_interruptor_vence_a_faixa_da_medicao(monkeypatch):

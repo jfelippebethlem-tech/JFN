@@ -1239,3 +1239,106 @@ def test_refrescar_indice_manda_snapshot_ao_hd2_e_confere_o_tamanho(amb, monkeyp
     assert Z.refrescar_indice(RcMente()).startswith("falhou")
     monkeypatch.delitem(A.INDICE_REMOTO, "hd2")
     assert Z.refrescar_indice(Rc()) == "sem hd2 na config"
+
+
+# ── 12/12/2026: destino com fallback, pré-voo sem impasse, pacote só de PDF e liberação por marcos ─────────────
+def _reob_lista(monkeypatch, lista="gdrive,mega"):
+    monkeypatch.setenv("JFN_DESTINO_REOBTIVEL", lista)
+    A.configurar()
+
+
+def test_reobtivel_com_lista_vai_ao_proximo_destino_quando_o_primeiro_esta_cheio_ou_caiu(amb, monkeypatch):
+    """Dono 12/12: «tipo um fallback se um drive estiver cheio usa outro», «priorizando os 400 GB do Google Drive».
+    Uma cópia só, no primeiro da lista que couber; Drive cheio ou fora do ar → o seguinte; e só apaga com cópia
+    conferida."""
+    tmp, raiz = amb
+    _reob_lista(monkeypatch)
+    try:
+        assert A.POLITICA["reobtivel"] == (("gdrive", "mega"),)
+        f, g, h = _arquivos(raiz)[:3]
+        r = A.guardar(f, "quarentena", apagar_local=True, rc=NuvemFalsa(tmp / "nuvem"), con=A.conectar())
+        assert r["copias"] == {"gdrive": "ok"} and r["apagado"]                  # com espaço: o Drive leva
+        r = A.guardar(g, "quarentena", apagar_local=True, rc=NuvemFalsa(tmp / "nuvem", uso_extra={"gdrive": 2e12}),
+                      con=A.conectar())
+        assert r["copias"] == {"mega": "ok"} and r["apagado"]                    # Drive cheio: nem tenta
+        r = A.guardar(h, "quarentena", apagar_local=True, rc=NuvemFalsa(tmp / "nuvem", fora={"gdrive"}),
+                      con=A.conectar())
+        assert r["copias"]["mega"] == "ok" and r["copias"]["gdrive"] != "ok" and r["apagado"]
+        nada = NuvemFalsa(tmp / "nuvem", fora={"gdrive", "mega"})
+        i = _arquivos(raiz)[0]
+        r = A.guardar(i, "quarentena", apagar_local=True, rc=nada, con=A.conectar())
+        assert not r["apagado"] and i.exists()                                    # nenhum destino: fica no disco
+    finally:
+        monkeypatch.delenv("JFN_DESTINO_REOBTIVEL")
+        A.configurar()
+
+
+def test_destino_que_falha_tres_vezes_seguidas_sai_do_ciclo(amb, monkeypatch):
+    tmp, raiz = amb
+    _reob_lista(monkeypatch)
+    try:
+        nuvem, con = NuvemFalsa(tmp / "nuvem", fora={"gdrive"}), A.conectar()
+        for f in _arquivos(raiz)[:4]:
+            A.guardar(f, "quarentena", apagar_local=True, rc=nuvem, con=con)
+        assert "gdrive" in nuvem.desistidos
+        tentou = con.execute("SELECT count(*) FROM journal WHERE acao='enviar' AND detalhe='gdrive'").fetchone()[0]
+        assert tentou == 3 and _arquivos(raiz)[:0] == [] and len(_arquivos(raiz)) == 2      # o 4º foi direto ao MEGA
+    finally:
+        monkeypatch.delenv("JFN_DESTINO_REOBTIVEL")
+        A.configurar()
+
+
+def test_reobtivel_lista_invalida_e_recusada(monkeypatch):
+    monkeypatch.setenv("JFN_MAQUINA", "teste")
+    monkeypatch.setenv("JFN_DESTINO_REOBTIVEL", "gdrive,nao_existe")
+    with pytest.raises(ValueError):
+        A.configurar()
+    monkeypatch.setenv("JFN_DESTINO_REOBTIVEL", "gdrive,hd2")       # hd2 não existe neste nó (so_no): sobra o Drive
+    A.configurar()
+    assert A.POLITICA["reobtivel"] == (("gdrive",),)
+    monkeypatch.delenv("JFN_DESTINO_REOBTIVEL")
+    A.configurar()
+
+
+def test_disco_cheio_nao_aborta_o_ciclo_no_prevoo(amb, monkeypatch):
+    """12/12/2026: 5 ciclos seguidos da VM-2 abortaram com «só 0,1 GB livres para empacotar» e o disco a 99% — quem
+    libera o disco não pode se recusar a rodar com o disco cheio. O pacote que não cabe é recusado; o ciclo segue."""
+    tmp, raiz = amb
+    uso = shutil.disk_usage(tmp)
+    monkeypatch.setattr(Z.shutil, "disk_usage", lambda p: type(uso)(uso.total, uso.total - int(0.1e9), int(0.1e9)))
+    rel = Z.rodar(_perfil(raiz), aplicar=False, rc=NuvemFalsa(tmp / "nuvem"), con=A.conectar(),
+                  avisar_fn=lambda t: True)
+    assert rel["status"] == "ok" and rel["candidatos"] == 0
+    assert rel["recusados"].get("maior que o espaço para empacotar") == 2
+
+
+def test_pacote_so_de_pdf_deixa_o_resto_e_libera_por_marcos(amb):
+    """Cache vivo da VM-2: só os PDF do processo entram no pacote (manifesto e estado vivo ficam) e o disco cai a cada
+    marco, com o índice exportado antes — sem esperar o fim do envio."""
+    tmp, raiz = amb
+    for d in raiz.iterdir():
+        (d / "manifesto.json").write_text("{}")
+    perfil = Z.Perfil("teste", raizes=[Z.Raiz(raiz, "sei_pdf", idade_dias=1, subpastas="integra_*", padrao="*.pdf")],
+                      aviso_disco_pct=101, liberar_a_cada_gb=1e-6)
+    Z.rodar(perfil, aplicar=False, rc=NuvemFalsa(tmp / "nuvem"), con=A.conectar(), avisar_fn=lambda t: True)
+    rel = Z.rodar(perfil, aplicar=True, rc=NuvemFalsa(tmp / "nuvem"), con=A.conectar(), avisar_fn=lambda t: True,
+                  ensaio_flag=Z.ESTADO / "ensaio_ok-teste.json")
+    assert rel["status"] == "ok" and rel["enviados"] == 2
+    assert [p.name for p in _arquivos(raiz)] == ["manifesto.json", "manifesto.json"]
+    assert sum(a.startswith("marco:") for a in rel["acoes"]) == 2
+    con = A.conectar()
+    assert con.execute("SELECT count(*) FROM membros WHERE local_apagado_em IS NOT NULL").fetchone()[0] == 6
+
+
+def test_pasta_parcial_deixa_o_arquivo_novo_e_leva_os_parados(amb, monkeypatch):
+    """Processo ainda em captura: o PDF de hoje fica, os parados há 2 dias saem (sem `parcial` um arquivo novo
+    segurava o processo inteiro e o cache vivo não esvaziava)."""
+    tmp, raiz = amb
+    novo = raiz / "integra_070002_021988_2025" / "000.pdf"
+    monkeypatch.setattr(Z, "idade_dias", lambda p: 0.0 if p == novo else 999.0)
+    perfil = Z.Perfil("teste", raizes=[Z.Raiz(raiz, "sei_pdf", idade_dias=1, subpastas="integra_*", padrao="*.pdf",
+                                              parcial=True)], aviso_disco_pct=101)
+    Z.rodar(perfil, aplicar=False, rc=NuvemFalsa(tmp / "nuvem"), con=A.conectar(), avisar_fn=lambda t: True)
+    rel = Z.rodar(perfil, aplicar=True, rc=NuvemFalsa(tmp / "nuvem"), con=A.conectar(), avisar_fn=lambda t: True,
+                  ensaio_flag=Z.ESTADO / "ensaio_ok-teste.json")
+    assert rel["status"] == "ok" and rel["enviados"] == 2 and _arquivos(raiz) == [novo]

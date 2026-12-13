@@ -62,7 +62,8 @@ CHAVES: dict[str, Chave] = {
     "freebuff_juiz": Chave("JFN_FREEBUFF_JUIZ", "bool", "0",
                            "o freebuff julga neste nó (só nó com conta: VM-1/VM-2) — tools/freebuff_p.juiz_ligado"),
     "destino_reobtivel": Chave("JFN_DESTINO_REOBTIVEL", "remoto", None,
-                               "destino do re-obtível (gdrive|hd|hd2); sem valor = o principal da config das nuvens"),
+                               "destino do re-obtível (gdrive|hd2) ou lista em ordem de preferência (gdrive,hd2: o 1º acessível e com "
+                               "espaço leva); sem valor = o principal da config das nuvens"),
     "faixa_assinatura_pct": Chave("JFN_ASSINATURA_FAIXA_PCT", "pct", None,
                                   "faixa da assinatura em % da semana (dono 4/12: até 85%); sem valor = "
                                   "data/claude_assinatura_teto_dono.json"),
@@ -140,9 +141,10 @@ def normalizar(chave: str, valor) -> str:
             raise ValueError(f"{chave}: inteiro de 1 a 32 (veio {v!r})")
         return str(int(v))
     rem = _remotos()
-    if v not in rem:
+    nomes = [n.strip() for n in v.split(",")]           # lista = ordem de preferência (o 1º com espaço leva)
+    if not all(n in rem for n in nomes):
         raise ValueError(f"{chave}: remoto de config/armazenamento_nuvens.json (veio {v!r}; há {sorted(rem)})")
-    return v
+    return ",".join(nomes)
 
 
 def _valido(chave: str, valor) -> str | None:

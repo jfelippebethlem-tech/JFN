@@ -72,7 +72,8 @@ class Raiz:
     classe: str
     modo: str = "pastas"
     idade_dias: float = 7
-    padrao: str = "*"
+    padrao: str = "*"                               # 'pastas': só os arquivos que casam entram no pacote
+    parcial: bool = False                           # 'pastas': arquivo preso fica e o resto da pasta sai (cache vivo)
     original: object = None
     fila_viva: list = field(default_factory=list)   # arquivos com listas de relativos que não podem sair
     so_backup: bool = False                         # sobe e indexa, mas não apaga o local
@@ -104,6 +105,7 @@ class Perfil:
     tmp_globs: list = field(default_factory=list)  # ex.: /tmp/pytest-of-* parado há > 2 dias
     horas_envio: float = 5.0                       # teto de tempo do envio; o que subiu até ali é liberado
     disco_alvo: str = "/"                          # o disco que o ciclo mede (it-campo: o C:, onde mora o vhdx do WSL)
+    liberar_a_cada_gb: float = 0.0                 # > 0: exporta o índice e apaga o já conferido a cada N GB enviados
 
 
 def perfis() -> dict[str, Perfil]:
@@ -159,11 +161,14 @@ def perfis() -> dict[str, Perfil]:
                 Raiz(HOME / "arquivo_frio" / "sei_cache", "sei_cache", idade_dias=1),
                 # 12/12/2026 (dono: «manda pro hd2… já era pra ser automático»): o cache VIVO de captura não tinha
                 # saída — 101 GB de PDF, 2/3 à espera do E4 (fila `texto` com 28 mil) e o disco a 100% (PG fora do ar).
-                # PDF parado há 2 dias vai ao HD2 um a um, pelo próprio caminho: o E4/E5 trazem de volta pela porta
-                # (`binario_onde.da_nuvem`) quando chegar a vez. Manifesto, HTML e estado vivo ficam.
-                Raiz(HOME / "JFN-worker" / "data" / "sei_cache", "sei_pdf", modo="arquivos", idade_dias=2,
-                     padrao="integra_*/*.pdf"),
+                # O E4/E5 trazem o PDF de volta pela porta (`binario_onde.da_nuvem`) quando chegar a vez. Manifesto,
+                # HTML e estado vivo ficam (`padrao`). Era um PDF por vez: MEDIDO no ciclo das 20h45 — 902 arquivos em
+                # 3h16 (13 s cada, por sftp), 41.594 na fila = 150 h, e nada era apagado antes do fim. Agora cada
+                # processo parado há 2 dias entra em pacotes de até 300 MB e o disco cai a cada 5 GB enviados.
+                Raiz(HOME / "JFN-worker" / "data" / "sei_cache", "sei_pdf", idade_dias=2, subpastas="integra_*",
+                     padrao="*.pdf", lote_mb=300, parcial=True),
             ],
+            liberar_a_cada_gb=5,
             caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache", ".cache/jfn-frio"],
             limpar_navegadores=True, tmp_globs=["/tmp/pytest-of-*"],
         ),
@@ -275,6 +280,7 @@ class Ciclo:
     liberado_bytes: int = 0
     regenerado_bytes: int = 0
     nuvens_antes: dict = field(default_factory=dict)
+    n_liberados: int = 0                              # quantos de `enviados` o `liberar` já tratou (marcos)
 
     def falhar(self, msg: str) -> None:
         self.falhas.append(msg)
@@ -301,6 +307,7 @@ def prevoo(c: Ciclo) -> None:
         for d in vaga:
             if not c.rc.acessivel(A.DESTINOS[d]):
                 c.acoes.append(f"pré-voo {d}: inacessível ou recusado")
+                c.rc.desistidos.add(d)                # vaga com alternativas: o envio vai direto ao próximo da lista
                 continue
             uteis.append(d)
         if not uteis:
@@ -308,9 +315,12 @@ def prevoo(c: Ciclo) -> None:
     c.nuvens_antes = A.estado_nuvens(c.rc)
     for d, e in c.nuvens_antes.items():
         c.acoes.append(f"pré-voo {d}: usado {e['usado_gb']} GB · alvo {e['alvo_gb']} GB · hoje {e['hoje']}")
+    # 12/12/2026: com < 5 GB livres o ciclo ABORTAVA aqui («só 0,1 GB livres para empacotar», 5 ciclos seguidos com
+    # o disco da VM-2 a 99%) — quem libera o disco se recusava a rodar justamente com o disco cheio. O que não cabe
+    # empacotar é recusado pacote a pacote no `coletar`; arquivo solto e cache regenerável saem sem espaço nenhum.
     livre = shutil.disk_usage(A._tmp_base()).free / 1e9
     if livre < 5:
-        c.falhar(f"só {livre:.1f} GB livres para empacotar")
+        c.acoes.append(f"pré-voo: só {livre:.1f} GB livres para empacotar — pacote que não couber fica para depois")
 
 
 def recuperacao(c: Ciclo) -> None:
@@ -352,7 +362,7 @@ def coletar(c: Ciclo) -> None:
         else:
             for sub in sorted(p for p in raiz.caminho.glob(raiz.subpastas) if p.is_dir() and not p.is_symlink()):
                 try:
-                    grupos.append((sub, [f for f in sub.rglob("*") if f.is_file() or f.is_symlink()]))
+                    grupos.append((sub, [f for f in sub.rglob(raiz.padrao) if f.is_file() or f.is_symlink()]))
                 except OSError as exc:      # 2/12: ENOMEM do /mnt/c (9p) numa pasta matava o ciclo inteiro
                     k = f"pasta ilegível agora ({exc.__class__.__name__} {exc.errno})"
                     c.recusados[k] = c.recusados.get(k, 0) + 1
@@ -364,10 +374,15 @@ def coletar(c: Ciclo) -> None:
             for f in arquivos:
                 rel = str(f.relative_to(raiz.caminho))
                 m = pode_sair(f, raiz.idade_dias, fila, rel)
+                if m and raiz.parcial:      # pasta viva: o PDF novo ou aberto fica, os parados saem
+                    c.recusados[m] = c.recusados.get(m, 0) + 1
+                    continue
                 if m:
                     motivo_grupo = m
                     break
                 bons.append(f)
+            if not bons:
+                continue
             if motivo_grupo:        # pasta é unidade: um arquivo preso segura a pasta inteira neste ciclo
                 c.recusados[motivo_grupo] = c.recusados.get(motivo_grupo, 0) + 1
                 continue
@@ -377,7 +392,7 @@ def coletar(c: Ciclo) -> None:
                 c.recusados["já na nuvem (só backup)"] = c.recusados.get("já na nuvem (só backup)", 0) + 1
                 continue
             tam = sum(f.stat().st_size for f in bons)
-            if raiz.modo != "arquivos" and tam > shutil.disk_usage(A._tmp_base()).free - 5e9:
+            if raiz.modo != "arquivos" and tam > shutil.disk_usage(A._tmp_base()).free - 1e9:
                 c.recusados["maior que o espaço para empacotar"] = c.recusados.get("maior que o espaço para empacotar", 0) + 1
                 continue
             if total + tam > teto or narq + len(bons) > c.perfil.teto_arquivos:
@@ -395,12 +410,13 @@ def _agrupar(c: Ciclo, raiz: Raiz, i0: int) -> None:
     o custo do Drive é por objeto). O pacote tem a raiz como base: cada membro guarda o caminho original no índice."""
     itens, lote, tam_lote = c.candidatos[i0:], [], 0
     del c.candidatos[i0:]
+    cabe = max(1e6, min(raiz.lote_mb * 1e6, shutil.disk_usage(A._tmp_base()).free - 1e9))   # disco apertado: lote menor
 
     def fechar():
         if lote:
             c.candidatos.append((raiz, raiz.caminho, lote[:], tam_lote, A.assinatura_de(lote, raiz.caminho)))
     for _, _, bons, tam, _ in itens:
-        if lote and tam_lote + tam > raiz.lote_mb * 1e6:
+        if lote and tam_lote + tam > cabe:
             fechar()
             lote.clear()
             tam_lote = 0
@@ -412,6 +428,7 @@ def _agrupar(c: Ciclo, raiz: Raiz, i0: int) -> None:
 def enviar(c: Ciclo) -> None:
     tmp = Path(A._tmp_base()) / c.id
     t0 = time.time()
+    pendente = 0
     for raiz, alvo, arquivos, tam, ass in c.candidatos:
         if c.falhas:
             return                              # primeira falha encerra o envio; nada será apagado
@@ -440,15 +457,32 @@ def enviar(c: Ciclo) -> None:
             else:
                 c.enviados.append((u, raiz))
                 c.acoes.append(f"guardado {u.chave} ({tam / 1e6:.1f} MB, {len(arquivos)} arq.) → {sorted(res)}")
+                pendente += tam
         except (OSError, A.ErroArmazenamento) as e:
             c.falhar(f"erro ao enviar {alvo}: {e}")
         finally:
             if raiz.modo != "arquivos":
                 shutil.rmtree(tmp, ignore_errors=True)
+        if c.perfil.liberar_a_cada_gb and pendente >= c.perfil.liberar_a_cada_gb * 1e9 and not c.falhas:
+            pendente = 0
+            marco(c)
+
+
+def marco(c: Ciclo) -> None:
+    """Libera o que já subiu e foi conferido, sem esperar o fim do envio: o índice vai a 2 provedores ANTES de apagar,
+    como no fim do ciclo. Ciclo que cai depois não perde o que já liberou."""
+    exp = A.exportar_indice(c.con, c.rc)
+    if not A.indice_exportado(exp):
+        c.falhar(f"índice não exportado antes de liberar: {exp}")
+        return
+    renovar_abertos()
+    liberar(c)
+    c.acoes.append(f"marco: {c.liberado_bytes / 1e9:.1f} GB liberados até aqui · disco {disco_pct(c.perfil.disco_alvo):.0f}%")
 
 
 def liberar(c: Ciclo) -> None:
-    for u, raiz in c.enviados:
+    pendentes, c.n_liberados = c.enviados[c.n_liberados:], len(c.enviados)
+    for u, raiz in pendentes:
         if raiz.so_backup:
             continue
         if not A.liberado_para_apagar(c.con, u.chave, c.id):
