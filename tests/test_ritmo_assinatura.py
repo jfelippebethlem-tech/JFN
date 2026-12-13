@@ -231,3 +231,20 @@ def test_freio_pausado_pelo_dono_so_ate_a_hora_e_no_maximo_6h(monkeypatch):
     monkeypatch.setattr(interruptores, "ler", lambda chave, no, **k: (None, "padrão do código"))
     assert R.freio_pausado(agora) is None
     assert interruptores.normalizar("freio_pausado_ate", "2026-12-11T23:30") == "2026-12-11T23:30"
+
+
+def test_liberacao_acima_da_faixa_passa_dela_ate_o_prazo(monkeypatch):
+    """13/12/2026, dono: «soltar até 25%» com a faixa em 10. Sem a marca a liberação não passa da faixa (4/12); com
+    `acima_da_faixa` teto e linha vão ao número dela até `ate`, sem faixa de economia antes; vencida, volta a regra."""
+    monkeypatch.setattr(R, "liberacao_local", lambda: None)
+    monkeypatch.setattr(R, "teto_dono_local", lambda: None)
+    agora = VOLTA - 86400 * 6.0
+    m = {"medido_ts": agora, "semana_pct": 19.0, "semana_volta": R._iso(VOLTA), "teto_dono": {"teto_pct": 10}}
+    assert R.classificar(m, agora)["nivel"] == "contido"
+    sem_marca = {"teto_pct": 25, "ate": R._iso(VOLTA)}
+    assert R.classificar(dict(m, liberacao=sem_marca), agora)["nivel"] == "contido"
+    lib = dict(sem_marca, acima_da_faixa=True)
+    assert R.classificar(dict(m, liberacao=lib), agora)["nivel"] == "normal"
+    assert R.classificar(dict(m, semana_pct=25.0, liberacao=lib), agora)["nivel"] == "contido"
+    vencida = dict(lib, ate=R._iso(agora - 60))
+    assert R.classificar(dict(m, liberacao=vencida), agora)["nivel"] == "contido"

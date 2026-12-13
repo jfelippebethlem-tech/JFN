@@ -237,7 +237,8 @@ def classificar(m: dict | None, agora: float | None = None) -> dict:
     teto = (TETO_FIM if volta - agora <= FIM_S else TETO_FINAL) if final else TETO_DURO
     vespera = not final and 0 <= volta - agora <= 2 * 86400   # sexta (véspera): motor até o teto (dono 20/11)
     ln = 100.0 if final else (TETO_DURO if vespera else round(linha(volta, agora), 1))
-    lib = _liberacao_valida(m.get("liberacao") or liberacao_local(), agora)
+    lib_bruta = m.get("liberacao") or liberacao_local()
+    lib = _liberacao_valida(lib_bruta, agora)
     if lib is not None:                                   # dono liberou a semana até `lib` %: teto e linha sobem
         teto, ln = max(teto, lib), max(ln, lib)
     dono = _teto_dono_valido(faixa_do_interruptor() or m.get("teto_dono") or teto_dono_local())
@@ -248,6 +249,11 @@ def classificar(m: dict | None, agora: float | None = None) -> dict:
         # faixa na virada; véspera e dia da virada (pesado no sábado, 20/11) vão à faixa; nunca acima dela.
         teto = min(dono, 100.0)
         ln = teto if (final or vespera) else min(teto, round(PISO + (teto - PISO) * (1 - (volta - agora) / SEMANA_S), 1))
+    # Liberação com `acima_da_faixa` (dono 13/12/2026, «teste com as pericias rodando» → «soltar até 25%»): só ela passa
+    # da faixa, até `ate`; sem a marca a liberação segue sem passar da faixa (4/12). A velocidade continua segurando.
+    acima = lib is not None and bool(lib_bruta.get("acima_da_faixa"))
+    if acima:
+        teto, ln = max(teto, lib), max(ln, lib)
     out = dict(base, medido=True, semana_pct=pct, linha_pct=ln, semana_volta=m.get("semana_volta"),
                janela_final=final)
     if pct >= teto:
@@ -262,7 +268,7 @@ def classificar(m: dict | None, agora: float | None = None) -> dict:
     vel = None if freio_pausado(agora) else _velocidade_excessiva(m.get("ritmo_h"), pct, teto, volta, agora)
     if vel:
         return dict(out, nivel="economia", motivo=vel)
-    if pct >= ln - min(FOLGA, ln * FOLGA_REL):
+    if not acima and pct >= ln - min(FOLGA, ln * FOLGA_REL):
         return dict(out, nivel="economia", motivo=f"assinatura em {pct:.0f}% da semana, perto do ritmo ({ln:.0f}%) — "
                                                   f"só o Opus que confere")
     return dict(out, motivo=f"assinatura em {pct:.0f}% da semana, abaixo do ritmo ({ln:.0f}%)")
