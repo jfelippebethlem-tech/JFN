@@ -27,14 +27,23 @@ _estado: dict = {"url": None, "falhou": None, "pedidos": 0, "tirados": 0, "pid":
 
 def tirar_cache_da_ultima(corpo: dict) -> int:
     """Remove `cache_control` dos blocos da última mensagem; devolve quantos tirou. System e mensagens anteriores ficam."""
-    msgs = corpo.get("messages") or []
-    cont = msgs[-1].get("content") if msgs and isinstance(msgs[-1], dict) else None
     n = 0
-    if isinstance(cont, list):
-        for b in cont:
+    for m in _do_pedido(corpo):
+        cont = m.get("content")
+        for b in cont if isinstance(cont, list) else []:
             if isinstance(b, dict) and b.pop("cache_control", None) is not None:
                 n += 1
     return n
+
+
+def _do_pedido(corpo: dict) -> list:
+    """A última mensagem do usuário e o que vem depois dela. 13/12/2026 MEDIDO: o CLI 2.1.346 manda o prompt na
+    PENÚLTIMA mensagem e fecha com uma de papel `system` — olhando só `messages[-1]` o prefixo nunca era marcado."""
+    msgs = [m for m in corpo.get("messages") or [] if isinstance(m, dict)]
+    for i in range(len(msgs) - 1, -1, -1):
+        if msgs[i].get("role") == "user":
+            return msgs[i:]
+    return msgs[-1:]
 
 
 # 12/12/2026 MEDIDO (310 fatias de 5 processos): 20,8% da mensagem de cada fatia são as instruções DO PROCESSO (ficha,
@@ -49,10 +58,10 @@ MIN_PREFIXO = 2_000         # caracteres; prefixo menor não paga a gravação
 
 def marcar_prefixo_do_processo(corpo: dict) -> int:
     """Parte o bloco de texto da última mensagem em [prefixo do processo + cache_control][resto]. Devolve 1 se partiu."""
-    msgs = corpo.get("messages") or []
-    cont = msgs[-1].get("content") if msgs and isinstance(msgs[-1], dict) else None
+    msgs = _do_pedido(corpo)
+    cont = msgs[0].get("content") if msgs else None
     if isinstance(cont, str):
-        cont = msgs[-1]["content"] = [{"type": "text", "text": cont}]
+        cont = msgs[0]["content"] = [{"type": "text", "text": cont}]
     if not isinstance(cont, list):
         return 0
     for i, b in enumerate(cont):

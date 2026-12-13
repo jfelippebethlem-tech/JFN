@@ -134,3 +134,17 @@ def test_prefixo_do_processo_e_marcado_para_cache_e_documento_nao_move_o_corte()
     assert PC.marcar_prefixo_do_processo(sem) == 0                                             # sem o corte: intacto
     curto = {"messages": [{"role": "user", "content": "curto" + resto}]}
     assert PC.marcar_prefixo_do_processo(curto) == 0                                           # prefixo que não paga
+
+
+def test_prompt_na_penultima_mensagem_e_marcado_e_perde_o_cache():
+    """13/12/2026: o CLI 2.1.346 fecha o pedido com uma mensagem de papel `system`; o prompt fica na anterior."""
+    from compliance_agent.llm import proxy_cache as P
+    texto = "PROCESSO X — 3 fatias\n" + "premissa\n" * 400 + f"{P.CORTE}fatia 1 de 3\n\n{P._ABRE_DADOS}ab>>>\nab|doc"
+    corpo = {"messages": [{"role": "user", "content": [{"type": "text", "text": "contexto"},
+                                                        {"type": "text", "text": texto,
+                                                         "cache_control": {"type": "ephemeral"}}]},
+                          {"role": "system", "content": [{"type": "text", "text": "aviso"}]}]}
+    assert P.tirar_cache_da_ultima(corpo) == 1 and P.marcar_prefixo_do_processo(corpo) == 1
+    blocos = corpo["messages"][0]["content"]
+    assert [("cache_control" in b) for b in blocos] == [False, True, False]
+    assert blocos[1]["text"] + blocos[2]["text"] == texto and blocos[2]["text"].startswith(P.CORTE)
