@@ -592,6 +592,37 @@ LACUNAS_ENXUTAS = ("LACUNAS E DILIGÊNCIAS: o laudo do processo guarda no máxim
                    "somadas TODAS as fatias. Nesta fatia liste só as que nascem do que ESTA fatia mostra, no máximo 2 "
                    "lacunas e 1 diligência por eixo, as que mais pesam na conclusão. Lista vazia é a resposta certa "
                    "quando a fatia nada acrescenta. Isto NÃO limita achados nem pontos: esses seguem completos")
+# 14/12/2026 MEDIDO (120 laudos, 4.259 fatias, 4 dias): mesmo com as lacunas enxutas, o laudo aproveita só 28% das
+# lacunas e 23% das diligências pagas — o `agregar` guarda as 20+10 PRIMEIRAS por eixo, na ordem das fatias, e as
+# fatias seguem escrevendo depois do teto (≈35% da saída da perícia paga e descartada). As fatias de um processo
+# rodam em sequência: com o interruptor `pericia_lacunas_esgotadas` cada fatia sabe quais eixos já encheram e devolve
+# a lista vazia neles. O laudo sai com as MESMAS lacunas/diligências (as que vinham depois do teto já caíam).
+# O aviso vai na 1ª linha (a única fora do prefixo cacheado — `prefixo_do_processo`).
+ENV_LACUNAS_ESGOTADAS = "JFN_PERICIA_LACUNAS_ESGOTADAS"
+TETO_LAUDO = {"lacunas": 20, "diligencias": 10}           # = os cortes do `agregar`
+
+
+def esgotados(contribs: list[dict]) -> dict[str, list[str]]:
+    """{eixo: ['lacunas', 'diligencias']} que já chegaram ao teto do laudo — a MESMA conta do `agregar` (fatia
+    válida, eixo não rejeitado, itens distintos)."""
+    out: dict[str, list[str]] = {}
+    for n in dict.fromkeys(n for c in contribs for n, e in c.items() if isinstance(e, dict)):
+        cs = [c[n] for c in contribs if isinstance(c.get(n), dict) and not c[n].get("rejeitado")]
+        ks = [k for k, teto in TETO_LAUDO.items() if len(dict.fromkeys(x for c in cs for x in c.get(k) or [])) >= teto]
+        if ks:
+            out[n] = ks
+    return out
+
+
+def aviso_esgotados(esg: dict[str, list[str]] | None) -> str:
+    if not esg or os.environ.get(ENV_LACUNAS_ESGOTADAS, "0").strip() != "1":
+        return ""
+    nomes = {"lacunas": "lacunas", "diligencias": "diligências"}
+    partes = "; ".join(f"{n}: {' e '.join(nomes[k] for k in ks)}" for n, ks in esg.items())
+    return (f" — JÁ COMPLETAS NO LAUDO pelas fatias anteriores (devolva a lista VAZIA nelas; achados e pontos seguem "
+            f"completos): {partes}")
+
+
 ENV_INDICE = "JFN_PERICIA_INDICE"
 TETO_INDICE = 12_000
 _RX_TITULO = re.compile(r"[^\w \-/().,ºª°]+")
@@ -615,7 +646,7 @@ def indice_do_processo(p: Preparo) -> list[str]:
 
 def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: dict,
                   sinais: list[dict] | None = None, ficha: dict | None = None,
-                  regras: list | None = None) -> tuple[str, str]:
+                  regras: list | None = None, esgotados: dict[str, list[str]] | None = None) -> tuple[str, str]:
     """(sistema, instruções) da fatia. O CÉREBRO entra AQUI — nas instruções, fora do bloco de dados; os documentos
     vão à parte (`fatia.documentos`) e só o `prompt_seguro.montar` (do gateway) os põe entre os marcadores."""
     from compliance_agent.reporting.intel_base import moeda
@@ -623,7 +654,7 @@ def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: d
             f"R$ {moeda(ob_paga)} de OB PAGA no SIAFE (fonte oficial; não negue o pagamento — R7)" if ob_paga > 0 else
             "nenhuma OB paga localizada pelo nº do processo — INDISPONÍVEL, não prova de ausência")
     nao_lidas = ", ".join(f"{x['doc_id']} ({x['motivo']})" for x in p.pecas_nao_lidas[:20]) or "nenhuma"
-    linhas = [f"PROCESSO {p.processo} — fatia {fatia.idx + 1} de {len(p.fatias)}",
+    linhas = [f"PROCESSO {p.processo} — fatia {fatia.idx + 1} de {len(p.fatias)}{aviso_esgotados(esgotados)}",
               f"PAGAMENTO: {pago}",
               f"COBERTURA DO PROCESSO: {p.cobertura.get('fracao')} do texto em {len(p.fatias)} fatia(s); peças não lidas: "
               f"{nao_lidas}",
@@ -1168,7 +1199,8 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
         if salvo is not None:
             contribs.append(salvo)
             continue
-        sis, instr = montar_prompt(p, f, ob_paga=ob_paga, cerebro=cerebro, sinais=sinais, ficha=ficha, regras=regras)
+        sis, instr = montar_prompt(p, f, ob_paga=ob_paga, cerebro=cerebro, sinais=sinais, ficha=ficha, regras=regras,
+                                   esgotados=esgotados(contribs))
         r = juiz(sis, instr, f.documentos)
         if r is None:
             raise SemCota(f"{processo}: juiz sem cota na fatia {f.idx} de {len(p.fatias)} ({len(p.originais)} peça(s) "

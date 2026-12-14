@@ -37,6 +37,8 @@ BRACOS = {
     "esforco_low": {"env": {"JFN_CLAUDE_ESFORCO": "pericia_integral=low"}},
     "indice": {"env": {"JFN_PERICIA_INDICE": "1"}},
     "marca_curta": {"env": {"JFN_PROMPT_MARCA_CURTA": "pericia_integral"}},
+    # 14/12: o estado «eixo já cheio» vem das fatias ANTERIORES gravadas do mesmo processo (o que a produção veria)
+    "lacunas_esgotadas": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1"}, "esgotados": True},
 }
 
 
@@ -172,7 +174,15 @@ def rodar(braco: str, lote: int) -> int:
                 it["bracos"][braco] = {"erro": "fatia mudou desde a seleção (entrada diferente)"}
                 continue
             modelo = cfg.get("modelo") or it["motor_ref"].split("@")[0]
-            sis, instr = P.montar_prompt(p, f, **extra)
+            esg = None
+            if cfg.get("esgotados"):
+                pg = P.conectar(None, None)
+                try:
+                    esg = P.esgotados([c for x in p.fatias if x.idx < f.idx
+                                       if (c := P.fatia_salva(pg, x.chave)) is not None])
+                finally:
+                    pg.close()
+            sis, instr = P.montar_prompt(p, f, **extra, esgotados=esg)
             pos = M._log_arq().stat().st_size if M._log_arq().exists() else 0
             ini = time.monotonic()
             r = P.juiz_assinatura(None, modelo)(sis, instr, f.documentos)

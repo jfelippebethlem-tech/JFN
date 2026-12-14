@@ -24,7 +24,7 @@ def test_chaves_cobrem_os_setups_do_dono_e_cada_uma_tem_a_sua_variavel():
         "pericia_indice_processo": "JFN_PERICIA_INDICE",
         "pericia_marca_curta": "JFN_PERICIA_MARCA_CURTA",
         "pericia_sem_letra_espacada": "JFN_PERICIA_SEM_LETRA_ESPACADA",
-        "pericia_lacunas_enxutas": "JFN_PERICIA_LACUNAS_ENXUTAS",
+        "pericia_lacunas_enxutas": "JFN_PERICIA_LACUNAS_ENXUTAS", "pericia_lacunas_esgotadas": "JFN_PERICIA_LACUNAS_ESGOTADAS",
         "e8_formato_compacto": "JFN_E8_FORMATO_COMPACTO",
         "sei_navegador_fixo": "JFN_SEI_NAVEGADOR_FIXO"}
 
@@ -138,6 +138,7 @@ def test_faixa_do_interruptor_vence_a_faixa_da_medicao(monkeypatch):
     m = {"medido_ts": agora, "semana_pct": 80.0, "teto_dono": {"teto_pct": 85, "por": "arquivo"},
          "semana_volta": datetime.fromtimestamp(agora + 5 * 86400).strftime("%Y-%m-%dT%H:%M:%S")}
     monkeypatch.delenv("JFN_ASSINATURA_FAIXA_PCT", raising=False)
+    monkeypatch.setattr(RA, "liberacao_local", lambda: None)   # a liberação real da semana (data/) não entra no teste
     # 11/12/2026: a faixa é o ALVO da linha semanal (sobe em reta até ela na virada), não teto plano
     def linha(alvo):
         return round(RA.PISO + (alvo - RA.PISO) * 2 / 7, 1)

@@ -30,3 +30,30 @@ def test_juiz_manda_o_contexto_no_sistema(monkeypatch):
     P.juiz_assinatura()("SIS", _instr(1), [])
     assert vistos[0][0]["content"].startswith("SIS\n\n=== CONTEXTO DO PROCESSO 080002/1/2026")
     assert vistos[0][1]["content"] == "PROCESSO 080002/1/2026 — fatia 1 de 3"
+
+
+# ── 14/12/2026: eixo cujas lacunas/diligências já encheram o laudo ────────────────────────────────────────
+def _c(lac: int, dil: int, rejeitado=None) -> dict:
+    return {"execucao": {"lacunas": [f"L{i}" for i in range(lac)], "diligencias": [f"D{i}" for i in range(dil)],
+                         "rejeitado": rejeitado}}
+
+
+def test_esgotados_faz_a_mesma_conta_do_agregar():
+    assert P.esgotados([]) == {}
+    assert P.esgotados([_c(19, 9)]) == {}
+    assert P.esgotados([_c(20, 3)]) == {"execucao": ["lacunas"]}
+    assert P.esgotados([_c(10, 5), _c(10, 5)]) == {}                          # repetidos não contam: 10 + 5 distintos
+    assert P.esgotados([_c(25, 10, rejeitado="x")]) == {}                     # eixo rejeitado não entra no laudo
+    assert P.esgotados([_c(20, 10)]) == {"execucao": ["lacunas", "diligencias"]}
+
+
+def test_aviso_so_com_o_interruptor_e_fica_fora_do_prefixo(monkeypatch):
+    esg = {"execucao": ["lacunas"]}
+    monkeypatch.delenv(P.ENV_LACUNAS_ESGOTADAS, raising=False)
+    assert P.aviso_esgotados(esg) == ""
+    monkeypatch.setenv(P.ENV_LACUNAS_ESGOTADAS, "1")
+    assert P.aviso_esgotados(None) == "" and "execucao: lacunas" in P.aviso_esgotados(esg)
+    cab = "PROCESSO 080002/1/2026 — fatia 3 de 9" + P.aviso_esgotados(esg)
+    s1, u1 = P.prefixo_do_processo("SIS", cab + "\nPAGAMENTO: R$ 1,00")
+    s2, _ = P.prefixo_do_processo("SIS", "PROCESSO 080002/1/2026 — fatia 2 de 9\nPAGAMENTO: R$ 1,00")
+    assert u1 == cab and s1 == s2                                              # o prefixo cacheado não muda

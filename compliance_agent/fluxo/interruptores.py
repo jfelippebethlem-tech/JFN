@@ -88,6 +88,10 @@ CHAVES: dict[str, Chave] = {
                                      "1 = a fatia é avisada do teto real de lacunas/diligências do laudo (73% das "
                                      "geradas eram descartadas na consolidação; 41–46% do texto da resposta) — "
                                      "estagios/periciar.LACUNAS_ENXUTAS (A/B 13/12: peso −8,3%, achados iguais)"),
+    "pericia_lacunas_esgotadas": Chave("JFN_PERICIA_LACUNAS_ESGOTADAS", "bool", "0",
+                                       "1 = a fatia é avisada dos eixos cujas lacunas/diligências JÁ encheram o laudo "
+                                       "(as que vinham depois do teto eram descartadas: 72–77% do pago, ~35% da saída "
+                                       "da perícia em 14/12) — estagios/periciar.esgotados"),
     "pericia_marca_curta": Chave("JFN_PERICIA_MARCA_CURTA", "bool", "0",
                                  "1 = na perícia o marcador de dados por linha tem 2 letras em vez de 10 (abertura e "
                                  "fecho do bloco seguem inteiros). A/B 12/12, 29 fatias × 2 tiragens: entrada −32%, "
