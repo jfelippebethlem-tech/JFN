@@ -126,6 +126,22 @@ def test_evento_vira_job_do_dependente_e_reabre_depois_do_feito(con):
 
 
 @precisa_pg
+def test_agrupado_em_quarentena_reabre_so_se_a_rotina_ja_voltou_a_funcionar(con):
+    """14/12/2026: legado:deploy_vm2 agrupado em quarentena desde 9/12 descartava todo codigo_commit."""
+    grafo = {"codigo_commit": [{"tipo": "dep", "debounce_s": 0, "agrupar": True}]}
+    con.execute("INSERT INTO jobs(tipo, chave, estado, concluido_em) VALUES ('dep', 'dep', 'quarentena', "
+                "now() - interval '1 day')")
+    fila.emitir(con, "codigo_commit", "mudou", None)
+    assert P.propagar_eventos(con, grafo) == 1
+    assert fila.estado_de(con, "dep") == "quarentena"                    # sem prova de cura: segue com gente
+    con.execute("INSERT INTO jobs(tipo, chave, estado, concluido_em) VALUES ('dep', 'dep:agenda:x', 'feito', now())")
+    fila.emitir(con, "codigo_commit", "mudou", None)
+    assert P.propagar_eventos(con, grafo) == 1
+    assert fila.estado_de(con, "dep") == "fila"
+    assert con.execute("SELECT tentativas, erro_resumo FROM jobs WHERE chave = 'dep'").fetchone() == (0, None)
+
+
+@precisa_pg
 def test_evento_sem_dependente_fica_pendente_e_a_saude_diz_bloqueado(con):
     """1.1 (revisão 25/11): evento que ninguém consome NÃO é marcado processado — some calado era o defeito."""
     _no(con, "vm2", None)

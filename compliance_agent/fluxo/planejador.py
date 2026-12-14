@@ -344,6 +344,15 @@ def propagar_eventos(con, grafo: Mapping[str, list], contrato: Mapping[str, Mapp
                         est = fila.estado_de(con, chave_dep)
                         if est == "reservado":
                             adiar = True
+                        elif est == "quarentena" and agrupar and _rotina_curou(con, tipo_job, chave_dep):
+                            # 14/12/2026: o job AGRUPADO de deploy (legado:deploy_vm2/itcampo) ficou em quarentena
+                            # desde 9/12 por falha transitória e todo codigo_commit foi descartado 5 dias — só a agenda
+                            # de 6 h fazia o deploy. Se a MESMA rotina já terminou `feito` depois da quarentena, a
+                            # causa passou: o evento reabre o agrupado (a quarentena do job avulso segue só por gente)
+                            con.execute("UPDATE jobs SET estado = 'fila', tentativas = 0, erro_tipo = NULL, "
+                                        "erro_resumo = NULL, efeito = NULL, dono = NULL, prazo = NULL, "
+                                        "concluido_em = NULL, disponivel_em = now() + make_interval(secs => %s) "
+                                        "WHERE chave = %s AND estado = 'quarentena'", (atraso, chave_dep))
                         elif est in ("quarentena", "cancelado"):
                             descartes.append(f"{chave_dep} em {est} (não reabre: só por gente)")
             if not adiar:
@@ -353,6 +362,14 @@ def propagar_eventos(con, grafo: Mapping[str, list], contrato: Mapping[str, Mapp
                             "%s::jsonb WHERE id = %s", (json.dumps(marca), ev_id))
                 feitos += 1
     return feitos
+
+
+def _rotina_curou(con, tipo: str, chave: str) -> bool:
+    """Um job do MESMO tipo terminou `feito` depois que `chave` foi à quarentena (a rotina voltou a funcionar)."""
+    return bool(con.execute(
+        "SELECT EXISTS (SELECT 1 FROM jobs f, jobs q WHERE q.chave = %s AND q.estado = 'quarentena' "
+        "AND f.tipo = %s AND f.estado = 'feito' AND f.concluido_em > coalesce(q.concluido_em, q.criado_em))",
+        (chave, tipo)).fetchone()[0])
 
 
 # ── (e) saúde honesta ─────────────────────────────────────────────────────────────────────────────────
