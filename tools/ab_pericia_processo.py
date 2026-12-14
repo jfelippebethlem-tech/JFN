@@ -29,7 +29,9 @@ RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ))
 ESTADO = Path(os.environ.get("JFN_AB_ESTADO") or RAIZ / "data" / "ab_pericia_processo.json")
 CORTE_CONFIG = "2026-12-12 23:00+00"          # interruptores da perícia vigentes ligados até 12/12 22:50 UTC
-BRACOS = {"maior": {"JFN_PERICIA_FATIA_MAIOR": "1"}, "ruido": {"JFN_PERICIA_FATIA_MAIOR": "0"}}
+# `maior2` = fatia de 60k com o teto de fatos proporcional (13/12: `maior` perdeu 29% dos achados com 6k de fatos)
+BRACOS = {"maior": {"JFN_PERICIA_FATIA_MAIOR": "1"}, "maior2": {"JFN_PERICIA_FATIA_MAIOR": "1"},
+          "ruido": {"JFN_PERICIA_FATIA_MAIOR": "0"}}
 DECIDIDOS = ("conforme", "desconforme", "nao_se_aplica")
 
 
@@ -182,7 +184,8 @@ def relatorio() -> int:
         b = i["bracos"]
         print(f"  {i['processo']}: fatias 22k {i['fatias_ref']} · " + " · ".join(
             f"{k} {v.get('fatias')} fat./{v.get('achados')} ach./peso {v.get('peso')}" for k, v in b.items()))
-    for nome, base, braco in (("maior × ruido", "ruido", "maior"), ("ruido × ref gravada (régua)", "ref", "ruido")):
+    for nome, base, braco in (("maior × ruido", "ruido", "maior"), ("maior2 × ruido", "ruido", "maior2"),
+                              ("ruido × ref gravada (régua)", "ref", "ruido")):
         pares = [((i["ref"] if base == "ref" else i["bracos"][base]), i["bracos"][braco]) for i in its
                  if braco in i["bracos"] and (i["ref"] if base == "ref" else i["bracos"].get(base))]
         if not pares:
@@ -192,11 +195,13 @@ def relatorio() -> int:
         print(f"   graus iguais {t['iguais']}/{t['pares']} · graves perdidos {t['perdidos']} · ganhos {t['ganhos']}")
         print(f"   achados {t['achados']} × {t['b_achados']} · grau≥2 {t['achados_g2']} × {t['b_achados_g2']} · "
               f"pontos decididos {t['pontos']} × {t['b_pontos']} · lacunas+diligências {t['lacunas']} × {t['b_lacunas']}")
-    xs = [i for i in its if "maior" in i["bracos"] and "ruido" in i["bracos"]]
-    if xs:
-        pm, pr = (sum(i["bracos"][k]["peso"] for i in xs) for k in ("maior", "ruido"))
-        fm, fr = (sum(i["bracos"][k]["fatias"] for i in xs) for k in ("maior", "ruido"))
-        print(f"== custo: fatias {fm} × {fr} · peso {pm:.3f} × {pr:.3f} ({100 * (pm / pr - 1) if pr else 0:+.1f}%)")
+    for braco in ("maior", "maior2"):
+        xs = [i for i in its if braco in i["bracos"] and "ruido" in i["bracos"]]
+        if xs:
+            pm, pr = (sum(i["bracos"][k]["peso"] for i in xs) for k in (braco, "ruido"))
+            fm, fr = (sum(i["bracos"][k]["fatias"] for i in xs) for k in (braco, "ruido"))
+            print(f"== custo {braco}: fatias {fm} × {fr} · peso {pm:.3f} × {pr:.3f} "
+                  f"({100 * (pm / pr - 1) if pr else 0:+.1f}%)")
     return 0
 
 

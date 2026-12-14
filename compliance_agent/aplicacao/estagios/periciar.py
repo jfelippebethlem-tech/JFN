@@ -568,7 +568,10 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
                                      metadados={"titulo": M.mascarar(d["titulo"], mapa, estrito=True)[0]}))
             ids.append(d["doc_id"])
         # os fatos do documento cujo texto já foi julgado (não reenviado) vão no bloco da 1ª fatia
-        ftxt, fora = bloco_fatos(fatos, set(ids) | (reusados if not p.fatias else set()))
+        # 13/12/2026 A/B da fatia maior: com o teto fixo de fatos, cada peça da fatia de 60k recebia 1/3 dos fatos
+        # (achados −29%). O teto acompanha a fatia quando ela é MAIOR que a padrão; igual ou menor, o de sempre.
+        ftxt, fora = bloco_fatos(fatos, set(ids) | (reusados if not p.fatias else set()),
+                                 teto=round(TETO_FATOS_FATIA * max(1.0, alvo / ALVO_CHARS)))
         ftxt, mapa = M.mascarar(ftxt, mapa, estrito=True)
         if M.cpfs_expostos(ftxt):
             raise ErroPermanente(f"{processo}: CPF com DV válido no bloco de fatos depois da máscara")
