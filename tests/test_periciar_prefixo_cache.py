@@ -57,3 +57,23 @@ def test_aviso_so_com_o_interruptor_e_fica_fora_do_prefixo(monkeypatch):
     s1, u1 = P.prefixo_do_processo("SIS", cab + "\nPAGAMENTO: R$ 1,00")
     s2, _ = P.prefixo_do_processo("SIS", "PROCESSO 080002/1/2026 — fatia 2 de 9\nPAGAMENTO: R$ 1,00")
     assert u1 == cab and s1 == s2                                              # o prefixo cacheado não muda
+
+
+# ── 14/12/2026: pontos curtos v2 (id + letra, depois dos achados) ─────────────────────────────────────────
+def test_ler_pontos_aceita_longo_e_curto_por_id():
+    ids = ("X1", "X2", "X3", "X4")
+    assert P.ler_pontos({"X1": "conforme", "X2": "Não se aplica", "X3": "lixo"}, ids) == {
+        "X1": "conforme", "X2": "nao_se_aplica", "X3": "indeterminado", "X4": "indeterminado"}
+    assert P.ler_pontos("X1c X3d X2x", ids) == {"X1": "conforme", "X2": "nao_se_aplica", "X3": "desconforme",
+                                                "X4": "indeterminado"}            # fora de ordem e faltando: ok
+    assert P.ler_pontos("X1: c  X2=i  X9d", ids)["X1"] == "conforme" and P.ler_pontos(None, ids)["X4"] == "indeterminado"
+
+
+def test_formato_longo_intacto_e_curto_poe_pontos_depois_dos_achados(monkeypatch):
+    monkeypatch.delenv(P.ENV_PONTOS_CURTOS, raising=False)
+    longo = P.sistema(("execucao",))
+    assert '"pontos": {"<id>": "conforme|desconforme|nao_se_aplica|indeterminado"}, "achados"' in longo
+    monkeypatch.setenv(P.ENV_PONTOS_CURTOS, "1")
+    curto = P.sistema(("execucao",))
+    assert curto.index('"achados"') < curto.index('"pontos"') and "id + letra" in curto
+    assert "NÃO reduz o julgamento" in curto

@@ -92,6 +92,11 @@ CHAVES: dict[str, Chave] = {
                                        "1 = a fatia é avisada dos eixos cujas lacunas/diligências JÁ encheram o laudo "
                                        "(as que vinham depois do teto eram descartadas: 72–77% do pago, ~35% da saída "
                                        "da perícia em 14/12) — estagios/periciar.esgotados"),
+    "pericia_pontos_curtos": Chave("JFN_PERICIA_PONTOS_CURTOS", "bool", "0",
+                                   "1 = o perito escreve cada ponto de controle como id + letra («X1c X2i»), DEPOIS dos "
+                                   "achados; o bloco de pontos era 27% da saída com 80% «indeterminado» por extenso "
+                                   "(14/12; 1ª versão, letras soltas antes dos achados, reprovada) — "
+                                   "estagios/periciar.ler_pontos"),
     "pericia_marca_curta": Chave("JFN_PERICIA_MARCA_CURTA", "bool", "0",
                                  "1 = na perícia o marcador de dados por linha tem 2 letras em vez de 10 (abertura e "
                                  "fecho do bloco seguem inteiros). A/B 12/12, 29 fatias × 2 tiragens: entrada −32%, "

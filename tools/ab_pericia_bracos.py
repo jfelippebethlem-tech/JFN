@@ -39,6 +39,11 @@ BRACOS = {
     "marca_curta": {"env": {"JFN_PROMPT_MARCA_CURTA": "pericia_integral"}},
     # 14/12: o estado «eixo já cheio» vem das fatias ANTERIORES gravadas do mesmo processo (o que a produção veria)
     "lacunas_esgotadas": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1"}, "esgotados": True},
+    "producao": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1"}, "esgotados": True},     # base = o que roda hoje
+    "producao2": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1"}, "esgotados": True},
+    "pontos_curtos": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1"}, "esgotados": True},
+    "pontos_curtos2": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1"},
+                       "esgotados": True},
 }
 
 
@@ -191,7 +196,8 @@ def rodar(braco: str, lote: int) -> int:
                 break
             novo = resumo(P.interpretar(r.texto, p, f, ob_paga=extra["ob_paga"]))
             tokens = _tokens_desde(pos)
-            it["bracos"][braco] = ({"erro": "resposta inválida", "tokens": tokens} if novo is None else
+            it["bracos"][braco] = ({"erro": "resposta inválida", "tokens": tokens, "bruto": (r.texto or "")[:6000]}
+                                   if novo is None else
                                    {**novo, "motor": r.motor, "segundos": round(time.monotonic() - ini, 1),
                                     "tokens": tokens, "peso": peso(tokens), **comparar(it["ref"], novo)})
             feitos += 1

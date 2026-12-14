@@ -107,6 +107,32 @@ ABSTEVE = EstadoSaida.ABSTEVE.value
 INDISPONIVEL = EstadoSaida.INDISPONIVEL.value
 FALHA_CITACAO = E8.FALHA_CITACAO
 VALORES_PONTO = ("desconforme", "conforme", "nao_se_aplica", "indeterminado")     # ordem = precedência na agregação
+# 14/12/2026 MEDIDO (4.259 fatias): o bloco `pontos` é 27% da saída e 80% dos pontos dizem «indeterminado» por extenso.
+# Com o interruptor `pericia_pontos_curtos` cada ponto vem como «<id><letra>» («X1c X2i X3d»). 1ª versão (letras soltas,
+# pontos antes dos achados) REPROVADA no A/B: o modelo decidiu menos pontos e encolheu a resposta inteira. Nesta: o id
+# acompanha cada letra (o modelo visita ponto a ponto) e os pontos vêm DEPOIS dos achados (o resumo não puxa o resto).
+# O leitor aceita os dois formatos; o laudo guardado é o mesmo.
+ENV_PONTOS_CURTOS = "JFN_PERICIA_PONTOS_CURTOS"
+LETRA_PONTO = {"c": "conforme", "d": "desconforme", "x": "nao_se_aplica", "i": "indeterminado"}
+_RX_PONTO_CURTO = re.compile(r"\b([A-Z]\d{1,2})\s*[:=]?\s*([cdxi])\b", re.I)
+
+
+def pontos_curtos() -> bool:
+    return os.environ.get(ENV_PONTOS_CURTOS, "0").strip() == "1"
+
+
+def ler_pontos(dado, ids: tuple[str, ...]) -> dict[str, str]:
+    """{id: estado}. `dado` = {"<id>": "estado"} (formato longo) ou "X1c X2i …" (formato curto, por id).
+    Ponto ausente, desconhecido ou ilegível = indeterminado (a mesma tolerância de sempre)."""
+    if isinstance(dado, str):
+        vistos = {m.group(1).upper(): LETRA_PONTO[m.group(2).lower()] for m in _RX_PONTO_CURTO.finditer(dado)}
+        return {i: vistos.get(i.upper(), "indeterminado") for i in ids}
+    dado = dado if isinstance(dado, dict) else {}
+    out = {}
+    for i in ids:
+        v = str(dado.get(i) or "").strip().lower().replace(" ", "_").replace("ã", "a")
+        out[i] = v if v in VALORES_PONTO else "indeterminado"
+    return out
 FORCAS_PROVA = ("direta", "indireta", "inferencia")                               # R10: grau 2 só com "direta"
 CONSEQUENCIAS = ("ressalva", "determinacao", "glosa", "debito", "multa", "representacao")   # M7: controle externo
 ESQUEMA_PADRAO = "sombra"
@@ -317,14 +343,22 @@ def sistema(eixos: tuple[str, ...]) -> str:
     blocos = "\n".join(
         f"{i + 1}. `{n}` — {_EIXO[n]['pergunta']} Base: {_EIXO[n]['base']}.\n"
         + "\n".join(f"   {p['id']}: {p['texto']}" for p in _EIXO[n]["pontos"]) for i, n in enumerate(eixos))
-    eixo_js = ('{"grau": 0|1|2|null, "incerto": false, "pontos": {"<id>": "conforme|desconforme|nao_se_aplica|'
-               'indeterminado"}, "achados": [{"doc_id": "documento_id EXATO do cabeçalho do documento", "citacao": '
+    longo = '"pontos": {"<id>": "conforme|desconforme|nao_se_aplica|indeterminado"}, '
+    curto = (', "pontos": "<TODOS os pontos do eixo, cada um como id + letra, separados por espaço, ex.: X1c X2i '
+             'X3d — c = conforme, d = desconforme, x = não se aplica, i = indeterminado>"')
+    resto = ('"achados": [{"doc_id": "documento_id EXATO do cabeçalho do documento", "citacao": '
                '"trecho LITERAL do documento, 25 a 300 caracteres", "descricao": "o que o trecho indica", "grau": 1|2, '
                '"fundamento": "dispositivo legal", "ponto": "<id>", "hipotese_inocente": "explicação regular considerada", '
                '"discriminante": "o que distingue a hipótese regular da irregular (M1)", "forca_prova": '
                '"direta|indireta|inferencia", "valor_em_risco": número em R$ ou null, "consequencia": '
                '"ressalva|determinacao|glosa|debito|multa|representacao"}], '
                '"lacunas": ["documento que faltou"], "diligencias": ["pedido concreto"]}')
+    if pontos_curtos():
+        eixo_js = ('{"grau": 0|1|2|null, "incerto": false, ' + resto[:-1] + curto + "}. A notação curta dos pontos "
+                   "NÃO reduz o julgamento: decida cada ponto como no formato longo, e achados, descrições, "
+                   "fundamentos e hipóteses inocentes seguem completos")
+    else:
+        eixo_js = '{"grau": 0|1|2|null, "incerto": false, ' + longo + resto
     return ("Você é perito de controle externo (TCE-RJ) e faz a PERÍCIA de um processo de contratação pública do Estado "
             "do RJ por eixos. Indício não é acusação; presunção de regularidade.\n\n"
             f"EIXOS:\n{blocos}\n\n{METODO}\n{REGRAS}\n{GRAU_TEXTO}\n\n"
@@ -797,11 +831,7 @@ def validar_eixo(nome: str, bruto, originais: dict, mapa: dict, *, ob_paga: floa
             nota, g = f"grau {g} declarado sem achado com citação conferida — INCERTO", None
         else:
             g = min(g, max(x["grau"] for x in validos))
-    pontos = {}
-    dado = bruto.get("pontos") if isinstance(bruto.get("pontos"), dict) else {}
-    for i in ids:
-        v = str(dado.get(i) or "").strip().lower().replace(" ", "_").replace("ã", "a")
-        pontos[i] = v if v in VALORES_PONTO else "indeterminado"
+    pontos = ler_pontos(bruto.get("pontos"), ids)
     out = {**vazio, "grau": g, "incerto": bruto.get("incerto") is True, "pontos": pontos, "achados": validos,
            "descartados": fora, "lacunas": lacunas,
            "diligencias": [str(x)[:300] for x in (bruto.get("diligencias") or []) if x][:5]}
