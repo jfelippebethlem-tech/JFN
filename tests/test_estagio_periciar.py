@@ -643,3 +643,13 @@ def test_lacunas_enxutas_so_ligado_e_igual_em_toda_fatia(tmp_path, monkeypatch):
     com = [P.montar_prompt(p, f, **kw)[1] for f in p.fatias[:2]]
     assert P.LACUNAS_ENXUTAS in com[0] and "NÃO limita achados" in com[0]
     assert com[0].split("\n", 1)[1] == com[1].split("\n", 1)[1]
+
+
+def test_fatia_maior_e_opt_in_e_o_alvo_explicito_vence(monkeypatch):
+    """13/12/2026: interruptor `pericia_fatia_maior` (A/B por processo antes de ligar). Desligado = 22k de sempre."""
+    monkeypatch.delenv(P.ENV_FATIA_MAIOR, raising=False)
+    assert P.alvo_vigente() == P.ALVO_CHARS == 22_000
+    monkeypatch.setenv(P.ENV_FATIA_MAIOR, "1")
+    assert P.alvo_vigente() == P.ALVO_CHARS_MAIOR == 60_000
+    monkeypatch.setenv(P.ENV_FATIA_MAIOR, "0")
+    assert P.alvo_vigente() == P.ALVO_CHARS

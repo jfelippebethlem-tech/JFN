@@ -94,6 +94,15 @@ TAREFA = "pericia_integral"                      # política do gateway: camada 
 MODELO = "claude-opus-5-5"                       # = claude_api.MODELO_JUIZO (conferido no teste)
 ESTAGIO_NOME = "periciar"
 ALVO_CHARS = 22_000          # documentos por fatia; + fatos (≤ TETO_FATOS_FATIA) + sistema ≈ 12–16k tokens (2,5 c/t × 1,5)
+# 13/12/2026 MEDIDO (VM-2, 7 d, 4.199 chamadas): a saída quase não cresce com a fatia (Sonnet: entrada 20k→39k
+# tokens, saída 2.578→3.289) — cada fatia paga um pedágio fixo de raciocínio e resposta. Fatia maior = menos
+# chamadas. Interruptor `pericia_fatia_maior` (desligado até o A/B por processo, tools/ab_pericia_processo.py).
+ALVO_CHARS_MAIOR = 60_000
+ENV_FATIA_MAIOR = "JFN_PERICIA_FATIA_MAIOR"
+
+
+def alvo_vigente() -> int:
+    return ALVO_CHARS_MAIOR if os.environ.get(ENV_FATIA_MAIOR, "0").strip() == "1" else ALVO_CHARS
 TETO_FATOS_FATIA = 6_000     # bloco de fatos/linha do tempo POR FATIA (não é teto do processo: cada peça é lida inteira)
 MAX_TOKENS_SAIDA = 8000
 AMOSTRA_EFEITO = 20
@@ -497,7 +506,7 @@ def docs_de_origem(origem: list[str], con_cap=None, ja: set[str] | None = None,
     return out, resumo
 
 
-def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None = None, alvo: int = ALVO_CHARS,
+def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None = None, alvo: int | None = None,
              tabelas_lidas: set[str] | None = None, con_cap=None, textos_lidos: dict | None = None,
              origem: list[str] | None = None) -> Preparo:
     """Tudo o que se sabe antes do modelo. SEM TETO por processo: todo documento com texto certo entra em alguma
@@ -509,6 +518,7 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
     já foi julgado não é reaberto nem reenviado; os fatos dele entram no bloco de fatos e os achados ancorados dele
     vêm da perícia de origem (`achados_reaproveitados`, citação no documento DESTE processo)."""
     eixos = eixos or eixos_pedidos()
+    alvo = alvo or alvo_vigente()
     p = Preparo(processo=processo, eixos=eixos, identidade=PID.chave_processo(processo))
     pasta = E8.pasta_do(processo)
     fatos = [f for f in fatos if f.get("citacao")]
