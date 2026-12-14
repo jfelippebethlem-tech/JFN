@@ -4,10 +4,10 @@
 O `ab_pericia_bracos` compara fatia com fatia de MESMA entrada; quando o braço muda o fatiamento, não há par. Aqui a
 unidade é o processo: o laudo agregado (`periciar.agregar`) de cada braço, eixo a eixo.
 
-REFERÊNCIA DE GRAÇA: as contribuições já gravadas (`laudo_fatias`) das fatias de 22k do mesmo processo, julgadas
-depois que todos os interruptores vigentes da perícia ligaram (`CORTE_CONFIG`). Processo com alguma fatia sem
-gravação, ou com documento reaproveitado de outro processo, fica fora (entrada diferente da do braço).
-Braço `ruido` = as MESMAS fatias de 22k julgadas de novo: a régua de quanto duas leituras do processo divergem.
+BASE = braço `ruido`: as MESMAS fatias de 22k julgadas de novo agora, com a configuração vigente (13/12: laudos
+inteiros julgados depois de todos os interruptores ligarem eram só 1–3 — a produção ficou retida). Quando as fatias
+de 22k já estão gravadas depois de `CORTE_CONFIG` (`ref`, de graça), a diferença `ruido` × `ref` é a régua de quanto
+duas leituras do mesmo processo divergem. Processo com documento reaproveitado de outro processo fica fora.
 
     python -m tools.ab_pericia_processo selecionar --n 8 [--min-fatias 8 --max-fatias 30]
     python -m tools.ab_pericia_processo rodar --braco maior [--lote 4]     # GASTA a assinatura (respeita a trava)
@@ -82,7 +82,7 @@ def selecionar(n: int, min_fatias: int, max_fatias: int) -> int:
             "SELECT processo FROM laudos_v2 WHERE vigente AND criado_em > %s AND laudo->>'modelo' LIKE %s "
             "AND (laudo->'cobertura'->>'fatias')::int BETWEEN %s AND %s "
             "AND coalesce(jsonb_array_length(laudo->'cobertura'->'docs_reaproveitados'), 0) = 0 "
-            "ORDER BY random()", (CORTE_CONFIG, "claude-sonnet%", min_fatias, max_fatias))]
+            "ORDER BY random()", ("2026-11-24", "claude-sonnet%", min_fatias, max_fatias))]
         for proc in cands:
             if sum(1 for i in d["itens"] if i["processo"] not in ja) >= n:
                 break
@@ -98,14 +98,12 @@ def selecionar(n: int, min_fatias: int, max_fatias: int) -> int:
                 if r is None:
                     break
                 contribs.append(r[0])
-            if len(contribs) != len(p.fatias):
-                print(f"{proc}: fora — fatia sem referência gravada com a configuração vigente")
-                continue
-            ref = resumo(P.agregar(p, [c for c in contribs if isinstance(c, dict)], cnpj_resolvido=True))
+            ref = (resumo(P.agregar(p, [c for c in contribs if isinstance(c, dict)], cnpj_resolvido=True))
+                   if len(contribs) == len(p.fatias) else None)
             d["itens"].append({"processo": proc, "modelo": modelo, "fatias_ref": len(p.fatias),
                                "chars": p.cobertura.get("chars_enviados"), "ref": ref, "bracos": {}})
             _gravar(d)
-            print(f"{proc}: {len(p.fatias)} fatia(s), ref {ref['achados']} achado(s), graus {ref['graus']}")
+            print(f"{proc}: {len(p.fatias)} fatia(s), ref gravada {'sim' if ref else 'não'}")
     finally:
         _restaurar(antes)
         pg.close()
@@ -150,38 +148,55 @@ def rodar(braco: str, lote: int) -> int:
                 else:
                     contribs.append(c)
             novo = resumo(P.agregar(p, contribs, cnpj_resolvido=True))
-            it["bracos"][braco] = {**novo, **comparar(it["ref"], novo), "fatias": len(p.fatias),
+            it["bracos"][braco] = {**novo, "fatias": len(p.fatias),
                                    "invalidas": invalidas, "tokens": tokens, "peso": peso(tokens),
                                    "segundos": round(time.monotonic() - ini, 1)}
             feitos += 1
             _gravar(d)
             b = it["bracos"][braco]
-            print(f"{it['processo']}: {braco} {b['fatias']} fatia(s) × ref {it['fatias_ref']} · achados {b['achados']} × "
-                  f"{it['ref']['achados']} · graus iguais {b['iguais']}/{b['pares']} · perdidos {b['perdidos']} · "
+            print(f"{it['processo']}: {braco} {b['fatias']} fatia(s) · achados {b['achados']} · graus {b['graus']} · "
                   f"peso {b['peso']}")
     finally:
         _restaurar(antes)
     return relatorio()
 
 
+def _somar(pares: list[tuple[dict, dict]]) -> dict:
+    """(base, braço) por processo → totais e concordância eixo a eixo."""
+    t = {k: 0 for k in ("pares", "iguais", "perdidos", "ganhos", "achados", "achados_g2", "pontos", "lacunas",
+                        "b_achados", "b_achados_g2", "b_pontos", "b_lacunas")}
+    for base, b in pares:
+        for k, v in comparar(base, b).items():
+            t[k] += v
+        for k in ("achados", "achados_g2", "pontos", "lacunas"):
+            t[k] += b[k]
+            t["b_" + k] += base[k]
+    return t
+
+
 def relatorio() -> int:
-    d = _ler()
-    its = d["itens"]
+    """`maior` × `ruido` (mesmo processo, ambos julgados agora) e, onde há, `ruido` × `ref` gravada (a régua)."""
+    its = _ler()["itens"]
     print(f"{len(its)} processo(s) na amostra")
-    for braco in BRACOS:
-        xs = [i for i in its if braco in i["bracos"]]
-        if not xs:
+    for i in its:
+        b = i["bracos"]
+        print(f"  {i['processo']}: fatias 22k {i['fatias_ref']} · " + " · ".join(
+            f"{k} {v.get('fatias')} fat./{v.get('achados')} ach./peso {v.get('peso')}" for k, v in b.items()))
+    for nome, base, braco in (("maior × ruido", "ruido", "maior"), ("ruido × ref gravada (régua)", "ref", "ruido")):
+        pares = [((i["ref"] if base == "ref" else i["bracos"][base]), i["bracos"][braco]) for i in its
+                 if braco in i["bracos"] and (i["ref"] if base == "ref" else i["bracos"].get(base))]
+        if not pares:
             continue
-        s = {k: sum(i["bracos"][braco].get(k, 0) for i in xs) for k in
-             ("fatias", "pares", "iguais", "perdidos", "ganhos", "achados", "achados_g2", "pontos", "lacunas",
-              "invalidas", "peso")}
-        r = {k: sum(i["ref"][k] for i in xs) for k in ("achados", "achados_g2", "pontos", "lacunas")}
-        print(f"== {braco}: {len(xs)} processo(s) · fatias {s['fatias']} × ref {sum(i['fatias_ref'] for i in xs)} · "
-              f"inválidas {s['invalidas']}")
-        print(f"   graus iguais {s['iguais']}/{s['pares']} · graves perdidos {s['perdidos']} · ganhos {s['ganhos']}")
-        print(f"   achados {s['achados']} × ref {r['achados']} · grau≥2 {s['achados_g2']} × {r['achados_g2']} · "
-              f"pontos decididos {s['pontos']} × {r['pontos']} · lacunas+diligências {s['lacunas']} × {r['lacunas']}")
-        print(f"   peso {s['peso']:.3f}")
+        t = _somar(pares)
+        print(f"== {nome}: {len(pares)} processo(s)")
+        print(f"   graus iguais {t['iguais']}/{t['pares']} · graves perdidos {t['perdidos']} · ganhos {t['ganhos']}")
+        print(f"   achados {t['achados']} × {t['b_achados']} · grau≥2 {t['achados_g2']} × {t['b_achados_g2']} · "
+              f"pontos decididos {t['pontos']} × {t['b_pontos']} · lacunas+diligências {t['lacunas']} × {t['b_lacunas']}")
+    xs = [i for i in its if "maior" in i["bracos"] and "ruido" in i["bracos"]]
+    if xs:
+        pm, pr = (sum(i["bracos"][k]["peso"] for i in xs) for k in ("maior", "ruido"))
+        fm, fr = (sum(i["bracos"][k]["fatias"] for i in xs) for k in ("maior", "ruido"))
+        print(f"== custo: fatias {fm} × {fr} · peso {pm:.3f} × {pr:.3f} ({100 * (pm / pr - 1) if pr else 0:+.1f}%)")
     return 0
 
 
