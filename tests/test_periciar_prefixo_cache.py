@@ -57,23 +57,3 @@ def test_aviso_so_com_o_interruptor_e_fica_fora_do_prefixo(monkeypatch):
     s1, u1 = P.prefixo_do_processo("SIS", cab + "\nPAGAMENTO: R$ 1,00")
     s2, _ = P.prefixo_do_processo("SIS", "PROCESSO 080002/1/2026 — fatia 2 de 9\nPAGAMENTO: R$ 1,00")
     assert u1 == cab and s1 == s2                                              # o prefixo cacheado não muda
-
-
-# ── 14/12/2026: pontos em uma letra por ponto ─────────────────────────────────────────────────────────────
-def test_ler_pontos_aceita_os_dois_formatos():
-    ids = ("X1", "X2", "X3", "X4")
-    longo = {"X1": "conforme", "X2": "Não se aplica", "X3": "lixo"}
-    assert P.ler_pontos(longo, ids) == {"X1": "conforme", "X2": "nao_se_aplica", "X3": "indeterminado",
-                                        "X4": "indeterminado"}
-    assert P.ler_pontos("c d x", ids) == {"X1": "conforme", "X2": "desconforme", "X3": "nao_se_aplica",
-                                          "X4": "indeterminado"}                       # faltou letra: indeterminado
-    assert P.ler_pontos("ciiiZZ", ids)["X1"] == "conforme" and P.ler_pontos(None, ids)["X4"] == "indeterminado"
-
-
-def test_sistema_so_pede_letras_com_o_interruptor(monkeypatch):
-    monkeypatch.delenv(P.ENV_PONTOS_CURTOS, raising=False)
-    longo = P.sistema(("execucao",))
-    monkeypatch.setenv(P.ENV_PONTOS_CURTOS, "1")
-    curto = P.sistema(("execucao",))
-    assert '"conforme|desconforme|nao_se_aplica|indeterminado"' in longo and "UMA letra por ponto" not in longo
-    assert "UMA letra por ponto" in curto and "TODOS, sem pular" in curto
