@@ -107,6 +107,31 @@ ABSTEVE = EstadoSaida.ABSTEVE.value
 INDISPONIVEL = EstadoSaida.INDISPONIVEL.value
 FALHA_CITACAO = E8.FALHA_CITACAO
 VALORES_PONTO = ("desconforme", "conforme", "nao_se_aplica", "indeterminado")     # ordem = precedência na agregação
+# 14/12/2026 MEDIDO (4.259 fatias): o bloco `pontos` é 27% da saída e 80% dos pontos dizem «indeterminado» por extenso.
+# Com o interruptor `pericia_pontos_curtos` o modelo escreve UMA LETRA POR PONTO, na ordem do eixo, sem pular nenhum
+# (o corte de 11/12 que deixava omitir pontos fez o modelo parar de decidir: aqui cada ponto continua obrigatório).
+# O leitor aceita os dois formatos; o laudo guardado é o mesmo.
+ENV_PONTOS_CURTOS = "JFN_PERICIA_PONTOS_CURTOS"
+LETRA_PONTO = {"c": "conforme", "d": "desconforme", "x": "nao_se_aplica", "i": "indeterminado"}
+
+
+def pontos_curtos() -> bool:
+    return os.environ.get(ENV_PONTOS_CURTOS, "0").strip() == "1"
+
+
+def ler_pontos(dado, ids: tuple[str, ...]) -> dict[str, str]:
+    """{id: estado}. `dado` = {"<id>": "estado"} (formato longo) ou "cdix…" (uma letra por ponto, na ordem de `ids`).
+    Ponto ausente, a mais ou ilegível = indeterminado (a mesma tolerância de sempre)."""
+    if isinstance(dado, str):
+        letras = [c for c in dado.lower() if not c.isspace()]
+        return {i: LETRA_PONTO.get(letras[k], "indeterminado") if k < len(letras) else "indeterminado"
+                for k, i in enumerate(ids)}
+    dado = dado if isinstance(dado, dict) else {}
+    out = {}
+    for i in ids:
+        v = str(dado.get(i) or "").strip().lower().replace(" ", "_").replace("ã", "a")
+        out[i] = v if v in VALORES_PONTO else "indeterminado"
+    return out
 FORCAS_PROVA = ("direta", "indireta", "inferencia")                               # R10: grau 2 só com "direta"
 CONSEQUENCIAS = ("ressalva", "determinacao", "glosa", "debito", "multa", "representacao")   # M7: controle externo
 ESQUEMA_PADRAO = "sombra"
@@ -317,8 +342,10 @@ def sistema(eixos: tuple[str, ...]) -> str:
     blocos = "\n".join(
         f"{i + 1}. `{n}` — {_EIXO[n]['pergunta']} Base: {_EIXO[n]['base']}.\n"
         + "\n".join(f"   {p['id']}: {p['texto']}" for p in _EIXO[n]["pontos"]) for i, n in enumerate(eixos))
-    eixo_js = ('{"grau": 0|1|2|null, "incerto": false, "pontos": {"<id>": "conforme|desconforme|nao_se_aplica|'
-               'indeterminado"}, "achados": [{"doc_id": "documento_id EXATO do cabeçalho do documento", "citacao": '
+    pts = ('"pontos": "<UMA letra por ponto do eixo, na ordem em que estão listados acima, TODOS, sem pular nenhum: '
+           'c = conforme, d = desconforme, x = não se aplica, i = indeterminado>"' if pontos_curtos() else
+           '"pontos": {"<id>": "conforme|desconforme|nao_se_aplica|indeterminado"}')
+    eixo_js = ('{"grau": 0|1|2|null, "incerto": false, ' + pts + ', "achados": [{"doc_id": "documento_id EXATO do cabeçalho do documento", "citacao": '
                '"trecho LITERAL do documento, 25 a 300 caracteres", "descricao": "o que o trecho indica", "grau": 1|2, '
                '"fundamento": "dispositivo legal", "ponto": "<id>", "hipotese_inocente": "explicação regular considerada", '
                '"discriminante": "o que distingue a hipótese regular da irregular (M1)", "forca_prova": '
@@ -797,11 +824,7 @@ def validar_eixo(nome: str, bruto, originais: dict, mapa: dict, *, ob_paga: floa
             nota, g = f"grau {g} declarado sem achado com citação conferida — INCERTO", None
         else:
             g = min(g, max(x["grau"] for x in validos))
-    pontos = {}
-    dado = bruto.get("pontos") if isinstance(bruto.get("pontos"), dict) else {}
-    for i in ids:
-        v = str(dado.get(i) or "").strip().lower().replace(" ", "_").replace("ã", "a")
-        pontos[i] = v if v in VALORES_PONTO else "indeterminado"
+    pontos = ler_pontos(bruto.get("pontos"), ids)
     out = {**vazio, "grau": g, "incerto": bruto.get("incerto") is True, "pontos": pontos, "achados": validos,
            "descartados": fora, "lacunas": lacunas,
            "diligencias": [str(x)[:300] for x in (bruto.get("diligencias") or []) if x][:5]}

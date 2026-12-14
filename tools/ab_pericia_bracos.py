@@ -39,6 +39,8 @@ BRACOS = {
     "marca_curta": {"env": {"JFN_PROMPT_MARCA_CURTA": "pericia_integral"}},
     # 14/12: o estado «eixo já cheio» vem das fatias ANTERIORES gravadas do mesmo processo (o que a produção veria)
     "lacunas_esgotadas": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1"}, "esgotados": True},
+    "pontos_curtos": {"env": {"JFN_PERICIA_PONTOS_CURTOS": "1"}},
+    "pontos_curtos2": {"env": {"JFN_PERICIA_PONTOS_CURTOS": "1"}},
 }
 
 
