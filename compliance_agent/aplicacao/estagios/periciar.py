@@ -94,15 +94,9 @@ TAREFA = "pericia_integral"                      # política do gateway: camada 
 MODELO = "claude-opus-5-5"                       # = claude_api.MODELO_JUIZO (conferido no teste)
 ESTAGIO_NOME = "periciar"
 ALVO_CHARS = 22_000          # documentos por fatia; + fatos (≤ TETO_FATOS_FATIA) + sistema ≈ 12–16k tokens (2,5 c/t × 1,5)
-# 13/12/2026 MEDIDO (VM-2, 7 d, 4.199 chamadas): a saída quase não cresce com a fatia (Sonnet: entrada 20k→39k
-# tokens, saída 2.578→3.289) — cada fatia paga um pedágio fixo de raciocínio e resposta. Fatia maior = menos
-# chamadas. Interruptor `pericia_fatia_maior` (desligado até o A/B por processo, tools/ab_pericia_processo.py).
-ALVO_CHARS_MAIOR = 60_000
-ENV_FATIA_MAIOR = "JFN_PERICIA_FATIA_MAIOR"
-
-
-def alvo_vigente() -> int:
-    return ALVO_CHARS_MAIOR if os.environ.get(ENV_FATIA_MAIOR, "0").strip() == "1" else ALVO_CHARS
+# 13/12/2026 A/B por PROCESSO (8 proc. Sonnet, 78 fatias): fatia de 60k cortou o peso 24% mas perdeu 29% dos achados
+# (45 × 63; régua de ruído −7%) e concordou em 42/48 graus — REPROVADA, com e sem teto de fatos proporcional.
+# Amostra: ~/vault/aprendizados/ab-pericia-fatia-maior-2026-12-13.json; código do teste em 11962d4e..d097a93f.
 TETO_FATOS_FATIA = 6_000     # bloco de fatos/linha do tempo POR FATIA (não é teto do processo: cada peça é lida inteira)
 MAX_TOKENS_SAIDA = 8000
 AMOSTRA_EFEITO = 20
@@ -506,7 +500,7 @@ def docs_de_origem(origem: list[str], con_cap=None, ja: set[str] | None = None,
     return out, resumo
 
 
-def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None = None, alvo: int | None = None,
+def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None = None, alvo: int = ALVO_CHARS,
              tabelas_lidas: set[str] | None = None, con_cap=None, textos_lidos: dict | None = None,
              origem: list[str] | None = None) -> Preparo:
     """Tudo o que se sabe antes do modelo. SEM TETO por processo: todo documento com texto certo entra em alguma
@@ -518,7 +512,6 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
     já foi julgado não é reaberto nem reenviado; os fatos dele entram no bloco de fatos e os achados ancorados dele
     vêm da perícia de origem (`achados_reaproveitados`, citação no documento DESTE processo)."""
     eixos = eixos or eixos_pedidos()
-    alvo = alvo or alvo_vigente()
     p = Preparo(processo=processo, eixos=eixos, identidade=PID.chave_processo(processo))
     pasta = E8.pasta_do(processo)
     fatos = [f for f in fatos if f.get("citacao")]
@@ -568,10 +561,7 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
                                      metadados={"titulo": M.mascarar(d["titulo"], mapa, estrito=True)[0]}))
             ids.append(d["doc_id"])
         # os fatos do documento cujo texto já foi julgado (não reenviado) vão no bloco da 1ª fatia
-        # 13/12/2026 A/B da fatia maior: com o teto fixo de fatos, cada peça da fatia de 60k recebia 1/3 dos fatos
-        # (achados −29%). O teto acompanha a fatia quando ela é MAIOR que a padrão; igual ou menor, o de sempre.
-        ftxt, fora = bloco_fatos(fatos, set(ids) | (reusados if not p.fatias else set()),
-                                 teto=round(TETO_FATOS_FATIA * max(1.0, alvo / ALVO_CHARS)))
+        ftxt, fora = bloco_fatos(fatos, set(ids) | (reusados if not p.fatias else set()))
         ftxt, mapa = M.mascarar(ftxt, mapa, estrito=True)
         if M.cpfs_expostos(ftxt):
             raise ErroPermanente(f"{processo}: CPF com DV válido no bloco de fatos depois da máscara")
