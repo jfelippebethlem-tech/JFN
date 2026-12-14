@@ -17,6 +17,7 @@ Uso: python tools/sei_reader.py "SEI-070002/008633/2022"
 """
 from __future__ import annotations
 import asyncio
+import contextlib
 import logging
 import os
 import re
@@ -194,11 +195,108 @@ _UA_DESKTOP = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KH
 URL_SEI_INICIO = "https://sei.rj.gov.br/sei/"
 
 
+# ── navegador FIXO do motor: um por vaga, logado e reaproveitado entre processos (14/12/2026) ──────────────────────
+# Medido 12–14/12: 100% das falhas de conexão do E2/E3 (48 em 72 h) foram em `sip/login.php`, nenhuma na leitura. O
+# E2/E3 nativos lançavam um Chromium e LOGAVAM a cada processo; com 2+ logins simultâneos o SEI fechava a conexão, o teto
+# adaptativo descia a 1 todo dia e a árvore (16 mil na fila) morria de fome atrás da captura. O navegador fixo da
+# sessão (dono 15/11: «logue uma vez») só existia nas rotinas legadas (SEI_CDP_URL). Agora, com o interruptor
+# `sei_navegador_fixo` = N, cada job pega uma das N vagas do nó (trava por arquivo, solta quando o processo sai), sobe o
+# Chromium dela se não estiver de pé (unidade systemd própria: sobrevive ao fim do job) e conecta por CDP.
+ENV_FIXO_VAGAS = "JFN_SEI_NAVEGADOR_FIXO"
+PORTA_FIXO_BASE = 9500
+_SLOT_FIXO = None                              # fd da trava da vaga: vive o processo inteiro (um job = um processo)
+
+
+def dir_fixo() -> Path:
+    d = Path(os.environ.get("JFN_SEI_FIXO_DIR") or Path.home() / ".cache" / "jfn-sei-fixo")
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def vagas_fixo() -> int:
+    try:
+        return max(0, int(os.environ.get(ENV_FIXO_VAGAS) or 0))
+    except ValueError:
+        return 0
+
+
+def reservar_vaga_fixo(n: int) -> int | None:
+    """A 1ª vaga livre de 1..n (flock não bloqueante), ou None. A trava fica com o processo até ele sair."""
+    global _SLOT_FIXO
+    import fcntl
+    if _SLOT_FIXO is not None:
+        return _SLOT_FIXO[0]
+    for k in range(1, n + 1):
+        fd = os.open(dir_fixo() / f"vaga{k}.lock", os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            continue
+        _SLOT_FIXO = (k, fd)
+        return k
+    return None
+
+
+def _cdp_vivo(porta: int) -> bool:
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{porta}/json/version", timeout=3) as r:
+            return r.status == 200
+    except OSError:
+        return False
+
+
+def comando_fixo(k: int, exe: str, args=None) -> list[str]:
+    cmd = [exe, f"--remote-debugging-port={PORTA_FIXO_BASE + k}", "--remote-debugging-address=127.0.0.1",
+           f"--user-data-dir={dir_fixo() / f'perfil{k}'}", "--no-first-run", "--no-default-browser-check",
+           "--ignore-certificate-errors", "--disable-dev-shm-usage", "--lang=pt-BR", "--window-size=1366,900",
+           f"--user-agent={_UA_DESKTOP}"]
+    if os.environ.get("SEI_HEADED") != "1":
+        cmd.append("--headless=new")
+    cmd += [a for a in (args or []) if a.startswith("--") and not a.startswith(("--headless", "--remote-debugging",
+                                                                                  "--user-data-dir"))]
+    return cmd + ["about:blank"]
+
+
+def garantir_fixo(k: int, exe: str, args=None) -> str | None:
+    """Endereço CDP do navegador fixo da vaga k, subindo-o se preciso; None = não subiu (quem chama lança o seu)."""
+    import shutil
+    import subprocess
+    porta = PORTA_FIXO_BASE + k
+    if _cdp_vivo(porta):
+        return f"http://127.0.0.1:{porta}"
+    cmd = comando_fixo(k, exe, args)
+    unidade = f"jfn-sei-fixo-{k}"
+    if shutil.which("systemd-run"):
+        subprocess.run(["systemctl", "--user", "stop", unidade], capture_output=True, timeout=30)
+        r = subprocess.run(["systemd-run", "--user", "--quiet", "--collect", f"--unit={unidade}",
+                            "-p", "MemoryMax=3G"] + cmd, capture_output=True, text=True, timeout=30)
+        if r.returncode != 0:
+            print(f"navegador fixo {k}: systemd-run falhou ({(r.stderr or '')[:160]}) — lanço solto", flush=True)
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    else:
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    for _ in range(30):
+        time.sleep(1)
+        if _cdp_vivo(porta):
+            print(f"navegador fixo {k} aberto (porta {porta})", flush=True)
+            return f"http://127.0.0.1:{porta}"
+    print(f"navegador fixo {k} não respondeu na porta {porta}", flush=True)
+    return None
+
+
 async def navegador_sei(pw, *, args=None, user_agent: str | None = _UA_DESKTOP, **launch_kw):
     """(browser, contexto, fixo). Com SEI_CDP_URL conecta no navegador FIXO da sessão — aberto e logado, uma janela
     que não abre e fecha a cada processo (dono, 15/11/2026: "apenas abrindo e fechando tudo... faça direito");
     sem ela, lança um como sempre. O corte do visualizador de PDF vale nos dois."""
     cdp = os.environ.get("SEI_CDP_URL")
+    if not cdp and vagas_fixo():
+        k = reservar_vaga_fixo(vagas_fixo())
+        if k is None:
+            print(f"navegador fixo: as {vagas_fixo()} vagas estão ocupadas — lanço um próprio", flush=True)
+        else:
+            cdp = await asyncio.to_thread(garantir_fixo, k, pw.chromium.executable_path, args)
     if cdp:
         # 19/11/2026: no it-campo 9 de 39 rodadas morriam em "connect_over_cdp: Timeout 30000ms" (navegador fixo
         # ocupado com a aba anterior, WSL com 2 GB livres). Três tentativas de 60 s; persistindo, cai no navegador
@@ -277,7 +375,44 @@ async def entrar(pg, *, fixo: bool, tentativas: int = 25) -> bool:
             await pg.context.clear_cookies()
         except PWError as exc:
             logger.warning("navegador fixo: não consegui limpar os cookies do contexto: %s", exc)
-    return await login(pg, tentativas=tentativas)
+    async with fila_de_login():
+        return await login(pg, tentativas=tentativas)
+
+
+@contextlib.asynccontextmanager
+async def fila_de_login(espera_max: float = 900.0):
+    """Um login por vez na máquina, com intervalo mínimo entre logins (`JFN_SEI_LOGIN_INTERVALO_S`, padrão 10 s).
+    14/12/2026: logins simultâneos eram a ÚNICA origem de «ERR_CONNECTION_CLOSED» do E2/E3 (48 de 48 em 72 h)."""
+    import fcntl
+    d = dir_fixo()
+    fd = os.open(d / "login.lock", os.O_CREAT | os.O_RDWR, 0o600)
+    fim = time.monotonic() + espera_max
+    try:
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= fim:
+                    raise TimeoutError(f"fila de login: {espera_max:.0f} s sem vez")
+                await asyncio.sleep(1)
+        marca = d / "login.ultimo"
+        try:
+            intervalo = float(os.environ.get("JFN_SEI_LOGIN_INTERVALO_S") or 10)
+        except ValueError:
+            intervalo = 10.0
+        try:
+            falta = intervalo - (time.time() - marca.stat().st_mtime)
+        except OSError:
+            falta = 0
+        if falta > 0:
+            await asyncio.sleep(falta)
+        try:
+            yield
+        finally:
+            marca.touch()
+    finally:
+        os.close(fd)                          # fechar o fd solta o flock
 
 
 async def login(pg, tentativas=40, orgao: str | None = None) -> bool:

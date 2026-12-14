@@ -93,6 +93,10 @@ CHAVES: dict[str, Chave] = {
                                  "fecho do bloco seguem inteiros). A/B 12/12, 29 fatias × 2 tiragens: entrada −32%, "
                                  "peso −17,6%, graus 169 e 171/174 (ruído 169 e 168), achados 21 e 23 (ruído 23 e 23) "
                                  "— adaptadores/llm/prompt_seguro.compacta"),
+    "sei_navegador_fixo": Chave("JFN_SEI_NAVEGADOR_FIXO", "vagas", None,
+                                "N navegadores do SEI logados e reaproveitados entre processos no nó (um por vaga do "
+                                "E2/E3); sem valor = um navegador e um login por processo. 14/12: os logins "
+                                "simultâneos eram 100% das falhas de conexão — tools/sei_reader.navegador_sei"),
     "e8_formato_compacto": Chave("JFN_E8_FORMATO_COMPACTO", "bool", "0",
                                  "1 = o E8 pede os fatos agrupados por documento, cada um em lista de 4 (sem repetir "
                                  "nomes de campo). Bancada 13/12, 10 fatias × 2 tiragens no Haiku: resposta −18,6%, "

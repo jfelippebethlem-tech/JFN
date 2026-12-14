@@ -25,7 +25,8 @@ def test_chaves_cobrem_os_setups_do_dono_e_cada_uma_tem_a_sua_variavel():
         "pericia_marca_curta": "JFN_PERICIA_MARCA_CURTA",
         "pericia_sem_letra_espacada": "JFN_PERICIA_SEM_LETRA_ESPACADA",
         "pericia_lacunas_enxutas": "JFN_PERICIA_LACUNAS_ENXUTAS",
-        "e8_formato_compacto": "JFN_E8_FORMATO_COMPACTO"}
+        "e8_formato_compacto": "JFN_E8_FORMATO_COMPACTO",
+        "sei_navegador_fixo": "JFN_SEI_NAVEGADOR_FIXO"}
 
 
 @pytest.mark.parametrize("chave,valor,esperado", [
