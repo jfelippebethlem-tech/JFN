@@ -351,8 +351,28 @@ def test_codigo_novo_na_arvore_pede_recarga_suave(monkeypatch):
     sup._ultima_versao = 0.0
     monkeypatch.setattr(S.Supervisor, "_versao", staticmethod(lambda: "bbb2222"))
     assert sup.recarregar_se_codigo_mudou() == {"de": "aaa1111", "para": "bbb2222"}
-    assert sup._recarga_ate is not None
+    assert sup._recarga_ate is not None and sup._versao_nova == "bbb2222"
     assert sup.recarregar_se_codigo_mudou() is None                         # dentro do intervalo: não relê o git
+
+
+def test_codigo_velho_cede_a_lideranca_so_se_outro_no_ja_roda_o_novo(monkeypatch):
+    """14/12/2026: recarga pendente (filho longo) e o nó seguia líder com o planejador velho."""
+    from types import SimpleNamespace as NS
+    class Con:
+        closed = False
+        def __init__(s, existe=False): s.existe, s.fechada = existe, False
+        def execute(s, *_a): return NS(fetchone=lambda: (s.existe,))
+        def close(s): s.fechada = True
+    sup = S.Supervisor.__new__(S.Supervisor)
+    sup.no, sup.versao, sup._recarga_ate, sup._versao_nova, sup._lider = "vm2", "aaa1111", None, None, True
+    sup.con, sup._con_lider = Con(existe=True), Con()
+    assert not sup._ceder_lideranca()                                       # sem recarga pendente
+    sup._recarga_ate, sup._versao_nova = 1.0, "bbb2222"
+    sup.con = Con(existe=False)
+    assert not sup._ceder_lideranca()                                       # ninguém no novo: segue liderando
+    sup.con = Con(existe=True)
+    lider = sup._con_lider
+    assert sup._liderar() is False and lider.fechada and sup._lider is False
 
 
 def test_recarga_suave_nao_e_adiada_por_filho_que_comecou_depois_do_pedido():

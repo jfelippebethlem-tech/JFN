@@ -318,7 +318,27 @@ class Supervisor:
         return env
 
     # ── liderança ──
+    def _ceder_lideranca(self) -> bool:
+        """14/12/2026: com a recarga pendente (árvore nova, filho longo segurando) o nó seguia LÍDER com o planejador
+        velho em memória — o conserto do deploy por commit (dc706622) só valeu depois de reiniciar os 3 supervisores à
+        mão. Código velho cede a liderança se outro nó vivo já roda o commit desta árvore; sem esse nó, segue liderando
+        (planejador velho é melhor que nenhum)."""
+        nova = getattr(self, "_versao_nova", None)
+        if self._recarga_ate is None or not nova:
+            return False
+        return bool(self.con.execute(
+            "SELECT EXISTS (SELECT 1 FROM nos WHERE no <> %s AND versao_codigo = %s "
+            "AND heartbeat_em > now() - make_interval(secs => %s))",
+            (self.no, nova, planejador.NO_SEM_HEARTBEAT_S)).fetchone()[0])
+
     def _liderar(self) -> bool:
+        if self._ceder_lideranca():
+            if self._con_lider is not None and not self._con_lider.closed:
+                if self._lider:
+                    log.info("código velho (%s): cedo a liderança a nó já em %s", self.versao, self._versao_nova)
+                self._con_lider.close()                 # o lock é de sessão (e reentrante): fechar solta todas as voltas
+            self._lider = False
+            return False
         if self._con_lider is None or self._con_lider.closed:
             self._con_lider = fila.conectar(self.dsn, self.esquema)
             # o lock 42 vive enquanto o PG acha a sessão viva: supervisor morto atrás do NAT do WSL/Tailscale não
@@ -586,8 +606,8 @@ class Supervisor:
         # as capturas (prioridade 45) ocupavam as 2 vagas sem parar e a árvore (E2) ficou 11 h sem rodar (11.446 na
         # fila). A fatia nunca passa de teto − 1: sobra sempre uma vaga do SEI para quem não é captura.
         ip = t.get(TA.ETIQUETA)
-        if ip and ip >= 2 and "sei_captura" in t:
-            t["sei_captura"] = min(t["sei_captura"], ip - 1)
+        if ip and "sei_captura" in t:
+            t["sei_captura"] = min(t["sei_captura"], max(1, ip - 1))   # com 1 vaga não zera a captura
         return t
 
     def uma_volta(self) -> dict:
@@ -674,6 +694,7 @@ class Supervisor:
         if not atual or not self.versao or atual == self.versao or self._recarga_ate is not None:
             return None
         log.info("código novo na árvore (%s → %s): recarga suave", self.versao, atual)
+        self._versao_nova = atual
         self.recarregar_suave()
         return {"de": self.versao, "para": atual}
 

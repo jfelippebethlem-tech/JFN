@@ -77,7 +77,7 @@ def medir(con, janela_s: int = JANELA_S) -> dict:
 def vigente(con, *, maximo: int, etiqueta: str = ETIQUETA) -> int | None:
     """O teto decidido mais novo que VALIDADE_S (limitado ao yaml), ou None (vale o yaml)."""
     r = con.execute("SELECT valor FROM metricas WHERE nome = 'teto_adaptativo' AND rotulos->>'etiqueta' = %s "
-                    "AND quando > now() - make_interval(secs => %s) ORDER BY quando DESC LIMIT 1",
+                    "AND quando > now() - make_interval(secs => %s) ORDER BY quando DESC, id DESC LIMIT 1",
                     (etiqueta, VALIDADE_S)).fetchone()
     return None if r is None or r[0] is None else max(1, min(maximo, int(r[0])))
 
