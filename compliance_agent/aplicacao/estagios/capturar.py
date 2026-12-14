@@ -225,11 +225,34 @@ def conferir(con, efeito: dict) -> dict:
         falta += [d["doc_id"] for d in vd if d["doc_id"] not in tem or d["doc_id"] in rv]
     novas = con.execute("SELECT count(*) FROM versoes WHERE processo = %s AND aquisicao_id = %s",
                         (proc, aid)).fetchone()[0]
+    irrec = irrecuperaveis(con, proc, set(falta))
+    falta = [k for k in falta if k not in irrec]
     c = {"versoes_no_pg": declaradas <= no_pg, "sha256_recalculado": not divergentes, "faltas_recontadas": len(falta),
-         "arvore_nao_vazia": bool(ids), "divergentes": divergentes[:20], "novas_nesta_posse": int(novas)}
+         "arvore_nao_vazia": bool(ids), "divergentes": divergentes[:20], "novas_nesta_posse": int(novas),
+         "irrecuperaveis": len(irrec)}
     c["ok"] = c["versoes_no_pg"] and c["sha256_recalculado"] and not falta and c["arvore_nao_vazia"]
     c["continua"] = continua(c)
     return c
+
+
+TENTATIVAS_IRRECUPERAVEL = 3
+
+
+def irrecuperaveis(con, processo: str, faltando: set[str]) -> set[str]:
+    """Documento que faltou em TENTATIVAS_IRRECUPERAVEL aquisições do processo (qualquer via: logada ou pública) em que
+    foi TENTADO de verdade (motivo que não seja «não tentado…»). 14/12/2026: 61 capturas em `falhou_efeito` para sempre
+    por anexo sem texto extraível (zip/rar/vídeo), placeholder sem link de download e OCR vazio — um mesmo documento
+    omitido em 8 capturas numa madrugada. Ele continua DECLARADO omitido, com o motivo, na aquisição (o E8 e a perícia
+    leem); só deixa de reprovar a conferência. Janela esgotada nunca conta (não foi tentado)."""
+    if not faltando:
+        return set()
+    linhas = con.execute(
+        "SELECT o->>'doc_id', count(DISTINCT a.id) FROM aquisicao a, "
+        "jsonb_array_elements(coalesce(a.detalhe->'omitidos', '[]'::jsonb)) o "
+        "WHERE a.fonte = %s AND a.detalhe->>'processo' = %s AND o->>'doc_id' = ANY(%s) "
+        "AND coalesce(o->>'motivo', '') NOT LIKE 'não tentado%%' GROUP BY 1",
+        (FONTE, processo, sorted(faltando))).fetchall()
+    return {k for k, n in linhas if n >= TENTATIVAS_IRRECUPERAVEL}
 
 
 def continua(c: dict) -> bool:

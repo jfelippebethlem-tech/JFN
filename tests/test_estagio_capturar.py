@@ -265,3 +265,33 @@ def test_apurar_leva_o_motivo_do_documento_pulado(tmp_path):
     (out / "manifest.json").write_text(json.dumps(man))
     ap = C.apurar(out, ja_tinha=set(), restritos=set())
     assert ap["omitidos"][0]["motivo"].startswith("sem texto")
+
+
+@precisa_pg
+def test_documento_que_nunca_vem_vira_irrecuperavel_na_terceira_tentativa(pg, monkeypatch, tmp_path):  # noqa: F811
+    """14/12/2026: anexo sem texto extraível/sem link deixava a captura em `falhou_efeito` para sempre. Depois de 3
+    aquisições em que foi TENTADO, ele segue declarado omitido (com o motivo) e a conferência fecha."""
+    con, nome = pg
+    motivo = "sem texto (0 car.; via=None, anexo=0 bytes): tipo sem texto extraível (content-type application/zip)"
+    nav = SEIFalso(arvore_falsa(6), sem_texto={4: motivo})
+    monkeypatch.setattr(A, "obter_navegador", lambda: nav)
+    _e2(nav, nome, 1)
+    r1, ok1 = _e3(nome, 1, tmp_path)
+    assert not ok1 and r1.efeito["conferencia"]["faltas_recontadas"] == 1
+    assert r1.efeito["conferencia"]["irrecuperaveis"] == 0
+    r2, ok2 = _e3(nome, 2, tmp_path)
+    assert not ok2 and r2.efeito["conferencia"]["faltas_recontadas"] == 1
+    r3, ok3 = _e3(nome, 3, tmp_path)
+    assert ok3 and r3.efeito["conferencia"]["irrecuperaveis"] == 1 and r3.efeito["conferencia"]["faltas_recontadas"] == 0
+    assert r3.efeito["omitidos"] == 1                                      # continua declarado
+
+
+@precisa_pg
+def test_janela_esgotada_nao_conta_como_tentativa(pg, monkeypatch, tmp_path):  # noqa: F811
+    con, nome = pg
+    nav = SEIFalso(arvore_falsa(6), sem_texto={4: "não tentado: janela da captura esgotada — a próxima passada retoma"})
+    monkeypatch.setattr(A, "obter_navegador", lambda: nav)
+    _e2(nav, nome, 1)
+    for f in (1, 2, 3, 4):
+        r, ok = _e3(nome, f, tmp_path)
+    assert not ok and r.efeito["conferencia"]["irrecuperaveis"] == 0

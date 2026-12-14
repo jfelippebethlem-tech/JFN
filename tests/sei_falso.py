@@ -21,11 +21,13 @@ def arvore_falsa(n: int, base: int = 90_000_000, restritos: tuple[int, ...] = ()
 
 class SEIFalso:
     def __init__(self, docs: list[dict], por_pagina: int = 10, omitir_no_pdf: set[int] = frozenset(),
-                 perder_no_laco: set[int] = frozenset(), travar_paginacao: bool = False):
+                 perder_no_laco: set[int] = frozenset(), travar_paginacao: bool = False,
+                 sem_texto: dict[int, str] | None = None):
         self.docs = docs
         self.por_pagina = por_pagina
         self.omitir_no_pdf = set(omitir_no_pdf)       # posições que o "Gerar PDF" omite caladas
         self.perder_no_laco = set(perder_no_laco)     # ...e que o laço doc a doc também não traz (1ª vez)
+        self.sem_texto = dict(sem_texto or {})        # posição → motivo: nunca vem (anexo sem texto, sem link)
         self.travar = travar_paginacao
         self.paginas_pedidas: list[int] = []
         self.baixados: list[list[int]] = []           # posições baixadas em cada chamada de capturar
@@ -71,13 +73,16 @@ class SEIFalso:
                 v = "delta_guardado"
             elif x.get("restrito"):
                 v = None
+            elif i in self.sem_texto:
+                v = None
             elif i in via or (i in omit and i not in self.perder_no_laco):
                 fp.write_bytes(f"%PDF-falso {processo} {idd} {x['t']}".encode())
                 donos[fp.name] = idd
                 ok, v = True, via.get(i, "arvore")
                 baixados.append(i)
             manifest.append({"i": i, "arquivo": fp.name, "titulo": x["t"], "contexto": "", "url": x["u"],
-                             "id_documento": idd, "ok": ok, **({"via": v} if v else {})})
+                             "id_documento": idd, "ok": ok, **({"via": v} if v else {}),
+                             **({"motivo": self.sem_texto[i]} if i in self.sem_texto and not ok else {})})
         self.perder_no_laco = set()                   # na próxima tentativa o laço consegue
         self.omitir_no_pdf = set()
         self.baixados.append(baixados)
