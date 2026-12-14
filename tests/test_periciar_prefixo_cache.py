@@ -52,7 +52,7 @@ def test_aviso_so_com_o_interruptor_e_fica_fora_do_prefixo(monkeypatch):
     monkeypatch.delenv(P.ENV_LACUNAS_ESGOTADAS, raising=False)
     assert P.aviso_esgotados(esg) == ""
     monkeypatch.setenv(P.ENV_LACUNAS_ESGOTADAS, "1")
-    assert P.aviso_esgotados(None) == "" and "execucao: lacunas" in P.aviso_esgotados(esg)
+    assert P.aviso_esgotados(None) == "" and "execucao: lacunas" in P.aviso_esgotados(esg) and "achados" in P.aviso_esgotados(esg)
     cab = "PROCESSO 080002/1/2026 — fatia 3 de 9" + P.aviso_esgotados(esg)
     s1, u1 = P.prefixo_do_processo("SIS", cab + "\nPAGAMENTO: R$ 1,00")
     s2, _ = P.prefixo_do_processo("SIS", "PROCESSO 080002/1/2026 — fatia 2 de 9\nPAGAMENTO: R$ 1,00")

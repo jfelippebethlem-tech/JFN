@@ -619,8 +619,9 @@ def aviso_esgotados(esg: dict[str, list[str]] | None) -> str:
         return ""
     nomes = {"lacunas": "lacunas", "diligencias": "diligências"}
     partes = "; ".join(f"{n}: {' e '.join(nomes[k] for k in ks)}" for n, ks in esg.items())
-    return (f" — JÁ COMPLETAS NO LAUDO pelas fatias anteriores (devolva a lista VAZIA nelas; achados e pontos seguem "
-            f"completos): {partes}")
+    return (f" — o laudo do processo já tem o máximo de LACUNAS/DILIGÊNCIAS em: {partes}. Nesses eixos deixe vazias SÓ "
+            f"as listas `lacunas`/`diligencias`. O eixo continua sendo julgado por inteiro: todo achado que esta fatia "
+            f"mostra vai em `achados` (inclusive o que depende de documento de outra fatia), e cada ponto é decidido")
 
 
 ENV_INDICE = "JFN_PERICIA_INDICE"
