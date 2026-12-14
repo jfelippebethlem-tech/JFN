@@ -77,3 +77,37 @@ def test_formato_longo_intacto_e_curto_poe_pontos_depois_dos_achados(monkeypatch
     curto = P.sistema(("execucao",))
     assert curto.index('"achados"') < curto.index('"pontos"') and "id + letra" in curto
     assert "NÃO reduz o julgamento" in curto
+
+
+# ── 14/12/2026: juntar fatias da cauda numa chamada (máscara refeita) ───────────────────────────────────────
+def _cpf(base: str) -> str:
+    """CPF com DV válido gerado na hora (nenhum número válido fica escrito no repositório)."""
+    d = [int(x) for x in base]
+    for n in (10, 11):
+        r = sum(v * (n - i) for i, v in enumerate(d)) * 10 % 11
+        d.append(0 if r == 10 else r)
+    s = "".join(map(str, d))
+    return f"{s[:3]}.{s[3:6]}.{s[6:9]}-{s[9:]}"
+
+
+def test_juntar_fatias_refaz_a_mascara_sem_colidir_pessoas():
+    from compliance_agent.adaptadores.llm import prompt_seguro as PS
+    from compliance_agent.dominio import mascara as M
+    c1, c2 = _cpf("529982247"), _cpf("111444777")
+    a_txt, ma = M.mascarar(f"Fiscal CPF {c1} assinou", {}, estrito=True)
+    b_txt, mb = M.mascarar(f"Gestor CPF {c2} atestou", {}, estrito=True)
+    assert "[CPF_1]" in a_txt and "[CPF_1]" in b_txt                         # a mesma marca, pessoas diferentes
+    fa = P.Fatia(idx=40, chave="ka", mapa=ma, doc_ids=["d1"], documentos=[
+        PS.Documento(documento_id="d1", texto=a_txt, versao_sha256="s1", metadados={"titulo": "NAD 1"}),
+        PS.Documento(documento_id=P.DOC_FATOS, texto="fato A", origem="metadados")])
+    fb = P.Fatia(idx=41, chave="kb", mapa=mb, doc_ids=["d2"], documentos=[
+        PS.Documento(documento_id="d2", texto=b_txt, versao_sha256="s2", metadados={"titulo": "NAD 2"}),
+        PS.Documento(documento_id=P.DOC_FATOS, texto="fato B", origem="metadados")])
+    j = P.juntar_fatias([fa, fb])
+    t1, t2 = (d.texto for d in j.documentos if d.documento_id in ("d1", "d2"))
+    assert "[CPF_1]" in t1 and "[CPF_2]" in t2                                # mapa único: não colidem
+    assert M.desmascarar(t2, j.mapa) == f"Gestor CPF {c2} atestou"
+    assert not any(M.cpfs_expostos(d.texto) for d in j.documentos)
+    assert j.doc_ids == ["d1", "d2"] and j.chave == "ka" and j.idx == 40
+    assert [d.documento_id for d in j.documentos] == ["d1", "d2", P.DOC_FATOS]
+    assert next(d for d in j.documentos if d.documento_id == P.DOC_FATOS).texto == "fato A\nfato B"

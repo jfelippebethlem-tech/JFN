@@ -534,6 +534,33 @@ def docs_de_origem(origem: list[str], con_cap=None, ja: set[str] | None = None,
     return out, resumo
 
 
+def juntar_fatias(fs: list[Fatia]) -> Fatia:
+    """14/12/2026 (cauda dos processos gigantes): várias fatias numa chamada SEM refatiar (a chave do laudo e as chaves
+    das fatias ficam). Cada fatia tem a SUA máscara — «[CPF_1]» de uma pode ser outra pessoa na seguinte —, então o
+    texto é desmascarado com o mapa de origem e mascarado de novo com um mapa único. Os blocos de fatos viram um só.
+    A fatia devolvida é só para a chamada: chave = a da 1ª, doc_ids = a união."""
+    mapa: dict = {}
+    docs, ids, fatos = [], [], []
+    for f in fs:
+        for d in f.documentos:
+            txt, mapa = M.mascarar(M.desmascarar(d.texto, f.mapa), mapa, estrito=True)
+            if M.cpfs_expostos(txt):
+                raise ErroPermanente("CPF com DV válido sobrou depois da máscara ao juntar fatias — nada é enviado")
+            if d.documento_id == DOC_FATOS:
+                fatos.append(txt)
+                continue
+            meta = dict(d.metadados or {})
+            if meta.get("titulo"):
+                meta["titulo"] = M.mascarar(M.desmascarar(meta["titulo"], f.mapa), mapa, estrito=True)[0]
+            from dataclasses import replace
+            docs.append(replace(d, texto=txt, metadados=meta))
+        ids += [x for x in f.doc_ids if x not in ids]
+    if fatos:
+        docs.append(PS.Documento(documento_id=DOC_FATOS, texto="\n".join(fatos), origem="metadados"))
+    return Fatia(idx=fs[0].idx, chave=fs[0].chave, mapa=mapa, documentos=docs, doc_ids=ids,
+                 fatos_fora=sum(f.fatos_fora for f in fs))
+
+
 def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None = None, alvo: int = ALVO_CHARS,
              tabelas_lidas: set[str] | None = None, con_cap=None, textos_lidos: dict | None = None,
              origem: list[str] | None = None) -> Preparo:
