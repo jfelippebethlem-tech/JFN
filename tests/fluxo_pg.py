@@ -20,13 +20,17 @@ def esquema_tmp():
     """Nome do esquema temporário com o schema do fluxo aplicado; apagado (CASCADE) ao fim do módulo."""
     import psycopg
 
-    from compliance_agent.fluxo import schema
+    from compliance_agent.fluxo import fila, schema
     nome = f"tmp_fluxo_{uuid.uuid4().hex[:10]}"
     con = psycopg.connect(DSN, autocommit=True)
+    # 15/12/2026: a trava da reserva é por BANCO, não por esquema — com a 4243 da produção o teste dos 3 workers × 1.000
+    # jobs esperava atrás dos 4 nós reais (estourou 10 min) e, enquanto rodava, deixava a reserva deles mais lenta.
+    chave_producao, fila.CHAVE_RESERVA = fila.CHAVE_RESERVA, chave_lock()
     try:
         schema.aplicar(con, nome)
         yield nome
     finally:
+        fila.CHAVE_RESERVA = chave_producao
         con.execute(f'DROP SCHEMA IF EXISTS "{nome}" CASCADE')
         con.close()
 
