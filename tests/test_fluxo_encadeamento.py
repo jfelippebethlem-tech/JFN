@@ -95,6 +95,7 @@ def test_grafo_real_encadeia_os_nativos(real):
     dep = gp["arvore/documento_novo"][0]
     assert dep["payload"]["estagio"] == "E3" and dep["payload"]["concorrencia"] == ["sei_rj_ip", "sei_captura"]
     assert ct["capturar"]["recursos"] == ["navegador"] and ct["expandir:texto"]["recursos"] == ["cpu_leve"]
+    assert ct["expandir:texto"]["prioridade"] < ct["texto"]["prioridade"] - 2   # 15/12: à frente da banda dos urgentes
     alvo = gp["capturar/versao_nova"][0]["payload"]["alvo"]
     assert alvo["tipo"] == "texto" and alvo["payload"]["estagio"] == "E4"
     assert "arquivar/arquivado" in term and "eco/concluido" in term

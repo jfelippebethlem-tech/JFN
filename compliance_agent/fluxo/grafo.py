@@ -424,10 +424,12 @@ class Grafo(_Base):
     # ── consumidores ──
     def contrato_do_estagio(self, ek: str, *, expansao: bool = False) -> dict:
         """Contrato do job NATIVO do estágio (tipo = `estagios.<Ek>.tipo`). O job `expandir:` só lê o PG e
-        enfileira: cpu_leve, em qualquer nó, com a prioridade do estágio que ele alimenta."""
+        enfileira: cpu_leve, em qualquer nó, 3 pontos À FRENTE do estágio que ele alimenta. 15/12/2026: com a mesma
+        prioridade, a fila por valor/urgência (`tools/priorizar_urgentes.py`, até pr−2) pôs 90 mil `texto` a 58 e o
+        `expandir:texto` (60) ficou 9 h sem rodar no `cpu_leve` — o que o it-campo capturava não virava texto."""
         e = self.estagios[ek]
         if expansao:
-            return {"recursos": ["cpu_leve"], "prioridade": e.prioridade, "volta": None, "nos": [],
+            return {"recursos": ["cpu_leve"], "prioridade": e.prioridade - 3, "volta": None, "nos": [],
                     "no_preferido": None, "timeout_s": 600}
         volta = {"nos": list(e.volta.nos), "estagio": ek} if e.volta.nos else None
         if volta and e.volta.recursos:
