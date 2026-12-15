@@ -15,5 +15,7 @@ def test_soma_na_janela_com_fuso_do_no():
     assert s[("pericia_integral", "?")][5] == 1                                                    # falha contada
 
 
-def test_peso_cache_lido_custa_um_decimo():
-    assert G.peso("opus", [1, 0, 0, 1_000_000, 0, 0]) == 0.4 and G.peso("opus", [1, 1_000_000, 0, 0, 0, 0]) == 4
+def test_peso_cache_lido_pelo_preco_publicado():
+    """15/12/2026: preço publicado da família 5.5 — cache lido = 1/20 da entrada (Opus 0,20 × 4; Sonnet 0,10 × 2)."""
+    assert G.peso("opus", [1, 0, 0, 1_000_000, 0, 0]) == 0.2 and G.peso("opus", [1, 1_000_000, 0, 0, 0, 0]) == 4
+    assert G.peso("sonnet", [1, 0, 0, 1_000_000, 0, 0]) == 0.1

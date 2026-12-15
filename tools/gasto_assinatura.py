@@ -14,7 +14,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 # preço relativo por milhão de tokens: entrada, saída, gravação de cache (1,25×), leitura de cache (0,1×)
-PESO = {"opus": (4, 20, 5, 0.4), "sonnet": (2, 10, 2.5, 0.2), "haiku": (0.1, 0.5, 0.125, 0.01)}
+# (entrada, saída, cache gravado 5 min, cache lido) em US$/milhão — preço publicado da API (referência da Anthropic,
+# cache de 03/11/2026): Opus 5.5 4/20, cache lido 0,20; Sonnet 5.5 2/10, cache lido 0,10; Haiku 5.5 0,10/0,50 (até 100 mil
+# tokens de prompt). Gravado 5 min = 1,25 × entrada. 15/12/2026: o cache lido estava no dobro (0,4/0,2), sem fonte;
+# o do Haiku (0,01 = 10% da entrada) segue a regra das outras famílias. É proxy do peso na assinatura, não fatura.
+PESO = {"opus": (4, 20, 5, 0.2), "sonnet": (2, 10, 2.5, 0.1), "haiku": (0.1, 0.5, 0.125, 0.01)}
 NOS = {  # nó → (comando que imprime o fim do log, horas a descontar do relógio do log)
     "vm1": (["tail", "-n", "40000", str(Path.home() / "JFN" / "data" / "claude_motor.log")], 0),
     "vm2": (["ssh", "-o", "ConnectTimeout=10", "-o", "BatchMode=yes", "vm2",
