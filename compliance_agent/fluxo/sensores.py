@@ -53,7 +53,7 @@ CAMINHO_SLOS = RAIZ / "config" / "slos.yaml"
 ORDEM = tuple(s.value for s in (SaudeOperacional.SAUDAVEL, SaudeOperacional.DEGRADADO, SaudeOperacional.ATRASADO,
                                 SaudeOperacional.BLOQUEADO, SaudeOperacional.INDISPONIVEL))
 SAUDAVEL, DEGRADADO, ATRASADO, BLOQUEADO, INDISPONIVEL = ORDEM
-NOS_FLUXO = ("vm1", "vm2", "itcampo")
+NOS_FLUXO = ("vm1", "vm2", "itcampo", "vm3")
 NO_SEM_HEARTBEAT_S = 300
 PAINEL_URL = "http://127.0.0.1:8000"
 ROTAS_MALFORMED = ("comparador/economia", "intel/sancionadas?limite=1", "pericias?limite=1", "ugs")   # as do guardião

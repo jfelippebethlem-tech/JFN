@@ -19,7 +19,7 @@
 #   duplicacoes   escolhas feitas sobre as 29 duplicações do inventário (uma entrada só).
 #   fora          o que NÃO entra na esteira, com o motivo.
 versao: 1
-nos: [vm1, vm2, itcampo]
+nos: [vm1, vm2, itcampo, vm3]
 concorrencia:
   por_fonte: {max: 1, motivo: 'uma coleta por fonte externa ao mesmo tempo (circuit breaker por fonte, §3.4)'}
   siafe_sessao: {max: 1, motivo: 'uma sessão SIAFE por vez; na VM-2, SEI ou SIAFE, nunca os dois (memória vm2-sweeps-e-siafe-sessao-unica)'}
@@ -98,7 +98,8 @@ estagios:
     # passou de 108 mil (70,8 mil entraram no dia; VM-2 + VM-1 tiram ~15 mil/dia) e o PDF ficava na VM-2 esperando
     # (disco a 83%). 758 das 927 capturas pendentes estão no disco do it-campo (24 núcleos, 10 vagas cpu_leve, ocioso).
     # O it-campo é o preferido; a VM-2 continua tirando quando tem vaga; o que não estiver lá vem pelo JFN_E3_ESPELHO.
-    nos: [itcampo, vm2, vm1]
+    # vm3 (15/12, dono: «use todo poder computacional da vm1, 2 e 3 e mais o it campo»): 2 vagas; traz a pasta da VM-2.
+    nos: [itcampo, vm2, vm3, vm1]
     volta:
       nos: [vm1]
     timeout_s: 1800
@@ -281,7 +282,7 @@ estagios:
     tipo: observar
     nome: Observar
     recursos: [cpu_leve]
-    nos: [vm1, vm2, itcampo]
+    nos: [vm1, vm2, itcampo, vm3]
     volta:
       nos: [vm1, vm2]
     timeout_s: 900
@@ -2200,6 +2201,20 @@ rotinas:
     - {cron: '17 */6 * * *'}
     origem: [vm2-git-pull-no-inicio-dos-scripts]
     efeito: {descricao: 'o HEAD do worker é o anunciado pelo origin e a árvore confere por md5 (a CLI só imprime depois de conferir)', log_contem: 'deploy_worker: HEAD [0-9a-f]{40} confere'}
+  deploy_vm3:
+    estagio: E17
+    descricao: 'Deploy por evento na VM-3 (manter:deploy_vm3): o mesmo deploy_worker da VM-2 na árvore ~/JFN-worker da VM-3, recarga do supervisor só se o HEAD mudou'
+    comando: ['{py}', -m, tools.deploy_worker, --unit, jfn-fluxo@vm3.service]
+    recursos: [cpu_leve]
+    nos: [vm3]
+    timeout_s: 600
+    prioridade: 15
+    nota: '15/12/2026 (dono: «use todo poder computacional da vm1, 2 e 3 e mais o it campo»): a VM-3 entra como nó do fluxo (E4 texto). Origem da árvore = main da VM-1 por ssh, como a VM-2'
+    evento: {depende: [codigo_commit], debounce_s: 60, agrupar: true}
+    agenda:
+    - {cron: '27 */6 * * *'}
+    origem: [novo-20261215-vm3-no-do-fluxo]
+    efeito: {descricao: 'o HEAD do worker da VM-3 é o anunciado pelo origin e a árvore confere por md5 (a CLI só imprime depois de conferir)', log_contem: 'deploy_worker: HEAD [0-9a-f]{40} confere'}
   limpar_copias_vm1:
     estagio: E17
     descricao: 'Cópia quente redundante de PDF SEI (vm1): sai só o que o E7 já guardou no frio com md5 (plano de storage 3/12, passo 3)'
@@ -2221,6 +2236,17 @@ rotinas:
     agenda:
     - {cron: '10 5 * * *'}
     origem: [novo-20261203-limpar-copias]
+    efeito: {descricao: 'imprime o relatório da limpeza (candidatos, recentes, divergentes, apagados, GB)', log_contem: 'limpar_copias_redundantes: \{'}
+  limpar_copias_vm3:
+    estagio: E17
+    descricao: 'Cópia quente redundante de PDF SEI (vm3): sai só o que o E7 já guardou no frio com md5 (plano de storage 3/12, passo 3)'
+    comando: ['{py}', -m, tools.limpar_copias_redundantes, --no, vm3, --aplicar, --teto-gb, '40']
+    recursos: [disco]
+    nos: [vm3]
+    timeout_s: 10800
+    agenda:
+    - {cron: '20 */6 * * *'}
+    origem: [novo-20261215-vm3-no-do-fluxo]
     efeito: {descricao: 'imprime o relatório da limpeza (candidatos, recentes, divergentes, apagados, GB)', log_contem: 'limpar_copias_redundantes: \{'}
   limpar_copias_itcampo:
     estagio: E17
@@ -3202,6 +3228,21 @@ rotinas:
     - {cron: '3-59/10 * * * *'}
     origem: [ronda, painel_vigia, guardiao_db_malformed, keepalive, handoff_watcher, vm_guard_navegador, pipelines_slo, sentinela_integridade, automelhoria_geral]
     efeito: {descricao: 'linhas da coleta recontadas em fluxo.metricas pela etiqueta `coleta` (a CLI só imprime depois de conferir)', log_contem: 'observar: [1-9][0-9]* linha\(s\) conferida\(s\) em fluxo\.metricas'}
+  observar_vm3:
+    estagio: E18
+    descricao: 'E18 observar (vm3): sensores do nó (PSI, disco e tendência, swap, memória, fila p50/p95, WAL, backup e restauração, integridade do compliance.db, painel, custo e custo por processo, frescor; no PG: captura útil, duplicidade, cobertura, prova numérica; fp_medida dos detectores; it-campo alcançável) gravados em fluxo.metricas, julgados por config/slos.yaml'
+    comando: ['{py}', -m, compliance_agent.aplicacao.estagios.observar, coletar, --no, vm3]
+    recursos: [cpu_leve]
+    nos: [vm3]
+    timeout_s: 1200
+    prioridade: 25
+    ativa: false
+    bloqueio: 'parada de obras (24/11/2026): religa na O9.0, quando o jfn-fluxo@vm3 estiver no ar; até lá a coleta só roda à mão'
+    nota: 'O8.1. Comando = o estágio nativo `observar` (aplicacao/estagios/observar.py) pela CLI, que roda handler + efeito do contrato: o grafo só agenda `legado:<rotina>`; quando agendar tipo nativo, a rotina passa a enfileirar `observar` com payload {}. Sensores caros são espaçados pela própria série (quick_check, frescor, captura, prova, custo por processo, detectores 1 h; cobertura da perícia 6 h)'
+    agenda:
+    - {cron: '9-59/10 * * * *'}
+    origem: [novo-20261215-vm3-no-do-fluxo]
+    efeito: {descricao: 'linhas da coleta recontadas em fluxo.metricas pela etiqueta `coleta` (a CLI só imprime depois de conferir)', log_contem: 'observar: [1-9][0-9]* linha\(s\) conferida\(s\) em fluxo\.metricas'}
   observar_itcampo:
     estagio: E18
     descricao: 'E18 observar (itcampo): sensores do nó (PSI, disco e tendência, swap, memória, fila p50/p95, WAL, backup e restauração, integridade do compliance.db, painel, custo e custo por processo, frescor; no PG: captura útil, duplicidade, cobertura, prova numérica; fp_medida dos detectores; it-campo alcançável) gravados em fluxo.metricas, julgados por config/slos.yaml'
@@ -3519,3 +3560,4 @@ nativos:
        nota: 'sensores do nó → fluxo.metricas; nativo no lugar das legadas observar_<nó> (desligadas)'}
     - {id: e18_observar_vm2, estagio: E18, cron: '3-59/10 * * * *', payload: {nos: [vm2]}}
     - {id: e18_observar_itcampo, estagio: E18, cron: '6-59/10 * * * *', payload: {nos: [itcampo]}}
+    - {id: e18_observar_vm3, estagio: E18, cron: '9-59/10 * * * *', payload: {nos: [vm3]}}
