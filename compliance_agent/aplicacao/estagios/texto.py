@@ -66,6 +66,7 @@ RAIZ_TEXTO_PADRAO = A.RAIZ / "data" / "sei_texto"
 ENV_RAIZ_TEXTO = "JFN_TEXTO_RAIZ"
 SQL_TEXTO_OCR = A.RAIZ / "deploy" / "vm2" / "postgres" / "texto_ocr_001.sql"
 SQL_TEXTO_OCR_002 = A.RAIZ / "deploy" / "vm2" / "postgres" / "texto_ocr_002.sql"   # versão do estágio na chave
+SQL_TEXTO_OCR_003 = A.RAIZ / "deploy" / "vm2" / "postgres" / "texto_ocr_003.sql"   # índice arquivamento(sha256)
 QUEBRA = "\f"
 _RX_SEGURO = re.compile(r"[^0-9A-Za-z_.#-]+")
 
@@ -76,13 +77,13 @@ def conectar(dsn: str | None = None, esquema: str | None = None):
 
 
 def aplicar_schema(dsn: str, esquema: str | None = None) -> None:
-    """E2/E3 (evidências + aquisição + captura) e depois texto_ocr_001/002 — idempotente, só acrescenta."""
+    """E2/E3 (evidências + aquisição + captura) e depois texto_ocr_001/002/003 — idempotente, só acrescenta."""
     import psycopg
 
     from compliance_agent.fluxo.schema import renderizar
     A.aplicar_schema(dsn, esquema)
     with psycopg.connect(dsn, autocommit=True) as c:
-        for arq in (SQL_TEXTO_OCR, SQL_TEXTO_OCR_002):
+        for arq in (SQL_TEXTO_OCR, SQL_TEXTO_OCR_002, SQL_TEXTO_OCR_003):
             c.execute(renderizar(arq.read_text(encoding="utf-8"), A.esquema_vigente(esquema)))
 
 
