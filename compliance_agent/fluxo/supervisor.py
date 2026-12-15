@@ -280,6 +280,13 @@ class Supervisor:
         if self.ritmo is None:
             self.ritmo = self._motivo_ritmo
         v = schema.verificar(self.con, self.esquema)
+        # 15/12/2026 (§96): faltava só o REGISTRO da fluxo_006 (o índice já existia, criado à mão) e VM-2, it-campo e
+        # VM-1 ficaram em laço de reinício por até 2h20. Se só faltam migrações, aplica as que faltam (as registradas não
+        # rodam de novo; trava com tempo-limite) e confere de novo; qualquer outra falta segue recusando o boot.
+        if not v["ok"] and all(f.startswith("migração ") for f in v["faltando"]):
+            log.warning("schema %s sem %s: aplicando as migrações que faltam", self.esquema, v["faltando"])
+            schema.aplicar(self.con, self.esquema)
+            v = schema.verificar(self.con, self.esquema)
         if not v["ok"]:
             raise RuntimeError(f"schema {self.esquema} incompleto: {v['faltando']}")
         self.aplicar_interruptores()

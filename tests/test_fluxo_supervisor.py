@@ -481,3 +481,15 @@ def test_volta_quieta_nao_vai_ao_log_info():
     assert volta_com_movimento({**quieta, "lancados": 2})
     assert volta_com_movimento({**quieta, "leases_perdidos": 1})
     assert volta_com_movimento({**quieta, "planejador": {}})
+
+
+@precisa_pg
+def test_boot_registra_migracao_que_falta_em_vez_de_laco(con, esquema_tmp):
+    """15/12/2026 (§96): faltando só a LINHA de uma migração (o objeto já existia), o supervisor subia em laço de
+    reinício por horas. Agora aplica a que falta e sobe."""
+    con.execute("DELETE FROM migracoes WHERE versao = 'fluxo_007'")
+    sup = _sup(esquema_tmp)
+    try:
+        assert con.execute("SELECT count(*) FROM migracoes WHERE versao = 'fluxo_007'").fetchone()[0] == 1
+    finally:
+        sup.con.close()
