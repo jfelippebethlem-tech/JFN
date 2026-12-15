@@ -22,7 +22,7 @@ def test_urgente_um_ponto_a_frente_e_controle_negativo(con):
     con.execute("UPDATE jobs SET estado = 'feito' WHERE chave = 'arvore:feito'")
     r = PU.aplicar(con, {"vig", "vig2", "vig3"}, BASE)
     assert r == {"arvore": 1, "periciar": 1}
-    assert (_pr(con, "arvore:vig"), _pr(con, "periciar:vig")) == (49, 39)
+    assert (_pr(con, "arvore:vig"), _pr(con, "periciar:vig")) == (48, 38)
     assert (_pr(con, "arvore:comum"), _pr(con, "arvore:mao"), _pr(con, "arvore:feito")) == (50, 10, 50)
     assert PU.aplicar(con, {"vig", "vig2", "vig3"}, BASE) == {}                             # idempotente
     assert PU.aplicar(con, {"vig"}, BASE) == {}                     # vig2 (ajuste à mão, 10) não é tocado
@@ -46,7 +46,21 @@ def test_citado_por_urgente_tambem_sobe(con):
     fila.enfileirar(con, "arvore", "arvore:origem", {"processo": "orig", "citado_por": "vig"}, prioridade=50)
     fila.enfileirar(con, "arvore", "arvore:alheio", {"processo": "x", "citado_por": "outro"}, prioridade=50)
     assert PU.aplicar(con, {"vig"}, BASE) == {"arvore": 1}
-    assert (_pr(con, "arvore:origem"), _pr(con, "arvore:alheio")) == (49, 50)
+    assert (_pr(con, "arvore:origem"), _pr(con, "arvore:alheio")) == (48, 50)
     assert PU.aplicar(con, {"vig"}, BASE) == {}                                             # idempotente
     assert PU.aplicar(con, set(), BASE) == {"arvore:devolvidos": 1}                        # vig saiu: o citado volta
     assert _pr(con, "arvore:origem") == 50
+
+
+def test_valor_alto_um_ponto_urgente_dois(con):
+    """15/12/2026 (item 26, fila por valor): OB paga ≥ R$ 1 mi sobe 1; urgente sobe 2 mesmo com valor; o resto fica."""
+    for p in ("rico", "pobre", "vig"):
+        fila.enfileirar(con, "arvore", f"arvore:{p}", {"processo": p}, prioridade=50)
+    assert PU.aplicar(con, {"vig"}, BASE, valor={"rico", "vig"}) == {"arvore": 2}
+    assert [_pr(con, f"arvore:{p}") for p in ("rico", "pobre", "vig")] == [49, 50, 48]
+    assert PU.aplicar(con, {"vig"}, BASE, valor={"rico", "vig"}) == {}                      # idempotente
+    assert PU.aplicar(con, set(), BASE, valor={"rico", "vig"}) == {"arvore": 1}             # vig: urgente → valor
+    assert _pr(con, "arvore:vig") == 49
+    assert PU.aplicar(con, set(), BASE) == {"arvore:devolvidos": 2}
+    assert PU.aplicar(con, {"vig"}, BASE, valor={"rico"}) == {"arvore": 2}
+    assert PU.aplicar(con, set(), BASE, desfazer=True) == {"arvore": 2}

@@ -3135,7 +3135,7 @@ rotinas:
     efeito: {descricao: 'a linha final do remédio diz nada ou curado', log_contem: 'remedio quarentena: (nada|curado) — '}
   priorizar_urgentes:
     estagio: E18
-    descricao: 'urgente do dono em TODA a cadeia (4/12/2026, dono: «priorizar as perícias de todos os contratos vigentes no Governo do Estado do RJ»): job em fila de processo de lente urgente (config/lentes.yaml: contratos_vigentes, derivada do SIGA) fica 1 ponto à frente do seu estágio (prioridade do contrato − 1; contratos são múltiplos de 5, nunca passa outro estágio). Sem isto a fila do estágio anda por chegada: 8.552 árvores na frente, ~99/dia'
+    descricao: 'urgente do dono em TODA a cadeia (4/12/2026, dono: «priorizar as perícias de todos os contratos vigentes no Governo do Estado do RJ»): job em fila de processo de lente urgente (config/lentes.yaml: contratos_vigentes, derivada do SIGA) fica 2 pontos à frente do seu estágio e o de OB paga ≥ R$ 1 mi, 1 ponto (15/12/2026, dono: fila por valor; contratos são múltiplos de 5, nunca passa outro estágio). Sem isto a fila do estágio anda por chegada: 8.552 árvores na frente, ~99/dia'
     comando: ['{py}', -m, tools.priorizar_urgentes, --aplicar]
     recursos: [cpu_leve]
     nos: [vm1]
