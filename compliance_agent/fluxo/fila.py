@@ -178,25 +178,14 @@ def reservar(con, no: str, recursos_livres: Mapping[str, int] | Iterable[str], p
 NO_SEM_HEARTBEAT_S = 300            # = planejador.NO_SEM_HEARTBEAT_S (§3.5)
 ESPERA_MONTANTE_MAX_S = 1800        # montante elegível há mais que isto está barrado por fora: não segura o dependente
 CHAVE_RESERVA = 4243                # advisory lock da reserva (≠ 42 da liderança)
-_SQL_RESERVAR = """
-WITH ocupadas AS (
-  SELECT t.tag, count(*) AS n FROM jobs r, jsonb_array_elements_text(r.payload->'concorrencia') t(tag)
-  WHERE r.estado = 'reservado' AND jsonb_typeof(r.payload->'concorrencia') = 'array' GROUP BY t.tag),
-cheias AS (
-  SELECT coalesce(array_agg(tag), '{}') AS tags FROM ocupadas
-  WHERE n >= coalesce((%(tetos)s::jsonb ->> split_part(tag, ':', 1))::int, 2147483647)),
-seguram AS (
-  SELECT coalesce(array_agg(DISTINCT u.tipo || '|' || coalesce(u.payload->>'processo', '')), '{}') AS chaves FROM jobs u
-  WHERE u.estado = 'reservado'
-     OR (u.estado = 'fila' AND u.disponivel_em <= now() AND u.disponivel_em > now() - make_interval(secs => %(espera)s))),
-vivos AS (
-  SELECT coalesce(array_agg(x.no), '{}') AS nos FROM nos x
-  WHERE x.heartbeat_em > now() - make_interval(secs => %(sem_hb)s)),
-liberados AS (SELECT coalesce(array_agg(l.estagio), '{}') AS estagios FROM liberacao l)
-UPDATE jobs SET estado = 'reservado', dono = %(no)s, ficha = nextval('fichas'), tentativas = tentativas + 1,
-       prazo = now() + make_interval(secs => %(prazo)s), heartbeat_em = now(), iniciado_em = now()
-WHERE id = (
-  SELECT j.id FROM jobs j, cheias, seguram, vivos, liberados
+# 15/12/2026 (medido no PG da VM-2): a ordem do candidato tem a preferência de nó no 2º lugar —
+# (no_preferido IS DISTINCT FROM no) —, que nenhum índice serve. Para a VM-2 com só `cpu_leve` livre o PG lia os 100.729
+# textos elegíveis (todos preferem o it-campo), avaliava os filtros em cada um e só então ordenava: 26 s por reserva,
+# SOB a trava global que serializa as 4 máquinas. Agora são duas buscas que param no 1º elegível — o melhor PREFERIDO
+# (índice jobs_fila_pref_ix, fluxo_006) e o melhor de TODOS (jobs_fila_ix) — e vence o menor pela MESMA ordem de
+# antes. Mesma escolha: se o vencedor antigo é preferido, ele é o melhor preferido; se não é, tem prioridade menor que
+# qualquer preferido (senão um preferido o venceria) e é o melhor de todos. Testes: tests/test_fluxo_fila_pg.py.
+_SQL_CANDIDATO = """  SELECT j.id, j.prioridade, j.no_preferido, j.disponivel_em FROM jobs j, cheias, seguram, vivos, liberados
   WHERE j.estado = 'fila' AND j.disponivel_em <= now()
     AND (%(tipos)s::text[] IS NULL OR j.tipo = ANY(%(tipos)s::text[]))
     AND (((NOT (j.payload ? 'nos') OR j.payload->'nos' ? %(no)s) AND j.recursos <@ %(livres)s::text[])
@@ -213,8 +202,34 @@ WHERE id = (
              AND u.tipo IN (SELECT jsonb_array_elements_text(j.payload->'montante'))))
     AND (NOT %(liberacao)s OR NOT (j.payload ? 'estagio') OR j.payload->>'estagio' = ANY(liberados.estagios))
     AND (NOT (j.recursos && %(rec_restrito)s::text[]) OR j.tipo = ANY(%(tipos_permitidos)s::text[]))
-  ORDER BY j.prioridade, (j.no_preferido IS DISTINCT FROM %(no)s), j.disponivel_em, j.id
+"""
+
+_SQL_RESERVAR = """
+WITH ocupadas AS (
+  SELECT t.tag, count(*) AS n FROM jobs r, jsonb_array_elements_text(r.payload->'concorrencia') t(tag)
+  WHERE r.estado = 'reservado' AND jsonb_typeof(r.payload->'concorrencia') = 'array' GROUP BY t.tag),
+cheias AS (
+  SELECT coalesce(array_agg(tag), '{}') AS tags FROM ocupadas
+  WHERE n >= coalesce((%(tetos)s::jsonb ->> split_part(tag, ':', 1))::int, 2147483647)),
+seguram AS (
+  SELECT coalesce(array_agg(DISTINCT u.tipo || '|' || coalesce(u.payload->>'processo', '')), '{}') AS chaves FROM jobs u
+  WHERE u.estado = 'reservado'
+     OR (u.estado = 'fila' AND u.disponivel_em <= now() AND u.disponivel_em > now() - make_interval(secs => %(espera)s))),
+vivos AS (
+  SELECT coalesce(array_agg(x.no), '{}') AS nos FROM nos x
+  WHERE x.heartbeat_em > now() - make_interval(secs => %(sem_hb)s)),
+liberados AS (SELECT coalesce(array_agg(l.estagio), '{}') AS estagios FROM liberacao l),
+pref AS (""" + _SQL_CANDIDATO + """    AND j.no_preferido = %(no)s
+  ORDER BY j.prioridade, j.disponivel_em, j.id
+  LIMIT 1 FOR UPDATE OF j SKIP LOCKED),
+geral AS (""" + _SQL_CANDIDATO + """  ORDER BY j.prioridade, j.disponivel_em, j.id
   LIMIT 1 FOR UPDATE OF j SKIP LOCKED)
+UPDATE jobs SET estado = 'reservado', dono = %(no)s, ficha = nextval('fichas'), tentativas = tentativas + 1,
+       prazo = now() + make_interval(secs => %(prazo)s), heartbeat_em = now(), iniciado_em = now()
+WHERE id = (
+  SELECT c.id FROM (SELECT * FROM pref UNION ALL SELECT * FROM geral) c
+  ORDER BY c.prioridade, (c.no_preferido IS DISTINCT FROM %(no)s), c.disponivel_em, c.id
+  LIMIT 1)
 RETURNING id, tipo, chave, ficha, payload,
   CASE WHEN payload ? 'nos' AND NOT (payload->'nos' ? %(no)s) AND jsonb_typeof(volta->'recursos') = 'array'
        THEN ARRAY(SELECT jsonb_array_elements_text(volta->'recursos')) ELSE recursos END,
