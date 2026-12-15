@@ -197,6 +197,39 @@ def test_insubstituivel_exige_dois_provedores(amb):
     assert r["copias"] == {"gdrive": "ok", segunda[0]: "ok"} and not g.exists()
 
 
+def test_backup_com_drive_recusando_vai_ao_hd2_no_lugar_do_principal(amb, monkeypatch):
+    """Dono 15/12/2026 («1 pode fazer»): o Drive devolvia «tráfego incomum» no envio do backup e o fluxo refazia o
+    snapshot inteiro até 7×/dia. O HD2 ocupa a vaga do principal NESTA geração; a 2ª cópia segue noutro remoto."""
+    tmp, raiz = amb
+    monkeypatch.setenv("JFN_MAQUINA", "vm1")
+    A.configurar()
+    segunda = [n for n in A.POLITICA["insubstituivel"][1] if n != "hd2"]
+    f = _arquivos(raiz)[0]
+    r = A.guardar(f, "backup_db", apagar_local=True, rc=NuvemFalsa(tmp / "nuvem", mentir_envio={"gdrive"}),
+                  con=A.conectar(), reserva_principal="hd2")
+    assert r["copias"]["gdrive"] == "sumida" and r["copias"]["hd2"] == "ok"
+    assert r["copias"][segunda[0]] == "ok" and r["apagado"] and not f.exists()
+    monkeypatch.undo()
+    A.configurar()                                    # devolve a config do nó de teste aos outros testes
+
+
+def test_reserva_nao_conta_duas_vezes_nem_sem_pedido(amb, monkeypatch):
+    """Sem 2ª cópia noutro remoto, o HD2 sozinho não libera o local; e sem `reserva_principal` nada muda."""
+    tmp, raiz = amb
+    monkeypatch.setenv("JFN_MAQUINA", "vm1")
+    A.configurar()
+    fora = {n for n in A.POLITICA["insubstituivel"][1] if n != "hd2"}
+    f, g = _arquivos(raiz)[:2]
+    r = A.guardar(f, "backup_db", apagar_local=True, rc=NuvemFalsa(tmp / "nuvem", mentir_envio={"gdrive"}, fora=fora),
+                  con=A.conectar(), reserva_principal="hd2")
+    assert r["copias"].get("hd2") == "ok" and not r["apagado"] and f.exists()
+    r = A.guardar(g, "backup_db", apagar_local=True, rc=NuvemFalsa(tmp / "nuvem", mentir_envio={"gdrive"}),
+                  con=A.conectar())
+    assert "hd2" not in r["copias"] and not r["apagado"] and g.exists()
+    monkeypatch.undo()
+    A.configurar()
+
+
 def test_segunda_copia_vai_para_a_que_couber(amb):
     """Dono 21/11: insubstituível = Drive + B2 OU R2 — a que couber. B2 no teto → R2; B2 caiu → R2."""
     tmp, raiz = amb

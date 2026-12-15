@@ -1139,11 +1139,23 @@ def liberado_para_apagar(con: sqlite3.Connection, chave: str, ciclo: str) -> boo
     return vagas_satisfeitas(r["natureza"], copias_conferidas_no_ciclo(con, chave, ciclo))
 
 
+def _liberado_pela_reserva(con: sqlite3.Connection, u: "Unidade", ciclo: str, reserva: str | None) -> bool:
+    """A reserva conferida neste ciclo vale pelo principal; a 2ª vaga exige OUTRO remoto conferido (nunca ela mesma)."""
+    if not reserva or u.natureza != "insubstituivel":
+        return False
+    conf = copias_conferidas_no_ciclo(con, u.chave, ciclo)
+    resto = conf - {reserva}
+    return reserva in conf and all(set(vaga) & resto for vaga in POLITICA["insubstituivel"][1:])
+
+
 def guardar(arquivo: str | Path, classe: str, apagar_local: bool = False, rc: Rclone | None = None,
-            con: sqlite3.Connection | None = None) -> dict:
+            con: sqlite3.Connection | None = None, reserva_principal: str | None = None) -> dict:
     """Porta para qualquer ferramenta: sobe um arquivo pela política da classe, confere, indexa.
 
     `apagar_local=True` só apaga se TODAS as cópias exigidas foram conferidas agora; o journal grava antes.
+    `reserva_principal` (dono 15/12/2026, backup): se o principal recusar o envio (o Drive devolve a página de
+    «tráfego incomum»), a cópia vai a este remoto e ele ocupa a vaga do principal NESTA geração — desde que outro
+    remoto, distinto dele, tenha a 2ª cópia conferida. Sem isso o backup refazia o snapshot inteiro várias vezes.
     """
     if classe not in CLASSES:
         raise ValueError(f"classe desconhecida: {classe} (válidas: {', '.join(sorted(CLASSES))})")
@@ -1155,8 +1167,14 @@ def guardar(arquivo: str | Path, classe: str, apagar_local: bool = False, rc: Rc
     ciclo = "guardar-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     u = unidade_arquivo(p, classe)
     res = enviar_unidade(con, rc, u, ciclo)
+    principal = NUVENS["principal"]
+    if (reserva_principal and reserva_principal != principal and u.natureza == "insubstituivel"
+            and res.get(principal) != "ok" and res.get(reserva_principal) != "ok"):
+        journal(con, "reserva_principal", u.chave, f"{principal}: {res.get(principal)} → {reserva_principal}", ciclo)
+        res[reserva_principal] = _enviar_a(con, rc, u, reserva_principal, ciclo)
     apagado = False
-    if apagar_local and liberado_para_apagar(con, u.chave, ciclo):
+    if apagar_local and (liberado_para_apagar(con, u.chave, ciclo)
+                         or _liberado_pela_reserva(con, u, ciclo, reserva_principal)):
         if hashes(p)[0] == u.md5:
             journal(con, "apagar_local", str(p), f"cópias {sorted(res)}", ciclo)
             p.unlink()
@@ -1985,6 +2003,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("obter"); p.add_argument("caminho"); p.add_argument("--restaurar", action="store_true")
     p = sub.add_parser("guardar"); p.add_argument("arquivo"); p.add_argument("--classe", required=True)
     p.add_argument("--apagar-local", action="store_true")
+    p.add_argument("--reserva-principal", default=None, help="remoto que ocupa a vaga do principal se ele recusar")
     sub.add_parser("resumo")
     p = sub.add_parser("conferir"); p.add_argument("--amostra", type=int, default=20)
     sub.add_parser("sincronizar")
@@ -2014,7 +2033,8 @@ def main(argv=None) -> int:
         print(obter(a.caminho, restaurar=a.restaurar))
         return 0
     if a.cmd == "guardar":
-        print(json.dumps(guardar(a.arquivo, a.classe, apagar_local=a.apagar_local), ensure_ascii=False))
+        print(json.dumps(guardar(a.arquivo, a.classe, apagar_local=a.apagar_local,
+                                     reserva_principal=a.reserva_principal), ensure_ascii=False))
         return 0
     if a.cmd == "resumo":
         print(json.dumps(resumo(), ensure_ascii=False, indent=1, default=str))

@@ -58,7 +58,8 @@ fi
 ARQ="$CIF"
 
 # 3) guardar pela porta única (2 provedores, hash conferido, só então apaga o local)
-OUT=$(nice -n 15 timeout 10800 $PY -m compliance_agent.armazenamento guardar "$ARQ" --classe backup_db --apagar-local)
+OUT=$(nice -n 15 timeout 10800 $PY -m compliance_agent.armazenamento guardar "$ARQ" --classe backup_db --apagar-local \
+  --reserva-principal "$ARQUIVO")   # Drive recusou → o HD2 ocupa a vaga do principal nesta geração (dono 15/12)
 RC=$?
 echo "[backup] guardar rc=$RC $OUT"
 DEST=$($PY -c "import json,sys
