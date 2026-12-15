@@ -48,6 +48,11 @@ if ! cmp -s "$AQUI/postgresql.conf.d/jfn.conf" "$CONF_DIR/conf.d/jfn.conf"; then
     install -o postgres -g postgres -m 644 "$AQUI/postgresql.conf.d/jfn.conf" "$CONF_DIR/conf.d/jfn.conf"
     mudou=1
 fi
+# 15/12/2026: JIT desligado em arquivo próprio (jfn-jit.conf) — vale só com reload, sem reiniciar
+if ! cmp -s "$AQUI/postgresql.conf.d/jfn-jit.conf" "$CONF_DIR/conf.d/jfn-jit.conf"; then
+    install -o postgres -g postgres -m 644 "$AQUI/postgresql.conf.d/jfn-jit.conf" "$CONF_DIR/conf.d/jfn-jit.conf"
+    systemctl reload postgresql
+fi
 # Sem WAL-G configurado o archive_command falharia e o pg_wal cresceria até encher o disco (que é justamente o
 # recurso escasso da VM-2). Ou há walg.yaml, ou o dono pediu explicitamente para subir sem backup.
 SEM_BACKUP="$CONF_DIR/conf.d/zz-jfn-sem-backup.conf"
