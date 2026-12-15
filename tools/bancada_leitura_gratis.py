@@ -12,6 +12,7 @@ Não grava em `fatos`; saída em data/bancada_leitura_gratis/<modelo>.json. Gemi
 anti-cobrança e o cap mensal de `free_llm`).
 
 Uso: python -m tools.bancada_leitura_gratis --modelo gemini-4-hydrogen --processos 20
+     python -m tools.bancada_leitura_gratis --modelo openrouter:z-ai/glm-5.3:free --processos 2   (50 req/dia/conta)
      python -m tools.bancada_leitura_gratis --modelo extra:runcrate:deepseek-ai/DeepSeek-V4.1-Flash --processos 10
 """
 from __future__ import annotations
@@ -55,6 +56,17 @@ def _extra(modelo: str, sistema: str, texto: str) -> str:
     return F.extra_chat(prov, texto, system=sistema, max_tokens=8000)
 
 
+def _openrouter(modelo: str, sistema: str, texto: str) -> str:
+    """`openrouter:<id>` — só `:free` (a guarda de free_llm recusa outro id antes de chamar)."""
+    from compliance_agent.llm import free_llm as F
+    chave = F._openrouter_key()
+    if not chave:
+        raise RuntimeError("sem chave do OpenRouter")
+    msgs = [{"role": "system", "content": sistema}, {"role": "user", "content": texto}]
+    return F._openai_compat_chat_sync_retry(F.OPENROUTER_BASE, chave, F._forcar_free(modelo.split(":", 1)[1]), msgs,
+                                           max_tokens=8000, extra_headers=F.OPENROUTER_HEADERS)
+
+
 def _ler(proc: str, modelo: str) -> tuple[list[dict], int, int]:
     from compliance_agent import direcionamento_cerebro as dc
     fatias, _ = L.fatiar(L._pasta_do(proc))
@@ -66,6 +78,8 @@ def _ler(proc: str, modelo: str) -> tuple[list[dict], int, int]:
         try:
             if modelo.startswith("extra:"):
                 resp = _extra(modelo, L.SISTEMA, texto)
+            elif modelo.startswith("openrouter:"):
+                resp = _openrouter(modelo, L.SISTEMA, texto)
             else:
                 resp = asyncio.run(dc.gerar_gemini(msgs, model=modelo, max_tokens=8000, json_saida=True,
                                                    tarefa="bancada_leitura_gratis"))
@@ -90,8 +104,11 @@ def main() -> int:
     ap.add_argument("--modelo", required=True)
     ap.add_argument("--processos", type=int, default=20)
     a = ap.parse_args()
-    if not a.modelo.startswith(("gemini", "extra:")):
-        sys.exit("só Gemini dos projetos sem faturamento ou extra:<provedor>:<modelo> do pool grátis")
+    if not a.modelo.startswith(("gemini", "extra:", "openrouter:")):
+        sys.exit("só Gemini dos projetos sem faturamento, extra:<provedor>:<modelo> do pool grátis ou "
+                 "openrouter:<id>:free")
+    if a.modelo.startswith("openrouter:") and not a.modelo.endswith(":free"):
+        sys.exit("OpenRouter só :free (regra do dono)")
     con = L._con()
     procs = [r[0] for r in con.execute(
         "SELECT processo FROM leituras WHERE versao=? AND estagio=? AND fatias BETWEEN 1 AND 4 ORDER BY processo",
@@ -115,7 +132,9 @@ def main() -> int:
         for k in tot:
             tot[k] += linha[k]
         print(json.dumps({k: v for k, v in linha.items() if k != "exemplos_conflito"}), flush=True)
-    tot["recall"] = round(tot["acertos"] / tot["gabarito"], 3) if tot["gabarito"] else None
+    # 15/12/2026: GLM-5.3 deu 429 em TODAS as fatias e saía «recall 0.0» — INDISPONÍVEL ≠ 0: sem fatia válida não há medida.
+    validas = tot["fatias"] - tot["invalidas"]
+    tot["recall"] = round(tot["acertos"] / tot["gabarito"], 3) if tot["gabarito"] and validas > 0 else None
     saida = RAIZ / "data" / "bancada_leitura_gratis"
     saida.mkdir(exist_ok=True)
     (saida / f"{a.modelo.replace('/', '_').replace(':', '_')}.json").write_text(json.dumps({"modelo": a.modelo, "total": tot, "processos": det},
