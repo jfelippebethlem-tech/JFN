@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """automelhoria_executor — o braço que FALTAVA na automelhoria: toda madrugada, o Opus pega os itens mais graves da fila
-única (`data/automelhoria_fila.json`), prepara o conserto COM TESTE numa branch separada e manda ao Yoda para o ✅.
+única (`data/automelhoria_fila.json`), prepara o conserto COM TESTE numa branch separada; o FORTE é aplicado sozinho (portão + ff, dono 15/12/2026)
+e o Yoda avisa o que entrou.
 
 POR QUE EXISTE (20/11/2026). A fila tinha 24 itens abertos, 8 reincidindo desde 11/11, e ninguém agia: o sensor via, o
 aviso chegava, e o conserto dependia de alguém lembrar. O dono: "pode ligar o executor noturno da automelhoria".
 
-O QUE NUNCA FAZ: não mexe na branch viva nem na árvore de trabalho do ~/JFN (trabalha num `git worktree` próprio), não dá
-push, não toca em .env/credencial, não roda SIAFE/SEI/navegador. Aplicar é do dono: o resumo vai ao Telegram e o ✅ é
-pelo /cc do Yoda ("aplique a branch automelhoria/…"), o mesmo fluxo plano→✅→execução.
+O QUE NUNCA FAZ: o Opus trabalha num `git worktree` próprio, nunca na árvore do ~/JFN; não toca em .env/credencial,
+não roda SIAFE/SEI/navegador. APLICAR (dono 15/12/2026, sem ✅): só o conserto FORTE, pelo portão completo, ff do main
+e push por SHA (`aplicar`); o resto fica na branch e o aviso diz por quê. Item ⚖️/🔒 (`ao_dono`) nunca é pego.
 
 Cota: tarefa `automelhoria_executor` da reserva (`llm/contingencia.RESERVA_OPUS`) — passa no nível ECONOMIA do ritmo
 semanal, nunca no CONTIDO. No máximo `--max` itens por noite, cada um com prazo.
@@ -162,6 +163,46 @@ def executar(it: dict) -> dict:
             "resumo": resumo, "ts": time.time(), "criterio_forte": forte, "criterio": criterio}
 
 
+# 15/12/2026 — dono: «pode fazer automelhoria automaticamente. não precisa do meu ok, apenas que você seja certeiro,
+# assertivo e honesto». O conserto FORTE (teste no diff) é aplicado sozinho, pelo MESMO caminho dos commits à mão: a
+# branch é reaplicada sobre o main local atual (conflito = não aplica), o portão completo testa base → ponta, o main
+# avança só por ff e o push é por SHA. Qualquer falha deixa a branch como estava e o aviso diz o motivo. Desfazer =
+# `git revert <sha>` (vai no aviso).
+PORTAO_S = 1800
+
+
+def _ok(*args, cwd=_REPO, timeout=300) -> tuple[bool, str]:
+    r = subprocess.run(list(args), cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    return r.returncode == 0, (r.stdout + r.stderr).strip()[-400:]
+
+
+def aplicar(r: dict, repo: Path = _REPO) -> dict:
+    """Leva o conserto FORTE ao main. Devolve {"aplicado": bool, "sha": ..., "motivo": ...}."""
+    if not (r.get("branch") and r.get("criterio_forte")):
+        return {"aplicado": False, "motivo": r.get("criterio") or "sem conserto"}
+    wt = WT_BASE / r["branch"].split("/", 1)[1]
+    base = _git("rev-parse", "main", cwd=repo)
+    ok, saida = _ok("git", "rebase", "-q", base, cwd=wt)
+    if not ok:
+        _ok("git", "rebase", "--abort", cwd=wt)
+        return {"aplicado": False, "motivo": f"conflito ao reaplicar sobre o main: {saida[-200:]}"}
+    ponta = _git("rev-parse", "HEAD", cwd=wt)
+    try:
+        ok, saida = _ok(str(PY), "-m", "tools.portao", "testar", base, ponta, cwd=repo, timeout=PORTAO_S)
+    except subprocess.TimeoutExpired:
+        ok, saida = False, f"portão passou de {PORTAO_S // 60} min"
+    if not ok:
+        return {"aplicado": False, "motivo": f"portão reprovou: {saida[-300:]}"}
+    ok, saida = _ok("git", "merge", "--ff-only", "-q", ponta, cwd=repo)
+    if not ok:
+        return {"aplicado": False, "motivo": f"o main andou durante o portão ou a árvore tem cópia local: {saida[-200:]}"}
+    ok, saida = _ok("git", "push", "-q", "origin", f"{ponta}:refs/heads/main", cwd=repo, timeout=600)
+    _git("worktree", "remove", "--force", str(wt), cwd=repo, check=False)
+    _git("branch", "-D", r["branch"], cwd=repo, check=False)
+    return {"aplicado": True, "sha": ponta[:8], "motivo": "aplicado no main" + ("" if ok else
+            f" — PUSH falhou ({saida[-150:]}); o main local já tem o conserto, o próximo push leva")}
+
+
 def avisar(res: list[dict]) -> None:
     import asyncio
     from dotenv import load_dotenv
@@ -169,10 +210,13 @@ def avisar(res: list[dict]) -> None:
     from compliance_agent.notifications.telegram import enviar_mensagem
     partes = ["🔧 Executor noturno da automelhoria"]
     for r in res:
-        if r["branch"] and r.get("criterio_forte"):
-            partes.append(f"\n✅ {r['titulo'][:120]}\n{r['resumo'][:700]}\nbranch {r['branch']} · {r['stat']}\n"
-                          f"{r['criterio']}\n"
-                          f"Para aplicar: /cc aplique a branch {r['branch']} na branch viva, rode os testes e dê push")
+        ap = r.get("aplicacao") or {}
+        if ap.get("aplicado"):
+            partes.append(f"\n✅ APLICADO {ap['sha']} — {r['titulo'][:120]}\n{r['resumo'][:700]}\n{r['stat']} · "
+                          f"{r['criterio']}\n{ap['motivo']}. Desfazer: /cc git revert {ap['sha']}")
+        elif r["branch"] and r.get("criterio_forte"):
+            partes.append(f"\n🟡 NÃO aplicado — {r['titulo'][:120]}\n{r['resumo'][:500]}\nbranch {r['branch']} · "
+                          f"{r['stat']}\nmotivo: {ap.get('motivo', '-')}")
         elif r["branch"]:
             partes.append(f"\n🟡 {r['titulo'][:120]}\n{r['resumo'][:500]}\nbranch {r['branch']} · {r['stat']}\n"
                           f"{r['criterio']}")
@@ -208,8 +252,13 @@ def main() -> int:
     for it in itens:
         print(f"[{datetime.now():%F %T}] item: {it['assinatura']}", flush=True)
         r = executar(it)
+        try:
+            r["aplicacao"] = aplicar(r)
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            r["aplicacao"] = {"aplicado": False, "motivo": f"{type(exc).__name__}: {str(exc)[:200]}"}
         res.append(r)
-        ledger[it["assinatura"]] = {k: r[k] for k in ("ts", "branch", "segundos", "criterio")}
+        ledger[it["assinatura"]] = {**{k: r[k] for k in ("ts", "branch", "segundos", "criterio")},
+                                    "aplicacao": r["aplicacao"]}
         LEDGER.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding="utf-8")
         print(json.dumps(r, ensure_ascii=False), flush=True)      # o resumo no log: sem ele não se audita a rodada
     if res and not a.sem_aviso:

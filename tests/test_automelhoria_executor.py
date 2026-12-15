@@ -31,3 +31,54 @@ def test_executor_roda_o_claude_sem_chave_da_api(monkeypatch, tmp_path):
     import tools.automelhoria_executor as E
     fonte = inspect.getsource(E.executar)
     assert "env=M.ambiente_limpo()" in fonte and "M._trava_arq()" in fonte and "motivo_desligado" in fonte
+
+
+# ── 15/12/2026: o conserto FORTE é aplicado sozinho (dono: «não precisa do meu ok») ─────────────────────────────
+def _repo_com_branch(tmp_path):
+    import subprocess as sp
+    g = lambda *a, cwd: sp.run(["git", *a], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()  # noqa: E731
+    origem, repo = tmp_path / "origem.git", tmp_path / "repo"
+    sp.run(["git", "init", "-q", "--bare", "-b", "main", str(origem)], check=True)
+    sp.run(["git", "clone", "-q", str(origem), str(repo)], check=True, capture_output=True)
+    for k, v in (("user.name", "t"), ("user.email", "t@t")):
+        g("config", k, v, cwd=repo)
+    (repo / "a.txt").write_text("1\n")
+    g("add", "a.txt", cwd=repo); g("commit", "-q", "-m", "base", cwd=repo); g("push", "-q", "origin", "main", cwd=repo)  # noqa: E702
+    wt_base = tmp_path / "wts"
+    wt = wt_base / "item-1"
+    g("worktree", "add", "-q", "-b", "automelhoria/item-1", str(wt), "main", cwd=repo)
+    (wt / "b.txt").write_text("conserto\n")
+    g("add", "b.txt", cwd=wt); g("commit", "-q", "-m", "fix", cwd=wt)  # noqa: E702
+    return repo, wt_base, g
+
+
+def _portao(tmp_path, rc):
+    f = tmp_path / f"portao{rc}.sh"
+    f.write_text(f"#!/bin/sh\nexit {rc}\n")
+    f.chmod(0o755)
+    return str(f)
+
+
+def test_forte_aprovado_no_portao_vai_ao_main_e_ao_origin(tmp_path, monkeypatch):
+    import tools.automelhoria_executor as E
+    repo, wt_base, g = _repo_com_branch(tmp_path)
+    monkeypatch.setattr(E, "WT_BASE", wt_base)
+    monkeypatch.setattr(E, "PY", _portao(tmp_path, 0))
+    r = E.aplicar({"branch": "automelhoria/item-1", "criterio_forte": True, "criterio": "forte"}, repo=repo)
+    assert r["aplicado"] and (repo / "b.txt").exists()
+    assert g("rev-parse", "origin/main", cwd=repo) == g("rev-parse", "main", cwd=repo) or \
+        g("ls-remote", str(tmp_path / "origem.git"), "main", cwd=repo).split()[0] == g("rev-parse", "main", cwd=repo)
+    assert not (wt_base / "item-1").exists()
+
+
+def test_portao_reprovado_ou_fraco_nao_mexe_no_main(tmp_path, monkeypatch):
+    import tools.automelhoria_executor as E
+    repo, wt_base, g = _repo_com_branch(tmp_path)
+    antes = g("rev-parse", "main", cwd=repo)
+    monkeypatch.setattr(E, "WT_BASE", wt_base)
+    monkeypatch.setattr(E, "PY", _portao(tmp_path, 1))
+    r = E.aplicar({"branch": "automelhoria/item-1", "criterio_forte": True}, repo=repo)
+    assert not r["aplicado"] and "portão reprovou" in r["motivo"]
+    assert E.aplicar({"branch": "automelhoria/item-1", "criterio_forte": False, "criterio": "FRACO"}, repo=repo) == {
+        "aplicado": False, "motivo": "FRACO"}
+    assert g("rev-parse", "main", cwd=repo) == antes and (wt_base / "item-1").exists()
