@@ -49,6 +49,9 @@ def validar_esquema(esquema: str) -> str:
     return esquema
 
 
+LOCK_TIMEOUT = "10s"
+
+
 def migracoes() -> list[Path]:
     return sorted(PASTA_SQL.glob("fluxo_[0-9][0-9][0-9].sql"))
 
@@ -62,8 +65,16 @@ def aplicar(con, esquema: str = ESQUEMA_PADRAO) -> list[str]:
     a sua trava de DDL). Devolve as versões aplicadas nesta chamada (vazia = já estava tudo)."""
     validar_esquema(esquema)
     antes = set(_versoes(con, esquema))
-    for arq in migracoes():
-        con.execute(renderizar(arq.read_text(encoding="utf-8"), esquema))
+    # 15/12/2026: reaplicar TODOS os arquivos no PG vivo deadlockou com o tráfego do fluxo (os ALTER TABLE antigos pedem
+    # trava forte em `jobs`). Migração já registrada não roda de novo (nenhuma foi editada depois de criada — o portão
+    # recusa commit com migração sem registro); a nova espera no máximo LOCK_TIMEOUT e falha limpa, sem travar ninguém.
+    con.execute(f"SET lock_timeout = '{LOCK_TIMEOUT}'")
+    try:
+        for arq in migracoes():
+            if arq.stem not in antes:
+                con.execute(renderizar(arq.read_text(encoding="utf-8"), esquema))
+    finally:
+        con.execute("RESET lock_timeout")
     return sorted(set(_versoes(con, esquema)) - antes)
 
 

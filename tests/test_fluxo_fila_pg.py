@@ -28,6 +28,14 @@ def test_schema_aplicado_e_verificado(con, esquema_tmp):
     assert schema.aplicar(con, esquema_tmp) == []                     # idempotente: nada novo na 2ª vez
 
 
+def test_aplicar_nao_reexecuta_migracao_registrada(con, esquema_tmp, monkeypatch):
+    """15/12/2026: reaplicar tudo no PG vivo deadlockou; a registrada não roda de novo."""
+    from compliance_agent.fluxo import schema
+    rodou = []
+    monkeypatch.setattr(schema, "renderizar", lambda sql, esq: rodou.append(sql) or "SELECT 1")
+    assert schema.aplicar(con, esquema_tmp) == [] and rodou == []
+
+
 def test_idempotencia_por_chave(con):
     a = fila.enfileirar(con, "eco", "eco:1", {"v": 1})
     assert a is not None
