@@ -381,6 +381,43 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "— hoje irrelevante."),
         medido_em="2026-11-14",
     ),
+    LimiteDeFonte(
+        fonte="Receita — caminhos oficiais do dump de CNPJ (dados abertos)",
+        tipo="bloqueio",
+        o_que_acontece=(
+            "Os caminhos que a casa usava não servem mais. Medido em 15/12/2026: "
+            "`arquivos.receitafederal.gov.br/dados/cnpj/dados_abertos_cnpj/` → **404**, a pasta WebDAV pública → "
+            "**401** e `dadosabertos.rfb.gov.br/CNPJ/` sem resposta (já 404 desde janeiro de 2026, catálogo §9)."),
+        caminho_alternativo=(
+            "Espelho `dados-abertos-rf-cnpj.casadosdados.com.br` (200 em 15/12/2026). Conferir o mês do arquivo "
+            "antes de ingerir: espelho atrasado não acusa."),
+        medido_em="2026-12-15",
+    ),
+    LimiteDeFonte(
+        fonte="OpenCorporates / Aleph (OCCRP) / OpenSanctions — APIs de busca",
+        tipo="bloqueio",
+        o_que_acontece=(
+            "Medido em 15/12/2026 sem chave: `api.opencorporates.com/v0.4/companies/search`, "
+            "`aleph.occrp.org/api/2/entities` e `api.opensanctions.org/search/default` respondem **401**. "
+            "Resposta vazia de quem chama sem chave NÃO é «não consta»: é INDISPONÍVEL."),
+        caminho_alternativo=(
+            "Só com chave registrada (decisão do dono; nenhuma API paga sem prova de gratuidade, §4.1). "
+            "Quadro societário brasileiro: QSA da Receita pelo espelho acima."),
+        medido_em="2026-12-15",
+    ),
+    LimiteDeFonte(
+        fonte="Registro Civil e nome da mãe — vínculo familiar individual",
+        tipo="limite_de_dado",
+        o_que_acontece=(
+            "O Portal da Transparência do Registro Civil só publica AGREGADO por UF (nascimentos, óbitos, "
+            "casamentos), e o nome da mãe não sai em nenhuma base federal aberta (catálogo §9). Parentesco "
+            "não se prova por elas; sobrenome igual é só hipótese."),
+        caminho_alternativo=(
+            "Parentesco só com prova primária nos autos (declaração, certidão juntada ao processo) ou pelo "
+            "eixo de prevalência do sobrenome no recorte (memória `parentesco-prevalencia-decide-o-eixo`); "
+            "nunca como afirmação."),
+        medido_em="2026-12-15",
+    ),
 )
 
 
