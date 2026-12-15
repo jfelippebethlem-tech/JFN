@@ -169,7 +169,7 @@ def nota(con, destino: Path | None = None) -> Path:
          "| Qualquer arquivo (nome/trecho do caminho ou sha256) | `python -m tools.inventario buscar <termo>` |",
          "| O que foi para a nuvem (Drive/B2/R2/MEGA) e trazer de volta | `python -m compliance_agent.armazenamento onde <termo>` / `obter()` |",
          "| PDF capturado de um processo (por sha da versão) | tabela `binario_onde` (localizador busca sozinho) |",
-         "| HD externo do it-campo | nó `itcampo-hd` neste inventário + `D:\\JFN-Frio\\_indice\\indice.jsonl` |", "",
+         "| HD externo do it-campo | nó `itcampo-hd` neste inventário + `F:\\JFN-Frio\\_indice\\indice.jsonl` (HD2; o HD1/D: foi aposentado) |", "",
          "> Antes de dizer «não existe» ou «foi perdido»: consultar os três (inventário, armazenamento, binario_onde).", "",
          "## 2. Por nó", "", "| Nó | Arquivos | Tamanho | Última varredura |", "|---|---:|---:|---|"]
     L += [f"| {no} | {_n(n)} | {_gb(b or 0)} | {v:%d/%m/%Y %H:%M} |" for no, n, b, v in por_no]

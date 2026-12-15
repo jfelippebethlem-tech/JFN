@@ -16,8 +16,9 @@ def _liberado(con):
     return con.execute("SELECT por FROM liberacao WHERE estagio = 'E3'").fetchone()
 
 
-def test_pausa_sem_folga_e_devolve_a_linha_original_com_folga(con):
+def test_pausa_sem_folga_e_devolve_a_linha_original_com_folga(con, monkeypatch):
     from compliance_agent.fluxo import trava_disco as T
+    monkeypatch.setattr(T, "TRAVAS", {"E3": "vm2"})
     con.execute("INSERT INTO liberacao(estagio, por) VALUES ('E3', 'sonda original')")
     _no(con, 15.0)
     assert T.ciclo(con) == {} and _liberado(con)                 # entre os limites: nada muda
@@ -31,8 +32,9 @@ def test_pausa_sem_folga_e_devolve_a_linha_original_com_folga(con):
     assert con.execute("SELECT count(*) FROM pausas_disco").fetchone()[0] == 0
 
 
-def test_nao_religa_o_que_outro_tirou_nem_decide_com_dado_velho(con):
+def test_nao_religa_o_que_outro_tirou_nem_decide_com_dado_velho(con, monkeypatch):
     from compliance_agent.fluxo import trava_disco as T
+    monkeypatch.setattr(T, "TRAVAS", {"E3": "vm2"})
     _no(con, 5.0)                                                # E3 fora da liberação por outro motivo
     assert T.ciclo(con) == {} and _liberado(con) is None
     _no(con, 50.0)

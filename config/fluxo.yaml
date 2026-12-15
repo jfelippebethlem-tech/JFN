@@ -81,7 +81,10 @@ estagios:
     tipo: capturar
     nome: Capturar documentos novos
     recursos: [navegador]
-    nos: [itcampo, vm2]
+    # 15/12/2026 (dono: «faz a captura do it-campo sem espelho na vm2 … importante é tudo ir andando»): a captura mora
+    # no it-campo (715 GB livres) e não é mais copiada para a VM-2 (interruptor e3_espelhar=0 lá); a VM-2 (90% de
+    # disco, onde mora o PG) só captura pela VOLTA, quando o it-campo cair.
+    nos: [itcampo]
     volta:
       nos: [vm2]
     timeout_s: 3600
@@ -1761,6 +1764,18 @@ rotinas:
     - {cron: '0 2 * * *'}
     origem: [novo-20261129-inventario]
     efeito: {descricao: 'inventário do nó itcampo gravado: linhas com visto_em de hoje em inventario_arquivo', so_rc: 'rc 0 + log sem traceback'}
+  inventario_vm3:
+    estagio: E17
+    descricao: 'Inventário de todo arquivo do nó vm3 (tabela inventario_arquivo; busca única do `armazenamento onde`)'
+    # 15/12/2026: a VM-3 virou o 4º nó (texto do SEI) e não estava no inventário
+    comando: ['{py}', -m, tools.inventario, varrer, --no, vm3, --raiz, '~']
+    nos: [vm3]
+    timeout_s: 14400
+    recursos: [disco]
+    agenda:
+    - {cron: '0 2 * * *'}
+    origem: [novo-20261215-inventario-vm3]
+    efeito: {descricao: 'inventário do nó vm3 gravado: linhas com visto_em de hoje em inventario_arquivo', so_rc: 'rc 0 + log sem traceback'}
   inventario_itcampo_hd:
     estagio: E17
     descricao: 'Inventário de todo arquivo do nó itcampo-hd (tabela inventario_arquivo; busca única do `armazenamento onde`)'
@@ -1770,7 +1785,9 @@ rotinas:
     timeout_s: 14400
     recursos: [disco]
     agenda:
-    - {cron: '0 4 * * 0'}
+    # semanal → diário (15/12/2026, dono: «os índices de tudo tem que se automatizar e tudo estar no jfn brain»): o HD2
+    # passou a receber o excedente de todas as VMs e a captura do it-campo; o sha só é recalculado no que mudou
+    - {cron: '0 4 * * *'}
     origem: [novo-20261129-inventario]
     efeito: {descricao: 'inventário do nó itcampo-hd gravado: linhas com visto_em de hoje em inventario_arquivo', so_rc: 'rc 0 + log sem traceback'}
   inventario_nota:
@@ -1780,7 +1797,8 @@ rotinas:
     nos: [vm1]
     timeout_s: 900
     agenda:
-    - {cron: '0 9 * * 0'}
+    # semanal → diário (15/12/2026), depois das varreduras da madrugada: o jfn-brain reindexa a nota em 10 min
+    - {cron: '0 9 * * *'}
     origem: [novo-20261129-inventario]
     efeito: {descricao: 'nota do vault regenerada', so_rc: 'rc 0 + log sem traceback'}
   mediafire_sessao:

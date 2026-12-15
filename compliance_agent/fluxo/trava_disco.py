@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import json
 
-# estágio → nó cujo disco ele enche. E3 (capturar) grava o PDF no cache da VM-2 (direto ou pelo espelho do it-campo).
-TRAVAS = {"E3": "vm2"}
+# estágio → nó cujo disco ele enche. 15/12/2026: o E3 era → vm2 (espelho do it-campo); a captura passou a morar no
+# it-campo, sem espelho (fluxo.yaml E3) ⇒ o disco que ela enche é o do it-campo (WSL, 1 TB). A pausa feita com «vm2»
+# é devolvida pelo mesmo critério, lido agora no it-campo.
+TRAVAS = {"E3": "itcampo"}
 PAUSA_PCT = 12.0      # livre abaixo disto (uso ≥ 88%) pausa
 VOLTA_PCT = 20.0      # livre a partir disto (uso ≤ 80%) devolve
 HEARTBEAT_MAX_S = 300
