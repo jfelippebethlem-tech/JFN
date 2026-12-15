@@ -25,13 +25,15 @@ from typing import Mapping
 # tabela: 1 por nó para o arquivamento e a manutenção não ficarem sem lugar.
 SLOTS_INICIAIS: dict[str, dict[str, int]] = {
     "vm1": {"cpu_leve": 2, "cpu_pesado": 1, "llm": 3, "materializar": 1, "disco": 1},
-    "vm2": {"cpu_leve": 2, "cpu_pesado": 1, "navegador": 1, "llm": 4, "disco": 1},
+    # disco vm2 1→2, itcampo 6→8 (15/12/2026, dono: «podemos aumentar vagas de envio pras vm2 e 3, bem como it campo»):
+    # fila do E7 em 6.525 e crescendo; o envio é rede (HD2/Drive), não CPU.
+    "vm2": {"cpu_leve": 2, "cpu_pesado": 1, "navegador": 1, "llm": 4, "disco": 2},
     # disco 1→4 (27/11): E7 arquivar levava ~40 s/job, limitado pela VAGA (entravam ~590/h, saíam ~175/h, fila
     # 7.906→9.031); o trabalho é rede (Drive) e o índice é SQLite WAL com timeout 60 s. A VM-2 fica com 1 (PG).
     # disco 4→6 (27/11, dono: «use todo o poder de todas as máquinas»): fila do E7 com 4.070 elegíveis.
     # llm vm1 2→3, vm2 3→4, itcampo 4→8 (4/12/2026, dono: «força máxima», assinatura liberada até 85%)
     # gpu 1→2 (2/12/2026): um PDF longo segurava a fila de OCR inteira; o vLLM junta os dois em lote (ocr._trava_gpu)
-    "itcampo": {"cpu_leve": 10, "cpu_pesado": 8, "navegador": 6, "gpu": 2, "llm": 8, "disco": 6},
+    "itcampo": {"cpu_leve": 10, "cpu_pesado": 8, "navegador": 6, "gpu": 2, "llm": 8, "disco": 8},
     # vm3 (15/12/2026, dono: «use todo poder computacional da vm1, 2 e 3»): 2 vCPU que dividem com AIDEA/AICOACH/corvo
     "vm3": {"cpu_leve": 2, "disco": 1},
 }

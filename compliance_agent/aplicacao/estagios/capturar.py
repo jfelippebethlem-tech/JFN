@@ -301,6 +301,11 @@ def espelhar(outdir: Path, no: str | None) -> dict | None:
     destino = os.environ.get("JFN_E3_ESPELHO")
     if not destino or no == NO_DO_ESPELHO:
         return None
+    # 15/12/2026 (dono: «faz a captura do it-campo sem espelho na vm2»): o espelho enchia a VM-2 (90%, onde mora o PG).
+    # Interruptor `e3_espelhar` = 0 no nó ⇒ a captura fica só aqui; quem precisar traz da ORIGEM (texto.trazer_captura,
+    # pelo `aquisicao.no`) e o `binario_onde` registra onde está. Nada é apagado: a VM-2 só deixa de receber cópia.
+    if os.environ.get("JFN_E3_ESPELHAR", "1") == "0":
+        return None
     host, _, base = destino.partition(":")
     alvo = f"{base.rstrip('/')}/{outdir.name}"
     r = subprocess.run(["rsync", "-a", "--checksum", "--timeout=120", f"{outdir}/", f"{host}:{alvo}/"],
