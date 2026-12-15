@@ -583,6 +583,42 @@ def g_wal_pg(ctx: Ctx) -> list[Leitura]:
                     motivo="a última tentativa de arquivar FALHOU" if falhou_depois else "")]
 
 
+_SQL_SNAPSHOT_VELHO = (
+    "SELECT pid, coalesce(application_name, ''), state, extract(epoch FROM now() - xact_start), "
+    "left(regexp_replace(coalesce(query, ''), '\\s+', ' ', 'g'), 160) FROM pg_stat_activity "
+    "WHERE backend_xmin IS NOT NULL AND xact_start IS NOT NULL AND pid <> pg_backend_pid() "
+    "AND backend_type = 'client backend' ORDER BY xact_start LIMIT 1")
+
+
+def g_pg_saude(ctx: Ctx) -> list[Leitura]:
+    """15/12/2026: a reserva da fila levou 8–14 s em todos os nós porque uma consulta da limpar_copias_vm2 ficou 1h49
+    aberta e o snapshot dela impediu o vacuum (jobs com 474 mil linhas mortas). Dois sinais, os dois da causa:
+    `pg.snapshot_mais_velho_s` (transação mais antiga que segura o vacuum; quem é vai no rótulo) e
+    `pg.fluxo_jobs_mortas_pct` (linhas mortas ÷ total em fluxo.jobs, pelas estatísticas do PG)."""
+    c = ctx.con
+    if c is None:
+        raise RuntimeError("sem PG")
+    out = []
+    r = c.execute(_SQL_SNAPSHOT_VELHO).fetchone()
+    if r is None:
+        out.append(Leitura("pg.snapshot_mais_velho_s", 0.0, rotulos={"nenhum": True}))
+    else:
+        pid, app, estado, idade, consulta = r
+        out.append(Leitura("pg.snapshot_mais_velho_s", round(float(idade or 0), 1),
+                           rotulos={"pid": pid, "aplicacao": app, "estado_conexao": estado, "consulta": consulta}))
+    m = c.execute("SELECT n_live_tup, n_dead_tup, last_autovacuum, last_vacuum FROM pg_stat_user_tables "
+                  "WHERE relid = to_regclass('jobs')").fetchone()
+    if m is None:
+        out.append(nao_mediu("pg.fluxo_jobs_mortas_pct", "fluxo.jobs ausente das estatísticas do PG"))
+    else:
+        vivas, mortas = int(m[0] or 0), int(m[1] or 0)
+        pct = round(100.0 * mortas / (vivas + mortas), 1) if vivas + mortas else 0.0
+        out.append(Leitura("pg.fluxo_jobs_mortas_pct", pct, rotulos={
+            "vivas": vivas, "mortas": mortas, "ultimo_autovacuum": str(m[2]) if m[2] else None,
+            "ultimo_vacuum": str(m[3]) if m[3] else None}))
+    return out
+
+
 def g_frescor(ctx: Ctx) -> list[Leitura]:
     from compliance_agent.ingestao import contrato as ct
     from compliance_agent.ingestao import sensores as si
@@ -1155,6 +1191,7 @@ GRUPOS: dict[str, Grupo] = {
     "fila": Grupo(g_fila, ("fila.idade_max_s", "fila.elegiveis", "fila.quarentena", "fila.orfaos",
                            "fila.conclusoes_h", "fluxo.nos_sem_heartbeat", "fila.espera_p95_s")),
     "wal_pg": Grupo(g_wal_pg, ("wal.pg_arquivo_atraso_s",)),
+    "pg_saude": Grupo(g_pg_saude, ("pg.snapshot_mais_velho_s", "pg.fluxo_jobs_mortas_pct")),
     "frescor": Grupo(g_frescor, ("frescor.fontes_atrasadas",), intervalo_s=3600),
     "frescor_visoes": Grupo(g_frescor_visoes, ("visoes.atrasadas",)),
     "llm": Grupo(g_llm, ("llm.custo_mes_usd",)),

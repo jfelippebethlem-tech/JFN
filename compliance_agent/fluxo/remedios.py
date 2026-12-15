@@ -156,7 +156,65 @@ def quarentena(_m: Mundo | None = None) -> dict:
     return triagem_quarentena.remediar()
 
 
-REMEDIOS = {"painel_shm": painel_shm, "painel_travado": painel_travado, "quarentena": quarentena}
+# 15/12/2026: a limpar_copias_vm2 segurou um snapshot 1h49 e o vacuum parou (reserva da fila de 8–14 s em todos os nós).
+# Só se cancela o que é NOSSO e de LOTE (a lista abaixo, casada pelo início do texto da consulta, que não muda entre
+# versões); consulta de outro dono ou desconhecida só é relatada — a automelhoria leva ao dono.
+LOTE_CANCELAVEL = ("SELECT b.sha256, b.caminho, b.bytes, a.chave FROM binario_onde b",)   # tools/limpar_copias_redundantes
+SNAPSHOT_MAX_S = 1800
+MORTAS_MAX_PCT = 20.0
+
+
+def _con_fluxo():
+    from compliance_agent.fluxo import fila
+    return fila.conectar()
+
+
+def pg_snapshot_velho(_m: Mundo | None = None, conectar=_con_fluxo, limite_s: float = SNAPSHOT_MAX_S) -> dict:
+    """Cancela (pg_cancel_backend, nunca terminate) as consultas de lote nossas abertas há mais de `limite_s`; a rotina
+    dona tenta de novo no ciclo seguinte. O resto que passa do limite sai no motivo, sem tocar."""
+    with conectar() as c:
+        linhas = c.execute(
+            "SELECT pid, extract(epoch FROM now() - xact_start), left(coalesce(query, ''), 200) FROM pg_stat_activity "
+            "WHERE backend_xmin IS NOT NULL AND xact_start < now() - make_interval(secs => %s) "
+            "AND pid <> pg_backend_pid() AND backend_type = 'client backend'", (limite_s,)).fetchall()
+        cancelados, alheios = [], []
+        for pid, idade, consulta in linhas:
+            if consulta.lstrip().startswith(LOTE_CANCELAVEL):
+                if c.execute("SELECT pg_cancel_backend(%s)", (pid,)).fetchone()[0]:
+                    cancelados.append(f"{pid} ({idade / 60:.0f} min)")
+            else:
+                alheios.append(f"{pid} ({idade / 60:.0f} min): {consulta[:80]}")
+    if alheios:
+        return {"acao": "escalar", "motivo": "snapshot velho fora do lote conhecido, não cancelo: " + "; ".join(alheios)
+                + (f" · cancelados: {', '.join(cancelados)}" if cancelados else "")}
+    if cancelados:
+        return {"acao": "curado", "motivo": "consulta(s) de lote canceladas: " + ", ".join(cancelados)}
+    return {"acao": "nada", "motivo": f"nenhum snapshot acima de {limite_s:.0f} s"}
+
+
+def vacuum_fluxo(_m: Mundo | None = None, conectar=_con_fluxo, limite_pct: float = MORTAS_MAX_PCT) -> dict:
+    """VACUUM (ANALYZE) em jobs e nos quando as mortas de jobs passam de `limite_pct`. Com snapshot velho aberto o
+    vacuum não limpa nada: aí não roda e manda para o remédio pg_snapshot_velho."""
+    with conectar() as c:
+        vivas, mortas = (int(x or 0) for x in c.execute(
+            "SELECT n_live_tup, n_dead_tup FROM pg_stat_user_tables WHERE relid = to_regclass('jobs')").fetchone()
+            or (0, 0))
+        pct = 100.0 * mortas / (vivas + mortas) if vivas + mortas else 0.0
+        if pct <= limite_pct:
+            return {"acao": "nada", "motivo": f"mortas em jobs {pct:.1f}% (≤ {limite_pct:g}%)"}
+        velho = c.execute("SELECT count(*) FROM pg_stat_activity WHERE backend_xmin IS NOT NULL AND xact_start < "
+                          "now() - interval '10 minutes' AND pid <> pg_backend_pid()").fetchone()[0]
+        if velho:
+            return {"acao": "escalar", "motivo": f"mortas {pct:.1f}%, mas {velho} snapshot(s) de mais de 10 min "
+                    "seguram o vacuum: remédio pg_snapshot_velho primeiro"}
+        c.execute("VACUUM (ANALYZE) jobs")
+        c.execute("VACUUM (ANALYZE) nos")
+        depois = c.execute("SELECT n_dead_tup FROM pg_stat_user_tables WHERE relid = to_regclass('jobs')").fetchone()
+    return {"acao": "curado", "motivo": f"VACUUM jobs/nos: mortas {mortas} → {int(depois[0] or 0) if depois else '?'}"}
+
+
+REMEDIOS = {"painel_shm": painel_shm, "painel_travado": painel_travado, "quarentena": quarentena,
+            "pg_snapshot_velho": pg_snapshot_velho, "vacuum_fluxo": vacuum_fluxo}
 SEM_ERRO = ("nada", "confirmar", "curado")
 
 

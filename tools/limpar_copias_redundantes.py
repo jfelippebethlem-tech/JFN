@@ -37,8 +37,16 @@ SQL = ("SELECT b.sha256, b.caminho, b.bytes, a.chave FROM binario_onde b "
        "WHERE b.no = %s ORDER BY b.caminho")
 
 
+# 15/12/2026: sem índice por sha256 esta consulta ficou 1h49 aberta na VM-2 e o snapshot dela impediu o vacuum do PG
+# inteiro (fila do fluxo inchada, reserva de 8–14 s em todos os nós). O índice veio no texto_ocr_003; o teto é a garantia
+# de que nenhum plano ruim volte a segurar o banco: passou disso, o PG cancela e a rotina tenta no próximo ciclo.
+TETO_CONSULTA = "5min"
+
+
 def candidatos(con, no: str) -> list[tuple[str, str, int | None, str]]:
-    return [tuple(r) for r in con.execute(SQL, (no,)).fetchall()]
+    with con.transaction():
+        con.execute(f"SET LOCAL statement_timeout = '{TETO_CONSULTA}'")
+        return [tuple(r) for r in con.execute(SQL, (no,)).fetchall()]
 
 
 def _parada(p: Path, idade_s: float, agora: float, pastas: dict) -> bool:

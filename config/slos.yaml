@@ -376,6 +376,40 @@ slos:
     runbook: deploy/vm2/postgres/backup.md §2.4 (failed_count subindo = WAL acumulando na VM-2)
     remediar: 'conferir credencial/rede do WAL-G e o espaço do pg_wal; archive_mode=off ⇒ INDISPONIVEL até a O8.2'
     origem: [backup.md]
+  pg_snapshot_velho:
+    sensor: pg.snapshot_mais_velho_s
+    descricao: idade da transação mais antiga que segura o vacuum do PG (backend_xmin); quem é vai no rótulo
+    unidade: s
+    sentido: max
+    saudavel: 900
+    degradado: 1800
+    pior: ATRASADO
+    janela_s: 1800
+    escopo: global
+    nos: [vm1, vm2, itcampo]
+    dono: fluxo
+    severidade: alta
+    fonte: pg_stat_activity (backend_xmin, xact_start)
+    runbook: '15/12/2026: a limpar_copias_vm2 ficou 1h49 aberta, o vacuum parou e a reserva da fila foi a 8–14 s em todos os nós'
+    remediar: 'remediar:pg_snapshot_velho (python -m compliance_agent.fluxo.remedios pg_snapshot_velho): cancela só consulta de LOTE nossa (remedios.LOTE_CANCELAVEL) acima de 30 min; outra é escalada ao dono'
+    origem: [novo-20261215-reserva-lenta]
+  pg_fluxo_jobs_mortas:
+    sensor: pg.fluxo_jobs_mortas_pct
+    descricao: linhas mortas ÷ total em fluxo.jobs (estatísticas do PG); inchaço deixa a reserva lenta sob a trava global
+    unidade: '%'
+    sentido: max
+    saudavel: 20
+    degradado: 50
+    pior: DEGRADADO
+    janela_s: 1800
+    escopo: global
+    nos: [vm1, vm2, itcampo]
+    dono: fluxo
+    severidade: media
+    fonte: pg_stat_user_tables (n_live_tup, n_dead_tup) de fluxo.jobs
+    runbook: 'autovacuum agressivo desde o fluxo_005; subir aqui = algo segura o vacuum (ver pg_snapshot_velho)'
+    remediar: 'remediar:vacuum_fluxo (python -m compliance_agent.fluxo.remedios vacuum_fluxo): VACUUM (ANALYZE) em jobs e nos; com snapshot velho aberto não roda e escala'
+    origem: [novo-20261215-reserva-lenta]
   # ── dados, IA e custo (VM-1: compliance.db, llm_trace.db, conferencia_opus.db moram lá) ───────────────────────
   frescor_fontes:
     sensor: frescor.fontes_atrasadas
