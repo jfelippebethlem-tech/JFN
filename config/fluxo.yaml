@@ -94,7 +94,11 @@ estagios:
     tipo: texto
     nome: Texto nativo
     recursos: [cpu_leve]
-    nos: [vm2, vm1]
+    # 15/12/2026 (dono: «faça algo para que a vm2 e o it campo possam extrair texto, depois manda pro hd2»): a fila
+    # passou de 108 mil (70,8 mil entraram no dia; VM-2 + VM-1 tiram ~15 mil/dia) e o PDF ficava na VM-2 esperando
+    # (disco a 83%). 758 das 927 capturas pendentes estão no disco do it-campo (24 núcleos, 10 vagas cpu_leve, ocioso).
+    # O it-campo é o preferido; a VM-2 continua tirando quando tem vaga; o que não estiver lá vem pelo JFN_E3_ESPELHO.
+    nos: [itcampo, vm2, vm1]
     volta:
       nos: [vm1]
     timeout_s: 1800
