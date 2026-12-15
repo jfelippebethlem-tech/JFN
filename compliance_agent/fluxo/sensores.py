@@ -619,6 +619,49 @@ def g_pg_saude(ctx: Ctx) -> list[Leitura]:
     return out
 
 
+def atraso_codigo_s(versao: str, git_log: Callable[[str], str | None], agora_epoch: float) -> float | None:
+    """Há quanto tempo existe código mais novo que `versao` no main: idade do 1º commit DEPOIS dela (0 = em dia).
+    None = versão desconhecida neste repositório (não mediu). `git_log(intervalo)` devolve os epochs, um por linha."""
+    saida = git_log(f"{versao}..HEAD")
+    if saida is None:
+        return None
+    epochs = [float(x) for x in saida.split()]
+    return max(0.0, agora_epoch - min(epochs)) if epochs else 0.0
+
+
+def _git_log_epochs(raiz: Path) -> Callable[[str], str | None]:
+    def f(intervalo: str) -> str | None:
+        r = subprocess.run(["git", "-C", str(raiz), "log", "--format=%ct", intervalo],
+                           capture_output=True, text=True, timeout=20)
+        return r.stdout if r.returncode == 0 else None
+    return f
+
+
+def g_recarga(ctx: Ctx) -> list[Leitura]:
+    """15/12/2026: o it-campo ficou horas parado com 10 vagas livres esperando a recarga suave (filho longo lançado
+    DEPOIS do pedido segurava a saída; conserto 3f6a3347). A recarga tem teto de RECARGA_MAX_S (6 h): nó VIVO num
+    código que o main já superou há mais do que isso = recarga presa. Lê fluxo.nos + o git do main deste nó."""
+    c = ctx.con
+    if c is None:
+        raise RuntimeError("sem PG")
+    vivos = c.execute("SELECT no, versao_codigo FROM nos WHERE heartbeat_em > now() - make_interval(secs => %s) "
+                      "ORDER BY no", (NO_SEM_HEARTBEAT_S,)).fetchall()
+    log, agora = _git_log_epochs(ctx.raiz), ctx.agora.timestamp()
+    atrasos, sem_medida = {}, []
+    for no, versao in vivos:
+        a = atraso_codigo_s(versao, log, agora) if versao else None
+        if a is None:
+            sem_medida.append(no)
+        else:
+            atrasos[no] = round(a)
+    if not atrasos:
+        return [nao_mediu("fluxo.recarga_atraso_max_s", "nenhum nó vivo com versão conhecida neste repositório",
+                          sem_medida=sem_medida)]
+    pior_no = max(atrasos, key=atrasos.get)
+    return [Leitura("fluxo.recarga_atraso_max_s", float(atrasos[pior_no]),
+                    rotulos={"no": pior_no, "por_no": atrasos, "sem_medida": sem_medida})]
+
+
 def g_frescor(ctx: Ctx) -> list[Leitura]:
     from compliance_agent.ingestao import contrato as ct
     from compliance_agent.ingestao import sensores as si
@@ -1192,6 +1235,7 @@ GRUPOS: dict[str, Grupo] = {
                            "fila.conclusoes_h", "fluxo.nos_sem_heartbeat", "fila.espera_p95_s")),
     "wal_pg": Grupo(g_wal_pg, ("wal.pg_arquivo_atraso_s",)),
     "pg_saude": Grupo(g_pg_saude, ("pg.snapshot_mais_velho_s", "pg.fluxo_jobs_mortas_pct")),
+    "recarga": Grupo(g_recarga, ("fluxo.recarga_atraso_max_s",), intervalo_s=900),
     "frescor": Grupo(g_frescor, ("frescor.fontes_atrasadas",), intervalo_s=3600),
     "frescor_visoes": Grupo(g_frescor_visoes, ("visoes.atrasadas",)),
     "llm": Grupo(g_llm, ("llm.custo_mes_usd",)),

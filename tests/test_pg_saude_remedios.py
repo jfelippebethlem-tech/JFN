@@ -69,3 +69,10 @@ def test_vacuum_so_quando_inchado_e_sem_snapshot_velho():
     assert R.vacuum_fluxo(conectar=lambda: c)["acao"] == "curado"
     assert [f[0] for f in c.feitos if isinstance(f, tuple) and "VACUUM" in f[0]] == ["VACUUM (ANALYZE) jobs",
                                                                                        "VACUUM (ANALYZE) nos"]
+
+
+def test_atraso_de_codigo_pela_idade_do_primeiro_commit_novo():
+    log = {"aaa..HEAD": "1000\n900\n", "bbb..HEAD": ""}.get
+    assert S.atraso_codigo_s("aaa", log, 30000) == 29100.0      # o mais antigo depois da versão manda
+    assert S.atraso_codigo_s("bbb", log, 30000) == 0.0          # em dia
+    assert S.atraso_codigo_s("zzz", log, 30000) is None         # versão que o repositório não conhece: não mediu

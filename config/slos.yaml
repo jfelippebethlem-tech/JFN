@@ -410,6 +410,23 @@ slos:
     runbook: 'autovacuum agressivo desde o fluxo_005; subir aqui = algo segura o vacuum (ver pg_snapshot_velho)'
     remediar: 'remediar:vacuum_fluxo (python -m compliance_agent.fluxo.remedios vacuum_fluxo): VACUUM (ANALYZE) em jobs e nos; com snapshot velho aberto não roda e escala'
     origem: [novo-20261215-reserva-lenta]
+  fluxo_recarga_presa:
+    sensor: fluxo.recarga_atraso_max_s
+    descricao: há quanto tempo o main tem código mais novo que o do nó vivo mais atrasado (recarga suave não saiu)
+    unidade: s
+    sentido: max
+    saudavel: 25200
+    degradado: 43200
+    pior: ATRASADO
+    janela_s: 3600
+    escopo: global
+    nos: [vm1]
+    dono: fluxo
+    severidade: media
+    fonte: fluxo.nos (versao_codigo, heartbeat_em) + git log do main da VM-1
+    runbook: '15/12/2026: it-campo horas parado com vagas livres esperando recarga (conserto 3f6a3347); o teto da recarga é 6 h, aqui 7 h'
+    remediar: 'conferir no boot.log/journal do nó qual filho segura a recarga (recarga_pronta); job longo legítimo termina sozinho; nada é morto automaticamente'
+    origem: [novo-20261215-recarga-presa]
   # ── dados, IA e custo (VM-1: compliance.db, llm_trace.db, conferencia_opus.db moram lá) ───────────────────────
   frescor_fontes:
     sensor: frescor.fontes_atrasadas
