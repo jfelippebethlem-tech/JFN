@@ -734,3 +734,25 @@ def test_teto_diario_que_para_o_motor_abaixo_da_linha_vira_achado():
     assert A.avaliar_teto_diario(uso, {"semana_pct": 85.0, "linha_pct": 80.0}, False) == []     # acima da linha: teto certo
     assert A.avaliar_teto_diario({"total": {"bloqueadas": 0}}, {"semana_pct": 1.0, "linha_pct": 80.0}, False) == []
     assert A.avaliar_teto_diario(uso, None, False) == []                                         # sem medição
+
+
+# ── 15/12/2026: achado da perícia sem padrão → automelhoria (dono: «a cada achado desse») ────────────────────────
+def test_fundamento_vira_chave_lei_artigo_e_artigo_herda_a_lei():
+    assert A.chaves_fundamento("Lei 14.133/2021, art. 74, I; art. 75, II e Lei nº 8.666/93 art. 25") == [
+        "14133:74", "14133:75", "8666:25"]
+    assert A.chaves_fundamento("Lei 14.133/2021") == [] and A.chaves_fundamento("") == []
+
+
+def test_achado_sem_padrao_sai_e_o_coberto_nao(tmp_path):
+    (tmp_path / "p.yaml").write_text("norma:\n  - Lei 14.133/2021, art. 125\n", encoding="utf-8")
+    cob = A.normas_dos_padroes(tmp_path)
+    assert cob == {"14133:125"}
+
+    def a(f, g=1):
+        return {"fundamento": f, "grau": g, "doc_id": "sei:1", "citacao": "x", "descricao": "d"}
+    linhas = [("P1", 3, {"contratacao": {"achados": [a("Lei 14.133/2021, art. 125"), a("Lei 14.133/2021, art. 74", 2)]}}),
+              ("P2", 5, {"contratacao": {"achados": [a("Lei 14.133/2021, art. 74")]}, "fatos": "x"})]
+    g = A.achados_sem_padrao(linhas, cob)
+    assert [(x["eixo"], x["norma"], x["graves"], x["processos"], x["vezes"]) for x in g] == [
+        ("contratacao", "14133:74", 1, 2, 2)]
+    assert g[0]["exemplos"][0]["processo"] == "P1"

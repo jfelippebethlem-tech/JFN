@@ -1279,6 +1279,96 @@ def sensor_motor() -> list[dict]:
     return problemas_motor(linhas)
 
 
+# ACHADO DA PERÍCIA → PADRÃO (dono 15/12/2026: «isso é achado pra aprender e colocar na automelhoria, que deve ser
+# automática a cada achado desse»; regra de 18/11: toda irregularidade achada vira padrão varrido no acervo inteiro).
+# O sensor junta os achados das perícias dos últimos dias pelo fundamento legal (lei + artigo) e separa os que NENHUM
+# padrão de `config/padroes/*.yaml` cita. Os exemplos (processo, documento, trecho literal, fundamento) vão para
+# `data/automelhoria_achados.json`, mais as sementes postas à mão em `data/automelhoria_achados_semente.json`; o item
+# entra na área «detector» e o executor noturno o transforma em padrão com controle positivo/negativo e teste — o ✅
+# final segue sendo do dono, pelo Yoda. Fundamento genérico (só «Lei 14.133/2021», sem artigo) não vira chave.
+ACHADOS_ARQ = DATA / "automelhoria_achados.json"
+ACHADOS_SEMENTE = DATA / "automelhoria_achados_semente.json"
+ACHADOS_DIAS = 14
+_RX_LEI = re.compile(r"(?:lei(?: complementar| federal| estadual)?|decreto(?: estadual| federal)?|LC)\s*(?:n[º°o.]*\s*)?"
+                     r"(\d{1,2}\.?\d{3})", re.I)
+_RX_ART = re.compile(r"art(?:igo|\.)?\s*(\d{1,3})", re.I)
+
+
+def chaves_fundamento(texto: str) -> list[str]:
+    """«Lei 14.133/2021, art. 74, I; art. 75» → ['14133:74', '14133:75']. O artigo sem lei herda a última lei citada."""
+    out, lei = [], ""
+    for m in re.finditer(f"{_RX_LEI.pattern}|{_RX_ART.pattern}", texto or "", re.I):
+        if m.group(1):
+            lei = m.group(1).replace(".", "")
+        elif m.group(2) and lei and f"{lei}:{m.group(2)}" not in out:
+            out.append(f"{lei}:{m.group(2)}")
+    return out
+
+
+def normas_dos_padroes(pasta: Path | None = None) -> set[str]:
+    cobertas: set[str] = set()
+    for f in sorted((pasta or _REPO / "config" / "padroes").glob("*.yaml")):
+        cobertas.update(chaves_fundamento(f.read_text(encoding="utf-8")))
+    return cobertas
+
+
+def achados_sem_padrao(linhas, cobertas: set[str], exemplos: int = 3, maximo: int = 30) -> list[dict]:
+    """`linhas` = (processo, idx, resposta da fatia). Agrupa por (eixo, lei:artigo) o achado cuja chave NENHUM padrão
+    cita; ordena pelos graves e pela frequência. Puro."""
+    grupos: dict = {}
+    for processo, idx, resp in linhas:
+        for eixo, e in (resp or {}).items():
+            if not isinstance(e, dict):
+                continue
+            for a in e.get("achados") or []:
+                novas = [k for k in chaves_fundamento(str(a.get("fundamento") or "")) if k not in cobertas]
+                if not novas:
+                    continue
+                g = grupos.setdefault((eixo, novas[0]), {"eixo": eixo, "norma": novas[0], "graves": 0, "vezes": 0,
+                                                          "processos": set(), "exemplos": []})
+                g["vezes"] += 1
+                g["graves"] += a.get("grau") == 2
+                g["processos"].add(processo)
+                if len(g["exemplos"]) < exemplos:
+                    g["exemplos"].append({"processo": processo, "fatia": idx, "doc_id": a.get("doc_id"),
+                                          "citacao": str(a.get("citacao") or "")[:400],
+                                          "descricao": str(a.get("descricao") or "")[:400],
+                                          "fundamento": str(a.get("fundamento") or "")[:200], "grau": a.get("grau")})
+    out = sorted(grupos.values(), key=lambda g: (-g["graves"], -len(g["processos"]), -g["vezes"]))[:maximo]
+    for g in out:
+        g["processos"] = len(g["processos"])
+    return out
+
+
+def sensor_achados() -> list[dict]:
+    from compliance_agent.fluxo import fila
+    con = fila.conectar()
+    try:
+        linhas = con.execute("SELECT processo, idx, resposta FROM sombra.laudo_fatias WHERE em > now() - "
+                             "make_interval(days => %s) AND resposta::text LIKE '%%\"fundamento\"%%'",
+                             (ACHADOS_DIAS,)).fetchall()
+    finally:
+        con.close()
+    grupos = achados_sem_padrao(linhas, normas_dos_padroes())
+    sementes = json.loads(ACHADOS_SEMENTE.read_text(encoding="utf-8")) if ACHADOS_SEMENTE.exists() else []
+    ACHADOS_ARQ.write_text(json.dumps({"medido_em": datetime.now().isoformat(timespec="seconds"),
+                                       "sementes": sementes, "grupos": grupos}, ensure_ascii=False, indent=1),
+                           encoding="utf-8")
+    instr = (f"ler {ACHADOS_ARQ.relative_to(_REPO)}; conferir o trecho no documento de origem e a LEI QUE REGE o "
+             "processo (14.133/2021 × 8.666/1993); se o vício se GENERALIZA, criar o padrão como manda "
+             "docs/PADROES-DE-IRREGULARIDADE.md (compliance_agent/padroes/<id>.py + config/padroes/<id>.yaml + "
+             "tests/test_padrao_<id>.py, controle positivo = o processo de origem, negativo = um parecido e regular); "
+             "se o achado é falso, o aprendizado é o CONTRA-teste (o padrão/regra que impede acusar o caso regular). "
+             "UM padrão por item; o que não generaliza: explicar e não commitar.")
+    out = [_p("detector", f"achado_semente:{x.get('processo')}", f"achado semente sem padrão: {x.get('vicio', '')[:90]}",
+              f"{x.get('processo')} fatia {x.get('fatia')} — {x.get('ressalva', '')}", acao_humana=instr)
+           for x in sementes]
+    out += [_p("detector", f"achados_sem_padrao:{g['eixo']}:{g['norma']}",
+               f"achado da perícia sem padrão: {g['eixo']} {g['norma']} ({g['processos']} processo(s), "
+               f"{g['graves']} grave(s))", g["exemplos"][0]["descricao"], acao_humana=instr) for g in grupos[:3]]
+    return out
+
+
 _SENSORES = {"slo": (sensor_slo, "rotinas (SLO)"), "ci": (sensor_ci, "CI"),
              "catracas": (sensor_catracas, "catracas de código"), "systemd": (sensor_systemd, "serviços"),
              "voz": (sensor_voz, "voz do Yoda"), "ronda": (sensor_ronda, "API/LLM"), "siafe": (sensor_siafe, "SIAFE"),
@@ -1299,6 +1389,7 @@ _SENSORES = {"slo": (sensor_slo, "rotinas (SLO)"), "ci": (sensor_ci, "CI"),
                                                "recaptura, cache)"),
              "e18": (sensor_e18, "SLOs do E18 (fluxo.metricas)"),
              "motor": (sensor_motor, "falhas do próprio motor (fluxo.jobs)"),
+             "achados": (sensor_achados, "achados da perícia que ainda não viraram padrão"),
              "avisos": (sensor_avisos, "avisos calados e quedas de serviço")}
 SENSORES = {nome: fn for nome, (fn, _) in _SENSORES.items()}
 _AREAS = tuple(rotulo for _, rotulo in _SENSORES.values())
