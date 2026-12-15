@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 from typing import Mapping
 from zoneinfo import ZoneInfo
 
-from compliance_agent.fluxo import fila
+from compliance_agent.fluxo import fila, trava_disco
 
 CHAVE_LIDERANCA = 42
 LIDER_MUDO_S = 600.0     # o líder consulta o lock a cada 10 s; sessão parada além disto é nó congelado
@@ -463,7 +463,8 @@ def ciclo(con, grafo: Mapping[str, list] | None = None, contrato: Mapping[str, M
     grafo = GRAFO_EXEMPLO if grafo is None else grafo
     r = {"agenda": materializar_agenda(con, contrato),
          "eventos": propagar_eventos(con, grafo, contrato, terminais=terminais),
-         "recuperados": fila.recuperar_vencidos(con)}
+         "recuperados": fila.recuperar_vencidos(con),
+         "trava_disco": trava_disco.ciclo(con)}           # 15/12/2026: E3 pausa com a VM-2 sem folga de disco
     r["saude"] = saude(con, tuple(nos_esperados), grafo, terminais, dividas, ritmo_bloqueado)
     con.execute("INSERT INTO metricas(no, nome, valor, rotulos) VALUES (NULL, 'fluxo_saude', %s, %s)",
                 (_ORDEM.index(r["saude"]["estado"]), json.dumps({"estado": r["saude"]["estado"]})))
