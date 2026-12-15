@@ -500,6 +500,42 @@ def medir(repo: Path, base: str, sha: str) -> Veredito:
     return v
 
 
+def migracoes_sem_registro(repo: Path, sha: str, aplicadas: set[str] | None = None) -> list[str] | None:
+    """Migrações do fluxo que o commit traz e o PG de produção não registrou (None = PG ilegível).
+    15/12/2026: o índice da fluxo_006 foi criado à mão (CONCURRENTLY) sem a linha em `migracoes`; o supervisor recusa
+    subir com o esquema incompleto e, na recarga, VM-2 (2h20), it-campo (1h45) e VM-1 ficaram em laço de reinício."""
+    nomes = _git("ls-tree", "--name-only", sha, "deploy/vm2/postgres/", repo=repo).split()
+    esperadas = sorted(Path(n).stem for n in nomes if Path(n).name.startswith("fluxo_") and n.endswith(".sql"))
+    if not esperadas:
+        return []
+    if aplicadas is None:
+        import psycopg
+
+        from compliance_agent.fluxo import fila
+        try:
+            con = fila.conectar()
+            try:
+                aplicadas = {r[0] for r in con.execute("SELECT versao FROM migracoes").fetchall()}
+            finally:
+                con.close()
+        except (OSError, RuntimeError, KeyError, psycopg.Error) as e:  # PG fora/sem DSN: não afirma
+            print(f"[portão] não li `migracoes` no PG: {type(e).__name__}")
+            return None
+    return [v for v in esperadas if v not in aplicadas]
+
+
+def _migracoes_ok(repo: Path, sha: str) -> bool:
+    faltam = migracoes_sem_registro(repo, sha)
+    if faltam is None:
+        print("[portão] ⛔ não conferi as migrações do fluxo no PG de produção — o supervisor não sobe sem elas")
+        return False
+    if faltam:
+        print(f"[portão] ⛔ migração no commit sem registro no PG de produção: {', '.join(faltam)} — os supervisores "
+              f"não sobem na recarga. Aplicar (schema aplicar, ou o arquivo com lock_timeout) antes de publicar")
+        return False
+    return True
+
+
 def _scan_pii(repo: Path, base: str, sha: str) -> bool:
     """O0.5: o repo é público — CPF com DV válido no diff do push bloqueia. Barato e local (só o diff)."""
     py = Path(_git("rev-parse", "--git-common-dir", repo=repo)).resolve()
@@ -528,6 +564,8 @@ def pre_push(remoto: str, url: str, linhas: list[str], repo: Path) -> int:
         if not _scan_pii(repo, base, sha):
             print(f"[portão] ⛔ CPF com DV válido no que este push leva ({base[:10]}..{sha[:10]}) — mascare antes de subir")
             return 1
+        if not _migracoes_ok(repo, sha):
+            return 1
         v = medir(repo, base, sha)
         if v.estado == "reprovado":
             print(f"[portão] ❌ BLOQUEADO — {v.motivo or 'teste falhando'} em {sha[:10]} (o CI mandaria e-mail de falha)")
@@ -552,7 +590,10 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["pre-push"] and len(argv) >= 2:
         return pre_push(argv[1], argv[2] if len(argv) > 2 else "", sys.stdin.read().splitlines(), repo)
     if argv[:1] == ["testar"] and len(argv) == 3:
-        v = medir(repo, _git("rev-parse", argv[1], repo=repo), _git("rev-parse", argv[2], repo=repo))
+        sha = _git("rev-parse", argv[2], repo=repo)
+        if not _migracoes_ok(repo, sha):
+            return 1
+        v = medir(repo, _git("rev-parse", argv[1], repo=repo), sha)
         return {"aprovado": 0, "reprovado": 1}.get(v.estado, 3)
     if argv[:1] == ["nos"]:
         with ThreadPoolExecutor(len(NOS)) as ex:
