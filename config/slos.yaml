@@ -427,6 +427,22 @@ slos:
     runbook: '15/12/2026: it-campo horas parado com vagas livres esperando recarga (conserto 3f6a3347); o teto da recarga é 6 h, aqui 7 h'
     remediar: 'conferir no boot.log/journal do nó qual filho segura a recarga (recarga_pronta); job longo legítimo termina sozinho; nada é morto automaticamente'
     origem: [novo-20261215-recarga-presa]
+  cron_sem_cd:
+    sensor: cron.linhas_sem_cd
+    descricao: linhas do crontab do nó com caminho relativo e sem `cd` antes (o cron começa em $HOME)
+    unidade: linhas
+    sentido: max
+    saudavel: 0
+    pior: DEGRADADO
+    janela_s: 7200
+    escopo: maquina
+    nos: [vm1, vm2, itcampo]
+    dono: fluxo
+    severidade: media
+    fonte: crontab -l do nó
+    runbook: 'catálogo §14: garantir_obs_iterj_mgs falhou todo dia por meses; a linha certa começa por `cd /home/ubuntu/JFN && `'
+    remediar: 'corrigir a linha no crontab do nó (o rótulo `linhas` diz qual); simular com env -i HOME=… sh -c "<linha>"'
+    origem: [novo-20261215-varredura-catalogo]
   # ── dados, IA e custo (VM-1: compliance.db, llm_trace.db, conferencia_opus.db moram lá) ───────────────────────
   frescor_fontes:
     sensor: frescor.fontes_atrasadas

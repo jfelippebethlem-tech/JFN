@@ -662,6 +662,37 @@ def g_recarga(ctx: Ctx) -> list[Leitura]:
                     rotulos={"no": pior_no, "por_no": atrasos, "sem_medida": sem_medida})]
 
 
+_RX_CRON_RELATIVO = re.compile(r"(?:^|\s)(?:\.venv/|\./|tools/|scripts/|compliance_agent/|deploy/|data/)")
+
+
+def cron_sem_cd(texto: str) -> list[str]:
+    """Catálogo §14: o cron começa em $HOME, não no repositório — linha com caminho RELATIVO e sem `cd` antes falha
+    todo dia com «no such file» (garantir_obs_iterj_mgs nunca rodou). Devolve as linhas culpadas. Puro."""
+    culpadas = []
+    for linha in texto.splitlines():
+        s = linha.strip()
+        if not s or s.startswith("#") or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", s):
+            continue
+        partes = s.split(None, 5) if not s.startswith("@") else ["@"] * 5 + s.split(None, 1)[1:]
+        comando = partes[5] if len(partes) > 5 else ""
+        primeiro = re.split(r"&&|;|\|", comando, maxsplit=1)[0]
+        if _RX_CRON_RELATIVO.search(primeiro) and not re.match(r"\s*cd\s", primeiro):
+            culpadas.append(s[:160])
+    return culpadas
+
+
+def g_cron(ctx: Ctx) -> list[Leitura]:
+    if not shutil.which("crontab"):
+        return [nao_mediu("cron.linhas_sem_cd", "crontab ausente neste nó")]
+    r = subprocess.run(["crontab", "-l"], capture_output=True, text=True, timeout=20)
+    if r.returncode != 0 and "no crontab" in (r.stderr or "").lower():
+        return [Leitura("cron.linhas_sem_cd", 0.0, rotulos={"sem_crontab": True})]
+    if r.returncode != 0:
+        return [nao_mediu("cron.linhas_sem_cd", f"crontab -l rc={r.returncode}")]
+    culpadas = cron_sem_cd(r.stdout)
+    return [Leitura("cron.linhas_sem_cd", float(len(culpadas)), rotulos={"linhas": culpadas[:10]})]
+
+
 def g_frescor(ctx: Ctx) -> list[Leitura]:
     from compliance_agent.ingestao import contrato as ct
     from compliance_agent.ingestao import sensores as si
@@ -1236,6 +1267,7 @@ GRUPOS: dict[str, Grupo] = {
     "wal_pg": Grupo(g_wal_pg, ("wal.pg_arquivo_atraso_s",)),
     "pg_saude": Grupo(g_pg_saude, ("pg.snapshot_mais_velho_s", "pg.fluxo_jobs_mortas_pct")),
     "recarga": Grupo(g_recarga, ("fluxo.recarga_atraso_max_s",), intervalo_s=900),
+    "cron": Grupo(g_cron, ("cron.linhas_sem_cd",), intervalo_s=3600),
     "frescor": Grupo(g_frescor, ("frescor.fontes_atrasadas",), intervalo_s=3600),
     "frescor_visoes": Grupo(g_frescor_visoes, ("visoes.atrasadas",)),
     "llm": Grupo(g_llm, ("llm.custo_mes_usd",)),
