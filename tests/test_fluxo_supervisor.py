@@ -353,6 +353,9 @@ def test_codigo_novo_na_arvore_pede_recarga_suave(monkeypatch):
     assert sup.recarregar_se_codigo_mudou() == {"de": "aaa1111", "para": "bbb2222"}
     assert sup._recarga_ate is not None and sup._versao_nova == "bbb2222"
     assert sup.recarregar_se_codigo_mudou() is None                         # dentro do intervalo: não relê o git
+    sup._ultima_versao = 0.0                                                # 15/12: árvore andou de novo na espera
+    monkeypatch.setattr(S.Supervisor, "_versao", staticmethod(lambda: "ccc3333"))
+    assert sup.recarregar_se_codigo_mudou() is None and sup._versao_nova == "ccc3333"
 
 
 def test_codigo_velho_cede_a_lideranca_so_se_outro_no_ja_roda_o_novo(monkeypatch):

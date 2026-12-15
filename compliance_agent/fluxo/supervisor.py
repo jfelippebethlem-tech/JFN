@@ -698,7 +698,13 @@ class Supervisor:
             return None
         self._ultima_versao = time.monotonic()
         atual = self._versao()
-        if not atual or not self.versao or atual == self.versao or self._recarga_ate is not None:
+        if not atual or not self.versao or atual == self.versao:
+            return None
+        if self._recarga_ate is not None:
+            # 15/12/2026: recarga já pendente (filho longo) e a árvore andou de novo — sem isto `_versao_nova` ficava no
+            # 1º commit visto (7b662787), nenhum nó rodava mais ele, a VM-1 parou de ceder e retomou a liderança com o
+            # planejador velho (trava de disco no critério antigo: E3 pausado com o it-campo a 71% livre).
+            self._versao_nova = atual
             return None
         log.info("código novo na árvore (%s → %s): recarga suave", self.versao, atual)
         self._versao_nova = atual
