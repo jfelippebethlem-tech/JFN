@@ -102,6 +102,11 @@ def test_lideranca_unica_e_passa_adiante_quando_o_lider_cai(esquema_tmp):
         assert P.tentar_lideranca(b, chave) is False
         assert P.tentar_lideranca(a, chave) is True                       # reentrante para o próprio líder
         a.close()                                                         # o líder morreu: o lock de sessão cai
+        # 15/12/2026: o servidor solta o lock quando o processo da sessão termina, um instante DEPOIS do close do
+        # cliente — perguntar na hora falhava 1 em 4. Espera curta (até 5 s) pela queda, como o supervisor faz no ciclo.
+        fim = time.monotonic() + 5
+        while not P.tentar_lideranca(b, chave) and time.monotonic() < fim:
+            time.sleep(0.05)
         assert P.tentar_lideranca(b, chave) is True
     finally:
         for c in (a, b):
