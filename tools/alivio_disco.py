@@ -52,6 +52,15 @@ def arquivados(con) -> dict[tuple[str, int], str]:
     return out
 
 
+def trazidas(con, no: str) -> dict[str, str]:
+    """caminho → sha256 das cópias que ESTE nó trouxe de outro (15/12/2026: a captura do it-campo deixou de ser espelhada
+    na VM-2; o E4–E7 de outro nó traz a pasta da origem e a cópia ficava para sempre). Só conta como trazida a cópia cujo
+    sha tem registro `e3` (a captura original) em OUTRO nó — o original segue lá e o índice aponta para ele."""
+    return {c: s for c, s in con.execute(
+        "SELECT b.caminho, b.sha256 FROM binario_onde b WHERE b.no = %s AND b.fonte <> 'e3' AND EXISTS ("
+        "SELECT 1 FROM binario_onde o WHERE o.sha256 = b.sha256 AND o.no <> b.no AND o.fonte = 'e3')", (no,))}
+
+
 def candidatos(cache: Path, agora: float | None = None):
     agora = agora or time.time()
     arqs = []
@@ -66,16 +75,34 @@ def candidatos(cache: Path, agora: float | None = None):
     return sorted(arqs)                     # o mais antigo primeiro
 
 
-def rodar(con, cache: Path, aplicar: bool, ate_pct: float | None, diario: Path = DIARIO, pct=disco_pct) -> dict:
+def rodar(con, cache: Path, aplicar: bool, ate_pct: float | None, diario: Path = DIARIO, pct=disco_pct,
+          trazida: dict[str, str] | None = None, no: str | None = None) -> dict:
     copia = arquivados(con)
     tamanhos = {t for _, t in copia}
-    r = {"vistos": 0, "com_copia": 0, "apagados": 0, "bytes": 0, "sem_copia": 0}
+    trazida = trazida or {}
+    r = {"vistos": 0, "com_copia": 0, "apagados": 0, "bytes": 0, "sem_copia": 0, "trazidas": 0}
     diario.parent.mkdir(parents=True, exist_ok=True)
     with open(diario, "a", encoding="utf-8") as log:
         for _, tam, p in candidatos(cache):
             if aplicar and ate_pct is not None and r["vistos"] % 200 == 0 and pct(cache) <= ate_pct:
                 break
             r["vistos"] += 1
+            sha = trazida.get(str(p.resolve()))
+            if sha is not None:                   # cópia trazida de outro nó: o original segue na origem (índice)
+                # a idade é a da CHEGADA a este disco (ctime): o rsync preserva o mtime da captura na origem
+                if time.time() - p.stat().st_ctime < IDADE_MIN_S:
+                    continue
+                r["trazidas"] += 1
+                r["bytes"] += tam
+                if aplicar:
+                    from compliance_agent.aplicacao.estagios import binario_onde as BO
+                    log.write(json.dumps({"em": time.strftime("%Y-%m-%d %H:%M:%S"), "arquivo": str(p), "sha256": sha,
+                                          "bytes": tam, "copia": "origem (binario_onde e3)"}, ensure_ascii=False) + "\n")
+                    log.flush()
+                    p.unlink()
+                    BO.esquecer(con, sha, no, p.resolve())
+                    r["apagados"] += 1
+                continue
             if tam not in tamanhos:
                 r["sem_copia"] += 1
                 continue
@@ -120,7 +147,9 @@ def main(argv=None) -> int:
     except (psycopg.Error, OSError, KeyError, RuntimeError) as e:   # sem PG não sei o que tem cópia: não mediu
         print(json.dumps({"erro": f"PG inacessível: {type(e).__name__}"}))
         return 75
-    r = rodar(con, CACHE, a.aplicar, a.ate)
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    no = BO.no_atual()
+    r = rodar(con, CACHE, a.aplicar, a.ate, trazida=trazidas(con, no), no=no)
     print(json.dumps({"disco_pct_antes": round(antes, 1), "disco_pct_depois": round(disco_pct(), 1), "agiu": a.aplicar,
                       **r, "gb": round(r["bytes"] / 1e9, 2)}, ensure_ascii=False))
     return 0

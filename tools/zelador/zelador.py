@@ -199,6 +199,12 @@ def perfis() -> dict[str, Perfil]:
                 # sessões de captura do itkava (paradas desde a parada de 24/11; 212 GB dentro do vhdx do WSL, no C:)
                 Raiz(HOME / "JFN-sessoes", "sei_cache", idade_dias=7, subpastas="*/data/sei_cache/integra_*", lote_mb=500),
                 Raiz(HOME / "JFN-sessoes", "sei_cache", idade_dias=7, subpastas="*/data/sei_arquivo/*", lote_mb=500),
+                # 15/12/2026 (dono: «captura do it-campo sem espelho na vm2 … depois concentramos tudo no hd2»): a captura
+                # passou a morar só aqui (e3_espelhar=0) e o cache não tinha rota para o HD2. 7 dias (não os 2 da VM-2):
+                # o HD2 só é alcançável daqui — a VM-1/2/3 trazem o PDF do cache do it-campo (texto.trazer_captura), e a
+                # fila do E4 leva ~2 dias; o E4/E5 daqui acham o que já foi pelo `binario_onde.da_nuvem`.
+                Raiz(HOME / "JFN-worker" / "data" / "sei_cache", "sei_pdf", idade_dias=7, subpastas="integra_*",
+                     padrao="*.pdf", lote_mb=300, parcial=True),
             ],
             teto_gb=60.0,
             caches_regeneraveis=[".cache/pip", ".cache/uv"],

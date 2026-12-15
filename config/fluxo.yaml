@@ -100,8 +100,9 @@ estagios:
     # 15/12/2026 (dono: «faça algo para que a vm2 e o it campo possam extrair texto, depois manda pro hd2»): a fila
     # passou de 108 mil (70,8 mil entraram no dia; VM-2 + VM-1 tiram ~15 mil/dia) e o PDF ficava na VM-2 esperando
     # (disco a 83%). 758 das 927 capturas pendentes estão no disco do it-campo (24 núcleos, 10 vagas cpu_leve, ocioso).
-    # O it-campo é o preferido; a VM-2 continua tirando quando tem vaga; o que não estiver lá vem pelo JFN_E3_ESPELHO.
-    # vm3 (15/12, dono: «use todo poder computacional da vm1, 2 e 3 e mais o it campo»): 2 vagas; traz a pasta da VM-2.
+    # O it-campo é o preferido; a VM-2 continua tirando quando tem vaga. Captura que não está no nó vem da ORIGEM
+    # (`aquisicao.no`; o it-campo guarda a dele sem espelho desde 15/12/2026) e, na falta, da cópia antiga da VM-2
+    # (JFN_E3_ESPELHO) — texto.trazer_captura. vm3 (15/12, dono: «use todo poder computacional»): 2 vagas.
     nos: [itcampo, vm2, vm3, vm1]
     volta:
       nos: [vm1]

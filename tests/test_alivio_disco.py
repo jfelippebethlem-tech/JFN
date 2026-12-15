@@ -48,3 +48,18 @@ def test_para_quando_o_disco_chega_ao_alvo(tmp_path):
     con = _Con([(AD.md5_arquivo(a), a.stat().st_size, "k", {"hd2": "ok"})])
     r = AD.rodar(con, cache, aplicar=True, ate_pct=70, diario=tmp_path / "d.jsonl", pct=lambda _: 60.0)
     assert r["apagados"] == 0 and a.exists()                                           # já abaixo do alvo: não toca
+
+
+def test_copia_trazida_de_outro_no_sai_e_deixa_o_indice(tmp_path, monkeypatch):
+    """15/12/2026: cópia trazida do it-campo (original lá, `e3` no binario_onde) sai daqui; a própria fica."""
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    cache = tmp_path / "sei_cache"
+    trazida = _pdf(cache / "integra_x", "a.pdf", b"trazida", idade_h=48)
+    propria = _pdf(cache / "integra_y", "b.pdf", b"propria", idade_h=48)
+    esquecidos = []
+    monkeypatch.setattr(BO, "esquecer", lambda con, sha, no, cam: esquecidos.append((sha, no, str(cam))))
+    monkeypatch.setattr(AD, "IDADE_MIN_S", 0)
+    r = AD.rodar(_Con([]), cache, aplicar=True, ate_pct=None, diario=tmp_path / "d.jsonl",
+                 trazida={str(trazida.resolve()): "s" * 64}, no="vm2")
+    assert r["trazidas"] == 1 and not trazida.exists() and propria.exists()
+    assert esquecidos == [("s" * 64, "vm2", str(trazida.resolve()))]
