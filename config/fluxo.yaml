@@ -515,7 +515,7 @@ rotinas:
         (O3–O8); até lá: rc 0 + log sem traceback'}
   backup_compliance:
     estagio: E17
-    descricao: 'Backup DIÁRIO do compliance.db pela porta única (Drive + 2ª cópia grátis, hash conferido; retenção 7 no Drive / 2 em cada outro remoto — armazenamento podar)'
+    descricao: 'Backup DIÁRIO do compliance.db pela porta única (Drive + 2ª cópia grátis, hash conferido; retenção: no Drive as 7 mais novas e tudo até 30 dias, o que passa vai ao HD2 com hash conferido; 2 em cada outro remoto — armazenamento podar)'
     comando: [bash, tools/backup_compliance.sh]
     nos: [vm1]
     timeout_s: 10800
@@ -1603,7 +1603,7 @@ rotinas:
   zelador_vm1_se_precisar:
     estagio: E17
     descricao: 'Zelador da VM-1 sempre que necessário: diário, só age com o disco ≥ 85% (dono 2/12/2026)'
-    comando: ['{py}', tools/zelador/zelador.py, --perfil, vm1, --aplicar, --se-precisar, '85']
+    comando: ['{py}', tools/zelador/zelador.py, --perfil, vm1, --aplicar, --se-precisar, '60']
     env: {JFN_MAQUINA: vm1, JFN_DESTINO_REOBTIVEL: 'gdrive,hd2'}
     nos: [vm1]
     timeout_s: 21600
@@ -1616,7 +1616,7 @@ rotinas:
   zelador_vm2_se_precisar:
     estagio: E17
     descricao: 'Zelador da VM-2 sempre que necessário: diário, só age com o disco ≥ 85% (dono 2/12/2026)'
-    comando: ['{py}', tools/zelador/zelador.py, --perfil, vm2, --aplicar, --se-precisar, '85']
+    comando: ['{py}', tools/zelador/zelador.py, --perfil, vm2, --aplicar, --se-precisar, '60']
     env: {JFN_MAQUINA: vm2, JFN_DESTINO_REOBTIVEL: 'gdrive,hd2'}
     nos: [vm2]
     timeout_s: 21600
@@ -1647,7 +1647,7 @@ rotinas:
   alivio_disco_vm2:
     estagio: E17
     descricao: 'Alívio de disco (vm2): apaga do cache de captura o PDF com cópia conferida no arquivo frio; só age com o disco ≥ 80% (dono 12/12/2026: «nada é pra ficar sem storage»)'
-    comando: ['{py}', -m, tools.alivio_disco, --aplicar, --se-precisar, '80', --ate, '70']
+    comando: ['{py}', -m, tools.alivio_disco, --aplicar, --se-precisar, '60', --ate, '55']
     env: {JFN_MAQUINA: vm2}
     nos: [vm2]
     timeout_s: 3300
@@ -1655,14 +1655,15 @@ rotinas:
     recursos: [disco]
     agenda:
     # 12/12/2026: disco da VM-2 a 100% (PG fora do ar) com 101 GB de PDF no cache; 1/3 era duplicata de documento que
-    # outro nó já tinha arquivado no HD2. De hora em hora, 15 min antes do zelador: abaixo de 80% sai sem agir.
+    # outro nó já tinha arquivado no HD2. De hora em hora, 15 min antes do zelador: abaixo de 60% sai sem agir
+    # (15/12/2026, dono: VMs abaixo de 60%).
     - {cron: 30 * * * *}
     origem: [novo-20261212-alivio-disco]
     efeito: {descricao: 'Alívio de disco (vm2): rodou até o fim', so_rc: 'rc 0 + JSON com disco antes/depois e apagados (diário em data/logs/alivio_disco.jsonl)'}
   zelador_vm3:
     estagio: E17
     descricao: 'Zelador da VM-3 (rodado da VM-1): mede o disco de lá de hora em hora e, a partir de 80%, limpa só o que se regenera (dono 12/12/2026: «zelador é pro it-campo, vm1, 2 e 3»)'
-    comando: ['{py}', -m, tools.zelador_vm3, --aplicar, --se-precisar, '80']
+    comando: ['{py}', -m, tools.zelador_vm3, --aplicar, --se-precisar, '60']
     env: {JFN_MAQUINA: vm1}
     nos: [vm1]
     timeout_s: 1500
@@ -1676,7 +1677,7 @@ rotinas:
   alivio_disco_vm1:
     estagio: E17
     descricao: 'Alívio de disco (vm1): apaga do cache de captura o PDF com cópia conferida no arquivo frio; só age com o disco ≥ 80% (dono 12/12/2026: «nada é pra ficar sem storage»)'
-    comando: ['{py}', -m, tools.alivio_disco, --aplicar, --se-precisar, '80', --ate, '70']
+    comando: ['{py}', -m, tools.alivio_disco, --aplicar, --se-precisar, '60', --ate, '55']
     env: {JFN_MAQUINA: vm1}
     nos: [vm1]
     timeout_s: 3300
@@ -1684,7 +1685,8 @@ rotinas:
     recursos: [disco]
     agenda:
     # 12/12/2026: disco da VM-2 a 100% (PG fora do ar) com 101 GB de PDF no cache; 1/3 era duplicata de documento que
-    # outro nó já tinha arquivado no HD2. De hora em hora, 15 min antes do zelador: abaixo de 80% sai sem agir.
+    # outro nó já tinha arquivado no HD2. De hora em hora, 15 min antes do zelador: abaixo de 60% sai sem agir
+    # (15/12/2026, dono: VMs abaixo de 60%).
     - {cron: 30 * * * *}
     origem: [novo-20261212-alivio-disco]
     efeito: {descricao: 'Alívio de disco (vm1): rodou até o fim', so_rc: 'rc 0 + JSON com disco antes/depois e apagados (diário em data/logs/alivio_disco.jsonl)'}

@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from compliance_agent import armazenamento as A
 from tools.zelador import zelador as Z
@@ -908,13 +909,69 @@ def test_podar_guarda_as_n_mais_novas_por_destino_e_journal_antes(amb):
         (segunda, "20261120"), (segunda, "20261121"), (segunda, "20261122")} and len(plano) == 5
     assert all(nuvem._p(x["url"]).exists() for x in plano)                       # o plano não apaga nada
     feito = A.podar(con, nuvem, pref, manter_principal=3, manter_outros=2, aplicar=True)
-    assert all(x["acao"] == "saiu" for x in feito) and not any(nuvem._p(x["url"]).exists() for x in feito)
+    saiu = [x for x in feito if x["acao"] == "saiu"]
+    assert not any(nuvem._p(x["url"]).exists() for x in saiu)
+    # 15/12/2026: sem remoto de arquivamento, a ÚLTIMA cópia de uma geração nunca sai (antes 20 e 21 sumiam de vez)
+    assert {(x["destino"], x["chave"][-21:-13], x["acao"]) for x in feito if x["acao"] != "saiu"} == {
+        ("gdrive", "20261120", "fica"), ("gdrive", "20261121", "fica")}
     ficam = {(r["destino"], r["chave"][-21:-13]) for r in con.execute(
         "SELECT destino, chave FROM copias WHERE chave LIKE ?", (pref + "%",))}
-    assert ficam == {("gdrive", "20261122"), ("gdrive", "20261123"), ("gdrive", "20261124"),
-                     (segunda, "20261123"), (segunda, "20261124")}
-    assert con.execute("SELECT count(*) FROM unidades WHERE chave LIKE ?", (pref + "%",)).fetchone()[0] == 3
-    assert con.execute("SELECT count(*) FROM journal WHERE acao='apagar_nuvem'").fetchone()[0] == 5
+    assert ficam == {("gdrive", "20261120"), ("gdrive", "20261121"), ("gdrive", "20261122"), ("gdrive", "20261123"),
+                     ("gdrive", "20261124"), (segunda, "20261123"), (segunda, "20261124")}
+    assert con.execute("SELECT count(*) FROM unidades WHERE chave LIKE ?", (pref + "%",)).fetchone()[0] == 5
+    assert con.execute("SELECT count(*) FROM journal WHERE acao='apagar_nuvem'").fetchone()[0] == 3
+
+
+def _serie_datada(tmp, nuvem, idades):
+    """Série com carimbo relativo a hoje (idade em dias), para a regra dos 30 dias não envelhecer com o calendário."""
+    con = A.conectar()
+    pasta = tmp / "dados" / "backups"
+    pasta.mkdir(parents=True, exist_ok=True)
+    for i in sorted(idades, reverse=True):
+        dia = (A.dt.date.today() - A.dt.timedelta(days=i)).strftime("%Y%m%d")
+        f = pasta / f"compliance-{dia}-035001.db.gz"
+        f.write_bytes(os.urandom(1500))
+        A.guardar(f, "backup_db", apagar_local=True, rc=nuvem, con=con)
+    return con, A.chave_de(pasta / "compliance-", A.maquina())
+
+
+def test_podar_com_arquivo_leva_ao_hd2_o_que_passa_de_30_dias_e_so_entao_tira_do_drive(amb):
+    """Dono 15/12/2026: «isso não é pra acontecer» (backup ia ao lixo do Drive, que o Google apaga em 30 dias) +
+    «mais de 30 dias deve ir pro hd2»."""
+    tmp, _ = amb
+    nuvem = NuvemListavel(tmp / "nuvem")
+    con, pref = _serie_datada(tmp, nuvem, [45, 40, 31, 20, 2, 1])
+    feito = A.podar(con, nuvem, pref, manter_principal=2, manter_outros=2, aplicar=True, dias_principal=30,
+                    arquivo="hd2")
+    no = lambda d: sorted(r["chave"][-21:-13] for r in con.execute(  # noqa: E731
+        "SELECT chave FROM copias WHERE destino=? AND status='ok' AND chave LIKE ?", (d, pref + "%")))
+    hoje = A.dt.date.today()
+    dia = lambda i: (hoje - A.dt.timedelta(days=i)).strftime("%Y%m%d")  # noqa: E731
+    assert no("gdrive") == sorted(dia(i) for i in (20, 2, 1))            # até 30 dias fica no Drive
+    assert no("hd2") == sorted(dia(i) for i in (45, 40, 31))             # o que passou de 30 foi ao HD2
+    for i in (45, 40, 31):                                               # a cópia do HD2 é o mesmo arquivo
+        ch = pref + dia(i) + "-035001.db.gz"
+        md5 = con.execute("SELECT md5 FROM unidades WHERE chave=?", (ch,)).fetchone()[0]
+        assert hashlib.md5(nuvem._p(A.url("hd2", ch)).read_bytes()).hexdigest() == md5
+        assert not nuvem._p(A.url("gdrive", ch)).exists()
+    assert con.execute("SELECT count(*) FROM journal WHERE acao='arquivar'").fetchone()[0] == 3
+    assert all(x["destino"] != "hd2" for x in feito)                     # no HD2 nada é podado
+
+
+def test_podar_nao_tira_do_drive_se_o_hd2_nao_conferiu(amb):
+    tmp, _ = amb
+    nuvem = NuvemListavel(tmp / "nuvem", corromper={"hd2"})
+    con, pref = _serie_datada(tmp, nuvem, [40, 1])
+    feito = A.podar(con, nuvem, pref, manter_principal=1, manter_outros=2, aplicar=True, dias_principal=30,
+                    arquivo="hd2")
+    velho = [x for x in feito if x["destino"] == "gdrive"]
+    assert len(velho) == 1 and velho[0]["acao"] == "fica" and "não conferido" in velho[0]["motivo"]
+    assert nuvem._p(velho[0]["url"]).exists()
+
+
+def test_idade_da_chave():
+    assert A.idade_da_chave("vm1/x/compliance-20261113-090820.db.gz.age", A.dt.date(2026, 12, 15)) == 32
+    assert A.idade_da_chave("vm1/x/sem-carimbo.db.gz") is None
 
 
 def test_podar_nada_sai_se_o_backup_mais_novo_nao_cumpre_a_politica(amb):
@@ -1530,3 +1587,18 @@ def test_ciclo_com_disco_no_limiar_que_nao_libera_nada_nao_e_ok(amb):
     Z.rodar(perfil, aplicar=False, rc=nuvem, con=con, avisar_fn=lambda t: True)
     rel = Z.rodar(perfil, aplicar=True, rc=nuvem, con=con, avisar_fn=lambda t: True)
     assert rel["status"] == "sem_efeito" and rel["liberado_gb"] == 0 and not rel["falhas"]
+
+
+def test_vms_tem_limite_de_60_e_o_pdf_sei_da_vm1_tem_saida():
+    """Dono 15/12/2026: «vm1 vm2 e vm3 não podem ficar com mais de 60% de storage cheio, o zelador tem que colocar
+    abaixo e mandar pro hd2». A VM-1 estava a 80% com 32 GB de PDF SEI sem rota."""
+    ps = Z.perfis()
+    assert ps["vm1"].aviso_disco_pct == ps["vm2"].aviso_disco_pct == Z.LIMITE_VMS_PCT == 60.0
+    cache = Z.HOME / "JFN" / "data" / "sei_cache"
+    rotas = [(r.modo, r.padrao, r.subpastas) for r in ps["vm1"].raizes if r.caminho == cache]
+    assert ("pastas", "*.pdf", "integra_*") in rotas and ("arquivos", "INTEGRA_*.pdf", "*") in rotas
+    cfg = yaml.safe_load((Path(__file__).resolve().parent.parent / "config" / "fluxo.yaml").read_text())
+    rot = next(v for v in cfg.values() if isinstance(v, dict) and "zelador_vm3" in v)
+    for nome in ("zelador_vm1_se_precisar", "zelador_vm2_se_precisar", "zelador_vm3"):
+        cmd = rot[nome]["comando"]
+        assert cmd[cmd.index("--se-precisar") + 1] == "60", nome

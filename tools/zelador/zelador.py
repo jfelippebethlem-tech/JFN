@@ -108,6 +108,11 @@ class Perfil:
     liberar_a_cada_gb: float = 0.0                 # > 0: exporta o índice e apaga o já conferido a cada N GB enviados
 
 
+# 15/12/2026 (dono): VM-1, VM-2 e VM-3 abaixo de 60% de disco; o zelador leva o excedente ao HD2 (interruptor
+# `destino_reobtivel` = hd2,gdrive). Ciclo que termina acima disto sem ter liberado nada sai rc 2 (falha visível).
+LIMITE_VMS_PCT = 60.0
+
+
 def perfis() -> dict[str, Perfil]:
     J = HOME / "JFN"
     return {
@@ -124,6 +129,14 @@ def perfis() -> dict[str, Perfil]:
                 # 3/12/2026 (dono: «planeje bem… pra não ficar uma bagunça»): PDF SEI tem UM dono — o E7 `arquivar`
                 # (vault/refatoracao/PLANO-STORAGE-20261203.md §3). Rota congelada até o E7 cobrir a VM-1 (passo 3).
                 # Raiz(J / "data" / "sei_cache", "sei_pdf", idade_dias=7, subpastas="integra_*", lote_mb=300),
+                # 15/12/2026 (dono: «vm1 vm2 e vm3 não podem ficar com mais de 60% de storage cheio, o zelador tem que
+                # colocar abaixo e mandar pro hd2»): o E7 continua só na VM-2 e a VM-1 estava a 80% com 32 GB de PDF
+                # SEI sem saída. Mesma regra que roda na VM-2 desde 12/12: só o PDF parado há 2 dias, em pacotes de até
+                # 300 MB; manifesto, HTML e estado vivo ficam; quem precisa traz de volta pela porta (`obter`).
+                Raiz(J / "data" / "sei_cache", "sei_pdf", idade_dias=2, subpastas="integra_*", padrao="*.pdf",
+                     lote_mb=300, parcial=True),
+                Raiz(J / "data" / "sei_cache", "sei_pdf", modo="arquivos", idade_dias=2, padrao="INTEGRA_*.pdf",
+                     recursivo=False),
                 Raiz(HOME / "Desktop" / "it-campo" / "vm1", "quarentena", idade_dias=0, original=_itcampo_original),
                 # 5/12/2026 (dono: «imagens antigas de páginas… pode mandar pra lá [HD2]»): ~32 GB em 333 mil imagens.
                 # As `fotos/` paradas há 7 dias (28,6 dos 31,9 GB), juntas em pacotes de até 300 MB (uma por pacote: ~20 s
@@ -143,7 +156,8 @@ def perfis() -> dict[str, Perfil]:
             # .cache/jfn-frio: o que `obter`/`obter_pasta` trouxeram da porta — a porta traz de novo quando pedir
             caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache", ".cache/go-build", ".cache/node-gyp",
                                  ".cache/jfn-frio"],
-            limpar_navegadores=True, tmp_globs=["/tmp/pytest-of-*"],
+            limpar_navegadores=True, tmp_globs=["/tmp/pytest-of-*"], liberar_a_cada_gb=5,
+            aviso_disco_pct=LIMITE_VMS_PCT,
         ),
         "vm2": Perfil(
             "vm2",
@@ -167,8 +181,11 @@ def perfis() -> dict[str, Perfil]:
                 # processo parado há 2 dias entra em pacotes de até 300 MB e o disco cai a cada 5 GB enviados.
                 Raiz(HOME / "JFN-worker" / "data" / "sei_cache", "sei_pdf", idade_dias=2, subpastas="integra_*",
                      padrao="*.pdf", lote_mb=300, parcial=True),
+                # 15/12/2026: 36 PDFs íntegros soltos na raiz do cache (7,4 GB, de novembro) não tinham rota
+                Raiz(HOME / "JFN-worker" / "data" / "sei_cache", "sei_pdf", modo="arquivos", idade_dias=2,
+                     padrao="INTEGRA_*.pdf", recursivo=False),
             ],
-            liberar_a_cada_gb=5,
+            liberar_a_cada_gb=5, aviso_disco_pct=LIMITE_VMS_PCT,
             caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache", ".cache/jfn-frio"],
             limpar_navegadores=True, tmp_globs=["/tmp/pytest-of-*"],
         ),

@@ -23,6 +23,11 @@ ARQ="$PWD/data/backups/compliance-$TS.db.gz"   # absoluto: o índice guarda o ca
 PREFIXO="vm1/JFN/data/backups/compliance-"
 MANTER_PRINCIPAL="${BACKUP_MANTER_PRINCIPAL:-7}"
 MANTER_OUTROS="${BACKUP_MANTER_OUTROS:-2}"
+# 15/12/2026 (dono: «isso não é pra acontecer» + «mais de 30 dias deve ir pro hd2»): a poda mandava ao lixo do Drive
+# (que o Google apaga em 30 dias) backups sem outra cópia. Agora o Drive guarda tudo até 30 dias e, antes de sair dele,
+# a geração vai ao HD2 com hash conferido; no HD2 nada é podado.
+DIAS_PRINCIPAL="${BACKUP_DIAS_PRINCIPAL:-30}"
+ARQUIVO="${BACKUP_ARQUIVO:-hd2}"
 mkdir -p data/backups
 
 # 1) integridade — não faz backup de base corrompida sem avisar
@@ -71,4 +76,4 @@ echo "[backup] ✓ off-box: $DEST:$PREFIXO$TS.db.gz.age (porta única, cifrado)"
 
 # 4) retenção pela porta (a trava da mais nova está DENTRO do podar)
 $PY -m compliance_agent.armazenamento podar --prefixo "$PREFIXO" --manter-principal "$MANTER_PRINCIPAL" \
-  --manter-outros "$MANTER_OUTROS" --aplicar | sed 's/^/[backup] podar /'
+  --manter-outros "$MANTER_OUTROS" --dias-principal "$DIAS_PRINCIPAL" --arquivo "$ARQUIVO" --aplicar | sed 's/^/[backup] podar /'

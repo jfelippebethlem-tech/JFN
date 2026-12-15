@@ -1781,16 +1781,38 @@ def consolidar_legado(con: sqlite3.Connection, rc: Rclone, aplicar: bool = False
 
 
 # ── retenção de uma série de backups (tools/backup_compliance.sh diário, 24/11) ──────────────────────────────
+_RX_DATA_CHAVE = re.compile(r"(\d{8})-\d{6}")
+
+
+def idade_da_chave(chave: str, hoje: dt.date | None = None) -> int | None:
+    """Dias desde o carimbo AAAAMMDD-HHMMSS do nome; None se a chave não tem carimbo (não se sabe a idade)."""
+    m = _RX_DATA_CHAVE.search(chave.rsplit("/", 1)[-1])
+    if not m:
+        return None
+    try:
+        d = dt.datetime.strptime(m.group(1), "%Y%m%d").date()
+    except ValueError:
+        return None
+    return ((hoje or dt.date.today()) - d).days
+
+
 def podar(con: sqlite3.Connection, rc: Rclone, prefixo: str, manter_principal: int, manter_outros: int,
-          aplicar: bool = False) -> list[dict]:
+          aplicar: bool = False, dias_principal: int = 0, arquivo: str | None = None) -> list[dict]:
     """Retenção de uma SÉRIE (uma unidade por execução, chaves com o mesmo `prefixo` e carimbo no nome, então a
-    ordem da chave é a do tempo): no principal ficam as `manter_principal` mais novas; em cada outro remoto, as
-    `manter_outros` mais novas DAQUELE remoto. TRAVA: se a unidade mais nova da série não tem a política cumprida
-    (cópias `ok` que satisfazem a natureza dela), nada sai — backup de hoje que falhou não apaga os de ontem.
+    ordem da chave é a do tempo): no principal ficam as `manter_principal` mais novas E toda unidade com até
+    `dias_principal` dias; em cada outro remoto, as `manter_outros` mais novas DAQUELE remoto. TRAVA: se a unidade
+    mais nova da série não tem a política cumprida (cópias `ok` que satisfazem a natureza dela), nada sai — backup
+    de hoje que falhou não apaga os de ontem.
+    `arquivo` (15/12/2026, dono: «isso não é pra acontecer» + «mais de 30 dias deve ir pro hd2»): o remoto de
+    arquivamento. Antes de a unidade sair do principal ela é copiada para lá e o hash é conferido; sem cópia `ok`
+    no arquivo, nada sai do principal. No arquivo nada é podado. E nenhuma cópia sai se for a última `ok` da
+    unidade — retenção nunca apaga um backup inteiro.
     Journal antes de cada apagar; a cópia sai do índice só depois que o remoto confirmou; unidade sem cópia
     nenhuma sai do índice. Sem `aplicar`: só o plano."""
     if manter_principal < 1 or manter_outros < 1:
         raise ValueError("manter_principal e manter_outros têm de ser ≥ 1")
+    if arquivo is not None and arquivo not in DESTINOS:
+        raise ValueError(f"remoto de arquivamento desconhecido: {arquivo}")
     like = prefixo.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     serie = con.execute("SELECT chave, natureza FROM unidades WHERE chave LIKE ? ESCAPE '\\' ORDER BY chave DESC",
                         (like,)).fetchall()
@@ -1805,17 +1827,44 @@ def podar(con: sqlite3.Connection, rc: Rclone, prefixo: str, manter_principal: i
     principal = NUVENS["principal"]
     ciclo = "podar-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out = []
-    for d in sorted({c["destino"] for c in con.execute(
-            "SELECT DISTINCT destino FROM copias WHERE chave LIKE ? ESCAPE '\\'", (like,))}):
+    # o principal por último: o arquivamento dele é o que garante que a unidade continua existindo
+    destinos = sorted({c["destino"] for c in con.execute(
+        "SELECT DISTINCT destino FROM copias WHERE chave LIKE ? ESCAPE '\\'", (like,))} - {arquivo},
+        key=lambda d: (d == principal, d))
+    for d in destinos:
         n = manter_principal if d == principal else manter_outros
         com = [r for r in serie if con.execute("SELECT 1 FROM copias WHERE chave=? AND destino=?",
                                                (r["chave"], d)).fetchone()]
         for r in com[n:]:
+            if d == principal and dias_principal:
+                idade = idade_da_chave(r["chave"])
+                if idade is None or idade <= dias_principal:
+                    continue
             c = con.execute("SELECT url, bytes FROM copias WHERE chave=? AND destino=?", (r["chave"], d)).fetchone()
             reg = {"chave": r["chave"], "destino": d, "url": c["url"], "acao": "sai"}
             out.append(reg)
+            outras_ok = {x["destino"] for x in con.execute(
+                "SELECT destino FROM copias WHERE chave=? AND status='ok' AND destino<>?", (r["chave"], d))}
+            if d == principal and arquivo and arquivo not in outras_ok:
+                reg["arquivar"] = arquivo
+            elif not outras_ok:
+                reg.update(acao="fica", motivo="última cópia ok da unidade")
+                continue
             if not aplicar:
                 continue
+            if reg.get("arquivar"):
+                u = con.execute("SELECT bytes, md5, sha1 FROM unidades WHERE chave=?", (r["chave"],)).fetchone()
+                journal(con, "arquivar", r["chave"], f"{d} → {arquivo} antes da retenção", ciclo)
+                ok, err = rc.copiar(c["url"], url(arquivo, r["chave"]), int(u["bytes"] or 0))
+                st, htipo, det = conferir_copia(rc, arquivo, r["chave"], int(u["bytes"] or 0), u["md5"], u["sha1"])
+                con.execute("INSERT OR REPLACE INTO copias VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                            (r["chave"], arquivo, url(arquivo, r["chave"]), st, htipo,
+                             u["md5"] if htipo.startswith("md5") else u["sha1"], u["bytes"], agora(), agora(),
+                             ciclo if st == "ok" else None, det if ok else f"rclone falhou: {err[-200:]} | {det}"))
+                con.commit()
+                if st != "ok":
+                    reg.update(acao="fica", motivo=f"arquivamento em {arquivo} não conferido: {st} {det}"[:300])
+                    continue
             journal(con, "apagar_nuvem", c["url"], f"retenção: {d} guarda as {n} mais novas de {prefixo}", ciclo)
             ok, err = rc.apagar(c["url"])
             if not ok:
@@ -1947,6 +1996,8 @@ def main(argv=None) -> int:
     p = sub.add_parser("podar", help="retenção de uma série de backups (chaves com o mesmo prefixo)")
     p.add_argument("--prefixo", required=True); p.add_argument("--manter-principal", type=int, required=True)
     p.add_argument("--manter-outros", type=int, required=True); p.add_argument("--aplicar", action="store_true")
+    p.add_argument("--dias-principal", type=int, default=0, help="no principal fica também tudo com até N dias")
+    p.add_argument("--arquivo", default=None, help="remoto que recebe (hash conferido) o que sai do principal")
     p = sub.add_parser("encher"); p.add_argument("--aplicar", action="store_true")
     p.add_argument("--item", nargs="*", default=None, help="só estes itens da config (nome)")
     a = ap.parse_args(argv)
@@ -1984,7 +2035,8 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "podar":
         rc = Rclone()
-        r = podar(con, rc, a.prefixo, a.manter_principal, a.manter_outros, aplicar=a.aplicar)
+        r = podar(con, rc, a.prefixo, a.manter_principal, a.manter_outros, aplicar=a.aplicar,
+                  dias_principal=a.dias_principal, arquivo=a.arquivo)
         for x in r:
             print(json.dumps(x, ensure_ascii=False))
         return 2 if any(x["acao"] == "erro" for x in r) else 0
