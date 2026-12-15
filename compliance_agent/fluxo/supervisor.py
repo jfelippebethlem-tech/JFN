@@ -699,7 +699,16 @@ class Supervisor:
         return {"de": self.versao, "para": atual}
 
     def recarga_pronta(self) -> bool:
-        return self._recarga_ate is not None and (not self.filhos or time.monotonic() >= self._recarga_ate)
+        """Sai quando não há filho, no teto, ou (15/12/2026, it-campo parado horas com 10 vagas livres) drenando e só
+        restam filhos LONGOS que começaram DEPOIS do pedido: eles seguravam o nó sem reservar; voltam à fila
+        (`encerrar_filhos`) e rodam no código novo. O longo de antes do pedido e o curto continuam sendo esperados."""
+        if self._recarga_ate is None:
+            return False
+        agora = time.monotonic()
+        if not self.filhos or agora >= self._recarga_ate:
+            return True
+        pedido = self._recarga_ate - RECARGA_MAX_S
+        return self._drenando() and all(f.inicio > pedido and agora - f.inicio >= LONGO_S for f in self.filhos)
 
     def encerrar_filhos(self, motivo: str = "supervisor parado (SIGTERM)") -> int:
         """Mata os filhos vivos e devolve os jobs à fila já (sem esperar o lease vencer). Fora do handler de sinal."""

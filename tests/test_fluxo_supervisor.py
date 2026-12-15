@@ -389,6 +389,27 @@ def test_recarga_suave_nao_e_adiada_por_filho_que_comecou_depois_do_pedido():
     assert sup._drenando()
 
 
+def test_recarga_sai_quando_so_resta_longo_que_comecou_depois_do_pedido():
+    """15/12/2026 (it-campo): o pedido veio com um longo antigo no ar; nessa janela o nó lançou o limpar_copias (teto
+    3 h). O antigo acabou e o novo, por ter começado DEPOIS do pedido, passou a drenar o nó: 24 núcleos e 10 vagas
+    livres sem reservar nada por horas. Drenando e só com longos posteriores ao pedido ⇒ pronta (eles voltam à fila e
+    rodam no código novo); longo de ANTES do pedido continua segurando; curto termina antes."""
+    import time as _t
+    from types import SimpleNamespace as NS
+    sup = S.Supervisor.__new__(S.Supervisor)
+    sup._recarga_ate, sup.filhos = None, []
+    sup.recarregar_suave()
+    sup._recarga_ate -= 3 * S.LONGO_S                                       # pedido há 3 × LONGO_S
+    agora = _t.monotonic()
+    depois_longo = NS(inicio=agora - 2 * S.LONGO_S)                         # começou depois do pedido e já é longo
+    sup.filhos = [depois_longo]
+    assert sup._drenando() and sup.recarga_pronta()
+    sup.filhos = [depois_longo, NS(inicio=agora)]                           # um curto ainda no ar: espera ele
+    assert not sup.recarga_pronta()
+    sup.filhos = [NS(inicio=agora - 4 * S.LONGO_S)]                         # longo de ANTES do pedido: segue trabalhando
+    assert not sup._drenando() and not sup.recarga_pronta()
+
+
 def test_recarga_suave_tem_teto_e_sinal_so_ao_principal(monkeypatch):
     sup = S.Supervisor.__new__(S.Supervisor)
     from types import SimpleNamespace as NS
