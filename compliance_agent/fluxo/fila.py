@@ -166,6 +166,10 @@ def reservar(con, no: str, recursos_livres: Mapping[str, int] | Iterable[str], p
         raise ValueError("um recurso transitório por nó (o yaml só declara um)")
     params.update(rec_restrito=list(restritos), tipos_permitidos=next(iter(restritos.values()), []))
     with con.transaction():
+        # 15/12/2026 (medido no PG da VM-2, fila 138 mil): o custo estimado passa do jit_above_cost e o PG COMPILAVA a
+        # consulta a cada reserva — 490 de 696 ms eram JIT (a consulta mesmo, 26 ms), com a trava global presa: as 4
+        # máquinas reservavam ~1 job a cada 10 s no total. Sem JIT: 0,47–0,56 s → 0,021–0,027 s. Só nesta transação.
+        con.execute("SET LOCAL jit = off")
         con.execute("SELECT pg_advisory_xact_lock(%s)", (CHAVE_RESERVA,))
         r = con.execute(_SQL_RESERVAR, params).fetchone()
     return Job(*r) if r else None
