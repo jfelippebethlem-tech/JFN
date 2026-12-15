@@ -41,6 +41,13 @@ BRACOS = {
     "lacunas_esgotadas": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1"}, "esgotados": True},
     "producao": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1"}, "esgotados": True},     # base = o que roda hoje
     "producao2": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1"}, "esgotados": True},
+    # 14/12/2026: cauda dos processos grandes julgada pelo Haiku (1/3 do peso do Sonnet, 1/5 do Opus) × a produção de hoje
+    "prod3": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1"}, "esgotados": True},
+    "prod3b": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1"}, "esgotados": True},
+    "haiku": {"modelo": "claude-haiku-5-5",
+              "env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1"}, "esgotados": True},
+    "haiku2": {"modelo": "claude-haiku-5-5",
+               "env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1"}, "esgotados": True},
     "pontos_curtos": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1"}, "esgotados": True},
     "pontos_curtos2": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1"},
                        "esgotados": True},

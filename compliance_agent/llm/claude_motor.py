@@ -531,7 +531,8 @@ def _tokens_do_corpo(corpo: dict) -> str:
           else f"-({e.get('motivo') or e.get('falhou') or '?'})")
     # 11/12/2026: w1h = gravação de cache de 1 h (2 × a entrada; deve ser 0 com FORCE_PROMPT_CACHING_5M); px = cache
     # tirado pelo proxy / pedidos neste processo ("-" = a chamada foi direto, sem o proxy)
-    return " tok in={} cw={} cr={} out={}".format(*v) + f" w1h={w1h} px={px}"
+    # 14/12/2026: pid = quem chamou (o A/B separa as chamadas dele das da produção que escrevem no mesmo log)
+    return " tok in={} cw={} cr={} out={}".format(*v) + f" w1h={w1h} px={px} pid={os.getpid()}"
 
 
 def _tratar_tipo(tipo: str, motivo: str, bruto: str = "") -> None:

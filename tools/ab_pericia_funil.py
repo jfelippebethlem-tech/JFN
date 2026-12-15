@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -145,8 +146,10 @@ def _tokens_desde(pos: int) -> list[dict]:
             texto = fh.read()
     except OSError:
         return []
+    # 14/12/2026: só as linhas DESTE processo — a produção escreve no mesmo log e inflava o peso do braço
+    meu = f" pid={os.getpid()}"
     return [{"modelo": m[1], "in": int(m[2]), "cw": int(m[3]), "cr": int(m[4]), "out": int(m[5])}
-            for m in _RX_TOK.finditer(texto)]
+            for lin in texto.splitlines() if lin.endswith(meu) for m in _RX_TOK.finditer(lin)]
 
 
 def rodar(lote: int) -> int:
