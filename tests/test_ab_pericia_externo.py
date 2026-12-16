@@ -50,3 +50,7 @@ def test_tempo_esgotado_vira_resposta_vazia():
     def rodar(*a, **k):
         raise subprocess.TimeoutExpired("ssh", 1)
     assert AB.juiz_externo(P, "codex", rodar=rodar)("s", "i", [Documento("d1", "texto")]).texto == ""
+
+
+def test_codex_le_e_devolve_utf8():
+    assert AB.CODEX_PS.startswith("[Console]::InputEncoding") and "UTF8Encoding" in AB.CODEX_PS

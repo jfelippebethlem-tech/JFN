@@ -68,7 +68,11 @@ BRACOS = {
     "gemini": {"externo": "gemini", "env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1"},
                "esgotados": True},
 }
-CODEX_PS = (r"Get-ChildItem Env: | Where-Object Name -like 'OPENAI*' | Remove-Item; "
+# 16/12/2026: sem UTF-8 nos dois sentidos o PowerShell trocava todo acento por «?» na ida (o Codex lia «contrata??o» e
+# marcava todo eixo incerto) e na volta
+CODEX_PS = (r"[Console]::InputEncoding = [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; "
+            r"$OutputEncoding = [Console]::OutputEncoding; "
+            r"Get-ChildItem Env: | Where-Object Name -like 'OPENAI*' | Remove-Item; "
             r"$d = Join-Path $env:TEMP 'jfn_banca'; New-Item -ItemType Directory -Force $d | Out-Null; "
             r'$p = [Console]::In.ReadToEnd(); $p | & "$env:APPDATA\npm\codex.cmd" exec --skip-git-repo-check '
             r"--sandbox read-only -C $d -o $d\ult.txt - 2>&1 | Out-Null; Get-Content -Raw -Encoding UTF8 $d\ult.txt; "
