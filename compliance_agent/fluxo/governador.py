@@ -37,7 +37,8 @@ SLOTS_INICIAIS: dict[str, dict[str, int]] = {
     # na fila; a memória livre do WSL segura o pesado antes do navegador (MEM_DISP_*), o teto adaptativo corta se falhar
     "itcampo": {"cpu_leve": 10, "cpu_pesado": 8, "navegador": 8, "gpu": 2, "llm": 8, "disco": 8},
     # vm3 (15/12/2026, dono: «use todo poder computacional da vm1, 2 e 3»): 2 vCPU que dividem com AIDEA/AICOACH/corvo
-    "vm3": {"cpu_leve": 2, "disco": 1},
+    # navegador 0→1 (16/12/2026, dono autorizou a credencial do SEI na VM-3): login real ok pela VM-3, 8 GB livres
+    "vm3": {"cpu_leve": 2, "navegador": 1, "disco": 1},
 }
 PESADOS = frozenset({"cpu_pesado", "navegador", "gpu", "disco"})
 SEM_CPU = frozenset({"llm", "materializar"})        # espera de rede / painel: seguem mesmo contido

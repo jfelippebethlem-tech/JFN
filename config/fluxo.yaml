@@ -23,7 +23,7 @@ nos: [vm1, vm2, itcampo, vm3]
 concorrencia:
   por_fonte: {max: 1, motivo: 'uma coleta por fonte externa ao mesmo tempo (circuit breaker por fonte, §3.4)'}
   siafe_sessao: {max: 1, motivo: 'uma sessão SIAFE por vez; na VM-2, SEI ou SIAFE, nunca os dois (memória vm2-sweeps-e-siafe-sessao-unica)'}
-  sei_rj_ip: {max: 9, motivo: '16/12/2026: 9 = it-campo 8 + VM-2 1 (o 7 ficou 1h30 no máximo com 0,0% de falha de conexão em 55–71 jobs por janela). 14/12/2026: 7 = as vagas de navegador do E2/E3 (it-campo 6 + VM-2 1), agora com navegador fixo logado por vaga e um login por vez (tools/sei_reader.navegador_sei) — 100% das falhas de conexão eram logins simultâneos. TETO do controle ADAPTATIVO (compliance_agent/fluxo/teto_adaptativo.py, rotina teto_adaptativo_sei a cada 15 min): a sessão vigente sobe/desce pela taxa de falha de conexão medida (< 2 % +1, > 5 % metade). Medido 26/11: serial 0 conexão fechada em 74; 6 com login novo por árvore, 10 em 45'}
+  sei_rj_ip: {max: 10, motivo: '16/12/2026 tarde: 10 = + VM-3 1 (credencial SEI autorizada pelo dono, login real ok). 16/12/2026: 9 = it-campo 8 + VM-2 1 (o 7 ficou 1h30 no máximo com 0,0% de falha de conexão em 55–71 jobs por janela). 14/12/2026: 7 = as vagas de navegador do E2/E3 (it-campo 6 + VM-2 1), agora com navegador fixo logado por vaga e um login por vez (tools/sei_reader.navegador_sei) — 100% das falhas de conexão eram logins simultâneos. TETO do controle ADAPTATIVO (compliance_agent/fluxo/teto_adaptativo.py, rotina teto_adaptativo_sei a cada 15 min): a sessão vigente sobe/desce pela taxa de falha de conexão medida (< 2 % +1, > 5 % metade). Medido 26/11: serial 0 conexão fechada em 74; 6 com login novo por árvore, 10 em 45'}
   sei_captura: {max: 3, motivo: 'FATIA do E3 dentro do sei_rj_ip (5/12/2026): E3 (45) passa à frente do E2 (50) e, com 75 capturas sempre na fila, a árvore ficou 31 h sem rodar (9.147 na fila, último feito 4/12 03h31). Com o teto do SEI em 4–6, sobra vaga ao E2'}
   doerj: {max: 1, motivo: uma leitura do Diário Oficial por vez}
   pncp: {max: 1, motivo: 'API PNCP: uma coleta por vez (limite de taxa)'}
@@ -67,10 +67,10 @@ estagios:
     tipo: arvore
     nome: Árvore do processo SEI
     recursos: [navegador]
-    nos: [itcampo, vm2]
+    nos: [itcampo, vm2, vm3]
     volta:
       nos: [vm2, vm1]
-      nota: VM-2 ×1; VM-1 ×1 só em emergência
+      nota: VM-2 ×1; VM-3 ×1 (16/12/2026); VM-1 ×1 só em emergência
     timeout_s: 3600
     prioridade: 50
     efeito: árvore + tree_hash gravados; hash igual ao anterior = 'sem mudança' declarado e fim
@@ -3069,6 +3069,8 @@ rotinas:
     origem: [vm1-deriv-painel-conluio]
   conluio_participacao:
     estagio: E10
+    ativa: false
+    bloqueio: 'aposentada 16/12/2026 pelo dono («ok pode aposentar»): a única fonte, tcerj_licitante, cobre só os 91 municípios jurisdicionados ao TCE-RJ — 0 linha do Estado e 0 da Prefeitura do Rio (TCM-RJ) — fora do escopo de 19/11; coletada uma vez (29/07), nunca agendada. O resultado de julho fica em data/conluio/participacao.json'
     descricao: Conluio por participação — perdedor de cobertura, par inseparável e rodízio contra o acaso do mercado
     comando: ['{py}', -m, compliance_agent.editais.conluio_participacao, --gravar, --top, '0']
     timeout_s: 3600
