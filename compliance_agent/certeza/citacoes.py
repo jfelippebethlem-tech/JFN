@@ -23,6 +23,7 @@ Divergências têm ciclo de vida: aberta → curada → REINCIDIU (mesmo desenho
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -132,6 +133,7 @@ def alvos(con: sqlite3.Connection) -> list[dict]:
     return out
 
 
+@functools.lru_cache(maxsize=None)
 def _rx_num(v: float, unidade: str) -> re.Pattern:
     s = fatos.formatar(v, unidade).replace("R$ ", "")
     return re.compile(r"(?<![\d.,/])" + re.escape(s) + r"(?![\d/]|[.,]\d)")
@@ -163,6 +165,9 @@ def valia_na_data(texto: str, alvo: dict, valor: float) -> bool:
     return False
 
 
+_RE_TOKEN = re.compile(r"\d[\d.,]*\d|\d")
+
+
 def mencoes(texto: str, alvos_: list[dict]) -> list[dict]:
     """Toda menção livre a valor superado, com `historico` = o parágrafo cita a data em que o valor valia
     (`valia_na_data`). A unidade de contexto é o PARÁGRAFO (linhas seguidas sem linha em branco — nota com quebra
@@ -170,13 +175,19 @@ def mencoes(texto: str, alvos_: list[dict]) -> list[dict]:
       · BRL: o valor antigo, ao centavo, num parágrafo que NÃO traz o valor vigente;
       · contagem: "<antigo> <medida>" (ex.: "35 processos") num parágrafo que cita o apelido e o termo do fato.
     Parágrafo com `<!--fato-historico-->` é narrativa de histórico e fica fora."""
+    # 16/12/2026: o ciclo da certeza passava de 40 min (teto 900 s; morto 152 h): para cada texto compilava ~3.700
+    # regex (uma por valor superado; estourava o cache do `re`) e cada uma varria o texto inteiro. Só vira candidato
+    # o valor cujo número está ENTRE os números do texto — o que a regex casa (bordas sem dígito/ponto/vírgula) é
+    # sempre um token inteiro de `_RE_TOKEN`, então o filtro não perde nada.
+    numeros = set(_RE_TOKEN.findall(texto))
     candidatos = []
     for a in alvos_:
         for antigo in a["superados"]:
             if a["unidade"] == "BRL":
-                if abs(antigo) >= 1000:                      # valor pequeno casa por acaso: fora
-                    candidatos.append((a, antigo, _rx_num(antigo, "BRL")))
-            elif a["apelidos"] and a["termos"] and re.fullmatch(r"[a-zà-ú]+", a["medida"] or ""):
+                if abs(antigo) >= 1000 and fatos.formatar(antigo, "BRL").replace("R$ ", "").lstrip("-") in numeros:
+                    candidatos.append((a, antigo, _rx_num(antigo, "BRL")))   # valor pequeno casa por acaso: fora
+            elif a["apelidos"] and a["termos"] and re.fullmatch(r"[a-zà-ú]+", a["medida"] or "") \
+                    and fatos.formatar(antigo, a["unidade"]).lstrip("-") in numeros:
                 n = re.escape(fatos.formatar(antigo, a["unidade"]))
                 candidatos.append((a, antigo, re.compile(r"(?<![\d.,/])" + n + r"\s+" + re.escape(a["medida"]) + r"\b", re.I)))
     candidatos = [c for c in candidatos if c[2].search(texto)]
