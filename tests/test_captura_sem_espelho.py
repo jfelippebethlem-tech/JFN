@@ -43,3 +43,30 @@ def test_sem_origem_conhecida_usa_so_a_vm2(monkeypatch, tmp_path):
     monkeypatch.setattr(T.subprocess, "run", _rsync_falso({"vm2-ts:"}, ch))
     assert T.trazer_captura(tmp_path / "integra_z", "vm2") is True
     assert [c.split(":")[0] for c in ch] == ["vm2-ts"]
+
+
+def test_so_do_documento_traz_o_manifesto_e_so_os_arquivos_dele(monkeypatch, tmp_path):
+    """16/12/2026: a pasta inteira (955 arquivos, 1,4 GB) estourava os 900 s do rsync e o texto de UM documento ficava
+    em laço de TimeoutExpired. Com `so_do`, vem o manifesto e só o arquivo do documento."""
+    import json
+    monkeypatch.setenv("JFN_E3_ESPELHO", "vm2-ts:JFN-worker/data/sei_cache")
+    monkeypatch.setattr(BO, "no_atual", lambda: "itcampo")
+    out = tmp_path / "integra_q"
+    chamadas: list = []
+
+    def run(cmd, **k):
+        chamadas.append(cmd)
+        if cmd[-2].endswith("manifest.json"):
+            Path(cmd[-1]).mkdir(parents=True, exist_ok=True)
+            (Path(cmd[-1]) / "manifest.json").write_text(json.dumps({"docs": [
+                {"titulo": "Ofício 1 (90000001)", "i": 0, "arquivo": "000.pdf"},
+                {"titulo": "Despacho (90000002)", "i": 1, "arquivo": "001.pdf"}]}))
+        else:
+            lista = next(a for a in cmd if a.startswith("--files-from="))
+            chamadas.append(Path(lista.split("=", 1)[1]).read_text().split())
+        return type("R", (), {"returncode": 0})()
+    monkeypatch.setattr(T.subprocess, "run", run)
+    doc = T.DI.ids_documentos([{"titulo": "Despacho (90000002)", "i": 1}])[0]
+    assert T.trazer_captura(out, None, ("1/1/2026", doc)) is True
+    assert chamadas[0][-2] == "vm2-ts:JFN-worker/data/sei_cache/integra_q/manifest.json"
+    assert chamadas[1][-2] == "vm2-ts:JFN-worker/data/sei_cache/integra_q/" and chamadas[2] == ["001.pdf"]

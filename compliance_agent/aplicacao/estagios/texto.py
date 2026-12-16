@@ -286,15 +286,36 @@ def versao_motor() -> str:
 ORIGENS_DA_CAPTURA = {"itcampo": ("it-campo", "/home/iterj/JFN-worker/data/sei_cache", "wsl -e rsync")}
 
 
-def _rsync_de(host: str, base: str, outdir: Path, rsync_remoto: str | None = None) -> bool:
+def _rsync_de(host: str, base: str, outdir: Path, rsync_remoto: str | None = None,
+              so_do: tuple[str, str] | None = None) -> bool:
+    """`so_do` = (processo, doc_id): traz o manifesto e só os arquivos desse documento. 16/12/2026: a pasta inteira
+    (integra_330018_000547_2022: 955 arquivos, 1,4 GB, com --checksum dos dois lados) estourava os 900 s e o texto de
+    UM documento ficava em laço de TimeoutExpired."""
+    import tempfile
     outdir.mkdir(parents=True, exist_ok=True)
     cmd = ["rsync", "-a", "--checksum", "--timeout=120"] + ([f"--rsync-path={rsync_remoto}"] if rsync_remoto else [])
-    r = subprocess.run(cmd + [f"{host}:{base.rstrip('/')}/{outdir.name}/", f"{outdir}/"],
-                       capture_output=True, text=True, timeout=900)
-    return r.returncode == 0 and (outdir / "manifest.json").is_file()
+    origem = f"{host}:{base.rstrip('/')}/{outdir.name}/"
+    if so_do is None:
+        r = subprocess.run(cmd + [origem, f"{outdir}/"], capture_output=True, text=True, timeout=900)
+        return r.returncode == 0 and (outdir / "manifest.json").is_file()
+    r = subprocess.run(cmd + [origem + "manifest.json", f"{outdir}/"], capture_output=True, text=True, timeout=300)
+    if r.returncode != 0 or not (outdir / "manifest.json").is_file():
+        return False
+    try:
+        nomes = sorted({str(p.relative_to(outdir)) for p in _do_manifesto(outdir, *so_do)})
+    except (RuntimeError, ValueError):
+        return False
+    if not nomes:                                 # o manifesto não dá arquivo para o documento: o chamador decide
+        return True
+    with tempfile.NamedTemporaryFile("w", suffix=".lista", encoding="utf-8") as f:
+        f.write("\n".join(nomes) + "\n")
+        f.flush()
+        r = subprocess.run(cmd + [f"--files-from={f.name}", origem, f"{outdir}/"], capture_output=True, text=True,
+                           timeout=900)
+    return r.returncode == 0
 
 
-def trazer_captura(outdir: Path, origem: str | None = None) -> bool:
+def trazer_captura(outdir: Path, origem: str | None = None, so_do: tuple[str, str] | None = None) -> bool:
     """A pasta da captura não está neste nó: traz do NÓ QUE CAPTUROU (`origem` = `aquisicao.no`, quando ele guarda a
     captura sem espelho) e, se não der, da cópia canônica na VM-2 (JFN_E3_ESPELHO, a mesma do E3) — 26/11/2026: o E4
     tem a VM-1 de volta e o E5 prefere o it-campo, mas a captura morava só na VM-2 (§3.5). Nenhuma fonte serviu ⇒ False
@@ -302,13 +323,13 @@ def trazer_captura(outdir: Path, origem: str | None = None) -> bool:
     from compliance_agent.aplicacao.estagios import binario_onde as BO
     if origem and origem != BO.no_atual() and origem in ORIGENS_DA_CAPTURA:
         host, base, rs = ORIGENS_DA_CAPTURA[origem]
-        if _rsync_de(host, base, outdir, rs):
+        if _rsync_de(host, base, outdir, rs, so_do):
             return True
     destino = os.environ.get("JFN_E3_ESPELHO")
     if not destino:
         return False
     host, _, base = destino.partition(":")
-    return _rsync_de(host, base, outdir)
+    return _rsync_de(host, base, outdir, so_do=so_do)
 
 
 def _do_manifesto(outdir: Path, processo: str, doc_id: str) -> list[Path]:
@@ -338,12 +359,12 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
         outdir = Path(r[0]) if Path(r[0]).is_absolute() else A.RAIZ / r[0]
         trouxe = False
         if not (outdir / "manifest.json").is_file():
-            trouxe = trazer_captura(outdir, r[1])
+            trouxe = trazer_captura(outdir, r[1], (processo, doc_id))
         candidatos = _do_manifesto(outdir, processo, doc_id)
         # 27/11/2026: um manifesto ANTIGO neste nó (captura anterior, PDFs já no frio) não é a captura que gravou
         # esta versão — 46 jobs do E4 em quarentena por isso. Regra: o que decide é a VERSÃO estar no disco, não o
         # manifesto existir; não achou (ou achou outro sha) ⇒ traz a cópia canônica UMA vez e procura de novo.
-        if not trouxe and not any(p.is_file() and sha256_arquivo(p) == sha for p in candidatos) and trazer_captura(outdir, r[1]):
+        if not trouxe and not any(p.is_file() and sha256_arquivo(p) == sha for p in candidatos) and trazer_captura(outdir, r[1], (processo, doc_id)):
             candidatos = _do_manifesto(outdir, processo, doc_id)
     from compliance_agent.aplicacao.estagios import binario_onde as BO
     for p in candidatos:

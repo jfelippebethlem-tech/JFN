@@ -179,7 +179,7 @@ def test_manifesto_antigo_no_no_nao_impede_trazer_a_captura_nova(pg, tmp_path, m
                 "(%s, 'sei:90000001', %s, 0, 'sei:e3', 'x', 'binario', 'e3:y')", (PROC, sha))
     trazidas = []
 
-    def trazer(d):                                                      # a cópia canônica (VM-2) tem o PDF
+    def trazer(d, *_):                                                  # a cópia canônica (VM-2) tem o PDF
         trazidas.append(d); (d / "000.pdf").write_bytes(canonico.read_bytes()); return True
     monkeypatch.setattr(T, "trazer_captura", trazer)
     assert T.localizar_binario(con, PROC, "sei:90000001", sha) == out / "000.pdf"
