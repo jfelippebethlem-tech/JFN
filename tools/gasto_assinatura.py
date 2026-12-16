@@ -26,6 +26,50 @@ NOS = {  # nó → (comando que imprime o fim do log, horas a descontar do reló
     "itcampo": (["ssh", "-o", "ConnectTimeout=15", "it-campo",
                  'wsl -d Ubuntu -- bash -lc "tail -n 40000 ~/JFN-worker/data/claude_motor.log"'], 0),
 }
+# Sessões do Claude Code (16/12/2026: com a perícia parada, a semana subiu 53 → 59% e o log do motor mostrava ~0; o
+# gasto era da sessão interativa, que este medidor não via). Cada nó imprime «ts id modelo in cw cr out» por resposta,
+# só dos .jsonl mexidos nos últimos 8 dias; a mesma resposta aparece em várias linhas do .jsonl (um bloco por linha).
+_SESSOES_PY = (
+    "import json,glob,os,time\n"
+    "lim=time.time()-8*86400\n"
+    "for f in glob.glob(os.path.expanduser('~/.claude/projects/**/*.jsonl'),recursive=True):\n"
+    " if os.path.getmtime(f)<lim: continue\n"
+    " for l in open(f,errors='replace'):\n"
+    "  if '\"usage\"' not in l: continue\n"
+    "  try: d=json.loads(l); m=d['message']; u=m['usage']\n"
+    "  except Exception: continue\n"
+    "  print(d.get('timestamp',''),m.get('id'),m.get('model'),u.get('input_tokens',0),"
+    "u.get('cache_creation_input_tokens',0),u.get('cache_read_input_tokens',0),u.get('output_tokens',0))\n")
+SESSOES = {
+    "vm1": ["python3", "-c", _SESSOES_PY],
+    "vm2": ["ssh", "-o", "ConnectTimeout=10", "-o", "BatchMode=yes", "vm2", "python3", "-"],
+    "vm3": ["ssh", "-o", "ConnectTimeout=10", "-o", "BatchMode=yes", "vm3", "python3", "-"],
+}
+
+
+def somar_sessoes(linhas, ini: datetime, fim: datetime) -> dict:
+    """família → [respostas, entrada, cache gravado, cache lido, saída, 0]; ini/fim em hora de Brasília, ts em UTC."""
+    out: dict = collections.defaultdict(lambda: [0] * 6)
+    vistos: set = set()
+    for ln in linhas:
+        c = ln.split()
+        if len(c) != 7 or c[1] in vistos:
+            continue
+        try:
+            t = datetime.strptime(c[0][:19], "%Y-%m-%dT%H:%M:%S") - timedelta(hours=3)
+            nums = [int(x) for x in c[3:]]
+        except ValueError:
+            continue
+        if not ini <= t < fim:
+            continue
+        vistos.add(c[1])
+        a = out[next((k for k in PESO if k in c[2]), "?")]
+        a[0] += 1
+        for i, v in enumerate(nums, 1):
+            a[i] += v
+    return dict(out)
+
+
 _RX = re.compile(r"\[(\S+ \S+)\] tarefa=(\S+) (\S+)(?: modelo=(\S+))?")
 _TOK = re.compile(r"tok in=(\d+) cw=(\d+) cr=(\d+) out=(\d+)")
 
@@ -77,6 +121,17 @@ def main(argv=None) -> int:
             total[t] += w
             print(f"  {t:22s} {f:6s} chamadas {v[0]:5d} falhas {v[5]:3d} in {v[1]:>10,} cw {v[2]:>11,} "
                   f"cr {v[3]:>11,} out {v[4]:>10,} peso {w:7.1f}".replace(",", "."))
+    for no, cmd in SESSOES.items():
+        r = subprocess.run(cmd, input=_SESSOES_PY if cmd[-1] == "-" else None, capture_output=True, text=True,
+                           errors="replace", timeout=300)
+        if r.returncode != 0:
+            print(f"== sessões {no}: INDISPONÍVEL (rc {r.returncode})")
+            continue
+        for f, v in somar_sessoes(r.stdout.splitlines(), ini, fim).items():
+            w = peso(f, v)
+            total[f"sessao_{no}"] += w
+            print(f"== sessões {no} {f:6s} respostas {v[0]:5d} in {v[1]:>10,} cw {v[2]:>11,} cr {v[3]:>13,} "
+                  f"out {v[4]:>10,} peso {w:7.1f}".replace(",", "."))
     print("== peso por tarefa:", {k: round(v, 1) for k, v in total.most_common()})
     return 0
 

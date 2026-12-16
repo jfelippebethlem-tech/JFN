@@ -19,3 +19,13 @@ def test_peso_cache_lido_pelo_preco_publicado():
     """15/12/2026: preço publicado da família 5.5 — cache lido = 1/20 da entrada (Opus 0,20 × 4; Sonnet 0,10 × 2)."""
     assert G.peso("opus", [1, 0, 0, 1_000_000, 0, 0]) == 0.2 and G.peso("opus", [1, 1_000_000, 0, 0, 0, 0]) == 4
     assert G.peso("sonnet", [1, 0, 0, 1_000_000, 0, 0]) == 0.1
+
+
+def test_sessao_conta_cada_resposta_uma_vez_e_converte_utc():
+    """16/12/2026: a mesma resposta aparece em várias linhas do .jsonl; o medidor via só o motor."""
+    linhas = ["2026-12-16T18:00:00.000Z msg_a claude-opus-5-5 1 100 1000 10",
+              "2026-12-16T18:00:01.000Z msg_a claude-opus-5-5 1 100 1000 10",      # mesmo id: bloco seguinte
+              "2026-12-16T12:00:00.000Z msg_b claude-opus-5-5 1 1 1 1",            # 09h BRT: fora
+              "lixo"]
+    s = G.somar_sessoes(linhas, datetime(2026, 12, 16, 14, 0), datetime(2026, 12, 16, 16, 0))
+    assert s == {"opus": [1, 1, 100, 1000, 10, 0]}
