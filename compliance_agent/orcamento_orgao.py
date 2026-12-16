@@ -126,6 +126,8 @@ def exercicios(db=None, db_abertos=None) -> list[dict]:
         anos: dict[int, dict] = defaultdict(dict)
         if _tem(con_ab, "da_despesa"):
             for (pos,) in con_ab.execute("SELECT DISTINCT posicao FROM da_despesa"):
+                if not re.fullmatch(r"\d{2}/\d{4}", str(pos or "")):   # 16/12/2026: linha-lixo derrubava a rota
+                    continue
                 a, m = int(str(pos)[3:]), int(str(pos)[:2])
                 if m >= anos[a].get("tfe_mes", 0):
                     anos[a].update(tfe_mes=m, tfe_posicao=pos)

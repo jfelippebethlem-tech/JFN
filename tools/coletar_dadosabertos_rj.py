@@ -58,6 +58,10 @@ def ler_csv(raw: bytes) -> tuple[str, list[str], list[list[str]]]:
     """Pula o preâmbulo (5 linhas: governo/secretaria/…/período) e devolve (período, cabeçalho, linhas).
     Há campos entre aspas com quebra de linha dentro — por isso csv.reader, nunca split por linha."""
     txt = raw.decode("latin1")
+    if "<html" in txt[:2048].lower() or txt.lstrip()[:1] == "<":
+        # 16/12/2026: despesa_generica2020.csv veio como página de erro HTML e virou 1 linha sem `posicao` —
+        # o exercício 2020 sumiu e /api/orcamento_orgao caiu em 500 (painel_ob, vault_retratos em quarentena)
+        raise ValueError("o portal devolveu HTML no lugar do CSV")
     partes = txt.split("\n", 5)
     if len(partes) < 6:
         raise ValueError("CSV sem preâmbulo esperado")

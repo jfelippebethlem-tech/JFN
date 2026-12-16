@@ -64,3 +64,10 @@ def test_aposentadoria_no_grupo_3_vai_para_pessoal_e_intra_fica_fora():
     assert g == {"1": 10.0, "3": 5.0}
     d = c.execute("SELECT empenhado, empenhado_consolidado FROM v_traj_despesa_ano WHERE ano=2016").fetchone()
     assert d == (22.0, 15.0)
+
+
+def test_pagina_html_no_lugar_do_csv_e_recusada():
+    """16/12/2026: despesa_generica2020.csv veio como página de erro e virou linha-lixo (2020 sumiu da base)."""
+    import pytest
+    with pytest.raises(ValueError, match="HTML"):
+        m.ler_csv(b"<!DOCTYPE html>\n<html><body>erro</body>\n</html>\n\n\n\n")

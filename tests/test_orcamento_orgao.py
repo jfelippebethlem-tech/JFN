@@ -317,3 +317,17 @@ def test_rota_devolve_o_payload_e_404_para_exercicio_fora_da_base(bases, monkeyp
     assert json.loads(R.api_orcamento_orgao(ano=2024, mes=3).body)["mes"] == 3
     r = R.api_orcamento_orgao(ano=1999)
     assert r.status_code == 404 and json.loads(r.body)["ok"] is False
+
+
+def test_linha_lixo_sem_posicao_nao_derruba_os_exercicios(tmp_path):
+    """16/12/2026: uma página HTML virou 1 linha da da_despesa com `posicao` NULL e /api/orcamento_orgao caiu em 500
+    (painel_ob e vault_retratos em quarentena). A linha fora de MM/AAAA é ignorada; o resto segue."""
+    ab, db = tmp_path / "a.db", tmp_path / "c.db"
+    _abertos(ab, [("12/2024", "5001", "500100", "SECRETARIA A", "50", "Secretaria A", "1", "90",
+                   1000.0, 1200.0, 900.0, 780.0, 696.0, 0.0)])
+    con = sqlite3.connect(ab)
+    con.execute("INSERT INTO da_despesa (recurso_id, posicao) VALUES ('lixo', NULL)")
+    con.commit()
+    con.close()
+    _siafe(db, [])
+    assert [e["ano"] for e in O.exercicios(db=db, db_abertos=ab)] == [2024]
