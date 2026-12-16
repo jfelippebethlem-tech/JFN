@@ -102,6 +102,11 @@ CHAVES: dict[str, Chave] = {
                                  "vai num bloco de dados próprio antes da fatia, com ponto de cache: da 2ª fatia em "
                                  "diante é lida do cache. Liga só pelo A/B automático (ideia 2 da cota, 16/12/2026) — "
                                  "aplicacao/estagios/periciar.linha_no_prefixo"),
+    "pericia_fatos_reserva": Chave("JFN_PERICIA_FATOS_RESERVA", "bool", "0",
+                                   "1 = a linha do tempo do processo fica até 4.000 dos 6.000 caracteres do bloco de "
+                                   "fatos e 2.000 são dos fatos dos documentos da fatia (em 39% das fatias nenhum "
+                                   "entrava). Mesmo total. Liga só pelo A/B automático (ideia 6 da cota, 16/12/2026) — "
+                                   "aplicacao/estagios/periciar.partes_fatos"),
     "pericia_marca_curta": Chave("JFN_PERICIA_MARCA_CURTA", "bool", "0",
                                  "1 = na perícia o marcador de dados por linha tem 2 letras em vez de 10 (abertura e "
                                  "fecho do bloco seguem inteiros). A/B 12/12, 29 fatias × 2 tiragens: entrada −32%, "

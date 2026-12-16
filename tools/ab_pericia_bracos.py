@@ -56,6 +56,8 @@ BRACOS = {
     "pontos_curtos2": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1"},
                        "esgotados": True},
     "linha_cache": {"env": {"JFN_PERICIA_LINHA_CACHE": "1"}},      # ideia 2 da cota (16/12): mesmo texto, outro lugar
+    # ideia 6 (16/12): o bloco de fatos muda de propósito (a chave da fatia também) — a fatia é a do mesmo índice
+    "fatos_reserva": {"env": {"JFN_PERICIA_FATOS_RESERVA": "1"}, "por_idx": True},
 }
 
 
@@ -186,7 +188,7 @@ def rodar(braco: str, lote: int) -> int:
             if it["processo"] not in cache:
                 cache = {it["processo"]: _entrada(P, it["processo"])}        # um processo por vez na memória
             p, extra, _modelo = cache[it["processo"]]
-            f = next((x for x in p.fatias if x.chave == it["chave"]), None)
+            f = next((x for x in p.fatias if (x.idx == it["idx"] if cfg.get("por_idx") else x.chave == it["chave"])), None)
             if f is None:
                 it["bracos"][braco] = {"erro": "fatia mudou desde a seleção (entrada diferente)"}
                 continue
@@ -262,6 +264,8 @@ PENDENTES = {
     # 16/12/2026, dono: «testes pra isso estão liberados». Opus, 24 fatias, linha do tempo de 5.963 caracteres
     "linha_cache": {"interruptor": "pericia_linha_cache", "estado": "data/ab_pericia_bracos_linha.json",
                     "processo": "030001/004885/2026", "n": 12},
+    "fatos_reserva": {"interruptor": "pericia_fatos_reserva", "estado": "data/ab_pericia_bracos_fatos.json",
+                      "processo": "030001/004885/2026", "n": 12},
 }
 MIN_FATIAS = 8
 

@@ -161,6 +161,12 @@ DOC_FATOS = "fatos_e8"                           # o bloco de fatos/linha do tem
 # documento não o conhece) e fecha com MARCA_FIM_PREFIXO, onde o proxy põe um ponto de cache: da 2ª fatia em diante
 # ela é lida do cache. O conteúdo é o mesmo; a chave da fatia também (calculada com o bloco inteiro).
 ENV_LINHA_CACHE = "JFN_PERICIA_LINHA_CACHE"
+# Ideia 6 da cota (16/12/2026, interruptor `pericia_fatos_reserva`, só liga pelo A/B): a linha do tempo (p50 5.444 de
+# 6.000 caracteres, medida nos 25 últimos periciados) enchia o teto e, em 167 de 428 fatias simuladas (39%), NENHUM
+# fato verificado dos documentos da própria fatia entrava. Ligado, a linha do tempo fica até `teto − RESERVA` — o mesmo
+# corte em toda fatia (o prefixo cacheável continua igual) — e a reserva é dos fatos da fatia. O total não cresce.
+ENV_FATOS_RESERVA = "JFN_PERICIA_FATOS_RESERVA"
+RESERVA_FATOS_FATIA = 2_000
 DOC_LINHA = "linha_do_tempo_e8"
 MARCA_FIM_PREFIXO = "=== FIM DO PREFIXO DO PROCESSO ==="
 _CAB_FATOS_FATIA = "FATOS VERIFICADOS dos documentos desta fatia:"
@@ -398,8 +404,8 @@ def bloco_fatos(fatos: list[dict], docs_da_fatia: set[str], teto: int = TETO_FAT
     return "\n".join(linha + resto), fora
 
 
-def partes_fatos(fatos: list[dict], docs_da_fatia: set[str], teto: int = TETO_FATOS_FATIA
-                 ) -> tuple[list[str], list[str], int]:
+def partes_fatos(fatos: list[dict], docs_da_fatia: set[str], teto: int = TETO_FATOS_FATIA,
+                 reserva: int | None = None) -> tuple[list[str], list[str], int]:
     """As linhas de `bloco_fatos` separadas em (linha do tempo, resto, fora). A linha do tempo vem primeiro e é a mesma
     em toda fatia (não depende dos documentos da fatia); 16/12/2026: quando ela enche o teto, o cabeçalho dos fatos da
     fatia nem entra — o corte é por linha, não pelo cabeçalho."""
@@ -417,9 +423,11 @@ def partes_fatos(fatos: list[dict], docs_da_fatia: set[str], teto: int = TETO_FA
     linhas += [f"- [{f.get('doc_id')}] {f.get('tipo')}: {f.get('valor') or ''} — {f.get('descricao') or ''} "
                f"«{f.get('citacao')}»" for f in unicos if f.get("tipo") != "data" and f.get("doc_id") in docs_da_fatia]
     n_linha = len(linhas) - sum(1 for f in unicos if f.get("tipo") != "data" and f.get("doc_id") in docs_da_fatia) - 1
+    if reserva is None:
+        reserva = RESERVA_FATOS_FATIA if os.environ.get(ENV_FATOS_RESERVA, "0").strip() == "1" else 0
     linha, resto, total, fora = [], [], 0, 0
     for i, ln in enumerate(linhas):
-        if total + len(ln) + 1 > teto:
+        if total + len(ln) + 1 > (teto - reserva if i < n_linha else teto):
             fora += 1
             continue
         (linha if i < n_linha else resto).append(ln)
