@@ -1734,3 +1734,41 @@ def test_onde_acha_orfao_pelo_cnpj(tmp_path, monkeypatch):
                     "r2:anexos/analises/24006302000488/a.json", None, None, 10, "2026-12-16", "orfao"))
     assert [x["onde"] for x in A.onde("24006302000488") if x.get("externo")] == [
         "r2:anexos/analises/24006302000488/a.json"]
+
+
+def test_repetidos_no_remoto_saem_e_uma_copia_sempre_fica(tmp_path, monkeypatch):
+    """Dono 16/12/2026: «Apagar repetições». Fica toda cópia referenciada por índice; sem referência, fica a do caminho
+    canônico (fora de .cache/); sem md5, nada decide; o índice exportado não entra; sai sem lixeira."""
+    monkeypatch.setattr(A, "caminho_indice", lambda: tmp_path / "indice.db")
+    monkeypatch.setattr(A, "dir_indices_outros", lambda: tmp_path / "outros")
+    monkeypatch.setitem(A.NUVENS["remotos"], "gdrive", {**A.NUVENS["remotos"]["gdrive"],
+                                                       "sem_lixeira_flags": ["--drive-use-trash=false"]})
+    con = A.conectar()
+    linhas = [("frio/itcampo/.cache/jfn-frio/x/040.pdf", 20, "aa"), ("frio/itcampo/JFN-worker/x/040.pdf", 20, "aa"),
+              ("frio/vm2/x/040.pdf", 20, "aa"),           # sem referência: fica o mais curto fora de .cache/
+              ("frio/u/ref.tar", 9, "bb"), ("frio/u/copia.tar", 9, "bb"),       # grupo com referência
+              ("frio/s/a.pdf", 5, None), ("frio/s/b.pdf", 5, None),             # sem md5: não decide
+              ("indice/i.db", 7, "cc"), ("frio/i.db", 7, "cc")]                 # o índice exportado não conta
+    with con:
+        con.executemany("INSERT INTO remotos(remoto, caminho, bytes, md5, visto_em) VALUES('gdrive',?,?,?,'2026-12-16')",
+                        linhas)
+    monkeypatch.setattr(A, "_conhecidos", lambda con, nomes: {"gdrive": {"frio/u/ref.tar"}})
+
+    class RC:
+        apagados = []
+
+        def apagar(self, remoto, extra=()):
+            self.apagados.append((remoto, extra))
+            return True, ""
+    rc = RC()
+    ens = A.apagar_repetidos(con, rc, "gdrive", aplicar=False)
+    assert (ens["grupos"], ens["repetidos"], ens["bytes"], rc.apagados) == (2, 3, 49, [])
+    r = A.apagar_repetidos(con, rc, "gdrive")
+    assert r["apagados"] == 3 and not r["falhas"]
+    assert sorted(x[0] for x in rc.apagados) == ["gdrive:frio/itcampo/.cache/jfn-frio/x/040.pdf",
+                                                 "gdrive:frio/itcampo/JFN-worker/x/040.pdf", "gdrive:frio/u/copia.tar"]
+    assert all(x[1] == ("--drive-use-trash=false",) for x in rc.apagados)
+    ficam = {c for (c,) in con.execute("SELECT caminho FROM remotos")}
+    assert {"frio/vm2/x/040.pdf", "frio/u/ref.tar", "frio/s/a.pdf", "frio/s/b.pdf"} <= ficam
+    assert con.execute("SELECT count(*) FROM journal WHERE acao='apagar_repetido'").fetchone()[0] == 3
+    assert A.apagar_repetidos(con, rc, "gdrive")["repetidos"] == 0                  # idempotente

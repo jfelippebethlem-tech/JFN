@@ -765,7 +765,7 @@ class Rclone:
             return None
         return r.stdout.split()[0].lower()
 
-    def apagar(self, remoto: str) -> tuple[bool, str]:
+    def apagar(self, remoto: str, extra: tuple[str, ...] = ()) -> tuple[bool, str]:
         nome, motivo = self._gate("apagar", remoto)
         if motivo:
             return False, motivo
@@ -773,7 +773,7 @@ class Rclone:
         # 16/12/2026: no MEGA o apagado ia para a lixeira e seguia na cota (16 GB de backups podados a 97,7%);
         # `apagar_flags` do remoto (ex.: --mega-hard-delete) faz a retenção devolver o espaço de verdade.
         flags = [str(x) for x in (NUVENS["remotos"].get(nome_remoto(remoto) or "", {}).get("apagar_flags") or [])]
-        r = self._run(["deletefile", *flags, remoto], timeout=600)
+        r = self._run(["deletefile", *flags, *extra, remoto], timeout=600)
         self._registrar(nome, "apagar", r)
         return r.returncode == 0, (r.stderr or "")[-500:]
 
@@ -1594,13 +1594,8 @@ def indexar_discos(con: sqlite3.Connection, maq: str | None = None) -> dict[str,
     return out
 
 
-def registrar_orfaos(con: sqlite3.Connection, nomes: list[str]) -> dict[str, dict]:
-    """16/12/2026, dono: «há vários lixos guardados em vários lugares». Medido: 38 GB no Drive em 694 arquivos que
-    nenhum índice (o local + os das outras máquinas em `bancos()`) conhecia — 301 pacotes eram a ÚNICA cópia da
-    captura do processo. Arquivo do remoto fora de todos os índices vira `externos` com status 'orfao' (origem
-    `orfao:<remoto>`), achável pelo `onde` — nunca apagado aqui. Refeito a cada inventário: o que um índice passou
-    a conhecer sai da lista. A pasta do próprio índice exportado não conta."""
-    out: dict[str, dict] = {}
+def _conhecidos(con: sqlite3.Connection, nomes: list[str]) -> dict[str, set[str]]:
+    """remoto → caminhos (relativos à raiz) que algum índice (o local + os das outras máquinas) referencia."""
     conhecidos: dict[str, set[str]] = {n: set() for n in nomes if n in NUVENS["remotos"]}
     for db in bancos():
         c = con if Path(db).resolve() == caminho_indice().resolve() else conectar(db)
@@ -1614,6 +1609,63 @@ def registrar_orfaos(con: sqlite3.Connection, nomes: list[str]) -> dict[str, dic
         finally:
             if c is not con:
                 c.close()
+    return conhecidos
+
+
+def _ordem_de_manter(caminho: str) -> tuple:
+    """Entre cópias iguais sem referência, fica a do caminho canônico (fora de `.cache/`), depois a mais curta."""
+    return ("/.cache/" in f"/{caminho}", len(caminho), caminho)
+
+
+def apagar_repetidos(con: sqlite3.Connection, rc: "Rclone", nome: str, aplicar: bool = True, ciclo: str = "") -> dict:
+    """16/12/2026, dono: «Apagar repetições» (no Drive: 677 grupos, 1.100 repetições, 2,61 GB — a mesma íntegra em
+    `frio/itcampo/.cache/jfn-frio/...` e `frio/itcampo/JFN-worker/...`). Pela foto do inventário (`remotos`), em cada
+    grupo de md5 + tamanho iguais FICA toda cópia que algum índice referencia (ou, sem nenhuma, uma só, pelo caminho
+    canônico) e SAI o resto, sem lixeira (`sem_lixeira_flags` do remoto): uma cópia idêntica sempre fica. Sem md5 na
+    listagem não decide nada. Cada exclusão vai ao journal antes; a foto e os órfãos são atualizados."""
+    cfg = NUVENS["remotos"].get(nome) or {}
+    sabidos = _conhecidos(con, [nome]).get(nome, set())
+    ind = (_relativo(nome, cfg.get("indice", "")) or "\0").rstrip("/") + "/"
+    raiz = cfg["raiz"] if cfg["raiz"].endswith(":") else cfg["raiz"].rstrip("/") + "/"
+    grupos: dict[tuple, list[str]] = {}
+    for c, b, m in con.execute("SELECT caminho, bytes, md5 FROM remotos WHERE remoto=? AND md5 IS NOT NULL "
+                               "AND bytes > 0", (nome,)).fetchall():
+        if not c.startswith(ind):
+            grupos.setdefault((m, int(b)), []).append(c)
+    out = {"grupos": 0, "repetidos": 0, "bytes": 0, "apagados": 0, "falhas": []}
+    extra = tuple(str(x) for x in cfg.get("sem_lixeira_flags") or [])
+    for (md5, nbytes), cams in grupos.items():
+        if len(cams) < 2:
+            continue
+        manter = {c for c in cams if c in sabidos} or {min(cams, key=_ordem_de_manter)}
+        sai = sorted(set(cams) - manter)
+        out["grupos"] += 1
+        out["repetidos"] += len(sai)
+        out["bytes"] += nbytes * len(sai)
+        if not aplicar:
+            continue
+        fica = min(manter, key=_ordem_de_manter)
+        for c in sai:
+            journal(con, "apagar_repetido", f"{nome}:{c}", f"md5 {md5} · {nbytes} B · fica {nome}:{fica}", ciclo)
+            ok, msg = rc.apagar(raiz + c, extra)
+            if not ok:
+                out["falhas"].append(f"{c}: {msg[:200]}")
+                continue
+            con.execute("DELETE FROM remotos WHERE remoto=? AND caminho=?", (nome, c))
+            con.execute("DELETE FROM externos WHERE origem=? AND caminho_original=?", (f"orfao:{nome}", c))
+            con.commit()
+            out["apagados"] += 1
+    return out
+
+
+def registrar_orfaos(con: sqlite3.Connection, nomes: list[str]) -> dict[str, dict]:
+    """16/12/2026, dono: «há vários lixos guardados em vários lugares». Medido: 38 GB no Drive em 694 arquivos que
+    nenhum índice (o local + os das outras máquinas em `bancos()`) conhecia — 301 pacotes eram a ÚNICA cópia da
+    captura do processo. Arquivo do remoto fora de todos os índices vira `externos` com status 'orfao' (origem
+    `orfao:<remoto>`), achável pelo `onde` — nunca apagado aqui. Refeito a cada inventário: o que um índice passou
+    a conhecer sai da lista. A pasta do próprio índice exportado não conta."""
+    out: dict[str, dict] = {}
+    conhecidos = _conhecidos(con, nomes)
     for nome, sabidos in conhecidos.items():
         ind = _relativo(nome, NUVENS["remotos"][nome].get("indice", "")) or "\0"
         orfaos = [r for r in con.execute("SELECT caminho, bytes, md5, visto_em FROM remotos WHERE remoto=?", (nome,))

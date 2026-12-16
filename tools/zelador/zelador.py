@@ -904,6 +904,13 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
         if orf:                                    # fora de todos os índices: registrado em `externos`, nunca apagado
             c.acoes.append("órfãos nas nuvens (registrados no índice): " + " · ".join(
                 f"{n} {o['arquivos']} arq. {o['bytes'] / 1e9:.1f} GB" for n, o in sorted(orf.items())))
+        for nome in [n for n, v in A.NUVENS["remotos"].items() if v.get("apagar_repetidos") and isinstance(inv.get(n), int)]:
+            rep = A.apagar_repetidos(con, c.rc, nome, aplicar=aplicar, ciclo=c.id)
+            if rep["repetidos"]:                   # 16/12/2026, dono: «Apagar repetições» (uma cópia sempre fica)
+                c.acoes.append(f"repetidos em {nome}: {rep['repetidos']} em {rep['grupos']} grupos "
+                               f"({rep['bytes'] / 1e9:.2f} GB) — {'apagados ' + str(rep['apagados']) if aplicar else 'ensaio'}")
+            for f in rep["falhas"][:5]:
+                c.acoes.append(f"repetido não apagado em {nome}: {f}")
         for chave, dest in inv.get("copias_sumidas_ou_divergentes", [])[:20]:
             c.falhar(f"cópia sumida/divergente na nuvem: {dest} {chave}")
     if aplicar and not c.falhas and c.enviados:
