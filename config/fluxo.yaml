@@ -2467,6 +2467,10 @@ rotinas:
       debounce_s: 1800
       intervalo_min_s: 21600
       agrupar: true
+    # 16/12/2026: as duas fontes acima foram aposentadas na O9.0 (0 eventos em fluxo.eventos) e a rotina ficou
+    # parada desde 24/11; captura (E3) e OCR (E5) nativos não são fontes do grafo — então agenda, no ritmo de antes (6 h)
+    agenda:
+    - {cron: 40 */6 * * *}
     origem: [vm1-deriv-propostas-sei]
     nos: [vm1]
   vinculo_fila:

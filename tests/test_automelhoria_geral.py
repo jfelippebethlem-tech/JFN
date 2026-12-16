@@ -769,3 +769,22 @@ def test_rotina_morta_e_presa_viram_itens_com_a_causa():
     assert "37 h" in itens[0]["titulo"] and "rc=[1]" in itens[0]["detalhe"]
     assert "painel_ob" in itens[1]["detalhe"] and not itens[0]["remediar"]
     assert "rotina_morta" in AG.SENSORES and "propagacao" not in AG.SENSORES
+
+
+def test_rotina_surda_so_por_evento_de_fonte_que_nunca_emitiu():
+    """16/12/2026: `propostas_sei` dependia de fontes aposentadas na O9.0 — parada 22 dias, nenhum sensor via."""
+    rot = {"surda": {"evento": {"depende": ["sei_arquivado", "ocr_gpu"]}},
+           "parte": {"evento": {"depende": ["sei_arquivado", "ocr"]}},
+           "com_agenda": {"agenda": "0 3 * * *", "evento": {"depende": ["sei_arquivado"]}},
+           "aposentada": {"bloqueio": "O9.0", "evento": {"depende": ["sei_arquivado"]}},
+           "sem_evento": {"agenda": "0 1 * * *"}}
+    assert A.rotinas_surdas(rot, {"ocr", "capturar"}) == [("surda", ["sei_arquivado", "ocr_gpu"])]
+    p = A.problemas_rotina_morta([], [], A.rotinas_surdas(rot, {"ocr"}))
+    assert len(p) == 1 and "surda" in p[0]["titulo"] and "sei_arquivado" in p[0]["titulo"]
+
+
+def test_nenhuma_rotina_do_fluxo_depende_so_de_fonte_aposentada():
+    import yaml
+    rot = yaml.safe_load((A._REPO / "config" / "fluxo.yaml").read_text(encoding="utf-8"))["rotinas"]
+    aposentadas = {"sei_arquivado", "ocr_gpu"}           # O9.0: substituídas por `capturar` (E3) e `ocr` (E5)
+    assert [n for n, d in A.rotinas_surdas(rot, set()) if set(d) <= aposentadas] == []

@@ -1289,9 +1289,26 @@ ROTINA_MORTA_H = 6          # quarentena sem cura além disto
 ROTINA_PRESA_H = 48         # na fila sem INICIAR além disto
 
 
-def problemas_rotina_morta(quarentena: list[tuple], presas: list[tuple]) -> list[dict]:
-    """`quarentena` = (tipo, horas, erro); `presas` = (tipo, horas, montante). Puro."""
+def rotinas_surdas(rotinas: dict, fontes_vivas: set[str]) -> list[tuple[str, list[str]]]:
+    """Rotina só por evento (sem `agenda`, sem `bloqueio`) cujas fontes de `evento.depende` NUNCA emitiram em
+    fluxo.eventos: nunca acorda, nem cria linha de job (o sensor de quarentena/presa não a via). 16/12/2026:
+    `propostas_sei` dependia de `sei_arquivado` e `ocr_gpu`, aposentadas na O9.0 — parada desde 24/11. Puro."""
     out = []
+    for nome, r in sorted((rotinas or {}).items()):
+        dep = list(((r or {}).get("evento") or {}).get("depende") or [])
+        if dep and not r.get("agenda") and not r.get("bloqueio") and not any(d in fontes_vivas for d in dep):
+            out.append((nome, dep))
+    return out
+
+
+def problemas_rotina_morta(quarentena: list[tuple], presas: list[tuple], surdas: list[tuple] = ()) -> list[dict]:
+    """`quarentena` = (tipo, horas, erro); `presas` = (tipo, horas, montante); `surdas` = (rotina, fontes). Puro."""
+    out = []
+    for nome, dep in surdas:
+        out.append(_p("motor", f"surda:{nome}", f"rotina surda: {nome} só acorda por evento de {', '.join(dep)}, "
+                      "e nenhuma dessas fontes jamais emitiu", "fluxo.eventos sem nenhuma linha dessas fontes",
+                      acao_humana="trocar a fonte aposentada pela que a substituiu (config/fluxo.yaml, "
+                      "evento.depende) ou dar `agenda` à rotina"))
     for tipo, h, erro in quarentena:
         ultima = next((ln.strip() for ln in reversed((erro or "").splitlines()) if ln.strip()), "")
         out.append(_p("motor", f"morta:{tipo}", f"rotina morta: {tipo} em quarentena há {h:.0f} h, sem cura",
@@ -1328,10 +1345,13 @@ def sensor_rotina_morta() -> list[dict]:
             "AND NOT ('llm' = ANY(recursos)) "
             "AND coalesce(iniciado_em, criado_em) < now() - make_interval(hours => %s) ORDER BY 1",
             (ROTINA_PRESA_H,)).fetchall()
+        vivas = {r[0] for r in con.execute("SELECT DISTINCT fonte FROM eventos")}
     finally:
         con.close()
+    import yaml
+    rotinas = (yaml.safe_load((_REPO / "config" / "fluxo.yaml").read_text(encoding="utf-8")) or {}).get("rotinas") or {}
     return problemas_rotina_morta([(t, float(h), e) for t, h, e in quarentena],
-                                  [(t, float(h), m) for t, h, m in presas])
+                                  [(t, float(h), m) for t, h, m in presas], rotinas_surdas(rotinas, vivas))
 
 
 # ACHADO DA PERÍCIA → PADRÃO (dono 15/12/2026: «isso é achado pra aprender e colocar na automelhoria, que deve ser
