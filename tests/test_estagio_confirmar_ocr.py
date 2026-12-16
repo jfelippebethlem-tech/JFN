@@ -91,6 +91,25 @@ def test_so_nivel_a_confirma_e_documento_so_com_todos(pg, tmp_path, monkeypatch)
 
 
 @precisa_pg
+def test_e6_guarda_paginas_so_ate_o_orcamento_proprio(pg, tmp_path, monkeypatch):  # noqa: F811
+    """16/12/2026: 1,5 GB de páginas por job × 5 jobs no it-campo → o governador matava o maior (31 à quarentena)."""
+    import contextlib
+    _con, nome = pg
+    pl, sha = _preparar(nome, tmp_path, monkeypatch)
+    pedidos, original = [], O.rasterizacao_unica
+
+    @contextlib.contextmanager
+    def espiar(orcamento=None):
+        pedidos.append(orcamento)
+        with original(orcamento) as ras:
+            yield ras
+    monkeypatch.setattr(O, "rasterizacao_unica", espiar)
+    r, ok = _e6(pl, sha, FontesFalsas(leitura="total R$ 1.234,56"), monkeypatch)
+    assert ok and pedidos == [C.ORCAMENTO_RASTER_E6]
+    assert C.ORCAMENTO_RASTER_E6 <= 512 << 20 < O.ORCAMENTO_RASTER
+
+
+@precisa_pg
 def test_barras_confirma_cnpj_e_efeito_pega_confirmacao_sem_fonte(pg, tmp_path, monkeypatch):  # noqa: F811
     con, nome = pg
     pl, sha = _preparar(nome, tmp_path, monkeypatch, texto="NF-e emitente 11.222.333/0001-81")

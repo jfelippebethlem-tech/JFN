@@ -112,6 +112,13 @@ def leitura_independente(pdf: Path, paginas: list[int], motores) -> dict[str, st
     return out
 
 
+# 16/12/2026 (medido no it-campo): o E6 guardava até ORCAMENTO_RASTER (1,5 GB) de páginas por job; 5 jobs juntos
+# com 1,3–2,0 GB de RSS cada, e o governador matava sempre o maior: 31 documentos de muitas páginas foram à
+# quarentena depois de 5 mortes cada. Em 24 h, p50 2 páginas, p90 26, p99 94. Uma página guardada custa ~20 MB
+# (RGB a 200 dpi + cinza a 300), então 512 MB cobrem o p90; acima disso a página é renderizada de novo (~0,3 s,
+# contada em `rasterizacoes_repetidas`).
+ORCAMENTO_RASTER_E6 = 512 << 20
+
 DPI_BARRAS = 300            # medido em 2.000 NF (O3.6): a 200 dpi o zxing-cpp acha a chave em 5,6% e o pyzbar em 17,5%;
 #                            a 300 dpi, 16,8% e 18,1%; os dois juntos, 18,2% (o QR sai melhor no zxing). Cinza, 0,7 s/doc.
 
@@ -311,7 +318,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
             pdf = O.localizar_pdf(con, processo, doc_id, sha, payload, no=no)    # 9/12: sem o nó, ia à quarentena
             # uma abertura do PDF e uma rasterização por (página, dpi) no job: a leitura independente e o recorte
             # usam a MESMA imagem a 200 dpi (antes, cada um renderizava e abria o PDF de novo)
-            with O.rasterizacao_unica() as ras:
+            with O.rasterizacao_unica(ORCAMENTO_RASTER_E6) as ras:
                 bar = fx.barras(pdf, paginas)              # o código de barras ANTES da leitura da NF
                 leituras = fx.leitura(pdf, paginas, motores)
                 rec = fx.recorte(pdf, e5, numeros)
