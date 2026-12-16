@@ -1688,3 +1688,37 @@ def test_orfaos_das_nuvens_viram_externos_achaveis_e_somem_quando_indexados(tmp_
                  "gdrive:frio/vm2/arquivo_frio/sei_cache/integra_020001_000408_2025__ae2076b80346.tar"))
     assert A.registrar_orfaos(con, ["gdrive"]) == {"gdrive": {"arquivos": 0, "bytes": 0}}
     assert con.execute("SELECT COUNT(*) FROM externos").fetchone()[0] == 0
+
+
+def test_manifestos_do_disco_entram_no_indice_e_o_onde_acha(tmp_path, monkeypatch):
+    """Dono 16/12/2026: «indexa o HD2 inteiro» · «indexa absolutamente tudo». O caminho de cada arquivo já vem do
+    inventário do PG; daqui sai o que só os manifestos do disco sabem — a ORIGEM de cada cópia e os MEMBROS de cada
+    pacote —, com md5, achável pelo processo. Refeito a cada ciclo; disco desmontado mantém o índice anterior."""
+    monkeypatch.setattr(A, "caminho_indice", lambda: tmp_path / "indice.db")
+    monkeypatch.setattr(A, "dir_indices_outros", lambda: tmp_path / "outros")
+    frio = tmp_path / "F" / "JFN-Frio"
+    (frio / "_indice").mkdir(parents=True)
+    (frio / "_indice" / "indice.jsonl").write_text(json.dumps({
+        "caminho_hd": "D:/JFN-Frio/sei/integra_020001_001026_2025/015.pdf", "origem": "vm2:~/arquivo_frio/sei_pdfs",
+        "origem_rel": "integra_020001_001026_2025/015.pdf", "md5": "05a1"}) + "\n" + "lixo que não é json\n")
+    (frio / "_indice" / "hd1.jsonl").write_text(json.dumps({
+        "de": "D:/JFN-Frio/00-LEIAME.md", "para": "F:/JFN-Frio/00-LEIAME.md", "md5": "74cb"}) + "\n")
+    (frio / "_indice" / "pacotes.jsonl").write_text(json.dumps({
+        "origem": "it-campo:C:/JFN-Arquivo/sei_arquivo_substituido/020003_000053_2026__x/manifest.json",
+        "pacote": "D:/JFN-Frio/itcampo_c_tar/p_00001.tar.gz", "membro": "020003_000053_2026__x/manifest.json",
+        "bytes": 33, "md5": "8770", "em": "2026-12-02"}) + "\n")
+    monkeypatch.setitem(A.NUVENS, "discos_inteiros", [
+        {"nome": "hd2", "raiz_local": str(frio), "so_no": ["teste"], "manifestos": "_indice"}])
+    con = A.conectar()
+    assert A.indexar_discos(con, maq="teste") == {"hd2": {"arquivos_com_origem": 2, "membros_de_pacote": 1}}
+    pdf = con.execute("SELECT caminho_original, onde, hash FROM externos WHERE onde LIKE '%015.pdf'").fetchone()
+    assert tuple(pdf) == ("vm2:~/arquivo_frio/sei_pdfs/integra_020001_001026_2025/015.pdf",
+                          "hd2:sei/integra_020001_001026_2025/015.pdf", "05a1")
+    assert [x["onde"] for x in A.onde("020003/000053/2026") if x.get("externo")] == [
+        "hd2:itcampo_c_tar/p_00001.tar.gz#020003_000053_2026__x/manifest.json"]
+    assert [x["onde"] for x in A.onde("020001/001026/2025") if x.get("externo")] == [
+        "hd2:sei/integra_020001_001026_2025/015.pdf"]
+    shutil.rmtree(frio)                                                       # disco desmontado
+    assert "erro" in A.indexar_discos(con, maq="teste")["hd2"]
+    assert con.execute("SELECT COUNT(*) FROM externos").fetchone()[0] == 3    # índice anterior mantido
+    assert not A.indexar_discos(con, maq="vm1")                               # máquina que não vê o disco

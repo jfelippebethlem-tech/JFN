@@ -37,6 +37,7 @@ import json
 import logging
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -915,6 +916,12 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
     if not c.falhas:
         regeneraveis(c, executar=aplicar)
         limpar_worktrees(c, executar=aplicar)
+    try:                                        # 16/12/2026 (dono: «indexa absolutamente tudo»): manifestos do disco
+        for nome, r in A.indexar_discos(con).items():
+            c.acoes.append(f"disco {nome} indexado: " + (r["erro"] if "erro" in r else
+                           f"{r['arquivos_com_origem']} cópias com origem + {r['membros_de_pacote']} membros de pacote"))
+    except (OSError, sqlite3.Error) as e:
+        c.acoes.append(f"indexar disco inteiro falhou (índice anterior mantido): {type(e).__name__}: {e}")
     if aplicar:
         exp = A.exportar_indice(con, c.rc)
         if not A.indice_exportado(exp):

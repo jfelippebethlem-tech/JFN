@@ -190,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="inventario")
     sub = ap.add_subparsers(dest="cmd", required=True)
     v = sub.add_parser("varrer")
-    v.add_argument("--no", required=True, help="vm1 | vm2 | itcampo | itcampo-hd")
+    v.add_argument("--no", required=True, help="vm1 | vm2 | vm3 | itcampo | itcampo-hd")
     v.add_argument("--raiz", action="append", required=True)
     b = sub.add_parser("buscar")
     b.add_argument("termo")

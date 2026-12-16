@@ -1524,6 +1524,75 @@ def _relativo(nome: str, url: str) -> str | None:
     return url[len(raiz):].lstrip("/") if url.startswith(raiz) else None
 
 
+def _rel_do_disco(caminho: str, marca: str) -> str | None:
+    """'F:/JFN-Frio/sei/x.pdf' ou 'D:/JFN-Frio/sei/x.pdf' → 'sei/x.pdf' (a marca é o nome da pasta raiz do disco)."""
+    c, m = caminho.replace("\\", "/"), marca.rstrip("/") + "/"
+    i = c.find(m)
+    return c[i + len(m):] if i >= 0 else None
+
+
+def _manifestos_do_disco(pasta: Path, marca: str, nome: str):
+    """Linhas de `externos` lidas, uma a uma, dos manifestos que as cópias deixaram no disco (`_indice/*.jsonl`):
+    HD1→HD2 (`de`/`para`), o índice do HD (`caminho_hd`/`origem`/`origem_rel`) e os pacotes do C: do it-campo
+    (`pacote`/`membro`). Gerador: 1,2 milhão de linhas em lista passavam de 1 GB (teto do recurso `disco`)."""
+    for mf in sorted(pasta.glob("*.jsonl")):
+        with open(mf, encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                except ValueError:
+                    continue
+                if not isinstance(r, dict):
+                    continue
+                if r.get("pacote") and r.get("membro"):
+                    pr = _rel_do_disco(str(r["pacote"]), marca)
+                    if pr:
+                        onde_ = f"{nome}:{pr}#{r['membro']}"
+                        yield (f"disco:{nome}:pacote", str(r.get("origem") or onde_), onde_,
+                               "md5" if r.get("md5") else None, r.get("md5"), r.get("bytes"), r.get("em"), "no_pacote")
+                    continue
+                alvo = r.get("para") or r.get("caminho_hd")
+                rel = _rel_do_disco(str(alvo), marca) if alvo else None
+                origem = r.get("de") or (f"{str(r['origem']).rstrip('/')}/{r['origem_rel']}" if r.get("origem") and
+                                         r.get("origem_rel") else r.get("origem"))
+                if rel and origem:
+                    yield (f"disco:{nome}", str(origem), f"{nome}:{rel}", "md5" if r.get("md5") else None,
+                           r.get("md5"), r.get("bytes"), r.get("em"), "no_disco")
+
+
+def indexar_discos(con: sqlite3.Connection, maq: str | None = None) -> dict[str, dict]:
+    """16/12/2026, dono: «indexa o HD2 inteiro» · «indexa absolutamente tudo». O CAMINHO de cada arquivo do disco já
+    está no PG (`tools.inventario`, nó `itcampo-hd`, diário) e o `onde` o consulta; o que nenhum índice tinha é o que
+    só os manifestos que as cópias deixaram no disco sabem: DE ONDE veio cada arquivo copiado (VM-2, HD1, C: do
+    it-campo) e o que há DENTRO de cada pacote `.tar.gz`. Cada disco de `discos_inteiros` (config única) que esta
+    máquina enxerga vira `externos` — arquivo solto com origem (`disco:<nome>`, onde = `<nome>:<rel>`) e membro de
+    pacote (`disco:<nome>:pacote`, onde = `<nome>:<pacote>#<membro>`), com md5 —, refeito inteiro a cada ciclo, numa
+    transação só, em lotes. Nada é apagado do disco. Disco desmontado: índice anterior mantido."""
+    maq = maq or maquina()
+    out: dict[str, dict] = {}
+    for d in NUVENS.get("discos_inteiros", []):
+        if maq not in d.get("so_no", []):
+            continue
+        raiz, nome = Path(d["raiz_local"]), d["nome"]
+        pasta = raiz / d.get("manifestos", "_indice")
+        if not pasta.is_dir():
+            out[nome] = {"erro": f"{pasta} ausente (disco desmontado?) — índice anterior mantido"}
+            continue
+        n = {"no_disco": 0, "no_pacote": 0}
+        with con:
+            con.execute("DELETE FROM externos WHERE origem IN (?, ?)", (f"disco:{nome}", f"disco:{nome}:pacote"))
+            lote: list[tuple] = []
+            for linha in _manifestos_do_disco(pasta, d.get("marca", raiz.name), nome):
+                lote.append(linha)
+                n[linha[7]] += 1
+                if len(lote) >= 5000:
+                    con.executemany("INSERT OR REPLACE INTO externos VALUES(?,?,?,?,?,?,?,?)", lote)
+                    lote.clear()
+            con.executemany("INSERT OR REPLACE INTO externos VALUES(?,?,?,?,?,?,?,?)", lote)
+        out[nome] = {"arquivos_com_origem": n["no_disco"], "membros_de_pacote": n["no_pacote"]}
+    return out
+
+
 def registrar_orfaos(con: sqlite3.Connection, nomes: list[str]) -> dict[str, dict]:
     """16/12/2026, dono: «há vários lixos guardados em vários lugares». Medido: 38 GB no Drive em 694 arquivos que
     nenhum índice (o local + os das outras máquinas em `bancos()`) conhecia — 301 pacotes eram a ÚNICA cópia da
