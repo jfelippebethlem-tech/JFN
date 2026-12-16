@@ -63,3 +63,13 @@ def test_copia_trazida_de_outro_no_sai_e_deixa_o_indice(tmp_path, monkeypatch):
                  trazida={str(trazida.resolve()): "s" * 64}, no="vm2")
     assert r["trazidas"] == 1 and not trazida.exists() and propria.exists()
     assert esquecidos == [("s" * 64, "vm2", str(trazida.resolve()))]
+
+
+def test_sql_do_alivio_tem_schema_em_toda_tabela():
+    """16/12/2026: `trazidas()` lia `binario_onde` sem schema e a conexão do fluxo não acha a tabela do `public` —
+    o alívio da VM-2 caiu em quarentena a cada ciclo (5 em 24 h) com o disco a 90%. Toda tabela aqui leva schema."""
+    import re
+    from pathlib import Path
+    fonte = (Path(__file__).resolve().parent.parent / "tools" / "alivio_disco.py").read_text(encoding="utf-8")
+    soltas = [t for t in re.findall(r"\b(?:FROM|JOIN)\s+([A-Za-z_][\w.]*)", fonte) if "." not in t]
+    assert not soltas, soltas

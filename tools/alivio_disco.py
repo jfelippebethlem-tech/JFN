@@ -57,8 +57,8 @@ def trazidas(con, no: str) -> dict[str, str]:
     na VM-2; o E4–E7 de outro nó traz a pasta da origem e a cópia ficava para sempre). Só conta como trazida a cópia cujo
     sha tem registro `e3` (a captura original) em OUTRO nó — o original segue lá e o índice aponta para ele."""
     return {c: s for c, s in con.execute(
-        "SELECT b.caminho, b.sha256 FROM binario_onde b WHERE b.no = %s AND b.fonte <> 'e3' AND EXISTS ("
-        "SELECT 1 FROM binario_onde o WHERE o.sha256 = b.sha256 AND o.no <> b.no AND o.fonte = 'e3')", (no,))}
+        "SELECT b.caminho, b.sha256 FROM public.binario_onde b WHERE b.no = %s AND b.fonte <> 'e3' AND EXISTS ("
+        "SELECT 1 FROM public.binario_onde o WHERE o.sha256 = b.sha256 AND o.no <> b.no AND o.fonte = 'e3')", (no,))}
 
 
 def candidatos(cache: Path, agora: float | None = None):
