@@ -1578,6 +1578,45 @@ rotinas:
     origem: [vm1-cron-zelador-py, vm1-cron-zelador-py-2]
     efeito: {descricao: 'Zelador de armazenamento da VM-1 (aplicar no 1º domingo; vigiar diário): rodou até o fim sem traceback', so_rc: 'efeito próprio
         a declarar ao portar a rotina para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+  artefatos_navegador_itcampo:
+    estagio: E17
+    descricao: 'Pastas playwright-artifacts-* órfãs do /tmp (itcampo): sai a que tem mais de 60 min e nenhum processo usa'
+    nota: '16/12/2026 MEDIDO no it-campo: /tmp (tmpfs de 13 GB, memória) 100% cheio com 2.894 pastas órfãs (12 GB em 1 dia) — «No space left on device» em teste e download, swap a 99,5%. O zelador só olhava ~/JFN-sessoes/*/tmp, com 2 dias de idade e uma vez por dia'
+    comando: ['{py}', -m, tools.limpar_artefatos_navegador, --aplicar, --idade-min, '60']
+    nos: [itcampo]
+    timeout_s: 600
+    recursos: [cpu_leve]
+    prioridade: 30
+    agenda:
+    - {cron: '*/30 * * * *'}
+    origem: [novo-20261216-artefatos-navegador]
+    efeito: {descricao: 'linha JSON com pastas/apagadas/tmp_livre_pct', so_rc: 'rc 0 + log sem traceback'}
+  artefatos_navegador_vm2:
+    estagio: E17
+    descricao: 'Pastas playwright-artifacts-* órfãs do /tmp (vm2): sai a que tem mais de 60 min e nenhum processo usa'
+    nota: '16/12/2026 MEDIDO no it-campo: /tmp (tmpfs de 13 GB, memória) 100% cheio com 2.894 pastas órfãs (12 GB em 1 dia) — «No space left on device» em teste e download, swap a 99,5%. O zelador só olhava ~/JFN-sessoes/*/tmp, com 2 dias de idade e uma vez por dia'
+    comando: ['{py}', -m, tools.limpar_artefatos_navegador, --aplicar, --idade-min, '60']
+    nos: [vm2]
+    timeout_s: 600
+    recursos: [cpu_leve]
+    prioridade: 30
+    agenda:
+    - {cron: '10,40 * * * *'}
+    origem: [novo-20261216-artefatos-navegador]
+    efeito: {descricao: 'linha JSON com pastas/apagadas/tmp_livre_pct', so_rc: 'rc 0 + log sem traceback'}
+  artefatos_navegador_vm3:
+    estagio: E17
+    descricao: 'Pastas playwright-artifacts-* órfãs do /tmp (vm3): sai a que tem mais de 60 min e nenhum processo usa'
+    nota: '16/12/2026 MEDIDO no it-campo: /tmp (tmpfs de 13 GB, memória) 100% cheio com 2.894 pastas órfãs (12 GB em 1 dia) — «No space left on device» em teste e download, swap a 99,5%. O zelador só olhava ~/JFN-sessoes/*/tmp, com 2 dias de idade e uma vez por dia'
+    comando: ['{py}', -m, tools.limpar_artefatos_navegador, --aplicar, --idade-min, '60']
+    nos: [vm3]
+    timeout_s: 600
+    recursos: [cpu_leve]
+    prioridade: 30
+    agenda:
+    - {cron: '20,50 * * * *'}
+    origem: [novo-20261216-artefatos-navegador]
+    efeito: {descricao: 'linha JSON com pastas/apagadas/tmp_livre_pct', so_rc: 'rc 0 + log sem traceback'}
   repetidos_nuvem_vm1:
     estagio: E17
     descricao: 'Repetições no remoto (Drive): apaga a cópia idêntica que nenhum índice referencia, até 200 por rodada'
