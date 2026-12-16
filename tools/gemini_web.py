@@ -12,9 +12,15 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
+import shutil
 import sys
+import tempfile
 
 CDP = "http://localhost:9333"
+LIMITE_CAIXA = 8000
+MSG_ANEXO = ("O arquivo entrada.txt contém, na íntegra, as instruções e os dados desta tarefa. Siga as instruções do "
+             "arquivo exatamente e responda só o que elas pedem.")
 URL = "https://gemini.google.com/app"
 
 
@@ -23,6 +29,8 @@ async def perguntar(texto: str, raciocinio: str | None, prazo_s: int) -> str:
     async with async_playwright() as p:
         b = await p.chromium.connect_over_cdp(CDP)
         pg = await b.contexts[0].new_page()
+        await pg.set_viewport_size({"width": 1400, "height": 900})
+        pasta = None
         try:
             await pg.goto(URL, wait_until="domcontentloaded", timeout=60000)
             await pg.wait_for_timeout(4000)
@@ -39,12 +47,24 @@ async def perguntar(texto: str, raciocinio: str | None, prazo_s: int) -> str:
                 await pg.wait_for_timeout(800)
                 await pg.keyboard.press("Escape")
             ed = pg.locator("rich-textarea .ql-editor").first
-            await ed.click()
-            await ed.evaluate("(el, t) => { el.innerText = t; el.dispatchEvent(new Event('input', {bubbles: true})); }",
-                              texto)
+            if len(texto) > LIMITE_CAIXA:
+                # 16/12/2026: a caixa de texto não aceita uma fatia inteira (~100 mil caracteres) e nada era enviado;
+                # o texto vai INTEIRO como anexo .txt e a mensagem só manda seguir o anexo
+                pasta = tempfile.mkdtemp(prefix="jfn_gemini_")
+                arq = os.path.join(pasta, "entrada.txt")
+                with open(arq, "w", encoding="utf-8") as fh:
+                    fh.write(texto)
+                await pg.locator("input[type=file]").first.set_input_files(arq)
+                await pg.wait_for_timeout(6000)
+                await ed.click()
+                await pg.keyboard.type(MSG_ANEXO)
+            else:
+                await ed.click()
+                await ed.evaluate("(el, t) => { el.innerText = t; el.dispatchEvent(new Event('input', {bubbles: true})); }",
+                                  texto)
             await pg.wait_for_timeout(1500)
             n0 = await pg.locator("model-response").count()
-            await pg.locator('button[aria-label*="Enviar"], button[aria-label*="Send" i]').first.click()
+            await pg.locator('button[aria-label="Enviar mensagem"], button[aria-label*="Send message" i]').first.click()
             # pronto = nova resposta presente e o botão de parar sumiu por 5 s seguidos
             limite, quieto = prazo_s, 0
             while limite > 0 and quieto < 5:
@@ -62,6 +82,8 @@ async def perguntar(texto: str, raciocinio: str | None, prazo_s: int) -> str:
             return await ult.locator("message-content").first.inner_text()
         finally:
             await pg.close()
+            if pasta:
+                shutil.rmtree(pasta, ignore_errors=True)          # o anexo não fica no disco
 
 
 def main(argv=None) -> int:
