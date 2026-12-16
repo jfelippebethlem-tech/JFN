@@ -7,7 +7,7 @@ Só as classes que lá se mostraram MECÂNICAS viram regra; o resto continua «s
   R1 superado        rotina da AGENDA ou do religar (chave `…:agenda:…`/`…:religar:…`) com execução POSTERIOR do mesmo tipo em `feito`
                      ⇒ cancelado (o horário seguinte já fez o trabalho; a linha antiga só sujava a saúde)
   R2 trava_ocupada   «trava … ocupada (a rotina já roda fora deste job)» ⇒ cancelado (correto: rodou fora)
-  R3 transitorio     tempo estourado, SIGTERM/SIGKILL, rede caída, WSL sem instância, 5xx do provedor, GPU em falha
+  R3 transitorio     tempo estourado, SIGTERM/SIGKILL (também o do governador), rede caída, WSL sem instância, 5xx do provedor, GPU em falha
                      (CUDA), lease vencido (nó caiu), e o que o próprio código marca «tento de novo» ⇒ volta à fila,
                      no MÁXIMO `MAX_REABERTURAS` vezes por chave (contador em payload.triagem) e só depois de `ESPERA_S`
                      na quarentena — nunca laço
@@ -36,7 +36,10 @@ _RX_TRANSITORIO = re.compile(
     r"|ERR_CONNECTION_(?:CLOSED|RESET|REFUSED)|ERR_TIMED_OUT|UNEXPECTED_EOF_WHILE_READING|Broken pipe"  # 9/12: rajada SEI
     r"|\[Errno 19\] No such device"  # 9/12: HD2 (/mnt/f) obsoleto após reinício do it-campo — 643 OCR presos
     # 11/12: queda da GPU do it-campo (TDR 09/12) — o próprio código já declara o transitório na mensagem
-    r"|tento de novo|HD desligado\?|CUDA error\(\d+\)|cudaError|lease vencido")
+    r"|tento de novo|HD desligado\?|CUDA error\(\d+\)|cudaError|lease vencido"
+    # 16/12: SIGKILL do governador por pressão de memória do NÓ (31 confirmar_ocr presos; a causa — 1,5 GB de páginas
+    # por job — saiu em 6e1409c8). A morte diz da máquina naquela hora, não do documento
+    r"|morto pelo governador")
 _RX_NUNCA = re.compile(r"\[fora_de_alcance\]|não é a versão|sha256 diferente|não está no config/fluxo\.yaml"
                        r"|fonte de conferidos inexistente")
 

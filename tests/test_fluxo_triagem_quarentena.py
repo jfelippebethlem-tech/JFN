@@ -80,3 +80,10 @@ def test_r3_queda_da_gpu_e_transitorio_declarado_pelo_codigo():
         assert classificar("ocr", "ocr:x", e, MAX_REABERTURAS, False) is None, e      # teto: nunca laço
     # negativo: sha diferente sem cópia certa continua permanente, mesmo citando o HD
     assert classificar("confirmar_ocr", "c:x", "sha256 diferente do declarado (HD desligado?)", 0, False) is None
+
+
+def test_r3_morte_pelo_governador_por_pressao_de_memoria():
+    """16/12/2026: 31 confirmar_ocr na quarentena depois de 5 SIGKILL do governador — a pressão era do nó."""
+    e = "morto pelo governador: ['cpu some 0.0 / mem full 7.2 acima da folga', 'mem full 7.2 > 5']"
+    assert classificar("confirmar_ocr", "confirmar_ocr:sei:1|abc", e, 0, False) == "R3_transitorio"
+    assert classificar("confirmar_ocr", "confirmar_ocr:sei:1|abc", e, MAX_REABERTURAS, False) is None
