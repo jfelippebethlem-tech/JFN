@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from datetime import datetime, timedelta
 from typing import Mapping
 from zoneinfo import ZoneInfo
@@ -456,6 +457,31 @@ def saude(con, nos_esperados: tuple[str, ...] = (), grafo: Mapping[str, list] | 
             "nos_vivos": sorted(vivos), "ritmo_segura": segurados, "fora_de_alcance": fora}
 
 
+# 16/12/2026 (medido no PG): o texto (prioridade 58, sem nó fixo, 124 mil na fila) ocupava toda vaga de cpu_leve dos
+# 4 nós — termina em ~11 s e outro texto toma a vaga —, e rotina agendada com prioridade maior que 58 nunca reservava:
+# sei_cpf parado desde 10/12, conformidade/vault_casos/cerebro_bateria há 4–5 dias, limpar_copias_vm3 12 h. (O
+# `expandir` tinha a mesma fome — f75129a1 — e foi curado à mão, um tipo; esta é a regra para todos.) Rotina
+# (`legado:`, uma por tipo) elegível há mais de FOME_S sobe para PRIORIDADE_FOME, à frente das filas de massa, e roda
+# UMA vez: a próxima da agenda nasce com a prioridade do yaml. Quem já estava à frente continua à frente; o job do
+# governador da assinatura (`ritmo`) fica onde está (a perícia é o dono quem controla); job de estágio não entra.
+FOME_S = 3600
+PRIORIDADE_FOME = 42                  # à frente da captura (43), da árvore (48) e do texto (58)
+FOME_INTERVALO_S = 300                # a varredura da fila (171 mil linhas) roda no máximo a cada 5 min
+_socorro_em = 0.0
+
+
+def socorrer_famintos(con, forcar: bool = False) -> int:
+    """Rotinas famintas que subiram de prioridade nesta chamada (0 = nenhuma, ou varredura ainda não vencida)."""
+    global _socorro_em
+    if not forcar and time.monotonic() - _socorro_em < FOME_INTERVALO_S:
+        return 0
+    _socorro_em = time.monotonic()
+    return con.execute(
+        "UPDATE jobs SET prioridade = %(p)s WHERE estado = 'fila' AND tipo LIKE 'legado:%%' AND prioridade > %(p)s "
+        "AND disponivel_em < now() - make_interval(secs => %(s)s) AND NOT (payload ? 'ritmo')",
+        {"p": PRIORIDADE_FOME, "s": FOME_S}).rowcount
+
+
 def ciclo(con, grafo: Mapping[str, list] | None = None, contrato: Mapping[str, Mapping] | None = None,
           terminais: Mapping[str, str] | None = None, nos_esperados: tuple[str, ...] = (),
           dividas: Mapping[str, str] | None = None, ritmo_bloqueado=None) -> dict:
@@ -464,7 +490,8 @@ def ciclo(con, grafo: Mapping[str, list] | None = None, contrato: Mapping[str, M
     r = {"agenda": materializar_agenda(con, contrato),
          "eventos": propagar_eventos(con, grafo, contrato, terminais=terminais),
          "recuperados": fila.recuperar_vencidos(con),
-         "trava_disco": trava_disco.ciclo(con)}           # 15/12/2026: E3 pausa com a VM-2 sem folga de disco
+         "trava_disco": trava_disco.ciclo(con),           # 15/12/2026: E3 pausa com a VM-2 sem folga de disco
+         "famintos": socorrer_famintos(con)}
     r["saude"] = saude(con, tuple(nos_esperados), grafo, terminais, dividas, ritmo_bloqueado)
     con.execute("INSERT INTO metricas(no, nome, valor, rotulos) VALUES (NULL, 'fluxo_saude', %s, %s)",
                 (_ORDEM.index(r["saude"]["estado"]), json.dumps({"estado": r["saude"]["estado"]})))

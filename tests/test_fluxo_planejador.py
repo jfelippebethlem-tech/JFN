@@ -258,3 +258,25 @@ def test_saude_fora_de_alcance_e_lista_do_dono_nao_degrada(con):
     fila.falhar(con, fila.reservar(con, "vm2", ["cpu_leve"]).ficha, "x", transitorio=False)
     s = P.saude(con)
     assert s["estado"] == "DEGRADADO" and any("1 job(s) em quarentena" in m for m in s["motivos"])
+
+
+@precisa_pg
+def test_rotina_faminta_sobe_a_frente_da_fila_de_massa_e_roda_uma_vez(con):
+    """16/12/2026 (medido): o texto (58, sem nó fixo, 124 mil na fila) ocupava toda vaga de cpu_leve dos 4 nós; rotina
+    com prioridade maior nunca reservava (sei_cpf parado desde 10/12). Rotina elegível há mais de FOME_S sobe para
+    PRIORIDADE_FOME; a recente, a do governador (`ritmo`) e o job de estágio (fila de massa) ficam onde estão."""
+    for tipo, chave, pri, payload in (("legado:sei_cpf", "a", 70, {}), ("legado:nova", "b", 70, {}),
+                                      ("legado:pericia", "c", 90, {"ritmo": "pericia_integral"}),
+                                      ("texto", "d", 58, {}), ("legado:urgente", "e", 15, {})):
+        fila.enfileirar(con, tipo, chave, payload, prioridade=pri, recursos=["cpu_leve"])
+    con.execute("UPDATE jobs SET disponivel_em = now() - make_interval(secs => %s) WHERE chave <> 'b'",
+                (P.FOME_S + 60,))
+    assert P.socorrer_famintos(con, forcar=True) == 1
+    pri = dict(con.execute("SELECT chave, prioridade FROM jobs").fetchall())
+    assert pri == {"a": P.PRIORIDADE_FOME, "b": 70, "c": 90, "d": 58, "e": 15}
+    assert P.PRIORIDADE_FOME < 58
+    job = fila.reservar(con, "vm1", {"cpu_leve": 1})
+    assert job.chave == "e"                          # quem já estava à frente continua à frente
+    assert fila.reservar(con, "vm1", {"cpu_leve": 1}).chave == "a"      # e a faminta passa à frente do texto
+    assert P.socorrer_famintos(con, forcar=True) == 0                   # idempotente
+    assert P.socorrer_famintos(con) == 0                                # e espaçado: a 2ª chamada logo depois não varre
