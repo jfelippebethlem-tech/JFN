@@ -308,6 +308,16 @@ def _registrar_veredito(braco: str, interruptor: str, ok: bool, txt: str) -> Non
         print(f"cérebro: não registrou ({type(e).__name__}: {e})")
 
 
+def _periciados_recentes(exceto: str, n: int = 8) -> list[str]:
+    from compliance_agent.aplicacao.estagios import periciar as P
+    pg = P.conectar(None, None)
+    try:
+        return [r[0] for r in pg.execute("SELECT processo FROM laudo_fatias WHERE processo <> %s GROUP BY processo "
+                                         "ORDER BY max(em) DESC LIMIT %s", (exceto, n))]
+    finally:
+        pg.close()
+
+
 def automatico(lote: int = 40) -> int:
     """Roda o que falta de cada PENDENTE, decide e liga o que passar. rc 75 = algo ficou para depois (cota/trava);
     rc 2 = pendente sem amostra (nunca rodaria)."""
@@ -322,6 +332,19 @@ def automatico(lote: int = 40) -> int:
             continue
         if not d["itens"] and cfg.get("processo"):
             selecionar(cfg["processo"], [], cfg.get("n", 12))     # 16/12: ia com um 4º argumento (TypeError)
+            if not _ler()["itens"]:
+                # 16/12/2026: os fatos do processo da config mudaram depois do laudo (a chave da fatia leva o bloco de
+                # fatos) → nenhuma fatia comparável; amostra dos processos periciados por último
+                for proc in _periciados_recentes(cfg["processo"]):
+                    falta = cfg.get("n", 12) - len(_ler()["itens"])
+                    if falta <= 0:
+                        break
+                    selecionar(proc, [], falta)
+            if not _ler()["itens"]:
+                print(f"{braco}: nenhuma fatia gravada com a entrada de hoje (a referência volta quando o E11 periciar"
+                      " de novo) — fica para o próximo ciclo")
+                adiado = True
+                continue
         if not _ler()["itens"]:                  # sem amostra não há o que rodar: defeito de configuração, não espera
             print(f"{braco}: SEM AMOSTRA ({cfg['estado']} vazio e sem `processo` selecionável) — corrigir PENDENTES")
             sem_amostra = True

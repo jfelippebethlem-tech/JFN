@@ -25,3 +25,33 @@ def test_corte_que_pesa_mais_que_o_ruido_nao_passa():
         return {"itens": [{"bracos": {"ruido": b(0.16), "ruido2": b(0.15), "x": b(peso)}} for _ in range(AB.MIN_FATIAS)]}
     assert AB.decidir(d(0.20), "x")[0] is False
     assert AB.decidir(d(0.14), "x")[0] is True
+
+
+def _amostra_por_processo(tmp_path, monkeypatch, comparaveis: dict):
+    monkeypatch.setattr(AB, "RAIZ", tmp_path)
+    monkeypatch.setattr(AB, "PENDENTES", {"corte": {"interruptor": "x", "estado": "a.json", "processo": "P0", "n": 3}})
+    monkeypatch.setattr(AB, "_periciados_recentes", lambda exceto, n=8: [p for p in comparaveis if p != exceto])
+    vistos = []
+
+    def selecionar(processo, idx, n):
+        vistos.append(processo)
+        d = AB._ler()
+        d["itens"] += [{"processo": processo, "chave": f"{processo}{i}", "bracos": {}} for i in range(comparaveis.get(processo, 0))][:n]
+        AB._gravar(d)
+    monkeypatch.setattr(AB, "selecionar", selecionar)
+    monkeypatch.setattr(AB, "rodar", lambda *a: None)
+    return vistos
+
+
+def test_processo_da_config_sem_fatia_comparavel_amostra_dos_periciados_recentes(tmp_path, monkeypatch, capsys):
+    """16/12/2026: os fatos do processo fixo mudaram depois do laudo — 32 fatias, 0 comparáveis, rc 2 todo dia."""
+    vistos = _amostra_por_processo(tmp_path, monkeypatch, {"P0": 0, "P1": 2, "P2": 5, "P3": 9})
+    AB.automatico()
+    assert vistos == ["P0", "P1", "P2"] and len(AB._ler()["itens"]) == 3
+    assert "SEM AMOSTRA" not in capsys.readouterr().out
+
+
+def test_nenhuma_fatia_comparavel_em_lugar_nenhum_e_adiado_nao_defeito(tmp_path, monkeypatch, capsys):
+    _amostra_por_processo(tmp_path, monkeypatch, {"P0": 0, "P1": 0})
+    assert AB.automatico() == 75
+    assert "próximo ciclo" in capsys.readouterr().out
