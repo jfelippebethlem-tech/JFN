@@ -92,6 +92,10 @@ def buscar(sessao, processo: str) -> str | None:
     r = sessao.c.post(AJAX.format(inicio=0), content=urllib.parse.urlencode(dados),
                       headers={"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
                                "X-Requested-With": "XMLHttpRequest", "Referer": FORM})
+    if not r.content.strip():
+        # 16/12/2026: 15 árvores com «JSONDecodeError: Expecting value» — o AJAX devolveu corpo vazio. É transitório (o job
+        # volta com backoff); a mensagem diz o que houve em vez do traceback do json
+        raise RuntimeError(f"pesquisa pública: AJAX respondeu vazio (HTTP {r.status_code}) para {processo}")
     links = _RX_PROC_LINK.findall(resposta_ajax(r.content).get("html") or "")
     if not links:
         return None

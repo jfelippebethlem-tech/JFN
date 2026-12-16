@@ -674,7 +674,7 @@ def _parse_nos_arvore(html: str) -> list[dict]:
     return docs
 
 
-async def arvore_do_fonte(pg) -> list[dict]:
+async def arvore_do_fonte(pg, espera_s: float = 12.0) -> list[dict]:
     """AUTORIDADE da árvore (fix 2026-07-09), 100% HTTP pela MESMA sessão itkava — zero DOM, zero timing.
 
     Por que: o DOM da árvore é VIRTUALIZADO (renderiza ~10 nós de 73) e as PASTAS são LAZY-LOAD — o HTML
@@ -686,7 +686,22 @@ async def arvore_do_fonte(pg) -> list[dict]:
     um GET novo pode re-renderizar/expirar o hash) → parseia os nós soltos; (2) as pastas lazy-load são
     expandidas pelo LOADER NATIVO do SEI no browser (``_expandir_pastas_e_ler``; replicar o POST
     ``procedimento_paginar`` às cegas é frágil) e lidas do DOM materializado. Dedup por id_documento.
-    Devolve docs no formato do extractor de DOM p/ merge transparente."""
+    Devolve docs no formato do extractor de DOM p/ merge transparente.
+
+    16/12/2026: 12 árvores saíram vazias por aqui logo após `abrir_processo` — nenhum frame tinha `infraArvoreNo`
+    ainda (o frame da árvore carrega depois da página). Sem frame da árvore, espera até `espera_s` relendo a cada 1 s;
+    frame achado (com ou sem docs) responde na hora."""
+    limite = time.monotonic() + espera_s
+    while True:
+        achou, docs = await _ler_frames_da_arvore(pg)
+        if achou or time.monotonic() >= limite:
+            return docs
+        await asyncio.sleep(1.0)
+
+
+async def _ler_frames_da_arvore(pg) -> tuple[bool, list[dict]]:
+    """(algum frame tinha a árvore, docs) — uma leitura dos frames; ver `arvore_do_fonte`."""
+    achou = False
     for fr in pg.frames:
         # detecta o frame da árvore por CONTEÚDO (tem 'infraArvoreNo') — nome/URL do frame variam
         try:
@@ -695,6 +710,7 @@ async def arvore_do_fonte(pg) -> list[dict]:
             continue
         if "infraArvoreNo" not in html:
             continue
+        achou = True
         docs = {d["url"]: d for d in _parse_nos_arvore(html)}
         n_pastas = len(re.findall(r"Pastas\[\d+\]\['link'\]", html))
         if n_pastas:
@@ -712,8 +728,8 @@ async def arvore_do_fonte(pg) -> list[dict]:
             uniq = {}
             for d in docs.values():
                 uniq.setdefault(_idd(d["url"]), d)
-            return list(uniq.values())
-    return []
+            return True, list(uniq.values())
+    return achou, []
 
 
 _JS_EXPANDE_PASTAS = r"""async () => {

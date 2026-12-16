@@ -353,3 +353,48 @@ def test_nenhum_resultado_no_sei_interno_le_pela_pesquisa_publica(pg, monkeypatc
     monkeypatch.setattr(A, "obter_navegador_publico", lambda pares=None: pub)
     ef = _e2(nome, 1)
     assert ef["via"] == "pesquisa_publica" and ef["faltantes"] == 2 and ef["restritos"] == 1
+
+
+def test_ajax_vazio_da_pesquisa_publica_diz_o_que_houve():
+    """16/12/2026: corpo vazio virava «JSONDecodeError: Expecting value» (15 árvores) — agora a mensagem diz o HTTP."""
+    import pytest
+    from compliance_agent.sei import pesquisa_publica as PP
+
+    class _C:
+        def post(self, *a, **k):
+            return type("R", (), {"content": b"  ", "status_code": 200})()
+    with pytest.raises(RuntimeError, match=r"AJAX respondeu vazio \(HTTP 200\)"):
+        PP.buscar(type("S", (), {"c": _C()})(), "SEI-330018/000547/2022")
+
+
+def test_arvore_do_fonte_espera_o_frame_da_arvore_aparecer(monkeypatch):
+    """16/12/2026: 12 árvores vazias via fallback — o frame com `infraArvoreNo` carrega depois de abrir o processo."""
+    import asyncio
+    from tools import sei_reader as SR
+    leituras = []
+
+    class _Fr:
+        def __init__(self, html):
+            self.html = html
+
+        async def content(self):
+            return self.html
+
+    class _Pg:
+        @property
+        def frames(self):
+            leituras.append(1)
+            html = "<a id='anchor1' class='infraArvoreNo'></a>" if len(leituras) >= 3 else "<html>carregando</html>"
+            return [_Fr(html)]
+    monkeypatch.setattr(SR, "_parse_nos_arvore", lambda h: [{"url": "x?id_documento=1", "titulo": "Ofício"}])
+
+    async def sem_espera(_s):
+        return None
+    monkeypatch.setattr(SR.asyncio, "sleep", sem_espera)
+    assert asyncio.run(SR.arvore_do_fonte(_Pg())) == [{"url": "x?id_documento=1", "titulo": "Ofício"}]
+    assert len(leituras) == 3
+    leituras.clear()
+
+    class _Vazia:
+        frames = []
+    assert asyncio.run(SR.arvore_do_fonte(_Vazia(), espera_s=0)) == []
