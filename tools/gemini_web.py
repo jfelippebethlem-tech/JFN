@@ -65,15 +65,18 @@ async def perguntar(texto: str, raciocinio: str | None, prazo_s: int) -> str:
             await pg.wait_for_timeout(1500)
             n0 = await pg.locator("model-response").count()
             await pg.locator('button[aria-label="Enviar mensagem"], button[aria-label*="Send message" i]').first.click()
-            # pronto = nova resposta presente e o botão de parar sumiu por 5 s seguidos
-            limite, quieto = prazo_s, 0
-            while limite > 0 and quieto < 5:
+            # pronto = nova resposta presente, botão de parar ausente E o texto parado de crescer por 8 s seguidos
+            # (16/12/2026: só o botão cortava a resposta no meio — 11 de 24 JSON inválidos na bancada)
+            limite, quieto, tam = prazo_s, 0, -1
+            while limite > 0 and quieto < 8:
                 await pg.wait_for_timeout(1000)
                 limite -= 1
                 gerando = await pg.locator('button[aria-label*="Parar"], button[aria-label*="Stop" i]').count()
                 tem = await pg.locator("model-response").count() > n0
-                quieto = quieto + 1 if (tem and not gerando) else 0
-            if quieto < 5:
+                agora = len(await pg.locator("model-response").last.inner_text()) if tem else -1
+                quieto = quieto + 1 if (tem and not gerando and agora == tam) else 0
+                tam = agora
+            if quieto < 8:
                 return ""
             ult = pg.locator("model-response").last
             cod = ult.locator("code")
