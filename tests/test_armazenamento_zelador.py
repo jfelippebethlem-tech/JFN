@@ -1656,3 +1656,35 @@ def test_mega_apaga_sem_lixeira(tmp_path):
     apagados = [a for a in rc.chamadas if a[0] == "deletefile"]
     assert apagados[0][1:-1] == ["--mega-hard-delete"] and apagados[0][-1].startswith("mega:")
     assert apagados[1] == ["deletefile", A.NUVENS["remotos"]["b2"]["frio"] + "/x"]
+
+
+def test_orfaos_das_nuvens_viram_externos_achaveis_e_somem_quando_indexados(tmp_path, monkeypatch):
+    """Dono 16/12/2026: «há vários lixos guardados em vários lugares». Arquivo do remoto fora de TODOS os índices
+    (o local e os das outras máquinas) é registrado como órfão — nunca apagado — e o `onde` o acha pelo processo.
+    Controle negativo: o que um índice conhece (local ou alheio) e a pasta do índice exportado não são órfãos."""
+    monkeypatch.setattr(A, "caminho_indice", lambda: tmp_path / "indice.db")
+    monkeypatch.setattr(A, "dir_indices_outros", lambda: tmp_path / "outros")
+    (tmp_path / "outros").mkdir()
+    outro = A.conectar(tmp_path / "outros" / "vm2.db")
+    outro.execute("INSERT INTO copias(chave, destino, url, status) VALUES('vm2/x.tar', 'gdrive', 'gdrive:frio/vm2/x.tar', 'ok')")
+    outro.commit()
+    outro.close()
+    con = A.conectar()
+    con.execute("INSERT INTO copias(chave, destino, url, status) VALUES('vm1/a.db.gz', 'gdrive', 'gdrive:frio/vm1/a.db.gz', 'ok')")
+    lst = ["frio/vm1/a.db.gz", "frio/vm2/x.tar", "indice/vm1.db",
+           "frio/vm2/arquivo_frio/sei_cache/integra_020001_000408_2025__ae2076b80346.tar"]
+    con.executemany("INSERT INTO remotos VALUES('gdrive', ?, 1000, 'abc', NULL, '2026-12-16')", [(p,) for p in lst])
+    con.commit()
+    r = A.registrar_orfaos(con, ["gdrive"])
+    assert r == {"gdrive": {"arquivos": 1, "bytes": 1000}}
+    ext = con.execute("SELECT origem, onde, status FROM externos").fetchall()
+    assert [tuple(e) for e in ext] == [("orfao:gdrive",
+                                         "gdrive:frio/vm2/arquivo_frio/sei_cache/integra_020001_000408_2025__ae2076b80346.tar",
+                                         "orfao")]
+    achados = [x for x in A.onde("020001/000408/2025") if x.get("externo")]
+    assert len(achados) == 1 and achados[0]["status"] == "orfao"
+    con.execute("INSERT INTO copias(chave, destino, url, status) VALUES(?, 'gdrive', ?, 'ok')",
+                ("vm2/arquivo_frio/sei_cache/integra_020001_000408_2025__ae2076b80346.tar",
+                 "gdrive:frio/vm2/arquivo_frio/sei_cache/integra_020001_000408_2025__ae2076b80346.tar"))
+    assert A.registrar_orfaos(con, ["gdrive"]) == {"gdrive": {"arquivos": 0, "bytes": 0}}
+    assert con.execute("SELECT COUNT(*) FROM externos").fetchone()[0] == 0

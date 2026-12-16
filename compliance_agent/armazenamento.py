@@ -1221,8 +1221,10 @@ def onde(consulta: str) -> list[dict]:
             cps = con.execute("SELECT destino, url, status, conferido_em FROM copias WHERE chave=?",
                               (m["chave"],)).fetchall()
             out.append({**dict(m), "indice": db.name, "copias": [dict(c) for c in cps]})
+        # processo também nos externos (pacotes órfãos e manifestos têm o número no caminho, com _ no lugar da /)
+        trecho = proc.replace("/", "_") if proc else consulta
         ext = con.execute("SELECT * FROM externos WHERE caminho_original LIKE ? LIMIT 500",
-                          (f"%{consulta}%",)).fetchall() if not (proc or cnpj) else []
+                          (f"%{trecho}%",)).fetchall() if not cnpj else []
         out += [{**dict(e), "indice": db.name, "externo": True} for e in ext]
         con.close()
     return out
@@ -1513,6 +1515,47 @@ def inventariar_nuvens(con: sqlite3.Connection, rc: Rclone, bases: dict[str, str
                         ("sumida" if r is None else "divergente", "inventário " + agora(), c["chave"], c["destino"]))
     con.commit()
     out["copias_sumidas_ou_divergentes"] = sumidas
+    out["orfaos"] = registrar_orfaos(con, [n for n, v in out.items() if isinstance(v, int)])
+    return out
+
+
+def _relativo(nome: str, url: str) -> str | None:
+    raiz = NUVENS["remotos"][nome]["raiz"].rstrip("/")
+    return url[len(raiz):].lstrip("/") if url.startswith(raiz) else None
+
+
+def registrar_orfaos(con: sqlite3.Connection, nomes: list[str]) -> dict[str, dict]:
+    """16/12/2026, dono: «há vários lixos guardados em vários lugares». Medido: 38 GB no Drive em 694 arquivos que
+    nenhum índice (o local + os das outras máquinas em `bancos()`) conhecia — 301 pacotes eram a ÚNICA cópia da
+    captura do processo. Arquivo do remoto fora de todos os índices vira `externos` com status 'orfao' (origem
+    `orfao:<remoto>`), achável pelo `onde` — nunca apagado aqui. Refeito a cada inventário: o que um índice passou
+    a conhecer sai da lista. A pasta do próprio índice exportado não conta."""
+    out: dict[str, dict] = {}
+    conhecidos: dict[str, set[str]] = {n: set() for n in nomes if n in NUVENS["remotos"]}
+    for db in bancos():
+        c = con if Path(db).resolve() == caminho_indice().resolve() else conectar(db)
+        try:
+            for chave, destino, url in c.execute("SELECT chave, destino, url FROM copias").fetchall():
+                if destino in conhecidos:
+                    conhecidos[destino].add(_prefixo_frio(destino) + chave)
+                    rel = _relativo(destino, url or "")
+                    if rel:
+                        conhecidos[destino].add(rel)
+        finally:
+            if c is not con:
+                c.close()
+    for nome, sabidos in conhecidos.items():
+        ind = _relativo(nome, NUVENS["remotos"][nome].get("indice", "")) or "\0"
+        orfaos = [r for r in con.execute("SELECT caminho, bytes, md5, visto_em FROM remotos WHERE remoto=?", (nome,))
+                  if r["caminho"] not in sabidos and not r["caminho"].startswith(ind.rstrip("/") + "/")]
+        con.execute("DELETE FROM externos WHERE origem=?", (f"orfao:{nome}",))
+        raiz = NUVENS["remotos"][nome]["raiz"]
+        raiz = raiz if raiz.endswith(":") else raiz.rstrip("/") + "/"
+        con.executemany("INSERT OR REPLACE INTO externos VALUES(?,?,?,?,?,?,?,?)",
+                        [(f"orfao:{nome}", r["caminho"], raiz + r["caminho"], "md5" if r["md5"] else None, r["md5"],
+                          r["bytes"], r["visto_em"], "orfao") for r in orfaos])
+        out[nome] = {"arquivos": len(orfaos), "bytes": sum(int(r["bytes"] or 0) for r in orfaos)}
+    con.commit()
     return out
 
 

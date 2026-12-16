@@ -798,6 +798,10 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
         for f in falhas:
             c.falhar(f)
         c.acoes.extend(avisos)
+        orf = {n: o for n, o in (inv.get("orfaos") or {}).items() if o["arquivos"]}
+        if orf:                                    # fora de todos os índices: registrado em `externos`, nunca apagado
+            c.acoes.append("órfãos nas nuvens (registrados no índice): " + " · ".join(
+                f"{n} {o['arquivos']} arq. {o['bytes'] / 1e9:.1f} GB" for n, o in sorted(orf.items())))
         for chave, dest in inv.get("copias_sumidas_ou_divergentes", [])[:20]:
             c.falhar(f"cópia sumida/divergente na nuvem: {dest} {chave}")
     if aplicar and not c.falhas and c.enviados:
