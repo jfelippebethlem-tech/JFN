@@ -20,6 +20,8 @@ O ciclo (sempre nesta ordem; QUALQUER falha numa etapa → `abortar`: nada é ap
                  `liberado_para_apagar` (cópias exigidas conferidas NESTE ciclo); por arquivo, mesmo tamanho,
                  mesmo mtime e mesmo md5 do que subiu; linha no journal ANTES do unlink.
                  Depois, o regenerável (caches de pip/uv/npm, navegadores sem dono, temporários velhos).
+                 E o worktree já incorporado ao main (`worktrees_incorporados`: sem alteração, só regenerável fora
+                 do git, commits equivalentes no main, parado há 2 dias, sem processo dentro) — o resto fica e é relatado.
   7. EXPORTAR    o índice sobe às duas nuvens (`indice/<maquina>.db`).
   8. RELATÓRIO   ~/.zelador/relatorio-<ciclo>.json + aviso ao dono SÓ se houve ação, falha ou disco > 85%.
 
@@ -106,6 +108,7 @@ class Perfil:
     horas_envio: float = 5.0                       # teto de tempo do envio; o que subiu até ali é liberado
     disco_alvo: str = "/"                          # o disco que o ciclo mede (it-campo: o C:, onde mora o vhdx do WSL)
     liberar_a_cada_gb: float = 0.0                 # > 0: exporta o índice e apaga o já conferido a cada N GB enviados
+    repos_git: list = field(default_factory=list)  # worktree já incorporado ao main sai sozinho (`worktrees_incorporados`)
 
 
 # 15/12/2026 (dono): VM-1, VM-2 e VM-3 abaixo de 60% de disco; o zelador leva o excedente ao HD2 (interruptor
@@ -157,7 +160,7 @@ def perfis() -> dict[str, Perfil]:
             caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache", ".cache/go-build", ".cache/node-gyp",
                                  ".cache/jfn-frio"],
             limpar_navegadores=True, tmp_globs=["/tmp/pytest-of-*"], liberar_a_cada_gb=5,
-            aviso_disco_pct=LIMITE_VMS_PCT,
+            aviso_disco_pct=LIMITE_VMS_PCT, repos_git=[J],
         ),
         "vm2": Perfil(
             "vm2",
@@ -187,7 +190,7 @@ def perfis() -> dict[str, Perfil]:
             ],
             liberar_a_cada_gb=5, aviso_disco_pct=LIMITE_VMS_PCT,
             caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache", ".cache/jfn-frio"],
-            limpar_navegadores=True, tmp_globs=["/tmp/pytest-of-*"],
+            limpar_navegadores=True, tmp_globs=["/tmp/pytest-of-*"], repos_git=[HOME / "JFN-worker"],
         ),
         "itcampo": Perfil(
             "itcampo",
@@ -212,7 +215,7 @@ def perfis() -> dict[str, Perfil]:
             tmp_globs=[str(HOME / "JFN-sessoes" / "*" / "tmp" / "playwright-artifacts-*"),
                        # PDFs que o OCR tirou dos .tar do HD (ocr._do_pacote): o original continua no pacote
                        str(HOME / "JFN-worker" / "data" / "hd_tar_extraido" / "integra_*")],
-            disco_alvo="/mnt/c",
+            disco_alvo="/mnt/c", repos_git=[HOME / "JFN-worker"],
         ),
     }
 
@@ -667,6 +670,104 @@ def regeneraveis(c: Ciclo, executar: bool) -> None:
                 c.regenerado_bytes += n
 
 
+# 16/12/2026 (dono: «há vários lixos… todo o sistema tem que ser automatizado. 100%»): 3 worktrees de 4 e 13/12 (724 MB)
+# ficaram na VM-1 com todos os commits já no main — tirados à mão. Sai sozinho só com TODAS as provas; o que falha numa
+# delas fica e aparece no relatório com o motivo (ex.: `~/abx` da VM-2, com rascunho não commitado).
+WT_REGENERAVEL = (".venv", "node_modules", "__pycache__", ".pytest_cache")
+WT_IDADE_DIAS = 2.0
+
+
+def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=300)
+
+
+def _cwd_dentro(d: Path) -> bool:
+    pre = str(d.resolve()).rstrip("/") + "/"
+    for p in Path("/proc").glob("[0-9]*/cwd"):
+        try:
+            if (str(p.resolve()).rstrip("/") + "/").startswith(pre):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def worktrees_incorporados(repo: Path, base: str = "main") -> list[tuple[Path, str | None, str | None]]:
+    """(pasta, ramo, motivo para FICAR | None = pode sair) de cada worktree secundário do `repo`."""
+    r = _git(repo, "worktree", "list", "--porcelain")
+    if r.returncode != 0:
+        return []
+    out, cur = [], {}
+    for ln in r.stdout.splitlines() + [""]:
+        if ln:
+            k, _, v = ln.partition(" ")
+            cur[k] = v
+            continue
+        if cur.get("worktree"):
+            out.append(cur)
+        cur = {}
+    res = []
+    principal = Path(out[0]["worktree"]).resolve() if out else None
+    for w in out[1:]:
+        d, ramo = Path(w["worktree"]), (w.get("branch") or "").removeprefix("refs/heads/") or None
+        if "locked" in w:
+            res.append((d, ramo, "trancado (git worktree lock)"))
+            continue
+        if not d.is_dir():
+            res.append((d, ramo, "pasta sumiu (git worktree prune resolve)"))
+            continue
+        if str(d).startswith("/tmp/claude-") or d.resolve() == principal:
+            res.append((d, ramo, "scratchpad de sessão do Claude"))
+            continue
+        st = _git(d, "status", "--porcelain", "--untracked-files=normal")
+        if st.returncode != 0:
+            res.append((d, ramo, "git status falhou"))
+            continue
+        linhas = [x for x in st.stdout.splitlines() if x.strip()]
+        rastreado = [x for x in linhas if not x.startswith("??")]
+        alheio = [x[3:].rstrip("/") for x in linhas if x.startswith("??")
+                  and x[3:].rstrip("/").split("/")[0] not in WT_REGENERAVEL]
+        if rastreado:
+            res.append((d, ramo, f"{len(rastreado)} alteração(ões) não commitada(s)"))
+            continue
+        if alheio:
+            res.append((d, ramo, f"arquivo fora do git que não é regenerável: {', '.join(alheio[:3])}"))
+            continue
+        ch = _git(repo, "cherry", base, w.get("HEAD", "HEAD"))
+        if ch.returncode != 0 or any(x.startswith("+") for x in ch.stdout.splitlines()):
+            res.append((d, ramo, "commit que não está no main"))
+            continue
+        idade = (time.time() - max(float(_git(d, "log", "-1", "--format=%ct").stdout.strip() or 0),
+                                   d.stat().st_mtime)) / 86400
+        if idade < WT_IDADE_DIAS:
+            res.append((d, ramo, f"mexido há {idade:.1f} d (< {WT_IDADE_DIAS:.0f})"))
+            continue
+        if _cwd_dentro(d):
+            res.append((d, ramo, "processo vivo dentro"))
+            continue
+        res.append((d, ramo, None))
+    return res
+
+
+def limpar_worktrees(c: Ciclo, executar: bool) -> None:
+    for repo in c.perfil.repos_git:
+        if not (Path(repo) / ".git").exists():
+            continue
+        for d, ramo, fica in worktrees_incorporados(Path(repo)):
+            if fica:
+                if "scratchpad" not in fica:
+                    c.acoes.append(f"worktree fica: {d} — {fica}")
+                continue
+            n = _du(d)
+            c.acoes.append(f"{'apagado' if executar else 'apagaria'} worktree já no main {d} ({n / 1e9:.2f} GB)")
+            if executar:
+                A.journal(c.con, "apagar_worktree", str(d), f"ramo {ramo or '-'}; commits equivalentes no main", c.id)
+                if _git(Path(repo), "worktree", "remove", "--force", str(d)).returncode == 0:
+                    c.regenerado_bytes += n
+                    if ramo and ramo != "main":
+                        _git(Path(repo), "branch", "-D", ramo)
+
+
 def aberto_algo_dentro(d: Path) -> bool:
     pre = str(d).rstrip("/") + "/"
     return any(x.startswith(pre) for x in abertos_agora())
@@ -813,6 +914,7 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
         liberar(c)
     if not c.falhas:
         regeneraveis(c, executar=aplicar)
+        limpar_worktrees(c, executar=aplicar)
     if aplicar:
         exp = A.exportar_indice(con, c.rc)
         if not A.indice_exportado(exp):
