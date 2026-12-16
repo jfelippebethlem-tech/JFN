@@ -1221,10 +1221,11 @@ def onde(consulta: str) -> list[dict]:
             cps = con.execute("SELECT destino, url, status, conferido_em FROM copias WHERE chave=?",
                               (m["chave"],)).fetchall()
             out.append({**dict(m), "indice": db.name, "copias": [dict(c) for c in cps]})
-        # processo também nos externos (pacotes órfãos e manifestos têm o número no caminho, com _ no lugar da /)
-        trecho = proc.replace("/", "_") if proc else consulta
+        # processo também nos externos (pacotes órfãos e manifestos têm o número no caminho, com _ no lugar da /);
+        # CNPJ pelos 14 dígitos (as análises órfãs do R2 ficam em anexos/analises/<cnpj>/, 16/12/2026)
+        trecho = proc.replace("/", "_") if proc else (cnpj or consulta)
         ext = con.execute("SELECT * FROM externos WHERE caminho_original LIKE ? LIMIT 500",
-                          (f"%{trecho}%",)).fetchall() if not cnpj else []
+                          (f"%{trecho}%",)).fetchall()
         out += [{**dict(e), "indice": db.name, "externo": True} for e in ext]
         con.close()
     return out

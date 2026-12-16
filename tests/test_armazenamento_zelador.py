@@ -1722,3 +1722,15 @@ def test_manifestos_do_disco_entram_no_indice_e_o_onde_acha(tmp_path, monkeypatc
     assert "erro" in A.indexar_discos(con, maq="teste")["hd2"]
     assert con.execute("SELECT COUNT(*) FROM externos").fetchone()[0] == 3    # índice anterior mantido
     assert not A.indexar_discos(con, maq="vm1")                               # máquina que não vê o disco
+
+
+def test_onde_acha_orfao_pelo_cnpj(tmp_path, monkeypatch):
+    """16/12/2026: as análises órfãs do R2 ficam em anexos/analises/<cnpj>/ — a busca por CNPJ não olhava `externos`."""
+    monkeypatch.setattr(A, "caminho_indice", lambda: tmp_path / "indice.db")
+    monkeypatch.setattr(A, "dir_indices_outros", lambda: tmp_path / "outros")
+    con = A.conectar()
+    with con:
+        con.execute("INSERT INTO externos VALUES(?,?,?,?,?,?,?,?)", ("orfao:r2", "anexos/analises/24006302000488/a.json",
+                    "r2:anexos/analises/24006302000488/a.json", None, None, 10, "2026-12-16", "orfao"))
+    assert [x["onde"] for x in A.onde("24006302000488") if x.get("externo")] == [
+        "r2:anexos/analises/24006302000488/a.json"]
