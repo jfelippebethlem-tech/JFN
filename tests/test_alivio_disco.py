@@ -71,5 +71,29 @@ def test_sql_do_alivio_tem_schema_em_toda_tabela():
     import re
     from pathlib import Path
     fonte = (Path(__file__).resolve().parent.parent / "tools" / "alivio_disco.py").read_text(encoding="utf-8")
-    soltas = [t for t in re.findall(r"\b(?:FROM|JOIN)\s+([A-Za-z_][\w.]*)", fonte) if "." not in t]
+    soltas = [t for t in re.findall(r"\b(?:FROM|JOIN)\s+([A-Za-z_][\w.]*)", fonte) if "." not in t and t != "md5"]  # md5 = memo SQLite local
     assert not soltas, soltas
+
+
+def test_md5_do_sem_copia_nao_e_relido_a_cada_ciclo(tmp_path, monkeypatch):
+    """16/12/2026: 21 arquivos em 15 min — cada ciclo relia o md5 de todo PDF sem cópia. Com o memo, o 2º ciclo não
+    relê nada; arquivo mudado é relido; o apagado sai do memo."""
+    cache = tmp_path / "sei_cache"
+    sem = _pdf(cache / "integra_1", "000.pdf", b"x" * 15)
+    com = _pdf(cache / "integra_1", "001.pdf", b"y" * 15)
+    con = _Con([(AD.md5_arquivo(com), 15, "itcampo/x/001.pdf", {"hd2": "ok"})])
+    memo = AD.abrir_memo(tmp_path / "memo.db")
+    lidos = []
+    real = AD.md5_arquivo
+    monkeypatch.setattr(AD, "md5_arquivo", lambda p: lidos.append(p.name) or real(p))
+    AD.rodar(con, cache, aplicar=True, ate_pct=None, diario=tmp_path / "d.jsonl", memo=memo)
+    assert sorted(lidos) == ["000.pdf", "001.pdf"] and not com.exists()
+    assert [r[0] for r in memo.execute("SELECT caminho FROM md5")] == [str(sem)]   # o apagado saiu do memo
+    lidos.clear()
+    r = AD.rodar(con, cache, aplicar=True, ate_pct=None, diario=tmp_path / "d.jsonl", memo=memo)
+    assert lidos == [] and r["sem_copia"] == 1                                       # 2º ciclo: nada relido
+    sem.write_bytes(b"z" * 15)
+    t = time.time() - 40 * 3600
+    os.utime(sem, (t, t))
+    AD.rodar(con, cache, aplicar=True, ate_pct=None, diario=tmp_path / "d.jsonl", memo=memo)
+    assert lidos == ["000.pdf"]                                                      # mudou: relido

@@ -18,6 +18,7 @@ import argparse
 import hashlib
 import json
 import shutil
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -25,6 +26,10 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 CACHE = RAIZ / "data" / "sei_cache"
 DIARIO = RAIZ / "data" / "logs" / "alivio_disco.jsonl"
+# 16/12/2026 (medido): 21 arquivos liberados em 15 min — todo ciclo recomeçava do mais antigo e recalculava o md5 dos
+# PDFs SEM cópia (o tamanho quase sempre bate com algum dos 173 mil arquivados): dezenas de GB relidos por hora para
+# nada. O md5 fica guardado por caminho + tamanho + mtime; arquivo mudado é recalculado.
+MEMO = RAIZ / "data" / "alivio_md5.db"
 IDADE_MIN_S = 6 * 3600                     # captura em curso não é candidata
 
 
@@ -39,6 +44,25 @@ def md5_arquivo(p: Path) -> str:
         for b in iter(lambda: f.read(1 << 20), b""):
             h.update(b)
     return h.hexdigest()
+
+
+def abrir_memo(caminho: Path = MEMO) -> sqlite3.Connection:
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    m = sqlite3.connect(caminho)
+    m.execute("CREATE TABLE IF NOT EXISTS md5 (caminho TEXT PRIMARY KEY, bytes INTEGER, mtime REAL, md5 TEXT)")
+    return m
+
+
+def md5_memo(memo: sqlite3.Connection | None, p: Path, tam: int, mtime: float) -> str:
+    if memo is None:
+        return md5_arquivo(p)
+    r = memo.execute("SELECT md5 FROM md5 WHERE caminho = ? AND bytes = ? AND mtime = ?", (str(p), tam, mtime)).fetchone()
+    if r:
+        return r[0]
+    h = md5_arquivo(p)
+    with memo:
+        memo.execute("INSERT OR REPLACE INTO md5 VALUES (?, ?, ?, ?)", (str(p), tam, mtime, h))
+    return h
 
 
 def arquivados(con) -> dict[tuple[str, int], str]:
@@ -76,14 +100,14 @@ def candidatos(cache: Path, agora: float | None = None):
 
 
 def rodar(con, cache: Path, aplicar: bool, ate_pct: float | None, diario: Path = DIARIO, pct=disco_pct,
-          trazida: dict[str, str] | None = None, no: str | None = None) -> dict:
+          trazida: dict[str, str] | None = None, no: str | None = None, memo: sqlite3.Connection | None = None) -> dict:
     copia = arquivados(con)
     tamanhos = {t for _, t in copia}
     trazida = trazida or {}
     r = {"vistos": 0, "com_copia": 0, "apagados": 0, "bytes": 0, "sem_copia": 0, "trazidas": 0}
     diario.parent.mkdir(parents=True, exist_ok=True)
     with open(diario, "a", encoding="utf-8") as log:
-        for _, tam, p in candidatos(cache):
+        for mtime, tam, p in candidatos(cache):
             if aplicar and ate_pct is not None and r["vistos"] % 200 == 0 and pct(cache) <= ate_pct:
                 break
             r["vistos"] += 1
@@ -107,7 +131,7 @@ def rodar(con, cache: Path, aplicar: bool, ate_pct: float | None, diario: Path =
                 r["sem_copia"] += 1
                 continue
             try:
-                md5 = md5_arquivo(p)
+                md5 = md5_memo(memo, p, tam, mtime)
             except OSError:
                 continue
             chave = copia.get((md5, tam))
@@ -121,6 +145,9 @@ def rodar(con, cache: Path, aplicar: bool, ate_pct: float | None, diario: Path =
                                       "bytes": tam, "copia": chave}, ensure_ascii=False) + "\n")
                 log.flush()
                 p.unlink()
+                if memo is not None:
+                    with memo:
+                        memo.execute("DELETE FROM md5 WHERE caminho = ?", (str(p),))
                 r["apagados"] += 1
     return r
 
@@ -149,7 +176,7 @@ def main(argv=None) -> int:
         return 75
     from compliance_agent.aplicacao.estagios import binario_onde as BO
     no = BO.no_atual()
-    r = rodar(con, CACHE, a.aplicar, a.ate, trazida=trazidas(con, no), no=no)
+    r = rodar(con, CACHE, a.aplicar, a.ate, trazida=trazidas(con, no), no=no, memo=abrir_memo())
     print(json.dumps({"disco_pct_antes": round(antes, 1), "disco_pct_depois": round(disco_pct(), 1), "agiu": a.aplicar,
                       **r, "gb": round(r["bytes"] / 1e9, 2)}, ensure_ascii=False))
     return 0
