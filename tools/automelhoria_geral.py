@@ -560,8 +560,11 @@ def sensor_certeza(pasta: Path | None = None, agora: float | None = None) -> lis
     if erros:
         out.append(_p("certeza", "extracao", f"{len(erros)} bloco(s) de fato sem extração (fonte ausente ou ilegível)",
                       "; ".join(f"{e['no']}: {e['erro']}" for e in erros[:3]), acao_humana="ver o derivado que publica o fato"))
+    # 16/12/2026: só os achados ESTRUTURAIS do grafo (mapa, sonda). Os de execução (derivado_*, externo_*,
+    # despachante_parado) liam o despachante parado desde 24/11 — 4 itens falsos por dia; quem mede a execução hoje
+    # é o fluxo (`rotina_morta`, `motor`)
     from compliance_agent.certeza.grafo import GRAVES
-    for k in GRAVES:
+    for k in (g for g in GRAVES if not g.startswith(("derivado_", "externo_", "despachante_"))):
         itens = ((est.get("grafo") or {}).get("achados") or {}).get(k) or []
         if itens:
             out.append(_p("certeza", f"grafo:{k}", f"grafo de propagação: {k.replace('_', ' ')} ({len(itens)})",

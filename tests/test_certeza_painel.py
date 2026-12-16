@@ -126,3 +126,14 @@ def test_rota_filtra_por_fato_e_declara_indisponivel(pasta, tmp_path):
     _ciclo(tmp_path)
     assert cli.get("/api/sistema/certeza").json()["resumo"]["fatos"] == 1
     assert cli.get("/api/sistema/certeza?fato=nao_existe").json()["fatos"] == []
+
+
+def test_sensor_ignora_achados_de_execucao_do_despachante_antigo(tmp_path):
+    """16/12/2026: derivado_atrasado/nunca_rodou/despachante_parado liam o despachante parado desde 24/11 (4 itens
+    falsos por dia); a execução hoje é medida pelo fluxo. Os estruturais (erro de mapa, sonda) seguem."""
+    import json
+    from tools import automelhoria_geral as am
+    (tmp_path / "estado.json").write_text(json.dumps({"gerado_em": time.time(), "grafo": {"achados": {
+        "derivado_atrasado": ["x"], "derivado_nunca_rodou": ["y"], "despachante_parado": ["z"],
+        "externo_sem_agendamento": ["w"], "erro_de_mapa": ["m"]}}}), encoding="utf-8")
+    assert [i["assinatura"] for i in am.sensor_certeza(tmp_path)] == ["certeza:grafo:erro_de_mapa"]
