@@ -58,7 +58,61 @@ BRACOS = {
     "linha_cache": {"env": {"JFN_PERICIA_LINHA_CACHE": "1"}},      # ideia 2 da cota (16/12): mesmo texto, outro lugar
     # ideia 6 (16/12): o bloco de fatos muda de propósito (a chave da fatia também) — a fatia é a do mesmo índice
     "fatos_reserva": {"env": {"JFN_PERICIA_FATOS_RESERVA": "1"}, "por_idx": True},
+    # 16/12/2026, dono: «faz a bancada do codex e gemini no it-campo». Juiz de FORA da assinatura Claude (ChatGPT do
+    # dono pelo `codex exec` no it-campo): o MESMO texto que o gateway mandaria (máscara de CPF + datamarking), na
+    # mesma configuração do braço `haiku` para comparar na mesma amostra. Não gasta a cota Claude (peso 0).
+    "codex": {"externo": "codex", "env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1"},
+              "esgotados": True},
+    # mesmo pedido: o Gemini CLI está barrado pelo Google (29/11); o que está logado é o gemini.google.com no Chromium
+    # da VM-1 (Google AI Plus: só o 4 Hydrogen liberado; Neon e Carbon com cadeado). Raciocínio «Alto», chat momentâneo.
+    "gemini": {"externo": "gemini", "env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1"},
+               "esgotados": True},
 }
+CODEX_PS = (r"Get-ChildItem Env: | Where-Object Name -like 'OPENAI*' | Remove-Item; "
+            r"$d = Join-Path $env:TEMP 'jfn_banca'; New-Item -ItemType Directory -Force $d | Out-Null; "
+            r'$p = [Console]::In.ReadToEnd(); $p | & "$env:APPDATA\npm\codex.cmd" exec --skip-git-repo-check '
+            r"--sandbox read-only -C $d -o $d\ult.txt - 2>&1 | Out-Null; Get-Content -Raw -Encoding UTF8 $d\ult.txt; "
+            r"Remove-Item $d\ult.txt")
+
+
+EXTERNOS = {"codex": ["ssh", "-o", "BatchMode=yes", "it-campo", CODEX_PS],
+            "gemini": ["ssh", "-o", "BatchMode=yes", "vm1", "/opt/stealth/venv/bin/python ~/JFN/tools/gemini_web.py "
+                       "--raciocinio Alto --prazo 840"]}
+
+
+def prompt_externo(P, sis: str, instr: str, documentos: list) -> tuple[str, dict]:
+    """O par (sistema, prompt) que `juiz_assinatura` → gateway montaria, num texto só, e o mapa da máscara. CPF com DV
+    válido que sobre depois da máscara ⇒ ValueError e nada sai da casa."""
+    from compliance_agent.adaptadores.llm import gateway as G
+    from compliance_agent.adaptadores.llm import prompt_seguro as PS
+    sis_c, instr_c = P.prefixo_do_processo(sis, instr)
+    instr_c, docs = P.linha_no_prefixo(instr_c, documentos)
+    mapa: dict[str, str] = {}
+    s, p, d = G._mascarar_entrada(sis_c, instr_c, P.sem_letra_espacada(docs), mapa)
+    if G._expostos(s, p, d):
+        raise ValueError("CPF com DV válido sobrou depois da máscara — nada foi enviado")
+    token = PS.novo_token("\n".join([x.texto for x in d] + [str(v) for x in d for v in x.metadados.values()])) if d else None
+    s, p = PS.montar(s, p, d, token=token, compacto=bool(d) and PS.compacta(P.TAREFA))
+    return f"{s}\n\n{p}", mapa
+
+
+def juiz_externo(P, nome: str, rodar=None, timeout: int = 900):
+    """Juiz com a assinatura de FORA (`EXTERNOS`: codex no it-campo, gemini no navegador da VM-1). Devolve o mesmo `Julgamento` do juiz Claude; sem resposta ⇒
+    texto vazio (vira «resposta inválida» na amostra, nunca grau)."""
+    import subprocess
+    from compliance_agent.adaptadores.llm import gateway as G
+    rodar = rodar or subprocess.run
+
+    def julgar(sis: str, instr: str, documentos: list):
+        texto, mapa = prompt_externo(P, sis, instr, documentos)
+        try:
+            r = rodar(EXTERNOS[nome], input=texto.encode("utf-8"),
+                      capture_output=True, timeout=timeout)
+            saida = r.stdout.decode("utf-8", "replace").lstrip("\ufeff")
+        except subprocess.TimeoutExpired:
+            saida = ""
+        return P.Julgamento(texto=G.M.desmascarar(saida, mapa), motor=f"{nome}@{EXTERNOS[nome][3]}")
+    return julgar
 
 
 def _ler() -> dict:
@@ -181,7 +235,7 @@ def rodar(braco: str, lote: int) -> int:
                 break
             if braco in it["bracos"]:
                 continue
-            m = M.motivo_desligado(tarefa=P.TAREFA)
+            m = None if cfg.get("externo") else M.motivo_desligado(tarefa=P.TAREFA)
             if m:
                 print(f"parado pela trava da assinatura: {m}")
                 break
@@ -204,7 +258,8 @@ def rodar(braco: str, lote: int) -> int:
             sis, instr = P.montar_prompt(p, f, **extra, esgotados=esg)
             pos = M._log_arq().stat().st_size if M._log_arq().exists() else 0
             ini = time.monotonic()
-            r = P.juiz_assinatura(None, modelo)(sis, instr, f.documentos)
+            juiz = juiz_externo(P, cfg["externo"]) if cfg.get("externo") else P.juiz_assinatura(None, modelo)
+            r = juiz(sis, instr, f.documentos)
             if r is None:
                 print("sem cota (juiz devolveu None)")
                 break
