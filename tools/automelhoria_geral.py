@@ -1279,6 +1279,58 @@ def sensor_motor() -> list[dict]:
     return problemas_motor(linhas)
 
 
+# ROTINA MORTA (16/12/2026): o `sensor_motor` só vê as últimas 24 h — o job AGRUPADO de uma rotina por evento que foi à
+# quarentena em 9/12 sumia da vista e todo evento novo era descartado («só por gente»): certeza, painel_ob,
+# vault_retratos e siafe_status_releitura mortas por dias, e o juiz_fila (montante painel_ob) adiado sem fim na fila.
+ROTINA_MORTA_H = 6          # quarentena sem cura além disto
+ROTINA_PRESA_H = 48         # na fila sem INICIAR além disto
+
+
+def problemas_rotina_morta(quarentena: list[tuple], presas: list[tuple]) -> list[dict]:
+    """`quarentena` = (tipo, horas, erro); `presas` = (tipo, horas, montante). Puro."""
+    out = []
+    for tipo, h, erro in quarentena:
+        ultima = next((ln.strip() for ln in reversed((erro or "").splitlines()) if ln.strip()), "")
+        out.append(_p("motor", f"morta:{tipo}", f"rotina morta: {tipo} em quarentena há {h:.0f} h, sem cura",
+                      ultima[:240], acao_humana="ler o log da rotina, corrigir a causa e liberar o job "
+                      "(`UPDATE fluxo.jobs SET estado='fila', tentativas=0 … WHERE chave=…`); até lá cada evento é "
+                      "descartado"))
+    for tipo, h, montante in presas:
+        out.append(_p("motor", f"presa:{tipo}", f"rotina presa: {tipo} na fila, sem iniciar há {h:.0f} h",
+                      f"montante: {montante or '—'}", acao_humana="ver se algum montante está em quarentena ou "
+                      "sem nó; a reserva adia o dependente enquanto o montante não fica pronto"))
+    return out
+
+
+def sensor_rotina_morta() -> list[dict]:
+    sys.path.insert(0, str(_REPO))
+    from compliance_agent.fluxo import fila
+    import psycopg
+    try:
+        con = fila.conectar()
+    except psycopg.Error as exc:                      # PG fora: o sensor está cego, não «tudo ok»
+        raise RuntimeError(f"fluxo.jobs ilegível: {type(exc).__name__}: {str(exc)[:120]}") from exc
+    try:
+        quarentena = con.execute(
+            "SELECT q.tipo, extract(epoch FROM now() - coalesce(q.concluido_em, q.criado_em)) / 3600, "
+            "coalesce(q.erro_resumo, '') FROM jobs q WHERE q.tipo LIKE 'legado:%%' AND q.estado = 'quarentena' "
+            "AND q.chave = q.tipo AND coalesce(q.concluido_em, q.criado_em) < now() - make_interval(hours => %s) "
+            "AND NOT EXISTS (SELECT 1 FROM jobs f WHERE f.tipo = q.tipo AND f.estado = 'feito' "
+            "AND f.concluido_em > coalesce(q.concluido_em, q.criado_em)) ORDER BY 1", (ROTINA_MORTA_H,)).fetchall()
+        presas = con.execute(
+            # o agrupado é REABERTO na mesma linha (criado_em fica o de 26/11): o que conta é não INICIAR há tanto
+            "SELECT tipo, extract(epoch FROM now() - coalesce(iniciado_em, criado_em)) / 3600, "
+            "coalesce(payload->>'montante', '') FROM jobs WHERE tipo LIKE 'legado:%%' AND estado = 'fila' "
+            # `llm` espera o ritmo da assinatura de propósito (perícia contida): não é rotina presa
+            "AND NOT ('llm' = ANY(recursos)) "
+            "AND coalesce(iniciado_em, criado_em) < now() - make_interval(hours => %s) ORDER BY 1",
+            (ROTINA_PRESA_H,)).fetchall()
+    finally:
+        con.close()
+    return problemas_rotina_morta([(t, float(h), e) for t, h, e in quarentena],
+                                  [(t, float(h), m) for t, h, m in presas])
+
+
 # ACHADO DA PERÍCIA → PADRÃO (dono 15/12/2026: «isso é achado pra aprender e colocar na automelhoria, que deve ser
 # automática a cada achado desse»; regra de 18/11: toda irregularidade achada vira padrão varrido no acervo inteiro).
 # O sensor junta os achados das perícias dos últimos dias pelo fundamento legal (lei + artigo) e separa os que NENHUM
@@ -1379,7 +1431,9 @@ _SENSORES = {"slo": (sensor_slo, "rotinas (SLO)"), "ci": (sensor_ci, "CI"),
              "qualidade": (sensor_qualidade, "regras de qualidade"),
              "autoaprimoramento": (sensor_autoaprimoramento, "autoaprimoramento da perícia"),
              "certeza": (sensor_certeza, "certeza dos números"),
-             "propagacao": (sensor_propagacao, "propagação (derivados além do SLO)"),
+             # 16/12/2026: `propagacao` (despachante antigo, parado desde a Parada de Obras de 24/11) saiu daqui —
+             # lia o «sujo» que ninguém mais limpa e abria 43 falsos atrasos por dia de derivados que o fluxo roda;
+             # o que ele guardava (rotina parada) é o `rotina_morta`, lido de fluxo.jobs
              "deploy": (sensor_deploy, "deploy pós-commit do painel"), "maquinas": (sensor_maquinas, "uso das máquinas"),
              "itcampo": (sensor_itcampo, "saúde do it-campo (GPU, quedas, integridade)"),
              "detectores": (sensor_detectores, "precisão dos detectores"),
@@ -1389,6 +1443,7 @@ _SENSORES = {"slo": (sensor_slo, "rotinas (SLO)"), "ci": (sensor_ci, "CI"),
                                                "recaptura, cache)"),
              "e18": (sensor_e18, "SLOs do E18 (fluxo.metricas)"),
              "motor": (sensor_motor, "falhas do próprio motor (fluxo.jobs)"),
+             "rotina_morta": (sensor_rotina_morta, "rotinas em quarentena sem cura ou presas na fila"),
              "achados": (sensor_achados, "achados da perícia que ainda não viraram padrão"),
              "avisos": (sensor_avisos, "avisos calados e quedas de serviço")}
 SENSORES = {nome: fn for nome, (fn, _) in _SENSORES.items()}

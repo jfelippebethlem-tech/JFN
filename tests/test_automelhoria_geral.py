@@ -756,3 +756,16 @@ def test_achado_sem_padrao_sai_e_o_coberto_nao(tmp_path):
     assert [(x["eixo"], x["norma"], x["graves"], x["processos"], x["vezes"]) for x in g] == [
         ("contratacao", "14133:74", 1, 2, 2)]
     assert g[0]["exemplos"][0]["processo"] == "P1"
+
+
+def test_rotina_morta_e_presa_viram_itens_com_a_causa():
+    """16/12/2026: painel_ob em quarentena desde 14/12 descartava todo evento e o juiz_fila (montante painel_ob) ficou
+    adiado na fila desde 26/11 — o sensor_motor (24 h) não via nenhum dos dois."""
+    from tools import automelhoria_geral as AG
+    itens = AG.problemas_rotina_morta(
+        [("legado:painel_ob", 37.4, "Traceback…\n  raise FalhaTransitoria(…)\nFalhaTransitoria: rotina 'painel_ob': rc=[1]")],
+        [("legado:juiz_fila", 480.0, '["legado:painel_ob"]')])
+    assert [i["assinatura"] for i in itens] == ["motor:morta:legado:painel_ob", "motor:presa:legado:juiz_fila"]
+    assert "37 h" in itens[0]["titulo"] and "rc=[1]" in itens[0]["detalhe"]
+    assert "painel_ob" in itens[1]["detalhe"] and not itens[0]["remediar"]
+    assert "rotina_morta" in AG.SENSORES and "propagacao" not in AG.SENSORES
