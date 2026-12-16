@@ -112,8 +112,10 @@ def rodar(juiz: str, lote: int) -> int:
             continue
         ini = time.monotonic()
         r = julgar(it["sis"], it["instr"], it["f"].documentos)
-        if r is None:
-            print("parado: o juiz devolveu None (trava da assinatura)")
+        if r is None or not (r.texto or "").strip():
+            # 16/12/2026: o Gemini Plus bateu o limite («Limite atingido») e as 11 respostas vazias viraram «inválidas»
+            # — resposta vazia é juiz fora do ar, nunca veredito: para sem gravar
+            print("parado: o juiz não respondeu (trava da assinatura, limite do plano ou fora do ar)")
             break
         novo = resumo(P.interpretar(r.texto, it["p"], it["f"], ob_paga=it["ob_paga"]))
         _gravar_resultado(juiz, it["chave"], {"resumo": novo, "motor": r.motor, "bruto": r.texto or "",
