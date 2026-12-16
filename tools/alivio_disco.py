@@ -85,6 +85,27 @@ def trazidas(con, no: str) -> dict[str, str]:
         "SELECT 1 FROM public.binario_onde o WHERE o.sha256 = b.sha256 AND o.no <> b.no AND o.fonte = 'e3')", (no,))}
 
 
+def originais(con, no: str) -> dict[str, tuple[str, int]]:
+    """caminho relativo a `sei_cache` → (sha256, bytes) das capturas ORIGINAIS (`e3`) de OUTROS nós. 16/12/2026
+    (medido): até ae6c6038 trazer um documento copiava a PASTA inteira da captura (até 955 arquivos) e só o documento
+    pedido entrava no índice — 8.724 PDFs (10,8 GB) da VM-1 sem registro, que o alívio contava como «sem cópia»."""
+    out = {}
+    for cam, sha, b in con.execute("SELECT caminho, sha256, bytes FROM public.binario_onde WHERE fonte = 'e3' AND no <> %s",
+                                   (no,)):
+        i = cam.find("sei_cache/")
+        if i >= 0:
+            out[cam[i + len("sei_cache/"):]] = (sha, int(b or 0))
+    return out
+
+
+def sha256_arquivo(p: Path) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
 def candidatos(cache: Path, agora: float | None = None):
     agora = agora or time.time()
     arqs = []
@@ -101,7 +122,7 @@ def candidatos(cache: Path, agora: float | None = None):
 
 def rodar(con, cache: Path, aplicar: bool, ate_pct: float | None, diario: Path = DIARIO, pct=disco_pct,
           trazida: dict[str, str] | None = None, no: str | None = None, memo: sqlite3.Connection | None = None,
-          con_bo=None) -> dict:
+          con_bo=None, origem: dict[str, tuple[str, int]] | None = None) -> dict:
     """`con_bo`: conexão no esquema dos estágios (onde mora `binario_onde`). 16/12/2026: o `esquecer` ia pela conexão
     do fluxo (search_path = fluxo), estourava DEPOIS do unlink e derrubava a rodada — 1 arquivo por rodada, 6 falhas em
     24 h, e a linha do índice apontando para o que não existia mais."""
@@ -109,8 +130,9 @@ def rodar(con, cache: Path, aplicar: bool, ate_pct: float | None, diario: Path =
     con_bo = con_bo or con
     copia = arquivados(con)
     tamanhos = {t for _, t in copia}
-    trazida = trazida or {}
-    r = {"vistos": 0, "com_copia": 0, "apagados": 0, "bytes": 0, "sem_copia": 0, "trazidas": 0, "esquecidas": 0}
+    trazida, origem = trazida or {}, origem or {}
+    r = {"vistos": 0, "com_copia": 0, "apagados": 0, "bytes": 0, "sem_copia": 0, "trazidas": 0, "esquecidas": 0,
+         "trazidas_sem_registro": 0}
     if aplicar:                                   # cópia trazida que já não existe aqui: o índice deixa de apontar
         for cam, sha in list(trazida.items()):
             if not Path(cam).exists():
@@ -123,6 +145,14 @@ def rodar(con, cache: Path, aplicar: bool, ate_pct: float | None, diario: Path =
                 break
             r["vistos"] += 1
             sha = trazida.get(str(p.resolve()))
+            orig = origem.get(str(p.relative_to(cache))) if sha is None else None
+            if orig is not None and orig[1] == tam:   # sem registro aqui: só sai se for o MESMO conteúdo do original
+                try:
+                    sha = orig[0] if sha256_arquivo(p) == orig[0] else None
+                except OSError:
+                    sha = None
+                if sha is not None:
+                    r["trazidas_sem_registro"] += 1
             if sha is not None:                   # cópia trazida de outro nó: o original segue na origem (índice)
                 # a idade é a da CHEGADA a este disco (ctime): o rsync preserva o mtime da captura na origem
                 if time.time() - p.stat().st_ctime < IDADE_MIN_S:
@@ -187,7 +217,8 @@ def main(argv=None) -> int:
     from compliance_agent.aplicacao.estagios import arvore, binario_onde as BO
     no = BO.no_atual()
     con_bo = arvore.conectar()                    # esquema dos estágios (binario_onde)
-    r = rodar(con, CACHE, a.aplicar, a.ate, trazida=trazidas(con, no), no=no, memo=abrir_memo(), con_bo=con_bo)
+    r = rodar(con, CACHE, a.aplicar, a.ate, trazida=trazidas(con, no), no=no, memo=abrir_memo(), con_bo=con_bo,
+              origem=originais(con, no))
     print(json.dumps({"disco_pct_antes": round(antes, 1), "disco_pct_depois": round(disco_pct(), 1), "agiu": a.aplicar,
                       **r, "gb": round(r["bytes"] / 1e9, 2)}, ensure_ascii=False))
     return 0

@@ -117,3 +117,24 @@ def test_indice_vai_pela_conexao_dos_estagios_e_a_linha_orfa_some(tmp_path, monk
                  trazida={str(a.resolve()): "a" * 64, str(b.resolve()): "b" * 64, sumida: "c" * 64})
     assert r["trazidas"] == 2 and r["apagados"] == 2 and r["esquecidas"] == 1 and not a.exists() and not b.exists()
     assert sorted(pelo, key=lambda x: x[1]) == [(con_bo, "a.pdf"), (con_bo, "b.pdf"), (con_bo, "ja_apagada.pdf")]
+
+
+def test_copia_trazida_sem_registro_sai_so_com_o_mesmo_conteudo_do_original(tmp_path, monkeypatch):
+    """16/12/2026 (medido): até ae6c6038 trazer um documento copiava a pasta INTEIRA da captura e só o pedido entrava
+    no índice — 8.724 PDFs (10,8 GB) na VM-1 ficavam como «sem cópia». Sem registro local, sai a cópia cujo caminho,
+    tamanho E sha256 batem com a captura original (`e3`) de outro nó; tamanho igual com conteúdo outro fica."""
+    import hashlib
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    cache = tmp_path / "sei_cache"
+    igual = _pdf(cache / "integra_z", "001.pdf", b"original")
+    outro = _pdf(cache / "integra_z", "002.pdf", b"diferent")                        # mesmo tamanho, outro conteúdo
+    sem_origem = _pdf(cache / "integra_w", "001.pdf", b"so aqui!")
+    monkeypatch.setattr(BO, "esquecer", lambda *a: None)
+    monkeypatch.setattr(AD, "IDADE_MIN_S", 0)
+    sha = hashlib.sha256(b"original").hexdigest()
+    origem = {"integra_z/001.pdf": (sha, 8), "integra_z/002.pdf": (sha, 8)}
+    ens = AD.rodar(_Con([]), cache, aplicar=False, ate_pct=None, diario=tmp_path / "d.jsonl", origem=origem, no="vm1")
+    assert ens["trazidas_sem_registro"] == 1 and igual.exists()                      # ensaio conta e não apaga
+    r = AD.rodar(_Con([]), cache, aplicar=True, ate_pct=None, diario=tmp_path / "d.jsonl", origem=origem, no="vm1")
+    assert r["trazidas_sem_registro"] == 1 and r["apagados"] == 1
+    assert not igual.exists() and outro.exists() and sem_origem.exists()
