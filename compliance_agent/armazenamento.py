@@ -566,7 +566,10 @@ class Rclone:
                 return None
             usado = d["total"] - d["free"] if d.get("free") is not None else d.get("used", 0)
             return {"usado": float(usado), "total": float(d["total"]), "como": "about"}
-        r = self._run(["size", "--json", raiz], timeout=1800)
+        # 16/12/2026: no B2 a sobrescrita guarda a versão anterior e o `size` comum não a vê — 26 versões do
+        # índice (2,45 GB) passaram o teto de 10 GB com 7,43 GB visíveis; `medir_flags` conta o que o provedor cobra
+        flags = [str(x) for x in cfg.get("medir_flags") or []]
+        r = self._run(["size", "--json", *flags, raiz], timeout=1800)
         try:
             d = json.loads(r.stdout) if r.returncode == 0 else None
         except ValueError:
@@ -775,6 +778,16 @@ class Rclone:
         flags = [str(x) for x in (NUVENS["remotos"].get(nome_remoto(remoto) or "", {}).get("apagar_flags") or [])]
         r = self._run(["deletefile", *flags, *extra, remoto], timeout=600)
         self._registrar(nome, "apagar", r)
+        return r.returncode == 0, (r.stderr or "")[-500:]
+
+    def limpar_versoes(self, base: str) -> tuple[bool, str]:
+        """Apaga as versões ANTIGAS sob `base` (a atual fica): `rclone cleanup`, que no B2 tira as versões ocultas.
+        Só para o que é regravado no mesmo nome (o índice exportado a cada ciclo)."""
+        nome, motivo = self._gate("listar", base)
+        if motivo:
+            return False, motivo
+        r = self._run(["cleanup", base], timeout=1800)
+        self._registrar(nome, "listar", r)
         return r.returncode == 0, (r.stderr or "")[-500:]
 
     def listar(self, base: str, hash: bool = True) -> list[dict] | None:
@@ -1825,6 +1838,10 @@ def exportar_indice(con: sqlite3.Connection, rc: Rclone, maq: str | None = None)
                      (not hs.get("md5") and not hs.get("sha1") and rc.hash_baixando(u, "md5", snap.stat().st_size) == md5))
                 out[d] = "ok" if bom else f"falhou {err[-200:]}"
                 if bom:
+                    if (NUVENS["remotos"].get(d) or {}).get("limpar_versoes"):     # 16/12/2026: B2 versiona
+                        ok_v, err_v = rc.limpar_versoes(INDICE_REMOTO[d])
+                        if not ok_v:
+                            out[f"{d} versões antigas"] = f"não limpas: {err_v[-200:]}"
                     break
         out.setdefault(principal, "não tentado")
     return out
