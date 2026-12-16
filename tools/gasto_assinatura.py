@@ -37,7 +37,7 @@ _SESSOES_PY = (
     " for l in open(f,errors='replace'):\n"
     "  if '\"usage\"' not in l: continue\n"
     "  try: d=json.loads(l); m=d['message']; u=m['usage']\n"
-    "  except Exception: continue\n"
+    "  except (ValueError, KeyError, TypeError): continue\n"
     "  print(d.get('timestamp',''),m.get('id'),m.get('model'),u.get('input_tokens',0),"
     "u.get('cache_creation_input_tokens',0),u.get('cache_read_input_tokens',0),u.get('output_tokens',0))\n")
 SESSOES = {
