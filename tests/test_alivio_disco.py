@@ -3,6 +3,7 @@
 import json
 import os
 import time
+from pathlib import Path
 
 from tools import alivio_disco as AD
 
@@ -97,3 +98,22 @@ def test_md5_do_sem_copia_nao_e_relido_a_cada_ciclo(tmp_path, monkeypatch):
     os.utime(sem, (t, t))
     AD.rodar(con, cache, aplicar=True, ate_pct=None, diario=tmp_path / "d.jsonl", memo=memo)
     assert lidos == ["000.pdf"]                                                      # mudou: relido
+
+
+def test_indice_vai_pela_conexao_dos_estagios_e_a_linha_orfa_some(tmp_path, monkeypatch):
+    """16/12/2026: o `esquecer` ia pela conexão do fluxo (search_path = fluxo) e estourava DEPOIS do unlink — cada
+    rodada apagava 1 arquivo e caía (6 FalhaTransitoria em 24 h) e o índice seguia apontando para o apagado. Agora vai
+    por `con_bo`, e a linha de cópia trazida cujo arquivo já não existe aqui é esquecida."""
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    cache = tmp_path / "sei_cache"
+    a = _pdf(cache / "integra_x", "a.pdf", b"trazida 1", idade_h=48)
+    b = _pdf(cache / "integra_x", "b.pdf", b"trazida 2", idade_h=48)
+    sumida = str((cache / "integra_x" / "ja_apagada.pdf").resolve())
+    pelo = []
+    con_bo = object()
+    monkeypatch.setattr(BO, "esquecer", lambda con, sha, no, cam: pelo.append((con, Path(str(cam)).name)))
+    monkeypatch.setattr(AD, "IDADE_MIN_S", 0)
+    r = AD.rodar(_Con([]), cache, aplicar=True, ate_pct=None, diario=tmp_path / "d.jsonl", no="vm2", con_bo=con_bo,
+                 trazida={str(a.resolve()): "a" * 64, str(b.resolve()): "b" * 64, sumida: "c" * 64})
+    assert r["trazidas"] == 2 and r["apagados"] == 2 and r["esquecidas"] == 1 and not a.exists() and not b.exists()
+    assert sorted(pelo, key=lambda x: x[1]) == [(con_bo, "a.pdf"), (con_bo, "b.pdf"), (con_bo, "ja_apagada.pdf")]

@@ -100,11 +100,22 @@ def candidatos(cache: Path, agora: float | None = None):
 
 
 def rodar(con, cache: Path, aplicar: bool, ate_pct: float | None, diario: Path = DIARIO, pct=disco_pct,
-          trazida: dict[str, str] | None = None, no: str | None = None, memo: sqlite3.Connection | None = None) -> dict:
+          trazida: dict[str, str] | None = None, no: str | None = None, memo: sqlite3.Connection | None = None,
+          con_bo=None) -> dict:
+    """`con_bo`: conexão no esquema dos estágios (onde mora `binario_onde`). 16/12/2026: o `esquecer` ia pela conexão
+    do fluxo (search_path = fluxo), estourava DEPOIS do unlink e derrubava a rodada — 1 arquivo por rodada, 6 falhas em
+    24 h, e a linha do índice apontando para o que não existia mais."""
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    con_bo = con_bo or con
     copia = arquivados(con)
     tamanhos = {t for _, t in copia}
     trazida = trazida or {}
-    r = {"vistos": 0, "com_copia": 0, "apagados": 0, "bytes": 0, "sem_copia": 0, "trazidas": 0}
+    r = {"vistos": 0, "com_copia": 0, "apagados": 0, "bytes": 0, "sem_copia": 0, "trazidas": 0, "esquecidas": 0}
+    if aplicar:                                   # cópia trazida que já não existe aqui: o índice deixa de apontar
+        for cam, sha in list(trazida.items()):
+            if not Path(cam).exists():
+                BO.esquecer(con_bo, sha, no, cam)
+                r["esquecidas"] += 1
     diario.parent.mkdir(parents=True, exist_ok=True)
     with open(diario, "a", encoding="utf-8") as log:
         for mtime, tam, p in candidatos(cache):
@@ -119,12 +130,11 @@ def rodar(con, cache: Path, aplicar: bool, ate_pct: float | None, diario: Path =
                 r["trazidas"] += 1
                 r["bytes"] += tam
                 if aplicar:
-                    from compliance_agent.aplicacao.estagios import binario_onde as BO
                     log.write(json.dumps({"em": time.strftime("%Y-%m-%d %H:%M:%S"), "arquivo": str(p), "sha256": sha,
                                           "bytes": tam, "copia": "origem (binario_onde e3)"}, ensure_ascii=False) + "\n")
                     log.flush()
                     p.unlink()
-                    BO.esquecer(con, sha, no, p.resolve())
+                    BO.esquecer(con_bo, sha, no, p.resolve())
                     r["apagados"] += 1
                 continue
             if tam not in tamanhos:
@@ -174,9 +184,10 @@ def main(argv=None) -> int:
     except (psycopg.Error, OSError, KeyError, RuntimeError) as e:   # sem PG não sei o que tem cópia: não mediu
         print(json.dumps({"erro": f"PG inacessível: {type(e).__name__}"}))
         return 75
-    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    from compliance_agent.aplicacao.estagios import arvore, binario_onde as BO
     no = BO.no_atual()
-    r = rodar(con, CACHE, a.aplicar, a.ate, trazida=trazidas(con, no), no=no, memo=abrir_memo())
+    con_bo = arvore.conectar()                    # esquema dos estágios (binario_onde)
+    r = rodar(con, CACHE, a.aplicar, a.ate, trazida=trazidas(con, no), no=no, memo=abrir_memo(), con_bo=con_bo)
     print(json.dumps({"disco_pct_antes": round(antes, 1), "disco_pct_depois": round(disco_pct(), 1), "agiu": a.aplicar,
                       **r, "gb": round(r["bytes"] / 1e9, 2)}, ensure_ascii=False))
     return 0
