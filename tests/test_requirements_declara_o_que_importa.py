@@ -55,6 +55,9 @@ EXCECOES |= {("psutil", "tools/sei_ocr_reserva.py")}
 # 23/11/2026 — renovação da sessão do MediaFire: o cron roda com /opt/stealth/venv (patchright + Chromium em xvfb),
 # nunca com a venv do JFN.
 EXCECOES |= {("patchright", "tools/zelador/mediafire_sessao.py")}
+# 16/12/2026 — bancada do Gemini web (dono: «da um jeito de resolver o gemini com o que tiver logado»): roda com
+# /opt/stealth/venv no Chromium logado da VM-1, nunca com a venv do JFN.
+EXCECOES |= {("patchright", "tools/gemini_web.py")}
 # 24/11/2026 — E5 (O3.4): o Surya roda na venv da GPU do it-campo (deploy/itcampo/ocr_gpu/setup_gpu.sh), importado só
 # dentro do executor GPU; a volta CPU usa RapidOCR/Tesseract. Preso ao arquivo do estágio.
 EXCECOES |= {("surya", "compliance_agent/aplicacao/estagios/ocr.py")}
@@ -163,6 +166,7 @@ def test_a_excecao_do_oci_vale_so_no_arquivo_que_a_justifica():
               | {(m, "tools/v68_abertura_ltx.py") for m in ("torch", "diffusers", "transformers")})
     ocr_reserva = {("rapidocr", "tools/sei_ocr_reserva.py"), ("psutil", "tools/sei_ocr_reserva.py")}
     outras_venvs = {("patchright", "tools/zelador/mediafire_sessao.py")}          # /opt/stealth/venv (23/11)
+    outras_venvs |= {("patchright", "tools/gemini_web.py")}                      # /opt/stealth/venv (16/12)
     outras_venvs |= {("surya", "compliance_agent/aplicacao/estagios/ocr.py")}   # venv da GPU do it-campo (E5, 24/11)
     outras_venvs |= {("rapidocr", "tools/ocr_mistos_sombra.py")}           # venv de OCR do it-campo (mistos, 25/11)
     assert EXCECOES == {("oci", "tools/criar_vm_oracle2.py")} | render | ocr_reserva | outras_venvs, \
