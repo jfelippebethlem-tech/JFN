@@ -129,3 +129,26 @@ def test_prompt_na_penultima_mensagem_perde_o_cache():
     assert P.tirar_cache_da_ultima(corpo) == 1
     blocos = corpo["messages"][0]["content"]
     assert [("cache_control" in b) for b in blocos] == [False, False] and blocos[1]["text"] == texto
+
+
+def test_regras_comuns_ganham_ponto_de_cache_proprio():
+    """Ideia 4 (15/12/2026): o system é «regras (iguais em todo processo) + CONTEXTO DO PROCESSO». Com um ponto de cache
+    só no fim, a 1ª fatia de cada processo regravava as regras. Separadas em bloco próprio com cache_control, a 1ª
+    fatia do processo seguinte as LÊ. O texto enviado é o mesmo; sem o marcador, ou já com 4 pontos, nada muda."""
+    ttl = {"type": "ephemeral"}
+    regras, ctx = "REGRAS DA PERÍCIA", "\n\n=== CONTEXTO DO PROCESSO X (o mesmo) ===\nficha"
+    corpo = {"system": [{"type": "text", "text": "cabeçalho do CLI"},
+                        {"type": "text", "text": regras + ctx, "cache_control": ttl}],
+             "messages": [{"role": "user", "content": [{"type": "text", "text": "docs"}]}]}
+    assert PC.cache_nas_regras_comuns(corpo) == 1
+    s = corpo["system"]
+    assert [b["text"] for b in s] == ["cabeçalho do CLI", regras, ctx]
+    assert s[1]["cache_control"] == ttl and s[2]["cache_control"] == ttl and "cache_control" not in s[0]
+    assert "".join(b["text"] for b in s[1:]) == regras + ctx                     # texto idêntico
+    assert PC.cache_nas_regras_comuns(corpo) == 0                                  # idempotente
+    sem = {"system": [{"type": "text", "text": "sem marcador", "cache_control": ttl}], "messages": []}
+    assert PC.cache_nas_regras_comuns(sem) == 0
+    cheio = {"system": [{"type": "text", "text": regras + ctx, "cache_control": ttl}],
+             "messages": [{"role": "user", "content": [{"type": "text", "text": str(i), "cache_control": ttl}
+                                                        for i in range(3)]}]}
+    assert PC.cache_nas_regras_comuns(cheio) == 0                                  # já com 4 pontos: o limite da API

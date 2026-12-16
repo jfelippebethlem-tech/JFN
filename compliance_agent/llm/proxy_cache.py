@@ -36,6 +36,38 @@ def tirar_cache_da_ultima(corpo: dict) -> int:
     return n
 
 
+# Ideia 4 da cota (15/12/2026, risco zero): o system da perícia é «regras (iguais em todo processo)» + o contexto do
+# processo (periciar.prefixo_do_processo, a partir deste marcador). Com o único ponto de cache no fim do system, a 1ª
+# fatia de cada processo regravava as regras; com um ponto também no fim das regras, ela as LÊ do cache (0,1 × em vez
+# de 1,25 ×). O texto enviado é o mesmo. Interruptor: JFN_CLAUDE_CACHE_REGRAS=0.
+MARCA_CONTEXTO = "\n\n=== CONTEXTO DO "
+MAX_PONTOS = 4                                          # limite de cache_control por pedido na API
+
+
+def _pontos(corpo: dict) -> int:
+    blocos = [*(corpo.get("system") if isinstance(corpo.get("system"), list) else []), *(corpo.get("tools") or [])]
+    for m in corpo.get("messages") or []:
+        c = m.get("content") if isinstance(m, dict) else None
+        blocos += c if isinstance(c, list) else []
+    return sum(1 for b in blocos if isinstance(b, dict) and "cache_control" in b)
+
+
+def cache_nas_regras_comuns(corpo: dict) -> int:
+    """Separa o bloco do system que traz o contexto do processo em «regras» (com ponto de cache próprio) + «contexto»;
+    devolve 1 se separou."""
+    sis = corpo.get("system")
+    if os.environ.get("JFN_CLAUDE_CACHE_REGRAS", "1") == "0" or not isinstance(sis, list) or _pontos(corpo) >= MAX_PONTOS:
+        return 0
+    for i, b in enumerate(sis):
+        txt = b.get("text") if isinstance(b, dict) and b.get("type") == "text" else None
+        k = txt.find(MARCA_CONTEXTO) if txt and "cache_control" in b else -1
+        if k > 0:
+            regras = {**b, "text": txt[:k]}
+            sis[i:i + 1] = [regras, {**b, "text": txt[k:]}]
+            return 1
+    return 0
+
+
 def _do_pedido(corpo: dict) -> list:
     """A última mensagem do usuário e o que vem depois dela. 13/12/2026 MEDIDO: o CLI 2.1.346 manda o prompt na
     PENÚLTIMA mensagem e fecha com uma de papel `system` — `messages[-1]` sozinho não é o pedido."""
@@ -54,9 +86,11 @@ def reescrever(caminho: str, dados: bytes | None) -> bytes | None:
     except ValueError:
         return dados                                    # não-JSON: repassa intacto
     n = tirar_cache_da_ultima(corpo)
+    r = cache_nas_regras_comuns(corpo)
     _estado["pedidos"] += 1
     _estado["tirados"] += n
-    return json.dumps(corpo, ensure_ascii=False).encode() if n else dados
+    _estado["regras"] = _estado.get("regras", 0) + r
+    return json.dumps(corpo, ensure_ascii=False).encode() if n or r else dados
 
 
 def _handler(cliente):
