@@ -1794,6 +1794,27 @@ def test_repetidos_com_limite_apaga_ate_o_teto_e_o_resto_fica_para_a_proxima(tmp
     assert con.execute("SELECT count(*) FROM remotos").fetchone()[0] == 1          # uma cópia sempre fica
 
 
+def test_repeticao_que_ja_sumiu_do_remoto_nao_e_falha(tmp_path, monkeypatch):
+    """16/12/2026: 8 de 9 apagadas e a 9ª «object not found» (já não estava lá) virava rc 2 e a rotina voltava à fila.
+    Controle negativo: outro erro continua falha e a linha fica no índice."""
+    monkeypatch.setattr(A, "caminho_indice", lambda: tmp_path / "indice.db")
+    monkeypatch.setattr(A, "dir_indices_outros", lambda: tmp_path / "outros")
+    con = A.conectar()
+    with con:
+        con.executemany("INSERT INTO remotos(remoto, caminho, bytes, md5, visto_em) VALUES('gdrive',?,?,?,'2026-12-16')",
+                        [("frio/a.pdf", 10, "aa"), ("frio/x/a.pdf", 10, "aa"), ("frio/b.pdf", 10, "bb"),
+                         ("frio/x/b.pdf", 10, "bb")])
+    monkeypatch.setattr(A, "_conhecidos", lambda con, nomes: {"gdrive": set()})
+
+    class RC:
+        def apagar(self, remoto, extra=()):
+            return False, ("ERROR : x: object not found" if remoto.endswith("a.pdf") else "ERROR : quota exceeded")
+    r = A.apagar_repetidos(con, RC(), "gdrive")
+    assert r["apagados"] == 1 and len(r["falhas"]) == 1 and "quota" in r["falhas"][0]
+    assert con.execute("SELECT count(*) FROM remotos WHERE md5='aa'").fetchone()[0] == 1
+    assert con.execute("SELECT count(*) FROM remotos WHERE md5='bb'").fetchone()[0] == 2
+
+
 def test_repetida_referenciada_e_reapontada_e_so_entao_sai(tmp_path, monkeypatch):
     """16/12/2026: 1.099 das 1.100 repetições do Drive eram referenciadas por índices (it-campo e VM-2). Cada máquina
     reaponta o SEU índice para a cópia canônica que a âncora (it-campo) referencia; a VM-1 só apaga o que, na visão

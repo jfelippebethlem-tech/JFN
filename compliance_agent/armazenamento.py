@@ -1713,7 +1713,9 @@ def apagar_repetidos(con: sqlite3.Connection, rc: "Rclone", nome: str, aplicar: 
                 break
             journal(con, "apagar_repetido", f"{nome}:{c}", f"md5 {md5} · {nbytes} B · fica {nome}:{fica}", ciclo)
             ok, msg = rc.apagar(raiz + c, extra)
-            if not ok:
+            # 16/12/2026: a repetição já sumida do remoto («object not found») é o efeito querido, não falha — virava
+            # rc 2 e a rotina inteira voltava à fila. Sai do índice como as apagadas (a cópia que fica não é tocada).
+            if not ok and "object not found" not in msg:
                 out["falhas"].append(f"{c}: {msg[:200]}")
                 continue
             con.execute("DELETE FROM remotos WHERE remoto=? AND caminho=?", (nome, c))
