@@ -109,7 +109,9 @@ def sha256_arquivo(p: Path) -> str:
 def candidatos(cache: Path, agora: float | None = None):
     agora = agora or time.time()
     arqs = []
-    for p in cache.glob("integra_*/*.pdf"):
+    # 16/12/2026: o HTML da captura (documento interno do SEI) também vinha com a pasta inteira — 16.256 (3,14 GB)
+    # na VM-1 iguais ao original de outro nó; sai pelas mesmas regras do PDF
+    for p in [*cache.glob("integra_*/*.pdf"), *cache.glob("integra_*/*.html")]:
         try:
             st = p.stat()
         except OSError:

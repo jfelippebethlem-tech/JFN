@@ -138,3 +138,18 @@ def test_copia_trazida_sem_registro_sai_so_com_o_mesmo_conteudo_do_original(tmp_
     r = AD.rodar(_Con([]), cache, aplicar=True, ate_pct=None, diario=tmp_path / "d.jsonl", origem=origem, no="vm1")
     assert r["trazidas_sem_registro"] == 1 and r["apagados"] == 1
     assert not igual.exists() and outro.exists() and sem_origem.exists()
+
+
+def test_html_da_captura_trazida_tambem_sai(tmp_path, monkeypatch):
+    """16/12/2026: o HTML (documento interno do SEI) vinha com a pasta inteira; mesma regra do PDF, por sha256."""
+    import hashlib
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    cache = tmp_path / "sei_cache"
+    h = _pdf(cache / "integra_z", "003.html", b"<html>x</html>")
+    outro = _pdf(cache / "integra_z", "004.html", b"<html>y</html>")
+    monkeypatch.setattr(BO, "esquecer", lambda *a: None)
+    monkeypatch.setattr(AD, "IDADE_MIN_S", 0)
+    origem = {"integra_z/003.html": (hashlib.sha256(b"<html>x</html>").hexdigest(), 14),
+              "integra_z/004.html": (hashlib.sha256(b"<html>x</html>").hexdigest(), 14)}
+    r = AD.rodar(_Con([]), cache, aplicar=True, ate_pct=None, diario=tmp_path / "d.jsonl", origem=origem, no="vm1")
+    assert r["apagados"] == 1 and not h.exists() and outro.exists()
