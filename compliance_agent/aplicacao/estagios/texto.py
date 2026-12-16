@@ -284,6 +284,12 @@ def versao_motor() -> str:
 # 15/12/2026: captura que fica só no nó que capturou (interruptor `e3_espelhar` = 0). Nó → (host ssh, cache, rsync de lá).
 # O it-campo é Windows: o ssh cai no PowerShell e o rsync roda no WSL (`wsl -e rsync`); VM-1, VM-2 e VM-3 têm a chave.
 ORIGENS_DA_CAPTURA = {"itcampo": ("it-campo", "/home/iterj/JFN-worker/data/sei_cache", "wsl -e rsync")}
+_FALHAS_RSYNC: list[str] = []      # 16/12/2026: o erro final dizia só «não está no disco» e escondia o rsync que falhou
+
+
+def _anotar(host: str, r) -> None:
+    if r.returncode != 0:
+        _FALHAS_RSYNC.append(f"{host} rc={r.returncode} {(getattr(r, 'stderr', '') or '').strip()[-160:]}")
 
 
 def _rsync_de(host: str, base: str, outdir: Path, rsync_remoto: str | None = None,
@@ -297,8 +303,10 @@ def _rsync_de(host: str, base: str, outdir: Path, rsync_remoto: str | None = Non
     origem = f"{host}:{base.rstrip('/')}/{outdir.name}/"
     if so_do is None:
         r = subprocess.run(cmd + [origem, f"{outdir}/"], capture_output=True, text=True, timeout=900)
+        _anotar(host, r)
         return r.returncode == 0 and (outdir / "manifest.json").is_file()
     r = subprocess.run(cmd + [origem + "manifest.json", f"{outdir}/"], capture_output=True, text=True, timeout=300)
+    _anotar(host, r)
     if r.returncode != 0 or not (outdir / "manifest.json").is_file():
         return False
     try:
@@ -312,6 +320,7 @@ def _rsync_de(host: str, base: str, outdir: Path, rsync_remoto: str | None = Non
         f.flush()
         r = subprocess.run(cmd + [f"--files-from={f.name}", origem, f"{outdir}/"], capture_output=True, text=True,
                            timeout=900)
+    _anotar(host, r)
     return r.returncode == 0
 
 
@@ -384,7 +393,8 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
     if achado is not None:
         return achado
     raise RuntimeError(f"{processo} {doc_id}: binário {sha[:12]} não está no disco (procurei {len(candidatos)}) "
-                       "nem no índice de onde está cada binário (binario_onde)")
+                       "nem no índice de onde está cada binário (binario_onde)"
+                       + (f"; rsync falhou: {' | '.join(_FALHAS_RSYNC[-2:])}" if _FALHAS_RSYNC else ""))
 
 
 # ══ 5. registro no PG ═══════════════════════════════════════════════════════════════════════════════════════════

@@ -3,6 +3,7 @@
 PDFs que o it-campo não tinha, 438 estavam na VM-2 e 3 só na VM-1 — e nada dizia onde."""
 import hashlib
 import subprocess
+from pathlib import Path
 
 from compliance_agent.aplicacao.estagios import binario_onde as BO
 from tests.fluxo_pg import precisa_pg
@@ -107,3 +108,25 @@ def test_nuvem_pela_porta_unica_quando_nenhum_no_tem(pg, tmp_path, monkeypatch):
     assert ("itcampo", str(restaurado)) in BO.copias(con, sha)
     # hash errado vindo da nuvem não vale
     assert BO.da_nuvem("/x.pdf", "0" * 64, obter=lambda c: restaurado) is None
+
+
+def test_copia_no_itcampo_vem_pelo_rsync_do_wsl(tmp_path, monkeypatch):
+    """16/12/2026: o índice tinha o binário (e3 no it-campo), mas `SSH_DO_NO` não conhecia o it-campo — 507 textos
+    na VM-2/VM-3 com «não está no disco». O rsync de lá roda no WSL (`--rsync-path=wsl -e rsync`)."""
+    conteudo = b"%PDF itcampo"
+    import hashlib
+    sha = hashlib.sha256(conteudo).hexdigest()
+    monkeypatch.setenv("JFN_NO", "vm3")
+    monkeypatch.setattr(BO, "copias", lambda con, s: [("itcampo", "/home/iterj/JFN-worker/data/sei_cache/i/005.pdf")])
+    reg = []
+    monkeypatch.setattr(BO, "registrar", lambda con, s, no, cam, fonte, b=None: reg.append((no, fonte)))
+    chamadas = []
+
+    def rodar(cmd, **k):
+        chamadas.append(cmd)
+        Path(cmd[-1]).write_bytes(conteudo)
+        return type("R", (), {"returncode": 0})()
+    achado = BO.buscar(None, sha, tmp_path, rodar=rodar)
+    assert achado is not None and achado.read_bytes() == conteudo and reg == [("vm3", "localizador")]
+    assert "--rsync-path=wsl -e rsync" in chamadas[0]
+    assert chamadas[0][-2] == "it-campo:/home/iterj/JFN-worker/data/sei_cache/i/005.pdf"

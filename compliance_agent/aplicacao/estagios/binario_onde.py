@@ -16,7 +16,10 @@ import subprocess
 from pathlib import Path
 
 # como ESTE nó alcança os outros por ssh (o it-campo não serve arquivo do WSL por ssh: o que só ele tem roda nele)
-SSH_DO_NO = {"vm1": "vm1-ts", "vm2": "vm2-ts"}
+SSH_DO_NO = {"vm1": "vm1-ts", "vm2": "vm2-ts", "itcampo": "it-campo"}
+# 16/12/2026: o it-campo é Windows — o ssh cai no PowerShell e o rsync roda no WSL. Sem ele aqui, o índice dizia onde
+# estava o binário (e3 no it-campo) e o localizador não sabia buscar: 507 textos em fila com «não está no disco».
+RSYNC_REMOTO = {"itcampo": "wsl -e rsync"}
 NO_HD = "itcampo-hd"
 
 
@@ -92,7 +95,8 @@ def buscar(con, sha256: str, raiz: Path, rodar=subprocess.run, obter=None) -> Pa
                 return nuvem
             continue
         destino.parent.mkdir(parents=True, exist_ok=True)
-        r = rodar(["rsync", "-a", "--timeout=120", f"{host}:{caminho}", str(destino)], capture_output=True,
+        rs = [f"--rsync-path={RSYNC_REMOTO[no]}"] if no in RSYNC_REMOTO else []
+        r = rodar(["rsync", "-a", "--timeout=120", *rs, f"{host}:{caminho}", str(destino)], capture_output=True,
                   text=True, timeout=900)
         if r.returncode == 0 and destino.is_file():
             if sha256_arquivo(destino) == sha256:
