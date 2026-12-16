@@ -152,3 +152,21 @@ def test_regras_comuns_ganham_ponto_de_cache_proprio():
              "messages": [{"role": "user", "content": [{"type": "text", "text": str(i), "cache_control": ttl}
                                                         for i in range(3)]}]}
     assert PC.cache_nas_regras_comuns(cheio) == 0                                  # já com 4 pontos: o limite da API
+
+
+def test_prefixo_da_fatia_ganha_ponto_de_cache_com_o_ttl_do_system(monkeypatch):
+    """16/12/2026, ideia 2 da cota: o trecho até a marca de fim do prefixo (linha do tempo do processo) ganha ponto de
+    cache; o resto da mensagem (a fatia) segue sem."""
+    cc = {"type": "ephemeral", "ttl": "5m"}
+    corpo = {"system": [{"type": "text", "text": "regras", "cache_control": cc}],
+             "messages": [{"role": "user", "content": [{"type": "text", "text": "<<<DADOS>>>\nlinha\n"
+                           + PC.MARCA_FIM_PREFIXO + "PROCESSO X — fatia 2 de 3\n<<<DADOS>>>doc"}]},
+                          {"role": "system", "content": "fim"}]}
+    assert PC.cache_no_prefixo_da_fatia(corpo) == 1
+    a, b = corpo["messages"][0]["content"]
+    assert a["text"].endswith(PC.MARCA_FIM_PREFIXO) and a["cache_control"] == cc and "cache_control" not in b
+    assert b["text"].startswith("PROCESSO X — fatia 2 de 3")
+    assert PC.cache_no_prefixo_da_fatia(corpo) == 0                   # já separado: a marca não está mais no meio
+    monkeypatch.setenv("JFN_CLAUDE_CACHE_LINHA", "0")
+    sem = {"system": corpo["system"], "messages": [{"role": "user", "content": "x" + PC.MARCA_FIM_PREFIXO + "y"}]}
+    assert PC.cache_no_prefixo_da_fatia(sem) == 0

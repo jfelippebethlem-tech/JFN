@@ -68,6 +68,34 @@ def cache_nas_regras_comuns(corpo: dict) -> int:
     return 0
 
 
+# Ideia 2 da cota (16/12/2026): com `pericia_linha_cache`, a mensagem da fatia começa pela linha do tempo do processo
+# (igual em todas as fatias) e a marca abaixo fecha esse trecho: um ponto de cache nela faz a 2ª fatia em diante ler a
+# linha do tempo do cache. Mesmo TTL do ponto do system. Interruptor: JFN_CLAUDE_CACHE_LINHA=0.
+MARCA_FIM_PREFIXO = "=== FIM DO PREFIXO DO PROCESSO ===\n"
+
+
+def cache_no_prefixo_da_fatia(corpo: dict) -> int:
+    """Separa o bloco de texto do pedido que traz MARCA_FIM_PREFIXO em «prefixo» (com ponto de cache) + resto; 1 se
+    separou."""
+    sis = corpo.get("system")
+    cc = next((b["cache_control"] for b in (sis if isinstance(sis, list) else [])
+               if isinstance(b, dict) and "cache_control" in b), None)
+    if os.environ.get("JFN_CLAUDE_CACHE_LINHA", "1") == "0" or cc is None or _pontos(corpo) >= MAX_PONTOS:
+        return 0
+    for m in _do_pedido(corpo)[:1]:
+        cont = m.get("content")
+        if isinstance(cont, str):
+            cont = m["content"] = [{"type": "text", "text": cont}]
+        for i, b in enumerate(cont if isinstance(cont, list) else []):
+            txt = b.get("text") if isinstance(b, dict) and b.get("type") == "text" and "cache_control" not in b else None
+            k = txt.find(MARCA_FIM_PREFIXO) if txt else -1
+            if k > 0:
+                k += len(MARCA_FIM_PREFIXO)
+                cont[i:i + 1] = [{**b, "text": txt[:k], "cache_control": dict(cc)}, {**b, "text": txt[k:]}]
+                return 1
+    return 0
+
+
 def _do_pedido(corpo: dict) -> list:
     """A última mensagem do usuário e o que vem depois dela. 13/12/2026 MEDIDO: o CLI 2.1.346 manda o prompt na
     PENÚLTIMA mensagem e fecha com uma de papel `system` — `messages[-1]` sozinho não é o pedido."""
@@ -87,10 +115,12 @@ def reescrever(caminho: str, dados: bytes | None) -> bytes | None:
         return dados                                    # não-JSON: repassa intacto
     n = tirar_cache_da_ultima(corpo)
     r = cache_nas_regras_comuns(corpo)
+    lt = cache_no_prefixo_da_fatia(corpo)
     _estado["pedidos"] += 1
     _estado["tirados"] += n
     _estado["regras"] = _estado.get("regras", 0) + r
-    return json.dumps(corpo, ensure_ascii=False).encode() if n or r else dados
+    _estado["linha"] = _estado.get("linha", 0) + lt
+    return json.dumps(corpo, ensure_ascii=False).encode() if n or r or lt else dados
 
 
 def _handler(cliente):

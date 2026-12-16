@@ -97,6 +97,11 @@ CHAVES: dict[str, Chave] = {
                                    "achados; o bloco de pontos era 27% da saída com 80% «indeterminado» por extenso "
                                    "(14/12; 1ª versão, letras soltas antes dos achados, reprovada) — "
                                    "estagios/periciar.ler_pontos"),
+    "pericia_linha_cache": Chave("JFN_PERICIA_LINHA_CACHE", "bool", "0",
+                                 "1 = a linha do tempo do processo (igual em todas as fatias, ~18% da entrada de dados) "
+                                 "vai num bloco de dados próprio antes da fatia, com ponto de cache: da 2ª fatia em "
+                                 "diante é lida do cache. Liga só pelo A/B automático (ideia 2 da cota, 16/12/2026) — "
+                                 "aplicacao/estagios/periciar.linha_no_prefixo"),
     "pericia_marca_curta": Chave("JFN_PERICIA_MARCA_CURTA", "bool", "0",
                                  "1 = na perícia o marcador de dados por linha tem 2 letras em vez de 10 (abertura e "
                                  "fecho do bloco seguem inteiros). A/B 12/12, 29 fatias × 2 tiragens: entrada −32%, "

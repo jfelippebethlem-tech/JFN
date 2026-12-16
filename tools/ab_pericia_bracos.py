@@ -55,6 +55,7 @@ BRACOS = {
     "pontos_curtos": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1"}, "esgotados": True},
     "pontos_curtos2": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1"},
                        "esgotados": True},
+    "linha_cache": {"env": {"JFN_PERICIA_LINHA_CACHE": "1"}},      # ideia 2 da cota (16/12): mesmo texto, outro lugar
 }
 
 
@@ -258,6 +259,9 @@ PENDENTES = {
     "sem_espacado": {"interruptor": "pericia_sem_letra_espacada", "estado": "data/ab_pericia_bracos_espacado.json",
                      "processo": "080001/029084/2026", "n": 12},
     "lacunas_enxutas": {"interruptor": "pericia_lacunas_enxutas", "estado": "data/ab_pericia_bracos.json"},
+    # 16/12/2026, dono: «testes pra isso estão liberados». Opus, 24 fatias, linha do tempo de 5.963 caracteres
+    "linha_cache": {"interruptor": "pericia_linha_cache", "estado": "data/ab_pericia_bracos_linha.json",
+                    "processo": "030001/004885/2026", "n": 12},
 }
 MIN_FATIAS = 8
 
@@ -317,7 +321,7 @@ def automatico(lote: int = 40) -> int:
         if braco in d.get("decisoes", {}):
             continue
         if not d["itens"] and cfg.get("processo"):
-            selecionar(cfg["processo"], [], cfg.get("n", 12), False)
+            selecionar(cfg["processo"], [], cfg.get("n", 12))     # 16/12: ia com um 4º argumento (TypeError)
         if not _ler()["itens"]:                  # sem amostra não há o que rodar: defeito de configuração, não espera
             print(f"{braco}: SEM AMOSTRA ({cfg['estado']} vazio e sem `processo` selecionável) — corrigir PENDENTES")
             sem_amostra = True

@@ -22,7 +22,7 @@ def test_chaves_cobrem_os_setups_do_dono_e_cada_uma_tem_a_sua_variavel():
         "orcamento_diario_livre": "JFN_CLAUDE_ORCAMENTO_LIVRE",
         "freio_pausado_ate": "JFN_ASSINATURA_FREIO_PAUSADO_ATE",
         "pericia_indice_processo": "JFN_PERICIA_INDICE",
-        "pericia_marca_curta": "JFN_PERICIA_MARCA_CURTA",
+        "pericia_marca_curta": "JFN_PERICIA_MARCA_CURTA", "pericia_linha_cache": "JFN_PERICIA_LINHA_CACHE",
         "pericia_sem_letra_espacada": "JFN_PERICIA_SEM_LETRA_ESPACADA",
         "pericia_lacunas_enxutas": "JFN_PERICIA_LACUNAS_ENXUTAS", "pericia_lacunas_esgotadas": "JFN_PERICIA_LACUNAS_ESGOTADAS", "pericia_pontos_curtos": "JFN_PERICIA_PONTOS_CURTOS",
         "e3_espelhar": "JFN_E3_ESPELHAR", "e8_formato_compacto": "JFN_E8_FORMATO_COMPACTO",
