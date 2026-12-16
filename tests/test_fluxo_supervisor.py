@@ -51,6 +51,7 @@ def test_comando_isolado_com_systemd_e_sem():
 
 
 def _sup(esquema, isolamento="subprocesso", **kw):
+    kw.setdefault("repetir_falta_s", 0.0)                                  # voltas seguidas no teste: sem memória de falta
     return S.Supervisor(no="teste", dsn=DSN, esquema=esquema, slots={"cpu_leve": 2}, grafo={},
                         isolamento=isolamento, chave_lideranca=chave_lock(), medir=lambda: governador.Medida(), **kw)
 
@@ -496,3 +497,29 @@ def test_boot_registra_migracao_que_falta_em_vez_de_laco(con, esquema_tmp):
         assert con.execute("SELECT count(*) FROM migracoes WHERE versao = 'fluxo_007'").fetchone()[0] == 1
     finally:
         sup.con.close()
+
+
+def test_reserva_vazia_nao_se_repete_com_as_mesmas_vagas():
+    """16/12/2026: a reserva sem job lia a fila inteira (1,6–1,8 s) sob a trava global, a cada volta de cada nó, e o
+    motor reservava ~44 jobs/min. Mesmas vagas (ou menos) dentro da janela: não pergunta de novo; vaga nova: pergunta."""
+    falta = (frozenset({"llm", "disco"}), 100.0)
+    assert S.falta_recente(falta, {"llm": 3, "disco": 1, "cpu_leve": 0}, 110.0)          # mesmas vagas
+    assert S.falta_recente(falta, {"llm": 1}, 110.0)                                     # menos vagas
+    assert not S.falta_recente(falta, {"llm": 3, "cpu_leve": 1}, 110.0)                 # um texto terminou
+    assert not S.falta_recente(falta, {"llm": 3}, 100.0 + S.REPETIR_FALTA_S)            # janela venceu
+    assert not S.falta_recente(None, {"llm": 3}, 110.0)
+    assert not S.falta_recente(falta, {"llm": 3}, 110.0, janela_s=0)
+
+
+@precisa_pg
+def test_volta_seguinte_nao_repete_a_busca_vazia(con, esquema_tmp, monkeypatch):
+    chamadas = []
+    original = fila.reservar
+    monkeypatch.setattr(fila, "reservar", lambda *a, **k: chamadas.append(1) or original(*a, **k))
+    sup = _sup(esquema_tmp, repetir_falta_s=60.0)
+    try:
+        assert sup.uma_volta()["lancados"] == 0
+        assert sup.uma_volta()["lancados"] == 0
+    finally:
+        sup.fechar()
+    assert len(chamadas) == 1

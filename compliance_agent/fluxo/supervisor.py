@@ -57,6 +57,22 @@ RLIMIT_FILHO = resource.RLIMIT_DATA
 PLANEJAR_A_CADA_S = 10.0
 ESPERA_OCIOSA_S = 60.0
 ESPERA_COM_FILHO_S = 2.0
+# 16/12/2026 (medido no PG, fila 204 mil): a reserva que NÃO acha job lê a fila inteira — 1,6–1,8 s — e roda sob a trava
+# global (fila.CHAVE_RESERVA) que serializa as 4 máquinas. Cada volta (≤ 2 s com filho) terminava numa dessas; a trava
+# vivia ocupada (3 nós esperando) e o motor inteiro reservava ~44 jobs/min, enquanto o it-campo tinha 4 vagas cpu_leve
+# livres e 144 mil textos na fila. Busca vazia com as MESMAS vagas (ou menos) não se repete por REPETIR_FALTA_S: job
+# novo para uma vaga que já estava livre espera no máximo isso; vaga que se libera reserva na hora.
+REPETIR_FALTA_S = 15.0
+
+
+def falta_recente(falta: tuple[frozenset, float] | None, livres: Mapping[str, int], agora: float,
+                  janela_s: float = REPETIR_FALTA_S) -> bool:
+    """A última reserva vazia (vagas livres naquela hora, quando) ainda vale para estas vagas: nenhuma vaga nova e
+    dentro da janela. Vaga a mais (um filho terminou) ⇒ False, reserva já."""
+    if falta is None or janela_s <= 0:
+        return False
+    vagas, quando = falta
+    return agora - quando < janela_s and frozenset(k for k, n in livres.items() if n > 0) <= vagas
 # recarga suave (SIGUSR1): teto de espera pelos filhos antes de sair matando o que sobrou (o job volta à fila).
 # Filho LONGO (rodando há mais de LONGO_S) não para o nó: enquanto houver um, o supervisor segue trabalhando com o
 # código antigo; sem nenhum, para de reservar, espera os curtos (minutos) e sai. Medido 4/12/2026: o zelador da VM-2
@@ -242,6 +258,7 @@ class Supervisor:
     isolamento: str = "auto"                    # auto | systemd | subprocesso
     chave_lideranca: int = planejador.CHAVE_LIDERANCA
     medir: Callable[[], governador.Medida] = governador.medir
+    repetir_falta_s: float = REPETIR_FALTA_S
     filhos: list[Filho] = field(default_factory=list)
 
     def __post_init__(self):
@@ -294,6 +311,7 @@ class Supervisor:
         self._lider = False
         self._ultimo_plano = 0.0
         self._contido_seguidas = 0
+        self._falta: tuple[frozenset, float] | None = None   # última reserva vazia: (vagas livres, quando)
         self._parar = False
         self._recarga_ate: float | None = None     # SIGUSR1: recarga suave (sem job novo; sai quando os filhos acabam)
         self.versao = self._versao()
@@ -643,10 +661,13 @@ class Supervisor:
         if bloqueados:
             r["ritmo_bloqueado"] = bloqueados
         while not self._parar and not self._drenando():
+            if falta_recente(self._falta, livres, time.monotonic(), self.repetir_falta_s):
+                break
             job = fila.reservar(self.con, self.no, livres, self.prazo_s, tetos=self.tetos_efetivos(),
                                 ritmo_bloqueado=self._bloqueio_da_reserva(bloqueados), liberacao=True,
                                 restritos=self.restritos)
             if job is None:
+                self._falta = (frozenset(k for k, n in livres.items() if n > 0), time.monotonic())
                 break
             for rec in job.recursos:
                 livres[rec] = livres.get(rec, 0) - 1
