@@ -116,7 +116,7 @@ def rodar(juiz: str, lote: int) -> int:
             print("parado: o juiz devolveu None (trava da assinatura)")
             break
         novo = resumo(P.interpretar(r.texto, it["p"], it["f"], ob_paga=it["ob_paga"]))
-        _gravar_resultado(juiz, it["chave"], {"resumo": novo, "motor": r.motor, "bruto": (r.texto or "")[:6000],
+        _gravar_resultado(juiz, it["chave"], {"resumo": novo, "motor": r.motor, "bruto": r.texto or "",
                                               "segundos": round(time.monotonic() - ini, 1)})
         feitos += 1
         print(f"{it['processo']} fatia {it['idx']}: {'INVÁLIDA' if novo is None else novo['graus']} "
