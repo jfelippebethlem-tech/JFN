@@ -149,7 +149,7 @@ preferência) — testado em `test_remoto_novo_entra_so_pela_config`.
 
 ### 6.1 Limites aplicados (conferidos nas páginas oficiais em 21/11/2026)
 
-| Remoto | Armazenamento (alvo = limite − margem − reserva) | Operações / download | Fonte oficial |
+| Remoto | Armazenamento (alvo = limite − max(margem + reserva, 10% do limite): dono 16/12/2026, nenhum remoto passa de 90%) | Operações / download | Fonte oficial |
 |---|---|---|---|
 | **Drive** (`gdrive:`, principal) | cota da conta pelo `rclone about` (429,5 GB); margem 5 GB | — | one.google.com/about/plans |
 | **B2** (`b2:jfn-backup-jorge`) | 10 GB − 0,5 margem − 1,7 reserva* = **7,8 GB** | **1 GB/dia** de download · **2.500 Classe B/dia** · **2.500 Classe C/dia** · amostra de recuperação **≤ 50 MB/dia** | backblaze.com/cloud-storage/pricing ("First 10GB storage is always free") · backblaze.com/cloud-storage/transaction-pricing (classe de cada chamada) · backblaze.com/docs/cloud-storage-data-caps-and-alerts ("Usage counters reset daily at 12:00 AM GMT") · Caps & Alerts da conta (teto US$ 0,00; grátis 1 GB / 2.500 B / 2.500 C por dia; `403 download_cap_exceeded` medido) |

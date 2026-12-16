@@ -319,6 +319,13 @@ def _periodos(quando: dt.datetime | None = None) -> dict[str, str]:
     return {"dia": u.strftime("%Y-%m-%d"), "mes": u.strftime("%Y-%m")}
 
 
+def folga_bytes(cfg: dict, total: float) -> float:
+    """O que fica livre num remoto: margem + reserva da config, e nunca menos que (1 − `teto_uso`) do total.
+    16/12/2026, dono: «os drives com no máx 90%» — nenhum remoto passa de `teto_uso` (padrão 0,90) cheio."""
+    teto = float(cfg.get("teto_uso", NUVENS.get("teto_uso", 0.90)))
+    return max((float(cfg.get("margem_gb", 0)) + float(cfg.get("reserva_gb", 0))) * 1e9, (1 - teto) * total)
+
+
 class Orcamento:
     """Contador LOCAL por remoto e período (dia/mês UTC) de bytes baixados e transações estimadas, mais o uso
     real do armazenamento medido no remoto (`rclone about`, ou `rclone size` da raiz). `recusa()` diz se a
@@ -417,8 +424,7 @@ class Orcamento:
         total = float(cfg["armazenamento_gb"]) * 1e9 if cfg.get("armazenamento_gb") else u.get("total")
         if total is None:
             return None
-        folga = (float(cfg.get("margem_gb", 0)) + float(cfg.get("reserva_gb", 0))) * 1e9
-        return total - folga, float(u["usado"])
+        return total - folga_bytes(cfg, total), float(u["usado"])
 
     def cabe(self, nome: str, nbytes: int, rc: "Rclone", substitui: int = 0) -> str | None:
         if nome not in NUVENS.get("remotos", {}):
@@ -432,7 +438,7 @@ class Orcamento:
             return f"{nome}: arquivo de {nbytes / 1e9:.2f} GB > teto de {maxi} GB por arquivo"
         if usado - substitui + nbytes > alvo:
             return (f"{nome}: armazenado {usado / 1e9:.2f} GB + {nbytes / 1e9:.3f} GB > alvo {alvo / 1e9:.2f} GB "
-                    f"(limite − margem − reserva)")
+                    f"(limite − margem − reserva, teto de uso)")
         return None
 
     def somar_uso(self, nome: str, nbytes: int) -> None:

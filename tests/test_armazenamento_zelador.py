@@ -234,7 +234,7 @@ def test_segunda_copia_vai_para_a_que_couber(amb):
     """Dono 21/11: insubstituível = Drive + B2 OU R2 — a que couber. B2 no teto → R2; B2 caiu → R2."""
     tmp, raiz = amb
     b2 = A.NUVENS["remotos"]["b2"]
-    cheio = (b2["armazenamento_gb"] - b2["margem_gb"] - b2.get("reserva_gb", 0)) * 1e9
+    cheio = b2["armazenamento_gb"] * 1e9 - A.folga_bytes(b2, b2["armazenamento_gb"] * 1e9)
     f, g = _arquivos(raiz)[:2]
     r = A.guardar(f, "backup_db", apagar_local=True, rc=NuvemFalsa(tmp / "nuvem", uso_extra={"b2": cheio}),
                   con=A.conectar())
@@ -523,7 +523,7 @@ def test_limite_de_operacao_passa_no_limite_e_recusa_acima(tmp_path, nome, chave
 def test_armazenamento_passa_ate_o_alvo_e_recusa_acima(tmp_path, nome):
     cfg = A.NUVENS["remotos"][nome]
     total = (cfg.get("armazenamento_gb") or 20) * 1e9                       # MEGA: o que o `about` mediu
-    alvo = total - (cfg.get("margem_gb", 0) + cfg.get("reserva_gb", 0)) * 1e9
+    alvo = total - A.folga_bytes(cfg, total)
     rc = _rc(tmp_path, uso={nome: alvo - 1000})
     f = tmp_path / "f.bin"
     f.write_bytes(b"0" * 1000)
@@ -639,7 +639,7 @@ def test_encher_respeita_alvo_e_prioridade(amb, monkeypatch):
              {"nome": "b.db", "tipo": "sqlite", "caminho": "b.db", "classe": "backup_db"},
              {"nome": "ausente.db", "tipo": "sqlite", "caminho": "nao.db", "classe": "backup_db"}]
     b2 = A.NUVENS["remotos"]["b2"]
-    alvo_b2 = (b2["armazenamento_gb"] - b2["margem_gb"] - b2.get("reserva_gb", 0)) * 1e9
+    alvo_b2 = b2["armazenamento_gb"] * 1e9 - A.folga_bytes(b2, b2["armazenamento_gb"] * 1e9)
     tam_a = A.snapshot_sqlite_gz(tmp / "a.db", tmp / "medida" / "a.db.gz").stat().st_size   # o .gz real
     nuvem = NuvemFalsa(tmp / "nuvem", uso_extra={"b2": alvo_b2 - tam_a - 1})   # no B2 só cabe o 1º
     con = A.conectar()
@@ -1635,3 +1635,14 @@ def test_vms_tem_limite_de_60_e_o_pdf_sei_da_vm1_tem_saida():
     for nome in ("zelador_vm1_se_precisar", "zelador_vm2_se_precisar", "zelador_vm3"):
         cmd = rot[nome]["comando"]
         assert cmd[cmd.index("--se-precisar") + 1] == "60", nome
+
+
+def test_nenhum_remoto_passa_de_90_por_cento():
+    """Dono 16/12/2026: «os drives com no máx 90%». Margem pequena num remoto grande não deixa passar do teto;
+    margem maior que 10% continua valendo (o mais conservador vence)."""
+    assert A.folga_bytes({"margem_gb": 50}, 4000e9) == pytest.approx(400e9)      # HD2: 10% > 50 GB
+    assert A.folga_bytes({"margem_gb": 5}, 15e9) == pytest.approx(5e9)          # margem > 10%: vale a margem
+    assert A.folga_bytes({"margem_gb": 0, "teto_uso": 0.8}, 100e9) == pytest.approx(20e9)
+    for nome, cfg in A.NUVENS["remotos"].items():
+        total = float(cfg.get("armazenamento_gb") or 100) * 1e9
+        assert total - A.folga_bytes(cfg, total) <= 0.90 * total + 1, nome
