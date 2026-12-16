@@ -25,6 +25,8 @@
 versao: 1
 slos:
   # ── máquina (cada nó) ─────────────────────────────────────────────────────────────────────────────────────────
+  # 16/12/2026: a VM-3 (4º nó) entrou nos SLOs de máquina — sem nenhum, o observar dela gravava 0 medidas e falhava a
+  # conferência a cada 10 min (84× em 24 h), e o disco/memória/PSI do nó líder não eram medidos.
   psi_cpu:
     sensor: psi.cpu_some
     descricao: pressão de CPU (PSI some avg60, % do tempo com tarefa esperando CPU)
@@ -35,7 +37,7 @@ slos:
     pior: DEGRADADO
     janela_s: 1800
     escopo: maquina
-    nos: [vm1, vm2, itcampo]
+    nos: [vm1, vm2, itcampo, vm3]
     dono: infra
     severidade: media
     fonte: /proc/pressure/cpu
@@ -52,7 +54,7 @@ slos:
     pior: DEGRADADO
     janela_s: 1800
     escopo: maquina
-    nos: [vm1, vm2, itcampo]
+    nos: [vm1, vm2, itcampo, vm3]
     dono: infra
     severidade: alta
     fonte: /proc/pressure/memory
@@ -69,7 +71,7 @@ slos:
     pior: BLOQUEADO
     janela_s: 1800
     escopo: maquina
-    nos: [vm1, vm2, itcampo]
+    nos: [vm1, vm2, itcampo, vm3]
     dono: infra
     severidade: critica
     fonte: /proc/pressure/memory
@@ -87,7 +89,7 @@ slos:
     pior: DEGRADADO
     janela_s: 1800
     escopo: maquina
-    nos: [vm1, vm2, itcampo]
+    nos: [vm1, vm2, itcampo, vm3]
     dono: infra
     severidade: media
     fonte: /proc/pressure/io
@@ -104,7 +106,7 @@ slos:
     pior: DEGRADADO
     janela_s: 1800
     escopo: maquina
-    nos: [vm1, vm2, itcampo]
+    nos: [vm1, vm2, itcampo, vm3]
     dono: infra
     severidade: alta
     fonte: /proc/pressure/io
@@ -121,7 +123,7 @@ slos:
     pior: BLOQUEADO
     janela_s: 1800
     escopo: maquina
-    nos: [vm1, vm2, itcampo]
+    nos: [vm1, vm2, itcampo, vm3]
     dono: infra
     severidade: critica
     fonte: shutil.disk_usage('/')
@@ -139,7 +141,7 @@ slos:
     pior: DEGRADADO
     janela_s: 1800
     escopo: maquina
-    nos: [vm1, vm2, itcampo]
+    nos: [vm1, vm2, itcampo, vm3]
     dono: infra
     severidade: alta
     fonte: fluxo.metricas (série de disco.livre_pct do próprio nó)
@@ -157,7 +159,7 @@ slos:
     pior: BLOQUEADO
     janela_s: 1800
     escopo: maquina
-    nos: [vm1, vm2, itcampo]
+    nos: [vm1, vm2, itcampo, vm3]
     dono: infra
     severidade: alta
     fonte: /proc/meminfo
@@ -182,7 +184,7 @@ slos:
     pior: BLOQUEADO
     janela_s: 1800
     escopo: maquina
-    nos: [vm1, vm2, itcampo]
+    nos: [vm1, vm2, itcampo, vm3]
     dono: infra
     severidade: alta
     fonte: /proc/meminfo

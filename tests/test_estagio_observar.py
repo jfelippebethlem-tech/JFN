@@ -290,3 +290,18 @@ def test_estagio_handler_e_efeito_pelo_contrato(con, esquema_tmp, monkeypatch):
     est = {i["slo"]: i for i in S.estado_slos(S.ler_ultimos(con, SLOS), SLOS)["itens"]}
     assert est["fila_espera_p95"]["estado"] == "ATRASADO"                  # estourou o degradado (3600 s)
     assert est["captura_util"]["estado"] == "INDISPONIVEL" and est["captura_util"]["motivo"] == "fonte fora"
+
+
+def test_todo_no_com_observar_agendado_tem_sensor_que_vale_para_ele():
+    """16/12/2026: a VM-3 tinha `e18_observar_vm3` na agenda e nenhum SLO a listava — a coleta gravava 0 medidas e
+    falhava a conferência a cada 10 min (84× em 24 h), com disco/memória/PSI do nó sem medida nenhuma."""
+    import re
+    import yaml
+    from compliance_agent.fluxo import sensores
+    texto = open("config/fluxo.yaml", encoding="utf-8").read()
+    nos = set(re.findall(r"\{id: e18_observar_\w+, estagio: E18, [^}]*payload: \{nos: \[(\w+)\]\}", texto))
+    assert {"vm1", "vm2", "itcampo", "vm3"} <= nos | {"vm1"}            # a agenda que existe hoje (vm1 tem a sua)
+    slos = sensores.carregar_slos()
+    for no in nos:
+        assert sensores.grupos_do_no(no, slos), f"observar agendado em {no} sem nenhum SLO que valha para ele"
+    assert yaml.safe_load(texto) is not None
