@@ -163,3 +163,17 @@ def test_disco_baixo_mantem_a_vaga_de_quem_libera_disco():
     assert d.livres["disco"] == 1 and d.livres["cpu_pesado"] == 0
     d = G.decidir(G.Medida(cpu_some=70, disco_livre_pct=8), base)            # contido: fecha
     assert d.livres["disco"] == 0
+
+
+def test_memoria_livre_baixa_segura_o_pesado_antes_do_navegador():
+    """16/12/2026 (medido no it-campo): 8 confirmar_ocr com 0,9–1,8 GB cada (~11 GB) deixavam 3 GB livres no WSL e
+    0,2 GB no Windows com o PSI ainda em folga — o governador seguia lançando pesado. Abaixo de 15% livre não entra
+    cpu_pesado/gpu novo (o navegador do SEI segue); abaixo de 8%, nenhum pesado. Disponível 0 = não mediu."""
+    base = {"cpu_leve": 2, "cpu_pesado": 2, "navegador": 2, "gpu": 1, "llm": 1}
+    d = G.decidir(G.Medida(cpu_some=5, mem_disp_pct=12.5), base)
+    assert d.estado == "folga" and d.livres["cpu_pesado"] == 0 and d.livres["gpu"] == 0
+    assert d.livres["navegador"] == 2 and d.livres["cpu_leve"] == 2 and any("15%" in x for x in d.motivos)
+    d = G.decidir(G.Medida(cpu_some=5, mem_disp_pct=6.0), base)
+    assert d.livres["navegador"] == 0 and d.livres["cpu_pesado"] == 0 and d.livres["cpu_leve"] == 2
+    assert G.decidir(G.Medida(cpu_some=5, mem_disp_pct=40.0), base).livres["cpu_pesado"] == 2
+    assert G.decidir(G.Medida(cpu_some=5, mem_disp_pct=0.0), base).livres["cpu_pesado"] == 2   # não mediu: regra antiga

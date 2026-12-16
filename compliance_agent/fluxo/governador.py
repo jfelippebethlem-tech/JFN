@@ -47,6 +47,13 @@ MEM_FULL_MATAR = 5.0
 # coisa (brain-index fora do motor, reclaim de cache): o governador para de reservar pesado, não mata.
 MEM_DISP_MATAR_PCT = 20.0
 DISCO_MIN_PCT = 10.0
+# 16/12/2026 (medido no it-campo): 8 confirmar_ocr com 0,9–1,8 GB cada (~11 GB) deixavam 3 GB livres no WSL e 0,2 GB
+# no Windows com o PSI ainda em folga (o kernel recupera cache antes de a pressão aparecer) — o governador seguia
+# lançando pesado até a memória acabar. A admissão olha também a memória DISPONÍVEL: abaixo de MEM_DISP_PESADO_PCT não
+# entra cpu_pesado/gpu novo (o navegador do SEI tem a preferência na memória que sobra); abaixo de MEM_DISP_NAVEGADOR_PCT,
+# nenhum pesado. Quem já roda segue; a vaga reabre quando os jobs terminam.
+MEM_DISP_PESADO_PCT = 15.0
+MEM_DISP_NAVEGADOR_PCT = 8.0
 LEITURAS_PARA_SUSPENDER = 3
 # SIGKILL só vale num job que pesa (RSS do grupo de processos): com a pressão vinda de fora dos jobs, matar filho de
 # 15 MB não alivia nada e virava uma fila de mortes (25/11/2026: 12 em 3 min).
@@ -183,6 +190,13 @@ def decidir(m: Medida, base: Mapping[str, int], ocupados: Mapping[str, int] | No
         for r in livres:
             if r not in SEM_CPU:
                 livres[r] = 0
+    if m.mem_disp_pct and m.mem_disp_pct < MEM_DISP_PESADO_PCT:       # 0 = não mediu: vale a regra antiga
+        fecha = PESADOS - {"disco"} if m.mem_disp_pct < MEM_DISP_NAVEGADOR_PCT else {"cpu_pesado", "gpu"}
+        motivos.append(f"memória disponível {m.mem_disp_pct:.1f}% < "
+                       f"{MEM_DISP_NAVEGADOR_PCT if 'navegador' in fecha else MEM_DISP_PESADO_PCT:.0f}%: "
+                       f"sem {'/'.join(sorted(fecha))} novo")
+        for r in fecha & livres.keys():
+            livres[r] = 0
     if m.disco_livre_pct < DISCO_MIN_PCT:
         motivos.append(f"disco livre {m.disco_livre_pct:.0f}% < {DISCO_MIN_PCT:.0f}%")
         for r in (PESADOS - libera_disco) & livres.keys():
