@@ -186,3 +186,31 @@ def test_fila_so_pericia_captura_completa(monkeypatch):
         ("SEI-330002/031567/2024", "completo", "", "[]", "[]", 2),
         ("SEI-330002/031566/2024", "incompleto, mais pago", "", "[]", "[]", 1)])
     assert [a[0] for a in L._alvos(con, 3, False)] == ["SEI-330002/031567/2024"]
+
+
+def test_regressao_de_prova_aberta_na_certeza_vem_primeiro(tmp_path, monkeypatch):
+    """16/12/2026: 29 laudos conferidos sobrescritos por modelo gratuito (19–24/11) — nada os refazia."""
+    import sqlite3 as _sq
+    monkeypatch.setenv("JFN_CERTEZA_DIR", str(tmp_path / "certeza"))
+    from compliance_agent.certeza import config as CZ
+    cz = _sq.connect(CZ.banco())
+    cz.execute("CREATE TABLE regressao(id INTEGER PRIMARY KEY, contrato TEXT, chave TEXT, nivel_antes INTEGER, "
+               "nivel_depois INTEGER, em REAL, conteudo_antes TEXT, sumiu INTEGER, resolvida_em REAL)")
+    cz.executemany("INSERT INTO regressao(contrato, chave, em, resolvida_em) VALUES (?,?,?,?)", [
+        ("lex_execucao", "SEI-999999/000009/2024", 1.0, None),
+        ("lex_execucao", "SEI-330002/031567/2024", 1.0, 2.0),          # já resolvida: não sobe
+        ("outro", "SEI-330002/031566/2024", 1.0, None)])               # outro contrato: não sobe
+    cz.commit()
+    cz.close()
+    con = _base()
+    con.execute("CREATE TABLE lex_execucao (numero_sei TEXT, indicios TEXT, resumo TEXT, nota_risco INT, em TEXT, "
+                "execucao_comprovada TEXT)")
+    con.execute("CREATE TABLE sei_ficha (numero_sei TEXT, objeto TEXT, valores TEXT, documentos TEXT, "
+                "red_flags TEXT, n_docs INT)")
+    con.execute("INSERT INTO lex_execucao VALUES ('SEI-999999/000009/2024', '', '', 2, '2026-11-20T10:00', 'sim')")
+    con.executemany("INSERT INTO sei_ficha VALUES (?,?,?,?,?,?)", [
+        ("SEI-999999/000009/2024", "grande sem OB", "", "[]", "[]", 90),
+        ("SEI-330002/031567/2024", "OB 7", "", "[]", "[]", 2),
+        ("SEI-330002/031566/2024", "OB 1.500,50", "", "[]", "[]", 1),
+    ])
+    assert [a[0] for a in L._alvos(con, 3, False)][0] == "SEI-999999/000009/2024"

@@ -571,6 +571,23 @@ def _recapturados(con: sqlite3.Connection) -> list[str]:
     return out
 
 
+def _regredidos() -> list[str]:
+    """Processos com REGRESSÃO de nível de prova aberta na certeza (contrato `lex_execucao`): o laudo conferido foi
+    sobrescrito por um de nível menor. 16/12/2026: 29 abertas, todas de 19–24/11 (Gemini/Groq/OpenRouter por cima de
+    laudo nível 1, antes da Parada de Obras) — nada as refazia, e a certeza as contava como abertas para sempre. O
+    laudo novo (Opus conferido) fecha a regressão sozinho na foto seguinte da certeza. Só leitura; sem o banco, []."""
+    from compliance_agent.certeza import config as CZ
+    try:
+        cz = sqlite3.connect(f"file:{CZ.banco()}?mode=ro", uri=True, timeout=30)
+        try:
+            return [r[0] for r in cz.execute("SELECT chave FROM regressao WHERE contrato = 'lex_execucao' "
+                                             "AND resolvida_em IS NULL ORDER BY em")]
+        finally:
+            cz.close()
+    except sqlite3.Error:
+        return []
+
+
 def _alvos(con: sqlite3.Connection, top: int, reavaliar: bool) -> list[tuple]:
     ja = set()
     if not reavaliar:
@@ -579,6 +596,7 @@ def _alvos(con: sqlite3.Connection, top: int, reavaliar: bool) -> list[tuple]:
     primeiro = set(_contestados_por_siafe(con)[:top]) if not reavaliar else set()
     if not reavaliar:
         primeiro |= set(_recapturados(con)[:top])
+        primeiro |= set(_regredidos()[:top])
     ja -= primeiro
     rows = con.execute(
         "SELECT numero_sei, objeto, valores, documentos, red_flags FROM sei_ficha "
