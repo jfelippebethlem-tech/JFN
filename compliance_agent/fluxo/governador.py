@@ -33,7 +33,9 @@ SLOTS_INICIAIS: dict[str, dict[str, int]] = {
     # disco 4→6 (27/11, dono: «use todo o poder de todas as máquinas»): fila do E7 com 4.070 elegíveis.
     # llm vm1 2→3, vm2 3→4, itcampo 4→8 (4/12/2026, dono: «força máxima», assinatura liberada até 85%)
     # gpu 1→2 (2/12/2026): um PDF longo segurava a fila de OCR inteira; o vLLM junta os dois em lote (ocr._trava_gpu)
-    "itcampo": {"cpu_leve": 10, "cpu_pesado": 8, "navegador": 6, "gpu": 2, "llm": 8, "disco": 8},
+    # 16/12/2026: navegador 6→8 — o teto do SEI ficou no máximo (7) com 0,0% de falha por 1h30 e a árvore tinha 15 mil
+    # na fila; a memória livre do WSL segura o pesado antes do navegador (MEM_DISP_*), o teto adaptativo corta se falhar
+    "itcampo": {"cpu_leve": 10, "cpu_pesado": 8, "navegador": 8, "gpu": 2, "llm": 8, "disco": 8},
     # vm3 (15/12/2026, dono: «use todo poder computacional da vm1, 2 e 3»): 2 vCPU que dividem com AIDEA/AICOACH/corvo
     "vm3": {"cpu_leve": 2, "disco": 1},
 }
