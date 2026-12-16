@@ -1646,3 +1646,13 @@ def test_nenhum_remoto_passa_de_90_por_cento():
     for nome, cfg in A.NUVENS["remotos"].items():
         total = float(cfg.get("armazenamento_gb") or 100) * 1e9
         assert total - A.folga_bytes(cfg, total) <= 0.90 * total + 1, nome
+
+
+def test_mega_apaga_sem_lixeira(tmp_path):
+    """Dono 16/12/2026: no MEGA a lixeira conta na cota — a retenção apaga de vez (`apagar_flags`); os outros não mudam."""
+    rc = _rc(tmp_path)
+    rc.apagar(A.NUVENS["remotos"]["mega"]["frio"] + "/x")
+    rc.apagar(A.NUVENS["remotos"]["b2"]["frio"] + "/x")
+    apagados = [a for a in rc.chamadas if a[0] == "deletefile"]
+    assert apagados[0][1:-1] == ["--mega-hard-delete"] and apagados[0][-1].startswith("mega:")
+    assert apagados[1] == ["deletefile", A.NUVENS["remotos"]["b2"]["frio"] + "/x"]

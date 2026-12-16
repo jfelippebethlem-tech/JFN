@@ -770,7 +770,10 @@ class Rclone:
         if motivo:
             return False, motivo
         self._esquecer_pasta(remoto)
-        r = self._run(["deletefile", remoto], timeout=600)
+        # 16/12/2026: no MEGA o apagado ia para a lixeira e seguia na cota (16 GB de backups podados a 97,7%);
+        # `apagar_flags` do remoto (ex.: --mega-hard-delete) faz a retenção devolver o espaço de verdade.
+        flags = [str(x) for x in (NUVENS["remotos"].get(nome_remoto(remoto) or "", {}).get("apagar_flags") or [])]
+        r = self._run(["deletefile", *flags, remoto], timeout=600)
         self._registrar(nome, "apagar", r)
         return r.returncode == 0, (r.stderr or "")[-500:]
 

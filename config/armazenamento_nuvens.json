@@ -88,6 +88,8 @@
       "margem_gb": 0.5,
       "preferencia_download": 3,
       "limites": {"download_bytes_dia": 1000000000},
+      "apagar_flags": ["--mega-hard-delete"],
+      "_apagar_flags": "Dono 16/12/2026: o MEGA punha o apagado na lixeira, que conta na cota (16 GB de backups podados deixaram a conta a 97,7%). A retenção apaga de vez; a lixeira antiga foi esvaziada com ok do dono.",
       "_limites": "MEGA não publica número para a conta grátis ('Transfer: Free — Limited'); a cota é por IP nas últimas 6 h. 1 GB/dia é teto NOSSO, conservador. Armazenamento: o que o `rclone about` medir (20 GiB em 21/11/2026).",
       "fontes": [
         "https://mega.io/pricing (conta Free: 'Transfer Free Limited')",
