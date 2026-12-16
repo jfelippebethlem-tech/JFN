@@ -1774,6 +1774,26 @@ def test_repetidos_no_remoto_saem_e_uma_copia_sempre_fica(tmp_path, monkeypatch)
     assert A.apagar_repetidos(con, rc, "gdrive")["repetidos"] == 0                  # idempotente
 
 
+def test_repetidos_com_limite_apaga_ate_o_teto_e_o_resto_fica_para_a_proxima(tmp_path, monkeypatch):
+    """16/12/2026: ~16 s por exclusão no Drive — 1.070 repetições levariam ~5 h; a rotina diária apaga até o limite."""
+    monkeypatch.setattr(A, "caminho_indice", lambda: tmp_path / "indice.db")
+    monkeypatch.setattr(A, "dir_indices_outros", lambda: tmp_path / "outros")
+    con = A.conectar()
+    with con:
+        con.executemany("INSERT INTO remotos(remoto, caminho, bytes, md5, visto_em) VALUES('gdrive',?,?,?,'2026-12-16')",
+                        [(f"frio/x/{i}.pdf", 10, "aa") for i in range(5)])
+    monkeypatch.setattr(A, "_conhecidos", lambda con, nomes: {"gdrive": set()})
+
+    class RC:
+        def apagar(self, remoto, extra=()):
+            return True, ""
+    assert A.apagar_repetidos(con, RC(), "gdrive", limite=2)["apagados"] == 2
+    r = A.apagar_repetidos(con, RC(), "gdrive", limite=2)
+    assert (r["repetidos"], r["apagados"]) == (2, 2)
+    assert A.apagar_repetidos(con, RC(), "gdrive", limite=2)["repetidos"] == 0
+    assert con.execute("SELECT count(*) FROM remotos").fetchone()[0] == 1          # uma cópia sempre fica
+
+
 def test_repetida_referenciada_e_reapontada_e_so_entao_sai(tmp_path, monkeypatch):
     """16/12/2026: 1.099 das 1.100 repetições do Drive eram referenciadas por índices (it-campo e VM-2). Cada máquina
     reaponta o SEU índice para a cópia canônica que a âncora (it-campo) referencia; a VM-1 só apaga o que, na visão

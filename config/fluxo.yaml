@@ -1578,6 +1578,21 @@ rotinas:
     origem: [vm1-cron-zelador-py, vm1-cron-zelador-py-2]
     efeito: {descricao: 'Zelador de armazenamento da VM-1 (aplicar no 1º domingo; vigiar diário): rodou até o fim sem traceback', so_rc: 'efeito próprio
         a declarar ao portar a rotina para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+  repetidos_nuvem_vm1:
+    estagio: E17
+    descricao: 'Repetições no remoto (Drive): apaga a cópia idêntica que nenhum índice referencia, até 200 por rodada'
+    nota: '16/12/2026 (dono: «Apagar repetições»): antes só no zelador_vm1_aplicar do 1º domingo do mês — 1.070 repetições (2,58 GB) esperando 18 dias. Na VM-1 porque ela tem as cópias frescas dos índices das outras máquinas; cada máquina reaponta a sua cópia no próprio zelador. ~16 s por exclusão ⇒ 200 cabem no timeout'
+    comando: ['{py}', -m, compliance_agent.armazenamento, repetidos, --aplicar, --limite, '200']
+    env: {JFN_MAQUINA: vm1}
+    nos: [vm1]
+    timeout_s: 3600
+    trava: data/locks/zelador.lock
+    recursos: [disco]
+    prioridade: 85
+    agenda:
+    - {cron: 15 13 * * *}
+    origem: [novo-20261216-repetidos-nuvem]
+    efeito: {descricao: 'Repetições no remoto: rodou até o fim sem traceback', so_rc: 'linha JSON por remoto com apagados/falhas; rc 2 se alguma exclusão falhou'}
   zelador_vm1_aplicar:
     estagio: E17
     descricao: 'Zelador da VM-1: aplicar (1º domingo do mês)'

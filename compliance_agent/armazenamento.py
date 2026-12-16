@@ -1677,12 +1677,15 @@ def reapontar_repetidos(con: sqlite3.Connection, nome: str, ciclo: str = "") -> 
     return n
 
 
-def apagar_repetidos(con: sqlite3.Connection, rc: "Rclone", nome: str, aplicar: bool = True, ciclo: str = "") -> dict:
+def apagar_repetidos(con: sqlite3.Connection, rc: "Rclone", nome: str, aplicar: bool = True, ciclo: str = "",
+                     limite: int | None = None) -> dict:
     """16/12/2026, dono: «Apagar repetições» (no Drive: 677 grupos, 1.100 repetições, 2,61 GB — a mesma íntegra em
     `frio/itcampo/.cache/jfn-frio/...` e `frio/itcampo/JFN-worker/...`). Pela foto do inventário (`remotos`), em cada
     grupo de md5 + tamanho iguais FICA toda cópia que algum índice referencia (ou, sem nenhuma, uma só, pelo caminho
     canônico) e SAI o resto, sem lixeira (`sem_lixeira_flags` do remoto): uma cópia idêntica sempre fica. Sem md5 na
-    listagem não decide nada. Cada exclusão vai ao journal antes; a foto e os órfãos são atualizados."""
+    listagem não decide nada. Cada exclusão vai ao journal antes; a foto e os órfãos são atualizados.
+    `limite` (16/12/2026): ~16 s por exclusão no Drive (um rclone por arquivo, --tpslimit 4) — 1.070 levariam ~5 h;
+    a rotina diária apaga até `limite` por rodada e o resto fica para a seguinte."""
     cfg = NUVENS["remotos"].get(nome) or {}
     sabidos = _conhecidos(con, [nome]).get(nome, set())
     ind = (_relativo(nome, cfg.get("indice", "")) or "\0").rstrip("/") + "/"
@@ -1706,6 +1709,8 @@ def apagar_repetidos(con: sqlite3.Connection, rc: "Rclone", nome: str, aplicar: 
             continue
         fica = min(manter, key=_ordem_de_manter)
         for c in sai:
+            if limite is not None and out["apagados"] + len(out["falhas"]) >= limite:
+                break
             journal(con, "apagar_repetido", f"{nome}:{c}", f"md5 {md5} · {nbytes} B · fica {nome}:{fica}", ciclo)
             ok, msg = rc.apagar(raiz + c, extra)
             if not ok:
@@ -2257,6 +2262,8 @@ def main(argv=None) -> int:
     p.add_argument("--arquivo", default=None, help="remoto que recebe (hash conferido) o que sai do principal")
     p = sub.add_parser("encher"); p.add_argument("--aplicar", action="store_true")
     p.add_argument("--item", nargs="*", default=None, help="só estes itens da config (nome)")
+    p = sub.add_parser("repetidos", help="apaga do remoto as cópias idênticas que nenhum índice referencia")
+    p.add_argument("--aplicar", action="store_true"); p.add_argument("--limite", type=int, default=None)
     a = ap.parse_args(argv)
     if a.cmd == "onde":
         rs = onde(a.consulta)
@@ -2310,6 +2317,16 @@ def main(argv=None) -> int:
         for m in (rc.orcamento.recusas if rc.orcamento else []):
             print("RECUSADO", m, file=sys.stderr)
         return 0 if not (rc.orcamento and rc.orcamento.recusas) else 3
+    if a.cmd == "repetidos":
+        # 16/12/2026: antes só no `zelador_vm1_aplicar` (1º domingo do mês) — 1.070 repetições / 2,58 GB esperando
+        rc, falhou = Rclone(), False
+        for nome in [n for n, v in NUVENS["remotos"].items() if v.get("apagar_repetidos")]:
+            r = apagar_repetidos(con, rc, nome, aplicar=a.aplicar, ciclo=f"repetidos-{maquina()}-{time.strftime('%Y%m%d-%H%M%S')}",
+                                 limite=a.limite)
+            falhou = falhou or bool(r["falhas"])
+            print(json.dumps({"remoto": nome, **{k: v for k, v in r.items() if k != "falhas"},
+                              "falhas": r["falhas"][:5]}, ensure_ascii=False))
+        return 2 if falhou else 0
     if a.cmd == "inventariar":
         r = inventariar_nuvens(con, Rclone())
         print(json.dumps({k: (v if k != "copias_sumidas_ou_divergentes" else len(v)) for k, v in r.items()},
