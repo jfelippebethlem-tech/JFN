@@ -47,7 +47,7 @@ from pathlib import Path
 
 from compliance_agent import governo_couto as gc
 from compliance_agent.certeza.config import BASE_PAGO_CONFIRMADO
-from compliance_agent.certeza.fatos import brl
+from compliance_agent.certeza.fatos import brl, slug
 from compliance_agent.cpf_cnpj import mascarar_cpf_no_texto as mascarar
 from compliance_agent.reporting.completude import campo, top_declarado, tudo
 
@@ -711,6 +711,13 @@ def _ancora(i: str, titulo: str) -> str:
     return f'<span id="{i}"></span>{_e(titulo)}'
 
 
+def chave_estavel(*partes) -> str:
+    """Id do fato pela IDENTIDADE do item (processo, CNPJ), nunca pela posição na lista. 16/12/2026: `ctr.emerg.5` era
+    «o 5º emergencial» — quando o ranking mudava, o valor de outro contrato virava «versão superada» do mesmo fato
+    (1.549 fatos posicionais com mais de uma versão; 11 menções falsas na certeza)."""
+    return ".".join(slug(re.sub(r"[^0-9A-Za-z]+", "", str(p or "")) or "vazio") for p in partes)
+
+
 def _tabela(cab: list[str], linhas: list[list[str]], num: set[int] = frozenset(), cls: str = "") -> str:
     th = "".join(f'<th class="n">{_e(c)}</th>' if i in num else f"<th>{_e(c)}</th>" for i, c in enumerate(cab))
     corpo = "".join("<tr>" + "".join(f'<td class="n">{c}</td>' if i in num else f"<td>{c}</td>"
@@ -1002,10 +1009,10 @@ class Montador:
                         f"(variação {self._var('tac.var', x['valor'], y['valor'], 'valor reconhecido em TAC', Ft)}).</p>"))
             vis, nota = top_declarado(x["fornecedores"], 40, "fornecedores com TAC", onde="no Diário Oficial")
             lin = [[_e(campo(f["fornecedor"], 60)), f'<span class="mono">{_e(f["cnpj"] or "—")}</span>',
-                    self._n(f"tac.forn.{i}.n", f["n"], f"TACs — {f['fornecedor']}", Ft, "por fornecedor"),
-                    self.reg.v(f"tac.forn.{i}.valor", f["valor"], "BRL", f"reconhecido em TAC — {f['fornecedor']}", Ft,
-                               "por fornecedor", natureza="reconhecido"),
-                    _e(campo("; ".join(f["orgaos"]), 90))] for i, f in enumerate(vis, 1)]
+                    self._n(f"tac.forn.{chave_estavel(f['cnpj'] or f['fornecedor'])}.n", f["n"], f"TACs — {f['fornecedor']}", Ft, "por fornecedor"),
+                    self.reg.v(f"tac.forn.{chave_estavel(f['cnpj'] or f['fornecedor'])}.valor", f["valor"], "BRL",
+                               f"reconhecido em TAC — {f['fornecedor']}", Ft, "por fornecedor", natureza="reconhecido"),
+                    _e(campo("; ".join(f["orgaos"]), 90))] for f in vis]
             h.append(_tabela(["Fornecedor", "CNPJ", "TACs", "Reconhecido", "Órgão(s)"], lin, {2, 3}))
             if nota:
                 h.append(f"<p class='nota'>{_e(nota)}</p>")
@@ -1016,12 +1023,15 @@ class Montador:
     def _lista_ctr(self, itens: list[dict], pref: str, F: str) -> str:
         if not itens:
             return "<p>Nenhum registro no espelho para esta modalidade no período (pela cobertura declarada).</p>"
-        lin = []
-        for i, x in enumerate(tudo(itens), 1):
+        lin, vistos = [], Counter()
+        for x in tudo(itens):
+            k = chave_estavel(x.get("processo"), x.get("doc"))
+            vistos[k] += 1
+            k = k if vistos[k] == 1 else f"{k}.{vistos[k]}"
             lin.append([_br(x["data"]), _e(campo(x["orgao"], 40)), _e(campo(x["fornecedor"], 40)),
-                        f'<span class="mono">{_e(x["doc"])}</span>', texto_com_fatos(self.reg, campo(x["objeto"], 140), f"{pref}.{i}.obj", F, estado="VERIFICADO"),
+                        f'<span class="mono">{_e(x["doc"])}</span>', texto_com_fatos(self.reg, campo(x["objeto"], 140), f"{pref}.{k}.obj", F, estado="VERIFICADO"),
                         f'<span class="mono">{_e(x["processo"])}</span>',
-                        self.reg.v(f"{pref}.{i}", x["valor"], "BRL", f"contratado — processo {x['processo']}", F,
+                        self.reg.v(f"{pref}.{k}", x["valor"], "BRL", f"contratado — processo {x['processo']}", F,
                                    "contrato no espelho", natureza="contratado")])
         return (f"<p>{len(lin)} contrato(s).</p>"
                 + _tabela(["Data", "Órgão", "Contratado", "CNPJ", "Objeto", "Processo", "Valor"], lin, {6}))
@@ -1156,11 +1166,11 @@ class Montador:
         regras = [i for i in itens if re.fullmatch(r"D\d\d", str(i["id"]))]
         fora = [i for i in itens if not i["passou"] and not re.fullmatch(r"D\d\d", str(i["id"]))]
         cg = Counter(i["grau"] for i in casos)
-        h = [f"<p>Achado é o indício que passou em TODOS os portões: (1) fato com identidade e proveniência; (2) prova "
-             f"primária citada pela régua e reproduzida; (3) prova reconferida <i>agora</i> na fonte por código — a OB no "
-             f"SIAFE com o mesmo número, UG e valor e ainda paga, o registro no CEIS, o contrato no espelho do TCE-RJ — "
-             f"sem nenhuma prova divergente; (4) grau GRAVE ou ATENÇÃO na régua. Indício não é acusação: cada ficha traz a "
-             f"hipótese inocente e o que falta para fechar.</p>",
+        h = ["<p>Achado é o indício que passou em TODOS os portões: (1) fato com identidade e proveniência; (2) prova "
+             "primária citada pela régua e reproduzida; (3) prova reconferida <i>agora</i> na fonte por código — a OB no "
+             "SIAFE com o mesmo número, UG e valor e ainda paga, o registro no CEIS, o contrato no espelho do TCE-RJ — "
+             "sem nenhuma prova divergente; (4) grau GRAVE ou ATENÇÃO na régua. Indício não é acusação: cada ficha traz a "
+             "hipótese inocente e o que falta para fechar.</p>",
              '<div class="kpis">'
              f'<div class="kpi"><b>{self._n("ach.n.passou", len(casos), "achados que passaram nos portões", Fr, "contagem")}</b><span>achados</span></div>'
              f'<div class="kpi"><b>{self._n("ach.n.grave", cg.get("🔴", 0), "achados GRAVE", Fr, "contagem")}</b><span>grau GRAVE</span></div>'
@@ -1204,7 +1214,6 @@ class Montador:
              f"{_br(INICIO)}, data em que o presidente do Tribunal de Justiça assumiu, interinamente, o exercício do "
              f"cargo de Governador. {_e(gc.GESTAO['fonte'])}</p>"]
         if a:
-            c, p = a["couto"]["total"], a["anterior"]["total"]
             h.append(f'<div class="callout info"><b>Pago no período:</b> {self.reg.span(FAMILIA + ":exec.total.couto:valor")} '
                      f"em {self.reg.span(FAMILIA + ':exec.n.couto:valor')} OB (até {_br(self.ob['fim'])}), contra "
                      f"{self.reg.span(FAMILIA + ':exec.total.anterior:valor')} na mesma janela do ano anterior "
@@ -1212,7 +1221,6 @@ class Montador:
                      f"empenho e liquidação, nunca.</div>")
         ct = self.d["contratacoes"]
         if "janelas" in ct:
-            m = ct["janelas"]["couto"]["modalidades"]
             h.append(f"<p>Contratações diretas emergenciais registradas no espelho do TCE-RJ: "
                      f"{self.reg.span(FAMILIA + ':ctr.mod.dispensa_emergencial.n:valor')} contratos, "
                      f"{self.reg.span(FAMILIA + ':ctr.mod.dispensa_emergencial.valor:valor')} contratados"
@@ -1430,7 +1438,6 @@ class Montador:
             flags.append("Pago no período: " + self.reg.span(f"{FAMILIA}:exec.total.couto:valor"))
         ach_d = self.d["achados"]
         if ach_d.get("estado") == "ok":
-            casos = [i for i in ach_d["itens"] if i["passou"] and not re.fullmatch(r"D\d\d", str(i["id"]))]
             flags.append(self.reg.span(f"{FAMILIA}:ach.n.passou:valor") + " achados nos portões")
         flags.append("Indício ≠ acusação · INDISPONÍVEL ≠ 0")
         fim = self.ob.get("fim") or self.d["gerado_em"]

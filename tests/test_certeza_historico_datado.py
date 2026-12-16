@@ -185,3 +185,14 @@ def test_indice_respeita_a_pasta_ignorada_do_vault_o_alarme_nao_se_realimenta(tr
     nota = [{**eco[0], "path": "jfn/sinais-criticos.md"}]                                   # controle positivo
     d = citacoes.varrer(tres_versoes, sup, buscar=lambda q, k: nota)["divergencias"]
     assert d and {x["tipo"] for x in d} == {"indice_do_cerebro_serve_valor_superado"}
+
+
+def test_fato_que_a_fonte_nao_produz_mais_nao_acusa_mencao(tres_versoes):
+    """16/12/2026: fatos posicionais aposentados (a fonte não os emite mais) seguiam «vigentes» e o histórico deles
+    acusava menção ao valor de outro contrato."""
+    cz = tres_versoes
+    no = fatos.vigente(cz, FATO)["no"]
+    texto = "O excesso foi de R$ 21.824.089,12 no total."
+    assert citacoes.mencoes(texto, citacoes.alvos(cz))                   # controle: reconfirmado = vigente, acusa
+    cz.execute("INSERT OR REPLACE INTO extracao VALUES (?,?,?,?,NULL)", (no, "0", _em(19, 11, 16) + 86400, 1))
+    assert citacoes.alvos(cz) == [] and citacoes.mencoes(texto, citacoes.alvos(cz)) == []

@@ -232,3 +232,25 @@ def test_janela_anterior_sem_cobertura_e_indisponivel_nao_zero():
     assert r["janelas"]["couto"]["valor"] == 50.0
     ant = r["janelas"]["anterior"]
     assert ant["indisponivel"] and ant["valor"] is None and ant["n"] is None
+
+
+def test_fato_do_contrato_tem_id_pela_identidade_nao_pela_posicao():
+    """16/12/2026: `ctr.emerg.5` era «o 5º da lista» — quando a ordem mudava, o valor de OUTRO contrato virava versão
+    superada do mesmo fato (1.549 fatos posicionais com mais de uma versão; 11 menções falsas na certeza)."""
+    def ctr(proc, cnpj, valor):
+        return {"data": "2026-04-01", "orgao": "SEEDUC", "fornecedor": "X", "doc": cnpj, "objeto": "serviço",
+                "processo": proc, "valor": valor}
+    a, b = ctr("SEI-180001/000001/2026", "11.222.333/0001-81", 100.0), ctr("SEI-180001/000002/2026", "55666777000188", 200.0)
+    ids = []
+    for ordem in ([a, b], [b, a]):
+        m = dc.Montador.__new__(dc.Montador)
+        m.reg = dc.Registro("2026-11-22T01:00:00")
+        m._lista_ctr(ordem, "ctr.emerg", "TCE-RJ")
+        ids.append({k: v["valor"] for k, v in m.reg.f.items() if k.endswith(":valor") and ".obj" not in k})
+    assert ids[0] == ids[1] and len(ids[0]) == 2
+    assert all(re.search(r"ctr\.emerg\.SEI180001\d+2026\.\d{14}:valor$", k) for k in ids[0]), ids[0]
+    # o mesmo processo e CNPJ duas vezes na lista: ids distintos, nenhum valor sobrescrito
+    m = dc.Montador.__new__(dc.Montador)
+    m.reg = dc.Registro("2026-11-22T01:00:00")
+    m._lista_ctr([a, dict(a, valor=300.0)], "ctr.emerg", "TCE-RJ")
+    assert sorted(v["valor"] for k, v in m.reg.f.items() if k.endswith(":valor") and ".obj" not in k) == [100.0, 300.0]

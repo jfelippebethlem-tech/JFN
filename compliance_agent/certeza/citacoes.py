@@ -109,8 +109,13 @@ def alvos(con: sqlite3.Connection) -> list[dict]:
     """Um alvo por fato com valor superado: {fato_id, unidade, vigente, superados, apelidos, termos, versoes,
     pre_registro}. `versoes` = [(registrado_em, valor)] em ordem; `pre_registro` = valores de antes de o registro existir."""
     out = []
+    # 16/12/2026: fato que a fonte não produz mais (o «órfão» do painel da certeza: não reconfirmado na última extração
+    # do seu nó) não é valor vigente de nada — o histórico dele não acusa menção
+    ult_no: dict[str, float] = {}
+    for no, em in con.execute("SELECT no, MAX(em) FROM extracao GROUP BY no"):
+        ult_no[no] = em or 0
     for f in fatos.vigentes(con):
-        if f["valor"] is None:
+        if f["valor"] is None or f["confirmado_em"] < ult_no.get(f["no"], 0) - 1:
             continue
         meta = json.loads(f["meta"] or "{}")
         versoes = [(h["registrado_em"], float(h["valor"])) for h in fatos.historico(con, f["fato_id"]) if h["valor"] is not None]
