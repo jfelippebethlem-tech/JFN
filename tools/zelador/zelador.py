@@ -923,6 +923,10 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
     if not c.falhas:
         regeneraveis(c, executar=aplicar)
         limpar_worktrees(c, executar=aplicar)
+    if aplicar and not c.falhas:                # 16/12/2026 (dono: «Apagar repetições»): cada máquina corrige o SEU índice
+        for nome in [n for n, v in A.NUVENS["remotos"].items() if v.get("apagar_repetidos")]:
+            if (k := A.reapontar_repetidos(con, nome, ciclo=c.id)):
+                c.acoes.append(f"repetidos em {nome}: {k} cópia(s) do índice reapontada(s) para a igual que fica")
     try:                                        # 16/12/2026 (dono: «indexa absolutamente tudo»): manifestos do disco
         for nome, r in A.indexar_discos(con).items():
             c.acoes.append(f"disco {nome} indexado: " + (r["erro"] if "erro" in r else

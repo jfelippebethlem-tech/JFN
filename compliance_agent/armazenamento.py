@@ -1505,11 +1505,12 @@ def inventariar_nuvens(con: sqlite3.Connection, rc: Rclone, bases: dict[str, str
     con.commit()
     # divergências: cópia 'ok' no índice que não aparece no inventário do remoto
     sumidas = []
-    for c in con.execute("SELECT c.chave, c.destino, c.bytes FROM copias c WHERE c.status='ok'").fetchall():
+    for c in con.execute("SELECT c.chave, c.destino, c.bytes, c.url FROM copias c WHERE c.status='ok'").fetchall():
         if not isinstance(out.get(c["destino"]), int) or c["destino"] not in NUVENS["remotos"]:
             continue
-        r = con.execute("SELECT bytes FROM remotos WHERE remoto=? AND caminho=?",
-                        (c["destino"], _prefixo_frio(c["destino"]) + c["chave"])).fetchone()
+        # pela url (16/12/2026: a cópia repetida pode ter sido reapontada para a igual que fica); a chave é o recuo
+        cam = _relativo(c["destino"], c["url"] or "") or _prefixo_frio(c["destino"]) + c["chave"]
+        r = con.execute("SELECT bytes FROM remotos WHERE remoto=? AND caminho=?", (c["destino"], cam)).fetchone()
         if r is None or (-1 if r["bytes"] is None else int(r["bytes"])) != (-2 if c["bytes"] is None else int(c["bytes"])):
             sumidas.append((c["chave"], c["destino"]))
             con.execute("UPDATE copias SET status=?, detalhe=? WHERE chave=? AND destino=?",
@@ -1601,11 +1602,8 @@ def _conhecidos(con: sqlite3.Connection, nomes: list[str]) -> dict[str, set[str]
         c = con if Path(db).resolve() == caminho_indice().resolve() else conectar(db)
         try:
             for chave, destino, url in c.execute("SELECT chave, destino, url FROM copias").fetchall():
-                if destino in conhecidos:
-                    conhecidos[destino].add(_prefixo_frio(destino) + chave)
-                    rel = _relativo(destino, url or "")
-                    if rel:
-                        conhecidos[destino].add(rel)
+                if destino in conhecidos:          # pela url; a chave só quando não há url (cópia reapontada, 16/12)
+                    conhecidos[destino].add(_relativo(destino, url or "") or _prefixo_frio(destino) + chave)
         finally:
             if c is not con:
                 c.close()
@@ -1615,6 +1613,55 @@ def _conhecidos(con: sqlite3.Connection, nomes: list[str]) -> dict[str, set[str]
 def _ordem_de_manter(caminho: str) -> tuple:
     """Entre cópias iguais sem referência, fica a do caminho canônico (fora de `.cache/`), depois a mais curta."""
     return ("/.cache/" in f"/{caminho}", len(caminho), caminho)
+
+
+def reapontar_repetidos(con: sqlite3.Connection, nome: str, ciclo: str = "") -> int:
+    """16/12/2026 (dono: «Apagar repetições»): 1.099 das 1.100 repetições do Drive (2,6 GB) eram referenciadas por
+    índices — a mesma íntegra arquivada pelo it-campo e pela VM-2, ou duas vezes pelo mesmo nó. Cada máquina corrige
+    SÓ o próprio índice: a cópia repetida passa a apontar para a igual que fica, e o `apagar_repetidos` (na VM-1, que
+    tem a foto fresca) apaga o que nenhum índice referencia mais. Quem fica: a cópia canônica (`_ordem_de_manter`)
+    entre as que a ÂNCORA (`ancora_repetidos` do remoto: o it-campo, que referencia ao menos uma em quase todo grupo)
+    referencia; sem nenhuma, a canônica entre as minhas. A âncora reaponta só entre as próprias. Assim o alvo de um
+    reapontamento é sempre uma cópia já referenciada — um índice velho em outra máquina só faz guardar mais, nunca
+    apagar o que alguém usa. Devolve quantas cópias reapontou."""
+    cfg = NUVENS["remotos"].get(nome) or {}
+    proprio = caminho_indice().resolve()
+    foto: list[tuple] = []
+    refs: dict[str, set[str]] = {}
+    for db in bancos():
+        c = con if Path(db).resolve() == proprio else conectar(db)
+        try:
+            dono = maquina() if c is con else Path(db).stem
+            refs[dono] = {r for (u,) in c.execute("SELECT url FROM copias WHERE destino=?", (nome,))
+                          if (r := _relativo(nome, u or ""))}
+            if not foto:
+                foto = c.execute("SELECT caminho, bytes, md5 FROM remotos WHERE remoto=? AND md5 IS NOT NULL "
+                                 "AND bytes > 0", (nome,)).fetchall()
+        finally:
+            if c is not con:
+                c.close()
+    eu, ancora = maquina(), cfg.get("ancora_repetidos", "")
+    meus, da_ancora = refs.get(eu, set()), refs.get(ancora, set())
+    grupos: dict[tuple, list[str]] = {}
+    for cam, b, m in foto:
+        grupos.setdefault((m, int(b)), []).append(cam)
+    raiz = cfg["raiz"] if cfg["raiz"].endswith(":") else cfg["raiz"].rstrip("/") + "/"
+    n = 0
+    for cams in grupos.values():
+        mine = [c for c in cams if c in meus]
+        if len(cams) < 2 or not mine:
+            continue
+        base = [c for c in cams if c in da_ancora] if eu != ancora else []
+        alvo = min(base or mine, key=_ordem_de_manter)
+        if not base and len(mine) < 2:
+            continue
+        for c in mine:
+            if c == alvo:
+                continue
+            journal(con, "reapontar_repetido", f"{nome}:{c}", f"→ {nome}:{alvo} (mesmo md5 e tamanho)", ciclo)
+            n += con.execute("UPDATE copias SET url=? WHERE destino=? AND url=?", (raiz + alvo, nome, raiz + c)).rowcount
+    con.commit()
+    return n
 
 
 def apagar_repetidos(con: sqlite3.Connection, rc: "Rclone", nome: str, aplicar: bool = True, ciclo: str = "") -> dict:

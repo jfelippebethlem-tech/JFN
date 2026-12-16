@@ -1772,3 +1772,64 @@ def test_repetidos_no_remoto_saem_e_uma_copia_sempre_fica(tmp_path, monkeypatch)
     assert {"frio/vm2/x/040.pdf", "frio/u/ref.tar", "frio/s/a.pdf", "frio/s/b.pdf"} <= ficam
     assert con.execute("SELECT count(*) FROM journal WHERE acao='apagar_repetido'").fetchone()[0] == 3
     assert A.apagar_repetidos(con, rc, "gdrive")["repetidos"] == 0                  # idempotente
+
+
+def test_repetida_referenciada_e_reapontada_e_so_entao_sai(tmp_path, monkeypatch):
+    """16/12/2026: 1.099 das 1.100 repetições do Drive eram referenciadas por índices (it-campo e VM-2). Cada máquina
+    reaponta o SEU índice para a cópia canônica que a âncora (it-campo) referencia; a VM-1 só apaga o que, na visão
+    dela, ninguém referencia — índice velho de outra máquina só faz guardar mais."""
+    outros = tmp_path / "outros"
+    outros.mkdir()
+    monkeypatch.setitem(A.NUVENS["remotos"], "gdrive", {**A.NUVENS["remotos"]["gdrive"], "ancora_repetidos": "itcampo"})
+    cache, worker, vm2 = ("frio/itcampo/.cache/jfn-frio/x/040.pdf", "frio/itcampo/JFN-worker/x/040.pdf",
+                          "frio/vm2/JFN-worker/x/040.pdf")
+
+    def indice(caminho, maq, urls, foto=False):
+        monkeypatch.setattr(A, "caminho_indice", lambda: caminho)
+        monkeypatch.setattr(A, "maquina", lambda: maq)
+        con = A.conectar()
+        with con:
+            for i, u in enumerate(urls):
+                con.execute("INSERT INTO copias(chave, destino, url, status) VALUES(?,?,?,'ok')", (f"{maq}{i}", "gdrive",
+                            "gdrive:" + u))
+            if foto:
+                con.executemany("INSERT INTO remotos(remoto, caminho, bytes, md5, visto_em) VALUES('gdrive',?,20,'aa','x')",
+                                [(cache,), (worker,), (vm2,)])
+        return con
+    itc = indice(outros / "itcampo.db", "itcampo", [cache, worker])
+    itc.close()
+    v2 = indice(outros / "vm2.db", "vm2", [vm2])
+    v2.close()
+    monkeypatch.setattr(A, "dir_indices_outros", lambda: outros)
+    vm1 = indice(tmp_path / "vm1.db", "vm1", [], foto=True)
+
+    class RC:
+        apagados = []
+
+        def apagar(self, remoto, extra=()):
+            self.apagados.append(remoto)
+            return True, ""
+    rc = RC()
+    assert A.apagar_repetidos(vm1, rc, "gdrive")["repetidos"] == 0          # todas referenciadas: nada sai
+    # a VM-2 reaponta o seu (a âncora referencia `worker`, a canônica dela), o it-campo reaponta o `.cache`
+    for maq in ("vm2", "itcampo"):
+        monkeypatch.setattr(A, "caminho_indice", lambda m=maq: outros / f"{m}.db")
+        monkeypatch.setattr(A, "dir_indices_outros", lambda: tmp_path / "visao")
+        (tmp_path / "visao").mkdir(exist_ok=True)
+        import shutil
+        vm1.execute("PRAGMA wal_checkpoint(TRUNCATE)")                      # a cópia leva a foto que está no WAL
+        shutil.copy(tmp_path / "vm1.db", tmp_path / "visao" / "vm1.db")
+        for o in ("itcampo", "vm2"):
+            if o != maq:
+                shutil.copy(outros / f"{o}.db", tmp_path / "visao" / f"{o}.db")
+        monkeypatch.setattr(A, "maquina", lambda m=maq: m)
+        con = A.conectar()
+        assert A.reapontar_repetidos(con, "gdrive") == 1
+        assert {u for (u,) in con.execute("SELECT url FROM copias")} == {"gdrive:" + worker}
+        con.close()
+        shutil.rmtree(tmp_path / "visao")
+    monkeypatch.setattr(A, "caminho_indice", lambda: tmp_path / "vm1.db")
+    monkeypatch.setattr(A, "dir_indices_outros", lambda: outros)
+    monkeypatch.setattr(A, "maquina", lambda: "vm1")
+    r = A.apagar_repetidos(vm1, rc, "gdrive")
+    assert r["apagados"] == 2 and sorted(rc.apagados) == sorted(["gdrive:" + cache, "gdrive:" + vm2])

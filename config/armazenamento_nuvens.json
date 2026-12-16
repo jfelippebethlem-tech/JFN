@@ -42,6 +42,7 @@
       "frio": "gdrive:frio",
       "indice": "gdrive:indice",
       "apagar_repetidos": true,
+      "ancora_repetidos": "itcampo",
       "sem_lixeira_flags": ["--drive-use-trash=false"],
       "_apagar_repetidos": "Dono 16/12/2026: «Apagar repetições». A cada inventário, a repetição byte a byte (md5 + tamanho) sem referência em índice sai sem lixeira; fica toda cópia referenciada ou, sem nenhuma, uma (armazenamento.apagar_repetidos).",
       "medir": "about",
