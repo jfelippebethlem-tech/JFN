@@ -249,3 +249,14 @@ def test_opus_pela_api_so_com_a_liberacao_do_dono(monkeypatch):
     monkeypatch.setenv("JFN_API_OPUS", "1")
     assert A._sem_opus("claude-opus-5-5") == "claude-opus-5-5"
     assert A._sem_opus("claude-sonnet-5-5") == "claude-sonnet-5-5"
+
+
+def test_lote_usa_cache_de_1h_e_o_custo_cobra_a_escrita_1h():
+    """17/12/2026 (dono: «use o jeito de colocar batches da maneira mais otimizada possível»): no lote o sistema leva o
+    cache de 1 h (pedidos fora de ordem, por horas) e a escrita de 1 h é cobrada a 2× — o livro não subestima."""
+    p = A.parametros("claude-opus-5-5", "SISTEMA", "x", 100, "high", ttl=A.TTL_LOTE)
+    assert p["system"][0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+    assert A.parametros("claude-opus-5-5", "S", "x", 100, "high")["system"][0]["cache_control"] == {"type": "ephemeral"}
+    u5 = {"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 1_000_000}
+    u1 = {**u5, "cache_creation": {"ephemeral_1h_input_tokens": 1_000_000, "ephemeral_5m_input_tokens": 0}}
+    assert A.custo("claude-opus-5-5", u1) == pytest.approx(A.custo("claude-opus-5-5", u5) / 1.25 * 2.0)

@@ -62,6 +62,8 @@ PRECOS = {
 _HAIKU_LONGO = (0.50, 2.50)
 _LEITURA_CACHE = 0.10       # × preço de entrada
 _ESCRITA_CACHE = 1.25       # × preço de entrada (TTL 5 min)
+_ESCRITA_CACHE_1H = 2.0     # × preço de entrada (TTL 1 h — o do lote, 17/12/2026)
+TTL_LOTE = "1h"             # lote: pedidos processados fora de ordem e por horas; 5 min expirava entre eles (doc oficial)
 DESCONTO_LOTE = 0.50
 MARGEM_USD = 5.0
 _BETA_FALLBACK = "server-side-fallback-2026-07-01"
@@ -280,15 +282,19 @@ def custo(modelo: str, usage, *, lote: bool = False) -> float:
     """US$ de uma resposta, de `response.usage` (objeto do SDK ou dict)."""
     ent, sai = _uso(usage, "input_tokens"), _uso(usage, "output_tokens")
     lido, escrito = _uso(usage, "cache_read_input_tokens"), _uso(usage, "cache_creation_input_tokens")
+    cc = usage.get("cache_creation") if isinstance(usage, dict) else getattr(usage, "cache_creation", None)
+    escrito_1h = min(escrito, _uso(cc, "ephemeral_1h_input_tokens")) if cc is not None else 0
     pin, pout = _precos(modelo, ent + lido + escrito)
-    usd = (ent * pin + sai * pout + lido * pin * _LEITURA_CACHE + escrito * pin * _ESCRITA_CACHE) / 1e6
+    usd = (ent * pin + sai * pout + lido * pin * _LEITURA_CACHE + (escrito - escrito_1h) * pin * _ESCRITA_CACHE
+           + escrito_1h * pin * _ESCRITA_CACHE_1H) / 1e6
     return usd * (DESCONTO_LOTE if lote else 1.0)
 
 
 def estimativa(modelo: str, tokens_entrada: int, max_tokens: int, *, lote: bool = False) -> float:
     pin, pout = _precos(modelo, tokens_entrada)
-    # entrada estimada como escrita de cache (1,25×): o pior caso da primeira chamada
-    return (tokens_entrada * pin * _ESCRITA_CACHE + max_tokens * pout) / 1e6 * (DESCONTO_LOTE if lote else 1.0)
+    # entrada estimada como escrita de cache: o pior caso da primeira chamada (lote: TTL 1 h, 2×; senão 1,25×)
+    esc = _ESCRITA_CACHE_1H if lote else _ESCRITA_CACHE
+    return (tokens_entrada * pin * esc + max_tokens * pout) / 1e6 * (DESCONTO_LOTE if lote else 1.0)
 
 
 def _reservar(tarefa: str, est: float) -> str | None:
@@ -411,7 +417,8 @@ def _texto(resp) -> str:
     return "".join(getattr(b, "text", "") or "" for b in (resp.content or []) if getattr(b, "type", "") == "text")
 
 
-def parametros(modelo: str, sistema: str, prompt: str, max_tokens: int, effort: str, formato: dict | None = None) -> dict:
+def parametros(modelo: str, sistema: str, prompt: str, max_tokens: int, effort: str, formato: dict | None = None,
+               ttl: str | None = None) -> dict:
     """Parte FIXA (sistema) com marca de cache; item variável no fim; JSON estruturado quando há `formato`."""
     oc = {"effort": effort}
     if formato:
@@ -419,7 +426,8 @@ def parametros(modelo: str, sistema: str, prompt: str, max_tokens: int, effort: 
     p = {"model": modelo, "max_tokens": max_tokens, "messages": [{"role": "user", "content": prompt}],
          "output_config": oc}
     if sistema:
-        p["system"] = [{"type": "text", "text": sistema, "cache_control": {"type": "ephemeral"}}]
+        cc = {"type": "ephemeral", **({"ttl": ttl} if ttl else {})}
+        p["system"] = [{"type": "text", "text": sistema, "cache_control": cc}]
     return p
 
 
@@ -527,7 +535,8 @@ def enviar_lote(tarefa: str, itens: list[tuple[str, str]], *, sistema: str = "",
     try:
         cli = cliente or _cliente(300.0)
         lote = cli.messages.batches.create(requests=[
-            {"custom_id": cid, "params": parametros(modelo, sistema, p, max_tokens, effort, formato)} for cid, p in itens])
+            {"custom_id": cid, "params": parametros(modelo, sistema, p, max_tokens, effort, formato, ttl=TTL_LOTE)}
+            for cid, p in itens])
     except _falhas() as e:
         _liquidar(tarefa, modelo, est, 0.0, erro=f"lote não enviado ({type(e).__name__})")
         ultimo_motivo = f"API: lote não enviado ({type(e).__name__})"
