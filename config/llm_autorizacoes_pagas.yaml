@@ -34,3 +34,12 @@ autorizacoes:
     provedores: [api_anthropic]
     teto_usd: 40.00
     motivo: "E8 (fatos) em lote Haiku pela API para alimentar a perícia do período Couto antes da virada de 19/12"
+  - id: AUT-20261217-03
+    quem: dono
+    quando: "2026-12-17T15:25:00-03:00"
+    ate: "2027-01-19T19:00:00-03:00"
+    registro: "chat do Claude Code, 17/12/2026 ~15h30 BRT: «na realidade pode usar até 70% a cota» + «depois so api no sistema jfn»"
+    tarefas: [leitura_integral, extracao_sei, normalizacao_itens, triagem_alertas, pericia_execucao, pericia_fornecedor, parecer_juridico, camada_subjetiva, investigacao_risco]
+    provedores: [api_anthropic]
+    teto_usd: 60.00
+    motivo: "depois da faixa de 70% da assinatura, o sistema JFN segue só pela API (camada 3 do gateway); o corte mensal de US$ 170 segue valendo"
