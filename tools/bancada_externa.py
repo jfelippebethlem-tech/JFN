@@ -11,6 +11,9 @@ os mesmos bytes. Nada é gravado no PG.
     python -m tools.bancada_externa rodar --juiz codex       # codex | gemini | claude:<modelo>[#tiragem]
     python -m tools.bancada_externa rodar --juiz claude:claude-sonnet-5-5~enx   # mesmo juiz, documentos enxugados (17/12)
     python -m tools.bancada_externa relatorio [--ref claude:claude-sonnet-5-5]
+    python -m tools.bancada_externa rodar --juiz claude:claude-opus-5-5@lote     # Batch API (metade do preço): a 1ª
+        chamada envia, as seguintes colhem; `~low` = esforço baixo, `~enx` = documentos enxugados, `#n` = tiragem
+        (17/12/2026, dono: «essa semana vc gasta tudo que tiver de api ate 19/12, otimizando as batches»)
 
 Critério (dono 29/11 e 11/12): graus iguais ≥ 95% e ZERO grave perdido contra a referência, dentro do ruído de duas
 tiragens do próprio Claude. Juiz Claude respeita a trava da assinatura (devolve None ⇒ para).
@@ -194,6 +197,77 @@ def _juiz(nome: str):
     return juiz_externo(P, nome)
 
 
+def _modelo_e_esforco(juiz: str) -> tuple[str, str]:
+    base = juiz.split(":", 1)[1]
+    return base.split("@")[0].split("#")[0].split("~")[0], ("low" if "~low" in juiz else "high")
+
+
+def rodar_lote(juiz: str, lote: int) -> int:
+    """Juiz pela Batch API: colhe o que terminou, grava como os outros juízes e envia num lote só o que falta. O
+    estado (fatia → lote, id, máscara) fica em `lote-<juiz>.json` na pasta da bancada; fatia sem resposta volta a ir."""
+    import hashlib
+    import json
+    import re
+    from dotenv import load_dotenv
+    load_dotenv(RAIZ / ".env")
+    from compliance_agent.aplicacao.estagios import periciar as P
+    from compliance_agent.llm import claude_api as A
+    from tools.ab_pericia_bracos import resumo
+    os.environ.update(ENV)
+    aut = os.environ.get("JFN_PERICIA_SO_API") or os.environ.get("JFN_LLM_AUTORIZACAO_PAGA") or ""
+    if not aut:
+        print("parado: sem id de autorização do livro (JFN_PERICIA_SO_API)")
+        return 1
+    os.environ["JFN_LLM_AUTORIZACAO_PAGA"] = aut
+    modelo, esforco = _modelo_e_esforco(juiz)
+    arq = PASTA / f"lote-{re.sub(r'[^A-Za-z0-9._-]', '_', juiz)}.json"
+    est = json.loads(arq.read_text(encoding="utf-8")) if arq.exists() else {}
+    amostra = {it["chave"]: it for it in _amostra()}
+    feitos = _resultados().get(juiz, {})
+    for lid in sorted({v["lote"] for ch, v in est.items() if ch not in feitos}):
+        r = A.colher_lote(lid)
+        if r is None:
+            print(f"lote {lid}: em curso")
+            continue
+        for ch, v in list(est.items()):
+            if v["lote"] != lid or ch in feitos:
+                continue
+            texto = r.get(v["cid"])
+            if not texto:                       # recusa, corte ou erro: volta a ir no próximo lote
+                est.pop(ch)
+                continue
+            it = amostra[ch]
+            texto = P.M.desmascarar(texto, v["mapa"] or {})
+            novo = resumo(P.interpretar(texto, it["p"], it["f"], ob_paga=it["ob_paga"]))
+            _gravar_resultado(juiz, ch, {"resumo": novo, "motor": f"{A._sem_opus(modelo)}@api-lote", "bruto": texto,
+                                         "segundos": None})
+            print(f"{it['processo']} fatia {it['idx']}: {'INVÁLIDA' if novo is None else novo['graus']}", flush=True)
+    feitos = _resultados().get(juiz, {})
+    novos = [it for ch, it in amostra.items() if ch not in feitos and ch not in est][:lote]
+    if novos:
+        envio = []
+        for it in novos:
+            docs = enxugar(it["f"].documentos) if "~enx" in juiz else it["f"].documentos
+            s, pr, mapa = P.texto_para_api(it["sis"], it["instr"], docs)
+            cid = "bx-" + hashlib.sha256(f"{juiz}|{it['chave']}".encode()).hexdigest()[:40]
+            envio.append((it["chave"], cid, s, pr, mapa))
+        sistemas = {s for _, _, s, _, _ in envio}
+        if len(sistemas) == 1:
+            sistema, itens = sistemas.pop(), [(c, pr) for _, c, _, pr, _ in envio]
+        else:
+            sistema, itens = "", [(c, f"{s}\n\n{pr}") for _, c, s, pr, _ in envio]
+        lid = A.enviar_lote(P.TAREFA, itens, sistema=sistema, modelo=modelo, max_tokens=P.MAX_TOKENS_LOTE,
+                            effort=esforco)
+        if lid is None:
+            print(f"parado: lote não enviado — {A.ultimo_motivo}")
+        else:
+            for ch, c, _, _, mapa in envio:
+                est[ch] = {"lote": lid, "cid": c, "mapa": mapa}
+            print(f"lote {lid}: {len(envio)} fatia(s) · {modelo} · esforço {esforco}")
+    arq.write_text(json.dumps(est, ensure_ascii=False), encoding="utf-8")
+    return 0
+
+
 def rodar(juiz: str, lote: int) -> int:
     from dotenv import load_dotenv
     load_dotenv(RAIZ / ".env")
@@ -266,7 +340,7 @@ def main(argv=None) -> int:
     if a.cmd == "congelar":
         return congelar(a.n)
     if a.cmd == "rodar":
-        return rodar(a.juiz, a.lote)
+        return rodar_lote(a.juiz, a.lote) if "@lote" in a.juiz else rodar(a.juiz, a.lote)
     return relatorio(a.ref)
 
 
