@@ -201,11 +201,14 @@ def test_projecao_usa_preco_oficial_e_faixa_longa():
 
 
 # ── registro e rotina ───────────────────────────────────────────────────────────────────────────────────────
-def test_estagio_registrado_e_rotina_inativa():
+def test_estagio_registrado_e_rotina_de_colheita():
+    """17/12/2026: a rotina fatos_e8 foi LIGADA pelo dono (AUT-20261217-02) — só colhe; o motivo fica declarado."""
+    from tools.religar_o90 import MOTIVO_ROTINA
     assert estagio_de("fatos") is F.ESTAGIO and estagio_de("fatos:020001/000354/2025") is F.ESTAGIO
     cfg = yaml.safe_load((F.RAIZ / "config" / "fluxo.yaml").read_text(encoding="utf-8"))
     r = cfg["rotinas"]["fatos_e8"]
-    assert r["estagio"] == "E8" and r["ativa"] is False and r.get("bloqueio")
+    assert r["estagio"] == "E8" and r["ativa"] is True and "AUT-20261217-02" in MOTIVO_ROTINA["fatos_e8"]
+    assert list(r["comando"])[-2:] == ["lote", "colher"]            # a rotina nunca ENVIA (gasto) sozinha
     assert "compliance_agent.aplicacao.estagios.fatos" in " ".join(map(str, r["comando"]))
 
 
