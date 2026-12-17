@@ -96,7 +96,8 @@ async def perguntar(texto: str, raciocinio: str | None, prazo_s: int, modo: str 
             ult = pg.locator("model-response").last
             cod = ult.locator("code")
             if await cod.count():
-                return "\n".join([await cod.nth(i).inner_text() for i in range(await cod.count())])
+                # 16/12/2026: o DOM do site repete o mesmo bloco (cópia de realce) — sem tirar a repetição o JSON vinha dobrado
+                return "\n".join(dict.fromkeys([await cod.nth(i).inner_text() for i in range(await cod.count())]))
             return await ult.locator("message-content").first.inner_text()
         finally:
             await pg.close()
