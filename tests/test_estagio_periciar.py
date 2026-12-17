@@ -662,3 +662,26 @@ def test_lacunas_enxutas_so_ligado_e_igual_em_toda_fatia(tmp_path, monkeypatch):
     com = [P.montar_prompt(p, f, **kw)[1] for f in p.fatias[:2]]
     assert P.LACUNAS_ENXUTAS in com[0] and "NÃO limita achados" in com[0]
     assert com[0].split("\n", 1)[1] == com[1].split("\n", 1)[1]
+
+
+def test_so_api_vai_na_camada_3_com_a_autorizacao_e_ignora_o_ritmo_da_assinatura(monkeypatch):
+    """17/12/2026 (dono: «pode ligar a pericia com credito de api somente»): com JFN_PERICIA_SO_API=<id> o juiz chama
+    SÓ a camada 3 com a autorização e não consulta o ritmo da assinatura; sem ela, camada 2 e ritmo como antes."""
+    from compliance_agent.adaptadores.llm import gateway as G
+    chamadas = []
+
+    class R:
+        texto, modelo = "{}", "claude-sonnet-5-5@api"
+
+    def chamar(tarefa, mensagens, **kw):
+        chamadas.append(kw)
+        return R()
+    monkeypatch.setattr(G, "chamar", chamar)
+    monkeypatch.setattr(P, "motivo_assinatura", lambda con=None: "ritmo semanal da assinatura — contido")
+    monkeypatch.setenv(P.ENV_SO_API, "AUT-20261217-01")
+    j = P.juiz_assinatura(None)("sis", "instr", [])
+    assert chamadas[-1]["so_camadas"] == [3] and chamadas[-1]["autorizacao_paga"] == "AUT-20261217-01"
+    assert j.motor == "claude-sonnet-5-5@api"                        # rótulo da API intacto, não «@assinatura»
+    monkeypatch.delenv(P.ENV_SO_API)
+    assert P.juiz_assinatura(None)("sis", "instr", []) is None       # sem a chave: ritmo contido segura, como antes
+    assert len(chamadas) == 1

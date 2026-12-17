@@ -26,6 +26,7 @@ def test_chaves_cobrem_os_setups_do_dono_e_cada_uma_tem_a_sua_variavel():
         "pericia_fatos_reserva": "JFN_PERICIA_FATOS_RESERVA",
         "pericia_sem_letra_espacada": "JFN_PERICIA_SEM_LETRA_ESPACADA",
         "pericia_linha_repetida": "JFN_PERICIA_LINHA_REPETIDA",
+        "pericia_so_api": "JFN_PERICIA_SO_API",
         "pericia_lacunas_enxutas": "JFN_PERICIA_LACUNAS_ENXUTAS", "pericia_lacunas_esgotadas": "JFN_PERICIA_LACUNAS_ESGOTADAS", "pericia_pontos_curtos": "JFN_PERICIA_PONTOS_CURTOS",
         "e3_espelhar": "JFN_E3_ESPELHAR", "e8_formato_compacto": "JFN_E8_FORMATO_COMPACTO",
         "sei_navegador_fixo": "JFN_SEI_NAVEGADOR_FIXO"}

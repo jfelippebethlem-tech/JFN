@@ -84,6 +84,9 @@ CHAVES: dict[str, Chave] = {
                                         "1 = no envio da perícia o texto com um espaço entre cada letra (guia de "
                                         "INSS/FGTS, folha: 12,7% do texto dos maiores processos) vai juntado; a citação "
                                         "segue ancorada no original — estagios/periciar.sem_letra_espacada"),
+    "pericia_so_api": Chave("JFN_PERICIA_SO_API", "aut", "",
+                            "id de autorização do livro config/llm_autorizacoes_pagas.yaml = a perícia julga SÓ pela "
+                            "API paga (Sonnet; teto da autorização + ciclo mensal); vazio = assinatura (dono 17/12)"),
     "pericia_linha_repetida": Chave("JFN_PERICIA_LINHA_REPETIDA", "bool", "0",
                                     "1 = no envio da perícia a linha que repete (no documento ou entre os documentos "
                                     "da fatia) vai como marcador «[↑ repete a linha N]»; a repetição segue visível e a "
@@ -159,6 +162,10 @@ def normalizar(chave: str, valor) -> str:
             time.strptime(v, "%Y-%m-%dT%H:%M")
         except ValueError:
             raise ValueError(f"{chave}: data-hora AAAA-MM-DDTHH:MM (veio {v!r})") from None
+        return v
+    if t == "aut":                                       # id do livro de autorizações pagas; vazio = desligado
+        if v and not re.fullmatch(r"AUT-\d{8}-\d{2}", v):
+            raise ValueError(f"{chave}: id AUT-AAAAMMDD-NN do livro de autorizações, ou vazio (veio {v!r})")
         return v
     if t == "vagas":
         if not v.isdigit() or not 1 <= int(v) <= 32:

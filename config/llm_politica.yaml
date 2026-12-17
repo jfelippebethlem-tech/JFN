@@ -106,7 +106,7 @@ tarefas:
   verificacao_opus:   {camadas: [2], critica: false}
   conferencia_opus:   {camadas: [2], critica: false}
   juiz_qualidade:     {camadas: [2], critica: false}
-  pericia_integral:   {camadas: [2], critica: false}
+  pericia_integral:   {camadas: [2, 3], critica: false}   # 3 só com JFN_PERICIA_SO_API=<autorização> (dono 17/12)
   autoaprimoramento:  {camadas: [2], critica: false}
   cerebro_consolidacao: {camadas: [2], critica: false}
   pericia_execucao: {camadas: [2, 3, 4], critica: false, classe_dado: interno}      # autos SEI (#18, #19)

@@ -1126,8 +1126,23 @@ def motivo_assinatura(con_fluxo=None) -> str | None:
 
 
 def rotulo_motor(quem: str | None, modelo: str) -> str:
-    """`<modelo>@assinatura`; o freebuff já vem rotulado (`…@teste`) e não é a assinatura."""
-    return quem if (quem or "").startswith("freebuff:") else f"{quem or modelo}@assinatura"
+    """`<modelo>@assinatura`; o freebuff (`…@teste`) e a API paga (`…@api`) já vêm rotulados e não são a assinatura."""
+    from compliance_agent.llm import claude_api
+    if (quem or "").startswith("freebuff:") or claude_api.pela_api(quem):
+        return quem
+    return f"{quem or modelo}@assinatura"
+
+
+# 17/12/2026 (dono: «pode ligar a pericia com credito de api somente. temos 200usd do plano ultra por mês»): com o id
+# de uma autorização do livro `config/llm_autorizacoes_pagas.yaml`, a perícia vai SÓ pela API paga (camada 3); a trava
+# de ritmo da ASSINATURA não se aplica. Tetos: o da autorização (o gateway soma o gasto por id) e o ciclo mensal do
+# `claude_api` (JFN_API_CICLO_USD). Pela API o Opus cai no Sonnet (dono 13/11; `claude_api._sem_opus`) e a resposta sai
+# marcada `@api`. Vazio (padrão) = assinatura, exatamente como antes.
+ENV_SO_API = "JFN_PERICIA_SO_API"
+
+
+def autorizacao_so_api() -> str | None:
+    return os.environ.get(ENV_SO_API, "").strip() or None
 
 
 def _freebuff_julga(tarefa: str, modelo: str) -> bool:
@@ -1255,7 +1270,8 @@ def juiz_assinatura(con_fluxo=None, modelo: str = MODELO) -> Juiz:
     from compliance_agent.adaptadores.llm import gateway as G
 
     def julgar(sis: str, instr: str, documentos: list) -> Julgamento | None:
-        if motivo_assinatura(con_fluxo) and not _freebuff_julga(TAREFA, modelo):
+        aut = autorizacao_so_api()
+        if not aut and motivo_assinatura(con_fluxo) and not _freebuff_julga(TAREFA, modelo):
             return None
         sis_c, instr_c = prefixo_do_processo(sis, instr)
         instr_c, documentos = linha_no_prefixo(instr_c, documentos)
@@ -1263,9 +1279,9 @@ def juiz_assinatura(con_fluxo=None, modelo: str = MODELO) -> Juiz:
             r = G.chamar(TAREFA, [{"role": "system", "content": sis_c}, {"role": "user", "content": instr_c}],
                          prompt_version=PROMPT_VERSION, modelo_pref=modelo, classe_dado="interno",
                          documentos=sem_letra_espacada(sem_linha_repetida(documentos)), max_tokens=MAX_TOKENS_SAIDA, timeout=900,
-                         so_camadas=[2])
+                         so_camadas=[3] if aut else [2], **({"autorizacao_paga": aut} if aut else {}))
         except (G.SemProvedor, G.OrcamentoEsgotado, G.CamadaForaDaPolitica) as e:
-            print(f"periciar: assinatura não julgou — {str(e)[:200]}", file=sys.stderr)
+            print(f"periciar: {'API' if aut else 'assinatura'} não julgou — {str(e)[:200]}", file=sys.stderr)
             return None
         return Julgamento(texto=r.texto, motor=rotulo_motor(r.modelo, modelo))
     return julgar

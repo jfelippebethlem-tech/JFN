@@ -15,4 +15,13 @@
 #     provedores: [api_anthropic]          # api_anthropic | openrouter_pago | <provedor pago da política>
 #     teto_usd: 2.00
 #     motivo: "piloto li-2 com 20 processos"
-autorizacoes: []
+autorizacoes:
+  - id: AUT-20261217-01
+    quem: dono
+    quando: "2026-12-17T05:30:00-03:00"
+    ate: "2027-01-19T19:00:00-03:00"
+    registro: "chat do Claude Code, 17/12/2026 ~05h30 BRT: «pode ligar a pericia com credito de api somente. temos 200usd do plano ultra por mês, ve se tem ainda»"
+    tarefas: [pericia_integral]
+    provedores: [api_anthropic]
+    teto_usd: 200.00
+    motivo: "perícia E11 só pela API (créditos mensais do plano), enquanto a assinatura segue contida pelo ritmo"
