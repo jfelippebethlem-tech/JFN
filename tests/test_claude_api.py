@@ -260,3 +260,28 @@ def test_lote_usa_cache_de_1h_e_o_custo_cobra_a_escrita_1h():
     u5 = {"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 1_000_000}
     u1 = {**u5, "cache_creation": {"ephemeral_1h_input_tokens": 1_000_000, "ephemeral_5m_input_tokens": 0}}
     assert A.custo("claude-opus-5-5", u1) == pytest.approx(A.custo("claude-opus-5-5", u5) / 1.25 * 2.0)
+
+
+def test_ler_imagem_usa_o_haiku_e_lanca_no_balde_ocr_visao(tmp_path, monkeypatch):
+    """17/12/2026: 3ª leitura do recorte (E6) pelo Haiku com visão — imagem em base64, esforço baixo, balde próprio."""
+    from types import SimpleNamespace as NS
+    from compliance_agent.llm import claude_api as C
+    monkeypatch.setattr(C, "_gasto_arq", lambda: tmp_path / "gasto.json")
+    pedidos = []
+
+    class Cli:
+        class messages:  # noqa: N801
+            @staticmethod
+            def create(**kw):
+                pedidos.append(kw)
+                return NS(content=[NS(type="text", text="R$ 1.234,56")], stop_reason="end_turn",
+                          model="claude-haiku-5-5", usage=NS(input_tokens=300, output_tokens=10,
+                                                              cache_read_input_tokens=0, cache_creation_input_tokens=0))
+    r = C.ler_imagem("ocr_visao", b"\x89PNG....", "leia o número", cliente=Cli)
+    assert r and r[0] == "R$ 1.234,56" and r[1] == "claude-haiku-5-5" and r[2] > 0
+    kw = pedidos[0]
+    assert kw["model"] == "claude-haiku-5-5" and kw["output_config"] == {"effort": "low"}
+    img = kw["messages"][0]["content"][0]
+    assert img["type"] == "image" and img["source"]["media_type"] == "image/png"
+    assert C.balde("ocr_visao") == "ocr_visao" and "ocr_visao" in C._BALDES_COM_AUTORIZACAO
+    assert C.ler_gasto()["por_balde"]["ocr_visao"]["usd"] > 0

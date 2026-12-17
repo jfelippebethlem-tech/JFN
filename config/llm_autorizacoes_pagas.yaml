@@ -43,3 +43,12 @@ autorizacoes:
     provedores: [api_anthropic]
     teto_usd: 60.00
     motivo: "depois da faixa de 70% da assinatura, o sistema JFN segue só pela API (camada 3 do gateway); o corte mensal de US$ 170 segue valendo"
+  - id: AUT-20261217-04
+    quem: dono
+    quando: "2026-12-17T15:32:00-03:00"
+    ate: "2026-12-19T23:59:00-03:00"
+    registro: "chat do Claude Code, 17/12/2026 ~16h BRT: «essa semana vc gasta tudo que tiver de api ate 19/12, otimizando as batches» (sobre «depois so api no sistema jfn» e «resolve o ocr pra tocar as pericias direito»)"
+    tarefas: [leitura_integral, extracao_sei, normalizacao_itens, triagem_alertas, pericia_execucao, pericia_fornecedor, parecer_juridico, camada_subjetiva, investigacao_risco, ocr_visao]
+    provedores: [api_anthropic]
+    teto_usd: 80.00
+    motivo: "AUT-20261217-03 + ocr_visao (3ª leitura do recorte do E6 pelo Haiku com visão; sem o Surya ia aos grátis lentos); gastar o crédito do ciclo até a virada de 19/12"

@@ -73,13 +73,16 @@ _COM_FALLBACK = {MODELO_VOLUME}     # Opus não passa pela API; o Haiku não tem
 BALDES_USD = {"triagem_alertas": 10.0, "normalizacao_itens": 10.0, "extracao_sei": 35.0,
               "revisao_cetica": 20.0, "calibracao": 10.0, "reserva": 15.0,
               # dono 17/12/2026: perícia e E8 pela API com autorização própria (AUT-20261217-01 / -02)
-              "pericia_integral": 150.0, "leitura_integral": 40.0}
-_BALDES_COM_AUTORIZACAO = {"pericia_integral", "leitura_integral"}   # teto já dado pela autorização: fora da escala
+              "pericia_integral": 150.0, "leitura_integral": 40.0,
+              # dono 17/12/2026: «essa semana vc gasta tudo que tiver de api ate 19/12» — leitura do recorte do E6
+              "ocr_visao": 20.0}
+_BALDES_COM_AUTORIZACAO = {"pericia_integral", "leitura_integral", "ocr_visao"}   # teto já dado pela autorização: fora da escala
 BALDE_DA_TAREFA = {
     "triagem_alertas": "triagem_alertas",
     "normalizacao_itens": "normalizacao_itens",
     "extracao_sei": "extracao_sei",
     "leitura_integral": "leitura_integral",   # 17/12/2026: balde próprio (era extracao_sei, já acima do teto)
+    "ocr_visao": "ocr_visao",                 # 17/12/2026: 3ª leitura do recorte (E6) pelo Haiku com visão
     "pericia_integral": "pericia_integral",   # 17/12/2026: perícia só pela API (antes caía na reserva fechada)
     "pericia_execucao": "revisao_cetica", "pericia_fornecedor": "revisao_cetica",
     "parecer_juridico": "revisao_cetica", "camada_subjetiva": "revisao_cetica",
@@ -502,6 +505,51 @@ def pensar_api(tarefa: str, prompt: str, *, sistema: str = "", modelo: str | Non
             _liquidar(tarefa, modelo, est, 0.0, erro=type(e).__name__)
         ultimo_motivo = f"API: falhou ({type(e).__name__})"     # nunca a mensagem: pode ecoar cabeçalho/chave
         logger.warning("claude_api: %s", ultimo_motivo)
+        return None
+
+
+def ler_imagem(tarefa: str, img: bytes, prompt: str, *, max_tokens: int = 200, modelo: str = MODELO_BARATO,
+               timeout: float = 60.0, cliente=None):
+    """Leitura SÍNCRONA de uma imagem pequena (recorte de linha do E6) pelo Haiku com visão. `(texto, modelo, usd)`
+    ou `None` com motivo em `ultimo_motivo`; nunca levanta. Mesmo teto, balde e autorização de `pensar_api`.
+    17/12/2026: sem o Surya na GPU, a 3ª leitura ia aos provedores grátis de visão e o E6 passou de ~1,5 min a
+    20–38 min por documento; o recorte é ~200 tokens de imagem (US$ 0,00003 no Haiku)."""
+    global ultimo_motivo
+    import base64
+    ultimo_motivo = ""
+    if cliente is None and arq.sob_pytest():
+        ultimo_motivo = "API: sob pytest sem cliente dublê"
+        return None
+    if cliente is None and not disponivel():
+        ultimo_motivo = "API: sem chave (ou JFN_CLAUDE_API=0)"
+        return None
+    if cliente is None and (recusa := _sem_autorizacao(tarefa)):
+        ultimo_motivo = recusa
+        return None
+    mime = "image/png" if img[:4] == b"\x89PNG" else "image/jpeg"
+    est = estimativa(modelo, 1600, max_tokens)           # teto de uma imagem de até ~1,1 Mpx + o pedido
+    recusa = _reservar(tarefa, est)
+    if recusa:
+        ultimo_motivo = recusa
+        return None
+    try:
+        cli = cliente or _cliente(timeout)
+        conteudo = [{"type": "image", "source": {"type": "base64", "media_type": mime,
+                                                  "data": base64.b64encode(img).decode()}},
+                    {"type": "text", "text": prompt}]
+        resp = cli.messages.create(model=modelo, max_tokens=max_tokens, output_config={"effort": "low"},
+                                   messages=[{"role": "user", "content": conteudo}])
+        usd = custo(modelo, resp.usage)
+        texto = _texto(resp)
+        if resp.stop_reason in ("refusal", "max_tokens") or not texto.strip():
+            _liquidar(tarefa, modelo, est, usd, erro=f"resposta inválida ({resp.stop_reason})")
+            ultimo_motivo = f"API: resposta inválida ({resp.stop_reason})"
+            return None
+        _liquidar(tarefa, modelo, est, usd, resp.usage, itens=1)
+        return texto, getattr(resp, "model", None) or modelo, usd
+    except _falhas() as e:
+        _liquidar(tarefa, modelo, est, 0.0, erro=type(e).__name__)
+        ultimo_motivo = f"API: falhou ({type(e).__name__})"
         return None
 
 

@@ -15,6 +15,7 @@ def _zera(monkeypatch):
     for k in ("OPENROUTER_API_KEY", "NVIDIA_API_KEY", "GEMINI_API_KEY", "GEMINI_API_KEYS",
               "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"):
         monkeypatch.setenv(k, "chave-de-teste")
+    monkeypatch.setattr(visao, "anthropic_autorizado", lambda: False)   # API paga só onde o teste liga
 
 
 def _falha_todos(monkeypatch):
@@ -107,8 +108,36 @@ def test_modelos_openrouter_sao_todos_free():
 
 def test_gemini_vem_primeiro_e_sem_ids_mortos():
     """09/11/2026: dono aceitou o free do Gemini; a lista de 25/07 tinha 4 ids que sumiram dos catálogos."""
-    assert visao.ORDEM_PADRAO[0] == "gemini"
+    # 17/12/2026: o Haiku pago vem antes, mas só com autorização do livro (`anthropic_autorizado`); entre os grátis
+    # o Gemini segue 1º.
+    assert visao.ORDEM_PADRAO[:2] == ("anthropic", "gemini")
     todos = visao.OPENROUTER_VISAO + visao.NVIDIA_VISAO + visao.GEMINI_VISAO + visao.CLOUDFLARE_VISAO
     for morto in ("gemini-2.0-flash", "nemotron-nano-12b-v2-vl", "llama-3.2-11b-vision"):
         assert not any(morto in m for m in todos), morto
     assert all(m.endswith(":free") for m in visao.OPENROUTER_VISAO)
+
+
+def test_haiku_pela_api_vem_primeiro_quando_autorizado(monkeypatch):
+    """17/12/2026: com autorização do livro para `ocr_visao`, o Haiku com visão responde antes dos grátis."""
+    from compliance_agent.llm import claude_api
+    monkeypatch.setattr(visao, "anthropic_autorizado", lambda: True)
+    monkeypatch.setattr(claude_api, "ler_imagem", lambda t, img, p, **k: ("12.345,67", "claude-haiku-5-5", 0.00003))
+    monkeypatch.setattr(visao, "_via_gemini", lambda *a, **k: pytest.fail("grátis não deveria ser chamado"))
+    r = visao.descrever(IMG, "leia")
+    assert r == {"ok": True, "texto": "12.345,67", "provedor": "anthropic", "modelo": "claude-haiku-5-5@api"}
+
+
+def test_sem_resposta_da_api_cai_nos_gratis(monkeypatch):
+    from compliance_agent.llm import claude_api
+    monkeypatch.setattr(visao, "anthropic_autorizado", lambda: True)
+    monkeypatch.setattr(claude_api, "ler_imagem", lambda *a, **k: None)
+    monkeypatch.setattr(visao, "_via_gemini", lambda *a, **k: ("99", "gemini-x"))
+    r = visao.descrever(IMG, "leia")
+    assert r["ok"] and r["provedor"] == "gemini"
+
+
+def test_sem_autorizacao_do_livro_a_api_fica_de_fora(monkeypatch):
+    """A perna paga só entra com o id do livro cobrindo `ocr_visao` — sem ele, recusa honesta, nada chamado."""
+    from compliance_agent.llm import autorizacao_paga as AP
+    monkeypatch.delenv("JFN_LLM_AUTORIZACAO_PAGA", raising=False)
+    assert AP.motivo_recusa(AP.id_do_ambiente(), tarefa="ocr_visao", provedor="api_anthropic")

@@ -36,7 +36,17 @@ CLOUDFLARE_VISAO = ("@cf/meta/llama-4-scout-17b-16e-instruct",
 
 # Gemini 1º desde 09/11/2026: o dono aceitou o free tier (sem billing, dados treinam) e o flash-lite lê
 # foto em ~1 s. NVIDIA é "prototipagem" pelos termos — reserva, nunca 1º.
-ORDEM_PADRAO = ("gemini", "openrouter", "nvidia", "cloudflare")
+ORDEM_PADRAO = ("anthropic", "gemini", "openrouter", "nvidia", "cloudflare")
+# 17/12/2026 (dono: «essa semana vc gasta tudo que tiver de api ate 19/12»): o Haiku com visão pela API PAGA vem 1º,
+# mas só com autorização do livro que cubra a tarefa `ocr_visao` (sem ela a perna é pulada, como sem chave).
+TAREFA_API = "ocr_visao"
+
+
+def anthropic_autorizado() -> bool:
+    from compliance_agent.llm import autorizacao_paga as AP
+    from compliance_agent.llm import claude_api
+    return claude_api.disponivel() and AP.motivo_recusa(AP.id_do_ambiente(), tarefa=TAREFA_API,
+                                                        provedor="api_anthropic") is None
 _TETO_PADRAO = 400
 
 _gastas = 0
@@ -146,7 +156,14 @@ def descrever(img: bytes, prompt: str, *, max_tokens: int = 300) -> dict:
 
     tentou = False
     for prov in ordem:
-        if prov == "openrouter":
+        if prov == "anthropic":
+            if not anthropic_autorizado():
+                continue
+            from compliance_agent.llm import claude_api
+            def perna():  # noqa: E306
+                r = claude_api.ler_imagem(TAREFA_API, img, prompt, max_tokens=max_tokens)
+                return (r[0], r[1] + claude_api.SUFIXO_API) if r else ("", "")
+        elif prov == "openrouter":
             ch = _chave("OPENROUTER_API_KEY")
             if not ch:
                 continue

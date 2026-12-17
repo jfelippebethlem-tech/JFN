@@ -239,8 +239,10 @@ def trazer_chaves_visao(raiz: Path | None = None) -> list[str]:
 def visao_com_chave() -> bool:
     """Este nó tem chave de algum provedor da cascata de visão? (it-campo: pelo `~/.config/jfn/visao.env` do boot;
     VM-2/VM-1: pelo `.env` do worker, trazido por `trazer_chaves_visao`)"""
-    return os.environ.get("JFN_VISAO_OFF", "").strip() != "1" and any(os.environ.get(k, "").strip()
-                                                                        for k in _CHAVES_VISAO)
+    if os.environ.get("JFN_VISAO_OFF", "").strip() == "1":
+        return False
+    from compliance_agent.llm import visao
+    return any(os.environ.get(k, "").strip() for k in _CHAVES_VISAO) or visao.anthropic_autorizado()
 
 
 def gpu_no_ar(timeout: float = 3.0) -> bool:
