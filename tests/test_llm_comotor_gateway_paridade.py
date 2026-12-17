@@ -317,8 +317,9 @@ def test_muda_teto_mensal_barra_a_api_que_o_auto_chamaria(monkeypatch, _isolado)
     _sem_liberacao(_isolado, monkeypatch)
     con = sqlite3.connect(_isolado / "trace.db")
     G.migrar(con)
-    con.execute("INSERT INTO llm_trace(ts, origem, pago, custo_usd, provedor, ok) VALUES(?, 'gateway', 1, 99.0, "
-                "'api_anthropic', 1)", (datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),))
+    teto = float(G.politica()["orcamento_mensal"]["teto_usd"])      # 17/12: o teto real mudou (100 → 200)
+    con.execute("INSERT INTO llm_trace(ts, origem, pago, custo_usd, provedor, ok) VALUES(?, 'gateway', 1, ?, "
+                "'api_anthropic', 1)", (datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), teto - 1.0))
     con.commit()
     con.close()
     _, _, c_old = rodar(_c18_execucao, Mundo(EXEC, assinatura=False), monkeypatch, _isolado, legado=True)

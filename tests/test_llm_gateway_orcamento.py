@@ -22,6 +22,11 @@ def _isolado(tmp_path, monkeypatch):
     monkeypatch.setenv("JFN_LLM_TRACE_DB", str(tmp_path / "trace.db"))
     monkeypatch.setenv("JFN_CLAUDE_DADOS", str(tmp_path / "estado"))
     monkeypatch.setattr(G, "_pre_assinatura", lambda t: None)
+    # 17/12/2026: o teto real subiu para US$ 200 (dono); estes testes medem a REGRA do corte, com o teto fixo em 100
+    pol = yaml.safe_load(G._caminho_politica().read_text(encoding="utf-8"))
+    pol["orcamento_mensal"]["teto_usd"] = 100.0
+    (tmp_path / "pol_100.yaml").write_text(yaml.safe_dump(pol, allow_unicode=True), encoding="utf-8")
+    monkeypatch.setenv("JFN_LLM_POLITICA", str(tmp_path / "pol_100.yaml"))
     return tmp_path
 
 
