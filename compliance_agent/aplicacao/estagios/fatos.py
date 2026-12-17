@@ -1037,6 +1037,19 @@ def lote_enviar(con, processos: list[str], teto_usd: float, enviar: bool) -> dic
     return resumo
 
 
+def processos_da_fila(n: int) -> list[str]:
+    """Os `n` primeiros processos com job `fatos` na fila, na ordem do motor (prioridade: Couto e urgentes primeiro).
+    17/12/2026 (dono: «faz mais barato com batch o que puder»): o envio em lote passa a sair da própria fila."""
+    from compliance_agent.fluxo.fila import conectar as conectar_fila
+    c = conectar_fila()
+    try:
+        return [r[0] for r in c.execute(
+            "SELECT payload->>'processo' FROM jobs WHERE tipo = 'fatos' AND estado = 'fila' "
+            "AND coalesce(payload->>'processo', '') <> '' ORDER BY prioridade, disponivel_em, id LIMIT %s", (n,))]
+    finally:
+        c.close()
+
+
 def lote_colher(con) -> list[dict]:
     """Colhe os lotes prontos: cada resposta é ancorada na fatia REFEITA do acervo (mesma chave ⇒ mesmo texto; chave
     diferente = o acervo mudou ⇒ a resposta é descartada, nunca ancorada em texto que o modelo não viu)."""
@@ -1097,6 +1110,7 @@ def main(argv: list[str] | None = None) -> int:
     lt = sub.add_parser("lote")
     lt.add_argument("acao", choices=("enviar", "colher"))
     lt.add_argument("--processos", help="arquivo com um processo por linha (enviar)")
+    lt.add_argument("--da-fila", type=int, default=0, help="enviar: os N primeiros processos da fila do E8 (prioridade)")
     lt.add_argument("--teto-usd", type=float, default=2.0)
     lt.add_argument("--enviar", action="store_true", help="sem isto, só imprime a estimativa")
     a = ap.parse_args(argv)
@@ -1133,7 +1147,8 @@ def main(argv: list[str] | None = None) -> int:
             if a.acao == "colher":
                 print(json.dumps(lote_colher(con), ensure_ascii=False))
                 return 0
-            procs = [ln.strip() for ln in Path(a.processos).read_text(encoding="utf-8").splitlines() if ln.strip()]
+            procs = (processos_da_fila(a.da_fila) if a.da_fila else
+                     [ln.strip() for ln in Path(a.processos).read_text(encoding="utf-8").splitlines() if ln.strip()])
             r = lote_enviar(con, procs, a.teto_usd, a.enviar)
             if r.get("recusa"):
                 print(f"fatos: lote NÃO enviado — {r['recusa']}", file=sys.stderr)

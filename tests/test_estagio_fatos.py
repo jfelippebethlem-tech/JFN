@@ -208,7 +208,10 @@ def test_estagio_registrado_e_rotina_de_colheita():
     cfg = yaml.safe_load((F.RAIZ / "config" / "fluxo.yaml").read_text(encoding="utf-8"))
     r = cfg["rotinas"]["fatos_e8"]
     assert r["estagio"] == "E8" and r["ativa"] is True and "AUT-20261217-02" in MOTIVO_ROTINA["fatos_e8"]
-    assert list(r["comando"])[-2:] == ["lote", "colher"]            # a rotina nunca ENVIA (gasto) sozinha
+    assert list(r["comando"])[-2:] == ["lote", "colher"] and r["nos"] == ["vm1"]   # colhe onde mora o acervo/mapa
+    e = cfg["rotinas"]["fatos_e8_enviar"]                            # o envio é a outra rotina, com teto e autorização
+    assert e["nos"] == ["vm1"] and "--enviar" in e["comando"] and "--teto-usd" in e["comando"]
+    assert e["env"]["JFN_LLM_AUTORIZACAO_PAGA"] == "AUT-20261217-02" and "AUT-20261217-02" in MOTIVO_ROTINA["fatos_e8_enviar"]
     assert "compliance_agent.aplicacao.estagios.fatos" in " ".join(map(str, r["comando"]))
 
 

@@ -134,6 +134,8 @@ MOTIVO_ESTAGIO = {
            "na O2.3 (tests/test_fluxo_o23.py::test_os_14_vigias_viram_sensores_e18_ou_tem_motivo)",
 }
 MOTIVO_ROTINA = {
+    "fatos_e8_enviar": "dono 17/12/2026 («faz mais barato com batch o que puder», AUT-20261217-02): ENVIA os lotes Haiku do "
+                       "E8 pela Batch API saídos da fila (Couto primeiro), teto US$ 5 por lote; a fatos_e8 colhe",
     "fatos_e8": "dono 17/12/2026 («pode ligar o E8 pela API também», AUT-20261217-02): só COLHE os lotes Haiku do E8 "
                 "pela API (a colheita não gasta); o envio é por lote com teto (`fatos lote enviar`), período Couto primeiro",
     "crc_pares_sei_rj": "O3.8 rota d (27/11): a colheita dos pares verificador+CRC do acervo não existe no E2/E3 "

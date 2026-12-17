@@ -1893,7 +1893,7 @@ rotinas:
     descricao: 'E8 fatos (O6.3): fatos com citação literal conferida (documento, sha256, página, offset; senão INDETERMINADO_FALHA_CITACAO) e cobertura com pecas_nao_lidas, gravados nas tabelas fatos/leituras do PG (ADR-001 D3), na ordem única OB paga desc + cota Couto 50%'
     comando: ['{py}', -m, compliance_agent.aplicacao.estagios.fatos, lote, colher]
     recursos: [llm]
-    nos: [vm2]
+    nos: [vm1]                    # 17/12: o acervo (data/sei_arquivo) e o mapa do lote moram na VM-1
     timeout_s: 3600
     prioridade: 45
     concorrencia: [llm_batch]
@@ -1903,6 +1903,22 @@ rotinas:
     - {cron: '*/20 * * * *'}         # 17/12: colher a cada 20 min (lotes da virada de 19/12)
     origem: [leitura_integral_colher]
     efeito: {descricao: 'lotes prontos colhidos: fatos ancorados (texto[inicio:fim] = citação) gravados por chave de fatia e leituras com cobertura', so_rc: 'a colheita imprime o resumo por lote (gravadas/descartadas/inválidas/processos concluídos); a prova por processo é o efeito do job fatos:<processo> (recontagem + amostra de 20 reaberta no acervo)'}
+  fatos_e8_enviar:
+    estagio: E8
+    descricao: 'E8 pela Batch API (Haiku, metade do preço): envia de hora em hora os processos prontos da fila do E8 na ordem do motor (Couto primeiro), teto US$ 5 por lote; a colheita é a fatos_e8'
+    comando: ['{py}', -m, compliance_agent.aplicacao.estagios.fatos, lote, enviar, --da-fila, '1500', --teto-usd, '5', --enviar]
+    recursos: [llm]
+    nos: [vm1]                    # 17/12: o acervo (data/sei_arquivo) e o mapa do lote moram na VM-1
+    timeout_s: 3600
+    prioridade: 45
+    concorrencia: [llm_batch]
+    ativa: true                   # dono 17/12: «pode ligar o E8 pela API também» (AUT-20261217-02)
+    nota: 'dono 17/12/2026: «faz mais barato com batch o que puder. use com eficiencia e otimizacao pra gastar o menos possivel com o que o sistema precisar»; processo fora da porta (sem captura/OCR) é pulado e volta na hora seguinte'
+    agenda:
+    - {cron: '5 * * * *'}             # 17/12: envia de hora em hora (Couto primeiro), colhe a cada 20 min
+    env: {JFN_LLM_AUTORIZACAO_PAGA: AUT-20261217-02}
+    origem: [dono-20261217-e8-api]
+    efeito: {descricao: 'lote enviado ou nada pronto: o resumo JSON do envio (processos, fatias, fora_da_porta, lote)', log_contem: '"fora_da_porta"'}
   periciar_e11:
     estagio: E11
     descricao: 'E11 periciar (O6.4): perícia única — laudo v2 VERSIONADO por processo nos eixos contratação, preço, execução (ex-lex_execucao), jurídico (ex-Lex), contábil, societário e benefícios (quando a lente pede); entrada = linha do tempo + fatos verificados do E8 + texto integral em fatias de 8–16k tokens, sem teto por processo; grau validado em {0,1,2}, eixo INCERTO não puxa o global, pecas_nao_lidas e cobertura, release_ia e cérebro fora dos marcadores; esquema sombra do PG'
