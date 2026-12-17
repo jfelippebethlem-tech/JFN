@@ -38,10 +38,14 @@ SLOTS_INICIAIS: dict[str, dict[str, int]] = {
     # gpu 2→4 (17/12/2026, dono: «resolve o ocr pra tocar as pericias direito. temos a virada da api dia 19/12»): MEDIDO
     # 174 OCR em 3 h com 1,1 min/job e as 2 vagas sempre cheias — teto ~110/h para 11.967 na fila (~4,5 dias). O servidor
     # PP-OCRv6 serializa a inferência (_trava); o resto do job (baixar, renderizar) é CPU (24 núcleos) e passa a sobrepor.
-    "itcampo": {"cpu_leve": 10, "cpu_pesado": 8, "navegador": 8, "gpu": 4, "llm": 8, "disco": 8},
+    # navegador itcampo 8→2 e vm3 1→2 (17/12/2026, dono: «organiza tudo pra ir priorizando e abrindo espaco no it campo
+    # pra fazer os ocrs… se quiser parar os sei pra abrir espaco pode fazer. e use todo o poder computacional das vms»):
+    # 12 mil OCR na fila seguram E8→E11 antes da virada da API (19/12); o navegador come RAM/CPU que o OCR usa para baixar
+    # e renderizar. A VM-3 (load 1,5, 7 GB livres) assume parte da captura do SEI.
+    "itcampo": {"cpu_leve": 10, "cpu_pesado": 8, "navegador": 2, "gpu": 4, "llm": 8, "disco": 8},
     # vm3 (15/12/2026, dono: «use todo poder computacional da vm1, 2 e 3»): 2 vCPU que dividem com AIDEA/AICOACH/corvo
     # navegador 0→1 (16/12/2026, dono autorizou a credencial do SEI na VM-3): login real ok pela VM-3, 8 GB livres
-    "vm3": {"cpu_leve": 2, "navegador": 1, "disco": 1},
+    "vm3": {"cpu_leve": 2, "navegador": 2, "disco": 1},
 }
 PESADOS = frozenset({"cpu_pesado", "navegador", "gpu", "disco"})
 SEM_CPU = frozenset({"llm", "materializar"})        # espera de rede / painel: seguem mesmo contido

@@ -496,13 +496,14 @@ def _ppocrv6_disponivel(url: str | None = None) -> bool:
 
 @contextlib.contextmanager
 def _trava_gpu():
-    """Até `JFN_OCR_GPU_VAGAS` leituras ao mesmo tempo na GPU deste nó (padrão 2). 2/12/2026: com uma vaga só, um PDF
+    """Até `JFN_OCR_GPU_VAGAS` leituras ao mesmo tempo na GPU deste nó (padrão 4 desde 17/12/2026). 2/12/2026: com uma vaga só, um PDF
     longo (25+ min) parava a fila inteira; o vLLM do Surya junta pedidos simultâneos em lote (a VRAM dele é fixa). A
     vaga 0 é o `e5.lock` de sempre — o lote legado e a sombra O3.6 seguram o mesmo arquivo e seguem coordenados."""
     import fcntl
     base = Path(os.environ.get(ENV_TRAVA_GPU) or Path.home() / "jfn-gpu" / "ocr" / "e5.lock")
     base.parent.mkdir(parents=True, exist_ok=True)
-    n = max(1, int(os.environ.get("JFN_OCR_GPU_VAGAS") or 2))
+    # 17/12/2026 (dono: abrir espaço no it-campo para o OCR): padrão 2→4, igual às 4 vagas gpu do governador
+    n = max(1, int(os.environ.get("JFN_OCR_GPU_VAGAS") or 4))
     vagas = [base] + [base.with_name(f"{base.name}.{i}") for i in range(1, n)]
     f = None
     for c in vagas:
