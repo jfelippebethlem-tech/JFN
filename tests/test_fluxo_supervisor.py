@@ -523,3 +523,17 @@ def test_volta_seguinte_nao_repete_a_busca_vazia(con, esquema_tmp, monkeypatch):
     finally:
         sup.fechar()
     assert len(chamadas) == 1
+
+
+def test_pericia_so_pela_api_nao_fica_presa_no_ritmo_da_assinatura(monkeypatch):
+    """17/12/2026: com JFN_PERICIA_SO_API a reserva não segura o E11 pelo ritmo da assinatura (a perícia vai pela API);
+    as outras tarefas de ritmo seguem presas; sem a chave, o E11 também."""
+    from types import SimpleNamespace
+    from compliance_agent.fluxo import ritmo as R
+    monkeypatch.setattr(R, "motivo", lambda con, t: "ritmo semanal da assinatura — contido")
+    eu = SimpleNamespace(con=None)
+    monkeypatch.setenv("JFN_PERICIA_SO_API", "AUT-20261217-01")
+    assert S.Supervisor._motivo_ritmo(eu, "pericia_integral") is None
+    assert S.Supervisor._motivo_ritmo(eu, "leitura_integral")
+    monkeypatch.delenv("JFN_PERICIA_SO_API")
+    assert S.Supervisor._motivo_ritmo(eu, "pericia_integral")

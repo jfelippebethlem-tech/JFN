@@ -574,6 +574,8 @@ class Supervisor:
         """O ritmo publicado no PG (vale em qualquer nó; ausente/velho = porta fechada) E o guarda local da
         contingência (limite da conta, teto diário do motor — arquivos da VM-1). Qualquer um fechando, fecha."""
         from compliance_agent.fluxo import ritmo as ritmo_pg
+        if tarefa == "pericia_integral" and os.environ.get("JFN_PERICIA_SO_API", "").strip():
+            return None          # dono 17/12: perícia só pela API paga — o ritmo da ASSINATURA não é dela
         return ritmo_pg.motivo(self.con, tarefa) or motivo_ritmo(tarefa)
 
     def _bloqueio_da_reserva(self, bloqueados: list[str]) -> list[str]:
