@@ -292,9 +292,9 @@ def custo(modelo: str, usage, *, lote: bool = False) -> float:
 
 def estimativa(modelo: str, tokens_entrada: int, max_tokens: int, *, lote: bool = False) -> float:
     pin, pout = _precos(modelo, tokens_entrada)
-    # entrada estimada como escrita de cache: o pior caso da primeira chamada (lote: TTL 1 h, 2×; senão 1,25×)
-    esc = _ESCRITA_CACHE_1H if lote else _ESCRITA_CACHE
-    return (tokens_entrada * pin * esc + max_tokens * pout) / 1e6 * (DESCONTO_LOTE if lote else 1.0)
+    # entrada estimada como escrita de cache (1,25×): o pior caso da primeira chamada. No lote só a parte fixa (sistema)
+    # leva o cache de 1 h (2×) — pequena perto dos documentos; tudo a 1,25× já fica acima do real
+    return (tokens_entrada * pin * _ESCRITA_CACHE + max_tokens * pout) / 1e6 * (DESCONTO_LOTE if lote else 1.0)
 
 
 def _reservar(tarefa: str, est: float) -> str | None:

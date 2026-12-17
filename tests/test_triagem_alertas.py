@@ -122,7 +122,7 @@ def test_lote_api_grava_com_dupla_leitura_e_contabiliza(con):
     cli = LoteDuble({"g0": json.dumps(itens)})
     assert T.enviar_lote_api(con, 2, cliente=cli) == "msgbatch_x"
     req = cli.enviados[0]["params"]
-    assert req["model"] == "claude-haiku-5-5" and req["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert req["model"] == "claude-haiku-5-5" and req["system"][0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}   # lote: 1 h (17/12)
     assert req["output_config"]["format"]["type"] == "json_schema" and req["output_config"]["effort"] == "low"
     assert T.selecionar(con, 10)[0]["id"] == 1          # os do lote pendente não são reenviados
     segunda = lambda p, s: json.dumps({"itens": [{"id": 2, "prioridade": "provavel_falso_positivo"},
