@@ -335,6 +335,14 @@ def _gasto_do_ciclo(d: dict) -> float:
     return max(0.0, d["total_usd"] + d["reservado_usd"] - base)
 
 
+def _erro_pg() -> type:
+    try:
+        import psycopg
+        return psycopg.Error
+    except ImportError:
+        return OSError
+
+
 def _soma_global(no: str, ciclo_id: str, meu_usd: float) -> float | None:
     """Publica o gasto deste nó no ciclo e devolve a soma de TODOS os nós. None = ilegível."""
     try:
@@ -349,7 +357,7 @@ def _soma_global(no: str, ciclo_id: str, meu_usd: float) -> float | None:
         finally:
             con.close()
         return float(r[0])
-    except Exception as e:  # noqa: BLE001 — qualquer falha aqui é «não sei quanto já foi»: recusa
+    except (OSError, RuntimeError, ValueError, TypeError, ImportError, _erro_pg()) as e:   # «não sei quanto já foi»: recusa
         logger.warning("claude_api: soma global do ciclo ilegível (%s)", type(e).__name__)
         return None
 
