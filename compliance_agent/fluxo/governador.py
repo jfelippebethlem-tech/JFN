@@ -35,7 +35,10 @@ SLOTS_INICIAIS: dict[str, dict[str, int]] = {
     # gpu 1→2 (2/12/2026): um PDF longo segurava a fila de OCR inteira; o vLLM junta os dois em lote (ocr._trava_gpu)
     # 16/12/2026: navegador 6→8 — o teto do SEI ficou no máximo (7) com 0,0% de falha por 1h30 e a árvore tinha 15 mil
     # na fila; a memória livre do WSL segura o pesado antes do navegador (MEM_DISP_*), o teto adaptativo corta se falhar
-    "itcampo": {"cpu_leve": 10, "cpu_pesado": 8, "navegador": 8, "gpu": 2, "llm": 8, "disco": 8},
+    # gpu 2→4 (17/12/2026, dono: «resolve o ocr pra tocar as pericias direito. temos a virada da api dia 19/12»): MEDIDO
+    # 174 OCR em 3 h com 1,1 min/job e as 2 vagas sempre cheias — teto ~110/h para 11.967 na fila (~4,5 dias). O servidor
+    # PP-OCRv6 serializa a inferência (_trava); o resto do job (baixar, renderizar) é CPU (24 núcleos) e passa a sobrepor.
+    "itcampo": {"cpu_leve": 10, "cpu_pesado": 8, "navegador": 8, "gpu": 4, "llm": 8, "disco": 8},
     # vm3 (15/12/2026, dono: «use todo poder computacional da vm1, 2 e 3»): 2 vCPU que dividem com AIDEA/AICOACH/corvo
     # navegador 0→1 (16/12/2026, dono autorizou a credencial do SEI na VM-3): login real ok pela VM-3, 8 GB livres
     "vm3": {"cpu_leve": 2, "navegador": 1, "disco": 1},

@@ -106,7 +106,7 @@ def test_slots_iniciais_da_secao_3_4():
     assert g.slots_do_no("vm2") == G.SLOTS_INICIAIS["vm2"] and g.slots_do_no("itcampo") == G.SLOTS_INICIAIS["itcampo"]
     assert G.SLOTS_INICIAIS["vm2"]["navegador"] == 1 and "gpu" not in G.SLOTS_INICIAIS["vm2"]
     # gpu 1→2 (2/12/2026): o vLLM do Surya junta dois documentos em lote (ocr._trava_gpu com 2 vagas)
-    assert G.SLOTS_INICIAIS["itcampo"]["gpu"] == 2 and G.SLOTS_INICIAIS["itcampo"]["navegador"] == 8   # 16/12/2026: 6→8 (teto do SEI no máximo com 0% de falha)
+    assert G.SLOTS_INICIAIS["itcampo"]["gpu"] == 4 and G.SLOTS_INICIAIS["itcampo"]["navegador"] == 8   # gpu 2→4 em 17/12 (OCR p/ a virada da API); navegador 6→8 em 16/12
 
 
 def test_medir_le_a_maquina_sem_quebrar(tmp_path):
