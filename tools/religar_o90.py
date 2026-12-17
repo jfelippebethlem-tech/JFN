@@ -523,7 +523,7 @@ def manutencao_sai() -> list[tuple[str, str]]:
     return [("vm1", f"cp {JFN_SERVICE} ~/.config/jfn/jfn.service.antes-o90-$(date +%s) && "
                     f"sed -i -E 's/^(Environment=\"?JFN_MANUTENCAO)/#O90 \\1/' {JFN_SERVICE} && systemctl --user "
                     "daemon-reload && systemctl --user restart jfn.service"),
-            ("vm1", f"for i in $(seq 60); do curl -sf -o /tmp/o90_painel.html {PAINEL} && break; sleep 2; done; "
+            ("vm1", f"for i in $(seq 60); do curl -sfL -o /tmp/o90_painel.html {PAINEL} && break; sleep 2; done; "
                     "test -s /tmp/o90_painel.html && ! grep -q 'id=\"jfn-manutencao\"' /tmp/o90_painel.html && "
                     "! systemctl --user show jfn.service -p Environment | grep -q 'JFN_MANUTENCAO=1'")]
 

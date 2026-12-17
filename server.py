@@ -844,10 +844,11 @@ async def logout_jfn():
 _HTML_REVALIDA = {"Cache-Control": "no-cache"}
 
 
-@app.get("/", response_class=HTMLResponse)
+@app.get("/")
 async def index():
-    """Painel JFN unificado (mobile-first, dark): visão geral, alertas, SIAFE, sweeps + atalhos. Antigo hub em static/painel.html (aposentado)."""
-    return FileResponse("static/jfn-painel.html", headers=_HTML_REVALIDA)
+    """A raiz abre SÓ o painel novo (dono 13/12/2026: «hoje há 2 painel convivendo. era pra ser apenas o novo»; liberado
+    16/12). O antigo segue em /operacional, sem link, só para os verificadores, até o novo cobrir o que ainda falta."""
+    return RedirectResponse("/painel", status_code=308)
 
 
 @app.get("/auditoria", response_class=HTMLResponse)
