@@ -24,7 +24,7 @@ MSG_ANEXO = ("O arquivo entrada.txt contém, na íntegra, as instruções e os d
 URL = "https://gemini.google.com/app"
 
 
-async def perguntar(texto: str, raciocinio: str | None, prazo_s: int) -> str:
+async def perguntar(texto: str, raciocinio: str | None, prazo_s: int, modo: str | None = None) -> str:
     from patchright.async_api import async_playwright
     async with async_playwright() as p:
         b = await p.chromium.connect_over_cdp(CDP)
@@ -38,13 +38,25 @@ async def perguntar(texto: str, raciocinio: str | None, prazo_s: int) -> str:
             if await temp.count():
                 await temp.click()
                 await pg.wait_for_timeout(1500)
+            menu = pg.locator('[data-test-id="bard-mode-menu-button"]')
+            if modo:
+                # 16/12/2026 22h: o menu virou «Auto / Ajuda no dia a dia (4 Hydrogen) / Neon / Carbon» — o modo é
+                # escolhido pelo nome; sem ele a rodada parava esperando o submenu antigo
+                await menu.click()
+                await pg.wait_for_timeout(800)
+                await pg.get_by_text(modo, exact=True).first.click()
+                await pg.wait_for_timeout(800)
             if raciocinio:
-                await pg.locator('[data-test-id="bard-mode-menu-button"]').click()
+                await menu.click()
                 await pg.wait_for_timeout(800)
-                await pg.get_by_text("Nível de raciocínio").click()
-                await pg.wait_for_timeout(800)
-                await pg.get_by_text(raciocinio, exact=True).click()
-                await pg.wait_for_timeout(800)
+                sub = pg.get_by_text("Nível de raciocínio")
+                if await sub.count():
+                    await sub.first.click()
+                    await pg.wait_for_timeout(800)
+                    await pg.get_by_text(raciocinio, exact=True).first.click()
+                    await pg.wait_for_timeout(800)
+                else:
+                    print(f"gemini_web: sem «Nível de raciocínio» no menu; segue sem {raciocinio!r}", file=sys.stderr)
                 await pg.keyboard.press("Escape")
             ed = pg.locator("rich-textarea .ql-editor").first
             if len(texto) > LIMITE_CAIXA:
@@ -92,9 +104,10 @@ async def perguntar(texto: str, raciocinio: str | None, prazo_s: int) -> str:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--raciocinio", default=None, help="opção do submenu «Nível de raciocínio», texto exato")
+    ap.add_argument("--modo", default=None, help="opção do menu de modos, texto exato (ex.: «Ajuda no dia a dia»)")
     ap.add_argument("--prazo", type=int, default=900)
     a = ap.parse_args(argv)
-    sys.stdout.write(asyncio.run(perguntar(sys.stdin.read(), a.raciocinio, a.prazo)))
+    sys.stdout.write(asyncio.run(perguntar(sys.stdin.read(), a.raciocinio, a.prazo, a.modo)))
     return 0
 
 

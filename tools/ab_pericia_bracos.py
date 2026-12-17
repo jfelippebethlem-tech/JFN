@@ -81,7 +81,7 @@ CODEX_PS = (r"[Console]::InputEncoding = [Console]::OutputEncoding = New-Object 
 
 EXTERNOS = {"codex": ["ssh", "-o", "BatchMode=yes", "it-campo", CODEX_PS],
             "gemini": ["ssh", "-o", "BatchMode=yes", "vm1", "/opt/stealth/venv/bin/python ~/JFN/tools/gemini_web.py "
-                       "--raciocinio Alto --prazo 840"]}
+                       "--modo 'Ajuda no dia a dia' --raciocinio Alto --prazo 840"]}
 
 
 def prompt_externo(P, sis: str, instr: str, documentos: list) -> tuple[str, dict]:
