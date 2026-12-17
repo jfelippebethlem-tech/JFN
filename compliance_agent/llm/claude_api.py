@@ -107,10 +107,17 @@ def modelo_para(tarefa: str) -> str:
     return MODELO_VOLUME if tarefa in sonnet else MODELO_API_PADRAO
 
 
+def opus_liberado() -> bool:
+    return (os.environ.get("JFN_API_OPUS") or _ler_env().get("JFN_API_OPUS") or "0").strip() == "1"
+
+
 def _sem_opus(modelo: str) -> str:
     # pela FAMÍLIA, não pelo id: um Opus de outra versão também não passa pela API (decisão do dono, 13/11/2026).
     # Com a liberação AVULSA (dono, 20/11/2026: "bora usar os créditos de api pra não terminar a cota"), o juízo que
     # pedia Opus cai no Sonnet — melhor que o Haiku; a resposta segue marcada @api e vai à conferência do Opus.
+    # 17/12/2026 (dono: «pode usar opus na api também»): com JFN_API_OPUS=1 (ambiente ou anthropic.env) o Opus passa.
+    if "opus" in (modelo or "").lower() and opus_liberado():
+        return modelo
     if "opus" in (modelo or "").lower():
         destino = MODELO_VOLUME if _avulso_usd() > 0 else MODELO_API_PADRAO
         logger.info("claude_api: Opus pedido pela API — rebaixado para %s (decisão do dono)", destino)

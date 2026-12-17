@@ -240,3 +240,12 @@ def test_avulso_soma_ao_limite_e_juizo_vai_ao_sonnet(tmp_path, monkeypatch):
     assert A._sem_opus("claude-opus-5-5") == A.MODELO_VOLUME and "opus" not in A._sem_opus("claude-opus-5-5")
     f.write_text("ANTHROPIC_API_KEY_JFN=x\nJFN_API_CICLO_DIA=19\nJFN_API_CICLO_USD=200\n")
     assert A._sem_opus("claude-opus-5-5") == A.MODELO_API_PADRAO       # sem avulso: Haiku, como antes
+
+
+def test_opus_pela_api_so_com_a_liberacao_do_dono(monkeypatch):
+    """17/12/2026 (dono: «pode usar opus na api também»): JFN_API_OPUS=1 deixa o Opus passar; sem ela, a regra de 13/11."""
+    monkeypatch.setenv("JFN_API_OPUS", "0")
+    assert "opus" not in A._sem_opus("claude-opus-5-5")
+    monkeypatch.setenv("JFN_API_OPUS", "1")
+    assert A._sem_opus("claude-opus-5-5") == "claude-opus-5-5"
+    assert A._sem_opus("claude-sonnet-5-5") == "claude-sonnet-5-5"

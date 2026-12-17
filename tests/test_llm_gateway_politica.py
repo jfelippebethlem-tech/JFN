@@ -60,7 +60,7 @@ def test_politica_real_e_consistente():
         assert 3 not in pol["tarefas"][t]["camadas"]
     # dono 17/12: perícia pode ir à API (só com JFN_PERICIA_SO_API=<autorização>) — e lá o Opus vira Sonnet
     from compliance_agent.llm import claude_api
-    assert "opus" not in claude_api._sem_opus("claude-opus-5-5")
+    assert ("opus" in claude_api._sem_opus("claude-opus-5-5")) == claude_api.opus_liberado()   # dono 17/12: JFN_API_OPUS
     assert pol["padrao"]["camadas"] == [1]       # tarefa desconhecida nunca cai no pago
     # sem ✅ do dono registrado, nenhum provedor recebe dado pessoal
     assert not any(p.get("aprovada_dono") for p in pol["provedores"].values())
