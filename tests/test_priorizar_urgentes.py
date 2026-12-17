@@ -64,3 +64,17 @@ def test_valor_alto_um_ponto_urgente_dois(con):
     assert PU.aplicar(con, set(), BASE) == {"arvore:devolvidos": 2}
     assert PU.aplicar(con, {"vig"}, BASE, valor={"rico"}) == {"arvore": 2}
     assert PU.aplicar(con, set(), BASE, desfazer=True) == {"arvore": 2}
+
+
+def test_periodo_couto_passa_a_frente_do_urgente_de_fora_e_nunca_alem_de_menos_4(con):
+    """17/12/2026 (dono: «prioridade nas pericias ao periodo governo couto agora»): Couto comum −3 (à frente do urgente
+    de fora, −2); Couto com valor ou urgente −4 (teto: −5 empataria com o estágio anterior); desfazer volta tudo."""
+    for p in ("couto", "couto_rico", "couto_vig", "vig", "comum"):
+        fila.enfileirar(con, "periciar", f"periciar:{p}", {"processo": p}, prioridade=40)
+    couto = {"couto", "couto_rico", "couto_vig"}
+    r = PU.aplicar(con, {"couto_vig", "vig"}, BASE, valor={"couto_rico"}, couto=couto)
+    assert r == {"periciar": 4}
+    assert [_pr(con, f"periciar:{p}") for p in ("couto", "couto_rico", "couto_vig", "vig", "comum")] == [37, 36, 36, 38, 40]
+    assert PU.aplicar(con, {"couto_vig", "vig"}, BASE, valor={"couto_rico"}, couto=couto) == {}     # idempotente
+    assert PU.aplicar(con, set(), BASE, desfazer=True) == {"periciar": 4}
+    assert {_pr(con, f"periciar:{p}") for p in ("couto", "couto_rico", "couto_vig", "vig")} == {40}

@@ -19,6 +19,9 @@ seu estágio (prioridade do contrato − 1). Os contratos são múltiplos de 5: 
 15/12/2026 (dono, item 26: «fila por valor»): dois degraus à frente do estágio. Urgente do dono (ou citado por ele) =
 contrato − 2; processo com OB PAGA ≥ VALOR_ALTO no SIAFE (régua `dominio.pagamento.ob_paga_sql`) = contrato − 1; o
 resto = contrato. Medido na fila da árvore: 1.811 de 15.451 (12%) ≥ R$ 1 mi — cerca de um dia de vazão do E2.
+17/12/2026 (dono: «vamos dar prioridade nas pericias ao periodo governo couto agora»): processo com OB PAGA emitida a
+partir de `governo_couto.INICIO` sobe MAIS 3 pontos, com teto em contrato − 4 (o −5 empataria com o estágio anterior):
+Couto comum = −3 (à frente do urgente de fora do período, −2); Couto com valor alto ou urgente = −4.
 """
 from __future__ import annotations
 
@@ -47,6 +50,21 @@ def de_valor_alto(fonte: sqlite3.Connection, piso: float = VALOR_ALTO) -> set[st
     return {k for k, v in soma.items() if v >= piso}
 
 
+def do_periodo_couto(fonte: sqlite3.Connection) -> set[str]:
+    """Processos (chave canônica) com OB paga emitida em `governo_couto.INICIO` ou depois. `data_emissao` do SIAFE é
+    TEXTO DD/MM/AAAA (ordenar cru ordena por dia): compara em AAAA-MM-DD; linha fora do formato não entra."""
+    from compliance_agent import governo_couto as GC
+    from compliance_agent.dominio import processo_id as PI
+    from compliance_agent.dominio.pagamento import ob_paga_sql
+    iso = "(substr(data_emissao, 7, 4) || '-' || substr(data_emissao, 4, 2) || '-' || substr(data_emissao, 1, 2))"
+    sql = (f"SELECT DISTINCT processo FROM ob_orcamentaria_siafe WHERE COALESCE(processo, '') <> '' "
+           f"AND {ob_paga_sql(fonte)} AND data_emissao GLOB '[0-3][0-9]/[01][0-9]/[12][0-9][0-9][0-9]*' AND {iso} >= ?")
+    return {k for (p,) in fonte.execute(sql, (str(GC.INICIO)[:10],)) if (k := PI.chave_processo(p))}
+
+
+COUTO_A_MAIS, TETO_DEGRAUS = 3, 4
+
+
 def urgentes(fonte: sqlite3.Connection) -> dict[str, frozenset[str]]:
     """{lente: processos} das lentes urgentes do dono, derivados da fonte."""
     from compliance_agent.fluxo import lentes as L
@@ -71,24 +89,26 @@ _DO_URGENTE = ("(COALESCE(payload->>'processo', '') = ANY(%s) OR COALESCE(payloa
 
 
 def aplicar(con, procs: set[str], base: dict[str, int], desfazer: bool = False,
-            valor: set[str] = frozenset()) -> dict[str, int]:
+            valor: set[str] = frozenset(), couto: set[str] = frozenset()) -> dict[str, int]:
     """Ajusta (ou desfaz) e devolve {tipo: subiram, tipo:devolvidos: voltaram ao contrato}. Uma instrução por tipo,
     só sobre 'fila' e só na faixa contrato−2…contrato (o que o dono pôs à mão fora dela fica como está)."""
     out: dict[str, int] = {}
-    lista, val = sorted(procs), sorted(valor)
+    lista, val, cou = sorted(procs), sorted(valor), sorted(couto)
     for tipo, pr in sorted(base.items()):
         if desfazer:
             n = con.execute("UPDATE jobs SET prioridade = %s WHERE tipo = %s AND estado = 'fila' "
-                            "AND prioridade IN (%s, %s)", (pr, tipo, pr - 1, pr - 2)).rowcount
+                            "AND prioridade BETWEEN %s AND %s", (pr, tipo, pr - TETO_DEGRAUS, pr - 1)).rowcount
             if n:
                 out[tipo] = n
             continue
         novos = [r[0] for r in con.execute(
-            "WITH alvo AS (SELECT id, prioridade AS antes, %s - CASE WHEN " + _DO_URGENTE + " THEN 2 "
-            "WHEN COALESCE(payload->>'processo', '') = ANY(%s) THEN 1 ELSE 0 END AS novo FROM jobs "
+            "WITH alvo AS (SELECT id, prioridade AS antes, %s - LEAST(%s, CASE WHEN " + _DO_URGENTE + " THEN 2 "
+            "WHEN COALESCE(payload->>'processo', '') = ANY(%s) THEN 1 ELSE 0 END "
+            "+ CASE WHEN COALESCE(payload->>'processo', '') = ANY(%s) THEN %s ELSE 0 END) AS novo FROM jobs "
             "WHERE tipo = %s AND estado = 'fila' AND prioridade BETWEEN %s AND %s) "
             "UPDATE jobs j SET prioridade = a.novo FROM alvo a WHERE j.id = a.id AND a.novo <> a.antes "
-            "RETURNING a.novo", (pr, lista, lista, val, tipo, pr - 2, pr)).fetchall()]
+            "RETURNING a.novo", (pr, TETO_DEGRAUS, lista, lista, val, cou, COUTO_A_MAIS, tipo,
+                                 pr - TETO_DEGRAUS, pr)).fetchall()]
         subiram, voltaram = sum(1 for x in novos if x < pr), sum(1 for x in novos if x == pr)
         if subiram:
             out[tipo] = subiram
@@ -108,6 +128,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         por_lente = urgentes(fonte)
         valor = de_valor_alto(fonte)
+        couto = do_periodo_couto(fonte)
     finally:
         fonte.close()
     procs = set().union(*por_lente.values()) if por_lente else set()
@@ -116,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if a.aplicar or a.desfazer:
             with con.transaction():
-                r = aplicar(con, procs, base, desfazer=a.desfazer, valor=valor)
+                r = aplicar(con, procs, base, desfazer=a.desfazer, valor=valor, couto=couto)
         else:
             r = {t: con.execute("SELECT count(*) FROM jobs WHERE tipo = %s AND estado = 'fila' AND prioridade = %s "
                                 f"AND {_DO_URGENTE}", (t, p, sorted(procs), sorted(procs))).fetchone()[0]
@@ -127,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
     modo = "desfeito" if a.desfazer else ("aplicado" if a.aplicar else "ENSAIO")
     print(f"priorizar_urgentes: {modo} — {len(procs)} processo(s) urgente(s) {sorted(por_lente)}; "
           f"{len(valor)} com OB paga ≥ R$ {VALOR_ALTO:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") + "; "
+          f"{len(couto)} do período Couto; "
           f"jobs ajustados por tipo {r}")
     return 0
 

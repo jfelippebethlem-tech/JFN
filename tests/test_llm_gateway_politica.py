@@ -54,10 +54,13 @@ def test_politica_real_e_consistente():
     for nome, t in pol["tarefas"].items():
         for c in t["camadas"]:
             assert c in pol["camadas"], (nome, c)
-    assert pol["orcamento_mensal"] == {"teto_usd": 100.0, "corte_fracao": 0.85}
+    assert pol["orcamento_mensal"] == {"teto_usd": 200.0, "corte_fracao": 0.85}   # dono 17/12: US$ 200/mês do plano
     # Opus de juízo/conferência nunca pela API paga (decisão do dono de 13/11/2026)
-    for t in ("verificacao_opus", "conferencia_opus", "juiz_qualidade", "pericia_integral", "canario"):
+    for t in ("verificacao_opus", "conferencia_opus", "juiz_qualidade", "canario"):
         assert 3 not in pol["tarefas"][t]["camadas"]
+    # dono 17/12: perícia pode ir à API (só com JFN_PERICIA_SO_API=<autorização>) — e lá o Opus vira Sonnet
+    from compliance_agent.llm import claude_api
+    assert "opus" not in claude_api._sem_opus("claude-opus-5-5")
     assert pol["padrao"]["camadas"] == [1]       # tarefa desconhecida nunca cai no pago
     # sem ✅ do dono registrado, nenhum provedor recebe dado pessoal
     assert not any(p.get("aprovada_dono") for p in pol["provedores"].values())
