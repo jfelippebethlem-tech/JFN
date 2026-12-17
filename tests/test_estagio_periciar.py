@@ -630,6 +630,25 @@ def test_letra_espacada_vai_juntada_no_envio_e_a_citacao_ancora_no_original(monk
     assert P._localizar_espacado("resto normal", "texto sem letra espaçada, resto normal") is None   # só doc espaçado
 
 
+def test_linha_repetida_vira_marcador_so_ligado_e_a_repeticao_segue_visivel(monkeypatch):
+    """17/12/2026: linha que repete vai como marcador (no documento e entre documentos); a linha curta, os fatos e o
+    texto sem repetição não mudam; desligado, nada muda."""
+    from compliance_agent.adaptadores.llm import prompt_seguro as PS
+    ob = "OB 2026OB01234 pagamento a FORNECEDOR LTDA valor R$ 37.185,71 em 05/05/2026"
+    rod = "Documento assinado eletronicamente por FULANO DE TAL, Servidor, em 05/05/2026"
+    d1 = PS.Documento(documento_id="sei:1", texto=f"{ob}\nok curto\n{ob}\n{rod}", versao_sha256="a" * 64)
+    d2 = PS.Documento(documento_id="sei:2", texto=f"Despacho novo\n{rod}", versao_sha256="b" * 64)
+    fx = PS.Documento(documento_id=P.DOC_FATOS, texto=f"{rod}\n{rod}", versao_sha256="c" * 64)
+    docs = [d1, d2, fx]
+    monkeypatch.delenv(P.ENV_LINHA_REPETIDA, raising=False)
+    assert P.sem_linha_repetida(docs) is docs
+    monkeypatch.setenv(P.ENV_LINHA_REPETIDA, "1")
+    a, b, f = P.sem_linha_repetida(docs)
+    assert a.texto == f"{ob}\nok curto\n[↑ repete a linha 1]\n{rod}"          # OB em dobro segue aparente
+    assert b.texto == "Despacho novo\n[↑ igual à linha 4 do documento sei:1]"
+    assert f is fx                                                             # fatos intactos
+
+
 def test_lacunas_enxutas_so_ligado_e_igual_em_toda_fatia(tmp_path, monkeypatch):
     """12/12/2026: 73% das lacunas/diligências geradas eram descartadas na consolidação. Ligado, a fatia é avisada do
     teto (texto igual em toda fatia ⇒ prefixo cacheado) e do que NÃO é limitado; desligado, o prompt é o de sempre."""

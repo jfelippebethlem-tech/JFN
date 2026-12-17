@@ -1169,6 +1169,44 @@ def _juntar_espacado(texto: str) -> str:
                      if _linha_espacada(ln) else ln for ln in texto.split("\n"))
 
 
+ENV_LINHA_REPETIDA = "JFN_PERICIA_LINHA_REPETIDA"
+
+
+def sem_linha_repetida(documentos: list) -> list:
+    """17/12/2026 (ideia 1 da cota): no ENVIO, linha de 15+ caracteres que REPETE — no mesmo documento ou em outro da
+    fatia (rodapé/cabeçalho do SEI, linha de planilha colada de novo) — vai como marcador «[↑ repete a linha N]» /
+    «[↑ igual à linha N do documento X]», só quando o marcador é menor que a linha; espaço e quebra em excesso somem.
+    A repetição continua VISÍVEL (OB em dobro segue aparente). Fatos e linha do tempo intactos; a citação segue
+    ancorada no original. A/B 17/12, 24 fatias × 2 tiragens: −5,0% dos documentos, graus 88–93% × ruído do Sonnet
+    88–92% (3 tiragens), 0 grave perdido, achados 38/36 × 30–37. Padrão: desligado (interruptor
+    `pericia_linha_repetida`)."""
+    if os.environ.get(ENV_LINHA_REPETIDA, "0").strip() != "1":
+        return documentos
+    from dataclasses import replace
+    saida, vistas = [], {}                       # linha → (documento, nº): vale ENTRE os documentos da fatia
+    for d in documentos:
+        if d.documento_id in (DOC_FATOS, DOC_LINHA):
+            saida.append(d)
+            continue
+        linhas = []
+        for n, ln in enumerate(re.sub(r"\n{3,}", "\n\n", d.texto).split("\n"), 1):
+            ln = re.sub(r"[ \t]{2,}", " ", ln)
+            chave = ln.strip()
+            marca = None
+            if len(chave) >= 15 and chave in vistas:
+                doc, num = vistas[chave]
+                marca = (f"[↑ repete a linha {num}]" if doc == d.documento_id
+                         else f"[↑ igual à linha {num} do documento {doc}]")
+            if marca and len(marca) < len(ln):   # marcador maior que a linha não economiza nada
+                linhas.append(marca)
+            else:
+                vistas.setdefault(chave, (d.documento_id, n))
+                linhas.append(ln)
+        t = "\n".join(linhas)
+        saida.append(d if t == d.texto else replace(d, texto=t, paginas=None))
+    return saida
+
+
 def sem_letra_espacada(documentos: list) -> list:
     """Os documentos como vão ao modelo: trechos de letras espaçadas juntados (interruptor acima). Padrão: intactos."""
     if os.environ.get(ENV_SEM_ESPACADO, "0").strip() != "1":
@@ -1224,7 +1262,7 @@ def juiz_assinatura(con_fluxo=None, modelo: str = MODELO) -> Juiz:
         try:
             r = G.chamar(TAREFA, [{"role": "system", "content": sis_c}, {"role": "user", "content": instr_c}],
                          prompt_version=PROMPT_VERSION, modelo_pref=modelo, classe_dado="interno",
-                         documentos=sem_letra_espacada(documentos), max_tokens=MAX_TOKENS_SAIDA, timeout=900,
+                         documentos=sem_letra_espacada(sem_linha_repetida(documentos)), max_tokens=MAX_TOKENS_SAIDA, timeout=900,
                          so_camadas=[2])
         except (G.SemProvedor, G.OrcamentoEsgotado, G.CamadaForaDaPolitica) as e:
             print(f"periciar: assinatura não julgou — {str(e)[:200]}", file=sys.stderr)

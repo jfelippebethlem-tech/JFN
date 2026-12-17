@@ -84,6 +84,11 @@ CHAVES: dict[str, Chave] = {
                                         "1 = no envio da perícia o texto com um espaço entre cada letra (guia de "
                                         "INSS/FGTS, folha: 12,7% do texto dos maiores processos) vai juntado; a citação "
                                         "segue ancorada no original — estagios/periciar.sem_letra_espacada"),
+    "pericia_linha_repetida": Chave("JFN_PERICIA_LINHA_REPETIDA", "bool", "0",
+                                    "1 = no envio da perícia a linha que repete (no documento ou entre os documentos "
+                                    "da fatia) vai como marcador «[↑ repete a linha N]»; a repetição segue visível e a "
+                                    "citação ancorada no original (A/B 17/12: −5% dos documentos, graus no ruído, 0 "
+                                    "grave perdido) — estagios/periciar.sem_linha_repetida"),
     "pericia_lacunas_enxutas": Chave("JFN_PERICIA_LACUNAS_ENXUTAS", "bool", "0",
                                      "1 = a fatia é avisada do teto real de lacunas/diligências do laudo (73% das "
                                      "geradas eram descartadas na consolidação; 41–46% do texto da resposta) — "
