@@ -300,6 +300,76 @@ def estimativa(modelo: str, tokens_entrada: int, max_tokens: int, *, lote: bool 
     return (tokens_entrada * pin * _ESCRITA_CACHE + max_tokens * pout) / 1e6 * (DESCONTO_LOTE if lote else 1.0)
 
 
+# ── Trava GLOBAL do crédito do mês (dono 17/12/2026: «nunca gasta mais que o disponivel mensalmente na assinatura
+# claude»). O livro-caixa acima é POR NÓ e o teto de cada nó (ciclo + avulso) não enxerga os outros: em 17/12 a VM-2
+# gastou US$ 188 e a soma do ciclo chegou a ~US$ 213 do crédito de US$ 200. Aqui cada nó publica no PG o seu gasto do
+# ciclo (gasto + reservado) e nenhuma reserva passa se a SOMA de todos os nós + a estimativa passar do crédito.
+# Soma ilegível (PG fora, sem DSN) ⇒ recusa: na dúvida, nada sai.
+CREDITO_MENSAL_PADRAO = 200.0
+DDL_CICLO_NOS = ("CREATE TABLE IF NOT EXISTS claude_api_ciclo_nos (no text NOT NULL, ciclo text NOT NULL, "
+                 "usd double precision NOT NULL, em timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (no, ciclo))")
+
+
+def credito_mensal_usd() -> float:
+    """Crédito de API do mês na assinatura do dono (`JFN_API_CREDITO_MENSAL_USD`, padrão US$ 200)."""
+    bruto = os.environ.get("JFN_API_CREDITO_MENSAL_USD") or _ler_env().get("JFN_API_CREDITO_MENSAL_USD") or ""
+    try:
+        return max(0.0, float(bruto)) if bruto else CREDITO_MENSAL_PADRAO
+    except ValueError:
+        return 0.0                                     # valor ilegível: nada sai
+
+
+def _no() -> str:
+    import socket
+    return os.environ.get("JFN_NO") or socket.gethostname()
+
+
+def _chave_ciclo() -> str:
+    c = ciclo()
+    return c["inicio"] if c is not None else datetime.now().strftime("%Y-%m")
+
+
+def _gasto_do_ciclo(d: dict) -> float:
+    c = ciclo()
+    base = _base_ciclo(d, c) if c is not None else 0.0
+    return max(0.0, d["total_usd"] + d["reservado_usd"] - base)
+
+
+def _soma_global(no: str, ciclo_id: str, meu_usd: float) -> float | None:
+    """Publica o gasto deste nó no ciclo e devolve a soma de TODOS os nós. None = ilegível."""
+    try:
+        from compliance_agent.fluxo.fila import conectar
+        con = conectar()
+        try:
+            con.execute(DDL_CICLO_NOS)
+            con.execute("INSERT INTO claude_api_ciclo_nos(no, ciclo, usd) VALUES (%s, %s, %s) ON CONFLICT (no, ciclo) "
+                        "DO UPDATE SET usd = EXCLUDED.usd, em = now()", (no, ciclo_id, round(meu_usd, 6)))
+            r = con.execute("SELECT COALESCE(SUM(usd), 0) FROM claude_api_ciclo_nos WHERE ciclo = %s",
+                            (ciclo_id,)).fetchone()
+        finally:
+            con.close()
+        return float(r[0])
+    except Exception as e:  # noqa: BLE001 — qualquer falha aqui é «não sei quanto já foi»: recusa
+        logger.warning("claude_api: soma global do ciclo ilegível (%s)", type(e).__name__)
+        return None
+
+
+def publicar_ciclo() -> float | None:
+    """Publica o gasto deste nó no ciclo (CLI `publicar`) — semeia a soma global sem gastar nada."""
+    return _soma_global(_no(), _chave_ciclo(), _gasto_do_ciclo(ler_gasto()))
+
+
+def _recusa_global(d: dict, est: float) -> str | None:
+    soma = _soma_global(_no(), _chave_ciclo(), _gasto_do_ciclo(d))
+    if soma is None:
+        return "API: gasto do ciclo nos outros nós ilegível — sem a soma de todos, nada sai (dono 17/12)"
+    credito = credito_mensal_usd()
+    if soma + est > credito - MARGEM_USD:
+        return (f"API: crédito do mês — US$ {soma:.2f} gastos/em curso somando todos os nós + US$ {est:.4f} passam de "
+                f"US$ {credito:.2f} − margem US$ {MARGEM_USD:.2f} (dono 17/12: nunca gastar mais que o disponível)")
+    return None
+
+
 def _reservar(tarefa: str, est: float) -> str | None:
     """Reserva `est` no total e no balde, sob trava. Devolve o motivo da recusa, ou None se reservou."""
     nome = balde(tarefa)
@@ -314,6 +384,9 @@ def _reservar(tarefa: str, est: float) -> str | None:
         if c is not None:
             _base_ciclo(d, c)
         lim = limite_efetivo(d)
+        if (glob := _recusa_global(d, est)):
+            d["recusadas_teto"] += 1
+            return glob
         if d["total_usd"] + d["reservado_usd"] + est > lim:
             d["recusadas_teto"] += 1
             if c is not None:
@@ -358,7 +431,9 @@ def _liquidar(tarefa: str, modelo: str, est: float, usd: float, usage=None, *, e
             m["cache_lido"] += _uso(usage, "cache_read_input_tokens")
             m["saida"] += _uso(usage, "output_tokens")
         d["ultima"] = {"em": _agora(), "tarefa": tarefa, "modelo": modelo, "usd": round(usd, 6)}
-    _mutar(f)
+    d = _mutar(f)
+    if isinstance(d, dict):
+        _soma_global(_no(), _chave_ciclo(), _gasto_do_ciclo(d))     # o custo real entra na soma de todos já
 
 
 def pausar(tarefa: str, motivo: str) -> None:

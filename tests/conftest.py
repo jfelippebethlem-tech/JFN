@@ -202,3 +202,11 @@ def _foco_meio_a_meio(tmp_path_factory, monkeypatch):
     cfg = tmp_path_factory.mktemp("foco") / "foco.yaml"
     cfg.write_text("periodo_couto:\n  ligado: true\n  fracao: 0.5\n", encoding="utf-8")
     monkeypatch.setattr(foco, "CONFIG", cfg)
+
+
+@pytest.fixture(autouse=True)
+def _soma_global_da_api_sem_pg(monkeypatch):
+    """17/12/2026: a trava global do crédito do mês (`claude_api._soma_global`) lê o PG real; sob pytest a soma dos
+    outros nós é zero, salvo o teste que a troca de propósito."""
+    from compliance_agent.llm import claude_api
+    monkeypatch.setattr(claude_api, "_soma_global", lambda no, ciclo, meu: meu)

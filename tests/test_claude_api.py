@@ -285,3 +285,27 @@ def test_ler_imagem_usa_o_haiku_e_lanca_no_balde_ocr_visao(tmp_path, monkeypatch
     assert img["type"] == "image" and img["source"]["media_type"] == "image/png"
     assert C.balde("ocr_visao") == "ocr_visao" and "ocr_visao" in C._BALDES_COM_AUTORIZACAO
     assert C.ler_gasto()["por_balde"]["ocr_visao"]["usd"] > 0
+
+
+def test_credito_do_mes_soma_todos_os_nos_e_recusa_acima(tmp_path, monkeypatch):
+    """17/12/2026 (dono: «nunca gasta mais que o disponivel mensalmente na assinatura claude»): o teto por nó não via
+    os outros — a VM-2 gastou US$ 188 e o ciclo somou ~US$ 213 de US$ 200. A soma de TODOS os nós manda."""
+    from compliance_agent.llm import claude_api as C
+    monkeypatch.setattr(C, "_gasto_arq", lambda: tmp_path / "gasto.json")
+    monkeypatch.setenv("JFN_API_CREDITO_MENSAL_USD", "200")
+    monkeypatch.setattr(C, "_soma_global", lambda no, ciclo, meu: meu + 190.0)     # outros nós já gastaram 190
+    r = C._reservar("pericia_integral", 6.0)
+    assert r and "crédito do mês" in r and "200.00" in r
+    monkeypatch.setattr(C, "_soma_global", lambda no, ciclo, meu: None)             # soma ilegível: nada sai
+    r = C._reservar("pericia_integral", 0.01)
+    assert r and "ilegível" in r
+    monkeypatch.setattr(C, "_soma_global", lambda no, ciclo, meu: meu + 10.0)
+    assert C._reservar("pericia_integral", 1.0) is None
+
+
+def test_credito_mensal_padrao_e_o_do_ultra(monkeypatch):
+    """Ultra = US$ 200/mês de crédito de API (doc oficial «API credits for subscribers», lida 17/12/2026)."""
+    from compliance_agent.llm import claude_api as C
+    monkeypatch.delenv("JFN_API_CREDITO_MENSAL_USD", raising=False)
+    monkeypatch.setattr(C, "_ler_env", lambda: {})
+    assert C.credito_mensal_usd() == 200.0
