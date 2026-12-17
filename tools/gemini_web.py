@@ -21,6 +21,9 @@ CDP = "http://localhost:9333"
 LIMITE_CAIXA = 8000
 MSG_ANEXO = ("O arquivo entrada.txt contém, na íntegra, as instruções e os dados desta tarefa. Siga as instruções do "
              "arquivo exatamente e responda só o que elas pedem.")
+# 16/12/2026: o site renderiza «R$ … R$» como fórmula (LaTeX) e o texto copiado da resposta sai picado (JSON inválido,
+# citação deformada). Dentro de bloco de código nada é renderizado — a resposta é pedida num bloco só.
+MSG_BLOCO = "\n\nEntregue a resposta inteira dentro de UM único bloco de código (```), sem nada fora dele."
 URL = "https://gemini.google.com/app"
 
 
@@ -69,11 +72,11 @@ async def perguntar(texto: str, raciocinio: str | None, prazo_s: int, modo: str 
                 await pg.locator("input[type=file]").first.set_input_files(arq)
                 await pg.wait_for_timeout(6000)
                 await ed.click()
-                await pg.keyboard.type(MSG_ANEXO)
+                await pg.keyboard.type(MSG_ANEXO + MSG_BLOCO.replace("\n", " "))
             else:
                 await ed.click()
                 await ed.evaluate("(el, t) => { el.innerText = t; el.dispatchEvent(new Event('input', {bubbles: true})); }",
-                                  texto)
+                                  texto + MSG_BLOCO)
             await pg.wait_for_timeout(1500)
             n0 = await pg.locator("model-response").count()
             await pg.locator('button[aria-label="Enviar mensagem"], button[aria-label*="Send message" i]').first.click()
