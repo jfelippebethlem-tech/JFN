@@ -69,12 +69,16 @@ _COM_FALLBACK = {MODELO_VOLUME}     # Opus não passa pela API; o Haiku não tem
 
 # Orçamento do dono por BALDE (US$). Tarefas de juízo que caem da assinatura para a API pagam da revisão.
 BALDES_USD = {"triagem_alertas": 10.0, "normalizacao_itens": 10.0, "extracao_sei": 35.0,
-              "revisao_cetica": 20.0, "calibracao": 10.0, "reserva": 15.0}
+              "revisao_cetica": 20.0, "calibracao": 10.0, "reserva": 15.0,
+              # dono 17/12/2026: perícia e E8 pela API com autorização própria (AUT-20261217-01 / -02)
+              "pericia_integral": 150.0, "leitura_integral": 40.0}
+_BALDES_COM_AUTORIZACAO = {"pericia_integral", "leitura_integral"}   # teto já dado pela autorização: fora da escala
 BALDE_DA_TAREFA = {
     "triagem_alertas": "triagem_alertas",
     "normalizacao_itens": "normalizacao_itens",
     "extracao_sei": "extracao_sei",
-    "leitura_integral": "extracao_sei",   # 23/11/2026: extração de fatos do SEI com citação (plano aprovado)
+    "leitura_integral": "leitura_integral",   # 17/12/2026: balde próprio (era extracao_sei, já acima do teto)
+    "pericia_integral": "pericia_integral",   # 17/12/2026: perícia só pela API (antes caía na reserva fechada)
     "pericia_execucao": "revisao_cetica", "pericia_fornecedor": "revisao_cetica",
     "parecer_juridico": "revisao_cetica", "camada_subjetiva": "revisao_cetica",
     "investigacao_risco": "revisao_cetica", "revisao_cetica": "revisao_cetica",
@@ -223,7 +227,8 @@ def _escala_baldes(d: dict) -> float:
     c = ciclo()
     if c is None:
         return 1.0
-    return max(1.0, (_base_ciclo(d, c) + c["usd"] + _avulso_usd()) / sum(BALDES_USD.values()))
+    calibrados = sum(v for k, v in BALDES_USD.items() if k not in _BALDES_COM_AUTORIZACAO)
+    return max(1.0, (_base_ciclo(d, c) + c["usd"] + _avulso_usd()) / calibrados)
 
 
 def disponivel() -> bool:
