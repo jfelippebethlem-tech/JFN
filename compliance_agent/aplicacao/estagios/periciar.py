@@ -1288,6 +1288,102 @@ def juiz_assinatura(con_fluxo=None, modelo: str = MODELO) -> Juiz:
 
 
 # ══ 7. o processo inteiro (handler) e a conferência (efeito) ════════════════════════════════════════════════════
+# 17/12/2026 (dono: «e faz o batch da api entao»; «manda em batch as pericias do opus pra gastar credito da assinatura
+# da api antes da virada 19/12»): com JFN_PERICIA_SO_API=<autorização> E JFN_PERICIA_API_LOTE=1 a perícia vai pela
+# Message Batches API (metade do preço, resposta em minutos até 24 h). Antes do laço, TODAS as fatias ainda sem
+# resposta do processo vão num lote só; o job volta adiado (SemCota) até o lote terminar e então julga as fatias com
+# o texto colhido. O lote é mapeado pela CHAVE da fatia (o prompt leva o contexto do cérebro, que muda entre o envio e
+# a colheita: mapear pelo texto pagaria a mesma fatia de novo) e o mapa da máscara fica junto (desmascarar igual ao
+# do envio). Colhe só o nó que enviou (o livro-caixa do `claude_api` é por nó); fatia com falha volta a ser enviada.
+# Em lote as fatias não recebem o «esgotados» das anteriores (vão juntas): só economia, o agregado é o mesmo.
+ENV_API_LOTE = "JFN_PERICIA_API_LOTE"
+MAX_TOKENS_LOTE = 16000          # Opus com raciocínio: 8.000 cortaria a resposta (corte = None = pagar de novo)
+DDL_LOTES_API = (
+    "CREATE TABLE IF NOT EXISTS pericia_lotes_api(cid TEXT PRIMARY KEY, lote_id TEXT NOT NULL, no TEXT NOT NULL, "
+    "processo TEXT, mapa JSONB, texto TEXT, colhido BOOLEAN NOT NULL DEFAULT false, "
+    "em TIMESTAMPTZ NOT NULL DEFAULT now()); "
+    "CREATE INDEX IF NOT EXISTS ix_pericia_lotes_api_lote ON pericia_lotes_api (lote_id)")
+
+
+def lote_api_ligado() -> bool:
+    return bool(autorizacao_so_api()) and os.environ.get(ENV_API_LOTE, "0").strip() == "1"
+
+
+def cid_fatia(chave_fatia: str) -> str:
+    return "pf-" + hashlib.sha256(f"{chave_fatia}|{versao_julgamento()}".encode("utf-8")).hexdigest()[:40]
+
+
+def texto_para_api(sis: str, instr: str, documentos: list) -> tuple[str, str, dict]:
+    """O (sistema, prompt, mapa da máscara) que `juiz_assinatura` → gateway mandaria (mesma ordem de filtros)."""
+    from compliance_agent.adaptadores.llm import gateway as G
+    sis_c, instr_c = prefixo_do_processo(sis, instr)
+    instr_c, docs = linha_no_prefixo(instr_c, documentos)
+    docs = sem_letra_espacada(sem_linha_repetida(docs))
+    mapa: dict[str, str] = {}
+    s, pr, d = G._mascarar_entrada(sis_c, instr_c, docs, mapa)
+    if G._expostos(s, pr, d):
+        raise ValueError("CPF com DV válido sobrou depois da máscara — nada foi enviado")
+    token = PS.novo_token("\n".join([x.texto for x in d] + [str(v) for x in d for v in x.metadados.values()])) if d else None
+    s, pr = PS.montar(s, pr, d, token=token, compacto=bool(d) and PS.compacta(TAREFA))
+    return s, pr, mapa
+
+
+def juiz_lote_api(con, modelo: str, aut: str, *, api=None, no: str | None = None):
+    """Juiz pela Batch API. `pre_lote([(chave, sis, instr, documentos)], processo)` envia o que falta; `do_lote(chave)`
+    devolve o `Julgamento` colhido ou None (o laço vira SemCota e o job volta adiado)."""
+    import socket
+    from compliance_agent.llm import claude_api as A
+    api = api or A
+    no = no or socket.gethostname()
+    con.execute(DDL_LOTES_API)
+    os.environ["JFN_LLM_AUTORIZACAO_PAGA"] = aut           # o livro confere tarefa, provedor, validade
+
+    def colher_do_no() -> None:
+        for (lote,) in con.execute("SELECT DISTINCT lote_id FROM pericia_lotes_api WHERE no = %s AND NOT colhido",
+                                   (no,)).fetchall():
+            r = api.colher_lote(lote)
+            if r is None:
+                continue
+            for cid, texto in r.items():
+                con.execute("UPDATE pericia_lotes_api SET texto = %s, colhido = true WHERE cid = %s", (texto, cid))
+            con.execute("UPDATE pericia_lotes_api SET colhido = true WHERE lote_id = %s", (lote,))
+
+    def pre_lote(itens: list, processo: str) -> str | None:
+        colher_do_no()
+        cids = {cid_fatia(ch): (ch, sis, instr, docs) for ch, sis, instr, docs in itens}
+        con.execute("DELETE FROM pericia_lotes_api WHERE cid = ANY(%s) AND colhido AND texto IS NULL", (list(cids),))
+        ja = {c for (c,) in con.execute("SELECT cid FROM pericia_lotes_api WHERE cid = ANY(%s)", (list(cids),))}
+        novos = {c: texto_para_api(sis, instr, docs) for c, (_, sis, instr, docs) in cids.items() if c not in ja}
+        if not novos:
+            return None
+        sistemas = {s for s, _, _ in novos.values()}
+        if len(sistemas) == 1:
+            sistema, envio = sistemas.pop(), [(c, pr) for c, (_, pr, _) in novos.items()]
+        else:
+            sistema, envio = "", [(c, f"{s}\n\n{pr}") for c, (s, pr, _) in novos.items()]
+        lote = api.enviar_lote(TAREFA, envio, sistema=sistema, modelo=modelo, max_tokens=MAX_TOKENS_LOTE, effort="high")
+        if lote is None:
+            print(f"periciar: lote da API não enviado — {api.ultimo_motivo}", file=sys.stderr)
+            return None
+        for c, (_, _, mapa) in novos.items():
+            con.execute("INSERT INTO pericia_lotes_api(cid, lote_id, no, processo, mapa) VALUES (%s, %s, %s, %s, %s) "
+                        "ON CONFLICT (cid) DO NOTHING", (c, lote, no, processo, json.dumps(mapa, ensure_ascii=False)))
+        print(f"periciar: lote {lote} — {len(envio)} fatia(s) de {processo} pela Batch API", file=sys.stderr)
+        return lote
+
+    def do_lote(chave_fatia: str):
+        r = con.execute("SELECT texto, mapa FROM pericia_lotes_api WHERE cid = %s AND colhido",
+                        (cid_fatia(chave_fatia),)).fetchone()
+        if not r or r[0] is None:
+            return None
+        return Julgamento(texto=M.desmascarar(r[0], r[1] or {}), motor=f"{api._sem_opus(modelo)}@api-lote")
+
+    def julgar(sis: str, instr: str, documentos: list):            # fora do laço em lote: não julga avulso
+        return None
+    julgar.pre_lote, julgar.do_lote = pre_lote, do_lote
+    return julgar
+
+
 def montar_laudo(p: Preparo, contribs: list[dict], invalidas: list[Fatia], *, modelo: str, ob_paga: float | None,
                  cnpj_resolvido: bool, cerebro: dict) -> dict:
     pecas = list(p.pecas_nao_lidas) + [{"doc_id": d, "motivo": "resposta do modelo inválida (JSON) nesta fatia"}
@@ -1345,14 +1441,22 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
     cerebro = cerebro if cerebro is not None else {"estado": INDISPONIVEL, "motivo": "não consultado"}
     contribs, invalidas = [], []
     motor = modelo
+    pre = getattr(juiz, "pre_lote", None)                  # Batch API: todas as fatias sem resposta num lote só
+    if pre is not None:
+        pre([(f.chave, *montar_prompt(p, f, ob_paga=ob_paga, cerebro=cerebro, sinais=sinais, ficha=ficha,
+                                      regras=regras, esgotados={}), f.documentos)
+             for f in p.fatias if fatia_salva(con, f.chave) is None], processo)
     for f in p.fatias:
         salvo = fatia_salva(con, f.chave)
         if salvo is not None:
             contribs.append(salvo)
             continue
-        sis, instr = montar_prompt(p, f, ob_paga=ob_paga, cerebro=cerebro, sinais=sinais, ficha=ficha, regras=regras,
-                                   esgotados=esgotados(contribs))
-        r = juiz(sis, instr, f.documentos)
+        if pre is not None:
+            r = juiz.do_lote(f.chave)
+        else:
+            sis, instr = montar_prompt(p, f, ob_paga=ob_paga, cerebro=cerebro, sinais=sinais, ficha=ficha,
+                                       regras=regras, esgotados=esgotados(contribs))
+            r = juiz(sis, instr, f.documentos)
         if r is None:
             raise SemCota(f"{processo}: juiz sem cota na fatia {f.idx} de {len(p.fatias)} ({len(p.originais)} peça(s) "
                           f"com texto a julgar, {len(p.reusos)} reaproveitada(s), fonte {p.fonte_texto}) — "
@@ -1473,7 +1577,9 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                     regras = FUNIL.regras_processo(fatos, ob_paga=ob, datas_ob=datas_ob, obs_valores=obs_valores,
                                                    ob_por_credor=ob_por_credor, cnpj=payload.get("cnpj"),
                                                    contratos_siga=(ficha.get("vigencia") or {}).get("contratos"))
-                    r = periciar(pg, processo, juiz_assinatura(cf, modelo), fatos=fatos,
+                    juiz = (juiz_lote_api(pg, modelo, autorizacao_so_api()) if lote_api_ligado()
+                            else juiz_assinatura(cf, modelo))
+                    r = periciar(pg, processo, juiz, fatos=fatos,
                                  ob_paga=ob, cnpj=payload.get("cnpj"), cerebro=contexto_cerebro(processo), eixos=eixos,
                                  con_cap=cap, modelo=modelo, ficha=ficha, sinais=PF.sinais_e10(processo),
                                  regras=regras)

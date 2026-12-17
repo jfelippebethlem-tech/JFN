@@ -84,6 +84,9 @@ CHAVES: dict[str, Chave] = {
                                         "1 = no envio da perícia o texto com um espaço entre cada letra (guia de "
                                         "INSS/FGTS, folha: 12,7% do texto dos maiores processos) vai juntado; a citação "
                                         "segue ancorada no original — estagios/periciar.sem_letra_espacada"),
+    "pericia_api_lote": Chave("JFN_PERICIA_API_LOTE", "bool", "0",
+                              "1 = com pericia_so_api, a perícia vai pela Batch API (metade do preço; job adiado até "
+                              "o lote terminar; colhe o nó que enviou) (dono 17/12)"),
     "pericia_so_api": Chave("JFN_PERICIA_SO_API", "aut", "",
                             "id de autorização do livro config/llm_autorizacoes_pagas.yaml = a perícia julga SÓ pela "
                             "API paga (Sonnet; teto da autorização + ciclo mensal); vazio = assinatura (dono 17/12)"),

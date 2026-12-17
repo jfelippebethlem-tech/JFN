@@ -685,3 +685,58 @@ def test_so_api_vai_na_camada_3_com_a_autorizacao_e_ignora_o_ritmo_da_assinatura
     monkeypatch.delenv(P.ENV_SO_API)
     assert P.juiz_assinatura(None)("sis", "instr", []) is None       # sem a chave: ritmo contido segura, como antes
     assert len(chamadas) == 1
+
+
+@precisa_pg
+def test_lote_api_envia_todas_as_fatias_uma_vez_adia_e_colhe(pg, tmp_path, monkeypatch):
+    """17/12/2026 (dono: «faz o batch da api»): 1ª rodada manda as fatias sem resposta num lote só e o job volta
+    adiado; enquanto o lote corre, nada é reenviado; terminado, as fatias são julgadas com o texto colhido (motor
+    `@api-lote`) e o laudo sai. A fatia com falha volta a ser enviada."""
+    _acervo(tmp_path, monkeypatch, [("Despacho (1000001)", DESPACHO), ("Atesto (1000002)", ATESTO)])
+    falso = _Juiz()
+
+    class Api:
+        ultimo_motivo = ""
+        enviados: list = []
+        pronto = False
+
+        def enviar_lote(self, tarefa, itens, **kw):
+            self.enviados.append((tarefa, itens, kw))
+            return f"lote{len(self.enviados)}"
+
+        def colher_lote(self, lote):
+            if not self.pronto:
+                return None
+            ultimos = self.enviados[int(lote[4:]) - 1][1]
+            return {cid: falso(*self.args[cid]).texto for cid, _ in ultimos}
+
+        @staticmethod
+        def _sem_opus(m):
+            return m
+    api = Api()
+    j = P.juiz_lote_api(pg, "claude-opus-5-5", "AUT-20261217-01", api=api, no="vm2")
+    orig = j.pre_lote
+
+    def pre(itens, processo):                       # guarda o que o juiz real veria, para o dublê responder
+        api.args = {P.cid_fatia(ch): (sis, instr, docs) for ch, sis, instr, docs in itens}
+        return orig(itens, processo)
+    j.pre_lote = pre
+    with pytest.raises(P.SemCota):
+        P.periciar(pg, PROC, j, fatos=[], ob_paga=10000.0, cnpj="11222333000181", cerebro=CEREBRO)
+    assert len(api.enviados) == 1 and api.enviados[0][0] == P.TAREFA
+    assert api.enviados[0][2]["max_tokens"] == P.MAX_TOKENS_LOTE
+    with pytest.raises(P.SemCota):                  # lote em curso: não reenvia
+        P.periciar(pg, PROC, j, fatos=[], ob_paga=10000.0, cnpj="11222333000181", cerebro=CEREBRO)
+    assert len(api.enviados) == 1
+    api.pronto = True
+    r = P.periciar(pg, PROC, j, fatos=[], ob_paga=10000.0, cnpj="11222333000181", cerebro=CEREBRO)
+    assert r["versao"] == 1 and len(api.enviados) == 1
+    assert {m for (m,) in pg.execute("SELECT DISTINCT motor FROM laudo_fatias")} == {"claude-opus-5-5@api-lote"}
+
+
+def test_lote_api_so_liga_com_a_autorizacao(monkeypatch):
+    monkeypatch.setenv(P.ENV_API_LOTE, "1")
+    monkeypatch.delenv(P.ENV_SO_API, raising=False)
+    assert not P.lote_api_ligado()
+    monkeypatch.setenv(P.ENV_SO_API, "AUT-20261217-01")
+    assert P.lote_api_ligado()
