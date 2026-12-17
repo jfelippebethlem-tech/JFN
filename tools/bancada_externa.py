@@ -9,6 +9,7 @@ os mesmos bytes. Nada é gravado no PG.
 
     python -m tools.bancada_externa congelar --n 24          # metade de processos com laudo grave (grau 2)
     python -m tools.bancada_externa rodar --juiz codex       # codex | gemini | claude:<modelo>[#tiragem]
+    python -m tools.bancada_externa rodar --juiz claude:claude-sonnet-5-5~enx   # mesmo juiz, documentos enxugados (17/12)
     python -m tools.bancada_externa relatorio [--ref claude:claude-sonnet-5-5]
 
 Critério (dono 29/11 e 11/12): graus iguais ≥ 95% e ZERO grave perdido contra a referência, dentro do ruído de duas
@@ -90,8 +91,103 @@ def congelar(n: int, por_processo: int = 3) -> int:
     return 0
 
 
+def enxugar(documentos: list) -> list:
+    """17/12/2026 (ideias 1/3/5 da cota, doc `cota-15-ideias-2026-12-16` §6): linha de 15+ caracteres que REPETE — no
+    mesmo documento ou em outro da fatia (o 32% medido em 16/12 era ENTRE documentos) — vira marcador — a repetição continua visível (OB em dobro segue
+    aparente), só o texto não vai de novo — e espaço/quebra em excesso some. Fatos e linha do processo ficam intactos.
+    Só para o braço `~enx` da bancada; a comparação usa o original, então citação que não casa vira achado perdido."""
+    import re
+    from dataclasses import replace
+    from compliance_agent.aplicacao.estagios import periciar as P
+    saida, vistas = [], {}          # vistas: linha → (documento, nº) — vale ENTRE os documentos da fatia (rodapé do SEI)
+    for d in documentos:
+        if d.documento_id in (P.DOC_FATOS, P.DOC_LINHA):
+            saida.append(d)
+            continue
+        linhas = []
+        for n, ln in enumerate(re.sub(r"\n{3,}", "\n\n", d.texto).split("\n"), 1):
+            ln = re.sub(r"[ \t]{2,}", " ", ln)
+            chave = ln.strip()
+            marca = None
+            if len(chave) >= 15 and chave in vistas:
+                doc, num = vistas[chave]
+                marca = (f"[↑ repete a linha {num}]" if doc == d.documento_id
+                         else f"[↑ igual à linha {num} do documento {doc}]")
+            if marca and len(marca) < len(ln):          # marcador maior que a linha não economiza nada
+                linhas.append(marca)
+            else:
+                vistas.setdefault(chave, (d.documento_id, n))
+                linhas.append(ln)
+        t = "\n".join(linhas)
+        saida.append(d if t == d.texto else replace(d, texto=t, paginas=None))
+    return saida
+
+
+# 17/12/2026 (ideia nova da cota): nomes de chave eram 14,6% da saída do Sonnet, campos vazios 3,4%, indentação 3,2%
+# (bruto das 24 respostas da referência). Braço `~curto`: o modelo escreve chaves curtas numa linha e omite LISTA vazia;
+# a resposta volta aos nomes longos antes do intérprete. Os pontos (decisão por ponto) continuam obrigatórios.
+CURTAS = {"grau": "g", "incerto": "inc", "achados": "a", "doc_id": "doc", "citacao": "cit", "descricao": "desc",
+          "fundamento": "fund", "ponto": "pt", "hipotese_inocente": "hi", "discriminante": "disc", "forca_prova": "fp",
+          "valor_em_risco": "vr", "consequencia": "cons", "lacunas": "l", "diligencias": "dl", "pontos": "p"}
+LONGAS = {v: k for k, v in CURTAS.items()}
+
+
+def sis_curto(sis: str) -> str:
+    ini = sis.find('Responda SOMENTE um JSON: {"eixos"')
+    fim = sis.find("Se não puder julgar com segurança", ini)
+    if ini < 0 or fim < 0:
+        raise ValueError("formato da resposta não achado no sistema congelado")
+    trecho = sis[ini:fim]
+    for longa, curta in CURTAS.items():
+        trecho = trecho.replace(f'"{longa}"', f'"{curta}"')
+    legenda = ", ".join(f"{c}={l}" for l, c in CURTAS.items())
+    trecho += (f"CHAVES CURTAS obrigatórias ({legenda}). JSON numa linha só, sem indentação; lista vazia "
+               "(a, l, dl) pode ser omitida — os pontos (p) de TODOS os eixos continuam obrigatórios e o julgamento "
+               "é o mesmo do formato longo. ")
+    return sis[:ini] + trecho + sis[fim:]
+
+
+def resposta_longa(texto: str) -> str:
+    import json
+    import re
+    m = re.search(r"\{.*\}", texto or "", re.S)
+    if not m:
+        return texto
+    try:
+        o = json.loads(m.group(0))
+    except ValueError:
+        return texto
+
+    def volta(x):
+        if isinstance(x, dict):
+            return {LONGAS.get(k, k): volta(v) for k, v in x.items()}
+        if isinstance(x, list):
+            return [volta(v) for v in x]
+        return x
+    o = volta(o)
+    for eixo in (o.get("eixos") or {}).values():
+        if isinstance(eixo, dict):
+            for k in ("achados", "lacunas", "diligencias"):
+                eixo.setdefault(k, [])
+    return json.dumps(o, ensure_ascii=False)
+
+
 def _juiz(nome: str):
     from compliance_agent.aplicacao.estagios import periciar as P
+    if nome.startswith("claude:") and "~curto" in nome:
+        from dataclasses import replace
+        base = P.juiz_assinatura(None, nome.split(":", 1)[1].split("#")[0].split("~")[0])
+
+        def julgar(sis, instr, documentos):
+            r = base(sis_curto(sis), instr, documentos)
+            if r is not None and r.texto:
+                print(f"   saída curta {len(r.texto)} chars", flush=True)
+                r = replace(r, texto=resposta_longa(r.texto))
+            return r
+        return julgar
+    if nome.startswith("claude:") and "~enx" in nome:
+        base = P.juiz_assinatura(None, nome.split(":", 1)[1].split("#")[0].split("~")[0])
+        return lambda sis, instr, documentos: base(sis, instr, enxugar(documentos))
     if nome.startswith("claude:"):
         return P.juiz_assinatura(None, nome.split(":", 1)[1].split("#")[0])
     from tools.ab_pericia_bracos import juiz_externo
