@@ -1897,11 +1897,10 @@ rotinas:
     timeout_s: 3600
     prioridade: 45
     concorrencia: [llm_batch]
-    ativa: false
-    bloqueio: 'parada de obras (24/11/2026) e custo: o balde extracao_sei do claude_api (onde a leitura_integral cai) está acima do teto (US$ 39,20 de 35,00) e a assinatura está contida (51% da semana × ritmo 42%); religar só com o ✅ do dono no teto da leitura (relatório ~/vault/refatoracao/o63-e8.md) e com fatos_001.sql aplicado no esquema public. O acervo (data/sei_arquivo) mora na VM-1: worker da VM-2 só lê depois da cópia por porta única'
+    ativa: true                   # dono 17/12: «pode ligar o E8 pela API também» (AUT-20261217-02)
     nota: 'O6.3. Por processo: job `fatos:<processo>` (handler + efeito do estágio nativo; idempotente pela chave processo|sha do texto|prompt_version|modelo). Volume: `fatos lote enviar --processos <ordem> --teto-usd N --enviar` imprime a estimativa ANTES e recusa acima do teto; esta rotina só COLHE os lotes prontos (a colheita não gasta). Substitui leitura_integral_assinatura quando religar'
     agenda:
-    - {cron: '50 */2 * * *'}
+    - {cron: '*/20 * * * *'}         # 17/12: colher a cada 20 min (lotes da virada de 19/12)
     origem: [leitura_integral_colher]
     efeito: {descricao: 'lotes prontos colhidos: fatos ancorados (texto[inicio:fim] = citação) gravados por chave de fatia e leituras com cobertura', so_rc: 'a colheita imprime o resumo por lote (gravadas/descartadas/inválidas/processos concluídos); a prova por processo é o efeito do job fatos:<processo> (recontagem + amostra de 20 reaberta no acervo)'}
   periciar_e11:

@@ -25,3 +25,12 @@ autorizacoes:
     provedores: [api_anthropic]
     teto_usd: 200.00
     motivo: "perícia E11 só pela API (créditos mensais do plano), enquanto a assinatura segue contida pelo ritmo"
+  - id: AUT-20261217-02
+    quem: dono
+    quando: "2026-12-17T10:59:00-03:00"
+    ate: "2027-01-19T19:00:00-03:00"
+    registro: "chat do Claude Code, 17/12/2026 11h01 BRT: «pode ligar o E8 pela API também»"
+    tarefas: [leitura_integral]
+    provedores: [api_anthropic]
+    teto_usd: 40.00
+    motivo: "E8 (fatos) em lote Haiku pela API para alimentar a perícia do período Couto antes da virada de 19/12"
