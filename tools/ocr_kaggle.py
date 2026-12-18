@@ -34,6 +34,21 @@ def _pendentes(con, limite: int) -> list[tuple[int, str, dict]]:
                        (limite,)).fetchall()
 
 
+def em_voo(pasta: Path) -> set[str]:
+    """sha dos PDFs que outro lote AINDA em curso já levou (pasta irmã com `pdfs/` — o ciclo apaga o `pdfs/` depois de
+    importar). 18/12/2026: várias contas do Kaggle (dono, Mariana, Helena) no mesmo dia — sem isto, duas exportações
+    seguidas levavam os mesmos documentos da cauda da fila."""
+    out: set[str] = set()
+    for m in pasta.parent.glob("*/manifesto.json"):
+        if m.parent == pasta or not (m.parent / "pdfs").is_dir():
+            continue
+        try:
+            out |= {str(i["arquivo"]).removesuffix(".pdf") for i in json.loads(m.read_text(encoding="utf-8"))["itens"]}
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
 def exportar(pasta: Path, max_mb: float, max_docs: int, no: str = "itcampo", varrer: int = 3000) -> dict:
     from compliance_agent.aplicacao.estagios import Contexto
     from compliance_agent.aplicacao.estagios import ocr as O
@@ -41,7 +56,7 @@ def exportar(pasta: Path, max_mb: float, max_docs: int, no: str = "itcampo", var
     from compliance_agent.fluxo import fila
     (pasta / "pdfs").mkdir(parents=True, exist_ok=True)
     cf, con = fila.conectar(), T.conectar(None, None)
-    itens, total, vistos, pulados = [], 0, set(), {}
+    itens, total, vistos, pulados = [], 0, em_voo(pasta), {}
     # 18/12/2026 (piloto): as 203 páginas do topo da fila JÁ estavam no cache (jobs que voltaram depois do OCR) — só
     # exporta página cuja imagem o E5 ainda não leu com este motor
     motor = O.ExecutorPPOCRv6().motor()

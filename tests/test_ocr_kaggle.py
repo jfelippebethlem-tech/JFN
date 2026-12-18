@@ -39,3 +39,19 @@ def test_resultado_de_outro_lote_e_recusado(tmp_path):
     r, m = _arqs(tmp_path, "a" * 64)
     man = json.loads(m.read_text()); man["lote"] = "L2"; m.write_text(json.dumps(man))
     assert "recusado" in K.importar(r, m, MOTOR, tmp_path)
+
+
+def test_em_voo_pula_o_que_outro_lote_em_curso_levou(tmp_path):
+    """18/12/2026: várias contas do Kaggle — o PDF que outro lote ainda em curso levou não é exportado de novo; o lote
+    já importado (sem `pdfs/`) não segura nada."""
+    import json as _j
+    from tools import ocr_kaggle as K
+    for nome, com_pdfs, arq in (("a", True, "s1.pdf"), ("b", False, "s2.pdf")):
+        d = tmp_path / nome
+        d.mkdir()
+        (d / "manifesto.json").write_text(_j.dumps({"lote": nome, "itens": [{"arquivo": arq}]}))
+        if com_pdfs:
+            (d / "pdfs").mkdir()
+    eu = tmp_path / "c"
+    eu.mkdir()
+    assert K.em_voo(eu) == {"s1"}
