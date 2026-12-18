@@ -10,11 +10,11 @@ TEXTO = "CONTRATO Nº 12/2025 — valor R$ 1.234,56 pago em 10/03/2025"
 
 
 def _arqs(tmp_path, img_sha_controle):
-    man = {"dpi": 200, "itens": [{"arquivo": "a.pdf", "paginas": [1, 2],
+    man = {"lote": "L1", "dpi": 200, "itens": [{"arquivo": "a.pdf", "paginas": [1, 2],
                                   "controle": {"pagina": 1, "img_sha": img_sha_controle}}]}
-    regs = [{"arquivo": "a.pdf", "pagina": 1, "img_sha": "a" * 64, "texto": TEXTO, "linhas": [], "largura": 10,
+    regs = [{"lote": "L1", "arquivo": "a.pdf", "pagina": 1, "img_sha": "a" * 64, "texto": TEXTO, "linhas": [], "largura": 10,
              "altura": 20, "motor_kaggle": "kaggle-x"},
-            {"arquivo": "a.pdf", "pagina": 2, "img_sha": "b" * 64, "texto": "", "linhas": [], "largura": 10,
+            {"lote": "L1", "arquivo": "a.pdf", "pagina": 2, "img_sha": "b" * 64, "texto": "", "linhas": [], "largura": 10,
              "altura": 20}]
     (tmp_path / "m.json").write_text(json.dumps(man))
     (tmp_path / "r.jsonl").write_text("\n".join(json.dumps(r) for r in regs))
@@ -33,3 +33,9 @@ def test_raster_divergente_recusa_o_lote_inteiro(tmp_path):
     r, m = _arqs(tmp_path, "c" * 64)
     assert "recusado" in K.importar(r, m, MOTOR, tmp_path)
     assert O.CacheImagem(tmp_path / O.PASTA_DEDUP).obter("a" * 64, MOTOR) is None
+
+
+def test_resultado_de_outro_lote_e_recusado(tmp_path):
+    r, m = _arqs(tmp_path, "a" * 64)
+    man = json.loads(m.read_text()); man["lote"] = "L2"; m.write_text(json.dumps(man))
+    assert "recusado" in K.importar(r, m, MOTOR, tmp_path)

@@ -77,7 +77,8 @@ def exportar(pasta: Path, max_mb: float, max_docs: int, no: str = "itcampo", var
     finally:
         cf.close()
         con.close()
-    man = {"dpi": O.DPI, "itens": itens}
+    import uuid
+    man = {"lote": uuid.uuid4().hex[:12], "dpi": O.DPI, "itens": itens}
     (pasta / "manifesto.json").write_text(json.dumps(man, ensure_ascii=False), encoding="utf-8")
     return {"docs": len(itens), "paginas": sum(len(i["paginas"]) for i in itens), "mb": round(total / 1e6, 1),
             "pulados": pulados}
@@ -89,6 +90,9 @@ def importar(resultados: Path, manifesto: Path, motor_local: str | None = None, 
     from compliance_agent.aplicacao.estagios import texto as T
     man = json.loads(manifesto.read_text(encoding="utf-8"))
     regs = [json.loads(ln) for ln in resultados.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    # 18/12/2026: o notebook montou a versão ANTERIOR do dataset (mesmo nome) e leu o lote velho — só vale o do manifesto
+    if any(r.get("lote") != man.get("lote") for r in regs):
+        return {"recusado": f"resultados de outro lote (manifesto {man.get('lote')}) — nada importado"}
     por = {(r["arquivo"], r["pagina"]): r for r in regs}
     for it in man["itens"]:
         r = por.get((it["arquivo"], it["controle"]["pagina"]))

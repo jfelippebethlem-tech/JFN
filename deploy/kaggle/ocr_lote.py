@@ -68,7 +68,7 @@ with open("/kaggle/working/resultados.jsonl", "w") as out:
                 Image.fromarray(img).save(buf, format="PNG")              # = ExecutorPPOCRv6.ler_img
                 im, fator, (larg, alt) = srv.abrir(buf.getvalue())
                 r = ler(im)
-                out.write(json.dumps({"arquivo": it["arquivo"], "pagina": p, "img_sha": h.hexdigest(),
+                out.write(json.dumps({"lote": man.get("lote"), "arquivo": it["arquivo"], "pagina": p, "img_sha": h.hexdigest(),
                                       "texto": r["texto"], "linhas": srv.reescalar(r["linhas"], fator),
                                       "largura": int(larg), "altura": int(alt), "motor_kaggle": MOTOR},
                                      ensure_ascii=False) + "\n")
