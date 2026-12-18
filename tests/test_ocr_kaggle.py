@@ -1,0 +1,35 @@
+# -*- coding: utf-8 -*-
+"""Pré-leitura do E5 no Kaggle (18/12/2026): a importação só enche o cache de imagem; raster divergente recusa o lote."""
+import json
+
+from compliance_agent.aplicacao.estagios import ocr as O
+from tools import ocr_kaggle as K
+
+MOTOR = "ppocrv6@teste"
+TEXTO = "CONTRATO Nº 12/2025 — valor R$ 1.234,56 pago em 10/03/2025"
+
+
+def _arqs(tmp_path, img_sha_controle):
+    man = {"dpi": 200, "itens": [{"arquivo": "a.pdf", "paginas": [1, 2],
+                                  "controle": {"pagina": 1, "img_sha": img_sha_controle}}]}
+    regs = [{"arquivo": "a.pdf", "pagina": 1, "img_sha": "a" * 64, "texto": TEXTO, "linhas": [], "largura": 10,
+             "altura": 20, "motor_kaggle": "kaggle-x"},
+            {"arquivo": "a.pdf", "pagina": 2, "img_sha": "b" * 64, "texto": "", "linhas": [], "largura": 10,
+             "altura": 20}]
+    (tmp_path / "m.json").write_text(json.dumps(man))
+    (tmp_path / "r.jsonl").write_text("\n".join(json.dumps(r) for r in regs))
+    return tmp_path / "r.jsonl", tmp_path / "m.json"
+
+
+def test_importa_no_cache_com_procedencia_e_pula_vazia(tmp_path):
+    r, m = _arqs(tmp_path, "a" * 64)
+    assert K.importar(r, m, MOTOR, tmp_path) == {"gravadas": 1, "inuteis": 1, "ja_havia": 0}
+    le, origem = O.CacheImagem(tmp_path / O.PASTA_DEDUP).obter("a" * 64, MOTOR)
+    assert le.texto == TEXTO and origem.startswith("kaggle T4")
+    assert K.importar(r, m, MOTOR, tmp_path)["ja_havia"] == 1           # idempotente
+
+
+def test_raster_divergente_recusa_o_lote_inteiro(tmp_path):
+    r, m = _arqs(tmp_path, "c" * 64)
+    assert "recusado" in K.importar(r, m, MOTOR, tmp_path)
+    assert O.CacheImagem(tmp_path / O.PASTA_DEDUP).obter("a" * 64, MOTOR) is None

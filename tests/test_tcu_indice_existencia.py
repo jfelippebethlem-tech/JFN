@@ -22,6 +22,14 @@ import pytest
 from tools import tcu_indice_existencia as T
 
 
+@pytest.fixture(autouse=True)
+def _sem_guarda_de_carga(monkeypatch):
+    """18/12/2026: `_guarda()` lê o load REAL da máquina e espera até 1 h com load ≥ 4 — no nó do portão (VM-2 load
+    10–13) o teste da conexão que cai ficava 900 s parado e o portão abortava o lote inteiro (193 arquivos)."""
+    monkeypatch.setattr(T, "_guarda", lambda: None)
+    monkeypatch.setattr(T.time, "sleep", lambda *_: None)
+
+
 @pytest.fixture()
 def con(tmp_path, monkeypatch):
     monkeypatch.setattr(T, "_DB", tmp_path / "t.db")
