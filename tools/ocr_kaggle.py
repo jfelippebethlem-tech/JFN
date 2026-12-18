@@ -66,7 +66,8 @@ def exportar(pasta: Path, max_mb: float, max_docs: int, no: str = "itcampo", var
                     pulados["ja_em_cache"] = pulados.get("ja_em_cache", 0) + 1
                     continue
                 controle = hs[pags[0]]
-            except Exception as e:                      # o E5 trata o job; aqui só não exporta
+            except (O.ErroPermanente, O.ErroInferencia, OSError, RuntimeError, ValueError, KeyError) as e:
+                # o E5 trata o job (PDF ausente, item legado, raster); aqui só não exporta
                 pulados[type(e).__name__] = pulados.get(type(e).__name__, 0) + 1
                 continue
             vistos.add(sha)
