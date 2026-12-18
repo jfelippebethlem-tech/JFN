@@ -11,6 +11,11 @@ WorkingDirectory=%h/JFN-worker
 ExecStart=%h/ocr-ppocrv6/bin/python deploy/itcampo/ocr_gpu/ppocrv6_servidor.py
 Restart=always
 RestartSec=15
+# 18/12/2026 MEDIDO: o processo vaza ~0,2 GB/h (1,3 GB ao subir → 6,1 GB em 25 h) e a falta de RAM no WSL segurava o
+# OCR inteiro (governador «neutro/contido» por mem full 5–10). Religa a cada 8 h (a página em curso falha e o job volta) e
+# mata antes de passar de 5 GB.
+RuntimeMaxSec=8h
+MemoryMax=5G
 Nice=5
 
 [Install]
