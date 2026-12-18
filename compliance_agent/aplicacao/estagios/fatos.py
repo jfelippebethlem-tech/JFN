@@ -1023,10 +1023,11 @@ def lote_enviar(con, processos: list[str], teto_usd: float, enviar: bool) -> dic
     pelo livro-caixa dele (baldes, teto do ciclo) e pode recusar — a recusa é impressa, nunca contornada."""
     from compliance_agent.adaptadores.llm import gateway as G
     from compliance_agent.llm import claude_api as C
-    lidos, tabs = ja_lidos(con), tabelas_lidas(con)
+    lidos, tabs, txt = ja_lidos(con), tabelas_lidas(con), textos_ja_lidos(con)
     itens, mapas, resumo = [], {}, {"processos": 0, "fatias": 0, "fora_da_porta": 0, "ja_lidos": 0}
+    cap = _conectar_captura({})   # 18/12/2026: sem o PG da captura o preparo caía no legado — «sem acervo» em 36/36
     for proc in processos:
-        p = preparar(proc, lidos, tabs)
+        p = preparar(proc, lidos, tabs, con_cap=cap, textos_lidos=txt)
         if p.fora_da_porta:
             resumo["fora_da_porta"] += 1
             print(f"fora da porta: {proc} — {p.fora_da_porta}", file=sys.stderr)
@@ -1092,13 +1093,14 @@ def lote_colher(con) -> list[dict]:
             saidas.append({"lote": lote, "estado": "em curso"})
             continue
         mapas = json.loads(arq.read_text(encoding="utf-8"))
-        lidos, tabs = ja_lidos(con), tabelas_lidas(con)
+        lidos, tabs, txt = ja_lidos(con), tabelas_lidas(con), textos_ja_lidos(con)
+        cap = _conectar_captura({})   # a MESMA porta do envio: mesma fatia, mesma chave
         por_proc: dict[str, list[str]] = {}
         for cid, info in mapas.items():
             por_proc.setdefault(info["processo"], []).append(cid)
         r = {"lote": lote, "gravadas": 0, "descartadas": 0, "invalidas": 0, "processos_concluidos": 0}
         for proc, cids in por_proc.items():
-            p = preparar(proc, lidos, tabs)
+            p = preparar(proc, lidos, tabs, con_cap=cap, textos_lidos=txt)
             fat = {f.chave: f for f in p.fatias}
             invalidas = []
             for cid in cids:

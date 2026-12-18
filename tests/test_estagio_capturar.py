@@ -116,7 +116,9 @@ def test_mesma_posse_e_idempotente_e_efeito_pega_arquivo_trocado(pg, monkeypatch
 
 
 @precisa_pg
-def test_legado_ja_guardado_nao_e_rebaixado(pg, monkeypatch, tmp_path):  # noqa: F811
+def test_legado_so_texto_e_baixado(pg, monkeypatch, tmp_path):  # noqa: F811
+    """18/12/2026 (dono: «baixar os PDFs»): o texto do legado sem PDF NÃO é guardado — o E8 exige o binário de cada
+    peça; antes o delta o pulava e o processo ficava barrado para sempre. Com o PDF, o delta segue só no que falta."""
     con, nome = pg
     docs = arvore_falsa(50)
     nav = SEIFalso(docs)
@@ -127,7 +129,10 @@ def test_legado_ja_guardado_nao_e_rebaixado(pg, monkeypatch, tmp_path):  # noqa:
         con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de) VALUES "
                     "(%s,%s,%s,100,'sei_arquivo','x','texto')", (PROC, k, "t" + k))
     r, ok = _e3(nome, 1, tmp_path)
-    assert ok and sorted(nav.baixados[0]) == list(range(45, 50)) and len(r.efeito["versoes"]) == 5
+    assert ok and sorted(nav.baixados[0]) == list(range(50)) and len(r.efeito["versoes"]) == 50
+    assert C.com_binario(con, PROC) == set(ids[:50])
+    r2, ok2 = _e3(nome, 2, tmp_path)                                      # com o PDF: nada rebaixado
+    assert ok2 and nav.baixados[1] == []
 
 
 def test_captura_fora_da_vm2_e_espelhada_e_conferida(tmp_path, monkeypatch):

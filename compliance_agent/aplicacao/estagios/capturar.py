@@ -61,6 +61,15 @@ def sha256_arquivo(p: Path) -> str:
     return h.hexdigest()
 
 
+def com_binario(con, processo: str) -> set[str]:
+    """doc_id com PDF (versão `binario` válida) — o que o E3 já TEM. 18/12/2026 (dono: «baixar os PDFs»): o texto do
+    legado (`hash_de='texto'`, origem sei_arquivo, sem PDF) contava como guardado e o delta nunca o baixava, mas o E8
+    exige o binário de cada peça (E4→E5→E6 conferido): 159.981 documentos em 2.598 processos barrados para sempre, e o
+    E8 repedia o E3 a cada 6 h sem efeito (laço). `A.capturados` (com o legado) segue valendo para o E2."""
+    return {r[0] for r in con.execute(f"SELECT DISTINCT v.doc_id FROM versoes v WHERE v.processo = %s AND "
+                                      f"v.hash_de = 'binario' AND NOT COALESCE({A._FORA}, false)", (processo,))}
+
+
 def guardados_do_pg(con, processo: str) -> dict:
     """O que o PG já tem do processo, no formato de `captura_delta.exportar_guardados` (chars > 0 = tem versão).
     Título e id_documento: os de `documentos` (o E2 os regrava com a árvore VIVA) só se alguma versão foi capturada
@@ -69,7 +78,7 @@ def guardados_do_pg(con, processo: str) -> dict:
     linhas = con.execute(
         "SELECT d.doc_id, COALESCE(d.titulo, ''), COALESCE(max(v.chars), 0), count(v.sha256), "
         "COALESCE(d.id_documento, '') FROM documentos d JOIN versoes v ON v.processo = d.processo AND "
-        f"v.doc_id = d.doc_id AND NOT COALESCE({A._FORA}, false) WHERE d.processo = %s "
+        f"v.doc_id = d.doc_id AND v.hash_de = 'binario' AND NOT COALESCE({A._FORA}, false) WHERE d.processo = %s "
         "GROUP BY d.doc_id, d.titulo, d.id_documento ORDER BY d.doc_id", (processo,)).fetchall()
     cap = A.identidade_capturada(con, processo)
     docs = []
@@ -206,7 +215,7 @@ def conferir(con, efeito: dict) -> dict:
     man = _ler_json(outdir / "manifest.json")
     entradas = [e for e in (man.get("docs") or []) if isinstance(e, dict)]
     ids = DI.ids_documentos([{"titulo": e.get("titulo", ""), "i": e.get("i")} for e in entradas])
-    tem = A.capturados(con, proc)
+    tem = com_binario(con, proc)
     restr = restritos_da_arvore(con, proc)
     ident = A.identidade_capturada(con, proc)
     if outdir.name.endswith(SUFIXO_PUBLICA):    # 12/12: a identidade da pública só se compara com versão DELA
@@ -330,7 +339,7 @@ def espelhar(outdir: Path, no: str | None) -> dict | None:
 
 def capturar(con, nav, processo: str, ctx: Contexto, raiz: Path, lente: list[str]) -> dict:
     inicio = time.strftime("%Y-%m-%d %H:%M:%S%z")
-    ja = A.capturados(con, processo)
+    ja = com_binario(con, processo)
     vig = con.execute("SELECT docs FROM arvore_leitura WHERE processo = %s ORDER BY id DESC LIMIT 1",
                       (processo,)).fetchone()
     if vig:                                     # retificado não "já tinha": se não vier agora, é omitido
@@ -390,7 +399,7 @@ def complemento_publico(con, processo: str, ctx: Contexto, raiz: Path, lente: li
         return {"ok": None, "motivo": f"pesquisa pública indisponível ({type(e).__name__}: {str(e)[:120]})"}
     docs = lido["docs"]
     ids = DI.ids_documentos([{"titulo": d.get("t", ""), "i": i} for i, d in enumerate(docs)])
-    tem = A.capturados(con, processo)
+    tem = com_binario(con, processo)
     faltam = [k for k, d in zip(ids, docs) if k not in tem and (d.get("u") or d.get("crc"))]
     if not faltam:
         return None
