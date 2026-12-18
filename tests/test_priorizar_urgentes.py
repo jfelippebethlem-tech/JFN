@@ -78,3 +78,16 @@ def test_periodo_couto_passa_a_frente_do_urgente_de_fora_e_nunca_alem_de_menos_4
     assert PU.aplicar(con, {"couto_vig", "vig"}, BASE, valor={"couto_rico"}, couto=couto) == {}     # idempotente
     assert PU.aplicar(con, set(), BASE, desfazer=True) == {"periciar": 4}
     assert {_pr(con, f"periciar:{p}") for p in ("couto", "couto_rico", "couto_vig", "vig")} == {40}
+
+
+def test_pericia_nova_leva_a_cadeia_ao_teto_e_reperica_estacionada_nao(con):
+    """18/12/2026 (dono: «queremos novas pericias»): a cadeia do processo com E11 elegível vai a contrato − 4; a
+    re-perícia estacionada (disponivel_em no futuro) não conta."""
+    fila.enfileirar(con, "periciar", "periciar:nova", {"processo": "nova"}, prioridade=40)
+    fila.enfileirar(con, "periciar", "periciar:velha", {"processo": "velha"}, prioridade=40, atraso_s=10 ** 6)
+    for p in ("nova", "velha"):
+        fila.enfileirar(con, "arvore", f"arvore:{p}", {"processo": p}, prioridade=50)
+    assert PU.de_pericia_nova(con) == {"nova"}
+    PU.aplicar(con, set(), BASE, nova=PU.de_pericia_nova(con))
+    assert (_pr(con, "arvore:nova"), _pr(con, "periciar:nova")) == (46, 36)
+    assert (_pr(con, "arvore:velha"), _pr(con, "periciar:velha")) == (50, 40)

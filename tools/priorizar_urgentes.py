@@ -88,12 +88,20 @@ def prioridades_base() -> dict[str, int]:
 _DO_URGENTE = ("(COALESCE(payload->>'processo', '') = ANY(%s) OR COALESCE(payload->>'citado_por', '') = ANY(%s))")
 
 
+def de_pericia_nova(con) -> set[str]:
+    """18/12/2026 (dono: «queremos novas pericias»): processo com perícia (E11) esperando na fila, elegível agora — a
+    re-perícia estacionada (disponivel_em no futuro) fica de fora. A cadeia dele vai ao teto (contrato − 4)."""
+    return {p for (p,) in con.execute("SELECT payload->>'processo' FROM jobs WHERE tipo = 'periciar' AND estado = 'fila' "
+                                      "AND disponivel_em <= now() AND payload ? 'processo'")}
+
+
 def aplicar(con, procs: set[str], base: dict[str, int], desfazer: bool = False,
-            valor: set[str] = frozenset(), couto: set[str] = frozenset()) -> dict[str, int]:
+            valor: set[str] = frozenset(), couto: set[str] = frozenset(),
+            nova: set[str] = frozenset()) -> dict[str, int]:
     """Ajusta (ou desfaz) e devolve {tipo: subiram, tipo:devolvidos: voltaram ao contrato}. Uma instrução por tipo,
     só sobre 'fila' e só na faixa contrato−2…contrato (o que o dono pôs à mão fora dela fica como está)."""
     out: dict[str, int] = {}
-    lista, val, cou = sorted(procs), sorted(valor), sorted(couto)
+    lista, val, cou, nov = sorted(procs), sorted(valor), sorted(couto), sorted(nova)
     for tipo, pr in sorted(base.items()):
         if desfazer:
             n = con.execute("UPDATE jobs SET prioridade = %s WHERE tipo = %s AND estado = 'fila' "
@@ -104,10 +112,11 @@ def aplicar(con, procs: set[str], base: dict[str, int], desfazer: bool = False,
         novos = [r[0] for r in con.execute(
             "WITH alvo AS (SELECT id, prioridade AS antes, %s - LEAST(%s, CASE WHEN " + _DO_URGENTE + " THEN 2 "
             "WHEN COALESCE(payload->>'processo', '') = ANY(%s) THEN 1 ELSE 0 END "
+            "+ CASE WHEN COALESCE(payload->>'processo', '') = ANY(%s) THEN %s ELSE 0 END "
             "+ CASE WHEN COALESCE(payload->>'processo', '') = ANY(%s) THEN %s ELSE 0 END) AS novo FROM jobs "
             "WHERE tipo = %s AND estado = 'fila' AND prioridade BETWEEN %s AND %s) "
             "UPDATE jobs j SET prioridade = a.novo FROM alvo a WHERE j.id = a.id AND a.novo <> a.antes "
-            "RETURNING a.novo", (pr, TETO_DEGRAUS, lista, lista, val, cou, COUTO_A_MAIS, tipo,
+            "RETURNING a.novo", (pr, TETO_DEGRAUS, lista, lista, val, cou, COUTO_A_MAIS, nov, TETO_DEGRAUS, tipo,
                                  pr - TETO_DEGRAUS, pr)).fetchall()]
         subiram, voltaram = sum(1 for x in novos if x < pr), sum(1 for x in novos if x == pr)
         if subiram:
@@ -136,8 +145,9 @@ def main(argv: list[str] | None = None) -> int:
     con = conectar()
     try:
         if a.aplicar or a.desfazer:
+            nova = de_pericia_nova(con)
             with con.transaction():
-                r = aplicar(con, procs, base, desfazer=a.desfazer, valor=valor, couto=couto)
+                r = aplicar(con, procs, base, desfazer=a.desfazer, valor=valor, couto=couto, nova=nova)
         else:
             r = {t: con.execute("SELECT count(*) FROM jobs WHERE tipo = %s AND estado = 'fila' AND prioridade = %s "
                                 f"AND {_DO_URGENTE}", (t, p, sorted(procs), sorted(procs))).fetchone()[0]
