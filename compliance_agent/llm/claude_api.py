@@ -324,9 +324,17 @@ def credito_mensal_usd() -> float:
         return 0.0                                     # valor ilegível: nada sai
 
 
+NO_DA_MAQUINA = {"jfn-core": "vm1", "JFN-Agent-2": "vm2", "jfn-vm3": "vm3", "Jorge": "itcampo"}
+
+
 def _no() -> str:
+    """Nome do nó no razão global. 18/12/2026: um shell sem `JFN_NO` na VM-1 gravou como `jfn-core` o MESMO razão que
+    o supervisor grava como `vm1` — contado duas vezes, a soma passou do crédito e a trava recusou tudo."""
     import socket
-    return os.environ.get("JFN_NO") or socket.gethostname()
+    if os.environ.get("JFN_NO"):
+        return os.environ["JFN_NO"]
+    h = socket.gethostname()
+    return NO_DA_MAQUINA.get(h, h)
 
 
 def _chave_ciclo() -> str:

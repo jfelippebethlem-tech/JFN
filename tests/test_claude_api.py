@@ -349,3 +349,15 @@ def test_credito_calibrado_vale_so_no_ciclo_dele(monkeypatch):
     assert C.credito_mensal_usd() == 323.08
     monkeypatch.setattr(C, "_chave_ciclo", lambda: "2026-12-19")
     assert C.credito_mensal_usd() == 200.0
+
+
+def test_no_sem_jfn_no_usa_o_nome_do_no_nao_o_da_maquina(monkeypatch):
+    """18/12/2026: VM-1 contada 2× no razão global (shell = `jfn-core`, supervisor = `vm1`)."""
+    import socket
+    monkeypatch.delenv("JFN_NO", raising=False)
+    monkeypatch.setattr(socket, "gethostname", lambda: "jfn-core")
+    assert A._no() == "vm1"
+    monkeypatch.setattr(socket, "gethostname", lambda: "outra")
+    assert A._no() == "outra"
+    monkeypatch.setenv("JFN_NO", "itcampo")
+    assert A._no() == "itcampo"
