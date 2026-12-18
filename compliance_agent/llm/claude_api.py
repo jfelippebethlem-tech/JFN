@@ -311,8 +311,13 @@ DDL_CICLO_NOS = ("CREATE TABLE IF NOT EXISTS claude_api_ciclo_nos (no text NOT N
 
 
 def credito_mensal_usd() -> float:
-    """Crédito de API do mês na assinatura do dono (`JFN_API_CREDITO_MENSAL_USD`, padrão US$ 200)."""
+    """Crédito de API do mês na assinatura do dono (`JFN_API_CREDITO_MENSAL_USD`, padrão US$ 200).
+    `valor@AAAA-MM-DD` vale só no ciclo que começa nessa data (calibração pelo saldo lido no Console); noutro ciclo,
+    o padrão — a calibração expira sozinha na virada."""
     bruto = os.environ.get("JFN_API_CREDITO_MENSAL_USD") or _ler_env().get("JFN_API_CREDITO_MENSAL_USD") or ""
+    bruto, _, so_no_ciclo = bruto.partition("@")
+    if so_no_ciclo and so_no_ciclo.strip() != _chave_ciclo():
+        return CREDITO_MENSAL_PADRAO
     try:
         return max(0.0, float(bruto)) if bruto else CREDITO_MENSAL_PADRAO
     except ValueError:

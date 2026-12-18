@@ -309,3 +309,14 @@ def test_credito_mensal_padrao_e_o_do_ultra(monkeypatch):
     monkeypatch.delenv("JFN_API_CREDITO_MENSAL_USD", raising=False)
     monkeypatch.setattr(C, "_ler_env", lambda: {})
     assert C.credito_mensal_usd() == 200.0
+
+
+def test_credito_calibrado_vale_so_no_ciclo_dele(monkeypatch):
+    """Dono 18/12: «pode gastar 14,30 apenas» — calibração do ciclo 19/11; na virada volta ao padrão sozinha."""
+    from compliance_agent.llm import claude_api as C
+    monkeypatch.setattr(C, "_ler_env", lambda: {})
+    monkeypatch.setenv("JFN_API_CREDITO_MENSAL_USD", "323.08@2026-11-19")
+    monkeypatch.setattr(C, "_chave_ciclo", lambda: "2026-11-19")
+    assert C.credito_mensal_usd() == 323.08
+    monkeypatch.setattr(C, "_chave_ciclo", lambda: "2026-12-19")
+    assert C.credito_mensal_usd() == 200.0
