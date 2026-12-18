@@ -40,6 +40,9 @@ markers = [
 # por padrão tornaria o critério de delta-zero não-determinístico. Opt-in: `-p randomly -p no:no`
 # ou `pytest -p randomly --randomly-seed=<n>`.
 addopts = "-p no:cacheprovider --strict-markers -p no:randomly"
+# 18/12/2026: no it-campo o /tmp é tmpfs (RAM) e cada portão deixava ~430 MB em /tmp/pytest-of-*; 1,8 GB de RAM presos
+# com o OCR segurado por falta de memória. Só a pasta de teste que FALHOU fica (para diagnóstico).
+tmp_path_retention_policy = "failed"
 
 [tool.coverage.run]
 source = ["compliance_agent"]
