@@ -45,7 +45,7 @@ TAREFA_API = "ocr_visao"
 def anthropic_autorizado() -> bool:
     from compliance_agent.llm import autorizacao_paga as AP
     from compliance_agent.llm import claude_api
-    return claude_api.disponivel() and AP.motivo_recusa(AP.id_do_ambiente(), tarefa=TAREFA_API,
+    return claude_api.disponivel() and not claude_api.so_lote() and AP.motivo_recusa(AP.id_do_ambiente(), tarefa=TAREFA_API,
                                                         provedor="api_anthropic") is None
 _TETO_PADRAO = 400
 

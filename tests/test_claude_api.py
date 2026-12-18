@@ -289,6 +289,33 @@ def test_ler_imagem_usa_o_haiku_e_lanca_no_balde_ocr_visao(tmp_path, monkeypatch
     assert C.ler_gasto()["por_balde"]["ocr_visao"]["usd"] > 0
 
 
+def test_so_lote_recusa_toda_chamada_sincrona_e_nasce_ligada(tmp_path, monkeypatch):
+    """Dono 18/12/2026: «use somente batch na api» — síncrono recusado mesmo com cliente (o gateway passa o dele),
+    nada chega ao cliente, nada é lançado no livro; sem valor nenhum, a regra vale."""
+    from compliance_agent.llm import claude_api as C
+    monkeypatch.setattr(C, "_gasto_arq", lambda: tmp_path / "gasto.json")
+    monkeypatch.setattr(C, "_memo_ler", lambda chave: None)
+    chamadas = []
+
+    class Cli:
+        class messages:  # noqa: N801
+            @staticmethod
+            def create(**kw):
+                chamadas.append(kw)
+
+            @staticmethod
+            def count_tokens(**kw):
+                chamadas.append(kw)
+    monkeypatch.setenv("JFN_API_SO_LOTE", "1")
+    assert C.ler_imagem("ocr_visao", b"\x89PNG....", "leia", cliente=Cli) is None
+    assert C.ultimo_motivo == C.SO_LOTE_MOTIVO
+    assert C.pensar_api("pericia_integral", "x", cliente=Cli) is None and C.ultimo_motivo == C.SO_LOTE_MOTIVO
+    assert chamadas == [] and C.ler_gasto()["total_usd"] == 0
+    monkeypatch.delenv("JFN_API_SO_LOTE")
+    monkeypatch.setattr(C, "_ler_env", lambda: {})
+    assert C.so_lote() is True
+
+
 def test_credito_do_mes_soma_todos_os_nos_e_recusa_acima(tmp_path, monkeypatch):
     """17/12/2026 (dono: «nunca gasta mais que o disponivel mensalmente na assinatura claude»): o teto por nó não via
     os outros — a VM-2 gastou US$ 188 e o ciclo somou ~US$ 213 de US$ 200. A soma de TODOS os nós manda."""

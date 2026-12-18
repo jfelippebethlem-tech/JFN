@@ -1,0 +1,11 @@
+# Esvazia o swap cheio com RAM sobrando (deploy/comum/swap_drenar.sh, 18/12/2026). Instalar como ROOT em cada nó:
+#   cp deploy/comum/swap_drenar.sh /usr/local/sbin/jfn-swap-drenar && cp deploy/comum/jfn-swap-drenar.{service,timer}
+#   /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now jfn-swap-drenar.timer
+[Unit]
+Description=JFN — esvazia o swap cheio quando a RAM sobra (o governador travava as vagas)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/jfn-swap-drenar
+Nice=10
+IOSchedulingClass=idle

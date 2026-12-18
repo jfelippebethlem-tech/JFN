@@ -827,6 +827,34 @@ def _conectar_captura(payload: dict):
     return T.conectar(payload.get("dsn"), payload.get("esquema_captura"))
 
 
+PEDE_CAPTURA = (SEM_CAPTURA, "documentos faltando na captura")
+CAPTURA_REPEDIDA_S = 6 * 3600       # captura que terminou há menos que isto não é repedida (sem laço com o E3)
+
+
+def pedir_captura(cf, processo: str, fora_da_porta: str | None, *, grafo=None) -> str | None:
+    """O E8 barrado por captura ausente/incompleta PEDE o E3 do processo (18/12/2026: 29 de 30 perícias novas
+    esperavam um processo sem nenhuma captura na fila — nunca andariam). Contrato do yaml (`E3`); idempotente pela
+    chave `capturar:<processo>`: na fila/rodando/quarentena fica como está; terminada há menos de
+    `CAPTURA_REPEDIDA_S`, não repete. Devolve o que fez ('pedida' / 'reaberta') ou None."""
+    if fora_da_porta not in PEDE_CAPTURA:
+        return None
+    from compliance_agent.fluxo import fila
+    from compliance_agent.fluxo import grafo as G
+    chave = f"capturar:{processo}"
+    r = cf.execute("SELECT estado, extract(epoch FROM now() - concluido_em) FROM jobs WHERE chave = %s",
+                   (chave,)).fetchone()
+    if r is not None and (r[0] not in ("feito", "falhou_efeito") or (r[1] is not None and r[1] < CAPTURA_REPEDIDA_S)):
+        return None
+    g = grafo or G.carregar_grafo_cache()
+    ek = next(k for k, e in g.estagios.items() if e.tipo == "capturar")
+    c = g.contrato_do_estagio(ek)
+    pay = {**g.payload_do_estagio(ek), "processo": processo, "pedido_por": f"fatos: {fora_da_porta}"}
+    fila.enfileirar(cf, "capturar", chave, pay, prioridade=c["prioridade"], recursos=c["recursos"], volta=c["volta"],
+                    no_preferido=c["no_preferido"], correlation_id=f"fatos:{processo}", reabrir=True)
+    cf.commit()
+    return "reaberta" if r is not None else "pedida"
+
+
 def _handler(payload: dict, ctx: Contexto) -> Resultado:
     processo = _payload(payload)
     pg = conectar(payload.get("dsn"), payload.get("esquema"))
@@ -837,6 +865,8 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
             cf = fila.conectar()
             try:
                 r = ler_processo(pg, processo, leitor_assinatura(cf), via="assinatura", con_cap=cap)
+                if (pedido := pedir_captura(cf, processo, r.get("fora_da_porta"))):
+                    r["captura_pedida"] = pedido
             finally:
                 cf.close()
         finally:

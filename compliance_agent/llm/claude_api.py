@@ -537,6 +537,16 @@ def _sem_autorizacao(tarefa: str) -> str | None:
     return AP.motivo_recusa(AP.id_do_ambiente(), tarefa=tarefa, provedor="api_anthropic")
 
 
+SO_LOTE_MOTIVO = "API: só pela Batch API (dono 18/12/2026: «use somente batch na api») — chamada síncrona recusada"
+
+
+def so_lote() -> bool:
+    """Regra do dono (18/12/2026): a API paga só pela Batch API (metade do preço). Ligada por padrão; `JFN_API_SO_LOTE=0`
+    (interruptor `api_so_lote`) devolve as chamadas síncronas — só com nova ordem dele."""
+    v = os.environ.get("JFN_API_SO_LOTE") or _ler_env().get("JFN_API_SO_LOTE") or "1"
+    return v.strip() != "0"
+
+
 def pensar_api(tarefa: str, prompt: str, *, sistema: str = "", modelo: str | None = None, max_tokens: int | None = None,
                effort: str = "medium", formato: dict | None = None, timeout: float = 180.0, cliente=None):
     """Chamada SÍNCRONA (alguém espera a resposta), dentro do teto. `(texto, modelo, usd)` ou `None` com motivo
@@ -557,6 +567,9 @@ def pensar_api(tarefa: str, prompt: str, *, sistema: str = "", modelo: str | Non
     memo = chave_memo(modelo, sistema, prompt, formato)
     if (ja := _memo_ler(memo)) is not None:
         return ja, modelo, 0.0
+    if so_lote():
+        ultimo_motivo = SO_LOTE_MOTIVO
+        return None
     falhas = _falhas()
     est, reservou = 0.0, False
     try:
@@ -613,6 +626,9 @@ def ler_imagem(tarefa: str, img: bytes, prompt: str, *, max_tokens: int = 200, m
         return None
     if cliente is None and (recusa := _sem_autorizacao(tarefa)):
         ultimo_motivo = recusa
+        return None
+    if so_lote():
+        ultimo_motivo = SO_LOTE_MOTIVO
         return None
     mime = "image/png" if img[:4] == b"\x89PNG" else "image/jpeg"
     est = estimativa(modelo, 1600, max_tokens)           # teto de uma imagem de até ~1,1 Mpx + o pedido

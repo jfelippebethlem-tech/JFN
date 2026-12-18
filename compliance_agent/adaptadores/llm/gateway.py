@@ -607,6 +607,8 @@ def _backend_api(*, tarefa, sistema, prompt, schema, modelo_pref, max_tokens, ti
     barrado = claude_motor._motivo_kill_switch()
     if barrado:
         raise CamadaPulada(barrado)
+    if claude_api.so_lote():                       # dono 18/12/2026: API paga só pela Batch API
+        raise CamadaPulada(claude_api.SO_LOTE_MOTIVO)
     if cliente is None:
         if arq.sob_pytest():
             raise CamadaPulada("API: sob pytest sem cliente dublê")

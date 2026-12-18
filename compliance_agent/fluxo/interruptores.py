@@ -87,6 +87,9 @@ CHAVES: dict[str, Chave] = {
     "pericia_api_lote": Chave("JFN_PERICIA_API_LOTE", "bool", "0",
                               "1 = com pericia_so_api, a perícia vai pela Batch API (metade do preço; job adiado até "
                               "o lote terminar; colhe o nó que enviou) (dono 17/12)"),
+    "api_so_lote": Chave("JFN_API_SO_LOTE", "bool", "1",
+                         "1 = a API paga só pela Batch API: chamada síncrona (pensar_api, ler_imagem, camada 3 do "
+                         "gateway) é recusada (dono 18/12: «use somente batch na api»); 0 só com nova ordem dele"),
     "autorizacao_paga": Chave("JFN_LLM_AUTORIZACAO_PAGA", "aut", "",
                               "id de autorização do livro config/llm_autorizacoes_pagas.yaml no ambiente de todo job do nó: "
                               "passada a faixa da assinatura, as tarefas autorizadas seguem pela API (camada 3); vazio = "
