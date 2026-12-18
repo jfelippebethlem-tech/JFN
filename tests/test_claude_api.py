@@ -188,6 +188,8 @@ def test_ciclo_libera_proporcional_ao_dia_e_nunca_adiantado(tmp_path, monkeypatc
 
 def test_ciclo_recusa_reserva_acima_do_liberado_hoje(tmp_path, monkeypatch):
     _ciclo_env(tmp_path, monkeypatch)
+    # só a regra do ritmo: no fim do ciclo o liberado chega ao crédito inteiro e a trava global (outro teste) recusaria antes
+    monkeypatch.setattr(A, "_recusa_global", lambda d, est: None)
     c = A.ciclo()
     assert A._reservar("extracao_sei", c["liberado_usd"] + 1.0) is not None           # acima do ritmo: recusa
     assert "ritmo do crédito" in A._reservar("extracao_sei", c["liberado_usd"] + 1.0)

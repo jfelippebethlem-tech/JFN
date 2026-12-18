@@ -42,7 +42,11 @@ SLOTS_INICIAIS: dict[str, dict[str, int]] = {
     # pra fazer os ocrs… se quiser parar os sei pra abrir espaco pode fazer. e use todo o poder computacional das vms»):
     # 12 mil OCR na fila seguram E8→E11 antes da virada da API (19/12); o navegador come RAM/CPU que o OCR usa para baixar
     # e renderizar. A VM-3 (load 1,5, 7 GB livres) assume parte da captura do SEI.
-    "itcampo": {"cpu_leve": 10, "cpu_pesado": 8, "navegador": 2, "gpu": 4, "llm": 8, "disco": 8},
+    # navegador itcampo 2→6 (18/12/2026, dono: «use todo poder computacional para adiantar o ocr. a fila toda tem que
+    # andar de maneira equilibrada»): MEDIDO 00h09 — GPU 57% com a VRAM cheia (7,6/8,1 GB; o servidor serializa) e a CPU
+    # ociosa (load 3,8 em 24 núcleos, 12 GB livres): o corte de 17/12 não deu nada ao OCR e parou a captura (6.896 E3 na
+    # fila, 2 rodando; 23 das 36 perícias novas sem E3). PP-OCRv6 na CPU: 38 s/página × 1,2 na GPU — não compensa.
+    "itcampo": {"cpu_leve": 10, "cpu_pesado": 8, "navegador": 6, "gpu": 4, "llm": 8, "disco": 8},
     # vm3 (15/12/2026, dono: «use todo poder computacional da vm1, 2 e 3»): 2 vCPU que dividem com AIDEA/AICOACH/corvo
     # navegador 0→1 (16/12/2026, dono autorizou a credencial do SEI na VM-3): login real ok pela VM-3, 8 GB livres
     "vm3": {"cpu_leve": 2, "navegador": 2, "disco": 1},
