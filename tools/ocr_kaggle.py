@@ -26,9 +26,11 @@ ORIGEM = "kaggle T4"
 
 
 def _pendentes(con, limite: int) -> list[tuple[int, str, dict]]:
-    """Jobs `ocr` em fila na ordem da reserva (prioridade, chegada)."""
+    """Jobs `ocr` em fila pela CAUDA (o inverso da reserva). 18/12/2026, lote 2: exportado do topo, 806 das 821 páginas
+    já tinham sido lidas pelo it-campo quando o Kaggle devolveu (ciclo de ~1 h) — o Kaggle adianta o que a GPU local
+    só alcançaria em dias."""
     return con.execute("SELECT id, chave, payload FROM jobs WHERE tipo = 'ocr' AND estado = 'fila' "
-                       "AND disponivel_em <= now() ORDER BY prioridade, disponivel_em, id LIMIT %s",
+                       "AND disponivel_em <= now() ORDER BY prioridade DESC, disponivel_em DESC, id DESC LIMIT %s",
                        (limite,)).fetchall()
 
 
