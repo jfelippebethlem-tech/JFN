@@ -202,6 +202,36 @@ def _frontmatter(arq: Path) -> dict:
     return out
 
 
+_CPF_NOTA = re.compile(r"(?<![\d./-])\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?![\d/-])")   # não come nº de processo/contrato
+
+
+def _motivo_da_nota(corpo: str) -> str:
+    """Motivo quando a nota não o declara na severidade nem no resumo (19/12/2026: 10 de 24 casos saíam «não declarado»):
+    a linha **Conclusão**, o título que diz o achado, ou a primeira linha de fato (sem aviso, tabela ou cabeçalho)."""
+    m = re.search(r"\*\*Conclus[aã]o:?\*\*:?\s*(.+)", corpo)
+    if m:
+        return re.sub(r"\*\*|`", "", m[1]).strip()
+    t = re.search(r"^# (.+)$", corpo, re.M)
+    if t and not re.match(r"(Caso|Parecer|Dossi[eê])\b", t[1].strip(), re.I):
+        return t[1].strip()
+    for ln in corpo.splitlines():
+        ln = ln.strip().lstrip("> -").strip()
+        if ln and not ln.startswith(("#", "|")) and not re.search(r"ind[ií]cio\s*(≠|não é|, não)", ln, re.I):
+            return re.sub(r"\*\*|`", "", ln)
+    return ""
+
+
+def _corpo_publico(arq: Path, teto: int = 9000) -> str:
+    """A nota do caso inteira para a ficha do site (dono 19/12/2026: «quero apertar no nome e ver tudo do caso»):
+    o corpo sem o frontmatter, wikilinks em texto, CPF omitido; o bloco gerado do cérebro fica (é dado do sistema)."""
+    t = arq.read_text(encoding="utf-8", errors="ignore")
+    t = re.sub(r"\A---\n.*?\n---\n", "", t, flags=re.S)
+    t = re.sub(r"<!--.*?-->", "", t, flags=re.S)
+    t = re.sub(r"\[\[(?:[^\]|]*\|)?([^\]]+)\]\]", lambda m: m[1].split("/")[-1].replace("-", " "), t)
+    t = re.sub(r"\n{3,}", "\n\n", _CPF_NOTA.sub("[CPF omitido]", t)).strip()
+    return t if len(t) <= teto else t[:teto].rsplit("\n", 1)[0] + "\n\n[…] nota completa no acervo do JFN"
+
+
 def casos_publicos(con, paga: str, vault: Path, limite: int = 40) -> list[dict]:
     """Casos ABERTOS 🔴/🟡 do acervo para o site público (dono 28/11: «pode colocar nome das empresas»).
     Nome da empresa = o do credor no SIAFE (fonte oficial) e, sem OB, o da nota. O valor é a OB PAGA do SIAFE da UG
@@ -240,11 +270,14 @@ def casos_publicos(con, paga: str, vault: Path, limite: int = 40) -> list[dict]:
                 (cnpj, ug) if ug else (cnpj,)).fetchone()
         sev = p.get("severidade", "")
         motivo = re.search(r"\((.*)\)", sev)
+        nota = _corpo_publico(arq)
+        motivo = (motivo[1] if motivo else p.get("resumo", "")) or _motivo_da_nota(nota)   # 19/12: severidade sem «(…)»
         nome_nota = re.sub(r"\s*[(×].*", "", p.get("entidade") or p.get("fornecedor") or "")
         out.append({
             "empresa": (nome or nome_nota or "").strip() or cnpj_fmt, "cnpj": cnpj_fmt,
             "orgao": p.get("orgao", ""), "ug": ug, "grau": grau, "estado": p.get("estado") or "PENDENTE",
-            "motivo": _CPF.sub("[CPF omitido]", motivo[1] if motivo else "")[:220],
+            "motivo": _CPF.sub("[CPF omitido]", motivo)[:220],
+            "nota_md": nota,
             "pago": _n(round(v, 2), FONTE_OB, f"OB paga da UG {ug or 'qualquer'} ao CNPJ, {a0}–{a1}") if v
             else _n(None, FONTE_OB, "sem OB paga na base (Prefeitura do Rio não está no SIAFE do Estado)" if p.get("esfera") == "municipal-rio" else "sem OB paga na base para este par UG × CNPJ", "INDISPONIVEL"),
             "atualizado": p.get("data", ""),
