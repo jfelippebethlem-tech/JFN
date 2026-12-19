@@ -1472,6 +1472,19 @@ rotinas:
     nos: [vm1]
     efeito: {descricao: 'Perícia integral (5 por rodada): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}
+  priorizar_couto_pericia:
+    estagio: E18
+    descricao: Perícia e E8 pelos maiores gastos do período Couto (OB paga desc) primeiro
+    comando: ['{py}', -m, tools.priorizar_couto_pericia, --aplicar]
+    recursos: [cpu_leve]
+    timeout_s: 900
+    nota: 'dono 19/12/2026: «priorizar os maiores gastos do periodo couto primeiro nas pericias». Reescreve só o
+      disponivel_em dos jobs elegíveis de periciar/fatos (o contrato do estágio fica); jobs novos entram na ordem a cada passada'
+    agenda:
+    - {cron: '17 */2 * * *'}
+    nos: [vm1]
+    efeito: {descricao: 'Perícia Couto primeiro: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
+        (O3–O8); até lá: rc 0 + log sem traceback'}
   ritmo_assinatura:
     estagio: E18
     descricao: Ritmo da assinatura (medir)

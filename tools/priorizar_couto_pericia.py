@@ -17,7 +17,9 @@ Valor = OB paga (`fatos.ob_paga_por_processo`, régua da casa) — nunca empenho
 from __future__ import annotations
 
 import argparse
+import os
 import re
+from pathlib import Path
 
 from compliance_agent.aplicacao.estagios import fatos as E8
 from compliance_agent.fluxo.fila import conectar
@@ -34,6 +36,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--aplicar", action="store_true", help="sem isto só mostra a ordem")
     a = ap.parse_args(argv)
+    local = Path(__file__).resolve().parents[1] / "data" / "compliance.db"   # VM-1: a fonte mora no data/ do repo
+    if not os.environ.get(E8.ENV_FONTE) and local.exists():
+        os.environ[E8.ENV_FONTE] = str(local)
     f = E8.abrir_fonte(None)
     try:
         valores = E8.ob_paga_por_processo(f)

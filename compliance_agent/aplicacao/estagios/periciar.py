@@ -1264,13 +1264,22 @@ def linha_no_prefixo(instr: str, documentos: list) -> tuple[str, list]:
     return bloco + instr, [d for d in documentos if d is not tl]
 
 
-def juiz_assinatura(con_fluxo=None, modelo: str = MODELO) -> Juiz:
+def api_do_ciclo_esgotada(folga_usd: float = 1.0) -> bool:
+    """Dono 19/12/2026: «gasta a api toda primeiro» e depois «pericia usando cota ate 95%». True quando a soma GLOBAL
+    do ciclo (todos os nós, `claude_api_ciclo_nos`) já não deixa `folga_usd` abaixo do crédito − margem, ou quando a
+    soma é ilegível (aí a API recusa tudo de qualquer modo): a perícia passa à assinatura, contida pelo ritmo."""
+    from compliance_agent.llm import claude_api as C
+    soma = C.publicar_ciclo()
+    return soma is None or soma + folga_usd > C.credito_mensal_usd() - C.MARGEM_USD
+
+
+def juiz_assinatura(con_fluxo=None, modelo: str = MODELO, so_api: bool = True) -> Juiz:
     """Opus pela ASSINATURA via gateway (camada 2 só), com os documentos em `documentos` (o gateway faz o datamarking
-    e a detecção de injeção). Ritmo contido ⇒ None."""
+    e a detecção de injeção). Ritmo contido ⇒ None. `so_api=False` ignora `pericia_so_api` (crédito do ciclo acabou)."""
     from compliance_agent.adaptadores.llm import gateway as G
 
     def julgar(sis: str, instr: str, documentos: list) -> Julgamento | None:
-        aut = autorizacao_so_api()
+        aut = autorizacao_so_api() if so_api else None
         if not aut and motivo_assinatura(con_fluxo) and not _freebuff_julga(TAREFA, modelo):
             return None
         sis_c, instr_c = prefixo_do_processo(sis, instr)
@@ -1577,8 +1586,9 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                     regras = FUNIL.regras_processo(fatos, ob_paga=ob, datas_ob=datas_ob, obs_valores=obs_valores,
                                                    ob_por_credor=ob_por_credor, cnpj=payload.get("cnpj"),
                                                    contratos_siga=(ficha.get("vigencia") or {}).get("contratos"))
-                    juiz = (juiz_lote_api(pg, modelo, autorizacao_so_api()) if lote_api_ligado()
-                            else juiz_assinatura(cf, modelo))
+                    api_ok = bool(autorizacao_so_api()) and not api_do_ciclo_esgotada()
+                    juiz = (juiz_lote_api(pg, modelo, autorizacao_so_api()) if lote_api_ligado() and api_ok
+                            else juiz_assinatura(cf, modelo, so_api=api_ok))
                     r = periciar(pg, processo, juiz, fatos=fatos,
                                  ob_paga=ob, cnpj=payload.get("cnpj"), cerebro=contexto_cerebro(processo), eixos=eixos,
                                  con_cap=cap, modelo=modelo, ficha=ficha, sinais=PF.sinais_e10(processo),
