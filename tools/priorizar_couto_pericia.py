@@ -12,6 +12,11 @@ O que faz: nos jobs ELEGÍVEIS (estado 'fila', disponivel_em ≤ agora) de `fato
 OB paga decrescente, depois os sem OB paga. Não toca prioridade/contrato, nem job adiado (backoff, lote em curso).
 Valor = OB paga (`fatos.ob_paga_por_processo`, régua da casa) — nunca empenho.
 
+A MONTANTE (medido 19/12 11h40): as 34 perícias da frente esperavam os fatos, e os fatos esperavam texto/OCR (527
+textos e 140 OCR desses processos, prontos mas atrás de 153 mil textos). Por isso também `texto`, `ocr` e
+`confirmar_ocr` — mas SÓ os jobs de processos que já têm `periciar` na fila; esses vão à frente de todos os
+elegíveis do tipo, na mesma ordem. O resto da fila não é tocado.
+
     JFN_FATOS_FONTE=data/compliance.db .venv/bin/python tools/priorizar_couto_pericia.py [--aplicar]
 """
 from __future__ import annotations
@@ -26,6 +31,7 @@ from compliance_agent.fluxo.fila import conectar
 from compliance_agent.reporting.intel_base import moeda
 
 TIPOS = ("periciar", "fatos")
+MONTANTE = ("texto", "ocr", "confirmar_ocr")     # só os de processos com perícia na fila
 
 
 def _chave(proc: str | None, inv: dict[str, str]) -> str:
@@ -47,9 +53,13 @@ def main(argv: list[str] | None = None) -> int:
     inv = {p: k for k, p in E8.pastas_por_chave().items()}
     con = conectar()
     try:
-        for tipo in TIPOS:
-            rs = con.execute("SELECT id, payload->>'processo', disponivel_em FROM jobs WHERE tipo = %s AND estado = 'fila' "
-                             "AND disponivel_em <= now()", (tipo,)).fetchall()
+        for tipo in TIPOS + MONTANTE:
+            so_da_pericia = tipo in MONTANTE
+            rs = con.execute("SELECT id, payload->>'processo', disponivel_em FROM jobs j WHERE tipo = %s AND estado = 'fila' "
+                             "AND disponivel_em <= now()" + (
+                                 " AND EXISTS (SELECT 1 FROM jobs d WHERE d.tipo = 'periciar' AND d.estado = 'fila' "
+                                 "AND d.payload->>'processo' = j.payload->>'processo')" if so_da_pericia else ""),
+                             (tipo,)).fetchall()
             if not rs:
                 print(f"{tipo}: nada elegível"); continue
             def ordem(r):
@@ -57,6 +67,9 @@ def main(argv: list[str] | None = None) -> int:
                 return (0 if couto else 1 if ob > 0 else 2, -ob)
             rs.sort(key=ordem)
             base = min(r[2] for r in rs)
+            if so_da_pericia:   # à frente de TODO elegível do tipo, não só dos selecionados
+                base = min(base, con.execute("SELECT min(disponivel_em) FROM jobs WHERE tipo = %s AND estado = 'fila' "
+                                             "AND disponivel_em <= now()", (tipo,)).fetchone()[0])
             n_c = sum(1 for r in rs if ordem(r)[0] == 0)
             print(f"{tipo}: {len(rs)} elegíveis, {n_c} do período Couto vão à frente")
             for r in rs[:5]:
