@@ -1479,9 +1479,10 @@ rotinas:
     recursos: [cpu_leve]
     timeout_s: 900
     nota: 'dono 19/12/2026: «priorizar os maiores gastos do periodo couto primeiro nas pericias». Reescreve só o
-      disponivel_em dos jobs elegíveis de periciar/fatos (o contrato do estágio fica); jobs novos entram na ordem a cada passada'
+      disponivel_em dos jobs elegíveis de periciar/fatos (o contrato do estágio fica); jobs novos entram na ordem a cada passada.
+      19/12: também texto/OCR a montante das perícias e destrava fatos já servidos de texto — a cada 30 min (15 s, 110 MB)'
     agenda:
-    - {cron: '17 */2 * * *'}
+    - {cron: '17,47 * * * *'}
     nos: [vm1]
     efeito: {descricao: 'Perícia Couto primeiro: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}

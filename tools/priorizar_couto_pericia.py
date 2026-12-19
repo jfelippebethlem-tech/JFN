@@ -17,6 +17,10 @@ textos e 140 OCR desses processos, prontos mas atrás de 153 mil textos). Por is
 `confirmar_ocr` — mas SÓ os jobs de processos que já têm `periciar` na fila; esses vão à frente de todos os
 elegíveis do tipo, na mesma ordem. O resto da fila não é tocado.
 
+DESTRAVAR: fatos «esperando texto» volta por relógio (6 h fixas, supervisor), não quando o texto chega. Nos processos
+com `periciar` na fila que não têm mais texto/OCR/captura pendente, o fatos adiado volta já (o E8 reconfere a porta;
+fora dela não chama modelo).
+
     JFN_FATOS_FONTE=data/compliance.db .venv/bin/python tools/priorizar_couto_pericia.py [--aplicar]
 """
 from __future__ import annotations
@@ -81,6 +85,16 @@ def main(argv: list[str] | None = None) -> int:
                         con.execute("UPDATE jobs SET disponivel_em = %s - make_interval(secs => %s) "
                                     "WHERE id = %s AND estado = 'fila'", (base, len(rs) - i, r[0]))
                 print(f"   {tipo}: reordenado")
+        destravar = ("UPDATE jobs f SET disponivel_em = now() WHERE f.tipo = 'fatos' AND f.estado = 'fila' "
+                     "AND f.disponivel_em > now() AND f.erro_resumo LIKE 'esperando texto:%%' "
+                     "AND EXISTS (SELECT 1 FROM jobs p WHERE p.tipo = 'periciar' AND p.estado = 'fila' "
+                     "AND p.payload->>'processo' = f.payload->>'processo') "
+                     "AND NOT EXISTS (SELECT 1 FROM jobs m WHERE m.tipo = ANY(%s) AND m.estado IN ('fila', 'reservado') "
+                     "AND m.payload->>'processo' = f.payload->>'processo')")
+        if a.aplicar:
+            with con.transaction():
+                n = con.execute(destravar, (list(MONTANTE) + ["capturar"],)).rowcount
+            print(f"fatos esperando texto já servido: {n} voltam agora")
     finally:
         con.close()
     return 0
