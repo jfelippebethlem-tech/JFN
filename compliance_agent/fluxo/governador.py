@@ -46,7 +46,9 @@ SLOTS_INICIAIS: dict[str, dict[str, int]] = {
     # andar de maneira equilibrada»): MEDIDO 00h09 — GPU 57% com a VRAM cheia (7,6/8,1 GB; o servidor serializa) e a CPU
     # ociosa (load 3,8 em 24 núcleos, 12 GB livres): o corte de 17/12 não deu nada ao OCR e parou a captura (6.896 E3 na
     # fila, 2 rodando; 23 das 36 perícias novas sem E3). PP-OCRv6 na CPU: 38 s/página × 1,2 na GPU — não compensa.
-    "itcampo": {"cpu_leve": 16, "cpu_pesado": 8, "navegador": 6, "gpu": 4, "llm": 12, "disco": 8},   # 19/12 dono: «todo o poder das 4 máquinas» (load 8/24, 9 GB livres)
+    # 19/12 20h50 dono: «usar todo poder computacional pra capturar tudo» (IA parada): load 5,6/24 e 9 GB livres com
+    # cpu_leve e navegador cheios → cpu_leve 16→22, navegador 6→8 (sei_navegador_fixo do it-campo junto, 6→8). GPU fica 4 (VRAM 7,9/8 GB)
+    "itcampo": {"cpu_leve": 22, "cpu_pesado": 8, "navegador": 8, "gpu": 4, "llm": 12, "disco": 8},
     # vm3 (15/12/2026, dono: «use todo poder computacional da vm1, 2 e 3»): 2 vCPU que dividem com AIDEA/AICOACH/corvo
     # navegador 0→1 (16/12/2026, dono autorizou a credencial do SEI na VM-3): login real ok pela VM-3, 8 GB livres
     "vm3": {"cpu_leve": 3, "navegador": 2, "disco": 1},   # 19/12: 2→3 (load 0,24, 8 GB livres)

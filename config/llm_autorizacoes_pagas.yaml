@@ -59,5 +59,5 @@ autorizacoes:
     registro: "chat do Claude Code, 19/12/2026 ~03h BRT: «termine tudo e ao final coloque o sistema todo pra rodar, inclusive pericia usando cota ate 95%» + «gasta a api toda primeiro»"
     tarefas: [pericia_integral, leitura_integral, extracao_sei, normalizacao_itens, triagem_alertas, pericia_execucao, pericia_fornecedor, parecer_juridico, camada_subjetiva, investigacao_risco, ocr_visao]
     provedores: [api_anthropic]
-    teto_usd: 200.00
+    teto_usd: 75.00           # dono 19/12/2026 ~17h: «deixa assim e nao gaste mais» — parada no gasto do ciclo (US$ 74,70; era 200)
     motivo: "ciclo 19/12–19/01 (US$ 200, trava global no PG): gastar o crédito de API PRIMEIRO, sem o ritmo diário; acabado, a perícia e o fluxo passam para a assinatura até 95% (tools/api_para_cota.py)"
