@@ -11,6 +11,12 @@ from compliance_agent.llm import comotor as CM
 from compliance_agent.llm.claude_motor import Pensamento
 
 
+@pytest.fixture(autouse=True)
+def _credito_api_fixo(monkeypatch):
+    """O crédito do ciclo vem do .env real do nó (o dono pode zerá-lo, 19/12): o teste fixa o padrão, não lê a máquina."""
+    monkeypatch.setenv("JFN_API_CREDITO_MENSAL_USD", "200")
+
+
 @pytest.fixture
 def con(tmp_path, monkeypatch):
     monkeypatch.setenv("JFN_CRUZAMENTO_DB", str(tmp_path / "cruz.db"))
