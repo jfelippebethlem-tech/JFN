@@ -52,3 +52,12 @@ autorizacoes:
     provedores: [api_anthropic]
     teto_usd: 80.00
     motivo: "AUT-20261217-03 + ocr_visao (3ª leitura do recorte do E6 pelo Haiku com visão; sem o Surya ia aos grátis lentos); gastar o crédito do ciclo até a virada de 19/12"
+  - id: AUT-20261219-01
+    quem: dono
+    quando: "2026-12-19T03:05:00-03:00"
+    ate: "2027-01-19T19:00:00-03:00"
+    registro: "chat do Claude Code, 19/12/2026 ~03h BRT: «termine tudo e ao final coloque o sistema todo pra rodar, inclusive pericia usando cota ate 95%» + «gasta a api toda primeiro»"
+    tarefas: [pericia_integral, leitura_integral, extracao_sei, normalizacao_itens, triagem_alertas, pericia_execucao, pericia_fornecedor, parecer_juridico, camada_subjetiva, investigacao_risco, ocr_visao]
+    provedores: [api_anthropic]
+    teto_usd: 200.00
+    motivo: "ciclo 19/12–19/01 (US$ 200, trava global no PG): gastar o crédito de API PRIMEIRO, sem o ritmo diário; acabado, a perícia e o fluxo passam para a assinatura até 95% (tools/api_para_cota.py)"
