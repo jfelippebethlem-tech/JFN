@@ -427,3 +427,59 @@ def test_d14_sem_coluna_competencia_e_indisponivel():
     assert "INDISPONÍVEL" in GR.explicar_teste_d14(t) and "não testado" in GR.explicar_teste_d14(t)
     assert GR._competencia("06/2026") == (2026, 6) and GR._competencia("01/02/2023") == (2023, 2)
     assert GR._competencia("13/2026") is None and GR._competencia("") is None
+
+
+def test_d02_caso_diz_valor_objeto_contrato_anterior_fundamento_e_a_quem_pedir(base, tmp_path):
+    """Juiz de qualidade (SUB-01/02/05/07/08, 271 rodadas): o caso D02 saía sem valor, sem objeto, sem o contrato que
+    faz da empresa a incumbente, sem dizer se a emergência é pelo dispositivo legal ou só pela palavra no objeto, e
+    com um próximo passo sem destino. O dado existia no detector; o texto exibido não o dizia."""
+    con = sqlite3.connect(base)
+    C = "INSERT INTO contratos_tcerj VALUES (?,?,?,?,?,?,?,?,?)"
+    con.executemany(C, [
+        # contrato ANTERIOR à gestão, mesma unidade e mesmo CNPJ → faz da VELHA a incumbente
+        ("SEI-100001/000050/2025", "1000010000502025", "2025-06-01", 500_000.0, "Ativo", "UNIDADE X",
+         "SERVIÇO DE LIMPEZA", "FORN GESTAO", VELHA),
+        # emergencial só pela palavra no objeto (sem dispositivo legal no espelho)
+        ("SEI-100001/000013/2026", "1000010000132026", "2026-04-02", 200_000.0, "Ativo", "UNIDADE X",
+         "CONTRATAÇÃO EMERGENCIAL DE VIGILÂNCIA", "FORN GESTAO", VELHA),
+    ])
+    con.execute("CREATE TABLE compras_diretas_tcerj (sei_norm TEXT, ano_processo INTEGER, valor REAL, objeto TEXT, "
+                "afastamento TEXT, enquadramento_legal TEXT, unidade TEXT, fornecedor TEXT, ingerido_em TEXT)")
+    con.executemany("INSERT INTO compras_diretas_tcerj VALUES (?,2026,?,?,'Dispensa de Licitação',?,'UNIDADE X',"
+                    "'FORN GESTAO','2026-11-15')", [
+                        ("1000010000122026", 1_000_000.0, "SERVIÇO DE LIMPEZA", "Lei 14.133/2021, Art. 75, VIII"),
+                        ("1000010000132026", 200_000.0, "CONTRATAÇÃO EMERGENCIAL DE VIGILÂNCIA", ""),
+                    ])
+    con.commit()
+    con.close()
+    c = _ctx_de(base, tmp_path)
+    try:
+        r = GR.d01_02_17(c)["D02"]
+    finally:
+        c.fechar()
+    assert r["n"] == 2 and r["n_por_dispositivo"] == 1 and r["n_so_palavra"] == 1
+    for t in ("desde 23/03/2026", "valor contratado, não pago", "1 pelo dispositivo legal",
+              "1 só pela palavra", "1 unidade"):
+        assert t in r["resumo"], t
+    a = {x["id"]: x for x in GR.achados_deterministicos({"D02": r})}
+    lei = a[f"D02-SEI-100001/000012/2026-{VELHA}"]
+    txt = lei["regra_ou_hipotese"]
+    assert txt.startswith("D02 · ")                                   # a aba de preocupações casa o código
+    for t in ("UNIDADE X", "2026-03-30", "R$ 1.000.000,00", "valor contratado, não pago", "SERVIÇO DE LIMPEZA",
+              "SEI-100001/000050/2025", "2025-06-01", "Art. 75, VIII", "sem licitação"):
+        assert t in txt, t
+    assert "incumbente" not in txt                                      # jargão: o texto diz o que a palavra quer dizer
+    passo = lei["proximo_passo"]
+    for t in ("requerimento de informação", "UNIDADE X", "SEI-100001/000012/2026", "art. 72", "art. 75, VIII"):
+        assert t in passo, t
+    assert "NÃO TESTADA" in lei["explicacao_inocente"]                  # nomeada não é afastada
+    palavra = a[f"D02-SEI-100001/000013/2026-{VELHA}"]["regra_ou_hipotese"]
+    assert "só pela palavra" in palavra and "R$ 200.000,00" in palavra
+
+
+def test_d02_caso_sem_valor_no_espelho_e_indisponivel_nao_zero():
+    res = {"D02": {"n": 1, "resumo": "x", "casos": [dict(processo="SEI-1", data="2026-05-01", unidade="U", fornecedor="F",
+                                                          cnpj="1", valor_contrato=None, objeto="", contrato_anterior=None,
+                                                          enquadramento=None)]}}
+    txt = {x["id"]: x for x in GR.achados_deterministicos(res)}["D02-SEI-1-1"]["regra_ou_hipotese"]
+    assert "valor de contrato INDISPONÍVEL" in txt and "R$ 0" not in txt and "objeto não informado" in txt

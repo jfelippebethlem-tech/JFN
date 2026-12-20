@@ -856,10 +856,17 @@ def d01_02_17(c: Ctx) -> dict:
                n=len(flag), casos=flag, tabela=sorted(tab, key=lambda x: -x["valor_direta"])[:40],
                resumo=f"Contratação direta por unidade × ano anterior: agregado {pct(ag)} × {pct(ab)}; "
                       f"{len(flag)} unidade(s) com salto")
-    antes = collections.defaultdict(set)
-    for uni, forn, cnpj in c.W.execute("SELECT unidade, fornecedor, cnpj FROM m.contratos_tcerj "
-                                       "WHERE substr(data_contratacao,1,10) < ?", (G0,)):
-        antes[uni].add(dig(cnpj) or norm_nome(forn))
+    antes = collections.defaultdict(dict)       # unidade → fornecedor → contrato anterior MAIS RECENTE (a prova)
+    for uni, forn, cnpj, proc_a, dt_a in c.W.execute(
+            "SELECT unidade, fornecedor, cnpj, processo, substr(data_contratacao,1,10) FROM m.contratos_tcerj "
+            "WHERE substr(data_contratacao,1,10) < ?", (G0,)):
+        k = dig(cnpj) or norm_nome(forn)
+        if k not in antes[uni] or (dt_a or "") > antes[uni][k]["data"]:
+            antes[uni][k] = dict(processo=proc_a, data=dt_a or "")
+
+    def fundamento(sei):
+        """Dispositivo legal emergencial do espelho de compras diretas, ou None (classificada só pelo objeto)."""
+        return next((e for (_, _, _, _, e, _, _) in diretas[sei] if e and eh_emergencial(None, e)), None)
     todos = []
     for sei, data, val, uni, forn, cnpj, obj, proc, st in c.W.execute(
             "SELECT sei_norm, data_contratacao, valor_contrato, unidade, fornecedor, cnpj, objeto, processo, status "
@@ -868,18 +875,26 @@ def d01_02_17(c: Ctx) -> dict:
             continue
         if not contrato_da_gestao(c, sei, proc, data, obj, st):
             continue                    # transição decidida antes da gestão não é ato da gestão
+        anterior = antes[uni].get(dig(cnpj) or norm_nome(forn))
         todos.append(dict(processo=proc, data=ato_do_contrato(c, sei, proc, data, obj, st)["data"], unidade=uni,
                           fornecedor=forn, cnpj=dig(cnpj),
                           valor_contrato=val, objeto=(obj or "")[:160],
-                          incumbente=(dig(cnpj) or norm_nome(forn)) in antes[uni]))
+                          incumbente=anterior is not None, contrato_anterior=anterior, enquadramento=fundamento(sei)))
     todos.sort(key=lambda x: -(x["valor_contrato"] or 0))
     inc = [x for x in todos if x["incumbente"]]
     vinc = round(sum(x["valor_contrato"] or 0 for x in inc), 2)
+    n_disp = sum(1 for x in inc if x["enquadramento"])
+    n_uni = len({x["unidade"] for x in inc})
     r02 = dict(criterio="contrato do espelho TCE-RJ assinado na gestão cujo processo está no espelho de compras diretas com "
                         "enquadramento emergencial ou objeto \"emergenc\"; incumbente = mesmo CNPJ já tinha contrato na MESMA "
                         "unidade antes da gestão",
                n_emergenciais=len(todos), n=len(inc), valor_incumbente=vinc, casos=inc, todos=todos,
-               resumo=f"Emergencial ao incumbente: {len(inc)} de {len(todos)} emergenciais ({brl(vinc)} em contrato)")
+               n_por_dispositivo=n_disp, n_so_palavra=len(inc) - n_disp, n_unidades=n_uni,
+               resumo=f"Contratação emergencial, sem licitação, de empresa que já tinha contrato com a mesma unidade antes "
+                      f"da gestão (desde {D.date.fromisoformat(G0):%d/%m/%Y}): {len(inc)} de {len(todos)} emergenciais, "
+                      f"em {n_uni} unidade{'s' if n_uni != 1 else ''}, {brl(vinc)} em valor contratado, não pago — "
+                      f"{n_disp} pelo dispositivo legal da dispensa, {len(inc) - n_disp} só pela palavra "
+                      "\"emergência\" no objeto")
     ano = c.GFIM[:4]
     linhas = [(uni, a, forn, val, obj, enq) for sei, L in diretas.items() for (a, val, obj, af, enq, uni, forn) in L
               if str(a) == ano]
@@ -1618,6 +1633,21 @@ def _base(**k) -> dict:
     return b
 
 
+def _texto_d02(x: dict) -> str:
+    """Caso D02 dito por inteiro: quem, órgão, quando, quanto (contratado, não pago), o quê, o contrato que faz da
+    empresa a prestadora anterior e o fundamento — o juiz reprovava a frase sem esses dados por 271 rodadas."""
+    v = x.get("valor_contrato")
+    valor = f"{brl(v)} em valor contratado, não pago" if v else "valor de contrato INDISPONÍVEL no espelho"
+    ant = x.get("contrato_anterior") or {}
+    prev = (f"a empresa já tinha contrato com a mesma unidade antes da gestão ({ant.get('processo')}, {ant.get('data')})"
+            if ant else "a empresa já tinha contrato com a mesma unidade antes da gestão")
+    enq = x.get("enquadramento")
+    fund = (f"fundamento: {enq}" if enq else
+            "sem dispositivo legal no espelho — classificada só pela palavra \"emergência\" no objeto")
+    return (f"D02 · contratação emergencial, sem licitação, de {x['fornecedor']} por {x['unidade']} em {x['data']}: "
+            f"{valor}; objeto: {(x.get('objeto') or '').strip()[:100] or 'objeto não informado'}; {prev}; {fund}")
+
+
 def _d14_vermelho(x: dict) -> bool:
     """🔴 só com sanção de alcance total (não TCU) E contrato com ato na vigência — e no Executivo."""
     tcu = "TRIBUNAL DE CONTAS DA UNI" in (x.get("orgao_sancionador") or "").upper()
@@ -1695,11 +1725,17 @@ def achados_deterministicos(res: dict, ugn=lambda u: "?") -> list[dict]:
                        prova_primaria=x.get("prova_primaria") or []))
     for x in (res.get("D02") or {}).get("casos", []):
         A.append(_base(id=f"D02-{x['processo']}-{x['cnpj']}", camada="deterministica",
-                       regra_ou_hipotese=f"D02 · emergencial ao incumbente {x['fornecedor']} ({x['data']})", grau="🟡",
+                       regra_ou_hipotese=_texto_d02(x), grau="🟡",
                        orgao=x["unidade"], processo=x["processo"],
                        fonte="espelhos de contratos e compras diretas do TCE-RJ (valor de contrato, não OB)",
-                       explicacao_inocente=INOCENTE_REGRA["D02"], proximo_passo=PASSO_REGRA["D02"], tipo="caso",
-                       cnpj=x["cnpj"], valor_contrato=x["valor_contrato"], prova_primaria=x.get("prova_primaria") or []))
+                       explicacao_inocente=f"{INOCENTE_REGRA['D02']} — NÃO TESTADA: licitação substituta e emergência "
+                                           "anterior à mesma empresa ainda não verificadas em documento",
+                       proximo_passo=(f"requerimento de informação a {x['unidade']} pedindo o processo {x['processo']}: "
+                                      "justificativa da emergência e da escolha do fornecedor (Lei 14.133/2021, art. 72), "
+                                      "o contrato anterior e a fase da licitação substituta; se o contrato anterior também "
+                                      "foi emergencial, a recontratação é vedada (art. 75, VIII)"),
+                       tipo="caso", cnpj=x["cnpj"], valor_contrato=x["valor_contrato"],
+                       prova_primaria=x.get("prova_primaria") or []))
     return A
 
 
