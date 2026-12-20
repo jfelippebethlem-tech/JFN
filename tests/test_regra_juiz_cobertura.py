@@ -260,6 +260,24 @@ def test_prova_sensor_quieto_com_pendente_recente_ou_cobertura_total(tmp_path):
     assert not [x for x in sensores.sensor_juiz_qualidade(ctx) if x["chave"] == "juiz:cobertura"]
 
 
+def test_reprovacao_de_texto_ja_corrigido_nao_e_sub_vigente(tmp_path):
+    """20/12/2026: notas do vault corrigidas (impressão nova) seguiam como SUB por 280 rodadas com o juiz parado —
+    o veredito vale só para o texto que julgou. A corrigida não some: fica pendente e o CST-15 a cobra."""
+    ctx = _ctx(tmp_path)
+    velho, igual = _af(1), _af(2)
+    ruins = {c: 1 for c in regras.rubricas()}
+    hist = {a.id: _julgada(a, AGORA - timedelta(days=3), ruins) | {"sistema": "vault"} for a in (velho, igual)}
+    velho.texto += " (corrigido)"
+    _grava_fila(ctx, juiz.cobertura([velho, igual], hist, AGORA - timedelta(hours=50), None, 4))
+    (ctx.dados / "qualidade_juiz.json").write_text(json.dumps({"em": AGORA.isoformat(), "avaliacoes": list(hist.values())}),
+                                                   encoding="utf-8")
+    vio = sensores.sensor_juiz_qualidade(ctx)
+    sub = {x["chave"].split(":")[1] + ":" + x["chave"].split(":")[2] for x in vio if x["regra"].startswith("SUB-")}
+    assert sub == {igual.id}                                       # controle negativo: o texto igual segue reprovado
+    cob = [x for x in vio if x["chave"] == "juiz:cobertura"]
+    assert len(cob) == 1 and velho.id in cob[0]["detalhe"]         # a corrigida segue cobrada como pendente
+
+
 def test_painel_mostra_a_cobertura_do_juiz(tmp_path):
     ctx = _ctx(tmp_path)
     cands = [_af(i) for i in range(4)]

@@ -560,6 +560,7 @@ def sensor_juiz_qualidade(ctx: Ctx) -> list[dict]:
     # cobertura (20/11/2026, dono: "precisa julgar, não apenas um baixo limite"): afirmação sem veredito para o
     # texto ATUAL há mais de 48 h é falha — o juiz julga a fila inteira, não amostra
     fila_arq = ctx.dados / "qualidade_juiz_fila.json"
+    f = {}
     if fila_arq.exists():
         f = json.loads(fila_arq.read_text(encoding="utf-8"))
         velhas = sorted(i for i, p in (f.get("pendentes_desde") or {}).items()
@@ -572,7 +573,12 @@ def sensor_juiz_qualidade(ctx: Ctx) -> list[dict]:
                                 "python -m compliance_agent.qualidade juiz --ate-esvaziar --minutos 90 "
                                 "(ver o teto do motor Claude e a contingência)"))
     rub = regras.rubricas()
+    # veredito vale só para o texto que julgou (20/12/2026): texto já mudado não é SUB vigente — fica pendente na
+    # fila e o CST-15 acima o cobra; senão a nota corrigida seguia reprovada enquanto o juiz não volta
+    atual = {i: p.get("impressao") for i, p in (f.get("pendentes_desde") or {}).items()}
     for av in d.get("avaliacoes", []):
+        if av.get("id") in atual and atual[av["id"]] != av.get("impressao"):
+            continue
         for criterio, nota in (av.get("notas") or {}).items():
             if isinstance(nota, (int, float)) and nota <= 1 and criterio in rub:
                 out.append(violacao(rub[criterio]["regra"], av.get("sistema", "painel"), f"juiz:{av['id']}:{criterio}",
