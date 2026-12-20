@@ -74,6 +74,7 @@ GET /api/fiscal/taxa_por_unidade -> api_taxa_por_unidade
 GET /api/fiscal/zeros_sem_causa -> api_zeros_sem_causa
 GET /api/flags -> api_flags
 GET /api/fluxo/esteira -> api_fluxo_esteira
+GET /api/fluxo/evolucao -> api_fluxo_evolucao
 GET /api/fontes/frescor -> api_fontes_frescor
 GET /api/fontes/limites -> api_fontes_limites
 GET /api/galaxia -> api_galaxia
