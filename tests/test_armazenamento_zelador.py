@@ -968,7 +968,18 @@ def _serie_datada(tmp, nuvem, idades):
     return con, A.chave_de(pasta / "compliance-", A.maquina())
 
 
-def test_podar_com_arquivo_leva_ao_hd2_o_que_passa_de_30_dias_e_so_entao_tira_do_drive(amb):
+@pytest.fixture()
+def no_vm1(monkeypatch):
+    """O HD2 só existe nos nós do `so_no` (itcampo/vm1/vm2): sem fixar o nó, DESTINOS sai do hostname de quem roda
+    e o teste só passaria na VM-1. Fixa vm1 e devolve a config do nó de teste no fim."""
+    monkeypatch.setenv("JFN_MAQUINA", "vm1")
+    A.configurar()
+    yield
+    monkeypatch.undo()
+    A.configurar()
+
+
+def test_podar_com_arquivo_leva_ao_hd2_o_que_passa_de_30_dias_e_so_entao_tira_do_drive(amb, no_vm1):
     """Dono 15/12/2026: «isso não é pra acontecer» (backup ia ao lixo do Drive, que o Google apaga em 30 dias) +
     «mais de 30 dias deve ir pro hd2»."""
     tmp, _ = amb
@@ -991,7 +1002,7 @@ def test_podar_com_arquivo_leva_ao_hd2_o_que_passa_de_30_dias_e_so_entao_tira_do
     assert all(x["destino"] != "hd2" for x in feito)                     # no HD2 nada é podado
 
 
-def test_podar_nao_tira_do_drive_se_o_hd2_nao_conferiu(amb):
+def test_podar_nao_tira_do_drive_se_o_hd2_nao_conferiu(amb, no_vm1):
     tmp, _ = amb
     nuvem = NuvemListavel(tmp / "nuvem", corromper={"hd2"})
     con, pref = _serie_datada(tmp, nuvem, [40, 1])
