@@ -352,13 +352,30 @@ def api_ob_retiradas():
         return JSONResponse(content={"ok": False, "erro": str(e)}, status_code=500)
 
 
+def _agora_iso() -> str:
+    """Quando o número foi medido: o cache pode servir o valor anterior enquanto recalcula — a tela diz a hora."""
+    from datetime import datetime
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
 @router.get("/api/fluxo/esteira")
 def api_fluxo_esteira():
     """Esteira E1–E18 AO VIVO para o painel v2: a MESMA função do `dados.json` do site (`tools.site_dados.sistema`):
     jobs feitos em 24 h, quarentena, fila do OCR, saúde do planejador, nós vivos e, por estágio, feitos/fila/
-    quarentena. Sem PG = INDISPONÍVEL (nunca zero). Só leitura."""
+    quarentena. Sem PG = INDISPONÍVEL (nunca zero). Só leitura. 19/12: 16 s por chamada medidos (saúde do planejador
+    sobre a fila inteira) seguravam a aba Sistema; 60 s de cache, um cálculo por vez."""
+    from rotas.investigacao import _cache_calc
     from tools.site_dados import sistema
-    return JSONResponse(sistema())
+    return JSONResponse(_cache_calc("fluxo_esteira:v1", 60, lambda: {**sistema(), "medido_em": _agora_iso()}))
+
+
+@router.get("/api/fluxo/evolucao")
+def api_fluxo_evolucao():
+    """Evolução dos motores (Sistema › Evolução): por estágio, concluídos por hora e tamanho da fila em 7 dias
+    (`tools.site_dados.evolucao_motores`). Só leitura e só SQL; ~6 s sem cache, por isso 5 min de cache."""
+    from rotas.investigacao import _cache_calc
+    from tools.site_dados import evolucao_motores
+    return JSONResponse(_cache_calc("fluxo_evolucao:v2", 300, lambda: {**evolucao_motores(), "medido_em": _agora_iso()}))
 
 
 @router.get("/api/sweeps/status")

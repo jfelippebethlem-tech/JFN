@@ -186,6 +186,51 @@ def sistema() -> dict:
             "quarentena; rotina legada conta no estágio declarado no fluxo.yaml"}
 
 
+def evolucao_motores(horas: int = 168) -> dict:
+    """Evolução dos motores por hora (dono 19/12/2026: «coloque no painel a evolucao dos motores e medicao das filas
+    deles»): por estágio nativo, jobs concluídos por hora (`fluxo.jobs`) e tamanho da fila (a série que o sensor E18
+    já grava a cada ~3 min, `metricas` fila.idade_s.por_tipo, rótulo `jobs`; média das leituras da hora). Hora sem
+    leitura da fila = None (INDISPONÍVEL, nunca zero): o sensor guarda só os 50 tipos mais antigos por leitura.
+    Só SQL — nenhuma IA, nenhuma cota. Sem PG = INDISPONÍVEL."""
+    try:
+        import psycopg
+
+        from compliance_agent.fluxo import fila, grafo
+        con = fila.conectar()
+    except (ImportError, OSError, RuntimeError, psycopg.Error) as e:
+        return {"erro": f"motor inacessível ({type(e).__name__})", "estagios": []}
+    try:
+        g = grafo.carregar()
+        feitos = con.execute(
+            "SELECT tipo, floor(extract(epoch FROM now() - concluido_em) / 3600)::int, count(*) FROM jobs "
+            "WHERE estado = 'feito' AND concluido_em > now() - make_interval(hours => %s) GROUP BY 1, 2", (horas,)).fetchall()
+        filas = con.execute(
+            "SELECT rotulos->>'tipo', floor(extract(epoch FROM now() - quando) / 3600)::int, "
+            "round(avg((rotulos->>'jobs')::int)) FROM metricas WHERE nome = 'fila.idade_s.por_tipo' "
+            "AND quando > now() - make_interval(hours => %s) AND rotulos->>'estado_job' = 'fila' GROUP BY 1, 2",
+            (horas,)).fetchall()
+    finally:
+        con.close()
+    serie = lambda: [None] * horas                                   # noqa: E731 — índice 0 = hora mais antiga
+    f, q = {}, {}
+    for tipo, idade_h, n in feitos:
+        if 0 <= idade_h < horas:
+            f.setdefault(tipo, [0] * horas)[horas - 1 - idade_h] = int(n)
+    for tipo, idade_h, n in filas:
+        if 0 <= idade_h < horas:
+            q.setdefault(tipo, serie())[horas - 1 - idade_h] = int(n)
+    out = []
+    for eid in sorted(g.estagios, key=lambda e: int(e[1:])):
+        tipo = g.estagios[eid].tipo
+        if tipo not in f and tipo not in q:
+            continue
+        out.append({"id": eid, "nome": g.estagios[eid].nome, "tipo": tipo,
+                    "feitos_h": f.get(tipo, [0] * horas), "fila": q.get(tipo, serie())})
+    return {"horas": horas, "estagios": out, "fonte": FONTE_MOTOR + " + fluxo.metricas (sensor E18)",
+            "recorte": f"últimas {horas} h, uma barra por hora (a última está em curso); fila = média das leituras "
+                       "da hora; só estágios nativos (rotina legada fora)"}
+
+
 # raízes de CNPJ do próprio Estado do RJ (42.498.600) e do Município do Rio (42.498.733): ente público, nunca empresa
 RAIZ_GOV_RJ = {"42498600", "42498733"}
 _CPF = re.compile(r"\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)")
