@@ -177,3 +177,21 @@ def test_memoria_livre_baixa_segura_o_pesado_antes_do_navegador():
     assert d.livres["navegador"] == 0 and d.livres["cpu_pesado"] == 0 and d.livres["cpu_leve"] == 2
     assert G.decidir(G.Medida(cpu_some=5, mem_disp_pct=40.0), base).livres["cpu_pesado"] == 2
     assert G.decidir(G.Medida(cpu_some=5, mem_disp_pct=0.0), base).livres["cpu_pesado"] == 2   # não mediu: regra antiga
+
+
+def test_adaptar_cresce_so_em_folga_sustentada_com_recurso_cheio():
+    base = {"cpu_leve": 4, "gpu": 2, "navegador": 3}
+    cheio = {"cpu_leve": 4, "gpu": 2, "navegador": 3}
+    assert G.adaptar({}, base, cheio, "folga", G.FOLGA_PARA_CRESCER, True) == {"cpu_leve": 1}   # gpu e navegador nunca
+    assert G.adaptar({}, base, cheio, "folga", G.FOLGA_PARA_CRESCER - 1, True) == {}            # folga recente: espera
+    assert G.adaptar({}, base, cheio, "folga", G.FOLGA_PARA_CRESCER, False) == {}               # relógio: 1 passo/min
+    assert G.adaptar({}, base, {"cpu_leve": 3}, "folga", 9, True) == {}                         # vaga sobrando: sem demanda
+    assert G.adaptar({"cpu_leve": 1}, base, {"cpu_leve": 5}, "folga", 9, True) == {"cpu_leve": 2}
+
+
+def test_adaptar_tem_teto_e_devolve_sob_pressao():
+    base = {"cpu_leve": 4}
+    teto = {"cpu_leve": 4 * (G.TETO_ADAPTA - 1)}
+    assert G.adaptar(teto, base, {"cpu_leve": 8}, "folga", 9, True) == teto                     # nunca passa de 2×
+    assert G.adaptar({"cpu_leve": 3}, base, {"cpu_leve": 7}, "neutro", 0, True) == {"cpu_leve": 2}
+    assert G.adaptar({"cpu_leve": 3}, base, {"cpu_leve": 7}, "contido", 0, True) == {}

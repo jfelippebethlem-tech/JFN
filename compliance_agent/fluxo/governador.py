@@ -174,6 +174,37 @@ def medir(proc: str = "/proc", disco: str = "/", cgroup: str | None = None) -> M
     return m
 
 
+# ADAPTAÇÃO (dono 20/12/2026: «todas as maquinas devem se adaptar e sempre estar usando todo seu poder computacional»).
+# A vaga declarada acima é o PISO: com a máquina em folga sustentada e o recurso todo ocupado (há trabalho para ele), o
+# supervisor ganha +1 vaga a cada ADAPTAR_A_CADA_S, até TETO_ADAPTA × a declarada; a pressão devolve (neutro −1 por
+# leitura, contido zera). Medido em 20/12: it-campo em load 9,6/24 com cpu_leve cheio — a vaga fixa era o limite.
+# Fora da adaptação: gpu (VRAM 7,9/8 GB; OOM envenena o servidor de OCR, 5/12), navegador (logins simultâneos do SEI
+# eram 100% das falhas de conexão, 14/12 — segue o `sei_navegador_fixo`), llm/materializar (cota e painel, não CPU).
+ADAPTAVEIS = frozenset({"cpu_leve", "cpu_pesado", "disco"})
+FOLGA_PARA_CRESCER = 3          # leituras seguidas em folga antes de crescer (o PSI avg10 é atrasado ~10 s)
+ADAPTAR_A_CADA_S = 60.0         # no máximo +1 por recurso por minuto: o PSI vê o efeito antes do próximo passo
+TETO_ADAPTA = 2                 # nunca mais que 2× a vaga declarada
+
+
+def adaptar(extra: Mapping[str, int], base: Mapping[str, int], ocupados: Mapping[str, int], estado: str,
+            folga_seguidas: int, pode_crescer: bool) -> dict[str, int]:
+    """Vagas EXTRAS por recurso (função pura). Cresce +1 só em folga há FOLGA_PARA_CRESCER leituras, com o recurso todo
+    ocupado (base + extra) e `pode_crescer` (o relógio do supervisor: uma vez por ADAPTAR_A_CADA_S). Neutro devolve 1;
+    contido zera na hora."""
+    novo = {}
+    for r in ADAPTAVEIS & base.keys():
+        b, e = int(base[r]), int(extra.get(r, 0))
+        if estado == "contido":
+            e = 0
+        elif estado == "neutro":
+            e = max(0, e - 1)
+        elif pode_crescer and folga_seguidas >= FOLGA_PARA_CRESCER and int(ocupados.get(r, 0)) >= b + e:
+            e = min(e + 1, b * (TETO_ADAPTA - 1))
+        if e:
+            novo[r] = e
+    return novo
+
+
 def classificar(m: Medida) -> tuple[str, list[str]]:
     motivos = []
     if m.cpu_some > CPU_CONTIDO:

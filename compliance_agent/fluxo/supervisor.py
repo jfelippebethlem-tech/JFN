@@ -311,6 +311,7 @@ class Supervisor:
         self._lider = False
         self._ultimo_plano = 0.0
         self._contido_seguidas = 0
+        self._folga_seguidas, self._extra, self._adaptado_em = 0, {}, 0.0   # adaptação das vagas (governador.adaptar)
         self._falta: tuple[frozenset, float] | None = None   # última reserva vazia: (vagas livres, quando)
         self._parar = False
         self._recarga_ate: float | None = None     # SIGUSR1: recarga suave (sem job novo; sai quando os filhos acabam)
@@ -541,7 +542,8 @@ class Supervisor:
             "psi = EXCLUDED.psi, versao_codigo = EXCLUDED.versao_codigo, heartbeat_em = now()",
             (self.no, json.dumps({"isolamento": self.isolamento, "lider": self._lider}),
              json.dumps({**self.slots, **fonte_coleta.capacidades(self.no)}),        # vagas + presença (o planejador lê)
-             json.dumps({**m.como_dict(), "estado": d.estado, "motivos": d.motivos, "livres": d.livres}),
+             json.dumps({**m.como_dict(), "estado": d.estado, "motivos": d.motivos, "livres": d.livres,
+                         "adaptado": self._extra}),                                  # vagas extras da adaptação
              self.versao))
 
     def aplicar_interruptores(self) -> dict | None:
@@ -654,8 +656,16 @@ class Supervisor:
         r["colhidos"] = self._colher()
         r["leases_perdidos"] = self._renovar()
         m = self.medir()
-        d = governador.decidir(m, self.slots, self._ocupados(), self._contido_seguidas)
+        ocupados = self._ocupados()
+        d = governador.decidir(m, {r: n + self._extra.get(r, 0) for r, n in self.slots.items()}, ocupados,
+                               self._contido_seguidas)
         self._contido_seguidas = self._contido_seguidas + 1 if d.estado == "contido" else 0
+        self._folga_seguidas = self._folga_seguidas + 1 if d.estado == "folga" else 0
+        pode = time.monotonic() - self._adaptado_em >= governador.ADAPTAR_A_CADA_S
+        extra = governador.adaptar(self._extra, self.slots, ocupados, d.estado, self._folga_seguidas, pode)
+        if any(extra.get(k, 0) > self._extra.get(k, 0) for k in extra):
+            self._adaptado_em = time.monotonic()
+        self._extra = extra
         self._aplicar_acao(d)
         self._registrar_no(m, d)
         livres, lancados = dict(d.livres), 0
