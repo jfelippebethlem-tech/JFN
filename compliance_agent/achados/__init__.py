@@ -144,7 +144,7 @@ def _rotulo_recorte(governo, de, ate) -> str:
 def _base(regra, titulo, frase, natureza, valor, cob, fonte=FONTE_OB, **kw) -> dict:
     estado = "INDISPONIVEL" if cob["estado"] == "INDISPONIVEL" else ("PARCIAL" if cob["estado"] == "PARCIAL" else "VERIFICADO")
     if cob["estado"] == "PARCIAL":
-        frase += f" Atenção: {cob['nota']}"
+        frase += f" Atenção: {cob['nota'].rstrip('.')}."
     return {"regra": regra, "titulo": titulo, "frase": frase, "natureza": natureza, "valor": round(valor, 2),
             "estado": estado, "fonte": fonte, "cobertura": cob, **kw}
 
