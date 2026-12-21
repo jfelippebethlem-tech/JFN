@@ -1,0 +1,195 @@
+"""MATÉRIA do painel (dono, 21/12/2026): cada ponto de luz da cena é UMA Ordem Bancária paga do exercício.
+
+`gerar` lê o SIAFE uma vez e grava quatro arquivos em `data/cache/materia/<ano>/`:
+  • `pontos.bin` — colunas contíguas, little-endian, N = meta["n"], ordenadas por dia de emissão:
+    valor f32[N] · credor u32[N] · dia u16[N] (0 = 1º de janeiro) · ug u16[N] · categoria u8[N] ·
+    município u8[N] (posição em meta["municipios"]; 255 = a OB não é repasse a município identificado);
+  • `linhas.bin` — rowid u32[N] (fica no servidor: é o que liga o ponto tocado à OB);
+  • `credores.json` — [doc, nome, categoria, total, n] por credor (fica no servidor: busca «siga o dinheiro»);
+  • `meta.json` — versão, totais por categoria, órgãos e os maiores fornecedores.
+"Paga" = regra única `_ob_paga`; "fornecedor" = CNPJ que não é ente público (a mesma régua de `tools.site_dados`).
+Pessoa física sai com o CPF mascarado; o meta só leva nome de quem tem CNPJ."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sqlite3
+import sys
+from array import array
+from datetime import date
+from pathlib import Path
+
+CATEGORIAS = ("fornecedor", "ente_publico", "unidade_do_estado", "generico", "pessoa_fisica", "outro")
+PASTA = Path(__file__).resolve().parent.parent / "data" / "cache" / "materia"
+N_MAIORES = 400
+
+
+def _digitos(v) -> str:
+    return re.sub(r"\D", "", v or "")
+
+
+def categoria(credor: str, nome: str, fora: set) -> int:
+    """Índice em CATEGORIAS. `fora` = CNPJs que não são fornecedor (natureza jurídica pública etc.)."""
+    from compliance_agent.entidades_gov import eh_nao_fornecedor
+    d = _digitos(credor)
+    if (credor or "").upper().startswith("CG"):
+        return 3
+    if len(d) == 14:
+        return 1 if d in fora or eh_nao_fornecedor(nome or "") else 0
+    return {6: 2, 11: 4}.get(len(d), 5)
+
+
+def _municipios() -> tuple[list[dict], dict[str, int]]:
+    """Os 92 do IBGE, e o índice por nome sem acento (a mesma casa de nomes do mapa do Início)."""
+    from tools.site_dados import _sem_acento
+    arq = Path(__file__).resolve().parent.parent / "config" / "ibge_municipios_rj.json"
+    ms = json.loads(arq.read_text(encoding="utf-8"))["municipios"]
+    return ms, {_sem_acento(m["nome"]): i for i, m in enumerate(ms)}
+
+
+def municipio(nome: str, por_nome: dict[str, int]) -> int:
+    from tools.site_dados import _RE_MUN, _expandir, _sem_acento
+    m = _RE_MUN.search(_sem_acento(nome or ""))
+    if not m:
+        return 255
+    return por_nome.get(_expandir(re.sub(r"\s+(PMVR|SMS|FMS|-).*$", "", m.group(1)).strip(" .-")), 255)
+
+
+def _bytes(tipo: str, valores) -> bytes:
+    a = array(tipo, valores)
+    if sys.byteorder != "little":
+        a.byteswap()
+    return a.tobytes()
+
+
+def montar(con: sqlite3.Connection, ano: int) -> tuple[dict, bytes, bytes, list]:
+    from compliance_agent import ug_nomes
+    from compliance_agent.cruzamentos_intel import _ob_paga
+    from compliance_agent.entidades_gov import eh_administracao_publica
+    paga = _ob_paga(con)
+    linhas = con.execute(
+        f"SELECT rowid, data_emissao_iso, ug_emitente, credor, nome_credor, valor FROM ob_orcamentaria_siafe "
+        f"WHERE {paga} AND exercicio = ? AND data_emissao_iso BETWEEN ? AND ? AND valor > 0 ORDER BY data_emissao_iso, rowid",
+        (ano, f"{ano}-01-01", f"{ano}-12-31")).fetchall()
+    fora = {_digitos(c) for c, nat in con.execute("SELECT cnpj, natureza FROM orgao_esfera") if eh_administracao_publica(nat)}
+    zero = date(ano, 1, 1).toordinal()
+    credores: dict[str, int] = {}
+    ugs: dict[str, int] = {}
+    info: list[list] = []                              # por credor: [doc, nome, categoria, total, n]
+    tot_ug: list[list] = []                            # por UG: [total, n]
+    cats = [[0.0, 0] for _ in CATEGORIAS]
+    muns, por_nome = _municipios()
+    tot_mun = [[0.0, 0] for _ in muns]
+    val, cre, dia, ug, cat, mun = [], [], [], [], [], []
+    for _, iso, u, c, nome, v in linhas:
+        c = (c or "").strip()
+        ic = credores.get(c)
+        if ic is None:
+            ic = credores[c] = len(info)
+            k = categoria(c, nome, fora)
+            info.append([c, (nome or "").strip(), k, 0.0, 0, municipio(nome, por_nome) if k == 1 else 255])
+        iu = ugs.get(u)
+        if iu is None:
+            iu = ugs[u] = len(tot_ug)
+            tot_ug.append([0.0, 0])
+        k = info[ic][2]
+        info[ic][3] += v; info[ic][4] += 1
+        tot_ug[iu][0] += v; tot_ug[iu][1] += 1
+        cats[k][0] += v; cats[k][1] += 1
+        im = info[ic][5]
+        if im != 255:
+            tot_mun[im][0] += v; tot_mun[im][1] += 1
+        mun.append(im); val.append(v); cre.append(ic); dia.append(date.fromisoformat(iso).toordinal() - zero); ug.append(iu); cat.append(k)
+    maiores = sorted((i for i, x in enumerate(info) if x[2] == 0), key=lambda i: -info[i][3])[:N_MAIORES]
+    meta = {
+        "ano": ano, "n": len(linhas), "total": round(sum(val), 2), "credores": len(info),
+        "de": linhas[0][1] if linhas else None, "ate": linhas[-1][1] if linhas else None,
+        "categorias": [{"id": n, "total": round(t, 2), "n": q} for n, (t, q) in zip(CATEGORIAS, cats)],
+        "orgaos": [{"ug": u, "nome": ug_nomes.subordinacao(u, ano) or f"UG {u}", "total": round(tot_ug[i][0], 2), "n": tot_ug[i][1]}
+                   for u, i in ugs.items()],
+        "municipios": [{**m, "total": round(tot_mun[i][0], 2), "n": tot_mun[i][1]} for i, m in enumerate(muns)],
+        "maiores": [{"i": i, "doc": info[i][0], "nome": info[i][1], "total": round(info[i][3], 2), "n": info[i][4]} for i in maiores],
+        "fonte": "SIAFE-Rio · Ordem Bancária paga (regra _ob_paga)",
+        "recorte": f"OB com valor, exercício {ano}, todos os credores",
+    }
+    meta["versao"] = f"{ano}-{len(linhas)}-{max((x[0] for x in linhas), default=0)}-{round(meta['total'] * 100)}"
+    pontos = _bytes("f", val) + _bytes("I", cre) + _bytes("H", dia) + _bytes("H", ug) + _bytes("B", cat) + _bytes("B", mun)
+    return meta, pontos, _bytes("I", (x[0] for x in linhas)), [x[:5] for x in info]
+
+
+def gerar(con: sqlite3.Connection, ano: int, pasta: Path = PASTA) -> dict:
+    """Grava os arquivos (cada um por troca atômica; o meta por último: é ele que anuncia a versão)."""
+    meta, pontos, linhas, credores = montar(con, ano)
+    if not meta["n"]:
+        return meta                                    # nada a mostrar: não apaga o que já estava bom
+    d = pasta / str(ano)
+    d.mkdir(parents=True, exist_ok=True)
+    v = meta["versao"]
+    for nome, dados in ((f"pontos-{v}.bin", pontos), (f"linhas-{v}.bin", linhas),
+                        (f"credores-{v}.json", json.dumps(credores, ensure_ascii=False).encode()), ("meta.json", json.dumps(meta, ensure_ascii=False).encode())):
+        tmp = d / f".{nome}.{os.getpid()}"
+        tmp.write_bytes(dados)
+        os.replace(tmp, d / nome)
+    velhos = sorted(d.glob("pontos-*.bin"), key=lambda p: p.stat().st_mtime)[:-2]      # a anterior fica: há tela aberta nela
+    for p in velhos:
+        p.unlink(missing_ok=True)
+        (d / p.name.replace("pontos-", "linhas-")).unlink(missing_ok=True)
+        (d / p.name.replace("pontos-", "credores-").replace(".bin", ".json")).unlink(missing_ok=True)
+    return meta
+
+
+def ponto(con: sqlite3.Connection, ano: int, versao: str, i: int, pasta: Path = PASTA) -> dict:
+    """A OB por trás do ponto `i` daquela versão."""
+    from compliance_agent import ug_nomes
+    from compliance_agent.cpf_cnpj import mascarar_cpf_no_texto, mascarar_doc
+    arq = pasta / str(int(ano)) / f"linhas-{versao}.bin"
+    if not re.fullmatch(r"[\d-]+", versao or "") or not arq.exists():
+        return {"ok": False, "erro": "versão da cena não existe mais: recarregue a página", "estado": "INDISPONIVEL"}
+    with arq.open("rb") as f:
+        f.seek(max(0, i) * 4)
+        b = f.read(4)
+    if i < 0 or len(b) < 4:
+        return {"ok": False, "erro": "ponto fora da cena", "estado": "INDISPONIVEL"}
+    r = con.execute("SELECT numero_ob, ug_emitente, data_emissao_iso, credor, nome_credor, valor, processo, nl, competencia "
+                    "FROM ob_orcamentaria_siafe WHERE rowid = ?", (int.from_bytes(b, "little"),)).fetchone()
+    if not r:
+        return {"ok": False, "erro": "a OB saiu da base depois que a cena foi montada", "estado": "INDISPONIVEL"}
+    d = _digitos(r[3])
+    return {"ok": True, "estado": "VERIFICADO", "numero_ob": r[0], "ug": r[1], "orgao": ug_nomes.subordinacao(r[1], ano) or f"UG {r[1]}",
+            "data": r[2], "doc": r[3] if len(d) == 14 else (mascarar_doc(d) if len(d) == 11 else r[3]), "cnpj": d if len(d) == 14 else None,
+            "credor": mascarar_cpf_no_texto((r[4] or "").strip()), "valor": r[5], "processo": r[6], "nl": r[7], "competencia": r[8],
+            "fonte": "SIAFE-Rio · Ordem Bancária paga"}
+
+
+def credores(ano: int, versao: str, q: str, limite: int = 60, pasta: Path = PASTA) -> dict:
+    """Credores que casam com `q`: CNPJ (a raiz de 8 dígitos junta matriz e filiais) ou todas as palavras do nome."""
+    from compliance_agent.cpf_cnpj import mascarar_cpf_no_texto, mascarar_doc
+    from tools.site_dados import _sem_acento
+    arq = pasta / str(int(ano)) / f"credores-{versao}.json"
+    if not re.fullmatch(r"[\d-]+", versao or "") or not arq.exists():
+        return {"ok": False, "erro": "versão da cena não existe mais: recarregue a página", "estado": "INDISPONIVEL"}
+    dig, termos = _digitos(q), _sem_acento(q).split()
+    if len(dig) < 8 and len("".join(termos)) < 3:
+        return {"ok": False, "erro": "escreva ao menos 3 letras do nome ou 8 dígitos do CNPJ", "estado": "INDISPONIVEL"}
+    achou = []
+    for i, (doc, nome, k, total, n) in enumerate(json.loads(arq.read_text(encoding="utf-8"))):
+        d = _digitos(doc)
+        if (len(d) == 14 and d.startswith(dig[:8])) if len(dig) >= 8 else all(t in _sem_acento(nome) for t in termos):
+            achou.append({"i": i, "doc": mascarar_doc(d) if len(d) == 11 else doc, "nome": mascarar_cpf_no_texto(nome),
+                          "categoria": CATEGORIAS[k], "total": round(total, 2), "n": n})
+    achou.sort(key=lambda x: -x["total"])
+    return {"ok": True, "estado": "VERIFICADO", "achados": len(achou), "credores": achou[:limite]}
+
+
+def main(argv: list[str]) -> int:
+    base = Path(__file__).resolve().parent.parent / "data" / "compliance.db"
+    con = sqlite3.connect(f"file:{base}?mode=ro", uri=True)
+    ano = int(argv[0]) if argv else date.today().year
+    m = gerar(con, ano)
+    print(f"materia {ano}: {m['n']} OB, R$ {m['total']:,.2f}, versão {m['versao']}")
+    return 0 if m["n"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
