@@ -275,3 +275,18 @@ def test_pagina_de_texto_vetorial_vai_ao_ocr_e_a_vazia_segue_branca(tmp_path):
     assert ex["escaneadas"] == [1] and ex["paginas"][0]["tracos"] >= T.MIN_TRACOS_VETOR
     assert ex["paginas"][1]["tracos"] == 0 and ex["paginas"][2]["tracos"] == 0       # nativa: nem conta (custo)
     assert T.perfil_pagina("", 0.0, T.MIN_TRACOS_VETOR - 1) == T.BRANCA              # moldura/linha solta: não
+
+
+def test_nome_renumerado_vai_ao_indice_por_sha_antes_de_desistir(tmp_path, monkeypatch):
+    """21/12/2026: 144.pdf virou 149.pdf quando a árvore ganhou documentos; 505 jobs presos com o índice sabendo o lugar."""
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    trocado, certo = tmp_path / "144.pdf", tmp_path / "149.pdf"
+    trocado.write_bytes(b"outro documento")
+    certo.write_bytes(b"o documento da versao")
+    sha = T.sha256_arquivo(certo)
+    monkeypatch.setattr(BO, "da_nuvem", lambda *a, **k: None)
+    monkeypatch.setattr(BO, "buscar", lambda con, s, raiz: certo if s == sha else None)
+    assert T.localizar_binario(None, PROC, "sei:1", sha, str(trocado)) == certo
+    monkeypatch.setattr(BO, "buscar", lambda *a: None)                  # controle: ninguém tem ⇒ segue permanente
+    with pytest.raises(ErroPermanente, match="não é a versão"):
+        T.localizar_binario(None, PROC, "sei:1", sha, str(trocado))

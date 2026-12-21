@@ -376,10 +376,15 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
         if not trouxe and not any(p.is_file() and sha256_arquivo(p) == sha for p in candidatos) and trazer_captura(outdir, r[1], (processo, doc_id)):
             candidatos = _do_manifesto(outdir, processo, doc_id)
     from compliance_agent.aplicacao.estagios import binario_onde as BO
+    # 21/12/2026: a árvore ganhou documento, a numeração andou (144.pdf → 149.pdf) e o arquivo do nome passou a ser OUTRO
+    # documento. Desistir aqui prendeu 505 jobs cujo binário o índice por sha conhecia (505 de 505). O nome errado só
+    # encerra se nem a nuvem nem o índice tiverem o sha.
+    trocado = None
     for p in candidatos:
         if p.is_file():
             if sha256_arquivo(p) != sha:
-                raise ErroPermanente(f"{processo} {doc_id}: {p.name} não é a versão {sha[:12]} (sha256 diferente)")
+                trocado = p
+                continue
             BO.registrar(con, sha, BO.no_atual(), p.resolve(), "localizador", p.stat().st_size)
             return p
     # 29/11/2026 (dono: «tem que ter índice nisso tudo»; «devem estar nas nuvens»): não está aqui ⇒ 1º a porta única de
@@ -392,6 +397,8 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
     achado = BO.buscar(con, sha, A.RAIZ)
     if achado is not None:
         return achado
+    if trocado is not None:
+        raise ErroPermanente(f"{processo} {doc_id}: {trocado.name} não é a versão {sha[:12]} (sha256 diferente)")
     raise RuntimeError(f"{processo} {doc_id}: binário {sha[:12]} não está no disco (procurei {len(candidatos)}) "
                        "nem no índice de onde está cada binário (binario_onde)"
                        + (f"; rsync falhou: {' | '.join(_FALHAS_RSYNC[-2:])}" if _FALHAS_RSYNC else ""))
