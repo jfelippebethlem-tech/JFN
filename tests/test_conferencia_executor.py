@@ -26,6 +26,14 @@ def _isola(tmp_path, monkeypatch):
     yield
 
 
+_DESLIGADO = E.desligado
+
+
+@pytest.fixture(autouse=True)
+def _sem_interruptor_real(monkeypatch):
+    monkeypatch.setattr(E, "desligado", lambda nome: False)      # o teste nunca lê o PG de produção
+
+
 def _sonda(vivos):
     chamadas = []
 
@@ -46,6 +54,18 @@ def test_sem_itcampo_cai_na_vm2():
     s = _sonda({"vm2"})
     nome, porque = E.escolher(hb={"itcampo": 9999.0}, sondar=s)
     assert nome == "vm2" and "itcampo indisponível" in porque and s.chamadas == ["itcampo", "vm2"]
+
+
+def test_no_vivo_mas_com_sem_assinatura_e_pulado():
+    nome, porque = E.escolher(hb={"itcampo": 5.0, "vm2": 5.0}, sondar=_sonda(set()), sem_login=lambda n: n == "itcampo")
+    assert nome == "vm2" and "sem_assinatura=1" in porque
+
+
+def test_desligado_so_pelo_interruptor_do_proprio_no(monkeypatch):
+    from compliance_agent.fluxo import interruptores as I
+    for origem, espera in (("interruptor do nó itcampo", True), ("interruptor global", False)):
+        monkeypatch.setattr(I, "ler", lambda *a, _o=origem, **k: ("1", _o))
+        assert _DESLIGADO("itcampo") is espera
 
 
 def test_sem_pg_o_teste_rapido_decide():

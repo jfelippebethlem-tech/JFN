@@ -98,7 +98,15 @@ def disponivel(nome: str, hb: dict | None, sondar=sonda) -> tuple[bool, str]:
     return ok, ("teste rápido ok" if ok else "teste rápido falhou") + (f" (heartbeat {idade:.0f} s)" if idade else "")
 
 
-def escolher(*, hb=None, sondar=sonda, ler_hb=heartbeats) -> tuple[str | None, str]:
+def desligado(nome: str) -> bool:
+    """O NÓ está com `sem_assinatura=1` (interruptor do próprio nó; o global não conta: lá o freebuff ainda julga).
+    21/12/2026: o it-campo vivo, mas com o login vencido, recebia toda conferência e o E12 não lia nenhuma desde 19/12."""
+    from compliance_agent.fluxo import interruptores
+    valor, origem = interruptores.ler("sem_assinatura", nome, ambiente={})
+    return valor == "1" and origem.startswith("interruptor do nó")
+
+
+def escolher(*, hb=None, sondar=sonda, ler_hb=heartbeats, sem_login=None) -> tuple[str | None, str]:
     """(executor, porquê). Forçado por `JFN_CONFERENCIA_EXECUTOR`; senão o 1º disponível de `ORDEM`."""
     forcado = (os.environ.get("JFN_CONFERENCIA_EXECUTOR") or "").strip().lower()
     if forcado:
@@ -108,6 +116,9 @@ def escolher(*, hb=None, sondar=sonda, ler_hb=heartbeats) -> tuple[str | None, s
     hb = ler_hb() if hb is None else hb
     porques = []
     for nome in ORDEM:
+        if (sem_login or desligado)(nome):
+            porques.append(f"{nome} indisponível (sem_assinatura=1 no nó)")
+            continue
         ok, como = disponivel(nome, hb, sondar)
         if ok:
             return nome, f"{nome}: {como}" + (f" — {'; '.join(porques)}" if porques else "")
