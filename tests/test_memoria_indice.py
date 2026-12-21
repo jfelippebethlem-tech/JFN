@@ -88,3 +88,14 @@ def test_aplicar_so_escreve_o_indice_guarda_copia_e_recusa_perda(tmp_path, monke
     with pytest.raises(RuntimeError, match="perderia"):
         M.aplicar(p2)
     assert (p2 / "MEMORY.md").read_text(encoding="utf-8") == antes2 and not list(p2.glob("MEMORY.md.antes-*"))
+
+
+def test_memoria_listada_so_no_subindice_nao_e_orfa(tmp_path):
+    p = _pasta(tmp_path, 0)
+    for slug in ("sei-novo", "sei-solto"):
+        (p / f"{slug}.md").write_text(f"---\nname: {slug}\ndescription: d\n---\nx\n", encoding="utf-8")
+    (p / "indice-sei.md").write_text("---\nname: indice-sei\ndescription: d\n---\n- `sei-novo` — gancho\n", encoding="utf-8")
+    with (p / "MEMORY.md").open("a", encoding="utf-8") as f:
+        f.write("- [SEI](indice-sei.md)\n")
+    e = M.estado(p)
+    assert e["fora_do_indice"] == ["sei-solto"] and e["sem_arquivo"] == []

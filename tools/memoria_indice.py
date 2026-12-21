@@ -68,6 +68,21 @@ def referencias(texto: str) -> set[str]:
     return refs
 
 
+def _refs_dos_subindices(pasta: Path) -> set[str]:
+    """21/12/2026 (dono: «coloca o mínimo nele e o restante apontando»): o MEMORY.md aponta para `indice-<tema>.md` e
+    eles listam o resto. Sem contar esses slugs, toda memória parecia fora do índice e `aplicar` reencheria o MEMORY.md."""
+    refs: set[str] = set()
+    for arq in pasta.glob("indice-*.md"):
+        if arq.name != RAZAO:
+            txt = arq.read_text(encoding="utf-8", errors="replace")
+            refs |= {arq.stem} | set(_SLUG.findall(txt)) | {_sem_md(x) for x in _LINK.findall(txt)}
+    return refs
+
+
+def _sem_md(ref: str) -> str:
+    return ref if "/" in ref else ref.removesuffix(".md")
+
+
 def _cabecalhos(pasta: Path) -> dict[str, str]:
     """slug → `type` do cabeçalho ("" se não declara), só dos arquivos que têm `description` (o detalhe mora lá)."""
     out = {}
@@ -100,12 +115,12 @@ def _so_fichas(linha: str) -> list[str] | None:
 def estado(pasta: Path = PASTA) -> dict:
     texto = (pasta / INDICE).read_text(encoding="utf-8")
     linhas = texto.splitlines()
-    refs = referencias(texto)
+    refs = {_sem_md(x) for x in referencias(texto)}
     arquivos = {a.stem for a in pasta.glob("*.md") if a.name not in (INDICE, RAZAO)}
     return {"linhas": len(linhas), "limite": LIMITE, "cortadas_no_carregamento": max(0, len(linhas) - LIMITE),
             "entradas_com_gancho": sum(1 for x in linhas if x.startswith("- ") and " — " in x),
             "linhas_acima_da_largura": sum(1 for x in linhas if len(x) > 200),
-            "fora_do_indice": sorted(arquivos - refs),
+            "fora_do_indice": sorted(arquivos - refs - _refs_dos_subindices(pasta)),
             "sem_arquivo": sorted(r for r in refs - arquivos if "/" not in r)}
 
 
