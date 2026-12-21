@@ -100,3 +100,9 @@ def test_estouro_de_prazo_no_wsl_nao_e_nao_medido(monkeypatch):
         raise s.subprocess.TimeoutExpired("ssh", 60)
     monkeypatch.setattr(s, "_ssh", estoura)
     assert s.sondar_gpu_wsl() == "sem_resposta"
+
+
+def test_c_quase_cheio_vira_item_e_com_folga_nao():       # 21/12/2026: C: a 0 byte, WSL em erro de E/S, sem aviso
+    def com(gb):
+        return {**BOM, "volumes": [{"letra": "C", "rotulo": "Acer", "saude": "Healthy", "livre_gb": gb}]}
+    assert "disco_c_cheio" in chaves(com(0.0)) and "disco_c_cheio" not in chaves(com(120.0))

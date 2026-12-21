@@ -195,3 +195,18 @@ def test_adaptar_tem_teto_e_devolve_sob_pressao():
     assert G.adaptar(teto, base, {"cpu_leve": 8}, "folga", 9, True) == teto                     # nunca passa de 2×
     assert G.adaptar({"cpu_leve": 3}, base, {"cpu_leve": 7}, "neutro", 0, True) == {"cpu_leve": 2}
     assert G.adaptar({"cpu_leve": 3}, base, {"cpu_leve": 7}, "contido", 0, True) == {}
+
+
+def test_disco_real_no_wsl_conta_o_c_e_a_folga_do_vhdx(tmp_path, monkeypatch):
+    from types import SimpleNamespace as N
+
+    from compliance_agent.fluxo import governador as G
+    gb, v = 1 << 30, tmp_path / "ext4.vhdx"
+    discos = {"/": N(total=1000 * gb, used=580 * gb, free=420 * gb), "/mnt/c": N(free=0)}
+    monkeypatch.setattr(G.shutil, "disk_usage", lambda p: discos[p])
+    assert G.disco_real(vhdx=str(v)) == (420 * gb, 1000 * gb)          # fora do WSL: o próprio disco
+    with v.open("wb") as f:
+        f.truncate(586 * gb)
+    assert G.disco_real(vhdx=str(v)) == (6 * gb, 1000 * gb)            # o caso de 21/12: 0 no C: + 6 de folga interna
+    discos["/mnt/c"] = N(free=900 * gb)
+    assert G.disco_real(vhdx=str(v))[0] == 420 * gb                    # C: folgado: manda o ext4

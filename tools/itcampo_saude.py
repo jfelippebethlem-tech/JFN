@@ -38,6 +38,7 @@ J = Path(os.environ.get("JFN_DIR", "/home/ubuntu/JFN"))
 ESTADO = J / "data" / "itcampo_saude.json"
 HIST = J / "data" / "itcampo_saude.jsonl"
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "it-campo"]
+C_LIVRE_MIN_GB = 40            # o ext4.vhdx do WSL mora no C: e cresce dezenas de GB por dia de captura
 ESTADO_VELHO_S = 3600          # sem passada há 1 h = sensor cego (o job roda a cada 15 min)
 
 _SONDA_WIN = r"""
@@ -55,7 +56,7 @@ if ($velho -gt 0) { $o.gpu_responde = $false } else {
   $o.gpu_responde = $p.WaitForExit(20000)
   if ($o.gpu_responde) { $o.gpu = (Get-Content $f -Raw).Trim() } }
 $o.discos = @(Get-PhysicalDisk | ForEach-Object { [ordered]@{ nome = $_.FriendlyName; saude = [string]$_.HealthStatus } })
-$o.volumes = @(Get-Volume | Where-Object DriveLetter | ForEach-Object { [ordered]@{ letra = [string]$_.DriveLetter; rotulo = $_.FileSystemLabel; saude = [string]$_.HealthStatus } })
+$o.volumes = @(Get-Volume | Where-Object DriveLetter | ForEach-Object { [ordered]@{ letra = [string]$_.DriveLetter; rotulo = $_.FileSystemLabel; saude = [string]$_.HealthStatus; livre_gb = [math]::Round($_.SizeRemaining/1GB, 1) } })
 $o | ConvertTo-Json -Depth 4 -Compress
 """
 
@@ -224,6 +225,11 @@ def avaliar(est: dict | None, agora: float | None = None) -> list[dict]:
         if v.get("saude") not in ("Healthy", None):
             out.append({"chave": f"volume:{v.get('letra')}", "titulo": f"volume {v.get('letra')}: ({v.get('rotulo')}) "
                         f"{v.get('saude')}", "acao_humana": "chkdsk do volume (com o dono)"})
+        # 21/12/2026: C: a 0 byte parou o WSL (o ext4.vhdx não cresce) e nada avisou
+        if v.get("letra") == "C" and v.get("livre_gb") is not None and v["livre_gb"] < C_LIVRE_MIN_GB:
+            out.append({"chave": "disco_c_cheio", "titulo": f"C: do it-campo com {v['livre_gb']:.1f} GB livres "
+                        f"(mínimo {C_LIVRE_MIN_GB}): a 0 o WSL para com erro de E/S",
+                        "acao_humana": "mover do C: para o HD2 (F:) o que é grande e parado; não apagar"})
     integ = est.get("integridade") or {}
     if integ.get("boot") != est.get("boot"):
         out.append({"chave": "integridade:pendente", "titulo": "boot do it-campo "

@@ -16,6 +16,7 @@ swap em 100%. As decisões são funções PURAS (recebem o texto do /proc): o te
 """
 from __future__ import annotations
 
+import glob
 import os
 import shutil
 from dataclasses import asdict, dataclass, field
@@ -150,6 +151,22 @@ def fatia_dos_jobs() -> str:
     return f"/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/jfn.slice"
 
 
+# 21/12/2026: o C: do it-campo chegou a 0 byte com o nó publicando «40% livre» — o WSL mede o ext4 VIRTUAL (1 TB), mas
+# o ext4.vhdx (586 GB) só cresce se houver espaço no C:. O WSL inteiro parou em «Input/output error».
+VHDX_WSL = "/mnt/c/Users/*/AppData/Local/wsl/*/ext4.vhdx"
+
+
+def disco_real(disco: str = "/", hospedeiro: str = "/mnt/c", vhdx: str = VHDX_WSL) -> tuple[int, int]:
+    """(livre, total) que o nó consegue MESMO gravar. No WSL: o menor entre o livre do ext4 e o livre do C: mais a folga
+    que o vhdx já tem por dentro. Fora do WSL (sem um único vhdx visível), o do próprio disco."""
+    u = shutil.disk_usage(disco)
+    arquivos = glob.glob(vhdx)
+    if len(arquivos) != 1:
+        return u.free, u.total
+    folga = max(0, os.stat(arquivos[0]).st_size - u.used)
+    return min(u.free, shutil.disk_usage(hospedeiro).free + folga), u.total
+
+
 def medir(proc: str = "/proc", disco: str = "/", cgroup: str | None = None) -> Medida:
     """A única função que toca a máquina. PSI ausente (kernel sem CONFIG_PSI) cai em 0 — e o supervisor registra
     no nó que a medida não existe, em vez de fingir folga calado.
@@ -163,13 +180,13 @@ def medir(proc: str = "/proc", disco: str = "/", cgroup: str | None = None) -> M
                 return f.read()
         except OSError:
             return ""
-    u = shutil.disk_usage(disco)
+    livre, total = disco_real(disco)
     cpu_sis = ler(os.path.join(proc, "pressure", "cpu"))
     cg = cgroup or (fatia_dos_jobs() if proc == "/proc" else None)      # /proc de teste: não lê a fatia real
     cpu_jobs = ler(os.path.join(cg, "cpu.pressure")) if cg else ""
     m = montar_medida(cpu_jobs or cpu_sis, ler(os.path.join(proc, "pressure", "memory")),
                       ler(os.path.join(proc, "pressure", "io")), ler(os.path.join(proc, "meminfo")),
-                      round(100.0 * u.free / u.total, 1))
+                      round(100.0 * livre / total, 1))
     m.cpu_some_sistema = ler_psi(cpu_sis)["some"]
     return m
 
