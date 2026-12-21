@@ -248,3 +248,27 @@ def test_liberacao_acima_da_faixa_passa_dela_ate_o_prazo(monkeypatch):
     assert R.classificar(dict(m, semana_pct=25.0, liberacao=lib), agora)["nivel"] == "contido"
     vencida = dict(lib, ate=R._iso(agora - 60))
     assert R.classificar(dict(m, liberacao=vencida), agora)["nivel"] == "contido"
+
+
+def test_liberacao_com_inicio_gasta_em_linha_reta_ate_a_redefinicao(monkeypatch):
+    """21/12/2026, dono: «gastar toda cota em ritmo até 24/12 às 19:30 porque temos uma redefinição». Sem `de`/`pct_de` a
+    velocidade mirava a virada do endpoint (26/12) e a cota sobrava em 24/12; com eles a linha é a reta até o prazo."""
+    monkeypatch.setattr(R, "liberacao_local", lambda: None)
+    monkeypatch.setattr(R, "teto_dono_local", lambda: None)
+    monkeypatch.setattr(R, "freio_pausado", lambda *a, **k: None)
+    ate = VOLTA - 2 * 86400
+    de = ate - 74 * 3600
+    lib = {"teto_pct": 100, "ate": R._iso(ate), "acima_da_faixa": True, "de": R._iso(de), "pct_de": 18}
+
+    def nivel(pct, t, ritmo=None, l=lib):
+        m = {"medido_ts": t, "semana_pct": pct, "semana_volta": R._iso(VOLTA), "teto_dono": {"teto_pct": 95},
+             "ritmo_h": ritmo, "liberacao": l}
+        return R.classificar(m, t)
+    meio = de + 36 * 3600                                                # metade da reta: 18 + 41 + 1 = 60
+    assert nivel(59.0, meio)["nivel"] == "normal" and nivel(59.0, meio)["linha_pct"] == 60.0
+    assert nivel(61.0, meio)["nivel"] == "contido"                       # adiantado: espera a linha
+    assert nivel(98.0, ate - 3600)["nivel"] == "normal"                  # nas 2 h finais, tudo
+    assert nivel(40.0, meio, ritmo=3.0)["nivel"] == "normal"             # atrasado: pode recuperar (2 × 60/38 h)
+    assert nivel(40.0, meio, ritmo=9.0)["nivel"] == "economia"           # rajada segue contida
+    sem = {k: v for k, v in lib.items() if k not in ("de", "pct_de")}
+    assert nivel(61.0, meio, l=sem)["nivel"] == "normal"                 # liberação antiga: como antes

@@ -32,7 +32,7 @@ def publicar(con, medida: Mapping, no: str = "vm1") -> int:
     rot = {k: medida.get(k) for k in CAMPOS}
     lib = medida.get("liberacao") or ritmo_assinatura.liberacao_local()
     if lib:
-        rot["liberacao"] = {k: lib.get(k) for k in ("teto_pct", "ate", "por", "acima_da_faixa")}   # vale em todos os nós, até `ate`
+        rot["liberacao"] = {k: lib.get(k) for k in ("teto_pct", "ate", "por", "acima_da_faixa", "de", "pct_de")}   # vale em todos os nós, até `ate`
     dono = medida.get("teto_dono") or ritmo_assinatura.teto_dono_local()
     if dono:
         rot["teto_dono"] = {k: dono.get(k) for k in ("teto_pct", "por")}            # vale em todos os nós, sem prazo

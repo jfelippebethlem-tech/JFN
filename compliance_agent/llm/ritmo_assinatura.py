@@ -177,6 +177,20 @@ def _liberacao_valida(lib: dict | None, agora: float) -> float | None:
     return min(teto, 100.0) if ate is not None and agora < ate else None
 
 
+def _linha_da_liberacao(lib: dict, teto: float, agora: float) -> float | None:
+    """Dono 21/12/2026: «gastar toda cota em ritmo até 24/12 às 19:30 porque temos uma redefinição» — a cota renova
+    ANTES da virada que o endpoint informa. Com `de` e `pct_de`, a linha sobe reta de `pct_de` até o teto e chega nele
+    FIM_S antes de `ate` (a medição é inteira e atrasa: sem essa folga sobraria cota). Sem os campos ⇒ None."""
+    de, ate = _ts(lib.get("de")), _ts(lib.get("ate"))
+    try:
+        p0 = float(lib["pct_de"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if de is None or ate is None or ate - FIM_S <= de:
+        return None
+    return round(min(teto, p0 + (teto - p0) * max(0.0, (agora - de) / (ate - FIM_S - de)) + 1.0), 1)
+
+
 # Trava de VELOCIDADE (dono 11/12/2026: 24/7 sem rajada). A linha acumulada deixa o motor «recuperar o atraso» de uma
 # vez quando o uso ficou abaixo dela; a velocidade segura isso: subiu na última hora mais que RAJADA × o ritmo que
 # leva o que resta do teto até a virada ⇒ ECONOMIA (só o Opus que confere) até a velocidade normalizar — sozinho.
@@ -254,6 +268,10 @@ def classificar(m: dict | None, agora: float | None = None) -> dict:
     acima = lib is not None and bool(lib_bruta.get("acima_da_faixa"))
     if acima:
         teto, ln = max(teto, lib), max(ln, lib)
+        reta = _linha_da_liberacao(lib_bruta, lib, agora)
+        if reta is not None:
+            ln, volta = reta, min(volta, _ts(lib_bruta["ate"]))      # a velocidade também mira a redefinição
+            final = False
     out = dict(base, medido=True, semana_pct=pct, linha_pct=ln, semana_volta=m.get("semana_volta"),
                janela_final=final)
     if pct >= teto:
