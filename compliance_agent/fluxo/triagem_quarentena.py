@@ -39,7 +39,10 @@ _RX_TRANSITORIO = re.compile(
     r"|tento de novo|HD desligado\?|CUDA error\(\d+\)|cudaError|lease vencido"
     # 16/12: SIGKILL do governador por pressão de memória do NÓ (31 confirmar_ocr presos; a causa — 1,5 GB de páginas
     # por job — saiu em 6e1409c8). A morte diz da máquina naquela hora, não do documento
-    r"|morto pelo governador")
+    r"|morto pelo governador"
+    # 21/12: VM-2 caiu à tarde de 20/12 — o texto não puxou o binário dela (rsync rc=12 «connection unexpectedly
+    # closed», rc=255 ssh). ~570 presos. É a rede daquela hora; rc=23 (arquivo ausente na origem) NÃO entra
+    r"|rsync falhou: \S+ rc=(?:12|255)\b")
 _RX_NUNCA = re.compile(r"\[fora_de_alcance\]|não é a versão|sha256 diferente|não está no config/fluxo\.yaml"
                        r"|fonte de conferidos inexistente")
 

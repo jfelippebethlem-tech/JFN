@@ -87,3 +87,12 @@ def test_r3_morte_pelo_governador_por_pressao_de_memoria():
     e = "morto pelo governador: ['cpu some 0.0 / mem full 7.2 acima da folga', 'mem full 7.2 > 5']"
     assert classificar("confirmar_ocr", "confirmar_ocr:sei:1|abc", e, 0, False) == "R3_transitorio"
     assert classificar("confirmar_ocr", "confirmar_ocr:sei:1|abc", e, MAX_REABERTURAS, False) is None
+
+
+def test_rsync_queda_de_conexao_e_transitorio_mas_arquivo_ausente_nao():
+    from compliance_agent.fluxo.triagem_quarentena import classificar
+    erro = "binário a34605fa9718 não está no disco; rsync falhou: vm2-ts rc=12 nc: connection unexpectedly closed"
+    assert classificar("texto", "k", erro, 0, False) == "R3_transitorio"
+    assert classificar("texto", "k", "rsync falhou: vm2-ts rc=255 ssh", 0, False) == "R3_transitorio"
+    assert classificar("texto", "k", "rsync falhou: vm2-ts rc=23 partial", 0, False) is None
+    assert classificar("texto", "k", erro, 2, False) is None          # teto de reaberturas
