@@ -73,3 +73,29 @@ def test_saude_ruim_grava_falha_sem_laco_e_o_sensor_acusa(tmp_path):
     itens = sensor_deploy(repo / "data" / "deploy_estado.json")
     assert [i["assinatura"] for i in itens] == ["deploy:falhou"]
     assert sensor_deploy(tmp_path / "nao_existe.json") == []
+
+
+def test_raiz_que_redireciona_308_e_saude_e_o_ponto_de_partida_anda(tmp_path):
+    """21/12/2026: `/` virou 308 → /painel; todo deploy «falhava» e o commit seguinte reiniciava o painel de novo."""
+    repo, env = _repo(tmp_path, "200")
+    curl = tmp_path / "bin" / "curl"
+    curl.write_text('#!/bin/bash\ncase "${@: -1}" in */) printf 308;; *) printf 200;; esac\n')
+    (repo / "rotas" / "x.py").write_text("x = 1")
+    env["_g"]("add", "rotas/x.py"); env["_g"]("commit", "-qm", "rota")
+    _rodar(tmp_path, env)
+    assert json.loads((repo / "data" / "deploy_estado.json").read_text())["ok"] is True
+    _rodar(tmp_path, env)
+    assert (tmp_path / "systemctl.log").read_text().count("restart") == 1
+
+
+def test_commit_em_worktree_nao_reinicia_o_painel(tmp_path):
+    repo, env = _repo(tmp_path, "200")
+    wt = tmp_path / "wt"
+    env["_g"]("worktree", "add", "-q", "-b", "rascunho", str(wt))
+    (wt / "rotas").mkdir()
+    (wt / "rotas" / "y.py").write_text("y = 1")
+    env["_g"]("-C", str(wt), "add", "rotas/y.py"); env["_g"]("-C", str(wt), "commit", "-qm", "rascunho")
+    base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout
+    (repo / "data" / "deploy_ultimo_commit.txt").write_text(base)
+    _rodar(tmp_path, dict(env, GIT_DIR=str(repo / ".git" / "worktrees" / "wt")))      # como o gancho herda
+    assert not (tmp_path / "systemctl.log").exists()

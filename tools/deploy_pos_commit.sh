@@ -11,6 +11,9 @@
 # Falha NÃO entra em laço nem reverte código: grava data/deploy_estado.json (ok=false + motivo) e loga; o sensor
 # `deploy` da automelhoria (tools/automelhoria_geral.py) abre o item. Desligar: touch data/.pause_deploy
 set -u
+# O gancho de um commit feito em worktree exporta o GIT_DIR dela: o HEAD lido era o do rascunho e o painel reiniciava
+# por código que nem estava no ar (21/12/2026). Aqui só vale a árvore principal.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 cd /home/ubuntu/JFN || exit 0
 mkdir -p data/locks
 LOG=data/deploy_pos_commit.log
@@ -53,7 +56,9 @@ fim=$(( $(date +%s) + ${DEPLOY_SAUDE_S:-180} ))
 while :; do
   a=$(curl -s -m 20 -o /dev/null -w '%{http_code}' "$BASE_URL/")
   b=$(curl -s -m 20 -o /dev/null -w '%{http_code}' "$BASE_URL/api/sistema/propagacao")
-  [ "$a" = 200 ] && [ "$b" = 200 ] && break
+  # `/` redireciona para /painel (308) desde 12/2026: exigir 200 reprovava todo deploy, o ponto de partida nunca andava
+  # e cada commit seguinte reiniciava o painel outra vez (3 quedas em 16 min no dia 21/12).
+  [[ $a =~ ^(200|30[1278])$ ]] && [ "$b" = 200 ] && break
   if [ "$(date +%s)" -ge "$fim" ]; then
     log "FALHOU: saúde / = $a, /api/sistema/propagacao = $b depois do restart (código ${head:0:8} no ar com erro?)"
     estado false "depois do restart: / = $a, /api/sistema/propagacao = $b (journalctl --user -u jfn)"
@@ -62,8 +67,8 @@ while :; do
   sleep 5
 done
 echo "$head" > "$ULTIMO"
-estado true "200 em / e /api/sistema/propagacao"
-log "ok ${head:0:8} no ar (200 em / e /api/sistema/propagacao)"
+estado true "$a em / e $b em /api/sistema/propagacao"
+log "ok ${head:0:8} no ar ($a em / e $b em /api/sistema/propagacao)"
 exit 0
 
 # Ganchos locais (.git/hooks/post-commit e .git/hooks/post-merge), conteúdo:
