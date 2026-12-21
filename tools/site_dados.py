@@ -20,7 +20,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from compliance_agent import ug_nomes
-from compliance_agent.entidades_gov import eh_administracao_publica, eh_nao_fornecedor
+from compliance_agent.credor_generico import raizes_publicas
+from compliance_agent.entidades_gov import eh_nao_fornecedor
 from compliance_agent.cruzamentos_intel import _ob_paga
 from compliance_agent.reporting.intel_base import moeda
 
@@ -62,7 +63,7 @@ def transferencias(con, paga: str, publicos: set, ibge: list[dict]) -> dict:
         return [{"nome": (nm or "").strip(), "valor": round(v, 2)} for nm, v in con.execute(sql, args)]
     entes = [(c, nm, v) for c, nm, v in con.execute(
         f"SELECT credor, max(nome_credor), sum(valor) FROM ob_orcamentaria_siafe WHERE {paga} AND {CNPJ} GROUP BY credor")
-        if re.sub(r"\D", "", c or "") in publicos or eh_nao_fornecedor(nm or "")]
+        if re.sub(r"\D", "", c or "")[:8] in publicos or eh_nao_fornecedor(nm or "")]
     por_nome = {_sem_acento(m["nome"]): m for m in ibge}
     mun, sem_casar = {}, {}
     for _, nm, v in entes:
@@ -282,14 +283,14 @@ def casos_publicos(con, paga: str, vault: Path, limite: int = 40) -> list[dict]:
     Nome da empresa = o do credor no SIAFE (fonte oficial) e, sem OB, o da nota. O valor é a OB PAGA do SIAFE da UG
     do caso ao CNPJ do caso (regra _ob_paga) — nunca o valor declarado na nota. Sem OB = INDISPONIVEL, nunca 0.
     CPF é removido do motivo. Rótulo de indício fica no site (indício ≠ acusação)."""
-    publicos = {c for c, nat in con.execute("SELECT cnpj, natureza FROM orgao_esfera") if eh_administracao_publica(nat)}
+    publicos = raizes_publicas(con)
     out = []
     for arq in sorted(vault.glob("*.md")):
         p = _frontmatter(arq)
         grau, cnpj = p.get("grau", ""), re.sub(r"\D", "", p.get("cnpj", ""))
         if p.get("status") != "aberto" or grau not in ("🔴", "🟡") or p.get("esfera") == "federal":
             continue                                   # escopo do dono: só RJ (Estado e Prefeitura do Rio)
-        if len(cnpj) != 14 or cnpj in publicos or cnpj[:8] in RAIZ_GOV_RJ or eh_nao_fornecedor(p.get("entidade") or ""):
+        if len(cnpj) != 14 or cnpj[:8] in publicos or cnpj[:8] in RAIZ_GOV_RJ or eh_nao_fornecedor(p.get("entidade") or ""):
             # parecer de contrato: o `cnpj` da nota é o do ÓRGÃO; a empresa está na linha «Fornecedor» do corpo
             corpo = arq.read_text(encoding="utf-8", errors="ignore")
             f = re.search(r"\*\*Fornecedor\*\*\s*\|\s*([^|\n]+)", corpo)
@@ -300,7 +301,7 @@ def casos_publicos(con, paga: str, vault: Path, limite: int = 40) -> list[dict]:
             o = re.search(r"\*\*Órgão\*\*\s*\|\s*([^|\n]+)", corpo)
             p["orgao"] = p.get("orgao") or (o[1].strip() if o else "")
             p["entidade"] = ""
-            if cnpj in publicos or cnpj[:8] in RAIZ_GOV_RJ:
+            if cnpj[:8] in publicos or cnpj[:8] in RAIZ_GOV_RJ:
                 continue
         if len(cnpj) != 14:
             cnpj = ""
@@ -397,11 +398,11 @@ def orgaos_por_recorte(con, paga: str, eh_fornecedor, ano_fim: int, n_orgaos: in
 def gerar(con: sqlite3.Connection, vault: Path) -> dict:
     paga = _ob_paga(con)
     # ente público NÃO é fornecedor (regra da casa): nome (entidades_gov.eh_nao_fornecedor — fundos, prefeituras, AAE,
-    # tributos) OU natureza jurídica 1xxx da Receita (orgao_esfera). 27/11: sem isso o «maior fornecedor» do Fundo
+    # tributos) OU natureza jurídica 1xxx da Receita, pela raiz do CNPJ. 27/11: sem isso o «maior fornecedor» do Fundo
     # Estadual de Saúde eram FUNDOS MUNICIPAIS DE SAÚDE (repasse a município).
-    publicos = {c for c, nat in con.execute("SELECT cnpj, natureza FROM orgao_esfera") if eh_administracao_publica(nat)}
+    publicos = raizes_publicas(con)
     def eh_fornecedor(credor, nome):
-        return re.sub(r"\D", "", credor or "") not in publicos and not eh_nao_fornecedor(nome or "")
+        return re.sub(r"\D", "", credor or "")[:8] not in publicos and not eh_nao_fornecedor(nome or "")
     por_credor = con.execute(f"SELECT credor, max(nome_credor), sum(valor), count(*), min(exercicio), max(exercicio) "
                              f"FROM ob_orcamentaria_siafe WHERE {paga} AND {CNPJ} GROUP BY credor").fetchall()
     forn_all = [r for r in por_credor if eh_fornecedor(r[0], r[1])]

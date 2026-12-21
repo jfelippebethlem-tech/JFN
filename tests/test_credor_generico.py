@@ -102,3 +102,21 @@ def test_orgao_publico_tambem_rebaixa_o_processo():
     folha = C.processos_de_folha(con)
     con.close()
     assert "SEI-6/6/2024" in folha
+
+
+def test_filial_de_orgao_e_publica_pela_RAIZ_nas_tres_fontes():
+    """21/12/2026: R$ 151 mi de 2026 (Defesa Civil, CNJ, TRT) contavam como fornecedor por comparar o CNPJ inteiro."""
+    import sqlite3
+
+    from compliance_agent.credor_generico import raizes_publicas
+    from compliance_agent.materia_ob import categoria
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE empresas_min (cnpj_basico TEXT, natureza_cod TEXT)")
+    con.executemany("INSERT INTO empresas_min VALUES (?,?)", [("28176998", "1023"), ("360305", "2011"), ("394494", "1015")])
+    con.execute("CREATE TABLE orgao_esfera (cnpj TEXT, natureza TEXT)")
+    con.execute("INSERT INTO orgao_esfera VALUES ('33663683000116', '1104')")
+    fora = raizes_publicas(con)
+    assert fora == {"28176998", "00394494", "33663683"}          # raiz sem zero à esquerda entra; estatal (2011) não
+    assert categoria("33663683000620", "Universidade, filial", fora) == 1
+    assert categoria("28.176.998/0004-41", "Rio De Janeiro Sec.de Estado Da Defesa Civil", fora) == 1
+    assert categoria("00360305000104", "Banco estatal", fora) == 0

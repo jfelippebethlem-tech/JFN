@@ -17,7 +17,7 @@ from pathlib import Path
 
 from compliance_agent import recorte as R
 from compliance_agent.cruzamentos_intel import _ob_paga
-from compliance_agent.entidades_gov import eh_administracao_publica, eh_nao_fornecedor
+from compliance_agent.entidades_gov import eh_nao_fornecedor
 from compliance_agent.reporting.intel_base import moeda
 from compliance_agent.sancao_abrangencia import classificar_sancao, detalhar
 
@@ -60,7 +60,9 @@ def _paga(con) -> str:
 
 
 def _publicos(con) -> set[str]:
-    return {c for c, nat in con.execute("SELECT cnpj, natureza FROM orgao_esfera") if eh_administracao_publica(nat)}
+    """Raízes de CNPJ da administração pública (fonte única: credor_generico)."""
+    from compliance_agent.credor_generico import raizes_publicas
+    return raizes_publicas(con)
 
 
 def nome_orgao(con, ug: str, ano: int | None = None) -> str:
@@ -115,7 +117,7 @@ def pago_por_fornecedor(con, ug: str, de, ate) -> list[dict]:
                          f"WHERE {paga} AND {CNPJ14} AND ug_emitente = ? AND {w} GROUP BY credor", (ug, *a)).fetchall()
     fora = nao_fornecedores(con, [r[0] for r in linhas])
     for c, nm, v, k in linhas:
-        if _dig(c) in pub or _dig(c) in fora:
+        if _dig(c)[:8] in pub or _dig(c) in fora:
             continue
         out.append({"cnpj": _dig(c), "nome": (nm or "").strip(), "valor": round(v or 0, 2), "obs": k})
     return sorted(out, key=lambda x: -x["valor"])

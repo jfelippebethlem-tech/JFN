@@ -43,7 +43,7 @@ def eh_fornecedor(credor: str | None) -> bool:
     return len(re.sub(r"\D", "", str(credor or ""))) in (11, 14)
 
 
-def _cnpjs_publicos(con: sqlite3.Connection) -> set[str]:
+def raizes_publicas(con: sqlite3.Connection) -> set[str]:
     """Raízes de CNPJ com natureza jurídica `1xx` — administração pública.
 
     O ÓRGÃO TAMBÉM OCUPA O CAMPO `credor`, e este é o caso que o teste de documento deixa passar,
@@ -55,12 +55,22 @@ def _cnpjs_publicos(con: sqlite3.Connection) -> set[str]:
     "vencedoras" das próprias contratações. E vale a mesma ressalva registrada lá: nem todo órgão
     está em `empresas_cadastro`. Por isso a ausência de cadastro NÃO rebaixa — é lacuna nossa, não
     prova de natureza.
+
+    TRÊS FONTES, SEMPRE PELA RAIZ (21/12/2026). O painel e os achados comparavam o CNPJ INTEIRO com `orgao_esfera`
+    (505 órgãos): filial de órgão e órgão fora dessa lista passavam por fornecedor. Medido nas OB de 2026: 130
+    credores, R$ 151,16 mi (Defesa Civil, CNJ, TRT da 1ª Região, CVTs da FAETEC). `empresas_min` tem a natureza da
+    Receita de 150 mil raízes. Estatal é 2xxx e continua fornecedor.
     """
-    try:
-        return {str(r[0]) for r in con.execute(
-            "SELECT cnpj_basico FROM empresas_cadastro WHERE natureza_cod LIKE '1%'")}
-    except sqlite3.Error:
-        return set()
+    fora: set[str] = set()
+    for sql in ("SELECT cnpj_basico FROM empresas_cadastro WHERE natureza_cod LIKE '1%'",
+                "SELECT cnpj_basico FROM empresas_min WHERE natureza_cod LIKE '1%'",
+                "SELECT substr(cnpj, 1, 8) FROM orgao_esfera WHERE natureza LIKE '1%'"):
+        try:
+            fora.update(str(r[0]).zfill(8) for r in con.execute(sql) if r[0])
+        except sqlite3.OperationalError as e:          # base parcial (teste, nó sem o cadastro): vale o que houver
+            if "no such" not in str(e):
+                raise
+    return fora
 
 
 def classificar_por_processo(con: sqlite3.Connection, status: str | None = None, *,
@@ -81,7 +91,7 @@ def classificar_por_processo(con: sqlite3.Connection, status: str | None = None,
     usar. `status="Contabilizado"` era cópia divergente dela: em 20/11/2026 deixava entrar OB com "Erro no
     Pagamento" (devolvida pelo banco), "Pagamento Complementar" (dobro), reemitida e sem número.
     """
-    publicos = _cnpjs_publicos(con)
+    publicos = raizes_publicas(con)
     fora: dict[str, dict[str, float]] = {}
     sql = ("SELECT processo, credor, SUM(valor) FROM ob_orcamentaria_siafe "
            "WHERE COALESCE(processo,'') <> ''")

@@ -30,13 +30,13 @@ def _digitos(v) -> str:
 
 
 def categoria(credor: str, nome: str, fora: set) -> int:
-    """Índice em CATEGORIAS. `fora` = CNPJs que não são fornecedor (natureza jurídica pública etc.)."""
+    """Índice em CATEGORIAS. `fora` = raízes de CNPJ da administração pública."""
     from compliance_agent.entidades_gov import eh_nao_fornecedor
     d = _digitos(credor)
     if (credor or "").upper().startswith("CG"):
         return 3
     if len(d) == 14:
-        return 1 if d in fora or eh_nao_fornecedor(nome or "") else 0
+        return 1 if d[:8] in fora or eh_nao_fornecedor(nome or "") else 0
     return {6: 2, 11: 4}.get(len(d), 5)
 
 
@@ -66,13 +66,13 @@ def _bytes(tipo: str, valores) -> bytes:
 def montar(con: sqlite3.Connection, ano: int) -> tuple[dict, bytes, bytes, list]:
     from compliance_agent import ug_nomes
     from compliance_agent.cruzamentos_intel import _ob_paga
-    from compliance_agent.entidades_gov import eh_administracao_publica
+    from compliance_agent.credor_generico import raizes_publicas
     paga = _ob_paga(con)
     linhas = con.execute(
         f"SELECT rowid, data_emissao_iso, ug_emitente, credor, nome_credor, valor FROM ob_orcamentaria_siafe "
         f"WHERE {paga} AND exercicio = ? AND data_emissao_iso BETWEEN ? AND ? AND valor > 0 ORDER BY data_emissao_iso, rowid",
         (ano, f"{ano}-01-01", f"{ano}-12-31")).fetchall()
-    fora = {_digitos(c) for c, nat in con.execute("SELECT cnpj, natureza FROM orgao_esfera") if eh_administracao_publica(nat)}
+    fora = raizes_publicas(con)
     zero = date(ano, 1, 1).toordinal()
     credores: dict[str, int] = {}
     ugs: dict[str, int] = {}

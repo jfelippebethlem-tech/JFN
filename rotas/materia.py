@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from compliance_agent import materia_ob as M
 
 router = APIRouter()
-VALE_S = 3600
+VALE_S = 900                                        # o painel aberto pergunta a cada minuto (ui/vivo.js)
 _trava = threading.Lock()
 
 
@@ -36,7 +36,7 @@ def _refazer(ano: int) -> None:
 
 @router.get("/api/materia/meta")
 def api_materia_meta(ano: int = 0):
-    """Versão vigente da cena. Passou de 1 h: entrega a que há e refaz em segundo plano (um cálculo por vez)."""
+    """Versão vigente da cena. Passou de VALE_S: entrega a que há e refaz em segundo plano (um cálculo por vez)."""
     ano = ano or date.today().year
     arq = M.PASTA / str(int(ano)) / "meta.json"
     if not arq.exists():
