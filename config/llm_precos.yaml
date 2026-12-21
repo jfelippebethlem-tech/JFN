@@ -33,6 +33,13 @@ modelos:
     cache_leitura: 0.10
     cache_escrita_5m: 2.50
     cache_escrita_1h: 4.00
+  claude-opus-5-6:            # doc oficial lida em 21/12/2026: mesmo preço do 5.5
+    provedor: anthropic
+    entrada: 4.00
+    saida: 20.00
+    cache_leitura: 0.20
+    cache_escrita_5m: 5.00
+    cache_escrita_1h: 8.00
   claude-sonnet-5-6:          # doc oficial lida em 21/12/2026: mesmo preço do 5.5
     provedor: anthropic
     entrada: 2.00

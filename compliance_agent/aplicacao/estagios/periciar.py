@@ -92,12 +92,13 @@ VERSAO = "e11-2"                                 # lógica do estágio (validaç
 PROMPT_VERSION = "pv3-1"                         # pv3: MÉTODO (formas de pensar) + pontos S7/O8/X7/C8
 TAREFA = "pericia_integral"                      # política do gateway: camada 2 (assinatura) só
 MODELO = "claude-opus-5-5"                       # = claude_api.MODELO_JUIZO (conferido no teste); entra nas CHAVES
-# Quem julga (dono 21/12/2026: «não queremos perder qualidade diante do opus 5.5 com o sonnet 5.6»): segue o Opus 5.5.
-# O Sonnet 5.6 empata nos graus (24 fatias: 87–91% × 88% do Opus com ele mesmo, por ~metade do peso), mas deixou passar
-# em duas tiragens porte EPP × faturamento e OB acima do atestado. Só entra depois de calibrado e validado em fatias
-# novas. Trocar: JFN_PERICIA_JUIZ=<modelo> (as chaves seguem com MODELO: não refaz laudo).
+# Quem julga (dono 21/12/2026: «opus 5.5 e 5.6 têm o mesmo preço? se tiver use o atual»; «não queremos perder qualidade
+# diante do opus 5.5 com o sonnet 5.6»). Opus 5.6: US$ 4/20 como o 5.5 (doc oficial, 21/12); nas 24 fatias congeladas,
+# 90% dos graus iguais (o 5.5 com ele mesmo: 88%), nenhum |Δgrau| ≥ 2, 71 achados × 50 e +6% de peso. O Sonnet 5.6
+# perdeu porte EPP × faturamento e OB acima do atestado em duas tiragens: só nos processos simples (era o Sonnet 5.5,
+# mesmo preço). As chaves seguem com MODELO: trocar o juiz não refaz laudo. Outro juiz: JFN_PERICIA_JUIZ=<modelo>.
 # Bancada: ~/vault/aprendizados/ab-sonnet-5-6-pericia-2026-12-21.md
-JUIZ_PADRAO = MODELO
+JUIZ_PADRAO = "claude-opus-5-6"
 ESTAGIO_NOME = "periciar"
 ALVO_CHARS = 22_000          # documentos por fatia; + fatos (≤ TETO_FATOS_FATIA) + sistema ≈ 12–16k tokens (2,5 c/t × 1,5)
 # 13/12/2026 A/B por PROCESSO (8 proc. Sonnet, 78 fatias): fatia de 60k cortou o peso 24% mas perdeu 29% dos achados
@@ -459,25 +460,25 @@ def fatos_pg(processo: str, dsn: str | None = None) -> list[dict]:
     return [{"doc_id": r[0], "tipo": r[1], "valor": r[2], "descricao": r[3], "citacao": r[4]} for r in rows]
 
 
-MODELO_SIMPLES = "claude-sonnet-5-5"              # = claude_api.MODELO_VOLUME (triagem de processo simples)
+MODELO_SIMPLES = "claude-sonnet-5-6"              # triagem de processo simples (21/12: era o 5.5, mesmo preço)
 
 
 def modelo_da_triagem(processo: str, fonte: sqlite3.Connection) -> str:
     """Dono 29/11/2026: conta recorrente (luz, água, combustível, alimentação), repasse a/de órgão público e valor
     < R$ 1 mi vão ao Sonnet; o resto, ao Opus. Triagem ilegível ou JFN_INTEGRAL_TRIAGEM=0 = Opus.
-    Com JFN_PERICIA_JUIZ de outro modelo, ele julga todos."""
+    "Opus" aqui = JUIZ_PADRAO ou JFN_PERICIA_JUIZ."""
     juiz = os.environ.get("JFN_PERICIA_JUIZ", "").strip() or JUIZ_PADRAO
-    if juiz != MODELO or os.environ.get("JFN_INTEGRAL_TRIAGEM", "1").strip() == "0":
-        return juiz                                     # a triagem só decide quando o juiz do resto é o Opus
+    if os.environ.get("JFN_INTEGRAL_TRIAGEM", "1").strip() == "0":
+        return juiz
     from compliance_agent import triagem_simples
     from compliance_agent.ob_processo import chave_processo as cp
     from compliance_agent.ob_processo import obs_por_processo
     try:
         k = cp(processo)
         d = obs_por_processo(fonte, [processo], autos=True, so_pagos=True).get(k) if k else None
-        return MODELO_SIMPLES if triagem_simples.classificar(processo, d, fonte)["simples"] else MODELO
+        return MODELO_SIMPLES if triagem_simples.classificar(processo, d, fonte)["simples"] else juiz
     except (sqlite3.Error, ValueError, TypeError):
-        return MODELO
+        return juiz
 
 
 def ob_paga_siafe(processo: str, fonte: sqlite3.Connection) -> float | None:
