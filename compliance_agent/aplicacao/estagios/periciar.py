@@ -92,12 +92,12 @@ VERSAO = "e11-2"                                 # lógica do estágio (validaç
 PROMPT_VERSION = "pv3-1"                         # pv3: MÉTODO (formas de pensar) + pontos S7/O8/X7/C8
 TAREFA = "pericia_integral"                      # política do gateway: camada 2 (assinatura) só
 MODELO = "claude-opus-5-5"                       # = claude_api.MODELO_JUIZO (conferido no teste); entra nas CHAVES
-# Quem julga hoje (dono 21/12/2026: «se o sonnet 5.6 se sair melhor que o opus 5.5, dá pra usar ele»). A/B nas 24 fatias
-# congeladas, 2 tiragens: 89–91% dos graus iguais aos do Opus 5.5 (o Opus com ele mesmo: 88%), nenhum |Δgrau| ≥ 2 e
-# 42/46 achados × 50 na 1ª tiragem do Opus, com US$ 0,099 × 0,187 por fatia. Também vale na fatia simples (era o
-# Sonnet 5.5, mesmo preço). As chaves seguem com MODELO: fatia já paga ao Opus vale. O laudo grava o motor real.
-# Voltar: JFN_PERICIA_JUIZ=claude-opus-5-5. Bancada: ~/vault/aprendizados/ab-sonnet-5-6-pericia-2026-12-21.md
-JUIZ_PADRAO = "claude-sonnet-5-6"
+# Quem julga (dono 21/12/2026: «não queremos perder qualidade diante do opus 5.5 com o sonnet 5.6»): segue o Opus 5.5.
+# O Sonnet 5.6 empata nos graus (24 fatias: 87–91% × 88% do Opus com ele mesmo, por ~metade do peso), mas deixou passar
+# em duas tiragens porte EPP × faturamento e OB acima do atestado. Só entra depois de calibrado e validado em fatias
+# novas. Trocar: JFN_PERICIA_JUIZ=<modelo> (as chaves seguem com MODELO: não refaz laudo).
+# Bancada: ~/vault/aprendizados/ab-sonnet-5-6-pericia-2026-12-21.md
+JUIZ_PADRAO = MODELO
 ESTAGIO_NOME = "periciar"
 ALVO_CHARS = 22_000          # documentos por fatia; + fatos (≤ TETO_FATOS_FATIA) + sistema ≈ 12–16k tokens (2,5 c/t × 1,5)
 # 13/12/2026 A/B por PROCESSO (8 proc. Sonnet, 78 fatias): fatia de 60k cortou o peso 24% mas perdeu 29% dos achados
@@ -465,7 +465,7 @@ MODELO_SIMPLES = "claude-sonnet-5-5"              # = claude_api.MODELO_VOLUME (
 def modelo_da_triagem(processo: str, fonte: sqlite3.Connection) -> str:
     """Dono 29/11/2026: conta recorrente (luz, água, combustível, alimentação), repasse a/de órgão público e valor
     < R$ 1 mi vão ao Sonnet; o resto, ao Opus. Triagem ilegível ou JFN_INTEGRAL_TRIAGEM=0 = Opus.
-    21/12/2026: JUIZ_PADRAO julga todos; a triagem volta a valer com JFN_PERICIA_JUIZ=claude-opus-5-5."""
+    Com JFN_PERICIA_JUIZ de outro modelo, ele julga todos."""
     juiz = os.environ.get("JFN_PERICIA_JUIZ", "").strip() or JUIZ_PADRAO
     if juiz != MODELO or os.environ.get("JFN_INTEGRAL_TRIAGEM", "1").strip() == "0":
         return juiz                                     # a triagem só decide quando o juiz do resto é o Opus

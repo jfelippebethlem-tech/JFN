@@ -81,9 +81,10 @@ def test_e11_usa_o_mesmo_sonnet_e_volta_ao_opus_sem_triagem(monkeypatch):
     monkeypatch.setattr("compliance_agent.ob_processo.obs_por_processo",
                         lambda con, ps, **k: {"020001/1/2025": _obs("60444437000146")})
     monkeypatch.delenv("JFN_PERICIA_JUIZ", raising=False)
-    assert E11.modelo_da_triagem("SEI-020001/000001/2025", c) == E11.JUIZ_PADRAO == "claude-sonnet-5-6"
-    assert E11.JUIZ_PADRAO in claude_api.PRECOS                                     # sem preço, o gasto sumiria da conta
-    monkeypatch.setenv("JFN_PERICIA_JUIZ", E11.MODELO)                              # o caminho de volta
+    assert E11.JUIZ_PADRAO == E11.MODELO                                            # dono 21/12: sem perder para o Opus
     assert E11.modelo_da_triagem("SEI-020001/000001/2025", c) == E11.MODELO_SIMPLES
+    monkeypatch.setenv("JFN_PERICIA_JUIZ", "claude-sonnet-5-6")                     # a troca, quando validada
+    assert E11.modelo_da_triagem("SEI-020001/000001/2025", c) == "claude-sonnet-5-6" in claude_api.PRECOS
+    monkeypatch.delenv("JFN_PERICIA_JUIZ")
     monkeypatch.setenv("JFN_INTEGRAL_TRIAGEM", "0")
     assert E11.modelo_da_triagem("SEI-020001/000001/2025", c) == E11.MODELO
