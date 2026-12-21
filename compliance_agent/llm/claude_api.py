@@ -57,6 +57,7 @@ MODELO_API_PADRAO = MODELO_BARATO
 PRECOS = {
     MODELO_JUIZO: (4.00, 20.00),
     MODELO_VOLUME: (2.00, 10.00),
+    "claude-sonnet-5-6": (2.00, 10.00),     # juiz da perícia desde 21/12/2026 (doc oficial lida no dia)
     MODELO_BARATO: (0.10, 0.50),
 }
 _HAIKU_LONGO = (0.50, 2.50)
