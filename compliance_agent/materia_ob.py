@@ -143,6 +143,7 @@ def ponto(con: sqlite3.Connection, ano: int, versao: str, i: int, pasta: Path = 
     """A OB por trás do ponto `i` daquela versão."""
     from compliance_agent import ug_nomes
     from compliance_agent.cpf_cnpj import mascarar_cpf_no_texto, mascarar_doc
+    from compliance_agent.cruzamentos_intel import _ob_paga
     arq = pasta / str(int(ano)) / f"linhas-{versao}.bin"
     if not re.fullmatch(r"[\d-]+", versao or "") or not arq.exists():
         return {"ok": False, "erro": "versão da cena não existe mais: recarregue a página", "estado": "INDISPONIVEL"}
@@ -152,9 +153,9 @@ def ponto(con: sqlite3.Connection, ano: int, versao: str, i: int, pasta: Path = 
     if i < 0 or len(b) < 4:
         return {"ok": False, "erro": "ponto fora da cena", "estado": "INDISPONIVEL"}
     r = con.execute("SELECT numero_ob, ug_emitente, data_emissao_iso, credor, nome_credor, valor, processo, nl, competencia "
-                    "FROM ob_orcamentaria_siafe WHERE rowid = ?", (int.from_bytes(b, "little"),)).fetchone()
+                    f"FROM ob_orcamentaria_siafe WHERE {_ob_paga(con)} AND rowid = ?", (int.from_bytes(b, "little"),)).fetchone()
     if not r:
-        return {"ok": False, "erro": "a OB saiu da base depois que a cena foi montada", "estado": "INDISPONIVEL"}
+        return {"ok": False, "erro": "esta OB deixou de constar como paga depois que a cena foi montada", "estado": "INDISPONIVEL"}
     d = _digitos(r[3])
     return {"ok": True, "estado": "VERIFICADO", "numero_ob": r[0], "ug": r[1], "orgao": ug_nomes.subordinacao(r[1], ano) or f"UG {r[1]}",
             "data": r[2], "doc": r[3] if len(d) == 14 else (mascarar_doc(d) if len(d) == 11 else r[3]), "cnpj": d if len(d) == 14 else None,
@@ -183,11 +184,12 @@ def credores(ano: int, versao: str, q: str, limite: int = 60, pasta: Path = PAST
 
 
 def main(argv: list[str]) -> int:
+    from compliance_agent.reporting.intel_base import moeda
     base = Path(__file__).resolve().parent.parent / "data" / "compliance.db"
     con = sqlite3.connect(f"file:{base}?mode=ro", uri=True)
     ano = int(argv[0]) if argv else date.today().year
     m = gerar(con, ano)
-    print(f"materia {ano}: {m['n']} OB, R$ {m['total']:,.2f}, versão {m['versao']}")
+    print(f"materia {ano}: {m['n']} OB, R$ {moeda(m['total'])}, versão {m['versao']}")
     return 0 if m["n"] else 1
 
 

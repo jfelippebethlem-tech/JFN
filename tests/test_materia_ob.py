@@ -67,3 +67,9 @@ def test_busca_por_raiz_e_por_nome(con, tmp_path):
     pf = M.credores(2026, v, "fulano tal", pasta=tmp_path)["credores"]
     assert pf[0]["total"] == 10 and "12345678900" not in str(pf)
     assert not M.credores(2026, v, "a", pasta=tmp_path)["ok"]
+
+
+def test_ob_devolvida_depois_da_cena_nao_sai_como_paga(con, tmp_path):
+    m = M.gerar(con, 2026, tmp_path)
+    con.execute("UPDATE ob_orcamentaria_siafe SET status_envio = 'Erro no Pagamento' WHERE numero_ob = '2026OB2'")
+    assert M.ponto(con, 2026, m["versao"], 1, tmp_path)["estado"] == "INDISPONIVEL"
