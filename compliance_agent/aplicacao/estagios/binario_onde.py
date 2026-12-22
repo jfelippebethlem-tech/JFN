@@ -16,7 +16,8 @@ import subprocess
 from pathlib import Path
 
 # como ESTE nó alcança os outros por ssh (o it-campo não serve arquivo do WSL por ssh: o que só ele tem roda nele)
-SSH_DO_NO = {"vm1": "vm1-ts", "vm2": "vm2-ts", "itcampo": "it-campo"}
+# 21/12/2026: a VM-3 captura desde 18/12 e não estava aqui: 101 de 115 textos em quarentena tinham o PDF nela.
+SSH_DO_NO = {"vm1": "vm1-ts", "vm2": "vm2-ts", "vm3": "vm3-ts", "itcampo": "it-campo"}
 # 16/12/2026: o it-campo é Windows — o ssh cai no PowerShell e o rsync roda no WSL. Sem ele aqui, o índice dizia onde
 # estava o binário (e3 no it-campo) e o localizador não sabia buscar: 507 textos em fila com «não está no disco».
 RSYNC_REMOTO = {"itcampo": "wsl -e rsync"}

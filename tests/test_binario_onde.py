@@ -130,3 +130,14 @@ def test_copia_no_itcampo_vem_pelo_rsync_do_wsl(tmp_path, monkeypatch):
     assert achado is not None and achado.read_bytes() == conteudo and reg == [("vm3", "localizador")]
     assert "--rsync-path=wsl -e rsync" in chamadas[0]
     assert chamadas[0][-2] == "it-campo:/home/iterj/JFN-worker/data/sei_cache/i/005.pdf"
+
+
+def test_todo_no_do_motor_e_alcancavel_pelo_indice():
+    """21/12/2026: a VM-3 virou nó de captura e ficou fora das duas listas; 101 textos diziam «não está no disco»."""
+    import yaml
+
+    from compliance_agent.aplicacao.estagios import texto as T
+    cfg = yaml.safe_load((T.A.RAIZ / "config" / "fluxo.yaml").read_text(encoding="utf-8"))
+    assert set(cfg["nos"]) <= set(BO.SSH_DO_NO)
+    e3 = next(e for e in cfg["estagios"].values() if e.get("tipo") == "capturar")
+    assert set(e3["nos"]) - {"vm2"} <= set(T.ORIGENS_DA_CAPTURA)          # a VM-2 é a cópia canônica (JFN_E3_ESPELHO)

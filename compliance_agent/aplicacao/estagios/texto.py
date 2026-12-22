@@ -283,7 +283,8 @@ def versao_motor() -> str:
 # ══ 4. onde está o binário ══════════════════════════════════════════════════════════════════════════════════════
 # 15/12/2026: captura que fica só no nó que capturou (interruptor `e3_espelhar` = 0). Nó → (host ssh, cache, rsync de lá).
 # O it-campo é Windows: o ssh cai no PowerShell e o rsync roda no WSL (`wsl -e rsync`); VM-1, VM-2 e VM-3 têm a chave.
-ORIGENS_DA_CAPTURA = {"itcampo": ("it-campo", "/home/iterj/JFN-worker/data/sei_cache", "wsl -e rsync")}
+ORIGENS_DA_CAPTURA = {"itcampo": ("it-campo", "/home/iterj/JFN-worker/data/sei_cache", "wsl -e rsync"),
+                      "vm3": ("vm3-ts", "/home/ubuntu/JFN-worker/data/sei_cache", "")}
 _FALHAS_RSYNC: list[str] = []      # 16/12/2026: o erro final dizia só «não está no disco» e escondia o rsync que falhou
 
 
