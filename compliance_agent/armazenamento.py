@@ -1310,6 +1310,56 @@ def _urls_da_unidade(con: sqlite3.Connection, chave: str, nbytes: int, rc: Rclon
     return [u for u in ordem if rc.pode("baixar", u, nbytes) is None] or ordem[:1]
 
 
+def _no_disco_local(url: str) -> Path | None:
+    """O objeto do remoto, quando o disco dele está montado NESTA máquina (HD2 no it-campo): lê no lugar, sem copiar."""
+    nome, _, resto = url.partition(":")
+    for d in NUVENS.get("discos_inteiros", []):
+        if d["nome"] == nome and maquina() in d.get("so_no", []):
+            p = Path(d["raiz_local"]) / "porta" / resto
+            return p if p.is_file() else None
+    return None
+
+
+def _tirar_do_pacote(tar: Path, pedido, irmaos: list, alvo: Path, td: Path) -> Path | None:
+    """Tira o membro pedido e, na mesma leitura, os do MESMO processo que ainda não estão no cache. 21/12/2026: cada PDF
+    baixava o pacote inteiro (780 MB) e jogava fora os vizinhos que o próximo job ia pedir. Cada um só entra com o md5."""
+    achado = None
+    with tarfile.open(tar) as tf:
+        for m, destino in [(pedido, alvo), *irmaos]:
+            if destino.exists():
+                continue
+            try:
+                src = tf.extractfile(m["nome"])
+            except KeyError:
+                continue
+            if src is None:
+                continue
+            tmp_out = td / "membro"
+            with open(tmp_out, "wb") as f:
+                shutil.copyfileobj(src, f)
+            if hashes(tmp_out)[0] != m["md5"]:
+                if m is pedido:
+                    return None
+                continue
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(tmp_out), destino)
+            achado = alvo if m is pedido else achado
+    return achado
+
+
+def _irmaos_do_pacote(con: sqlite3.Connection, m, alvo: Path) -> list:
+    """Membros do mesmo pacote e processo, com o destino de cada um no cache. Só quando o alvo É o cache: um `restaurar`
+    no lugar original não espalha arquivo que ninguém pediu. O pedido pode vir com a raiz de outro nó (/home/ubuntu ×
+    /home/iterj): o vizinho entra sob a MESMA raiz do pedido, onde o próximo job vai procurar."""
+    if not m["processo"] or cache_frio() not in alvo.parents:
+        return []
+    fim = os.path.commonprefix([str(alvo)[::-1], m["caminho"][::-1]])[::-1]
+    de, para = m["caminho"][:len(m["caminho"]) - len(fim)], str(alvo)[:len(str(alvo)) - len(fim)]
+    return [(x, Path(para + x["caminho"][len(de):])) for x in con.execute(
+        "SELECT * FROM membros WHERE chave = ? AND processo = ? AND caminho <> ?",
+        (m["chave"], m["processo"], m["caminho"])) if x["caminho"].startswith(de)]
+
+
 def _baixar_de(db: Path, onde_sql: str, args: tuple, alvo: Path, rc: Rclone) -> Path | None:
     con = conectar(db)
     try:
@@ -1318,24 +1368,25 @@ def _baixar_de(db: Path, onde_sql: str, args: tuple, alvo: Path, rc: Rclone) -> 
         for m in ms:
             for url_ in _urls_da_unidade(con, m["chave"], int(m["ubytes"] or 0), rc):
                 with tempfile.TemporaryDirectory(dir=_tmp_base()) as td:
-                    baixado = Path(td) / "u"
-                    ok, _ = rc.baixar(url_, baixado, nbytes=int(m["ubytes"] or 0))
-                    if not ok or not baixado.exists() or hashes(baixado)[0] != m["umd5"]:
+                    pacote = m["tipo"] == "pacote"
+                    aqui = _no_disco_local(url_) if pacote else None      # o md5 de cada membro basta: não relê 780 MB
+                    baixado = aqui or Path(td) / "u"
+                    if aqui is None:
+                        ok, _ = rc.baixar(url_, baixado, nbytes=int(m["ubytes"] or 0))
+                        if not ok or not baixado.exists() or hashes(baixado)[0] != m["umd5"]:
+                            continue
+                    if pacote:
+                        try:
+                            tirado = _tirar_do_pacote(baixado, m, _irmaos_do_pacote(con, m, alvo), alvo, Path(td))
+                        except (tarfile.TarError, OSError):               # pacote ruim neste lugar: tenta a outra cópia
+                            continue
+                        if tirado is None:
+                            continue
+                        return tirado
+                    if hashes(baixado)[0] != m["md5"]:
                         continue
                     alvo.parent.mkdir(parents=True, exist_ok=True)
-                    if m["tipo"] == "pacote":
-                        with tarfile.open(baixado) as tf:
-                            src = tf.extractfile(m["nome"])
-                            if src is None:
-                                continue
-                            tmp_out = Path(td) / "membro"
-                            with open(tmp_out, "wb") as f:
-                                shutil.copyfileobj(src, f)
-                    else:
-                        tmp_out = baixado
-                    if hashes(tmp_out)[0] != m["md5"]:
-                        continue
-                    shutil.move(str(tmp_out), alvo)
+                    shutil.move(str(baixado), alvo)
                     return alvo
     finally:
         con.close()

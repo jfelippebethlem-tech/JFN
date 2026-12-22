@@ -1884,3 +1884,46 @@ def test_toda_maquina_limpa_o_temporario_da_porta_e_o_itcampo_solta_o_cache_em_2
         assert str(Z.HOME / ".zelador" / "tmp" / "*") in ps[nome].tmp_globs, nome
     assert [r.idade_dias for r in ps["itcampo"].raizes if r.classe == "sei_pdf"] == [2]
     assert Z.Perfil("teste", []).tmp_globs == []                      # perfil de teste nunca mexe na pasta real
+
+
+def _pacote_de_um_processo(tmp, raiz, nuvem):
+    pasta = raiz / "integra_070002_021988_2025"
+    corpos = {p.name: p.read_bytes() for p in pasta.iterdir()}
+    for aplicar in (False, True):                                    # ensaio, depois o ciclo que sobe e apaga o local
+        Z.rodar(_perfil(raiz), aplicar, rc=nuvem, con=A.conectar(), avisar_fn=lambda _t: True)
+    assert not (pasta / "000.pdf").exists()
+    return pasta, corpos
+
+
+def test_um_pacote_baixado_serve_os_vizinhos_do_processo(amb, monkeypatch):
+    """21/12/2026: cada PDF baixava o pacote inteiro (780 MB) de novo."""
+    tmp, raiz = amb
+    nuvem = NuvemFalsa(tmp / "nuvem")
+    pasta, corpos = _pacote_de_um_processo(tmp, raiz, nuvem)
+    vezes = []
+    baixar = nuvem.baixar
+    monkeypatch.setattr(nuvem, "baixar", lambda *a, **k: vezes.append(a[0]) or baixar(*a, **k))
+    for nome, corpo in corpos.items():
+        assert A.obter(pasta / nome, rc=nuvem).read_bytes() == corpo
+    assert len(vezes) == 1
+    assert not list((tmp / "tmp").iterdir())
+
+
+def test_pacote_no_disco_montado_e_lido_no_lugar(amb, monkeypatch):
+    tmp, raiz = amb
+    nuvem = NuvemFalsa(tmp / "nuvem")
+    pasta, corpos = _pacote_de_um_processo(tmp, raiz, nuvem)
+    monkeypatch.setattr(A, "_no_disco_local", lambda url: nuvem._p(url))
+    monkeypatch.setattr(nuvem, "baixar", lambda *a, **k: pytest.fail("não era para copiar o pacote"))
+    assert A.obter(pasta / "001.pdf", rc=nuvem).read_bytes() == corpos["001.pdf"]
+
+
+def test_disco_local_so_na_maquina_que_o_monta(tmp_path, monkeypatch):
+    monkeypatch.setitem(A.NUVENS, "discos_inteiros", [{"nome": "hd2", "raiz_local": str(tmp_path), "so_no": ["itcampo"]}])
+    (tmp_path / "porta" / "frio").mkdir(parents=True)
+    (tmp_path / "porta" / "frio" / "x.tar").write_bytes(b"1")
+    monkeypatch.setenv("JFN_MAQUINA", "itcampo")
+    assert A._no_disco_local("hd2:frio/x.tar") == tmp_path / "porta" / "frio" / "x.tar"
+    assert A._no_disco_local("hd2:frio/nao.tar") is None and A._no_disco_local("gdrive:frio/x.tar") is None
+    monkeypatch.setenv("JFN_MAQUINA", "vm2")
+    assert A._no_disco_local("hd2:frio/x.tar") is None

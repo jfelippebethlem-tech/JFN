@@ -116,7 +116,9 @@ class Perfil:
         # 21/12/2026: download da porta morto no meio (SIGKILL, queda) deixa a pasta de trabalho para sempre: 59 GB no
         # it-campo, o mesmo pacote de 780 MB dezenas de vezes, com o C: a 99,8%. Vale para toda máquina.
         if self.limpar_tmp_da_porta:
-            self.tmp_globs = [*self.tmp_globs, str(HOME / ".zelador" / "tmp" / "*")]
+            self.tmp_globs = [*self.tmp_globs, str(HOME / ".zelador" / "tmp" / "*"),
+                              # o PDF que a porta trouxe para um job (com os vizinhos do pacote): regenerável
+                              str(HOME / ".cache" / "jfn-frio" / "home" / "*" / "*" / "data" / "sei_cache" / "integra_*")]
 
 
 # 15/12/2026 (dono): VM-1, VM-2 e VM-3 abaixo de 60% de disco; o zelador leva o excedente ao HD2 (interruptor
