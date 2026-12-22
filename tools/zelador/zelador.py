@@ -406,6 +406,16 @@ def vivos(arquivos: list[Path]) -> list[Path]:
     return [f for f in arquivos if f.exists()]
 
 
+def assinar_vivos(arquivos: list[Path], base: Path) -> tuple[list[Path], int, str]:
+    """(vivos, bytes, assinatura) — se algum some DURANTE a conta, refaz só com os que ficaram."""
+    while arquivos := vivos(arquivos):
+        try:
+            return arquivos, sum(f.stat().st_size for f in arquivos), A.assinatura_de(arquivos, base)
+        except FileNotFoundError:
+            continue
+    return [], 0, ""
+
+
 def coletar(c: Ciclo) -> None:
     teto = c.teto_gb * 1e9
     total = 0
@@ -461,13 +471,12 @@ def coletar(c: Ciclo) -> None:
                 c.recusados[motivo_grupo] = c.recusados.get(motivo_grupo, 0) + 1
                 continue
             base = alvo if raiz.modo != "arquivos" else alvo.parent
-            ass = A.assinatura_de(bons, base)
+            bons, tam, ass = assinar_vivos(bons, base)
+            if not bons:                        # o E7 arquivou e apagou enquanto a lista era montada
+                continue
             if raiz.so_backup and A.ja_na_nuvem(c.con, ass):
                 c.recusados["já na nuvem (só backup)"] = c.recusados.get("já na nuvem (só backup)", 0) + 1
                 continue
-            if not (bons := vivos(bons)):       # o E7 arquivou e apagou enquanto a lista era montada
-                continue
-            tam = sum(f.stat().st_size for f in bons)
             if raiz.modo != "arquivos" and tam > shutil.disk_usage(A._tmp_base()).free - 1e9:
                 c.recusados["maior que o espaço para empacotar"] = c.recusados.get("maior que o espaço para empacotar", 0) + 1
                 continue
@@ -489,8 +498,9 @@ def _agrupar(c: Ciclo, raiz: Raiz, i0: int) -> None:
     cabe = max(1e6, min(raiz.lote_mb * 1e6, shutil.disk_usage(A._tmp_base()).free - 1e9))   # disco apertado: lote menor
 
     def fechar():
-        if lote:
-            c.candidatos.append((raiz, raiz.caminho, lote[:], tam_lote, A.assinatura_de(lote, raiz.caminho)))
+        bons, tam, ass = assinar_vivos(lote[:], raiz.caminho)
+        if bons:
+            c.candidatos.append((raiz, raiz.caminho, bons, tam, ass))
     for _, _, bons, tam, _ in itens:
         if lote and tam_lote + tam > cabe:
             fechar()
@@ -513,12 +523,12 @@ def enviar(c: Ciclo) -> None:
             return
         try:
             base = alvo if raiz.modo != "arquivos" else alvo.parent
-            if len(ficaram := vivos(arquivos)) != len(arquivos):
-                c.acoes.append(f"{len(arquivos) - len(ficaram)} arquivo(s) já arquivado(s) por outro estágio: fora do pacote")
-                arquivos = ficaram
+            if len(vivos(arquivos)) != len(arquivos):
+                n = len(arquivos)
+                arquivos, tam, ass = assinar_vivos(arquivos, base)
+                c.acoes.append(f"{n - len(arquivos)} arquivo(s) já arquivado(s) por outro estágio: fora do pacote")
                 if not arquivos:
                     continue
-                ass = A.assinatura_de(arquivos, base)
             ja = A.unidade_do_indice(c.con, ass, arquivos, base, raiz.original)
             if ja is not None:                  # já subiu antes: só reconfere (neste ciclo) — sem reenviar
                 res = A.reconferir_unidade(c.con, c.rc, ja, c.id)

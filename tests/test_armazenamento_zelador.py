@@ -1954,3 +1954,30 @@ def test_arquivo_que_o_e7_apaga_no_meio_nao_aborta_o_ciclo(amb, monkeypatch):
     assert rel["status"] == "ok" and rel["falhas"] == [] and rel["enviados"] == 1
     sobrou = _arquivos(raiz)
     assert sobrou and all(f.parent == n[0].parent for f in sobrou)      # a 2ª pasta fica inteira para o próximo ciclo
+
+
+def test_arquivo_que_some_enquanto_o_lote_e_assinado_nao_derruba_o_ciclo(tmp_path, monkeypatch):
+    """22/12/2026: `_agrupar` assinava minutos depois da lista; um PDF arquivado nesse meio derrubava a rodada (rc=1)."""
+    a, b = tmp_path / "a.pdf", tmp_path / "b.pdf"
+    a.write_bytes(b"a" * 10)
+    b.write_bytes(b"b" * 7)
+    real = A.assinatura_de
+
+    def some_no_meio(arquivos, base):
+        b.unlink(missing_ok=True)
+        return real(arquivos, base)
+    monkeypatch.setattr(A, "assinatura_de", some_no_meio)
+    assert Z.assinar_vivos([a, b], tmp_path) == ([a], 10, real([a], tmp_path))
+    a.unlink()
+    assert Z.assinar_vivos([a, b], tmp_path)[0] == []
+
+
+def test_agrupar_ignora_o_que_ja_sumiu(tmp_path, monkeypatch):
+    monkeypatch.setattr(A, "_tmp_base", lambda: str(tmp_path))
+    a, b = tmp_path / "p/a.pdf", tmp_path / "p/b.pdf"
+    a.parent.mkdir()
+    a.write_bytes(b"a" * 10)
+    raiz = Z.Raiz(tmp_path, "sei_pdf", idade_dias=1, lote_mb=50)
+    c = type("C", (), {"candidatos": [(raiz, a.parent, [a, b], 17, "x")]})()
+    Z._agrupar(c, raiz, 0)
+    assert [(x[2], x[3]) for x in c.candidatos] == [([a], 10)]
