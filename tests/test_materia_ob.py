@@ -73,3 +73,17 @@ def test_ob_devolvida_depois_da_cena_nao_sai_como_paga(con, tmp_path):
     m = M.gerar(con, 2026, tmp_path)
     con.execute("UPDATE ob_orcamentaria_siafe SET status_envio = 'Erro no Pagamento' WHERE numero_ob = '2026OB2'")
     assert M.ponto(con, 2026, m["versao"], 1, tmp_path)["estado"] == "INDISPONIVEL"
+
+
+def test_versoes_anteriores_ficam_para_a_tela_aberta(con, tmp_path):
+    import os
+    d = tmp_path / "2026"
+    d.mkdir()
+    for k in range(9):
+        for nome in (f"pontos-{k}.bin", f"linhas-{k}.bin", f"credores-{k}.json"):
+            (d / nome).write_bytes(b"x")
+            os.utime(d / nome, (k + 1, k + 1))
+    v = M.gerar(con, 2026, tmp_path)["versao"]
+    ficam = {p.name for p in d.glob("pontos-*.bin")}
+    assert ficam == {f"pontos-{v}.bin", *(f"pontos-{k}.bin" for k in range(4, 9))}
+    assert not (d / "linhas-3.bin").exists() and (d / "credores-4.json").exists()

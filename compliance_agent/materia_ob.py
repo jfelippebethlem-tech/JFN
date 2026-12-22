@@ -118,6 +118,10 @@ def montar(con: sqlite3.Connection, ano: int) -> tuple[dict, bytes, bytes, list]
     return meta, pontos, _bytes("I", (x[0] for x in linhas)), [x[:5] for x in info]
 
 
+
+VERSOES = 6    # 22/12/2026: com 2, três trocas seguidas davam 404 a quem ainda carregava a cena (3,4 MB por versão)
+
+
 def gerar(con: sqlite3.Connection, ano: int, pasta: Path = PASTA) -> dict:
     """Grava os arquivos (cada um por troca atômica; o meta por último: é ele que anuncia a versão)."""
     meta, pontos, linhas, credores = montar(con, ano)
@@ -131,7 +135,7 @@ def gerar(con: sqlite3.Connection, ano: int, pasta: Path = PASTA) -> dict:
         tmp = d / f".{nome}.{os.getpid()}"
         tmp.write_bytes(dados)
         os.replace(tmp, d / nome)
-    velhos = sorted(d.glob("pontos-*.bin"), key=lambda p: p.stat().st_mtime)[:-2]      # a anterior fica: há tela aberta nela
+    velhos = sorted(d.glob("pontos-*.bin"), key=lambda p: p.stat().st_mtime)[:-VERSOES]      # as anteriores ficam: há tela aberta nelas
     for p in velhos:
         p.unlink(missing_ok=True)
         (d / p.name.replace("pontos-", "linhas-")).unlink(missing_ok=True)
