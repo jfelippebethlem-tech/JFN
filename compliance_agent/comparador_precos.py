@@ -4,7 +4,8 @@
 Responde às perguntas do dono: para um objeto (aluguel de carro, medicamento, refeição…),
 QUAIS ÓRGÃOS pagam mais ou menos? QUAIS FORNECEDORES são caros/baratos? QUAIS ÓRGÃOS gastam
 melhor o recurso público? Fonte: preço UNITÁRIO homologado do PNCP (mesmo dado do sobrepreço),
-agrupado pela descrição normalizada do item + unidade de medida.
+agrupado por EQUIVALÊNCIA (código do catálogo, categoria, descrição com medida) e convertido para a
+menor unidade encontrada (`equivalencia_item`).
 
 Três produtos:
   • `buscar_grupos(termo)`  — grupos de item que casam o termo, com mediana/min/max/dispersão.
@@ -12,8 +13,8 @@ Três produtos:
   • `ranking_orgaos()` / `ranking_fornecedores()` — eficiência transversal (paga acima/abaixo da
     mediana do item, agregado por muitos itens): quem gasta melhor, quem cobra mais caro.
 
-Determinístico. Robusto a outlier (mediana). Guarda anti-artefato: preço < 10% da mediana do item
-(erro de unidade/lote no PNCP) é descartado da comparação. Indício ≠ acusação; a descrição do
+Determinístico. Robusto a outlier (mediana). Preço separado do resto por salto de 4× (erro de
+unidade/lote no PNCP ou outro produto) sai da comparação e aparece como "a conferir". Indício ≠ acusação; a descrição do
 PNCP é curta e pode misturar marca/especificação — confirmar no termo de referência."""
 from __future__ import annotations
 
@@ -32,8 +33,8 @@ _DB = str(_REPO / "data" / "compliance.db")
 logger = logging.getLogger(__name__)
 
 RESSALVA = ("Preço unitário do PNCP; a descrição é curta e pode misturar marca/especificação/"
-            "embalagem entre compras. Preços < 10% da mediana do item são descartados (artefato de "
-            "unidade/lote). É comparação de mercado para priorizar auditoria, não veredito de "
+            "condição de entrega entre compras. Preço separado do resto por salto de 4 vezes fica fora da "
+            "comparação, como a conferir. É comparação de mercado para priorizar auditoria, não veredito de "
             "sobrepreço — confirmar o termo de referência. Indício ≠ acusação.")
 
 
@@ -42,19 +43,6 @@ def _ro(db_path: str | None = None) -> sqlite3.Connection:
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA busy_timeout=30000")
     return con
-
-
-def _un(u: str | None) -> str:
-    return re.sub(r"[^a-z]", "", (u or "").lower())[:8]
-
-
-def _linhas(con, certs: set | None = None):
-    rows = con.execute(
-        "SELECT item_descricao d, unidade_medida un, valor_unitario vu, quantidade, orgao_nome, "
-        "unidade_nome, fornecedor_nome, fornecedor_cnpj, certame, data_pub "
-        "FROM pncp_resultado WHERE ordem_classificacao=1 AND valor_unitario>0 AND quantidade>=2 "
-        "AND item_descricao IS NOT NULL AND length(item_descricao)>=4").fetchall()
-    return rows if certs is None else [r for r in rows if r["certame"] in certs]
 
 
 def _certs(con, esfera: str | None) -> set | None:
@@ -81,23 +69,93 @@ def _certs_alvo(con, esfera: str | None) -> set | None:
     return certames_das_esferas(con, set(_ESFERAS_FISCALIZADAS))
 
 
-def _grupos(con, certs: set | None = None, por_medida: bool = False) -> dict:
-    """Agrupa compras comparáveis. `por_medida=True` refina a chave com a assinatura de
-    tamanho/embalagem (medida_item) e a unidade canônica — só os DETECTORES DE ALERTA usam,
-    para não comparar fardo com copinho (chave de 3: base, unidade_canon, sig). A navegação
-    (catálogo/comparar) mantém a chave de 2 (base, unidade), sem fragmentar a exploração."""
-    g: dict[tuple, list] = defaultdict(list)
-    for r in _linhas(con, certs):
-        base = _norm_item(r["d"])
-        if not base:
+# Amostra mínima da NAVEGAÇÃO (quem paga mais e quem paga menos). O ACHADO de sobrepreço exige mais (`comparacao_homogenea`).
+_NAV = {"min_amostra": 3, "min_certames": 2, "min_orgaos": 2}
+
+
+def _comparaveis(con, esfera: str | None = None) -> dict:
+    """{grupos, fora}: compras do MESMO produto com o preço na MENOR unidade encontrada, e as que não se comparam (com
+    o motivo). Régua em `equivalencia_item`; salto de 4× no preço ou p90/p10 > 4 separa ou derruba o grupo, como no
+    sobrepreço (`preco_normalizado.separar_faixas`)."""
+    import time
+
+    from compliance_agent.equivalencia_item import equivalente, na_menor_unidade, sem_aviso, unidade_do_grupo
+    from compliance_agent.preco_normalizado import separar_faixas
+    chave_memo = (con.execute("PRAGMA database_list").fetchone()[2], esfera or "todas")
+    hit = _MEMO_NAV.get(chave_memo) if chave_memo[0] else None
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    certs = _certs(con, esfera)
+    brutos: dict[tuple, list] = defaultdict(list)
+    fora: list[tuple[dict, str]] = []
+    for r in _linhas_ricas(con):
+        if certs is not None and r["certame"] not in certs:
             continue
-        if por_medida:
-            from compliance_agent.medida_item import assinatura_medida, un_canon
-            sig = assinatura_medida(r["d"], r["un"])["sig"]
-            g[(base, un_canon(r["un"]), sig)].append(r)
-        else:
-            g[(base, _un(r["un"]))].append(r)
-    return g
+        motivo = fora_de_mercado(r)
+        m = None if motivo else na_menor_unidade(sem_aviso(r["d"]), r["un"])
+        if m and not m["ok"]:
+            motivo = m["motivo"]
+        if not motivo:
+            chave, como = equivalente(r, _norm_item, m["spec"])
+            if chave:
+                r["pn"], r["_un"], r["_como"] = r["vu"] / m["qtd"], m, como
+                r["_chave"] = (chave, m["dim"], "" if chave.startswith("cat") else m["spec"])
+                brutos[r["_chave"]].append(r)
+                continue
+            motivo = como
+        fora.append((r, motivo))
+    g = separar_faixas(brutos, **_NAV)
+    isolados: dict[tuple, list] = defaultdict(list)      # mesmo produto, preço separado do resto por salto de 4×
+    for r, m in g["indeterminados"]:
+        isolados[r["_chave"]].append((r, m))
+    for grp in g["grupos"]:
+        chave, dim, spec = grp["chave"]
+        nome, tam = unidade_do_grupo(dim, {r["_un"]["nativa"] for r in grp["itens"] if r["_un"]["nativa"]})
+        grp["isolados"] = [{**r, "pn": r["pn"] * tam} for r, _m in isolados.get(grp["chave"], ())]
+        for r in grp["itens"]:
+            r["pn"] *= tam
+        grp["unidade"] = nome
+        grp["id"] = "~".join([chave, dim, spec, str(grp["faixa"])])
+        for k in ("mediana", "min", "max", "p10", "p90"):
+            grp[k] *= tam
+    saida = {"grupos": g["grupos"], "fora": fora + g["indeterminados"], "sem_par": g["sem_par"]}
+    if chave_memo[0]:
+        if len(_MEMO_NAV) >= 4:
+            _MEMO_NAV.clear()
+        _MEMO_NAV[chave_memo] = (time.time(), saida)
+    return saida
+
+
+_MEMO_NAV: dict = {}
+
+
+def _preco(v: float) -> float:
+    """Centavos quando cabem; abaixo de R$ 1 guarda 4 algarismos (R$ por mL não some em '0,00')."""
+    return round(v, 2) if v >= 1 else float(f"{v:.4g}")
+
+
+def _resumo_nav(grp: dict) -> dict:
+    """Uma linha do catálogo. `unidade_medida` = a menor unidade do grupo; `embalagens` = como foi vendido."""
+    itens = grp["itens"]
+    emb: dict[str, int] = defaultdict(int)
+    for r in itens:
+        emb[" ".join(str(r["un"] or "").split())] += 1
+    exemplo = max((rotulo_item(r.get("detalhe") or r["d"]) for r in itens), key=len)
+    return {"grupo": grp["id"], "unidade_medida": grp["unidade"], "exemplo": exemplo, "equivalencia": itens[0]["_como"],
+            "embalagens": [{"unidade": k, "n": n} for k, n in sorted(emb.items(), key=lambda x: -x[1])[:8]],
+            "n_compras": len(itens), "n_orgaos": grp["n_orgaos"], "mediana": _preco(grp["mediana"]),
+            "min": _preco(grp["min"]), "max": _preco(grp["max"]),
+            "dispersao": round(grp["max"] / grp["min"], 1) if grp["min"] > 0 else None}
+
+
+def _nao_comparados(g: dict, casa=None, n_lista: int = 8) -> dict:
+    """Quantas compras ficaram fora e por quê: a tela mostra, nada some calado."""
+    cont: dict[str, int] = defaultdict(int)
+    for r, m in g["fora"]:
+        if casa is None or casa(r):
+            cont[re.sub(r"'[^']*'|R\$ [\d.,]+|\([^)]*\)", "…", m)] += 1
+    return {"n": sum(cont.values()), "amostra_pequena": g["sem_par"],
+            "motivos": [{"motivo": m, "n": n} for m, n in sorted(cont.items(), key=lambda x: -x[1])[:n_lista]]}
 
 
 # ── comparação HOMOGÊNEA (base única do sobrepreço, da economia e do caro+suspeito) ──────
@@ -118,9 +176,17 @@ _MODALIDADE_INEXIGIBILIDADE = 9   # código PNCP
 def _linhas_ricas(con) -> list[dict]:
     cols = {r[1] for r in con.execute("PRAGMA table_info(pncp_resultado)")}
     sel = ", ".join(c if c.split()[0] in cols else f"NULL {c.split()[-1]}" for c in _COLS_RICAS)
-    return [dict(r) for r in con.execute(
+    linhas = [dict(r) for r in con.execute(
         f"SELECT {sel} FROM pncp_resultado WHERE ordem_classificacao=1 AND valor_unitario>0 "
         "AND quantidade>=2 AND item_descricao IS NOT NULL AND length(item_descricao)>=3")]
+    if con.execute("SELECT 1 FROM sqlite_master WHERE name='pncp_item_detalhe'").fetchone():
+        esp = {(r[0], r[1]): r for r in con.execute(
+            "SELECT certame, item, cod_catalogo, tipo, detalhe FROM pncp_item_detalhe WHERE item>0")}
+        for r in linhas:
+            e = esp.get((r["certame"], r["item"]))
+            if e:
+                r["cod_catalogo"], r["tipo_catalogo"], r["detalhe"] = e[2], e[3], e[4]
+    return linhas
 
 
 def fora_de_mercado(r: dict) -> str | None:
@@ -173,19 +239,35 @@ def rotulo_item(d: str | None) -> str:
     return " ".join(pal[:h]) if len(pal) >= 2 and len(pal) % 2 == 0 and pal[:h] == pal[h:] else t
 
 
+def _veiculo_sem_categoria(r: dict) -> str | None:
+    """Veículo entra no grupo da SUA categoria; sem categoria na descrição, o preço não se compara."""
+    from compliance_agent.equivalencia_item import equivalente
+    chave, motivo = equivalente(r, _norm_item, "x")
+    if chave and chave.startswith("veiculo "):
+        r["_base"] = chave
+    return None if chave else motivo
+
+
 def _comparacao_homogenea(con, min_amostra: int, min_certames: int, min_orgaos: int) -> dict:
     from compliance_agent.preco_normalizado import agrupar
     ok, fora = [], []
     for r in _linhas_ricas(con):
         m = fora_de_mercado(r)
+        if not m and r.get("cod_catalogo") and r.get("tipo_catalogo") == "M":
+            r["_base"] = f"{_norm_item(r['d'])} (CATMAT {r['cod_catalogo']})"
+        elif not m:
+            m = _veiculo_sem_categoria(r)
         (fora.append((r, m)) if m else ok.append(r))
     g = agrupar(ok, _norm_item, min_amostra=min_amostra, min_certames=min_certames,
                 min_orgaos=min_orgaos)
     # Medido em 19/11/2026 (COR-04, ~/vault/aprendizados/fp-medida-comparador-2026-11-19.md): a descrição do PNCP
     # é o nome de CLASSE do CATMAT e o PNCP não publica código nem especificação. Unidade de CONTAGEM sem nenhuma
     # medida na descrição ('Tubo Hospitalar'/'Unidade') não diz QUAL produto é → não serve de achado.
-    sem_spec = [grp for grp in g["grupos"] if _CHAVE_SEM_SPEC.match(grp.get("chave") or "")]
-    g["grupos"] = [grp for grp in g["grupos"] if not _CHAVE_SEM_SPEC.match(grp.get("chave") or "")]
+    # Com o código do catálogo (Compras.gov, 22/12/2026) a especificação existe: o grupo vale.
+    def _vago(grp):
+        return "(CATMAT " not in grp["desc"] and _CHAVE_SEM_SPEC.match(grp.get("chave") or "")
+    sem_spec = [grp for grp in g["grupos"] if _vago(grp)]
+    g["grupos"] = [grp for grp in g["grupos"] if not _vago(grp)]
     g["indeterminados"].extend(
         (r, "descrição de classe do catálogo sem especificação (unidade de contagem, nenhuma medida): o PNCP não "
             "diz qual produto é — preço de um não é referência do outro")
@@ -277,46 +359,24 @@ def buscar_grupos(termo: str, db_path: str | None = None, min_compras: int = 3,
             (termo or "").lower()).split() if len(t) >= 3]
     con = _ro(db_path)
     try:
-        achados = []
-        for (base, un), itens in _grupos(con, _certs(con, esfera)).items():
-            if not all(t in base for t in toks):
-                continue
-            orgaos = {r["unidade_nome"] or r["orgao_nome"] for r in itens}
-            if len(itens) < min_compras or len(orgaos) < min_orgaos:
-                continue
-            precos = sorted(r["vu"] for r in itens)
-            med = _mediana(precos)
-            achados.append({
-                "grupo": base, "unidade_medida": itens[0]["un"],
-                "exemplo": rotulo_item(itens[0]["d"]), "n_compras": len(itens), "n_orgaos": len(orgaos),
-                "mediana": round(med, 2), "min": round(precos[0], 2), "max": round(precos[-1], 2),
-                "dispersao": round(precos[-1] / precos[0], 1) if precos[0] > 0 else None})
+        g = _comparaveis(con, esfera)
+
+        def texto(grp):
+            r = grp["itens"][0]
+            return f"{grp['id']} {_norm_item(r['d'])} {_norm_item(r.get('detalhe') or '')}"
+
+        aptos = [(texto(x), x) for x in g["grupos"] if x["n"] >= min_compras and x["n_orgaos"] >= min_orgaos]
+        achados = [_resumo_nav(x) for t, x in aptos if toks and all(k in t for k in toks)]
         achados.sort(key=lambda a: -(a["dispersao"] or 0))
-        parecidos = []
-        if not achados and len(toks) >= 1:
-            # nada casa TODAS as palavras → sugere grupos que casam QUALQUER uma (o usuário
-            # não deve adivinhar o vocabulário da base; 'refeição' devolvia 0 e ponto final)
-            for (base, un), itens in _grupos(con, _certs(con, esfera)).items():
-                if not any(t in base for t in toks):
-                    continue
-                orgaos = {r["unidade_nome"] or r["orgao_nome"] for r in itens}
-                if len(itens) < min_compras or len(orgaos) < min_orgaos:
-                    continue
-                precos = sorted(r["vu"] for r in itens)
-                parecidos.append({"grupo": base, "unidade_medida": itens[0]["un"],
-                                  "exemplo": rotulo_item(itens[0]["d"]), "n_compras": len(itens),
-                                  "n_orgaos": len(orgaos),
-                                  "mediana": round(_mediana(precos), 2),
-                                  "min": round(precos[0], 2), "max": round(precos[-1], 2),
-                                  "dispersao": round(precos[-1] / precos[0], 1)
-                                  if precos[0] > 0 else None})
-            parecidos.sort(key=lambda a: -(a["dispersao"] or 0))
-            parecidos = parecidos[:10]
+        # nada casa TODAS as palavras → sugere o que casa QUALQUER uma (o usuário não deve adivinhar o vocabulário)
+        parecidos = [] if achados else sorted((_resumo_nav(x) for t, x in aptos if any(k in t for k in toks)),
+                                              key=lambda a: -(a["dispersao"] or 0))[:10]
+        fora = _nao_comparados(g, lambda r: bool(toks) and all(k in _norm_item(r["d"]) for k in toks))
         return {"ok": True, "termo": termo, "grupos": achados[:limite], "n": len(achados),
-                "parecidos": parecidos,
-                "explicacao": ("Grupos de item comprados por ≥2 órgãos que casam o termo. Dispersão "
-                               "alta = os órgãos pagam preços MUITO diferentes pelo mesmo item — "
-                               "abra o grupo para ver quem paga mais/menos."),
+                "parecidos": parecidos, "nao_comparados": fora,
+                "explicacao": ("Itens equivalentes comprados por 2 ou mais órgãos, com o preço na menor unidade "
+                               "encontrada. Dispersão alta = os órgãos pagam preços diferentes pelo mesmo "
+                               "item — abra o item para ver quem paga mais e quem paga menos."),
                 "ressalva": RESSALVA}
     finally:
         con.close()
@@ -374,21 +434,16 @@ def catalogo(db_path: str | None = None, esfera: str | None = None,
     usuário NAVEGA pelo que existe, em vez de adivinhar. Filtros/ordenação ficam no cliente."""
     con = _ro(db_path)
     try:
-        grupos_raw = _grupos(con, _certs(con, esfera))
+        comp = _comparaveis(con, esfera)
     finally:
         con.close()
     cats: dict[str, list] = {c[0]: [] for c in _CATALOGO_CATS}
     cats["outros"] = []
-    for (base, _un_k), itens in grupos_raw.items():
-        orgaos = {r["unidade_nome"] or r["orgao_nome"] for r in itens}
-        if len(itens) < min_compras or len(orgaos) < min_orgaos:
+    for grp in comp["grupos"]:
+        if grp["n"] < min_compras or grp["n_orgaos"] < min_orgaos:
             continue
-        precos = sorted(r["vu"] for r in itens)
-        med = _mediana(precos)
-        g = {"grupo": base, "unidade_medida": itens[0]["un"], "exemplo": rotulo_item(itens[0]["d"]),
-             "n_compras": len(itens), "n_orgaos": len(orgaos), "mediana": round(med, 2),
-             "min": round(precos[0], 2), "max": round(precos[-1], 2),
-             "dispersao": round(precos[-1] / precos[0], 1) if precos[0] > 0 else None}
+        g = _resumo_nav(grp)
+        base = _norm_item(grp["itens"][0]["d"])
         alvo = "outros"
         for cid, _rot, _ic, toks in _CATALOGO_CATS:
             if any(t in base for t in toks):
@@ -401,10 +456,10 @@ def catalogo(db_path: str | None = None, esfera: str | None = None,
         if gs:
             categorias.append({"id": cid, "rotulo": rot, "icone": ic, "n": len(gs), "grupos": gs})
     return {"ok": True, "categorias": categorias,
-            "n_grupos": sum(c["n"] for c in categorias),
-            "explicacao": ("Todos os itens com preço comparável (comprados ≥%d vezes por ≥%d órgãos),"
-                           " por categoria. Dispersão = maior preço ÷ menor preço do MESMO item — "
-                           "quanto maior, mais os órgãos pagam preços diferentes."
+            "n_grupos": sum(c["n"] for c in categorias), "nao_comparados": _nao_comparados(comp),
+            "explicacao": ("Itens equivalentes comprados ao menos %d vezes por ao menos %d órgãos, com o preço "
+                           "convertido para a menor unidade encontrada (mL, g, cm, folha, unidade). Dispersão = "
+                           "maior preço ÷ menor preço do MESMO item."
                            % (min_compras, min_orgaos)),
             "ressalva": RESSALVA}
 
@@ -413,41 +468,47 @@ def comparar(grupo: str, unidade: str | None = None, db_path: str | None = None,
              esfera: str | None = None) -> dict:
     """Para UM item (grupo normalizado + unidade), ranqueia ÓRGÃOS e FORNECEDORES pelo preço
     unitário mediano. Mostra quem paga acima/abaixo da mediana geral do item."""
-    un_alvo = _un(unidade) if unidade is not None else None
     con = _ro(db_path)
     try:
-        itens = [r for (b, u), lst in _grupos(con, _certs(con, esfera)).items() if b == grupo
-                 and (un_alvo is None or u == un_alvo) for r in lst]
-        if not itens:
+        grp = next((x for x in _comparaveis(con, esfera)["grupos"]
+                    if x["id"] == grupo and unidade in (None, "", x["unidade"])), None)
+        if not grp:
             return {"ok": False, "erro": f"grupo '{grupo}' sem compras comparáveis"}
-        med_geral = _mediana(sorted(r["vu"] for r in itens))
-        piso = 0.10 * med_geral                      # < 10% da mediana = artefato
-        val = [r for r in itens if r["vu"] >= piso]
+        val, med_geral = grp["itens"], grp["mediana"]
 
         def _rank(chave_fn, ident_fn=None):
             agg: dict = defaultdict(list)
             ident: dict = {}
             for r in val:
                 k = chave_fn(r)
-                agg[k].append(r["vu"])
+                agg[k].append(r["pn"])
                 if ident_fn:
                     ident[k] = ident_fn(r)
             out = []
             for k, ps in agg.items():
                 m = _mediana(sorted(ps))
                 out.append({"nome": k, "id": ident.get(k), "n": len(ps),
-                            "mediana": round(m, 2),
+                            "mediana": _preco(m),
                             "vs_geral": round(m / med_geral, 2) if med_geral > 0 else None})
             out.sort(key=lambda x: -(x["vs_geral"] or 0))
             return out
 
         orgaos = _rank(lambda r: r["unidade_nome"] or r["orgao_nome"])
         fornecedores = _rank(lambda r: r["fornecedor_nome"], lambda r: r["fornecedor_cnpj"])
-        return {"ok": True, "grupo": grupo, "unidade_medida": itens[0]["un"],
-                "exemplo": rotulo_item(itens[0]["d"]), "mediana_geral": round(med_geral, 2),
+        from compliance_agent.verificacao_pncp import link_pncp
+
+        def compra(r):
+            return {"orgao": r["unidade_nome"] or r["orgao_nome"], "fornecedor": r["fornecedor_nome"],
+                    "data": (r["data_pub"] or "")[:10], "descricao": rotulo_item(r.get("detalhe") or r["d"]),
+                    "vendido_por": r["un"], "preco_original": r["vu"], "preco": _preco(r["pn"]),
+                    "vs_geral": round(r["pn"] / med_geral, 2), "link_pncp": link_pncp(r["certame"])}
+
+        return {"ok": True, **_resumo_nav(grp), "mediana_geral": _preco(med_geral),
                 "n_compras": len(val), "n_orgaos": len(orgaos), "n_fornecedores": len(fornecedores),
+                "compras": [compra(r) for r in reversed(val)][:200],
+                "a_conferir": [compra(r) for r in sorted(grp["isolados"], key=lambda r: -r["pn"])][:40],
                 "orgaos": orgaos, "fornecedores": fornecedores[:60],
-                "explicacao": ("Preço unitário mediano por órgão e por fornecedor para o MESMO item. "
+                "explicacao": (f"Preço por {grp['unidade']}, mediano por órgão e por fornecedor. {val[0]['_como'].capitalize()}. "
                                "'vs_geral' = quantas vezes acima/abaixo da mediana geral do item "
                                "(>1 paga/cobra mais caro; <1 mais barato)."),
                 "ressalva": RESSALVA}
@@ -455,30 +516,24 @@ def comparar(grupo: str, unidade: str | None = None, db_path: str | None = None,
         con.close()
 
 
-def _eficiencia(con, por: str, min_itens: int, certs: set | None = None, alvo: set | None = None) -> list:
+def _eficiencia(con, por: str, min_itens: int, esfera: str | None = None, alvo: set | None = None) -> list:
     """Agrega, por órgão OU fornecedor, a razão preço/mediana-do-item ao longo de MUITOS itens.
     razão mediana <1 = paga/cobra abaixo do mercado; >1 = acima. Exige ≥`min_itens` itens DISTINTOS
     comparáveis (diversidade real, não a mesma compra repetida) para significância."""
     razoes: dict = defaultdict(list)
     itens_de: dict = defaultdict(set)                 # k -> conjunto de itens distintos (sem cap)
     ident: dict = {}
-    for (base, un), itens in _grupos(con, certs).items():
-        orgaos = {r["unidade_nome"] or r["orgao_nome"] for r in itens}
-        if len(itens) < 3 or len(orgaos) < 2:
-            continue                                  # só item comparável entra na eficiência
-        med = _mediana(sorted(r["vu"] for r in itens))
-        if med <= 0:
-            continue
-        piso = 0.10 * med
-        for r in itens:
-            if r["vu"] < piso or (alvo is not None and r["certame"] not in alvo):
+    for grp in _comparaveis(con, esfera)["grupos"]:
+        base, med = _norm_item(grp["itens"][0]["d"]), grp["mediana"]
+        for r in grp["itens"]:
+            if alvo is not None and r["certame"] not in alvo:
                 continue                              # `alvo`: só compra do escopo vira linha do ranking
             if por == "orgao":
                 k = r["unidade_nome"] or r["orgao_nome"]
             else:
                 k = r["fornecedor_nome"]
                 ident[k] = r["fornecedor_cnpj"]
-            razoes[k].append(r["vu"] / med)
+            razoes[k].append(r["pn"] / med)
             itens_de[k].add(base)
     out = []
     for k, rs in razoes.items():
@@ -498,7 +553,7 @@ def ranking_orgaos(db_path: str | None = None, min_itens: int = 8, limite: int =
     con = _ro(db_path)
     try:
         # sem aba: mercado inteiro como referência, ranking só de compra do RJ (dono, 19/11/2026)
-        r = _eficiencia(con, "orgao", min_itens, _certs(con, esfera), None if esfera else _certs_alvo(con, None))
+        r = _eficiencia(con, "orgao", min_itens, esfera, None if esfera else _certs_alvo(con, None))
         r.sort(key=lambda x: x["razao_mediana"])
         return {"ok": True, "melhores": r[:limite], "piores": list(reversed(r))[:limite],
                 "n": len(r),
@@ -516,7 +571,7 @@ def ranking_fornecedores(db_path: str | None = None, min_itens: int = 8, limite:
     >1 = cobra acima do mercado (caro); <1 = abaixo (barato)."""
     con = _ro(db_path)
     try:
-        r = _eficiencia(con, "fornecedor", min_itens, _certs(con, esfera), None if esfera else _certs_alvo(con, None))
+        r = _eficiencia(con, "fornecedor", min_itens, esfera, None if esfera else _certs_alvo(con, None))
         r.sort(key=lambda x: -x["razao_mediana"])
         return {"ok": True, "mais_caros": r[:limite], "mais_baratos": list(reversed(r))[:limite],
                 "n": len(r),

@@ -2201,10 +2201,11 @@ rotinas:
         próprio a declarar ao portar a rotina para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
   pncp_resultados:
     estagio: E1
-    descricao: 'PNCP: resultados incrementais + atas (semanal)'
+    descricao: 'PNCP: resultados incrementais + atas + especificação dos itens no Compras.gov (semanal)'
     passos:
     - ['{py}', -m, compliance_agent.collectors.pncp_resultados, --incremental]
     - ['{py}', -m, compliance_agent.collectors.pncp_resultados, --atas, '400']
+    - ['{py}', -m, compliance_agent.collectors.compras_itens, --limite, '4000']
     timeout_s: 14400
     concorrencia: [pncp]
     nota: timer era 04:40 UTC = 01:40 em Brasília

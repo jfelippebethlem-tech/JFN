@@ -21,10 +21,10 @@ def db(tmp_path):
            "orgao_nome, unidade_nome, fornecedor_nome, fornecedor_cnpj, ordem_classificacao, "
            "certame) VALUES (?,?,?,?,?,?,?,?,1,?)")
     rows = [
-        # "Locacao de Veiculo" comprada por 3 órgãos: A barato (10), B mediana (20), C caro (100)
-        ("Locacao de Veiculo Leve", "UN", 10.0, 5, "ORG A", "ORG A", "FORN X", "11111111000111", "c1"),
-        ("Locacao de Veiculo Leve", "UN", 20.0, 5, "ORG B", "ORG B", "FORN Y", "22222222000122", "c2"),
-        ("Locacao de Veiculo Leve", "UN", 100.0, 5, "ORG C", "ORG C", "FORN Z", "33333333000133", "c3"),
+        # "Locacao de Veiculo" comprada por 3 órgãos: A barato (10), B mediana (20), C caro (35)
+        ("Locacao de Veiculo Picape Cabine Dupla", "Diaria", 10.0, 5, "ORG A", "ORG A", "FORN X", "11111111000111", "c1"),
+        ("Locacao de Veiculo Picape Cabine Dupla", "Diaria", 20.0, 5, "ORG B", "ORG B", "FORN Y", "22222222000122", "c2"),
+        ("Locacao de Veiculo Picape Cabine Dupla", "Diaria", 35.0, 5, "ORG C", "ORG C", "FORN Z", "33333333000133", "c3"),
     ]
     con.executemany(ins, rows)
     con.commit()
@@ -37,7 +37,7 @@ def test_buscar_grupos_casa_termo(db):
     assert d["ok"] is True and d["n"] == 1
     g = d["grupos"][0]
     assert g["n_orgaos"] == 3 and g["mediana"] == 20.0
-    assert g["min"] == 10.0 and g["max"] == 100.0 and g["dispersao"] == 10.0
+    assert g["min"] == 10.0 and g["max"] == 35.0 and g["dispersao"] == 3.5
 
 
 def test_buscar_termo_sem_match(db):
@@ -49,8 +49,8 @@ def test_comparar_ranqueia_orgaos_por_preco(db):
     grupo = CP.buscar_grupos("veiculo", db_path=db)["grupos"][0]["grupo"]  # chave normalizada
     d = CP.comparar(grupo, db_path=db)
     assert d["ok"] is True and d["mediana_geral"] == 20.0
-    # ORG C é o mais caro (100 = 5× a mediana), ORG A o mais barato (10 = 0.5×)
-    assert d["orgaos"][0]["nome"] == "ORG C" and d["orgaos"][0]["vs_geral"] == 5.0
+    # ORG C é o mais caro (35 = 1,75× a mediana), ORG A o mais barato (10 = 0.5×)
+    assert d["orgaos"][0]["nome"] == "ORG C" and d["orgaos"][0]["vs_geral"] == 1.75
     assert d["orgaos"][-1]["nome"] == "ORG A" and d["orgaos"][-1]["vs_geral"] == 0.5
     # fornecedores idem
     assert d["fornecedores"][0]["nome"] == "FORN Z"
@@ -96,3 +96,52 @@ def test_rotulo_item_colapsa_so_repeticao_exata():
     assert rotulo_item("TREINAMENTO QUALIFICAÇÃO  PROFISSIONAL TREINAMENTO QUALIFICAÇÃO PROFISSIONAL") == "TREINAMENTO QUALIFICAÇÃO PROFISSIONAL"
     assert rotulo_item("Papel A4 papel A4") == "Papel A4 papel A4"          # caixa diferente: não é repetição exata
     assert rotulo_item("Seringa") == "Seringa" and rotulo_item("Óleo óleo") == "Óleo óleo" and rotulo_item(None) == ""
+
+
+# ── mesma unidade e mesmo produto (dono, 22/12/2026) ──
+def _base(tmp_path, linhas, detalhe=()):
+    p = str(tmp_path / "u.db")
+    con = sqlite3.connect(p)
+    con.execute("CREATE TABLE pncp_resultado (item_descricao, unidade_medida, valor_unitario, quantidade, orgao_nome, "
+                "unidade_nome, fornecedor_nome, fornecedor_cnpj, ordem_classificacao, data_pub, certame, item)")
+    con.executemany("INSERT INTO pncp_resultado VALUES (?,?,?,5,?,?,'F','1',1,'2025-01-01',?,1)",
+                    [(d, u, v, f"O{i}", f"O{i}", f"c{i}") for i, (d, u, v) in enumerate(linhas)])
+    if detalhe:
+        con.execute("CREATE TABLE pncp_item_detalhe (certame, item, cod_catalogo, tipo, pdm, detalhe)")
+        con.executemany("INSERT INTO pncp_item_detalhe VALUES (?,1,?,?,NULL,?)",
+                        [(f"c{i}", c, t, d) for i, (c, t, d) in enumerate(detalhe)])
+    con.commit()
+    con.close()
+    return p
+
+
+def test_galao_litro_e_frasco_viram_a_menor_unidade(tmp_path):
+    db = _base(tmp_path, [("Alcool Etilico 70%", "Frasco 500 ML", 5.0), ("Alcool Etilico 70%", "Litro", 8.0),
+                          ("Alcool Etilico 70%", "Galão 5 L", 35.0)])
+    g = CP.buscar_grupos("alcool", db_path=db)["grupos"]
+    assert len(g) == 1 and g[0]["unidade_medida"] == "mL"
+    assert (g[0]["min"], g[0]["mediana"], g[0]["max"]) == (0.007, 0.008, 0.01)
+    assert {e["unidade"] for e in g[0]["embalagens"]} == {"Frasco 500 ML", "Litro", "Galão 5 L"}
+
+
+def test_carro_so_se_compara_com_a_mesma_categoria(tmp_path):
+    d = "Locação de Veículos - Leves / Pesados"
+    db = _base(tmp_path, [(d, "Diária", v) for v in (200, 210, 190, 900, 950, 1000, 300)],
+               [(None, "S", "LOCAÇÃO VEÍCULO PICK-UP")] * 3 + [(None, "S", "LOCAÇÃO DE ÔNIBUS")] * 3 + [(None, "S", None)])
+    r = CP.buscar_grupos("locacao", db_path=db)
+    assert sorted(g["mediana"] for g in r["grupos"]) == [200, 950]
+    assert "categoria do veículo" in r["nao_comparados"]["motivos"][0]["motivo"]
+
+
+def test_codigo_do_catalogo_separa_o_que_o_nome_junta(tmp_path):
+    db = _base(tmp_path, [("Pneu Veículo Automotivo", "Unidade", v) for v in (400, 420, 410, 1500, 1600, 1550, 9000)],
+               [("1", "M", "PNEU ARO 14")] * 3 + [("2", "M", "PNEU ARO 22,5")] * 4)
+    g = {x["mediana"]: x for x in CP.buscar_grupos("pneu", db_path=db)["grupos"]}
+    assert sorted(g) == [410, 1550]
+    d = CP.comparar(g[1550]["grupo"], db_path=db)
+    assert [x["preco"] for x in d["a_conferir"]] == [9000]      # o preço isolado não some: vai para conferência
+
+
+def test_nome_de_classe_nao_e_produto(tmp_path):
+    r = CP.catalogo(db_path=_base(tmp_path, [("Seringa", "Unidade", v) for v in (1, 1.1, 1.2)]))
+    assert r["n_grupos"] == 0 and r["nao_comparados"]["n"] == 3

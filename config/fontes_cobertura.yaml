@@ -467,6 +467,23 @@ fontes:
       coletado_em: {tipo: datahora_iso, obrigatorio: true}
     propagacao: [contratos_tcerj]
 
+  pncp_item_detalhe:
+    nome: Especificação do item de certame (Compras.gov.br)
+    natureza: externa
+    dono: frente editais
+    coletor: compliance_agent.collectors.compras_itens
+    frequencia: semanal
+    tabela: pncp_item_detalhe
+    coluna_frescor: coletado_em
+    slo_frescor_h: 336
+    chave_natural: [certame, item]
+    campos:
+      certame: {tipo: texto, obrigatorio: true, critico: true}
+      item: {tipo: inteiro, obrigatorio: true}
+      cod_catalogo: {tipo: texto}
+      coletado_em: {tipo: datahora_iso, obrigatorio: true}
+    propagacao: []
+
   # ─── Sanções ───────────────────────────────────────────────────────────────────────────────────────────
   sancoes_federais:
     nome: CEIS / CNEP (Portal da Transparência)

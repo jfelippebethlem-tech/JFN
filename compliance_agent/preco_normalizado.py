@@ -466,7 +466,7 @@ def agrupar(registros: list[dict], chave_desc, min_amostra: int = 5, min_certame
         if not nz["ok"]:
             indet.append((r, nz["motivo"]))
             continue
-        base = chave_desc(r["d"])
+        base = r.get("_base") or chave_desc(r["d"])      # `_base`: equivalência já conhecida (código, categoria)
         if not base:
             indet.append((r, "descrição vazia após normalização"))
             continue
@@ -474,10 +474,21 @@ def agrupar(registros: list[dict], chave_desc, min_amostra: int = 5, min_certame
         q = r.get("quantidade")
         r["qn"] = (q * nz["fator"]) if q else None
         brutos.setdefault((base, nz["chave"]), []).append(r)
+    g = separar_faixas(brutos, min_amostra, min_certames, gap, disp_max, min_orgaos)
+    for grp in g["grupos"]:
+        grp["desc"], grp["chave"] = grp["chave"]
+        grp["rotulo"] = grp["itens"][0]["_norm"]["rotulo"]
+    g["indeterminados"] = indet + g["indeterminados"]
+    return g
 
+
+def separar_faixas(brutos: dict[tuple, list], min_amostra: int = 5, min_certames: int = 4, gap: float = GAP,
+                   disp_max: float = DISP_MAX, min_orgaos: int = 1) -> dict:
+    """{chave: registros com 'pn'} → grupos sem salto de preço nem mistura, e o que ficou fora com o motivo."""
+    indet: list[tuple[dict, str]] = []
     grupos = []
     sem_par = 0
-    for (base, chave), itens in brutos.items():
+    for chave, itens in brutos.items():
         if len(itens) < min_amostra or len({r["certame"] for r in itens}) < min_certames:
             sem_par += len(itens)
             continue
@@ -507,7 +518,7 @@ def agrupar(registros: list[dict], chave_desc, min_amostra: int = 5, min_certame
                     indet.append((r, motivo))
                 continue
             grupos.append({
-                "chave": chave, "desc": base, "rotulo": sub[0]["_norm"]["rotulo"], "itens": sub,
+                "chave": chave, "itens": sub,
                 "mediana": mediana(sp), "p10": p10, "p90": p90, "dispersao": disp,
                 "min": sp[0], "max": sp[-1], "n": len(sub), "n_certames": n_cert,
                 "n_orgaos": n_org,
