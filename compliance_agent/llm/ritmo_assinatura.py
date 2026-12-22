@@ -216,12 +216,12 @@ def freio_pausado(agora: float, no: str | None = None) -> str | None:
     return v
 
 
-def _velocidade_excessiva(ritmo_h, pct: float, teto: float, volta: float, agora: float) -> str | None:
+def _velocidade_excessiva(ritmo_h, pct: float, teto: float, volta: float, agora: float, rajada: float = RAJADA) -> str | None:
     if ritmo_h is None:
         return None
     horas = max(1.0, (volta - agora) / 3600)
     permitido = max(RITMO_MIN_H, (teto - pct) / horas)
-    if float(ritmo_h) <= RAJADA * permitido:
+    if float(ritmo_h) <= rajada * permitido:
         return None
     return (f"assinatura subindo {float(ritmo_h):.1f} pontos/h na última hora — o ritmo que faz {teto:.0f}% durar até a "
             f"virada é {permitido:.1f}/h: só o Opus que confere até normalizar")
@@ -266,12 +266,16 @@ def classificar(m: dict | None, agora: float | None = None) -> dict:
     # Liberação com `acima_da_faixa` (dono 13/12/2026, «teste com as pericias rodando» → «soltar até 25%»): só ela passa
     # da faixa, até `ate`; sem a marca a liberação segue sem passar da faixa (4/12). A velocidade continua segurando.
     acima = lib is not None and bool(lib_bruta.get("acima_da_faixa"))
+    atrasado = False
     if acima:
         teto, ln = max(teto, lib), max(ln, lib)
         reta = _linha_da_liberacao(lib_bruta, lib, agora)
         if reta is not None:
             ln, volta = reta, min(volta, _ts(lib_bruta["ate"]))      # a velocidade também mira a redefinição
             final = False
+            # 22/12/2026: 12 pontos abaixo da linha do dono e o freio parou as perícias 24 min (17h04). Com linha própria,
+            # recuperar o atraso é o pedido («pode acelerar a producao»): o freio dá o dobro da folga e só contém rajada.
+            atrasado = pct < ln - FOLGA
     out = dict(base, medido=True, semana_pct=pct, linha_pct=ln, semana_volta=m.get("semana_volta"),
                janela_final=final)
     if pct >= teto:
@@ -283,7 +287,8 @@ def classificar(m: dict | None, agora: float | None = None) -> dict:
     if pct >= ln:
         return dict(out, nivel="contido", motivo=f"assinatura em {pct:.0f}% da semana, acima do ritmo ({ln:.0f}%) que a "
                                                  f"faz durar até {_iso(volta)[:16]}")
-    vel = None if freio_pausado(agora) else _velocidade_excessiva(m.get("ritmo_h"), pct, teto, volta, agora)
+    vel = None if freio_pausado(agora) else _velocidade_excessiva(m.get("ritmo_h"), pct, teto, volta, agora,
+                                                                  RAJADA * 2 if atrasado else RAJADA)
     if vel:
         return dict(out, nivel="economia", motivo=vel)
     if not acima and pct >= ln - min(FOLGA, ln * FOLGA_REL):
