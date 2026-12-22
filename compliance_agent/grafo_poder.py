@@ -314,8 +314,8 @@ def vizinhanca(alvo: str, saltos: int = 2, so_contrato: bool = False) -> dict:
                 },
                 "_nota": ("Vínculo = indício de relação (presunção de legitimidade); CPF mascarado "
                           "(LGPD). Caminho FORTE vale mais que caminho curto: para afirmar vínculo "
-                          "numa peça, use `/api/osint/beneficiario_final`, que sobe a cadeia por "
-                          "documento e devolve a confiança do trajeto.")}
+                          "numa peça, suba a cadeia de sócios por documento (beneficiário final, na "
+                          "ficha da empresa).")}
     finally:
         con.close()
 

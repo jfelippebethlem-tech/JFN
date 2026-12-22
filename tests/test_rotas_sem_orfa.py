@@ -37,6 +37,7 @@ TETO_ORFAS = 1   # 19/11/2026: /api/intel/ninho_sala perdeu o card (FP medida 5/
 # Rotas que por desenho não têm (nem devem ter) ponto de entrada no painel.
 _SEM_UI_POR_DESENHO = {
     # contrato máquina-a-máquina do Yoda / skilltree
+    "/api/pago",      # 22/12/2026: resposta de uma linha do Yoda; no painel quem responde é a busca «Pergunte»
     "/api/lista", "/api/route", "/api/skills", "/api/skill", "/api/skills/reload",
     "/api/skills/validate",
     # túnel reverso do Windows e websockets

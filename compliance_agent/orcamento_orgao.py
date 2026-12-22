@@ -45,6 +45,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from compliance_agent.pericia_contabil import fmt_brl
+from compliance_agent.ugs import completar
 
 RAIZ = Path(__file__).resolve().parents[1]
 DB = RAIZ / "data" / "compliance.db"
@@ -682,7 +683,7 @@ def montar(base: dict, mes: int | None = None, exs: list[dict] | None = None) ->
     linhas = _linhas(cx)
     for x in linhas:
         _taxas(x)
-    nomes = {**base["nomes_global"], **base["tfe"]["nomes_orgao"]}
+    nomes = {o: completar(n, o) for o, n in {**base["nomes_global"], **base["tfe"]["nomes_orgao"]}.items()}
     cruz = _cruzado(cx)
     ref_pos = base["ref_cruzado"]["posicao"]
     por_orgao: dict[str, list] = defaultdict(list)

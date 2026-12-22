@@ -24,8 +24,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import sys
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
@@ -70,6 +72,26 @@ def nome_curto(ug_codigo: str) -> str:
     """Nome de tela, único por UG. Código fora da tabela aparece como código, nunca com o nome de outro órgão."""
     cod = str(ug_codigo or "").strip()
     return (_curadoria().get(cod) or {}).get("curto") or nome_canonico(cod) or f"UG {cod}"
+
+
+def _chave(nome: str) -> str:
+    plano = "".join(c for c in unicodedata.normalize("NFD", str(nome or "")) if not unicodedata.combining(c))
+    return " ".join(plano.upper().split())
+
+
+def completar(nome: str, orgao: str) -> str:
+    """O TFE corta o nome do órgão em 45 letras («…Transportes e Mobilid»). Devolve o nome inteiro da curadoria quando UM
+    só, entre as UGs do MESMO órgão (2 dígitos), começa igual; com dúvida, devolve o que veio (22/12/2026: o órgão 45,
+    «Desenvolvimento Regio», é secretaria antiga e não a SEDIPAF)."""
+    nome = " ".join(str(nome or "").split())
+    if len(nome) < 43:
+        return nome
+    # «Transportes e Mobilid» no TFE, «Transporte e Mobilidade» no decreto: compara sem o S do plural
+    # e «Secretaria de Desenvolvimento» sem o «de Estado»
+    igual = lambda t: _chave(t).replace("TRANSPORTES", "TRANSPORTE").replace("SECRETARIA DE ESTADO DE", "SECRETARIA DE")  # noqa: E731
+    cheios = {re.sub(r"\s*\(.*\)$", "", d["nome"].split(" — ", 1)[-1]) for ug, d in _curadoria().items() if ug[:2] == str(orgao)}
+    ok = {c for c in cheios if igual(c).startswith(igual(nome))}
+    return ok.pop() if len(ok) == 1 else nome
 
 
 _CONECTIVOS = {"de", "do", "da", "dos", "das", "e", "di", "du", "em", "no", "na", "nos", "nas", "a", "o"}

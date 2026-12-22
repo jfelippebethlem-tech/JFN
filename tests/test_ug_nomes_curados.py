@@ -19,3 +19,11 @@ def test_unidade_nao_vira_o_orgao_superior():
         assert ugs.nome_curto(ug) == curto
     assert "Casa Civil" not in ugs.nome_canonico("203100")
     assert ugs.nome_curto("999999") == "UG 999999"          # fora da tabela: o código, nunca outro órgão
+
+
+def test_nome_cortado_pelo_tfe_e_completado_so_sem_duvida():
+    assert ugs.completar("Secretaria de Estado de Transportes e Mobilid", "31") == "Secretaria de Estado de Transporte e Mobilidade Urbana"
+    assert ugs.completar("Secretaria de Estado de Administração Peniten", "25") == "Secretaria de Estado de Administração Penitenciária"
+    assert ugs.completar("Secretaria de Estado de Fazenda", "20") == "Secretaria de Estado de Fazenda"      # não foi cortado
+    assert ugs.completar("Secretaria de Estado de Desenvolvimento Regio", "45").endswith("Regio")           # órgão antigo, não a SEDIPAF
+    assert ugs.completar("Secretaria de Desenvolvimento Econômico, Indú", "22").endswith("Indústria, Comércio e Serviços")

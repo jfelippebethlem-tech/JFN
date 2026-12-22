@@ -42,7 +42,10 @@ async def api_acervo_regras(limite: int = 300):
 async def api_casos():
     """Os dossiês do vault (casos conferidos à mão), com o parecer do Processo 360 dos autos que citam."""
     from compliance_agent.casos_vault import listar
+    from compliance_agent.ugs import nome_curto
     r = await asyncio.to_thread(listar)
+    for c in r.get("casos") or []:
+        c["orgao"] = nome_curto(c["ug"]) if c.get("ug") else ""
     return JSONResponse(content=r, status_code=200 if r.get("ok") else 503)
 
 

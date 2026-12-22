@@ -61,4 +61,4 @@ def cobertura(fonte: str, de: str | None, ate: str) -> dict:
     nota = f"Coberto só de {coberto_de[8:10]}/{coberto_de[5:7]}/{coberto_de[:4]} em diante"
     if parcial and coberto_de < completo:
         nota += f"; {f.get('nota_parcial', 'parte do período é parcial')}"
-    return {**base, "estado": "PARCIAL", "coberto_de": coberto_de, "nota": nota + "."}
+    return {**base, "estado": "PARCIAL", "coberto_de": coberto_de, "nota": nota.rstrip(".") + "."}
