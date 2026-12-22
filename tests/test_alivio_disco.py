@@ -153,3 +153,16 @@ def test_html_da_captura_trazida_tambem_sai(tmp_path, monkeypatch):
               "integra_z/004.html": (hashlib.sha256(b"<html>x</html>").hexdigest(), 14)}
     r = AD.rodar(_Con([]), cache, aplicar=True, ate_pct=None, diario=tmp_path / "d.jsonl", origem=origem, no="vm1")
     assert r["apagados"] == 1 and not h.exists() and outro.exists()
+
+
+def test_maquina_que_o_indice_nao_conhece_nao_apaga(monkeypatch, tmp_path, capsys):
+    """Sem JFN_NO o nó virava o hostname e os originais da própria máquina passavam por cópia de outra."""
+    from compliance_agent.aplicacao.estagios import arvore
+    from compliance_agent.fluxo import fila
+    from tools import alivio_disco as A
+    monkeypatch.setenv("JFN_NO", "jfn-vm3")
+    monkeypatch.setattr(A, "CACHE", tmp_path)
+    monkeypatch.setattr(fila, "conectar", lambda *a, **k: object())
+    monkeypatch.setattr(arvore, "conectar", lambda *a, **k: object())
+    monkeypatch.setattr(A, "rodar", lambda *a, **k: (_ for _ in ()).throw(AssertionError("não podia rodar")))
+    assert A.main(["--aplicar"]) == 75 and "nó desconhecido" in capsys.readouterr().out

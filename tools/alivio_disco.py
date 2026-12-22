@@ -25,6 +25,7 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 CACHE = RAIZ / "data" / "sei_cache"
+NOS = ("vm1", "vm2", "vm3", "itcampo")
 DIARIO = RAIZ / "data" / "logs" / "alivio_disco.jsonl"
 # 16/12/2026 (medido): 21 arquivos liberados em 15 min — todo ciclo recomeçava do mais antigo e recalculava o md5 dos
 # PDFs SEM cópia (o tamanho quase sempre bate com algum dos 173 mil arquivados): dezenas de GB relidos por hora para
@@ -218,6 +219,11 @@ def main(argv=None) -> int:
         return 75
     from compliance_agent.aplicacao.estagios import arvore, binario_onde as BO
     no = BO.no_atual()
+    # 22/12/2026: rodado à mão sem JFN_NO, o nó virava o hostname («jfn-vm3» ≠ «vm3»), a máquina não se reconhecia e as
+    # capturas ORIGINAIS dela (83 GB) entravam como «cópia de outro nó». Nó que o índice não conhece não apaga nem conta.
+    if no not in NOS:
+        print(json.dumps({"erro": f"nó desconhecido: {no!r} — defina JFN_NO ({', '.join(NOS)})"}, ensure_ascii=False))
+        return 75
     con_bo = arvore.conectar()                    # esquema dos estágios (binario_onde)
     r = rodar(con, CACHE, a.aplicar, a.ate, trazida=trazidas(con, no), no=no, memo=abrir_memo(), con_bo=con_bo,
               origem=originais(con, no))
