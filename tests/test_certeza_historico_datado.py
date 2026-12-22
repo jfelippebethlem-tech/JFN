@@ -196,3 +196,40 @@ def test_fato_que_a_fonte_nao_produz_mais_nao_acusa_mencao(tres_versoes):
     assert citacoes.mencoes(texto, citacoes.alvos(cz))                   # controle: reconfirmado = vigente, acusa
     cz.execute("INSERT OR REPLACE INTO extracao VALUES (?,?,?,?,NULL)", (no, "0", _em(19, 11, 16) + 86400, 1))
     assert citacoes.alvos(cz) == [] and citacoes.mencoes(texto, citacoes.alvos(cz)) == []
+
+
+# ════════════════════ 22/12/2026: ruído do verificador na fila (78 «divergências» de menção) ════════════════════
+
+def test_numero_por_posicao_no_texto_do_achado_nao_acusa_quem_acusa_e_o_valor_ob(cz):
+    """Produção 21/12: `p4.n1` («1º número citado no texto») foi de 94.194,84 para 235.487,10 porque o texto passou a
+    citar outra OB — e a peça que cita o Termo 005/2026 (94.194,84, certo) era acusada. E a mesma menção ao total
+    saía até 5 vezes (titulo.n1, inoc.n1, inoc.n4, p4.n2 e valor_ob)."""
+    item = "dossie_couto:brl:ach.D14-00700484000181-2023-11-29"
+    for campo, antes, depois in (("p4.n1", 94194.84, 235487.10), ("prova2", 47097.42, 94194.84),
+                                 ("titulo.n1", 235487.10, 376779.36), ("valor_ob", 235487.10, 376779.36)):
+        _registrar(cz, antes, _em(22, 11), f"{item}.{campo}:valor")
+        _registrar(cz, depois, _em(9, 12), f"{item}.{campo}:valor")
+    alv = citacoes.alvos(cz)
+    assert citacoes.mencoes("| 005/2026 | abril e maio de 2026 | 94.194,84 |", alv) == []
+    m = citacoes.mencoes("As cinco ordens somam R$ 235.487,10.", alv)          # controle positivo: acusado, uma vez só
+    assert [(x["fato_id"], x["esperado"]) for x in m] == [(f"{item}.valor_ob:valor", "R$ 376.779,36")]
+
+
+def test_numero_por_posicao_sem_valor_ob_no_item_continua_acusando(cz):
+    """Critério agregado e item fora dos portões só têm o número do texto: calar o fato perderia a divergência."""
+    fid = "dossie_couto:brl:regua.D17.n1:valor"
+    _registrar(cz, 74156241.73, _em(22, 11), fid)
+    _registrar(cz, 230395560.87, _em(9, 12), fid)
+    assert [x["fato_id"] for x in citacoes.mencoes("Total de R$ 74.156.241,73.", citacoes.alvos(cz))] == [fid]
+
+
+def test_contagem_em_tabela_exige_fornecedor_e_assunto_na_mesma_linha():
+    """Nota gerada `automelhoria-licoes`: «1 processos» na linha da pesquisa de preços, ISS e o fornecedor em outras
+    linhas da mesma tabela → acusava o fato do ISS de quem a linha não cita."""
+    alvo = [{"fato_id": "iss_nao_retido:1:166100:processos", "unidade": "contagem", "vigente": 2.0, "superados": [1.0],
+             "versoes": [], "pre_registro": [], "medida": "processos", "apelidos": ["ALFA"], "termos": ["ISS"]}]
+    cab = "| Regra | Origem |\n|---|---|\n"
+    assert citacoes.mencoes(cab + "| ISS retido | ALFA |\n| pesquisa de preços | 1 processos na fonte |\n", alvo) == []
+    m = citacoes.mencoes(cab + "| ISS retido, ALFA | 1 processos |\n", alvo)     # controle positivo: tudo na linha
+    assert [(x["linha"], x["encontrado"]) for x in m] == [(3, "1")]
+    assert citacoes.mencoes("ISS não retido da ALFA: em 1\nprocessos.\n", alvo)   # prosa segue por parágrafo

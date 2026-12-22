@@ -105,6 +105,9 @@ def _sem_acento(s: str) -> str:
     return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().upper()
 
 
+_RE_POSICIONAL = re.compile(r"(?P<item>.+)\.(?:[a-z]+\d*\.n\d+|prova\d+):valor$")
+
+
 def alvos(con: sqlite3.Connection) -> list[dict]:
     """Um alvo por fato com valor superado: {fato_id, unidade, vigente, superados, apelidos, termos, versoes,
     pre_registro}. `versoes` = [(registrado_em, valor)] em ordem; `pre_registro` = valores de antes de o registro existir."""
@@ -114,8 +117,16 @@ def alvos(con: sqlite3.Connection) -> list[dict]:
     ult_no: dict[str, float] = {}
     for no, em in con.execute("SELECT no, MAX(em) FROM extracao GROUP BY no"):
         ult_no[no] = em or 0
-    for f in fatos.vigentes(con):
+    vigentes = fatos.vigentes(con)
+    ids = {f["fato_id"] for f in vigentes if f["valor"] is not None}
+    for f in vigentes:
         if f["valor"] is None or f["confirmado_em"] < ult_no.get(f["no"], 0) - 1:
+            continue
+        # 22/12/2026: «k-ésimo número citado no texto» do achado (`titulo.n1`, `p4.n1`, `prova2`) é POSIÇÃO: quando o
+        # texto passa a citar outra OB, o valor da anterior não foi superado. Quem responde pelo achado é o `valor_ob`
+        # do mesmo item; sem ele (critério agregado, item fora dos portões) o número do texto continua valendo.
+        pos = _RE_POSICIONAL.match(f["fato_id"])
+        if pos and f"{pos.group('item')}.valor_ob:valor" in ids:
             continue
         meta = json.loads(f["meta"] or "{}")
         versoes = [(h["registrado_em"], float(h["valor"])) for h in fatos.historico(con, f["fato_id"]) if h["valor"] is not None]
@@ -178,7 +189,8 @@ def mencoes(texto: str, alvos_: list[dict]) -> list[dict]:
     (`valia_na_data`). A unidade de contexto é o PARÁGRAFO (linhas seguidas sem linha em branco — nota com quebra
     dura de linha parte a frase no meio; medido na nota da AGILE em 18/11/2026: "Em 35\nprocessos").
       · BRL: o valor antigo, ao centavo, num parágrafo que NÃO traz o valor vigente;
-      · contagem: "<antigo> <medida>" (ex.: "35 processos") num parágrafo que cita o apelido e o termo do fato.
+      · contagem: "<antigo> <medida>" (ex.: "35 processos") num parágrafo que cita o apelido e o termo do fato
+        (em tabela, na própria linha ou no cabeçalho: a tabela inteira é um parágrafo só).
     Parágrafo com `<!--fato-historico-->` é narrativa de histórico e fica fora."""
     # 16/12/2026: o ciclo da certeza passava de 40 min (teto 900 s; morto 152 h): para cada texto compilava ~3.700
     # regex (uma por valor superado; estourava o cache do `re`) e cada uma varria o texto inteiro. Só vira candidato
@@ -211,7 +223,11 @@ def mencoes(texto: str, alvos_: list[dict]) -> list[dict]:
                     if _rx_num(a["vigente"], "BRL").search(par):
                         continue
                 else:
-                    up = _sem_acento(par)
+                    ctx = par
+                    linha = par[par.rfind("\n", 0, achado.start()) + 1:].split("\n", 1)[0]
+                    if linha.lstrip().startswith("|"):         # tabela: cada linha é um registro (mais o cabeçalho)
+                        ctx = next(ln for ln in par.split("\n") if ln.lstrip().startswith("|")) + "\n" + linha
+                    up = _sem_acento(ctx)
                     if not (_tem(up, a["apelidos"]) and _tem(up, a["termos"])):
                         continue
                 out.append({"tipo": "mencao_a_valor_superado", "fato_id": a["fato_id"],
