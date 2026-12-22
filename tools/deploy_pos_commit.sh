@@ -69,6 +69,10 @@ done
 echo "$head" > "$ULTIMO"
 estado true "$a em / e $b em /api/sistema/propagacao"
 log "ok ${head:0:8} no ar ($a em / e $b em /api/sistema/propagacao)"
+# A 1ª visita depois do reinício pagava o cálculo frio (Perícias 10 s, Ao vivo e comparador até 8 s): aquece uma a uma.
+for r in /api/ao-vivo/estado /api/ao-vivo/conferencia-opus /api/pericia/integrais /api/comparador/economia /api/casos; do
+  curl -s -o /dev/null --max-time 120 "$BASE_URL$r"
+done
 exit 0
 
 # Ganchos locais (.git/hooks/post-commit e .git/hooks/post-merge), conteúdo:
