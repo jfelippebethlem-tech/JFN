@@ -4,6 +4,7 @@ Versionado no JFN (deploy/vm2/brain/); a pasta ~/brain da VM-2 não é git — i
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import threading
 from functools import lru_cache
@@ -88,20 +89,6 @@ WHERE (%(source)s::text IS NULL OR n.source=%(source)s)
 ORDER BY f.score DESC LIMIT %(k)s
 """
 
-MEM_SQL = """
-WITH q AS (SELECT %(emb)s::vector AS e, websearch_to_tsquery('portuguese', f_unaccent(%(q)s)) AS t),
-vec AS (SELECT m.id, row_number() OVER (ORDER BY m.emb <=> q.e) r FROM memories m, q
-        WHERE {vigente} ORDER BY m.emb <=> q.e LIMIT 40),
-txt AS (SELECT m.id, row_number() OVER (ORDER BY ts_rank_cd(m.tsv,q.t) DESC) r FROM memories m, q
-        WHERE {vigente} AND m.tsv @@ q.t LIMIT 40),
-fused AS (SELECT id, sum(1.0/(60+r)) score FROM (SELECT * FROM vec UNION ALL SELECT * FROM txt) u GROUP BY id)
-SELECT m.id, m.kind, m.subject, m.content, m.source, m.confidence, m.created_at, f.score,
-       m.chave, m.valeu_de, m.valeu_ate, m.prova_doc
-FROM fused f JOIN memories m ON m.id=f.id
-WHERE (%(kind)s::text IS NULL OR m.kind=%(kind)s)
-ORDER BY f.score DESC LIMIT %(k)s
-"""
-
 
 def _search_trechos(q: str, k: int = 8, source: str | None = None) -> list[dict]:
     """Busca antiga: trechos por vetor + texto (RRF). Hoje só RESGATA o que a busca por nota não trouxe."""
@@ -163,12 +150,53 @@ _VIGENTE_EM = ("m.status<>'proposta' AND m.created_at <= %(em)s::timestamptz "
                "AND (m.substituida_em IS NULL OR m.substituida_em > %(em)s::timestamptz)")
 
 
+def bm25(docs: list[tuple[int, dict]], termos: set[str]) -> list[tuple[int, float]]:
+    """Memórias pela palavra RARA da pergunta (BM25 sobre o tsvector). 22/12/2026: a consulta exigia TODAS as palavras;
+    pergunta longa não casava com nada e sobrava só a semelhança vaga. Medido em 16 perguntas: 1º lugar 5 -> 11, entre as
+    cinco primeiras 9 -> 15."""
+    n = len(docs)
+    if not n or not termos:
+        return []
+    tam = {i: sum(p.count(",") + 1 for p in d.values()) for i, d in docs}
+    media = sum(tam.values()) / n or 1
+    com = {t: sum(t in d for _, d in docs) for t in termos}
+    notas = []
+    for i, d in docs:
+        v = 0.0
+        for t in termos & d.keys():
+            f = d[t].count(",") + 1
+            v += math.log(1 + (n - com[t] + .5) / (com[t] + .5)) * f * 2.2 / (f + 1.2 * (.25 + .75 * tam[i] / media))
+        if v:
+            notas.append((i, v))
+    return sorted(notas, key=lambda x: (-x[1], -x[0]))
+
+
+def escolher(por_palavra: list[tuple[int, float]], por_vetor: list[int], k: int) -> list[tuple[int, float]]:
+    """Palavra primeiro; o vetor só RESGATA nos últimos lugares (1 em 4) e preenche o que faltar. Resgatada: nota 0."""
+    vagas = max(0, k - k // 4)
+    fica = por_palavra[:vagas]
+    ja = {i for i, _ in fica}
+    fica += [(i, 0.0) for i in por_vetor if i not in ja][:k - len(fica)]
+    return fica
+
+
 def recall(q: str, k: int = 8, kind: str | None = None, em: str | None = None) -> list[dict]:
     """Memórias vigentes. `em` (data ISO) = o que o cérebro SABIA naquela data (linha de tempo do registro)."""
-    emb = embed_one(q)
-    sql = MEM_SQL.format(vigente=_VIGENTE_EM if em else _VIGENTE_HOJE)
+    vig = _VIGENTE_EM if em else _VIGENTE_HOJE
+    par = {"q": q, "kind": kind, "em": em, "k": 40}
     with pool().connection() as c:
-        rows = c.execute(sql, {"emb": emb, "q": q, "k": k, "kind": kind, "em": em}).fetchall()
+        docs = [(i, dict(re.findall(r"'([^']+)':([\d,A-D]+)", t))) for i, t in c.execute(
+            f"SELECT m.id, m.tsv::text FROM memories m WHERE {vig} AND (%(kind)s::text IS NULL OR m.kind=%(kind)s)", par)]
+        termos = set(re.findall(r"'([^']+)'", c.execute(
+            "SELECT websearch_to_tsquery('portuguese', f_unaccent(%(q)s))::text", par).fetchone()[0]))
+        por_vetor = [i for (i,) in c.execute(
+            f"SELECT m.id FROM memories m WHERE {vig} AND (%(kind)s::text IS NULL OR m.kind=%(kind)s) "
+            "ORDER BY m.emb <=> %(emb)s::vector LIMIT %(k)s", {**par, "emb": embed_one(q)})]
+        ordem = escolher(bm25(docs, termos), por_vetor, k)
+        achadas = {r[0]: r for r in c.execute(
+            "SELECT m.id, m.kind, m.subject, m.content, m.source, m.confidence, m.created_at, 0, m.chave, m.valeu_de, "
+            "m.valeu_ate, m.prova_doc FROM memories m WHERE m.id = ANY(%s)", ([i for i, _ in ordem],))}
+    rows = [(*achadas[i][:7], nota, *achadas[i][8:]) for i, nota in ordem if i in achadas]
     return [{"id": r[0], "kind": r[1], "subject": r[2], "content": r[3], "source": r[4],
              "confidence": r[5], "created_at": r[6].isoformat(), "score": round(float(r[7]), 4),
              "chave": r[8], "valeu_de": r[9].isoformat() if r[9] else None,
