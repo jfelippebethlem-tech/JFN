@@ -70,6 +70,7 @@ def test_cli_do_windows_trabalha_em_pasta_do_windows(monkeypatch):
     assert str(M._pasta_trabalho()) == "/x/y"
 
 
-def test_motivo_mostra_o_fim_do_erro():
+def test_motivo_mostra_o_fim_do_erro(tmp_path, monkeypatch):
+    monkeypatch.setenv("JFN_CLAUDE_DADOS", str(tmp_path))
     M._interpretar("t", "m", 1, "", "/mnt/c/" + "x" * 300 + "/claude.exe: Invalid argument\n", 1.0, None, "p")
     assert "Invalid argument" in M.ultimo_motivo

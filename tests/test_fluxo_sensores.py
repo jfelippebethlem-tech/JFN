@@ -228,7 +228,7 @@ def test_sensores_de_fila_e_tendencia_no_pg(con):
     v = {x.nome: x for x in S.g_fila(ctx)}
     assert v["fila.elegiveis"].valor == 1 and v["fila.idade_max_s"].valor >= 7100
     assert v["fila.quarentena"].valor == 1 and v["fila.orfaos"].valor == 1 and v["fila.conclusoes_h"].valor == 1
-    assert v["fluxo.nos_sem_heartbeat"].valor == 2 and v["fluxo.nos_sem_heartbeat"].rotulos["fora"] == ["vm1", "itcampo"]
+    assert v["fluxo.nos_sem_heartbeat"].valor == 3 and v["fluxo.nos_sem_heartbeat"].rotulos["fora"] == ["vm1", "itcampo", "vm3"]
     # tendência: série de disco.livre_pct do próprio nó caindo 2 pp/dia
     for h, livre in ((48, 60.0), (24, 58.0)):
         con.execute("INSERT INTO metricas(no, nome, valor, quando) VALUES ('vm1', 'disco.livre_pct', %s, "

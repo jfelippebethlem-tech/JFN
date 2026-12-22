@@ -520,12 +520,14 @@ def g_fila(ctx: Ctx) -> list[Leitura]:
     c = ctx.con
     if c is None:
         raise RuntimeError("sem PG: fluxo.jobs inacessível")
+    # uma contagem por índice parcial: numa consulta só, com FILTER, o banco lia a tabela inteira (1,4 mi de linhas) a cada ciclo
     r = c.execute(
-        "SELECT count(*) FILTER (WHERE estado = 'fila' AND disponivel_em <= now()), "
-        "coalesce(extract(epoch FROM now() - min(disponivel_em) FILTER (WHERE estado = 'fila' "
-        "AND disponivel_em <= now())), 0), count(*) FILTER (WHERE estado = 'quarentena'), "
-        "count(*) FILTER (WHERE estado = 'reservado' AND prazo < now()), "
-        "count(*) FILTER (WHERE estado = 'feito' AND concluido_em > now() - interval '1 hour') FROM jobs").fetchone()
+        "SELECT f.n, coalesce(extract(epoch FROM now() - f.mais_antigo), 0), "
+        "(SELECT count(*) FROM jobs WHERE estado = 'quarentena'), "
+        "(SELECT count(*) FROM jobs WHERE estado = 'reservado' AND prazo < now()), "
+        "(SELECT count(*) FROM jobs WHERE estado = 'feito' AND concluido_em > now() - interval '1 hour') "
+        "FROM (SELECT count(*) AS n, min(disponivel_em) AS mais_antigo FROM jobs "
+        "WHERE estado = 'fila' AND disponivel_em <= now()) f").fetchone()
     eleg, idade, quar, orf, feitos = (float(x or 0) for x in r)
     por = c.execute("SELECT tipo, estado, count(*), extract(epoch FROM now() - min(criado_em)) FROM jobs "
                     "WHERE estado IN ('fila', 'reservado') GROUP BY tipo, estado ORDER BY 4 DESC LIMIT 50").fetchall()
