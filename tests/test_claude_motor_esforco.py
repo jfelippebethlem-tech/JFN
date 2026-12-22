@@ -45,3 +45,15 @@ def test_linux_ou_sistema_curto_segue_na_linha_de_comando(tmp_path):
     curto = ["/mnt/c/x/claude", "-p", "--system-prompt", "x" * 11_000]
     assert M._sistema_em_arquivo(longo, tmp_path) == (longo, None)
     assert M._sistema_em_arquivo(curto, tmp_path) == (curto, None)
+
+
+def test_cli_do_windows_usa_a_ponte_do_init_e_nao_a_herdada(tmp_path, monkeypatch):
+    from compliance_agent.llm import claude_motor as M
+    ponte = tmp_path / "1_interop"
+    monkeypatch.setattr(M, "PONTE_DO_WSL", ponte)
+    env = {"WSL_INTEROP": "/run/WSL/999_interop"}
+    win, linux = ["/mnt/c/x/claude.exe", "-p"], ["/usr/bin/claude", "-p"]
+    assert M._com_ponte_viva(win, env) == env                                   # sem a ponte do init: não inventa
+    ponte.touch()
+    assert M._com_ponte_viva(win, env)["WSL_INTEROP"] == str(ponte)
+    assert M._com_ponte_viva(linux, env) == env

@@ -331,10 +331,22 @@ def _sistema_em_arquivo(cmd: list[str], cwd: Path) -> tuple[list[str], Path | No
     return [*cmd[:i], "--system-prompt-file", Path(nome).name, *cmd[i + 2:]], Path(nome)
 
 
+# 21/12/2026: o CLI do it-campo é o do Windows e passa pela ponte do WSL que o processo HERDOU (WSL_INTEROP). Fechada a
+# sessão que abriu a ponte, toda chamada morria com «UtilAcceptVsock: accept4 failed 110» e abria o circuito da
+# assinatura no nó. A ponte do init vive enquanto o WSL viver.
+PONTE_DO_WSL = Path("/run/WSL/1_interop")
+
+
+def _com_ponte_viva(cmd: list[str], env: dict) -> dict:
+    if any(c.startswith("/mnt/") for c in cmd) and PONTE_DO_WSL.exists():
+        return {**env, "WSL_INTEROP": str(PONTE_DO_WSL)}
+    return env
+
+
 def _executar_cli_uma_vez(cmd: list[str], entrada: str, env: dict, cwd: Path, timeout: float) -> tuple[int, str, str]:
     cmd, arquivo = _sistema_em_arquivo(cmd, cwd)
     try:
-        return _rodar_cli(cmd, entrada, env, cwd, timeout)
+        return _rodar_cli(cmd, entrada, _com_ponte_viva(cmd, env), cwd, timeout)
     finally:
         if arquivo is not None:
             arquivo.unlink(missing_ok=True)
