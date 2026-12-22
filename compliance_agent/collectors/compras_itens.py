@@ -109,10 +109,16 @@ def coletar(con: sqlite3.Connection, limite: int = 4000, buscar=baixar) -> dict:
             tot["itens"] += len(itens)
             novas += linhas(ce, itens)
         if novas and (n % LOTE == 0 or n == len(fila) or seguidas >= FALHAS_SEGUIDAS):
-            con.executemany("INSERT OR REPLACE INTO pncp_item_detalhe "
-                            "(certame,item,cod_catalogo,tipo,pdm,detalhe) VALUES (?,?,?,?,?,?)", novas)
-            con.commit()
-            novas = []
+            try:
+                con.executemany("INSERT OR REPLACE INTO pncp_item_detalhe "
+                                "(certame,item,cod_catalogo,tipo,pdm,detalhe) VALUES (?,?,?,?,?,?)", novas)
+                con.commit()
+                novas = []
+            except sqlite3.OperationalError as e:       # banco ocupado por outra rotina: o lote vai junto com o próximo
+                con.rollback()
+                if "locked" not in str(e) or n == len(fila) or len(novas) > 50_000:
+                    raise
+                logger.warning("compras_itens: banco ocupado, %s linhas guardadas para o próximo lote", len(novas))
         if seguidas >= FALHAS_SEGUIDAS:
             tot["parou"] = "Compras.gov.br INDISPONÍVEL"
             break

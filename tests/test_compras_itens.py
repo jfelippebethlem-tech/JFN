@@ -38,3 +38,28 @@ def test_fonte_fora_do_ar_para_e_nao_grava(monkeypatch):
     tot = CI.coletar(con, buscar=lambda ce: None)
     assert "INDISPONÍVEL" in tot["parou"] and tot["pedidas"] == 2
     assert con.execute("SELECT COUNT(*) FROM pncp_item_detalhe").fetchone()[0] == 0
+
+
+def test_banco_ocupado_guarda_o_lote_para_o_proximo(monkeypatch):
+    """22/12/2026: `database is locked` no meio da coleta derrubou a rodada e jogou fora o lote já baixado."""
+    class Con:
+        falhas, gravados = 1, []
+
+        def executescript(self, *_a): pass
+
+        def execute(self, *_a): return self
+
+        def commit(self): pass
+
+        def rollback(self): pass
+
+        def executemany(self, _s, linhas):
+            if Con.falhas:
+                Con.falhas -= 1
+                raise sqlite3.OperationalError("database is locked")
+            Con.gravados += linhas
+    monkeypatch.setattr(CI, "LOTE", 1)
+    monkeypatch.setattr(CI, "init_schema", lambda _c: None)
+    monkeypatch.setattr(CI, "pendentes", lambda _c, _n: ["a", "b"])
+    CI.coletar(Con(), 2, buscar=lambda _ce: [{"numeroItemPncp": 1}])
+    assert [x[0] for x in Con.gravados] == ["a", "b"]

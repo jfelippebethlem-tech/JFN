@@ -224,6 +224,16 @@ def test_escopo_com_nome_e_morto_inteiro(monkeypatch):
     assert chamadas == []
 
 
+def test_faxina_que_estoura_o_prazo_nao_derruba_o_supervisor():
+    """22/12/2026: `systemctl kill` passou de 15 s no it-campo carregado e o supervisor saiu com erro 3 vezes em 6 min."""
+    def lento(argv, **k):
+        if "list-units" in argv:
+            return type("R", (), {"stdout": "jfn-job-1-10-rodar.scope loaded active running x\n"})()
+        raise S.subprocess.TimeoutExpired(argv, 15)
+    assert S.matar_escopo("jfn-job-1-10-rodar", lento) is False
+    assert S.matar_escopos_orfaos(lento) == []                      # na partida também: senão o nó não sobe
+
+
 @precisa_pg
 def test_yaml_mudado_recarrega_a_quente_e_ressincroniza_a_agenda(con, esquema_tmp, tmp_path, monkeypatch):
     """Religação O9.0 (26/11/2026): o supervisor lia o yaml só no boot e a agenda guardava `timeout_s` congelado no

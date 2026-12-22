@@ -153,12 +153,19 @@ def volta_com_movimento(r: dict) -> bool:
                 or "grafo" in r or "planejador" in r)
 
 
-def matar_escopo(unidade: str | None) -> None:
+def matar_escopo(unidade: str | None, rodar=None) -> bool:
     """Mata o escopo INTEIRO do job (25/11/2026: neto destacado sobrevivia ao `timeout`/killpg — o despachante antigo
-    ficou órfão horas com 1 GB). Escopo já vazio/inexistente: nada a fazer."""
-    if unidade:
-        subprocess.run(["systemctl", "--user", "kill", "--signal=SIGKILL", f"{unidade}.scope"],
-                       capture_output=True, timeout=15)
+    ficou órfão horas com 1 GB). Escopo já vazio/inexistente: nada a fazer. NUNCA levanta: em 22/12/2026 (17h52, 17h54 e
+    17h58) o systemd do it-campo carregado passou dos 15 s e a faxina derrubou o supervisor com todos os filhos."""
+    if not unidade:
+        return True
+    try:
+        (rodar or subprocess.run)(["systemctl", "--user", "kill", "--signal=SIGKILL", f"{unidade}.scope"],
+                                  capture_output=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log.warning("faxina do escopo %s não confirmada (%s): sigo trabalhando", unidade, type(exc).__name__)
+        return False
+    return True
 
 
 def matar_escopos_orfaos(rodar=subprocess.run) -> list[str]:
@@ -177,9 +184,8 @@ def matar_escopos_orfaos(rodar=subprocess.run) -> list[str]:
         if len(partes) >= 3 and partes[0].startswith("jfn-job-") and partes[0].endswith(".scope") \
                 and partes[2] == "active":
             unidade = partes[0].removesuffix(".scope")
-            rodar(["systemctl", "--user", "kill", "--signal=SIGKILL", f"{unidade}.scope"], capture_output=True,
-                  timeout=15)
-            mortos.append(unidade)
+            if matar_escopo(unidade, rodar):
+                mortos.append(unidade)
     return mortos
 
 
