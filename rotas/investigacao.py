@@ -844,7 +844,22 @@ async def _com_teto(coro, rotulo: str):
 _INVALIDAR = {"mtime": None, "marcas": {}}
 
 
+# Prefixo do cache → módulos que o calculam. 22/12/2026: o comparador consertado subiu e a tela seguiu 30 min com o
+# número errado do código anterior (o cache mora em disco e atravessa o restart). Módulo mais novo que o valor = vencido.
+_CACHE_CODIGO = {"comp:": ("comparador_precos", "equivalencia_item", "preco_normalizado")}
+
+
+def _codigo_mudou_em(chave: str) -> float:
+    base = Path(__file__).resolve().parents[1] / "compliance_agent"
+    return max((a.stat().st_mtime for p, mods in _CACHE_CODIGO.items() if chave.startswith(p)
+                for a in (base / f"{m}.py" for m in mods) if a.exists()), default=0.0)
+
+
 def _cache_invalidado_em(chave: str) -> float:
+    return max(_codigo_mudou_em(chave), _cache_marcado_em(chave))
+
+
+def _cache_marcado_em(chave: str) -> float:
     arq = _CACHE_DIR / "_invalidar.json"
     try:
         mt = arq.stat().st_mtime_ns

@@ -40,3 +40,22 @@ def test_resultado_vazio_nao_fica_preso_no_cache():
     inv._cache_calc("teste:vazio", 60, lambda: n.append(1) or {})
     inv._cache_calc("teste:vazio", 60, lambda: n.append(1) or {})
     assert len(n) == 2
+
+
+def test_cache_vence_quando_o_codigo_que_o_calcula_muda():
+    """22/12/2026: conserto no ar e a tela seguiu 30 min com o número do código anterior."""
+    from pathlib import Path
+
+    from rotas import investigacao as inv
+    for mods in inv._CACHE_CODIGO.values():
+        for m in mods:
+            assert (Path(inv.__file__).parents[1] / "compliance_agent" / f"{m}.py").exists(), m
+    mudou = inv._codigo_mudou_em("comp:catalogo:todas")
+    assert mudou > 0 and inv._codigo_mudou_em("pago:133100:2026:") == 0.0
+    inv._cache["comp:prova"] = (mudou - 1, {"ok": True})
+    try:
+        assert inv._cache_get("comp:prova", 10**12) is None
+        inv._cache["comp:prova"] = (mudou + 1, {"ok": True})
+        assert inv._cache_get("comp:prova", 10**12) == {"ok": True}
+    finally:
+        inv._cache.pop("comp:prova", None)
