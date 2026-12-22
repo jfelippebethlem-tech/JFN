@@ -117,6 +117,8 @@ def _eh_pdf(dados: bytes, sufixo: Optional[str]) -> bool:
 
 def _tesseract_ok() -> bool:
     """pytesseract importável E binário tesseract no PATH?"""
+    # 1 fio por página: mesmo resultado que 4, mais rápido e com ~4× menos CPU (medido em 22/12/2026 no it-campo)
+    os.environ.setdefault("OMP_THREAD_LIMIT", "1")
     try:
         import pytesseract  # noqa: F401
     except Exception as exc:  # pragma: no cover - ambiente sem a lib

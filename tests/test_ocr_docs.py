@@ -75,3 +75,14 @@ def test_fonte_inexistente_retorna_vazio():
 
 def test_tipo_de_fonte_invalido_retorna_vazio():
     assert ocr_documento(12345) == ""  # type: ignore[arg-type]
+
+
+def test_tesseract_roda_com_um_fio(monkeypatch):
+    """22/12/2026: 23 páginas reais × 2 modos = texto, posição e confiança idênticos com 1 e 4 fios, com ~4× menos CPU."""
+    import os
+
+    from compliance_agent.sei import ocr_docs
+    monkeypatch.setenv("OMP_THREAD_LIMIT", "")
+    monkeypatch.delenv("OMP_THREAD_LIMIT")
+    ocr_docs._tesseract_ok()
+    assert os.environ.get("OMP_THREAD_LIMIT") == "1"
