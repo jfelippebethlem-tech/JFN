@@ -21,7 +21,8 @@ def test_ctx_completo_agrega_capitulos_e_e_neutro(monkeypatch):
     ctx = asyncio.run(D.montar_ctx_completo("58229293000163"))
     assert ctx["ok"] and ctx["titulo"] == "Dossiê Completo — Fornecedor"
     titulos = [s["titulo"] for s in ctx["secoes"]]
-    assert "Veredito de empresa-fachada" in titulos
+    assert any(t.endswith(". Veredito de empresa-fachada") for t in titulos)
+    assert [int(t.split(".")[0]) for t in titulos] == list(range(1, len(titulos) + 1))      # sem salto nem repetição
     from compliance_agent.reporting.render_html import render_html
     assert termos_proibidos(render_html(ctx)) == []
 
