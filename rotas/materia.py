@@ -67,6 +67,28 @@ def api_materia_ob(ano: int, versao: str, i: int):
     return JSONResponse(r, status_code=200 if r["ok"] else 404)
 
 
+@router.get("/api/materia/detalhe")
+def api_materia_detalhe(ug: str, ob: str, ano: int):
+    """Tudo em volta de uma OB (lançamento, processo, liquidação, histórico do credor no órgão)."""
+    con = _con()
+    try:
+        r = M.detalhe(con, ug[:12], ob[:30], ano)
+    finally:
+        con.close()
+    return JSONResponse(r, status_code=200 if r["ok"] else 404)
+
+
+@router.get("/api/materia/recebido")
+def api_materia_recebido(cnpj: str):
+    """Tudo o que um CNPJ recebeu por OB paga (por órgão, por ano e os maiores pagamentos)."""
+    con = _con()
+    try:
+        r = M.recebido(con, cnpj[:20])
+    finally:
+        con.close()
+    return JSONResponse(r, status_code=200 if r["ok"] else 404)
+
+
 @router.get("/api/materia/credor")
 def api_materia_credor(ano: int, versao: str, q: str = ""):
     r = M.credores(ano, versao, q[:120])

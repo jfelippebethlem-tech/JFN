@@ -355,13 +355,27 @@ class _StaticAssets(_StaticVersionado):
         return resp
 
 
+class _Painel(_StaticAssets):
+    """O build do painel. A página e o `dados.json` SEMPRE revalidam: 22/12/2026, `/painel/` saía com um dia de cache e o
+    celular abria a versão velha por um endereço e a nova por outro. Os arquivos com hash no nome não mudam nunca."""
+
+    def file_response(self, full_path, stat_result, scope, status_code=200):
+        resp = super().file_response(full_path, stat_result, scope, status_code)
+        nome = str(full_path)
+        if nome.endswith((".html", ".json")):
+            resp.headers["Cache-Control"] = "no-cache"
+        elif "/assets/" in nome:
+            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return resp
+
+
 app.mount("/static/assets", _StaticAssets(directory="static/assets"), name="assets")  # fontes/libs self-hosted do painel
 app.mount("/static/css", _StaticVersionado(directory="static/css"), name="css")
 app.mount("/static/js", _StaticVersionado(directory="static/js"), name="js")
 # Painel cinematográfico v2 (dono 29/11/2026): o build interno do ~/jfn-site (vite --base=/painel/ --outDir dist-painel)
 # serve /painel; o painel operacional antigo segue em /operacional. Atrás do mesmo login (middleware de auth).
 PAINEL_V2 = Path.home() / "jfn-site" / "dist-painel"
-app.mount("/painel", _StaticAssets(directory=str(PAINEL_V2), html=True, check_dir=False), name="painel_v2")
+app.mount("/painel", _Painel(directory=str(PAINEL_V2), html=True, check_dir=False), name="painel_v2")
 
 # GZIP — não havia nenhum. O painel mandava 519 KB de texto sem compressão em TODA carga; HTML, CSS
 # e JS comprimem 4-6× nesse tipo de conteúdo. `minimum_size` evita gastar CPU com resposta pequena,

@@ -143,9 +143,64 @@ def gerar(con: sqlite3.Connection, ano: int, pasta: Path = PASTA) -> dict:
     return meta
 
 
+_nomes_ug: dict[str, tuple[float, dict]] = {}
+
+
+def _nome_ug(ug: str, ano: int, pasta: Path) -> str:
+    """Nome do órgão pelo meta da cena. 22/12/2026: `ug_nomes.subordinacao` levava 4,2 s na 1ª chamada e o cartão da OB
+    ficava em «lendo a OB…»; o nome já está calculado no meta (só sem ele se pergunta à fonte)."""
+    arq = pasta / str(int(ano)) / "meta.json"
+    try:
+        t = arq.stat().st_mtime
+        if _nomes_ug.get(str(arq), (0, {}))[0] != t:
+            _nomes_ug[str(arq)] = (t, {o["ug"]: o["nome"] for o in json.loads(arq.read_text(encoding="utf-8"))["orgaos"]})
+        nome = _nomes_ug[str(arq)][1].get(ug)
+    except (OSError, ValueError, KeyError):
+        nome = None
+    if nome:
+        return nome
+    from compliance_agent import ug_nomes
+    return ug_nomes.subordinacao(ug, ano) or f"UG {ug}"
+
+
+def detalhe(con: sqlite3.Connection, ug: str, numero_ob: str, ano: int, pasta: Path = PASTA) -> dict:
+    """Tudo o que a base sabe em volta de UMA OB: o lançamento inteiro, as outras OB do mesmo processo e da mesma
+    liquidação, e o histórico do credor naquele órgão. Só OB paga; documento de pessoa física sai mascarado."""
+    from compliance_agent.cpf_cnpj import mascarar_cpf_no_texto
+    from compliance_agent.cruzamentos_intel import _ob_paga
+    paga = _ob_paga(con)
+    cur = con.execute(f"SELECT * FROM ob_orcamentaria_siafe WHERE numero_ob = ? AND ug_emitente = ? AND exercicio = ? AND {paga}",
+                      (numero_ob, ug, int(ano)))
+    r = cur.fetchone()
+    if not r:
+        return {"ok": False, "erro": "esta OB não consta como paga na base", "estado": "INDISPONIVEL"}
+    x = dict(zip([c[0] for c in cur.description], r))
+
+    def lista(onde: str, par: tuple, limite: int = 40) -> dict:
+        n, total, de, ate = con.execute(f"SELECT COUNT(*), SUM(valor), MIN(data_emissao_iso), MAX(data_emissao_iso) FROM ob_orcamentaria_siafe "
+                                        f"WHERE {onde} AND {paga}", par).fetchone()
+        ls = con.execute(f"SELECT numero_ob, ug_emitente, exercicio, data_emissao_iso, valor, nome_credor, competencia FROM ob_orcamentaria_siafe "
+                         f"WHERE {onde} AND {paga} ORDER BY data_emissao_iso DESC, numero_ob DESC LIMIT ?", (*par, limite)).fetchall()
+        return {"n": n, "total": round(total or 0, 2), "de": de, "ate": ate,
+                "itens": [{"numero_ob": a, "ug": b, "ano": c, "data": d, "valor": e, "credor": mascarar_cpf_no_texto((f or "").strip()),
+                           "competencia": g, "esta": (a, b, c) == (numero_ob, ug, int(ano))} for a, b, c, d, e, f, g in ls]}
+    proc, nl, cred = (x.get("processo") or "").strip(), (x.get("nl") or "").strip(), (x.get("credor") or "").strip()
+    anos = [{"ano": a, "n": n, "total": round(t or 0, 2)} for a, n, t in con.execute(
+        f"SELECT exercicio, COUNT(*), SUM(valor) FROM ob_orcamentaria_siafe WHERE credor = ? AND ug_emitente = ? AND {paga} "
+        "GROUP BY exercicio ORDER BY exercicio", (cred, ug))] if cred else []
+    limpo = {k: mascarar_cpf_no_texto(str(x[k]).strip()) for k in ("tipo_ob", "tipo", "finalidade", "competencia", "nl", "pd", "re",
+             "vinculacao_pagamento", "ug_pagadora", "ug_liquidante", "status", "status_envio", "coletado_em") if str(x.get(k) or "").strip()}
+    return {"ok": True, "estado": "VERIFICADO", "numero_ob": numero_ob, "ug": ug, "ano": int(ano), "orgao": _nome_ug(ug, ano, pasta),
+            "data": x.get("data_emissao_iso"), "valor": x.get("valor"), "credor": mascarar_cpf_no_texto((x.get("nome_credor") or "").strip()),
+            "cnpj": d if len(d := _digitos(cred)) == 14 else None, "processo": proc, "lancamento": limpo,
+            "do_processo": lista("processo = ?", (proc,)) if proc else None,
+            "da_liquidacao": lista("nl = ? AND ug_emitente = ? AND exercicio = ?", (nl, ug, int(ano))) if nl else None,
+            "no_orgao": anos, "fonte": "SIAFE-Rio · Ordem Bancária paga",
+            "ressalva": "2016–2020 com cobertura parcial (coleta do SIAFE 1): comparação entre anos só a partir de 2021."}
+
+
 def ponto(con: sqlite3.Connection, ano: int, versao: str, i: int, pasta: Path = PASTA) -> dict:
     """A OB por trás do ponto `i` daquela versão."""
-    from compliance_agent import ug_nomes
     from compliance_agent.cpf_cnpj import mascarar_cpf_no_texto, mascarar_doc
     from compliance_agent.cruzamentos_intel import _ob_paga
     arq = pasta / str(int(ano)) / f"linhas-{versao}.bin"
@@ -161,10 +216,34 @@ def ponto(con: sqlite3.Connection, ano: int, versao: str, i: int, pasta: Path = 
     if not r:
         return {"ok": False, "erro": "esta OB deixou de constar como paga depois que a cena foi montada", "estado": "INDISPONIVEL"}
     d = _digitos(r[3])
-    return {"ok": True, "estado": "VERIFICADO", "numero_ob": r[0], "ug": r[1], "orgao": ug_nomes.subordinacao(r[1], ano) or f"UG {r[1]}",
+    return {"ok": True, "estado": "VERIFICADO", "numero_ob": r[0], "ug": r[1], "orgao": _nome_ug(r[1], ano, pasta), "ano": int(ano),
             "data": r[2], "doc": r[3] if len(d) == 14 else (mascarar_doc(d) if len(d) == 11 else r[3]), "cnpj": d if len(d) == 14 else None,
             "credor": mascarar_cpf_no_texto((r[4] or "").strip()), "valor": r[5], "processo": r[6], "nl": r[7], "competencia": r[8],
             "fonte": "SIAFE-Rio · Ordem Bancária paga"}
+
+
+def recebido(con: sqlite3.Connection, cnpj: str, limite: int = 12) -> dict:
+    """Tudo o que um CNPJ recebeu por OB paga na base: por órgão, por ano e os maiores pagamentos. Serve a ficha de
+    QUALQUER caso (dono, 22/12/2026: «detalhamentos dos casos, não apenas os graves»). Sem OB = INDISPONIVEL, nunca zero."""
+    from compliance_agent.cruzamentos_intel import _ob_paga
+    from compliance_agent.cpf_cnpj import mascarar_cpf_no_texto
+    d = _digitos(cnpj)
+    if len(d) != 14:
+        return {"ok": False, "erro": "informe o CNPJ completo (14 dígitos)", "estado": "INDISPONIVEL"}
+    onde = f"credor = ? AND {_ob_paga(con)}"
+    n, total, de, ate, nome = con.execute(f"SELECT COUNT(*), SUM(valor), MIN(data_emissao_iso), MAX(data_emissao_iso), MAX(nome_credor) "
+                                          f"FROM ob_orcamentaria_siafe WHERE {onde}", (d,)).fetchone()
+    if not n:
+        return {"ok": False, "cnpj": d, "erro": "nenhuma OB paga a este CNPJ na base do Estado", "estado": "INDISPONIVEL"}
+    anos = con.execute(f"SELECT exercicio, COUNT(*), SUM(valor) FROM ob_orcamentaria_siafe WHERE {onde} GROUP BY exercicio ORDER BY exercicio", (d,)).fetchall()
+    ugs = con.execute(f"SELECT ug_emitente, COUNT(*), SUM(valor), MAX(exercicio) FROM ob_orcamentaria_siafe WHERE {onde} GROUP BY ug_emitente ORDER BY 3 DESC", (d,)).fetchall()
+    maiores = con.execute(f"SELECT numero_ob, ug_emitente, exercicio, data_emissao_iso, valor, processo FROM ob_orcamentaria_siafe WHERE {onde} "
+                          "ORDER BY valor DESC, rowid LIMIT ?", (d, limite)).fetchall()
+    return {"ok": True, "estado": "VERIFICADO", "cnpj": d, "nome": mascarar_cpf_no_texto((nome or "").strip()), "n": n, "total": round(total or 0, 2), "de": de, "ate": ate,
+            "anos": [{"ano": a, "n": q, "total": round(t or 0, 2)} for a, q, t in anos],
+            "orgaos": [{"ug": u, "nome": _nome_ug(u, a, PASTA), "n": q, "total": round(t or 0, 2)} for u, q, t, a in ugs[:limite]], "n_orgaos": len(ugs),
+            "maiores": [dict(zip(("numero_ob", "ug", "ano", "data", "valor", "processo"), r)) for r in maiores],
+            "fonte": "SIAFE-Rio · Ordem Bancária paga", "ressalva": "2016–2020 com cobertura parcial (coleta do SIAFE 1)."}
 
 
 def credores(ano: int, versao: str, q: str, limite: int = 60, pasta: Path = PASTA) -> dict:

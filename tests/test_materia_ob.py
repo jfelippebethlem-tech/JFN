@@ -87,3 +87,44 @@ def test_versoes_anteriores_ficam_para_a_tela_aberta(con, tmp_path):
     ficam = {p.name for p in d.glob("pontos-*.bin")}
     assert ficam == {f"pontos-{v}.bin", *(f"pontos-{k}.bin" for k in range(4, 9))}
     assert not (d / "linhas-3.bin").exists() and (d / "credores-4.json").exists()
+
+
+def test_ponto_nao_espera_a_fonte_de_nomes(con, tmp_path, monkeypatch):
+    from compliance_agent import ug_nomes
+    m = M.gerar(con, 2026, tmp_path)
+    monkeypatch.setattr(ug_nomes, "subordinacao", lambda *a: (_ for _ in ()).throw(AssertionError("consulta lenta")))
+    assert M.ponto(con, 2026, m["versao"], 1, tmp_path)["orgao"] == m["orgaos"][0]["nome"]
+
+
+def test_detalhe_soma_so_ob_paga_e_mascara(con, tmp_path):
+    M.gerar(con, 2026, tmp_path)
+    r = M.detalhe(con, "180100", "2026OB2", 2026, tmp_path)
+    assert r["ok"] and r["do_processo"]["n"] == 5 and r["do_processo"]["total"] == 131.5          # a devolvida (OB5) fica fora
+    assert [x["numero_ob"] for x in r["do_processo"]["itens"] if x["esta"]] == ["2026OB2"]
+    assert r["da_liquidacao"]["n"] == 4 and r["no_orgao"] == [{"ano": 2025, "n": 1, "total": 9}, {"ano": 2026, "n": 1, "total": 100.5}]
+    assert "12345678900" not in str(M.detalhe(con, "180100", "2026OB1", 2026, tmp_path))
+    assert M.detalhe(con, "180100", "2026OB5", 2026, tmp_path)["estado"] == "INDISPONIVEL"
+
+
+def test_recebido_por_cnpj_conta_so_paga_e_sem_ob_e_indisponivel(con):
+    doc = next(x for x, in con.execute("SELECT credor FROM ob_orcamentaria_siafe WHERE length(credor) = 14"))
+    r = M.recebido(con, doc)
+    assert r["ok"] and r["n"] == sum(a["n"] for a in r["anos"]) == sum(o["n"] for o in r["orgaos"])
+    assert abs(r["total"] - sum(a["total"] for a in r["anos"])) < .01
+    assert "2026OB5" not in str(r["maiores"])                                    # devolvida não é paga
+    assert M.recebido(con, "00000000000191")["estado"] == "INDISPONIVEL" and M.recebido(con, "123")["ok"] is False
+
+
+def test_painel_nao_guarda_pagina_velha(tmp_path):
+    """22/12/2026: com 24 h de cache no HTML, o celular misturava versões do painel."""
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+    import server
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<p>oi</p>")
+    (tmp_path / "assets" / "main-AbCd1234.js").write_text("1")
+    app = Starlette()
+    app.mount("/painel", server._Painel(directory=tmp_path, html=True))
+    c = TestClient(app)
+    assert "no-cache" in c.get("/painel/").headers["cache-control"] and "no-cache" in c.get("/painel/index.html").headers["cache-control"]
+    assert "immutable" in c.get("/painel/assets/main-AbCd1234.js").headers["cache-control"]

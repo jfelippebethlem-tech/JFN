@@ -21,6 +21,7 @@ from pathlib import Path
 VAULT_CASOS = Path(os.environ.get("JFN_VAULT_CASOS") or Path.home() / "vault" / "casos")
 _DB = Path(__file__).resolve().parents[1] / "data" / "compliance.db"
 _NIVEL = (("🔴", 4, "alto"), ("🟠", 3, "médio-alto"), ("🟡", 2, "médio"), ("🟢", 1, "baixo"))
+_ESCRITO = {"alto": 4, "alta": 4, "médio-alto": 3, "medio-alto": 3, "médio": 2, "medio": 2, "média": 2, "media": 2, "baixo": 1, "baixa": 1}
 _CAMPOS_GRAU = ("severidade", "grau", "gravidade", "risco")
 _SEI = re.compile(r"SEI-\d{6}/\d{6}/\d{4}")
 _CNPJ = re.compile(r"\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b")
@@ -42,12 +43,17 @@ def _frontmatter(texto: str) -> tuple[dict, str]:
 
 
 def _nivel(meta: dict) -> tuple[int, str, str]:
-    """(ordem, rótulo, texto do grau). Sem semáforo = 0 — "sem grau", não verde."""
+    """(ordem, rótulo, texto do grau). Sem semáforo nem grau escrito = 0 — "sem grau", não verde."""
     for campo in _CAMPOS_GRAU:
         v = meta.get(campo) or ""
-        for emoji, ordem, rot in _NIVEL:
-            if emoji in v:
-                return ordem, rot, v
+        # vale o emoji que aparece PRIMEIRO no texto: «🟡 a verificar — rebaixado de 🔴 alto» é médio (saía como alto)
+        achados = [(v.index(emoji), ordem, rot) for emoji, ordem, rot in _NIVEL if emoji in v]
+        if achados:
+            return min(achados)[1], min(achados)[2], v
+    for campo in _CAMPOS_GRAU:                       # 22/12/2026: 27 notas trazem o grau por extenso («alto»), sem o emoji
+        ordem = _ESCRITO.get((meta.get(campo) or "").strip().lower())
+        if ordem:
+            return ordem, next(r for _, o, r in _NIVEL if o == ordem), meta[campo]
     return 0, "sem grau", next((meta[c] for c in _CAMPOS_GRAU if meta.get(c)), "")
 
 
@@ -71,6 +77,12 @@ def _resumo(meta: dict, corpo: str) -> str:
             b = re.sub(r"\[\[(?:[^\]|]*/)?([^\]|]+)(?:\|([^\]]+))?\]\]", lambda m: m.group(2) or m.group(1), b)
             return re.sub(r"\s+", " ", re.sub(r"[*_`]", "", b))[:400]
     return ""
+
+
+def _quadro(corpo: str) -> dict:
+    """O quadro «| **Campo** | valor |» do topo dos pareceres de contrato (órgão, fornecedor, objeto): é onde eles
+    dizem de quem se trata, porque o frontmatter vem vazio."""
+    return {k.strip().lower(): re.sub(r"[*_`]", "", v).strip() for k, v in re.findall(r"^\|\s*\*\*([^*|]+)\*\*\s*\|\s*([^|\n]+?)\s*\|\s*$", corpo, re.M)}
 
 
 def _titulo(corpo: str, slug: str) -> str:
@@ -105,19 +117,25 @@ def listar() -> dict:
             continue
         meta, corpo = _frontmatter(texto)
         ordem, rot, grau_txt = _nivel(meta)
+        quadro = _quadro(corpo)
+        forn = re.sub(r"\s*\(\d{14}\)\s*$", "", quadro.get("fornecedor", ""))
+        resumo = _resumo(meta, corpo)
+        if quadro.get("objeto") and (not resumo or resumo.startswith(("Conclusão", "Dimensões"))):
+            resumo = " · ".join(x for x in (quadro.get("órgão"), quadro["objeto"]) if x)[:400]
+        crus = [f"{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}" for d in re.findall(r"\((\d{14})\)", quadro.get("fornecedor", ""))]
         seis = sorted(set(_SEI.findall(texto)))
         todos_sei.update(seis)
         casos.append({
-            "slug": p.stem, "titulo": _titulo(corpo, p.stem), "resumo": _resumo(meta, corpo),
+            "slug": p.stem, "titulo": _titulo(corpo, p.stem), "resumo": resumo,
             "nivel": ordem, "nivel_rotulo": rot, "grau": grau_txt,
             "status": meta.get("status", ""), "situacao": _situacao(meta.get("status", "")),
-            "entidade": meta.get("entidade") or meta.get("fornecedor") or meta.get("orgao") or "",
+            "entidade": meta.get("entidade") or meta.get("fornecedor") or forn or meta.get("orgao") or "",
             "esfera": meta.get("esfera", ""),
             "ug": meta.get("ug", "") if re.fullmatch(r"\d{6}", meta.get("ug", "")) else "",   # UG declarada no frontmatter
             "atualizado": meta.get("atualizado") or meta.get("criado") or meta.get("aberto_em")
             or meta.get("detectado_em") or "",
             "tags": [t.strip() for t in meta.get("tags", "").strip("[]").split(",") if t.strip()],
-            "fonte": meta.get("fonte", ""), "sei": seis, "cnpjs": sorted(set(_CNPJ.findall(texto)))[:12],
+            "fonte": meta.get("fonte", ""), "sei": seis, "cnpjs": sorted({*_CNPJ.findall(texto), *crus})[:12],
             "piso_siafe": "<!-- piso-siafe -->" in texto,
         })
     par = _pareceres(todos_sei)

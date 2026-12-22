@@ -22,6 +22,15 @@ def test_gravidade_de_qualquer_campo_e_sem_grau_nao_vira_verde(tmp_path, monkeyp
     assert [c["slug"] for c in r["casos"]][0] == "a"          # gravidade alta primeiro
 
 
+def test_grau_escrito_por_extenso_vale_como_declarado():
+    from compliance_agent.casos_vault import _nivel
+    assert _nivel({"grau": "alto"})[:2] == (4, "alto")
+    assert _nivel({"gravidade": "medio"})[:2] == (2, "médio")
+    assert _nivel({"grau": "🟡 a verificar — rebaixado de 🔴 alto em 19/11"})[:2] == (2, "médio")
+    assert _nivel({"grau": "alto custo, a apurar"})[:2] == (0, "sem grau")      # frase não é grau
+    assert _nivel({"grau": "⚪"})[0] == 0
+
+
 def test_nota_recusa_caminho_fora_da_pasta(tmp_path, monkeypatch):
     monkeypatch.setattr(cv, "VAULT_CASOS", tmp_path)
     assert cv.nota("../../etc/passwd")["ok"] is False
@@ -29,3 +38,12 @@ def test_nota_recusa_caminho_fora_da_pasta(tmp_path, monkeypatch):
     _nota(tmp_path, "ok", "---\nstatus: aberto\n---\n# Título\n\ncorpo")
     r = cv.nota("ok")
     assert r["ok"] and r["markdown"].startswith("# Título") and r["meta"]["status"] == "aberto"
+
+
+def test_parecer_de_contrato_diz_de_quem_se_trata(tmp_path, monkeypatch):
+    monkeypatch.setattr(cv, "VAULT_CASOS", tmp_path)
+    monkeypatch.setattr(cv, "_DB", tmp_path / "nao-existe.db")
+    _nota(tmp_path, "contrato-1", "---\ngrau: \"🔴\"\norgao:\n---\n# Parecer — Contrato 1/2025\n\n| | |\n|---|---|\n| **Órgão** | FUNDACAO X |\n"
+          "| **Fornecedor** | FIRMA Y LTDA (02385669000174) |\n| **Objeto** | APOIO LOGÍSTICO |\n\nDimensões: sobrepreco\n")
+    c = cv.listar()["casos"][0]
+    assert c["entidade"] == "FIRMA Y LTDA" and c["cnpjs"] == ["02.385.669/0001-74"] and c["resumo"] == "FUNDACAO X · APOIO LOGÍSTICO"
