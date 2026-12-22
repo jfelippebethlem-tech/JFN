@@ -22,3 +22,26 @@ def test_esforco_so_na_tarefa_listada(monkeypatch):
 def test_nivel_invalido_e_ignorado(monkeypatch):
     monkeypatch.setenv("JFN_CLAUDE_ESFORCO", "pericia_integral=turbo")
     assert M.esforco_da_tarefa("pericia_integral") is None
+
+
+def test_sistema_longo_no_cli_do_windows_vai_por_arquivo(monkeypatch, tmp_path):
+    """21/12/2026: 11 mil de regras + 21 mil de contexto passavam do limite da linha de comando do Windows."""
+    visto = {}
+
+    def rodar(cmd, entrada, env, cwd, timeout):
+        nome = cmd[cmd.index("--system-prompt-file") + 1]
+        visto.update(nome=nome, texto=(cwd / nome).read_text(encoding="utf-8"), cmd=cmd)
+        return 0, "{}", ""
+    monkeypatch.setattr(M, "_rodar_cli", rodar)
+    sis = 'regra "ç"\n' * 3300
+    cmd = ["nice", "-n", "10", "/mnt/c/x/claude", "-p", "--system-prompt", sis]
+    M._executar_cli_uma_vez(cmd, "p", {}, tmp_path, 5)
+    assert visto["texto"] == sis and "/" not in visto["nome"] and sis not in visto["cmd"]
+    assert not list(tmp_path.iterdir())                         # o contexto do processo não fica no disco
+
+
+def test_linux_ou_sistema_curto_segue_na_linha_de_comando(tmp_path):
+    longo = ["/home/u/.local/bin/claude", "-p", "--system-prompt", "x" * 40_000]
+    curto = ["/mnt/c/x/claude", "-p", "--system-prompt", "x" * 11_000]
+    assert M._sistema_em_arquivo(longo, tmp_path) == (longo, None)
+    assert M._sistema_em_arquivo(curto, tmp_path) == (curto, None)

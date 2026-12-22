@@ -40,6 +40,7 @@ import os
 import re
 import signal
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -310,7 +311,36 @@ def _executar_cli(cmd: list[str], entrada: str, env: dict, cwd: Path, timeout: f
     return _executar_cli_uma_vez(cmd, entrada, env, cwd, timeout)
 
 
+# 21/12/2026: no it-campo o CLI é o do Windows, e a linha de comando de lá para em 32.767 caracteres. O sistema da perícia
+# (regras + contexto do processo) chega a 33 mil: a chamada morria com «claude.exe: Invalid argument» e a fatia de
+# processo grande nunca era julgada naquele nó. Aspas e barras crescem no escape, daí a folga.
+LIMITE_LINHA_WINDOWS = 20_000
+
+
+def _sistema_em_arquivo(cmd: list[str], cwd: Path) -> tuple[list[str], Path | None]:
+    """CLI do Windows com texto de sistema longo: troca `--system-prompt <texto>` por `--system-prompt-file <arquivo>`
+    (nome relativo à pasta de trabalho, que o Windows enxerga). Fora disso devolve o comando intacto."""
+    if not any(c.startswith("/mnt/") for c in cmd) or "--system-prompt" not in cmd:
+        return cmd, None
+    i = cmd.index("--system-prompt")
+    if len(cmd[i + 1]) <= LIMITE_LINHA_WINDOWS:
+        return cmd, None
+    fd, nome = tempfile.mkstemp(prefix="sistema-", suffix=".txt", dir=cwd)
+    with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+        f.write(cmd[i + 1])
+    return [*cmd[:i], "--system-prompt-file", Path(nome).name, *cmd[i + 2:]], Path(nome)
+
+
 def _executar_cli_uma_vez(cmd: list[str], entrada: str, env: dict, cwd: Path, timeout: float) -> tuple[int, str, str]:
+    cmd, arquivo = _sistema_em_arquivo(cmd, cwd)
+    try:
+        return _rodar_cli(cmd, entrada, env, cwd, timeout)
+    finally:
+        if arquivo is not None:
+            arquivo.unlink(missing_ok=True)
+
+
+def _rodar_cli(cmd: list[str], entrada: str, env: dict, cwd: Path, timeout: float) -> tuple[int, str, str]:
     """Roda o CLI em grupo de processo próprio; no prazo estourado mata o GRUPO (por PID, nunca pkill). No Linux o CLI
     morre junto com o chamador (PR_SET_PDEATHSIG)."""
     pre = _morrer_com_o_chamador(os.getpid()) if os.uname().sysname == "Linux" else None
