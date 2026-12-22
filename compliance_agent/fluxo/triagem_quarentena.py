@@ -12,8 +12,11 @@ Só as classes que lá se mostraram MECÂNICAS viram regra; o resto continua «s
                      no MÁXIMO `MAX_REABERTURAS` vezes por chave (contador em payload.triagem) e só depois de `ESPERA_S`
                      na quarentena — nunca laço
 
+  R4 binario_achado  «… não é a versão …» de um sha que o índice `binario_onde` SABE onde está ⇒ volta à fila (mesmo teto). 22/12/2026:
+                     ~240 presos do dia em que a VM-3 não estava nas rotas; o arquivo certo estava lá
+
 NÃO toca (fica para gente): `fora_de_alcance` (SEI RESTRITO etc.), ErroPermanente de conteúdo («não é a versão»,
-«sha256 diferente»), decisão do dono (calibrar sem fonte), rotina de agenda sem execução posterior boa (defeito vivo:
+«sha256 diferente») sem o binário no índice, decisão do dono (calibrar sem fonte), rotina de agenda sem execução posterior boa (defeito vivo:
 a folha do Estado ficou 8 dias assim — reabrir esconderia). Nunca apaga linha (runbook do SLO).
 
     python -m compliance_agent.fluxo.triagem_quarentena            # simula: o que faria e por quê
@@ -43,13 +46,17 @@ _RX_TRANSITORIO = re.compile(
     # 21/12: VM-2 caiu à tarde de 20/12 — o texto não puxou o binário dela (rsync rc=12 «connection unexpectedly
     # closed», rc=255 ssh). ~570 presos. É a rede daquela hora; rc=23 (arquivo ausente na origem) NÃO entra
     r"|rsync falhou: \S+ rc=(?:12|255)\b")
+_RX_VERSAO = re.compile(r"não é a versão")
 _RX_NUNCA = re.compile(r"\[fora_de_alcance\]|não é a versão|sha256 diferente|não está no config/fluxo\.yaml"
                        r"|fonte de conferidos inexistente")
 
 
-def classificar(tipo: str, chave: str, erro: str, reaberturas: int, feito_depois: bool) -> str | None:
+def classificar(tipo: str, chave: str, erro: str, reaberturas: int, feito_depois: bool,
+                 binario_achado: bool = False) -> str | None:
     """A regra que vale para o job, ou None (fica para gente). Puro."""
     erro = erro or ""
+    if binario_achado and _RX_VERSAO.search(erro) and reaberturas < MAX_REABERTURAS:
+        return "R4_binario_achado"
     if _RX_NUNCA.search(erro):
         return None
     if (":agenda:" in chave or ":religar:" in chave) and feito_depois:      # religar = disparo único (O9.0)
@@ -71,14 +78,24 @@ u AS MATERIALIZED (
   SELECT tipo, max(concluido_em) AS em FROM jobs
   WHERE estado = 'feito' AND tipo = ANY(ARRAY(SELECT DISTINCT tipo FROM q WHERE unico)) GROUP BY tipo)
 SELECT q.id, q.tipo, q.chave, coalesce(q.erro_resumo, ''), coalesce((q.payload->'triagem'->>'n')::int, 0),
-       q.unico AND coalesce(u.em > q.concluido_em, false)
+       q.unico AND coalesce(u.em > q.concluido_em, false), q.payload->>'sha256'
 FROM q LEFT JOIN u USING (tipo)"""
+
+
+def _achados(con, linhas) -> set[str]:
+    """Dos sha256 dos jobs «não é a versão», os que o índice de binários sabe onde estão (sem o índice: nenhum)."""
+    shas = sorted({x[6] for x in linhas if x[6] and _RX_VERSAO.search(x[3])})
+    if not shas or con.execute("SELECT to_regclass('public.binario_onde')").fetchone()[0] is None:
+        return set()
+    return {x[0] for x in con.execute("SELECT DISTINCT sha256 FROM public.binario_onde WHERE sha256 = ANY(%s)", (shas,))}
 
 
 def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:
     regras: dict[int, tuple[str, str, str]] = {}
-    for jid, tipo, chave, erro, n, depois in con.execute(_SQL_CANDIDATOS, (espera_s,)).fetchall():
-        r = classificar(tipo, chave, erro, n, depois)
+    linhas = con.execute(_SQL_CANDIDATOS, (espera_s,)).fetchall()
+    achados = _achados(con, linhas)
+    for jid, tipo, chave, erro, n, depois, sha in linhas:
+        r = classificar(tipo, chave, erro, n, depois, sha in achados)
         if r:
             regras[jid] = (r, tipo, chave)
     por = Counter(r for r, _, _ in regras.values())
@@ -86,14 +103,14 @@ def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:
         with con.transaction():
             for jid, (r, _, _) in regras.items():
                 nota = json.dumps({"regra": r})
-                if r == "R3_transitorio":
+                if r in ("R3_transitorio", "R4_binario_achado"):
                     con.execute(
                         "UPDATE jobs SET estado = 'fila', tentativas = 0, dono = NULL, prazo = NULL, concluido_em = NULL, "
                         "disponivel_em = now(), erro_tipo = 'reaberto', "
                         "payload = jsonb_set(payload, '{triagem}', jsonb_build_object('n', "
                         "coalesce((payload->'triagem'->>'n')::int, 0) + 1, 'ultima', %s::jsonb, 'em', now()::text)), "
-                        "erro_resumo = 'triagem_quarentena R3 (transitório): ' || left(coalesce(erro_resumo, ''), 300) "
-                        "WHERE id = %s AND estado = 'quarentena'", (nota, jid))
+                        "erro_resumo = 'triagem_quarentena ' || %s || ': ' || left(coalesce(erro_resumo, ''), 300) "
+                        "WHERE id = %s AND estado = 'quarentena'", (nota, r, jid))
                 else:
                     con.execute(
                         "UPDATE jobs SET estado = 'cancelado', erro_resumo = 'triagem_quarentena ' || %s || ': ' || "
@@ -112,7 +129,7 @@ def remediar(_mundo=None, aplicar: bool = True) -> dict:
         con.close()
     return {"acao": "curado" if r["total"] else "nada",
             "motivo": f"{r['total']} job(s) da quarentena triado(s) {r['por_regra']}" if r["total"]
-            else "nenhum job da quarentena casa com R1/R2/R3 (o resto é só por gente)"}
+            else "nenhum job da quarentena casa com R1–R4 (o resto é só por gente)"}
 
 
 def main(argv: list[str] | None = None) -> int:

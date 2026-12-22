@@ -96,3 +96,11 @@ def test_rsync_queda_de_conexao_e_transitorio_mas_arquivo_ausente_nao():
     assert classificar("texto", "k", "rsync falhou: vm2-ts rc=255 ssh", 0, False) == "R3_transitorio"
     assert classificar("texto", "k", "rsync falhou: vm2-ts rc=23 partial", 0, False) is None
     assert classificar("texto", "k", erro, 2, False) is None          # teto de reaberturas
+
+
+def test_r4_reabre_so_quando_o_indice_sabe_onde_esta():
+    e = "150016/013211/2026 sei:149270614: 701.pdf não é a versão 50661b526942 (sha256 diferente)"
+    assert classificar("texto", "texto:x", e, 0, False) is None                      # sem índice: fica para gente
+    assert classificar("texto", "texto:x", e, 0, False, True) == "R4_binario_achado"
+    assert classificar("texto", "texto:x", e, MAX_REABERTURAS, False, True) is None  # nunca laço
+    assert classificar("arvore", "arvore:x", "[fora_de_alcance] RESTRITO", 0, False, True) is None
