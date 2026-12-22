@@ -141,3 +141,21 @@ def test_sem_autorizacao_do_livro_a_api_fica_de_fora(monkeypatch):
     from compliance_agent.llm import autorizacao_paga as AP
     monkeypatch.delenv("JFN_LLM_AUTORIZACAO_PAGA", raising=False)
     assert AP.motivo_recusa(AP.id_do_ambiente(), tarefa="ocr_visao", provedor="api_anthropic")
+
+
+def test_cota_diaria_esgotada_nao_e_pedida_de_novo_no_processo(monkeypatch):
+    """22/12/2026: 33 recusas por número prendiam a conferência de OCR por 35 min."""
+    import httpx
+    monkeypatch.setattr(visao, "_sem_cota_no_dia", set())
+    monkeypatch.setenv("GEMINI_API_KEYS", "k1 k2")
+    pedidos = []
+
+    def post(url, params, **_):
+        pedidos.append((params["key"], url))
+        corpo = "GenerateRequestsPerDayPerProjectPerModel-FreeTier" if params["key"] == "k1" else "PerMinute"
+        return httpx.Response(429, text=corpo)
+    monkeypatch.setattr(httpx, "post", post)
+    n = len(visao.GEMINI_VISAO)
+    assert visao._via_gemini(b"x", "p", 10) == (None, None) and len(pedidos) == 2 * n
+    assert visao._via_gemini(b"x", "p", 10) == (None, None)
+    assert [k for k, _ in pedidos[2 * n:]] == ["k2"] * n            # por minuto volta a tentar; por dia, não

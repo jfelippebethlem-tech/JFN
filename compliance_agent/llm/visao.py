@@ -50,6 +50,9 @@ def anthropic_autorizado() -> bool:
 _TETO_PADRAO = 400
 
 _gastas = 0
+# 22/12/2026: cota DIÁRIA do free tier esgotada em (chave, modelo) não volta dentro do processo. Sem lembrar, cada número do
+# E6 repetia 33 recusas (11 chaves × 3 modelos, ~11 s): 10 conferências presas por 35 min no it-campo.
+_sem_cota_no_dia: set[tuple[str, str]] = set()
 
 
 def requisicoes_gastas() -> int:
@@ -84,11 +87,16 @@ def _via_openai_compat(base: str, chave: str, modelos, img: bytes, prompt: str, 
     from compliance_agent.llm.free_llm import _openai_compat_chat_sync
     msgs = _msgs_openai(img, prompt)
     for mdl in modelos:
+        if (chave, mdl) in _sem_cota_no_dia:
+            continue
         try:
             txt = _openai_compat_chat_sync(base, chave, mdl, msgs, max_tokens=max_tokens)
             if (txt or "").strip():
                 return txt.strip(), mdl
         except Exception as e:  # noqa: BLE001 — provedor fora do ar / cota: tenta o próximo
+            resp = getattr(e, "response", None)
+            if getattr(resp, "status_code", None) == 429 and "per-day" in resp.text:   # OpenRouter: free-models-per-day
+                _sem_cota_no_dia.add((chave, mdl))
             logger.debug("visão %s falhou: %s", mdl, str(e)[:120])
     return None, None
 
@@ -109,9 +117,13 @@ def _via_gemini(img: bytes, prompt: str, max_tokens: int):
         "generationConfig": {"temperature": 0, "maxOutputTokens": max_tokens}}
     for mdl in GEMINI_VISAO:
         for k in keys:
+            if (k, mdl) in _sem_cota_no_dia:
+                continue
             try:
                 r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent",
                                params={"key": k}, json=body, timeout=60)
+                if r.status_code == 429 and "PerDay" in r.text:
+                    _sem_cota_no_dia.add((k, mdl))
                 if r.status_code in (401, 403, 429):
                     continue                       # chave sem cota: próxima chave
                 if r.status_code == 404:
