@@ -10,3 +10,9 @@ def test_supervisor_religa_antes_de_a_distro_ser_desligada():
     laco = BOOT.read_text(encoding="utf-8-sig").split("supervisor saiu")[1]
     esperas = [int(x) for x in re.findall(r"^\s*Start-Sleep -Seconds (\d+)", laco, re.M)]
     assert esperas and max(esperas) <= 10
+
+
+def test_log_do_supervisor_nao_passa_pelo_cano_do_windows():
+    """Cano cheio congela o supervisor na escrita do log: nó sem batimento 14h46–15h de 22/12/2026."""
+    chamada = next(x for x in BOOT.read_text(encoding="utf-8-sig").splitlines() if "supervisor --no itcampo" in x and "wsl.exe" in x)
+    assert re.search(r"supervisor --no itcampo >>\$L 2>&1'", chamada)
