@@ -17,7 +17,7 @@ def test_reserva_desliga_o_jit_antes_da_trava():
 
         def execute(self, sql, params=None):
             feitos.append(sql.strip().split("\n")[0][:40])
-            return type("R", (), {"fetchone": staticmethod(lambda: None)})()
+            return type("R", (), {"fetchone": staticmethod(lambda: None), "fetchall": staticmethod(list)})()
 
     assert F.reservar(Con(), "vm1", {"cpu_leve": 1}) is None
     assert feitos[:3] == ["BEGIN", "SET LOCAL jit = off", "SELECT pg_advisory_xact_lock(%s)"]

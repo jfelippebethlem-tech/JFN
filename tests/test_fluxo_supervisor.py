@@ -514,8 +514,8 @@ def test_reserva_vazia_nao_se_repete_com_as_mesmas_vagas():
 @precisa_pg
 def test_volta_seguinte_nao_repete_a_busca_vazia(con, esquema_tmp, monkeypatch):
     chamadas = []
-    original = fila.reservar
-    monkeypatch.setattr(fila, "reservar", lambda *a, **k: chamadas.append(1) or original(*a, **k))
+    original = fila.reservar_lote
+    monkeypatch.setattr(fila, "reservar_lote", lambda *a, **k: chamadas.append(1) or original(*a, **k))
     sup = _sup(esquema_tmp, repetir_falta_s=60.0)
     try:
         assert sup.uma_volta()["lancados"] == 0
