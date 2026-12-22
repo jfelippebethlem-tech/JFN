@@ -64,3 +64,25 @@ def test_e11_mesmo_texto_julgado_1x_e_achados_reaproveitados(cap, pg, sem_legado
     for r in (r1, r2):
         conf = P.conferir(pg, r, con_cap=cap)             # relê o texto do documento de cada processo
         assert P.efeito_ok(conf) and not conf["divergentes"]
+
+
+@precisa_pg
+def test_e11_versao_nova_herda_o_que_o_proprio_processo_ja_julgou(cap, pg, sem_legado):
+    """22/12/2026: 080001/020313/2026 tinha 23 documentos julgados; ao mudar um fato, a versão nova «reaproveitou» todos
+    de si mesma e saiu vazia (INCERTO, 0 documento). 35 laudos perdidos assim."""
+    proc = "999002/000033/2026"
+    docs = [_decreto("sei:901", "Decreto 48.692 (901)")]
+    _semear(cap, sem_legado / "t", docs, proc=proc)
+    j = _Juiz()
+    ver = dict(ob_paga=10.0, cnpj="11222333000181", con_cap=cap)
+    P.periciar(pg, proc, j, fatos=[], **ver)
+    v1 = P.laudo_vigente(pg, proc)["laudo"]
+    fato = [{"tipo": "cnpj", "valor": "11222333000181", "doc_id": "sei:901", "citacao": "x", "estado": "ok"}]
+    r2 = P.periciar(pg, proc, j, fatos=fato, **ver)                       # só o fato mudou: nada novo a julgar
+    v2 = P.laudo_vigente(pg, proc)["laudo"]
+    assert len(j.chamadas) == 1 and r2["versao"] == 2                     # não gastou cota
+    assert (v2["grau_global"], v2["estado_global"]) == (v1["grau_global"], v1["estado_global"])
+    assert v2["cobertura"]["docs_julgados"] == 1 and v2["cobertura"]["fatias_herdadas"] == 1
+    assert v2["eixos"]["execucao"]["achados"] == v1["eixos"]["execucao"]["achados"] != []
+    assert not v2["eixos"]["execucao"].get("achados_reaproveitados")      # nem perde nem conta em dobro
+    assert P.efeito_ok(P.conferir(pg, r2, con_cap=cap))

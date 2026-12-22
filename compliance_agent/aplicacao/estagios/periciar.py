@@ -1056,12 +1056,41 @@ def registrar_julgados(con, p: Preparo, lidas: set[str]) -> int:
     return len(linhas)
 
 
+def julgamentos_proprios(con, p: Preparo) -> tuple[list[dict], set[str], str | None]:
+    """(respostas, documentos, motor) das fatias em que ESTE processo já julgou os documentos que agora voltam como
+    reaproveitados. 22/12/2026: 35 laudos com documentos lidos foram substituídos por um INCERTO vazio e 3 perderam o
+    grau, porque o reaproveitamento (feito para texto repetido ENTRE processos) valia também para a versão anterior do
+    próprio laudo. A versão nova herda aqueles juízos, sem gastar cota. Achado de documento que mudou não entra."""
+    docs = {r["doc_id"]: r["sha"] for r in p.reusos
+            if r["src"]["processo"] == p.processo and r["src"]["doc_id"] == r["doc_id"]}
+    if not docs:
+        return [], set(), None
+    linhas = con.execute(
+        "SELECT resposta, motor FROM laudo_fatias WHERE processo = %s AND laudo_chave IN (SELECT laudo_chave FROM "
+        "pericia_textos_lidos WHERE processo = %s AND versao = %s AND doc_id = ANY(%s)) ORDER BY em, idx",
+        (p.processo, p.processo, versao_julgamento(), list(docs))).fetchall()
+    out = []
+    for resp, _ in linhas:
+        c = {}
+        for n, e in resp.items():
+            if isinstance(e, dict) and e.get("achados"):
+                vivos = [a for a in e["achados"] if docs.get(a.get("doc_id")) == a.get("doc_sha")]
+                if not vivos:                    # a prova do eixo sumiu dos autos: o grau dela não se sustenta
+                    continue
+                e = {**e, "achados": vivos}
+            c[n] = e
+        out.append(c)
+    return out, set(docs) if out else set(), linhas[-1][1] if linhas else None
+
+
 def achados_reaproveitados(con, p: Preparo) -> dict[str, list[dict]]:
     """eixo → achados ANCORADOS no texto reaproveitado, vindos do laudo vigente do processo de origem, com o documento
     deste processo (mesmo doc_sha/página/offset/citação: o texto normalizado é o mesmo). Não mexem no grau: o grau
     é do conjunto dos autos de cada processo; o achado entra como prova citável."""
     out: dict[str, list[dict]] = {}
     for r in p.reusos:
+        if (r["src"]["processo"], r["src"]["doc_id"]) == (p.processo, r["doc_id"]):      # entra em julgamentos_proprios
+            continue
         v = laudo_vigente(con, r["src"]["processo"])
         for nome, e in ((v or {}).get("laudo") or {}).get("eixos", {}).items():
             for a in list(e.get("achados") or []) + list(e.get("achados_reaproveitados") or []):
@@ -1459,7 +1488,8 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
     cnpj_ok = bool(re.sub(r"\D", "", cnpj or "")) or any(f.get("tipo") == "cnpj" for f in fatos)
     cerebro = cerebro if cerebro is not None else {"estado": INDISPONIVEL, "motivo": "não consultado"}
     contribs, invalidas = [], []
-    motor = modelo
+    herdadas, docs_herdados, motor_anterior = julgamentos_proprios(con, p)
+    motor = (motor_anterior if not p.fatias else None) or modelo
     pre = getattr(juiz, "pre_lote", None)                  # Batch API: todas as fatias sem resposta num lote só
     if pre is not None:
         pre([(f.chave, *montar_prompt(p, f, ob_paga=ob_paga, cerebro=cerebro, sinais=sinais, ficha=ficha,
@@ -1488,8 +1518,12 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
             continue
         salvar_fatia(con, processo, p.chave, f, c, r.motor)
         contribs.append(c)
-    laudo = montar_laudo(p, contribs, invalidas, modelo=motor, ob_paga=ob_paga, cnpj_resolvido=cnpj_ok,
+    laudo = montar_laudo(p, herdadas + contribs, invalidas, modelo=motor, ob_paga=ob_paga, cnpj_resolvido=cnpj_ok,
                          cerebro=cerebro)
+    if herdadas:
+        cob = laudo["cobertura"]
+        cob.update(fatias_validas=len(contribs), fatias_herdadas=len(herdadas),
+                   docs_julgados=cob["docs_julgados"] + len(docs_herdados))
     if p.fora_da_porta:
         laudo["fora_da_porta"] = p.fora_da_porta
     laudo["fonte_texto"] = p.fonte_texto
