@@ -1033,12 +1033,13 @@ def versao_julgamento() -> str:
     return f"{PROMPT_VERSION}|{MODELO}|{VERSAO}"
 
 
-def textos_ja_julgados(con) -> dict[str, dict]:
-    """texto_sha (saída do E4/E5) → a 1ª perícia daquele texto nesta versão (forma de `fatos.textos_ja_lidos`)."""
+def textos_ja_julgados(con, so: list[str] | None = None) -> dict[str, dict]:
+    """`so`: apenas estes textos (os do processo). texto_sha (saída do E4/E5) → a 1ª perícia daquele texto nesta versão (forma de `fatos.textos_ja_lidos`)."""
     out: dict[str, dict] = {}
     for ts, sha, cab, corte, chars, proc, doc in con.execute(
             "SELECT texto_sha, sha, cabeca, corte, chars, processo, doc_id FROM pericia_textos_lidos WHERE versao = %s "
-            "AND texto_sha IS NOT NULL ORDER BY em, processo, doc_id", (versao_julgamento(),)):
+            "AND texto_sha IS NOT NULL AND (%s::text[] IS NULL OR texto_sha = ANY(%s::text[])) "
+            "ORDER BY em, processo, doc_id", (versao_julgamento(), so, so)):
         out.setdefault(ts, {"sha": sha, "cabeca": cab, "corte": corte, "chars": chars, "processo": proc,
                             "doc_id": doc})
     return out
@@ -1448,7 +1449,7 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
              cerebro: dict | None = None, eixos: tuple[str, ...] | None = None, modelo: str = MODELO,
              sinais: list[dict] | None = None, con_cap=None, ficha: dict | None = None,
              regras: list | None = None) -> dict:
-    p = preparar(processo, fatos, eixos=eixos, con_cap=con_cap, textos_lidos=textos_ja_julgados(con),
+    p = preparar(processo, fatos, eixos=eixos, con_cap=con_cap, textos_lidos=textos_ja_julgados(con, so=E8.saidas_do_processo(con_cap, processo)),
                  origem=origem_da_ficha(ficha))
     base = {"processo": processo, "chave": p.chave, "fatias": [f.chave for f in p.fatias], "fatias_julgadas_agora": 0,
             "fonte_texto": p.fonte_texto, "docs_reaproveitados": len(p.reusos)}

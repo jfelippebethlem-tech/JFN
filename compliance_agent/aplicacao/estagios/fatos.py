@@ -562,13 +562,24 @@ def ja_lidos(con, prompt_version: str = PROMPT_VERSION, modelo: str = MODELO) ->
                                       (versoes_lidas(prompt_version, modelo),))}
 
 
-def textos_ja_lidos(con, prompt_version: str = PROMPT_VERSION, modelo: str = MODELO) -> dict[str, dict]:
+def saidas_do_processo(con_cap, processo: str) -> list[str]:
+    """Os textos de saída do E4/E5 do processo — tudo o que `acervo_do_estagio` pode perguntar a `textos_lidos`."""
+    if con_cap is None:                          # legado: o acervo nem consulta `textos_lidos`
+        return []
+    return [r[0] for r in con_cap.execute("SELECT DISTINCT saida_sha FROM transformacao WHERE processo = %s AND "
+                                          "saida_sha IS NOT NULL", (processo,)).fetchall()]
+
+
+def textos_ja_lidos(con, prompt_version: str = PROMPT_VERSION, modelo: str = MODELO,
+                    so: list[str] | None = None) -> dict[str, dict]:
     """texto_sha (saída do E4/E5) → a 1ª leitura dele nesta versão do prompt (sha normalizado, cabeça, corte,
-    tamanho e de que processo/documento vieram os fatos)."""
+    tamanho e de que processo/documento vieram os fatos). `so`: apenas estes textos — cada job de UM processo baixava a
+    tabela inteira pela rede (22/12/2026 medido: 41.770 linhas, 6,6 s da VM-1 e > 95 s do it-campo; filtrado, 0,05 s)."""
     out: dict[str, dict] = {}
     for ts, sha, cab, corte, chars, proc, doc in con.execute(
             "SELECT texto_sha, sha, cabeca, corte, chars, processo, doc_id FROM docs_lidos WHERE versao = ANY(%s) AND "
-            "texto_sha IS NOT NULL ORDER BY em, processo, doc_id", (versoes_lidas(prompt_version, modelo),)):
+            "texto_sha IS NOT NULL AND (%s::text[] IS NULL OR texto_sha = ANY(%s::text[])) ORDER BY em, processo, doc_id",
+            (versoes_lidas(prompt_version, modelo), so, so)):
         out.setdefault(ts, {"sha": sha, "cabeca": cab, "corte": corte, "chars": chars, "processo": proc,
                             "doc_id": doc})
     return out
@@ -729,7 +740,8 @@ def leitor_assinatura(con_fluxo=None) -> Leitor:
 # ══ 5. o processo inteiro (handler) e a conferência (efeito) ═══════════════════════════════════════════════════
 def ler_processo(con, processo: str, leitor: Leitor, via: str = "assinatura", con_cap=None) -> dict:
     lidos = ja_lidos(con)
-    p = preparar(processo, lidos, tabelas_lidas(con), con_cap=con_cap, textos_lidos=textos_ja_lidos(con))
+    p = preparar(processo, lidos, tabelas_lidas(con), con_cap=con_cap,
+                 textos_lidos=textos_ja_lidos(con, so=saidas_do_processo(con_cap, processo)))
     registrar_textos(con, p, lidos)
     base = {"processo": processo, "chave": p.chave, "versao": versao_chave(), "estagio_versao": VERSAO,
             "fatias": [f.chave for f in p.fatias] + [r["chave"] for r in p.reusos], "fatias_lidas_agora": 0,

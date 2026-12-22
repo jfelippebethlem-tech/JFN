@@ -354,3 +354,20 @@ def test_normalizar_tira_byte_nul_que_o_postgresql_recusa():
     """27/11/2026: 2 jobs do E8 quebravam com «PostgreSQL text fields cannot contain NUL (0x00) bytes»."""
     t, cabeca, corte = F.normalizar_texto("[Despacho (1)]\nDe\x00spacho do fiscal\x00", "Despacho (1)")
     assert "\x00" not in t and "\x00" not in cabeca and t == "Despacho do fiscal"
+
+
+@precisa_pg
+def test_textos_ja_lidos_filtrado_e_igual_ao_recorte_do_inteiro(pg):
+    """22/12/2026: cada job baixava `docs_lidos` inteira pela rede; o filtro tem de dar o MESMO, com a 1ª leitura valendo."""
+    con, _ = pg
+    v = F.versoes_lidas(F.PROMPT_VERSION, F.MODELO)[0]
+    cols = {r[0] for r in con.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'docs_lidos' "
+                                      "AND table_schema = current_schema()")}
+    assert "texto_sha" in cols
+    for i, (ts, sha) in enumerate((("t1", "a"), ("t1", "b"), ("t2", "c"), (None, "d"))):
+        con.execute("INSERT INTO docs_lidos(sha, versao, processo, doc_id, em, texto_sha, cabeca, corte, chars) "
+                    "VALUES (%s,%s,'P',%s,%s,%s,'c',0,9)", (sha, v, str(i), f"2026-12-0{i + 1}T00:00:00", ts))
+    tudo = F.textos_ja_lidos(con)
+    assert set(tudo) == {"t1", "t2"} and tudo["t1"]["sha"] == "a"
+    assert F.textos_ja_lidos(con, so=["t1", "nao-existe"]) == {"t1": tudo["t1"]}
+    assert F.textos_ja_lidos(con, so=[]) == {} == F.textos_ja_lidos(con, so=F.saidas_do_processo(None, "P"))
