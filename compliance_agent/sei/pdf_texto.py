@@ -77,6 +77,7 @@ def gravar_doc(fp, titulo: str, texto: str, anexo_bytes: bytes | None = None) ->
     from pathlib import Path
     fp = Path(fp)
     if anexo_bytes and anexo_bytes[:5] == b"%PDF-":
+        fp.unlink(missing_ok=True)      # cópia unida por hardlink (tools/hd2_repetidos): nunca regravar no lugar
         fp.write_bytes(anexo_bytes)
         return True
     if len((texto or "").strip()) < 15:
@@ -85,6 +86,7 @@ def gravar_doc(fp, titulo: str, texto: str, anexo_bytes: bytes | None = None) ->
     escrever_texto(doc, titulo, texto)
     ok = any(p.get_text().strip() for p in doc)
     if ok:
+        fp.unlink(missing_ok=True)
         doc.save(str(fp))
     doc.close()
     return ok

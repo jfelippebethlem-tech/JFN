@@ -1811,6 +1811,32 @@ rotinas:
     - {cron: 35 * * * *}
     origem: [novo-20261222-alivio-disco-vm3]
     efeito: {descricao: 'Alívio de disco (vm3): rodou até o fim', so_rc: 'rc 0 + JSON com disco antes/depois e apagados (diário em data/logs/alivio_disco.jsonl)'}
+  repetidos_cache_vm3:
+    estagio: E17
+    descricao: 'PDF idêntico guardado em mais de uma pasta de captura (vm3) vira um conteúdo só, com todos os caminhos valendo (hardlink; sha256 do arquivo inteiro). Dono 22/12/2026: «porque vc esta guardando arquivos e documentos repetidos?»'
+    comando: ['{py}', tools/hd2_repetidos.py, data/sei_cache, --qualquer-nome, --aplicar, --teto-gb, '60']
+    env: {JFN_MAQUINA: vm3}
+    nos: [vm3]
+    timeout_s: 10800
+    recursos: [disco]
+    agenda:
+    # 22/12/2026: 31.929 PDFs repetidos no it-campo (74,8 GB) e 8.730 na VM-3 (23,3 GB): o mesmo anexo entra em vários processos.
+    - {cron: 20 5 * * *}
+    origem: [novo-20261222-repetidos-cache]
+    efeito: {descricao: 'Repetidos do cache (vm3): rodou até o fim', so_rc: 'rc 0 + JSON com grupos, juntados e GB liberados'}
+  repetidos_cache_itcampo:
+    estagio: E17
+    descricao: 'PDF idêntico guardado em mais de uma pasta de captura (itcampo) vira um conteúdo só, com todos os caminhos valendo (hardlink; sha256 do arquivo inteiro). Dono 22/12/2026: «porque vc esta guardando arquivos e documentos repetidos?»'
+    comando: ['{py}', tools/hd2_repetidos.py, data/sei_cache, --qualquer-nome, --aplicar, --teto-gb, '150']
+    env: {JFN_MAQUINA: itcampo}
+    nos: [itcampo]
+    timeout_s: 10800
+    recursos: [disco]
+    agenda:
+    # 22/12/2026: 31.929 PDFs repetidos no it-campo (74,8 GB) e 8.730 na VM-3 (23,3 GB): o mesmo anexo entra em vários processos.
+    - {cron: 20 6 * * *}
+    origem: [novo-20261222-repetidos-cache]
+    efeito: {descricao: 'Repetidos do cache (itcampo): rodou até o fim', so_rc: 'rc 0 + JSON com grupos, juntados e GB liberados'}
   alivio_disco_itcampo:
     estagio: E17
     descricao: 'Alívio de disco (itcampo): apaga do cache de captura o PDF com cópia conferida no arquivo frio; só age com o disco ≥ 80% (dono 12/12/2026: «nada é pra ficar sem storage»)'

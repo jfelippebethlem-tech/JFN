@@ -194,6 +194,7 @@ class NavegadorPublico:
                     corpo, v = b"", f"falhou: {type(e).__name__}"
                 if corpo:
                     nome = f"{i:03d}{'.pdf' if corpo[:4] == b'%PDF' else '.html'}"
+                    (outdir / nome).unlink(missing_ok=True)      # cópia unida por hardlink: nunca regravar no lugar
                     (outdir / nome).write_bytes(corpo)
                     donos[nome] = idd
                     ok, v = True, via_doc

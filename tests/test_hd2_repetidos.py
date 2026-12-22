@@ -27,3 +27,12 @@ def test_banco_nunca_entra(tmp_path):
     x = b"x" * H.MINIMO
     _arq(tmp_path / "a/c.db", x), _arq(tmp_path / "b/c.db", x)
     assert H.rodar(tmp_path, aplicar=True)["grupos"] == 0
+
+
+def test_nomes_diferentes_so_juntam_quando_pedido_e_regravar_nao_contamina_a_outra(tmp_path):
+    from compliance_agent.sei.pdf_texto import gravar_doc
+    x = b"%PDF-" + b"x" * H.MINIMO
+    a, b = _arq(tmp_path / "a/000.pdf", x), _arq(tmp_path / "b/017.pdf", x)
+    assert H.rodar(tmp_path, aplicar=True)["juntados"] == 0
+    assert H.rodar(tmp_path, aplicar=True, qualquer_nome=True)["juntados"] == 1 and a.stat().st_ino == b.stat().st_ino
+    assert gravar_doc(a, "t", "", b"%PDF-novo") and b.read_bytes() == x          # recaptura de um não muda o outro

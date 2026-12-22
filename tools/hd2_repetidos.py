@@ -8,6 +8,7 @@ hardlink faria a mudança de um aparecer no outro.
 
     python tools/hd2_repetidos.py /mnt/f                 # simula: quanto há
     python tools/hd2_repetidos.py /mnt/f --aplicar [--teto-gb 60]
+    python tools/hd2_repetidos.py data/sei_cache --qualquer-nome --aplicar     # 22/12/2026: 74,8 GB repetidos no it-campo
 """
 from __future__ import annotations
 
@@ -32,8 +33,8 @@ def sha256(p: Path) -> str:
     return h.hexdigest()
 
 
-def candidatos(raiz: Path) -> list[list[Path]]:
-    """Grupos de mesmo (nome, tamanho) que ainda ocupam mais de um conteúdo no disco."""
+def candidatos(raiz: Path, qualquer_nome: bool = False) -> list[list[Path]]:
+    """Grupos de mesmo (nome, tamanho) — ou só tamanho, com `qualquer_nome` — que ainda ocupam mais de um conteúdo no disco."""
     g: dict[tuple[str, int], dict[int, Path]] = defaultdict(dict)
     for d, subs, nomes in os.walk(raiz):
         subs[:] = [s for s in subs if s not in FORA]
@@ -46,7 +47,7 @@ def candidatos(raiz: Path) -> list[list[Path]]:
             except OSError:
                 continue
             if st.st_size >= MINIMO and not p.is_symlink():
-                g[(n, st.st_size)].setdefault(st.st_ino, p)
+                g[("" if qualquer_nome else n, st.st_size)].setdefault(st.st_ino, p)
     return sorted((list(x.values()) for x in g.values() if len(x) > 1), key=lambda v: -v[0].stat().st_size)
 
 
@@ -58,8 +59,8 @@ def juntar(fica: Path, sai: Path) -> None:
     os.replace(tmp, sai)
 
 
-def rodar(raiz: Path, aplicar: bool = False, teto_gb: float = 60.0) -> dict:
-    grupos = candidatos(raiz)
+def rodar(raiz: Path, aplicar: bool = False, teto_gb: float = 60.0, qualquer_nome: bool = False) -> dict:
+    grupos = candidatos(raiz, qualquer_nome)
     r = {"grupos": len(grupos), "possivel_gb": round(sum(v[0].stat().st_size * (len(v) - 1) for v in grupos) / 1e9, 2),
          "juntados": 0, "liberado_gb": 0.0, "conteudo_diferente": 0, "falhas": 0}
     livre = 0
@@ -93,11 +94,12 @@ def main() -> int:
     ap.add_argument("raiz", type=Path)
     ap.add_argument("--aplicar", action="store_true")
     ap.add_argument("--teto-gb", type=float, default=60.0)
+    ap.add_argument("--qualquer-nome", action="store_true", help="cache de captura: o mesmo PDF tem nome diferente em cada processo")
     a = ap.parse_args()
     if not a.raiz.is_dir():
         print(f"hd2_repetidos: {a.raiz} não está montado", file=sys.stderr)
         return 75
-    r = rodar(a.raiz, a.aplicar, a.teto_gb)
+    r = rodar(a.raiz, a.aplicar, a.teto_gb, a.qualquer_nome)
     print("hd2_repetidos: " + json.dumps(r, ensure_ascii=False))
     return 1 if r["falhas"] else 0
 

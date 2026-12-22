@@ -323,6 +323,7 @@ def _gravar_peca(pdf: "fitz.Document", paginas: list[int], fp: Path, titulo: str
                             achou = True
             if achou:
                 pg.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE)
+        Path(fp).unlink(missing_ok=True)      # cópia unida por hardlink: nunca regravar no lugar
         peca.save(str(fp), garbage=3, deflate=True)
     finally:
         peca.close()

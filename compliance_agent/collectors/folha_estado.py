@@ -85,9 +85,8 @@ _SIZE = 50  # máximo aceito pela API (validação rejeita >50 e <10)
 # pior: o coletor caminhava, o dedup descartava tudo (medido: 2.000 registros, 0 novos) e ao chegar
 # em totalPages=18.199 marcaria a competência como COMPLETA com 575 de 909.916 linhas (0,06%).
 # Na faixa válida o mesmo teste rendeu 458 novos em 2.000. `size` não contorna (>50 dá HTTP 400).
-# Continua valendo como GUARDA: com a partição por `codCargo` a maior fatia medida tem 340 páginas,
-# então chegar aqui significa que a fonte mudou — é aviso (`teto_da_fonte`), nunca "completa".
-_PAGINA_MAX = 10_000
+# Desde 22/12/2026 a leitura é por órgão, inteira, e não chega nessa página.
+
 # Esperas pelo banco antes de desistir do lote: 15+30+...+90 s ≈ 5,5 min. A varredura completa
 # leva horas e cruza com o `sweep_sei` (cron */30) escrevendo no mesmo compliance.db.
 _ESPERAS_BANCO = 6
