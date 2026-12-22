@@ -286,11 +286,24 @@ def garantir_fixo(k: int, exe: str, args=None) -> str | None:
     return None
 
 
+async def _fechar_abas_orfas(ctx) -> None:
+    """A vaga é exclusiva: aba do SEI aberta quando ela troca de mão é de job morto (recarga, timeout) e nunca fecharia.
+    22/12/2026: 7 órfãs no it-campo, uma com 3 GB — a máquina inteira parou por falta de memória."""
+    from playwright.async_api import Error as _ErroPW
+    for velha in list(getattr(ctx, "pages", [])):
+        if velha.url != "about:blank":
+            try:
+                await asyncio.wait_for(velha.close(), 15)
+            except (_ErroPW, TimeoutError):
+                print("aba órfã não fechou", flush=True)
+
+
 async def navegador_sei(pw, *, args=None, user_agent: str | None = _UA_DESKTOP, **launch_kw):
     """(browser, contexto, fixo). Com SEI_CDP_URL conecta no navegador FIXO da sessão — aberto e logado, uma janela
     que não abre e fecha a cada processo (dono, 15/11/2026: "apenas abrindo e fechando tudo... faça direito");
     sem ela, lança um como sempre. O corte do visualizador de PDF vale nos dois."""
     cdp = os.environ.get("SEI_CDP_URL")
+    vaga_nova = not cdp and _SLOT_FIXO is None
     if not cdp and vagas_fixo():
         k = reservar_vaga_fixo(vagas_fixo())
         if k is None:
@@ -306,6 +319,8 @@ async def navegador_sei(pw, *, args=None, user_agent: str | None = _UA_DESKTOP, 
             try:
                 b = await pw.chromium.connect_over_cdp(cdp, timeout=60000)
                 ctx = b.contexts[0] if b.contexts else await b.new_context(ignore_https_errors=True, locale="pt-BR")
+                if vaga_nova:
+                    await _fechar_abas_orfas(ctx)
                 await sem_visualizador_pdf(ctx)
                 return b, ctx, True
             except _ErroPW as exc:

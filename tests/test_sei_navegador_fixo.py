@@ -93,3 +93,36 @@ def test_limpeza_de_orfaos_preserva_o_navegador_fixo():
     from pathlib import Path
     cmd = " ".join(P.comando_navegador(Path("/s/s1"), "integras", 1, "/x/chrome"))
     assert G.PRESERVE_FIXO in cmd
+
+
+def _pw_com_aba_orfa(monkeypatch):
+    orfa, branca = _Pg("x"), _Pg("x")
+    orfa.url = "https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_trabalhar"
+    pw = _PW()
+    pw.chromium.b.contexts[0].pages = [orfa, branca]
+    monkeypatch.setattr(SR, "garantir_fixo", lambda k, exe, args=None: f"http://127.0.0.1:{9500 + k}")
+    pw.chromium.executable_path = "chrome"
+    return pw, orfa, branca
+
+
+def test_vaga_nova_fecha_a_aba_que_um_job_morto_deixou(monkeypatch, tmp_path):
+    """22/12/2026: 8 vagas livres com 7 abas órfãs no it-campo; uma ocupava 3 GB + 1,9 GB de troca."""
+    monkeypatch.delenv("SEI_CDP_URL", raising=False)
+    monkeypatch.setenv(SR.ENV_FIXO_VAGAS, "1")
+    monkeypatch.setenv("JFN_SEI_FIXO_DIR", str(tmp_path))
+    monkeypatch.setattr(SR, "_SLOT_FIXO", None)
+    pw, orfa, branca = _pw_com_aba_orfa(monkeypatch)
+    asyncio.run(SR.navegador_sei(pw))
+    assert orfa.fechada and not branca.fechada            # a branca segura a janela aberta
+    minha = _Pg("x")
+    minha.url = "https://sei.rj.gov.br/sei/"
+    pw.chromium.b.contexts[0].pages = [minha, branca]
+    asyncio.run(SR.navegador_sei(pw))                     # 2ª chamada do MESMO processo: a aba é dele
+    assert not minha.fechada
+
+
+def test_navegador_da_sessao_por_cdp_nao_tem_aba_fechada(monkeypatch):
+    monkeypatch.setenv("SEI_CDP_URL", "http://127.0.0.1:9301")
+    pw, orfa, _ = _pw_com_aba_orfa(monkeypatch)
+    asyncio.run(SR.navegador_sei(pw))
+    assert not orfa.fechada

@@ -1,4 +1,4 @@
-"""Saúde do it-campo — GPU, quedas e integridade depois de queda. Uma passada (esteira, E18, */15 na VM-1).
+"""Saúde do it-campo — GPU, memória do WSL, quedas e integridade depois de queda. Uma passada (esteira, E18, */15 na VM-1).
 
 POR QUE (dono, 11/12/2026: «essa queda não pode gerar corrupção sem ser vista ou lembrada»). Em 09/12 21h37 o driver
 da NVIDIA registrou TDR («UCodeReset», nvlddmkm 153) SEM recuperação; a GPU ficou travada ~27 h (vLLM do OCR em estado
@@ -99,7 +99,7 @@ def sondar() -> dict:
         d = json.loads(r.stdout.strip().splitlines()[-1])
     except (OSError, subprocess.TimeoutExpired, ValueError, IndexError) as e:
         return {"t": agora, "ok": False, "erro": type(e).__name__}
-    return {"t": agora, "ok": True, **d, "gpu_wsl": sondar_gpu_wsl()}
+    return {"t": agora, "ok": True, **d, "gpu_wsl": sondar_gpu_wsl(), "memoria_wsl": sondar_memoria_wsl()}
 
 
 def sondar_gpu_wsl() -> str:
@@ -117,6 +117,28 @@ def sondar_gpu_wsl() -> str:
         return "sem_resposta"
     except OSError:
         return "nao_medido"
+
+
+# 22/12/2026: 42 «page allocation failure» em 80 min derrubaram claude.exe, ssh e rclone, e 7 abas do SEI deixadas por job
+# morto prendiam 7 GB; nada avisou. Mede os dois e, havendo falha, compacta a memória na hora (não mata nada).
+_MEMORIA_WSL = r"""
+f=$(journalctl -k --no-pager --since '-60 min' 2>/dev/null | grep -c 'page allocation failure')
+[ "$f" -gt 0 ] && echo 1 > /proc/sys/vm/compact_memory
+o=0; for k in 1 2 3 4 5 6 7 8; do t=/home/iterj/.cache/jfn-sei-fixo/vaga$k.lock; [ -e $t ] && flock -n $t true &&
+  o=$((o + $(curl -s -m 3 http://127.0.0.1:950$k/json/list | grep -c '"url": "https://sei.rj.gov.br'))); done
+p=$(sed -n 's/^full .*avg300=\([0-9.]*\).*/\1/p' /proc/pressure/memory)
+echo "{\"falhas_1h\": $f, \"abas_orfas\": $o, \"pressao\": ${p:-0}, \"reserva_kb\": $(cat /proc/sys/vm/min_free_kbytes)}"
+"""
+MEMORIA_FALHAS_MAX, MEMORIA_PRESSAO_MAX, ABAS_ORFAS_MAX, RESERVA_MIN_KB = 2, 10.0, 3, 786432
+
+
+def sondar_memoria_wsl() -> dict | None:
+    """Memória contígua, pressão e abas órfãs dentro do WSL (root: só ele lê o núcleo). None = não medido."""
+    try:
+        r = _ssh("wsl -d Ubuntu -u root -- bash -s", entrada=_MEMORIA_WSL, prazo=90)
+        return json.loads(r.stdout.replace("\x00", "").strip().splitlines()[-1])
+    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+        return None
 
 
 WSL_MUDO_PASSADAS = 2         # passadas seguidas (15 min cada) sem resposta do WSL antes de agir: uma só pode ser carga
@@ -214,6 +236,16 @@ def avaliar(est: dict | None, agora: float | None = None) -> list[dict]:
                                          if est.get("wsl_remedio") else ""),
                     "acao_humana": "o job dá `wsl --shutdown` sozinho na 2ª passada; se persistir depois do remédio, "
                                    "conferir o batimento do nó e a tarefa JFN-Fluxo-Boot (skill itcampo-queda)"})
+    m = est.get("memoria_wsl") or {}
+    if m.get("falhas_1h", 0) > MEMORIA_FALHAS_MAX or m.get("pressao", 0) > MEMORIA_PRESSAO_MAX \
+            or m.get("reserva_kb", RESERVA_MIN_KB) < RESERVA_MIN_KB:
+        out.append({"chave": "memoria_wsl", "titulo": f"WSL do it-campo sem memória contígua: {m['falhas_1h']} falhas em 1 h, "
+                    f"pressão {m['pressao']:.0f}%, reserva {m['reserva_kb']} kB — claude.exe, ssh e rclone caem",
+                    "acao_humana": "aplicar deploy/itcampo/90-jfn-memoria.conf (sysctl) e ver quem ocupa a memória: "
+                                   "navegador do SEI (unidades jfn-sei-fixo-*) ou OCR"})
+    if m.get("abas_orfas", 0) > ABAS_ORFAS_MAX:
+        out.append({"chave": "abas_orfas", "titulo": f"{m['abas_orfas']} abas do SEI abertas em vagas livres do it-campo",
+                    "acao_humana": "job morto deixou a aba: sei_reader._fechar_abas_orfas devia fechá-la na troca da vaga"})
     if est.get("tdr_24h") and not est.get("tdr_recuperou_24h"):
         out.append({"chave": "tdr", "titulo": f"{est['tdr_24h']} TDR do driver NVIDIA em 24 h sem recuperação",
                     "acao_humana": "conferir driver (oficial mais novo) e o que usava a GPU na hora (vLLM do OCR)"})

@@ -106,3 +106,10 @@ def test_c_quase_cheio_vira_item_e_com_folga_nao():       # 21/12/2026: C: a 0 b
     def com(gb):
         return {**BOM, "volumes": [{"letra": "C", "rotulo": "Acer", "saude": "Healthy", "livre_gb": gb}]}
     assert "disco_c_cheio" in chaves(com(0.0)) and "disco_c_cheio" not in chaves(com(120.0))
+
+
+def test_memoria_fragmentada_e_abas_orfas_abrem_item():          # os números medidos em 22/12/2026, antes e depois
+    ruim = {"falhas_1h": 42, "abas_orfas": 7, "pressao": 16.4, "reserva_kb": 45056}
+    bom = {"falhas_1h": 0, "abas_orfas": 0, "pressao": 1.2, "reserva_kb": 786432}
+    assert {"memoria_wsl", "abas_orfas"} <= chaves({**BOM, "memoria_wsl": ruim})
+    assert chaves({**BOM, "memoria_wsl": bom}) == set() == chaves({**BOM, "memoria_wsl": None})
