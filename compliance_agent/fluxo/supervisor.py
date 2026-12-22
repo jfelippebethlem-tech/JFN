@@ -296,11 +296,13 @@ class Supervisor:
         slots_dados = self.slots is not None
         self.slots = dict(self.slots if slots_dados else governador.SLOTS_INICIAIS.get(self.no, {}))
         self._env_boot = interruptores.capturar_ambiente()   # drop-in/.env do nó: o degrau «ambiente» dos interruptores
-        self._interruptores_lidos_em = 0.0
+        # nunca 0.0: `monotonic` conta desde o BOOT, e na máquina ligada há menos de RELER_S a 1ª leitura era pulada —
+        # it-campo, 22/12/2026: 4 quedas seguidas do supervisor sem `vagas_claude` depois do `wsl --shutdown`
+        self._interruptores_lidos_em = float("-inf")
         self._interruptores_publicados: dict | None = None
         self._hash_grafo = None                      # só o grafo REAL (lido do yaml) se recarrega a quente
         self._teto_vivo: dict[str, int] = {}         # teto adaptativo vigente (fluxo.teto_adaptativo), relido a cada 60 s
-        self._teto_lido_em = 0.0
+        self._teto_lido_em = float("-inf")
         if self.grafo is None:                       # o grafo real: inválido ⇒ o supervisor não sobe (portão)
             self._hash_grafo = _hash_yaml()
             g = grafo_mod.carregar()

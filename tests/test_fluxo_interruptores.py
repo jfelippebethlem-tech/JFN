@@ -186,6 +186,7 @@ def test_supervisor_le_os_interruptores_e_publica_o_que_aplicou(esquema_tmp, mon
     c.execute("TRUNCATE interruptores, metricas")
     I.definir(c, "vagas_claude", "5", no="vm1", por="teste")
     I.definir(c, "sem_assinatura", "1", por="teste")
+    monkeypatch.setattr(S.time, "monotonic", lambda: 5.0)                 # máquina que acabou de ligar (it-campo, 22/12)
     sup = S.Supervisor(no="vm1", dsn=DSN, esquema=esquema_tmp, isolamento="subprocesso",
                        chave_lideranca=chave_lock(), medir=lambda: S.governador.Medida())
     try:
@@ -194,7 +195,7 @@ def test_supervisor_le_os_interruptores_e_publica_o_que_aplicou(esquema_tmp, mon
         rot = c.execute("SELECT rotulos FROM metricas WHERE nome = %s AND no = 'vm1'", (I.METRICA,)).fetchone()[0]
         assert rot["vagas_claude"] == {"valor": "5", "origem": "interruptor do nó vm1"}
         I.limpar(c, "vagas_claude", no="vm1")
-        sup._interruptores_lidos_em = 0.0
+        sup._interruptores_lidos_em = float("-inf")
         sup.aplicar_interruptores()
         assert sup.vagas_claude == S.VAGAS_CLAUDE["vm1"]                  # sem interruptor: o padrão do nó
         st = I.status(c, ("vm1",))
