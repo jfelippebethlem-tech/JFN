@@ -171,3 +171,17 @@ if __name__ == "__main__":
         print(f"UG {cod}: {nome_canonico(cod, '(sem mapeamento)')}")
         print(f"rótulo: {rotulo(cod, 'Secretaria de Estado de Infraestrutura e Obras')}")
         print(f"alias: {ALIASES.get(cod, {})}")
+
+
+def achar(texto: str) -> list[str]:
+    """UGs pelo código, nome de tela, sigla ou nome completo («loterj», «saúde», «133100»). Nome igual ao de tela ganha."""
+    import unicodedata
+    n = lambda t: " ".join(unicodedata.normalize("NFD", str(t)).encode("ascii", "ignore").decode().lower().split())  # noqa: E731
+    alvo = n(texto)
+    if len(alvo) == 6 and alvo.isdigit():
+        return [alvo]
+    if len(alvo) < 2:
+        return []
+    t = _curadoria()
+    exato = [u for u, x in t.items() if alvo in (n(x["curto"]), n(x["nome"].split(" — ")[0]))]
+    return exato or [u for u, x in t.items() if f" {alvo}" in f" {n(x['curto'])} {n(x['nome'])}"]

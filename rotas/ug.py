@@ -95,6 +95,55 @@ def api_ug_ficha(ug: str = ""):
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
 
+def _pago(ugs_: list[str], ano: int, credor: str) -> dict:
+    from compliance_agent import ugs
+    from compliance_agent.cruzamentos_intel import _ob_paga
+    from compliance_agent.reporting.intel_base import SQL_CREDOR_TERCEIRO_SIAFE as TERC
+    con = _ro(linhas=True)
+    try:
+        onde = f"{_ob_paga(con)} AND {TERC} AND valor > 0 AND exercicio = ?"
+        args: list = [ano]
+        if ugs_:
+            onde += f" AND ug_emitente IN ({','.join('?' * len(ugs_))})"
+            args += ugs_
+        if credor:
+            doc = re.sub(r"\D", "", credor)
+            onde += " AND credor LIKE ?" if len(doc) >= 8 else " AND upper(nome_credor) LIKE upper(?)"
+            args.append(f"{doc}%" if len(doc) >= 8 else f"%{credor}%")
+        tot = con.execute(f"SELECT COUNT(*) n, ROUND(SUM(valor),2) t, MAX(data_emissao_iso) ate, COUNT(DISTINCT credor) c "
+                          f"FROM ob_orcamentaria_siafe WHERE {onde}", args).fetchone()
+        orgaos = [{"ug": r[0], "nome": ugs.nome_canonico(r[0], f"UG {r[0]}"), "n_ob": r[1], "total": r[2]} for r in con.execute(
+            f"SELECT ug_emitente, COUNT(*), ROUND(SUM(valor),2) t FROM ob_orcamentaria_siafe WHERE {onde} "
+            f"GROUP BY ug_emitente ORDER BY t DESC LIMIT 15", args)]
+        credores = [{"credor": _mascarar_doc(r[0]), "nome": r[1], "n_ob": r[2], "total": r[3]} for r in con.execute(
+            f"SELECT credor, MAX(nome_credor), COUNT(*), ROUND(SUM(valor),2) t FROM ob_orcamentaria_siafe WHERE {onde} "
+            f"GROUP BY credor ORDER BY t DESC LIMIT 15", args)]
+    finally:
+        con.close()
+    return {"ok": True, "estado": "VERIFICADO" if tot["n"] else "INDISPONIVEL", "ano": ano, "total": tot["t"], "n_ob": tot["n"],
+            "n_credores": tot["c"], "ultima_ob": tot["ate"], "orgaos": orgaos, "credores": credores,
+            "fonte": "SIAFE-Rio — Ordem Bancária paga a terceiros (credor CPF/CNPJ, valor > 0); empenho não entra"}
+
+
+@router.get("/api/pago")
+def api_pago(orgao: str = "", credor: str = "", ano: int = 0):
+    """Resposta rápida a «quanto o órgão X pagou» e «quanto a empresa Y recebeu», sem gerar relatório (22/12/2026: o
+    Yoda pedia um PDF para responder uma pergunta de uma linha)."""
+    from datetime import date
+
+    from compliance_agent import ugs
+    ano, credor = ano or date.today().year, " ".join((credor or "").split())
+    alvo = ugs.achar(orgao) if orgao.strip() else []
+    if orgao.strip() and not alvo:
+        return JSONResponse({"ok": False, "erro": f"não achei órgão com «{orgao}»; tente a sigla ou o código da UG"}, status_code=404)
+    if not alvo and len(credor) < 3:
+        return JSONResponse({"ok": False, "erro": "informe orgao= (nome, sigla ou UG) e/ou credor= (nome ou CNPJ)"}, status_code=400)
+    try:
+        return JSONResponse(_cache_calc(f"pago:{','.join(alvo)}:{ano}:{credor.lower()}", 1800, lambda: _pago(alvo, ano, credor)))
+    except (sqlite3.Error, OSError) as exc:
+        return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
+
+
 def _mascarar_doc(v):
     d = str(v or "")
     if len(d) == 11 and d.isdigit():
