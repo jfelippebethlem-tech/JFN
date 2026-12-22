@@ -36,6 +36,8 @@ PAINEL_V2_ROTAS = {
     "/api/materia/meta": "jfn-site src/painel/ui/materia.js (cena de todas as abas: versão, totais e órgãos)",
     "/api/materia/pontos": "jfn-site src/painel/ui/materia.js (cena de todas as abas: uma OB paga por ponto de luz)",
     "/api/materia/ob": "jfn-site src/painel/ui/materia.js (cena de todas as abas: a OB do ponto tocado)",
+    "/api/materia/detalhe": "jfn-site src/painel/ui/mergulho.js (a Ordem Bancária por dentro, no último nível do zoom)",
+    "/api/materia/recebido": "jfn-site src/painel/vistas/casos.js (ficha do caso: quanto o CNPJ recebeu do Estado)",
     "/api/materia/credor": "jfn-site src/painel/ui/materia.js (cena de todas as abas: siga o dinheiro)",
     "/api/fluxo/evolucao": "jfn-site src/painel/vistas/esteira.js (Sistema › Esteira: evolução dos motores e filas)",
     "/api/recorte/governos": "jfn-site src/painel/recorte.js (barra Governo · Período no alto de toda folha)",

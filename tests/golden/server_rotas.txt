@@ -131,9 +131,11 @@ GET /api/links -> api_links
 GET /api/lista -> api_lista
 GET /api/manchetes/estado -> api_manchetes_estado
 GET /api/materia/credor -> api_materia_credor
+GET /api/materia/detalhe -> api_materia_detalhe
 GET /api/materia/meta -> api_materia_meta
 GET /api/materia/ob -> api_materia_ob
 GET /api/materia/pontos -> api_materia_pontos
+GET /api/materia/recebido -> api_materia_recebido
 GET /api/memoria -> api_memoria
 GET /api/motor/fotografia -> api_motor_fotografia
 GET /api/ob/ficha -> api_ob_ficha

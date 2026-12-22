@@ -230,14 +230,14 @@ def recebido(con: sqlite3.Connection, cnpj: str, limite: int = 12) -> dict:
     d = _digitos(cnpj)
     if len(d) != 14:
         return {"ok": False, "erro": "informe o CNPJ completo (14 dígitos)", "estado": "INDISPONIVEL"}
-    onde = f"credor = ? AND {_ob_paga(con)}"
+    paga = _ob_paga(con)
     n, total, de, ate, nome = con.execute(f"SELECT COUNT(*), SUM(valor), MIN(data_emissao_iso), MAX(data_emissao_iso), MAX(nome_credor) "
-                                          f"FROM ob_orcamentaria_siafe WHERE {onde}", (d,)).fetchone()
+                                          f"FROM ob_orcamentaria_siafe WHERE credor = ? AND {paga}", (d,)).fetchone()
     if not n:
         return {"ok": False, "cnpj": d, "erro": "nenhuma OB paga a este CNPJ na base do Estado", "estado": "INDISPONIVEL"}
-    anos = con.execute(f"SELECT exercicio, COUNT(*), SUM(valor) FROM ob_orcamentaria_siafe WHERE {onde} GROUP BY exercicio ORDER BY exercicio", (d,)).fetchall()
-    ugs = con.execute(f"SELECT ug_emitente, COUNT(*), SUM(valor), MAX(exercicio) FROM ob_orcamentaria_siafe WHERE {onde} GROUP BY ug_emitente ORDER BY 3 DESC", (d,)).fetchall()
-    maiores = con.execute(f"SELECT numero_ob, ug_emitente, exercicio, data_emissao_iso, valor, processo FROM ob_orcamentaria_siafe WHERE {onde} "
+    anos = con.execute(f"SELECT exercicio, COUNT(*), SUM(valor) FROM ob_orcamentaria_siafe WHERE credor = ? AND {paga} GROUP BY exercicio ORDER BY exercicio", (d,)).fetchall()
+    ugs = con.execute(f"SELECT ug_emitente, COUNT(*), SUM(valor), MAX(exercicio) FROM ob_orcamentaria_siafe WHERE credor = ? AND {paga} GROUP BY ug_emitente ORDER BY 3 DESC", (d,)).fetchall()
+    maiores = con.execute(f"SELECT numero_ob, ug_emitente, exercicio, data_emissao_iso, valor, processo FROM ob_orcamentaria_siafe WHERE credor = ? AND {paga} "
                           "ORDER BY valor DESC, rowid LIMIT ?", (d, limite)).fetchall()
     return {"ok": True, "estado": "VERIFICADO", "cnpj": d, "nome": mascarar_cpf_no_texto((nome or "").strip()), "n": n, "total": round(total or 0, 2), "de": de, "ate": ate,
             "anos": [{"ano": a, "n": q, "total": round(t or 0, 2)} for a, q, t in anos],

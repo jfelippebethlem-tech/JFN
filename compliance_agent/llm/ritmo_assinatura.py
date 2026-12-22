@@ -282,7 +282,7 @@ def classificar(m: dict | None, agora: float | None = None) -> dict:
                                 f"pesado liberado até {teto:.0f}%")
     if pct >= ln:
         return dict(out, nivel="contido", motivo=f"assinatura em {pct:.0f}% da semana, acima do ritmo ({ln:.0f}%) que a "
-                                                 f"faz durar até {m['semana_volta'][:16]}")
+                                                 f"faz durar até {_iso(volta)[:16]}")
     vel = None if freio_pausado(agora) else _velocidade_excessiva(m.get("ritmo_h"), pct, teto, volta, agora)
     if vel:
         return dict(out, nivel="economia", motivo=vel)
