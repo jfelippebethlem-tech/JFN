@@ -1998,7 +1998,7 @@ rotinas:
     timeout_s: 3600
     prioridade: 45
     concorrencia: [llm_batch]
-    ativa: true                   # dono 17/12: «pode ligar o E8 pela API também» (AUT-20261217-02)
+    ativa: false                  # 22/12/2026: dono «segura a api e foca na assinatura» — montava 1.500 processos por hora na VM-1 só para o teto US$ 0 recusar; religar junto com o teto
     nota: 'dono 17/12/2026: «faz mais barato com batch o que puder. use com eficiencia e otimizacao pra gastar o menos possivel com o que o sistema precisar»; processo fora da porta (sem captura/OCR) é pulado e volta na hora seguinte'
     agenda:
     - {cron: '5 * * * *'}             # 17/12: envia de hora em hora (Couto primeiro), colhe a cada 20 min

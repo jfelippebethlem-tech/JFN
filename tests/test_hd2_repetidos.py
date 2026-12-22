@@ -36,3 +36,14 @@ def test_nomes_diferentes_so_juntam_quando_pedido_e_regravar_nao_contamina_a_out
     assert H.rodar(tmp_path, aplicar=True)["juntados"] == 0
     assert H.rodar(tmp_path, aplicar=True, qualquer_nome=True)["juntados"] == 1 and a.stat().st_ino == b.stat().st_ino
     assert gravar_doc(a, "t", "", b"%PDF-novo") and b.read_bytes() == x          # recaptura de um não muda o outro
+
+
+def test_arquivo_apagado_no_meio_nao_derruba_a_rodada(tmp_path, monkeypatch):
+    """22/12/2026: no cache vivo o E7 apagou um PDF entre a listagem e o uso e a rodada inteira caiu."""
+    x = b"x" * H.MINIMO
+    some, a, b = (_arq(tmp_path / f"{n}/1.pdf", x) for n in "abc")
+    lista = H.candidatos(tmp_path)
+    monkeypatch.setattr(H, "candidatos", lambda *_: lista)
+    some.unlink()
+    r = H.rodar(tmp_path, aplicar=True)
+    assert r["juntados"] == 1 and r["falhas"] == 0 and a.stat().st_ino == b.stat().st_ino

@@ -14,7 +14,7 @@ if [ "$SIM" = "--simular" ]; then
 else
   antes=$(timeout 60 ssh it-campo 'claude.cmd --version' 2>/dev/null | awk '{print $1}')
   timeout 900 ssh it-campo 'claude.cmd update' >/dev/null 2>&1 || rc=1
-  for p in $(timeout 120 ssh it-campo 'claude.cmd plugin list' 2>/dev/null | grep -oE '[A-Za-z0-9._-]+@[A-Za-z0-9._-]+' | grep -v '@synced$' | sort -u); do
+  for p in $(timeout 120 ssh it-campo 'claude.cmd plugin list' 2>/dev/null | grep -oE '[A-Za-z0-9._-]+@[A-Za-z0-9._-]+' | grep -vE '@(synced|builtin)$' | sort -u); do
     timeout 300 ssh it-campo "claude.cmd plugin update $p" >/dev/null 2>&1 || rc=1
   done
   wcc="$antes→$(timeout 60 ssh it-campo 'claude.cmd --version' 2>/dev/null | awk '{print $1}')"

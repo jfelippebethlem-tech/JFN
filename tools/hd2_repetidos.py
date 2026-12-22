@@ -33,8 +33,8 @@ def sha256(p: Path) -> str:
     return h.hexdigest()
 
 
-def candidatos(raiz: Path, qualquer_nome: bool = False) -> list[list[Path]]:
-    """Grupos de mesmo (nome, tamanho) — ou só tamanho, com `qualquer_nome` — que ainda ocupam mais de um conteúdo no disco."""
+def candidatos(raiz: Path, qualquer_nome: bool = False) -> list[tuple[int, list[Path]]]:
+    """(tamanho, caminhos) de cada grupo de mesmo (nome, tamanho) — ou só tamanho, com `qualquer_nome` — que ainda ocupam mais de um conteúdo no disco."""
     g: dict[tuple[str, int], dict[int, Path]] = defaultdict(dict)
     for d, subs, nomes in os.walk(raiz):
         subs[:] = [s for s in subs if s not in FORA]
@@ -48,7 +48,7 @@ def candidatos(raiz: Path, qualquer_nome: bool = False) -> list[list[Path]]:
                 continue
             if st.st_size >= MINIMO and not p.is_symlink():
                 g[("" if qualquer_nome else n, st.st_size)].setdefault(st.st_ino, p)
-    return sorted((list(x.values()) for x in g.values() if len(x) > 1), key=lambda v: -v[0].stat().st_size)
+    return [(tam, list(x.values())) for (_n, tam), x in sorted(g.items(), key=lambda kv: -kv[0][1]) if len(x) > 1]
 
 
 def juntar(fica: Path, sai: Path) -> None:
@@ -61,10 +61,10 @@ def juntar(fica: Path, sai: Path) -> None:
 
 def rodar(raiz: Path, aplicar: bool = False, teto_gb: float = 60.0, qualquer_nome: bool = False) -> dict:
     grupos = candidatos(raiz, qualquer_nome)
-    r = {"grupos": len(grupos), "possivel_gb": round(sum(v[0].stat().st_size * (len(v) - 1) for v in grupos) / 1e9, 2),
+    r = {"grupos": len(grupos), "possivel_gb": round(sum(tam * (len(v) - 1) for tam, v in grupos) / 1e9, 2),
          "juntados": 0, "liberado_gb": 0.0, "conteudo_diferente": 0, "falhas": 0}
     livre = 0
-    for v in grupos if aplicar else []:
+    for _tam, v in grupos if aplicar else []:
         if livre >= teto_gb * 1e9:
             r["parou"] = "teto do ciclo"
             break
@@ -81,6 +81,8 @@ def rodar(raiz: Path, aplicar: bool = False, teto_gb: float = 60.0, qualquer_nom
                 juntar(vistos[h], p)
                 r["juntados"] += 1
                 livre += antes.st_size
+            except FileNotFoundError:
+                continue                                        # cache vivo: o arquivamento apagou no meio
             except OSError as exc:
                 r["falhas"] += 1
                 print(f"hd2_repetidos: {type(exc).__name__} em {p.name}", file=sys.stderr)

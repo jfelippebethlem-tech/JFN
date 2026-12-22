@@ -33,7 +33,7 @@ remoto() {   # graphify update no it-campo; 0 = feito
   timeout 1800 ssh -o BatchMode=yes -o ConnectTimeout=10 it-campo 'wsl -d Ubuntu bash -s' <<EOF
 set -e
 export PATH=\$HOME/.local/bin:\$PATH
-command -v graphify >/dev/null || { echo "graphify ausente no it-campo (uv tool install graphifyy==0.9.101)"; exit 2; }
+command -v graphify >/dev/null || { echo "graphify ausente no it-campo (uv tool install graphifyy@latest)"; exit 2; }
 M=\$HOME/JFN-portao.git; D=\$HOME/jfn-graphify/arvore
 [ -d \$M ] || git init -q --bare \$M
 ( flock -w 900 8; git --git-dir=\$M fetch -q --depth=1 ssh://vm1-ts$COMUM $ref
