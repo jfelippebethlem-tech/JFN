@@ -6,10 +6,12 @@ Fonte única: `~/vault/indices/ativos.yaml`. `ATIVOS.md` é gerado.
     python -m tools.ativos diario            idem, e aponta pasta grande do inventário sem finalidade registrada (rotina)
     python -m tools.ativos onde <termo>      o que o registro diz de um caminho ou nome
     python -m tools.ativos faltam <arquivo>  linhas `du -m` (MB<TAB>caminho) sem registro
+    python -m tools.ativos distribuir        leva a trava do cérebro e o índice às outras máquinas (rotina)
 """
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -77,6 +79,32 @@ def nota(lista: list[dict], faltam: list[tuple] | None = None) -> str:
     return "\n".join(L) + "\n"
 
 
+GANCHO = Path.home() / ".claude/hooks"
+DESTINOS = ("vm2", "vm3", "it-campo")
+
+
+def distribuir(rodar=subprocess.run) -> list[str]:
+    """Leva o gancho e o índice às outras máquinas; devolve as que NÃO receberam (máquina fora do ar é dita, não escondida).
+    No it-campo o ssh cai no Windows: os arquivos vão para a pasta do usuário e o WSL os copia."""
+    arqs = [str(GANCHO / "cerebro_antes.py"), str(Path(__file__).resolve()), str(INDICES / "ativos.yaml")]
+    fora = []
+    for h in DESTINOS:
+        win = h == "it-campo"
+        pasta = "cerebro-gancho" if win else ".claude/hooks"
+        copia = (f"cd {'/mnt/c/Users/iterj/cerebro-gancho' if win else '~/.claude/hooks'} && mkdir -p ~/.claude/hooks && "
+                 "cp ativos.py ~/.claude/hooks/ativos_jfn.py && "
+                 + ("cp cerebro_antes.py ativos.yaml ~/.claude/hooks/ && " if win else "") + "chmod 700 ~/.claude/hooks/cerebro_antes.py")
+        remoto = f'wsl -d Ubuntu -u iterj -e bash -c "{copia}"' if win else copia
+        try:
+            ok = rodar(["scp", "-q", "-o", "ConnectTimeout=15", *arqs, f"{h}:{pasta}/"], timeout=90).returncode == 0 \
+                and rodar(["ssh", "-o", "ConnectTimeout=15", h, remoto], timeout=90).returncode == 0
+        except subprocess.TimeoutExpired:
+            ok = False
+        if not ok:
+            fora.append(h)
+    return fora
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["nota"]:
         (INDICES / "ATIVOS.md").write_text(nota(ler()), encoding="utf-8")
@@ -86,6 +114,10 @@ def main(argv: list[str]) -> int:
         faltam = sem_registro(E8._conectar_captura({}).execute(SQL_PASTAS, (10**9,)).fetchall(), lista)
         (INDICES / "ATIVOS.md").write_text(nota(lista, faltam), encoding="utf-8")
         print(f"ativos: {len(lista)} registrados, {len(faltam)} pasta(s) grande(s) sem finalidade")
+    elif argv[:1] == ["distribuir"]:
+        fora = distribuir()
+        print("trava do cérebro: " + (f"NÃO chegou em {', '.join(fora)}" if fora else f"em dia em {', '.join(DESTINOS)}"))
+        return 1 if fora else 0
     elif argv[:1] == ["onde"] and len(argv) > 1:
         for a in onde(" ".join(argv[1:])) or [{"sem registro": "não prova que é inútil"}]:
             print(" · ".join(a.values()) if "caminho" in a else a)

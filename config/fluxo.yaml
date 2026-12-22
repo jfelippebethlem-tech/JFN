@@ -1893,6 +1893,7 @@ rotinas:
     passos:
     - ['{py}', -m, tools.inventario, nota]
     - ['{py}', -m, tools.ativos, diario]      # para que serve cada pasta (dono, 22/12/2026)
+    - ['{py}', -m, tools.ativos, distribuir]  # trava «consultar o cérebro» nas outras máquinas
     nos: [vm1]
     timeout_s: 900
     agenda:

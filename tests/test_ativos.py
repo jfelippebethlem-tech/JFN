@@ -38,3 +38,16 @@ def test_pasta_grande_sem_finalidade_aparece_e_a_registrada_nao():
 
 def test_disco_do_windows_visto_pelo_wsl_e_o_mesmo():
     assert A.cobre({"caminho": r"F:\JFN-Frio"}, "/mnt/f/JFN-Frio/sei")
+
+
+def test_distribuir_diz_a_maquina_que_nao_recebeu():
+    class R:
+        def __init__(self, rc):
+            self.returncode = rc
+    vistos = []
+
+    def rodar(cmd, timeout):
+        vistos.append(cmd)
+        return R(1 if "vm3" in " ".join(cmd) else 0)
+    assert A.distribuir(rodar) == ["vm3"]
+    assert any(c[0] == "ssh" and c[-2] == "it-campo" and "wsl" in c[-1] for c in vistos)
