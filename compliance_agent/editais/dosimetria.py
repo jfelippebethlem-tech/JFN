@@ -35,6 +35,9 @@ from typing import Any
 # Ordem de gravidade — usada para "a mais grave manda" e para rebaixamento.
 ESCALA: tuple[str, ...] = ("recomendacao", "determinacao", "multa", "debito", "inabilitacao")
 
+ROTULO: dict[str, str] = {"recomendacao": "Recomendação", "determinacao": "Determinação", "multa": "Multa",
+                         "debito": "Imputação de débito", "inabilitacao": "Inabilitação"}
+
 FUNDAMENTO: dict[str, str] = {
     "recomendacao": "Lei 8.443/1992, art. 250, III (recomendação de aprimoramento)",
     "determinacao": "Lei 8.443/1992, art. 250, II (determinação com prazo para correção)",

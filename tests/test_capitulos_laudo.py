@@ -85,3 +85,46 @@ def test_receita_da_ug_soma_por_exercicio_e_diz_quando_nao_ha(tmp_path):
         IO._receita_da_ug = orig
     t = "\n".join(linhas)
     assert "40,0%" in t and "| parcial |" in t
+
+
+def test_quesitos_uma_linha_por_elemento_sem_palavra_de_juizo():
+    from compliance_agent.reporting.quesitos_diligencia import PALAVRAS_VEDADAS
+    html = CL.secao_quesitos({"p1": _laudo(_a("C6")), "p2": _laudo(_a("J3"))})["html"]
+    perguntas = [x.split("<br>")[0].split("</td>")[0].lower() for x in html.split("<td>") if "?" in x]
+    assert perguntas and len(perguntas) == len(set(perguntas)) and "p1, p2" in html
+    assert not [w for q in perguntas for w in PALAVRAS_VEDADAS if w in q]
+
+
+def test_tese_a_conferir_nao_chega_ao_leitor():
+    html = CL.secao_qualificacao({"p1": _laudo(_a("P3"))})["html"]
+    assert "art. 124" in html and "a conferir" not in html and "verificar antes" not in html
+
+
+@pytest.fixture
+def con_tempo():
+    c = sqlite3.connect(":memory:")
+    c.executescript("""
+      CREATE TABLE contratos_siga(cnpj, data_assinatura, data_contratacao, contratacao, unidade, valor_contrato, processo);
+      CREATE TABLE sancoes_federais(cadastro, cpf_cnpj, categoria, data_inicio, data_fim, orgao);
+      CREATE TABLE ob_orcamentaria_siafe(credor, valor, data_emissao, status);
+      INSERT INTO contratos_siga VALUES('11222333000181','2020-01-10',NULL,'1','ORGAO A',10,'p'),('11222333000181','2024-03-01',NULL,'2','ORGAO B',20,'q');
+      INSERT INTO sancoes_federais VALUES('CEIS','11222333000181','Suspensão','2024-01-01','2025-01-01','ENTE X'),
+                                         ('CEIS','11222333000181','Multa','2019-01-01',NULL,'ENTE Y');
+    """)
+    return c
+
+
+def test_linha_do_tempo_julga_contrato_a_contrato(con_tempo, monkeypatch):
+    monkeypatch.setattr("compliance_agent.cruzamentos_intel._ob_paga", lambda _c: "1=1")
+    html = CL.secao_linha_do_tempo(con_tempo, "11222333000181", {"data_abertura": "2010-05-05", "situacao": "ATIVA", "socios": []})["html"]
+    assert "Sanção impeditiva em vigor na contratação (crítico, 1)" in html      # só o 2º contrato; a multa não impede
+    assert "contratação 2, ORGAO B" in html and "contratação 1, ORGAO A" not in html and "2024-" not in html
+
+
+def test_baixa_sem_data_e_dita_e_pagamento_posterior_e_achado(con_tempo, monkeypatch):
+    monkeypatch.setattr("compliance_agent.cruzamentos_intel._ob_paga", lambda _c: "1=1")
+    con_tempo.execute("INSERT INTO ob_orcamentaria_siafe VALUES('11222333000181', 50, '02/06/2024', '')")
+    cad = {"data_abertura": "2010-05-05", "situacao": "BAIXADA", "socios": []}
+    assert "data da baixa INDISPONÍVEL" in CL.secao_linha_do_tempo(con_tempo, "11222333000181", cad)["html"]
+    assert "Pagamento após a baixa do CNPJ (crítico, 1)" in CL.secao_linha_do_tempo(
+        con_tempo, "11222333000181", {**cad, "raw": {"data_situacao_cadastral": "2024-04-01"}})["html"]

@@ -53,6 +53,17 @@ def _tab(linhas: list[tuple[str, str]]) -> str:
         f"<tr><th class='k'>{_h.escape(k)}</th><td>{v}</td></tr>" for k, v in linhas) + "</table>"
 
 
+def _medida(m: dict | None) -> list[tuple[str, str]]:
+    """Medida cabível e o que falta para a mais gravosa. Processo avaliado antes de 22/12/2026 não traz a chave."""
+    if not m:
+        return []
+    from compliance_agent.editais.dosimetria import ROTULO
+    linhas = [("Medida cabível (sugestão)", f"{ROTULO[m['medida']]} — {_h.escape(m['fundamento'])}")]
+    if m["faltou_para_medida_mais_gravosa"]:
+        linhas.append(("O que falta para medida mais gravosa", "<br>".join(map(_h.escape, m["faltou_para_medida_mais_gravosa"]))))
+    return linhas
+
+
 def render_processo_ctx(out: dict) -> dict:
     ac = out.get("acatamento") or {}
     suf = ac.get("suficiencia") or {}
@@ -187,6 +198,7 @@ def render_processo_ctx(out: dict) -> dict:
         ("Grau probatório", _h.escape(f"{out['grau']['grau']} — {out['grau'].get('motivo', '')}")),
         ("Matriz S×V", f"S{sv.get('severidade')} × V{sv.get('verossimilhanca')} = {sv.get('produto')}"),
         ("Peça recomendada", _h.escape(str(esc.get("peca") or esc.get("acao") or "—"))),
+        *_medida(esc.get("medida")),
     ]) + "<p class='conclusao'>Indício ≠ acusação; presume-se a legitimidade dos atos administrativos.</p>"})
 
     # cartão de capa: destaques = os achados mais graves (o template render_html espera top_flags;

@@ -12,12 +12,9 @@ compliance_agent.calibrar  # [cli]
 compliance_agent.collectors.alerj_transparencia  # [cli] 6 funções de teste
 compliance_agent.collectors.datajud  # [cli] 11 funções de teste
 compliance_agent.contratos.estado  # [biblioteca] 28 funções de teste
-compliance_agent.editais.dosimetria  # [biblioteca] 18 funções de teste
 compliance_agent.enrich.exif  # [biblioteca] 8 funções de teste
 compliance_agent.eval_groundtruth  # [cli]
-compliance_agent.knowledge.doutrina  # [biblioteca] 12 funções de teste
 compliance_agent.notifications.test_telegram  # [cli] 1 funções de teste
-compliance_agent.osint.timeline  # [biblioteca] 23 funções de teste
 compliance_agent.pcrj.dossie_prioritarios  # [cli]
 compliance_agent.pcrj.dossie_prioritarios_xlsx  # [cli]
 compliance_agent.pcrj.filiados_brasilio  # [cli]
@@ -28,7 +25,6 @@ compliance_agent.pcrj.relatorio_candidatos  # [cli] 4 funções de teste
 compliance_agent.pcrj.resolvedor_municipio  # [cli]
 compliance_agent.pcrj.sei_prefeitura  # [cli] 7 funções de teste
 compliance_agent.receita.ingest_estabelecimentos  # [cli] 8 funções de teste
-compliance_agent.reporting.quesitos_diligencia  # [biblioteca] 16 funções de teste
 compliance_agent.reports.html_report  # [cli]
 compliance_agent.sei.indice  # [biblioteca] 2 funções de teste
 compliance_agent.sei_driver  # [cli]

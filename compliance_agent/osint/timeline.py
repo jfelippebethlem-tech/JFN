@@ -129,6 +129,19 @@ def analisar(eventos: Iterable[dict]) -> dict[str, Any]:
     contrato = _primeiro(linha, "contrato_assinado")
     baixa = _primeiro(linha, "empresa_baixada")
 
+    # 0 · contrato assinado por empresa recém-aberta, quando o edital não está datado na base
+    if abertura and contrato and not edital:
+        dias = (contrato.data - abertura.data).days
+        if dias <= DIAS_EMPRESA_NOVA:
+            achados.append({
+                "regra": "contrato_com_empresa_recem_aberta", "nivel": "forte" if dias <= 90 else "medio", "dias": dias,
+                "texto": (f"contrato assinado {dias} dia(s) após a abertura do CNPJ ({abertura.data} → {contrato.data})" if dias >= 0 else
+                          f"contrato assinado {-dias} dia(s) ANTES da abertura do CNPJ ({contrato.data} → {abertura.data})"),
+                "explicacao_inocente": ("empresa nova pode contratar; o que se confere é a capacidade técnica exigida na habilitação"
+                                        if dias >= 0 else "data registrada com erro na fonte, ou CNPJ de sucessora; conferir no termo assinado"),
+                "fontes": [abertura.fonte, contrato.fonte],
+            })
+
     # 1 · empresa criada às vésperas do certame
     if abertura and edital:
         dias = (edital.data - abertura.data).days
@@ -153,19 +166,23 @@ def analisar(eventos: Iterable[dict]) -> dict[str, Any]:
                 "fontes": [abertura.fonte, edital.fonte],
             })
 
+    # Sem homologação datada (compra direta, base que só traz o contrato), o marco é a ASSINATURA — e o texto diz qual foi.
+    marco = homologacao or contrato
+    rotulo = "homologação" if homologacao else "assinatura do contrato"
+
     # 2 · troca de sócio logo após vencer
-    if homologacao:
+    if marco:
         for alt in _todos(linha, "alteracao_qsa"):
-            dias = (alt.data - homologacao.data).days
+            dias = (alt.data - marco.data).days
             if 0 <= dias <= DIAS_QSA_POS_HOMOLOGACAO:
                 achados.append({
                     "regra": "qsa_alterado_apos_homologacao",
                     "nivel": "forte", "dias": dias,
-                    "texto": (f"quadro societário alterado {dias} dia(s) após a homologação — "
+                    "texto": (f"quadro societário alterado {dias} dia(s) após a {rotulo} — "
                               f"quem venceu o certame pode não ser quem executa o contrato"),
                     "explicacao_inocente": ("reorganização societária ordinária; a habilitação foi "
                                             "aferida na data do certame, e a lei não congela o QSA"),
-                    "fontes": [alt.fonte, homologacao.fonte],
+                    "fontes": [alt.fonte, marco.fonte],
                 })
 
     # 3 · pagamento após a baixa do CNPJ
@@ -185,17 +202,16 @@ def analisar(eventos: Iterable[dict]) -> dict[str, Any]:
                 "fontes": [baixa.fonte] + [e.fonte for e in posteriores[:3]],
             })
 
-    # 4 · sanção vigente na data da homologação
+    # 4 · sanção vigente na data da homologação (ou da assinatura)
     ini, fim = _primeiro(linha, "sancao_inicio"), _primeiro(linha, "sancao_fim")
-    if ini and homologacao and ini.data <= homologacao.data and (
-            fim is None or fim.data >= homologacao.data):
+    if ini and marco and ini.data <= marco.data and (fim is None or fim.data >= marco.data):
         achados.append({
             "regra": "sancao_vigente_na_homologacao", "nivel": "critico",
-            "texto": (f"sanção impeditiva vigente em {homologacao.data} "
+            "texto": (f"sanção impeditiva vigente na {rotulo}, em {marco.data} "
                       f"(início {ini.data}{', fim ' + str(fim.data) if fim else ', sem termo final'})"),
             "explicacao_inocente": ("a sanção pode ter abrangência restrita ao ente que a aplicou; "
                                     "conferir o alcance antes de afirmar impedimento"),
-            "fontes": [ini.fonte, homologacao.fonte],
+            "fontes": [ini.fonte, marco.fonte],
         })
 
     # 5 · aditivo precoce

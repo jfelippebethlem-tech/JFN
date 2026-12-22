@@ -29,6 +29,7 @@ from compliance_agent.cadeia_processo import analisar_cadeia
 from compliance_agent.entidades_gov import eh_administracao_publica
 from compliance_agent.detectores import PESOS_DETECTOR
 from compliance_agent.detectores.base import ResultadoDetector, ancora, score_processo
+from compliance_agent.editais.dosimetria import graduar
 from compliance_agent.editais.escalada import recomendar
 from compliance_agent.editais.flags import grau_flag
 from compliance_agent.execucao_fatos import contexto_x1, contexto_x3
@@ -888,6 +889,8 @@ def avaliar_pasta(pasta: Path, *, com_llm: bool = False, teto_docs_llm: int | No
     ver = min(3, 2 + (1 if n_familias >= 2 else 0))  # teto 3: não há base de pares por processo
     escalada = recomendar(sev * ver, teste_objetivo_violado=teste_violado,
                           familias_independentes=n_familias)
+    # o que a peça PEDE (a escalada diz só QUAL peça) e o que falta para pedir mais
+    escalada["medida"] = graduar(sv=sev * ver, teste_objetivo_violado=teste_violado, grau_evidencia=grau["grau"])
 
     docs_chave = [{"i": d["i"], "titulo": d["titulo"], "tipo": d["tipo"], "fase": d["fase"]}
                   for d in docs

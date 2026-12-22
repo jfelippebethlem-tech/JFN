@@ -3,6 +3,8 @@
 
   · matriz de achados ........... laudos da perícia → uma linha por ponto, célula sem fonte proibida
   · qualificação jurídica ....... pontos desconformes → hipóteses de enquadramento e o que falta provar
+  · quesitos e diligências ...... o que falta provar → pergunta ao perito e documento a requisitar
+  · linha do tempo .............. abertura, sócios, sanções, contratos e OB em ordem: o que só a sequência mostra
   · o atesto faz sentido? ....... sinais objetivos dos autos × leitura da perícia
   · curva ABC dos itens ......... o que o fornecedor vendeu (PNCP): onde está o dinheiro e onde o preço destoa
   · rastro digital .............. de quem é o domínio do e-mail declarado à Receita
@@ -102,9 +104,8 @@ def secao_matriz(laudos: dict[str, dict]) -> dict | None:
             "lado, não conclusão de irregularidade.</p>" + "".join(blocos)}
 
 
-def secao_qualificacao(laudos: dict[str, dict]) -> dict | None:
-    """Por vício (não por achado): processos em que apareceu, regimes possíveis e o que falta provar."""
-    from compliance_agent.reporting import qualificacao_juridica as Q
+def _vicios(laudos: dict[str, dict]) -> dict[str, dict]:
+    """{vício: {procs: {processo: descrição}, conduta: há prova direta?}} dos pontos com citação conferida."""
     por_vicio: dict[str, dict] = {}
     for proc, laudo in laudos.items():
         for a in _achados(laudo):
@@ -113,6 +114,23 @@ def secao_qualificacao(laudos: dict[str, dict]) -> dict | None:
                 d = por_vicio.setdefault(v, {"procs": {}, "conduta": False})
                 d["procs"].setdefault(proc, _legivel(a.get("descricao")) or "")
                 d["conduta"] |= a.get("forca_prova") == "direta"
+    return por_vicio
+
+
+def _teses_conferidas(vicios) -> str:
+    """Só o verbete conferido na fonte primária entra; o «a conferir» não chega ao leitor."""
+    from compliance_agent.knowledge import doutrina as D
+    alvos = ["Lei 8.429/1992"] + (["Lei 14.133/2021 art. 124", "Lei 14.133/2021 art. 134"]
+                                  if {"aditivo_excessivo", "jogo_planilha"} & set(vicios) else [])
+    teses = {v.id: v for alvo in alvos for v in D.por_dispositivo(alvo) if v.verificado}
+    return ("<h3>O que a lei exige para cada enquadramento</h3><ul>" + "".join(
+        f"<li>{_esc(v.tese)} <span class='dim'>({_esc(v.fonte)})</span></li>" for v in teses.values()) + "</ul>") if teses else ""
+
+
+def secao_qualificacao(laudos: dict[str, dict]) -> dict | None:
+    """Por vício (não por achado): processos em que apareceu, regimes possíveis e o que falta provar."""
+    from compliance_agent.reporting import qualificacao_juridica as Q
+    por_vicio = _vicios(laudos)
     if not por_vicio:
         return None
     partes = ["<p>Hipóteses de enquadramento dos indícios da leitura dos autos. Leitura documental sustenta <b>diligência</b>; "
@@ -123,7 +141,32 @@ def secao_qualificacao(laudos: dict[str, dict]) -> dict | None:
         itens = "".join(f"<li><b>{_esc(p)}</b>: {_esc(t)}</li>" for p, t in d["procs"].items())
         partes.append(f"<h3>{_esc(v.replace('_', ' ').capitalize())} (hipótese, {len(d['procs'])} processo(s))</h3><ul>{itens}</ul>"
                       + Q.render_html(q))
-    return {"titulo": "Qualificação jurídica e o que falta provar", "html": "".join(partes)}
+    return {"titulo": "Qualificação jurídica e o que falta provar", "html": "".join(partes) + _teses_conferidas(por_vicio)}
+
+
+def secao_quesitos(laudos: dict[str, dict]) -> dict | None:
+    """O que falta provar vira pedido: uma linha por elemento (não por vício), com os processos a que serve."""
+    from compliance_agent.reporting import quesitos_diligencia as QD
+    itens: dict[str, dict] = {}
+    externas: dict[str, str] = {}
+    for v, d in _vicios(laudos).items():
+        pac = QD.montar(v, {"conduta"} if d["conduta"] else set())
+        docs = {x["elemento"]: x for x in pac["diligencias"]}
+        for q in pac["quesitos"]:
+            i = itens.setdefault(q["elemento"], {**docs[q["elemento"]], "quesito": q["quesito"], "nota": q["nota"], "procs": set()})
+            i["procs"] |= set(d["procs"])
+        externas |= {r["elemento"]: r["motivo"] for r in pac.get("requisicoes_a_orgao_competente") or []}
+    if not itens:
+        return None
+    linhas = "".join(
+        f"<tr><td>{n}</td><td>{_esc(i['quesito'])}" + (f"<br><span class='dim'>{_esc(i['nota'])}</span>" if i["nota"] else "")
+        + f"</td><td><ul>{''.join(f'<li>{_esc(x)}</li>' for x in i['documentos'])}</ul></td><td>{_esc(i['onde'])}</td>"
+        f"<td>{_esc(', '.join(sorted(i['procs'])))}</td></tr>"
+        for n, i in enumerate(sorted(itens.values(), key=lambda x: -len(x["procs"])), 1))
+    return {"titulo": "Quesitos ao perito e documentos a requisitar", "html":
+            "<p>O que falta para confirmar ou afastar cada hipótese, em forma de pedido. Perguntam o fato, não afirmam o vício.</p>"
+            "<table class='tabela'><tr><th>#</th><th>Quesito</th><th>Documentos</th><th>Onde</th><th>Processos</th></tr>" + linhas + "</table>"
+            + (f"<p><b>Fora do alcance do controle administrativo:</b> {_esc(' '.join(externas.values()))}</p>" if externas else "")}
 
 
 def secao_atesto(laudos: dict[str, dict]) -> dict | None:
@@ -198,6 +241,98 @@ def secao_curva_abc(con: sqlite3.Connection, cnpj: str) -> dict | None:
     return {"titulo": "Curva ABC dos itens vencidos", "html":
             "<p>Onde está o dinheiro em cada planilha vencida pelo fornecedor (PNCP). Valor <b>homologado</b>, que não é pagamento. Só entram "
             f"certames com {MIN_ITENS_CURVA} itens ou mais.</p>" + "".join(partes)}
+
+
+_IMPEDITIVA = "(categoria LIKE 'Impedimento%' OR categoria LIKE 'Declaração de Inidoneidade%' OR categoria='Suspensão')"
+_REGRA = {"empresa_criada_as_vesperas": "Empresa criada às vésperas do edital", "empresa_aberta_apos_o_edital": "Empresa aberta depois do edital",
+          "contrato_com_empresa_recem_aberta": "Contrato com empresa recém-aberta", "pagamento_apos_baixa": "Pagamento após a baixa do CNPJ",
+          "qsa_alterado_apos_homologacao": "Quadro societário alterado logo após a contratação",
+          "sancao_vigente_na_homologacao": "Sanção impeditiva em vigor na contratação"}
+_NIVEL = {"critico": "crítico", "forte": "forte", "medio": "médio", "fraco": "fraco"}
+
+
+def _dia(iso: str | None) -> str:
+    return "/".join(reversed(iso[:10].split("-"))) if iso else "sem data"
+
+
+def _datas_br(t: str) -> str:
+    return re.sub(r"\b(\d{4})-(\d\d)-(\d\d)\b", r"\3/\2/\1", t)
+
+
+def secao_linha_do_tempo(con: sqlite3.Connection, cnpj: str, cadastro: dict) -> dict | None:
+    """Abertura, sócios, sanções, contratos (SIGA) e OB em ordem. As regras rodam contrato a contrato: o primeiro contrato
+    do fornecedor não responde pelos seguintes."""
+    from compliance_agent.cruzamentos_intel import _ob_paga
+    from compliance_agent.osint import timeline as T
+    from compliance_agent.pericia_contabil import fmt_brl
+    from compliance_agent.reporting.cobertura_siafe import ISO_EMISSAO_SIAFE as ISO
+    cnpj = so_digitos(cnpj)
+    bruto = cadastro.get("raw") or {}
+    abertura = cadastro.get("data_abertura") or None
+    baixada = "BAIXADA" in str(cadastro.get("situacao") or "").upper()
+    baixa = bruto.get("data_situacao_cadastral") if baixada else None
+    base = [{"tipo": "empresa_aberta", "data": abertura, "fonte": "Receita Federal"}] if abertura else []
+    if baixada:
+        base.append({"tipo": "empresa_baixada", "data": baixa, "fonte": "Receita Federal"})
+    entradas: dict[str, list[str]] = {}
+    for x in cadastro.get("socios") or []:
+        dia = str(x.get("data_entrada") or "")[:10]
+        if len(dia) == 10 and dia != abertura:           # sócio fundador não é alteração
+            entradas.setdefault(dia, []).append(str(x.get("nome") or ""))
+    base += [{"tipo": "alteracao_qsa", "data": k, "descricao": "ingresso no quadro societário: " + ", ".join(v), "fonte": "Receita Federal"}
+             for k, v in entradas.items()]
+    sancoes = con.execute(f"SELECT DISTINCT data_inicio, data_fim, orgao, categoria, cadastro FROM sancoes_federais WHERE cpf_cnpj=? AND {_IMPEDITIVA} "
+                          "AND data_inicio<>'' ORDER BY data_inicio", (cnpj,)).fetchall()
+    contratos = con.execute("SELECT coalesce(data_assinatura, data_contratacao), contratacao, unidade, valor_contrato, processo FROM contratos_siga "
+                            "WHERE cnpj=? AND coalesce(data_assinatura, data_contratacao) IS NOT NULL ORDER BY 1", (cnpj,)).fetchall()
+    paga = _ob_paga(con)
+    n_ob, tot_ob, ob_ini, ob_fim = con.execute(f"SELECT count(*), coalesce(sum(valor),0), min({ISO}), max({ISO}) FROM ob_orcamentaria_siafe "
+                                               f"WHERE credor=? AND {paga}", (cnpj,)).fetchone()
+    obs_pos = [{"tipo": "ordem_bancaria", "data": d, "valor": v, "fonte": "SIAFE-Rio"} for d, v in con.execute(
+        f"SELECT {ISO}, valor FROM ob_orcamentaria_siafe WHERE credor=? AND {paga} AND {ISO} > ?", (cnpj, baixa))] if baixa else []
+    if not contratos and not n_ob:
+        return None
+
+    achados: dict[str, dict] = {}
+    def soma(a: dict, onde: str) -> None:
+        d = achados.setdefault(a["regra"], {**a, "casos": []})
+        d["casos"].append((_datas_br(a["texto"]), onde))
+        if a["nivel"] == "forte" and d["nivel"] == "medio":
+            d["nivel"] = "forte"
+    for a in T.analisar([*base, *obs_pos])["achados"]:
+        soma(a, "")
+    for dia, num, unidade, valor, _proc in contratos:
+        vig = [x for x in sancoes if x[0] <= dia and (not x[1] or x[1] >= dia)]
+        ev = [e for e in base if e["tipo"] != "empresa_baixada"] + [{"tipo": "contrato_assinado", "data": dia, "fonte": "SIGA"}]
+        if vig:
+            ev += [{"tipo": "sancao_inicio", "data": vig[0][0], "fonte": vig[0][4]}] + ([{"tipo": "sancao_fim", "data": vig[0][1]}] if vig[0][1] else [])
+        onde = f"contratação {num}, {unidade}, R$ {fmt_brl(valor or 0)}" + (f"; sanção de {vig[0][2]} ({vig[0][3]})" if vig else "")
+        for a in T.analisar(ev)["achados"]:
+            soma(a, onde)
+
+    marcos = [(e["data"], e.get("descricao") or T.TIPOS[e["tipo"]], e["fonte"]) for e in base if e["data"]]
+    marcos += [(i, f"início de sanção: {cat}, {org}" + (f" (até {_dia(f)})" if f else " (sem termo final)"), cad) for i, f, org, cat, cad in sancoes]
+    if contratos:
+        marcos.append((contratos[0][0], f"primeiro contrato registrado, {contratos[0][2]}", "SIGA"))
+        if len(contratos) > 1:
+            marcos.append((contratos[-1][0], f"contrato mais recente, {contratos[-1][2]} ({len(contratos)} no total)", "SIGA"))
+    if n_ob:
+        marcos += [(ob_ini, "primeira Ordem Bancária na base", "SIAFE-Rio"),
+                   (ob_fim, f"Ordem Bancária mais recente ({n_ob} OBs, R$ {fmt_brl(tot_ob)} pagos)", "SIAFE-Rio")]
+    html = ("<p>A ordem dos fatos, que cada peça isolada não mostra. Datas de contrato do SIGA e de pagamento do SIAFE-Rio.</p>"
+            "<table class='tabela'><tr><th>Data</th><th>Marco</th><th>Fonte</th></tr>" + "".join(
+                f"<tr><td>{_dia(d)}</td><td>{_esc(t)}</td><td>{_esc(f)}</td></tr>" for d, t, f in sorted(marcos)) + "</table>")
+    if baixada and not baixa:
+        html += "<p class='indisp'>CNPJ baixado, com data da baixa INDISPONÍVEL: não se verificou pagamento posterior.</p>"
+    if achados:
+        ordem = ("critico", "forte", "medio", "fraco")
+        for a in sorted(achados.values(), key=lambda x: ordem.index(x["nivel"])):
+            html += (f"<h3>{_esc(_REGRA[a['regra']])} ({_NIVEL[a['nivel']]}, {len(a['casos'])})</h3><ul>"
+                     + "".join(f"<li>{_esc(t)}" + (f" <span class='dim'>({_esc(o)})</span>" if o else "") + "</li>" for t, o in a["casos"])
+                     + f"</ul><p class='dim'>Explicação a descartar: {_esc(a['explicacao_inocente'])}.</p>")
+    else:
+        html += "<p>Nenhuma das sequências de risco verificadas apareceu nos fatos datados (não atesta regularidade).</p>"
+    return {"titulo": "Linha do tempo do fornecedor", "html": html}
 
 
 def secao_rastro_digital(cnpj: str) -> dict | None:

@@ -240,7 +240,8 @@ def _secoes_dos_laudos(procs: list[str]) -> list[dict]:
         logger.warning("laudos do motor indisponíveis: %s", exc)
         return [{"titulo": "Matriz de achados por processo",
                  "html": "<p class='indisp'>INDISPONÍVEL: o banco de laudos não respondeu nesta geração (não é ausência de achado).</p>"}]
-    return [s for s in (_laudo.secao_matriz(laudos), _laudo.secao_atesto(laudos), _laudo.secao_qualificacao(laudos)) if s]
+    return [s for s in (_laudo.secao_matriz(laudos), _laudo.secao_atesto(laudos), _laudo.secao_qualificacao(laudos),
+                        _laudo.secao_quesitos(laudos)) if s]
 
 
 async def montar_ctx_completo(alvo: str) -> dict:
@@ -283,6 +284,10 @@ async def montar_ctx_completo(alvo: str) -> dict:
             novas.append(_laudo.secao_curva_abc(con, cnpj))
         except sqlite3.Error as exc:
             logger.warning("curva ABC indisponível p/ %s: %s", cnpj, exc)
+        try:
+            novas.append(_laudo.secao_linha_do_tempo(con, cnpj, d.get("cadastro") or {}))
+        except sqlite3.Error as exc:
+            logger.warning("linha do tempo indisponível p/ %s: %s", cnpj, exc)
     novas.append(await asyncio.to_thread(_laudo.secao_rastro_digital, cnpj))
     # árvore + íntegra dos processos SEI do fornecedor (arquivo primeiro)
     try:
