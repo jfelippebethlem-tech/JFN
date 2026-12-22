@@ -131,13 +131,20 @@ def ler_item(con, esq: str, alvo: str, ref: str) -> dict | None:
     return {"alvo": alvo, "ref": ref, "chave_laudo": r[0], "autor": r[1] or "", "laudo": r[2]}
 
 
+def laudo_vazio(laudo: dict) -> bool:
+    return (laudo.get("cobertura") or {}).get("docs_julgados") == 0 and not any(
+        e.get("achados") for e in laudo["eixos"].values())
+
+
 def motivos(item: dict, limiar: float | None = None) -> dict:
     """Motivos de risco (regra da O6.5) + o sha da entrada. Puro."""
     from compliance_agent.llm import conferencia_risco as CR
     limiar = CR.limiar_valor() if limiar is None else limiar
     if item["alvo"] == "laudo":
         from compliance_agent.aplicacao.estagios import periciar
-        m = periciar.motivos_e12(item["laudo"])["motivos"]
+        # 22/12/2026: 665 laudos VAZIOS (nenhum documento lido, nenhum achado) foram ao Opus — não há o que conferir;
+        # quando a captura chega, a perícia reabre e o laudo novo tem outra chave.
+        m = [] if laudo_vazio(item["laudo"]) else periciar.motivos_e12(item["laudo"])["motivos"]
         return {"motivos": m, "nao_se_aplica": ["divergencia"], "limiar": limiar,
                 "entrada_sha": _sha(VERSAO, "laudo", item["ref"], item["chave_laudo"], limiar)}
     obs = [Decimal(str(f["valor"])) for f in item["fatos"]

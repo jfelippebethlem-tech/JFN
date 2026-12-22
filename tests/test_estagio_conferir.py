@@ -284,3 +284,11 @@ def test_chamar_opus_so_pela_assinatura(monkeypatch):
     assert C.chamar_opus("p", "vm2") == (None, "", "trava ocupada")
     assert visto["backend"] == "cli" and visto["executar"] == "exec:vm2"
     assert visto["modelo"] == claude_motor.MODELO_JUIZO
+
+
+def test_laudo_vazio_nao_vai_ao_opus():
+    """22/12/2026: 665 laudos sem documento lido nem achado foram conferidos pelo Opus (cota sem o que conferir)."""
+    vazio = {"cobertura": {"docs_julgados": 0, "fracao": 0.0}, "eixos": {"preco": {"estado": "INDISPONIVEL", "achados": []}}, "grau_global": None, "ob_paga": 9e9, "chave": "c"}
+    assert C.motivos({"alvo": "laudo", "ref": "p", "chave_laudo": "c", "autor": "claude-sonnet-5-6", "laudo": vazio}, limiar=1e6)["motivos"] == []
+    assert not C.laudo_vazio({**vazio, "cobertura": {"docs_julgados": 2}})
+    assert not C.laudo_vazio({**vazio, "eixos": {"preco": {"achados": [{"grau": 1}]}}})     # achado reaproveitado conta
