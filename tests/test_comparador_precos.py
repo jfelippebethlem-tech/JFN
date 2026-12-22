@@ -145,3 +145,24 @@ def test_codigo_do_catalogo_separa_o_que_o_nome_junta(tmp_path):
 def test_nome_de_classe_nao_e_produto(tmp_path):
     r = CP.catalogo(db_path=_base(tmp_path, [("Seringa", "Unidade", v) for v in (1, 1.1, 1.2)]))
     assert r["n_grupos"] == 0 and r["nao_comparados"]["n"] == 3
+
+
+def test_dose_diferente_nao_e_o_mesmo_remedio(tmp_path):
+    """Estado (SIGA): a dose vem solta ('CONCENTRACAO: 2, UNIDADE: MG/ML') e sumia da chave."""
+    t = "PRINCIPIO ATIVO: NOREPINEFRINA, CONCENTRACAO / DOSAGEM: {}, UNIDADE: MG/ML, VOLUME: {} ML, APRESENTACAO: AMPOLA"
+    db = _base(tmp_path, [(t.format(2, 4), "UN", 4.0), (t.format(2, 4), "UN", 4.4), (t.format(2, 8), "UN", 8.0),
+                          (t.format(8, 4), "UN", 9.0), (t.format(8, 4), "UN", 10.0), (t.format(8, 4), "UN", 11.0)])
+    g = CP.buscar_grupos("norepinefrina", db_path=db)["grupos"]
+    assert sorted((x["unidade_medida"], x["mediana"]) for x in g) == [("mL", 1.0), ("mL", 2.5)]
+
+
+def test_acucar_por_quilo_e_produto_tubo_por_unidade_nao(tmp_path):
+    db = _base(tmp_path, [("Açúcar", "Quilograma", 4), ("Açúcar", "Pacote 1 KG", 5), ("Açúcar", "Embalagem 500 G", 3)]
+               + [("Tubo Para Coleta De Amostra Biológica", "Unidade", v) for v in (1, 1.1, 1.2)])
+    d = CP.catalogo(db_path=db)
+    assert [(g["unidade_medida"], g["mediana"]) for c in d["categorias"] for g in c["grupos"]] == [("g", 0.005)]
+
+
+def test_injetavel_sem_dose_nao_se_compara(tmp_path):
+    r = CP.catalogo(db_path=_base(tmp_path, [("Dexametasona", "Ampola 2,5 ML", v) for v in (1, 1.1, 1.2)]))
+    assert r["n_grupos"] == 0 and "dose" in r["nao_comparados"]["motivos"][0]["motivo"]

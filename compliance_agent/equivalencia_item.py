@@ -39,6 +39,23 @@ def sem_aviso(d: str | None) -> str:
     return _AVISO.sub("", d or "").strip() or (d or "")
 
 
+# Descrição do SIGA (Estado): 'PRINCIPIO ATIVO: X, CONCENTRACAO / DOSAGEM: 2, UNIDADE: MG/ML, VOLUME: 4 ML, APRESENTACAO: AMPOLA'
+_ENVASE_SIGA = re.compile(r"(?:apresentacao|fornecimento|embalagem|acondicionamento)\s*:\s*(?:em\s+)?"
+                          r"(?:frasco|ampola|garrafa|galao|bombona|balde)")
+
+
+def _por_campos(d: str) -> bool:
+    return d.count(":") >= 3
+
+
+def _numeros(descricao: str | None, m: dict) -> str:
+    """Todos os números da descrição, menos o conteúdo já convertido: dose, calibre e tamanho separam produtos."""
+    t = re.sub(r"(?<=\d)\.(?=\d{3}\b)", "", _norm(descricao)).replace(",", ".")
+    conteudo = {m["qtd"], m["qtd"] / 1000} if m["dim"] in ("ml", "g") else set()
+    vals = {float(x) for x in re.findall(r"\d+(?:\.\d+)?", t)}
+    return " ".join(f"{v:g}" for v in sorted(vals - conteudo))
+
+
 def _nativa(texto: str, dim: str) -> str | None:
     """Unidade escrita pelo órgão ('Galão 18 L' → 'L')."""
     pad = {"ml": (("mL", r"\d\s*ml\b|^ml\b|mililitro"), ("L", r"\d\s*(l|lt|lts|litros?)\b|^(l|lt|lts|litros?)\b")),
@@ -53,7 +70,9 @@ def _nativa(texto: str, dim: str) -> str | None:
 def na_menor_unidade(descricao: str | None, unidade: str | None) -> dict:
     """{ok, motivo, dim, qtd, nativa, spec}: `qtd` = unidades-base contidas em UMA unidade de venda (preço ÷ qtd);
     `spec` = medidas da descrição que NÃO são o conteúdo (dose, largura, capacidade) e seguem na chave."""
-    nz = normalizar(descricao, unidade)
+    # descrição por campos começa com 'MATERIAL: vidro' ou 'EQUIPAMENTO: ...': é especificação, não nome de classe
+    campos = _por_campos(descricao or "")
+    nz = normalizar(f"item {descricao}" if campos else descricao, unidade)
     if not nz["ok"]:
         return {"ok": False, "motivo": nz["motivo"]}
     tipo, nome, spec = (nz["chave"].split("|") + ["", ""])[:3]
@@ -75,6 +94,10 @@ def na_menor_unidade(descricao: str | None, unidade: str | None) -> dict:
             return fim("folha", 500.0, "folha", spec)
         if nome == "par":
             return fim("unidade", 2.0, "unidade", spec)
+        n = _norm(descricao)
+        ml = {v for d, v, _ in medidas_texto(n) if d == "ml" and v > 0}
+        if nome == "unidade" and f == 1 and len(ml) == 1 and _ENVASE_SIGA.search(n):
+            return fim("ml", next(iter(ml)), "mL", _spec([x for x in medidas_texto(n) if x[0] != "ml"]))
         return fim(nome, f, nome, spec)
     if tipo == "rc":
         folhas = re.search(r"(?:^|,)fo([\d.]+)|(?:^|,)fl([\d.]+)", spec)
@@ -143,11 +166,11 @@ def categoria_veiculo(texto: str) -> tuple[str | None, str]:
     return c, ""
 
 
-TOKENS_SEM_MEDIDA = 5     # descrição sem código nem medida só identifica o produto se for realmente descritiva
+_MEDIDO = {"ml", "g", "cm", "m2", "m3", "km", "min"}     # 'Açúcar' por kg identifica; 'Seringa' por unidade, não
 
 
-def equivalente(r: dict, chave_desc, spec: str = "") -> tuple[str | None, str]:
-    """(chave de equivalência, como ela foi estabelecida) ou (None, motivo de não comparar)."""
+def equivalente(r: dict, chave_desc, m: dict) -> tuple[str | None, str]:
+    """(chave de equivalência, como ela foi estabelecida) ou (None, motivo de não comparar). `m` = na_menor_unidade."""
     if r.get("cod_catalogo") and r.get("tipo_catalogo") == "M":
         return f"cat{r['cod_catalogo']}", f"mesmo código do catálogo federal (CATMAT {r['cod_catalogo']})"
     d = sem_aviso(r["d"])
@@ -163,8 +186,12 @@ def equivalente(r: dict, chave_desc, spec: str = "") -> tuple[str | None, str]:
             r"\b(km|quilometro\w*|kilometro\w*|mes|mensal|diarias?|dias?|horas?)\b", _norm(r.get("un")))
         loc = "locação" if servico else "compra"
         return f"veiculo {loc} {cat}", f"mesma categoria de veículo: {cat} ({loc})"
-    if spec or len(base.split()) >= TOKENS_SEM_MEDIDA:
-        return base, "mesma descrição e mesmas medidas"
+    numeros = _numeros(d, m)
+    if not numeros and not m["spec"] and not base.startswith("agua") and re.search(
+            r"\b(ampola|seringa|tubete)", _norm(r.get("un"))):
+        return None, "remédio injetável sem a dose na descrição: não dá para saber se é o mesmo"
+    if numeros or m["spec"] or ":" in d or m["dim"] in _MEDIDO:
+        return f"{base} {numeros}".strip(), "mesma descrição e mesmas medidas"
     if r.get("tipo_catalogo") == "S" or re.search(r"servic|locac|contratac|manutenc", n):
         return base, "mesmo serviço, na mesma unidade de tempo ou medida"
     return None, "nome de classe sem especificação: o PNCP não diz qual produto é"

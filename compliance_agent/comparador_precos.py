@@ -96,7 +96,7 @@ def _comparaveis(con, esfera: str | None = None) -> dict:
         if m and not m["ok"]:
             motivo = m["motivo"]
         if not motivo:
-            chave, como = equivalente(r, _norm_item, m["spec"])
+            chave, como = equivalente(r, _norm_item, m)
             if chave:
                 r["pn"], r["_un"], r["_como"] = r["vu"] / m["qtd"], m, como
                 r["_chave"] = (chave, m["dim"], "" if chave.startswith("cat") else m["spec"])
@@ -242,7 +242,7 @@ def rotulo_item(d: str | None) -> str:
 def _veiculo_sem_categoria(r: dict) -> str | None:
     """Veículo entra no grupo da SUA categoria; sem categoria na descrição, o preço não se compara."""
     from compliance_agent.equivalencia_item import equivalente
-    chave, motivo = equivalente(r, _norm_item, "x")
+    chave, motivo = equivalente(r, _norm_item, {"spec": "x", "dim": "", "qtd": 1})
     if chave and chave.startswith("veiculo "):
         r["_base"] = chave
     return None if chave else motivo

@@ -77,13 +77,15 @@ def linhas(certame: str, itens: list[dict]) -> list[tuple]:
 
 
 def pendentes(con: sqlite3.Connection, limite: int) -> list[str]:
-    """Contratações sem detalhe, Estado e Prefeitura do Rio primeiro. Só código de unidade com 6 dígitos (UASG) existe
+    """Contratações sem detalhe, Prefeitura do Rio primeiro. O Estado compra pelo SIGA e não está no Compras.gov
+    (296 de 296 ausentes em 22/12/2026). Só código de unidade com 6 dígitos (UASG) existe
     no Compras.gov; prefeitura com portal próprio usa '1', '13.2004' e não é pedida."""
     return [r[0] for r in con.execute(
         "SELECT certame FROM pncp_resultado r WHERE ordem_classificacao=1 AND valor_unitario>0 "
         f"AND length(unidade_codigo)=6 AND data_pub <= date('now','-{CARENCIA_DIAS} day') "
+        "AND orgao_cnpj <> '42498600000171' "
         "AND NOT EXISTS (SELECT 1 FROM pncp_item_detalhe d WHERE d.certame=r.certame) GROUP BY certame "
-        "ORDER BY MAX(orgao_cnpj IN ('42498600000171','42498733000148')) DESC, MAX(data_pub) DESC LIMIT ?", (limite,))]
+        "ORDER BY MAX(orgao_cnpj = '42498733000148') DESC, MAX(data_pub) DESC LIMIT ?", (limite,))]
 
 
 def coletar(con: sqlite3.Connection, limite: int = 4000, buscar=baixar) -> dict:

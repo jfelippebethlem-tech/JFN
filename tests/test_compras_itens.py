@@ -10,14 +10,14 @@ def _con():
     con.execute("CREATE TABLE pncp_resultado (certame, item, ordem_classificacao, valor_unitario, data_pub, "
                 "unidade_codigo, orgao_cnpj)")
     con.executemany("INSERT INTO pncp_resultado VALUES (?,1,1,10,?,?,?)", [
-        ("A", "2025-03-01", "986001", "1"), ("B", "2025-02-01", "986001", "1"), ("C", "2025-01-01", "294200", "42498600000171"),
+        ("A", "2025-03-01", "986001", "1"), ("B", "2025-02-01", "986001", "1"), ("C", "2025-01-01", "294200", "42498733000148"), ("ESTADO", "2025-01-01", "080002", "42498600000171"),
         ("PORTAL", "2025-01-01", "1", "1"), ("NOVA", "2999-01-01", "986001", "1")])
     return con
 
 
 def test_ausente_fica_marcado_e_falha_volta_na_proxima():
     con = _con()
-    assert CI.pendentes(_criada(con), 10) == ["C", "A", "B"]          # Estado primeiro; portal próprio e recente fora
+    assert CI.pendentes(_criada(con), 10) == ["C", "A", "B"]          # Prefeitura primeiro; Estado, portal próprio e recente fora
     r = {"A": [{"numeroItemPncp": 1, "codItemCatalogo": 602307, "materialOuServico": "M",
                 "descricaodetalhada": "PNEU  225/45 ARO 17"}], "B": [], "C": None}
     tot = CI.coletar(con, buscar=r.get)
