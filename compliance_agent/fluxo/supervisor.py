@@ -100,13 +100,15 @@ DRENO_S = 180.0
 
 
 def recomeca_sem_perda(job: Job) -> bool:
-    return bool((job.payload or {}).get("estagio")) and "llm" not in job.recursos and not (job.payload or {}).get("ritmo")
+    # 22/12/2026: a rotina `legado:` também traz `estagio` no payload (backup = E17) e morria 3 min depois de publicar
+    return (bool((job.payload or {}).get("estagio")) and not job.tipo.startswith("legado:")
+            and "llm" not in job.recursos and not (job.payload or {}).get("ritmo"))
 
 
 def custa_horas(job: Job) -> bool:
     """Rotina `legado:` com prazo de 2 h ou mais (backup, SIAFE diário, zelador): morta no meio, recomeça do zero.
     22/12/2026: 5 publicações no mesmo dia mataram 5 backups do compliance.db (2 h 30 cada; 44 GB de cópia crua no disco)
-    porque eles haviam começado DEPOIS do pedido de recarga. Ela segura a recarga em qualquer caso, até RECARGA_MAX_S."""
+    porque passavam por «recomeça sem perda» ou haviam começado depois do pedido de recarga. Ela segura a recarga em qualquer caso, até RECARGA_MAX_S."""
     return job.tipo.startswith("legado:") and float((job.payload or {}).get("timeout_s") or 0) >= 7200
 
 

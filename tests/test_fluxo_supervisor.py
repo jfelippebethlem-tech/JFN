@@ -18,7 +18,7 @@ DO_SUPERVISOR = ("supervisor.py", "planejador.py", "fila.py", "governador.py", "
                  "__init__.py")
 
 
-_LEGADO = fila.Job(1, "legado:zelador", "legado:zelador", 1, {}, ["disco"], 1, 5, None, None)
+_LEGADO = fila.Job(1, "legado:zelador", "legado:zelador", 1, {"estagio": "E17"}, ["disco"], 1, 5, None, None)
 
 
 def _importados(caminho: Path) -> set[str]:
