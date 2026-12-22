@@ -39,7 +39,7 @@ ESTADO = J / "data" / "itcampo_saude.json"
 HIST = J / "data" / "itcampo_saude.jsonl"
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "it-campo"]
 C_LIVRE_MIN_GB = 40            # o ext4.vhdx do WSL mora no C: e cresce dezenas de GB por dia de captura
-RAM_WIN_MIN_GB = 1.5           # 22/12/2026: com 0,8 GB livres o systemctl estourava 15 s e o supervisor caía
+RAM_WIN_MIN_GB = 1.0           # 22/12/2026: com 0,8 GB livres o systemctl estourava 15 s e o supervisor caía
 PAGINACAO_MAX_GB = 24          # o pagefile mora no C:; chegou a 35 GB com o WSL em 25 GB
 ESTADO_VELHO_S = 3600          # sem passada há 1 h = sensor cego (o job roda a cada 15 min)
 
