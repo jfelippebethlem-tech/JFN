@@ -83,7 +83,7 @@ def _comparaveis(con, esfera: str | None = None) -> dict:
     from compliance_agent.preco_normalizado import separar_faixas
     chave_memo = (con.execute("PRAGMA database_list").fetchone()[2], esfera or "todas")
     hit = _MEMO_NAV.get(chave_memo) if chave_memo[0] else None
-    if hit and time.time() - hit[0] < 600:
+    if hit and time.time() - hit[0] < 3600:
         return hit[1]
     certs = _certs(con, esfera)
     brutos: dict[tuple, list] = defaultdict(list)
@@ -134,8 +134,17 @@ def _preco(v: float) -> float:
     return round(v, 2) if v >= 1 else float(f"{v:.4g}")
 
 
+def _leitura_usual(dim: str, mediana: float) -> dict | None:
+    """O mesmo preço na unidade do dia a dia (R$ 0,0043/g = R$ 4,30/kg); None quando a grandeza não tem uma."""
+    from compliance_agent.equivalencia_item import FIXA
+    if dim not in FIXA:
+        return None
+    nome, tam = FIXA[dim][1]
+    return {"unidade": nome, "mediana": _preco(mediana * tam)}
+
+
 def _resumo_nav(grp: dict) -> dict:
-    """Uma linha do catálogo. `unidade_medida` = a menor unidade do grupo; `embalagens` = como foi vendido."""
+    """Uma linha do catálogo. `unidade_medida` = a unidade única da grandeza; `embalagens` = como foi vendido."""
     itens = grp["itens"]
     emb: dict[str, int] = defaultdict(int)
     for r in itens:
@@ -144,7 +153,7 @@ def _resumo_nav(grp: dict) -> dict:
     return {"grupo": grp["id"], "unidade_medida": grp["unidade"], "exemplo": exemplo, "equivalencia": itens[0]["_como"],
             "embalagens": [{"unidade": k, "n": n} for k, n in sorted(emb.items(), key=lambda x: -x[1])[:8]],
             "n_compras": len(itens), "n_orgaos": grp["n_orgaos"], "mediana": _preco(grp["mediana"]),
-            "min": _preco(grp["min"]), "max": _preco(grp["max"]),
+            "min": _preco(grp["min"]), "max": _preco(grp["max"]), "usual": _leitura_usual(grp["chave"][1], grp["mediana"]),
             "dispersao": round(grp["max"] / grp["min"], 1) if grp["min"] > 0 else None}
 
 

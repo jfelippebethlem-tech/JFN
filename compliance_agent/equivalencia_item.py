@@ -120,8 +120,15 @@ def na_menor_unidade(descricao: str | None, unidade: str | None) -> dict:
     return fim(tipo, f, nz["rotulo"], spec)      # m², m³, km
 
 
+# Uma só unidade por grandeza no catálogo inteiro: açúcar em R$/g num grupo e R$/kg no outro não se compara (22/12/2026).
+# O segundo valor é a leitura usual do mesmo preço. Tempo fica na menor encontrada (hora de serviço em minuto não ajuda).
+FIXA = {"g": ("g", ("kg", 1000.0)), "ml": ("mL", ("L", 1000.0)), "cm": ("cm", ("m", 100.0))}
+
+
 def unidade_do_grupo(dim: str, nativas: set) -> tuple[str, float]:
-    """(menor unidade encontrada no grupo, tamanho dela na unidade-base)."""
+    """(unidade do preço, tamanho dela na unidade-base): a fixa da grandeza ou, sem fixa, a menor encontrada no grupo."""
+    if dim in FIXA:
+        return FIXA[dim][0], 1.0
     for nome, tam in UNIDADES.get(dim, ()):
         if nome in nativas:
             return nome, tam
@@ -169,6 +176,26 @@ def categoria_veiculo(texto: str) -> tuple[str | None, str]:
 _MEDIDO = {"ml", "g", "cm", "m2", "m3", "km", "min"}     # 'Açúcar' por kg identifica; 'Seringa' por unidade, não
 
 
+# Só o nome, sem especificação nem código de catálogo (22/12/2026: «Verdura in natura» ia de 1 a 26× no mesmo grupo).
+_COLETIVO = re.compile(
+    r"^\W*(verduras?|legumes?|leguminosas?|frutas?|hortalicas?|hortifruti\w*|sementes?|peixes?|pescados?|frios|embutidos?|carnes?|"
+    r"aves?|queijos?|sucos?|polpas?|biscoitos?|paes|pao|massas? alimenticias?|condimentos?|temperos?|dietas?|formulas?|adocantes?|"
+    r"corantes?|algicidas?|solu\w+|reagentes?|detergentes?|desinfetantes?|adesivos?|colas?|tintas?|solventes?|gas refrigerante|"
+    r"mistura gasosa|adubos?|fertilizantes?|racao|racoes|lubrificantes?|graxas?|fermentos?|batata processada|geleias?)\b")
+_REMEDIO = re.compile(r"\b(\w+(?:ina|ona|ol|ato|eto|ida|ilina|azol|pam|lam|globulina)|contraste|glicose|revelador)\b")
+
+
+def _so_o_nome(n: str, un: str, dim: str) -> str | None:
+    """Motivo para não comparar um item descrito só pelo nome, ou None quando o nome basta (açúcar, café, cimento)."""
+    if _COLETIVO.search(n):
+        return "nome coletivo sem dizer qual produto é (ex.: verdura, peixe, tinta)"
+    if dim == "cm":
+        return "material vendido por metro sem bitola nem largura na descrição"
+    if re.search(r"\b(frasco|ampola|seringa|tubete|bisnaga|bolsa)", un) and _REMEDIO.search(n):
+        return "remédio ou reagente sem a concentração na descrição"
+    return None
+
+
 def equivalente(r: dict, chave_desc, m: dict) -> tuple[str | None, str]:
     """(chave de equivalência, como ela foi estabelecida) ou (None, motivo de não comparar). `m` = na_menor_unidade."""
     if r.get("cod_catalogo") and r.get("tipo_catalogo") == "M":
@@ -190,6 +217,10 @@ def equivalente(r: dict, chave_desc, m: dict) -> tuple[str | None, str]:
     if not numeros and not m["spec"] and not base.startswith("agua") and re.search(
             r"\b(ampola|seringa|tubete)", _norm(r.get("un"))):
         return None, "remédio injetável sem a dose na descrição: não dá para saber se é o mesmo"
+    if not numeros and not m["spec"] and ":" not in d and len(n.split()) <= 5:
+        motivo = _so_o_nome(n, _norm(r.get("un")), m["dim"])
+        if motivo:
+            return None, motivo
     if numeros or m["spec"] or ":" in d or m["dim"] in _MEDIDO:
         return f"{base} {numeros}".strip(), "mesma descrição e mesmas medidas"
     if r.get("tipo_catalogo") == "S" or re.search(r"servic|locac|contratac|manutenc", n):

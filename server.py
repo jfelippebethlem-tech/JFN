@@ -243,6 +243,8 @@ async def lifespan(app: FastAPI):
                 await anyio.to_thread.run_sync(fn)   # fora do event loop: não trava as rotas
                 await asyncio.sleep(1)
             print("[warmup] telas de padrão aquecidas (fila do fiscal abre instantânea)")
+            from compliance_agent.comparador_precos import catalogo as _precos      # 1ª busca de preço levava 23 s
+            await anyio.to_thread.run_sync(_precos)
         except (ImportError, OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
             # aquecimento é conforto, nunca requisito — mas o motivo tem de sair, senão a tela
             # lenta na primeira visita vira mistério

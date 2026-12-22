@@ -166,3 +166,22 @@ def test_acucar_por_quilo_e_produto_tubo_por_unidade_nao(tmp_path):
 def test_injetavel_sem_dose_nao_se_compara(tmp_path):
     r = CP.catalogo(db_path=_base(tmp_path, [("Dexametasona", "Ampola 2,5 ML", v) for v in (1, 1.1, 1.2)]))
     assert r["n_grupos"] == 0 and "dose" in r["nao_comparados"]["motivos"][0]["motivo"]
+
+
+def test_uma_so_unidade_por_grandeza_com_a_leitura_usual():
+    """22/12/2026: um grupo de açúcar saía em R$/g e o vizinho, só com pacote de 1 kg, em R$/kg."""
+    from compliance_agent.comparador_precos import _leitura_usual
+    from compliance_agent.equivalencia_item import unidade_do_grupo
+    assert unidade_do_grupo("g", {"kg"}) == unidade_do_grupo("g", {"mg", "kg"}) == ("g", 1.0)
+    assert unidade_do_grupo("ml", {"L"}) == ("mL", 1.0) and unidade_do_grupo("min", {"hora"}) == ("hora", 60.0)
+    assert _leitura_usual("g", 0.0043) == {"unidade": "kg", "mediana": 4.3} and _leitura_usual("unidade", 2.0) is None
+
+
+def test_so_o_nome_coletivo_nao_e_equivalencia():
+    from compliance_agent.equivalencia_item import _so_o_nome
+    for n, un, dim in (("verdura in natura*", "quilograma", "g"), ("peixe in natura", "quilograma", "g"),
+                       ("tubo cobre", "metro", "cm"), ("lidocaina cloridrato", "frasco 20,00 ml", "ml")):
+        assert _so_o_nome(n, un, dim), n
+    for n, un, dim in (("acucar", "embalagem 1,00 kg", "g"), ("cafe", "pacote 500,00 g", "g"), ("agua sanitaria", "frasco 1,00 l", "ml"),
+                       ("cimento portland", "saco 50,00 kg", "g")):
+        assert _so_o_nome(n, un, dim) is None, n
