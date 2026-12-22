@@ -147,3 +147,10 @@ def test_capitulos_do_dossie_saem_em_sequencia():
     from compliance_agent.dossie import _numerar
     r = _numerar([{"titulo": "6. Red flags"}, {"titulo": "8. Matriz", "chart": "x"}, {"titulo": "Linha do tempo"}])
     assert [x["titulo"] for x in r] == ["1. Red flags", "2. Matriz", "3. Linha do tempo"] and r[1]["chart"] == "x"
+
+
+def test_fornecedor_sem_laudo_e_dito_no_dossie(monkeypatch):
+    from compliance_agent import dossie as D
+    monkeypatch.setattr(CL, "laudos_dos_processos", lambda _p: {})
+    [s] = D._secoes_dos_laudos(["a", "b", "b"])
+    assert "Nenhum dos 2 processos" in s["html"] and "não é ausência de achado" in s["html"]

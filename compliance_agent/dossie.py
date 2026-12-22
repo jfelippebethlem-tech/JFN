@@ -241,6 +241,10 @@ def _secoes_dos_laudos(procs: list[str]) -> list[dict]:
         logger.warning("laudos do motor indisponíveis: %s", exc)
         return [{"titulo": "Matriz de achados por processo",
                  "html": "<p class='indisp'>INDISPONÍVEL: o banco de laudos não respondeu nesta geração (não é ausência de achado).</p>"}]
+    if not laudos:                       # B7, 22/12/2026: 31 processos sem laudo e o dossiê calava
+        return [{"titulo": "Matriz de achados por processo",
+                 "html": f"<p class='indisp'>Nenhum dos {len(set(procs))} processos deste fornecedor tem laudo concluído. "
+                         "Matriz, qualificação e quesitos ficam INDISPONÍVEIS (não é ausência de achado).</p>"}]
     return [s for s in (_laudo.secao_matriz(laudos), _laudo.secao_atesto(laudos), _laudo.secao_qualificacao(laudos),
                         _laudo.secao_quesitos(laudos)) if s]
 
