@@ -75,3 +75,16 @@ def test_lote_a_lote_e_sumido_so_sob_a_raiz_varrida(pg, tmp_path, monkeypatch): 
     r = INV.varrer(con, "vm1", [a], log=lambda *_: None, hash_=lambda p: "0" * 64)
     assert (r["arquivos"], r["novos"], r["sumidos"]) == (1, 0, 1)
     assert INV.buscar(con, "2.db")[0]["sumido_em"] and INV.buscar(con, "fora.db")[0]["sumido_em"] is None
+
+
+@precisa_pg
+def test_raiz_que_deixou_de_ser_varrida_sai_do_indice(pg, tmp_path):  # noqa: F811
+    """21/12/2026: HD1 aposentado seguia com 413 mil linhas vivas."""
+    con, _ = pg
+    (tmp_path / "a.txt").write_text("x")
+    for cam, dias in (("/mnt/d/velho.db", 18), ("/outra/raiz/recente.db", 3)):
+        con.execute("INSERT INTO inventario_arquivo(no, caminho, bytes, mtime, visto_em) VALUES "
+                    "('n1', %s, 1, now(), now() - make_interval(days => %s))", (cam, dias))
+    INV.varrer(con, "n1", [tmp_path], log=lambda *_: None)
+    vivos = {c for (c,) in con.execute("SELECT caminho FROM inventario_arquivo WHERE no = 'n1' AND sumido_em IS NULL")}
+    assert vivos == {str(tmp_path / "a.txt"), "/outra/raiz/recente.db"}

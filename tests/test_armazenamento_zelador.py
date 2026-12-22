@@ -1875,3 +1875,12 @@ def test_repetida_referenciada_e_reapontada_e_so_entao_sai(tmp_path, monkeypatch
     monkeypatch.setattr(A, "maquina", lambda: "vm1")
     r = A.apagar_repetidos(vm1, rc, "gdrive")
     assert r["apagados"] == 2 and sorted(rc.apagados) == sorted(["gdrive:" + cache, "gdrive:" + vm2])
+
+
+def test_toda_maquina_limpa_o_temporario_da_porta_e_o_itcampo_solta_o_cache_em_2_dias():
+    """21/12/2026: 59 GB de download interrompido em ~/.zelador/tmp e o C: do it-campo a 99,8%."""
+    ps = Z.perfis()
+    for nome in ("vm1", "vm2", "vm3", "itcampo"):
+        assert str(Z.HOME / ".zelador" / "tmp" / "*") in ps[nome].tmp_globs, nome
+    assert [r.idade_dias for r in ps["itcampo"].raizes if r.classe == "sei_pdf"] == [2]
+    assert Z.Perfil("teste", []).tmp_globs == []                      # perfil de teste nunca mexe na pasta real

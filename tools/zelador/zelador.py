@@ -105,11 +105,18 @@ class Perfil:
     caches_regeneraveis: list = field(default_factory=list)
     aviso_disco_pct: float = 85.0
     limpar_navegadores: bool = False               # só os perfis reais: nunca num teste (incidente 21/11)
-    tmp_globs: list = field(default_factory=list)  # ex.: /tmp/pytest-of-* parado há > 2 dias
+    tmp_globs: list = field(default_factory=list)  # ex.: /tmp/pytest-of-* parado há > 2 dias; ver `__post_init__`
     horas_envio: float = 5.0                       # teto de tempo do envio; o que subiu até ali é liberado
     disco_alvo: str = "/"                          # o disco que o ciclo mede (it-campo: o C:, onde mora o vhdx do WSL)
     liberar_a_cada_gb: float = 0.0                 # > 0: exporta o índice e apaga o já conferido a cada N GB enviados
+    limpar_tmp_da_porta: bool = False              # ~/.zelador/tmp parado há > 2 dias (perfis reais, nunca teste)
     repos_git: list = field(default_factory=list)  # worktree já incorporado ao main sai sozinho (`worktrees_incorporados`)
+
+    def __post_init__(self):
+        # 21/12/2026: download da porta morto no meio (SIGKILL, queda) deixa a pasta de trabalho para sempre: 59 GB no
+        # it-campo, o mesmo pacote de 780 MB dezenas de vezes, com o C: a 99,8%. Vale para toda máquina.
+        if self.limpar_tmp_da_porta:
+            self.tmp_globs = [*self.tmp_globs, str(HOME / ".zelador" / "tmp" / "*")]
 
 
 # 15/12/2026 (dono): VM-1, VM-2 e VM-3 abaixo de 60% de disco; o zelador leva o excedente ao HD2 (interruptor
@@ -160,7 +167,7 @@ def perfis() -> dict[str, Perfil]:
             # .cache/jfn-frio: o que `obter`/`obter_pasta` trouxeram da porta — a porta traz de novo quando pedir
             caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache", ".cache/go-build", ".cache/node-gyp",
                                  ".cache/jfn-frio"],
-            limpar_navegadores=True, tmp_globs=["/tmp/pytest-of-*"], liberar_a_cada_gb=5,
+            limpar_navegadores=True, limpar_tmp_da_porta=True, tmp_globs=["/tmp/pytest-of-*"], liberar_a_cada_gb=5,
             aviso_disco_pct=LIMITE_VMS_PCT, repos_git=[J],
         ),
         "vm2": Perfil(
@@ -191,7 +198,7 @@ def perfis() -> dict[str, Perfil]:
             ],
             liberar_a_cada_gb=5, aviso_disco_pct=LIMITE_VMS_PCT,
             caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache", ".cache/jfn-frio"],
-            limpar_navegadores=True, tmp_globs=["/tmp/pytest-of-*"], repos_git=[HOME / "JFN-worker"],
+            limpar_navegadores=True, limpar_tmp_da_porta=True, tmp_globs=["/tmp/pytest-of-*"], repos_git=[HOME / "JFN-worker"],
         ),
         # 21/12/2026 (dono: «pode sim» ao Drive na VM-3): ela captura desde 18/12, chegou a 88% com 129 GB de PDF e só
         # limpava cache. Tem gdrive e hd2 no rclone (B2/R2/MEGA não: partilha 0 no grátis delas). Mesma rota da VM-2.
@@ -205,7 +212,7 @@ def perfis() -> dict[str, Perfil]:
             ],
             teto_gb=60.0, liberar_a_cada_gb=5, aviso_disco_pct=LIMITE_VMS_PCT,
             caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache", ".cache/jfn-frio"],
-            tmp_globs=["/tmp/pytest-of-*"],
+            limpar_tmp_da_porta=True, tmp_globs=["/tmp/pytest-of-*"],
         ),
         "itcampo": Perfil(
             "itcampo",
@@ -221,13 +228,15 @@ def perfis() -> dict[str, Perfil]:
                 # passou a morar só aqui (e3_espelhar=0) e o cache não tinha rota para o HD2. 7 dias (não os 2 da VM-2):
                 # o HD2 só é alcançável daqui — a VM-1/2/3 trazem o PDF do cache do it-campo (texto.trazer_captura), e a
                 # fila do E4 leva ~2 dias; o E4/E5 daqui acham o que já foi pelo `binario_onde.da_nuvem`.
-                Raiz(HOME / "JFN-worker" / "data" / "sei_cache", "sei_pdf", idade_dias=7, subpastas="integra_*",
+                # 21/12/2026: 7 → 2 dias. 328 GB de PDF no cache e o C: a 99,8%; hoje as quatro máquinas leem o HD2 pela
+                # porta (rclone `hd2`), então ninguém depende mais da cópia quente daqui.
+                Raiz(HOME / "JFN-worker" / "data" / "sei_cache", "sei_pdf", idade_dias=2, subpastas="integra_*",
                      padrao="*.pdf", lote_mb=300, parcial=True),
             ],
             teto_gb=60.0,
             caches_regeneraveis=[".cache/pip", ".cache/uv"],
             # 1.221 pastas de artefato de navegador órfãs nas sessões (15–24/11, ~100 GB)
-            tmp_globs=[str(HOME / "JFN-sessoes" / "*" / "tmp" / "playwright-artifacts-*"),
+            limpar_tmp_da_porta=True, tmp_globs=[str(HOME / "JFN-sessoes" / "*" / "tmp" / "playwright-artifacts-*"),
                        # PDFs que o OCR tirou dos .tar do HD (ocr._do_pacote): o original continua no pacote
                        str(HOME / "JFN-worker" / "data" / "hd_tar_extraido" / "integra_*")],
             disco_alvo="/mnt/c", repos_git=[HOME / "JFN-worker"],

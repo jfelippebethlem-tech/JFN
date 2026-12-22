@@ -33,6 +33,7 @@ HASH_EXT = {".db", ".sqlite", ".sqlite3", ".gz", ".zst", ".xz", ".bz2", ".zip", 
             ".duckdb", ".dump", ".bak", ".jsonl", ".csv", ".xlsx"}
 TETO_HASH = 20 * 1024 ** 3            # acima de 20 GB não calcula (registra sem sha)
 LOTE = 2000
+DIAS_SEM_VER = 14
 
 
 def _pula_pasta(raiz: str, nome: str) -> bool:
@@ -116,6 +117,10 @@ def varrer(con, no: str, raizes: list[Path], log=print, hash_=None) -> dict:
         cur = con.execute("UPDATE inventario_arquivo SET sumido_em = now() WHERE no = %s AND sumido_em IS NULL "
                           "AND visto_em < %s AND left(caminho, %s) = %s", (no, inicio, len(pre), pre))
         r["sumidos"] += cur.rowcount
+    # 21/12/2026: o HD1 (/mnt/d) saiu de uso em 5/12 e suas 413 mil linhas (237 GB) seguiam «vivas»: a raiz deixou de ser
+    # varrida e ninguém as marcava. O que nenhuma varredura vê há DIAS_SEM_VER não existe mais para o índice.
+    r["sumidos"] += con.execute("UPDATE inventario_arquivo SET sumido_em = now() WHERE no = %s AND sumido_em IS NULL "
+                                "AND visto_em < now() - make_interval(days => %s)", (no, DIAS_SEM_VER)).rowcount
     con.commit()
     return r
 

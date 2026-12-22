@@ -1738,6 +1738,21 @@ rotinas:
     - {cron: 30 * * * *}
     origem: [novo-20261212-alivio-disco]
     efeito: {descricao: 'Alívio de disco (vm2): rodou até o fim', so_rc: 'rc 0 + JSON com disco antes/depois e apagados (diário em data/logs/alivio_disco.jsonl)'}
+  zelador_itcampo_se_precisar:
+    estagio: E17
+    descricao: 'Zelador do it-campo sempre que necessário: de hora em hora com o C: ≥ 80%; leva ao HD2 os PDFs parados há 2 dias (dono 21/12/2026: «corrija tudo isso»)'
+    comando: ['{py}', tools/zelador/zelador.py, --perfil, itcampo, --aplicar, --se-precisar, '80']
+    env: {JFN_MAQUINA: itcampo, JFN_DESTINO_REOBTIVEL: 'hd2,gdrive'}
+    nos: [itcampo]
+    timeout_s: 21600
+    trava: data/locks/zelador.lock
+    recursos: [disco]
+    agenda:
+    # uma vez por dia, aos 7 dias, não acompanhava a captura: o C: foi a 99,8% em 21/12. O vhdx do WSL não encolhe
+    # sozinho, mas o que sai dele é reaproveitado e o C: para de crescer.
+    - {cron: 5 * * * *}
+    origem: [novo-20261221-zelador-itcampo-hora]
+    efeito: {descricao: 'Zelador do it-campo sempre que necessário: rodou até o fim sem traceback', so_rc: 'rc 0 + log sem traceback (o relatório do ciclo vai para ~/.zelador)'}
   zelador_vm3_se_precisar:
     estagio: E17
     descricao: 'Zelador da VM-3 sempre que necessário: de hora em hora, só age com o disco ≥ 60%; leva os PDFs parados há 2 dias ao HD2 (dono 21/12/2026)'

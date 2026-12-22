@@ -287,6 +287,7 @@ def test_nome_renumerado_vai_ao_indice_por_sha_antes_de_desistir(tmp_path, monke
     monkeypatch.setattr(BO, "da_nuvem", lambda *a, **k: None)
     monkeypatch.setattr(BO, "buscar", lambda con, s, raiz: certo if s == sha else None)
     assert T.localizar_binario(None, PROC, "sei:1", sha, str(trocado)) == certo
+    monkeypatch.setattr(BO, "do_arquivo", lambda *a: None)
     monkeypatch.setattr(BO, "buscar", lambda *a: None)                  # controle: ninguém tem ⇒ segue permanente
     with pytest.raises(ErroPermanente, match="não é a versão"):
         T.localizar_binario(None, PROC, "sei:1", sha, str(trocado))

@@ -20,6 +20,8 @@ import json
 import subprocess
 import sys
 
+import psycopg
+
 HOST = "vm3"
 # só o que volta sozinho: cache do npm/pnpm/pip/uv e diário do systemd acima de 200 MB
 LIMPEZA = ("npm cache clean --force >/dev/null 2>&1; rm -rf ~/.cache/pip ~/.cache/uv ~/.cache/pnpm ~/.cache/node; "
@@ -87,7 +89,7 @@ def rodar(aplicar: bool, limiar: float | None, ssh_fn=ssh, adiantar=adiantar_arq
         return 75, {**rel, "erro": f"limpeza não rodou: {type(e).__name__}"}
     try:
         rel["arquivo_adiantado"] = adiantar()
-    except Exception as e:                                  # PG fora do ar não esconde a medição do disco
+    except (OSError, RuntimeError, psycopg.Error) as e:     # PG fora do ar não esconde a medição do disco
         rel["erro_adiantar"] = f"{type(e).__name__}: {str(e)[:200]}"
     depois = medir(ssh_fn)
     if depois is None:
