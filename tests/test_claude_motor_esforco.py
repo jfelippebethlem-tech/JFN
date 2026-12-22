@@ -57,3 +57,19 @@ def test_cli_do_windows_usa_a_ponte_do_init_e_nao_a_herdada(tmp_path, monkeypatc
     ponte.touch()
     assert M._com_ponte_viva(win, env)["WSL_INTEROP"] == str(ponte)
     assert M._com_ponte_viva(linux, env) == env
+
+
+def test_cli_do_windows_trabalha_em_pasta_do_windows(monkeypatch):
+    """22/12/2026: com wsl.localhost fora do ar, pasta no disco do Linux dava «claude.exe: Invalid argument» em toda chamada."""
+    monkeypatch.delenv("JFN_CLAUDE_CWD", raising=False)
+    monkeypatch.setenv("JFN_CLAUDE_BIN", "/mnt/c/Users/fulano/AppData/Roaming/npm/claude")
+    assert str(M._pasta_trabalho()) == "/mnt/c/Users/fulano/AppData/Local/jfn-claude-motor"
+    monkeypatch.setenv("JFN_CLAUDE_BIN", "/home/ubuntu/.local/bin/claude")
+    assert M._pasta_trabalho() == M.Path.home() / ".local" / "state" / "jfn-claude-motor"
+    monkeypatch.setenv("JFN_CLAUDE_CWD", "/x/y")
+    assert str(M._pasta_trabalho()) == "/x/y"
+
+
+def test_motivo_mostra_o_fim_do_erro():
+    M._interpretar("t", "m", 1, "", "/mnt/c/" + "x" * 300 + "/claude.exe: Invalid argument\n", 1.0, None, "p")
+    assert "Invalid argument" in M.ultimo_motivo

@@ -107,7 +107,14 @@ def _log_arq() -> Path:
 
 
 def _pasta_trabalho() -> Path:
-    return Path(os.environ.get("JFN_CLAUDE_CWD") or (Path.home() / ".local" / "state" / "jfn-claude-motor"))
+    if os.environ.get("JFN_CLAUDE_CWD"):
+        return Path(os.environ["JFN_CLAUDE_CWD"])
+    # 22/12/2026: CLI do Windows com pasta no disco do Linux depende de \\wsl.localhost; quando o compartilhamento cai, TODA
+    # chamada morre com «claude.exe: Invalid argument». Pasta do próprio Windows não depende dele.
+    p = Path(_bin()[0]).parts                    # /mnt/c/Users/<usuário>/…
+    if p[1:2] == ("mnt",) and p[3:4] == ("Users",) and len(p) > 5:
+        return Path(*p[:5]) / "AppData" / "Local" / "jfn-claude-motor"
+    return Path.home() / ".local" / "state" / "jfn-claude-motor"
 
 
 def _bin() -> list[str]:
@@ -518,7 +525,7 @@ def _interpretar(tarefa, modelo, rc, out, err, seg, schema, prompt) -> Pensament
     except (TypeError, ValueError):
         corpo = None
     if not isinstance(corpo, dict):
-        motivo = _sem_eco(f"saída sem JSON (rc={rc}) {(err or out or '')[:160]}", prompt)
+        motivo = _sem_eco(f"saída sem JSON (rc={rc}) {(err or out or '').strip()[-160:]}", prompt)
         tipo = classificar_erro(err + " " + (out or ""))
         _tratar_tipo(tipo, motivo, (err or "") + " " + (out or ""))
         _falhar(tarefa, motivo, contar_erro=True, segundos=seg, tipo=tipo)
