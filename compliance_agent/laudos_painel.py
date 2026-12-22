@@ -2,11 +2,14 @@
 
 POR QUE EXISTE (22/12/2026, dono: «queremos ter os detalhamentos dos casos, nao apenas os graves»): Casos › Perícias só
 lia a tabela antiga `pericia_integral` (parou em 28/11). Os laudos do motor atual, por processo e com cada achado
-ancorado na citação literal, existiam só no PG: 2.441 processos sem tela. Aqui eles saem no MESMO formato da lista e da
+ancorado na citação literal, existiam só no PG. Aqui eles saem no MESMO formato da lista e da
 ficha antigas, para uma tela só.
 
 Honestidade: o estado é o do laudo (PROPOSTA/INCERTO); CONFERIDO só quando o E12 (Opus) conferiu ESTE laudo, depois de
-gravado; eixo sem peça nos autos fica com grau nulo e o motivo, nunca «sem sinal»; OB sem estado VERIFICADO = None.
+gravado; eixo sem peça nos autos fica com grau nulo e o motivo, nunca «sem sinal»; grau 0 em eixo INCERTO também vira
+nulo (o laudo diz que «sem sinal» não se afirma com peça não lida); OB sem estado VERIFICADO = None.
+Laudo SEM LEITURA (nenhum documento julgado: a captura do SEI ainda não chegou — 1.509 de 2.480 em 22/12) não é
+perícia: não entra na lista, não cobre a perícia antiga e só aparece contado (`sem_leitura`).
 """
 from __future__ import annotations
 
@@ -14,6 +17,7 @@ from compliance_agent.cpf_cnpj import mascarar_payload
 
 _PONTO = {"conforme": "atende", "desconforme": "nao_atende", "nao_se_aplica": "nao_se_aplica", "indeterminado": "indeterminado"}
 # a agregação fica no PG: os laudos vigentes somam ~44 MB de JSON
+_LIDO = "coalesce((l.cobertura->>'docs_julgados')::int, 0) > 0"
 _SQL_LISTA = """
 SELECT l.processo, l.grau_global, l.estado_global, l.modelo, l.prompt_version, l.criado_em::text,
        l.cobertura->>'leitura', (l.cobertura->>'fracao')::float8,
@@ -23,11 +27,11 @@ SELECT l.processo, l.grau_global, l.estado_global, l.modelo, l.prompt_version, l
 FROM "{esq}".laudos_v2 l
 LEFT JOIN (SELECT ref, max(em) AS em FROM "{esq}".conferencia_e12 WHERE alvo = 'laudo' AND estado = 'CONFERIDO' GROUP BY ref) c ON c.ref = l.processo
 CROSS JOIN LATERAL (
-    SELECT max((x.value->>'grau')::int) AS grau_max,
+    SELECT max(CASE WHEN x.value->>'estado' = 'PROPOSTA' OR (x.value->>'grau')::int > 0 THEN (x.value->>'grau')::int END) AS grau_max,
            string_agg(x.key, ', ' ORDER BY x.key) FILTER (WHERE (x.value->>'grau')::int >= 2) AS graves,
            sum(jsonb_array_length(CASE WHEN jsonb_typeof(x.value->'achados') = 'array' THEN x.value->'achados' ELSE '[]'::jsonb END)) AS n
     FROM jsonb_each(l.laudo->'eixos') x) e
-WHERE l.vigente {filtro}"""
+WHERE l.vigente AND """ + _LIDO + " {filtro}"
 
 
 def _conectar():
@@ -53,6 +57,22 @@ def listar(con=None, esq: str | None = None) -> list[dict]:
              "estado": _estado(est, conf), "modelo": f"claude:{mod}", "versao_prompt": pv, "valor_pago": ob, "criado_em": em[:19],
              "leitura": lt, "fracao_lida": fr, "regime": None, "origem": "motor"}
             for p, g, est, mod, pv, em, lt, fr, ob, gm, graves, n, conf in linhas]
+
+
+def _grau(e: dict) -> int | None:
+    g = e.get("grau")
+    return g if g or e.get("estado") == "PROPOSTA" else None
+
+
+def sem_leitura(con=None, esq: str | None = None) -> int:
+    proprio = con is None
+    if proprio:
+        con, esq = _conectar()
+    try:
+        return con.execute(f'SELECT count(*) FROM "{esq}".laudos_v2 l WHERE l.vigente AND NOT ({_LIDO})').fetchone()[0]
+    finally:
+        if proprio:
+            con.close()
 
 
 def _achado(a: dict) -> dict:
@@ -85,7 +105,7 @@ def detalhe(processo: str, con=None, esq: str | None = None) -> dict | None:
     for nome in [n for n in defs if n in laudo["eixos"]] + [n for n in laudo["eixos"] if n not in defs]:
         e, d = laudo["eixos"][nome], defs.get(nome, {})
         textos = {p["id"]: p["texto"] for p in d.get("pontos", ())}
-        eixos.append({"eixo": nome, "grau": e.get("grau"), "estado": e.get("estado"), "motivo": e.get("motivo"), "pergunta": d.get("pergunta"),
+        eixos.append({"eixo": nome, "grau": _grau(e), "estado": e.get("estado"), "motivo": e.get("motivo"), "pergunta": d.get("pergunta"),
                       "fundamento": d.get("base"), "achados": [_achado(a) for a in e.get("achados") or []],
                       "pontos": {textos.get(k, k): {"status": _PONTO.get(v, v)} for k, v in (e.get("pontos") or {}).items()},
                       "lacunas": e.get("lacunas") or [], "diligencias": e.get("diligencias") or []})

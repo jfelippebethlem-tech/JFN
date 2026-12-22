@@ -28,6 +28,11 @@ def test_lista_no_formato_da_tela():
     assert LP._estado("PROPOSTA", True) == "LAUDO · CONFERIDO"
 
 
+def test_laudo_sem_documento_lido_fica_fora():
+    """22/12/2026: 1.509 laudos vazios (captura não chegou) cobririam a perícia antiga na tela."""
+    assert "docs_julgados" in LP._SQL_LISTA and LP._SQL_LISTA.count("{esq}") == 2
+
+
 def test_ficha_traz_achado_com_citacao_e_diz_o_que_nao_leu():
     d = LP.detalhe("1/2026", _Con(), "sombra")
     preco, cont = (next(e for e in d["eixos"] if e["eixo"] == n) for n in ("preco", "contabil"))
@@ -36,6 +41,7 @@ def test_ficha_traz_achado_com_citacao_e_diz_o_que_nao_leu():
     assert sorted(p["status"] for p in preco["pontos"].values()) == ["atende", "nao_atende"] and not any(k == "P1" for k in preco["pontos"])
     assert cont["grau"] is None and cont["motivo"] == "sem peça do eixo"
     assert d["pecas_nao_lidas"] == ["Despacho: restrito no SEI"] and d["global"]["valor_pago"] is None
+    assert LP._grau({"grau": 0, "estado": "INCERTO"}) is None and LP._grau({"grau": 0, "estado": "PROPOSTA"}) == 0
     assert LP.detalhe("2/2026", _Con(None), "sombra") is None
 
 
@@ -44,6 +50,7 @@ def test_pg_fora_mantem_a_lista_antiga_e_avisa(monkeypatch):
     monkeypatch.setattr(LP, "listar", lambda: (_ for _ in ()).throw(RuntimeError("sem DSN")))
     r = _com_laudos({"ok": True, "itens": [{"processo": "a"}], "total": 1})
     assert r["total"] == 1 and r["motor"].startswith("INDISPONÍVEL")
+    monkeypatch.setattr(LP, "sem_leitura", lambda: 7)
     monkeypatch.setattr(LP, "listar", lambda: [{"processo": "a", "grau_max": 1, "valor_pago": None, "estado": "LAUDO · CONFERIDO"}])
     r = _com_laudos({"ok": True, "itens": [{"processo": "a", "grau_max": 2, "valor_pago": 5, "estado": "VERIFICADO"}, {"processo": "b", "grau_max": None, "valor_pago": 1, "estado": "VERIFICADO"}]})
-    assert [x["processo"] for x in r["itens"]] == ["a", "b"] and r["itens"][0]["grau_max"] == 1 and r["verificados"] == 2 and r["laudos_motor"] == 1
+    assert [x["processo"] for x in r["itens"]] == ["a", "b"] and r["itens"][0]["grau_max"] == 1 and r["verificados"] == 2 and r["laudos_motor"] == 1 and r["sem_leitura"] == 7
