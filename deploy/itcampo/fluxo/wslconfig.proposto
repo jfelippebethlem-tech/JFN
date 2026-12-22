@@ -1,11 +1,9 @@
-# %USERPROFILE%\.wslconfig PROPOSTO (O1.10) — NÃO aplicado: exige `wsl --shutdown`, que derruba as sessões do WSL.
-# Máquina: 31,4 GB de RAM física, 24 fios (Core Ultra 9 275HX). Reserva ~6 GB ao Windows ⇒ 25 GB ao WSL.
-# Hoje: memory=20GB, swap=8GB, processors (padrão = todos), autoMemoryReclaim=gradual.
+# %USERPROFILE%\.wslconfig do it-campo, em vigor desde 22/12/2026 18h35 (vale a partir do próximo `wsl --shutdown`).
+# Máquina: 31,4 GB de RAM, 24 fios. O Windows usa ~9 GB. Com memory=25GB sobrou 0,8 GB e o pagefile foi a 35 GB no C:. Não subir.
 [wsl2]
-memory=25GB
+memory=20GB
 processors=24
 swap=12GB
-# swapFile padrão (%TEMP%\swap.vhdx) — C: tem espaço; não pôr no D: (USB, some)
 vmIdleTimeout=-1
 
 [experimental]

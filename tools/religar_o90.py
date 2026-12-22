@@ -465,7 +465,7 @@ def plano_religar(g, pausas: list[str], sha: str | None = None, etapa: int | Non
                  f"ExecStart + EnvironmentFile={AMBIENTE} + UnsetEnvironment={ENV_PROIBIDA}); it-campo = tarefa "
                  f"{TAREFA_FLUXO_ITCAMPO} (boot sem logon, O1.10) que lê o mesmo {AMBIENTE}. Sem o it-campo: seguir "
                  "com vm1/vm2 (§3.5, volta declarada por estágio). it-campo: o OCR dos mistos (O3.6) PARA antes, o "
-                 ".wslconfig proposto (25 GB / 24 CPU / swap 12 GB) entra com `wsl --shutdown` (cópia do antigo em "
+                 ".wslconfig proposto (20 GB / 24 CPU / swap 12 GB) entra com `wsl --shutdown` (cópia do antigo em "
                  "%USERPROFILE%\\.wslconfig.antes-o90; volta = copiar de volta + wsl --shutdown) e o "
                  f"{MISTOS_TAREFA} é retomado depois"),
         Passo("R5", "pausas da parada removidas (os comandos legados obedecem data/.pause_*)",

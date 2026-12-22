@@ -113,3 +113,10 @@ def test_memoria_fragmentada_e_abas_orfas_abrem_item():          # os números m
     bom = {"falhas_1h": 0, "abas_orfas": 0, "pressao": 1.2, "reserva_kb": 786432}
     assert {"memoria_wsl", "abas_orfas"} <= chaves({**BOM, "memoria_wsl": ruim})
     assert chaves({**BOM, "memoria_wsl": bom}) == set() == chaves({**BOM, "memoria_wsl": None})
+
+
+def test_windows_sem_memoria_vira_problema():
+    """22/12/2026: WSL com 25 dos 31,4 GB; Windows com 0,8 GB livres e 35 GB de paginação no C:."""
+    assert "memoria_windows" in chaves({**BOM, "ram_livre_gb": 0.8, "paginacao_gb": 35.5})
+    assert "memoria_windows" in chaves({**BOM, "ram_livre_gb": 5.0, "paginacao_gb": 35.5})
+    assert chaves({**BOM, "ram_livre_gb": 5.0, "paginacao_gb": 9.0}) == set()

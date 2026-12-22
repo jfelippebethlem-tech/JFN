@@ -39,12 +39,16 @@ ESTADO = J / "data" / "itcampo_saude.json"
 HIST = J / "data" / "itcampo_saude.jsonl"
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "it-campo"]
 C_LIVRE_MIN_GB = 40            # o ext4.vhdx do WSL mora no C: e cresce dezenas de GB por dia de captura
+RAM_WIN_MIN_GB = 1.5           # 22/12/2026: com 0,8 GB livres o systemctl estourava 15 s e o supervisor caía
+PAGINACAO_MAX_GB = 24          # o pagefile mora no C:; chegou a 35 GB com o WSL em 25 GB
 ESTADO_VELHO_S = 3600          # sem passada há 1 h = sensor cego (o job roda a cada 15 min)
 
 _SONDA_WIN = r"""
 $ErrorActionPreference = "SilentlyContinue"
 $os = Get-CimInstance Win32_OperatingSystem; $b = $os.LastBootUpTime; $h24 = (Get-Date).AddHours(-24)
 $o = [ordered]@{ boot = $b.ToString("yyyy-MM-dd HH:mm:ss") }
+$o.ram_livre_gb = [math]::Round($os.FreePhysicalMemory/1MB, 1)
+$o.paginacao_gb = [math]::Round((Get-CimInstance Win32_PageFileUsage | Measure-Object AllocatedBaseSize -Sum).Sum/1024, 1)
 $o.queda_nao_limpa = [bool](Get-WinEvent -FilterHashtable @{LogName="System"; Id=41,6008; StartTime=$b} -MaxEvents 1)
 $o.tdr_24h = @(Get-WinEvent -FilterHashtable @{LogName="System"; ProviderName="nvlddmkm"; StartTime=$h24} | Where-Object { $_.Level -le 2 }).Count
 $o.tdr_recuperou_24h = @(Get-WinEvent -FilterHashtable @{LogName="System"; Id=4101; StartTime=$h24}).Count
@@ -236,6 +240,12 @@ def avaliar(est: dict | None, agora: float | None = None) -> list[dict]:
                                          if est.get("wsl_remedio") else ""),
                     "acao_humana": "o job dá `wsl --shutdown` sozinho na 2ª passada; se persistir depois do remédio, "
                                    "conferir o batimento do nó e a tarefa JFN-Fluxo-Boot (skill itcampo-queda)"})
+    ram, pag = est.get("ram_livre_gb"), est.get("paginacao_gb")
+    if ram is not None and (ram < RAM_WIN_MIN_GB or (pag or 0) > PAGINACAO_MAX_GB):
+        out.append({"chave": "memoria_windows", "titulo": f"Windows do it-campo com {ram:.1f} GB de RAM livres e paginação de "
+                    f"{pag or 0:.0f} GB no C: — tudo fica lento e o supervisor pode cair",
+                    "acao_humana": "conferir `memory` em C:\\Users\\iterj\\.wslconfig (20 GB; o Windows usa ~9 dos 31,4) e quem mais ocupa; "
+                                   "a paginação só encolhe reiniciando o Windows"})
     m = est.get("memoria_wsl") or {}
     if m.get("falhas_1h", 0) > MEMORIA_FALHAS_MAX or m.get("pressao", 0) > MEMORIA_PRESSAO_MAX \
             or m.get("reserva_kb", RESERVA_MIN_KB) < RESERVA_MIN_KB:
