@@ -167,7 +167,7 @@ def test_catraca_ambiente_da_producao():
 
 def test_catraca_ambiente_acusa_escopo_do_ensaio(tmp_path):
     import shutil
-    for rel in (R.AMBIENTE, R.PS1_ITCAMPO, *R.DROPIN.values()):
+    for rel in (R.AMBIENTE, R.PS1_ITCAMPO, R.LACO_ITCAMPO, *R.DROPIN.values()):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(R.RAIZ / rel, tmp_path / rel)
     (tmp_path / R.AMBIENTE).write_text("JFN_E3_DELTA=1\nJFN_LEITURAS_REGISTRAR=1\nJFN_ASSINATURA_ESCOPO=ensaio_o85\n")

@@ -71,6 +71,7 @@ DROPIN = {"vm1": "deploy/systemd/drop-ins/jfn-fluxo@vm1.service.d/arvore.conf",
           "vm2": "deploy/vm2/jfn-fluxo@vm2.service.d/arvore.conf"}
 AMBIENTE = "deploy/fluxo/producao.env"
 PS1_ITCAMPO = "deploy/itcampo/fluxo/jfn_fluxo_boot.ps1"
+LACO_ITCAMPO = "deploy/itcampo/fluxo/supervisor_laco.sh"      # quem religa o supervisor, dentro do Linux (22/12/2026)
 ENV_PRODUCAO = {"JFN_E3_DELTA": "1", "JFN_LEITURAS_REGISTRAR": "1", "JFN_NAVEGADOR_VAGAS": "8",
                 "JFN_E3_ESPELHO": "vm2-ts:JFN-worker/data/sei_cache",
                 "JFN_TEXTO_ESPELHO": "vm2-ts:JFN-worker/data/sei_texto"}
@@ -544,7 +545,8 @@ def plano_desfazer(backups: Path, lista_vm2: list[str] | None) -> list[Passo]:
     t1 = " ".join(f"{t}.timer" for t in vm1_timers)
     t2 = " ".join(f"{t}.timer" for t in (lista_vm2 or []))
     md = "PYTHONPATH=. .venv/bin/python"
-    para_itc = ("pgrep -f '[c]ompliance_agent.fluxo supervisor --no itcampo' | xargs -r kill -TERM; sleep 10; "
+    # a PAUSA vem antes: sem ela o laço religa o supervisor em 3 s
+    para_itc = ("touch /mnt/c/JFN-Fluxo/PAUSA; pgrep -f '[c]ompliance_agent.fluxo supervisor --no itcampo' | xargs -r kill -TERM; sleep 10; "
                 "! pgrep -f '[c]ompliance_agent.fluxo supervisor --no itcampo'")
     return [
         Passo("D1", "parar o jfn-fluxo nos 3 nós", cmds=[
@@ -838,9 +840,11 @@ def catraca_ambiente(raiz: Path = RAIZ) -> list[str]:
             if exigido not in t:
                 erros.append(f"{d}: falta `{exigido}`")
     ps = (raiz / PS1_ITCAMPO).read_text(encoding="utf-8")
-    for exigido in (f". {AMBIENTE}", f"unset {ENV_PROIBIDA}", "/home/iterj/JFN-worker"):
-        if exigido not in ps:
-            erros.append(f"{PS1_ITCAMPO}: falta `{exigido}`")
+    laco = (raiz / LACO_ITCAMPO).read_text(encoding="utf-8")
+    for rel, texto, exigido in ((PS1_ITCAMPO, ps, "/home/iterj/JFN-worker"), (PS1_ITCAMPO, ps, LACO_ITCAMPO),
+                                (LACO_ITCAMPO, laco, f". {AMBIENTE}"), (LACO_ITCAMPO, laco, f"unset {ENV_PROIBIDA}")):
+        if exigido not in texto:
+            erros.append(f"{rel}: falta `{exigido}`")
     return erros
 
 
