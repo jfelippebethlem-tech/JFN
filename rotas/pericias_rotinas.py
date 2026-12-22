@@ -63,20 +63,37 @@ def api_pericia_contabil():
 
 @router.get("/api/pericia/integrais")
 def api_pericia_integrais(limite: int = 5000):
-    """Perícias integrais por processo, na rodada vigente (VERIFICADO = Opus; NÃO JULGADO = proposta na fila)."""
+    """Perícias integrais por processo: os laudos do motor atual (PG) + a rodada vigente da tabela antiga (VERIFICADO =
+    Opus; NÃO JULGADO = proposta na fila). Processo nas duas fica com o laudo do motor."""
     from compliance_agent.pericia_integral_painel import listar
     from rotas.investigacao import _cache_calc
     lim = max(1, min(int(limite or 5000), 20000))
     # 11/12/2026 (auditoria do painel): 22 s com o cache frio. Um cálculo por chave, guardado em disco e servido
     # enquanto recalcula; TTL 10 min (a rodada de perícia muda por hora, não por segundo). Falha não vai ao cache.
     try:
-        return JSONResponse(_cache_calc(f"pericia_integrais:v1:{lim}", 600, lambda: _so_ok(listar(lim))))
+        return JSONResponse(_cache_calc(f"pericia_integrais:v2:{lim}", 600, lambda: _com_laudos(_so_ok(listar(lim)))))
     except _ListaFalhou as exc:
         return JSONResponse(exc.args[0], status_code=503)
 
 
 class _ListaFalhou(Exception):
     """listar() respondeu sem ok: vai ao painel como 503 e NÃO entra no cache."""
+
+
+def _com_laudos(r: dict) -> dict:
+    """Junta os laudos do motor. PG fora: a lista antiga sai e a falta é dita (`motor`), nunca escondida."""
+    import psycopg
+    from compliance_agent import laudos_painel
+    try:
+        novos = laudos_painel.listar()
+    except (psycopg.Error, OSError, RuntimeError) as exc:
+        return {**r, "motor": f"INDISPONÍVEL: {type(exc).__name__}"}
+    tem = {x["processo"] for x in novos}
+    itens = novos + [x for x in r["itens"] if x["processo"] not in tem]
+    itens.sort(key=lambda x: (-(x["grau_max"] if x["grau_max"] is not None else -1), -(x["valor_pago"] or 0)))
+    return {**r, "itens": itens, "total": len(itens), "laudos_motor": len(novos), "motor": "VERIFICADO",
+            "verificados": sum(x["estado"] in ("VERIFICADO", "LAUDO · CONFERIDO") for x in itens),
+            "fonte": "laudos do motor (PostgreSQL) + perícias até 28/11/2026 (compliance.db)"}
 
 
 def _so_ok(r: dict) -> dict:
@@ -89,7 +106,17 @@ def _so_ok(r: dict) -> dict:
 def api_pericia_integral(processo: str = ""):
     """Uma perícia integral: os 10 eixos da rodada vigente (achados com citação literal) + histórico de rodadas."""
     from compliance_agent.pericia_integral_painel import detalhe
-    r = detalhe(processo[:80])
+    import psycopg
+    from compliance_agent import laudos_painel
+    processo, falha = processo.strip()[:80], None
+    try:
+        r = laudos_painel.detalhe(processo) if processo else None
+    except (psycopg.Error, OSError, RuntimeError) as exc:
+        r, falha = None, type(exc).__name__
+    if r is None:
+        r = detalhe(processo)
+        if falha:
+            r["motor"] = f"laudo do motor INDISPONÍVEL agora ({falha})"
     return JSONResponse(r, status_code=200 if r.get("ok") else (400 if "informe" in r.get("erro", "") else 404))
 
 

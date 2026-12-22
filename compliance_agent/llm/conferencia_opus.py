@@ -173,6 +173,7 @@ CREATE TABLE IF NOT EXISTS fila(
   concorda INTEGER, aplicado INTEGER);
 CREATE INDEX IF NOT EXISTS ix_fila_status ON fila(status, nivel, valor);
 CREATE INDEX IF NOT EXISTS ix_fila_item ON fila(tarefa, item);
+CREATE INDEX IF NOT EXISTS ix_fila_placar ON fila(tarefa, motor, status, nivel, concorda);
 """
 # AMOSTRA DE CONTROLE (plano de reescrita, Fase 2 — 23/11/2026): o ⚪ (nível 0 ou sem nível) fica sempre no fim da
 # `_ORDEM` e nunca era conferido — o falso negativo do motor barato nunca foi medido (e o Opus concordou só em 28%

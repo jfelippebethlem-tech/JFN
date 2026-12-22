@@ -1,0 +1,49 @@
+# -*- coding: utf-8 -*-
+"""Laudos do motor na tela de Perícias: mesmo formato da ficha antiga, estado honesto, ausência nunca vira «sem sinal»."""
+from __future__ import annotations
+
+from compliance_agent import laudos_painel as LP
+
+LAUDO = {"cobertura": {"leitura": "integral", "fracao": 1.0, "docs_julgados": 3, "docs_com_texto": 4},
+         "pecas_nao_lidas": [{"doc_id": "sei:9", "titulo": "Despacho", "motivo": "restrito no SEI"}],
+         "eixos": {"contabil": {"grau": None, "estado": "INDISPONIVEL", "motivo": "sem peça do eixo", "pontos": {}, "achados": []},
+                   "preco": {"grau": 2, "estado": "PROPOSTA", "motivo": None, "pontos": {"P1": "desconforme", "P2": "conforme"},
+                             "achados": [{"grau": 2, "ponto": "P1", "doc_id": "sei:77", "pagina": 3, "citacao": "cotação de CPF 123.456.789-01", "estado": "VERIFICADO",
+                                          "descricao": "d", "fundamento": "f", "hipotese_inocente": "h"}]}}}
+LINHA = ("1/2026", None, "INCERTO", "claude-x", "pv3-1", "2026-12-21 10:00:00.1+00", "integral", 1.0, None, 2, "preco", 1, False)
+
+
+class _Con:
+    def __init__(self, linha=LINHA): self.linha = linha
+    def execute(self, sql, par=()):
+        self.r = ([self.linha] if self.linha else []) if "jsonb_each" in sql else [(LAUDO,)] if "SELECT laudo" in sql else [(1, None, "claude-x", True, "pv3-1", "2026-12-21 10:00:00.1+00")]
+        return self
+    def fetchall(self): return self.r
+    def fetchone(self): return self.r[0] if self.r else None
+
+
+def test_lista_no_formato_da_tela():
+    x = LP.listar(_Con(), "sombra")[0]
+    assert x["estado"] == "LAUDO · INCERTO" and x["grau_max"] == 2 and x["valor_pago"] is None and x["n_achados"] == 1
+    assert LP._estado("PROPOSTA", True) == "LAUDO · CONFERIDO"
+
+
+def test_ficha_traz_achado_com_citacao_e_diz_o_que_nao_leu():
+    d = LP.detalhe("1/2026", _Con(), "sombra")
+    preco, cont = (next(e for e in d["eixos"] if e["eixo"] == n) for n in ("preco", "contabil"))
+    a = preco["achados"][0]
+    assert a["documento"] == "Documento SEI 77, p. 3" and a["citacao_conferida"] and "123.456.789-01" not in str(d)
+    assert sorted(p["status"] for p in preco["pontos"].values()) == ["atende", "nao_atende"] and not any(k == "P1" for k in preco["pontos"])
+    assert cont["grau"] is None and cont["motivo"] == "sem peça do eixo"
+    assert d["pecas_nao_lidas"] == ["Despacho: restrito no SEI"] and d["global"]["valor_pago"] is None
+    assert LP.detalhe("2/2026", _Con(None), "sombra") is None
+
+
+def test_pg_fora_mantem_a_lista_antiga_e_avisa(monkeypatch):
+    from rotas.pericias_rotinas import _com_laudos
+    monkeypatch.setattr(LP, "listar", lambda: (_ for _ in ()).throw(RuntimeError("sem DSN")))
+    r = _com_laudos({"ok": True, "itens": [{"processo": "a"}], "total": 1})
+    assert r["total"] == 1 and r["motor"].startswith("INDISPONÍVEL")
+    monkeypatch.setattr(LP, "listar", lambda: [{"processo": "a", "grau_max": 1, "valor_pago": None, "estado": "LAUDO · CONFERIDO"}])
+    r = _com_laudos({"ok": True, "itens": [{"processo": "a", "grau_max": 2, "valor_pago": 5, "estado": "VERIFICADO"}, {"processo": "b", "grau_max": None, "valor_pago": 1, "estado": "VERIFICADO"}]})
+    assert [x["processo"] for x in r["itens"]] == ["a", "b"] and r["itens"][0]["grau_max"] == 1 and r["verificados"] == 2 and r["laudos_motor"] == 1

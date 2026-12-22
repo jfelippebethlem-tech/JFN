@@ -1,0 +1,99 @@
+"""LAUDOS DO MOTOR (E11, `laudos_v2` no PG) para o painel — só leitura, sem LLM.
+
+POR QUE EXISTE (22/12/2026, dono: «queremos ter os detalhamentos dos casos, nao apenas os graves»): Casos › Perícias só
+lia a tabela antiga `pericia_integral` (parou em 28/11). Os laudos do motor atual, por processo e com cada achado
+ancorado na citação literal, existiam só no PG: 2.441 processos sem tela. Aqui eles saem no MESMO formato da lista e da
+ficha antigas, para uma tela só.
+
+Honestidade: o estado é o do laudo (PROPOSTA/INCERTO); CONFERIDO só quando o E12 (Opus) conferiu ESTE laudo, depois de
+gravado; eixo sem peça nos autos fica com grau nulo e o motivo, nunca «sem sinal»; OB sem estado VERIFICADO = None.
+"""
+from __future__ import annotations
+
+from compliance_agent.cpf_cnpj import mascarar_payload
+
+_PONTO = {"conforme": "atende", "desconforme": "nao_atende", "nao_se_aplica": "nao_se_aplica", "indeterminado": "indeterminado"}
+# a agregação fica no PG: os laudos vigentes somam ~44 MB de JSON
+_SQL_LISTA = """
+SELECT l.processo, l.grau_global, l.estado_global, l.modelo, l.prompt_version, l.criado_em::text,
+       l.cobertura->>'leitura', (l.cobertura->>'fracao')::float8,
+       CASE WHEN l.laudo->>'ob_paga_estado' = 'VERIFICADO' THEN (l.laudo->>'ob_paga')::float8 END,
+       e.grau_max, e.graves, e.n,
+       coalesce(c.em >= l.criado_em, false)
+FROM "{esq}".laudos_v2 l
+LEFT JOIN (SELECT ref, max(em) AS em FROM "{esq}".conferencia_e12 WHERE alvo = 'laudo' AND estado = 'CONFERIDO' GROUP BY ref) c ON c.ref = l.processo
+CROSS JOIN LATERAL (
+    SELECT max((x.value->>'grau')::int) AS grau_max,
+           string_agg(x.key, ', ' ORDER BY x.key) FILTER (WHERE (x.value->>'grau')::int >= 2) AS graves,
+           sum(jsonb_array_length(CASE WHEN jsonb_typeof(x.value->'achados') = 'array' THEN x.value->'achados' ELSE '[]'::jsonb END)) AS n
+    FROM jsonb_each(l.laudo->'eixos') x) e
+WHERE l.vigente {filtro}"""
+
+
+def _conectar():
+    """(conexão, esquema) do motor; quem chama fecha. Sem DSN ou PG fora = exceção (a rota diz INDISPONÍVEL)."""
+    from compliance_agent.aplicacao.estagios import conferir
+    return conferir.conectar({}), conferir.esquema_vigente()
+
+
+def _estado(estado: str | None, conferido: bool) -> str:
+    return "LAUDO · " + ("CONFERIDO" if conferido else estado or "INCERTO")
+
+
+def listar(con=None, esq: str | None = None) -> list[dict]:
+    proprio = con is None
+    if proprio:
+        con, esq = _conectar()
+    try:
+        linhas = con.execute(_SQL_LISTA.format(esq=esq, filtro="")).fetchall()
+    finally:
+        if proprio:
+            con.close()
+    return [{"processo": p, "rodada": None, "grau_global": g, "grau_max": gm, "eixos_graves": graves or "", "n_achados": int(n or 0),
+             "estado": _estado(est, conf), "modelo": f"claude:{mod}", "versao_prompt": pv, "valor_pago": ob, "criado_em": em[:19],
+             "leitura": lt, "fracao_lida": fr, "regime": None, "origem": "motor"}
+            for p, g, est, mod, pv, em, lt, fr, ob, gm, graves, n, conf in linhas]
+
+
+def _achado(a: dict) -> dict:
+    doc = str(a.get("doc_id") or "")
+    return {"grau": a.get("grau"), "ponto": a.get("ponto"), "citacao": a.get("citacao"), "descricao": a.get("descricao"), "fundamento": a.get("fundamento"),
+            "documento": (f"Documento SEI {doc[4:]}" if doc.startswith("sei:") else doc) + (f", p. {a['pagina']}" if a.get("pagina") else ""),
+            "hipotese_inocente": a.get("hipotese_inocente"), "discriminante": a.get("discriminante"), "forca_prova": a.get("forca_prova"),
+            "consequencia": a.get("consequencia"), "valor_em_risco": a.get("valor_em_risco"),
+            "citacao_conferida": a.get("estado") == "VERIFICADO"}
+
+
+def detalhe(processo: str, con=None, esq: str | None = None) -> dict | None:
+    """A ficha no formato de `pericia_integral_painel.detalhe`, ou None se o motor não periciou o processo."""
+    from compliance_agent.aplicacao.estagios.periciar import EIXOS
+    proprio = con is None
+    if proprio:
+        con, esq = _conectar()
+    try:
+        r = con.execute(_SQL_LISTA.format(esq=esq, filtro="AND l.processo = %s"), (processo,)).fetchone()
+        if r is None:
+            return None
+        laudo = con.execute(f'SELECT laudo FROM "{esq}".laudos_v2 WHERE processo = %s AND vigente', (processo,)).fetchone()[0]
+        hist = con.execute(f'SELECT versao, grau_global, modelo, vigente, prompt_version, criado_em::text FROM "{esq}".laudos_v2 '
+                           "WHERE processo = %s ORDER BY id DESC LIMIT 50", (processo,)).fetchall()
+    finally:
+        if proprio:
+            con.close()
+    defs = {e["nome"]: e for e in EIXOS}
+    eixos = []
+    for nome in [n for n in defs if n in laudo["eixos"]] + [n for n in laudo["eixos"] if n not in defs]:
+        e, d = laudo["eixos"][nome], defs.get(nome, {})
+        textos = {p["id"]: p["texto"] for p in d.get("pontos", ())}
+        eixos.append({"eixo": nome, "grau": e.get("grau"), "estado": e.get("estado"), "motivo": e.get("motivo"), "pergunta": d.get("pergunta"),
+                      "fundamento": d.get("base"), "achados": [_achado(a) for a in e.get("achados") or []],
+                      "pontos": {textos.get(k, k): {"status": _PONTO.get(v, v)} for k, v in (e.get("pontos") or {}).items()},
+                      "lacunas": e.get("lacunas") or [], "diligencias": e.get("diligencias") or []})
+    cob = laudo.get("cobertura") or {}
+    nao_lidas = [f"{p.get('titulo') or p.get('doc_id')}: {p.get('motivo')}" for p in laudo.get("pecas_nao_lidas") or []]
+    return mascarar_payload({"ok": True, "processo": processo, "origem": "motor", "eixos": eixos, "pecas_nao_lidas": nao_lidas,
+                             "global": {"grau": r[1], "estado": _estado(r[2], r[12]), "modelo": r[3], "versao_prompt": r[4], "criado_em": r[5][:19], "valor_pago": r[8],
+                                        "cobertura": {"leitura": cob.get("leitura"), "fracao_lida": cob.get("fracao"), "docs_lidos": cob.get("docs_julgados"),
+                                                      "docs_com_texto": cob.get("docs_com_texto")}},
+                             "historico": [{"rodada": v, "grau": g, "modelo": m, "situacao": "vigente" if vig else "substituída", "versao_prompt": pv, "criado_em": em[:19]}
+                                           for v, g, m, vig, pv, em in hist]})
