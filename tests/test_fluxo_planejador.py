@@ -184,7 +184,12 @@ def test_saude_saudavel_degradado_atrasado_bloqueado(con):
     assert P.saude(con)["estado"] == "DEGRADADO"                          # 1.3: toda quarentena aberta, sem janela
     fila.enfileirar(con, "eco", "eco:velho")
     con.execute("UPDATE jobs SET disponivel_em = now() - interval '1 hour' WHERE chave = 'eco:velho'")
-    assert P.saude(con)["estado"] == "ATRASADO"
+    s = P.saude(con)
+    assert s["estado"] == "ATRASADO" and any("a mais antiga há 60 min: eco" in m for m in s["motivos"])
+    fila.enfileirar(con, "eco", "eco:feito")                             # alguém do tipo anda: é estoque, não fila parada
+    con.execute("UPDATE jobs SET estado = 'feito', concluido_em = now() WHERE chave = 'eco:feito'")
+    assert P.saude(con)["estado"] == "DEGRADADO"
+    con.execute("DELETE FROM jobs WHERE chave = 'eco:feito'")
     fila.enfileirar(con, "ocr", "ocr:1", recursos=["gpu"])               # só o it-campo tem GPU, e está fora
     s = P.saude(con)
     assert s["estado"] == "BLOQUEADO" and any("gpu" in m for m in s["motivos"])

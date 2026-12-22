@@ -377,13 +377,18 @@ def _rotina_curou(con, tipo: str, chave: str) -> bool:
 _ORDEM = ("SAUDAVEL", "DEGRADADO", "ATRASADO", "BLOQUEADO", "INDISPONIVEL")
 
 
+def _tempo(seg) -> str:
+    m = int(seg) // 60
+    return f"{m} min" if m < 120 else f"{m // 60} h" if m < 2880 else f"{m // 1440} dias"
+
+
 def saude(con, nos_esperados: tuple[str, ...] = (), grafo: Mapping[str, list] | None = None,
           terminais: Mapping[str, str] | None = None, dividas: Mapping[str, str] | None = None,
           ritmo_bloqueado=None) -> dict:
     """O pior estado vence. Cada motivo é medido aqui (nada é "SAUDAVEL" por falta de leitura):
     INDISPONIVEL nenhum nó vivo · BLOQUEADO job elegível pedindo recurso que nenhum nó vivo oferece, ou evento
     pendente que NINGUÉM consome (só medido com o `grafo`; `dividas` = o motivo declarado no yaml) ·
-    ATRASADO fila elegível parada há mais de 15 min, ou agenda vencida sem virar job · DEGRADADO nó esperado fora,
+    ATRASADO tipo de tarefa esperando há mais de 15 min sem ninguém executar, ou agenda vencida sem virar job · DEGRADADO nó esperado fora,
     TODA quarentena aberta, falhou_efeito aberto, ou evento descartado nas últimas 24 h. Job com volta declarada
     (`volta.recursos`) não é BLOQUEADO se a volta tem slot vivo; job segurado pelo ritmo da assinatura
     (`ritmo_bloqueado`) não é ATRASADO — vai em `ritmo_segura`."""
@@ -416,11 +421,18 @@ def saude(con, nos_esperados: tuple[str, ...] = (), grafo: Mapping[str, list] | 
                             + (f" (dívida declarada: {dividas[par]})" if par in dividas else "")))
     # job segurado pelo ritmo da assinatura (porta fechada) NÃO é fila parada: espera conhecida, contada à parte
     rit = sorted(set(ritmo_bloqueado or ()))
-    espera = con.execute("SELECT extract(epoch FROM now() - min(disponivel_em)) FROM jobs WHERE estado = 'fila' "
-                         "AND disponivel_em <= now() AND NOT (payload ? 'ritmo' AND payload->>'ritmo' = ANY(%s))",
-                         (rit,)).fetchone()[0]
-    if espera is not None and espera > FILA_ATRASADA_S:
-        motivos.append(("ATRASADO", f"fila elegível parada há {int(espera)} s"))
+    # 22/12/2026: a idade do job mais velho chamava de «parado» o estoque em andamento (380 mil textos, 69 mil por dia) e
+    # escondia as rotinas que esperavam vaga. Parada = tipo que ninguém executa nem concluiu desde que começou a esperar.
+    parados = con.execute(
+        "WITH e AS (SELECT tipo, min(disponivel_em) desde FROM jobs WHERE estado = 'fila' AND disponivel_em <= now() "
+        "AND NOT (payload ? 'ritmo' AND payload->>'ritmo' = ANY(%s)) GROUP BY tipo "
+        "HAVING min(disponivel_em) < now() - make_interval(secs => %s)) "
+        "SELECT tipo, extract(epoch FROM now() - desde) FROM e WHERE NOT EXISTS (SELECT 1 FROM jobs f WHERE f.tipo = e.tipo "
+        "AND f.estado = 'reservado') AND NOT EXISTS (SELECT 1 FROM jobs f WHERE f.tipo = e.tipo AND f.estado = 'feito' "
+        "AND f.concluido_em > greatest(e.desde, now() - interval '6 hours')) ORDER BY 2 DESC", (rit, FILA_ATRASADA_S)).fetchall()
+    if parados:
+        nomes = ", ".join(t.removeprefix("legado:") for t, _ in parados[:5]) + (f" e mais {len(parados) - 5}" if len(parados) > 5 else "")
+        motivos.append(("ATRASADO", f"{len(parados)} tarefa(s) esperando vaga, a mais antiga há {_tempo(parados[0][1])}: {nomes}"))
     segurados = dict(con.execute("SELECT payload->>'ritmo', count(*) FROM jobs WHERE estado = 'fila' AND payload ? "
                                  "'ritmo' AND payload->>'ritmo' = ANY(%s) GROUP BY 1", (rit,)).fetchall())
     ag = con.execute("SELECT count(*) FROM agenda WHERE ativo AND proximo < now() - make_interval(secs => %s)",

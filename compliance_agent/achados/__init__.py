@@ -66,9 +66,11 @@ def _publicos(con) -> set[str]:
 
 
 def nome_orgao(con, ug: str, ano: int | None = None) -> str:
-    """Nome do órgão NO PRÓPRIO REGISTRO e na data dele (dono 29/11: UG sem dicionário). Ordem: unidade do contrato
-    SIGA com esse código no ano (ou o mais recente) → tabela única de UGs → o código. (Até 22/12/2026 caía no órgão SUPERIOR.)"""
+    """Nome do órgão NO PRÓPRIO REGISTRO e na data dele (dono 29/11: UG sem dicionário). Ordem: tabela única de UGs
+    → unidade do contrato SIGA com esse código no ano (ou o mais recente) → o código. (Até 22/12/2026 caía no órgão SUPERIOR.)"""
     from compliance_agent import ugs
+    if ug in ugs._curadoria():
+        return ugs.nome_canonico(ug)
     tem_siga = con.execute("SELECT 1 FROM sqlite_master WHERE name = 'contratos_siga'").fetchone()
     r = con.execute("SELECT unidade FROM contratos_siga WHERE cod_ug = ? AND unidade IS NOT NULL "
                     "ORDER BY abs(coalesce(ano_contratacao, 0) - ?) LIMIT 1", (ug, ano or 9999)).fetchone() if tem_siga else None
