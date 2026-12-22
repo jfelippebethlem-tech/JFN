@@ -497,7 +497,6 @@
  },
  "sancao_sem_alcance": {
   "compliance_agent/contratos/dossie.py": 1,
-  "compliance_agent/contratos/estado.py": 1,
   "compliance_agent/detectores/c7_sancionada_contratada.py": 1,
   "compliance_agent/editais/indice_certame.py": 2,
   "compliance_agent/grafo_comunidades.py": 1,

@@ -389,14 +389,6 @@ def test_migracao_acervo_ficha_soma_pago_efetivo_e_lista_a_anulada(tmp_path, mon
     assert o["por_credor"][0]["nome_credor"] == "LOCASEM"
 
 
-def test_migracao_contrato_estado_pago_por_processo():
-    from compliance_agent.contratos.estado import _pagamentos_por_processo
-    con = _base(_MIGRA, gds=_GD_LAR)
-    p = _pagamentos_por_processo(con, LOC)
-    assert p["pago"] == round(740679.67 + 959578.21, 2) and p["n_obs"] == 2
-    assert _pagamentos_por_processo(con, LARP)["pago"] == 4378264.15
-
-
 def test_migracao_osint_cnpj_pelo_pagamento_so_de_ob_paga():
     """O credor da OB grafada "…/23" entra; o da OB ANULADA (antes entrava) não."""
     from tools.osint_x_processos import processos_com_cnpj

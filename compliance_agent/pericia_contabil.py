@@ -16,12 +16,11 @@ Verificação independente de 13/11/2026 (o que a régua NÃO pode afirmar):
 
 ESTADO (Governo do RJ)
   · Contratos: `contratos_tcerj` (dados abertos do TCE-RJ — a única fonte dos contratos do executivo
-    estadual; ver `contratos/estado.py`).
+    estadual).
   · Pago: SÓ Ordem Bancária do SIAFE (`ob_orcamentaria_siafe`) com status `Contabilizado`. Anulada,
     Excluída e Não contabilizada NÃO são pagamento (a soma sem filtro já inflou totais em bilhões —
     `tests/test_catraca_ob_so_contabilizada.py`). Empenho e liquidação nunca entram.
-  · Vínculo OB↔contrato: o MESMO que a casa já usa (`territorio/atribui_estado._pagamentos`,
-    `contratos/estado._pagamentos_por_processo`) — par (processo SEI, CNPJ do credor) apontando para
+  · Vínculo OB↔contrato: o MESMO que a casa já usa (`territorio/atribui_estado._pagamentos`) — par (processo SEI, CNPJ do credor) apontando para
     UM único contrato. Duas correções sobre aquele vínculo, ambas medidas na base real:
       1. o SIAFE grava parte dos processos com ANO DE DOIS DÍGITOS (`SEI-330002/031566/24`); só dígitos
          não casa com o `sei_norm` do TCE-RJ — `chave_sei` canoniza os dois lados;

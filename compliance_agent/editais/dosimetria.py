@@ -19,7 +19,7 @@ TRÊS TRAVAS, e cada uma corresponde a um erro que a casa já pagou:
 
   1. **Débito exige dano com OB.** Sobrepreço é vício do orçamento; superfaturamento é dano, e
      dano exige pagamento — Ordem Bancária, nunca empenho. Sem OB, o pedido cai para determinação.
-     (`knowledge/economicidade` guarda a distinção; aqui ela vira consequência.)
+     (A distinção vira consequência aqui.)
   2. **Multa e inabilitação exigem responsável identificado.** O extrator de ordenador/gestor/fiscal
      tem cobertura baixa; pedir sanção pessoal sem saber quem assinou é peça devolvida.
   3. **Nenhuma medida pessoal sobre grau C.** Juízo de IA não sustenta sanção — é o teto que

@@ -243,7 +243,6 @@ def secao_curva_abc(con: sqlite3.Connection, cnpj: str) -> dict | None:
             f"certames com {MIN_ITENS_CURVA} itens ou mais.</p>" + "".join(partes)}
 
 
-_IMPEDITIVA = "(categoria LIKE 'Impedimento%' OR categoria LIKE 'Declaração de Inidoneidade%' OR categoria='Suspensão')"
 _REGRA = {"empresa_criada_as_vesperas": "Empresa criada às vésperas do edital", "empresa_aberta_apos_o_edital": "Empresa aberta depois do edital",
           "contrato_com_empresa_recem_aberta": "Contrato com empresa recém-aberta", "pagamento_apos_baixa": "Pagamento após a baixa do CNPJ",
           "qsa_alterado_apos_homologacao": "Quadro societário alterado logo após a contratação",
@@ -266,6 +265,8 @@ def secao_linha_do_tempo(con: sqlite3.Connection, cnpj: str, cadastro: dict) -> 
     from compliance_agent.osint import timeline as T
     from compliance_agent.pericia_contabil import fmt_brl
     from compliance_agent.reporting.cobertura_siafe import ISO_EMISSAO_SIAFE as ISO
+    from compliance_agent.sancao_abrangencia import sql_campos_ceis, veda_ente, vigente_em
+    from compliance_agent.sancao_impeditiva import SQL_IMPEDITIVA
     cnpj = so_digitos(cnpj)
     bruto = cadastro.get("raw") or {}
     abertura = cadastro.get("data_abertura") or None
@@ -281,8 +282,11 @@ def secao_linha_do_tempo(con: sqlite3.Connection, cnpj: str, cadastro: dict) -> 
             entradas.setdefault(dia, []).append(str(x.get("nome") or ""))
     base += [{"tipo": "alteracao_qsa", "data": k, "descricao": "ingresso no quadro societário: " + ", ".join(v), "fonte": "Receita Federal"}
              for k, v in entradas.items()]
-    sancoes = con.execute(f"SELECT DISTINCT data_inicio, data_fim, orgao, categoria, cadastro FROM sancoes_federais WHERE cpf_cnpj=? AND {_IMPEDITIVA} "
-                          "AND data_inicio<>'' ORDER BY data_inicio", (cnpj,)).fetchall()
+    campos = ("data_inicio", "data_fim", "orgao", "categoria", "cadastro", "fundamentacao", "uf")
+    cur = con.execute(f"SELECT DISTINCT {', '.join(campos)}, {sql_campos_ceis(con)} FROM sancoes_federais WHERE cpf_cnpj=? "
+                      f"AND {SQL_IMPEDITIVA} AND data_inicio<>'' ORDER BY data_inicio", (cnpj,))
+    sancoes = [dict(zip([c[0] for c in cur.description], r)) for r in cur.fetchall()]
+    alcanca = [x for x in sancoes if veda_ente(x)["veda"]]          # contratos do SIGA = Executivo do Estado do RJ
     contratos = con.execute("SELECT coalesce(data_assinatura, data_contratacao), contratacao, unidade, valor_contrato, processo FROM contratos_siga "
                             "WHERE cnpj=? AND coalesce(data_assinatura, data_contratacao) IS NOT NULL ORDER BY 1", (cnpj,)).fetchall()
     paga = _ob_paga(con)
@@ -302,16 +306,20 @@ def secao_linha_do_tempo(con: sqlite3.Connection, cnpj: str, cadastro: dict) -> 
     for a in T.analisar([*base, *obs_pos])["achados"]:
         soma(a, "")
     for dia, num, unidade, valor, _proc in contratos:
-        vig = [x for x in sancoes if x[0] <= dia and (not x[1] or x[1] >= dia)]
+        vig = [x for x in alcanca if vigente_em(x, dia)]
         ev = [e for e in base if e["tipo"] != "empresa_baixada"] + [{"tipo": "contrato_assinado", "data": dia, "fonte": "SIGA"}]
         if vig:
-            ev += [{"tipo": "sancao_inicio", "data": vig[0][0], "fonte": vig[0][4]}] + ([{"tipo": "sancao_fim", "data": vig[0][1]}] if vig[0][1] else [])
-        onde = f"contratação {num}, {unidade}, R$ {fmt_brl(valor or 0)}" + (f"; sanção de {vig[0][2]} ({vig[0][3]})" if vig else "")
+            v = vig[0]
+            ev += [{"tipo": "sancao_inicio", "data": v["data_inicio"], "fonte": v["cadastro"]}] + (
+                [{"tipo": "sancao_fim", "data": v["data_fim"]}] if v["data_fim"] else [])
+        onde = f"contratação {num}, {unidade}, R$ {fmt_brl(valor or 0)}" + (f"; sanção de {v['orgao']} ({v['categoria']}): {veda_ente(v)['motivo']}" if vig else "")
         for a in T.analisar(ev)["achados"]:
             soma(a, onde)
 
     marcos = [(e["data"], e.get("descricao") or T.TIPOS[e["tipo"]], e["fonte"]) for e in base if e["data"]]
-    marcos += [(i, f"início de sanção: {cat}, {org}" + (f" (até {_dia(f)})" if f else " (sem termo final)"), cad) for i, f, org, cat, cad in sancoes]
+    marcos += sorted({(x["data_inicio"], f"início de sanção: {x['categoria']}, {x['orgao']}" + (
+        f" (até {_dia(x['data_fim'])})" if x["data_fim"] else " (sem termo final na fonte)")
+        + (". Alcança o Estado do RJ" if x in alcanca else ". Alcance sobre o Estado do RJ não demonstrado"), x["cadastro"]) for x in sancoes})
     if contratos:
         marcos.append((contratos[0][0], f"primeiro contrato registrado, {contratos[0][2]}", "SIGA"))
         if len(contratos) > 1:
