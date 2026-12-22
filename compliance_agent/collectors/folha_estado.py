@@ -1,5 +1,12 @@
 # -*- coding: utf-8 -*-
-"""folha_estado — folha de ATIVOS do Executivo do Estado do RJ (GESPERJ).
+"""folha_estado — folha do Executivo do Estado do RJ (GESPERJ): ativos, inativos e pensionistas.
+
+22/12/2026 — COLETA POR ÓRGÃO, 100% DO MÊS EM ~70–80 s. A API publica o contrato em `/v3/api-docs` e aceita
+`empCodigo`+`subempCodigo` (lista em `/hades/empresas`, 84 pares). Filtrada por órgão ela entrega a consulta INTEIRA de
+qualquer tamanho (SEPM ativos: 86.084 linhas, 86.084 distintas); sem o órgão, acima de 1.000 linhas troca linhas por
+cópias (cargo 418: 25.396 linhas, 4.756 distintas; o mesmo cargo COM o órgão: 25.395 distintas). Medido em 2026-09 e
+2020-01: a soma dos órgãos é igual ao total do mês. As ~70–110 linhas idênticas que restam por mês são contracheques
+reais com `numCcSigrh` próprio (44 de 44 conferidas) e são gravadas. O que segue abaixo é o histórico de 9/12.
 
 9/12/2026 — A PAGINAÇÃO JSON DA API É QUEBRADA e a coleta passou a ser pelo CSV. Medido: a página 1 repete 49 das
 50 linhas da página 0 (sem filtro, por cargo, em 2020 e 2026; `sort` ignorado); no cargo 1 de 2020-01 a paginação
@@ -54,6 +61,8 @@ import io
 import json
 import sqlite3
 import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 import httpx
@@ -67,7 +76,7 @@ _LOCK = dir_dados() / "folha_estado.lock"
 # {competência: totalElements da API quando a varredura TERMINOU} — 4/12/2026: o progresso marcava «completa» e o
 # coletor nunca mais olhava a competência; a API publica aos poucos (2026-11 varrida com 2.611 de 438.680; 2026-10
 # abandonada com 1 de 495.154). Agora a competência é revarrida quando o total da API mudou desde a varredura.
-_VARRIDAS = dir_dados() / "folha_estado_varridas.json"
+_VARRIDAS = dir_dados() / "folha_estado_varridas_orgao.json"   # 22/12: nome novo = revarrer pelo método por órgão
 _JANELA_COMPETENCIAS = 3          # as N mais recentes com dado são conferidas, da mais antiga para a mais nova
 _SIZE = 50  # máximo aceito pela API (validação rejeita >50 e <10)
 # TETO DE JANELA DO BACKEND. Medido em 31/07/26: a partir da página 10.000 a API devolve HTTP 200
@@ -118,44 +127,104 @@ def _cpf_middle6(masc: str) -> str:
     return f"XX{m}XXX" if m else ""
 
 
-def _cargos(client: httpx.Client) -> list[int]:
-    """Códigos de cargo (as partições da coleta), em ordem estável p/ a retomada ser previsível.
-
-    `/remuneracoes/cargos` devolve [{tipo, codigo, nome}] — 1.778 na competência 2026-06."""
-    for tent in range(4):
-        try:
-            r = client.get(f"{_BASE}/remuneracoes/cargos", headers=_H, timeout=60)
-        except httpx.HTTPError:
-            time.sleep(2 * (tent + 1))
-            continue
-        if r.status_code == 200:
-            try:
-                return sorted({int(c["codigo"]) for c in r.json() if c.get("codigo") is not None})
-            except Exception:
-                return []
-        if r.status_code in (429, 502, 503, 504):
-            time.sleep(4 * (tent + 1))
-            continue
-        return []
-    return []
-
-
-# Vínculos sem linha SEM cargo (9/12/2026): EFETIVO tem ~330 mil linhas e o CSV dele estoura (504); se um mês tiver
-# linha sem cargo nesses vínculos, a soma das partições fica abaixo do total e a conferência ACUSA (nunca some calada).
-_SO_COM_CARGO = {"EFETIVO", "CONCURSO PUBLICO"}
 _STAGE = "folha_estado_stage"            # linhas da competência em coleta; viram registros_folha só no fim, juntas
 _STAGE_PART = "folha_estado_stage_part"  # partições já lidas (é o progresso: retomada sem arquivo à parte)
 
 
-def _vinculos_sem_cargo(client: httpx.Client) -> list[int]:
-    """`codTipoVinculo` de todos os vínculos menos `_SO_COM_CARGO`: a partição de quem não tem cargo. Até 9/12 era só a
-    pensão; ficavam fora PARTIC PEOp, REQUISICAO INTERNA (Segurança Presente), CONTR TEMPORARIO, FUNCAO DE CONFIANCA…"""
+_CSV_MAX = 70_000        # acima disto a consulta é partida por vínculo: a SEEDUC inteira (145 mil) estoura o proxy (504)
+_CSV_TETO = 150_000       # maior CSV que ainda cabe nos 60 s do proxy (SEEDUC efetivos, 2020-01: 152 mil em 62 s)
+
+
+def _json(client: httpx.Client, caminho: str) -> list:
     try:
-        vs = client.get(f"{_BASE}/remuneracoes/vinculos", headers=_H, timeout=60).json()
+        r = client.get(f"{_BASE}{caminho}", headers=_H, timeout=60)
+        v = r.json() if r.status_code == 200 else []
     except (httpx.HTTPError, ValueError):     # rede ou corpo não-JSON
         return []
-    return sorted(int(v["codigo"]) for v in vs
-                  if str(v.get("descricao") or "").strip().upper() not in _SO_COM_CARGO)
+    return v if isinstance(v, list) else []
+
+
+def _contar(client: httpx.Client, ano: int, mes: int, filtro: dict) -> int | None:
+    """`totalElements` da consulta; None = a API não respondeu (diferente de 0)."""
+    j = _get(client, {"page": 0, "size": 10, "ano": ano, "mes": mes, **filtro})
+    return None if j is None or j.get("totalElements") is None else int(j["totalElements"])
+
+
+def particoes(client: httpx.Client, ano: int, mes: int) -> dict[str, tuple[dict, int]] | None:
+    """{chave: (filtro, total)} das consultas que cobrem o mês INTEIRO: um órgão por consulta e, no órgão grande, um
+    vínculo. None = não dá para provar que cobre tudo (lista ausente, consulta sem resposta ou soma ≠ total do mês)."""
+    try:
+        orgaos = [(int(e["id"]["empCodigo"]), int(e["id"]["subempCodigo"])) for e in _json(client, "/hades/empresas")]
+        vinculos = sorted(int(v["codigo"]) for v in _json(client, "/remuneracoes/vinculos"))
+    except (KeyError, TypeError, ValueError):
+        return None
+    total = _contar(client, ano, mes, {})
+    if not orgaos or not vinculos or not total:
+        return None
+    out: dict[str, tuple[dict, int]] = {}
+    for a, b in orgaos:
+        f = {"empCodigo": a, "subempCodigo": b}
+        n = _contar(client, ano, mes, f)
+        if n is None:
+            return None
+        if n <= _CSV_MAX:
+            out[f"e{a}/{b}"] = (f, n)
+            continue
+        for v in vinculos:
+            fv = {**f, "codTipoVinculo": v}
+            nv = _contar(client, ano, mes, fv)
+            if nv is None:
+                return None
+            out[f"e{a}/{b}/v{v}"] = (fv, nv)
+    out = {k: v for k, v in out.items() if v[1]}
+    return out if sum(n for _, n in out.values()) == total else None
+
+
+def ler(client: httpx.Client, ano: int, mes: int, filtro: dict, total: int, mapa: dict) -> list[list[str]] | None:
+    """As linhas da partição (no formato do CSV), só se vierem INTEIRAS; senão None. CSV primeiro; o JSON paginado entra
+    quando o CSV estoura o proxy (junho/2022, folha dobrada: 265.771 linhas) ou quando faltam em `mapa` mais CPFs do que
+    a partição tem páginas (50 por pedido em vez de 1 pessoa por pedido), e preenche `mapa` com eles."""
+    linhas = None if total > _CSV_TETO else _csv(client, ano, mes, filtro)
+    if linhas is not None and not _inteira(client, ano, mes, filtro, linhas, total):
+        linhas = None
+    if linhas is None or len({(_id(x[3]), x[4]) for x in linhas} - mapa.keys()) > -(-total // _SIZE):
+        paginadas = _paginado(client, ano, mes, filtro, total, mapa)
+        linhas = linhas if linhas is not None else paginadas
+    return linhas
+
+
+def _inteira(client: httpx.Client, ano: int, mes: int, filtro: dict, linhas: list, total: int) -> bool:
+    """Tantas linhas quantas o total, e cada linha repetida provada como contracheque próprio (`numCcSigrh` distintos)."""
+    repetidas = {k: n for k, n in Counter(tuple(x) for x in linhas).items() if n > 1}
+    if len(linhas) != total or len(repetidas) > max(20, total // 100):   # cópia em massa = defeito da consulta sem órgão
+        return False
+    for x, n in repetidas.items():
+        j = _get(client, {"page": 0, "size": _SIZE, "ano": ano, "mes": mes, "matricula": _id(x[3]), **filtro})
+        ids = {r.get("numCcSigrh") for r in (j or {}).get("remuneracoes") or []
+               if r.get("nomeServidor") == x[4] and abs((r.get("valorLiquido") or 0) - _num(x[14])) < 0.01}
+        if len(ids) < n:
+            return False
+    return True
+
+
+def _paginado(client: httpx.Client, ano: int, mes: int, filtro: dict, total: int, mapa: dict) -> list[list[str]] | None:
+    """A partição pelo JSON (com o órgão no filtro a paginação é estável). Inteira = `numCcSigrh` distintos == total."""
+    def pagina(p: int):
+        return (_get(client, {"page": p, "size": _SIZE, "ano": ano, "mes": mes, **filtro}) or {}).get("remuneracoes")
+    regs: dict = {}
+    with ThreadPoolExecutor(4) as ex:
+        for rs in ex.map(pagina, range(-(-total // _SIZE))):
+            for r in rs or []:
+                regs[r["numCcSigrh"]] = r
+    out = []
+    for r in regs.values():
+        mat, nome, cpf = (r.get("matriculaServidor") or "").strip(), r.get("nomeServidor") or "", _cpf_middle6(r.get("cpf") or "")
+        if cpf:
+            mapa.setdefault((_id(mat), nome), (cpf, mat))
+        v = [f"{r.get(k) or 0:.2f}".replace(".", ",") for k in ("totalVantagens", "totalDescontos", "valorLiquido")]
+        out.append([f"{mes:02d}/{ano}", r.get("folhaRef") or "", r.get("orgao") or "", mat, nome, r.get("vinculo") or "",
+                    r.get("funcaoCargo") or "", "", "", "", r.get("cargaHoraria") or "", "", *v, r.get("lotacao") or ""])
+    return out if len(out) == total else None
 
 
 def _csv(client: httpx.Client, ano: int, mes: int, filtro: dict) -> list[list[str]] | None:
@@ -255,6 +324,9 @@ def _preparar(con) -> None:
                 "orgao_nome TEXT, cargo TEXT, vinculo TEXT, bruta REAL, liquida REAL, descontos REAL, matricula TEXT)")
     con.execute(f"CREATE TABLE IF NOT EXISTS {_STAGE_PART} (competencia TEXT, particao TEXT, brutas INTEGER, "
                 "distintas INTEGER, PRIMARY KEY (competencia, particao))")
+    # progresso do método antigo (partição por cargo/vínculo, até 22/12/2026) não se mistura com o de agora
+    for tab in (_STAGE, _STAGE_PART):
+        con.execute(f"DELETE FROM {tab} WHERE particao NOT LIKE 'e%'")
     con.commit()
 
 
@@ -304,40 +376,32 @@ def coletar(segundos: float = 600, pausa: float = 0.35, db_path: str | None = No
                 comp = alvo[0]
             ano, mes = int(comp[:4]), int(comp[5:7])
             tot["competencia"] = comp
-            cargos, vinc = _cargos(client), _vinculos_sem_cargo(client)
-            if not cargos or not vinc:
-                return {**tot, "erro": "lista de cargos ou de vínculos indisponível — partição incompleta, não coleta"}
-            particoes = [f"c{c}" for c in cargos] + [f"v{v}" for v in vinc]
+            partes = particoes(client, ano, mes)
+            if not partes:
+                return {**tot, "erro": "partições por órgão não somam o total do mês (ou API sem resposta) — não coleta"}
             feitas = {r[0] for r in con.execute(f"SELECT particao FROM {_STAGE_PART} WHERE competencia=?", (comp,))}
             mapa = _mapa_cpf(con)
-            for part in particoes:
+            for part, (filtro, n_api) in partes.items():
                 if part in feitas:
                     continue
                 if time.monotonic() - inicio > segundos:
                     break
-                filtro = {"codCargo": int(part[1:])} if part[0] == "c" else {"codTipoVinculo": int(part[1:])}
-                brutas = _csv(client, ano, mes, filtro)
+                brutas = ler(client, ano, mes, filtro, n_api, mapa)
                 if brutas is None:
                     tot["erros"] += 1
                     break
-                if part[0] == "v":             # na partição por vínculo só entra quem NÃO tem cargo
-                    brutas = [x for x in brutas if not x[6].strip()]
                 linhas = []
-                for x in dict.fromkeys(tuple(x) for x in brutas):     # distintas, na ordem
+                for x in brutas:
                     ident, nome = _id(x[3]), x[4]
                     cpf, mat = mapa.get((ident, nome), ("", ident))   # sem CPF conhecido: pendente, `_completar_cpf`
                     tot["sem_cpf"] += not cpf
                     linhas.append((comp, part, cpf, nome, x[2], x[6], x[5][:50], _num(x[12]), _num(x[14]),
                                    _num(x[13]), mat))
 
-                # completa só se as distintas == brutas: o CSV de consulta com mais de 1.000 linhas troca as que faltam
-                # por cópias (o total bate, as distintas não). Na partição por vínculo, só a fração sem cargo conta.
-                distintas = len(set(tuple(x) for x in brutas))
-
-                def _gravar_part(linhas=linhas, n=len(brutas), part=part, d=distintas):
+                def _gravar_part(linhas=linhas, n=len(brutas), part=part):
                     con.execute(f"DELETE FROM {_STAGE} WHERE competencia=? AND particao=?", (comp, part))
                     con.executemany(f"INSERT INTO {_STAGE} VALUES (?,?,?,?,?,?,?,?,?,?,?)", linhas)
-                    con.execute(f"INSERT OR REPLACE INTO {_STAGE_PART} VALUES (?,?,?,?)", (comp, part, n, d))
+                    con.execute(f"INSERT OR REPLACE INTO {_STAGE_PART} VALUES (?,?,?,?)", (comp, part, n, n))   # `ler` só devolve inteira
                 if not _escrever(con, _gravar_part):
                     tot["erro"] = "banco ocupado por outro processo — run encerrado sem perder lugar"
                     return tot
@@ -345,8 +409,8 @@ def coletar(segundos: float = 600, pausa: float = 0.35, db_path: str | None = No
                 tot["particoes"] += 1
                 tot["linhas"] += len(linhas)
                 time.sleep(pausa)
-            tot.update(particoes_total=len(particoes), particoes_feitas=len(feitas & set(particoes)))
-            tot["completa"] = set(particoes) <= feitas
+            tot.update(particoes_total=len(partes), particoes_feitas=len(feitas & partes.keys()))
+            tot["completa"] = partes.keys() <= feitas
             if tot["completa"]:
                 tot.update(_fechar(client, con, comp, ano, mes))
             tot.update(_completar_cpf(client, con, inicio + segundos, pausa))
@@ -386,10 +450,8 @@ def _completar_cpf(client: httpx.Client, con, prazo: float, pausa: float) -> dic
 
 def _fechar(client: httpx.Client, con, comp: str, ano: int, mes: int) -> dict:
     """Todas as partições lidas: ACRESCENTA a `registros_folha` as linhas que a base ainda não tem (chave nome, cargo,
-    órgão) numa transação e declara o que se sabe da completude. Não substitui: medido em 9/12/2026, a API só entrega
-    completa a consulta de até 1.000 linhas (acima, troca linhas por cópias — no JSON e no CSV); a coleta antiga pela
-    paginação tinha 67.670 linhas de 2026-09 que o CSV não trouxe. Toda linha das duas é real; a soma das duas é o
-    mais completo que a fonte permite até a partição fina (≤ 1.000 por consulta) existir."""
+    órgão, valor) numa transação. Não substitui: a coleta antiga tem linhas reais (a API republica o mês e uma pessoa pode
+    sair dele); apagar o que já se viu publicado seria perder registro."""
     api = _total_api(client, ano, mes)
     soma, parts, completas = con.execute(
         f"SELECT coalesce(sum(brutas),0), count(*), coalesce(sum(brutas=distintas),0) FROM {_STAGE_PART} "

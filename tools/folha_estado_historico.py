@@ -4,15 +4,12 @@ desde 2020». Roda no it-campo (disco folgado; não pesa o compliance.db da VM-1
 cargo, vínculo, bruta, líquido e matrícula.
 
 CONFIABILIDADE (regra do dono: nenhuma margem de erro):
-  • 9/12/2026: a paginação JSON da API é QUEBRADA (página 1 repete 49 das 50 da página 0) — por isso 0/83 em 13 dias.
-    Agora é o mesmo método do coletor da casa (`folha_estado`): `/remuneracoes/csv` por partição (cargo; vínculo para
-    quem não tem cargo), linha DISTINTA gravada (o CSV repete linhas por artefato do servidor), CPF por (ID funcional,
-    nome) do mapa `cpf_por_id.json.gz` (semeado da cópia `fonte_coleta` do compliance.db e crescendo com as
-    consultas `?matricula=`), conferência da SOMA DAS LINHAS BRUTAS contra o totalElements (que conta as repetições).
-  • competência só conta como COMPLETA com TODAS as partições lidas e inteiras (distintas == linhas: a API só entrega
-    inteira a consulta de até 1.000 linhas — 9/12/2026), todo CPF desconhecido consultado e a soma das
-    brutas a ≤ 0,5 % do total; aí, e só aí, grava ok_<AAAA-MM>. Incompleta = refeita na próxima chamada (o arquivo
-    parcial nunca é lido: o casador exige o marcador; o que já se consultou de CPF fica no mapa).
+  • 22/12/2026: mesmo método do coletor da casa — `folha_estado.particoes` (órgão a órgão; soma provada igual ao total
+    do mês) e `folha_estado.ler` (só devolve a partição inteira). Até ali, por cargo, a API trocava linhas por cópias em
+    consulta de mais de 1.000 linhas e nenhum mês fechava (0/83 em 25 dias).
+  • competência só conta como COMPLETA com TODAS as partições inteiras e todo CPF desconhecido consultado; aí, e só
+    aí, grava ok_<AAAA-MM>. Incompleta = refeita na próxima chamada (o arquivo parcial nunca é lido: o casador exige o
+    marcador; o que já se consultou de CPF fica no mapa `cpf_por_id.json.gz`).
 Uso: python -m tools.folha_estado_historico <dir> [--de 2020-01] [--ate AAAA-MM (padrão: mês passado)] [--max 6] [--paralelo 3]
 No fluxo: rotina diária no it-campo; cada execução faz no máximo --max competências pendentes (retoma pelos marcadores)."""
 from __future__ import annotations
@@ -30,7 +27,6 @@ import httpx
 from compliance_agent.collectors import folha_estado as F
 
 PAUSA = 0.2
-TOLERANCIA = 0.005
 
 
 def meses(de: str, ate: str) -> list[str]:
@@ -82,24 +78,16 @@ def competencia(d: Path, comp: str, mapa: dict) -> dict:
         return json.loads(marca.read_text())
     ano, mes = int(comp[:4]), int(comp[5:7])
     arq = d / f"gesperj_{comp}.jsonl.gz"
-    tot = {"competencia": comp, "linhas": 0, "particoes": 0, "brutas": 0, "cpf_consultados": 0, "sem_cpf": 0}
+    tot = {"competencia": comp, "linhas": 0, "particoes": 0, "cpf_consultados": 0, "sem_cpf": 0}
     with httpx.Client(timeout=60) as c, gzip.open(arq, "wt", encoding="utf-8") as out:
-        api = F._total_api(c, ano, mes)
-        cargos, vinc = F._cargos(c), F._vinculos_sem_cargo(c)
-        if not cargos or not api or not vinc:
-            return {**tot, "erro": "API sem cargos, sem vínculos ou sem total para a competência"}
-        for part in [{"codCargo": cg} for cg in cargos] + [{"codTipoVinculo": v} for v in vinc]:
-            brutas = F._csv(c, ano, mes, part)
-            if brutas is None:
-                return {**tot, "erro": f"partição {part} sem resposta — será refeita"}
-            if "codTipoVinculo" in part:          # na partição por vínculo só entra quem NÃO tem cargo
-                brutas = [x for x in brutas if not x[6].strip()]
-            tot["brutas"] += len(brutas)
-            distintas = dict.fromkeys(tuple(x) for x in brutas)
-            # consulta com mais de 1.000 linhas troca as que faltam por cópias (9/12/2026): o total bate, as distintas
-            # não — o mês com uma partição assim NÃO é completo, por mais que a soma bata
-            tot["particoes_incompletas"] = tot.get("particoes_incompletas", 0) + (len(distintas) != len(brutas))
-            for x in distintas:
+        partes = F.particoes(c, ano, mes)
+        if not partes:
+            return {**tot, "erro": "partições por órgão não somam o total do mês (ou API sem resposta)"}
+        for chave, (filtro, n) in partes.items():
+            linhas = F.ler(c, ano, mes, filtro, n, mapa)
+            if linhas is None:
+                return {**tot, "erro": f"partição {chave} não veio inteira — será refeita"}
+            for x in linhas:
                 ident, nome = F._id(x[3]), x[4]
                 cm = mapa.get((ident, nome))
                 if cm is None:
@@ -118,15 +106,6 @@ def competencia(d: Path, comp: str, mapa: dict) -> dict:
                 tot["linhas"] += 1
             tot["particoes"] += 1
             time.sleep(PAUSA)
-    tot["total_api"] = api
-    tot["diferenca_api"] = api - tot["brutas"]
-    if tot.get("particoes_incompletas"):
-        tot["erro"] = (f"incompleta: {tot['particoes_incompletas']} partição(ões) acima de 1.000 linhas, que a API não "
-                       "entrega inteiras — não marca")
-        return tot
-    if abs(tot["diferenca_api"]) > TOLERANCIA * api:    # linha fora das partições: não é completa
-        tot["erro"] = f"incompleta: {tot['brutas']} linhas brutas contra {api} da API — será refeita"
-        return tot
     marca.write_text(json.dumps(tot))
     return tot
 
