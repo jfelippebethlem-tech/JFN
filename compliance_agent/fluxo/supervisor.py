@@ -64,6 +64,8 @@ ESPERA_COM_FILHO_S = 2.0
 # livres e 144 mil textos na fila. Busca vazia com as MESMAS vagas (ou menos) não se repete por REPETIR_FALTA_S: job
 # novo para uma vaga que já estava livre espera no máximo isso; vaga que se libera reserva na hora.
 REPETIR_FALTA_S = 15.0
+RENOVAR_A_CADA_S = 30.0             # o lease é de 300 s; renovar a cada volta era só gravação
+SAUDE_A_CADA_S = 60.0               # a saúde conta a tabela de jobs inteira (1,3 milhão): não a cada ciclo de 10 s
 
 
 def causa_primeiro(texto: str, teto: int = 1500) -> str:
@@ -278,6 +280,8 @@ class Supervisor:
     chave_lideranca: int = planejador.CHAVE_LIDERANCA
     medir: Callable[[], governador.Medida] = governador.medir
     repetir_falta_s: float = REPETIR_FALTA_S
+    renovar_a_cada_s: float = RENOVAR_A_CADA_S
+    saude_a_cada_s: float = SAUDE_A_CADA_S
     filhos: list[Filho] = field(default_factory=list)
 
     def __post_init__(self):
@@ -331,6 +335,7 @@ class Supervisor:
         self._ultimo_plano = 0.0
         self._contido_seguidas = 0
         self._folga_seguidas, self._extra, self._adaptado_em = 0, {}, 0.0   # adaptação das vagas (governador.adaptar)
+        self._renovado_em = float("-inf")
         self._falta: tuple[frozenset, float] | None = None   # última reserva vazia: (vagas livres, quando)
         self._parar = False
         self._recarga_ate: float | None = None     # SIGUSR1: recarga suave (sem job novo; sai quando os filhos acabam)
@@ -521,8 +526,12 @@ class Supervisor:
 
     def _renovar(self) -> int:
         perdidos = 0
+        if not self.filhos or time.monotonic() - self._renovado_em < self.renovar_a_cada_s:
+            return 0
+        self._renovado_em = time.monotonic()
+        minhas = fila.heartbeats(self.con, [f.job.ficha for f in self.filhos], self.prazo_s)
         for f in list(self.filhos):
-            if not fila.heartbeat(self.con, f.job.ficha, self.prazo_s):
+            if f.job.ficha not in minhas:
                 log.warning("lease perdido: %s (ficha %s) — filho morto", f.job.chave, f.job.ficha)
                 self._matar(f)
                 self._encerrar(f)
@@ -671,7 +680,8 @@ class Supervisor:
         if time.monotonic() - self._ultimo_plano >= PLANEJAR_A_CADA_S and self._liderar():
             self._ultimo_plano = time.monotonic()
             r["planejador"] = planejador.ciclo(self.con, self.grafo, self.contrato, self.terminais,
-                                               self.nos_esperados, self.dividas, bloqueados)
+                                               self.nos_esperados, self.dividas, bloqueados,
+                                               saude_a_cada_s=self.saude_a_cada_s)
         r["colhidos"] = self._colher()
         r["leases_perdidos"] = self._renovar()
         m = self.medir()

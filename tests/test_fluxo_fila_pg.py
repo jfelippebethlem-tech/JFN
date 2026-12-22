@@ -309,3 +309,22 @@ def test_lote_leva_os_iguais_ate_as_vagas_e_nao_passa_na_frente_da_prioridade(co
     assert len(lote) == 4 and len({j.ficha for j in lote}) == 4 and {j.tipo for j in lote} == {"texto"}
     assert sorted(j.chave for j in fila.reservar_lote(con, "vm2", {"cpu_leve": 4})) == ["texto:4", "texto:5"]
     assert _estado(con, "texto:depois")[0] == "fila"
+
+
+def test_renovacao_em_lote_devolve_so_as_fichas_desta_posse(con):
+    for i in range(3):
+        fila.enfileirar(con, "eco", f"eco:{i}", recursos=["cpu_leve"])
+    a, b, c = (fila.reservar(con, "vm2", ["cpu_leve"], prazo_s=5) for _ in range(3))
+    _vencer_lease(con, b.chave)
+    assert fila.heartbeats(con, [a.ficha, b.ficha, c.ficha], 600) == {a.ficha, c.ficha}
+    assert fila.heartbeats(con, []) == set()
+
+
+def test_triagem_ve_o_feito_depois_so_em_agenda_e_religar(con):
+    from compliance_agent.fluxo import triagem_quarentena as T
+    for chave in ("legado:x:agenda:1", "legado:x:agenda:2", "texto:1", "texto:2"):
+        fila.enfileirar(con, chave.split(":agenda")[0] if "agenda" in chave else "texto", chave)
+    con.execute("UPDATE jobs SET estado = 'quarentena', concluido_em = now() - interval '3 hours' WHERE chave LIKE '%:1'")
+    con.execute("UPDATE jobs SET estado = 'feito', concluido_em = now() WHERE chave LIKE '%:2'")
+    achou = {r[2]: r[5] for r in con.execute(T._SQL_CANDIDATOS, (60,)).fetchall()}
+    assert achou == {"legado:x:agenda:1": True, "texto:1": False}

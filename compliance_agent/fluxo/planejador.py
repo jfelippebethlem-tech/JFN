@@ -482,16 +482,24 @@ def socorrer_famintos(con, forcar: bool = False) -> int:
         {"p": PRIORIDADE_FOME, "s": FOME_S}).rowcount
 
 
+_saude_em = float("-inf")
+
+
 def ciclo(con, grafo: Mapping[str, list] | None = None, contrato: Mapping[str, Mapping] | None = None,
           terminais: Mapping[str, str] | None = None, nos_esperados: tuple[str, ...] = (),
-          dividas: Mapping[str, str] | None = None, ritmo_bloqueado=None) -> dict:
-    """Uma rodada do planejador (só quem tem a liderança chama). `nos_esperados` = os nós do yaml (1.15)."""
+          dividas: Mapping[str, str] | None = None, ritmo_bloqueado=None, *, saude_a_cada_s: float = 0.0) -> dict:
+    """Uma rodada do planejador (só quem tem a liderança chama). `nos_esperados` = os nós do yaml (1.15).
+    `saude_a_cada_s`: a saúde é medida e gravada no máximo a cada N s (fora disso `r` vem sem `saude`)."""
+    global _saude_em
     grafo = GRAFO_EXEMPLO if grafo is None else grafo
     r = {"agenda": materializar_agenda(con, contrato),
          "eventos": propagar_eventos(con, grafo, contrato, terminais=terminais),
          "recuperados": fila.recuperar_vencidos(con),
          "trava_disco": trava_disco.ciclo(con),           # 15/12/2026: E3 pausa com a VM-2 sem folga de disco
          "famintos": socorrer_famintos(con)}
+    if time.monotonic() - _saude_em < saude_a_cada_s:
+        return r
+    _saude_em = time.monotonic()
     r["saude"] = saude(con, tuple(nos_esperados), grafo, terminais, dividas, ritmo_bloqueado)
     con.execute("INSERT INTO metricas(no, nome, valor, rotulos) VALUES (NULL, 'fluxo_saude', %s, %s)",
                 (_ORDEM.index(r["saude"]["estado"]), json.dumps({"estado": r["saude"]["estado"]})))

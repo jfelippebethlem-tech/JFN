@@ -54,6 +54,8 @@ def test_comando_isolado_com_systemd_e_sem():
 
 
 def _sup(esquema, isolamento="subprocesso", **kw):
+    kw.setdefault("renovar_a_cada_s", 0.0)
+    kw.setdefault("saude_a_cada_s", 0.0)
     kw.setdefault("repetir_falta_s", 0.0)                                  # voltas seguidas no teste: sem memória de falta
     return S.Supervisor(no="teste", dsn=DSN, esquema=esquema, slots={"cpu_leve": 2}, grafo={},
                         isolamento=isolamento, chave_lideranca=chave_lock(), medir=lambda: governador.Medida(), **kw)

@@ -326,6 +326,18 @@ def heartbeat(con, ficha: int, prazo_s: float = 300.0) -> bool:
     return cur.rowcount == 1
 
 
+def heartbeats(con, fichas: Iterable[int], prazo_s: float = 300.0) -> set[int]:
+    """`heartbeat` de várias fichas numa ida só; devolve as que seguem desta posse (as outras foram perdidas).
+    21/12/2026: uma gravação por filho a cada volta custava ~1 s por volta ao it-campo (40 filhos × 20 ms de rede)."""
+    fichas = sorted(set(fichas))
+    if not fichas:
+        return set()
+    return {r[0] for r in con.execute(
+        "UPDATE jobs SET heartbeat_em = now(), prazo = now() + make_interval(secs => %s) "
+        "WHERE ficha = ANY(%s) AND estado = 'reservado' AND prazo >= now() RETURNING ficha",
+        (float(prazo_s), fichas)).fetchall()}
+
+
 _POSSE = "ficha = %s AND estado = 'reservado' AND prazo >= now()"
 
 

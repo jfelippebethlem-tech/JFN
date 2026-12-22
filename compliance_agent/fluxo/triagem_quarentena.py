@@ -61,10 +61,18 @@ def classificar(tipo: str, chave: str, erro: str, reaberturas: int, feito_depois
     return None
 
 
+# 21/12/2026: o EXISTS por linha varria 1,3 milhão de jobs para CADA um dos 4 mil em quarentena (> 3 min com o PG
+# ocupado, toda rodada). «Feito depois» só decide agenda/religar (`classificar`): um máximo por tipo, só desses tipos.
 _SQL_CANDIDATOS = """
-SELECT j.id, j.tipo, j.chave, coalesce(j.erro_resumo, ''), coalesce((j.payload->'triagem'->>'n')::int, 0),
-       EXISTS (SELECT 1 FROM jobs f WHERE f.tipo = j.tipo AND f.estado = 'feito' AND f.concluido_em > j.concluido_em)
-FROM jobs j WHERE j.estado = 'quarentena' AND j.concluido_em < now() - make_interval(secs => %s)"""
+WITH q AS MATERIALIZED (
+  SELECT id, tipo, chave, erro_resumo, payload, concluido_em, (chave LIKE '%%:agenda:%%' OR chave LIKE '%%:religar:%%') AS unico
+  FROM jobs WHERE estado = 'quarentena' AND concluido_em < now() - make_interval(secs => %s)),
+u AS MATERIALIZED (
+  SELECT tipo, max(concluido_em) AS em FROM jobs
+  WHERE estado = 'feito' AND tipo = ANY(ARRAY(SELECT DISTINCT tipo FROM q WHERE unico)) GROUP BY tipo)
+SELECT q.id, q.tipo, q.chave, coalesce(q.erro_resumo, ''), coalesce((q.payload->'triagem'->>'n')::int, 0),
+       q.unico AND coalesce(u.em > q.concluido_em, false)
+FROM q LEFT JOIN u USING (tipo)"""
 
 
 def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:
