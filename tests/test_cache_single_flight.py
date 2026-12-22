@@ -73,3 +73,21 @@ def test_calculo_pesado_roda_fora_do_processo_do_painel():
     assert inv._noutro_processo(json.loads, s='{"ação": [1]}') == {"ação": [1]}
     with pytest.raises(RuntimeError, match="JSONDecodeError"):       # o erro do filho chega a quem pediu
         inv._noutro_processo(json.loads, s="{")
+
+
+def test_registro_de_acesso_nao_espera_o_disco(monkeypatch, tmp_path):
+    """22/12/2026: o `open` do trace, no laço do servidor, parou o painel inteiro por 80 s com o disco ocupado."""
+    from compliance_agent import obs_trace as OT
+    solta = threading.Event()
+
+    def disco_parado():
+        solta.wait(5)
+        return tmp_path / "t.jsonl"
+    monkeypatch.setattr(OT, "_arquivo_do_dia", disco_parado)
+    monkeypatch.setattr(OT, "_TRACE_DIR", tmp_path)
+    t0 = time.monotonic()
+    for i in range(50):
+        OT._append({"correlation_id": "c1", "ts": f"{i:03d}"})
+    assert time.monotonic() - t0 < 1
+    solta.set()
+    assert [r["ts"] for r in OT.etapas_de("c1")] == [f"{i:03d}" for i in range(50)]

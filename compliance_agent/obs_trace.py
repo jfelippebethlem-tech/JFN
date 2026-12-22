@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import logging
 import json
+import queue
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -35,13 +37,35 @@ def _arquivo_do_dia() -> Path:
     return _TRACE_DIR / f"{datetime.now(timezone.utc).strftime('%Y%m%d')}.jsonl"
 
 
+_FILA: queue.Queue = queue.Queue(maxsize=10_000)
+_trava_gravador = threading.Lock()
+_gravador: threading.Thread | None = None
+
+
+def _gravar() -> None:
+    while True:
+        registro = _FILA.get()
+        try:
+            with open(_arquivo_do_dia(), "a", encoding="utf-8") as f:
+                f.write(json.dumps(registro, ensure_ascii=False) + "\n")
+        except Exception as exc:
+            logger.debug("trace não gravado: %s", exc)
+        finally:
+            _FILA.task_done()
+
+
 def _append(registro: dict) -> None:
-    """Grava 1 linha JSON (best-effort; engole erro p/ nunca quebrar o request)."""
+    """Entrega 1 linha ao gravador (best-effort, nunca espera). Quem chama está no laço do servidor: em 22/12/2026 o
+    `open` daqui, com o disco ocupado pelo backup, deixou o painel INTEIRO até 80 s sem responder."""
+    global _gravador
+    with _trava_gravador:
+        if _gravador is None or not _gravador.is_alive():
+            _gravador = threading.Thread(target=_gravar, daemon=True, name="obs_trace")
+            _gravador.start()
     try:
-        with open(_arquivo_do_dia(), "a", encoding="utf-8") as f:
-            f.write(json.dumps(registro, ensure_ascii=False) + "\n")
-    except Exception as exc:
-        logger.debug("trace não gravado: %s", exc)
+        _FILA.put_nowait(registro)
+    except queue.Full:
+        logger.debug("trace descartado: disco parado e fila cheia")
 
 
 def trace_evento(request, etapa: str, dados: dict | None = None) -> None:
@@ -56,6 +80,8 @@ def trace_evento(request, etapa: str, dados: dict | None = None) -> None:
 def etapas_de(correlation_id: str, max_dias: int = 3) -> list[dict]:
     """Lê os jsonl recentes e devolve as linhas do correlation_id (ordem cronológica)."""
     out: list[dict] = []
+    if _gravador is not None:
+        _FILA.join()                                   # o que já foi entregue aparece na leitura
     if not _TRACE_DIR.exists():
         return out
     arquivos = sorted(_TRACE_DIR.glob("*.jsonl"), reverse=True)[:max_dias]
@@ -98,6 +124,6 @@ def register_trace(app) -> None:
                      "status": status, "duracao_ms": round((time.time() - t0) * 1000, 1)})
 
     @app.get("/api/trace/{correlation_id}")
-    async def _get_trace(correlation_id: str):  # noqa: ANN001
+    def _get_trace(correlation_id: str):  # noqa: ANN001
         etapas = etapas_de(correlation_id)
         return JSONResponse({"correlation_id": correlation_id, "encontrado": bool(etapas), "etapas": etapas})

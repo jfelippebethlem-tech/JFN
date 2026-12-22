@@ -11,7 +11,7 @@ import asyncio
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from rotas.investigacao import _cache_calc, _cache_get, _cache_put
+from rotas.investigacao import _cache_calc, _cache_get, _cache_put, _noutro_processo
 
 router = APIRouter()
 
@@ -85,7 +85,7 @@ def api_comparador_economia(esfera: str = ""):
     try:
         from compliance_agent.comparador_precos import economia_potencial
         ck = f"comp:economia:{esfera or 'todas'}"
-        d = _cache_calc(ck, 1800, lambda: economia_potencial(esfera=esfera or None))
+        d = _cache_calc(ck, 1800, lambda: _noutro_processo(economia_potencial, esfera=esfera or None))
         from compliance_agent.proveniencia_manchetes import anexar
         return JSONResponse(anexar("/api/comparador/economia", d))
     except Exception as exc:  # noqa: BLE001
@@ -99,7 +99,7 @@ def api_comparador_vedada(esfera: str = ""):
     try:
         from compliance_agent.comparador_precos import economia_vedada
         ck = f"comp:vedada:{esfera or 'todas'}"
-        d = _cache_calc(ck, 1800, lambda: economia_vedada(esfera=esfera or None))
+        d = _cache_calc(ck, 1800, lambda: _noutro_processo(economia_vedada, esfera=esfera or None))
         from compliance_agent.proveniencia_manchetes import anexar
         return JSONResponse(anexar("/api/comparador/vedada", d))
     except Exception as exc:  # noqa: BLE001
@@ -113,7 +113,7 @@ def api_comparador_dossie(esfera: str = ""):
     try:
         from compliance_agent.comparador_precos import caro_e_suspeito
         ck = f"comp:dossie:{esfera or 'todas'}"
-        d = _cache_calc(ck, 1800, lambda: caro_e_suspeito(esfera=esfera or None))
+        d = _cache_calc(ck, 1800, lambda: _noutro_processo(caro_e_suspeito, esfera=esfera or None))
         from compliance_agent.proveniencia_manchetes import anexar
         return JSONResponse(anexar("/api/comparador/dossie", d))
     except Exception as exc:  # noqa: BLE001
@@ -126,7 +126,7 @@ def api_comparador_orgaos(esfera: str = ""):
     try:
         from compliance_agent.comparador_precos import ranking_orgaos
         ck = f"comp:orgaos:{esfera or 'todas'}"
-        d = _cache_calc(ck, 1800, lambda: ranking_orgaos(esfera=esfera or None))
+        d = _cache_calc(ck, 1800, lambda: _noutro_processo(ranking_orgaos, esfera=esfera or None))
         return JSONResponse(d)
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
@@ -138,7 +138,7 @@ def api_comparador_fornecedores(esfera: str = ""):
     try:
         from compliance_agent.comparador_precos import ranking_fornecedores
         ck = f"comp:forn:{esfera or 'todas'}"
-        d = _cache_calc(ck, 1800, lambda: ranking_fornecedores(esfera=esfera or None))
+        d = _cache_calc(ck, 1800, lambda: _noutro_processo(ranking_fornecedores, esfera=esfera or None))
         return JSONResponse(d)
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
