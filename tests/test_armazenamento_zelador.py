@@ -5,6 +5,7 @@ caem) para provar que nada é apagado sem a cópia exigida conferida por hash NO
 """
 from __future__ import annotations
 
+import time
 import hashlib
 import json
 import os
@@ -1981,3 +1982,15 @@ def test_agrupar_ignora_o_que_ja_sumiu(tmp_path, monkeypatch):
     c = type("C", (), {"candidatos": [(raiz, a.parent, [a, b], 17, "x")]})()
     Z._agrupar(c, raiz, 0)
     assert [(x[2], x[3]) for x in c.candidatos] == [([a], 10)]
+
+
+def test_pasta_de_trabalho_de_processo_morto_sai_sozinha(tmp_path):
+    """22/12/2026: 32 GB de `tmp*` esquecidos na porta do it-campo, à espera do ciclo do zelador."""
+    velho, novo, outro = tmp_path / "tmpvelho", tmp_path / "tmpnovo", tmp_path / "ciclo-123"
+    for d in (velho, novo, outro):
+        d.mkdir()
+        (d / "u").write_bytes(b"x")
+    for d in (velho, outro):
+        os.utime(d, (time.time() - 30 * 3600,) * 2)
+    assert A._varrer_tmp(tmp_path) == 1
+    assert not velho.exists() and novo.exists() and outro.exists()       # só a pasta temporária, e só a parada

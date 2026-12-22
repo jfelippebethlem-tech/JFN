@@ -34,6 +34,11 @@ mkdir -p data/backups
 INT=$($PY -c "import sqlite3;print(sqlite3.connect('$DB').execute('PRAGMA quick_check(1)').fetchone()[0])" 2>&1)
 if [ "$INT" != "ok" ]; then echo "[backup] ⛔ integrity FALHOU: $INT"; exit 1; fi
 
+# sobra CRUA (.db) de tentativa que morreu no meio: a trava desta rotina garante que nenhuma está em uso. 22/12/2026: 7
+# cópias de até 9,7 GB (44 GB) num dia levaram o disco da VM-1 a 84%
+find "$PWD/data/backups" -maxdepth 1 -name 'compliance-20[0-9]*.db*' ! -name '*.gz*' -print -delete \
+  | sed 's/^/[backup] sobra de tentativa interrompida removida: /'
+
 # 2) snapshot a quente + quick_check do snapshot + gzip (a mesma função do `encher` da porta)
 if ! ionice -c3 nice -n19 $PY -c "import sys; from pathlib import Path
 from compliance_agent.armazenamento import snapshot_sqlite_gz

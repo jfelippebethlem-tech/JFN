@@ -1495,7 +1495,22 @@ def obter_pasta(pasta: str | Path, rc: Rclone | None = None) -> list[Path]:
 def _tmp_base() -> str:
     d = HOME / ".zelador" / "tmp"
     d.mkdir(parents=True, exist_ok=True)
+    _varrer_tmp(d)
     return str(d)
+
+
+def _varrer_tmp(d: Path, horas: float = 24.0) -> int:
+    """Pasta de trabalho que ficou de processo morto no meio (nenhuma transferência leva um dia). O zelador já as tirava
+    com 2 dias, mas só no ciclo dele: em 22/12/2026 havia 32 GB no it-campo. Quem usa a pasta a mantém limpa."""
+    limite, n = time.time() - horas * 3600, 0
+    for x in d.iterdir():
+        try:
+            if x.name.startswith("tmp") and x.is_dir() and x.stat().st_mtime < limite:
+                shutil.rmtree(x, ignore_errors=True)
+                n += 1
+        except OSError:                       # outro processo tirou antes
+            continue
+    return n
 
 
 # ── importar o que já existia (manifestos de mudanças anteriores) ─────────────────────────────────────

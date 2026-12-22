@@ -580,3 +580,21 @@ def test_troca_de_codigo_nao_espera_o_que_recomeca_sem_perda():
     for segura in (pericia, _LEGADO):
         sup.filhos = [NS(job=ocr, inicio=velho), NS(job=segura, inicio=velho)]
         assert not sup.recarga_pronta()
+
+
+def test_recarga_nao_mata_rotina_de_horas_mesmo_que_comece_depois_do_pedido():
+    """22/12/2026: 5 publicações mataram 5 backups do compliance.db (2 h 30 cada), todos iniciados com a recarga pedida."""
+    import time as _t
+    from types import SimpleNamespace as NS
+    backup = fila.Job(1, "legado:backup_compliance", "b:1", 1, {"timeout_s": 10860}, ["disco"], 1, 5, None, None)
+    curta = fila.Job(2, "legado:lembrete", "l:1", 2, {"timeout_s": 600}, ["cpu_leve"], 1, 5, None, None)
+    sup = S.Supervisor.__new__(S.Supervisor)
+    agora = _t.monotonic()
+    sup._recarga_ate = agora - 3 * S.LONGO_S + S.RECARGA_MAX_S           # pedida há 3 × LONGO_S
+    for inicio in (agora - 5, agora - 2 * S.LONGO_S):                    # começou agora há pouco, ou já é longo
+        sup.filhos = [NS(job=backup, inicio=inicio)]
+        assert not sup._drenando() and not sup.recarga_pronta()          # o nó segue trabalhando e o backup termina
+    sup.filhos = [NS(job=curta, inicio=agora - 2 * S.LONGO_S)]
+    assert sup.recarga_pronta()
+    sup._recarga_ate, sup.filhos = agora - 1, [NS(job=backup, inicio=agora - 5)]
+    assert sup.recarga_pronta()                                          # o teto de 6 h continua valendo

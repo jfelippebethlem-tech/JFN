@@ -101,6 +101,15 @@ DRENO_S = 180.0
 
 def recomeca_sem_perda(job: Job) -> bool:
     return bool((job.payload or {}).get("estagio")) and "llm" not in job.recursos and not (job.payload or {}).get("ritmo")
+
+
+def custa_horas(job: Job) -> bool:
+    """Rotina `legado:` com prazo de 2 h ou mais (backup, SIAFE diário, zelador): morta no meio, recomeça do zero.
+    22/12/2026: 5 publicações no mesmo dia mataram 5 backups do compliance.db (2 h 30 cada; 44 GB de cópia crua no disco)
+    porque eles haviam começado DEPOIS do pedido de recarga. Ela segura a recarga em qualquer caso, até RECARGA_MAX_S."""
+    return job.tipo.startswith("legado:") and float((job.payload or {}).get("timeout_s") or 0) >= 7200
+
+
 VERSAO_A_CADA_S = 60.0          # confere se a árvore andou (git rev-parse) — ver recarregar_se_codigo_mudou
 SAIDA_PERMANENTE = 3                  # = executar.SAIDA_PERMANENTE (sem importar o filho: catraca)
 SAIDA_ADIADO = 4                      # = executar.SAIDA_ADIADO: espera conhecida, sem gastar tentativa
@@ -759,8 +768,8 @@ class Supervisor:
         # mais de LONGO_S segurava — no it-campo os confirmar_ocr (15–35 min, sempre algum no ar) se revezavam e o
         # supervisor ficou 2 h+ no código velho depois do SIGUSR1, sem aplicar interruptor novo (iria até o teto de 6 h).
         agora, pedido = time.monotonic(), self._recarga_ate - RECARGA_MAX_S
-        return not any(f.inicio <= pedido and agora - f.inicio >= LONGO_S and not recomeca_sem_perda(f.job)
-                       for f in self.filhos)
+        return not any(custa_horas(f.job) or (f.inicio <= pedido and agora - f.inicio >= LONGO_S
+                                              and not recomeca_sem_perda(f.job)) for f in self.filhos)
 
     def recarregar_se_codigo_mudou(self) -> dict | None:
         """13/12/2026: árvore num commit ≠ do código em memória ⇒ pede a recarga suave (SIGUSR1 sem sinal). O deploy do
