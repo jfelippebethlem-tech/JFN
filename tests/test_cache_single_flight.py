@@ -42,7 +42,7 @@ def test_resultado_vazio_nao_fica_preso_no_cache():
     assert len(n) == 2
 
 
-def test_cache_vence_quando_o_codigo_que_o_calcula_muda():
+def test_cache_vence_quando_o_codigo_que_o_calcula_muda(monkeypatch):
     """22/12/2026: conserto no ar e a tela seguiu 30 min com o número do código anterior."""
     from pathlib import Path
 
@@ -55,6 +55,8 @@ def test_cache_vence_quando_o_codigo_que_o_calcula_muda():
     inv._cache["comp:prova"] = (mudou - 1, {"ok": True})
     try:
         assert inv._cache_get("comp:prova", 10**12) is None
+        monkeypatch.setattr(inv, "_cache_put", lambda k, v: v)
+        assert inv._cache_calc("comp:prova", 600, lambda: {"novo": True}) == {"novo": True}     # nem uma vez o velho
         inv._cache["comp:prova"] = (mudou + 1, {"ok": True})
         assert inv._cache_get("comp:prova", 10**12) == {"ok": True}
     finally:

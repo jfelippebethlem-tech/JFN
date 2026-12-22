@@ -914,7 +914,9 @@ def _cache_calc(chave: str, ttl: int, calcular):
     # Prefeitura › Sancionadas serviu "427 empresas, 5 à época, R$ 143.342,03" — número de antes da régua de esfera
     # de 19/11, calculado por código que já não existia — e a visita seguinte, 83 / 0 / R$ 0,00. Velho demais não é
     # "último valor", é número parado: aí o visitante espera o cálculo (um só, pela trava).
-    if (velho := _cache.get(chave)) is not None and _time.time() - velho[0] <= max(_CACHE_VELHO_MAX_S, 4 * ttl):
+    # E nunca o valor de um código que já mudou (`_CACHE_CODIGO`): esse é errado, não atrasado.
+    if ((velho := _cache.get(chave)) is not None and _time.time() - velho[0] <= max(_CACHE_VELHO_MAX_S, 4 * ttl)
+            and velho[0] >= _codigo_mudou_em(chave)):
         if trava.acquire(blocking=False):
             def _renovar():
                 try:                                 # falha sobe ao threading.excepthook (logada) e o

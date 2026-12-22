@@ -104,3 +104,14 @@ def test_r4_reabre_so_quando_o_indice_sabe_onde_esta():
     assert classificar("texto", "texto:x", e, 0, False, True) == "R4_binario_achado"
     assert classificar("texto", "texto:x", e, MAX_REABERTURAS, False, True) is None  # nunca laço
     assert classificar("arvore", "arvore:x", "[fora_de_alcance] RESTRITO", 0, False, True) is None
+
+
+def test_conferencia_que_falhou_volta_e_resposta_vazia_do_sei_tambem():
+    """22/12/2026: 145 `falhou_efeito` nunca eram triados; 28 árvores presas por página vazia da consulta pública."""
+    e = 'efeito não conferido: {"lateral_sha": false, "ok": false}'
+    assert classificar("texto", "texto:x", e, 0, False, estado="falhou_efeito") == "R5_conferencia"
+    assert classificar("texto", "texto:x", e, MAX_REABERTURAS, False, estado="falhou_efeito") is None     # nunca laço
+    assert classificar("observar", "observar:x", e, 0, False, estado="falhou_efeito") is None
+    assert classificar("texto", "texto:x", e, 0, False) is None                       # em quarentena, segue com gente
+    vazia = "json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)"
+    assert classificar("arvore", "arvore:x", vazia, 0, False) == "R3_transitorio"

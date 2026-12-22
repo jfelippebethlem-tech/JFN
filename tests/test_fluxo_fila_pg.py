@@ -326,5 +326,5 @@ def test_triagem_ve_o_feito_depois_so_em_agenda_e_religar(con):
         fila.enfileirar(con, chave.split(":agenda")[0] if "agenda" in chave else "texto", chave)
     con.execute("UPDATE jobs SET estado = 'quarentena', concluido_em = now() - interval '3 hours' WHERE chave LIKE '%:1'")
     con.execute("UPDATE jobs SET estado = 'feito', concluido_em = now() WHERE chave LIKE '%:2'")
-    achou = {r[2]: r[5] for r in con.execute(T._SQL_CANDIDATOS, (60,)).fetchall()}
+    achou = {r[2]: r[5] for r in T.candidatos(con, 60)}
     assert achou == {"legado:x:agenda:1": True, "texto:1": False}
