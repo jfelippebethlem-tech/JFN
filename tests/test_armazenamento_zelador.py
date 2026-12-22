@@ -968,10 +968,21 @@ def _serie_datada(tmp, nuvem, idades):
     return con, A.chave_de(pasta / "compliance-", A.maquina())
 
 
-def test_podar_com_arquivo_leva_ao_hd2_o_que_passa_de_30_dias_e_so_entao_tira_do_drive(amb):
+@pytest.fixture()
+def no_com_hd2(amb, monkeypatch):
+    """O `hd2` só existe nos nós de `so_no`; sem fixar o nó o teste dependia do hostname da máquina no import
+    (passava na VM, falhava fora dela). Fixa um nó com o HD2 e devolve a config do nó de teste no fim."""
+    monkeypatch.setenv("JFN_MAQUINA", "vm1")
+    A.configurar()
+    yield amb
+    monkeypatch.setenv("JFN_MAQUINA", "teste")
+    A.configurar()
+
+
+def test_podar_com_arquivo_leva_ao_hd2_o_que_passa_de_30_dias_e_so_entao_tira_do_drive(no_com_hd2):
     """Dono 15/12/2026: «isso não é pra acontecer» (backup ia ao lixo do Drive, que o Google apaga em 30 dias) +
     «mais de 30 dias deve ir pro hd2»."""
-    tmp, _ = amb
+    tmp, _ = no_com_hd2
     nuvem = NuvemListavel(tmp / "nuvem")
     con, pref = _serie_datada(tmp, nuvem, [45, 40, 31, 20, 2, 1])
     feito = A.podar(con, nuvem, pref, manter_principal=2, manter_outros=2, aplicar=True, dias_principal=30,
@@ -991,8 +1002,8 @@ def test_podar_com_arquivo_leva_ao_hd2_o_que_passa_de_30_dias_e_so_entao_tira_do
     assert all(x["destino"] != "hd2" for x in feito)                     # no HD2 nada é podado
 
 
-def test_podar_nao_tira_do_drive_se_o_hd2_nao_conferiu(amb):
-    tmp, _ = amb
+def test_podar_nao_tira_do_drive_se_o_hd2_nao_conferiu(no_com_hd2):
+    tmp, _ = no_com_hd2
     nuvem = NuvemListavel(tmp / "nuvem", corromper={"hd2"})
     con, pref = _serie_datada(tmp, nuvem, [40, 1])
     feito = A.podar(con, nuvem, pref, manter_principal=1, manter_outros=2, aplicar=True, dias_principal=30,
