@@ -236,12 +236,36 @@ def sensor_siafe() -> list[dict]:
     return out
 
 
+def avaliar_falhas_yoda(ponte: list[dict], modelo: list[dict], desde: str) -> list[dict]:
+    """Falha técnica que a auditoria de conversa não vê: a ponte `/cc` caiu 5 vezes seguidas de 20 a 22/12/2026 (conversa
+    expirada no Claude Code) e só o dono notou. Ponte: 2+ pedidos seguidos sem sucesso depois do último que deu certo.
+    Modelo: 2+ respostas com erro na janela. Cancelado pelo dono não é falha. `desde` = 'AAAA-MM-DD HH:MM:SS'."""
+    out, seguidas = [], []
+    for r in ponte:
+        if r.get("ok") is True:
+            seguidas = []
+        elif r.get("ok") is False and not r.get("cancelada"):
+            seguidas.append(r)
+    if len(seguidas) >= 2 and str(seguidas[-1].get("ts", "")) >= desde:
+        out.append(_p("yoda", "ponte-cc", f"Yoda: {len(seguidas)} pedidos seguidos ao Claude Code sem resposta",
+                      f"de {seguidas[0].get('ts')} a {seguidas[-1].get('ts')}",
+                      acao_humana="provar `executor.rodar_cc` em ~/.hermes/plugins/jfn-claude (sessão expirada, login, binário)"))
+    ruins = [r for r in modelo if (r.get("erro") or r.get("rc")) and str(r.get("em", "")).replace("T", " ") >= desde]
+    if len(ruins) >= 2:
+        out.append(_p("yoda", "modelo", f"Yoda: {len(ruins)} respostas do modelo com erro", f"última {ruins[-1].get('em')}",
+                      acao_humana="ler ~/.hermes/logs/claude-assinatura.jsonl e errors.log"))
+    return out
+
+
 def sensor_yoda() -> list[dict]:
-    """Só o que pede ação: reincidência de conserto, ou falha aberta vista nos últimos 7 dias."""
+    """Só o que pede ação: reincidência de conserto, falha aberta vista nos últimos 7 dias, ou falha técnica seguida."""
+    logs = _HERMES / "logs"
+    out = avaliar_falhas_yoda(_ler_jsonl(logs / "jfn-claude.jsonl"), _ler_jsonl(logs / "claude-assinatura.jsonl"),
+                              time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 7 * 86400)))
     f = DATA / "yoda_melhorias_fila.json"
     if not f.exists():
-        return []
-    out, recente = [], time.time() - 7 * 86400
+        return out
+    recente = time.time() - 7 * 86400
     for sig, it in json.loads(f.read_text(encoding="utf-8")).items():
         if it.get("status") == "REINCIDIU" or (it.get("status") == "aberto" and it.get("ultimo_ts", 0) > recente):
             out.append(_p("yoda", sig, f"Yoda: {it['tipo']} — “{it['exemplo']['pedido'][:60]}”",

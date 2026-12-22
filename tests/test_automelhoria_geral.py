@@ -788,3 +788,16 @@ def test_nenhuma_rotina_do_fluxo_depende_so_de_fonte_aposentada():
     rot = yaml.safe_load((A._REPO / "config" / "fluxo.yaml").read_text(encoding="utf-8"))["rotinas"]
     aposentadas = {"sei_arquivado", "ocr_gpu"}           # O9.0: substituídas por `capturar` (E3) e `ocr` (E5)
     assert [n for n, d in A.rotinas_surdas(rot, set()) if set(d) <= aposentadas] == []
+
+
+def test_yoda_ponte_caida_vira_item_e_sucesso_limpa():
+    """22/12/2026: cinco pedidos /cc seguidos falharam em dois dias e nenhum sensor abriu item."""
+    falha = {"ts": "2026-12-22 01:32:06", "ok": False, "cancelada": False}
+    ponte = [{"ts": "2026-11-22 13:29:24", "ok": True}, {"ts": "2026-12-20 23:44:26", "ok": False, "cancelada": False}, falha]
+    desde = "2026-12-15 00:00:00"
+    assert [p["assinatura"] for p in A.avaliar_falhas_yoda(ponte, [], desde)] == ["yoda:ponte-cc"]
+    assert A.avaliar_falhas_yoda(ponte + [{"ts": "2026-12-22 14:00:00", "ok": True}], [], desde) == []
+    assert A.avaliar_falhas_yoda([falha, {**falha, "cancelada": True}, {"evento": "sessao_expirada"}], [], desde) == []
+    assert A.avaliar_falhas_yoda(ponte, [], "2026-12-23 00:00:00") == []            # antiga: já não é notícia
+    ruim = {"em": "2026-12-22T15:00:00", "rc": 1, "erro": True}
+    assert [p["assinatura"] for p in A.avaliar_falhas_yoda([], [ruim, ruim, {"em": "2026-12-22T15:01:00", "rc": 0}], desde)] == ["yoda:modelo"]
