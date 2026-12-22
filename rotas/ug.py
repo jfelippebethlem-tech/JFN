@@ -101,7 +101,7 @@ def _pago(ugs_: list[str], ano: int, credor: str) -> dict:
     from compliance_agent.reporting.intel_base import SQL_CREDOR_TERCEIRO_SIAFE as TERC
     con = _ro(linhas=True)
     try:
-        onde = f"{_ob_paga(con)} AND {TERC} AND valor > 0 AND exercicio = ?"
+        paga, onde = _ob_paga(con), f"{TERC} AND valor > 0 AND exercicio = ?"
         args: list = [ano]
         if ugs_:
             onde += f" AND ug_emitente IN ({','.join('?' * len(ugs_))})"
@@ -111,12 +111,12 @@ def _pago(ugs_: list[str], ano: int, credor: str) -> dict:
             onde += " AND credor LIKE ?" if len(doc) >= 8 else " AND upper(nome_credor) LIKE upper(?)"
             args.append(f"{doc}%" if len(doc) >= 8 else f"%{credor}%")
         tot = con.execute(f"SELECT COUNT(*) n, ROUND(SUM(valor),2) t, MAX(data_emissao_iso) ate, COUNT(DISTINCT credor) c "
-                          f"FROM ob_orcamentaria_siafe WHERE {onde}", args).fetchone()
+                          f"FROM ob_orcamentaria_siafe WHERE {paga} AND {onde}", args).fetchone()
         orgaos = [{"ug": r[0], "nome": ugs.nome_canonico(r[0], f"UG {r[0]}"), "n_ob": r[1], "total": r[2]} for r in con.execute(
-            f"SELECT ug_emitente, COUNT(*), ROUND(SUM(valor),2) t FROM ob_orcamentaria_siafe WHERE {onde} "
+            f"SELECT ug_emitente, COUNT(*), ROUND(SUM(valor),2) t FROM ob_orcamentaria_siafe WHERE {paga} AND {onde} "
             f"GROUP BY ug_emitente ORDER BY t DESC LIMIT 15", args)]
         credores = [{"credor": _mascarar_doc(r[0]), "nome": r[1], "n_ob": r[2], "total": r[3]} for r in con.execute(
-            f"SELECT credor, MAX(nome_credor), COUNT(*), ROUND(SUM(valor),2) t FROM ob_orcamentaria_siafe WHERE {onde} "
+            f"SELECT credor, MAX(nome_credor), COUNT(*), ROUND(SUM(valor),2) t FROM ob_orcamentaria_siafe WHERE {paga} AND {onde} "
             f"GROUP BY credor ORDER BY t DESC LIMIT 15", args)]
     finally:
         con.close()

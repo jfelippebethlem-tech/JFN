@@ -32,7 +32,7 @@ TETO_SEM_SUPERFICIE = 0
 # Plano de controle: existe para o Hermes/Yoda e para operacao, nao para a tela.
 _CONTROLE = re.compile(
     r"^/api/(hermes|tunnel|skills?|siafe/(sweep|atualizar|status)|pipelines|route"
-    r"|memoria|nucleo|radar/(ciclo|status|vigiar)|lista|log)"
+    r"|memoria|nucleo|radar/(ciclo|status|vigiar)|lista|log|pago$)"   # pago: resposta de uma linha do Yoda (22/12/2026)
 )
 
 

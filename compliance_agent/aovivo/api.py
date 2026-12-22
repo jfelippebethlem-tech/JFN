@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import time
 
 from fastapi import APIRouter, Request
@@ -39,7 +40,13 @@ def ao_vivo_estado():
 def ao_vivo_claude():
     """Uso do co-motor Claude hoje: chamadas, por tarefa, tetos, último erro, canário (sem conteúdo)."""
     from compliance_agent.aovivo.coleta import ler_uso
-    return ler_uso("claude_motor") or {"disponivel": False}
+    uso = ler_uso("claude_motor")
+    if not uso:
+        return {"disponivel": False}
+    from compliance_agent.aplicacao.estagios import periciar
+    modelos = {**(uso.get("modelos") or {}), "pericia": os.environ.get("JFN_PERICIA_JUIZ") or periciar.JUIZ_PADRAO,
+               "pericia_simples": periciar.MODELO_SIMPLES}
+    return {**uso, "modelos": modelos}
 
 
 @router.get("/api/ao-vivo/cruzamento")
