@@ -194,7 +194,7 @@ def fora_de_mercado(r: dict) -> str | None:
     if r.get("modalidade") == _MODALIDADE_INEXIGIBILIDADE:
         return ("inexigibilidade: preço sem disputa (fornecedor exclusivo, chamada pública) — "
                 "não é referência de mercado nem se compara com ela")
-    from compliance_agent.medida_item import _norm as _n
+    from compliance_agent.preco_normalizado import _norm as _n
     m = _OBJ_FORA_DE_MERCADO.search(_n(r.get("objeto") or ""))
     if m:
         return (f"objeto com condição que muda o preço (agricultura familiar, marca exigida, "
@@ -342,7 +342,7 @@ def resumo_indeterminados(indet: list, certs: set | None, n_lista: int = 40) -> 
 
 def _norm_ente(nome: str | None) -> str:
     """'MRJ-PREFEITURA MUNICIPAL DO RIO DE JANEIRO' e '... DO RIO DE JANEIRO - RJ' = o mesmo ente."""
-    from compliance_agent.medida_item import _norm as _n
+    from compliance_agent.preco_normalizado import _norm as _n
     s = _n(nome or "—").upper()
     s = re.sub(r"^MRJ\s*-\s*", "", s)
     # 'PREF.MUN.DO RIO DE JANEIRO' partia a Prefeitura em dois entes no card do órgão (medido 19/11/2026)
