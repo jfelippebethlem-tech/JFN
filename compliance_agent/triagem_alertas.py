@@ -102,6 +102,7 @@ _COLUNAS = {"estado": "TEXT", "citacao": "TEXT", "leitura_b": "TEXT", "motor_b":
             "origem_conferencia": "TEXT"}
 AMOSTRA_A_CADA = 8      # 1 vaga do lote do Opus a cada 8 vai à amostra estratificada (D5)
 COTA_FRACAO = 0.25      # no máximo 1/4 do lote para a cota dos detectores de manchete (D5)
+VOTOS_GRAVE = 3         # leituras do Opus para confirmar um 🔴 (nucleo/autoconsistencia)
 _DDL_LOTE = "CREATE TABLE IF NOT EXISTS alertas_triagem_lote(lote_id TEXT PRIMARY KEY, grupos TEXT, em TEXT)"
 
 
@@ -512,6 +513,33 @@ def cota_ids(caminho: str | None = None) -> list[int]:
         return []
 
 
+def _votar_grave(a: dict, r: dict, texto: str, reler) -> tuple[dict, str]:
+    """🔴 decidido por 3 leituras (mediana; empate = o menos severo). Medido em 22/12/2026: de 5 alertas relidos 3×, 4
+    unânimes e o único 🔴 caiu para 🟡 em 2 das 3. Só o 🔴 vota (3 de 756 leituras): o custo é desprezível.
+    → (leitura que vale, motivo se não foi unânime). `reler()` devolve o texto de nova leitura ou None (sem cota)."""
+    from compliance_agent.nucleo.autoconsistencia import votar
+    lidas = [r]
+
+    def gerar(_p, _s=""):
+        if gerar.primeira:
+            gerar.primeira = False
+            return json.dumps({"prioridade": r["prioridade"]})
+        t = reler()
+        if t is None:
+            raise RuntimeError("sem cota para a releitura")
+        x = interpretar(t)
+        if _conferir(a, x):
+            x["prioridade"] = None                  # citação que não confere não vota
+        lidas.append(x)
+        return json.dumps({"prioridade": x["prioridade"]})
+    gerar.primeira = True
+    v = votar(gerar, "", "", escala=sorted(NIVEL, key=NIVEL.get), chave="prioridade", n=VOTOS_GRAVE)
+    vale = next((x for x in lidas if x["prioridade"] == v["valor"]), r)
+    if v["unanime"] and v["n_validos"] == VOTOS_GRAVE:
+        return vale, ""
+    return vale, "votação do alerta grave: " + ", ".join(str(x.get("valor") or "sem leitura") for x in v["votos"])
+
+
 # ── Opus da assinatura: todo 🔴/🟡 e o que ficou pendente por citação ───────────────────────────────
 def verificar_com_opus(con: sqlite3.Connection, n: int = 10, *, pensar=None, avisar=None) -> list[dict]:
     """Opus (assinatura) relê os itens com `opus_pendente`. Concordou ⇒ VERIFICADO; divergiu ⇒ PENDENTE (vai
@@ -551,23 +579,29 @@ def verificar_com_opus(con: sqlite3.Connection, n: int = 10, *, pensar=None, avi
         r = interpretar(p.texto)
         if _conferir(a, r):
             r["prioridade"] = None                  # citação do Opus também precisa conferir
+        votacao = ""
+        if r["prioridade"] == "aprofundar":
+            def reler(a=a):
+                q = pensar("verificacao_opus", montar_prompt(a), modelo=claude_motor.MODELO_JUIZO, sistema=_SYS, backend="cli")
+                return q.texto if q else None
+            r, votacao = _votar_grave(a, r, p.texto, reler)
         cruzamento.cruzar(TAREFA, f"alerta:{aid}",
                           cruzamento.Lado("claude", p.modelo, r["prioridade"], NIVEL.get(r["prioridade"] or "")),
                           cruzamento.Lado("cascata", motor or "?", prio, NIVEL.get(prio or "")),
                           entrada_resumo=texto_do_alerta(a)[:600])
-        estado = VERIFICADO if (r["prioridade"] is not None and r["prioridade"] == prio) else PENDENTE
+        estado = VERIFICADO if (r["prioridade"] is not None and r["prioridade"] == prio and not votacao) else PENDENTE
         con.execute("UPDATE alertas_triagem SET opus_pendente=0, leitura_opus=?, verificado_por=?, estado=?, "
                     "motivo=?, origem_conferencia=? WHERE alerta_id=?",
-                    (r["prioridade"], p.modelo, estado, None if estado == VERIFICADO else "Opus divergiu — revisão humana",
+                    (r["prioridade"], p.modelo, estado, None if estado == VERIFICADO else votacao or "Opus divergiu — revisão humana",
                      origem, aid))
-        if estado == PENDENTE and r["prioridade"] is not None:
+        if estado == PENDENTE and r["prioridade"] not in (None, prio):
             # divergência com leitura válida do Opus: o resultado do Opus PREVALECE (dono, 14/11/2026); o item
             # segue PENDENTE de revisão humana e a leitura anterior fica registrada no motivo e no cruzamento
             con.execute("UPDATE alertas_triagem SET prioridade=?, nota=?, justificativa=?, proximo_passo=?, citacao=?, "
                         "motivo=? WHERE alerta_id=?",
                         (r["prioridade"], r["nota"], r["justificativa"], r["proximo_passo"], r["citacao"],
                          f"Opus divergiu de {motor or '?'} (dizia {prio or 'indeterminado'}) — prevalece o Opus; "
-                         "revisão humana", aid))
+                         "revisão humana" + (f" ({votacao})" if votacao else ""), aid))
         con.commit()
         feitos.append({"id": aid, "anterior": prio, "opus": r["prioridade"], "estado": estado, "origem": origem})
     vigiar_qualidade(avisar=avisar)

@@ -158,7 +158,8 @@ def render_html(q: dict) -> str:
     linhas = []
     for r in q["regimes"]:
         estado = "✔ elementos reunidos" if r["fecha"] else "✖ faltam elementos"
-        faltam = ", ".join(r["provas_faltantes"]) or "—"
+        faltam = ", ".join(r["provas_faltantes"]) or ("—" if r["provas_exigidas"] else
+                                                      "todos os elementos do tipo: " + "; ".join(r["elementos_do_tipo"]))
         linhas.append(
             f"<tr><td>{r['nome']}</td><td>{r['dispositivo']}</td>"
             f"<td>{r['elemento_subjetivo'].replace('_', ' ')}</td>"

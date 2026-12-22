@@ -1,0 +1,87 @@
+# -*- coding: utf-8 -*-
+"""Capítulos do dossiê que reaproveitam laudos, itens do PNCP e Registro.br."""
+from __future__ import annotations
+
+import sqlite3
+
+import pytest
+
+from compliance_agent.reporting import capitulos_laudo as CL
+
+
+def _laudo(*achados, pontos=None):
+    return {"eixos": {"contratacao": {"estado": "PROPOSTA", "achados": list(achados), "pontos": pontos or {}}}}
+
+
+def _a(ponto, **k):
+    return {"ponto": ponto, "grau": 1, "estado": "VERIFICADO", "doc_id": "sei:123", "pagina": 2, "citacao": "marca <X>",
+            "descricao": "exige marca", "hipotese_inocente": "padronização", "forca_prova": "direta", **k}
+
+
+def test_matriz_traz_fonte_escapa_html_e_mostra_o_nao_aferido():
+    h = CL.secao_matriz({"080001/1/2026": _laudo(_a("C5"), pontos={"C2": "indeterminado", "C3": "conforme"})})["html"]
+    assert "Documento SEI 123, p. 2" in h and "marca &lt;X&gt;" in h and "marca <X>" not in h
+    assert "1 de 1 constatações" in h and "Não aferidos (1)" in h and "C2 ·" in h and "C3 ·" not in h
+
+
+def test_jargao_da_leitura_nao_chega_ao_dossie():
+    h = CL.secao_matriz({"p": _laudo(_a("C8", descricao="a NF está em outra fatia", citacao="fatia de pão"))})["html"]
+    assert "outra parte dos autos" in h and "fatia de pão" in h and "FAMÍLIA" not in h
+
+
+def test_citacao_nao_conferida_nao_sustenta_celula():
+    h = CL.secao_matriz({"p": _laudo(_a("C5", estado="PENDENTE"))})["html"]
+    assert "exige marca" not in h and "0 de 1 constatações" in h
+    assert CL.secao_qualificacao({"p": _laudo(_a("C5", estado="PENDENTE"))}) is None
+
+
+def test_qualificacao_agrupa_por_vicio_e_so_pede_diligencia():
+    s = CL.secao_qualificacao({"p1": _laudo(_a("C5")), "p2": _laudo(_a("C5"), _a("J4"))})["html"]
+    assert "(hipótese, 2 processo(s))" in s and s.count("Hipóteses de enquadramento</h3>") == 1   # J4 é rito: sem hipótese
+    assert "rebaixado para 'diligencia'" in s
+
+
+def test_mapa_de_vicios_existe_no_catalogo():
+    from compliance_agent.aplicacao.estagios.periciar import EIXOS
+    from compliance_agent.knowledge.tipicidade import ENQUADRAMENTOS
+    assert set(CL.VICIO_DO_PONTO) <= {p["id"] for e in EIXOS for p in e["pontos"]}
+    assert set(CL.VICIO_DO_PONTO.values()) <= set(ENQUADRAMENTOS)
+
+
+@pytest.fixture()
+def con(monkeypatch):
+    c = sqlite3.connect(":memory:")
+    c.execute("CREATE TABLE pncp_resultado (certame, orgao_nome, item, item_descricao, unidade_medida, valor_unitario, quantidade, "
+              "valor_homologado, fornecedor_cnpj, ordem_classificacao)")
+    c.executemany("INSERT INTO pncp_resultado VALUES ('c1','ORG',?,?,'un',?,1,?,'11111111000100',1)",
+                  [(1, "caro", 130.0, 130.0)] + [(i, f"i{i}", 5.0, 5.0) for i in range(2, 6)])
+    c.execute("INSERT INTO pncp_resultado VALUES ('c2','ORG',1,'x','un',9,1,9,'11111111000100',1)")
+    from compliance_agent import comparador_precos as CP
+    monkeypatch.setattr(CP, "_ro", lambda: sqlite3.connect(":memory:"))
+    monkeypatch.setattr(CP, "comparacao_homogenea", lambda _c: {"grupos": [{"mediana": 100.0}]})
+    monkeypatch.setattr(CP, "achados_do_grupo", lambda g: [({"certame": "c1", "item": 1, "pn": 130.0, "fornecedor_cnpj": "11111111000100"}, 9)])
+    return c
+
+
+def test_curva_mostra_o_excesso_real_e_ignora_planilha_pequena(con):
+    h = CL.secao_curva_abc(con, "11.111.111/0001-00")["html"]
+    assert "30% acima" in h and "R$ 30,00" in h and "R$ 150,00 homologados" in h and "<td>R$ 130,00</td><td>86,7%</td>" in h and "certame c2" not in h
+    assert CL.secao_curva_abc(con, "22222222000100") is None
+
+
+def test_receita_da_ug_soma_por_exercicio_e_diz_quando_nao_ha(tmp_path):
+    from compliance_agent.reporting import inteligencia_orgao as IO
+    db = tmp_path / "a.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE v_receita (ano INT, posicao, ug, previsao_inicial, previsao_atualizada, realizada)")
+    c.executemany("INSERT INTO v_receita VALUES (?,?,'123400',100,110,?)", [(2024, "12/2024", 50), (2024, "12/2024", 30), (2025, "07/2025", 9)])
+    c.commit()
+    assert IO._receita_da_ug("123400", db) == [(2025, "07/2025", 100, 110, 9), (2024, "12/2024", 200, 220, 80)]
+    linhas = []
+    IO._receita_da_ug, orig = (lambda ug: [(2025, "07/2025", 100, 110, 9), (2024, "12/2024", 200, 220, 80)]), IO._receita_da_ug
+    try:
+        IO._secao_receita_md(linhas.append, {"ug": "123400"})
+    finally:
+        IO._receita_da_ug = orig
+    t = "\n".join(linhas)
+    assert "40,0%" in t and "| parcial |" in t

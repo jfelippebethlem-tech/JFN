@@ -397,7 +397,8 @@ def o_que_falta(vicio: str, provas_disponiveis: set[str] | list[str] | None = No
             "faltam_descrito": [PROVAS.get(p, p) for p in faltam],
             "fecha": not faltam and bool(exigidas),
         })
-    linhas.sort(key=lambda d: (len(d["provas_faltantes"]), d["regime"]))
+    # regime sem prova mapeada não está «a zero de fechar»: vai ao fim (22/12/2026 — o crime saía em 1º lugar)
+    linhas.sort(key=lambda d: (not d["provas_exigidas"], len(d["provas_faltantes"]), d["regime"]))
     return {"vicio": vicio, "mapeado": True, "nota": e.nota, "regimes": linhas,
             "algum_fecha": any(d["fecha"] for d in linhas),
             "ressalva": ("Qualificação HIPOTÉTICA para orientar diligência. A tipificação é do "

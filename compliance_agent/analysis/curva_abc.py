@@ -109,11 +109,12 @@ def montar(itens: list[dict], *, corte_a: float = CORTE_A,
 
 def dano_potencial(curva: dict[str, Any], desvios: dict[Any, float], *,
                    chave: str = "item") -> dict[str, Any]:
-    """Ordena por DANO POTENCIAL (valor × desvio), não por desvio.
+    """Ordena por DANO POTENCIAL (valor pago − valor à referência), não por desvio.
 
     `desvios` mapeia o identificador do item para o desvio relativo (0.30 = 30% acima da
-    referência). Um desvio de 300% num item de R$ 40 é R$ 120; 3% num item de R$ 4 milhões é
-    R$ 120 mil — e é a segunda linha que precisa ir ao relatório primeiro.
+    referência). O valor já EMBUTE o desvio: pagar R$ 130 pelo que custa R$ 100 é excesso de R$ 30, não 30% de 130.
+    Um desvio de 300% num item de R$ 40 é R$ 30; 3% num item de R$ 4 milhões é R$ 116,5 mil — e é a segunda linha
+    que precisa ir ao relatório primeiro.
     """
     linhas = []
     for x in curva.get("itens") or []:
@@ -122,7 +123,7 @@ def dano_potencial(curva: dict[str, Any], desvios: dict[Any, float], *,
         if d is None:
             continue
         linhas.append({"item": ident, "faixa": x["faixa"], "valor": x["valor"],
-                       "desvio": d, "dano_potencial": round(x["valor"] * d, 2)})
+                       "desvio": d, "dano_potencial": round(x["valor"] * d / (1 + d), 2)})
     linhas.sort(key=lambda r: -r["dano_potencial"])
     total = round(sum(r["dano_potencial"] for r in linhas), 2)
     em_a = round(sum(r["dano_potencial"] for r in linhas if r["faixa"] == "A"), 2)

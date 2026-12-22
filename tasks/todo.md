@@ -40,7 +40,7 @@
       match fuzzy arriscaria atribuição errada → **honestidade veta**. Precisa de mapa órgão→UG curado.
 - [~] **M6** co-ocorrência de sócios — JÁ surfada no §1-B (empresas com sócio em comum). **M8** gazetas — JÁ no
       §1-B/raciocínio (Querido Diário). **M9** tipo de processo SEI — JÁ no Lex II-B. (duplicados; não re-surfar)
-- [ ] **M4** receita×despesa (estado, `tfe_receita` CSV) — contexto orçamentário; mais esforço, valor médio. ·
+- [x] **M4** receita×despesa (22/12/2026: §1-R do relatório do órgão, `v_receita`; `tfe_receita` era duplicado e saiu) — contexto orçamentário; mais esforço, valor médio. ·
       **M7** OpenSanctions (API externa) · **M10** consórcio (não coletado).
 - [x] **jfn.service REINICIADO** → seções novas (Fases 1/2/3) VIVAS; API servindo; fornecedor end-to-end OK.
 

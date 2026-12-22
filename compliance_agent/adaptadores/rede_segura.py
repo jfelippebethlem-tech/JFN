@@ -73,6 +73,7 @@ POLITICAS: dict[str, Politica] = {
     "governo_rj": _p("governo_rj", "rj.gov.br"),
     "contasrio": _p("contasrio", "contasrio.rio.rj.gov.br", "rio.rj.gov.br", "prefeitura.rio"),
     "camara": _p("camara", "dadosabertos.camara.leg.br", "camara.leg.br"),
+    "registro_br": _p("registro_br", "rdap.registro.br"),
     "web_aberta": Politica("web_aberta", None),
 }
 

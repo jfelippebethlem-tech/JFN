@@ -36,7 +36,6 @@ _MODULOS_REDE = {
     "test_jfn2_onda8",       # integração externa
     "test_jfn2_onda12",      # integração externa
     "test_jfn2_sei",         # SEI (WAF)
-    "test_jfn2_receita",     # Receita/BrasilAPI
     "test_relatorio_riscos",  # consulta externa
     "test_offline",          # exercita caminhos de fallback de rede
 }

@@ -24,6 +24,7 @@ ancorado por `nucleo/grounding.ancorar`. Trecho que não existe na fonte derruba
 """
 from __future__ import annotations
 
+from html import escape
 from typing import Any
 
 ESTADOS = ("aferido", "nao_consta", "nao_observado")
@@ -114,7 +115,7 @@ def render_html(linhas: list[dict], *, colunas: tuple[str, ...] | None = None,
                 titulo: str = "Matriz de achados") -> str:
     """Tabela com o estado visível em cada célula. Vazio nunca é branco: é `não observado`."""
     cols = colunas or tuple(dict.fromkeys(k for l in linhas for k in l["campos"]))
-    cab = "".join(f"<th>{c}</th>" for c in cols)
+    cab = "".join(f"<th>{escape(str(c))}</th>" for c in cols)
 
     def _cel(c: dict | None) -> str:
         c = c or {"estado": "nao_observado", "motivo": "campo ausente da matriz"}
@@ -123,17 +124,17 @@ def render_html(linhas: list[dict], *, colunas: tuple[str, ...] | None = None,
             fonte = f'{c.get("documento", "")}'
             if c.get("localizador"):
                 fonte += f', {c["localizador"]}'
-            return (f'<td class="aferido">{c["valor"]}'
-                    f'<span class="fonte">[{fonte}]</span></td>')
+            return (f'<td class="aferido">{escape(str(c["valor"]))} '
+                    f'<span class="fonte">[{escape(fonte)}]</span></td>')
         rotulo = "não consta" if est == "nao_consta" else "NÃO OBSERVADO"
-        return f'<td class="{est}"><em>{rotulo}</em><span class="motivo">{c.get("motivo","")}</span></td>'
+        return f'<td class="{est}"><em>{rotulo}</em> <span class="motivo">{escape(str(c.get("motivo") or ""))}</span></td>'
 
     corpo = "".join(
         f'<tr class="{"completa" if l["completo"] else "incompleta"}">'
-        f'<td class="item">{l["item"]}</td>'
+        f'<td class="item">{escape(str(l["item"]))}</td>'
         + "".join(_cel(l["campos"].get(c)) for c in cols) + "</tr>"
         for l in linhas)
-    return (f'<div class="card matriz"><h3>{titulo}</h3>'
+    return (f'<div class="card matriz"><h3>{escape(titulo)}</h3>'
             f'<table><thead><tr><th>item</th>{cab}</tr></thead><tbody>{corpo}</tbody></table>'
             f'<p class="ressalva">{_RESSALVA}</p></div>')
 

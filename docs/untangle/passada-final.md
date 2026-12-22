@@ -180,6 +180,10 @@ Todos conferidos com a mesma prova (nenhum uso de produção):
   `tools/fotos_acervo`. CLIs só com teste (podem ser de uso manual): `hermes_model_router`, `baseline_achados`,
   `experimento_ia_fraca`, `gabarito_claude`, `itcampo_degraus`, `memoria_indice`, `pericia_agentes_aplicar`.
 - `thoughts.t_execucao_financeira` tem chamador (`thoughts.rodar`) e devolve sempre `[]`.
+  **22/12/2026 (dono: «liga os 7… se funcionarem mantem, se nao tira»):** seis ligados — `curva_abc`, `matriz_achados`,
+  `qualificacao_juridica`, `execucao_cerebro` e `footprint_alvo` no dossiê completo (`reporting/capitulos_laudo.py`);
+  `autoconsistencia` no alerta grave da triagem. `tfe_receita` saiu: duplicava, pior, `tools/coletar_dadosabertos_rj.py`;
+  a receita boa (`v_receita`) entrou na §1-R do relatório do órgão. `spiderfoot_bridge` saiu (Registro.br no lugar).
 
 ### 6.5 Testes — o que ficou  `[anotado]`
 - Ainda leem a máquina real e pulam quando falta: ~30 arquivos (`data/sei_arquivo/<processo>`, `intel_base._DB`,

@@ -1632,6 +1632,45 @@ def _secao_tac_md(add, ctx: dict) -> None:
         add("")
 
 
+def _receita_da_ug(ug: str, db: Path | None = None) -> list[tuple]:
+    """(ano, posição MM/AAAA, prevista inicial, prevista atualizada, arrecadada) por exercício — `v_receita` dos dados
+    abertos do Estado, já sem a repetição por fonte de 2024+. Base ausente ou sem a visão: exceção de sqlite."""
+    con = sqlite3.connect(f"file:{db or _DB.parent / 'dadosabertos_rj.db'}?mode=ro", uri=True, timeout=30)
+    try:
+        return con.execute("SELECT ano, MAX(posicao), SUM(previsao_inicial), SUM(previsao_atualizada), SUM(realizada) "
+                           "FROM v_receita WHERE ug=? GROUP BY ano ORDER BY ano DESC", (str(ug),)).fetchall()
+    finally:
+        con.close()
+
+
+def _secao_receita_md(add, ctx: dict) -> None:
+    """§1-R — receita PRÓPRIA da UG: prevista na LOA × arrecadada. UG que só gasta não tem linha (e isso é dito)."""
+    add("## 1-R. RECEITA PREVISTA × ARRECADADA")
+    add("")
+    try:
+        linhas = _receita_da_ug(ctx.get("ug") or "")
+    except sqlite3.Error as exc:
+        _log.debug("receita da UG %s indisponível: %s", ctx.get("ug"), exc)
+        add("_INDISPONÍVEL: base de receita do Estado ausente nesta máquina (não é receita zero)._")
+        add("")
+        return
+    if not linhas:
+        add("_Esta unidade não aparece como arrecadadora na receita publicada pelo Estado: gasta com recursos do Tesouro "
+            "ou de outra unidade._")
+        add("")
+        return
+    add("> Receita que a própria unidade arrecada, acumulada no exercício. Fonte: dados abertos do Estado (Transparência "
+        "Fiscal). O portal parou em 07/2025, então 2025 é **parcial** e não se compara com a previsão do ano inteiro.")
+    add("")
+    add("| Exercício | Posição | Prevista na LOA (R$) | Prevista atualizada (R$) | Arrecadada (R$) | Arrecadada ÷ LOA |")
+    add("|---|---|---:|---:|---:|---:|")
+    for ano, pos, ini, atu, real in linhas:
+        cheio = str(pos).startswith("12/")
+        pct = f"{100 * real / ini:.1f}%".replace(".", ",") if cheio and ini else ("parcial" if not cheio else "—")
+        add(f"| {ano} | {pos} | {moeda(ini)} | {moeda(atu)} | {moeda(real)} | {pct} |")
+    add("")
+
+
 def _secao_anomalia_receita_md(add, ctx: dict) -> None:
     """Seção 1-K — CRUZAMENTO RECEITA FEDERAL × FORNECEDORES (anomalias determinísticas). Cruza as OBs com
     o dump da Receita (`empresas_min`/`socios_receita`/`socios_reverso`): sem-fins recebendo, rede/grupo,
@@ -1914,6 +1953,7 @@ def render_md(ctx: dict) -> str:
     _secao_painel_detectores_md(add, ctx)
     _secao_conjunto_certames_md(add, ctx)
     _secao_nomeacoes_md(add, ctx)
+    _secao_receita_md(add, ctx)
     _secao_tac_md(add, ctx)
     _secao_anomalia_receita_md(add, ctx)
 

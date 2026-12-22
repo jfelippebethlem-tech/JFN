@@ -9,6 +9,7 @@ Invariante: indícios para apuração; presunção de legitimidade; CPF mascarad
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import sqlite3
 from datetime import datetime
@@ -228,6 +229,20 @@ async def dossie(alvo: str, gerar_pdf: bool = True) -> dict:
     return d
 
 
+def _secoes_dos_laudos(procs: list[str]) -> list[dict]:
+    """Capítulos que saem dos laudos do motor. Banco dos laudos fora do ar é DITO no dossiê, nunca omitido."""
+    import psycopg
+
+    from compliance_agent.reporting import capitulos_laudo as _laudo
+    try:
+        laudos = _laudo.laudos_dos_processos(procs)
+    except (psycopg.Error, OSError, RuntimeError) as exc:
+        logger.warning("laudos do motor indisponíveis: %s", exc)
+        return [{"titulo": "Matriz de achados por processo",
+                 "html": "<p class='indisp'>INDISPONÍVEL: o banco de laudos não respondeu nesta geração (não é ausência de achado).</p>"}]
+    return [s for s in (_laudo.secao_matriz(laudos), _laudo.secao_atesto(laudos), _laudo.secao_qualificacao(laudos)) if s]
+
+
 async def montar_ctx_completo(alvo: str) -> dict:
     """Dossiê COMPLETO de fornecedor (pedido do dono 2026-07-20): o dossiê 360 + capítulos novos —
     veredito de fachada explícito, cláusulas restritivas na íntegra, suspeitas registradas e a
@@ -236,7 +251,7 @@ async def montar_ctx_completo(alvo: str) -> dict:
     próprio (o /relatorio já o envia) — aqui ficam os capítulos factuais e de cláusulas."""
     import sqlite3
 
-    from compliance_agent.reporting import capitulos_dossie as _cap
+    from compliance_agent.reporting import capitulos_dossie as _cap, capitulos_laudo as _laudo
     from compliance_agent.reporting.neutralidade import neutralizar_ctx
 
     cnpj = _digits(alvo)
@@ -264,6 +279,11 @@ async def montar_ctx_completo(alvo: str) -> dict:
     if con is not None:
         novas.append(_cap.secao_clausulas_restritivas(con, cnpj))
         novas.append(_cap.secao_suspeitas(con, cnpj, d))
+        try:
+            novas.append(_laudo.secao_curva_abc(con, cnpj))
+        except sqlite3.Error as exc:
+            logger.warning("curva ABC indisponível p/ %s: %s", cnpj, exc)
+    novas.append(await asyncio.to_thread(_laudo.secao_rastro_digital, cnpj))
     # árvore + íntegra dos processos SEI do fornecedor (arquivo primeiro)
     try:
         from compliance_agent.correlacao_sei import processos_de_fornecedor
@@ -274,6 +294,7 @@ async def montar_ctx_completo(alvo: str) -> dict:
             # execução/controle prévio ANTES da árvore: o leitor precisa do veredito (o que foi pago × o
             # que foi comprovado, condicionantes do parecer) antes do despejo documental que o sustenta.
             novas.append(_cap.secao_execucao_controle_previo(procs))
+            novas.extend(_secoes_dos_laudos(procs))
             novas.append(_cap.secao_sei_arvore(procs))
     except Exception as exc:  # noqa: BLE001 — capítulo SEI é bônus; nunca derruba o dossiê
         logger.debug("capítulo SEI do dossiê completo indisponível p/ %s: %s", cnpj, exc)

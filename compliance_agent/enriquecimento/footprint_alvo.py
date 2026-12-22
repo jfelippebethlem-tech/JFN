@@ -1,31 +1,16 @@
 # -*- coding: utf-8 -*-
-"""Caller do SpiderFoot — resolve CNPJ → domínio próprio e mede o footprint digital.
+"""Rastro digital do fornecedor — de QUEM é o domínio do e-mail que a empresa declarou à Receita, e desde quando.
 
-POR QUE O SPIDERFOOT ESTAVA PARADO. A ponte (`spiderfoot_bridge`) estava implementada, testada, com
-o binário instalado, e **sem um único caller** — porque ela recebe domínio/e-mail/IP e a casa não
-tinha o campo. Passou a ter com o item I.1.2: `data/receita_estab.db` traz `correio_eletronico` em
-69,0% dos 6,17 milhões de estabelecimentos.
+O Registro.br publica (RDAP, grátis, sem chave) o titular de todo domínio .br, com CNPJ, e a data do registro. Isso
+responde o que interessa à fiscalização: o domínio é da própria empresa, de OUTRA empresa (contador, grupo econômico —
+pista de vínculo a conferir) ou de pessoa física (CPF já vem mascarado da fonte).
 
-A MEDIÇÃO QUE DESENHOU ESTE MÓDULO, sobre os **4.258.994 e-mails do dump inteiro** — e vale registrar
-que a primeira medição, por `LIMIT 400000`, deu 83,2%, e a de `LIMIT 100000` deu 59,8%: `LIMIT` sem
-ordenação pega uma fatia contígua por rowid, que é enviesada por faixa de CNPJ. O número da contagem
-completa é outro:
+22/12/2026: antes o módulo chamava o SpiderFoot. Medido em 4 empresas reais: 130 s cada, nenhuma resposta, e processos
+órfãos consumindo a VM. O Registro.br respondeu em ~0,1 s.
 
-    provedor LIVRE .... 87,3%  (3.720.153)   ·   domínio PRÓPRIO ... 12,7%  (538.841)
-    top: gmail.com ~54% · hotmail.com ~16% · yahoo.com.br ~5% · outlook/bol/uol/ig ~4%
-
-Duas consequências, e as duas são recusas:
-
-  · **E-mail de provedor livre não é domínio da empresa.** Escanear `gmail.com` mediria o footprint
-    do Google. O domínio só entra quando é próprio.
-  · **Não ter domínio próprio NÃO é sinal de fachada.** Atinge 87,3% do país — é a norma da micro e
-    pequena empresa brasileira. Um score que tratasse ausência de domínio como "footprint vazio =
-    máximo suspeito" acusaria SETE em cada oito empresas, que é o defeito do laranja em 55% da base
-    repetido em escala maior. Sem domínio próprio o resultado é **INDISPONÍVEL**, com `score=None` —
-    nunca 1.0.
-
-O guarda de custo de `spiderfoot_bridge.elegivel` continua valendo: cada scan são minutos e dezenas
-de requisições externas, e só alvo com `radar_risco >= 50` justifica. Nunca em sweep de massa.
+DUAS RECUSAS que vêm da medição sobre os 4.258.994 e-mails do dump:
+  · E-mail de provedor livre (87,3% do país) não é domínio da empresa: consultar `gmail.com` diria o dono do Gmail.
+  · Não ter domínio próprio NÃO é sinal de fachada — é a norma da micro e pequena empresa. Sai INDISPONIVEL, nunca alerta.
 """
 from __future__ import annotations
 
@@ -34,19 +19,17 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from compliance_agent.enriquecimento.spiderfoot_bridge import (
-    elegivel,
-    footprint,
-    score_footprint,
-)
+import requests
 
-__all__ = ["PROVEDORES_LIVRES", "dominio_proprio_do_cnpj", "avaliar_footprint", "cobertura_dominio"]
+from compliance_agent.adaptadores import rede_segura
+
+__all__ = ["PROVEDORES_LIVRES", "dominio_proprio_do_cnpj", "titular_do_dominio", "avaliar_footprint"]
 
 _ESTAB = Path(__file__).resolve().parent.parent.parent / "data" / "receita_estab.db"
 _RE_DIG = re.compile(r"\D")
+_RE_DOMINIO = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")
+_RDAP = "https://rdap.registro.br/domain/"
 
-# Provedores de e-mail livre: 87,3% do dump (3.720.153 de 4.258.994). Escanear qualquer um destes
-# mediria o footprint do provedor, não o da empresa.
 PROVEDORES_LIVRES = frozenset({
     "gmail.com", "hotmail.com", "hotmail.com.br", "yahoo.com", "yahoo.com.br", "outlook.com",
     "outlook.com.br", "bol.com.br", "uol.com.br", "terra.com.br", "ig.com.br", "live.com",
@@ -55,123 +38,71 @@ PROVEDORES_LIVRES = frozenset({
 })
 
 
-def _dominio(email: Any) -> str:
-    e = str(email or "").strip().lower()
-    return e.rsplit("@", 1)[-1] if "@" in e else ""
-
-
 def dominio_proprio_do_cnpj(cnpj: str, *, db_estab: str = "") -> dict[str, Any]:
-    """Domínio PRÓPRIO da empresa, ou o motivo de não haver.
-
-    Devolve `{dominio, email, motivo}`. `dominio` vazio nunca significa "empresa sem presença": ou o
-    e-mail é de provedor livre (87,3% do país), ou a Receita não publicou o campo (31%).
-    """
+    """{dominio, email, motivo}. `dominio` vazio nunca significa «empresa sem presença»: o motivo diz qual é a lacuna."""
     caminho = db_estab or str(_ESTAB)
     d = _RE_DIG.sub("", str(cnpj or ""))
+    vazio = {"dominio": "", "email": ""}
     if len(d) != 14:
-        return {"dominio": "", "email": "", "motivo": "CNPJ inválido"}
+        return {**vazio, "motivo": "CNPJ inválido"}
     if not Path(caminho).exists():
-        return {"dominio": "", "email": "", "motivo": f"base de estabelecimentos ausente ({caminho})"}
-
+        return {**vazio, "motivo": "base de estabelecimentos ausente nesta máquina"}
     con = sqlite3.connect(f"file:{caminho}?mode=ro", uri=True)
     try:
-        r = con.execute(
-            "SELECT correio_eletronico FROM estabelecimentos WHERE cnpj=?", (d,)).fetchone()
+        r = con.execute("SELECT correio_eletronico FROM estabelecimentos WHERE cnpj=?", (d,)).fetchone()
     finally:
         con.close()
     if not r:
-        return {"dominio": "", "email": "",
-                "motivo": "CNPJ sem registro no dump de estabelecimentos — lacuna de captura"}
+        return {**vazio, "motivo": "CNPJ sem registro no dump de estabelecimentos — lacuna de captura"}
     email = (r[0] or "").strip().lower()
-    if not email or "@" not in email:
-        return {"dominio": "", "email": "",
-                "motivo": ("a Receita não publicou e-mail para este CNPJ (o campo falta em 31% dos "
-                           "estabelecimentos) — INDISPONÍVEL, não ausência de presença digital")}
-    dom = _dominio(email)
+    dom = email.rsplit("@", 1)[-1] if "@" in email else ""
+    if not _RE_DOMINIO.fullmatch(dom):
+        return {**vazio, "motivo": "a Receita não publicou e-mail para este CNPJ — INDISPONÍVEL, não ausência de presença digital"}
     if dom in PROVEDORES_LIVRES:
         return {"dominio": "", "email": email,
-                "motivo": (f"e-mail de provedor livre ({dom}) — 87,3% do país usa provedor livre, e "
-                           "escanear o provedor mediria o footprint dele, não o da empresa. Não ter "
-                           "domínio próprio é a NORMA da micro e pequena empresa, não indício")}
+                "motivo": f"e-mail de provedor livre ({dom}): 87,3% do país usa, é a NORMA da micro e pequena empresa, não indício"}
     return {"dominio": dom, "email": email, "motivo": ""}
 
 
-def avaliar_footprint(cnpj: str, *, radar_score: float | None = None,
-                      db_estab: str = "", timeout_s: int = 300) -> dict[str, Any]:
-    """Footprint digital do CNPJ, com os dois guardas — elegibilidade e domínio próprio.
+def titular_do_dominio(dominio: str) -> dict[str, Any]:
+    """Titular e data de registro pelo RDAP do Registro.br. Falha de rede ou domínio fora do .br = INDISPONIVEL."""
+    base: dict[str, Any] = {"estado": "INDISPONIVEL", "dominio": dominio}
+    if not dominio.endswith(".br"):
+        return {**base, "motivo": "domínio fora do .br: o registro internacional não publica o titular"}
+    try:
+        r = rede_segura.obter(_RDAP + dominio, "registro_br", timeout=20, max_bytes=2 * 1024 ** 2)
+        if r.status_code == 404:
+            return {**base, "estado": "NAO_REGISTRADO", "motivo": "o domínio do e-mail declarado não está registrado no Registro.br"}
+        r.raise_for_status()
+        j = r.json()
+    except (requests.RequestException, rede_segura.RedeBloqueada, ValueError) as e:
+        return {**base, "motivo": f"Registro.br não respondeu ({type(e).__name__})"}
+    for ent in j.get("entities") or []:
+        if "registrant" not in (ent.get("roles") or []):
+            continue
+        ids = {i.get("type"): i.get("identifier") for i in ent.get("publicIds") or []}
+        nome = next((v[3] for v in (ent.get("vcardArray") or [0, []])[1] if v[0] == "fn"), "")
+        eventos = {e.get("eventAction"): str(e.get("eventDate") or "")[:10] for e in j.get("events") or []}
+        return {"estado": "MEDIDO", "dominio": dominio, "titular": nome, "titular_cnpj": _RE_DIG.sub("", ids.get("cnpj") or ""),
+                "registrado_em": eventos.get("registration", ""), "expira_em": eventos.get("expiration", "")}
+    return {**base, "motivo": "o Registro.br não informou o titular"}
 
-    `score` é `None` sempre que não se pôde medir. Um footprint vazio de verdade (domínio existe e o
-    scan não achou nada) vale 1.0; a ausência de domínio **não** vale 1.0, e essa distinção é o que
-    separa este módulo de um acusador de sete em cada oito empresas.
-    """
-    base: dict[str, Any] = {"cnpj": cnpj, "score": None, "footprint": None,
-                            "estado": "INDISPONIVEL"}
 
-    if not elegivel(radar_score):
-        return {**base, "motivo": (
-            f"alvo não elegível (radar_score={radar_score}): o scan leva minutos e faz dezenas de "
-            "requisições externas, e só alvo de risco alto o justifica. Nunca em sweep de massa.")}
-
+def avaliar_footprint(cnpj: str, *, db_estab: str = "") -> dict[str, Any]:
+    """{estado, vinculo, leitura, …}. `vinculo`: proprio | outra_empresa | pessoa_fisica | None (não medido)."""
     res = dominio_proprio_do_cnpj(cnpj, db_estab=db_estab)
     if not res["dominio"]:
-        return {**base, "email": res.get("email", ""), "motivo": res["motivo"]}
-
-    f = footprint(res["dominio"], timeout_s=timeout_s)
-    if f is None:
-        return {**base, "dominio": res["dominio"],
-                "motivo": ("SpiderFoot indisponível, com timeout ou saída malformada — "
-                           "INDISPONÍVEL, e INDISPONÍVEL não é footprint vazio")}
-    s = score_footprint(f)
-    return {
-        "cnpj": cnpj, "dominio": res["dominio"], "email": res["email"],
-        "estado": "MEDIDO", "score": s, "footprint": f,
-        "leitura": _leitura(s, f),
-        "ressalva": ("Footprint digital é INDÍCIO de existência operacional, nunca prova de fachada. "
-                     "Empresa real de setor tradicional pode ter presença mínima; e presença rica "
-                     "pode ser comprada. O sinal serve para ordenar a fila, não para concluir."),
-    }
-
-
-def _leitura(score: float | None, f: dict) -> str:
-    if score is None:
-        return "não medido"
-    n = int(f.get("n_achados", 0) or 0)
-    if score >= 0.9:
-        return (f"Domínio existe e o rastro é quase nulo ({n} achado(s)): indício de estrutura de "
-                "papel, a confrontar com a verificação de sede e o porte declarado.")
-    if score >= 0.5:
-        return f"Rastro digital escasso ({n} achado(s)) — abaixo do esperado para operação ativa."
-    return f"Rastro digital consistente ({n} achado(s)): a empresa existe on-line."
-
-
-def cobertura_dominio(db_estab: str = "") -> dict[str, Any]:
-    """Quanto do dump tem domínio PRÓPRIO — o denominador que impede ler 'sem domínio' como achado.
-
-    CONTA, não amostra. A versão por `LIMIT` deu 83,2% em 400 mil e 59,8% em 100 mil, contra 87,3%
-    na contagem completa: `LIMIT` sem ordenação pega uma fatia contígua por rowid, enviesada por
-    faixa de CNPJ. Denominador errado é pior que denominador ausente.
-    """
-    caminho = db_estab or str(_ESTAB)
-    if not Path(caminho).exists():
-        return {"ok": False, "erro": f"base ausente ({caminho})"}
-    ph = ",".join("?" * len(PROVEDORES_LIVRES))
-    con = sqlite3.connect(f"file:{caminho}?mode=ro", uri=True)
-    try:
-        n = con.execute(
-            "SELECT COUNT(*) FROM estabelecimentos WHERE correio_eletronico LIKE '%@%'"
-        ).fetchone()[0] or 1
-        livres = con.execute(
-            f"SELECT COUNT(*) FROM estabelecimentos WHERE correio_eletronico LIKE '%@%' "
-            f"AND lower(substr(correio_eletronico, instr(correio_eletronico,'@')+1)) IN ({ph})",
-            tuple(PROVEDORES_LIVRES)).fetchone()[0]
-    finally:
-        con.close()
-    return {
-        "ok": True, "e_mails_no_dump": n,
-        "provedor_livre": livres, "pct_livre": round(100.0 * livres / n, 1),
-        "dominio_proprio": n - livres, "pct_proprio": round(100.0 * (n - livres) / n, 1),
-        "nota": ("Não ter domínio próprio é a NORMA — 87,3% do dump inteiro. Tratar isso como "
-                 "footprint vazio acusaria sete em cada oito empresas. Atenção: `LIMIT` sem "
-                 "ordenação pega fatia contígua por rowid e enviesa — a contagem completa deu 87,3%, "
-                 "e amostras de 400 mil e 100 mil deram 83,2% e 59,8%."),
-    }
+        return {"cnpj": cnpj, "estado": "INDISPONIVEL", "vinculo": None, "motivo": res["motivo"]}
+    t = titular_do_dominio(res["dominio"])
+    if t["estado"] != "MEDIDO":
+        return {"cnpj": cnpj, "vinculo": None, **t}
+    raiz = _RE_DIG.sub("", str(cnpj))[:8]
+    if not t["titular_cnpj"]:
+        vinculo, leitura = "pessoa_fisica", ("O domínio está em nome de pessoa física. É comum em empresa pequena ou quando o "
+                                             "e-mail é do contador; conferir se o titular é sócio.")
+    elif t["titular_cnpj"][:8] == raiz:
+        vinculo, leitura = "proprio", "O domínio pertence à própria empresa."
+    else:
+        vinculo, leitura = "outra_empresa", ("O domínio pertence a OUTRA empresa. Pode ser o escritório de contabilidade ou o "
+                                             "mesmo grupo econômico: conferir o quadro societário dos dois CNPJs.")
+    return {"cnpj": cnpj, "vinculo": vinculo, "leitura": leitura, **t}

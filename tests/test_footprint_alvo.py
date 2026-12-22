@@ -1,23 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Caller do SpiderFoot — e as duas recusas que impedem o footprint de acusar o país inteiro.
-
-A ponte estava implementada, testada, com o binário instalado, e sem caller — porque recebe
-domínio/e-mail/IP e a casa não tinha o campo. Passou a ter com o I.1.2.
-
-MEDIDO SOBRE OS 4.258.994 E-MAILS DO DUMP INTEIRO: **87,3% são de provedor livre** (gmail 54%,
-hotmail 16%, yahoo 5%), e só **12,7% têm domínio próprio**. Daí as duas recusas:
-
-  1. E-mail de provedor livre não é domínio da empresa — escanear `gmail.com` mediria o Google.
-  2. **Não ter domínio próprio não é sinal de fachada**: é a norma de sete em cada oito empresas
-     brasileiras. `score=1.0` (footprint vazio = máximo suspeito) para quem não tem domínio seria o
-     defeito do laranja em 55% da base, repetido em escala maior.
-
-E um detalhe de método que vale registro: a primeira medição usou `LIMIT 400000` e deu 83,2%; a de
-`LIMIT 100000` deu 59,8%. `LIMIT` sem ordenação pega fatia contígua por rowid, enviesada por faixa de
-CNPJ. Denominador errado é pior que denominador ausente — `cobertura_dominio` CONTA.
-
-Rodar só este arquivo:  .venv/bin/python -m pytest tests/test_footprint_alvo.py -q
-"""
+"""Rastro digital: de quem é o domínio do e-mail declarado (Registro.br), sem acusar quem usa provedor livre."""
 from __future__ import annotations
 
 import sqlite3
@@ -77,11 +59,9 @@ def test_dominio_proprio_passa(base):
 def test_sem_dominio_o_score_e_None_nunca_1(base):
     """A distinção que separa este módulo de um acusador de sete em cada oito empresas."""
     _ins(base, "11111111000100", "dono@gmail.com")
-    r = avaliar_footprint("11111111000100", radar_score=90, db_estab=base)
+    r = avaliar_footprint("11111111000100", db_estab=base)
     assert r["estado"] == "INDISPONIVEL"
-    assert r["score"] is None, (
-        "ausência de domínio próprio virando 'footprint vazio = 1.0' acusaria 87,3% do país"
-    )
+    assert r["vinculo"] is None, "sem domínio próprio é a norma do país, nunca alerta"
 
 
 def test_sem_email_publicado_e_lacuna_nao_ausencia(base):
@@ -95,35 +75,58 @@ def test_cnpj_fora_do_dump_e_lacuna_de_captura(base):
     assert "lacuna de captura" in r["motivo"]
 
 
-def test_guarda_de_custo_barra_alvo_de_baixo_risco(base):
-    """Cada scan são minutos e dezenas de requisições externas — nunca em sweep de massa."""
+def _rdap(monkeypatch, status=200, corpo=None, erro=None):
+    from compliance_agent.enriquecimento import footprint_alvo as F
+
+    class R:
+        status_code = status
+
+        def raise_for_status(self):
+            if status >= 400:
+                raise F.requests.HTTPError(str(status))
+
+        def json(self):
+            return corpo
+
+    def obter(url, uso, **k):
+        assert url == "https://rdap.registro.br/domain/alfa.com.br" and uso == "registro_br"
+        if erro:
+            raise erro
+        return R()
+    monkeypatch.setattr(F.rede_segura, "obter", obter)
+
+
+def _titular(tipo, doc, nome="Titular Ltda"):
+    return {"entities": [{"roles": ["registrant"], "publicIds": [{"type": tipo, "identifier": doc}],
+                          "vcardArray": ["vcard", [["fn", {}, "text", nome]]]}],
+            "events": [{"eventAction": "registration", "eventDate": "2009-03-30T12:00:00Z"}]}
+
+
+@pytest.mark.parametrize("tipo,doc,vinculo", [
+    ("cnpj", "11.111.111/0002-00", "proprio"),          # filial da mesma raiz
+    ("cnpj", "22.222.222/0001-00", "outra_empresa"),
+    ("cpf", "***.560.250-**", "pessoa_fisica")])
+def test_de_quem_e_o_dominio(base, monkeypatch, tipo, doc, vinculo):
     _ins(base, "11111111000100", "contato@alfa.com.br")
-    r = avaliar_footprint("11111111000100", radar_score=10, db_estab=base)
-    assert r["estado"] == "INDISPONIVEL" and r["score"] is None
-    assert "não elegível" in r["motivo"] and "sweep de massa" in r["motivo"]
-
-    r2 = avaliar_footprint("11111111000100", radar_score=None, db_estab=base)
-    assert r2["estado"] == "INDISPONIVEL", "sem radar_score não se gasta scan"
+    _rdap(monkeypatch, corpo=_titular(tipo, doc))
+    r = avaliar_footprint("11111111000100", db_estab=base)
+    assert (r["estado"], r["vinculo"], r["registrado_em"]) == ("MEDIDO", vinculo, "2009-03-30")
 
 
-def test_o_scan_indisponivel_nao_vira_footprint_vazio(base, monkeypatch):
+def test_registro_fora_do_ar_e_indisponivel_e_404_e_nao_registrado(base, monkeypatch):
+    from compliance_agent.enriquecimento import footprint_alvo as F
     _ins(base, "11111111000100", "contato@alfa.com.br")
-    monkeypatch.setattr("compliance_agent.enriquecimento.footprint_alvo.footprint",
-                        lambda *a, **k: None)
-    r = avaliar_footprint("11111111000100", radar_score=90, db_estab=base)
-    assert r["score"] is None
-    assert "INDISPONÍVEL não é footprint vazio" in r["motivo"]
+    _rdap(monkeypatch, erro=F.requests.ConnectionError("x"))
+    r = avaliar_footprint("11111111000100", db_estab=base)
+    assert r["estado"] == "INDISPONIVEL" and r["vinculo"] is None
+    _rdap(monkeypatch, status=404)
+    assert avaliar_footprint("11111111000100", db_estab=base)["estado"] == "NAO_REGISTRADO"
 
 
-def test_footprint_medido_traz_leitura_e_ressalva(base, monkeypatch):
-    _ins(base, "11111111000100", "contato@alfa.com.br")
-    monkeypatch.setattr("compliance_agent.enriquecimento.footprint_alvo.footprint",
-                        lambda *a, **k: {"n_achados": 0, "tipos": {}, "tem_site": False})
-    r = avaliar_footprint("11111111000100", radar_score=90, db_estab=base)
-    assert r["estado"] == "MEDIDO"
-    assert r["score"] == pytest.approx(1.0), "domínio existe e nada foi achado: aí sim vale 1.0"
-    assert "estrutura de papel" in r["leitura"]
-    assert "nunca prova de fachada" in r["ressalva"]
+def test_dominio_internacional_nao_consulta_a_rede(base, monkeypatch):
+    _ins(base, "11111111000100", "contato@alfa.com")
+    _rdap(monkeypatch, erro=AssertionError("não devia consultar"))
+    assert "fora do .br" in avaliar_footprint("11111111000100", db_estab=base)["motivo"]
 
 
 def test_a_lista_de_provedores_cobre_os_campeoes():

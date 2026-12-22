@@ -127,8 +127,8 @@ def test_jogo_de_planilha_registra_que_independe_de_dolo_no_TCU():
 
 def test_regimes_saem_do_mais_proximo_de_fechar_para_o_mais_distante():
     r = o_que_falta("fracionamento_despesa", provas_disponiveis={"conduta", "norma"})
-    faltas = [len(x["provas_faltantes"]) for x in r["regimes"]]
-    assert faltas == sorted(faltas)
+    faltas = [len(x["provas_faltantes"]) for x in r["regimes"] if x["provas_exigidas"]]
+    assert faltas == sorted(faltas) and not r["regimes"][-1]["provas_exigidas"]   # sem prova mapeada vai ao fim
 
 
 def test_saida_traz_a_ressalva_de_que_nao_tipifica():

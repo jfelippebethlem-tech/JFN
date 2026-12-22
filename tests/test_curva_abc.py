@@ -5,7 +5,7 @@
      os outros. Ele fica FORA do cálculo e é contado à parte.
   2. **Planilha achatada tratada como concentrada.** Se mil itens têm valor parecido, a faixa A
      seria a planilha inteira — e "auditei a faixa A" deixaria de significar cobertura.
-  3. **Ordenar por desvio em vez de por dano.** 300% num item de R$ 40 é R$ 120; 3% num item de
+  3. **Ordenar por desvio em vez de por dano.** 300% num item de R$ 40 é R$ 30; 3% num item de
      R$ 4 milhões é R$ 120 mil. É a segunda linha que vai ao relatório primeiro.
 """
 from __future__ import annotations
@@ -98,8 +98,8 @@ def test_ordena_por_DANO_e_nao_por_desvio():
     c = C.montar([_it("caro", total=4_000_000.0), _it("barato", total=40.0)])
     d = C.dano_potencial(c, {"caro": 0.03, "barato": 3.0})
     assert d["linhas"][0]["item"] == "caro"
-    assert d["linhas"][0]["dano_potencial"] == pytest.approx(120_000.0)
-    assert d["linhas"][1]["dano_potencial"] == pytest.approx(120.0)
+    assert d["linhas"][0]["dano_potencial"] == pytest.approx(4_000_000 * 0.03 / 1.03, abs=0.01)
+    assert d["linhas"][1]["dano_potencial"] == pytest.approx(30.0)
 
 
 def test_item_sem_desvio_e_contado_e_nao_somado_como_zero():

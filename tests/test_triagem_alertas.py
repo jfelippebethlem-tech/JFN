@@ -299,3 +299,30 @@ def test_o_corte_mora_num_lugar_so():
     assert "0.50" not in inspect.getsource(A) and not hasattr(A, "FP_MIN_N")
     t = A.avaliar_precisao([("d3", 610, 346), ("d6", 228, 80)])
     assert "SUSPENSO" in t[0]["titulo"] and "SUSPENSO" not in t[1]["titulo"]   # 57% sai; 35% só avisa
+
+
+# ── 22/12/2026: o 🔴 só fica 🔴 com a maioria de 3 leituras (nucleo/autoconsistencia) ─────────────────
+@pytest.mark.parametrize("extras,final,estado", [
+    (["aprofundar", "aprofundar"], "aprofundar", "VERIFICADO"),
+    (["monitorar", "monitorar"], "monitorar", "PENDENTE"),
+    ([None, None], "aprofundar", "PENDENTE")])                    # sem cota para reler: não confirma sozinho
+def test_alerta_grave_vai_a_votacao(con, extras, final, estado):
+    T.triar_lote(con, 1, gerar=_gerar(_r("aprofundar"), _r("aprofundar")))
+    fila = ["aprofundar", *extras]
+
+    def opus(t, p, **k):
+        x = fila.pop(0)
+        return Pensamento(texto=_r(x), modelo="claude-opus-5-6", segundos=1, tarefa=t) if x else None
+    f = T.verificar_com_opus(con, 1, pensar=opus, avisar=lambda *_: None)
+    assert (f[0]["opus"], f[0]["estado"]) == (final, estado) and not fila
+
+
+def test_alerta_que_nao_e_grave_custa_uma_leitura(con):
+    T.triar_lote(con, 1, gerar=_gerar(_r("aprofundar"), _r("aprofundar")))
+    n = []
+
+    def opus(t, p, **k):
+        n.append(1)
+        return Pensamento(texto=_r("monitorar"), modelo="claude-opus-5-6", segundos=1, tarefa=t)
+    T.verificar_com_opus(con, 1, pensar=opus, avisar=lambda *_: None)
+    assert len(n) == 1

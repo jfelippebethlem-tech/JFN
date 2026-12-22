@@ -136,3 +136,10 @@ def test_neutralidade_da_casa_aceita_a_secao():
     html = render_html(qualificar("especificacao_dirigida", grau_evidencia="C",
                                   peca_recomendada="representacao"))
     garantir_neutro(html)   # levanta AssertionError se houver termo interno
+
+
+def test_regime_sem_prova_mapeada_nao_sai_como_o_mais_proximo_de_fechar():
+    """22/12/2026: sem prova mapeada, o crime tinha «zero faltando» e encabeçava o quadro com «falta provar: —»."""
+    q = qualificar("especificacao_dirigida", provas_disponiveis={"conduta"})
+    assert q["regimes"][0]["regime"] == "controle_externo" and q["regimes"][-1]["regime"] == "crime_licitatorio"
+    assert "todos os elementos do tipo" in render_html(q)
