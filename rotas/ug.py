@@ -95,14 +95,14 @@ def api_ug_ficha(ug: str = ""):
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
 
-def _pago(ugs_: list[str], ano: int, credor: str) -> dict:
+def _pago(ugs_: list[str], ano: int, credor: str) -> dict:     # ano 0 = todos os exercícios da base
     from compliance_agent import ugs
     from compliance_agent.cruzamentos_intel import _ob_paga
     from compliance_agent.reporting.intel_base import SQL_CREDOR_TERCEIRO_SIAFE as TERC
     con = _ro(linhas=True)
     try:
-        paga, onde = _ob_paga(con), f"{TERC} AND valor > 0 AND exercicio = ?"
-        args: list = [ano]
+        paga, onde = _ob_paga(con), f"{TERC} AND valor > 0" + (" AND exercicio = ?" if ano else "")
+        args: list = [ano] if ano else []
         if ugs_:
             onde += f" AND ug_emitente IN ({','.join('?' * len(ugs_))})"
             args += ugs_
@@ -118,28 +118,36 @@ def _pago(ugs_: list[str], ano: int, credor: str) -> dict:
         credores = [{"credor": _mascarar_doc(r[0]), "nome": r[1], "n_ob": r[2], "total": r[3]} for r in con.execute(
             f"SELECT credor, MAX(nome_credor), COUNT(*), ROUND(SUM(valor),2) t FROM ob_orcamentaria_siafe WHERE {paga} AND {onde} "
             f"GROUP BY credor ORDER BY t DESC LIMIT 15", args)]
+        por_ano = [] if ano else [{"ano": r[0], "total": r[1], "n_ob": r[2], "n_credores": r[3]} for r in con.execute(
+            f"SELECT exercicio, ROUND(SUM(valor),2), COUNT(*), COUNT(DISTINCT credor) FROM ob_orcamentaria_siafe WHERE {paga} "
+            f"AND {onde} GROUP BY exercicio ORDER BY exercicio", args)]
     finally:
         con.close()
-    return {"ok": True, "estado": "VERIFICADO" if tot["n"] else "INDISPONIVEL", "ano": ano, "total": tot["t"], "n_ob": tot["n"],
+    return {"ok": True, "estado": "VERIFICADO" if tot["n"] else "INDISPONIVEL", "ano": ano or "todos", "total": tot["t"], "n_ob": tot["n"],
             "n_credores": tot["c"], "ultima_ob": tot["ate"], "orgaos": orgaos, "credores": credores,
+            **({"por_ano": por_ano, "nota": "ano ausente em por_ano = INDISPONÍVEL na base, não zero"} if not ano else {}),
             "fonte": "SIAFE-Rio — Ordem Bancária paga a terceiros (credor CPF/CNPJ, valor > 0); empenho não entra"}
 
 
 @router.get("/api/pago")
-def api_pago(orgao: str = "", credor: str = "", ano: int = 0):
+def api_pago(orgao: str = "", credor: str = "", ano: str = ""):
     """Resposta rápida a «quanto o órgão X pagou» e «quanto a empresa Y recebeu», sem gerar relatório (22/12/2026: o
-    Yoda pedia um PDF para responder uma pergunta de uma linha)."""
+    Yoda pedia um PDF para responder uma pergunta de uma linha). `ano` vazio = exercício corrente; `ano=todos` = a base inteira, com o total de credores
+    distintos e o quadro por ano (somar ano a ano repetia credor e o Yoda não fechava a conta)."""
     from datetime import date
 
     from compliance_agent import ugs
-    ano, credor = ano or date.today().year, " ".join((credor or "").split())
+    if ano.strip().lower() not in ("", "todos") and not re.fullmatch(r"20\d\d", ano.strip()):
+        return JSONResponse({"ok": False, "erro": "ano = AAAA ou «todos»"}, status_code=400)
+    exercicio = 0 if ano.strip().lower() == "todos" else int(ano or date.today().year)
+    credor = " ".join((credor or "").split())
     alvo = ugs.achar(orgao) if orgao.strip() else []
     if orgao.strip() and not alvo:
         return JSONResponse({"ok": False, "erro": f"não achei órgão com «{orgao}»; tente a sigla ou o código da UG"}, status_code=404)
     if not alvo and len(credor) < 3:
         return JSONResponse({"ok": False, "erro": "informe orgao= (nome, sigla ou UG) e/ou credor= (nome ou CNPJ)"}, status_code=400)
     try:
-        return JSONResponse(_cache_calc(f"pago:{','.join(alvo)}:{ano}:{credor.lower()}", 1800, lambda: _pago(alvo, ano, credor)))
+        return JSONResponse(_cache_calc(f"pago:{','.join(alvo)}:{exercicio}:{credor.lower()}", 1800, lambda: _pago(alvo, exercicio, credor)))
     except (sqlite3.Error, OSError) as exc:
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
