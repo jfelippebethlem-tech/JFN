@@ -13,6 +13,7 @@ Sem IA. Cada função devolve {titulo, html} ou None. Indício ≠ acusação; I
 """
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 
@@ -102,6 +103,39 @@ def secao_matriz(laudos: dict[str, dict]) -> dict | None:
     return {"titulo": "Matriz de achados por processo", "html":
             "<p>Cada linha é um ponto verificado na leitura dos autos. São <b>indícios</b> a apurar, com a explicação inocente ao "
             "lado, não conclusão de irregularidade.</p>" + "".join(blocos)}
+
+
+def secao_pericias_por_agente(processos: list[str], ja_com_laudo=(), pasta=None, corpus=None) -> dict | None:
+    """Leituras integrais por agente (nov/2026, data/pericia_agentes) dos processos SEM laudo do motor. Eram 587 e o dossiê
+    não mostrava nenhuma (B7, 22/12/2026). Só entra achado com citação localizada no texto do processo; o resto é contado."""
+    from compliance_agent import cerebro_ponte as P
+    from compliance_agent.pericia_contabil import fmt_brl
+    pasta = pasta or P.DATA / "pericia_agentes"
+    fora = {_sem_prefixo(p) for p in ja_com_laudo}
+    blocos = []
+    for proc in sorted({_sem_prefixo(p) for p in processos if p} - fora):
+        arq = pasta / f"{re.sub(r'[^0-9A-Za-z]+', '_', proc)}.json"
+        if not arq.exists():
+            continue
+        laudo = mascarar_payload(json.loads(arq.read_text(encoding="utf-8")))
+        achados = laudo.get("achados_principais") or []
+        conf = P.conferir(laudo, (corpus or P._corpus)(laudo["tag"]), None)
+        provados = [a for a, m in zip(achados, conf["achados"]) if m is True]
+        lido = laudo.get("lido") or {}
+        bloco = (f"<h3>Processo {_esc(proc)}</h3><p>{_esc(lido.get('docs_lidos', '?'))} de {_esc(lido.get('docs_total', '?'))} documentos lidos. "
+                 f"{len(provados)} de {len(achados)} constatações com citação localizada nos autos"
+                 + ("" if conf["fonte_lida"] else " (texto do processo INDISPONÍVEL nesta geração)") + ".</p>")
+        if provados:
+            bloco += "<table class='tabela'><tr><th>Constatação</th><th>Prova nos autos</th><th>Valor envolvido</th><th>Ponderação e norma</th></tr>" + "".join(
+                f"<tr><td>{_esc(P.limpar(a.get('titulo')))}</td><td>{_esc(P.limpar(a.get('prova')))}</td><td>"
+                + (f"R$ {fmt_brl(a['valor_envolvido'])}" if isinstance(a.get("valor_envolvido"), (int, float)) else "INDISPONÍVEL")
+                + f"</td><td>{_esc(P.limpar(a.get('porque')))} <span class='dim'>{_esc(P.limpar(a.get('norma')))}</span></td></tr>" for a in provados) + "</table>"
+        blocos.append(bloco)
+    if not blocos:
+        return None
+    return {"titulo": "Leituras integrais anteriores", "html":
+            "<p>Processos lidos por inteiro em novembro de 2026, antes do motor atual. São <b>indícios</b> a apurar; valor envolvido não é "
+            "prejuízo apurado.</p>" + "".join(blocos)}
 
 
 def _vicios(laudos: dict[str, dict]) -> dict[str, dict]:

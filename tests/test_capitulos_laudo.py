@@ -2,6 +2,7 @@
 """Capítulos do dossiê que reaproveitam laudos, itens do PNCP e Registro.br."""
 from __future__ import annotations
 
+import json
 import sqlite3
 
 import pytest
@@ -152,5 +153,18 @@ def test_capitulos_do_dossie_saem_em_sequencia():
 def test_fornecedor_sem_laudo_e_dito_no_dossie(monkeypatch):
     from compliance_agent import dossie as D
     monkeypatch.setattr(CL, "laudos_dos_processos", lambda _p: {})
+    monkeypatch.setattr(CL, "secao_pericias_por_agente", lambda *_a: None)
     [s] = D._secoes_dos_laudos(["a", "b", "b"])
     assert "Nenhum dos 2 processos" in s["html"] and "não é ausência de achado" in s["html"]
+
+
+def test_pericia_por_agente_so_mostra_achado_com_citacao_localizada(tmp_path):
+    trecho = "material de baixa qualidade e quantidade insuficiente para o período"
+    (tmp_path / "030022_000757_2024.json").write_text(json.dumps({
+        "tag": "030022_000757_2024", "processo": "SEI-030022/000757/2024", "lido": {"docs_lidos": 9, "docs_total": 9},
+        "achados_principais": [{"titulo": "Sem glosa", "prova": f'doc 1: "{trecho}"', "valor_envolvido": 197177.55, "porque": "p", "norma": "n"},
+                               {"titulo": "Não localizado", "prova": 'doc 2: "frase que não está em nenhum documento do processo"'}]}), encoding="utf-8")
+    args = {"pasta": tmp_path, "corpus": lambda _t: f"Relatório. {trecho}. Fim."}
+    h = CL.secao_pericias_por_agente(["SEI-030022/000757/2024", "SEI-1/2/2024"], **args)["html"]
+    assert "Sem glosa" in h and "R$ 197.177,55" in h and "1 de 2 constatações" in h and "Não localizado" not in h
+    assert CL.secao_pericias_por_agente(["SEI-030022/000757/2024"], ["030022/000757/2024"], **args) is None      # o laudo do motor prevalece
