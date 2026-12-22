@@ -82,6 +82,21 @@ def tags_of(fm: dict, body: str) -> list[str]:
     return sorted({str(x).lstrip("#").lower() for x in t} | {x.lower() for x in TAG_RE.findall(body)})
 
 
+def vetores(c, nota_id: int | None, title: str, pieces: list[tuple[str | None, str]]) -> list:
+    """Um vetor por trecho; o de trecho que não mudou vem do banco. 22/12/2026: editar uma linha recalculava a nota inteira
+    (112 mil trechos gravados para 14 mil vivos; rodada de 50 min e 2,5 GB na VM-2)."""
+    ja: dict[tuple[str | None, str], object] = {}
+    if nota_id is not None:
+        dono = c.execute("SELECT title FROM notes WHERE id=%s", (nota_id,)).fetchone()
+        if dono and dono[0] == title:                      # o título entra no texto do vetor: mudou, refaz tudo
+            ja = {(h, t): v for h, t, v in c.execute(
+                "SELECT heading, content, emb FROM chunks WHERE note_id=%s AND emb IS NOT NULL", (nota_id,))}
+    faltam = list(dict.fromkeys(x for x in pieces if x not in ja))
+    if faltam:
+        ja.update(zip(faltam, embed([f"{title} — {h or ''}\n{t}" for h, t in faltam])))
+    return [ja[x] for x in pieces]
+
+
 def run(full: bool = False) -> dict:
     t0 = time.time()
     stats = {"novas": 0, "alteradas": 0, "removidas": 0, "trechos": 0}
@@ -102,7 +117,7 @@ def run(full: bool = False) -> dict:
             slug = slugify(p.stem)
             tags = tags_of(fm, body)
             pieces = chunk(title, body)
-            vecs = embed([f"{title} — {h or ''}\n{t}" for h, t in pieces]) if pieces else []
+            vecs = vetores(c, prev[0] if prev else None, title, pieces)
             mtime = datetime.fromtimestamp(p.stat().st_mtime, timezone.utc)
             with c.transaction():
                 if prev:
