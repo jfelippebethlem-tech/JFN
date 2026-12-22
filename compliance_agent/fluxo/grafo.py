@@ -249,6 +249,7 @@ class Transitorio(_Base):
 
 FORMAS = ("processo", "documento", "aquisicao", "unidade", "detectores", "laudo", "agrupado", "fixo", "citado",
           "achados", "casos")
+EXPANDIR_PRIORIDADE = 20      # à frente de todo estágio (E10 = 45, E4 = 60) e dos degraus de priorizar_urgentes
 # forma → estágio cujos N jobs um job `expandir:` cria (no filho: fluxo/expandir.py)
 EXPANDE = {"aquisicao": "texto", "detectores": "detectar", "achados": "conferir", "casos": "caso"}
 _RX_EVENTO = re.compile(r"^[a-z][a-z0-9_]*/[a-z][a-z0-9_]*$")
@@ -424,12 +425,13 @@ class Grafo(_Base):
     # ── consumidores ──
     def contrato_do_estagio(self, ek: str, *, expansao: bool = False) -> dict:
         """Contrato do job NATIVO do estágio (tipo = `estagios.<Ek>.tipo`). O job `expandir:` só lê o PG e
-        enfileira: cpu_leve, em qualquer nó, 3 pontos À FRENTE do estágio que ele alimenta. 15/12/2026: com a mesma
+        enfileira (milissegundos): cpu_leve, em qualquer nó, sempre à frente (EXPANDIR_PRIORIDADE). 15/12/2026: com a mesma
         prioridade, a fila por valor/urgência (`tools/priorizar_urgentes.py`, até pr−2) pôs 90 mil `texto` a 58 e o
-        `expandir:texto` (60) ficou 9 h sem rodar no `cpu_leve` — o que o it-campo capturava não virava texto."""
+        `expandir:texto` (60) ficou 9 h sem rodar no `cpu_leve` — o que o it-campo capturava não virava texto. 22/12/2026:
+        3 pontos à frente (57) empatou com 201 mil `texto` do período Couto (−3) e parou de novo: relativo não serve."""
         e = self.estagios[ek]
         if expansao:
-            return {"recursos": ["cpu_leve"], "prioridade": e.prioridade - 3, "volta": None, "nos": [],
+            return {"recursos": ["cpu_leve"], "prioridade": EXPANDIR_PRIORIDADE, "volta": None, "nos": [],
                     "no_preferido": None, "timeout_s": 600}
         volta = {"nos": list(e.volta.nos), "estagio": ek} if e.volta.nos else None
         if volta and e.volta.recursos:
