@@ -1618,6 +1618,7 @@ rotinas:
     comando: ['{py}', -m, compliance_agent.qualidade, juiz, --ate-esvaziar]
     recursos: [llm]
     timeout_s: 6600
+    ritmo: juiz_qualidade          # 22/12: porta fechada no horário = espera na fila (antes saía «feito» com 0 julgadas)
     env: {JFN_JUIZ_CRUZAR: '0', JFN_CLAUDE_MAX_JUIZ_QUALIDADE: '50', JFN_CLAUDE_ESPERA_S: '900'}
     path_extra: [~/.local/bin, ~/.npm-global/bin]
     concorrencia: [assinatura_claude]
