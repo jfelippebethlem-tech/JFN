@@ -91,6 +91,14 @@ def falta_recente(falta: tuple[frozenset, float] | None, livres: Mapping[str, in
 KEEPALIVE_LIDER = {"tcp_keepalives_idle": 60, "tcp_keepalives_interval": 15, "tcp_keepalives_count": 4}
 RECARGA_MAX_S = 6 * 3600.0
 LONGO_S = 600.0
+# 21/12/2026: na recarga o it-campo parava de reservar e ficava com 22 vagas vazias à espera de 8 `confirmar_ocr` (15–35
+# min cada), a cada deploy. Estágio do motor sem `llm` recomeça sem perda (idempotente, a parada não gasta tentativa):
+# espera-se só isto por ele. O que gasta cota (`llm`) e as rotinas `legado:` seguem esperados como antes.
+DRENO_S = 180.0
+
+
+def recomeca_sem_perda(job: Job) -> bool:
+    return bool((job.payload or {}).get("estagio")) and "llm" not in job.recursos and not (job.payload or {}).get("ritmo")
 VERSAO_A_CADA_S = 60.0          # confere se a árvore andou (git rev-parse) — ver recarregar_se_codigo_mudou
 SAIDA_PERMANENTE = 3                  # = executar.SAIDA_PERMANENTE (sem importar o filho: catraca)
 SAIDA_ADIADO = 4                      # = executar.SAIDA_ADIADO: espera conhecida, sem gastar tentativa
@@ -733,7 +741,8 @@ class Supervisor:
         # mais de LONGO_S segurava — no it-campo os confirmar_ocr (15–35 min, sempre algum no ar) se revezavam e o
         # supervisor ficou 2 h+ no código velho depois do SIGUSR1, sem aplicar interruptor novo (iria até o teto de 6 h).
         agora, pedido = time.monotonic(), self._recarga_ate - RECARGA_MAX_S
-        return not any(f.inicio <= pedido and agora - f.inicio >= LONGO_S for f in self.filhos)
+        return not any(f.inicio <= pedido and agora - f.inicio >= LONGO_S and not recomeca_sem_perda(f.job)
+                       for f in self.filhos)
 
     def recarregar_se_codigo_mudou(self) -> dict | None:
         """13/12/2026: árvore num commit ≠ do código em memória ⇒ pede a recarga suave (SIGUSR1 sem sinal). O deploy do
@@ -766,7 +775,9 @@ class Supervisor:
         if not self.filhos or agora >= self._recarga_ate:
             return True
         pedido = self._recarga_ate - RECARGA_MAX_S
-        return self._drenando() and all(f.inicio > pedido and agora - f.inicio >= LONGO_S for f in self.filhos)
+        return self._drenando() and all(
+            (f.inicio > pedido and agora - f.inicio >= LONGO_S)
+            or (agora - pedido >= DRENO_S and recomeca_sem_perda(f.job)) for f in self.filhos)
 
     def encerrar_filhos(self, motivo: str = "supervisor parado (SIGTERM)") -> int:
         """Mata os filhos vivos e devolve os jobs à fila já (sem esperar o lease vencer). Fora do handler de sinal."""

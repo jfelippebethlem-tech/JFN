@@ -18,6 +18,9 @@ DO_SUPERVISOR = ("supervisor.py", "planejador.py", "fila.py", "governador.py", "
                  "__init__.py")
 
 
+_LEGADO = fila.Job(1, "legado:zelador", "legado:zelador", 1, {}, ["disco"], 1, 5, None, None)
+
+
 def _importados(caminho: Path) -> set[str]:
     nomes = set()
     for no in ast.walk(ast.parse(caminho.read_text(encoding="utf-8"))):
@@ -327,11 +330,11 @@ def test_recarga_suave_com_filho_longo_segue_trabalhando(monkeypatch):
     from types import SimpleNamespace as NS
     sup = S.Supervisor.__new__(S.Supervisor)
     sup._recarga_ate = None
-    sup.filhos = [NS(inicio=_t.monotonic() - 2 * S.LONGO_S)]
+    sup.filhos = [NS(job=_LEGADO, inicio=_t.monotonic() - 2 * S.LONGO_S)]
     assert not sup._drenando()                                              # sem recarga pedida
     sup.recarregar_suave()
     assert not sup._drenando() and not sup.recarga_pronta()                 # filho longo: segue normal
-    sup.filhos = [NS(inicio=_t.monotonic())]
+    sup.filhos = [NS(job=_LEGADO, inicio=_t.monotonic())]
     assert sup._drenando() and not sup.recarga_pronta()                     # só curto: drena e espera
     sup.filhos = []
     assert sup.recarga_pronta()
@@ -385,11 +388,11 @@ def test_recarga_suave_nao_e_adiada_por_filho_que_comecou_depois_do_pedido():
     import time as _t
     from types import SimpleNamespace as NS
     sup = S.Supervisor.__new__(S.Supervisor)
-    sup._recarga_ate, sup.filhos = None, [NS(inicio=_t.monotonic() - 2 * S.LONGO_S)]
+    sup._recarga_ate, sup.filhos = None, [NS(job=_LEGADO, inicio=_t.monotonic() - 2 * S.LONGO_S)]
     sup.recarregar_suave()
     assert not sup._drenando()                                              # controle: o longo de antes segura
     sup._recarga_ate -= 3 * S.LONGO_S                                       # o pedido foi há 3 × LONGO_S…
-    sup.filhos = [NS(inicio=_t.monotonic() - 2 * S.LONGO_S)]                # …e este filho começou DEPOIS dele
+    sup.filhos = [NS(job=_LEGADO, inicio=_t.monotonic() - 2 * S.LONGO_S)]                # …e este filho começou DEPOIS dele
     assert sup._drenando()
 
 
@@ -405,19 +408,19 @@ def test_recarga_sai_quando_so_resta_longo_que_comecou_depois_do_pedido():
     sup.recarregar_suave()
     sup._recarga_ate -= 3 * S.LONGO_S                                       # pedido há 3 × LONGO_S
     agora = _t.monotonic()
-    depois_longo = NS(inicio=agora - 2 * S.LONGO_S)                         # começou depois do pedido e já é longo
+    depois_longo = NS(job=_LEGADO, inicio=agora - 2 * S.LONGO_S)                         # começou depois do pedido e já é longo
     sup.filhos = [depois_longo]
     assert sup._drenando() and sup.recarga_pronta()
-    sup.filhos = [depois_longo, NS(inicio=agora)]                           # um curto ainda no ar: espera ele
+    sup.filhos = [depois_longo, NS(job=_LEGADO, inicio=agora)]                           # um curto ainda no ar: espera ele
     assert not sup.recarga_pronta()
-    sup.filhos = [NS(inicio=agora - 4 * S.LONGO_S)]                         # longo de ANTES do pedido: segue trabalhando
+    sup.filhos = [NS(job=_LEGADO, inicio=agora - 4 * S.LONGO_S)]                         # longo de ANTES do pedido: segue trabalhando
     assert not sup._drenando() and not sup.recarga_pronta()
 
 
 def test_recarga_suave_tem_teto_e_sinal_so_ao_principal(monkeypatch):
     sup = S.Supervisor.__new__(S.Supervisor)
     from types import SimpleNamespace as NS
-    sup._recarga_ate, sup.filhos = None, [NS(inicio=0.0)]
+    sup._recarga_ate, sup.filhos = None, [NS(job=_LEGADO, inicio=0.0)]
     monkeypatch.setattr(S, "RECARGA_MAX_S", 0.0)
     sup.recarregar_suave()
     assert sup.recarga_pronta()                                             # teto vencido: sai mesmo com filho
@@ -545,3 +548,23 @@ def test_resumo_do_erro_comeca_pela_causa():
            "json.decoder.JSONDecodeError: Expecting value: line 1\n")
     assert causa_primeiro(err).startswith("json.decoder.JSONDecodeError: Expecting value")
     assert causa_primeiro("morto pelo limite de memória\n") == "morto pelo limite de memória\n"
+
+
+def test_troca_de_codigo_nao_espera_o_que_recomeca_sem_perda():
+    """21/12/2026: 22 vagas vazias no it-campo à espera de 8 confirmar_ocr. Passado DRENO_S o nó sai; job que gasta
+    cota (`llm`) e rotina legada continuam segurando."""
+    import time as _t
+    from types import SimpleNamespace as NS
+    ocr = fila.Job(1, "confirmar_ocr", "c:1", 1, {"estagio": "E6"}, ["cpu_pesado"], 1, 5, None, None)
+    pericia = fila.Job(2, "periciar", "p:1", 2, {"estagio": "E11", "ritmo": "pericia"}, ["llm"], 1, 5, None, None)
+    sup = S.Supervisor.__new__(S.Supervisor)
+    agora = _t.monotonic()
+    velho = agora - 2 * S.LONGO_S
+    sup._recarga_ate = agora - 10 + S.RECARGA_MAX_S                      # pedida há 10 s
+    sup.filhos = [NS(job=ocr, inicio=velho)]
+    assert sup._drenando() and not sup.recarga_pronta()
+    sup._recarga_ate = agora - S.DRENO_S - 1 + S.RECARGA_MAX_S           # pedida há mais de DRENO_S
+    assert sup.recarga_pronta()
+    for segura in (pericia, _LEGADO):
+        sup.filhos = [NS(job=ocr, inicio=velho), NS(job=segura, inicio=velho)]
+        assert not sup.recarga_pronta()
