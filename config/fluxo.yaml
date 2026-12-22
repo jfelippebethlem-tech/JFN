@@ -1890,7 +1890,9 @@ rotinas:
   inventario_nota:
     estagio: E17
     descricao: 'Resumo «onde está tudo» regenerado no vault (~/vault/indices/ONDE-ESTA-TUDO.md; o jfn-brain indexa)'
-    comando: ['{py}', -m, tools.inventario, nota]
+    passos:
+    - ['{py}', -m, tools.inventario, nota]
+    - ['{py}', -m, tools.ativos, diario]      # para que serve cada pasta (dono, 22/12/2026)
     nos: [vm1]
     timeout_s: 900
     agenda:
@@ -2097,7 +2099,7 @@ rotinas:
     agenda:
     - {cron: 30 0 * * 1}
     origem: [vm1-timer-jfn-fisc-refresh]
-    recursos: [cpu_pesado]
+    recursos: [cpu_leve]      # 22/12/2026 MEDIDO: 48 s de CPU em 4h52 (espera rede); a escrita tem trava própria (coleta_lock)
     nos: [vm1]
     efeito: {descricao: 'Fiscalização: coletar tudo (incremental, semanal): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar
         a rotina para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
