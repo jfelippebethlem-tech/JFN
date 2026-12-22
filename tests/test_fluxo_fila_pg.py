@@ -251,3 +251,61 @@ def test_arquivar_jobs_move_so_feito_antigo(con):
     assert con.execute("SELECT arquivar_jobs(30)").fetchone()[0] == 1
     assert con.execute("SELECT chave FROM jobs_arquivo").fetchall() == [("eco:arq:a",)]
     assert con.execute("SELECT count(*) FROM jobs").fetchone()[0] == 2
+
+
+def _nos_vivos(con):
+    for no in fila.NOS_DO_MOTOR:
+        con.execute("INSERT INTO nos(no, heartbeat_em) VALUES (%s, now()) ON CONFLICT (no) DO UPDATE SET heartbeat_em = now()",
+                    (no,))
+
+
+def test_nos_do_motor_sao_os_do_grafo():
+    from compliance_agent.fluxo import grafo
+    assert fila.NOS_DO_MOTOR == grafo.NOS
+
+
+def test_reserva_por_grupo_escolhe_o_mesmo_job_da_consulta_antiga(con, monkeypatch):
+    """Fila sorteada (recursos, nó preferido, prioridade, nós, ritmo, teto): as duas consultas dão a MESMA ordem."""
+    import random
+    sorteio = random.Random(7)
+    for i in range(80):
+        p = {}
+        if sorteio.random() < .4:
+            p["nos"] = sorteio.sample(sorted(fila.NOS_DO_MOTOR), 2)
+        if sorteio.random() < .2:
+            p["ritmo"] = sorteio.choice(["a", "b"])
+        if sorteio.random() < .2:
+            p["concorrencia"] = ["sei"]
+        tipo, rec = sorteio.choice([("texto", ["cpu_leve"]), ("arquivar", ["disco"]), ("ocr", ["gpu"]),
+                                    ("dossie", ["cpu_leve", "disco"])])
+        fila.enfileirar(con, tipo, f"{tipo}:{i}", p, prioridade=sorteio.choice([10, 50, 50, 80]), recursos=rec,
+                        no_preferido=sorteio.choice([None, "vm2", "itcampo"]))
+    _nos_vivos(con)
+
+    def ordem(antiga: bool) -> list[str]:
+        saiu = []
+        with con.transaction(force_rollback=True):
+            if antiga:
+                monkeypatch.setattr(fila, "_SQL_RESERVAR_GRUPO", fila._SQL_RESERVAR)
+            for _ in range(80):
+                j = fila.reservar(con, "vm2", {"cpu_leve": 9, "disco": 9}, tetos={"sei": 3}, ritmo_bloqueado=["a"])
+                if j is None:
+                    break
+                saiu.append(j.chave)
+        monkeypatch.undo()
+        return saiu
+    nova = ordem(False)
+    assert len(nova) > 20 and nova == ordem(True)
+
+
+def test_lote_leva_os_iguais_ate_as_vagas_e_nao_passa_na_frente_da_prioridade(con):
+    _nos_vivos(con)
+    for i in range(6):
+        fila.enfileirar(con, "texto", f"texto:{i}", {}, prioridade=50, recursos=["cpu_leve"])
+    fila.enfileirar(con, "texto", "texto:depois", {}, prioridade=60, recursos=["cpu_leve"])
+    fila.enfileirar(con, "periciar", "periciar:1", {"ritmo": "a"}, prioridade=40, recursos=["cpu_leve"])
+    assert [j.chave for j in fila.reservar_lote(con, "vm2", {"cpu_leve": 4})] == ["periciar:1"]    # com ritmo: um a um
+    lote = fila.reservar_lote(con, "vm2", {"cpu_leve": 4})
+    assert len(lote) == 4 and len({j.ficha for j in lote}) == 4 and {j.tipo for j in lote} == {"texto"}
+    assert sorted(j.chave for j in fila.reservar_lote(con, "vm2", {"cpu_leve": 4})) == ["texto:4", "texto:5"]
+    assert _estado(con, "texto:depois")[0] == "fila"

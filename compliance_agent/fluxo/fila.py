@@ -121,10 +121,23 @@ def estado_de(con, chave: str) -> str | None:
     return r[0] if r else None
 
 
+LOTE_MAX = 12                       # iguais levados numa ida à trava global (reservar_lote)
+
+
 def reservar(con, no: str, recursos_livres: Mapping[str, int] | Iterable[str], prazo_s: float = 300.0,
              tipos: Iterable[str] | None = None, *, tetos: Mapping[str, int] | None = None,
              ritmo_bloqueado: Iterable[str] | None = None, liberacao: bool = False,
              restritos: Mapping[str, Iterable[str]] | None = None) -> Job | None:
+    """Um job só: `reservar_lote` com maximo=1."""
+    r = reservar_lote(con, no, recursos_livres, prazo_s, tipos, tetos=tetos, ritmo_bloqueado=ritmo_bloqueado,
+                      liberacao=liberacao, restritos=restritos, maximo=1)
+    return r[0] if r else None
+
+
+def reservar_lote(con, no: str, recursos_livres: Mapping[str, int] | Iterable[str], prazo_s: float = 300.0,
+                  tipos: Iterable[str] | None = None, *, tetos: Mapping[str, int] | None = None,
+                  ritmo_bloqueado: Iterable[str] | None = None, liberacao: bool = False,
+                  restritos: Mapping[str, Iterable[str]] | None = None, maximo: int = LOTE_MAX) -> list[Job]:
     """Reserva, numa operação atômica, o job em fila de maior prioridade cujos recursos estão TODOS livres neste nó
     e que passa nas restrições da reserva (O2.2 — o que a sombra de 24/11 mediu que faltava):
       · NÓ (`payload.nos`): restrição dura — só um nó da lista reserva; os de `volta.nos` só quando NENHUM nó da
@@ -148,6 +161,7 @@ def reservar(con, no: str, recursos_livres: Mapping[str, int] | Iterable[str], p
         na VM-1) só serve aos tipos da lista — rotina nova não usa o slot.
     A reserva é serializada por advisory lock de transação (senão dois nós contariam o mesmo teto ao mesmo tempo).
     Empate de prioridade: o job que prefere este nó vem antes; depois o mais antigo.
+    LOTE (21/12/2026): se o escolhido é simples (_simples), leva junto até `maximo` iguais, no limite das vagas livres.
     Custo (O2.3, 10 mil jobs em fila): os conjuntos que não dependem do candidato — etiquetas de teto cheias, tipos
     a montante que seguram, nós vivos, estágios liberados — são calculados UMA vez por reserva (CTE) e o candidato
     só testa `?|` no payload; a versão com subconsulta por linha media p95 96 ms."""
@@ -156,7 +170,7 @@ def reservar(con, no: str, recursos_livres: Mapping[str, int] | Iterable[str], p
     else:
         livres = sorted(set(recursos_livres))
     if not livres:
-        return None
+        return []
     params = {"no": no, "prazo": float(prazo_s), "livres": livres, "tetos": json.dumps(dict(tetos or {})),
               "ritmo": sorted(set(ritmo_bloqueado or ())), "sem_hb": NO_SEM_HEARTBEAT_S,
               "espera": ESPERA_MONTANTE_MAX_S, "tipos": list(tipos) if tipos is not None else None,
@@ -171,10 +185,24 @@ def reservar(con, no: str, recursos_livres: Mapping[str, int] | Iterable[str], p
         # máquinas reservavam ~1 job a cada 10 s no total. Sem JIT: 0,47–0,56 s → 0,021–0,027 s. Só nesta transação.
         con.execute("SET LOCAL jit = off")
         con.execute("SELECT pg_advisory_xact_lock(%s)", (CHAVE_RESERVA,))
-        r = con.execute(_SQL_RESERVAR, params).fetchone()
-    return Job(*r) if r else None
+        vivos = {x[0] for x in con.execute("SELECT no FROM nos WHERE heartbeat_em > now() - make_interval(secs => %s)",
+                                           (NO_SEM_HEARTBEAT_S,)).fetchall()}
+        r = con.execute(_SQL_RESERVAR_GRUPO if NOS_DO_MOTOR <= vivos else _SQL_RESERVAR, params).fetchone()
+        jobs = [Job(*r)] if r else []
+        if jobs and maximo > 1 and isinstance(recursos_livres, Mapping) and _simples(jobs[0]):
+            n = min([maximo, LOTE_MAX, *(int(recursos_livres.get(x, 0)) for x in jobs[0].recursos)]) - 1
+            if n > 0:
+                a = jobs[0]
+                pref, prio = con.execute("SELECT coalesce(no_preferido, ''), prioridade FROM jobs WHERE id = %s",
+                                         (a.id,)).fetchone()
+                jobs += [Job(*x) for x in con.execute(_SQL_IRMAOS, {
+                    "no": no, "prazo": float(prazo_s), "n": n, "pref": pref, "prioridade": prio, "tipo": a.tipo,
+                    "recursos": list(a.recursos), "nos": json.dumps((a.payload or {}).get("nos")),
+                    "estagio": (a.payload or {}).get("estagio")}).fetchall()]
+    return jobs
 
 
+NOS_DO_MOTOR = frozenset({"vm1", "vm2", "vm3", "itcampo"})    # todos vivos ⇒ ninguém usa `volta` (= grafo.NOS, no teste)
 NO_SEM_HEARTBEAT_S = 300            # = planejador.NO_SEM_HEARTBEAT_S (§3.5)
 ESPERA_MONTANTE_MAX_S = 1800        # montante elegível há mais que isto está barrado por fora: não segura o dependente
 CHAVE_RESERVA = 4243                # advisory lock da reserva (≠ 42 da liderança)
@@ -185,15 +213,7 @@ CHAVE_RESERVA = 4243                # advisory lock da reserva (≠ 42 da lidera
 # (índice jobs_fila_pref_ix, fluxo_006) e o melhor de TODOS (jobs_fila_ix) — e vence o menor pela MESMA ordem de
 # antes. Mesma escolha: se o vencedor antigo é preferido, ele é o melhor preferido; se não é, tem prioridade menor que
 # qualquer preferido (senão um preferido o venceria) e é o melhor de todos. Testes: tests/test_fluxo_fila_pg.py.
-_SQL_CANDIDATO = """  SELECT j.id, j.prioridade, j.no_preferido, j.disponivel_em FROM jobs j, cheias, seguram, vivos, liberados
-  WHERE j.estado = 'fila' AND j.disponivel_em <= now()
-    AND (%(tipos)s::text[] IS NULL OR j.tipo = ANY(%(tipos)s::text[]))
-    AND (((NOT (j.payload ? 'nos') OR j.payload->'nos' ? %(no)s) AND j.recursos <@ %(livres)s::text[])
-         OR (coalesce(j.volta->'nos' ? %(no)s, false) AND NOT (j.payload->'nos' ?| vivos.nos)
-             AND (CASE WHEN jsonb_typeof(j.volta->'recursos') = 'array'
-                       THEN ARRAY(SELECT jsonb_array_elements_text(j.volta->'recursos')) ELSE j.recursos END)
-                 <@ %(livres)s::text[]))
-    AND NOT (j.payload ? 'ritmo' AND j.payload->>'ritmo' = ANY(%(ritmo)s::text[]))
+_SQL_FILTROS = """    AND NOT (j.payload ? 'ritmo' AND j.payload->>'ritmo' = ANY(%(ritmo)s::text[]))
     AND NOT (coalesce(j.payload->'concorrencia', '[]'::jsonb) ?| cheias.tags)
     AND NOT (ARRAY(SELECT m || '|' || x FROM jsonb_array_elements_text(coalesce(j.payload->'montante', '[]'::jsonb)) m,
                    unnest(ARRAY['', coalesce(j.payload->>'processo', '')]) x) && seguram.chaves)
@@ -203,9 +223,17 @@ _SQL_CANDIDATO = """  SELECT j.id, j.prioridade, j.no_preferido, j.disponivel_em
     AND (NOT %(liberacao)s OR NOT (j.payload ? 'estagio') OR j.payload->>'estagio' = ANY(liberados.estagios))
     AND (NOT (j.recursos && %(rec_restrito)s::text[]) OR j.tipo = ANY(%(tipos_permitidos)s::text[]))
 """
+_SQL_CANDIDATO = """  SELECT j.id, j.prioridade, j.no_preferido, j.disponivel_em FROM jobs j, cheias, seguram, vivos, liberados
+  WHERE j.estado = 'fila' AND j.disponivel_em <= now()
+    AND (%(tipos)s::text[] IS NULL OR j.tipo = ANY(%(tipos)s::text[]))
+    AND (((NOT (j.payload ? 'nos') OR j.payload->'nos' ? %(no)s) AND j.recursos <@ %(livres)s::text[])
+         OR (coalesce(j.volta->'nos' ? %(no)s, false) AND NOT (j.payload->'nos' ?| vivos.nos)
+             AND (CASE WHEN jsonb_typeof(j.volta->'recursos') = 'array'
+                       THEN ARRAY(SELECT jsonb_array_elements_text(j.volta->'recursos')) ELSE j.recursos END)
+                 <@ %(livres)s::text[]))
+""" + _SQL_FILTROS
 
-_SQL_RESERVAR = """
-WITH ocupadas AS (
+_SQL_CONJUNTOS = """ocupadas AS (
   SELECT t.tag, count(*) AS n FROM jobs r, jsonb_array_elements_text(r.payload->'concorrencia') t(tag)
   WHERE r.estado = 'reservado' AND jsonb_typeof(r.payload->'concorrencia') = 'array' GROUP BY t.tag),
 cheias AS (
@@ -219,7 +247,9 @@ vivos AS (
   SELECT coalesce(array_agg(x.no), '{}') AS nos FROM nos x
   WHERE x.heartbeat_em > now() - make_interval(secs => %(sem_hb)s)),
 liberados AS (SELECT coalesce(array_agg(l.estagio), '{}') AS estagios FROM liberacao l),
-pref AS (""" + _SQL_CANDIDATO + """    AND j.no_preferido = %(no)s
+"""
+_SQL_RESERVAR = """
+WITH """ + _SQL_CONJUNTOS + """pref AS (""" + _SQL_CANDIDATO + """    AND j.no_preferido = %(no)s
   ORDER BY j.prioridade, j.disponivel_em, j.id
   LIMIT 1 FOR UPDATE OF j SKIP LOCKED),
 geral AS (""" + _SQL_CANDIDATO + """  ORDER BY j.prioridade, j.disponivel_em, j.id
@@ -234,6 +264,58 @@ RETURNING id, tipo, chave, ficha, payload,
   CASE WHEN payload ? 'nos' AND NOT (payload->'nos' ? %(no)s) AND jsonb_typeof(volta->'recursos') = 'array'
        THEN ARRAY(SELECT jsonb_array_elements_text(volta->'recursos')) ELSE recursos END,
   tentativas, max_tentativas, correlation_id, volta"""
+
+# 21/12/2026 (medido no PG da VM-2, fila de 497 mil): com só `cpu_leve` livre a consulta acima leva 3,6 s, porque percorre
+# por prioridade dezenas de milhares de jobs que não cabem (navegador, GPU, cpu_pesado) até achar o 1º que cabe — sob a
+# trava global. As 4 máquinas passavam o tempo esperando a trava, com 18 de 22 vagas cpu_leve livres no it-campo. Aqui a
+# busca é por GRUPO (nó preferido, recursos, tipo, nós): os grupos distintos saem de saltos no índice jobs_fila_grupo_ix
+# (fluxo_009) e só os que CABEM nas vagas são abertos. A ordem final é a MESMA. Não cobre a volta (§3.5): com algum nó
+# sem heartbeat, vale a consulta de cima (`_reservar`).
+_SQL_RESERVAR_GRUPO = """
+WITH RECURSIVE """ + _SQL_CONJUNTOS + """grupos(pref, recursos, tipo, nos) AS (
+  (SELECT coalesce(j.no_preferido, ''), j.recursos, j.tipo, coalesce(j.payload->'nos', 'null'::jsonb) FROM jobs j WHERE j.estado = 'fila'
+   ORDER BY coalesce(j.no_preferido, ''), j.recursos, j.tipo, coalesce(j.payload->'nos', 'null'::jsonb) LIMIT 1)
+  UNION ALL
+  SELECT p.* FROM grupos g, LATERAL (
+    SELECT coalesce(j.no_preferido, ''), j.recursos, j.tipo, coalesce(j.payload->'nos', 'null'::jsonb) FROM jobs j
+    WHERE j.estado = 'fila' AND (coalesce(j.no_preferido, ''), j.recursos, j.tipo, coalesce(j.payload->'nos', 'null'::jsonb))
+          > (g.pref, g.recursos, g.tipo, g.nos)
+    ORDER BY coalesce(j.no_preferido, ''), j.recursos, j.tipo, coalesce(j.payload->'nos', 'null'::jsonb) LIMIT 1) p),
+cabem AS MATERIALIZED (
+  SELECT * FROM grupos g WHERE g.recursos <@ %(livres)s::text[] AND (g.nos = 'null'::jsonb OR g.nos ? %(no)s)
+    AND (%(tipos)s::text[] IS NULL OR g.tipo = ANY(%(tipos)s::text[]))),
+cand AS (
+  SELECT c.* FROM cabem g, cheias, seguram, liberados, LATERAL (
+    SELECT j.id, j.prioridade, j.no_preferido, j.disponivel_em FROM jobs j
+    WHERE j.estado = 'fila' AND coalesce(j.no_preferido, '') = g.pref AND j.recursos = g.recursos AND j.tipo = g.tipo
+    AND coalesce(j.payload->'nos', 'null'::jsonb) = g.nos AND j.disponivel_em <= now()
+""" + _SQL_FILTROS + """    ORDER BY j.prioridade, j.disponivel_em, j.id LIMIT 1) c)
+UPDATE jobs SET estado = 'reservado', dono = %(no)s, ficha = nextval('fichas'), tentativas = tentativas + 1,
+       prazo = now() + make_interval(secs => %(prazo)s), heartbeat_em = now(), iniciado_em = now()
+WHERE estado = 'fila' AND id = (
+  SELECT c.id FROM cand c ORDER BY c.prioridade, (c.no_preferido IS DISTINCT FROM %(no)s), c.disponivel_em, c.id LIMIT 1)
+RETURNING id, tipo, chave, ficha, payload, recursos, tentativas, max_tentativas, correlation_id, volta"""
+
+# Os IGUAIS ao job recém-reservado (mesmo grupo e MESMA prioridade), na mesma ida à trava. Só jobs sem restrição que
+# mude a cada reserva: sem teto por fonte (`concorrencia`), sem ritmo da assinatura e sem montante — esses seguem um a um.
+_SQL_IRMAOS = """
+UPDATE jobs SET estado = 'reservado', dono = %(no)s, ficha = nextval('fichas'), tentativas = tentativas + 1,
+       prazo = now() + make_interval(secs => %(prazo)s), heartbeat_em = now(), iniciado_em = now()
+WHERE id IN (
+  SELECT j.id FROM jobs j
+  WHERE j.estado = 'fila' AND coalesce(j.no_preferido, '') = %(pref)s AND j.recursos = %(recursos)s::text[]
+     AND j.tipo = %(tipo)s AND coalesce(j.payload->'nos', 'null'::jsonb) = %(nos)s::jsonb AND j.prioridade = %(prioridade)s
+     AND j.disponivel_em <= now()
+     AND j.payload->>'estagio' IS NOT DISTINCT FROM %(estagio)s::text AND NOT (j.payload ? 'ritmo')
+     AND coalesce(j.payload->'concorrencia', '[]'::jsonb) = '[]'::jsonb
+     AND coalesce(j.payload->'montante', '[]'::jsonb) = '[]'::jsonb
+  ORDER BY j.disponivel_em, j.id LIMIT %(n)s FOR UPDATE OF j SKIP LOCKED)
+RETURNING id, tipo, chave, ficha, payload, recursos, tentativas, max_tentativas, correlation_id, volta"""
+
+
+def _simples(job: Job) -> bool:
+    p = job.payload or {}
+    return not (p.get("ritmo") or p.get("concorrencia") or p.get("montante"))
 
 
 def heartbeat(con, ficha: int, prazo_s: float = 300.0) -> bool:

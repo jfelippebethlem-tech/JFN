@@ -537,3 +537,11 @@ def test_pericia_so_pela_api_nao_fica_presa_no_ritmo_da_assinatura(monkeypatch):
     assert S.Supervisor._motivo_ritmo(eu, "leitura_integral")
     monkeypatch.delenv("JFN_PERICIA_SO_API")
     assert S.Supervisor._motivo_ritmo(eu, "pericia_integral")
+
+
+def test_resumo_do_erro_comeca_pela_causa():
+    from compliance_agent.fluxo.supervisor import causa_primeiro
+    err = ("aviso: import fitz\nTraceback (most recent call last):\n  File \"x.py\", line 1\n    f()\n"
+           "json.decoder.JSONDecodeError: Expecting value: line 1\n")
+    assert causa_primeiro(err).startswith("json.decoder.JSONDecodeError: Expecting value")
+    assert causa_primeiro("morto pelo limite de memória\n") == "morto pelo limite de memória\n"

@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import resource
 import shutil
 import signal
@@ -63,6 +64,16 @@ ESPERA_COM_FILHO_S = 2.0
 # livres e 144 mil textos na fila. Busca vazia com as MESMAS vagas (ou menos) não se repete por REPETIR_FALTA_S: job
 # novo para uma vaga que já estava livre espera no máximo isso; vaga que se libera reserva na hora.
 REPETIR_FALTA_S = 15.0
+
+
+def causa_primeiro(texto: str, teto: int = 1500) -> str:
+    """O fim do stderr com a EXCEÇÃO na frente. 21/12/2026: quem lista `erro_resumo` mostra o começo, e o começo era o
+    aviso do `fitz` + «Traceback (most recent call last)» — a causa ficava escondida em todas as quarentenas."""
+    fim = texto[-teto:]
+    if "Traceback (most recent call last)" not in texto:
+        return fim
+    causa = next((x for x in reversed(texto.splitlines()) if re.match(r"[A-Za-z_][\w.]*(:|$)", x)), "")
+    return f"{causa[:400]}\n{fim}" if causa else fim
 
 
 def falta_recente(falta: tuple[frozenset, float] | None, livres: Mapping[str, int], agora: float,
@@ -420,7 +431,7 @@ class Supervisor:
 
     def _stderr(self, f: Filho) -> str:
         try:
-            return (f.pasta / f"{f.fase}.stderr").read_text(encoding="utf-8", errors="replace")[-1500:]
+            return causa_primeiro((f.pasta / f"{f.fase}.stderr").read_text(encoding="utf-8", errors="replace"))
         except OSError:
             return ""
 
@@ -675,16 +686,17 @@ class Supervisor:
         while not self._parar and not self._drenando():
             if falta_recente(self._falta, livres, time.monotonic(), self.repetir_falta_s):
                 break
-            job = fila.reservar(self.con, self.no, livres, self.prazo_s, tetos=self.tetos_efetivos(),
-                                ritmo_bloqueado=self._bloqueio_da_reserva(bloqueados), liberacao=True,
-                                restritos=self.restritos)
-            if job is None:
+            jobs = fila.reservar_lote(self.con, self.no, livres, self.prazo_s, tetos=self.tetos_efetivos(),
+                                      ritmo_bloqueado=self._bloqueio_da_reserva(bloqueados), liberacao=True,
+                                      restritos=self.restritos)
+            if not jobs:
                 self._falta = (frozenset(k for k, n in livres.items() if n > 0), time.monotonic())
                 break
-            for rec in job.recursos:
-                livres[rec] = livres.get(rec, 0) - 1
-            self._lancar(job, "rodar")
-            lancados += 1
+            for job in jobs:
+                for rec in job.recursos:
+                    livres[rec] = livres.get(rec, 0) - 1
+                self._lancar(job, "rodar")
+                lancados += 1
         r.update(estado=d.estado, lancados=lancados, rodando=len(self.filhos))
         return r
 
