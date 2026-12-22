@@ -130,3 +130,20 @@ def test_baixa_sem_data_e_dita_e_pagamento_posterior_e_achado(con_tempo, monkeyp
     assert "data da baixa INDISPONÍVEL" in CL.secao_linha_do_tempo(con_tempo, "11222333000181", cad)["html"]
     assert "Pagamento após a baixa do CNPJ (crítico, 1)" in CL.secao_linha_do_tempo(
         con_tempo, "11222333000181", {**cad, "raw": {"data_situacao_cadastral": "2024-04-01"}})["html"]
+
+
+def test_mesma_sancao_com_orgao_escrito_de_dois_jeitos_sai_uma_vez(con_tempo, monkeypatch):
+    """B7, 22/12/2026: o CEIS traz a sanção do TCE-RJ duas vezes; a de outro órgão, no mesmo dia, continua."""
+    monkeypatch.setattr("compliance_agent.cruzamentos_intel._ob_paga", lambda _c: "1=1")
+    con_tempo.executemany("INSERT INTO sancoes_federais VALUES('CEIS','11222333000181','Impedimento','2023-05-06','2026-05-05',?,'','RJ')",
+                          [("TRIBUNAL DE CONTAS DO ESTADO DO R. DE JANEIRO",), ("Tribunal de Contas do Estado do Rio de Janeiro - TCE-RJ",),
+                           ("Polícia Civil do Estado",)])
+    html = CL.secao_linha_do_tempo(con_tempo, "11222333000181", {"data_abertura": "2010-05-05", "situacao": "ATIVA", "socios": []})["html"]
+    assert html.count("início de sanção: Impedimento") == 2
+    assert "TCE-RJ" in html and "Polícia Civil do Estado" in html
+
+
+def test_capitulos_do_dossie_saem_em_sequencia():
+    from compliance_agent.dossie import _numerar
+    r = _numerar([{"titulo": "6. Red flags"}, {"titulo": "8. Matriz", "chart": "x"}, {"titulo": "Linha do tempo"}])
+    assert [x["titulo"] for x in r] == ["1. Red flags", "2. Matriz", "3. Linha do tempo"] and r[1]["chart"] == "x"

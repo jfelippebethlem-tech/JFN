@@ -317,9 +317,14 @@ def secao_linha_do_tempo(con: sqlite3.Connection, cnpj: str, cadastro: dict) -> 
             soma(a, onde)
 
     marcos = [(e["data"], e.get("descricao") or T.TIPOS[e["tipo"]], e["fonte"]) for e in base if e["data"]]
+    unicas: dict[tuple, dict] = {}        # a mesma sanção vem 2× no CEIS, com o órgão escrito de dois jeitos (B7, 22/12/2026)
+    for x in sancoes:
+        k = (x["data_inicio"], x["data_fim"], x["categoria"], " ".join(str(x["orgao"] or "").lower().split()[:4]))
+        if k not in unicas or len(str(x["orgao"] or "")) > len(str(unicas[k]["orgao"] or "")):
+            unicas[k] = x
     marcos += sorted({(x["data_inicio"], f"início de sanção: {x['categoria']}, {x['orgao']}" + (
         f" (até {_dia(x['data_fim'])})" if x["data_fim"] else " (sem termo final na fonte)")
-        + (". Alcança o Estado do RJ" if x in alcanca else ". Alcance sobre o Estado do RJ não demonstrado"), x["cadastro"]) for x in sancoes})
+        + (". Alcança o Estado do RJ" if x in alcanca else ". Alcance sobre o Estado do RJ não demonstrado"), x["cadastro"]) for x in unicas.values()})
     if contratos:
         marcos.append((contratos[0][0], f"primeiro contrato registrado, {contratos[0][2]}", "SIGA"))
         if len(contratos) > 1:

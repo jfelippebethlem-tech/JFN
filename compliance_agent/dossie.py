@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -244,6 +245,11 @@ def _secoes_dos_laudos(procs: list[str]) -> list[dict]:
                         _laudo.secao_quesitos(laudos)) if s]
 
 
+def _numerar(secoes: list[dict]) -> list[dict]:
+    """Capítulos em sequência: seção sem dado sai e o número pulava (6 → 8); as novas vinham sem número (22/12/2026)."""
+    return [{**s, "titulo": f"{n}. " + re.sub(r"^\d+\.\s*", "", str(s.get("titulo") or ""))} for n, s in enumerate(secoes, 1)]
+
+
 async def montar_ctx_completo(alvo: str) -> dict:
     """Dossiê COMPLETO de fornecedor (pedido do dono 2026-07-20): o dossiê 360 + capítulos novos —
     veredito de fachada explícito, cláusulas restritivas na íntegra, suspeitas registradas e a
@@ -306,7 +312,7 @@ async def montar_ctx_completo(alvo: str) -> dict:
     if con is not None:
         con.close()
 
-    ctx["secoes"] = secoes + [s for s in novas if s]
+    ctx["secoes"] = _numerar(secoes + [s for s in novas if s])
     ctx["titulo"] = "Dossiê Completo — Fornecedor"
     ctx = neutralizar_ctx(ctx)
     ctx["ok"] = True
