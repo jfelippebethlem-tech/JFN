@@ -1796,6 +1796,21 @@ rotinas:
     - {cron: 30 * * * *}
     origem: [novo-20261212-alivio-disco]
     efeito: {descricao: 'Alívio de disco (vm1): rodou até o fim', so_rc: 'rc 0 + JSON com disco antes/depois e apagados (diário em data/logs/alivio_disco.jsonl)'}
+  alivio_disco_vm3:
+    estagio: E17
+    descricao: 'Alívio de disco (vm3): apaga do cache de captura o PDF com cópia conferida no arquivo frio; só age com o disco ≥ 60% (dono 12/12/2026: «nada é pra ficar sem storage»; VMs abaixo de 60%)'
+    comando: ['{py}', -m, tools.alivio_disco, --aplicar, --se-precisar, '60', --ate, '55']
+    env: {JFN_MAQUINA: vm3}
+    nos: [vm3]
+    timeout_s: 3300
+    trava: data/locks/alivio_disco.lock
+    recursos: [disco]
+    agenda:
+    # 22/12/2026: a VM-3 captura desde 18/12 e ficou de fora do alívio: 113 GB de cache, e o zelador (que envia) sozinho não
+    # vence a reposição de ~22 GB por dia.
+    - {cron: 35 * * * *}
+    origem: [novo-20261222-alivio-disco-vm3]
+    efeito: {descricao: 'Alívio de disco (vm3): rodou até o fim', so_rc: 'rc 0 + JSON com disco antes/depois e apagados (diário em data/logs/alivio_disco.jsonl)'}
   alivio_disco_itcampo:
     estagio: E17
     descricao: 'Alívio de disco (itcampo): apaga do cache de captura o PDF com cópia conferida no arquivo frio; só age com o disco ≥ 80% (dono 12/12/2026: «nada é pra ficar sem storage»)'
