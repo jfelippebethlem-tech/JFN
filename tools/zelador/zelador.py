@@ -193,6 +193,20 @@ def perfis() -> dict[str, Perfil]:
             caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache", ".cache/jfn-frio"],
             limpar_navegadores=True, tmp_globs=["/tmp/pytest-of-*"], repos_git=[HOME / "JFN-worker"],
         ),
+        # 21/12/2026 (dono: «pode sim» ao Drive na VM-3): ela captura desde 18/12, chegou a 88% com 129 GB de PDF e só
+        # limpava cache. Tem gdrive e hd2 no rclone (B2/R2/MEGA não: partilha 0 no grátis delas). Mesma rota da VM-2.
+        "vm3": Perfil(
+            "vm3",
+            raizes=[
+                Raiz(HOME / "JFN-worker" / "data" / "sei_cache", "sei_pdf", idade_dias=2, subpastas="integra_*",
+                     padrao="*.pdf", lote_mb=300, parcial=True),
+                Raiz(HOME / "JFN-worker" / "data" / "sei_cache", "sei_pdf", modo="arquivos", idade_dias=2,
+                     padrao="INTEGRA_*.pdf", recursivo=False),
+            ],
+            teto_gb=60.0, liberar_a_cada_gb=5, aviso_disco_pct=LIMITE_VMS_PCT,
+            caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache", ".cache/jfn-frio"],
+            tmp_globs=["/tmp/pytest-of-*"],
+        ),
         "itcampo": Perfil(
             "itcampo",
             raizes=[

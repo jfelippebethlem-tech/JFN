@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Zelador da VM-3, rodado DA VM-1: mede o disco de lá e, se precisar, apaga só o que se regenera sozinho.
 
-12/12/2026 (dono: «zelador é pro it-campo, vm1, 2 e 3»): sem rclone nem credencial de nuvem, o zelador de lá não
-ENVIA nada. 18/12 ela virou nó de captura e, em 21/12, tinha 129 GB de PDF e disco a 88%: a limpeza de cache não
+12/12/2026 (dono: «zelador é pro it-campo, vm1, 2 e 3»): sem rclone nem credencial de nuvem, este zelador não
+ENVIA nada (quem envia, desde 21/12, é o perfil `vm3` de tools/zelador/zelador.py, que roda nela). 18/12 ela virou nó de captura e, em 21/12, tinha 129 GB de PDF e disco a 88%: a limpeza de cache não
 liberava nada e o arquivamento (E7, na VM-2/it-campo) seguia a ordem de chegada, com 162 mil na fila. Agora, no
 limiar, o zelador também passa à FRENTE do E7 os maiores PDFs que moram lá (4 mil arquivos = 18 GB); depois de
 guardados no HD2 com md5, a rotina `limpar_copias_vm3` apaga a cópia. Se ainda assim o disco ficar acima do limiar,

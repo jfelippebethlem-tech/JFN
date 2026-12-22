@@ -167,6 +167,8 @@ def maquina() -> str:
         return "vm1"
     if "agent-2" in h or h.endswith("-2"):
         return "vm2"
+    if h.endswith("vm3"):
+        return "vm3"
     if Path("/mnt/c/Windows").exists():
         return "itcampo"
     return h
@@ -1866,7 +1868,7 @@ def sincronizar_indices(rc: Rclone | None = None) -> dict[str, str]:
     d = dir_indices_outros()
     d.mkdir(parents=True, exist_ok=True)
     bases = [INDICE_REMOTO[n] for n in PREFERENCIA_DOWNLOAD if n in INDICE_REMOTO]
-    for maq in ("vm1", "vm2", "itcampo"):
+    for maq in ("vm1", "vm2", "vm3", "itcampo"):
         if maq == maquina():
             continue
         for base in bases:

@@ -290,3 +290,21 @@ def test_nome_renumerado_vai_ao_indice_por_sha_antes_de_desistir(tmp_path, monke
     monkeypatch.setattr(BO, "buscar", lambda *a: None)                  # controle: ninguém tem ⇒ segue permanente
     with pytest.raises(ErroPermanente, match="não é a versão"):
         T.localizar_binario(None, PROC, "sei:1", sha, str(trocado))
+
+
+@precisa_pg
+def test_mesmo_pdf_arquivado_por_outro_processo_e_achado(pg, tmp_path, monkeypatch):
+    """21/12/2026: PDF idêntico em dois processos; o irmão arquivou e apagou, e este dizia «não está no disco»."""
+    from compliance_agent import armazenamento as AR
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    con, _ = pg
+    frio = tmp_path / "frio.pdf"
+    frio.write_bytes(b"%PDF igual nos dois")
+    sha = T.sha256_arquivo(frio)
+    con.execute("INSERT INTO arquivamento(processo, doc_id, sha256, md5, bytes, destino, chave, origem, apagado, job_chave) "
+                "VALUES ('outro', 'sei:9', %s, 'm', 1, 'porta_unica', 'k', '/no/integra_x/014.pdf', true, 'j')", (sha,))
+    monkeypatch.setattr(AR, "obter", lambda c: frio if str(c) == "/no/integra_x/014.pdf" else 1 / 0)
+    assert BO.do_arquivo(con, sha) == frio
+    assert BO.do_arquivo(con, "0" * 64) is None
+    frio.write_bytes(b"outro conteudo")
+    assert BO.do_arquivo(con, sha) is None                       # só vale com o sha da versão

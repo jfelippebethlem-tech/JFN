@@ -1738,6 +1738,19 @@ rotinas:
     - {cron: 30 * * * *}
     origem: [novo-20261212-alivio-disco]
     efeito: {descricao: 'Alívio de disco (vm2): rodou até o fim', so_rc: 'rc 0 + JSON com disco antes/depois e apagados (diário em data/logs/alivio_disco.jsonl)'}
+  zelador_vm3_se_precisar:
+    estagio: E17
+    descricao: 'Zelador da VM-3 sempre que necessário: de hora em hora, só age com o disco ≥ 60%; leva os PDFs parados há 2 dias ao HD2 (dono 21/12/2026)'
+    comando: ['{py}', tools/zelador/zelador.py, --perfil, vm3, --aplicar, --se-precisar, '60']
+    env: {JFN_MAQUINA: vm3, JFN_DESTINO_REOBTIVEL: 'hd2,gdrive'}
+    nos: [vm3]
+    timeout_s: 21600
+    trava: data/locks/zelador.lock
+    recursos: [disco]
+    agenda:
+    - {cron: 50 * * * *}
+    origem: [novo-20261221-zelador-vm3-envia]
+    efeito: {descricao: 'Zelador da VM-3 sempre que necessário: rodou até o fim sem traceback', so_rc: 'rc 0 + log sem traceback (o relatório do ciclo vai para ~/.zelador)'}
   zelador_vm3:
     estagio: E17
     descricao: 'Zelador da VM-3 (rodado da VM-1): mede o disco de lá de hora em hora e, a partir de 60%, limpa cache e passa os maiores PDFs de lá à frente do arquivamento (dono 12/12/2026: «zelador é pro it-campo, vm1, 2 e 3»)'
@@ -1747,8 +1760,8 @@ rotinas:
     timeout_s: 1500
     recursos: [cpu_leve]
     agenda:
-    # a VM-3 captura desde 18/12, mas não tem rclone: quem leva ao HD2 é o E7 (VM-2/it-campo) e quem apaga a cópia é a
-    # `limpar_copias_vm3`. rc 2 enquanto o disco seguir no limiar — falha visível, não «feito».
+    # a VM-3 captura desde 18/12, e tem o próprio zelador (`zelador_vm3_se_precisar`); este, de fora, limpa cache e adianta o
+    # E7 (VM-2/it-campo), cuja cópia de lá a `limpar_copias_vm3` apaga. rc 2 enquanto o disco seguir no limiar — falha visível, não «feito».
     - {cron: 20 * * * *}
     origem: [novo-20261212-zelador-vm3]
     efeito: {descricao: 'Zelador da VM-3: disco medido e abaixo de 80% (ou limpo até lá)', so_rc: 'rc 0 + JSON com disco antes/depois; rc 2 = segue no limiar; rc 75 = VM-3 inacessível'}

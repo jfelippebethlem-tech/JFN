@@ -1035,7 +1035,7 @@ def test_hd_externo_so_existe_no_it_campo_e_vira_destino_do_reobtivel_la(monkeyp
     """Dono 2/12/2026: «o it-campo não deve ficar com esses arquivos do JFN, e sim deve ir pro HD externo». O remoto
     `hd` (D:\\JFN-Frio pelo rclone local) só é carregado no it-campo — nas VMs nem existe (o inventário das nuvens
     abortaria o zelador por um remoto que não está lá)."""
-    monkeypatch.setenv("JFN_MAQUINA", "vm3")                    # 3/12: o HD vai ao it-campo, à VM-1 e à VM-2 (sftp)
+    monkeypatch.setenv("JFN_MAQUINA", "vm9")                    # 3/12: o HD vai ao it-campo, à VM-1 e à VM-2 (sftp)
     monkeypatch.delenv("JFN_DESTINO_REOBTIVEL", raising=False)
     A.configurar()
     assert "hd2" not in A.NUVENS["remotos"] and "hd2" not in A.DESTINOS and "hd2" not in A.POLITICA["insubstituivel"][1]
@@ -1047,11 +1047,11 @@ def test_hd_externo_so_existe_no_it_campo_e_vira_destino_do_reobtivel_la(monkeyp
     # insubstituível: Drive + a 2ª nuvem que couber; o HD só como ÚLTIMA opção da 2ª vaga (2/12: B2 e R2 cheios e o
     # rclone do it-campo sem outras nuvens — o índice não tinha 2º lugar e todo ciclo abortava no fim)
     assert A.POLITICA["insubstituivel"][1][-1] == "hd2" and A.INDICE_REMOTO["hd2"] == "hd2:indice"
-    for vm in ("vm1", "vm2"):           # dono 3/12: «use o storage que tem no hd externo do it campo» — o MESMO hd:
+    for vm in ("vm1", "vm2", "vm3"):    # dono 3/12: «use o storage que tem no hd externo do it campo» — o MESMO hd:
         monkeypatch.setenv("JFN_MAQUINA", vm)
         A.configurar()
         assert A.POLITICA["reobtivel"] == (("hd2",),) and A.DESTINOS["hd2"] == "hd2:frio"
-    monkeypatch.setenv("JFN_MAQUINA", "vm3")
+    monkeypatch.setenv("JFN_MAQUINA", "vm9")
     with pytest.raises(ValueError):
         A.configurar()                                                         # nó sem o HD pedindo o HD: recusa
     monkeypatch.delenv("JFN_DESTINO_REOBTIVEL")
@@ -1177,13 +1177,13 @@ def test_hd2_de_4tb_e_destino_do_reobtivel_nos_tres_nos(monkeypatch):
     hd de 4 tb». HD1 = `hd` (D:, 932 GB), HD2 = `hd2` (F:, 4 TB, alias para F:/JFN-Frio/porta). O HD2 vira o destino do
     re-obtível onde existe (it-campo, VM-1, VM-2); o HD1 continua lido (o que já está lá não muda de lugar)."""
     monkeypatch.setenv("JFN_DESTINO_REOBTIVEL", "hd2")
-    for no in ("itcampo", "vm1", "vm2"):
+    for no in ("itcampo", "vm1", "vm2", "vm3"):
         monkeypatch.setenv("JFN_MAQUINA", no)
         A.configurar()
         assert A.POLITICA["reobtivel"] == (("hd2",),) and A.DESTINOS["hd2"] == "hd2:frio"
         assert "hd" not in A.DESTINOS and "hd" not in A.PREFERENCIA_DOWNLOAD   # HD1 aposentado em 05/12/2026
         assert A.INDICE_REMOTO["hd2"] == "hd2:indice"
-    monkeypatch.setenv("JFN_MAQUINA", "vm3")
+    monkeypatch.setenv("JFN_MAQUINA", "vm9")
     with pytest.raises(ValueError):
         A.configurar()
     monkeypatch.delenv("JFN_DESTINO_REOBTIVEL")
@@ -1626,13 +1626,14 @@ def test_vms_tem_limite_de_60_e_o_pdf_sei_da_vm1_tem_saida():
     """Dono 15/12/2026: «vm1 vm2 e vm3 não podem ficar com mais de 60% de storage cheio, o zelador tem que colocar
     abaixo e mandar pro hd2». A VM-1 estava a 80% com 32 GB de PDF SEI sem rota."""
     ps = Z.perfis()
-    assert ps["vm1"].aviso_disco_pct == ps["vm2"].aviso_disco_pct == Z.LIMITE_VMS_PCT == 60.0
+    assert ps["vm1"].aviso_disco_pct == ps["vm2"].aviso_disco_pct == ps["vm3"].aviso_disco_pct == Z.LIMITE_VMS_PCT == 60.0
+    assert ("integra_*", "*.pdf", True) in [(r.subpastas, r.padrao, r.parcial) for r in ps["vm3"].raizes]   # 21/12/2026
     cache = Z.HOME / "JFN" / "data" / "sei_cache"
     rotas = [(r.modo, r.padrao, r.subpastas) for r in ps["vm1"].raizes if r.caminho == cache]
     assert ("pastas", "*.pdf", "integra_*") in rotas and ("arquivos", "INTEGRA_*.pdf", "*") in rotas
     cfg = yaml.safe_load((Path(__file__).resolve().parent.parent / "config" / "fluxo.yaml").read_text())
     rot = next(v for v in cfg.values() if isinstance(v, dict) and "zelador_vm3" in v)
-    for nome in ("zelador_vm1_se_precisar", "zelador_vm2_se_precisar", "zelador_vm3"):
+    for nome in ("zelador_vm1_se_precisar", "zelador_vm2_se_precisar", "zelador_vm3_se_precisar", "zelador_vm3"):
         cmd = rot[nome]["comando"]
         assert cmd[cmd.index("--se-precisar") + 1] == "60", nome
 

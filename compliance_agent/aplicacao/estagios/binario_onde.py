@@ -73,6 +73,17 @@ def da_nuvem(caminho: Path | str, sha256: str, obter=None) -> Path | None:
     return p if p.is_file() and sha256_arquivo(p) == sha256 else None
 
 
+def do_arquivo(con, sha256: str, obter=None) -> Path | None:
+    """O MESMO conteúdo já arquivado pelo E7, por qualquer processo. 21/12/2026: PDF igual juntado em dois processos —
+    um arquivou e apagou, o outro dizia «não está no disco» (12 binários, todos no frio sob o processo irmão)."""
+    for (origem,) in con.execute("SELECT DISTINCT origem FROM arquivamento WHERE sha256 = %s AND apagado "
+                                 "AND origem IS NOT NULL", (sha256,)).fetchall():
+        if (p := da_nuvem(origem, sha256, obter)) is not None:
+            registrar(con, sha256, no_atual(), p, "nuvem", p.stat().st_size)
+            return p
+    return None
+
+
 def buscar(con, sha256: str, raiz: Path, rodar=subprocess.run, obter=None) -> Path | None:
     """Acha o binário pelo índice: cópia local (este nó ou o HD montado aqui) ou rsync de UM arquivo do nó que o
     tem para `data/binario_cache/<sha>.pdf`. Sha conferido sempre; cópia que não confere sai do índice."""
