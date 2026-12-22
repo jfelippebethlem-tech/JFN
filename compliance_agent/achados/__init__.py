@@ -67,18 +67,14 @@ def _publicos(con) -> set[str]:
 
 def nome_orgao(con, ug: str, ano: int | None = None) -> str:
     """Nome do órgão NO PRÓPRIO REGISTRO e na data dele (dono 29/11: UG sem dicionário). Ordem: unidade do contrato
-    SIGA com esse código no ano (ou o mais recente) → subordinação do SIAFE no exercício → o código."""
-    from compliance_agent import ug_nomes
+    SIGA com esse código no ano (ou o mais recente) → tabela única de UGs → o código. (Até 22/12/2026 caía no órgão SUPERIOR.)"""
+    from compliance_agent import ugs
     tem_siga = con.execute("SELECT 1 FROM sqlite_master WHERE name = 'contratos_siga'").fetchone()
     r = con.execute("SELECT unidade FROM contratos_siga WHERE cod_ug = ? AND unidade IS NOT NULL "
                     "ORDER BY abs(coalesce(ano_contratacao, 0) - ?) LIMIT 1", (ug, ano or 9999)).fetchone() if tem_siga else None
     if r:
         return r[0]
-    try:
-        s = ug_nomes.subordinacao(ug, ano)
-    except (sqlite3.Error, OSError, ValueError):      # sem a base de subordinação: fica o código, dito como código
-        s = None
-    return s or f"UG {ug}"
+    return ugs.nome_canonico(ug, f"UG {ug}")
 
 
 def _janela_sql(de, ate) -> tuple[str, tuple]:

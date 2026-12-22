@@ -26,12 +26,14 @@ import json
 import os
 import sqlite3
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
 _DATA = Path(os.environ.get("JFN_DATA_DIR", _ROOT / "data"))
 _DB = _DATA / "compliance.db"
 _MAPA = _DATA / "ug_canonico.json"
+_NOMES = _ROOT / "config" / "ug_nomes.json"
 
 # Correções/curadorias humanas que prevalecem sobre o automático (aprendizado do Mestre Jorge).
 # Chave = código de UG (string). Valor = nome canônico já amigável.
@@ -55,6 +57,19 @@ ALIASES = {
 }
 
 _cache: dict | None = None
+
+
+@lru_cache(maxsize=1)
+def _curadoria() -> dict[str, dict]:
+    """{ug: {curto, nome}} conferido contra a sigla do SIAFE. 22/12/2026: `despesa_execucao` corta o nome em 45 letras,
+    sem acento («Administracao Central» é a Uerj), e a OB traz o órgão SUPERIOR (Loterj saía «Casa Civil» no painel)."""
+    return json.loads(_NOMES.read_text(encoding="utf-8"))
+
+
+def nome_curto(ug_codigo: str) -> str:
+    """Nome de tela, único por UG. Código fora da tabela aparece como código, nunca com o nome de outro órgão."""
+    cod = str(ug_codigo or "").strip()
+    return (_curadoria().get(cod) or {}).get("curto") or nome_canonico(cod) or f"UG {cod}"
 
 
 _CONECTIVOS = {"de", "do", "da", "dos", "das", "e", "di", "du", "em", "no", "na", "nos", "nas", "a", "o"}
@@ -94,6 +109,7 @@ def carregar() -> dict:
         base = json.loads(_MAPA.read_text(encoding="utf-8"))
     except Exception:
         base = {}
+    base.update({u: x["nome"] for u, x in _curadoria().items()})
     base.update(OVERRIDES)  # curadoria humana sempre vence
     _cache = base
     return _cache

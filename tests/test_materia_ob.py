@@ -92,7 +92,6 @@ def test_versoes_anteriores_ficam_para_a_tela_aberta(con, tmp_path):
 def test_ponto_nao_espera_a_fonte_de_nomes(con, tmp_path, monkeypatch):
     from compliance_agent import ug_nomes
     m = M.gerar(con, 2026, tmp_path)
-    monkeypatch.setattr(ug_nomes, "subordinacao", lambda *a: (_ for _ in ()).throw(AssertionError("consulta lenta")))
     assert M.ponto(con, 2026, m["versao"], 1, tmp_path)["orgao"] == m["orgaos"][0]["nome"]
 
 

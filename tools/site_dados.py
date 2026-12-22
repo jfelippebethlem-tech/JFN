@@ -19,7 +19,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from compliance_agent import ug_nomes
+from compliance_agent import ugs
 from compliance_agent.credor_generico import raizes_publicas
 from compliance_agent.entidades_gov import eh_nao_fornecedor
 from compliance_agent.cruzamentos_intel import _ob_paga
@@ -338,7 +338,6 @@ def orgaos_por_recorte(con, paga: str, eh_fornecedor, ano_fim: int, n_orgaos: in
     EXERCÍCIO. Órgão = UG EMITENTE (quem gastou; a pagadora 999900 centraliza R$ 114 bi de outros órgãos). Cada
     recorte traz o total pago a fornecedores e os `n_forn` maiores — a «metade do dinheiro» se calcula na tela."""
     from compliance_agent import recorte as R
-    from compliance_agent.achados import nome_orgao
     recortes = []
     for g in R.governos():
         jan = R.janela(governo=g["id"])
@@ -358,7 +357,7 @@ def orgaos_por_recorte(con, paga: str, eh_fornecedor, ano_fim: int, n_orgaos: in
     tops = [u for u, _ in con.execute(f"SELECT ug_emitente, sum(valor) v FROM ob_orcamentaria_siafe WHERE {paga} AND {CNPJ} "
                                       "AND exercicio >= 2021 GROUP BY ug_emitente ORDER BY v DESC LIMIT ?", (n_orgaos * 3,))]
     # tira o que não é órgão-comprador (nome que já é fornecedor público etc.) e fica com os n maiores
-    nomes = {u: nome_orgao(con, u, ano_fim) for u in tops}
+    nomes = {u: ugs.nome_canonico(u, f"UG {u}") for u in tops}
     tops = [u for u in tops if not nomes[u].startswith("UG ")][:n_orgaos]
     # UMA varredura (era uma por recorte: 5 min na VM-1): soma por órgão × credor × exercício × governo
     gov = [r for r in recortes if not r["id"].isdigit()]
@@ -446,7 +445,7 @@ def gerar(con: sqlite3.Connection, vault: Path) -> dict:
         },
         # o órgão de abertura: o maior do seletor no exercício mais recente (mesma régua do seletor: UG emitente)
         "orgao": seletor["dados"].get(f"{seletor['orgaos'][0]['ug']}|{ano_fim}") if seletor["orgaos"] else {
-            "ug": ug, "nome": ug_nomes.subordinacao(ug, ano_fim) or ug, "exercicio": ano_fim,
+            "ug": ug, "nome": ugs.nome_canonico(ug, ug), "exercicio": ano_fim,
             "pago_fornecedores": _n(round(ug_total, 2), FONTE_OB, f"UG {ug}, exercício {ano_fim}, credores com CNPJ"),
             "fornecedores": forn,
             "nota": "altura do prédio = OB paga no exercício; indício não é marcado aqui (ver Casos)",

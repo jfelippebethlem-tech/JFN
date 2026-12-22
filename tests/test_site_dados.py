@@ -21,7 +21,6 @@ def _con():
 
 
 def test_so_fornecedor_privado_entra(tmp_path, monkeypatch):
-    monkeypatch.setattr(S.ug_nomes, "subordinacao", lambda u, a: "FUNDACAO SAUDE")
     d = S.gerar(_con(), tmp_path)
     assert d["inicio"]["pago_fornecedores"]["valor"] == 1000.0                  # só a empresa privada
     assert d["inicio"]["fora_por_ser_ente_publico"]["valor"] == 17000.0         # fundo (nome) + consórcio (natureza 1xxx)
@@ -31,7 +30,6 @@ def test_so_fornecedor_privado_entra(tmp_path, monkeypatch):
 
 
 def test_repasse_a_municipio_casa_com_ibge_e_fora_do_rj_fica_listado(tmp_path, monkeypatch):
-    monkeypatch.setattr(S.ug_nomes, "subordinacao", lambda u, a: "FUNDACAO SAUDE")
     con = _con()
     con.execute("INSERT INTO ob_orcamentaria_siafe VALUES ('6','296100','01/11/2026','Contabilizado','','',"
                 "'44.555.666/0001-81','Fundo Municipal De Saude De Duque De Caxias',500.0,2026)")
@@ -44,7 +42,6 @@ def test_repasse_a_municipio_casa_com_ibge_e_fora_do_rj_fica_listado(tmp_path, m
 
 
 def test_contagem_de_ob_da_base_e_do_ultimo_dia(tmp_path, monkeypatch):
-    monkeypatch.setattr(S.ug_nomes, "subordinacao", lambda u, a: "FUNDACAO SAUDE")
     i = S.gerar(_con(), tmp_path)["inicio"]
     assert i["ob_pagas_na_base"]["valor"] == 5 and i["ob_no_ultimo_dia"]["valor"] == 1      # só a de 26/11
 
@@ -89,7 +86,6 @@ def _trilha_con(emp, anul, liq, pago):
 
 
 def test_trilha_liquida_de_anulacao_e_confere_a_ordem(tmp_path, monkeypatch):
-    monkeypatch.setattr(S.ug_nomes, "subordinacao", lambda u, a: "FUNDACAO SAUDE")
     d = S.gerar(_trilha_con(50000.0, 1000.0, 40000.0, 1000.0), tmp_path)["dinheiro"]   # a UG já tem R$ 31 mil em OB
     assert (d["empenhado"]["valor"], d["liquidado"]["valor"]) == (49000.0, 40000.0) and d["exercicio"] == 2026
     assert d["pago"]["valor"] == 31000.0 and d["empenhado"]["estado"] == "VERIFICADO"

@@ -20,6 +20,8 @@ from array import array
 from datetime import date
 from pathlib import Path
 
+from compliance_agent import ugs as nomes_ug
+
 CATEGORIAS = ("fornecedor", "ente_publico", "unidade_do_estado", "generico", "pessoa_fisica", "outro")
 PASTA = Path(__file__).resolve().parent.parent / "data" / "cache" / "materia"
 N_MAIORES = 400
@@ -64,7 +66,6 @@ def _bytes(tipo: str, valores) -> bytes:
 
 
 def montar(con: sqlite3.Connection, ano: int) -> tuple[dict, bytes, bytes, list]:
-    from compliance_agent import ug_nomes
     from compliance_agent.cruzamentos_intel import _ob_paga
     from compliance_agent.credor_generico import raizes_publicas
     paga = _ob_paga(con)
@@ -106,7 +107,7 @@ def montar(con: sqlite3.Connection, ano: int) -> tuple[dict, bytes, bytes, list]
         "ano": ano, "n": len(linhas), "total": round(sum(val), 2), "credores": len(info),
         "de": linhas[0][1] if linhas else None, "ate": linhas[-1][1] if linhas else None,
         "categorias": [{"id": n, "total": round(t, 2), "n": q} for n, (t, q) in zip(CATEGORIAS, cats)],
-        "orgaos": [{"ug": u, "nome": ug_nomes.subordinacao(u, ano) or f"UG {u}", "total": round(tot_ug[i][0], 2), "n": tot_ug[i][1]}
+        "orgaos": [{"ug": u, "nome": nomes_ug.nome_canonico(u, f"UG {u}"), "curto": nomes_ug.nome_curto(u), "total": round(tot_ug[i][0], 2), "n": tot_ug[i][1]}
                    for u, i in ugs.items()],
         "municipios": [{**m, "total": round(tot_mun[i][0], 2), "n": tot_mun[i][1]} for i, m in enumerate(muns)],
         "maiores": [{"i": i, "doc": info[i][0], "nome": info[i][1], "total": round(info[i][3], 2), "n": info[i][4]} for i in maiores],
@@ -143,26 +144,6 @@ def gerar(con: sqlite3.Connection, ano: int, pasta: Path = PASTA) -> dict:
     return meta
 
 
-_nomes_ug: dict[str, tuple[float, dict]] = {}
-
-
-def _nome_ug(ug: str, ano: int, pasta: Path) -> str:
-    """Nome do órgão pelo meta da cena. 22/12/2026: `ug_nomes.subordinacao` levava 4,2 s na 1ª chamada e o cartão da OB
-    ficava em «lendo a OB…»; o nome já está calculado no meta (só sem ele se pergunta à fonte)."""
-    arq = pasta / str(int(ano)) / "meta.json"
-    try:
-        t = arq.stat().st_mtime
-        if _nomes_ug.get(str(arq), (0, {}))[0] != t:
-            _nomes_ug[str(arq)] = (t, {o["ug"]: o["nome"] for o in json.loads(arq.read_text(encoding="utf-8"))["orgaos"]})
-        nome = _nomes_ug[str(arq)][1].get(ug)
-    except (OSError, ValueError, KeyError):
-        nome = None
-    if nome:
-        return nome
-    from compliance_agent import ug_nomes
-    return ug_nomes.subordinacao(ug, ano) or f"UG {ug}"
-
-
 def detalhe(con: sqlite3.Connection, ug: str, numero_ob: str, ano: int, pasta: Path = PASTA) -> dict:
     """Tudo o que a base sabe em volta de UMA OB: o lançamento inteiro, as outras OB do mesmo processo e da mesma
     liquidação, e o histórico do credor naquele órgão. Só OB paga; documento de pessoa física sai mascarado."""
@@ -190,7 +171,7 @@ def detalhe(con: sqlite3.Connection, ug: str, numero_ob: str, ano: int, pasta: P
         "GROUP BY exercicio ORDER BY exercicio", (cred, ug))] if cred else []
     limpo = {k: mascarar_cpf_no_texto(str(x[k]).strip()) for k in ("tipo_ob", "tipo", "finalidade", "competencia", "nl", "pd", "re",
              "vinculacao_pagamento", "ug_pagadora", "ug_liquidante", "status", "status_envio", "coletado_em") if str(x.get(k) or "").strip()}
-    return {"ok": True, "estado": "VERIFICADO", "numero_ob": numero_ob, "ug": ug, "ano": int(ano), "orgao": _nome_ug(ug, ano, pasta),
+    return {"ok": True, "estado": "VERIFICADO", "numero_ob": numero_ob, "ug": ug, "ano": int(ano), "orgao": nomes_ug.nome_canonico(ug, f"UG {ug}"),
             "data": x.get("data_emissao_iso"), "valor": x.get("valor"), "credor": mascarar_cpf_no_texto((x.get("nome_credor") or "").strip()),
             "cnpj": d if len(d := _digitos(cred)) == 14 else None, "processo": proc, "lancamento": limpo,
             "do_processo": lista("processo = ?", (proc,)) if proc else None,
@@ -216,7 +197,7 @@ def ponto(con: sqlite3.Connection, ano: int, versao: str, i: int, pasta: Path = 
     if not r:
         return {"ok": False, "erro": "esta OB deixou de constar como paga depois que a cena foi montada", "estado": "INDISPONIVEL"}
     d = _digitos(r[3])
-    return {"ok": True, "estado": "VERIFICADO", "numero_ob": r[0], "ug": r[1], "orgao": _nome_ug(r[1], ano, pasta), "ano": int(ano),
+    return {"ok": True, "estado": "VERIFICADO", "numero_ob": r[0], "ug": r[1], "orgao": nomes_ug.nome_canonico(r[1], f"UG {r[1]}"), "ano": int(ano),
             "data": r[2], "doc": r[3] if len(d) == 14 else (mascarar_doc(d) if len(d) == 11 else r[3]), "cnpj": d if len(d) == 14 else None,
             "credor": mascarar_cpf_no_texto((r[4] or "").strip()), "valor": r[5], "processo": r[6], "nl": r[7], "competencia": r[8],
             "fonte": "SIAFE-Rio · Ordem Bancária paga"}
@@ -241,7 +222,7 @@ def recebido(con: sqlite3.Connection, cnpj: str, limite: int = 12) -> dict:
                           "ORDER BY valor DESC, rowid LIMIT ?", (d, limite)).fetchall()
     return {"ok": True, "estado": "VERIFICADO", "cnpj": d, "nome": mascarar_cpf_no_texto((nome or "").strip()), "n": n, "total": round(total or 0, 2), "de": de, "ate": ate,
             "anos": [{"ano": a, "n": q, "total": round(t or 0, 2)} for a, q, t in anos],
-            "orgaos": [{"ug": u, "nome": _nome_ug(u, a, PASTA), "n": q, "total": round(t or 0, 2)} for u, q, t, a in ugs[:limite]], "n_orgaos": len(ugs),
+            "orgaos": [{"ug": u, "nome": nomes_ug.nome_canonico(u, f"UG {u}"), "n": q, "total": round(t or 0, 2)} for u, q, t, a in ugs[:limite]], "n_orgaos": len(ugs),
             "maiores": [dict(zip(("numero_ob", "ug", "ano", "data", "valor", "processo"), r)) for r in maiores],
             "fonte": "SIAFE-Rio · Ordem Bancária paga", "ressalva": "2016–2020 com cobertura parcial (coleta do SIAFE 1)."}
 

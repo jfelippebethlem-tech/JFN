@@ -1,0 +1,578 @@
+{
+ "010100": {
+  "curto": "Assembleia Legislativa",
+  "nome": "ALERJ — Assembleia Legislativa do Estado do Rio de Janeiro"
+ },
+ "016100": {
+  "curto": "Fundo da Alerj",
+  "nome": "Fundo Especial da Assembleia Legislativa"
+ },
+ "016200": {
+  "curto": "Fundo da Procuradoria da Alerj",
+  "nome": "FUNPGALERJ — Fundo da Procuradoria-Geral da Assembleia Legislativa"
+ },
+ "020100": {
+  "curto": "Tribunal de Contas",
+  "nome": "TCE-RJ — Tribunal de Contas do Estado do Rio de Janeiro"
+ },
+ "026100": {
+  "curto": "Fundo do Tribunal de Contas",
+  "nome": "FEM/TCE-RJ — Fundo Especial de Modernização do Controle Externo"
+ },
+ "026200": {
+  "curto": "Fundo da Procuradoria do TCE",
+  "nome": "FUNPGT — Fundo da Procuradoria-Geral do Tribunal de Contas"
+ },
+ "030100": {
+  "curto": "Tribunal de Justiça",
+  "nome": "TJRJ — Tribunal de Justiça do Estado do Rio de Janeiro"
+ },
+ "036100": {
+  "curto": "Fundo do Tribunal de Justiça",
+  "nome": "FETJ — Fundo Especial do Tribunal de Justiça"
+ },
+ "036200": {
+  "curto": "Escola da Magistratura (fundo)",
+  "nome": "FEEMERJ — Fundo Especial da Escola da Magistratura do Estado do Rio de Janeiro"
+ },
+ "043400": {
+  "curto": "Agetransp",
+  "nome": "AGETRANSP — Agência Reguladora de Transportes Aquaviários, Ferroviários, Metroviários e de Rodovias"
+ },
+ "043500": {
+  "curto": "Agenersa",
+  "nome": "AGENERSA — Agência Reguladora de Energia e Saneamento Básico"
+ },
+ "044100": {
+  "curto": "DER-RJ (estradas)",
+  "nome": "DER-RJ — Fundação Departamento de Estradas de Rodagem"
+ },
+ "045200": {
+  "curto": "Emop (obras públicas)",
+  "nome": "EMOP — Empresa de Obras Públicas do Estado do Rio de Janeiro"
+ },
+ "053100": {
+  "curto": "Ipem",
+  "nome": "IPEM-RJ — Instituto de Pesos e Medidas do Estado do Rio de Janeiro"
+ },
+ "060100": {
+  "curto": "Segurança Institucional",
+  "nome": "GSI — Gabinete de Segurança Institucional do Estado do Rio de Janeiro"
+ },
+ "070100": {
+  "curto": "Infraestrutura e Obras (extinta)",
+  "nome": "Secretaria de Estado de Infraestrutura e Obras (extinta, UG 070100)"
+ },
+ "080100": {
+  "curto": "Vice-Governadoria",
+  "nome": "Vice-Governadoria do Estado"
+ },
+ "090100": {
+  "curto": "Procuradoria Geral do Estado",
+  "nome": "PGE-RJ — Procuradoria Geral do Estado"
+ },
+ "096100": {
+  "curto": "Fundo da PGE",
+  "nome": "FUNPERJ — Fundo Especial da Procuradoria Geral do Estado"
+ },
+ "100100": {
+  "curto": "Ministério Público",
+  "nome": "MPRJ — Ministério Público do Estado do Rio de Janeiro"
+ },
+ "106100": {
+  "curto": "Fundo do Ministério Público",
+  "nome": "FEMP — Fundo Especial do Ministério Público"
+ },
+ "110100": {
+  "curto": "Defensoria Pública",
+  "nome": "DPGE — Defensoria Pública Geral do Estado"
+ },
+ "116100": {
+  "curto": "Fundo da Defensoria Pública",
+  "nome": "FUNDPERJ — Fundo Especial da Defensoria Pública"
+ },
+ "120200": {
+  "curto": "Logística da Fazenda",
+  "nome": "Subsecretaria de Recursos Logísticos da Secretaria de Estado de Fazenda"
+ },
+ "123400": {
+  "curto": "Rioprevidência",
+  "nome": "RIOPREVIDÊNCIA — Fundo Único de Previdência do Estado do RJ"
+ },
+ "123401": {
+  "curto": "Rioprevidência (Alerj)",
+  "nome": "RIOPREVIDÊNCIA — Fundo Único de Previdência, Alerj"
+ },
+ "123402": {
+  "curto": "Rioprevidência (TCE)",
+  "nome": "RIOPREVIDÊNCIA — Fundo Único de Previdência, Tribunal de Contas"
+ },
+ "123403": {
+  "curto": "Rioprevidência (TJ)",
+  "nome": "RIOPREVIDÊNCIA — Fundo Único de Previdência, Tribunal de Justiça"
+ },
+ "123404": {
+  "curto": "Rioprevidência (Executivo)",
+  "nome": "RIOPREVIDÊNCIA — Fundo Único de Previdência, Poder Executivo"
+ },
+ "123410": {
+  "curto": "Rioprevidência (MP)",
+  "nome": "RIOPREVIDÊNCIA — Fundo Único de Previdência, Ministério Público"
+ },
+ "123414": {
+  "curto": "Plano previdenciário (Executivo)",
+  "nome": "Fundo do Plano Previdenciário do Estado do Rio de Janeiro, Poder Executivo"
+ },
+ "123422": {
+  "curto": "Proteção Social dos Militares",
+  "nome": "Fundo do Sistema de Proteção Social dos Militares do Estado do Rio de Janeiro"
+ },
+ "123425": {
+  "curto": "Rioprevidência (administração)",
+  "nome": "RIOPREVIDÊNCIA — Fundo Único de Previdência, taxa de administração"
+ },
+ "123499": {
+  "curto": "Plano previdenciário",
+  "nome": "Fundo do Plano Previdenciário do Estado do Rio de Janeiro"
+ },
+ "124100": {
+  "curto": "Ceperj",
+  "nome": "CEPERJ — Fundação Centro Estadual de Estatísticas, Pesquisas e Formação de Servidores Públicos"
+ },
+ "130100": {
+  "curto": "Agricultura",
+  "nome": "Secretaria de Estado de Agricultura, Pecuária, Pesca e Abastecimento"
+ },
+ "133100": {
+  "curto": "Iterj",
+  "nome": "ITERJ — Instituto de Terras e Cartografia do ERJ"
+ },
+ "134100": {
+  "curto": "Fiperj (pesca)",
+  "nome": "FIPERJ — Fundação Instituto de Pesca do Estado do Rio de Janeiro"
+ },
+ "135300": {
+  "curto": "Emater-Rio",
+  "nome": "EMATER-RIO — Empresa de Assistência Técnica e Extensão Rural do Estado do Rio de Janeiro"
+ },
+ "135400": {
+  "curto": "Pesagro-Rio",
+  "nome": "PESAGRO-RIO — Empresa de Pesquisa Agropecuária do Estado do Rio de Janeiro"
+ },
+ "136200": {
+  "curto": "Fundo de Defesa Agropecuária",
+  "nome": "FUNDEAGRO — Fundo Estadual de Defesa Agropecuária"
+ },
+ "137100": {
+  "curto": "Caserj (armazéns e silos)",
+  "nome": "CASERJ — Companhia de Armazéns e Silos do Estado do Rio de Janeiro"
+ },
+ "137200": {
+  "curto": "Ceasa",
+  "nome": "CEASA-RJ — Centrais de Abastecimento do Estado do Rio de Janeiro"
+ },
+ "140100": {
+  "curto": "Casa Civil",
+  "nome": "Secretaria de Estado da Casa Civil"
+ },
+ "150100": {
+  "curto": "Cultura e Economia Criativa",
+  "nome": "Secretaria de Estado de Cultura e Economia Criativa"
+ },
+ "154100": {
+  "curto": "Funarj",
+  "nome": "FUNARJ — Fundação Anita Mantuano de Artes do Estado do Rio de Janeiro"
+ },
+ "154300": {
+  "curto": "Theatro Municipal",
+  "nome": "Fundação Teatro Municipal do Rio de Janeiro"
+ },
+ "154400": {
+  "curto": "Museu da Imagem e do Som",
+  "nome": "FMIS — Fundação Museu da Imagem e do Som"
+ },
+ "156100": {
+  "curto": "Fundo de Cultura",
+  "nome": "Fundo Estadual de Cultura"
+ },
+ "160100": {
+  "curto": "Defesa Civil e Bombeiros",
+  "nome": "Secretaria de Estado de Defesa Civil e Corpo de Bombeiros Militar"
+ },
+ "166100": {
+  "curto": "Fundo dos Bombeiros",
+  "nome": "FUNESBOM — Fundo Especial do Corpo de Bombeiros"
+ },
+ "170100": {
+  "curto": "Esporte e Lazer",
+  "nome": "Secretaria de Estado de Esporte e Lazer"
+ },
+ "173100": {
+  "curto": "Suderj",
+  "nome": "SUDERJ — Superintendência de Desportos do Estado do Rio de Janeiro"
+ },
+ "180100": {
+  "curto": "Educação",
+  "nome": "SEEDUC — Secretaria de Estado de Educação"
+ },
+ "197100": {
+  "curto": "Cehab",
+  "nome": "CEHAB-RJ — Companhia Estadual de Habitação do Rio de Janeiro"
+ },
+ "200100": {
+  "curto": "Fazenda",
+  "nome": "SEFAZ — Secretaria de Estado de Fazenda"
+ },
+ "200900": {
+  "curto": "Finanças (concessionárias)",
+  "nome": "Subsecretaria de Finanças da Fazenda, pagamento de concessionárias"
+ },
+ "203100": {
+  "curto": "Loterj",
+  "nome": "LOTERJ — Loteria do Estado do Rio de Janeiro"
+ },
+ "206100": {
+  "curto": "Fundo da Administração Fazendária",
+  "nome": "FAF — Fundo Especial de Administração Fazendária"
+ },
+ "210100": {
+  "curto": "Planejamento e Gestão",
+  "nome": "SEPLAG — Secretaria de Estado de Planejamento e Gestão"
+ },
+ "210600": {
+  "curto": "Subsecretaria Militar",
+  "nome": "Subsecretaria Militar do Gabinete de Segurança Institucional"
+ },
+ "210700": {
+  "curto": "Degase",
+  "nome": "DEGASE — Departamento Geral de Ações Socioeducativas"
+ },
+ "213200": {
+  "curto": "Rio Metrópole",
+  "nome": "Instituto Rio Metrópole (Região Metropolitana do Rio de Janeiro)"
+ },
+ "213600": {
+  "curto": "Procon",
+  "nome": "PROCON-RJ — Autarquia de Proteção e Defesa do Consumidor"
+ },
+ "216500": {
+  "curto": "Fundo da Região Metropolitana",
+  "nome": "FDRM — Fundo de Desenvolvimento da Região Metropolitana"
+ },
+ "217100": {
+  "curto": "Metrô (em liquidação)",
+  "nome": "Companhia do Metropolitano do Rio de Janeiro, em liquidação"
+ },
+ "217200": {
+  "curto": "CTC (em liquidação)",
+  "nome": "CTC-RJ — Companhia de Transportes Coletivos do Estado do Rio de Janeiro, em liquidação"
+ },
+ "217300": {
+  "curto": "Flumitrens (em liquidação)",
+  "nome": "FLUMITRENS — Companhia Fluminense de Trens Urbanos, em liquidação"
+ },
+ "220100": {
+  "curto": "Desenvolvimento Econômico",
+  "nome": "Secretaria de Estado de Desenvolvimento Econômico, Indústria, Comércio e Serviços"
+ },
+ "223200": {
+  "curto": "Junta Comercial",
+  "nome": "JUCERJA — Junta Comercial do Estado do Rio de Janeiro"
+ },
+ "226100": {
+  "curto": "Fundo de Recuperação dos Municípios",
+  "nome": "FREMF — Fundo de Recuperação Econômica de Municípios Fluminenses"
+ },
+ "226200": {
+  "curto": "Fundo do Microcrédito",
+  "nome": "FEMPO — Fundo Estadual de Fomento ao Microcrédito Produtivo Orientado"
+ },
+ "227100": {
+  "curto": "Codin",
+  "nome": "CODIN — Companhia de Desenvolvimento Industrial do Estado do Rio de Janeiro"
+ },
+ "240100": {
+  "curto": "Ambiente",
+  "nome": "Secretaria de Estado do Ambiente e Sustentabilidade"
+ },
+ "240200": {
+  "curto": "Saneamento da Baía de Guanabara",
+  "nome": "PSAM — Programa de Saneamento Ambiental da Baía de Guanabara"
+ },
+ "243100": {
+  "curto": "Engenharia e Arquitetura",
+  "nome": "IEEA — Instituto Estadual de Engenharia e Arquitetura"
+ },
+ "243200": {
+  "curto": "Inea",
+  "nome": "INEA — Instituto Estadual do Ambiente"
+ },
+ "246300": {
+  "curto": "Fundo de Recursos Hídricos",
+  "nome": "FUNDRHI — Fundo Estadual de Recursos Hídricos"
+ },
+ "250100": {
+  "curto": "Administração Penitenciária",
+  "nome": "Secretaria de Estado de Administração Penitenciária"
+ },
+ "254100": {
+  "curto": "Santa Cabrini",
+  "nome": "Fundação Santa Cabrini"
+ },
+ "256100": {
+  "curto": "Fundo Penitenciário",
+  "nome": "FUESP — Fundo Especial Penitenciário"
+ },
+ "260100": {
+  "curto": "Segurança (extinta)",
+  "nome": "Secretaria de Estado de Segurança (extinta, UG 260100)"
+ },
+ "260200": {
+  "curto": "Segurança Pública",
+  "nome": "Secretaria de Estado de Segurança Pública"
+ },
+ "260400": {
+  "curto": "Polícia Civil",
+  "nome": "SEPOL — Secretaria de Estado de Polícia Civil"
+ },
+ "261100": {
+  "curto": "Polícia Militar",
+  "nome": "SEPM — Secretaria de Estado de Polícia Militar"
+ },
+ "263100": {
+  "curto": "Detran",
+  "nome": "DETRAN-RJ — Departamento de Trânsito do Estado do Rio de Janeiro"
+ },
+ "263200": {
+  "curto": "Instituto de Segurança Pública",
+  "nome": "ISP — Instituto de Segurança Pública"
+ },
+ "266100": {
+  "curto": "Fundo da Acadepol",
+  "nome": "Fundo Especial da Academia de Polícia (Acadepol)"
+ },
+ "266200": {
+  "curto": "Fundo da Polícia Civil",
+  "nome": "FUNESPOL — Fundo Especial da Polícia Civil"
+ },
+ "266500": {
+  "curto": "Fundo da Polícia Militar",
+  "nome": "FUNESPOM — Fundo Especial da Polícia Militar"
+ },
+ "270100": {
+  "curto": "Desenv. Regional e Pesca",
+  "nome": "SEDIPAF — Secretaria de Estado de Desenvolvimento Regional do Interior, Pesca e Agricultura Familiar"
+ },
+ "290100": {
+  "curto": "Saúde (secretaria)",
+  "nome": "SES — Secretaria de Estado de Saúde"
+ },
+ "293100": {
+  "curto": "Iaserj",
+  "nome": "IASERJ — Instituto de Assistência dos Servidores do Estado do Rio de Janeiro"
+ },
+ "294200": {
+  "curto": "Fundação Saúde",
+  "nome": "Fundação Saúde do Estado do Rio de Janeiro"
+ },
+ "296100": {
+  "curto": "Fundo Estadual de Saúde",
+  "nome": "FES — Fundo Estadual de Saúde"
+ },
+ "297100": {
+  "curto": "Instituto Vital Brazil",
+  "nome": "IVB — Instituto Vital Brazil S.A."
+ },
+ "300100": {
+  "curto": "Trabalho e Renda",
+  "nome": "SETRAB — Secretaria de Estado de Trabalho e Renda"
+ },
+ "306200": {
+  "curto": "Fundo do Trabalho",
+  "nome": "FTRJ — Fundo do Trabalho do Estado do Rio de Janeiro"
+ },
+ "310100": {
+  "curto": "Transportes",
+  "nome": "SETRAM — Secretaria de Estado de Transporte e Mobilidade Urbana"
+ },
+ "313300": {
+  "curto": "Detro",
+  "nome": "DETRO-RJ — Departamento de Transportes Rodoviários do Estado do Rio de Janeiro"
+ },
+ "316100": {
+  "curto": "Fundo de Transportes",
+  "nome": "Fundo Estadual de Transportes"
+ },
+ "317100": {
+  "curto": "Coderte (rodoviárias)",
+  "nome": "CODERTE — Companhia de Desenvolvimento Rodoviário e Terminais do Estado do Rio de Janeiro"
+ },
+ "317200": {
+  "curto": "Central Logística",
+  "nome": "CENTRAL — Companhia Estadual de Engenharia de Transportes e Logística"
+ },
+ "317300": {
+  "curto": "RioTrilhos",
+  "nome": "RIOTRILHOS — Companhia de Transportes sobre Trilhos do Estado do Rio de Janeiro"
+ },
+ "320100": {
+  "curto": "Assistência Social (extinta)",
+  "nome": "SEASDH — Secretaria de Estado de Assistência Social e Direitos Humanos (extinta, UG 320100)"
+ },
+ "324200": {
+  "curto": "Fundação Leão XIII",
+  "nome": "Fundação Leão XIII"
+ },
+ "326100": {
+  "curto": "Fundo de Assistência Social",
+  "nome": "FEAS — Fundo Estadual de Assistência Social"
+ },
+ "353100": {
+  "curto": "DRM (recursos minerais)",
+  "nome": "DRM-RJ — Departamento de Recursos Minerais"
+ },
+ "370200": {
+  "curto": "Encargos gerais (Fazenda)",
+  "nome": "Encargos Gerais do Estado, recursos sob supervisão da Fazenda"
+ },
+ "370300": {
+  "curto": "Precatórios judiciais",
+  "nome": "Encargos Gerais do Estado, precatórios judiciais"
+ },
+ "370301": {
+  "curto": "Requisições de pequeno valor",
+  "nome": "Encargos Gerais do Estado, requisições de pequeno valor (RPV)"
+ },
+ "370500": {
+  "curto": "Dívida pública",
+  "nome": "Encargos Gerais do Estado, dívida pública"
+ },
+ "390100": {
+  "curto": "Comunicação Social",
+  "nome": "Subsecretaria de Comunicação Social"
+ },
+ "390200": {
+  "curto": "Comunicação Social (descentralizada)",
+  "nome": "Subsecretaria de Comunicação Social, recursos descentralizados"
+ },
+ "400100": {
+  "curto": "Ciência e Tecnologia",
+  "nome": "SECTI — Secretaria de Estado de Ciência, Tecnologia e Inovação"
+ },
+ "403200": {
+  "curto": "Proderj",
+  "nome": "PRODERJ — Centro de Tecnologia de Informação e Comunicação do Estado do Rio de Janeiro"
+ },
+ "404100": {
+  "curto": "Faperj",
+  "nome": "FAPERJ — Fundação Carlos Chagas Filho de Amparo à Pesquisa do Estado do Rio de Janeiro"
+ },
+ "404310": {
+  "curto": "Uerj",
+  "nome": "UERJ — Universidade do Estado do Rio de Janeiro, administração central"
+ },
+ "404340": {
+  "curto": "Hospital Pedro Ernesto (Uerj)",
+  "nome": "HUPE — Hospital Universitário Pedro Ernesto (Uerj)"
+ },
+ "404350": {
+  "curto": "Uerj Zona Oeste",
+  "nome": "UERJ-ZO — Universidade do Estado do Rio de Janeiro, campus Zona Oeste"
+ },
+ "404400": {
+  "curto": "Faetec",
+  "nome": "FAETEC — Fundação de Apoio à Escola Técnica do Estado do Rio de Janeiro"
+ },
+ "404500": {
+  "curto": "Uenf",
+  "nome": "UENF — Universidade Estadual do Norte Fluminense Darcy Ribeiro"
+ },
+ "404600": {
+  "curto": "Cecierj",
+  "nome": "CECIERJ — Fundação Centro de Ciências e Educação Superior a Distância do Estado do Rio de Janeiro"
+ },
+ "404700": {
+  "curto": "Uezo (extinta)",
+  "nome": "UEZO — Centro Universitário Estadual da Zona Oeste (extinto, UG 404700)"
+ },
+ "406100": {
+  "curto": "Fundo Tecnológico (Fatec)",
+  "nome": "FATEC — Fundo de Apoio ao Desenvolvimento Tecnológico"
+ },
+ "424100": {
+  "curto": "FIA (infância e adolescência)",
+  "nome": "FIA — Fundação para a Infância e Adolescência"
+ },
+ "430100": {
+  "curto": "Turismo",
+  "nome": "SETUR — Secretaria de Estado de Turismo"
+ },
+ "437100": {
+  "curto": "TurisRio",
+  "nome": "TURISRIO — Companhia de Turismo do Estado do Rio de Janeiro"
+ },
+ "490100": {
+  "curto": "Desenvolvimento Social",
+  "nome": "Secretaria de Estado de Desenvolvimento Social e Direitos Humanos"
+ },
+ "496420": {
+  "curto": "Fundo da Pessoa Idosa",
+  "nome": "FUNDEPI — Fundo Estadual de Defesa dos Direitos da Pessoa Idosa"
+ },
+ "500100": {
+  "curto": "Controladoria Geral",
+  "nome": "CGE-RJ — Controladoria Geral do Estado do Rio de Janeiro"
+ },
+ "506100": {
+  "curto": "Fundo do Controle Interno",
+  "nome": "FACI — Fundo de Aprimoramento do Controle Interno"
+ },
+ "530100": {
+  "curto": "Infraestrutura e Obras",
+  "nome": "SEIOP — Secretaria de Estado de Infraestrutura e Obras Públicas"
+ },
+ "540100": {
+  "curto": "Representação em Brasília",
+  "nome": "Secretaria Extraordinária de Representação do Governo em Brasília"
+ },
+ "570100": {
+  "curto": "Governo",
+  "nome": "SEGOV — Secretaria de Estado de Governo"
+ },
+ "580100": {
+  "curto": "Transformação Digital",
+  "nome": "SETD — Secretaria de Estado de Transformação Digital"
+ },
+ "590100": {
+  "curto": "Mulher",
+  "nome": "Secretaria de Estado da Mulher"
+ },
+ "600100": {
+  "curto": "Juventude e Envelhecimento",
+  "nome": "SEIJES — Secretaria de Estado Intergeracional de Juventude e Envelhecimento Saudável"
+ },
+ "610100": {
+  "curto": "Gabinete do Governador",
+  "nome": "Secretaria de Estado do Gabinete do Governador"
+ },
+ "620100": {
+  "curto": "Defesa do Consumidor (antiga)",
+  "nome": "SEDCON — Secretaria de Estado de Defesa do Consumidor (UG 620100)"
+ },
+ "620200": {
+  "curto": "Defesa do Consumidor",
+  "nome": "SEDCON — Secretaria de Estado de Defesa do Consumidor"
+ },
+ "640100": {
+  "curto": "Energia e Economia do Mar",
+  "nome": "SEENEMAR — Secretaria de Estado de Energia e Economia do Mar"
+ },
+ "650100": {
+  "curto": "Habitação",
+  "nome": "SEHIS — Secretaria de Estado de Habitação de Interesse Social"
+ },
+ "660100": {
+  "curto": "Cidades",
+  "nome": "SECID — Secretaria de Estado das Cidades"
+ }
+}
