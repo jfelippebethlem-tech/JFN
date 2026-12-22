@@ -121,7 +121,7 @@ def test_galao_litro_e_frasco_viram_a_menor_unidade(tmp_path):
     g = CP.buscar_grupos("alcool", db_path=db)["grupos"]
     assert len(g) == 1 and g[0]["unidade_medida"] == "mL"
     assert (g[0]["min"], g[0]["mediana"], g[0]["max"]) == (0.007, 0.008, 0.01)
-    assert {e["unidade"] for e in g[0]["embalagens"]} == {"Frasco 500 ML", "Litro", "Galão 5 L"}
+    assert {e["unidade"] for e in g[0]["embalagens"]} == {"Frasco 500 mL", "Litro", "Galão 5 L"}
 
 
 def test_carro_so_se_compara_com_a_mesma_categoria(tmp_path):
@@ -185,3 +185,10 @@ def test_so_o_nome_coletivo_nao_e_equivalencia():
     for n, un, dim in (("acucar", "embalagem 1,00 kg", "g"), ("cafe", "pacote 500,00 g", "g"), ("agua sanitaria", "frasco 1,00 l", "ml"),
                        ("cimento portland", "saco 50,00 kg", "g")):
         assert _so_o_nome(n, un, dim) is None, n
+
+
+def test_embalagem_e_rotulo_legiveis():
+    from compliance_agent.comparador_precos import _embalagem, rotulo_item
+    assert {_embalagem(u) for u in ("Embalagem 1,00 KG", "EMBALAGEM 1,00 KG", "Embalagem 1 KG")} == {"Embalagem 1 kg"}
+    assert _embalagem("UNIDADE 0,00") == "Unidade" and _embalagem("Frasco 0,50 L") == "Frasco 0,50 L"
+    assert rotulo_item('"Açúcar"') == "Açúcar"

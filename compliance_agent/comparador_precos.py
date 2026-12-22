@@ -143,12 +143,19 @@ def _leitura_usual(dim: str, mediana: float) -> dict | None:
     return {"unidade": nome, "mediana": _preco(mediana * tam)}
 
 
+def _embalagem(un: str | None) -> str:
+    """'EMBALAGEM 1,00 KG' e 'Embalagem 1 KG' são a mesma embalagem; 'UNIDADE 0,00' é só unidade."""
+    t = re.sub(r"(\d),0+(?!\d)", r"\1", " ".join(str(un or "").split()))
+    t = re.sub(r"\s+0$", "", t).capitalize()
+    return re.sub(r"\bml\b", "mL", re.sub(r"\bl\b", "L", t))
+
+
 def _resumo_nav(grp: dict) -> dict:
     """Uma linha do catálogo. `unidade_medida` = a unidade única da grandeza; `embalagens` = como foi vendido."""
     itens = grp["itens"]
     emb: dict[str, int] = defaultdict(int)
     for r in itens:
-        emb[" ".join(str(r["un"] or "").split())] += 1
+        emb[_embalagem(r["un"])] += 1
     exemplo = max((rotulo_item(r.get("detalhe") or r["d"]) for r in itens), key=len)
     return {"grupo": grp["id"], "unidade_medida": grp["unidade"], "exemplo": exemplo, "equivalencia": itens[0]["_como"],
             "embalagens": [{"unidade": k, "n": n} for k, n in sorted(emb.items(), key=lambda x: -x[1])[:8]],
@@ -242,7 +249,7 @@ def rotulo_item(d: str | None) -> str:
     """Descrição para EXIBIR. 29/11/2026: 82 de 2.181 grupos do catálogo vinham com a descrição da fonte repetida
     ("Controle Qualidade - Laboratório Controle Qualidade - Laboratório") e o painel mostrava o título em dobro.
     Só colapsa a repetição EXATA das duas metades; não muda agrupamento nem a descrição gravada."""
-    t = " ".join(str(d or "").split())
+    t = " ".join(str(d or "").split()).strip("\"'* ")
     pal = t.split(" ")
     h = len(pal) // 2
     return " ".join(pal[:h]) if len(pal) >= 2 and len(pal) % 2 == 0 and pal[:h] == pal[h:] else t
@@ -518,7 +525,7 @@ def comparar(grupo: str, unidade: str | None = None, db_path: str | None = None,
                 "a_conferir": [compra(r) for r in sorted(grp["isolados"], key=lambda r: -r["pn"])][:40],
                 "orgaos": orgaos, "fornecedores": fornecedores[:60],
                 "explicacao": (f"Preço por {grp['unidade']}, mediano por órgão e por fornecedor. {val[0]['_como'].capitalize()}. "
-                               "'vs_geral' = quantas vezes acima/abaixo da mediana geral do item "
+                               "A coluna «× a mediana» diz quantas vezes o preço está acima ou abaixo da mediana do item "
                                "(>1 paga/cobra mais caro; <1 mais barato)."),
                 "ressalva": RESSALVA}
     finally:
