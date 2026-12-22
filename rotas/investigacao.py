@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 import sqlite3
 from pathlib import Path
@@ -931,6 +932,27 @@ def _cache_calc(chave: str, ttl: int, calcular):
         return _cache_put(chave, calcular())
 
 
+_PROCESSOS_FORA = _threading.Semaphore(2)     # a VM-1 tem 2 vCPU: o pré-aquecimento renova uma dúzia de cálculos de uma vez
+
+
+def _noutro_processo(funcao, prazo: int = 900, **args) -> dict:
+    """Calcula `funcao(**args)`, função de módulo, FORA do processo do painel e em prioridade baixa (tudo em JSON).
+    22/12/2026, flagrado por py-spy: a renovação em segundo plano de `nomcand:v2` lia o CSV do TSE em Python puro por
+    29 s e, com a trava do interpretador disputada, o painel INTEIRO ficou até 60 s sem responder a cada hora."""
+    import subprocess
+    import sys
+    codigo = ("import importlib, json, sys; m, f = sys.argv[1].split(':'); "
+              "json.dump(getattr(importlib.import_module(m), f)(**json.loads(sys.argv[2])), sys.stdout, ensure_ascii=False)")
+    alvo = f"{funcao.__module__}:{funcao.__qualname__}"
+    with _PROCESSOS_FORA:
+        r = subprocess.run(["nice", "-n", "10", sys.executable, "-c", codigo, alvo, json.dumps(args)],
+                           cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, encoding="utf-8",
+                           timeout=prazo, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    if r.returncode:
+        raise RuntimeError(f"{alvo}: {(r.stderr or '').strip()[-300:]}")
+    return json.loads(r.stdout)
+
+
 @router.get("/api/certames/lista")
 def api_certames_lista(esfera: str = "prefeitura", limite: int = 600, q: str = ""):
     """Recorte do painel (esfera estado|prefeitura, 600, sem busca): visão `certames_<esfera>` (E15, sem TTL)."""
@@ -1057,15 +1079,8 @@ def api_nomeados_candidatos(request: Request, esfera: str = "estado", limite: in
     folha (Câmara Municipal = municipal). Lógica e motivo em `compliance_agent/nomeados_candidatos.py`."""
     from compliance_agent import nomeados_candidatos as _N
 
-    def _calc():
-        con = _ro()
-        try:
-            return _N.cruzar(con)
-        finally:
-            con.close()
-
     try:
-        base = _cache_calc("nomcand:v2", 3600, _calc)   # single-flight + SWR; o prewarm de 30 min o mantém quente
+        base = _cache_calc("nomcand:v2", 3600, lambda: _noutro_processo(_N.cruzar_base))   # single-flight + SWR; o prewarm de 30 min o mantém quente
         lim = max(1, min(int(limite or 50000), 50000))
         # ~4 MB de JSON: serializar a cada visita custava 3 s a load 20. O corpo pronto fica guardado enquanto a
         # base for a MESMA — chave = instante em que a base foi calculada (o que o cache grava), nunca id() de

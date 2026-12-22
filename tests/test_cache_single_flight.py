@@ -61,3 +61,15 @@ def test_cache_vence_quando_o_codigo_que_o_calcula_muda(monkeypatch):
         assert inv._cache_get("comp:prova", 10**12) == {"ok": True}
     finally:
         inv._cache.pop("comp:prova", None)
+
+
+def test_calculo_pesado_roda_fora_do_processo_do_painel():
+    """22/12/2026: `nomcand:v2` renovado numa thread deixava o painel inteiro até 60 s mudo."""
+    import json
+    import platform
+
+    import pytest
+    assert inv._noutro_processo(platform.node) == platform.node()
+    assert inv._noutro_processo(json.loads, s='{"ação": [1]}') == {"ação": [1]}
+    with pytest.raises(RuntimeError, match="JSONDecodeError"):       # o erro do filho chega a quem pediu
+        inv._noutro_processo(json.loads, s="{")

@@ -12,7 +12,7 @@ import sqlite3
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from rotas.investigacao import RAIZ, _cache_calc, _ro, logger
+from rotas.investigacao import RAIZ, _cache_calc, _noutro_processo, _ro, logger
 
 router = APIRouter()
 
@@ -28,7 +28,7 @@ def api_intel_sancionadas(limite: int = 60):
         from compliance_agent.cruzamentos_intel import ler_cache_intel, sancionadas_contratadas
         d = ler_cache_intel("sancionadas_contratadas")
         if not d:
-            d = _cache_calc("intel:sanc", 3600, lambda: sancionadas_contratadas())
+            d = _cache_calc("intel:sanc", 3600, lambda: _noutro_processo(sancionadas_contratadas))
         d = dict(d)
         # teto explícito 1000 > n atual (770): cobre a base inteira (~839 KB, leitura de cache)
         d["empresas"] = d.get("empresas", [])[:max(1, min(int(limite or 60), 1000))]
@@ -203,7 +203,7 @@ def api_intel_radar(limite: int = 100):
         d = ler_cache_intel("radar_risco")
         if not d:
             lim = max(1, min(int(limite or 100), 300))
-            d = _cache_calc(f"intel:radar:{lim}", 3600, lambda: radar_risco(limite=lim))
+            d = _cache_calc(f"intel:radar:{lim}", 3600, lambda: _noutro_processo(radar_risco, limite=lim))
         from compliance_agent.proveniencia_manchetes import anexar
         return JSONResponse(anexar("/api/intel/radar", d))
     except Exception as exc:  # noqa: BLE001
@@ -296,7 +296,7 @@ def api_intel_fornecedor_dependente(limite: int = 120):
     try:
         from compliance_agent.cruzamentos_intel import fornecedor_dependente
         lim = max(1, min(int(limite or 120), 300))
-        d = _cache_calc(f"intel:dep:{lim}", 3600, lambda: fornecedor_dependente(limite=lim))
+        d = _cache_calc(f"intel:dep:{lim}", 3600, lambda: _noutro_processo(fornecedor_dependente, limite=lim))
         return JSONResponse(d)
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
@@ -308,7 +308,7 @@ def api_intel_corrida_dezembro(limite: int = 120):
     try:
         from compliance_agent.cruzamentos_intel import corrida_dezembro
         lim = max(1, min(int(limite or 120), 300))
-        d = _cache_calc(f"intel:dez:{lim}", 600, lambda: corrida_dezembro(limite=lim))
+        d = _cache_calc(f"intel:dez:{lim}", 600, lambda: _noutro_processo(corrida_dezembro, limite=lim))
         return JSONResponse(d)
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
@@ -360,7 +360,7 @@ def api_intel_escalada(limite: int = 120, esfera: str = ""):
         from compliance_agent.cruzamentos_intel import escalada_preco
         lim = max(1, min(int(limite or 120), 300))
         ck = f"intel:escal:{lim}:{esfera or 'todas'}"
-        d = _cache_calc(ck, 3600, lambda: escalada_preco(limite=lim, esfera=esfera or None))
+        d = _cache_calc(ck, 3600, lambda: _noutro_processo(escalada_preco, limite=lim, esfera=esfera or None))
         return JSONResponse(d)
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
@@ -374,7 +374,7 @@ def api_intel_sobrepreco(limite: int = 120, esfera: str = ""):
         from compliance_agent.cruzamentos_intel import sobrepreco
         lim = max(1, min(int(limite or 120), 300))
         ck = f"intel:sobre:{lim}:{esfera or 'todas'}"
-        d = _cache_calc(ck, 3600, lambda: sobrepreco(limite=lim, esfera=esfera or None))
+        d = _cache_calc(ck, 3600, lambda: _noutro_processo(sobrepreco, limite=lim, esfera=esfera or None))
         return JSONResponse(d)
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)

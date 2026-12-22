@@ -167,6 +167,15 @@ def _comissionado(cargo: str, vinculo: str) -> bool:
     return "COMISS" in normalizar(f"{cargo} {vinculo}")
 
 
+def cruzar_base() -> dict:
+    """`cruzar` sobre a compliance.db do repo, só leitura — roda em processo próprio (29 s de Python puro)."""
+    con = sqlite3.connect(f"file:{RAIZ / 'data' / 'compliance.db'}?mode=ro", uri=True)
+    try:
+        return cruzar(con)
+    finally:
+        con.close()
+
+
 def cruzar(con: sqlite3.Connection, tse_dir: Path = TSE_DIR) -> dict:
     """Cruzamento completo. Não corta: devolve TODAS as pessoas e os totais reais."""
     cands, cobertura = carregar_candidatos(tse_dir, con)

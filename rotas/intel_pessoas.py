@@ -15,7 +15,7 @@ from typing import Optional
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from rotas.investigacao import RAIZ, _cache_calc, _cache_get, _cache_put, _ro
+from rotas.investigacao import RAIZ, _cache_calc, _cache_get, _cache_put, _noutro_processo, _ro
 
 router = APIRouter()
 
@@ -131,7 +131,7 @@ def api_intel_fenix(limite: int = 120):
     try:
         from compliance_agent.cruzamentos_intel import empresa_fenix
         lim = max(1, min(int(limite or 120), 300))
-        d = _cache_calc(f"intel:fenix:{lim}", 3600, lambda: empresa_fenix(limite=lim))
+        d = _cache_calc(f"intel:fenix:{lim}", 3600, lambda: _noutro_processo(empresa_fenix, limite=lim))
         from compliance_agent.proveniencia_manchetes import anexar
         return JSONResponse(anexar("/api/intel/fenix", d))
     except Exception as exc:  # noqa: BLE001
@@ -155,7 +155,7 @@ def api_intel_porta_giratoria(limite: int = 120):
     try:
         from compliance_agent.cruzamentos_intel import porta_giratoria
         lim = max(1, min(int(limite or 120), 300))
-        d = _cache_calc(f"intel:porta:{lim}", 3600, lambda: porta_giratoria(limite=lim))
+        d = _cache_calc(f"intel:porta:{lim}", 3600, lambda: _noutro_processo(porta_giratoria, limite=lim))
         return JSONResponse(d)
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
@@ -167,7 +167,7 @@ def api_intel_nepotismo_cruzado(limite: int = 60):
     try:
         from compliance_agent.cruzamentos_intel import nepotismo_cruzado
         lim = max(1, min(int(limite or 60), 200))
-        d = _cache_calc(f"intel:nepcruz:{lim}", 3600, lambda: nepotismo_cruzado(limite=lim))
+        d = _cache_calc(f"intel:nepcruz:{lim}", 3600, lambda: _noutro_processo(nepotismo_cruzado, limite=lim))
         return JSONResponse(d)
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
@@ -180,7 +180,7 @@ def api_intel_nepotismo(limite: int = 120):
     try:
         from compliance_agent.cruzamentos_intel import nepotismo
         lim = max(1, min(int(limite or 120), 300))
-        d = _cache_calc(f"intel:nep:{lim}", 3600, lambda: nepotismo(limite=lim))
+        d = _cache_calc(f"intel:nep:{lim}", 3600, lambda: _noutro_processo(nepotismo, limite=lim))
         return JSONResponse(d)
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
@@ -207,7 +207,7 @@ def api_intel_socio_servidor(limite: int = 1000):
     try:
         from compliance_agent.cruzamentos_intel import socio_servidor
         lim = max(1, min(int(limite or 1000), 2000))
-        d = _cache_calc(f"intel:socserv2:{lim}", 6 * 3600, lambda: socio_servidor(limite=lim))
+        d = _cache_calc(f"intel:socserv2:{lim}", 6 * 3600, lambda: _noutro_processo(socio_servidor, limite=lim))
         return JSONResponse(d)
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
