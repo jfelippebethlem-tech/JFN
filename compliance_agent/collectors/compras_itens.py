@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sqlite3
 import time
 import urllib.error
@@ -21,6 +22,10 @@ import urllib.parse
 import urllib.request
 
 from compliance_agent.collectors.arquivos import abrir_banco, caminho_db
+from compliance_agent.collectors.pncp import CNPJ_PCRJ
+from compliance_agent.territorio.atribui_estado import CNPJ_ESTADO
+
+logger = logging.getLogger(__name__)
 
 URL = "https://dadosabertos.compras.gov.br/modulo-contratacoes/2.1_consultarItensContratacoes_PNCP_14133_Id"
 PAUSA_S = 0.4         # em série: a fonte devolve 429 com pedidos simultâneos
@@ -63,8 +68,8 @@ def _pagina(url: str) -> dict | None:
             if e.code == 404:
                 return {"resultado": []}
             espera = max(espera, int(e.headers.get("Retry-After") or 0) + 1)   # a fonte diz quanto esperar
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as e:
+            logger.warning("compras_itens: tentativa %s sem resposta (%s)", tentativa + 1, e)
         time.sleep(espera)
     return None
 
@@ -83,9 +88,9 @@ def pendentes(con: sqlite3.Connection, limite: int) -> list[str]:
     return [r[0] for r in con.execute(
         "SELECT certame FROM pncp_resultado r WHERE ordem_classificacao=1 AND valor_unitario>0 "
         f"AND length(unidade_codigo)=6 AND data_pub <= date('now','-{CARENCIA_DIAS} day') "
-        "AND orgao_cnpj <> '42498600000171' "
+        "AND orgao_cnpj <> ? "
         "AND NOT EXISTS (SELECT 1 FROM pncp_item_detalhe d WHERE d.certame=r.certame) GROUP BY certame "
-        "ORDER BY MAX(orgao_cnpj = '42498733000148') DESC, MAX(data_pub) DESC LIMIT ?", (limite,))]
+        "ORDER BY MAX(orgao_cnpj = ?) DESC, MAX(data_pub) DESC LIMIT ?", (CNPJ_ESTADO, CNPJ_PCRJ, limite))]
 
 
 def coletar(con: sqlite3.Connection, limite: int = 4000, buscar=baixar) -> dict:

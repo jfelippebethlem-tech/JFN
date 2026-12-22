@@ -11,7 +11,6 @@ compliance_agent.briefing  # [cli]
 compliance_agent.calibrar  # [cli]
 compliance_agent.collectors.alerj_transparencia  # [cli] 6 funções de teste
 compliance_agent.collectors.datajud  # [cli] 11 funções de teste
-compliance_agent.enrich.exif  # [biblioteca] 8 funções de teste
 compliance_agent.eval_groundtruth  # [cli]
 compliance_agent.notifications.test_telegram  # [cli] 1 funções de teste
 compliance_agent.pcrj.dossie_prioritarios  # [cli]

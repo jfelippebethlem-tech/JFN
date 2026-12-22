@@ -236,3 +236,11 @@ venv, `pytest tests/ -q --timeout=900 --ignore=tests/test_sei_pagina_de_unidade.
 - Catracas: `except Exception` 1.545 → **1.526** (baseline 1.534 → 1.526); `pass` mudo 150 → **145**.
 - `[anotado]` sem índice git a cópia remota dá 10 `RuntimeError` em `test_regra_catracas` e pula a catraca de
   excepts; `tools/testar_na_vm2.sh` já cria o índice — rodar a suíte por ele, não por cópia crua.
+
+## Adendo de 22/12/2026 — as 8 bibliotecas sem chamador
+- Ligadas ao dossiê: `osint/timeline`, `reporting/quesitos_diligencia`, `editais/dosimetria`, `knowledge/doutrina` (só tese verificada).
+- Retiradas: `sei/indice` (banco nunca existiu), `contratos/estado` (repetia sanção e emenda), `vantajosidade` (nenhum
+  contrato prorrogado com preço comparável), `enrich/exif` (invólucro do ExifTool; a extração útil é `forense/pdf_metadados`).
+- Autor do PDF NÃO serve de sinal de conluio no acervo do SEI: em 7.792 processos e 469.471 PDFs, 22 grupos juntam propostas
+  de empresas diferentes sob o mesmo autor, e o nome se repete por órgão — é quem fez a planilha-modelo que o órgão manda a
+  todos. O J5 só vale com o arquivo original da plataforma de licitação.

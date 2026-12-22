@@ -5,7 +5,7 @@ Cada FUNÇÃO (registry|sanctions|ownership|leaks|links) tem uma interface e mú
 de prioridade (base ungated primeiro, enricher gated depois). Fallback automático; cache SQLite com TTL
 para respeitar rate limits (é cache, não base); toda resposta carrega proveniência (fonte+data+estado).
 
-AGREGA — não substitui — os módulos enrich/* (opensanctions, aleph, midia_adversa, exif): a camada
+AGREGA — não substitui — os módulos enrich/* (opensanctions, aleph, midia_adversa): a camada
 providers oferece a interface unificada/robusta; os enrich seguem usáveis e podem ser backends aqui.
 """
 from __future__ import annotations
