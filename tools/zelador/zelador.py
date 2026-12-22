@@ -235,7 +235,9 @@ def perfis() -> dict[str, Perfil]:
                 Raiz(HOME / "JFN-worker" / "data" / "sei_cache", "sei_pdf", idade_dias=2, subpastas="integra_*",
                      padrao="*.pdf", lote_mb=300, parcial=True),
             ],
-            teto_gb=60.0,
+            # 22/12/2026 (dono: «deixar ele com o maximo de storage possivel para minhas questoes pessoais»): libera a cada
+            # 5 GB (antes só no fim: ciclo interrompido não liberava nada) e leva até 200 GB por ciclo
+            teto_gb=200.0, liberar_a_cada_gb=5,
             caches_regeneraveis=[".cache/pip", ".cache/uv"],
             # 1.221 pastas de artefato de navegador órfãs nas sessões (15–24/11, ~100 GB)
             limpar_tmp_da_porta=True, tmp_globs=[str(HOME / "JFN-sessoes" / "*" / "tmp" / "playwright-artifacts-*"),
@@ -398,6 +400,12 @@ def _ler_fila(arquivos: list) -> set[str] | None:
     return s
 
 
+def vivos(arquivos: list[Path]) -> list[Path]:
+    """Os que ainda existem. 22/12/2026: o E7 (`arquivar`) apaga do mesmo cache o que acabou de guardar; UM arquivo que
+    sumiu entre a lista e o pacote abortava o ciclo inteiro — em duas noites 145 e 60 GB prontos não saíram do C:."""
+    return [f for f in arquivos if f.exists()]
+
+
 def coletar(c: Ciclo) -> None:
     teto = c.teto_gb * 1e9
     total = 0
@@ -457,6 +465,8 @@ def coletar(c: Ciclo) -> None:
             if raiz.so_backup and A.ja_na_nuvem(c.con, ass):
                 c.recusados["já na nuvem (só backup)"] = c.recusados.get("já na nuvem (só backup)", 0) + 1
                 continue
+            if not (bons := vivos(bons)):       # o E7 arquivou e apagou enquanto a lista era montada
+                continue
             tam = sum(f.stat().st_size for f in bons)
             if raiz.modo != "arquivos" and tam > shutil.disk_usage(A._tmp_base()).free - 1e9:
                 c.recusados["maior que o espaço para empacotar"] = c.recusados.get("maior que o espaço para empacotar", 0) + 1
@@ -503,6 +513,12 @@ def enviar(c: Ciclo) -> None:
             return
         try:
             base = alvo if raiz.modo != "arquivos" else alvo.parent
+            if len(ficaram := vivos(arquivos)) != len(arquivos):
+                c.acoes.append(f"{len(arquivos) - len(ficaram)} arquivo(s) já arquivado(s) por outro estágio: fora do pacote")
+                arquivos = ficaram
+                if not arquivos:
+                    continue
+                ass = A.assinatura_de(arquivos, base)
             ja = A.unidade_do_indice(c.con, ass, arquivos, base, raiz.original)
             if ja is not None:                  # já subiu antes: só reconfere (neste ciclo) — sem reenviar
                 res = A.reconferir_unidade(c.con, c.rc, ja, c.id)
@@ -530,6 +546,11 @@ def enviar(c: Ciclo) -> None:
                 c.enviados.append((u, raiz))
                 c.acoes.append(f"guardado {u.chave} ({tam / 1e6:.1f} MB, {len(arquivos)} arq.) → {sorted(res)}")
                 pendente += tam
+        except FileNotFoundError as e:           # sumiu DURANTE o pacote: nada subiu; o resto vai no próximo ciclo
+            if e.filename and Path(e.filename) in arquivos and not Path(e.filename).exists():
+                c.acoes.append(f"pacote desfeito, {Path(e.filename).name} saiu no meio (próximo ciclo leva o resto): {alvo}")
+            else:
+                c.falhar(f"erro ao enviar {alvo}: {e}")
         except (OSError, A.ErroArmazenamento) as e:
             c.falhar(f"erro ao enviar {alvo}: {e}")
         finally:

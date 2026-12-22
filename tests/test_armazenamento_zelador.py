@@ -1927,3 +1927,30 @@ def test_disco_local_so_na_maquina_que_o_monta(tmp_path, monkeypatch):
     assert A._no_disco_local("hd2:frio/nao.tar") is None and A._no_disco_local("gdrive:frio/x.tar") is None
     monkeypatch.setenv("JFN_MAQUINA", "vm2")
     assert A._no_disco_local("hd2:frio/x.tar") is None
+
+
+def test_arquivo_que_o_e7_apaga_no_meio_nao_aborta_o_ciclo(amb, monkeypatch):
+    """22/12/2026: um PDF arquivado por outro estágio durante o ciclo cancelava a liberação de tudo."""
+    tmp, raiz = amb
+    perfil = Z.Perfil("teste", raizes=[Z.Raiz(raiz, "sei_pdf", idade_dias=1, subpastas="integra_*", padrao="*.pdf")],
+                      aviso_disco_pct=101)
+    Z.rodar(perfil, aplicar=False, rc=NuvemFalsa(tmp / "nuvem"), con=A.conectar(), avisar_fn=lambda t: True)
+    todos = _arquivos(raiz)
+    orig_enviar, orig_pacote, n = Z.enviar, A.unidade_pacote, []
+
+    def enviar(c):
+        todos[0].unlink()                                  # some ANTES do pacote da 1ª pasta
+        return orig_enviar(c)
+
+    def pacote(alvo, arquivos, *a, **k):
+        if alvo != todos[0].parent and not n:              # some DURANTE o pacote da 2ª pasta
+            n.append(sorted(arquivos)[-1])
+            n[0].unlink()
+        return orig_pacote(alvo, arquivos, *a, **k)
+    monkeypatch.setattr(Z, "enviar", enviar)
+    monkeypatch.setattr(A, "unidade_pacote", pacote)
+    rel = Z.rodar(perfil, aplicar=True, rc=NuvemFalsa(tmp / "nuvem"), con=A.conectar(), avisar_fn=lambda t: True,
+                  ensaio_flag=Z.ESTADO / "ensaio_ok-teste.json")
+    assert rel["status"] == "ok" and rel["falhas"] == [] and rel["enviados"] == 1
+    sobrou = _arquivos(raiz)
+    assert sobrou and all(f.parent == n[0].parent for f in sobrou)      # a 2ª pasta fica inteira para o próximo ciclo

@@ -1740,8 +1740,8 @@ rotinas:
     efeito: {descricao: 'Alívio de disco (vm2): rodou até o fim', so_rc: 'rc 0 + JSON com disco antes/depois e apagados (diário em data/logs/alivio_disco.jsonl)'}
   zelador_itcampo_se_precisar:
     estagio: E17
-    descricao: 'Zelador do it-campo sempre que necessário: de hora em hora com o C: ≥ 80%; leva ao HD2 os PDFs parados há 2 dias (dono 21/12/2026: «corrija tudo isso»)'
-    comando: ['{py}', tools/zelador/zelador.py, --perfil, itcampo, --aplicar, --se-precisar, '80']
+    descricao: 'Zelador do it-campo sempre que necessário: de hora em hora com o C: ≥ 40%; leva ao HD2 os PDFs parados há 2 dias (dono 22/12/2026: o disco dele é pessoal, o JFN usa o mínimo)'
+    comando: ['{py}', tools/zelador/zelador.py, --perfil, itcampo, --aplicar, --se-precisar, '40']
     env: {JFN_MAQUINA: itcampo, JFN_DESTINO_REOBTIVEL: 'hd2,gdrive'}
     nos: [itcampo]
     timeout_s: 21600
