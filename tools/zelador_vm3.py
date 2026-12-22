@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 """Zelador da VM-3, rodado DA VM-1: mede o disco de lá e, se precisar, apaga só o que se regenera sozinho.
 
-12/12/2026 (dono: «zelador é pro it-campo, vm1, 2 e 3»): a VM-3 não é nó do motor — não tem o repositório, o rclone
-nem credencial de nuvem, e o HD2 não a aceita (`so_no`). O que mora lá (AIDEA, AICOACH, corvo-nfse) é código com
-repositório próprio; acervo do JFN não há. Então o zelador de lá não ENVIA nada: vigia o disco de hora em hora e,
-no limiar, limpa cache de pacote e log velho. Se ainda assim o disco ficar acima do limiar, sai rc 2 — a rotina
-aparece como falha em vez de «feita» (limpeza que não resolve é assunto de gente, não de mais limpeza).
+12/12/2026 (dono: «zelador é pro it-campo, vm1, 2 e 3»): sem rclone nem credencial de nuvem, o zelador de lá não
+ENVIA nada. 18/12 ela virou nó de captura e, em 21/12, tinha 129 GB de PDF e disco a 88%: a limpeza de cache não
+liberava nada e o arquivamento (E7, na VM-2/it-campo) seguia a ordem de chegada, com 162 mil na fila. Agora, no
+limiar, o zelador também passa à FRENTE do E7 os maiores PDFs que moram lá (4 mil arquivos = 18 GB); depois de
+guardados no HD2 com md5, a rotina `limpar_copias_vm3` apaga a cópia. Se ainda assim o disco ficar acima do limiar,
+sai rc 2 — a rotina aparece como falha em vez de «feita».
 
     python -m tools.zelador_vm3 --ensaio
     python -m tools.zelador_vm3 --aplicar --se-precisar 80
@@ -26,6 +27,35 @@ LIMPEZA = ("npm cache clean --force >/dev/null 2>&1; rm -rf ~/.cache/pip ~/.cach
 MEDIR = "df --output=pcent,avail -B1 / | tail -1"
 
 
+# o E7 entra na fila com 80 (config/fluxo.yaml); 78 passa à frente sem furar o E4/E5, que saem antes de 60
+PRIORIDADE_NORMAL, PRIORIDADE_FRENTE, MAIORES = 80, 78, 3000
+
+
+def adiantar_arquivo(captura=None, fluxo=None) -> int:
+    """Os maiores PDFs que moram na VM-3 e ainda não foram ao frio passam à frente na fila do E7. Devolve quantos."""
+    from compliance_agent.aplicacao.estagios import fatos as E8
+    from compliance_agent.fluxo import fila
+    cap = captura or E8._conectar_captura({})
+    flx = fluxo or fila.conectar()
+    try:
+        shas = [r[0] for r in cap.execute(
+            "SELECT b.sha256 FROM binario_onde b WHERE b.no = 'vm3' AND NOT EXISTS (SELECT 1 FROM arquivamento a "
+            "WHERE a.sha256 = b.sha256 AND a.apagado) GROUP BY b.sha256 ORDER BY max(coalesce(b.bytes, 0)) DESC "
+            "LIMIT %s", (MAIORES * 5,))]                     # 5x: a maioria ainda espera o texto e não tem job do E7
+        n = flx.execute(
+            "UPDATE fluxo.jobs SET prioridade = %s WHERE id IN (SELECT id FROM fluxo.jobs WHERE tipo = 'arquivar' "
+            "AND estado = 'fila' AND prioridade = %s AND payload->>'sha256' = ANY(%s) "
+            "ORDER BY array_position(%s::text[], payload->>'sha256') LIMIT %s FOR UPDATE SKIP LOCKED)",
+            (PRIORIDADE_FRENTE, PRIORIDADE_NORMAL, shas, shas, MAIORES)).rowcount
+        flx.commit()
+        return n
+    finally:
+        if captura is None:
+            cap.close()
+        if fluxo is None:
+            flx.close()
+
+
 def ssh(comando: str, timeout: int = 300) -> subprocess.CompletedProcess:
     return subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", HOST, comando],
                           capture_output=True, text=True, timeout=timeout)
@@ -42,7 +72,7 @@ def medir(ssh_fn=ssh) -> tuple[float, int] | None:
     return float(p[0].rstrip("%")), int(p[1])
 
 
-def rodar(aplicar: bool, limiar: float | None, ssh_fn=ssh) -> tuple[int, dict]:
+def rodar(aplicar: bool, limiar: float | None, ssh_fn=ssh, adiantar=adiantar_arquivo) -> tuple[int, dict]:
     antes = medir(ssh_fn)
     if antes is None:
         return 75, {"erro": "VM-3 inacessível ou df ilegível: não mediu"}
@@ -55,6 +85,10 @@ def rodar(aplicar: bool, limiar: float | None, ssh_fn=ssh) -> tuple[int, dict]:
         ssh_fn(LIMPEZA, timeout=900)
     except (OSError, subprocess.SubprocessError) as e:
         return 75, {**rel, "erro": f"limpeza não rodou: {type(e).__name__}"}
+    try:
+        rel["arquivo_adiantado"] = adiantar()
+    except Exception as e:                                  # PG fora do ar não esconde a medição do disco
+        rel["erro_adiantar"] = f"{type(e).__name__}: {str(e)[:200]}"
     depois = medir(ssh_fn)
     if depois is None:
         return 75, {**rel, "erro": "não mediu depois da limpeza"}
