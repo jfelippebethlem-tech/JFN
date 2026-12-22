@@ -1480,6 +1480,9 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
              regras: list | None = None) -> dict:
     p = preparar(processo, fatos, eixos=eixos, con_cap=con_cap, textos_lidos=textos_ja_julgados(con, so=E8.saidas_do_processo(con_cap, processo)),
                  origem=origem_da_ficha(ficha))
+    herdadas, docs_herdados, motor_anterior = julgamentos_proprios(con, p)
+    if herdadas:          # entra na chave: o laudo que saiu vazio por este defeito tinha a MESMA chave e nunca se refaria
+        p.chave = chave_laudo(processo, [p.chave, f"herda:{len(herdadas)}"], p.fatos_sha, eixos)
     base = {"processo": processo, "chave": p.chave, "fatias": [f.chave for f in p.fatias], "fatias_julgadas_agora": 0,
             "fonte_texto": p.fonte_texto, "docs_reaproveitados": len(p.reusos)}
     v = laudo_vigente(con, processo)
@@ -1488,7 +1491,6 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
     cnpj_ok = bool(re.sub(r"\D", "", cnpj or "")) or any(f.get("tipo") == "cnpj" for f in fatos)
     cerebro = cerebro if cerebro is not None else {"estado": INDISPONIVEL, "motivo": "não consultado"}
     contribs, invalidas = [], []
-    herdadas, docs_herdados, motor_anterior = julgamentos_proprios(con, p)
     motor = (motor_anterior if not p.fatias else None) or modelo
     pre = getattr(juiz, "pre_lote", None)                  # Batch API: todas as fatias sem resposta num lote só
     if pre is not None:

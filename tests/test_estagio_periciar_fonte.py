@@ -86,3 +86,21 @@ def test_e11_versao_nova_herda_o_que_o_proprio_processo_ja_julgou(cap, pg, sem_l
     assert v2["eixos"]["execucao"]["achados"] == v1["eixos"]["execucao"]["achados"] != []
     assert not v2["eixos"]["execucao"].get("achados_reaproveitados")      # nem perde nem conta em dobro
     assert P.efeito_ok(P.conferir(pg, r2, con_cap=cap))
+    assert P.periciar(pg, proc, j, fatos=fato, **ver)["ja_periciado"]     # estável: repetir não cria versão
+
+
+@precisa_pg
+def test_e11_laudo_que_saiu_vazio_por_reuso_proprio_se_refaz(cap, pg, sem_legado, monkeypatch):
+    proc = "999002/000034/2026"
+    _semear(cap, sem_legado / "t", [_decreto("sei:911", "Decreto 48.692 (911)")], proc=proc)
+    j = _Juiz()
+    ver = dict(ob_paga=10.0, cnpj="11222333000181", con_cap=cap)
+    P.periciar(pg, proc, j, fatos=[], **ver)
+    fato = [{"tipo": "cnpj", "valor": "11222333000181", "doc_id": "sei:911", "citacao": "x", "estado": "ok"}]
+    with monkeypatch.context() as m:                                      # como era antes do conserto
+        m.setattr(P, "julgamentos_proprios", lambda con, p: ([], set(), None))
+        P.periciar(pg, proc, j, fatos=fato, **ver)
+    assert P.laudo_vigente(pg, proc)["laudo"]["cobertura"]["docs_julgados"] == 0
+    r = P.periciar(pg, proc, j, fatos=fato, **ver)
+    assert r["versao"] == 3 and len(j.chamadas) == 1
+    assert P.laudo_vigente(pg, proc)["laudo"]["cobertura"]["docs_julgados"] == 1
