@@ -82,19 +82,25 @@ def tags_of(fm: dict, body: str) -> list[str]:
     return sorted({str(x).lstrip("#").lower() for x in t} | {x.lower() for x in TAG_RE.findall(body)})
 
 
+def _titulo(h: str | None) -> str:
+    """Cabeçalho sem o número da comunidade do graphify, que muda a cada geração do GRAPH_REPORT (1.898 trechos refeitos)."""
+    return re.sub(r"^Community \d+ - ", "", h or "")
+
+
 def vetores(c, nota_id: int | None, title: str, pieces: list[tuple[str | None, str]]) -> list:
     """Um vetor por trecho; o de trecho que não mudou vem do banco. 22/12/2026: editar uma linha recalculava a nota inteira
     (112 mil trechos gravados para 14 mil vivos; rodada de 50 min e 2,5 GB na VM-2)."""
-    ja: dict[tuple[str | None, str], object] = {}
+    ja: dict[tuple[str, str], object] = {}
+    chaves = [(_titulo(h), t) for h, t in pieces]
     if nota_id is not None:
         dono = c.execute("SELECT title FROM notes WHERE id=%s", (nota_id,)).fetchone()
         if dono and dono[0] == title:                      # o título entra no texto do vetor: mudou, refaz tudo
-            ja = {(h, t): v for h, t, v in c.execute(
+            ja = {(_titulo(h), t): v for h, t, v in c.execute(
                 "SELECT heading, content, emb FROM chunks WHERE note_id=%s AND emb IS NOT NULL", (nota_id,))}
-    faltam = list(dict.fromkeys(x for x in pieces if x not in ja))
+    faltam = list(dict.fromkeys(x for x in chaves if x not in ja))
     if faltam:
-        ja.update(zip(faltam, embed([f"{title} — {h or ''}\n{t}" for h, t in faltam])))
-    return [ja[x] for x in pieces]
+        ja.update(zip(faltam, embed([f"{title} — {h}\n{t}" for h, t in faltam])))
+    return [ja[x] for x in chaves]
 
 
 def run(full: bool = False) -> dict:

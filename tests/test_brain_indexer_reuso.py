@@ -45,3 +45,10 @@ def test_titulo_mudou_ou_nota_nova_recalcula_tudo(monkeypatch):
     assert m.vetores(con, 7, "Outro título", [("A", "um")]) == ["v:Outro título — A\num"]
     assert m.vetores(con, None, "Nota", [("A", "um")]) == ["v:Nota — A\num"]
     assert m.vetores(con, None, "Nota", []) == [] and len(pedidos) == 2
+
+
+def test_comunidade_renumerada_pelo_graphify_nao_recalcula(monkeypatch):
+    pedidos = []
+    m = _modulo(monkeypatch, pedidos)
+    con = _Con("GRAPH", [('Community 474 - "a.py"', "Nodes", "velho")])
+    assert m.vetores(con, 7, "GRAPH", [('Community 501 - "a.py"', "Nodes")]) == ["velho"] and not pedidos
