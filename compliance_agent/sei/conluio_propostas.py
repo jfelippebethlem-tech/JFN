@@ -80,14 +80,17 @@ def _pares(itens_a: list[dict], itens_b: list[dict]) -> list[tuple[float, float]
             usados_a.add(i); usados_b.add(j)
             out.append((float(sa[i]["valor_unitario"]), float(it["valor_unitario"])))
     cand = []
+    # uma normalização por item, não uma por comparação (23/12/2026: 250 × 250 itens levavam mais de 1 min)
+    livres_b = [(j, _n(y.get("descricao", "")), _medidas(y.get("descricao", ""))) for j, y in enumerate(sb)
+                if j not in usados_b]
     for i, x in enumerate(sa):
         if i in usados_a:
             continue
         na, ma = _n(x.get("descricao", "")), _medidas(x.get("descricao", ""))
-        for j, y in enumerate(sb):
-            if j in usados_b or _medidas(y.get("descricao", "")) != ma:
+        for j, nb, mb in livres_b:
+            if mb != ma:
                 continue
-            s = fuzz.token_set_ratio(na, _n(y.get("descricao", "")))
+            s = fuzz.token_set_ratio(na, nb)
             if s >= SIM_MIN:
                 cand.append((s, i, j))
     for s, i, j in sorted(cand, reverse=True):

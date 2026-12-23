@@ -1522,6 +1522,9 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
              regras: list | None = None) -> dict:
     p = preparar(processo, fatos, eixos=eixos, con_cap=con_cap, textos_lidos=textos_ja_julgados(con, so=E8.saidas_do_processo(con_cap, processo)),
                  origem=origem_da_ficha(ficha))
+    if regras is not None:        # 23/12/2026: propostas lado a lado — cada fatia só vê a sua
+        from compliance_agent.sei import propostas_autos
+        regras = [*regras, *propostas_autos.regra([(d, x["titulo"], x["texto"]) for d, x in p.originais.items()])]
     herdadas, docs_herdados, motor_anterior = julgamentos_proprios(con, p)
     if herdadas:          # entra na chave: o laudo que saiu vazio por este defeito tinha a MESMA chave e nunca se refaria
         p.chave = chave_laudo(processo, [p.chave, f"herda:{len(herdadas)}"], p.fatos_sha, p.eixos)

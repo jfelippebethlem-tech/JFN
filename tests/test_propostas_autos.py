@@ -80,7 +80,7 @@ def test_positivo_mesma_planilha_com_outro_nome():
                                                                                      fator=lambda i: 1.0))
 
 
-COPIA = ("Declaramos que os preços ofertados contemplão todos os custos diretos e indiretos da execução do objeto licitado; "
+COPIA = ("Os preços ofertados contemplão todos os custos diretos e indiretos necessarios à perfeita execução dos serviços de apoio; "
          "Nossa equipe tecnica possue mais de vinte anos de esperiencia na gestão de unidades hospitalares do estado; "
          "O prazo de mobilisação das equipes será de quinze dias corridos contados da assinatura do instrumento contratual; ")
 
@@ -154,3 +154,131 @@ def test_numero_e_titulo():
     assert A.numero("R$ 14,099.43") == A.numero("14.099,43") == 14099.43 and A.numero("12/2026") is None
     assert A.eh_proposta("Proposta - ECO RIO (124364455)") and A.eh_proposta("Cotação empresa X")
     assert not A.eh_proposta("Despacho sobre Proposta") and not A.eh_proposta("Proposta Orçamentária 2026")
+
+
+# ── o que chega à perícia ─────────────────────────────────────────────────────────────────────────────────────
+CNPJ = {"ALFA SERVICOS": "11.222.333/0001-81", "BETA GESTAO": "11.444.777/0001-61", "GAMA SAUDE": "14.625.837/0001-30",
+        "DELTA": "28.470.707/0001-80"}
+
+
+def doc(p, cnpj=None):
+    nome = p["titulo"].split(" - ", 1)[1]
+    pgs = [f"{t}\n\nCNPJ: {cnpj or CNPJ[nome]}" if n == 1 else t for n, t in p["paginas"].items()]
+    return (p["id"], p["titulo"], "\f".join(pgs))
+
+
+def test_regra_so_fala_quando_ha_o_que_apontar():
+    from compliance_agent import pericia_regras as PR
+    honesta = proposta("GAMA SAUDE", 3, "1000003")
+    assert A.regra([doc(honesta)]) == [] and A.regra([doc(honesta), doc(proposta("DELTA", 4, "1000004"))]) == []
+    r, = A.regra([doc(proposta(**BASE)), doc(proposta("BETA GESTAO", 2, "1000002", fator=lambda i: .95)), doc(honesta)])
+    assert r.sinal is True and "48 itens com a mesma diferença de -5.00%" in r.resumo and "GAMA" not in r.resumo
+    assert {e["doc_id"] for e in r.evidencias} == {"sei:1000001", "sei:1000002"} and "R_PROPOSTAS_GEMEAS" in PR.premissas([r])
+
+
+def test_regra_que_falha_se_declara(monkeypatch):
+    monkeypatch.setattr(A, "do_processo", lambda d: 1 / 0)
+    r, = A.regra([])
+    assert r.sinal is None and r.estado == "INDISPONIVEL" and "ZeroDivisionError" in r.resumo
+
+
+def test_modelo_do_orgao_nos_autos_afasta_o_texto_igual():
+    a, b = proposta("ALFA SERVICOS", 1, "1000001", texto=COPIA), proposta("BETA GESTAO", 2, "1000002", texto=COPIA)
+    assert A.regra([doc(a), doc(b)]) and A.regra([doc(a), doc(b), ("sei:1", "Edital 10/2026", COPIA)]) == []
+
+
+def lista(id_, nome, precos):
+    return {"id": id_, "titulo": f"Proposta - {nome}", "paginas": {1: "x"}, "_itens": [
+        {"descricao": f"{c} {e}", "valor_unitario": v} for (c, e), v in
+        zip(((c, e) for c in CARGOS for e in ESCALAS), precos)]}
+
+
+def test_negativo_um_item_caro_nao_vira_reta_de_precos(monkeypatch):
+    """Gerador de R$ 900 mil no meio de miudezas: a regressão dá R² ≈ 1 com preços independentes."""
+    r1, r2 = random.Random(11), random.Random(12)
+    a = [r1.uniform(5, 90) for _ in range(20)] + [900_000.0]
+    b = [r2.uniform(5, 90) for _ in range(20)] + [855_000.0]
+    monkeypatch.setattr(A, "valores", lambda pgs: set())
+    ps = [lista("1", "ALFA SERVICOS", a), lista("2", "BETA GESTAO", b)]
+    its = {p["titulo"]: p["_itens"] for p in ps}
+    monkeypatch.setattr(A, "itens", lambda pgs: its[pgs[1]])
+    for p in ps:
+        p["paginas"] = {1: p["titulo"]}
+    assert A.comparar(ps)["indicios"] == []
+
+
+def test_positivo_reta_com_centavos_arredondados(monkeypatch):
+    """5% a menos em tudo, com os itens baratos arredondados para o real: continua sendo a mesma lista."""
+    r = random.Random(13)
+    a = [r.uniform(6, 12_000) for _ in range(30)]
+    b = [round(x * .95) if x < 500 else round(x * .95, 2) for x in a]
+    ps = [lista("1", "ALFA SERVICOS", a), lista("2", "BETA GESTAO", b)]
+    its = {p["titulo"]: p["_itens"] for p in ps}
+    monkeypatch.setattr(A, "itens", lambda pgs: its[pgs[1]])
+    for p in ps:
+        p["paginas"] = {1: p["titulo"]}
+    assert {i["tipo"] for i in A.comparar(ps)["indicios"]} & {"markup_uniforme", "markup_linear"}
+
+
+# ── falsos positivos vistos na varredura do acervo real (23/12/2026) ──────────────────────────────────────────
+@pytest.mark.parametrize("titulo", [
+    "Pesquisa DE PREÇOS APROVADA - SIGA (96913892)", "Pesquisa de Preços Contrato da Secr. de Est (147225838)",
+    "Checklist Pesquisa de Preços (136191200)", "Anexo V - Declaração Independente de Proposta (41885022)",
+    "Anexo RESPOSTA DE DILIGÊNCIA - CORREÇÃO DE PROPOSTA - M (110372413)", "Anexo JULGAMENTO DAS PROPOSTAS INICIADO",
+    "Relatório analitico de pesquisa de preços", "Pesquisa de Preços Atas SRP (107014052)"])
+def test_negativo_peca_do_orgao_nao_e_proposta(titulo):
+    assert not A.eh_proposta(titulo)
+
+
+def test_negativo_a_mesma_empresa_com_dois_titulos():
+    """«Proposta» e «Proposta - Jornada do Empreendedor» eram a mesma empresa (020003/000191/2026)."""
+    a, b = proposta(**BASE), proposta("JORNADA DO EMPREENDEDOR", 1, "1000009", fator=lambda i: 1.0)
+    assert A.regra([doc(a), doc(b, CNPJ["ALFA SERVICOS"])]) == []
+
+
+def test_negativo_preco_unico_em_varios_lotes(monkeypatch):
+    """12 lotes regionais ao mesmo preço em cada empresa: −12,64% «constante» (030029/010224/2021)."""
+    its = {"Proposta - A": [(f"LOTE {c}", 5302.60) for c in CARGOS], "Proposta - B": [(f"LOTE {c}", 4632.34) for c in CARGOS]}
+    monkeypatch.setattr(A, "itens", lambda pgs: [{"descricao": d, "valor_unitario": v} for d, v in its[pgs[1]]])
+    assert A.comparar([{"titulo": t, "id": t, "paginas": {1: t}, "cnpj": c} for t, c in
+                       (("Proposta - A", "11222333000181"), ("Proposta - B", "11444777000161"))])["indicios"] == []
+
+
+def test_negativo_mapa_do_orgao_que_reune_os_precos():
+    """A «Planilha de Preços» do órgão traz os valores das duas propostas (040014/035275/2025)."""
+    a, b = proposta("ALFA SERVICOS", 1, "1000001"), proposta("BETA GESTAO", 2, "1000002")
+    mapa = {"id": "1000003", "titulo": "Planilha de Preços", "cnpj": "14625837000130",
+            "paginas": {1: "\n".join([*a["paginas"].values(), *b["paginas"].values()])}}
+    assert A.comparar([a, b, mapa])["indicios"] == []
+
+
+def test_negativo_certidao_lei_e_email_do_orgao():
+    chavao = ("Certifica que nesta data a empresa acima identificada encontra-se em situação regular perante o fundo de garantia; "
+              "Prezados, solicitamos o envio da proposta de preços com a maior brevidade possível para instruir os autos do processo; "
+              "Nos termos do artigo 642-A da Consolidação das Leis do Trabalho acrescentado pela Lei 12.440 de 7 de julho de 2011; "
+              "Consulta ao cadastro nacional de empresas punidas no portal da transparência sem nenhum registro encontrado hoje; ")
+    a, b = proposta("ALFA SERVICOS", 1, "1000001", texto=chavao), proposta("BETA GESTAO", 2, "1000002", texto=chavao)
+    assert A.regra([doc(a), doc(b)]) == []
+
+
+def test_trio_que_copia_entre_si_continua_acusado():
+    """Três propostas iguais entre si não são «mapa do órgão»: todas se repetem com todas."""
+    ps = [proposta(n, 1, i, fator=lambda k, f=f: f) for n, i, f in
+          (("ALFA SERVICOS", "1000001", 1), ("BETA GESTAO", "1000002", .97), ("GAMA SAUDE", "1000003", .95))]
+    r, = A.regra([doc(p) for p in ps])
+    assert r.sinal is True and r.resumo.count(" × ") == 3
+
+
+def test_proposta_sem_cnpj_fica_de_fora_e_e_contada():
+    r = A.do_processo([doc(proposta(**BASE)), ("sei:2", "Proposta (2)", "sem empresa identificada")])
+    assert r["indicios"] == [] and r["sem_empresa"] == 1
+
+
+def test_cnpj_do_orgao_cliente_no_cabecalho_nao_tira_a_proposta_da_conta():
+    """020006/000335/2024: 3 propostas saíam da comparação porque o cabeçalho traz também o CNPJ da FIPERJ."""
+    nobeless = ("Nobeless Comercio Varejista 2020 LTDA\n33.234.252/0001-34\nwww.x.com.br\n(21) 3094-0150\nRua A, 23\nBonsucesso\n21.032-150\n"
+                "Proposta Comercial\nPara\nFUNDACAO INSTITUTO DE PESCA\nEndereço do Cliente\n31.930.852/0001-01\nPraça B\n")
+    certlimp = "CERTLIMP\nPag.:\n1\n16.959.875/0001-55\n15:23\nPgto:\n0\n136818\nISENTO\n31.930.852/0001-01\nFantasia : FIPERJ\nCliente :\nFUNDACAO INSTITUTO\n"
+    assert A.cnpj_do_fornecedor(nobeless) == "33234252000134" and A.cnpj_do_fornecedor(certlimp) == "16959875000155"
+    # duas empresas privadas no cabeçalho, nenhuma marcada como cliente: não se adivinha
+    assert A.cnpj_do_fornecedor("EMPRESA A\n33.234.252/0001-34\n1\n2\n3\n4\n5\n6\n7\nEMPRESA B\n16.959.875/0001-55\n") is None
