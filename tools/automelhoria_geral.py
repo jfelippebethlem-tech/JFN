@@ -1378,6 +1378,59 @@ def sensor_rotina_morta() -> list[dict]:
                                   [(t, float(h), m) for t, h, m in presas], rotinas_surdas(rotinas, vivas))
 
 
+# ELO PERDIDO (22/12/2026): três defeitos mudos no mesmo dia, todos com os jobs «feitos» ou à espera — leitura que
+# aguardava texto sem job de texto, laudo vigente zerado por reaproveitar a si mesmo, e consulta esquecida que rodou
+# 2h52 no PG e deixou 11 das 12 vagas de IA do it-campo vazias.
+CONSULTA_LONGA_MIN = 45
+
+
+def problemas_encadeamento(sem_texto: list[str], zerados: list[str], consultas: list[tuple]) -> list[dict]:
+    """`sem_texto`/`zerados` = processos; `consultas` = (pid, minutos, texto). Puro."""
+    out = []
+    if sem_texto:
+        out.append(_p("motor", "elo:sem_texto", f"{len(sem_texto)} processo(s) com a leitura esperando texto que ninguém "
+                      "vai extrair", "ex.: " + ", ".join(sem_texto[:5]),
+                      acao_humana="reabrir o `expandir:texto` da última captura (texto.jobs_da_aquisicao cobre o que falta)"))
+    if zerados:
+        out.append(_p("motor", "elo:laudo_zerado", f"{len(zerados)} laudo(s) vigente(s) sem documento julgado por "
+                      "reaproveitar o próprio processo", "ex.: " + ", ".join(zerados[:5]),
+                      acao_humana="reabrir `periciar:<processo>`: a herança recompõe o laudo sem gastar cota"))
+    for pid, minutos, texto in consultas:
+        out.append(_p("motor", "elo:consulta_longa", f"consulta há {minutos:.0f} min no PG do motor (pid {pid})", texto[:200],
+                      acao_humana="se for SELECT de diagnóstico, `SELECT pg_cancel_backend(pid)`"))
+    return out
+
+
+def sensor_encadeamento() -> list[dict]:
+    sys.path.insert(0, str(_REPO))
+    import psycopg
+
+    from compliance_agent.fluxo import fila
+    try:
+        con = fila.conectar()
+    except psycopg.Error as exc:
+        raise RuntimeError(f"fluxo.jobs ilegível: {type(exc).__name__}: {str(exc)[:120]}") from exc
+    try:
+        con.execute("SET statement_timeout = '90s'")
+        sem_texto = [r[0] for r in con.execute(
+            "WITH pend AS (SELECT DISTINCT payload->>'processo' p FROM jobs WHERE estado IN ('fila', 'reservado') AND "
+            "tipo IN ('texto', 'expandir:texto', 'capturar', 'arvore')) "
+            "SELECT f.payload->>'processo' FROM jobs f LEFT JOIN pend ON pend.p = f.payload->>'processo' "
+            "WHERE f.tipo = 'fatos' AND f.estado = 'fila' AND f.erro_resumo LIKE 'esperando texto%%sem texto do E4%%' "
+            "AND pend.p IS NULL ORDER BY 1").fetchall()]
+        zerados = [r[0] for r in con.execute(
+            "SELECT processo FROM sombra.laudos_v2 WHERE vigente AND coalesce((cobertura->>'docs_julgados')::int, 0) = 0 "
+            "AND jsonb_path_exists(cobertura, '$.docs_reaproveitados[*].de.processo ? (@ == $p)', "
+            "jsonb_build_object('p', processo)) ORDER BY 1").fetchall()]
+        consultas = con.execute(
+            "SELECT pid, extract(epoch FROM now() - query_start) / 60, query FROM pg_stat_activity WHERE state = 'active' "
+            "AND backend_type = 'client backend' AND query_start < now() - make_interval(mins => %s)",
+            (CONSULTA_LONGA_MIN,)).fetchall()
+    finally:
+        con.close()
+    return problemas_encadeamento(sem_texto, zerados, [(p, float(m), q) for p, m, q in consultas])
+
+
 # ACHADO DA PERÍCIA → PADRÃO (dono 15/12/2026: «isso é achado pra aprender e colocar na automelhoria, que deve ser
 # automática a cada achado desse»; regra de 18/11: toda irregularidade achada vira padrão varrido no acervo inteiro).
 # O sensor junta os achados das perícias dos últimos dias pelo fundamento legal (lei + artigo) e separa os que NENHUM
@@ -1491,6 +1544,7 @@ _SENSORES = {"slo": (sensor_slo, "rotinas (SLO)"), "ci": (sensor_ci, "CI"),
              "e18": (sensor_e18, "SLOs do E18 (fluxo.metricas)"),
              "motor": (sensor_motor, "falhas do próprio motor (fluxo.jobs)"),
              "rotina_morta": (sensor_rotina_morta, "rotinas em quarentena sem cura ou presas na fila"),
+             "encadeamento": (sensor_encadeamento, "elos perdidos entre etapas do fluxo"),
              "achados": (sensor_achados, "achados da perícia que ainda não viraram padrão"),
              "avisos": (sensor_avisos, "avisos calados e quedas de serviço")}
 SENSORES = {nome: fn for nome, (fn, _) in _SENSORES.items()}

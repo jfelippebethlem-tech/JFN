@@ -801,3 +801,11 @@ def test_yoda_ponte_caida_vira_item_e_sucesso_limpa():
     assert A.avaliar_falhas_yoda(ponte, [], "2026-12-23 00:00:00") == []            # antiga: já não é notícia
     ruim = {"em": "2026-12-22T15:00:00", "rc": 1, "erro": True}
     assert [p["assinatura"] for p in A.avaliar_falhas_yoda([], [ruim, ruim, {"em": "2026-12-22T15:01:00", "rc": 0}], desde)] == ["yoda:modelo"]
+
+
+def test_elo_perdido_vira_item_e_fluxo_sadio_nao():
+    """22/12/2026: jobs «feitos», nada andando — leitura sem texto a caminho, laudo zerado e consulta esquecida."""
+    assert A.problemas_encadeamento([], [], []) == []
+    itens = A.problemas_encadeamento(["1/1/2026"], ["2/2/2026"], [(42, 172.0, "with v as (select …")])
+    assert [i["assinatura"] for i in itens] == ["motor:elo:sem_texto", "motor:elo:laudo_zerado", "motor:elo:consulta_longa"]
+    assert "172 min" in itens[2]["titulo"] and "encadeamento" in A.SENSORES
