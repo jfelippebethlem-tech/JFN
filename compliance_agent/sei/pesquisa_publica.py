@@ -18,6 +18,7 @@ from __future__ import annotations
 import html as H
 import json
 import re
+import time
 import urllib.parse
 from dataclasses import dataclass, field
 
@@ -78,6 +79,29 @@ def classificar(arvore: Arvore | None) -> str:
     return PUBLICO_COM_DOCS if arvore.com_link else SO_ARVORE
 
 
+_RX_MIOLO = re.compile(rb"(?is)<(script|style|head|title|noscript).*?</\1>")
+TENTATIVAS_DESAFIO, PAUSA_DESAFIO_S = 4, 5.0
+
+
+def eh_desafio(corpo: bytes) -> bool:
+    """A resposta é a página do firewall do SEI (só script, sem uma palavra) e não o documento? 23/12/2026: 85 delas estavam
+    guardadas como peça «em branco», e no lugar da árvore ela virava «processo não encontrado»."""
+    if not corpo or len(corpo) > 20_000 or b"<script" not in corpo[:2000].lower() or b"<img" in corpo.lower():
+        return False
+    return b"eval(function(p,a,c,k" in corpo and not re.sub(rb"<[^>]+>", b"", _RX_MIOLO.sub(b"", corpo)).strip()
+
+
+def pegar(baixar, url: str) -> bytes:
+    """O corpo da URL. O firewall responde com a página dele de vez em quando: espera e pede de novo; se insistir, é FALHA."""
+    for n in range(TENTATIVAS_DESAFIO):
+        if n:
+            time.sleep(PAUSA_DESAFIO_S * n)
+        corpo = baixar(url)
+        if not eh_desafio(corpo):
+            return corpo
+    raise RuntimeError(f"o firewall do SEI respondeu no lugar do conteúdo {TENTATIVAS_DESAFIO} vezes")
+
+
 def resposta_ajax(conteudo: bytes) -> dict:
     """O JSON do AJAX da pesquisa (iso-8859-1 — `r.json()` quebra)."""
     return json.loads(conteudo.decode("iso-8859-1"))
@@ -108,7 +132,7 @@ def consultar(sessao, processo: str) -> tuple[str, Arvore | None]:
     url = buscar(sessao, processo)
     if url is None:
         return NAO_ACHADO, None
-    arv = ler_arvore(sessao.c.get(url).text)
+    arv = ler_arvore(pegar(lambda u: sessao.c.get(u).text.encode(), url).decode())
     return classificar(arv), arv
 
 
@@ -189,7 +213,7 @@ class NavegadorPublico:
             elif x["u"] or x.get("crc"):
                 via_doc = VIA if x["u"] else VIA_CONFERENCIA
                 try:
-                    corpo = baixar(x["u"]) if x["u"] else self._original(processo, x)
+                    corpo = pegar(baixar, x["u"]) if x["u"] else self._original(processo, x)
                 except (OSError, RuntimeError, ValueError) as e:      # rede: o documento fica omitido (recaptura)
                     corpo, v = b"", f"falhou: {type(e).__name__}"
                 if corpo:

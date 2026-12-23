@@ -126,3 +126,38 @@ def test_office_grande_leva_a_folha_colada_ao_ocr_e_ignora_vinculo_ausente(tmp_p
         b'2006/relationships" r:id="rId99"/></externalReferences>')
     ex = T.extrair(_grava(tmp_path, "210.html", _zip(com)))
     assert len(ex["escaneadas"]) == 1 and "Boletim de medição 11 | 48072.5" in "\n".join(p["texto"] for p in ex["paginas"])
+
+
+def _folha_png():
+    import os
+    return fitz.Pixmap(fitz.csRGB, 700, 900, os.urandom(700 * 900 * 3), False).tobytes("png")
+
+
+def test_planilha_estrita_word_so_com_folha_e_opendocument_nao_saem_em_branco(tmp_path):
+    """23/12/2026: quatro arquivos do acervo abriam «sem erro» e vazios nos dois leitores."""
+    import docx
+    import openpyxl
+    wb = openpyxl.Workbook()
+    wb.active.append(["Mapa de preços", "R$ 1.234,56"])
+    wb.save(tmp_path / "m.xlsx")
+    with zipfile.ZipFile(tmp_path / "m.xlsx") as z:
+        estrita = _zip({n: z.read(n).replace(b"schemas.openxmlformats.org/spreadsheetml/2006/", b"purl.oclc.org/ooxml/spreadsheetml/")
+                        .replace(b"schemas.openxmlformats.org/officeDocument/2006/", b"purl.oclc.org/ooxml/officeDocument/")
+                        for n in z.namelist()})
+    ex = T.extrair(_grava(tmp_path, "038.html", estrita))
+    assert "Mapa de preços | R$ 1.234,56" in ex["paginas"][0]["texto"]
+
+    (tmp_path / "f.png").write_bytes(_folha_png())
+    d = docx.Document()
+    d.add_picture(str(tmp_path / "f.png"))
+    d.save(tmp_path / "w.docx")
+    assert T.extrair(_grava(tmp_path, "595.html", (tmp_path / "w.docx").read_bytes()))["escaneadas"]
+
+    ns = ('xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"'
+          ' xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"')
+    xml = (f"<office:document-content {ns}><office:body><text:p>Memória de cálculo</text:p><table:table><table:table-row>"
+           "<table:table-cell><text:p>Servente</text:p></table:table-cell><table:table-cell><text:p>4.170,92</text:p>"
+           "</table:table-cell></table:table-row></table:table></office:body></office:document-content>")
+    ods = _zip({"mimetype": b"application/vnd.oasis.opendocument.spreadsheet", "content.xml": xml.encode()})
+    ex = T.extrair(_grava(tmp_path, "031.html", ods))
+    assert ex["perfil"] == "nativa" and "Memória de cálculo\nServente | 4.170,92" in ex["paginas"][0]["texto"]

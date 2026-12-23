@@ -30,3 +30,44 @@ def test_so_arvore_e_nao_achado():
 
 def test_resposta_do_ajax_em_iso_8859_1():
     assert PP.resposta_ajax('{"html": "Pregão"}'.encode("iso-8859-1")) == {"html": "Pregão"}
+
+
+DESAFIO = (b"<html>\n<head></head>\n<body>\n<script type=\"text/javascript\">\neval(function(p,a,c,k,e,d){return p}('1B 13',57,95,"
+           b"'cookiesession8341'.split('|'),0,{}))</script>\n</body>\n</html>")
+
+
+def test_pagina_do_firewall_nao_e_documento_nem_processo_nao_encontrado(monkeypatch, tmp_path):
+    """23/12/2026: 85 páginas do firewall guardadas como peça «em branco»."""
+    import json
+
+    import pytest
+    monkeypatch.setattr(PP.time, "sleep", lambda s: None)
+    assert PP.eh_desafio(DESAFIO)
+    assert not any(PP.eh_desafio(x) for x in (b"", b"%PDF-1.4", b"<html><script>x</script><p>Despacho</p></html>",
+                                              DESAFIO.replace(b"</body>", b"<p>Despacho</p></body>")))
+    vez = iter([DESAFIO, b"%PDF-1.4 a"])
+    assert PP.pegar(lambda u: next(vez), "u") == b"%PDF-1.4 a"
+    with pytest.raises(RuntimeError, match="firewall"):
+        PP.pegar(lambda u: DESAFIO, "u")
+
+    arv = PP.ler_arvore(_pagina(_LINHA.format(c="Clara", doc=_LINK.format(n="111"), tipo="Ofício 6")))
+    nav = PP.NavegadorPublico(sessao=object(), baixar=lambda u: DESAFIO, consultar_fn=lambda s, p: (PP.PUBLICO_COM_DOCS, arv))
+    m = json.loads((nav.capturar("080002/000001/2026", {}, tmp_path) / "manifest.json").read_text())
+    assert m["completo"] is False and m["docs"][0]["ok"] is False and not m["docs"][0]["arquivo"]
+
+    class S:
+        class c:
+            @staticmethod
+            def get(u):
+                return type("R", (), {"text": DESAFIO.decode()})
+    monkeypatch.setattr(PP, "buscar", lambda s, p: "u")
+    with pytest.raises(RuntimeError, match="firewall"):
+        PP.consultar(S, "080002/000001/2026")
+
+
+def test_pagina_do_firewall_ja_guardada_e_leitura_invalida(tmp_path):
+    from compliance_agent.aplicacao.estagios import texto as T
+    f = tmp_path / "000.html"
+    f.write_bytes(DESAFIO)
+    ex = T.extrair(f)
+    assert ex["perfil"] == T.INVALIDA and "firewall" in ex["invalido"]

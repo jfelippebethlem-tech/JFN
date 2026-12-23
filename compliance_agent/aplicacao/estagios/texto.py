@@ -289,6 +289,12 @@ def _eh_ole(arq: Path) -> bool:
         return f.read(4) == b"\xd0\xcf\x11\xe0"
 
 
+def _desafio(arq: Path) -> bool:
+    """O arquivo guardado é a página do firewall do SEI? «Inválida»: a árvore volta a pedir a peça certa."""
+    from compliance_agent.sei.pesquisa_publica import eh_desafio
+    return arq.stat().st_size <= 20_000 and eh_desafio(arq.read_bytes())
+
+
 def extrair(pdf: Path) -> dict:
     """Texto nativo e perfil de CADA página (1-based). PDF que não abre ⇒ ErroPermanente (o binário é o que é)."""
     import pymupdf as fitz
@@ -315,7 +321,7 @@ def extrair(pdf: Path) -> dict:
                 paginas.append({"pagina": i + 1, "perfil": perfil, "chars": len(t.strip()),
                                 "imagem": round(fr, 4), "tracos": tr, "texto": t})
     composto = QUEBRA.join(p["texto"] for p in paginas)
-    motivo = invalido(composto)
+    motivo = invalido(composto) or ("página do firewall do SEI no lugar do documento" if _desafio(pdf) else "")
     return {**({"pacote": PC.VERSAO} if aberto != pdf else {}),
             "paginas": paginas, "perfil": perfil_documento(paginas, motivo), "invalido": motivo,
             "texto_sha": sha256_texto(composto), "chars": len(composto.strip()),
@@ -602,7 +608,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     try:
         pdf = localizar_binario(con, processo, doc_id, sha, payload.get("arquivo"))
         ex = extracao_feita(con, sha)                        # O8.5: os mesmos bytes não são lidos duas vezes
-        if ex is None or (not ex.get("pacote") and (_eh_ole(pdf) or PC.precisa_derivar(pdf))):     # lido «em branco» até 23/12: refaz
+        if ex is None or (not ex.get("pacote") and (_eh_ole(pdf) or PC.precisa_derivar(pdf) or (not ex["invalido"] and _desafio(pdf)))):     # lido «em branco» até 23/12: refaz
             ex = extrair(pdf)
         lat = caminho_lateral(processo, doc_id, sha, "e4", Path(payload["raiz_texto"]) if payload.get("raiz_texto")
                               else None)

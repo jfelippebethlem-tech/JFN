@@ -4,6 +4,7 @@ Anexo em formato Office caía em `tipo=None` no `_conteudo_via_arvore` e sumia. 
 de medição/faturamento e minuta Word são audit-críticas. Aqui extraímos o texto com as
 libs já presentes:
   .xlsx  → openpyxl        .xls  → xlrd        .docx → python-docx        .xlsb → pyxlsb
+  .ods/.odt → content.xml   planilha «Estrita» (ISO) → reescrita no formato comum antes de abrir
   .doc antigo → antiword (nos 4 nós desde 23/12/2026) e, se ele não ler, LibreOffice (só na VM-1)
 Sem leitor ou ilegível devolve '' honesto, nunca explode. Detecção por magic bytes + content-type.
 """
@@ -12,7 +13,9 @@ from __future__ import annotations
 import io
 import logging
 import os
+import re
 import shutil
+import zipfile
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +92,58 @@ def _do_docx(body: bytes) -> str:
     return "\n".join(partes)
 
 
+_ODF = b"application/vnd.oasis.opendocument"
+_MAX_XML = 200 * 1024 * 1024
+_RX_ESTRITO = re.compile(rb"http://purl\.oclc\.org/ooxml/(\w+)/")
+
+
+def _transicional(body: bytes) -> bytes:
+    """Excel/Word salvo como «Open XML Estrito» usa outros endereços no XML: o openpyxl abre e não vê NENHUMA aba, calado
+    (23/12/2026: 2 planilhas gravadas como página em branco). Troca os endereços pelos comuns; o resto é igual."""
+    with zipfile.ZipFile(io.BytesIO(body)) as zf:
+        nomes = set(zf.namelist())
+        if not any(b"purl.oclc.org/ooxml" in zf.read(n)[:4000] for n in ("xl/workbook.xml", "word/document.xml") if n in nomes):
+            return body
+        novo = io.BytesIO()
+        with zipfile.ZipFile(novo, "w", zipfile.ZIP_DEFLATED) as z:
+            for m in zf.infolist():
+                if m.file_size > _MAX_XML:
+                    raise ValueError(f"{m.filename}: {m.file_size} bytes")
+                d = zf.read(m)
+                if m.filename.endswith((".xml", ".rels")):
+                    d = _RX_ESTRITO.sub(rb"http://schemas.openxmlformats.org/\1/2006/", d)
+                z.writestr(m.filename, d)
+    return novo.getvalue()
+
+
+def _eh_odf(body: bytes) -> bool:
+    if body[:4] != _ZIP or b"mimetype" not in body[:200]:
+        return False
+    try:
+        with zipfile.ZipFile(io.BytesIO(body)) as zf:
+            return zf.read("mimetype").startswith(_ODF)
+    except _ERROS_PARSE:
+        return False
+
+
+def _do_odf(body: bytes) -> str:
+    """.ods/.odt (LibreOffice): cada linha de tabela vira uma linha; parágrafo fora de tabela, outra."""
+    from lxml import etree
+    with zipfile.ZipFile(io.BytesIO(body)) as zf:
+        if zf.getinfo("content.xml").file_size > _MAX_XML:
+            raise ValueError("content.xml acima do teto")
+        raiz = etree.fromstring(zf.read("content.xml"), etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True))
+    tab, txt = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}", "{urn:oasis:names:tc:opendocument:xmlns:text:1.0}"
+    linhas = []
+    for el in raiz.iter(tab + "table-row", txt + "p", txt + "h"):
+        if el.tag == tab + "table-row":
+            cels = [" ".join("".join(p.itertext()).strip() for p in c.iter(txt + "p", txt + "h")).strip() for c in el]
+            linhas.append(" | ".join(c for c in cels if c))
+        elif next(el.iterancestors(tab + "table-row"), None) is None:
+            linhas.append("".join(el.itertext()).strip())
+    return "\n".join(ln for ln in linhas if ln)
+
+
 def _do_doc(body: bytes) -> str:
     """.doc binário antigo (Word 97-2003): antiword e, se ele não ler, LibreOffice headless → txt.
 
@@ -132,7 +187,9 @@ def texto_de_office(body: bytes, content_type: str = "", maximo: int | None = No
         return ""
     ct = (content_type or "").lower()
     tentativas = []
-    if body[:4] == _ZIP and b"xl/workbook.bin" in body:
+    if _eh_odf(body):
+        tentativas = [_do_odf]
+    elif body[:4] == _ZIP and b"xl/workbook.bin" in body:
         tentativas = [_do_xlsb]
     elif body[:4] == _ZIP:
         # zip = xlsx OU docx. content-type desempata; senão tenta os dois.
@@ -151,6 +208,11 @@ def texto_de_office(body: bytes, content_type: str = "", maximo: int | None = No
             tentativas = [_do_xls, _do_doc]
     else:
         return ""
+    if tentativas[0] in (_do_xlsx, _do_docx):
+        try:
+            body = _transicional(body)
+        except _ERROS_PARSE as exc:
+            logger.debug("office_texto: formato estrito não convertido (%s)", str(exc)[:60])
     for fn in tentativas:
         try:
             txt = fn(body).strip()
