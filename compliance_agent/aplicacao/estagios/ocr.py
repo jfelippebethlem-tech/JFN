@@ -210,6 +210,19 @@ def raster_atual() -> Rasterizacao | None:
     return _RASTER
 
 
+def soltar_paginas() -> None:
+    """Larga as páginas guardadas e devolve a memória ao sistema antes de uma espera longa (a IA leva minutos).
+    23/12/2026, it-campo: conferências paradas à espera da resposta seguravam 800–930 MB cada e, com a memória a 10%,
+    o governador fechava a placa. Página pedida de novo é renderizada outra vez, contada em `repetidas`."""
+    import ctypes
+    if _RASTER is not None:
+        _RASTER.soltar_imagens()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):                 # fora da glibc: fica com o alocador
+        pass
+
+
 def _imagens(pdf: Path, paginas: list[int]):
     """(página 1-based, ndarray RGB, largura, altura) a `DPI`, uma por vez (memória limitada). Com a
     `rasterizacao_unica` ligada, a imagem vem dela (uma renderização por página no job)."""

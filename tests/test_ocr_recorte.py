@@ -248,3 +248,49 @@ def test_troca_o_numero_inteiro_nunca_um_pedaco():
            ("R$ 99.480,00", "480,00", "114.480,00"), ("R$ 66,00", "66,00", "1.679.760,00"))
     for texto, lit, novo in nao:
         assert _trecho(texto, lit, novo, "valor") is None, texto
+
+
+def test_nenhuma_pagina_fica_na_memoria_enquanto_a_ia_responde(tmp_path):
+    """23/12/2026, it-campo: conferências paradas à espera do Claude seguravam 800–930 MB de páginas cada."""
+    import gc
+    import weakref
+
+    import fitz
+
+    from compliance_agent.aplicacao.estagios import ocr as O
+    doc = fitz.open()
+    for n in range(6):
+        doc.new_page().insert_text((72, 100), f"pagina {n}")
+    doc.save(tmp_path / "x.pdf")
+    vivas, original = [], O._imagens
+
+    def espiar(pdf, pags):
+        for n, img, w, h in original(pdf, pags):
+            vivas.append(weakref.ref(img))
+            yield n, img, w, h
+
+    class Leitor:
+        familia, na_espera = "visao", None
+
+        def motor(self):
+            return "falso"
+
+        def ler_folha(self, recortes):
+            gc.collect()
+            self.na_espera = sum(v() is not None for v in vivas)
+            yield {s: "R$ 1,00" for s in recortes}
+
+    e5 = {"paginas": {str(n): {"motor": "ppocrv6@x", "linhas": [{"texto": "R$ 1,00", "bbox": [50, 50, 400, 300]}]}
+                      for n in range(1, 7)}}
+    # páginas fora de ordem de propósito: o resultado sai na posição original
+    alvo = (lambda x: (x["tipo"], x["norma"]))(R.P.extrair("R$ 1,00", tolerante=True)[0])
+    rec = [{"tipo": alvo[0], "norma": alvo[1], "pagina": n, "estado": "sem_leitor", "passo": 4} for n in (3, 1, 6, 2, 5, 4)]
+    leitor = Leitor()
+    O._imagens = espiar
+    try:
+        with O.rasterizacao_unica(512 << 20):
+            out = R.completar_visao(tmp_path / "x.pdf", e5, rec, {alvo}, leitor)
+    finally:
+        O._imagens = original
+    assert len(vivas) == 6 and leitor.na_espera == 0
+    assert [r["pagina"] for r in out] == [3, 1, 6, 2, 5, 4] and {r["estado"] for r in out} == {"confere"}

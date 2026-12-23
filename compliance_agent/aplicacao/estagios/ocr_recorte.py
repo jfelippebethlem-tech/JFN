@@ -192,6 +192,7 @@ def _ler_em_folha(leitor, folha: list, out: list[dict]) -> None:
     unicos = {hashlib.sha256(c.tobytes()).hexdigest(): c for _, _, cs in folha for _, c in cs}
     lidos: dict[str, str] = {}
     motivo = "a folha voltou sem esta faixa"
+    O.soltar_paginas()                                # os recortes são cópias: as páginas não são mais necessárias
     try:
         for parte in leitor.ler_folha(unicos):
             lidos.update(parte)
@@ -213,16 +214,17 @@ def _ler_em_folha(leitor, folha: list, out: list[dict]) -> None:
 def completar_visao(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple[str, str]], leitor) -> list[dict]:
     """Os `recortes` já guardados, com a 4ª leitura (folha) só dos números de `faltam` que ficaram sem ela. Nada do que
     já foi lido é relido (23/12/2026: 3 a 20 minutos por documento refazendo Tesseract e código de barras)."""
-    out, folha, imagens = list(recortes), [], {}
-    for pos, r in enumerate(recortes):
+    out, folha, aberta = list(recortes), [], (None, None)
+    for pos, r in sorted(enumerate(recortes), key=lambda x: int(x[1].get("pagina") or 0)):   # uma página por vez
         if r.get("passo") != 4 or r.get("estado") != "sem_leitor" or (r["tipo"], r["norma"]) not in faltam:
             continue
         n = int(r["pagina"])
-        if n not in imagens:
-            imagens[n] = next(i for _, i, _, _ in O._imagens(pdf, [n]))
+        if aberta[0] != n:
+            aberta = (n, next(i for _, i, _, _ in O._imagens(pdf, [n])))
         base = {"tipo": r["tipo"], "norma": r["norma"], "pagina": n}
         bbs = linhas_com((e5.get("paginas") or {}).get(str(n)) or {}, r["tipo"], r["norma"])
-        folha.append((pos, base, [(bb, c) for bb in bbs if (c := recortar(imagens[n], bb)) is not None]))
+        folha.append((pos, base, [(bb, c) for bb in bbs if (c := recortar(aberta[1], bb)) is not None]))
+    del aberta
     if folha:
         _ler_em_folha(leitor, folha, out)
     return out
@@ -264,7 +266,7 @@ def correcoes(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple[str, 
     Só entra o número que a 4ª leitura (às cegas) leu diferente e que uma 2ª leitura, de OUTRO modelo e também às cegas,
     leu IGUAL à 4ª. E só onde não há dúvida do que trocar: uma linha, um número deste tipo nela e em cada leitura, e o
     literal uma única vez na página. Qualquer discordância ⇒ fica pendente, como sempre."""
-    cand, imagens = [], {}
+    cand, aberta = [], (None, None)
     for r in recortes:
         if r.get("passo") != 4 or r.get("estado") != "nao_confere" or (r["tipo"], r["norma"]) not in faltam:
             continue
@@ -281,13 +283,15 @@ def correcoes(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple[str, 
         if de is None or _trecho(linha, velho[0]["literal"], novo["literal"], r["tipo"]) != de:
             continue
         n = int(r["pagina"])
-        if n not in imagens:
-            imagens[n] = next(i for _, i, _, _ in O._imagens(pdf, [n]))
-        c = recortar(imagens[n], bbs[0])
+        if aberta[0] != n:
+            aberta = (n, next(i for _, i, _, _ in O._imagens(pdf, [n])))
+        c = recortar(aberta[1], bbs[0])
         if c is not None:
             cand.append((r, de, novo, bbs[0], c))
     if not cand:
         return []
+    del aberta
+    O.soltar_paginas()
     lidos: dict[str, str] = {}
     try:
         for parte in segundo.ler_folha({hashlib.sha256(c.tobytes()).hexdigest(): c for *_, c in cand}):
