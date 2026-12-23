@@ -106,3 +106,16 @@ def test_nf_nao_pega_contador_de_pagina_do_portal():
     assert nfs == []
     assert [n["norma"] for n in P.extrair("NF-e\nN. 000001536\nSÉRIE 1") if n["tipo"] == "nf"] == ["1536"]
     assert [n["norma"] for n in P.extrair("Número da NFS-e: 187") if n["tipo"] == "nf"] == ["187"]
+
+
+def test_hora_colada_na_data_nao_e_valor_e_valor_de_verdade_fica():
+    """23/12/2026: «21/05/2026,12:54 Banco Bradesco» dava o valor 2026,12 e barrava 979 processos na conferência."""
+    def valores(t, **k):
+        return [x["norma"] for x in P.extrair(t, **k) if x["tipo"] == "valor"]
+    for t in ("21/05/2026,12:54 Banco Bradesco S/A", "30/03/2026,17:13 SEI/ERJ - 12872003", "1 / 5 / 2026,09h30 nota"):
+        assert valores(t) == [] and [x["tipo"] for x in P.extrair(t)] == ["data"], t
+        assert valores(t, tolerante=True) == []
+    # nada além disso muda: sem a data antes, sem a hora depois, ou com hora impossível, continua a ser conferido
+    assert valores("total 2026,12") == ["2026.12"] and valores("total 2026,12:54") == ["2026.12"]
+    assert valores("em 21/05/2026,12 pago") == ["2026.12"] and valores("21/05/2026,45:10") == ["2026.45"]
+    assert valores("21/05/2026 R$ 2.758,85") == ["2758.85"]

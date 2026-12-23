@@ -65,6 +65,10 @@ _RX_VALOR = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,12},\d{2})(?
 # segunda leitura: o Tesseract troca a vírgula decimal por ponto em tabela miúda ("1.234.56") — mesma correção da
 # reserva (`tools/sei_ocr_reserva.corrigir`). Só na leitura de CONFERÊNCIA, nunca na da IA.
 _RX_VALOR_TOLERANTE = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.,]\d{3})*[.,]\d{2})(?![\d,]|\.\d)")
+# 23/12/2026: o cabeçalho impresso do SEI ("21/05/2026,12:54 …", sem espaço no OCR) virava o VALOR «2026,12»: 979 processos
+# com esse falso número e 2.102 documentos barrados só por ele. Sai apenas data completa + vírgula + hora.
+_RX_FIM_DE_DATA = re.compile(r"(?<!\d)\d{1,2}\s?/\s?\d{1,2}\s?/\s?$")
+_RX_MINUTO = re.compile(r"\s?[:h]\s?[0-5]\d(?!\d)")
 _RX_DATA = re.compile(r"(?<![\d/])(\d{1,2})\s?/\s?(\d{1,2})\s?/\s?(\d{4})(?![\d/])")
 _RX_PROCESSO = re.compile(r"(?<!\d)(\d{5,6})\s*/\s*(\d{3,6})\s*/\s*(\d{4}|\d{2})(?![\d/])")
 _RX_CONTRATO = re.compile(r"\bcontrato\s*(?:de\s+gest[aã]o\s+)?(?:n[º°o.]*\s*)?(\d{1,5})\s*/\s*(\d{4}|\d{2})(?!\d)",
@@ -134,6 +138,13 @@ def normalizar(tipo: str, valor) -> str | None:
     return None
 
 
+def _data_com_hora(t: str, m) -> bool:
+    """O «valor» casado é o ano de uma data com a hora colada (`dd/mm/aaaa,hh:mm`)."""
+    return (re.fullmatch(r"(?:19|20)\d{2}[.,][0-2]\d", m.group(1)) is not None
+            and _RX_FIM_DE_DATA.search(t[max(0, m.start(1) - 12):m.start(1)]) is not None
+            and _RX_MINUTO.match(t, m.end(1)) is not None)
+
+
 def extrair(texto: str, *, tolerante: bool = False) -> list[dict]:
     """Números críticos do texto: [{tipo, norma, literal, ini, fim}]. CNPJ só com DV válido; data só de calendário;
     valor R$ 0,00 fica de fora (não carrega prova). `tolerante` = leitura de conferência (aceita '1.234.56')."""
@@ -148,7 +159,7 @@ def extrair(texto: str, *, tolerante: bool = False) -> list[dict]:
         add("cnpj", normalizar("cnpj", m.group(0)), m)
     for m in (_RX_VALOR_TOLERANTE if tolerante else _RX_VALOR).finditer(t):
         n = _valor_norma(m.group(1), tolerante=tolerante)
-        if n and float(n) > 0:
+        if n and float(n) > 0 and not _data_com_hora(t, m):
             add("valor", n, m, 1)
     for m in _RX_DATA.finditer(t):
         add("data", _data_norma(*m.groups()), m)

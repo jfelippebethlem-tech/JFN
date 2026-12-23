@@ -250,3 +250,33 @@ def test_pdf_para_os_numeros_fora_do_itcampo_tambem_espera(monkeypatch):
     with pytest.raises(Adiado):
         C._handler({"rel": "integra_300001_003004_2026/032.pdf"}, None)
     assert chamadas == ["vm2"]
+
+
+@precisa_pg
+def test_leitura_ja_guardada_redecide_sem_abrir_a_imagem(pg, tmp_path, monkeypatch):  # noqa: F811
+    """23/12/2026: 2.102 documentos esperavam reler imagem (3 a 20 min cada) só porque a regra de extração mudou."""
+    _con, nome = pg
+    pl, sha = _preparar(nome, tmp_path, monkeypatch, texto="em 21/05/2026,12:54 total R$ 1.234,56")
+    completa = FontesFalsas(leitura="total R$ 1.234,56 em 21/05/2026")
+    original = C.P._data_com_hora
+    monkeypatch.setattr(C.P, "_data_com_hora", lambda t, m: False)                 # a regra velha: 2026,12 é «valor»
+    r, ok = _e6(pl, sha, completa, monkeypatch)
+    assert ok and r.efeito["estado"] == C.A_CONFERIR and r.efeito["a_conferir"] == 1
+    monkeypatch.setattr(C.P, "_data_com_hora", original)
+
+    class Proibida(FontesFalsas):
+        def leitura(self, *a):
+            raise AssertionError("releu a imagem")
+        barras = recorte = siafe = leitura
+    r, ok = _e6(pl, sha, Proibida(), monkeypatch, ficha=2)
+    assert ok and r.efeito["estado"] == C.CONFIRMADO and r.efeito["numeros"] == 2
+
+
+@precisa_pg
+def test_leitura_guardada_incompleta_le_tudo_de_novo(pg, tmp_path, monkeypatch):  # noqa: F811
+    _con, nome = pg
+    pl, sha = _preparar(nome, tmp_path, monkeypatch, texto="total R$ 1.234,56")
+    r, ok = _e6(pl, sha, FontesFalsas(leitura="ilegível"), monkeypatch)
+    assert ok and r.efeito["estado"] == C.A_CONFERIR
+    r, ok = _e6(pl, sha, FontesFalsas(leitura="total R$ 1.234,56"), monkeypatch, ficha=2)
+    assert ok and r.efeito["estado"] == C.CONFIRMADO

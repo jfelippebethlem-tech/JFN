@@ -286,6 +286,27 @@ def _contar(xs) -> dict:
     return out
 
 
+def leituras_guardadas(caminho: Path, e5: dict) -> dict | None:
+    """O lateral do E6 deste MESMO texto, se as leituras dele, com a regra de hoje, já confirmam todos os números.
+    23/12/2026: conserto na extração deixava 2.102 documentos à espera de reler imagem que já tinha sido lida (3 a 20
+    minutos cada). Falta algum número ⇒ None: relê tudo como antes."""
+    lat = T.ler_lateral(caminho)
+    if lat is None or lat[0].get("versao") != VERSAO or lat[0].get("texto_sha") != e5["texto_sha"]:
+        return None
+    g = lat[0]
+    dec = decidir(numeros_do_ocr(e5), g.get("leituras") or {}, _externos(g.get("siafe") or {}, g.get("barras") or {},
+                                                                        g.get("recortes") or []))
+    return g if all(d["estado"] == CONFIRMADO for d in dec) else None
+
+
+def _externos(sia: dict, bar: dict, rec: list[dict]) -> dict[str, set]:
+    externos = {k: {tuple(x) for x in v} for k, v in (sia.get("chaves") or {}).items()}
+    if bar.get("chaves"):
+        externos["barras"] = {tuple(x) for x in bar["chaves"]}
+    externos.update(R.chaves_confirmadas(rec))
+    return externos
+
+
 def _handler(payload: dict, ctx: Contexto) -> Resultado:
     processo, doc_id, sha = T.alvo_do(payload, ctx)
     raiz = Path(payload["raiz_texto"]) if payload.get("raiz_texto") else None
@@ -314,7 +335,10 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         leituras, bar, sia, rec = {}, {"disponivel": False, "motivo": "sem número", "chaves": []}, \
             {"disponivel": False, "motivo": "sem número", "chaves": {}}, []
         rasterizacao = {}
-        if numeros:
+        e6 = T.caminho_lateral(processo, doc_id, sha, "e6", raiz)
+        if numeros and (g := leituras_guardadas(e6, e5)) is not None:
+            leituras, bar, sia, rec = g["leituras"], g["barras"], g["siafe"], g["recortes"]
+        elif numeros:
             pdf = O.localizar_pdf(con, processo, doc_id, sha, payload, no=no)    # 9/12: sem o nó, ia à quarentena
             # uma abertura do PDF e uma rasterização por (página, dpi) no job: a leitura independente e o recorte
             # usam a MESMA imagem a 200 dpi (antes, cada um renderizava e abria o PDF de novo)
@@ -324,12 +348,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                 rec = fx.recorte(pdf, e5, numeros)
             rasterizacao = ras.resumo()
             sia = fx.siafe(processo)
-        externos = {k: {tuple(x) for x in v} for k, v in (sia.get("chaves") or {}).items()}
-        if bar.get("chaves"):
-            externos["barras"] = {tuple(x) for x in bar["chaves"]}
-        externos.update(R.chaves_confirmadas(rec))
-        dec = decidir(numeros, leituras, externos)
-        e6 = T.caminho_lateral(processo, doc_id, sha, "e6", raiz)
+        dec = decidir(numeros, leituras, _externos(sia, bar, rec))
         e6_sha = T.gravar_lateral(e6, {"versao": VERSAO, "texto_sha": e5["texto_sha"], "leituras": leituras,
                                        "barras": bar, "siafe": sia, "recortes": rec,
                                        "concordantes": {f"{d['tipo']}|{d['norma']}": d.get("concordantes") or []
