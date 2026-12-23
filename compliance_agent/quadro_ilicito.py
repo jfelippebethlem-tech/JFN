@@ -237,7 +237,7 @@ def listar() -> dict:
         fonte.close()
     return {"ok": True, "estado": "PENDENTE", **montar(achados, cred, orgs, procs, tac["empresas"], sin),
             "tacs": _tacs(tac["empresas"], sin, SINAIS),
-            "tacs_batem": tac["batem"], "tacs_nao_batem": tac["nao_batem"], "ressalva": RESSALVA,
+            "tacs_batem": tac["batem"], "tacs_por_valor": tac["por_valor"], "tacs_nao_batem": tac["nao_batem"], "ressalva": RESSALVA,
             "fonte": "laudos vigentes do motor (PostgreSQL), OB paga no SIAFE, TACs do Diário Oficial (compliance.db) e knowledge/tipicidade"}
 
 

@@ -9,13 +9,13 @@ def _fonte(monkeypatch):
     from compliance_agent.dominio import pagamento
     monkeypatch.setattr(pagamento, "ob_paga_sql", lambda con: "status = 'paga'")
     f = sqlite3.connect(":memory:")
-    f.execute("CREATE TABLE ob_orcamentaria_siafe(processo, credor, nome_credor, valor, status)")
-    f.execute("CREATE TABLE doerj_tac(processo, valor, data_doe)")
+    f.execute("CREATE TABLE ob_orcamentaria_siafe(processo, credor, nome_credor, valor, status, numero_ob, data_emissao, tipo_regularizacao)")
+    f.execute("CREATE TABLE doerj_tac(processo, valor, data_doe, fornecedor)")
     p = "SEI-080002/00000{}/2026".format
-    f.executemany("INSERT INTO doerj_tac VALUES (?,?,?)", [
+    f.executemany("INSERT INTO doerj_tac VALUES (?,?,?,'ALFA')", [
         (p(1), 100.0, "2026-01-10"), (p(1), 100.0, "2026-02-10"), (p(2), 100.0, "2026-03-10"), (p(3), 100.0, "2026-04-10"),
         (p(4), 100.0, "2026-05-10"), (p(5), None, "2026-05-10"), (None, 100.0, "2026-05-10")])
-    f.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?)", [
+    f.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,'OB','10/01/2026','')", [
         (p(1), "11111111000111", "ALFA", 95.0, "paga"), (p(2), "11111111000111", "ALFA", 90.0, "paga"),
         (p(3), "11111111000111", "ALFA", 900.0, "paga"), (p(4), "11111111000111", "ALFA", 95.0, "anulada"), (p(5), "11111111000111", "ALFA", 5.0, "paga")])
     return f
@@ -62,3 +62,21 @@ def test_agente_publico_so_com_cpf_conferido_e_nunca_como_prova():
     t = Q._tacs(emp, s, T.SINAIS)
     assert len(t) == Q.TOP_TAC + 1 and t[-1]["agente"].startswith("ANA") and t[-1]["pago_com_agente"] == 0.6
     assert "serie" not in t[0] and t[0]["pago_com_agente"] is None
+
+
+def test_ob_antiga_sem_processo_liga_por_empresa_valor_e_data(monkeypatch):
+    f = _fonte(monkeypatch)
+    f.executemany("INSERT INTO doerj_tac VALUES (?,?,?,?)", [
+        ("SEI-260005/001350/2023", 1000.0, "2023-12-20", "Beta Gama Tecnologia Eireli"), (None, 1000.0, "2023-12-28", "BETA GAMA TECNOLOGIA"),
+        (None, 500.0, "2023-06-01", "Beta Gama"), (None, 700.0, "2023-06-01", "Beta Gama"), (None, 300.0, "2023-06-01", "Beta Gama"),
+        (None, 200.0, "2023-06-01", "Outra Firma")])
+    def ob(n, v, dt, reg=""):
+        return "", "22222222000122", "BETA GAMA TECNOLOGIA LTDA", v, "paga", n, dt, reg
+
+    f.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?,?,?)", [
+        ob("OB1", 952.0, "22/12/2023"),                                                   # 4,8% retido; o TAC republicado não soma de novo
+        ob("OB2", 500.0, "10/06/2023"), ob("OB3", 500.0, "20/06/2023"),                    # duas possíveis: não liga
+        ob("OB4", 700.0, "10/06/2024"), ob("OB5", 300.0, "10/06/2023", "Regularizações contábeis diversas"), ob("OB6", 200.0, "10/06/2023")])
+    r = T.por_empresa(f)
+    assert r["por_valor"] == 1 and r["batem"] == 2
+    assert r["empresas"]["22222222"]["pago"] == 952.0 and r["empresas"]["22222222"]["serie"] == [("2023-12-20", 952.0)]
