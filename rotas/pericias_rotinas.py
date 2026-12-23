@@ -102,6 +102,18 @@ def _so_ok(r: dict) -> dict:
     return r
 
 
+@router.get("/api/pericia/reincidencia")
+def api_pericia_reincidencia():
+    """O mesmo ponto apontado em vários processos do mesmo fornecedor, acima do acaso (só código). PG fora = 503."""
+    import psycopg
+    from compliance_agent import reincidencia
+    from rotas.investigacao import _cache_calc
+    try:
+        return JSONResponse(_cache_calc("pericia_reincidencia:v1", 1800, reincidencia.listar))
+    except (psycopg.Error, sqlite3.Error, OSError, RuntimeError) as exc:
+        return JSONResponse({"ok": False, "erro": f"INDISPONÍVEL: {type(exc).__name__}"}, status_code=503)
+
+
 @router.get("/api/pericia/integral")
 def api_pericia_integral(processo: str = ""):
     """Uma perícia integral: os 10 eixos da rodada vigente (achados com citação literal) + histórico de rodadas."""

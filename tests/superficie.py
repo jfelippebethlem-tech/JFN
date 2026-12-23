@@ -32,6 +32,7 @@ _RAIZ = Path(__file__).resolve().parents[1]
 PAINEL_V2_ROTAS = {
     "/api/pericia/integrais": "jfn-site src/painel/vistas/pericias.js (Casos › Perícias, lista)",
     "/api/pericia/integral": "jfn-site src/painel/vistas/pericias.js (ficha da perícia: 10 eixos + histórico)",
+    "/api/pericia/reincidencia": "jfn-site src/painel/vistas/pericias.js (Casos › Perícias › Quem repete)",
     "/api/fluxo/esteira": "jfn-site src/painel/vistas/esteira.js (Sistema › Esteira E1–E18)",
     "/api/materia/meta": "jfn-site src/painel/ui/materia.js (cena de todas as abas: versão, totais e órgãos)",
     "/api/materia/pontos": "jfn-site src/painel/ui/materia.js (cena de todas as abas: uma OB paga por ponto de luz)",
