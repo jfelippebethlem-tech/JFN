@@ -34,3 +34,17 @@ def test_tempo_de_consulta_estourado_nao_e_infra():
 def test_outro_erro_operacional_continua_falha():
     with pytest.raises(psycopg.OperationalError):
         X._rodar("rodar", {"payload": {}}, _Estagio(psycopg.OperationalError("deadlock detected")), None, "/dev/null")
+
+
+def test_todo_job_roda_com_tesseract_de_um_fio(tmp_path, monkeypatch):
+    """23/12/2026: o limite vivia numa função que a conferência do OCR não chama; 4 fios por página encheram a CPU do
+    it-campo e o governador fechou as vagas da placa e do navegador."""
+    import os
+    monkeypatch.delenv("OMP_THREAD_LIMIT", raising=False)
+    visto = {}
+    monkeypatch.setattr(X, "estagio_de", lambda tipo: _Estagio(None))
+    monkeypatch.setattr(X, "_rodar", lambda *a: visto.update(fios=os.environ.get("OMP_THREAD_LIMIT")) or 0)
+    ent = tmp_path / "e.json"
+    ent.write_text(json.dumps({"tipo": "x", "no": "n", "chave": "x:1", "ficha": 1, "tentativa": 1, "payload": {}}))
+    assert X.main(["rodar", str(ent), str(tmp_path / "s.json")]) == 0 and visto == {"fios": "1"}
+    monkeypatch.delenv("OMP_THREAD_LIMIT", raising=False)

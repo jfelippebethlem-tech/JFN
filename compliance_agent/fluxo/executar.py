@@ -14,6 +14,7 @@ que o supervisor resume no `erro_resumo`). `expandir:<estágio>` (um evento → 
 from __future__ import annotations
 
 import json
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -30,6 +31,9 @@ SAIDA_ADIADO = 4
 def main(argv: list[str] | None = None) -> int:
     modo, entrada, saida = (argv if argv is not None else sys.argv[1:])[:3]
     e = json.loads(Path(entrada).read_text(encoding="utf-8"))
+    # Tesseract com 1 fio: mesmo texto e bem menos CPU (22/12/2026). Aqui, na porta de todo job: posto só em
+    # `ocr_docs._tesseract_ok`, a conferência do OCR escapava (4 fios cada) e a CPU cheia fechava todas as vagas do nó
+    os.environ.setdefault("OMP_THREAD_LIMIT", "1")
     if e["tipo"].startswith("expandir:"):
         from compliance_agent.fluxo import expandir
         estagio = expandir.ESTAGIO
