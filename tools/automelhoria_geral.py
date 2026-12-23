@@ -535,7 +535,11 @@ def sensor_deploy(arq: Path | None = None) -> list[dict]:
         return []
     d = json.loads(arq.read_text(encoding="utf-8"))
     if d.get("ok"):
-        return []
+        if not d.get("quedas"):
+            return []
+        return [_p("deploy", "painel_caiu", f"o painel ficou sem responder {d['quedas']} vez(es), de 1 em 1 s, na "
+                   f"publicação de {d.get('commit')} (ponte: {d.get('ponte')})", "data/deploy_pos_commit.log",
+                   acao_humana="journalctl --user -u jfn-ponte -n 40: por que a instância-ponte não cobriu a troca")]
     return [_p("deploy", "falhou", f"deploy do commit {d.get('commit')} falhou: {d.get('motivo')}",
                f"base {d.get('base')} · data/deploy_pos_commit.log",
                acao_humana="journalctl --user -u jfn -n 80; corrigir e commitar (o gancho reinicia de novo) "

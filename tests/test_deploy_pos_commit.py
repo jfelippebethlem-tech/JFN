@@ -25,11 +25,12 @@ def _repo(tmp_path: Path, http: str) -> tuple[Path, dict]:
     fake.mkdir()
     (fake / "systemctl").write_text(f"#!/bin/bash\necho \"$@\" >> {tmp_path}/systemctl.log\n")
     (fake / "curl").write_text(f"#!/bin/bash\nprintf {http}\n")
+    (fake / "systemd-run").write_text(f"#!/bin/bash\necho \"systemd-run $@\" >> {tmp_path}/systemctl.log\n")
     for f in fake.iterdir():
         f.chmod(0o755)
     src = (RAIZ / "tools" / "deploy_pos_commit.sh").read_text().replace("cd /home/ubuntu/JFN", f"cd {repo}")
     (tmp_path / "deploy.sh").write_text(src)
-    env = dict(env0, PATH=f"{fake}:/usr/bin:/bin", DEPLOY_ESPERA_S="0", DEPLOY_SAUDE_S="0", XDG_RUNTIME_DIR="/tmp")
+    env = dict(env0, PATH=f"{fake}:/usr/bin:/bin", DEPLOY_ESPERA_S="0", DEPLOY_SAUDE_S="0", DEPLOY_PONTE_S="3", XDG_RUNTIME_DIR="/tmp")
     return repo, dict(env, _g=g)
 
 
@@ -99,3 +100,51 @@ def test_commit_em_worktree_nao_reinicia_o_painel(tmp_path):
     (repo / "data" / "deploy_ultimo_commit.txt").write_text(base)
     _rodar(tmp_path, dict(env, GIT_DIR=str(repo / ".git" / "worktrees" / "wt")))      # como o gancho herda
     assert not (tmp_path / "systemctl.log").exists()
+
+
+def test_ponte_sobe_antes_do_restart_e_sai_no_fim(tmp_path):
+    """22/12/2026: três publicações em 70 min, 45 a 95 s de painel fora do ar em cada uma."""
+    repo, env = _repo(tmp_path, "200")
+    (repo / "rotas" / "x.py").write_text("x = 1")
+    env["_g"]("add", "rotas/x.py"); env["_g"]("commit", "-qm", "rota")
+    _rodar(tmp_path, env)
+    feitos = (tmp_path / "systemctl.log").read_text().splitlines()
+    sobe = next(i for i, x in enumerate(feitos) if x.startswith("systemd-run") and "--unit=jfn-ponte" in x)
+    troca = feitos.index("--user restart jfn.service")
+    assert sobe < troca < max(i for i, x in enumerate(feitos) if x == "--user stop jfn-ponte.service")
+    est = json.loads((repo / "data" / "deploy_estado.json").read_text())
+    assert est["ponte"] == "sim" and est["quedas"] == 0
+
+
+def test_sensor_acusa_painel_que_caiu_na_publicacao(tmp_path):
+    from tools.automelhoria_geral import sensor_deploy
+    f = tmp_path / "e.json"
+    f.write_text(json.dumps({"ok": True, "commit": "abc", "ponte": "nao", "quedas": 40}))
+    assert [i["assinatura"] for i in sensor_deploy(f)] == ["deploy:painel_caiu"]
+
+
+def test_duas_instancias_escutam_a_mesma_porta():
+    import socket
+
+    import server
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        porta = s.getsockname()[1]
+    a, b = server._escutas("127.0.0.1", porta, 0), server._escutas("127.0.0.1", porta, 0)
+    assert a[0].getsockname() == b[0].getsockname()
+    for s in a + b:
+        s.close()
+
+
+def test_codigo_que_nao_sobe_nao_derruba_o_painel(tmp_path):
+    repo, env = _repo(tmp_path, "000")
+    (tmp_path / "bin" / "systemctl").write_text(
+        f'#!/bin/bash\necho "$@" >> {tmp_path}/systemctl.log\n[ "$2" = is-active ] && exit 3\nexit 0\n')
+    (tmp_path / "bin" / "journalctl").write_text("#!/bin/bash\necho SyntaxError\n")
+    (tmp_path / "bin" / "journalctl").chmod(0o755)
+    (repo / "rotas" / "x.py").write_text("x = 1")
+    env["_g"]("add", "rotas/x.py"); env["_g"]("commit", "-qm", "rota que quebra o boot")
+    _rodar(tmp_path, env)
+    assert "restart" not in (tmp_path / "systemctl.log").read_text()
+    est = json.loads((repo / "data" / "deploy_estado.json").read_text())
+    assert est["ok"] is False and "anterior" in est["motivo"]

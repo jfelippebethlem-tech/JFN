@@ -191,6 +191,10 @@ async def lifespan(app: FastAPI):
         logger.error("schema do compliance.db NÃO está em head — rotas de dados em 503: %s",
                      _ESTADO_SCHEMA.get("motivo"))
 
+    if os.environ.get("JFN_PONTE") == "1":      # cobre a porta enquanto o jfn.service troca de código (_escutas)
+        yield
+        return
+
     # Promessa feita ao Mestre não pode morrer com o processo: o que o run anterior prometeu e não
     # entregou volta à fila agora (o Yoda diz "te envio em ~1–2 min" e a geração é um create_task).
     try:
@@ -1492,6 +1496,8 @@ def parse_args():
     parser.add_argument("--host", default=os.environ.get("JFN_HOST", "127.0.0.1"),
                         help="Host (padrão: $JFN_HOST ou 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8000, help="Porta (padrão: 8000)")
+    parser.add_argument("--porta-saude", type=int, default=int(os.environ.get("JFN_PORTA_SAUDE", "8100")),
+                        help="Porta só desta instância, para o deploy (0 = sem)")
     parser.add_argument("--visible", action="store_true", help="Browser visível no PC")
     parser.add_argument("--checar-config", action="store_true",
                         help="Só valida a configuração de produção (sai 0 ok / 1 problema) sem subir")
@@ -1521,6 +1527,22 @@ app.include_router(_r_territorio.router)
 from compliance_agent.aovivo import api as _r_aovivo  # noqa: E402
 
 app.include_router(_r_aovivo.router)
+
+
+def _escutas(host: str, porta: int, saude: int | None) -> list:
+    """A porta do painel com SO_REUSEPORT (a ponte e o serviço escutam juntos durante a troca de código) e, se pedida,
+    uma porta só desta instância, para o deploy saber QUAL das duas está pronta. 22/12/2026: cada publicação deixava o
+    painel 45 a 95 s fora do ar. O uvicorn só passa a escutar depois do `lifespan`."""
+    import socket
+    out = []
+    for p in (porta, *([saude] if saude else [])):
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if p == porta:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+        s.bind((host, p))
+        out.append(s)
+    return out
 
 
 def main():
@@ -1562,13 +1584,11 @@ def main():
 ╚══════════════════════════════════════════════════════╝
 """)
 
-    uvicorn.run(
-        app,
-        host=_args.host,
-        port=_args.port,
-        reload=False,
-        log_level="warning",
-    )
+    servidor = uvicorn.Server(uvicorn.Config(app, host=_args.host, port=_args.port, log_level="warning",
+                                             timeout_graceful_shutdown=20))
+    servidor.run(sockets=_escutas(_args.host, _args.port, _args.porta_saude))
+    if not servidor.started:
+        raise SystemExit(3)
 
 
 if __name__ == "__main__":

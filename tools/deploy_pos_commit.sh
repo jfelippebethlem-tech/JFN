@@ -37,8 +37,8 @@ if [ -z "$mudou" ]; then
 fi
 
 estado() {  # ok motivo
-  printf '{"ok": %s, "commit": "%s", "base": "%s", "quando": %s, "motivo": "%s"}\n' \
-    "$1" "${head:0:12}" "${base:0:12}" "$(date +%s)" "$(printf '%s' "$2" | tr '"\n' "' " | cut -c1-300)" > "$ESTADO.tmp" \
+  printf '{"ok": %s, "commit": "%s", "base": "%s", "quando": %s, "ponte": "%s", "quedas": %s, "motivo": "%s"}\n' \
+    "$1" "${head:0:12}" "${base:0:12}" "$(date +%s)" "${ponte:-nao}" "${quedas:-0}" "$(printf '%s' "$2" | tr '"\n' "' " | cut -c1-300)" > "$ESTADO.tmp" \
     && mv "$ESTADO.tmp" "$ESTADO"
 }
 
@@ -46,16 +46,44 @@ export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}   # gancho de agen
 log "deploy ${base:0:8}..${head:0:8}: $(echo "$mudou" | wc -l) arquivo(s) de código — reiniciando jfn.service"
 # os derivados tipo cache do grafo pedem rotas ao painel: durante o restart esperam (propagacao._deploy_em_curso)
 touch data/.deploy_em_curso
-trap 'rm -f data/.deploy_em_curso' EXIT
+trap 'rm -f data/.deploy_em_curso; systemctl --user stop jfn-ponte.service >/dev/null 2>&1' EXIT
+# Troca sem queda (22/12/2026: 45 a 95 s fora do ar por publicação): uma instância leve, já com o código novo, escuta a
+# mesma porta (SO_REUSEPORT) enquanto o jfn.service reinicia. Sem ela (código antigo no ar, porta ocupada) vale o de antes.
+raiz=$(pwd)
+systemctl --user stop jfn-ponte.service >/dev/null 2>&1
+systemd-run --user --collect --quiet --unit=jfn-ponte -p WorkingDirectory="$raiz" -p MemoryHigh=2G -p CPUWeight=800 \
+  -p TimeoutStopSec=30 --setenv=JFN_PONTE=1 --setenv=JFN_DATA_DIR="$raiz/data" --setenv=JFN_HOST=127.0.0.1 \
+  --setenv=COOKIE_SECURE=1 "$raiz/.venv/bin/python" "$raiz/server.py" --port 8000 --porta-saude 8101 >> "$LOG" 2>&1
+ponte=nao
+fim=$(( $(date +%s) + ${DEPLOY_PONTE_S:-150} ))
+while [ "$(date +%s)" -lt "$fim" ] && systemctl --user is-active -q jfn-ponte.service; do
+  [ "$(curl -s -m 20 -o /dev/null -w '%{http_code}' http://127.0.0.1:8101/api/sistema/propagacao)" = 200 ] && { ponte=sim; break; }
+  sleep 2
+done
+# código novo que nem sobe não derruba o que está no ar (a porta ocupada é só o serviço antigo, sem SO_REUSEPORT)
+if [ $ponte = nao ] && ! systemctl --user is-active -q jfn-ponte.service \
+   && ! journalctl --user -u jfn-ponte.service --since "-5 min" --no-pager 2>/dev/null | grep -q "Address already in use"; then
+  log "FALHOU: ${head:0:8} não sobe — o painel segue no código anterior"
+  estado false "a instância de prova de ${head:0:8} não subiu; painel mantido no código anterior (journalctl --user -u jfn-ponte)"
+  exit 0
+fi
+SAUDE_URL=$BASE_URL
+[ $ponte = sim ] && SAUDE_URL=http://127.0.0.1:8100      # pela porta comum a ponte responderia no lugar do serviço
+: > data/.deploy_quedas
+( while [ -f data/.deploy_em_curso ]; do
+    curl -s -m 5 -o /dev/null "$BASE_URL/" || date +%T >> data/.deploy_quedas
+    sleep 1
+  done ) 9>&- &
 if ! systemctl --user restart jfn.service >> "$LOG" 2>&1; then
+  systemctl --user stop jfn-ponte.service >/dev/null 2>&1
   log "FALHOU: systemctl restart"; estado false "systemctl --user restart jfn.service falhou"; exit 0
 fi
 
 # saúde: / e uma rota leve (só lê data/propagacao.db) com 200, até 180 s (a VM-1 sobe devagar em carga 15)
 fim=$(( $(date +%s) + ${DEPLOY_SAUDE_S:-180} ))
 while :; do
-  a=$(curl -s -m 20 -o /dev/null -w '%{http_code}' "$BASE_URL/")
-  b=$(curl -s -m 20 -o /dev/null -w '%{http_code}' "$BASE_URL/api/sistema/propagacao")
+  a=$(curl -s -m 20 -o /dev/null -w '%{http_code}' "$SAUDE_URL/")
+  b=$(curl -s -m 20 -o /dev/null -w '%{http_code}' "$SAUDE_URL/api/sistema/propagacao")
   # `/` redireciona para /painel (308) desde 12/2026: exigir 200 reprovava todo deploy, o ponto de partida nunca andava
   # e cada commit seguinte reiniciava o painel outra vez (3 quedas em 16 min no dia 21/12).
   [[ $a =~ ^(200|30[1278])$ ]] && [ "$b" = 200 ] && break
@@ -66,13 +94,17 @@ while :; do
   fi
   sleep 5
 done
+# A 1ª visita depois do reinício pagava o cálculo frio (Perícias 10 s, Ao vivo e comparador até 8 s): aquece uma a uma,
+# com a ponte ainda atendendo.
+for r in /api/ao-vivo/estado /api/ao-vivo/conferencia-opus /api/pericia/integrais /api/comparador/economia /api/casos; do
+  curl -s -o /dev/null --max-time 120 "$SAUDE_URL$r"
+done
+systemctl --user stop jfn-ponte.service >/dev/null 2>&1
+rm -f data/.deploy_em_curso
+quedas=$(grep -c . data/.deploy_quedas)
 echo "$head" > "$ULTIMO"
 estado true "$a em / e $b em /api/sistema/propagacao"
-log "ok ${head:0:8} no ar ($a em / e $b em /api/sistema/propagacao)"
-# A 1ª visita depois do reinício pagava o cálculo frio (Perícias 10 s, Ao vivo e comparador até 8 s): aquece uma a uma.
-for r in /api/ao-vivo/estado /api/ao-vivo/conferencia-opus /api/pericia/integrais /api/comparador/economia /api/casos; do
-  curl -s -o /dev/null --max-time 120 "$BASE_URL$r"
-done
+log "ok ${head:0:8} no ar ($a em / e $b em /api/sistema/propagacao); ponte=$ponte, $quedas falha(s) de 1 em 1 s"
 exit 0
 
 # Ganchos locais (.git/hooks/post-commit e .git/hooks/post-merge), conteúdo:
