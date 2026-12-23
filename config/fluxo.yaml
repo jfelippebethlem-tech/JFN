@@ -1486,6 +1486,18 @@ rotinas:
     nos: [vm1]
     efeito: {descricao: 'Perícia Couto primeiro: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}
+  recolher_orfaos_texto:
+    estagio: E18
+    descricao: Documento capturado sem texto e sem trabalho aberto volta à fila de leitura
+    comando: ['{py}', -m, compliance_agent.aplicacao.estagios.texto, orfaos, --aplicar]
+    recursos: [cpu_leve]
+    timeout_s: 900
+    nota: '23/12/2026: 135.209 documentos de 1.357 processos baixados e nunca lidos (a captura caía depois de gravar e antes de
+      avisar). A causa foi corrigida em capturar.py; esta é a rede para qualquer outra forma de perder o aviso.'
+    agenda:
+    - {cron: '25 */6 * * *'}
+    nos: [vm1]
+    efeito: {descricao: 'contagem dos processos e documentos recolocados', log_contem: 'orfaos: \{'}
   ritmo_assinatura:
     estagio: E18
     descricao: Ritmo da assinatura (medir)

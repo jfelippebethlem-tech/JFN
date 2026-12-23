@@ -11,7 +11,7 @@ import yaml
 
 from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, estagio_de
 from compliance_agent.aplicacao.estagios import texto as T
-from tests.fluxo_pg import DSN, precisa_pg
+from tests.fluxo_pg import DSN, esquema_tmp, precisa_pg  # noqa: F401 — fixture
 
 PROC = "270006/000236/2026"
 NATIVO = "Nota de liquidação 2026NL000123 — valor R$ 1.234,56 — credor 11.222.333/0001-81 conferido. "
@@ -179,6 +179,28 @@ def test_recaptura_sem_mudanca_cobre_o_texto_que_a_anterior_ficou_devendo(pg):
         con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de, aquisicao_id) VALUES "
                     "(%s, %s, %s, 0, 'sei:e3', 'x', 'binario', 'e3:a')", (PROC, d, s))
     assert [j["payload"]["doc_id"] for j in T.jobs_da_aquisicao(con, "e3:b")] == ["sei:1", "sei:2"]
+
+
+@precisa_pg
+def test_orfao_de_texto_e_recolhido_uma_vez_e_quem_esta_a_caminho_nao(pg, esquema_tmp):  # noqa: F811
+    """23/12/2026: 135.209 documentos de 1.357 processos capturados e sem nenhum trabalho que os fosse ler."""
+    from compliance_agent.fluxo import fila
+    con, _ = pg
+    outro = "270006/000999/2026"
+    for p, aq in ((PROC, "e3:a"), (outro, "e3:o")):
+        con.execute("INSERT INTO aquisicao(id, fonte, detalhe) VALUES (%s, 'sei:e3', %s)", (aq, json.dumps({"processo": p})))
+        for d, s in (("sei:1", "a1" * 32), ("sei:2", "b2" * 32)):
+            con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de, aquisicao_id) VALUES "
+                        "(%s, %s, %s, 0, 'sei:e3', 'x', 'binario', %s)", (p, d, s, aq))
+    assert T.deve_texto(con, PROC) and not T.deve_texto(con, "000000/000000/2000")
+    cf = fila.conectar(DSN, esquema_tmp)
+    assert {(p, n) for p, _, n in T.orfaos(con, cf)} == {(PROC, 2), (outro, 2)}
+    fila.enfileirar(cf, "capturar", f"capturar:{outro}", {"processo": outro})              # captura aberta: ela mesma avisará
+    fila.enfileirar(cf, "texto", T.chave_job("texto", PROC, "sei:1", "a1" * 32), {"processo": PROC})
+    assert T.recolher_orfaos(con, cf) == {"processos": 1, "documentos": 1}
+    assert cf.execute("SELECT fonte, tipo, chave, detalhe->>'aquisicao_id' FROM eventos").fetchall() == [
+        ("capturar", "versao_nova", PROC, "e3:a")]
+    cf.close()
 
 
 @precisa_pg

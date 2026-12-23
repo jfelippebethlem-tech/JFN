@@ -99,6 +99,22 @@ def test_mais_de_40_omitido_calado_volta_e_so_ele_e_recapturado(pg, monkeypatch,
     assert r3.efeito["estado"] == A.SEM_MUDANCA and r3.eventos == [] and len(nav.baixados) == antes
 
 
+def test_captura_sem_novidade_avisa_a_leitura_quando_ainda_falta_texto(monkeypatch, tmp_path):
+    """23/12/2026, 030001/002389/2025: gravou 40 documentos, caiu antes do aviso, e a retomada («nada mudou») não avisou."""
+    from types import SimpleNamespace
+
+    from compliance_agent.aplicacao.estagios import texto as T
+    monkeypatch.setattr(A, "conectar", lambda *_: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(A, "via_vigente", lambda *_: "logada")
+    monkeypatch.setattr(A, "obter_navegador", lambda: None)
+    monkeypatch.setenv("JFN_E3_COMPLEMENTO_PUBLICO", "0")
+    monkeypatch.setattr(C, "capturar", lambda *_: {"aquisicao_id": "e3:x", "versoes": []})
+    for deve, esperado in ((True, [("versao_nova", "e3:x")]), (False, [])):
+        monkeypatch.setattr(T, "deve_texto", lambda c, p, d=deve: d)
+        r = C._handler({"processo": PROC, "raiz": str(tmp_path)}, _ctx("capturar", 1))
+        assert [(e["tipo"], e["detalhe"]["aquisicao_id"]) for e in r.eventos] == esperado
+
+
 @precisa_pg
 def test_mesma_posse_e_idempotente_e_efeito_pega_arquivo_trocado(pg, monkeypatch, tmp_path):  # noqa: F811
     con, nome = pg

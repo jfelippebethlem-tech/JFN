@@ -464,11 +464,13 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
             comp = complemento_publico(con, processo, ctx, raiz, A._lente(payload), ef.get("aquisicao_id"))
             if comp is not None:
                 ef["complemento_publico"] = comp
+        from compliance_agent.aplicacao.estagios import texto as T
+        ef["deve_texto"] = T.deve_texto(con, processo)     # retomada de captura que caiu antes do aviso: nada mudou, mas falta ler
     finally:
         con.close()
     ev = [{"fonte": "capturar", "tipo": "versao_nova", "chave": processo,
            "detalhe": {"aquisicao_id": x["aquisicao_id"], "n": len(x["versoes"])}}
-          for x in (ef, comp) if x and x.get("aquisicao_id") and x.get("versoes")]
+          for x in (ef, comp) if x and x.get("aquisicao_id") and (x.get("versoes") or x.get("deve_texto"))]
     return Resultado(efeito=ef, eventos=ev)
 
 

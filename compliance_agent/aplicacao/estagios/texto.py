@@ -654,6 +654,48 @@ def jobs_da_aquisicao(con, aquisicao_id: str) -> list[dict]:
             for p, d, s in linhas]
 
 
+_SEM_TEXTO = ("NOT EXISTS (SELECT 1 FROM transformacao t WHERE t.processo = u.processo AND t.doc_id = u.doc_id AND "
+              "t.entrada_sha = u.sha256 AND t.tipo IN ('texto_nativo', 'ocr'))")
+
+
+def deve_texto(con, processo: str) -> bool:
+    """Algum documento capturado deste processo segue sem texto? A captura retomada depois de uma queda acha «nada mudou» e
+    não avisava a leitura (23/12/2026: 135.209 documentos de 1.357 processos baixados e fora da fila de texto)."""
+    if con.execute("SELECT to_regclass('transformacao')").fetchone()[0] is None:
+        return False
+    return con.execute(
+        "SELECT EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (doc_id) processo, doc_id, sha256 FROM versoes WHERE processo = %s "
+        "AND hash_de = 'binario' ORDER BY doc_id, vista_em DESC, sha256) u WHERE " + _SEM_TEXTO + ")", (processo,)).fetchone()[0]
+
+
+def orfaos(con, con_fluxo) -> list[tuple[str, str, int]]:
+    """[(processo, última aquisição, documentos)] capturados, sem texto e sem NENHUM job que os vá ler. Fica de fora o
+    processo cuja captura ou expansão ainda está aberta: ele mesmo avisará."""
+    abertos = {r[0] for r in con_fluxo.execute("SELECT chave FROM jobs WHERE tipo = 'texto' AND estado IN ('fila', 'reservado', "
+                                               "'quarentena', 'falhou_efeito')").fetchall()}
+    a_caminho = {r[0] for r in con_fluxo.execute("SELECT payload->>'processo' FROM jobs WHERE tipo IN ('capturar', 'expandir:texto')"
+                                                 " AND estado IN ('fila', 'reservado')").fetchall()}
+    out: dict[str, list] = {}
+    for p, d, s, aq in con.execute(
+            "SELECT u.processo, u.doc_id, u.sha256, u.aquisicao_id FROM (SELECT DISTINCT ON (processo, doc_id) processo, doc_id, "
+            "sha256, aquisicao_id, vista_em FROM versoes WHERE hash_de = 'binario' ORDER BY processo, doc_id, vista_em DESC, sha256) u "
+            "WHERE " + _SEM_TEXTO + " ORDER BY u.processo, u.vista_em").fetchall():
+        if p in a_caminho or aq is None or chave_job("texto", p, d, s) in abertos:
+            continue
+        x = out.setdefault(p, [aq, 0])
+        x[0], x[1] = aq, x[1] + 1
+    return [(p, aq, n) for p, (aq, n) in out.items()]
+
+
+def recolher_orfaos(con, con_fluxo) -> dict:
+    """Reemite o aviso que faltou (`capturar/versao_nova`): a expansão cria os jobs de texto pelo caminho de sempre."""
+    from compliance_agent.fluxo import fila
+    achados = orfaos(con, con_fluxo)
+    for p, aq, n in achados:
+        fila.emitir(con_fluxo, "capturar", "versao_nova", p, {"aquisicao_id": aq, "n": n, "por": "recolher_orfaos"})
+    return {"processos": len(achados), "documentos": sum(n for _, _, n in achados)}
+
+
 _PENDENTES = {
     "E4": "SELECT count(*) FROM versoes v WHERE v.hash_de = 'binario' AND NOT EXISTS (SELECT 1 FROM transformacao t "
           "WHERE t.processo = v.processo AND t.doc_id = v.doc_id AND t.tipo = 'texto_nativo' AND t.entrada_sha = v.sha256)",
@@ -684,7 +726,23 @@ def main(argv: list[str] | None = None) -> int:
     pe = sub.add_parser("pendentes")
     pe.add_argument("--estagio", choices=sorted(_PENDENTES), required=True)
     pe.add_argument("--esquema")
+    o = sub.add_parser("orfaos")
+    o.add_argument("--aplicar", action="store_true")
     a = ap.parse_args(argv)
+    if a.cmd == "orfaos":
+        from compliance_agent.fluxo import fila
+        con, cf = conectar(), fila.conectar()
+        try:
+            if a.aplicar:
+                r = recolher_orfaos(con, cf)
+            else:
+                achados = orfaos(con, cf)
+                r = {"processos": len(achados), "documentos": sum(n for _, _, n in achados)}
+        finally:
+            con.close()
+            cf.close()
+        print("orfaos: " + json.dumps(r | {"aplicado": a.aplicar}, ensure_ascii=False))
+        return 0
     if a.cmd == "pendentes":
         con = conectar(esquema=a.esquema)
         try:
