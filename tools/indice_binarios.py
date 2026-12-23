@@ -4,7 +4,9 @@
 
 Pelo SHA, não pelo manifesto: os manifestos dos nós diferem e o HD externo guarda PDFs sem manifesto. Carrega do PG
 o conjunto de sha256 das versões capturadas, calcula o sha de cada arquivo das pastas dadas e registra o que bate.
-Já indexado (mesmo nó + caminho) é pulado. Leitura pesada de disco: rodar com nice/ionice, um nó por vez.
+Já indexado (mesmo nó + caminho) é pulado SÓ se o arquivo é o mesmo (tamanho igual e não regravado depois de visto):
+23/12/2026, a numeração da captura anda (`144.pdf` passa a ser outro documento) e o arquivo novo ficava fora do índice
+para sempre, «não está no disco». Linha de arquivo que sumiu fica: é por ela que a nuvem é achada. Leitura pesada de disco: rodar com nice/ionice, um nó por vez.
 
     python -m tools.indice_binarios --no vm2 --pasta ~/JFN-worker/data/sei_cache
     python -m tools.indice_binarios --no itcampo-hd --pasta /mnt/f/JFN-Frio/sei/integras_cache
@@ -25,8 +27,11 @@ def varrer(con, no: str, pastas: list[Path], limite: int | None = None, log=prin
     o PDF pelo caminho relativo (`ocr.localizar_pdf`); 2.769 PDFs movidos ao frio em 24/11 ficaram fora do índice."""
     from compliance_agent.aplicacao.estagios import binario_onde as BO
     shas = {s for (s,) in con.execute("SELECT DISTINCT sha256 FROM versoes WHERE hash_de = 'binario'")}
-    ja = {c for (c,) in con.execute("SELECT caminho FROM binario_onde WHERE no = %s", (no,))}
-    r = {"arquivos": 0, "ja_indexados": 0, "registrados": 0, "sem_versao": 0, "erros": 0}
+    ja: dict[str, list[tuple]] = {}
+    for c, sha, tam, visto in con.execute("SELECT caminho, sha256, bytes, extract(epoch FROM visto_em) FROM binario_onde "
+                                          "WHERE no = %s", (no,)):
+        ja.setdefault(c, []).append((sha, tam, float(visto)))
+    r = {"arquivos": 0, "ja_indexados": 0, "trocados": 0, "registrados": 0, "sem_versao": 0, "erros": 0}
     t0 = time.time()
     for pasta in pastas:
         for raiz, _dirs, nomes in os.walk(pasta):
@@ -35,14 +40,20 @@ def varrer(con, no: str, pastas: list[Path], limite: int | None = None, log=prin
                     continue
                 p = (Path(raiz) / nome).resolve()
                 r["arquivos"] += 1
-                if str(p) in ja:
-                    r["ja_indexados"] += 1
-                    continue
+                antes = ja.get(str(p), [])
                 try:
+                    st = p.stat()
+                    if len(antes) == 1 and antes[0][1] in (None, st.st_size) and st.st_mtime <= antes[0][2]:
+                        r["ja_indexados"] += 1
+                        continue
                     sha = BO.sha256_arquivo(p)
                 except OSError:
                     r["erros"] += 1
                     continue
+                for velho, _tam, _visto in antes:
+                    if velho != sha:
+                        BO.esquecer(con, velho, no, p)
+                        r["trocados"] += 1
                 if todos or sha in shas:
                     BO.registrar(con, sha, no, p, "varredura", p.stat().st_size)
                     r["registrados"] += 1

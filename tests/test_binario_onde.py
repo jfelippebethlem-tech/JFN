@@ -90,6 +90,16 @@ def test_varredura_registra_pelo_sha_so_o_que_e_versao_e_nao_refaz(pg, tmp_path)
     assert (r["arquivos"], r["registrados"], r["sem_versao"]) == (2, 1, 1)
     assert BO.copias(con, sha) == [("vm2", str((tmp_path / "integra_a" / "000.pdf").resolve()))]
     assert IB.varrer(con, "vm2", [tmp_path], log=lambda *_: None)["ja_indexados"] == 1
+    import os
+    import time
+    novo = b"%PDF outro documento na mesma posicao"                       # 23/12/2026: a numeracao da captura andou
+    sha2 = hashlib.sha256(novo).hexdigest()
+    con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de) VALUES "
+                "('9/9/2026', 'sei:77', %s, 0, 'sei:e3', 'x', 'binario')", (sha2,))
+    (tmp_path / "integra_a" / "000.pdf").write_bytes(novo)
+    os.utime(tmp_path / "integra_a" / "000.pdf", (time.time() + 60,) * 2)
+    assert IB.varrer(con, "vm2", [tmp_path], log=lambda *_: None)["trocados"] == 1
+    assert BO.copias(con, sha) == [] and len(BO.copias(con, sha2)) == 1
 
 
 @precisa_pg
