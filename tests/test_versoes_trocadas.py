@@ -43,3 +43,22 @@ def test_separa_sem_apagar_e_nao_refaz_o_que_voltou(pg):  # noqa: F811
         ("Ordem Bancária (2222222)",), ("Nota (3333333)",)]
     _versao(con, "sei:2222222", "a", "Ordem Bancária (2222222)", "2026-12-23 10:00:00", "e3:3")   # baixado de novo: é dele
     assert VT.trocadas(con.execute(VT._SQL).fetchall()) == []
+
+
+@precisa_pg
+def test_texto_do_arquivo_errado_sai_e_o_documento_sem_arquivo_pede_recaptura(pg):  # noqa: F811
+    con, _ = pg
+    for a in ("e3:1", "e3:2"):
+        con.execute("INSERT INTO aquisicao(id, fonte, no) VALUES (%s, 'sei:e3', 'vm3')", (a,))
+    _versao(con, "sei:1111111", "a", "Checklist 1111111", "2026-12-18 10:00:00", "e3:1")
+    _versao(con, "sei:2222222", "a", "Ordem Bancária (2222222)", "2026-12-21 10:00:00", "e3:2")
+    for d, ent, sai in (("sei:1111111", "a", "ta"), ("sei:2222222", "a", "ta")):
+        con.execute("INSERT INTO transformacao(processo, doc_id, tipo, entrada_sha, saida_sha, motor, versao_motor, parametros) "
+                    "VALUES (%s,%s,'texto_nativo',%s,%s,'m','1','{}')", (P, d, ent, sai))
+        con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de) "
+                    "VALUES (%s,%s,%s,9,'sei:e4','2026-12-21 11:00:00','texto')", (P, d, sai))
+    VT.separar(con, VT.trocadas(con.execute(VT._SQL).fetchall()))
+    assert con.execute("SELECT doc_id FROM recaptura_pedida").fetchall() == [("sei:2222222",)]
+    assert VT.separar_textos(con) == 1 and VT.separar_textos(con) == 0
+    assert con.execute("SELECT doc_id, sha256 FROM versoes ORDER BY 1, 2").fetchall() == [("sei:1111111", "a"), ("sei:1111111", "ta")]
+    assert con.execute("SELECT count(*) FROM versoes_trocadas").fetchone()[0] == 2

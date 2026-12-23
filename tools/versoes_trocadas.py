@@ -58,10 +58,33 @@ def separar(con, alvo: list[tuple[str, str, str, str]]) -> list[str]:
                     "WHERE (v.processo, v.doc_id, v.sha256) = (a.processo, a.doc_id, a.sha256) AND EXISTS "
                     "(SELECT 1 FROM versoes_trocadas t WHERE (t.processo, t.doc_id, t.sha256) = "
                     "(v.processo, v.doc_id, v.sha256))", (p, d, s))
+        # o texto do acervo antigo contaria como «já capturado» e a árvore diria que nada falta (46 de 115 em 23/12/2026)
+        con.execute("INSERT INTO recaptura_pedida(processo, doc_id, motivo) SELECT DISTINCT a.processo, a.doc_id, "
+                    "'arquivo era de outro documento' FROM unnest(%s::text[], %s::text[]) a(processo, doc_id) "
+                    "WHERE NOT EXISTS (SELECT 1 FROM versoes v WHERE v.processo = a.processo AND v.doc_id = a.doc_id AND "
+                    "v.hash_de = 'binario') ON CONFLICT DO NOTHING", (p, d))
     return [x for (x,) in con.execute(
         "SELECT DISTINCT a.processo FROM unnest(%s::text[], %s::text[]) a(processo, doc_id) WHERE NOT EXISTS (SELECT 1 "
         "FROM versoes v WHERE v.processo = a.processo AND v.doc_id = a.doc_id AND v.hash_de = 'binario') ORDER BY 1",
         (p, d))]
+
+
+def separar_textos(con) -> int:
+    """O texto tirado do arquivo errado também sai de `versoes` (1.905 em 23/12/2026): ele responderia por um documento que
+    não é o seu. Fica o texto que o arquivo certo do documento também dá."""
+    with con.transaction():
+        return con.execute("""WITH errado AS (
+            SELECT DISTINCT ON (v.processo, v.doc_id, v.sha256) v.processo, v.doc_id, v.sha256, t.dono, to_jsonb(v) AS linha
+            FROM versoes_trocadas t
+            JOIN transformacao tr ON (tr.processo, tr.doc_id, tr.entrada_sha) = (t.processo, t.doc_id, t.sha256)
+            JOIN versoes v ON (v.processo, v.doc_id, v.sha256) = (t.processo, t.doc_id, tr.saida_sha) AND v.hash_de = 'texto'
+            WHERE NOT EXISTS (SELECT 1 FROM transformacao u JOIN versoes b ON b.processo = u.processo AND b.doc_id = u.doc_id
+                              AND b.sha256 = u.entrada_sha AND b.hash_de = 'binario'
+                              WHERE u.processo = t.processo AND u.doc_id = t.doc_id AND u.saida_sha = tr.saida_sha)),
+          guardado AS (INSERT INTO versoes_trocadas(processo, doc_id, sha256, dono, linha) SELECT * FROM errado
+                       ON CONFLICT DO NOTHING)
+          DELETE FROM versoes v USING errado e WHERE (v.processo, v.doc_id, v.sha256) = (e.processo, e.doc_id, e.sha256)
+            AND v.hash_de = 'texto'""").rowcount
 
 
 def reabrir_arvores(cf, processos: list[str]) -> int:
@@ -89,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
             sem = separar(con, alvo)
             cf = fila.conectar()
             try:
-                r.update(sem_versao=len(sem), arvores_reabertas=reabrir_arvores(cf, sem))
+                r.update(textos=separar_textos(con), sem_versao=len(sem), arvores_reabertas=reabrir_arvores(cf, sem))
             finally:
                 cf.close()
     finally:
