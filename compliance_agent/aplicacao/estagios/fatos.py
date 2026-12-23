@@ -343,6 +343,21 @@ def corte_de(cabeca: str, titulo: str) -> int | None:
     return len(cabeca) - len(sem_etiqueta(cabeca, str(titulo or "")).lstrip())
 
 
+VAZIO_CONFERIDO = ("sem texto legível: página em branco ou só com imagem (conferido na página renderizada ou por dois "
+                   "leitores de OCR) — o conteúdo visual NÃO foi lido")
+
+
+def vazio_conferido(e4: dict | None, e5: dict | None, ocr_confirmado: bool) -> bool:
+    """O documento não tem texto e isso foi PROVADO: o OCR passou e o E6 o confirmou, ou o E4 olhou a página renderizada
+    e não achou tinta. 23/12/2026: uma folha em branco barrava o processo para sempre (85 processos); antes do e4-3 a
+    «branca» não prova nada (145 de 160 tinham conteúdo)."""
+    from compliance_agent.aplicacao.estagios import texto as T
+    if e5 is not None:
+        return ocr_confirmado
+    par = (e4 or {}).get("parametros") or {}
+    return par.get("perfil") == T.BRANCA and par.get("versao") not in ("e4-1", "e4-2", None)
+
+
 def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) -> Acervo | None:
     """O processo pela saída do E3/E4/E5/E6 no PG da captura. None = o estágio não tem o processo (volta ao legado).
     A decisão da porta usa SÓ o PG; os laterais (o texto) só são lidos quando a porta abre.
@@ -425,6 +440,9 @@ def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) 
             quebra.append({"doc_id": doc_id, "motivo": motivo})
             continue
         texto, cabeca, corte = normalizar_texto(texto, titulo)
+        if not texto and vazio_conferido(e4, e5, conf):
+            inob.append({"doc_id": doc_id, "titulo": titulo, "motivo": VAZIO_CONFERIDO})
+            continue
         if not texto:
             pend.append({"doc_id": doc_id, "motivo": "documento sem texto (E4: " + str(
                 ((e4 or {}).get("parametros") or {}).get("perfil") or "?") + ")"})
@@ -432,7 +450,7 @@ def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) 
         out.append({**base, "texto": texto, "sha": _sha(texto), "cabeca": cabeca, "corte": corte})
     if quebra:
         return Acervo(FONTE_ESTAGIO, "texto do estágio não confere com o PG", out, quebra, inobteniveis=inob)
-    if pend:
+    if pend or not out:
         return Acervo(FONTE_ESTAGIO, "documento sem texto", out, pend, inobteniveis=inob)
     return Acervo(FONTE_ESTAGIO, None, out, inobteniveis=inob)
 

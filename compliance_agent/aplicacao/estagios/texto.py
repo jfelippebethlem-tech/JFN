@@ -8,9 +8,9 @@ da versão (`aquisicao.detalhe.outdir` + `manifest.json` do E3) e o sha256 RECAL
 
 Perfil POR PÁGINA (o mesmo critério do motor da casa, `sei/ocr_docs.paginas_escaneadas` e
 `tools/sei_arquivar._pagina_com_imagem_grande` — nada inventado aqui):
-  · `escaneada` — camada de texto < `ocr_docs.MIN_CHARS_POR_PAGINA` (40) E imagem cobrindo ≥ 35% da página: é a
-    ÚNICA que vai ao E5 (OCR só onde está vazio);
-  · `branca`    — sem texto nenhum e sem imagem grande (nada a ler; declarado, não é falha);
+  · `escaneada` — camada de texto < `ocr_docs.MIN_CHARS_POR_PAGINA` (40) E imagens cobrindo ≥ 35% da página, ou
+    texto desenhado em curvas, ou nenhum texto com tinta na página: é a ÚNICA que vai ao E5 (OCR só onde está vazio);
+  · `branca`    — sem texto nenhum e, renderizada, sem tinta (nada a ler; declarado, não é falha);
   · `nativa`    — o resto (texto do próprio PDF: é a verdade, nunca vai ao OCR).
 Perfil do DOCUMENTO: nativa | escaneada | branca | mista (páginas de perfis diferentes) | `invalida` — o texto é
 tela de WAF ou menu do SEI (marcadores de `lex_sei_leitura`, regra 67 do mapa: "perfil de texto inválido no E4"):
@@ -51,7 +51,8 @@ from compliance_agent.dominio import processo_id as PI
 from compliance_agent.fluxo.fila import Resultado
 from compliance_agent.sei import ocr_docs
 
-VERSAO = "e4-2"                     # 2 (4/12/2026): texto vetorial (sem camada de texto) vai ao OCR, não é «branca»
+VERSAO = "e4-3"                     # 2 (4/12/2026): texto vetorial (sem camada de texto) vai ao OCR, não é «branca»
+#                                     3 (23/12/2026): «branca» só com a página renderizada sem tinta; imagem em pedaços soma
 ORIGEM = "sei:e4"
 TIPO_TRANSFORMACAO = "texto_nativo"
 MOTOR = "pymupdf"
@@ -189,14 +190,26 @@ def ler_lateral(p: Path) -> tuple[dict, str] | None:
 
 # ══ 3. extração e perfil (puro) ═════════════════════════════════════════════════════════════════════════════════
 def _fracao_imagem(pg) -> float:
+    """Parte da página coberta por imagem. 23/12/2026: era a da MAIOR imagem; digitalização gravada em tiras ou fotos lado
+    a lado ficavam abaixo do piso. A soma (teto 1) vale para os dois casos."""
     import fitz
     area = abs(pg.rect) or 1.0
-    return max((abs(fitz.Rect(im["bbox"])) / area for im in pg.get_image_info()), default=0.0)
+    return min(1.0, sum(abs(fitz.Rect(im["bbox"]) & pg.rect) / area for im in pg.get_image_info()))
 
 
-def perfil_pagina(texto: str, fracao_imagem: float, tracos: int = 0) -> str:
+def tem_tinta(pg) -> bool:
+    """A página renderizada mostra alguma coisa (pixel mais escuro que cinza-claro). 23/12/2026 MEDIDO: de 160 documentos
+    dados por «em branco» em 85 processos barrados, 145 tinham conteúdo — cronograma, relatório fotográfico, proposta."""
+    import fitz
+    px = pg.get_pixmap(dpi=100, colorspace=fitz.csGRAY)
+    return min(px.samples, default=255) < 200
+
+
+def perfil_pagina(texto: str, fracao_imagem: float, tracos: int = 0, tinta: bool = False) -> str:
     chars = len((texto or "").strip())
     if chars < MIN_CHARS and (fracao_imagem >= FRACAO_IMAGEM or tracos >= MIN_TRACOS_VETOR):
+        return ESCANEADA
+    if chars == 0 and tinta:
         return ESCANEADA
     if chars == 0:
         return BRANCA
@@ -263,7 +276,10 @@ def extrair(pdf: Path) -> dict:
                 fr = _fracao_imagem(pg)
                 # traços só onde decidem (pouco texto e sem imagem grande): get_drawings custa em página pesada
                 tr = len(pg.get_drawings()) if len(t.strip()) < MIN_CHARS and fr < FRACAO_IMAGEM else 0
-                paginas.append({"pagina": i + 1, "perfil": perfil_pagina(t, fr, tr), "chars": len(t.strip()),
+                perfil = perfil_pagina(t, fr, tr)
+                if perfil == BRANCA and tem_tinta(pg):
+                    perfil = perfil_pagina(t, fr, tr, tinta=True)
+                paginas.append({"pagina": i + 1, "perfil": perfil, "chars": len(t.strip()),
                                 "imagem": round(fr, 4), "tracos": tr, "texto": t})
     composto = QUEBRA.join(p["texto"] for p in paginas)
     motivo = invalido(composto)

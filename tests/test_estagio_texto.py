@@ -29,6 +29,11 @@ def pdf_de(caminho, paginas):
         elif tipo == "vetorial":                     # texto impresso em CURVAS (sem fonte): ficha do SIGA, NE do SIAFE
             for j in range(40):
                 pg.draw_line((72 + 3 * j, 100), (74 + 3 * j, 110))
+        elif tipo in ("tiras", "foto_pequena"):      # digitalização em tiras / uma foto que ocupa 10% da folha
+            for j in range(5 if tipo == "tiras" else 1):
+                pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 60, 20), 0)
+                pix.set_rect(pix.irect, (90, 90, 90 + j))
+                pg.insert_image(fitz.Rect(20, 20 + 90 * j, 580, 105 + 90 * j), pixmap=pix, keep_proportion=False)
         elif tipo == "escaneada":
             pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 60, 80), 0)
             pix.set_rect(pix.irect, (200, 200, 200 - k))       # uma imagem por página (dedup por hash é O3.6)
@@ -314,10 +319,17 @@ def test_mesmo_pdf_arquivado_por_outro_processo_e_achado(pg, tmp_path, monkeypat
     frio = tmp_path / "frio.pdf"
     frio.write_bytes(b"%PDF igual nos dois")
     sha = T.sha256_arquivo(frio)
-    con.execute("INSERT INTO arquivamento(processo, doc_id, sha256, md5, bytes, destino, chave, origem, apagado, job_chave) "
-                "VALUES ('outro', 'sei:9', %s, 'm', 1, 'porta_unica', 'k', '/no/integra_x/014.pdf', true, 'j')", (sha,))
+    con.execute("INSERT INTO arquivamento(processo, doc_id, sha256, md5, bytes, destino, chave, origem, apagado, job_chave, ficha) "
+                "VALUES ('outro', 'sei:9', %s, 'm', 1, 'porta_unica', 'k', '/no/integra_x/014.pdf', true, 'j', 1)", (sha,))
     monkeypatch.setattr(AR, "obter", lambda c: frio if str(c) == "/no/integra_x/014.pdf" else 1 / 0)
     assert BO.do_arquivo(con, sha) == frio
     assert BO.do_arquivo(con, "0" * 64) is None
     frio.write_bytes(b"outro conteudo")
     assert BO.do_arquivo(con, sha) is None                       # só vale com o sha da versão
+
+
+def test_pagina_sem_texto_com_tinta_vai_ao_ocr_e_so_a_vazia_de_verdade_e_branca(tmp_path):
+    """23/12/2026: 145 de 160 documentos «em branco» tinham conteúdo (cronograma, relatório fotográfico, proposta)."""
+    ex = T.extrair(pdf_de(tmp_path / "t.pdf", ["tiras", "foto_pequena", "branca", "nativa"]))
+    assert [p["perfil"] for p in ex["paginas"]] == ["escaneada", "escaneada", "branca", "nativa"]
+    assert ex["escaneadas"] == [1, 2] and ex["paginas"][0]["imagem"] >= T.FRACAO_IMAGEM > ex["paginas"][1]["imagem"]

@@ -78,7 +78,7 @@ def _semear(con, raiz: Path, docs: list[dict], omitidos=(), proc: str = PROC) ->
         p4 = T.caminho_lateral(proc, d["doc_id"], bin_sha, "e4", raiz)
         s4 = T.gravar_lateral(p4, lat4)
         con.execute(T._INS_TR, (proc, d["doc_id"], T.TIPO_TRANSFORMACAO, bin_sha, lat4["texto_sha"], T.MOTOR, "x",
-                                json.dumps({"perfil": lat4["perfil"], "lateral": str(p4), "lateral_sha": s4,
+                                json.dumps({"perfil": lat4["perfil"], "versao": d.get("versao"), "lateral": str(p4), "lateral_sha": s4,
                                             "paginas": [[x["pagina"], x["perfil"], x["chars"]] for x in pags]})))
         if d.get("ocr") is None:
             continue
@@ -324,3 +324,23 @@ def test_documento_restrito_no_sei_nao_barra_e_vai_declarado(cap, sem_legado):
     # controle negativo: o MESMO documento sem a marca de restrito (falha nossa de captura) barra
     cap.execute("UPDATE documentos SET restrito = NULL WHERE doc_id = 'sei:333'")
     assert F.acervo(PROC, cap).fora_da_porta == "documentos faltando na captura"
+
+
+@precisa_pg
+def test_folha_em_branco_provada_nao_barra_e_a_nao_provada_barra(cap, sem_legado):
+    """23/12/2026: uma folha em branco barrava o processo para sempre (85 processos) — e 145 das 160 «brancas» do e4-2
+    tinham conteúdo. Só passa a provada: página renderizada sem tinta (e4-3) ou OCR vazio conferido pelo E6."""
+    def ler(versao, ocr=None, e6=None):
+        proc = f"999002/{len(vistos):06d}/2026"
+        vistos.append(proc)
+        docs = [{"doc_id": "sei:1", "titulo": "Despacho", "paginas": [(T.NATIVA, NATIVO)]},
+                {"doc_id": "sei:2", "titulo": "Anexo", "versao": versao, "ocr": ocr, "e6": e6,
+                 "paginas": [(T.ESCANEADA if ocr is not None else T.BRANCA, "")]}]
+        _semear(cap, sem_legado, docs, proc=proc)
+        return F.acervo_do_estagio(cap, proc)
+    vistos: list[str] = []
+    assert ler("e4-2").fora_da_porta == ler(None).fora_da_porta == "documento sem texto"
+    for a in (ler("e4-3"), ler("e4-3", ocr=[""], e6="confirmado")):
+        assert a.fora_da_porta is None and [d["doc_id"] for d in a.docs] == ["sei:1"]
+        assert [(x["doc_id"], x["motivo"]) for x in a.inobteniveis] == [("sei:2", F.VAZIO_CONFERIDO)]
+    assert ler("e4-3", ocr=[""], e6="a_conferir").fora_da_porta == "documento de OCR ainda não confirmado"
