@@ -147,7 +147,8 @@ def api_orgao_cidades(ug: Optional[str] = None, top: int = 20):
     try:
         from compliance_agent.cruzamento import cidades_de_orgao
         top = max(1, min(int(top or 20), 100))
-        dados = cidades_de_orgao(ug=ug, limite=top)
+        from rotas.investigacao import _cache_calc      # 23/12/2026: 29 s a cada visita, sem cache nenhum
+        dados = _cache_calc(f"orgao_cidades:v1:{ug or ''}:{top}", 3600, lambda: cidades_de_orgao(ug=ug, limite=top))
         return JSONResponse({"ok": dados.get("ok", False), "dados": dados})
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)

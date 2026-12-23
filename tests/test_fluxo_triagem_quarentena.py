@@ -31,6 +31,8 @@ def test_r3_transitorio_com_teto_de_reaberturas():
     assert classificar("texto", ch, "rc=124 /…/fitz FutureWarning", 0, False) == "R3_transitorio"
     assert classificar("capturar", "capturar:x", "ssh: connect to host N port 22: Connection timed out", 1, False) \
         == "R3_transitorio"
+    for e in ("Page.goto: net::ERR_SOCKET_NOT_CONNECTED at https://sei.rj.gov.br/sip/", "OSError: [Errno 28] No space left on device"):
+        assert classificar("capturar", "capturar:x", e, 0, False) == "R3_transitorio"
     # teto: na MAX_REABERTURAS-ésima volta à quarentena, fica para gente (nunca laço)
     assert classificar("texto", ch, "rc=124", MAX_REABERTURAS, False) is None
     # negativo: erro de conteúdo não é transitório

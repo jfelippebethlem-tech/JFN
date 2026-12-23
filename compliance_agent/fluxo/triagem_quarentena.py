@@ -59,7 +59,9 @@ _RX_TRANSITORIO = re.compile(
     # closed», rc=255 ssh). ~570 presos. É a rede daquela hora; rc=23 (arquivo ausente na origem) NÃO entra
     r"|rsync falhou: \S+ rc=(?:12|255)\b"
     # 22/12: a consulta pública do SEI devolveu página vazia no lugar do JSON da árvore (28 presos)
-    r"|JSONDecodeError: Expecting value: line 1 column 1 \(char 0\)")
+    r"|JSONDecodeError: Expecting value: line 1 column 1 \(char 0\)"
+    # 23/12: navegador sem rede no it-campo e disco cheio por minutos (o alívio de disco já libera)
+    r"|ERR_SOCKET_NOT_CONNECTED|No space left on device")
 _RX_VERSAO = re.compile(r"não é a versão|não está no disco \(procurei")
 _RX_NUNCA = re.compile(r"\[fora_de_alcance\]|não é a versão|sha256 diferente|não está no config/fluxo\.yaml"
                        r"|fonte de conferidos inexistente")

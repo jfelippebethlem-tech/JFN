@@ -66,6 +66,13 @@ URLS=(
   "periodo/sancoes_estado"
   "periodo/sancoes_prefeitura"
   "periodo/alertas"
+  # 2026-12-23 (percurso do celular): telas novas que nunca entraram aqui — Comissão > 60 s, cidades 29 s, evolução 19 s.
+  "orgaos/ranking"
+  "orcamento_orgao"
+  "comissao/orgaos"
+  "orgao/cidades"
+  "fluxo/esteira"
+  "fluxo/evolucao"
 )
 {
   echo "── $(date -Is) prewarm"

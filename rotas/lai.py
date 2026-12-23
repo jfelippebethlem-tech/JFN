@@ -16,10 +16,11 @@ router = APIRouter()
 
 
 def _links(r: dict) -> dict:
-    """Caminhos em reports/ viram URLs servidas por /reports/{filename}."""
+    """Caminhos em reports/ viram URLs servidas por /reports/{filename}, só se o arquivo ainda existe (senão a tela
+    oferecia um link que dava 404 — percurso de 23/12/2026)."""
     for k in ("path_docx", "path_md"):
         p = r.get(k)
-        if p:
+        if p and (Path("reports") / Path(p).name).is_file():       # a mesma pasta que o server.py serve
             r[k.replace("path_", "url_")] = f"/reports/{Path(p).name}"
     return r
 
