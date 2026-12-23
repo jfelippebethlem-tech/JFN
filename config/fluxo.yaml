@@ -1711,7 +1711,7 @@ rotinas:
     estagio: E17
     descricao: 'A/B automático dos cortes de cota da perícia: roda os braços que faltam, decide pelo critério (graus ≥ 95%, zero grave, achados e prosa na faixa de 2 tiragens de ruído) e LIGA o interruptor que passar; veredito no segundo cérebro (dono 12/12/2026: «liga o que passar… eu não deveria ficar pedindo»)'
     comando: ['{py}', -m, tools.ab_pericia_bracos, automatico]
-    env: {JFN_MAQUINA: vm1, JFN_FATOS_FONTE: data/compliance.db}
+    env: {JFN_MAQUINA: vm1, JFN_FATOS_FONTE: data/compliance.db, JFN_CLAUDE_ESPERA_S: '900'}   # 90 s perdia a vez para os 3 `fatos` da VM-1 (23/12/2026)
     nos: [vm1]
     timeout_s: 10800
     trava: data/locks/ab_pericia.lock
@@ -1726,7 +1726,7 @@ rotinas:
     estagio: E17
     descricao: 'Vigia do Sonnet na perícia: o Opus relê às cegas 12 fatias sorteadas por dia e a diferença (grave perdido, rebaixado, achado não visto) vai ao cérebro para a próxima calibração (dono 22/12/2026: «sonnet 5.6 pras pericias, opus pras automelhorias»)'
     comando: ['{py}', -m, tools.ab_pericia_bracos, vigiar]
-    env: {JFN_MAQUINA: vm1, JFN_FATOS_FONTE: data/compliance.db}
+    env: {JFN_MAQUINA: vm1, JFN_FATOS_FONTE: data/compliance.db, JFN_CLAUDE_ESPERA_S: '900'}   # 90 s perdia a vez para os 3 `fatos` da VM-1 (23/12/2026)
     nos: [vm1]
     timeout_s: 7000
     trava: data/locks/ab_pericia.lock
