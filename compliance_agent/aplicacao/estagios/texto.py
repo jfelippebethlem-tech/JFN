@@ -661,6 +661,7 @@ def eventos_de(ef: dict) -> list[dict]:
 
 
 def _handler(payload: dict, ctx: Contexto) -> Resultado:
+    from compliance_agent.sei import fala as FL
     from compliance_agent.sei import pacote as PC
     processo, doc_id, sha = alvo_do(payload, ctx)
     con = conectar(payload.get("dsn"), payload.get("esquema"))
@@ -669,6 +670,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         ex = extracao_feita(con, sha)                        # O8.5: os mesmos bytes não são lidos duas vezes
         if ex is None or ex["invalido"] or (            # descartado pela regra antiga, ou lido «em branco» até 23/12: refaz
                 any(a_reler(p["texto"]) for p in ex["paginas"])) or (
+                ex.get("pacote") and FL.disponivel() and any(FL.PENDENTE in p["texto"] for p in ex["paginas"])) or (
                 not ex.get("pacote") and (_eh_ole(pdf) or PC.precisa_derivar(pdf) or _desafio(pdf))):
             ex = extrair(pdf)
         lat = caminho_lateral(processo, doc_id, sha, "e4", Path(payload["raiz_texto"]) if payload.get("raiz_texto")
@@ -679,6 +681,8 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     finally:
         con.close()
     ef["arquivo"] = str(pdf)
+    if ex.get("pacote") and any(FL.PENDENTE in p["texto"] for p in ex["paginas"]):
+        ef["fala_pendente"] = True          # a rotina `fala_pendente` manda ao nó que tem o transcritor
     return Resultado(efeito=ef, eventos=eventos_de(ef))
 
 

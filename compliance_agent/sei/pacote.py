@@ -24,7 +24,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-VERSAO = "pacote-3"            # subir SEMPRE que a leitura mudar: o derivado fica guardado com ela no nome
+VERSAO = "pacote-4"            # subir SEMPRE que a leitura mudar: o derivado fica guardado com ela no nome
 GUARDA_DIAS = 7
 MAX_PECAS = 600
 MAX_PECA = 200 * 1024 * 1024
@@ -95,9 +95,12 @@ def eh_midia(arq: Path) -> bool:
     """Vídeo ou áudio juntado ao processo (o SEI o entrega com nome de .html). Foto HEIC/AVIF tem o mesmo cabeçalho e não é."""
     try:
         with open(arq, "rb") as f:
-            c = f.read(16)
+            return _cabeca_de_midia(f.read(16))
     except OSError:
         return False
+
+
+def _cabeca_de_midia(c: bytes) -> bool:
     if c[4:8] == b"ftyp":
         return c[8:12] not in (b"heic", b"heix", b"mif1", b"msf1", b"avif")
     return c[:4] in (b"\x1aE\xdf\xa3", b"OggS") or c[:3] == b"ID3" or (c[:4] == b"RIFF" and c[8:12] in (b"AVI ", b"WAVE"))
@@ -119,9 +122,10 @@ def precisa_derivar(arq: Path) -> bool:
 
 
 def _midia(doc, arq: Path) -> None:
-    """Ficha técnica em página nativa e, no vídeo, quadros com o horário (vão ao OCR). A fala não é transcrita, e isso é dito."""
+    """Ficha técnica em página nativa e, no vídeo, quadros com o horário (vão ao OCR); com som, a página da fala."""
     import pymupdf as fitz
     from compliance_agent.aplicacao.estagios import ErroPermanente
+    from compliance_agent.sei import fala as F
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", str(arq)],
                            capture_output=True, text=True, errors="replace", timeout=120)
@@ -149,7 +153,7 @@ def _midia(doc, arq: Path) -> None:
         f"=== {'VÍDEO' if video else 'ÁUDIO'} JUNTADO AO PROCESSO ===",
         f"Duração: {int(dur // 60):02d}:{int(dur % 60):02d}",
         f"Imagem: {video.get('width')} x {video.get('height')}" if video else "",
-        f"Som: {'sim (a fala não foi transcrita)' if som else 'não'}",
+        f"Som: {'sim (a fala vem na última página)' if som else 'não'}",
         f"Data de gravação nos metadados: {marcas['creation_time']}" if marcas.get("creation_time") else
         "Data de gravação nos metadados: não informada",
         f"Local nos metadados: {local}" if local else "Local nos metadados: não informado",
@@ -159,6 +163,8 @@ def _midia(doc, arq: Path) -> None:
         pg = doc.new_page(width=595, height=max(200.0, 595 * px.height / px.width) + 16)
         pg.insert_image(fitz.Rect(0, 16, pg.rect.width, pg.rect.height), stream=dados)
         pg.insert_text((6, 11), f"Quadro aos {int(t // 60):02d}:{int(t % 60):02d}", fontsize=_FONTE)
+    if som:
+        _pagina_de_texto(doc, F.pagina(F.transcrever(arq, dur)))
 
 
 def _imagens_do_office(doc, dados: bytes) -> int:
@@ -242,6 +248,12 @@ def _peca(doc, nome: str, dados: bytes) -> str:
         except UnicodeDecodeError:
             t = dados.decode("latin-1")
         _texto(doc, t)
+        return ""
+    if _cabeca_de_midia(dados[:16]):
+        with tempfile.TemporaryDirectory() as td:
+            arq = Path(td) / "midia"
+            arq.write_bytes(dados)
+            _midia(doc, arq)
         return ""
     return f"formato {ext or 'sem extensão'} não tem leitor"
 
@@ -380,10 +392,13 @@ def documento(arq: Path) -> Path:
     import pymupdf as fitz
     from compliance_agent.aplicacao.estagios import arvore as A
     from compliance_agent.aplicacao.estagios.binario_onde import sha256_arquivo
+    from compliance_agent.sei import fala as F
     destino = Path(A.RAIZ) / "data" / "binario_cache" / f"{VERSAO}-{sha256_arquivo(arq)[:32]}.pdf"
-    if destino.is_file() and destino.stat().st_size:
-        os.utime(destino)                   # em uso: a faxina conta deste dia
-        return destino
+    sem_fala = destino.with_name(destino.stem + "-semfala.pdf")       # feito onde não há transcritor: não serve a quem tem
+    for p in (destino, *(() if F.disponivel() else (sem_fala,))):
+        if p.is_file() and p.stat().st_size:
+            os.utime(p)                     # em uso: a faxina conta deste dia
+            return p
     _faxina(destino.parent)
     conta = {"pecas": 0, "bytes": 0, "nao_lidas": 0}
     destino.parent.mkdir(parents=True, exist_ok=True)
@@ -401,6 +416,8 @@ def documento(arq: Path) -> Path:
             _office(doc, arq)
         if not doc.page_count:
             _pagina_de_texto(doc, ["[pacote sem nenhuma peça]"])
+        if any(F.PENDENTE in p.get_text() for p in doc):
+            destino = sem_fala
         fd, tmp = tempfile.mkstemp(dir=destino.parent, suffix=".tmp")
         os.close(fd)
         try:

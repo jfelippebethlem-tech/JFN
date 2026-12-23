@@ -2954,6 +2954,17 @@ rotinas:
       intervalo_min_s: 3600
       agrupar: true
     nos: [vm1]
+  fala_pendente:
+    estagio: E17
+    descricao: 'Vídeo ou áudio de processo lido em máquina sem transcritor volta à fila, uma vez, só para o it-campo (Whisper local, sem custo)'
+    comando: ['{py}', -m, compliance_agent.sei.fala, --reabrir]
+    timeout_s: 300
+    recursos: [cpu_leve]
+    nos: [vm1]
+    agenda:
+    - {cron: 37 * * * *}
+    origem: [novo-20261223-fala-dos-videos]
+    efeito: {descricao: 'a varredura das falas pendentes terminou', log_contem: 'fala_pendente: ok'}
   site_dados_motor:
     estagio: E17
     descricao: 'Números do motor na abertura do Sistema (feitos em 24 h, filas, falhas, saúde): troca só esse bloco no arquivo do painel, sem refazer a parte do SIAFE (dono: «faz o painel ir automaticamente se atualizando»)'

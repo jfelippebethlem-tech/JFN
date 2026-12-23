@@ -193,6 +193,61 @@ def test_video_vira_ficha_e_quadros_que_vao_ao_ocr(tmp_path):
     assert len(ex["paginas"]) == 4 and ex["escaneadas"] == [2, 3, 4] and not ex["invalido"]
 
 
+def _video_com_som(tmp_path) -> bytes:
+    import shutil
+    import subprocess
+    if not shutil.which("ffmpeg"):
+        pytest.skip("sem ffmpeg")
+    v = tmp_path / "som.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=d=4:s=640x480:r=5", "-f", "lavfi", "-i",
+                    "sine=d=4", "-pix_fmt", "yuv420p", "-shortest", str(v)], check=True)
+    return v.read_bytes()
+
+
+def test_fala_do_video_ocupa_sempre_uma_pagina_com_ou_sem_transcritor(tmp_path, monkeypatch):
+    """23/12/2026: 5 dos 14 vídeos do acervo eram propaganda do Governo, com números ditos em voz alta que ninguém lia."""
+    from compliance_agent.aplicacao.estagios import arvore as A
+    from compliance_agent.sei import fala as F
+    monkeypatch.setattr(A, "RAIZ", tmp_path)
+    arq = _grava(tmp_path, "9.html", _video_com_som(tmp_path))
+    monkeypatch.setattr(F, "disponivel", lambda: False)
+    sem = T.extrair(arq)
+    assert F.PENDENTE in sem["paginas"][-1]["texto"] and "Som: sim" in sem["paginas"][0]["texto"]
+    # onde há transcritor, a leitura incompleta guardada não serve: refaz, e a numeração das páginas é a mesma
+    monkeypatch.setattr(F, "disponivel", lambda: True)
+    monkeypatch.setattr(F, "transcrever", lambda a, d: [(3.0, "O programa já limpou 800 rios."), (65.0, "Trabalha todos os dias.")])
+    com = T.extrair(arq)
+    assert len(com["paginas"]) == len(sem["paginas"]) and com["escaneadas"] == sem["escaneadas"]
+    assert "00:03 O programa já limpou 800 rios." in com["paginas"][-1]["texto"] and "01:05 " in com["paginas"][-1]["texto"]
+    assert "conferir no vídeo" in com["paginas"][-1]["texto"] and F.PENDENTE not in com["paginas"][-1]["texto"]
+    monkeypatch.setattr(F, "transcrever", lambda a, d: pytest.fail("a leitura completa já estava guardada"))
+    assert T.extrair(arq)["texto_sha"] == com["texto_sha"]
+
+
+def test_frase_inventada_em_video_mudo_fica_de_fora():
+    """Probabilidades reais de 180002/001655/2023 e 150001/010577/2024."""
+    from compliance_agent.sei import fala as F
+    assert F.filtrar([[0, 0.80, "Vem pro nosso"], [30, 0.90, "Legenda Adriana Zanotto"], [28, 0.04, "E trabalha pra todos."]]) == [
+        (28.0, "E trabalha pra todos.")]
+    assert "sem fala reconhecida" in F.pagina([])[1] and F.PENDENTE in F.pagina(None)[1]
+
+
+def test_video_dentro_do_zip_e_lido(tmp_path, monkeypatch):
+    import io
+    import zipfile
+    from compliance_agent.aplicacao.estagios import arvore as A
+    from compliance_agent.sei import fala as F
+    monkeypatch.setattr(A, "RAIZ", tmp_path)
+    monkeypatch.setattr(F, "disponivel", lambda: True)
+    monkeypatch.setattr(F, "transcrever", lambda a, d: [])
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("obra/vistoria.mp4", _video_com_som(tmp_path))
+        z.writestr("obra/nota.txt", "Vistoria de 3 de maio")
+    t = "\n".join(p["texto"] for p in T.extrair(_grava(tmp_path, "p.html", b.getvalue()))["paginas"])
+    assert "vistoria.mp4" in t and "VÍDEO JUNTADO" in t and "sem fala reconhecida" in t and "não lido" not in t and "3 de maio" in t
+
+
 def test_midia_estragada_e_dita_e_foto_heic_nao_e_video(tmp_path):
     from compliance_agent.aplicacao.estagios import ErroPermanente
     with pytest.raises(ErroPermanente):
