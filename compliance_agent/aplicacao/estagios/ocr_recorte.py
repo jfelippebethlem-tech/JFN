@@ -17,6 +17,7 @@ Puro sobre um leitor injetável (`Leitor`): os testes usam um falso; o real é R
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import re
 from pathlib import Path
@@ -24,6 +25,8 @@ from typing import Protocol
 
 from compliance_agent.aplicacao.estagios import ocr as O
 from compliance_agent.sei import ocr_ia_prova as P
+
+logger = logging.getLogger(__name__)
 
 TIPOS_RECORTE = ("valor", "cnpj", "data", "processo")
 MARGEM = 12                      # px a 200 dpi (~1,5 mm): não corta o dígito da borda nem pega a linha vizinha
@@ -262,8 +265,8 @@ def correcoes(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple[str, 
     try:
         for parte in segundo.ler_folha({hashlib.sha256(c.tobytes()).hexdigest(): c for *_, c in cand}):
             lidos.update(parte)
-    except LeitorIndisponivel:
-        pass                                     # sem a 2ª leitura não há correção: o número segue pendente
+    except LeitorIndisponivel as e:              # sem a 2ª leitura não há correção: o número segue pendente
+        logger.warning("2ª leitura (%s) indisponível, %d número(s) seguem pendentes: %s", segundo.motor(), len(cand), e)
     out = []
     for r, velho, novo, bb, c in cand:
         sha = hashlib.sha256(c.tobytes()).hexdigest()
