@@ -192,3 +192,34 @@ def test_sem_env_no_worker_nada_muda(tmp_path, monkeypatch):
     for k in R._CHAVES_VISAO:
         monkeypatch.delenv(k, raising=False)
     assert R.trazer_chaves_visao(tmp_path) == [] and R.visao_com_chave() is False
+
+
+def test_folha_da_assinatura_le_varios_recortes_e_so_confirma_igual(tmp_path, monkeypatch):
+    """22/12/2026: 4ª leitura em folha — às cegas, uma chamada; número diferente não confirma e queda fica declarada."""
+    from types import SimpleNamespace
+
+    from compliance_agent.llm import claude_motor as M
+    pdf = _pdf_repetido(tmp_path / "g.pdf", [230])
+    leitores = {"tesseract": LeitorFalso("tesseract", "R$ 9,99"), "gpu": LeitorFalso("gpu", "R$ 8,88"), "visao": R.LeitorFolha()}
+    pedidos = []
+
+    def responde(texto):
+        def f(tarefa, prompt, **k):
+            pedidos.append((prompt, k["imagens"]))
+            return SimpleNamespace(texto=texto) if texto else None
+        monkeypatch.setattr(M, "pensar", f)
+        return R.conferir(pdf, _e5(motor="ppocrv6@3.4 (CPU)"), NUM[:1], leitores)[-1]
+    r = responde("#1: Total R$ 1.234,56")
+    assert r["estado"] == "confere" and r["passo"] == 4 and r["motor"].startswith("visao-folha")
+    assert len(pedidos) == 1 and "1.234" not in pedidos[0][0] and pedidos[0][1][0][:4] == b"\x89PNG"
+    assert responde("#1: Total R$ 1.284,56")["estado"] == "nao_confere"
+    assert responde("sem faixa nenhuma")["estado"] == "sem_leitor"
+    assert responde(None)["estado"] == "sem_leitor"
+
+
+def test_folhas_quebram_pela_altura_e_nao_perdem_faixa():
+    import numpy as np
+    rec = {f"s{i}": np.full((70 if i else 900, 600, 3), 255, "uint8") for i in range(40)}
+    fs = list(R._folhas(rec))
+    assert len(fs) > 1 and [s for _, shas in fs for s in shas] == list(rec)
+

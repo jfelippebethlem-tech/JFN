@@ -106,7 +106,7 @@ def conferir(pdf: Path, e5: dict, numeros: list[dict], leitores: dict[str, Leito
     família neste nó). Lê cada página uma vez e relê cada bbox uma vez."""
     pags = e5.get("paginas") or {}
     alvo: dict[int, list[dict]] = {}
-    out = []
+    out, folha = [], []                          # folha = [(posição em `out`, base, [(bbox, recorte)])] para o LeitorFolha
     vistos = set()
     for x in numeros:
         k = (x["tipo"], x["norma"], int(x["pagina"]))
@@ -162,13 +162,44 @@ def conferir(pdf: Path, e5: dict, numeros: list[dict], leitores: dict[str, Leito
             if r3["estado"] != "confere":
                 if leitores.get(FAMILIA_VISAO) is None:
                     out.append(base | {"estado": "sem_leitor", "familia_pedida": FAMILIA_VISAO, "passo": 4})
+                elif hasattr(leitores[FAMILIA_VISAO], "ler_folha"):
+                    if not img:
+                        img.append(next(i for _, i, _, _ in O._imagens(pdf, [n])))
+                    folha.append((len(out), base, [(bb, c) for bb in bbs if (c := recortar(img[0], bb)) is not None]))
+                    out.append(base | {"estado": "sem_leitor", "familia_pedida": FAMILIA_VISAO, "passo": 4})
                 else:
                     try:
                         out.append(_ler(leitores[FAMILIA_VISAO], base | {"passo": 4}, bbs))
                     except LeitorIndisponivel as e:
                         out.append(base | {"estado": "sem_leitor", "familia_pedida": FAMILIA_VISAO, "passo": 4,
                                            "motivo": str(e)})
+    if folha:
+        _ler_em_folha(leitores[FAMILIA_VISAO], folha, out)
     return out
+
+
+def _ler_em_folha(leitor, folha: list, out: list[dict]) -> None:
+    """O 4º passo de todos os números do documento, com cada recorte lido uma vez. Mesma regra do passo a passo: só
+    `confere` com o número igual no texto lido. Leitor fora do ar no meio: o que faltou fica `sem_leitor`."""
+    unicos = {hashlib.sha256(c.tobytes()).hexdigest(): c for _, _, cs in folha for _, c in cs}
+    lidos: dict[str, str] = {}
+    motivo = "a folha voltou sem esta faixa"
+    try:
+        for parte in leitor.ler_folha(unicos):
+            lidos.update(parte)
+    except LeitorIndisponivel as e:
+        motivo = str(e)
+    for pos, base, cs in folha:
+        r = out[pos] | {"motivo": motivo}
+        for bb, c in cs:
+            sha = hashlib.sha256(c.tobytes()).hexdigest()
+            if sha not in lidos:
+                continue
+            r = base | {"passo": 4, "motor": leitor.motor(), "bbox": bb, "texto": lidos[sha], "recorte_sha": sha,
+                        "estado": "confere" if (base["tipo"], base["norma"]) in _lidos(lidos[sha]) else "nao_confere"}
+            if r["estado"] == "confere":
+                break
+        out[pos] = r
 
 
 def chaves_confirmadas(recortes: list[dict]) -> dict[str, set]:
@@ -310,6 +341,63 @@ class LeitorVisao:
         return str(r.get("texto") or "")
 
 
+_PROMPT_FOLHA = ("Cada faixa desta imagem é um recorte de documento, com um rótulo vermelho #n à esquerda. Transcreva "
+                 "EXATAMENTE os caracteres de cada faixa (números, pontuação e palavras), sem corrigir, completar nem "
+                 "comentar. Caractere ilegível: escreva ?. Responda uma linha por faixa, no formato: #n: transcrição")
+MODELO_FOLHA = "claude-sonnet-5-6"
+FOLHA_PX = 1500                   # lado da folha: acima disto a imagem é reduzida antes de o modelo ver
+
+
+class LeitorFolha:
+    """4º passo pela ASSINATURA, vários recortes por chamada (22/12/2026: 72% dos números pendentes nunca tiveram a 4ª
+    leitura — cota grátis esgotada — e seguravam 2.605 processos). Piloto às cegas, 163 recortes: Sonnet 5.6 leu igual
+    100 de 100 já confirmados e 55 de 63 pendentes, e recusou erro real do OCR; o Haiku 5.5 errou 4 e trocou faixas."""
+    familia = FAMILIA_VISAO
+
+    def motor(self) -> str:
+        return f"visao-folha {MODELO_FOLHA} (assinatura)"
+
+    def ler_folha(self, recortes: dict):
+        """{sha: imagem} → um {sha: texto} por folha lida."""
+        from compliance_agent.llm import claude_motor as M
+        for png, shas in _folhas(recortes):
+            r = M.pensar("ocr_visao", _PROMPT_FOLHA, modelo=MODELO_FOLHA, imagens=(png,), backend="cli",
+                         sistema="Você transcreve imagens de documentos.", timeout=300, espera=600)
+            if r is None:
+                raise LeitorIndisponivel(f"visão (assinatura): {M.ultimo_motivo[:160]}")
+            lido = {int(m[1]): m[2].strip() for m in re.finditer(r"^#(\d+):(.*)$", r.texto, re.M)}
+            yield {s: lido[n] for n, s in enumerate(shas, 1) if n in lido}
+
+
+def _folhas(recortes: dict):
+    """(PNG, [sha de cada faixa]) — faixas empilhadas, numeradas em cada folha."""
+    import io
+
+    from PIL import Image, ImageDraw, ImageFont
+    fonte = ImageFont.load_default(size=30)
+    faixas = []
+    for sha, c in recortes.items():
+        im = Image.fromarray(c).convert("RGB")
+        e = min(1.0, (FOLHA_PX - 110) / im.width, (FOLHA_PX - 20) / im.height, max(90 / im.height, 0.5))
+        faixas.append((sha, im.resize((max(1, int(im.width * e)), max(1, int(im.height * e))), Image.LANCZOS)))
+    while faixas:
+        n, alt = 0, 0
+        while n < len(faixas) and (n == 0 or alt + max(faixas[n][1].height, 36) + 14 <= FOLHA_PX):
+            alt += max(faixas[n][1].height, 36) + 14
+            n += 1
+        tela, y = Image.new("RGB", (FOLHA_PX, alt), "white"), 0
+        d = ImageDraw.Draw(tela)
+        for i, (_, im) in enumerate(faixas[:n], 1):
+            d.text((6, y + 4), f"#{i}", fill="red", font=fonte)
+            tela.paste(im, (100, y + 4))
+            y += max(im.height, 36) + 14
+            d.line((0, y - 4, FOLHA_PX, y - 4), fill="#bbbbbb")
+        buf = io.BytesIO()
+        tela.save(buf, format="PNG")
+        yield buf.getvalue(), [s for s, _ in faixas[:n]]
+        faixas = faixas[n:]
+
+
 def leitores_do_no() -> dict[str, Leitor]:
     """Os leitores de recorte que este nó tem (sem o pacote, a família fica de fora: `sem_leitor`, declarado)."""
     from importlib.util import find_spec
@@ -326,4 +414,6 @@ def leitores_do_no() -> dict[str, Leitor]:
         trazer_chaves_visao()
     if os.environ.get("JFN_RECORTE_VISAO", "1") != "0" and visao_com_chave():
         out[FAMILIA_VISAO] = LeitorVisao()
+    if os.environ.get("JFN_OCR_VISAO_ASSINATURA", "0") == "1":
+        out[FAMILIA_VISAO] = LeitorFolha()
     return out

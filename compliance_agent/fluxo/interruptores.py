@@ -125,6 +125,11 @@ CHAVES: dict[str, Chave] = {
                                    "fatos e 2.000 são dos fatos dos documentos da fatia (em 39% das fatias nenhum "
                                    "entrava). Mesmo total. Liga só pelo A/B automático (ideia 6 da cota, 16/12/2026) — "
                                    "aplicacao/estagios/periciar.partes_fatos"),
+    "ocr_visao_assinatura": Chave("JFN_OCR_VISAO_ASSINATURA", "bool", "0",
+                                  "1 = a 4ª leitura do número de OCR (E6) é do Sonnet pela assinatura, vários recortes "
+                                  "por chamada, no lugar da IA grátis (cota diária esgotada: 72% dos números pendentes "
+                                  "sem 4ª leitura em 22/12). Piloto 22/12: 100/100 no controle, 55/63 pendentes — "
+                                  "estagios/ocr_recorte.LeitorFolha"),
     "pericia_marca_curta": Chave("JFN_PERICIA_MARCA_CURTA", "bool", "0",
                                  "1 = na perícia o marcador de dados por linha tem 2 letras em vez de 10 (abertura e "
                                  "fecho do bloco seguem inteiros). A/B 12/12, 29 fatias × 2 tiragens: entrada −32%, "

@@ -256,3 +256,18 @@ def test_binario_do_cli_ausente_espera_e_repete(monkeypatch):
     assert M._executar_cli(["nice", "claude"], "", {}, None, 1) == (0, "{}", "") and not saidas
     saidas[:] = [(127, "", "outro erro")]                                   # controle: 127 de outra causa não repete
     assert M._executar_cli(["x"], "", {}, None, 1)[0] == 127 and not saidas
+
+
+def test_imagem_vai_na_mensagem_e_o_resultado_sai_da_ultima_linha():
+    """22/12/2026: leitura de recortes de OCR — stream-json, sem ferramenta e sem caminho de arquivo."""
+    visto = {}
+
+    def executar(cmd, entrada, env, cwd, timeout):
+        visto.update(cmd=cmd, msg=json.loads(entrada))
+        return 0, '{"type":"system"}\n' + json.dumps({"type": "result", "is_error": False, "result": "#1: ok"},
+                                                     separators=(",", ":")) + "\n", ""
+    p = M.pensar("ocr_visao", "transcreva", executar=executar, espera=0, imagens=(b"\x89PNGx",))
+    assert p.texto == "#1: ok"
+    assert visto["cmd"][visto["cmd"].index("--input-format") + 1] == "stream-json" and "--verbose" in visto["cmd"]
+    assert [b["type"] for b in visto["msg"]["message"]["content"]] == ["image", "text"]
+

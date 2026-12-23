@@ -223,6 +223,18 @@ def montar_comando(modelo: str, sistema: str, ferramentas=(), esforco: str | Non
             "--tools", ",".join(ferramentas), "--system-prompt", sistema]
 
 
+def com_imagens(cmd: list[str], texto: str, imagens) -> tuple[list[str], str]:
+    """Imagens PNG na própria mensagem (`--input-format stream-json`): uma volta só, sem a ferramenta Read e sem caminho
+    de arquivo (no it-campo o CLI é o do Windows). A saída vira uma linha JSON por evento; vale a última, `result`."""
+    import base64
+    i = cmd.index("--output-format")
+    blocos = [{"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                           "data": base64.b64encode(b).decode()}} for b in imagens]
+    msg = {"type": "user", "message": {"role": "user", "content": [*blocos, {"type": "text", "text": texto}]}}
+    return ([*cmd[:i], "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", *cmd[i + 2:]],
+            json.dumps(msg) + "\n")
+
+
 # P4 (dono 29/11/2026): teto de raciocínio por tarefa — `claude -p --effort low|medium|high|xhigh|max` (CLI 2.1.332,
 # `claude --help`; vale para a assinatura, sem --bare). ~70% da saída do Opus na perícia era raciocínio (medido 28/11).
 # `JFN_CLAUDE_ESFORCO="pericia_integral=medium,conferencia_opus=medium"`; vazio (padrão) = o esforço padrão do CLI,
@@ -409,7 +421,7 @@ def _falhar(tarefa: str, motivo: str, *, contar_erro: bool, segundos: float = 0.
 
 def pensar(tarefa: str, prompt: str, *, schema=None, modelo: str = MODELO_VOLUME, timeout: float = 180.0,
            ferramentas=(), sistema: str = "", espera: float | None = None, executar=None,
-           backend: str = "auto", api_cliente=None, _canario: bool = False) -> Pensamento | None:
+           backend: str = "auto", api_cliente=None, _canario: bool = False, imagens=()) -> Pensamento | None:
     """Claude pela ASSINATURA primeiro; sem ela (teto, limite de uso, canário fora, trava ocupada, erro), a API
     paga com teto em dólares (`claude_api`, Haiku por padrão, nunca Opus). `backend`: auto | cli | api.
     `None` ⇒ cair na cascata (motivo em `ultimo_motivo`). O modelo da API sai marcado `<id>@api` (`claude_api.pela_api`)."""
@@ -421,7 +433,7 @@ def pensar(tarefa: str, prompt: str, *, schema=None, modelo: str = MODELO_VOLUME
     r = None
     if backend in ("auto", "cli"):
         r = _pensar_cli(tarefa, prompt, schema=schema, modelo=modelo, timeout=timeout, ferramentas=ferramentas,
-                        sistema=sistema, espera=espera, executar=executar, _canario=_canario)
+                        sistema=sistema, espera=espera, executar=executar, _canario=_canario, imagens=imagens)
         if r is not None or backend == "cli" or _canario:
             return r
     # kill-switch (e teste sem dublê) barra a API também — decidido pelo estado, não pelo texto do motivo
@@ -430,7 +442,7 @@ def pensar(tarefa: str, prompt: str, *, schema=None, modelo: str = MODELO_VOLUME
         if backend == "api":
             ultimo_motivo = barrado
         return None
-    if ferramentas:                     # a API aqui é só texto: tarefa com ferramenta não migra
+    if ferramentas or imagens:          # a API aqui é só texto: tarefa com ferramenta ou imagem não migra
         return None
     motivo_cli = ultimo_motivo
     entrada = prompt + (instrucao_schema(schema) if schema is not None else "")
@@ -455,7 +467,7 @@ def pensar(tarefa: str, prompt: str, *, schema=None, modelo: str = MODELO_VOLUME
 
 def _pensar_cli(tarefa: str, prompt: str, *, schema=None, modelo: str = MODELO_VOLUME, timeout: float = 180.0,
                 ferramentas=(), sistema: str = "", espera: float | None = None, executar=None,
-                _canario: bool = False) -> Pensamento | None:
+                _canario: bool = False, imagens=()) -> Pensamento | None:
     """Uma chamada ao Claude pela assinatura. `None` ⇒ cair na cascata (motivo em `ultimo_motivo`)."""
     global ultimo_motivo
     ultimo_motivo = ""
@@ -493,11 +505,12 @@ def _pensar_cli(tarefa: str, prompt: str, *, schema=None, modelo: str = MODELO_V
             pasta = _pasta_trabalho()
             pasta.mkdir(mode=0o700, parents=True, exist_ok=True)
             entrada = prompt + (instrucao_schema(schema) if schema is not None else "")
+            cmd = montar_comando(modelo, sistema or SISTEMA_PADRAO, ferramentas, esforco_da_tarefa(tarefa))
+            if imagens:
+                cmd, entrada = com_imagens(cmd, entrada, imagens)
             ini = time.monotonic()
             try:
-                rc, out, err = executar(montar_comando(modelo, sistema or SISTEMA_PADRAO, ferramentas,
-                                                       esforco_da_tarefa(tarefa)),
-                                        entrada, ambiente_da_tarefa(tarefa), pasta, timeout)
+                rc, out, err = executar(cmd, entrada, ambiente_da_tarefa(tarefa), pasta, timeout)
             except subprocess.TimeoutExpired:
                 _falhar(tarefa, f"passou do prazo de {timeout:.0f} s", contar_erro=True,
                         segundos=time.monotonic() - ini, tipo="prazo")
@@ -506,6 +519,8 @@ def _pensar_cli(tarefa: str, prompt: str, *, schema=None, modelo: str = MODELO_V
                 _falhar(tarefa, f"CLI não executou ({type(e).__name__})", contar_erro=True, tipo="cli")
                 return None
             seg = time.monotonic() - ini
+            if imagens:
+                out = next((ln for ln in reversed(out.splitlines()) if '"type":"result"' in ln), out)
         return _interpretar(tarefa, modelo, rc, out, err, seg, schema, prompt)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as e:
         # contrato: pensar() nunca derruba o chamador (arquivo de uso, JSON, executor torto)
