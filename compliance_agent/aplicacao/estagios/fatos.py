@@ -938,6 +938,9 @@ def abrir_fonte(caminho: str | Path | None = None) -> sqlite3.Connection:
     p = Path(caminho or os.environ.get(ENV_FONTE) or fonte_coleta.caminho())
     if not p.exists():
         raise ErroPermanente(f"fonte só-leitura ausente: {p}")
+    wal = Path(f"{p}-wal")
+    if wal.exists() and wal.stat().st_size:      # base VIVA: `immutable` ignora o WAL e lê páginas de épocas diferentes
+        return sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=60)      # (23/12/2026: «malformed» com a base íntegra)
     return sqlite3.connect(f"file:{p}?mode=ro&immutable=1", uri=True)
 
 

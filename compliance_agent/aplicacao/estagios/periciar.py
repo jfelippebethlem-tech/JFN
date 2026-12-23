@@ -1604,13 +1604,15 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
              cerebro: dict | None = None, eixos: tuple[str, ...] | None = None, modelo: str = MODELO,
              sinais: list[dict] | None = None, con_cap=None, ficha: dict | None = None,
              regras: list | None = None, publicos: frozenset[str] | set[str] = frozenset(),
-             revisor: Juiz | None = None, revisar_por_tipo: bool = True) -> dict:
+             revisor: Juiz | None = None, revisar_por_tipo: bool = True, ob_por_credor: dict | None = None) -> dict:
     p = preparar_sem_repagar(con, processo, fatos, eixos=eixos, con_cap=con_cap, origem=origem_da_ficha(ficha),
                              textos_lidos=textos_ja_julgados(con, so=E8.saidas_do_processo(con_cap, processo)))
     if regras is not None:        # 23/12/2026: propostas lado a lado — cada fatia só vê a sua
-        from compliance_agent.sei import propostas_autos
-        regras = [*regras, *propostas_autos.regra([(d, x["titulo"], x["texto"]) for d, x in p.originais.items()],
-                                                  publicos)]
+        from compliance_agent.sei import certidoes_autos, propostas_autos
+        autos = [(d, x["titulo"], x["texto"]) for d, x in p.originais.items()]
+        arvore = None if con_cap is None else con_cap.execute(
+            "SELECT doc_id, titulo FROM documentos WHERE processo = %s", (processo,)).fetchall()
+        regras = [*regras, *propostas_autos.regra(autos, publicos), *certidoes_autos.regra(autos, ob_por_credor, arvore)]
     herdadas, docs_herdados, motor_anterior = julgamentos_proprios(con, p)
     if herdadas:          # entra na chave: o laudo que saiu vazio por este defeito tinha a MESMA chave e nunca se refaria
         p.chave = chave_laudo(processo, [p.chave, f"herda:{len(herdadas)}"], p.fatos_sha, p.eixos)
@@ -1807,7 +1809,8 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                     r = periciar(pg, processo, juiz, fatos=fatos,
                                  ob_paga=ob, cnpj=payload.get("cnpj"), cerebro=contexto_cerebro(processo), eixos=eixos,
                                  con_cap=cap, modelo=modelo, ficha=ficha, sinais=PF.sinais_e10(processo),
-                                 regras=regras, publicos=publicos, revisor=revisor, revisar_por_tipo=complexo)
+                                 regras=regras, publicos=publicos, revisor=revisor, revisar_por_tipo=complexo,
+                                 ob_por_credor=ob_por_credor)
             finally:
                 cf.close()
         finally:

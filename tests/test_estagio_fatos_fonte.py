@@ -344,3 +344,24 @@ def test_folha_em_branco_provada_nao_barra_e_a_nao_provada_barra(cap, sem_legado
         assert a.fora_da_porta is None and [d["doc_id"] for d in a.docs] == ["sei:1"]
         assert [(x["doc_id"], x["motivo"]) for x in a.inobteniveis] == [("sei:2", F.VAZIO_CONFERIDO)]
     assert ler("e4-3", ocr=[""], e6="a_conferir").fora_da_porta == "documento de OCR ainda não confirmado"
+
+
+def test_base_viva_e_lida_com_o_wal(tmp_path):
+    """23/12/2026: a vigia do Sonnet abria o compliance.db vivo como cópia imóvel: ignorava o WAL (3,8 GB) e dava
+    «database disk image is malformed» com a base íntegra."""
+    import sqlite3
+
+    from compliance_agent.aplicacao.estagios import fatos as F
+    base = tmp_path / "viva.db"
+    con = sqlite3.connect(base)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("CREATE TABLE t(x)")
+    con.commit()
+    con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    con.executemany("INSERT INTO t VALUES (?)", [(i,) for i in range(50)])
+    con.commit()
+    leitor = F.abrir_fonte(base)
+    assert leitor.execute("SELECT count(*) FROM t").fetchone()[0] == 50
+    import pytest
+    with pytest.raises(sqlite3.OperationalError):
+        leitor.execute("INSERT INTO t VALUES (1)")

@@ -1,0 +1,82 @@
+"""Certidões lidas por código × data do pagamento (casos com o texto real dos formulários, 23/12/2026)."""
+from datetime import date
+
+from compliance_agent.sei import certidoes_autos as K
+
+CNPJ, RAIZ = "19.952.299/0001-02", "19952299"
+CNDT = f"""CERTIDÃO NEGATIVA DE DÉBITOS TRABALHISTAS
+Nome: FORNECEDOR LTDA (MATRIZ E FILIAIS)
+CNPJ: {CNPJ}
+Expedição: 01/04/2026, às 10:00:00
+Validade: 28/09/2026 - 180 (cento e oitenta) dias, contados da data de sua expedição.
+Certifica-se que FORNECEDOR LTDA, inscrito(a) no CNPJ sob o nº {CNPJ}, NÃO
+CONSTA como inadimplente no Banco Nacional de Devedores Trabalhistas."""
+FGTS = f"""Certificado de Regularidade do FGTS - CRF
+Inscrição: {CNPJ}
+certifica que, nesta data, a empresa acima identificada encontra-se em situação regular
+perante o Fundo de Garantia do Tempo de Serviço - FGTS.
+Validade:05/03/2026 a 03/04/2026
+CAIXA CNPJ 00.360.305/0001-04"""
+FEDERAL = f"""CERTIDÃO POSITIVA COM EFEITOS DE NEGATIVA DE DÉBITOS RELATIVOS AOS TRIBUTOS
+FEDERAIS E À DÍVIDA ATIVA DA UNIÃO
+Nome: FORNECEDOR LTDA CNPJ: {CNPJ}
+Válida até 24/10/2026.
+Código de controle da certidão: AAAA.BBBB"""
+
+ARV = [("sei:0", "Certidão CNDT"), ("sei:1", "Nota Fiscal")]
+
+
+def test_le_as_tres_certidoes_nacionais():
+    assert K.ler(CNDT) == {"tipo": "CNDT", "resultado": "negativa", "raiz": RAIZ, "validade": date(2026, 9, 28)}
+    assert K.ler(FGTS) == {"tipo": "FGTS", "resultado": "regular", "raiz": RAIZ, "validade": date(2026, 4, 3)}
+    assert K.ler(FEDERAL) == {"tipo": "federal", "resultado": "positiva com efeito de negativa", "raiz": RAIZ, "validade": date(2026, 10, 24)}
+    assert K.ler(CNDT.replace("NÃO\nCONSTA", "CONSTA"))["resultado"] == "positiva"
+
+
+def test_quem_so_menciona_a_certidao_nao_e_certidao_e_campo_que_falta_nao_se_adivinha():
+    assert K.ler("CHECK LIST\nCertificado de Regularidade do FGTS válido até 03/04/2026\nCNPJ 19.952.299/0001-02") is None
+    assert K.ler("Certidão Negativa de Débitos relativos aos Tributos Federais e à Dívida Ativa da União anexada, válida até 24/10/2026") is None
+    assert K.ler(CNDT.replace("Validade: 28/09/2026", "")) is None
+    assert K.ler(CNDT + "\nCNPJ: 11.222.333/0001-81") is None          # de quem é?
+    assert K.ler("Certidão de Regularidade Fiscal\nVÁLIDA ATÉ: 09/03/2026 11:21\n" + CNDT) is None
+    assert K.ler(CNDT + FGTS) is None                                    # duas no mesmo arquivo: qual validade é de qual?
+
+
+def test_sinal_so_com_folga_e_com_a_certidao_mais_nova():
+    docs = [("sei:1", "CNDT", CNDT), ("sei:2", "FGTS", FGTS)]
+    ob = {"19952299000102": [("15/04/2026", 100.0), ("10/12/2026", 2_000_000.0)]}
+    v = {x["tipo"]: x for x in K.vencidas(docs, ob, ARV)}
+    assert v["CNDT"]["obs"] == 1 and v["CNDT"]["valor"] == 2_000_000.0 and v["CNDT"]["maior_atraso"] == 73
+    assert v["FGTS"]["obs"] == 1                                         # 15/04 está a 12 dias do vencimento: rotina
+    r, = K.regra(docs, ob, ARV)
+    assert r.sinal is True and r.estado == "PENDENTE" and "R$ 2.000.000,00" in r.resumo and "outro processo" in r.resumo
+    renovada = FGTS.replace("05/03/2026 a 03/04/2026", "01/12/2026 a 30/12/2026")
+    assert [x["tipo"] for x in K.vencidas([*docs, ("sei:3", "FGTS", renovada)], ob, ARV)] == ["CNDT"]
+
+
+def test_sem_certidao_de_outro_credor_ou_sem_ob_nao_ha_sinal():
+    ob = {"11222333000181": [("10/12/2026", 5.0)]}
+    assert K.regra([("sei:1", "CNDT", CNDT)], ob, ARV) == [] == K.regra([], ob, ARV) == K.regra([("sei:1", "CNDT", CNDT)], None, ARV)
+
+
+def test_certidao_do_mesmo_tipo_que_nao_se_leu_cala_a_regra_naquele_tipo():
+    ob = {"19952299000102": [("10/12/2026", 2_000_000.0)]}
+    docs = [("sei:1", "CNDT", CNDT), ("sei:2", "FGTS", FGTS), ("sei:3", "Certidões", CNDT.replace("Validade: 28/09/2026", "Validade: 2?/03/2027"))]
+    assert [x["tipo"] for x in K.vencidas(docs, ob, ARV)] == ["FGTS"]
+
+
+def test_checklist_que_cita_validade_posterior_cala_a_regra():
+    ob = {"19952299000102": [("10/12/2026", 2_000_000.0)]}
+    docs = [("sei:1", "CNDT", CNDT), ("sei:2", "FGTS", FGTS)]
+    assert [x["tipo"] for x in K.vencidas([*docs, ("sei:9", "Check list", "FGTS - CRF X 145483379 Validade até 17/11/2026")], ob, ARV)] == ["CNDT"]
+    guia = ("sei:8", "Guia", "GFD - GUIA DO FGTS DIGITAL pagar até 20/11/2026")       # guia de recolhimento não é certidão
+    assert [x["tipo"] for x in K.vencidas([*docs, guia], ob, ARV)] == ["CNDT", "FGTS"]
+
+
+def test_titulo_de_certidao_mais_nova_na_arvore_cala_a_regra():
+    """40 de 99 sinais: a certidão renovada estava na árvore do SEI, ainda sem texto."""
+    ob = {"19952299000102": [("10/12/2026", 2_000_000.0)]}
+    docs = [("sei:100", "CNDT", CNDT)]
+    assert K.vencidas(docs, ob, [("sei:100", "Certidão"), ("sei:180", "Despacho de encaminhamento")])
+    assert K.vencidas(docs, ob, [("sei:100", "Certidão"), ("sei:180", "Certidões Neg. de Débitos Trabalhistas")]) == []
+    assert K.vencidas(docs, ob, None) == [] == K.vencidas(docs, ob, [])

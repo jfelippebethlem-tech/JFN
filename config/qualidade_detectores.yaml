@@ -1507,6 +1507,40 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  sei.CertidoesVencidasAutos:
+    modulo: compliance_agent/sei/certidoes_autos.py
+    simbolo: regra
+    afirma: Indício de OB paga com a certidão mais nova dos autos (CNDT, FGTS ou federal) vencida havia mais de 60 dias
+    fonte: []
+    grava: sombra.laudos_v2 (regras_codigo do laudo, pela perícia)
+    consome:
+    - pericia
+    manchete: false
+    controle_positivo: tests/test_certidoes_autos.py::test_sinal_so_com_folga_e_com_a_certidao_mais_nova
+    controle_negativo: tests/test_certidoes_autos.py::test_titulo_de_certidao_mais_nova_na_arvore_cala_a_regra
+    hipoteses_inocentes:
+    - hipotese: certidão renovada nos autos, ainda sem texto ou citada em checklist
+      excluida_por: compliance_agent/sei/certidoes_autos.py:vencidas
+    - hipotese: vencimento de rotina entre a liquidação e o pagamento
+      excluida_por: compliance_agent/sei/certidoes_autos.py:FOLGA_DIAS
+    - hipotese: checklist, e-mail ou despacho que só menciona a certidão
+      excluida_por: compliance_agent/sei/certidoes_autos.py:ler
+    dominio: processos do SEI com OB paga a CNPJ, certidão em texto e a árvore completa
+    fp_medida:
+      data: '2026-12-23'
+      amostra: 'todos os sinais de 2.336 processos com OB paga a CNPJ e certidão em texto'
+      taxa: 'antes: 149 sinais, dos quais 50 com validade posterior citada em outra peça e 85 com título de certidão mais nova na árvore → a regra se cala nesses casos; depois: 0 falsos em 12, lidos um a um. Ajustada nesta mesma amostra: a próxima varredura mede de forma independente'
+      fonte_primaria: 'SEI — a própria certidão e a árvore do processo; SIAFE — data da OB paga'
+      onde: '~/vault/refatoracao/cota-pericia-documento-a-documento-20261223.md'
+      n: 12
+      falsos: 0
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    tier: 2
+    tier_motivo: n=12<30; amostra_nao_estratificada; cobertura_desconhecida
+    fp_ic95: [0.0, 0.2425]
+    manchete_efetiva: false
   sei.PropostasGemeasAutos:
     modulo: compliance_agent/sei/propostas_autos.py
     simbolo: regra
