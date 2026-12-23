@@ -91,3 +91,28 @@ def test_pericia_nova_leva_a_cadeia_ao_teto_e_reperica_estacionada_nao(con):
     PU.aplicar(con, set(), BASE, nova=PU.de_pericia_nova(con))
     assert (_pr(con, "arvore:nova"), _pr(con, "periciar:nova")) == (46, 36)
     assert (_pr(con, "arvore:velha"), _pr(con, "periciar:velha")) == (50, 40)
+
+
+def test_quem_esta_a_um_documento_de_ficar_pronto_passa_na_frente(con):
+    """23/12/2026: 788 processos esperavam UM documento de OCR no meio de 24.683 por ordem de chegada."""
+    for p in ("um_ocr", "dois_textos", "longe", "sem_captura"):
+        fila.enfileirar(con, "fatos", f"fatos:{p}", {"processo": p}, prioridade=45)
+    fila.enfileirar(con, "ocr", "ocr:um_ocr", {"processo": "um_ocr"}, prioridade=55)
+    for i in range(5):
+        fila.enfileirar(con, "texto", f"texto:dois_textos:{i}", {"processo": "dois_textos"}, prioridade=60)
+    for i in range(121):
+        fila.enfileirar(con, "texto", f"texto:longe:{i}", {"processo": "longe"}, prioridade=60)
+    fila.enfileirar(con, "texto", "texto:sem_captura", {"processo": "sem_captura"}, prioridade=60)
+    fila.enfileirar(con, "capturar", "capturar:sem_captura", {"processo": "sem_captura"}, prioridade=55)
+    fila.enfileirar(con, "ocr", "ocr:sem_fatos", {"processo": "sem_fatos"}, prioridade=55)        # ninguém espera por ele
+    assert PU.quase_prontos(con) == {30: ["um_ocr"], 31: ["dois_textos"]}
+    assert PU.adiantar_quase_prontos(con) == 6
+    assert (_pr(con, "ocr:um_ocr"), _pr(con, "texto:dois_textos:0"), _pr(con, "fatos:um_ocr")) == (30, 31, 45)
+    assert [_pr(con, f"{t}") for t in ("texto:longe:0", "texto:sem_captura", "ocr:sem_fatos")] == [60, 60, 55]
+    assert PU.adiantar_quase_prontos(con) == 0                                                  # idempotente
+
+
+def test_faixas_de_quase_pronto_ficam_fora_dos_degraus_do_contrato():
+    ultima = PU.FAIXA_QUASE_PRONTO + len(PU.CUSTO_POR_FAIXA) - 1
+    base = PU.prioridades_base()
+    assert all(ultima < base[t] - PU.TETO_DEGRAUS for t in ("texto", "ocr", "confirmar_ocr"))

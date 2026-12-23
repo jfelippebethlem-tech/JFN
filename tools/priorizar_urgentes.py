@@ -126,6 +126,39 @@ def aplicar(con, procs: set[str], base: dict[str, int], desfazer: bool = False,
     return out
 
 
+# 23/12/2026 (dono: «vamos focar todo esforço em deixar tudo pronto para perícias»): MEDIDO — 7.512 `fatos` na fila; 788
+# processos esperavam UM documento de OCR e 589 esperavam dois, no meio de 24.683 documentos por ordem de chegada.
+# Quem está a poucos documentos de ficar pronto passa na frente. O OCR pesa 3 (lê e ainda confere os números). Faixas
+# 30–36: fora dos degraus do contrato acima, que assim não as desfazem.
+CUSTO_POR_FAIXA = (3, 6, 9, 15, 30, 60, 120)
+FAIXA_QUASE_PRONTO = 30
+PESO_OCR = 3
+
+
+def quase_prontos(con) -> dict[int, list[str]]:
+    """{prioridade: processos} dos que têm `fatos` na fila, nada de árvore/captura pendente e pouca leitura faltando."""
+    out: dict[int, list[str]] = {}
+    for p, custo in con.execute(
+            "WITH alvo AS (SELECT DISTINCT payload->>'processo' AS p FROM jobs WHERE tipo = 'fatos' AND estado = 'fila'), "
+            "pend AS (SELECT payload->>'processo' AS p, count(*) FILTER (WHERE tipo IN ('texto', 'confirmar_ocr')) AS leve, "
+            "count(*) FILTER (WHERE tipo = 'ocr') AS ocr, count(*) FILTER (WHERE tipo IN ('arvore', 'capturar')) AS cap "
+            "FROM jobs WHERE estado IN ('fila', 'reservado') AND tipo IN ('texto', 'ocr', 'confirmar_ocr', 'arvore', "
+            "'capturar') GROUP BY 1) SELECT a.p, d.leve + %s * d.ocr FROM alvo a JOIN pend d USING (p) "
+            "WHERE d.cap = 0 AND d.leve + d.ocr > 0 ORDER BY 1", (PESO_OCR,)):
+        faixa = next((i for i, teto in enumerate(CUSTO_POR_FAIXA) if custo <= teto), None)
+        if faixa is not None:
+            out.setdefault(FAIXA_QUASE_PRONTO + faixa, []).append(p)
+    return out
+
+
+def adiantar_quase_prontos(con) -> int:
+    n = 0
+    for pr, procs in sorted(quase_prontos(con).items()):
+        n += con.execute("UPDATE jobs SET prioridade = %s WHERE estado = 'fila' AND tipo IN ('texto', 'ocr', 'confirmar_ocr') "
+                         "AND prioridade <> %s AND payload->>'processo' = ANY(%s)", (pr, pr, procs)).rowcount
+    return n
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m tools.priorizar_urgentes")
     ap.add_argument("--aplicar", action="store_true")
@@ -148,6 +181,8 @@ def main(argv: list[str] | None = None) -> int:
             nova = de_pericia_nova(con)
             with con.transaction():
                 r = aplicar(con, procs, base, desfazer=a.desfazer, valor=valor, couto=couto, nova=nova)
+            if a.aplicar and (n := adiantar_quase_prontos(con)):
+                r["quase prontos"] = n
         else:
             r = {t: con.execute("SELECT count(*) FROM jobs WHERE tipo = %s AND estado = 'fila' AND prioridade = %s "
                                 f"AND {_DO_URGENTE}", (t, p, sorted(procs), sorted(procs))).fetchone()[0]
