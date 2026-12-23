@@ -76,7 +76,7 @@ def test_pericia_integral_escolhe_sonnet_so_no_simples(monkeypatch):
 def test_e11_usa_o_mesmo_sonnet_e_volta_ao_opus_sem_triagem(monkeypatch):
     from compliance_agent.aplicacao.estagios import periciar as E11
     from compliance_agent.llm import claude_api
-    assert E11.MODELO == claude_api.MODELO_JUIZO                                    # entra nas chaves: não muda
+    assert E11.MODELO == "claude-opus-5-5"                                          # entra nas chaves: não muda
     c = _con()
     monkeypatch.setattr("compliance_agent.ob_processo.obs_por_processo",
                         lambda con, ps, **k: {"020001/1/2025": _obs("60444437000146")})

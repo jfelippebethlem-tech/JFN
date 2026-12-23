@@ -33,6 +33,7 @@ BRACOS = {
     "ruido2": {},                                  # 2ª tiragem do mesmo modelo: a largura do ruído entre leituras
     "marca_curta2": {"env": {"JFN_PROMPT_MARCA_CURTA": "pericia_integral"}},
     "sonnet": {"modelo": SONNET},
+    "juiz_atual": {"modelo": "claude-opus-5-6"},   # = periciar.JUIZ_PADRAO (conferido no teste): a vigia do Sonnet
     "esforco_medium": {"env": {"JFN_CLAUDE_ESFORCO": "pericia_integral=medium"}},
     "esforco_low": {"env": {"JFN_CLAUDE_ESFORCO": "pericia_integral=low"}},
     "indice": {"env": {"JFN_PERICIA_INDICE": "1"}},
@@ -433,6 +434,74 @@ def automatico(lote: int = 40) -> int:
     return 2 if sem_amostra else 75 if adiado else 0
 
 
+# ══ vigia (dono 22/12/2026: «sonnet 5.6 pras perícias, opus pras automelhorias… automelhoria de calibração») ══════════
+# A conferência (E12) só olha o achado que EXISTE; o que o Sonnet não viu ninguém via. Todo dia o Opus relê fatias
+# sorteadas do Sonnet, sem saber da resposta dele, e a diferença vai ao cérebro: é a matéria-prima da próxima régua
+# (`config/pericia_calibragem_sonnet.txt`), que só muda depois de medida em fatias inéditas.
+VIGIA = "data/ab_pericia_vigia.json"
+
+
+def placar_vigia(d: dict) -> dict:
+    """Do ponto de vista do Opus: grave que o Sonnet não graduou (perdido) ou deu 1 (rebaixado), e o que só um viu."""
+    r = {"fatias": 0, "graves": 0, "perdidos": 0, "rebaixados": 0, "achados_opus": 0, "achados_sonnet": 0, "casos": []}
+    for i in d["itens"]:
+        o = i["bracos"].get("juiz_atual") or {}
+        if not o or "erro" in o:
+            continue
+        r["fatias"] += 1
+        r["achados_opus"] += o["achados"]
+        r["achados_sonnet"] += i["ref"]["achados"]
+        for eixo, g in o["graus"].items():
+            if (g or 0) < 2:
+                continue
+            s = i["ref"]["graus"].get(eixo) or 0
+            r["graves"] += 1
+            r["perdidos"] += s == 0
+            r["rebaixados"] += s == 1
+            if s < 2:
+                r["casos"].append(f"{i['processo']} fatia {i['idx']} {eixo}: Opus {g} × Sonnet {s}")
+    return r
+
+
+def vigiar(n: int = 12) -> int:
+    """rc 75 = parou na trava da assinatura; o que faltou roda amanhã."""
+    global ESTADO
+    import sqlite3
+
+    from compliance_agent import cerebro_compartilhado as CC
+    from compliance_agent.aplicacao.estagios import periciar as P
+    ESTADO = RAIZ / VIGIA
+    pg = P.conectar(None, None)
+    try:             # md5 da chave = sorteio que não depende do resultado; uma fatia por processo
+        sorteadas = pg.execute(
+            "SELECT processo, idx FROM (SELECT DISTINCT ON (processo) processo, idx, md5(chave) s FROM laudo_fatias "
+            "WHERE motor LIKE %s AND em > now() - interval '2 days' ORDER BY processo, md5(chave)) x ORDER BY s LIMIT %s",
+            (P.MODELO_SIMPLES + "%", 3 * n)).fetchall()
+    finally:
+        pg.close()
+    falta = n - sum(1 for i in _ler()["itens"] if "juiz_atual" not in i["bracos"])
+    for processo, idx in sorteadas:
+        if falta <= 0:
+            break
+        antes = len(_ler()["itens"])
+        selecionar(processo, [idx], 1)
+        falta -= len(_ler()["itens"]) - antes
+    rodar("juiz_atual", n)
+    d = _ler()
+    r = placar_vigia(d)
+    d["placar"] = {**r, "em": time.strftime("%Y-%m-%d %H:%M")}
+    _gravar(d)
+    txt = (f"Vigia do Sonnet na perícia ({time.strftime('%d/%m/%Y')}, acumulado): {r['fatias']} fatias sorteadas e relidas "
+           f"pelo Opus · graves do Opus {r['graves']}, perdidos {r['perdidos']}, rebaixados {r['rebaixados']} · achados "
+           f"Sonnet {r['achados_sonnet']} × Opus {r['achados_opus']}. " + "; ".join(r["casos"][-8:]))
+    print(txt)
+    try:
+        CC.registrar("vigia-sonnet-pericia", txt, "experiencial", "perícia E11 — calibração", con=CC.conectar())
+    except (sqlite3.Error, OSError, RuntimeError, ValueError) as e:
+        print(f"cérebro: não registrou ({type(e).__name__}: {e})")
+    return 75 if any("juiz_atual" not in i["bracos"] for i in d["itens"]) else 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -445,6 +514,8 @@ def main(argv=None) -> int:
     r.add_argument("--lote", type=int, default=12)
     au = sub.add_parser("automatico")
     au.add_argument("--lote", type=int, default=40)
+    v = sub.add_parser("vigiar")
+    v.add_argument("--n", type=int, default=12)
     t = sub.add_parser("relatorio")
     t.add_argument("--detalhe", action="store_true")
     a = ap.parse_args(argv)
@@ -452,6 +523,8 @@ def main(argv=None) -> int:
         return selecionar(a.processo, [int(x) for x in a.idx.split(",") if x.strip()], a.n)
     if a.cmd == "rodar":
         return rodar(a.braco, a.lote)
+    if a.cmd == "vigiar":
+        return vigiar(a.n)
     if a.cmd == "automatico":
         return automatico(a.lote)
     return relatorio(a.detalhe)

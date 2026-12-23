@@ -29,3 +29,17 @@ def test_tolerancia_e_a_do_ruido_de_duas_tiragens():
     assert AB.decidir(d, "x")[0] is False
     d["itens"][0]["bracos"]["x"]["achados"] = 1                                       # 9 contra 10: dentro (−1)
     assert AB.decidir(d, "x")[0] is True
+
+
+def test_vigia_conta_o_grave_que_o_sonnet_nao_viu():
+    """22/12/2026: a conferência só olha achado existente; o grave que o Sonnet não graduou aparece aqui."""
+    from compliance_agent.aplicacao.estagios import periciar as P
+    assert AB.BRACOS["juiz_atual"]["modelo"] == P.JUIZ_PADRAO
+
+    def item(sonnet, opus):
+        return {"processo": "1/1/2026", "idx": 0, "ref": {"graus": sonnet, "achados": 1},
+                "bracos": {"juiz_atual": {"graus": opus, "achados": 2}} if opus else {}}
+    r = AB.placar_vigia({"itens": [item({"preco": None, "contabil": 1, "juridico": 2}, {"preco": 2, "contabil": 2, "juridico": 2}),
+                                   item({"preco": 2}, {"preco": 0}), item({"preco": 0}, None)]})
+    assert (r["fatias"], r["graves"], r["perdidos"], r["rebaixados"]) == (2, 3, 1, 1)
+    assert len(r["casos"]) == 2 and (r["achados_sonnet"], r["achados_opus"]) == (2, 4)

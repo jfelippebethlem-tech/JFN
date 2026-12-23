@@ -49,7 +49,9 @@ SLOTS_INICIAIS: dict[str, dict[str, int]] = {
     # fila, 2 rodando; 23 das 36 perícias novas sem E3). PP-OCRv6 na CPU: 38 s/página × 1,2 na GPU — não compensa.
     # 19/12 20h50 dono: «usar todo poder computacional pra capturar tudo» (IA parada): load 5,6/24 e 9 GB livres com
     # cpu_leve e navegador cheios → cpu_leve 16→22, navegador 6→8 (sei_navegador_fixo do it-campo junto, 6→8). GPU fica 4 (VRAM 7,9/8 GB)
-    "itcampo": {"cpu_leve": 22, "cpu_pesado": 8, "navegador": 8, "gpu": 4, "llm": 12, "disco": 8},
+    # llm 12→16 (22/12, dono: «pode soltar todo o ritmo até 98%»): o interruptor `vagas_claude` já dava 16 e as 12 daqui viviam
+    # cheias com a máquina em folga. Não passar disso: o `claude` roda no Windows (~0,35 GB cada; 0,4 GB de RAM livre)
+    "itcampo": {"cpu_leve": 22, "cpu_pesado": 8, "navegador": 8, "gpu": 4, "llm": 16, "disco": 8},
     # vm3 (15/12/2026, dono: «use todo poder computacional da vm1, 2 e 3»): 2 vCPU que dividem com AIDEA/AICOACH/corvo
     # navegador 0→1 (16/12/2026, dono autorizou a credencial do SEI na VM-3): login real ok pela VM-3, 8 GB livres
     "vm3": {"cpu_leve": 3, "navegador": 2, "disco": 1},   # 19/12: 2→3 (load 0,24, 8 GB livres)

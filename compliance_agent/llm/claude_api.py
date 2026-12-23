@@ -47,7 +47,7 @@ logger = logging.getLogger(__name__)
 
 # ids conferidos no binário instalado (Claude Code 2.1.323, 13/11/2026) sem gastar chamada — os MESMOS do motor
 # pela assinatura (`claude_motor` importa daqui): um id só por modelo.
-MODELO_JUIZO = "claude-opus-5-5"
+MODELO_JUIZO = "claude-opus-5-6"    # dono 21/12/2026: «opus 5.5 e 5.6 têm o mesmo preço? se tiver use o atual»
 MODELO_VOLUME = "claude-sonnet-5-5"
 MODELO_BARATO = "claude-haiku-5-5"
 MODELO_API_PADRAO = MODELO_BARATO
@@ -57,7 +57,7 @@ MODELO_API_PADRAO = MODELO_BARATO
 PRECOS = {
     MODELO_JUIZO: (4.00, 20.00),
     MODELO_VOLUME: (2.00, 10.00),
-    "claude-opus-5-6": (4.00, 20.00),       # juiz da perícia desde 21/12/2026 (doc oficial lida no dia)
+    "claude-opus-5-5": (4.00, 20.00),       # o anterior: laudos e registros antigos (mesmo preço, doc oficial 21/12)
     "claude-sonnet-5-6": (2.00, 10.00),     # perícia de processo simples (idem)
     MODELO_BARATO: (0.10, 0.50),
 }

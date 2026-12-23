@@ -230,7 +230,7 @@ def test_release_ia_e_rotulo_nao_julgado():
 
 def test_modelo_e_o_juiz_da_casa():
     from compliance_agent.llm import claude_api
-    assert P.MODELO == claude_api.MODELO_JUIZO
+    assert P.MODELO == "claude-opus-5-5" and P.JUIZ_PADRAO == claude_api.MODELO_JUIZO    # chave fixa; juiz = o atual
     assert all(set(e) >= {"nome", "dominio", "pergunta", "base", "pontos", "absorve"} for e in P.EIXOS)
     assert not any("orgao" in str(e).lower() and "ug" in e for e in P.EIXOS)
 
@@ -740,3 +740,16 @@ def test_lote_api_so_liga_com_a_autorizacao(monkeypatch):
     assert not P.lote_api_ligado()
     monkeypatch.setenv(P.ENV_SO_API, "AUT-20261217-01")
     assert P.lote_api_ligado()
+
+
+@precisa_pg
+def test_calibragem_so_entra_quando_o_juiz_e_o_sonnet(pg, tmp_path, monkeypatch):
+    """22/12/2026, dono: «calibrando o sonnet 5.6 com os achados do opus 5.6». A régua vai ao Sonnet e nunca ao Opus, e
+    não muda a chave: trocar o texto dela não refaz (nem recobra) laudo já feito."""
+    assert P.calibragem("claude-opus-5-6") == "" and "ORDEM DOS ATOS" in P.calibragem(P.MODELO_SIMPLES)
+    _acervo(tmp_path, monkeypatch, [("Despacho (1000001)", DESPACHO), ("Atesto (1000002)", ATESTO)])
+    a, b = _Juiz(), _Juiz()
+    P.periciar(pg, PROC, a, fatos=[], ob_paga=10000.0, cnpj="11222333000181", cerebro=CEREBRO, modelo=P.MODELO_SIMPLES)
+    assert a.chamadas and all(P.calibragem(P.MODELO_SIMPLES) in instr for _, instr, _ in a.chamadas)
+    assert P.periciar(pg, PROC, b, fatos=[], ob_paga=10000.0, cnpj="11222333000181", cerebro=CEREBRO,
+                      modelo="claude-opus-5-6")["ja_periciado"] and not b.chamadas

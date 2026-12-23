@@ -91,7 +91,7 @@ VERSAO = "e11-2"                                 # lógica do estágio (validaç
 # consequência de controle externo; grau 2 exige prova DIRETA
 PROMPT_VERSION = "pv3-1"                         # pv3: MÉTODO (formas de pensar) + pontos S7/O8/X7/C8
 TAREFA = "pericia_integral"                      # política do gateway: camada 2 (assinatura) só
-MODELO = "claude-opus-5-5"                       # = claude_api.MODELO_JUIZO (conferido no teste); entra nas CHAVES
+MODELO = "claude-opus-5-5"                       # rótulo FIXO das CHAVES (não é quem julga: ver JUIZ_PADRAO)
 # Quem julga (dono 21/12/2026: «opus 5.5 e 5.6 têm o mesmo preço? se tiver use o atual»; «não queremos perder qualidade
 # diante do opus 5.5 com o sonnet 5.6»). Opus 5.6: US$ 4/20 como o 5.5 (doc oficial, 21/12); nas 24 fatias congeladas,
 # 90% dos graus iguais (o 5.5 com ele mesmo: 88%), nenhum |Δgrau| ≥ 2, 71 achados × 50 e +6% de peso. O Sonnet 5.6
@@ -460,7 +460,18 @@ def fatos_pg(processo: str, dsn: str | None = None) -> list[dict]:
     return [{"doc_id": r[0], "tipo": r[1], "valor": r[2], "descricao": r[3], "citacao": r[4]} for r in rows]
 
 
+ARQ_CALIBRAGEM = Path(__file__).resolve().parents[3] / "config" / "pericia_calibragem_sonnet.txt"
 MODELO_SIMPLES = "claude-sonnet-5-6"              # triagem de processo simples (21/12: era o 5.5, mesmo preço)
+
+
+def calibragem(modelo: str) -> str:
+    """22/12/2026, dono: «calibrando o sonnet 5.6 com os achados do opus 5.6». Régua medida em fatias inéditas (o Sonnet
+    lê bem cada peça e cruza pouco uma com a outra); só entra quando o juiz é o Sonnet. Fora da chave da fatia: laudo já
+    feito não se refaz por causa dela. Medido contra o Opus 5.6 em trechos graves inéditos: com a régua de 21/12, 4 graves
+    perdidos e 10 rebaixados em 20; com esta, 0 e 1 em 10. Mudar o texto só depois de medir (`tools.bancada_externa`)."""
+    if not modelo.startswith("claude-sonnet"):
+        return ""
+    return "\n\n" + ARQ_CALIBRAGEM.read_text(encoding="utf-8").strip()
 
 
 def modelo_da_triagem(processo: str, fonte: sqlite3.Connection) -> str:
@@ -1493,10 +1504,15 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
     contribs, invalidas = [], []
     motor = (motor_anterior if not p.fatias else None) or modelo
     pre = getattr(juiz, "pre_lote", None)                  # Batch API: todas as fatias sem resposta num lote só
+    regua = calibragem(modelo)
     if pre is not None:
-        pre([(f.chave, *montar_prompt(p, f, ob_paga=ob_paga, cerebro=cerebro, sinais=sinais, ficha=ficha,
-                                      regras=regras, esgotados={}), f.documentos)
-             for f in p.fatias if fatia_salva(con, f.chave) is None], processo)
+        envio = []
+        for f in p.fatias:
+            if fatia_salva(con, f.chave) is None:
+                sis, instr = montar_prompt(p, f, ob_paga=ob_paga, cerebro=cerebro, sinais=sinais, ficha=ficha,
+                                           regras=regras, esgotados={})
+                envio.append((f.chave, sis, instr + regua, f.documentos))
+        pre(envio, processo)
     for f in p.fatias:
         salvo = fatia_salva(con, f.chave)
         if salvo is not None:
@@ -1507,7 +1523,7 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
         else:
             sis, instr = montar_prompt(p, f, ob_paga=ob_paga, cerebro=cerebro, sinais=sinais, ficha=ficha,
                                        regras=regras, esgotados=esgotados(contribs))
-            r = juiz(sis, instr, f.documentos)
+            r = juiz(sis, instr + regua, f.documentos)
         if r is None:
             raise SemCota(f"{processo}: juiz sem cota na fatia {f.idx} de {len(p.fatias)} ({len(p.originais)} peça(s) "
                           f"com texto a julgar, {len(p.reusos)} reaproveitada(s), fonte {p.fonte_texto}) — "

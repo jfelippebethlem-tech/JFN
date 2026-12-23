@@ -272,5 +272,8 @@ def test_liberacao_com_inicio_gasta_em_linha_reta_ate_a_redefinicao(monkeypatch)
     assert nivel(40.0, meio, ritmo=5.0)["nivel"] == "normal"             # 22/12: 24 min parados com 12 pontos de atraso
     assert nivel(58.0, meio, ritmo=5.0)["nivel"] == "economia"           # perto da linha, a folga de sempre
     assert nivel(40.0, meio, ritmo=9.0)["nivel"] == "economia"           # rajada segue contida
+    solto = dict(lib, sem_freio=True)                                    # 22/12: «pode soltar todo o ritmo até 98%»
+    assert nivel(40.0, meio, ritmo=9.0, l=solto)["nivel"] == "normal"
+    assert nivel(100.0, meio, ritmo=9.0, l=solto)["nivel"] == "contido"  # o teto segue parando
     sem = {k: v for k, v in lib.items() if k not in ("de", "pct_de")}
     assert nivel(61.0, meio, l=sem)["nivel"] == "normal"                 # liberação antiga: como antes

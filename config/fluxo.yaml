@@ -1722,6 +1722,19 @@ rotinas:
     - {cron: 20 4 * * *}
     origem: [novo-20261212-ab-automatico]
     efeito: {descricao: 'A/B automático: braços pendentes rodados e decididos', so_rc: 'rc 0 = tudo decidido; rc 75 = adiado pela trava; veredito em data/ab_pericia_bracos*.json (decisoes) e no cérebro (chave ab-pericia-<braço>)'}
+  vigia_sonnet_pericia:
+    estagio: E17
+    descricao: 'Vigia do Sonnet na perícia: o Opus relê às cegas 12 fatias sorteadas por dia e a diferença (grave perdido, rebaixado, achado não visto) vai ao cérebro para a próxima calibração (dono 22/12/2026: «sonnet 5.6 pras pericias, opus pras automelhorias»)'
+    comando: ['{py}', -m, tools.ab_pericia_bracos, vigiar]
+    env: {JFN_MAQUINA: vm1, JFN_FATOS_FONTE: data/compliance.db}
+    nos: [vm1]
+    timeout_s: 7000
+    trava: data/locks/ab_pericia.lock
+    recursos: [cpu_leve]             # o motor tem as próprias vagas do claude (como ab_pericia_auto)
+    agenda:
+    - {cron: 50 5 * * *}
+    origem: [novo-20261222-vigia-sonnet]
+    efeito: {descricao: 'Vigia do Sonnet: fatias sorteadas relidas pelo Opus e placar gravado', so_rc: 'rc 0 = relidas; rc 75 = adiado pela trava; placar em data/ab_pericia_vigia.json e no cérebro (chave vigia-sonnet-pericia)'}
   alivio_disco_vm2:
     estagio: E17
     descricao: 'Alívio de disco (vm2): apaga do cache de captura o PDF com cópia conferida no arquivo frio; só age com o disco ≥ 80% (dono 12/12/2026: «nada é pra ficar sem storage»)'
