@@ -245,10 +245,13 @@ EMBARALHADO_FRACAO, EMBARALHADO_DISTINTOS = 0.03, 8
 
 _RX_CONTROLE = re.compile(r"[\x00-\x08\x0e-\x1f]")       # no texto legível, está no lugar do espaço («MINISTÉRIO\x03DA\x03FAZENDA»)
 
+_RX_CONTROLE_ENTRE = re.compile(r"(?<=[A-Za-zÀ-ú])[\x00-\x08\x0e-\x1f](?=[A-Za-zÀ-ú])")
+
 
 def a_reler(texto: str) -> bool:
-    """Página gravada antes de 23/12/2026 com a letra embaralhada ou com símbolo invisível no lugar do espaço."""
-    return embaralhado(texto) or len(_RX_CONTROLE.findall(texto or "")) >= 5
+    """Página gravada antes de 23/12/2026 com a letra embaralhada ou com símbolo invisível ENTRE palavras (no cabeçalho do
+    Diário Oficial ele não separa palavra nenhuma: 11 mil documentos que não vale reler)."""
+    return embaralhado(texto) or len(_RX_CONTROLE_ENTRE.findall(texto or "")) >= 5
 
 
 def embaralhado(texto: str) -> bool:
