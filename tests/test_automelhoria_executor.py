@@ -82,3 +82,22 @@ def test_portao_reprovado_ou_fraco_nao_mexe_no_main(tmp_path, monkeypatch):
     assert E.aplicar({"branch": "automelhoria/item-1", "criterio_forte": False, "criterio": "FRACO"}, repo=repo) == {
         "aplicado": False, "motivo": "FRACO"}
     assert g("rev-parse", "main", cwd=repo) == antes and (wt_base / "item-1").exists()
+
+
+def test_parte_do_publicado_quando_ha_envio_ainda_nao_instalado(tmp_path, monkeypatch):
+    """23/12/2026: outra sessão publicou; o main local estava atrás e o executor gravou por cima da base velha."""
+    import tools.automelhoria_executor as E
+    repo, wt_base, g = _repo_com_branch(tmp_path)
+    g("push", "-q", "origin", "main", cwd=repo)
+    outro = tmp_path / "outro"
+    g("clone", "-q", "-b", "main", str(tmp_path / "origem.git"), str(outro), cwd=tmp_path)
+    (outro / "c.txt").write_text("de outra sessão")
+    g("add", "c.txt", cwd=outro)
+    g("-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "outro", cwd=outro)
+    g("push", "-q", "origin", "main", cwd=outro)
+    monkeypatch.setattr(E, "WT_BASE", wt_base)
+    monkeypatch.setattr(E, "PY", _portao(tmp_path, 0))
+    r = E.aplicar({"branch": "automelhoria/item-1", "criterio_forte": True, "criterio": "forte"}, repo=repo)
+    assert r["aplicado"] and "PUSH falhou" not in r["motivo"], r
+    assert (repo / "b.txt").exists() and (repo / "c.txt").exists()
+    assert g("ls-remote", str(tmp_path / "origem.git"), "main", cwd=repo).split()[0] == g("rev-parse", "main", cwd=repo)

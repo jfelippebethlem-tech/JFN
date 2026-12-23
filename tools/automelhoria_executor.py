@@ -176,12 +176,22 @@ def _ok(*args, cwd=_REPO, timeout=300) -> tuple[bool, str]:
     return r.returncode == 0, (r.stdout + r.stderr).strip()[-400:]
 
 
+def _base_publicada(repo: Path) -> str:
+    """O commit de onde partir: `origin/main` se ele contém o main local (envio publicado e ainda não instalado); senão o local."""
+    _ok("git", "fetch", "-q", "origin", "main", cwd=repo)
+    local = _git("rev-parse", "main", cwd=repo)
+    a_frente, _ = _ok("git", "merge-base", "--is-ancestor", local, "origin/main", cwd=repo)
+    return _git("rev-parse", "origin/main", cwd=repo) if a_frente else local
+
+
 def aplicar(r: dict, repo: Path = _REPO) -> dict:
     """Leva o conserto FORTE ao main. Devolve {"aplicado": bool, "sha": ..., "motivo": ...}."""
     if not (r.get("branch") and r.get("criterio_forte")):
         return {"aplicado": False, "motivo": r.get("criterio") or "sem conserto"}
     wt = WT_BASE / r["branch"].split("/", 1)[1]
-    base = _git("rev-parse", "main", cwd=repo)
+    # 23/12/2026: partia do main LOCAL; com um envio à mão já publicado e ainda não instalado, as duas linhas divergiram e a
+    # instalação travou 30 min. Parte do publicado quando ele está à frente
+    base = _base_publicada(repo)
     ok, saida = _ok("git", "rebase", "-q", base, cwd=wt)
     if not ok:
         _ok("git", "rebase", "--abort", cwd=wt)
@@ -193,6 +203,8 @@ def aplicar(r: dict, repo: Path = _REPO) -> dict:
         ok, saida = False, f"portão passou de {PORTAO_S // 60} min"
     if not ok:
         return {"aplicado": False, "motivo": f"portão reprovou: {saida[-300:]}"}
+    if _base_publicada(repo) != base:
+        return {"aplicado": False, "motivo": "outro envio foi publicado durante o portão: reaplicar na próxima rodada"}
     ok, saida = _ok("git", "merge", "--ff-only", "-q", ponta, cwd=repo)
     if not ok:
         return {"aplicado": False, "motivo": f"o main andou durante o portão ou a árvore tem cópia local: {saida[-200:]}"}
