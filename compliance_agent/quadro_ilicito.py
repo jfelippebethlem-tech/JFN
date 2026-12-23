@@ -139,7 +139,10 @@ def montar(achados: list[dict], credor: dict[str, dict], orgao: dict[str, str], 
     for a in achados:
         if v := vicio_do(a):
             por[a["processo"], v].append(a)
-            com[v].add(a["processo"])
+            # sem empresa credora (guia de tributo, repasse) ou com concessionária, não há serviço contratado fora de contrato a repetir
+            c = credor.get(a["processo"])
+            if v != "pagamento_fora_contrato_tac" or (c and 2 * c["pago"] >= a["pago"] and not monopolio_legitimo(c["nome"])):
+                com[v].add(a["processo"])
     lidos = lidos or {a["processo"] for a in achados}
     org = {p: orgao.get(p) or f"Unidade SEI {p.split('/')[0]}" for p in lidos}
     no_orgao = _repeticoes(org, com)

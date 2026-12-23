@@ -34,9 +34,11 @@ VICIO_SE_GRAVE = {"O3": "execucao_financeira_anomala", "O5": "execucao_financeir
 # Nestes o ponto não diz qual é o vício: o texto decide (lidos os 60 graves de 23/12). «O4» também traz multa de INSS atrasado,
 # «J1» traz bolsa usada como vínculo de trabalho, «C8» traz objeto estranho ao contrato: nada disso é serviço sem contrato
 _PELO_TEXTO = ("O4", "C8", "J1", "C3")
-_RX_SEM_CONTRATO = re.compile(r"sem (?:contrato|cobertura|licita|procedimento de contrata|instrumento)|antes da assinatura do contrato|"
+# «SEM CONTRATO» em maiúsculas é campo da PD/NE do SIAFE: sai até em guia de INSS e compra por ata. Sozinho não prova nada
+_RX_SEM_CONTRATO = re.compile(r"(?-i:[Ss]em contrato)|sem (?:cobertura|licita|procedimento de contrata)|antes da assinatura do contrato|"
                               r"contratação (?:dos serviços )?ainda está sendo providenciada|termo de ajuste de contas|\bTACs?\b", re.I)
 _RX_ENCARGO = re.compile(r"\b(?:multa|juros|encargos?|acréscimos?)\b", re.I)
+_RX_SERVICO = re.compile(r"termo de ajuste|\bTACs?\b|servi[çc]os? [^.]{0,60}prestad|prestad[^.]{0,60}servi[çc]o|fornecimento|loca[çc][ãa]o", re.I)
 _RX_DIRETA = re.compile(r"dispensa|inexigib|contratação direta", re.I)
 _RX_DIRIGE = re.compile(r"prefer[êe]n|\bmarca\b|direcion|restri|exclusiv|afasta\w* d[ae] compet|previamente (?:definid|escolhid)", re.I)
 
@@ -45,7 +47,7 @@ def vicio_do(achado: dict) -> str | None:
     """O vício do catálogo a que o achado corresponde, ou None quando a correspondência não é segura."""
     p, t = achado.get("ponto"), achado.get("descricao") or ""
     if p in _PELO_TEXTO:
-        if _RX_SEM_CONTRATO.search(t):
+        if _RX_SEM_CONTRATO.search(t) and not (p == "O4" and _RX_ENCARGO.search(t) and not _RX_SERVICO.search(t)):
             return "pagamento_fora_contrato_tac"
         if p == "O4" and _RX_ENCARGO.search(t):
             return "execucao_financeira_anomala"

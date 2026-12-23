@@ -13,7 +13,7 @@ def _a(p, ponto, desc="Serviço prestado sem contrato.", grau=2, **k):
 
 def _mundo(extra, n=200):
     lidos = {f"O{i}" for i in range(n)} | {a["processo"] for a in extra}
-    cred = {p: {"cnpj": f"{i:014d}", "nome": f"F{i}", "pago": 1.0} for i, p in enumerate(sorted(lidos))}
+    cred = {p: {"cnpj": f"{i:014d}", "nome": f"F{i}", "pago": 1000.0} for i, p in enumerate(sorted(lidos))}
     return cred, lidos
 
 
@@ -38,6 +38,17 @@ def test_nada_alem_de_conduta_e_norma_sai_como_provado():
     assert provados == {"conduta", "norma"}
     assert all(_els(x, "improbidade_dano")["dolo"] == "SINAL" and x["sabia"] for x in r["itens"])
     assert [(p["orgao"], p["processos"], p["graves"]) for p in r["padroes"]] == [("ORGAO A", 5, 5)]
+
+
+def test_guia_de_tributo_e_concessionaria_nao_entram_na_repeticao_de_servico_sem_contrato():
+    xs = [_a(f"P{i}", "O4") for i in range(6)]
+    cred, lidos = _mundo(xs)
+    orgs = {f"P{i}": "ORGAO A" for i in range(6)}
+    del cred["P0"]
+    cred["P1"]["nome"] = "LIGHT SERVICOS DE ELETRICIDADE S A"
+    cred["P2"]["pago"] = 10.0                      # quase tudo foi ao Fisco
+    (p,) = Q.montar(xs, cred, orgs, lidos)["padroes"]
+    assert p["processos"] == 3 and p["pago"] == 3000.0 and not {"P0", "P1", "P2"} & set(p["lista"])
 
 
 def test_repeticao_que_todo_orgao_tem_nao_e_sinal():
@@ -75,6 +86,9 @@ def test_grau_1_e_ordem_de_fases_com_contrato_ficam_fora():
 @pytest.mark.parametrize("ponto,desc,vicio", [
     ("O4", "Reconheceu multa e juros por recolher com atraso o INSS retido.", "execucao_financeira_anomala"),
     ("O4", "Dívida reconhecida via TAC, com multa, sem cobertura contratual.", "pagamento_fora_contrato_tac"),
+    ("O4", "Multa e juros por mora própria são despesa sem cobertura contratual.", "execucao_financeira_anomala"),
+    ("C8", "A Nota de Empenho traz no campo Contrato 'SEM CONTRATO' e vincula à ata.", None),
+    ("O4", "Pago por TAC, com registro 'SEM CONTRATO' na NE.", "pagamento_fora_contrato_tac"),
     ("J1", "A UERJ invocou o regime de bolsa e o Judiciário declarou nulo o vínculo.", None),
     ("J1", "O serviço vem sendo mantido por TAC.", "pagamento_fora_contrato_tac"),
     ("J1", "A inexigibilidade não prova a exclusividade.", "contratacao_direta_indevida"),
