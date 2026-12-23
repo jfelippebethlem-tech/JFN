@@ -115,7 +115,7 @@ def em_texto(r: dict, limite: int = 8) -> str:
     if not r["itens"]:
         return ("Nenhum problema repetido acima do acaso nos processos já periciados desta busca. Isso não quer dizer que não haja: "
                 f"só {r['processos_com_fornecedor']} processos periciados têm fornecedor identificado.")
-    linhas = [f"• {x['fornecedor']} (CNPJ {x['cnpj']}): «{x['ponto_texto']}» em {x['processos']} de {x['periciados']} processos "
+    linhas = [f"• {x['fornecedor']} (CNPJ {x['cnpj']}): regra não atendida «{x['ponto_texto']}» em {x['processos']} de {x['periciados']} processos "
               f"periciados; nos demais fornecedores, {100 * x['taxa_geral']:.0f}%. Pago nesses processos: R$ {moeda(x['pago'])}."
               for x in r["itens"][:limite]]
     resto = len(r["itens"]) - limite

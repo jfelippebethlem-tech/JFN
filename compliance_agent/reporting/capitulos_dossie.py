@@ -201,7 +201,7 @@ def secao_reincidencia(r: dict) -> dict | None:
     for x in r["itens"]:
         linhas = "".join(f"<tr><td>{_esc(p['processo'])}</td><td class='num'>R$ {moeda(p['pago'])}</td></tr>" for p in x["lista"])
         blocos.append(
-            f"<h3>{_esc(x['ponto_texto'])}</h3><p>Apontado em <b>{x['processos']} de {x['periciados']}</b> processos já analisados "
+            f"<h3>Regra não atendida: {_esc(x['ponto_texto'])}</h3><p>O descumprimento foi apontado em <b>{x['processos']} de {x['periciados']}</b> processos já analisados "
             f"desta empresa ({_esc(x['cnpj'])}). Entre os demais fornecedores, o mesmo ponto aparece em {100 * x['taxa_geral']:.1f}% "
             f"dos processos.</p><table><thead><tr><th>Processo</th><th>Pago por ordem bancária</th></tr></thead>"
             f"<tbody>{linhas}<tr><td><b>Total</b></td><td class='num'><b>R$ {moeda(x['pago'])}</b></td></tr></tbody></table>")

@@ -56,7 +56,7 @@ def test_filtro_por_empresa_pega_a_filial_e_empresa_sem_padrao_nao_e_inocentada(
     assert vazio["total"] == 0 and "não quer dizer que não haja" in R.em_texto(vazio)
     assert R.do_fornecedor("111", r)["total"] == 0                                   # CNPJ incompleto não casa com ninguém
     t = R.em_texto(r)
-    assert "4 de 4 processos" in t and "R$ 400,00" in t and R.RESSALVA in t
+    assert "regra não atendida «Preço sem prova»" in t and "4 de 4 processos" in t and "R$ 400,00" in t and R.RESSALVA in t
 
 
 def test_secao_do_dossie_lista_cada_processo_com_o_pago_e_some_sem_padrao():

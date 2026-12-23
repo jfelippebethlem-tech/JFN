@@ -39,7 +39,9 @@ _NAO_FORNECEDOR = re.compile(
     r"diretoria\s+regional\s+administrativa|"
     # Associação de Apoio à Escola recebe TRANSFERÊNCIA para custeio da unidade escolar; não é
     # fornecedor de compra. `\baae\b` com fronteira para não pegar palavra que a contenha.
-    r"associa[cç][aã]o\s+de\s+apoio\s+[àa]?\s*escola|\baae\b)", re.I)
+    r"associa[cç][aã]o\s+de\s+apoio\s+[àa]?\s*escola|\baae\b|"
+    # 23/12/2026: previdência complementar dos servidores do Estado; o repasse a ela saía como «fornecedor que repete»
+    r"\brj\s?prev\b)", re.I)
 
 
 def eh_administracao_publica(natureza_cod) -> bool:
