@@ -32,6 +32,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pymupdf as fitz
+import zipfile
 
 from compliance_agent.sei.fases import FASES, classificar, lacunas
 
@@ -246,7 +247,7 @@ def arquivar(origem: Path, destino: Path, processo: str = "",
         try:
             from compliance_agent.sei import pacote as PC
             doc = fitz.open(str(PC.documento(pdf)))
-        except Exception:
+        except (RuntimeError, ValueError, OSError, zipfile.BadZipFile):
             entrada["erro"] = "pdf ilegível"
             docs_saida.append(entrada)
             continue
