@@ -7,6 +7,8 @@ Description=JFN — servidor PP-OCRv6 (GPU) na 127.0.0.1:8792
 
 [Service]
 Environment=PYTHONPATH=%h/JFN-worker
+# 23/12/2026: 2 leitores na mesma placa (4 GB de RAM; cada um é trocado a cada 3.000 páginas)
+Environment=JFN_PPOCRV6_PROCESSOS=2
 WorkingDirectory=%h/JFN-worker
 ExecStart=%h/ocr-ppocrv6/bin/python deploy/itcampo/ocr_gpu/ppocrv6_servidor.py
 Restart=always

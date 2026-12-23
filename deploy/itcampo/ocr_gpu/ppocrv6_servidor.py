@@ -8,13 +8,19 @@ Roda no ambiente isolado ~/ocr-ppocrv6 (paddle com CUDA), fora do worker do JFN 
 
   GET  /saude          → {"motor": "...", "pronto": true}
   POST /ler  (PNG)     → {"texto", "linhas": [{"texto","bbox","conf"}], "largura", "altura", "motor"}
-Escuta só em 127.0.0.1. Um pedido por vez (a placa é uma só). Uso: PYTHONPATH=~/JFN-worker python ppocrv6_servidor.py
+Escuta só em 127.0.0.1. `JFN_PPOCRV6_PROCESSOS` leitores (padrão 1), cada um com o seu motor na mesma placa. 23/12/2026,
+medido em 40 páginas, texto idêntico: 1 leitor 1,30 s/página, 2 leitores 0,77 (o pós-processamento prende 1 núcleo e a
+placa espera); 3 não cabem na placa de 8 GB. Uso: PYTHONPATH=~/JFN-worker python ppocrv6_servidor.py
 """
 from __future__ import annotations
 
+import contextlib
 import json
+import multiprocessing
 import os
 import threading
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.metadata import version
 
@@ -22,7 +28,39 @@ import numpy as np
 
 PORTA = int(os.environ.get("JFN_PPOCRV6_PORTA", "8792"))
 DPI = int(os.environ.get("JFN_OCR_DPI", "200"))
-_trava = threading.Lock()
+PROCESSOS = max(1, int(os.environ.get("JFN_PPOCRV6_PROCESSOS", "1")))
+PAGINAS_POR_PROCESSO = 3000     # o paddle vaza ~0,2 GB/h (18/12/2026): o leitor é trocado sem parar o servidor
+PIXELS_JUNTOS = 4_200_000       # A4 a 200 dpi (3,9 Mpx) pede 2,5 GB da placa; a de 4000 px pede 6,4 GB: essa lê sozinha
+_ler = None                     # motor do processo leitor
+
+
+class Porta:
+    """Página comum entra junto com outras; a grande espera a placa vazia e entra só (e as comuns esperam por ela)."""
+
+    def __init__(self):
+        self._c, self._dentro, self._grandes = threading.Condition(), 0, 0
+
+    @contextlib.contextmanager
+    def passar(self, grande: bool):
+        with self._c:
+            self._grandes += grande
+            self._c.wait_for(lambda: self._dentro == 0 if grande else self._grandes == 0)
+            self._dentro += 1
+        try:
+            yield
+        finally:
+            with self._c:
+                self._dentro -= 1
+                self._grandes -= grande
+                self._c.notify_all()
+
+
+def grande(dados: bytes) -> bool:
+    import io
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = PIXELS_MAX
+    larg, alt = Image.open(io.BytesIO(dados)).size
+    return larg * alt > PIXELS_JUNTOS
 
 
 def _motor_nome() -> str:
@@ -85,13 +123,35 @@ def _falha(h, e: Exception, sair=os._exit) -> None:
         sair(1)
 
 
-def main() -> None:
+def _carregar() -> None:
+    global _ler
     from paddleocr import PaddleOCR
-    eng = PaddleOCR(text_detection_model_name="PP-OCRv6_medium_det", text_recognition_model_name="PP-OCRv6_medium_rec",
-                    use_doc_orientation_classify=False, use_doc_unwarping=False, use_textline_orientation=False,
-                    device="gpu:0")
-    ler = montar(eng)
+    _ler = montar(PaddleOCR(text_detection_model_name="PP-OCRv6_medium_det",
+                            text_recognition_model_name="PP-OCRv6_medium_rec", use_doc_orientation_classify=False,
+                            use_doc_unwarping=False, use_textline_orientation=False, device="gpu:0"))
+
+
+def _ler_pagina(dados: bytes) -> dict:
+    img, fator, (larg, alt) = abrir(dados)
+    out = _ler(img)
+    if PROCESSOS > 1:                              # o paddle guarda a memória que usou; o outro leitor precisa dela
+        import paddle
+        paddle.device.cuda.empty_cache()
+    return {"texto": out["texto"], "linhas": reescalar(out["linhas"], fator), "largura": int(larg), "altura": int(alt)}
+
+
+def _pronto() -> bool:
+    return _ler is not None
+
+
+def main() -> None:
     nome = _motor_nome()
+    leitores = ProcessPoolExecutor(PROCESSOS, mp_context=multiprocessing.get_context("spawn"), initializer=_carregar,
+                                   max_tasks_per_child=PAGINAS_POR_PROCESSO)
+    if not leitores.submit(_pronto).result():      # só abre a porta com o motor carregado
+        raise SystemExit("[ppocrv6] motor não carregou")
+
+    porta = Porta()
 
     class H(BaseHTTPRequestHandler):
         def _json(self, cod: int, obj: dict) -> None:
@@ -107,11 +167,13 @@ def main() -> None:
                 return self._json(404, {})
             n = int(self.headers.get("Content-Length") or 0)
             try:
-                img, fator, (larg, alt) = abrir(self.rfile.read(n))
-                with _trava:
-                    out = ler(img)
-                out["linhas"] = reescalar(out["linhas"], fator)
-                self._json(200, {**out, "largura": int(larg), "altura": int(alt), "motor": nome})
+                dados = self.rfile.read(n)
+                with porta.passar(grande(dados)):
+                    out = leitores.submit(_ler_pagina, dados).result()
+                self._json(200, {**out, "motor": nome})
+            except BrokenProcessPool as e:                            # leitor morto (memória): religa tudo
+                _falha(self, e)
+                os._exit(1)
             except (OSError, ValueError, RuntimeError) as e:          # imagem ilegível / falha do motor: o cliente vê
                 _falha(self, e)
 

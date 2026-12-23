@@ -65,3 +65,34 @@ def test_qualquer_erro_de_cuda_envenena_e_sai(capsys):
     h, saidas = Handler(), []
     S._falha(h, OSError("(External) CUDA error(999), unknown error."), sair=saidas.append)
     assert saidas == [1]
+
+
+def test_porta_comuns_juntas_e_a_grande_sozinha():
+    """23/12/2026: a A4 pede 2,5 GB da placa e a de 4000 px, 6,4 GB: duas grandes juntas derrubam o leitor."""
+    import threading
+    import time
+    porta, dentro, junto = S.Porta(), [], []
+
+    def passar(grande):
+        with porta.passar(grande):
+            dentro.append(grande)
+            junto.append(list(dentro))
+            time.sleep(0.03)
+            dentro.remove(grande)
+    ts = [threading.Thread(target=passar, args=(g,)) for g in (False, False, True, False, True, False)]
+    [t.start() for t in ts]
+    [t.join(5) for t in ts]
+    assert len(junto) == 6 and all(x == [True] for x in junto if True in x)
+    assert any(len(x) > 1 for x in junto)
+
+
+def test_grande_e_so_acima_do_a4():
+    import io
+
+    from PIL import Image
+
+    def png(tam):
+        b = io.BytesIO()
+        Image.new("L", tam).save(b, format="PNG")
+        return b.getvalue()
+    assert not S.grande(png((1654, 2339))) and S.grande(png((2900, 4000)))
