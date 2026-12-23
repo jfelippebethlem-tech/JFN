@@ -53,7 +53,7 @@ def test_ferramentas_e_modelo_de_juizo():
     d = Duble()
     M.pensar("parecer_juridico", "x", modelo=M.MODELO_JUIZO, ferramentas=("Read",), executar=d, espera=0)
     cmd = d.chamadas[0]["cmd"]
-    assert cmd[cmd.index("--model") + 1] == "claude-opus-5-5"
+    assert cmd[cmd.index("--model") + 1] == "claude-opus-5-6"               # 22/12/2026, dono: mesmo preço, usar o atual
     assert cmd[cmd.index("--tools") + 1] == "Read"
 
 
