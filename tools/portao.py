@@ -68,6 +68,7 @@ class No:
     paralelo: int              # pytest simultâneos no nó
     peso: float                # fatia relativa quando a seleção é dividida
     referencia: bool = False   # ambiente de referência (o do CI): confirma falha vista em nó acelerador
+    limiar_load: float = LIMIAR_LOAD   # load1/nproc acima disto o nó é pulado
 
 
 NOS: tuple[No, ...] = (
@@ -75,6 +76,9 @@ NOS: tuple[No, ...] = (
     # trabalhos dela); it-campo 233 arquivos em 46 s (6 pytest) — ~18× a vazão. Peso 1 × 15.
     No("vm2", (*_SSH, "vm2-ts", "bash -s"), paralelo=1, peso=1.0, referencia=True),
     No("itcampo", (*_SSH, "it-campo", "wsl -d Ubuntu bash -s"), paralelo=6, peso=15.0),
+    # 23/12/2026: com o it-campo sem memória, os 570 arquivos dele voltavam inteiros à VM-2 (20 min). A VM-3 roda a
+    # ~2,5 de carga em 2 vCPU o dia todo e termina: o limiar dela é outro.
+    No("vm3", (*_SSH, "vm3-ts", "bash -s"), paralelo=1, peso=1.5, limiar_load=2.5),
 )
 
 
@@ -101,12 +105,12 @@ class Sonda:
     load: float | None = None
     psi: float | None = None       # /proc/pressure/cpu some avg10 (%); None = o kernel não expõe (ex.: WSL antigo)
 
-    def sobrecarga(self) -> str:
+    def sobrecarga(self, limiar_load: float = LIMIAR_LOAD) -> str:
         """'' se cabe lote; senão a medida que passou do limiar. Carga não medida não é carga zero: é dita."""
         if self.psi is not None and self.psi > LIMIAR_PSI:
             return f"PSI cpu some avg10 {self.psi:.0f}% > {LIMIAR_PSI:.0f}%"
-        if self.load is not None and self.nproc and self.load / self.nproc > LIMIAR_LOAD:
-            return f"load {self.load:.1f}/{self.nproc} = {self.load / self.nproc:.2f} > {LIMIAR_LOAD:.2f}"
+        if self.load is not None and self.nproc and self.load / self.nproc > limiar_load:
+            return f"load {self.load:.1f}/{self.nproc} = {self.load / self.nproc:.2f} > {limiar_load:.2f}"
         return ""
 
     def carga(self) -> str:
@@ -135,12 +139,12 @@ def nos_vivos(nos: tuple[No, ...] | None = None, pulados: list[str] | None = Non
     with ThreadPoolExecutor(len(nos)) as ex:
         sondas = list(ex.map(sondar, nos))
     vivos = [(n, sd) for n, sd in zip(nos, sondas) if sd.vivo]
-    leves = [(n, sd) for n, sd in vivos if n.referencia or not sd.sobrecarga()]
+    leves = [(n, sd) for n, sd in vivos if n.referencia or not sd.sobrecarga(n.limiar_load)]
     if not leves:
         return [n for n, _ in vivos]
     for n, sd in vivos:
         if (n, sd) not in leves:
-            msg = f"{n.nome} pulado: carga {sd.sobrecarga()}"
+            msg = f"{n.nome} pulado: carga {sd.sobrecarga(n.limiar_load)}"
             print(f"[portão] {msg}", file=sys.stderr)
             if pulados is not None:
                 pulados.append(msg)
@@ -342,15 +346,19 @@ def _executar_nos(sha: str, testes: list[str], custo: dict[str, int] | None, viv
         if r.estado != "infra":
             finais.append(r)
             continue
-        outro = next((n for n in vivos if n.nome not in caidos), None)
-        if outro is None:
+        outros = [n for n in vivos if n.nome not in caidos]
+        if not outros:
             return Veredito("nao_medido", [*finais, r], f"{r.no}: {r.motivo}; nenhum outro nó para refazer a parte dele")
-        print(f"[portão] {r.no} não mediu ({r.motivo}) — refazendo os {len(r.testes)} arquivos no {outro.nome}",
-              file=sys.stderr)
-        r2 = rodar_no(outro, sha, r.testes, run + "-refeito", ref)
-        if r2.estado == "infra":
-            return Veredito("nao_medido", [*finais, r, r2], f"{r.no}: {r.motivo}; {outro.nome}: {r2.motivo}")
-        finais.append(r2)
+        partes = (dividir(r.testes, outros, custo or {}) if len(r.testes) >= LIMIAR_PARALELO and len(outros) > 1
+                  else {outros[0].nome: r.testes})
+        print(f"[portão] {r.no} não mediu ({r.motivo}) — refazendo os {len(r.testes)} arquivos no "
+              + " e no ".join(partes), file=sys.stderr)
+        with ThreadPoolExecutor(len(partes)) as ex:
+            refeitos = list(ex.map(lambda kv: rodar_no(por_nome[kv[0]], sha, kv[1], run + "-refeito", ref), partes.items()))
+        for r2 in refeitos:
+            if r2.estado == "infra":
+                return Veredito("nao_medido", [*finais, r, r2], f"{r.no}: {r.motivo}; {r2.no}: {r2.motivo}")
+        finais.extend(refeitos)
     finais = _confirmar_na_referencia(finais, vivos, sha, run, ref)
     finais = _refazer_nao_medidos(finais, [n for n in vivos if n.nome not in caidos], sha, run, ref)
     sem_casos = sorted({t for r in finais for t in r.sem_casos})
@@ -478,6 +486,9 @@ def _imprimir(v: Veredito) -> None:
               + " (0 casos no junit em 2 rodadas limpas — aceito, não é teste)")
 
 
+_RX_RAPIDO = re.compile(r"tests/test_(?:catraca|regra|divida)_\w+\.py$")
+
+
 def medir(repo: Path, base: str, sha: str) -> Veredito:
     sel = portao_grafo.selecionar(repo, base, sha)
     print(f"[portão] {sha[:10]} contra {base[:10]}: {len(sel.mudados)} arquivo(s) mudados → {len(sel.testes)} arquivo(s)"
@@ -487,7 +498,14 @@ def medir(repo: Path, base: str, sha: str) -> Veredito:
     ref = f"refs/portao/{time.strftime('%Y%m%d%H%M%S')}-{os.getpid()}"
     _git("update-ref", ref, sha, repo=repo)
     try:
-        v = executar(sha, sel.testes, _custo(repo, sha, sel.testes), ref=ref)
+        # 23/12/2026: uma catraca de 1 s reprovou depois de 32 min de portão. O que é rápido e mais reprova vai antes
+        rapidos = [t for t in sel.testes if _RX_RAPIDO.match(t)] if len(sel.testes) >= LIMIAR_PARALELO else []
+        v = executar(sha, rapidos, ref=ref) if rapidos else None
+        if v is None or v.estado != "reprovado":
+            resto = [t for t in sel.testes if v is None or v.estado != "aprovado" or t not in rapidos]
+            antes = v.resultados if v is not None and v.estado == "aprovado" else []
+            v = executar(sha, resto, _custo(repo, sha, resto), ref=ref) if resto else v
+            v.resultados = [*antes, *v.resultados] if resto else v.resultados
     finally:
         _git("update-ref", "-d", ref, repo=repo)
     with LOG.open("a", encoding="utf-8") as fh:

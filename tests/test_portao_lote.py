@@ -70,7 +70,7 @@ class FakeNos:
         self.chamadas: dict[str, list[list[str]]] = {}
 
     def __call__(self, argv, script, timeout):
-        no = "vm2" if "vm2-ts" in argv else "itcampo"
+        no = next((n for n in ("vm2", "vm3") if f"{n}-ts" in argv), "itcampo")
         if no not in self.roteiro:
             return 255, "ssh: connect to host: Connection timed out"
         if script.startswith("echo PORTAO_VIVO"):
@@ -325,7 +325,7 @@ class FakeCarga(FakeNos):
         self.tetos: dict[str, list[tuple[int, int]]] = {}      # nó → [(timeout do ssh, TETO do cabeçalho)]
 
     def __call__(self, argv, script, timeout):
-        no = "vm2" if "vm2-ts" in argv else "itcampo"
+        no = next((n for n in ("vm2", "vm3") if f"{n}-ts" in argv), "itcampo")
         if script.startswith("echo PORTAO_VIVO") and no in self.roteiro:
             return 0, self.sondas.get(no, "PORTAO_VIVO 24") + "\n"
         if no in self.roteiro:
@@ -459,3 +459,36 @@ def test_filho_que_le_a_entrada_nao_engole_o_resto_do_roteiro(tmp_path, monkeypa
     rc, out = portao._rodar(("bash", "-s"), portao.montar_script("a" * 40, ["tests/x.py"], 6, "r", 60, "refs/x"), 30)
     assert rc == 0 and out.split("\n")[:2] == ["PORTAO_FIM rc=0 1", "faxina"]
     assert subprocess.run(["bash", "-n"], input=(RAIZ / "tools" / "portao_no.sh").read_text(), text=True).returncode == 0
+
+
+def _medir(monkeypatch, fake, todos):
+    monkeypatch.setattr(portao, "_rodar", fake)
+    monkeypatch.setattr(portao.portao_grafo, "selecionar", lambda repo, base, sha: type(
+        "S", (), {"mudados": ["x.py"], "testes": todos, "motivos": {}})())
+    monkeypatch.setattr(portao, "_git", lambda *a, **k: "")
+    monkeypatch.setattr(portao, "_custo", lambda repo, sha, testes: {})
+    return portao.medir(RAIZ, "a" * 40, SHA)
+
+
+def test_catraca_reprova_antes_dos_outros_e_aprovada_nao_roda_de_novo(monkeypatch):
+    """23/12/2026: `except Exception` a mais custou 32 min de portão para uma catraca de 1 s."""
+    cat, resto = ["tests/test_catraca_excepts.py", "tests/test_regra_motores.py"], _testes(portao.LIMIAR_PARALELO + 5)
+    fake = FakeCarga({}, vm2=[{1: "falha_ambiente"}])
+    v = _medir(monkeypatch, fake, sorted(cat + resto))
+    assert v.estado == "reprovado" and [sorted(x) for x in fake.chamadas["vm2"]] == [cat]
+    fake = FakeCarga({}, vm2=[{}])
+    v = _medir(monkeypatch, fake, sorted(cat + resto))
+    assert v.estado == "aprovado" and [sorted(x) for x in fake.chamadas["vm2"]] == [cat, resto]
+    assert sum(len(r.testes) for r in v.resultados) == len(cat + resto)
+
+
+def test_o_que_o_itcampo_nao_mediu_e_dividido_entre_vm2_e_vm3(monkeypatch):
+    todos = _testes(portao.LIMIAR_PARALELO + 60)
+    fake = FakeCarga({"vm3": "PORTAO_VIVO 2 3.1 20.0"}, vm2=[{}], vm3=[{}], itcampo=[{}])
+
+    def rodar(argv, script, timeout):                     # o it-campo termina sem PORTAO_FIM (faltou memória)
+        rc, out = fake(argv, script, timeout)
+        return rc, out.replace("PORTAO_FIM", "") if "it-campo" in argv else out
+    v = _medir(monkeypatch, rodar, todos)
+    assert v.estado == "aprovado" and len(fake.chamadas["vm3"]) == 2 == len(fake.chamadas["vm2"])
+    assert sorted(t for n in ("vm2", "vm3") for lote in fake.chamadas[n] for t in lote) == todos
