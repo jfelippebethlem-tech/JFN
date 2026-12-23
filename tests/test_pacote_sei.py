@@ -199,3 +199,34 @@ def test_midia_estragada_e_dita_e_foto_heic_nao_e_video(tmp_path):
         P.documento(_grava(tmp_path, "x.html", b"\0\0\0\x18ftypmp42" + b"\0" * 64))
     assert not P.eh_midia(_grava(tmp_path, "f.html", b"\0\0\0\x18ftypheic" + b"\0" * 64))
     assert not P.eh_midia(_grava(tmp_path, "p.pdf", _pdf("oi")))
+
+
+def test_pagina_com_letra_embaralhada_vai_ao_ocr_e_a_legivel_fica():
+    """Textos reais: 080002/009726/2026 (embaralhado), menu do PCA.RJ com ícones, certidão da Receita."""
+    lixo = "\x00\x00\x01\x02\x03\x04\x03\x05\x06\x00\x01\x02\x07\x08\x06\x0b\x0c\x00\x07\x00\x0e\x07\x02\x04\x03" * 8
+    assert T.embaralhado(lixo) and T.a_reler(lixo)
+    assert T.embaralhado("7HUPR\x03GH\x035HIHUrQFLD\x1d\x15\x10\x13\x1c\x19\x14\x1a\x16 *HVWmR\x03GH\x035HFXUVRV\x03+XPDQRV" * 4)
+    assert T.embaralhado("".join(chr(0xF020 + i % 60) for i in range(400)))
+    assert not T.embaralhado("\uf060 Voltar\n\uf1da Histórico\n\uf062\nInício\nCatálogo de Itens\n\uf505\uf484\nDFD\nPCA\nGestão")
+    assert not T.embaralhado("45936 ALG037827\n9225000000003295\nRTH7D33\n2022/2023\n" * 20)
+    certidao = "MINISTÉRIO\x03DA\x03FAZENDA\nCERTIDÃO\x03POSITIVA\x03COM\x03EFEITOS\x03DE\x03NEGATIVA\x03DE\x03DÉBITOS" * 3
+    assert not T.embaralhado(certidao) and T.a_reler(certidao)
+    assert not T.a_reler("Ofício nº 12, de 3 de maio de 2025. " * 10) and not T.embaralhado("") and not T.a_reler("")
+
+
+def test_foto_grande_com_nome_html_e_pdf_assinado(tmp_path, monkeypatch):
+    """23/12/2026: foto acima de 1 MB com nome .html virava 200 mil letras; PDF em envelope .p7s virava 445 mil."""
+    monkeypatch.setattr(T, "HTML_GRANDE_BYTES", 1000)
+    px = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 700, 900), False)
+    px.clear_with(120)
+    ex = T.extrair(_grava(tmp_path, "071.html", px.tobytes("jpg")))
+    assert ex["perfil"] == T.ESCANEADA and ex["chars"] == 0
+    env = b"\x30\x83\x01\x00\x00\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x07\x02" + b"\0" * 20 + _pdf("Contrato 012/2024 assinado") + b"\n" + b"\xa0" * 90
+    ex = T.extrair(_grava(tmp_path, "072.html", env))
+    assert "Contrato 012/2024 assinado" in ex["paginas"][0]["texto"] and ex["pacote"]
+
+
+def test_embaralhada_na_extracao(tmp_path, monkeypatch):
+    monkeypatch.setattr(T, "embaralhado", lambda t: "segunda" in t)
+    ex = T.extrair(_grava(tmp_path, "d.pdf", _pdf("primeira página legível, com texto bastante para não ser foto", "segunda")))
+    assert ex["escaneadas"] == [2] and ex["paginas"][1]["texto"] == "" and ex["paginas"][1]["embaralhado"] == 8

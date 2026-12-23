@@ -238,6 +238,35 @@ def perfil_pagina(texto: str, fracao_imagem: float, tracos: int = 0, tinta: bool
     return NATIVA
 
 
+_RX_PALAVRA = re.compile(r"[A-Za-zÀ-ú]{4,}")
+_VOGAIS = frozenset("aeiouáéíóúâêôãõàAEIOUÁÉÍÓÚÂÊÔÃÕÀ")
+EMBARALHADO_FRACAO, EMBARALHADO_DISTINTOS = 0.03, 8
+
+
+_RX_CONTROLE = re.compile(r"[\x00-\x08\x0e-\x1f]")       # no texto legível, está no lugar do espaço («MINISTÉRIO\x03DA\x03FAZENDA»)
+
+
+def a_reler(texto: str) -> bool:
+    """Página gravada antes de 23/12/2026 com a letra embaralhada ou com símbolo invisível no lugar do espaço."""
+    return embaralhado(texto) or len(_RX_CONTROLE.findall(texto or "")) >= 5
+
+
+def embaralhado(texto: str) -> bool:
+    """A letra do PDF sem tabela de caracteres sai como símbolo inválido («\\x00\\x01\\x02…»): na tela o documento é legível,
+    no texto não há uma palavra. 23/12/2026: ~0,3% das páginas «nativas» eram isso, e ninguém as mandava ao OCR. Ícone de
+    site, marcador de lista e o cabeçalho do Diário Oficial (só o título embaralhado) têm palavras de verdade e ficam."""
+    q = (texto or "").strip()[:20_000]
+    if len(q) < MIN_CHARS:
+        return False
+    ruins = [c for c in q if c == "\ufffd" or (ord(c) < 32 and c not in "\n\r\t\f\v") or 127 <= ord(c) < 160
+             or 0xE000 <= ord(c) <= 0xF8FF]
+    if len(ruins) < EMBARALHADO_FRACAO * len(q) or (len(set(ruins)) < EMBARALHADO_DISTINTOS and len(ruins) < 0.3 * len(q)):
+        return False
+    # palavra de verdade tem 4 letras ou mais e um terço de vogais; o embaralhado quase não forma nenhuma
+    reais = sum(len(p) for p in _RX_PALAVRA.findall(q) if 0.3 <= sum(c in _VOGAIS for c in p) / len(p) <= 0.75)
+    return reais < (0.25 if len(ruins) > 0.1 * len(q) else 0.1) * len(q)
+
+
 def invalido(texto: str, eh_pdf: bool = False) -> str:
     """Motivo se o texto é tela de WAF ou menu do SEI (não é conteúdo de documento); '' se não. PDF juntado ao processo
     é documento mesmo quando é o print de um «página não encontrada» ou de uma tela do SEI (o servidor o juntou): nele
@@ -295,6 +324,13 @@ def _eh_ole(arq: Path) -> bool:
         return f.read(4) == b"\xd0\xcf\x11\xe0"
 
 
+def _eh_imagem(arq: Path) -> bool:
+    """Foto com nome de .html: o leitor de HTML a devolvia como 200 mil letras sem sentido (23/12/2026)."""
+    with open(arq, "rb") as f:
+        c = f.read(12)
+    return c.startswith((b"\xff\xd8\xff", b"\x89PNG", b"GIF8", b"II*\0", b"MM\0*")) or (c[:4] == b"RIFF" and c[8:] == b"WEBP")
+
+
 def _eh_pdf(arq: Path) -> bool:
     with arq.open("rb") as f:
         return b"%PDF-" in f.read(1024)
@@ -311,7 +347,8 @@ def extrair(pdf: Path) -> dict:
     import pymupdf as fitz
     from compliance_agent.sei import pacote as PC
     aberto = PC.documento(pdf)              # pacote ZIP: o PDF derivado, com todas as peças; senão, o próprio arquivo
-    if aberto == pdf and (_eh_ole(pdf) or (pdf.suffix.lower() in (".html", ".htm") and pdf.stat().st_size > HTML_GRANDE_BYTES)):
+    if aberto == pdf and (_eh_ole(pdf) or (pdf.suffix.lower() in (".html", ".htm") and pdf.stat().st_size > HTML_GRANDE_BYTES
+                                             and not _eh_imagem(pdf))):
         paginas = _paginas_html(pdf)
     else:
         try:
@@ -326,6 +363,11 @@ def extrair(pdf: Path) -> dict:
                 fr = _fracao_imagem(pg)
                 # traços só onde decidem (pouco texto e sem imagem grande): get_drawings custa em página pesada
                 tr = len(pg.get_drawings()) if len(t.strip()) < MIN_CHARS and fr < FRACAO_IMAGEM else 0
+                if embaralhado(t):              # o texto não vale: a página vai ao OCR como se fosse foto
+                    paginas.append({"pagina": i + 1, "perfil": ESCANEADA, "chars": 0, "imagem": round(fr, 4), "tracos": tr,
+                                    "texto": "", "embaralhado": len(t)})
+                    continue
+                t = _RX_CONTROLE.sub(" ", t)
                 perfil = perfil_pagina(t, fr, tr)
                 if perfil == BRANCA and tem_tinta(pg):
                     perfil = perfil_pagina(t, fr, tr, tinta=True)
@@ -623,6 +665,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         pdf = localizar_binario(con, processo, doc_id, sha, payload.get("arquivo"))
         ex = extracao_feita(con, sha)                        # O8.5: os mesmos bytes não são lidos duas vezes
         if ex is None or ex["invalido"] or (            # descartado pela regra antiga, ou lido «em branco» até 23/12: refaz
+                any(a_reler(p["texto"]) for p in ex["paginas"])) or (
                 not ex.get("pacote") and (_eh_ole(pdf) or PC.precisa_derivar(pdf) or _desafio(pdf))):
             ex = extrair(pdf)
         lat = caminho_lateral(processo, doc_id, sha, "e4", Path(payload["raiz_texto"]) if payload.get("raiz_texto")

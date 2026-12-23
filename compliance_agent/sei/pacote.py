@@ -103,8 +103,19 @@ def eh_midia(arq: Path) -> bool:
     return c[:4] in (b"\x1aE\xdf\xa3", b"OggS") or c[:3] == b"ID3" or (c[:4] == b"RIFF" and c[8:12] in (b"AVI ", b"WAVE"))
 
 
+def _assinado(arq: Path) -> bytes | None:
+    """O PDF de dentro do envelope de assinatura (.p7m/.p7s, PKCS#7); None se não é envelope ou não traz PDF."""
+    with open(arq, "rb") as f:
+        c = f.read(64)
+        if c[:1] != b"\x30" or b"\x2a\x86\x48\x86\xf7\x0d\x01\x07\x02" not in c:
+            return None
+        c += f.read()
+    i, j = c.find(b"%PDF-"), c.rfind(b"%%EOF")
+    return c[i:j + 5] if 0 <= i < j else None
+
+
 def precisa_derivar(arq: Path) -> bool:
-    return eh_pacote(arq) or eh_midia(arq) or _office_a_derivar(arq)
+    return eh_pacote(arq) or eh_midia(arq) or _assinado(arq) is not None or _office_a_derivar(arq)
 
 
 def _midia(doc, arq: Path) -> None:
@@ -382,6 +393,10 @@ def documento(arq: Path) -> Path:
             _montar(doc, arq, "", 1, conta)
         elif eh_midia(arq):
             _midia(doc, arq)
+        elif (dentro := _assinado(arq)) is not None:
+            motivo = _peca(doc, "assinado.pdf", dentro)
+            if motivo:
+                _pagina_de_texto(doc, [f"[não lido: {motivo}]"])
         else:
             _office(doc, arq)
         if not doc.page_count:
