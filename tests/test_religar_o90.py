@@ -153,7 +153,8 @@ def test_provar_schema_de_fluxo_001_a_ok_idempotente():
     finally:
         c.execute(f'DROP SCHEMA IF EXISTS "{nome}" CASCADE')
         c.close()
-    assert r["ok"] and r["aplicar_1"] == ["fluxo_002", "fluxo_003", "fluxo_004"]          # 003: interruptores (dono 4/12)
+    todas = sorted(p.stem for p in (R.RAIZ / "deploy/vm2/postgres").glob("fluxo_*.sql"))
+    assert r["ok"] and r["aplicar_1"] == [m for m in todas if m != "fluxo_001"]
     assert r["aplicar_2"] == [] and r["depois_1"] == r["depois_2"]
     assert "migração fluxo_002" in r["antes"]["faltando"] and existe is None
 

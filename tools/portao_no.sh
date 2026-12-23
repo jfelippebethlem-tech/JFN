@@ -41,6 +41,7 @@ mkdir -p "$HOME/JFN-portao-run" || infra "mkdir"
 [ -d "$M" ] || git init -q --bare "$M" || infra "git init do espelho"
 
 limpar() {
+  [ -n "${PGB:-}" ] && "$PGB/pg_ctl" -D "$BASE_RUN/pg" -m immediate stop >/dev/null 2>&1
   for d in "$BASE_RUN"/w*; do [ -d "$d" ] && git --git-dir="$M" worktree remove --force "$d" >/dev/null 2>&1; done
   rm -rf "$BASE_RUN"
   git --git-dir="$M" worktree prune >/dev/null 2>&1
@@ -95,6 +96,21 @@ REQ=$(cat "$W1/requirements.txt" "$W1/requirements-dev.txt" | md5sum | cut -d' '
 rc=$?
 [ "$rc" -eq 0 ] || exit "$rc"
 [ -x "$VENV/bin/python" ] || infra "venv sem python"
+
+# ── 2b. PostgreSQL DESCARTÁVEL da rodada (23/12/2026) ──────────────────────────────────────────────────────────────
+# Sem `JFN_EVIDENCIAS_DSN` os 42 arquivos `@precisa_pg` (fila, supervisor, perícia) eram PULADOS em todo push, e a
+# suite da VM-2 que os cobriria cedeu a vez 1.005 vezes: teste quebrado passava. O banco nasce vazio na pasta da rodada,
+# atende só em 127.0.0.1 e morre com ela — NUNCA a produção (29/11: um teste com o DSN real mexeu na fila).
+unset JFN_EVIDENCIAS_DSN
+PGP=$("$VENV/bin/python" -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
+PGB=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)
+if [ -n "$PGB" ] && "$PGB/initdb" -D "$BASE_RUN/pg" -U jfn_teste -A trust -E UTF8 --locale=C.UTF-8 -N >"$BASE_RUN/pg.log" 2>&1 \
+   && "$PGB/pg_ctl" -D "$BASE_RUN/pg" -w -t 60 -l "$BASE_RUN/pg.log" start >/dev/null 2>&1 \
+        -o "-p $PGP -c listen_addresses=127.0.0.1 -c unix_socket_directories=$BASE_RUN -c fsync=off -c full_page_writes=off -c max_connections=200"; then
+  export JFN_EVIDENCIAS_DSN="postgresql://jfn_teste@127.0.0.1:$PGP/postgres"
+else
+  echo "PORTAO_SEM_PG $(hostname): testes @precisa_pg pulados ($(tail -1 "$BASE_RUN/pg.log" 2>/dev/null))"
+fi
 
 # ── 3. os lotes: round-robin pelos PAR worktrees, todos ao mesmo tempo ─────────────────────────────────────────────
 read -r -a LISTA <<< "$TESTES"
