@@ -142,6 +142,7 @@ def test_r6_pede_a_recaptura_uma_vez_e_so_do_que_nao_existe_em_lugar_nenhum(pg):
     assert classificar("texto", linhas[0][2], erro, 0, False, True) == "R4_binario_achado"     # voltou: o job anda sozinho
 
 
+@precisa_pg
 def test_r7_fecha_so_o_trabalho_de_versao_antiga_com_a_atual_andando(pg):  # noqa: F811
     """23/12/2026: 82 de 222 presos eram de PDFs que o SEI já reentregou; a peça seguia pela versão nova."""
     con, nome = pg
