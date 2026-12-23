@@ -290,12 +290,15 @@ def _rotulo_raiz(con, raiz: str) -> str | None:
     canônico; sócio/candidato → o próprio nome. Sem achado → None (a tela cai no código formatado)."""
     tipo, _, val = raiz.partition(":")
     if tipo == "cnpj":
-        for sql in ("SELECT favorecido_nome FROM ordens_bancarias WHERE REPLACE(REPLACE(REPLACE(favorecido_cpf,'.',''),'/',''),'-','')=? "
-                    "AND COALESCE(favorecido_nome,'')<>'' LIMIT 1",
-                    "SELECT razao_social FROM socios_fornecedor WHERE cnpj=? AND COALESCE(razao_social,'')<>'' LIMIT 1",
-                    "SELECT razao_social FROM empresas_min WHERE cnpj_basico=substr(?,1,8)"):
+        # as duas grafias em vez de REPLACE na coluna, que anulava o índice (23/12/2026: 11 a 16 s por desenho no painel)
+        pontuado = f"{val[:2]}.{val[2:5]}.{val[5:8]}/{val[8:12]}-{val[12:]}"
+        for sql, args in (
+                ("SELECT favorecido_nome FROM ordens_bancarias WHERE favorecido_cpf IN (?,?) AND COALESCE(favorecido_nome,'')<>'' "
+                 "LIMIT 1", (val, pontuado)),
+                ("SELECT razao_social FROM socios_fornecedor WHERE cnpj=? AND COALESCE(razao_social,'')<>'' LIMIT 1", (val,)),
+                ("SELECT razao_social FROM empresas_min WHERE cnpj_basico=?", (val[:8],))):
             try:
-                r = con.execute(sql, (val,)).fetchone()
+                r = con.execute(sql, args).fetchone()
             except sqlite3.OperationalError:            # coluna/tabela ausente numa base parcial: tenta a próxima fonte
                 continue
             if r and r[0]:
