@@ -83,7 +83,7 @@ def guardados_do_pg(con, processo: str) -> dict:
     cap = A.identidade_capturada(con, processo)
     docs = []
     for k, t, c, n, idd in linhas:
-        if k in cap and not A.casa_identidade(idd, t, cap[k]):
+        if A.retificados([k], [{"titulo": t, "id_documento": idd}], cap):
             idd, t = sorted(cap[k])[0]          # nenhuma versão com a identidade viva: o plano vê "retificado"
         docs.append([k, t, max(int(c or 0), 1 if n else 0), idd])
     return {"tag": PI.pasta(processo), "processo": processo, "docs": docs}

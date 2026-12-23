@@ -210,3 +210,16 @@ def test_troca_de_id_ponta_a_ponta_rebaixa_so_ele_e_converge(pg, monkeypatch, tm
     # passa a carregar a identidade nova sem novo download, e o E2 converge
     assert e3(5) and nav.baixados[-1] == []
     assert e2(6)["estado"] == A.SEM_MUDANCA
+
+
+def test_identidade_so_se_compara_dentro_da_mesma_via():
+    """23/12/2026: guardado pela pesquisa pública (`p<nº>`) e árvore lida com login: 87 de 87 «retificados» sem mudança."""
+    from compliance_agent.aplicacao.estagios import arvore as A
+    k, viva = ["sei:86989072"], [{"titulo": "Anexo 0 - Nota Explicativa (86989072)", "id_documento": "95342866"}]
+    publica, logada = ("p86989072", "Anexo (86989072)"), ("95342866", "Anexo 0 - Nota Explicativa (86989072)")
+    assert A.retificados(k, viva, {k[0]: {publica}}) == []
+    assert A.retificados(k, viva, {k[0]: {publica, logada}}) == []
+    assert A.retificados(k, viva, {k[0]: {publica, ("11111111", logada[1])}}) == k, "trocado na mesma via segue valendo"
+    assert A.retificados(k, viva, {k[0]: {("95342866", "Outro titulo (86989072)")}}) == k
+    pub = [{"titulo": "Anexo (86989072)", "id_documento": "p86989072"}]
+    assert A.retificados(k, pub, {k[0]: {logada}}) == []

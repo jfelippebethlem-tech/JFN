@@ -166,9 +166,15 @@ def casa_identidade(idd: str, titulo: str, cap: set[tuple[str, str]]) -> bool:
 def retificados(ids: list[str], docs: list[dict], ident: dict[str, set[tuple[str, str]]]) -> list[str]:
     """doc_id com versão capturada, mas nenhuma com a identidade VIVA: id_documento trocado sob o mesmo nº
     (numeração reaproveitada) ou título retificado. `docs` = nós da árvore ({t, u}) ou linhas gravadas
-    ({titulo, id_documento})."""
-    return [k for k, d in zip(ids, docs) if ident.get(k)
-            and not casa_identidade(id_documento(d), d.get("titulo", d.get("t", "")), ident[k])]
+    ({titulo, id_documento}). A pesquisa pública chama o documento de `p<nº>` e a via logada, de outro número: identidade
+    só se compara com a da MESMA via (23/12/2026: 330001/000515/2024 pedia de novo 87 documentos já guardados)."""
+    fora = []
+    for k, d in zip(ids, docs):
+        idd = str(id_documento(d) or "")
+        cap = {(i, t) for i, t in ident.get(k) or () if not i or not idd or i.startswith("p") == idd.startswith("p")}
+        if cap and not casa_identidade(idd, d.get("titulo", d.get("t", "")), cap):
+            fora.append(k)
+    return fora
 
 
 def leitura_anterior(con, processo: str, antes_de: int | None = None) -> str | None:
