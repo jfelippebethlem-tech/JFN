@@ -367,3 +367,15 @@ def test_amostra_de_controle_dos_limpos_entra_no_lote_e_fica_registrada():
     reg = Q.AMOSTRA_ARQ()
     linhas = [_json.loads(x) for x in reg.read_text().splitlines()]
     assert len(linhas) == 1 and linhas[0]["item"].startswith("z")
+
+
+def test_fora_da_fila_o_teto_liberado_pelo_dono_vale(monkeypatch):
+    """23/12/2026: o servidor da API não recebe o ambiente do supervisor e se via em contingência com o teto liberado."""
+    from compliance_agent.fluxo import interruptores
+    from compliance_agent.llm import orcamento
+    monkeypatch.delenv("JFN_CLAUDE_ORCAMENTO_LIVRE", raising=False)
+    monkeypatch.setattr(orcamento, "ler_uso", lambda: {"total": {"chamadas": 1264, "segundos": 9}, "tarefas": {}})
+    monkeypatch.setattr(interruptores, "ler", lambda chave, no, **k: ("0", "padrão do código — PG ilegível"))
+    assert orcamento.livre() is False and C.estado()["origem"] == "teto_proprio"
+    monkeypatch.setattr(interruptores, "ler", lambda chave, no, **k: ("1", "interruptor global"))
+    assert orcamento.livre() is True and C.estado()["origem"] != "teto_proprio"

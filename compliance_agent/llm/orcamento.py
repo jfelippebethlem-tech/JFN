@@ -60,7 +60,14 @@ TETO_LIVRE = 10 ** 9
 
 
 def livre() -> bool:
-    return os.environ.get(ENV_LIVRE, "").strip() == "1"
+    """Ambiente (posto pelo supervisor nos jobs) ou, fora da fila, o próprio interruptor. 23/12/2026: o servidor da API
+    não recebe o ambiente do supervisor; com o teto liberado pelo dono ele se via em «contingência» (240% do dia) e o
+    Yoda, o Lex e os relatórios iam para a cascata grátis. PG ilegível ⇒ o teto diário vale, como sempre."""
+    v = os.environ.get(ENV_LIVRE, "").strip()
+    if not v:
+        from compliance_agent.fluxo import interruptores
+        v, _origem = interruptores.ler("orcamento_diario_livre", os.environ.get("JFN_NO", "vm1"))
+    return v == "1"
 
 
 def teto_total() -> int:

@@ -209,6 +209,7 @@ def _soma_global_da_api_sem_pg(monkeypatch):
     outros nós é zero, salvo o teste que a troca de propósito."""
     from compliance_agent.llm import claude_api
     monkeypatch.setattr(claude_api, "_soma_global", lambda no, ciclo, meu: meu)
+    monkeypatch.setenv("JFN_CLAUDE_ORCAMENTO_LIVRE", "0")   # 23/12/2026: sem o env, `orcamento.livre` lê o PG real
     # 18/12/2026 (dono: «use somente batch na api»): a regra nasce LIGADA; os testes do caminho síncrono o exercitam
     # com ela desligada, e `test_so_lote_*` a liga de propósito
     monkeypatch.setenv("JFN_API_SO_LOTE", "0")

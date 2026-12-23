@@ -48,7 +48,7 @@ from pathlib import Path
 
 from compliance_agent.llm import arquivo_estado as arq
 from compliance_agent.llm import claude_api, contingencia, orcamento
-from compliance_agent.llm.orcamento import ler_uso, teto_segundos, teto_tarefa, teto_total
+from compliance_agent.llm.orcamento import ler_uso, livre, teto_segundos, teto_tarefa, teto_total
 from compliance_agent.llm.claude_api import MODELO_JUIZO, MODELO_VOLUME
 from compliance_agent.llm.json_resposta import chaves_faltando, instrucao_schema, parse_json_llm
 
@@ -661,6 +661,7 @@ def painel() -> dict:
         "ligado": motivo_desligado() is None,
         "motivo_desligado": motivo_desligado(),
         "hoje": u["total"]["chamadas"], "teto": teto_total(),
+        "teto_diario_liberado": livre(),        # interruptor do dono: só a faixa semanal segura
         "segundos": u["total"]["segundos"], "teto_segundos": teto_segundos(),
         "ok": u["total"]["ok"], "erros": u["total"]["erros"], "bloqueadas": u["total"]["bloqueadas"],
         "por_tarefa": {t: {"chamadas": v["chamadas"], "teto": teto_tarefa(t), "ok": v["ok"], "erros": v["erros"]}
