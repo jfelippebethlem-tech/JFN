@@ -177,6 +177,7 @@ GET /api/pcrj/saude -> api_pcrj_saude
 GET /api/perfil -> api_perfil
 GET /api/pericia/bateria -> api_pericia_bateria
 GET /api/pericia/cobertura -> api_pericia_cobertura
+GET /api/pericia/ilicitos -> api_pericia_ilicitos
 GET /api/pericia/integrais -> api_pericia_integrais
 GET /api/pericia/integral -> api_pericia_integral
 GET /api/pericia/reincidencia -> api_pericia_reincidencia

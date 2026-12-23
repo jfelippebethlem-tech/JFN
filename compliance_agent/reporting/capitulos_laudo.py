@@ -26,6 +26,35 @@ from compliance_agent.reporting.intel_base import so_digitos
 VICIO_DO_PONTO = {"C5": "especificacao_dirigida", "C6": "fracionamento_despesa", "P3": "aditivo_excessivo",
                   "P4": "jogo_planilha", "J2": "contratacao_direta_indevida", "J3": "emergencia_fabricada",
                   "S2": "sancionada_contratada", "S3": "empresa_fachada", "S4": "servidor_socio", "S5": "propostas_cobertura"}
+# 23/12/2026: os pontos com mais achado grave estavam fora do mapa e a qualificação jurídica não os via. Só valem no grau 2: no
+# grau 1 são falhas de instrução, e a seção viraria a matriz de achados outra vez
+VICIO_SE_GRAVE = {"O3": "execucao_financeira_anomala", "O5": "execucao_financeira_anomala", "O6": "execucao_financeira_anomala",
+                  "O8": "execucao_financeira_anomala", "X6": "execucao_financeira_anomala", "X7": "execucao_financeira_anomala",
+                  "X2": "entrega_fantasma", "X5": "entrega_fantasma", "S6": "cartel_rodizio"}
+# Nestes o ponto não diz qual é o vício: o texto decide (lidos os 60 graves de 23/12). «O4» também traz multa de INSS atrasado,
+# «J1» traz bolsa usada como vínculo de trabalho, «C8» traz objeto estranho ao contrato: nada disso é serviço sem contrato
+_PELO_TEXTO = ("O4", "C8", "J1", "C3")
+_RX_SEM_CONTRATO = re.compile(r"sem (?:contrato|cobertura|licita|procedimento de contrata|instrumento)|antes da assinatura do contrato|"
+                              r"contratação (?:dos serviços )?ainda está sendo providenciada|termo de ajuste de contas|\bTACs?\b", re.I)
+_RX_ENCARGO = re.compile(r"\b(?:multa|juros|encargos?|acréscimos?)\b", re.I)
+_RX_DIRETA = re.compile(r"dispensa|inexigib|contratação direta", re.I)
+_RX_DIRIGE = re.compile(r"prefer[êe]n|\bmarca\b|direcion|restri|exclusiv|afasta\w* d[ae] compet|previamente (?:definid|escolhid)", re.I)
+
+
+def vicio_do(achado: dict) -> str | None:
+    """O vício do catálogo a que o achado corresponde, ou None quando a correspondência não é segura."""
+    p, t = achado.get("ponto"), achado.get("descricao") or ""
+    if p in _PELO_TEXTO:
+        if _RX_SEM_CONTRATO.search(t):
+            return "pagamento_fora_contrato_tac"
+        if p == "O4" and _RX_ENCARGO.search(t):
+            return "execucao_financeira_anomala"
+        return "contratacao_direta_indevida" if p == "J1" and _RX_DIRETA.search(t) else None
+    if p == "C5" and not _RX_DIRIGE.search(t):          # proposta aceita abaixo da especificação não é especificação dirigida
+        return None
+    return VICIO_DO_PONTO.get(p) or VICIO_SE_GRAVE.get(p)
+
+
 _ROTULO = {"verde": "coerente", "amarelo": "atenção", "vermelho": "alerta", "pendente": "não aferido", None: "não aferido"}
 MIN_ITENS_CURVA = 5       # planilha menor que isto se lê inteira: a curva não prioriza nada
 
@@ -143,7 +172,7 @@ def _vicios(laudos: dict[str, dict]) -> dict[str, dict]:
     por_vicio: dict[str, dict] = {}
     for proc, laudo in laudos.items():
         for a in _achados(laudo):
-            v = VICIO_DO_PONTO.get(a["ponto"])
+            v = vicio_do(a) if a["ponto"] in VICIO_DO_PONTO or int(a.get("grau") or 0) >= 2 else None
             if v and a.get("estado") == "VERIFICADO":
                 d = por_vicio.setdefault(v, {"procs": {}, "conduta": False})
                 d["procs"].setdefault(proc, _legivel(a.get("descricao")) or "")

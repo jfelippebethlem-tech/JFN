@@ -117,6 +117,21 @@ def api_pericia_reincidencia(cnpj: str = ""):
         return JSONResponse({"ok": False, "erro": f"INDISPONÍVEL: {type(exc).__name__}"}, status_code=503)
 
 
+@router.get("/api/pericia/ilicitos")
+def api_pericia_ilicitos(cnpj: str = "", processo: str = ""):
+    """Quadro de provas: achado grave → hipótese legal → o que está nos autos, o que é sinal e o que falta (só código). PG fora = 503."""
+    import psycopg
+    from compliance_agent import quadro_ilicito
+    from rotas.investigacao import _cache_calc
+    try:
+        r = quadro_ilicito.filtrar(_cache_calc("pericia_ilicitos:v1", 1800, quadro_ilicito.listar), cnpj, processo)
+        return JSONResponse({**r, "texto": quadro_ilicito.em_texto(r)})
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "erro": str(exc)}, status_code=400)
+    except (psycopg.Error, sqlite3.Error, OSError, RuntimeError) as exc:
+        return JSONResponse({"ok": False, "erro": f"INDISPONÍVEL: {type(exc).__name__}"}, status_code=503)
+
+
 @router.get("/api/pericia/integral")
 def api_pericia_integral(processo: str = ""):
     """Uma perícia integral: os 10 eixos da rodada vigente (achados com citação literal) + histórico de rodadas."""

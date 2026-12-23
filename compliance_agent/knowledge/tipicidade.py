@@ -255,8 +255,11 @@ ENQUADRAMENTOS: dict[str, Enquadramento] = {
     "contratacao_direta_indevida": Enquadramento(
         "contratacao_direta_indevida",
         ("controle_externo", "improbidade_dano", "crime_licitatorio"),
-        {"improbidade_dano": ("conduta", "dano", "nexo", "dolo")},
-        nota="Mesma exigência de dano efetivo do art. 10, VIII.",
+        {"controle_externo": ("conduta", "norma"),
+         "improbidade_dano": ("conduta", "dano", "nexo", "dolo"),
+         "crime_licitatorio": ("conduta", "dolo")},
+        nota="Mesma exigência de dano efetivo do art. 10, VIII. O crime de contratação direta ilegal (CP, art. 337-E) não "
+             "exige dano, mas exige intenção.",
     ),
     "emergencia_fabricada": Enquadramento(
         "emergencia_fabricada",
@@ -336,8 +339,24 @@ ENQUADRAMENTOS: dict[str, Enquadramento] = {
     ),
     "execucao_financeira_anomala": Enquadramento(
         "execucao_financeira_anomala",
-        ("controle_externo", "lrf"),
-        {"lrf": ("impacto_fiscal",)},
+        ("controle_externo", "ressarcimento", "improbidade_dano", "lrf"),
+        {"controle_externo": ("conduta", "norma"),
+         "ressarcimento": ("dano", "nexo"),
+         "improbidade_dano": ("conduta", "dano", "nexo", "dolo"),
+         "lrf": ("impacto_fiscal",)},
+        nota="Pagar antes da execução ou sem liquidação regular viola a Lei 4.320/1964, arts. 62 e 63. O art. 10, XI da Lei "
+             "8.429 (liberar verba sem observar as normas) só incide com perda patrimonial efetiva: se o serviço foi "
+             "prestado depois, há irregularidade, não dano.",
+    ),
+    "pagamento_fora_contrato_tac": Enquadramento(
+        "pagamento_fora_contrato_tac",
+        ("controle_externo", "improbidade_dano", "crime_licitatorio"),
+        {"controle_externo": ("conduta", "norma"),
+         "improbidade_dano": ("conduta", "dano", "nexo", "dolo"),
+         "crime_licitatorio": ("conduta", "dolo")},
+        nota="Indenizar serviço prestado é devido (Lei 14.133/2021, art. 149). O que se apura é deixar a prestação ocorrer sem "
+             "contrato, e repetir: a contratação direta fora das hipóteses legais (CP, art. 337-E) exige intenção, e o dano "
+             "exige preço acima do de mercado.",
     ),
     "carona_abusiva": Enquadramento(
         "carona_abusiva", ("controle_externo", "improbidade_dano"),

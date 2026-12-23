@@ -638,6 +638,37 @@
     {
       "type": "function",
       "function": {
+        "name": "quadro_ilicito",
+        "description": "Quadro de provas: processos com achado grave, a hipotese legal (improbidade, crime de licitacao, ressarcimento, controle externo), o que ja esta nos autos, o que e sinal e o que falta provar. Hipotese para diligencia, nunca acusacao. — usar quando: 'quais casos tem indicio de improbidade?', 'casos de corrupcao', 'casos mais fortes', 'o que falta provar no processo X', 'irregularidades graves da empresa Y' — chamar: GET /api/pericia/ilicitos (base http://127.0.0.1:8000)",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "cnpj": {
+              "type": "string",
+              "description": "string opcional (CNPJ)"
+            },
+            "processo": {
+              "type": "string",
+              "description": "string opcional (numero SEI)"
+            }
+          },
+          "required": []
+        }
+      },
+      "_meta": {
+        "agente": "jfn",
+        "dominio": "auditoria",
+        "tipo": "http",
+        "rota": "/api/pericia/ilicitos",
+        "comando": null,
+        "metodo": "GET",
+        "status": "PRONTO",
+        "enviar_telegram": null
+      }
+    },
+    {
+      "type": "function",
+      "function": {
         "name": "conjunto_orgao",
         "description": "Avaliacao de CONJUNTO dos certames de um orgao (mediana/p90 do indice, reincidencia de clausula restritiva -> auditoria tematica, eliminacoes triviais, HHI de vitorias) — usar quando: visao de portfolio de um orgao licitante (CNPJ do orgao) — chamar: GET /api/conjunto/orgao (base http://127.0.0.1:8000)",
         "parameters": {

@@ -244,6 +244,20 @@ const CAPS_MESTRAS = [
   "descricao": "O que a imprensa diz dos ORGAOS (Google News RSS, sem chave): noticias por orgao nos ultimos N dias, marcadas quando o titulo traz termo de risco (fraude, operacao, TCE, MP, propin"
  },
  {
+  "id": "quadro_ilicito",
+  "grupo": "🔎 Investigação",
+  "grupo_ic": "🔎",
+  "grupo_rot": "Investigação",
+  "nome": "Casos mais fortes e o que falta provar",
+  "cmd": "",
+  "exemplo": "quais os casos mais fortes de improbidade?",
+  "tipo": "http",
+  "metodo": "GET",
+  "rota": "/api/pericia/ilicitos",
+  "ordem": 27,
+  "descricao": "Quadro de provas: processos com achado grave, a hipotese legal (improbidade, crime de licitacao, ressarcimento, controle externo), o que ja esta nos autos, o que e sinal e o que fa"
+ },
+ {
   "id": "lentes_municipais",
   "grupo": "🔎 Investigação",
   "grupo_ic": "🔎",

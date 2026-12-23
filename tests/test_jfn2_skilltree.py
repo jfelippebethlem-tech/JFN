@@ -175,7 +175,9 @@ def test_render_menu_curado_e_enxuto():
     # 37 em 2026-09-20: `acervo_buscar` — a busca ÚNICA de processos nas duas esferas (a ficha `acervo_processo` fica sem menu).
     # 38 em 2026-12-23: `reincidencia_fornecedor` — o mesmo problema da MESMA empresa em 3+ processos. Menu lido inteiro: não
     # repete «Lentes cruzadas» (uma empresa em vários detectores).
-    assert 6 <= n_itens <= 38                          # curado (grupos + exemplos), não as ~47 prontas
+    # 39 em 2026-12-23: `quadro_ilicito` — os casos mais fortes e o que falta provar em cada um. É o objetivo declarado do dono
+    # («descobrir improbidade, corrupção e irregularidades»), e nenhum item do menu respondia «quais são os casos fortes?».
+    assert 6 <= n_itens <= 39                          # curado (grupos + exemplos), não as ~47 prontas
     assert "Relatório de um fornecedor" in m           # linguagem humana, não id técnico
     assert "/skills" in m                              # aponta o catálogo completo
     assert "GET /api" not in m                         # sem clutter técnico de rota

@@ -21,6 +21,7 @@ COMO CHAMAR: base HTTP = http://127.0.0.1:8000 — use EXATAMENTE o método e a 
 - processo_360_avaliar(numero,com_llm) [POST /api/processo/avaliar] — quando GET /api/processo devolver 404 (ainda nao avaliado)
 - responsaveis_processo(processo) [GET /api/responsaveis] — 'quem e o fiscal do processo X', 'quem assinou', 'quem autorizou', 'ordenador de despesas do SEI Y', '/responsaveis'
 - reincidencia_fornecedor(cnpj) [GET /api/pericia/reincidencia] — 'a empresa X repete problema?', 'quem repete irregularidade', 'fornecedores reincidentes', 'mesmo erro em varios processos'
+- quadro_ilicito(cnpj,processo) [GET /api/pericia/ilicitos] — 'quais casos tem indicio de improbidade?', 'casos de corrupcao', 'casos mais fortes', 'o que falta provar no processo X', 'irregularidades graves da empresa Y'
 - conjunto_orgao(cnpj) [GET /api/conjunto/orgao] — visao de portfolio de um orgao licitante (CNPJ do orgao)
 - conjunto_portfolio(min_certames) [GET /api/conjunto/portfolio] — quais orgaos tem o pior padrao de licitacao; avaliacao global do conjunto
 - sei_acatamento(processo) [GET /api/sei/acatamento] — os pareceres juridicos/controladoria foram atendidos no processo X?

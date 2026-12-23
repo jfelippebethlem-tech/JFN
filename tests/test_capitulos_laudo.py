@@ -45,6 +45,8 @@ def test_qualificacao_agrupa_por_vicio_e_so_pede_diligencia():
 def test_mapa_de_vicios_existe_no_catalogo():
     from compliance_agent.aplicacao.estagios.periciar import EIXOS
     from compliance_agent.knowledge.tipicidade import ENQUADRAMENTOS
+    assert not set(CL.VICIO_DO_PONTO) & set(CL.VICIO_SE_GRAVE)
+    assert set(CL.VICIO_SE_GRAVE) <= {p["id"] for e in EIXOS for p in e["pontos"]} and set(CL.VICIO_SE_GRAVE.values()) <= set(ENQUADRAMENTOS)
     assert set(CL.VICIO_DO_PONTO) <= {p["id"] for e in EIXOS for p in e["pontos"]}
     assert set(CL.VICIO_DO_PONTO.values()) <= set(ENQUADRAMENTOS)
 
