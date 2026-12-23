@@ -1333,12 +1333,27 @@ def linha_de(leitura: Leitura, no: str, coleta: str, slos_por_sensor: Mapping[st
 
 def coletar(con, no: str, slos: Slos | None = None, *, grupos: Iterable[str] | None = None, forcar: bool = False,
             agora: datetime | None = None, coleta: str | None = None) -> dict:
-    """Mede os grupos do nó e grava em `metricas` numa transação. Devolve {coleta, gravadas, conferidas, grupos,
-    pulados}. `conferidas` = recontagem no PG pela etiqueta `coleta` (o efeito do estágio)."""
+    """Mede os grupos do nó e grava em `metricas`: primeiro, num lote só, os que rodam sempre; depois cada grupo espaçado
+    (`intervalo_s`) no seu próprio lote. Devolve {coleta, gravadas, conferidas, grupos, pulados}; `conferidas` =
+    recontagem no PG pela etiqueta `coleta` (o efeito do estágio).
+
+    23/12/2026: gravava tudo só no fim; na VM-1 os lentos (frescor, perícia, rotinas) estouravam o prazo de 960 s e NENHUMA
+    medida entrava — o nó ficou 14 h sem sensor. Agora a morte no meio perde só o grupo da vez, a tentativa seguinte pula
+    os já gravados, e a ordem dos lentos gira com o relógio para um grupo travado não esconder sempre os mesmos."""
     slos = slos or carregar_slos()
     coleta = coleta or uuid.uuid4().hex
-    m = medir(con, no, slos, grupos=grupos, forcar=forcar, agora=agora, coleta=coleta)
-    return gravar_medidas(con, m, slos)
+    alvo = list(grupos) if grupos else grupos_do_no(no, slos)
+    lentos = [g for g in alvo if GRUPOS[g].intervalo_s]
+    giro = int((agora.timestamp() if agora else time.time()) // 600) % len(lentos) if lentos else 0
+    lotes = [[g for g in alvo if not GRUPOS[g].intervalo_s], *([g] for g in lentos[giro:] + lentos[:giro])]
+    out = {"coleta": coleta, "no": no, "gravadas": 0, "conferidas": 0, "grupos": {}, "pulados": {}}
+    for lote in filter(None, lotes):                 # `medir` com lista vazia mediria todos
+        r = gravar_medidas(con, medir(con, no, slos, grupos=lote, forcar=forcar, agora=agora, coleta=coleta), slos)
+        out["gravadas"] += r["gravadas"]
+        out["conferidas"] = r["conferidas"]          # já é o total da etiqueta
+        out["grupos"].update(r["grupos"])
+        out["pulados"].update(r["pulados"])
+    return out
 
 
 def medir(con, no: str, slos: Slos, *, grupos: Iterable[str] | None = None, forcar: bool = False,

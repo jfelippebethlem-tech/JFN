@@ -216,6 +216,27 @@ def test_coletar_grava_nan_para_indisponivel_e_confere_pela_etiqueta(con, monkey
     assert {i["slo"]: i["estado"] for i in est["itens"]} == {"a": "DEGRADADO", "b": "INDISPONIVEL", "caro": "SAUDAVEL"}
 
 
+def test_coleta_interrompida_num_grupo_lento_nao_perde_o_que_ja_mediu(monkeypatch):
+    """23/12/2026: a VM-1 ficou 14 h sem nenhuma medida — três grupos lentos estouravam o prazo e só se gravava no fim."""
+    gravado = []
+    _grupos_teste(monkeypatch, [])
+
+    def trava(ctx):
+        raise SystemExit("prazo")                            # como o SIGTERM do timeout: nenhum `except` do grupo segura
+    monkeypatch.setitem(S.GRUPOS, "caro", S.Grupo(trava, ("t.caro",), intervalo_s=3600))
+    monkeypatch.setitem(S.GRUPOS, "caro2", S.Grupo(lambda c: [S.Leitura("t.caro", 4.0)], ("t.caro",), intervalo_s=3600))
+    monkeypatch.setattr(S, "_gravado_ha", lambda con, no, nomes: None)
+    monkeypatch.setattr(S, "gravar_medidas", lambda con, m, slos: gravado.extend(m["grupos"]) or {
+        "gravadas": len(m["linhas"]), "conferidas": len(gravado), "grupos": m["grupos"], "pulados": m["pulados"]})
+    ordem = ["caro", "ok", "caro2", "cego"]
+    t0 = datetime.fromtimestamp(0, timezone.utc)
+    for quando, esperado in ((t0, ["ok", "cego"]), (t0 + timedelta(seconds=600), ["ok", "cego", "caro2"])):
+        gravado.clear()
+        with pytest.raises(SystemExit):
+            S.coletar(object(), "vm1", SLOS_T, grupos=ordem, agora=quando)
+        assert gravado == esperado                           # o giro do relógio deixa o outro lento passar à frente
+
+
 @precisa_pg
 def test_sensores_de_fila_e_tendencia_no_pg(con):
     con.execute("INSERT INTO jobs(tipo, chave, estado, disponivel_em) VALUES ('x', 'x:1', 'fila', now() - interval "
