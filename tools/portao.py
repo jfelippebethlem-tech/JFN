@@ -77,8 +77,9 @@ NOS: tuple[No, ...] = (
     No("vm2", (*_SSH, "vm2-ts", "bash -s"), paralelo=1, peso=1.0, referencia=True),
     No("itcampo", (*_SSH, "it-campo", "wsl -d Ubuntu bash -s"), paralelo=6, peso=15.0),
     # 23/12/2026: com o it-campo sem memória, os 570 arquivos dele voltavam inteiros à VM-2 (20 min). A VM-3 roda a
-    # ~2,5 de carga em 2 vCPU o dia todo e termina: o limiar dela é outro.
-    No("vm3", (*_SSH, "vm3-ts", "bash -s"), paralelo=1, peso=1.5, limiar_load=2.5),
+    # ~2,5 de carga em 2 vCPU o dia todo e termina: o limiar dela é outro. No fim do dia, com carga 6 (3 por vCPU), rodou
+    # 115 arquivos em 309 s; pulada por passar de 2,5, deixou 484 arquivos só com a VM-2 (17 min).
+    No("vm3", (*_SSH, "vm3-ts", "bash -s"), paralelo=1, peso=1.5, limiar_load=4.0),
 )
 
 
