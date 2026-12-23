@@ -1327,7 +1327,8 @@ def _tirar_do_pacote(tar: Path, pedido, irmaos: list, alvo: Path, td: Path) -> P
     achado = None
     with tarfile.open(tar) as tf:
         for m, destino in [(pedido, alvo), *irmaos]:
-            if destino.exists():
+            if destino.exists():              # outro job o pôs no cache durante este download: serve (não baixa de novo)
+                achado = alvo if m is pedido else achado
                 continue
             try:
                 src = tf.extractfile(m["nome"])

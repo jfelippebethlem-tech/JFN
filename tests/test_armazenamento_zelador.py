@@ -2019,3 +2019,13 @@ def test_jobs_simultaneos_do_mesmo_pacote_baixam_uma_vez_so(amb, monkeypatch):
         x.join()
     assert len(lidos) == len(corpos) > 1 and all(lidos) and len(baixados) == 1
 
+
+def test_pedido_que_chegou_ao_cache_durante_o_download_serve(tmp_path):
+    """22/12/2026: devolvia None e o job baixava o pacote de novo, da cópia seguinte."""
+    import tarfile
+    alvo, tar = tmp_path / "cache" / "a.pdf", tmp_path / "p.tar"
+    alvo.parent.mkdir()
+    alvo.write_bytes(b"x")
+    with tarfile.open(tar, "w") as tf:
+        tf.add(alvo, arcname="a.pdf")
+    assert A._tirar_do_pacote(tar, {"nome": "a.pdf", "md5": A.hashes(alvo)[0]}, [], alvo, tmp_path) == alvo
