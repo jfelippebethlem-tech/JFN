@@ -615,3 +615,24 @@ def test_pdf_legado_cópia_certa_indexada_mas_fora_de_alcance_espera(monkeypatch
     monkeypatch.setattr(BO, "copias", lambda con, s: [])
     with pytest.raises(O.ErroPermanente, match="nenhuma cópia"):
         O.localizar_pdf(object(), "p", "d", sha, {"rel": "integra_x/001.pdf"})
+
+
+def test_quem_espera_a_placa_entra_na_primeira_vaga_que_abrir(tmp_path, monkeypatch):
+    """23/12/2026: com todas cheias, a espera era só pela vaga 0; um PDF longo nela deixava as outras vazias."""
+    import threading
+    monkeypatch.setenv(O.ENV_TRAVA_GPU, str(tmp_path / "e5.lock"))
+    monkeypatch.setenv("JFN_OCR_GPU_VAGAS", "2")
+    monkeypatch.setattr(O, "ESPERA_TRAVA_S", 0.01)
+    longa, curta, entrou = O._trava_gpu(), O._trava_gpu(), threading.Event()
+    longa.__enter__()
+    curta.__enter__()
+
+    def terceiro():
+        with O._trava_gpu():
+            entrou.set()
+    t = threading.Thread(target=terceiro, daemon=True)
+    t.start()
+    assert not entrou.wait(0.1)
+    curta.__exit__(None, None, None)                    # a longa (vaga 0) segue ocupada
+    assert entrou.wait(3)
+    longa.__exit__(None, None, None)

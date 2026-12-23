@@ -494,6 +494,9 @@ def _ppocrv6_disponivel(url: str | None = None) -> bool:
         return False
 
 
+ESPERA_TRAVA_S = 0.3
+
+
 @contextlib.contextmanager
 def _trava_gpu():
     """Até `JFN_OCR_GPU_VAGAS` leituras ao mesmo tempo na GPU deste nó (padrão 4 desde 17/12/2026). 2/12/2026: com uma vaga só, um PDF
@@ -506,17 +509,17 @@ def _trava_gpu():
     n = max(1, int(os.environ.get("JFN_OCR_GPU_VAGAS") or 4))
     vagas = [base] + [base.with_name(f"{base.name}.{i}") for i in range(1, n)]
     f = None
-    for c in vagas:
-        g = open(c, "w")
-        try:
-            fcntl.flock(g, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            f = g
-            break
-        except BlockingIOError:
-            g.close()
-    if f is None:                                     # todas ocupadas: espera a vaga 0
-        f = open(base, "w")
-        fcntl.flock(f, fcntl.LOCK_EX)
+    while f is None:
+        for c in vagas:
+            g = open(c, "w")
+            try:
+                fcntl.flock(g, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                f = g
+                break
+            except BlockingIOError:
+                g.close()
+        else:       # todas ocupadas: a PRIMEIRA que vagar. 23/12/2026: esperava só a vaga 0; com um PDF longo nela, as
+            time.sleep(ESPERA_TRAVA_S)     # outras esvaziavam sem ninguém usar e a placa ficava a 0% com fila
     try:
         yield
     finally:
