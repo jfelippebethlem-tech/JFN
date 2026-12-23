@@ -23,7 +23,7 @@ from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, estagi
 from compliance_agent.fluxo import fila
 from compliance_agent.fluxo.executar import _conexao_caiu
 
-TIPOS = ("texto",)            # só estágio leve, sem cota, sem teto por fonte e sem montante
+TIPOS = ("texto", "arquivar")   # só estágio leve, sem cota, sem teto por fonte e sem montante
 PRAZO_S = 600.0
 PRESO_S = 420.0
 RENOVAR_S = 60.0

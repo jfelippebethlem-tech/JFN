@@ -1776,6 +1776,19 @@ rotinas:
     prioridade: 25                  # 60 (padrão) ficava atrás dos próprios textos, que ela lê mais depressa
     origem: [novo-20261223-texto-corrente]
     efeito: {descricao: 'Textos em corrente no it-campo: rodou até o fim', so_rc: 'rc 0 + JSON com quantos feitos, adiados e reprovados'}
+  arquivar_corrente_itcampo:
+    estagio: E7
+    descricao: 'Cópia dos originais (E7) em corrente no it-campo: mesma conferência de md5 antes de apagar, sem abrir dois Python por arquivo (23/12/2026: 17 s por arquivo de 75 KB e 294 mil na fila)'
+    comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, arquivar, --no, itcampo, --minutos, '13', --paralelo, '3']
+    nos: [itcampo]
+    timeout_s: 1500
+    trava: data/locks/arquivar_corrente.lock
+    recursos: [disco]
+    agenda:
+    - {cron: '7-59/15 * * * *'}
+    prioridade: 25
+    origem: [novo-20261223-arquivar-corrente]
+    efeito: {descricao: 'Cópias em corrente no it-campo: rodou até o fim', so_rc: 'rc 0 + JSON com quantos feitos, adiados e reprovados'}
   versoes_trocadas:
     estagio: E17
     descricao: 'Arquivo de um documento gravado como conteúdo de outro: separa (nada se apaga) e manda baixar de novo (23/12/2026: 2.636 ligações em 106 processos)'
