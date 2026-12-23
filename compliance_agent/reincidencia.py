@@ -99,3 +99,24 @@ def listar() -> dict:
     return {"ok": True, "estado": "PENDENTE", "itens": itens, "total": len(itens), "fornecedores": len({x["cnpj"] for x in itens}),
             "processos_periciados": len(lidos), "processos_com_fornecedor": len(cred), "sem_fornecedor": len(lidos) - len(cred),
             "ressalva": RESSALVA, "fonte": "laudos vigentes do motor (PostgreSQL) × OB paga no SIAFE (compliance.db)"}
+
+
+def do_fornecedor(cnpj: str, tudo: dict | None = None) -> dict:
+    """O mesmo resultado só com a empresa pedida (raiz do CNPJ: matriz e filiais). `itens` vazio = nada acima do acaso no que
+    já foi periciado, não «sem problema»."""
+    raiz, r = re.sub(r"\D", "", cnpj or "")[:8], tudo or listar()
+    itens = [x for x in r["itens"] if len(raiz) == 8 and x["cnpj"][:8] == raiz]
+    return {**r, "itens": itens, "total": len(itens), "fornecedores": len({x["cnpj"] for x in itens})}
+
+
+def em_texto(r: dict, limite: int = 8) -> str:
+    """Resposta curta para conversa. Pura."""
+    from compliance_agent.reporting.intel_base import moeda
+    if not r["itens"]:
+        return ("Nenhum problema repetido acima do acaso nos processos já periciados desta busca. Isso não quer dizer que não haja: "
+                f"só {r['processos_com_fornecedor']} processos periciados têm fornecedor identificado.")
+    linhas = [f"• {x['fornecedor']} (CNPJ {x['cnpj']}): «{x['ponto_texto']}» em {x['processos']} de {x['periciados']} processos "
+              f"periciados; nos demais fornecedores, {100 * x['taxa_geral']:.0f}%. Pago nesses processos: R$ {moeda(x['pago'])}."
+              for x in r["itens"][:limite]]
+    resto = len(r["itens"]) - limite
+    return "\n".join([*linhas, *([f"… e mais {resto} no painel, aba «Quem repete»."] if resto > 0 else []), r["ressalva"]])

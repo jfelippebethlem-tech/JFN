@@ -103,13 +103,16 @@ def _so_ok(r: dict) -> dict:
 
 
 @router.get("/api/pericia/reincidencia")
-def api_pericia_reincidencia():
-    """O mesmo ponto apontado em vários processos do mesmo fornecedor, acima do acaso (só código). PG fora = 503."""
+def api_pericia_reincidencia(cnpj: str = ""):
+    """O mesmo ponto apontado em vários processos do mesmo fornecedor, acima do acaso (só código). `cnpj` filtra uma empresa.
+    PG fora = 503."""
     import psycopg
     from compliance_agent import reincidencia
     from rotas.investigacao import _cache_calc
     try:
-        return JSONResponse(_cache_calc("pericia_reincidencia:v1", 1800, reincidencia.listar))
+        r = _cache_calc("pericia_reincidencia:v1", 1800, reincidencia.listar)
+        r = reincidencia.do_fornecedor(cnpj, r) if cnpj.strip() else r
+        return JSONResponse({**r, "texto": reincidencia.em_texto(r)})
     except (psycopg.Error, sqlite3.Error, OSError, RuntimeError) as exc:
         return JSONResponse({"ok": False, "erro": f"INDISPONÍVEL: {type(exc).__name__}"}, status_code=503)
 

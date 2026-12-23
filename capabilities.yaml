@@ -107,6 +107,9 @@ capacidades:
      args: {processo: "string (numero SEI, com ou sem prefixo SEI-)"},
      retorno: "{ok,processo,n,agentes[],lacunas[],texto}", enviar_telegram: [],
      menu: {grupo: "🔎 Investigação", nome: "Responsáveis de um processo SEI", exemplo: "/responsaveis SEI-030001/004724/2026", ordem: 25, cmd: "/responsaveis"}}
+  - {id: reincidencia_fornecedor, agente: jfn, dominio: auditoria, tipo: http, metodo: GET, rota: /api/pericia/reincidencia, status: PRONTO,
+     descricao: "Quem repete: o mesmo problema apontado em 3 ou mais processos do mesmo fornecedor, acima do acaso, com processos e valor pago por OB. Indicio de padrao, nunca prova.", quando_usar: "'a empresa X repete problema?', 'quem repete irregularidade', 'fornecedores reincidentes', 'mesmo erro em varios processos'", exemplo: "quais empresas repetem o mesmo problema em varios processos?",
+     args: {cnpj: "string opcional (CNPJ; vazio = todas)"}, retorno: "{ok,estado,total,fornecedores,itens[],ressalva,texto}"}
   - {id: conjunto_orgao, agente: jfn, dominio: auditoria, tipo: http, metodo: GET, rota: /api/conjunto/orgao, status: PRONTO,
      descricao: "Avaliacao de CONJUNTO dos certames de um orgao (mediana/p90 do indice, reincidencia de clausula restritiva -> auditoria tematica, eliminacoes triviais, HHI de vitorias)", quando_usar: "visao de portfolio de um orgao licitante (CNPJ do orgao)", exemplo: "conjunto dos certames do CNPJ 34023077000107",
      args: {cnpj: "string (CNPJ do orgao no PNCP)"}, retorno: "{ok,avaliacao,secao_html}"}

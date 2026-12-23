@@ -302,6 +302,13 @@ async def montar_ctx_completo(alvo: str) -> dict:
         except sqlite3.Error as exc:
             logger.warning("linha do tempo indisponível p/ %s: %s", cnpj, exc)
     novas.append(await asyncio.to_thread(_laudo.secao_rastro_digital, cnpj))
+    try:
+        import psycopg
+
+        from compliance_agent import reincidencia
+        novas.append(_cap.secao_reincidencia(await asyncio.to_thread(reincidencia.do_fornecedor, cnpj)))
+    except (psycopg.Error, sqlite3.Error, OSError, RuntimeError) as exc:
+        logger.warning("repetição entre processos INDISPONÍVEL p/ %s: %s", cnpj, exc)
     # árvore + íntegra dos processos SEI do fornecedor (arquivo primeiro)
     try:
         from compliance_agent.correlacao_sei import processos_de_fornecedor

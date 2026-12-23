@@ -40,3 +40,28 @@ def test_credor_e_a_pessoa_juridica_com_mais_ob_paga_e_ente_publico_fica_fora(mo
 
 def test_chance_do_acaso():
     assert abs(R.chance_do_acaso(0, 5, 0.3) - 1) < 1e-9 and abs(R.chance_do_acaso(2, 2, 0.5) - 0.25) < 1e-12
+
+
+def _resultado():
+    cred, outros = _mundo()
+    itens = [{**x, "ponto_texto": "Preço sem prova", "eixo": "E"} for x in
+             R.cruzar(outros + [(f"A{i}", "P5", 2, 5) for i in range(4)], cred)]
+    return {"itens": itens, "total": 1, "fornecedores": 1, "processos_com_fornecedor": 204, "ressalva": R.RESSALVA}
+
+
+def test_filtro_por_empresa_pega_a_filial_e_empresa_sem_padrao_nao_e_inocentada():
+    r = _resultado()
+    assert R.do_fornecedor("11.111.111/0009-99", r)["total"] == 1                    # mesma raiz de CNPJ
+    vazio = R.do_fornecedor("22.222.222/0001-22", r)
+    assert vazio["total"] == 0 and "não quer dizer que não haja" in R.em_texto(vazio)
+    assert R.do_fornecedor("111", r)["total"] == 0                                   # CNPJ incompleto não casa com ninguém
+    t = R.em_texto(r)
+    assert "4 de 4 processos" in t and "R$ 400,00" in t and R.RESSALVA in t
+
+
+def test_secao_do_dossie_lista_cada_processo_com_o_pago_e_some_sem_padrao():
+    from compliance_agent.reporting.capitulos_dossie import secao_reincidencia
+    from compliance_agent.reporting.neutralidade import termos_proibidos
+    h = secao_reincidencia(_resultado())["html"]
+    assert all(f"<td>A{i}</td>" in h for i in range(4)) and "R$ 400,00" in h and "Indício de padrão" in h
+    assert not termos_proibidos(h) and secao_reincidencia({"itens": []}) is None

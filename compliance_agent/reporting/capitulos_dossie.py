@@ -22,7 +22,7 @@ from compliance_agent.editais.flags import grau_flag
 from compliance_agent.sei import acervo_texto
 from compliance_agent.editais.peer_diff import forca_e7
 from compliance_agent.knowledge.jurisprudencia import obter_sumula
-from compliance_agent.reporting.intel_base import esc, so_digitos as _dig
+from compliance_agent.reporting.intel_base import esc, moeda, so_digitos as _dig
 
 # tetos de exibição do capítulo de cláusulas (evita despejar 100+ cláusulas NÃO-AFERÍVEIS)
 _MAX_SEM_VEREDITO = 20
@@ -191,6 +191,24 @@ def secao_suspeitas(con: sqlite3.Connection, cnpj: str, d: dict) -> dict | None:
                      "pontos abaixo <b>não são acusação</b> — ficam registrados para diligência e "
                      "acompanhamento, porque o padrão pode se confirmar com novos dados.</p><ul>"
                      + "".join(f"<li>{i}</li>" for i in itens) + "</ul>")}
+
+
+def secao_reincidencia(r: dict) -> dict | None:
+    """O mesmo ponto de controle em vários processos desta empresa, acima do acaso (`reincidencia.do_fornecedor`)."""
+    if not r.get("itens"):
+        return None
+    blocos = []
+    for x in r["itens"]:
+        linhas = "".join(f"<tr><td>{_esc(p['processo'])}</td><td class='num'>R$ {moeda(p['pago'])}</td></tr>" for p in x["lista"])
+        blocos.append(
+            f"<h3>{_esc(x['ponto_texto'])}</h3><p>Apontado em <b>{x['processos']} de {x['periciados']}</b> processos já analisados "
+            f"desta empresa ({_esc(x['cnpj'])}). Entre os demais fornecedores, o mesmo ponto aparece em {100 * x['taxa_geral']:.1f}% "
+            f"dos processos.</p><table><thead><tr><th>Processo</th><th>Pago por ordem bancária</th></tr></thead>"
+            f"<tbody>{linhas}<tr><td><b>Total</b></td><td class='num'><b>R$ {moeda(x['pago'])}</b></td></tr></tbody></table>")
+    return {"titulo": "O mesmo problema em vários processos",
+            "html": "<p>Cada apontamento abaixo tem trecho conferido no documento do processo. O que esta seção mostra é a "
+                    "<b>repetição</b>, que um processo lido sozinho não revela.</p>" + "".join(blocos)
+                    + f"<p>{_esc(r['ressalva'])} Fonte: análises vigentes dos processos e ordens bancárias do SIAFE.</p>"}
 
 
 def secao_nomeacoes_orgao(orgao_nome: str, pcrj_db_path: str = "data/pcrj.db",
