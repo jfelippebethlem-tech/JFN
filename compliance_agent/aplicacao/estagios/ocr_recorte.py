@@ -71,8 +71,13 @@ def compactar(texto: str) -> str:
     return _RX_ESPACO_SEP.sub(r"\1", texto or "")
 
 
+# 23/12/2026: o leitor escreve «?» no caractere ilegível; «?3/05/2025» saía como 3/05/2025 e «?40,00» como 40,00 — o
+# pedaço legível de um número confirmaria outro. Número colado num «?» não é leitura.
+_RX_ILEGIVEL = re.compile(r"[\d.,/-]*\?[\d.,/?-]*")
+
+
 def _lidos(texto: str) -> set[tuple[str, str]]:
-    return {(y["tipo"], y["norma"]) for y in P.extrair(compactar(texto), tolerante=True)}
+    return {(y["tipo"], y["norma"]) for y in P.extrair(_RX_ILEGIVEL.sub(" ", compactar(texto)), tolerante=True)}
 
 
 def linhas_com(pagina: dict, tipo: str, norma: str) -> list[list[float]]:
@@ -200,6 +205,82 @@ def _ler_em_folha(leitor, folha: list, out: list[dict]) -> None:
             if r["estado"] == "confere":
                 break
         out[pos] = r
+
+
+def completar_visao(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple[str, str]], leitor) -> list[dict]:
+    """Os `recortes` já guardados, com a 4ª leitura (folha) só dos números de `faltam` que ficaram sem ela. Nada do que
+    já foi lido é relido (23/12/2026: 3 a 20 minutos por documento refazendo Tesseract e código de barras)."""
+    out, folha, imagens = list(recortes), [], {}
+    for pos, r in enumerate(recortes):
+        if r.get("passo") != 4 or r.get("estado") != "sem_leitor" or (r["tipo"], r["norma"]) not in faltam:
+            continue
+        n = int(r["pagina"])
+        if n not in imagens:
+            imagens[n] = next(i for _, i, _, _ in O._imagens(pdf, [n]))
+        base = {"tipo": r["tipo"], "norma": r["norma"], "pagina": n}
+        bbs = linhas_com((e5.get("paginas") or {}).get(str(n)) or {}, r["tipo"], r["norma"])
+        folha.append((pos, base, [(bb, c) for bb in bbs if (c := recortar(imagens[n], bb)) is not None]))
+    if folha:
+        _ler_em_folha(leitor, folha, out)
+    return out
+
+
+def _unico(texto: str, tipo: str) -> dict | None:
+    """O número deste tipo no texto, quando é UM só."""
+    achados = [x for x in P.extrair(compactar(texto), tolerante=True) if x["tipo"] == tipo]
+    return achados[0] if len(achados) == 1 else None
+
+
+def correcoes(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple[str, str]], segundo) -> list[dict]:
+    """Erro PROVADO do OCR: [{tipo, pagina, de, para, norma_de, norma_para, bbox, leituras, recorte_sha}].
+
+    Só entra o número que a 4ª leitura (às cegas) leu diferente e que uma 2ª leitura, de OUTRO modelo e também às cegas,
+    leu IGUAL à 4ª. E só onde não há dúvida do que trocar: uma linha, um número deste tipo nela e em cada leitura, e o
+    literal uma única vez na página. Qualquer discordância ⇒ fica pendente, como sempre."""
+    cand, imagens = [], {}
+    for r in recortes:
+        if r.get("passo") != 4 or r.get("estado") != "nao_confere" or (r["tipo"], r["norma"]) not in faltam:
+            continue
+        pg = (e5.get("paginas") or {}).get(str(r["pagina"])) or {}
+        bbs = linhas_com(pg, r["tipo"], r["norma"])
+        novo = _unico(r.get("texto") or "", r["tipo"])
+        if len(bbs) != 1 or novo is None or "?" in (r.get("texto") or ""):
+            continue
+        linha = next(ln["texto"] for ln in pg["linhas"] if [float(v) for v in ln.get("bbox") or []] == bbs[0])
+        velho = [x for x in P.extrair(linha, tolerante=True) if x["tipo"] == r["tipo"]]
+        if len(velho) != 1 or velho[0]["norma"] != r["norma"] or (pg.get("texto") or "").count(velho[0]["literal"]) != 1:
+            continue
+        n = int(r["pagina"])
+        if n not in imagens:
+            imagens[n] = next(i for _, i, _, _ in O._imagens(pdf, [n]))
+        c = recortar(imagens[n], bbs[0])
+        if c is not None:
+            cand.append((r, velho[0], novo, bbs[0], c))
+    if not cand:
+        return []
+    lidos: dict[str, str] = {}
+    try:
+        for parte in segundo.ler_folha({hashlib.sha256(c.tobytes()).hexdigest(): c for *_, c in cand}):
+            lidos.update(parte)
+    except LeitorIndisponivel:
+        pass                                     # sem a 2ª leitura não há correção: o número segue pendente
+    out = []
+    for r, velho, novo, bb, c in cand:
+        sha = hashlib.sha256(c.tobytes()).hexdigest()
+        outro = _unico(lidos.get(sha) or "", r["tipo"])
+        if outro is None or outro["norma"] != novo["norma"]:
+            continue
+        out.append({"tipo": r["tipo"], "pagina": int(r["pagina"]), "de": velho["literal"], "para": novo["literal"],
+                    "norma_de": r["norma"], "norma_para": novo["norma"], "bbox": bb, "recorte_sha": sha,
+                    "leituras": {r["motor"]: r["texto"], segundo.motor(): lidos[sha]}})
+    return out
+
+
+def recortes_das_correcoes(cor: list[dict]) -> list[dict]:
+    """As duas leituras de cada correção como recortes que conferem o número NOVO (nível A no E6)."""
+    return [{"tipo": x["tipo"], "norma": x["norma_para"], "pagina": x["pagina"], "estado": "confere", "motor": m,
+             "bbox": x["bbox"], "texto": t, "recorte_sha": x["recorte_sha"], "correcao_de": x["norma_de"]}
+            for x in cor for m, t in x["leituras"].items()]
 
 
 def chaves_confirmadas(recortes: list[dict]) -> dict[str, set]:
@@ -345,6 +426,7 @@ _PROMPT_FOLHA = ("Cada faixa desta imagem é um recorte de documento, com um ró
                  "EXATAMENTE os caracteres de cada faixa (números, pontuação e palavras), sem corrigir, completar nem "
                  "comentar. Caractere ilegível: escreva ?. Responda uma linha por faixa, no formato: #n: transcrição")
 MODELO_FOLHA = "claude-sonnet-5-6"
+MODELO_CORRECAO = "claude-opus-5-6"   # 2ª leitura às cegas, só para CORRIGIR o OCR (`correcoes`)
 FOLHA_PX = 1500                   # lado da folha: acima disto a imagem é reduzida antes de o modelo ver
 
 
@@ -354,14 +436,17 @@ class LeitorFolha:
     100 de 100 já confirmados e 55 de 63 pendentes, e recusou erro real do OCR; o Haiku 5.5 errou 4 e trocou faixas."""
     familia = FAMILIA_VISAO
 
+    def __init__(self, modelo: str = MODELO_FOLHA):
+        self.modelo = modelo
+
     def motor(self) -> str:
-        return f"visao-folha {MODELO_FOLHA} (assinatura)"
+        return f"visao-folha {self.modelo} (assinatura)"
 
     def ler_folha(self, recortes: dict):
         """{sha: imagem} → um {sha: texto} por folha lida."""
         from compliance_agent.llm import claude_motor as M
         for png, shas in _folhas(recortes):
-            r = M.pensar("ocr_visao", _PROMPT_FOLHA, modelo=MODELO_FOLHA, imagens=(png,), backend="cli",
+            r = M.pensar("ocr_visao", _PROMPT_FOLHA, modelo=self.modelo, imagens=(png,), backend="cli",
                          sistema="Você transcreve imagens de documentos.", timeout=300, espera=600)
             if r is None:
                 raise LeitorIndisponivel(f"visão (assinatura): {M.ultimo_motivo[:160]}")

@@ -223,3 +223,10 @@ def test_folhas_quebram_pela_altura_e_nao_perdem_faixa():
     fs = list(R._folhas(rec))
     assert len(fs) > 1 and [s for _, shas in fs for s in shas] == list(rec)
 
+
+
+def test_numero_com_caractere_ilegivel_nao_confirma_o_pedaco_legivel():
+    """23/12/2026, prova com gabarito: «?3/05/2025» saía como 3/05/2025 e «?40,00» como 40,00."""
+    from compliance_agent.aplicacao.estagios import ocr_recorte as R
+    assert R._lidos("?3/05/2025") == set() == R._lidos("?40,00") == R._lidos("R$ 1.2?4,00") == R._lidos("09/06/202?")
+    assert R._lidos("Pago? R$ 340,00 em 23/05/2025") == {("valor", "340.00"), ("data", "2025-05-23")}

@@ -32,6 +32,12 @@ class FontesFalsas:
     def recorte(self, pdf, e5, numeros):
         return list(getattr(self, "rec", []))
 
+    def completar(self, pdf, e5, recortes, faltam):
+        return recortes
+
+    def correcoes(self, pdf, e5, recortes, faltam):
+        return []
+
 
 def _chave_nfe(cnpj: str, numero: str) -> str:
     base = "33" + "2611" + cnpj + "55" + "001" + numero.zfill(9) + "1" + "12345678"
@@ -280,3 +286,101 @@ def test_leitura_guardada_incompleta_le_tudo_de_novo(pg, tmp_path, monkeypatch):
     assert ok and r.efeito["estado"] == C.A_CONFERIR
     r, ok = _e6(pl, sha, FontesFalsas(leitura="total R$ 1.234,56"), monkeypatch, ficha=2)
     assert ok and r.efeito["estado"] == C.CONFIRMADO
+
+
+class Folha:
+    """Leitor de folha falso: devolve o mesmo texto para toda faixa e conta as chamadas."""
+    familia = "visao"
+
+    def __init__(self, nome, texto):
+        self.nome, self.texto, self.faixas = nome, texto, 0
+
+    def motor(self):
+        return self.nome
+
+    def ler_folha(self, recortes):
+        self.faixas += len(recortes)
+        yield {s: self.texto for s in recortes}
+
+
+class ComFolha(FontesFalsas):
+    """Leitura e recorte falsos; completar e corrigir são os de verdade, sobre a imagem do PDF."""
+    def __init__(self, um, dois, rec):
+        super().__init__(leitura="nada legível")
+        self.um, self.dois, self.rec = um, dois, rec
+
+    def completar(self, pdf, e5, recortes, faltam):
+        return C.R.completar_visao(pdf, e5, recortes, faltam, self.um)
+
+    def correcoes(self, pdf, e5, recortes, faltam):
+        return C.R.correcoes(pdf, e5, recortes, faltam, self.dois)
+
+
+def _com_linha(nome, tmp_path, monkeypatch, texto):
+    """E5 cuja linha lida tem a bbox do texto (o Falso do E5 põe uma bbox de 2 px)."""
+    ler = Falso.ler
+    monkeypatch.setattr(Falso, "ler", lambda self, pdf, pags: {
+        n: O.Leitura(le.texto, [{"texto": le.texto, "bbox": [10, 10, 80, 60], "conf": 0.9}], 100, 200)
+        for n, le in ler(self, pdf, pags).items()})
+    return _preparar(nome, tmp_path, monkeypatch, texto=texto)
+
+
+SEM_4A = [{"tipo": "data", "norma": "2028-06-09", "pagina": 2, "estado": "nao_confere", "motor": "tesseract@x",
+           "texto": "09/08/2028"},
+          {"tipo": "data", "norma": "2028-06-09", "pagina": 2, "estado": "sem_leitor", "familia_pedida": "visao", "passo": 4}]
+
+
+@precisa_pg
+def test_so_a_quarta_leitura_e_feita_e_o_erro_provado_e_corrigido(pg, tmp_path, monkeypatch):  # noqa: F811
+    """Caso real 180001/000198/2024: o PP-OCR leu 2028 numa data de 2026; o processo ficava barrado para sempre."""
+    con, nome = pg
+    pl, sha = _com_linha(nome, tmp_path, monkeypatch, "Emissão 09/06/2028")
+    antigo = con.execute("SELECT saida_sha FROM transformacao WHERE tipo = 'ocr'").fetchone()[0]
+    r, ok = _e6(pl, sha, ComFolha(None, Folha("opus", ""), SEM_4A), monkeypatch)
+    assert ok and r.efeito["estado"] == C.A_CONFERIR and "corrigidos" not in r.efeito
+    monkeypatch.setenv("JFN_OCR_VISAO_ASSINATURA", "1")
+    um, dois = Folha("sonnet", "09/06/2026 11:06:31"), Folha("opus", "09/06/2026 11:06:31")
+    f = ComFolha(um, dois, None)
+    f.recorte = f.leitura = f.barras = lambda *a: (_ for _ in ()).throw(AssertionError("releu o que já tinha lido"))
+    r, ok = _e6(pl, sha, f, monkeypatch, ficha=2)
+    assert ok, r.efeito["conferencia"]
+    assert (um.faixas, dois.faixas) == (1, 1) and r.efeito["estado"] == C.CONFIRMADO and r.efeito["corrigidos"] == 1
+    assert con.execute("SELECT norma, estado, nivel FROM ocr_numero").fetchall() == [("2026-06-09", "confirmado", "A")]
+    e5 = T.ler_lateral(T.caminho_lateral(PROC, "sei:111", sha, "e5", tmp_path / "texto"))[0]
+    assert "09/06/2026" in e5["texto_composto"] and "2028" not in e5["texto_composto"]
+    assert e5["texto_sha_original"] == antigo and e5["correcoes"][0]["de"] == "09/06/2028"
+    vale = T.transformacao_de(con, PROC, "sei:111", "ocr", sha)["saida_sha"]
+    assert vale == e5["texto_sha"] == r.efeito["texto_sha"] != antigo                     # a original segue no histórico
+    assert con.execute("SELECT count(*) FROM transformacao WHERE tipo = 'ocr'").fetchone()[0] == 2
+
+
+@precisa_pg
+def test_duas_leituras_que_discordam_nao_corrigem(pg, tmp_path, monkeypatch):  # noqa: F811
+    con, nome = pg
+    monkeypatch.setenv("JFN_OCR_VISAO_ASSINATURA", "1")
+    for i, (t1, t2) in enumerate((("09/06/2026", "09/05/2026"), ("09/06/2026", ""), ("09/06/2026 e 10/06/2026", "09/06/2026"),
+                                  ("09/06/202?", "09/06/2026"))):
+        d = tmp_path / str(i)
+        d.mkdir()
+        con.execute("TRUNCATE transformacao, versoes, ocr_numero, ocr_conferencia CASCADE")
+        pl, sha = _com_linha(nome, d, monkeypatch, "Emissão 09/06/2028")
+        r, ok = _e6(pl, sha, ComFolha(Folha("s", t1), Folha("o", t2), [SEM_4A[0], SEM_4A[1] | {
+            "estado": "nao_confere", "texto": t1, "motor": "s"}]), monkeypatch)
+        assert ok and r.efeito["estado"] == C.A_CONFERIR and "corrigidos" not in r.efeito, (t1, t2)
+
+
+def test_nao_corrige_onde_ha_duvida_do_que_trocar(monkeypatch):
+    import numpy as np
+    monkeypatch.setattr(O, "_imagens", lambda pdf, pags: ((n, np.full((200, 400, 3), 255, "uint8"), 1, 1) for n in pags))
+    rec = [{"tipo": "data", "norma": "2028-06-09", "pagina": 1, "estado": "nao_confere", "motor": "s", "passo": 4,
+            "texto": "09/06/2026"}]
+    faltam = {("data", "2028-06-09")}
+
+    def e5(texto, *linhas):
+        return {"paginas": {"1": {"texto": texto, "linhas": [{"texto": t, "bbox": [10, 20 * i + 5, 200, 20 * i + 25]}
+                                                              for i, t in enumerate(linhas)]}}}
+    certo = C.R.correcoes(None, e5("em 09/06/2028", "em 09/06/2028"), rec, faltam, Folha("o", "09/06/2026"))
+    assert [(x["de"], x["para"]) for x in certo] == [("09/06/2028", "09/06/2026")]
+    for doc in (e5("09/06/2028 a 09/06/2028", "09/06/2028", "09/06/2028"),            # duas vezes na página
+                e5("09/06/2028 a 10/06/2028", "09/06/2028 a 10/06/2028")):            # duas datas na linha
+        assert C.R.correcoes(None, doc, rec, faltam, Folha("o", "09/06/2026")) == []

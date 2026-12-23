@@ -601,6 +601,47 @@ def _ocr_lote(pdf: Path, alvo: list[int], principal: Executor, m1: str, segundo:
     return pags, hashes, dedup
 
 
+def _compor(nativo: dict[int, str], pags: dict[int, dict]) -> list[str]:
+    """O texto de cada página: o nativo intacto e, abaixo dele, o do OCR."""
+    out = []
+    for n in sorted(nativo):
+        nat, o = nativo[n], pags.get(n)
+        if o and o["estado"] == TEXTO:
+            out.append(nat.rstrip() + "\n" + o["texto"] if nat.strip() else o["texto"])
+        else:
+            out.append(nat)
+    return out
+
+
+def _recompor(e5: dict) -> list[str]:
+    return _compor({int(n): t for n, t in e5["nativo"].items()}, {int(n): v for n, v in e5["paginas"].items()})
+
+
+def corrigivel(e5: dict) -> bool:
+    """O lateral tem o nativo e, recomposto, dá exatamente o texto gravado (o legado e formatos antigos não dão)."""
+    return bool(e5.get("nativo")) and T.QUEBRA.join(_recompor(e5)) == e5.get("texto_composto")
+
+
+def corrigir(e5: dict, correcoes: list[dict]) -> dict:
+    """O lateral do E5 com os erros PROVADOS trocados (`ocr_recorte.correcoes`), em cópia. O que o OCR leu não se perde:
+    vai em `correcoes` (de → para, com as leituras) e em `texto_sha_original`. Só mexe em página lida por OCR."""
+    novo = json.loads(json.dumps(e5))
+    for x in correcoes:
+        pg = novo["paginas"][str(x["pagina"])]
+        if pg["texto"].count(x["de"]) != 1:
+            raise ValueError(f"correção ambígua na página {x['pagina']}: {x['de']!r}")
+        pg["texto"] = pg["texto"].replace(x["de"], x["para"])
+        for ln in pg["linhas"]:
+            if [float(v) for v in ln.get("bbox") or []] == x["bbox"]:
+                ln["texto"] = ln["texto"].replace(x["de"], x["para"])
+    compostas = _recompor(novo)
+    composto = T.QUEBRA.join(compostas)
+    novo.update(compostas=compostas, texto_composto=composto, texto_sha=T.sha256_texto(composto),
+                chars=len(composto.strip()), correcoes=[*(e5.get("correcoes") or []), *correcoes],
+                texto_sha_original=e5.get("texto_sha_original") or e5["texto_sha"])
+    return novo
+
+
 def ocr_documento(pdf: Path, e4: dict, principal: Executor, segundo: Executor | None,
                   cache: CacheImagem | None = None) -> dict:
     """Lê SÓ as páginas escaneadas do E4 e compõe o texto sem tocar no nativo. Devolve o conteúdo do lateral.
@@ -630,14 +671,7 @@ def ocr_documento(pdf: Path, e4: dict, principal: Executor, segundo: Executor | 
         if "pagina" in dedup.get(n, {}) and v["estado"] == TEXTO:
             v["dedup_de"] = dedup[n]                  # só o reuso DENTRO do documento vai ao lateral (determinístico)
     cache_reusadas = sorted(n for n, d in dedup.items() if "cache" in d and pags[n]["estado"] == TEXTO)
-    compostas = []
-    for n in sorted(nativas):
-        nat = nativas[n].get("texto") or ""
-        o = pags.get(n)
-        if o and o["estado"] == TEXTO:
-            compostas.append(nat.rstrip() + ("\n" if nat.strip() else "") + o["texto"] if nat.strip() else o["texto"])
-        else:
-            compostas.append(nat)
+    compostas = _compor({n: nativas[n].get("texto") or "" for n in nativas}, pags)
     composto = T.QUEBRA.join(compostas)
     return {"paginas": {str(n): v for n, v in sorted(pags.items())}, "alvo": todas, "dpi": DPI,
             "texto_composto": composto, "texto_sha": T.sha256_texto(composto), "chars": len(composto.strip()),
