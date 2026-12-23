@@ -102,3 +102,27 @@ def test_7z_e_aberto(tmp_path):
 def test_office_ilegivel_e_erro_visivel_e_nao_pagina_em_branco(tmp_path):
     with pytest.raises(T.ErroPermanente, match="sem texto legível"):
         T.extrair(_grava(tmp_path, "x.html", b"\xd0\xcf\x11\xe0" + b"\0" * 5000))
+
+
+def test_office_grande_leva_a_folha_colada_ao_ocr_e_ignora_vinculo_ausente(tmp_path):
+    import os
+
+    import openpyxl
+    px = fitz.Pixmap(fitz.csRGB, 700, 900, os.urandom(700 * 900 * 3), False)
+    wb = openpyxl.Workbook()
+    wb.active.append(["Boletim de medição 11", 48072.5])
+    wb.save(tmp_path / "m.xlsx")
+    corpo = (tmp_path / "m.xlsx").read_bytes()
+    com = {}
+    with zipfile.ZipFile(io.BytesIO(corpo)) as z:
+        com = {n: z.read(n) for n in z.namelist()}
+    com["xl/media/image1.png"] = px.tobytes("png")
+    com["xl/media/logo.png"] = b"x" * 10
+    com["xl/_rels/workbook.xml.rels"] = com["xl/_rels/workbook.xml.rels"].replace(
+        b"</Relationships>", b'<Relationship Id="rId99" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+        b'externalLink" Target="externalLinks/externalLink1.xml"/></Relationships>')
+    com["xl/workbook.xml"] = com["xl/workbook.xml"].replace(
+        b"</sheets>", b'</sheets><externalReferences><externalReference xmlns:r="http://schemas.openxmlformats.org/officeDocument/'
+        b'2006/relationships" r:id="rId99"/></externalReferences>')
+    ex = T.extrair(_grava(tmp_path, "210.html", _zip(com)))
+    assert len(ex["escaneadas"]) == 1 and "Boletim de medição 11 | 48072.5" in "\n".join(p["texto"] for p in ex["paginas"])

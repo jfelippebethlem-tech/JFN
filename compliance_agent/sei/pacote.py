@@ -22,11 +22,13 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-VERSAO = "pacote-2"            # subir SEMPRE que a leitura mudar: o derivado fica guardado com ela no nome
+VERSAO = "pacote-3"            # subir SEMPRE que a leitura mudar: o derivado fica guardado com ela no nome
 MAX_PECAS = 600
 MAX_PECA = 200 * 1024 * 1024
 MAX_TOTAL = 800 * 1024 * 1024
 MAX_OFFICE = 3_000_000
+OFFICE_GRANDE = 1_000_000           # abaixo disto o PyMuPDF abre o .docx/.xlsx sozinho, com as imagens
+IMAGEM_MIN_BYTES, IMAGEM_MIN_LADO, IMAGENS_MAX = 40_000, 600, 200      # menor que isso é logotipo
 _OUTROS = (b"7z\xbc\xaf", b"Rar!")    # abertos pelo bsdtar (libarchive)
 MAX_FUNDO = 3                       # zip dentro de zip dentro de zip
 _IGNORAR = ("__macosx/", ".ds_store", "thumbs.db", "desktop.ini")
@@ -54,6 +56,43 @@ def eh_pacote(arq: Path) -> bool:
     except (OSError, zipfile.BadZipFile, ValueError):
         return False
     return not ({"[Content_Types].xml", "mimetype"} & nomes)
+
+
+def _office_grande(arq: Path) -> bool:
+    try:
+        if arq.stat().st_size <= OFFICE_GRANDE or _cabeca(arq) != b"PK\x03\x04":
+            return False
+        with zipfile.ZipFile(arq) as zf:
+            return "[Content_Types].xml" in zf.namelist()
+    except (OSError, zipfile.BadZipFile, ValueError):
+        return False
+
+
+def precisa_derivar(arq: Path) -> bool:
+    return eh_pacote(arq) or _office_grande(arq)
+
+
+def _imagens_do_office(doc, dados: bytes) -> int:
+    """Folha digitalizada colada no Word ou no Excel vira página, para o OCR. Devolve quantas."""
+    import pymupdf as fitz
+    n = 0
+    if dados[:4] != b"PK\x03\x04":
+        return 0
+    with zipfile.ZipFile(io.BytesIO(dados)) as zf:
+        for m in sorted(zf.infolist(), key=lambda x: (len(x.filename), x.filename)):
+            if "/media/" not in m.filename or not m.filename.lower().endswith(_IMAGEM) or n >= IMAGENS_MAX \
+                    or not IMAGEM_MIN_BYTES <= m.file_size <= MAX_PECA:
+                continue
+            try:
+                px = fitz.Pixmap(zf.read(m))
+                if min(px.width, px.height) < IMAGEM_MIN_LADO:
+                    continue
+                pg = doc.new_page(width=595, height=max(200.0, 595 * px.height / px.width))
+                pg.insert_image(pg.rect, pixmap=fitz.Pixmap(fitz.csRGB, px) if px.colorspace is None or px.colorspace.n > 3 else px)
+                n += 1
+            except (RuntimeError, ValueError, OSError, zipfile.BadZipFile) as e:
+                logger.info("imagem %s do Office não abre: %s", m.filename, str(e)[:80])
+    return n
 
 
 def _cabeca(arq: Path) -> bytes:
@@ -104,6 +143,9 @@ def _peca(doc, nome: str, dados: bytes) -> str:
     if ext in _OFFICE:
         from compliance_agent.sei import office_texto as OT
         t = OT.texto_de_office(dados, maximo=MAX_OFFICE)
+        imagens = _imagens_do_office(doc, dados)
+        if not t and imagens:
+            return ""
         if not t:
             return "planilha ou documento do Office sem texto legível"
         _texto(doc, t)
@@ -219,10 +261,21 @@ def pecas(texto: str) -> list[tuple[str, str]]:
     return [(x[1], texto[0 if i == 0 else x.start():m[i + 1].start() if i + 1 < len(m) else len(texto)]) for i, x in enumerate(m)]
 
 
+def _office(doc, arq: Path) -> None:
+    from compliance_agent.aplicacao.estagios import ErroPermanente
+    with zipfile.ZipFile(arq) as zf:
+        ext = next((e for p, e in (("word/", ".docx"), ("xl/", ".xlsx")) if any(n.startswith(p) for n in zf.namelist())), "")
+    motivo = _peca(doc, "x" + ext, arq.read_bytes())
+    if not doc.page_count:                  # nunca «página em branco»
+        raise ErroPermanente(f"{arq.name}: arquivo do Office de {arq.stat().st_size} bytes sem texto legível")
+    if motivo:
+        _pagina_de_texto(doc, [f"[{motivo}]"])
+
+
 def documento(arq: Path) -> Path:
-    """O caminho a ABRIR: o próprio arquivo ou, se ele é um pacote, o PDF derivado dele (feito uma vez por máquina)."""
+    """O caminho a ABRIR: o próprio arquivo ou, se ele é pacote ou Office grande, o PDF derivado (feito uma vez por máquina)."""
     arq = Path(arq)
-    if not eh_pacote(arq):
+    if not precisa_derivar(arq):
         return arq
     import pymupdf as fitz
     from compliance_agent.aplicacao.estagios import arvore as A
@@ -234,7 +287,10 @@ def documento(arq: Path) -> Path:
     destino.parent.mkdir(parents=True, exist_ok=True)
     doc = fitz.open()
     try:
-        _montar(doc, arq, "", 1, conta)
+        if _office_grande(arq):
+            _office(doc, arq)
+        else:
+            _montar(doc, arq, "", 1, conta)
         if not doc.page_count:
             _pagina_de_texto(doc, ["[pacote sem nenhuma peça]"])
         fd, tmp = tempfile.mkstemp(dir=destino.parent, suffix=".tmp")

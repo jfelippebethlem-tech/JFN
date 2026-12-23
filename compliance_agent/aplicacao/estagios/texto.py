@@ -602,7 +602,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     try:
         pdf = localizar_binario(con, processo, doc_id, sha, payload.get("arquivo"))
         ex = extracao_feita(con, sha)                        # O8.5: os mesmos bytes não são lidos duas vezes
-        if ex is None or (not ex.get("pacote") and (_eh_ole(pdf) or PC.eh_pacote(pdf))):     # lido «em branco» até 23/12: refaz
+        if ex is None or (not ex.get("pacote") and (_eh_ole(pdf) or PC.precisa_derivar(pdf))):     # lido «em branco» até 23/12: refaz
             ex = extrair(pdf)
         lat = caminho_lateral(processo, doc_id, sha, "e4", Path(payload["raiz_texto"]) if payload.get("raiz_texto")
                               else None)

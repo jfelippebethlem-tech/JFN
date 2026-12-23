@@ -41,7 +41,7 @@ _ERROS_PARSE = _erros_parse()
 
 def _do_xlsx(body: bytes) -> str:
     import openpyxl
-    wb = openpyxl.load_workbook(io.BytesIO(body), read_only=True, data_only=True)
+    wb = openpyxl.load_workbook(io.BytesIO(body), read_only=True, data_only=True, keep_links=False)   # vínculo externo ausente não derruba
     linhas = []
     for ws in wb.worksheets:
         for row in ws.iter_rows(values_only=True):
