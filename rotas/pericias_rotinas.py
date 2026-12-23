@@ -108,9 +108,9 @@ def api_pericia_reincidencia(cnpj: str = ""):
     PG fora = 503."""
     import psycopg
     from compliance_agent import reincidencia
-    from rotas.investigacao import _cache_calc
+    from rotas.investigacao import _cache_calc, _noutro_processo
     try:
-        r = _cache_calc("pericia_reincidencia:v1", 1800, reincidencia.listar)
+        r = _cache_calc("pericia_reincidencia:v1", 3600, lambda: _noutro_processo(reincidencia.listar))
         r = reincidencia.do_fornecedor(cnpj, r) if cnpj.strip() else r
         return JSONResponse({**r, "texto": reincidencia.em_texto(r)})
     except (psycopg.Error, sqlite3.Error, OSError, RuntimeError) as exc:
@@ -122,9 +122,9 @@ def api_pericia_ilicitos(cnpj: str = "", processo: str = ""):
     """Quadro de provas: achado grave → hipótese legal → o que está nos autos, o que é sinal e o que falta (só código). PG fora = 503."""
     import psycopg
     from compliance_agent import quadro_ilicito
-    from rotas.investigacao import _cache_calc
-    try:
-        r = quadro_ilicito.filtrar(_cache_calc("pericia_ilicitos:v1", 1800, quadro_ilicito.listar), cnpj, processo)
+    from rotas.investigacao import _cache_calc, _noutro_processo
+    try:   # 26 s a frio (23/12/2026): fora do processo do painel e mantido quente pelo tools/prewarm_painel.sh
+        r = quadro_ilicito.filtrar(_cache_calc("pericia_ilicitos:v2", 3600, lambda: _noutro_processo(quadro_ilicito.listar)), cnpj, processo)
         return JSONResponse({**r, "texto": quadro_ilicito.em_texto(r)})
     except ValueError as exc:
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=400)

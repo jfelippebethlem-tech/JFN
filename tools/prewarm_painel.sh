@@ -41,6 +41,8 @@ URLS=(
   "ugs?limite=15"
   "motor/fotografia"      # 2026-12-09: Instrumentação — 5,6 s a frio, 0,8 s com cache
   "intel/comunidades"
+  "pericia/ilicitos"      # 2026-12-23: 26–35 s a frio (OB do SIAFE inteira + TACs)
+  "pericia/reincidencia"
   "intel/lift"
   "intel/fenix"
   "intel/socio_sancionada"
