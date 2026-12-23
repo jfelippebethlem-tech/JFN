@@ -37,8 +37,8 @@ def test_quem_so_menciona_a_certidao_nao_e_certidao_e_campo_que_falta_nao_se_adi
     assert K.ler("CHECK LIST\nCertificado de Regularidade do FGTS válido até 03/04/2026\nCNPJ 19.952.299/0001-02") is None
     assert K.ler("Certidão Negativa de Débitos relativos aos Tributos Federais e à Dívida Ativa da União anexada, válida até 24/10/2026") is None
     assert K.ler(CNDT.replace("Validade: 28/09/2026", "")) is None
-    assert K.ler(CNDT + "\nCNPJ: 11.222.333/0001-81") is None          # de quem é?
-    assert K.ler("Certidão de Regularidade Fiscal\nVÁLIDA ATÉ: 09/03/2026 11:21\n" + CNDT) is None
+    assert K.ler(CNDT + "\nCNPJ: 11.222.333/0001-81")["raiz"] == RAIZ      # vale o titular do formulário, não o CNPJ citado depois
+    assert K.ler("Certidão de Regularidade Fiscal\nVÁLIDA ATÉ: 09/03/2026 11:21\n" + CNDT)["validade"] == date(2026, 9, 28)
     assert K.ler(CNDT + FGTS) is None                                    # duas no mesmo arquivo: qual validade é de qual?
 
 
@@ -80,3 +80,48 @@ def test_titulo_de_certidao_mais_nova_na_arvore_cala_a_regra():
     assert K.vencidas(docs, ob, [("sei:100", "Certidão"), ("sei:180", "Despacho de encaminhamento")])
     assert K.vencidas(docs, ob, [("sei:100", "Certidão"), ("sei:180", "Certidões Neg. de Débitos Trabalhistas")]) == []
     assert K.vencidas(docs, ob, None) == [] == K.vencidas(docs, ob, [])
+
+
+ESTADUAL = "GOVERNO DO ESTADO DO RIO DE JANEIRO\nCERTIDÃO DE REGULARIDADE FISCAL\nVÁLIDA ATÉ: 09/03/2026 11:21\n"
+
+
+def test_arquivo_com_varias_certidoes_e_lido_peca_por_peca():
+    """6.166 de 6.326 documentos não lidos eram isto: as certidões juntas no mesmo arquivo."""
+    esperado = {("CNDT", date(2026, 9, 28)), ("FGTS", date(2026, 4, 3)), ("federal", date(2026, 10, 24))}
+    for sep in ("\f", "\n=== KMB/CND UNIÃO.PDF ===\n", "\n"):             # página, arquivo juntado, só o cabeçalho
+        lidas, falhas = K.ler_todas(sep.join([ESTADUAL, CNDT, FGTS, FEDERAL]))
+        assert {(c["tipo"], c["validade"]) for c in lidas} == esperado and falhas == set(), sep
+
+
+def test_a_validade_de_uma_nunca_passa_para_a_outra():
+    sem = CNDT.replace("Validade: 28/09/2026", "")
+    lidas, falhas = K.ler_todas("\f".join([sem, FGTS, ESTADUAL]))
+    assert [c["tipo"] for c in lidas] == ["FGTS"] and falhas == {"CNDT"}
+    lidas, falhas = K.ler_todas("\f".join([CNDT, sem]))                   # uma legível não esconde a outra, ilegível
+    assert len(lidas) == 1 and falhas == {"CNDT"}
+    municipal = "PREFEITURA DO RIO\nCertidão de ISS\nValidade: 08/03/2027"      # a CNDT sem data não herda a do ISS
+    lidas, falhas = K.ler_todas("\f".join([sem, municipal]))
+    assert lidas == [] and falhas == {"CNDT"}
+
+
+def test_certidao_partida_pela_quebra_de_pagina_e_de_pessoa_fisica():
+    a, b = CNDT.split("Certifica-se")
+    lidas, falhas = K.ler_todas(FGTS + "\f" + a + "\fCertifica-se" + b)
+    assert {c["tipo"] for c in lidas} == {"FGTS", "CNDT"} and falhas == set()
+    pf = CNDT.replace(f"CNPJ: {CNPJ}", "CPF: 000.000.000-00").replace(f"CNPJ sob o nº {CNPJ}", "CPF sob o nº 000.000.000-00")
+    assert K.ler(pf)["raiz"] is None
+    ob = {"19952299000102": [("10/12/2026", 2_000_000.0)]}
+    assert K.vencidas([("sei:1", "CNDT", pf)], ob, ARV) == []
+
+
+def test_algarismo_trocado_pelo_ocr_e_desmentido_pelo_prazo_do_formulario():
+    """Real: 260006/046890/2026, expedida em 06/08/2026 e «válida» até 02/02/2021."""
+    assert K.ler(CNDT.replace("Validade: 28/09/2026", "Validade: 28/09/2020")) is None
+    assert K.ler(FGTS.replace("a 03/04/2026", "a 03/04/2028")) is None
+
+
+def test_mesma_certidao_repetida_na_peca_e_codigo_de_controle_ilegivel():
+    assert K.ler(FGTS + "\n" + FGTS)["validade"] == date(2026, 4, 3)
+    assert K.ler(FGTS + "\n" + FGTS.replace("03/04/2026", "02/05/2026")) is None
+    f = FEDERAL.replace("Válida até", "Emitida às 10:00:00 do dia 27/04/2026 <hora e data de Brasília>.\nVálida até").replace("Código", "C6digo") + "\nCertidão emitida gratuitamente com base na Portaria Conjunta RFB/PGFN nº 1.751"
+    assert K.ler(f)["validade"] == date(2026, 10, 24)

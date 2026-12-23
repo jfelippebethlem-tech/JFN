@@ -15,7 +15,7 @@ from datetime import date
 
 REGRA = "R_CERTIDOES"
 FOLGA_DIAS = 60
-MAX_CHARS = 9_000                   # certidão tem 1–3 páginas; acima disso é juntada de várias peças
+MAX_CHARS = 9_000                   # uma certidão tem 1–3 páginas; o arquivo com várias é repartido antes (`separar`)
 _D = r"(\d{2}/\d{2}/\d{4})"
 _CNPJ = re.compile(r"\d{2}\.?\d{3}\.?\d{3}/\d{4}-\d{2}")
 _CNDT = re.compile(r"(NAO )?CONSTA COMO INADIMPLENTE NO BANCO NACIONAL DE DEVEDORES TRABALHISTAS")
@@ -25,6 +25,20 @@ _FED = re.compile(r"CERTIDAO (NEGATIVA|POSITIVA COM EFEITOS? DE NEGATIVA|POSITIV
 _FED_PROPRIA = re.compile(r"CODIGO DE CONTROLE DA CERTIDAO|CERTIDAO EMITIDA GRATUITAMENTE COM BASE NA PORTARIA CONJUNTA RFB/PGFN")
 
 
+# Onde começa outra peça dentro do mesmo arquivo: quebra de página, nome do arquivo juntado, cabeçalho de certidão. 23/12/2026
+# (dono: «é pra ser legível os campos das certidões sim»): 6.326 de 14.123 documentos com certidão não eram lidos, 97% por
+# trazerem várias no mesmo arquivo. Repartindo: 14.115 de 14.175 lidos por inteiro.
+_INICIO = re.compile(
+    r"\f|^[ \t]*(?:=== .{1,200} ===[ \t]*$|(?=(?:PODER JUDICI[ÁA]RIO|MINIST[ÉE]RIO DA (?:FAZENDA|ECONOMIA)|GOVERNO DO ESTADO|"
+    r"PREFEITURA |PROCURADORIA GERAL DO ESTADO|CERTIFICADO DE REGULARIDADE|"
+    r"CERTID[ÃA]O (?:NEGATIVA|POSITIVA|DE REGULARIDADE)[^\n]{0,60}(?:TRABALHISTAS|TRIBUTOS|$))))", re.I | re.M)
+# A validade como SÓ aquele formulário a escreve: a data da certidão municipal ao lado nunca serve à CNDT.
+_VALIDADE = {"CNDT": re.compile(r"VALIDADE ?: ?" + _D + r" ?[-–.]* ?180"),
+             "FGTS": re.compile(r"VAL[IL]DADE ?: ?\d{2}/\d{2}/\d{4} (?:A |ATE )?" + _D),
+             "federal": re.compile(r"(?:(?<=BRASILIA>\. )VALIDA ATE ?:? ?|VALIDA ATE ?:? ?(?=\S{10}[ .]{0,3}CODIGO DE CONTROLE))" + _D)}
+_TITULAR = {"CNDT": re.compile(r"CNPJ: ?(" + _CNPJ.pattern + ")"), "FGTS": re.compile(r"INSCRICAO: ?(" + _CNPJ.pattern + ")"),
+            "federal": re.compile(r"CNPJ: ?(" + _CNPJ.pattern + ")")}
+_PESSOA = re.compile(r"\bCPF: ?[\d*X]{3}\.?[\d*X]{3}\.?[\d*X]{3}-?[\d*X]{2}")
 _NOME = {"CNDT": re.compile(r"CNDT|TRABALHISTA"), "FGTS": re.compile(r"CRF|FGTS"),
          "federal": re.compile(r"TRIBUTOS FEDERAIS|DIVIDA ATIVA DA UNIAO|CND FEDERAL|FAZENDA NACIONAL|RFB|PGFN|FAZENDA FEDERAL")}
 _TITULO = re.compile(r"CERTID|CNDT?\b|CRF\b|REGULARIDADE|HABILITA")
@@ -58,22 +72,73 @@ def ler(texto: str) -> dict | None:
     t = _n(texto)
     achados = []
     if m := _CNDT.search(t):
-        achados.append(("CNDT", "negativa" if m[1] else ("positiva com efeito de negativa" if _CNDT_EFEITO.search(t) else "positiva"),
-                        re.search(r"VALIDADE: ?" + _D, t)))
+        achados.append(("CNDT", "negativa" if m[1] else ("positiva com efeito de negativa" if _CNDT_EFEITO.search(t) else "positiva")))
     if _FGTS.search(t):
-        achados.append(("FGTS", "regular", re.search(r"VALIDADE: ?\d{2}/\d{2}/\d{4} (?:A|ATE) " + _D, t)))
+        achados.append(("FGTS", "regular"))
     if (m := _FED.search(t)) and _FED_PROPRIA.search(t):
-        achados.append(("federal", {"N": "negativa"}.get(m[1][0], "positiva com efeito de negativa" if "EFEITO" in m[1] else "positiva"),
-                        re.search(r"VALIDA ATE ?:? ?" + _D, t)))
-    validades = set(re.findall(r"VALID(?:ADE|A|O)(?: ATE)? ?:? ?(?:\d{2}/\d{2}/\d{4} (?:A|ATE) )?" + _D, t))
-    if len(achados) != 1 or len(validades) > 1:  # nenhuma, ou várias no mesmo arquivo: qual validade é de qual?
+        achados.append(("federal", {"N": "negativa"}.get(m[1][0], "positiva com efeito de negativa" if "EFEITO" in m[1] else "positiva")))
+    vezes = len(_CNDT.findall(t)) + len(_FGTS.findall(t)) + len(_FED.findall(t))
+    if len(achados) != 1:                        # nenhuma, ou várias na mesma peça: qual validade é de qual?
         return None
-    tipo, resultado, val = achados[0]
-    raizes = {re.sub(r"\D", "", c)[:8] for c in _CNPJ.findall(t)} - {"00360305"}       # Caixa, que emite a do FGTS
-    v = _data(val[1]) if val else None
+    tipo, resultado = achados[0]
+    datas = _VALIDADE[tipo].findall(t)
+    if vezes != 1 and len(datas) != vezes:       # a mesma página impressa N vezes traz N validades iguais
+        return None
+    datas = set(datas)
+    v = _data(datas.pop()) if len(datas) == 1 else None
+    if v and not _prazo_confere(tipo, t, v):     # OCR que troca um algarismo (2027 → 2021): o próprio formulário desmente
+        return None
+    titular = _TITULAR[tipo].search(t)            # o campo do formulário; o corpo pode citar sócia, filial ou a própria Caixa
+    raizes = {re.sub(r"\D", "", titular[1])[:8]} if titular else {re.sub(r"\D", "", c)[:8] for c in _CNPJ.findall(t)} - {"00360305"}       # Caixa, que emite a do FGTS
+    if v is not None and not raizes and tipo != "FGTS" and _PESSOA.search(t):
+        return {"tipo": tipo, "resultado": resultado, "raiz": None, "validade": v}     # de pessoa física: lida, e de nenhum CNPJ
     if v is None or len(raizes) != 1:
         return None
     return {"tipo": tipo, "resultado": resultado, "raiz": raizes.pop(), "validade": v}
+
+
+def _prazo_confere(tipo: str, t: str, v: date) -> bool:
+    """A validade bate com a emissão impressa na mesma peça: CNDT = 180 dias; FGTS = até 4 meses; federal = até 1 ano. Sem
+    a data de emissão legível, nada desmente."""
+    ini = {"CNDT": r"EXPEDICAO ?: ?" + _D, "FGTS": r"VAL[IL]DADE ?: ?" + _D, "federal": r"EMITIDA AS .{0,40}? DO DIA " + _D}[tipo]
+    m = re.search(ini, t)
+    e = _data(m[1]) if m else None
+    dias = (v - e).days if e else None
+    return dias is None or (178 <= dias <= 181 if tipo == "CNDT" else 0 <= dias <= (125 if tipo == "FGTS" else 366))
+
+
+def separar(texto: str) -> list[str]:
+    """As peças de um arquivo que junta várias, na ordem. O corte que parte uma certidão ao meio é desfeito: só quando as duas
+    metades, juntas, dão uma certidão legível que nenhuma delas dava."""
+    texto, partes, pos, arquivo = texto or "", [], 0, False
+    for m in [*_INICIO.finditer(texto), None]:
+        p = texto[pos:m.start() if m else len(texto)]
+        if p.strip():
+            if partes and not arquivo and not ler(partes[-1]) and not ler(p) and ler(partes[-1] + "\n" + p):
+                partes[-1] += "\n" + p
+            else:
+                partes.append(p)
+            arquivo = False
+        if m:
+            pos, arquivo = m.end(), arquivo or "===" in m[0]
+    return partes
+
+
+def ler_todas(texto: str) -> tuple[list[dict], set[str]]:
+    """(certidões lidas, tipos que o documento contém e NÃO se conseguiu ler). Cada peça responde só por si: a validade de
+    uma nunca é atribuída a outra."""
+    if c := ler(texto):
+        return [c], set()
+    todos = tipos(texto)
+    if not todos:
+        return [], set()
+    lidas, falhas = [], set()
+    for p in separar(texto):
+        if c := ler(p):
+            lidas.append(c)
+        else:
+            falhas |= tipos(p)
+    return lidas, falhas | (todos - {c["tipo"] for c in lidas})
 
 
 _FONTE = ("Constituição, art. 195, § 3º; Lei 8.036/1990, art. 27; Lei 14.133/2021, arts. 68 e 92, XVI — validade lida por código "
@@ -105,10 +170,9 @@ def vencidas(documentos: list[tuple[str, str, str]], ob_por_credor: dict[str, li
     from compliance_agent.pericia_regras import data_de
     lidas, ilegiveis = [], set()
     for d, _, t in documentos:
-        if c := ler(t):
-            lidas.append({"doc_id": d, **c})
-        else:
-            ilegiveis |= tipos(t)                # pode ser justamente a certidão nova: sobre esse tipo nada se afirma
+        certidoes, falhas = ler_todas(t)
+        lidas += [{"doc_id": d, **c} for c in certidoes]
+        ilegiveis |= falhas                      # pode ser justamente a certidão nova: sobre esse tipo nada se afirma
     out, textos = [], None
     for credor, obs in (ob_por_credor or {}).items():
         for tipo in ("CNDT", "FGTS", "federal"):
