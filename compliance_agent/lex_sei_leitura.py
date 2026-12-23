@@ -97,14 +97,17 @@ def _ler_integra_sei(numero: str) -> dict:
     return res or {"numero": numero, "erro": "indisponível"}
 
 
-_WAF_MARCADORES = ("web page blocked", "url you requested has been blocked", "attack id",
-                   "página não encontrada", "pagina nao encontrada", "acesso negado")
+_FIREWALL = ("web page blocked", "url you requested has been blocked", "attack id")
+_WAF_MARCADORES = (*_FIREWALL, "página não encontrada", "pagina nao encontrada", "acesso negado")
+# 23/12/2026 MEDIDO: a palavra sozinha descartava 32 documentos reais de 32 (pesquisa de preços de 30 páginas com um
+# print de erro 404, chamado «acesso negado ao sistema», proposta de 166 páginas). Tela de erro é CURTA; documento não.
+MAX_TELA = 3000
 
 
 def _bloqueio_rede(integra: dict) -> str:
     """Detecta página de WAF/erro (o IP da VM é barrado no SEI-RJ). Retorna motivo ou ''."""
     amostra = ((integra.get("texto", "") or "") + " " + (integra.get("title", "") or "")).lower()
-    if any(m in amostra for m in _WAF_MARCADORES):
+    if len(amostra.strip()) <= MAX_TELA and any(m in amostra for m in _WAF_MARCADORES):
         return ("bloqueio de rede (WAF) — o IP de saída da VM (GCP) não é autorizado pelo SEI-RJ; "
                 "ler de um IP permitido/proxy ou preencher o cache externamente")
     return ""
@@ -119,7 +122,7 @@ def _eh_interface_sei(integra: dict) -> str:
     """Detecta a TELA/MENU do SEI (desktop após login) — NÃO é o inteiro teor de um processo. Foi a falha
     flagrada no Loop 1: a leitura trazia o menu ('Controle de Prazos', 'Processos recebidos (N registros)')
     e o parecer 'analisava' o menu. Conservador: ≥2 marcadores de UI co-ocorrendo."""
-    amostra = ((integra.get("texto", "") or "") + " " + (integra.get("title", "") or "")).lower()
+    amostra = ((integra.get("texto", "") or "") + " " + (integra.get("title", "") or "")).lower()[:MAX_TELA]     # o menu abre a tela
     if sum(1 for m in _INTERFACE_SEI if m in amostra) >= 2:
         return "tela/menu do SEI (não é o inteiro teor do processo) — a leitura não chegou ao documento"
     return ""

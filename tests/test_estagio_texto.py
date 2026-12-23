@@ -93,6 +93,34 @@ def test_texto_de_waf_ou_menu_do_sei_e_invalido(tmp_path):
     assert ex["perfil"] == T.INVALIDA and "WAF" in ex["invalido"]
 
 
+def _pdf(arq, *paginas):
+    import pymupdf
+    doc = pymupdf.open()
+    for t in paginas:
+        doc.new_page().insert_text((72, 72), t)
+    doc.save(arq)
+    return arq
+
+
+def test_documento_real_que_cita_a_tela_nao_e_invalido(tmp_path):
+    """23/12/2026: 32 documentos reais descartados pela palavra (080004/000095/2026, 260006/050909/2025, 260007/009912/2024)."""
+    for i, paginas in enumerate((
+            ("Pesquisa de Precos LOTE 1", "Erro 404 - P\xe1gina n\xe3o encontrada - MJOUNIR02"),
+            (":( Ops!\nP\xe1gina n\xe3o encontrada\nTente digitar outra url na barra de endere\xe7o",),
+            ("Acompanhamento Especial\nBase de Conhecimento\nControle de Prazos\nControle de Processos",))):
+        ex = T.extrair(_pdf(tmp_path / f"{i}.pdf", *paginas))
+        assert not ex["invalido"] and ex["perfil"] == T.NATIVA
+
+
+def test_tela_de_erro_curta_segue_invalida_e_texto_longo_nao():
+    from compliance_agent import lex_sei_leitura as L
+    assert T.invalido("Acesso negado") and T.invalido("Processos recebidos\nProcessos gerados\nControle de Prazos")
+    assert T.invalido("Attack ID: 2026", eh_pdf=True)
+    longo = "Clausula primeira do contrato. " * 200
+    assert not T.invalido(longo + "chamado: acesso negado ao sistema")
+    assert L._texto_integra({"texto": longo + "pagina nao encontrada"}).startswith("Clausula")
+
+
 def test_pdf_que_nao_abre_e_permanente(tmp_path):
     (tmp_path / "x.pdf").write_bytes(b"isto nao e pdf")
     with pytest.raises(ErroPermanente):

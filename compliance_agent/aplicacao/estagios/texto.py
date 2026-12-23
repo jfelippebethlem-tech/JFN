@@ -238,10 +238,16 @@ def perfil_pagina(texto: str, fracao_imagem: float, tracos: int = 0, tinta: bool
     return NATIVA
 
 
-def invalido(texto: str) -> str:
-    """Motivo se o texto é tela de WAF ou menu do SEI (não é conteúdo de documento); '' se não."""
+def invalido(texto: str, eh_pdf: bool = False) -> str:
+    """Motivo se o texto é tela de WAF ou menu do SEI (não é conteúdo de documento); '' se não. PDF juntado ao processo
+    é documento mesmo quando é o print de um «página não encontrada» ou de uma tela do SEI (o servidor o juntou): nele
+    só a página do firewall conta."""
     from compliance_agent import lex_sei_leitura as L
-    amostra = {"texto": (texto or "")[:20000]}
+    if eh_pdf and not any(m in (texto or "").lower() for m in L._FIREWALL):
+        return ""
+    amostra = {"texto": texto or ""}
+    if eh_pdf:
+        return L._bloqueio_rede(amostra)
     return L._bloqueio_rede(amostra) or L._eh_interface_sei(amostra)
 
 
@@ -289,6 +295,11 @@ def _eh_ole(arq: Path) -> bool:
         return f.read(4) == b"\xd0\xcf\x11\xe0"
 
 
+def _eh_pdf(arq: Path) -> bool:
+    with arq.open("rb") as f:
+        return b"%PDF-" in f.read(1024)
+
+
 def _desafio(arq: Path) -> bool:
     """O arquivo guardado é a página do firewall do SEI? «Inválida»: a árvore volta a pedir a peça certa."""
     from compliance_agent.sei.pesquisa_publica import eh_desafio
@@ -321,7 +332,7 @@ def extrair(pdf: Path) -> dict:
                 paginas.append({"pagina": i + 1, "perfil": perfil, "chars": len(t.strip()),
                                 "imagem": round(fr, 4), "tracos": tr, "texto": t})
     composto = QUEBRA.join(p["texto"] for p in paginas)
-    motivo = invalido(composto) or ("página do firewall do SEI no lugar do documento" if _desafio(pdf) else "")
+    motivo = invalido(composto, _eh_pdf(pdf)) or ("página do firewall do SEI no lugar do documento" if _desafio(pdf) else "")
     return {**({"pacote": PC.VERSAO} if aberto != pdf else {}),
             "paginas": paginas, "perfil": perfil_documento(paginas, motivo), "invalido": motivo,
             "texto_sha": sha256_texto(composto), "chars": len(composto.strip()),
@@ -608,7 +619,8 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     try:
         pdf = localizar_binario(con, processo, doc_id, sha, payload.get("arquivo"))
         ex = extracao_feita(con, sha)                        # O8.5: os mesmos bytes não são lidos duas vezes
-        if ex is None or (not ex.get("pacote") and (_eh_ole(pdf) or PC.precisa_derivar(pdf) or (not ex["invalido"] and _desafio(pdf)))):     # lido «em branco» até 23/12: refaz
+        if ex is None or ex["invalido"] or (            # descartado pela regra antiga, ou lido «em branco» até 23/12: refaz
+                not ex.get("pacote") and (_eh_ole(pdf) or PC.precisa_derivar(pdf) or _desafio(pdf))):
             ex = extrair(pdf)
         lat = caminho_lateral(processo, doc_id, sha, "e4", Path(payload["raiz_texto"]) if payload.get("raiz_texto")
                               else None)
