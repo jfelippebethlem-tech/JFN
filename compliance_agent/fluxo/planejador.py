@@ -540,24 +540,31 @@ def ciclo(con, grafo: Mapping[str, list] | None = None, contrato: Mapping[str, M
 _CHAVES_DO_CONTRATO = ("nos", "timeout_s", "concorrencia", "ritmo", "montante", "estagio")
 
 
+LOTE_CONTRATO = 500
+
+
 def reaplicar_contrato(con, g) -> dict[str, int]:
     """O contrato ATUAL do yaml vale para os jobs nativos que ainda esperam ('fila'): recursos, prioridade, volta, nó
     preferido e as chaves de contrato do payload (nos, timeout_s, concorrencia, ritmo, montante). Reservado/feito não
     mudam; o resto do payload (chave do trabalho, evento) fica. Chamada pelo líder na recarga do yaml.
-    26/11/2026: 4 mudanças de contrato do E6 no dia não chegavam à fila (payload.nos=['vm2'] congelado). Idempotente."""
+    26/11/2026: 4 mudanças de contrato do E6 no dia não chegavam à fila (payload.nos=['vm2'] congelado). Idempotente.
+    23/12/2026: quem está À FRENTE do contrato fica (urgente, valor, quase pronto, pedido à mão): cada publicação devolvia
+    580 mil jobs à prioridade padrão, e a rotina que os reordena travou 5 vezes seguidas. Grava em lotes curtos: job preso
+    por instrução longa segura a reserva das 4 máquinas."""
     out: dict[str, int] = {}
     for ek, e in g.estagios.items():
         c, base = g.contrato_do_estagio(ek), g.payload_do_estagio(ek)
-        n = con.execute(
-            "UPDATE jobs SET recursos = %(rec)s, prioridade = %(pr)s, volta = %(volta)s, no_preferido = %(np)s, "
-            "payload = (payload - %(chaves)s::text[]) || %(base)s::jsonb "
-            "WHERE tipo = %(tipo)s AND estado = 'fila' AND (recursos IS DISTINCT FROM %(rec)s "
-            "OR prioridade IS DISTINCT FROM %(pr)s OR volta IS DISTINCT FROM %(volta)s::jsonb "
-            "OR no_preferido IS DISTINCT FROM %(np)s "
-            "OR (payload - %(chaves)s::text[]) || %(base)s::jsonb IS DISTINCT FROM payload)",
-            {"rec": list(c["recursos"]), "pr": c["prioridade"], "volta": json.dumps(c["volta"]) if c["volta"] else None,
-             "np": c["no_preferido"], "chaves": list(_CHAVES_DO_CONTRATO), "base": json.dumps(base),
-             "tipo": e.tipo}).rowcount
+        par = {"rec": list(c["recursos"]), "pr": c["prioridade"], "volta": json.dumps(c["volta"]) if c["volta"] else None,
+               "np": c["no_preferido"], "chaves": list(_CHAVES_DO_CONTRATO), "base": json.dumps(base), "tipo": e.tipo}
+        ids = [x for (x,) in con.execute(
+            "SELECT id FROM jobs WHERE tipo = %(tipo)s AND estado = 'fila' AND (recursos IS DISTINCT FROM %(rec)s "
+            "OR prioridade > %(pr)s OR volta IS DISTINCT FROM %(volta)s::jsonb OR no_preferido IS DISTINCT FROM %(np)s "
+            "OR (payload - %(chaves)s::text[]) || %(base)s::jsonb IS DISTINCT FROM payload) ORDER BY id", par).fetchall()]
+        n = sum(con.execute(
+            "UPDATE jobs SET recursos = %(rec)s, prioridade = LEAST(prioridade, %(pr)s), volta = %(volta)s, "
+            "no_preferido = %(np)s, payload = (payload - %(chaves)s::text[]) || %(base)s::jsonb "
+            "WHERE id = ANY(%(ids)s) AND estado = 'fila'", {**par, "ids": ids[i:i + LOTE_CONTRATO]}).rowcount
+            for i in range(0, len(ids), LOTE_CONTRATO))
         if n:
             out[e.tipo] = n
     return out

@@ -95,6 +95,11 @@ def de_pericia_nova(con) -> set[str]:
                                       "AND disponivel_em <= now() AND payload ? 'processo'")}
 
 
+# 23/12/2026 (medido): gravar tudo numa instrução só prendia dezenas de milhares de jobs por ~1 min; a reserva escolhia um
+# deles, esperava COM a trava global na mão e as 4 máquinas paravam de pegar trabalho. Em lotes a espera é de milissegundos.
+LOTE_GRAVA = 500
+
+
 def aplicar(con, procs: set[str], base: dict[str, int], desfazer: bool = False,
             valor: set[str] = frozenset(), couto: set[str] = frozenset(),
             nova: set[str] = frozenset()) -> dict[str, int]:
@@ -109,15 +114,18 @@ def aplicar(con, procs: set[str], base: dict[str, int], desfazer: bool = False,
             if n:
                 out[tipo] = n
             continue
-        novos = [r[0] for r in con.execute(
-            "WITH alvo AS (SELECT id, prioridade AS antes, %s - LEAST(%s, CASE WHEN " + _DO_URGENTE + " THEN 2 "
+        mudar = con.execute(
+            "SELECT id, antes, novo FROM (SELECT id, prioridade AS antes, %s - LEAST(%s, CASE WHEN " + _DO_URGENTE + " THEN 2 "
             "WHEN COALESCE(payload->>'processo', '') = ANY(%s) THEN 1 ELSE 0 END "
             "+ CASE WHEN COALESCE(payload->>'processo', '') = ANY(%s) THEN %s ELSE 0 END "
             "+ CASE WHEN COALESCE(payload->>'processo', '') = ANY(%s) THEN %s ELSE 0 END) AS novo FROM jobs "
-            "WHERE tipo = %s AND estado = 'fila' AND prioridade BETWEEN %s AND %s) "
-            "UPDATE jobs j SET prioridade = a.novo FROM alvo a WHERE j.id = a.id AND a.novo <> a.antes "
-            "RETURNING a.novo", (pr, TETO_DEGRAUS, lista, lista, val, cou, COUTO_A_MAIS, nov, TETO_DEGRAUS, tipo,
-                                 pr - TETO_DEGRAUS, pr)).fetchall()]
+            "WHERE tipo = %s AND estado = 'fila' AND prioridade BETWEEN %s AND %s) a WHERE novo <> antes ORDER BY id",
+            (pr, TETO_DEGRAUS, lista, lista, val, cou, COUTO_A_MAIS, nov, TETO_DEGRAUS, tipo,
+             pr - TETO_DEGRAUS, pr)).fetchall()
+        novos = [r[0] for i in range(0, len(mudar), LOTE_GRAVA) for r in con.execute(
+            "UPDATE jobs j SET prioridade = a.novo FROM unnest(%s::bigint[], %s::int[], %s::int[]) a(id, antes, novo) "
+            "WHERE j.id = a.id AND j.estado = 'fila' AND j.prioridade = a.antes RETURNING a.novo",
+            [list(x) for x in zip(*mudar[i:i + LOTE_GRAVA])]).fetchall()]
         subiram, voltaram = sum(1 for x in novos if x < pr), sum(1 for x in novos if x == pr)
         if subiram:
             out[tipo] = subiram
@@ -154,8 +162,9 @@ def quase_prontos(con) -> dict[int, list[str]]:
 def adiantar_quase_prontos(con) -> int:
     n = 0
     for pr, procs in sorted(quase_prontos(con).items()):
-        n += con.execute("UPDATE jobs SET prioridade = %s WHERE estado = 'fila' AND tipo IN ('texto', 'ocr', 'confirmar_ocr') "
-                         "AND prioridade <> %s AND payload->>'processo' = ANY(%s)", (pr, pr, procs)).rowcount
+        for i in range(0, len(procs), 50):          # poucos processos por vez: ver LOTE_GRAVA
+            n += con.execute("UPDATE jobs SET prioridade = %s WHERE estado = 'fila' AND tipo IN ('texto', 'ocr', 'confirmar_ocr') "
+                             "AND prioridade <> %s AND payload->>'processo' = ANY(%s)", (pr, pr, procs[i:i + 50])).rowcount
     return n
 
 
@@ -217,8 +226,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if a.aplicar or a.desfazer:
             nova = de_pericia_nova(con)
-            with con.transaction():
-                r = aplicar(con, procs, base, desfazer=a.desfazer, valor=valor, couto=couto, nova=nova)
+            r = aplicar(con, procs, base, desfazer=a.desfazer, valor=valor, couto=couto, nova=nova)     # em lotes: ver LOTE_GRAVA
             if a.aplicar and (n := adiantar_quase_prontos(con)):
                 r["quase prontos"] = n
             if a.aplicar and (n := acordar_leitura_completa(con)):

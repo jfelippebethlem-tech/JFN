@@ -228,8 +228,11 @@ def test_contrato_novo_vale_para_quem_ainda_espera_na_fila(con):
     fila.enfileirar(con, "confirmar_ocr", "confirmar_ocr:a", velho, prioridade=99, recursos=["cpu_leve"])
     fila.enfileirar(con, "confirmar_ocr", "confirmar_ocr:b", velho, prioridade=99, recursos=["cpu_leve"])
     con.execute("UPDATE jobs SET estado = 'reservado' WHERE chave = 'confirmar_ocr:b'")
+    fila.enfileirar(con, "confirmar_ocr", "confirmar_ocr:urgente", dict(g.payload_do_estagio(ek)), prioridade=28,
+                    recursos=["cpu_leve"])                    # 23/12/2026: adiantado de propósito, a publicação não desfaz
     n = P.reaplicar_contrato(con, g)
-    assert n.get("confirmar_ocr") == 1
+    assert n.get("confirmar_ocr") == 2
+    assert con.execute("SELECT prioridade FROM jobs WHERE chave = 'confirmar_ocr:urgente'").fetchone()[0] == 28
     c = g.contrato_do_estagio(ek)
     pr, rec, pay = con.execute("SELECT prioridade, recursos, payload FROM jobs WHERE chave = 'confirmar_ocr:a'").fetchone()
     assert pr == c["prioridade"] and rec == c["recursos"] and pay["nos"] == c["nos"] and pay["x"] == 1
