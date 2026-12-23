@@ -19,6 +19,7 @@ from __future__ import annotations
 import glob
 import os
 import shutil
+import time
 from dataclasses import asdict, dataclass, field
 from typing import Mapping
 
@@ -161,11 +162,24 @@ def fatia_dos_jobs() -> str:
 VHDX_WSL = "/mnt/c/Users/*/AppData/Local/wsl/*/ext4.vhdx"
 
 
+_VHDX_VISTO: dict[str, tuple[float, list[str]]] = {}
+
+
+def _vhdx(padrao: str) -> list[str]:
+    """Onde está o vhdx: varrer C:\\Users pelo 9p a cada volta custava ~10% do laço do it-campo (23/12/2026). Guarda por
+    10 min só o caminho único que ainda existe; «não achei» nunca é guardado."""
+    t, visto = _VHDX_VISTO.get(padrao, (0.0, []))
+    if len(visto) != 1 or time.monotonic() - t >= 600 or not os.path.exists(visto[0]):
+        visto = glob.glob(padrao)
+        _VHDX_VISTO[padrao] = (time.monotonic(), visto)
+    return visto
+
+
 def disco_real(disco: str = "/", hospedeiro: str = "/mnt/c", vhdx: str = VHDX_WSL) -> tuple[int, int]:
     """(livre, total) que o nó consegue MESMO gravar. No WSL: o menor entre o livre do ext4 e o livre do C: mais a folga
     que o vhdx já tem por dentro. Fora do WSL (sem um único vhdx visível), o do próprio disco."""
     u = shutil.disk_usage(disco)
-    arquivos = glob.glob(vhdx)
+    arquivos = _vhdx(vhdx)
     if len(arquivos) != 1:
         return u.free, u.total
     folga = max(0, os.stat(arquivos[0]).st_size - u.used)

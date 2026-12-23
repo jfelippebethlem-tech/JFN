@@ -668,3 +668,18 @@ def test_recarga_espera_a_pericia_terminar():
     sup.filhos = [NS(job=pericia, inicio=agora - 2 * S.LONGO_S)]
     sup._recarga_ate = agora - 1                                            # teto: sai mesmo assim
     assert sup.recarga_pronta()
+
+
+def test_a_pergunta_a_assinatura_nao_vai_ao_banco_a_cada_volta(monkeypatch):
+    """23/12/2026: uma ida ao PG por tarefa a cada volta segurava o laço que lança os trabalhos."""
+    from types import SimpleNamespace
+
+    from compliance_agent.fluxo import ritmo, supervisor as S
+    idas, agora = [], [1000.0]
+    monkeypatch.setattr(ritmo, "motivo", lambda con, t: idas.append(t) or ("fechada" if len(idas) == 1 else None))
+    monkeypatch.setattr(S, "motivo_ritmo", lambda t: None)
+    monkeypatch.setattr(S.time, "monotonic", lambda: agora[0])
+    s = SimpleNamespace(con=None)
+    assert [S.Supervisor._motivo_ritmo(s, "triagem") for _ in range(5)] == ["fechada"] * 5 and len(idas) == 1
+    agora[0] += S.RITMO_VALE_S
+    assert S.Supervisor._motivo_ritmo(s, "triagem") is None and len(idas) == 2          # vencida, pergunta de novo

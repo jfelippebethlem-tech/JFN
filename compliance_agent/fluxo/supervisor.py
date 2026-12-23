@@ -120,6 +120,7 @@ def custa_horas(job: Job) -> bool:
     return job.tipo.startswith("legado:") and float((job.payload or {}).get("timeout_s") or 0) >= 7200
 
 
+RITMO_VALE_S = 20.0             # por quanto a resposta «a assinatura pode?» vale no laço
 VERSAO_A_CADA_S = 60.0          # confere se a árvore andou (git rev-parse) — ver recarregar_se_codigo_mudou
 SAIDA_PERMANENTE = 3                  # = executar.SAIDA_PERMANENTE (sem importar o filho: catraca)
 SAIDA_ADIADO = 4                      # = executar.SAIDA_ADIADO: espera conhecida, sem gastar tentativa
@@ -663,7 +664,13 @@ class Supervisor:
         from compliance_agent.fluxo import ritmo as ritmo_pg
         if tarefa == "pericia_integral" and os.environ.get("JFN_PERICIA_SO_API", "").strip():
             return None          # dono 17/12: perícia só pela API paga — o ritmo da ASSINATURA não é dela
-        return ritmo_pg.motivo(self.con, tarefa) or motivo_ritmo(tarefa)
+        # 23/12/2026: uma ida ao PG por tarefa a CADA volta; no it-campo era a maior espera do laço (12 de 45 amostras), e
+        # com ele parado nada se lança. A medição muda a cada 10 min; ordem de parar vale em até RITMO_VALE_S.
+        cache = self.__dict__.setdefault("_ritmo_visto", {})
+        visto = cache.get(tarefa)
+        if visto is None or time.monotonic() - visto[0] >= RITMO_VALE_S:
+            visto = cache[tarefa] = (time.monotonic(), ritmo_pg.motivo(self.con, tarefa) or motivo_ritmo(tarefa))
+        return visto[1]
 
     def _bloqueio_da_reserva(self, bloqueados: list[str]) -> list[str]:
         """UM job da assinatura (payload com `ritmo`) por nó: o `claude_motor` roda um `claude` por vez na máquina
