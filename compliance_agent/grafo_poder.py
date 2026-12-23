@@ -8,6 +8,7 @@ não carrega o grafo inteiro (1,1M OBs) em memória. Arestas vêm das tabelas re
   pessoa —[doou]→ candidato (doacoes_eleitorais)
   cnpj —[co_endereco]→ cnpj (endereco_fornecedor)
   pessoa —[servidor]→ ug (registros_folha)
+  cnpj —[disputou_junto]→ cnpj (2+ certames em comum no PNCP; só ao redor do alvo — 23/12/2026)
 
 CADA ARESTA DE VÍNCULO CARREGA FORÇA (2026-07-29). Antes não carregava, e o efeito era medido:
 sócio ligado por NOME puro valia o mesmo que sócio ligado por documento, e co-endereço não separava
@@ -34,7 +35,7 @@ from compliance_agent.osint.vinculos import TIPOS_ARESTA, classificar_endereco
 _FANOUT = 12  # teto de vizinhos por nó (evita explosão em UG/sócio de alto grau)
 
 # Relações que são FATO registrado, não inferência de proximidade — não recebem força de aresta.
-_RELACOES_FACTUAIS = ("pago_por",)
+_RELACOES_FACTUAIS = ("pago_por", "disputou_junto")
 
 # Como cada relação do grafo se traduz na régua fechada de `osint/vinculos`.
 _REL_PARA_TIPO = {"doou": "doou_para", "servidor": "servidor_de"}
@@ -105,9 +106,35 @@ def _norm_nome(s: str) -> str:
     return re.sub(r"\s+", " ", str(s or "").upper()).strip()
 
 
+def _linhas(con, sql: str, params: tuple) -> list:
+    """Consulta a fonte que pode faltar numa base parcial (cópia antiga, teste)."""
+    try:
+        return con.execute(sql, params).fetchall()
+    except sqlite3.OperationalError as exc:
+        if "no such" not in str(exc):
+            raise
+        return []
+
+
+def _cnpj_da_raiz(con, raiz: str) -> str | None:
+    """O CNPJ inteiro de uma raiz de 8 dígitos: o que mais recebeu OB, senão o do PNCP, senão o do quadro de sócios."""
+    faixa = (raiz, raiz + "~")
+    for sql in ("SELECT credor FROM ob_orcamentaria_siafe WHERE credor>=? AND credor<? AND length(credor)=14 GROUP BY 1 ORDER BY SUM(valor) DESC LIMIT 1",
+                "SELECT fornecedor_cnpj FROM pncp_resultado WHERE fornecedor_cnpj>=? AND fornecedor_cnpj<? AND length(fornecedor_cnpj)=14 "
+                "GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 1",
+                "SELECT cnpj FROM socios_fornecedor WHERE cnpj>=? AND cnpj<? LIMIT 1"):
+        if r := _linhas(con, sql, faixa):
+            return r[0][0]
+    return None
+
+
 def _resolver_alvo(con, alvo: str) -> str | None:
-    """Resolve o alvo num node-id: 'cnpj:<14>' | 'socio:<nome>' | 'cand:<nome>' | 'ug:<cod>'."""
+    """Resolve o alvo num node-id: 'cnpj:<14>' | 'socio:<nome>' | 'cand:<nome>' | 'ug:<cod>'. Aceita 'emp:<raiz de 8>', o
+    identificador da rede de comunidades (`grafo_comunidades`): por nome, «AMQ Baixada» não era achada e outra abria."""
     d = _digits(alvo)
+    if len(d) == 8:
+        c = _cnpj_da_raiz(con, d)
+        return f"cnpj:{c}" if c else None
     if len(d) == 14:
         # só é nó se o CNPJ aparece em alguma fonte (senão = fora do universo de dados)
         existe = con.execute(
@@ -116,7 +143,7 @@ def _resolver_alvo(con, alvo: str) -> str | None:
                 "SELECT 1 FROM ordens_bancarias WHERE "
                 "REPLACE(REPLACE(REPLACE(favorecido_cpf,'.',''),'/',''),'-','')=? LIMIT 1",
                 (d,)).fetchone()
-        return f"cnpj:{d}" if existe else None
+        return f"cnpj:{d}" if existe or _cnpj_da_raiz(con, d[:8]) == d else None
     if d and len(d) in (6, 7) and con.execute(
             "SELECT 1 FROM ordens_bancarias WHERE ug_codigo=? LIMIT 1", (d,)).fetchone():
         return f"ug:{d}"
@@ -128,6 +155,9 @@ def _resolver_alvo(con, alvo: str) -> str | None:
         (f"%{nome}%",)).fetchone()
     if row:
         return f"cnpj:{_digits(row[0])}"
+    exatas = _linhas(con, "SELECT cnpj_basico FROM empresas_min WHERE razao_social=? LIMIT 2", (nome,))
+    if len(exatas) == 1 and (c := _cnpj_da_raiz(con, exatas[0][0])):
+        return f"cnpj:{c}"
     # candidato?
     if con.execute("SELECT 1 FROM doacoes_eleitorais WHERE UPPER(nome_candidato) LIKE ? LIMIT 1",
                    (f"%{nome}%",)).fetchone():
@@ -170,6 +200,11 @@ def _expandir(con, node: str, so_contrato: bool) -> list[tuple]:
                 out.append((f"socio:{nome}", "socio",
                             {"label": nome, "doc": doc, "forca": forca,
                              "tipo_calibrado": tipo, "ressalva": obs}))
+        if not any(x[1] == "socio" for x in out):          # fora do quadro da casa: o quadro da Receita
+            for nome, doc in _linhas(con, "SELECT nome_norm, doc_socio FROM socios_receita WHERE cnpj_basico=? AND nome_norm<>'' "
+                                          "ORDER BY nome_norm LIMIT ?", (cnpj[:8], _FANOUT)):
+                tipo, forca, obs = calibrar_socio("", doc or "")
+                out.append((f"socio:{nome}", "socio", {"label": nome, "doc": doc, "forca": forca, "tipo_calibrado": tipo, "ressalva": obs}))
         # co-endereço — sala (0,75) × prédio (0,05); 76% do acervo é prédio.
         # `endereco` (o texto com complemento) é o que distingue sala de prédio, e pode não existir
         # em base reduzida; sem ele resta o `endereco_norm`, que já vem sem complemento — e aí a
@@ -235,6 +270,18 @@ def _expandir(con, node: str, so_contrato: bool) -> list[tuple]:
     return out
 
 
+def _disputas(con, cnpj: str) -> list[tuple]:
+    """Quem disputou 2 ou mais certames junto com esta empresa (PNCP). Certame com mais de 20 empresas não diz nada."""
+    raiz = cnpj[:8]
+    return [(f"cnpj:{c}", "disputou_junto", {"label": nome or c, "certames": n}) for c, nome, n in _linhas(con, """
+        WITH m AS (SELECT DISTINCT certame FROM pncp_resultado WHERE fornecedor_cnpj>=? AND fornecedor_cnpj<?),
+             t AS (SELECT p.certame FROM pncp_resultado p JOIN m USING (certame) GROUP BY 1
+                   HAVING COUNT(DISTINCT substr(p.fornecedor_cnpj,1,8)) BETWEEN 2 AND 20)
+        SELECT MAX(fornecedor_cnpj), MAX(fornecedor_nome), COUNT(DISTINCT certame) n FROM pncp_resultado JOIN t USING (certame)
+        WHERE length(fornecedor_cnpj)=14 AND substr(fornecedor_cnpj,1,8)<>? GROUP BY substr(fornecedor_cnpj,1,8) HAVING n>=2
+        ORDER BY n DESC, 1 LIMIT ?""", (raiz, raiz + "~", raiz, _FANOUT))]
+
+
 def _rotulo_raiz(con, raiz: str) -> str | None:
     """Nome legível do nó central (dono, 10/12/2026: «nomes de empresas, não códigos»). Os vizinhos já vêm com nome
     no atributo da aresta; a raiz não tinha. CNPJ → nome do favorecido na OB (ou razão social do QSA); UG → nome
@@ -243,7 +290,8 @@ def _rotulo_raiz(con, raiz: str) -> str | None:
     if tipo == "cnpj":
         for sql in ("SELECT favorecido_nome FROM ordens_bancarias WHERE REPLACE(REPLACE(REPLACE(favorecido_cpf,'.',''),'/',''),'-','')=? "
                     "AND COALESCE(favorecido_nome,'')<>'' LIMIT 1",
-                    "SELECT razao_social FROM socios_fornecedor WHERE cnpj=? AND COALESCE(razao_social,'')<>'' LIMIT 1"):
+                    "SELECT razao_social FROM socios_fornecedor WHERE cnpj=? AND COALESCE(razao_social,'')<>'' LIMIT 1",
+                    "SELECT razao_social FROM empresas_min WHERE cnpj_basico=substr(?,1,8)"):
             try:
                 r = con.execute(sql, (val,)).fetchone()
             except sqlite3.OperationalError:            # coluna/tabela ausente numa base parcial: tenta a próxima fonte
@@ -279,11 +327,15 @@ def vizinhanca(alvo: str, saltos: int = 2, so_contrato: bool = False) -> dict:
         for nivel in range(1, saltos + 1):
             nova = []
             for node in fronteira:
-                for viz, rel, attrs in _expandir(con, node, so_contrato):
+                viz_do_no = _expandir(con, node, so_contrato)
+                if node == raiz and raiz.startswith("cnpj:") and not so_contrato:
+                    viz_do_no += _disputas(con, raiz[5:])
+                for viz, rel, attrs in viz_do_no:
                     if viz not in nos:
                         nos[viz] = {"id": viz, "tipo": viz.split(":")[0], "salto": nivel,
                                     "label": attrs.get("label")}
-                        nova.append(viz)
+                        if rel != "disputou_junto":          # concorrente é contexto: abrir a rede dele viraria novelo
+                            nova.append(viz)
                     chave = tuple(sorted([node, viz])) + (rel,)
                     if chave not in vistas:
                         vistas.add(chave)
@@ -294,7 +346,7 @@ def vizinhanca(alvo: str, saltos: int = 2, so_contrato: bool = False) -> dict:
                 break
         return {"ok": True, "alvo": alvo, "raiz": raiz, "n_nos": len(nos),
                 "nos": list(nos.values()), "arestas": arestas,
-                "_fonte": "QSA + OB + TSE + folha + co-endereço (compliance.db)",
+                "_fonte": "QSA + OB + TSE + folha + co-endereço + disputas no PNCP (compliance.db)",
                 "_regua": {
                     "o_que_e": ("Cada aresta de VÍNCULO traz `forca` (0-1) e `tipo_calibrado`. Força "
                                 "é o quanto aquela aresta, SOZINHA, aproxima duas entidades."),
@@ -312,6 +364,8 @@ def vizinhanca(alvo: str, saltos: int = 2, so_contrato: bool = False) -> dict:
                                         "de sócio têm CPF resolvido; 94,9% têm nome + máscara da "
                                         "Receita, cuja colisão medida é ~4%."),
                 },
+                "_corte": (f"De cada empresa ou pessoa aparecem até {_FANOUT} ligações de cada tipo: pagamentos e disputas pelos "
+                           "maiores; sócios e endereços sem ordem de importância. Pode haver mais."),
                 "_nota": ("Vínculo = indício de relação (presunção de legitimidade); CPF mascarado "
                           "(LGPD). Caminho FORTE vale mais que caminho curto: para afirmar vínculo "
                           "numa peça, suba a cadeia de sócios por documento (beneficiário final, na "
