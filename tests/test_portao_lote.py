@@ -449,3 +449,13 @@ def test_teste_preso_falha_com_nome_antes_do_teto_do_lote():
     assert '--timeout="$TESTE_MAX"' in corpo and limite <= portao.TETO_BASE < portao.PARADO
     morto = corpo[corpo.index("    124) final=1"):corpo.index("    *) final=1")]
     assert "PORTAO_LOG" in morto and "tail" in morto
+
+
+def test_filho_que_le_a_entrada_nao_engole_o_resto_do_roteiro(tmp_path, monkeypatch):
+    """23/12/2026: o roteiro chega pela entrada padrão; um filho a leu, o bash viu o fim do arquivo e saiu com rc 0 sem PORTAO_FIM."""
+    corpo = tmp_path / "corpo.sh"
+    corpo.write_text("trap 'echo faxina' EXIT\ncat >/dev/null\necho PORTAO_FIM rc=0 $PAR\n", encoding="utf-8")
+    monkeypatch.setattr(portao, "CORPO_NO", corpo)
+    rc, out = portao._rodar(("bash", "-s"), portao.montar_script("a" * 40, ["tests/x.py"], 6, "r", 60, "refs/x"), 30)
+    assert rc == 0 and out.split("\n")[:2] == ["PORTAO_FIM rc=0 1", "faxina"]
+    assert subprocess.run(["bash", "-n"], input=(RAIZ / "tools" / "portao_no.sh").read_text(), text=True).returncode == 0

@@ -268,7 +268,10 @@ def teto_lote(n_testes: int, paralelo: int) -> int:
 def montar_script(sha: str, testes: list[str], paralelo: int, run: str, teto: int, ref: str) -> str:
     cab = {"SHA": sha, "REF": ref, "ORIGEM": ORIGEM, "RUN": run, "PAR": str(max(1, min(paralelo, len(testes)))),
            "TESTES": " ".join(testes), "TETO": str(teto), "PARADO": str(PARADO)}
-    return "".join(f"{k}={shlex.quote(v)}\n" for k, v in cab.items()) + CORPO_NO.read_text(encoding="utf-8")
+    # Entre chaves o bash lê o roteiro INTEIRO antes de começar. Lido aos poucos pela entrada padrão, o primeiro filho que a
+    # lesse engolia o resto: rc 0, faxina feita e nenhum PORTAO_FIM (23/12/2026: 50 e 52 refeitas na VM-2 por isto).
+    return ("{\n" + "".join(f"{k}={shlex.quote(v)}\n" for k, v in cab.items()) + CORPO_NO.read_text(encoding="utf-8")
+            + "\nexit 0\n} </dev/null\n")
 
 
 def rodar_no(no: No, sha: str, testes: list[str], run: str, ref: str) -> Resultado:

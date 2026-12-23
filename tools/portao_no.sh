@@ -126,7 +126,7 @@ for k in $(seq 1 "$PAR"); do
   rm -f "$BASE_RUN/junit$k.xml"
   ( cd "$BASE_RUN/w$k" || { echo 99 > "$BASE_RUN/rc$k"; exit 99; }
     PYTHONPATH=. PYTHONUNBUFFERED=1 timeout -k 30 "$TETO" nice -n 15 ionice -c3 "$VENV/bin/python" -m pytest \
-      -q -rfE -p no:cacheprovider -p no:randomly --timeout="$TESTE_MAX" --junitxml="$BASE_RUN/junit$k.xml" \
+      -v -rfE -p no:cacheprovider -p no:randomly --timeout="$TESTE_MAX" --junitxml="$BASE_RUN/junit$k.xml" \
       -o junit_family=xunit1 "${lote[@]}" >"$BASE_RUN/log$k" 2>&1 &
     echo $! > "$BASE_RUN/pid$k"
     wait $!
@@ -134,7 +134,7 @@ for k in $(seq 1 "$PAR"); do
 done
 
 # vigia de progresso: lote cujo log não cresce por PARADO s parou de andar (nó saturado, teste pendurado) — aborta
-# cedo em vez de esperar o TETO. O pytest -q escreve um ponto por teste (PYTHONUNBUFFERED: vai direto ao arquivo).
+# cedo em vez de esperar o TETO. O pytest -v escreve o NOME de cada teste antes de rodá-lo (PYTHONUNBUFFERED: vai direto ao arquivo).
 # (função entre marcadores: tests/test_portao_lote.py a extrai e roda com processos falsos)
 # >>> vigiar
 vigiar() {
@@ -216,7 +216,8 @@ for k in $(seq 1 "$PAR"); do
          else
            echo "PORTAO_FALHA lote $k: TETO de $TETO s estourado (não terminou)"
          fi
-         tail -25 "$BASE_RUN/log$k" | sed "s/^/PORTAO_LOG $k| /";;
+         { echo "falharam antes de morrer:"; grep -aE " (FAILED|ERROR) +\[" "$BASE_RUN/log$k" | tail -8; echo "último teste (o preso):"
+           tail -6 "$BASE_RUN/log$k"; } | sed "s/^/PORTAO_LOG $k| /";;
     *) final=1; tail -40 "$BASE_RUN/log$k" | sed "s/^/PORTAO_LOG $k| /";;
   esac
 done
