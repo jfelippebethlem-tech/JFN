@@ -43,7 +43,8 @@ NICHOS = ("VIATURA", "AMBUL", "APROXIMA", "COMBUST", "UNIFORME", "FARDAMENT", "A
 OUTROS = "OUTROS"
 # do script: monopólio/utilidade — inexigibilidade e alto valor são ESPERADOS
 MONOPOLIO_LEGITIMO = ("CORREIO", "TELEGRAFO", "ECT", "LIGHT", "AMPLA", "ENEL", "CEG", "CEDAE", "AGUAS", "AGUA DE",
-                      "ENERGISA", "HELICOPTEROS DO BRASIL", "PETROBRAS", "IMPRENSA OFICIAL")
+                      "ENERGISA", "RIO+ SANEAMENTO", "RIO MAIS SANEAMENTO", "FONTES DA SERRA SANEAMENTO",
+                      "HELICOPTEROS DO BRASIL", "PETROBRAS", "IMPRENSA OFICIAL")
 RESSALVA = ("Concentração não é ilegal: mercado restrito, único habilitado e contrato guarda-chuva são hipóteses "
             "inocentes a afastar no processo.")
 

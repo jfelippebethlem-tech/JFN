@@ -71,7 +71,7 @@ def test_risco_e_o_maior_valor_e_nao_a_soma_e_valor_ausente_nao_vira_dano():
 def test_concessionaria_nao_ganha_hipotese_de_favorecimento_e_vai_ao_fim():
     xs = [_a("P1", "O4"), _a("P2", "O4")]
     cred, lidos = _mundo(xs)
-    cred["P1"]["nome"] = "LIGHT SERVICOS DE ELETRICIDADE S A"
+    cred["P1"]["nome"] = "RIO+ SANEAMENTO BL3 S.A"
     r = Q.montar(xs, cred, {}, lidos)["itens"]
     assert [x["processo"] for x in r] == ["P2", "P1"] and {h["regime"] for h in r[1]["hipoteses"]} == {"controle_externo"}
 

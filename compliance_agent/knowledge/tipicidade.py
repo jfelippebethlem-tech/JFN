@@ -350,8 +350,9 @@ ENQUADRAMENTOS: dict[str, Enquadramento] = {
     ),
     "pagamento_fora_contrato_tac": Enquadramento(
         "pagamento_fora_contrato_tac",
-        ("controle_externo", "improbidade_dano", "crime_licitatorio"),
+        ("controle_externo", "improbidade_principios", "improbidade_dano", "crime_licitatorio"),
         {"controle_externo": ("conduta", "norma"),
+         "improbidade_principios": ("conduta", "beneficiario", "dolo"),
          "improbidade_dano": ("conduta", "dano", "nexo", "dolo"),
          "crime_licitatorio": ("conduta", "dolo")},
         nota="Indenizar serviço prestado é devido (Lei 14.133/2021, art. 149). O que se apura é deixar a prestação ocorrer sem "
