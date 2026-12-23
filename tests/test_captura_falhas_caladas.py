@@ -255,6 +255,26 @@ def test_relatorio_fotografico_so_com_texto_do_cache_volta_a_faltar(pg, monkeypa
     assert _e2(nome, 4)["faltantes"] == 0                                # a versão nova do E3 vale: auto-limitante
 
 
+@precisa_pg
+def test_binario_perdido_com_recaptura_pedida_volta_a_faltar_e_nao_vira_laco(pg, monkeypatch, tmp_path):  # noqa: F811
+    """23/12/2026: 72 documentos capturados cujo arquivo não existe em máquina nenhuma barravam 10 processos. O SEI
+    devolve o MESMO arquivo (mesmo sha256): sem versão nova, só o índice de onde ele está encerra o pedido."""
+    con, nome = pg
+    monkeypatch.setattr(A, "obter_navegador", lambda: SEIFalso(arvore_falsa(4)))
+    assert _e2(nome, 1)["estado"] == A.DOC_NOVO and _e3(nome, 1, tmp_path)[1]
+    pede = "INSERT INTO recaptura_pedida(processo, doc_id, motivo) VALUES (%s, 'sei:90000001', 'binário perdido')"
+    con.execute(pede, (PROC,))
+    assert _e2(nome, 2)["faltantes"] == 0                                # o índice sabe onde está: pedido não vale
+    sha = con.execute("SELECT sha256 FROM versoes WHERE processo = %s AND doc_id = 'sei:90000001'", (PROC,)).fetchone()[0]
+    con.execute("DELETE FROM binario_onde WHERE sha256 = %s", (sha,))
+    ef = _e2(nome, 3)
+    assert ef["estado"] == A.DOC_NOVO and ef["faltantes"] == 1
+    assert _e3(nome, 3, tmp_path)[1]
+    assert con.execute("SELECT count(*) FROM versoes WHERE processo = %s AND doc_id = 'sei:90000001'",
+                       (PROC,)).fetchone()[0] == 1                       # o mesmo arquivo: nenhuma versão nova…
+    assert _e2(nome, 4)["faltantes"] == 0                                # …e mesmo assim o pedido se cumpriu
+
+
 class _ConFalsa:
     def close(self):
         pass

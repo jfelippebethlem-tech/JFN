@@ -116,9 +116,14 @@ _INVALIDA = ("COALESCE(v.hash_de, '') = 'binario' AND (SELECT t.parametros->>'pe
              "ORDER BY t.criada_em DESC, t.id DESC LIMIT 1) = 'invalida'")
 
 # versão LEGADA de documento com recaptura pedida (captura_003: relatório fotográfico que veio só com o texto do cache)
-_RECAPTURA = ("COALESCE(v.origem, '') = 'sei_arquivo' AND EXISTS (SELECT 1 FROM recaptura_pedida r WHERE "
-              "r.processo = v.processo AND r.doc_id = v.doc_id)")
-# o que NÃO conta como captura: binário inválido OU legado com recaptura pedida
+# ou binário PERDIDO com recaptura pedida (23/12/2026: 72 documentos de 10 processos capturados e sumidos de todas as
+# máquinas). Vale só enquanto o índice `binario_onde` não souber onde ele está: a captura nova registra o caminho e o
+# pedido se cumpre sozinho, mesmo que o arquivo baixado seja idêntico (mesmo sha256 = nenhuma versão nova)
+MOTIVO_PERDIDO = "binário perdido"
+_RECAPTURA = ("EXISTS (SELECT 1 FROM recaptura_pedida r WHERE r.processo = v.processo AND r.doc_id = v.doc_id AND "
+              f"CASE WHEN r.motivo = '{MOTIVO_PERDIDO}' THEN COALESCE(v.hash_de, '') = 'binario' AND NOT EXISTS "
+              "(SELECT 1 FROM binario_onde b WHERE b.sha256 = v.sha256) ELSE COALESCE(v.origem, '') = 'sei_arquivo' END)")
+# o que NÃO conta como captura: binário inválido OU (legado ou binário perdido) com recaptura pedida
 _FORA = f"(({_INVALIDA}) OR ({_RECAPTURA}))"
 
 
