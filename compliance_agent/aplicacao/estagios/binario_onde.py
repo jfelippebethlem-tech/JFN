@@ -10,10 +10,13 @@ confere mais (apagada, outro sha) sai do índice."""
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import socket
 import subprocess
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 # como ESTE nó alcança os outros por ssh (o it-campo não serve arquivo do WSL por ssh: o que só ele tem roda nele)
 # 21/12/2026: a VM-3 captura desde 18/12 e não estava aqui: 101 de 115 textos em quarentena tinham o PDF nela.
@@ -82,6 +85,32 @@ def do_arquivo(con, sha256: str, obter=None) -> Path | None:
             registrar(con, sha256, no_atual(), p, "nuvem", p.stat().st_size)
             return p
     return None
+
+
+def do_processo(con, processo: str, sha256: str, guardados=None) -> Path | None:
+    """O conteúdo dentro de qualquer pacote que a porta guardou do processo, tenha o nome que tiver. Um job por processo
+    de cada vez: ele põe no índice TUDO o que vê, e os outros documentos (`Adiado`) já o acham por `buscar`."""
+    import fcntl
+    from compliance_agent import armazenamento as ARM
+    from compliance_agent.fluxo.fila import Adiado
+    trava = ARM.cache_frio() / "conteudo" / f".{processo.replace('/', '_')}.trava"
+    trava.parent.mkdir(parents=True, exist_ok=True)
+    with open(trava, "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Adiado(f"{processo}: outro trabalho já procura nos pacotes deste processo") from None
+        achado = None
+        try:
+            for p in (guardados or ARM.guardados_do_processo)(processo):
+                visto = sha256_arquivo(p)
+                registrar(con, visto, no_atual(), p, "nuvem", p.stat().st_size)
+                if visto == sha256:
+                    achado = p
+                    break
+        except (OSError, RuntimeError, ValueError, LookupError) as e:
+            log.warning("%s: a procura nos pacotes parou: %s: %s", processo, type(e).__name__, str(e)[:200])
+        return achado
 
 
 def buscar(con, sha256: str, raiz: Path, rodar=subprocess.run, obter=None) -> Path | None:

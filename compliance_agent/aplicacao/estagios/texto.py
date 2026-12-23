@@ -440,7 +440,8 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
         if nuvem is not None:
             BO.registrar(con, sha, BO.no_atual(), nuvem.resolve(), "nuvem", nuvem.stat().st_size)
             return nuvem
-    achado = BO.buscar(con, sha, A.RAIZ) or BO.do_arquivo(con, sha) or (_da_retomada(*captura, sha) if captura else None)
+    achado = (BO.buscar(con, sha, A.RAIZ) or BO.do_arquivo(con, sha)
+              or (_da_retomada(*captura, sha) if captura else None) or BO.do_processo(con, processo, sha))
     if achado is not None:
         return achado
     if trocado is not None:

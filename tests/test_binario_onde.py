@@ -1,11 +1,15 @@
 # -*- coding: utf-8 -*-
 """Índice de onde está cada binário (captura_006; dono 29/11/2026: «tem que ter índice nisso tudo»). Medido: dos 441
 PDFs que o it-campo não tinha, 438 estavam na VM-2 e 3 só na VM-1 — e nada dizia onde."""
+import fcntl
 import hashlib
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from compliance_agent.aplicacao.estagios import binario_onde as BO
+from compliance_agent.fluxo.fila import Adiado
 from tests.fluxo_pg import precisa_pg
 from tests.test_estagio_arvore import pg  # noqa: F401 — esquema temporário da captura
 
@@ -148,3 +152,21 @@ def test_manifesto_vazio_nao_prende_o_documento(tmp_path):
     from compliance_agent.aplicacao.estagios import texto as T
     (tmp_path / "manifest.json").write_bytes(b"")
     assert T._do_manifesto(tmp_path, "P", "sei:1") == []
+
+
+@precisa_pg
+def test_do_processo_acha_pelo_conteudo_e_poe_no_indice(pg, tmp_path, monkeypatch):  # noqa: F811
+    con, _ = pg
+    monkeypatch.setenv("JFN_NO", "itcampo")
+    monkeypatch.setenv("JFN_CACHE_FRIO", str(tmp_path / "frio"))
+    outro = _pdf(tmp_path / "a.pdf", b"%PDF outro")
+    sha = _pdf(tmp_path / "b.pdf", b"%PDF certo")
+    guardados = lambda proc: iter([tmp_path / "a.pdf", tmp_path / "b.pdf"])  # noqa: E731
+    assert BO.do_processo(con, "070002/021988/2025", sha, guardados) == tmp_path / "b.pdf"
+    assert BO.copias(con, sha) == [("itcampo", str(tmp_path / "b.pdf"))]
+    assert BO.do_processo(con, "070002/021988/2025", "0" * 64, guardados) is None
+    assert BO.copias(con, outro)                                  # o vizinho também entrou no índice
+    with open(tmp_path / "frio" / "conteudo" / ".070002_021988_2025.trava", "w") as f:     # outro job já procura
+        fcntl.flock(f, fcntl.LOCK_EX)
+        with pytest.raises(Adiado):
+            BO.do_processo(con, "070002/021988/2025", sha, guardados)

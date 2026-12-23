@@ -1209,6 +1209,29 @@ def test_obter_acha_o_arquivo_guardado_por_outro_no_pelo_mesmo_data(amb):
         A.obter(tmp / "no_b" / "integra_020001_000424_2026" / "007.pdf", rc=nuvem)
 
 
+def test_guardados_do_processo_entrega_por_conteudo_com_um_download_por_pacote(amb):
+    """23/12/2026: o `000.pdf` do pacote era outro documento na árvore de hoje; `obter` pergunta pelo nome e não achava."""
+    tmp, raiz = amb
+    proc = raiz / "integra_070002_021988_2025"
+    esperado = {p.read_bytes() for p in proc.iterdir()}
+    perfil = Z.Perfil("teste", raizes=[Z.Raiz(raiz, "sei_pdf", idade_dias=1, lote_mb=50)], aviso_disco_pct=101)
+    nuvem = NuvemFalsa(tmp / "nuvem")
+    Z.rodar(perfil, aplicar=False, rc=nuvem, con=A.conectar(), avisar_fn=lambda t: True)
+    Z.rodar(perfil, aplicar=True, rc=nuvem, con=A.conectar(), avisar_fn=lambda t: True,
+            ensaio_flag=Z.ESTADO / "ensaio_ok-teste.json")
+    proc.mkdir(parents=True, exist_ok=True)
+    (proc / "000.pdf").write_bytes(b"%PDF recaptura: mesmo nome, outro documento")
+    A.guardar(proc / "000.pdf", "sei_pdf", apagar_local=True, rc=nuvem, con=A.conectar())
+    baixados, original = [], nuvem.baixar
+    nuvem.baixar = lambda url, *a, **k: baixados.append(url) or original(url, *a, **k)
+    achados = {p.read_bytes() for p in A.guardados_do_processo("070002/021988/2025", rc=nuvem)}
+    assert achados == esperado | {b"%PDF recaptura: mesmo nome, outro documento"}
+    assert len(baixados) == 2                                     # o pacote e o avulso, uma vez cada
+    list(A.guardados_do_processo("070002/021988/2025", rc=nuvem))
+    assert len(baixados) == 2                                     # a segunda procura sai do cache
+    assert list(A.guardados_do_processo("999999/000001/2025", rc=nuvem)) == []
+
+
 def test_obter_sincroniza_indices_velhos_uma_vez_antes_de_desistir(amb, monkeypatch):
     tmp, _ = amb
     chamadas = []

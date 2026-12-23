@@ -1374,7 +1374,7 @@ def _um_por_pacote(chave: str):
         yield
 
 
-def _baixar_de(db: Path, onde_sql: str, args: tuple, alvo: Path, rc: Rclone) -> Path | None:
+def _baixar_de(db: Path, onde_sql: str, args: tuple, alvo: Path, rc: Rclone, irmaos: list | None = None) -> Path | None:
     con = conectar(db)
     try:
         ms = con.execute("SELECT m.*, u.tipo, u.bytes AS ubytes, u.md5 AS umd5, u.sha1 AS usha1 FROM membros m "
@@ -1394,7 +1394,8 @@ def _baixar_de(db: Path, onde_sql: str, args: tuple, alvo: Path, rc: Rclone) -> 
                                 continue
                         if pacote:
                             try:
-                                tirado = _tirar_do_pacote(baixado, m, _irmaos_do_pacote(con, m, alvo), alvo, Path(td))
+                                vizinhos = _irmaos_do_pacote(con, m, alvo) if irmaos is None else irmaos
+                                tirado = _tirar_do_pacote(baixado, m, vizinhos, alvo, Path(td))
                             except (tarfile.TarError, OSError):               # pacote ruim neste lugar: tenta a outra cópia
                                 continue
                             if tirado is None:
@@ -1437,6 +1438,32 @@ def obter(caminho: str | Path, restaurar: bool = False, rc: Rclone | None = None
                 if (r := _baixar_de(db, "m.processo = ? AND m.caminho LIKE ?", (proc, "%/" + rel), alvo, rc)) is not None:
                     return r
     raise FileNotFoundError(f"{p}: não está no disco nem no índice do armazenamento (rode `onde`)")
+
+
+def guardados_do_processo(processo: str, sufixo: str = ".pdf", rc: Rclone | None = None):
+    """Cada conteúdo distinto (md5) que a porta guardou do processo, em qualquer nó, já no cache — um download por pacote,
+    e só enquanto quem chama continua pedindo. Para quem procura por CONTEÚDO: o PDF do SEI tem o nome da posição na
+    árvore, e o mesmo `000.pdf` é outro documento em cada captura; `obter`, que pergunta pelo nome, nunca o achava.
+    23/12/2026: ~500 textos «não está no disco», todos em pacotes do zelador."""
+    rc = rc or Rclone()
+    base, lotes, vistos = cache_frio() / "conteudo", {}, set()
+    for db in bancos():
+        con = conectar(db)
+        try:
+            for m in con.execute("SELECT m.*, u.criado_em FROM membros m JOIN unidades u USING(chave) WHERE m.processo = ? "
+                                 "AND m.caminho LIKE ? ORDER BY u.criado_em DESC", (processo, "%" + sufixo)):
+                if m["md5"] not in vistos:
+                    vistos.add(m["md5"])
+                    lotes.setdefault((db, m["chave"]), []).append(m)
+        finally:
+            con.close()
+    # o pacote entrega dezenas de uma vez; o avulso custa ~10 s cada no Drive. `sorted` é estável: empate = mais novo
+    for (db, chave), ms in sorted(lotes.items(), key=lambda x: -len(x[1])):
+        destinos = [(m, base / f"{m['md5']}{sufixo}") for m in ms]
+        if faltam := [x for x in destinos if not x[1].exists()]:
+            (m, alvo), *irmaos = faltam
+            _baixar_de(db, "m.chave = ? AND m.md5 = ?", (chave, m["md5"]), alvo, rc, irmaos)
+        yield from (d for _, d in destinos if d.exists())
 
 
 def obter_pasta(pasta: str | Path, rc: Rclone | None = None) -> list[Path]:
