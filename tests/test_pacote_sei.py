@@ -161,3 +161,16 @@ def test_planilha_estrita_word_so_com_folha_e_opendocument_nao_saem_em_branco(tm
     ods = _zip({"mimetype": b"application/vnd.oasis.opendocument.spreadsheet", "content.xml": xml.encode()})
     ex = T.extrair(_grava(tmp_path, "031.html", ods))
     assert ex["perfil"] == "nativa" and "Memória de cálculo\nServente | 4.170,92" in ex["paginas"][0]["texto"]
+
+
+def test_faxina_tira_so_o_derivado_parado(tmp_path):
+    import os
+    import time
+
+    from compliance_agent.sei import pacote as PC
+    velho, novo, outro = tmp_path / "pacote-2-a.pdf", tmp_path / "pacote-3-b.pdf", tmp_path / ("c" * 64 + ".pdf")
+    for p in (velho, novo, outro):
+        p.write_bytes(b"x")
+    for p in (velho, outro):
+        os.utime(p, (time.time() - 8 * 86400,) * 2)
+    assert PC._faxina(tmp_path) == 1 and not velho.exists() and novo.exists() and outro.exists()

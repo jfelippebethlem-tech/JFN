@@ -17,12 +17,14 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 VERSAO = "pacote-3"            # subir SEMPRE que a leitura mudar: o derivado fica guardado com ela no nome
+GUARDA_DIAS = 7
 MAX_PECAS = 600
 MAX_PECA = 200 * 1024 * 1024
 MAX_TOTAL = 800 * 1024 * 1024
@@ -289,6 +291,19 @@ def _office(doc, arq: Path) -> None:
         _pagina_de_texto(doc, [f"[{motivo}]"])
 
 
+def _faxina(pasta: Path, dias: int = GUARDA_DIAS) -> int:
+    """Descarta o derivado parado há `dias` (só os `pacote-*` deste módulo: refeitos do original quando alguém pedir)."""
+    n, corte = 0, time.time() - dias * 86400
+    for p in pasta.glob("pacote-*.pdf"):
+        try:
+            if p.stat().st_mtime < corte:
+                p.unlink()
+                n += 1
+        except FileNotFoundError:           # outro processo já tirou
+            continue
+    return n
+
+
 def documento(arq: Path) -> Path:
     """O caminho a ABRIR: o próprio arquivo ou, se ele é pacote ou Office grande, o PDF derivado (feito uma vez por máquina)."""
     arq = Path(arq)
@@ -299,7 +314,9 @@ def documento(arq: Path) -> Path:
     from compliance_agent.aplicacao.estagios.binario_onde import sha256_arquivo
     destino = Path(A.RAIZ) / "data" / "binario_cache" / f"{VERSAO}-{sha256_arquivo(arq)[:32]}.pdf"
     if destino.is_file() and destino.stat().st_size:
+        os.utime(destino)                   # em uso: a faxina conta deste dia
         return destino
+    _faxina(destino.parent)
     conta = {"pecas": 0, "bytes": 0, "nao_lidas": 0}
     destino.parent.mkdir(parents=True, exist_ok=True)
     doc = fitz.open()
