@@ -67,7 +67,7 @@ def test_segunda_instancia_nao_grava_por_cima(tmp_path, monkeypatch, capsys):
     _api(monkeypatch)
     trava = open(tmp_path / ".lock", "w")
     fcntl.flock(trava, fcntl.LOCK_EX | fcntl.LOCK_NB)                  # a "outra" execução
-    assert H.main([str(tmp_path), "--de", "2020-01", "--ate", "2020-01"]) == 1
+    assert H.main([str(tmp_path), "--de", "2020-01", "--ate", "2020-01"]) == 75   # espera conhecida
     assert "OUTRA EXECUÇÃO" in capsys.readouterr().out and not (tmp_path / "gesperj_2020-01.jsonl.gz").exists()
 
 

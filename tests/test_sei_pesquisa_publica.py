@@ -71,3 +71,19 @@ def test_pagina_do_firewall_ja_guardada_e_leitura_invalida(tmp_path):
     f.write_bytes(DESAFIO)
     ex = T.extrair(f)
     assert ex["perfil"] == T.INVALIDA and "firewall" in ex["invalido"]
+
+
+def test_busca_repete_quando_o_firewall_responde_no_lugar_do_json(monkeypatch):
+    """23/12/2026: 7 árvores em quarentena com «JSONDecodeError» — era a página do firewall."""
+    from types import SimpleNamespace
+
+    import pytest
+
+    from compliance_agent.sei import pesquisa_publica as PP
+    monkeypatch.setattr(PP.time, "sleep", lambda s: None)
+    tela = b"<html><head><script>eval(function(p,a,c,k,e,d){return p}('x',1,1,''))</script></head><body></body></html>"
+    fila = [tela, b'{"html": ""}']
+    sessao = SimpleNamespace(c=SimpleNamespace(post=lambda *a, **k: SimpleNamespace(content=fila.pop(0), status_code=200)))
+    assert PP.buscar(sessao, "080002/023814/2026") is None and fila == []
+    with pytest.raises(RuntimeError, match="no lugar do JSON"):
+        PP.resposta_ajax(b"<html>manutencao</html>")

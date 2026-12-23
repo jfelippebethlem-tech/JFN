@@ -72,7 +72,9 @@ def salvar_mapa(d: Path, mapa: dict) -> None:
         tmp.replace(d / "cpf_por_id.json.gz")
 
 
-MAX_SEM_RESPOSTA = 20   # pessoas por mês; acima disso é a API fora do ar, não a pessoa
+# por mês. 23/12/2026: com 20, sete meses de 2020 paravam na 21ª pessoa sem CPF em ~290 mil linhas (0,007%) e se refaziam
+# todo dia. A cada pessoa muda `_cpf` já confirma que a API responde pelo mês; o teto só pega a consulta de CPF fora do ar
+MAX_SEM_RESPOSTA = 300
 
 
 def _cpf(c: httpx.Client, ano: int, mes: int, ident: str, nome: str) -> tuple[str, str] | None:
@@ -149,7 +151,7 @@ def main(argv=None) -> int:
         fcntl.flock(trava, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         print("folha_estado_historico: OUTRA EXECUÇÃO EM CURSO — nada feito")
-        return 1
+        return 75                                # EX_TEMPFAIL: espera conhecida, não falha (5 «falhas» = quarentena)
     todas = meses(a.de, a.ate)
     pendentes = [c for c in todas if not (a.dir / f"ok_{c}").exists()][:a.max]
     mapa = carregar_mapa(a.dir)

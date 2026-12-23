@@ -103,8 +103,12 @@ def pegar(baixar, url: str) -> bytes:
 
 
 def resposta_ajax(conteudo: bytes) -> dict:
-    """O JSON do AJAX da pesquisa (iso-8859-1 — `r.json()` quebra)."""
-    return json.loads(conteudo.decode("iso-8859-1"))
+    """O JSON do AJAX da pesquisa (iso-8859-1 — `r.json()` quebra). Página no lugar dele: a falha diz o que veio."""
+    try:
+        return json.loads(conteudo.decode("iso-8859-1"))
+    except json.JSONDecodeError as e:
+        veio = "a página do firewall" if eh_desafio(conteudo) else repr(conteudo[:120])
+        raise RuntimeError(f"pesquisa pública: no lugar do JSON veio {veio} ({len(conteudo)} bytes)") from e
 
 
 def buscar(sessao, processo: str) -> str | None:
@@ -113,14 +117,20 @@ def buscar(sessao, processo: str) -> str | None:
     digitos = re.sub(r"\D", "", processo)
     dados = [("q", "*"), ("partialfields", f"sta_prot:P AND prot_pesq:*{digitos}*"), ("chkSinProcessos", "P"),
              ("hdnFlagPesquisa", "1")]
-    r = sessao.c.post(AJAX.format(inicio=0), content=urllib.parse.urlencode(dados),
-                      headers={"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-                               "X-Requested-With": "XMLHttpRequest", "Referer": FORM})
-    if not r.content.strip():
+    r = None
+
+    def pedir(url: str) -> bytes:
+        nonlocal r
+        r = sessao.c.post(url, content=urllib.parse.urlencode(dados),
+                          headers={"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                                   "X-Requested-With": "XMLHttpRequest", "Referer": FORM})
+        return r.content
+    corpo = pegar(pedir, AJAX.format(inicio=0))           # 23/12/2026: 7 árvores em quarentena por página do firewall aqui
+    if not corpo.strip():
         # 16/12/2026: 15 árvores com «JSONDecodeError: Expecting value» — o AJAX devolveu corpo vazio. É transitório (o job
         # volta com backoff); a mensagem diz o que houve em vez do traceback do json
         raise RuntimeError(f"pesquisa pública: AJAX respondeu vazio (HTTP {r.status_code}) para {processo}")
-    links = _RX_PROC_LINK.findall(resposta_ajax(r.content).get("html") or "")
+    links = _RX_PROC_LINK.findall(resposta_ajax(corpo).get("html") or "")
     if not links:
         return None
     u = H.unescape(links[0])
