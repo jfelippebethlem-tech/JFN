@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date
 
 MINIMO, MAXIMO = 0.85, 1.02
@@ -63,21 +63,91 @@ def por_empresa(fonte: sqlite3.Connection) -> dict:
             v, d = pub.get(k, (0.0, data))
             pub[k] = max(v, float(valor)), min(d, data)         # republicação: um processo conta uma vez
     por: dict[str, list] = defaultdict(list)
+    pagos: dict[str, dict] = {}
     batem = fora = 0
     com_credor = credores(fonte, set(pub))
     for p, c in com_credor.items():
         v, data = pub[p]
         if MINIMO <= c["pago"] / v <= MAXIMO:
             batem += 1
+            pagos[p] = c
             por[c["cnpj"][:8]].append((data, c["pago"], c["nome"]))
         else:
             fora += 1
     por_valor = _por_valor(fonte, [(f, v, d) for k, f, v, d in linhas if k not in com_credor])
     for cnpj, nome, pago, data in por_valor:
         por[cnpj[:8]].append((data, pago, nome))
-    return {"batem": batem, "nao_batem": fora, "por_valor": len(por_valor), "empresas": {r: {
+    return {"batem": batem, "nao_batem": fora, "por_valor": len(por_valor), "pagos": pagos, "empresas": {r: {
         "nome": xs[-1][2], "tacs": len(xs), "pago": round(sum(x[1] for x in xs), 2), "meses": len({x[0][:7] for x in xs}),
         "de": min(x[0] for x in xs), "ate": max(x[0] for x in xs), "serie": sorted((x[0], round(x[1], 2)) for x in xs)} for r, xs in por.items()}}
+
+
+MESES_CADEIA = 6
+_RX_PERIODO = re.compile(r"PERIODO DE\s*(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})\s*(?:ATE|A|E|-)?\s*(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})")
+_RX_UNIDADE = re.compile(r"\bPARA (?:O |A |OS |AS )?(.{3,110}?),? (?:NO|DURANTE O|REFERENTE AO) (?:PERIODO|MES)")
+_RX_SIGLA = re.compile(r"^(.*)\s*[-(]\s*([A-Z]{3,8})\)?$")
+
+
+def _maiusculas(s: str | None) -> str:
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().upper()).strip()
+
+
+def _unidade(nome: str) -> tuple[str, str | None]:
+    """(nome, sigla). A sigla só vale para UMA unidade de nome longo que comece pela mesma letra: «UPA 24H - PENHA» não tem sigla, e
+    extrato que lista várias unidades fica com o nome inteiro, para não entrar na conta da última."""
+    m = _RX_SIGLA.match(nome)
+    if m and len(m.group(1).split()) >= 3 and " - " not in m.group(1) and "," not in m.group(1) and m.group(1)[0] == m.group(2)[0]:
+        return m.group(1).strip(), m.group(2)
+    return nome, None
+
+
+def _periodo(objeto: str) -> tuple[int, int] | None:
+    """(primeiro, último) mês do serviço, contados em meses desde o ano zero; None se o extrato não diz ou diz algo impossível."""
+    if not (m := _RX_PERIODO.search(objeto)):
+        return None
+    _, mi, ai, _, mf, af = (int(x) for x in m.groups())
+    ini, fim = (ai + 2000 * (ai < 100)) * 12 + mi - 1, (af + 2000 * (af < 100)) * 12 + mf - 1
+    return (ini, fim) if 1 <= mi <= 12 and 1 <= mf <= 12 and 2015 * 12 < ini and 0 <= fim - ini <= 12 else None
+
+
+def _mes(m: int) -> str:
+    return f"{m % 12 + 1:02d}/{m // 12}"
+
+
+def cadeias(fonte: sqlite3.Connection, pagos: dict[str, dict], minimo: int = MESES_CADEIA) -> list[dict]:
+    """A mesma empresa paga por TAC na mesma unidade, MÊS APÓS MÊS (do período do serviço, não da publicação): a exceção que virou
+    contrato sem licitação. Um mês sem TAC pago quebra a cadeia, então o tamanho é piso. `pagos` vem de `por_empresa`."""
+    from compliance_agent.dominio import processo_id as PID
+    achou, sigla_de = {}, {}
+    nomes: dict[str, Counter] = defaultdict(Counter)
+    for proc, objeto in fonte.execute("SELECT processo, objeto FROM doerj_tac WHERE processo <> '' AND valor > 0"):
+        k, t = PID.chave_processo(proc), _maiusculas(objeto)
+        per, uni = _periodo(t), _RX_UNIDADE.search(t)
+        if k in pagos and per and uni:
+            nome, sigla = _unidade(uni.group(1).strip(" ,.-"))
+            if sigla:
+                sigla_de.setdefault(nome, sigla)
+            achou[k] = (per, sigla or nome)
+            nomes[sigla or nome][nome] += 1
+    grupos: dict[tuple[str, str], dict[str, tuple[int, int]]] = defaultdict(dict)
+    for k, (per, nome) in achou.items():
+        u = sigla_de.get(nome, nome)
+        grupos[pagos[k]["cnpj"][:8], u][k] = per
+    out = []
+    for (raiz, u), ps in grupos.items():
+        meses = sorted({m for a, b in ps.values() for m in range(a, b + 1)})
+        trechos: list[list[int]] = []
+        for m in meses:
+            if trechos and m == trechos[-1][-1] + 1:
+                trechos[-1].append(m)
+            else:
+                trechos.append([m])
+        for t in trechos:
+            if len(t) >= minimo:
+                dentro = sorted(k for k, (a, b) in ps.items() if a >= t[0] and b <= t[-1])
+                out.append({"cnpj_raiz": raiz, "nome": pagos[dentro[0]]["nome"], "unidade": max(nomes[u], key=lambda n: (" " in n, nomes[u][n], n)), "meses": len(t), "de": _mes(t[0]),
+                            "ate": _mes(t[-1]), "tacs": len(dentro), "pago": round(sum(pagos[k]["pago"] for k in dentro), 2), "processos": dentro})
+    return sorted(out, key=lambda x: (-x["pago"], x["cnpj_raiz"], x["unidade"], x["de"]))
 
 
 SINAIS = {"agente_publico_no_qsa": "Agente público entre os sócios", "previsto_no_pca": "Compra prevista no plano anual, sem licitação",

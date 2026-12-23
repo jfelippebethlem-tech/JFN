@@ -24,6 +24,7 @@ from compliance_agent.reporting.capitulos_laudo import vicio_do
 from compliance_agent.reporting.intel_base import moeda
 
 MIN_REPETE = 3
+TOP_CADEIA = 60       # as de maior valor pago; a lista inteira sai de `tac_pago.cadeias`
 TOP_TAC = 30          # as que mais receberam; a lista inteira sai de `tac_pago.por_empresa`
 RESSALVA = ("Hipóteses para orientar diligência, não acusação. Intenção, dano e autoria aparecem no máximo como sinal a confirmar. Só "
             "entram processos já periciados, e o laudo sem conferência é proposta.")
@@ -66,7 +67,7 @@ def _unicos(textos) -> list[str]:
 
 
 def elementos(achados: list[dict], pago: float, credor: dict | None, repete: dict, tac: dict | None = None,
-              sinal: dict[str, str] | None = None) -> dict[str, dict]:
+              sinal: dict[str, str] | None = None, cadeia: dict | None = None) -> dict[str, dict]:
     """Os elementos que os achados de UM vício em UM processo sustentam. `repete` = {"orgao": (k, n), "fornecedor": (k, n)}: só o que
     passou no teste do acaso."""
     out: dict[str, dict] = {}
@@ -95,6 +96,9 @@ def elementos(achados: list[dict], pago: float, credor: dict | None, repete: dic
         if repete.get(quem):
             k, n = repete[quem]
             sinais.append(f"O mesmo problema em {k} dos {n} processos periciados {rotulo}, acima do que o acaso daria")
+    if cadeia:
+        sinais.append(f"Este pagamento é um elo de {cadeia['meses']} meses seguidos ({cadeia['de']} a {cadeia['ate']}) em que a mesma empresa "
+                      f"foi paga sem contrato na mesma unidade ({cadeia['unidade']}): R$ {moeda(cadeia['pago'])}")
     if tac and tac["meses"] >= MIN_REPETE:
         sinais.append(f"A mesma empresa recebeu {tac['tacs']} indenizações por TAC publicadas em {tac['meses']} meses diferentes, "
                       f"R$ {moeda(tac['pago'])} em ordens bancárias")
@@ -141,7 +145,8 @@ def _hipoteses(vicio: str, tem: dict[str, dict], monopolio: bool = False) -> lis
 
 
 def montar(achados: list[dict], credor: dict[str, dict], orgao: dict[str, str], lidos: set[str] | None = None,
-           tacs: dict[str, dict] | None = None, sinais: dict[str, dict[str, str]] | None = None) -> dict:
+           tacs: dict[str, dict] | None = None, sinais: dict[str, dict[str, str]] | None = None,
+           cadeias: list[dict] | None = None) -> dict:
     """`achados` = achados conferidos de todos os laudos, cada um com `processo` e `pago`; `lidos` = todo processo periciado (a
     base do teste do acaso). Puro."""
     from compliance_agent.aplicacao.detectores.concentracao_nicho import monopolio_legitimo
@@ -160,6 +165,7 @@ def montar(achados: list[dict], credor: dict[str, dict], orgao: dict[str, str], 
     no_orgao = _repeticoes(org, com)
     no_forn = _repeticoes({p: credor[p]["cnpj"] for p in lidos if p in credor}, com)
     grave = {k for k, xs in por.items() if any(int(a.get("grau") or 0) >= 2 for a in xs)}
+    elo = {p: x for x in reversed(cadeias or []) for p in x["processos"]}
     itens = []
     for p, v in grave:
         xs, cr = [a for a in por[p, v] if int(a.get("grau") or 0) >= 2], credor.get(p)
@@ -167,11 +173,12 @@ def montar(achados: list[dict], credor: dict[str, dict], orgao: dict[str, str], 
         tac = (tacs or {}).get(cr["cnpj"][:8]) if cr and v == "pagamento_fora_contrato_tac" else None
         tem = elementos(xs, xs[0]["pago"], cr, {"orgao": no_orgao.get((org[p], v)),
                                                 "fornecedor": no_forn.get((cr["cnpj"], v)) if cr and not mono else None}, tac,
-                        (sinais or {}).get(cr["cnpj"][:8]) if cr else None)
+                        (sinais or {}).get(cr["cnpj"][:8]) if cr else None, elo.get(p) if tac else None)
         if hip := _hipoteses(v, tem, mono):
             itens.append({"processo": p, "orgao": org[p], "vicio": v, "vicio_nome": NOME.get(v) or obter(v).nome, "pago": round(xs[0]["pago"], 2),
                           "cnpj": cr["cnpj"] if cr else None, "fornecedor": cr["nome"] if cr else None, "achados": len(xs),
                           "resumo": xs[0]["descricao"], "tac": {c: v for c, v in tac.items() if c != "serie"} if tac else None,
+                          "cadeia": {c: v for c, v in elo[p].items() if c != "processos"} if tac and p in elo else None,
                           # o maior, não a soma: peças do mesmo processo repetem o mesmo valor
                           "risco": round(max((_risco(a) for a in xs if a.get("consequencia") in ("debito", "glosa")), default=0.0), 2) or None,
                           "tira_duvida": _unicos(a.get("discriminante") for a in xs)[:5],
@@ -219,7 +226,7 @@ def listar() -> dict:
     from compliance_agent.laudos_painel import _conectar, mascarar_payload
     from compliance_agent.reincidencia import _SQL_LIDOS, credores
     from compliance_agent.rotina_base import DATA
-    from compliance_agent.tac_pago import SINAIS, por_empresa
+    from compliance_agent.tac_pago import SINAIS, cadeias, por_empresa
     from compliance_agent.tac_pago import sinais as sinais_tac
     con, esq = _conectar()
     try:
@@ -232,10 +239,12 @@ def listar() -> dict:
     fonte = sqlite3.connect(f"file:{DATA / 'compliance.db'}?mode=ro", uri=True, timeout=30)
     try:
         cred, orgs, tac = credores(fonte, procs), _orgaos(fonte, procs), por_empresa(fonte)
-        sin = sinais_tac(fonte)
+        sin, cad = sinais_tac(fonte), cadeias(fonte, tac["pagos"])
     finally:
         fonte.close()
-    return {"ok": True, "estado": "PENDENTE", **montar(achados, cred, orgs, procs, tac["empresas"], sin),
+    return {"ok": True, "estado": "PENDENTE", **montar(achados, cred, orgs, procs, tac["empresas"], sin, cad),
+            "cadeias": cad[:TOP_CADEIA], "cadeias_total": len(cad), "cadeias_pago": round(sum(x["pago"] for x in cad), 2),
+            "cadeias_um_ano": sum(x["meses"] >= 12 for x in cad),
             "tacs": _tacs(tac["empresas"], sin, SINAIS),
             "tacs_batem": tac["batem"], "tacs_por_valor": tac["por_valor"], "tacs_nao_batem": tac["nao_batem"], "ressalva": RESSALVA,
             "fonte": "laudos vigentes do motor (PostgreSQL), OB paga no SIAFE, TACs do Diário Oficial (compliance.db) e knowledge/tipicidade"}
@@ -249,7 +258,9 @@ def filtrar(r: dict, cnpj: str = "", processo: str = "") -> dict:
         raise ValueError("CNPJ incompleto")
     itens = [x for x in r["itens"] if (not raiz or (x["cnpj"] or "").startswith(raiz)) and (not p or x["processo"] == p)]
     return {**r, "itens": itens, "padroes": [] if raiz or p else r["padroes"],
-            "tacs": [x for x in r.get("tacs", []) if not p and (not raiz or x["cnpj_raiz"] == raiz)], "processos": len({x["processo"] for x in itens})}
+            "tacs": [x for x in r.get("tacs", []) if not p and (not raiz or x["cnpj_raiz"] == raiz)],
+            "cadeias": [x for x in r.get("cadeias", []) if (not raiz or x["cnpj_raiz"] == raiz) and (not p or p in x["processos"])],
+            "processos": len({x["processo"] for x in itens})}
 
 
 def em_texto(r: dict, n: int = 6) -> str:
@@ -267,4 +278,7 @@ def em_texto(r: dict, n: int = 6) -> str:
     if r.get("tacs"):
         linhas.append("Quem mais recebeu sem contrato, por TAC publicado e pago:")
         linhas += [f"• {x['nome']}: R$ {moeda(x['pago'])} em {x['tacs']} TACs, {x['meses']} meses" for x in r["tacs"][:5]]
+    if r.get("cadeias"):
+        linhas.append("Meses seguidos pagos sem contrato, mesma empresa e mesma unidade:")
+        linhas += [f"• {x['nome']} em {x['unidade']}: {x['meses']} meses ({x['de']} a {x['ate']}), R$ {moeda(x['pago'])}" for x in r["cadeias"][:5]]
     return "\n".join([*linhas, r["ressalva"]])

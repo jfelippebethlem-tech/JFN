@@ -80,3 +80,35 @@ def test_ob_antiga_sem_processo_liga_por_empresa_valor_e_data(monkeypatch):
     r = T.por_empresa(f)
     assert r["por_valor"] == 1 and r["batem"] == 2
     assert r["empresas"]["22222222"]["pago"] == 952.0 and r["empresas"]["22222222"]["serie"] == [("2023-12-20", 952.0)]
+
+
+def test_cadeia_e_mes_apos_mes_na_mesma_unidade():
+    f = sqlite3.connect(":memory:")
+    f.execute("CREATE TABLE doerj_tac(processo, valor, objeto)")
+    pagos = {}
+
+    def tac(i, mes, unidade, cnpj="11111111000111"):
+        p = f"SEI-080002/{i:06d}/2026"
+        f.execute("INSERT INTO doerj_tac VALUES (?, 10, ?)", (p, f"indenização de apoio, para {unidade}, no período de 01/{mes}/2026 à 28/{mes}/2026, conforme"))
+        pagos[p.removeprefix("SEI-")] = {"cnpj": cnpj, "nome": "ALFA", "pago": 10.0}
+    longo, curto = "o Serviço de Atendimento Móvel de Urgência - SAMU", "o SAMU"
+    for i, m in enumerate(("01", "02", "03", "04", "05", "06"), 1):
+        tac(i, m, longo if i % 2 else curto)
+    tac(7, "08", curto)                                               # julho sem TAC pago: não entra no trecho
+    for i, m in enumerate(("01", "02", "03", "05", "06", "07"), 20):
+        tac(i, m, "a UPA Penha", "22222222000122")                    # quebrada em abril: dois trechos de 3
+    (x,) = T.cadeias(f, pagos)
+    assert (x["meses"], x["de"], x["ate"], x["tacs"], x["pago"]) == (6, "01/2026", "06/2026", 6, 60.0)
+    assert x["unidade"] == "SERVICO DE ATENDIMENTO MOVEL DE URGENCIA" and "080002/000007/2026" not in x["processos"]
+    assert T._unidade("UPA 24H - PENHA") == ("UPA 24H - PENHA", None)
+    varias = "HOSPITAL ESTADUAL RICARDO CRUZ - HERCRUZ E HOSPITAL ESTADUAL GETULIO VARGAS - HEGV"
+    assert T._unidade(varias) == (varias, None)
+    assert T._periodo("PERIODO DE 01/13/2026 A 30/13/2026") is None and T._periodo("PERIODO DE 01/01/2026 A 31/01/2025") is None
+    a = {"processo": "080002/000003/2026", "pago": 10.0, "grau": 2, "descricao": "Serviço prestado sem contrato.", "forca_prova": "direta",
+         "fundamento": "L", "consequencia": "multa", "estado": "VERIFICADO", "doc_id": "sei:1", "pagina": 1, "ponto": "O4"}
+    emp = {"11111111": {"tacs": 6, "pago": 60.0, "meses": 6}}
+    r = Q.montar([a], {a["processo"]: pagos[a["processo"]]}, {}, None, emp, None, [x])
+    dolo = next(e for h in r["itens"][0]["hipoteses"] for e in h["elementos"] if e["elemento"] == "dolo")
+    assert "6 meses seguidos (01/2026 a 06/2026)" in dolo["texto"] and r["itens"][0]["cadeia"]["meses"] == 6
+    t = Q.filtrar({"itens": r["itens"], "padroes": [], "cadeias": [x]}, processo="080002/000009/2026")
+    assert t["cadeias"] == []
