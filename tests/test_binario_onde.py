@@ -170,3 +170,18 @@ def test_do_processo_acha_pelo_conteudo_e_poe_no_indice(pg, tmp_path, monkeypatc
         fcntl.flock(f, fcntl.LOCK_EX)
         with pytest.raises(Adiado):
             BO.do_processo(con, "070002/021988/2025", sha, guardados)
+
+
+@precisa_pg
+def test_so_esquece_a_copia_de_outro_no_quando_ele_diz_que_nao_existe(pg, tmp_path, monkeypatch):  # noqa: F811
+    con, _ = pg
+    monkeypatch.setenv("JFN_NO", "itcampo")
+    sha, resposta = "a" * 64, {"rc": 255, "err": "ssh: Connection timed out"}
+    BO.registrar(con, sha, "vm3", "/home/ubuntu/x/329.pdf", "e3")
+    rodar = lambda argv, **k: subprocess.CompletedProcess(argv, resposta["rc"], "", resposta["err"])  # noqa: E731
+
+    def nada(_):
+        raise FileNotFoundError
+    assert BO.buscar(con, sha, tmp_path, rodar, nada) is None and BO.copias(con, sha)       # rede fora: a linha fica
+    resposta.update(rc=23, err='rsync: [sender] link_stat "/home/ubuntu/x/329.pdf" failed: No such file or directory (2)')
+    assert BO.buscar(con, sha, tmp_path, rodar, nada) is None and BO.copias(con, sha) == []

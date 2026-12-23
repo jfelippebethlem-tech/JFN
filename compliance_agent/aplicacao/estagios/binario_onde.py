@@ -148,4 +148,6 @@ def buscar(con, sha256: str, raiz: Path, rodar=subprocess.run, obter=None) -> Pa
         if nuvem is not None:
             registrar(con, sha256, aqui, nuvem, "nuvem", nuvem.stat().st_size)
             return nuvem
+        if r.returncode == 23 and "No such file" in (r.stderr or ""):    # sumiu lá e não foi à nuvem: a linha velha
+            esquecer(con, sha256, no, caminho)                           # impedia a R6 de pedir a recaptura
     return None

@@ -1440,7 +1440,7 @@ def obter(caminho: str | Path, restaurar: bool = False, rc: Rclone | None = None
     raise FileNotFoundError(f"{p}: não está no disco nem no índice do armazenamento (rode `onde`)")
 
 
-def guardados_do_processo(processo: str, sufixo: str = ".pdf", rc: Rclone | None = None):
+def guardados_do_processo(processo: str, sufixos: tuple[str, ...] = (".pdf", ".html"), rc: Rclone | None = None):
     """Cada conteúdo distinto (md5) que a porta guardou do processo, em qualquer nó, já no cache — um download por pacote,
     e só enquanto quem chama continua pedindo. Para quem procura por CONTEÚDO: o PDF do SEI tem o nome da posição na
     árvore, e o mesmo `000.pdf` é outro documento em cada captura; `obter`, que pergunta pelo nome, nunca o achava.
@@ -1451,15 +1451,15 @@ def guardados_do_processo(processo: str, sufixo: str = ".pdf", rc: Rclone | None
         con = conectar(db)
         try:
             for m in con.execute("SELECT m.*, u.criado_em FROM membros m JOIN unidades u USING(chave) WHERE m.processo = ? "
-                                 "AND m.caminho LIKE ? ORDER BY u.criado_em DESC", (processo, "%" + sufixo)):
-                if m["md5"] not in vistos:
+                                 "ORDER BY u.criado_em DESC", (processo,)):
+                if m["md5"] not in vistos and m["caminho"].lower().endswith(sufixos):
                     vistos.add(m["md5"])
                     lotes.setdefault((db, m["chave"]), []).append(m)
         finally:
             con.close()
     # o pacote entrega dezenas de uma vez; o avulso custa ~10 s cada no Drive. `sorted` é estável: empate = mais novo
     for (db, chave), ms in sorted(lotes.items(), key=lambda x: -len(x[1])):
-        destinos = [(m, base / f"{m['md5']}{sufixo}") for m in ms]
+        destinos = [(m, base / f"{m['md5']}{Path(m['caminho']).suffix.lower()}") for m in ms]
         if faltam := [x for x in destinos if not x[1].exists()]:
             (m, alvo), *irmaos = faltam
             _baixar_de(db, "m.chave = ? AND m.md5 = ?", (chave, m["md5"]), alvo, rc, irmaos)

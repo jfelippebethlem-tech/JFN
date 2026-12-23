@@ -258,6 +258,11 @@ def test_complemento_publico_so_baixa_o_que_falta_mesmo_com_identidade_propria(p
     _e2(logada, nome, 2)
     r2, ok2 = _e3(nome, 2, tmp_path)
     assert ok2 and sorted(publica.baixados[-1]) == [5, 8]
+    # 23/12/2026: a pasta pública nova só traz o que faltava; os binários da anterior ficam e são achados pelo conteúdo
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    for _doc, sha, _arq in comp["versoes"]:
+        p = BO.buscar(con, sha, tmp_path)
+        assert p is not None and "_anteriores" in p.parts, "o PDF da captura anterior se perdeu"
 
 
 def test_apurar_leva_o_motivo_do_documento_pulado(tmp_path):

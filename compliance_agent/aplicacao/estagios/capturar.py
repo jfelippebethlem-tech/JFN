@@ -384,6 +384,25 @@ def guardados_pela_publica(con, processo: str, ids: list[str], docs: list[dict],
     return g
 
 
+def _guardar_anteriores(antiga: Path, nova: Path) -> list[tuple[str, str, int]]:
+    """Os binários da captura pública anterior passam para `nova/_anteriores/<sha>.<ext>`. 23/12/2026: a pasta nova só
+    traz o que FALTAVA, e a antiga era apagada com PDF que ninguém tinha lido (27 de 140001/096519/2024 sem cópia
+    nenhuma; 40 mil documentos não lidos moram nessas pastas)."""
+    if not antiga.is_dir():
+        return []
+    from compliance_agent.aplicacao.estagios.binario_onde import sha256_arquivo
+    fora, guardados = nova / "_anteriores", []
+    for f in sorted(antiga.rglob("*")):
+        if not f.is_file() or f.suffix.lower() in (".json", ".log", ".txt"):
+            continue
+        sha = sha256_arquivo(f)
+        fora.mkdir(exist_ok=True)
+        tam = f.stat().st_size
+        f.replace(fora / f"{sha}{f.suffix.lower()}")
+        guardados.append((sha, f"{sha}{f.suffix.lower()}", tam))
+    return guardados
+
+
 def complemento_publico(con, processo: str, ctx: Contexto, raiz: Path, lente: list[str], aid_logada: str | None,
                         nav_pub=None) -> dict | None:
     """Dono 29/11/2026: «completo = esgotadas TODAS as nossas vias»; «dá seu jeito de capturar». A via logada (unidade
@@ -407,9 +426,14 @@ def complemento_publico(con, processo: str, ctx: Contexto, raiz: Path, lente: li
     tmp = Path(raiz) / "_complemento_publico"
     saida = nav_pub.capturar(processo, guardados_pela_publica(con, processo, ids, docs, tem), tmp)
     destino = Path(raiz) / f"integra_{PI.pasta(processo)}{SUFIXO_PUBLICA}"
+    anteriores = _guardar_anteriores(destino, Path(saida))
     if destino.exists():
         shutil.rmtree(destino)
     Path(saida).rename(destino)
+    if anteriores:
+        from compliance_agent.aplicacao.estagios import binario_onde as BO
+        for sha, nome, tam in anteriores:
+            BO.registrar(con, sha, BO.no_atual(), (destino / "_anteriores" / nome).resolve(), "e3", tam)
     ap = apurar(destino, tem, {str(d["id_documento"]) for d in docs if d.get("restrito") and d.get("id_documento")})
     if aid_logada:                                      # omitido da logada que a pública não trouxe continua faltando
         r = con.execute("SELECT detalhe->'omitidos' FROM aquisicao WHERE id = %s", (aid_logada,)).fetchone()
