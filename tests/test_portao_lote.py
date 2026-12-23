@@ -439,3 +439,13 @@ def test_saida_do_no_em_latin1_nao_derruba_o_portao():
     o push falhou por infraestrutura, não por teste."""
     rc, out = portao._rodar(("bash", "-c", "printf 'erro: n\\343o achou'"), "", 30)
     assert rc == 0 and "erro: n" in out and "achou" in out
+
+
+def test_teste_preso_falha_com_nome_antes_do_teto_do_lote():
+    """23/12/2026: limite de 900 s por teste + lote de ~180 s = TETO de 1080 s; o lote morria sem dizer o teste preso.
+    O limite por teste tem de caber no menor TETO (`TETO_BASE`), e o lote morto pelo TETO mostra o fim do log."""
+    corpo = (RAIZ / "tools" / "portao_no.sh").read_text(encoding="utf-8")
+    limite = int(re.search(r"TESTE_MAX=\$\{JFN_PORTAO_TESTE_MAX:-(\d+)\}", corpo).group(1))
+    assert '--timeout="$TESTE_MAX"' in corpo and limite <= portao.TETO_BASE < portao.PARADO
+    morto = corpo[corpo.index("    124) final=1"):corpo.index("    *) final=1")]
+    assert "PORTAO_LOG" in morto and "tail" in morto

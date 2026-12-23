@@ -113,6 +113,10 @@ else
 fi
 
 # ── 3. os lotes: round-robin pelos PAR worktrees, todos ao mesmo tempo ─────────────────────────────────────────────
+# Limite POR TESTE (23/12/2026): eram 900 s, e lote normal de ~180 s + 900 = TETO de 1080 s. O lote morria com o teste
+# preso ainda sem nome, e os 195 arquivos dele iam refazer noutro nó (17 lotes assim no registro). Com 300 s só o teste
+# preso falha, com a pilha, e o lote termina.
+TESTE_MAX=${JFN_PORTAO_TESTE_MAX:-300}
 read -r -a LISTA <<< "$TESTES"
 echo "[nó] $(hostname) load $(cut -d' ' -f1 /proc/loadavg) · ${#LISTA[@]} arquivo(s) em $PAR lote(s) · $SHA" >&2
 for k in $(seq 1 "$PAR"); do
@@ -122,7 +126,7 @@ for k in $(seq 1 "$PAR"); do
   rm -f "$BASE_RUN/junit$k.xml"
   ( cd "$BASE_RUN/w$k" || { echo 99 > "$BASE_RUN/rc$k"; exit 99; }
     PYTHONPATH=. PYTHONUNBUFFERED=1 timeout -k 30 "$TETO" nice -n 15 ionice -c3 "$VENV/bin/python" -m pytest \
-      -q -rfE -p no:cacheprovider -p no:randomly --timeout=900 --junitxml="$BASE_RUN/junit$k.xml" \
+      -q -rfE -p no:cacheprovider -p no:randomly --timeout="$TESTE_MAX" --junitxml="$BASE_RUN/junit$k.xml" \
       -o junit_family=xunit1 "${lote[@]}" >"$BASE_RUN/log$k" 2>&1 &
     echo $! > "$BASE_RUN/pid$k"
     wait $!
@@ -211,7 +215,8 @@ for k in $(seq 1 "$PAR"); do
            echo "PORTAO_FALHA lote $k: parado — log sem crescer por $(cat "$BASE_RUN/parado$k") s (abortado, não terminou)"
          else
            echo "PORTAO_FALHA lote $k: TETO de $TETO s estourado (não terminou)"
-         fi;;
+         fi
+         tail -25 "$BASE_RUN/log$k" | sed "s/^/PORTAO_LOG $k| /";;
     *) final=1; tail -40 "$BASE_RUN/log$k" | sed "s/^/PORTAO_LOG $k| /";;
   esac
 done
