@@ -847,7 +847,8 @@ _INVALIDAR = {"mtime": None, "marcas": {}}
 
 # Prefixo do cache → módulos que o calculam. 22/12/2026: o comparador consertado subiu e a tela seguiu 30 min com o
 # número errado do código anterior (o cache mora em disco e atravessa o restart). Módulo mais novo que o valor = vencido.
-_CACHE_CODIGO = {"comp:": ("comparador_precos", "equivalencia_item", "preco_normalizado")}
+_CACHE_CODIGO = {"comp:": ("comparador_precos", "equivalencia_item", "preco_normalizado"),
+                 "pericia_ilicitos:": ("quadro_ilicito", "tac_pago", "reincidencia"), "pericia_reincidencia:": ("reincidencia",)}
 
 
 def _codigo_mudou_em(chave: str) -> float:

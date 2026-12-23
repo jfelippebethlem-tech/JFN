@@ -117,3 +117,14 @@ def test_filtro_texto_e_vocabulario():
     with pytest.raises(ValueError):
         Q.filtrar(r, cnpj="12")
     assert set(Q.ROTULO) == set(PROVAS) and all(obter(v) for v in Q.NOME)
+
+
+def test_cache_do_quadro_cai_quando_o_codigo_muda():
+    """23/12/2026: a tela nova pediu `cadeias` e recebeu por 30 min o resultado gravado pelo código anterior."""
+    from pathlib import Path
+
+    from rotas import investigacao as I
+    base = Path(I.__file__).resolve().parents[1] / "compliance_agent"
+    for chave, modulo in (("pericia_ilicitos:v2", "tac_pago"), ("pericia_ilicitos:v2", "quadro_ilicito"), ("pericia_reincidencia:v1", "reincidencia")):
+        assert I._codigo_mudou_em(chave) >= (base / f"{modulo}.py").stat().st_mtime
+    assert I._codigo_mudou_em("outra:v1") == 0.0
