@@ -12,10 +12,13 @@ Só as classes que lá se mostraram MECÂNICAS viram regra; o resto continua «s
                      no MÁXIMO `MAX_REABERTURAS` vezes por chave (contador em payload.triagem) e só depois de `ESPERA_S`
                      na quarentena — nunca laço
 
-  R4 binario_achado  «… não é a versão …» de um sha que o índice `binario_onde` SABE onde está ⇒ volta à fila (mesmo teto). 22/12/2026:
+  R4 binario_achado  «… não é a versão …» ou «… não está no disco …» de um sha que o índice `binario_onde` SABE onde está ⇒ volta à fila (mesmo teto). 22/12/2026:
                      ~240 presos do dia em que a VM-3 não estava nas rotas; o arquivo certo estava lá
   R5 conferencia     estado `falhou_efeito` de texto/ocr/capturar/arvore: a conferência leu o arquivo enquanto outro job do mesmo
                      sha o regravava, ou faltou 1 documento que o SEI não entregou naquela hora ⇒ volta à fila após 6 h (mesmo teto)
+
+  R6 binario_perdido o mesmo erro com o binário fora do índice E do arquivo frio, sem outra versão binária do documento ⇒ pede a
+                     RECAPTURA uma vez (`recaptura_pedida`) e reabre a árvore; o job fica preso até o binário voltar (R4)
 
 NÃO toca (fica para gente): `fora_de_alcance` (SEI RESTRITO etc.), ErroPermanente de conteúdo («não é a versão»,
 «sha256 diferente») sem o binário no índice, decisão do dono (calibrar sem fonte), rotina de agenda sem execução posterior boa (defeito vivo:
@@ -55,7 +58,7 @@ _RX_TRANSITORIO = re.compile(
     r"|rsync falhou: \S+ rc=(?:12|255)\b"
     # 22/12: a consulta pública do SEI devolveu página vazia no lugar do JSON da árvore (28 presos)
     r"|JSONDecodeError: Expecting value: line 1 column 1 \(char 0\)")
-_RX_VERSAO = re.compile(r"não é a versão")
+_RX_VERSAO = re.compile(r"não é a versão|não está no disco \(procurei")
 _RX_NUNCA = re.compile(r"\[fora_de_alcance\]|não é a versão|sha256 diferente|não está no config/fluxo\.yaml"
                        r"|fonte de conferidos inexistente")
 
@@ -110,6 +113,46 @@ def _achados(con, linhas) -> set[str]:
     return {x[0] for x in con.execute("SELECT DISTINCT sha256 FROM public.binario_onde WHERE sha256 = ANY(%s)", (shas,))}
 
 
+_SQL_PERDIDOS = """
+SELECT DISTINCT x.processo, x.doc_id FROM unnest(%(p)s::text[], %(d)s::text[], %(s)s::text[]) x(processo, doc_id, sha)
+WHERE EXISTS (SELECT 1 FROM {e}.versoes v WHERE v.processo = x.processo AND v.doc_id = x.doc_id AND v.sha256 = x.sha
+              AND v.hash_de = 'binario')
+  AND NOT EXISTS (SELECT 1 FROM {e}.versoes v WHERE v.processo = x.processo AND v.doc_id = x.doc_id AND v.sha256 <> x.sha
+                  AND v.hash_de = 'binario')
+  AND NOT EXISTS (SELECT 1 FROM {e}.binario_onde b WHERE b.sha256 = x.sha)
+  AND NOT EXISTS (SELECT 1 FROM {e}.arquivamento a WHERE a.sha256 = x.sha)
+  AND NOT EXISTS (SELECT 1 FROM {e}.recaptura_pedida r WHERE r.processo = x.processo AND r.doc_id = x.doc_id)"""
+
+
+def pedir_recapturas(con, linhas, reabrir_arvore, esquema: str = "public") -> int:
+    """R6: pede ao SEI, UMA vez por documento, o binário que não existe em lugar nenhum. Devolve quantos pediu."""
+    from compliance_agent.aplicacao.estagios.arvore import MOTIVO_PERDIDO
+    alvo = [(*x[2].split(":", 1)[1].split("|")[:2], x[6]) for x in linhas
+            if x[1] in ("texto", "ocr") and x[6] and x[2].count("|") == 2 and _RX_VERSAO.search(x[3])]
+    if not alvo or con.execute("SELECT to_regclass(%s)", (f"{esquema}.recaptura_pedida",)).fetchone()[0] is None:
+        return 0
+    p, d, s = (list(z) for z in zip(*alvo))
+    faltam = con.execute(_SQL_PERDIDOS.format(e=esquema), {"p": p, "d": d, "s": s}).fetchall()
+    with con.transaction():
+        for proc, doc in faltam:
+            con.execute(f"INSERT INTO {esquema}.recaptura_pedida(processo, doc_id, motivo) VALUES (%s,%s,%s) "
+                        "ON CONFLICT DO NOTHING", (proc, doc, MOTIVO_PERDIDO))
+        for proc in sorted({x[0] for x in faltam}):
+            reabrir_arvore(con, proc)
+    return len(faltam)
+
+
+def _reabrir_arvore(con, processo: str) -> None:
+    from compliance_agent.fluxo import grafo as G
+    from compliance_agent.fluxo.fila import enfileirar
+    g = G.carregar()
+    c = g.contrato_do_estagio("E2")
+    enfileirar(con, "arvore", f"arvore:{processo}",
+               {**g.payload_do_estagio("E2"), "processo": processo, "origem": "binario_perdido"},
+               prioridade=c["prioridade"], recursos=c["recursos"], volta=c["volta"], no_preferido=c["no_preferido"],
+               correlation_id="binario_perdido", reabrir=True)
+
+
 def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:
     regras: dict[int, tuple[str, str, str]] = {}
     linhas = candidatos(con, espera_s)
@@ -120,6 +163,8 @@ def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:
         if r:
             regras[jid] = (r, tipo, chave)
     por = Counter(r for r, _, _ in regras.values())
+    if aplicar and (n := pedir_recapturas(con, linhas, _reabrir_arvore)):
+        por["R6_binario_perdido"] = n
     if aplicar and regras:
         with con.transaction():
             for jid, (r, _, _) in regras.items():
@@ -136,7 +181,7 @@ def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:
                     con.execute(
                         "UPDATE jobs SET estado = 'cancelado', erro_resumo = 'triagem_quarentena ' || %s || ': ' || "
                         "left(coalesce(erro_resumo, ''), 300) WHERE id = %s AND estado = 'quarentena'", (r, jid))
-    return {"aplicado": aplicar, "total": len(regras), "por_regra": dict(por),
+    return {"aplicado": aplicar, "total": sum(por.values()), "por_regra": dict(por),
             "amostra": [{"regra": r, "tipo": t, "chave": c[:90]} for r, t, c in list(regras.values())[:10]]}
 
 
@@ -150,7 +195,7 @@ def remediar(_mundo=None, aplicar: bool = True) -> dict:
         con.close()
     return {"acao": "curado" if r["total"] else "nada",
             "motivo": f"{r['total']} job(s) da quarentena triado(s) {r['por_regra']}" if r["total"]
-            else "nenhum job da quarentena casa com R1–R5 (o resto é só por gente)"}
+            else "nenhum job da quarentena casa com R1–R6 (o resto é só por gente)"}
 
 
 def main(argv: list[str] | None = None) -> int:

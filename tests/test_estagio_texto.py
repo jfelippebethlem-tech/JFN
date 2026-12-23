@@ -333,3 +333,16 @@ def test_pagina_sem_texto_com_tinta_vai_ao_ocr_e_so_a_vazia_de_verdade_e_branca(
     ex = T.extrair(pdf_de(tmp_path / "t.pdf", ["tiras", "foto_pequena", "branca", "nativa"]))
     assert [p["perfil"] for p in ex["paginas"]] == ["escaneada", "escaneada", "branca", "nativa"]
     assert ex["escaneadas"] == [1, 2] and ex["paginas"][0]["imagem"] >= T.FRACAO_IMAGEM > ex["paginas"][1]["imagem"]
+
+
+@precisa_pg
+def test_texto_refeito_em_outra_maquina_atualiza_o_sha_do_lateral(pg, tmp_path):  # noqa: F811
+    """23/12/2026: o lateral guarda o caminho do PDF; refeito em outro nó, o sha mudava e o do PG ficava o antigo."""
+    con, _ = pg
+    pdf = pdf_de(tmp_path / "001.pdf", ["nativa"])
+    sha, ex, lat = T.sha256_arquivo(pdf), T.extrair(pdf), tmp_path / "x.e4.json"
+    for no in ("/vm2/001.pdf", "/itcampo/001.pdf"):
+        s = T.gravar_lateral(lat, {"versao": T.VERSAO, "entrada_sha": sha, "arquivo": no, **ex})
+        ef = T.registrar(con, PROC, "sei:77", sha, ex, lat, s, ctx("texto", "sei:77", sha)) | {"arquivo": str(pdf)}
+        assert T.conferir(con, ef)["ok"], no
+    assert con.execute("SELECT count(*) FROM transformacao WHERE doc_id = 'sei:77'").fetchone()[0] == 1

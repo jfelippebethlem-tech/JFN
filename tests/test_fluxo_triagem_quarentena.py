@@ -2,7 +2,10 @@
 """Triagem automática da quarentena (remédio `quarentena`): cada regra com controle positivo E negativo, tirados dos
 casos reais da triagem manual de 4/12/2026."""
 from compliance_agent.fluxo import remedios
+from compliance_agent.fluxo import triagem_quarentena as TQ
 from compliance_agent.fluxo.triagem_quarentena import MAX_REABERTURAS, classificar
+from tests.fluxo_pg import precisa_pg
+from tests.test_estagio_texto import pg  # noqa: F401 — esquema temporário com captura e texto
 
 AG = "legado:e2_semear:agenda:e2_semear:2026-12-04T13:25:00+00:00"
 
@@ -115,3 +118,25 @@ def test_conferencia_que_falhou_volta_e_resposta_vazia_do_sei_tambem():
     assert classificar("texto", "texto:x", e, 0, False) is None                       # em quarentena, segue com gente
     vazia = "json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)"
     assert classificar("arvore", "arvore:x", vazia, 0, False) == "R3_transitorio"
+
+
+@precisa_pg
+def test_r6_pede_a_recaptura_uma_vez_e_so_do_que_nao_existe_em_lugar_nenhum(pg):  # noqa: F811
+    con, nome = pg
+    sha = {k: k * 64 for k in "abcdef"}
+    for k in "abcde":                               # a perdido · b no índice · c no frio · d com versão nova · e já pedido
+        con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de) VALUES "
+                    "('P', %s, %s, 0, 'sei:e3', '2026-12-01', 'binario')", (f"sei:{k}", sha[k]))
+    con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de) VALUES "
+                "('P', 'sei:d', %s, 0, 'sei:e3', '2026-12-02', 'binario')", (sha["f"],))
+    con.execute("INSERT INTO binario_onde(sha256, no, caminho, fonte) VALUES (%s, 'vm2', '/x', 'e3')", (sha["b"],))
+    con.execute("INSERT INTO arquivamento(processo, doc_id, sha256, md5, bytes, destino, chave, origem, apagado, job_chave, "
+                "ficha) VALUES ('P', 'sei:c', %s, 'm', 1, 'porta_unica', 'k', '/y', true, 'j', 1)", (sha["c"],))
+    con.execute("INSERT INTO recaptura_pedida(processo, doc_id, motivo) VALUES ('P', 'sei:e', 'binário perdido')")
+    erro = "P sei:a: binário aaaa não está no disco (procurei 1) nem no índice de onde está cada binário (binario_onde)"
+    linhas = [(i, "texto", f"texto:P|sei:{k}|{k * 16}", erro, 0, False, sha[k], "quarentena") for i, k in enumerate("abcde")]
+    reabertas = []
+    assert TQ.pedir_recapturas(con, linhas, lambda c, p: reabertas.append(p), nome) == 1 and reabertas == ["P"]
+    assert con.execute("SELECT doc_id FROM recaptura_pedida ORDER BY 1").fetchall() == [("sei:a",), ("sei:e",)]
+    assert TQ.pedir_recapturas(con, linhas, lambda c, p: reabertas.append(p), nome) == 0 and reabertas == ["P"]   # sem laço
+    assert classificar("texto", linhas[0][2], erro, 0, False, True) == "R4_binario_achado"     # voltou: o job anda sozinho
