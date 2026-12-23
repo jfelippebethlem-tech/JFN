@@ -1541,6 +1541,38 @@ detectores:
     tier_motivo: n=12<30; amostra_nao_estratificada; cobertura_desconhecida
     fp_ic95: [0.0, 0.2425]
     manchete_efetiva: false
+  sei.PesquisaSemPrecoAutos:
+    modulo: compliance_agent/sei/pesquisa_sem_preco.py
+    simbolo: regra
+    afirma: Indício de peça de pesquisa de preços que é só a tela de erro do site consultado
+    fonte: []
+    grava: sombra.laudos_v2 (regras_codigo do laudo, pela perícia)
+    consome:
+    - pericia
+    manchete: false
+    controle_positivo: tests/test_pesquisa_sem_preco.py::test_print_de_pagina_nao_encontrada_vira_lacuna
+    controle_negativo: tests/test_pesquisa_sem_preco.py::test_pesquisa_de_verdade_com_print_de_erro_no_meio_nao_entra
+    hipoteses_inocentes:
+    - hipotese: pesquisa longa, com preços, que traz um print de erro no meio
+      excluida_por: compliance_agent/sei/pesquisa_sem_preco.py:tela_de_erro
+    - hipotese: consulta de sanção, cadastro ou andamento, que não é de preço
+      excluida_por: compliance_agent/sei/pesquisa_sem_preco.py:sem_preco
+    dominio: processos do SEI com peça de pesquisa de preços em texto
+    fp_medida:
+      data: '2026-12-23'
+      amostra: 'as 609 peças do acervo com título de pesquisa ou cotação e até 700 caracteres'
+      taxa: '10 apontadas, lidas uma a uma: as 10 são mesmo telas de erro (404, site fora do ar, DNS). A regra foi escrita nesta amostra: a próxima varredura mede de forma independente'
+      fonte_primaria: 'SEI — a própria peça'
+      onde: '~/vault/CHECKLIST-DONO-2026-12-21.md'
+      n: 10
+      falsos: 0
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    tier: 2
+    tier_motivo: n=10<30; amostra_nao_estratificada; ic95_sup=27.8%>25%; cobertura_desconhecida
+    fp_ic95: [0.0, 0.2775]
+    manchete_efetiva: false
   sei.PropostasGemeasAutos:
     modulo: compliance_agent/sei/propostas_autos.py
     simbolo: regra

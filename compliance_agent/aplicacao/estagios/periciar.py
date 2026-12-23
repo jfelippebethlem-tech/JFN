@@ -1672,11 +1672,12 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
     p = preparar_sem_repagar(con, processo, fatos, eixos=eixos, con_cap=con_cap, origem=origem_da_ficha(ficha),
                              textos_lidos=textos_ja_julgados(con, so=E8.saidas_do_processo(con_cap, processo)))
     if regras is not None:        # 23/12/2026: propostas lado a lado — cada fatia só vê a sua
-        from compliance_agent.sei import certidoes_autos, propostas_autos
+        from compliance_agent.sei import certidoes_autos, pesquisa_sem_preco, propostas_autos
         autos = [(d, x["titulo"], x["texto"]) for d, x in p.originais.items()]
         arvore = None if con_cap is None else con_cap.execute(
             "SELECT doc_id, titulo FROM documentos WHERE processo = %s", (processo,)).fetchall()
-        regras = [*regras, *propostas_autos.regra(autos, publicos), *certidoes_autos.regra(autos, ob_por_credor, arvore)]
+        regras = [*regras, *propostas_autos.regra(autos, publicos), *certidoes_autos.regra(autos, ob_por_credor, arvore),
+                  *pesquisa_sem_preco.regra(autos)]
     herdadas, docs_herdados, motor_anterior = julgamentos_proprios(con, p)
     if herdadas:          # entra na chave: o laudo que saiu vazio por este defeito tinha a MESMA chave e nunca se refaria
         p.chave = chave_laudo(processo, [p.chave, f"herda:{len(herdadas)}"], p.fatos_sha, p.eixos)
