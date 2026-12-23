@@ -1,0 +1,18 @@
+# Conexão ÚNICA e permanente it-campo → VM-2; os rsync/ssh dos trabalhos passam por ela (ControlPath em ~/.ssh/config).
+# 23/12/2026, medido: 419 logins por minuto na VM-2 (um rsync por documento), cada um com troca de chaves e a mensagem de
+# boas-vindas do Ubuntu — 190 processos por segundo em 2 núcleos, e o banco da fila mora lá. É um serviço à parte porque o
+# supervisor mata tudo que sobra no escopo do trabalho: uma conexão-mestra nascida dentro dele levaria as outras junto.
+# ~/.ssh/config do it-campo, em `Host vm2-ts`:  ControlMaster no  +  ControlPath ~/.ssh/cm-vm2
+# (sem o soquete, cada ssh abre a própria conexão, como antes). Na VM-2: deploy/vm2/ssh/60-jfn-sessoes.conf.
+[Unit]
+Description=JFN — conexão SSH compartilhada com a VM-2
+After=network-online.target
+
+[Service]
+ExecStartPre=/bin/rm -f %h/.ssh/cm-vm2
+ExecStart=/usr/bin/ssh -N -o ControlMaster=yes -o ControlPath=%h/.ssh/cm-vm2 -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 vm2-ts
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
