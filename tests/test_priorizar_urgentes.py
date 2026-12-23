@@ -116,3 +116,18 @@ def test_faixas_de_quase_pronto_ficam_fora_dos_degraus_do_contrato():
     ultima = PU.FAIXA_QUASE_PRONTO + len(PU.CUSTO_POR_FAIXA) - 1
     base = PU.prioridades_base()
     assert all(ultima < base[t] - PU.TETO_DEGRAUS for t in ("texto", "ocr", "confirmar_ocr"))
+
+
+def test_leitura_que_terminou_acorda_o_fatos_estacionado(con):
+    """23/12/2026: reprovado na porta, o `fatos` dormia 6 h mesmo com a leitura do processo já terminada."""
+    for p in ("pronto", "falta", "nada_mudou", "sem_cota"):
+        fila.enfileirar(con, "fatos", f"fatos:{p}", {"processo": p}, prioridade=45, atraso_s=5 * 3600)
+        fila.enfileirar(con, "ocr", f"ocr:{p}:1", {"processo": p}, prioridade=55)
+    fila.enfileirar(con, "ocr", "ocr:falta:2", {"processo": "falta"}, prioridade=55)
+    con.execute("UPDATE jobs SET estado = 'feito', concluido_em = now() - interval '5 minutes' WHERE chave LIKE 'ocr:%:1'")
+    con.execute("UPDATE jobs SET iniciado_em = now() - interval '1 hour' WHERE tipo = 'fatos'")
+    con.execute("UPDATE jobs SET iniciado_em = now() - interval '1 minute' WHERE chave = 'fatos:nada_mudou'")
+    con.execute("UPDATE jobs SET disponivel_em = now() + interval '40 hours' WHERE chave = 'fatos:sem_cota'")
+    assert PU.acordar_leitura_completa(con) == 1
+    assert {r[0] for r in con.execute("SELECT chave FROM jobs WHERE tipo = 'fatos' AND disponivel_em <= now()")} == {"fatos:pronto"}
+    assert PU.acordar_leitura_completa(con) == 0

@@ -159,6 +159,21 @@ def adiantar_quase_prontos(con) -> int:
     return n
 
 
+def acordar_leitura_completa(con) -> int:
+    """`fatos` reprovado na porta espera 6 h (supervisor.ESPERA_TEXTO_S). 23/12/2026 MEDIDO: 147 processos cuja última
+    leitura terminou DEPOIS da reprovação, sem nada pendente, dormiam esse prazo. Voltam já; uma vez por mudança (a
+    nova tentativa põe `iniciado_em` à frente da última leitura). Adiamento por cota ou ordem do dono (mais de 7 h)
+    não é tocado."""
+    return con.execute(
+        "WITH pend AS (SELECT DISTINCT payload->>'processo' AS p FROM jobs WHERE estado IN ('fila', 'reservado') AND tipo "
+        "IN ('texto', 'ocr', 'confirmar_ocr', 'arvore', 'capturar')), "
+        "mudou AS (SELECT payload->>'processo' AS p, max(concluido_em) AS q FROM jobs WHERE estado = 'feito' AND tipo IN "
+        "('texto', 'ocr', 'confirmar_ocr', 'capturar') AND concluido_em > now() - interval '8 hours' GROUP BY 1) "
+        "UPDATE jobs j SET disponivel_em = now() FROM mudou m WHERE m.p = j.payload->>'processo' AND j.tipo = 'fatos' "
+        "AND j.estado = 'fila' AND j.disponivel_em > now() AND j.disponivel_em < now() + interval '7 hours' "
+        "AND j.iniciado_em < m.q AND NOT EXISTS (SELECT 1 FROM pend WHERE pend.p = m.p)").rowcount
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m tools.priorizar_urgentes")
     ap.add_argument("--aplicar", action="store_true")
@@ -183,6 +198,8 @@ def main(argv: list[str] | None = None) -> int:
                 r = aplicar(con, procs, base, desfazer=a.desfazer, valor=valor, couto=couto, nova=nova)
             if a.aplicar and (n := adiantar_quase_prontos(con)):
                 r["quase prontos"] = n
+            if a.aplicar and (n := acordar_leitura_completa(con)):
+                r["leitura completa"] = n
         else:
             r = {t: con.execute("SELECT count(*) FROM jobs WHERE tipo = %s AND estado = 'fila' AND prioridade = %s "
                                 f"AND {_DO_URGENTE}", (t, p, sorted(procs), sorted(procs))).fetchone()[0]
