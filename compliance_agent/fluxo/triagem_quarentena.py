@@ -63,6 +63,8 @@ _RX_TRANSITORIO = re.compile(
     # 23/12: navegador sem rede no it-campo e disco cheio por minutos (o alívio de disco já libera)
     r"|ERR_SOCKET_NOT_CONNECTED|No space left on device")
 _RX_VERSAO = re.compile(r"não é a versão|não está no disco \(procurei")
+# 23/12/2026: 37 textos de arquivo que NÃO existe mais na origem (rc=23) voltavam à fila como «queda de rede»
+_RX_SUMIU = re.compile(r"não está no disco \(procurei.*rsync falhou: \S+ rc=23\b", re.S)
 _RX_NUNCA = re.compile(r"\[fora_de_alcance\]|não é a versão|sha256 diferente|não está no config/fluxo\.yaml"
                        r"|fonte de conferidos inexistente")
 
@@ -81,6 +83,8 @@ def classificar(tipo: str, chave: str, erro: str, reaberturas: int, feito_depois
         return "R1_superado"
     if _RX_TRAVA.search(erro):
         return "R2_trava_ocupada"
+    if _RX_SUMIU.search(erro):
+        return None                        # o «Broken pipe» que vem junto é o eco do rsync; quem resolve é a R6 (recaptura)
     if _RX_TRANSITORIO.search(erro) and reaberturas < MAX_REABERTURAS and ":agenda:" not in chave:
         return "R3_transitorio"            # rotina de agenda transitória espera o próximo horário (R1 a encerra)
     # …menos a que perdeu o lease (a máquina parou, não a rotina) sem outro disparo depois: volta UMA vez. 23/12/2026: o

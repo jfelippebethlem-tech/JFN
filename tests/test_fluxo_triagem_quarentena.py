@@ -110,6 +110,8 @@ def test_rsync_queda_de_conexao_e_transitorio_mas_arquivo_ausente_nao():
     assert classificar("texto", "k", erro, 0, False) == "R3_transitorio"
     assert classificar("texto", "k", "rsync falhou: vm2-ts rc=255 ssh", 0, False) == "R3_transitorio"
     assert classificar("texto", "k", "rsync falhou: vm2-ts rc=23 partial", 0, False) is None
+    sumiu = "binário 6c4c não está no disco (procurei 1) nem no índice; rsync falhou: vm2-ts rc=23 nc error\nBroken pipe (32)"
+    assert classificar("texto", "k", sumiu, 0, False) is None and classificar("texto", "k", sumiu, 0, False, True)
     assert classificar("texto", "k", erro, 2, False) is None          # teto de reaberturas
 
 
