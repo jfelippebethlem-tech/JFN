@@ -54,6 +54,7 @@ def exportar(pasta: Path, max_mb: float, max_docs: int, no: str = "itcampo", var
     from compliance_agent.aplicacao.estagios import ocr as O
     from compliance_agent.aplicacao.estagios import texto as T
     from compliance_agent.fluxo import fila
+    from compliance_agent.sei import pacote as PC
     (pasta / "pdfs").mkdir(parents=True, exist_ok=True)
     cf, con = fila.conectar(), T.conectar(None, None)
     itens, total, vistos, pulados = [], 0, em_voo(pasta), {}
@@ -88,8 +89,9 @@ def exportar(pasta: Path, max_mb: float, max_docs: int, no: str = "itcampo", var
                 pulados[type(e).__name__] = pulados.get(type(e).__name__, 0) + 1
                 continue
             vistos.add(sha)
-            shutil.copyfile(pdf, pasta / "pdfs" / f"{sha}.pdf")
-            total += pdf.stat().st_size
+            aberto = PC.documento(pdf)          # pacote ZIP: vai o PDF derivado, que é o que tem as páginas do manifesto
+            shutil.copyfile(aberto, pasta / "pdfs" / f"{sha}.pdf")
+            total += aberto.stat().st_size
             itens.append({"arquivo": f"{sha}.pdf", "paginas": pags, "controle": {"pagina": pags[0], "img_sha": controle}})
     finally:
         cf.close()

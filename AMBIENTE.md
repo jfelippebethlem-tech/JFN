@@ -44,6 +44,8 @@ Um repositório por projeto, cada um com UM ramo de trabalho: o `main`. Nada de 
 | Vault (memória) | `vault` (privado) — `master` | `~/vault` (Syncthing + backup diário) |
 | Quadro de sessões | `sessoes` (privado) | `~/sessoes` |
 
+**Programas do sistema nos 4 nós** (23/12/2026): `sudo apt-get install -y --no-install-recommends antiword libarchive-tools` — `.doc` antigo e `.7z`/`.rar` anexados ao SEI (`sei/office_texto.py`, `sei/pacote.py`). Sem eles a peça sai «não lido», nunca em branco.
+
 Regras:
 - No JFN, todo push vai para `main`, **por SHA fixado antes do portão** (`S=$(git rev-parse HEAD); git push origin "$S:refs/heads/main"`),
   nunca `HEAD:<ramo>` com agentes commitando (memória `push-por-sha-commit-carona`).

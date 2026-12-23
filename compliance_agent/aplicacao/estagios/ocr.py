@@ -138,7 +138,8 @@ class Rasterizacao:
         k = str(Path(pdf).resolve())
         if k not in self._docs:
             import fitz
-            self._docs[k] = (fitz.open(pdf), T.sha256_arquivo(Path(pdf)))
+            from compliance_agent.sei import pacote as PC
+            self._docs[k] = (fitz.open(PC.documento(pdf)), T.sha256_arquivo(Path(pdf)))
             self.aberturas += 1
         return self._docs[k]
 
@@ -235,7 +236,8 @@ def _imagens(pdf: Path, paginas: list[int]):
         return
     import fitz
     import numpy as np
-    with fitz.open(pdf) as doc:
+    from compliance_agent.sei import pacote as PC
+    with fitz.open(PC.documento(pdf)) as doc:
         for n in paginas:
             if not 1 <= n <= doc.page_count:
                 raise ErroPermanente(f"{pdf.name}: página {n} fora do documento")

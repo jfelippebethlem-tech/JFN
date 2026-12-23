@@ -1,6 +1,6 @@
 # LOCK GERADO por tools/lock_dependencias.py — não editar à mão; regenerar: python tools/lock_dependencias.py
 # Instalar: pip install --require-hashes -r <este arquivo>   (torch CPU vem pelos --find-links abaixo)
-# entrada: requirements.txt sha256=c541ce1b5d56025ff9683e03f7d4d3e0d444d303c3ad14ea5a3aede45b22b3dc
+# entrada: requirements.txt sha256=f23220136afc065b4dac1743b15cc5104c82e7469de576edf81337e38c3ee156
 # entrada: requirements-sei.txt sha256=9cffcee024fc216e9e2bd5c7c053f78455361bf65931373cf34b757cce303ec4
 --find-links https://download.pytorch.org/whl/torch/
 --find-links https://download.pytorch.org/whl/torchvision/
@@ -160,7 +160,7 @@ certifi==2026.11.20 \
     #   httpx
     #   requests
     #   selenium
-cffi==2.1.1 ; (implementation_name != 'pypy' and os_name == 'nt' and platform_machine != 'aarch64' and sys_platform == 'linux') or (implementation_name != 'pypy' and os_name == 'nt' and sys_platform != 'darwin' and sys_platform != 'linux') or (os_name != 'nt' and platform_python_implementation != 'PyPy') or (platform_python_implementation != 'PyPy' and sys_platform == 'darwin') or (platform_python_implementation != 'PyPy' and sys_platform == 'linux') or (platform_python_implementation != 'PyPy' and sys_platform != 'darwin' and sys_platform != 'linux') \
+cffi==2.1.1 ; (implementation_name != 'pypy' and os_name == 'nt') or platform_python_implementation != 'PyPy' \
     --hash=sha256:046bfc24911b37851ee1b51aab8bffe713d89c68c6a057b09484ce9fd5f69b4e \
     --hash=sha256:06c72bb76605a4b0cd0aad6930b69d4baf7dd5d806cfc409b824191099700e66 \
     --hash=sha256:0beceaabe56af686895136a2de78db54ecd8e4046b236b8fd6d6cb61389e9bf2 \
@@ -2682,7 +2682,7 @@ pyclipper==1.4.0 \
     #   easyocr
     #   paddlex
     #   rapidocr
-pycparser==3.12 ; (implementation_name != 'PyPy' and implementation_name != 'pypy' and os_name == 'nt' and platform_machine != 'aarch64' and sys_platform == 'linux') or (implementation_name != 'PyPy' and implementation_name != 'pypy' and os_name == 'nt' and sys_platform != 'darwin' and sys_platform != 'linux') or (implementation_name != 'PyPy' and os_name != 'nt' and platform_python_implementation != 'PyPy') or (implementation_name != 'PyPy' and platform_python_implementation != 'PyPy' and sys_platform == 'darwin') or (implementation_name != 'PyPy' and platform_python_implementation != 'PyPy' and sys_platform == 'linux') or (implementation_name != 'PyPy' and platform_python_implementation != 'PyPy' and sys_platform != 'darwin' and sys_platform != 'linux') \
+pycparser==3.12 ; implementation_name != 'PyPy' and ((implementation_name != 'pypy' and os_name == 'nt') or platform_python_implementation != 'PyPy') \
     --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e \
     --hash=sha256:f03387877eab82ce01bbdfd0ba7252ee55a90b1c708d5129e2ce915475cf1db6
     # via cffi
@@ -3119,6 +3119,10 @@ python-multipart==0.0.34 \
     # via -r requirements.txt
 pyvis==0.3.2 \
     --hash=sha256:5720c4ca8161dc5d9ab352015723abb7a8bb8fb443edeb07f7a322db34a97555
+    # via -r requirements.txt
+pyxlsb==1.0.10 \
+    --hash=sha256:8062d1ea8626d3f1980e8b1cfe91a4483747449242ecb61013bc2df85435f685 \
+    --hash=sha256:87c122a9a622e35ca5e741d2e541201d28af00fb46bec492cfa9586890b120b4
     # via -r requirements.txt
 pyyaml==6.0.2 \
     --hash=sha256:01179a4a8559ab5de078078f37e5c1a30d76bb88519906844fd7bdea1b7729ff \

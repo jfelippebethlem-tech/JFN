@@ -1,0 +1,104 @@
+"""Pacote ZIP do SEI lido peça por peça (23/12/2026: mais de 200 pacotes gravados como «página em branco»)."""
+import io
+import zipfile
+
+import pytest
+
+fitz = pytest.importorskip("fitz")
+
+from compliance_agent.aplicacao.estagios import arvore as A, texto as T  # noqa: E402
+from compliance_agent.sei import pacote as P  # noqa: E402
+
+
+def _pdf(*textos, imagem=False) -> bytes:
+    d = fitz.open()
+    for t in textos:
+        d.new_page().insert_text((50, 80), t)
+    if imagem:
+        px = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 500, 700), False)
+        px.clear_with(120)
+        pg = d.new_page()
+        pg.insert_image(pg.rect, pixmap=px)
+    return d.tobytes()
+
+
+def _zip(membros: dict) -> bytes:
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, c in membros.items():
+            z.writestr(n, c)
+    return b.getvalue()
+
+
+@pytest.fixture(autouse=True)
+def _raiz(tmp_path, monkeypatch):
+    monkeypatch.setattr(A, "RAIZ", tmp_path)
+
+
+def _grava(tmp_path, nome, corpo):
+    p = tmp_path / nome
+    p.write_bytes(corpo)
+    return p
+
+
+def test_pacote_vira_paginas_com_o_nome_de_cada_peca(tmp_path):
+    corpo = _zip({"Contrato_020/": b"", "Contrato_020/1º Termo Aditivo.pdf": _pdf("Acréscimo de 25% ao Contrato 020/2022, R$ 1.234,56"),
+                  "Contrato_020/medição.pdf": _pdf(imagem=True), "interno.zip": _zip({"nota.txt": "NF 991 valor 10,00"}),
+                  "planta.dwg": b"\x00\x01", "__MACOSX/x.pdf": b"lixo", "ruim.pdf": b"nao e pdf"})
+    for nome in ("178.html", "008.pdf"):
+        ex = T.extrair(_grava(tmp_path, nome, corpo))
+        t = "\n".join(p["texto"] for p in ex["paginas"])
+        assert "=== Contrato_020/1º Termo Aditivo.pdf ===" in t and "R$ 1.234,56" in t and "NF 991 valor 10,00" in t
+        assert "interno.zip › nota.txt" in t.replace("?", "›") and "lixo" not in t
+        assert t.count("[não lido:") == 2                     # .dwg sem leitor e PDF que não abre: ditos, não calados
+        assert ex["pacote"] and ex["perfil"] == T.MISTA and len(ex["escaneadas"]) == 1        # a página-imagem vai ao OCR
+    pag = ex["escaneadas"][0]
+    from compliance_agent.aplicacao.estagios import ocr as O
+    assert O.hashes_imagem(tmp_path / "008.pdf", [pag])[pag]                                   # o OCR abre a MESMA página
+
+
+def test_office_e_pdf_nao_sao_pacote(tmp_path):
+    assert not P.eh_pacote(_grava(tmp_path, "a.pdf", _pdf("x")))
+    assert not P.eh_pacote(_grava(tmp_path, "a.html", _zip({"[Content_Types].xml": "<x/>", "xl/a.xml": ""})))
+    assert not P.eh_pacote(_grava(tmp_path, "b.html", b"PK\x03\x04 quebrado"))
+    p = _grava(tmp_path, "c.pdf", _pdf("texto"))
+    assert P.documento(p) == p
+
+
+def test_peca_com_senha_e_teto_sao_declarados(tmp_path, monkeypatch):
+    d = fitz.open(stream=_pdf("segredo"), filetype="pdf")
+    fechado = d.tobytes(encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="a", owner_pw="b")
+    monkeypatch.setattr(P, "MAX_PECA", 100_000)
+    ex = T.extrair(_grava(tmp_path, "p.html", _zip({"fechado.pdf": fechado, "grande.txt": "x" * 200_000})))
+    t = "\n".join(p["texto"] for p in ex["paginas"])
+    assert "protegido por senha" in t and "acima do teto de tamanho" in t and "segredo" not in t
+
+
+def test_linha_longa_de_planilha_nao_e_partida(tmp_path):
+    linha = " | ".join(f"item {i} R$ {i}.000,00" for i in range(120))
+    ex = T.extrair(_grava(tmp_path, "l.html", _zip({"orc.csv": linha})))
+    assert linha in "\n".join(p["texto"] for p in ex["paginas"])
+
+
+def test_nome_com_acento_divergente_no_indice_nao_barra_a_peca(tmp_path):
+    corpo = bytearray(_zip({"Certidao FGTS.pdf": _pdf("CRF valido ate 23/01/2024")}))
+    corpo[corpo.index(b"Certidao")+7:corpo.index(b"Certidao")+8] = b"_"          # só no cabeçalho local, como nos autos
+    ex = T.extrair(_grava(tmp_path, "c.html", bytes(corpo)))
+    t = "\n".join(p["texto"] for p in ex["paginas"])
+    assert "CRF valido ate 23/01/2024" in t and "[não lido" not in t
+
+
+@pytest.mark.skipif(not __import__("shutil").which("bsdtar"), reason="bsdtar ausente")
+def test_7z_e_aberto(tmp_path):
+    import subprocess
+    (tmp_path / "medicao.txt").write_text("BM 11 valor 48.072,00")
+    (tmp_path / "notas.zip").write_bytes(_zip({"nf.txt": "NF 77 dentro do zip"}))
+    subprocess.run(["bsdtar", "--format", "7zip", "-cf", str(tmp_path / "a.html"), "-C", str(tmp_path), "medicao.txt", "notas.zip"], check=True)
+    ex = T.extrair(tmp_path / "a.html")
+    t = "\n".join(p["texto"] for p in ex["paginas"])
+    assert ex["pacote"] and "BM 11 valor 48.072,00" in t and "NF 77 dentro do zip" in t
+
+
+def test_office_ilegivel_e_erro_visivel_e_nao_pagina_em_branco(tmp_path):
+    with pytest.raises(T.ErroPermanente, match="sem texto legível"):
+        T.extrair(_grava(tmp_path, "x.html", b"\xd0\xcf\x11\xe0" + b"\0" * 5000))

@@ -257,16 +257,19 @@ def perfil_documento(paginas: list[dict], motivo_invalido: str = "") -> str:
 # 5/12/2026: o PyMuPDF DIAGRAMA o HTML inteiro antes da 1ª página — um HTML do SEI de 4,6 MB passava de 31 min
 # (rc=124, 3 jobs do E4 na quarentena). Acima disto o HTML é lido pelo lxml (1 página); abaixo nada muda.
 HTML_GRANDE_BYTES = 1_000_000
+MAX_OFFICE = 3_000_000               # 23/12/2026: com 60 mil, a planilha de medição perdia o fim sem aviso
 
 
 def _paginas_html(arq: Path) -> list[dict]:
     """O texto do HTML grande como UMA página nativa (sem script/style), sem diagramar. O SEI também entrega planilha e
     documento do Office com extensão .html (o de 4,6 MB era um .xlsx): pelos bytes, esses vão ao extrator de Office da
-    casa (`sei.office_texto`, teto SEI_MAX_CHARS_DOC)."""
+    casa (`sei.office_texto`)."""
     corpo = arq.read_bytes()
     if corpo[:4] in (b"PK\x03\x04", b"\xd0\xcf\x11\xe0"):
         from compliance_agent.sei.office_texto import texto_de_office
-        t = texto_de_office(corpo)
+        t = texto_de_office(corpo, maximo=MAX_OFFICE)
+        if not t.strip():        # nunca «página em branco»: foi assim que mais de 200 pacotes sumiram sem alarme
+            raise ErroPermanente(f"{arq.name}: arquivo do Office de {len(corpo)} bytes sem texto legível")
         return [{"pagina": 1, "perfil": perfil_pagina(t, 0.0, 0), "chars": len(t.strip()), "imagem": 0.0, "tracos": 0,
                  "texto": t}]
     import lxml.html
@@ -280,14 +283,22 @@ def _paginas_html(arq: Path) -> list[dict]:
              "texto": t}]
 
 
+def _eh_ole(arq: Path) -> bool:
+    """.doc/.xls antigo: o PyMuPDF não o lê e o dava por nativo sem texto (23/12/2026: 16 peças)."""
+    with open(arq, "rb") as f:
+        return f.read(4) == b"\xd0\xcf\x11\xe0"
+
+
 def extrair(pdf: Path) -> dict:
     """Texto nativo e perfil de CADA página (1-based). PDF que não abre ⇒ ErroPermanente (o binário é o que é)."""
     import fitz
-    if pdf.suffix.lower() in (".html", ".htm") and pdf.stat().st_size > HTML_GRANDE_BYTES:
+    from compliance_agent.sei import pacote as PC
+    aberto = PC.documento(pdf)              # pacote ZIP: o PDF derivado, com todas as peças; senão, o próprio arquivo
+    if aberto == pdf and (_eh_ole(pdf) or (pdf.suffix.lower() in (".html", ".htm") and pdf.stat().st_size > HTML_GRANDE_BYTES)):
         paginas = _paginas_html(pdf)
     else:
         try:
-            doc = fitz.open(pdf)
+            doc = fitz.open(aberto)
         except (RuntimeError, ValueError) as e:
             raise ErroPermanente(f"{pdf.name}: não abre como documento ({type(e).__name__}: {str(e)[:120]})") from e
         paginas = []
@@ -305,7 +316,8 @@ def extrair(pdf: Path) -> dict:
                                 "imagem": round(fr, 4), "tracos": tr, "texto": t})
     composto = QUEBRA.join(p["texto"] for p in paginas)
     motivo = invalido(composto)
-    return {"paginas": paginas, "perfil": perfil_documento(paginas, motivo), "invalido": motivo,
+    return {**({"pacote": PC.VERSAO} if aberto != pdf else {}),
+            "paginas": paginas, "perfil": perfil_documento(paginas, motivo), "invalido": motivo,
             "texto_sha": sha256_texto(composto), "chars": len(composto.strip()),
             "escaneadas": [p["pagina"] for p in paginas if p["perfil"] == ESCANEADA]}
 
@@ -517,7 +529,7 @@ def extracao_feita(con, sha: str) -> dict | None:
         lat = ler_lateral(lateral_local(rel))
         if lat is not None and lat[1] == lat_sha and lat[0].get("entrada_sha") == sha \
                 and all(k in lat[0] for k in _CHAVES_EX):
-            return {k: lat[0][k] for k in _CHAVES_EX}
+            return {k: lat[0][k] for k in (*_CHAVES_EX, "pacote") if k in lat[0]}
     return None
 
 
@@ -584,11 +596,14 @@ def eventos_de(ef: dict) -> list[dict]:
 
 
 def _handler(payload: dict, ctx: Contexto) -> Resultado:
+    from compliance_agent.sei import pacote as PC
     processo, doc_id, sha = alvo_do(payload, ctx)
     con = conectar(payload.get("dsn"), payload.get("esquema"))
     try:
         pdf = localizar_binario(con, processo, doc_id, sha, payload.get("arquivo"))
-        ex = extracao_feita(con, sha) or extrair(pdf)        # O8.5: os mesmos bytes não são lidos duas vezes
+        ex = extracao_feita(con, sha)                        # O8.5: os mesmos bytes não são lidos duas vezes
+        if ex is None or (not ex.get("pacote") and (_eh_ole(pdf) or PC.eh_pacote(pdf))):     # lido «em branco» até 23/12: refaz
+            ex = extrair(pdf)
         lat = caminho_lateral(processo, doc_id, sha, "e4", Path(payload["raiz_texto"]) if payload.get("raiz_texto")
                               else None)
         lat_sha = gravar_lateral(lat, {"versao": VERSAO, "processo": processo, "doc_id": doc_id, "entrada_sha": sha,

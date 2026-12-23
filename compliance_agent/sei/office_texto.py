@@ -3,9 +3,9 @@
 Anexo em formato Office caía em `tipo=None` no `_conteudo_via_arvore` e sumia. Planilha
 de medição/faturamento e minuta Word são audit-críticas. Aqui extraímos o texto com as
 libs já presentes:
-  .xlsx  → openpyxl        .xls  → xlrd        .docx → python-docx
-O .doc binário antigo (OLE2 Word) NÃO é suportado (precisa antiword/libreoffice, ausentes)
-— devolve '' honesto, nunca explode. Detecção por magic bytes + content-type.
+  .xlsx  → openpyxl        .xls  → xlrd        .docx → python-docx        .xlsb → pyxlsb
+  .doc antigo → antiword (nos 4 nós desde 23/12/2026) e, se ele não ler, LibreOffice (só na VM-1)
+Sem leitor ou ilegível devolve '' honesto, nunca explode. Detecção por magic bytes + content-type.
 """
 from __future__ import annotations
 
@@ -64,6 +64,19 @@ def _do_xls(body: bytes) -> str:
     return "\n".join(linhas)
 
 
+def _do_xlsb(body: bytes) -> str:
+    from pyxlsb import open_workbook
+    linhas = []
+    with open_workbook(io.BytesIO(body)) as wb:
+        for nome in wb.sheets:
+            with wb.get_sheet(nome) as ws:
+                for row in ws.rows(sparse=True):
+                    cels = [str(c.v) for c in row if c.v is not None and str(c.v).strip()]
+                    if cels:
+                        linhas.append(" | ".join(cels))
+    return "\n".join(linhas)
+
+
 def _do_docx(body: bytes) -> str:
     import docx
     d = docx.Document(io.BytesIO(body))
@@ -77,7 +90,7 @@ def _do_docx(body: bytes) -> str:
 
 
 def _do_doc(body: bytes) -> str:
-    """.doc binário antigo (Word 97-2003) via LibreOffice headless → txt.
+    """.doc binário antigo (Word 97-2003): antiword e, se ele não ler, LibreOffice headless → txt.
 
     python-docx/xlrd não leem .doc antigo; o soffice converte. Perfil de usuário
     ÚNICO por chamada (permite runs concorrentes na recaptura); timeout próprio.
@@ -85,6 +98,16 @@ def _do_doc(body: bytes) -> str:
     import subprocess
     import tempfile
     from pathlib import Path
+    if shutil.which("antiword"):
+        with tempfile.NamedTemporaryFile(suffix=".doc") as f:
+            f.write(body)
+            f.flush()
+            try:       # -w 0: um parágrafo por linha
+                r = subprocess.run(["antiword", "-m", "UTF-8.txt", "-w", "0", f.name], capture_output=True, timeout=60, check=False)
+                if r.returncode == 0 and r.stdout.strip():
+                    return r.stdout.decode("utf-8", "replace")
+            except (subprocess.TimeoutExpired, OSError) as exc:
+                logger.debug("office_texto: antiword falhou (%s)", str(exc)[:60])
     if not shutil.which("soffice"):
         return ""
     with tempfile.TemporaryDirectory() as td:
@@ -103,13 +126,15 @@ def _do_doc(body: bytes) -> str:
         return out.read_text(encoding="utf-8", errors="ignore") if out.exists() else ""
 
 
-def texto_de_office(body: bytes, content_type: str = "") -> str:
-    """Texto de um anexo Office; '' se não for Office suportado (nunca levanta)."""
+def texto_de_office(body: bytes, content_type: str = "", maximo: int | None = None) -> str:
+    """Texto de um anexo Office; '' se não for Office suportado (nunca levanta). `maximo` = teto de caracteres."""
     if not body:
         return ""
     ct = (content_type or "").lower()
     tentativas = []
-    if body[:4] == _ZIP:
+    if body[:4] == _ZIP and b"xl/workbook.bin" in body:
+        tentativas = [_do_xlsb]
+    elif body[:4] == _ZIP:
         # zip = xlsx OU docx. content-type desempata; senão tenta os dois.
         if "sheet" in ct or "excel" in ct:
             tentativas = [_do_xlsx, _do_docx]
@@ -130,7 +155,7 @@ def texto_de_office(body: bytes, content_type: str = "") -> str:
         try:
             txt = fn(body).strip()
             if txt:
-                return txt[:_MAX]
+                return txt[:maximo or _MAX]
         except _ERROS_PARSE as exc:   # formato errado/corrompido/vazio → tenta o próximo
             logger.debug("office_texto: %s falhou (%s)", fn.__name__, str(exc)[:60])
     return ""

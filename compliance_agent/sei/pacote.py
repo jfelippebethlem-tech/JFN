@@ -1,0 +1,238 @@
+"""Pacote ZIP do SEI → UM documento legível por página (23/12/2026).
+
+O SEI entrega contratos, aditivos e orçamentos num .zip salvo com nome de .html ou .pdf. O E4 mandava o pacote ao leitor de
+Office, que devolvia vazio, e a peça ficava gravada como «página em branco»: mais de 200 pacotes, ~2.700 PDFs dentro, sem
+alarme. Aqui o pacote vira um PDF derivado: folha de rosto com o nome de cada peça, as páginas dela e, para planilha e texto, o
+teor em página nativa. Texto (E4), OCR (E5) e conferência abrem o MESMO derivado — a página escaneada de dentro do pacote vai ao
+OCR como qualquer outra. A versão continua sendo o sha256 do arquivo original; o derivado é regenerável.
+
+O que não se abre (senha, formato, tamanho) é DITO na folha da peça, nunca calado. ZIP é entrada não confiável: nada é gravado
+com o nome que vem de dentro, e há teto de peças, de bytes e de profundidade.
+"""
+from __future__ import annotations
+
+import io
+import logging
+import os
+import subprocess
+import tempfile
+import zipfile
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+VERSAO = "pacote-2"            # subir SEMPRE que a leitura mudar: o derivado fica guardado com ela no nome
+MAX_PECAS = 600
+MAX_PECA = 200 * 1024 * 1024
+MAX_TOTAL = 800 * 1024 * 1024
+MAX_OFFICE = 3_000_000
+_OUTROS = (b"7z\xbc\xaf", b"Rar!")    # abertos pelo bsdtar (libarchive)
+MAX_FUNDO = 3                       # zip dentro de zip dentro de zip
+_IGNORAR = ("__macosx/", ".ds_store", "thumbs.db", "desktop.ini")
+_IMAGEM = (".png", ".jpg", ".jpeg", ".jfif", ".tif", ".tiff", ".bmp", ".webp", ".gif")
+_OFFICE = (".xlsx", ".xlsm", ".xlsb", ".xls", ".docx", ".doc")
+_TEXTO = (".txt", ".csv", ".xml", ".html", ".htm", ".json", ".md")
+_FONTE = 7.0
+
+
+def _membros(zf: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
+    return [m for m in zf.infolist() if not m.is_dir() and not any(x in m.filename.lower() for x in _IGNORAR)]
+
+
+def eh_pacote(arq: Path) -> bool:
+    """ZIP de arquivos avulsos? .docx/.xlsx/.ods são ZIP por dentro e NÃO são pacote."""
+    try:
+        with open(arq, "rb") as f:
+            cab = f.read(4)
+        if cab in _OUTROS:
+            return True
+        if cab != b"PK\x03\x04":
+            return False
+        with zipfile.ZipFile(arq) as zf:
+            nomes = set(zf.namelist())
+    except (OSError, zipfile.BadZipFile, ValueError):
+        return False
+    return not ({"[Content_Types].xml", "mimetype"} & nomes)
+
+
+def _cabeca(arq: Path) -> bytes:
+    with open(arq, "rb") as f:
+        return f.read(4)
+
+
+def _nome(m: zipfile.ZipInfo) -> str:
+    """Sem o aviso de UTF-8 no ZIP, o Python lê o nome como cp437 e «Orçamento» vira «Or├ºamento»."""
+    if m.flag_bits & 0x800:
+        return m.filename
+    for cod in ("utf-8", "cp850"):
+        try:
+            return m.filename.encode("cp437").decode(cod)
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            continue
+    return m.filename
+
+
+def _pagina_de_texto(doc, linhas: list[str]) -> None:
+    """Uma página nativa com as linhas inteiras (a página alarga; quebrar a linha partiria o número da planilha)."""
+    linhas = [ln.replace("\t", "    ").encode("latin-1", "replace").decode("latin-1") for ln in linhas] or [""]
+    larg = min(14_000.0, max(595.0, 60 + max(len(ln) for ln in linhas) * _FONTE * 0.62))
+    pg = doc.new_page(width=larg, height=max(842.0, 60 + len(linhas) * _FONTE * 1.4))
+    pg.insert_text((30, 36), linhas, fontsize=_FONTE, lineheight=1.3)
+
+
+def _texto(doc, texto: str) -> None:
+    linhas = texto.splitlines()
+    for i in range(0, len(linhas), 400):
+        _pagina_de_texto(doc, linhas[i:i + 400])
+
+
+def _peca(doc, nome: str, dados: bytes) -> str:
+    """Acrescenta o teor da peça; devolve '' ou o motivo de não ter lido."""
+    import fitz
+    ext = os.path.splitext(nome.lower())[1]
+    if dados[:5] == b"%PDF-" or ext == ".pdf" or ext in _IMAGEM:
+        with fitz.open(stream=dados, filetype="pdf" if dados[:5] == b"%PDF-" or ext == ".pdf" else ext.lstrip(".")) as d:
+            if d.needs_pass:
+                return "protegido por senha"
+            if d.is_pdf:
+                doc.insert_pdf(d)
+            else:
+                with fitz.open("pdf", d.convert_to_pdf()) as p:
+                    doc.insert_pdf(p)
+        return ""
+    if ext in _OFFICE:
+        from compliance_agent.sei import office_texto as OT
+        t = OT.texto_de_office(dados, maximo=MAX_OFFICE)
+        if not t:
+            return "planilha ou documento do Office sem texto legível"
+        _texto(doc, t)
+        return f"lido até {MAX_OFFICE} caracteres; o resto do arquivo não foi lido" if len(t) >= MAX_OFFICE else ""
+    if ext in _TEXTO:
+        try:
+            t = dados.decode("utf-8")
+        except UnicodeDecodeError:
+            t = dados.decode("latin-1")
+        _texto(doc, t)
+        return ""
+    return f"formato {ext or 'sem extensão'} não tem leitor"
+
+
+def _ler(zf: zipfile.ZipFile, m: zipfile.ZipInfo) -> bytes:
+    """O nome no índice e o do cabeçalho divergem só no acento («Certid╞o» × «Certid_o») e o Python recusa a peça: 9 delas,
+    7 certidões de um processo. O CRC da peça continua conferido."""
+    try:
+        return zf.read(m)
+    except zipfile.BadZipFile as e:
+        if "header" not in str(e):
+            raise
+        zf.fp.seek(m.header_offset + 26)
+        n = int.from_bytes(zf.fp.read(2), "little")
+        zf.fp.seek(m.header_offset + 30)
+        m.orig_filename = zf.fp.read(n).decode("utf-8" if m.flag_bits & 0x800 else "cp437")
+        return zf.read(m)
+
+
+def _montar_outro(doc, corpo: bytes | Path, caminho: str, fundo: int, conta: dict) -> None:
+    """.7z e .rar: o bsdtar extrai para uma pasta temporária (ele recusa «..» e caminho absoluto) e só arquivo comum é lido."""
+    with tempfile.TemporaryDirectory() as td:
+        arq, fora = Path(td) / "pacote", Path(td) / "fora"
+        fora.mkdir()
+        arq.write_bytes(corpo if isinstance(corpo, bytes) else Path(corpo).read_bytes())
+        try:
+            lista = subprocess.run(["bsdtar", "-tvf", str(arq)], capture_output=True, text=True, errors="replace", timeout=120)
+            total = sum(int(x[4]) for ln in lista.stdout.splitlines() if len(x := ln.split()) > 5 and x[4].isdigit())
+            if total > MAX_TOTAL:
+                raise ValueError(f"{total} bytes, acima do teto de tamanho")
+            r = subprocess.run(["bsdtar", "-xf", str(arq), "-C", str(fora)], capture_output=True, text=True, errors="replace", timeout=600)
+            motivo = "" if r.returncode == 0 else f"extração incompleta: {r.stderr.strip()[-120:]}"
+        except (OSError, subprocess.SubprocessError, ValueError) as e:
+            motivo = f"pacote não abre ({str(e)[:120]})"
+        for p in sorted(x for x in fora.rglob("*") if x.is_file() and not x.is_symlink()):
+            nome, n = str(p.relative_to(fora)), p.stat().st_size
+            if any(x in nome.lower() for x in _IGNORAR):
+                continue
+            conta["pecas"] += 1
+            barra = _barrada(n, conta)
+            _folha(doc, caminho + nome, None if barra else p.read_bytes(), barra, fundo, conta)
+        if motivo:
+            conta["nao_lidas"] += 1
+            _pagina_de_texto(doc, [f"[não lido: {motivo}]"])
+
+
+def _barrada(tamanho: int, conta: dict) -> str:
+    if conta["pecas"] > MAX_PECAS:
+        return f"acima do teto de {MAX_PECAS} peças"
+    if tamanho > MAX_PECA or conta["bytes"] + tamanho > MAX_TOTAL:
+        return f"{tamanho} bytes, acima do teto de tamanho"
+    return ""
+
+
+def _folha(doc, nome: str, dados: bytes | None, motivo: str, fundo: int, conta: dict) -> None:
+    """Folha de rosto da peça + o teor dela, ou o motivo de não ter lido. Pacote dentro de pacote é aberto."""
+    conta["bytes"] += len(dados or b"")
+    if dados is not None and (dados[:4] in _OUTROS or dados[:4] == b"PK\x03\x04" and nome.lower().endswith(".zip")):
+        if fundo < MAX_FUNDO:
+            try:
+                return _montar(doc, dados, nome + " › ", fundo + 1, conta)
+            except (zipfile.BadZipFile, ValueError) as e:
+                motivo = f"pacote interno ilegível ({type(e).__name__})"
+        else:
+            motivo = "pacote dentro de pacote, fundo demais"
+        dados = None
+    capa = doc.page_count
+    _pagina_de_texto(doc, [f"=== {nome} ==="])
+    if dados is not None:
+        try:
+            motivo = _peca(doc, nome, dados)
+        except (RuntimeError, ValueError, OSError, KeyError) as e:       # peça hostil não derruba o pacote
+            motivo = f"não abre ({type(e).__name__})"
+    if motivo:
+        conta["nao_lidas"] += 1
+        doc[capa].insert_text((30, 60), [f"[não lido: {motivo}]"], fontsize=_FONTE)
+
+
+def _montar(doc, corpo: bytes | Path, caminho: str, fundo: int, conta: dict) -> None:
+    if (corpo[:4] if isinstance(corpo, bytes) else _cabeca(corpo)) in _OUTROS:
+        return _montar_outro(doc, corpo, caminho, fundo, conta)
+    with zipfile.ZipFile(io.BytesIO(corpo) if isinstance(corpo, bytes) else corpo) as zf:
+        for m in _membros(zf):
+            nome = caminho + _nome(m)
+            conta["pecas"] += 1
+            motivo, dados = _barrada(m.file_size, conta) or ("protegido por senha" if m.flag_bits & 0x1 else ""), None
+            if not motivo:
+                try:
+                    dados = _ler(zf, m)
+                except (zipfile.BadZipFile, NotImplementedError, OSError, ValueError, RuntimeError, EOFError) as e:
+                    motivo = f"pacote danificado nesta peça ({type(e).__name__})"
+            _folha(doc, nome, dados, motivo, fundo, conta)
+
+
+def documento(arq: Path) -> Path:
+    """O caminho a ABRIR: o próprio arquivo ou, se ele é um pacote, o PDF derivado dele (feito uma vez por máquina)."""
+    arq = Path(arq)
+    if not eh_pacote(arq):
+        return arq
+    import fitz
+    from compliance_agent.aplicacao.estagios import arvore as A
+    from compliance_agent.aplicacao.estagios.binario_onde import sha256_arquivo
+    destino = Path(A.RAIZ) / "data" / "binario_cache" / f"{VERSAO}-{sha256_arquivo(arq)[:32]}.pdf"
+    if destino.is_file() and destino.stat().st_size:
+        return destino
+    conta = {"pecas": 0, "bytes": 0, "nao_lidas": 0}
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    doc = fitz.open()
+    try:
+        _montar(doc, arq, "", 1, conta)
+        if not doc.page_count:
+            _pagina_de_texto(doc, ["[pacote sem nenhuma peça]"])
+        fd, tmp = tempfile.mkstemp(dir=destino.parent, suffix=".tmp")
+        os.close(fd)
+        try:
+            doc.save(tmp, garbage=1, deflate=True)
+            os.replace(tmp, destino)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+    finally:
+        doc.close()
+    logger.info("pacote %s: %d peças, %d não lidas", arq.name, conta["pecas"], conta["nao_lidas"])
+    return destino

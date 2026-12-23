@@ -147,7 +147,8 @@ def _paginas_cinza(pdf: Path, paginas: list[int]):
         return
     import fitz
     import numpy as np
-    with fitz.open(pdf) as doc:
+    from compliance_agent.sei import pacote as PC
+    with fitz.open(PC.documento(pdf)) as doc:
         for n in paginas:
             if 1 <= n <= min(doc.page_count, O.MAX_PAGINAS):
                 pix = doc.load_page(n - 1).get_pixmap(dpi=DPI_BARRAS, colorspace=fitz.csGRAY)

@@ -1,6 +1,6 @@
 # LOCK GERADO por tools/lock_dependencias.py — não editar à mão; regenerar: python tools/lock_dependencias.py
 # Instalar: pip install --require-hashes -r <este arquivo>   (torch CPU vem pelos --find-links abaixo)
-# entrada: requirements.txt sha256=c541ce1b5d56025ff9683e03f7d4d3e0d444d303c3ad14ea5a3aede45b22b3dc
+# entrada: requirements.txt sha256=f23220136afc065b4dac1743b15cc5104c82e7469de576edf81337e38c3ee156
 --find-links https://download.pytorch.org/whl/torch/
 --find-links https://download.pytorch.org/whl/torchvision/
 
@@ -3012,6 +3012,12 @@ python-multipart==0.0.34 \
     #   -r requirements.txt
 pyvis==0.3.2 \
     --hash=sha256:5720c4ca8161dc5d9ab352015723abb7a8bb8fb443edeb07f7a322db34a97555
+    # via
+    #   -c requirements-sei.lock
+    #   -r requirements.txt
+pyxlsb==1.0.10 \
+    --hash=sha256:8062d1ea8626d3f1980e8b1cfe91a4483747449242ecb61013bc2df85435f685 \
+    --hash=sha256:87c122a9a622e35ca5e741d2e541201d28af00fb46bec492cfa9586890b120b4
     # via
     #   -c requirements-sei.lock
     #   -r requirements.txt

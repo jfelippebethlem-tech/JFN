@@ -492,10 +492,11 @@ def ler_pdf(pdf: Path | str, paginas: list[int] | None = None, max_paginas: int 
     (os mesmos pixels RGB; o Tesseract recebe a mesma imagem)."""
     import fitz
     from PIL import Image
+    from compliance_agent.sei import pacote as PC
     from compliance_agent.sei.ocr_docs import _ocr_tesseract
     textos: dict[str, list[str]] = {"tesseract": [], "pdf_nativo": []}
     seg: dict[int, float] = {}
-    with contextlib.nullcontext(raster.documento(pdf)) if raster is not None else fitz.open(pdf) as doc:
+    with contextlib.nullcontext(raster.documento(pdf)) if raster is not None else fitz.open(PC.documento(pdf)) as doc:
         alvo = [p for p in (paginas or range(1, doc.page_count + 1)) if 1 <= p <= doc.page_count][:max_paginas]
         for p in alvo:
             t0 = time.monotonic()
