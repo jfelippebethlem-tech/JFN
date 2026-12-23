@@ -197,7 +197,12 @@ def test_contido_nao_lanca(con, esquema_tmp):
 
 @precisa_pg
 @pytest.mark.skipif(not S.systemd_disponivel(), reason="systemd do usuário não aceita escopo transitório aqui")
-def test_eco_ponta_a_ponta_em_escopo_systemd(con, esquema_tmp):
+def test_eco_ponta_a_ponta_em_escopo_systemd(con, esquema_tmp, monkeypatch):
+    """Na fatia `jfn-coletor` da VM-2 o nftables recusa a porta sorteada do banco descartável do portão: o filho saía
+    «adiado» e a publicação reprovava sempre que o teste caía lá (23/12/2026, duas vezes). Aqui a fatia é a do teste."""
+    montar = S.montar_comando
+    monkeypatch.setattr(S, "montar_comando", lambda *a, **k: [
+        x.replace("jfn-coletor.slice", "jfn-teste.slice") for x in montar(*a, **k)])
     fila.enfileirar(con, "eco", "eco:systemd")
     sup = _sup(esquema_tmp, isolamento="systemd")
     try:
@@ -205,7 +210,7 @@ def test_eco_ponta_a_ponta_em_escopo_systemd(con, esquema_tmp):
         tot = sup.drenar(120)
     finally:
         sup.fechar()
-    assert tot["feito"] == 1, tot
+    assert tot["feito"] == 1, (tot["adiado"], con.execute("SELECT erro_resumo FROM jobs").fetchall())
 
 
 def test_escopo_com_nome_e_morto_inteiro(monkeypatch):
