@@ -318,6 +318,7 @@ class ComFolha(FontesFalsas):
 
 def _com_linha(nome, tmp_path, monkeypatch, texto):
     """E5 cuja linha lida tem a bbox do texto (o Falso do E5 põe uma bbox de 2 px)."""
+    monkeypatch.setattr(C, "_esperar_cota", lambda: None)      # o PG de teste não tem medição da cota: ia esperar
     ler = Falso.ler
     monkeypatch.setattr(Falso, "ler", lambda self, pdf, pags: {
         n: O.Leitura(le.texto, [{"texto": le.texto, "bbox": [10, 10, 80, 60], "conf": 0.9}], 100, 200)

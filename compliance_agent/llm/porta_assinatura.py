@@ -2,7 +2,7 @@
 """As duas chaves que tiram o Claude de uma tarefa, lidas do ambiente (o supervisor do fluxo as exporta do PG:
 `fluxo/interruptores.py`, chaves `sem_assinatura` e `opus_fora_pericia`).
 
-Moravam em `tools/freebuff_p.py`. O freebuff saiu do sistema em 23/12/2026 (dono: «tira o freebuff do sistema pq nao
+Moravam no módulo do freebuff. O freebuff saiu do sistema em 23/12/2026 (dono: «tira o freebuff do sistema pq nao
 funciona»): com a chave ligada a tarefa ESPERA a assinatura — nenhuma outra IA julga no lugar dela."""
 from __future__ import annotations
 
