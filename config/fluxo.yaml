@@ -1777,7 +1777,7 @@ rotinas:
     origem: [novo-20261223-texto-corrente]
     efeito: {descricao: 'Textos em corrente no it-campo: rodou até o fim', so_rc: 'rc 0 + JSON com quantos feitos, adiados e reprovados'}
   arquivar_corrente_itcampo:
-    estagio: E7
+    estagio: E17
     descricao: 'Cópia dos originais (E7) em corrente no it-campo: mesma conferência de md5 antes de apagar, sem abrir dois Python por arquivo (23/12/2026: 17 s por arquivo de 75 KB e 294 mil na fila)'
     comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, arquivar, --no, itcampo, --minutos, '13', --paralelo, '3']
     nos: [itcampo]
