@@ -230,3 +230,16 @@ def test_numero_com_caractere_ilegivel_nao_confirma_o_pedaco_legivel():
     from compliance_agent.aplicacao.estagios import ocr_recorte as R
     assert R._lidos("?3/05/2025") == set() == R._lidos("?40,00") == R._lidos("R$ 1.2?4,00") == R._lidos("09/06/202?")
     assert R._lidos("Pago? R$ 340,00 em 23/05/2025") == {("valor", "340.00"), ("data", "2025-05-23")}
+
+
+def test_troca_o_numero_inteiro_nunca_um_pedaco():
+    """23/12/2026, produção: «240,44» → «1.240.441.947,45» trocava o pedaço e deixava os restos do número em volta."""
+    from compliance_agent.aplicacao.estagios.ocr_recorte import _trecho
+    assert _trecho("capital de R$ 1.240,441,947,45 dividido", "240,44", "1.240.441.947,45") == "1.240,441,947,45"
+    assert _trecho("VALOR: R$ 114,480,00 (cento", "480,00", "114.480,00") == "114,480,00"
+    assert _trecho("em 09/06/2028.", "09/06/2028", "09/06/2026") == "09/06/2028"
+    assert _trecho("de 9/09/2026 em", "9/09/2026", "19/09/2026") == "9/09/2026"           # dígito perdido, número inteiro
+    for texto, lit, novo in (("R$ 1. 240,44", "240,44", "1.240,44"), ("R$ 240,44 1", "240,44", "240,45"),
+                             ("7,1.240,44", "240,44", "1.240,44"), ("240,44 e 240,44", "240,44", "1.240,44"),
+                             ("R$ 99.480,00", "480,00", "114.480,00")):
+        assert _trecho(texto, lit, novo) is None, texto

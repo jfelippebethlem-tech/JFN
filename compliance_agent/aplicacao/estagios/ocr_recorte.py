@@ -234,6 +234,24 @@ def _unico(texto: str, tipo: str) -> dict | None:
     return achados[0] if len(achados) == 1 else None
 
 
+_RX_CORRIDA = re.compile(r"\d(?:[\d.,/-]*\d)?")
+
+
+def _trecho(texto: str, literal: str, novo: str) -> str | None:
+    """O número INTEIRO impresso que contém `literal` (o que se troca por `novo`), ou None se há dúvida. 23/12/2026: em
+    «1.240,441,947,45» o extrator lê só «240,44»; trocar esse pedaço deixava os restos em volta e estragava o texto.
+    Vale se o número inteiro é o próprio literal ou tem tantos dígitos quantos o novo, e nada de número encostado."""
+    if texto.count(literal) != 1:
+        return None
+    i = texto.index(literal)
+    m = next((m for m in _RX_CORRIDA.finditer(texto) if m.start() <= i and i + len(literal) <= m.end()), None)
+    if m is None or re.search(r"[\d.,/]\s?$", texto[:m.start()]) or re.match(r"\s?[.,/]?\d", texto[m.end():]):
+        return None
+    inteiro = m.group()
+    digitos = [sum(ch.isdigit() for ch in x) for x in (inteiro, novo)]
+    return inteiro if texto.count(inteiro) == 1 and (inteiro == literal or digitos[0] == digitos[1]) else None
+
+
 def correcoes(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple[str, str]], segundo) -> list[dict]:
     """Erro PROVADO do OCR: [{tipo, pagina, de, para, norma_de, norma_para, bbox, leituras, recorte_sha}].
 
@@ -251,14 +269,17 @@ def correcoes(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple[str, 
             continue
         linha = next(ln["texto"] for ln in pg["linhas"] if [float(v) for v in ln.get("bbox") or []] == bbs[0])
         velho = [x for x in P.extrair(linha, tolerante=True) if x["tipo"] == r["tipo"]]
-        if len(velho) != 1 or velho[0]["norma"] != r["norma"] or (pg.get("texto") or "").count(velho[0]["literal"]) != 1:
+        if len(velho) != 1 or velho[0]["norma"] != r["norma"]:
+            continue
+        de = _trecho(pg.get("texto") or "", velho[0]["literal"], novo["literal"])
+        if de is None or _trecho(linha, velho[0]["literal"], novo["literal"]) != de:
             continue
         n = int(r["pagina"])
         if n not in imagens:
             imagens[n] = next(i for _, i, _, _ in O._imagens(pdf, [n]))
         c = recortar(imagens[n], bbs[0])
         if c is not None:
-            cand.append((r, velho[0], novo, bbs[0], c))
+            cand.append((r, de, novo, bbs[0], c))
     if not cand:
         return []
     lidos: dict[str, str] = {}
@@ -268,12 +289,12 @@ def correcoes(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple[str, 
     except LeitorIndisponivel as e:              # sem a 2ª leitura não há correção: o número segue pendente
         logger.warning("2ª leitura (%s) indisponível, %d número(s) seguem pendentes: %s", segundo.motor(), len(cand), e)
     out = []
-    for r, velho, novo, bb, c in cand:
+    for r, de, novo, bb, c in cand:
         sha = hashlib.sha256(c.tobytes()).hexdigest()
         outro = _unico(lidos.get(sha) or "", r["tipo"])
         if outro is None or outro["norma"] != novo["norma"]:
             continue
-        out.append({"tipo": r["tipo"], "pagina": int(r["pagina"]), "de": velho["literal"], "para": novo["literal"],
+        out.append({"tipo": r["tipo"], "pagina": int(r["pagina"]), "de": de, "para": novo["literal"],
                     "norma_de": r["norma"], "norma_para": novo["norma"], "bbox": bb, "recorte_sha": sha,
                     "leituras": {r["motor"]: r["texto"], segundo.motor(): lidos[sha]}})
     return out
