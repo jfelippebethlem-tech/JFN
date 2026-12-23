@@ -52,3 +52,9 @@ def test_comunidade_renumerada_pelo_graphify_nao_recalcula(monkeypatch):
     m = _modulo(monkeypatch, pedidos)
     con = _Con("GRAPH", [('Community 474 - "a.py"', "Nodes", "velho")])
     assert m.vetores(con, 7, "GRAPH", [('Community 501 - "a.py"', "Nodes")]) == ["velho"] and not pedidos
+
+
+def test_relatorio_do_graphify_nao_gasta_vetor(monkeypatch):
+    pedidos = []
+    m = _modulo(monkeypatch, pedidos)
+    assert m.vetores(None, 7, "GRAPH_REPORT", [("A", "um"), ("B", "dois")], "graphify") == [None, None] and not pedidos

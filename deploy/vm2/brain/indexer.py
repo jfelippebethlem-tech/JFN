@@ -87,9 +87,16 @@ def _titulo(h: str | None) -> str:
     return re.sub(r"^Community \d+ - ", "", h or "")
 
 
-def vetores(c, nota_id: int | None, title: str, pieces: list[tuple[str | None, str]]) -> list:
+# O relatório do graphify muda a cada publicação e é lista de nomes de função, que a busca por palavra acha melhor. Os 1.946
+# vetores dele refeitos custaram ~9 h em 24 h na máquina do banco (23/12/2026), depois de duas curas que só reaproveitavam.
+SEM_VETOR = {"graphify"}
+
+
+def vetores(c, nota_id: int | None, title: str, pieces: list[tuple[str | None, str]], fonte: str = "") -> list:
     """Um vetor por trecho; o de trecho que não mudou vem do banco. 22/12/2026: editar uma linha recalculava a nota inteira
     (112 mil trechos gravados para 14 mil vivos; rodada de 50 min e 2,5 GB na VM-2)."""
+    if fonte in SEM_VETOR:
+        return [None] * len(pieces)
     ja: dict[tuple[str, str], object] = {}
     chaves = [(_titulo(h), t) for h, t in pieces]
     if nota_id is not None:
@@ -123,7 +130,7 @@ def run(full: bool = False) -> dict:
             slug = slugify(p.stem)
             tags = tags_of(fm, body)
             pieces = chunk(title, body)
-            vecs = vetores(c, prev[0] if prev else None, title, pieces)
+            vecs = vetores(c, prev[0] if prev else None, title, pieces, src)
             mtime = datetime.fromtimestamp(p.stat().st_mtime, timezone.utc)
             with c.transaction():
                 if prev:
