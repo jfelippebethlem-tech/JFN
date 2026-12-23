@@ -2052,3 +2052,35 @@ def test_pedido_que_chegou_ao_cache_durante_o_download_serve(tmp_path):
     with tarfile.open(tar, "w") as tf:
         tf.add(alvo, arcname="a.pdf")
     assert A._tirar_do_pacote(tar, {"nome": "a.pdf", "md5": A.hashes(alvo)[0]}, [], alvo, tmp_path) == alvo
+
+
+def test_snapshot_nao_recomeca_quando_outro_processo_grava(tmp_path, monkeypatch):
+    """23/12/2026: o backup do compliance.db recomeçava do zero a cada gravação alheia e estourava o prazo de 3 h."""
+    import gzip
+    import sqlite3
+
+    from compliance_agent import armazenamento as A
+    base = tmp_path / "viva.db"
+    con = sqlite3.connect(base)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("CREATE TABLE t(x)")
+    con.executemany("INSERT INTO t VALUES (?)", [("z" * 900,)] * 20_000)
+    con.commit()
+    outro = sqlite3.connect(base)
+    passos = []
+
+    class Origem(sqlite3.Connection):
+        def backup(self, destino, **kw):
+            def progresso(_, falta, total):
+                passos.append(falta)
+                if len(passos) in (5, 15, 25):
+                    outro.execute("INSERT INTO t VALUES ('gravado durante a cópia')")
+                    outro.commit()
+            return super().backup(destino, pages=200, progress=progresso)
+    real = sqlite3.connect
+    monkeypatch.setattr(A.sqlite3, "connect", lambda *a, **k: real(*a, factory=Origem, **k))
+    gz = A.snapshot_sqlite_gz(base, tmp_path / "copia.db.gz")
+    assert passos == sorted(passos, reverse=True) and len(passos) > 25
+    (tmp_path / "volta.db").write_bytes(gzip.decompress(gz.read_bytes()))
+    assert real(tmp_path / "volta.db").execute("SELECT count(*) FROM t").fetchone()[0] == 20_000
+    assert real(base).execute("SELECT count(*) FROM t").fetchone()[0] == 20_003

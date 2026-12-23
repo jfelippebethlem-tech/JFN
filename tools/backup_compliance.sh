@@ -4,7 +4,7 @@
 # vault/refatoracao/decisoes-delegadas-infra-20261124.md): DIÁRIO, pela porta única (classe backup_db =
 # insubstituível: Drive + 2ª cópia no 1º remoto grátis de `segunda_copia` que couber — o pré-voo recusa o que
 # estouraria o grátis) e retenção pela porta (`armazenamento podar`).
-#   quick_check → snapshot consistente A QUENTE (API de backup do SQLite em lotes, não trava escritores) +
+#   snapshot consistente A QUENTE (API de backup do SQLite em lotes, não trava escritores) +
 #   quick_check do snapshot + gzip → guardar (hash conferido em cada cópia ANTES de apagar o local) → podar.
 # Retenção (cabe no grátis: ~1,7 GB por cópia em 24/11): Drive guarda as 7 mais novas; cada outro remoto, as 2 mais
 # novas DELE. A poda não roda se o backup de hoje não cumpriu a política (o de ontem não some por causa de hoje).
@@ -30,9 +30,8 @@ DIAS_PRINCIPAL="${BACKUP_DIAS_PRINCIPAL:-30}"
 ARQUIVO="${BACKUP_ARQUIVO:-hd2}"
 mkdir -p data/backups
 
-# 1) integridade — não faz backup de base corrompida sem avisar
-INT=$($PY -c "import sqlite3;print(sqlite3.connect('$DB').execute('PRAGMA quick_check(1)').fetchone()[0])" 2>&1)
-if [ "$INT" != "ok" ]; then echo "[backup] ⛔ integrity FALHOU: $INT"; exit 1; fi
+# 1) integridade: quem confere é o quick_check da CÓPIA (passo 2) — página corrompida na base vem corrompida na cópia, e
+# base corrompida não sobe. Conferir também a base viva era o mesmo trabalho duas vezes (45 min em 23/12/2026).
 
 # sobra CRUA (.db) de tentativa que morreu no meio: a trava desta rotina garante que nenhuma está em uso. 22/12/2026: 7
 # cópias de até 9,7 GB (44 GB) num dia levaram o disco da VM-1 a 84%

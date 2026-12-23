@@ -2276,11 +2276,17 @@ def estado_nuvens(rc: Rclone) -> dict:
 
 def snapshot_sqlite_gz(origem: Path, destino_gz: Path) -> Path:
     """Cópia CONSISTENTE de um banco vivo (API de backup do SQLite, em lotes com pausa: não trava escritores),
-    `quick_check` e gzip -1 (nice/ionice). Nunca toca o original."""
+    `quick_check` e gzip -1 (nice/ionice). Nunca toca o original.
+    Em WAL a leitura fica aberta do começo ao fim: sem isso, cada gravação de outro processo entre dois lotes faz o SQLite
+    RECOMEÇAR a cópia do zero (23/12/2026: 13,9 GB escritos para uma base de 9,7 GB; o backup estourava 3 h). Fora do WAL
+    a leitura aberta travaria quem grava: ali segue lote a lote."""
     cru = destino_gz.with_suffix("")
     cru.parent.mkdir(parents=True, exist_ok=True)
     s = sqlite3.connect(str(origem), timeout=120)
     b = sqlite3.connect(str(cru))
+    if s.execute("PRAGMA journal_mode").fetchone()[0] == "wal":
+        s.execute("BEGIN")
+        s.execute("SELECT count(*) FROM sqlite_master").fetchone()      # é a 1ª leitura que fixa o instante
     with b:
         s.backup(b, pages=4000, sleep=0.02)
     b.close()
