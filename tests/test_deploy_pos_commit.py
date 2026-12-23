@@ -109,9 +109,9 @@ def test_ponte_sobe_antes_do_restart_e_sai_no_fim(tmp_path):
     env["_g"]("add", "rotas/x.py"); env["_g"]("commit", "-qm", "rota")
     _rodar(tmp_path, env)
     feitos = (tmp_path / "systemctl.log").read_text().splitlines()
-    sobe = next(i for i, x in enumerate(feitos) if x.startswith("systemd-run") and "--unit=jfn-ponte" in x)
+    sobe = next(i for i, x in enumerate(feitos) if x.startswith("systemd-run") and "--unit=jfn-painel-troca" in x)
     troca = feitos.index("--user restart jfn.service")
-    assert sobe < troca < max(i for i, x in enumerate(feitos) if x == "--user stop jfn-ponte.service")
+    assert sobe < troca < max(i for i, x in enumerate(feitos) if x == "--user stop jfn-painel-troca.service")
     est = json.loads((repo / "data" / "deploy_estado.json").read_text())
     assert est["ponte"] == "sim" and est["quedas"] == 0
 
@@ -148,3 +148,13 @@ def test_codigo_que_nao_sobe_nao_derruba_o_painel(tmp_path):
     assert "restart" not in (tmp_path / "systemctl.log").read_text()
     est = json.loads((repo / "data" / "deploy_estado.json").read_text())
     assert est["ok"] is False and "anterior" in est["motivo"]
+
+
+def test_unidade_da_troca_nao_usa_nome_de_servico_que_ja_existe():
+    """23/12/2026: a instância da troca se chamava `jfn-ponte`, o nó Tailscale das sessões da nuvem, e o deploy o parou."""
+    import re
+    raiz = Path(__file__).resolve().parents[1]
+    usadas = set(re.findall(r"--unit=([\w-]+)", (raiz / "tools/deploy_pos_commit.sh").read_text(encoding="utf-8")))
+    instaladas = {m for f in raiz.glob("tools/**/*.sh") if f.name != "deploy_pos_commit.sh"
+                  for m in re.findall(r"systemd/user/([\w-]+)\.service", f.read_text(encoding="utf-8", errors="ignore"))}
+    assert usadas and "jfn-ponte" in instaladas and not usadas & instaladas

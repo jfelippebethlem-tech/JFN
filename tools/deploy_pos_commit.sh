@@ -46,25 +46,26 @@ export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}   # gancho de agen
 log "deploy ${base:0:8}..${head:0:8}: $(echo "$mudou" | wc -l) arquivo(s) de código — reiniciando jfn.service"
 # os derivados tipo cache do grafo pedem rotas ao painel: durante o restart esperam (propagacao._deploy_em_curso)
 touch data/.deploy_em_curso
-trap 'rm -f data/.deploy_em_curso; systemctl --user stop jfn-ponte.service >/dev/null 2>&1' EXIT
+trap 'rm -f data/.deploy_em_curso; systemctl --user stop jfn-painel-troca.service >/dev/null 2>&1' EXIT
 # Troca sem queda (22/12/2026: 45 a 95 s fora do ar por publicação): uma instância leve, já com o código novo, escuta a
 # mesma porta (SO_REUSEPORT) enquanto o jfn.service reinicia. Sem ela (código antigo no ar, porta ocupada) vale o de antes.
 raiz=$(pwd)
-systemctl --user stop jfn-ponte.service >/dev/null 2>&1
-systemd-run --user --collect --quiet --unit=jfn-ponte -p WorkingDirectory="$raiz" -p MemoryHigh=2G -p CPUWeight=800 \
+# 23/12/2026: o nome era `jfn-ponte`, que já é o nó Tailscale das sessões da nuvem — a 1ª publicação o derrubou.
+systemctl --user stop jfn-painel-troca.service >/dev/null 2>&1
+systemd-run --user --collect --quiet --unit=jfn-painel-troca -p WorkingDirectory="$raiz" -p MemoryHigh=2G -p CPUWeight=800 \
   -p TimeoutStopSec=30 --setenv=JFN_PONTE=1 --setenv=JFN_DATA_DIR="$raiz/data" --setenv=JFN_HOST=127.0.0.1 \
   --setenv=COOKIE_SECURE=1 "$raiz/.venv/bin/python" "$raiz/server.py" --port 8000 --porta-saude 8101 >> "$LOG" 2>&1
 ponte=nao
 fim=$(( $(date +%s) + ${DEPLOY_PONTE_S:-150} ))
-while [ "$(date +%s)" -lt "$fim" ] && systemctl --user is-active -q jfn-ponte.service; do
+while [ "$(date +%s)" -lt "$fim" ] && systemctl --user is-active -q jfn-painel-troca.service; do
   [ "$(curl -s -m 20 -o /dev/null -w '%{http_code}' http://127.0.0.1:8101/api/sistema/propagacao)" = 200 ] && { ponte=sim; break; }
   sleep 2
 done
 # código novo que nem sobe não derruba o que está no ar (a porta ocupada é só o serviço antigo, sem SO_REUSEPORT)
-if [ $ponte = nao ] && ! systemctl --user is-active -q jfn-ponte.service \
-   && ! journalctl --user -u jfn-ponte.service --since "-5 min" --no-pager 2>/dev/null | grep -q "Address already in use"; then
+if [ $ponte = nao ] && ! systemctl --user is-active -q jfn-painel-troca.service \
+   && ! journalctl --user -u jfn-painel-troca.service --since "-5 min" --no-pager 2>/dev/null | grep -q "Address already in use"; then
   log "FALHOU: ${head:0:8} não sobe — o painel segue no código anterior"
-  estado false "a instância de prova de ${head:0:8} não subiu; painel mantido no código anterior (journalctl --user -u jfn-ponte)"
+  estado false "a instância de prova de ${head:0:8} não subiu; painel mantido no código anterior (journalctl --user -u jfn-painel-troca)"
   exit 0
 fi
 SAUDE_URL=$BASE_URL
@@ -75,7 +76,7 @@ SAUDE_URL=$BASE_URL
     sleep 1
   done ) 9>&- &
 if ! systemctl --user restart jfn.service >> "$LOG" 2>&1; then
-  systemctl --user stop jfn-ponte.service >/dev/null 2>&1
+  systemctl --user stop jfn-painel-troca.service >/dev/null 2>&1
   log "FALHOU: systemctl restart"; estado false "systemctl --user restart jfn.service falhou"; exit 0
 fi
 
@@ -99,7 +100,7 @@ done
 for r in /api/ao-vivo/estado /api/ao-vivo/conferencia-opus /api/pericia/integrais /api/comparador/economia /api/casos; do
   curl -s -o /dev/null --max-time 120 "$SAUDE_URL$r"
 done
-systemctl --user stop jfn-ponte.service >/dev/null 2>&1
+systemctl --user stop jfn-painel-troca.service >/dev/null 2>&1
 rm -f data/.deploy_em_curso
 quedas=$(grep -c . data/.deploy_quedas)
 echo "$head" > "$ULTIMO"
