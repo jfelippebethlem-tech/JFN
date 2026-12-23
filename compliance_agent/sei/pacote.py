@@ -14,6 +14,7 @@ from __future__ import annotations
 import io
 import logging
 import os
+import re
 import subprocess
 import tempfile
 import zipfile
@@ -205,6 +206,17 @@ def _montar(doc, corpo: bytes | Path, caminho: str, fundo: int, conta: dict) -> 
                 except (zipfile.BadZipFile, NotImplementedError, OSError, ValueError, RuntimeError, EOFError) as e:
                     motivo = f"pacote danificado nesta peça ({type(e).__name__})"
             _folha(doc, nome, dados, motivo, fundo, conta)
+
+
+_RX_PECA = re.compile(r"^\f?=== (.+) ===[ \t]*$", re.M)
+
+
+def pecas(texto: str) -> list[tuple[str, str]]:
+    """(nome, teor com a folha de rosto) de cada peça do texto de um pacote; [] se o texto não é de pacote."""
+    m = list(_RX_PECA.finditer(texto))
+    if not m or texto[:m[0].start()].strip():
+        return []
+    return [(x[1], texto[0 if i == 0 else x.start():m[i + 1].start() if i + 1 < len(m) else len(texto)]) for i, x in enumerate(m)]
 
 
 def documento(arq: Path) -> Path:

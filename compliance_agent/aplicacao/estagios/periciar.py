@@ -668,6 +668,36 @@ def so_o_comeco(titulo: str, texto: str, alvo: int = ALVO_CHARS) -> int | None:
     return fim if fim > alvo // 2 else alvo
 
 
+MEDICAO_NO_PACOTE_CHARS = 300_000        # medição, fatura… dentro de pacote vai inteira até aqui (há planilha de 3 milhões)
+
+
+def _pacote_aparado(texto: str, alvo: int) -> str | None:
+    """Pacote (ZIP) com o corte de `so_o_comeco` PEÇA A PEÇA, pelo nome de cada uma: a planilha enorme não esconde o contrato
+    que vem depois dela, nem vai inteira porque o pacote se chama «Anexo». None = nada a cortar."""
+    from compliance_agent.sei import pacote as PC
+    out, cortou = [], False
+    for nome, teor in PC.pecas(texto):
+        n = so_o_comeco(nome, teor, alvo)
+        if n is None and len(teor) >= PLANILHA_MIN_CHARS and re.search(r"\.xls[xmb]?\s*$", nome, re.I):
+            t = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode().upper()
+            n = MEDICAO_NO_PACOTE_CHARS if _RX_PLANILHA_FORA.search(t) else alvo
+        if n is not None and n < len(teor):
+            teor, cortou = f"{teor[:n]}\n[o resto desta peça ({len(teor) - n} caracteres) NÃO foi enviado à perícia]\n", True
+        out.append(teor)
+    return "".join(out) if cortou else None
+
+
+def texto_a_enviar(titulo: str, texto: str, alvo: int = ALVO_CHARS) -> str | None:
+    """O texto deste documento que vai à perícia, se não for o inteiro."""
+    from compliance_agent.sei import pacote as PC
+    if os.environ.get(ENV_PLANILHA_INICIO, "0").strip() != "1" or len(texto) < PLANILHA_MIN_CHARS:
+        return None
+    if PC.pecas(texto):
+        return _pacote_aparado(texto, alvo)
+    n = so_o_comeco(titulo, texto, alvo)
+    return None if n is None else texto[:n]
+
+
 def enxuto(d: dict) -> dict:
     """O documento sem o texto-modelo oficial, como entra na fatia. A tabela por código segue decidida pelo ORIGINAL: tirar
     palavras não pode fazer um documento parecer tabela e deixar de ser lido."""
@@ -707,9 +737,10 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
     p.originais = {d["doc_id"]: {"texto": d["texto"], "sha": d["sha"], "titulo": d["titulo"]} for d in lidos
                    if "texto" in d}
     julgados = {d["sha"] for d in lidos if "reuso" in d}
-    p.cortados = {d["doc_id"]: (n, len(d["texto"])) for d in lidos
-                  if not inteiro and "texto" in d and (n := so_o_comeco(str(d["titulo"]), d["texto"], alvo)) is not None}
-    enviar = [{**d, "texto": d["texto"][:p.cortados[d["doc_id"]][0]]} if d["doc_id"] in p.cortados else d for d in lidos]
+    aparados = {d["doc_id"]: t for d in lidos
+                if not inteiro and "texto" in d and (t := texto_a_enviar(str(d["titulo"]), d["texto"], alvo)) is not None}
+    p.cortados = {d["doc_id"]: (len(aparados[d["doc_id"]]), len(d["texto"])) for d in lidos if d["doc_id"] in aparados}
+    enviar = [{**d, "texto": aparados[d["doc_id"]]} if d["doc_id"] in aparados else d for d in lidos]
     enxuga = XG.ligado() and not inteiro
     if enxuga:
         enviar = [enxuto(d) for d in enviar]

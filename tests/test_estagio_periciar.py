@@ -915,3 +915,17 @@ def test_pericia_parada_no_meio_termina_no_fatiamento_em_que_foi_paga(pg, tmp_pa
     pg.execute("DELETE FROM pericia_textos_lidos")
     j2 = _Juiz()
     assert len(P.periciar(pg, PROC, j2, **kw)["fatias"]) == novo == len(j2.chamadas)
+
+
+def test_pacote_corta_a_planilha_e_mantem_o_contrato_que_vem_depois(monkeypatch):
+    """23/12/2026: um ZIP traz planilha de milhões de caracteres e o contrato; o corte é por peça, pelo nome dela."""
+    orc, med, contrato = "item 1 | 10,00\n" * 20_000, "medido 5\n" * 50_000, "CLAUSULA PRIMEIRA do contrato 20/2022"
+    t = (f"=== a/Orçamento.xlsx ===\n\f{orc}\f=== BM21.xlsb ===\n\f{orc}\f=== Boletim de Medição.xlsx ===\n\f{med}"
+         f"\f=== Contrato.pdf ===\n\f{contrato}")
+    monkeypatch.delenv(P.ENV_PLANILHA_INICIO, raising=False)
+    assert P.texto_a_enviar("Planilha", t) is None
+    monkeypatch.setenv(P.ENV_PLANILHA_INICIO, "1")
+    x = P.texto_a_enviar("Planilha de preços", t)                    # o título mandaria cortar o pacote inteiro
+    assert contrato in x and x.count("NÃO foi enviado à perícia") == 3 and len(x) < 2 * P.ALVO_CHARS + 301_000
+    assert P.texto_a_enviar("Anexo", "=== Contrato.pdf ===\n" + "clausula\n" * 20_000) is None
+    assert P.texto_a_enviar("Pesquisa de preços", orc) == orc[:P.so_o_comeco("Pesquisa de preços", orc)]
