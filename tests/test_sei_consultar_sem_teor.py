@@ -84,3 +84,11 @@ def test_pedir_UM_documento_sem_teor_diz_o_que_e_e_falha(tmp_path):
     assert r.returncode == 1
     assert "SEM TEOR" in r.stdout and "Parecer PGE" in r.stdout
     assert "Traceback" not in r.stderr
+
+
+def test_doc_aceita_o_numero_do_sei(tmp_path):
+    """23/12/2026: `--doc 33849467` respondia «não existe» para documento que estava no arquivo."""
+    proc = _monta(tmp_path, [("Ata 32039919", "ata"), ("E-mail Desistência (33849467)", "desistência da proposta")])
+    assert "desistência" in _rodar(proc, "--doc", "33849467").stdout
+    assert "não existe" in _rodar(proc, "--doc", "3384946").stdout
+    assert "ata" in _rodar(proc, "--doc", "0").stdout

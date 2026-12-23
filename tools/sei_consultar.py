@@ -81,7 +81,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("processo", nargs="?", default="")
     ap.add_argument("--fase"); ap.add_argument("--tipo")
-    ap.add_argument("--doc", type=int, default=-1)
+    ap.add_argument("--doc", type=int, default=-1, help="posição no processo ou número do documento no SEI")
     ap.add_argument("--grep"); ap.add_argument("--fotos", action="store_true")
     ap.add_argument("--listar", action="store_true")
     args = ap.parse_args()
@@ -107,7 +107,8 @@ def main() -> int:
 
     if args.doc >= 0:
         for d in man["docs"]:
-            if str(d["i"]) == str(args.doc):   # manifesto do cache grava "i" como texto
+            # "i" é a posição (o cache grava como texto); 7+ dígitos = número do documento no SEI, que está no título
+            if str(d["i"]) == str(args.doc) or (args.doc >= 10**6 and re.search(rf"(?<!\d){args.doc}(?!\d)", d.get("titulo") or "")):
                 txt = _ler_texto(raiz, d)
                 if txt is None:
                     print(f"doc {args.doc} está no manifesto e SEM TEOR no acervo — "
