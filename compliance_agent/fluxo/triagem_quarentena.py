@@ -19,6 +19,8 @@ Só as classes que lá se mostraram MECÂNICAS viram regra; o resto continua «s
 
   R6 binario_perdido o mesmo erro com o binário fora do índice E do arquivo frio, sem outra versão binária do documento ⇒ pede a
                      RECAPTURA uma vez (`recaptura_pedida`) e reabre a árvore; o job fica preso até o binário voltar (R4)
+  R7 versao_superada trabalho de texto/ocr/conferência sobre um PDF que o SEI já reentregou em outra versão, e o texto da versão ATUAL
+                     está feito ou na fila ⇒ cancelado (23/12/2026: 82 de 222; a peça segue pela versão nova)
 
 NÃO toca (fica para gente): `fora_de_alcance` (SEI RESTRITO etc.), ErroPermanente de conteúdo («não é a versão»,
 «sha256 diferente») sem o binário no índice, decisão do dono (calibrar sem fonte), rotina de agenda sem execução posterior boa (defeito vivo:
@@ -142,6 +144,25 @@ def pedir_recapturas(con, linhas, reabrir_arvore, esquema: str = "public") -> in
     return len(faltam)
 
 
+_TIPOS_DA_VERSAO = ("texto", "ocr", "confirmar_ocr", "arquivar")
+_SQL_SUPERADAS = """
+SELECT x.id FROM unnest(%(i)s::bigint[], %(p)s::text[], %(d)s::text[], %(s)s::text[]) x(id, processo, doc_id, sha)
+CROSS JOIN LATERAL (SELECT left(v.sha256, 16) AS sha FROM {e}.versoes v WHERE v.processo = x.processo AND v.doc_id = x.doc_id
+                    AND v.hash_de = 'binario' ORDER BY v.vista_em DESC, v.sha256 LIMIT 1) a
+WHERE a.sha <> x.sha AND EXISTS (SELECT 1 FROM jobs j WHERE j.tipo = 'texto' AND j.estado IN ('feito', 'fila', 'reservado')
+      AND j.chave = 'texto:' || x.processo || '|' || x.doc_id || '|' || a.sha)"""
+
+
+def _superadas(con, linhas, esquema: str = "public") -> set[int]:
+    """R7: ids dos trabalhos sobre uma versão antiga do documento cuja versão atual já tem caminho."""
+    alvo = [(x[0], *x[2].split(":", 1)[1].split("|")) for x in linhas
+            if x[1] in _TIPOS_DA_VERSAO and x[7] == "quarentena" and x[2].count("|") == 2]
+    if not alvo or con.execute("SELECT to_regclass(%s)", (f"{esquema}.versoes",)).fetchone()[0] is None:
+        return set()
+    i, p, d, s = (list(z) for z in zip(*alvo))
+    return {r[0] for r in con.execute(_SQL_SUPERADAS.format(e=esquema), {"i": i, "p": p, "d": d, "s": s})}
+
+
 def _reabrir_arvore(con, processo: str) -> None:
     from compliance_agent.fluxo import grafo as G
     from compliance_agent.fluxo.fila import enfileirar
@@ -158,8 +179,9 @@ def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:
     linhas = candidatos(con, espera_s)
     vezes = {x[0]: x[4] for x in linhas}
     achados = _achados(con, linhas)
+    superadas = _superadas(con, linhas)
     for jid, tipo, chave, erro, n, depois, sha, estado in linhas:
-        r = classificar(tipo, chave, erro, n, depois, sha in achados, estado)
+        r = "R7_versao_superada" if jid in superadas else classificar(tipo, chave, erro, n, depois, sha in achados, estado)
         if r:
             regras[jid] = (r, tipo, chave)
     por = Counter(r for r, _, _ in regras.values())
@@ -195,7 +217,7 @@ def remediar(_mundo=None, aplicar: bool = True) -> dict:
         con.close()
     return {"acao": "curado" if r["total"] else "nada",
             "motivo": f"{r['total']} job(s) da quarentena triado(s) {r['por_regra']}" if r["total"]
-            else "nenhum job da quarentena casa com R1–R6 (o resto é só por gente)"}
+            else "nenhum job da quarentena casa com R1–R7 (o resto é só por gente)"}
 
 
 def main(argv: list[str] | None = None) -> int:

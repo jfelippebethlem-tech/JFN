@@ -140,3 +140,19 @@ def test_r6_pede_a_recaptura_uma_vez_e_so_do_que_nao_existe_em_lugar_nenhum(pg):
     assert con.execute("SELECT doc_id FROM recaptura_pedida ORDER BY 1").fetchall() == [("sei:a",), ("sei:e",)]
     assert TQ.pedir_recapturas(con, linhas, lambda c, p: reabertas.append(p), nome) == 0 and reabertas == ["P"]   # sem laço
     assert classificar("texto", linhas[0][2], erro, 0, False, True) == "R4_binario_achado"     # voltou: o job anda sozinho
+
+
+def test_r7_fecha_so_o_trabalho_de_versao_antiga_com_a_atual_andando(pg):  # noqa: F811
+    """23/12/2026: 82 de 222 presos eram de PDFs que o SEI já reentregou; a peça seguia pela versão nova."""
+    con, nome = pg
+    for doc, sha, em in (("a", "1", "01"), ("a", "2", "02"), ("b", "1", "01"), ("b", "2", "02"), ("c", "1", "01")):
+        con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de) VALUES "
+                    "('P', %s, %s, 0, 'sei:e3', %s, 'binario')", (f"sei:{doc}", sha * 64, f"2026-12-{em}"))
+    con.execute(f"INSERT INTO {nome}.jobs(tipo, chave, estado, criado_em) VALUES ('texto', %s, 'feito', now())", (f"texto:P|sei:a|{'2' * 16}",))
+    con.execute(f"SET search_path TO {nome}, public")
+    linhas = [(1, "confirmar_ocr", f"confirmar_ocr:P|sei:a|{'1' * 16}", "x", 0, False, None, "quarentena"),   # superada
+              (2, "texto", f"texto:P|sei:a|{'2' * 16}", "x", 0, False, None, "quarentena"),                   # é a atual
+              (3, "texto", f"texto:P|sei:b|{'1' * 16}", "x", 0, False, None, "quarentena"),                   # nova sem caminho
+              (4, "texto", f"texto:P|sei:c|{'1' * 16}", "x", 0, False, None, "quarentena"),                   # única versão
+              (5, "ocr", f"ocr:P|sei:a|{'1' * 16}", "x", 0, False, None, "falhou_efeito")]
+    assert TQ._superadas(con, linhas, nome) == {1}
