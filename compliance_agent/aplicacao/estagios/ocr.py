@@ -217,10 +217,8 @@ def soltar_paginas() -> None:
     import ctypes
     if _RASTER is not None:
         _RASTER.soltar_imagens()
-    try:
-        ctypes.CDLL("libc.so.6").malloc_trim(0)
-    except (OSError, AttributeError):                 # fora da glibc: fica com o alocador
-        pass
+    if trim := getattr(ctypes.CDLL(None), "malloc_trim", None):      # só a glibc tem
+        trim(0)
 
 
 def _imagens(pdf: Path, paginas: list[int]):
