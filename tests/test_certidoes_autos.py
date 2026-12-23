@@ -139,3 +139,14 @@ def test_dispensa_judicial_de_certidoes_cala_a_regra_e_mencao_a_dispensa_de_lici
     assert K.vencidas([*docs, decisao], _TARDE, ARV) == []
     outra = ("sei:9", "Parecer", "dispensa de licitação; exigir as certidões negativas; não há recuperação judicial")
     assert K.vencidas([*docs, outra], _TARDE, ARV)
+
+
+def test_ocr_que_cola_o_a_da_validade_ou_troca_ponto_por_virgula_no_cnpj_e_lido():
+    """23/12/2026: 75 CRF da Caixa «não lidos» com a validade perfeitamente legível (260005/000437/2026, 070001/000247/2024)."""
+    for v in ("23/03/2026A 21/04/2026", "23/03/2026A21/04/2026", "23/03/2026 A21/04/2026", "23/03/2026 A 21/04/2026"):
+        c, falta = K.ler_todas(FGTS.replace("05/03/2026 a 03/04/2026", v))
+        assert not falta and c[0]["validade"] == date(2026, 4, 21), v
+    c, falta = K.ler_todas(FEDERAL.replace("19.952.299/0001-02", "19.952,299/0001-02"))
+    assert not falta and c[0]["raiz"] == RAIZ
+    vazio = FGTS.replace("05/03/2026 a 03/04/2026", "").replace(CNPJ, "")
+    assert K.ler_todas(vazio) == ([], {"FGTS"})                         # formulário em branco continua não lido

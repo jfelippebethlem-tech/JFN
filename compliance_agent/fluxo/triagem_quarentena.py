@@ -180,6 +180,9 @@ def _superadas(con, linhas, esquema: str = "public") -> set[int]:
     return {r[0] for r in con.execute(_SQL_SUPERADAS.format(e=esquema), {"i": i, "p": p, "d": d, "s": s})}
 
 
+PRIORIDADE_PERDIDO = 25      # 23/12/2026: na prioridade comum, 85 recapturas ficaram atrás de 13 mil árvores
+
+
 def _reabrir_arvore(con, processo: str) -> None:
     from compliance_agent.fluxo import grafo as G
     from compliance_agent.fluxo.fila import enfileirar
@@ -187,7 +190,7 @@ def _reabrir_arvore(con, processo: str) -> None:
     c = g.contrato_do_estagio("E2")
     enfileirar(con, "arvore", f"arvore:{processo}",
                {**g.payload_do_estagio("E2"), "processo": processo, "origem": "binario_perdido"},
-               prioridade=c["prioridade"], recursos=c["recursos"], volta=c["volta"], no_preferido=c["no_preferido"],
+               prioridade=min(PRIORIDADE_PERDIDO, c["prioridade"]), recursos=c["recursos"], volta=c["volta"], no_preferido=c["no_preferido"],
                correlation_id="binario_perdido", reabrir=True)
 
 

@@ -17,7 +17,7 @@ REGRA = "R_CERTIDOES"
 FOLGA_DIAS = 60
 MAX_CHARS = 9_000                   # uma certidão tem 1–3 páginas; o arquivo com várias é repartido antes (`separar`)
 _D = r"(\d{2}/\d{2}/\d{4})"
-_CNPJ = re.compile(r"\d{2}\.?\d{3}\.?\d{3}/\d{4}-\d{2}")
+_CNPJ = re.compile(r"\d{2}[.,]?\d{3}[.,]?\d{3}/\d{4}-\d{2}")      # vírgula = ponto lido pelo OCR; nenhum algarismo muda
 _CNDT = re.compile(r"(NAO )?CONSTA COMO INADIMPLENTE NO BANCO NACIONAL DE DEVEDORES TRABALHISTAS")
 _CNDT_EFEITO = re.compile(r"CERTIDAO POSITIVA (DE DEBITOS TRABALHISTAS )?COM EFEITOS? DE NEGATIVA")
 _FGTS = re.compile(r"(EMPRESA ACIMA IDENTIFICADA|EMPREGADOR ACIMA IDENTIFICADO) ENCONTRA-SE EM SITUACAO REGULAR PERANTE O FUNDO DE GARANTIA")
@@ -34,7 +34,7 @@ _INICIO = re.compile(
     r"CERTID[ÃA]O (?:NEGATIVA|POSITIVA|DE REGULARIDADE)[^\n]{0,60}(?:TRABALHISTAS|TRIBUTOS|$))))", re.I | re.M)
 # A validade como SÓ aquele formulário a escreve: a data da certidão municipal ao lado nunca serve à CNDT.
 _VALIDADE = {"CNDT": re.compile(r"VALIDADE ?: ?" + _D + r" ?[-–.]* ?180"),
-             "FGTS": re.compile(r"VAL[IL]DADE ?: ?\d{2}/\d{2}/\d{4} (?:A |ATE )?" + _D),
+             "FGTS": re.compile(r"VAL[IL]DADE ?: ?\d{2}/\d{2}/\d{4} ?(?:A|ATE)? ?" + _D),
              "federal": re.compile(r"(?:(?<=BRASILIA>\. )VALIDA ATE ?:? ?|VALIDA ATE ?:? ?(?=\S{10}[ .]{0,3}CODIGO DE CONTROLE))" + _D)}
 _TITULAR = {"CNDT": re.compile(r"CNPJ: ?(" + _CNPJ.pattern + ")"), "FGTS": re.compile(r"INSCRICAO: ?(" + _CNPJ.pattern + ")"),
             "federal": re.compile(r"CNPJ: ?(" + _CNPJ.pattern + ")")}

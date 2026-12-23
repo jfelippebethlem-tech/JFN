@@ -171,3 +171,11 @@ def test_r7_fecha_so_o_trabalho_de_versao_antiga_com_a_atual_andando(pg):  # noq
               (4, "texto", f"texto:P|sei:c|{'1' * 16}", "x", 0, False, None, "quarentena"),                   # única versão
               (5, "ocr", f"ocr:P|sei:a|{'1' * 16}", "x", 0, False, None, "falhou_efeito")]
     assert TQ._superadas(con, linhas, nome) == {1}
+
+
+def test_recaptura_do_que_se_perdeu_vai_na_frente_da_fila(monkeypatch):
+    from compliance_agent.fluxo import fila
+    visto = {}
+    monkeypatch.setattr(fila, "enfileirar", lambda con, tipo, chave, payload, **k: visto.update(k, tipo=tipo, payload=payload))
+    TQ._reabrir_arvore(None, "330003/001724/2026")
+    assert visto["prioridade"] == TQ.PRIORIDADE_PERDIDO and visto["reabrir"] and visto["payload"]["origem"] == "binario_perdido"
