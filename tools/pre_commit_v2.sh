@@ -23,12 +23,13 @@ set -u
 root="$(git rev-parse --show-toplevel)"
 py="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)/.venv/bin/python"   # worktree de agente não tem .venv (22/11)
 
-# JFN 2.0: valida capabilities.yaml e regenera derivados (jfn_tools.json, CAPACIDADES.md, prompt)
+# JFN 2.0: valida capabilities.yaml e regenera derivados (jfn_tools.json, CAPACIDADES.md, prompt e, desde 23/12/2026, caps.js: faltava e reprovou a 58)
 if [ -f "$root/capabilities.yaml" ]; then
   ( cd "$root" && PYTHONPATH=. "$py" -m tools.validate_capabilities >/dev/null 2>&1 \
     && "$py" -m tools.gen_router_tools >/dev/null 2>&1 \
     && "$py" -m tools.gen_capabilities_md >/dev/null 2>&1 \
-    && git add data/jfn_tools.json data/yoda_capabilities_prompt.txt docs/CAPACIDADES.md 2>/dev/null ) \
+    && "$py" -m tools.gerar_superficie_caps >/dev/null 2>&1 \
+    && git add data/jfn_tools.json data/yoda_capabilities_prompt.txt docs/CAPACIDADES.md static/js/caps.js 2>/dev/null ) \
     || echo "[pre-commit] validate/gen capabilities falhou"
 fi
 
