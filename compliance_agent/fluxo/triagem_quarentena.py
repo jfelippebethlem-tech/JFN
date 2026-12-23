@@ -119,13 +119,16 @@ _SQL_PERDIDOS = """
 SELECT DISTINCT x.processo, x.doc_id FROM unnest(%(p)s::text[], %(d)s::text[], %(s)s::text[]) x(processo, doc_id, sha)
 WHERE EXISTS (SELECT 1 FROM {e}.versoes v WHERE v.processo = x.processo AND v.doc_id = x.doc_id AND v.sha256 = x.sha
               AND v.hash_de = 'binario')
-  AND NOT EXISTS (SELECT 1 FROM {e}.versoes v WHERE v.processo = x.processo AND v.doc_id = x.doc_id AND v.sha256 <> x.sha
-                  AND v.hash_de = 'binario')
+  AND NOT EXISTS (SELECT 1 FROM {e}.versoes v JOIN {e}.versoes eu ON eu.processo = v.processo AND eu.doc_id = v.doc_id
+                  AND eu.sha256 = x.sha AND eu.hash_de = 'binario' WHERE v.processo = x.processo AND v.doc_id = x.doc_id
+                  AND v.sha256 <> x.sha AND v.hash_de = 'binario' AND v.vista_em > eu.vista_em)
   AND NOT EXISTS (SELECT 1 FROM {e}.binario_onde b WHERE b.sha256 = x.sha)
   AND NOT EXISTS (SELECT 1 FROM {e}.arquivamento a WHERE a.sha256 = x.sha)
   AND NOT EXISTS (SELECT 1 FROM {e}.recaptura_pedida r WHERE r.processo = x.processo AND r.doc_id = x.doc_id)"""
 
 
+# ↑ só versão mais NOVA dispensa o pedido (dela cuida a R7). 23/12/2026: qualquer outra versão dispensava, e 116 documentos
+#   cuja versão atual se perdeu, com uma antiga no registro, ficaram presos sem ninguém pedir de novo ao SEI.
 def pedir_recapturas(con, linhas, reabrir_arvore, esquema: str = "public") -> int:
     """R6: pede ao SEI, UMA vez por documento, o binário que não existe em lugar nenhum. Devolve quantos pediu."""
     from compliance_agent.aplicacao.estagios.arvore import MOTIVO_PERDIDO

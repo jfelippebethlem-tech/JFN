@@ -141,3 +141,10 @@ def test_todo_no_do_motor_e_alcancavel_pelo_indice():
     assert set(cfg["nos"]) <= set(BO.SSH_DO_NO)
     e3 = next(e for e in cfg["estagios"].values() if e.get("tipo") == "capturar")
     assert set(e3["nos"]) - {"vm2"} <= set(T.ORIGENS_DA_CAPTURA)          # a VM-2 é a cópia canônica (JFN_E3_ESPELHO)
+
+
+def test_manifesto_vazio_nao_prende_o_documento(tmp_path):
+    """23/12/2026: manifesto de 0 byte (disco cheio) prendia 15 PDFs que o índice sabia onde estavam."""
+    from compliance_agent.aplicacao.estagios import texto as T
+    (tmp_path / "manifest.json").write_bytes(b"")
+    assert T._do_manifesto(tmp_path, "P", "sei:1") == []

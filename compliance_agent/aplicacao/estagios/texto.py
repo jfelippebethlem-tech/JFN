@@ -37,6 +37,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import os
 import re
 import subprocess
@@ -50,6 +51,8 @@ from compliance_agent.dominio import documento_id as DI
 from compliance_agent.dominio import processo_id as PI
 from compliance_agent.fluxo.fila import Resultado
 from compliance_agent.sei import ocr_docs
+
+logger = logging.getLogger(__name__)
 
 VERSAO = "e4-3"                     # 2 (4/12/2026): texto vetorial (sem camada de texto) vai ao OCR, não é «branca»
 #                                     3 (23/12/2026): «branca» só com a página renderizada sem tinta; imagem em pedaços soma
@@ -360,11 +363,13 @@ def trazer_captura(outdir: Path, origem: str | None = None, so_do: tuple[str, st
 
 
 def _do_manifesto(outdir: Path, processo: str, doc_id: str) -> list[Path]:
-    """Os arquivos que o manifesto da captura dá para este documento."""
+    """Os arquivos que o manifesto da captura dá para este documento. Manifesto ilegível = nenhum: quem decide é a versão
+    achada pelo sha256 (nuvem, índice). 23/12/2026: um de 0 byte (disco cheio em 18/12) prendia 15 PDFs que o índice tinha."""
     try:
         man = json.loads((outdir / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
-        raise RuntimeError(f"{processo}: manifesto da captura ilegível em {outdir} ({e})") from e
+        logger.warning("%s: manifesto da captura ilegível em %s (%s)", processo, outdir, e)
+        return []
     ent = [e for e in (man.get("docs") or []) if isinstance(e, dict)]
     ids = DI.ids_documentos([{"titulo": e.get("titulo", ""), "i": e.get("i")} for e in ent])
     return [outdir / str(e.get("arquivo") or "") for k, e in zip(ids, ent) if k == doc_id]

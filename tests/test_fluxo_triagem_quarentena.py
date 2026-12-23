@@ -123,7 +123,9 @@ def test_conferencia_que_falhou_volta_e_resposta_vazia_do_sei_tambem():
 @precisa_pg
 def test_r6_pede_a_recaptura_uma_vez_e_so_do_que_nao_existe_em_lugar_nenhum(pg):  # noqa: F811
     con, nome = pg
-    sha = {k: k * 64 for k in "abcdef"}
+    sha = {k: k * 64 for k in "abcdef0"}
+    con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de) VALUES "
+                "('P', 'sei:a', %s, 0, 'sei:e3', '2026-11-01', 'binario')", (sha["0"],))     # a: há uma versão mais ANTIGA
     for k in "abcde":                               # a perdido · b no índice · c no frio · d com versão nova · e já pedido
         con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de) VALUES "
                     "('P', %s, %s, 0, 'sei:e3', '2026-12-01', 'binario')", (f"sei:{k}", sha[k]))
