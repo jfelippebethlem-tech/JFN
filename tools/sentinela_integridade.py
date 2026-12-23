@@ -216,7 +216,7 @@ def inv_colunas_deslocadas() -> dict:
     (`numero_ob`) é a 1ª coluna e foi gravada CERTO, então a cobertura dava 100%.
 
     A varredura cobre TODA coluna de nome do banco (97 delas medidas na estreia); só o SIAFE
-    aparecia. Barata: um COUNT com GLOB por coluna, sem regex e sem carregar linha.
+    aparecia. Uma passada por tabela, com GLOB, sem regex.
     """
     from compliance_agent.reporting.intel_base import _DB
 
@@ -236,14 +236,17 @@ def inv_colunas_deslocadas() -> dict:
                 cols = [r[1] for r in con.execute(f"pragma table_info({t})")]  # noqa: S608
             except sqlite3.Error:
                 continue
-            for c in cols:
-                if not any(k in c.lower() for k in chaves):
-                    continue
-                try:
-                    n = con.execute(f"select count(*) from {t} where " + sig.format(c=c)).fetchone()[0]  # noqa: S608,E501
-                    tot = con.execute(f"select count(*) from {t} where coalesce({c},'') <> ''").fetchone()[0]  # noqa: S608,E501
-                except sqlite3.Error:
-                    continue
+            cols = [c for c in cols if any(k in c.lower() for k in chaves)]
+            if not cols:
+                continue
+            # UMA passada por tabela (23/12/2026): duas contagens por coluna liam ~10 GB por hora na VM-1
+            soma = ", ".join(f"sum({sig.format(c=c)}), sum({c} <> '')" for c in cols)
+            try:
+                r = con.execute(f"select {soma} from {t}").fetchone()  # noqa: S608
+            except sqlite3.Error:
+                continue
+            for i, c in enumerate(cols):
+                n, tot = r[2 * i] or 0, r[2 * i + 1] or 0
                 # 1% de piso: nome de empresa que é só número é raro mas existe; deslocamento de
                 # coluna vem em BLOCO, não pingado.
                 if n and tot and n / tot > 0.01:
