@@ -382,6 +382,22 @@ def _tempo(seg) -> str:
     return f"{m} min" if m < 120 else f"{m // 60} h" if m < 2880 else f"{m // 1440} dias"
 
 
+# salto de valor em valor no índice (o PostgreSQL 16 não faz sozinho): dezenas de leituras em vez da fila inteira
+_SQL_GRUPOS_DA_FILA = """
+WITH RECURSIVE g AS (
+  (SELECT COALESCE(no_preferido, '') AS p, recursos AS r, tipo AS t FROM jobs WHERE estado = 'fila'
+   ORDER BY COALESCE(no_preferido, ''), recursos, tipo LIMIT 1)
+  UNION ALL
+  SELECT x.p, x.r, x.t FROM g CROSS JOIN LATERAL (
+    SELECT COALESCE(no_preferido, '') AS p, recursos AS r, tipo AS t FROM jobs WHERE estado = 'fila'
+    AND (COALESCE(no_preferido, ''), recursos, tipo) > (g.p, g.r, g.t)
+    ORDER BY COALESCE(no_preferido, ''), recursos, tipo LIMIT 1) x)
+SELECT DISTINCT t, r FROM g"""
+_SQL_TIPOS_DA_FILA = (
+    "WITH RECURSIVE t AS ((SELECT tipo FROM jobs WHERE estado = 'fila' ORDER BY tipo LIMIT 1) UNION ALL SELECT x.tipo FROM t "
+    "CROSS JOIN LATERAL (SELECT tipo FROM jobs WHERE estado = 'fila' AND tipo > t.tipo ORDER BY tipo LIMIT 1) x)")
+
+
 def saude(con, nos_esperados: tuple[str, ...] = (), grafo: Mapping[str, list] | None = None,
           terminais: Mapping[str, str] | None = None, dividas: Mapping[str, str] | None = None,
           ritmo_bloqueado=None) -> dict:
@@ -402,8 +418,11 @@ def saude(con, nos_esperados: tuple[str, ...] = (), grafo: Mapping[str, list] | 
     def oferta_de(nos) -> set[str]:
         return {r for no in nos or () for r, n in (vivos.get(no) or {}).items() if n and n > 0}
     vistos: set[str] = set()
-    for tipo, recursos, volta in con.execute("SELECT DISTINCT tipo, recursos, volta FROM jobs WHERE estado = 'fila' "
-                                             "AND disponivel_em <= now() ORDER BY tipo"):
+    # 23/12/2026: o DISTINCT lia as 720 mil linhas da fila (20 s, em três nós). A lista de (tipo, recursos) sai pulando de
+    # grupo em grupo no índice da reserva; só o tipo que pede recurso sem oferta tem a `volta` e a espera conferidas.
+    sem_oferta = sorted({t for t, r in con.execute(_SQL_GRUPOS_DA_FILA).fetchall() if set(r) - oferta})
+    for tipo, recursos, volta in con.execute("SELECT DISTINCT tipo, recursos, volta FROM jobs WHERE estado = 'fila' AND "
+                                             "disponivel_em <= now() AND tipo = ANY(%s) ORDER BY tipo", (sem_oferta,)):
         sem = sorted(set(recursos) - oferta)
         v = volta or {}
         if sem and v.get("recursos") and set(v["recursos"]) <= oferta_de(v.get("nos")):
@@ -424,17 +443,17 @@ def saude(con, nos_esperados: tuple[str, ...] = (), grafo: Mapping[str, list] | 
     # 22/12/2026: a idade do job mais velho chamava de «parado» o estoque em andamento (380 mil textos, 69 mil por dia) e
     # escondia as rotinas que esperavam vaga. Parada = tipo que ninguém executa nem concluiu desde que começou a esperar.
     parados = con.execute(
-        "WITH e AS (SELECT tipo, min(disponivel_em) desde FROM jobs WHERE estado = 'fila' AND disponivel_em <= now() "
-        "AND NOT (payload ? 'ritmo' AND payload->>'ritmo' = ANY(%s)) GROUP BY tipo "
-        "HAVING min(disponivel_em) < now() - make_interval(secs => %s)) "
+        _SQL_TIPOS_DA_FILA + ", e AS (SELECT t.tipo, d.disponivel_em AS desde FROM t CROSS JOIN LATERAL (SELECT disponivel_em "
+        "FROM jobs WHERE estado = 'fila' AND tipo = t.tipo AND disponivel_em < now() - make_interval(secs => %s) AND NOT "
+        "(payload ? 'ritmo' AND payload->>'ritmo' = ANY(%s)) ORDER BY disponivel_em LIMIT 1) d) "
         "SELECT tipo, extract(epoch FROM now() - desde) FROM e WHERE NOT EXISTS (SELECT 1 FROM jobs f WHERE f.tipo = e.tipo "
         "AND f.estado = 'reservado') AND NOT EXISTS (SELECT 1 FROM jobs f WHERE f.tipo = e.tipo AND f.estado = 'feito' "
-        "AND f.concluido_em > greatest(e.desde, now() - interval '6 hours')) ORDER BY 2 DESC", (rit, FILA_ATRASADA_S)).fetchall()
+        "AND f.concluido_em > greatest(e.desde, now() - interval '6 hours')) ORDER BY 2 DESC", (FILA_ATRASADA_S, rit)).fetchall()
     if parados:
         nomes = ", ".join(t.removeprefix("legado:") for t, _ in parados[:5]) + (f" e mais {len(parados) - 5}" if len(parados) > 5 else "")
         motivos.append(("ATRASADO", f"{len(parados)} tarefa(s) esperando vaga, a mais antiga há {_tempo(parados[0][1])}: {nomes}"))
     segurados = dict(con.execute("SELECT payload->>'ritmo', count(*) FROM jobs WHERE estado = 'fila' AND payload ? "
-                                 "'ritmo' AND payload->>'ritmo' = ANY(%s) GROUP BY 1", (rit,)).fetchall())
+                                 "'ritmo' AND payload->>'ritmo' = ANY(%s) GROUP BY 1", (rit,)).fetchall()) if rit else {}
     ag = con.execute("SELECT count(*) FROM agenda WHERE ativo AND proximo < now() - make_interval(secs => %s)",
                      (AGENDA_ATRASADA_S,)).fetchone()[0]
     if ag:

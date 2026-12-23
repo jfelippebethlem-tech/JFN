@@ -174,6 +174,7 @@ def acordar_leitura_completa(con) -> int:
         "AND j.iniciado_em < m.q AND NOT EXISTS (SELECT 1 FROM pend WHERE pend.p = m.p)").rowcount
 
 
+_LEITURA = ("arvore", "capturar", "texto", "ocr", "confirmar_ocr")
 PRIORIDADE_COMPLETO = 37        # logo atrás da perícia (36), à frente de qualquer `fatos` que ainda espera texto
 
 
@@ -183,13 +184,17 @@ def adiantar_fatos_completos(con, esquema_captura: str = "public") -> int:
     if con.execute("SELECT to_regclass(%s)", (f"{esquema_captura}.ocr_conferencia",)).fetchone()[0] is None:
         return 0
     return con.execute(
-        "WITH u AS MATERIALIZED (SELECT payload->>'processo' AS p FROM jobs WHERE tipo IN ('arvore', 'capturar', 'texto', "
-        "'ocr', 'confirmar_ocr') GROUP BY 1 HAVING count(*) FILTER (WHERE estado IN ('fila', 'reservado', 'quarentena', "
-        "'falhou_efeito')) = 0 AND count(*) FILTER (WHERE estado = 'feito' AND tipo <> 'arvore') > 0), "
-        f"c AS MATERIALIZED (SELECT DISTINCT processo AS p FROM {esquema_captura}.ocr_conferencia WHERE estado = 'a_conferir') "
-        "UPDATE jobs j SET prioridade = %s FROM u WHERE u.p = j.payload->>'processo' AND j.tipo = 'fatos' AND "
-        "j.estado = 'fila' AND j.prioridade > %s AND NOT EXISTS (SELECT 1 FROM c WHERE c.p = u.p)",
-        (PRIORIDADE_COMPLETO, PRIORIDADE_COMPLETO)).rowcount
+        # parte dos `fatos` da fila (7 mil), nunca da tabela inteira (1,7 mi): agrupar tudo levou 113 s
+        "WITH preso AS MATERIALIZED (SELECT payload->>'processo' AS p FROM jobs WHERE estado IN ('reservado', 'quarentena', "
+        "'falhou_efeito') AND tipo = ANY(%(t)s)), "
+        "alvo AS MATERIALIZED (SELECT j.id, j.payload->>'processo' AS p FROM jobs j WHERE j.tipo = 'fatos' AND j.estado = 'fila' "
+        "AND j.prioridade > %(pr)s AND NOT EXISTS (SELECT 1 FROM jobs f WHERE f.estado = 'fila' AND f.payload->>'processo' = "
+        "j.payload->>'processo' AND f.tipo = ANY(%(t)s))) "
+        "UPDATE jobs j SET prioridade = %(pr)s FROM alvo a WHERE j.id = a.id AND NOT EXISTS (SELECT 1 FROM preso WHERE preso.p = a.p) "
+        # subconsulta com LIMIT 1 = busca por índice; com EXISTS o banco lia as duas tabelas inteiras (36 s)
+        f"AND (SELECT true FROM {esquema_captura}.transformacao x WHERE x.processo = a.p LIMIT 1) "
+        f"AND (SELECT true FROM {esquema_captura}.ocr_conferencia c WHERE c.processo = a.p AND c.estado = 'a_conferir' LIMIT 1) IS NULL",
+        {"pr": PRIORIDADE_COMPLETO, "t": list(_LEITURA)}).rowcount
 
 
 def main(argv: list[str] | None = None) -> int:

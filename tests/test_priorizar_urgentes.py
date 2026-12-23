@@ -138,6 +138,8 @@ def test_fatos_de_processo_completo_passa_na_frente(con, esquema_tmp):  # noqa: 
     """23/12/2026: 820 processos completos no meio de 7.278 «esperando texto»; as vagas iam para quem seria barrado."""
     con.execute(f"CREATE TABLE {esquema_tmp}.ocr_conferencia(processo text, estado text)")
     con.execute(f"INSERT INTO {esquema_tmp}.ocr_conferencia VALUES ('numero', 'a_conferir'), ('completo', 'confirmado')")
+    con.execute(f"CREATE TABLE {esquema_tmp}.transformacao(processo text)")
+    con.execute(f"INSERT INTO {esquema_tmp}.transformacao VALUES ('completo'), ('falta_ocr'), ('numero')")
     for p in ("completo", "falta_ocr", "numero", "sem_nada"):
         fila.enfileirar(con, "fatos", f"fatos:{p}", {"processo": p}, prioridade=42)
         if p != "sem_nada":
