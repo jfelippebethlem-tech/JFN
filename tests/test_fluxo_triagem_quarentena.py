@@ -39,6 +39,16 @@ def test_r3_transitorio_com_teto_de_reaberturas():
     assert classificar("legado:e2_semear", AG, "rc=-15 ", 0, False) is None
 
 
+def test_r3_rotina_que_perdeu_o_lease_volta_uma_vez_se_nao_houve_outro_disparo():
+    """23/12/2026: o backup diário morreu com «lease vencido» e o dia ficaria sem cópia."""
+    e = "lease vencido com vm1"
+    assert classificar("legado:e2_semear", AG, e, 0, False, ultima=True) == "R3_transitorio"
+    assert classificar("legado:e2_semear", AG, e, 1, False, ultima=True) is None       # uma vez só
+    assert classificar("legado:e2_semear", AG, e, 0, False) is None                    # já houve disparo mais novo
+    assert classificar("legado:e2_semear", AG, "rc=1 KeyError", 0, False, ultima=True) is None
+    assert classificar("legado:e2_semear", AG, e, 0, True, ultima=True) == "R1_superado"
+
+
 def test_nunca_toca_fora_de_alcance_nem_conteudo_nem_decisao_do_dono():
     for e in ("[fora_de_alcance] 350019/034297/2026: SEI respondeu RESTRITO … rc=124",
               "330001/000619/2026 sei:134000311: 161.pdf não é a versão 40fc1b8e08ca",

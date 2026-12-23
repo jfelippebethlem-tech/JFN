@@ -66,7 +66,7 @@ _RX_NUNCA = re.compile(r"\[fora_de_alcance\]|não é a versão|sha256 diferente|
 
 
 def classificar(tipo: str, chave: str, erro: str, reaberturas: int, feito_depois: bool,
-                 binario_achado: bool = False, estado: str = "quarentena") -> str | None:
+                 binario_achado: bool = False, estado: str = "quarentena", ultima: bool = False) -> str | None:
     """A regra que vale para o job, ou None (fica para gente). Puro."""
     erro = erro or ""
     if estado == "falhou_efeito":
@@ -81,6 +81,10 @@ def classificar(tipo: str, chave: str, erro: str, reaberturas: int, feito_depois
         return "R2_trava_ocupada"
     if _RX_TRANSITORIO.search(erro) and reaberturas < MAX_REABERTURAS and ":agenda:" not in chave:
         return "R3_transitorio"            # rotina de agenda transitória espera o próximo horário (R1 a encerra)
+    # …menos a que perdeu o lease (a máquina parou, não a rotina) sem outro disparo depois: volta UMA vez. 23/12/2026: o
+    # backup diário do compliance.db morreu às 4h38 e o dia ficaria sem cópia, calado.
+    if ultima and reaberturas == 0 and ":agenda:" in chave and "lease vencido" in erro:
+        return "R3_transitorio"
     return None
 
 
@@ -105,6 +109,14 @@ def candidatos(con, espera_s: int = ESPERA_S) -> list[tuple]:
     """(id, tipo, chave, erro, reaberturas na janela, feito depois, sha256, estado) do que já esperou o bastante."""
     return con.execute(_SQL_CANDIDATOS, {"espera": espera_s, "conf": max(espera_s, CONFERENCIA_ESPERA_S),
                                          "tipos": list(_TIPOS_CONFERENCIA), "janela": JANELA_REABERTURAS_D}).fetchall()
+
+
+def _ultimos_disparos(con, linhas) -> set[int]:
+    """Dos disparos de agenda que perderam o lease, os que não têm outro job do mesmo tipo criado depois."""
+    ids = [x[0] for x in linhas if ":agenda:" in x[2] and "lease vencido" in x[3]]
+    return {r[0] for r in con.execute(
+        "SELECT j.id FROM jobs j WHERE j.id = ANY(%s) AND NOT EXISTS (SELECT 1 FROM jobs n WHERE n.tipo = j.tipo "
+        "AND n.criado_em > j.criado_em)", (ids,))} if ids else set()
 
 
 def _achados(con, linhas) -> set[str]:
@@ -183,8 +195,10 @@ def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:
     vezes = {x[0]: x[4] for x in linhas}
     achados = _achados(con, linhas)
     superadas = _superadas(con, linhas)
+    ultimos = _ultimos_disparos(con, linhas)
     for jid, tipo, chave, erro, n, depois, sha, estado in linhas:
-        r = "R7_versao_superada" if jid in superadas else classificar(tipo, chave, erro, n, depois, sha in achados, estado)
+        r = "R7_versao_superada" if jid in superadas else classificar(tipo, chave, erro, n, depois, sha in achados, estado,
+                                                                          jid in ultimos)
         if r:
             regras[jid] = (r, tipo, chave)
     por = Counter(r for r, _, _ in regras.values())
