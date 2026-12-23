@@ -78,7 +78,11 @@ def capacidades(no: str | None = None) -> dict[str, int]:
 
 
 def instalar_gz(gz: Path, md5_esperado: str, destino: Path = RENOVADA) -> str:
-    """No NÓ: confere o md5 do .gz recebido, descompacta, quick_check e troca atômica. 'ok' ou o motivo."""
+    """No NÓ: confere o md5 do .gz recebido, descompacta, confere o tamanho e troca atômica. 'ok' ou o motivo.
+
+    23/12/2026: o quick_check da base inteira saiu DAQUI. O .gz tem o md5 do que a VM-1 gerou, a base passou no quick_check lá
+    antes de virar .gz e o gzip confere CRC e tamanho ao abrir: os bytes são os mesmos. Relê-los (9,7 GB, 20 min) esvaziava a
+    memória de disco do it-campo e a vazão do texto caía de ~6 mil para ~2,6 mil por hora."""
     import gzip
     import shutil
     if _md5(gz) != md5_esperado:
@@ -87,16 +91,24 @@ def instalar_gz(gz: Path, md5_esperado: str, destino: Path = RENOVADA) -> str:
     tmp = destino.with_suffix(".db.tmp")
     with gzip.open(gz, "rb") as f, open(tmp, "wb") as o:
         shutil.copyfileobj(f, o, 1 << 20)
+        o.flush()
+        os.fsync(o.fileno())
+        if hasattr(os, "posix_fadvise"):              # 9,7 GB recém-escritos não expulsam da memória o que os trabalhos usam
+            os.posix_fadvise(o.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
     c = sqlite3.connect(f"file:{tmp}?mode=ro", uri=True)
     try:
-        chk = c.execute("PRAGMA quick_check(1)").fetchone()[0]
+        paginas, tam = (c.execute(f"PRAGMA {x}").fetchone()[0] for x in ("page_count", "page_size"))
+        tabelas = c.execute("SELECT count(*) FROM sqlite_master WHERE type = 'table'").fetchone()[0]
+        chk = "ok" if tabelas and paginas * tam == tmp.stat().st_size else f"tamanho não bate ({paginas} páginas de {tam})"
+    except sqlite3.DatabaseError as exc:
+        chk = f"base ilegível ({exc})"
     finally:
         c.close()
     for lado in ("-shm", "-wal"):                     # sobras da conferência (base em WAL aberta só para ler)
         Path(str(tmp) + lado).unlink(missing_ok=True)
     if chk != "ok":
         tmp.unlink(missing_ok=True)
-        return f"quick_check {chk}: cópia anterior mantida"
+        return f"{chk}: cópia anterior mantida"
     os.replace(tmp, destino)
     return "ok"
 

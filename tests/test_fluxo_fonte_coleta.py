@@ -68,7 +68,7 @@ def test_renovada_velha_nao_e_anunciada(tmp_path, monkeypatch):
 
 
 def test_publicar_gz_no_proprio_no(tmp_path, monkeypatch):
-    """publicar(gz): o nó recebe o .gz, confere o md5, descompacta, quick_check e troca atômica."""
+    """publicar(gz): o nó recebe o .gz, confere o md5, descompacta, confere o tamanho e troca atômica."""
     import gzip
     import sqlite3
     db = tmp_path / "fonte.db"
@@ -83,6 +83,10 @@ def test_publicar_gz_no_proprio_no(tmp_path, monkeypatch):
     r = FC.instalar_gz(gz, FC._md5(gz), destino)
     assert r == "ok" and sqlite3.connect(destino).execute("SELECT x FROM t").fetchone() == (7,)
     assert FC.instalar_gz(gz, "0" * 32, destino).startswith("md5 divergente")
+    for ruim in (db.read_bytes()[:-4096], b"nao e sqlite" * 900):       # base cortada ou que não é base: fica a anterior
+        gz.write_bytes(gzip.compress(ruim))
+        assert FC.instalar_gz(gz, FC._md5(gz), destino).endswith("cópia anterior mantida")
+        assert sqlite3.connect(destino).execute("SELECT x FROM t").fetchone() == (7,)
 
 
 def test_publicar_tenta_de_novo_o_envio_que_cai(tmp_path, monkeypatch):
