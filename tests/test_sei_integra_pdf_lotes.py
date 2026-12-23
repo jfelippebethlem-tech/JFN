@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 
-import fitz
+import pymupdf as fitz
 import pytest
 
 from tools import sei_integra_completa as C

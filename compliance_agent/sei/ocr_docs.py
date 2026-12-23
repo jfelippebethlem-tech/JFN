@@ -227,7 +227,7 @@ def _texto_nativo_pdf(dados: bytes) -> tuple[str, int]:
     """Texto NATIVO do PDF + nº de páginas. Tenta fitz; cai p/ pdfminer; senão ('', 0)."""
     # 1) PyMuPDF / fitz (rápido) — opcional.
     try:
-        import fitz  # PyMuPDF
+        import pymupdf as fitz  # PyMuPDF
 
         with fitz.open(stream=dados, filetype="pdf") as doc:
             n = doc.page_count
@@ -260,7 +260,7 @@ def _iter_paginas_pdf(dados: bytes, max_paginas: int):
     """Rende as páginas UMA POR VEZ (memória bounded). fitz preferido; se faltar,
     cai para _render_paginas_pdf (lista) e itera sobre ela (mesma cobertura)."""
     try:
-        import fitz
+        import pymupdf as fitz
         from PIL import Image
         with fitz.open(stream=dados, filetype="pdf") as doc:
             for i in range(min(doc.page_count, max_paginas)):
@@ -283,7 +283,7 @@ def _render_paginas_pdf(dados: bytes, max_paginas: int):
 
     # 1) fitz: render direto em pixmap → PIL.
     try:
-        import fitz
+        import pymupdf as fitz
         from PIL import Image
 
         with fitz.open(stream=dados, filetype="pdf") as doc:
@@ -334,7 +334,7 @@ def liberar_memoria_pdf() -> None:
     processo real: pico de RSS 0,58 GB sem liberar, 0,25 só com `store_shrink`, 0,37 só com `malloc_trim`, 0,10
     com os dois — ao custo de 0,03 s por documento. Com ~13 sessões no nó, é a memória de 3 a 4 sessões."""
     try:
-        import fitz
+        import pymupdf as fitz
         fitz.TOOLS.store_shrink(100)
     except (ImportError, AttributeError, RuntimeError) as exc:
         log.debug("liberar_memoria_pdf: store_shrink indisponível: %s", exc)
@@ -355,7 +355,7 @@ _FRACAO_IMAGEM_PAGINA = 0.35
 def paginas_escaneadas(dados: bytes) -> list[int]:
     """Índices (0-based) das páginas sem camada de texto e com imagem grande. [] se não houver ou se o PDF não abrir."""
     try:
-        import fitz
+        import pymupdf as fitz
         with fitz.open(stream=dados, filetype="pdf") as doc:
             out = []
             for i in range(doc.page_count):
@@ -380,7 +380,7 @@ def _completar_paginas_escaneadas(dados: bytes, lang: str) -> str:
     escaneadas = paginas_escaneadas(dados)
     if not escaneadas or not _tesseract_ok():
         return ""
-    import fitz
+    import pymupdf as fitz
     from PIL import Image
     with fitz.open(stream=dados, filetype="pdf") as doc:
         nativos = [doc.load_page(i).get_text() or "" for i in range(doc.page_count)]   # cru: sai byte a byte

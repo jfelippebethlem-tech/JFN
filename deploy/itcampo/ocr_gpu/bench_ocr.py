@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-import fitz
+import pymupdf as fitz
 import numpy as np
 from PIL import Image, ImageFilter
 from rapidfuzz.distance import Levenshtein

@@ -7,7 +7,7 @@ import tools.sei_resgatar_escaneados as R
 
 
 def _pdf_texto(caminho, texto="TERMO DE REFERENCIA objeto do contrato"):
-    import fitz
+    import pymupdf as fitz
     d = fitz.open()
     d.new_page().insert_text((60, 60), texto)
     d.save(str(caminho))
@@ -16,7 +16,7 @@ def _pdf_texto(caminho, texto="TERMO DE REFERENCIA objeto do contrato"):
 
 def _pdf_imagem(caminho):
     """PDF com imagem e sem texto — o escaneado típico."""
-    import fitz
+    import pymupdf as fitz
     d = fitz.open()
     pg = d.new_page()
     pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 60, 60))
@@ -27,7 +27,7 @@ def _pdf_imagem(caminho):
 
 
 def _pdf_branco(caminho):
-    import fitz
+    import pymupdf as fitz
     d = fitz.open()
     d.new_page()
     d.save(str(caminho))

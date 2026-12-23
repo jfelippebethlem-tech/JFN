@@ -20,7 +20,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-import fitz  # PyMuPDF
+import pymupdf as fitz  # PyMuPDF
 import logging
 
 logger = logging.getLogger(__name__)

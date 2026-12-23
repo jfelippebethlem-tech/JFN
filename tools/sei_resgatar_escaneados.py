@@ -32,7 +32,7 @@ MIN_UTIL = 60          # abaixo disso o OCR não trouxe nada aproveitável
 
 def _so_imagem(pdf: Path) -> bool:
     """PDF sem texto extraível mas COM imagem — escaneado de verdade."""
-    import fitz
+    import pymupdf as fitz
     try:
         d = fitz.open(str(pdf))
         texto = sum(len(pg.get_text().strip()) for pg in d)

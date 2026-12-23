@@ -11,7 +11,7 @@ e o texto é repartido até caber — nada é dado por escrito sem prova de que 
 """
 from __future__ import annotations
 
-import fitz
+import pymupdf as fitz
 
 CAIXA = fitz.Rect(40, 40, 555, 800)
 FONTE = 8

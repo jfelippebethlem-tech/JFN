@@ -11,7 +11,7 @@ import json
 import pytest
 
 pytest.importorskip("playwright")
-pytest.importorskip("fitz")
+pytest.importorskip("pymupdf")
 
 import tools.sei_integra_completa as IC  # noqa: E402
 from tools import sei_arquivar as ARQ  # noqa: E402

@@ -8,7 +8,7 @@ _gravar_doc preserva o PDF original quando há bytes de anexo escaneado (imagens
 intactas → arquivador salva as fotos), e usa texto só para documento nativo (editor,
 sem imagens a preservar). Assim o fix do envenenamento não regride a captura de fotos.
 """
-import fitz
+import pymupdf as fitz
 
 from compliance_agent.sei.pdf_texto import gravar_doc as _gravar_doc
 

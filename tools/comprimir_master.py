@@ -5,7 +5,7 @@ apenas as páginas dominadas por imagem escaneada (TCE/instrumentos/CEDAE), mant
 vetorial (peça analítica + Anexo D) e o sumário (TOC/bookmarks). Uso: comprimir_master.py entrada.pdf saida.pdf [alvo_mb]
 """
 import sys
-import fitz
+import pymupdf as fitz
 
 SRC = sys.argv[1]
 OUT = sys.argv[2]

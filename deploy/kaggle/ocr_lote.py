@@ -30,7 +30,7 @@ import io  # noqa: E402
 import json  # noqa: E402
 import time  # noqa: E402
 
-import fitz  # noqa: E402
+import pymupdf as fitz  # noqa: E402
 import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 

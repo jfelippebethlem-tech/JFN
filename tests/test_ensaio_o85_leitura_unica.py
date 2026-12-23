@@ -107,7 +107,7 @@ def test_registro_agrega_no_job_e_ignora_tipo_desconhecido():
 
 
 def test_ganchos_anotam_pdf_texto_e_llm_concluida_mas_nao_a_recusada(tmp_path, monkeypatch):
-    fitz = pytest.importorskip("fitz")
+    fitz = pytest.importorskip("pymupdf")
     from compliance_agent.adaptadores.llm import gateway as G
     pdf = tmp_path / "a.pdf"
     d = fitz.open()

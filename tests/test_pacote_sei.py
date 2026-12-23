@@ -4,7 +4,7 @@ import zipfile
 
 import pytest
 
-fitz = pytest.importorskip("fitz")
+fitz = pytest.importorskip("pymupdf")
 
 from compliance_agent.aplicacao.estagios import arvore as A, texto as T  # noqa: E402
 from compliance_agent.sei import pacote as P  # noqa: E402

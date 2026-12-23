@@ -120,7 +120,7 @@ def test_no_de_captura_nao_monta_o_pdf_unico_que_o_lote_nao_leva():
 
 
 def _integra_com_um_escaneado(tmp_path):
-    import fitz
+    import pymupdf as fitz
     origem = tmp_path / "integra_270001_000001_2026"
     origem.mkdir()
     d = fitz.open(); d.new_page(); d.save(str(origem / "000.pdf")); d.close()      # página sem texto = "escaneado"

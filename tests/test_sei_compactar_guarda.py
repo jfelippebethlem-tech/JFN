@@ -9,7 +9,7 @@ import tools.sei_compactar_cache as C
 
 
 def _pdf(caminho, paginas=1):
-    import fitz
+    import pymupdf as fitz
     d = fitz.open()
     for i in range(paginas):
         d.new_page().insert_text((60, 60), f"pagina {i}")

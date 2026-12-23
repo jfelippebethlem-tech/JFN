@@ -14,7 +14,7 @@ def _zip(membros: dict) -> bytes:
 
 
 def _pdf(texto: str) -> bytes:
-    import fitz
+    import pymupdf as fitz
     d = fitz.open()
     d.new_page().insert_text((72, 72), texto)
     out = d.tobytes()

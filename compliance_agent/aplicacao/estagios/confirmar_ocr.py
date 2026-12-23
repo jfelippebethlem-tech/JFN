@@ -145,7 +145,7 @@ def _paginas_cinza(pdf: Path, paginas: list[int]):
             if 1 <= n <= min(total, O.MAX_PAGINAS):
                 yield n, r.imagem(pdf, n, dpi=DPI_BARRAS, cinza=True)
         return
-    import fitz
+    import pymupdf as fitz
     import numpy as np
     from compliance_agent.sei import pacote as PC
     with fitz.open(PC.documento(pdf)) as doc:

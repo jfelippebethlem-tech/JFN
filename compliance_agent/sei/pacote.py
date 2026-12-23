@@ -88,7 +88,7 @@ def _texto(doc, texto: str) -> None:
 
 def _peca(doc, nome: str, dados: bytes) -> str:
     """Acrescenta o teor da peça; devolve '' ou o motivo de não ter lido."""
-    import fitz
+    import pymupdf as fitz
     ext = os.path.splitext(nome.lower())[1]
     if dados[:5] == b"%PDF-" or ext == ".pdf" or ext in _IMAGEM:
         with fitz.open(stream=dados, filetype="pdf" if dados[:5] == b"%PDF-" or ext == ".pdf" else ext.lstrip(".")) as d:
@@ -212,7 +212,7 @@ def documento(arq: Path) -> Path:
     arq = Path(arq)
     if not eh_pacote(arq):
         return arq
-    import fitz
+    import pymupdf as fitz
     from compliance_agent.aplicacao.estagios import arvore as A
     from compliance_agent.aplicacao.estagios.binario_onde import sha256_arquivo
     destino = Path(A.RAIZ) / "data" / "binario_cache" / f"{VERSAO}-{sha256_arquivo(arq)[:32]}.pdf"

@@ -27,7 +27,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import fitz
+import pymupdf as fitz
 from PIL import Image
 
 BASE = Path.home() / "jfn-gpu" / "bench_vazao"

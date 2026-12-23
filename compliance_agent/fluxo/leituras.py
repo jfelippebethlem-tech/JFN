@@ -119,7 +119,7 @@ def _trocar(obj, nome: str, novo) -> None:
 
 def _gancho_fitz() -> None:
     try:
-        import fitz
+        import pymupdf as fitz
     except ImportError:
         return
     original = fitz.open

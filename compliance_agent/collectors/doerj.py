@@ -269,7 +269,7 @@ _JS_LE_IFRAME = r"""
 def _texto_pdf(b: bytes) -> str:
     """Texto nativo do PDF da edição (PyMuPDF), página a página, com separador de página."""
     try:
-        import fitz
+        import pymupdf as fitz
     except ImportError:
         return ""
     try:

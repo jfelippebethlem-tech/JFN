@@ -16,7 +16,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-import fitz
+import pymupdf as fitz
 import requests
 import urllib3
 from compliance_agent.reporting.intel_base import moeda

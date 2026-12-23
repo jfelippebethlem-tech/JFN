@@ -200,7 +200,7 @@ def test_trabalhador_devolve_a_fila_pagina_com_erro_de_inferencia_engolido_pelo_
     import importlib.util
     import types
     from pathlib import Path
-    import fitz
+    import pymupdf as fitz
     spec = importlib.util.spec_from_file_location(
         "ocr_gpu_worker_t", Path(__file__).resolve().parent.parent / "deploy/itcampo/ocr_gpu/ocr_gpu_worker.py")
     W = importlib.util.module_from_spec(spec)

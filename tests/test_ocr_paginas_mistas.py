@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-fitz = pytest.importorskip("fitz")
+fitz = pytest.importorskip("pymupdf")
 
 import compliance_agent.sei.ocr_docs as O  # noqa: E402
 

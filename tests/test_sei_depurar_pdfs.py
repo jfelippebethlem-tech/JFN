@@ -1,6 +1,6 @@
 import json
 
-import fitz
+import pymupdf as fitz
 
 from tools import sei_depurar_pdfs as D
 

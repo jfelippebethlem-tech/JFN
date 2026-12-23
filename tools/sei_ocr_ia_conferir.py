@@ -338,7 +338,7 @@ def cmd_pendentes(a) -> int:
 
 # ── ficha ────────────────────────────────────────────────────────────────────────────────────────
 def _png_pagina(pdf: Path, pagina: int, dpi: int = 110) -> str:
-    import fitz
+    import pymupdf as fitz
     with fitz.open(pdf) as doc:
         return base64.b64encode(doc.load_page(pagina - 1).get_pixmap(dpi=dpi).tobytes("png")).decode()
 

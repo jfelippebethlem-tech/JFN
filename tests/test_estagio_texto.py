@@ -19,7 +19,7 @@ NATIVO = "Nota de liquidação 2026NL000123 — valor R$ 1.234,56 — credor 11.
 
 def pdf_de(caminho, paginas):
     """`paginas`: lista de 'nativa' | 'escaneada' | 'branca' | 'vetorial' | ('escaneada', 'carimbo')."""
-    import fitz
+    import pymupdf as fitz
     doc = fitz.open()
     for k, p in enumerate(paginas):
         tipo, carimbo = (p, "") if isinstance(p, str) else p
@@ -85,7 +85,7 @@ def test_perfil_por_pagina_e_documento(tmp_path):
 
 
 def test_texto_de_waf_ou_menu_do_sei_e_invalido(tmp_path):
-    import fitz
+    import pymupdf as fitz
     doc = fitz.open()
     doc.new_page().insert_text((72, 72), "Web Page Blocked - Attack ID: 2026 - the url you requested has been blocked")
     doc.save(tmp_path / "waf.pdf")

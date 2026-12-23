@@ -18,7 +18,7 @@ from tools import sei_reader as SR
 from tools import vm_guard as G
 from playwright.async_api import async_playwright, Error as PWError
 import httpx
-import fitz
+import pymupdf as fitz
 
 PROC = sys.argv[1] if len(sys.argv) > 1 else ""   # import (pytest) não traz argumento
 # O PREFIXO `SEI-` TEM DE SAIR ANTES DO TAG. Sem isto, cada letra dele vira um underscore e o

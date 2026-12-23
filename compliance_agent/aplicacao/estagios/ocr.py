@@ -137,7 +137,7 @@ class Rasterizacao:
     def _doc(self, pdf: Path):
         k = str(Path(pdf).resolve())
         if k not in self._docs:
-            import fitz
+            import pymupdf as fitz
             from compliance_agent.sei import pacote as PC
             self._docs[k] = (fitz.open(PC.documento(pdf)), T.sha256_arquivo(Path(pdf)))
             self.aberturas += 1
@@ -152,7 +152,7 @@ class Rasterizacao:
 
     def imagem(self, pdf: Path, n: int, dpi: int = DPI, cinza: bool = False):
         """ndarray da página `n` (1-based): RGB (h, w, 3) ou cinza (h, w)."""
-        import fitz
+        import pymupdf as fitz
         import numpy as np
         doc, sha = self._doc(pdf)
         k = (sha, n, dpi, "cinza" if cinza else "rgb")
@@ -234,7 +234,7 @@ def _imagens(pdf: Path, paginas: list[int]):
             img = r.imagem(pdf, n)
             yield n, img, img.shape[1], img.shape[0]
         return
-    import fitz
+    import pymupdf as fitz
     import numpy as np
     from compliance_agent.sei import pacote as PC
     with fitz.open(PC.documento(pdf)) as doc:

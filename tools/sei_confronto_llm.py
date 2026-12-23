@@ -79,7 +79,7 @@ def texto_do_processo(proc: str, max_chars: int = 120_000) -> str:
         if pdf is None:
             return ""
         try:
-            import fitz
+            import pymupdf as fitz
             with fitz.open(pdf) as d:
                 return "\n".join(pg.get_text() for pg in d)[:max_chars]
         except (ImportError, OSError, ValueError):

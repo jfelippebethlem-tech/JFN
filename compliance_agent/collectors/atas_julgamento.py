@@ -105,7 +105,7 @@ def _ocr_pdf(blob: bytes, max_paginas: int = 8, dpi: int = 200) -> str:
     try:
         import io
 
-        import fitz  # PyMuPDF
+        import pymupdf as fitz  # PyMuPDF
         import pytesseract
         from PIL import Image
     except ImportError as exc:

@@ -52,7 +52,7 @@ def candidatos(cache: Path = CACHE, min_mb: float = MIN_MB, agora: float | None 
 
 def _perfil(pdf: Path) -> tuple[int, int]:
     """(páginas, caracteres de texto numa amostra de ~20 páginas). (-1, 0) se não abre."""
-    import fitz
+    import pymupdf as fitz
     try:
         d = fitz.open(str(pdf))
     except (RuntimeError, ValueError, OSError):

@@ -45,7 +45,7 @@ def _sha256(p: Path) -> str:
 
 def classificar(pdf: Path) -> tuple[str, str, int]:
     """('nativo' | 'imagem' | 'ilegivel', texto, páginas)."""
-    import fitz
+    import pymupdf as fitz
     try:
         d = fitz.open(str(pdf))
     except (RuntimeError, ValueError, OSError):
@@ -71,7 +71,7 @@ def classificar(pdf: Path) -> tuple[str, str, int]:
 
 
 def _texto_total(pdf: Path) -> tuple[int, int]:
-    import fitz
+    import pymupdf as fitz
     try:
         d = fitz.open(str(pdf))
     except (RuntimeError, ValueError, OSError):
@@ -84,7 +84,7 @@ def _texto_total(pdf: Path) -> tuple[int, int]:
 
 def recomprimir(pdf: Path, aplicar: bool) -> int:
     """Bytes ganhos (0 se mantido)."""
-    import fitz
+    import pymupdf as fitz
     antes = pdf.stat().st_size
     tmp = pdf.with_name(pdf.name + ".mu.tmp")
     try:

@@ -9,7 +9,7 @@ afirmar que a fase está coberta, senão lacunas() mentiria).
 """
 import json
 
-import fitz
+import pymupdf as fitz
 
 from tools.sei_arquivar import arquivar
 

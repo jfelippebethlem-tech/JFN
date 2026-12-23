@@ -62,7 +62,7 @@ def test_ocr_tesseract_da_casa_devolve_o_mesmo_texto(monkeypatch):
 @pytest.fixture()
 def conta(monkeypatch):
     """{"pix": {(arquivo, página, dpi): n}, "open": {arquivo: n}} de tudo que o código rasteriza/abre."""
-    import fitz
+    import pymupdf as fitz
     c = {"pix": {}, "open": {}}
     orig_pix, orig_open = fitz.Page.get_pixmap, fitz.open
 

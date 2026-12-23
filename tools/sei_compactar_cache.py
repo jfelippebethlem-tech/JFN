@@ -33,7 +33,7 @@ ARQUIVO = RAIZ / "data" / "sei_arquivo"
 def _paginas(pdf: Path) -> int:
     """Nº de páginas, ou -1 se ilegível (não confiar em PDF que não abre)."""
     try:
-        import fitz
+        import pymupdf as fitz
         d = fitz.open(str(pdf))
         n = d.page_count
         d.close()

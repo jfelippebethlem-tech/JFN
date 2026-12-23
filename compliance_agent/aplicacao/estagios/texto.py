@@ -214,7 +214,7 @@ def ler_lateral(p: Path) -> tuple[dict, str] | None:
 def _fracao_imagem(pg) -> float:
     """Parte da página coberta por imagem. 23/12/2026: era a da MAIOR imagem; digitalização gravada em tiras ou fotos lado
     a lado ficavam abaixo do piso. A soma (teto 1) vale para os dois casos."""
-    import fitz
+    import pymupdf as fitz
     area = abs(pg.rect) or 1.0
     return min(1.0, sum(abs(fitz.Rect(im["bbox"]) & pg.rect) / area for im in pg.get_image_info()))
 
@@ -222,7 +222,7 @@ def _fracao_imagem(pg) -> float:
 def tem_tinta(pg) -> bool:
     """A página renderizada mostra alguma coisa (pixel mais escuro que cinza-claro). 23/12/2026 MEDIDO: de 160 documentos
     dados por «em branco» em 85 processos barrados, 145 tinham conteúdo — cronograma, relatório fotográfico, proposta."""
-    import fitz
+    import pymupdf as fitz
     px = pg.get_pixmap(dpi=100, colorspace=fitz.csGRAY)
     return min(px.samples, default=255) < 200
 
@@ -291,7 +291,7 @@ def _eh_ole(arq: Path) -> bool:
 
 def extrair(pdf: Path) -> dict:
     """Texto nativo e perfil de CADA página (1-based). PDF que não abre ⇒ ErroPermanente (o binário é o que é)."""
-    import fitz
+    import pymupdf as fitz
     from compliance_agent.sei import pacote as PC
     aberto = PC.documento(pdf)              # pacote ZIP: o PDF derivado, com todas as peças; senão, o próprio arquivo
     if aberto == pdf and (_eh_ole(pdf) or (pdf.suffix.lower() in (".html", ".htm") and pdf.stat().st_size > HTML_GRANDE_BYTES)):
@@ -327,7 +327,7 @@ def texto_composto(lateral: dict) -> str:
 
 
 def versao_motor() -> str:
-    import fitz
+    import pymupdf as fitz
     return f"PyMuPDF {fitz.VersionBind}"
 
 

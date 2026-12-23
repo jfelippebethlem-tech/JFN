@@ -22,7 +22,7 @@ import re
 import sys
 from pathlib import Path
 
-import fitz
+import pymupdf as fitz
 
 sys.path.insert(0, "/home/ubuntu/JFN")
 from tools import sei_reader as SR  # noqa: E402

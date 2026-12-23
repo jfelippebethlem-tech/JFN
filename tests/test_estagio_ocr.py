@@ -202,7 +202,7 @@ def test_e5_efeito_pega_nativo_trocado_no_lateral(pg, tmp_path, monkeypatch):  #
 # ── O3.6: img_sha por página e dedup por hash de imagem ─────────────────────────────────────────────────────────
 def _pdf_repetido(caminho, cores):
     """Páginas escaneadas com a imagem de cada cor: cores iguais ⇒ pixels idênticos (página repetida)."""
-    import fitz
+    import pymupdf as fitz
     doc = fitz.open()
     for cor in cores:
         pg = doc.new_page()

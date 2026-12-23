@@ -44,7 +44,7 @@ def metadados_pdf(path) -> dict | None:
     Extrator: fitz (PyMuPDF) preferido — já é a lib de OCR do repo —, pypdf como fallback.
     Retorna None se: (a) NENHUM extrator importável em runtime (warning "INDISPONÍVEL", nunca
     silencioso); ou (b) o arquivo não pôde ser lido como PDF (warning com o motivo)."""
-    fitz = _importar("fitz")
+    fitz = _importar("pymupdf")
     if fitz is not None:
         try:
             with fitz.open(str(path)) as doc:

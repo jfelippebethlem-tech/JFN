@@ -7,7 +7,7 @@ cabe não é texto longo, é texto com MUITAS LINHAS CURTAS (120 linhas já esto
 é exatamente assim: um campo por linha. O retorno era ignorado, o PDF vazio era salvo
 e a função devolvia sucesso — perícia inteira lendo "documento sem teor".
 """
-import fitz
+import pymupdf as fitz
 import pytest
 
 from compliance_agent.sei.pdf_texto import escrever_texto

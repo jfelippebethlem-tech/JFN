@@ -48,7 +48,7 @@ def extrair(texto: str) -> list[dict]:
 
 
 def baixar() -> str:
-    import fitz
+    import pymupdf as fitz
     import httpx
     CACHE.parent.mkdir(parents=True, exist_ok=True)
     r = httpx.get(URL, headers={"User-Agent": "Mozilla/5.0 (JFN fiscalizacao)"}, timeout=90, follow_redirects=True)

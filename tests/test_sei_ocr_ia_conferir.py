@@ -35,7 +35,7 @@ def acervo(tmp_path, monkeypatch):
 
 def _pdf_escaneado(destino, linhas):
     """PDF com a página como IMAGEM (escaneado): texto renderizado e rasterizado."""
-    import fitz
+    import pymupdf as fitz
     src = fitz.open()
     pg = src.new_page(width=595, height=842)
     for k, ln in enumerate(linhas):

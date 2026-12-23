@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-fitz = pytest.importorskip("fitz")
+fitz = pytest.importorskip("pymupdf")
 from tools import sei_comprimir_pdfs as C  # noqa: E402
 
 pytestmark = pytest.mark.skipif(shutil.which("gs") is None, reason="Ghostscript ausente")

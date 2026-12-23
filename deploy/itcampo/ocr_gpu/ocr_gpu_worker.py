@@ -36,7 +36,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import fitz
+import pymupdf as fitz
 from PIL import Image
 
 BASE = Path(os.environ.get("OCR_BASE", str(Path.home() / "jfn-gpu" / "ocr")))

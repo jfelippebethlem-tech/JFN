@@ -65,7 +65,7 @@ def pagina_nativa(pg) -> bool:
 
 
 def gabarito() -> None:
-    import fitz
+    import pymupdf as fitz
     import numpy as np
     from PIL import Image, ImageFilter
     random.seed(7); np.random.seed(7)

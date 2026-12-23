@@ -2,7 +2,7 @@
 """O coletor do DOERJ lê o PDF da edição — o DOM do visualizador pdf.js só tem o sumário."""
 from __future__ import annotations
 
-import fitz
+import pymupdf as fitz
 
 from compliance_agent.collectors.doerj import _texto_pdf
 

@@ -16,7 +16,7 @@ import pytest
 import compliance_agent.forense.pdf_metadados as pm
 from compliance_agent.forense import mesma_origem, metadados_pdf
 
-fitz = pytest.importorskip("fitz", reason="PyMuPDF ausente — testes com PDF real pulados")
+fitz = pytest.importorskip("pymupdf", reason="PyMuPDF ausente — testes com PDF real pulados")
 
 
 def _pdf(caminho, **meta) -> str:

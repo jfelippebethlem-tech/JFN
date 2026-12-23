@@ -490,7 +490,7 @@ def ler_pdf(pdf: Path | str, paginas: list[int] | None = None, max_paginas: int 
     Devolve {leituras: {fonte: texto}, paginas: [...], segundos: {pagina: s}}.
     `raster` (a `Rasterizacao` do job do E6, O8.5): o PDF já aberto e a página já rasterizada no job são reusados
     (os mesmos pixels RGB; o Tesseract recebe a mesma imagem)."""
-    import fitz
+    import pymupdf as fitz
     from PIL import Image
     from compliance_agent.sei import pacote as PC
     from compliance_agent.sei.ocr_docs import _ocr_tesseract

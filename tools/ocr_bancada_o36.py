@@ -391,7 +391,7 @@ def leituras(d: Path, motor: str, lista: str = "ocr") -> dict[str, dict]:
 
 # ── código de barras ───────────────────────────────────────────────────────────────────────────────────────────
 def _barras_doc(job: dict) -> dict:
-    import fitz
+    import pymupdf as fitz
     import numpy as np
     import zxingcpp
     from pyzbar import pyzbar
@@ -815,7 +815,7 @@ def validar_rotulo(d: Path, procs: int) -> dict:
 # ── medir ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def _controle_verdade(d: Path) -> dict[str, set]:
     """{img_sha: números do TEXTO NATIVO} das páginas nativas renderizadas (a verdade é a camada de texto)."""
-    import fitz
+    import pymupdf as fitz
     out = {}
     for r in _jl(d / "render_controle.jsonl"):
         if r.get("erro"):

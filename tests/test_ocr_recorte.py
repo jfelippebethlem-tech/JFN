@@ -255,7 +255,7 @@ def test_nenhuma_pagina_fica_na_memoria_enquanto_a_ia_responde(tmp_path):
     import gc
     import weakref
 
-    import fitz
+    import pymupdf as fitz
 
     from compliance_agent.aplicacao.estagios import ocr as O
     doc = fitz.open()

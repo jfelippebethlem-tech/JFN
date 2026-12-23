@@ -101,7 +101,7 @@ def indexar() -> dict:
 
 def baixar(nome_like: str, max_docs: int = 12) -> list[dict]:
     """Baixa os PDFs do fornecedor (LIKE no nome normalizado) e grava o texto em data/fserj_site_docs/."""
-    import fitz
+    import pymupdf as fitz
     import requests
 
     from compliance_agent.adaptadores import rede_segura

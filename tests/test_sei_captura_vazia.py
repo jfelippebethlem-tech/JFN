@@ -26,7 +26,7 @@ def test_captura_vazia_nao_inventa_lacuna(tmp_path):
 
 def _pdf(caminho):
     """PDF mínimo legível pelo fitz, para simular documento já baixado."""
-    import fitz
+    import pymupdf as fitz
     d = fitz.open()
     d.new_page().insert_text((60, 60), "TERMO DE REFERENCIA - objeto")
     d.save(str(caminho))
@@ -108,7 +108,7 @@ def test_manifesto_gravado_preserva_a_declaracao(tmp_path):
 
 def _pdf_branco(caminho):
     """PDF em branco: sem texto e sem imagem — o SEI não serviu o conteúdo."""
-    import fitz
+    import pymupdf as fitz
     d = fitz.open()
     d.new_page()
     d.save(str(caminho))
