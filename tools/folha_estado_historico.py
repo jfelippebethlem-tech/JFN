@@ -72,13 +72,26 @@ def salvar_mapa(d: Path, mapa: dict) -> None:
         tmp.replace(d / "cpf_por_id.json.gz")
 
 
+MAX_SEM_RESPOSTA = 20   # pessoas por mês; acima disso é a API fora do ar, não a pessoa
+
+
+def _cpf(c: httpx.Client, ano: int, mes: int, ident: str, nome: str) -> tuple[str, str] | None:
+    """O CPF pela API; ("", "") = a API responde pelo mês e, em 3 tentativas, não por ESTA pessoa; None = API fora."""
+    for i in range(3):
+        if (cm := F._cpf_api(c, ano, mes, ident, nome)) is not None:
+            return cm
+        time.sleep(PAUSA * 5 * (i + 1))
+    return ("", "") if F._contar(c, ano, mes, {}) else None
+
+
 def competencia(d: Path, comp: str, mapa: dict) -> dict:
     marca = d / f"ok_{comp}"
     if marca.exists():
         return json.loads(marca.read_text())
     ano, mes = int(comp[:4]), int(comp[5:7])
     arq = d / f"gesperj_{comp}.jsonl.gz"
-    tot = {"competencia": comp, "linhas": 0, "particoes": 0, "cpf_consultados": 0, "sem_cpf": 0}
+    tot = {"competencia": comp, "linhas": 0, "particoes": 0, "cpf_consultados": 0, "sem_cpf": 0,
+           "sem_resposta": 0}
     with httpx.Client(timeout=60) as c, gzip.open(arq, "wt", encoding="utf-8") as out:
         partes = F.particoes(c, ano, mes)
         if not partes:
@@ -91,11 +104,17 @@ def competencia(d: Path, comp: str, mapa: dict) -> dict:
                 ident, nome = F._id(x[3]), x[4]
                 cm = mapa.get((ident, nome))
                 if cm is None:
-                    cm = F._cpf_api(c, ano, mes, ident, nome)
+                    cm = _cpf(c, ano, mes, ident, nome)
                     tot["cpf_consultados"] += 1
-                    if cm is None:
-                        return {**tot, "erro": "consulta de CPF sem resposta — será refeita"}
-                    mapa[(ident, nome)] = cm
+                    # 23/12/2026: UMA consulta muda descartava o mês inteiro (290 mil linhas), e 20 meses se repetiam a
+                    # cada hora sem fechar. A linha fica, com o CPF em branco e contada; nunca vai ao mapa
+                    tot["sem_resposta"] += cm == ("", "")
+                    if cm is None or tot["sem_resposta"] > MAX_SEM_RESPOSTA:
+                        return {**tot, "erro": f"consulta de CPF sem resposta (matrícula {ident}) — será refeita"}
+                    if cm == ("", ""):
+                        cm = ("", ident)
+                    else:
+                        mapa[(ident, nome)] = cm
                     if tot["cpf_consultados"] % SALVAR_A_CADA == 0:
                         salvar_mapa(d, mapa)
                     time.sleep(PAUSA)

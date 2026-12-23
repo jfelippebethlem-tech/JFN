@@ -25,6 +25,7 @@ def _api(monkeypatch, soma_bate=True, falha=None, cpf=None):
     monkeypatch.setattr(H.F, "ler", ler)
     monkeypatch.setattr(H.F, "_cpf_api", cpf_api)
     monkeypatch.setattr(H.F, "particoes", lambda c, a, m: {f"e{k}/0": ({"empCodigo": k}, 3) for k in (1, 2)} if soma_bate else None)
+    monkeypatch.setattr(H.F, "_contar", lambda *a: None)
     monkeypatch.setattr(H, "PAUSA", 0)
     return consultas
 
@@ -77,3 +78,17 @@ def test_incompleta_nao_imprime_ok_e_o_mapa_fica_salvo(tmp_path, monkeypatch, ca
     assert "folha_estado_historico: INCOMPLETO" in capsys.readouterr().out
     salvo = json.load(gzip.open(tmp_path / "cpf_por_id.json.gz", "rt"))
     assert salvo["12|P1-1"] == ["XX456789XXX", "12-1"]
+
+
+def test_uma_pessoa_sem_resposta_com_a_api_no_ar_nao_descarta_o_mes(tmp_path, monkeypatch):
+    """23/12/2026: 20 meses (290 mil linhas cada) refeitos a cada hora por UMA consulta de CPF que a API não responde."""
+    _api(monkeypatch, cpf={"12": None})
+    monkeypatch.setattr(H.F, "_contar", lambda *a: 6)
+    mapa = {}
+    r = H.competencia(tmp_path, "2020-01", mapa)
+    assert "erro" not in r and (r["linhas"], r["sem_resposta"], r["sem_cpf"]) == (6, 1, 1)
+    assert ("12", "P1-1") not in mapa                                   # não vira «consultado»: outro mês pergunta de novo
+    linhas = [json.loads(x) for x in gzip.open(tmp_path / "gesperj_2020-01.jsonl.gz", "rt")]
+    assert [x["cpf"] for x in linhas if x["nome"] == "P1-1"] == [""]
+    monkeypatch.setattr(H, "MAX_SEM_RESPOSTA", 0)                        # muita gente muda = API doente: não marca
+    assert "erro" in H.competencia(tmp_path, "2020-02", {}) and not (tmp_path / "ok_2020-02").exists()
