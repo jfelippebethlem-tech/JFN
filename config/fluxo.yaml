@@ -1766,7 +1766,7 @@ rotinas:
   texto_corrente_itcampo:
     estagio: E17
     descricao: 'Textos (E4) em corrente no it-campo: um processo atende muitos documentos da mesma fila, com a mesma conferência (23/12/2026: 11 s por documento, quase todo de abrir Python, e 537 mil na fila)'
-    comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, texto, --no, itcampo, --minutos, '13', --paralelo, '3']
+    comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, texto, --no, itcampo, --minutos, '13', --paralelo, '5']
     nos: [itcampo]
     timeout_s: 1500
     trava: data/locks/texto_corrente.lock
