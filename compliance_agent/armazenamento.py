@@ -53,6 +53,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -1360,34 +1361,49 @@ def _irmaos_do_pacote(con: sqlite3.Connection, m, alvo: Path) -> list:
         (m["chave"], m["processo"], m["caminho"])) if x["caminho"].startswith(de)]
 
 
+@contextmanager
+def _um_por_pacote(chave: str):
+    """Um download por pacote e por máquina. 22/12/2026: 20 jobs de texto do mesmo processo baixavam ao mesmo tempo o
+    mesmo pacote de 245 MB; o primeiro já deixa os vizinhos no cache, os outros só precisam esperar por ele."""
+    import fcntl
+    d = HOME / ".zelador" / "trava-pacote"
+    d.mkdir(parents=True, exist_ok=True)
+    with open(d / (hashlib.md5(chave.encode()).hexdigest()[:2] + ".lock"), "w") as f:     # no máximo 256 arquivos
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
 def _baixar_de(db: Path, onde_sql: str, args: tuple, alvo: Path, rc: Rclone) -> Path | None:
     con = conectar(db)
     try:
         ms = con.execute("SELECT m.*, u.tipo, u.bytes AS ubytes, u.md5 AS umd5, u.sha1 AS usha1 FROM membros m "
                          f"JOIN unidades u USING(chave) WHERE {onde_sql} ORDER BY u.criado_em DESC", args).fetchall()
         for m in ms:
-            for url_ in _urls_da_unidade(con, m["chave"], int(m["ubytes"] or 0), rc):
-                with tempfile.TemporaryDirectory(dir=_tmp_base()) as td:
-                    pacote = m["tipo"] == "pacote"
-                    aqui = _no_disco_local(url_) if pacote else None      # o md5 de cada membro basta: não relê 780 MB
-                    baixado = aqui or Path(td) / "u"
-                    if aqui is None:
-                        ok, _ = rc.baixar(url_, baixado, nbytes=int(m["ubytes"] or 0))
-                        if not ok or not baixado.exists() or hashes(baixado)[0] != m["umd5"]:
-                            continue
-                    if pacote:
-                        try:
-                            tirado = _tirar_do_pacote(baixado, m, _irmaos_do_pacote(con, m, alvo), alvo, Path(td))
-                        except (tarfile.TarError, OSError):               # pacote ruim neste lugar: tenta a outra cópia
-                            continue
-                        if tirado is None:
-                            continue
-                        return tirado
-                    if hashes(baixado)[0] != m["md5"]:
-                        continue
-                    alvo.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.move(str(baixado), alvo)
+            with _um_por_pacote(m["chave"]) if m["tipo"] == "pacote" else nullcontext():
+                if alvo.exists():                # quem tinha a trava já o tirou do pacote
                     return alvo
+                for url_ in _urls_da_unidade(con, m["chave"], int(m["ubytes"] or 0), rc):
+                    with tempfile.TemporaryDirectory(dir=_tmp_base()) as td:
+                        pacote = m["tipo"] == "pacote"
+                        aqui = _no_disco_local(url_) if pacote else None      # o md5 de cada membro basta: não relê 780 MB
+                        baixado = aqui or Path(td) / "u"
+                        if aqui is None:
+                            ok, _ = rc.baixar(url_, baixado, nbytes=int(m["ubytes"] or 0))
+                            if not ok or not baixado.exists() or hashes(baixado)[0] != m["umd5"]:
+                                continue
+                        if pacote:
+                            try:
+                                tirado = _tirar_do_pacote(baixado, m, _irmaos_do_pacote(con, m, alvo), alvo, Path(td))
+                            except (tarfile.TarError, OSError):               # pacote ruim neste lugar: tenta a outra cópia
+                                continue
+                            if tirado is None:
+                                continue
+                            return tirado
+                        if hashes(baixado)[0] != m["md5"]:
+                            continue
+                        alvo.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.move(str(baixado), alvo)
+                        return alvo
     finally:
         con.close()
     return None

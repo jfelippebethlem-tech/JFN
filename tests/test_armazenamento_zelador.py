@@ -1994,3 +1994,28 @@ def test_pasta_de_trabalho_de_processo_morto_sai_sozinha(tmp_path):
         os.utime(d, (time.time() - 30 * 3600,) * 2)
     assert A._varrer_tmp(tmp_path) == 1
     assert not velho.exists() and novo.exists() and outro.exists()       # só a pasta temporária, e só a parada
+
+
+def test_jobs_simultaneos_do_mesmo_pacote_baixam_uma_vez_so(amb, monkeypatch):
+    """22/12/2026: 20 jobs de texto do mesmo processo baixavam juntos o mesmo pacote de 245 MB no it-campo."""
+    import threading
+    tmp, raiz = amb
+    monkeypatch.setattr(A, "HOME", tmp / "casa")
+    nuvem = NuvemFalsa(tmp / "nuvem")
+    baixados = []
+    original = nuvem.baixar
+
+    def lento(remoto, local, nbytes=0, amostra=False):
+        baixados.append(remoto)
+        time.sleep(0.3)
+        return original(remoto, local, nbytes, amostra)
+    pasta, corpos = _pacote_de_um_processo(tmp, raiz, nuvem)
+    monkeypatch.setattr(nuvem, "baixar", lento)
+    lidos = []
+    ts = [threading.Thread(target=lambda a=a: lidos.append(A.obter(pasta / a, rc=nuvem).read_bytes() == corpos[a])) for a in corpos]
+    for x in ts:
+        x.start()
+    for x in ts:
+        x.join()
+    assert len(lidos) == len(corpos) > 1 and all(lidos) and len(baixados) == 1
+
