@@ -224,5 +224,7 @@ def equivalente(r: dict, chave_desc, m: dict) -> tuple[str | None, str]:
     if numeros or m["spec"] or ":" in d or m["dim"] in _MEDIDO:
         return f"{base} {numeros}".strip(), "mesma descrição e mesmas medidas"
     if r.get("tipo_catalogo") == "S" or re.search(r"servic|locac|contratac|manutenc", n):
+        if m["dim"] == "unidade":      # «1 bufê», «1 poda»: a unidade não diz convidados, porte nem tamanho (23/12/2026)
+            return None, "serviço cobrado por unidade, sem o tamanho do serviço: não dá para saber se é o mesmo"
         return base, "mesmo serviço, na mesma unidade de tempo ou medida"
     return None, "nome de classe sem especificação: o PNCP não diz qual produto é"

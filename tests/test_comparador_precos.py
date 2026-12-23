@@ -192,3 +192,22 @@ def test_embalagem_e_rotulo_legiveis():
     assert {_embalagem(u) for u in ("Embalagem 1,00 KG", "EMBALAGEM 1,00 KG", "Embalagem 1 KG")} == {"Embalagem 1 kg"}
     assert _embalagem("UNIDADE 0,00") == "Unidade" and _embalagem("Frasco 0,50 L") == "Frasco 0,50 L"
     assert rotulo_item('"Açúcar"') == "Açúcar"
+
+
+def test_servico_por_unidade_nao_se_compara_por_medida_sim():
+    """23/12/2026: bufê (R$ 1.500 × R$ 17.190), poda de árvore e «Confecção Sacolas» entravam como equivalentes por serem
+    «serviço» vendido por «unidade»; a unidade não diz convidados, porte nem tamanho."""
+    from compliance_agent.comparador_precos import _norm_item
+    from compliance_agent.equivalencia_item import equivalente, na_menor_unidade
+
+    def eq(d, un, tipo="S"):
+        m = na_menor_unidade(d, un)      # quando a própria unidade já não serve, o motivo sai daqui
+        return equivalente({"d": d, "un": un, "tipo_catalogo": tipo}, _norm_item, m) if m["ok"] else (None, m["motivo"])
+
+    for d in ("Serviços de buffet para fornecimento de Café da manhã ou da tarde para evento ou solenidade", "Confecção Sacolas",
+              "Poda, Corte, Arrancamento de Árvores - prestação eventual de serviço de poda"):
+        chave, motivo = eq(d, "UNIDADE")
+        assert chave is None and "serviço" in motivo, d
+    assert eq("Prestação de Serviços de Lavanderia", "KG")[0]                     # medida de verdade: compara
+    assert eq("Serviço de roçada mecanizada de terreno", "M2")[0]
+    assert eq("Locação de gerador com operador", "MES")[0]                        # tempo: compara
