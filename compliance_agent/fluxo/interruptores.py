@@ -8,9 +8,9 @@ it-campo). Agora a tabela `interruptores` (deploy/vm2/postgres/fluxo_003.sql) gu
     interruptor do nó  >  interruptor global (no NULL)  >  ambiente do nó (drop-in/.env)  >  padrão do código
 
 Quem lê é o SUPERVISOR de cada nó (a cada `RELER_S`): `aplicar` põe o valor efetivo no `os.environ` dele, e os
-filhos (estágios, rotinas legadas) herdam — os pontos de consumo (tools/freebuff_p, armazenamento.configurar,
+filhos (estágios, rotinas legadas) herdam — os pontos de consumo (llm/porta_assinatura, armazenamento.configurar,
 claude_motor.vagas_claude, ritmo_assinatura.teto_dono_local) seguem lendo a MESMA variável. Por quê assim e não uma
-consulta ao PG em cada ponto: (1) `freebuff_p.sem_assinatura` também roda no painel e no Yoda, onde o dono quer a
+consulta ao PG em cada ponto: (1) `porta_assinatura.sem_assinatura` também roda no painel e no Yoda, onde o dono quer a
 assinatura como está («drop-in do serviço do FLUXO; painel/Yoda seguem como estão», 2/12); (2) os pontos são
 chamados a cada LLM/arquivo em processos curtos — uma conexão por processo; aqui é uma leitura por nó por minuto.
 O env fixo de rotina no yaml (ex.: zelador `JFN_DESTINO_REOBTIVEL: hd2`) também perde para o interruptor: o
@@ -56,11 +56,9 @@ class Chave:
 
 CHAVES: dict[str, Chave] = {
     "sem_assinatura": Chave("JFN_SEM_ASSINATURA", "bool", "0",
-                            "fluxo sem a assinatura do Claude (dono 2/12) — tools/freebuff_p.sem_assinatura"),
+                            "fluxo sem a assinatura do Claude (dono 2/12) — llm/porta_assinatura.sem_assinatura"),
     "opus_fora_pericia": Chave("JFN_OPUS_FORA_PERICIA", "bool", "0",
-                               "Opus fora da perícia e da conferência (dono 30/11) — tools/freebuff_p.opus_fora"),
-    "freebuff_juiz": Chave("JFN_FREEBUFF_JUIZ", "bool", "0",
-                           "o freebuff julga neste nó (só nó com conta: VM-1/VM-2) — tools/freebuff_p.juiz_ligado"),
+                               "Opus fora da perícia e da conferência (dono 30/11) — llm/porta_assinatura.opus_fora"),
     "destino_reobtivel": Chave("JFN_DESTINO_REOBTIVEL", "remoto", None,
                                "destino do re-obtível (gdrive|hd2) ou lista em ordem de preferência (gdrive,hd2: o 1º acessível e com "
                                "espaço leva); sem valor = o principal da config das nuvens"),

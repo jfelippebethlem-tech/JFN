@@ -543,12 +543,6 @@ def _assinatura_nao_tentou(tarefa: str, motivo: str) -> bool:
 def _backend_assinatura(*, tarefa, sistema, prompt, schema, modelo_pref, max_tokens, timeout,
                         espera=None) -> Retorno | None:
     from compliance_agent.llm import claude_motor
-    from tools import freebuff_p
-    if freebuff_p.juiz_ligado(tarefa) and freebuff_p.opus_fora(tarefa, modelo_pref or ""):
-        r = freebuff_p.julgar(tarefa, prompt, sistema=sistema, schema=schema, timeout=timeout)
-        if r is None:
-            raise RuntimeError(claude_motor.ultimo_motivo or "freebuff sem resposta")
-        return Retorno(texto=r[0], modelo=r[1])
     p = claude_motor.pensar(tarefa, prompt, schema=schema, modelo=modelo_pref or claude_motor.MODELO_VOLUME,
                             sistema=sistema, timeout=timeout, backend="cli",
                             **({"espera": espera} if espera is not None else {}))
@@ -636,17 +630,6 @@ BACKENDS: dict[str, Backend] = {
     "api_anthropic": _backend_api,
     "cascata_dc": _backend_cascata_dc,
 }
-
-
-def _vai_ao_freebuff(tarefa: str, modelo_pref: str | None) -> bool:
-    """A camada 2 desta tarefa é atendida pelo freebuff (o mesmo teste de `_backend_assinatura`)? Então o canário, o
-    kill-switch e o ritmo da ASSINATURA não valem: 3/12/2026, o canário reprovou a assinatura («só freebuff») às 07:13 e
-    o pré-teste barrou o E8 inteiro — 0 fatos no dia com as contas do freebuff livres."""
-    try:
-        from tools import freebuff_p
-    except ImportError:
-        return False
-    return bool(freebuff_p.juiz_ligado(tarefa) and freebuff_p.opus_fora(tarefa, modelo_pref or ""))
 
 
 def _pre_assinatura(tarefa: str) -> str | None:
@@ -822,7 +805,7 @@ def chamar(tarefa: str, mensagens: list[dict], *, prompt_version: str, modelo_pr
             motivos.append(f"{prov}: {aberto}")
             so_orcamento = False
             continue
-        if prov == "assinatura_claude" and backends.get(prov) is BACKENDS[prov] and not _vai_ao_freebuff(tarefa, mp):
+        if prov == "assinatura_claude" and backends.get(prov) is BACKENDS[prov]:
             pre = _pre_assinatura(tarefa)
             if pre:
                 motivos.append(f"{prov}: {pre}")

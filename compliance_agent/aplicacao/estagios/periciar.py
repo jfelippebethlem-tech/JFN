@@ -1176,9 +1176,9 @@ def motivo_assinatura(con_fluxo=None) -> str | None:
 
 
 def rotulo_motor(quem: str | None, modelo: str) -> str:
-    """`<modelo>@assinatura`; o freebuff (`…@teste`) e a API paga (`…@api`) já vêm rotulados e não são a assinatura."""
+    """`<modelo>@assinatura`; a API paga (`…@api`) já vem rotulada e não é a assinatura."""
     from compliance_agent.llm import claude_api
-    if (quem or "").startswith("freebuff:") or claude_api.pela_api(quem):
+    if claude_api.pela_api(quem):
         return quem
     return f"{quem or modelo}@assinatura"
 
@@ -1193,12 +1193,6 @@ ENV_SO_API = "JFN_PERICIA_SO_API"
 
 def autorizacao_so_api() -> str | None:
     return os.environ.get(ENV_SO_API, "").strip() or None
-
-
-def _freebuff_julga(tarefa: str, modelo: str) -> bool:
-    """Dono 30/11: o freebuff julga no lugar do Opus (o ritmo da ASSINATURA não se aplica a ele)."""
-    from tools import freebuff_p
-    return freebuff_p.juiz_ligado(tarefa) and bool(freebuff_p.opus_fora(tarefa, modelo))
 
 
 def prefixo_do_processo(sis: str, instr: str) -> tuple[str, str]:
@@ -1330,7 +1324,7 @@ def juiz_assinatura(con_fluxo=None, modelo: str = MODELO, so_api: bool = True) -
 
     def julgar(sis: str, instr: str, documentos: list) -> Julgamento | None:
         aut = autorizacao_so_api() if so_api else None
-        if not aut and motivo_assinatura(con_fluxo) and not _freebuff_julga(TAREFA, modelo):
+        if not aut and motivo_assinatura(con_fluxo):
             return None
         sis_c, instr_c = prefixo_do_processo(sis, instr)
         instr_c, documentos = linha_no_prefixo(instr_c, documentos)

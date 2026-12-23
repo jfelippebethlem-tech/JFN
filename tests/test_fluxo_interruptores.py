@@ -17,7 +17,7 @@ from tests.fluxo_pg import DSN, chave_lock, con, esquema_tmp, precisa_pg  # noqa
 def test_chaves_cobrem_os_setups_do_dono_e_cada_uma_tem_a_sua_variavel():
     assert {c: I.CHAVES[c].env for c in I.CHAVES} == {
         "sem_assinatura": "JFN_SEM_ASSINATURA", "opus_fora_pericia": "JFN_OPUS_FORA_PERICIA",
-        "freebuff_juiz": "JFN_FREEBUFF_JUIZ", "destino_reobtivel": "JFN_DESTINO_REOBTIVEL",
+        "destino_reobtivel": "JFN_DESTINO_REOBTIVEL",
         "faixa_assinatura_pct": "JFN_ASSINATURA_FAIXA_PCT", "vagas_claude": "JFN_CLAUDE_VAGAS",
         "orcamento_diario_livre": "JFN_CLAUDE_ORCAMENTO_LIVRE",
         "freio_pausado_ate": "JFN_ASSINATURA_FREIO_PAUSADO_ATE",
@@ -36,7 +36,7 @@ def test_chaves_cobrem_os_setups_do_dono_e_cada_uma_tem_a_sua_variavel():
 
 
 @pytest.mark.parametrize("chave,valor,esperado", [
-    ("sem_assinatura", "1", "1"), ("sem_assinatura", " 0 ", "0"), ("freebuff_juiz", "1", "1"),
+    ("sem_assinatura", "1", "1"), ("sem_assinatura", " 0 ", "0"), ("opus_fora_pericia", "1", "1"),
     ("faixa_assinatura_pct", "85", "85"), ("faixa_assinatura_pct", "92.5", "92.5"),
     ("vagas_claude", "6", "6"), ("destino_reobtivel", "hd2", "hd2"), ("destino_reobtivel", "gdrive", "gdrive")])
 def test_normalizar_aceita(chave, valor, esperado):
@@ -77,10 +77,10 @@ def test_valor_invalido_no_pg_nao_vale_e_cai_no_proximo_degrau():
 # ── PG fora do ar: cai no ambiente e REGISTRA que não leu ────────────────────────────────────────────
 def test_pg_ilegivel_cai_no_ambiente_e_diz_que_nao_leu(monkeypatch, caplog):
     I.limpar_cache()
-    monkeypatch.setenv("JFN_FREEBUFF_JUIZ", "1")
+    monkeypatch.setenv("JFN_OPUS_FORA_PERICIA", "1")
     with caplog.at_level(logging.WARNING, logger="fluxo.interruptores"):
-        v, origem = I.ler("freebuff_juiz", "vm1", dsn="postgresql://ninguem@127.0.0.1:1/nada")
-    assert v == "1" and origem.startswith("ambiente (JFN_FREEBUFF_JUIZ)") and "PG ilegível" in origem
+        v, origem = I.ler("opus_fora_pericia", "vm1", dsn="postgresql://ninguem@127.0.0.1:1/nada")
+    assert v == "1" and origem.startswith("ambiente (JFN_OPUS_FORA_PERICIA)") and "PG ilegível" in origem
     assert I.ULTIMO_ERRO and "PG ilegível" in caplog.text
 
 
@@ -216,14 +216,14 @@ def test_cli_interruptor_definir_status_limpar(esquema_tmp, monkeypatch, capsys)
     c = fila.conectar(DSN, esquema_tmp)
     c.execute("TRUNCATE interruptores")
     c.close()
-    assert M.main(["interruptor", "definir", "freebuff_juiz", "1", "--no", "vm2", "--motivo", "conta do freebuff"]) == 0
+    assert M.main(["interruptor", "definir", "opus_fora_pericia", "1", "--no", "vm2", "--motivo", "teste do nó"]) == 0
     capsys.readouterr()
     assert M.main(["interruptor", "status"]) == 0
     st = json.loads(capsys.readouterr().out)
-    assert st["nos"]["vm2"]["freebuff_juiz"] == {"valor": "1", "origem": "interruptor do nó vm2"}
-    assert st["definidos"][0]["motivo"] == "conta do freebuff"
-    assert M.main(["interruptor", "definir", "freebuff_juiz", "7"]) == 2                 # valor inválido: recusa
-    assert M.main(["interruptor", "limpar", "freebuff_juiz", "--no", "vm2"]) == 0
+    assert st["nos"]["vm2"]["opus_fora_pericia"] == {"valor": "1", "origem": "interruptor do nó vm2"}
+    assert st["definidos"][0]["motivo"] == "teste do nó"
+    assert M.main(["interruptor", "definir", "opus_fora_pericia", "7"]) == 2                 # valor inválido: recusa
+    assert M.main(["interruptor", "limpar", "opus_fora_pericia", "--no", "vm2"]) == 0
     capsys.readouterr()
     M.main(["interruptor", "status"])
     assert json.loads(capsys.readouterr().out)["definidos"] == []

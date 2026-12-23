@@ -426,7 +426,7 @@ def pensar(tarefa: str, prompt: str, *, schema=None, modelo: str = MODELO_VOLUME
     paga com teto em dólares (`claude_api`, Haiku por padrão, nunca Opus). `backend`: auto | cli | api.
     `None` ⇒ cair na cascata (motivo em `ultimo_motivo`). O modelo da API sai marcado `<id>@api` (`claude_api.pela_api`)."""
     global ultimo_motivo
-    from tools.freebuff_p import opus_fora
+    from compliance_agent.llm.porta_assinatura import opus_fora
     if (fora := opus_fora(tarefa, modelo)):           # dono 30/11: sem Opus na perícia/conferência (nem pela API)
         ultimo_motivo = fora
         return None

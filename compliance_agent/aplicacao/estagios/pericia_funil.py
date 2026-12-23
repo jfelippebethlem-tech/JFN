@@ -192,7 +192,7 @@ def juiz_modelo(modelo: str, con_fluxo=None):
     from compliance_agent.adaptadores.llm import gateway as G
 
     def julgar(sis: str, instr: str, documentos: list):
-        if P.motivo_assinatura(con_fluxo) and not P._freebuff_julga(P.TAREFA, modelo):
+        if P.motivo_assinatura(con_fluxo):
             return None
         try:
             r = G.chamar(P.TAREFA, [{"role": "system", "content": sis}, {"role": "user", "content": instr}],

@@ -99,7 +99,7 @@ def disponivel(nome: str, hb: dict | None, sondar=sonda) -> tuple[bool, str]:
 
 
 def desligado(nome: str) -> bool:
-    """O NÓ está com `sem_assinatura=1` (interruptor do próprio nó; o global não conta: lá o freebuff ainda julga).
+    """O NÓ está com `sem_assinatura=1` (interruptor do próprio nó; o global não conta).
     21/12/2026: o it-campo vivo, mas com o login vencido, recebia toda conferência e o E12 não lia nenhuma desde 19/12."""
     from compliance_agent.fluxo import interruptores
     valor, origem = interruptores.ler("sem_assinatura", nome, ambiente={})

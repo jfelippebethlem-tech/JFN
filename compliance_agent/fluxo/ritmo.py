@@ -18,7 +18,7 @@ from typing import Mapping
 
 import psycopg
 
-from compliance_agent.llm import contingencia, ritmo_assinatura
+from compliance_agent.llm import contingencia, porta_assinatura, ritmo_assinatura
 
 NOME = "assinatura_ritmo"
 CAMPOS = ("em", "medido_ts", "sessao_pct", "sessao_volta", "semana_pct", "semana_volta",
@@ -50,11 +50,8 @@ def ler(con) -> tuple[dict | None, float | None]:
 def motivo(con, tarefa: str) -> str | None:
     """Por que o job desta tarefa NÃO reserva agora (None = pode). Mesmas regras de `contingencia.motivo_bloqueio`
     para o ritmo semanal: contido segura tudo menos o canário; economia segura o que não é RESERVA_OPUS."""
-    from tools import freebuff_p
-    if freebuff_p.juiz_ligado(tarefa) and freebuff_p.opus_fora(tarefa, "opus"):
-        return None                     # dono 30/11: o freebuff julga no lugar do Opus — não gasta a assinatura
-    if freebuff_p.sem_assinatura():     # dono 2/12: fluxo sem assinatura e este nó sem freebuff para a tarefa
-        return f"porta fechada: {freebuff_p.MOTIVO_SEM_ASSINATURA}"
+    if porta_assinatura.sem_assinatura():
+        return f"porta fechada: {porta_assinatura.MOTIVO_SEM_ASSINATURA}"
     try:
         m, idade = ler(con)
     except psycopg.Error as exc:
@@ -83,9 +80,8 @@ def motivo_local(tarefa: str) -> str | None:
     autorização do dono e a semana abaixo do teto. Os handlers de LLM (E8/E11) e o supervisor perguntam aqui — antes,
     o handler barrava pela contingência crua e a autorização do dono nunca chegava ao E8/E11 (passada r3, 25/11)."""
     from compliance_agent.llm import claude_motor
-    from tools import freebuff_p
-    if freebuff_p.sem_assinatura():     # dono 2/12: só o freebuff do nó atende (a contingência da assinatura não vale)
-        return None if freebuff_p.juiz_ligado(tarefa) else f"porta fechada: {freebuff_p.MOTIVO_SEM_ASSINATURA}"
+    if porta_assinatura.sem_assinatura():
+        return f"porta fechada: {porta_assinatura.MOTIVO_SEM_ASSINATURA}"
     m = contingencia.motivo_bloqueio(tarefa)
     if m and contingencia.estado().get("origem") == "ritmo_semanal" and claude_motor.ritmo_liberado_pelo_dono():
         return None
