@@ -197,9 +197,34 @@ def test_orfao_de_texto_e_recolhido_uma_vez_e_quem_esta_a_caminho_nao(pg, esquem
     assert {(p, n) for p, _, n in T.orfaos(con, cf)} == {(PROC, 2), (outro, 2)}
     fila.enfileirar(cf, "capturar", f"capturar:{outro}", {"processo": outro})              # captura aberta: ela mesma avisará
     fila.enfileirar(cf, "texto", T.chave_job("texto", PROC, "sei:1", "a1" * 32), {"processo": PROC})
-    assert T.recolher_orfaos(con, cf) == {"processos": 1, "documentos": 1}
+    assert T.recolher_orfaos(con, cf) == {"processos": 1, "documentos": 1, "ocr": 0}
     assert cf.execute("SELECT fonte, tipo, chave, detalhe->>'aquisicao_id' FROM eventos").fetchall() == [
         ("capturar", "versao_nova", PROC, "e3:a")]
+    cf.close()
+
+
+@precisa_pg
+def test_orfao_do_ocr_volta_a_conferencia_e_o_que_esta_em_dia_nao(pg, esquema_tmp):  # noqa: F811
+    """23/12/2026: 626 leituras de OCR gravadas sem o aviso; cada uma barrava a perícia do processo inteiro."""
+    from compliance_agent.fluxo import fila
+    con, _ = pg
+
+    def grava(doc, sha, tipo, saida, paginas=None):
+        con.execute("INSERT INTO transformacao(processo, doc_id, tipo, entrada_sha, saida_sha, parametros) VALUES "
+                    "(%s, %s, %s, %s, %s, %s)", (PROC, doc, tipo, sha, saida,
+                                                   json.dumps({"perfil": "mista", "paginas": paginas or []})))
+    for n, doc in enumerate(("sei:1", "sei:2", "sei:3", "sei:4")):
+        con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de) VALUES "
+                    "(%s, %s, %s, 0, 'sei:e3', 'x', 'binario')", (PROC, doc, f"{n}a" * 32))
+    grava("sei:1", "0a" * 32, "texto_nativo", "s1", [[1, "nativa"], [2, "escaneada"]])                  # falta o OCR
+    grava("sei:2", "1a" * 32, "texto_nativo", "s2", [[1, "nativa"], [2, "branca"]])                     # não precisa de OCR
+    grava("sei:3", "2a" * 32, "ocr", "s3")                                                               # falta a conferência
+    grava("sei:4", "9f" * 32, "ocr", "s4")                                                               # versão superada
+    cf = fila.conectar(DSN, esquema_tmp)
+    assert {(f, t, k) for f, t, k, _ in T.orfaos_ocr(con, cf)} == {("texto", "pagina_escaneada", f"{PROC}|sei:1"),
+                                                                 ("ocr", "numero_ia", f"{PROC}|sei:3")}
+    fila.enfileirar(cf, "confirmar_ocr", T.chave_job("confirmar_ocr", PROC, "sei:3", "2a" * 32), {"processo": PROC})
+    assert [k for _, _, k, _ in T.orfaos_ocr(con, cf)] == [f"{PROC}|sei:1"]
     cf.close()
 
 

@@ -687,13 +687,43 @@ def orfaos(con, con_fluxo) -> list[tuple[str, str, int]]:
     return [(p, aq, n) for p, (aq, n) in out.items()]
 
 
+_VIGENTE = ("(SELECT v.sha256 FROM versoes v WHERE v.processo = {0}.processo AND v.doc_id = {0}.doc_id AND v.hash_de = 'binario' "
+            "ORDER BY v.vista_em DESC, v.sha256 LIMIT 1) = {0}.entrada_sha")
+
+
+def orfaos_ocr(con, con_fluxo) -> list[tuple[str, str, str, dict]]:
+    """[(fonte, tipo, chave, detalhe)] dos avisos que faltaram no caminho do OCR, só da versão vigente: página escaneada sem
+    OCR (E5) e OCR sem conferência (E6). Um único documento assim barra a perícia do processo inteiro."""
+    abertos = {r[0] for r in con_fluxo.execute("SELECT chave FROM jobs WHERE tipo IN ('ocr', 'confirmar_ocr') AND estado IN "
+                                               "('fila', 'reservado', 'quarentena', 'falhou_efeito')").fetchall()}
+    sem_ocr = con.execute(
+        "SELECT t.processo, t.doc_id, t.entrada_sha, t.saida_sha FROM transformacao t WHERE t.tipo = 'texto_nativo' AND "
+        "t.parametros->>'perfil' IN ('escaneada', 'mista') AND EXISTS (SELECT 1 FROM jsonb_array_elements(t.parametros->'paginas') x "
+        "WHERE jsonb_typeof(x) = 'array' AND x->>1 = 'escaneada') AND NOT EXISTS (SELECT 1 FROM transformacao o WHERE o.tipo = 'ocr' "
+        "AND o.processo = t.processo AND o.doc_id = t.doc_id AND o.entrada_sha = t.entrada_sha) AND " + _VIGENTE.format("t")).fetchall()
+    sem_conf = con.execute(
+        "SELECT o.processo, o.doc_id, o.entrada_sha, o.saida_sha FROM transformacao o WHERE o.tipo = 'ocr' AND NOT EXISTS (SELECT 1 "
+        "FROM ocr_conferencia c WHERE c.processo = o.processo AND c.doc_id = o.doc_id AND c.texto_sha = o.saida_sha) AND NOT EXISTS "
+        "(SELECT 1 FROM transformacao n WHERE n.tipo = 'ocr' AND n.processo = o.processo AND n.doc_id = o.doc_id AND n.entrada_sha = "
+        "o.entrada_sha AND n.criada_em > o.criada_em) AND " + _VIGENTE.format("o")).fetchall()
+    out = {}
+    for job, fonte, tipo, linhas in (("ocr", "texto", "pagina_escaneada", sem_ocr), ("confirmar_ocr", "ocr", "numero_ia", sem_conf)):
+        for p, d, e, s in linhas:
+            if chave_job(job, p, d, e) not in abertos:
+                out[(tipo, p, d)] = (fonte, tipo, f"{p}|{d}", {"sha256": e, "texto_sha": s, "por": "recolher_orfaos"})
+    return list(out.values())
+
+
 def recolher_orfaos(con, con_fluxo) -> dict:
-    """Reemite o aviso que faltou (`capturar/versao_nova`): a expansão cria os jobs de texto pelo caminho de sempre."""
+    """Reemite o aviso que faltou, e o trabalho nasce pelo caminho de sempre."""
     from compliance_agent.fluxo import fila
+    do_ocr = orfaos_ocr(con, con_fluxo)
+    for fonte, tipo, chave, det in do_ocr:
+        fila.emitir(con_fluxo, fonte, tipo, chave, det)
     achados = orfaos(con, con_fluxo)
     for p, aq, n in achados:
         fila.emitir(con_fluxo, "capturar", "versao_nova", p, {"aquisicao_id": aq, "n": n, "por": "recolher_orfaos"})
-    return {"processos": len(achados), "documentos": sum(n for _, _, n in achados)}
+    return {"processos": len(achados), "documentos": sum(n for _, _, n in achados), "ocr": len(do_ocr)}
 
 
 _PENDENTES = {
@@ -737,7 +767,7 @@ def main(argv: list[str] | None = None) -> int:
                 r = recolher_orfaos(con, cf)
             else:
                 achados = orfaos(con, cf)
-                r = {"processos": len(achados), "documentos": sum(n for _, _, n in achados)}
+                r = {"processos": len(achados), "documentos": sum(n for _, _, n in achados), "ocr": len(orfaos_ocr(con, cf))}
         finally:
             con.close()
             cf.close()
