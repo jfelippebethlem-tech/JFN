@@ -38,8 +38,13 @@ mkdir -p data/backups
 find "$PWD/data/backups" -maxdepth 1 -name 'compliance-20[0-9]*.db*' ! -name '*.gz*' -print -delete \
   | sed 's/^/[backup] sobra de tentativa interrompida removida: /'
 
-# 2) snapshot a quente + quick_check do snapshot + gzip (a mesma função do `encher` da porta)
-if ! ionice -c3 nice -n19 $PY -c "import sys; from pathlib import Path
+# 2) snapshot a quente + quick_check do snapshot + gzip (a mesma função do `encher` da porta). A cópia de uma tentativa
+# interrompida DEPOIS de pronta é reaproveitada: em 23/12/2026 a das 11h12 estava íntegra e tudo recomeçou às 12h01.
+PRONTA=$(find "$PWD/data/backups" -maxdepth 1 -name 'compliance-20[0-9]*.db.gz' -mmin -720 | sort | tail -1)
+if [ -n "$PRONTA" ] && ionice -c3 nice -n19 gzip -t "$PRONTA" 2>/dev/null; then
+  ARQ="$PRONTA"; TS=$(basename "$ARQ" .db.gz); TS="${TS#compliance-}"
+  echo "[backup] cópia de $TS já pronta e íntegra: segue dela"
+elif ! ionice -c3 nice -n19 $PY -c "import sys; from pathlib import Path
 from compliance_agent.armazenamento import snapshot_sqlite_gz
 snapshot_sqlite_gz(Path(sys.argv[1]), Path(sys.argv[2]))" "$DB" "$ARQ"; then
   echo "[backup] ⛔ snapshot falhou"; rm -f "${ARQ%.gz}" "$ARQ"; exit 1

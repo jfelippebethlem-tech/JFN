@@ -843,6 +843,16 @@ def g_backup(ctx: Ctx) -> list[Leitura]:
     return out
 
 
+def g_fonte_coleta(ctx: Ctx) -> list[Leitura]:
+    """Idade da cópia do SIAFE neste nó, para avisar ANTES de vencer. 23/12/2026: o backup que a renova ficou dois dias sem
+    fechar, a cópia do it-campo venceu às 8h58 e a conferência do OCR caiu de ~600 para ~13 por hora sem aviso nenhum."""
+    from compliance_agent.fluxo import fonte_coleta as F
+    if not F.RENOVADA.is_file():
+        return [nao_mediu("fonte_coleta.idade_h", "sem cópia renovada do compliance.db neste nó")]
+    h = round((ctx.agora.timestamp() - F.RENOVADA.stat().st_mtime) / 3600.0, 2)
+    return [Leitura("fonte_coleta.idade_h", h, rotulos={"vence_em_h": round(F.VALIDADE_RENOVADA_S / 3600 - h, 1)})]
+
+
 def restauracao_de_linhas(ok: float | None, quando_epoch: float | None, rotulos: Mapping | None, no: str | None,
                           agora_epoch: float) -> Leitura | None:
     """A última execução de `tools/restauracao_semanal.py gravar` (E17, O8.2): o par `backup.restauracao_ok` (1/0) e
@@ -1277,6 +1287,7 @@ GRUPOS: dict[str, Grupo] = {
     "opus": Grupo(g_opus, ("opus.saida_por_entrada_7d", "opus.pendentes")),
     "backup": Grupo(g_backup, ("backup.compliance_idade_h", "backup.evidencias_pg_idade_h", "restauracao.pg_idade_h",
                                "sqlite.wal_mb")),
+    "fonte_coleta": Grupo(g_fonte_coleta, ("fonte_coleta.idade_h",)),
     "integridade": Grupo(g_integridade, ("db.integridade",), intervalo_s=3600),
     "rotinas": Grupo(g_rotinas, ("pipelines.atrasadas", "integridade.violacoes"), intervalo_s=3600),
     "qualidade": Grupo(g_qualidade, ("qualidade.bloqueantes",)),

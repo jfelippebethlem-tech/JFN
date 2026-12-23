@@ -566,6 +566,23 @@ slos:
     runbook: O8.2 3-2-1-1-0 (RPO metadados 24 h, diário desde 24/11/2026)
     remediar: 'bash tools/backup_compliance.sh (dono/sessão); conferir `armazenamento onde data/backups/compliance-` e a poda no log'
     origem: [backup_compliance]
+  fonte_coleta_idade:
+    sensor: fonte_coleta.idade_h
+    descricao: idade da cópia do SIAFE no nó; com 48 h ela vence e a conferência do OCR e a perícia param ali
+    unidade: h
+    sentido: max
+    saudavel: 30
+    degradado: 40
+    pior: ATRASADO
+    janela_s: 10800
+    escopo: maquina
+    nos: [vm2, itcampo]
+    dono: backup
+    severidade: alta
+    fonte: ~/jfn-fonte-coleta/compliance.db (data do arquivo)
+    runbook: a cópia é publicada pelo backup diário do compliance.db (fonte_coleta publicar)
+    remediar: 'conferir o backup_compliance do dia; com um .db.gz íntegro, fonte_coleta publicar <arquivo>'
+    origem: [backup_compliance]
   backup_evidencias_pg:
     sensor: backup.evidencias_pg_idade_h
     descricao: idade do último pg_dump do jfn_evidencias guardado com sucesso (diário)

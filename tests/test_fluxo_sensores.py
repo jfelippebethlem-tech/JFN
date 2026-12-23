@@ -4,6 +4,7 @@
 As partes de PG rodam SEMPRE num esquema temporário (tests/fluxo_pg.py) — nunca no `fluxo` real."""
 import json
 import math
+import os
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -74,6 +75,21 @@ def test_logs_de_backup():
     # 25/11/2026: o backup sobe cifrado (.db.gz.age) — o sensor continua vendo a data
     cb += "[backup] ✓ off-box: gdrive+r2:vm1/JFN/data/backups/compliance-20261125-031501.db.gz.age (porta única, cifrado)\n"
     assert S.ultimo_backup_compliance(cb) == datetime(2026, 11, 25, 3, 15, 1)
+
+
+def test_idade_da_copia_do_siafe_avisa_antes_de_vencer(tmp_path, monkeypatch):
+    """23/12/2026: a cópia do it-campo venceu calada e a conferência do OCR caiu de ~600 para ~13 por hora."""
+    from compliance_agent.fluxo import fonte_coleta as F
+    agora = datetime.now(timezone.utc)
+    monkeypatch.setattr(F, "RENOVADA", tmp_path / "compliance.db")
+    ctx = S.Ctx(no="itcampo", con=None, agora=agora)
+    assert S.g_fonte_coleta(ctx)[0].valor is None                           # sem cópia: não mediu, nunca «0 h»
+    F.RENOVADA.write_bytes(b"x")
+    os.utime(F.RENOVADA, (agora.timestamp() - 41 * 3600,) * 2)
+    x, = S.g_fonte_coleta(ctx)
+    assert x.valor == 41.0 and x.rotulos["vence_em_h"] == 7.0
+    slo = next(v for v in S.carregar_slos().slos.values() if v.sensor == "fonte_coleta.idade_h")
+    assert S.avaliar(slo, x.valor)[0] == "ATRASADO" and S.avaliar(slo, 10.0)[0] == "SAUDAVEL"
 
 
 def test_restauracao_nunca_rodou_falhou_e_ok(tmp_path):
