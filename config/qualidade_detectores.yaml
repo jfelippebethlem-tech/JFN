@@ -4410,6 +4410,33 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.abastecimento_valor_repetido:
+    modulo: compliance_agent/padroes/abastecimento_valor_repetido.py
+    simbolo: varrer
+    afirma: Mesma placa abastecida pelo mesmo valor em 6 ou mais dias de uma quinzena, na fatura do cartão combustível
+    fonte:
+    - data/sei_texto (texto nativo da esteira) e data/sei_arquivo
+    grava: data/padroes/abastecimento_valor_repetido.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_abastecimento_valor_repetido.py::test_positivo_processo_de_origem
+    controle_negativo: tests/test_padrao_abastecimento_valor_repetido.py::test_negativo_fatura_regular_do_mesmo_processo
+    hipoteses_inocentes:
+    - hipotese: Uso frequente com valor variável e cota semanal fixa — fora pela faixa de R$ 1,00 e por 6 dias em 15
+      excluida_por: compliance_agent/padroes/abastecimento_valor_repetido.py:_maior_repeticao
+    - hipotese: Valor fixo pedido na bomba ou limite por transação do cartão, com rota diária longa
+      excluida_por: null
+    dominio: faturas de cartão combustível com extrato por transação (data, placa e valor) em texto nativo
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/abastecimento_valor_repetido.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.acrescimo_medido_pelo_objeto:
     modulo: compliance_agent/padroes/acrescimo_medido_pelo_objeto.py
     simbolo: varrer
