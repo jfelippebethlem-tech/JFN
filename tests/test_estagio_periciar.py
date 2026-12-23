@@ -802,3 +802,89 @@ def test_so_o_comeco_escolhe_pelo_titulo_e_pelo_tamanho(monkeypatch):
     assert all(P.so_o_comeco(x, t) == P.ALVO_CHARS for x in corta) and all(P.so_o_comeco(x, t) is None for x in fica)
     assert P.so_o_comeco(corta[0], "x" * 99_999) is None
 
+
+
+def test_enxugar_tira_o_modelo_antes_da_fatia_e_a_citacao_ancora_no_original(tmp_path, monkeypatch):
+    """23/12/2026: desligado, nada muda; ligado, menos fatias do mesmo tamanho e o achado aponta para o documento inteiro."""
+    rodape = ("Documento assinado eletronicamente por Fulana de Tal, Diretora, em 25/08/2026, às 12:17, conforme horário oficial de Brasília, com fundamento nos art. 28º e\n"
+              "29º do Decreto nº 48.209, de 19 de setembro de 2022 e no art. 4º do Decreto nº 48.013, de 04 de abril de 2022.\n"
+              "A autenticidade deste documento pode ser conferida no site\n")
+    corpo = lambda i: f"Despacho {i} autoriza o pagamento da nota fiscal número {i} sem o atesto do fiscal.\n" + rodape * 2 + "Encaminhe-se ao setor financeiro para as providências.\n"  # noqa: E731
+    _acervo(tmp_path, monkeypatch, [(f"Despacho {i}", corpo(i)) for i in range(60)])
+    monkeypatch.delenv("JFN_PERICIA_ENXUGAR", raising=False)
+    antes = P.preparar(PROC, [], alvo=6000)
+    monkeypatch.setenv("JFN_PERICIA_ENXUGAR", "1")
+    depois = P.preparar(PROC, [], alvo=6000)
+    assert len(depois.fatias) < 0.7 * len(antes.fatias)
+    enviado = "\n".join(d.texto for f in depois.fatias for d in f.documentos)
+    assert "48.209" not in enviado and enviado.count("25/08/2026, às 12:17") == 120 and "nota fiscal número 59 " in enviado
+    assert sorted({x for f in depois.fatias for x in f.doc_ids}) == sorted({x for f in antes.fatias for x in f.doc_ids})
+    doc = depois.fatias[0].doc_ids[0]
+    a = P.ancorar_achado({"doc_id": doc, "grau": 1, "ponto": "X6", "descricao": "d",
+                          "citacao": "em 25/08/2026, às 12:17 Documento assinado eletronicamente por Fulana de Tal"}, depois.originais, {})
+    assert a["estado"] == "VERIFICADO" and "48.209" in a["citacao"]
+
+
+def test_fatia_sobe_ao_opus_por_nota_ou_por_tipo_de_fato():
+    """23/12/2026: 41 de 41 graves em 107 fatias com a resposta dos dois modelos."""
+    def c(grau, *descricoes):
+        return {"contabil": {"grau": grau, "achados": [{"grau": grau, "descricao": d} for d in descricoes]}, "preco": {"grau": None, "achados": []}}
+    assert P.sobe_ao_revisor(c(2, "qualquer")) == ["nota 2"]
+    for d in ("Contribuições vencidas em 20/07/2026 saíram em guias com multa e juros.", "O serviço foi pago por indenização, sem cobertura contratual.",
+              "A fiscalização registrou a inclusão indevida de duas ex-funcionárias e adiou a glosa."):
+        assert P.sobe_ao_revisor(c(1, d)) and not P.sobe_ao_revisor(c(1, d), por_tipo=False)
+    for d in ("O atesto é genérico e não informa quantidades.", "A data do ofício diverge da assinatura eletrônica.", "O contrato prevê multa contratual de 10%."):
+        assert P.sobe_ao_revisor(c(1, d)) == []
+    assert P.sobe_ao_revisor(c(0)) == []
+
+
+@precisa_pg
+def test_revisor_opus_prevalece_so_na_fatia_que_sobe(pg, tmp_path, monkeypatch):
+    _acervo(tmp_path, monkeypatch, [("Despacho (1000001)", DESPACHO), ("Atesto (1000002)", ATESTO)])
+
+    class Opus(_Juiz):
+        def __call__(self, sis, instr, documentos):
+            r = super().__call__(sis, instr, documentos)
+            return r and P.Julgamento(texto=r.texto.replace("atesto genérico", "lido pelo revisor"), motor="claude-opus-5-6@falso")
+    kw = dict(fatos=[], ob_paga=10000.0, cnpj="11222333000181", cerebro=CEREBRO, modelo=P.MODELO_SIMPLES)
+    monkeypatch.setattr(P, "sobe_ao_revisor", lambda c, por_tipo=True: ["nota 2"])
+    with pytest.raises(P.SemCota):                 # sem cota no revisor: nada é salvo pela metade
+        P.periciar(pg, PROC, _Juiz(), revisor=Opus(sem_cota_depois=0), **kw)
+    assert pg.execute("SELECT count(*) FROM laudo_fatias").fetchone()[0] == 0
+    s, o = _Juiz(), Opus()
+    r = P.periciar(pg, PROC, s, revisor=o, **kw)
+    assert len(s.chamadas) == len(o.chamadas) == r["fatias_revistas"] == 1
+    assert P.calibragem(P.MODELO_SIMPLES) in s.chamadas[0][1] and P.calibragem(P.MODELO_SIMPLES) not in o.chamadas[0][1]
+    assert pg.execute("SELECT motor FROM laudo_fatias").fetchone()[0].startswith("claude-opus-5-6")
+    assert "lido pelo revisor" in json.dumps(P.laudo_vigente(pg, PROC)["laudo"], ensure_ascii=False)
+
+
+@precisa_pg
+def test_fatia_que_nao_sobe_nao_gasta_o_opus(pg, tmp_path, monkeypatch):
+    _acervo(tmp_path, monkeypatch, [("Despacho (1000001)", DESPACHO), ("Atesto (1000002)", ATESTO)])
+    monkeypatch.setattr(P, "sobe_ao_revisor", lambda c, por_tipo=True: [])
+    o = _Juiz()
+    r = P.periciar(pg, PROC, _Juiz(), revisor=o, fatos=[], ob_paga=10000.0, cnpj="11222333000181", cerebro=CEREBRO, modelo=P.MODELO_SIMPLES)
+    assert not o.chamadas and "fatias_revistas" not in r
+
+
+def test_so_o_processo_mais_novo_espera_o_irmao(monkeypatch):
+    class Con:
+        def __init__(self, linhas):
+            self.linhas, self.args = linhas, []
+
+        def execute(self, sql, args):
+            self.args.append((sql, args))
+            return self
+
+        def fetchall(self):
+            return self.linhas
+
+        def fetchone(self):
+            return self.linhas[0] if self.linhas else None
+    monkeypatch.setattr(P.E8, "saidas_do_processo", lambda con, p: ["s1", "s2", "s3"])
+    fila, cap = Con([("080002/021897/2026",)]), Con([("080002/021897/2026",)])
+    assert P.irmao_em_leitura(fila, cap, "080002/011978/2026", 77) == "080002/021897/2026"
+    assert "ficha < %s" in fila.args[0][0] and fila.args[0][1] == (77, "080002/011978/2026")
+    assert P.irmao_em_leitura(Con([]), cap, "080002/011978/2026", 77) is None
+    assert P.irmao_em_leitura(fila, Con([]), "080002/011978/2026", 77) is None

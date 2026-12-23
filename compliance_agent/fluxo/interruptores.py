@@ -105,6 +105,14 @@ CHAVES: dict[str, Chave] = {
                                      "só o começo e declara o resto como não lido (medido 23/12: ~23% da cota da perícia, "
                                      "~30 de 6.959 apontamentos, nenhum grave) — estagios/periciar.so_o_comeco; espera "
                                      "a decisão do dono"),
+    "pericia_enxugar": Chave("JFN_PERICIA_ENXUGAR", "bool", "0",
+                             "1 = o texto-modelo oficial (rodapé do SEI, texto fixo de certidão, campo nulo do SIAFE) sai "
+                             "ANTES de fatiar: menos fatias do mesmo tamanho (medido 23/12: −20% das fatias; 0 fato "
+                             "perdido em 22.571 citações de achados) — estagios/enxugar.py"),
+    "pericia_dupla": Chave("JFN_PERICIA_DUPLA", "bool", "0",
+                           "1 = o Sonnet 5.6 lê toda fatia e o Opus relê só a que tem fato de peso (nota 2, encargo de mora, "
+                           "despesa sem contrato, pago a mais); o Opus prevalece (dono 23/12; medido: 41 de 41 graves, ~10% "
+                           "das fatias relidas) — estagios/periciar.sobe_ao_revisor"),
     "pericia_lacunas_enxutas": Chave("JFN_PERICIA_LACUNAS_ENXUTAS", "bool", "0",
                                      "1 = a fatia é avisada do teto real de lacunas/diligências do laudo (73% das "
                                      "geradas eram descartadas na consolidação; 41–46% do texto da resposta) — "

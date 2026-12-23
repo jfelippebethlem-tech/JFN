@@ -248,13 +248,15 @@ def eh_tabela(texto: str) -> bool:
 
 def fatiar(pasta: Path, alvo: int = ALVO_CHARS, sobreposicao: int = SOBREPOSICAO,
            ja_lidos: set[str] | None = None, tabelas_lidas: set[str] | None = None,
-           docs: list[dict] | None = None) -> tuple[list[dict], dict]:
+           docs: list[dict] | None = None, janela: int = 0) -> tuple[list[dict], dict]:
     """Só vai à IA o texto que sabemos certo e ainda não lido: texto NATIVO do PDF (OCR — por IA ou Tesseract, que
     errou 8% na bancada de 23/11 — espera a confirmação por página), fora de tabela, e cujo sha256 não foi lido
     antes (`ja_lidos`, mesma versão do prompt) nem aparece de novo no próprio processo. Tudo o que não vai fica
     DECLARADO na cobertura com o motivo; `fracao` conta só o que foi de fato lido (IA ou reaproveitado).
     `docs`: a lista que o chamador JÁ leu com `_docs(pasta)` (O8.5, leitura única: o E8 e o E11 liam cada documento
-    duas vezes no mesmo job — uma para os originais, outra aqui). Sem ela, lê como antes."""
+    duas vezes no mesmo job — uma para os originais, outra aqui). Sem ela, lê como antes.
+    `janela`: antes de fechar uma fatia com espaço sobrando, entra nela o próximo documento que couber entre os `janela`
+    seguintes (nenhum é partido; 23/12/2026: −4% das fatias da perícia com 3). 0 = só a ordem dos autos."""
     fatias: list[dict] = []
     atual: list[dict] = []
     tam = 0
@@ -270,6 +272,19 @@ def fatiar(pasta: Path, alvo: int = ALVO_CHARS, sobreposicao: int = SOBREPOSICAO
             fatias.append({"id": len(fatias), "docs": atual,
                            "texto": "\n\n".join(f"=== DOC {d['doc_id']} | {d['titulo']} ===\n{d['texto']}" for d in atual)})
         atual, tam = [], 0
+
+    espera: list[tuple[dict, int]] = []          # documentos inteiros ainda sem fatia (no máximo `janela`)
+
+    def encaixa():
+        """Põe em fatia o primeiro da espera que cabe na aberta; se nenhum cabe, fecha e abre com o mais antigo."""
+        nonlocal tam
+        k = next((i for i, (_, m) in enumerate(espera) if tam + m <= alvo), None)
+        if k is None:
+            fecha()
+            k = 0
+        doc, m = espera.pop(k)
+        atual.append(doc)
+        tam += m
 
     for d in (docs if docs is not None else _docs(pasta)):
         # sem `texto`: o E8 não reabriu o documento porque o MESMO texto já foi lido (fatos.acervo_do_estagio) —
@@ -296,16 +311,19 @@ def fatiar(pasta: Path, alvo: int = ALVO_CHARS, sobreposicao: int = SOBREPOSICAO
         vistos.add(d["sha"])
         soma["enviados"] += n
         if n > alvo:
+            while espera:
+                encaixa()
             fecha()
             partes = _partes(d["texto"], alvo, sobreposicao)
             for k, t in enumerate(partes, 1):
                 atual = [dict(d, texto=t, titulo=f"{d['titulo']} [parte {k}/{len(partes)}]")]
                 fecha()
             continue
-        if tam + n > alvo:
-            fecha()
-        atual.append(d)
-        tam += n
+        espera.append((d, n))
+        while len(espera) > janela:
+            encaixa()
+    while espera:
+        encaixa()
     fecha()
     lido = soma["enviados"] + soma["duplicado"] + soma["tabela_lida"]
     return fatias, {"chars_existentes": existentes, "chars_enviados": soma["enviados"], "chars_tabela": soma["tabela"],

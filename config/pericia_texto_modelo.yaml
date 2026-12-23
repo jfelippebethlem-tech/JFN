@@ -1,0 +1,54 @@
+# Texto-modelo OFICIAL que não vai à perícia (23/12/2026, dono: «cortar alguns documentos ruins? coisas mais deterministicas?
+# deixar cota pros subjetivismos?»). Medido em 1.034 processos: 31% do texto são linhas repetidas em 30+ processos.
+# Só entra aqui texto FIXO de formulário, igual em qualquer processo. NUNCA entra: resultado de certidão (consta, não
+# consta, positiva, negativa, situação regular), validade, valor, data, nome, cargo, número, «sem contrato».
+# Uma linha do documento sai quando é um pedaço (30+ caracteres) de uma destas passagens, ou a continuação do pedaço que saiu acima. Quem aplica: estagios/enxugar.py.
+passagens:
+  - "conforme horário oficial de Brasília, com fundamento nos art. 28º e 29º do Decreto nº 48.209, de 19 de setembro de 2022 e no art. 4º do Decreto nº 48.013, de 04 de abril de 2022 ."
+  - "conforme horário oficial de Brasília, com fundamento nos art. 28º e 29º do Decreto nº 48.209, de 19 de setembro de 2022 e no art. 4º do Decreto nº 48.013, de 04 de abril de 2022."
+  - "conforme horário oficial de Brasília, com fundamento nos art. 21º e 22º do Decreto nº 46.730, de 9 de agosto de 2019."
+  - "A autenticidade deste documento pode ser conferida no site http://sei.rj.gov.br/sei/controlador_externo.php?acao=documento_conferir&id_orgao_acesso_externo=6,"
+  - "A autenticidade deste documento pode ser conferida no site http://sei.fazenda.rj.gov.br/sei/controlador_externo.php?acao=documento_conferir&id_orgao_acesso_externo=6, informando o código verificador"
+  - "no site http://sei.rj.gov.br/sei/ controlador_externo.php? acao=documento_conferir&id_orgao_acesso_externo=6, informando o código verificador"
+  - "Certidão emitida com base nos arts. 642-A e 883-A da Consolidação das Leis do Trabalho, acrescentados pelas Leis ns.° 12.440/2011 e 13.467/2017, e no Ato 01/2022 da CGJT, de 21 de janeiro de 2022. Os dados constantes desta Certidão são de responsabilidade dos Tribunais do Trabalho. No caso de pessoa jurídica, a Certidão atesta a empresa em relação a todos os seus estabelecimentos, agências ou filiais. A aceitação desta certidão condiciona-se à verificação de sua autenticidade no portal do Tribunal Superior do Trabalho na Internet (http://www.tst.jus.br). Certidão emitida gratuitamente. INFORMAÇÃO IMPORTANTE Do Banco Nacional de Devedores Trabalhistas constam os dados necessários à identificação das pessoas naturais e jurídicas inadimplentes perante a Justiça do Trabalho quanto às obrigações estabelecidas em sentença condenatória transitada em julgado ou em acordos judiciais trabalhistas, inclusive no concernente aos recolhimentos previdenciários, a honorários, a custas, a emolumentos ou a recolhimentos determinados em lei; ou decorrentes de execução de acordos firmados perante o Ministério Público do Trabalho, Comissão de Conciliação Prévia ou demais títulos que, por disposição legal, contiver força executiva."
+  - "A Caixa Econômica Federal, no uso da atribuição que lhe confere o Art. 7, da Lei 8.036, de 11 de maio de 1990, certifica que, nesta data, a"
+  - "O presente Certificado não servirá de prova contra cobrança de quaisquer débitos referentes a contribuições e/ou encargos devidos, decorrentes das obrigações com o FGTS."
+  - "A utilização deste Certificado para os fins previstos em Lei esta condicionada a verificação de autenticidade no site da Caixa: www.caixa.gov.br"
+  - "Ressalvado o direito de a Fazenda Nacional cobrar e inscrever quaisquer dívidas de responsabilidade do sujeito passivo acima identificado que vierem a ser apuradas, é certificado que"
+  - "Esta certidão é válida para o estabelecimento matriz e suas filiais e, no caso de ente federativo, para todos os órgãos e fundos públicos da administração direta a ele vinculados. Refere-se à situação do sujeito passivo no âmbito da RFB e da PGFN e abrange inclusive as contribuições sociais previstas nas alíneas 'a' a 'd' do parágrafo único do art. 11 da Lei no 8.212, de 24 de julho de 1991. A aceitação desta certidão está condicionada à verificação de sua autenticidade na Internet, nos endereços <http://rfb.gov.br> ou <http://www.pgfn.gov.br>. Certidão emitida gratuitamente com base na Portaria Conjunta RFB/PGFN no 1.751, de 2/10/2014."
+  - "Conforme disposto nos arts. 205 e 206 do CTN, este documento tem os mesmos efeitos da"
+  - "Qualquer rasura ou emenda invalidará este documento."
+  - "Aprovado pela Instrução Normativa RFB nº 2.119, de 06 de dezembro de 2022."
+  - "4. O requerimento de certidão de situação fiscal perante a Procuradoria da Dívida Ativa pode ser feito pela própria pessoa física ou jurídica interessada, gratuitamente e sem a necessidade de nomeação de procurador."
+  - "5. Regularize sua situação fiscal imediatamente: efetue o pagamento ou parcelamento das dívidas apontadas nesta certidão, apresente os comprovantes de pagamento ou de início de parcelamento (originais, inclusive honorários, quando devidos) e obtenha em dois dias úteis sua certidão de situação fiscal regular."
+  - "6. O destinatário poderá confirmar a autenticidade desta certidão, informando o número do Código de Controle impresso acima no endereço daminternet.rio.rj.gov.br"
+  - "1. Esta certidão refere-se exclusivamente à situação fiscal do(s) contribuinte(s) acima indicado(s) perante a dívida ativa do Município do Rio de Janeiro."
+  - "2. A situação fiscal do(s) contribuinte(s) quanto a créditos não inscritos em dívida ativa deve ser certificada pelos órgãos responsáveis pelas respectivas apurações."
+  - "Ressalvado o direito de o Município do Rio de Janeiro cobrar e inscrever quaisquer dívidas de responsabilidade do sujeito passivo identificado neste documento que vierem a ser apuradas"
+  - "1. Esta certidão deve estar acompanhada da Certidão da Dívida Ativa, emitida pelo órgão próprio da Procuradoria Geral do Estado, nos termos da Resolução Conjunta SEFAZ/PGE n° 33/2004. 2. A aceitação desta certidão está condicionada a verificação de sua autenticidade na internet, no endereço: www.fazenda.rj.gov.br. 3. Esta certidão não se destina a atestar débitos do imposto sobre transmissão 'causa mortis' e doação, de quaisquer bens ou direitos (ITD). 4. Qualquer rasura ou emenda invalida este documento."
+  - "Os dados apresentados nesta certidão baseiam-se em pesquisa realizada a partir do CPF ou CNPJ fornecido no momento da apresentação do requerimento. Fica ressalvado o direito da Fazenda Estadual de inscrever e cobrar débitos que vierem a ser apurados posteriormente à emissão da presente certidão. A aceitação desta certidão está condicionada a verificação de sua autenticidade na INTERNET, no endereço: https://pge.rj.gov.br/divida-ativa/certidao-de-regularidade-fiscal"
+  - "Para maiores informações: https://pge.rj.gov.br/divida-ativa"
+  - "Criado pela Lei nº 14.133/21, o Portal Nacional de Contratações Públicas (PNCP) é o sítio eletrônico oficial destinado à divulgação centralizada e obrigatória dos atos exigidos em sede de licitações e contratos administrativos abarcados pelo novel diploma. É gerido pelo Comitê Gestor da Rede Nacional de Contratações Públicas, um colegiado deliberativo com suas atribuições estabelecidas no Decreto nº 10.764, de 9 de agosto de 2021. O desenvolvimento dessa versão do Portal é um esforço conjunto de construção de uma concepção direta legal, homologado pelos indicados a compor o aludido comitê. A adequação, fidedignidade e corretude das informações e dos arquivos relativos às contratações disponibilizadas no PNCP por força da Lei nº 14.133/2021 são de estrita responsabilidade dos órgãos e entidades contratantes."
+  - "Texto destinado a exibição de informações relacionadas à licença de uso."
+  - "A IMPRENSA OFICIAL DO ESTADO DO RIO DE JANEIRO garante a autenticidade deste documento, quando visualizado diretamente no portal www.io.rj.gov.br."
+  - "Em caso de dúvidas, de posse do comprovante, contate seu gerente ou a Central no 4090168"
+# linha inteira igual a uma destas (comparação sem acento e sem caixa): sai
+linhas:
+  - "Governo do Estado do Rio de Janeiro"
+  - "SIAFE-Rio / SEFAZ-RJ"
+  - "Dúvidas e sugestões: cndt@tst.jus.br"
+  - "www.fazenda.rj.gov.br."
+  - "I t e n s"
+# campo do SIAFE cujo valor é o NULO do sistema: saem o nulo e o rótulo logo acima dele. Valor de verdade: ficam os dois.
+nulos:
+  "Id. uso": ["0 - Não destinado à contrapartida"]
+  "Convênio de Receita": ["000000 - Convênio não identificado"]
+  "Convênio de Despesa": ["000000 - Convênio não identificado", "000000 - Transferência não identificada"]
+  "Tipo de Detalhamento de Fonte": ["0 - Sem Detalhamento"]
+  "Detalhamento de Fonte": ["000000 - Sem detalhamento"]
+  "Tipo de Área Geográfica": ["2 - ESTADO"]
+  "Área Geográfica": ["3300000 - ESTADO"]
+  "Emenda Parlamentar": ["00000000000"]
+  "Programa de Financiamento E...": ["0 - Indefinido"]
+  "Identificador Exercício Fonte": ["1 - Recursos do Exercício Corrente"]
+  "Unidade Gestora Responsável": ["000000 - UG não identificada"]

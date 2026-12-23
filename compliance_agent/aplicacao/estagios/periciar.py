@@ -75,12 +75,14 @@ import unicodedata
 import sqlite3
 import sys
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
 from compliance_agent import leitura_integral as LI
 from compliance_agent.adaptadores.llm import prompt_seguro as PS
 from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, Estagio
+from compliance_agent.aplicacao.estagios import enxugar as XG
 from compliance_agent.aplicacao.estagios import fatos as E8
 from compliance_agent.dominio import mascara as M
 from compliance_agent.dominio import processo_id as PID
@@ -475,6 +477,58 @@ def calibragem(modelo: str) -> str:
     return "\n\n" + ARQ_CALIBRAGEM.read_text(encoding="utf-8").strip()
 
 
+# 23/12/2026 (dono, economia de cota: «opus só em graves e calibração, sonnet no resto»): o Sonnet lê toda fatia e o Opus
+# relê SÓ a que tem fato de peso — e o que o Opus diz prevalece. Medido em 107 fatias com a resposta dos dois (41 graves
+# para o Opus): a nota 2 do Sonnet sozinha pega 33; nas outras 8 ele viu o fato e deu nota 1. Somando os três tipos de
+# fato abaixo, 41 de 41. Na produção isso relê ~10% das fatias. Os tipos saíram desta mesma amostra: quem confere fora
+# dela é a vigia diária (`tools.ab_pericia_bracos vigiar`), que sorteia as fatias que NÃO subiram.
+ENV_DUPLA = "JFN_PERICIA_DUPLA"
+FATOS_DE_PESO = {
+    "encargo de mora pago": re.compile(
+        r"(juros|multa|encargos?)[^.]{0,60}(mora|atras|venc|extempor|INSS|DARF|guia|fatura)|"
+        r"(atras|venc|extempor)[^.]{0,80}(juros|multa)", re.I),
+    "despesa sem contrato": re.compile(
+        r"sem (cobertura contratual|contrato|respaldo contratual)|indeniza[cç][aã]o|termo de ajuste de contas|\bTAC\b|"
+        r"sem licita", re.I),
+    "pago ou medido a mais": re.compile(
+        r"glosa|duplic|pag(o|amento) a maior|indevid|n[aã]o (foi |foram )?(executad|prestad|entreg)", re.I),
+}
+
+
+def dupla_ligada() -> bool:
+    return os.environ.get(ENV_DUPLA, "0").strip() == "1"
+
+
+def sobe_ao_revisor(contrib: dict, por_tipo: bool = True) -> list[str]:
+    """Os motivos para o Opus reler a fatia: nota 2 em algum eixo ou achado; e, nos processos complexos (`por_tipo`),
+    achado de qualquer nota sobre um FATO_DE_PESO."""
+    eixos = [e for e in contrib.values() if isinstance(e, dict)]
+    achados = [a for e in eixos for a in e.get("achados") or []]
+    motivos = ["nota 2"] if any((x.get("grau") or 0) >= 2 for x in eixos + achados) else []
+    if por_tipo:
+        motivos += [n for n, rx in FATOS_DE_PESO.items() if any(rx.search(str(a.get("descricao") or "")) for a in achados)]
+    return motivos
+
+
+MIN_TEXTOS_IRMAO = 3
+ESPERA_IRMAO_MIN = 20
+
+
+def irmao_em_leitura(cf, con_cap, processo: str, ficha: int) -> str | None:
+    """Outro processo SENDO periciado agora, começado antes deste, que tem os mesmos textos. A leitura única só vale
+    depois que o primeiro termina: em 22/12/2026 dois processos com os mesmos anexos leram 550 fatias cada, lado a lado
+    (29 M de caracteres relidos em 5 dias, ~9% do enviado). Só o mais novo espera, então ninguém trava ninguém."""
+    outros = [r[0] for r in cf.execute(
+        "SELECT payload->>'processo' FROM jobs WHERE tipo = 'periciar' AND estado = 'reservado' AND ficha < %s "
+        "AND payload->>'processo' <> %s", (ficha, processo)).fetchall()]
+    meus = E8.saidas_do_processo(con_cap, processo) if outros else []
+    if not meus:
+        return None
+    r = con_cap.execute("SELECT processo FROM transformacao WHERE processo = ANY(%s) AND saida_sha = ANY(%s) GROUP BY 1 "
+                        "HAVING count(DISTINCT saida_sha) >= %s LIMIT 1", (outros, meus, MIN_TEXTOS_IRMAO)).fetchone()
+    return r[0] if r else None
+
+
 def modelo_da_triagem(processo: str, fonte: sqlite3.Connection) -> str:
     """Dono 29/11/2026: conta recorrente (luz, água, combustível, alimentação), repasse a/de órgão público e valor
     < R$ 1 mi vão ao Sonnet; o resto, ao Opus. Triagem ilegível ou JFN_INTEGRAL_TRIAGEM=0 = Opus.
@@ -614,6 +668,15 @@ def so_o_comeco(titulo: str, texto: str, alvo: int = ALVO_CHARS) -> int | None:
     return fim if fim > alvo // 2 else alvo
 
 
+def enxuto(d: dict) -> dict:
+    """O documento sem o texto-modelo oficial, como entra na fatia. A tabela por código segue decidida pelo ORIGINAL: tirar
+    palavras não pode fazer um documento parecer tabela e deixar de ser lido."""
+    if "texto" not in d:
+        return d
+    t = XG.enxugar(d["texto"])
+    return d if not t.strip() or LI.eh_tabela(t) != LI.eh_tabela(d["texto"]) else {**d, "texto": t}
+
+
 def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None = None, alvo: int = ALVO_CHARS,
              tabelas_lidas: set[str] | None = None, con_cap=None, textos_lidos: dict | None = None,
              origem: list[str] | None = None) -> Preparo:
@@ -646,8 +709,10 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
     p.cortados = {d["doc_id"]: (n, len(d["texto"])) for d in lidos
                   if "texto" in d and (n := so_o_comeco(str(d["titulo"]), d["texto"], alvo)) is not None}
     enviar = [{**d, "texto": d["texto"][:p.cortados[d["doc_id"]][0]]} if d["doc_id"] in p.cortados else d for d in lidos]
+    if XG.ligado():
+        enviar = [enxuto(d) for d in enviar]
     brutas, cob = LI.fatiar(pasta, alvo=alvo, sobreposicao=LI.SOBREPOSICAO, ja_lidos=julgados,
-                            tabelas_lidas=tabelas_lidas or set(), docs=enviar)
+                            tabelas_lidas=tabelas_lidas or set(), docs=enviar, janela=3 if XG.ligado() else 0)
     if p.cortados:
         lido = cob["fracao"] * cob["chars_existentes"]
         cob["chars_existentes"] += sum(total - n for n, total in p.cortados.values())
@@ -666,7 +731,7 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
     if origem:
         ods, res = docs_de_origem(origem, con_cap, set(p.originais))
         if ods:
-            extras, _cob = LI.fatiar(pasta, alvo=alvo, sobreposicao=LI.SOBREPOSICAO, docs=ods)
+            extras, _cob = LI.fatiar(pasta, alvo=alvo, sobreposicao=LI.SOBREPOSICAO, docs=[enxuto(d) for d in ods] if XG.ligado() else ods)
             for d in ods:
                 p.originais[d["doc_id"]] = {"texto": d["texto"], "sha": d["sha"], "titulo": d["titulo"]}
                 p.origem[d["doc_id"]] = d["origem"]
@@ -890,7 +955,8 @@ def ancorar_achado(a: dict, originais: dict, mapa: dict) -> dict:
     d = originais.get(doc_id)
     if d is None:
         return {**base, "estado": FALHA_CITACAO, "motivo": f"documento {doc_id!r} não existe no processo"}
-    span = E8.localizar(cit, d["texto"]) or _localizar_espacado(cit, d["texto"])
+    span = E8.localizar(cit, d["texto"]) or _localizar_espacado(cit, d["texto"]) or (
+        XG.localizar(cit, d["texto"]) if XG.ligado() else None)
     if span is None:
         return {**base, "estado": FALHA_CITACAO, "motivo": "citação não existe no documento"}
     ini, fim = span
@@ -1519,7 +1585,8 @@ def origem_da_ficha(ficha: dict | None) -> list[str]:
 def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: float | None, cnpj: str | None = None,
              cerebro: dict | None = None, eixos: tuple[str, ...] | None = None, modelo: str = MODELO,
              sinais: list[dict] | None = None, con_cap=None, ficha: dict | None = None,
-             regras: list | None = None, publicos: frozenset[str] | set[str] = frozenset()) -> dict:
+             regras: list | None = None, publicos: frozenset[str] | set[str] = frozenset(),
+             revisor: Juiz | None = None, revisar_por_tipo: bool = True) -> dict:
     p = preparar(processo, fatos, eixos=eixos, con_cap=con_cap, textos_lidos=textos_ja_julgados(con, so=E8.saidas_do_processo(con_cap, processo)),
                  origem=origem_da_ficha(ficha))
     if regras is not None:        # 23/12/2026: propostas lado a lado — cada fatia só vê a sua
@@ -1569,7 +1636,17 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
         if c is None:
             invalidas.append(f)
             continue
-        salvar_fatia(con, processo, p.chave, f, c, r.motor)
+        motor_fatia = r.motor
+        if revisor is not None and pre is None and (motivos := sobe_ao_revisor(c, revisar_por_tipo)):
+            r2 = revisor(sis, instr, f.documentos)          # sem a régua do Sonnet: a mesma pergunta que o Opus sempre teve
+            if r2 is None:
+                raise SemCota(f"{processo}: a fatia {f.idx} tem fato de peso ({', '.join(motivos)}) e o revisor está sem "
+                              "cota — ela não foi salva; o processo NÃO foi periciado")
+            c2 = interpretar(r2.texto, p, f, ob_paga=ob_paga)
+            if c2 is not None:                              # resposta ilegível do revisor não apaga a leitura válida
+                c, motor_fatia = c2, r2.motor
+                base["fatias_revistas"] = base.get("fatias_revistas", 0) + 1
+        salvar_fatia(con, processo, p.chave, f, c, motor_fatia)
         contribs.append(c)
     laudo = montar_laudo(p, herdadas + contribs, invalidas, modelo=motor, ob_paga=ob_paga, cnpj_resolvido=cnpj_ok,
                          cerebro=cerebro)
@@ -1688,6 +1765,9 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         try:
             cf = fila.conectar()
             try:
+                if outro := irmao_em_leitura(cf, cap, processo, ctx.ficha or 0):
+                    raise Adiado(f"{processo}: {outro} está lendo os mesmos documentos agora; espera para reaproveitar",
+                                 datetime.now(timezone.utc) + timedelta(minutes=ESPERA_IRMAO_MIN))
                 if FUNIL.ativo():          # JFN_PERICIA_FUNIL=1 — desligado até o A/B (tools/ab_pericia_funil.py)
                     r = FUNIL.periciar_funil(pg, processo, FUNIL.juiz_modelo(FUNIL.MODELO_SONNET, cf),
                                              FUNIL.juiz_modelo(MODELO, cf), fatos=fatos_pg(processo, payload.get("dsn")),
@@ -1700,12 +1780,16 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                                                    ob_por_credor=ob_por_credor, cnpj=payload.get("cnpj"),
                                                    contratos_siga=(ficha.get("vigencia") or {}).get("contratos"))
                     api_ok = bool(autorizacao_so_api()) and not api_do_ciclo_esgotada()
+                    revisor, complexo = None, modelo != MODELO_SIMPLES
+                    if dupla_ligada() and not api_ok:
+                        revisor = juiz_assinatura(cf, modelo if complexo else JUIZ_PADRAO, so_api=False)
+                        modelo = MODELO_SIMPLES
                     juiz = (juiz_lote_api(pg, modelo, autorizacao_so_api()) if lote_api_ligado() and api_ok
                             else juiz_assinatura(cf, modelo, so_api=api_ok))
                     r = periciar(pg, processo, juiz, fatos=fatos,
                                  ob_paga=ob, cnpj=payload.get("cnpj"), cerebro=contexto_cerebro(processo), eixos=eixos,
                                  con_cap=cap, modelo=modelo, ficha=ficha, sinais=PF.sinais_e10(processo),
-                                 regras=regras, publicos=publicos)
+                                 regras=regras, publicos=publicos, revisor=revisor, revisar_por_tipo=complexo)
             finally:
                 cf.close()
         finally:
