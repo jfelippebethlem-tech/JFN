@@ -120,3 +120,10 @@ def test_esteira_por_estagio_soma_nativo_e_legado_e_ignora_expandir():
     assert [x["id"] for x in e] == ["E1", "E2", "E10"]                          # ordem numérica, não alfabética
     assert e[1] == {"id": "E2", "nome": "Árvore", "feitos_24h": 162, "fila": 4529, "quarentena": 14}
     assert e[0]["feitos_24h"] == 0 and e[2]["feitos_24h"] == 14                 # estágio sem job = 0 medido
+
+
+def test_motivos_nao_sao_cortados_no_meio_da_frase():
+    from tools.site_dados import _ate_300
+    ms = ["a" * 200, "b" * 90, "c" * 90, "d"]
+    assert _ate_300(ms) == "a" * 200 + "; " + "b" * 90 + "; e mais 2 motivo(s)"
+    assert _ate_300(["x"]) == "x" and _ate_300([]) == "" and _ate_300(["z" * 400]) == "z" * 400

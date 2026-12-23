@@ -152,6 +152,16 @@ def estagios_da_esteira(estagios: dict, rotina_estagio: dict, linhas) -> list[di
              "quarentena": soma[eid][2]} for eid in ordem]
 
 
+def _ate_300(motivos: list[str]) -> str:
+    """Motivos inteiros até 300 caracteres: cortar no meio da frase deixava «142 evento(s) descartado(s) n» na tela."""
+    out: list[str] = []
+    for m in motivos:
+        if out and len("; ".join([*out, m])) > 300:
+            return "; ".join(out) + f"; e mais {len(motivos) - len(out)} motivo(s)"
+        out.append(m)
+    return "; ".join(out)
+
+
 def sistema() -> dict:
     """Números VIVOS do motor (27/11/2026): jobs concluídos em 24 h, quarentena aberta, fila do OCR, a saúde honesta
     do planejador e os nós vivos. Sem PG (DSN ausente/erro): INDISPONÍVEL — nunca zero."""
@@ -167,22 +177,24 @@ def sistema() -> dict:
     try:
         feitos = con.execute("SELECT count(*) FROM jobs WHERE estado = 'feito' AND concluido_em > now() - interval "
                              "'24 hours'").fetchone()[0]
-        quar = con.execute("SELECT count(*) FROM jobs WHERE estado = 'quarentena'").fetchone()[0]
+        # restrito no SEI é resultado declarado (vai a ofício), não falha: 3.682 deles escondiam 154 falhas (23/12/2026)
+        fora, quar = con.execute("SELECT count(*) FILTER (WHERE erro_resumo LIKE '[fora_de_alcance]%%'), count(*) FILTER (WHERE "
+                                 "erro_resumo IS NULL OR erro_resumo NOT LIKE '[fora_de_alcance]%%') FROM jobs WHERE estado = 'quarentena'").fetchone()
         ocr = con.execute("SELECT count(*) FROM jobs WHERE tipo = 'ocr' AND estado IN ('fila', 'reservado')").fetchone()[0]
         g = grafo.carregar()
         sd = planejador.saude(con, tuple(g.nos), g.grafo_planejador(), g.terminais(), g.dividas())
         nos = [r[0] for r in con.execute("SELECT no FROM nos WHERE heartbeat_em > now() - interval '5 minutes' ORDER BY no")]
         por_tipo = con.execute(
             "SELECT tipo, count(*) FILTER (WHERE estado = 'feito' AND concluido_em > now() - interval '24 hours'), "
-            "count(*) FILTER (WHERE estado IN ('fila', 'reservado')), count(*) FILTER (WHERE estado = 'quarentena') "
-            "FROM jobs GROUP BY tipo").fetchall()
+            "count(*) FILTER (WHERE estado IN ('fila', 'reservado')), count(*) FILTER (WHERE estado = 'quarentena' "
+            "AND (erro_resumo IS NULL OR erro_resumo NOT LIKE '[fora_de_alcance]%%')) FROM jobs GROUP BY tipo").fetchall()
         esteira = estagios_da_esteira(g.estagios, {n: r.estagio for n, r in g.rotinas.items()}, por_tipo)
     finally:
         con.close()
-    return {"jobs_24h": _n(feitos, FONTE_MOTOR, "jobs com efeito conferido nas últimas 24 h"),
-            "quarentena": _n(quar, FONTE_MOTOR, "jobs em quarentena (só saem por gente)"),
+    return {"jobs_24h": _n(feitos, FONTE_MOTOR, "trabalhos concluídos e conferidos nas últimas 24 h"),
+            "quarentena": _n(quar, FONTE_MOTOR, f"trabalhos que falharam e esperam conserto. À parte: {fora:,} processos que o SEI não libera ao nosso acesso".replace(",", ".")),
             "fila_ocr": _n(ocr, FONTE_MOTOR, "páginas/documentos na fila do OCR (GPU do it-campo)"),
-            "saude": _n(sd.get("estado"), FONTE_MOTOR, "; ".join(sd.get("motivos") or [])[:300]), "nos": nos,
+            "saude": _n(sd.get("estado"), FONTE_MOTOR, _ate_300(sd.get("motivos") or [])), "nos": nos,
             "estagios": esteira, "estagios_recorte": "por estágio: feitos em 24 h, na fila (inclui reservado) e em "
             "quarentena; rotina legada conta no estágio declarado no fluxo.yaml"}
 
