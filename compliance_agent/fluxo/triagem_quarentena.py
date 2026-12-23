@@ -20,7 +20,8 @@ Só as classes que lá se mostraram MECÂNICAS viram regra; o resto continua «s
   R6 binario_perdido o mesmo erro com o binário fora do índice E do arquivo frio, sem outra versão binária do documento ⇒ pede a
                      RECAPTURA uma vez (`recaptura_pedida`) e reabre a árvore; o job fica preso até o binário voltar (R4)
   R7 versao_superada trabalho de texto/ocr/conferência sobre um PDF que o SEI já reentregou em outra versão, e o texto da versão ATUAL
-                     está feito ou na fila ⇒ cancelado (23/12/2026: 82 de 222; a peça segue pela versão nova)
+                     está feito ou na fila ⇒ cancelado (23/12/2026: 82 de 222; a peça segue pela versão nova); ou sobre uma cópia
+                     perdida, com outra cópia do mesmo documento localizada e lida
 
 NÃO toca (fica para gente): `fora_de_alcance` (SEI RESTRITO etc.), ErroPermanente de conteúdo («não é a versão»,
 «sha256 diferente») sem o binário no índice, decisão do dono (calibrar sem fonte), rotina de agenda sem execução posterior boa (defeito vivo:
@@ -174,14 +175,35 @@ WHERE a.sha <> x.sha AND EXISTS (SELECT 1 FROM jobs j WHERE j.tipo = 'texto' AND
       AND j.chave = 'texto:' || x.processo || '|' || x.doc_id || '|' || a.sha)"""
 
 
+# 23/12/2026: 40 documentos baixados duas vezes no mesmo dia, a 2ª cópia perdida e a 1ª localizada e lida (40/40 conferidas pelo
+#   título). A árvore via a 1ª e respondia «nada falta»; o trabalho da 2ª ficava preso para sempre. Exige o mesmo id_documento
+#   (entre a pesquisa pública, que usa «p<nº SEI>», e a via logada ele sempre difere: aí vale o doc_id) e que o arquivo não esteja ligado a outro documento do processo (conteúdo trocado).
+_SQL_OUTRA_COPIA_LIDA = """
+SELECT x.id FROM unnest(%(i)s::bigint[], %(p)s::text[], %(d)s::text[], %(s)s::text[]) x(id, processo, doc_id, sha)
+JOIN {e}.versoes eu ON eu.processo = x.processo AND eu.doc_id = x.doc_id AND eu.hash_de = 'binario' AND left(eu.sha256, 16) = x.sha
+WHERE NOT EXISTS (SELECT 1 FROM {e}.binario_onde b WHERE b.sha256 = eu.sha256)
+  AND NOT EXISTS (SELECT 1 FROM {e}.arquivamento a WHERE a.sha256 = eu.sha256)
+  AND EXISTS (SELECT 1 FROM {e}.versoes v WHERE v.processo = x.processo AND v.doc_id = x.doc_id AND v.hash_de = 'binario'
+              AND v.sha256 <> eu.sha256
+              AND (v.id_documento = eu.id_documento OR (v.id_documento LIKE 'p%%') <> (eu.id_documento LIKE 'p%%'))
+              AND EXISTS (SELECT 1 FROM {e}.binario_onde b WHERE b.sha256 = v.sha256)
+              AND NOT EXISTS (SELECT 1 FROM {e}.versoes o WHERE o.processo = v.processo AND o.sha256 = v.sha256 AND o.doc_id <> v.doc_id)
+              AND EXISTS (SELECT 1 FROM jobs j WHERE j.estado = 'feito'
+                          AND j.chave = 'texto:' || x.processo || '|' || x.doc_id || '|' || left(v.sha256, 16)))"""
+
+
 def _superadas(con, linhas, esquema: str = "public") -> set[int]:
-    """R7: ids dos trabalhos sobre uma versão antiga do documento cuja versão atual já tem caminho."""
+    """R7: ids dos trabalhos sobre uma versão antiga do documento cuja versão atual já tem caminho, ou sobre uma cópia perdida
+    de documento que tem outra cópia localizada e lida."""
     alvo = [(x[0], *x[2].split(":", 1)[1].split("|")) for x in linhas
             if x[1] in _TIPOS_DA_VERSAO and x[7] == "quarentena" and x[2].count("|") == 2]
     if not alvo or con.execute("SELECT to_regclass(%s)", (f"{esquema}.versoes",)).fetchone()[0] is None:
         return set()
     i, p, d, s = (list(z) for z in zip(*alvo))
-    return {r[0] for r in con.execute(_SQL_SUPERADAS.format(e=esquema), {"i": i, "p": p, "d": d, "s": s})}
+    sqls = [_SQL_SUPERADAS]
+    if all(con.execute("SELECT to_regclass(%s)", (f"{esquema}.{t}",)).fetchone()[0] for t in ("binario_onde", "arquivamento")):
+        sqls.append(_SQL_OUTRA_COPIA_LIDA)
+    return {r[0] for q in sqls for r in con.execute(q.format(e=esquema), {"i": i, "p": p, "d": d, "s": s})}
 
 
 PRIORIDADE_PERDIDO = 25      # 23/12/2026: na prioridade comum, 85 recapturas ficaram atrás de 13 mil árvores
@@ -211,7 +233,7 @@ def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:
         if r:
             regras[jid] = (r, tipo, chave)
     por = Counter(r for r, _, _ in regras.values())
-    if aplicar and (n := pedir_recapturas(con, linhas, _reabrir_arvore)):
+    if aplicar and (n := pedir_recapturas(con, [x for x in linhas if x[0] not in superadas], _reabrir_arvore)):
         por["R6_binario_perdido"] = n
     if aplicar and regras:
         with con.transaction():

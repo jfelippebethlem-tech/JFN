@@ -175,6 +175,31 @@ def test_r7_fecha_so_o_trabalho_de_versao_antiga_com_a_atual_andando(pg):  # noq
     assert TQ._superadas(con, linhas, nome) == {1}
 
 
+@precisa_pg
+def test_r7_fecha_a_copia_perdida_so_se_ha_outra_do_mesmo_documento_localizada_e_lida(pg):  # noqa: F811
+    """23/12/2026: 40 documentos baixados pelas duas vias; a 2ª cópia sumiu e o trabalho dela ficava preso para sempre."""
+    con, nome = pg
+    # doc: (id da cópia lida, id da perdida, lida localizada?, texto feito?, arquivo também ligado a outro documento?)
+    casos = {"a": ("77", "p1", True, True, False), "b": ("77", "77", True, True, False), "c": ("77", "88", True, True, False),
+             "d": ("77", "p1", False, True, False), "e": ("77", "p1", True, False, False), "f": ("77", "p1", True, True, True)}
+    con.execute(f"SET search_path TO {nome}, public")
+    linhas = []
+    for i, (k, (lida, perdida, onde, feito, trocado)) in enumerate(casos.items()):
+        velha, nova = k * 64, f"{i}" * 64
+        for doc, sha, idd, em in ((k, velha, lida, "01"), (k, nova, perdida, "02"), *([("z", velha, "9", "01")] if trocado else [])):
+            con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de, id_documento) VALUES "
+                        "('P', %s, %s, 0, 'sei:e3', %s, 'binario', %s)", (f"sei:{doc}", sha, f"2026-12-{em}", idd))
+        if onde:
+            con.execute("INSERT INTO binario_onde(sha256, no, caminho, fonte) VALUES (%s, 'vm2', %s, 'e3')", (velha, f"/{k}"))
+        if feito:
+            con.execute("INSERT INTO jobs(tipo, chave, estado, criado_em) VALUES ('texto', %s, 'feito', now())",
+                        (f"texto:P|sei:{k}|{velha[:16]}",))
+        linhas.append((i, "texto", f"texto:P|sei:{k}|{nova[:16]}", "x", 0, False, nova, "quarentena"))
+    assert TQ._superadas(con, linhas, nome) == {0, 1}
+    con.execute("INSERT INTO binario_onde(sha256, no, caminho, fonte) VALUES (%s, 'vm2', '/n', 'e3')", ("0" * 64,))
+    assert TQ._superadas(con, linhas, nome) == {1}              # a cópia «perdida» apareceu: o trabalho segue
+
+
 def test_recaptura_do_que_se_perdeu_vai_na_frente_da_fila(monkeypatch):
     from compliance_agent.fluxo import fila
     visto = {}
