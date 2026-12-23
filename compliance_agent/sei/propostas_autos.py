@@ -37,6 +37,7 @@ RX_RODAPE = re.compile(r"([^\n]{4,110}?)\s*\((\d{7,10})\)\s*SEI\s+(?:SEI-?\s*)?(
 MIN_VALORES = 40              # valores quebrados distintos por proposta para a comparação valer
 COPIA_MIN = 0.40              # fração do menor conjunto em comum (concorrentes medidos: ≤ 0,11)
 MIN_ITENS_PCT = 5             # itens casados para falar em percentual fixo
+CV_PCT = 0.01                 # dispersão da razão: com 0,02, diferenças de −5% a −8% saíam «fixas» (100005/008369/2023)
 ITENS_MAX = 250               # por empresa: o casamento por semelhança é n × m (070002/015401/2022 passava de 60 s)
 CHARS_MAX = 300_000           # da peça: a tabela de preços vem no começo, atestados e certidões depois
 REGRA = "R_PROPOSTAS_GEMEAS"
@@ -57,35 +58,57 @@ def interessa(titulo: str) -> bool:
 
 
 RX_CLIENTE = re.compile(r"(?im)\bcliente\b|\bdestinat[aá]ri[oa]\b|^\s*para:?\s*$|\bfunda[cç][aã]o\b")
+RX_EMPRESA = re.compile(r"\b(?:LTDA|EIRELI|EPP|S[./]?A\.?|ME)\b")
 
 
-def cnpj_do_fornecedor(texto: str) -> str | None:
-    """O CNPJ privado do cabeçalho; ambíguo (certidões, atestados), o que domina o texto (6 em cada 10 menções)."""
-    from tools.propostas_sei_extrair import _CNPJ, _PUBLICO_TXT, cnpj_valido, fornecedor_do_documento
-    cnpj, motivo = fornecedor_do_documento(texto)
-    if cnpj or motivo != "ambiguo":
-        return cnpj
-    n: collections.Counter = collections.Counter()
-    for m in _CNPJ.finditer(texto):
-        c = "".join(m.groups())
-        linha = texto[texto.rfind("\n", 0, m.start()) + 1:m.end()]
-        if cnpj_valido(c) and not _PUBLICO_TXT.search(linha):
-            n[c] += 1
-    if not n:
-        return None
-    c, k = n.most_common(1)[0]
-    if k >= 3 and k >= .6 * sum(n.values()):
-        return c
-    # A proposta também traz o CNPJ do CLIENTE (o órgão): «Para … FUNDACAO … 31.930.852/0001-01». Só um pode sobrar.
-    linhas, donos = texto.split("\n"), {}
+def _cnpjs(texto: str) -> dict[str, list[bool]]:
+    """{cnpj: [é o do CLIENTE nesta menção?]} — a linha do número ou as 3 acima falam do órgão comprador, e nenhuma
+    delas é o nome de uma empresa."""
+    from tools.propostas_sei_extrair import _CNPJ, _PUBLICO_TXT, cnpj_valido
+    linhas, r = texto.split("\n"), collections.defaultdict(list)
     for i, ln in enumerate(linhas):
         for m in _CNPJ.finditer(ln):
             c = "".join(m.groups())
-            if cnpj_valido(c):
-                volta = "\n".join(linhas[max(0, i - 3):i + 5])
-                donos[c[:8]] = (c, donos.get(c[:8], (c, False))[1] or bool(_PUBLICO_TXT.search(volta) or RX_CLIENTE.search(volta)))
-    so = [c for c, cliente in donos.values() if not cliente]
-    return so[0] if len(so) == 1 else None
+            if not cnpj_valido(c):
+                continue
+            cliente = False
+            for volta in (ln, *reversed(linhas[max(0, i - 3):i])):
+                if RX_EMPRESA.search(volta):
+                    break
+                if _PUBLICO_TXT.search(volta) or RX_CLIENTE.search(volta):
+                    cliente = True
+                    break
+            r[c].append(cliente)
+    return r
+
+
+def cnpj_do_fornecedor(texto: str, compradores: frozenset[str] | set[str] = frozenset()) -> str | None:
+    """O CNPJ de quem ASSINA a proposta; o do órgão comprador nunca serve (23/12/2026: a Fundação Saúde e a Secretaria
+    de Saúde entraram como «empresa» e uma fornecedora saiu comparada com ela mesma). `compradores` = raízes de ente
+    público ou já vistas como cliente noutra peça do processo. Na dúvida, None."""
+    from tools.propostas_sei_extrair import _PUBLICO_TXT, fornecedor_do_documento
+    vistos = _cnpjs(texto)
+    fora = {c[:8] for c, m in vistos.items() if all(m)} | set(compradores)
+    cnpj, motivo = fornecedor_do_documento(texto)
+    if cnpj and cnpj[:8] not in fora:
+        return cnpj
+    n = collections.Counter({c: len(m) for c, m in vistos.items() if c[:8] not in fora})
+    if not n:
+        return None
+    if len({c[:8] for c in n}) == 1:
+        return n.most_common(1)[0][0]
+    c, k = n.most_common(1)[0]
+    if k >= 3 and k >= .6 * sum(n.values()):
+        return c
+    # o cliente pode vir DEPOIS do número («31.930.852/0001-01 / Fantasia: FIPERJ / Cliente: FUNDACAO …»)
+    linhas = texto.split("\n")
+    so = set()
+    for c in n:
+        i = next((i for i, ln in enumerate(linhas) if c[:8] in re.sub(r"\D", "", ln)), None)
+        volta = "\n".join(linhas[i:i + 5]) if i is not None else ""
+        if not (_PUBLICO_TXT.search(volta) or RX_CLIENTE.search(volta)):
+            so.add(c[:8])
+    return next(c for c in n if c[:8] in so) if len(so) == 1 else None
 
 
 def numero(s: str) -> float | None:
@@ -172,6 +195,13 @@ def valores(paginas: dict[int, str]) -> set[float]:
     return out
 
 
+def em_reais(paginas: dict[int, str]) -> set[float]:
+    """Os valores escritos com «R$» ao lado ou na linha de cima. 180005/000100/2026: 25 dos 41 números iguais eram as
+    METRAGENS que o próprio órgão mandou às duas empresas."""
+    return {round(v, 2) for t in paginas.values() for m in re.finditer(r"R\$\s*([\d.,]+\d)", t)
+            if (v := numero(m.group(1))) is not None}
+
+
 def valores_em_comum(a: set[float], b: set[float], comuns_a_todos: set[float] = frozenset()) -> dict | None:
     """Fração do menor conjunto que se repete no outro, fora o que 3+ empresas trazem (salário de convenção, tabela)."""
     a, b = a - comuns_a_todos, b - comuns_a_todos
@@ -207,15 +237,30 @@ def _casados(a: list[dict], b: list[dict]) -> tuple[list[dict], list[dict]]:
     return tuple([{"descricao": f"item {n}", "valor_unitario": p[k]} for n, p in enumerate(ps)] for k in (0, 1))
 
 
-def comparar(pecas: list[dict], texto_do_orgao: str = "") -> dict:
-    """`pecas` = [{titulo, id, paginas, cnpj?}] de UM processo. Junta versões da mesma empresa (fica a de mais páginas) e
-    compara as empresas duas a duas. {empresas, indicios:[{tipo, a, b, …}], versoes}."""
+def _num(doc_id: str) -> int:
+    return int(re.sub(r"\D", "", str(doc_id)) or 0)
+
+
+def _primeira(versoes: list[dict]) -> dict:
+    """A primeira versão com preços; sem nenhuma, a de mais páginas. A refeita depois de conhecer o preço do rival é
+    legítima: em 330018/001076/2021 a comissão mandou à empresa de pequeno porte o preço da primeira colocada (empate
+    ficto, LC 123) e a proposta nova repetiu 121 de 128 preços."""
+    com_preco = [p for p in versoes if len(valores(p["paginas"])) >= MIN_VALORES // 2] if len(versoes) > 1 else []
+    return min(com_preco, key=lambda p: _num(p["id"])) if com_preco else max(versoes, key=lambda p: len(p["paginas"]))
+
+
+def comparar(pecas: list[dict], texto_do_orgao: str = "", referencias: list[tuple[int, set[float]]] | None = None) -> dict:
+    """`pecas` = [{titulo, id, paginas, cnpj?}] de UM processo. Junta versões da mesma empresa (fica a PRIMEIRA) e
+    compara as empresas duas a duas. {empresas, indicios:[{tipo, a, b, …}], versoes}.
+    `referencias` = [(nº do documento, valores)] do edital/termo de referência: o preço que o órgão já tinha publicado
+    quando a proposta mais nova do par chegou não prova cópia entre elas (080002/010092/2024: 164 dos 222 valores iguais
+    estavam no termo de referência). O documento POSTERIOR às duas não desconta: ele é que pode ter vindo delas."""
     por: dict[str, list[dict]] = collections.defaultdict(list)
     for p in pecas:
         k = (p.get("cnpj") or "")[:8] or empresa(p["titulo"])
         if k:
             por[k].append(p)
-    grupos = {k: max(v, key=lambda p: len(p["paginas"])) for k, v in por.items()}
+    grupos = {k: _primeira(v) for k, v in por.items()}
     versoes = {k: [p["titulo"] for p in v] for k, v in por.items() if len(v) > 1}
     if len(grupos) < 2:                          # sem par não há comparação: nem extrai
         return {"empresas": {k: {"titulo": p["titulo"], "id": p["id"], "paginas": len(p["paginas"])}
@@ -223,8 +268,8 @@ def comparar(pecas: list[dict], texto_do_orgao: str = "") -> dict:
     dados = {}
     for k, p in grupos.items():
         txt = "\n".join(p["paginas"][n] for n in sorted(p["paginas"]))
-        dados[k] = {"peca": p, "itens": itens(p["paginas"])[:ITENS_MAX], "valores": valores(p["paginas"]), "texto": txt,
-                    "frases": _frases(txt)}
+        dados[k] = {"peca": p, "itens": itens(p["paginas"])[:ITENS_MAX], "valores": valores(p["paginas"]), "reais": em_reais(p["paginas"]),
+                    "frases": _frases(txt), "cnpjs": {c[:8] for c in _cnpjs(txt)}}
     cont_v = collections.Counter(v for d in dados.values() for v in d["valores"])
     cont_f = collections.Counter(f for d in dados.values() for f in d["frases"])
     do_orgao = _frases(texto_do_orgao)
@@ -232,17 +277,28 @@ def comparar(pecas: list[dict], texto_do_orgao: str = "") -> dict:
     ind = []
     for a, b in itertools.combinations(sorted(dados), 2):
         x, y = dados[a], dados[b]
+        if a in y["cnpjs"] and b in x["cnpjs"]:      # cada peça traz as duas: são pacotes com as MESMAS cotações dentro
+            continue
         base = {"a": x["peca"]["titulo"], "b": y["peca"]["titulo"], "doc_a": x["peca"]["id"], "doc_b": y["peca"]["id"]}
-        ia, ib = _casados(x["itens"], y["itens"])
-        for tipo, r in (("markup_uniforme", CP.markup_uniforme(ia, ib, MIN_ITENS_PCT)),
+        ate = max(_num(base["doc_a"]), _num(base["doc_b"]))
+        ref = set().union(*(v for n, v in referencias or () if n < ate))
+        ia, ib = _casados(*([i for i in d["itens"] if round(i.get("valor_unitario") or 0, 2) not in ref] for d in (x, y)))
+        for tipo, r in (("markup_uniforme", CP.markup_uniforme(ia, ib, MIN_ITENS_PCT, CV_PCT)),
                         ("markup_linear", CP.markup_linear(ia, ib, MIN_ITENS_PCT)),
                         ("precos_identicos", CP.precos_identicos(ia, ib, MIN_ITENS_PCT)),
-                        ("valores_em_comum", valores_em_comum(x["valores"], y["valores"], v3))):
+                        ("valores_em_comum", valores_em_comum(x["valores"], y["valores"], v3 | ref))):
+            if r and tipo == "valores_em_comum":
+                comuns = (x["valores"] & y["valores"]) - v3 - ref
+                usam_reais = min(len(x["reais"]), len(y["reais"])) >= 3        # planilha de posto não escreve «R$»
+                if usam_reais and len(comuns & (x["reais"] | y["reais"])) < .25 * len(comuns):
+                    continue
             if r and not (tipo == "markup_linear" and any(i["tipo"] == "markup_uniforme" and i["doc_a"] == base["doc_a"]
                                                           and i["doc_b"] == base["doc_b"] for i in ind)):
                 ind.append({"tipo": tipo, **base, **r})
         fr = sorted((x["frases"] & y["frases"]) - do_orgao - f3, key=len, reverse=True)
-        if len(fr) >= 3:
+        # Trecho igual SOZINHO não é indício: na varredura de 23/12/2026 os 85 eram convenção coletiva, resolução da
+        # Anvisa, planilha-modelo e frase pronta de proposta. Só entra como apoio de um sinal de preço do mesmo par.
+        if len(fr) >= 3 and any((i["doc_a"], i["doc_b"]) == (base["doc_a"], base["doc_b"]) for i in ind):
             ind.append({"tipo": "frases_identicas", **base, "n_trechos": len(fr), "trechos": [f[:300] for f in fr[:5]],
                         "obs": "o modelo do órgão pode não estar nos autos: conferir antes de concluir"})
     # quem repete os números de duas ou mais que não se repetem entre si é o MAPA que o órgão montou com elas
@@ -258,25 +314,34 @@ def comparar(pecas: list[dict], texto_do_orgao: str = "") -> dict:
             "versoes": versoes, "indicios": ind}
 
 
-def do_processo(documentos: list[tuple[str, str, str]]) -> dict:
+def do_processo(documentos: list[tuple[str, str, str]], publicos: frozenset[str] | set[str] = frozenset()) -> dict:
     """`comparar` sobre os textos já lidos de um processo: [(doc_id, título, texto)], páginas separadas por `\\f`.
     Só entra proposta de empresa IDENTIFICADA por CNPJ: pelo título, «Proposta» e «Proposta - Evento X» viravam duas
-    concorrentes sendo a mesma. O que fica sem CNPJ é contado em `sem_empresa`."""
-    pecas, orgao, sem = [], [], 0
+    concorrentes sendo a mesma. O que fica sem CNPJ é contado em `sem_empresa`. `publicos` = raízes de ente público."""
+    candidatas, orgao, referencias = [], [], []
     for doc_id, titulo, texto in documentos:
         if not interessa(titulo):
             if re.search(r"EDITAL|TERMO DE REFERENCIA|MODELO|MINUTA|PLANILHA|E-?MAIL|SOLICITA|PEDIDO|ESTUDO", nz(titulo)):
                 orgao.append(texto)
+            if re.search(r"EDITAL|TERMO DE REFERENCIA|MODELO|PROJETO BASICO|ESTUDO", nz(titulo)):
+                referencias.append((_num(doc_id), valores(dict(enumerate(texto.split("\f"))))))
             continue
         for p in separar(doc_id, titulo, texto.split("\f")):
-            if not eh_proposta(p["titulo"]):
-                continue
-            cnpj = cnpj_do_fornecedor("\n".join(p["paginas"][n] for n in sorted(p["paginas"])))
-            if cnpj:
-                pecas.append(p | {"cnpj": cnpj})
-            else:
-                sem += 1
-    r = comparar(pecas, "\n".join(orgao)) if len(pecas) > 1 else {"empresas": {}, "versoes": {}, "indicios": []}
+            if eh_proposta(p["titulo"]):
+                candidatas.append((p, "\n".join(p["paginas"][n] for n in sorted(p["paginas"]))))
+    # quem aparece como cliente em pelo menos tantas peças quanto fora desse papel é o comprador do processo
+    papel: collections.Counter = collections.Counter()
+    for _, txt in candidatas:
+        for raiz, cliente in {(c[:8], all(m)) for c, m in _cnpjs(txt).items()}:
+            papel[raiz] += 1 if cliente else -1
+    compradores = set(publicos) | {r for r, saldo in papel.items() if saldo > 0}
+    pecas, sem = [], 0
+    for p, txt in candidatas:
+        if cnpj := cnpj_do_fornecedor(txt, compradores):
+            pecas.append(p | {"cnpj": cnpj})
+        else:
+            sem += 1
+    r = comparar(pecas, "\n".join(orgao), referencias) if len(pecas) > 1 else {"empresas": {}, "versoes": {}, "indicios": []}
     return r | {"sem_empresa": sem}
 
 
@@ -289,13 +354,13 @@ _DIZ = {
 }
 
 
-def regra(documentos: list[tuple[str, str, str]]) -> list:
+def regra(documentos: list[tuple[str, str, str]], publicos: frozenset[str] | set[str] = frozenset()) -> list:
     """[ResultadoRegra] para a perícia — vazio quando não há o que apontar: premissa sem conteúdo gasta cota em todo
     laudo. Falha da conta vira «não avaliável» declarado, nunca silêncio nem perícia parada."""
     from compliance_agent import pericia_regras as PR
     fonte = "comparação por código das propostas dos autos (sei/propostas_autos)"
     try:
-        ind = do_processo(documentos)["indicios"]
+        ind = do_processo(documentos, publicos)["indicios"]
     except Exception as e:  # noqa: BLE001 — a perícia segue; o estado fica gravado no laudo
         return [PR.ResultadoRegra(REGRA, ("S5",), PR.INDISPONIVEL, None, False,
                                   f"a comparação das propostas falhou ({type(e).__name__})", fonte)]

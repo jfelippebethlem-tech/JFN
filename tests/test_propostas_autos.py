@@ -85,10 +85,14 @@ COPIA = ("Os preços ofertados contemplão todos os custos diretos e indiretos n
          "O prazo de mobilisação das equipes será de quinze dias corridos contados da assinatura do instrumento contratual; ")
 
 
-def test_positivo_mesmos_paragrafos_com_os_mesmos_erros():
-    a, b = proposta("ALFA SERVICOS", 1, "1000001", texto=COPIA), proposta("BETA GESTAO", 2, "1000002", texto=COPIA)
-    f, = [i for i in A.comparar([a, b])["indicios"] if i["tipo"] == "frases_identicas"]
-    assert f["n_trechos"] == 3 and any("contemplao" in x for x in f["trechos"])
+def test_mesmos_paragrafos_e_erros_so_contam_junto_do_preco():
+    """No acervo, erro de grafia igual veio da convenção coletiva («FEVERERIO», 350010/001444/2024) e da bula do
+    fabricante («inividual», 260006/032196/2026). Sozinho não acusa; com o preço igual, reforça."""
+    a = proposta("ALFA SERVICOS", 1, "1000001", texto=COPIA)
+    assert "frases_identicas" not in tipos(a, proposta("BETA GESTAO", 2, "1000002", texto=COPIA))
+    r = A.comparar([a, proposta("BETA GESTAO", 1, "1000002", texto=COPIA)])["indicios"]
+    f, = [x for x in r if x["tipo"] == "frases_identicas"]
+    assert f["n_trechos"] == 3 and any("contemplao" in x for x in f["trechos"]) and len(r) > 1
 
 
 def test_positivo_dupla_no_meio_de_concorrentes_honestos():
@@ -177,14 +181,15 @@ def test_regra_so_fala_quando_ha_o_que_apontar():
 
 
 def test_regra_que_falha_se_declara(monkeypatch):
-    monkeypatch.setattr(A, "do_processo", lambda d: 1 / 0)
+    monkeypatch.setattr(A, "do_processo", lambda *d: 1 / 0)
     r, = A.regra([])
     assert r.sinal is None and r.estado == "INDISPONIVEL" and "ZeroDivisionError" in r.resumo
 
 
 def test_modelo_do_orgao_nos_autos_afasta_o_texto_igual():
-    a, b = proposta("ALFA SERVICOS", 1, "1000001", texto=COPIA), proposta("BETA GESTAO", 2, "1000002", texto=COPIA)
-    assert A.regra([doc(a), doc(b)]) and A.regra([doc(a), doc(b), ("sei:1", "Edital 10/2026", COPIA)]) == []
+    a, b = proposta("ALFA SERVICOS", 1, "1000001", texto=COPIA), proposta("BETA GESTAO", 1, "1000002", texto=COPIA)
+    achados = lambda *docs: {i["tipo"] for i in A.do_processo([doc(a), doc(b), *docs])["indicios"]}
+    assert "frases_identicas" in achados() and "frases_identicas" not in achados(("sei:1", "Edital 10/2026", COPIA))
 
 
 def lista(id_, nome, precos):
@@ -282,3 +287,62 @@ def test_cnpj_do_orgao_cliente_no_cabecalho_nao_tira_a_proposta_da_conta():
     assert A.cnpj_do_fornecedor(nobeless) == "33234252000134" and A.cnpj_do_fornecedor(certlimp) == "16959875000155"
     # duas empresas privadas no cabeçalho, nenhuma marcada como cliente: não se adivinha
     assert A.cnpj_do_fornecedor("EMPRESA A\n33.234.252/0001-34\n1\n2\n3\n4\n5\n6\n7\nEMPRESA B\n16.959.875/0001-55\n") is None
+
+
+def test_cnpj_do_comprador_nunca_vira_fornecedor():
+    """080002/009187/2024 e 080001/000957/2024: a MESMA empresa saiu «gêmea» dela própria, porque numa das peças o único
+    CNPJ do cabeçalho era o do órgão."""
+    carta = "Rio de Janeiro, 26 de Agosto de 2024\nÀ Fundação Saúde\nCNPJ: 10.834.118/0001-79\nProposta\n" + "linha\n" * 90
+    assert A.cnpj_do_fornecedor(carta) is None
+    assert A.cnpj_do_fornecedor(carta + "MASTERLAB COMERCIAL LTDA CNPJ. 12.235.794/0001-51\n") == "12235794000151"
+    # sem pista no texto, vale a lista oficial de entes públicos
+    assert A.cnpj_do_fornecedor("CNPJ 42.498.717/0001-55\nproposta\n", {"42498717"}) is None
+    # empresa logo abaixo do destinatário continua sendo a empresa
+    assert A.cnpj_do_fornecedor("À Secretaria de Estado\nALFA SERVICOS LTDA\nCNPJ 12.235.794/0001-51\n") == "12235794000151"
+
+
+def test_comprador_visto_numa_peca_sai_de_todas():
+    dele = "À Fundação Saúde\nCNPJ: 10.834.118/0001-79\n"
+    docs = [("sei:1", "Proposta A", dele + "x\n" * 9 + "ALFA LTDA\n12.235.794/0001-51\n"), ("sei:2", "Proposta B", dele),
+            ("sei:3", "Proposta C", "10.834.118/0001-79\nvalor 10,00\n")]
+    assert A.do_processo(docs)["sem_empresa"] == 2
+
+
+def _publicado(p, id_, titulo):
+    return (id_, titulo, "\f".join(p["paginas"].values()))
+
+
+def test_negativo_precos_que_o_edital_ja_publicara():
+    """080002/010092/2024: 160 dos 222 valores iguais entre Plasma e São José estavam no termo de referência."""
+    a, b = proposta("ALFA SERVICOS", 1, "sei:1000001"), proposta("BETA GESTAO", 1, "sei:1000002")
+    assert A.regra([doc(a), doc(b)])
+    assert A.regra([doc(a), doc(b), _publicado(a, "sei:999999", "Termo de Referência 999999")]) == []
+
+
+def test_positivo_edital_posterior_nao_explica_a_copia():
+    """Se o termo de referência é posterior às duas propostas, ele é que pode ter saído delas."""
+    a, b = proposta("ALFA SERVICOS", 1, "sei:1000001"), proposta("BETA GESTAO", 1, "sei:1000002")
+    assert A.regra([doc(a), doc(b), _publicado(a, "sei:2000000", "Termo de Referência 2000000")])
+
+
+def test_negativo_proposta_refeita_no_empate_ficto():
+    """330018/001076/2021: a CONE refez a proposta depois de a comissão lhe mandar o preço da HYDRA (LC 123)."""
+    hydra, cone = proposta("ALFA SERVICOS", 1, "sei:1000001"), proposta("BETA GESTAO", 2, "sei:1000002")
+    refeita = proposta("BETA GESTAO", 1, "sei:1000009")
+    assert A.regra([doc(hydra), doc(refeita)]) and A.regra([doc(hydra), doc(cone), doc(refeita)]) == []
+
+
+def test_negativo_dois_pacotes_com_as_mesmas_cotacoes():
+    """270120/000873/2021: «Orçamentos recebidos» e «Orçamento corrigido» reúnem as mesmas três empresas."""
+    a, b = doc(proposta("ALFA SERVICOS", 1, "1000001")), doc(proposta("BETA GESTAO", 1, "1000002"))
+    assert A.regra([a, b])
+    a2 = (a[0], a[1], a[2] + "\n\nBETA GESTAO LTDA\nCNPJ: " + CNPJ["BETA GESTAO"])
+    b2 = (b[0], b[1], b[2] + "\n\nALFA SERVICOS LTDA\nCNPJ: " + CNPJ["ALFA SERVICOS"])
+    assert A.regra([a2, b2]) == []
+
+
+def test_negativo_desconto_parecido_nao_e_percentual_fixo():
+    """100005/008369/2023: diferenças de −5% a −8% são concorrência, não reta de preços."""
+    r = random.Random(5)
+    assert "markup_uniforme" not in tipos(proposta(**BASE), proposta("BETA GESTAO", 2, "1000002",
+                                                                     fator=lambda i: r.uniform(.92, .95)))

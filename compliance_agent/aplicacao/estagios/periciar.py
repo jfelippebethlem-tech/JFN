@@ -1519,12 +1519,13 @@ def origem_da_ficha(ficha: dict | None) -> list[str]:
 def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: float | None, cnpj: str | None = None,
              cerebro: dict | None = None, eixos: tuple[str, ...] | None = None, modelo: str = MODELO,
              sinais: list[dict] | None = None, con_cap=None, ficha: dict | None = None,
-             regras: list | None = None) -> dict:
+             regras: list | None = None, publicos: frozenset[str] | set[str] = frozenset()) -> dict:
     p = preparar(processo, fatos, eixos=eixos, con_cap=con_cap, textos_lidos=textos_ja_julgados(con, so=E8.saidas_do_processo(con_cap, processo)),
                  origem=origem_da_ficha(ficha))
     if regras is not None:        # 23/12/2026: propostas lado a lado — cada fatia só vê a sua
         from compliance_agent.sei import propostas_autos
-        regras = [*regras, *propostas_autos.regra([(d, x["titulo"], x["texto"]) for d, x in p.originais.items()])]
+        regras = [*regras, *propostas_autos.regra([(d, x["titulo"], x["texto"]) for d, x in p.originais.items()],
+                                                  publicos)]
     herdadas, docs_herdados, motor_anterior = julgamentos_proprios(con, p)
     if herdadas:          # entra na chave: o laudo que saiu vazio por este defeito tinha a MESMA chave e nunca se refaria
         p.chave = chave_laudo(processo, [p.chave, f"herda:{len(herdadas)}"], p.fatos_sha, p.eixos)
@@ -1665,6 +1666,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     processo = _payload(payload, ctx)
     eixos = eixos_pedidos(list(payload.get("eixos_extra") or []) + eixos_da_lente(payload.get("lentes") or []))
     from compliance_agent.aplicacao.estagios import pericia_funil as FUNIL
+    from compliance_agent.credor_generico import raizes_publicas
     from compliance_agent.aplicacao.estagios import pericia_ficha as PF
     fonte = E8.abrir_fonte(payload.get("fonte") or os.environ.get(E8.ENV_FONTE))
     try:
@@ -1676,6 +1678,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         ob_por_credor = FUNIL.ob_por_credor_siafe(processo, fonte)
         if publico := FUNIL.pago_a_ente_publico(ob_por_credor, fonte):
             ficha = {**ficha, "ob_ente_publico": publico}
+        publicos = raizes_publicas(fonte)
     finally:
         fonte.close()
     pg = conectar(payload.get("dsn"), payload.get("esquema"))
@@ -1702,7 +1705,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                     r = periciar(pg, processo, juiz, fatos=fatos,
                                  ob_paga=ob, cnpj=payload.get("cnpj"), cerebro=contexto_cerebro(processo), eixos=eixos,
                                  con_cap=cap, modelo=modelo, ficha=ficha, sinais=PF.sinais_e10(processo),
-                                 regras=regras)
+                                 regras=regras, publicos=publicos)
             finally:
                 cf.close()
         finally:
