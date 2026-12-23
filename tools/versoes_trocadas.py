@@ -1,0 +1,102 @@
+# -*- coding: utf-8 -*-
+"""Arquivo de um documento gravado como conteúdo de OUTRO: acha, separa e manda baixar de novo (23/12/2026).
+
+O sinal: os mesmos bytes em dois documentos do mesmo processo, com títulos diferentes, vindos de capturas diferentes.
+O dono é quem os teve PRIMEIRO — conferido pelo «código verificador» impresso no papel, com o sha do arquivo na mão:
+certo em 275 de 276. As outras ligações vão inteiras para `versoes_trocadas` (captura_009; nada se apaga) e o documento
+que ficou sem versão volta à captura. Título igual = o mesmo papel juntado duas vezes: fica. Ligação que já foi separada
+uma vez e voltou por download novo também fica (é papel repetido de verdade; sem isto haveria laço de recaptura).
+    python -m tools.versoes_trocadas [--executar]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+
+_RX_NUM = re.compile(r"[\s(]*\d{6,}\)?\s*$")
+_SQL = """
+WITH b AS (SELECT processo, doc_id, sha256, titulo, vista_em, aquisicao_id FROM versoes
+           WHERE hash_de = 'binario' AND origem = 'sei:e3'),
+     g AS (SELECT processo, sha256 FROM b GROUP BY 1, 2
+           HAVING count(DISTINCT doc_id) > 1 AND count(DISTINCT aquisicao_id) > 1)
+SELECT b.processo, b.sha256, b.doc_id, b.titulo, b.vista_em FROM b JOIN g USING (processo, sha256)
+WHERE NOT EXISTS (SELECT 1 FROM versoes_trocadas t WHERE (t.processo, t.doc_id, t.sha256) = (b.processo, b.doc_id, b.sha256))
+"""
+
+
+def titulo_sem_numero(t: str | None) -> str:
+    return _RX_NUM.sub("", t or "").strip().lower()
+
+
+def trocadas(linhas) -> list[tuple[str, str, str, str]]:
+    """[(processo, sha256, doc_id, título, vista_em)] → [(processo, doc_id, sha256, dono)] das ligações erradas. Puro."""
+    grupos: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
+    for p, s, d, t, v in linhas:
+        grupos.setdefault((p, s), []).append((str(v), d, titulo_sem_numero(t)))
+    out = []
+    for (p, s), g in grupos.items():
+        primeiro = min(v for v, _, _ in g)
+        donos = sorted(d for v, d, _ in g if v == primeiro)
+        titulos = {t for v, _, t in g if v == primeiro}
+        out += [(p, d, s, donos[0]) for v, d, t in g if v != primeiro and t not in titulos]
+    return sorted(out)
+
+
+def separar(con, alvo: list[tuple[str, str, str, str]]) -> list[str]:
+    """Move as ligações (numa transação) e devolve os processos com documento que ficou sem versão nenhuma do E3."""
+    if not alvo:
+        return []
+    p, d, s, dono = (list(x) for x in zip(*alvo))
+    with con.transaction():
+        con.execute("INSERT INTO versoes_trocadas(processo, doc_id, sha256, dono, linha) "
+                    "SELECT v.processo, v.doc_id, v.sha256, a.dono, to_jsonb(v) FROM versoes v JOIN "
+                    "unnest(%s::text[], %s::text[], %s::text[], %s::text[]) a(processo, doc_id, sha256, dono) "
+                    "USING (processo, doc_id, sha256) ON CONFLICT DO NOTHING", (p, d, s, dono))
+        con.execute("DELETE FROM versoes v USING unnest(%s::text[], %s::text[], %s::text[]) a(processo, doc_id, sha256) "
+                    "WHERE (v.processo, v.doc_id, v.sha256) = (a.processo, a.doc_id, a.sha256) AND EXISTS "
+                    "(SELECT 1 FROM versoes_trocadas t WHERE (t.processo, t.doc_id, t.sha256) = "
+                    "(v.processo, v.doc_id, v.sha256))", (p, d, s))
+    return [x for (x,) in con.execute(
+        "SELECT DISTINCT a.processo FROM unnest(%s::text[], %s::text[]) a(processo, doc_id) WHERE NOT EXISTS (SELECT 1 "
+        "FROM versoes v WHERE v.processo = a.processo AND v.doc_id = a.doc_id AND v.hash_de = 'binario') ORDER BY 1",
+        (p, d))]
+
+
+def reabrir_arvores(cf, processos: list[str]) -> int:
+    from compliance_agent.fluxo import fila
+    from compliance_agent.fluxo import grafo as G
+    g = G.carregar()
+    c, base = g.contrato_do_estagio("E2"), g.payload_do_estagio("E2")
+    return sum(1 for p in processos if fila.enfileirar(
+        cf, "arvore", f"arvore:{p}", {**base, "processo": p, "origem": "versoes_trocadas"}, prioridade=c["prioridade"],
+        recursos=c["recursos"], volta=c["volta"], no_preferido=c["no_preferido"],
+        correlation_id="versoes_trocadas", reabrir=True) is not None)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--executar", action="store_true")
+    a = ap.parse_args(argv)
+    from compliance_agent.aplicacao.estagios import arvore as A
+    from compliance_agent.fluxo import fila
+    con = A.conectar()
+    try:
+        alvo = trocadas(con.execute(_SQL).fetchall())
+        r = {"ligacoes": len(alvo), "processos": len({x[0] for x in alvo}), "executado": a.executar}
+        if a.executar and alvo:
+            sem = separar(con, alvo)
+            cf = fila.conectar()
+            try:
+                r.update(sem_versao=len(sem), arvores_reabertas=reabrir_arvores(cf, sem))
+            finally:
+                cf.close()
+    finally:
+        con.close()
+    print(json.dumps(r, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
