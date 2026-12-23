@@ -72,19 +72,23 @@ def separar(con, alvo: list[tuple[str, str, str, str]]) -> list[str]:
 def separar_textos(con) -> int:
     """O texto tirado do arquivo errado também sai de `versoes` (1.905 em 23/12/2026): ele responderia por um documento que
     não é o seu. Fica o texto que o arquivo certo do documento também dá."""
-    with con.transaction():
-        return con.execute("""WITH errado AS (
-            SELECT DISTINCT ON (v.processo, v.doc_id, v.sha256) v.processo, v.doc_id, v.sha256, t.dono, to_jsonb(v) AS linha
+    n = 0
+    for (p,) in con.execute("SELECT DISTINCT processo FROM versoes_trocadas ORDER BY 1").fetchall():
+        # um processo por vez: de uma vez só o banco varria a `transformacao` inteira (parado aos 2 min em 23/12/2026)
+        n += con.execute("""WITH errado AS (
+            SELECT DISTINCT ON (v.doc_id, v.sha256) v.processo, v.doc_id, v.sha256, t.dono, to_jsonb(v) AS linha
             FROM versoes_trocadas t
             JOIN transformacao tr ON (tr.processo, tr.doc_id, tr.entrada_sha) = (t.processo, t.doc_id, t.sha256)
             JOIN versoes v ON (v.processo, v.doc_id, v.sha256) = (t.processo, t.doc_id, tr.saida_sha) AND v.hash_de = 'texto'
-            WHERE NOT EXISTS (SELECT 1 FROM transformacao u JOIN versoes b ON b.processo = u.processo AND b.doc_id = u.doc_id
+            WHERE t.processo = %(p)s AND tr.processo = %(p)s AND v.processo = %(p)s
+              AND NOT EXISTS (SELECT 1 FROM transformacao u JOIN versoes b ON b.processo = u.processo AND b.doc_id = u.doc_id
                               AND b.sha256 = u.entrada_sha AND b.hash_de = 'binario'
-                              WHERE u.processo = t.processo AND u.doc_id = t.doc_id AND u.saida_sha = tr.saida_sha)),
+                              WHERE u.processo = %(p)s AND u.doc_id = t.doc_id AND u.saida_sha = tr.saida_sha)),
           guardado AS (INSERT INTO versoes_trocadas(processo, doc_id, sha256, dono, linha) SELECT * FROM errado
                        ON CONFLICT DO NOTHING)
           DELETE FROM versoes v USING errado e WHERE (v.processo, v.doc_id, v.sha256) = (e.processo, e.doc_id, e.sha256)
-            AND v.hash_de = 'texto'""").rowcount
+            AND v.hash_de = 'texto'""", {"p": p}).rowcount
+    return n
 
 
 def reabrir_arvores(cf, processos: list[str]) -> int:
@@ -108,10 +112,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         alvo = trocadas(con.execute(_SQL).fetchall())
         r = {"ligacoes": len(alvo), "processos": len({x[0] for x in alvo}), "executado": a.executar}
-        if a.executar and alvo:
+        if a.executar:
             sem = separar(con, alvo)
             cf = fila.conectar()
-            try:
+            try:                       # o texto sai mesmo sem ligação nova: ele pode nascer depois de o arquivo ser separado
                 r.update(textos=separar_textos(con), sem_versao=len(sem), arvores_reabertas=reabrir_arvores(cf, sem))
             finally:
                 cf.close()
