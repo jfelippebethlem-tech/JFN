@@ -834,7 +834,8 @@ def e4_do(con, processo: str, doc_id: str, sha: str, pdf: Path, raiz: Path | Non
 # DO NOTHING sobre a linha da versão velha
 _INS_TR = ("INSERT INTO transformacao(processo, doc_id, tipo, entrada_sha, saida_sha, motor, versao_motor, parametros, "
            "versao_estagio) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) "
-           "ON CONFLICT ON CONSTRAINT transformacao_unica DO NOTHING")
+           # 23/12/2026: o mesmo texto relido regrava o lateral, e o `lateral_sha` antigo ficava no PG: 70 OCR reprovados sem fim
+           "ON CONFLICT ON CONSTRAINT transformacao_unica DO UPDATE SET parametros = excluded.parametros")
 
 
 def transformacao_da_versao(con, processo: str, doc_id: str, entrada_sha: str, versao: str) -> dict | None:
@@ -965,9 +966,9 @@ def conferir(con, ef: dict) -> dict:
          "nativo_preservado": len(compostas) == len(nativo) and all(
              compostas[int(n) - 1].startswith((nativo[n] or "").rstrip()) for n in nativo),
          "compostas_formam_o_texto": T.QUEBRA.join(compostas) == (d.get("texto_composto") or "")}
+    # página escaneada em branco: o texto final é igual ao nativo, e a versão (única por conteúdo) já existe com a origem do E4
     c["versao_texto"] = con.execute("SELECT 1 FROM versoes WHERE processo = %s AND doc_id = %s AND sha256 = %s AND "
-                                    "hash_de = 'texto' AND origem = %s", (ef["processo"], ef["doc_id"],
-                                                                         ef["texto_sha"], ORIGEM)).fetchone() is not None
+                                    "hash_de = 'texto'", (ef["processo"], ef["doc_id"], ef["texto_sha"])).fetchone() is not None
     c["ok"] = all(c.values())
     return c
 

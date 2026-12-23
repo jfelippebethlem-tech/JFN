@@ -156,6 +156,26 @@ def test_e5_grava_so_com_todas_resolvidas_e_vazio_nao_vira_feito(pg, tmp_path, m
 
 
 @precisa_pg
+def test_e5_refeito_com_lateral_novo_confere_e_folha_em_branco_nao_reprova(pg, tmp_path, monkeypatch):  # noqa: F811
+    """23/12/2026: 74 OCR presos. O lateral regravado ficava com o sha antigo no PG; e o texto final igual ao nativo (página
+    escaneada em branco, conferida por dois motores) nunca tinha a versão com a origem do E5."""
+    con, nome = pg
+    pdf = pdf_de(tmp_path / "001.pdf", ["nativa", "escaneada"])
+    rodar_e4(nome, tmp_path, pdf)
+    sha = T.sha256_arquivo(pdf)
+    r, ok = _e5(nome, tmp_path, pdf, sha, (Falso("rapidocr", {2: "lido"}), None), monkeypatch)
+    assert ok, r.efeito["conferencia"]
+    con.execute("UPDATE transformacao SET parametros = parametros || '{\"lateral_sha\": \"antigo\"}' WHERE tipo = 'ocr'")
+    r, ok = _e5(nome, tmp_path, pdf, sha, (Falso("rapidocr", {2: "lido"}), None), monkeypatch, ficha=2)
+    assert ok, r.efeito["conferencia"]
+    assert con.execute("SELECT count(*) FROM transformacao WHERE tipo = 'ocr'").fetchone()[0] == 1
+    con.execute("UPDATE versoes SET origem = 'sei:e4' WHERE origem = 'sei:e5'")
+    assert O._efeito({"dsn": DSN, "esquema": nome}, ctx("ocr", "sei:111", sha), r), r.efeito["conferencia"]
+    con.execute("DELETE FROM versoes WHERE hash_de = 'texto' AND sha256 = %s", (r.efeito["texto_sha"],))
+    assert not O._efeito({"dsn": DSN, "esquema": nome}, ctx("ocr", "sei:111", sha), r)
+
+
+@precisa_pg
 def test_e5_efeito_pega_nativo_trocado_no_lateral(pg, tmp_path, monkeypatch):  # noqa: F811
     import json
     _, nome = pg
