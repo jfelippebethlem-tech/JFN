@@ -471,7 +471,7 @@ def _medir(monkeypatch, fake, todos):
 
 
 def test_catraca_reprova_antes_dos_outros_e_aprovada_nao_roda_de_novo(monkeypatch):
-    """23/12/2026: `except Exception` a mais custou 32 min de portão para uma catraca de 1 s."""
+    """23/12/2026: um `except` genérico a mais custou 32 min de portão para uma catraca de 1 s."""
     cat, resto = ["tests/test_catraca_excepts.py", "tests/test_regra_motores.py"], _testes(portao.LIMIAR_PARALELO + 5)
     fake = FakeCarga({}, vm2=[{1: "falha_ambiente"}])
     v = _medir(monkeypatch, fake, sorted(cat + resto))
