@@ -125,3 +125,17 @@ def test_mesma_certidao_repetida_na_peca_e_codigo_de_controle_ilegivel():
     assert K.ler(FGTS + "\n" + FGTS.replace("03/04/2026", "02/05/2026")) is None
     f = FEDERAL.replace("Válida até", "Emitida às 10:00:00 do dia 27/04/2026 <hora e data de Brasília>.\nVálida até").replace("Código", "C6digo") + "\nCertidão emitida gratuitamente com base na Portaria Conjunta RFB/PGFN nº 1.751"
     assert K.ler(f)["validade"] == date(2026, 10, 24)
+
+
+_TARDE = {"19952299000102": [("10/12/2026", 2_000_000.0)]}
+
+
+def test_dispensa_judicial_de_certidoes_cala_a_regra_e_mencao_a_dispensa_de_licitacao_nao():
+    """23/12/2026: 330001/000378/2026, empresa em recuperação judicial com decisão que dispensa certidões negativas."""
+    docs = [("sei:1", "CNDT", CNDT), ("sei:2", "FGTS", FGTS)]
+    assert K.vencidas(docs, _TARDE, ARV)
+    decisao = ("sei:9", "Decisão", "defiro o processamento da recuperação judicial e DETERMINO, nos termos do artigo 52 da Lei 11.101/05: "
+               "I - a dispensa da apresentação de certidões negativas para que a requerente exerça suas atividades")
+    assert K.vencidas([*docs, decisao], _TARDE, ARV) == []
+    outra = ("sei:9", "Parecer", "dispensa de licitação; exigir as certidões negativas; não há recuperação judicial")
+    assert K.vencidas([*docs, outra], _TARDE, ARV)

@@ -42,6 +42,9 @@ _PESSOA = re.compile(r"\bCPF: ?[\d*X]{3}\.?[\d*X]{3}\.?[\d*X]{3}-?[\d*X]{2}")
 _NOME = {"CNDT": re.compile(r"CNDT|TRABALHISTA"), "FGTS": re.compile(r"CRF|FGTS"),
          "federal": re.compile(r"TRIBUTOS FEDERAIS|DIVIDA ATIVA DA UNIAO|CND FEDERAL|FAZENDA NACIONAL|RFB|PGFN|FAZENDA FEDERAL")}
 _TITULO = re.compile(r"CERTID|CNDT?\b|CRF\b|REGULARIDADE|HABILITA")
+# 23/12/2026: 330001/000378/2026 pagou R$ 4,4 milhões com a federal vencida em 2024 — e nas últimas páginas do mesmo arquivo a
+# 9ª Vara Cível de Niterói dispensa a empresa, em recuperação judicial, de apresentar certidões (Lei 11.101/2005, art. 52, II).
+_DISPENSA_JUDICIAL = re.compile(r"DISPENS\w+ (?:D[AEO]S? |A |AS )?(?:APRESENTACAO (?:DE |DAS? )|EXIGENCIA (?:DE |DAS? ))?(?:(?:DAS? |AS )?CERTIDOES NEGATIVAS|CNDS?\b)")
 _FALA_DE_CERTIDAO = re.compile(r"CERTID|CERTIFICADO|REGULARIDADE|CRF|CNDT|VALIDADE|VENCIMENTO")
 
 
@@ -185,6 +188,8 @@ def vencidas(documentos: list[tuple[str, str, str]], ob_por_credor: dict[str, li
             fora = [(dt, v) for x, v in obs if (dt := data_de(x)) and (dt - nova["validade"]).days > FOLGA_DIAS]
             if fora and textos is None:
                 textos = [_n(t) for _, _, t in documentos]
+                if any("RECUPERACAO JUDICIAL" in t and _DISPENSA_JUDICIAL.search(t) for t in textos):
+                    return []                    # há decisão judicial que dispensa certidões: não há o que apontar
             if fora and not cita_outra_mais_nova(textos, tipo, nova["validade"]):
                 out.append({"credor": credor, "tipo": tipo, "doc_id": nova["doc_id"], "validade": nova["validade"], "obs": len(fora),
                             "valor": sum(v for _, v in fora), "maior_atraso": max((dt - nova["validade"]).days for dt, _ in fora)})
