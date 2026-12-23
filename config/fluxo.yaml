@@ -2972,6 +2972,7 @@ rotinas:
     comando: ['{py}', -m, tools.site_dados, --so-motor]
     timeout_s: 300
     recursos: [cpu_leve]
+    prioridade: 25                # 23/12: em 60 nascia atrás do texto (500 mil) e só rodava no socorro de 1 h; o painel pede 15 min
     nos: [vm1]
     agenda:
     - {cron: 9-59/15 * * * *}
