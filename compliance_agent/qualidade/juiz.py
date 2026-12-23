@@ -293,7 +293,10 @@ def _de_produtos(ctx: sensores.Ctx) -> list[Afirmacao]:
         trecho = bruto[:4500]
         vals = _valores_reais(trecho)
         pessoal = bool(_RE_PESSOAL.search(bruto))
-        grau = "🔴" if "🔴" in trecho else ("🟡" if "🟡" in trecho else "")
+        # o grau DECLARADO pelo parecer manda; varrer o texto pegava o 🔴 da legenda da régua num parecer 🟡
+        decl = re.search(r"Grau de atenção:\**\s*(🔴|🟡|🟢|⚪)", trecho)
+        achados_grau = decl.group(1) if decl else trecho
+        grau = "🔴" if "🔴" in achados_grau else ("🟡" if "🟡" in achados_grau else "")
         sistema = "lex" if base.startswith("parecer_lex") else "relatorios"
         out.append(Afirmacao(f"produto:{base}", sistema, base[:90],
                              f"Entregável da casa enviado ao dono ({arq.name}). Início do documento:\n" + trecho,

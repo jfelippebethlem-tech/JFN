@@ -174,7 +174,7 @@ _DISCRIMINANTES = {
     "R7": ("grupo econômico declarado atuando em segmentos distintos",
            "concorrência simulada — o mesmo dono dos dois lados do certame",
            "atas de sessão dos certames COMUNS: os fornecedores do mesmo sócio apresentaram propostas "
-           "'concorrentes' entre si? (aí o indício vira quase-prova de simulação)"),
+           "'concorrentes' entre si? (sem disputa entre eles, o indício cai; com disputa, aprofundar)"),
     "R8": ("mercado especializado com poucos players aptos (concentração de mérito)",
            "captura do órgão/rodízio combinado entre fornecedores",
            "atas dos certames: nº de propostas VÁLIDAS, cascata de desclassificações e QSA/endereços "

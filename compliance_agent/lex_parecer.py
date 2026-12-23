@@ -428,7 +428,9 @@ def _lista_indicios(lst: list[dict], exc_por_rf: dict) -> list[str]:
         e = exc_por_rf.get(a["rf"]) or {}
         if e:
             L.append(f"- **Explicação inocente:** {e.get('defesa')} → "
-                     + ("os dados **não** a refutam: rebaixado a **monitoramento** (não representação)." if e.get("sobrevive")
+                     + ("**não foi testada** com documento neste parecer: **monitoramento** e requisição (não "
+                        "representação)." if e.get("testada") is False else
+                        "os dados **não** a refutam: rebaixado a **monitoramento** (não representação)." if e.get("sobrevive")
                         else "os dados a **refutam** (convergência/gravidade): sustenta **requisição de documentos**."))
         if a.get("analise"):
             L.append(f"- **Análise (onde e por quê):** {a['analise']}")
@@ -856,6 +858,10 @@ def encaminhamento(analise: dict) -> list[str]:
     if refutados:
         L.append(f"| Representação ao {jur['representacao']} se a resposta não afastar o indício | Deliberação TCE-RJ 279/2017 "
                  "(elementos que indiquem) | " + ", ".join(e["rf"] for e in refutados) + " |")
+    a_testar = [e["rf"] for e in exc if e.get("testada") is False and e.get("grav", 0) >= 3]
+    if a_testar:
+        L.append(f"| Representação ao {jur['representacao']} só se o documento requisitado confirmar o indício | "
+                 f"Deliberação TCE-RJ 279/2017 (elementos que indiquem) | {', '.join(a_testar)} |")
     for d in analise.get("destinatarios") or []:
         if jur["contas"] in str(d.get("destinatario")):
             continue      # o tribunal de contas já está na linha de representação
@@ -1247,6 +1253,7 @@ def montar_orgao(ctx: dict, analise: dict) -> str:
     jur = analise.get("jurisdicao") or jurisdicao("")
     for a in achados:
         a.setdefault("eixo", eixo_do_achado_orgao(a))
+        a.setdefault("defesa_testada", False)      # este parecer não lê contrato, edital nem ata (ver `lac`)
     exc = _exculpatorio(achados)
     exc_por_rf = {e["rf"]: e for e in exc}
     G = {}
@@ -1310,9 +1317,16 @@ def montar_orgao(ctx: dict, analise: dict) -> str:
         # 2º "fornecedor" do ITERJ na lista de diligências)
         _inst = re.compile(r"FOLHA|INSS|RECEITA FEDERAL|TESOURO|FUNDO|PREFEITURA|MUNIC[IÍ]PIO|SECRETARIA|BANCO|"
                            r"CAIXA ECON|TRIBUNAL|ESTADO DO RIO|PREVID|PROCURADORIA|DEFENSORIA", re.I)
+        # credor sem CNPJ/CPF = inscrição genérica do SIAFE (ex.: rubrica de premiação da LOTERJ): não há certame a pedir
+        com_doc = {d.get("nome_credor") for d in base.get("pagas") or [] if len(d.get("credor") or "") in (11, 14)}
         top = [(n, v) for n, v in p["por_favorecido_geral"].items() if not _inst.search(str(n))][:3]
+        gen = [(n, v) for n, v in top if base.get("pagas") and n not in com_doc]
         dil += [f"Requisitar à UG {ug} os contratos, certames e medições dos pagamentos a **{n}** (R$ {brl(v)})."
-                for n, v in top]
+                for n, v in top if (n, v) not in gen]
+        if gen:
+            dil.append(f"Requisitar à UG {ug} a natureza, a prestação de contas e a relação de beneficiários dos pagamentos "
+                       "lançados em inscrição genérica do SIAFE (sem CNPJ/CPF): "
+                       + "; ".join(f"**{n}** (R$ {brl(v)})" for n, v in gen) + ".")
     for cc in lfo.cenarios(achados, exc)[:3]:
         dil.append(f"Indício **{cc['rf']}** — teste discriminante: {cc['teste']}.")
     if dil:
@@ -1372,7 +1386,7 @@ def montar_orgao(ctx: dict, analise: dict) -> str:
         L.append("")
         L += ["### 8.2 Passo exculpatório", "", "| Indício | Explicação inocente | Refutada? | Encaminhamento |",
               "|---|---|---|---|"]
-        L += [f"| {e['rf']} | {_limpo(e['defesa'], 140)} | {'Sim' if not e['sobrevive'] else 'Não'} | **{e['encaminhamento']}** |"
+        L += [f"| {e['rf']} | {_limpo(e['defesa'], 140)} | {'Não testada' if e.get('testada') is False else 'Não' if e['sobrevive'] else 'Sim'} | **{e['encaminhamento']}** |"
               for e in exc]
         L.append("")
     else:

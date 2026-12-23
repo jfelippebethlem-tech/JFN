@@ -128,6 +128,17 @@ def test_produtos_entram_com_grupo_proprio_e_sem_o_que_nao_e_produto(tmp_path, m
     assert lex.publica is False and lex.pessoa_fisica is True                        # dado pessoal: só a assinatura
 
 
+def test_grau_do_parecer_e_o_declarado_e_nao_o_da_legenda(tmp_path, monkeypatch):
+    """LOTERJ, 23/12/2026: parecer 🟡 chegava ao juiz como 🔴 porque a régua do método cita o emoji 🔴."""
+    ctx = _ctx(tmp_path, monkeypatch)
+    legenda = "\nRégua do grau: 🟢 sem indício; 🟡 indício pontual; 🔴 convergência de 3+ indícios.\n"
+    rep = tmp_path / "repo" / "reports"
+    for nome, emoji in (("amarelo", "🟡"), ("verde", "🟢"), ("vermelho", "🔴")):
+        _produto(rep, f"parecer_lex_{nome}_2026-11-19.md", f"**Grau de atenção:** {emoji} **X**\nR$ 1,00" + legenda)
+    graus = {a.id.rsplit("_", 1)[1]: a.grau for a in juiz._de_produtos(ctx)}
+    assert graus == {"amarelo": "🟡", "verde": "", "vermelho": "🔴"}
+
+
 def test_produtos_respeitam_o_teto_de_n(tmp_path, monkeypatch):
     ctx = _ctx(tmp_path, monkeypatch)
     rep = tmp_path / "repo" / "reports"

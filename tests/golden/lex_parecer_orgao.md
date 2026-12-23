@@ -55,7 +55,7 @@ Execução da despesa da UG examinada pelos eixos financeiro, contábil, jurídi
 #### R8 — Concentração de fornecedor / risco de captura (bid rigging) (gravidade 4/5)
 - **Condição (fato):** **EMPRESA A LTDA** concentra **66,7%** dos pagamentos do órgão (R$ 6.000.000,00 de R$ 9.000.000,00; HHI 5555,6 — alta). Concentração ≥60% em um único fornecedor é *red flag* clássico de captura/cartel (ACFE/OCDE) — exige comprovar a competitividade.
 - **Critério:** Art. 37 CF/88; Art. 36 §3º I 'd' Lei 12.529; ACFE/OCDE
-- **Explicação inocente:** A concentração/co-ocorrência pode refletir um mercado regional naturalmente concentrado ou um ramo de poucos players (ex.: engenharia/consórcio legítimo), sem qualquer conluio. → os dados a **refutam** (convergência/gravidade): sustenta **requisição de documentos**.
+- **Explicação inocente:** A concentração/co-ocorrência pode refletir um mercado regional naturalmente concentrado ou um ramo de poucos players (ex.: engenharia/consórcio legítimo), sem qualquer conluio. → **não foi testada** com documento neste parecer: **monitoramento** e requisição (não representação).
 
 **Conclusão do eixo financeiro:** 🟡 **AMARELO** — 1 indício(s) (R8); P×I somado 16.
 
@@ -95,7 +95,7 @@ Execução da despesa da UG examinada pelos eixos financeiro, contábil, jurídi
 
 | Indício | Explicação inocente | Refutada? | Encaminhamento |
 |---|---|---|---|
-| R8 | A concentração/co-ocorrência pode refletir um mercado regional naturalmente concentrado ou um ramo de poucos players (ex.: engenharia/consór… | Sim | **representação** |
+| R8 | A concentração/co-ocorrência pode refletir um mercado regional naturalmente concentrado ou um ramo de poucos players (ex.: engenharia/consór… | Não testada | **monitoramento** |
 
 ### 8.3 Matriz de risco (P × I)
 
@@ -108,9 +108,9 @@ Execução da despesa da UG examinada pelos eixos financeiro, contábil, jurídi
 | Medida proposta | Fundamento | Achados que a sustentam |
 |---|---|---|
 | Requisição de documentos ao órgão (diligência) | CF/88 arts. 70-71; Lei 14.133/2021, arts. 169-171 | R8 |
-| Representação ao TCE-RJ/MP-RJ se a resposta não afastar o indício | Deliberação TCE-RJ 279/2017 (elementos que indiquem) | R8 |
+| Representação ao TCE-RJ/MP-RJ só se o documento requisitado confirmar o indício | Deliberação TCE-RJ 279/2017 (elementos que indiquem) | R8 |
 
-> Encaminhamento a outro órgão só para achado cuja explicação inocente os dados afastaram; a tipificação (improbidade, crime) é do MP-RJ e do Judiciário, após contraditório (art. 5º, LV, CF/88).
+> Todos os indícios mantiveram explicação inocente plausível: **monitoramento + requisição**, sem representação nem ciência a outros órgãos nesta fase.
 
 ## 9. CAMADA SUBJETIVA
 

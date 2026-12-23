@@ -304,9 +304,12 @@ def _exculpatorio(achados: list) -> list[dict]:
             obs = (a.get("obs") or "").lower()
             socio_comum = "sócio" in obs and ("comum" in obs or "irmã" in obs or "compartilh" in obs)
             # Refuta a defesa quando há convergência/cruzamento: gravidade alta OU sócio em comum (cartel forte).
-            refuta = grav >= 3 or socio_comum
+            # `defesa_testada=False` (parecer de órgão): nenhum documento foi lido, então nada pode ter sido refutado
+            # (SUB-03) — a gravidade sozinha não afasta explicação inocente.
+            testada = a.get("defesa_testada", True)
+            refuta = testada and (grav >= 3 or socio_comum)
             sobrevive = not refuta  # defesa sobrevive → achado fraco → monitoramento
-            out.append({"rf": rf, "grav": grav, "defesa": defesa,
+            out.append({"rf": rf, "grav": grav, "defesa": defesa, "testada": testada,
                         "refuta": ("os dados refutam a defesa (convergência/cruzamento confirmatório) — o "
                                    "indício sobrevive à própria defesa" if refuta else
                                    "os dados NÃO refutam a defesa — a explicação inocente é plausível e não foi "

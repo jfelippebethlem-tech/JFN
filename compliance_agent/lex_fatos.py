@@ -284,7 +284,10 @@ def pagamentos(base: dict) -> dict:
     p["total"] = p["total_geral"]
     p["n_obs"] = p["n_geral"]
     p["por_orgao_geral"] = dict(sorted(org.items(), key=lambda kv: -kv[1]))
-    p["por_favorecido_geral"] = {fav_nome[k]: v for k, v in sorted(fav.items(), key=lambda kv: -kv[1])}
+    por_nome: dict = defaultdict(float)      # matriz e filial com a mesma grafia SOMAM (antes a última apagava a outra)
+    for k, v in fav.items():
+        por_nome[fav_nome[k]] += v
+    p["por_favorecido_geral"] = dict(sorted(por_nome.items(), key=lambda kv: -kv[1]))
     p["hhi"] = _hhi(p["por_favorecido_geral"] if base.get("tipo") == "orgao" else p["por_orgao_geral"])
     p["tem_dados"] = True
     return p

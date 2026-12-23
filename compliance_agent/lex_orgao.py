@@ -78,7 +78,9 @@ def _achados_orgao(ctx: dict) -> list[dict]:
         ach.append({"rf": "S/VALORES-IDENTICOS", "grav": 1, "obs": f"SINAL, não achado — padrão de **valores "
                     f"idênticos**: **{g0['favorecido']}** recebeu **{g0['n']}×** o valor exato de R$ {moeda(g0['valor'])} "
                     f"(R$ {moeda(g0['total'])} no total). Típico de serviço continuado (parcela mensal de um contrato); "
-                    "não é fracionamento (art. 75 §1º soma contratações distintas) — caracterizar objeto/vigência/medição."})
+                    "não é fracionamento (art. 75 §1º soma contratações distintas) — caracterizar objeto/vigência/medição.",
+                    "inocente": "Pode ser parcela mensal de contrato continuado ou repasse periódico de valor fixo "
+                                "(ex.: premiação, tarifa, convênio)."})
     # contagem de regularizações da MESMA base do pago (SIAFE, lex_fatos) quando o contexto já vem dela; o espelho
     # TFE só como fallback de contexto antigo — e a fonte vai escrita no achado (um fato, uma fonte declarada).
     if "n_regularizacoes" in p:
@@ -134,26 +136,29 @@ def _achados_orgao(ctx: dict) -> list[dict]:
                         f"perfil de ensino/pesquisa) recebem como fornecedor — maior: **{(t.get('razao_social') or '—')[:40]}** "
                         f"(R$ {moeda(float(t.get('total') or 0))}). Repasse a OS/entidade via contrato de gestão/parceria "
                         "exige confirmar o objeto, o credenciamento e a prestação de contas (Lei 9.637/98; Lei 13.019/2014 — "
-                        "MROSC). Indício, não acusação."})
+                        "MROSC). Indício, não acusação.",
+                        "inocente": "O repasse pode ter base legal própria, convênio, termo de fomento ou contrato de gestão, "
+                                    "que não dependem de licitação comum."})
         rede = ar.get("rede_mesmo_orgao") or []
         rede_pf = [r for r in rede if not r.get("eh_pj")]
         if rede_pf:
             t = rede_pf[0]
             ach.append({"rf": "R7", "grav": 3, "obs":
                         f"**{len(rede_pf)}** administrador(es) compartilham **≥2 fornecedores do mesmo órgão** "
-                        f"(QSA da Receita) — ex.: **{(t.get('nome_socio') or '—')[:34]}** em **{t.get('n_fornecedores')}** "
-                        "fornecedores. Fornecedores aparentemente concorrentes sob a mesma administração indiciam "
-                        "**concorrência simulada/concentração oculta** (Art. 90 Lei 8.666; Art. 337-F CP; Art. 36 Lei "
-                        "12.529 — CADE) — corroborar os licitantes nos certames (SEI/PNCP)."})
+                        f"(QSA da Receita); o maior caso alcança **{t.get('n_fornecedores')}** fornecedores. O dado mede "
+                        "administração em comum, não disputa: só há indício de restrição se essas empresas concorreram "
+                        "entre si — conferir os licitantes nos certames (SEI/PNCP).",
+                        "inocente": "As empresas podem ser grupo econômico regular que nunca disputou o mesmo certame."})
         su = ar.get("socio_unico_alto_valor") or []
         su_priv = [r for r in su if not r.get("sem_fins")]
         if su_priv:
             t = su_priv[0]
             ach.append({"rf": "DD/H-SOCIO-UNICO", "grav": 2, "obs":
                         f"**{len(su_priv)}** fornecedor(es) de alto valor com **administrador único** no QSA — ex.: "
-                        f"**{(t.get('razao_social') or '—')[:40]}** (R$ {moeda(float(t.get('total') or 0))}). Gestão "
-                        "concentrada num só sócio em contratos vultosos é indício de **interposição (laranja)** ou "
-                        "capacidade operacional incompatível — confrontar com a estrutura real. Indício ≠ acusação."})
+                        f"**{(t.get('razao_social') or '—')[:40]}** (R$ {moeda(float(t.get('total') or 0))}). "
+                        "Administrador único é lícito; em contrato vultoso, conferir se a capacidade operacional é "
+                        "compatível com o objeto. Indício ≠ acusação.",
+                        "inocente": "Sociedade com um só administrador é forma comum e lícita e, sozinha, não indica fachada."})
         cad = ar.get("cadastro") or {}
         if cad.get("ok") and cad.get("achados"):
             ach.append({"rf": "DD/H-SITUACAO", "grav": 4, "obs":
