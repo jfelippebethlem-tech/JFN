@@ -888,3 +888,30 @@ def test_so_o_processo_mais_novo_espera_o_irmao(monkeypatch):
     assert "ficha < %s" in fila.args[0][0] and fila.args[0][1] == (77, "080002/011978/2026")
     assert P.irmao_em_leitura(Con([]), cap, "080002/011978/2026", 77) is None
     assert P.irmao_em_leitura(fila, Con([]), "080002/011978/2026", 77) is None
+
+
+@precisa_pg
+def test_pericia_parada_no_meio_termina_no_fatiamento_em_que_foi_paga(pg, tmp_path, monkeypatch):
+    """23/12/2026: ligar os cortes deixaria órfãs 219 fatias já pagas de 7 perícias interrompidas."""
+    rodape = "Governo do Estado do Rio de Janeiro\nQualquer rasura ou emenda invalidará este documento.\n" * 40
+    _acervo(tmp_path, monkeypatch, [(f"Despacho {i} (10000{i:02d})", f"Peça {i} do processo.\n" + "".join(f"Item {i}.{k} conferido e recebido.\n" for k in range(60)) + rodape)
+                                    for i in range(24)])
+    monkeypatch.setattr(P, "ALVO_CHARS", 8_000)
+    monkeypatch.setattr(P.preparar, "__kwdefaults__", {**P.preparar.__kwdefaults__, "alvo": 8_000})
+    kw = dict(fatos=[], ob_paga=10000.0, cnpj="11222333000181", cerebro=CEREBRO)
+    monkeypatch.delenv("JFN_PERICIA_ENXUGAR", raising=False)
+    total = len(P.preparar(PROC, []).fatias)
+    assert total >= 4
+    with pytest.raises(P.SemCota):
+        P.periciar(pg, PROC, _Juiz(sem_cota_depois=total - 1), **kw)
+    monkeypatch.setenv("JFN_PERICIA_ENXUGAR", "1")
+    novo = len(P.preparar(PROC, []).fatias)
+    assert 2 <= novo < total
+    j = _Juiz()
+    r = P.periciar(pg, PROC, j, **kw)
+    assert len(j.chamadas) == 1 and len(r["fatias"]) == total and P.efeito_ok(P.conferir(pg, r))
+    pg.execute("DELETE FROM laudo_fatias")              # sem nada pago antes: vale o fatiamento novo, mais barato
+    pg.execute("DELETE FROM laudos_v2")
+    pg.execute("DELETE FROM pericia_textos_lidos")
+    j2 = _Juiz()
+    assert len(P.periciar(pg, PROC, j2, **kw)["fatias"]) == novo == len(j2.chamadas)

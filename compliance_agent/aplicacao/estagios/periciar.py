@@ -679,8 +679,9 @@ def enxuto(d: dict) -> dict:
 
 def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None = None, alvo: int = ALVO_CHARS,
              tabelas_lidas: set[str] | None = None, con_cap=None, textos_lidos: dict | None = None,
-             origem: list[str] | None = None) -> Preparo:
-    """Tudo o que se sabe antes do modelo. SEM TETO por processo: todo documento com texto certo entra em alguma
+             origem: list[str] | None = None, inteiro: bool = False) -> Preparo:
+    """`inteiro`: sem enxugar nem cortar planilha, quaisquer que sejam os interruptores (`preparar_sem_repagar`).
+    Tudo o que se sabe antes do modelo. SEM TETO por processo: todo documento com texto certo entra em alguma
     fatia (o fatiador do E8 — a perícia relê o que o E8 já extraiu, para JULGAR). O que não entra é declarado em
     `pecas_nao_lidas` com o motivo.
     FONTE e PORTA (O8.5 B1): as MESMAS do E8 (`fatos.acervo`): com `con_cap`, o texto que o E4/E5 gravou e o OCR só
@@ -707,12 +708,13 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
                    if "texto" in d}
     julgados = {d["sha"] for d in lidos if "reuso" in d}
     p.cortados = {d["doc_id"]: (n, len(d["texto"])) for d in lidos
-                  if "texto" in d and (n := so_o_comeco(str(d["titulo"]), d["texto"], alvo)) is not None}
+                  if not inteiro and "texto" in d and (n := so_o_comeco(str(d["titulo"]), d["texto"], alvo)) is not None}
     enviar = [{**d, "texto": d["texto"][:p.cortados[d["doc_id"]][0]]} if d["doc_id"] in p.cortados else d for d in lidos]
-    if XG.ligado():
+    enxuga = XG.ligado() and not inteiro
+    if enxuga:
         enviar = [enxuto(d) for d in enviar]
     brutas, cob = LI.fatiar(pasta, alvo=alvo, sobreposicao=LI.SOBREPOSICAO, ja_lidos=julgados,
-                            tabelas_lidas=tabelas_lidas or set(), docs=enviar, janela=3 if XG.ligado() else 0)
+                            tabelas_lidas=tabelas_lidas or set(), docs=enviar, janela=3 if enxuga else 0)
     if p.cortados:
         lido = cob["fracao"] * cob["chars_existentes"]
         cob["chars_existentes"] += sum(total - n for n, total in p.cortados.values())
@@ -731,7 +733,7 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
     if origem:
         ods, res = docs_de_origem(origem, con_cap, set(p.originais))
         if ods:
-            extras, _cob = LI.fatiar(pasta, alvo=alvo, sobreposicao=LI.SOBREPOSICAO, docs=[enxuto(d) for d in ods] if XG.ligado() else ods)
+            extras, _cob = LI.fatiar(pasta, alvo=alvo, sobreposicao=LI.SOBREPOSICAO, docs=[enxuto(d) for d in ods] if enxuga else ods)
             for d in ods:
                 p.originais[d["doc_id"]] = {"texto": d["texto"], "sha": d["sha"], "titulo": d["titulo"]}
                 p.origem[d["doc_id"]] = d["origem"]
@@ -1219,6 +1221,22 @@ def laudo_vigente(con, processo: str) -> dict | None:
     return None if r is None else {"id": r[0], "versao": r[1], "chave": r[2], "supersedes": r[3], "laudo": r[4]}
 
 
+def preparar_sem_repagar(con, processo: str, fatos: list[dict], **kw) -> Preparo:
+    """`preparar` com os cortes ligados, salvo quando a perícia parou no meio no fatiamento antigo e nele falta ler menos:
+    os cortes mudam a chave das fatias, e as já pagas ficariam órfãs (23/12/2026: 219 fatias de 7 processos)."""
+    p = preparar(processo, fatos, **kw)
+    if not (XG.ligado() or os.environ.get(ENV_PLANILHA_INICIO, "0").strip() == "1"):
+        return p
+    salvas = {r[0] for r in con.execute("SELECT chave FROM laudo_fatias WHERE processo = %s", (processo,)).fetchall()}
+    if not salvas or not p.fatias:
+        return p
+    antigo = preparar(processo, fatos, inteiro=True, **kw)
+
+    def falta(x: Preparo) -> int:
+        return sum(f.chave not in salvas for f in x.fatias)
+    return antigo if falta(antigo) < falta(p) else p
+
+
 def fatia_salva(con, chave: str) -> dict | None:
     r = con.execute("SELECT resposta FROM laudo_fatias WHERE chave = %s", (chave,)).fetchone()
     return None if r is None else r[0]
@@ -1587,8 +1605,8 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
              sinais: list[dict] | None = None, con_cap=None, ficha: dict | None = None,
              regras: list | None = None, publicos: frozenset[str] | set[str] = frozenset(),
              revisor: Juiz | None = None, revisar_por_tipo: bool = True) -> dict:
-    p = preparar(processo, fatos, eixos=eixos, con_cap=con_cap, textos_lidos=textos_ja_julgados(con, so=E8.saidas_do_processo(con_cap, processo)),
-                 origem=origem_da_ficha(ficha))
+    p = preparar_sem_repagar(con, processo, fatos, eixos=eixos, con_cap=con_cap, origem=origem_da_ficha(ficha),
+                             textos_lidos=textos_ja_julgados(con, so=E8.saidas_do_processo(con_cap, processo)))
     if regras is not None:        # 23/12/2026: propostas lado a lado — cada fatia só vê a sua
         from compliance_agent.sei import propostas_autos
         regras = [*regras, *propostas_autos.regra([(d, x["titulo"], x["texto"]) for d, x in p.originais.items()],
