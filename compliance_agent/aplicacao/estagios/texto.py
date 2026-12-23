@@ -375,20 +375,43 @@ def _do_manifesto(outdir: Path, processo: str, doc_id: str) -> list[Path]:
     return [outdir / str(e.get("arquivo") or "") for k, e in zip(ids, ent) if k == doc_id]
 
 
+def _da_retomada(outdir: Path, no: str | None, id_documento: str | None, sha: str) -> Path | None:
+    """O PDF que a recaptura tirou do lugar porque a árvore ganhou documento: `_retomada/<id>.pdf`, aqui ou no nó que
+    capturou. 23/12/2026: 79 documentos de 150016/014445/2024 «não estavam no disco» e estavam todos ali."""
+    if not id_documento:
+        return None
+    p = outdir / "_retomada" / f"{id_documento}.pdf"
+    if not p.is_file():
+        from compliance_agent.aplicacao.estagios import binario_onde as BO
+        host, base, rs = ORIGENS_DA_CAPTURA.get(no or "", ("", "", ""))
+        if not host:
+            host, _, base = (os.environ.get("JFN_E3_ESPELHO") or "").partition(":")
+        if not host or no == BO.no_atual():
+            return None
+        p.parent.mkdir(parents=True, exist_ok=True)
+        r = subprocess.run(["rsync", "-a", "--timeout=120", *([f"--rsync-path={rs}"] if rs else []),
+                            f"{host}:{base.rstrip('/')}/{outdir.name}/_retomada/{p.name}", str(p)],
+                           capture_output=True, text=True, timeout=300)
+        _anotar(host, r)
+    return p if p.is_file() and sha256_arquivo(p) == sha else None
+
+
 def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | None = None) -> Path:
     """O PDF da versão: o `arquivo` do payload ou, sem ele, o do manifesto da aquisição do E3 que gravou a versão.
     Em qualquer caso o sha256 recalculado TEM de ser o da versão (senão é outro arquivo no lugar)."""
     candidatos: list[Path] = []
+    captura = None
     if arquivo:
         p = Path(arquivo)
         candidatos.append(p if p.is_absolute() else A.RAIZ / p)
     else:
-        r = con.execute("SELECT a.detalhe->>'outdir', a.no FROM versoes v JOIN aquisicao a ON a.id = v.aquisicao_id "
+        r = con.execute("SELECT a.detalhe->>'outdir', a.no, v.id_documento FROM versoes v JOIN aquisicao a ON a.id = v.aquisicao_id "
                         "WHERE v.processo = %s AND v.doc_id = %s AND v.sha256 = %s AND v.hash_de = 'binario'",
                         (processo, doc_id, sha)).fetchone()
         if r is None or not r[0]:
             raise ErroPermanente(f"{processo} {doc_id}: versão binária {sha[:12]} sem aquisição no PG")
         outdir = Path(r[0]) if Path(r[0]).is_absolute() else A.RAIZ / r[0]
+        captura = (outdir, r[1], r[2])
         trouxe = False
         if not (outdir / "manifest.json").is_file():
             trouxe = trazer_captura(outdir, r[1], (processo, doc_id))
@@ -417,7 +440,7 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
         if nuvem is not None:
             BO.registrar(con, sha, BO.no_atual(), nuvem.resolve(), "nuvem", nuvem.stat().st_size)
             return nuvem
-    achado = BO.buscar(con, sha, A.RAIZ) or BO.do_arquivo(con, sha)
+    achado = BO.buscar(con, sha, A.RAIZ) or BO.do_arquivo(con, sha) or (_da_retomada(*captura, sha) if captura else None)
     if achado is not None:
         return achado
     if trocado is not None:

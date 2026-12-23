@@ -346,3 +346,25 @@ def test_texto_refeito_em_outra_maquina_atualiza_o_sha_do_lateral(pg, tmp_path):
         ef = T.registrar(con, PROC, "sei:77", sha, ex, lat, s, ctx("texto", "sei:77", sha)) | {"arquivo": str(pdf)}
         assert T.conferir(con, ef)["ok"], no
     assert con.execute("SELECT count(*) FROM transformacao WHERE doc_id = 'sei:77'").fetchone()[0] == 1
+
+
+@precisa_pg
+def test_pdf_deslocado_pela_recaptura_e_achado_em_retomada(pg, tmp_path, monkeypatch):
+    """23/12/2026: a árvore ganhou documento, 000.pdf virou de OUTRO e o PDF desta versão foi para `_retomada/<id>.pdf`:
+    79 textos de um processo diziam «não está no disco»."""
+    con, nome = pg
+    monkeypatch.delenv("JFN_E3_ESPELHO", raising=False)
+    out = tmp_path / "integra_r"
+    (out / "_retomada").mkdir(parents=True)
+    pdf_de(out / "000.pdf", ["outro"])
+    (out / "manifest.json").write_text(json.dumps({"docs": [{"i": 0, "arquivo": "000.pdf", "titulo": "Despacho 90000009"}]}))
+    certo = pdf_de(out / "_retomada" / "777.pdf", ["nativa"])
+    sha = T.sha256_arquivo(certo)
+    con.execute("INSERT INTO aquisicao(id, fonte, detalhe) VALUES ('e3:r', 'sei:e3', %s)", (json.dumps({"outdir": str(out)}),))
+    con.execute("ALTER TABLE versoes ADD COLUMN IF NOT EXISTS id_documento text")
+    con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de, aquisicao_id, id_documento) "
+                "VALUES (%s, 'sei:90000001', %s, 0, 'sei:e3', 'x', 'binario', 'e3:r', '777')", (PROC, sha))
+    assert T.localizar_binario(con, PROC, "sei:90000001", sha) == certo
+    certo.write_bytes(b"%PDF outro")                                    # conteúdo diferente nunca passa pelo certo
+    with pytest.raises(RuntimeError, match="não está no disco"):
+        T.localizar_binario(con, PROC, "sei:90000001", sha)
