@@ -1775,6 +1775,42 @@ rotinas:
     - {cron: '*/15 * * * *'}
     origem: [novo-20261223-texto-corrente]
     efeito: {descricao: 'Textos em corrente no it-campo: rodou até o fim', so_rc: 'rc 0 + JSON com quantos feitos, adiados e reprovados'}
+  indice_binarios_vm2:
+    estagio: E17
+    descricao: 'Índice de onde está cada binário (vm2): registra arquivo novo e corrige o que mudou de conteúdo no mesmo caminho (23/12/2026: na VM-3, 8.874 linhas erradas e 10.055 arquivos fora do índice — «não está no disco» falso)'
+    comando: ['{py}', -m, tools.indice_binarios, --no, vm2, --pasta, data/sei_cache]
+    nos: [vm2]
+    timeout_s: 10800
+    trava: data/locks/indice_binarios.lock
+    recursos: [disco]
+    agenda:
+    - {cron: '25 5 * * *'}
+    origem: [novo-20261223-indice-binarios]
+    efeito: {descricao: 'Índice dos binários (vm2): varredura até o fim', so_rc: 'rc 0 + contagem de arquivos, trocados e registrados'}
+  indice_binarios_itcampo:
+    estagio: E17
+    descricao: 'Índice de onde está cada binário (itcampo): registra arquivo novo e corrige o que mudou de conteúdo no mesmo caminho (23/12/2026: na VM-3, 8.874 linhas erradas e 10.055 arquivos fora do índice — «não está no disco» falso)'
+    comando: ['{py}', -m, tools.indice_binarios, --no, itcampo, --pasta, data/sei_cache]
+    nos: [itcampo]
+    timeout_s: 10800
+    trava: data/locks/indice_binarios.lock
+    recursos: [disco]
+    agenda:
+    - {cron: '25 6 * * *'}
+    origem: [novo-20261223-indice-binarios]
+    efeito: {descricao: 'Índice dos binários (itcampo): varredura até o fim', so_rc: 'rc 0 + contagem de arquivos, trocados e registrados'}
+  indice_binarios_vm3:
+    estagio: E17
+    descricao: 'Índice de onde está cada binário (vm3): registra arquivo novo e corrige o que mudou de conteúdo no mesmo caminho (23/12/2026: na VM-3, 8.874 linhas erradas e 10.055 arquivos fora do índice — «não está no disco» falso)'
+    comando: ['{py}', -m, tools.indice_binarios, --no, vm3, --pasta, data/sei_cache]
+    nos: [vm3]
+    timeout_s: 10800
+    trava: data/locks/indice_binarios.lock
+    recursos: [disco]
+    agenda:
+    - {cron: '25 7 * * *'}
+    origem: [novo-20261223-indice-binarios]
+    efeito: {descricao: 'Índice dos binários (vm3): varredura até o fim', so_rc: 'rc 0 + contagem de arquivos, trocados e registrados'}
   zelador_itcampo_se_precisar:
     estagio: E17
     descricao: 'Zelador do it-campo sempre que necessário: de hora em hora com o C: ≥ 40%; leva ao HD2 os PDFs parados há 2 dias (dono 22/12/2026: o disco dele é pessoal, o JFN usa o mínimo)'
