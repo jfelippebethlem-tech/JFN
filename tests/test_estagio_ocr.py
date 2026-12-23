@@ -169,6 +169,13 @@ def test_e5_refeito_com_lateral_novo_confere_e_folha_em_branco_nao_reprova(pg, t
     r, ok = _e5(nome, tmp_path, pdf, sha, (Falso("rapidocr", {2: "lido"}), None), monkeypatch, ficha=2)
     assert ok, r.efeito["conferencia"]
     assert con.execute("SELECT count(*) FROM transformacao WHERE tipo = 'ocr'").fetchone()[0] == 1
+    # o mesmo texto já registrado DEPOIS por outro motor (207 documentos): a releitura volta a ser a linha mais nova
+    con.execute("INSERT INTO transformacao(processo, doc_id, tipo, entrada_sha, saida_sha, motor, versao_motor, parametros, versao_estagio) "
+                "SELECT processo, doc_id, tipo, entrada_sha, saida_sha, 'surya', versao_motor, "
+                "parametros || '{\"lateral_sha\": \"do outro\"}', versao_estagio FROM transformacao WHERE tipo = 'ocr'")
+    r, ok = _e5(nome, tmp_path, pdf, sha, (Falso("rapidocr", {2: "lido"}), None), monkeypatch, ficha=3)
+    assert ok, r.efeito["conferencia"]
+    assert con.execute("SELECT count(*) FROM transformacao WHERE tipo = 'ocr'").fetchone()[0] == 2
     con.execute("UPDATE versoes SET origem = 'sei:e4' WHERE origem = 'sei:e5'")
     assert O._efeito({"dsn": DSN, "esquema": nome}, ctx("ocr", "sei:111", sha), r), r.efeito["conferencia"]
     con.execute("DELETE FROM versoes WHERE hash_de = 'texto' AND sha256 = %s", (r.efeito["texto_sha"],))

@@ -836,8 +836,9 @@ def e4_do(con, processo: str, doc_id: str, sha: str, pdf: Path, raiz: Path | Non
 # DO NOTHING sobre a linha da versão velha
 _INS_TR = ("INSERT INTO transformacao(processo, doc_id, tipo, entrada_sha, saida_sha, motor, versao_motor, parametros, "
            "versao_estagio) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) "
-           # 23/12/2026: o mesmo texto relido regrava o lateral, e o `lateral_sha` antigo ficava no PG: 70 OCR reprovados sem fim
-           "ON CONFLICT ON CONSTRAINT transformacao_unica DO UPDATE SET parametros = excluded.parametros")
+           # 23/12/2026: o mesmo texto relido regrava o lateral, e o `lateral_sha` antigo ficava no PG: 70 OCR reprovados sem fim;
+           # `id` novo porque quem lê pega a linha de maior id, e outro motor pode ter gravado o mesmo texto depois
+           "ON CONFLICT ON CONSTRAINT transformacao_unica DO UPDATE SET id = excluded.id, parametros = excluded.parametros")
 
 
 def transformacao_da_versao(con, processo: str, doc_id: str, entrada_sha: str, versao: str) -> dict | None:

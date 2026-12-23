@@ -493,7 +493,7 @@ _INS_TR_VERSAO = ("INSERT INTO transformacao(processo, doc_id, tipo, entrada_sha
                   "parametros, versao_estagio) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) "
                   # 23/12/2026: mesmo texto refeito em outra máquina regrava o lateral (ele guarda o caminho do PDF), e o
                   # `lateral_sha` antigo ficava no PG: 111 textos de 31 processos reprovados para sempre
-                  "ON CONFLICT ON CONSTRAINT transformacao_unica DO UPDATE SET parametros = excluded.parametros")
+                  "ON CONFLICT ON CONSTRAINT transformacao_unica DO UPDATE SET id = excluded.id, parametros = excluded.parametros")
 _INS_VER = ("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, ocr, vista_em, hash_de) "
             "VALUES (%s,%s,%s,%s,%s,%s,%s,'texto') ON CONFLICT DO NOTHING")
 
