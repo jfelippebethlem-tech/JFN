@@ -29,7 +29,9 @@ if [ -f "$root/capabilities.yaml" ]; then
     && "$py" -m tools.gen_router_tools >/dev/null 2>&1 \
     && "$py" -m tools.gen_capabilities_md >/dev/null 2>&1 \
     && "$py" -m tools.gerar_superficie_caps >/dev/null 2>&1 \
-    && git add data/jfn_tools.json data/yoda_capabilities_prompt.txt docs/CAPACIDADES.md static/js/caps.js 2>/dev/null ) \
+    && git add data/jfn_tools.json data/yoda_capabilities_prompt.txt docs/CAPACIDADES.md 2>/dev/null \
+    && { git diff --quiet -- static/js/caps.js || { "$py" -m tools.painel_bump_versao >/dev/null 2>&1; \
+         git add static/js/caps.js static/jfn-painel.html; }; } ) \
     || echo "[pre-commit] validate/gen capabilities falhou"
 fi
 

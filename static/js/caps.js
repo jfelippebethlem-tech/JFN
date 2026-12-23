@@ -272,6 +272,20 @@ const CAPS_MESTRAS = [
   "descricao": "Ranking de ORGAOS por risco de certame (peer-benchmark: desvio da mediana do orgao vs pares)"
  },
  {
+  "id": "reincidencia_fornecedor",
+  "grupo": "🔎 Investigação",
+  "grupo_ic": "🔎",
+  "grupo_rot": "Investigação",
+  "nome": "Quem repete (mesmo problema em vários processos)",
+  "cmd": "",
+  "exemplo": "quais empresas repetem o mesmo problema em vários processos?",
+  "tipo": "http",
+  "metodo": "GET",
+  "rota": "/api/pericia/reincidencia",
+  "ordem": 28,
+  "descricao": "Quem repete: o mesmo problema apontado em 3 ou mais processos do mesmo fornecedor, acima do acaso, com processos e valor pago por OB"
+ },
+ {
   "id": "pericia_bateria",
   "grupo": "🕵️ Fiscalização & Perícias",
   "grupo_ic": "🕵️",
