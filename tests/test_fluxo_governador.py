@@ -210,3 +210,24 @@ def test_disco_real_no_wsl_conta_o_c_e_a_folga_do_vhdx(tmp_path, monkeypatch):
     assert G.disco_real(vhdx=str(v)) == (6 * gb, 1000 * gb)            # o caso de 21/12: 0 no C: + 6 de folga interna
     discos["/mnt/c"] = N(free=900 * gb)
     assert G.disco_real(vhdx=str(v))[0] == 420 * gb                    # C: folgado: manda o ext4
+
+
+def test_navegador_no_proprio_teto_nao_fecha_o_no_com_memoria_sobrando(tmp_path):
+    """23/12/2026: um Chrome do SEI preso no MemoryMax dele fazia «mem full 8» na máquina com 47% livre, e a placa e o
+    pesado do it-campo ficavam fechados. Com memória acabando, segue valendo a pressão da máquina."""
+    proc, cg = tmp_path / "proc", tmp_path / "jfn.slice"
+    (proc / "pressure").mkdir(parents=True)
+    cg.mkdir()
+    psi = "some avg10={0} avg60=0 avg300=0 total=0\nfull avg10={0} avg60=0 avg300=0 total=0\n"
+    for n in ("cpu", "io"):
+        (proc / "pressure" / n).write_text(psi.format("0.00"))
+    (proc / "pressure" / "memory").write_text(psi.format("8.64"))
+    (cg / "cpu.pressure").write_text(psi.format("1.00"))
+    (cg / "memory.pressure").write_text(psi.format("0.20"))
+    def medida(livre):
+        (proc / "meminfo").write_text(f"MemTotal: 100 kB\nMemAvailable: {livre} kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n")
+        return G.medir(str(proc), str(tmp_path), cgroup=str(cg))
+    assert medida(47).mem_full == 0.2 and G.classificar(medida(47))[0] == "folga"
+    assert medida(12).mem_full == 8.64
+    (cg / "memory.pressure").write_text(psi.format("7.00"))                    # os jobs sofrem: não é de fora
+    assert medida(47).mem_full == 7.0

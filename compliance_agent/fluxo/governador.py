@@ -193,6 +193,12 @@ def medir(proc: str = "/proc", disco: str = "/", cgroup: str | None = None) -> M
                       ler(os.path.join(proc, "pressure", "io")), ler(os.path.join(proc, "meminfo")),
                       round(100.0 * livre / total, 1))
     m.cpu_some_sistema = ler_psi(cpu_sis)["some"]
+    # 23/12/2026: um navegador do SEI no próprio teto (MemoryMax 3 GB) fazia «mem full 8» na máquina com 47% de memória
+    # livre, e o it-campo fechava a placa e todo o pesado. Com memória sobrando, vale a pressão sobre os jobs, como na CPU
+    mem_jobs = ler(os.path.join(cg, "memory.pressure")) if cg else ""
+    if mem_jobs and m.mem_disp_pct >= MEM_DISP_MATAR_PCT:
+        j = ler_psi(mem_jobs)
+        m.mem_some, m.mem_full = min(m.mem_some, j["some"]), min(m.mem_full, j["full"])
     return m
 
 

@@ -271,7 +271,8 @@ def garantir_fixo(k: int, exe: str, args=None) -> str | None:
     if shutil.which("systemd-run"):
         subprocess.run(["systemctl", "--user", "stop", unidade], capture_output=True, timeout=30)
         r = subprocess.run(["systemd-run", "--user", "--quiet", "--collect", f"--unit={unidade}",
-                            "-p", "MemoryMax=3G"] + cmd, capture_output=True, text=True, timeout=30)
+                            # 23/12/2026: 3G → 5G; árvore de 2.880 documentos pede 3,9 GB e ficava 20 min se debatendo no teto
+                            "-p", "MemoryMax=5G"] + cmd, capture_output=True, text=True, timeout=30)
         if r.returncode != 0:
             print(f"navegador fixo {k}: systemd-run falhou ({(r.stderr or '')[:160]}) — lanço solto", flush=True)
             subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
