@@ -667,6 +667,10 @@ async def main():
                 # (baixa o anexo + OCR) sem envenenar — mesmo caminho de sei_processo_integral.
                 c = await SR._conteudo_doc(pg, {"url": x["u"], "texto": x["t"]})
                 txt = ((c or {}).get("conteudo") or "").strip()
+                from compliance_agent.sei.pdf_texto import gravar_doc, original_legivel
+                original = (c or {}).get("anexo_bytes") or SR.ULTIMO_ANEXO
+                if len(txt) < 15 and original_legivel(original):
+                    return gravar_doc(fp, x["t"], "", original)     # sem texto AQUI: o E4/E5 abre o pacote e faz o OCR
                 if len(txt) < 15:
                     motivos[fp.name] = (f"sem texto ({len(txt)} car.; via={(c or {}).get('via')}, "
                                         f"anexo={len((c or {}).get('anexo_bytes') or b'')} bytes)"
@@ -681,8 +685,7 @@ async def main():
                 # gravar_doc preserva o PDF ORIGINAL quando escaneado (imagens = fotos de
                 # prova) e usa texto p/ nativo; nunca deixa página em branco (confere o
                 # retorno de insert_textbox). anexo_bytes vem de _conteudo_via_arvore.
-                from compliance_agent.sei.pdf_texto import gravar_doc
-                if not gravar_doc(fp, x["t"], txt, (c or {}).get("anexo_bytes")):
+                if not gravar_doc(fp, x["t"], txt, original):
                     print(f"  doc sem teor gravável: {x['t'][:40]}", flush=True)
                     motivos[fp.name] = "sem teor gravável"
                     return False
@@ -863,11 +866,12 @@ async def main():
                 print(f"ÍNTEGRA: {len(paths)} docs (PDF único dispensado: SEI_SEM_PDF_UNICO=1)", flush=True)
                 return
             # junta
+            from compliance_agent.sei import pacote as PC
             out = fitz.open()
             sep = fitz.open(); spg = sep.new_page(); spg.insert_text((60, 120), f"ÍNTEGRA — PROCESSO SEI-{PROC} ({len(paths)} documentos)", fontsize=14); out.insert_pdf(sep); sep.close()
             for fp in paths:
                 try:
-                    s = fitz.open(str(fp))
+                    s = fitz.open(str(PC.documento(fp)))
                     if s.is_pdf and s.page_count: out.insert_pdf(s)
                     s.close()
                 except (RuntimeError, ValueError, OSError) as e: print(f"  ÍNTEGRA: {fp.name} fora do PDF consolidado ({type(e).__name__}: {str(e)[:60]})", file=sys.stderr, flush=True)

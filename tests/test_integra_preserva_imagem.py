@@ -60,3 +60,23 @@ def test_texto_vazio_nao_grava(tmp_path):
     fp = tmp_path / "009.pdf"
     assert _gravar_doc(fp, "Vazio", "", None) is False
     assert not fp.exists()
+
+
+def test_pacote_e_imagem_inteiros_sao_guardados_e_o_cortado_nao(tmp_path):
+    """23/12/2026: o ZIP/7z «COMPROVANTES DE PAGAMENTO» era baixado e jogado fora por não ter texto (330003/001478/2026)."""
+    import io
+    import zipfile
+
+    from compliance_agent.aplicacao.estagios import texto as T
+    from compliance_agent.sei import pacote as PC
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("comprovante.pdf", _pdf_com_imagem_bytes())
+    fp = tmp_path / "016.pdf"
+    assert _gravar_doc(fp, "Comprovante", "", b.getvalue()) and fp.read_bytes() == b.getvalue() and PC.eh_pacote(fp)
+    assert not _gravar_doc(tmp_path / "x.pdf", "Comprovante", "", b.getvalue()[:-30])
+    d = fitz.open(stream=_pdf_com_imagem_bytes())
+    png = d[0].get_pixmap().tobytes("png")
+    fp = tmp_path / "017.pdf"
+    assert _gravar_doc(fp, "Foto", "", png) and T.extrair(fp)["perfil"] == T.ESCANEADA
+    assert not _gravar_doc(tmp_path / "y.pdf", "Video", "", b"\x00\x00\x00\x18ftypmp42" + b"0" * 99)

@@ -520,6 +520,7 @@ CREDENCIAL_RECUSADA = False
 # capturas novas desistiam de anexos com «0 car., anexo 0 bytes» e não se sabia se era link ausente, download
 # recusado, tipo sem texto (ZIP/DWG) ou OCR vazio.
 ULTIMA_FALHA_CONTEUDO = ""
+ULTIMO_ANEXO: bytes | None = None       # bytes ORIGINAIS do anexo da última leitura (quem arquiva os guarda)
 
 
 async def abrir_pesquisa(pg) -> bool:
@@ -1149,8 +1150,8 @@ async def _conteudo_via_arvore(pg, doc: dict) -> dict | None:
     ``ifrVisualizacao`` com contexto/hash CORRETOS. Doc NATIVO = texto inline do editor; doc
     ESCANEADO/EXTERNO = placeholder "…nova janela" → segue o link ``documento_download_anexo`` (PDF/
     imagem, hash válido, request.get na sessão) → OCR. Degrada honesto (None)."""
-    global ULTIMA_FALHA_CONTEUDO
-    ULTIMA_FALHA_CONTEUDO = ""
+    global ULTIMA_FALHA_CONTEUDO, ULTIMO_ANEXO
+    ULTIMA_FALHA_CONTEUDO, ULTIMO_ANEXO = "", None
     m = re.search(r"id_documento=(\d+)", doc.get("url") or "")
     if not m:
         ULTIMA_FALHA_CONTEUDO = "url sem id_documento"
@@ -1236,6 +1237,7 @@ async def _conteudo_via_arvore(pg, doc: dict) -> dict | None:
                 # o driver do Playwright guarda o corpo de toda resposta até o contexto fechar: num processo de
                 # centenas de anexos isso é o PDF de cada um parado no node (0,14–0,31 GB por sessão medidos)
                 await r.dispose()
+                ULTIMO_ANEXO = body
                 tipo = "pdf" if (body[:5] == b"%PDF-" or "pdf" in ct) else ("imagem" if ct.startswith("image/") else None)
                 loop = asyncio.get_event_loop()
                 if not tipo:

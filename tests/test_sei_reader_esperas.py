@@ -193,3 +193,23 @@ def test_leitura_sem_conteudo_registra_o_motivo_e_a_que_le_limpa():
     assert SR.ULTIMA_FALHA_CONTEUDO == ""
     assert asyncio.run(SR._conteudo_via_arvore(pg, {"url": "https://sei/sem-id", "texto": "x"})) is None
     assert SR.ULTIMA_FALHA_CONTEUDO == "url sem id_documento"
+
+
+def test_anexo_baixado_sem_texto_fica_disponivel_para_quem_arquiva():
+    """23/12/2026: o 7z de comprovantes de pagamento era baixado e descartado (330003/001522/2026)."""
+    from types import SimpleNamespace
+    corpo = b"7z\xbc\xaf\x27\x1c" + b"0" * 64
+
+    class _Resp:
+        ok, status, headers = True, 200, {"content-type": "application/octet-stream"}
+        async def body(self): return corpo
+        async def dispose(self): return None
+
+    async def get(url, timeout=0): return _Resp()
+    link = "controlador.php?acao=documento_download_anexo&id_anexo=1"
+    pg, vf = _pagina_com_documento([0, None, ["complete", "Clique aqui para abrir em nova janela"], [link]])
+    pg.context = SimpleNamespace(request=SimpleNamespace(get=get))
+    assert asyncio.run(SR._conteudo_via_arvore(pg, {"url": "https://sei/?id_documento=42", "texto": "Comprovante"})) is None
+    assert SR.ULTIMO_ANEXO == corpo and "tipo sem texto" in SR.ULTIMA_FALHA_CONTEUDO
+    assert asyncio.run(SR._conteudo_via_arvore(pg, {"url": "https://sei/sem-id", "texto": "x"})) is None
+    assert SR.ULTIMO_ANEXO is None, "o anexo de um documento nunca vaza para o seguinte"

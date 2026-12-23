@@ -11,6 +11,9 @@ e o texto é repartido até caber — nada é dado por escrito sem prova de que 
 """
 from __future__ import annotations
 
+import io
+import zipfile
+
 import pymupdf as fitz
 
 CAIXA = fitz.Rect(40, 40, 555, 800)
@@ -64,10 +67,32 @@ def _maior_pedaco_que_cabe(pagina: fitz.Page, texto: str, caixa: fitz.Rect,
     return escrito, "\n".join(linhas[melhor:])
 
 
+# formatos que o leitor de documentos (E4/E5) abre pelo conteúdo: PDF, ZIP/OOXML, 7z, RAR, Office antigo e imagem
+_ZIP = b"PK\x03\x04"
+_ORIGINAIS = (b"%PDF-", b"7z\xbc\xaf", b"Rar!", b"\xd0\xcf\x11\xe0")
+_IMAGENS = (b"\xff\xd8\xff", b"\x89PNG", b"GIF8", b"II*\x00", b"MM\x00*")
+
+
+def original_legivel(corpo: bytes | None) -> bool:
+    """O leitor abre estes bytes? ZIP e imagem são conferidos: download cortado não é guardado, volta a ser pedido."""
+    if not corpo:
+        return False
+    if corpo.startswith(_ZIP):
+        return zipfile.is_zipfile(io.BytesIO(corpo))
+    if corpo.startswith(_IMAGENS):
+        try:
+            with fitz.open(stream=corpo) as d:
+                return d.page_count > 0
+        except (RuntimeError, ValueError):
+            return False
+    return corpo.startswith(_ORIGINAIS)
+
+
 def gravar_doc(fp, titulo: str, texto: str, anexo_bytes: bytes | None = None) -> bool:
     """Grava UM documento da íntegra em `fp` (Path). Retorna True se gravou algo útil.
 
-    - Escaneado (há `anexo_bytes` que É um PDF): grava o PDF ORIGINAL, preservando as
+    - Anexo num formato que o leitor abre (`original_legivel`; até 23/12/2026 só PDF, e o ZIP de comprovantes de
+      pagamento era baixado e jogado fora): grava o PDF ORIGINAL, preservando as
       IMAGENS — é delas que o arquivador extrai as fotos de prova (medição, relatório
       fotográfico, fiscalização). Perder isso foi a regressão que o fix do GET-direto
       envenenador quase introduziu (2026-07-23).
@@ -76,7 +101,7 @@ def gravar_doc(fp, titulo: str, texto: str, anexo_bytes: bytes | None = None) ->
     """
     from pathlib import Path
     fp = Path(fp)
-    if anexo_bytes and anexo_bytes[:5] == b"%PDF-":
+    if original_legivel(anexo_bytes):
         fp.unlink(missing_ok=True)      # cópia unida por hardlink (tools/hd2_repetidos): nunca regravar no lugar
         fp.write_bytes(anexo_bytes)
         return True

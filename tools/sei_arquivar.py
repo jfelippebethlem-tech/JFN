@@ -244,7 +244,8 @@ def arquivar(origem: Path, destino: Path, processo: str = "",
                 logger.debug("reaproveitamento do texto existente falhou: %s", e)    # txt ilegível: cai no caminho normal e reextrai
 
         try:
-            doc = fitz.open(str(pdf))
+            from compliance_agent.sei import pacote as PC
+            doc = fitz.open(str(PC.documento(pdf)))
         except Exception:
             entrada["erro"] = "pdf ilegível"
             docs_saida.append(entrada)
