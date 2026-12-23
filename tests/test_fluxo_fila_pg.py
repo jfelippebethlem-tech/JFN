@@ -298,6 +298,17 @@ def test_reserva_por_grupo_escolhe_o_mesmo_job_da_consulta_antiga(con, monkeypat
     assert len(nova) > 20 and nova == ordem(True)
 
 
+def test_rotina_que_espera_demais_passa_a_frente_do_volume(con, monkeypatch):
+    """23/12/2026: textos na prioridade 20 seguraram por 75 min as rotinas da VM-1 (25), inclusive a que leva o código."""
+    monkeypatch.setattr(fila, "NOS_DO_MOTOR", frozenset())
+    fila.enfileirar(con, "texto", "texto:a", prioridade=20)
+    fila.enfileirar(con, "texto", "texto:b", prioridade=20)
+    fila.enfileirar(con, "legado:ponte", "legado:ponte:agenda:1", prioridade=25)
+    assert fila.reservar(con, "vm1", {"cpu_leve": 1}).chave == "texto:a"             # nova: respeita a prioridade
+    con.execute("UPDATE jobs SET disponivel_em = now() - interval '11 minutes' WHERE tipo = 'legado:ponte'")
+    assert fila.reservar(con, "vm1", {"cpu_leve": 1}).chave == "legado:ponte:agenda:1"
+
+
 def test_lote_leva_os_iguais_ate_as_vagas_e_nao_passa_na_frente_da_prioridade(con):
     _nos_vivos(con)
     for i in range(6):

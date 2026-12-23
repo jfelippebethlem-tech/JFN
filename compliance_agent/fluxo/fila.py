@@ -271,6 +271,10 @@ RETURNING id, tipo, chave, ficha, payload,
 # busca é por GRUPO (nó preferido, recursos, tipo, nós): os grupos distintos saem de saltos no índice jobs_fila_grupo_ix
 # (fluxo_009) e só os que CABEM nas vagas são abertos. A ordem final é a MESMA. Não cobre a volta (§3.5): com algum nó
 # sem heartbeat, vale a consulta de cima (`_reservar`).
+# 23/12/2026: 450 textos pedidos com prioridade 20 deixaram 20 rotinas da VM-1 (25) paradas por 75 min, entre elas a ponte que
+# leva o código aos nós e a ronda que acusaria o atraso. Rotina de manutenção que espera demais passa à frente de volume.
+ROTINA_ESPERA_S = 600
+_ROTINA_ESPEROU = (f"(c.tipo LIKE 'legado:%%' AND c.prioridade <= 30 AND c.disponivel_em < now() - interval '{ROTINA_ESPERA_S} s')")
 _SQL_RESERVAR_GRUPO = """
 WITH RECURSIVE """ + _SQL_CONJUNTOS + """grupos(pref, recursos, tipo, nos) AS (
   (SELECT coalesce(j.no_preferido, ''), j.recursos, j.tipo, coalesce(j.payload->'nos', 'null'::jsonb) FROM jobs j WHERE j.estado = 'fila'
@@ -286,14 +290,15 @@ cabem AS MATERIALIZED (
     AND (%(tipos)s::text[] IS NULL OR g.tipo = ANY(%(tipos)s::text[]))),
 cand AS (
   SELECT c.* FROM cabem g, cheias, seguram, liberados, LATERAL (
-    SELECT j.id, j.prioridade, j.no_preferido, j.disponivel_em FROM jobs j
+    SELECT j.id, j.prioridade, j.no_preferido, j.disponivel_em, j.tipo FROM jobs j
     WHERE j.estado = 'fila' AND coalesce(j.no_preferido, '') = g.pref AND j.recursos = g.recursos AND j.tipo = g.tipo
     AND coalesce(j.payload->'nos', 'null'::jsonb) = g.nos AND j.disponivel_em <= now()
 """ + _SQL_FILTROS + """    ORDER BY j.prioridade, j.disponivel_em, j.id LIMIT 1) c)
 UPDATE jobs SET estado = 'reservado', dono = %(no)s, ficha = nextval('fichas'), tentativas = tentativas + 1,
        prazo = now() + make_interval(secs => %(prazo)s), heartbeat_em = now(), iniciado_em = now()
 WHERE estado = 'fila' AND id = (
-  SELECT c.id FROM cand c ORDER BY c.prioridade, (c.no_preferido IS DISTINCT FROM %(no)s), c.disponivel_em, c.id LIMIT 1)
+  SELECT c.id FROM cand c ORDER BY """ + _ROTINA_ESPEROU + """ DESC, c.prioridade,
+         (c.no_preferido IS DISTINCT FROM %(no)s), c.disponivel_em, c.id LIMIT 1)
 RETURNING id, tipo, chave, ficha, payload, recursos, tentativas, max_tentativas, correlation_id, volta"""
 
 # Os IGUAIS ao job recém-reservado (mesmo grupo e MESMA prioridade), na mesma ida à trava. Só jobs sem restrição que
