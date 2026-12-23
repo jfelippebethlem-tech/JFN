@@ -173,6 +173,26 @@ def test_do_processo_acha_pelo_conteudo_e_poe_no_indice(pg, tmp_path, monkeypatc
 
 
 @precisa_pg
+def test_primeira_busca_indexa_o_processo_inteiro_e_a_seguinte_nao_toca_a_rede(pg, tmp_path, monkeypatch):  # noqa: F811
+    """23/12/2026: 65% do tempo do E4 no it-campo era procurar pela rede um PDF que já estava na máquina."""
+    con, _ = pg
+    monkeypatch.setenv("JFN_NO", "itcampo")
+    monkeypatch.setenv("JFN_CACHE_FRIO", str(tmp_path / "frio"))
+    primeiro, segundo = _pdf(tmp_path / "a.pdf", b"%PDF um"), _pdf(tmp_path / "b.pdf", b"%PDF dois")
+    guardados = lambda proc: iter([tmp_path / "a.pdf", tmp_path / "b.pdf"])  # noqa: E731
+    assert BO.do_processo(con, "070002/021988/2025", primeiro, guardados) == tmp_path / "a.pdf"
+    assert BO.copias(con, segundo)                                 # antes: parava no achado e o segundo ficava de fora
+
+    def rede(*a, **k):
+        raise AssertionError("foi à rede com o PDF nesta máquina")
+    from compliance_agent.aplicacao.estagios import texto as T
+    monkeypatch.setattr(T, "trazer_captura", rede)
+    assert T.localizar_binario(con, "070002/021988/2025", "sei:2", segundo) == tmp_path / "b.pdf"
+    (tmp_path / "b.pdf").write_bytes(b"%PDF outro conteudo")       # mudou no disco: não serve e sai do índice
+    assert BO.neste_no(con, segundo, tmp_path) is None and BO.copias(con, segundo) == []
+
+
+@precisa_pg
 def test_so_esquece_a_copia_de_outro_no_quando_ele_diz_que_nao_existe(pg, tmp_path, monkeypatch):  # noqa: F811
     con, _ = pg
     monkeypatch.setenv("JFN_NO", "itcampo")

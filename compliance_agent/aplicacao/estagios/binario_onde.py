@@ -105,12 +105,27 @@ def do_processo(con, processo: str, sha256: str, guardados=None) -> Path | None:
             for p in (guardados or ARM.guardados_do_processo)(processo):
                 visto = sha256_arquivo(p)
                 registrar(con, visto, no_atual(), p, "nuvem", p.stat().st_size)
-                if visto == sha256:
+                # 23/12/2026: parava no achado, e cada documento relia e regravava no índice todos os anteriores ao dele
+                if visto == sha256 and achado is None:
                     achado = p
-                    break
         except (OSError, RuntimeError, ValueError, LookupError) as e:
             log.warning("%s: a procura nos pacotes parou: %s: %s", processo, type(e).__name__, str(e)[:200])
         return achado
+
+
+def neste_no(con, sha256: str, raiz: Path) -> Path | None:
+    """O binário que o índice diz estar NESTE nó (sha conferido), sem tocar a rede. Linha que não confere sai do índice."""
+    destino = cache_local(raiz) / f"{sha256}.pdf"
+    if destino.is_file() and sha256_arquivo(destino) == sha256:
+        return destino
+    aqui = no_atual()
+    for no, caminho in copias(con, sha256):
+        if no == aqui or (no == NO_HD and aqui == "itcampo"):
+            p = Path(caminho)
+            if p.is_file() and sha256_arquivo(p) == sha256:
+                return p
+            esquecer(con, sha256, no, caminho)
+    return None
 
 
 def buscar(con, sha256: str, raiz: Path, rodar=subprocess.run, obter=None) -> Path | None:
@@ -118,16 +133,9 @@ def buscar(con, sha256: str, raiz: Path, rodar=subprocess.run, obter=None) -> Pa
     tem para `data/binario_cache/<sha>.pdf`. Sha conferido sempre; cópia que não confere sai do índice."""
     aqui = no_atual()
     destino = cache_local(raiz) / f"{sha256}.pdf"
-    if destino.is_file() and sha256_arquivo(destino) == sha256:
-        return destino
-    locais = {aqui, NO_HD} if aqui == "itcampo" else {aqui}
-    for no, caminho in sorted(copias(con, sha256), key=lambda x: x[0] not in locais):   # local antes da rede
-        p = Path(caminho)
-        if no in locais:
-            if p.is_file() and sha256_arquivo(p) == sha256:
-                return p
-            esquecer(con, sha256, no, caminho)
-            continue
+    if (local := neste_no(con, sha256, raiz)) is not None:                               # local antes da rede
+        return local
+    for no, caminho in copias(con, sha256):                                              # as daqui já saíram do índice
         host = _ssh_do_no(no)
         if not host:
             nuvem = da_nuvem(caminho, sha256, obter)

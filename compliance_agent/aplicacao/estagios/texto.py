@@ -418,6 +418,10 @@ def _da_retomada(outdir: Path, no: str | None, id_documento: str | None, sha: st
 def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | None = None) -> Path:
     """O PDF da versão: o `arquivo` do payload ou, sem ele, o do manifesto da aquisição do E3 que gravou a versão.
     Em qualquer caso o sha256 recalculado TEM de ser o da versão (senão é outro arquivo no lugar)."""
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    # 23/12/2026: 65% do tempo do E4 no it-campo era procurar pela rede, documento a documento, um PDF que já estava aqui
+    if not arquivo and (local := BO.neste_no(con, sha, A.RAIZ)) is not None:
+        return local
     candidatos: list[Path] = []
     captura = None
     if arquivo:
@@ -440,7 +444,6 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
         # manifesto existir; não achou (ou achou outro sha) ⇒ traz a cópia canônica UMA vez e procura de novo.
         if not trouxe and not any(p.is_file() and sha256_arquivo(p) == sha for p in candidatos) and trazer_captura(outdir, r[1], (processo, doc_id)):
             candidatos = _do_manifesto(outdir, processo, doc_id)
-    from compliance_agent.aplicacao.estagios import binario_onde as BO
     # 21/12/2026: a árvore ganhou documento, a numeração andou (144.pdf → 149.pdf) e o arquivo do nome passou a ser OUTRO
     # documento. Desistir aqui prendeu 505 jobs cujo binário o índice por sha conhecia (505 de 505). O nome errado só
     # encerra se nem a nuvem nem o índice tiverem o sha.
