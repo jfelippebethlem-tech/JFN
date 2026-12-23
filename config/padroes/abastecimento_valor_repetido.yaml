@@ -1,0 +1,22 @@
+id: abastecimento_valor_repetido
+nome: Mesma placa abastecida quase todo dia pelo mesmo valor na fatura do cartão combustível
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-100003/000175/2026
+  caso: "AGETRANSP × Prime, contrato 001/2024 — fatura 3017414 (doc 138594625): placa SRO6C86, 9 dias entre R$ 299,87 e R$ 300,00 de 18 a 31/07/2026; fatura 2987996 (doc 138581106): placa SRD1D01, R$ 337,48 em 7 dias de 04 a 14/07/2026"
+norma:
+  - "Lei 4.320/1964, art. 63 (liquidação: verificar o que foi efetivamente fornecido)"
+  - "Lei 8.666/1993, art. 67 (fiscalização) — é a lei que rege o contrato de origem"
+  - "Lei 14.133/2021, art. 117 (fiscalização) — só para contrato regido por ela"
+sinal: >
+  Na mesma fatura, a mesma placa com valor bruto dentro de uma faixa de R$ 1,00 em 6 ou mais dias distintos de uma
+  janela de 15 dias. Grau sempre médio: o extrato não traz hodômetro nem o limite cadastrado no cartão.
+explicacoes_inocentes:
+  - "Uso frequente com valor variável (tanque completado) — fora por código (faixa de R$ 1,00)"
+  - "Cota semanal de valor fixo — fora por código (6 dias em 15)"
+  - "Valor fixo pedido na bomba ou limite por transação do cartão, com rota diária longa — não excluído"
+controle_positivo: SEI-100003/000175/2026 docs 138594625 e 138581106
+controle_negativo: "SEI-100003/000175/2026 doc 125482761 (fatura 2746939, janeiro/2026): mesmas placas, uso frequente, valores variáveis; placa RJZ9J89 no doc 138594625"
+nao_coberto:
+  - "Extrato escaneado (OCR) e fatura sem placa/valor por transação"
+  - "Volume acima do tanque, média km/l e abastecimento diário de valor variável — exigem hodômetro e capacidade do tanque"
