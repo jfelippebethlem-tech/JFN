@@ -40,6 +40,7 @@ import json
 import os
 import re
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, Estagio
@@ -227,6 +228,23 @@ def _folha_ligada() -> bool:
     return os.environ.get("JFN_OCR_VISAO_ASSINATURA", "0") == "1"
 
 
+def _esperar_cota() -> None:
+    """Assinatura contida ⇒ o documento ESPERA (`Adiado`, sem gastar tentativa): seguir sem a 4ª leitura daria um OCR com
+    menos fontes. 23/12/2026: o dono mandou parar a cota e o it-campo seguiu chamando o Sonnet — a trava do
+    `claude_motor` lê a medição num arquivo que só existe na VM-1; aqui vale a do PG, a mesma da perícia."""
+    if not _folha_ligada():
+        return
+    from compliance_agent.fluxo import fila, ritmo
+    con = fila.conectar()
+    try:
+        motivo = ritmo.motivo(con, "ocr_visao")
+    finally:
+        con.close()
+    if motivo:
+        raise fila.Adiado(f"confirmação do OCR espera a assinatura — {motivo}",
+                          reabre_em=datetime.now(timezone.utc) + timedelta(hours=1))
+
+
 def obter_fontes() -> Fontes:
     return Fontes()
 
@@ -350,6 +368,8 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     numeros = numeros_do_ocr(e5)
     paginas = sorted({x["pagina"] for x in numeros})
     motores = {x["pagina"]: x["motor"] for x in numeros}                 # a família de CADA página
+    if numeros:
+        _esperar_cota()
     fx = obter_fontes()
     con = T.conectar(payload.get("dsn"), payload.get("esquema"))
     try:

@@ -384,3 +384,27 @@ def test_nao_corrige_onde_ha_duvida_do_que_trocar(monkeypatch):
     for doc in (e5("09/06/2028 a 09/06/2028", "09/06/2028", "09/06/2028"),            # duas vezes na página
                 e5("09/06/2028 a 10/06/2028", "09/06/2028 a 10/06/2028")):            # duas datas na linha
         assert C.R.correcoes(None, doc, rec, faltam, Folha("o", "09/06/2026")) == []
+
+
+def test_assinatura_contida_faz_o_ocr_esperar_e_nao_le_com_menos_fontes(monkeypatch):
+    """23/12/2026: com a cota parada pelo dono, o it-campo seguiu lendo recortes pela assinatura (a trava do motor lê um
+    arquivo que só existe na VM-1). Aqui vale a medição do PG, e o documento espera sem gastar tentativa."""
+    import pytest
+
+    from compliance_agent.fluxo import fila, ritmo
+
+    class Con:
+        def close(self):
+            pass
+    consultas = []
+    monkeypatch.setattr(fila, "conectar", lambda *a, **k: Con())
+    monkeypatch.setattr(ritmo, "motivo", lambda con, tarefa: consultas.append(tarefa) or "teto do dono")
+    monkeypatch.setenv("JFN_OCR_VISAO_ASSINATURA", "0")
+    C._esperar_cota()                                        # nó sem a 4ª leitura: nem consulta o PG
+    assert consultas == []
+    monkeypatch.setenv("JFN_OCR_VISAO_ASSINATURA", "1")
+    with pytest.raises(fila.Adiado, match="teto do dono") as e:
+        C._esperar_cota()
+    assert e.value.reabre_em is not None and consultas == ["ocr_visao"]
+    monkeypatch.setattr(ritmo, "motivo", lambda con, tarefa: None)
+    C._esperar_cota()                                        # liberada: segue
