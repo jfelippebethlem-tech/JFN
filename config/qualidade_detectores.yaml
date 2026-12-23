@@ -1528,11 +1528,20 @@ detectores:
     - hipotese: desconto linear sobre a tabela oficial de obras em parte da lista
       excluida_por: compliance_agent/sei/propostas_autos.py:comparar
     dominio: processos do SEI com propostas de 2 ou mais empresas em texto
-    fp_medida: null
-    estado: sem_varredura
-    tier: 3
-    tier_motivo: sem_medida
-    fp_ic95: null
+    fp_medida:
+      data: '2026-12-23'
+      amostra: 'todos os apontamentos de 5.592 processos (669 com propostas de 2 ou mais empresas em texto, 3.465 pares); 23.194 propostas sem texto ficaram fora'
+      taxa: 'antes: 4 falsos em 5 → corrigido (preço já publicado pelo órgão, proposta refeita no empate ficto, pacotes com as mesmas cotações, percentual fixo em poucos itens); depois: 0 falsos em 2. A regra foi ajustada nesta mesma amostra: a próxima varredura é que mede de forma independente'
+      fonte_primaria: 'SEI — propostas, termo de referência, atas e e-mails dos próprios processos'
+      onde: '~/vault/casos/propostas-gemeas-20261223.md'
+      n: 2
+      falsos: 0
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    tier: 2
+    tier_motivo: n=2<30; amostra_nao_estratificada; ic95_sup=65.8%>25%; cobertura_desconhecida
+    fp_ic95: [0.0, 0.6576]
     manchete_efetiva: false
   det.JAtestadoCruzado:
     modulo: compliance_agent/detectores/j_atestado_cruzado.py
