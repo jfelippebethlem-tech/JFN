@@ -268,6 +268,12 @@ class Filho:
     unidade: str | None = None                  # escopo systemd nomeado (morto inteiro ao encerrar)
 
 
+def em_corrente(tipos_rodando) -> list[str]:
+    """Os tipos que a corrente (`fluxo.corrente`) está lendo neste nó: rotina `legado:<tipo>_corrente_<nó>`. O avulso do mesmo
+    tipo abre dois Python por documento: 17 deles tomavam metade da memória do it-campo e o governador matava OCR."""
+    return sorted({t.removeprefix("legado:").split("_corrente_")[0] for t in tipos_rodando if "_corrente_" in t})
+
+
 # 9/12/2026: o SIGSTOP congela o grupo inteiro, `timeout` junto — e o relógio dele é de parede: o job curto congelado
 # estoura o prazo ao voltar sem ter rodado (observar: lançado 04:27, congelado 04:30, rc=124 às 04:43; 3–14 por dia).
 # Só job com prazo longo é congelável; o curto acaba logo e libera a CPU sozinho.
@@ -771,7 +777,7 @@ class Supervisor:
                 break
             jobs = fila.reservar_lote(self.con, self.no, livres, self.prazo_s, tetos=self.tetos_efetivos(),
                                       ritmo_bloqueado=self._bloqueio_da_reserva(bloqueados), liberacao=True,
-                                      restritos=self.restritos)
+                                      restritos=self.restritos, fora=em_corrente(f.job.tipo for f in self.filhos))
             if not jobs:
                 self._falta = (frozenset(k for k, n in livres.items() if n > 0), time.monotonic())
                 break

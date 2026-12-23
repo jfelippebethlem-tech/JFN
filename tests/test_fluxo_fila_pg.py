@@ -322,6 +322,18 @@ def test_lote_leva_os_iguais_ate_as_vagas_e_nao_passa_na_frente_da_prioridade(co
     assert _estado(con, "texto:depois")[0] == "fila"
 
 
+def test_no_que_roda_a_corrente_nao_pega_o_avulso_do_mesmo_tipo(con):
+    from compliance_agent.fluxo.supervisor import em_corrente
+    _nos_vivos(con)
+    fila.enfileirar(con, "texto", "texto:1", {}, prioridade=50, recursos=["cpu_leve"])
+    fila.enfileirar(con, "ocr", "ocr:1", {}, prioridade=60, recursos=["cpu_leve"])
+    assert em_corrente(["ocr", "legado:deploy_itcampo"]) == []
+    fora = em_corrente(["ocr", "legado:texto_corrente_itcampo"])
+    assert fora == ["texto"]
+    assert [j.chave for j in fila.reservar_lote(con, "vm2", {"cpu_leve": 4}, fora=fora)] == ["ocr:1"]
+    assert [j.chave for j in fila.reservar_lote(con, "vm2", {"cpu_leve": 4})] == ["texto:1"]
+
+
 def test_renovacao_em_lote_devolve_so_as_fichas_desta_posse(con):
     for i in range(3):
         fila.enfileirar(con, "eco", f"eco:{i}", recursos=["cpu_leve"])

@@ -137,7 +137,8 @@ def reservar(con, no: str, recursos_livres: Mapping[str, int] | Iterable[str], p
 def reservar_lote(con, no: str, recursos_livres: Mapping[str, int] | Iterable[str], prazo_s: float = 300.0,
                   tipos: Iterable[str] | None = None, *, tetos: Mapping[str, int] | None = None,
                   ritmo_bloqueado: Iterable[str] | None = None, liberacao: bool = False,
-                  restritos: Mapping[str, Iterable[str]] | None = None, maximo: int = LOTE_MAX) -> list[Job]:
+                  restritos: Mapping[str, Iterable[str]] | None = None, maximo: int = LOTE_MAX,
+                  fora: Iterable[str] = ()) -> list[Job]:
     """Reserva, numa operação atômica, o job em fila de maior prioridade cujos recursos estão TODOS livres neste nó
     e que passa nas restrições da reserva (O2.2 — o que a sombra de 24/11 mediu que faltava):
       · NÓ (`payload.nos`): restrição dura — só um nó da lista reserva; os de `volta.nos` só quando NENHUM nó da
@@ -161,6 +162,7 @@ def reservar_lote(con, no: str, recursos_livres: Mapping[str, int] | Iterable[st
         na VM-1) só serve aos tipos da lista — rotina nova não usa o slot.
     A reserva é serializada por advisory lock de transação (senão dois nós contariam o mesmo teto ao mesmo tempo).
     Empate de prioridade: o job que prefere este nó vem antes; depois o mais antigo.
+    FORA: tipos que este nó não pega agora (o texto avulso, enquanto a corrente lê os mesmos textos nele).
     LOTE (21/12/2026): se o escolhido é simples (_simples), leva junto até `maximo` iguais, no limite das vagas livres.
     Custo (O2.3, 10 mil jobs em fila): os conjuntos que não dependem do candidato — etiquetas de teto cheias, tipos
     a montante que seguram, nós vivos, estágios liberados — são calculados UMA vez por reserva (CTE) e o candidato
@@ -173,7 +175,7 @@ def reservar_lote(con, no: str, recursos_livres: Mapping[str, int] | Iterable[st
         return []
     params = {"no": no, "prazo": float(prazo_s), "livres": livres, "tetos": json.dumps(dict(tetos or {})),
               "ritmo": sorted(set(ritmo_bloqueado or ())), "sem_hb": NO_SEM_HEARTBEAT_S,
-              "espera": ESPERA_MONTANTE_MAX_S, "tipos": list(tipos) if tipos is not None else None,
+              "espera": ESPERA_MONTANTE_MAX_S, "tipos": list(tipos) if tipos is not None else None, "fora": sorted(set(fora)),
               "liberacao": bool(liberacao)}
     restritos = {r: sorted(set(t)) for r, t in (restritos or {}).items()}
     if len(restritos) > 1:
@@ -225,7 +227,7 @@ _SQL_FILTROS = """    AND NOT (j.payload ? 'ritmo' AND j.payload->>'ritmo' = ANY
 """
 _SQL_CANDIDATO = """  SELECT j.id, j.prioridade, j.no_preferido, j.disponivel_em FROM jobs j, cheias, seguram, vivos, liberados
   WHERE j.estado = 'fila' AND j.disponivel_em <= now()
-    AND (%(tipos)s::text[] IS NULL OR j.tipo = ANY(%(tipos)s::text[]))
+    AND (%(tipos)s::text[] IS NULL OR j.tipo = ANY(%(tipos)s::text[])) AND j.tipo <> ALL(%(fora)s::text[])
     AND (((NOT (j.payload ? 'nos') OR j.payload->'nos' ? %(no)s) AND j.recursos <@ %(livres)s::text[])
          OR (coalesce(j.volta->'nos' ? %(no)s, false) AND NOT (j.payload->'nos' ?| vivos.nos)
              AND (CASE WHEN jsonb_typeof(j.volta->'recursos') = 'array'
@@ -287,7 +289,7 @@ WITH RECURSIVE """ + _SQL_CONJUNTOS + """grupos(pref, recursos, tipo, nos) AS (
     ORDER BY coalesce(j.no_preferido, ''), j.recursos, j.tipo, coalesce(j.payload->'nos', 'null'::jsonb) LIMIT 1) p),
 cabem AS MATERIALIZED (
   SELECT * FROM grupos g WHERE g.recursos <@ %(livres)s::text[] AND (g.nos = 'null'::jsonb OR g.nos ? %(no)s)
-    AND (%(tipos)s::text[] IS NULL OR g.tipo = ANY(%(tipos)s::text[]))),
+    AND (%(tipos)s::text[] IS NULL OR g.tipo = ANY(%(tipos)s::text[])) AND g.tipo <> ALL(%(fora)s::text[])),
 cand AS (
   SELECT c.* FROM cabem g, cheias, seguram, liberados, LATERAL (
     SELECT j.id, j.prioridade, j.no_preferido, j.disponivel_em, j.tipo FROM jobs j
