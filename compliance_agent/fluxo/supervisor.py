@@ -31,7 +31,9 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Mapping
@@ -64,7 +66,8 @@ ESPERA_COM_FILHO_S = 2.0
 # livres e 144 mil textos na fila. Busca vazia com as MESMAS vagas (ou menos) não se repete por REPETIR_FALTA_S: job
 # novo para uma vaga que já estava livre espera no máximo isso; vaga que se libera reserva na hora.
 REPETIR_FALTA_S = 15.0
-RENOVAR_A_CADA_S = 30.0             # o lease é de 300 s; renovar a cada volta era só gravação
+RENOVAR_A_CADA_S = 30.0             # o lease é de `prazo_s` (120 s); renovar a cada volta era só gravação
+PULSO_MAX_S = 1800.0                # laço preso além disso é defeito de verdade: o lease vence e outro nó assume
 SAUDE_A_CADA_S = 60.0               # a saúde conta a tabela de jobs inteira (1,3 milhão): não a cada ciclo de 10 s
 
 
@@ -311,6 +314,7 @@ class Supervisor:
         # it-campo, 22/12/2026: 4 quedas seguidas do supervisor sem `vagas_claude` depois do `wsl --shutdown`
         self._interruptores_lidos_em = float("-inf")
         self._interruptores_publicados: dict | None = None
+        self._volta_em = time.monotonic()            # início da volta corrente: o pulso vê por aqui o laço preso
         self._hash_grafo = None                      # só o grafo REAL (lido do yaml) se recarrega a quente
         self._teto_vivo: dict[str, int] = {}         # teto adaptativo vigente (fluxo.teto_adaptativo), relido a cada 60 s
         self._teto_lido_em = float("-inf")
@@ -557,6 +561,35 @@ class Supervisor:
                 perdidos += 1
         return perdidos
 
+    def _pulso(self, fim: threading.Event) -> None:
+        """Renova os prazos quando o LAÇO está preso, em conexão e linha próprias, e registra ONDE ele prendeu.
+        23/12/2026, it-campo: o laço parou 108 s numa espera; só ele renovava o lease (120 s) e 31 jobs VIVOS foram
+        mortos de uma vez, 13 deles perícias. Não mata nem encerra filho: isso segue só com o laço."""
+        laco, avisado = threading.main_thread().ident, None
+        passo = max(0.05, self.renovar_a_cada_s / 2)
+        con = None
+        while not fim.wait(passo):
+            volta, parado = self._volta_em, time.monotonic() - self._volta_em
+            if not self.filhos or parado < self.renovar_a_cada_s or parado > PULSO_MAX_S:
+                continue
+            try:
+                if avisado != volta:
+                    avisado = volta
+                    quadro = sys._current_frames().get(laco)
+                    log.warning("laço preso há %.0f s; o pulso renova os prazos. Onde: %s", parado,
+                                " < ".join(f"{Path(q.filename).name}:{q.lineno} {q.name}" for q in
+                                           reversed(traceback.extract_stack(quadro)[-8:])) if quadro else "?")
+                if con is None or con.closed:
+                    con = fila.conectar(self.dsn, self.esquema)
+                fila.heartbeats(con, [f.job.ficha for f in list(self.filhos)], self.prazo_s)
+            except Exception as e:          # noqa: BLE001 — o pulso não pode morrer: registra e tenta no próximo passo
+                log.warning("pulso não renovou: %s: %s", type(e).__name__, str(e)[:200])
+                if con is not None:
+                    con.close()
+                    con = None
+        if con is not None:
+            con.close()
+
     def _aplicar_acao(self, d: governador.Decisao) -> None:
         if d.acao in ("matar", "suspender") and self.filhos:
             rss = {id(f): _rss_grupo_kb(f.proc.pid) for f in self.filhos if not f.parado}
@@ -687,6 +720,7 @@ class Supervisor:
         return t
 
     def uma_volta(self) -> dict:
+        self._volta_em = time.monotonic()
         r: dict = {"no": self.no}
         self.aplicar_interruptores()
         if time.monotonic() - self._ultimo_plano >= PLANEJAR_A_CADA_S:
@@ -826,6 +860,8 @@ class Supervisor:
             log.warning("partida: %d escopo(s) de job do supervisor anterior mortos: %s", len(orfaos), orfaos)
         escuta = psycopg.connect(self.dsn, autocommit=True)
         escuta.execute("LISTEN jfn_jobs")
+        fim = threading.Event()
+        threading.Thread(target=self._pulso, args=(fim,), name="pulso", daemon=True).start()
         try:
             ultimo_info = 0.0
             while not self._parar:
@@ -843,6 +879,7 @@ class Supervisor:
                 for _ in escuta.notifies(timeout=espera, stop_after=1):
                     pass
         finally:
+            fim.set()
             escuta.close()
             self.encerrar_filhos()
             self.fechar()

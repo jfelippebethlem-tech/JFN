@@ -598,3 +598,30 @@ def test_recarga_nao_mata_rotina_de_horas_mesmo_que_comece_depois_do_pedido():
     assert sup.recarga_pronta()
     sup._recarga_ate, sup.filhos = agora - 1, [NS(job=backup, inicio=agora - 5)]
     assert sup.recarga_pronta()                                          # o teto de 6 h continua valendo
+
+
+@precisa_pg
+def test_laco_preso_nao_mata_trabalho_vivo(con, esquema_tmp, caplog):
+    """23/12/2026: laço parado 108 s com lease de 120 s matou 31 jobs vivos (13 perícias). O pulso renova por fora."""
+    import threading
+    import time
+    fila.enfileirar(con, "eco", "eco:preso")
+    sup = _sup(esquema_tmp, prazo_s=1.0)
+    sup.renovar_a_cada_s = 0.2
+    job = fila.reservar_lote(con, "teste", {"cpu_leve": 1}, 1.0)[0]
+    sup.filhos.append(S.Filho.__new__(S.Filho))
+    sup.filhos[0].job = job
+    fim = threading.Event()
+    t = threading.Thread(target=sup._pulso, args=(fim,), daemon=True)
+    t.start()
+    try:
+        with caplog.at_level("WARNING"):
+            time.sleep(2.5)                                            # o «laço» (esta linha) preso 2,5 prazos
+        assert fila.heartbeats(con, [job.ficha], 1.0) == {job.ficha}   # segue desta posse
+    finally:
+        fim.set()
+        t.join(5)
+        sup.filhos.clear()
+        sup.fechar()
+    avisos = [r.getMessage() for r in caplog.records if "laço preso" in r.getMessage()]
+    assert len(avisos) == 1 and "test_laco_preso" in avisos[0]         # um aviso por trava, com o lugar
