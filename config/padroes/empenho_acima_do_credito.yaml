@@ -1,0 +1,18 @@
+id: empenho_acima_do_credito
+nome: Nota de empenho com saldo de dotação negativo impresso no próprio documento
+familia: aditivos_execucao_contratual
+origem:
+  processo: SEI-150001/001811/2026
+  caso: SECC × CS Brasil — 2026NE00145, saldo após a NE de R$ -13.245.069,23 impresso na nota (vigia do Sonnet, 23/12/2026)
+norma:
+  - Lei 4.320/1964, art. 59
+  - Constituição Federal, art. 167, II
+sinal: >
+  No quadro «Saldo Dotação» do SIAFE-Rio, disponível + indisponível − valor da NE = saldo, ao centavo, e o saldo é
+  negativo. Médio: a NE sozinha passa do crédito disponível. Fraco: só o crédito indisponível deixa o saldo negativo.
+explicacoes_inocentes:
+  - "Contingenciamento posterior à dotação — por isso o caso só por crédito indisponível é fraco"
+  - "Anulação ou estorno de empenho — a conta fecha somando e fica fora"
+  - "Quadro calculado na impressão, depois de remanejamento, ou crédito descentralizado pendente"
+controle_positivo: SEI-150001/001811/2026 (doc 7, 2026NE00145); SEI-080002/007095/2025 (NE maior que o disponível)
+controle_negativo: nota com saldo positivo; quadro antigo sem o valor da NE; quadro cuja conta não fecha

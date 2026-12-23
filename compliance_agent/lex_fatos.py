@@ -414,7 +414,8 @@ def acervo_processo(canon: str) -> dict:
 
 _EIXO_PADRAO = {"iss_declarado_retido_nao_retido": "contabil", "ob_antes_da_entrega": "contabil",
                 "atesto_antes_do_periodo": "contabil", "despesa_sem_previo_empenho": "contabil",
-                "compra_fora_do_siafe": "contabil", "retificacao_altera_valor": "contabil"}
+                "compra_fora_do_siafe": "contabil", "retificacao_altera_valor": "contabil",
+                "empenho_acima_do_credito": "contabil"}
 
 
 def padroes_do_alvo(canons: set[str], cnpj: str) -> dict:

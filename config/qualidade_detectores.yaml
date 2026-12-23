@@ -4753,6 +4753,35 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.empenho_acima_do_credito:
+    modulo: compliance_agent/padroes/empenho_acima_do_credito.py
+    simbolo: varrer
+    afirma: Nota de empenho com saldo de dotação negativo impresso no próprio documento
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    grava: data/padroes/empenho_acima_do_credito.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_empenho_acima_do_credito.py::test_positivo_nota_maior_que_o_disponivel_e_medio
+    controle_negativo: tests/test_padrao_empenho_acima_do_credito.py::test_negativo_saldo_positivo_ou_zerado
+    hipoteses_inocentes:
+    - hipotese: Contingenciamento posterior à dotação — o caso só por crédito indisponível é fraco
+      excluida_por: compliance_agent/padroes/empenho_acima_do_credito.py:avaliar
+    - hipotese: Anulação ou estorno de empenho — a conta fecha somando e fica fora
+      excluida_por: compliance_agent/padroes/empenho_acima_do_credito.py:quadro
+    - hipotese: Quadro calculado na impressão, depois de remanejamento, ou crédito descentralizado pendente
+      excluida_por: null
+    dominio: notas de empenho do SIAFE-Rio juntadas aos autos no formato atual (desde 2023), com quadro de saldo que fecha ao centavo
+    fp_medida: null
+    estado: ativo
+    familia: aditivos_execucao_contratual
+    especificacao: config/padroes/empenho_acima_do_credito.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.execucao_acima_do_valor_antes_do_aditivo:
     modulo: compliance_agent/padroes/execucao_acima_do_valor_antes_do_aditivo.py
     simbolo: varrer
