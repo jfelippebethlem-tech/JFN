@@ -346,3 +346,18 @@ def test_negativo_desconto_parecido_nao_e_percentual_fixo():
     r = random.Random(5)
     assert "markup_uniforme" not in tipos(proposta(**BASE), proposta("BETA GESTAO", 2, "1000002",
                                                                      fator=lambda i: r.uniform(.92, .95)))
+
+
+def test_negativo_percentual_fixo_em_poucos_itens_da_lista(monkeypatch):
+    """330002/005946/2024 (ENEX × GEOLOGUS): 6 itens de mão de obra a −22,13% numa lista de centenas — desconto linear
+    sobre a tabela oficial de obras, não planilha derivada."""
+    r1, r2 = random.Random(21), random.Random(22)
+    unicos = lambda r, nome: [{"descricao": f"{nome} exclusivo {chr(65 + i % 26)}{chr(65 + i // 26)} " * 3,
+                               "valor_unitario": round(r.uniform(5, 900), 2)} for i in range(60)]
+    a = lista("1000001", "ALFA", [10.0 + 3.37 * i for i in range(8)])["_itens"]
+    b = [{**i, "valor_unitario": round(i["valor_unitario"] * .78, 2)} for i in a]
+    monkeypatch.setattr(A, "_casados", lambda ia, ib: (a, b))
+    pecas = lista("1000001", "ALFA SERVICOS", []), lista("1000002", "BETA GESTAO", [])
+    listas = iter((a, b, a + unicos(r1, "alfa"), b + unicos(r2, "beta")))
+    monkeypatch.setattr(A, "itens", lambda pg: next(listas))
+    assert "markup_uniforme" in tipos(*pecas) and "markup_uniforme" not in tipos(*pecas)

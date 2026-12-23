@@ -37,6 +37,7 @@ RX_RODAPE = re.compile(r"([^\n]{4,110}?)\s*\((\d{7,10})\)\s*SEI\s+(?:SEI-?\s*)?(
 MIN_VALORES = 40              # valores quebrados distintos por proposta para a comparação valer
 COPIA_MIN = 0.40              # fração do menor conjunto em comum (concorrentes medidos: ≤ 0,11)
 MIN_ITENS_PCT = 5             # itens casados para falar em percentual fixo
+COBERTURA_PCT = 1 / 3         # da menor lista: percentual fixo em 6 de 250 itens era a tabela oficial (330002/005946/2024)
 CV_PCT = 0.01                 # dispersão da razão: com 0,02, diferenças de −5% a −8% saíam «fixas» (100005/008369/2023)
 ITENS_MAX = 250               # por empresa: o casamento por semelhança é n × m (070002/015401/2022 passava de 60 s)
 CHARS_MAX = 300_000           # da peça: a tabela de preços vem no começo, atestados e certidões depois
@@ -287,6 +288,8 @@ def comparar(pecas: list[dict], texto_do_orgao: str = "", referencias: list[tupl
                         ("markup_linear", CP.markup_linear(ia, ib, MIN_ITENS_PCT)),
                         ("precos_identicos", CP.precos_identicos(ia, ib, MIN_ITENS_PCT)),
                         ("valores_em_comum", valores_em_comum(x["valores"], y["valores"], v3 | ref))):
+            if r and tipo.startswith("markup") and r["n_itens"] < COBERTURA_PCT * min(len(x["itens"]), len(y["itens"])):
+                continue
             if r and tipo == "valores_em_comum":
                 comuns = (x["valores"] & y["valores"]) - v3 - ref
                 usam_reais = min(len(x["reais"]), len(y["reais"])) >= 3        # planilha de posto não escreve «R$»

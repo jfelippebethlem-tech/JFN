@@ -1507,6 +1507,33 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  sei.PropostasGemeasAutos:
+    modulo: compliance_agent/sei/propostas_autos.py
+    simbolo: regra
+    afirma: Indício de propostas de empresas diferentes com preços iguais, percentual fixo de diferença ou valores quebrados repetidos nos autos
+    fonte: []
+    grava: sombra.laudos_v2 (regras_codigo do laudo, pela perícia)
+    consome:
+    - pericia
+    manchete: false
+    controle_positivo: tests/test_propostas_autos.py::test_regra_so_fala_quando_ha_o_que_apontar
+    controle_negativo: tests/test_propostas_autos.py::test_negativo_concorrentes_reais_com_o_mesmo_piso_da_convencao
+    hipoteses_inocentes:
+    - hipotese: preço que o órgão já publicara no edital ou termo de referência
+      excluida_por: compliance_agent/sei/propostas_autos.py:comparar
+    - hipotese: proposta refeita depois de conhecer o preço da primeira colocada (LC 123)
+      excluida_por: compliance_agent/sei/propostas_autos.py:_primeira
+    - hipotese: CNPJ do comprador tomado por fornecedor, ou a mesma empresa em dois documentos
+      excluida_por: compliance_agent/sei/propostas_autos.py:do_processo
+    - hipotese: desconto linear sobre a tabela oficial de obras em parte da lista
+      excluida_por: compliance_agent/sei/propostas_autos.py:comparar
+    dominio: processos do SEI com propostas de 2 ou mais empresas em texto
+    fp_medida: null
+    estado: sem_varredura
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   det.JAtestadoCruzado:
     modulo: compliance_agent/detectores/j_atestado_cruzado.py
     simbolo: JAtestadoCruzado
