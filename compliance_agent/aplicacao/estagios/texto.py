@@ -171,6 +171,25 @@ def gravar_lateral(p: Path, dados: dict) -> str:
     return sha256_bytes(corpo)
 
 
+def renovar_lateral(p: Path, sha: str | None) -> tuple[dict, str] | None:
+    """O lateral `p` cujo sha256 é `sha`, buscado no espelho quando a cópia DESTE nó é outra. None = o espelho também não
+    a tem. 23/12/2026: outro nó refez o texto, o PG e o espelho mudaram e o it-campo seguiu lendo a cópia velha («não
+    confere com o sha256») — `ler_lateral` só vai ao espelho quando o arquivo NÃO existe. Só troca a cópia se conferir."""
+    alvo = _espelho_texto(p) if sha and os.environ.get("JFN_NO") != NO_CANONICO else None
+    if not alvo:
+        return None
+    novo = p.with_name(p.name + f".novo{os.getpid()}")
+    try:
+        subprocess.run(["rsync", "--checksum", "--timeout=60", f"{alvo[0]}:{alvo[1]}", str(novo)],
+                       capture_output=True, text=True, timeout=180)
+        if not novo.exists() or sha256_bytes(novo.read_bytes()) != sha:
+            return None
+        os.replace(novo, p)
+    finally:
+        novo.unlink(missing_ok=True)
+    return ler_lateral(p)
+
+
 def ler_lateral(p: Path) -> tuple[dict, str] | None:
     try:
         corpo = p.read_bytes()

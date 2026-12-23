@@ -300,6 +300,8 @@ def _texto_gravado(tr: dict, etapa: str) -> tuple[str | None, str]:
     if lat is None:
         return None, f"lateral do {etapa} ausente ou ilegível"
     if lat[1] != par.get("lateral_sha"):
+        lat = T.renovar_lateral(p, par.get("lateral_sha"))
+    if lat is None:
         return None, f"lateral do {etapa} não confere com o sha256 gravado no PG"
     if etapa == "E5":
         if lat[0].get("compostas") is None:

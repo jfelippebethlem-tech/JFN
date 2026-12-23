@@ -368,3 +368,34 @@ def test_pdf_deslocado_pela_recaptura_e_achado_em_retomada(pg, tmp_path, monkeyp
     certo.write_bytes(b"%PDF outro")                                    # conteúdo diferente nunca passa pelo certo
     with pytest.raises(RuntimeError, match="não está no disco"):
         T.localizar_binario(con, PROC, "sei:90000001", sha)
+
+
+def test_copia_velha_do_lateral_e_trocada_pela_do_espelho_so_quando_confere(monkeypatch, tmp_path):
+    """23/12/2026: 4 processos parados porque o it-campo lia a própria cópia velha do texto; o espelho tinha a certa."""
+    import subprocess
+
+    from compliance_agent.aplicacao.estagios import fatos as F
+    monkeypatch.setenv("JFN_NO", "itcampo")
+    monkeypatch.setenv("JFN_TEXTO_ESPELHO", "no-falso:base")
+    monkeypatch.setattr(T, "raiz_texto", lambda: tmp_path)
+    p = tmp_path / "proc" / "doc.e4.json"
+    p.parent.mkdir()
+    certo = json.dumps({"paginas": [], "v": 2}).encode()
+    p.write_text('{"v": 1}')
+    espelho = {"corpo": b'{"v": 3}'}
+
+    def rsync(cmd, **k):
+        Path(cmd[-1]).write_bytes(espelho["corpo"])
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setattr(T.subprocess, "run", rsync)
+    monkeypatch.setattr(T, "texto_composto", lambda d: "texto certo")
+    tr = {"saida_sha": T.sha256_texto("texto certo"),
+          "parametros": {"lateral": str(p), "lateral_sha": T.sha256_bytes(certo)}}
+    texto, motivo = F._texto_gravado(tr, "E4")               # o espelho também diverge: recusa e não toca na cópia
+    assert texto is None and "não confere" in motivo and p.read_text() == '{"v": 1}'
+    espelho["corpo"] = certo
+    assert F._texto_gravado(tr, "E4") == ("texto certo", "")
+    assert p.read_bytes() == certo and [x.name for x in p.parent.iterdir()] == ["doc.e4.json"]
+    monkeypatch.setenv("JFN_NO", T.NO_CANONICO)              # o nó do espelho não busca em si mesmo
+    p.write_text('{"v": 1}')
+    assert F._texto_gravado(tr, "E4")[0] is None
