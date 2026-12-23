@@ -29,6 +29,7 @@ def test_chaves_cobrem_os_setups_do_dono_e_cada_uma_tem_a_sua_variavel():
         "pericia_planilha_inicio": "JFN_PERICIA_PLANILHA_INICIO",
         "pericia_enxugar": "JFN_PERICIA_ENXUGAR",
         "pericia_dupla": "JFN_PERICIA_DUPLA",
+        "pericia_repetidos_curtos": "JFN_PERICIA_REPETIDOS_CURTOS",
         "pericia_so_api": "JFN_PERICIA_SO_API",
         "api_so_lote": "JFN_API_SO_LOTE",
         "autorizacao_paga": "JFN_LLM_AUTORIZACAO_PAGA",

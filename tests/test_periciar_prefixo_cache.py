@@ -105,3 +105,17 @@ def test_partes_dos_fatos_separam_a_linha_do_tempo_mesmo_quando_ela_enche_o_teto
     curto = len("\n".join(linha)) + 1                                  # 16/12: a linha do tempo enche o teto
     linha2, resto2, fora2 = P.partes_fatos(fatos, {"d1"}, teto=curto)
     assert linha2 == linha and resto2 == [] and fora2 == 2
+
+
+# ── 23/12/2026: do 4º achado do mesmo ponto em diante, só a prova ────────────────────────────────────────
+def test_pontos_repetidos_contam_so_achado_completo_e_o_aviso_fica_fora_do_prefixo(monkeypatch):
+    def f(n, **kw):
+        return {"execucao": {"rejeitado": None, "achados": [{"ponto": "X5", "hipotese_inocente": "h", **kw}] * n}}
+    assert P.pontos_repetidos([]) == [] and P.pontos_repetidos([f(2)]) == [] and P.pontos_repetidos([f(2), f(1)]) == ["X5"]
+    assert P.pontos_repetidos([f(9, hipotese_inocente="")]) == []              # curto não conta: o completo existe antes
+    assert P.pontos_repetidos([{"_absteve": "x"}, {"execucao": {"rejeitado": "x", "achados": f(5)["execucao"]["achados"]}}]) == []
+    monkeypatch.delenv(P.ENV_REPETIDOS_CURTOS, raising=False)
+    assert P.aviso_repetidos(["X5"]) == ""
+    monkeypatch.setenv(P.ENV_REPETIDOS_CURTOS, "1")
+    a = P.aviso_repetidos(["X5"])
+    assert P.aviso_repetidos([]) == "" and "X5" in a and "grau 2" in a and "TODO" in a and "\n" not in a

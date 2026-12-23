@@ -855,6 +855,35 @@ def aviso_esgotados(esg: dict[str, list[str]] | None) -> str:
             f"mostra vai em `achados` (inclusive o que depende de documento de outra fatia), e cada ponto é decidido")
 
 
+# 23/12/2026 MEDIDO (23.878 achados, 1.037 processos): 71% repetem um ponto já apontado no mesmo processo e 47% vêm depois do
+# 3º, cada um com descrição, hipótese inocente e discriminante por extenso. Com o interruptor `pericia_repetidos_curtos` a
+# fatia sabe quais pontos já têm 3 achados: nesses, o fato do MESMO tipo e grau 1 vem só com a prova. Nada deixa de ser apontado.
+ENV_REPETIDOS_CURTOS = "JFN_PERICIA_REPETIDOS_CURTOS"
+REPETIDO_DESDE = 3
+NOTA_REPETIDO = "mais um caso do mesmo ponto: a explicação completa está nos primeiros achados dele"
+
+
+def pontos_repetidos(contribs: list[dict]) -> list[str]:
+    """Os pontos com `REPETIDO_DESDE` ou mais achados COMPLETOS com citação conferida nas fatias já julgadas do processo."""
+    n: dict[str, int] = {}
+    for c in contribs:
+        for e in c.values():
+            if isinstance(e, dict) and not e.get("rejeitado"):
+                for a in e.get("achados") or []:
+                    if a.get("ponto") and a.get("hipotese_inocente"):
+                        n[a["ponto"]] = n.get(a["ponto"], 0) + 1
+    return sorted(k for k, v in n.items() if v >= REPETIDO_DESDE)
+
+
+def aviso_repetidos(pontos: list[str] | None) -> str:
+    if not pontos or os.environ.get(ENV_REPETIDOS_CURTOS, "0").strip() != "1":
+        return ""
+    return (f" — o laudo já explicou {REPETIDO_DESDE} ou mais achados nestes pontos: {', '.join(pontos)}. Continue apontando TODO "
+            "fato novo deles; se for do mesmo tipo e de grau 1, mande só `doc_id`, `citacao`, `descricao` em até 15 palavras, "
+            "`grau`, `ponto`, `forca_prova`, `valor_em_risco`, `consequencia` e `\"repete\": true`. Fato de outro tipo, contradição ou grau 2 "
+            "segue COMPLETO, com todos os campos")
+
+
 ENV_INDICE = "JFN_PERICIA_INDICE"
 TETO_INDICE = 12_000
 _RX_TITULO = re.compile(r"[^\w \-/().,ºª°]+")
@@ -878,7 +907,8 @@ def indice_do_processo(p: Preparo) -> list[str]:
 
 def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: dict,
                   sinais: list[dict] | None = None, ficha: dict | None = None,
-                  regras: list | None = None, esgotados: dict[str, list[str]] | None = None) -> tuple[str, str]:
+                  regras: list | None = None, esgotados: dict[str, list[str]] | None = None,
+                  repetidos: list[str] | None = None) -> tuple[str, str]:
     """(sistema, instruções) da fatia. O CÉREBRO entra AQUI — nas instruções, fora do bloco de dados; os documentos
     vão à parte (`fatia.documentos`) e só o `prompt_seguro.montar` (do gateway) os põe entre os marcadores."""
     from compliance_agent.reporting.intel_base import moeda
@@ -889,7 +919,8 @@ def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: d
         pago += (f"; desse total, R$ {moeda(publico)} têm ÓRGÃO ou ente público como credor (repasse, tributo ou "
                  "retenção), não fornecedor: não atribua esse valor ao contratado")
     nao_lidas = ", ".join(f"{x['doc_id']} ({x['motivo']})" for x in p.pecas_nao_lidas[:20]) or "nenhuma"
-    linhas = [f"PROCESSO {p.processo} — fatia {fatia.idx + 1} de {len(p.fatias)}{aviso_esgotados(esgotados)}",
+    linhas = [f"PROCESSO {p.processo} — fatia {fatia.idx + 1} de {len(p.fatias)}{aviso_esgotados(esgotados)}"
+              + aviso_repetidos(repetidos),
               f"PAGAMENTO: {pago}",
               f"COBERTURA DO PROCESSO: {p.cobertura.get('fracao')} do texto em {len(p.fatias)} fatia(s); peças não lidas: "
               f"{nao_lidas}",
@@ -1025,6 +1056,8 @@ def validar_eixo(nome: str, bruto, originais: dict, mapa: dict, *, ob_paga: floa
             r = {**r, "grau": 1, "nota": "grau 2 sem norma violada vira 1 (R4)"}
         if r["estado"] == E8.VERIFICADO and r["grau"] == 2 and r["forca_prova"] != "direta":
             r = {**r, "grau": 1, "nota": f"grau 2 sem prova direta ({r['forca_prova']}) vira 1 (R10)"}
+        if a.get("repete") is True and not r.get("nota"):
+            r = {**r, "nota": NOTA_REPETIDO}
         (validos if r["estado"] == E8.VERIFICADO else fora).append(r)
     nota = None
     if g in (1, 2):
@@ -1675,7 +1708,7 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
             r = juiz.do_lote(f.chave)
         else:
             sis, instr = montar_prompt(p, f, ob_paga=ob_paga, cerebro=cerebro, sinais=sinais, ficha=ficha,
-                                       regras=regras, esgotados=esgotados(contribs))
+                                       regras=regras, esgotados=esgotados(contribs), repetidos=pontos_repetidos(contribs))
             r = juiz(sis, instr + regua, f.documentos)
         if r is None:
             raise SemCota(f"{processo}: juiz sem cota na fatia {f.idx} de {len(p.fatias)} ({len(p.originais)} peça(s) "

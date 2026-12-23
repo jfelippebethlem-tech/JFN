@@ -113,6 +113,10 @@ CHAVES: dict[str, Chave] = {
                            "1 = o Sonnet 5.6 lê toda fatia e o Opus relê só a que tem fato de peso (nota 2, encargo de mora, "
                            "despesa sem contrato, pago a mais); o Opus prevalece (dono 23/12; medido: 41 de 41 graves, ~10% "
                            "das fatias relidas) — estagios/periciar.sobe_ao_revisor"),
+    "pericia_repetidos_curtos": Chave("JFN_PERICIA_REPETIDOS_CURTOS", "bool", "0",
+                                      "1 = do 4º achado do mesmo ponto em diante, o de grau 1 e do mesmo tipo vem só com a prova "
+                                      "(71% dos achados repetem ponto já apontado no processo) — "
+                                      "estagios/periciar.pontos_repetidos; ligar só depois do teste de qualidade"),
     "pericia_lacunas_enxutas": Chave("JFN_PERICIA_LACUNAS_ENXUTAS", "bool", "0",
                                      "1 = a fatia é avisada do teto real de lacunas/diligências do laudo (73% das "
                                      "geradas eram descartadas na consolidação; 41–46% do texto da resposta) — "
