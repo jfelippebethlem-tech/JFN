@@ -103,25 +103,48 @@ def _ler_json(p: Path) -> dict:
         return {}
 
 
-def apurar(outdir: Path, ja_tinha: set[str], restritos: set[str]) -> dict:
+DONOS = Path("_retomada") / "donos.json"        # onde `tools/sei_integra_completa.py` o grava. Até 23/12/2026 líamos a raiz da
+#                                                 pasta: a trava do arquivo de outro documento nunca disparou
+
+
+def donos_por_sha(con, processo: str) -> dict[str, set[str]]:
+    """{sha256: documentos do processo que já têm esses bytes} — para `apurar` não dar o arquivo de um a outro."""
+    d: dict[str, set[str]] = {}
+    for k, s in con.execute("SELECT doc_id, sha256 FROM versoes WHERE processo = %s AND hash_de = 'binario'", (processo,)):
+        d.setdefault(s, set()).add(k)
+    return d
+
+
+def apurar(outdir: Path, ja_tinha: set[str], restritos: set[str], conhecidos: dict[str, set[str]] | None = None,
+           desde: float = 0.0) -> dict:
     """Do manifesto da captura: versões novas (doc_id, i, arquivo, sha256, id_documento, título), omitidos e o resumo
-    da conferência por marcador. `ja_tinha` = doc_id com versão ANTES desta captura (o delta os pulou de propósito)."""
+    da conferência por marcador. `ja_tinha` = doc_id com versão ANTES desta captura (o delta os pulou de propósito).
+    Arquivo que JÁ ESTAVA na pasta (mais velho que `desde`) e cujos bytes o PG conhece como de OUTRO documento
+    (`conhecidos`) não vira versão deste e sai do lugar (`_trocados/`): em 23/12/2026 a pasta que misturava arquivos de
+    dois nós tinha dado a «Ordem Bancária 2025OB0347» o conteúdo de um checklist. Baixado agora, os bytes iguais são o
+    mesmo anexo juntado duas vezes, e valem."""
     man = _ler_json(outdir / "manifest.json")
     entradas = [e for e in (man.get("docs") or []) if isinstance(e, dict)]
     if not entradas:
         raise RuntimeError(f"captura sem manifesto/documentos em {outdir}")
     ids = DI.ids_documentos([{"titulo": e.get("titulo", ""), "i": e.get("i")} for e in entradas])
-    donos = _ler_json(outdir / "donos.json")
+    donos = _ler_json(outdir / DONOS)
     versoes, omitidos, restr, sem_dono = [], [], [], []
     for k, e in zip(ids, entradas):
         idd = str(e.get("id_documento") or "")
         fp = outdir / str(e.get("arquivo") or "")
         tem_arquivo = bool(e.get("ok")) and fp.is_file() and fp.stat().st_size > 0
+        sha = sha256_arquivo(fp) if tem_arquivo else ""
         if tem_arquivo and donos.get(fp.name) not in (None, idd):
             sem_dono.append(k)                  # arquivo de OUTRO documento no lugar: não vira versão deste
             tem_arquivo = False
+        elif tem_arquivo and fp.stat().st_mtime < desde and k not in (conhecidos or {}).get(sha, {k}):
+            sem_dono.append(k)
+            (outdir / "_trocados").mkdir(exist_ok=True)
+            fp.replace(outdir / "_trocados" / f"{fp.stem}.{sha[:12]}{fp.suffix}")
+            tem_arquivo = False
         if tem_arquivo:
-            versoes.append({"doc_id": k, "i": e.get("i"), "arquivo": fp.name, "sha256": sha256_arquivo(fp),
+            versoes.append({"doc_id": k, "i": e.get("i"), "arquivo": fp.name, "sha256": sha,
                             "id_documento": idd, "titulo": e.get("titulo", ""), "via": e.get("via")})
         elif k in ja_tinha:
             continue
@@ -280,7 +303,7 @@ def afastar_invalidos(con, processo: str, outdir: Path) -> list[str]:
     if not inval or not outdir.is_dir():
         return []
     shas = {sh for _, sh, _ in inval}
-    donos = _ler_json(outdir / "donos.json")
+    donos = _ler_json(outdir / DONOS)
     alvo_ids = {i for _, _, i in inval if i}
     cands = [outdir / n for n, idd in donos.items() if idd in alvo_ids]
     cands += [outdir / "_retomada" / f"{i}.pdf" for i in alvo_ids]
@@ -293,9 +316,9 @@ def afastar_invalidos(con, processo: str, outdir: Path) -> list[str]:
             movidos.append(fp.name)
             donos.pop(fp.name, None)            # o dono era do arquivo que saiu: a retomada não o procura mais
     if movidos:
-        tmp = outdir / "donos.json.tmp"
+        tmp = outdir / DONOS.with_suffix(".tmp")
         tmp.write_text(json.dumps(donos, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(outdir / "donos.json")
+        tmp.replace(outdir / DONOS)
     return movidos
 
 
@@ -338,7 +361,7 @@ def espelhar(outdir: Path, no: str | None) -> dict | None:
 
 
 def capturar(con, nav, processo: str, ctx: Contexto, raiz: Path, lente: list[str]) -> dict:
-    inicio = time.strftime("%Y-%m-%d %H:%M:%S%z")
+    inicio, t0 = time.strftime("%Y-%m-%d %H:%M:%S%z"), time.time()
     ja = com_binario(con, processo)
     vig = con.execute("SELECT docs FROM arvore_leitura WHERE processo = %s ORDER BY id DESC LIMIT 1",
                       (processo,)).fetchone()
@@ -346,7 +369,7 @@ def capturar(con, nav, processo: str, ctx: Contexto, raiz: Path, lente: list[str
         ja -= set(A.retificados([d["doc_id"] for d in vig[0]], vig[0], A.identidade_capturada(con, processo)))
     afastar_invalidos(con, processo, Path(raiz) / f"integra_{PI.pasta(processo)}")
     outdir = nav.capturar(processo, guardados_do_pg(con, processo), raiz)
-    ap = apurar(outdir, ja, restritos_da_arvore(con, processo))
+    ap = apurar(outdir, ja, restritos_da_arvore(con, processo), donos_por_sha(con, processo), t0)
     esp = espelhar(outdir, ctx.no)              # antes de gravar: versão no PG só com o arquivo onde o E4 lê
     ef = gravar(con, processo, ap, ctx, outdir, inicio, lente)
     if esp:

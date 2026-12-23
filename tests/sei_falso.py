@@ -48,7 +48,8 @@ class SEIFalso:
         outdir.mkdir(parents=True, exist_ok=True)
         plano = CD.plano_de_captura(self.docs, CD.carregar_guardados(guardados))
         manter = {e["i"] for e in plano["manter"]}
-        donos_p = outdir / "donos.json"
+        donos_p = outdir / "_retomada" / "donos.json"          # o lugar do de verdade (tools/sei_integra_completa.DONOS)
+        donos_p.parent.mkdir(exist_ok=True)
         donos = json.loads(donos_p.read_text()) if donos_p.exists() else {}
         alvo = [i for i in range(len(self.docs)) if i not in manter and not self.docs[i].get("restrito")
                 and donos.get(f"{i:03d}.pdf") != CD._id_documento(self.docs[i])]

@@ -4,6 +4,7 @@ do "Gerar PDF" pego na conferência (efeito falha) e recapturado SOZINHO na tent
 (não é omitido), arquivo de outro dono recusado, versões sha256 no PG, idempotência e, depois de convergir, o E2 diz
 "sem mudança" e o E3 não é acionado. Navegador sempre FALSO (tests/sei_falso.py); PG só em esquema temporário."""
 import json
+from pathlib import Path
 
 import pytest
 import yaml
@@ -37,10 +38,11 @@ def _e3(nome, ficha, raiz):
 # ── puro ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def _manifesto(tmp_path, docs, ok, donos=None):
     out = tmp_path / "integra_x"
-    out.mkdir()
+    out.mkdir(parents=True)
     for i in ok:
         (out / f"{i:03d}.pdf").write_bytes(b"%PDF " + str(i).encode())
-    (out / "donos.json").write_text(json.dumps(donos if donos is not None else
+    (out / "_retomada").mkdir()
+    (out / C.DONOS).write_text(json.dumps(donos if donos is not None else
                                                {f"{i:03d}.pdf": str(500_000 + i) for i in ok}))
     (out / "manifest.json").write_text(json.dumps({"completo": True, "docs": [
         {"i": i, "arquivo": f"{i:03d}.pdf", "titulo": x["t"], "id_documento": str(500_000 + i), "ok": i in ok}
@@ -57,6 +59,23 @@ def test_apurar_omitido_restrito_e_arquivo_de_outro_dono(tmp_path):
     assert [o["doc_id"] for o in ap["omitidos"]] == ["sei:90000001", "sei:90000003"]
     assert ap["restritos"] == ["sei:90000004"]                          # restrito declarado, não omitido
     assert ap["versoes"][0]["sha256"] == C.sha256_arquivo(out / "000.pdf")
+
+
+def test_apurar_nao_da_o_arquivo_de_um_documento_a_outro(tmp_path):
+    """23/12/2026: 070002/009772/2024 sei:114324041 (checklist) gravado como a Ordem Bancária 2025OB0347."""
+    import time
+
+    from tools import sei_integra_completa as SI
+    assert C.DONOS == Path(SI.RETOMADA) / SI.DONOS                      # a trava lê onde a captura grava
+    out = _manifesto(tmp_path, arvore_falsa(3), ok={0, 1, 2})
+    sha = [C.sha256_arquivo(out / f"{i:03d}.pdf") for i in range(3)]
+    conhecidos = {sha[1]: {"sei:90000000"}, sha[2]: {"sei:90000002"}}
+    ap = C.apurar(out, set(), set(), conhecidos, desde=time.time() + 60)
+    assert [v["doc_id"] for v in ap["versoes"]] == ["sei:90000000", "sei:90000002"] and ap["sem_dono"] == ["sei:90000001"]
+    assert not (out / "001.pdf").exists() and list((out / "_trocados").iterdir()), "sai do lugar (guardado) e será baixado"
+    out2 = _manifesto(tmp_path / "b", arvore_falsa(3), ok={0, 1, 2})
+    ap = C.apurar(out2, set(), set(), conhecidos, desde=time.time() - 60)
+    assert len(ap["versoes"]) == 3, "baixado agora com os mesmos bytes: é o mesmo anexo juntado duas vezes"
 
 
 def test_apurar_sem_manifesto_e_erro(tmp_path):

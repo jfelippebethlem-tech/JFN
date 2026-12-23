@@ -269,14 +269,21 @@ def test_manifesto_antigo_no_no_nao_impede_trazer_a_captura_nova(pg, tmp_path, m
     con.execute("INSERT INTO aquisicao(id, fonte, detalhe) VALUES ('e3:y', 'sei:e3', %s)", (json.dumps({"outdir": str(out)}),))
     con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de, aquisicao_id) VALUES "
                 "(%s, 'sei:90000001', %s, 0, 'sei:e3', 'x', 'binario', 'e3:y')", (PROC, sha))
+    (out / "000.pdf").write_bytes(b"%PDF outro documento, desta maquina")
     trazidas = []
 
     def trazer(d, *_):                                                  # a cópia canônica (VM-2) tem o PDF
-        trazidas.append(d); (d / "000.pdf").write_bytes(canonico.read_bytes()); return True
+        trazidas.append(d)
+        d.mkdir()
+        (d / "manifest.json").write_bytes((out / "manifest.json").read_bytes())
+        (d / "000.pdf").write_bytes(canonico.read_bytes())
+        return True
     monkeypatch.setattr(T, "trazer_captura", trazer)
-    assert T.localizar_binario(con, PROC, "sei:90000001", sha) == out / "000.pdf"
-    assert trazidas == [out]                                            # uma vez só
-    assert T.localizar_binario(con, PROC, "sei:90000001", sha) == out / "000.pdf" and len(trazidas) == 1
+    fora = tmp_path / f"integra_y{T.DE_OUTRO_NO}espelho"
+    assert T.localizar_binario(con, PROC, "sei:90000001", sha) == fora / "000.pdf"
+    assert trazidas == [fora]                                           # uma vez só
+    assert T.localizar_binario(con, PROC, "sei:90000001", sha) == fora / "000.pdf" and len(trazidas) == 1
+    assert b"desta maquina" in (out / "000.pdf").read_bytes(), "o 000.pdf daqui é outro documento e não é sobrescrito"
 
 
 def test_captura_ausente_no_no_e_trazida_da_vm2(tmp_path, monkeypatch):

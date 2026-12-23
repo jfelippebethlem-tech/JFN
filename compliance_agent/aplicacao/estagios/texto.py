@@ -361,6 +361,11 @@ def _anotar(host: str, r) -> None:
         _FALHAS_RSYNC.append(f"{host} rc={r.returncode} {(getattr(r, 'stderr', '') or '').strip()[-160:]}")
 
 
+# 23/12/2026: o arquivo trazido pela POSIÇÃO (`064.pdf`) caía na pasta da captura deste nó, em cima do 064 daqui, que é
+# outro documento. O que vem de fora mora em pasta própria; a da captura só a captura escreve.
+DE_OUTRO_NO = "__de_"
+
+
 def _rsync_de(host: str, base: str, outdir: Path, rsync_remoto: str | None = None,
               so_do: tuple[str, str] | None = None) -> bool:
     """`so_do` = (processo, doc_id): traz o manifesto e só os arquivos desse documento. 16/12/2026: a pasta inteira
@@ -369,7 +374,7 @@ def _rsync_de(host: str, base: str, outdir: Path, rsync_remoto: str | None = Non
     import tempfile
     outdir.mkdir(parents=True, exist_ok=True)
     cmd = ["rsync", "-a", "--checksum", "--timeout=120"] + ([f"--rsync-path={rsync_remoto}"] if rsync_remoto else [])
-    origem = f"{host}:{base.rstrip('/')}/{outdir.name}/"
+    origem = f"{host}:{base.rstrip('/')}/{outdir.name.partition(DE_OUTRO_NO)[0]}/"
     if so_do is None:
         r = subprocess.run(cmd + [origem, f"{outdir}/"], capture_output=True, text=True, timeout=900)
         _anotar(host, r)
@@ -464,15 +469,13 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
             raise ErroPermanente(f"{processo} {doc_id}: versão binária {sha[:12]} sem aquisição no PG")
         outdir = Path(r[0]) if Path(r[0]).is_absolute() else A.RAIZ / r[0]
         captura = (outdir, r[1], r[2])
-        trouxe = False
-        if not (outdir / "manifest.json").is_file():
-            trouxe = trazer_captura(outdir, r[1], (processo, doc_id))
-        candidatos = _do_manifesto(outdir, processo, doc_id)
+        candidatos = _do_manifesto(outdir, processo, doc_id) if (outdir / "manifest.json").is_file() else []
+        fora = outdir.with_name(f"{outdir.name}{DE_OUTRO_NO}{r[1] or 'espelho'}")
         # 27/11/2026: um manifesto ANTIGO neste nó (captura anterior, PDFs já no frio) não é a captura que gravou
         # esta versão — 46 jobs do E4 em quarentena por isso. Regra: o que decide é a VERSÃO estar no disco, não o
         # manifesto existir; não achou (ou achou outro sha) ⇒ traz a cópia canônica UMA vez e procura de novo.
-        if not trouxe and not any(p.is_file() and sha256_arquivo(p) == sha for p in candidatos) and trazer_captura(outdir, r[1], (processo, doc_id)):
-            candidatos = _do_manifesto(outdir, processo, doc_id)
+        if not any(p.is_file() and sha256_arquivo(p) == sha for p in candidatos) and trazer_captura(fora, r[1], (processo, doc_id)):
+            candidatos += _do_manifesto(fora, processo, doc_id)
     # 21/12/2026: a árvore ganhou documento, a numeração andou (144.pdf → 149.pdf) e o arquivo do nome passou a ser OUTRO
     # documento. Desistir aqui prendeu 505 jobs cujo binário o índice por sha conhecia (505 de 505). O nome errado só
     # encerra se nem a nuvem nem o índice tiverem o sha.
