@@ -131,3 +131,19 @@ def test_leitura_que_terminou_acorda_o_fatos_estacionado(con):
     assert PU.acordar_leitura_completa(con) == 1
     assert {r[0] for r in con.execute("SELECT chave FROM jobs WHERE tipo = 'fatos' AND disponivel_em <= now()")} == {"fatos:pronto"}
     assert PU.acordar_leitura_completa(con) == 0
+
+
+@precisa_pg
+def test_fatos_de_processo_completo_passa_na_frente(con, esquema_tmp):  # noqa: F811
+    """23/12/2026: 820 processos completos no meio de 7.278 «esperando texto»; as vagas iam para quem seria barrado."""
+    con.execute(f"CREATE TABLE {esquema_tmp}.ocr_conferencia(processo text, estado text)")
+    con.execute(f"INSERT INTO {esquema_tmp}.ocr_conferencia VALUES ('numero', 'a_conferir'), ('completo', 'confirmado')")
+    for p in ("completo", "falta_ocr", "numero", "sem_nada"):
+        fila.enfileirar(con, "fatos", f"fatos:{p}", {"processo": p}, prioridade=42)
+        if p != "sem_nada":
+            fila.enfileirar(con, "texto", f"texto:{p}|1|x", {"processo": p})
+            fila.enfileirar(con, "ocr", f"ocr:{p}|1|x", {"processo": p})
+    con.execute("UPDATE jobs SET estado = 'feito' WHERE tipo IN ('texto', 'ocr') AND chave <> 'ocr:falta_ocr|1|x'")
+    assert PU.adiantar_fatos_completos(con, esquema_tmp) == 1
+    assert con.execute("SELECT chave FROM jobs WHERE prioridade = %s", (PU.PRIORIDADE_COMPLETO,)).fetchall() == [("fatos:completo",)]
+    assert PU.adiantar_fatos_completos(con, esquema_tmp) == 0

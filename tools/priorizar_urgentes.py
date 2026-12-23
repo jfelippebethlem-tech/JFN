@@ -174,6 +174,24 @@ def acordar_leitura_completa(con) -> int:
         "AND j.iniciado_em < m.q AND NOT EXISTS (SELECT 1 FROM pend WHERE pend.p = m.p)").rowcount
 
 
+PRIORIDADE_COMPLETO = 37        # logo atrás da perícia (36), à frente de qualquer `fatos` que ainda espera texto
+
+
+def adiantar_fatos_completos(con, esquema_captura: str = "public") -> int:
+    """`fatos` do processo com TODO o texto lido e conferido passa na frente dos que vão ser barrados na porta.
+    23/12/2026 MEDIDO: 820 completos no meio de 7.278; as vagas iam para quem voltava «esperando texto»."""
+    if con.execute("SELECT to_regclass(%s)", (f"{esquema_captura}.ocr_conferencia",)).fetchone()[0] is None:
+        return 0
+    return con.execute(
+        "WITH u AS MATERIALIZED (SELECT payload->>'processo' AS p FROM jobs WHERE tipo IN ('arvore', 'capturar', 'texto', "
+        "'ocr', 'confirmar_ocr') GROUP BY 1 HAVING count(*) FILTER (WHERE estado IN ('fila', 'reservado', 'quarentena', "
+        "'falhou_efeito')) = 0 AND count(*) FILTER (WHERE estado = 'feito' AND tipo <> 'arvore') > 0), "
+        f"c AS MATERIALIZED (SELECT DISTINCT processo AS p FROM {esquema_captura}.ocr_conferencia WHERE estado = 'a_conferir') "
+        "UPDATE jobs j SET prioridade = %s FROM u WHERE u.p = j.payload->>'processo' AND j.tipo = 'fatos' AND "
+        "j.estado = 'fila' AND j.prioridade > %s AND NOT EXISTS (SELECT 1 FROM c WHERE c.p = u.p)",
+        (PRIORIDADE_COMPLETO, PRIORIDADE_COMPLETO)).rowcount
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m tools.priorizar_urgentes")
     ap.add_argument("--aplicar", action="store_true")
@@ -200,6 +218,8 @@ def main(argv: list[str] | None = None) -> int:
                 r["quase prontos"] = n
             if a.aplicar and (n := acordar_leitura_completa(con)):
                 r["leitura completa"] = n
+            if a.aplicar and (n := adiantar_fatos_completos(con)):
+                r["fatos completos"] = n
         else:
             r = {t: con.execute("SELECT count(*) FROM jobs WHERE tipo = %s AND estado = 'fila' AND prioridade = %s "
                                 f"AND {_DO_URGENTE}", (t, p, sorted(procs), sorted(procs))).fetchone()[0]
