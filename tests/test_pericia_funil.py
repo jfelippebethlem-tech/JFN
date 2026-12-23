@@ -129,3 +129,15 @@ def test_data_abertura_e_da_empresa_nao_da_filial(tmp_path):
     c.commit(); c.close()
     assert str(data_abertura("32.410.037/0020-47", db)) == "1967-06-21"
     assert data_abertura("11111111000100", db) is None and data_abertura("99999999000100", db) is None
+
+
+def test_ob_a_ente_publico_separada_de_pagamento_a_fornecedor():
+    """350005/004838/2025: OB da UG 261100 à UG 266500 saía como «pago» num conserto de viatura."""
+    import sqlite3
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE empresas_min (cnpj_basico TEXT, natureza_cod TEXT)")
+    con.execute("INSERT INTO empresas_min VALUES ('42498600', '1023'), ('11222333', '2062')")
+    por = {"266500": [("18/06/2026", 5387372.04)], "42498600000171": [("01/07/2026", 10.0)],
+           "11222333000181": [("02/07/2026", 900.0)], "12345678901": [("02/07/2026", 7.0)]}
+    assert F.pago_a_ente_publico(por, con) == 5387382.04
+    assert F.pago_a_ente_publico({"11222333000181": [("02/07/2026", 900.0)]}, con) == 0.0 == F.pago_a_ente_publico(None, con)

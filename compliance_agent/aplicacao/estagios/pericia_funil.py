@@ -72,6 +72,19 @@ def ob_por_credor_siafe(processo: str, fonte) -> dict[str, list[tuple[str, float
     return out or None
 
 
+def pago_a_ente_publico(ob_por_credor: dict | None, fonte) -> float:
+    """R$ das OB pagas do processo cujo credor é ÓRGÃO: código de UG no campo do credor, ou CNPJ de ente público
+    (`credor_generico.raizes_publicas`). 350005/004838/2025: três OB de R$ 5.387.372,04 da UG 261100 à UG 266500 saíam
+    como «pago» num conserto de viatura. Medido em 23/12/2026: 266 de 2.459 laudos com OB, 169 deles por inteiro.
+    Pode ser repasse, tributo ou retenção: o código só afirma QUEM recebeu."""
+    if not ob_por_credor:
+        return 0.0
+    from compliance_agent.credor_generico import raizes_publicas
+    pub = raizes_publicas(fonte)
+    return round(sum(v for c, xs in ob_por_credor.items() for _, v in xs
+                     if re.fullmatch(r"\d{6}", c.strip()) or (len(c) == 14 and c[:8] in pub)), 2)
+
+
 def _alvo_situacao(cnpj: str | None, cnpj_fato: str | None, ob_por_credor: dict | None) -> tuple[str | None, list | None]:
     """CNPJ cuja situação se mede e as OB pagas A ELE [(data, valor)]: o do contrato (parâmetro); senão o credor-CNPJ que
     mais recebeu OB; o CNPJ dos fatos só vale se for credor. Sem OB a ele: None (a regra fica PENDENTE)."""

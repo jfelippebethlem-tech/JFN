@@ -787,6 +787,9 @@ def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: d
     pago = ("INDISPONÍVEL (SIAFE não consultado) — não é ausência de pagamento" if ob_paga is None else
             f"R$ {moeda(ob_paga)} de OB PAGA no SIAFE (fonte oficial; não negue o pagamento — R7)" if ob_paga > 0 else
             "nenhuma OB paga localizada pelo nº do processo — INDISPONÍVEL, não prova de ausência")
+    if publico := (ficha or {}).get("ob_ente_publico"):
+        pago += (f"; desse total, R$ {moeda(publico)} têm ÓRGÃO ou ente público como credor (repasse, tributo ou "
+                 "retenção), não fornecedor: não atribua esse valor ao contratado")
     nao_lidas = ", ".join(f"{x['doc_id']} ({x['motivo']})" for x in p.pecas_nao_lidas[:20]) or "nenhuma"
     linhas = [f"PROCESSO {p.processo} — fatia {fatia.idx + 1} de {len(p.fatias)}{aviso_esgotados(esgotados)}",
               f"PAGAMENTO: {pago}",
@@ -1581,6 +1584,8 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
                     "n": len((ficha or {}).get("familia", {}).get("cita") or [])
                     + len((ficha or {}).get("familia", {}).get("citado_por") or [])},
         "sinais_e10": sorted({str(x.get("detector")) for x in sinais or []})}
+    if (ficha or {}).get("ob_ente_publico"):
+        laudo["ob_ente_publico"] = ficha["ob_ente_publico"]
     if regras is not None:
         from compliance_agent import pericia_regras as PR
         laudo["regras_codigo"] = {"versao": PR.VERSAO, "resultados": [r.como_dict() for r in regras]}
@@ -1666,6 +1671,8 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         datas_ob = FUNIL.datas_ob_siafe(processo, fonte)
         obs_valores = FUNIL.valores_ob_siafe(processo, fonte)
         ob_por_credor = FUNIL.ob_por_credor_siafe(processo, fonte)
+        if publico := FUNIL.pago_a_ente_publico(ob_por_credor, fonte):
+            ficha = {**ficha, "ob_ente_publico": publico}
     finally:
         fonte.close()
     pg = conectar(payload.get("dsn"), payload.get("esquema"))

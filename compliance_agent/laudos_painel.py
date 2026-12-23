@@ -23,7 +23,7 @@ SELECT l.processo, l.grau_global, l.estado_global, l.modelo, l.prompt_version, l
        l.cobertura->>'leitura', (l.cobertura->>'fracao')::float8,
        CASE WHEN l.laudo->>'ob_paga_estado' = 'VERIFICADO' THEN (l.laudo->>'ob_paga')::float8 END,
        e.grau_max, e.graves, e.n,
-       coalesce(c.em >= l.criado_em, false)
+       coalesce(c.em >= l.criado_em, false), (l.laudo->>'ob_ente_publico')::float8
 FROM "{esq}".laudos_v2 l
 LEFT JOIN (SELECT ref, max(em) AS em FROM "{esq}".conferencia_e12 WHERE alvo = 'laudo' AND estado = 'CONFERIDO' GROUP BY ref) c ON c.ref = l.processo
 CROSS JOIN LATERAL (
@@ -54,9 +54,9 @@ def listar(con=None, esq: str | None = None) -> list[dict]:
         if proprio:
             con.close()
     return [{"processo": p, "rodada": None, "grau_global": g, "grau_max": gm, "eixos_graves": graves or "", "n_achados": int(n or 0),
-             "estado": _estado(est, conf), "modelo": f"claude:{mod}", "versao_prompt": pv, "valor_pago": ob, "criado_em": em[:19],
+             "estado": _estado(est, conf), "modelo": f"claude:{mod}", "versao_prompt": pv, "valor_pago": ob, "valor_ente_publico": pub, "criado_em": em[:19],
              "leitura": lt, "fracao_lida": fr, "regime": None, "origem": "motor"}
-            for p, g, est, mod, pv, em, lt, fr, ob, gm, graves, n, conf in linhas]
+            for p, g, est, mod, pv, em, lt, fr, ob, gm, graves, n, conf, pub in linhas]
 
 
 def _grau(e: dict) -> int | None:
@@ -112,7 +112,7 @@ def detalhe(processo: str, con=None, esq: str | None = None) -> dict | None:
     cob = laudo.get("cobertura") or {}
     nao_lidas = [f"{p.get('titulo') or p.get('doc_id')}: {p.get('motivo')}" for p in laudo.get("pecas_nao_lidas") or []]
     return mascarar_payload({"ok": True, "processo": processo, "origem": "motor", "eixos": eixos, "pecas_nao_lidas": nao_lidas,
-                             "global": {"grau": r[1], "estado": _estado(r[2], r[12]), "modelo": r[3], "versao_prompt": r[4], "criado_em": r[5][:19], "valor_pago": r[8],
+                             "global": {"grau": r[1], "estado": _estado(r[2], r[12]), "modelo": r[3], "versao_prompt": r[4], "criado_em": r[5][:19], "valor_pago": r[8], "valor_ente_publico": r[13],
                                         "cobertura": {"leitura": cob.get("leitura"), "fracao_lida": cob.get("fracao"), "docs_lidos": cob.get("docs_julgados"),
                                                       "docs_com_texto": cob.get("docs_com_texto")}},
                              "historico": [{"rodada": v, "grau": g, "modelo": m, "situacao": "vigente" if vig else "substituída", "versao_prompt": pv, "criado_em": em[:19]}

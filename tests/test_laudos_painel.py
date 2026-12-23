@@ -10,7 +10,7 @@ LAUDO = {"cobertura": {"leitura": "integral", "fracao": 1.0, "docs_julgados": 3,
                    "preco": {"grau": 2, "estado": "PROPOSTA", "motivo": None, "pontos": {"P1": "desconforme", "P2": "conforme"},
                              "achados": [{"grau": 2, "ponto": "P1", "doc_id": "sei:77", "pagina": 3, "citacao": "cotação de CPF 123.456.789-01", "estado": "VERIFICADO",
                                           "descricao": "d", "fundamento": "f", "hipotese_inocente": "h"}]}}}
-LINHA = ("1/2026", None, "INCERTO", "claude-x", "pv3-1", "2026-12-21 10:00:00.1+00", "integral", 1.0, None, 2, "preco", 1, False)
+LINHA = ("1/2026", None, "INCERTO", "claude-x", "pv3-1", "2026-12-21 10:00:00.1+00", "integral", 1.0, None, 2, "preco", 1, False, 9000.0)
 
 
 class _Con:
@@ -24,7 +24,7 @@ class _Con:
 
 def test_lista_no_formato_da_tela():
     x = LP.listar(_Con(), "sombra")[0]
-    assert x["estado"] == "LAUDO · INCERTO" and x["grau_max"] == 2 and x["valor_pago"] is None and x["n_achados"] == 1
+    assert x["estado"] == "LAUDO · INCERTO" and x["grau_max"] == 2 and x["valor_pago"] is None and x["n_achados"] == 1 and x["valor_ente_publico"] == 9000.0
     assert LP._estado("PROPOSTA", True) == "LAUDO · CONFERIDO"
 
 

@@ -516,6 +516,9 @@ def test_ficha_e_sinais_entram_mascarados_e_rotulados_nao_citaveis(tmp_path, mon
     assert "11122233300" not in instr and "[CPF_" in instr                    # credor pessoa física: CPF mascarado
     assert "12345678000190" in instr                                          # CNPJ é público (como nos documentos)
     assert "hipótese inocente a testar: demandas imprevisíveis distintas" in instr
+    assert "ente público como credor" not in instr
+    _, pub = P.montar_prompt(p, p.fatias[0], ob_paga=10000.0, cerebro={}, ficha={**ficha, "ob_ente_publico": 9000.0})
+    assert "R$ 9.000,00 têm ÓRGÃO ou ente público como credor" in pub
     _, sem = P.montar_prompt(p, p.fatias[0], ob_paga=None, cerebro={}, ficha=None)
     assert "FICHA OFICIAL: INDISPONÍVEL" in sem                               # ausência declarada, não 'nada consta'
 
