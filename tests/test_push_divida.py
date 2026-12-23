@@ -26,7 +26,7 @@ class FakeSSH:
         self.scripts: dict[str, list[str]] = {}
 
     def __call__(self, argv, script, timeout):
-        no = "vm2" if "vm2-ts" in argv else "itcampo"
+        no = "vm2" if "vm2-ts" in argv else "vm3" if "vm3-ts" in argv else "itcampo"
         self.scripts.setdefault(no, []).append(script)
         e = self.estado.get(no, "morto")
         if e == "morto":
@@ -116,6 +116,15 @@ def test_selecao_grande_e_dividida_entre_os_dois_sem_perder_arquivo(monkeypatch)
     assert sorted(enviados) == sorted(todos)
     vm2 = len(_testes_no_script(fake.scripts["vm2"][-1]))
     assert vm2 < len(todos) / 2                                  # peso 1 × 4: o it-campo leva a maior parte
+
+
+def test_com_a_vm3_viva_os_tres_dividem_sem_perder_arquivo(monkeypatch):
+    fake = FakeSSH(vm2="vivo", itcampo="vivo", vm3="vivo")
+    monkeypatch.setattr(portao, "_rodar", fake)
+    todos = _testes(portao.LIMIAR_PARALELO + 30)
+    v = portao.executar(SHA, todos, custo={t: 100 for t in todos})
+    assert v.estado == "aprovado" and {r.no for r in v.resultados} == {"vm2", "itcampo", "vm3"}
+    assert sorted(t for no in fake.scripts for t in _testes_no_script(fake.scripts[no][-1])) == sorted(todos)
 
 
 def test_no_que_cai_no_meio_tem_a_parte_refeita_no_outro(monkeypatch):
