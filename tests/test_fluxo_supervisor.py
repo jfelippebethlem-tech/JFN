@@ -625,3 +625,23 @@ def test_laco_preso_nao_mata_trabalho_vivo(con, esquema_tmp, caplog):
         sup.fechar()
     avisos = [r.getMessage() for r in caplog.records if "laço preso" in r.getMessage()]
     assert len(avisos) == 1 and "test_laco_preso" in avisos[0]         # um aviso por trava, com o lugar
+
+
+@precisa_pg
+def test_recarga_pendente_nao_pega_rotina_longa_nova(con, esquema_tmp):
+    """23/12/2026: zelador e inventário se revezavam no it-campo e seguravam a troca de código por mais de 1 h."""
+    fila.enfileirar(con, "eco", "eco:curto")
+    fila.enfileirar(con, "legado:zelador", "legado:zelador:1", {"timeout_s": 7200})
+    sup = _sup(esquema_tmp)
+    lancados = []
+    sup._lancar = lambda job, modo: lancados.append(job.tipo)
+    sup.recarregar_suave()
+    sup._drenando = lambda: False                          # um filho longo antigo ainda segura a recarga
+    try:
+        sup.uma_volta()
+    finally:
+        sup.fechar()
+    assert lancados == ["eco"]
+    estado, tentativas, espera = con.execute("SELECT estado, tentativas, disponivel_em > now() + interval '10 minutes' FROM jobs "
+                                             "WHERE tipo = 'legado:zelador'").fetchone()
+    assert (estado, espera) == ("fila", True) and tentativas == 0

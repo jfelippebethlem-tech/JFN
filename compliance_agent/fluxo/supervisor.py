@@ -764,6 +764,11 @@ class Supervisor:
                 self._falta = (frozenset(k for k, n in livres.items() if n > 0), time.monotonic())
                 break
             for job in jobs:
+                if self._recarga_ate is not None and custa_horas(job):
+                    # 23/12/2026: zelador e inventário do it-campo se revezavam e o nó ficou 1 h+ no código velho; quem já
+                    # roda é esperado, rotina longa NOVA espera a troca (sem gastar tentativa)
+                    fila.adiar(self.con, job.ficha, "recarga de código pendente neste nó")
+                    continue
                 for rec in job.recursos:
                     livres[rec] = livres.get(rec, 0) - 1
                 self._lancar(job, "rodar")
