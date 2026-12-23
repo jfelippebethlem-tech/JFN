@@ -87,3 +87,21 @@ def test_busca_repete_quando_o_firewall_responde_no_lugar_do_json(monkeypatch):
     assert PP.buscar(sessao, "080002/023814/2026") is None and fila == []
     with pytest.raises(RuntimeError, match="no lugar do JSON"):
         PP.resposta_ajax(b"<html>manutencao</html>")
+
+
+def test_registro_orfao_do_indice_nao_e_publico_e_nao_vira_falha():
+    """O índice cita o processo, o servidor não o abre: resposta definitiva (a árvore segue para «fora de alcance», rota
+    ofício). Qualquer OUTRO erro do SEI continua sendo falha."""
+    import pytest
+
+    def sessao(descricao):
+        xml = f'<?xml version="1.0" encoding="iso-8859-1"?>\n<erros><erro descricao="{descricao}"></erro></erros>'
+
+        class C:
+            @staticmethod
+            def post(url, content=None, headers=None):
+                return type("R", (), {"content": xml.encode("iso-8859-1"), "status_code": 200})()
+        return type("S", (), {"c": C})()
+    assert PP.consultar(sessao("Atributo [StaProtocolo] não recebeu valor."), "080002/006405/2026") == (PP.NAO_ACHADO, None)
+    with pytest.raises(RuntimeError, match="no lugar do JSON"):
+        PP.consultar(sessao("Erro conectando ao banco."), "080002/006405/2026")

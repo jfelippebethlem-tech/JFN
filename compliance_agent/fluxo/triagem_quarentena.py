@@ -192,9 +192,18 @@ WHERE NOT EXISTS (SELECT 1 FROM {e}.binario_onde b WHERE b.sha256 = eu.sha256)
                           AND j.chave = 'texto:' || x.processo || '|' || x.doc_id || '|' || left(v.sha256, 16)))"""
 
 
+# 23/12/2026: `separar` desfaz a ligação da peça gravada sob o documento errado, e o pedido já na fila para aquela ligação
+#   morria com «sem aquisição no PG» (23 cópias de 260001/000010/2026). Exige a peça ligada a outro documento do processo.
+_SQL_LIGACAO_DESFEITA = """
+SELECT x.id FROM unnest(%(i)s::bigint[], %(p)s::text[], %(d)s::text[], %(s)s::text[]) x(id, processo, doc_id, sha)
+JOIN {e}.versoes_trocadas t ON t.processo = x.processo AND t.doc_id = x.doc_id AND left(t.sha256, 16) = x.sha
+WHERE NOT EXISTS (SELECT 1 FROM {e}.versoes v WHERE v.processo = x.processo AND v.doc_id = x.doc_id AND v.sha256 = t.sha256)
+  AND EXISTS (SELECT 1 FROM {e}.versoes v WHERE v.processo = x.processo AND v.doc_id <> x.doc_id AND v.sha256 = t.sha256)"""
+
+
 def _superadas(con, linhas, esquema: str = "public") -> set[int]:
-    """R7: ids dos trabalhos sobre uma versão antiga do documento cuja versão atual já tem caminho, ou sobre uma cópia perdida
-    de documento que tem outra cópia localizada e lida."""
+    """R7: ids dos trabalhos sobre uma versão antiga do documento cuja versão atual já tem caminho, sobre uma cópia perdida de
+    documento que tem outra cópia localizada e lida, ou sobre uma ligação peça × documento já desfeita."""
     alvo = [(x[0], *x[2].split(":", 1)[1].split("|")) for x in linhas
             if x[1] in _TIPOS_DA_VERSAO and x[7] == "quarentena" and x[2].count("|") == 2]
     if not alvo or con.execute("SELECT to_regclass(%s)", (f"{esquema}.versoes",)).fetchone()[0] is None:
@@ -203,6 +212,8 @@ def _superadas(con, linhas, esquema: str = "public") -> set[int]:
     sqls = [_SQL_SUPERADAS]
     if all(con.execute("SELECT to_regclass(%s)", (f"{esquema}.{t}",)).fetchone()[0] for t in ("binario_onde", "arquivamento")):
         sqls.append(_SQL_OUTRA_COPIA_LIDA)
+    if con.execute("SELECT to_regclass(%s)", (f"{esquema}.versoes_trocadas",)).fetchone()[0]:
+        sqls.append(_SQL_LIGACAO_DESFEITA)
     return {r[0] for q in sqls for r in con.execute(q.format(e=esquema), {"i": i, "p": p, "d": d, "s": s})}
 
 

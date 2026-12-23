@@ -469,13 +469,36 @@ def gerar(con: sqlite3.Connection, vault: Path) -> dict:
     }
 
 
+def so_motor(destinos: list[Path]) -> int:
+    """Troca só o bloco «sistema» nos dados que já estão no ar. 23/12/2026: a abertura do Sistema mostrava números de horas
+    atrás, porque o arquivo inteiro (10 min, SIAFE) só se refaz quando entra pagamento novo. Motor fora do ar: não toca."""
+    bloco = sistema()
+    if bloco["jobs_24h"]["valor"] is None:
+        print(f"site_dados motor: não atualizado — {bloco['jobs_24h']['recorte']}", file=sys.stderr)
+        return 1
+    n = 0
+    for alvo in destinos:
+        if not alvo.is_file():
+            continue
+        d = json.loads(alvo.read_text(encoding="utf-8")) | {"sistema": bloco}
+        tmp = alvo.with_suffix(".json.motor")
+        tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(alvo)
+        n += 1
+    print(f"site_dados motor: ok — {n} arquivo(s), {bloco['quarentena']['valor']} falha(s) a consertar")
+    return 0 if n else 1
+
+
 def main(argv: list[str]) -> int:
+    site = Path(os.environ.get("JFN_SITE_DIR") or Path.home() / "jfn-site")   # topologia fora do yaml (repo público)
+    padrao = [site / "public" / "dados.json", site / "dist" / "dados.json",
+              site / "dist-painel" / "dados.json"]                      # 29/11: painel interno /painel (build base=/painel/)
+    if argv[1:] == ["--so-motor"]:
+        return so_motor(padrao)
     con = sqlite3.connect("file:data/compliance.db?mode=ro", uri=True, timeout=60)
     d = gerar(con, Path.home() / "vault" / "casos")
     texto = json.dumps(d, ensure_ascii=False, indent=1)
-    site = Path(os.environ.get("JFN_SITE_DIR") or Path.home() / "jfn-site")   # topologia fora do yaml (repo público)
-    destinos = argv[1:] or [site / "public" / "dados.json", site / "dist" / "dados.json",
-                             site / "dist-painel" / "dados.json"]       # 29/11: painel interno /painel (build base=/painel/)
+    destinos = argv[1:] or padrao
     gravados = []
     for destino in destinos:                     # 27/11: fonte (public/) e o que está no ar (dist/), troca atômica
         alvo = Path(destino).expanduser()

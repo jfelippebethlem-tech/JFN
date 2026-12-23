@@ -111,6 +111,11 @@ def resposta_ajax(conteudo: bytes) -> dict:
         raise RuntimeError(f"pesquisa pública: no lugar do JSON veio {veio} ({len(conteudo)} bytes)") from e
 
 
+# O índice da pesquisa cita o processo, mas o servidor não consegue abri-lo (registro sem processo público por trás): o
+# público não o vê, e repetir não muda. 23/12/2026: 7 árvores da Saúde gastaram 5 tentativas cada e pararam em quarentena.
+_ORFAO = "Atributo [StaProtocolo] não recebeu valor".encode("iso-8859-1")
+
+
 def buscar(sessao, processo: str) -> str | None:
     """URL da página pública do processo (`sessao` = tools.sei_rj_catalogo.Sessao aberta), ou None se não aparece."""
     from tools.sei_rj_catalogo import AJAX, FORM
@@ -130,6 +135,8 @@ def buscar(sessao, processo: str) -> str | None:
         # 16/12/2026: 15 árvores com «JSONDecodeError: Expecting value» — o AJAX devolveu corpo vazio. É transitório (o job
         # volta com backoff); a mensagem diz o que houve em vez do traceback do json
         raise RuntimeError(f"pesquisa pública: AJAX respondeu vazio (HTTP {r.status_code}) para {processo}")
+    if _ORFAO in corpo:
+        return None
     links = _RX_PROC_LINK.findall(resposta_ajax(corpo).get("html") or "")
     if not links:
         return None

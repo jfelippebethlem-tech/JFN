@@ -127,3 +127,18 @@ def test_motivos_nao_sao_cortados_no_meio_da_frase():
     ms = ["a" * 200, "b" * 90, "c" * 90, "d"]
     assert _ate_300(ms) == "a" * 200 + "; " + "b" * 90 + "; e mais 2 motivo(s)"
     assert _ate_300(["x"]) == "x" and _ate_300([]) == "" and _ate_300(["z" * 400]) == "z" * 400
+
+
+def test_so_motor_troca_o_bloco_do_sistema_e_preserva_o_resto(tmp_path, monkeypatch):
+    import json
+
+    from tools import site_dados as SD
+    alvo, falta = tmp_path / "dados.json", tmp_path / "nao_existe.json"
+    alvo.write_text(json.dumps({"inicio": {"pago": 7}, "sistema": {"quarentena": {"valor": 3850}}}))
+    novo = {"jobs_24h": {"valor": 10, "recorte": ""}, "quarentena": {"valor": 201}}
+    monkeypatch.setattr(SD, "sistema", lambda: novo)
+    assert SD.so_motor([alvo, falta]) == 0
+    assert json.loads(alvo.read_text()) == {"inicio": {"pago": 7}, "sistema": novo} and not falta.exists()
+    # motor fora do ar: o que estava no ar fica, e a rotina acusa
+    monkeypatch.setattr(SD, "sistema", lambda: {"jobs_24h": {"valor": None, "recorte": "motor inacessível"}})
+    assert SD.so_motor([alvo]) == 1 and json.loads(alvo.read_text())["sistema"] == novo

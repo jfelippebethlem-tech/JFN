@@ -200,6 +200,23 @@ def test_r7_fecha_a_copia_perdida_so_se_ha_outra_do_mesmo_documento_localizada_e
     assert TQ._superadas(con, linhas, nome) == {1}              # a cópia «perdida» apareceu: o trabalho segue
 
 
+def test_r7_fecha_o_trabalho_da_ligacao_desfeita_so_se_a_peca_tem_outro_dono(pg):  # noqa: F811
+    """23/12/2026: 23 cópias de 260001/000010/2026 presas por uma ligação peça × documento que já tinha sido corrigida."""
+    con, nome = pg
+    con.execute(f"SET search_path TO {nome}, public")
+    # a: separada, com o dono certo · b: separada, sem dono nenhum · c: separada e religada ao mesmo documento · d: nunca separada
+    linhas = []
+    for i, (k, separada, donos) in enumerate((("a", True, ["z"]), ("b", True, []), ("c", True, ["c", "z"]), ("d", False, ["z"]))):
+        sha = k * 64
+        if separada:
+            con.execute("INSERT INTO versoes_trocadas(processo, doc_id, sha256, dono) VALUES ('P', %s, %s, 'sei:z')", (f"sei:{k}", sha))
+        for d in donos:
+            con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de) VALUES "
+                        "('P', %s, %s, 0, 'sei:e3', '2026-12-01', 'binario')", (f"sei:{d}", sha))
+        linhas.append((i, "arquivar", f"arquivar:P|sei:{k}|{sha[:16]}", "sem aquisição no PG", 0, False, sha, "quarentena"))
+    assert TQ._superadas(con, linhas, nome) == {0}
+
+
 def test_recaptura_do_que_se_perdeu_vai_na_frente_da_fila(monkeypatch):
     from compliance_agent.fluxo import fila
     visto = {}
