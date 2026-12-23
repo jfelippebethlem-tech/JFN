@@ -1,0 +1,134 @@
+# -*- coding: utf-8 -*-
+"""Trabalhos leves EM CORRENTE: um processo atende muitos jobs seguidos do mesmo tipo (23/12/2026).
+
+O supervisor abre dois processos Python por job (rodar e conferir). No texto (E4) isso custa ~11 s para uma leitura de décimos
+de segundo: 3 a 6 mil por hora diante de 537 mil na fila. Aqui a reserva, a ficha, a conferência do efeito e a conclusão são as
+MESMAS da fila — só não se abre um interpretador por documento. O supervisor segue atendendo o mesmo tipo em paralelo; a
+reserva é atômica, ninguém pega o job do outro.
+
+    python -m compliance_agent.fluxo.corrente --tipo texto --no itcampo --minutos 13 --paralelo 3
+
+Nó «contido» ⇒ espera (a medida é a do supervisor, em `nos.psi`). Documento que prende o processo por mais de PRESO_S: o
+processo é morto, o lease vence e o job volta à fila pelo caminho normal, onde tem limite de tempo próprio.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import multiprocessing
+import sys
+import time
+
+from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, estagio_de
+from compliance_agent.fluxo import fila
+from compliance_agent.fluxo.executar import _conexao_caiu
+
+TIPOS = ("texto",)            # só estágio leve, sem cota, sem teto por fonte e sem montante
+PRAZO_S = 600.0
+PRESO_S = 420.0
+RENOVAR_S = 60.0
+
+
+def um(con, job: fila.Job, no: str) -> str | None:
+    """Roda, confere e conclui UM job, com os mesmos desfechos do supervisor (`_colher`)."""
+    import psycopg
+    estagio = estagio_de(job.tipo)
+    ctx = Contexto(no=no, tipo=job.tipo, chave=job.chave, ficha=job.ficha, tentativa=job.tentativas,
+                   correlation_id=job.correlation_id)
+    try:
+        r = estagio.handler(job.payload or {}, ctx)
+        ok = bool(estagio.efeito(job.payload or {}, ctx, r))
+    except ErroPermanente as e:
+        return fila.falhar(con, job.ficha, str(e), False, "permanente")
+    except fila.Adiado as e:
+        return fila.adiar(con, job.ficha, f"{type(e).__name__}: {e}", e.reabre_em)
+    except Exception as e:                    # noqa: BLE001 — um documento não derruba a corrente: o erro vai ao job
+        if isinstance(e, psycopg.OperationalError) and _conexao_caiu(e):
+            return fila.adiar(con, job.ficha, f"infra: conexão com o PostgreSQL caiu ({str(e)[:160]})")
+        return fila.falhar(con, job.ficha, f"{type(e).__name__}: {e}", True, "erro")
+    r = fila.Resultado(efeito=r.efeito, efeito_conferido=ok, eventos=r.eventos)
+    motivo = None if ok else "efeito não conferido: " + json.dumps(r.efeito.get("conferencia"), ensure_ascii=False, default=str)
+    return fila.concluir(con, job.ficha, r, motivo)
+
+
+def contido(con, no: str) -> bool:
+    r = con.execute("SELECT psi->>'estado' FROM nos WHERE no = %s", (no,)).fetchone()
+    return bool(r) and r[0] == "contido"
+
+
+def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None, esquema: str | None = None,
+              esperar_s: float = 15.0) -> dict:
+    """Laço de um trabalhador até `ate` (time.time). Fila vazia encerra."""
+    conta: dict[str, int] = {}
+    recurso = estagio_de(tipo).recursos[0]
+    con = fila.conectar(dsn, esquema)
+    try:
+        while time.time() < ate:
+            if sinal is not None:
+                sinal.value = time.time()
+            if contido(con, no):
+                conta["espera"] = conta.get("espera", 0) + 1
+                time.sleep(esperar_s)
+                continue
+            jobs = fila.reservar_lote(con, no, {recurso: fila.LOTE_MAX}, PRAZO_S, tipos=[tipo], liberacao=True)
+            if not jobs:
+                break
+            renovado, minhas = time.monotonic(), {j.ficha for j in jobs}
+            for i, job in enumerate(jobs):
+                if time.monotonic() - renovado > RENOVAR_S:
+                    minhas, renovado = fila.heartbeats(con, [j.ficha for j in jobs[i:]], PRAZO_S), time.monotonic()
+                if job.ficha not in minhas:
+                    estado = "lease perdido"
+                else:
+                    if sinal is not None:
+                        sinal.value = time.time()
+                    estado = um(con, job, no) or "recusado"
+                conta[estado] = conta.get(estado, 0) + 1
+    finally:
+        con.close()
+    return conta
+
+
+def _filho(tipo: str, no: str, ate: float, sinal, saida) -> None:
+    saida.put(trabalhar(tipo, no, ate, sinal))
+
+
+def correr(tipo: str, no: str, minutos: float, paralelo: int) -> dict:
+    ctx = multiprocessing.get_context("spawn")
+    ate, saida, total = time.time() + minutos * 60, ctx.Queue(), {"presos": 0, "quebrados": 0}
+    filhos = []
+    for _ in range(paralelo):
+        s = ctx.Value("d", time.time())
+        p = ctx.Process(target=_filho, args=(tipo, no, ate, s, saida), daemon=True)
+        p.start()
+        filhos.append((p, s))
+    while any(p.is_alive() for p, _ in filhos):
+        for p, s in filhos:
+            if p.is_alive() and time.time() - s.value > PRESO_S:
+                p.kill()
+                total["presos"] += 1
+        time.sleep(1)
+    for p, _ in filhos:
+        p.join()
+        if p.exitcode == 0:
+            for k, n in saida.get(timeout=30).items():
+                total[k] = total.get(k, 0) + n
+        else:
+            total["quebrados"] += 1
+    return total
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tipo", choices=TIPOS, default="texto")
+    ap.add_argument("--no", required=True)
+    ap.add_argument("--minutos", type=float, default=13)
+    ap.add_argument("--paralelo", type=int, default=3)
+    a = ap.parse_args(argv)
+    t = correr(a.tipo, a.no, a.minutos, a.paralelo)
+    print(json.dumps(t, ensure_ascii=False))
+    return 1 if t["quebrados"] == a.paralelo else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

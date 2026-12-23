@@ -1,0 +1,41 @@
+"""Corrente (23/12/2026): um processo atende muitos textos com a MESMA reserva, conferência e conclusão da fila."""
+import time
+
+from compliance_agent.fluxo import corrente as C
+from compliance_agent.fluxo import fila
+from tests.fluxo_pg import DSN, esquema_tmp, precisa_pg  # noqa: F401 — fixture
+from tests.test_estagio_texto import PROC, T, pdf_de, pg  # noqa: F401 — fixture
+
+
+@precisa_pg
+def test_corrente_conclui_confere_e_separa_o_que_falha(pg, esquema_tmp, tmp_path):  # noqa: F811
+    _, cap = pg
+    con = fila.conectar(DSN, esquema_tmp)
+    con.execute("INSERT INTO liberacao(estagio) VALUES ('E4') ON CONFLICT DO NOTHING")
+
+    def pede(n, arq, **extra):
+        sha = T.sha256_arquivo(arq)
+        fila.enfileirar(con, "texto", T.chave_job("texto", PROC, f"sei:{n}", sha),
+                        {"processo": PROC, "doc_id": f"sei:{n}", "sha256": sha, "arquivo": str(arq), "dsn": DSN, "esquema": cap,
+                         "raiz_texto": str(tmp_path / "texto"), "estagio": "E4", **extra}, recursos=["cpu_leve"])
+    for n in range(14):                                                        # mais que um lote (12)
+        pede(n, pdf_de(tmp_path / f"{n}.pdf", ["nativa"] * (n + 1)))
+    ruim = tmp_path / "ruim.pdf"
+    ruim.write_bytes(b"%PDF-1.7 quebrado")
+    pede(90, ruim)
+    pede(91, pdf_de(tmp_path / "outro.pdf", ["nativa"]), nos=["vm1"])          # de outro nó: não é meu
+    r = C.trabalhar("texto", "itcampo", time.time() + 60, dsn=DSN, esquema=esquema_tmp, esperar_s=0.1)
+    assert r["feito"] == 14 and sum(r.values()) == 15, r
+    est = dict(con.execute("SELECT estado, count(*) FROM jobs GROUP BY 1").fetchall())
+    assert est == {"feito": 14, "quarentena": 1, "fila": 1}
+    assert con.execute("SELECT count(*) FROM eventos WHERE fonte = 'texto'").fetchone()[0] == 28          # texto_novo + sem_ocr de cada um
+    assert con.execute("SELECT bool_and((efeito->'conferencia'->>'ok')::bool) FROM jobs WHERE estado = 'feito'").fetchone()[0]
+
+
+@precisa_pg
+def test_no_contido_espera_sem_reservar(esquema_tmp):  # noqa: F811
+    con = fila.conectar(DSN, esquema_tmp)
+    con.execute("INSERT INTO nos(no, psi, heartbeat_em) VALUES ('itcampo', '{\"estado\": \"contido\"}', now())")
+    fila.enfileirar(con, "texto", "texto:x|y|z", {}, recursos=["cpu_leve"])
+    r = C.trabalhar("texto", "itcampo", time.time() + 0.5, dsn=DSN, esquema=esquema_tmp, esperar_s=0.1)
+    assert set(r) == {"espera"} and fila.estado_de(con, "texto:x|y|z") == "fila"

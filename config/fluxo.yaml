@@ -1763,6 +1763,18 @@ rotinas:
     - {cron: 30 * * * *}
     origem: [novo-20261212-alivio-disco]
     efeito: {descricao: 'Alívio de disco (vm2): rodou até o fim', so_rc: 'rc 0 + JSON com disco antes/depois e apagados (diário em data/logs/alivio_disco.jsonl)'}
+  texto_corrente_itcampo:
+    estagio: E17
+    descricao: 'Textos (E4) em corrente no it-campo: um processo atende muitos documentos da mesma fila, com a mesma conferência (23/12/2026: 11 s por documento, quase todo de abrir Python, e 537 mil na fila)'
+    comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, texto, --no, itcampo, --minutos, '13', --paralelo, '3']
+    nos: [itcampo]
+    timeout_s: 1500
+    trava: data/locks/texto_corrente.lock
+    recursos: [cpu_leve]
+    agenda:
+    - {cron: '*/15 * * * *'}
+    origem: [novo-20261223-texto-corrente]
+    efeito: {descricao: 'Textos em corrente no it-campo: rodou até o fim', so_rc: 'rc 0 + JSON com quantos feitos, adiados e reprovados'}
   zelador_itcampo_se_precisar:
     estagio: E17
     descricao: 'Zelador do it-campo sempre que necessário: de hora em hora com o C: ≥ 40%; leva ao HD2 os PDFs parados há 2 dias (dono 22/12/2026: o disco dele é pessoal, o JFN usa o mínimo)'
