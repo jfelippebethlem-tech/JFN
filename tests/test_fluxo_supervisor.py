@@ -645,3 +645,21 @@ def test_recarga_pendente_nao_pega_rotina_longa_nova(con, esquema_tmp):
     estado, tentativas, espera = con.execute("SELECT estado, tentativas, disponivel_em > now() + interval '10 minutes' FROM jobs "
                                              "WHERE tipo = 'legado:zelador'").fetchone()
     assert (estado, espera) == ("fila", True) and tentativas == 0
+
+
+def test_recarga_espera_a_pericia_terminar():
+    """23/12/2026: 4 perícias de 10–21 min morreram na recarga da VM-2 por terem começado depois do pedido."""
+    import time as _t
+    from types import SimpleNamespace as NS
+    sup = S.Supervisor.__new__(S.Supervisor)
+    agora = _t.monotonic()
+    sup._recarga_ate = agora - 3 * S.LONGO_S + S.RECARGA_MAX_S
+    pericia = NS(tipo="periciar", recursos=["llm"], payload={"estagio": "E11", "ritmo": "periciar"})
+    leitura = NS(tipo="confirmar_ocr", recursos=["cpu_leve"], payload={"estagio": "E6"})
+    sup.filhos = [NS(job=pericia, inicio=agora - 2 * S.LONGO_S)]
+    assert sup._drenando() and not sup.recarga_pronta()
+    sup.filhos = [NS(job=leitura, inicio=agora - 2 * S.LONGO_S)]
+    assert sup.recarga_pronta()
+    sup.filhos = [NS(job=pericia, inicio=agora - 2 * S.LONGO_S)]
+    sup._recarga_ate = agora - 1                                            # teto: sai mesmo assim
+    assert sup.recarga_pronta()

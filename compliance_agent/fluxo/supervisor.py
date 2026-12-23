@@ -105,7 +105,12 @@ DRENO_S = 180.0
 def recomeca_sem_perda(job: Job) -> bool:
     # 22/12/2026: a rotina `legado:` também traz `estagio` no payload (backup = E17) e morria 3 min depois de publicar
     return (bool((job.payload or {}).get("estagio")) and not job.tipo.startswith("legado:")
-            and "llm" not in job.recursos and not (job.payload or {}).get("ritmo"))
+            and not gasta_cota(job))
+
+
+def gasta_cota(job: Job) -> bool:
+    """23/12/2026: a recarga da VM-2 matou 4 perícias de 10–21 min; refeitas, gastam a assinatura duas vezes. Espera-se."""
+    return "llm" in job.recursos or bool((job.payload or {}).get("ritmo"))
 
 
 def custa_horas(job: Job) -> bool:
@@ -844,7 +849,7 @@ class Supervisor:
             return True
         pedido = self._recarga_ate - RECARGA_MAX_S
         return self._drenando() and all(
-            (f.inicio > pedido and agora - f.inicio >= LONGO_S)
+            (f.inicio > pedido and agora - f.inicio >= LONGO_S and not gasta_cota(f.job))
             or (agora - pedido >= DRENO_S and recomeca_sem_perda(f.job)) for f in self.filhos)
 
     def encerrar_filhos(self, motivo: str = "supervisor parado (SIGTERM)") -> int:
