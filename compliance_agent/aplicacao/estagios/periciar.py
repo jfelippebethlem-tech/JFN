@@ -71,6 +71,7 @@ import json
 import os
 import random
 import re
+import unicodedata
 import sqlite3
 import sys
 from dataclasses import dataclass, field
@@ -531,6 +532,7 @@ class Preparo:
     chave: str = ""
     cobertura: dict = field(default_factory=dict)
     pecas_nao_lidas: list[dict] = field(default_factory=list)
+    cortados: dict[str, tuple[int, int]] = field(default_factory=dict)   # doc_id → (caracteres enviados, total)
     fonte_texto: str = ""
     reusos: list[dict] = field(default_factory=list)      # [{doc_id, sha, src}] texto já julgado nesta versão
     meta: dict = field(default_factory=dict)              # sha → (texto_sha, cabeça, corte, chars) do que foi lido
@@ -589,6 +591,29 @@ def docs_de_origem(origem: list[str], con_cap=None, ja: set[str] | None = None,
     return out, resumo
 
 
+# 23/12/2026 MEDIDO (19.093 fatias, 1.037 processos; vault cota-pericia-documento-a-documento-20261223): pesquisa de preço,
+# planilha e folha acima de 100 mil caracteres levam ~23% da cota da perícia, e só ~30 de 6.959 apontamentos (processo ×
+# ponto) dependem delas — nenhum grave. Com o interruptor `pericia_planilha_inicio`, desses documentos vai só o começo; o
+# resto é DECLARADO em `pecas_nao_lidas` e na cobertura, nunca dado por lido. Medição, fatura, contrato e peça sem tipo no
+# título ficam de fora: ali há graves (memória de cálculo da 7ª medição, sentenças anexadas).
+ENV_PLANILHA_INICIO = "JFN_PERICIA_PLANILHA_INICIO"
+PLANILHA_MIN_CHARS = 100_000
+_RX_PLANILHA = re.compile(r"PESQUISA|PRECO|PROPOSTA|ORCAMENTO|COTACAO|PLANILHA|MAPA|FOLHA|CONTRACHEQUE|HOLERITE")
+_RX_PLANILHA_FORA = re.compile(r"MEDICAO|FISCALIZACAO|ATEST|FATURA|FISCAL|LIQUIDACAO|EMPENHO|CONTRATO|ADITIVO|PARECER|"
+                               r"NOTA TECNICA|TERMO DE REFER|ESTUDO TEC|EDITAL|RELATORIO|DESPACHO")
+
+
+def so_o_comeco(titulo: str, texto: str, alvo: int = ALVO_CHARS) -> int | None:
+    """Quantos caracteres deste documento vão à perícia, ou None = inteiro (o padrão, e sempre com o interruptor em 0)."""
+    if os.environ.get(ENV_PLANILHA_INICIO, "0").strip() != "1" or len(texto) < PLANILHA_MIN_CHARS:
+        return None
+    t = unicodedata.normalize("NFKD", titulo or "").encode("ascii", "ignore").decode().upper()
+    if not _RX_PLANILHA.search(t) or _RX_PLANILHA_FORA.search(t):
+        return None
+    fim = texto.rfind("\n", 0, alvo)
+    return fim if fim > alvo // 2 else alvo
+
+
 def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None = None, alvo: int = ALVO_CHARS,
              tabelas_lidas: set[str] | None = None, con_cap=None, textos_lidos: dict | None = None,
              origem: list[str] | None = None) -> Preparo:
@@ -618,8 +643,15 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
     p.originais = {d["doc_id"]: {"texto": d["texto"], "sha": d["sha"], "titulo": d["titulo"]} for d in lidos
                    if "texto" in d}
     julgados = {d["sha"] for d in lidos if "reuso" in d}
+    p.cortados = {d["doc_id"]: (n, len(d["texto"])) for d in lidos
+                  if "texto" in d and (n := so_o_comeco(str(d["titulo"]), d["texto"], alvo)) is not None}
+    enviar = [{**d, "texto": d["texto"][:p.cortados[d["doc_id"]][0]]} if d["doc_id"] in p.cortados else d for d in lidos]
     brutas, cob = LI.fatiar(pasta, alvo=alvo, sobreposicao=LI.SOBREPOSICAO, ja_lidos=julgados,
-                            tabelas_lidas=tabelas_lidas or set(), docs=lidos)
+                            tabelas_lidas=tabelas_lidas or set(), docs=enviar)
+    if p.cortados:
+        lido = cob["fracao"] * cob["chars_existentes"]
+        cob["chars_existentes"] += sum(total - n for n, total in p.cortados.values())
+        cob["fracao"], cob["leitura"] = round(lido / cob["chars_existentes"], 4), "parcial"
     por_id = {d["doc_id"]: d for d in lidos}
     p.reusos = [{"doc_id": x, "sha": por_id[x]["sha"], "src": por_id[x]["reuso"]} for x in cob["docs_duplicados"]
                 if "reuso" in por_id[x]]
@@ -627,6 +659,8 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
     reusados = {r["doc_id"] for r in p.reusos}
     p.pecas_nao_lidas = ([{"doc_id": x, "motivo": "OCR ainda não confirmado"} for x in cob["docs_ocr_pendente"]]
                          + [{"doc_id": x, "motivo": "tabela aguardando o leitor por código"} for x in cob["docs_tabela"]]
+                         + [{"doc_id": x, "motivo": f"lido só o começo ({n} de {total} caracteres): planilha, pesquisa de "
+                             "preço ou folha muito grande — o resto NÃO foi lido"} for x, (n, total) in p.cortados.items()]
                          + ac.inobteniveis)             # restrito no SEI: declarado ao laudo, não barra
     extras: list[dict] = []
     if origem:
@@ -1059,7 +1093,7 @@ def textos_ja_julgados(con, so: list[str] | None = None) -> dict[str, dict]:
 def registrar_julgados(con, p: Preparo, lidas: set[str]) -> int:
     """Os documentos julgados agora (fatias válidas) entram em `pericia_textos_lidos` (1ª perícia do texto vale)."""
     linhas = [(d["sha"], versao_julgamento(), p.processo, doc_id, p.chave, *(p.meta.get(d["sha"]) or (None,) * 4))
-              for doc_id, d in p.originais.items() if doc_id in lidas and doc_id not in p.origem]
+              for doc_id, d in p.originais.items() if doc_id in lidas and doc_id not in p.origem and doc_id not in p.cortados]
     if linhas:
         con.cursor().executemany(
             "INSERT INTO pericia_textos_lidos(sha, versao, processo, doc_id, laudo_chave, texto_sha, cabeca, corte, "

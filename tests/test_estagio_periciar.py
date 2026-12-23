@@ -753,3 +753,49 @@ def test_calibragem_so_entra_quando_o_juiz_e_o_sonnet(pg, tmp_path, monkeypatch)
     assert a.chamadas and all(P.calibragem(P.MODELO_SIMPLES) in instr for _, instr, _ in a.chamadas)
     assert P.periciar(pg, PROC, b, fatos=[], ob_paga=10000.0, cnpj="11222333000181", cerebro=CEREBRO,
                       modelo="claude-opus-5-6")["ja_periciado"] and not b.chamadas
+
+
+def test_planilha_enorme_vai_so_o_comeco_e_o_resto_e_declarado(tmp_path, monkeypatch):
+    """23/12/2026 (dono: economizar cota): pesquisa de preço/planilha/folha > 100 mil caracteres custam ~23% da perícia e
+    nenhum achado grave dependia delas. Desligado: nada muda. Medição nunca é cortada (há grave no fim de uma)."""
+    grande = "".join(f"item {i} preço unitário R$ {i},00 fornecedor número {i} do município\n" for i in range(2_200))
+    assert len(grande) > P.PLANILHA_MIN_CHARS
+    docs = [("Pesquisa de Preços (1000001)", grande), ("Planilha da 7ª Medição (1000002)", grande.replace("item", "med")),
+            ("Atesto (1000003)", ATESTO)]
+    _acervo(tmp_path, monkeypatch, docs)
+    monkeypatch.setattr(LI, "eh_tabela", lambda t: False)
+    monkeypatch.delenv(P.ENV_PLANILHA_INICIO, raising=False)
+    antes = P.preparar(PROC, [])
+    assert antes.cortados == {} and antes.cobertura["leitura"] == "integral" and antes.pecas_nao_lidas == []
+    monkeypatch.setenv(P.ENV_PLANILHA_INICIO, "1")
+    p = P.preparar(PROC, [])
+    (doc, (n, total)), = p.cortados.items()
+    assert p.originais[doc]["titulo"].startswith("Pesquisa") and n <= P.ALVO_CHARS < total == len(p.originais[doc]["texto"])
+    assert len(p.fatias) < len(antes.fatias) and p.chave != antes.chave
+    enviado = [d.texto for f in p.fatias for d in f.documentos if d.documento_id == doc]
+    assert sum(map(len, enviado)) <= P.ALVO_CHARS and p.originais[doc]["texto"].startswith(enviado[0][:200])
+    assert [x["doc_id"] for x in p.pecas_nao_lidas] == [doc] and "NÃO foi lido" in p.pecas_nao_lidas[0]["motivo"]
+    assert p.cobertura["leitura"] == "parcial" and 0 < p.cobertura["fracao"] < 0.7
+    assert p.cobertura["chars_existentes"] == antes.cobertura["chars_existentes"]
+
+    class Con:                                   # o documento lido em parte não entra como «já julgado» para outros
+        linhas = []
+
+        def cursor(self):
+            return self
+
+        def executemany(self, sql, ls):
+            self.linhas += ls
+    P.registrar_julgados(Con(), p, set(p.originais))
+    assert doc not in {x[3] for x in Con.linhas} and len(Con.linhas) == 2
+
+
+def test_so_o_comeco_escolhe_pelo_titulo_e_pelo_tamanho(monkeypatch):
+    monkeypatch.setenv(P.ENV_PLANILHA_INICIO, "1")
+    t = "x" * 150_000
+    corta = ("Pesquisa de Preços (143242749)", "Planilha BM 17", "Documento folha analítica", "Contracheque e Folha - Salário")
+    fica = ("Planilha da 7ª Medição e Memória de Cálculo", "Fatura Dezembro", "Anexo (146160854)", "Contrato nº 033",
+            "Relatório de pesquisa", "Nota Fiscal e folha de ponto")
+    assert all(P.so_o_comeco(x, t) == P.ALVO_CHARS for x in corta) and all(P.so_o_comeco(x, t) is None for x in fica)
+    assert P.so_o_comeco(corta[0], "x" * 99_999) is None
+
