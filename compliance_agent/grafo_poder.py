@@ -118,8 +118,10 @@ def _linhas(con, sql: str, params: tuple) -> list:
 
 def _cnpj_da_raiz(con, raiz: str) -> str | None:
     """O CNPJ inteiro de uma raiz de 8 dígitos: o que mais recebeu OB, senão o do PNCP, senão o do quadro de sócios."""
+    from compliance_agent.cruzamentos_intel import _ob_paga
     faixa = (raiz, raiz + "~")
-    for sql in ("SELECT credor FROM ob_orcamentaria_siafe WHERE credor>=? AND credor<? AND length(credor)=14 GROUP BY 1 ORDER BY SUM(valor) DESC LIMIT 1",
+    for sql in (f"SELECT credor FROM ob_orcamentaria_siafe WHERE {_ob_paga(con)} AND credor>=? AND credor<? AND length(credor)=14 "
+                "GROUP BY 1 ORDER BY SUM(valor) DESC LIMIT 1",
                 "SELECT fornecedor_cnpj FROM pncp_resultado WHERE fornecedor_cnpj>=? AND fornecedor_cnpj<? AND length(fornecedor_cnpj)=14 "
                 "GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 1",
                 "SELECT cnpj FROM socios_fornecedor WHERE cnpj>=? AND cnpj<? LIMIT 1"):
