@@ -1773,6 +1773,7 @@ rotinas:
     recursos: [cpu_leve]
     agenda:
     - {cron: '*/15 * * * *'}
+    prioridade: 25                  # 60 (padrão) ficava atrás dos próprios textos, que ela lê mais depressa
     origem: [novo-20261223-texto-corrente]
     efeito: {descricao: 'Textos em corrente no it-campo: rodou até o fim', so_rc: 'rc 0 + JSON com quantos feitos, adiados e reprovados'}
   versoes_trocadas:

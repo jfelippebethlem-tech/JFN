@@ -174,3 +174,28 @@ def test_faxina_tira_so_o_derivado_parado(tmp_path):
     for p in (velho, outro):
         os.utime(p, (time.time() - 8 * 86400,) * 2)
     assert PC._faxina(tmp_path) == 1 and not velho.exists() and novo.exists() and outro.exists()
+
+
+def test_video_vira_ficha_e_quadros_que_vao_ao_ocr(tmp_path):
+    """23/12/2026: 3 vídeos de execução em «não abre como documento». O SEI os entrega com nome de .html."""
+    import shutil
+    import subprocess
+    if not shutil.which("ffmpeg"):
+        pytest.skip("sem ffmpeg")
+    v = tmp_path / "v.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=d=6:s=640x480:r=5", "-metadata",
+                    "creation_time=2024-03-20T11:28:00Z", "-pix_fmt", "yuv420p", str(v)], check=True)
+    arq = _grava(tmp_path, "281.html", v.read_bytes())
+    assert P.eh_midia(arq) and P.precisa_derivar(arq)
+    ex = T.extrair(arq)
+    t = ex["paginas"][0]["texto"]
+    assert "VÍDEO JUNTADO AO PROCESSO" in t and "00:06" in t and "2024-03-20" in t and "Som: não" in t
+    assert len(ex["paginas"]) == 4 and ex["escaneadas"] == [2, 3, 4] and not ex["invalido"]
+
+
+def test_midia_estragada_e_dita_e_foto_heic_nao_e_video(tmp_path):
+    from compliance_agent.aplicacao.estagios import ErroPermanente
+    with pytest.raises(ErroPermanente):
+        P.documento(_grava(tmp_path, "x.html", b"\0\0\0\x18ftypmp42" + b"\0" * 64))
+    assert not P.eh_midia(_grava(tmp_path, "f.html", b"\0\0\0\x18ftypheic" + b"\0" * 64))
+    assert not P.eh_midia(_grava(tmp_path, "p.pdf", _pdf("oi")))

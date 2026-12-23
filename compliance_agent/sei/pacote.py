@@ -12,6 +12,7 @@ com o nome que vem de dentro, e há teto de peças, de bytes e de profundidade.
 from __future__ import annotations
 
 import io
+import json
 import logging
 import os
 import re
@@ -38,6 +39,7 @@ _IMAGEM = (".png", ".jpg", ".jpeg", ".jfif", ".tif", ".tiff", ".bmp", ".webp", "
 _OFFICE = (".xlsx", ".xlsm", ".xlsb", ".xls", ".docx", ".doc", ".ods", ".odt")
 _TEXTO = (".txt", ".csv", ".xml", ".html", ".htm", ".json", ".md")
 _FONTE = 7.0
+VIDEO_QUADROS = 24                  # espalhados pela duração: placa, equipamento e público lidos como página
 
 
 def _membros(zf: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
@@ -89,8 +91,63 @@ def _office_a_derivar(arq: Path) -> bool:
         return False
 
 
+def eh_midia(arq: Path) -> bool:
+    """Vídeo ou áudio juntado ao processo (o SEI o entrega com nome de .html). Foto HEIC/AVIF tem o mesmo cabeçalho e não é."""
+    try:
+        with open(arq, "rb") as f:
+            c = f.read(16)
+    except OSError:
+        return False
+    if c[4:8] == b"ftyp":
+        return c[8:12] not in (b"heic", b"heix", b"mif1", b"msf1", b"avif")
+    return c[:4] in (b"\x1aE\xdf\xa3", b"OggS") or c[:3] == b"ID3" or (c[:4] == b"RIFF" and c[8:12] in (b"AVI ", b"WAVE"))
+
+
 def precisa_derivar(arq: Path) -> bool:
-    return eh_pacote(arq) or _office_a_derivar(arq)
+    return eh_pacote(arq) or eh_midia(arq) or _office_a_derivar(arq)
+
+
+def _midia(doc, arq: Path) -> None:
+    """Ficha técnica em página nativa e, no vídeo, quadros com o horário (vão ao OCR). A fala não é transcrita, e isso é dito."""
+    import pymupdf as fitz
+    from compliance_agent.aplicacao.estagios import ErroPermanente
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", str(arq)],
+                           capture_output=True, text=True, errors="replace", timeout=120)
+        d = json.loads(r.stdout or "{}")
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        raise ErroPermanente(f"{arq.name}: vídeo ou áudio que o ffprobe não lê ({str(e)[:120]})") from e
+    faixas, fmt = d.get("streams") or [], d.get("format") or {}
+    if not faixas:
+        raise ErroPermanente(f"{arq.name}: vídeo ou áudio sem nenhuma faixa ({r.stderr.strip()[-120:]})")
+    dur = float(fmt.get("duration") or 0)
+    marcas = {k.lower(): v for x in (*faixas, fmt) for k, v in (x.get("tags") or {}).items()}
+    video = next((x for x in faixas if x.get("codec_type") == "video"), None)
+    som = any(x.get("codec_type") == "audio" for x in faixas)
+    quadros = []
+    with tempfile.TemporaryDirectory() as td:
+        for i in range(min(VIDEO_QUADROS, max(1, int(dur / 2))) if video else 0):
+            t = dur * (i + 0.5) / min(VIDEO_QUADROS, max(1, int(dur / 2)))
+            q = Path(td) / f"{i}.jpg"
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{t:.2f}", "-i", str(arq), "-frames:v", "1", "-vf",
+                            "scale='min(1600,iw)':-2", "-q:v", "3", str(q)], capture_output=True, timeout=180)
+            if q.is_file() and q.stat().st_size:
+                quadros.append((t, q.read_bytes()))
+    local = marcas.get("location") or marcas.get("com.apple.quicktime.location.iso6709")
+    _pagina_de_texto(doc, [ln for ln in (
+        f"=== {'VÍDEO' if video else 'ÁUDIO'} JUNTADO AO PROCESSO ===",
+        f"Duração: {int(dur // 60):02d}:{int(dur % 60):02d}",
+        f"Imagem: {video.get('width')} x {video.get('height')}" if video else "",
+        f"Som: {'sim (a fala não foi transcrita)' if som else 'não'}",
+        f"Data de gravação nos metadados: {marcas['creation_time']}" if marcas.get("creation_time") else
+        "Data de gravação nos metadados: não informada",
+        f"Local nos metadados: {local}" if local else "Local nos metadados: não informado",
+        f"Quadros extraídos, a seguir: {len(quadros)}" if video else "") if ln])
+    for t, dados in quadros:
+        px = fitz.Pixmap(dados)
+        pg = doc.new_page(width=595, height=max(200.0, 595 * px.height / px.width) + 16)
+        pg.insert_image(fitz.Rect(0, 16, pg.rect.width, pg.rect.height), stream=dados)
+        pg.insert_text((6, 11), f"Quadro aos {int(t // 60):02d}:{int(t % 60):02d}", fontsize=_FONTE)
 
 
 def _imagens_do_office(doc, dados: bytes) -> int:
@@ -323,6 +380,8 @@ def documento(arq: Path) -> Path:
     try:
         if eh_pacote(arq):
             _montar(doc, arq, "", 1, conta)
+        elif eh_midia(arq):
+            _midia(doc, arq)
         else:
             _office(doc, arq)
         if not doc.page_count:
