@@ -209,7 +209,7 @@ def test_r7_fecha_o_trabalho_da_ligacao_desfeita_so_se_a_peca_tem_outro_dono(pg)
     for i, (k, separada, donos) in enumerate((("a", True, ["z"]), ("b", True, []), ("c", True, ["c", "z"]), ("d", False, ["z"]))):
         sha = k * 64
         if separada:
-            con.execute("INSERT INTO versoes_trocadas(processo, doc_id, sha256, dono) VALUES ('P', %s, %s, 'sei:z')", (f"sei:{k}", sha))
+            con.execute("INSERT INTO versoes_trocadas(processo, doc_id, sha256, dono, linha) VALUES ('P', %s, %s, 'sei:z', '{}')", (f"sei:{k}", sha))
         for d in donos:
             con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de) VALUES "
                         "('P', %s, %s, 0, 'sei:e3', '2026-12-01', 'binario')", (f"sei:{d}", sha))
