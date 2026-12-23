@@ -2196,7 +2196,10 @@ def podar(con: sqlite3.Connection, rc: Rclone, prefixo: str, manter_principal: i
     ok_de = {r["chave"]: {c["destino"] for c in con.execute(
         "SELECT destino FROM copias WHERE chave=? AND status='ok'", (r["chave"],))} for r in serie}
     nova = serie[0]
-    if nova["natureza"] not in POLITICA or not vagas_satisfeitas(nova["natureza"], ok_de[nova["chave"]]):
+    # o remoto de arquivamento vale pelo principal, como no `guardar` (reserva_principal, dono 15/12/2026): o Drive recusa
+    # 2 em cada 3 envios de 3 GB e, sem isto, nada era podado em remoto nenhum
+    vale = ok_de[nova["chave"]] | ({NUVENS["principal"]} if arquivo and arquivo in ok_de[nova["chave"]] else set())
+    if nova["natureza"] not in POLITICA or not vagas_satisfeitas(nova["natureza"], vale):
         return [{"chave": nova["chave"], "acao": "nada sai",
                  "motivo": f"a mais nova não cumpre a política (cópias ok: {sorted(ok_de[nova['chave']])})"}]
     principal = NUVENS["principal"]

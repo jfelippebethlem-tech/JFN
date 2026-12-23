@@ -1008,6 +1008,20 @@ def test_idade_da_chave():
     assert A.idade_da_chave("vm1/x/sem-carimbo.db.gz") is None
 
 
+def test_podar_aceita_o_arquivo_no_lugar_do_principal_que_recusou(amb):
+    tmp, _ = amb
+    nuvem = NuvemListavel(tmp / "nuvem")
+    con, pref = _serie_datada(tmp, nuvem, [4, 3, 2, 1])
+    nova = con.execute("SELECT max(chave) FROM copias WHERE chave LIKE ?", (pref + "%",)).fetchone()[0]
+    con.execute("UPDATE copias SET status='sumida' WHERE chave=? AND destino='gdrive'", (nova,))
+    p = dict(manter_principal=2, manter_outros=2, dias_principal=30, arquivo="hd2")
+    assert [x["acao"] for x in A.podar(con, nuvem, pref, **p)] == ["nada sai"]              # sem reserva: nada sai
+    con.execute("INSERT INTO copias SELECT chave,'hd2',url,'ok',hash_tipo,hash,bytes,enviado_em,conferido_em,ciclo_conferido,detalhe "
+                "FROM copias WHERE chave=? AND destino='gdrive'", (nova,))
+    plano = A.podar(con, nuvem, pref, **p)
+    assert plano and {x["acao"] for x in plano} == {"sai"} and "gdrive" not in {x["destino"] for x in plano}
+
+
 def test_podar_nada_sai_se_o_backup_mais_novo_nao_cumpre_a_politica(amb):
     tmp, _ = amb
     nuvem = NuvemListavel(tmp / "nuvem")
