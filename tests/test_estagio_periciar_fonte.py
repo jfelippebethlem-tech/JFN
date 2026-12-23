@@ -104,3 +104,21 @@ def test_e11_laudo_que_saiu_vazio_por_reuso_proprio_se_refaz(cap, pg, sem_legado
     r = P.periciar(pg, proc, j, fatos=fato, **ver)
     assert r["versao"] == 3 and len(j.chamadas) == 1
     assert P.laudo_vigente(pg, proc)["laudo"]["cobertura"]["docs_julgados"] == 1
+
+
+@precisa_pg
+def test_e11_fora_da_porta_espera_e_nao_cobre_laudo_com_grau(cap, pg, sem_legado):
+    """23/12/2026: perícia sem nada lido saía «feita» (12 processos) e um laudo com grau foi coberto por um vazio."""
+    _semear(cap, sem_legado / "t", _dois(e6="a_conferir"))
+    j = _Juiz()
+    for _ in range(2):                                    # a 2ª volta (mesma chave) também é espera, não «já periciado»
+        r = P.periciar(pg, PROC, j, fatos=[], ob_paga=10.0, cnpj="11222333000181", con_cap=cap)
+        c = P.conferir(pg, r, con_cap=cap)
+        assert c["esperando_texto"] and not P.efeito_ok(c)
+    assert not j.chamadas
+    pg.execute("UPDATE laudos_v2 SET laudo = jsonb_set(laudo, '{grau_global}', '1'), chave = 'com-grau' WHERE processo = %s",
+               (PROC,))
+    r = P.periciar(pg, PROC, j, fatos=[], ob_paga=10.0, cnpj="11222333000181", con_cap=cap)
+    v = P.laudo_vigente(pg, PROC)
+    assert (v["chave"], r["chave"], r["nova_versao"]) == ("com-grau", "com-grau", False)
+    assert P.conferir(pg, r, con_cap=cap)["esperando_texto"]

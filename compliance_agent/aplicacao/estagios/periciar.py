@@ -1493,9 +1493,9 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
                  origem=origem_da_ficha(ficha))
     herdadas, docs_herdados, motor_anterior = julgamentos_proprios(con, p)
     if herdadas:          # entra na chave: o laudo que saiu vazio por este defeito tinha a MESMA chave e nunca se refaria
-        p.chave = chave_laudo(processo, [p.chave, f"herda:{len(herdadas)}"], p.fatos_sha, eixos)
+        p.chave = chave_laudo(processo, [p.chave, f"herda:{len(herdadas)}"], p.fatos_sha, p.eixos)
     base = {"processo": processo, "chave": p.chave, "fatias": [f.chave for f in p.fatias], "fatias_julgadas_agora": 0,
-            "fonte_texto": p.fonte_texto, "docs_reaproveitados": len(p.reusos)}
+            "fonte_texto": p.fonte_texto, "docs_reaproveitados": len(p.reusos), "fora_da_porta": p.fora_da_porta}
     v = laudo_vigente(con, processo)
     if v and v["chave"] == p.chave:
         return {**base, "ja_periciado": True, "versao": v["versao"], "laudo_id": v["id"]}
@@ -1559,6 +1559,11 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
     for nome, xs in achados_reaproveitados(con, p).items():
         if nome in laudo["eixos"]:
             laudo["eixos"][nome]["achados_reaproveitados"] = xs
+    if p.fora_da_porta and (bom := laudo_vigente(con, processo)) and bom["laudo"].get("grau_global") is not None:
+        # 23/12/2026: nada foi lido agora — o laudo com grau continua valendo (080001/030848/2026 perdeu o seu assim)
+        return {**base, "chave": bom["chave"], "ja_periciado": False, "versao": bom["versao"], "laudo_id": bom["id"], "nova_versao": False,
+                "grau_global": bom["laudo"]["grau_global"], "estado_global": bom["laudo"].get("estado_global"),
+                "achados": 0, "fora_da_porta": p.fora_da_porta}
     g = gravar_laudo(con, laudo)
     if not p.fora_da_porta:
         registrar_julgados(con, p, {d for f in p.fatias if f not in invalidas for d in f.doc_ids})
@@ -1571,6 +1576,11 @@ def conferir(con, efeito: dict, amostra: int = AMOSTRA_EFEITO, con_cap=None) -> 
     """Conferência INDEPENDENTE (relê o PG e o acervo, não a palavra do handler). O texto é relido da MESMA fonte
     declarada (`fonte_texto`): saída do E4/E5 (`con_cap`, sem reaproveitamento — lê tudo) ou o legado."""
     out = {"vigente": False, "cadeia": False, "global_ok": False, "amostra": 0, "divergentes": []}
+    fora = efeito.get("fora_da_porta")
+    if fora and fora not in (E8.SEM_ACERVO, E8.SEM_CAPTURA):
+        # 23/12/2026: 12 processos com fatos prontos ficaram «periciados» sem nada lido (texto fora do nó naquela hora):
+        # é espera, como no E8. Sem acervo/captura conclui: o evento pede o E2/E3, que reabre a cadeia.
+        return {**out, "esperando_texto": True, "motivo": f"fora da porta do E11: {fora} — nada julgado"}
     v = laudo_vigente(con, efeito.get("processo"))
     if v is None or v["chave"] != efeito.get("chave"):
         return out
