@@ -1091,6 +1091,19 @@ def test_se_precisar_so_age_com_o_disco_do_perfil_acima_do_limite(monkeypatch, a
     assert Z.perfis()["x"].disco_alvo == "/mnt/c"
 
 
+def test_rotina_de_hora_em_hora_trabalha_em_turno_curto_e_a_semanal_nao(monkeypatch):
+    """23/12/2026: no it-campo (C: sempre acima do limite) a rodada horária enviava até 5 h e segurava a troca de código."""
+    visto = []
+    monkeypatch.setattr(Z, "rodar", lambda p, **k: visto.append(p.horas_envio) or {"status": "ok"})
+    monkeypatch.setattr(Z, "disco_pct", lambda alvo="/": 93.0)
+    assert Z.main(["--perfil", "itcampo", "--aplicar", "--se-precisar", "40", "--horas", "0.75"]) == 0
+    assert Z.main(["--perfil", "itcampo", "--aplicar"]) == 0
+    assert visto == [0.75, Z.perfis()["itcampo"].horas_envio] and visto[1] > 2
+    rotinas = yaml.safe_load((Path(Z.__file__).resolve().parents[2] / "config/fluxo.yaml").read_text())["rotinas"]
+    horarias = {k: r["comando"] for k, r in rotinas.items() if {"tools/zelador/zelador.py", "--se-precisar"} <= set(r.get("comando", []))}
+    assert len(horarias) == 4 and all("--horas" in c for c in horarias.values()), horarias
+
+
 def test_perfil_do_it_campo_tira_as_sessoes_antigas_e_mede_o_c():
     it = Z.perfis()["itcampo"]
     assert it.disco_alvo == "/mnt/c"

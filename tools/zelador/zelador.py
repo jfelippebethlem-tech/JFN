@@ -41,7 +41,7 @@ import sqlite3
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 _AQUI = Path(__file__).resolve()
@@ -1076,6 +1076,8 @@ def main(argv=None) -> int:
     ap.add_argument("--teto-gb", type=float, default=None)
     ap.add_argument("--se-precisar", type=float, default=None, metavar="PCT",
                     help="só age se o disco do perfil estiver ≥ PCT%% (rotina diária: dono 2/12, «sempre que necessário»)")
+    ap.add_argument("--horas", type=float, default=None, help="teto de envio desta rodada (padrão: o do perfil). 23/12/2026: a "
+                    "rotina de hora em hora enviava até 5 h, segurava a troca de código do nó e só liberava espaço no fim")
     a = ap.parse_args(argv)
     if a.vigiar:
         A.sincronizar_indices()
@@ -1084,6 +1086,8 @@ def main(argv=None) -> int:
     if not a.perfil:
         ap.error("--perfil é obrigatório")
     perfil = perfis()[a.perfil]
+    if a.horas is not None:
+        perfil = replace(perfil, horas_envio=a.horas)
     if a.se_precisar is not None and (pct := disco_pct(perfil.disco_alvo)) < a.se_precisar:
         print(json.dumps({"status": "ok", "pulado": f"disco {perfil.disco_alvo} em {pct:.1f}% < {a.se_precisar:.0f}%",
                           "indice_hd2": refrescar_indice()}))
