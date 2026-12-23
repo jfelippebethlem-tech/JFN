@@ -237,19 +237,25 @@ def _unico(texto: str, tipo: str) -> dict | None:
 _RX_CORRIDA = re.compile(r"\d(?:[\d.,/-]*\d)?")
 
 
-def _trecho(texto: str, literal: str, novo: str) -> str | None:
+def _trecho(texto: str, literal: str, novo: str, tipo: str) -> str | None:
     """O número INTEIRO impresso que contém `literal` (o que se troca por `novo`), ou None se há dúvida. 23/12/2026: em
     «1.240,441,947,45» o extrator lê só «240,44»; trocar esse pedaço deixava os restos em volta e estragava o texto.
-    Vale se o número inteiro é o próprio literal ou tem tantos dígitos quantos o novo, e nada de número encostado."""
+    Valor: tantos dígitos quantos o novo (um a mais ou a menos só se o literal já é o número inteiro) e nenhum algarismo
+    encostado, nem depois de espaço ou pontuação («4:393,71»). Data, processo e CNPJ têm formato completo: a hora ou outro
+    número separado por espaço não atrapalha."""
     if texto.count(literal) != 1:
         return None
     i = texto.index(literal)
+    if tipo in ("data", "processo", "cnpj"):
+        antes, depois = texto[:i], texto[i + len(literal):]
+        return None if re.search(r"\d[.,/]?$", antes) or re.match(r"[.,/]?\d", depois) else literal
     m = next((m for m in _RX_CORRIDA.finditer(texto) if m.start() <= i and i + len(literal) <= m.end()), None)
-    if m is None or re.search(r"[\d.,/]\s?$", texto[:m.start()]) or re.match(r"\s?[.,/]?\d", texto[m.end():]):
+    if m is None or texto.count(m.group()) != 1 or re.search(r"\d[^\w\n]{0,2}$", texto[:m.start()]) \
+            or re.match(r"[^\w\n]{0,2}\d", texto[m.end():]):
         return None
     inteiro = m.group()
-    digitos = [sum(ch.isdigit() for ch in x) for x in (inteiro, novo)]
-    return inteiro if texto.count(inteiro) == 1 and (inteiro == literal or digitos[0] == digitos[1]) else None
+    dif = abs(sum(ch.isdigit() for ch in inteiro) - sum(ch.isdigit() for ch in novo))
+    return inteiro if dif <= (inteiro == literal) else None
 
 
 def correcoes(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple[str, str]], segundo) -> list[dict]:
@@ -271,8 +277,8 @@ def correcoes(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple[str, 
         velho = [x for x in P.extrair(linha, tolerante=True) if x["tipo"] == r["tipo"]]
         if len(velho) != 1 or velho[0]["norma"] != r["norma"]:
             continue
-        de = _trecho(pg.get("texto") or "", velho[0]["literal"], novo["literal"])
-        if de is None or _trecho(linha, velho[0]["literal"], novo["literal"]) != de:
+        de = _trecho(pg.get("texto") or "", velho[0]["literal"], novo["literal"], r["tipo"])
+        if de is None or _trecho(linha, velho[0]["literal"], novo["literal"], r["tipo"]) != de:
             continue
         n = int(r["pagina"])
         if n not in imagens:

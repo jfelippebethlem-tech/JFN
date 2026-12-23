@@ -235,11 +235,16 @@ def test_numero_com_caractere_ilegivel_nao_confirma_o_pedaco_legivel():
 def test_troca_o_numero_inteiro_nunca_um_pedaco():
     """23/12/2026, produção: «240,44» → «1.240.441.947,45» trocava o pedaço e deixava os restos do número em volta."""
     from compliance_agent.aplicacao.estagios.ocr_recorte import _trecho
-    assert _trecho("capital de R$ 1.240,441,947,45 dividido", "240,44", "1.240.441.947,45") == "1.240,441,947,45"
-    assert _trecho("VALOR: R$ 114,480,00 (cento", "480,00", "114.480,00") == "114,480,00"
-    assert _trecho("em 09/06/2028.", "09/06/2028", "09/06/2026") == "09/06/2028"
-    assert _trecho("de 9/09/2026 em", "9/09/2026", "19/09/2026") == "9/09/2026"           # dígito perdido, número inteiro
-    for texto, lit, novo in (("R$ 1. 240,44", "240,44", "1.240,44"), ("R$ 240,44 1", "240,44", "240,45"),
-                             ("7,1.240,44", "240,44", "1.240,44"), ("240,44 e 240,44", "240,44", "1.240,44"),
-                             ("R$ 99.480,00", "480,00", "114.480,00")):
-        assert _trecho(texto, lit, novo) is None, texto
+    sim = (("valor", "capital de R$ 1.240,441,947,45 dividido", "240,44", "1.240.441.947,45", "1.240,441,947,45"),
+           ("valor", "VALOR: R$ 114,480,00 (cento", "480,00", "114.480,00", "114,480,00"),
+           ("valor", "Ao Sinoreg. R$ 4,38\nAo Tribunal", "4,38", "4,35", "4,38"),
+           ("data", "em 09/06/2028 11:06:31", "09/06/2028", "09/06/2026", "09/06/2028"),
+           ("data", "de 9/09/2026 em", "9/09/2026", "19/09/2026", "9/09/2026"),            # dígito perdido
+           ("processo", "n SE1-240002/002041/2028.\n130", "240002/002041/2028", "240002/002041/2026", "240002/002041/2028"))
+    for tipo, texto, lit, novo, certo in sim:
+        assert _trecho(texto, lit, novo, tipo) == certo, texto
+    nao = (("R$ 1. 240,44", "240,44", "1.240,44"), ("R$ 240,44 1", "240,44", "240,45"), ("4:393,71", "393,71", "4.393,71"),
+           ("R$ 114 480,00", "480,00", "114.480,00"), ("240,44 e 240,44", "240,44", "1.240,44"),
+           ("R$ 99.480,00", "480,00", "114.480,00"), ("R$ 66,00", "66,00", "1.679.760,00"))
+    for texto, lit, novo in nao:
+        assert _trecho(texto, lit, novo, "valor") is None, texto
