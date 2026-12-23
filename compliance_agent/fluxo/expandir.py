@@ -144,11 +144,12 @@ def _efeito(payload: dict, ctx, resultado: Resultado) -> bool:
     finally:
         con.close()
     faltam = sorted(set(chaves) - achados)
-    # a lista é relida do PG/código, não da palavra do handler: N declarado = N que a fonte dá agora
+    # a lista é relida do PG/código, não da palavra do handler: tudo o que a fonte dá agora foi declarado (o texto que
+    # ficou pronto entre as duas leituras sai da lista e não reprova)
     relido = [k for k, _ in _gerar(ef.get("tipo") or "", payload)]
     ef["conferencia"] = {"declarados": len(chaves), "na_fila": len(achados), "faltam": faltam[:20],
-                         "relidos": len(relido), "iguais_ao_relido": sorted(relido) == sorted(chaves)}
-    return not faltam and sorted(relido) == sorted(chaves)
+                         "relidos": len(relido), "iguais_ao_relido": set(relido) <= set(chaves)}
+    return not faltam and set(relido) <= set(chaves)
 
 
 VERSAO = "1"

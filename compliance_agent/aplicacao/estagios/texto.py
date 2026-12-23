@@ -572,9 +572,17 @@ ESTAGIO = Estagio(handler=_handler, efeito=_efeito, recursos=["cpu_leve"], prior
 
 
 def jobs_da_aquisicao(con, aquisicao_id: str) -> list[dict]:
-    """O evento `capturar/versao_nova` (uma aquisição do E3) → um job `texto:` por versão binária dela."""
-    linhas = con.execute("SELECT processo, doc_id, sha256 FROM versoes WHERE aquisicao_id = %s AND hash_de = "
-                         "'binario' ORDER BY processo, doc_id", (aquisicao_id,)).fetchall()
+    """O evento `capturar/versao_nova` (uma aquisição do E3) → um job `texto:` por versão binária dela, e pela última
+    versão de cada documento do mesmo processo que ainda não tem texto. 22/12/2026: a captura que morria depois de gravar
+    as versões e antes do evento deixava os documentos sem texto para sempre — a seguinte via «nada mudou» (32 mantidos),
+    não ganhava versão nenhuma, a expansão dava 0 job com «feito», e a leitura (E8) esperava um texto que ninguém faria."""
+    linhas = con.execute(
+        "SELECT processo, doc_id, sha256 FROM versoes WHERE aquisicao_id = %s AND hash_de = 'binario' UNION "
+        "SELECT u.processo, u.doc_id, u.sha256 FROM (SELECT DISTINCT ON (doc_id) processo, doc_id, sha256 FROM versoes "
+        "WHERE processo = (SELECT detalhe->>'processo' FROM aquisicao WHERE id = %s) AND hash_de = 'binario' "
+        "ORDER BY doc_id, vista_em DESC, sha256) u WHERE NOT EXISTS (SELECT 1 FROM transformacao t WHERE "
+        "t.processo = u.processo AND t.doc_id = u.doc_id AND t.entrada_sha = u.sha256 AND t.tipo IN ('texto_nativo', 'ocr')) "
+        "ORDER BY 1, 2", (aquisicao_id, aquisicao_id)).fetchall()
     return [{"tipo": "texto", "chave": chave_job("texto", p, d, s), "payload": {"processo": p, "doc_id": d,
                                                                                 "sha256": s, "estagio": "E4"}}
             for p, d, s in linhas]

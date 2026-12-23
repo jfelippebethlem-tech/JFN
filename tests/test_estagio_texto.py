@@ -165,6 +165,18 @@ def test_binario_achado_pela_aquisicao_do_e3_e_sha_conferido(pg, tmp_path):
 
 
 @precisa_pg
+def test_recaptura_sem_mudanca_cobre_o_texto_que_a_anterior_ficou_devendo(pg):
+    """22/12/2026: a 1ª captura gravou as versões e morreu sem evento; a 2ª, «nada mudou», expandia para 0 job."""
+    con, _ = pg
+    for aq in ("e3:a", "e3:b"):
+        con.execute("INSERT INTO aquisicao(id, fonte, detalhe) VALUES (%s, 'sei:e3', %s)", (aq, json.dumps({"processo": PROC})))
+    for d, s in (("sei:1", "a1" * 32), ("sei:2", "b2" * 32)):
+        con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de, aquisicao_id) VALUES "
+                    "(%s, %s, %s, 0, 'sei:e3', 'x', 'binario', 'e3:a')", (PROC, d, s))
+    assert [j["payload"]["doc_id"] for j in T.jobs_da_aquisicao(con, "e3:b")] == ["sei:1", "sei:2"]
+
+
+@precisa_pg
 def test_manifesto_antigo_no_no_nao_impede_trazer_a_captura_nova(pg, tmp_path, monkeypatch):
     """27/11/2026: 46 jobs do E4 em quarentena. A VM-1 tinha o manifesto de uma captura ANTERIOR (PDFs já no frio);
     como o manifesto existia, a captura nova da VM-2 nunca era trazida. O que decide é a versão estar no disco."""
