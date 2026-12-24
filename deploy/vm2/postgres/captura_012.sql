@@ -4,7 +4,6 @@
 -- `tac_lido.regra` diz com que leitura o documento foi lido: sem ela, o já lido pareceria «não fala de apuração».
 --   Python: compliance_agent/tac_apuracao.py, pessoas_tac.py · aplicado por arvore.py `schema aplicar`
 
-\set ON_ERROR_STOP on
 BEGIN;
 SELECT pg_advisory_xact_lock(474751);
 

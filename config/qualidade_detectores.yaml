@@ -1317,12 +1317,12 @@ detectores:
     - rotas/vinculos.py
     - rotas/pericias_rotinas.py
     manchete: false
-    controle_positivo: tests/detectores/test_j1_cartel.py::test_socio_elo_entre_raizes_distintas_e_critico
+    controle_positivo: tests/detectores/test_j1_cartel.py::test_disputar_o_mesmo_item_e_forte_e_com_rodizio_critico
     controle_negativo: tests/detectores/test_j1_cartel.py::test_share_abaixo_do_minimo_e_descartado
     hipoteses_inocentes:
     - hipotese: participação abaixo do mínimo / raiz única não é grupo
       excluida_por: compliance_agent/detectores/j1_cartel.py:J1Cartel.avaliar
-    - hipotese: mercado concentrado natural sem sócio-elo — limitado a 'medio'
+    - hipotese: mercado concentrado natural, sem disputa entre as empresas do grupo — limitado a 'medio'
       excluida_por: compliance_agent/detectores/j1_cartel.py:J1Cartel.avaliar
     - hipotese: consórcio legítimo formalizado
       excluida_por: null
@@ -1716,7 +1716,7 @@ detectores:
     controle_negativo: tests/detectores/test_p3_sobrepreco.py::test_amostra_suficiente_sem_dispersao_e_descartado
     hipoteses_inocentes:
     - hipotese: outlier baixo / erro de unidade no menor preço
-      excluida_por: compliance_agent/detectores/p3_sobrepreco.py:_nivel_por_razao
+      excluida_por: compliance_agent/detectores/p3_sobrepreco.py:_nivel
     - hipotese: item sem referencial (amostra insuficiente)
       excluida_por: compliance_agent/detectores/p3_sobrepreco.py:P3Sobrepreco.avaliar
     - hipotese: urgência real, lote pequeno, logística difícil
