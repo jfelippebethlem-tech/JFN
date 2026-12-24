@@ -242,6 +242,7 @@ TETO_LOTE_S = int(os.environ.get("SEI_PDF_LOTE_TETO_S", "360"))        # medido:
 # aquisição da trava: lotes novos só começam até 20 min; o laço doc a doc para aos 25 min. O que ficou retoma na
 # próxima passada a partir do que já está salvo (pelo id).
 JANELA_LOTES_S = int(os.environ.get("SEI_PDF_JANELA_S", "1200"))
+LOTES_SEM_FRUTO_S = int(os.environ.get("SEI_PDF_SEM_FRUTO_S", "600"))   # sem nenhum lote bom até aqui: laço doc a doc
 JANELA_TOTAL_S = int(os.environ.get("SEI_PDF_JANELA_TOTAL_S", "1500"))
 LOTES_DIR = "_lotes"            # PDF do lote vive aqui só até ser cortado (disco da VM a 94%: 738 docs = 3,9 GB)
 _RX_GERAR = re.compile(r"controlador\.php\?acao=procedimento_gerar_pdf[^\"'\\\s<>]*")
@@ -462,7 +463,13 @@ async def gerar_pdf_lotes(pg, docs: list[dict], outdir: Path, *, prazo: float | 
         velho.unlink(missing_ok=True)
     fila = [alvo[k:k + tam] for k in range(0, len(alvo), tam)]
     seq = 0
+    perdido = 0.0
     while fila:
+        # 24/12/2026: `lotes_nesta_posse` lê o manifesto da volta anterior, que some quando a volta cai em outro nó ou o
+        # cache foi limpo; 070001/001240/2024 repetiu 4 voltas sem nenhum lote e sem laço. A saída é na MESMA volta.
+        if not r["lotes_ok"] and perdido >= LOTES_SEM_FRUTO_S:
+            r["erro"] = f"nenhum lote veio em {perdido:.0f}s"
+            break
         lote = fila.pop(0)
         if prazo is not None and _t.monotonic() > prazo:
             r["pendentes_janela"] += [i for i, _ in lote] + [i for lt in fila for i, _ in lt]
@@ -495,6 +502,7 @@ async def gerar_pdf_lotes(pg, docs: list[dict], outdir: Path, *, prazo: float | 
                       "calados pelo SEI) — vão ao laço", flush=True)
             continue
         destino.unlink(missing_ok=True)
+        perdido += _t.monotonic() - t0
         if status == "erro_doc":
             quem = doc_recusado(info, lote)
             if quem is not None:

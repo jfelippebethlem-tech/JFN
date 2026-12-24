@@ -583,7 +583,8 @@ def painel() -> dict:
             out["itens"] = [
                 {"tarefa": t, "item": i, "motor": m, "veredito": v, "nivel": n, "desde": em, "motivo": mo}
                 for t, i, m, v, n, em, mo in con.execute(
-                    f"SELECT tarefa,item,motor,veredito,nivel,criado_em,motivo FROM fila WHERE status='pendente' {_ORDEM} LIMIT 15")]
+                    f"SELECT tarefa,item,motor,veredito,nivel,criado_em,motivo FROM fila WHERE id IN "      # os 15 saem do índice
+                    f"(SELECT id FROM fila WHERE status='pendente' {_ORDEM} LIMIT 15) {_ORDEM}")]
         finally:
             con.close()
     except sqlite3.Error as e:

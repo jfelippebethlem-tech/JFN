@@ -197,6 +197,20 @@ def test_pagina_de_texto_desenhado_vai_inteira_para_o_ocr(tmp_path):
         assert len(d[0].get_drawings()) >= 50
 
 
+def test_lotes_sem_fruto_deixam_o_resto_para_o_laco_na_mesma_volta(tmp_path, monkeypatch):
+    """24/12/2026: 4 voltas em nós diferentes, 0 lote bom e 196 documentos «não tentados» em todas."""
+    docs = [_doc(k, str(120000000 + k)) for k in range(40)]
+    relogio, pedidos = [0.0], []
+    monkeypatch.setattr("time.monotonic", lambda: relogio[0])
+
+    async def pedir(lote, destino):
+        pedidos.append(len(lote))
+        relogio[0] += 360
+        return "erro_500", "teto"
+    r = asyncio.run(C.gerar_pdf_lotes(None, docs, tmp_path, pedir=pedir, prazo=1200.0, tam=20))
+    assert len(pedidos) == 2 and r["pendentes_janela"] == [] and r["via"] == {} and "nenhum lote" in r["erro"]
+
+
 def test_janela_esgotada_deixa_pendentes(tmp_path):
     docs = [_doc(k, str(120000000 + k)) for k in range(5)]
     r = asyncio.run(C.gerar_pdf_lotes(None, docs, tmp_path, pedir=_sei_falso(docs), prazo=0.0, tam=2))

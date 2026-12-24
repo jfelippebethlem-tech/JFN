@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import time
 from pathlib import Path
 
 from compliance_agent import recorte as R
@@ -88,19 +89,32 @@ def _janela_sql(de, ate) -> tuple[str, tuple]:
     return " AND ".join(cond), tuple(args)
 
 
+_NAO_FORN: dict[str, tuple[float, dict[str, bool]]] = {}      # base → (quando nasceu, {cnpj: não é fornecedor})
+
+
 def nao_fornecedores(con, cnpjs) -> set[str]:
     """CNPJs que NÃO são fornecedor por QUALQUER grafia do nome na base inteira (29/11/2026: o mesmo CNPJ aparece como
     "ASSOCIACAO DE APOIO A ESCOLA DO CIEP 201" e "Gp 201 - Aarao Streinbruch"; olhar um nome só fazia a mesma entidade
     entrar ou sair conforme o recorte). Classificação por CNPJ, estável em qualquer janela."""
-    cnpjs = list({_dig(c) for c in cnpjs if c})
-    fora = set()
+    alvo = {_dig(c) for c in cnpjs if c}
+    # 24/12/2026: a tela de um órgão refazia a mesma pergunta 5 vezes, uma por governo (6 de 15 s)
+    base = con.execute("PRAGMA database_list").fetchone()[2]            # '' = base em memória: sem guardar
+    agora = time.monotonic()
+    nasceu, sabido = _NAO_FORN.get(base) or (agora, {})
+    if not base or agora - nasceu > 3600:
+        nasceu, sabido = agora, {}
+    cnpjs = sorted(alvo - set(sabido))
     for i in range(0, len(cnpjs), 500):
         lote = cnpjs[i:i + 500]
+        novo = dict.fromkeys(lote, False)
         for c, nm in con.execute(f"SELECT DISTINCT credor, nome_credor FROM ob_orcamentaria_siafe WHERE credor IN "  # ob-qualquer-status
                                  f"({','.join('?' * len(lote))})", lote):
             if eh_nao_fornecedor(nm or ""):
-                fora.add(_dig(c))
-    return fora
+                novo[_dig(c)] = True
+        sabido.update(novo)
+    if base:
+        _NAO_FORN[base] = (nasceu, sabido)
+    return {c for c in alvo if sabido.get(c)}
 
 
 def pago_por_fornecedor(con, ug: str, de, ate) -> list[dict]:

@@ -152,3 +152,10 @@ def test_competencia_solta_da_nota_nao_faz_forte():
     r = A.avaliar_atesto("Competência: Dezembro/2025. Atestamos que as obrigações referentes à competência relativa ao mês "
                          "de dezembro/2025 vem sendo executados no presente momento." + fecho, {})
     assert A.classificar(r, [ob])[0] == "forte" and r["declarada"]
+
+
+def test_negativo_compra_com_nota_de_mercadoria():
+    """SEI-420001/004411/2024: 282 rádios comprados, nota de «REVENDA DE MERCADORIAS», atesto «serviços do mês de dezembro»."""
+    at = _at("dezembro/2024", "23 de dezembro de 2024", "NF 123(90115668)")
+    assert A.avaliar_atesto(at, {"90115668": "DANFE. Natureza da operação: REVENDA DE MERCADORIAS. Rádio portátil, 282 un."}) is None
+    assert A.avaliar_atesto(at, {"90115668": "NFS-e. Prestação de serviços de vigilância."}) is not None

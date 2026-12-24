@@ -27,8 +27,9 @@ router = APIRouter()
 def api_sistema_propagacao():
     """Estado da propagação: derivados (sujo, último recálculo, falha), fontes, eventos, execuções e cérebro."""
     from compliance_agent import propagacao
+    from rotas.investigacao import _cache_calc
     try:
-        return JSONResponse(propagacao.estado())
+        return JSONResponse(_cache_calc("sistema_propagacao", 60, propagacao.estado))     # lê a esteira no PG: 2 a 3 s
     except (OSError, ValueError, KeyError, TypeError, sqlite3.Error, YAMLError) as exc:
         return JSONResponse({"ok": False, "estado": "INDISPONIVEL",
                              "motivo": f"falha ao ler o estado da propagação — {type(exc).__name__}: {exc}"})

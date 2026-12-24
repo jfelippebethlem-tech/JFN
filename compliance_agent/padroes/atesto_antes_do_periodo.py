@@ -86,6 +86,12 @@ VALOR_FIXO = re.compile(r"bolsist|bolsas?\s+(?:de|dos|d[ao]s)\b|est[aá]gi[aá]r
                         r"loca[cç][aã]o (?:de|do) im[oó]ve|condom[ií]nio", re.I)
 
 
+# Nota de mercadoria: o que se atesta é a entrega, e ela acontece num dia; o mês escrito no atesto não é período de serviço
+# (24/12/2026, conferido no original: Teltronic, SEI-420001/004411/2024, compra de 282 rádios já inventariados)
+_NOTA_MERCADORIA = re.compile(r"\bDANFE\b|natureza da opera[cç][aã]o[^.]{0,60}?(?:venda|revenda|remessa)|"
+                              r"(?:re)?venda (?:de|d[ao]) (?:mercadoria|produ[cç][aã]o)", re.I)
+
+
 def periodos(texto: str) -> list[tuple[date | None, date, str]]:
     """[(início, fim, trecho)] dos períodos de SERVIÇO escritos no texto (vigência/garantia ficam fora)."""
     t = re.sub(r"\s+", " ", texto or "")
@@ -164,14 +170,17 @@ def avaliar_atesto(texto_atesto: str, nfs: dict[str, str]) -> dict | None:
     if not assinado:
         return None
     cands = [(p, "o próprio atesto") for p in periodos(texto_atesto)]
-    das_nfs, fechado = [], False
+    das_nfs, fechado, mercadoria = [], False, False
     for idsei in dict.fromkeys(_RE_IDSEI.findall(texto_atesto)):
         t = nfs.get(idsei)
+        mercadoria = mercadoria or bool(t and _NOTA_MERCADORIA.search(t[:6000]))
         if t and not _CONCESSIONARIA.search(t[:4000]):
             das_nfs += [(p, f"NF ({idsei})") for p in periodos(t)]
             fechado = fechado or any(_ciclo_fechado(t, assinado, p[1]) for p, _ in cands)
     # A nota diz o período de verdade: se todas já tinham fechado, o mês do atesto é o do pagamento ou foi digitado errado
     if das_nfs and all(p[1] <= assinado for p, _ in das_nfs):
+        fechado = True
+    if mercadoria and not das_nfs:
         fechado = True
     cands = [(p, o) for p, o in cands if not (so_o_mes(p[2]) and (fechado or _ciclo_fechado(texto_atesto, assinado, p[1])))]
     cands += das_nfs

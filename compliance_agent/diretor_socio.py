@@ -15,7 +15,7 @@ import unicodedata
 from compliance_agent.identidade_pessoa import normalizar_nome
 
 FONTE = "gesperj_estado"
-_RX_ATO = re.compile(r"\b(NOMEI?A|EXONERA)R?\s+(?:[-–]\s+)?([A-ZÀ-Ú' ]{8,70}?)\s*,.{0,260}?cargo de livre provimento de ([^,]{4,60}?),?\s*com lota[cç][aã]o "
+_RX_ATO = re.compile(r"\b(NOMEI?A|EXONERA)R?\s*(?:,?\s*(?:a pedido|de of[ií]cio)\s*,?)?\s*(?:[-–]\s+)?([A-ZÀ-Ú' ]{8,70}?)\s*,.{0,260}?cargo de livre provimento de ([^,]{4,60}?),?\s*com lota[cç][aã]o "
                      r"n[oa]s?\s+(.{5,140}?),\s*da Funda", re.S | re.I)
 _GENERICO = re.compile(r"\b(?:UNIDADE DE PRONTO ATENDIMENTO|PRONTO ATENDIMENTO|UPA|24 ?H?|HOSPITAL ESTADUAL|HOSPITAL|ESTADUAL)\b")
 
@@ -42,11 +42,20 @@ def atende(objeto: str, unidade: str) -> bool:
 def mandatos(textos) -> dict[str, list[dict]]:
     """`textos` = (AAAA-MM-DD, texto do DOERJ). Nome → períodos de direção: {unidade, cargo, de, ate}; ponta sem ato publicado = None."""
     atos: dict[tuple[str, str], list] = {}
+    # 24/12/2026: dois «diretores na escala» eram falsos: «EXONERA, a pedido, NOME» não era lido e a exoneração chamava a
+    # unidade pelo nome comprido («… do Complexo Penitenciário de Bangu»); o cargo ficava aberto para sempre
     for dia, tx in textos:
         for m in _RX_ATO.finditer(_limpo(tx)):
             cargo = normalizar_nome(m[3])
             if "DIRETOR" in cargo and nucleo(m[4]):
                 atos.setdefault((normalizar_nome(m[2]), nucleo(m[4])), []).append((dia, m[1][0].upper(), cargo, " ".join(m[4].split())))
+    for (nome, uni), lista in atos.items():
+        if all(a[1] == "E" for a in lista):                  # exoneração sem nomeação: é da unidade de nome contido no dela?
+            par = next((k for k in atos if k[0] == nome and k[1] != uni and (k[1] in uni or uni in k[1])
+                        and any(a[1] == "N" for a in atos[k])), None)
+            if par:
+                atos[par] = atos[par] + lista
+                atos[(nome, uni)] = []
     out: dict[str, list[dict]] = {}
     for (nome, _), lista in atos.items():
         aberto = None
@@ -93,11 +102,12 @@ def diretor_na_escala(fonte: sqlite3.Connection, horarios: list[tuple]) -> list[
         meses = {y["de"] for y in x["processos"]}
         x["folha"] = sorted(meses & {c for (c,) in fonte.execute(
             "SELECT DISTINCT competencia FROM registros_folha WHERE nome = ? AND fonte = ? AND cargo LIKE '%DIRETOR%'", (x["nome"], FONTE))})
+        x["processos"] = [y for y in x["processos"] if y["de"] in x["folha"]]       # sem a folha do mês, é só um nome igual
         x["socio"] = bool(fonte.execute("SELECT 1 FROM socios_receita WHERE cnpj_basico = ? AND nome_socio = ?", (x["cnpj_raiz"], x["nome"])).fetchone())
         x["mesma_unidade"] = any(y["mesma_unidade"] for y in x["processos"])
         x["plantoes"] = sum(y["plantoes"] for y in x["processos"])
         x["pago"] = round(sum(y["pago"] for y in x["processos"]), 2)
-    return sorted(ach.values(), key=lambda x: (not x["folha"], not x["mesma_unidade"], -x["plantoes"], x["nome"]))
+    return sorted((x for x in ach.values() if x["processos"]), key=lambda x: (not x["mesma_unidade"], -x["plantoes"], x["nome"]))
 
 
 def diretor_socio(fonte: sqlite3.Connection, alvos: list[tuple]) -> list[dict]:

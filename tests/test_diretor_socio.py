@@ -85,3 +85,17 @@ def test_diretor_na_escala_da_contratada():
     (x,) = D.diretor_na_escala(c, h)
     assert (x["plantoes"], x["pago"], x["folha"], x["socio"], x["mesma_unidade"]) == (12, 10.0, ["2026-07"], True, True)
     assert x["processos"][0]["doc_id"] == "sei:1"
+
+
+def test_exoneracao_a_pedido_e_de_nome_comprido_fecham_o_mandato():
+    """24/12/2026: dois «diretores na escala» exonerados em 2022 apareciam como diretores em 2026 (conferido nas portarias)."""
+    from compliance_agent import diretor_socio as D
+    n = ("NOMEIA {}, Id Funcional nº 1, para exercer o cargo de livre provimento de Diretor Assistencial, com lotação na {}, "
+         "da Fundação Saúde")
+    e = ("{} {}, Id Funcional nº 1, do cargo de livre provimento de Diretor Assistencial, com lotação na {}, da Fundação Saúde")
+    curto = "UPA Complexo Penitenciário de Bangu"
+    longo = "UPA Pronto Socorro Geral Dr. Hamilton Agostinho do Complexo Penitenciário de Bangu"
+    m = D.mandatos([("2022-03-09", n.format("FULANO ANDRADE PRADO", curto)), ("2022-07-01", e.format("EXONERA, a pedido,", "FULANO ANDRADE PRADO", curto)),
+                    ("2022-03-09", n.format("BELTRANO COSTA LEITE", curto)), ("2022-11-04", e.format("EXONERA", "BELTRANO COSTA LEITE", longo))])
+    assert [x["ate"] for x in m["FULANO ANDRADE PRADO"]] == ["2022-07-01"]
+    assert [x["ate"] for x in m["BELTRANO COSTA LEITE"]] == ["2022-11-04"]
