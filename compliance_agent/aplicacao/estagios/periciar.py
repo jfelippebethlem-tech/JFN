@@ -506,10 +506,50 @@ def sobe_ao_revisor(contrib: dict, por_tipo: bool = True) -> list[str]:
     achado de qualquer nota sobre um FATO_DE_PESO."""
     eixos = [e for e in contrib.values() if isinstance(e, dict)]
     achados = [a for e in eixos for a in e.get("achados") or []]
+    if tac_por_regra():                          # a nota do TAC já está decidida: só fato DIFERENTE chama o Opus
+        eixos = [e for e in eixos if not any(fato_do_tac(a) and (a.get("grau") or 0) >= 2 for a in e.get("achados") or [])]
+        achados = [a for a in achados if not fato_do_tac(a)]
     motivos = ["nota 2"] if any((x.get("grau") or 0) >= 2 for x in eixos + achados) else []
     if por_tipo:
-        motivos += [n for n, rx in FATOS_DE_PESO.items() if any(rx.search(str(a.get("descricao") or "")) for a in achados)]
+        tipos = {n: rx for n, rx in FATOS_DE_PESO.items() if not (tac_por_regra() and n == "despesa sem contrato")}
+        motivos += [n for n, rx in tipos.items() if any(rx.search(str(a.get("descricao") or "")) for a in achados)]
     return motivos
+
+
+# 24/12/2026, dono: «sempre é grave pagar por tac». Serviço prestado sem contrato e pago por ajuste de contas é grau 2 por
+# REGRA, sem pergunta ao modelo. Antes, em processo de TAC, 47% das fatias subiam ao Opus para julgar de novo o mesmo fato
+# (previsto: 9 a 12%), e ele dava ora 1, ora 2. Medido em 35 releituras repetidas (respostas já
+# pagas dos dois modelos): 24 evitadas; 1 fato grave diferente perdido (despesa antes do empenho, que o Sonnet não apontou).
+ENV_TAC_REGRA = "JFN_PERICIA_TAC_REGRA"
+PONTOS_DO_TAC = {"C2", "C3", "J1", "J5", "O2", "X5"}
+_RX_SEM_CONTRATO = re.compile(r"(sem|falta de) (a |o )?(devid[ao] |pr[eé]vi[ao] )?(cobertura|respaldo|instrumento|contrat|licita)|fora de contrato|indeniza[cç]", re.I)
+_RX_AJUSTE = re.compile(r"ajustes? de contas|\bTACs?\b|reconhecimento de d[ií]vida", re.I)
+_RX_CONDUTA = re.compile(r"ajust(e|amento) de conduta", re.I)
+
+
+def tac_por_regra() -> bool:
+    return os.environ.get(ENV_TAC_REGRA, "0").strip() == "1"
+
+
+def fato_do_tac(achado: dict) -> bool:
+    """O achado é o próprio fato «serviço sem contrato pago por ajuste de contas» (e não outro fato do mesmo processo)."""
+    d = str(achado.get("descricao") or "")
+    return achado.get("ponto") in PONTOS_DO_TAC and not _RX_CONDUTA.search(d) and bool(
+        _RX_AJUSTE.search(d) or _RX_SEM_CONTRATO.search(d))
+
+
+def aplicar_regra_do_tac(contrib: dict) -> int:
+    """Sobe a grau 2 o achado que diz as DUAS coisas: sem contrato e por ajuste de contas. Só com citação conferida (os
+    `descartados` não entram). Devolve quantos subiram; cada um leva `grau_do_modelo` e o motivo."""
+    n = 0
+    for e in contrib.values() if tac_por_regra() else ():
+        for a in (e.get("achados") or []) if isinstance(e, dict) else ():
+            d = str(a.get("descricao") or "")
+            if fato_do_tac(a) and _RX_AJUSTE.search(d) and _RX_SEM_CONTRATO.search(d) and (a.get("grau") or 0) < 2:
+                a.update(grau_do_modelo=a.get("grau"), grau=2, regra="pagamento por TAC é sempre grave (dono, 24/12/2026)")
+                e["grau"] = max(e.get("grau") or 0, 2)
+                n += 1
+    return n
 
 
 MIN_TEXTOS_IRMAO = 3
@@ -1765,6 +1805,7 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
             if c2 is not None:                              # resposta ilegível do revisor não apaga a leitura válida
                 c, motor_fatia = c2, r2.motor
                 base["fatias_revistas"] = base.get("fatias_revistas", 0) + 1
+        aplicar_regra_do_tac(c)
         salvar_fatia(con, processo, p.chave, f, c, motor_fatia)
         contribs.append(c)
     laudo = montar_laudo(p, herdadas + contribs, invalidas, modelo=motor, ob_paga=ob_paga, cnpj_resolvido=cnpj_ok,

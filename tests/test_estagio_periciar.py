@@ -868,6 +868,31 @@ def test_fatia_que_nao_sobe_nao_gasta_o_opus(pg, tmp_path, monkeypatch):
     assert not o.chamadas and "fatias_revistas" not in r
 
 
+def test_tac_e_grave_por_regra_e_nao_chama_o_opus(monkeypatch):
+    def laudo(ponto, grau, texto):
+        return {"contratacao": {"grau": grau, "achados": [{"ponto": ponto, "grau": grau, "descricao": texto}]}, "_absteve": "x"}
+    tac = "Serviço de agosto prestado sem cobertura contratual, pago por Termo de Ajuste de Contas."
+    assert P.sobe_ao_revisor(laudo("C3", 2, tac)) and P.aplicar_regra_do_tac(laudo("C3", 1, tac)) == 0      # desligada: como era
+    monkeypatch.setenv(P.ENV_TAC_REGRA, "1")
+    assert P.sobe_ao_revisor(laudo("C3", 2, tac)) == [] == P.sobe_ao_revisor(laudo("C3", 1, tac))
+    c = laudo("C3", 1, tac)
+    assert P.aplicar_regra_do_tac(c) == 1 and c["contratacao"]["grau"] == 2
+    a = c["contratacao"]["achados"][0]
+    assert a["grau"] == 2 and a["grau_do_modelo"] == 1 and "dono" in a["regra"] and P.aplicar_regra_do_tac(c) == 0
+    # outro fato do mesmo processo continua chamando o Opus, e a regra não mexe na nota dele
+    outros = [("O2", 2, "A nota de empenho foi emitida depois do serviço prestado."), ("O3", 1, "Glosa não aplicada na fatura."),
+              ("S1", 2, "A empresa do TAC tem sócio servidor do órgão.")]
+    for ponto, grau, texto in outros:
+        x = laudo(ponto, grau, texto)
+        assert P.sobe_ao_revisor(x) and P.aplicar_regra_do_tac(x) == 0
+    misto = laudo("C3", 2, tac)
+    misto["contabil"] = {"grau": 2, "achados": [{"ponto": "O3", "grau": 2, "descricao": "Pagamento em duplicidade da nota 10."}]}
+    assert P.sobe_ao_revisor(misto)
+    # citar o TAC sem dizer que faltou contrato não vira grave; termo de ajustamento de CONDUTA não é ajuste de contas
+    assert P.aplicar_regra_do_tac(laudo("J1", 1, "O TAC foi publicado com atraso.")) == 0
+    assert P.aplicar_regra_do_tac(laudo("J1", 1, "Obra sem licitação citada no Termo de Ajustamento de Conduta (TAC).")) == 0
+
+
 def test_so_o_processo_mais_novo_espera_o_irmao(monkeypatch):
     class Con:
         def __init__(self, linhas):
