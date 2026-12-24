@@ -70,7 +70,7 @@ class Visao:
 
 
 _INV = "rotas.investigacao"
-_TODAS = ("codigo_commit",)         # código novo da rota/detector muda a visão em qualquer caso
+_TODAS = ("codigo_commit", "ug_canonico")   # código novo ou nome de órgão novo muda a visão em qualquer caso
 
 VISOES: dict[str, Visao] = {v.nome: v for v in (
     Visao("conflito", "/api/conflito", f"{_INV}:_api_conflito_legado",
