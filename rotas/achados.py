@@ -119,3 +119,12 @@ def api_achados(entidade: str = "orgao", id: str = "", governo: str = "", de: st
         return JSONResponse({"ok": True, **_cache_calc(chave, _TTL, calcular)})
     except (sqlite3.Error, ValueError) as exc:
         return JSONResponse({"ok": False, "erro": f"{type(exc).__name__}: {exc}"}, status_code=500)
+
+
+@router.get("/api/fornecedores/explorador")
+def api_fornecedores_explorador():
+    """Uma linha por empresa paga pelo Estado com todos os cruzamentos da base (aba Fornecedores). O filtro é feito na tela.
+    Sem `except` genérico de propósito (catraca): erro aqui é 500 honesto, não `ok:false` mudo."""
+    from compliance_agent.explorador_fornecedores import explorador
+    from rotas.investigacao import _cache_calc, _noutro_processo
+    return JSONResponse(_cache_calc("forn:explorador", 3600, lambda: _noutro_processo(explorador)))

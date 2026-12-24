@@ -42,6 +42,8 @@ PAINEL_V2_ROTAS = {
     "/api/materia/recebido": "jfn-site src/painel/vistas/casos.js (ficha do caso: quanto o CNPJ recebeu do Estado)",
     "/api/materia/credor": "jfn-site src/painel/ui/materia.js (cena de todas as abas: siga o dinheiro)",
     "/api/fluxo/evolucao": "jfn-site src/painel/vistas/esteira.js (Sistema › Esteira: evolução dos motores e filas)",
+    "/api/fluxo/estagio/{eid}": "jfn-site src/painel/ui/estagio.js (Sistema › Esteira e Coletas: o toque no estágio)",
+    "/api/fornecedores/explorador": "jfn-site src/painel/vistas/explorar.js (Fornecedores: a lista com todos os filtros)",
     "/api/recorte/governos": "jfn-site src/painel/recorte.js (barra Governo · Período no alto de toda folha)",
     "/api/orgaos/ranking": "jfn-site src/painel/vistas/orgaos.js e vistas/achados.js (lista de Órgãos; Início › O que o JFN achou)",
     "/api/achados": "jfn-site src/painel/vistas/orgaos.js e vistas/achados.js (ficha do órgão; cartões de achado)",

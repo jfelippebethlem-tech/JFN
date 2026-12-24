@@ -302,14 +302,6 @@ def api_intel_fornecedor_dependente(limite: int = 120):
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
 
-@router.get("/api/fornecedores/explorador")
-def api_fornecedores_explorador():
-    """Uma linha por empresa paga pelo Estado com todos os cruzamentos da base (aba Fornecedores). O filtro é feito na tela.
-    Sem `except` genérico de propósito (catraca): erro aqui é 500 honesto, não `ok:false` mudo."""
-    from compliance_agent.explorador_fornecedores import explorador
-    return JSONResponse(_cache_calc("forn:explorador", 3600, lambda: _noutro_processo(explorador)))
-
-
 @router.get("/api/intel/corrida_dezembro")
 def api_intel_corrida_dezembro(limite: int = 120):
     """Fornecedor comercial com ≥75% do valor do ano concentrado em dezembro (corrida do empenho)."""
