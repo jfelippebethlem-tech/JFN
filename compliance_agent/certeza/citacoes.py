@@ -263,7 +263,8 @@ def varrer(con: sqlite3.Connection, superficies: dict, raiz: Path | None = None,
            prop_db: Path | None = None, buscar=None, recordar=None, agora: float | None = None) -> dict:
     """Confere todas as superfícies. Devolve {divergencias, lidos, citacoes, sincronizados, indisponiveis,
     superficies_lidas, conferidas}. `conferidas` = o que `conciliar` pode dar por curado: as superfícies lidas
-    inteiras mais cada consulta ao cérebro que respondeu (`cerebro_indice:<fato>:<valor>`, `cerebro_memoria:…`).
+    inteiras mais cada consulta ao cérebro que respondeu (`cerebro_indice:<fato>:<valor>`, `cerebro_memoria:…`)
+    e cada divergência aberta do cérebro cujo valor o registro não tem mais por superado.
     `aplicar` reescreve citações divergentes (exige a chave SINCRONIZAR). `buscar` / `recordar` = busca de notas e
     de memórias do cérebro (`recordar` alcança a memória gravada à mão por sessão, que o registro local não tem)."""
     agora = agora or time.time()
@@ -326,6 +327,14 @@ def varrer(con: sqlite3.Connection, superficies: dict, raiz: Path | None = None,
                                       "WHERE fechada_em IS NULL AND superficie='cerebro_indice'"))
         fila = sorted(((a, antigo) for a in alv if a["unidade"] == "BRL" for antigo in a["superados"]),
                       key=lambda p: ultima.get(f"busca_indice:{p[0]['fato_id']}:{p[1]}", 0))
+        # 24/12/2026: 26 das 34 abertas eram de valor que o registro não tem mais por superado (fato que `alvos` tirou,
+        # valor que voltou a ser o vigente): fora da fila, nunca eram rebuscadas e nunca curavam. Quem as cura é o
+        # registro, não a busca — menos quando o fato está sem valor (INDISPONÍVEL não prova nada).
+        superados = {(a["fato_id"], fatos.formatar(antigo, "BRL")) for a, antigo in fila}
+        buscas_ok += [f"{sup}:{fid}:{enc}" for sup, fid, enc in con.execute(
+            "SELECT DISTINCT superficie, fato_id, encontrado FROM divergencia "
+            "WHERE fechada_em IS NULL AND superficie IN ('cerebro_indice','cerebro_memoria')")
+            if (fid, enc) not in superados and (vig.get(fid) or {}).get("valor") is not None]
         frente = [i for i, (a, antigo) in enumerate(fila)
                   if (a["fato_id"], fatos.formatar(antigo, "BRL")) in abertas_idx][:max(1, config.TETO_BUSCAS_CEREBRO // 2)]
         na_frente = set(frente)

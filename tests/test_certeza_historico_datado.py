@@ -177,6 +177,48 @@ def test_divergencia_aberta_do_indice_e_rebuscada_no_ciclo_seguinte_antes_do_rod
     assert citacoes.conciliar(cz, v["divergencias"], v["conferidas"], 1010.0)["abertas"] == 0
 
 
+def _abrir_no_indice(cz, fid, antes, depois):
+    _registrar(cz, antes, _em(18, 11, 10), fid)
+    _registrar(cz, depois, _em(19, 11, 10), fid)
+    v = citacoes.varrer(cz, {"cerebro": {"busca": True}}, buscar=_velho, agora=1000.0)
+    citacoes.conciliar(cz, v["divergencias"], v["conferidas"], 1000.0)
+    assert (fid, fatos.formatar(antes, "BRL")) in {(d["fato_id"], d["encontrado"]) for d in citacoes.abertas(cz)}
+
+
+def _ciclo_com_teto_curto(cz, monkeypatch, buscar):
+    """Mais valores superados do que o teto: a superfície do índice nunca é lida inteira (como na produção)."""
+    monkeypatch.setattr(config, "TETO_BUSCAS_CEREBRO", 2)
+    _muitos_superados(cz)
+    v = citacoes.varrer(cz, {"cerebro": {"busca": True}}, buscar=buscar, agora=2000.0)
+    assert "cerebro_indice" not in v["superficies_lidas"]
+    citacoes.conciliar(cz, v["divergencias"], v["conferidas"], 2000.0)
+    return {(d["fato_id"], d["encontrado"]) for d in citacoes.abertas(cz)}
+
+
+def test_divergencia_do_indice_cura_quando_o_registro_nao_tem_mais_o_valor_por_superado(cz, monkeypatch):
+    """Produção 24/12/2026: `p1.n1` deixou de acusar em 22/12 (responde o `valor_ob`) e saiu da fila de buscas; a
+    divergência já aberta nunca mais era rebuscada, logo nunca curava. Idem o valor que VOLTOU a ser o vigente."""
+    item = "dossie_couto:brl:ach.D05-240200-64003606000163"
+    _abrir_no_indice(cz, f"{item}.p1.n1:valor", 5283132.02, 6635567.34)
+    _abrir_no_indice(cz, "teste:voltou:valor", 498981.81, 1758199.52)
+    _registrar(cz, 36487599.38, _em(20, 11), f"{item}.valor_ob:valor")          # o item passa a ter quem responda
+    _registrar(cz, 498981.81, _em(20, 11), "teste:voltou:valor")                # A → B → A
+    abertas = _ciclo_com_teto_curto(cz, monkeypatch, lambda q, k: [])
+    assert not {f for f, _ in abertas} & {f"{item}.p1.n1:valor", "teste:voltou:valor"}
+
+
+def test_controle_divergencia_do_indice_ainda_superada_ou_de_fato_indisponivel_nao_cura(cz, monkeypatch):
+    """Só o registro que diz «não é mais superado» cura: valor ainda superado depende da busca; fato sem valor
+    (INDISPONÍVEL) não prova nada."""
+    _abrir_no_indice(cz, "teste:segue:valor", 3000000.33, 4000000.44)
+    _abrir_no_indice(cz, "teste:sumiu:valor", 5000000.55, 6000000.66)
+    vigentes = fatos.vigentes
+    monkeypatch.setattr(fatos, "vigentes", lambda con: [
+        {**f, "valor": None} if f["fato_id"] == "teste:sumiu:valor" else f for f in vigentes(con)])
+    abertas = _ciclo_com_teto_curto(cz, monkeypatch, _velho)
+    assert {("teste:segue:valor", "R$ 3.000.000,33"), ("teste:sumiu:valor", "R$ 5.000.000,55")} <= abertas
+
+
 def test_indice_respeita_a_pasta_ignorada_do_vault_o_alarme_nao_se_realimenta(tres_versoes):
     sup = {"vault": {"pasta": "/nao/existe", "ignorar": ["aprendizados/automelhoria"]}, "cerebro": {"busca": True}}
     eco = [{"source": "vault", "path": "aprendizados/automelhoria/2026-11-20.md", "heading": "",
