@@ -6,18 +6,14 @@ entre contratos/órgãos (chave = descrição normalizada) e flagga quando o mai
 (a mesma coisa custou o dobro+ em outro lugar). A lógica de comparação/normalização fica no módulo reusado;
 aqui só ADAPTAMOS ao schema fixo (spec §1.4), convertendo a MAGNITUDE do desvio em ÂNCORA (spec §1.2):
 
-  REGRA DE ÂNCORA (código, nunca prompt) — por razão max/min do mesmo item:
-    • razão ≥ 4.0 (o item custou 4×+ entre órgãos)   → 'forte'  (anomalia grave; explicação inocente improvável)
-    • razão ≥ 3.0                                     → 'medio'  (anomalia clara; exige confirmação)
-    • razão ≥ 2.0 (piso do detector reusado)          → 'fraco'  (compatível mas com explicações inocentes comuns)
-
-  COERÊNCIA DE SINAIS (anti-outlier): `razao_max_min` (max/min) é frágil — um ÚNICO preço-outlier quase-zero
-  (erro de unidade/digitação no MENOR preço) infla a razão para dezenas/centenas× e produz 'forte' FALSO, mesmo
-  quando o maior preço mal supera a mediana (i.e., sem sobrepreço real). O sinal ROBUSTO é o desvio do MAIOR preço
-  vs MEDIANA (`sobrepreco_pct_vs_mediana`), insensível a outlier baixo — alinhado à metodologia de preço de
-  referência por mediana (IN SEGES/ME 65/2021, art. 6º, que afasta extremos). Por isso 'forte'/'medio' EXIGEM que
-  o sinal robusto corrobore (mediana ≥ +100% p/ forte, ≥ +50% p/ medio); razão alta SEM desvio robusto → rebaixa
-  p/ 'fraco' (indício de outlier baixo, não de sobrepreço — a exculpatória trata como erro de cadastro).
+  REGRA DE ÂNCORA (código, nunca prompt) — distância do maior preço até a MEDIANA do mesmo item (TCU 1.065/2024-Plenário: o parâmetro é
+  o preço de mercado, não a proposta de outro licitante; Lei 14.133/2021, art. 23, §1º):
+    • ≥ 3 vezes a mediana   → 'forte'
+    • ≥ 2 vezes             → 'medio'
+    • ≥ 1,5 vez             → 'fraco'
+    • abaixo disso          → descartado (só há um preço baixo destoando: em geral erro de unidade ou de cadastro)
+  Até 24/12/2026 partia da razão maior ÷ menor, com a mediana só de freio. Medido em 160 itens com CATMAT e unidade iguais: 11 deixaram
+  de pontuar (verdura de R$ 1,10 a R$ 6,39 com mediana R$ 5,20) e 2 subiram (escova a 2,4 vezes a mediana).
 
 HONESTIDADE JFN (regra dura do spec P3): "Item inovador SEM referência → marcar 'sem_referencial', NÃO pontuar
 sobrepreço sem base." Aqui: amostras insuficientes (`sobrepreco_interno` exige ≥ min_amostras p/ comparar) ⇒
@@ -31,20 +27,11 @@ from __future__ import annotations
 from compliance_agent.detectores.base import Detector, ResultadoDetector, ancora
 
 
-def _nivel_por_razao(razao: float, pct_vs_mediana: float | None = None) -> str:
-    """Nível por magnitude da razão max/min, EXIGINDO coerência do sinal robusto (desvio vs mediana).
-
-    `pct_vs_mediana` ausente (None) ⇒ comportamento legado (só razão); presente ⇒ gate anti-outlier:
-    'forte'/'medio' só se o maior preço também desviar da MEDIANA (robusto a outlier baixo). Razão alta
-    sem desvio robusto = outlier no menor preço (erro de unidade), não sobrepreço → rebaixa p/ 'fraco'."""
-    bruto = "forte" if razao >= 4.0 else "medio" if razao >= 3.0 else "fraco"  # >= 2.0 (piso do sobrepreco_interno)
+def _nivel(razao: float, pct_vs_mediana: float | None = None) -> str | None:
+    """Nível pela distância até a mediana (`pct` = quanto o maior preço a supera, em %). Sem mediana, vale a razão maior ÷ menor."""
     if pct_vs_mediana is None:
-        return bruto
-    if bruto == "forte" and pct_vs_mediana < 100.0:
-        return "medio" if pct_vs_mediana >= 50.0 else "fraco"
-    if bruto == "medio" and pct_vs_mediana < 50.0:
-        return "fraco"
-    return bruto
+        return "forte" if razao >= 4.0 else "medio" if razao >= 3.0 else "fraco"
+    return "forte" if pct_vs_mediana >= 200 else "medio" if pct_vs_mediana >= 100 else "fraco" if pct_vs_mediana >= 50 else None
 
 
 class P3Sobrepreco(Detector):
@@ -107,14 +94,20 @@ class P3Sobrepreco(Detector):
             res.valores = {"n_registros": len(registros), "itens_comparaveis": tem_item_comparavel}
             return res
 
-        # achado principal = maior razão max/min (já vem ordenado desc por sobrepreco_interno)
-        top = achados[0]
+        # achado principal = o que mais se afasta da mediana (`sobrepreco_interno` ordena pela razão maior ÷ menor)
+        top = max(achados, key=lambda a: float(a.get("sobrepreco_pct_vs_mediana") or 0.0))
         razao = float(top.get("razao_max_min") or 0.0)
         pct_med = top.get("sobrepreco_pct_vs_mediana")
-        nivel = _nivel_por_razao(razao, None if pct_med is None else float(pct_med))
-        res.score = ancora(nivel)
-        res.status = "confirmado"
-        res.motivo_refutacao = f"sobrepreço interno: item custou {razao}× entre órgãos → âncora {nivel}"
+        nivel = _nivel(razao, None if pct_med is None else float(pct_med))
+        if nivel is None:
+            res.status = "descartado"
+            res.motivo_refutacao = (f"o maior preço supera a mediana em só {pct_med}%: a diferença de {razao}× vem de um preço baixo "
+                                    "destoando (erro de unidade ou de cadastro), não de sobrepreço")
+        else:
+            res.score = ancora(nivel)
+            res.status = "confirmado"
+            res.motivo_refutacao = (f"sobrepreço interno: maior preço {pct_med}% acima da mediana do item" if pct_med is not None
+                                    else f"sobrepreço interno: item custou {razao}× entre órgãos") + f" → âncora {nivel}"
         res.valores = {
             "n_itens_flagrados": len(achados),
             "item": top.get("item"),

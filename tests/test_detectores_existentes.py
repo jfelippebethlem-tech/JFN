@@ -24,7 +24,7 @@ from compliance_agent.detectores import (
     score_processo,
 )
 from compliance_agent.detectores.base import STATUS_VALIDOS
-from compliance_agent.detectores.p3_sobrepreco import _nivel_por_razao
+from compliance_agent.detectores.p3_sobrepreco import _nivel
 
 
 def _valido(r: ResultadoDetector) -> None:
@@ -127,38 +127,43 @@ def _achado_sobrepreco(razao=4.5):
              "mais_barato": {"preco": 10.0, "ref": "C1", "orgao": "A"}}]
 
 
-@pytest.mark.parametrize("razao,esperado", [(4.5, "forte"), (3.2, "medio"), (2.1, "fraco")])
-def test_p3_ancora_por_magnitude(razao, esperado):
-    r = P3Sobrepreco().avaliar({"processo": "item-x", "achados": _achado_sobrepreco(razao)})
+@pytest.mark.parametrize("pct,esperado", [(250.0, "forte"), (130.0, "medio"), (60.0, "fraco")])
+def test_p3_ancora_pela_distancia_da_mediana(pct, esperado):
+    achado = _achado_sobrepreco(4.5)
+    achado[0]["sobrepreco_pct_vs_mediana"] = pct
+    r = P3Sobrepreco().avaliar({"processo": "item-x", "achados": achado})
     _valido(r)
     assert r.status == "confirmado"
     assert r.score == ANCORAS[esperado]
     assert r.evidencia and "papel a4" in r.evidencia[0]["trecho"]
-    assert r.valores["razao_max_min"] == razao
+    assert r.valores["razao_max_min"] == 4.5
 
 
-def test_p3_outlier_baixo_rebaixado_por_coerencia():
-    """Razão alta SÓ por outlier quase-zero no MENOR preço (mediana mal supera o max) → rebaixa p/ 'fraco'.
-    É o gate anti-outlier: razão 50× mas +5% vs mediana = erro de cadastro no min, não sobrepreço real."""
-    achado = _achado_sobrepreco(50.0)            # razão bruta = 'forte'
-    achado[0]["sobrepreco_pct_vs_mediana"] = 5.0  # mas o max mal desvia da mediana (sinal robusto fraco)
+def test_p3_menor_preco_errado_nao_pontua():
+    """Razão 50× só porque o MENOR preço está errado (o maior mal supera a mediana): não é sobrepreço."""
+    achado = _achado_sobrepreco(50.0)
+    achado[0]["sobrepreco_pct_vs_mediana"] = 5.0
     r = P3Sobrepreco().avaliar({"processo": "item-x", "achados": achado})
     _valido(r)
-    assert r.status == "confirmado"
-    assert r.score == ANCORAS["fraco"]           # NÃO 'forte': sem desvio robusto = outlier, não sobrepreço
+    assert r.status == "descartado" and r.score == 0.0
 
 
-@pytest.mark.parametrize("razao,pct,esperado", [
-    (4.5, 150.0, "forte"),   # razão forte + desvio robusto forte → forte
-    (4.5, 60.0, "medio"),    # razão forte mas mediana só +60% → rebaixa p/ medio
-    (4.5, 10.0, "fraco"),    # razão forte sem desvio robusto → rebaixa p/ fraco (outlier baixo)
-    (3.2, 60.0, "medio"),    # razão medio + mediana +60% → medio
-    (3.2, 10.0, "fraco"),    # razão medio sem desvio robusto → fraco
-    (2.1, 0.0, "fraco"),     # piso: razão fraca sempre fraco
-    (4.5, None, "forte"),    # pct ausente = comportamento legado (só razão)
-])
-def test_p3_nivel_coerencia_sinais(razao, pct, esperado):
-    assert _nivel_por_razao(razao, pct) == esperado
+def test_p3_oito_compras_uma_a_2_3_vezes_a_mediana_pontua():
+    regs = [{"descricao": "escova degermante", "preco_unitario": p, "ref": str(i)}
+            for i, p in enumerate((9.8, 9.9, 10.0, 10.0, 10.0, 10.1, 10.2, 23.0))]
+    r = P3Sobrepreco().avaliar({"processo": "item-x", "registros": regs})
+    assert r.status == "confirmado" and r.score == ANCORAS["medio"]
+
+
+def test_p3_o_achado_principal_e_o_mais_longe_da_mediana():
+    a, b = _achado_sobrepreco(50.0)[0], _achado_sobrepreco(3.0)[0]
+    a["sobrepreco_pct_vs_mediana"], b["sobrepreco_pct_vs_mediana"], b["item"] = 5.0, 120.0, "toner"
+    r = P3Sobrepreco().avaliar({"processo": "x", "achados": [a, b]})
+    assert r.valores["item"] == "toner" and r.score == ANCORAS["medio"]
+
+
+def test_p3_sem_mediana_vale_a_razao():
+    assert [_nivel(x) for x in (4.5, 3.2, 2.1)] == ["forte", "medio", "fraco"]
 
 
 def test_p3_nao_avaliavel_sem_registros():
