@@ -201,6 +201,36 @@ def test_r7_fecha_a_copia_perdida_so_se_ha_outra_do_mesmo_documento_localizada_e
     assert TQ._superadas(con, linhas, nome) == {1}              # a cópia «perdida» apareceu: o trabalho segue
 
 
+@precisa_pg
+def test_r9_manda_ler_a_copia_guardada_quando_a_pedida_se_perdeu(pg):  # noqa: F811
+    """24/12/2026: 902 documentos com o PDF guardado e o trabalho preso na página pública que foi sobrescrita."""
+    con, nome = pg
+    con.execute(f"SET search_path TO {nome}, public")
+    erro = "P x: binário aaaa não está no disco (procurei 2) nem no índice de onde está cada binário (binario_onde)"
+    # doc: [(sha, id, dia, localizada?)] das outras cópias; job já existente da 1ª; arquivo ligado a outro documento?
+    casos = {"a": ([("1", "77", "01", True), ("2", "p1", "02", True)], None, False),        # PDF antes da página, mesmo mais velho
+             "b": ([("3", "77", "01", False)], None, False), "c": ([("4", "77", "01", True)], "feito", False),
+             "d": ([("5", "77", "01", True)], None, True), "e": ([("6", "p1", "01", True)], None, False),
+             "f": ([("7", "77", "01", True)], "quarentena", False)}
+    linhas = []
+    for i, (k, (outras, job, trocado)) in enumerate(casos.items()):
+        perdida = k * 64
+        for doc, sha, idd, em in [(k, perdida, "p1", "09"), *[(k, s * 64, d, e) for s, d, e, _ in outras],
+                                  *([("z", outras[0][0] * 64, "9", "01")] if trocado else [])]:
+            con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de, id_documento) VALUES "
+                        "('P', %s, %s, 0, 'sei:e3', %s, 'binario', %s)", (f"sei:{doc}", sha, f"2026-12-{em}", idd))
+        for s, _, _, onde in outras:
+            if onde:
+                con.execute("INSERT INTO binario_onde(sha256, no, caminho, fonte) VALUES (%s, 'vm2', %s, 'e3')", (s * 64, f"/{s}"))
+        if job:
+            con.execute("INSERT INTO jobs(tipo, chave, estado, criado_em) VALUES ('texto', %s, %s, now())",
+                        (f"texto:P|sei:{k}|{outras[0][0] * 16}", job))
+        linhas.append((i, "texto", f"texto:P|sei:{k}|{perdida[:16]}", erro, 0, False, perdida, "quarentena"))
+    pedidos = []
+    assert TQ.ler_outra_copia(con, linhas, lambda c, *x: pedidos.append(x), nome) == 2
+    assert pedidos == [("P", "sei:a", "1" * 64), ("P", "sei:e", "6" * 64)]
+
+
 def test_r7_fecha_o_trabalho_da_ligacao_desfeita_so_se_a_peca_tem_outro_dono(pg):  # noqa: F811
     """23/12/2026: 23 cópias de 260001/000010/2026 presas por uma ligação peça × documento que já tinha sido corrigida."""
     con, nome = pg

@@ -23,6 +23,9 @@ Só as classes que lá se mostraram MECÂNICAS viram regra; o resto continua «s
                      está feito ou na fila ⇒ cancelado (23/12/2026: 82 de 222; a peça segue pela versão nova); ou sobre uma cópia
                      perdida, com outra cópia do mesmo documento localizada e lida
 
+  R9 outra_copia     a cópia pedida se perdeu, mas há OUTRA do mesmo documento guardada e que ninguém mandou ler ⇒ pede a leitura dela
+                     (24/12/2026: 902 documentos de 12 processos; a R7 fecha o trabalho da cópia perdida quando a outra for lida)
+
   R8 rotina_unica    rotina de linha única (chave = tipo, disparada por evento) ⇒ volta à fila (mesmo teto): não há «próximo
                      horário» que a refaça
 
@@ -199,6 +202,42 @@ WHERE NOT EXISTS (SELECT 1 FROM {e}.binario_onde b WHERE b.sha256 = eu.sha256)
                           AND j.chave = 'texto:' || x.processo || '|' || x.doc_id || '|' || left(v.sha256, 16)))"""
 
 
+# 24/12/2026: a página pública do SEI muda um código a cada visita; cada visita virava versão nova e gravava por cima do arquivo da
+#   anterior. A última cópia sumia e o PDF do mesmo documento, guardado, ficava sem ninguém mandar ler. Mesmas exigências da R7;
+#   entre as guardadas, a da via logada (PDF, id sem «p») antes da página pública, e a mais nova.
+_SQL_OUTRA_COPIA_POR_LER = """
+SELECT DISTINCT ON (x.processo, x.doc_id) x.processo, x.doc_id, v.sha256
+FROM unnest(%(p)s::text[], %(d)s::text[], %(s)s::text[]) x(processo, doc_id, sha)
+JOIN {e}.versoes eu ON eu.processo = x.processo AND eu.doc_id = x.doc_id AND eu.hash_de = 'binario' AND eu.sha256 = x.sha
+JOIN {e}.versoes v ON v.processo = x.processo AND v.doc_id = x.doc_id AND v.hash_de = 'binario' AND v.sha256 <> x.sha
+     AND (v.id_documento = eu.id_documento OR (v.id_documento LIKE 'p%%') <> (eu.id_documento LIKE 'p%%'))
+WHERE NOT EXISTS (SELECT 1 FROM {e}.binario_onde b WHERE b.sha256 = eu.sha256)
+  AND NOT EXISTS (SELECT 1 FROM {e}.arquivamento a WHERE a.sha256 = eu.sha256)
+  AND EXISTS (SELECT 1 FROM {e}.binario_onde b WHERE b.sha256 = v.sha256)
+  AND NOT EXISTS (SELECT 1 FROM {e}.versoes o WHERE o.processo = v.processo AND o.sha256 = v.sha256 AND o.doc_id <> v.doc_id)
+  AND NOT EXISTS (SELECT 1 FROM {e}.versoes w JOIN jobs j ON j.tipo = 'texto' AND j.chave = 'texto:' || w.processo || '|' ||
+                  w.doc_id || '|' || left(w.sha256, 16) WHERE w.processo = x.processo AND w.doc_id = x.doc_id
+                  AND w.hash_de = 'binario' AND w.sha256 <> x.sha AND j.estado IN ('fila', 'reservado', 'feito'))
+  AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.tipo = 'texto' AND j.chave = 'texto:' || v.processo || '|' || v.doc_id || '|' ||
+                  left(v.sha256, 16))
+ORDER BY x.processo, x.doc_id, (v.id_documento LIKE 'p%%'), v.vista_em DESC, v.sha256"""
+
+
+def ler_outra_copia(con, linhas, pedir, esquema: str = "public") -> int:
+    """R9: manda ler a cópia guardada do documento cuja cópia pedida se perdeu. Devolve quantas pediu."""
+    alvo = [(*x[2].split(":", 1)[1].split("|")[:2], x[6]) for x in linhas
+            if x[1] == "texto" and x[7] == "quarentena" and x[6] and x[2].count("|") == 2 and _RX_VERSAO.search(x[3])]
+    if not alvo or not all(con.execute("SELECT to_regclass(%s)", (f"{esquema}.{t}",)).fetchone()[0]
+                           for t in ("versoes", "binario_onde", "arquivamento")):
+        return 0
+    p, d, s = (list(z) for z in zip(*alvo))
+    achadas = con.execute(_SQL_OUTRA_COPIA_POR_LER.format(e=esquema), {"p": p, "d": d, "s": s}).fetchall()
+    with con.transaction():
+        for proc, doc, sha in achadas:
+            pedir(con, proc, doc, sha)
+    return len(achadas)
+
+
 # 23/12/2026: `separar` desfaz a ligação da peça gravada sob o documento errado, e o pedido já na fila para aquela ligação
 #   morria com «sem aquisição no PG» (23 cópias de 260001/000010/2026). Exige a peça ligada a outro documento do processo.
 _SQL_LIGACAO_DESFEITA = """
@@ -238,6 +277,17 @@ def _reabrir_arvore(con, processo: str) -> None:
                correlation_id="binario_perdido", reabrir=True)
 
 
+def _pedir_leitura(con, processo: str, doc_id: str, sha: str) -> None:
+    from compliance_agent.fluxo import grafo as G
+    from compliance_agent.fluxo.fila import enfileirar
+    g = G.carregar()
+    c = g.contrato_do_estagio("E4")
+    enfileirar(con, "texto", f"texto:{processo}|{doc_id}|{sha[:16]}",
+               {**g.payload_do_estagio("E4"), "processo": processo, "doc_id": doc_id, "sha256": sha, "origem": "outra_copia"},
+               prioridade=c["prioridade"], recursos=c["recursos"], volta=c["volta"], no_preferido=c["no_preferido"],
+               correlation_id="outra_copia")
+
+
 def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:
     regras: dict[int, tuple[str, str, str]] = {}
     linhas = candidatos(con, espera_s)
@@ -253,6 +303,8 @@ def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:
     por = Counter(r for r, _, _ in regras.values())
     if aplicar and (n := pedir_recapturas(con, [x for x in linhas if x[0] not in superadas], _reabrir_arvore)):
         por["R6_binario_perdido"] = n
+    if aplicar and (n := ler_outra_copia(con, [x for x in linhas if x[0] not in superadas], _pedir_leitura)):
+        por["R9_outra_copia"] = n
     if aplicar and regras:
         with con.transaction():
             for jid, (r, _, _) in regras.items():
@@ -283,7 +335,7 @@ def remediar(_mundo=None, aplicar: bool = True) -> dict:
         con.close()
     return {"acao": "curado" if r["total"] else "nada",
             "motivo": f"{r['total']} job(s) da quarentena triado(s) {r['por_regra']}" if r["total"]
-            else "nenhum job da quarentena casa com R1–R7 (o resto é só por gente)"}
+            else "nenhum job da quarentena casa com R1–R9 (o resto é só por gente)"}
 
 
 def main(argv: list[str] | None = None) -> int:
