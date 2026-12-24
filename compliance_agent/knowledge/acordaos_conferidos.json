@@ -334,5 +334,17 @@
   "colegiado": "Plenário",
   "decide": "A prova indiciária, constituída por somatório de indícios que apontam na mesma direção, é suficiente para caracterizar fraude à licitação por meio de conluio de licitantes, não se exigindo prova técnica inequívoca para tanto.",
   "fonte": "Jurisprudência Selecionada do TCU"
+ },
+ "2195/2023": {
+  "orgao": "TCU",
+  "colegiado": "Primeira Câmara",
+  "decide": "O fato de a nota fiscal ser inidônea não significa, por si só, que os serviços dela constantes não tenham sido efetivamente prestados. Ademais, o conteúdo do atesto, que em geral é feito no próprio documento fiscal, independe da autenticidade do documento em que é aposta a declaração de recebimento por parte do agente público, a qual possui presunção de veracidade juris tantum .",
+  "fonte": "Jurisprudência Selecionada do TCU"
+ },
+ "8644/2013": {
+  "orgao": "TCU",
+  "colegiado": "Primeira Câmara",
+  "decide": "O fato de a nota fiscal ser falsa não significa, por si só, que as mercadorias dela constantes não tenham sido efetivamente entregues. Ademais, o conteúdo do atesto, que em geral é feito no próprio documento fiscal, independe da autenticidade do documento em que é aposta a declaração de recebimento por parte do agente público, a qual possui presunção de veracidade juris tantum.",
+  "fonte": "Jurisprudência Selecionada do TCU"
  }
 }
