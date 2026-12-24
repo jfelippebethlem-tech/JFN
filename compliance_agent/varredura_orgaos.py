@@ -146,10 +146,10 @@ def _indice_folha(con: sqlite3.Connection) -> dict[str, list[dict]] | None:
     alvo.discard("")
     indice: dict[str, list[dict]] | None = {}
     norm_cache: dict[str, str] = {}
-    vistos: set[tuple] = set()
+    vistos: dict[tuple, dict] = {}
     try:
-        for nome, cpf, orgao, cargo, vinculo, fonte in con.execute(
-                "SELECT nome, cpf, orgao_nome, cargo, vinculo, fonte FROM registros_folha "
+        for nome, cpf, orgao, cargo, vinculo, fonte, comp in con.execute(
+                "SELECT nome, cpf, orgao_nome, cargo, vinculo, fonte, competencia FROM registros_folha "
                 "WHERE COALESCE(nome,'') <> ''"):
             n = norm_cache.get(nome)
             if n is None:
@@ -157,11 +157,13 @@ def _indice_folha(con: sqlite3.Connection) -> dict[str, list[dict]] | None:
             if n not in alvo:
                 continue
             chave_linha = (n, cpf, orgao, cargo, vinculo)   # a folha repete por competência
-            if chave_linha in vistos:
-                continue
-            vistos.add(chave_linha)
-            indice.setdefault(n, []).append({"nome": nome, "cpf": cpf, "orgao": orgao,
-                                             "cargo": cargo, "vinculo": vinculo, "fonte": fonte})
+            ja = vistos.get(chave_linha)
+            if ja is None:
+                ja = vistos[chave_linha] = {"nome": nome, "cpf": cpf, "orgao": orgao, "cargo": cargo,
+                                            "vinculo": vinculo, "fonte": fonte, "desde": comp}
+                indice.setdefault(n, []).append(ja)
+            elif comp and (not ja["desde"] or comp < ja["desde"]):
+                ja["desde"] = comp
     except sqlite3.OperationalError:
         indice = None
     _INDICE_FOLHA[chave] = indice
@@ -246,13 +248,14 @@ def contexto_fornecedor(con: sqlite3.Connection, cnpj: str, ug: str | None = Non
     socios: list[dict] = []   # o formato do C8: doc mascarado da RFB (D4–D9) + qualificação
     try:
         for r in con.execute(
-            "SELECT socio_nome, socio_doc, cpf_resolvido, qualificacao FROM socios_fornecedor "
+            "SELECT socio_nome, socio_doc, cpf_resolvido, qualificacao, razao FROM socios_fornecedor "
             "WHERE cnpj = ?", (cnpj,),
         ):
             nome = (r[0] or "").strip()
             if nome:
                 qsa.append({"nome": nome, "cpf": (r[2] or r[1] or "") or None})
                 socios.append({"nome": nome, "doc": r[1], "qualificacao": r[3] or ""})
+                ctx["empresa"] = r[4]
     except sqlite3.OperationalError:
         qsa, socios = [], []
     if qsa:
@@ -343,17 +346,17 @@ def contexto_fornecedor(con: sqlite3.Connection, cnpj: str, ug: str | None = Non
     # `data_emissao` é TEXTO DD/MM/AAAA: MIN() direto era lexicográfico (01/10/2024 "antes" de
     # 16/12/2022). Converte para ISO dentro do MIN, a mesma expressão de `cruzamentos_intel`.
     try:
-        sql = (f"SELECT SUM(valor), COUNT(*), MIN(CASE WHEN data_emissao LIKE '__/__/____' "
-               f"THEN {_OB_ISO} END) FROM ob_orcamentaria_siafe WHERE {_ob_paga(con)} AND credor = ?")
+        iso = f"CASE WHEN data_emissao LIKE '__/__/____' THEN {_OB_ISO} END"
+        sql = (f"SELECT SUM(valor), COUNT(*), MIN({iso}), MAX({iso}) FROM ob_orcamentaria_siafe WHERE {_ob_paga(con)} AND credor = ?")
         params: list = [cnpj]
         if ug:
             sql += " AND ug_emitente = ?"
             params.append(ug)
-        total, n_obs, primeira = con.execute(sql, params).fetchone()
+        total, n_obs, primeira, ultima = con.execute(sql, params).fetchone()
         if total:
             ctx["valor_contratado"] = float(total)
             ctx["pagamentos"] = {"total_pago": float(total), "n_obs": int(n_obs or 0),
-                                 "primeira_data": primeira}
+                                 "primeira_data": primeira, "ultima_data": ultima}
             if primeira and "sancoes" in ctx:
                 # C7 pede a data da contratação; a assinatura não está na base por UG. A 1ª OB
                 # é o ato mais antigo que a base prova — o C7 rebaixa e declara o proxy.

@@ -78,6 +78,14 @@ def ugs_do_vinculo(orgao_nome: str, fonte: str) -> list[str]:
     return UG_FONTE.get(fonte, [])
 
 
+def entidade_nao_comercial(nome: str | None) -> bool:
+    """Associação de apoio à escola, sociedade sem fim comercial ou estatal: o servidor preside por ofício."""
+    n = ip.normalizar_nome(nome or "")
+    if "ADVOGAD" in n:             # «Fulano & Advogados Associados» é escritório
+        return False
+    return bool(re.match(r"ASS(OC\w*)? (DE )?APOIO", n) or (_RX_NAOCOM_ESCOLA.search(n) and not _RX_COMERCIAL.search(n)))
+
+
 def _ro(db_path: str | None) -> sqlite3.Connection:
     con = sqlite3.connect(f"file:{db_path or _DB}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
@@ -109,7 +117,7 @@ def _socios_alvo(con, fora: dict | None = None) -> list[dict]:
         en = ip.normalizar_nome(emp)
         if _RX_NAOCOM.search(en):
             continue
-        if _RX_NAOCOM_ESCOLA.search(en) and not _RX_COMERCIAL.search(en):
+        if entidade_nao_comercial(emp):
             fora.setdefault("entidade_sem_fins_ou_estatal", set()).add(r["cnpj"])
             continue
         if not _RX_DONO.search(ip.normalizar_nome(r["qualificacao"] or "")):

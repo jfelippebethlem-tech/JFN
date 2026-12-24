@@ -10,7 +10,8 @@ TRÊS SITUAÇÕES JURIDICAMENTE DISTINTAS, e tratá-las como uma só era o risco
 
   1. **Impedimento do art. 9º** — o servidor é do PRÓPRIO órgão contratante. A Lei 14.133/2021
      art. 9º, I e §1º veda a participação de agente público do órgão na licitação, direta ou
-     indiretamente. É vedação objetiva: `teste_objetivo='violado'`.
+     indiretamente. É vedação objetiva, COM OU SEM gerência: `teste_objetivo='violado'`. 24/12/2026: a varredura
+     passava o CÓDIGO da UG e a comparação era com o NOME do órgão na folha — nunca casava, e este caso nunca saiu.
   2. **Vedação de gerência** — o servidor ADMINISTRA empresa privada. O art. 117, X da Lei 8.112
      (e os estatutos estaduais que o espelham) proíbe a gerência, ainda que a empresa contrate com
      outro órgão. Grave, mas é ilícito funcional, não impedimento licitatório.
@@ -25,8 +26,10 @@ fragmentos já extraídos e aplica a mesma regra de `cruzamentos_intel.socio_ser
 acerta isso — aqui não se reimplementa nada, apenas se gradua.
 
 Régua (âncoras no CÓDIGO):
-  • gerência + mesmo órgão contratante ............ 'critico' (1.0), teste_objetivo='violado'
-  • mesmo órgão contratante, sem gerência ......... 'forte'
+  • mesmo órgão contratante ....................... 'critico' (1.0), teste_objetivo='violado'
+  • idem, mas o último pagamento é ANTERIOR à 1ª folha em que o servidor aparece: 'forte' (conferir o ingresso)
+  • idem, mas dirigente sem cota (instituto, cooperativa): 'forte'
+  • associação de apoio à escola .................. descartado (o professor preside por ofício)
   • gerência, órgão diverso ....................... 'forte'
   • quotista sem gerência, órgão diverso .......... 'medio'
   • casamento só por NOME (sem fragmento) ......... rebaixa um nível e declara
@@ -94,6 +97,16 @@ def montar_ctx_servidores(con: sqlite3.Connection, nomes: list[str]) -> list[dic
              "fonte": r[5], "competencia": r[6]} for r in linhas if _norm(r[0]) in alvo]
 
 
+def _mesmo_orgao(contratante: str, servidor: dict) -> bool:
+    """`contratante` é o código da UG (varredura) ou o nome do órgão; o código vai pelo mapa órgão→UG do `socio_na_folha`."""
+    if not contratante:
+        return False
+    if contratante.isdigit():
+        from compliance_agent.socio_na_folha import ugs_do_vinculo
+        return contratante in ugs_do_vinculo(servidor.get("orgao") or "", servidor.get("fonte") or "")
+    return contratante == _norm(servidor.get("orgao"))
+
+
 class C8ServidorSocio(Detector):
     """Detector C8 — agente público no quadro societário da contratada."""
 
@@ -114,6 +127,7 @@ class C8ServidorSocio(Detector):
             return res
 
         orgao_contratante = _norm(contexto.get("orgao_contratante"))
+        ultimo_pagamento = str((contexto.get("pagamentos") or {}).get("ultima_data") or "")[:7]
         por_nome: dict[str, list[dict]] = {}
         for s in servidores:
             por_nome.setdefault(_norm(s.get("nome")), []).append(s)
@@ -126,6 +140,7 @@ class C8ServidorSocio(Detector):
                 continue
             frag_s = _frag(socio.get("doc") or socio.get("cpf") or socio.get("doc_socio"))
             escolhido, corroborado, conflitou = None, False, False
+            cands = sorted(cands, key=lambda c: not _mesmo_orgao(orgao_contratante, c))   # dois vínculos: vale o do órgão
             for c in cands:
                 bate = casa_fragmento(frag_s, _frag(c.get("cpf")), c.get("fonte"), c.get("competencia"))
                 if bate is True:
@@ -153,8 +168,8 @@ class C8ServidorSocio(Detector):
                 "orgao_servidor": escolhido.get("orgao") or "",
                 "cargo": escolhido.get("cargo") or "", "vinculo": escolhido.get("vinculo") or "",
                 "corroborado_por_cpf": corroborado,
-                "mesmo_orgao": bool(orgao_contratante
-                                    and orgao_contratante == _norm(escolhido.get("orgao"))),
+                "mesmo_orgao": _mesmo_orgao(orgao_contratante, escolhido),
+                "na_folha_desde": str(escolhido.get("desde") or "")[:7],
             })
 
         res.valores = {"n_socios": len(socios), "n_achados": len(achados),
@@ -176,17 +191,32 @@ class C8ServidorSocio(Detector):
                 "nenhum sócio da contratada consta nas folhas de pagamento coletadas")
             return res
 
+        from compliance_agent.socio_na_folha import entidade_nao_comercial
+        if entidade_nao_comercial(contexto.get("empresa")) and all(
+                a["mesmo_orgao"] and re.search("EDUCACAO|ESCOLA", _norm(a["orgao_servidor"])) for a in achados):
+            res.status = "descartado"
+            res.motivo_refutacao = ("associação de apoio à escola: o professor a preside por ofício, não como dono de "
+                                    "fornecedor")
+            return res
+
         # o mais grave manda: art. 9º primeiro, depois gerência, depois corroboração
         achados.sort(key=lambda a: (not a["mesmo_orgao"], not a["gerencia"],
                                     not a["corroborado_por_cpf"]))
         a = achados[0]
-        if a["mesmo_orgao"] and a["gerencia"]:
-            nivel, fundamento = "critico", "Lei 14.133/2021 art. 9º, I e §1º (impedimento)"
-        elif a["mesmo_orgao"] or a["gerencia"]:
+        antes_da_folha = bool(ultimo_pagamento and a["na_folha_desde"] and ultimo_pagamento < a["na_folha_desde"])
+        dono = bool(re.search("SOCIO|TITULAR|EMPRESARIO", _norm(a["qualificacao"])))
+        impedido = a["mesmo_orgao"] and dono and not antes_da_folha
+        if a["mesmo_orgao"]:
+            nivel = "critico" if impedido else "forte"
+            fundamento = "Lei 14.133/2021 art. 9º, §1º (agente público do órgão contratante, com ou sem gerência)"
+            if not dono:
+                fundamento += "; é dirigente, sem cota declarada: conferir a natureza da entidade e o papel dele nela"
+            if antes_da_folha:
+                fundamento += (f"; o último pagamento ({ultimo_pagamento}) é anterior à primeira folha coletada em que ele "
+                               f"aparece ({a['na_folha_desde']}): conferir a data de ingresso")
+        elif a["gerencia"]:
             nivel = "forte"
-            fundamento = ("Lei 14.133/2021 art. 9º, I (agente do órgão contratante)"
-                          if a["mesmo_orgao"] else
-                          "vedação estatutária de gerência de empresa privada (Lei 8.112 art. 117, X "
+            fundamento = ("vedação estatutária de gerência de empresa privada (Lei 8.112 art. 117, X "
                           "e estatutos estaduais correlatos)")
         else:
             nivel = "medio"
@@ -199,9 +229,7 @@ class C8ServidorSocio(Detector):
         res.score = ancora(nivel)
         res.status = "confirmado"
         # Só o impedimento do art. 9º é teste objetivo; gerência e quotista exigem apuração.
-        res.valores["teste_objetivo"] = ("violado" if (a["mesmo_orgao"] and a["gerencia"]
-                                                      and a["corroborado_por_cpf"])
-                                         else "nao_aferivel")
+        res.valores["teste_objetivo"] = "violado" if impedido and a["corroborado_por_cpf"] else "nao_aferivel"
         res.evidencia = [(
             f"{a['socio']} consta no QSA como '{a['qualificacao'] or 'sócio'}' e na folha de "
             f"{a['orgao_servidor'] or 'órgão não identificado'} como {a['cargo'] or 'servidor'} "

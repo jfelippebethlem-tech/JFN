@@ -89,10 +89,42 @@ def test_quotista_SEM_gerencia_em_orgao_diverso_nao_passa_de_medio():
     assert "pode ser" in r.evidencia[0] or "lícita" in r.evidencia[0]
 
 
-def test_quotista_no_PROPRIO_orgao_ainda_e_alto():
-    """O art. 9º veda a participação, direta ou INDIRETA — não exige gerência."""
+def test_quotista_no_PROPRIO_orgao_e_critico():
+    """O art. 9º, §1º veda a participação, direta ou INDIRETA — não exige gerência (24/12/2026)."""
     r = D.avaliar(_ctx([_socio(qual="22-Sócio")], [_serv()], orgao="SECRETARIA DE OBRAS"))
-    assert 0.7 <= r.score < 1.0
+    assert r.score == 1.0 and r.valores["teste_objetivo"] == "violado"
+
+
+def test_orgao_por_codigo_da_UG():
+    """A varredura passa o código: a Fundação Saúde é a UG 294200; o Detran (263100) não é."""
+    s = [_serv(orgao="FUNDACAO SAUDE DO ESTADO DO RIO DE JANEIRO", cargo="MÉDICO")]
+    assert D.avaliar(_ctx([_socio(qual="22-Sócio")], s, orgao="294200")).score == 1.0
+    assert D.avaliar(_ctx([_socio(qual="22-Sócio")], s, orgao="263100")).score == 0.6
+
+
+def test_dois_vinculos_vale_o_do_orgao_contratante():
+    s = [_serv(orgao="SECRETARIA DE SAUDE"), _serv()]
+    assert D.avaliar(_ctx([_socio(qual="22-Sócio")], s, orgao="SECRETARIA DE OBRAS")).score == 1.0
+
+
+def test_pagamento_todo_anterior_a_primeira_folha_nao_e_critico():
+    c = _ctx([_socio()], [{**_serv(), "desde": "2026-05"}], orgao="SECRETARIA DE OBRAS")
+    r = D.avaliar({**c, "pagamentos": {"ultima_data": "2022-08-10"}})
+    assert 0.7 <= r.score < 1.0 and r.valores["teste_objetivo"] == "nao_aferivel" and "data de ingresso" in r.evidencia[0]
+    assert D.avaliar({**c, "pagamentos": {"ultima_data": "2026-11-10"}}).score == 1.0
+
+
+def test_associacao_de_apoio_a_escola_nao_e_fornecedor_do_professor():
+    c = _ctx([_socio(qual="16-Presidente")], [_serv(orgao="SECRETARIA DE ESTADO DE EDUCACAO")], orgao="180100")
+    assert D.avaliar({**c, "empresa": "ASS APOIO COL EST FULANO"}).status == "descartado"
+    c["socios"] = [_socio()]
+    assert D.avaliar({**c, "empresa": "FULANO SERVICOS LTDA"}).score == 1.0
+
+
+def test_dirigente_sem_cota_e_forte_e_nao_critico():
+    """Presidente de caixa de assistência ou de instituto não é dono do fornecedor (casos reais, 24/12/2026)."""
+    r = D.avaliar(_ctx([_socio(qual="16-Presidente")], [_serv()], orgao="SECRETARIA DE OBRAS"))
+    assert 0.7 <= r.score < 1.0 and r.valores["teste_objetivo"] == "nao_aferivel" and "sem cota" in r.evidencia[0]
 
 
 # ─────────────────── corroboração e homônimo ──────────────────────────────────────────────────
