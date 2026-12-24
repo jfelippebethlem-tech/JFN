@@ -12,9 +12,11 @@ TRÊS SITUAÇÕES JURIDICAMENTE DISTINTAS, e tratá-las como uma só era o risco
      art. 9º, I e §1º veda a participação de agente público do órgão na licitação, direta ou
      indiretamente. É vedação objetiva, COM OU SEM gerência: `teste_objetivo='violado'`. 24/12/2026: a varredura
      passava o CÓDIGO da UG e a comparação era com o NOME do órgão na folha — nunca casava, e este caso nunca saiu.
-  2. **Vedação de gerência** — o servidor ADMINISTRA empresa privada. O art. 117, X da Lei 8.112
-     (e os estatutos estaduais que o espelham) proíbe a gerência, ainda que a empresa contrate com
-     outro órgão. Grave, mas é ilícito funcional, não impedimento licitatório.
+  2. **Vedação de gerência** — o servidor ADMINISTRA a empresa e o pagador é OUTRO órgão. Servidor civil do Executivo do
+     RJ: Decreto-Lei 220/1975, art. 40, V, itens 1 e 2 (participar de diretoria, gerência ou administração de empresa
+     contratante, ou fornecedora de qualquer órgão estadual). Não há vedação genérica de ter ou gerir empresa (PGE-RJ, visto
+     de 30/09/2021 no Parecer 49/2021/CGE/ASSJUR). Lido no original em 24/12/2026; antes citava a Lei 8.112, que é federal.
+     Militar e outros Poderes têm estatuto próprio. É ilícito funcional, não impedimento licitatório.
   3. **Mero quotista** — participação societária sem gerência pode ser LÍCITA. Tratá-la como as
      duas anteriores produziria acusação contra servidor que herdou cotas.
 
@@ -29,6 +31,8 @@ Régua (âncoras no CÓDIGO):
   • mesmo órgão contratante ....................... 'critico' (1.0), teste_objetivo='violado'
   • idem, mas o último pagamento é ANTERIOR à 1ª folha em que o servidor aparece: 'forte' (conferir o ingresso)
   • idem, mas dirigente sem cota (instituto, cooperativa): 'forte'
+  • aposentado antes do 1º pagamento .............. fora: não é agente do órgão (`inatividade.py`, prova no DOERJ)
+  • aposentado depois do 1º pagamento ............. no máximo 'forte': conferir o vínculo na data do contrato
   • associação de apoio à escola .................. descartado (o professor preside por ofício)
   • gerência, órgão diverso ....................... 'forte'
   • quotista sem gerência, órgão diverso .......... 'medio'
@@ -106,6 +110,16 @@ def _mesmo_orgao(contratante: str, servidor: dict) -> bool:
         return contratante in ugs_do_vinculo(servidor.get("orgao") or "", servidor.get("fonte") or "")
     return contratante == _norm(servidor.get("orgao"))
 
+_DL_220 = ("Decreto-Lei RJ 220/1975, art. 40, V, 1 e 2 (servidor civil não participa de diretoria, gerência ou administração de "
+           "empresa contratante ou fornecedora de órgão estadual)")
+
+
+def _estatuto_rj(servidor: dict) -> bool:
+    """Servidor civil estatutário do Executivo estadual: é a quem o Decreto-Lei 220/1975 se aplica."""
+    return (servidor.get("fonte") == "gesperj_estado"
+            and _norm(servidor.get("vinculo")) in ("EFETIVO", "CONCURSO PUBLICO", "CARGO COMISSAO")
+            and not re.search(r"\b[PB]M\b", _norm(servidor.get("cargo"))))
+
 
 class C8ServidorSocio(Detector):
     """Detector C8 — agente público no quadro societário da contratada."""
@@ -128,11 +142,12 @@ class C8ServidorSocio(Detector):
 
         orgao_contratante = _norm(contexto.get("orgao_contratante"))
         ultimo_pagamento = str((contexto.get("pagamentos") or {}).get("ultima_data") or "")[:7]
+        primeiro_pagamento = str((contexto.get("pagamentos") or {}).get("primeira_data") or "")[:10]
         por_nome: dict[str, list[dict]] = {}
         for s in servidores:
             por_nome.setdefault(_norm(s.get("nome")), []).append(s)
 
-        achados, homonimos, so_nome = [], 0, 0
+        achados, homonimos, so_nome, aposentados = [], 0, 0, 0
         for socio in socios:
             nome = _norm(socio.get("nome") or socio.get("nome_socio"))
             cands = por_nome.get(nome)
@@ -160,13 +175,19 @@ class C8ServidorSocio(Detector):
                 # par SÓ-POR-NOME não é achado — fica contado como indeterminado, com o dado que falta.
                 so_nome += 1
                 continue
+            aposentado = escolhido.get("aposentado") or {}
+            if aposentado and primeiro_pagamento >= aposentado["desde"]:
+                aposentados += 1
+                continue
             achados.append({
+                "aposentado": aposentado.get("prova"),
                 "socio": socio.get("nome") or socio.get("nome_socio"),
                 "qualificacao": socio.get("qualificacao") or socio.get("qualificacao_txt") or "",
                 "gerencia": bool(_RX_GERENCIA.search(
                     _norm(socio.get("qualificacao") or socio.get("qualificacao_txt")))),
                 "orgao_servidor": escolhido.get("orgao") or "",
                 "cargo": escolhido.get("cargo") or "", "vinculo": escolhido.get("vinculo") or "",
+                "estatuto_rj": _estatuto_rj(escolhido),
                 "corroborado_por_cpf": corroborado,
                 "mesmo_orgao": _mesmo_orgao(orgao_contratante, escolhido),
                 "na_folha_desde": str(escolhido.get("desde") or "")[:7],
@@ -174,6 +195,7 @@ class C8ServidorSocio(Detector):
 
         res.valores = {"n_socios": len(socios), "n_achados": len(achados),
                        "homonimos_descartados": homonimos, "indeterminados_so_nome": so_nome,
+                       "aposentados_antes_do_pagamento": aposentados,
                        "orgao_contratante_informado": bool(orgao_contratante)}
 
         if not achados and so_nome:
@@ -186,6 +208,8 @@ class C8ServidorSocio(Detector):
         if not achados:
             res.status = "descartado"
             res.motivo_refutacao = (
+                f"{aposentados} sócio(s) na folha já estavam aposentados antes do primeiro pagamento: não são agentes do "
+                "órgão" if aposentados else
                 f"nenhum sócio consta na folha ({homonimos} homônimo(s) descartado(s) por "
                 "fragmento de CPF conflitante)" if homonimos else
                 "nenhum sócio da contratada consta nas folhas de pagamento coletadas")
@@ -205,19 +229,26 @@ class C8ServidorSocio(Detector):
         a = achados[0]
         antes_da_folha = bool(ultimo_pagamento and a["na_folha_desde"] and ultimo_pagamento < a["na_folha_desde"])
         dono = bool(re.search("SOCIO|TITULAR|EMPRESARIO", _norm(a["qualificacao"])))
-        impedido = a["mesmo_orgao"] and dono and not antes_da_folha
+        impedido = a["mesmo_orgao"] and dono and not antes_da_folha and not a["aposentado"]
         if a["mesmo_orgao"]:
             nivel = "critico" if impedido else "forte"
             fundamento = "Lei 14.133/2021 art. 9º, §1º (agente público do órgão contratante, com ou sem gerência)"
+            if a["gerencia"] and a["estatuto_rj"]:
+                fundamento += f"; {_DL_220}"
             if not dono:
                 fundamento += "; é dirigente, sem cota declarada: conferir a natureza da entidade e o papel dele nela"
             if antes_da_folha:
                 fundamento += (f"; o último pagamento ({ultimo_pagamento}) é anterior à primeira folha coletada em que ele "
                                f"aparece ({a['na_folha_desde']}): conferir a data de ingresso")
+            if a["aposentado"]:
+                fundamento += f"; {a['aposentado']}: conferir se ainda estava na ativa na data do contrato"
+            elif not antes_da_folha:
+                fundamento += (f". A folha coletada começa em {a['na_folha_desde'] or 'data não informada'}: conferir o vínculo e a "
+                               "cota na data do contrato")
         elif a["gerencia"]:
             nivel = "forte"
-            fundamento = ("vedação estatutária de gerência de empresa privada (Lei 8.112 art. 117, X "
-                          "e estatutos estaduais correlatos)")
+            fundamento = _DL_220 if a["estatuto_rj"] else ("gerência de empresa paga pelo Estado: conferir a vedação no "
+                                                           "estatuto próprio da carreira ou do Poder")
         else:
             nivel = "medio"
             fundamento = ("participação societária SEM gerência e em órgão diverso — pode ser "

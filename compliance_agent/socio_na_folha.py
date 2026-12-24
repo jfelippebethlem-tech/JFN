@@ -231,6 +231,7 @@ def _data_br(d: str) -> str:
 def calcular(db_path: str | None = None) -> dict:
     """Cruzamento completo. Devolve pessoas por selo + contagem antes/depois + compatibilidade (`achados`)."""
     from compliance_agent.cruzamentos_intel import _ob_paga
+    from compliance_agent.inatividade import aposentado_desde
     con = _ro(db_path)
     try:
         try:
@@ -293,7 +294,9 @@ def calcular(db_path: str | None = None) -> dict:
             por_vinc: dict[tuple, dict] = {}
             for c in vincs:
                 v = c["vinculo"]
-                ugs = ugs_do_vinculo(v["orgao"], v["fonte"])
+                if "aposentado" not in v:        # a folha dá o aposentado como «EFETIVO»: não é agente do órgão (art. 9º)
+                    v["aposentado"] = aposentado_desde(con, v["matricula"], v["nome_norm"], v["cargo"], v["vinculo"])
+                ugs = [] if v["aposentado"] else ugs_do_vinculo(v["orgao"], v["fonte"])
                 ugs_vinc.update(ugs)
                 k = (v["fonte"], v["orgao"], v["cargo"])
                 if k in por_vinc:   # mesmo vínculo em janelas de CPF diferentes (DPRJ 2018): junta o período
@@ -304,7 +307,7 @@ def calcular(db_path: str | None = None) -> dict:
                 por_vinc[k] = {"fonte": v["fonte"], "fonte_rotulo": ip.ROTULO_FONTE.get(v["fonte"], v["fonte"]),
                                "orgao": v["orgao"], "cargo": v["cargo"], "vinculo": v["vinculo"],
                                "periodo": [_ano(v["comp_min"]), _ano(v["comp_max"])],
-                               "art9_verificavel": bool(ugs)}
+                               "art9_verificavel": bool(ugs), "aposentado": (v["aposentado"] or {}).get("prova", "")}
             vinculos = list(por_vinc.values())
             empresas = []
             for e in pe["empresas"].values():

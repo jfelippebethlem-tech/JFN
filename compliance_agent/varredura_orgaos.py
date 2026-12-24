@@ -148,8 +148,8 @@ def _indice_folha(con: sqlite3.Connection) -> dict[str, list[dict]] | None:
     norm_cache: dict[str, str] = {}
     vistos: dict[tuple, dict] = {}
     try:
-        for nome, cpf, orgao, cargo, vinculo, fonte, comp in con.execute(
-                "SELECT nome, cpf, orgao_nome, cargo, vinculo, fonte, competencia FROM registros_folha "
+        for nome, cpf, orgao, cargo, vinculo, fonte, comp, matricula in con.execute(
+                "SELECT nome, cpf, orgao_nome, cargo, vinculo, fonte, competencia, matricula FROM registros_folha "
                 "WHERE COALESCE(nome,'') <> ''"):
             n = norm_cache.get(nome)
             if n is None:
@@ -160,7 +160,8 @@ def _indice_folha(con: sqlite3.Connection) -> dict[str, list[dict]] | None:
             ja = vistos.get(chave_linha)
             if ja is None:
                 ja = vistos[chave_linha] = {"nome": nome, "cpf": cpf, "orgao": orgao, "cargo": cargo,
-                                            "vinculo": vinculo, "fonte": fonte, "desde": comp}
+                                            "vinculo": vinculo, "fonte": fonte, "desde": comp,
+                                            "matricula": matricula}
                 indice.setdefault(n, []).append(ja)
             elif comp and (not ja["desde"] or comp < ja["desde"]):
                 ja["desde"] = comp
@@ -312,6 +313,10 @@ def contexto_fornecedor(con: sqlite3.Connection, cnpj: str, ug: str | None = Non
             vistos: list[dict] = []
             for s in socios:
                 vistos.extend(folha.get(_norm_c8(s["nome"]), []))
+            from compliance_agent.inatividade import aposentado_desde
+            for v in vistos:                     # a folha dá o aposentado como «EFETIVO»: a prova está no Diário
+                if "aposentado" not in v:
+                    v["aposentado"] = aposentado_desde(con, v.get("matricula"), v["nome"], v["cargo"], v["vinculo"])
             ctx["servidores"] = vistos
 
     # CADASTRO — `empresas.raw_json` já está no formato que `investigacao_dd.investigar` espera

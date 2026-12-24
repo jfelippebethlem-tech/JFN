@@ -69,13 +69,17 @@ RECUSAS = (
     ("endereço com caminho secreto", re.compile(r"https?://[^\s/]+/[^\s]*[A-Za-z0-9_-]{20,}")),
     ("sequência com aparência de segredo", re.compile(r"\b(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{32,}\b")),
 )
+# nome feito de palavras («portao-na-vm1-2026-11-15»): cada pedaço é só letra, só número ou uma sigla curta. 24/12/2026: a
+# regra acima tomava 120 nomes de memória por segredo. Identificador (uuid, chave) tem pedaço longo misturado e continua fora
+RX_NOME = re.compile(r"(?<![A-Za-z0-9_-])(?:[a-z]{1,20}|\d{1,8}|[a-z0-9]{2,5})(?:[-_](?:[a-z]{1,20}|\d{1,8}|[a-z0-9]{2,5}))+(?![A-Za-z0-9_-])")
 
 
 def recusar(texto: str) -> str | None:
     """Motivo para NÃO mandar o texto ao cérebro, ou None se pode ir. CNPJ (14 dígitos) passa: é dado público."""
     sem_cnpj = RX_CNPJ.sub(" ", texto or "")
+    sem_nome = RX_NOME.sub(" ", sem_cnpj)
     for nome, rx in RECUSAS:
-        if rx.search(sem_cnpj):
+        if rx.search(sem_nome if nome.startswith("sequência") else sem_cnpj):
             return nome
     return None
 

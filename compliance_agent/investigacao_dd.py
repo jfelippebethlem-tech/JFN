@@ -763,7 +763,7 @@ def investigar(cnpj: str, *, cadastral: dict | None = None, pagamentos: dict | N
                 f"({_moeda(total_pago)}) é indício de conflito de interesse/interposição (laranja) — apurar "
                 "vínculo formal, lotação, período e eventual impedimento. Indício, não acusação.",
                 "Folha de pagamento (transparência RJ) + QSA público (fusão de máscaras)",
-                "art. 9º/11 Lei 8.429/92; art. 117 Lei 8.112/90 (impedimento)", 16 if nivel == "ALTO" else 10))
+                "art. 9º/11 Lei 8.429/92; art. 9º, §1º, Lei 14.133/21; Decreto-Lei RJ 220/75, art. 40, V (servidor civil)", 16 if nivel == "ALTO" else 10))
             cobertura["socio_servidor"] = f"{len(servs)} sócio(s) servidor(es) (fusão folha×QSA)"
 
     # H-PEP / H-BENEFICIO — Portal da Transparência/CGU. PEP por NOME do sócio (QSA desmascarado) =
