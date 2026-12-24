@@ -210,6 +210,29 @@ def na_porta_legado(rel: str, bancos: list | None = None) -> dict | None:
     return None
 
 
+def na_porta_pelo_indice(con, sha: str, bancos: list | None = None) -> dict | None:
+    """Original que o zelador já guardou em LOTE (tar), com cópia conferida: casa o caminho exato que `binario_onde`
+    registrou para este sha. 23/12/2026: de 200 presos «não está no disco», 189 estavam assim — o E7 só conhecia o PG."""
+    import sqlite3
+    caminhos = [str(c) for _, c in BO.copias(con, sha) if "/jfn-frio/" not in str(c)]
+    if not caminhos:
+        return None
+    if bancos is None:
+        from compliance_agent import armazenamento as AR
+        bancos = AR.bancos()
+    marcas = ",".join("?" * len(caminhos))
+    for db in bancos:
+        c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)
+        try:
+            r = c.execute(f"SELECT m.chave, m.caminho, m.md5 FROM membros m JOIN copias c ON c.chave = m.chave "
+                          f"WHERE m.caminho IN ({marcas}) AND c.status = 'ok' LIMIT 1", caminhos).fetchone()
+        finally:
+            c.close()
+        if r:
+            return {"chave": r[0], "caminho": r[1], "md5": r[2], "indice": Path(db).name}
+    return None
+
+
 def no_do_original(con, processo: str, doc_id: str, sha: str, payload: dict, aqui: str) -> str | None:
     """O OUTRO nó da lista do job que guarda o original, ou None (5/12/2026).
 
@@ -291,6 +314,11 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
             if outro:
                 raise Adiado(f"{processo} {doc_id}: original {sha[:12]} está no nó {outro}, não em {ctx.no} — "
                              f"espera o nó certo reservar")
+            np_ = na_porta_pelo_indice(con, sha) if sha and not ja else None
+            if np_:                                          # já saiu do disco pelo zelador, com cópia conferida
+                ef = {"processo": processo, "doc_id": doc_id, "sha256": sha, "ja_na_porta": True, "porta": np_,
+                      "liberado_bytes": 0, "versao": VERSAO}
+                return Resultado(efeito=ef, eventos=[])
             raise RuntimeError(f"{processo} {doc_id}: original {sha[:12]} não está no disco e não há arquivamento")
         motivo = ocr_pendente(con, processo, doc_id, sha, payload.get("rel"), raiz, obter_fila_legada())
         if motivo:
@@ -332,6 +360,12 @@ def obter_fila_legada() -> set[str]:
 
 def conferir(con, ef: dict) -> dict:
     if ef.get("ja_na_porta"):                    # legado guardado por outro nó: nada a liberar aqui
+        if not ef.get("rel"):                    # achado pelo sha: o índice ainda o confirma e aqui não há original
+            aqui = [cam for _, cam in BO.copias(con, ef["sha256"]) if "/jfn-frio/" not in str(cam)]
+            c = {"copia_na_porta": na_porta_pelo_indice(con, ef["sha256"]) is not None,
+                 "sem_original_local": not any(Path(x).is_file() for x in aqui)}
+            c["ok"] = all(c.values())
+            return c
         c = {"copia_na_porta": na_porta_legado(ef["rel"]) is not None,
              "sem_original_local": not any((r / ef["rel"]).is_file() for r in O.raizes_legado())}
         c["ok"] = all(c.values())

@@ -239,3 +239,27 @@ def test_ja_arquivado_por_outro_no_espera_o_dono_da_chave(pg, tmp_path, monkeypa
         E7._handler(pl, c)
     r2, ok2 = _e7(nome, tmp_path, pdf, sha, nuvem, monkeypatch, ficha=3)   # no dono (vm2) segue idempotente
     assert ok2 and r2.efeito["ja_arquivado"]
+
+
+def test_original_guardado_em_lote_pelo_zelador_e_reconhecido_pelo_sha(tmp_path, monkeypatch):
+    """23/12/2026: 189 de 200 «não está no disco» estavam num tar da porta com cópia conferida (caminho exato)."""
+    cam = "/home/ubuntu/JFN-worker/data/sei_cache/integra_080002_014105_2026/050.pdf"
+    monkeypatch.setattr(E7.BO, "copias", lambda con, sha: [("vm3", cam), ("itcampo", "/x/.cache/jfn-frio/050.pdf")])
+    ok, ruim = _indice(tmp_path, "ok.db", cam), _indice(tmp_path, "ruim.db", cam, status="falhou")
+    assert E7.na_porta_pelo_indice(None, "a" * 64, bancos=[ruim, ok])["chave"] == "k1"
+    assert E7.na_porta_pelo_indice(None, "a" * 64, bancos=[ruim]) is None            # sem cópia conferida, não vale
+    monkeypatch.setattr(E7.BO, "copias", lambda con, sha: [("itcampo", "/x/.cache/jfn-frio/050.pdf")])
+    assert E7.na_porta_pelo_indice(None, "a" * 64, bancos=[ok]) is None              # só cache não prova nada
+
+
+def test_conferencia_do_achado_pelo_sha(tmp_path, monkeypatch):
+    from compliance_agent import armazenamento as AR
+    pdf = tmp_path / "integra_1/050.pdf"
+    monkeypatch.setattr(E7.BO, "copias", lambda con, sha: [("vm3", str(pdf))])
+    db = _indice(tmp_path, "i.db", str(pdf))
+    monkeypatch.setattr(AR, "bancos", lambda: [db])
+    ef = {"ja_na_porta": True, "sha256": "a" * 64}
+    assert E7.conferir(None, ef)["ok"] is True
+    pdf.parent.mkdir()
+    pdf.write_bytes(b"x")                                # o original apareceu no disco: ainda há o que arquivar
+    assert E7.conferir(None, ef)["ok"] is False
