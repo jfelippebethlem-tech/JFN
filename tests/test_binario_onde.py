@@ -2,6 +2,8 @@
 """Índice de onde está cada binário (captura_006; dono 29/11/2026: «tem que ter índice nisso tudo»). Medido: dos 441
 PDFs que o it-campo não tinha, 438 estavam na VM-2 e 3 só na VM-1 — e nada dizia onde."""
 import fcntl
+import os
+import time
 import hashlib
 import subprocess
 from pathlib import Path
@@ -176,6 +178,19 @@ def test_do_processo_acha_pelo_conteudo_e_poe_no_indice(pg, tmp_path, monkeypatc
     assert BO.copias(con, sha) == [("itcampo", str(tmp_path / "b.pdf"))]
     assert BO.do_processo(con, "070002/021988/2025", "0" * 64, guardados) is None
     assert BO.copias(con, outro)                                  # o vizinho também entrou no índice
+    # 24/12/2026: a procura completa já foi feita — o irmão perdido não reabre os pacotes (travava 558 mil textos)
+    def reabriu(proc):
+        raise AssertionError("reabriu os pacotes do processo")
+    assert BO.do_processo(con, "070002/021988/2025", "1" * 64, reabriu) is None
+    visto = tmp_path / "frio" / "conteudo" / ".070002_021988_2025.visto"
+    os.utime(visto, (0, time.time() - BO.PROCURA_VALE_S - 1))      # passou o prazo: procura de novo
+    assert BO.do_processo(con, "070002/021988/2025", sha, guardados) == tmp_path / "b.pdf"
+    visto.unlink()
+
+    def cai(proc):
+        yield tmp_path / "a.pdf"
+        raise OSError("nuvem caiu")
+    assert BO.do_processo(con, "070002/021988/2025", "1" * 64, cai) is None and not visto.exists()   # incompleta não vale
     with open(tmp_path / "frio" / "conteudo" / ".070002_021988_2025.trava", "w") as f:     # outro job já procura
         fcntl.flock(f, fcntl.LOCK_EX)
         with pytest.raises(Adiado):

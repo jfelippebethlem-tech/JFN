@@ -14,6 +14,7 @@ import logging
 import os
 import socket
 import subprocess
+import time
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -87,14 +88,23 @@ def do_arquivo(con, sha256: str, obter=None) -> Path | None:
     return None
 
 
+PROCURA_VALE_S = 12 * 3600.0
+
+
 def do_processo(con, processo: str, sha256: str, guardados=None) -> Path | None:
     """O conteúdo dentro de qualquer pacote que a porta guardou do processo, tenha o nome que tiver. Um job por processo
-    de cada vez: ele põe no índice TUDO o que vê, e os outros documentos (`Adiado`) já o acham por `buscar`."""
+    de cada vez: ele põe no índice TUDO o que vê, e os outros documentos (`Adiado`) já o acham por `buscar`.
+    24/12/2026: ~820 documentos perdidos de 5 processos reabriam todos os pacotes, um por um, na frente de 558 mil textos (o
+    texto caiu de 7.000 para 600 por hora). Procura COMPLETA e sem achado vale 12 h para os irmãos: o que existia já está no
+    índice, e o que falta vai logo à recaptura."""
     import fcntl
     from compliance_agent import armazenamento as ARM
     from compliance_agent.fluxo.fila import Adiado
     trava = ARM.cache_frio() / "conteudo" / f".{processo.replace('/', '_')}.trava"
     trava.parent.mkdir(parents=True, exist_ok=True)
+    visto_em = trava.with_suffix(".visto")
+    if visto_em.exists() and time.time() - visto_em.stat().st_mtime < PROCURA_VALE_S:
+        return None
     with open(trava, "w") as f:
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -108,6 +118,7 @@ def do_processo(con, processo: str, sha256: str, guardados=None) -> Path | None:
                 # 23/12/2026: parava no achado, e cada documento relia e regravava no índice todos os anteriores ao dele
                 if visto == sha256 and achado is None:
                     achado = p
+            visto_em.touch()
         except (OSError, RuntimeError, ValueError, LookupError) as e:
             log.warning("%s: a procura nos pacotes parou: %s: %s", processo, type(e).__name__, str(e)[:200])
         return achado
