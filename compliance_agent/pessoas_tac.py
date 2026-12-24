@@ -27,6 +27,7 @@ import time
 from datetime import date
 from pathlib import Path
 
+from compliance_agent.diretor_socio import diretor_socio
 from compliance_agent.identidade_pessoa import COMPATIVEL, comparar_cpf, normalizar_nome, posicoes_folha
 
 _REPO = Path(__file__).resolve().parent.parent
@@ -348,14 +349,16 @@ def main(argv: list[str] | None = None) -> int:
                     assinam = con.execute(_SQL_ASSINAM).fetchall()
                     j["atesta_e_recebe"] = atesta_e_recebe(fonte, linhas, assinam)
                     j["atesto_depois"] = atesto_depois(fonte, assinam)
+                    j["diretor_socio"] = diretor_socio(fonte, con.execute("SELECT processo, cnpj_raiz, empresa, de, ate, pago FROM tac_alvo").fetchall())
                     j["com_atesto"] = len({a[0] for a in assinam if a[6] == "atestou"})
                     j["lidos"] = con.execute("SELECT count(*) FROM tac_lido").fetchone()[0]
                     j["em"] = time.strftime("%Y-%m-%dT%H:%M:%S")
                     tmp = SAIDA.with_suffix(".tmp")
                     tmp.write_text(json.dumps(j, ensure_ascii=False), encoding="utf-8")
                     os.replace(tmp, SAIDA)
-                    r = {k: v for k, v in j.items() if k not in ("itens", "ressalva", "atesta_e_recebe", "atesto_depois")} | {
-                        k: len(j[k]) for k in ("atesta_e_recebe", "atesto_depois")}
+                    listas = ("atesta_e_recebe", "atesto_depois", "diretor_socio")
+                    r = {k: v for k, v in j.items() if k not in ("itens", "ressalva", *listas)} | {
+                        k: len(j[k]) for k in listas}
             finally:
                 fonte.close()
     finally:

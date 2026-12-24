@@ -1,0 +1,63 @@
+"""Diretor de unidade × sócio da empresa paga por TAC × unidade atendida (casos reais de 23/12/2026, nomes trocados)."""
+import sqlite3
+
+from compliance_agent import diretor_socio as D
+
+UPA = "Unidade de Pronto Atendimento - UPA 24H "
+
+
+def _ato(verbo, nome, cargo, uni):
+    return (f"Portaria FS/DE nº 1/2026 - {verbo} {nome}, Id. Funcional nº 1, a contar da data da publi- cação no DOERJ, o cargo de livre "
+            f"provimento de {cargo}, com lotação no {uni}, da Fundação Saúde do Estado do Rio de Janeiro.")
+
+
+def _base(atos, socios, folha, tacs):
+    c = sqlite3.connect(":memory:")
+    c.execute("CREATE VIRTUAL TABLE fts_doerj USING fts5(texto)")
+    c.execute("CREATE TABLE publicacoes_doerj(id INTEGER PRIMARY KEY, data_publicacao, texto)")
+    for i, (d, t) in enumerate(atos, 1):
+        c.execute("INSERT INTO publicacoes_doerj VALUES(?,?,?)", (i, d, t))
+        c.execute("INSERT INTO fts_doerj(rowid, texto) VALUES(?,?)", (i, t))
+    c.execute("CREATE TABLE socios_receita(cnpj_basico, nome_socio, doc_socio, data_entrada, qualificacao_txt)")
+    c.executemany("INSERT INTO socios_receita VALUES('1', ?, ?, ?, 'Sócio')", socios)
+    c.execute("CREATE TABLE registros_folha(nome, cpf, cargo, competencia, fonte)")
+    c.executemany("INSERT INTO registros_folha VALUES(?,?,?,?,'gesperj_estado')", folha)
+    c.execute("CREATE TABLE doerj_tac(processo, objeto)")
+    c.executemany("INSERT INTO doerj_tac VALUES(?,?)", [("SEI-" + p, o) for p, o, *_ in tacs])
+    return c, [(p, "1", "EMPRESA", m, m, v) for p, _, m, v in tacs]
+
+
+FULANA = "FULANA TAVARES MANHAES"
+TACS = [("a", "serviços médicos, para UPA 24h Campos dos Goytacazes, no período", "2026-07", 10.0),
+        ("b", "serviços médicos, para UPA 24h Campos dos Goytacazes, no período", "2026-10", 20.0)]
+NOMEIA = ("2023-09-21", _ato("NOMEIA", "FULANA TAVARES MANHÃES", "DIRETOR ASSIS- TENCIAL", UPA + "Campos dos Goyta- cazes"))
+FOLHA = [(FULANA, "XX123456XXX", "DIRETOR ASSISTENCIAL", "2026-07")]
+
+
+def test_mesma_unidade_so_conta_o_servico_do_mandato():
+    c, alvos = _base([NOMEIA, ("2026-08-05", _ato("EXONERAR", FULANA, "Diretor Assisten- cial", UPA + "Cam- pos dos Goytacazes"))],
+                     [(FULANA, "***123456**", "20230605")], FOLHA, TACS)
+    (x,) = D.diretor_socio(c, alvos)
+    assert x["mesma_unidade"] and x["pago"] == 10.0 and x["cargo_ate"] == "2026-08-05"      # outubro é depois da exoneração
+
+
+def test_virou_socia_depois_de_sair_do_cargo_nao_entra():
+    c, alvos = _base([NOMEIA, ("2024-08-18", _ato("EXONERAR", FULANA, "Diretor Assistencial", UPA + "Campos dos Goytacazes"))],
+                     [(FULANA, "***123456**", "20250127")], FOLHA, TACS)
+    assert D.diretor_socio(c, alvos) == []
+
+
+def test_cpf_diferente_e_homonimo_e_nao_entra():
+    c, alvos = _base([NOMEIA], [(FULANA, "***999999**", "20230605")], FOLHA, TACS)
+    assert D.diretor_socio(c, alvos) == []
+
+
+def test_empresa_que_atende_outra_unidade_fica_marcada():
+    c, alvos = _base([NOMEIA], [(FULANA, "***123456**", "20230605")], FOLHA, [("a", "para o Hospital Estadual Azevedo Lima - HEAL", "2026-07", 10.0)])
+    (x,) = D.diretor_socio(c, alvos)
+    assert x["mesma_unidade"] is False
+
+
+def test_unidade_i_nao_casa_com_unidade_ii():
+    assert D.atende("para UPA 24h Campo Grande I e Campo Grande II, no período", UPA + "Campo Grande II")
+    assert not D.atende("para UPA 24h Campo Grande II, no período", UPA + "Campo Grande I")

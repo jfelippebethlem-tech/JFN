@@ -22,6 +22,7 @@ data/diagnostics/ e em data/doerj_learning.json para refino futuro.
 
 import asyncio
 import base64
+import hashlib
 import json
 import logging
 import re
@@ -177,6 +178,13 @@ def _inferir_secao(edicao: str, titulo: str) -> str:
     return "I"
 
 
+CORTE_ANTIGO = 200_000
+
+
+def _conteudo(texto: str | None) -> str:
+    return hashlib.sha256(" ".join((texto or "").split()).encode("utf-8", "replace")).hexdigest()
+
+
 def _pub_dict(texto: str, data: date, url: str,
               edicao: str = "", titulo: str = "") -> dict:
     return {
@@ -187,7 +195,7 @@ def _pub_dict(texto: str, data: date, url: str,
         "tipo_ato":                classificar_tipo_ato(texto),
         "numero_ato":              _extrair_numero_ato(texto),
         "titulo":                  (titulo or texto[:200])[:500],
-        "texto":                   texto[:200000],  # o fatiador agrupa grosso no texto do PDF; 8.000 cortava o teor
+        "texto":                   texto,   # sem corte (23/12/2026): 200.000 decepava o fim do bloco, onde ficam os extratos de termo
         "cpfs_extraidos":          json.dumps(extrair_cpfs(texto)),
         "cnpjs_extraidos":         json.dumps(extrair_cnpjs(texto)),
         "valores_extraidos":       json.dumps(extrair_valores(texto)),
@@ -607,14 +615,25 @@ class DOERJCollector:
     def _salvar_publicacoes(self, publicacoes: list[dict]):
         from compliance_agent.database.models import PublicacaoDOERJ
         novos = 0
+        vistos: dict[date, set[str]] = {}
         for pub in publicacoes:
             try:
                 d = date.fromisoformat(pub["data_publicacao"])
-                existe = self._session.query(PublicacaoDOERJ).filter_by(
-                    data_publicacao=d,
-                    titulo=pub["titulo"][:500],
-                ).first()
-                if not existe:
+                if d not in vistos:
+                    vistos[d] = {_conteudo(t) for (t,) in self._session.query(PublicacaoDOERJ.texto).filter_by(data_publicacao=d)}
+                chave = _conteudo(pub.get("texto", ""))
+                # repetido é o mesmo CONTEÚDO: dois blocos do mesmo dia podem começar igual, e pelo título o segundo se perdia
+                if chave in vistos[d]:
+                    continue
+                vistos[d].add(chave)
+                cortado = next((r for r in self._session.query(PublicacaoDOERJ).filter_by(data_publicacao=d, titulo=pub["titulo"][:500])
+                                if len(r.texto or "") == CORTE_ANTIGO and pub["texto"].startswith(r.texto)), None)
+                if cortado is not None:                  # a versão decepada recebe o texto inteiro, no mesmo id
+                    cortado.texto = pub["texto"]
+                    for campo in ("cpfs_extraidos", "cnpjs_extraidos", "valores_extraidos", "processos_sei_extraidos"):
+                        setattr(cortado, campo, pub.get(campo, "[]"))
+                    novos += 1
+                else:
                     self._session.add(PublicacaoDOERJ(
                         data_publicacao         = d,
                         edicao                  = pub.get("edicao", ""),
