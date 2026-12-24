@@ -1536,20 +1536,36 @@ def obter_pasta(pasta: str | Path, rc: Rclone | None = None) -> list[Path]:
     return [achados[r] for r in sorted(achados)]
 
 
+def _nascimento(pid: int) -> str | None:
+    """Hora em que o processo nasceu (campo 22 de /proc/<pid>/stat); None = não existe mais."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
 def _tmp_base() -> str:
+    """Pasta de trabalho DESTE processo (`p<pid>-<nascimento>`): o nome diz de quem é, e quem morreu perde a pasta na
+    próxima chamada de qualquer processo."""
     d = HOME / ".zelador" / "tmp"
     d.mkdir(parents=True, exist_ok=True)
     _varrer_tmp(d)
-    return str(d)
+    meu = d / f"p{os.getpid()}-{_nascimento(os.getpid())}"
+    meu.mkdir(exist_ok=True)
+    return str(meu)
 
 
-def _varrer_tmp(d: Path, horas: float = 24.0) -> int:
-    """Pasta de trabalho que ficou de processo morto no meio (nenhuma transferência leva um dia). O zelador já as tirava
-    com 2 dias, mas só no ciclo dele: em 22/12/2026 havia 32 GB no it-campo. Quem usa a pasta a mantém limpa."""
+def _varrer_tmp(d: Path, horas: float = 3.0) -> int:
+    """Tira a pasta de processo morto no meio (SIGKILL, tempo esgotado, queda). Por idade (24 h) não bastava: 22/12/2026
+    havia 32 GB no it-campo e 24/12 31 GB na VM-2, de um dia só, com o disco a 97,9%. Agora sai assim que o dono morre.
+    As pastas `tmp*` antigas não dizem o dono: saem com `horas` sem mudança (nenhuma transferência leva isso)."""
     limite, n = time.time() - horas * 3600, 0
     for x in d.iterdir():
         try:
-            if x.name.startswith("tmp") and x.is_dir() and x.stat().st_mtime < limite:
+            if not x.is_dir():
+                continue
+            m = re.fullmatch(r"p(\d+)-(\d+)", x.name)
+            if (_nascimento(int(m[1])) != m[2]) if m else (x.name.startswith("tmp") and x.stat().st_mtime < limite):
                 shutil.rmtree(x, ignore_errors=True)
                 n += 1
         except OSError:                       # outro processo tirou antes

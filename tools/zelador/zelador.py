@@ -124,6 +124,15 @@ class Perfil:
 # 15/12/2026 (dono): VM-1, VM-2 e VM-3 abaixo de 60% de disco; o zelador leva o excedente ao HD2 (interruptor
 # `destino_reobtivel` = hd2,gdrive). Ciclo que termina acima disto sem ter liberado nada sai rc 2 (falha visível).
 LIMITE_VMS_PCT = 60.0
+# 24/12/2026: a VM-2 passou o dia entre 85 e 98% com o ciclo «ok» de hora em hora: 13.284 PDFs «mexidos há menos de
+# 2 dias» não podiam sair. Sob pressão o re-obtível parado há meio dia também vai (a porta traz de volta se pedirem).
+PRESSAO_PCT = 80.0
+IDADE_PRESSAO_DIAS = 0.5
+
+
+def idade_minima(raiz: Raiz, disco: float) -> float:
+    aperta = disco >= PRESSAO_PCT and A.CLASSES[raiz.classe] == "reobtivel" and not raiz.so_backup
+    return min(raiz.idade_dias, IDADE_PRESSAO_DIAS) if aperta else raiz.idade_dias
 
 
 def perfis() -> dict[str, Perfil]:
@@ -420,9 +429,11 @@ def coletar(c: Ciclo) -> None:
     teto = c.teto_gb * 1e9
     total = 0
     narq = 0
+    disco = disco_pct(c.perfil.disco_alvo)
     for raiz in c.perfil.raizes:
         if not raiz.caminho.is_dir():
             continue
+        idade = idade_minima(raiz, disco)
         fila = _ler_fila(raiz.fila_viva) if raiz.fila_viva else set()
         if fila is None:
             c.falhar(f"fila viva ilegível para {raiz.caminho} — sem ela não sei o que está em uso")
@@ -448,7 +459,7 @@ def coletar(c: Ciclo) -> None:
             bons, motivo_grupo = [], None
             for f in arquivos:
                 rel = str(f.relative_to(raiz.caminho))
-                m = pode_sair(f, raiz.idade_dias, fila, rel)
+                m = pode_sair(f, idade, fila, rel)
                 if m and raiz.parcial:      # pasta viva: o PDF novo ou aberto fica, os parados saem
                     c.recusados[m] = c.recusados.get(m, 0) + 1
                     continue
@@ -999,6 +1010,8 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
     # Disco no limiar de aviso e nada liberado não é concluído: sai rc 2 e a rotina aparece como falha.
     if aplicar and status == "ok" and depois >= perfil.aviso_disco_pct and not (c.liberado_bytes or c.regenerado_bytes):
         status = "sem_efeito"
+    elif aplicar and status == "ok" and depois >= max(PRESSAO_PCT, perfil.aviso_disco_pct):
+        status = "insuficiente"                 # liberou, mas o disco segue sob pressão: não é «feito» (24/12/2026)
     recusas = list(dict.fromkeys(c.rc.orcamento.recusas)) if c.rc.orcamento else []
     for m in recusas:
         A.journal(con, "recusado_prevoo", perfil.nome, m, c.id)

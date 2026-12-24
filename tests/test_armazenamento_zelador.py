@@ -2046,6 +2046,28 @@ def test_pasta_de_trabalho_de_processo_morto_sai_sozinha(tmp_path):
     assert not velho.exists() and novo.exists() and outro.exists()       # só a pasta temporária, e só a parada
 
 
+def test_pasta_de_trabalho_sai_assim_que_o_dono_morre(tmp_path):
+    """24/12/2026: 31 GB de um dia só na VM-2 — esperar 24 h não segura. O nome diz o processo e a hora em que nasceu."""
+    p = subprocess.Popen(["sleep", "30"])
+    try:
+        viva = tmp_path / f"p{p.pid}-{A._nascimento(p.pid)}"
+        numero_reusado = tmp_path / f"p{p.pid}-1"
+        for d in (viva, numero_reusado):
+            d.mkdir()
+            (d / "u").write_bytes(b"x")
+        assert A._varrer_tmp(tmp_path) == 1 and viva.exists() and not numero_reusado.exists()
+    finally:
+        p.kill()
+        p.wait()
+    assert A._varrer_tmp(tmp_path) == 1 and not viva.exists()
+
+
+def test_sob_pressao_o_reobtivel_sai_com_meio_dia_e_o_insubstituivel_espera():
+    pdf, banco = Z.Raiz(Path("/x"), "sei_pdf", idade_dias=2), Z.Raiz(Path("/x"), "backup_db", idade_dias=14)
+    assert Z.idade_minima(pdf, 79.9) == 2 and Z.idade_minima(pdf, 80) == 0.5
+    assert Z.idade_minima(banco, 99) == 14
+
+
 def test_jobs_simultaneos_do_mesmo_pacote_baixam_uma_vez_so(amb, monkeypatch):
     """22/12/2026: 20 jobs de texto do mesmo processo baixavam juntos o mesmo pacote de 245 MB no it-campo."""
     import threading
