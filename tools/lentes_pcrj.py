@@ -647,8 +647,8 @@ def fornecedor_mono_cliente(db_path=None, piso: float = 5_000_000.0) -> dict:
 
 
 # Qualificação societária da Receita → a pessoa GERE a empresa, ou apenas detém cota?
-# O estatuto do servidor veda "participar da GERÊNCIA ou ADMINISTRAÇÃO de sociedade privada"
-# (Lei 8.112/90, art. 117, X, e estatutos estaduais análogos) — não veda ser quotista. A
+# O estatuto do servidor civil do RJ veda participar de diretoria, GERÊNCIA ou ADMINISTRAÇÃO de empresa contratante
+# ou fornecedora de órgão ESTADUAL (Decreto-Lei 220/1975, art. 40, V, 1 e 2) — não veda ser quotista. A
 # distinção é o que separa achado de ruído: 137.625 dos registros são "Sócio" simples.
 QUALIFICACAO_GERE = {
     "05": "Administrador", "08": "Conselheiro de Administração", "10": "Diretor",
@@ -663,9 +663,11 @@ def servidor_estadual_socio_de_fornecedor(db_path=None, so_gerencia: bool = True
 
     Cruzamento INTER-ESFERAS. A vedação do art. 14, IV da Lei 14.133/2021 alcança o agente do
     **órgão contratante** — servidor do Estado contratando com o Município não cai nela pela
-    letra. O que incide é outro plano: o **estatuto do servidor**, que veda participar da
-    gerência ou administração de sociedade privada (Lei 8.112/90, art. 117, X; estatutos
-    estaduais análogos), e o dever de não haver conflito de interesses.
+    letra. O que pode incidir é outro plano: o **estatuto do servidor civil do RJ** (Decreto-Lei
+    220/1975, art. 40, V, 1 e 2; a Lei 8.112, citada antes, é federal), que veda gerir empresa
+    contratante de serviço público ou fornecedora de órgão ESTADUAL — ser paga só pela Prefeitura
+    não basta para o item 2 —, e o dever de não haver conflito de interesses. Militar e outros
+    Poderes têm estatuto próprio.
 
     Por isso o corte padrão é `so_gerencia=True`: entram apenas as qualificações em que a pessoa
     **administra** (Sócio-Administrador, Administrador, Diretor, Presidente, Conselheiro, Titular

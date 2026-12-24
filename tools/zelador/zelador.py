@@ -110,6 +110,7 @@ class Perfil:
     disco_alvo: str = "/"                          # o disco que o ciclo mede (it-campo: o C:, onde mora o vhdx do WSL)
     liberar_a_cada_gb: float = 0.0                 # > 0: exporta o índice e apaga o já conferido a cada N GB enviados
     limpar_tmp_da_porta: bool = False              # ~/.zelador/tmp parado há > 2 dias (perfis reais, nunca teste)
+    cache_frio_dias: float = 0.0                   # > 0: a cópia que a porta trouxe do HD2/nuvem sai com esta idade
     repos_git: list = field(default_factory=list)  # worktree já incorporado ao main sai sozinho (`worktrees_incorporados`)
 
     def __post_init__(self):
@@ -247,7 +248,7 @@ def perfis() -> dict[str, Perfil]:
             # 22/12/2026 (dono: «deixar ele com o maximo de storage possivel para minhas questoes pessoais»): libera a cada
             # 5 GB (antes só no fim: ciclo interrompido não liberava nada) e leva até 200 GB por ciclo
             teto_gb=200.0, liberar_a_cada_gb=5,
-            caches_regeneraveis=[".cache/pip", ".cache/uv"],
+            caches_regeneraveis=[".cache/pip", ".cache/uv"], cache_frio_dias=1.0,
             # 1.221 pastas de artefato de navegador órfãs nas sessões (15–24/11, ~100 GB)
             limpar_tmp_da_porta=True, tmp_globs=[str(HOME / "JFN-sessoes" / "*" / "tmp" / "playwright-artifacts-*"),
                        # PDFs que o OCR tirou dos .tar do HD (ocr._do_pacote): o original continua no pacote
@@ -710,6 +711,35 @@ def navegadores_sem_dono() -> list[Path]:
     return out
 
 
+def cache_do_frio(c: Ciclo, executar: bool) -> None:
+    """Por arquivo, não a pasta inteira: há sempre job lendo dela. 24/12/2026: 205 GB de cópias do HD2 no C: do dono,
+    ~140 GB por dia, e só `sei_cache/integra_*` tinha regra (`conteudo/` e os demais nunca saíam)."""
+    base, dias = A.cache_frio(), c.perfil.cache_frio_dias
+    if not dias or not base.is_dir():
+        return
+    if disco_pct(c.perfil.disco_alvo) >= PRESSAO_PCT:
+        dias = min(dias, IDADE_PRESSAO_DIAS)
+    renovar_abertos()
+    n = total = 0
+    for pasta, _, nomes in os.walk(base):
+        for nome in nomes:
+            p = Path(pasta, nome)
+            try:
+                if p.is_symlink() or idade_dias(p) <= dias or aberto(p):
+                    continue
+                tam = p.stat().st_size
+                if executar:
+                    p.unlink()
+            except FileNotFoundError:             # o job que a trouxe já a tirou
+                continue
+            n, total = n + 1, total + tam
+    if n:
+        c.acoes.append(f"{'apagadas' if executar else 'apagaria'} {n} cópias do frio em {base} ({total / 1e9:.2f} GB)")
+        if executar:
+            A.journal(c.con, "apagar_regeneravel", str(base), f"{n} cópias com mais de {dias:g} dia(s)", c.id)
+            c.regenerado_bytes += total
+
+
 def regeneraveis(c: Ciclo, executar: bool) -> None:
     """Só o que se refaz sozinho: caches de gerenciador de pacote, navegador sem dono, /tmp de sessões velhas."""
     for rel in c.perfil.caches_regeneraveis:
@@ -952,6 +982,7 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
     con.commit()
     prevoo(c)
     if not c.falhas:
+        cache_do_frio(c, executar=aplicar)      # antes do envio (horas): devolve o disco já no começo
         recuperacao(c)
     if not c.falhas:
         coletar(c)

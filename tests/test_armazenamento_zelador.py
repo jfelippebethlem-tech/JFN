@@ -2133,3 +2133,26 @@ def test_snapshot_nao_recomeca_quando_outro_processo_grava(tmp_path, monkeypatch
     (tmp_path / "volta.db").write_bytes(gzip.decompress(gz.read_bytes()))
     assert real(tmp_path / "volta.db").execute("SELECT count(*) FROM t").fetchone()[0] == 20_000
     assert real(base).execute("SELECT count(*) FROM t").fetchone()[0] == 20_003
+
+
+def test_copia_do_frio_sai_por_idade_e_mais_cedo_com_o_disco_cheio(amb, monkeypatch):
+    """24/12/2026: 205 GB de cópias do HD2 paradas no C: do it-campo; `conteudo/` não tinha regra nenhuma."""
+    base = A.cache_frio()
+    idades = {"conteudo/velha.pdf": 3.0, "home/x/meio.pdf": 0.7, "conteudo/nova.pdf": 0.1, "conteudo/aberta.pdf": 3.0}
+    for n in idades:
+        (base / n).parent.mkdir(parents=True, exist_ok=True)
+        (base / n).write_bytes(b"x" * 10)
+    monkeypatch.setattr(Z, "idade_dias", lambda p: idades[str(Path(p).relative_to(base))])
+    monkeypatch.setattr(Z, "aberto", lambda p: p.name == "aberta.pdf")
+    con = A.conectar()
+
+    def ciclo(dias=1.0, disco=50.0, executar=True):
+        monkeypatch.setattr(Z, "disco_pct", lambda *_: disco)
+        c = Z.Ciclo(Z.Perfil("t", [], cache_frio_dias=dias), executar, None, con, 1.0, id="t")
+        Z.cache_do_frio(c, executar)
+        return c.regenerado_bytes, {n for n in idades if (base / n).exists()}
+    todas = set(idades)
+    assert ciclo(dias=0) == (0, todas) and ciclo(executar=False) == (0, todas)
+    assert ciclo() == (10, todas - {"conteudo/velha.pdf"})
+    assert ciclo(disco=96.0) == (10, {"conteudo/nova.pdf", "conteudo/aberta.pdf"})
+    assert Z.perfis()["itcampo"].cache_frio_dias == 1.0

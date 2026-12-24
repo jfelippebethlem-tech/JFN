@@ -15,6 +15,11 @@ fi
 if [ "$disp" -le $((usado + MARGEM_MB)) ]; then
     echo "swap ${usado} MB, disponível ${disp} MB: sem folga (precisa > swap + ${MARGEM_MB} MB) — não mexe"; exit 0
 fi
+# 24/12/2026: com a CPU disputada o swapoff levou >10 min e somou carga (VM-2 a 41, VM-1 a 15, 2 vCPU): espera a folga
+carga=$(awk '{print int($1)}' /proc/loadavg); teto=$(( $(nproc) * 2 ))
+if [ "$carga" -ge "$teto" ]; then
+    echo "carga ${carga} >= ${teto}: CPU disputada — não mexe agora"; exit 0
+fi
 mapfile -t devs < <(awk 'NR>1{print $1}' /proc/swaps)
 [ "${#devs[@]}" -gt 0 ] || { echo "sem swap ativo"; exit 0; }
 ini=$(date +%s)
