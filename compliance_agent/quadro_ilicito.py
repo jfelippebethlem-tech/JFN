@@ -224,6 +224,7 @@ def _tacs(empresas: dict[str, dict], sin: dict[str, dict[str, str]], rotulo: dic
 def listar() -> dict:
     from compliance_agent.dominio import processo_id as PID
     from compliance_agent.laudos_painel import _conectar, mascarar_payload
+    from compliance_agent.pessoas_tac import ler_saida
     from compliance_agent.reincidencia import _SQL_LIDOS, credores
     from compliance_agent.rotina_base import DATA
     from compliance_agent.tac_pago import SINAIS, cadeias, por_empresa
@@ -245,7 +246,7 @@ def listar() -> dict:
     return {"ok": True, "estado": "PENDENTE", **montar(achados, cred, orgs, procs, tac["empresas"], sin, cad),
             "cadeias": cad[:TOP_CADEIA], "cadeias_total": len(cad), "cadeias_pago": round(sum(x["pago"] for x in cad), 2),
             "cadeias_um_ano": sum(x["meses"] >= 12 for x in cad),
-            "tacs": _tacs(tac["empresas"], sin, SINAIS),
+            "tacs": _tacs(tac["empresas"], sin, SINAIS), "pessoas_tac": ler_saida(),
             "tacs_batem": tac["batem"], "tacs_por_valor": tac["por_valor"], "tacs_nao_batem": tac["nao_batem"], "ressalva": RESSALVA,
             "fonte": "laudos vigentes do motor (PostgreSQL), OB paga no SIAFE, TACs do Diário Oficial (compliance.db) e knowledge/tipicidade"}
 
@@ -257,7 +258,11 @@ def filtrar(r: dict, cnpj: str = "", processo: str = "") -> dict:
     if cnpj.strip() and len(raiz) < 8:
         raise ValueError("CNPJ incompleto")
     itens = [x for x in r["itens"] if (not raiz or (x["cnpj"] or "").startswith(raiz)) and (not p or x["processo"] == p)]
-    return {**r, "itens": itens, "padroes": [] if raiz or p else r["padroes"],
+    gente = r.get("pessoas_tac")
+    if gente and (raiz or p):
+        gente = {**gente, "itens": [x for x in gente["itens"] if (not raiz or x["cnpj_raiz"] == raiz)
+                                    and (not p or any(y["processo"] == p for y in x["processos"]))]}
+    return {**r, "itens": itens, "padroes": [] if raiz or p else r["padroes"], "pessoas_tac": gente,
             "tacs": [x for x in r.get("tacs", []) if not p and (not raiz or x["cnpj_raiz"] == raiz)],
             "cadeias": [x for x in r.get("cadeias", []) if (not raiz or x["cnpj_raiz"] == raiz) and (not p or p in x["processos"])],
             "processos": len({x["processo"] for x in itens})}

@@ -1,0 +1,263 @@
+"""QUEM TRABALHA pela contratada paga sem contrato: o agente público na folha de ponto ou na escala da empresa (24/12/2026). Sem IA.
+
+Nasceu de um caso lido à mão: o diretor-geral e o diretor assistencial de um hospital estavam na escala da empresa que o hospital
+pagava por termo de ajuste (TAC). Os detectores da casa olham o SÓCIO (`c8_servidor_socio`); aqui é quem presta o serviço.
+Lei 14.133/2021, art. 9º, § 1º: agente público do órgão contratante não participa, nem indiretamente, da execução do contrato.
+
+Três passos, cada um onde o dado está:
+  alvos     (VM-1)     TACs pagos, com empresa e mês do serviço  → `tac_alvo`
+  ler       (it-campo) CPF válido e as letras em volta, por documento → `tac_pessoa` (só os dígitos 4–9, os que a folha publica)
+  cruzar    (VM-1)     nome E dígitos iguais aos da folha do Estado NO MÊS do serviço → data/pessoas_tac.json
+
+Dois cuidados que vieram dos erros do primeiro ensaio: a escala é PREVISÃO e não prova presença (só a folha assinada prova), e
+contrato social ou relação de pessoal de outro órgão no processo não é gente da contratada. Médico pode acumular dois cargos
+(CF, art. 37, XVI, c): por isso só cargo de DIREÇÃO ou em COMISSÃO vira indício; o resto é contado, não apontado.
+
+    python -m compliance_agent.pessoas_tac alvos|ler|cruzar
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sqlite3
+import sys
+import time
+from pathlib import Path
+
+from compliance_agent.identidade_pessoa import COMPATIVEL, comparar_cpf, normalizar_nome, posicoes_folha
+
+_REPO = Path(__file__).resolve().parent.parent
+SAIDA = _REPO / "data" / "pessoas_tac.json"
+FONTE = "gesperj_estado"
+MIN_NOME = 3              # termos do nome: dois casam com gente demais
+LOTE = 200
+MIN_LISTA = 5             # CPFs num documento sem título de folha nem de escala para ele contar como relação de pessoal
+RESSALVA = ("Indício a apurar, não acusação. Nome e seis dígitos do CPF iguais aos da folha do Estado no mês do serviço. A escala é "
+            "previsão: só a folha assinada mostra presença. Guia de FGTS e relação bancária mostram EMPREGO na empresa, não onde a "
+            "pessoa trabalhou. Pode haver autorização, cessão ou homônimo.")
+ORGAO_DO_PROCESSO = {"080002": "FUNDACAO SAUDE", "080001": "SECRETARIA DE ESTADO DE SAUDE"}
+_RX_CPF = re.compile(r"(?<!\d)(\d{3})\s?[.,]?\s?(\d{3})\s?[.,]?\s?(\d{3})\s?[-.–]?\s?(\d{2})(?!\d)")
+_RX_COMP = re.compile(r"(?<![\d/])(0[1-9]|1[0-2])/(20\d\d)(?!\d)")
+_RX_DATA = re.compile(r"(?<!\d)([0-3]\d)/(0[1-9]|1[0-2])/(20\d\d)(?!\d)")
+_RX_FORA = re.compile(r"CONTRATO SOCIAL|ALTERACAO CONTRATUAL|QUADRO SOCIETARIO|JUNTA COMERCIAL|PROCURACAO")
+_RX_FOLHA = re.compile(r"CONTROLE DE PRODUCAO|(?:FOLHA|REGISTRO|CONTROLE|CARTAO|ESPELHO) (?:INDIVIDUAL )?DE (?:PONTO|FREQUENCIA|PRESENCA)")
+_RX_ESCALA = re.compile(r"\bESCALA\b")
+_RX_DIRECAO = re.compile(r"\b(?:DIRETOR|SUPERINTENDENTE|PRESIDENTE|SUBSECRETARIO|SECRETARIO DE ESTADO)")
+
+
+def _dv_ok(s: str) -> bool:
+    if len(set(s)) == 1:
+        return False
+    return all(sum(int(a) * b for a, b in zip(s, range(n + 1, 1, -1))) * 10 % 11 % 10 == int(s[n]) for n in (9, 10))
+
+
+def peca(texto: str, n_cpf: int) -> str | None:
+    """folha | escala | lista, ou None quando o documento não é relação de quem trabalhou."""
+    t = normalizar_nome(texto)
+    if _RX_FORA.search(t):
+        return None
+    if _RX_FOLHA.search(t):
+        return "folha"
+    if _RX_ESCALA.search(t):
+        return "escala"
+    return "lista" if n_cpf >= MIN_LISTA else None
+
+
+def _mes_ao_lado(antes: str, depois: str) -> str:
+    """Mês do salário escrito junto do CPF: a competência da guia de FGTS ou, no extrato do banco, a data do pagamento (até o
+    dia 10 paga o mês anterior; do dia 25 em diante, o próprio). '' quando o documento não diz."""
+    if m := _RX_COMP.search(depois[:25]):
+        return f"{m[2]}-{m[1]}"
+    if m := (_RX_COMP.findall(antes) or [None])[-1]:
+        return f"{m[1]}-{m[0]}"
+    if m := _RX_DATA.search(depois):
+        d, n = int(m[1]), int(m[3]) * 12 + int(m[2]) - 1
+        if d <= 10 or d >= 25:
+            return _mes(n - (d <= 10))
+    return ""
+
+
+def _mes(n: int) -> str:
+    return f"{n // 12}-{n % 12 + 1:02d}"
+
+
+def _num(mes: str) -> int:
+    return int(mes[:4]) * 12 + int(mes[5:7]) - 1
+
+
+def pessoas(texto: str) -> list[tuple[str, str, str, str]]:
+    """[(dígitos 4–9 do CPF, letras em volta, peça, mês)]. CPF com dígito verificador errado é leitura ruim e não entra."""
+    ach: dict[tuple[str, str], str] = {}
+    for m in _RX_CPF.finditer(texto):
+        s = "".join(m.groups())
+        if _dv_ok(s):
+            mes = _mes_ao_lado(texto[max(0, m.start() - 90):m.start()], texto[m.end():m.end() + 90])
+            ach.setdefault((s, mes), normalizar_nome(texto[max(0, m.start() - 60):m.end() + 110]))
+    p = peca(texto, len({s for s, _ in ach}))
+    return [(s[3:9], ctx, p, mes if p == "lista" else "") for (s, mes), ctx in ach.items()] if p else []
+
+
+def nomeia(contexto: str, nome: str) -> bool:
+    """O nome INTEIRO da folha está escrito junto do CPF."""
+    n = normalizar_nome(nome)
+    return len(n.split()) >= MIN_NOME and f" {n} " in f" {contexto} "
+
+
+def alvos(fonte: sqlite3.Connection) -> list[tuple]:
+    from compliance_agent import tac_pago as T
+    from compliance_agent.dominio import processo_id as PID
+    from compliance_agent.reincidencia import credores
+    per: dict[str, tuple[int, int]] = {}
+    for proc, objeto in fonte.execute("SELECT processo, objeto FROM doerj_tac WHERE processo <> '' AND valor > 0"):
+        k = PID.chave_processo(proc)
+        if k and (x := T._periodo(T._maiusculas(objeto))):
+            per.setdefault(k, x)
+    pagos = credores(fonte, {PID.chave_processo(p) for (p,) in fonte.execute("SELECT DISTINCT processo FROM doerj_tac WHERE processo <> ''")} - {None})
+    return [(k, c["cnpj"][:8], c["nome"], *((_mes(per[k][0]), _mes(per[k][1])) if k in per else (None, None)), c["pago"])
+            for k, c in pagos.items() if c.get("cnpj") and c.get("pago")]
+
+
+def gravar_alvos(con, linhas: list[tuple]) -> int:
+    with con.transaction(), con.cursor() as cur:
+        cur.execute("DELETE FROM tac_alvo")
+        cur.executemany("INSERT INTO tac_alvo(processo, cnpj_raiz, empresa, de, ate, pago) VALUES (%s,%s,%s,%s,%s,%s)", linhas)
+    return len(linhas)
+
+
+_SQL_LER = """SELECT DISTINCT ON (a.ate, a.pago, t.processo, t.doc_id) t.processo, t.doc_id, t.parametros->>'lateral', t.parametros->>'lateral_sha'
+ FROM transformacao t JOIN tac_alvo a USING (processo) WHERE t.tipo IN ('ocr', 'texto_nativo') AND t.parametros->>'lateral' IS NOT NULL
+ ORDER BY a.ate DESC NULLS LAST, a.pago DESC, t.processo, t.doc_id, (t.tipo = 'ocr') DESC, t.id DESC"""
+
+
+def ler(con, prazo_s: float = 1500) -> dict:
+    """Lê o que mudou desde a última vez. Texto que não está neste nó é CONTADO e fica para a próxima rodada."""
+    from compliance_agent.aplicacao.estagios import texto as E5
+    fim, r = time.monotonic() + prazo_s, {"lidos": 0, "pessoas": 0, "ausentes": 0, "de_outra_versao": 0, "faltam": 0}
+    visto = {(p, d): s for p, d, s in con.execute("SELECT processo, doc_id, lateral_sha FROM tac_lido")}
+    pend = [x for x in con.execute(_SQL_LER).fetchall() if visto.get((x[0], x[1])) != x[3]]
+    for i in range(0, len(pend), LOTE):              # o banco fica em outra máquina: uma ida por documento levava 2 h
+        if time.monotonic() > fim:
+            r["faltam"] = len(pend) - i
+            break
+        docs, gente = [], []
+        for p, d, caminho, sha in pend[i:i + LOTE]:
+            try:
+                corpo = E5.lateral_local(caminho).read_bytes()
+            except OSError:
+                r["ausentes"] += 1
+                continue
+            if E5.sha256_bytes(corpo) != sha:
+                r["de_outra_versao"] += 1
+                continue
+            lat = json.loads(corpo)
+            docs.append((p, d, sha))
+            gente += [(p, d, *x) for x in pessoas(E5.QUEBRA.join(lat["compostas"]) if lat.get("compostas") else E5.texto_composto(lat))]
+        with con.transaction(), con.cursor() as cur:
+            cur.executemany("DELETE FROM tac_pessoa WHERE processo = %s AND doc_id = %s", [x[:2] for x in docs])
+            cur.executemany("INSERT INTO tac_pessoa(processo, doc_id, cpf6, contexto, peca, mes) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING", gente)
+            cur.executemany("INSERT INTO tac_lido VALUES (%s,%s,%s) ON CONFLICT (processo, doc_id) DO UPDATE SET lateral_sha = excluded.lateral_sha", docs)
+        r["lidos"] += len(docs)
+        r["pessoas"] += len(gente)
+    return r
+
+
+def cruzar(fonte: sqlite3.Connection, linhas: list[tuple]) -> dict:
+    """`linhas` = (processo, cnpj_raiz, empresa, de, ate, pago, doc_id, cpf6, contexto, peca, mes). Um item por pessoa e empresa."""
+    folha: dict[str, list] = {}
+    ach: dict[tuple[str, str], dict] = {}
+    outros, sem_mes, sem_folha, com = set(), set(), set(), set()
+    meses = {m for (m,) in fonte.execute("SELECT DISTINCT competencia FROM registros_folha WHERE fonte = ?", (FONTE,))}
+    for proc, raiz, empresa, de, ate, pago, doc, cpf6, ctx, pc, mes in linhas:
+        if not de and not mes:
+            sem_mes.add(proc)
+            continue
+        if mes and (not de or _num(de) - 3 <= _num(mes) <= _num(ate) + 3):   # data longe do serviço é admissão ou outra coisa
+            quando = {mes}
+        else:
+            quando = {_mes(n) for n in range(_num(de), _num(ate) + 1)} if de else set()
+        if not quando & meses:                       # sem a folha daquele mês não se sabe: é INDISPONÍVEL, não zero
+            sem_folha.add(proc)
+            continue
+        com.add(proc)
+        if cpf6 not in folha:
+            folha[cpf6] = fonte.execute("SELECT nome, cpf, orgao_nome, cargo, vinculo, competencia FROM registros_folha "
+                                        "WHERE cpf = ? AND fonte = ?", (f"XX{cpf6}XXX", FONTE)).fetchall()
+        for nome, cpf, orgao, cargo, vinculo, comp in folha[cpf6]:
+            if comp not in quando or not nomeia(ctx, nome) or comparar_cpf(
+                    {4 + i: ch for i, ch in enumerate(cpf6)}, posicoes_folha(cpf, FONTE, comp))[0] != COMPATIVEL:
+                continue
+            c, n = normalizar_nome(cargo), normalizar_nome(nome)
+            comissao = "COMISS" in normalizar_nome(vinculo)
+            if not (comissao or _RX_DIRECAO.search(c)):
+                outros.add(n)
+                continue
+            x = ach.setdefault((cpf6, n, raiz), {
+                "nome": nome, "cnpj_raiz": raiz, "empresa": empresa, "orgao": orgao, "cargo": cargo, "comissao": comissao,
+                "direcao": bool(_RX_DIRECAO.search(c)), "do_orgao": False, "meses": set(), "pecas": set(), "processos": {}})
+            x["meses"].add(comp)
+            x["pecas"].add(pc)
+            x["do_orgao"] |= ORGAO_DO_PROCESSO.get(proc[:6], "-") in normalizar_nome(orgao)
+            x["processos"].setdefault(proc, {"processo": proc, "de": de, "pago": float(pago), "docs": set()})["docs"].add(doc)
+            no_cargo = {f[5] for f in folha[cpf6] if normalizar_nome(f[0]) == n}
+            # a folha tem mês furado: vale estar no cargo ANTES e DEPOIS, não no mês vizinho
+            x["_borda"] = {m for m in x["meses"] if (min(meses) < m and min(no_cargo) >= m) or (max(meses) > m and max(no_cargo) <= m)}
+    itens = []
+    for x in ach.values():
+        borda = x.pop("_borda")
+        procs = sorted(({**p, "docs": sorted(p["docs"])} for p in x["processos"].values()), key=lambda p: -p["pago"])
+        # entrou ou saiu do cargo no único mês em comum: pode ter sido empregado antes ou depois, e não ao mesmo tempo
+        itens.append({**x, "meses": sorted(x["meses"]), "pecas": sorted(x["pecas"]), "processos": procs, "assinou": "folha" in x["pecas"],
+                      "conferir_data": borda == x["meses"], "pago": round(sum(p["pago"] for p in procs), 2)})
+    itens.sort(key=lambda x: (x["conferir_data"], not x["direcao"], not x["do_orgao"], not x["assinou"], -x["pago"], x["nome"]))
+    return {"itens": itens, "pessoas": len({x["nome"] for x in itens}), "processos": len({p["processo"] for x in itens for p in x["processos"]}),
+            "outros_servidores": len(outros), "cruzados": len(com), "sem_mes": len(sem_mes), "sem_folha": len(sem_folha - com),
+            "folha_de": min(meses, default=None), "folha_ate": max(meses, default=None), "ressalva": RESSALVA}
+
+
+def ler_saida() -> dict | None:
+    """O último cruzamento gravado, ou None (INDISPONÍVEL) se nunca rodou."""
+    try:
+        return json.loads(SAIDA.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+_SQL_CRUZAR = """SELECT a.processo, a.cnpj_raiz, a.empresa, a.de, a.ate, a.pago, p.doc_id, p.cpf6, p.contexto, p.peca, p.mes
+ FROM tac_pessoa p JOIN tac_alvo a USING (processo)"""
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("passo", choices=("alvos", "ler", "cruzar"))
+    ap.add_argument("--prazo-s", type=float, default=1500)
+    a = ap.parse_args(argv)
+    from compliance_agent.aplicacao.estagios import arvore as A
+    con = A.conectar()
+    try:
+        if a.passo == "ler":
+            r = ler(con, a.prazo_s)
+        else:
+            fonte = sqlite3.connect(f"file:{_REPO / 'data' / 'compliance.db'}?mode=ro", uri=True)
+            try:
+                if a.passo == "alvos":
+                    r = {"alvos": gravar_alvos(con, alvos(fonte))}
+                else:
+                    j = cruzar(fonte, con.execute(_SQL_CRUZAR).fetchall())
+                    j["lidos"] = con.execute("SELECT count(*) FROM tac_lido").fetchone()[0]
+                    j["em"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+                    tmp = SAIDA.with_suffix(".tmp")
+                    tmp.write_text(json.dumps(j, ensure_ascii=False), encoding="utf-8")
+                    os.replace(tmp, SAIDA)
+                    r = {k: v for k, v in j.items() if k not in ("itens", "ressalva")}
+            finally:
+                fonte.close()
+    finally:
+        con.close()
+    print("pessoas_tac:", json.dumps(r, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

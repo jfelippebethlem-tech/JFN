@@ -1802,6 +1802,42 @@ rotinas:
     - {cron: '40 4 * * *'}
     origem: [novo-20261223-versoes-trocadas]
     efeito: {descricao: 'Versões trocadas separadas e recaptura pedida', so_rc: 'rc 0 + JSON com ligações, processos e árvores reabertas'}
+  pessoas_tac_alvos:
+    estagio: E17
+    descricao: 'Termos de ajuste pagos, com empresa e mês do serviço: a lista de processos em que se procura agente público trabalhando pela contratada (24/12/2026)'
+    comando: ['{py}', -m, compliance_agent.pessoas_tac, alvos]
+    nos: [vm1]
+    timeout_s: 900
+    trava: data/locks/pessoas_tac_alvos.lock
+    recursos: [cpu_leve]
+    agenda:
+    - {cron: '20 5 * * *'}
+    origem: [novo-20261224-pessoas-tac]
+    efeito: {descricao: 'lista de TACs pagos regravada', log_contem: 'pessoas_tac: \{"alvos"'}
+  pessoas_tac_ler:
+    estagio: E17
+    descricao: 'Folha de ponto, escala e guia de FGTS dos termos de ajuste pagos: quem são as pessoas (só o que mudou; guarda 6 dígitos do CPF)'
+    comando: ['{py}', -m, compliance_agent.pessoas_tac, ler]
+    nos: [itcampo]
+    timeout_s: 2400
+    trava: data/locks/pessoas_tac_ler.lock
+    recursos: [cpu_leve]
+    agenda:
+    - {cron: '10 0,6,12,18 * * *'}
+    origem: [novo-20261224-pessoas-tac]
+    efeito: {descricao: 'documentos lidos, ausentes neste nó e que faltam', log_contem: 'pessoas_tac: \{"lidos"'}
+  pessoas_tac_cruzar:
+    estagio: E17
+    descricao: 'Pessoas da contratada × folha do Estado no mesmo mês: diretor ou comissionado que trabalha para a empresa paga sem contrato'
+    comando: ['{py}', -m, compliance_agent.pessoas_tac, cruzar]
+    nos: [vm1]
+    timeout_s: 900
+    trava: data/locks/pessoas_tac_cruzar.lock
+    recursos: [cpu_leve]
+    agenda:
+    - {cron: '5 1,7,13,19 * * *'}
+    origem: [novo-20261224-pessoas-tac]
+    efeito: {descricao: 'data/pessoas_tac.json regravado', log_contem: 'pessoas_tac: \{"pessoas"'}
   indice_binarios_vm2:
     estagio: E17
     descricao: 'Índice de onde está cada binário (vm2): registra arquivo novo e corrige o que mudou de conteúdo no mesmo caminho (23/12/2026: na VM-3, 8.874 linhas erradas e 10.055 arquivos fora do índice — «não está no disco» falso)'

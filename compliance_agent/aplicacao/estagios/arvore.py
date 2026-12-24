@@ -70,6 +70,7 @@ SQL_CAPTURA_006 = RAIZ / "deploy" / "vm2" / "postgres" / "captura_006.sql"   # �
 SQL_CAPTURA_007 = RAIZ / "deploy" / "vm2" / "postgres" / "captura_007.sql"   # inventário de todo arquivo de cada nó
 SQL_CAPTURA_008 = RAIZ / "deploy" / "vm2" / "postgres" / "captura_008.sql"   # índice versoes.aquisicao_id (sensor da captura)
 SQL_CAPTURA_009 = RAIZ / "deploy" / "vm2" / "postgres" / "captura_009.sql"   # versão com o arquivo de outro documento
+SQL_CAPTURA_010 = RAIZ / "deploy" / "vm2" / "postgres" / "captura_010.sql"   # quem trabalha pela contratada paga por TAC
 FONTE_PARADA = Path.home() / "snapshot-20261124" / "compliance.db"
 ENV_FONTE = "JFN_CAPTURA_FONTE"
 MAX_PAGINAS = 500
@@ -106,7 +107,7 @@ def aplicar_schema(dsn: str, esquema: str | None = None) -> None:
     EV.conectar(dsn + ("&" if "?" in dsn else "?") + f"options=-csearch_path%3D{esq}").close()
     with psycopg.connect(dsn, autocommit=True) as c:
         for arq in (SQL_EVIDENCIAS, SQL_CAPTURA, SQL_CAPTURA_002, SQL_CAPTURA_003, SQL_CAPTURA_005, SQL_CAPTURA_006,
-                    SQL_CAPTURA_007, SQL_CAPTURA_008, SQL_CAPTURA_009):
+                    SQL_CAPTURA_007, SQL_CAPTURA_008, SQL_CAPTURA_009, SQL_CAPTURA_010):
             c.execute(renderizar(arq.read_text(encoding="utf-8"), esq))
 
 
