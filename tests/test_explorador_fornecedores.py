@@ -88,3 +88,11 @@ def test_sancao_so_impede_se_alcanca_o_estado(linhas):
                                                 (None, None, None), ("RJ", None, None)])
 def test_regiao(uf, cidade, esperado):
     assert X._regiao(uf, cidade) == esperado
+
+
+def test_laudo_derrubado_na_conferencia_nao_conta_como_grave(monkeypatch):
+    from compliance_agent import laudos_painel as LP
+    monkeypatch.setattr(LP, "listar", lambda: [
+        {"processo": f"010001/00000{i}/2024", "grau_global": g, "veredito": v}
+        for i, (g, v) in enumerate([(2, "rebaixa"), (2, "diverge"), (2, "confirma"), (2, None), (1, None)])])
+    assert list(X._laudos().values()) == [False, False, True, True, False]     # derrubado segue contando como laudo, não como grave

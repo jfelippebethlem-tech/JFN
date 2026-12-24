@@ -124,10 +124,11 @@ def _sancoes(con: sqlite3.Connection, raizes: set[str]) -> dict[str, list[tuple[
 
 
 def _laudos() -> dict[str, bool]:
-    """{processo com laudo: achado grave}. Sem o banco do motor a exceção sobe: laudo ausente não vira «nenhum laudo»."""
+    """{processo com laudo: achado grave}. O rebaixado ou contestado na conferência não é grave. Sem o banco do motor a exceção sobe: laudo ausente não vira «nenhum laudo»."""
     from compliance_agent import laudos_painel as LP
     from compliance_agent.dominio.processo_id import chave_processo
-    return {chave_processo(x["processo"]) or x["processo"]: (x["grau_global"] or 0) >= 2 for x in LP.listar()}
+    return {chave_processo(x["processo"]) or x["processo"]: (x["grau_global"] or 0) >= 2 and x["veredito"] not in LP.CONTRA
+            for x in LP.listar()}
 
 
 def montar(con: sqlite3.Connection, laudos: dict[str, bool], tacs: dict[str, dict], hoje: str) -> dict:
