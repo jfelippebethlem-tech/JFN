@@ -36,6 +36,7 @@ _DATA = Path(os.environ.get("JFN_DATA_DIR", _ROOT / "data"))
 _DB = _DATA / "compliance.db"
 _MAPA = _DATA / "ug_canonico.json"
 _NOMES = _ROOT / "config" / "ug_nomes.json"
+_SUCESSAO = _ROOT / "config" / "ug_sucessao.json"
 
 # Correções/curadorias humanas que prevalecem sobre o automático (aprendizado do Mestre Jorge).
 # Chave = código de UG (string). Valor = nome canônico já amigável.
@@ -66,6 +67,21 @@ def _curadoria() -> dict[str, dict]:
     """{ug: {curto, nome}} conferido contra a sigla do SIAFE. 22/12/2026: `despesa_execucao` corta o nome em 45 letras,
     sem acento («Administracao Central» é a Uerj), e a OB traz o órgão SUPERIOR (Loterj saía «Casa Civil» no painel)."""
     return json.loads(_NOMES.read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=1)
+def _sucessao() -> dict[str, str]:
+    return {u: x["sucessora"] for u, x in json.loads(_SUCESSAO.read_text(encoding="utf-8")).items() if u.isdigit()}
+
+
+def orgao_atual(ug_codigo: str) -> str:
+    """UG do órgão que existe hoje: a extinta devolve a sucessora (dono, 24/12/2026: «orgaos mudam de nome e de ug»).
+    Para contar ou comparar órgãos no tempo; o documento continua citado com a UG que o emitiu."""
+    cod, vistos = str(ug_codigo or "").strip(), set()
+    while cod in _sucessao() and cod not in vistos:
+        vistos.add(cod)
+        cod = _sucessao()[cod]
+    return cod
 
 
 def nome_curto(ug_codigo: str) -> str:

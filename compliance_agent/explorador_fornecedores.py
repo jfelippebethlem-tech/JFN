@@ -133,6 +133,7 @@ def _laudos() -> dict[str, bool]:
 
 def montar(con: sqlite3.Connection, laudos: dict[str, bool], tacs: dict[str, dict], hoje: str) -> dict:
     from compliance_agent.dominio.processo_id import chave_processo
+    from compliance_agent.ugs import orgao_atual
     por, anos, govs = _pagamentos(con)
     raizes = set(por)
     cad = {r[0]: r[1:] for r in con.execute("SELECT cnpj_basico, porte_txt, natureza_cod, capital_social, razao_social FROM empresas_cadastro")}
@@ -161,7 +162,7 @@ def montar(con: sqlite3.Connection, laudos: dict[str, bool], tacs: dict[str, dic
             s[1] += float(valor or 0)
         elif _COMPETIU.search(t) or "ADESAO" in t:
             s[2] += float(valor or 0)
-    ugs = sorted({u for e in por.values() for u in e["ugs"]})
+    ugs = sorted({x for e in por.values() for u in e["ugs"] for x in (u, orgao_atual(u))})
     n_ug = {u: i for i, u in enumerate(ugs)}
     linhas = []
     for raiz, e in por.items():
@@ -171,7 +172,10 @@ def montar(con: sqlite3.Connection, laudos: dict[str, bool], tacs: dict[str, dic
         situacao = (matriz.get(raiz) or rec.get(cnpj) or (None,))[0]
         abertura = matriz.get(raiz, (None, None))[1]       # a data da filial não é a idade da empresa
         norm, cidade, uf = ende.get(cnpj) or ende_raiz.get(raiz) or (None,) * 3
-        ug, v_ug = e["ugs"].most_common(1)[0]
+        orgs = Counter()                                    # a UG extinta soma na sucessora: troca de código não é órgão novo
+        for u, v in e["ugs"].items():
+            orgs[orgao_atual(u)] += v
+        ug, v_ug = orgs.most_common(1)[0]
         de, ate, abre = min(e["dias"]), max(e["dias"]), _iso(abertura)
         por_ano = Counter()
         for d, v in e["dias"].items():
@@ -182,7 +186,7 @@ def montar(con: sqlite3.Connection, laudos: dict[str, bool], tacs: dict[str, dic
         ch = {chave_processo(p) or p for p in e["procs"]} & laudos.keys()
         linhas.append([
             raiz, cnpj, razao or e["nomes"][cnpj], [round(por_ano.get(a, 0), 2) for a in anos], [round(v, 2) for v in e["govs"]],
-            e["n"], de, ate, n_ug[ug], round(v_ug / total, 4), len(e["ugs"]),
+            e["n"], de, ate, n_ug[ug], round(v_ug / total, 4), len(orgs),
             round(sum(v for d, v in e["dias"].items() if d[5:7] == "12") / total, 4), round(e["maior"], 2),
             uf or None, cidade or None, _regiao(uf, cidade), porte, _tipo(nat), capital,
             _n(situacao).capitalize() or None, abre, (date.fromisoformat(de) - date.fromisoformat(abre)).days if abre else None,

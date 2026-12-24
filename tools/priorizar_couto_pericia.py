@@ -7,6 +7,11 @@ estágio (plana: periciar 36, fatos 41; `planejador.reaplicar_contrato` a reescr
 seguia a ordem de chegada — 22 de 104 perícias e 492 de 5.230 leituras do E8 eram do período Couto, e as primeiras nem
 tinham OB paga.
 
+24/12/2026, dono: «pode ordenar pelo dinheiro e deixar os pequenos sem sinal pra depois». Dentro de cada grupo a ordem é
+R$ pago ÷ fatias estimadas (texto do processo ÷ 40 mil letras): 25% da cota da fila cobre 94% do dinheiro, contra 89%.
+Pago abaixo de R$ 100 mil sem indício de detector (E10) nem TAC vai para o fim, inclusive o do período Couto; nenhum sai
+da fila. Sem OB paga não é «pequeno»: é valor desconhecido. O pago soma todas as UGs do processo, então troca de UG não muda a ordem.
+
 O que faz: nos jobs ELEGÍVEIS (estado 'fila', disponivel_em ≤ agora) de `fatos` e `periciar`, reescreve SÓ o
 `disponivel_em`, em segundos antes do menor já existente: Couto por OB paga (SIAFE) decrescente, depois o resto por
 OB paga decrescente, depois os sem OB paga. Não toca prioridade/contrato, nem job adiado (backoff, lote em curso).
@@ -32,14 +37,41 @@ from pathlib import Path
 
 from compliance_agent.aplicacao.estagios import fatos as E8
 from compliance_agent.fluxo.fila import conectar
+from compliance_agent.ob_processo import chave_processo
 from compliance_agent.reporting.intel_base import moeda
 
 TIPOS = ("periciar", "fatos")
 MONTANTE = ("texto", "ocr", "confirmar_ocr")     # só os de processos com perícia na fila
 
 
+def _so_digitos(proc: str | None) -> str:
+    return re.sub(r"\D", "", proc or "")
+
+
 def _chave(proc: str | None, inv: dict[str, str]) -> str:
-    return inv.get(proc or "") or re.sub(r"\D", "", proc or "")
+    return inv.get(proc or "") or chave_processo(proc or "") or _so_digitos(proc)
+
+
+PEQUENO = 100_000.0
+FATIA = 40_000          # letras por fatia da perícia
+LETRAS_DOC = 7_605      # média por documento lido (24/12): documento ainda sem leitura não conta como zero
+LETRAS_PROC = 86_321    # mediana por processo: processo sem documento registrado
+
+_SQL_TAMANHO = """SELECT d.processo, sum(coalesce(l.c, %s)) FROM (SELECT DISTINCT processo, doc_id FROM public.documentos
+    WHERE processo = ANY(%s)) d LEFT JOIN (SELECT processo, doc_id, max(chars) c FROM public.docs_lidos
+    WHERE processo = ANY(%s) GROUP BY 1, 2) l USING (processo, doc_id) GROUP BY 1"""
+_SQL_INDICIO = """WITH a AS (SELECT e.processo p, e.resultado r FROM sombra.execucao_regra e JOIN sombra.achado a
+    ON a.execucao_regra_id = e.id WHERE a.status <> 'arquivado' AND a.estado = 'INDICIO')
+    SELECT regexp_replace(p, '\\D', '', 'g') FROM a WHERE p IS NOT NULL
+    UNION SELECT regexp_replace(x->>'processo', '\\D', '', 'g') FROM a, jsonb_array_elements(
+    CASE WHEN jsonb_typeof(r->'vinculo_processo'->'processos') = 'array' THEN r->'vinculo_processo'->'processos' ELSE '[]' END) x"""
+
+
+def chave_ordem(ob: float, couto: bool, fatias: float, sinal: bool) -> tuple:
+    """(grupo, -R$ pago por fatia). Grupos: 0 Couto, 1 com OB paga, 2 sem OB paga conhecida, 3 pequeno sem sinal."""
+    if 0 < ob < PEQUENO and not sinal:
+        return (3, -ob / fatias)
+    return (0 if couto else 1 if ob > 0 else 2, -ob / fatias)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -52,11 +84,13 @@ def main(argv: list[str] | None = None) -> int:
     f = E8.abrir_fonte(None)
     try:
         valores = E8.ob_paga_por_processo(f)
+        tac = {_so_digitos(p) for (p,) in f.execute("SELECT DISTINCT processo FROM doerj_tac WHERE processo <> ''")}
     finally:
         f.close()
     inv = {p: k for k, p in E8.pastas_por_chave().items()}
     con = conectar()
     try:
+        sinal = tac | {r[0] for r in con.execute(_SQL_INDICIO)}
         for tipo in TIPOS + MONTANTE:
             so_da_pericia = tipo in MONTANTE
             rs = con.execute("SELECT id, payload->>'processo', disponivel_em FROM jobs j WHERE tipo = %s AND estado = 'fila' "
@@ -66,16 +100,21 @@ def main(argv: list[str] | None = None) -> int:
                              (tipo,)).fetchall()
             if not rs:
                 print(f"{tipo}: nada elegível"); continue
+            procs = sorted({r[1] for r in rs if r[1]})
+            letras = dict(con.execute(_SQL_TAMANHO, (LETRAS_DOC, procs, procs)).fetchall())
+
             def ordem(r):
                 ob, couto = valores.get(_chave(r[1], inv), (0.0, False))
-                return (0 if couto else 1 if ob > 0 else 2, -ob)
+                fatias = max(1.0, float(letras.get(r[1]) or LETRAS_PROC) / FATIA)
+                return chave_ordem(ob, couto, fatias, _so_digitos(r[1]) in sinal)
             rs.sort(key=ordem)
             base = min(r[2] for r in rs)
             if so_da_pericia:   # à frente de TODO elegível do tipo, não só dos selecionados
                 base = min(base, con.execute("SELECT min(disponivel_em) FROM jobs WHERE tipo = %s AND estado = 'fila' "
                                              "AND disponivel_em <= now()", (tipo,)).fetchone()[0])
             n_c = sum(1 for r in rs if ordem(r)[0] == 0)
-            print(f"{tipo}: {len(rs)} elegíveis, {n_c} do período Couto vão à frente")
+            print(f"{tipo}: {len(rs)} elegíveis, {n_c} do período Couto vão à frente, "
+                  f"{sum(1 for r in rs if ordem(r)[0] == 3)} pequenos sem sinal por último")
             for r in rs[:5]:
                 ob, couto = valores.get(_chave(r[1], inv), (0.0, False))
                 print(f"   {r[1]}  OB paga {moeda(ob)}  couto={couto}")

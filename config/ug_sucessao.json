@@ -1,0 +1,7 @@
+{
+ "_leia": "UG extinta -> UG do órgão que ficou no lugar. Só entra com ato oficial. Repasse de alguns processos (Casa Civil -> Mulher em 2026) e fundo novo do mesmo órgão (Faperj -> Fatec) NÃO são sucessão.",
+ "070100": {"sucessora": "530100", "desde": "2023-01-01", "ato": "Decreto 48.301/2023 (SEINFRA extinta, entra a SEIC); Decreto 48.707/2023 (SEIC vira SEIOP)", "fonte": "Relatório Anual de Atividades 2023 da Auditoria Interna da SEIOP, SEI 67448685: SEINFRA UG 070100; SEIC e SEIOP UG 530100"},
+ "404700": {"sucessora": "404310", "desde": "2022-03-22", "ato": "Lei 9.602/2022, art. 4º: Uerj sucessora da Uezo", "fonte": "Lei Ordinária 9.602/2022 (Alerj)"},
+ "404350": {"sucessora": "404310", "desde": "2023-01-01", "ato": "Lei 9.602/2022: campus Zona Oeste da própria Uerj; última OB em 12/2022", "fonte": "Lei Ordinária 9.602/2022 (Alerj); OB do SIAFE"},
+ "620100": {"sucessora": "620200", "desde": "2024-08-09", "ato": "mesma secretaria (SEDCON) com código novo; última OB na antiga em 10/2022", "fonte": "nome da UG no SIAFE em 2022 e 2024"}
+}
