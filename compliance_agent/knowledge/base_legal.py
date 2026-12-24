@@ -97,18 +97,41 @@ DISPOSITIVOS: list[Dispositivo] = [
         "geral",
     ),
     Dispositivo(
-        "Lei 14.133/2021", "Nova Lei de Licitações", "art. 8º, §1º",
-        "Veda o fracionamento de despesa: é proibido dividir a contratação para "
-        "usar modalidade/dispensa menos rigorosa, fugindo da licitação devida.",
+        "Lei 14.133/2021", "Nova Lei de Licitações", "art. 75, §1º",
+        "O teto da dispensa por valor é aferido pela SOMA do que a mesma unidade gestora gasta no exercício com "
+        "objetos da mesma natureza (mesmo ramo de atividade). Não exige que o fornecedor seja o mesmo.",
         ["fracionamento", "dispensa", "fuga_licitacao"],
         "fracionamento",
     ),
     Dispositivo(
-        "Lei 14.133/2021", "Nova Lei de Licitações", "art. 9º",
+        "Lei 14.133/2021", "Nova Lei de Licitações", "art. 9º, I",
         "Veda ao agente público frustrar o caráter competitivo, direcionar ou "
         "estabelecer preferências indevidas no certame.",
         ["direcionamento", "competitividade", "favorecimento"],
         "direcionamento",
+    ),
+    Dispositivo(
+        "Lei 14.133/2021", "Nova Lei de Licitações", "art. 9º, §1º",
+        "Agente público do órgão contratante não pode participar, direta ou indiretamente, da licitação nem da "
+        "execução do contrato. Vale com ou sem poder de gerência na empresa.",
+        ["conflito_interesse", "impedimento", "servidor_socio"],
+        "conflito_interesse",
+    ),
+    Dispositivo(
+        "Lei 14.133/2021", "Nova Lei de Licitações", "art. 14, IV",
+        "Impedido de disputar ou executar contrato quem mantém vínculo técnico, comercial, econômico, financeiro, "
+        "trabalhista ou civil com dirigente do órgão, com quem atua na licitação ou com quem fiscaliza ou gere o "
+        "contrato, e também o cônjuge, companheiro ou parente até o terceiro grau.",
+        ["conflito_interesse", "impedimento", "parente", "fiscal"],
+        "conflito_interesse",
+    ),
+    Dispositivo(
+        "Lei 14.133/2021", "Nova Lei de Licitações", "art. 7º, III e §1º",
+        "Quem atua em licitação e contrato não pode ser cônjuge, parente até o terceiro grau nem ter vínculo com "
+        "licitante ou contratado habitual; e o mesmo agente não acumula funções suscetíveis a risco (segregação de "
+        "funções).",
+        ["conflito_interesse", "segregacao", "parente", "atesto"],
+        "conflito_interesse",
     ),
     Dispositivo(
         "Lei 14.133/2021", "Nova Lei de Licitações", "art. 75, I",
@@ -122,8 +145,8 @@ DISPOSITIVOS: list[Dispositivo] = [
         "Lei 14.133/2021", "Nova Lei de Licitações", "art. 75, II",
         "Dispensa de licitação para compras e serviços comuns de valor até o limite legal "
         "DO EXERCÍCIO (corrigido anualmente por decreto; resolvido em "
-        "compliance_agent/limites_dispensa.py). Somatório ao mesmo fornecedor "
-        "acima do limite caracteriza fracionamento ilegal.",
+        "compliance_agent/limites_dispensa.py). A soma que conta é a da unidade "
+        "gestora no exercício, para objetos do mesmo ramo (§1º).",
         ["dispensa", "limite", "compras", "fracionamento"],
         "fracionamento",
     ),
@@ -132,6 +155,13 @@ DISPOSITIVOS: list[Dispositivo] = [
         "Dispensa por emergência ou calamidade: hipótese TAXATIVA. Emergência "
         "fabricada ou repetida para a mesma empresa é irregular.",
         ["emergencia", "dispensa", "calamidade"],
+        "contrato_emergencial",
+    ),
+    Dispositivo(
+        "Lei 14.133/2021", "Nova Lei de Licitações", "art. 75, §6º",
+        "Na emergência, exige preço de mercado, providências para concluir a licitação e apuração da "
+        "responsabilidade de quem deu causa à situação emergencial.",
+        ["emergencia", "dispensa", "responsabilizacao"],
         "contrato_emergencial",
     ),
     Dispositivo(
@@ -149,18 +179,38 @@ DISPOSITIVOS: list[Dispositivo] = [
         "sem_pncp",
     ),
     Dispositivo(
+        "Lei 14.133/2021", "Nova Lei de Licitações", "art. 95, §2º",
+        "É nulo e de nenhum efeito o contrato verbal com a Administração, salvo pequenas compras ou serviços de "
+        "pronto pagamento até o limite atualizado por decreto.",
+        ["sem_contrato", "contrato_verbal", "tac", "indenizacao"],
+        "sem_contrato",
+    ),
+    Dispositivo(
+        "Lei 14.133/2021", "Nova Lei de Licitações", "art. 149",
+        "A nulidade não dispensa a Administração de indenizar o que foi executado, desde que não imputável ao "
+        "contratado, e manda promover a responsabilização de quem deu causa.",
+        ["sem_contrato", "tac", "indenizacao", "responsabilizacao"],
+        "sem_contrato",
+    ),
+    Dispositivo(
         "Lei 14.133/2021", "Nova Lei de Licitações", "art. 156",
         "Sanções a contratados: advertência, multa, impedimento de licitar e "
-        "declaração de inidoneidade. Empresa sancionada não pode ser contratada.",
+        "declaração de inidoneidade. O impedimento vale só no ente que puniu (§4º); a inidoneidade vale em todos (§5º).",
         ["sancao", "inidoneidade", "ceis", "impedimento"],
         "empresa_sancionada",
     ),
     Dispositivo(
-        "Lei 14.133/2021", "Nova Lei de Licitações", "art. 337-F (CP, incluído)",
-        "Tipifica a fraude à licitação e o sobrepreço/superfaturamento como crime, "
-        "com pena de reclusão.",
+        "Código Penal", "Crimes em Licitações e Contratos (Lei 14.133/2021, art. 178)", "art. 337-L, V",
+        "Crime de fraude em licitação ou contrato por qualquer meio que torne injustamente mais onerosa a proposta "
+        "ou a execução. Exige fraude e prejuízo; preço alto, sozinho, não basta.",
         ["superfaturamento", "sobrepreco", "fraude", "crime"],
         "superfaturamento",
+    ),
+    Dispositivo(
+        "Código Penal", "Crimes em Licitações e Contratos (Lei 14.133/2021, art. 178)", "art. 337-F",
+        "Crime de frustrar ou fraudar o caráter competitivo da licitação para obter vantagem da adjudicação.",
+        ["cartel", "conluio", "fraude", "crime", "competitividade"],
+        "cartel",
     ),
 
     # ── Lei 8.666/93 (ainda aplicável a contratos antigos) ────────────────────
@@ -187,7 +237,8 @@ DISPOSITIVOS: list[Dispositivo] = [
     ),
     Dispositivo(
         "Lei 8.666/1993", "Lei de Licitações (antiga)", "art. 90",
-        "Crime: frustrar ou fraudar o caráter competitivo da licitação mediante "
+        "REVOGADO em 01/04/2021 (Lei 14.133, art. 193, I); só para fatos anteriores, e o art. 337-F do Código "
+        "Penal para os posteriores. Crime: frustrar ou fraudar o caráter competitivo da licitação mediante "
         "ajuste, combinação (cartel) ou qualquer expediente.",
         ["cartel", "conluio", "fraude", "crime", "competitividade"],
         "cartel",
@@ -203,7 +254,7 @@ DISPOSITIVOS: list[Dispositivo] = [
     ),
     Dispositivo(
         "Lei 8.429/1992", "Lei de Improbidade Administrativa", "art. 10",
-        "Improbidade por dano ao erário: ação ou omissão que cause perda "
+        "Improbidade por dano ao erário: ação ou omissão DOLOSA que cause, efetiva e comprovadamente, perda "
         "patrimonial — inclui dispensa indevida de licitação, superfaturamento "
         "e favorecimento de terceiros (art. 10, VIII).",
         ["dano_erario", "superfaturamento", "dispensa_indevida", "fracionamento"],
@@ -211,8 +262,8 @@ DISPOSITIVOS: list[Dispositivo] = [
     ),
     Dispositivo(
         "Lei 8.429/1992", "Lei de Improbidade Administrativa", "art. 11",
-        "Improbidade por violação de princípios: atos que atentam contra os "
-        "deveres de honestidade, legalidade e impessoalidade (exige dolo).",
+        "Improbidade por violação de princípios: só as condutas da lista fechada dos incisos, com dolo. "
+        "Sem apontar o inciso, não há enquadramento.",
         ["principios", "moralidade", "legalidade", "improbidade"],
         "violacao_principios",
     ),
@@ -234,6 +285,25 @@ DISPOSITIVOS: list[Dispositivo] = [
     ),
 
     # ── Lei de Responsabilidade Fiscal (LC 101/00) ────────────────────────────
+    Dispositivo(
+        "Lei 4.320/1964", "Normas de Direito Financeiro", "art. 60",
+        "É vedada a realização de despesa sem prévio empenho.",
+        ["empenho", "sem_empenho", "despesa"],
+        "despesa_sem_processo",
+    ),
+    Dispositivo(
+        "Lei 4.320/1964", "Normas de Direito Financeiro", "art. 62",
+        "O pagamento só pode ser feito depois da regular liquidação da despesa.",
+        ["pagamento", "liquidacao", "atesto"],
+        "despesa_sem_processo",
+    ),
+    Dispositivo(
+        "Lei 4.320/1964", "Normas de Direito Financeiro", "art. 63",
+        "A liquidação verifica o direito do credor com base no contrato, na nota de empenho e no comprovante da "
+        "entrega do material ou da prestação efetiva do serviço.",
+        ["liquidacao", "atesto", "comprovante"],
+        "despesa_sem_processo",
+    ),
     Dispositivo(
         "LC 101/2000", "Lei de Responsabilidade Fiscal", "art. 16 e 17",
         "Exige estimativa de impacto e adequação orçamentária para criação de "
@@ -283,19 +353,21 @@ for _d in DISPOSITIVOS:
 # Mapeia tipos de alerta do sistema -> tipo_violacao da base legal
 _ALIAS_ALERTA = {
     "fracionamento": "fracionamento",
-    "concentracao": "fracionamento",
+    "concentracao": "geral",              # concentração não é fracionamento: chama os princípios (competitividade)
     "valor_suspeito": "superfaturamento",
     "superfaturamento": "superfaturamento",
-    "sem_processo": "violacao_principios",
+    "sem_processo": "despesa_sem_processo",
     "nepotismo": "nepotismo",
     "nomeacao_suspeita": "nepotismo",
     "empresa_sancionada": "empresa_sancionada",
     "historico_sancao_doerj": "empresa_sancionada",
     "sem_pncp": "sem_pncp",
-    "investigacao_web": "violacao_principios",
-    "investigacao_autonoma": "violacao_principios",
+    "investigacao_web": "geral",
+    "investigacao_autonoma": "geral",
     "contrato_emergencial": "contrato_emergencial",
     "inexigibilidade": "inexigibilidade",
+    "conflito_interesse": "conflito_interesse",
+    "sem_contrato": "sem_contrato",
     "cartel": "cartel",
     "rajada_fim_mes": "rajada_fim_periodo",
     "outlier": "superfaturamento",

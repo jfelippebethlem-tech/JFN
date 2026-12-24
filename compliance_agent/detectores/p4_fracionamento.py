@@ -45,17 +45,14 @@ from compliance_agent.limites_dispensa import LIMITES as LIMITES_DISPENSA
 from compliance_agent.limites_dispensa import limite_dispensa as _limite_da_fonte
 from compliance_agent.reporting.intel_base import moeda
 
-_DEFAULT_EXERCICIO = 2024
-
 
 def limite_dispensa(exercicio: int | None, tipo: str = "compras", *, duplicado: bool = False) -> float | None:
     """Limite de dispensa por valor vigente no EXERCÍCIO (art. 75, I/II), lido da régua `limites_dispensa`.
-    `tipo`: 'obras' (engenharia) ou 'compras' (demais). O que é do P4: exercício desconhecido usa
-    `_DEFAULT_EXERCICIO`, e exercício ANTERIOR à Lei 14.133 devolve None (→ nao_avaliavel, honesto) em vez do
-    teto mais recente que a régua devolve para ano fora da tabela."""
+    `tipo`: 'obras' (engenharia) ou 'compras' (demais). O que é do P4: exercício DESCONHECIDO ou ANTERIOR à
+    Lei 14.133 devolve None (→ nao_avaliavel, honesto). O teto é o do exercício (art. 75, §1º, I): sem o ano, usar o
+    de 2024 comparava a compra com o limite de outro ano (corrigido em 24/12/2026)."""
     tipo = "obras" if (tipo or "").lower().startswith("obra") else "compras"
-    exercicio = exercicio or _DEFAULT_EXERCICIO
-    if exercicio < min(LIMITES_DISPENSA):
+    if not exercicio or exercicio < min(LIMITES_DISPENSA):
         return None
     return _limite_da_fonte(exercicio, tipo, duplicado=duplicado)
 
@@ -301,7 +298,7 @@ class P4Fracionamento(Detector):
 
         if limite is None:
             res.status = "nao_avaliavel"
-            res.motivo_refutacao = "nao_avaliavel: sem limite de dispensa aplicável ao exercício (tabela ausente)"
+            res.motivo_refutacao = "nao_avaliavel: exercício desconhecido ou sem limite de dispensa na tabela"
             res.valores = valores
             return res
 

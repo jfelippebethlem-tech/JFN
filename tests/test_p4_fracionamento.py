@@ -221,3 +221,8 @@ def test_ugs_autonomas_rebaixa_para_medio():
     res = P4.avaliar({"processo": "p", "contratacoes": contratacoes, "ug_autonomas": True})
     assert res.status == "confirmado"
     assert res.score == pytest.approx(0.6)  # rebaixado para médio
+
+
+def test_exercicio_desconhecido_nao_empresta_o_teto_de_2024():
+    """Art. 75, §1º, I: a soma e o teto são do exercício. Sem data, não avaliável (24/12/2026)."""
+    assert limite_dispensa(None) is None and limite_dispensa(2025) == pytest.approx(62725.59)

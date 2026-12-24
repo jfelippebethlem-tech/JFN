@@ -649,14 +649,14 @@ def _t15_grupo_a(d) -> dict:
     p = d.get("planilha") or {}
     if "grupo_a_pct" not in p:
         return _indisp("T15-GRUPO-A-ENCARGOS", "Grupo A na banda legal", "a planilha (Submódulo 2.2)",
-                       "TCU Ac. 325/2007; Lei 8.212/91; Lei 8.036/90", _PESO["baixa"])
+                       "Lei 8.212/91; Lei 8.036/90", _PESO["baixa"])
     g = _money(p["grupo_a_pct"])
     if not (GRUPO_A_MIN <= g <= GRUPO_A_MAX):
         return _hip("T15-GRUPO-A-ENCARGOS", "Grupo A na banda legal", "INDICIO", "baixo",
                     f"Σ Grupo A = {g:.2f}% fora da banda [{GRUPO_A_MIN};{GRUPO_A_MAX}]% — erro de composição/sobrepreço.",
-                    "Planilha (Submódulo 2.2)", "TCU Ac. 325/2007", _PESO["baixa"])
+                    "Planilha (Submódulo 2.2)", "Lei 8.212/91; Lei 8.036/90", _PESO["baixa"])
     return _hip("T15-GRUPO-A-ENCARGOS", "Grupo A na banda legal", "AFASTADO", "—",
-                f"Σ Grupo A = {g:.2f}% dentro da banda legal.", "Planilha", "TCU Ac. 325/2007", _PESO["baixa"])
+                f"Σ Grupo A = {g:.2f}% dentro da banda legal.", "Planilha", "Lei 8.212/91; Lei 8.036/90", _PESO["baixa"])
 
 
 def _t16_regime(d) -> dict:
@@ -787,7 +787,7 @@ def _t24_bruto_liquido(d) -> dict:
 def _t25_jogo_planilha(d) -> dict:
     """T25 — Jogo de planilha (sobrepreço via aditivo que restabelece o preço após desconto na licitação).
 
-    Assinatura macro (TCU, Acórdãos 1.755/2004, 2.988/2018 Plenário): a empresa vence com desconto
+    Assinatura macro (TCU, Acórdãos 1.755/2004, 2.714/2015 Plenário): a empresa vence com desconto
     agressivo (mergulho) e RECUPERA valor por termos aditivos que elevam o global de volta à/acima da
     estimativa — o item barato encolhe, o caro cresce. Caracterização INDEPENDE de dolo (Acórdão TCU
     sobre jogo de planilhas), então basta o padrão quantitativo para o INDÍCIO. Sem os preços UNITÁRIOS
@@ -810,7 +810,7 @@ def _t25_jogo_planilha(d) -> dict:
     if vi <= 0 or vg <= 0:
         return _indisp("T25-JOGO-PLANILHA", "Jogo de planilha (recuperação por aditivo)",
                        "valor_inicial e valor_global do contrato", "Lei 14.133/2021 art. 125; Acórdãos TCU "
-                       "1.755/2004, 2.988/2018-P", _PESO["media"])
+                       "1.755/2004, 2.714/2015-P", _PESO["media"])
     acresc = (vg / vi - 1) * 100 if vi > 0 else 0.0
     # sinal de mergulho na licitação (só quando há estimativa): adjudicado << estimado
     mergulho = (est > 0 and vi < est * 0.85)
@@ -830,7 +830,7 @@ def _t25_jogo_planilha(d) -> dict:
         nivel = "alto" if (mergulho and recuperou) else "medio"
         return _hip("T25-JOGO-PLANILHA", "Jogo de planilha (recuperação por aditivo)", "INDICIO", nivel, ev,
                     "valor_inicial × valor_global × estimativa (PNCP/TCE-RJ)",
-                    "Lei 14.133/2021 arts. 125-126; Acórdãos TCU 1.755/2004, 2.988/2018-Plenário", _PESO["alta"])
+                    "Lei 14.133/2021 arts. 125-126; Acórdãos TCU 1.755/2004, 2.714/2015-Plenário", _PESO["alta"])
     return _hip("T25-JOGO-PLANILHA", "Jogo de planilha (recuperação por aditivo)", "AFASTADO", "—",
                 f"Acréscimo por aditivo {acresc:.1f}% (adjudicado R$ {moeda(vi)} → global R$ {moeda(vg)})"
                 + ("" if eh_obra else "; objeto não é obra/engenharia (padrão típico de obras)")

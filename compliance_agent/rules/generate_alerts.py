@@ -2,8 +2,8 @@
 Varredura simples de OBs (ciclo do Auditor 24h do Hermes, `hermes_goal._ciclo_auditor_completo`).
 
 Gera alertas `sem_sei`, `valor_redondo`, `concentracao_favorecido_ug` (o antigo `fracionamento_suspeito` saiu na
-O4.8) e uma pendência fixa de investigação complementar (TCU 6.100/2022 — empresa irregular; TCU 3.654/2020 —
-conflito de interesse; publicação no PNCP), sem apontar culpado enquanto a base não tiver esses dados integrados.
+O4.8) e uma pendência fixa de investigação complementar (empresa irregular, TCU 888/2011; conflito de
+interesse, TCU 1.628/2018; publicação no PNCP), sem apontar culpado enquanto a base não tiver esses dados integrados.
 """
 from __future__ import annotations
 
@@ -123,8 +123,8 @@ def gerar_alertas(session=None) -> int:
     #    essas regras serão geradas como pendências estruturadas de investigação,
     #    sem indicar culpados sem dados integrados.
     pendencias = [
-        "Empresa irregular (TCU 6.100/2022): validar capital social, tempo de abertura, CAGED e endereço.",
-        "Conflito de interesse (TCU 3.654/2020): cruzar favorecidos/base de doadores de campanha do gestor e políticos/servidores do órgão.",
+        "Empresa irregular (indícios em conjunto, TCU 888/2011): validar capital social, tempo de abertura, CAGED e endereço.",
+        "Conflito de interesse (Lei 14.133, arts. 9º, §1º, e 14, IV; TCU 1.628/2018): cruzar favorecidos/base de doadores de campanha do gestor e políticos/servidores do órgão.",
         "Publicação PNCP: verificar se contratos/OBs relevantes estão publicados no PNCP.",
     ]
     txt = "Investigações complementares pendentes: " + " | ".join(pendencias)

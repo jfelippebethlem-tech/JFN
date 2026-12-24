@@ -55,7 +55,7 @@ _RF = {
     "R11": ("Atividade-fim (CNAE) incompatível com o objeto contratado", "Art. 62, II c/c art. 67 Lei 14.133 (qualificação técnica); art. 337-L CP (fraude em licitação ou contrato) SE comprovados dolo e entrega diversa; ACFE — shell company"),
     "R12": ("Planejamento de fachada (DFD/ETP/TR genéricos)", "Art. 5º e Art. 18 Lei 14.133"),
     "R13": ("Jogo de planilha (sobrepreço recuperado por aditivo após mergulho na licitação)",
-            "Arts. 125-126 Lei 14.133/2021; Acórdãos TCU 1.755/2004 e 2.988/2018-Plenário (independe de dolo)"),
+            "Arts. 125-126 Lei 14.133/2021; Acórdãos TCU 1.755/2004 e 2.714/2015-Plenário"),
     "R14": ("Conluio entre licitantes (rodízio/cobertura/supressão — OCDE)",
             "Art. 337-F CP (frustração do caráter competitivo — tipo inserido pelo art. 178 da Lei 14.133/2021; o antigo art. 90 da Lei 8.666/93 foi revogado); Art. 36 Lei 12.529/2011 (CADE)"),
     "R-RAPP": ("Pesquisa de preços (RAPP) frágil: menos de 3 fontes, fonte única ou referências não independentes",
@@ -168,7 +168,7 @@ _MATRIZ = {
             "exigir ETP robusto e justificativa da demanda (art. 18 Lei 14.133)"),
     "R13": ("proposta com itens mergulhados na licitação e recuperados por aditivo (jogo de planilha)",
             "vantagem indevida: o desconto do certame é devolvido na execução; dano ao erário "
-            "independe de dolo (Ac. TCU 1.755/2004 e 2.988/2018-P)",
+            "manter o desconto inicial (Ac. TCU 1.755/2004 e 2.714/2015-P)",
             "periciar planilha inicial × aditivos item a item; glosar a recomposição do sobrepreço "
             "(arts. 125-126 Lei 14.133)"),
     "R14": ("padrão de rodízio/cobertura/supressão de propostas entre os mesmos licitantes",

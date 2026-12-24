@@ -419,7 +419,7 @@ def _build_analysis_system() -> str:
         '      "titulo": "Resumo de 1 linha",\n'
         '      "descricao": "Explicação detalhada com valores, nomes e fundamentação legal",\n'
         '      "evidencias": ["lista", "de", "fatos"],\n'
-        '      "fundamentacao_legal": "ex.: Lei 14.133/2021 art. 75; TCU Acórdão 1.793/2011",\n'
+        '      "fundamentacao_legal": "ex.: Lei 14.133/2021 art. 75, §1º; TCU Acórdão 2.470/2008-Plenário",\n'
         '      "favorecidos_envolvidos": ["Nome1", "Nome2"]\n'
         "    }\n"
         "  ],\n"
@@ -502,7 +502,7 @@ def _build_doerj_system() -> str:
         "ALERTAS A IDENTIFICAR:\n"
         "- Nomeação suspeita: cargo comissionado para parente de político (Súmula Vinculante 13)\n"
         "- Contrato emergencial: dispensa de licitação repetida para mesma empresa "
-        "(TCU Acórdão 4.021/2022)\n"
+        "(TCU Acórdão 645/2007-Plenário)\n"
         "- Alteração contratual: aditivo que dobra o valor original "
         "(Lei 8.666/93 art. 65 §1º — limite 25%)\n"
         "- Exoneração em massa: muitas exonerações/nomeações no mesmo órgão num dia\n"

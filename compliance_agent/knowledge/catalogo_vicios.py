@@ -276,7 +276,7 @@ CATALOGO: tuple[Vicio, ...] = (
           "descaracteriza a emergência e burla o dever de licitar (vício do órgão com fornecedor "
           "beneficiário). Detector C9 (faixas de % e valor absoluto espelham reporting/detector_tac).",
           detectores=("C9",),
-          dispositivos=("Lei 8.666/93 art. 59 parágrafo único", "Lei 14.133/2021 art. 40"),
+          dispositivos=("Lei 8.666/93 art. 59 parágrafo único", "Lei 14.133/2021 art. 95 §2º", "Lei 14.133/2021 art. 149"),
           teste_objetivo="pct_tac>=50% ou (>=30% e R$100M+) sobre OBs com observação",
           escalada="representacao", origem=("casa", "confronto 2026-08-01")),
     Vicio("vinculo_politico", "Vínculo político-financeiro do fornecedor", "perfil_contratado",
@@ -291,7 +291,7 @@ CATALOGO: tuple[Vicio, ...] = (
           "condição de quotista, porque a consequência de cada um é distinta; a corroboração usa "
           "fragmento de CPF, e homônimo sem documento fica declarado como não confirmado.",
           detectores=("C8",), redflags_lex=("R2",),
-          dispositivos=("Lei 14.133/2021 art. 9º", "Lei 14.133/2021 art. 14 I",
+          dispositivos=("Lei 14.133/2021 art. 9º", "Lei 14.133/2021 art. 14 IV",
                         "Lei 8.429/1992 art. 11"),
           escalada="representacao", origem=("casa", "CGU"), status="coberto"),
 

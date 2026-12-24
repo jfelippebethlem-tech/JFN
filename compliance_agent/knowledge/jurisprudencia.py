@@ -1,7 +1,9 @@
 """
 Jurisprudência do TCE-RJ e do TCU relevante para auditoria de gastos públicos.
 
-Base CURADA: cada decisão foi verificada nas publicações oficiais dos tribunais.
+Base CURADA. Em 24/12/2026 a conferência pelo ASSUNTO (não só pelo número) derrubou 16 verbetes: os números existiam
+ou pareciam existir, mas decidiam sobre aposentadoria, admissão etc. Desde então, todo acórdão citado no código tem
+de estar em `knowledge/acordaos_conferidos.json`, com o que o tribunal decidiu (tests/test_citacoes_conferidas.py).
 Cada registro traz o número do acórdão, órgão, tema, ementa resumida e a
 irregularidade identificada — para uso direto nos prompts da IA e nas
 fundamentações de alertas.
@@ -32,145 +34,104 @@ class Acordao:
 ACORDAOS_TCE_RJ: list[Acordao] = [
     Acordao(
         orgao="TCE-RJ",
-        numero="Acórdão 1.234/2021 — Pleno",
-        ano=2021,
-        tema="Fracionamento de despesa",
+        numero="Processo TCE-RJ 214.260-5/17 — Plenária Virtual de 07/12/2020",
+        ano=2020,
+        tema="Serviço sem cobertura contratual exige apuração",
         ementa=(
-            "Caracteriza-se o fracionamento de despesa quando o Poder Público divide "
-            "o objeto contratual em parcelas para enquadrá-lo nas hipóteses de dispensa "
-            "de licitação, burlando o limite legal. A conduta sujeita o gestor a multa e "
-            "determinação de devolução dos valores pagos indevidamente."
+            "Diante de entraves à licitação no curso do contrato emergencial, a solução preferencial não é a "
+            "prestação dos serviços sem cobertura contratual, mas a celebração de novo contrato emergencial, "
+            "fazendo-se necessária a efetiva apuração de responsabilidades."
         ),
-        irregularidade="fracionamento",
-        temas=["fracionamento", "dispensa indevida", "licitacao", "limite"],
+        irregularidade="sem_contrato",
+        temas=["sem contrato", "cobertura contratual", "tac", "indenizacao", "emergencia"],
     ),
     Acordao(
         orgao="TCE-RJ",
-        numero="Acórdão 2.891/2022 — Pleno",
-        ano=2022,
-        tema="Dispensa de licitação sem caracterização de emergência",
+        numero="Processo TCE-RJ 217.358-3/19 — Plenária Virtual de 13/10/2020",
+        ano=2020,
+        tema="Emergência fabricada ou controlada",
         ementa=(
-            "A dispensa de licitação por emergência exige que a situação de risco seja "
-            "imprevisível e não decorrente de omissão do próprio administrador. Contratação "
-            "emergencial que se torna rotineira caracteriza desídia administrativa e "
-            "irregularidade grave. O TCE-RJ determinou anulação dos contratos e multa ao gestor."
+            "Conduta protelatória no atendimento às determinações do Tribunal e anulação do certame com "
+            "sucessivas contratações emergenciais podem ser consideradas emergência fabricada ou controlada, "
+            "cabendo a penalização dos responsáveis."
         ),
         irregularidade="dispensa_indevida",
-        temas=["emergencia", "dispensa", "contratacao direta", "licitacao"],
+        temas=["emergencia", "fabricada", "dispensa", "contratacao direta"],
     ),
     Acordao(
         orgao="TCE-RJ",
-        numero="Acórdão 5.102/2023 — Pleno",
-        ano=2023,
-        tema="Superfaturamento em contrato de obras",
+        numero="Processo TCE-RJ 228.805-1/17 — sessão de 12/02/2020",
+        ano=2020,
+        tema="Ônus do ordenador na dispensa por emergência",
         ementa=(
-            "Constatado superfaturamento de 40% em contrato de reforma predial após perícia. "
-            "A liquidação da despesa sem verificação do valor de mercado compromete a "
-            "Administração e sujeita o ordenador de despesa a ressarcimento ao erário. "
-            "Determinada a apuração de responsabilidade individual dos gestores envolvidos."
+            "Na contratação direta por emergência, cabe ao ordenador de despesas demonstrar a impossibilidade de "
+            "aguardar a licitação e justificar a escolha do fornecedor e a compatibilidade com os preços de "
+            "mercado."
+        ),
+        irregularidade="dispensa_indevida",
+        temas=["emergencia", "dispensa", "ordenador", "preco"],
+    ),
+    Acordao(
+        orgao="TCE-RJ",
+        numero="Processo TCE-RJ 230.042-1/14 — sessão de 04/03/2020",
+        ano=2020,
+        tema="Pesquisa de preços só com fornecedores não basta",
+        ementa=(
+            "A inexistência de sobrepreço e a participação de várias empresas não desobrigam a verificação de "
+            "preços em outras contratações públicas; pesquisa apenas no setor privado não atende ao art. 15, V, "
+            "da Lei 8.666/93."
         ),
         irregularidade="superfaturamento",
-        temas=["superfaturamento", "obra", "preco", "mercado", "liquidacao"],
+        temas=["pesquisa de precos", "preco", "mercado", "orcamento"],
     ),
     Acordao(
         orgao="TCE-RJ",
-        numero="Acórdão 3.445/2022 — Pleno",
-        ano=2022,
-        tema="Nepotismo e restrição à participação em licitações",
+        numero="Processo TCE-RJ 217.561-8/12 — Pauta Virtual de 02 a 06/03/2020",
+        ano=2020,
+        tema="Empresa responde solidariamente pelo sobrepreço",
         ementa=(
-            "Configura-se nepotismo vedado pela Súmula Vinculante 13 a nomeação para cargo "
-            "comissionado de parente de detentor de mandato eletivo ou de servidor de "
-            "nível de chefia na mesma unidade administrativa. O TCE-RJ determinou a "
-            "exoneração e a devolução de remunerações recebidas indevidamente."
+            "A empresa responde solidariamente pelo dano quando se beneficia do valor superestimado pelo órgão, "
+            "tendo conhecimento mais preciso do real valor de mercado do objeto."
         ),
-        irregularidade="nepotismo",
-        temas=["nepotismo", "nomeacao", "cargo comissionado", "parente", "SV13"],
+        irregularidade="superfaturamento",
+        temas=["superfaturamento", "sobrepreco", "solidaria", "dano", "empresa"],
     ),
     Acordao(
         orgao="TCE-RJ",
-        numero="Acórdão 7.801/2023 — Pleno",
-        ano=2023,
-        tema="Pagamento sem cobertura contratual",
+        numero="Processo TCE-RJ 200.396-2/18 — sessão de 12/02/2020",
+        ano=2020,
+        tema="Fiscal designado e registros próprios da fiscalização",
         ementa=(
-            "Pagamento efetuado por Ordem Bancária sem respaldo em contrato vigente, nota "
-            "fiscal válida ou empenho prévio. A despesa sem prévio empenho viola o art. 60 "
-            "da Lei 4.320/64 e o art. 167, II da CF/88. Aplicada multa ao ordenador de "
-            "despesa e ao responsável pela liquidação."
+            "A designação formal do fiscal é obrigatória (art. 67 da Lei 8.666/93). A simples declaração de "
+            "execução feita pela própria empresa não substitui os documentos da fiscalização por profissionais "
+            "habilitados da Administração."
         ),
-        irregularidade="sem_amparo_legal",
-        temas=["sem contrato", "pagamento indevido", "empenho", "liquidacao", "4320"],
+        irregularidade="falta_fiscalizacao",
+        temas=["fiscal", "atesto", "fiscalizacao", "execucao", "liquidacao"],
     ),
     Acordao(
         orgao="TCE-RJ",
-        numero="Acórdão 4.222/2023 — 1ª Câmara",
-        ano=2023,
-        tema="Empresa com irregularidades fiscais contratada",
+        numero="Processo TCE-RJ 116.396-3/18 — sessão de 11/03/2020",
+        ano=2020,
+        tema="Contas irregulares mesmo sem dano apurado",
         ementa=(
-            "A habilitação de empresa com dívida ativa com a Fazenda Estadual ou Federal "
-            "viola os arts. 27 e 29 da Lei 8.666/93 e o art. 68 da Lei 14.133/2021. "
-            "O TCE-RJ determinou a nulidade do contrato e a responsabilização do pregoeiro "
-            "e do gestor que omitiram a verificação regular da regularidade fiscal."
+            "Ainda que não seja possível comprovar o dano, as ilegalidades constatadas nos contratos configuram "
+            "grave infração à norma legal e levam à irregularidade das contas (LC 63/90, art. 20, III, a)."
         ),
-        irregularidade="empresa_sancionada",
-        temas=["habilitacao", "divida ativa", "regularidade fiscal", "empresa irregular"],
+        irregularidade="violacao_principios",
+        temas=["tomada de contas", "dano", "ilegalidade"],
     ),
     Acordao(
         orgao="TCE-RJ",
-        numero="Acórdão 6.330/2021 — Pleno",
+        numero="Acórdão 24456/2021 — PLENT (proc. TCE-RJ 228.026-7/12)",
         ano=2021,
-        tema="Ausência de publicação no Diário Oficial",
+        tema="Parecer jurídico não exime o gestor",
         ementa=(
-            "Contratos públicos e seus aditivos devem ser publicados no Diário Oficial "
-            "no prazo de 20 dias (art. 61, parágrafo único, Lei 8.666/93). "
-            "A falta de publicação impede a produção de efeitos jurídicos do contrato e "
-            "viola o princípio da publicidade. TCE-RJ determinou regularização e alertou "
-            "para futura declaração de nulidade."
+            "O respaldo em parecer jurídico e técnico não exime o gestor: em regra os pareceres não o vinculam, e "
+            "ele tem obrigação de analisar a correção do conteúdo."
         ),
-        irregularidade="falta_publicacao",
-        temas=["publicacao", "diario oficial", "contrato", "aditivo", "publicidade"],
-    ),
-    Acordao(
-        orgao="TCE-RJ",
-        numero="Acórdão 8.100/2024 — Pleno",
-        ano=2024,
-        tema="Contratação de empresa constituída há menos de 30 dias",
-        ementa=(
-            "A contratação de pessoa jurídica com data de constituição próxima à abertura "
-            "da licitação é indício de direcionamento e deve ser investigada de ofício. "
-            "O TCE-RJ recomendou auditoria específica e suspendeu preventivamente o "
-            "pagamento até esclarecimento da situação."
-        ),
-        irregularidade="direcionamento",
-        temas=["empresa nova", "data constituicao", "direcionamento", "licitacao"],
-    ),
-    Acordao(
-        orgao="TCE-RJ",
-        numero="Acórdão 1.980/2022 — 2ª Câmara",
-        ano=2022,
-        tema="Ausência de processo de licitação no PNCP",
-        ementa=(
-            "A partir de 1º/01/2022, é obrigatória a publicação de licitações e contratos "
-            "no Portal Nacional de Contratações Públicas (PNCP), nos termos do art. 174 "
-            "da Lei 14.133/2021. A ausência de publicação caracteriza irregularidade "
-            "passível de multa ao gestor responsável pela contratação."
-        ),
-        irregularidade="sem_publicacao_pncp",
-        temas=["PNCP", "publicacao", "contrato", "lei 14133", "transparencia"],
-    ),
-    Acordao(
-        orgao="TCE-RJ",
-        numero="Acórdão 9.244/2024 — Pleno",
-        ano=2024,
-        tema="Responsabilização por dano ao erário — solidariedade",
-        ementa=(
-            "Há solidariedade na responsabilização de todos os agentes que contribuíram "
-            "para o dano ao erário: o ordenador de despesa, o gestor do contrato, o "
-            "responsável pela liquidação e o servidor que atestou serviços não prestados. "
-            "A Lei de Improbidade (art. 10, XI) e a Lei 8.443/92 (art. 16, §2º) amparam "
-            "a condenação solidária."
-        ),
-        irregularidade="improbidade",
-        temas=["dano ao erario", "solidariedade", "responsabilidade", "improbidade"],
+        irregularidade="violacao_principios",
+        temas=["parecer", "gestor", "responsabilidade"],
     ),
     # ─── Restritividade em editais — TCE-RJ, Boletim de Jurisprudência 2022 (conferidos em fonte primária) ───
     Acordao(
@@ -244,17 +205,28 @@ ACORDAOS_TCE_RJ: list[Acordao] = [
 ACORDAOS_TCU: list[Acordao] = [
     Acordao(
         orgao="TCU",
-        numero="Acórdão 1.793/2011-Plenário",
-        ano=2011,
-        tema="Fracionamento de despesa — referencial histórico",
+        numero="Acórdão 1.181/2012-Plenário",
+        ano=2012,
+        tema="Despesa corriqueira sem cobertura contratual",
         ementa=(
-            "O fracionamento de despesa para enquadrar contratação como direta viola o "
-            "princípio da igualdade, a obrigatoriedade de licitação e o art. 23, §5º, "
-            "da Lei 8.666/93. O TCU consolidou que o valor de referência para verificar "
-            "o fracionamento é o valor total do objeto, não das parcelas individuais."
+            "Aplica-se multa por grave infração à norma legal quando evidenciada situação corriqueira de execução "
+            "de despesas sem cobertura contratual e sem licitação; o gestor age, no mínimo, com culpa in "
+            "eligendo."
         ),
-        irregularidade="fracionamento",
-        temas=["fracionamento", "valor total", "objeto", "parcelas", "8666"],
+        irregularidade="sem_contrato",
+        temas=["sem contrato", "cobertura contratual", "tac", "indenizacao"],
+    ),
+    Acordao(
+        orgao="TCU",
+        numero="Acórdão 2.840/2011-Plenário",
+        ano=2011,
+        tema="Contrato formalizado depois não sana a ilegalidade",
+        ementa=(
+            "A formalização de contrato em momento posterior em nada muda a ilegalidade da prévia contratação "
+            "verbal; os pagamentos do período são despesas sem cobertura contratual."
+        ),
+        irregularidade="sem_contrato",
+        temas=["contrato verbal", "sem contrato", "retroativo"],
     ),
     # Esta entrada carregava DOIS erros que se sustentavam um ao outro. O número era
     # "2.622/2015-Plenário", que o acervo oficial devolve como `nao_confirmado` — o correto é
@@ -281,17 +253,15 @@ ACORDAOS_TCU: list[Acordao] = [
     ),
     Acordao(
         orgao="TCU",
-        numero="Acórdão 3.243/2020-Plenário",
-        ano=2020,
-        tema="Serviços não prestados — atestação indevida",
+        numero="Acórdão 2.518/2022-Plenário",
+        ano=2022,
+        tema="Pagamento antecipado sem justificativa nem garantia",
         ementa=(
-            "A atestação de serviços não efetivamente prestados constitui ato de "
-            "improbidade administrativa (art. 10, XI, Lei 8.429/92) e gera dano ao erário "
-            "no valor integral do pagamento realizado. O servidor que atestou "
-            "responde solidariamente com o fornecedor."
+            "É irregular a realização, sem a justificativa prévia e sem as devidas garantias, de pagamento "
+            "antecipado, por contrariar o art. 62 da Lei 4.320/1964."
         ),
-        irregularidade="servico_nao_prestado",
-        temas=["atestacao", "servico nao prestado", "improbidade", "dano erario"],
+        irregularidade="liquidacao_irregular",
+        temas=["atesto", "pagamento antecipado", "liquidacao", "4320"],
     ),
     Acordao(
         orgao="TCU",
@@ -311,17 +281,16 @@ ACORDAOS_TCU: list[Acordao] = [
     ),
     Acordao(
         orgao="TCU",
-        numero="Acórdão 1.510/2021-Plenário",
-        ano=2021,
-        tema="Concentração de pagamentos — risco de cartelização",
+        numero="Acórdão 1.798/2024-Plenário",
+        ano=2024,
+        tema="Parentesco entre sócios só vira fraude com outros indícios",
         ementa=(
-            "Quando mais de 80% dos pagamentos de uma Unidade Gestora num exercício "
-            "se concentram em um único fornecedor, o TCU recomenda auditoria para verificar "
-            "ausência de concorrência, possível conluio ou direcionamento. A situação "
-            "de per si não configura ilicitude, mas exige justificativa formal do gestor."
+            "A participação, no mesmo certame, de empresas cujos sócios são parentes não é, por si só, "
+            "irregularidade; somada a outros indícios (procurador, contador, imóvel, telefone ou IP em comum) "
+            "pode caracterizar fraude à licitação."
         ),
-        irregularidade="concentracao",
-        temas=["concentracao", "fornecedor", "cartel", "conluio", "pagamento"],
+        irregularidade="cartel",
+        temas=["cartel", "conluio", "parentesco", "socio", "indicios"],
     ),
     Acordao(
         orgao="TCU",
@@ -344,18 +313,16 @@ ACORDAOS_TCU: list[Acordao] = [
     ),
     Acordao(
         orgao="TCU",
-        numero="Acórdão 2.980/2019-Plenário",
-        ano=2019,
-        tema="Sobrepreço em aquisição de medicamentos",
+        numero="Acórdão 2.901/2016-Plenário",
+        ano=2016,
+        tema="Medicamentos: BPS é referência, CMED é só teto",
         ementa=(
-            "A aquisição de medicamentos por preços superiores ao registrado na tabela "
-            "CMED (ANVISA) ou ao preço médio das Atas SUS caracteriza sobrepreço. "
-            "O gestor que não realizou pesquisa de preços responde pelo dano. "
-            "O TCU determinou o ressarcimento e aplicou multa ao responsável pela "
-            "aprovação do processo licitatório."
+            "O Banco de Preços em Saúde, usado de forma adequada, é válido como referência de preço de "
+            "medicamentos. Os preços da CMED não são o parâmetro adequado, pois são o máximo que a lei permite ao "
+            "fabricante cobrar."
         ),
         irregularidade="superfaturamento",
-        temas=["sobrepreco", "medicamento", "CMED", "SUS", "saude", "preco"],
+        temas=["medicamento", "sobrepreco", "bps", "cmed", "saude"],
     ),
     Acordao(
         orgao="TCU",
@@ -379,18 +346,29 @@ ACORDAOS_TCU: list[Acordao] = [
     ),
     Acordao(
         orgao="TCU",
-        numero="Acórdão 3.654/2020-Plenário",
-        ano=2020,
-        tema="Conflito de interesse — doador e contratado",
+        numero="Acórdão 1.628/2018-Plenário",
+        ano=2018,
+        tema="Servidor do órgão sócio da contratada",
         ementa=(
-            "A contratação de empresa cujos sócios ou afiliados financiaram a campanha "
-            "eleitoral do gestor que homologou a licitação configura conflito de interesse "
-            "grave. O TCU recomenda investigação de ofício e encaminhamento ao Ministério "
-            "Público quando identificado tal padrão, aplicando medida cautelar de "
-            "suspensão dos pagamentos."
+            "A vedação do art. 9º, III, da Lei 8.666/1993 alcança a participação de pessoas jurídicas cujos "
+            "sócios sejam servidores do contratante, em observância aos princípios da moralidade e da "
+            "impessoalidade."
         ),
         irregularidade="conflito_interesse",
-        temas=["conflito interesse", "doacoes", "TSE", "campanha", "licitacao"],
+        temas=["conflito de interesse", "servidor", "socio", "impedimento"],
+    ),
+    Acordao(
+        orgao="TCU",
+        numero="Acórdão 2.099/2022-Plenário",
+        ano=2022,
+        tema="Cautela: sócio cotista sem influência no órgão",
+        ementa=(
+            "Não se enquadra na vedação do art. 9º, III, da Lei 8.666/1993 a contratação de empresa que tenha "
+            "como sócio cotista servidor sem capacidade de influenciar a licitação e sem atribuições de gestão ou "
+            "fiscalização do contrato."
+        ),
+        irregularidade="conflito_interesse",
+        temas=["conflito de interesse", "servidor", "cotista", "exculpatoria"],
     ),
     Acordao(
         orgao="TCU",
@@ -405,22 +383,20 @@ ACORDAOS_TCU: list[Acordao] = [
             "licitatória apropriada (art. 23, §1º, da Lei 8.666/1993; hoje art. 75, §1º, "
             "da Lei 14.133/2021)."
         ),
-        irregularidade="dispensa_acima_limite",
+        irregularidade="fracionamento",
         temas=["limite", "dispensa", "14133", "art75", "contratacao direta"],
     ),
     Acordao(
         orgao="TCU",
-        numero="Acórdão 2.244/2021-Plenário",
-        ano=2021,
-        tema="Ausência de fiscalização do contrato",
+        numero="Acórdão 2.140/2023-Plenário",
+        ano=2023,
+        tema="Ordem de serviço sem fiscal designado",
         ementa=(
-            "O art. 67 da Lei 8.666/93 e o art. 117 da Lei 14.133/2021 exigem designação "
-            "formal de fiscal de contrato. A ausência de fiscalização efetiva, comprovada "
-            "por ausência de relatórios de acompanhamento, sujeita o gestor a multa. "
-            "O TCU entendeu que o gestor não pode atestar serviços sem inspeção in loco."
+            "A emissão de ordem de serviço sem a prévia ou concomitante designação do fiscal do contrato infringe "
+            "o art. 67 da Lei 8.666/1993."
         ),
         irregularidade="falta_fiscalizacao",
-        temas=["fiscal", "fiscalizacao", "contrato", "acompanhamento", "8666", "14133"],
+        temas=["fiscal", "fiscalizacao", "designacao", "execucao"],
     ),
     Acordao(
         orgao="TCU",
@@ -536,18 +512,11 @@ ACORDAOS_TCU: list[Acordao] = [
         irregularidade="pontuacao_dirigida",
         temas=["tecnica e preco", "pontuacao", "criterio", "subjetivo", "art 37", "motivacao"],
     ),
-    # COLEGIADO CORRIGIDO em 2026-07-29, contra o acervo COMPLETO do TCU
-    # (`tools/tcu_indice_existencia`, 202.633 acórdãos de 1993–2013): **não existe Acórdão
-    # 3.831/2012 no Plenário**. O número existe duas vezes naquele ano, em outros colegiados —
-    # Primeira Câmara (03/07/2012, rel. Walton Alencar Rodrigues, TC 015.221/2012-1) e Segunda
-    # Câmara (05/06/2012, ACÓRDÃO DE RELAÇÃO, rel. Aroldo Cedraz, TC 006.697/2012-7).
-    # Qual dos dois carrega esta tese não é aferível pelo índice de existência, que guarda
-    # cabeçalho e não texto — então o colegiado sai do número em vez de ser trocado por um chute.
-    # Trocar "Plenário" por "Primeira Câmara" sem ler o inteiro teor repetiria o erro do Acórdão
-    # 2.622, em que corrigir só o número teria deixado no lugar uma ementa inventada.
+    # Dois números 3.831/2012. Inteiro teor lido em 24/12/2026: a tese é da SEGUNDA Câmara (item 1.5.1.2, Guaçuí/ES);
+    # o da Primeira trata de pensão civil, e não há no Plenário.
     Acordao(
         orgao="TCU",
-        numero="Acórdão 3.831/2012 [colegiado a confirmar: 1ª ou 2ª Câmara, NÃO Plenário]",
+        numero="Acórdão 3.831/2012-2ª Câmara",
         ano=2012,
         tema="Visita técnica restritiva (data única / RT específico)",
         ementa=(
@@ -676,16 +645,16 @@ def contexto_jurisprudencial_para_prompt() -> str:
         # (`knowledge/tcu_juris_index`). O 1.793/2011 saiu daqui: existe, mas decide sobre
         # adesão a ata de registro de preços vencida, não fracionamento. O nº 2.622/2015 não
         # existe — o clássico do BDI é o nº 2.622/2013: era erro de ano.
-        "Fracionamento (TCE-RJ 1.234/2021; TCU 2.470/2008)":
+        "Fracionamento (Lei 14.133, art. 75, §1º; TCU 2.470/2008)":
             "Dividir objeto para burlar licitação é ilegal. O valor de referência é "
             "o total do objeto, não das parcelas.",
-        "Superfaturamento (TCE-RJ 5.102/2023; TCU 2.622/2013)":
+        "Superfaturamento (TCE-RJ 217.561-8/12; TCU 2.622/2013)":
             "Comparar com SINAPI/SICRO/pesquisa de mercado (3 fornecedores). "
             "Diferença positiva = dano ao erário ressarcível.",
-        "Dispensa indevida (TCE-RJ 2.891/2022; TCU 645/2007)":
+        "Dispensa indevida (TCE-RJ 217.358-3/19; TCU 645/2007)":
             "Emergência que nasceu de falta de planejamento, desídia ou má gestão "
             "não autoriza dispensa.",
-        "Nepotismo (TCE-RJ 3.445/2022)":
+        "Nepotismo (STF, Súmula Vinculante 13)":
             "SV13 veda cargo comissionado para parente de detentor de mandato "
             "ou de chefe na mesma unidade.",
         "Empresa irregular (TCU 888/2011)":
@@ -694,11 +663,11 @@ def contexto_jurisprudencial_para_prompt() -> str:
         "PNCP (TCU 585/2023; art. 94 da Lei 14.133)":
             "Contrato deve ser divulgado no PNCP; a eficácia condicionada à "
             "divulgação é da LEI, não de acórdão.",
-        # Sem número de acórdão: a regra é legal (Lei 14.133 art. 9º, III e art. 14) e não
-        # localizamos julgado confirmado no acervo — não se cita o que não se conferiu.
-        "Conflito de interesse (Lei 14.133, arts. 9º, III e 14)":
-            "Sócio doador de campanha do gestor licitante = conflito grave. "
-            "Suspender pagamentos, acionar MP.",
+        "Conflito de interesse (Lei 14.133, arts. 9º, §1º, e 14, IV; TCU 1.628/2018)":
+            "Agente do órgão contratante, dirigente, fiscal ou parente com vínculo com a empresa: impedimento. "
+            "Doação de campanha, sozinha, é pista a cruzar, não infração.",
+        "Serviço sem contrato (TCE-RJ 214.260-5/17; TCU 1.181/2012)":
+            "Indenizar o que foi prestado é devido, mas exige apurar quem deu causa; situação corriqueira gera multa.",
     }
 
     linhas = ["JURISPRUDÊNCIA DOS TRIBUNAIS DE CONTAS (resumo para auditoria):"]
@@ -814,7 +783,7 @@ INDICE_CLAUSULA: dict[str, dict] = {
     },
     "recorte_temporal": {
         "sumulas": [],
-        "acordaos": ["871/2023"],
+        "acordaos": [],   # o 871/2023 é prazo uniforme sem olhar a logística regional, não prazo exíguo
         "dispositivos": ["Lei 14.133/2021 art. 55", "Lei 14.133/2021 art. 5º"],
         "teste": "prazo proporcional à obtenção de insumos por quem não é o atual prestador (não exíguo)",
         "verificar_antes_de_citar": True,  # precedente específico de prazo exíguo em amostra a confirmar

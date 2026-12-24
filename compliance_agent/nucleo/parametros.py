@@ -91,7 +91,7 @@ _PADRAO: list[Parametro] = [
         "fracionamento_janela_dias", 90, "dias",
         "Janela em que contratos do mesmo objeto/órgão/empresa são somados para "
         "testar fuga ao limite de dispensa.",
-        "Lei 14.133/2021, art. 8º, §1º; Súmula TCU 247", "orientativo",
+        "Lei 14.133/2021, art. 75, §1º; Súmula TCU 247", "orientativo",
         minimo=30, maximo=365,
     ),
     Parametro(
@@ -124,7 +124,7 @@ _PADRAO: list[Parametro] = [
     Parametro(
         "aditivo_max_qtd", 3, "contagem",
         "Nº de aditivos a partir do qual o contrato entra em observação reforçada.",
-        "TCU Acórdão 2.066/2018", "orientativo", minimo=1, maximo=10,
+        "Régua da casa (sem norma que fixe a quantidade)", "orientativo", minimo=1, maximo=10,
     ),
     # Superfaturamento
     Parametro(

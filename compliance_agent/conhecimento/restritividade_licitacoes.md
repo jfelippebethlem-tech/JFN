@@ -80,8 +80,8 @@ Para cada item: **descrição → como restringe → sinais textuais → base le
   substitutiva".
 - **Base:** Lei 14.133/2021, **art. 63, §§** — a vistoria só pode ser obrigatória quando **estritamente
   indispensável** à formulação da proposta, e o edital deve admitir **declaração de pleno conhecimento** em
-  substituição ao atestado de visita. Jurisprudência TCU (p.ex. **Acórdãos 3.831/2012, 1.731/2008, 2.985/2008,
-  11.218/2015-2ª Câmara, 2.291/2021**): exigir visita como condição de habilitação é, em regra, irregular,
+  substituição ao atestado de visita. Jurisprudência TCU (p.ex. **Acórdãos 3.831/2012-2ª Câmara, 1.731/2008,
+  2.985/2008-2ª Câmara, 11.218/2015-2ª Câmara**): exigir visita como condição de habilitação é, em regra, irregular,
   salvo se essencial e motivada, e mesmo assim com possibilidade de substituição por declaração.
 - **Exculpatória legítima:** objeto cujas particularidades físicas do local são indispensáveis à precificação
   (reforma em edificação singular), com justificativa, **múltiplas datas** e declaração substitutiva admitida.
@@ -290,8 +290,8 @@ Para **cada exigência** do edital (e para o conjunto), o avaliador deve respond
   patrimônio líquido. *(Conteúdo confirmado por fontes secundárias; recomenda-se conferir o texto literal no
   portal de súmulas do TCU antes de citar em peça processual.)*
 
-**Acórdãos TCU sobre visita técnica (citados por fontes secundárias; conferir inteiro teor antes de citar em
-peça):** 3.831/2012, 1.731/2008, 2.985/2008, 11.218/2015-2ª Câmara, 2.291/2021.
+**Acórdãos TCU sobre visita técnica (conferidos pelo assunto em 24/12/2026):**
+3.831/2012-2ª Câmara (dia e hora únicos), 1.731/2008, 2.985/2008-2ª Câmara, 11.218/2015-2ª Câmara.
 
 **Honestidade metodológica:** os números de súmula 263/270/272/275 e os acórdãos de visita técnica vêm de fontes
 secundárias confiáveis (portal TCU, blogs especializados Zênite/Ronny Charles, escolas de licitação). O texto

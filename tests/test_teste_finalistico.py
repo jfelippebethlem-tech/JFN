@@ -79,16 +79,17 @@ def test_marca_sem_equivalencia_viola():
     assert r["status"] == "violado"
 
 
-# ── recorte temporal (prazo exíguo objetivo ≤ 2 dias; acima disso é juízo de proporcionalidade) ──
+# ── recorte temporal: prazo ≤ 2 dias é INDÍCIO, não violação (24/12/2026: o TCU 871/2023, que sustentava «violado»,
+#    tratou de prazo uniforme de 30 dias; entrega em 48 h pode ser legítima em item de pronta entrega) ──
 
-def test_prazo_24_horas_e_exiguo():
+def test_prazo_24_horas_e_indicio():
     r = avaliar("recorte_temporal", "apresentação de amostra no prazo de 24 (vinte e quatro) horas")
-    assert r["status"] == "violado"
+    assert r["status"] == "nao_aferivel" and "INDÍCIO" in str(r) and "871" not in str(r)
 
 
-def test_prazo_2_dias_e_exiguo():
+def test_prazo_2_dias_e_indicio():
     r = avaliar("recorte_temporal", "entrega da amostra em até 2 (dois) dias úteis")
-    assert r["status"] == "violado"
+    assert r["status"] == "nao_aferivel" and "INDÍCIO" in str(r) and "871" not in str(r)
 
 
 def test_prazo_10_dias_nao_aferivel_objetivamente():

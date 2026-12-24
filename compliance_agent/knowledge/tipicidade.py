@@ -321,7 +321,7 @@ ENQUADRAMENTOS: dict[str, Enquadramento] = {
         ("improbidade_principios", "controle_externo", "improbidade_enriquecimento"),
         {"improbidade_enriquecimento": ("vantagem", "conduta", "dolo"),
          "improbidade_principios": ("conduta", "dolo")},
-        nota="Art. 14, I da Lei 14.133 veda a participação; o enriquecimento exige provar a "
+        nota="Lei 14.133, art. 9º, §1º (agente do órgão contratante) e art. 14, IV (vínculo com dirigente, fiscal ou gestor) vedam a participação; o enriquecimento exige provar a "
              "vantagem efetivamente auferida.",
     ),
     "sancionada_contratada": Enquadramento(

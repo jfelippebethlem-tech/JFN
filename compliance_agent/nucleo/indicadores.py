@@ -338,7 +338,7 @@ INDICADORES: list[Indicador] = [
     _com_mk(Indicador(
         "IND-FRAC-01", "fracionamento_objeto",
         "Fracionamento de objeto para fugir da licitação", "alta",
-        ["Lei 14.133/2021, art. 8º, §1º", "Súmula TCU 247", "Lei 8.429/92, art. 10"],
+        ["Lei 14.133/2021, art. 75, §1º", "Súmula TCU 247", "Lei 8.429/92, art. 10"],
         _fracionamento)),
     _com_mk(Indicador(
         "IND-EMP-01", "empresa_recente_grande_contrato",
@@ -348,7 +348,7 @@ INDICADORES: list[Indicador] = [
     _com_mk(Indicador(
         "IND-ADT-01", "aditivo_excessivo",
         "Aditivos contratuais acima do limite legal", "alta",
-        ["Lei 14.133/2021, art. 125", "TCU Acórdão 2.066/2018"],
+        ["Lei 14.133/2021, art. 125", "TCU Acórdão 749/2010-Plenário"],
         _aditivo_excessivo)),
     _com_mk(Indicador(
         "IND-SUP-01", "superfaturamento_preco",

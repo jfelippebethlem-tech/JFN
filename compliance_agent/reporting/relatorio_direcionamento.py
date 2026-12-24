@@ -323,7 +323,7 @@ _REDACAO_CONFORME = {
                            "de habilitação ou pontuação (Lei 14.133/2021 art. 9º I 'b'); a localização pode "
                            "figurar apenas como critério de desempate legalmente previsto"),
     "recorte_temporal": ("Prazo de apresentação de amostra/documentos proporcional à complexidade do objeto "
-                         "e suficiente para licitante que não seja o atual prestador (Acórdão TCU 871/2023)"),
+                         "e suficiente para licitante que não seja o atual prestador (Lei 14.133/2021, arts. 5º e 9º, I, 'a')"),
     "amostra_poc": ("Amostra ou prova de conceito exigida apenas do licitante provisoriamente classificado "
                     "em primeiro lugar, nunca de todos os licitantes como condição de participação "
                     "(Lei 14.133/2021 arts. 17 §3º e 42)"),

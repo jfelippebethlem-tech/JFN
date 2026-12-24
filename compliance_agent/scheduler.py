@@ -149,7 +149,7 @@ async def _analisar_ob_rapida(ob, session) -> list[dict]:
                             "descricao": (
                                 f"Empresa aberta há apenas {(hoje-dt_ab).days} dias "
                                 f"recebeu R$ {_brl(ob.valor)}. "
-                                f"TCU Acórdão 6.100/2022 elenca empresa nova como indício de fachada."
+                                f"Empresa nova é só um sinal: conferir capital, empregados e endereço (indícios em conjunto, TCU Acórdão 888/2011-Plenário)."
                             ),
                         })
                 except Exception as exc:
@@ -171,7 +171,7 @@ async def _analisar_ob_rapida(ob, session) -> list[dict]:
             "descricao": (
                 f"OB de R$ {_brl(ob.valor)} para {ob.favorecido_nome or 'sem nome'} "
                 f"sem processo SEI associado. Lei 4.320/64 art. 58-64 exige empenho "
-                f"e liquidação com documentação. TCE-RJ Acórdão 7.801/2023."
+                f"e liquidação com documentação."
             ),
         })
 
@@ -188,7 +188,7 @@ async def _analisar_ob_rapida(ob, session) -> list[dict]:
                     "descricao": (
                         f"OB de R$ {_brl(ob.valor)} para {ob.favorecido_nome}: "
                         f"contrato não encontrado no PNCP. "
-                        f"Lei 14.133/2021 art. 94 §1º; TCU Acórdão 5.782/2023."
+                        f"Lei 14.133/2021, art. 94."
                     ),
                 })
         except Exception as exc:

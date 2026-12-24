@@ -32,6 +32,10 @@ _ANOS_VIGENCIA = VIGENCIA_CONTINUA_MAX_MESES / 12
 _RE_CONTINUO = re.compile(r"cont[íi]nu|presta[çc][ãa]o\s+de\s+servi[çc]o", re.I)
 
 
+# O TCU 871/2023 saiu daqui em 24/12/2026: tratou de prazo UNIFORME de 30 dias na Região Norte, não de prazo exíguo.
+_NORMA_PRAZO = "Lei 14.133/2021, arts. 5º e 9º, I, 'a'"
+
+
 def _pct(texto: str) -> float | None:
     m = _RE_PCT.search(texto)
     return float(m.group(1).replace(",", ".")) if m else None
@@ -145,12 +149,13 @@ def avaliar(subtipo: str, clausula: str, valor_estimado: float | None = None) ->
             dias = float(m.group(1)) if m else None
         if dias is None:
             return _res(subtipo, "nao_aferivel", "cláusula não traz prazo numérico aferível",
-                        None, 2.0, "Acórdão TCU 871/2023")
+                        None, 2.0, _NORMA_PRAZO)
         if dias <= 2:
-            return _res(subtipo, "violado",
-                        f"prazo de {dias:g} dia(s) é objetivamente exíguo — inviabiliza quem não é o atual "
-                        "prestador (Acórdão TCU 871/2023)", dias, 2.0, "Acórdão TCU 871/2023")
+            return _res(subtipo, "nao_aferivel",
+                        f"INDÍCIO: prazo de {dias:g} dia(s) é muito curto e pode inviabilizar quem não é o atual "
+                        "prestador; legítimo em item de pronta entrega — conferir a justificativa do edital",
+                        dias, 2.0, _NORMA_PRAZO)
         return _res(subtipo, "nao_aferivel",
                     f"prazo de {dias:g} dias extraído; proporcionalidade depende do objeto — "
-                    "juízo devolvido ao colegiado", dias, 2.0, "Acórdão TCU 871/2023")
+                    "juízo devolvido ao colegiado", dias, 2.0, _NORMA_PRAZO)
     return None

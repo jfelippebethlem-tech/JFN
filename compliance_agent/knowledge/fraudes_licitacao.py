@@ -84,7 +84,7 @@ FRAUDES: list[FraudePattern] = [
             "complementação", "continuidade do serviço", "mesma empresa competência anterior",
         ],
         base_legal=[
-            "Lei 14.133/21 art. 8º, §1º (vedação ao fracionamento)",
+            "Lei 14.133/21 art. 75, §1º (soma por unidade, exercício e ramo)",
             "Lei 8.666/93 art. 23, §5º (regra anterior ainda aplicável a contratos vigentes)",
             "Súmula TCU 247",
         ],
@@ -147,7 +147,7 @@ FRAUDES: list[FraudePattern] = [
         base_legal=[
             "Lei 14.133/21 art. 74 (hipóteses taxativas de inexigibilidade)",
             "Lei 8.429/92 art. 10, VIII",
-            "TCU Acórdão 1.727/2017",
+            "TCU Acórdão 1.802/2014-Plenário",
         ],
         casos_associados=["esquema_sa_saude", "witzel_saude_covid"],
         risco="alto",
@@ -177,7 +177,7 @@ FRAUDES: list[FraudePattern] = [
         base_legal=[
             "Lei 14.133/21 art. 75, VIII (emergência — hipótese taxativa)",
             "Lei 8.429/92 art. 10, VIII",
-            "TCU Acórdão 1.066/2016",
+            "TCU Acórdão 645/2007-Plenário",
         ],
         casos_associados=["witzel_saude_covid"],
         risco="alto",
@@ -266,7 +266,7 @@ FRAUDES: list[FraudePattern] = [
         base_legal=[
             "Lei 14.133/21 art. 125 (limite 25%/50%)",
             "Lei 8.429/92 art. 10, XI",
-            "TCU Acórdão 2.066/2018",
+            "TCU Acórdão 749/2010-Plenário",
         ],
         casos_associados=["cabral_propinas", "secretaria_obras_obras", "cedae_quinto_ouro"],
         risco="alto",
