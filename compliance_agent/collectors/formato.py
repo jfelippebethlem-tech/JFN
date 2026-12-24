@@ -14,7 +14,10 @@ As duas réguas são DIFERENTES de propósito e o nome diz qual é qual:
                       milhar quando há vírgula. "1.234" sem vírgula aqui vira 1.234 — por isso NÃO serve
                       para planilha BR.
 
-Ambas devolvem **None** quando a célula não é número: ilegível é INDISPONÍVEL, não zero. O coletor que
+- `valor_inequivoco` — a origem da célula é DESCONHECIDA (dict montado por outro módulo): aceita as duas grafias e
+                      recusa a que não dá para decidir ("1.234").
+
+Todas devolvem **None** quando a célula não é número: ilegível é INDISPONÍVEL, não zero. O coletor que
 historicamente grava 0.0 nesse caso escreve `valor_br(x) or 0.0` à vista — o defeito fica no chamador,
 nomeado, e não escondido dentro do parser.
 """
@@ -27,6 +30,10 @@ import re
 # "R$", espaço e NBSP saem; o que sobra tem de ser número BR: dígitos com ponto de milhar e vírgula decimal.
 _LIXO_DE_MOEDA = re.compile(r"R\$|\s")  # em str, \s já casa o NBSP
 _NUMERO_BR = re.compile(r"-?[\d.]*\d(,\d*)?|-?,\d+")
+# as grafias do `valor_inequivoco`: vírgula decimal com milhar bem formado, ou 2+ pontos de milhar; ponto decimal
+_MILHAR_E_DECIMAL_BR = re.compile(r"-?\d+(\.\d{3})*,\d+|-?\d{1,3}(\.\d{3}){2,}")
+_PONTO_DECIMAL = re.compile(r"-?\d+(\.\d+)?")
+_PONTO_AMBIGUO = re.compile(r"-?[1-9]\d{0,2}\.\d{3}")
 
 
 def _numero_cru(v) -> float | None:
@@ -62,6 +69,32 @@ def valor_br_ou_ponto(texto) -> float | None:
     except ValueError:
         return None
     return f if f == f and f not in (float("inf"), float("-inf")) else None
+
+
+def valor_inequivoco(texto) -> float | None:
+    """Número passa direto; '1.234,56' e '1234.56' → 1234.56; '1.234.567' → 1234567.0. Um ponto só com 3 casas
+    ('1.234') tanto é milhar quanto decimal → None, como tudo o que não é número (vazio, bool, nan, inf)."""
+    if isinstance(texto, (int, float)):
+        n = _numero_cru(texto)
+        return n if n is not None and abs(n) != float("inf") else None
+    s = _LIXO_DE_MOEDA.sub("", str(texto or ""))
+    if _MILHAR_E_DECIMAL_BR.fullmatch(s):
+        return float(s.replace(".", "").replace(",", "."))
+    if _PONTO_DECIMAL.fullmatch(s) and not _PONTO_AMBIGUO.fullmatch(s):
+        return float(s)
+    return None
+
+
+class ValorIlegivel(ValueError):
+    """Valor ausente, ilegível ou de grafia ambígua onde a conta precisa dele: o resultado é INDISPONÍVEL, não zero."""
+
+
+def valor_exigido(texto) -> float:
+    """`valor_inequivoco` para quem soma ou compara: recusa vira `ValorIlegivel` em vez de zero."""
+    n = valor_inequivoco(texto)
+    if n is None:
+        raise ValorIlegivel(f"valor ilegível ou ambíguo: {str(texto)[:40]!r}")
+    return n
 
 
 def so_digitos(texto) -> str:
