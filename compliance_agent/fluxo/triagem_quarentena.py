@@ -284,8 +284,8 @@ def _pedir_leitura(con, processo: str, doc_id: str, sha: str) -> None:
     c = g.contrato_do_estagio("E4")
     enfileirar(con, "texto", f"texto:{processo}|{doc_id}|{sha[:16]}",
                {**g.payload_do_estagio("E4"), "processo": processo, "doc_id": doc_id, "sha256": sha, "origem": "outra_copia"},
-               prioridade=c["prioridade"], recursos=c["recursos"], volta=c["volta"], no_preferido=c["no_preferido"],
-               correlation_id="outra_copia")
+               prioridade=40, recursos=c["recursos"], volta=c["volta"], no_preferido=c["no_preferido"],
+               correlation_id="outra_copia")      # 40: na prioridade da E4 ficavam atrás de 590 mil textos (24/12/2026)
 
 
 def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:

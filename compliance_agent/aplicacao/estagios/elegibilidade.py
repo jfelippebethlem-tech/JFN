@@ -109,6 +109,7 @@ RECENTE_90D = (date(2026, 8, 26), None)      # rules.ob_*: "OB recente (janela d
 DETECTORES: dict[str, dict] = {
     "amontoado_teto_ug": {"ob_siafe": "soma_art75"},   # 5/12/2026: degrau abaixo do teto por UG (= intel.fracionamento)
     "anomalias": {"ob_tfe": "fornecedor"},
+    "assina_pela_empresa": {"ob_siafe": "fornecedor"},
     "cge_confronto": {"ob_siafe": "universo"},
     "competencia_futura": {"ob_siafe": "execucao"},
     "couto.D01": {"compra_direta_tcerj": "fornecedor", "contrato_tcerj": "fornecedor", "janela": GESTAO},
