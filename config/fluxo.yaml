@@ -141,7 +141,7 @@ estagios:
     tipo: arquivar
     nome: Arquivar original
     recursos: [disco]
-    nos: [vm2, itcampo]
+    nos: [itcampo, vm2, vm3]   # 23/12/2026: medido, 88% dos originais no it-campo, 5% na VM-2 e 10% só na VM-3 (que ficava de fora)
     volta:
       nos: [vm2]
       nota: fica quente na VM-2 (com quota) até o HD voltar

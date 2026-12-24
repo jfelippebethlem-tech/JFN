@@ -3,12 +3,15 @@ from compliance_agent.aplicacao.estagios import arquivar as E7
 
 
 class _Con:
-    def __init__(self, no):
-        self.no, self.sql = no, []
+    def __init__(self, no, onde=()):
+        self.no, self.onde, self.sql = no, onde, []
 
     def execute(self, sql, params):
         self.sql.append(sql)
         return self
+
+    def __iter__(self):                                   # `binario_onde.copias`
+        return iter([(n, f"/{n}/x.pdf") for n in self.onde])
 
     def fetchone(self):
         return None if self.no is None else (self.no,)
@@ -32,6 +35,18 @@ def test_item_legado_sem_aquisicao_vai_ao_itcampo_so_a_partir_de_outro_no():
 def test_no_unico_ou_sem_pista_cai_no_erro_normal():
     assert E7.no_do_original(_Con("itcampo"), "p", "sei:1", "abc", {"nos": ["vm2"]}, "vm2") is None
     assert E7.no_do_original(_Con(None), "p", "sei:1", "abc", NOS, "vm2") is None
+
+
+def test_indice_por_sha_leva_ao_no_que_tem_o_arquivo_hoje():
+    """23/12/2026: capturado pela VM-3, reservado pela VM-2, PDF no it-campo → 2.120 na quarentena em 18 min."""
+    assert E7.no_do_original(_Con("vm3", ["itcampo", "vm3"]), "p", "sei:1", "abc", NOS, "vm2") == "itcampo"
+    assert E7.no_do_original(_Con("vm3", ["vm3"]), "p", "sei:1", "abc", {"nos": ["itcampo", "vm2", "vm3"]}, "itcampo") == "vm3"
+
+
+def test_indice_velho_ou_vazio_nao_faz_pingue_pongue():
+    assert E7.no_do_original(_Con("vm3", ["vm2", "itcampo"]), "p", "sei:1", "abc", NOS, "vm2") is None   # diz que está aqui e não está
+    assert E7.no_do_original(_Con("vm3"), "p", "sei:1", "abc", NOS, "vm2") is None
+    assert E7.no_do_original(_Con("vm2"), "p", "sei:1", "abc", {**NOS, "rel": "x/1.pdf"}, "vm2") is None
 
 
 def test_ocr_pendente_e_espera_e_nao_gasta_tentativa():

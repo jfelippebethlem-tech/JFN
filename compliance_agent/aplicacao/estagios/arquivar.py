@@ -43,6 +43,7 @@ from typing import Protocol
 
 from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, Estagio
 from compliance_agent.aplicacao.estagios import arvore as A
+from compliance_agent.aplicacao.estagios import binario_onde as BO
 from compliance_agent.aplicacao.estagios import ocr as O
 from compliance_agent.aplicacao.estagios import texto as T
 from compliance_agent.fluxo.fila import Adiado, Resultado
@@ -212,20 +213,29 @@ def na_porta_legado(rel: str, bancos: list | None = None) -> dict | None:
 def no_do_original(con, processo: str, doc_id: str, sha: str, payload: dict, aqui: str) -> str | None:
     """O OUTRO nó da lista do job que guarda o original, ou None (5/12/2026).
 
-    O E7 aceita `[vm2, itcampo]` e quem reserva primeiro pode não ter o arquivo: em 5/12, 254 jobs foram à quarentena
+    O E7 roda em mais de um nó e quem reserva primeiro pode não ter o arquivo: em 5/12, 254 jobs foram à quarentena
     («não está no disco») com os 177 originais no it-campo. Versão com aquisição registrada: o nó da aquisição. Item da
     fila legada (`rel`) sem aquisição: o it-campo, único com os HDs (D:/F:) de `ocr.raizes_legado`. Nunca devolve o
     próprio nó — quem foi apontado e também não acha cai no erro normal (sem pingue-pongue)."""
     outros = [n for n in (payload.get("nos") or []) if n != aqui]
     if not outros:
         return None
+    r = None
     if sha:
         r = con.execute("SELECT a.no FROM versoes v JOIN aquisicao a ON a.id = v.aquisicao_id WHERE v.processo = %s "
                         "AND v.doc_id = %s AND v.sha256 = %s AND v.hash_de = 'binario' AND a.no IS NOT NULL LIMIT 1",
                         (processo, doc_id, sha)).fetchone()
-        if r is not None:
-            return r[0] if r[0] in outros else None
-    if payload.get("rel") and "itcampo" in outros:
+        if r is not None and r[0] in outros:
+            return r[0]
+        # 23/12/2026: 2.120 na quarentena em 18 min com o PDF no it-campo — quem capturou foi a VM-3 (fora da lista) e a
+        # espera desistia aí. O índice por sha diz onde ele está HOJE; se diz que está AQUI e não está, o índice é que está
+        # velho: erro normal, sem pingue-pongue
+        onde = {n for n, _ in BO.copias(con, sha)}
+        if aqui not in onde:
+            outro = next((n for n in outros if n in onde), None)
+            if outro:
+                return outro
+    if r is None and payload.get("rel") and "itcampo" in outros:
         return "itcampo"
     return None
 
