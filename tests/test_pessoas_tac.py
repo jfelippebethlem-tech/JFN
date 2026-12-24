@@ -101,7 +101,7 @@ def test_quem_atesta_e_esta_na_relacao_da_empresa():
     ass = [(P, "11222333", "sei:9", *x) for x in PT.atestos(ATESTO)]
     assert [x[3:] for x in ass] == [("MARIA JOANA TESTE SOUZA", "DIRETORIA ADMINISTRATIVA E RECURSOS HUMANOS", "2026-09-09", "atestou")]
     x, = PT.atesta_e_recebe(_folha(DIR), _linha(GUIA, de="2026-08"), ass)
-    assert x["cpf_confere"] and x["meses"] == ["2026-07"] and x["assina_de"] == "2026-09-09" and x["distancia"] == 2 and "982247" not in json.dumps(x)
+    assert x["cpf_confere"] and x["meses"] == ["2026-07"] and x["assina_de"] == "2026-09-09" and x["distancia"] == 2 and x["empresas_que_assina"] == 1 and "982247" not in json.dumps(x)
     assert PT.atesta_e_recebe(_folha(), _linha(GUIA, de="2026-08"), ass)[0]["cpf_confere"] is False       # só o nome: fica dito
     assert PT.atesta_e_recebe(_folha(DIR), _linha(GUIA, de="2026-08"), [(P, "99888777", *ass[0][2:])]) == []   # atestou outra empresa
 
@@ -111,6 +111,11 @@ def test_carimbo_do_diretor_na_escala_nao_e_emprego():
     escala = FOLHA.replace("Controle de Produção do Associado", "ESCALA").replace(CPF, OUTRO)      # nome dela, CPF do plantonista
     assert PT.atesta_e_recebe(_folha(DIR), _linha(escala), ass) == []
     assert PT.atesta_e_recebe(_folha(), _linha(escala), ass) == []                                  # sem a folha para conferir, também não
+
+
+def test_indice_que_cita_o_atestado_nao_e_atesto():
+    corpo = "Governo do Estado INFORMAÇÃO COMPLEMENTAR " + "Contrato nº 08/2024 (124554651), " * 20 + "* Atestação: Atestado de Realização de Serviços 131731614 "
+    assert PT.atestos(corpo + ATESTO[ATESTO.index("Documento assinado"):]) == []
 
 
 def test_papel_da_assinatura():
@@ -174,3 +179,35 @@ def test_le_uma_vez_e_conta_o_que_nao_esta_no_no(pg, tmp_path, monkeypatch):  # 
     assert con.execute(PT._SQL_ASSINAM).fetchall()[0][3:] == ("MARIA JOANA TESTE SOUZA", "DIRETORIA ADMINISTRATIVA E RECURSOS HUMANOS", "2026-09-09", "atestou")
     r = PT.cruzar(_folha(DIR), con.execute(PT._SQL_CRUZAR).fetchall())
     assert [x["nome"] for x in r["itens"]] == ["MARIA JOANA TESTE SOUZA"]
+
+
+def test_atesto_assinado_depois_do_pagamento():
+    """Caso real: OB de 08/07 e assinatura em 22/07, num papel que outros já tinham assinado em maio."""
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE ob_orcamentaria_siafe(processo, credor, status, data_emissao, numero_ob, valor, nome_credor)")
+    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?,?)", [
+        (f"SEI-{P}", "11222333000144", "Contabilizado", "08/07/2026", "2026OB1", 900.0, "EMPRESA X"),
+        (f"SEI-{P}", "99888777000100", "Contabilizado", "30/06/2026", "2026OB0", 100.0, "OUTRA")])
+    def a(em, papel="atestou", raiz="11222333"):
+        return (P, raiz, "sei:9", f"FULANO DE TAL {em[-2:]}", "DIRETOR", em, papel)
+    x, = PT.atesto_depois(con, [a("2026-05-25"), a("2026-07-22")])
+    assert (x["dias"], x["outros_antes"], x["pago"], x["ob"], [q["em"] for q in x["quem"]]) == (14, 1, 900.0, "2026OB1", ["2026-07-22"])
+    assert PT.atesto_depois(con, [a("2026-07-08")]) == []                       # no mesmo dia não é depois
+    assert PT.atesto_depois(con, [a("2026-07-22", "autorizou")]) == []
+    assert PT.atesto_depois(con, [a("2026-07-22", raiz="55555555")]) == []      # sem OB à empresa: não se sabe
+
+
+@pytest.mark.parametrize("de, ate, d", [("2026-09-09", "2026-10-01", 1), ("2026-04-15", "2026-04-17", -2), ("2026-07-28", "2026-10-16", 0), ("2026-01-02", "2026-12-01", 0)])
+def test_distancia_entre_a_folha_e_a_assinatura(de, ate, d):
+    assert PT._distancia(["2026-06", "2026-08"], de, ate) == d
+    assert PT._distancia([], de, ate) is None
+
+
+def test_filtro_por_empresa_e_por_processo_alcanca_as_tres_listas():
+    from compliance_agent import quadro_ilicito as Q
+    um = {"cnpj_raiz": "11222333", "processos": [{"processo": P}], "docs": [[P, "sei:1"]], "docs_assina": [], "processo": P}
+    dois = {"cnpj_raiz": "99888777", "processos": [{"processo": "080002/000002/2026"}], "docs": [["080002/000002/2026", "sei:2"]],
+            "docs_assina": [], "processo": "080002/000002/2026"}
+    r = {"itens": [], "padroes": [], "pessoas_tac": {k: [um, dois] for k in ("itens", "atesta_e_recebe", "atesto_depois")}}
+    for f in ({"cnpj": "11.222.333/0001-44"}, {"processo": P}):
+        assert all(Q.filtrar(r, **f)["pessoas_tac"][k] == [um] for k in ("itens", "atesta_e_recebe", "atesto_depois")), f

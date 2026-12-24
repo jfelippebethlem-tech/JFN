@@ -24,6 +24,7 @@ import re
 import sqlite3
 import sys
 import time
+from datetime import date
 from pathlib import Path
 
 from compliance_agent.identidade_pessoa import COMPATIVEL, comparar_cpf, normalizar_nome, posicoes_folha
@@ -45,7 +46,9 @@ _RX_FORA = re.compile(r"CONTRATO SOCIAL|ALTERACAO CONTRATUAL|QUADRO SOCIETARIO|J
 _RX_FOLHA = re.compile(r"CONTROLE DE PRODUCAO|(?:FOLHA|REGISTRO|CONTROLE|CARTAO|ESPELHO) (?:INDIVIDUAL )?DE (?:PONTO|FREQUENCIA|PRESENCA)")
 _RX_ESCALA = re.compile(r"\bESCALA\b")
 # «conforme atesto constante» só CITA o atesto; aqui conta o papel que atesta e o que autoriza
-_RX_ATESTO = re.compile(r"\bATEST(?:O|AMOS)(?: PARA \w+ \w+(?: \w+)?)? QUE\b|ATESTADO DE REALIZACAO|MEMBROS DA COMISSAO DE FISCALIZACAO")
+_RX_ATESTO = re.compile(r"\bATEST(?:O|AMOS)(?: PARA \w+ \w+(?: \w+)?)? QUE\b|MEMBROS DA COMISSAO DE FISCALIZACAO")
+# só como TÍTULO: o índice de peças do processo também escreve «Atestado de Realização de Serviços 131731614»
+_RX_TITULO_ATESTO = re.compile(r"ATESTADO DE REALIZACAO")
 _RX_AUTORIZA = re.compile(r"\bAUTORIZO (?:A|O) (?:PAGAMENTO|EMISSAO|LIQUIDACAO|DESPESA|EXECUCAO)|APROVO E AUTORIZO|SOLICITO A EMISSAO DA NOTA DE EMPENHO")
 _RX_ASSINA = re.compile(r"assinado\s+eletronicamente\s+por\s+([^,;\d]{8,90}),\s*([^,;]{3,90}),\s*em\s+(\d\d)/(\d\d)/(20\d\d)", re.I)
 _RX_DIRECAO = re.compile(r"\b(?:DIRETOR|SUPERINTENDENTE|PRESIDENTE|SUBSECRETARIO|SECRETARIO DE ESTADO)")
@@ -113,7 +116,7 @@ def atestos(texto: str) -> list[tuple[str, str, str, str]]:
     if not ass:
         return []
     t = normalizar_nome(texto)
-    papel = "atestou" if _RX_ATESTO.search(t) else "autorizou" if _RX_AUTORIZA.search(t) else None
+    papel = "atestou" if _RX_ATESTO.search(t) or _RX_TITULO_ATESTO.search(t[:200]) else "autorizou" if _RX_AUTORIZA.search(t) else None
     return [(n, c, em, papel) for n, (c, em) in ass.items() if papel and len(n.split()) >= MIN_NOME and "EXTERNO" not in c]
 
 
@@ -239,6 +242,13 @@ def cruzar(fonte: sqlite3.Connection, linhas: list[tuple]) -> dict:
             "folha_de": min(meses, default=None), "folha_ate": max(meses, default=None), "ressalva": RESSALVA}
 
 
+def _distancia(meses: list[str], de: str, ate: str) -> int | None:
+    """Meses entre a folha da empresa e as assinaturas: positivo = assinou depois de sair; negativo = antes de entrar; 0 = ao mesmo tempo."""
+    if not meses:
+        return None
+    return max(0, _num(de) - _num(meses[-1])) or min(0, _num(ate) - _num(meses[0]))
+
+
 def atesta_e_recebe(fonte: sqlite3.Connection, linhas: list[tuple], assinam: list[tuple]) -> list[dict]:
     """Quem atesta o serviço ou autoriza o pagamento de uma empresa e está na relação de pessoal DELA, em qualquer ano e processo.
 
@@ -269,11 +279,34 @@ def atesta_e_recebe(fonte: sqlite3.Connection, linhas: list[tuple], assinam: lis
             continue
         ass, meses = sorted(por[raiz][nome]), sorted({y[0] for y in vinc if y[0]})
         itens.append({**x, "cpf_confere": confere, "cargo": ass[-1][3], "papeis": sorted({a[4] for a in ass}),
+                      "empresas_que_assina": sum(nome in ns for ns in por.values()),      # quem assina para todas não escolheu esta
                       "assinaturas": len({a[1:3] for a in ass}), "assina_de": ass[0][0], "assina_ate": ass[-1][0], "meses": meses,
-                      # do último mês na folha da empresa à 1ª assinatura; zero ou menos = ao mesmo tempo
-                      "distancia": _num(ass[0][0]) - _num(meses[-1]) if meses else None, "pecas": sorted({y[1] for y in vinc}),
+                      "distancia": _distancia(meses, ass[0][0], ass[-1][0]), "pecas": sorted({y[1] for y in vinc}),
                       "docs": sorted({(y[2], y[3]) for y in vinc})[:20], "docs_assina": sorted({a[1:3] for a in ass})[:20]})
     return sorted(itens, key=lambda x: (not x["cpf_confere"], abs(x["distancia"]) if x["distancia"] is not None else 999, -x["assinaturas"], x["nome"]))
+
+
+def atesto_depois(fonte: sqlite3.Connection, assinam: list[tuple]) -> list[dict]:
+    """Atesto assinado depois da ÚLTIMA ordem bancária à empresa: o dinheiro saiu antes de alguém declarar que o serviço foi prestado
+    (Lei 4.320/1964, art. 63). Um item por documento; `outros_antes` = quantos já haviam assinado o MESMO papel antes do pagamento."""
+    por: dict[tuple[str, str], dict[str, list]] = {}
+    for proc, raiz, doc, nome, cargo, em, papel in assinam:
+        if papel == "atestou":
+            por.setdefault((proc, raiz), {}).setdefault(doc, []).append((em, nome, cargo))
+    itens = []
+    for (proc, raiz), docs in por.items():
+        obs = fonte.execute("SELECT substr(data_emissao,7,4)||'-'||substr(data_emissao,4,2)||'-'||substr(data_emissao,1,2), numero_ob, valor, nome_credor "
+                            "FROM ob_orcamentaria_siafe WHERE processo = ? AND substr(credor,1,8) = ? AND status = 'Contabilizado'", (f"SEI-{proc}", raiz)).fetchall()
+        if not obs:                                      # sem a OB não se sabe: não é «em dia»
+            continue
+        ultima = max(obs)
+        for doc, ass in docs.items():
+            tarde = sorted(a for a in ass if a[0] > ultima[0])
+            if tarde:
+                itens.append({"processo": proc, "cnpj_raiz": raiz, "empresa": ultima[3], "doc_id": doc, "pago_em": ultima[0], "ob": ultima[1],
+                              "pago": round(sum(o[2] for o in obs), 2), "dias": (date.fromisoformat(tarde[-1][0]) - date.fromisoformat(ultima[0])).days,
+                              "quem": [{"nome": n, "cargo": c, "em": e} for e, n, c in tarde], "outros_antes": len(ass) - len(tarde)})
+    return sorted(itens, key=lambda x: (x["outros_antes"] > 0, -x["dias"], x["processo"]))
 
 
 _SQL_ASSINAM = """SELECT t.processo, a.cnpj_raiz, t.doc_id, t.nome, t.cargo, to_char(t.em, 'YYYY-MM-DD'), t.papel
@@ -310,13 +343,17 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     linhas = con.execute(_SQL_CRUZAR).fetchall()
                     j = cruzar(fonte, linhas)
-                    j["atesta_e_recebe"] = atesta_e_recebe(fonte, linhas, con.execute(_SQL_ASSINAM).fetchall())
+                    assinam = con.execute(_SQL_ASSINAM).fetchall()
+                    j["atesta_e_recebe"] = atesta_e_recebe(fonte, linhas, assinam)
+                    j["atesto_depois"] = atesto_depois(fonte, assinam)
+                    j["com_atesto"] = len({a[0] for a in assinam if a[6] == "atestou"})
                     j["lidos"] = con.execute("SELECT count(*) FROM tac_lido").fetchone()[0]
                     j["em"] = time.strftime("%Y-%m-%dT%H:%M:%S")
                     tmp = SAIDA.with_suffix(".tmp")
                     tmp.write_text(json.dumps(j, ensure_ascii=False), encoding="utf-8")
                     os.replace(tmp, SAIDA)
-                    r = {k: v for k, v in j.items() if k not in ("itens", "ressalva", "atesta_e_recebe")} | {"atesta_e_recebe": len(j["atesta_e_recebe"])}
+                    r = {k: v for k, v in j.items() if k not in ("itens", "ressalva", "atesta_e_recebe", "atesto_depois")} | {
+                        k: len(j[k]) for k in ("atesta_e_recebe", "atesto_depois")}
             finally:
                 fonte.close()
     finally:
