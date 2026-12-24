@@ -41,7 +41,7 @@ def test_recorte_confirma_so_o_numero_igual_e_amplia(tmp_path):
     lt = LeitorFalso("rapidocr", "Total R$ 1.234,56  CNPJ 11.222.333/0001-81")
     out = {r["tipo"]: r for r in R.conferir(pdf, _e5(), NUM, {"rapidocr": lt}) if r.get("passo", 1) == 1}
     assert out["valor"]["estado"] == "confere" and out["cnpj"]["estado"] == "confere"
-    assert "nf" not in out                                               # NF depende de palavra-chave: fora do recorte
+    assert out["nf"]["estado"] == "sem_bbox"                             # NF sem linha que a traga: declarada, nunca confirmada
     assert lt.formas[0][:2] == ((230 - 200 + 2 * R.MARGEM) * R.ESCALA, (300 - 100 + 2 * R.MARGEM) * R.ESCALA)
     assert R.chaves_confirmadas(list(out.values())) == {"recorte:rapidocr@teste": {("valor", "1234.56"),
                                                                                    ("cnpj", "11222333000181")}}
@@ -78,7 +78,7 @@ def test_mesma_bbox_lida_uma_vez(tmp_path):
     e5 = _e5(linhas=[{"texto": "Total R$ 1.234,56 CNPJ 11.222.333/0001-81", "bbox": [100, 200, 900, 400]}])
     lt = LeitorFalso("rapidocr", "Total R$ 1.234,56 CNPJ 11.222.333/0001-81")
     out = R.conferir(pdf, e5, NUM, {"rapidocr": lt})
-    assert len(lt.formas) == 1 and {r["estado"] for r in out} == {"confere"}
+    assert len(lt.formas) == 1 and {r["tipo"]: r["estado"] for r in out} == {"valor": "confere", "cnpj": "confere", "nf": "sem_bbox"}
 
 
 def test_ppocrv6_tem_familia_de_recorte_e_nao_e_a_do_rapidocr():
