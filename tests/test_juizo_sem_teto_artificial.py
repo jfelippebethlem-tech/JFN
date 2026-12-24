@@ -44,7 +44,7 @@ def test_sweep_trabalha_a_janela_inteira_em_vez_de_um_numero_fixo():
 
 def test_sweep_mantem_as_protecoes_reais_da_vm():
     txt = SWEEP.read_text(encoding="utf-8")
-    for guarda in ("data/.lock_360", "nice -n 19", "ionice", "timeout"):
+    for guarda in ("data/.sweep_360.lock", "nice -n 19", "ionice", "timeout"):
         assert guarda in txt, f"proteção de VM removida junto com o teto artificial: {guarda}"
 
 

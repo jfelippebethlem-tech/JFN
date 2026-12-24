@@ -17,11 +17,9 @@ say(){ echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 [ -f data/.pause_360 ] && { say "pausado (.pause_360)"; exit 75; }
 
 # lock: 1 escritor por vez no compliance.db (dois escritores já mataram um lote — 2026-08-01)
-LOCK=data/.lock_360
-if ! mkdir "$LOCK" 2>/dev/null; then
-  say "outro sweep_360 em curso — pulei"; exit 0
-fi
-trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+# flock, não diretório: o data/.lock_360 de uma rodada morta em 29/11 parou a rotina até 24/12, com rc 0 (pular = 75)
+exec 9>data/.sweep_360.lock
+flock -n 9 || { say "outro sweep_360 em curso — adiado"; exit 75; }
 
 PRIO="nice -n 19 ionice -c3"
 
@@ -65,6 +63,8 @@ $PRIO timeout -k 60 --foreground 1200 $PY tools/processo_360.py --lote 120 --gra
 export JFN_360_TETO_DOCS=0        # 0 = sem teto de documentos por processo
 JUIZO_SEGUNDOS=${JUIZO_SEGUNDOS:-2400}
 [ "$JUIZO_SEGUNDOS" = "0" ] && { say "juízo adiado neste slot"; JUIZO_PULAR=1; }
+# 24/12/2026: a cadeia do juízo começa no Gemini (cobra). Parado desde 29/11 pela trava morta, só volta com JFN_360_JUIZO=1 no .env
+[ "${JFN_360_JUIZO:-0}" = "1" ] || { say "juízo com IA desligado (JFN_360_JUIZO)"; JUIZO_PULAR=1; }
 if [ -z "${JUIZO_PULAR:-}" ]; then
 $PRIO timeout -k 60 --foreground $((JUIZO_SEGUNDOS + 120)) $PY - <<'PYEOF' >> data/sweep_360_llm.out 2>&1
 import subprocess, sys

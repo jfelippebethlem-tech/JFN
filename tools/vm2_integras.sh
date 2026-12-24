@@ -37,8 +37,8 @@ exec 9>"$W/data/.vm2_sei.lock"
 # ESPERA a trava (até 1 h), não pula: a varredura geral (timer de 30 em 30 min, teto 3000 s) segura a MESMA trava
 # quase o tempo todo, e com `flock -n` a rodada de 01:00 de 14/11 pulou a madrugada inteira ("rodada anterior ainda
 # viva") — enquanto a íntegra espera, as varreduras seguintes é que pulam (elas usam -n).
-flock -w 3600 9 || { say "trava do navegador ocupada há 1 h — pula"; exit 0; }
-[ -f "$W/data/.pause_vm2_integras" ] && { say "pausado (.pause_vm2_integras) — pulei"; exit 0; }
+flock -w 3600 9 || { say "trava do navegador ocupada há 1 h — pula"; exit 75; }
+[ -f "$W/data/.pause_vm2_integras" ] && { say "pausado (.pause_vm2_integras) — pulei"; exit 75; }
 
 # código atual da VM-1 (fast-forward; se falhar, roda com o que tem e registra)
 # 22/11/2026: o pull falhava desde 20/11 14h ("local changes would be overwritten") por um arquivo com a MESMA

@@ -24,12 +24,12 @@ say(){ echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 [ -f data/.pause_sweeps ] && { say "pausado (.pause_sweeps)"; exit 75; }
 [ -f data/.pause_avaliacao ] && { say "pausado (.pause_avaliacao)"; exit 75; }
 
-LOCK=data/.lock_avaliacao
-mkdir "$LOCK" 2>/dev/null || { say "outra avaliação em curso — pulei"; exit 0; }
-trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+# flock, não diretório: trava de rodada morta não segura a seguinte (ver sweep_360.sh)
+exec 9>data/.sweep_avaliacao.lock
+flock -n 9 || { say "outra avaliação em curso — adiada"; exit 75; }
 
 # não concorrer com o 360 pelo mesmo banco (1 escritor por vez — lição de 2026-08-01)
-[ -d data/.lock_360 ] && { say "sweep_360 em curso — adiado p/ o próximo slot"; exit 75; }
+flock -n data/.sweep_360.lock true || { say "sweep_360 em curso — adiado p/ o próximo slot"; exit 75; }
 
 PRIO="nice -n 19 ionice -c3"
 

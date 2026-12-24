@@ -19,8 +19,8 @@ MAX=${1:-8}
 say(){ echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 
 exec 9>"$W/data/.vm2_sei.lock"
-flock -n 9 || { say "íntegras/varredura já com o navegador — pula"; exit 0; }
-[ -f "$W/data/.pause_vm2_sweep" ] && { say "pausado (.pause_vm2_sweep) — pulei"; exit 0; }
+flock -n 9 || { say "íntegras/varredura já com o navegador — pula"; exit 75; }
+[ -f "$W/data/.pause_vm2_sweep" ] && { say "pausado (.pause_vm2_sweep) — pulei"; exit 75; }
 git -C "$W" pull --ff-only -q 2>>"$LOG" || say "git pull falhou — seguindo com $(git -C "$W" rev-parse --short HEAD)"
 
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=20 vm1-ts"
