@@ -29,6 +29,9 @@ Só as classes que lá se mostraram MECÂNICAS viram regra; o resto continua «s
   R8 rotina_unica    rotina de linha única (chave = tipo, disparada por evento) ⇒ volta à fila (mesmo teto): não há «próximo
                      horário» que a refaça
 
+  (à parte)          processo que a pesquisa pública NÃO ENCONTRA: `reconsultar_publica`, uma vez por noite e com teto, chamada
+                     pela rotina `crc_pares_sei_rj` (tools/sei_rj_crc_pares --reconsultar)
+
 NÃO toca (fica para gente): `fora_de_alcance` (SEI RESTRITO etc.), ErroPermanente de conteúdo («não é a versão»,
 «sha256 diferente») sem o binário no índice, decisão do dono (calibrar sem fonte), rotina de agenda sem execução posterior boa (defeito vivo:
 a folha do Estado ficou 8 dias assim — reabrir esconderia). Nunca apaga linha (runbook do SLO).
@@ -286,6 +289,57 @@ def _pedir_leitura(con, processo: str, doc_id: str, sha: str) -> None:
                {**g.payload_do_estagio("E4"), "processo": processo, "doc_id": doc_id, "sha256": sha, "origem": "outra_copia"},
                prioridade=40, recursos=c["recursos"], volta=c["volta"], no_preferido=c["no_preferido"],
                correlation_id="outra_copia")      # 40: na prioridade da E4 ficavam atrás de 590 mil textos (24/12/2026)
+
+
+PRIORIDADE_RECONSULTA = 28   # nunca < 26 a volume (faixa das rotinas)
+_SQL_NAO_ACHADOS = """
+WITH parcial AS (SELECT l.processo FROM {e}.arvore_leitura l WHERE l.via = %(via)s
+                 AND NOT EXISTS (SELECT 1 FROM {e}.arvore_leitura n WHERE n.processo = l.processo AND n.id > l.id)),
+alvo AS (SELECT j.id, split_part(j.chave, ':', 2) AS processo, j.concluido_em, (j.payload->'reconsulta'->>'em')::timestamptz AS em
+         FROM jobs j WHERE j.tipo = 'arvore' AND ((j.estado = 'quarentena' AND j.erro_resumo LIKE '%%pública não o encontra%%')
+              OR (j.estado = 'feito' AND split_part(j.chave, ':', 2) IN (SELECT processo FROM parcial))))
+SELECT id, processo, EXISTS (SELECT 1 FROM {e}.crc_par p WHERE p.processo = alvo.processo
+                             AND p.colhido_em > coalesce(alvo.em, alvo.concluido_em, '-infinity')) AS par_novo,
+       em IS NULL AND EXISTS (SELECT 1 FROM {e}.crc_par p WHERE p.processo = alvo.processo
+                              AND NOT EXISTS (SELECT 1 FROM {e}.documentos d WHERE d.processo = p.processo
+                                              AND d.doc_id = 'sei:' || p.verificador)) AS par_parado
+FROM alvo ORDER BY em NULLS FIRST, concluido_em, id"""
+
+
+def reconsultar_publica(con, maximo: int, consultar, esquema: str = "public") -> dict:
+    """24/12/2026: ~1.100 processos presos porque a pesquisa pública não os achava; 1 de 40 relidos já estava público e ninguém
+    perguntava de novo. Reabre a árvore do que ganhou par verificador + CRC (sem gastar consulta) e pergunta à pesquisa
+    pública por até `maximo` dos outros, do que espera há mais tempo; o de árvore PARCIAL entra também. A data da
+    pergunta fica em payload.reconsulta: o mesmo par ou a mesma resposta não reabre duas vezes."""
+    from compliance_agent.sei.pesquisa_publica import PUBLICO_COM_DOCS, VIA_CONFERENCIA
+    linhas = con.execute(_SQL_NAO_ACHADOS.format(e=esquema), {"via": VIA_CONFERENCIA}).fetchall()
+    r = {"com_par": 0, "consultados": 0, "reabertos": 0, "falhas": 0}
+
+    def marcar(jid: int, classe: str, reabrir: bool) -> None:
+        con.execute("UPDATE jobs SET payload = jsonb_set(payload, '{reconsulta}', jsonb_build_object('em', now()::text, 'classe', "
+                    "%s::text)) WHERE id = %s", (classe, jid))
+        if reabrir:
+            r["reabertos"] += con.execute(
+                "UPDATE jobs SET estado = 'fila', tentativas = 0, dono = NULL, prazo = NULL, concluido_em = NULL, efeito = NULL, "
+                "disponivel_em = now(), erro_tipo = 'reaberto', erro_resumo = 'reconsulta: ' || %s, "
+                "prioridade = least(prioridade, %s) WHERE id = %s AND estado IN ('quarentena', 'feito')",
+                (classe, PRIORIDADE_RECONSULTA, jid)).rowcount
+    com_par = [x for x in linhas if x[2] or x[3]]
+    for jid, _proc, _n, _p in com_par[:maximo]:
+        marcar(jid, "COM_PAR", True)
+        r["com_par"] += 1
+    for jid, proc, _n, _p in [x for x in linhas if x not in com_par][:maximo]:
+        r["consultados"] += 1
+        try:
+            classe = consultar(proc)
+        except (RuntimeError, OSError, ValueError) as e:
+            r["falhas"] += 1
+            marcar(jid, f"ERRO {type(e).__name__}", False)
+            if r["falhas"] >= 5:                          # a pesquisa está fora do ar: a próxima noite continua
+                break
+            continue
+        marcar(jid, classe, classe == PUBLICO_COM_DOCS)
+    return r
 
 
 def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:

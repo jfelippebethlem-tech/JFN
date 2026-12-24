@@ -168,6 +168,13 @@ def _doc_arvore(d: Documento, pares: dict[str, str] | None = None) -> dict:
             "id_documento": f"p{d.numero}", **({"crc": crc, "verificador": d.numero} if crc else {})}
 
 
+def _doc_do_par(verificador: str, crc: str) -> dict:
+    """Documento conhecido só pelo par verificador + CRC (processo sem árvore pública): mesmo doc_id e mesmo id_documento
+    que ele teria na árvore; o tipo a Conferência não diz antes de abrir."""
+    return {"t": f"Documento ({verificador})", "u": "", "restrito": False, "id_documento": f"p{verificador}", "crc": crc,
+            "verificador": verificador}
+
+
 class NavegadorPublico:
     """O E2 e o E3 pela pesquisa pública (só HTTP). `sessao` = tools.sei_rj_catalogo.Sessao (aberta na 1ª chamada);
     `baixar(url) -> bytes` injetável nos testes."""
@@ -176,6 +183,7 @@ class NavegadorPublico:
         self._sessao, self._baixar, self._consultar = sessao, baixar, consultar_fn or consultar
         self._pares, self._conferir = dict(pares or {}), conferir_fn
         self._docs: dict[str, list[dict]] = {}
+        self._parciais: set[str] = set()      # sem árvore pública: os documentos vieram dos pares
 
     def _s(self):
         if self._sessao is None:
@@ -188,12 +196,16 @@ class NavegadorPublico:
         if processo not in self._docs:
             _classe, arv = self._consultar(self._s(), processo)
             self._docs[processo] = [_doc_arvore(d, self._pares) for d in (arv.documentos if arv else [])]
+            if not self._docs[processo] and self._pares:
+                self._docs[processo] = [_doc_do_par(v, c) for v, c in sorted(self._pares.items())]
+                self._parciais.add(processo)
         return self._docs[processo]
 
     def arvore(self, processo: str, pagina: int):
         from compliance_agent.aplicacao.estagios.arvore import PaginaArvore
         docs = self._arvore(processo)
-        return PaginaArvore(docs=list(docs), proxima=None, via=VIA, sem_resultado=not docs)
+        return PaginaArvore(docs=list(docs), proxima=None, sem_resultado=not docs,
+                            via=VIA_CONFERENCIA if processo in self._parciais else VIA)
 
     def _original(self, processo: str, x: dict) -> bytes:
         """O ORIGINAL pela Conferência de Autenticidade (par do acervo). b"" = o SEI não confirmou (fica omitido)."""
@@ -245,6 +257,6 @@ class NavegadorPublico:
                              "id_documento": idd, "ok": ok, **({"via": v} if v else {})})
         donos_p.write_text(json.dumps(donos), encoding="utf-8")
         (outdir / "manifest.json").write_text(json.dumps({
-            "processo": processo, "total_arvore": len(docs), "completo": falhas == 0, "origem": VIA,
-            "pdf_lotes": {}, "docs": manifest}, ensure_ascii=False), encoding="utf-8")
+            "processo": processo, "total_arvore": len(docs), "completo": falhas == 0 and processo not in self._parciais,
+            "origem": VIA_CONFERENCIA if processo in self._parciais else VIA, "pdf_lotes": {}, "docs": manifest}, ensure_ascii=False), encoding="utf-8")
         return outdir

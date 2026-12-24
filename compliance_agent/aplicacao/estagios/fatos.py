@@ -106,6 +106,7 @@ VERIFICADO = "VERIFICADO"
 FALHA_CITACAO = "INDETERMINADO_FALHA_CITACAO"
 FORA_DA_PORTA = "fora_da_porta"
 SEM_ACERVO = "sem acervo capturado"         # nem saída do E2–E5 no PG nem manifesto legado (o E11 pede o E2 — 4/12)
+PARCIAL = "árvore parcial: só os documentos de que temos o código de conferência; o SEI não mostra os outros"
 SEM_CAPTURA = "captura não declarada completa"   # árvore no PG, sem aquisição do E3 (o E11 pede o E3 — 4/12)
 MOTIVO_JSON_INVALIDO = "resposta do modelo inválida (JSON)"   # peça não lida: a fatia dela é relida na reexecução
 ESQUEMA_PADRAO = "public"                        # onde as tabelas do piloto moram (medido 24/11/2026)
@@ -372,6 +373,10 @@ def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) 
                             "posicao, doc_id", (processo,)).fetchall()
     if not todos:
         return None
+    from compliance_agent.aplicacao.estagios.arvore import via_vigente
+    from compliance_agent.sei.pesquisa_publica import VIA_CONFERENCIA
+    if via_vigente(con_cap, processo) == VIA_CONFERENCIA:
+        return Acervo(FONTE_ESTAGIO, PARCIAL, pendencias=[{"doc_id": "*", "motivo": PARCIAL}])
     # 29/11/2026, dono: «completo = todas as nossas capacidades de conseguir os documentos esgotadas; doc restrito pelo
     # SEI que não conseguimos pegar ainda é completo». `restrito` só nasce na pesquisa PÚBLICA (sem link e sem CRC —
     # medido: 498 de 498): não barra; vai declarado ao laudo como INDISPONÍVEL (nunca lido como ausência).

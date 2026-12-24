@@ -335,6 +335,15 @@ def via_vigente(con, processo: str) -> str | None:
     return r[0] if r else None
 
 
+def tem_arvore_melhor(con, processo: str) -> bool:
+    """Já há árvore lida com documento obtenível (da via logada, da pública ou do acervo antigo)? Então nem a lista dos pares
+    nem a pública sem link a substituem: o processo encolheria."""
+    from compliance_agent.sei.pesquisa_publica import VIA_CONFERENCIA
+    return via_vigente(con, processo) != VIA_CONFERENCIA and con.execute(
+        "SELECT EXISTS (SELECT 1 FROM documentos WHERE processo = %s AND NOT coalesce(restrito, false))",
+        (processo,)).fetchone()[0]
+
+
 # ══ 3. leitura e gravação ═══════════════════════════════════════════════════════════════════════════════════════
 def ler_arvore(nav: Navegador, processo: str, max_paginas: int = MAX_PAGINAS) -> dict:
     """Pede páginas até o fim. Dedup por id_documento (senão url+título). Página sem documento novo antes do fim,
@@ -479,13 +488,24 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         # de boa parte deles. Só vira ForaDeAlcance se nem ela tiver documento com link.
         # 30/11/2026: o mesmo vale para «Nenhum resultado» com controle positivo — o matriz do MUV
         # (SEI-330018/000655/2021) era declarado invisível e a pesquisa pública o abria com 1.826 documentos.
+        from compliance_agent.sei.pesquisa_publica import VIA_CONFERENCIA
         c0 = conectar(payload.get("dsn"), payload.get("esquema"))
         try:
             pares = pares_crc(c0, processo)
         finally:
             c0.close()
         pub = ler_arvore(obter_navegador_publico(pares), processo)
-        if not any(d.get("u") or d.get("crc") for d in pub["docs"]):
+        obtenivel = any(d.get("u") or d.get("crc") for d in pub["docs"])
+        if pub["via"] == VIA_CONFERENCIA:
+            # 24/12/2026: a pública não acha o processo; os documentos vieram dos pares do acervo. A via marca a árvore como
+            # PARCIAL (`fatos.PARCIAL`): captura e guarda, mas a perícia nunca a lê como processo completo.
+            c0 = conectar(payload.get("dsn"), payload.get("esquema"))
+            try:
+                if tem_arvore_melhor(c0, processo):
+                    obtenivel, pub["docs"] = False, []
+            finally:
+                c0.close()
+        if not obtenivel:
             como = f"{'só mostra a árvore' if pub['docs'] else 'não o encontra'} ({len(pub['docs'])} doc)"
             if lido["restrito"]:
                 raise ForaDeAlcance(f"{processo}: SEI respondeu RESTRITO ({lido['restrito']}) e a pesquisa pública "

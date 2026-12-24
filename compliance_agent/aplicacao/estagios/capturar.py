@@ -452,6 +452,9 @@ def complemento_publico(con, processo: str, ctx: Contexto, raiz: Path, lente: li
         lido = A.ler_arvore(nav_pub, processo)
     except (RuntimeError, OSError, ValueError) as e:      # a pública fora não desfaz a captura logada
         return {"ok": None, "motivo": f"pesquisa pública indisponível ({type(e).__name__}: {str(e)[:120]})"}
+    from compliance_agent.sei.pesquisa_publica import VIA_CONFERENCIA
+    if lido["via"] == VIA_CONFERENCIA:                    # a pública não tem o processo: a lista dos pares não é árvore
+        return None
     docs = lido["docs"]
     ids = DI.ids_documentos([{"titulo": d.get("t", ""), "i": i} for i, d in enumerate(docs)])
     tem = com_binario(con, processo)
@@ -490,13 +493,14 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     raiz = Path(payload.get("raiz") or RAIZ_PADRAO)
     con = A.conectar(payload.get("dsn"), payload.get("esquema"))
     try:
-        from compliance_agent.sei.pesquisa_publica import VIA as VIA_PUBLICA
+        from compliance_agent.sei.pesquisa_publica import VIA, VIA_CONFERENCIA
         # O3.8: processo lido pela pesquisa pública é capturado pela mesma via (HTTP), no mesmo contrato
-        nav = (A.obter_navegador_publico(A.pares_crc(con, processo)) if A.via_vigente(con, processo) == VIA_PUBLICA
+        publica = A.via_vigente(con, processo) in (VIA, VIA_CONFERENCIA)
+        nav = (A.obter_navegador_publico(A.pares_crc(con, processo)) if publica
                else A.obter_navegador())
         ef = capturar(con, nav, processo, ctx, raiz, A._lente(payload))
         comp = None
-        if A.via_vigente(con, processo) != VIA_PUBLICA and os.environ.get("JFN_E3_COMPLEMENTO_PUBLICO", "1") != "0":
+        if not publica and os.environ.get("JFN_E3_COMPLEMENTO_PUBLICO", "1") != "0":
             comp = complemento_publico(con, processo, ctx, raiz, A._lente(payload), ef.get("aquisicao_id"))
             if comp is not None:
                 ef["complemento_publico"] = comp
