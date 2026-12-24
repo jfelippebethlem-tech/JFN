@@ -287,13 +287,13 @@ SEM_ANEXO = "o órgão registrou o documento no SEI sem subir o arquivo («Docum
 _SQL_SEM_ANEXO = "(o->>'motivo' LIKE '%%não contém anexo%%' OR o->>'motivo' LIKE '%%(27 car. no frame, 0 links)%%')"
 
 
-def motivos_irrecuperaveis(con, processo: str, faltando: set[str]) -> dict[str, str]:
+def motivos_irrecuperaveis(con, processo: str, faltando: set[str], esquema: str | None = None) -> dict[str, str]:
     """{doc_id: motivo} do que não há como obter: o SEI disse que não tem arquivo, ou faltou nas 3 tentativas de verdade."""
     if not faltando:
         return {}
     linhas = con.execute(
         "SELECT o->>'doc_id', count(DISTINCT a.id), bool_or(" + _SQL_SEM_ANEXO + "), "
-        "(array_agg(o->>'motivo' ORDER BY a.id DESC))[1] FROM aquisicao a, "
+        "(array_agg(o->>'motivo' ORDER BY a.id DESC))[1] FROM " + (f"{esquema}." if esquema else "") + "aquisicao a, "
         "jsonb_array_elements(coalesce(a.detalhe->'omitidos', '[]'::jsonb)) o "
         "WHERE a.fonte = %s AND a.detalhe->>'processo' = %s AND o->>'doc_id' = ANY(%s) "
         "AND coalesce(o->>'motivo', '') NOT LIKE 'não tentado%%' GROUP BY 1",

@@ -40,6 +40,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -298,6 +299,11 @@ HTML_GRANDE_BYTES = 1_000_000
 MAX_OFFICE = 3_000_000               # 23/12/2026: com 60 mil, a planilha de medição perdia o fim sem aviso
 
 
+# .doc que o antiword não lê (24/12/2026: gravado pelo WPS, 26.813 letras no LibreOffice, que só a VM-1 tem). A marca leva
+# o trabalho para lá pela triagem da quarentena (R11).
+SO_NA_VM1 = "este nó não tem o LibreOffice; só a VM-1 lê"
+
+
 def _paginas_html(arq: Path) -> list[dict]:
     """O texto do HTML grande como UMA página nativa (sem script/style), sem diagramar. O SEI também entrega planilha e
     documento do Office com extensão .html (o de 4,6 MB era um .xlsx): pelos bytes, esses vão ao extrator de Office da
@@ -307,7 +313,8 @@ def _paginas_html(arq: Path) -> list[dict]:
         from compliance_agent.sei.office_texto import texto_de_office
         t = texto_de_office(corpo, maximo=MAX_OFFICE)
         if not t.strip():        # nunca «página em branco»: foi assim que mais de 200 pacotes sumiram sem alarme
-            raise ErroPermanente(f"{arq.name}: arquivo do Office de {len(corpo)} bytes sem texto legível")
+            raise ErroPermanente(f"{arq.name}: arquivo do Office de {len(corpo)} bytes sem texto legível"
+                                 + (f" — {SO_NA_VM1}" if _eh_ole(arq) and not shutil.which("soffice") else ""))
         return [{"pagina": 1, "perfil": perfil_pagina(t, 0.0, 0), "chars": len(t.strip()), "imagem": 0.0, "tracos": 0,
                  "texto": t}]
     import lxml.html

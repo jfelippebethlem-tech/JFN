@@ -89,6 +89,9 @@ PASTA_DEDUP = "_dedup_imagem"
 ORCAMENTO_RASTER = 1536 << 20                # bytes de páginas rasterizadas guardadas no job (120 págs A4 a 200 dpi
 #                                              ≈ 1,4 GB); acima, a página é renderizada de novo e CONTADA como repetida
 # rótulos de bloco do Surya que podem vir sem texto sem perda (figura, foto, logotipo, assinatura desenhada)
+# 24/12/2026: página gigante (planta, banner) estourava o MuPDF («Overly large image») ou o leitor de barras (65.535 pontos
+# por lado). Acima disto a resolução cai o quanto baste; A0 a 300 dpi (139 milhões) ainda passa inteiro.
+MAX_LADO, MAX_PIXELS = 65_000, 150_000_000
 ROTULOS_SEM_TEXTO = frozenset({"Picture", "Figure", "Image", "Logo", "Signature"})                # cache das leituras por hash de imagem, dentro da raiz do texto
 _RX_UTIL = re.compile(r"\w", re.UNICODE)
 
@@ -117,6 +120,13 @@ class Executor(Protocol):
 def util(texto: str) -> bool:
     """Página tem leitura útil: ao menos um caractere alfanumérico (o vazio do Surya era '' ou só marcação)."""
     return bool(_RX_UTIL.search(texto or ""))
+
+
+def dpi_da_pagina(pg, dpi: int) -> int:
+    """`dpi`, ou menos se a página, nele, passar de `MAX_LADO` pontos num lado ou de `MAX_PIXELS`."""
+    w, h = pg.rect.width / 72, pg.rect.height / 72
+    cabe = min(MAX_LADO / max(w, h), (MAX_PIXELS / (w * h)) ** 0.5)
+    return dpi if cabe >= dpi else max(1, int(cabe))
 
 
 class Rasterizacao:
@@ -160,6 +170,7 @@ class Rasterizacao:
         if k in self._imgs:
             return self._imgs[k]
         pg = doc.load_page(n - 1)
+        dpi = dpi_da_pagina(pg, dpi)
         if cinza:
             pix = pg.get_pixmap(dpi=dpi, colorspace=fitz.csGRAY)
             img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width).copy()
@@ -242,7 +253,8 @@ def _imagens(pdf: Path, paginas: list[int]):
         for n in paginas:
             if not 1 <= n <= doc.page_count:
                 raise ErroPermanente(f"{pdf.name}: página {n} fora do documento")
-            pix = doc.load_page(n - 1).get_pixmap(dpi=DPI)
+            pg = doc.load_page(n - 1)
+            pix = pg.get_pixmap(dpi=dpi_da_pagina(pg, DPI))
             img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)[:, :, :3]
             yield n, np.ascontiguousarray(img), pix.width, pix.height
 

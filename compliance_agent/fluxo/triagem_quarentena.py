@@ -29,6 +29,10 @@ Só as classes que lá se mostraram MECÂNICAS viram regra; o resto continua «s
   R8 rotina_unica    rotina de linha única (chave = tipo, disparada por evento) ⇒ volta à fila (mesmo teto): não há «próximo
                      horário» que a refaça
 
+  R10 sem_anexo      texto de um arquivo perdido cujo documento o SEI diz não ter anexo (`capturar.SEM_ANEXO`), sem cópia dele em lugar
+                     nenhum ⇒ cancelado com esse motivo; a ficha o declara indisponível (`fatos.acervo_do_estagio`)
+  R11 word_antigo    .doc que só o LibreOffice lê, numa máquina que não o tem ⇒ volta à fila só para a VM-1 (mesmo teto)
+
   (à parte)          processo que a pesquisa pública NÃO ENCONTRA: `reconsultar_publica`, uma vez por noite e com teto, chamada
                      pela rotina `crc_pares_sei_rj` (tools/sei_rj_crc_pares --reconsultar)
 
@@ -47,6 +51,7 @@ import re
 import sys
 from collections import Counter
 
+SO_NA_VM1 = "só a VM-1 lê"            # o fim de `texto.SO_NA_VM1`
 MAX_REABERTURAS = 2
 # O teto vale por janela: ~60 mortos por falta de memória em 17/12 gastaram as 2 vezes no mesmo dia ruim e ficaram presos
 # para sempre, com a causa já consertada (22/12/2026).
@@ -89,6 +94,8 @@ def classificar(tipo: str, chave: str, erro: str, reaberturas: int, feito_depois
         return "R4_binario_achado"
     if _RX_NUNCA.search(erro):
         return None
+    if tipo == "texto" and SO_NA_VM1 in erro:
+        return "R11_word_antigo" if reaberturas < MAX_REABERTURAS else None
     if (":agenda:" in chave or ":religar:" in chave) and feito_depois:      # religar = disparo único (O9.0)
         return "R1_superado"
     if _RX_TRAVA.search(erro):
@@ -250,6 +257,22 @@ WHERE NOT EXISTS (SELECT 1 FROM {e}.versoes v WHERE v.processo = x.processo AND 
   AND EXISTS (SELECT 1 FROM {e}.versoes v WHERE v.processo = x.processo AND v.doc_id <> x.doc_id AND v.sha256 = t.sha256)"""
 
 
+def _sem_anexo(con, linhas, esquema: str = "public") -> set[int]:
+    """R10: ids dos textos de arquivo perdido cujo documento o SEI declara sem anexo."""
+    alvo = [(x[0], *x[2].split(":", 1)[1].split("|")[:2], x[6]) for x in linhas
+            if x[1] == "texto" and x[7] == "quarentena" and x[6] and x[2].count("|") == 2 and _RX_VERSAO.search(x[3])]
+    if not alvo or not all(con.execute("SELECT to_regclass(%s)", (f"{esquema}.{t}",)).fetchone()[0]
+                           for t in ("aquisicao", "binario_onde", "arquivamento")):
+        return set()
+    from compliance_agent.aplicacao.estagios.capturar import SEM_ANEXO, motivos_irrecuperaveis
+    guardados = {r[0] for t in ("binario_onde", "arquivamento") for r in con.execute(
+        f"SELECT sha256 FROM {esquema}.{t} WHERE sha256 = ANY(%s)", ([x[3] for x in alvo],))}
+    alvo = [x for x in alvo if x[3] not in guardados]
+    sem = {(p, d) for p in {x[1] for x in alvo} for d, m in motivos_irrecuperaveis(
+        con, p, {x[2] for x in alvo if x[1] == p}, esquema).items() if m == SEM_ANEXO}
+    return {x[0] for x in alvo if (x[1], x[2]) in sem}
+
+
 def _superadas(con, linhas, esquema: str = "public") -> set[int]:
     """R7: ids dos trabalhos sobre uma versão antiga do documento cuja versão atual já tem caminho, sobre uma cópia perdida de
     documento que tem outra cópia localizada e lida, ou sobre uma ligação peça × documento já desfeita."""
@@ -348,33 +371,36 @@ def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:
     vezes = {x[0]: x[4] for x in linhas}
     achados = _achados(con, linhas)
     superadas = _superadas(con, linhas)
+    sem_anexo = _sem_anexo(con, linhas) - superadas
     ultimos = _ultimos_disparos(con, linhas)
     for jid, tipo, chave, erro, n, depois, sha, estado in linhas:
-        r = "R7_versao_superada" if jid in superadas else classificar(tipo, chave, erro, n, depois, sha in achados, estado,
-                                                                          jid in ultimos)
+        r = ("R7_versao_superada" if jid in superadas else "R10_sem_anexo" if jid in sem_anexo
+             else classificar(tipo, chave, erro, n, depois, sha in achados, estado, jid in ultimos))
         if r:
             regras[jid] = (r, tipo, chave)
     por = Counter(r for r, _, _ in regras.values())
-    if aplicar and (n := pedir_recapturas(con, [x for x in linhas if x[0] not in superadas], _reabrir_arvore)):
+    if aplicar and (n := pedir_recapturas(con, [x for x in linhas if x[0] not in superadas | sem_anexo], _reabrir_arvore)):
         por["R6_binario_perdido"] = n
     if aplicar and (n := ler_outra_copia(con, [x for x in linhas if x[0] not in superadas], _pedir_leitura)):
         por["R9_outra_copia"] = n
+    from compliance_agent.aplicacao.estagios.capturar import SEM_ANEXO
     if aplicar and regras:
         with con.transaction():
             for jid, (r, _, _) in regras.items():
                 nota = json.dumps({"regra": r})
-                if r in ("R3_transitorio", "R4_binario_achado", "R5_conferencia", "R8_rotina_unica"):
+                if r in ("R3_transitorio", "R4_binario_achado", "R5_conferencia", "R8_rotina_unica", "R11_word_antigo"):
                     con.execute(
                         "UPDATE jobs SET estado = 'fila', tentativas = 0, dono = NULL, prazo = NULL, concluido_em = NULL, "
                         "disponivel_em = now(), erro_tipo = 'reaberto', "
-                        "payload = jsonb_set(payload, '{triagem}', jsonb_build_object('n', "
+                        "payload = jsonb_set(payload || %s::jsonb, '{triagem}', jsonb_build_object('n', "
                         "%s::int, 'ultima', %s::jsonb, 'em', now()::text)), "
                         "erro_resumo = 'triagem_quarentena ' || %s || ': ' || left(coalesce(erro_resumo, ''), 300) "
-                        "WHERE id = %s AND estado IN ('quarentena', 'falhou_efeito')", (vezes[jid] + 1, nota, r, jid))
+                        "WHERE id = %s AND estado IN ('quarentena', 'falhou_efeito')", (json.dumps({"nos": ["vm1"]} if r == "R11_word_antigo" else {}), vezes[jid] + 1, nota, r, jid))
                 else:
                     con.execute(
                         "UPDATE jobs SET estado = 'cancelado', erro_resumo = 'triagem_quarentena ' || %s || ': ' || "
-                        "left(coalesce(erro_resumo, ''), 300) WHERE id = %s AND estado = 'quarentena'", (r, jid))
+                        "left(coalesce(erro_resumo, ''), 300) WHERE id = %s AND estado = 'quarentena'",
+                        (f"{r} — {SEM_ANEXO}" if r == "R10_sem_anexo" else r, jid))
     return {"aplicado": aplicar, "total": sum(por.values()), "por_regra": dict(por),
             "amostra": [{"regra": r, "tipo": t, "chave": c[:90]} for r, t, c in list(regras.values())[:10]]}
 
@@ -389,7 +415,7 @@ def remediar(_mundo=None, aplicar: bool = True) -> dict:
         con.close()
     return {"acao": "curado" if r["total"] else "nada",
             "motivo": f"{r['total']} job(s) da quarentena triado(s) {r['por_regra']}" if r["total"]
-            else "nenhum job da quarentena casa com R1–R9 (o resto é só por gente)"}
+            else "nenhum job da quarentena casa com R1–R11 (o resto é só por gente)"}
 
 
 def main(argv: list[str] | None = None) -> int:

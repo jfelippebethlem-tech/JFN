@@ -379,3 +379,19 @@ def test_base_viva_e_lida_com_o_wal(tmp_path):
     import pytest
     with pytest.raises(sqlite3.OperationalError):
         leitor.execute("INSERT INTO t VALUES (1)")
+
+
+@precisa_pg
+def test_binario_que_nunca_foi_o_documento_nao_esconde_o_sem_anexo(cap, sem_legado):
+    """24/12/2026: 070002/006481/2024 (121875972, 127809761) — o único binário era outra coisa, perdeu-se, e o SEI responde
+    «não contém anexo». O trabalho de texto encerra; o documento tem de aparecer na ficha, não sumir nem barrar."""
+    ob = {"doc_id": "sei:333", "titulo": "Ordem Bancária (333)", "paginas": [(T.NATIVA, NATIVO)]}
+    motivo = "placeholder sem link de download (27 car. no frame, 0 links)"
+    _semear(cap, sem_legado / "texto", _dois() + [ob], omitidos=[{"doc_id": "sei:333", "i": 3, "motivo": motivo}])
+    assert not F.acervo_do_estagio(cap, PROC).inobteniveis                  # controle: foi lido, vale o texto
+    cap.execute("DELETE FROM transformacao WHERE doc_id = 'sei:333'")
+    a = F.acervo_do_estagio(cap, PROC)
+    assert a.fora_da_porta is None and [x["doc_id"] for x in a.inobteniveis] == ["sei:333"]
+    assert "sem subir o arquivo" in a.inobteniveis[0]["motivo"]
+    cap.execute("UPDATE aquisicao SET detalhe = jsonb_set(detalhe, '{omitidos,0,motivo}', '\"download HTTP 500\"')")
+    assert F.acervo_do_estagio(cap, PROC).fora_da_porta                      # controle: falha nossa segue barrando

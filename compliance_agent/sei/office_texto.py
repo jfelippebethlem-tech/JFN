@@ -55,6 +55,67 @@ def _do_xlsx(body: bytes) -> str:
     return "\n".join(linhas)
 
 
+def _zip_abre(body: bytes) -> bool:
+    try:
+        zipfile.ZipFile(io.BytesIO(body)).close()
+        return True
+    except zipfile.BadZipFile:
+        return False
+
+
+def _remontar(body: bytes) -> bytes:
+    """ZIP com o índice estragado: relê cada parte pelo cabeçalho local e guarda SÓ as de CRC certo num ZIP novo. 24/12/2026:
+    330001/000681/2025, 98456694 — o SEI entrega assim, com as 3 abas íntegras. Sem os textos das células não vale: a aba
+    aponta para eles, e o número sairia sem rótulo."""
+    import struct
+    import zlib
+    partes, vistas, i = {}, set(), body.find(_ZIP)
+    while i >= 0:
+        prox = i + 4
+        if i + 30 <= len(body):
+            _, bits, metodo, _, _, crc, tam, _, n_nome, n_extra = struct.unpack("<HHHHHIIIHH", body[i + 4:i + 30])
+            nome = body[i + 30:i + 30 + n_nome].decode("utf-8", "replace")
+            ini = i + 30 + n_nome + n_extra
+            vistas.add(nome)
+            dados, fim = None, ini
+            if metodo == 8:
+                d = zlib.decompressobj(-15)
+                try:
+                    dados = d.decompress(body[ini:], _MAX_XML)
+                    fim = len(body) - len(d.unused_data)
+                    dados = dados if d.eof else None
+                except zlib.error:
+                    dados = None
+            elif metodo == 0 and not bits & 8:
+                dados, fim = body[ini:ini + tam], ini + tam
+            if dados is not None and bits & 8:                    # o CRC vem depois dos dados, com ou sem assinatura
+                p = fim + 4 if body[fim:fim + 4] == b"PK\x07\x08" else fim
+                crc = int.from_bytes(body[p:p + 4], "little")
+            if dados is not None and zlib.crc32(dados) == crc:
+                partes[nome] = dados
+                prox = max(prox, fim)
+        i = body.find(_ZIP, prox)
+    if ("xl/workbook.xml" not in partes or not any(n.startswith("xl/worksheets/") for n in partes)
+            or "xl/sharedStrings.xml" in vistas - set(partes)
+            or b"sharedStrings" in partes.get("xl/_rels/workbook.xml.rels", b"") and "xl/sharedStrings.xml" not in partes):
+        raise zipfile.BadZipFile("sem aba íntegra")
+    novo = io.BytesIO()
+    with zipfile.ZipFile(novo, "w", zipfile.ZIP_DEFLATED) as z:
+        for nome, dados in partes.items():
+            z.writestr(nome, dados)
+    return novo.getvalue()
+
+
+def _do_xlsx_recuperada(body: bytes) -> str:
+    inteiro = _transicional(_remontar(body))
+    with zipfile.ZipFile(io.BytesIO(inteiro)) as z:
+        total = len(re.findall(rb"<(?:\w+:)?sheet ", z.read("xl/workbook.xml")))
+        lidas = sum(n.startswith("xl/worksheets/") and n.endswith(".xml") for n in z.namelist())
+    txt = _do_xlsx(inteiro)
+    return txt and (f"[planilha recuperada: o arquivo veio do SEI com o índice estragado; lidas {lidas} de {total} abas, só "
+                    f"partes com a conferência (CRC) certa]\n{txt}")
+
+
 def _do_xls(body: bytes) -> str:
     import xlrd
     wb = xlrd.open_workbook(file_contents=body)
@@ -208,7 +269,9 @@ def texto_de_office(body: bytes, content_type: str = "", maximo: int | None = No
             tentativas = [_do_xls, _do_doc]
     else:
         return ""
-    if tentativas[0] in (_do_xlsx, _do_docx):
+    if body[:4] == _ZIP and tentativas[0] is not _do_xlsb and not _zip_abre(body):
+        tentativas = [_do_xlsx_recuperada]
+    elif tentativas[0] in (_do_xlsx, _do_docx):
         try:
             body = _transicional(body)
         except _ERROS_PARSE as exc:

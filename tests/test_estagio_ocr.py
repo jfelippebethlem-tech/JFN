@@ -694,3 +694,24 @@ def test_copia_certa_so_no_arquivamento_e_lida_e_hd_fora_do_ar_e_espera(pg, monk
         O.localizar_pdf(con, PROC, "sei:1", sha, pl, no="itcampo")
     monkeypatch.setattr(armazenamento, "obter", lambda p, *a, **k: certo)
     assert O.localizar_pdf(con, PROC, "sei:1", sha, pl, no="itcampo") == certo
+
+
+def test_pagina_gigante_e_lida_com_menos_resolucao_e_a_comum_nao_muda(tmp_path):
+    """24/12/2026: «Overly large image» (150001/002645/2024) e o teto de 65.535 pontos do leitor de barras (180002/001036/2026)."""
+    import pymupdf as fitz
+    pdf = tmp_path / "g.pdf"
+    d = fitz.open()
+    d.new_page(width=14000, height=14000)          # a 200 dpi: 38.889 x 38.889 x 3 = 4,5 GB
+    d.new_page(width=595, height=842)
+    d.new_page(width=20000, height=20)             # a 300 dpi: 83.334 pontos de largura
+    d.save(pdf)
+    r = O.Rasterizacao()
+    g = r.imagem(pdf, 1)
+    assert g.shape[0] * g.shape[1] <= O.MAX_PIXELS and g.shape[0] > 5000
+    assert r.imagem(pdf, 2).shape[:2] == (2339, 1653)
+    assert max(r.imagem(pdf, 3, dpi=300, cinza=True).shape) <= O.MAX_LADO
+    del g
+    r.fechar()
+    assert next(O._imagens(pdf, [2]))[2:] == (1653, 2339)
+    with fitz.open(pdf) as doc:
+        assert O.dpi_da_pagina(doc[1], 200) == 200 and O.dpi_da_pagina(doc[0], 200) < 200

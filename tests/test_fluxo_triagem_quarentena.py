@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """Triagem automática da quarentena (remédio `quarentena`): cada regra com controle positivo E negativo, tirados dos
 casos reais da triagem manual de 4/12/2026."""
+import json
+
 from compliance_agent.fluxo import remedios
 from compliance_agent.fluxo import triagem_quarentena as TQ
 from compliance_agent.fluxo.triagem_quarentena import MAX_REABERTURAS, classificar
-from tests.fluxo_pg import precisa_pg
+from tests.fluxo_pg import con, esquema_tmp, precisa_pg  # noqa: F401 — esquema temporário do fluxo
 from tests.test_estagio_texto import pg  # noqa: F401 — esquema temporário com captura e texto
 
 AG = "legado:e2_semear:agenda:e2_semear:2026-12-04T13:25:00+00:00"
@@ -263,3 +265,44 @@ def test_rotina_de_linha_unica_volta_ate_o_teto():
     assert classificar(r, r, "rc=[2] (ver log)", MAX_REABERTURAS, False) is None
     assert classificar(r, r + ":agenda:x:2026-12-20T07:00", "rc=[2]", 0, False) is None
     assert classificar(r, r, "[fora_de_alcance] restrito", 0, False) is None
+
+
+@precisa_pg
+def test_r10_encerra_so_o_documento_que_o_orgao_nunca_subiu(pg):  # noqa: F811
+    """24/12/2026: 121875972, 127809761 e 148967523 respondem «não contém anexo» e o trabalho ficava preso como arquivo perdido."""
+    con, nome = pg
+    con.execute(f"SET search_path TO {nome}, public")
+    erro, vazio = "P d: binário x não está no disco (procurei 1)", "placeholder sem link de download (27 car. no frame, 0 links)"
+    omit = [{"doc_id": "sei:a", "motivo": vazio}, {"doc_id": "sei:b", "motivo": "download HTTP 500"},
+            {"doc_id": "sei:c", "motivo": vazio}]
+    con.execute("INSERT INTO aquisicao(id, fonte, detalhe) VALUES ('q1', 'sei:e3', %s)",
+                (json.dumps({"processo": "P", "omitidos": omit}),))
+    con.execute("INSERT INTO binario_onde(sha256, no, caminho, fonte) VALUES (%s, 'vm2', '/c', 'e3')", ("c" * 64,))
+    linhas = [(i, "texto", f"texto:P|sei:{k}|{k * 16}", erro, 0, False, k * 64, "quarentena") for i, k in enumerate("abcd")]
+    linhas.append((9, "texto", f"texto:P|sei:a|{'e' * 16}", "KeyError", 0, False, "e" * 64, "quarentena"))   # defeito nosso
+    assert TQ._sem_anexo(con, linhas, nome) == {0}                    # b: falha nossa; c: a cópia existe; d: ninguém disse nada
+
+
+def test_r11_word_antigo_volta_so_para_a_vm1():
+    from compliance_agent.aplicacao.estagios.texto import SO_NA_VM1
+    e = f"122847649.html: arquivo do Office de 90 bytes sem texto legível — {SO_NA_VM1}"
+    assert classificar("texto", "texto:P|a|b", e, 0, False) == "R11_word_antigo"
+    assert classificar("texto", "texto:P|a|b", e, MAX_REABERTURAS, False) is None
+    assert classificar("texto", "texto:P|a|b", e.split(" — ")[0], 0, False) is None      # a VM-1 também não leu
+
+
+@precisa_pg
+def test_triar_aplica_r10_com_o_motivo_e_r11_com_a_maquina(con, monkeypatch):  # noqa: F811
+    from compliance_agent.aplicacao.estagios.capturar import SEM_ANEXO
+    from compliance_agent.aplicacao.estagios.texto import SO_NA_VM1
+    from compliance_agent.fluxo import fila
+    for k, e in (("a", "não está no disco (procurei 1)"), ("b", f"x.html: sem texto legível — {SO_NA_VM1}")):
+        fila.enfileirar(con, "texto", f"texto:P|{k}|1", {"nos": ["itcampo"]})
+        con.execute("UPDATE jobs SET estado = 'quarentena', erro_resumo = %s, concluido_em = now() - interval '1 day' "
+                    "WHERE chave = %s", (e, f"texto:P|{k}|1"))
+    ida = con.execute("SELECT id FROM jobs WHERE chave = 'texto:P|a|1'").fetchone()[0]
+    monkeypatch.setattr(TQ, "_sem_anexo", lambda c, linhas: {ida})
+    assert TQ.triar(con, aplicar=True)["por_regra"] == {"R10_sem_anexo": 1, "R11_word_antigo": 1}
+    a, b = con.execute("SELECT estado, erro_resumo, payload FROM jobs ORDER BY chave").fetchall()
+    assert a[0] == "cancelado" and SEM_ANEXO in a[1]
+    assert b[0] == "fila" and b[2]["nos"] == ["vm1"]
