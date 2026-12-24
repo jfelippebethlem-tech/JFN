@@ -93,6 +93,13 @@ def test_yaml_real_derivados_da_propagacao_estao_todos(real):
             assert r.efeito.arquivo == d["efeito"]["arquivo"]
 
 
+def test_detector_de_padrao_corrigido_manda_varrer_de_novo_sem_acordar_o_juiz(real):
+    """24/12/2026: corrigir um dos 25 padrões não varria nada; só dado novo varria."""
+    prop = yaml.safe_load((G.RAIZ / "config" / "propagacao.yaml").read_text(encoding="utf-8"))
+    assert prop["fontes"]["regra_padroes"]["sonda"]["git"] == ["compliance_agent/padroes"]
+    assert [d["tipo"] for d in real.grafo_planejador()["regra_padroes"]] == ["legado:padroes"]
+
+
 def test_grafo_planejador_agrupa_e_leva_o_intervalo(real):
     deps = {d["tipo"]: d for d in real.grafo_planejador()["siafe_ob"]}
     pc = deps["legado:pericia_contabil"]
