@@ -45,13 +45,17 @@ _RX_SABIA = re.compile(
     r"(?:parecer|assessoria|controladoria|contabilidade|auditoria)[^.]{0,90}(?:alert|advert|apont|apurou|constatou|recomend|contrári)|"
     r"reconhece[^.]{0,80}(?:sem (?:contrato|cobertura|licita)|irregular)|apesar d[aeo][^.]{0,40}(?:alerta|parecer|recomenda)|"
     r"já havia[^.]{0,60}(?:alert|aponta|recomenda)", re.I)
+# contas que a contabilidade APUROU ou CONSTATOU no próprio ato não são aviso prévio: valem para «era conhecido», não para erro grosseiro
+_RX_SO_APUROU = re.compile(r"\b(?:apurou|constatou|apont\w+)", re.I)
 _SQL = """SELECT l.processo, l.modelo, coalesce((l.laudo->>'ob_paga')::numeric, 0), a - 'citacao' - 'doc_sha' FROM "{esq}".laudos_v2 l,
  jsonb_each(l.laudo->'eixos') e, jsonb_array_elements(CASE WHEN jsonb_typeof(e.value->'achados') = 'array' THEN e.value->'achados'
  ELSE '[]'::jsonb END) a WHERE l.vigente AND a->>'estado' = 'VERIFICADO' AND coalesce(a->>'consequencia', 'ressalva') <> 'ressalva'"""
 
 
-def _frase(rx: re.Pattern, texto: str) -> str | None:
-    return next((f.strip() for f in re.split(r"(?<=[a-z0-9)»\"]\.)\s+(?=[A-ZÀ-Ú])", texto or "") if rx.search(f)), None)
+def _frase(rx: re.Pattern, texto: str, sem: re.Pattern | None = None) -> str | None:
+    """A 1ª frase em que `rx` casa; com `sem`, casa sem contar as palavras de `sem`."""
+    return next((f.strip() for f in re.split(r"(?<=[a-z0-9)»\"]\.)\s+(?=[A-ZÀ-Ú])", texto or "")
+                 if rx.search(sem.sub("", f) if sem else f)), None)
 
 
 def _prova(estado: str, texto: str, a: dict | None = None) -> dict:
@@ -109,8 +113,10 @@ def elementos(achados: list[dict], pago: float, credor: dict | None, repete: dic
         sinais.append(f"A compra era previsível: {pca.split(' (ex.:')[0]}")
     if sinais:
         out["dolo"] = {**_prova("SINAL", ". ".join(sinais), sabia[0] if sabia else None), "conhecido": bool(sabia)}
-    if sabia:                    # repetição sozinha não é erro grosseiro; documento que mostra que já se sabia, sim, é sinal dele
-        out["culpa_grave"] = _prova("SINAL", sinais[0], sabia[0])
+    # repetição sozinha não é erro grosseiro; documento que mostra que já se fora avisado, sim, é sinal dele
+    avisado = next(((a, f) for a in achados if (f := _frase(_RX_SABIA, a.get("descricao") or "", _RX_SO_APUROU))), None)
+    if avisado:
+        out["culpa_grave"] = _prova("SINAL", f"Os autos indicam aviso anterior: {avisado[1]}", avisado[0])
     return out
 
 

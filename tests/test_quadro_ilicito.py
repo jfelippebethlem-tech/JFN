@@ -132,9 +132,11 @@ def test_cache_do_quadro_cai_quando_o_codigo_muda():
 
 def test_culpa_grave_do_agente_so_com_documento_que_mostra_que_ja_se_sabia():
     xs = [_a(f"P{i}", "O6", "Preço acima do de mercado.", consequencia="debito", valor_em_risco=50.0) for i in range(5)] \
-        + [_a("S1", "O6", "O parecer jurídico alertou para o preço e o pagamento seguiu.", consequencia="debito", valor_em_risco=50.0)]
+        + [_a("S1", "O6", "O parecer jurídico alertou para o preço e o pagamento seguiu.", consequencia="debito", valor_em_risco=50.0)] \
+        + [_a("S2", "O6", "A contabilidade constatou juros e multa no pagamento.", consequencia="debito", valor_em_risco=50.0)]
     cred, lidos = _mundo(xs)
     r = {x["processo"]: x for x in Q.montar(xs, cred, {f"P{i}": "ORGAO A" for i in range(5)}, lidos)["itens"]}
+    assert _els(r["S2"], "ressarcimento_agente")["culpa_grave"] == "FALTA"       # apurar no próprio ato não é aviso prévio
     assert _els(r["P1"], "ressarcimento_agente")["culpa_grave"] == "FALTA" and _els(r["P1"], "improbidade_dano")["dolo"] == "SINAL"
     assert _els(r["S1"], "ressarcimento_agente")["culpa_grave"] == "SINAL"
     assert _els(r["S1"], "ressarcimento_empresa")["recebimento"] == "SINAL"
