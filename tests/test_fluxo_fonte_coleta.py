@@ -98,11 +98,11 @@ def test_publicar_tenta_de_novo_o_envio_que_cai(tmp_path, monkeypatch):
     chamadas = {"envio": 0}
 
     def falso(cmd, **kw):
-        if "cat >" in cmd[-1]:
+        if "instalar -" in cmd[-1]:
             chamadas["envio"] += 1
             if chamadas["envio"] < 2 or kw.get("_sempre"):
                 raise subprocess.CalledProcessError(255, cmd, stderr=b"Connection reset by peer")
-            return subprocess.CompletedProcess(cmd, 0)
+            return subprocess.CompletedProcess(cmd, 0, stdout=b"ok\n")
         return subprocess.CompletedProcess(cmd, 0, stdout="ok\n", stderr="")
     monkeypatch.setattr(FC.subprocess, "run", falso)
     monkeypatch.setattr(FC, "ESPERA_REENVIO_S", 0)
@@ -111,9 +111,50 @@ def test_publicar_tenta_de_novo_o_envio_que_cai(tmp_path, monkeypatch):
     assert r["nos"]["itcampo"] == "ok" and chamadas["envio"] == 2
 
     def sempre(cmd, **kw):
-        if "cat >" in cmd[-1]:
+        if "instalar -" in cmd[-1]:
             raise subprocess.CalledProcessError(255, cmd, stderr=b"Connection reset by peer")
         return subprocess.CompletedProcess(cmd, 0, stdout="ok\n", stderr="")
     monkeypatch.setattr(FC.subprocess, "run", sempre)
     r = FC.publicar(gz, {"itcampo": (["ssh", "x"], "bash -s", "bash -c")})
     assert "rc=255" in r["nos"]["itcampo"] and "Connection reset" in r["nos"]["itcampo"]
+
+
+def test_copia_nao_comeca_sem_espaco_e_nao_grava_o_pacote(tmp_path, monkeypatch):
+    """24/12/2026: a VM-2 (banco do motor) ficou com 0,9 GB livres durante a cópia diária."""
+    import gzip
+    import io
+    import shutil
+    import sqlite3
+    db = tmp_path / "f.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE t(x)")
+    c.commit()
+    c.close()
+    pacote = gzip.compress(db.read_bytes())
+    gz = tmp_path / "f.gz"
+    gz.write_bytes(pacote)
+    destino = tmp_path / "no" / "compliance.db"
+    assert FC.instalar_fluxo(io.BytesIO(pacote), FC._md5(gz), destino) == "ok"
+    assert [p.name for p in destino.parent.iterdir()] == ["compliance.db"]
+    antes = destino.read_bytes()
+    uso = shutil.disk_usage(tmp_path)
+    monkeypatch.setattr(shutil, "disk_usage", lambda _p: uso._replace(free=FC.FOLGA_MIN))
+    assert FC.instalar_fluxo(io.BytesIO(pacote), FC._md5(gz), destino).startswith("sem espaço")
+    assert destino.read_bytes() == antes and not list(destino.parent.glob("*.tmp"))
+    monkeypatch.undo()
+    assert "cópia anterior mantida" in FC.instalar_fluxo(io.BytesIO(pacote[:-20]), FC._md5(gz), destino)
+    assert destino.read_bytes() == antes and not list(destino.parent.glob("*.tmp"))
+
+
+def test_recusa_do_no_nao_vira_reenvio(tmp_path, monkeypatch):
+    import subprocess
+    gz = tmp_path / "f.gz"
+    gz.write_bytes(b"x")
+    envios = []
+
+    def recusa(cmd, **_kw):
+        envios.append(1)
+        return subprocess.CompletedProcess(cmd, 1, stdout="sem espaço (1.0 GB livres)\n".encode())
+    monkeypatch.setattr(FC.subprocess, "run", recusa)
+    r = FC.publicar(gz, {"vm2": (["ssh", "x"], "bash -s", "bash -c")})
+    assert r["nos"]["vm2"].startswith("sem espaço") and len(envios) == 1

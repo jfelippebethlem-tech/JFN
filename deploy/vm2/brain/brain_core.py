@@ -227,6 +227,8 @@ def remember(content: str, kind: str = "semantica", subject: str | None = None,
     prova_hash = hashlib.sha256(prova_trecho.encode()).hexdigest() if prova_trecho else None
     with pool().connection() as c, c.transaction():
         if chave and not proposta:
+            # 24/12/2026: o cliente desistia por tempo, reenviava, e as duas gravações da chave batiam no índice único (500)
+            c.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (chave,))
             ant = c.execute("SELECT id, content FROM memories WHERE chave=%s AND status='ativa'", (chave,)).fetchone()
             if ant and " ".join(ant[1].split()) == " ".join(content.split()):
                 return {"status": "duplicada", "id": ant[0], "existente": ant[1]}

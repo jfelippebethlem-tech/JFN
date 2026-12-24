@@ -77,24 +77,60 @@ def capacidades(no: str | None = None) -> dict[str, int]:
     return {CAPACIDADE: VAGAS} if PARADA.is_file() else {}
 
 
+FOLGA_MIN = 4 << 30          # o que sobra no disco do nó depois de escrever a base nova
+
+
+class _ComMd5:
+    """Entrega os bytes do .gz ao descompactador e soma o md5 no caminho (o pacote não passa pelo disco)."""
+
+    def __init__(self, f):
+        self.f, self.h = f, hashlib.md5()
+
+    def read(self, n: int = -1) -> bytes:
+        b = self.f.read(n)
+        self.h.update(b)
+        return b
+
+
 def instalar_gz(gz: Path, md5_esperado: str, destino: Path = RENOVADA) -> str:
-    """No NÓ: confere o md5 do .gz recebido, descompacta, confere o tamanho e troca atômica. 'ok' ou o motivo.
+    with open(gz, "rb") as f:
+        return instalar_fluxo(f, md5_esperado, destino)
+
+
+def instalar_fluxo(entrada, md5_esperado: str, destino: Path = RENOVADA) -> str:
+    """No NÓ: descompacta o .gz que chega, confere o md5 e o tamanho e troca atômica. 'ok' ou o motivo.
 
     23/12/2026: o quick_check da base inteira saiu DAQUI. O .gz tem o md5 do que a VM-1 gerou, a base passou no quick_check lá
     antes de virar .gz e o gzip confere CRC e tamanho ao abrir: os bytes são os mesmos. Relê-los (9,7 GB, 20 min) esvaziava a
-    memória de disco do it-campo e a vazão do texto caía de ~6 mil para ~2,6 mil por hora."""
+    memória de disco do it-campo e a vazão do texto caía de ~6 mil para ~2,6 mil por hora.
+    24/12/2026: a VM-2, que tem o banco do motor, chegou a 0,9 GB livres com o .gz e as duas bases no disco. O .gz deixou de
+    ser gravado, e sem folga a cópia nem começa."""
     import gzip
     import shutil
-    if _md5(gz) != md5_esperado:
-        return f"md5 divergente ({_md5(gz)[:12]} ≠ {md5_esperado[:12]}): cópia anterior mantida"
+    import zlib
     destino.parent.mkdir(parents=True, exist_ok=True)
     tmp = destino.with_suffix(".db.tmp")
-    with gzip.open(gz, "rb") as f, open(tmp, "wb") as o:
-        shutil.copyfileobj(f, o, 1 << 20)
-        o.flush()
-        os.fsync(o.fileno())
-        if hasattr(os, "posix_fadvise"):              # 9,7 GB recém-escritos não expulsam da memória o que os trabalhos usam
-            os.posix_fadvise(o.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+    tmp.unlink(missing_ok=True)                       # resto de uma volta interrompida
+    livre = shutil.disk_usage(destino.parent).free
+    precisa = (destino.stat().st_size * 21 // 20 if destino.is_file() else 0) + FOLGA_MIN
+    if livre < precisa:
+        return f"sem espaço ({livre / 1e9:.1f} GB livres, precisa de {precisa / 1e9:.1f}): cópia anterior mantida"
+    fonte = _ComMd5(entrada)
+    try:
+        with gzip.open(fonte, "rb") as f, open(tmp, "wb") as o:
+            shutil.copyfileobj(f, o, 1 << 20)
+            o.flush()
+            os.fsync(o.fileno())
+            if hasattr(os, "posix_fadvise"):          # 9,7 GB recém-escritos não expulsam da memória o que os trabalhos usam
+                os.posix_fadvise(o.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+    except (OSError, EOFError, zlib.error) as exc:    # BadGzipFile é OSError; disco cheio também
+        tmp.unlink(missing_ok=True)
+        return f"pacote não abriu ({type(exc).__name__}: {str(exc)[:80]}): cópia anterior mantida"
+    while fonte.read(1 << 20):
+        pass
+    if fonte.h.hexdigest() != md5_esperado:
+        tmp.unlink(missing_ok=True)
+        return f"md5 divergente ({fonte.h.hexdigest()[:12]} ≠ {md5_esperado[:12]}): cópia anterior mantida"
     c = sqlite3.connect(f"file:{tmp}?mode=ro", uri=True)
     try:
         paginas, tam = (c.execute(f"PRAGMA {x}").fetchone()[0] for x in ("page_count", "page_size"))
@@ -117,15 +153,19 @@ ENVIOS_MAX = 3
 ESPERA_REENVIO_S = 60
 
 
-def _enviar(arq: Path, cmd: list[str], timeout: int) -> None:
+def _enviar(arq: Path, cmd: list[str], timeout: int) -> str:
     """9/12/2026: o envio do .gz ao it-campo caía (4, 5 e 8/12; 300 MB passam em 12 s) e a cópia do nó venceu em
     48 h → nó sem `fonte_coleta` e o confirmar_ocr preso na VM-2. Queda de envio = nova tentativa; a última
-    falha sobe com rc + cauda do stderr (antes o motivo era cortado antes do rc)."""
+    falha sobe com rc + cauda do stderr (antes o motivo era cortado antes do rc). Devolve o que o nó respondeu: resposta
+    com motivo (md5, espaço) não é queda, e não se repete."""
     for n in range(1, ENVIOS_MAX + 1):
         try:
             with open(arq, "rb") as f:
-                subprocess.run(cmd, stdin=f, stderr=subprocess.PIPE, check=True, timeout=timeout)
-            return
+                r = subprocess.run(cmd, stdin=f, capture_output=True, timeout=timeout)
+            resposta = (r.stdout or b"").decode("utf-8", "replace").strip()
+            if r.returncode and not resposta:
+                raise subprocess.CalledProcessError(r.returncode, cmd, stderr=r.stderr)
+            return resposta
         except subprocess.CalledProcessError as exc:
             err = (exc.stderr or b"")[-200:].decode("utf-8", "replace").strip()
             if n == ENVIOS_MAX:
@@ -142,13 +182,10 @@ def publicar(gz: Path, nos: dict | None = None) -> dict:
     md5 = _md5(gz)
     out = {"md5": md5, "bytes_gz": gz.stat().st_size, "nos": {}}
     for no, (ssh, sh, shc) in (_REMOTO if nos is None else nos).items():
-        alvo = "jfn-fonte-coleta/compliance.db.gz.tmp"
         try:
-            _enviar(gz, [*ssh, f"{shc} 'mkdir -p ~/jfn-fonte-coleta && cat > ~/{alvo}'"], 7200)
-            script = (f"cd ~/JFN-worker && .venv/bin/python -m compliance_agent.fluxo.fonte_coleta instalar "
-                      f"~/{alvo} {md5}; rm -f ~/{alvo}\n")
-            r = subprocess.run([*ssh, sh], input=script, capture_output=True, text=True, timeout=3600)
-            out["nos"][no] = (r.stdout.strip().splitlines() or [f"sem saída rc={r.returncode} {r.stderr[-200:]}"])[-1]
+            r = _enviar(gz, [*ssh, f"{shc} 'cd ~/JFN-worker && .venv/bin/python -m compliance_agent.fluxo.fonte_coleta "
+                                   f"instalar - {md5}'"], 7200)
+            out["nos"][no] = (r.splitlines() or ["sem resposta do nó"])[-1]
         except (subprocess.SubprocessError, OSError) as exc:
             out["nos"][no] = f"falhou: {type(exc).__name__}: {str(exc)[:160]}"
             continue
@@ -267,7 +304,8 @@ def distribuir(origem: Path = VIVO, nos: dict[str, str] | None = None) -> dict:
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["instalar"] and len(argv) == 3:
-        r = instalar_gz(Path(argv[1]).expanduser(), argv[2])
+        r = (instalar_fluxo(sys.stdin.buffer, argv[2]) if argv[1] == "-"
+             else instalar_gz(Path(argv[1]).expanduser(), argv[2]))
         print(r)
         return 0 if r == "ok" else 1
     if argv[:1] == ["instalar_familia"] and len(argv) == 3:
