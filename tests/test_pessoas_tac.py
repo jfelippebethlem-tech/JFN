@@ -141,6 +141,11 @@ def test_quadro_filtra_as_pessoas_pela_empresa_e_pelo_processo():
     assert len(Q.filtrar(base, "11222333")["pessoas_tac"]["itens"]) == len(Q.filtrar(base, processo=P)["pessoas_tac"]["itens"]) == 1
     assert Q.filtrar(base, "99888777")["pessoas_tac"]["itens"] == []
     assert Q.filtrar({**base, "pessoas_tac": None}, "11222333")["pessoas_tac"] is None
+    x = {"cnpj_raiz": "11222333", "processos": [{"processo": P}]}
+    com = {**base, "pessoas_tac": {**base["pessoas_tac"], "diretor_socio": [x], "diretor_na_escala": [x]}}
+    for k in ("diretor_socio", "diretor_na_escala"):          # o quadro de uma empresa não aparece no dossiê de outra
+        assert Q.filtrar(com, "11222333")["pessoas_tac"][k] == Q.filtrar(com, processo=P)["pessoas_tac"][k] == [x]
+        assert Q.filtrar(com, "99888777")["pessoas_tac"][k] == []
 
 
 @pytest.mark.parametrize("depois,mes", [(" 14183 2.618,13 07/07/2026 CC", "2026-06"), (" Conta 31/08/2026 2.778,55", "2026-08"),
@@ -153,6 +158,13 @@ def test_vencimento_cortado_pela_janela_nao_vira_competencia():
     """Guia real (23/12/2026): a competência saiu como «/2026» e o vencimento da linha de cima, cortado, virava «agosto»."""
     antes = "08/2026\nMensal\n3.866,15\n309,29\n0,00\n/2026\nMARIA JOANA TESTE SOUZA\n145-1\n"
     assert PT._mes_ao_lado(antes, "\n101\n20/08/2026\nMensal\n7.395,43") == "2026-07"
+
+
+def test_horario_ao_lado_do_nome():
+    """Relatório diário real (24/12/2026), nomes trocados. Carimbo de diretor não tem hora ao lado."""
+    t = ("DIA 01 Função Nome do Médico Hora Entrada Hora Saída CLINICOS Dia MARIA JOANA TESTE SOUZA 08:10 20:00 0,00 12,00 "
+         "CLINICOS Noite MARIA JOANA TESTE SOUZA 20:00 08:00 0,00 12,00 PEDIATRIA Dia JOSÉ DE EXEMPLO 07:59 14:00 6,00 CARLOS CARIMBO SILVA Diretor Geral ID 5117")
+    assert PT.horarios(t) == {"MARIA JOANA TESTE SOUZA": 2, "JOSE DE EXEMPLO": 1}
 
 
 def test_sem_mes_do_servico_nao_cruza_e_e_dito():

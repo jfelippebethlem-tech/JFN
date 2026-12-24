@@ -69,3 +69,19 @@ def test_sem_extrato_nao_vira_outra_unidade_e_mostra_os_outros_meses():
 def test_unidade_i_nao_casa_com_unidade_ii():
     assert D.atende("para UPA 24h Campo Grande I e Campo Grande II, no período", UPA + "Campo Grande II")
     assert not D.atende("para UPA 24h Campo Grande II, no período", UPA + "Campo Grande I")
+
+
+def test_exonerar_com_traco_fecha_o_mandato():
+    ato = _ato("EXONERAR -", FULANA, "Di- retor Assistencial", UPA + "Campos dos Goytacazes")
+    assert D.mandatos([NOMEIA, ("2024-01-31", ato)])[FULANA][0]["ate"] == "2024-01-31"
+
+
+def test_diretor_na_escala_da_contratada():
+    c, _ = _base([NOMEIA, ("2026-08-05", _ato("EXONERA", FULANA, "Diretor Assistencial", UPA + "Campos dos Goytacazes"))],
+                 [(FULANA, "***123456**", "20230605")], FOLHA, TACS)
+    h = [("a", "1", "EMPRESA", "2026-07", 10.0, "sei:1", "DIA " + FULANA, 12), ("a", "1", "EMPRESA", "2026-07", 10.0, "sei:2", FULANA, 9),
+         ("b", "1", "EMPRESA", "2026-10", 20.0, "sei:3", FULANA, 4),                      # depois de sair do cargo
+         ("a", "1", "EMPRESA", "2026-07", 10.0, "sei:1", "FULANA TAVARES", 5)]            # nome incompleto não identifica
+    (x,) = D.diretor_na_escala(c, h)
+    assert (x["plantoes"], x["pago"], x["folha"], x["socio"], x["mesma_unidade"]) == (12, 10.0, ["2026-07"], True, True)
+    assert x["processos"][0]["doc_id"] == "sei:1"

@@ -15,7 +15,7 @@ import unicodedata
 from compliance_agent.identidade_pessoa import normalizar_nome
 
 FONTE = "gesperj_estado"
-_RX_ATO = re.compile(r"\b(NOMEI?A|EXONERA)R?\s+([A-ZÀ-Ú' ]{8,70}?)\s*,.{0,260}?cargo de livre provimento de ([^,]{4,60}?),?\s*com lota[cç][aã]o "
+_RX_ATO = re.compile(r"\b(NOMEI?A|EXONERA)R?\s+(?:[-–]\s+)?([A-ZÀ-Ú' ]{8,70}?)\s*,.{0,260}?cargo de livre provimento de ([^,]{4,60}?),?\s*com lota[cç][aã]o "
                      r"n[oa]s?\s+(.{5,140}?),\s*da Funda", re.S | re.I)
 _GENERICO = re.compile(r"\b(?:UNIDADE DE PRONTO ATENDIMENTO|PRONTO ATENDIMENTO|UPA|24 ?H?|HOSPITAL ESTADUAL|HOSPITAL|ESTADUAL)\b")
 
@@ -61,11 +61,48 @@ def mandatos(textos) -> dict[str, list[dict]]:
     return out
 
 
-def diretor_socio(fonte: sqlite3.Connection, alvos: list[tuple]) -> list[dict]:
-    """`alvos` = (processo, cnpj_raiz, empresa, de, ate, pago), com `de` AAAA-MM. Um item por pessoa, empresa e mandato."""
-    dirige = mandatos(fonte.execute(
+def diretores(fonte: sqlite3.Connection) -> dict[str, list[dict]]:
+    return mandatos(fonte.execute(
         "SELECT p.data_publicacao, p.texto FROM fts_doerj f JOIN publicacoes_doerj p ON p.id = f.rowid WHERE fts_doerj MATCH ?",
         ('"livre provimento" AND ("NOMEIA" OR "NOMEAR" OR "EXONERA" OR "EXONERAR")',)))
+
+
+def diretor_na_escala(fonte: sqlite3.Connection, horarios: list[tuple]) -> list[dict]:
+    """`horarios` = (processo, cnpj_raiz, empresa, de, pago, doc_id, nome, vezes). Quem dirigia unidade no mês e tem hora de entrada e
+    saída nos papéis da contratada. O papel só traz o nome: `folha` diz se a folha do Estado tem a pessoa como diretora naquele mês."""
+    dirige = {n: m for n, m in diretores(fonte).items() if len(n.split()) >= 3}
+    objeto = {str(p).replace("SEI-", ""): o or "" for p, o in fonte.execute("SELECT processo, objeto FROM doerj_tac WHERE processo IS NOT NULL")}
+    ach: dict[tuple, dict] = {}
+    for proc, raiz, empresa, de, pago, doc, nome, vezes in horarios:
+        if not de:
+            continue
+        for n, ms in dirige.items():
+            if f" {n} " not in f" {nome} ":
+                continue
+            m = next((m for m in ms if (m["de"] or "0") <= de + "-16" <= (m["ate"] or "9")), None)
+            if not m:
+                continue
+            x = ach.setdefault((n, raiz), {"nome": n, "cnpj_raiz": raiz, "empresa": empresa, "cargo": m["cargo"], "unidade": m["unidade"],
+                                           "cargo_de": m["de"], "cargo_ate": m["ate"], "processos": {}})
+            y = x["processos"].setdefault(proc, {"processo": proc, "de": de, "pago": float(pago or 0), "doc_id": doc, "plantoes": 0,
+                                                 "mesma_unidade": atende(objeto.get(proc, ""), m["unidade"])})
+            if vezes > y["plantoes"]:                    # escala e cartão repetem o mesmo plantão: vale o papel que mais mostra, sem somar
+                y |= {"plantoes": vezes, "doc_id": doc}
+    for x in ach.values():
+        x["processos"] = sorted(x["processos"].values(), key=lambda y: y["de"])
+        meses = {y["de"] for y in x["processos"]}
+        x["folha"] = sorted(meses & {c for (c,) in fonte.execute(
+            "SELECT DISTINCT competencia FROM registros_folha WHERE nome = ? AND fonte = ? AND cargo LIKE '%DIRETOR%'", (x["nome"], FONTE))})
+        x["socio"] = bool(fonte.execute("SELECT 1 FROM socios_receita WHERE cnpj_basico = ? AND nome_socio = ?", (x["cnpj_raiz"], x["nome"])).fetchone())
+        x["mesma_unidade"] = any(y["mesma_unidade"] for y in x["processos"])
+        x["plantoes"] = sum(y["plantoes"] for y in x["processos"])
+        x["pago"] = round(sum(y["pago"] for y in x["processos"]), 2)
+    return sorted(ach.values(), key=lambda x: (not x["folha"], not x["mesma_unidade"], -x["plantoes"], x["nome"]))
+
+
+def diretor_socio(fonte: sqlite3.Connection, alvos: list[tuple]) -> list[dict]:
+    """`alvos` = (processo, cnpj_raiz, empresa, de, ate, pago), com `de` AAAA-MM. Um item por pessoa, empresa e mandato."""
+    dirige = diretores(fonte)
     objeto = {str(p).replace("SEI-", ""): o or "" for p, o in fonte.execute("SELECT processo, objeto FROM doerj_tac WHERE processo IS NOT NULL")}
     por: dict[str, list[tuple]] = {}
     for a in alvos:

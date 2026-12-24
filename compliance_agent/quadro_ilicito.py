@@ -264,7 +264,9 @@ def filtrar(r: dict, cnpj: str = "", processo: str = "") -> dict:
                                     and (not p or any(y["processo"] == p for y in x["processos"]))],
                  "atesta_e_recebe": [x for x in gente.get("atesta_e_recebe", []) if (not raiz or x["cnpj_raiz"] == raiz)
                                      and (not p or any(d[0] == p for d in x["docs"] + x["docs_assina"]))],
-                 "atesto_depois": [x for x in gente.get("atesto_depois", []) if (not raiz or x["cnpj_raiz"] == raiz) and (not p or x["processo"] == p)]}
+                 "atesto_depois": [x for x in gente.get("atesto_depois", []) if (not raiz or x["cnpj_raiz"] == raiz) and (not p or x["processo"] == p)],
+                 **{k: [x for x in gente.get(k, []) if (not raiz or x["cnpj_raiz"] == raiz)
+                        and (not p or any(y["processo"] == p for y in x["processos"]))] for k in ("diretor_socio", "diretor_na_escala")}}
     return {**r, "itens": itens, "padroes": [] if raiz or p else r["padroes"], "pessoas_tac": gente,
             "tacs": [x for x in r.get("tacs", []) if not p and (not raiz or x["cnpj_raiz"] == raiz)],
             "cadeias": [x for x in r.get("cadeias", []) if (not raiz or x["cnpj_raiz"] == raiz) and (not p or p in x["processos"])],

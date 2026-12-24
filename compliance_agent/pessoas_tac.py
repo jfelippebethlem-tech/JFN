@@ -27,7 +27,7 @@ import time
 from datetime import date
 from pathlib import Path
 
-from compliance_agent.diretor_socio import diretor_socio
+from compliance_agent.diretor_socio import diretor_na_escala, diretor_socio
 from compliance_agent.identidade_pessoa import COMPATIVEL, comparar_cpf, normalizar_nome, posicoes_folha
 
 _REPO = Path(__file__).resolve().parent.parent
@@ -52,6 +52,7 @@ _RX_ATESTO = re.compile(r"\bATEST(?:O|AMOS)(?: PARA \w+ \w+(?: \w+)?)? QUE\b|MEM
 _RX_TITULO_ATESTO = re.compile(r"ATESTADO DE REALIZACAO")
 _RX_AUTORIZA = re.compile(r"\bAUTORIZO (?:A|O) (?:PAGAMENTO|EMISSAO|LIQUIDACAO|DESPESA|EXECUCAO)|APROVO E AUTORIZO|SOLICITO A EMISSAO DA NOTA DE EMPENHO")
 PERTO = 12_000
+_RX_HORARIO = re.compile(r"((?:[A-ZÀ-Ú][A-ZÀ-Ú'.]{0,19} ){3,8})\d{1,2}:\d\d \d{1,2}:\d\d")
 _RX_ASSINA = re.compile(r"assinado\s+eletronicamente\s+por\s+([^,;\d]{8,90}),\s*([^,;]{3,90}),\s*em\s+(\d\d)/(\d\d)/(20\d\d)", re.I)
 _RX_DIRECAO = re.compile(r"\b(?:DIRETOR|SUPERINTENDENTE|PRESIDENTE|SUBSECRETARIO|SECRETARIO DE ESTADO)")
 
@@ -128,6 +129,16 @@ def atestos(texto: str) -> list[tuple[str, str, str, str]]:
     return out
 
 
+def horarios(texto: str) -> dict[str, int]:
+    """Nome → quantas linhas com entrada E saída ao lado dele (escala, relatório diário, folha). Sem hora ao lado é carimbo ou rubrica."""
+    out: dict[str, int] = {}
+    for m in _RX_HORARIO.finditer(" ".join(texto.split())):
+        n = normalizar_nome(m[1])
+        if len(n.split()) >= MIN_NOME:
+            out[n] = out.get(n, 0) + 1
+    return out
+
+
 def nomeia(contexto: str, nome: str) -> bool:
     """O nome INTEIRO da folha está escrito junto do CPF."""
     n = normalizar_nome(nome)
@@ -170,7 +181,7 @@ def ler(con, prazo_s: float = 1500) -> dict:
         if time.monotonic() > fim:
             r["faltam"] = len(pend) - i
             break
-        docs, gente, quem = [], [], []
+        docs, gente, quem, hora = [], [], [], []
         for p, d, caminho, sha in pend[i:i + LOTE]:
             try:
                 corpo = E5.lateral_local(caminho).read_bytes()
@@ -185,11 +196,14 @@ def ler(con, prazo_s: float = 1500) -> dict:
             t = E5.QUEBRA.join(lat["compostas"]) if lat.get("compostas") else E5.texto_composto(lat)
             gente += [(p, d, *x) for x in pessoas(t)]
             quem += [(p, d, *x) for x in atestos(t)]
+            hora += [(p, d, n, v) for n, v in horarios(t).items()]
         with con.transaction(), con.cursor() as cur:
             cur.executemany("DELETE FROM tac_pessoa WHERE processo = %s AND doc_id = %s", [x[:2] for x in docs])
             cur.executemany("INSERT INTO tac_pessoa(processo, doc_id, cpf6, contexto, peca, mes) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING", gente)
             cur.executemany("DELETE FROM tac_atesto WHERE processo = %s AND doc_id = %s", [x[:2] for x in docs])
             cur.executemany("INSERT INTO tac_atesto(processo, doc_id, nome, cargo, em, papel) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING", quem)
+            cur.executemany("DELETE FROM tac_horario WHERE processo = %s AND doc_id = %s", [x[:2] for x in docs])
+            cur.executemany("INSERT INTO tac_horario(processo, doc_id, nome, vezes) VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING", hora)
             cur.executemany("INSERT INTO tac_lido VALUES (%s,%s,%s) ON CONFLICT (processo, doc_id) DO UPDATE SET lateral_sha = excluded.lateral_sha", docs)
         r["lidos"] += len(docs)
         r["pessoas"] += len(gente)
@@ -357,13 +371,15 @@ def main(argv: list[str] | None = None) -> int:
                     j["atesta_e_recebe"] = atesta_e_recebe(fonte, linhas, assinam)
                     j["atesto_depois"] = atesto_depois(fonte, assinam)
                     j["diretor_socio"] = diretor_socio(fonte, con.execute("SELECT processo, cnpj_raiz, empresa, de, ate, pago FROM tac_alvo").fetchall())
+                    j["diretor_na_escala"] = diretor_na_escala(fonte, con.execute(
+                        "SELECT a.processo, a.cnpj_raiz, a.empresa, a.de, a.pago, h.doc_id, h.nome, h.vezes FROM tac_horario h JOIN tac_alvo a USING (processo)").fetchall())
                     j["com_atesto"] = len({a[0] for a in assinam if a[6] == "atestou"})
                     j["lidos"] = con.execute("SELECT count(*) FROM tac_lido").fetchone()[0]
                     j["em"] = time.strftime("%Y-%m-%dT%H:%M:%S")
                     tmp = SAIDA.with_suffix(".tmp")
                     tmp.write_text(json.dumps(j, ensure_ascii=False), encoding="utf-8")
                     os.replace(tmp, SAIDA)
-                    listas = ("atesta_e_recebe", "atesto_depois", "diretor_socio")
+                    listas = ("atesta_e_recebe", "atesto_depois", "diretor_socio", "diretor_na_escala")
                     r = {k: v for k, v in j.items() if k not in ("itens", "ressalva", *listas)} | {
                         k: len(j[k]) for k in listas}
             finally:
