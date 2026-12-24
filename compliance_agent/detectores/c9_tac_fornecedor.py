@@ -7,8 +7,8 @@ do valor via TAC), LEFE (81,1%) e o grupo Caneca passavam com todos os detectore
 fornecedor `nao_avaliavel`.
 
 Mecanismo: pagamento por Termo de Ajuste de Contas/indenização/reconhecimento de dívida é
-regularização *a posteriori* (art. 59, par. único, Lei 8.666; jurisprudência TCU sobre
-emergência fabricada por desídia) — sem certame, sem habilitação, preço sem disputa. Ser pago
+regularização *a posteriori* (Lei 14.133/2021, arts. 95, § 2º, e 149; antes, Lei 8.666, art. 59,
+par. único; jurisprudência TCU sobre emergência fabricada por desídia) — sem certame, sem habilitação, preço sem disputa. Ser pago
 assim UMA vez é sanável; ser pago majoritariamente assim, por anos, indica que o vínculo com o
 órgão não passa pelo dever de licitar (vício do ÓRGÃO, com o fornecedor como beneficiário).
 
