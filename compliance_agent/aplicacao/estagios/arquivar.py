@@ -381,9 +381,13 @@ def obter_fila_legada() -> set[str]:
 def conferir(con, ef: dict) -> dict:
     if ef.get("ja_na_porta"):                    # legado guardado por outro nó: nada a liberar aqui
         if not ef.get("rel"):                    # achado pelo sha: o índice ainda o confirma e aqui não há original
-            aqui = [cam for _, cam in BO.copias(con, ef["sha256"]) if "/jfn-frio/" not in str(cam)]
+            # 24/12/2026: o mesmo PDF na pasta de OUTRO processo tem arquivamento próprio (60 reprovados sem perda), e nome
+            # reaproveitado pela recaptura não é o original: conta só a pasta deste processo, com o conteúdo conferido
+            pasta = f"integra_{ef['processo'].replace('/', '_')}"
+            aqui = [Path(cam) for _, cam in BO.copias(con, ef["sha256"]) if "/jfn-frio/" not in str(cam)
+                    and any(x == pasta or x.startswith(pasta + "__") for x in Path(cam).parts)]
             c = {"copia_na_porta": na_porta_pelo_indice(con, ef["sha256"]) is not None,
-                 "sem_original_local": not any(Path(x).is_file() for x in aqui)}
+                 "sem_original_local": not any(x.is_file() and T.sha256_arquivo(x) == ef["sha256"] for x in aqui)}
             c["ok"] = all(c.values())
             return c
         c = {"copia_na_porta": na_porta_legado(ef["rel"]) is not None,

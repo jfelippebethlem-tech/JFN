@@ -290,13 +290,18 @@ def test_ultima_copia_no_cache_e_arquivada_e_nao_descartada(pg, tmp_path, monkey
 
 
 def test_conferencia_do_achado_pelo_sha(tmp_path, monkeypatch):
+    """24/12/2026: 60 reprovados sem perda — o mesmo PDF estava na pasta de OUTRO processo, que tem arquivamento próprio."""
     from compliance_agent import armazenamento as AR
-    pdf = tmp_path / "integra_1/050.pdf"
-    monkeypatch.setattr(E7.BO, "copias", lambda con, sha: [("vm3", str(pdf))])
-    db = _indice(tmp_path, "i.db", str(pdf))
+    meu, irmao = tmp_path / "integra_1_2_2026/050.pdf", tmp_path / "integra_9_9_2026/050.pdf"
+    monkeypatch.setattr(E7.BO, "copias", lambda con, sha: [("vm3", str(meu)), ("vm3", str(irmao))])
+    db = _indice(tmp_path, "i.db", str(meu))
     monkeypatch.setattr(AR, "bancos", lambda: [db])
-    ef = {"ja_na_porta": True, "sha256": "a" * 64}
-    assert E7.conferir(None, ef)["ok"] is True
-    pdf.parent.mkdir()
-    pdf.write_bytes(b"x")                                # o original apareceu no disco: ainda há o que arquivar
-    assert E7.conferir(None, ef)["ok"] is False
+    for p in (meu, irmao):
+        p.parent.mkdir(parents=True)
+    irmao.write_bytes(b"%PDF")
+    ef = {"ja_na_porta": True, "sha256": T.sha256_arquivo(irmao), "processo": "1/2/2026"}
+    assert E7.conferir(None, ef)["ok"] is True                # só o irmão tem o arquivo
+    meu.write_bytes(b"%PDF outro conteudo")
+    assert E7.conferir(None, ef)["ok"] is True                # nome reaproveitado pela recaptura não é o original
+    meu.write_bytes(b"%PDF")
+    assert E7.conferir(None, ef)["sem_original_local"] is False      # o original deste processo voltou: há o que liberar
