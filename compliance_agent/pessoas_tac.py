@@ -44,6 +44,10 @@ _RX_DATA = re.compile(r"(?<!\d)([0-3]\d)/(0[1-9]|1[0-2])/(20\d\d)(?!\d)")
 _RX_FORA = re.compile(r"CONTRATO SOCIAL|ALTERACAO CONTRATUAL|QUADRO SOCIETARIO|JUNTA COMERCIAL|PROCURACAO")
 _RX_FOLHA = re.compile(r"CONTROLE DE PRODUCAO|(?:FOLHA|REGISTRO|CONTROLE|CARTAO|ESPELHO) (?:INDIVIDUAL )?DE (?:PONTO|FREQUENCIA|PRESENCA)")
 _RX_ESCALA = re.compile(r"\bESCALA\b")
+# «conforme atesto constante» só CITA o atesto; aqui conta o papel que atesta e o que autoriza
+_RX_ATESTO = re.compile(r"\bATEST(?:O|AMOS)(?: PARA \w+ \w+(?: \w+)?)? QUE\b|ATESTADO DE REALIZACAO|MEMBROS DA COMISSAO DE FISCALIZACAO")
+_RX_AUTORIZA = re.compile(r"\bAUTORIZO (?:A|O) (?:PAGAMENTO|EMISSAO|LIQUIDACAO|DESPESA|EXECUCAO)|APROVO E AUTORIZO|SOLICITO A EMISSAO DA NOTA DE EMPENHO")
+_RX_ASSINA = re.compile(r"assinado\s+eletronicamente\s+por\s+([^,;\d]{8,90}),\s*([^,;]{3,90}),\s*em\s+(\d\d)/(\d\d)/(20\d\d)", re.I)
 _RX_DIRECAO = re.compile(r"\b(?:DIRETOR|SUPERINTENDENTE|PRESIDENTE|SUBSECRETARIO|SECRETARIO DE ESTADO)")
 
 
@@ -68,12 +72,15 @@ def peca(texto: str, n_cpf: int) -> str | None:
 def _mes_ao_lado(antes: str, depois: str) -> str:
     """Mês do salário escrito junto do CPF: a competência da guia de FGTS ou, no extrato do banco, a data do pagamento (até o
     dia 10 paga o mês anterior; do dia 25 em diante, o próprio). '' quando o documento não diz."""
+    antes = antes.split(None, 1)[-1] if antes else ""       # a janela pode cortar «20/08/2026» e deixar «08/2026» na ponta
     if m := _RX_COMP.search(depois[:25]):
         return f"{m[2]}-{m[1]}"
     if m := (_RX_COMP.findall(antes) or [None])[-1]:
         return f"{m[1]}-{m[0]}"
     if m := _RX_DATA.search(depois):
         d, n = int(m[1]), int(m[3]) * 12 + int(m[2]) - 1
+        if re.match(r"\s*Mensal", depois[m.end():], re.I):    # guia de FGTS: o depósito mensal vence no mês seguinte ao do salário
+            return _mes(n - 1)
         if d <= 10 or d >= 25:
             return _mes(n - (d <= 10))
     return ""
@@ -97,6 +104,17 @@ def pessoas(texto: str) -> list[tuple[str, str, str, str]]:
             ach.setdefault((s, mes), normalizar_nome(texto[max(0, m.start() - 60):m.end() + 110]))
     p = peca(texto, len({s for s, _ in ach}))
     return [(s[3:9], ctx, p, mes if p == "lista" else "") for (s, mes), ctx in ach.items()] if p else []
+
+
+def atestos(texto: str) -> list[tuple[str, str, str, str]]:
+    """[(nome, cargo, AAAA-MM-DD, atestou|autorizou)] de quem assinou o papel que atesta o serviço ou autoriza o pagamento.
+    «Usuário externo» é a própria empresa assinando."""
+    ass = {normalizar_nome(m[1]): (normalizar_nome(m[2]), f"{m[5]}-{m[4]}-{m[3]}") for m in _RX_ASSINA.finditer(texto)}
+    if not ass:
+        return []
+    t = normalizar_nome(texto)
+    papel = "atestou" if _RX_ATESTO.search(t) else "autorizou" if _RX_AUTORIZA.search(t) else None
+    return [(n, c, em, papel) for n, (c, em) in ass.items() if papel and len(n.split()) >= MIN_NOME and "EXTERNO" not in c]
 
 
 def nomeia(contexto: str, nome: str) -> bool:
@@ -134,14 +152,14 @@ _SQL_LER = """SELECT DISTINCT ON (a.ate, a.pago, t.processo, t.doc_id) t.process
 def ler(con, prazo_s: float = 1500) -> dict:
     """Lê o que mudou desde a última vez. Texto que não está neste nó é CONTADO e fica para a próxima rodada."""
     from compliance_agent.aplicacao.estagios import texto as E5
-    fim, r = time.monotonic() + prazo_s, {"lidos": 0, "pessoas": 0, "ausentes": 0, "de_outra_versao": 0, "faltam": 0}
+    fim, r = time.monotonic() + prazo_s, {"lidos": 0, "pessoas": 0, "atestos": 0, "ausentes": 0, "de_outra_versao": 0, "faltam": 0}
     visto = {(p, d): s for p, d, s in con.execute("SELECT processo, doc_id, lateral_sha FROM tac_lido")}
     pend = [x for x in con.execute(_SQL_LER).fetchall() if visto.get((x[0], x[1])) != x[3]]
     for i in range(0, len(pend), LOTE):              # o banco fica em outra máquina: uma ida por documento levava 2 h
         if time.monotonic() > fim:
             r["faltam"] = len(pend) - i
             break
-        docs, gente = [], []
+        docs, gente, quem = [], [], []
         for p, d, caminho, sha in pend[i:i + LOTE]:
             try:
                 corpo = E5.lateral_local(caminho).read_bytes()
@@ -153,13 +171,18 @@ def ler(con, prazo_s: float = 1500) -> dict:
                 continue
             lat = json.loads(corpo)
             docs.append((p, d, sha))
-            gente += [(p, d, *x) for x in pessoas(E5.QUEBRA.join(lat["compostas"]) if lat.get("compostas") else E5.texto_composto(lat))]
+            t = E5.QUEBRA.join(lat["compostas"]) if lat.get("compostas") else E5.texto_composto(lat)
+            gente += [(p, d, *x) for x in pessoas(t)]
+            quem += [(p, d, *x) for x in atestos(t)]
         with con.transaction(), con.cursor() as cur:
             cur.executemany("DELETE FROM tac_pessoa WHERE processo = %s AND doc_id = %s", [x[:2] for x in docs])
             cur.executemany("INSERT INTO tac_pessoa(processo, doc_id, cpf6, contexto, peca, mes) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING", gente)
+            cur.executemany("DELETE FROM tac_atesto WHERE processo = %s AND doc_id = %s", [x[:2] for x in docs])
+            cur.executemany("INSERT INTO tac_atesto(processo, doc_id, nome, cargo, em, papel) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING", quem)
             cur.executemany("INSERT INTO tac_lido VALUES (%s,%s,%s) ON CONFLICT (processo, doc_id) DO UPDATE SET lateral_sha = excluded.lateral_sha", docs)
         r["lidos"] += len(docs)
         r["pessoas"] += len(gente)
+        r["atestos"] += len(quem)
     return r
 
 
@@ -216,6 +239,47 @@ def cruzar(fonte: sqlite3.Connection, linhas: list[tuple]) -> dict:
             "folha_de": min(meses, default=None), "folha_ate": max(meses, default=None), "ressalva": RESSALVA}
 
 
+def atesta_e_recebe(fonte: sqlite3.Connection, linhas: list[tuple], assinam: list[tuple]) -> list[dict]:
+    """Quem atesta o serviço ou autoriza o pagamento de uma empresa e está na relação de pessoal DELA, em qualquer ano e processo.
+
+    `assinam` = (processo, cnpj_raiz, doc_id, nome, cargo, AAAA-MM-DD, papel). Se a folha do Estado tem a pessoa, o CPF da relação
+    tem de ser o dela: o diretor carimba a escala, e o nome dele cai ao lado do CPF de um plantonista. Se a folha não tem, vale só
+    o nome (`cpf_confere` falso) e só em guia de FGTS ou relação bancária, onde não há carimbo."""
+    por: dict[str, dict[str, list]] = {}
+    for proc, raiz, doc, nome, cargo, em, papel in assinam:
+        por.setdefault(raiz, {}).setdefault(nome, []).append((em, proc, doc, cargo, papel))
+    rx = {raiz: re.compile(r"\b(?:" + "|".join(sorted(map(re.escape, nomes), key=len, reverse=True)) + r")\b") for raiz, nomes in por.items()}
+    ach: dict[tuple[str, str], dict] = {}
+    for proc, raiz, empresa, de, _ate, _pago, doc, cpf6, ctx, pc, mes in linhas:
+        if raiz in rx:
+            for nome in set(rx[raiz].findall(ctx)):
+                x = ach.setdefault((raiz, nome), {"nome": nome, "cnpj_raiz": raiz, "empresa": empresa, "_v": {}})
+                x["_v"].setdefault(cpf6, []).append((mes or de or "", pc, proc, doc))
+    nomes = sorted({n for _, n in ach})
+    dela: dict[str, set[str]] = {}
+    for cpf, n in fonte.execute(f"SELECT DISTINCT cpf, nome FROM registros_folha WHERE fonte = ? AND nome IN ({','.join('?' * len(nomes))})",
+                                (FONTE, *nomes)):
+        dela.setdefault(n, set()).add(cpf[2:8])
+    itens = []
+    for (raiz, nome), x in ach.items():
+        v = x.pop("_v")
+        confere = nome in dela
+        vinc = [y for c, ys in v.items() for y in ys if (c in dela[nome] if confere else y[1] == "lista")]
+        if not vinc:
+            continue
+        ass, meses = sorted(por[raiz][nome]), sorted({y[0] for y in vinc if y[0]})
+        itens.append({**x, "cpf_confere": confere, "cargo": ass[-1][3], "papeis": sorted({a[4] for a in ass}),
+                      "assinaturas": len({a[1:3] for a in ass}), "assina_de": ass[0][0], "assina_ate": ass[-1][0], "meses": meses,
+                      # do último mês na folha da empresa à 1ª assinatura; zero ou menos = ao mesmo tempo
+                      "distancia": _num(ass[0][0]) - _num(meses[-1]) if meses else None, "pecas": sorted({y[1] for y in vinc}),
+                      "docs": sorted({(y[2], y[3]) for y in vinc})[:20], "docs_assina": sorted({a[1:3] for a in ass})[:20]})
+    return sorted(itens, key=lambda x: (not x["cpf_confere"], abs(x["distancia"]) if x["distancia"] is not None else 999, -x["assinaturas"], x["nome"]))
+
+
+_SQL_ASSINAM = """SELECT t.processo, a.cnpj_raiz, t.doc_id, t.nome, t.cargo, to_char(t.em, 'YYYY-MM-DD'), t.papel
+ FROM tac_atesto t JOIN tac_alvo a USING (processo)"""
+
+
 def ler_saida() -> dict | None:
     """O último cruzamento gravado, ou None (INDISPONÍVEL) se nunca rodou."""
     try:
@@ -244,13 +308,15 @@ def main(argv: list[str] | None = None) -> int:
                 if a.passo == "alvos":
                     r = {"alvos": gravar_alvos(con, alvos(fonte))}
                 else:
-                    j = cruzar(fonte, con.execute(_SQL_CRUZAR).fetchall())
+                    linhas = con.execute(_SQL_CRUZAR).fetchall()
+                    j = cruzar(fonte, linhas)
+                    j["atesta_e_recebe"] = atesta_e_recebe(fonte, linhas, con.execute(_SQL_ASSINAM).fetchall())
                     j["lidos"] = con.execute("SELECT count(*) FROM tac_lido").fetchone()[0]
                     j["em"] = time.strftime("%Y-%m-%dT%H:%M:%S")
                     tmp = SAIDA.with_suffix(".tmp")
                     tmp.write_text(json.dumps(j, ensure_ascii=False), encoding="utf-8")
                     os.replace(tmp, SAIDA)
-                    r = {k: v for k, v in j.items() if k not in ("itens", "ressalva")}
+                    r = {k: v for k, v in j.items() if k not in ("itens", "ressalva", "atesta_e_recebe")} | {"atesta_e_recebe": len(j["atesta_e_recebe"])}
             finally:
                 fonte.close()
     finally:

@@ -30,6 +30,17 @@ CREATE TABLE IF NOT EXISTS tac_pessoa (
 );
 CREATE INDEX IF NOT EXISTS tac_pessoa_cpf6 ON tac_pessoa(cpf6);
 
+-- quem assinou o atesto do serviço ou a autorização do pagamento (nome e cargo como o SEI imprime)
+CREATE TABLE IF NOT EXISTS tac_atesto (
+    processo  text NOT NULL,
+    doc_id    text NOT NULL,
+    nome      text NOT NULL,
+    cargo     text NOT NULL,
+    em        date NOT NULL,
+    papel     text NOT NULL,                                -- atestou | autorizou
+    PRIMARY KEY (processo, doc_id, nome)
+);
+
 CREATE TABLE IF NOT EXISTS tac_lido (
     processo    text NOT NULL,
     doc_id      text NOT NULL,

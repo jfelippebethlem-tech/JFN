@@ -93,6 +93,33 @@ def test_mes_de_entrada_ou_saida_do_cargo_pede_conferencia():
     assert x["conferir_data"]
 
 
+ATESTO = ("ATESTADO DE REALIZAÇÃO DOS SERVIÇOS ... ATESTO que os serviços foram prestados. Documento assinado eletronicamente por "
+          "Maria Joana Teste Souza, Diretoria Administrativa e Recursos Humanos, em 09/09/2026, às 15:34, conforme horário")
+
+
+def test_quem_atesta_e_esta_na_relacao_da_empresa():
+    ass = [(P, "11222333", "sei:9", *x) for x in PT.atestos(ATESTO)]
+    assert [x[3:] for x in ass] == [("MARIA JOANA TESTE SOUZA", "DIRETORIA ADMINISTRATIVA E RECURSOS HUMANOS", "2026-09-09", "atestou")]
+    x, = PT.atesta_e_recebe(_folha(DIR), _linha(GUIA, de="2026-08"), ass)
+    assert x["cpf_confere"] and x["meses"] == ["2026-07"] and x["assina_de"] == "2026-09-09" and x["distancia"] == 2 and "982247" not in json.dumps(x)
+    assert PT.atesta_e_recebe(_folha(), _linha(GUIA, de="2026-08"), ass)[0]["cpf_confere"] is False       # só o nome: fica dito
+    assert PT.atesta_e_recebe(_folha(DIR), _linha(GUIA, de="2026-08"), [(P, "99888777", *ass[0][2:])]) == []   # atestou outra empresa
+
+
+def test_carimbo_do_diretor_na_escala_nao_e_emprego():
+    ass = [(P, "11222333", "sei:9", *x) for x in PT.atestos(ATESTO)]
+    escala = FOLHA.replace("Controle de Produção do Associado", "ESCALA").replace(CPF, OUTRO)      # nome dela, CPF do plantonista
+    assert PT.atesta_e_recebe(_folha(DIR), _linha(escala), ass) == []
+    assert PT.atesta_e_recebe(_folha(), _linha(escala), ass) == []                                  # sem a folha para conferir, também não
+
+
+def test_papel_da_assinatura():
+    sem = ATESTO.replace("ATESTADO DE REALIZAÇÃO DOS SERVIÇOS", "DESPACHO")
+    assert PT.atestos(sem.replace("ATESTO que os serviços foram prestados", "Conforme atesto constante nos autos, encaminho")) == []
+    assert PT.atestos(sem.replace("ATESTO que os serviços foram prestados", "aprovo e autorizo o pagamento"))[0][3] == "autorizou"
+    assert PT.atestos(ATESTO.replace("Diretoria Administrativa e Recursos Humanos", "Usuário Externo")) == []
+
+
 def test_mes_furado_da_folha_nao_e_saida_do_cargo():
     f = _cargo("2026-06", "2026-08")
     f.execute("INSERT INTO registros_folha SELECT cpf, nome, orgao_nome, cargo, vinculo, '2026-05', fonte FROM registros_folha WHERE nome LIKE 'MARIA%' LIMIT 1")
@@ -114,6 +141,12 @@ def test_mes_pela_data_do_pagamento(depois, mes):
     assert PT._mes_ao_lado("", depois) == mes
 
 
+def test_vencimento_cortado_pela_janela_nao_vira_competencia():
+    """Guia real (23/12/2026): a competência saiu como «/2026» e o vencimento da linha de cima, cortado, virava «agosto»."""
+    antes = "08/2026\nMensal\n3.866,15\n309,29\n0,00\n/2026\nMARIA JOANA TESTE SOUZA\n145-1\n"
+    assert PT._mes_ao_lado(antes, "\n101\n20/08/2026\nMensal\n7.395,43") == "2026-07"
+
+
 def test_sem_mes_do_servico_nao_cruza_e_e_dito():
     r = PT.cruzar(_folha(DIR), _linha(FOLHA, de=None))
     assert r["itens"] == [] and r["sem_mes"] == 1
@@ -130,13 +163,14 @@ def test_le_uma_vez_e_conta_o_que_nao_esta_no_no(pg, tmp_path, monkeypatch):  # 
     con, _ = pg
     assert PT.gravar_alvos(con, [(P, "11222333", "EMPRESA X", "2026-10", "2026-10", 1000)]) == 1
     arq = tmp_path / "a.json"
-    arq.write_text(json.dumps({"compostas": [FOLHA + "\n" + OUTRO]}), encoding="utf-8")
+    arq.write_text(json.dumps({"compostas": [FOLHA + "\n" + OUTRO + "\n" + ATESTO]}), encoding="utf-8")
     sha = E5.sha256_bytes(arq.read_bytes())
     for doc, lat, s in (("sei:1", str(arq), sha), ("sei:2", str(tmp_path / "x.json"), "z"), ("sei:3", str(arq), "velho")):
         con.execute("INSERT INTO transformacao(processo, doc_id, tipo, entrada_sha, saida_sha, motor, versao_motor, parametros) "
                     "VALUES (%s,%s,'ocr','a','b','m','1',%s)", (P, doc, json.dumps({"lateral": lat, "lateral_sha": s})))
     monkeypatch.setattr(E5, "lateral_local", lambda g: __import__("pathlib").Path(g))
-    assert PT.ler(con) == {"lidos": 1, "pessoas": 2, "ausentes": 1, "de_outra_versao": 1, "faltam": 0}
+    assert PT.ler(con) == {"lidos": 1, "pessoas": 2, "atestos": 1, "ausentes": 1, "de_outra_versao": 1, "faltam": 0}
     assert PT.ler(con)["lidos"] == 0
+    assert con.execute(PT._SQL_ASSINAM).fetchall()[0][3:] == ("MARIA JOANA TESTE SOUZA", "DIRETORIA ADMINISTRATIVA E RECURSOS HUMANOS", "2026-09-09", "atestou")
     r = PT.cruzar(_folha(DIR), con.execute(PT._SQL_CRUZAR).fetchall())
     assert [x["nome"] for x in r["itens"]] == ["MARIA JOANA TESTE SOUZA"]
