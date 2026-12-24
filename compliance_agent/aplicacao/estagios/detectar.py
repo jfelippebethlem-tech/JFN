@@ -313,11 +313,13 @@ def gravar(con, esquema: str, did: str, versao: str, escopo: str, rodada: str, a
     from psycopg.types.json import Jsonb
 
     from compliance_agent.adaptadores.achados import gravar as gravar_achados
+    ja = {h.strip() for (h,) in con.execute(f'SELECT entradas_hash FROM "{esquema}".execucao_regra WHERE regra_id = %s '
+                                            "AND regra_versao = %s AND origem LIKE %s", (did, versao, f"e10:{did}:{escopo}:%"))}
     r = gravar_achados(con, esquema, achados)
     # 9/12/2026: o achado IGUAL ao de uma rodada anterior (mesma origem e hash de entradas) bate no ON CONFLICT e
     # ficava com o `resultado` (rodada, vínculo) da rodada velha — a conferência contava só os novos (declarou 102,
     # contou 84: 4 detectores em falhou_efeito). A rodada atual passa a marcar todos os seus achados; o que deixou de
-    # disparar segue com a rodada em que disparou.
+    # disparar segue com a rodada em que disparou e sai da triagem (abaixo).
     con.cursor().executemany(
         f'UPDATE "{esquema}".execucao_regra SET resultado = %s WHERE origem = %s AND regra_id = %s '
         "AND regra_versao = %s AND entradas_hash = %s AND resultado IS DISTINCT FROM %s",
@@ -330,7 +332,17 @@ def gravar(con, esquema: str, did: str, versao: str, escopo: str, rodada: str, a
         f'INSERT INTO "{esquema}".execucao_regra (regra_id, regra_versao, processo, entradas_hash, resultado, origem) '
         "VALUES (%s,%s,NULL,%s,%s,%s) ON CONFLICT (origem, regra_id, regra_versao, entradas_hash) DO NOTHING "
         "RETURNING id", (did, versao, eh, Jsonb(res), origem(did, escopo, "resumo"))).fetchone()
-    return {"achados_novos": r["gravados"], "resumo_novo": novo is not None}
+    # 24/12/2026: o que esta rodada não repete (dado ou regra mudou) vira `arquivado`, e volta se tornar a disparar. Sem
+    # entrada lida nada sai: fonte vazia não é prova de que o achado sumiu.
+    def muda(de: str, para: str, quais: str) -> int:
+        return con.execute(
+            f'UPDATE "{esquema}".achado a SET status = %s FROM "{esquema}".execucao_regra e WHERE e.id = a.execucao_regra_id '
+            f"AND a.status = %s AND e.origem LIKE %s AND e.resultado ->> 'rodada' {quais} %s",
+            (para, de, f"e10:{did}:{escopo}:%", rodada)).rowcount
+    voltaram = muda("arquivado", "triagem", "=")
+    saiu = muda("triagem", "arquivado", "IS DISTINCT FROM") if (resumo.get("entrada") or {}).get("estado") == "OK" else 0
+    return {"achados_novos": r["gravados"], "resumo_novo": novo is not None, "voltaram": voltaram, "arquivados": saiu,
+            "processos_novos": processos_vinculados([a for a in achados if a.execucao.entradas_hash not in ja])}
 
 
 # ── estágio (contrato do §3.2) ──────────────────────────────────────────────────────────────────────────────────
@@ -366,13 +378,14 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         src.close()
     novos = g["achados_novos"]
     procs = processos_vinculados(achados)
-    # o evento suja o E11 de CADA processo ligado (chave = processo canônico) — além do `achados` do detector
+    # o evento suja o E11 de cada processo ligado a achado NOVO (chave = processo canônico; os demais já o receberam) — além do `achados` do detector
     eventos = ([{"fonte": "detectar", "tipo": "achados", "chave": f"{did}:{escopo}"}]
                + [{"fonte": "detectar", "tipo": "achado_processo", "chave": p,
-                   "detalhe": {"detector": did, "escopo": escopo, "rodada": rodada}} for p in procs]) if novos else []
+                   "detalhe": {"detector": did, "escopo": escopo, "rodada": rodada}} for p in g["processos_novos"]]) if (
+        novos or g["voltaram"] or g["arquivados"]) else []        # só saiu ou voltou: refaz o caso, sem repagar a perícia
     return Resultado(efeito={"detector": did, "escopo": escopo, "exercicio": ex, "versao": versao, "rodada": rodada,
                              "esquema": esq, "achados": len(achados), "achados_novos": novos,
-                             "resumo_novo": g["resumo_novo"], "segundos": round(time.monotonic() - t0, 1),
+                             "resumo_novo": g["resumo_novo"], "arquivados": g["arquivados"], "segundos": round(time.monotonic() - t0, 1),
                              "com_processo": resumo["vinculo_processo"]["VINCULADO"],
                              "processo_indisponivel": resumo["vinculo_processo"]["INDISPONIVEL"],
                              "processos_ligados": len(procs),

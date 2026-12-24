@@ -79,7 +79,7 @@ def sinais_e10(processo: str, con=None) -> list[dict]:
     try:
         rows = con.execute(
             f'SELECT e.regra_id, a.estado, a.observacao, a.hipoteses_alternativas FROM "{esq}".execucao_regra e '
-            f'JOIN "{esq}".achado a ON a.execucao_regra_id = e.id WHERE a.estado IN (\'INDICIO\', \'INCERTO\') AND '
+            f'JOIN "{esq}".achado a ON a.execucao_regra_id = e.id WHERE a.status <> \'arquivado\' AND a.estado IN (\'INDICIO\', \'INCERTO\') AND '
             # pelos DÍGITOS: o E10 grava `SEI-310003/…` e `310003/…` (medido 4/12); a perícia usa a forma sem prefixo
             "(regexp_replace(coalesce(e.processo, ''), '\\D', '', 'g') = %s OR EXISTS (SELECT 1 FROM "
             "jsonb_array_elements(coalesce(e.resultado->'vinculo_processo'->'processos', '[]'::jsonb)) x "

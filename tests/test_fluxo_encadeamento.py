@@ -214,6 +214,24 @@ def test_expandir_cria_um_job_por_versao_e_confere(con, esquema_tmp, monkeypatch
     assert not X.ESTAGIO.efeito(payload, ctx, r)
 
 
+@precisa_pg
+@pytest.mark.parametrize("tipo,reabre", [("detectar", True), ("caso", True), ("conferir", False)])
+def test_expandir_reabre_o_que_nao_gasta_ia(con, esquema_tmp, monkeypatch, tipo, reabre):
+    """24/12/2026: a E9 mudou 4 vezes desde 09/12 e nenhum detector rodou: a chave só trazia a versão da regra e o job já
+    estava `feito` («criados 0, ja_existentes 9»). Mudança de DADO refaz detector e caso (só código); conferir (Opus), não."""
+    from compliance_agent.aplicacao.estagios import Contexto
+    from compliance_agent.fluxo import expandir as X
+    monkeypatch.setenv(fila.ENV_ESQUEMA, esquema_tmp)
+    monkeypatch.setenv("JFN_EVIDENCIAS_DSN", DSN)
+    monkeypatch.setattr(X, "_gerar", lambda t, p: [(f"{t}:a", {"v": 2})])
+    fila.enfileirar(con, tipo, f"{tipo}:a", {"v": 1})
+    con.execute("UPDATE jobs SET estado = 'feito', concluido_em = now()")
+    ctx = Contexto(no="vm1", tipo=f"expandir:{tipo}", chave="k", ficha=1, tentativa=1)
+    r = X.ESTAGIO.handler({"alvo": {"tipo": tipo}}, ctx)
+    assert r.efeito["criados"] == int(reabre)
+    assert con.execute("SELECT estado, payload->>'v' FROM jobs").fetchone() == (("fila", "2") if reabre else ("feito", "1"))
+
+
 # ── filho e supervisor ──
 def _estagio_falso(monkeypatch, handler=None, efeito=None):
     from compliance_agent.aplicacao.estagios import Estagio

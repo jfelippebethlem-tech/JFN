@@ -11,6 +11,8 @@ mora no PG/código do estágio. As rotas que expandem estão em config/fluxo.yam
   · `expandir:conferir` — `detectar/achados` → um `conferir:achado:<id>` por achado da rodada (o E12 decide por risco);
   · `expandir:caso`     — `detectar/achados` → um `caso:processo:<p>` / `caso:cnpj:<c>` por processo/CNPJ que os
     achados da rodada citam (campos nomeados, igualdade de valor — `citados`).
+`detectar` e `caso` só gastam código: a chave que já terminou REABRE (24/12/2026: a E9 mudou 4 vezes e nenhum detector
+rodou, porque a chave só traz a versão da regra). `conferir` gasta Opus: a chave feita fica feita.
 O payload traz `alvo` = {tipo, contrato, payload base} dos jobs criados (o planejador os tirou do yaml). Idempotente
 pela chave (fila.enfileirar); efeito conferido em outra leitura: TODA chave declarada existe na fila com o tipo certo.
 """
@@ -59,7 +61,7 @@ def _gerar(tipo: str, payload: dict) -> list[tuple[str, dict]]:
             if tipo == "conferir":
                 ids = sorted({i for (i,) in con.execute(
                     "SELECT a.id FROM achado a JOIN execucao_regra e ON e.id = a.execucao_regra_id WHERE e.origem "
-                    "LIKE %s", (f"e10:{rodada}:%",))})
+                    "LIKE %s AND a.status <> 'arquivado'", (f"e10:{rodada}:%",))})
                 return [(f"conferir:achado:{i}", {"alvo": "achado", "ref": str(i)}) for i in ids]
             chaves: set[str] = set()
             for (res,) in con.execute("SELECT e.resultado FROM execucao_regra e WHERE e.origem LIKE %s AND EXISTS "
@@ -117,6 +119,9 @@ def _con_achados(payload: dict):
     return con
 
 
+REABRE = ("detectar", "caso")
+
+
 def _handler(payload: dict, ctx) -> Resultado:
     alvo = payload.get("alvo") or {}
     tipo = alvo.get("tipo") or ctx.tipo.split(":", 1)[1]
@@ -127,7 +132,7 @@ def _handler(payload: dict, ctx) -> Resultado:
         criados = sum(fila.enfileirar(con, tipo, chave, {**base, **proprio}, prioridade=c.get("prioridade", 100),
                                       recursos=c.get("recursos"), volta=c.get("volta"),
                                       no_preferido=c.get("no_preferido"),
-                                      correlation_id=ctx.correlation_id) is not None for chave, proprio in jobs)
+                                      correlation_id=ctx.correlation_id, reabrir=tipo in REABRE) is not None for chave, proprio in jobs)
     finally:
         con.close()
     return Resultado(efeito={"tipo": tipo, "chaves": [k for k, _ in jobs], "criados": criados,

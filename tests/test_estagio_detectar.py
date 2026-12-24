@@ -200,6 +200,49 @@ def test_rodada_nova_leva_o_achado_que_se_repete(pg, fonte):
 
 
 @precisa_pg
+def test_achado_que_deixou_de_disparar_sai_da_triagem_e_volta_se_disparar(pg, fonte):
+    """24/12/2026: 2.044 achados em triagem, ~570 vivos: o que a rodada nova (ou a versão nova da regra) não repete ficava valendo."""
+    from compliance_agent.aplicacao.estagios import pericia_ficha as PF
+    con, e9, e10, veredito = pg
+    did = "e10.ob_antes_da_liquidacao"
+    payload = {"detector": did, "fonte": str(fonte), "dsn": DSN, "esquema": e10, "esquema_e9": e9}
+
+    def status():
+        return dict(con.execute(f'SELECT split_part(e.origem, \':\', 4), a.status FROM "{e10}".achado a JOIN "{e10}".execucao_regra e '
+                                "ON e.id = a.execucao_regra_id").fetchall())
+    D.ESTAGIO.handler(payload, _ctx(did))
+    (k1,) = status()
+    veredito("010100|2025OB1|2025", "?:SEM_NE")                          # a OB1 deixa de disparar; a OB2 passa a
+    veredito("010100|2025OB2|2025", "E")
+    r2 = D.ESTAGIO.handler(payload, _ctx(did))
+    st = status()
+    assert st.pop(k1) == "arquivado" and set(st.values()) == {"triagem"} and r2.efeito["arquivados"] == 1
+    assert D.ESTAGIO.efeito(payload, _ctx(did), r2) is True
+    veredito("010100|2025OB1|2025", "E")
+    r3 = D.ESTAGIO.handler(payload, _ctx(did))
+    assert set(status().values()) == {"triagem"} and r3.efeito["arquivados"] == 0 and r3.eventos    # voltou: o caso precisa saber
+    veredito("010100|2025OB1|2025", "?:SEM_NE")
+    veredito("010100|2025OB2|2025", "?:SEM_NE")
+    r4 = D.ESTAGIO.handler(payload, _ctx(did))                           # nenhum achado, mas a entrada foi lida
+    assert set(status().values()) == {"arquivado"} and [e["tipo"] for e in r4.eventos] == ["achados"]
+    c = sqlite3.connect(fonte)
+    veredito("010100|2025OB1|2025", "E")
+    D.ESTAGIO.handler(payload, _ctx(did))
+    c.execute("DELETE FROM ob_orcamentaria_siafe")
+    c.commit()
+    c.close()
+    assert D.ESTAGIO.handler(payload, _ctx(did)).efeito["arquivados"] == 0 and "triagem" in status().values()   # fonte vazia não apaga
+    con.execute(f"UPDATE \"{e10}\".execucao_regra SET processo = 'SEI-1/2/2025'")
+    con.execute(f'SET search_path TO "{e10}"')
+    import os
+    os.environ[D.ENV_ESQUEMA], antes = e10, os.environ.get(D.ENV_ESQUEMA)
+    try:
+        assert len(PF.sinais_e10("1/2/2025", con)) == 1                  # a perícia só recebe o achado vivo
+    finally:
+        os.environ.pop(D.ENV_ESQUEMA) if antes is None else os.environ.update({D.ENV_ESQUEMA: antes})
+
+
+@precisa_pg
 def test_sem_elegivel_zero_achado_declarado_e_conferido(pg, fonte):
     con, e9, e10, veredito = pg
     veredito("010100|2025OB1|2025", "I:TRANSFERENCIA")
@@ -326,6 +369,16 @@ def test_handler_liga_achado_ao_processo_e_suja_o_e11(pg, fonte_com_processo):
     assert con.execute(f'SELECT processo FROM "{e10}".execucao_regra WHERE origem NOT LIKE %s',
                        ("%:resumo",)).fetchone()[0] == "010100/000007/2025"
     assert D.ESTAGIO.efeito(payload, _ctx(did), res) is True
+    # 24/12/2026: achado novo de OUTRO processo não manda repericiar os que já tinham o seu
+    c = sqlite3.connect(fonte_com_processo)
+    c.execute("UPDATE ob_orcamentaria_siafe SET processo = 'SEI-010100/000008/2025' WHERE numero_ob = '2025OB2'")
+    c.commit()
+    c.close()
+    veredito("010100|2025OB2|2025", "E")
+    r2 = D.ESTAGIO.handler(payload, _ctx(did))
+    assert [e["chave"] for e in r2.eventos if e["tipo"] == "achado_processo"] == ["010100/000008/2025"]
+    veredito("010100|2025OB2|2025", "?:SEM_NE")
+    res = D.ESTAGIO.handler(payload, _ctx(did))
     # o vínculo gravado é conferido de novo da fonte: adulterado, o efeito recusa
     con.execute(f"UPDATE \"{e10}\".execucao_regra SET resultado = jsonb_set(resultado, '{{vinculo_processo,estado}}',"
                 " '\"INDISPONIVEL\"') WHERE origem NOT LIKE '%:resumo'")
