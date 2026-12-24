@@ -123,6 +123,9 @@ def test_papel_da_assinatura():
     assert PT.atestos(sem.replace("ATESTO que os serviços foram prestados", "Conforme atesto constante nos autos, encaminho")) == []
     assert PT.atestos(sem.replace("ATESTO que os serviços foram prestados", "aprovo e autorizo o pagamento"))[0][3] == "autorizou"
     assert PT.atestos(ATESTO.replace("Diretoria Administrativa e Recursos Humanos", "Usuário Externo")) == []
+    volume = "Aprovo e autorizo o pagamento. " + "cotação de preço do item " * 900 + ATESTO[ATESTO.index("Documento assinado"):]
+    assert PT.atestos(volume) == []                       # volume de anexos: a frase está longe de quem assina
+    assert PT.atestos("cotação de preço do item " * 900 + ATESTO)[0][3] == "atestou"      # longo, mas a frase está junto da assinatura
 
 
 def test_mes_furado_da_folha_nao_e_saida_do_cargo():

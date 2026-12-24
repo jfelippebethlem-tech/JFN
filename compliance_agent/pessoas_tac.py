@@ -51,6 +51,7 @@ _RX_ATESTO = re.compile(r"\bATEST(?:O|AMOS)(?: PARA \w+ \w+(?: \w+)?)? QUE\b|MEM
 # só como TÍTULO: o índice de peças do processo também escreve «Atestado de Realização de Serviços 131731614»
 _RX_TITULO_ATESTO = re.compile(r"ATESTADO DE REALIZACAO")
 _RX_AUTORIZA = re.compile(r"\bAUTORIZO (?:A|O) (?:PAGAMENTO|EMISSAO|LIQUIDACAO|DESPESA|EXECUCAO)|APROVO E AUTORIZO|SOLICITO A EMISSAO DA NOTA DE EMPENHO")
+PERTO = 12_000
 _RX_ASSINA = re.compile(r"assinado\s+eletronicamente\s+por\s+([^,;\d]{8,90}),\s*([^,;]{3,90}),\s*em\s+(\d\d)/(\d\d)/(20\d\d)", re.I)
 _RX_DIRECAO = re.compile(r"\b(?:DIRETOR|SUPERINTENDENTE|PRESIDENTE|SUBSECRETARIO|SECRETARIO DE ESTADO)")
 
@@ -113,12 +114,18 @@ def pessoas(texto: str) -> list[tuple[str, str, str, str]]:
 def atestos(texto: str) -> list[tuple[str, str, str, str]]:
     """[(nome, cargo, AAAA-MM-DD, atestou|autorizou)] de quem assinou o papel que atesta o serviço ou autoriza o pagamento.
     «Usuário externo» é a própria empresa assinando."""
-    ass = {normalizar_nome(m[1]): (normalizar_nome(m[2]), f"{m[5]}-{m[4]}-{m[3]}") for m in _RX_ASSINA.finditer(texto)}
+    ass = {normalizar_nome(m[1]): (normalizar_nome(m[2]), f"{m[5]}-{m[4]}-{m[3]}", m.start()) for m in _RX_ASSINA.finditer(texto)}
     if not ass:
         return []
-    t = normalizar_nome(texto)
-    papel = "atestou" if _RX_ATESTO.search(t) or _RX_TITULO_ATESTO.search(t[:200]) else "autorizou" if _RX_AUTORIZA.search(t) else None
-    return [(n, c, em, papel) for n, (c, em) in ass.items() if papel and len(n.split()) >= MIN_NOME and "EXTERNO" not in c]
+    titulo = _RX_TITULO_ATESTO.search(normalizar_nome(texto[:400])[:200])
+    out = []
+    for n, (c, em, pos) in ass.items():
+        # papel longo é volume de anexos: a frase tem de estar perto da assinatura (pesquisa de preços de 2,3 mi de letras virava «autorizou»)
+        t = normalizar_nome(texto if len(texto) <= PERTO else texto[max(0, pos - PERTO):pos])
+        papel = "atestou" if titulo or _RX_ATESTO.search(t) else "autorizou" if _RX_AUTORIZA.search(t) else None
+        if papel and len(n.split()) >= MIN_NOME and "EXTERNO" not in c:
+            out.append((n, c, em, papel))
+    return out
 
 
 def nomeia(contexto: str, nome: str) -> bool:
