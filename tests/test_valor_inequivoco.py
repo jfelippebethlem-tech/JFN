@@ -33,3 +33,33 @@ def test_grafia_ambigua_ou_ilegivel_e_recusada(texto):
     assert valor_inequivoco(texto) is None
     with pytest.raises(ValorIlegivel):
         valor_exigido(texto)
+
+
+# ── chamadores: as grafias em que o leitor antigo acertava continuam com o mesmo número ──
+PARIDADE = [(90419.0, 90419.0), ("90419", 90419.0), ("90.419,00", 90419.0), ("1.234.567,89", 1234567.89)]
+
+
+@pytest.mark.parametrize("texto,valor", PARIDADE)
+def test_duplicidade_paridade(texto, valor):
+    from compliance_agent.duplicidade_competencia import _money
+    assert _money(texto) == pytest.approx(valor)
+
+
+def _obs_dobradas(valor):
+    return [{"competencia": c, "valor": valor, "re": f"RE{i}", "pd": f"PD{i}", "numero_ob": f"OB{i}",
+             "status": "Contabilizado", "data_emissao": f"10/0{i}/2025"}
+            for i, c in enumerate(("01/2025", "02/2025", "02/2025", "03/2025"), 1)]
+
+
+def test_duplicidade_le_ponto_decimal_sem_multiplicar_por_cem():
+    from compliance_agent.duplicidade_competencia import detectar
+    texto, numero = detectar(_obs_dobradas("90419.55")), detectar(_obs_dobradas(90419.55))
+    assert texto == numero and "90.419,55" in texto[-1]["evidencia"]     # antes: 9.041.955,00
+    assert not any(f["tipo_indicio"] == "competencia_dobrada" for f in detectar(_obs_dobradas("234.56")))  # era 23.456,00
+
+
+def test_duplicidade_valor_ilegivel_nao_vira_mes_sem_duplicidade():
+    from compliance_agent.duplicidade_competencia import detectar
+    for ruim in ("1.234", "ilegível", None):
+        with pytest.raises(ValorIlegivel):
+            detectar(_obs_dobradas(ruim))
