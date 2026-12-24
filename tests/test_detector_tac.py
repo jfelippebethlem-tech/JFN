@@ -8,7 +8,7 @@ import sqlite3
 
 from compliance_agent.reporting.detector_tac import (
     medir_emergencial, medir_tac, red_flag_tac, tac_por_cnpj, tac_por_ug,
-    worklist_tac_por_ug, _RX_TAC, _severidade,
+    worklist_tac_por_ug, _RX_TAC, _severidade, e_tac,
 )
 
 
@@ -188,3 +188,20 @@ def test_medir_emergencial_indisponivel_sem_obs(tmp_path):
     e = medir_emergencial("294200", db_path=db)
     assert e["n_emerg"] == 0
     assert "INDISPONIVEL" in e["cobertura"]
+
+
+def test_indenizacao_que_nao_e_servico_sem_contrato_fica_de_fora():
+    """24/12/2026: textos reais de OB. A primeira sozinha punha R$ 1,5 bi na conta de TAC."""
+    for nao in ("1ª parcela de indenização pelos ativos não amortizados da CEDAE",
+                "INDENIZAÇÃO REFERENTE AOS CUSTOS DO 3º QUINQUÊNIO DA CONCESSÃO DO SERVIÇO DE TRANSPORTE AQUAVIÁRIO",
+                "INDENIZAÇÃO EM AÇÃO DE DESAPROPRIAÇÃO", "INDENIZAÇÃO DE FÉRIAS", "INDENIZAÇÃO DE BENFEITORIA, COM VISTAS À EXECUÇÃO DAS OBRAS",
+                "Despesas com sentenças judiciais - Erro Médico / Indenização por Dano Material",
+                "conversão em pecúnia de licença prêmio não gozada, indenização"):
+        assert _RX_TAC.search(nao) and not e_tac(nao), nao
+    for sim in ("indenização de serviço sem cobertura contratual, 05/2024", "INDENIZAÇÃO PELA PRESTAÇÃO DE SERVIÇOS MÉDICOS",
+                "TAC - indenização dos serviços de transporte, contrato encerrado por sentença",
+                "OI S.A. EM RECUPERAÇÃO JUDICIAL - INDENIZAÇÃO REFERENTE A PRESTAÇÃO DE SERVIÇOS DE TELEFONIA",
+                "Indenização referente às férias concedidas aos colaboradores alocados na UPA",
+                "TAC REFERENTE A INDENIZAÇÃO DE LICENÇA DE USO"):
+        assert e_tac(sim), sim
+    assert not e_tac(None) and not e_tac("")
