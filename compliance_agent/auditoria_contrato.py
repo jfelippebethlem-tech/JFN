@@ -62,24 +62,7 @@ _INDETERMINADOS_LEGADO = ("T02-STATUS-PAGO", "T08-GAP-COMPETENCIA")
 
 
 # ───────────────────────── helpers ─────────────────────────
-def _money(v) -> float:
-    """'90.419,00' / 90419.0 / '90419' -> float; vazio/inválido -> 0.0."""
-    if isinstance(v, (int, float)):
-        return float(v)
-    s = str(v or "").strip()
-    if not s:
-        return 0.0
-    # BR: 90.419,00 ; US/já-float-str: 90419.00
-    if "," in s and "." in s:
-        s = s.replace(".", "").replace(",", ".")
-    elif "," in s:
-        s = s.replace(",", ".")
-    try:
-        return float(s)
-    except ValueError:
-        return 0.0
-
-
+from compliance_agent.collectors.formato import ValorIlegivel, valor_exigido as _money  # noqa: E402
 from compliance_agent.reporting.intel_base import reais as _moeda  # noqa: E402
 
 
@@ -985,6 +968,9 @@ def auditar_contrato(dados: dict) -> dict:
     for fn in _TESTES:
         try:
             h = fn(d)
+        except ValorIlegivel as e:
+            h = _hip(fn.__name__.upper(), fn.__doc__ or fn.__name__, "INDISPONIVEL", "—",
+                     f"Teste não roda: {e}. INDISPONÍVEL ≠ irregular (presunção de legitimidade).", "—", "—", 0)
         except Exception as e:  # noqa: BLE001 — um teste que quebra não derruba a bateria; vira INDISPONÍVEL honesto
             h = _hip(fn.__name__.upper(), fn.__doc__ or fn.__name__, "INDISPONIVEL", "—",
                      f"Teste não pôde rodar (erro interno: {type(e).__name__}).", "—", "—", 0)

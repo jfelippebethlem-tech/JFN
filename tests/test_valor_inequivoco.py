@@ -63,3 +63,24 @@ def test_duplicidade_valor_ilegivel_nao_vira_mes_sem_duplicidade():
     for ruim in ("1.234", "ilegível", None):
         with pytest.raises(ValorIlegivel):
             detectar(_obs_dobradas(ruim))
+
+
+@pytest.mark.parametrize("texto,valor", PARIDADE + [("90419.00", 90419.0), ("7,60", 7.6), (3.5, 3.5)])
+def test_auditoria_paridade(texto, valor):
+    from compliance_agent.auditoria_contrato import _money
+    assert _money(texto) == pytest.approx(valor)
+
+
+def test_auditoria_valor_ilegivel_deixa_o_teste_indisponivel():
+    from compliance_agent.auditoria_contrato import auditar_contrato
+
+    def achado(codigo, **dados):
+        return next(a for a in auditar_contrato(dados)["achados"] if a["codigo"].lstrip("_").startswith(codigo))
+    # piso: "" virava 0,00 e saía CONFIRMADO "salário-base 0,00 < piso"; "1.800" virava 1,80 e também
+    for ruim in ("", "ilegível", "1.800"):
+        a = achado("T14", planilha={"salario_base": ruim}, cct_piso=1500.0)
+        assert a["status"] == "INDISPONIVEL" and "valor" in a["evidencia"]
+    assert achado("T14", planilha={"salario_base": "1.400,00"}, cct_piso="1500.00")["status"] == "CONFIRMADO"
+    # competência dobrada com valor que não se lê: INDISPONÍVEL, nunca AFASTADO
+    assert achado("T07", obs=_obs_dobradas("90.419,55"))["status"] == "INDICIO"
+    assert achado("T07", obs=_obs_dobradas("ilegível"))["status"] == "INDISPONIVEL"
