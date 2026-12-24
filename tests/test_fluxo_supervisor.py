@@ -683,3 +683,31 @@ def test_a_pergunta_a_assinatura_nao_vai_ao_banco_a_cada_volta(monkeypatch):
     assert [S.Supervisor._motivo_ritmo(s, "triagem") for _ in range(5)] == ["fechada"] * 5 and len(idas) == 1
     agora[0] += S.RITMO_VALE_S
     assert S.Supervisor._motivo_ritmo(s, "triagem") is None and len(idas) == 2          # vencida, pergunta de novo
+
+
+@precisa_pg
+def test_morte_por_memoria_da_maquina_nao_gasta_tentativa(con, esquema_tmp, monkeypatch):
+    """24/12/2026: 33 leituras de arquivos comuns presas; a memória que faltou era da MÁQUINA. Seis mortes seguidas: segue na
+    fila com as tentativas intactas, espera 30–60 min e, da 5ª em diante, 6 h."""
+    from types import SimpleNamespace
+    monkeypatch.setattr(S, "_rss_grupo_kb", lambda pid: governador.MATAR_MIN_KB)
+    monkeypatch.setattr(S.Supervisor, "_matar", staticmethod(lambda f: None))
+    fila.enfileirar(con, "eco", "eco:pesado")
+    sup = _sup(esquema_tmp)
+    esperas = []
+    try:
+        for _ in range(6):
+            con.execute("UPDATE jobs SET disponivel_em = now()")
+            job = fila.reservar(con, "teste", {"cpu_leve": 1})
+            sup.filhos.append(S.Filho(job=job, fase="rodar", proc=SimpleNamespace(pid=1), pasta=Path("/nao/existe"), inicio=0.0,
+                                      tempo_max=9e9, resultado=None, unidade=None))
+            sup._aplicar_acao(governador.Decisao("contido", {}, "matar", ["mem_full 9"]))
+            assert sup.filhos == []
+            estado, tent, motivo, em_s, mortes = con.execute(
+                "SELECT estado, tentativas, erro_resumo, extract(epoch FROM disponivel_em - now())::int, "
+                "(payload->>'mortes_memoria')::int FROM jobs").fetchone()
+            assert (estado, tent) == ("fila", 0) and "morto pelo governador" in motivo
+            esperas.append((mortes, round(em_s / 60)))
+    finally:
+        sup.fechar()
+    assert esperas == [(1, 30), (2, 60), (3, 60), (4, 60), (5, 360), (6, 360)]

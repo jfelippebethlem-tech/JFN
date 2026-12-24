@@ -613,7 +613,7 @@ class Supervisor:
             elif alvo and d.acao == "matar":
                 log.warning("governador: SIGKILL em %s (%s)", alvo.job.chave, d.motivos)
                 self._matar(alvo)
-                fila.falhar(self.con, alvo.job.ficha, f"morto pelo governador: {d.motivos}", True, "pressao")
+                fila.adiar_morte(self.con, alvo.job.ficha, f"morto pelo governador: {d.motivos}")
                 self._encerrar(alvo)
             elif d.acao == "suspender" and not any(f.parado for f in self.filhos):     # um suspenso por vez
                 if (susp := alvo_da_suspensao(self.filhos, rss)) is not None:

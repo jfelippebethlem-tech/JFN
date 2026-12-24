@@ -417,6 +417,24 @@ def adiar(con, ficha: int, motivo: str, reabre_em=None) -> str | None:
     return r[0] if r else None
 
 
+MORTES_ESPERA_LONGA = 5
+
+
+def adiar_morte(con, ficha: int, motivo: str) -> str | None:
+    """A MÁQUINA ficou sem memória e o governador matou o job: devolve a tentativa (`adiar`) e conta a morte à parte, em
+    payload.mortes_memoria. Espera 30 e depois 60 min; da 5ª em diante, 6 h. 24/12/2026: 33 leituras de arquivos comuns
+    gastaram as tentativas em ~10 min de máquina cheia e foram à quarentena."""
+    from datetime import datetime, timedelta, timezone
+    r = con.execute("UPDATE jobs SET payload = jsonb_set(payload, '{mortes_memoria}', to_jsonb(coalesce("
+                    f"(payload->>'mortes_memoria')::int, 0) + 1)) WHERE {_POSSE} RETURNING (payload->>'mortes_memoria')::int",
+                    (ficha,)).fetchone()
+    if r is None:
+        return None
+    espera = 360 if r[0] >= MORTES_ESPERA_LONGA else min(60, 30 * r[0])
+    return adiar(con, ficha, f"{motivo} ({r[0]}ª vez; volta em {espera} min)",
+                 datetime.now(timezone.utc) + timedelta(minutes=espera))
+
+
 # o mesmo backoff_s() em SQL, sobre as tentativas já gastas (parâmetros: teto, base)
 _BACKOFF_SQL = "make_interval(secs => least(%s, %s * power(2, greatest(0, tentativas - 1))))"
 
