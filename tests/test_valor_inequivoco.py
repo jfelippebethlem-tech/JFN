@@ -109,3 +109,24 @@ def test_x4_quantidade_em_grafia_brasileira_conta():
     assert ref.valores["violacoes_individuais_50pct"]
     assert rodar("1.000,00", "1.234,56").valores == ref.valores == rodar("1000.00", "1234.56").valores
     assert rodar("1.000,00", "1.234").valores["n_adesoes"] == 0            # ambígua: não conta como 1,234
+
+
+def _e1(quantitativos, exigido):
+    from compliance_agent.detectores.e1_barreira import E1Barreira
+    return E1Barreira().avaliar({"processo": "P", "valor_estimado": 1_000_000.0, "quantitativos": quantitativos,
+                                 "exigencias_habilitacao": [{"tipo": "atestado", "texto": "atestado de capacidade tecnica",
+                                                             "quantitativo_exigido": exigido}]})
+
+
+def test_e1_quantitativo_em_grafia_brasileira_conta():
+    ref = _e1({"a": 1000.0}, 1200.5)
+    assert ref.status == "confirmado"
+    assert _e1({"a": "1.000,00"}, "1.200,50").score == ref.score == _e1({"a": "1000.00"}, "1200.50").score
+
+
+def test_e1_item_ilegivel_nao_encolhe_o_total_licitado():
+    # antes: o item ilegível somava 0, o licitado caía de 10.100 para 110 (ou 100) e a exigência de 200 virava ">100%" (crítico)
+    for total in ({"a": 100.0, "b": "10.000"}, [100.0, "ilegível"]):
+        r = _e1(total, 200.0)
+        assert r.valores["quantitativo_licitado"] is None and r.status != "confirmado"
+    assert _e1({"a": 100.0, "b": 10000.0}, 200.0).valores["quantitativo_licitado"] == 10100.0

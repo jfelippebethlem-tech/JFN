@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import re
 
+from compliance_agent.collectors.formato import valor_inequivoco as _num
 from compliance_agent.detectores.base import (
     Detector,
     ResultadoDetector,
@@ -73,15 +74,6 @@ def _chave_exig(e: dict) -> str:
     t = sem_acentos(_texto_exig(e))
     toks = [w for w in re.sub(r"[^a-z0-9 ]+", " ", t).split() if len(w) > 3]
     return " ".join(sorted(set(toks))[:6])
-
-
-def _num(v) -> float | None:
-    try:
-        if v is None or v == "":
-            return None
-        return float(v)
-    except (TypeError, ValueError):
-        return None
 
 
 class E1Barreira(Detector):
@@ -256,11 +248,11 @@ class E1Barreira(Detector):
         if isinstance(q, (int, float)):
             return float(q)
         if isinstance(q, dict):
-            tot = sum(_num(v) or 0 for v in q.values())
-            return tot or None
+            q = list(q.values())
         if isinstance(q, (list, tuple)):
-            tot = sum(_num(x) or 0 for x in q)
-            return tot or None
+            itens = [_num(x) for x in q]
+            # item ilegível não soma 0: encolheria o licitado e a exigência pareceria maior que ele
+            return None if None in itens else (sum(itens) or None)
         return _num(q)
 
     def _exigencias_sob_medida(self, exigencias: list[dict], analogos: list[dict]) -> list[dict]:
