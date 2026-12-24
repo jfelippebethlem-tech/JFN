@@ -15,6 +15,7 @@ registrá-los fortalece a representação em vez de enfraquecê-la.
 from __future__ import annotations
 
 from compliance_agent.reporting.qualificacao_juridica import (
+    divergencia_interpretativa,
     qualificar,
     render_html,
     secao,
@@ -143,3 +144,25 @@ def test_regime_sem_prova_mapeada_nao_sai_como_o_mais_proximo_de_fechar():
     q = qualificar("especificacao_dirigida", provas_disponiveis={"conduta"})
     assert q["regimes"][0]["regime"] == "controle_externo" and q["regimes"][-1]["regime"] == "crime_licitatorio"
     assert "todos os elementos do tipo" in render_html(q)
+
+
+# ───────────────────────── defesa por divergência de interpretação (24/12/2026) ───────────────
+
+def _resposta(d, trecho):
+    return next(r for p, r in d["itens"] if trecho in p)
+
+
+def test_parecer_depois_do_pagamento_e_motivacao_posterior():
+    d = divergencia_interpretativa({"data_ato": "10/03/2026", "data_motivacao": "2026-04-02"})
+    assert _resposta(d, "motivação").startswith("motivação posterior")
+
+
+def test_sem_dado_e_a_conferir_e_nunca_nao_havia():
+    d = divergencia_interpretativa({"data_ato": "10/03/2026"})
+    assert {r for _, r in d["itens"]} == {"a conferir"}
+    assert "não localizado" in _resposta(divergencia_interpretativa({"alerta_previo": False}), "alerta")
+
+
+def test_a_defesa_so_aparece_onde_ha_hipotese_de_improbidade():
+    assert "divergência de interpretação" in render_html(qualificar("especificacao_dirigida"))
+    assert "divergência de interpretação" not in render_html(qualificar("planejamento_fachada"))

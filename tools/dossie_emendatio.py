@@ -307,9 +307,11 @@ judicial. O ordenador de despesa e o fiscal do contrato são os agentes naturais
 como particular (art. 3º).</p>
 
 <h3>15.5 Prescrição e sujeitos (art. 23, red. Lei 14.230/21)</h3>
-<p>Prazo de <b>8 anos</b> a contar do fato/ciência, com <b>prescrição intercorrente</b> (metade do prazo)
-— relevante para os atos de 2015 (Esporte RJ) e 2021 (Ambiente Jovem). Sujeitos: agentes públicos
-(art. 2º) e o <b>particular</b> que concorreu ou se beneficiou (art. 3º) — alcança as OS e seus
+<p>Prazo de <b>8 anos</b> a contar do fato ou, na infração permanente, do dia em que ela cessou — relevante para
+os atos de 2015 (Esporte RJ) e 2021 (Ambiente Jovem). A redução do prazo à metade depois da interrupção (art. 23,
+§5º) foi declarada <b>inconstitucional</b> pelo STF, com teto total de <b>20 anos</b> (ADIs 7156 e 7236, julgamento
+encerrado em 01/07/2026; notícia oficial do Tribunal, conferir o acórdão quando publicado). Sujeitos: agentes públicos
+(art. 2º) e o <b>particular</b> que induziu ou concorreu <b>dolosamente</b> (art. 3º) — alcança as OS e seus
 dirigentes. <b>Sanções (art. 12):</b> ressarcimento integral, perda dos valores acrescidos ao
 patrimônio, perda da função, suspensão de direitos políticos e multa — dosadas conforme o tipo.</p>
 <div class="callout info"><div class="t">Conclusão do exame jurídico</div>

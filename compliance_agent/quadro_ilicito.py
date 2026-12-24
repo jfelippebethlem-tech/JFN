@@ -31,7 +31,8 @@ RESSALVA = ("Hipóteses para orientar diligência, não acusação. Intenção, 
 ESTADOS = {"NOS_AUTOS": 1.0, "SINAL": 0.5, "FALTA": 0.0}
 ROTULO = {"conduta": "Conduta", "norma": "Norma violada", "dano": "Dano", "nexo": "Ligação com o pagamento", "dolo": "Intenção",
           "beneficiario": "Quem se beneficiou", "ato_lesivo": "Ato da empresa contra a licitação", "vantagem": "Vantagem do agente",
-          "impacto_fiscal": "Falta de estimativa de impacto"}
+          "impacto_fiscal": "Falta de estimativa de impacto", "culpa_grave": "Dolo ou erro grosseiro do agente",
+          "recebimento": "Valor indevido recebido"}
 # o título do catálogo é o do vício consumado; aqui é hipótese, e o nome diz o que se viu
 NOME = {"pagamento_fora_contrato_tac": "Pagamento sem contrato (indenização ou TAC)", "entrega_fantasma": "Medição ou atesto que não bate com o executado",
         "execucao_financeira_anomala": "Pagamento antecipado, a maior ou com multa e juros",
@@ -83,6 +84,8 @@ def elementos(achados: list[dict], pago: float, credor: dict | None, repete: dic
         out["dano"] = _prova("SINAL", com_valor["descricao"], com_valor)
         if pago > 0:
             out["nexo"] = _prova("SINAL", "O processo tem Ordem Bancária paga; falta ligar o valor apontado ao pagamento exato.")
+            if credor:
+                out["recebimento"] = _prova("SINAL", f"Quem mais recebeu no processo: {credor['nome']}. Falta apurar quanto do valor apontado foi a ela.")
     if credor:
         out["beneficiario"] = _prova("FALTA", f"Falta apurar vínculo entre quem decidiu e quem mais recebeu: {credor['nome']}")
     if ag := (sinal or {}).get("agente_publico_no_qsa"):
@@ -106,6 +109,8 @@ def elementos(achados: list[dict], pago: float, credor: dict | None, repete: dic
         sinais.append(f"A compra era previsível: {pca.split(' (ex.:')[0]}")
     if sinais:
         out["dolo"] = {**_prova("SINAL", ". ".join(sinais), sabia[0] if sabia else None), "conhecido": bool(sabia)}
+    if sabia:                    # repetição sozinha não é erro grosseiro; documento que mostra que já se sabia, sim, é sinal dele
+        out["culpa_grave"] = _prova("SINAL", sinais[0], sabia[0])
     return out
 
 
@@ -135,7 +140,7 @@ def _hipoteses(vicio: str, tem: dict[str, dict], monopolio: bool = False) -> lis
     e, out = enquadrar(vicio), []
     for rid in e.regimes if e else ():
         exige = e.provas_necessarias.get(rid)
-        if not exige or (monopolio and rid not in ("controle_externo", "ressarcimento")):
+        if not exige or (monopolio and rid not in ("controle_externo", "ressarcimento_empresa", "ressarcimento_agente")):
             continue
         r = regime(rid)
         els = [{"elemento": x, "rotulo": ROTULO[x], **tem.get(x, _prova("FALTA", f"Falta: {PROVAS[x]}"))} for x in exige]

@@ -201,12 +201,14 @@ def secao_qualificacao(laudos: dict[str, dict]) -> dict | None:
     partes = ["<p>Hipóteses de enquadramento dos indícios da leitura dos autos. Leitura documental sustenta <b>diligência</b>; "
               "representação e sanção exigem a prova indicada em cada quadro. A tipificação cabe ao Ministério Público, ao "
               "Tribunal de Contas e ao Judiciário.</p>"]
+    diverge = None                      # as perguntas são as mesmas para todo vício: saem uma vez, no fim
     for v, d in sorted(por_vicio.items(), key=lambda x: (-len(x[1]["procs"]), x[0])):
         q = Q.qualificar(v, provas_disponiveis={"conduta"} if d["conduta"] else set(), grau_evidencia="C", peca_recomendada="representacao")
         itens = "".join(f"<li><b>{_esc(p)}</b>: {_esc(t)}</li>" for p, t in d["procs"].items())
         partes.append(f"<h3>{_esc(v.replace('_', ' ').capitalize())} (hipótese, {len(d['procs'])} processo(s))</h3><ul>{itens}</ul>"
-                      + Q.render_html(q))
-    return {"titulo": "Qualificação jurídica e o que falta provar", "html": "".join(partes) + _teses_conferidas(por_vicio)}
+                      + Q.render_html({**q, "divergencia": None}))
+        diverge = diverge or q["divergencia"]
+    return {"titulo": "Qualificação jurídica e o que falta provar", "html": "".join(partes) + Q.html_divergencia(diverge) + _teses_conferidas(por_vicio)}
 
 
 def secao_quesitos(laudos: dict[str, dict]) -> dict | None:

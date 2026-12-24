@@ -53,13 +53,20 @@ class Regime:
     id: str
     nome: str
     dispositivo: str
-    elemento_subjetivo: str          # "dolo_especifico" | "dolo_ou_culpa" | "objetiva" | "nenhum"
+    elemento_subjetivo: str          # "dolo_especifico" | "dolo_ou_erro_grosseiro" | "objetiva" | "nenhum"
     sujeito: str                     # "agente_publico" | "pessoa_juridica" | "ambos"
     standard: str                    # ver knowledge/standard_prova
     elementos: tuple[str, ...] = ()  # o que PRECISA estar provado
     verbatim: str = ""               # texto legal, quando é ele que carrega a exigência
     orgao_competente: str = ""
+    particular: str = ""             # quando e como alcança quem não é agente público
 
+
+# O benefício direto que o art. 3º, §1º exigia do sócio foi declarado inconstitucional (STF, ADIs 7156 e 7236, julgamento encerrado em
+# 01/07/2026; notícia oficial do Tribunal, acórdão ainda não publicado em 24/12/2026).
+_PARTICULAR = ("Lei 8.429/1992, art. 3º: alcança o particular, inclusive sócio ou diretor da empresa, que induza ou concorra "
+               "dolosamente para o ato. Só ter recebido não basta. O STF afastou a exigência de benefício direto do sócio "
+               "(ADIs 7156 e 7236; conferir o acórdão quando publicado).")
 
 REGIMES: dict[str, Regime] = {
     "improbidade_dano": Regime(
@@ -80,16 +87,18 @@ REGIMES: dict[str, Regime] = {
                   "comprovadamente, perda patrimonial, desvio, apropriação, malbaratamento ou "
                   "dilapidação dos bens ou haveres das entidades referidas no art. 1º desta Lei"),
         orgao_competente="Ministério Público / Judiciário",
+        particular=_PARTICULAR,
     ),
     "improbidade_principios": Regime(
         id="improbidade_principios",
         nome="Improbidade — violação de princípios (rol TAXATIVO)",
-        dispositivo="Lei 8.429/1992, art. 11 (redação da Lei 14.230/2021)",
+        dispositivo="Lei 8.429/1992, art. 11, V (redação da Lei 14.230/2021)",
         elemento_subjetivo="dolo_especifico",
         sujeito="agente_publico",
         standard="clara_e_convincente",
         elementos=(
-            "conduta que se enquadre em UM dos incisos vigentes do art. 11 (rol taxativo)",
+            "conduta do inciso V: frustrar o caráter concorrencial (rol taxativo; vigentes III a VIII, XI e XII; "
+            "revogados I, II, IX e X)",
             "ofensa à imparcialidade",
             "finalidade específica de obter benefício próprio, direto ou indireto, ou de terceiro",
             "dolo específico (art. 1º §2º)",
@@ -98,6 +107,7 @@ REGIMES: dict[str, Regime] = {
                   "de concurso público, de chamamento ou de procedimento licitatório, com "
                   "vistas à obtenção de benefício próprio, direto ou indireto, ou de terceiros"),
         orgao_competente="Ministério Público / Judiciário",
+        particular=_PARTICULAR,
     ),
     "improbidade_enriquecimento": Regime(
         id="improbidade_enriquecimento",
@@ -112,6 +122,7 @@ REGIMES: dict[str, Regime] = {
             "dolo específico",
         ),
         orgao_competente="Ministério Público / Judiciário",
+        particular=_PARTICULAR,
     ),
     "crime_licitatorio": Regime(
         id="crime_licitatorio",
@@ -157,16 +168,34 @@ REGIMES: dict[str, Regime] = {
         ),
         orgao_competente="Tribunal de Contas",
     ),
-    "ressarcimento": Regime(
-        id="ressarcimento",
-        nome="Ressarcimento ao erário",
-        dispositivo="CF/88 art. 37 §5º; Lei 8.429/1992 art. 21 §5º",
+    # 24/12/2026: dividido em dois. Era um só, sem culpa para ninguém; o TCU passou a exigir culpa grave do agente também no débito
+    # (Acórdãos 1.460/2025-Plenário e 8.007/2025-1ª Câmara, contra o 2.391/2018-Plenário). Posição do TCE-RJ: não localizada.
+    "ressarcimento_empresa": Regime(
+        id="ressarcimento_empresa",
+        nome="Ressarcimento ao erário — empresa que recebeu",
+        dispositivo="CF/88 art. 37 §5º",
         elemento_subjetivo="nenhum",
-        sujeito="ambos",
+        sujeito="pessoa_juridica",
         standard="preponderancia",
         elementos=(
             "dano quantificado com memória de cálculo",
             "nexo com a conduta",
+            "valor indevido recebido pela empresa",
+        ),
+        orgao_competente="Tribunal de Contas / Advocacia Pública",
+    ),
+    "ressarcimento_agente": Regime(
+        id="ressarcimento_agente",
+        nome="Ressarcimento ao erário — agente público",
+        dispositivo=("CF/88 art. 37 §5º; LINDB art. 28; entendimento do TCU: Acórdãos 1.460/2025-Plenário e "
+                     "8.007/2025-1ª Câmara"),
+        elemento_subjetivo="dolo_ou_erro_grosseiro",
+        sujeito="agente_publico",
+        standard="preponderancia",
+        elementos=(
+            "dano quantificado com memória de cálculo",
+            "conduta individual do agente e nexo com o dano",
+            "dolo ou erro grosseiro (no mínimo, culpa grave)",
         ),
         orgao_competente="Tribunal de Contas / Advocacia Pública",
     ),
@@ -193,6 +222,9 @@ PROVAS = {
     "dolo": "elemento de intenção (documento que revele a finalidade, sequência temporal "
             "improvável, contato prévio, reiteração após alerta do controle)",
     "conduta": "conduta descrita e datada, com o documento que a comprova",
+    "culpa_grave": "dolo ou erro grosseiro do agente (o que ele sabia na época, alerta ignorado, desvio acentuado do "
+                   "que faria o administrador médio)",
+    "recebimento": "valor indevido efetivamente recebido pela empresa (Ordem Bancária paga, não empenho)",
     "nexo": "encadeamento entre o ato e o resultado (linha do tempo dos atos e pagamentos)",
     "vantagem": "vantagem patrimonial recebida pelo agente (patrimônio incompatível, "
                 "movimentação, bem em nome de terceiro)",
@@ -268,24 +300,26 @@ ENQUADRAMENTOS: dict[str, Enquadramento] = {
     ),
     "sobrepreco_estimativa": Enquadramento(
         "sobrepreco_estimativa",
-        ("controle_externo", "ressarcimento", "improbidade_dano"),
+        ("controle_externo", "ressarcimento_empresa", "ressarcimento_agente", "improbidade_dano"),
         {"improbidade_dano": ("conduta", "dano", "nexo", "dolo"),
-         "ressarcimento": ("dano", "nexo")},
+         "ressarcimento_empresa": ("dano", "nexo", "recebimento"),
+         "ressarcimento_agente": ("conduta", "dano", "nexo", "culpa_grave")},
         nota="Sobrepreço na estimativa é vício do orçamento; só vira dano com execução e "
              "pagamento comprovados (OB, nunca empenho).",
     ),
     "jogo_planilha": Enquadramento(
         "jogo_planilha",
-        ("controle_externo", "ressarcimento", "improbidade_dano"),
+        ("controle_externo", "ressarcimento_empresa", "ressarcimento_agente", "improbidade_dano"),
         {"improbidade_dano": ("conduta", "dano", "nexo", "dolo"),
-         "ressarcimento": ("dano", "nexo")},
+         "ressarcimento_empresa": ("dano", "nexo", "recebimento"),
+         "ressarcimento_agente": ("conduta", "dano", "nexo", "culpa_grave")},
         nota="O TCU firma que a caracterização do jogo de planilha INDEPENDE de demonstração "
-             "de dolo — o que sustenta representação e ressarcimento mesmo sem vencer a "
+             "de dolo — o que sustenta representação e ressarcimento pela empresa mesmo sem vencer a "
              "barreira do dolo específico da Lei 8.429.",
     ),
     "aditivo_excessivo": Enquadramento(
         "aditivo_excessivo",
-        ("controle_externo", "ressarcimento", "improbidade_dano"),
+        ("controle_externo", "ressarcimento_empresa", "ressarcimento_agente", "improbidade_dano"),
         {"improbidade_dano": ("conduta", "dano", "nexo", "dolo"),
          "controle_externo": ("conduta", "norma")},
         nota="Estouro do teto do art. 125 é achado objetivo; o dano depende de o acréscimo ter "
@@ -322,26 +356,32 @@ ENQUADRAMENTOS: dict[str, Enquadramento] = {
         {"improbidade_enriquecimento": ("vantagem", "conduta", "dolo"),
          "improbidade_principios": ("conduta", "dolo")},
         nota="Lei 14.133, art. 9º, §1º (agente do órgão contratante) e art. 14, IV (vínculo com dirigente, fiscal ou gestor) vedam a participação; o enriquecimento exige provar a "
-             "vantagem efetivamente auferida.",
+             "vantagem efetivamente auferida. Agente que aceita emprego, comissão ou consultoria da empresa que pode favorecer: "
+             "Lei 8.429, art. 9º, VIII.",
     ),
     "sancionada_contratada": Enquadramento(
         "sancionada_contratada",
-        ("controle_externo", "improbidade_principios"),
+        ("controle_externo",),
         {"controle_externo": ("conduta", "norma")},
+        nota="Contratar empresa declarada INIDÔNEA é crime (CP, art. 337-M, §1º); impedimento simples não entra no tipo e só vale no "
+             "ente que puniu (Lei 14.133, art. 156, §4º). Improbidade por princípios exige favorecimento provado (Lei 8.429, art. "
+             "11, V).",
     ),
     "entrega_fantasma": Enquadramento(
         "entrega_fantasma",
-        ("improbidade_dano", "crime_licitatorio", "ressarcimento", "controle_externo"),
+        ("improbidade_dano", "crime_licitatorio", "ressarcimento_empresa", "ressarcimento_agente", "controle_externo"),
         {"improbidade_dano": ("conduta", "dano", "nexo", "dolo"),
-         "ressarcimento": ("dano", "nexo")},
+         "ressarcimento_empresa": ("dano", "nexo", "recebimento"),
+         "ressarcimento_agente": ("conduta", "dano", "nexo", "culpa_grave")},
         nota="Pagamento sem contraprestação é o caso em que o dano é mais fácil de comprovar: "
              "a OB existe e a entrega não.",
     ),
     "execucao_financeira_anomala": Enquadramento(
         "execucao_financeira_anomala",
-        ("controle_externo", "ressarcimento", "improbidade_dano", "lrf"),
+        ("controle_externo", "ressarcimento_empresa", "ressarcimento_agente", "improbidade_dano", "lrf"),
         {"controle_externo": ("conduta", "norma"),
-         "ressarcimento": ("dano", "nexo"),
+         "ressarcimento_empresa": ("dano", "nexo", "recebimento"),
+         "ressarcimento_agente": ("conduta", "dano", "nexo", "culpa_grave"),
          "improbidade_dano": ("conduta", "dano", "nexo", "dolo"),
          "lrf": ("impacto_fiscal",)},
         nota="Pagar antes da execução ou sem liquidação regular viola a Lei 4.320/1964, arts. 62 e 63. O art. 10, XI da Lei "
@@ -357,7 +397,8 @@ ENQUADRAMENTOS: dict[str, Enquadramento] = {
          "crime_licitatorio": ("conduta", "dolo")},
         nota="Indenizar serviço prestado é devido (Lei 14.133/2021, art. 149). O que se apura é deixar a prestação ocorrer sem "
              "contrato, e repetir: a contratação direta fora das hipóteses legais (CP, art. 337-E) exige intenção, e o dano "
-             "exige preço acima do de mercado.",
+             "exige preço acima do de mercado. Na saúde, pagar entidade privada sem contrato deixou de ser improbidade por si: o "
+             "inciso X do art. 11 da Lei 8.429 foi revogado em 2021.",
     ),
     "carona_abusiva": Enquadramento(
         "carona_abusiva", ("controle_externo", "improbidade_dano"),
@@ -397,6 +438,8 @@ def o_que_falta(vicio: str, provas_disponiveis: set[str] | list[str] | None = No
         return {"vicio": vicio, "mapeado": False, "regimes": [],
                 "nota": "vício ainda não mapeado em knowledge/tipicidade — lacuna declarada"}
     tem = {str(p) for p in (provas_disponiveis or set())}
+    if "dolo" in tem:
+        tem.add("culpa_grave")          # quem prova a intenção prova o menos
     linhas = []
     for rid in e.regimes:
         r = REGIMES[rid]
@@ -410,6 +453,7 @@ def o_que_falta(vicio: str, provas_disponiveis: set[str] | list[str] | None = No
             "sujeito": r.sujeito,
             "standard": r.standard,
             "orgao_competente": r.orgao_competente,
+            "particular": r.particular,
             "elementos_do_tipo": list(r.elementos),
             "provas_exigidas": list(exigidas),
             "provas_presentes": [p for p in exigidas if p in tem],

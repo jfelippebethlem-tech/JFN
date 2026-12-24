@@ -63,9 +63,9 @@ def test_risco_e_o_maior_valor_e_nao_a_soma_e_valor_ausente_nao_vira_dano():
         + [_a("P2", "X5", consequencia="glosa", valor_em_risco=None)] + [_a("P3", "O6", consequencia="determinacao", valor_em_risco=900.0)]
     cred, lidos = _mundo(xs)
     r = {x["processo"]: x for x in Q.montar(xs, cred, {}, lidos)["itens"]}
-    assert r["P1"]["risco"] == 100.0 and r["P1"]["tira_duvida"] == ["ver a NF"] and _els(r["P1"], "ressarcimento")["dano"] == "SINAL"
-    assert r["P2"]["risco"] is None and _els(r["P2"], "ressarcimento")["dano"] == "FALTA"
-    assert r["P3"]["risco"] is None and _els(r["P3"], "ressarcimento")["dano"] == "FALTA"
+    assert r["P1"]["risco"] == 100.0 and r["P1"]["tira_duvida"] == ["ver a NF"] and _els(r["P1"], "ressarcimento_empresa")["dano"] == "SINAL"
+    assert r["P2"]["risco"] is None and _els(r["P2"], "ressarcimento_empresa")["dano"] == "FALTA"
+    assert r["P3"]["risco"] is None and _els(r["P3"], "ressarcimento_empresa")["dano"] == "FALTA"
 
 
 def test_concessionaria_nao_ganha_hipotese_de_favorecimento_e_vai_ao_fim():
@@ -128,3 +128,13 @@ def test_cache_do_quadro_cai_quando_o_codigo_muda():
     for chave, modulo in (("pericia_ilicitos:v2", "tac_pago"), ("pericia_ilicitos:v2", "quadro_ilicito"), ("pericia_reincidencia:v1", "reincidencia")):
         assert I._codigo_mudou_em(chave) >= (base / f"{modulo}.py").stat().st_mtime
     assert I._codigo_mudou_em("outra:v1") == 0.0
+
+
+def test_culpa_grave_do_agente_so_com_documento_que_mostra_que_ja_se_sabia():
+    xs = [_a(f"P{i}", "O6", "Preço acima do de mercado.", consequencia="debito", valor_em_risco=50.0) for i in range(5)] \
+        + [_a("S1", "O6", "O parecer jurídico alertou para o preço e o pagamento seguiu.", consequencia="debito", valor_em_risco=50.0)]
+    cred, lidos = _mundo(xs)
+    r = {x["processo"]: x for x in Q.montar(xs, cred, {f"P{i}": "ORGAO A" for i in range(5)}, lidos)["itens"]}
+    assert _els(r["P1"], "ressarcimento_agente")["culpa_grave"] == "FALTA" and _els(r["P1"], "improbidade_dano")["dolo"] == "SINAL"
+    assert _els(r["S1"], "ressarcimento_agente")["culpa_grave"] == "SINAL"
+    assert _els(r["S1"], "ressarcimento_empresa")["recebimento"] == "SINAL"
