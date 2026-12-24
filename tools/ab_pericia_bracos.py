@@ -56,6 +56,9 @@ BRACOS = {
     "pontos_curtos": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1"}, "esgotados": True},
     "pontos_curtos2": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1"},
                        "esgotados": True},
+    # 24/12/2026: do 4º achado do mesmo ponto em diante, grau 1 do mesmo tipo vem só com a prova (71% repetem ponto)
+    "base56": {"esgotados": True},                 # = a produção de hoje, de novo: a régua do ruído
+    "repetidos": {"env": {"JFN_PERICIA_REPETIDOS_CURTOS": "1"}, "esgotados": True},
     "linha_cache": {"env": {"JFN_PERICIA_LINHA_CACHE": "1"}},      # ideia 2 da cota (16/12): mesmo texto, outro lugar
     # ideia 6 (16/12): o bloco de fatos muda de propósito (a chave da fatia também) — a fatia é a do mesmo índice
     "fatos_reserva": {"env": {"JFN_PERICIA_FATOS_RESERVA": "1"}, "por_idx": True},
@@ -252,15 +255,15 @@ def rodar(braco: str, lote: int) -> int:
                 it["bracos"][braco] = {"erro": "fatia mudou desde a seleção (entrada diferente)"}
                 continue
             modelo = cfg.get("modelo") or it["motor_ref"].split("@")[0]
-            esg = None
+            esg = rep = None
             if cfg.get("esgotados"):
                 pg = P.conectar(None, None)
                 try:
-                    esg = P.esgotados([c for x in p.fatias if x.idx < f.idx
-                                       if (c := P.fatia_salva(pg, x.chave)) is not None])
+                    antes_dela = [c for x in p.fatias if x.idx < f.idx if (c := P.fatia_salva(pg, x.chave)) is not None]
+                    esg, rep = P.esgotados(antes_dela), P.pontos_repetidos(antes_dela)
                 finally:
                     pg.close()
-            sis, instr = P.montar_prompt(p, f, **extra, esgotados=esg)
+            sis, instr = P.montar_prompt(p, f, **extra, esgotados=esg, repetidos=rep)
             pos = M._log_arq().stat().st_size if M._log_arq().exists() else 0
             ini = time.monotonic()
             juiz = juiz_externo(P, cfg["externo"]) if cfg.get("externo") else P.juiz_assinatura(None, modelo)
