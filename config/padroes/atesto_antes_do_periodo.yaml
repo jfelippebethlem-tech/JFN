@@ -10,11 +10,15 @@ norma:
 estende: compliance_agent/sei/fiscalizacao.py (FZ1/FZ2 do 360 — só lia o período escrito no próprio atesto)
 sinal: >
   Última assinatura do atesto anterior ao último dia do período de serviço lido no próprio atesto ou nas NFs que ele
-  cita pelo id SEI ("NF 77(145642059)"). Forte: OB paga do processo entre o atesto e o fim do período, ou atesto
-  anterior ao início. Médio: só o atesto antecipado (1–45 dias). Fraco: > 45 dias (erro material provável).
+  cita pelo id SEI ("NF 77(145642059)"). Forte: OB paga do processo, da mesma competência, entre o atesto e o fim do
+  período, ou atesto anterior ao início, com 4 dias ou mais de folga. Médio: só o atesto antecipado. Fraco: > 45 dias,
+  ou mês citado só pelo nome, fora de dezembro e sem OB da competência (erro material provável).
 explicacoes_inocentes:
   - "Concessionária: o mês é o ciclo de leitura (341 FP no FZ1) — excluída por código"
   - "Período de vigência/garantia/aditivo do contrato, não do serviço — excluído por código"
+  - "Bolsa, estágio, licença, seguro, aluguel, inscrição (valor fixo do mês) — excluídos por código (24/12/2026)"
+  - "Ciclo já fechado ou primeira quinzena; nota que diz período anterior ao do atesto — excluídos por código"
+  - "OB do mês anterior paga em dezembro — vai para 'conferir', não faz forte"
   - "Montagem/pré-produção que termina antes do evento (a NF fatura o evento inteiro) — não excluída"
   - "Antecipação prevista no contrato com garantia (art. 145 §1º) — não excluída"
 controle_positivo: SEI-050001/000054/2026 doc 182 × NF doc 179; SEI-050001/000001/2025 doc 177 × NF 1378

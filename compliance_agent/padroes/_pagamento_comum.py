@@ -133,7 +133,7 @@ def numero_doc(d: dict) -> str:
     return f"doc {d.get('i')}" + (f" ({m[1]})" if m else "")
 
 
-_COLS = ("numero_ob", "ug_emitente", "data_emissao", "nl", "credor", "nome_credor", "valor", "processo")
+_COLS = ("numero_ob", "ug_emitente", "data_emissao", "nl", "credor", "nome_credor", "valor", "competencia", "processo")
 
 
 def obs_pagas(con, processos: list[str]) -> dict[str, list[dict]]:

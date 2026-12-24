@@ -67,3 +67,88 @@ def test_concessionaria_pelo_nome_do_credor():
     assert A.CREDOR_CONCESSIONARIA.search("OI S.A. - EM RECUPERACAO JUDICIAL")
     assert A.CREDOR_CONCESSIONARIA.search("Cooperativa De Eletr Rural De Resende")
     assert not A.CREDOR_CONCESSIONARIA.search("BUZZLINE SERV, ENTRETENIMENTO")
+
+
+# ── medição de 24/12/2026: 128 atestos lidos no original (vault refatoracao/atesto-antes-do-periodo-medicao-20261224) ──
+def _at(mes, dia, extra=""):
+    return (f"ATESTADO DE REALIZAÇÃO DOS SERVIÇOS Atestamos que os serviços do mês de {mes}, conforme nota fiscal abaixo, "
+            f"referente ao Contrato nº 027/2021 foram executados. {extra} Rio de Janeiro, {dia}")
+
+
+def test_ob_de_outra_competencia_nao_faz_forte():
+    """SEI-260005/000454 e 000458/2026: em 14 e 15/12 saíram a OB de novembro e, só no primeiro, a de dezembro."""
+    nov = {"numero_ob": "2026OB07892", "data_emissao": "14/12/2026", "valor": 1, "competencia": "11/2026"}
+    dez = {"numero_ob": "2026OB07915", "data_emissao": "15/12/2026", "valor": 1, "competencia": "12/2026"}
+    r = A.avaliar_atesto(_at("DEZEMBRO/2026", "14 de dezembro de 2026"), {})
+    g, pagas = A.classificar(r, [nov, dez])
+    assert g == "forte" and [o["numero_ob"] for o in pagas] == ["2026OB07915"]
+    assert A.classificar(r, [nov]) == ("medio", []) and r["obs_outra_competencia"] == ["2026OB07892"]
+
+
+def test_atestado_antes_de_o_mes_comecar_com_ob():
+    """SEI-350011/004563/2026: dezembro atestado em 18/11 e pago em 26/11."""
+    r = A.avaliar_atesto(_at("DEZEMBRO de 2026", "18 de NOVEMBRO de 2026"), {})
+    ob = {"numero_ob": "2026OB14415", "data_emissao": "26/11/2026", "valor": 1, "competencia": "12/2026"}
+    assert r["antes_do_inicio"] and A.classificar(r, [ob])[0] == "forte"
+
+
+def test_negativo_mes_digitado_errado():
+    """SEI-260005/000440/2026: «julho» assinado em 01/07, nota de 01 a 30/06 e OB de competência junho."""
+    t = _at("JULHO/2026", "01 de julho de 2026", "NF 1873 (135503000)")
+    assert A.avaliar_atesto(t, {"135503000": "Período: 01/06/2026 a 30/06/2026"}) is None
+    r = A.avaliar_atesto(t, {})
+    junho = {"numero_ob": "X", "data_emissao": "10/07/2026", "valor": 1, "competencia": "06/2026"}
+    assert A.classificar(r, [junho])[0] == "fraco"
+
+
+def test_negativo_ciclo_ja_fechado_e_primeira_quinzena():
+    """SEI-180007/000932/2023 (23/01 a 22/02) e SEI-180007/003588/2023 (primeira quinzena)."""
+    assert A.avaliar_atesto(_at("fevereiro/2024 (23/01/2024 a 22/02/2024)", "27 de fevereiro de 2024"), {}) is None
+    assert A.avaliar_atesto(_at("novembro/2025 (primeira quinzena)", "18 de novembro de 2025"), {}) is None
+    r = A.avaliar_atesto(_at("dezembro/2025 (segunda quinzena)", "18 de dezembro de 2025"), {})
+    assert r["fim"] == date(2025, 12, 31)
+
+
+def test_negativo_valor_fixo_do_mes():
+    assert A.avaliar_atesto(_at("novembro/2026", "16 de novembro de 2026", "Pagamento de bolsistas, bolsas da Diretoria"), {}) is None
+    assert A.avaliar_atesto(_at("novembro/2026", "16 de novembro de 2026", "aluguel do imóvel"), {}) is None
+
+
+def test_competencia_escrita_e_antecipacao_declarada():
+    t = ("Atesto a despesa. Competência Dezembro/2026, pagamento antecipado pelo encerramento, com posterior glosa. "
+         "Rio de Janeiro, 08 de dezembro de 2026")
+    r = A.avaliar_atesto(t, {})
+    assert r["fim"] == date(2026, 12, 31) and r["declarada"]
+
+
+def test_formas_de_dizer_o_mes_que_escapavam():
+    """SEI-260005/009517/2026, 310002/000202/2024 e 120001/004764/2026, os três reais que o detector calava."""
+    fecho = " Rio de Janeiro, 14 de dezembro de 2026"
+    for t in ("Atestamos o quarto mês de execução contratual, no Programa PROPAG, referente aos período de dezembro de 2026.",
+              "Atesto que o serviço constante na nota fiscal do mês de DEZEMBRO de 2026 foi prestado.",
+              "Atestamos a Nota Fiscal nº 976 (148201146), referente a dezembro de 2026, para fins de antecipação do pagamento."):
+        r = A.avaliar_atesto(t + fecho, {})
+        assert r and r["fim"] == date(2026, 12, 31), t
+
+
+def test_competencia_do_pagamento_ao_lado_do_mes_do_servico():
+    """SEI-150001/012195/2026: serviço de dezembro, pagamento com «competência Janeiro/2027»."""
+    r = A.avaliar_atesto(_at("dezembro/2026", "09 de dezembro de 2026", "Despesa na competência Janeiro/2027."), {})
+    assert r["fim"] == date(2026, 12, 31)
+
+
+def test_fora_de_dezembro_a_ob_do_mes_nao_basta():
+    r = A.avaliar_atesto(_at("setembro/2026", "18 de setembro de 2026"), {})
+    ob = {"numero_ob": "X", "data_emissao": "22/09/2026", "valor": 1, "competencia": "09/2026"}
+    assert A.classificar(r, [ob])[0] == "medio"
+
+
+def test_competencia_solta_da_nota_nao_faz_forte():
+    """SEI-100006/001319/2025 (compra) × SEI-040002/004448/2025 (locação mensal que declara estar em execução)."""
+    ob = {"numero_ob": "X", "data_emissao": "29/12/2025", "valor": 1, "competencia": "12/2025"}
+    fecho = " Rio de Janeiro, 19 de dezembro de 2025"
+    r = A.avaliar_atesto("Atestado. Nota Fiscal: 121491588 Competência: Dezembro/2025 Valor: R$ 199.999,00" + fecho, {})
+    assert A.classificar(r, [ob])[0] == "medio"
+    r = A.avaliar_atesto("Competência: Dezembro/2025. Atestamos que as obrigações referentes à competência relativa ao mês "
+                         "de dezembro/2025 vem sendo executados no presente momento." + fecho, {})
+    assert A.classificar(r, [ob])[0] == "forte" and r["declarada"]
