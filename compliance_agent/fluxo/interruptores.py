@@ -156,6 +156,10 @@ CHAVES: dict[str, Chave] = {
                                 "simultâneos eram 100% das falhas de conexão — tools/sei_reader.navegador_sei"),
     "e3_espelhar": Chave("JFN_E3_ESPELHAR", "bool", "1",
                          "E3 copia a captura para a VM-2 (0 = fica no nó que capturou; texto/OCR/arquivo trazem da origem)"),
+    "e8_planilha_inicio": Chave("JFN_E8_PLANILHA_INICIO", "bool", "0",
+                                "1 = de pesquisa de preço, planilha e folha acima de 100 mil caracteres a leitura de fatos lê "
+                                "só o começo e declara o resto como não lido (medido 24/12: ~36% do custo dos fatos em 140 "
+                                "documentos) — estagios/fatos.aparar_planilhas"),
     "e8_formato_compacto": Chave("JFN_E8_FORMATO_COMPACTO", "bool", "0",
                                  "1 = o E8 pede os fatos agrupados por documento, cada um em lista de 4 (sem repetir "
                                  "nomes de campo). Bancada 13/12, 10 fatias × 2 tiragens no Haiku: resposta −18,6%, "

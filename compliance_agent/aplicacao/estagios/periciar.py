@@ -662,7 +662,14 @@ _RX_PLANILHA_FORA = re.compile(r"MEDICAO|FISCALIZACAO|ATEST|FATURA|FISCAL|LIQUID
 
 def so_o_comeco(titulo: str, texto: str, alvo: int = ALVO_CHARS) -> int | None:
     """Quantos caracteres deste documento vão à perícia, ou None = inteiro (o padrão, e sempre com o interruptor em 0)."""
-    if os.environ.get(ENV_PLANILHA_INICIO, "0").strip() != "1" or len(texto) < PLANILHA_MIN_CHARS:
+    if os.environ.get(ENV_PLANILHA_INICIO, "0").strip() != "1":
+        return None
+    return corte_da_planilha(titulo, texto, alvo)
+
+
+def corte_da_planilha(titulo: str, texto: str, alvo: int = ALVO_CHARS) -> int | None:
+    """A régua de `so_o_comeco`, sem o interruptor da perícia (a leitura de fatos tem o dela)."""
+    if len(texto) < PLANILHA_MIN_CHARS:
         return None
     t = unicodedata.normalize("NFKD", titulo or "").encode("ascii", "ignore").decode().upper()
     if not _RX_PLANILHA.search(t) or _RX_PLANILHA_FORA.search(t):

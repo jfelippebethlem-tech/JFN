@@ -134,6 +134,28 @@ def test_preparar_e_deterministico_e_respeita_documento_ja_lido(tmp_path, monkey
     assert c.chave == a.chave                                 # a chave do processo é do TEXTO, não do que falta ler
 
 
+def test_planilha_enorme_vai_so_o_comeco_e_nunca_passa_por_lida_inteira(tmp_path, monkeypatch):
+    linha = "O item cotado pela empresa consultada custa o valor de referência informado na proposta do fornecedor.\n"
+    grande = linha * 1_500
+    _acervo(tmp_path, monkeypatch, [("Pesquisa de Preços (123456789)", grande), ("Contrato (222222222)", grande + "fim")])
+    inteiro = F.preparar(PROC, set(), set())
+    monkeypatch.setenv(F.ENV_PLANILHA_INICIO, "1")
+    p = F.preparar(PROC, set(), set())
+    assert len(p.fatias) < len(inteiro.fatias) and p.chave != inteiro.chave
+    assert p.cobertura["leitura"] == "parcial" and p.cobertura["fracao"] < 1
+    assert p.cobertura["chars_existentes"] == inteiro.cobertura["chars_existentes"]
+    assert [x["doc_id"] for x in p.pecas_nao_lidas] == ["sei:123456789"]           # o contrato, do mesmo tamanho, vai inteiro
+    shas = {s for f in p.fatias for s, _ in f.shas}
+    sha = F._sha(grande.strip())
+    assert f"{sha}:inicio" in shas and sha not in shas and sha not in p.meta and f"{sha}:inicio" not in p.meta
+    f0 = next(f for f in p.fatias if "sei:123456789" in f.docs)                       # a âncora aponta para o documento inteiro
+    a = F.ancorar({"tipo": "valor", "citacao": linha.strip(), "doc_id": "sei:123456789"}, f0.docs, f0.mapa)
+    assert a["estado"] == F.VERIFICADO and a["doc_sha"] == sha and grande[a["inicio"]:a["fim"]] == a["citacao"]
+    de_novo = F.preparar(PROC, shas, set())                                          # relido: nada a pagar, segue declarado
+    assert not de_novo.fatias and de_novo.pecas_nao_lidas == p.pecas_nao_lidas and de_novo.chave == p.chave
+    assert F.preparar(PROC, {sha}, set()).pecas_nao_lidas == []                       # já lido inteiro não vira «só o começo»
+
+
 def test_fora_da_porta_declara_motivo(tmp_path, monkeypatch):
     pasta = _acervo(tmp_path, monkeypatch, [("Atesto (123456789)", _TEXTO_CPF)])
     man = json.loads((pasta / "manifest.json").read_text())
@@ -272,6 +294,25 @@ def test_idempotencia_e_efeito_no_pg(pg, tmp_path, monkeypatch):
     # efeito independente: adulterar a citação gravada derruba a conferência
     con.execute("UPDATE fatos SET citacao = citacao || ' X' WHERE estado = %s", (F.VERIFICADO,))
     assert F.conferir(con, r1)["divergentes"]
+
+
+@precisa_pg
+def test_conferencia_aceita_planilha_lida_so_no_comeco_e_o_reuso_copia(pg, tmp_path, monkeypatch):
+    con, _ = pg
+    monkeypatch.setenv(F.ENV_PLANILHA_INICIO, "1")
+    linha = "O item cotado pela empresa consultada custa o valor de referência informado na proposta do fornecedor.\n"
+
+    def ler(sistema, texto):
+        doc = texto.split("=== DOC ", 1)[1].split(" |", 1)[0]
+        return F.Leitura(texto=json.dumps({"fatos": [{"tipo": "ato", "valor": "", "citacao": linha.strip(), "doc_id": doc}]},
+                                          ensure_ascii=False), motor="falso")
+    for proc in (PROC, "888002/000002/2026"):                                        # o 2º reaproveita, sem chamar o modelo
+        _acervo(tmp_path, monkeypatch, [("Pesquisa de Preços (123456789)", linha * 1_500)], proc)
+        ef = F.ler_processo(con, proc, ler)
+        assert F._efeito_ok(ef, c := F.conferir(con, ef)), (ef, c)
+        assert con.execute("SELECT count(*) FROM fatos WHERE processo = %s AND estado = %s", (proc, F.VERIFICADO)).fetchone()[0] >= 1
+        assert con.execute("SELECT leitura FROM leituras WHERE processo = %s", (proc,)).fetchone()[0] == "parcial"
+    assert con.execute("SELECT bool_and(sha LIKE '%%:inicio' AND texto_sha IS NULL) FROM docs_lidos").fetchone()[0]
 
 
 @precisa_pg

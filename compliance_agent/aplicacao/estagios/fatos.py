@@ -498,6 +498,34 @@ def acervo(processo: str, con_cap=None, textos_lidos: dict | None = None) -> Ace
     return Acervo(fonte, None, LI._docs(pasta)) if ok else Acervo(fonte, motivo)
 
 
+ENV_PLANILHA_INICIO = "JFN_E8_PLANILHA_INICIO"
+SO_O_INICIO = ":inicio"             # sufixo do sha em `docs_lidos` do documento de que só o começo foi lido
+
+
+def _sha_do_original(sha: str) -> str:
+    return sha.removesuffix(SO_O_INICIO)
+
+
+def aparar_planilhas(docs: list[dict], ja_lidos: set[str], alvo: int = ALVO_CHARS) -> tuple[list[dict], dict]:
+    """(documentos, {doc_id: (enviados, total)}). 24/12/2026 medido (fatos de 23–24/12): 140 pesquisas de preço, planilhas e
+    folhas acima de 100 mil caracteres eram ~36% do custo da leitura, copiadas célula a célula. Com o interruptor
+    `e8_planilha_inicio` vai só o começo (a régua da perícia). O sha do cortado ganha «:inicio»: em `docs_lidos` ele nunca
+    passa por lido inteiro. Já lido inteiro, tabela (lida por código) e pacote ZIP ficam como estão."""
+    if os.environ.get(ENV_PLANILHA_INICIO, "0").strip() != "1":
+        return docs, {}
+    from compliance_agent.aplicacao.estagios.periciar import corte_da_planilha
+    from compliance_agent.sei import pacote as PC
+    out, cortados = [], {}
+    for d in docs:
+        n = corte_da_planilha(str(d.get("titulo") or ""), d["texto"], alvo) if "texto" in d and d["sha"] not in ja_lidos else None
+        if n is None or LI.eh_tabela(d["texto"]) or PC.pecas(d["texto"]):
+            out.append(d)
+            continue
+        cortados[d["doc_id"]] = (n, len(d["texto"]))
+        out.append({**d, "texto": d["texto"][:n], "sha": d["sha"] + SO_O_INICIO})
+    return out, cortados
+
+
 def preparar(processo: str, ja_lidos: set[str], tabelas_lidas: set[str], *, alvo: int = ALVO_CHARS,
              prompt_version: str = PROMPT_VERSION, modelo: str = MODELO, con_cap=None,
              textos_lidos: dict | None = None) -> Preparo:
@@ -513,36 +541,45 @@ def preparar(processo: str, ja_lidos: set[str], tabelas_lidas: set[str], *, alvo
         p.pecas_nao_lidas = (ac.pendencias + ac.inobteniveis) or [{"doc_id": "*", "motivo": p.fora_da_porta}]
         p.cobertura = {"chars_existentes": None, "chars_enviados": 0, "fracao": 0.0, "leitura": FORA_DA_PORTA}
         return p
-    lidos = ac.docs                              # O8.5: lidos UMA vez; o fatiador recebe a mesma lista
+    # O8.5: lidos UMA vez; o fatiador recebe a mesma lista
+    lidos, cortados = aparar_planilhas(ac.docs, ja_lidos, alvo)
     originais = {d["doc_id"]: d for d in lidos}
     brutas, cob = LI.fatiar(pasta, alvo=alvo, sobreposicao=SOBREPOSICAO, ja_lidos=ja_lidos,
                             tabelas_lidas=tabelas_lidas, docs=lidos)
     espera = ([{"doc_id": x, "motivo": "OCR ainda não confirmado"} for x in cob["docs_ocr_pendente"]]
               + [{"doc_id": x, "motivo": "tabela aguardando o leitor por código"} for x in cob["docs_tabela"]])
     fora = {x["doc_id"] for x in espera}
+    if cortados:
+        lido = cob["fracao"] * cob["chars_existentes"]
+        cob["chars_existentes"] += sum(total - n for n, total in cortados.values())
+        cob["fracao"], cob["leitura"] = round(lido / cob["chars_existentes"], 4), "parcial"
+        espera += [{"doc_id": x, "motivo": f"lido só o começo ({n} de {total} caracteres): planilha, pesquisa de preço ou "
+                    "folha muito grande — o resto NÃO foi lido"} for x, (n, total) in cortados.items() if x not in fora]
     p.texto_sha = _sha("\n".join(f"{i}:{d['sha']}" for i, d in originais.items() if i not in fora))
     p.chave = chave_processo(processo, p.texto_sha, prompt_version, modelo)
     for f in brutas:
         texto, mapa = M.mascarar(f["texto"], estrito=True)
         if M.cpfs_expostos(texto):
             raise ErroPermanente(f"{processo}: CPF com DV válido sobrou depois da máscara — nada é enviado")
-        docs = {d["doc_id"]: originais[d["doc_id"]] for d in f["docs"]}
+        lidas = [originais[x] for x in dict.fromkeys(d["doc_id"] for d in f["docs"])]
+        docs = {d["doc_id"]: {**d, "sha": _sha_do_original(d["sha"])} for d in lidas}      # a âncora vale no documento inteiro
         p.fatias.append(Fatia(idx=f["id"], texto=texto, mapa=mapa, chave=chave_fatia(processo, texto, prompt_version,
                                                                                      modelo),
-                              docs=docs, shas=[(d["sha"], d["doc_id"]) for d in docs.values()]))
+                              docs=docs, shas=[(d["sha"], d["doc_id"]) for d in lidas]))
     p.pecas_nao_lidas = espera + ac.inobteniveis     # restrito no SEI: declarado ao laudo, não barra
     p.cobertura = {k: cob[k] for k in ("chars_existentes", "chars_enviados", "fracao", "leitura")}
     # leitura única por texto: o documento que não foi às fatias por ter o MESMO texto já lido (neste processo ou
     # antes, nesta versão do prompt) recebe os fatos ancorados daquela leitura — citação, página e offset valem
     # porque o texto normalizado é o mesmo (mesmo sha); só muda o documento/processo
-    enviados = {d["sha"]: d["doc_id"] for f in p.fatias for d in f.docs.values()}
+    enviados = {sha: doc_id for f in p.fatias for sha, doc_id in f.shas}
     for doc_id in cob["docs_duplicados"]:
         d = originais[doc_id]
         src = d.get("reuso") or ({"processo": processo, "doc_id": enviados[d["sha"]]} if d["sha"] in enviados
                                  else None)
         p.reusos.append({"doc_id": doc_id, "sha": d["sha"], "src": src,
                          "chave": _sha(f"reuso|{processo}|{doc_id}|{d['sha']}|{prompt_version}|{modelo}")})
-    p.meta = {d["sha"]: (d["texto_sha"], d["cabeca"], d["corte"], len(d["texto"])) for d in lidos if "cabeca" in d}
+    p.meta = {d["sha"]: (d["texto_sha"], d["cabeca"], d["corte"], len(d["texto"])) for d in lidos
+              if "cabeca" in d and d["doc_id"] not in cortados}      # cortado: sem texto_sha, senão passaria por lido inteiro
     return p
 
 
@@ -654,13 +691,13 @@ def copiar_fatos(con, p: "Preparo", prompt_version: str = PROMPT_VERSION, modelo
         linhas = con.execute(
             "SELECT tipo, valor, descricao, citacao, estado, motivo, motor, payload_sha, pagina, inicio, fim, contexto "
             "FROM fatos WHERE processo = %s AND doc_id = %s AND doc_sha = %s AND versao = %s AND estado = %s "
-            "ORDER BY id", (src["processo"], src["doc_id"], r["sha"], prompt_version, VERIFICADO)).fetchall() \
+            "ORDER BY id", (src["processo"], src["doc_id"], _sha_do_original(r["sha"]), prompt_version, VERIFICADO)).fetchall() \
             if src else []
         agora = EV._agora()
         with con.transaction():
             con.execute("DELETE FROM fatos WHERE chave = %s", (r["chave"],))
             con.cursor().executemany(_INS_FATO, [
-                (p.processo, r["doc_id"], t, v, de, c, e, mo, mt, prompt_version, ps, agora, r["sha"], pg, ini, fim, ctx,
+                (p.processo, r["doc_id"], t, v, de, c, e, mo, mt, prompt_version, ps, agora, _sha_do_original(r["sha"]), pg, ini, fim, ctx,
                  r["chave"], VERSAO) for t, v, de, c, e, mo, mt, ps, pg, ini, fim, ctx in linhas])
         out["fatos_copiados"] += len(linhas)
         out["sem_fatos_ancorados"] += not linhas
@@ -812,7 +849,7 @@ def ler_processo(con, processo: str, leitor: Leitor, via: str = "assinatura", co
         gravar_fatia(con, processo, f, fatos, r.motor)
     base["reuso"] = copiar_fatos(con, p)
     base["fatos_gravados"] = int(con.execute("SELECT count(*) FROM fatos WHERE chave = ANY(%s)",
-                                             (base["fatias"],)).fetchone()[0]) if p.fatias else 0
+                                             (base["fatias"],)).fetchone()[0]) if base["fatias"] else 0
     return {**base, **concluir(con, p, via, invalidas), "ja_lido": False, "fracao": p.cobertura.get("fracao"),
             "fatias_invalidas": [f.chave for f in invalidas]}
 
