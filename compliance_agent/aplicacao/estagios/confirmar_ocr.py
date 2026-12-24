@@ -216,12 +216,17 @@ class Fontes:
         return R.conferir(pdf, e5, numeros, R.leitores_do_no())
 
     def completar(self, pdf: Path, e5: dict, recortes: list[dict], faltam: set) -> list[dict]:
-        """A 4ª leitura do que ficou sem ela (assinatura ligada neste nó); sem o leitor, os recortes como estão."""
+        """A 4ª leitura do que ficou sem ela: o leitor local (de graça) ou, sem ele, a assinatura se ligada; sem nenhum, os
+        recortes como estão."""
+        if (vlm := R.leitor_vlm()) is not None:
+            return R.completar_visao(pdf, e5, recortes, faltam, vlm)
         if not _folha_ligada():
             return recortes
         return R.completar_visao(pdf, e5, recortes, faltam, R.LeitorFolha())
 
     def correcoes(self, pdf: Path, e5: dict, recortes: list[dict], faltam: set) -> list[dict]:
+        if (vlm := R.leitor_vlm()) is not None and vlm.segundo is not None:
+            return R.correcoes(pdf, e5, recortes, faltam, vlm.segundo)
         if not _folha_ligada():
             return []
         return R.correcoes(pdf, e5, recortes, faltam, R.LeitorFolha(R.MODELO_CORRECAO))
@@ -330,7 +335,7 @@ def leituras_guardadas(caminho: Path, e5: dict) -> dict | None:
     if lat is None or lat[0].get("versao") != VERSAO or lat[0].get("texto_sha") != e5["texto_sha"]:
         return None
     g = lat[0]
-    if _folha_ligada():                      # 24/12/2026: com a folha, só ela pode trazer novidade; o resto seria relido igual
+    if R.vlm_no_ar() or _folha_ligada():     # 24/12/2026: com a 4ª leitura à mão, só ela pode trazer novidade; o resto seria relido igual
         return g
     faltam = _faltam(decidir(numeros_do_ocr(e5), g.get("leituras") or {}, _externos(
         g.get("siafe") or {}, g.get("barras") or {}, g.get("recortes") or [])))

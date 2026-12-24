@@ -1,0 +1,18 @@
+# Leitor de recortes na GPU do it-campo (4º passo do E6, de graça, desde 24/12/2026). Unidade de USUÁRIO do systemd no WSL.
+# Instalar: cp deploy/itcampo/ocr_gpu/jfn-ocr-vlm.service ~/.config/systemd/user/ && systemctl --user daemon-reload &&
+#           systemctl --user enable --now jfn-ocr-vlm   (ambiente ~/jfn-gpu/.venv; modelos em ~/ocr-vlm/modelos/<nome>)
+[Unit]
+Description=JFN — leitor de recortes (GPU) na 127.0.0.1:8793
+
+[Service]
+WorkingDirectory=%h/JFN-worker
+Environment=HF_HUB_OFFLINE=1
+ExecStart=%h/jfn-gpu/.venv/bin/python deploy/itcampo/ocr_gpu/vlm_servidor.py
+Restart=always
+RestartSec=15
+RuntimeMaxSec=24h
+MemoryMax=6G
+Nice=5
+
+[Install]
+WantedBy=default.target

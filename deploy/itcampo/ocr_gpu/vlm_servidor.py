@@ -1,0 +1,140 @@
+"""Leitor de recortes na GPU do it-campo, de graça (24/12/2026, dono: «não é pra usar cota no OCR de jeito algum se há algo
+gratuito»). Dois modelos abertos de famílias diferentes da do leitor principal; a bancada está em `~/vault/refatoracao/o36-ocr.md`.
+
+  GET  /saude              → {"motores": {nome: versão}, "pronto": true}
+  POST /ler?motor=<nome>   → {"texto", "motor"}       (corpo = PNG do recorte)
+  POST /soltar             → devolve a memória da placa (o PP-OCRv6 chama antes de uma página gigante)
+Só um modelo na placa por vez, e nenhum depois de `OCIOSO` segundos parado: a placa tem 8 GB e o leitor principal vem
+primeiro. Só 127.0.0.1. Uso: ~/jfn-gpu/.venv/bin/python vlm_servidor.py
+"""
+from __future__ import annotations
+
+import gc
+import io
+import json
+import os
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+PORTA = int(os.environ.get("JFN_OCR_VLM_PORTA", "8793"))
+RAIZ = Path(os.environ.get("JFN_OCR_VLM_MODELOS", str(Path.home() / "ocr-vlm" / "modelos")))
+PEDIDO = {"paddleocr-vl": "OCR:", "glm-ocr": "Text Recognition:"}      # o texto fixo que cada modelo espera
+OCIOSO = 60
+MAX_TOKENS = 160
+LADO_MAX = 2000
+
+
+def motores(raiz: Path = RAIZ) -> dict[str, str]:
+    """{nome: versão} dos modelos presentes: `<raiz>/<nome>` aponta para a pasta da versão em uso."""
+    return {n: (raiz / n).resolve().name for n in PEDIDO if (raiz / n / "config.json").is_file()}
+
+
+class Placa:
+    """Um modelo por vez, um pedido por vez. A troca custa ~2 s (os pesos ficam no cache de arquivos do sistema); quem lê
+    em lote pede tudo de um modelo antes do outro (`ocr_recorte.LeitorVLM`)."""
+
+    def __init__(self, carregar, relogio=time.monotonic):
+        self._carregar, self._relogio, self._trava = carregar, relogio, threading.Lock()
+        self.nome, self._ler, self._uso = None, None, 0.0
+
+    def ler(self, nome: str, dados: bytes) -> str:
+        with self._trava:
+            if self.nome != nome:
+                self._soltar()
+                self._ler, self.nome = self._carregar(nome), nome
+            try:
+                return self._ler(dados)
+            finally:
+                self._uso = self._relogio()
+
+    def soltar(self, ocioso: float = 0) -> bool:
+        with self._trava:
+            if self.nome is None or self._relogio() - self._uso < ocioso:
+                return False
+            self._soltar()
+            return True
+
+    def _soltar(self) -> None:
+        self.nome = self._ler = None
+        gc.collect()
+        esvaziar_placa()
+
+
+def esvaziar_placa() -> None:
+    import sys
+    if (torch := sys.modules.get("torch")) is not None and torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
+def carregar(nome: str):
+    import torch
+    from PIL import Image
+    from transformers import AutoModelForImageTextToText, AutoProcessor
+    pasta = str((RAIZ / nome).resolve())
+    proc = AutoProcessor.from_pretrained(pasta, local_files_only=True)
+    modelo = AutoModelForImageTextToText.from_pretrained(pasta, dtype=torch.bfloat16, local_files_only=True).to("cuda").eval()
+
+    def ler(dados: bytes) -> str:
+        im = Image.open(io.BytesIO(dados)).convert("RGB")
+        im.thumbnail((LADO_MAX, LADO_MAX))
+        msg = [{"role": "user", "content": [{"type": "image", "image": im}, {"type": "text", "text": PEDIDO[nome]}]}]
+        ent = proc.apply_chat_template(msg, add_generation_prompt=True, tokenize=True, return_dict=True,
+                                       return_tensors="pt").to("cuda")
+        ent.pop("token_type_ids", None)
+        with torch.no_grad():
+            s = modelo.generate(**ent, max_new_tokens=MAX_TOKENS, do_sample=False)
+        return proc.decode(s[0][ent["input_ids"].shape[1]:], skip_special_tokens=True)
+    return ler
+
+
+def main() -> None:
+    placa = Placa(carregar)
+
+    def vigia():
+        while True:
+            time.sleep(15)
+            placa.soltar(OCIOSO)
+    threading.Thread(target=vigia, daemon=True).start()
+
+    class H(BaseHTTPRequestHandler):
+        def _json(self, cod: int, obj: dict) -> None:
+            corpo = json.dumps(obj, ensure_ascii=False).encode()
+            self.send_response(cod)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(corpo)))
+            self.end_headers()
+            self.wfile.write(corpo)
+
+        def do_GET(self):
+            m = motores()
+            self._json(200, {"motores": m, "pronto": bool(m)}) if self.path == "/saude" else self._json(404, {})
+
+        def do_POST(self):
+            u = urlparse(self.path)
+            dados = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            if u.path == "/soltar":
+                return self._json(200, {"soltou": placa.soltar()})
+            nome = (parse_qs(u.query).get("motor") or [""])[0]
+            versao = motores().get(nome)
+            if u.path != "/ler" or not versao:
+                return self._json(404, {"erro": f"motor ausente: {nome!r}"})
+            try:
+                self._json(200, {"texto": placa.ler(nome, dados), "motor": versao})
+            except (OSError, ValueError, RuntimeError) as e:
+                erro = f"{type(e).__name__}: {str(e)[:300]}"
+                print(f"[vlm] /ler 500 — {erro}", flush=True)
+                self._json(500, {"erro": erro})
+                if "out of memory" in str(e) or "CUDA error" in str(e):    # processo envenenado: o systemd religa limpo
+                    os._exit(1)
+
+        def log_message(self, *a):
+            pass
+
+    ThreadingHTTPServer(("127.0.0.1", PORTA), H).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

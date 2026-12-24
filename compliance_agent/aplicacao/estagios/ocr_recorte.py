@@ -236,6 +236,20 @@ def conferir(pdf: Path, e5: dict, numeros: list[dict], leitores: dict[str, Leito
 
 
 def _ler_em_folha(leitor, folha: list, out: list[dict]) -> None:
+    """`_uma_folha` e, se o leitor tem um `segundo`, a leitura dele só do que o primeiro leu e não confirmou."""
+    _uma_folha(leitor, folha, out)
+    if (segundo := getattr(leitor, "segundo", None)) is None:
+        return
+    resto = []
+    for pos, base, cs in folha:
+        if out[pos]["estado"] == "nao_confere":
+            resto.append((len(out), base, cs))
+            out.append(base | {"estado": "sem_leitor", "familia_pedida": FAMILIA_VISAO, "passo": 4})
+    if resto:
+        _uma_folha(segundo, resto, out)
+
+
+def _uma_folha(leitor, folha: list, out: list[dict]) -> None:
     """O 4º passo de todos os números do documento, com cada recorte lido uma vez. Mesma regra do passo a passo: só
     `confere` com o número igual no texto lido. Leitor fora do ar no meio: o que faltou fica `sem_leitor`."""
     unicos = {hashlib.sha256(c.tobytes()).hexdigest(): c for _, _, cs in folha for _, c in cs}
@@ -272,6 +286,14 @@ def completar_visao(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple
         if n is not None:
             out.append({"tipo": tipo, "norma": norma, "pagina": n, "estado": "sem_leitor",
                         "familia_pedida": FAMILIA_VISAO, "passo": 4})
+    if isinstance(leitor, LeitorVLM):            # de graça: lê também o que OUTRO 4º leitor leu e não confirmou
+        quartas = [r for r in out if r.get("passo") == 4]
+        com_local = {(r["tipo"], r["norma"]) for r in quartas
+                     if r["estado"] == "sem_leitor" or str(r.get("motor") or "").startswith(MOTOR_LOCAL)}
+        for k, n in sorted({(r["tipo"], r["norma"]): int(r["pagina"]) for r in quartas}.items()):
+            if k in faltam and k not in com_local:
+                out.append({"tipo": k[0], "norma": k[1], "pagina": n, "estado": "sem_leitor",
+                            "familia_pedida": FAMILIA_VISAO, "passo": 4})
     for pos, r in sorted(enumerate(out), key=lambda x: int(x[1].get("pagina") or 0)):   # uma página por vez
         if r.get("passo") != 4 or r.get("estado") != "sem_leitor" or (r["tipo"], r["norma"]) not in faltam:
             continue
@@ -326,7 +348,8 @@ def correcoes(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple[str, 
     literal uma única vez na página. Qualquer discordância ⇒ fica pendente, como sempre."""
     cand, aberta = [], (None, None)
     for r in recortes:
-        if r.get("passo") != 4 or r.get("estado") != "nao_confere" or (r["tipo"], r["norma"]) not in faltam:
+        if r.get("passo") != 4 or r.get("estado") != "nao_confere" or (r["tipo"], r["norma"]) not in faltam \
+                or r.get("motor") == segundo.motor():          # o mesmo modelo não confirma a si próprio
             continue
         pg = (e5.get("paginas") or {}).get(str(r["pagina"])) or {}
         bbs = linhas_com(pg, r["tipo"], r["norma"])
@@ -360,6 +383,8 @@ def correcoes(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple[str, 
     for r, de, novo, bb, c in cand:
         sha = hashlib.sha256(c.tobytes()).hexdigest()
         outro = _unico(lidos.get(sha) or "", r["tipo"])
+        if any((x["tipo"], x["norma_de"], x["pagina"]) == (r["tipo"], r["norma"], int(r["pagina"])) for x in out):
+            continue                                 # já corrigido por outro par de leitores
         if outro is None or outro["norma"] != novo["norma"]:
             continue
         out.append({"tipo": r["tipo"], "pagina": int(r["pagina"]), "de": de, "para": novo["literal"],
@@ -544,6 +569,81 @@ class LeitorFolha:
             yield {s: lido[n] for n, s in enumerate(shas, 1) if n in lido}
 
 
+ENV_VLM_URL = "JFN_OCR_VLM_URL"
+MOTOR_LOCAL = "visao-local"
+VLM_NA_ORDEM = ("paddleocr-vl", "glm-ocr")
+
+
+def _vlm_url() -> str:
+    return (os.environ.get(ENV_VLM_URL) or "http://127.0.0.1:8793").rstrip("/")
+
+
+def vlm_no_ar(timeout: float = 3.0) -> dict[str, str]:
+    """{motor: versão} do leitor de recortes local (`deploy/itcampo/ocr_gpu/vlm_servidor.py`); {} se este nó não o tem."""
+    import json
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"{_vlm_url()}/saude", timeout=timeout) as r:
+            return dict(json.loads(r.read().decode()).get("motores") or {})
+    except (OSError, ValueError):
+        return {}
+
+
+class LeitorVLM:
+    """4º passo LOCAL e de graça (24/12/2026, dono: «não é pra usar cota no OCR de jeito algum se há algo gratuito»): um
+    modelo aberto na GPU do it-campo. Ele não recebe o número esperado; quem decide é a igualdade literal. `segundo` é o
+    outro modelo, que lê só o que este não confirmou (cabe um na placa por vez)."""
+    familia = FAMILIA_VISAO
+
+    def __init__(self, nome: str, versao: str, segundo: "LeitorVLM | None" = None):
+        self.nome, self.versao, self.segundo = nome, versao, segundo
+
+    def motor(self) -> str:
+        return f"{MOTOR_LOCAL} {self.versao} (GPU it-campo)"
+
+    def ler_folha(self, recortes: dict):
+        """{sha: imagem} → {sha: texto}."""
+        import fcntl
+        import io
+        import tempfile
+
+        from PIL import Image
+        lidos = {}
+        # um documento por vez: dois intercalados trocariam o modelo da placa (~2 s) a cada recorte
+        with (Path(tempfile.gettempdir()) / "jfn-ocr-vlm.lock").open("a") as trava:
+            fcntl.flock(trava, fcntl.LOCK_EX)
+            for sha, c in recortes.items():
+                buf = io.BytesIO()
+                Image.fromarray(c).save(buf, format="PNG")
+                lidos[sha] = _uma_linha(self._pedir(buf.getvalue()))
+        yield lidos
+
+    def _pedir(self, png: bytes) -> str:
+        import json
+        import urllib.request
+        req = urllib.request.Request(f"{_vlm_url()}/ler?motor={self.nome}", data=png, headers={"Content-Type": "image/png"})
+        try:
+            with urllib.request.urlopen(req, timeout=300) as r:
+                return str(json.loads(r.read().decode())["texto"])
+        except (OSError, ValueError, KeyError) as e:
+            raise LeitorIndisponivel(f"leitor local {self.nome}: {type(e).__name__}: {str(e)[:120]}") from e
+
+
+def leitor_vlm() -> LeitorVLM | None:
+    """O leitor local deste nó, com o segundo modelo pendurado nele; None se o servidor não responde."""
+    achados, leitor = vlm_no_ar(), None
+    for nome in reversed(VLM_NA_ORDEM):
+        if nome in achados:
+            leitor = LeitorVLM(nome, achados[nome], leitor)
+    return leitor
+
+
+def _uma_linha(texto: str) -> str:
+    """Vírgula decimal lida como ponto volta a ser vírgula, como no leitor principal; a leitura ocupa uma linha só."""
+    from tools.sei_ocr_reserva import corrigir
+    return corrigir(" ".join(texto.split()))
+
+
 def _folhas(recortes: dict):
     """(PNG, [sha de cada faixa]) — faixas empilhadas, numeradas em cada folha."""
     import io
@@ -591,4 +691,6 @@ def leitores_do_no() -> dict[str, Leitor]:
         out[FAMILIA_VISAO] = LeitorVisao()
     if os.environ.get("JFN_OCR_VISAO_ASSINATURA", "0") == "1":
         out[FAMILIA_VISAO] = LeitorFolha()
+    if vlm := leitor_vlm():       # o local vence a IA da internet (teto diário) e a assinatura, mesmo ligada
+        out[FAMILIA_VISAO] = vlm
     return out

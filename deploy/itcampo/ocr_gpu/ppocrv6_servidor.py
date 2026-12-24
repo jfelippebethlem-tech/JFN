@@ -63,6 +63,13 @@ def grande(dados: bytes) -> bool:
     return larg * alt > PIXELS_JUNTOS
 
 
+def pedir_a_placa(url: str = os.environ.get("JFN_OCR_VLM_URL", "http://127.0.0.1:8793")) -> None:
+    """Página gigante pede 6,4 GB da placa: o leitor de recortes devolve a memória dele antes (sem ele no ar, nada a fazer)."""
+    import urllib.request
+    with contextlib.suppress(OSError):
+        urllib.request.urlopen(urllib.request.Request(f"{url}/soltar", data=b""), timeout=60).close()
+
+
 def _motor_nome() -> str:
     return f"ppocrv6@paddleocr{version('paddleocr')} medium det+rec (GPU it-campo, paddle {version('paddlepaddle-gpu')}) dpi{DPI}"
 
@@ -168,7 +175,10 @@ def main() -> None:
             n = int(self.headers.get("Content-Length") or 0)
             try:
                 dados = self.rfile.read(n)
-                with porta.passar(grande(dados)):
+                gigante = grande(dados)
+                with porta.passar(gigante):
+                    if gigante:
+                        pedir_a_placa()
                     out = leitores.submit(_ler_pagina, dados).result()
                 self._json(200, {**out, "motor": nome})
             except BrokenProcessPool as e:                            # leitor morto (memória): religa tudo

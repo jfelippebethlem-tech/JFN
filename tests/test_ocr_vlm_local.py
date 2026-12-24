@@ -1,0 +1,109 @@
+"""Leitor de recortes local e gratuito do it-campo (24/12/2026) — servidor, cliente e a regra dos dois modelos."""
+import importlib.util
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import pytest
+
+np = pytest.importorskip("numpy")
+from compliance_agent.aplicacao.estagios import ocr_recorte as R  # noqa: E402
+from tests.test_ocr_recorte import NUM, LeitorFalso, _e5, _pdf_repetido  # noqa: E402
+
+_ARQ = Path(__file__).resolve().parents[1] / "deploy/itcampo/ocr_gpu/vlm_servidor.py"
+_spec = importlib.util.spec_from_file_location("vlm_servidor", _ARQ)
+S = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(S)
+
+
+def test_um_modelo_na_placa_por_vez_e_nenhum_parado():
+    cargas, agora = [], [0.0]
+    p = S.Placa(lambda n: cargas.append(n) or (lambda d: f"{n}:{len(d)}"), relogio=lambda: agora[0])
+    assert p.ler("a", b"12") == "a:2" and p.ler("a", b"1") == "a:1" and p.ler("b", b"") == "b:0"
+    assert cargas == ["a", "b"] and p.nome == "b"
+    assert p.soltar(60) is False
+    agora[0] = 61
+    assert p.soltar(60) is True and p.nome is None and p.soltar() is False
+
+
+def test_motor_so_existe_com_o_modelo_no_disco(tmp_path):
+    assert S.motores(tmp_path) == {}
+    (tmp_path / "PaddleOCR-VL-1.6").mkdir()
+    (tmp_path / "PaddleOCR-VL-1.6" / "config.json").write_text("{}")
+    (tmp_path / "paddleocr-vl").symlink_to(tmp_path / "PaddleOCR-VL-1.6")
+    assert S.motores(tmp_path) == {"paddleocr-vl": "PaddleOCR-VL-1.6"}
+
+
+@pytest.fixture
+def servidor(monkeypatch):
+    falas, pedidos = {}, []
+
+    class H(BaseHTTPRequestHandler):
+        def _r(self, cod, o):
+            b = json.dumps(o).encode()
+            self.send_response(cod)
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+
+        def do_GET(self):
+            self._r(200, {"motores": {"glm-ocr": "GLM-OCR", "paddleocr-vl": "PaddleOCR-VL-1.6"}})
+
+        def do_POST(self):
+            assert self.rfile.read(int(self.headers["Content-Length"]))[:4] == b"\x89PNG"
+            m = self.path.split("=")[1]
+            pedidos.append(m)
+            self._r(500, {"erro": "x"}) if falas[m] is None else self._r(200, {"texto": falas[m]})
+
+        def log_message(self, *a):
+            pass
+    s = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    monkeypatch.setenv(R.ENV_VLM_URL, f"http://127.0.0.1:{s.server_port}")
+    yield falas, pedidos
+    s.shutdown()
+
+
+def _conferir(tmp_path):
+    leit = {"tesseract": LeitorFalso("tesseract", "R$ 9,99"), "gpu": LeitorFalso("gpu", "R$ 8,88"), "visao": R.leitor_vlm()}
+    return [r for r in R.conferir(_pdf_repetido(tmp_path / "g.pdf", [230]), _e5(motor="ppocrv6@3.4 (CPU)"), NUM[:1], leit)
+            if r.get("passo") == 4]
+
+
+def test_o_segundo_modelo_so_le_o_que_o_primeiro_nao_confirmou(tmp_path, servidor):
+    falas, pedidos = servidor
+    falas.update({"paddleocr-vl": "Total\nR$ 1.234.56", "glm-ocr": "não devia ler"})     # vírgula lida como ponto
+    r = _conferir(tmp_path)
+    assert [x["estado"] for x in r] == ["confere"] and "PaddleOCR-VL-1.6" in r[0]["motor"] and pedidos == ["paddleocr-vl"]
+    falas.update({"paddleocr-vl": "Total R$ 1.284,56", "glm-ocr": "Total R$ 1.234,56"})
+    assert [x["estado"] for x in _conferir(tmp_path)] == ["nao_confere", "confere"]
+    falas["glm-ocr"] = "Total R$ 1.284,56"
+    assert [x["estado"] for x in _conferir(tmp_path)] == ["nao_confere", "nao_confere"]
+    falas["paddleocr-vl"] = None                                                         # caiu: declarado, nunca «não confere»
+    assert [x["estado"] for x in _conferir(tmp_path)] == ["sem_leitor"]
+
+
+def test_erro_do_ocr_so_se_corrige_quando_os_dois_modelos_leem_igual(tmp_path, servidor):
+    falas, _ = servidor
+    pdf, e5 = _pdf_repetido(tmp_path / "g.pdf", [230]), _e5(motor="ppocrv6@3.4 (CPU)")
+    e5["paginas"]["1"]["texto"] = "Total R$ 1.234,56"
+    faltam = {(NUM[0]["tipo"], NUM[0]["norma"])}
+    for outro, n in (("Total R$ 1.284,56", 1), ("Total R$ 1.294,56", 0)):
+        falas.update({"paddleocr-vl": "Total R$ 1.284,56", "glm-ocr": outro})
+        assert len(R.correcoes(pdf, e5, _conferir(tmp_path), faltam, R.leitor_vlm().segundo)) == n
+
+
+def test_relê_de_graca_o_que_o_leitor_pago_nao_confirmou(tmp_path, servidor):
+    falas, _ = servidor
+    falas.update({"paddleocr-vl": "Total R$ 1.234,56", "glm-ocr": ""})
+    pago = {"tipo": NUM[0]["tipo"], "norma": NUM[0]["norma"], "pagina": 1, "passo": 4, "estado": "nao_confere",
+            "motor": "visao-folha claude (assinatura)", "texto": "ilegível"}
+    faltam = {(NUM[0]["tipo"], NUM[0]["norma"])}
+    r = R.completar_visao(_pdf_repetido(tmp_path / "g.pdf", [230]), _e5(motor="ppocrv6@3.4 (CPU)"), [pago], faltam, R.leitor_vlm())
+    assert r[0] == pago and [x["estado"] for x in r[1:]] == ["confere"]
+
+
+def test_no_sem_servidor_fica_sem_o_leitor(monkeypatch):
+    monkeypatch.setenv(R.ENV_VLM_URL, "http://127.0.0.1:9")
+    assert R.vlm_no_ar(0.2) == {} and R.leitor_vlm() is None
