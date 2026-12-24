@@ -38,3 +38,11 @@ def test_ordem_da_fila_dinheiro_por_fatia_e_pequeno_sem_sinal_no_fim():
 def test_processo_sem_pasta_na_maquina_ainda_acha_o_pago():
     from compliance_agent.ob_processo import chave_processo
     assert P._chave("SEI-310001/000537/2024", {}) == chave_processo("310001/000537/2024")
+
+
+def test_servidor_que_seguiu_o_proprio_orgao_nao_mudou_de_casa():
+    from compliance_agent.fornecedor_segue_servidor import _ugs_por_orgao
+    c = [{"ug": "070100", "assinatura": None, "processo": "SEI-170026/000538/2022"}, {"ug": "530100", "assinatura": "2025-06-24", "processo": "SEI-330018/000421/2023"}]
+    assert _ugs_por_orgao(c, {"070100", "530100"}) == {"530100"}
+    c[1] |= {"assinatura": "2022-06-24"}                       # antes da fusão: Infraestrutura e Cidades eram duas casas
+    assert _ugs_por_orgao(c, {"070100", "530100"}) == {"070100", "530100"}

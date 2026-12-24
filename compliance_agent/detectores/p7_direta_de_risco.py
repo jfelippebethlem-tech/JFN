@@ -166,7 +166,9 @@ def _processo_da_linha(r: sqlite3.Row) -> str:
 def contextos_do_painel(con: sqlite3.Connection, *, ano_min: int | None = None) -> list[dict[str, Any]]:
     """Um contexto por contratação direta do painel de NE: agrupa as NEs do mesmo (UG, credor, processo SEI) —
     sem processo, cada NE é um grupo. Soma o EMPENHADO (não é pago). Marca `credor_novo_na_ug` quando o credor
-    não tem NE anterior naquela UG."""
+    não tem NE anterior naquele órgão, por qualquer nome que ele já teve (24/12/2026), e o órgão tem ao menos um ano de
+    histórico no painel; sem esse histórico fica None (INDISPONÍVEL, não «novo»)."""
+    from compliance_agent.ugs import orgao_por_nome
     con.row_factory = sqlite3.Row
     cond = "WHERE (tipo_de_licitacao LIKE '%nexig%' OR tipo_de_licitacao LIKE '%ispensa%')"
     params: list = []
@@ -174,8 +176,11 @@ def contextos_do_painel(con: sqlite3.Connection, *, ano_min: int | None = None) 
         cond += " AND CAST(ano AS INTEGER) >= ?"
         params.append(int(ano_min))
     primeira: dict[tuple, str] = {}
+    abertura: dict[str, str] = {}
     for r in con.execute("SELECT unidade_gestora, cnpj_cpf, MIN(data_de_emissao) FROM cge_ne_credor GROUP BY 1, 2"):
-        primeira[(r[0], r[1])] = r[2] or ""
+        org, dia = orgao_por_nome(r[0]), r[2] or ""
+        primeira[(org, r[1])] = min(dia, primeira.get((org, r[1]), dia))
+        abertura[org] = min(dia, abertura.get(org, dia))
     grupos: dict[tuple, dict] = {}
     for r in con.execute(f"SELECT * FROM cge_ne_credor {cond} ORDER BY data_de_emissao", params):
         proc = _processo_da_linha(r)
@@ -192,7 +197,9 @@ def contextos_do_painel(con: sqlite3.Connection, *, ano_min: int | None = None) 
     saida = []
     for (ug, credor, _), g in grupos.items():
         g["valor"] = round(g["valor"], 2)
-        g["credor_novo_na_ug"] = bool(g["_inicio"]) and primeira.get((ug, credor), "") >= g["_inicio"]
+        org, ini = orgao_por_nome(ug), g["_inicio"]
+        historico = bool(ini) and abertura[org] <= f"{int(ini[:4]) - 1}{ini[4:]}"
+        g["credor_novo_na_ug"] = primeira[(org, credor)] >= ini if historico else None
         g.pop("_inicio")
         saida.append(g)
     return saida
@@ -208,6 +215,16 @@ def varrer(con: sqlite3.Connection, *, ano_min: int | None = None) -> list[Resul
             r.valores.update({"ug": ctx["ug"], "credor": ctx["credor"], "notas_empenho": ctx["notas_empenho"]})
             out.append(r)
     return out
+
+
+def rebaixar_os_que_cairam(ca: sqlite3.Connection, vivos: set[tuple[str, str]]) -> int:
+    """Alerta gravado que a regra de hoje não sustenta vira «descartado» com o motivo (nada se apaga). Só na varredura inteira."""
+    caidos = [k for k in ca.execute("SELECT ug, processo FROM achado_detector WHERE detector='P7' AND "
+                                    "escopo='contratacao_direta' AND status='confirmado'") if tuple(k) not in vivos]
+    ca.executemany("UPDATE achado_detector SET status='descartado', motivo='descartado: a regra atual não dispara mais "
+                   "(dado ou critério corrigido)' WHERE detector='P7' AND escopo='contratacao_direta' AND ug=? AND processo=?",
+                   caidos)
+    return len(caidos)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -236,10 +253,11 @@ def main(argv: list[str] | None = None) -> int:
             for r in res:
                 por_ug.setdefault(str(r.valores.get("ug") or "?"), []).append(r)
             n = sum(_persistir(ca, ug, "contratacao_direta", rs) for ug, rs in por_ug.items())
+            caiu = 0 if a.ano_min else rebaixar_os_que_cairam(ca, {(ug, r.processo) for ug, rs in por_ug.items() for r in rs})
             ca.commit()
         finally:
             ca.close()
-        print(json.dumps({"gravados": n}))
+        print(json.dumps({"gravados": n, "deixaram_de_disparar": caiu}))
     return 0
 
 

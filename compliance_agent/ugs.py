@@ -74,6 +74,22 @@ def _sucessao() -> dict[str, dict]:
     return {u: x for u, x in json.loads(_SUCESSAO.read_text(encoding="utf-8")).items() if u.isdigit()}
 
 
+@lru_cache(maxsize=1)
+def _nomes_antigos() -> dict[str, str]:
+    d = json.loads(_SUCESSAO.read_text(encoding="utf-8"))["_nomes"]
+    return {_so_letras(a): _so_letras(b) for a, b in d.items()}
+
+
+def _so_letras(nome: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", _chave(nome))
+
+
+def orgao_por_nome(nome: str) -> str:
+    """Chave única do órgão em fonte que só traz o NOME (painel de empenhos da CGE): grafia e nome antigo caem no atual."""
+    k = _so_letras(nome)
+    return _nomes_antigos().get(k, k)
+
+
 def somar_por_orgao(pagos: dict[str, float], primeira: dict[str, str]) -> dict[str, float]:
     """Pago por UG → pago por órgão, somando a UG extinta na que ficou no lugar (dono, 24/12/2026: «orgaos mudam de nome
     e de ug»). `primeira` = data ISO do 1º pagamento em cada UG. Só soma quando a nova começou a pagar depois da troca:

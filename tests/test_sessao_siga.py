@@ -1,0 +1,132 @@
+# -*- coding: utf-8 -*-
+"""Leitor da sessão do pregão no SIGA (24/12/2026): formato real, empresas e CNPJ fictícios."""
+from compliance_agent.editais import sessao_siga as S
+
+LOTE = """Acompanhamento de Lances - PE 016/24 - MANUTENÇÃO DE VIATURAS (Julgamento de Lances)
+Últimas 20 Mensagens
+Mensagem
+03/12/2025 15:05:14 - Sistema : Proponente BETA SERVICO E COMERCIO LTDA (22.222.222/0001-
+22) Desclassificado para o Lote 1.
+03/12/2025 15:04:55 - Pregoeiro : a Empresa BETA SERVIÇO E COMÉRCIO LTDA NÃO apresentou a documentação
+exigida, razão pela qual deverá ser INABILITADA.
+03/12/2025 14:20:00 - Pregoeiro : Solicito à BETA SERVIÇO E COMÉRCIO o envio da proposta no prazo de 2 horas.
+ Enviar
+Legenda
+Selecione o Item/Lote
+Aplicar
+Lote 1
+Situação - Julgamento de Lances
+ Proponente
+VL. Prop
+VL. Lance
+ALFA COMERCIO LTDA (11.111.111/0001-11)
+R$ 4.563.622,08
+R$ 2.399.800,00
+LICITANTES DESCLASSIFICADOS / INABILITADOS
+BETA SERVICO E COMERCIO LTDA
+(22.222.222/0001-22)
+R$ 3.449.160,00
+R$ 1.600.000,00
+"""
+ITEM = """Acompanhamento de Lances - PE 003/25 - CADEIRAS (Julgamento de Lances)
+Item 2 - TIPO: SECRETARIA
+Proponente
+Unit Prop
+VL. Prop
+Unit Lance
+VL. Lance
+GAMA COMERCIAL LTDA
+(33.333.333/0001-33)
+R$ 1.200,0000
+R$ 1.036.800,00
+R$ 172,4537
+R$ 149.000,00
+LICITANTES INABILITADOS
+DELTA LTDA (44.444.444/0001-44)
+R$ 311,1400
+R$ 268.824,96
+R$ 104,1667
+R$ 90.000,00
+"""
+
+
+VENC = """ PE 003/25
+ Licitação Lances / Fase Final Definição dos Vencedores
+Item 1 - POLTRONA
+ Proponentes Habilitados
+25 - OUTRA LTDA
+R$ 658.990,00
+--------
+Item 2 - CADEIRA
+ Proponentes Habilitados
+34 - GAMA COMERCIAL LTDA
+R$ 149.000,00
+R$ 148.608,00
+"""
+
+
+def _um(texto, vencedor=None):
+    qs = S.juntar([("sei:1", S.ler(texto))])
+    q = next(iter(qs.values()))
+    if vencedor:
+        S.por_vencedor(qs, [{"pregao": q["pregao"], "lotes": {q["lote"]: vencedor}}])
+    return q
+
+
+def test_varios_lotes_na_mesma_impressao_e_vencedor_no_chat():
+    lote2 = LOTE[LOTE.index("Lote 1\n"):].replace("Lote 1", "Lote 2").replace("2.399.800,00", "97.776,00").replace("1.600.000,00", "79.632,00")
+    chat = LOTE.replace("Mensagem\n", "Mensagem\n19/03/2025 16:26:07 - Sistema : Declarado Vencedor para o Lote 2: Proponente ALFA\nCOMERCIO LTDA.\n", 1)
+    qs = S.juntar([("sei:1", S.ler(chat + lote2))])
+    assert sorted(k[1] for k in qs) == [1, 2]
+    s1, s2 = S.sinais(qs[("PE 016/24", 1)]), S.sinais(qs[("PE 016/24", 2)])
+    assert s1["vencedor"] is None and s1["diferenca"] is None
+    assert s2["vencedor"]["lance"] == 97_776.0 and s2["diferenca"] == 18_144.0
+
+
+def test_vencedor_declarado_por_item():
+    v = S.vencedores(VENC)
+    assert v == {"pregao": "PE 003/25", "lotes": {1: ("OUTRA LTDA", 658_990.0), 2: ("GAMA COMERCIAL LTDA", 149_000.0)}}
+
+
+def test_sem_vencedor_declarado_nao_ha_diferenca():
+    s = S.sinais(_um(LOTE))
+    assert s["diferenca"] is None and s["mais_baratos_fora"] == [] and s["restou"]["nome"] == "ALFA COMERCIO LTDA"
+
+
+def test_lote_placar_queda_motivo_e_tempo():
+    q = _um(LOTE, ("ALFA COMERCIO LTDA", 2_399_800.0))
+    assert (q["pregao"], q["lote"], len(q["placar"])) == ("PE 016/24", 1, 2)
+    c, = q["quedas"]
+    assert c["motivo"] == "não respondeu ou não enviou" and c["cnpj"] == "22222222000122" and c["min_desde_pedido"] == 45
+    s = S.sinais(q)
+    assert [p["lance"] for p in s["mais_baratos_fora"]] == [1_600_000.0] and s["diferenca_pct"] == 50.0
+    assert s["restou"]["nome"] == "ALFA COMERCIO LTDA" and len(s["queda_em_minutos"]) == 1
+
+
+def test_item_usa_o_total_e_nao_o_unitario():
+    s = S.sinais(_um(ITEM, ("GAMA COMERCIAL LTDA", 149_000.0)))
+    assert s["vencedor"]["cnpj"] == "33333333000133" and s["mais_baratos_fora"][0]["lance"] == 90_000.0
+
+
+def test_lance_em_outra_escala_nao_vira_diferenca():
+    s = S.sinais(_um(ITEM.replace("R$ 90.000,00", "R$ 90,00"), ("GAMA COMERCIAL LTDA", 149_000.0)))
+    assert s["mais_baratos_fora"] == [] and s["fora_de_escala"] == 1 and s["diferenca"] is None
+
+
+def test_texto_que_nao_e_tela():
+    assert S.ler("Despacho de encaminhamento de processo") is None
+
+
+def test_motivos():
+    assert S.motivo("a empresa STBIO formalmente solicitou desclassificação da sua proposta") == "pediu para sair"
+    assert S.motivo("proposta manifestamente inexequível") == "preço dito inexequível"
+    assert S.motivo("reprovação das amostras pelo setor técnico") == "amostra ou catálogo reprovado"
+
+
+def test_silencio_em_minutos():
+    linhas = ["29/12/2025 12:02:00 - Sistema : Proponente PRIMEIRA LTDA (55.555.555/0001-55) Desclassificado para o Lote 1.",
+              "29/12/2025 12:03:00 - Pregoeiro : Sr. Licitante, questiono se há interesse na contratação.",
+              "29/12/2025 12:08:00 - Pregoeiro : Diante da ausência de resposta do licitante, encerro a negociação. Será INABILITADA.",
+              "29/12/2025 12:09:00 - Sistema : Proponente SEGUNDA LTDA (66.666.666/0001-66) Desclassificado para o Lote 1."]
+    s = S.sinais(_um("Acompanhamento de Lances - PE 001/25 - VENTILADORES (Julgamento)\n" + "\n".join(linhas) + "\nEnviar\nLote 1\nSituação"))
+    assert [(c["nome"], c["min_de_chance"]) for c in s["silencio_em_minutos"]] == [("SEGUNDA LTDA", 6)]

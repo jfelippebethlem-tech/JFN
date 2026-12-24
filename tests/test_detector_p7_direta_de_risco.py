@@ -101,7 +101,7 @@ def test_varrer_le_o_painel_agrupa_por_ne_e_marca_credor_novo(tmp_path):
         ("2025", "2025-06-01", "2025NE00003", "LIMPEZA SINTETICA ME", "00000000000272", "UG SINTETICA",
          "SERVIÇOS DE ASSEIO E HIGIENE", "Dispensa de Licitação", None, 0.0, 0, 0,
          "Prestação de serviços de limpeza", "339039", '["SEI-000000/000001/2025"]'),
-        ("2025", "2025-02-01", "2025NE00004", "PAPELARIA SINTETICA", "00000000000353", "UG SINTETICA",
+        ("2024", "2024-02-01", "2024NE00004", "PAPELARIA SINTETICA", "00000000000353", "UG SINTETICA",
          "MATERIAL DE EXPEDIENTE", "Pregão Eletrônico", None, 80_000.0, 0, 0, "Material", "339030", "[]"),
     ]
     con.executemany("INSERT INTO cge_ne_credor VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", linhas)
@@ -113,3 +113,33 @@ def test_varrer_le_o_painel_agrupa_por_ne_e_marca_credor_novo(tmp_path):
     assert all(c["credor_novo_na_ug"] for c in ctxs)          # 1ª aparição do credor na UG
     res = varrer(con)
     assert {r.status for r in res} == {"confirmado"} and len(res) == 2
+
+
+def _painel(tmp_path, linhas):
+    con = sqlite3.connect(tmp_path / "da.db")
+    con.execute("CREATE TABLE cge_ne_credor (ano, data_de_emissao, nota_de_empenho, credor, cnpj_cpf, unidade_gestora, "
+                "subitem, tipo_de_licitacao, despesas_empenhadas, historico, processos_sei)")
+    con.executemany("INSERT INTO cge_ne_credor VALUES (?,?,?,?,?,?,'',?,6e6,'x','[]')", linhas)
+    return {c["credor"]: c["credor_novo_na_ug"] for c in contextos_do_painel(con, ano_min=2026)}
+
+
+def test_orgao_que_mudou_de_nome_nao_faz_fornecedor_antigo_parecer_novo(tmp_path):
+    velho, novo = "Secretaria de Estado da Mulher", "Secretaria de Estado da Mulher e de Políticas Inclusivas"
+    r = _painel(tmp_path, [("2024", "2024-03-01", "1", "A", "1", velho, "Pregão"), ("2026", "2026-02-01", "2", "A", "1", novo, "Inexigibilidade"),
+                           ("2026", "2026-02-01", "3", "B", "2", novo, "Inexigibilidade")])
+    assert r == {"1": False, "2": True}
+
+
+def test_orgao_sem_um_ano_de_historico_no_painel_e_indisponivel_e_nao_novo(tmp_path):
+    r = _painel(tmp_path, [("2026", "2026-01-05", "1", "A", "1", "ORGAO X", "Pregão"), ("2026", "2026-02-01", "2", "B", "2", "ORGAO X", "Inexigibilidade")])
+    assert r == {"2": None}
+
+
+def test_alerta_que_a_regra_nao_sustenta_mais_e_rebaixado_e_nao_apagado():
+    from compliance_agent.detectores.p7_direta_de_risco import rebaixar_os_que_cairam
+    ca = sqlite3.connect(":memory:")
+    ca.execute("CREATE TABLE achado_detector (ug, detector, processo, escopo, status, motivo)")
+    ca.executemany("INSERT INTO achado_detector VALUES (?,?,?,'contratacao_direta','confirmado','')",
+                   [("A", "P7", "1"), ("A", "P7", "2"), ("A", "C7", "2")])
+    assert rebaixar_os_que_cairam(ca, {("A", "1")}) == 1
+    assert ca.execute("SELECT detector, processo FROM achado_detector WHERE status='descartado'").fetchall() == [("P7", "2")]

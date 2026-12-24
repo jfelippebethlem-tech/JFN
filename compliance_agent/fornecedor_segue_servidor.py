@@ -52,6 +52,17 @@ def _orgao(ug: str | None) -> str:
     return (ug or "")[:2]
 
 
+def _ugs_por_orgao(contratos: list[dict], ugs: set[str]) -> set[str]:
+    """Secretaria extinta e a que a sucedeu contam uma vez: quem mudou foi o órgão, não o servidor (24/12/2026: 6 de 33
+    grupos eram a SEINFRA virando SEIC/SEIOP). Sem data de assinatura vale o ano do processo."""
+    from compliance_agent.ugs import somar_por_orgao
+    primeira: dict[str, str] = {}
+    for c in contratos:
+        dia = c["assinatura"] or f"{(c['processo'] or '')[-4:]}-12-31"
+        primeira[c["ug"]] = min(dia, primeira.get(c["ug"], dia))
+    return set(somar_por_orgao(dict.fromkeys(ugs, 1), primeira))
+
+
 def fornecedor_segue_servidor(db_path: str | Path | None = None, *, min_ugs: int = 2, max_ugs_fornecedor: int = 6,
                               limite: int = 200) -> dict:
     con = sqlite3.connect(f"file:{db_path or DB}?mode=ro", uri=True, timeout=60)
@@ -81,7 +92,7 @@ def fornecedor_segue_servidor(db_path: str | Path | None = None, *, min_ugs: int
             ugs_do_proc = defaultdict(set)
             for c in cs:
                 ugs_do_proc[_digitos(c["processo"])].add(c["ug"])
-            ugs = {next(iter(u)) for u in ugs_do_proc.values() if len(u) == 1}
+            ugs = _ugs_por_orgao(cs, {next(iter(u)) for u in ugs_do_proc.values() if len(u) == 1})
             if len(ugs_do_proc) < min_ugs or len({_orgao(u) for u in ugs}) < min_ugs:
                 continue
             if len({p[:6] for p in ugs_do_proc}) < min_ugs:

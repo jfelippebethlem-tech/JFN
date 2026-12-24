@@ -1441,22 +1441,27 @@ def fornecedor_dependente(db_path: str | None = None, min_total: float = 2_000_0
                           min_share: float = 0.90, limite: int = 120) -> dict:
     """Fornecedor comercial cuja receita do Estado vem ≥90% de UMA ÚNICA unidade gestora — perfil de
     'empresa do órgão' (criada/mantida para atender um comprador só). Exclui repasses a entes públicos."""
+    from compliance_agent.ugs import somar_por_orgao
     con = _ro(db_path)
     try:
-        rows = con.execute(f"""
-        WITH tot AS (SELECT credor, SUM(valor) t FROM ob_orcamentaria_siafe
-                     WHERE {_ob_paga(con)} AND length(credor)=14 AND valor>0 AND {_SQL_NAO_PUBLICO}
-                     GROUP BY credor HAVING t >= ?),
-        porug AS (SELECT credor, ug_emitente, SUM(valor) v, MAX(nome_credor) nome
-                  FROM ob_orcamentaria_siafe WHERE {_ob_paga(con)} AND length(credor)=14 AND valor>0
-                  GROUP BY credor, ug_emitente),
-        -- n_ugs agregado UMA vez: a subconsulta correlacionada varria as 1,2 mi de OBs por linha do
-        -- resultado (sem índice em credor) — 166 s a frio em 24/09/2026
-        nug AS (SELECT credor, COUNT(*) n_ugs FROM porug GROUP BY credor)
-        SELECT p.credor, p.nome, p.ug_emitente, p.v, t.t, n.n_ugs
-        FROM porug p JOIN tot t ON t.credor=p.credor JOIN nug n ON n.credor=p.credor
-        WHERE p.v >= ? * t.t ORDER BY t.t DESC LIMIT ?""",
-                           (min_total, min_share, limite)).fetchall()
+        # uma passada agregada por (credor, UG); a UG extinta soma na que ficou no lugar (24/12/2026), como na aba Fornecedores
+        iso = "substr(data_emissao,7,4)||'-'||substr(data_emissao,4,2)||'-'||substr(data_emissao,1,2)"
+        por: dict[str, dict] = {}
+        for credor, ug, v, nome, dia in con.execute(f"""
+                SELECT credor, ug_emitente, SUM(valor), MAX(nome_credor), MIN({iso}) FROM ob_orcamentaria_siafe
+                WHERE {_ob_paga(con)} AND length(credor)=14 AND valor>0 AND {_SQL_NAO_PUBLICO} GROUP BY credor, ug_emitente"""):
+            e = por.setdefault(credor, {"nome": nome, "pago": {}, "de": {}})
+            e["pago"][ug], e["de"][ug] = v, dia or ""
+        rows = []
+        for credor, e in por.items():
+            t = sum(e["pago"].values())
+            if t < min_total:
+                continue
+            orgs = somar_por_orgao(e["pago"], e["de"])
+            ug = max(orgs, key=orgs.get)
+            if orgs[ug] >= min_share * t:
+                rows.append({"credor": credor, "nome": e["nome"], "ug_emitente": ug, "v": orgs[ug], "t": t, "n_ugs": len(orgs)})
+        rows = sorted(rows, key=lambda r: -r["t"])[:limite]
         import json as _json
         try:
             ugn = _json.loads((_REPO / "data" / "ug_index_siafe.json").read_text())["ugs"]
