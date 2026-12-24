@@ -93,16 +93,8 @@ _PESOS = {"materialidade": 0.30, "tipificacao": 0.30, "autoria": 0.20, "competen
 
 # ───────────────────────── helpers ─────────────────────────
 
+from compliance_agent.collectors.formato import valor_inequivoco as _num  # noqa: E402
 from compliance_agent.cpf_cnpj import digitos as _digitos  # noqa: E402
-
-
-def _num(v) -> float | None:
-    try:
-        if v is None or v == "":
-            return None
-        return float(str(v).replace(".", "").replace(",", ".")) if isinstance(v, str) else float(v)
-    except (TypeError, ValueError):
-        return None
 
 
 def _familia_do_achado(a: dict) -> str | None:

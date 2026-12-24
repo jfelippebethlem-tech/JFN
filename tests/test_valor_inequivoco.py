@@ -136,3 +136,10 @@ def test_x12_quantidade_em_grafia_brasileira_conta():
     from compliance_agent.detectores.x12_benford_quantitativos import _num
     assert [_num(v) for v in ("1.234,56", "1234.56", 1234.56, 7, "12")] == [1234.56, 1234.56, 1234.56, 7.0, 12.0]
     assert [_num(v) for v in ("1.234", "", None, 0, -5, "abc", float("nan"))] == [None] * 7
+
+
+def test_priorizacao_paridade_e_ponto_decimal():
+    from compliance_agent.priorizacao import _num
+    assert [_num(t) for t, _ in PARIDADE] == [pytest.approx(v) for _, v in PARIDADE]
+    assert _num("60000.50") == 60000.5 and _num("2.5") == 2.5              # antes: 6.000.050 e 25
+    assert [_num(v) for v in ("1.234", "", None, "abc")] == [None] * 4
