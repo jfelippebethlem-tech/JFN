@@ -217,6 +217,7 @@ def _falha_de_login(r: dict) -> bool:
 
 async def _recoletar_dias(dias: list[dict], prazo: float | None = None, db=None, _coletar_dia=None,
                           _relogio=time.time, batimento=None) -> dict:
+    from playwright.async_api import Error as PWError
     if _coletar_dia is None:
         from compliance_agent import siafe_ob_orcamentaria as M
         _coletar_dia = M.coletar_por_data
@@ -240,7 +241,7 @@ async def _recoletar_dias(dias: list[dict], prazo: float | None = None, db=None,
             r = await _coletar_dia(ex, d["data"])
         except TimeoutError as e:       # browser ocupado por outra coleta: o dia volta na próxima passada
             r = {"ok": False, "erro": "navegador_ocupado", "detail": str(e)[:120]}
-        except Exception as e:  # noqa: BLE001 — a tela que não abriu num dia não derruba os outros (fica registrado)
+        except (PWError, OSError, RuntimeError, ValueError, KeyError) as e:  # a tela que não abriu num dia não derruba os outros (fica registrado)
             r = {"ok": False, "erro": f"tela:{type(e).__name__}", "detail": str(e)[:200]}
         if not r.get("ok"):
             feitos.append({"data": d["data"], "exercicio": ex, "ok": False, "erro": r.get("erro") or r.get("etapa")})

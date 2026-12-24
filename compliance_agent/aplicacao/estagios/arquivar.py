@@ -184,7 +184,14 @@ def localizar(con, processo: str, doc_id: str, sha: str, payload: dict) -> Path 
     # 5/12/2026: a cópia que a porta trouxe para o cache (`obter`, para o OCR) NÃO é o original — ele já foi arquivado;
     # arquivá-la de novo duplicava a unidade e o job entrava em laço
     from compliance_agent import armazenamento as AR
-    return None if p is not None and AR.cache_frio().resolve() in Path(p).resolve().parents else p
+    frio = AR.cache_frio().resolve()
+    if p is None or frio not in Path(p).resolve().parents:
+        return p
+    # 24/12/2026: o índice devolve a 1ª cópia do nó; se é a do cache, o original pode estar ao lado — 53 reprovados com ele
+    # no disco («sem_original_local: false»)
+    aqui = BO.no_atual()
+    return next((Path(cam) for no, cam in BO.copias(con, sha) if no == aqui and frio not in Path(cam).resolve().parents
+                 and Path(cam).is_file() and T.sha256_arquivo(Path(cam)) == sha), None)
 
 
 def na_porta_legado(rel: str, bancos: list | None = None) -> dict | None:

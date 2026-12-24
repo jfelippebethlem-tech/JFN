@@ -1070,9 +1070,10 @@ def estado(cfg: dict | None = None, db: Path | None = None, _esteira=None) -> di
     ult = foto.get("ultimo_ciclo")
     if not foto.get("ok") or (ult and foto["gerado_em"] - ult["quando"] <= _APOSENTADO_S) or (db and not _esteira):
         return foto
+    import psycopg
     try:
         linhas = (_esteira or _ler_esteira)([d["id"] for d in foto["derivados"]])
-    except Exception as e:  # noqa: BLE001 — sem o banco da esteira não se sabe: INDISPONÍVEL, nunca «43 atrasados»
+    except (ImportError, OSError, RuntimeError, psycopg.Error) as e:  # sem o banco da esteira não se sabe: INDISPONÍVEL, nunca «43 atrasados»
         return {"ok": False, "estado": "INDISPONIVEL", "motivo": f"esteira não respondeu: {type(e).__name__}"}
     return _pela_esteira(foto, linhas, _cota_parada_por_ordem())
 

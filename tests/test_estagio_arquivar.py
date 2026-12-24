@@ -289,6 +289,23 @@ def test_ultima_copia_no_cache_e_arquivada_e_nao_descartada(pg, tmp_path, monkey
     assert ok and r.efeito["conferido"] and r.efeito["origem"] == str(cache)
 
 
+def test_original_ao_lado_da_copia_do_cache_e_achado(tmp_path, monkeypatch):
+    """24/12/2026: 53 reprovados — o índice devolvia a cópia do cache primeiro e o original, no mesmo nó, passava por ausente."""
+    from compliance_agent import armazenamento as AR
+    frio, orig = tmp_path / ".cache/jfn-frio/9.pdf", tmp_path / "integra_1_2_2026/050.pdf"
+    for p in (frio, orig):
+        p.parent.mkdir(parents=True)
+        p.write_bytes(b"%PDF")
+    sha = T.sha256_arquivo(orig)
+    monkeypatch.setattr(AR, "cache_frio", lambda: tmp_path / ".cache/jfn-frio")
+    monkeypatch.setattr(T, "localizar_binario", lambda *a, **k: frio)
+    monkeypatch.setattr(E7.BO, "no_atual", lambda: "itcampo")
+    monkeypatch.setattr(E7.BO, "copias", lambda con, s: [("itcampo", str(frio)), ("vm3", str(orig)), ("itcampo", str(orig))])
+    assert E7.localizar(None, "1/2/2026", "sei:1", sha, {}) == orig
+    orig.write_bytes(b"%PDF outro")                          # nome reaproveitado: não é o original
+    assert E7.localizar(None, "1/2/2026", "sei:1", sha, {}) is None
+
+
 def test_conferencia_do_achado_pelo_sha(tmp_path, monkeypatch):
     """24/12/2026: 60 reprovados sem perda — o mesmo PDF estava na pasta de OUTRO processo, que tem arquivamento próprio."""
     from compliance_agent import armazenamento as AR
