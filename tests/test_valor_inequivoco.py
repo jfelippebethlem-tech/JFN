@@ -84,3 +84,15 @@ def test_auditoria_valor_ilegivel_deixa_o_teste_indisponivel():
     # competência dobrada com valor que não se lê: INDISPONÍVEL, nunca AFASTADO
     assert achado("T07", obs=_obs_dobradas("90.419,55"))["status"] == "INDICIO"
     assert achado("T07", obs=_obs_dobradas("ilegível"))["status"] == "INDISPONIVEL"
+
+
+@pytest.mark.parametrize("texto,valor", PARIDADE)
+def test_resolvedor_paridade_e_numero(texto, valor):
+    from tools.resolver_duplicidade_nf import _money
+    assert _money(texto) == pytest.approx(valor)
+
+
+def test_resolvedor_nao_multiplica_numero_nem_ponto_decimal():
+    from tools.resolver_duplicidade_nf import _money
+    assert _money(1234.5) == 1234.5 and _money("1234.56") == 1234.56      # antes: 12.345,00 e 123.456,00
+    assert _money("1.23,45") is None and _money("ilegível") is None

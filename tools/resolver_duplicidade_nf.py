@@ -112,13 +112,7 @@ def _norm_cit(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
-def _money(s) -> float:
-    try:
-        return float(str(s).replace(".", "").replace(",", "."))
-    except ValueError:
-        return 0.0
-
-
+from compliance_agent.collectors.formato import valor_inequivoco as _money  # noqa: E402
 from compliance_agent.reporting.intel_base import moeda as _br
 
 
@@ -436,10 +430,10 @@ def extrair_nfs(docs: list[dict]) -> list[dict]:
         for rx in _RX_VALOR[:2]:
             m = rx.search(t)
             if m:
-                valor = _money(m[1])
+                valor = _money(m[1]) or 0.0      # 0.0 aqui = "não extraído", como na NF sem valor
                 break
         m = _RX_VALOR[2].search(t)
-        liquido = _money(m[1]) if m else 0.0
+        liquido = (_money(m[1]) if m else None) or 0.0
         chave = (cnpj, numero)
         if chave in vistos:
             continue
