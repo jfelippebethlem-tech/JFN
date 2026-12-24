@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import sqlite3
 import subprocess
 import threading
@@ -367,6 +368,16 @@ def api_fluxo_esteira():
     from rotas.investigacao import _cache_calc
     from tools.site_dados import sistema
     return JSONResponse(_cache_calc("fluxo_esteira:v1", 60, lambda: {**sistema(), "medido_em": _agora_iso()}))
+
+
+@router.get("/api/fluxo/estagio/{eid}")
+def api_fluxo_estagio(eid: str):
+    """O que há por trás do número de um estágio da esteira (`tools.site_dados.detalhe_estagio`). Só leitura; 60 s de cache."""
+    from rotas.investigacao import _cache_calc
+    from tools.site_dados import detalhe_estagio
+    if not re.fullmatch(r"E\d{1,2}", eid):
+        return JSONResponse({"erro": "estágio desconhecido"}, status_code=404)
+    return JSONResponse(_cache_calc(f"fluxo_estagio:{eid}", 60, lambda: detalhe_estagio(eid)))
 
 
 @router.get("/api/fluxo/evolucao")

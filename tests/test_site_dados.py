@@ -142,3 +142,16 @@ def test_so_motor_troca_o_bloco_do_sistema_e_preserva_o_resto(tmp_path, monkeypa
     # motor fora do ar: o que estava no ar fica, e a rotina acusa
     monkeypatch.setattr(SD, "sistema", lambda: {"jobs_24h": {"valor": None, "recorte": "motor inacessível"}})
     assert SD.so_motor([alvo]) == 1 and json.loads(alvo.read_text())["sistema"] == novo
+
+
+def test_motivo_curto_junta_iguais_e_nao_leva_dado_do_processo():
+    from tools.site_dados import motivo_curto as m
+    a = m("[permanente] 080002/016271/2026: sha256 diferente do declarado (tentativa 3 de 5)")
+    assert a == m("[permanente] 150001/002598/2024: sha256 diferente do declarado (tentativa 1 de 5)")
+    assert "sha256" not in a and not any(c.isdigit() for c in a) and "diferente do declarado" in a
+    assert m(None) == m("") == "sem motivo registrado"
+
+
+def test_detalhe_de_estagio_desconhecido_nao_toca_o_banco():
+    from tools.site_dados import detalhe_estagio
+    assert detalhe_estagio("E99") == {"erro": "estágio desconhecido"}

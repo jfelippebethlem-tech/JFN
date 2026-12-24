@@ -16,6 +16,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -197,6 +198,66 @@ def sistema() -> dict:
             "saude": _n(sd.get("estado"), FONTE_MOTOR, _ate_300(sd.get("motivos") or [])), "nos": nos,
             "estagios": esteira, "estagios_recorte": "por estágio: feitos em 24 h, na fila (inclui reservado) e em "
             "quarentena; rotina legada conta no estágio declarado no fluxo.yaml"}
+
+
+_FALA = [(re.compile(rx, re.I), txt) for rx, txt in (
+    (r"^ESTACIONADA", "Guardado: revisão de laudo que já existe; perícia nova passa na frente"),
+    (r"sem cota|SemCota|acima do ritmo|espera a assinatura", "Espera a vez da cota de IA; o que já foi lido fica salvo"),
+    (r"está lendo os mesmos documentos", "Outro trabalho está lendo os mesmos documentos; vai aproveitar a leitura"),
+    (r"^esperando texto", "Espera o texto dos documentos ficar pronto e conferido"),
+    (r"morto pelo governador", "A máquina ficou sem memória no meio"),
+    (r"lease vencido|SIGTERM|supervisor parado", "A máquina parou no meio (reinício ou queda)"),
+    (r"rsync|Broken pipe", "A cópia do arquivo entre as máquinas falhou"),
+    (r"binário não está no disco|nenhuma cópia com o sha certo", "O arquivo original não foi achado em nenhuma máquina"),
+    (r"closed or encrypted", "PDF com senha"),
+    (r"arquivo do Office.*sem texto", "Arquivo do Office sem texto legível"),
+    (r"Traceback|FalhaTransitoria|^rc=\S*\s*$|FutureWarning|un_module_as_main", "O programa deu erro; o registro completo está no log"),
+    (r"inativa: dono", "Rotina desligada por ordem do dono"),
+    (r"árvore vazia", "O SEI abriu o processo sem mostrar nenhum documento"))]
+
+
+def motivo_curto(erro: str | None) -> str:
+    """O motivo sem o que muda de um trabalho para outro (número, sha, caminho): iguais se somam, e nenhum dado do processo sai."""
+    t = re.sub(r"^(triagem_quarentena \w+: |\[\w+\] )+", "", (erro or "sem motivo registrado").strip().split("\n")[0])
+    if fala := next((f for rx, f in _FALA if rx.search(t)), None):
+        return fala
+    t = re.sub(r"\{.*|\S*/\S*|\b[0-9a-f]{12,}\b", " ", t)
+    t = re.sub(r"[\d.,:|#-]*\d[\d.,:|#-]*", " ", t)
+    return re.sub(r"\s+", " ", t).strip(" :;,—-()")[:140] or "sem motivo registrado"
+
+
+def detalhe_estagio(eid: str) -> dict:
+    """O que há por trás do número de um estágio (24/12/2026, dono: tocar tem de dar «informações mais e mais detalhadas»):
+    o que cada máquina faz agora, quanto demora, do que a fila espera e por que falhou. Só SQL; sem PG = INDISPONÍVEL."""
+    try:
+        import psycopg
+
+        from compliance_agent.fluxo import fila, grafo
+        g = grafo.carregar()
+        if eid not in g.estagios:
+            return {"erro": "estágio desconhecido"}
+        con = fila.conectar()
+    except (ImportError, OSError, RuntimeError, psycopg.Error) as e:
+        return {"erro": f"motor inacessível ({type(e).__name__})"}
+    tipos = [g.estagios[eid].tipo, *(f"legado:{n}" for n, r in g.rotinas.items() if r.estagio == eid)]
+    try:
+        agora = con.execute("SELECT dono, count(*), extract(epoch FROM now() - min(iniciado_em))::int FROM jobs WHERE tipo = ANY(%s) "
+                            "AND estado = 'reservado' GROUP BY 1 ORDER BY 2 DESC", (tipos,)).fetchall()
+        feitos = con.execute("SELECT count(*), percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM concluido_em - iniciado_em)), "
+                             "max(concluido_em) FROM jobs WHERE tipo = ANY(%s) AND estado = 'feito' AND concluido_em > now() - interval "
+                             "'1 hour'", (tipos,)).fetchone()
+        grupos = con.execute("SELECT estado, left(erro_resumo, 300), count(*) FROM jobs WHERE tipo = ANY(%s) AND (estado = 'quarentena' OR "
+                             "(estado = 'fila' AND erro_resumo IS NOT NULL AND disponivel_em > now())) GROUP BY 1, 2", (tipos,)).fetchall()
+    finally:
+        con.close()
+    soma: dict[str, Counter] = {"fila": Counter(), "quarentena": Counter(), "restrito": Counter()}
+    for estado, erro, n in grupos:
+        soma["restrito" if (erro or "").startswith("[fora_de_alcance]") else estado][motivo_curto(erro)] += n
+    lista = lambda k: [{"motivo": m, "n": n} for m, n in soma[k].most_common(8)]                        # noqa: E731
+    return {"id": eid, "nome": g.estagios[eid].nome, "agora": [{"no": d, "n": n, "ha_s": s} for d, n, s in agora],
+            "ultima_hora": feitos[0], "mediana_s": round(float(feitos[1]), 1) if feitos[1] is not None else None,
+            "ultimo": feitos[2].isoformat() if feitos[2] else None, "espera": lista("fila"), "falhas": lista("quarentena"),
+            "fora_do_alcance": sum(soma["restrito"].values()), "fonte": FONTE_MOTOR}
 
 
 def evolucao_motores(horas: int = 168) -> dict:
