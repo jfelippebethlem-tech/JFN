@@ -230,7 +230,9 @@ def no_do_original(con, processo: str, doc_id: str, sha: str, payload: dict, aqu
         # 23/12/2026: 2.120 na quarentena em 18 min com o PDF no it-campo — quem capturou foi a VM-3 (fora da lista) e a
         # espera desistia aí. O índice por sha diz onde ele está HOJE; se diz que está AQUI e não está, o índice é que está
         # velho: erro normal, sem pingue-pongue
-        onde = {n for n, _ in BO.copias(con, sha)}
+        # A cópia do cache da porta não é o original (`localizar` a recusa): contá-la mandava a vez a quem não o tem, e
+        # 1.601 originais que só a VM-3 guardava voltaram à quarentena
+        onde = {n for n, cam in BO.copias(con, sha) if "/jfn-frio/" not in str(cam)}
         if aqui not in onde:
             outro = next((n for n in outros if n in onde), None)
             if outro:

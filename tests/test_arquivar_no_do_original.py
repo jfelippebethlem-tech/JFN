@@ -53,3 +53,13 @@ def test_ocr_pendente_e_espera_e_nao_gasta_tentativa():
     from compliance_agent.fluxo.fila import Adiado
     e = E7.OcrPendente("p sei:1: 2 página(s) escaneada(s) sem OCR terminado")
     assert isinstance(e, Adiado) and isinstance(e, RuntimeError) and e.reabre_em is not None
+
+
+def test_copia_do_cache_nao_e_o_original(monkeypatch):
+    """23/12/2026: it-campo só com a cópia do cache da porta e o original no disco da VM-3 — a vez é da VM-3."""
+    monkeypatch.setattr(E7.BO, "copias", lambda con, sha: [
+        ("itcampo", "/home/x/.cache/jfn-frio/home/x/JFN-worker/data/sei_cache/integra_1/001.pdf"),
+        ("vm3", "/home/y/JFN-worker/data/sei_cache/integra_1/001.pdf")])
+    nos = {"nos": ["itcampo", "vm2", "vm3"]}
+    assert E7.no_do_original(_Con(None), "p", "sei:1", "abc", nos, "vm2") == "vm3"
+    assert E7.no_do_original(_Con(None), "p", "sei:1", "abc", nos, "itcampo") == "vm3"      # não fica preso no cache
