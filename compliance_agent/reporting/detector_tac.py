@@ -39,6 +39,15 @@ logger = logging.getLogger(__name__)
 # "RECONHEC...DIVIDA" tolera "RECONHECIMENTO DE DÍVIDA" (a frase natural) — janela de até 12 chars.
 _RX_TAC = re.compile(r"AJUSTE DE CONTAS|INDENIZ|RECONHEC.{0,12}D[IÍ]VIDA", re.IGNORECASE)
 
+# 24/12/2026: quem digita a OB também escreve «Ajustes de Contas», «Ajuste Contratual de Contas» ou só a sigla; a régua acima não via
+# nada disso. Sozinha, a sigla engana: é também Ajustamento de CONDUTA (metrô, CSN, recursos do FUNDRHI) e abreviação de Termo de
+# Colaboração (entidades da Assistência Social). Lidas 52 OBs que entravam, as 22 maiores e 30 sorteadas, para separar.
+_RX_TAC_ESCRITO = re.compile(r"AJUSTES?(?: CONTRATUA(?:L|IS))? DE CONTAS|(?:SEM|AUS[ÊE]NCIA DE)(?: A| PR[ÉE]VIA| DEVIDA)* COBERTURA CONTRAT|"
+                             r"FORA DO PER[ÍI]ODO (?:VIGENTE|DE VIG[ÊE]NCIA)", re.IGNORECASE)
+_RX_SIGLA = re.compile(r"\bTAC\b", re.IGNORECASE)
+_RX_SIGLA_DE_OUTRA_COISA = re.compile(r"CONDUTA|VISTORIA (?:T[ÉE]CNICA |PARA )|FUNDRHI|COMPENSA[ÇC][ÃA]O AMBIENTAL|TERMO DE COLABORA|TOMOGRAF",
+                                      re.IGNORECASE)
+
 # «Indenização» também é o nome de despesa que nada tem com serviço prestado sem contrato (24/12/2026, lidas as OBs que casavam só por
 # INDENIZ): R$ 1,5 bi dos ativos da CEDAE, R$ 426 mi do acordo de fim da concessão das barcas, benfeitoria, férias, sentença, seguro.
 # Quem traz marca própria de TAC fica, mesmo citando uma dessas palavras.
@@ -54,7 +63,11 @@ _RX_OUTRA_INDENIZACAO = re.compile(
 def e_tac(obs: str | None) -> bool:
     """A observação da OB descreve serviço indenizado sem contrato? É a régua única: medição, lista por unidade e ranking."""
     t = obs or ""
-    return bool(_RX_TAC.search(t)) and bool(_RX_TAC_FIRME.search(t) or not _RX_OUTRA_INDENIZACAO.search(t))
+    if _RX_TAC.search(t) and (_RX_TAC_FIRME.search(t) or not _RX_OUTRA_INDENIZACAO.search(t)):
+        return True
+    if _RX_TAC_ESCRITO.search(t):
+        return True
+    return bool(_RX_SIGLA.search(t)) and not (_RX_SIGLA_DE_OUTRA_COISA.search(t) or _RX_OUTRA_INDENIZACAO.search(t))
 
 
 # Faixas de severidade por % do valor pago via TAC/indenização (sobre o universo COM observação preenchida).

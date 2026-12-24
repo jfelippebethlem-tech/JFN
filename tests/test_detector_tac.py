@@ -205,3 +205,21 @@ def test_indenizacao_que_nao_e_servico_sem_contrato_fica_de_fora():
                 "TAC REFERENTE A INDENIZAÇÃO DE LICENÇA DE USO"):
         assert e_tac(sim), sim
     assert not e_tac(None) and not e_tac("")
+
+
+def test_e_tac_le_a_sigla_e_o_plural_sem_confundir_com_ajuste_de_conduta():
+    """24/12/2026: a régua só via «ajuste de contas» por extenso, no singular. Textos reais de OBs pagas."""
+    for sim in ("CONFORME PROCESSO PRESTAÇÃO DE SERVIÇOS MEDICOS - TAC - COMPETENCIA 17/03 A 31/03/2024 - UNIDADE HEGV",
+                "TERMO DE AJUSTES DE CONTAS (TAC) N° 045/2023, REFERENTE A HOSPEDAGEM",
+                "IDENIZAÇAO DE DESPESA VISANDO DAR COBERTURA AO TERMO DE AJUSTE CONTRATUAL DE CONTAS",
+                "serviços de limpeza de prédios escolares, realizada sem cobertura contratual",
+                "SUPORTE AO DETRAN, AUSÊNCIA DE COBERTURA CONTRATUAL VÁLIDA",
+                "Termo de Ajuste de Conduta- TAC nº 02/2026, limpeza de prédio fora do período vigente do contrato",
+                "DESPESAS COM A PRESTAÇÃO DE SERVIÇOS DE VIGIA. - TAC INEA Nº 07/2026"):
+        assert e_tac(sim), sim
+    for nao in ("CLÁUSULA 4.1.6.2 DO TERMO DE AJUSTAMENTO DE CONDUTA (TAC), CELEBRADO COM A CONCESSIONÁRIA METRÔRIO",
+                "ACOMPANHAMENTO DO TERMO ADITIVO N° 04/2024 AO TAC.INEA N° 07/2018 - VISTORIA PARA ACOMPANHAMENTO",
+                "CONTRATO DE GESTÃO Nº 02/2017. RECURSOS TAC FUNDRHI: CUTE. COMPETÊNCIA: 10/2021",
+                "TAC N° 005/2020, 3º TERMO ADITIVO DO TERMO DE COLABORAÇÃO N° 005/2020",
+                "PAGAMENTO DE SENTENÇA JUDICIAL, CONFORME GUIA - TAC: 009/2019", "CONTATO TACOGRAFO"):
+        assert not e_tac(nao), nao
