@@ -72,6 +72,21 @@ _ROTEIRO: dict[str, dict[str, Any]] = {
         "nota": ("Elemento subjetivo não se presume (Lei 8.429/1992, art. 17-C, I). A diligência "
                  "busca o registro do que foi decidido e por quem, não a intenção declarada."),
     },
+    "culpa_grave": {
+        "quesito": ("Que informação sobre o problema o agente que decidiu tinha na data do ato? Houve alerta, parecer ou "
+                    "recomendação anterior, em que data ele a recebeu e o que respondeu?"),
+        "documentos": ("pareceres e notas técnicas anteriores ao ato, com a ciência do agente",
+                       "alertas do controle interno, da assessoria jurídica e do Tribunal de Contas",
+                       "portaria com as atribuições do agente na data do ato"),
+        "onde": "autos do processo administrativo",
+    },
+    "recebimento": {
+        "quesito": ("Quanto a empresa recebeu por Ordem Bancária em cada item apontado, já descontados cancelamentos e "
+                    "devoluções?"),
+        "documentos": ("ordens bancárias pagas à empresa, com data, valor e item",
+                       "guias de devolução ou glosas aplicadas"),
+        "onde": "SIAFE",
+    },
     "conduta": {
         "quesito": ("Quais atos foram praticados, em que datas, e qual agente subscreveu cada "
                     "um deles?"),

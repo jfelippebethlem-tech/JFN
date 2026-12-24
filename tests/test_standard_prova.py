@@ -44,7 +44,7 @@ def test_niveis_sao_estritamente_crescentes():
 
 def test_sancao_exige_mais_que_ressarcimento():
     """A distinção doutrinária central: indenizatório × sancionador."""
-    assert standard_de("sancao_pessoal").nivel > standard_de("ressarcimento").nivel
+    assert standard_de("sancao_pessoal").nivel > standard_de("ressarcimento_empresa").nivel
 
 
 def test_diligencia_exige_menos_que_representacao():
@@ -78,7 +78,7 @@ def test_grau_A_com_duas_familias_independentes_fecha():
 
 
 def test_grau_B_sustenta_ressarcimento_mas_nao_sancao():
-    assert suficiente("B", "ressarcimento")["ok"] is True
+    assert suficiente("B", "ressarcimento_agente")["ok"] is True
     assert suficiente("B", "improbidade", familias_independentes=3)["ok"] is False
 
 

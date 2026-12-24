@@ -39,6 +39,24 @@ logger = logging.getLogger(__name__)
 # "RECONHEC...DIVIDA" tolera "RECONHECIMENTO DE DÍVIDA" (a frase natural) — janela de até 12 chars.
 _RX_TAC = re.compile(r"AJUSTE DE CONTAS|INDENIZ|RECONHEC.{0,12}D[IÍ]VIDA", re.IGNORECASE)
 
+# «Indenização» também é o nome de despesa que nada tem com serviço prestado sem contrato (24/12/2026, lidas as OBs que casavam só por
+# INDENIZ): R$ 1,5 bi dos ativos da CEDAE, R$ 426 mi do acordo de fim da concessão das barcas, benfeitoria, férias, sentença, seguro.
+# Quem traz marca própria de TAC fica, mesmo citando uma dessas palavras.
+_RX_TAC_FIRME = re.compile(r"AJUSTES? DE CONTAS|RECONHEC.{0,12}D[IÍ]VIDA|\bTAC\b|COBERTURA CONTRATUAL", re.IGNORECASE)
+_RX_OUTRA_INDENIZACAO = re.compile(
+    r"DESAPROPRIA|N[ÃA]O AMORTIZAD|TERMO DE ACORDO|\bCONCESS[ÃA]O D[OE]|BENFEITORIA|REALOCA[ÇC]|INTERVEN[ÇC][ÕO]ES F[ÍI]SICAS|"
+    r"F[ÉE]RIAS.{0,60}N[ÃA]O (?:GOZAD|USUFRU)|INDENIZ\w*[ :–-]*(?:DE |DA DOBRA DE |POR )?F[ÉE]RIAS|LICEN[ÇC]AS?.{0,3}(?:PR[ÊE]MIO|MATERNIDADE)|PEC[ÚU]NIA|"
+    r"P[ÓO]S.?MORTE|BENEF[ÍI]CIO.{0,24}INDENIZ|41\.505|[ÓO]BITO|FALECI|TRABALHIST|CONTRAT\w+ DE TRABALHO|AVISO PR[ÉE]VIO|DI[ÁA]RIAS? DE VIAGEM|"
+    r"SENTEN[ÇC]A|(?<!RECUPERA[ÇC][ÃA]O )JUDICIA|PRECAT[ÓO]RIO|SEGURO (?:TOTAL|PATRIMONIAL)|AP[ÓO]LICE|RESTITUI[ÇC]|INADIMPLEMENTO DA EMPRESA|"
+    r"EX.?SERVIDOR|EXONERA|GESTANTE", re.IGNORECASE)
+
+
+def e_tac(obs: str | None) -> bool:
+    """A observação da OB descreve serviço indenizado sem contrato? É a régua única: medição, lista por unidade e ranking."""
+    t = obs or ""
+    return bool(_RX_TAC.search(t)) and bool(_RX_TAC_FIRME.search(t) or not _RX_OUTRA_INDENIZACAO.search(t))
+
+
 # Faixas de severidade por % do valor pago via TAC/indenização (sobre o universo COM observação preenchida).
 # Conservador: < limiar mínimo não vira red flag (ruído); faixas crescentes = severidade crescente.
 _FAIXA_MIN = 10.0  # abaixo disto não dispara (presunção de regularidade; pode ser ajuste pontual legítimo)
@@ -99,7 +117,7 @@ def medir_tac(linhas) -> dict:
         if not (obs or "").strip():
             n_sem_obs += 1
             continue
-        if _RX_TAC.search(obs):
+        if e_tac(obs):
             n_tac += 1
             total_tac += v
     pct = (100.0 * total_tac / total) if total else 0.0
@@ -286,16 +304,6 @@ def tac_por_ug(ug_codigo: str, *, db_path=None) -> dict:
 
 # ───────────────────────── worklist por UG (fornecedores com maior TAC%) ─────────────────────────
 
-# Regex SQL (LIKE) equivalente ao _RX_TAC — para ranquear fornecedores POR UG sem trazer todas as linhas.
-# Casa "AJUSTE DE CONTAS", "INDENIZ...", e "RECONHEC... DÍVIDA/DIVIDA" (acento opcional). Usado só como
-# pré-filtro SQL barato; o veredito por linha continua sendo o _RX_TAC (fonte única da verdade).
-_SQL_TAC = (
-    "(observacao LIKE '%AJUSTE DE CONTAS%' OR observacao LIKE '%INDENIZ%' "
-    "OR (observacao LIKE '%RECONHEC%' AND observacao LIKE '%DIVIDA%') "
-    "OR (observacao LIKE '%RECONHEC%' AND observacao LIKE '%DÍVIDA%'))"
-)
-
-
 def worklist_tac_por_ug(ug_codigo: str, *, db_path=None, top_n: int = 12,
                         min_total: float = 1_000_000.0, min_pct: float = float(_FAIXA_MIN)) -> dict:
     """Lista os fornecedores de UMA UG com MAIOR % do valor pago via TAC/indenização (a "worklist" de
@@ -317,11 +325,12 @@ def worklist_tac_por_ug(ug_codigo: str, *, db_path=None, top_n: int = 12,
     try:
         try:
             # valor = OB paga do SIAFE; observação da mesma OB no espelho (ver `_sql_ob_paga_com_obs`)
+            con.create_function("e_tac", 1, e_tac, deterministic=True)
             rows = con.execute(
                 "SELECT substr(credor,1,8) raiz, MAX(credor) cnpj, "
                 "MAX(nome_credor) nome, COUNT(*) n, ROUND(SUM(valor),2) total, "
-                "SUM(CASE WHEN " + _SQL_TAC + " THEN 1 ELSE 0 END) n_tac, "  # noqa: S608 (_SQL_TAC fixo)
-                "ROUND(SUM(CASE WHEN " + _SQL_TAC + " THEN valor ELSE 0 END),2) tac "  # noqa: S608
+                "SUM(e_tac(observacao)) n_tac, "
+                "ROUND(SUM(CASE WHEN e_tac(observacao) THEN valor ELSE 0 END),2) tac "
                 f"FROM ({_sql_ob_paga_com_obs(con, 's.ug_emitente=? AND ' + SQL_CREDOR_PJ_SIAFE)}) "
                 "GROUP BY raiz HAVING total >= ? ORDER BY tac DESC",
                 (ug, min_total)).fetchall()

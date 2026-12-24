@@ -31,7 +31,8 @@ RESSALVA = ("Hipóteses para orientar diligência, não acusação. Intenção, 
 ESTADOS = {"NOS_AUTOS": 1.0, "SINAL": 0.5, "FALTA": 0.0}
 ROTULO = {"conduta": "Conduta", "norma": "Norma violada", "dano": "Dano", "nexo": "Ligação com o pagamento", "dolo": "Intenção",
           "beneficiario": "Quem se beneficiou", "ato_lesivo": "Ato da empresa contra a licitação", "vantagem": "Vantagem do agente",
-          "impacto_fiscal": "Falta de estimativa de impacto"}
+          "impacto_fiscal": "Falta de estimativa de impacto", "culpa_grave": "Dolo ou erro grosseiro do agente",
+          "recebimento": "Valor indevido recebido"}
 # o título do catálogo é o do vício consumado; aqui é hipótese, e o nome diz o que se viu
 NOME = {"pagamento_fora_contrato_tac": "Pagamento sem contrato (indenização ou TAC)", "entrega_fantasma": "Medição ou atesto que não bate com o executado",
         "execucao_financeira_anomala": "Pagamento antecipado, a maior ou com multa e juros",
@@ -44,13 +45,17 @@ _RX_SABIA = re.compile(
     r"(?:parecer|assessoria|controladoria|contabilidade|auditoria)[^.]{0,90}(?:alert|advert|apont|apurou|constatou|recomend|contrári)|"
     r"reconhece[^.]{0,80}(?:sem (?:contrato|cobertura|licita)|irregular)|apesar d[aeo][^.]{0,40}(?:alerta|parecer|recomenda)|"
     r"já havia[^.]{0,60}(?:alert|aponta|recomenda)", re.I)
+# contas que a contabilidade APUROU ou CONSTATOU no próprio ato não são aviso prévio: valem para «era conhecido», não para erro grosseiro
+_RX_SO_APUROU = re.compile(r"\b(?:apurou|constatou|apont\w+)", re.I)
 _SQL = """SELECT l.processo, l.modelo, coalesce((l.laudo->>'ob_paga')::numeric, 0), a - 'citacao' - 'doc_sha' FROM "{esq}".laudos_v2 l,
  jsonb_each(l.laudo->'eixos') e, jsonb_array_elements(CASE WHEN jsonb_typeof(e.value->'achados') = 'array' THEN e.value->'achados'
  ELSE '[]'::jsonb END) a WHERE l.vigente AND a->>'estado' = 'VERIFICADO' AND coalesce(a->>'consequencia', 'ressalva') <> 'ressalva'"""
 
 
-def _frase(rx: re.Pattern, texto: str) -> str | None:
-    return next((f.strip() for f in re.split(r"(?<=[a-z0-9)»\"]\.)\s+(?=[A-ZÀ-Ú])", texto or "") if rx.search(f)), None)
+def _frase(rx: re.Pattern, texto: str, sem: re.Pattern | None = None) -> str | None:
+    """A 1ª frase em que `rx` casa; com `sem`, casa sem contar as palavras de `sem`."""
+    return next((f.strip() for f in re.split(r"(?<=[a-z0-9)»\"]\.)\s+(?=[A-ZÀ-Ú])", texto or "")
+                 if rx.search(sem.sub("", f) if sem else f)), None)
 
 
 def _prova(estado: str, texto: str, a: dict | None = None) -> dict:
@@ -83,6 +88,8 @@ def elementos(achados: list[dict], pago: float, credor: dict | None, repete: dic
         out["dano"] = _prova("SINAL", com_valor["descricao"], com_valor)
         if pago > 0:
             out["nexo"] = _prova("SINAL", "O processo tem Ordem Bancária paga; falta ligar o valor apontado ao pagamento exato.")
+            if credor:
+                out["recebimento"] = _prova("SINAL", f"Quem mais recebeu no processo: {credor['nome']}. Falta apurar quanto do valor apontado foi a ela.")
     if credor:
         out["beneficiario"] = _prova("FALTA", f"Falta apurar vínculo entre quem decidiu e quem mais recebeu: {credor['nome']}")
     if ag := (sinal or {}).get("agente_publico_no_qsa"):
@@ -106,6 +113,10 @@ def elementos(achados: list[dict], pago: float, credor: dict | None, repete: dic
         sinais.append(f"A compra era previsível: {pca.split(' (ex.:')[0]}")
     if sinais:
         out["dolo"] = {**_prova("SINAL", ". ".join(sinais), sabia[0] if sabia else None), "conhecido": bool(sabia)}
+    # repetição sozinha não é erro grosseiro; documento que mostra que já se fora avisado, sim, é sinal dele
+    avisado = next(((a, f) for a in achados if (f := _frase(_RX_SABIA, a.get("descricao") or "", _RX_SO_APUROU))), None)
+    if avisado:
+        out["culpa_grave"] = _prova("SINAL", f"Os autos indicam aviso anterior: {avisado[1]}", avisado[0])
     return out
 
 
@@ -135,7 +146,7 @@ def _hipoteses(vicio: str, tem: dict[str, dict], monopolio: bool = False) -> lis
     e, out = enquadrar(vicio), []
     for rid in e.regimes if e else ():
         exige = e.provas_necessarias.get(rid)
-        if not exige or (monopolio and rid not in ("controle_externo", "ressarcimento")):
+        if not exige or (monopolio and rid not in ("controle_externo", "ressarcimento_empresa", "ressarcimento_agente")):
             continue
         r = regime(rid)
         els = [{"elemento": x, "rotulo": ROTULO[x], **tem.get(x, _prova("FALTA", f"Falta: {PROVAS[x]}"))} for x in exige]
@@ -264,7 +275,8 @@ def filtrar(r: dict, cnpj: str = "", processo: str = "") -> dict:
                                     and (not p or any(y["processo"] == p for y in x["processos"]))],
                  "atesta_e_recebe": [x for x in gente.get("atesta_e_recebe", []) if (not raiz or x["cnpj_raiz"] == raiz)
                                      and (not p or any(d[0] == p for d in x["docs"] + x["docs_assina"]))],
-                 "atesto_depois": [x for x in gente.get("atesto_depois", []) if (not raiz or x["cnpj_raiz"] == raiz) and (not p or x["processo"] == p)],
+                 **{k: [x for x in gente.get(k, []) if (not raiz or x["cnpj_raiz"] == raiz) and (not p or x["processo"] == p)]
+                    for k in ("atesto_depois", "sem_apuracao")},
                  **{k: [x for x in gente.get(k, []) if (not raiz or x["cnpj_raiz"] == raiz)
                         and (not p or any(y["processo"] == p for y in x["processos"]))] for k in ("diretor_socio", "diretor_na_escala")}}
     return {**r, "itens": itens, "padroes": [] if raiz or p else r["padroes"], "pessoas_tac": gente,

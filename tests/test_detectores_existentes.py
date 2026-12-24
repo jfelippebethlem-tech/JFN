@@ -24,7 +24,7 @@ from compliance_agent.detectores import (
     score_processo,
 )
 from compliance_agent.detectores.base import STATUS_VALIDOS
-from compliance_agent.detectores.p3_sobrepreco import _nivel_por_razao
+from compliance_agent.detectores.p3_sobrepreco import _nivel
 
 
 def _valido(r: ResultadoDetector) -> None:
@@ -39,50 +39,56 @@ def _valido(r: ResultadoDetector) -> None:
 
 
 # ───────────────────────────── J1 — conluio/cartel ─────────────────────────────
-def _conc_com_socio_elo(share=42.0, n_cnpjs=4, n_raizes=2):
-    """maior_grupo_multi com n_cnpjs > n_raizes ⇒ sócio-elo (CNPJs de raízes distintas unidos por sócio)."""
+def _conc(share=42.0, unido_por=("FULANO",)):
     return {
         "ug": "036100", "ug_nome": "X", "indicio": True, "n_cnpjs": 30, "n_grupos": 12, "n_grupos_multi": 1,
-        "maior_grupo_multi": {"grupo": "g", "n_cnpjs": n_cnpjs, "n_raizes": n_raizes, "total": 1_000_000.0,
-                              "share": share, "top_nome": "ALFA LTDA", "cnpjs": ["11111111000100", "22222222000100"]},
+        "maior_grupo_multi": {"grupo": "g", "n_cnpjs": 2, "n_raizes": 2, "total": 1_000_000.0, "share": share,
+                              "top_nome": "ALFA LTDA", "cnpjs": ["11111111000100", "22222222000100"],
+                              "unido_por": list(unido_por)},
         "grupos": [],
     }
 
 
-def _conc_sem_socio_elo(share=42.0):
-    """grupo multi-raiz mas n_cnpjs == n_raizes ⇒ SEM sócio-elo materializado (apenas concentração)."""
-    m = _conc_com_socio_elo(share=share, n_cnpjs=2, n_raizes=2)
-    return m
+_RODIZIO = {"indicio": True, "score": 0.7, "n_campeoes": 3, "n_anos": 3, "alternancia": 0.6,
+            "campeoes": [{"nome": "ALFA"}, {"nome": "BETA"}]}
 
 
-def test_j1_critico_com_socio_elo():
-    ctx = {"ug": "036100", "concentracao": _conc_com_socio_elo(), "rodizio": {"indicio": False}}
-    r = J1Cartel().avaliar(ctx)
+@pytest.mark.parametrize("disputas,rodizio,esperado", [
+    ({"PE 1/2025": 3}, _RODIZIO, "critico"),             # mesmo dono, mesmo item, vencedores alternados
+    ({"PE 1/2025": 3}, {"indicio": False}, "forte"),     # disputa entre si, sem outro indício
+    ({}, _RODIZIO, "medio"),                             # nunca no mesmo item: concentração, não conluio
+    ({}, {"indicio": False}, "medio"),
+])
+def test_j1_critico_exige_disputa_e_outro_indicio(disputas, rodizio, esperado):
+    r = J1Cartel().avaliar({"ug": "036100", "concentracao": _conc(), "rodizio": rodizio, "co_disputas": disputas})
     _valido(r)
-    assert r.status == "confirmado"
-    assert r.score == ANCORAS["critico"]           # sócio comum entre "concorrentes" = crítico
+    assert r.status == "confirmado" and r.score == ANCORAS[esperado]
     assert r.valores["socio_elo_presente"] is True
-    assert r.evidencia, "deve citar os CNPJs do grupo + o sócio-elo"
-    assert any("sócio" in e["trecho"].lower() or "socio" in e["trecho"].lower() for e in r.evidencia)
+    assert ("concentração em grupo econômico" in r.motivo_refutacao) is (not disputas)
+    assert any("sócio" in e["trecho"].lower() for e in r.evidencia)
 
 
-def test_j1_medio_so_concentracao_sem_socio():
-    ctx = {"ug": "036100", "concentracao": _conc_sem_socio_elo(), "rodizio": {"indicio": False}}
-    r = J1Cartel().avaliar(ctx)
-    _valido(r)
-    assert r.status == "confirmado"
-    assert r.score == ANCORAS["medio"]             # concentração sem sócio-elo → médio (FP: mercado restrito)
+def test_j1_filial_nao_e_socio_em_comum():
+    r = J1Cartel().avaliar({"ug": "036100", "concentracao": _conc(unido_por=()), "rodizio": {}, "co_disputas": {}})
     assert r.valores["socio_elo_presente"] is False
 
 
-def test_j1_rodizio_reforca_para_forte():
-    rod = {"indicio": True, "score": 0.7, "n_campeoes": 3, "n_anos": 3, "alternancia": 0.6,
-           "campeoes": [{"nome": "ALFA"}, {"nome": "BETA"}]}
-    ctx = {"ug": "036100", "concentracao": _conc_sem_socio_elo(), "rodizio": rod}
-    r = J1Cartel().avaliar(ctx)
-    _valido(r)
-    assert r.score == ANCORAS["forte"]             # médio + rodízio corroborando → forte
-    assert r.valores["rodizio_indicio"] is True
+def test_co_disputas_conta_so_o_mesmo_item(tmp_path, monkeypatch):
+    import sqlite3
+
+    import compliance_agent.grafo_cartel as gc
+    db = tmp_path / "c.db"
+    monkeypatch.setattr(gc, "_resolver_db", lambda: str(db))
+    a, b, filial = "11111111000100", "22222222000100", "11111111000281"
+    sqlite3.connect(db).close()
+    assert gc.co_disputas([a, b]) is None                # sem a base: não medido, não «zero»
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE proposta_item (certame, item, fornecedor_cnpj)")
+    con.executemany("INSERT INTO proposta_item VALUES (?,?,?)",
+                    [("C1", 1, a), ("C1", 1, b), ("C2", 1, a), ("C2", 2, b), ("C3", 1, a), ("C3", 1, filial)])
+    con.commit()
+    con.close()
+    assert gc.co_disputas([a, b, filial]) == {"C1": 1}
 
 
 def test_j1_descartado_sem_grupo_multi():
@@ -121,38 +127,43 @@ def _achado_sobrepreco(razao=4.5):
              "mais_barato": {"preco": 10.0, "ref": "C1", "orgao": "A"}}]
 
 
-@pytest.mark.parametrize("razao,esperado", [(4.5, "forte"), (3.2, "medio"), (2.1, "fraco")])
-def test_p3_ancora_por_magnitude(razao, esperado):
-    r = P3Sobrepreco().avaliar({"processo": "item-x", "achados": _achado_sobrepreco(razao)})
+@pytest.mark.parametrize("pct,esperado", [(250.0, "forte"), (130.0, "medio"), (60.0, "fraco")])
+def test_p3_ancora_pela_distancia_da_mediana(pct, esperado):
+    achado = _achado_sobrepreco(4.5)
+    achado[0]["sobrepreco_pct_vs_mediana"] = pct
+    r = P3Sobrepreco().avaliar({"processo": "item-x", "achados": achado})
     _valido(r)
     assert r.status == "confirmado"
     assert r.score == ANCORAS[esperado]
     assert r.evidencia and "papel a4" in r.evidencia[0]["trecho"]
-    assert r.valores["razao_max_min"] == razao
+    assert r.valores["razao_max_min"] == 4.5
 
 
-def test_p3_outlier_baixo_rebaixado_por_coerencia():
-    """Razão alta SÓ por outlier quase-zero no MENOR preço (mediana mal supera o max) → rebaixa p/ 'fraco'.
-    É o gate anti-outlier: razão 50× mas +5% vs mediana = erro de cadastro no min, não sobrepreço real."""
-    achado = _achado_sobrepreco(50.0)            # razão bruta = 'forte'
-    achado[0]["sobrepreco_pct_vs_mediana"] = 5.0  # mas o max mal desvia da mediana (sinal robusto fraco)
+def test_p3_menor_preco_errado_nao_pontua():
+    """Razão 50× só porque o MENOR preço está errado (o maior mal supera a mediana): não é sobrepreço."""
+    achado = _achado_sobrepreco(50.0)
+    achado[0]["sobrepreco_pct_vs_mediana"] = 5.0
     r = P3Sobrepreco().avaliar({"processo": "item-x", "achados": achado})
     _valido(r)
-    assert r.status == "confirmado"
-    assert r.score == ANCORAS["fraco"]           # NÃO 'forte': sem desvio robusto = outlier, não sobrepreço
+    assert r.status == "descartado" and r.score == 0.0
 
 
-@pytest.mark.parametrize("razao,pct,esperado", [
-    (4.5, 150.0, "forte"),   # razão forte + desvio robusto forte → forte
-    (4.5, 60.0, "medio"),    # razão forte mas mediana só +60% → rebaixa p/ medio
-    (4.5, 10.0, "fraco"),    # razão forte sem desvio robusto → rebaixa p/ fraco (outlier baixo)
-    (3.2, 60.0, "medio"),    # razão medio + mediana +60% → medio
-    (3.2, 10.0, "fraco"),    # razão medio sem desvio robusto → fraco
-    (2.1, 0.0, "fraco"),     # piso: razão fraca sempre fraco
-    (4.5, None, "forte"),    # pct ausente = comportamento legado (só razão)
-])
-def test_p3_nivel_coerencia_sinais(razao, pct, esperado):
-    assert _nivel_por_razao(razao, pct) == esperado
+def test_p3_oito_compras_uma_a_2_3_vezes_a_mediana_pontua():
+    regs = [{"descricao": "escova degermante", "preco_unitario": p, "ref": str(i)}
+            for i, p in enumerate((9.8, 9.9, 10.0, 10.0, 10.0, 10.1, 10.2, 23.0))]
+    r = P3Sobrepreco().avaliar({"processo": "item-x", "registros": regs})
+    assert r.status == "confirmado" and r.score == ANCORAS["medio"]
+
+
+def test_p3_o_achado_principal_e_o_mais_longe_da_mediana():
+    a, b = _achado_sobrepreco(50.0)[0], _achado_sobrepreco(3.0)[0]
+    a["sobrepreco_pct_vs_mediana"], b["sobrepreco_pct_vs_mediana"], b["item"] = 5.0, 120.0, "toner"
+    r = P3Sobrepreco().avaliar({"processo": "x", "achados": [a, b]})
+    assert r.valores["item"] == "toner" and r.score == ANCORAS["medio"]
+
+
+def test_p3_sem_mediana_vale_a_razao():
+    assert [_nivel(x) for x in (4.5, 3.2, 2.1)] == ["forte", "medio", "fraco"]
 
 
 def test_p3_nao_avaliavel_sem_registros():
@@ -255,7 +266,7 @@ def test_c_degrada_quando_investigar_quebra(monkeypatch):
 
 # ───────────────────────────── Orquestrador ─────────────────────────────
 def test_rodar_orgao_usa_j1(monkeypatch):
-    r = rodar_orgao("036100", contexto={"concentracao": _conc_com_socio_elo(), "rodizio": {"indicio": False}})
+    r = rodar_orgao("036100", contexto={"concentracao": _conc(), "rodizio": {"indicio": False}, "co_disputas": {}})
     assert any(x.detector == "J1" and x.status == "confirmado" for x in r)
     for x in r:
         _valido(x)

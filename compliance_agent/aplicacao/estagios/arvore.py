@@ -72,6 +72,7 @@ SQL_CAPTURA_008 = RAIZ / "deploy" / "vm2" / "postgres" / "captura_008.sql"   # �
 SQL_CAPTURA_009 = RAIZ / "deploy" / "vm2" / "postgres" / "captura_009.sql"   # versão com o arquivo de outro documento
 SQL_CAPTURA_010 = RAIZ / "deploy" / "vm2" / "postgres" / "captura_010.sql"   # quem trabalha pela contratada paga por TAC
 SQL_CAPTURA_011 = RAIZ / "deploy" / "vm2" / "postgres" / "captura_011.sql"   # quem cumpre horário pela contratada (nome)
+SQL_CAPTURA_012 = RAIZ / "deploy" / "vm2" / "postgres" / "captura_012.sql"   # TAC: a apuração foi aberta ou só pedida?
 FONTE_PARADA = Path.home() / "snapshot-20261124" / "compliance.db"
 ENV_FONTE = "JFN_CAPTURA_FONTE"
 MAX_PAGINAS = 500
@@ -109,7 +110,7 @@ def aplicar_schema(dsn: str, esquema: str | None = None) -> None:
     with psycopg.connect(dsn, autocommit=True) as c:
         for arq in (SQL_EVIDENCIAS, SQL_CAPTURA, SQL_CAPTURA_002, SQL_CAPTURA_003, SQL_CAPTURA_005, SQL_CAPTURA_006,
                     SQL_CAPTURA_007, SQL_CAPTURA_008, SQL_CAPTURA_009, SQL_CAPTURA_010,
-                    SQL_CAPTURA_011):
+                    SQL_CAPTURA_011, SQL_CAPTURA_012):
             c.execute(renderizar(arq.read_text(encoding="utf-8"), esq))
 
 

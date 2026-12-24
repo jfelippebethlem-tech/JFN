@@ -334,6 +334,29 @@ def concentracao_por_grupo(ug: str, *, top_n: int = 200, min_share_grupo: float 
     }
 
 
+def co_disputas(cnpjs: list[str]) -> dict[str, int] | None:
+    """{certame: nº de itens} em que ≥2 RAÍZES distintas da lista deram proposta para o MESMO item (`proposta_item`).
+
+    Itens diferentes do mesmo certame não contam: ali não concorreram. None = sem a base de propostas (não medido);
+    {} = nada nas propostas LIDAS, que são uma parte dos certames — não prova que nunca disputaram."""
+    import sqlite3 as _sq
+    alvo = sorted({c for c in cnpjs if c})
+    try:
+        con = _sq.connect(f"file:{_resolver_db()}?mode=ro", uri=True)
+        try:
+            linhas = con.execute(
+                "SELECT certame, item FROM proposta_item WHERE fornecedor_cnpj IN (" + ",".join("?" * len(alvo)) + ") "  # noqa: S608
+                "GROUP BY certame, item HAVING COUNT(DISTINCT substr(fornecedor_cnpj,1,8)) >= 2", alvo).fetchall()
+        finally:
+            con.close()
+    except _sq.Error:
+        return None
+    out: dict[str, int] = {}
+    for certame, _item in linhas:
+        out[certame] = out.get(certame, 0) + 1
+    return out
+
+
 def cartel_com_qsa(cnpj: str, limite: int = 15, max_ubiquidade: int = 40) -> dict:
     """Onda 3 completa: ego-rede de cartel (vizinhanca_cartel) + cruzamento de QSA entre o alvo e os
     vizinhos co-ocorrentes (socios_compartilhados). Indício de rodízio COM concorrência fictícia."""

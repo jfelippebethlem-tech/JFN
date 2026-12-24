@@ -159,6 +159,15 @@ VERBETES: dict[str, Verbete] = {
         onde_confere="",
         efeito="knowledge/standard_prova; VERIFICAR ANTES DE CITAR EM PEÇA",
         dispositivos=("Lei 8.429/1992 art. 17-C I",)),
+    "ressarcimento_do_agente_exige_culpa_grave": Verbete(
+        "ressarcimento_do_agente_exige_culpa_grave",
+        "Entendimento do TCU: o art. 28 da LINDB vale também para o débito, e o agente público só responde pelo dano "
+        "se contribuiu para ele com, no mínimo, culpa grave.",
+        "TCU, Acórdãos 1.460/2025-Plenário e 8.007/2025-1ª Câmara",
+        "jurisprudencia", verificado=True,
+        onde_confere="data/tcu_juris.db, enunciados da Jurisprudência Selecionada (2026-12-24)",
+        efeito="knowledge/tipicidade: ressarcimento dividido entre empresa e agente",
+        dispositivos=("LINDB art. 28",)),
 }
 
 MARCA_NAO_VERIFICADO = "[verificar antes de citar]"

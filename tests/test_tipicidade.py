@@ -160,3 +160,38 @@ def test_todo_enquadramento_inclui_controle_externo():
     """Sempre há o que fazer no Tribunal de Contas, mesmo quando a improbidade não fecha."""
     sem = [v for v, e in ENQUADRAMENTOS.items() if "controle_externo" not in e.regimes]
     assert not sem, f"vícios sem via de controle externo: {sem}"
+
+
+# ───────────────────────── 24/12/2026: empresa × agente, art. 11 com inciso, particular ───────
+
+def _reg(r, rid):
+    return next(x for x in r["regimes"] if x["regime"] == rid)
+
+
+def test_ressarcimento_da_empresa_fecha_sem_culpa_e_o_do_agente_nao():
+    r = o_que_falta("sobrepreco_estimativa", {"conduta", "dano", "nexo", "recebimento"})
+    assert _reg(r, "ressarcimento_empresa")["fecha"] is True
+    ag = _reg(r, "ressarcimento_agente")
+    assert ag["fecha"] is False and ag["provas_faltantes"] == ["culpa_grave"]
+    assert "8.007/2025" in ag["dispositivo"] and "entendimento do TCU" in ag["dispositivo"]
+
+
+def test_quem_prova_dolo_prova_a_culpa_grave():
+    r = o_que_falta("sobrepreco_estimativa", {"conduta", "dano", "nexo", "dolo"})
+    assert _reg(r, "ressarcimento_agente")["fecha"] is True
+
+
+def test_art_11_sai_sempre_com_o_inciso_e_nao_para_sancionada_contratada():
+    assert "art. 11, V" in REGIMES["improbidade_principios"].dispositivo
+    r = o_que_falta("sancionada_contratada", {"conduta", "norma"})
+    assert {x["regime"] for x in r["regimes"]} == {"controle_externo"} and "337-M" in r["nota"]
+
+
+def test_quem_trabalha_para_a_empresa_leva_ao_art_9_viii_e_saude_sem_contrato_avisa_do_inciso_revogado():
+    assert "art. 9º, VIII" in enquadrar("servidor_socio").nota
+    assert "inciso X" in enquadrar("pagamento_fora_contrato_tac").nota
+
+
+def test_particular_so_responde_se_participou_com_dolo():
+    r = o_que_falta("cartel_rodizio")
+    assert "dolosamente" in _reg(r, "improbidade_principios")["particular"] and not _reg(r, "controle_externo")["particular"]

@@ -254,6 +254,8 @@ class X6EntregaFantasma(Detector):
         res.valores = valores
         res.motivo_refutacao = "; ".join(razoes)
         res.explicacao_inocente = (
+            "Nota fiscal inidônea, sozinha, NÃO prova que nada foi entregue, e o atesto tem presunção relativa de veracidade "
+            "(TCU 2.195/2023 e 8.644/2013, 1ª Câmara): buscar a falta da entrega por outra prova. "
             "FALSO POSITIVO a descartar (spec X6): serviços de valor fixo mensal (locação/assinatura) têm medições "
             "IDÊNTICAS legitimamente; atesto genérico é má prática generalizada, não prova de fraude. Este indício "
             "CULMINA em DILIGÊNCIA FÍSICA — a IA prepara o roteiro, a confirmação exige a visita de campo.")

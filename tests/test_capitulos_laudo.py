@@ -100,7 +100,7 @@ def test_quesitos_uma_linha_por_elemento_sem_palavra_de_juizo():
 
 def test_tese_a_conferir_nao_chega_ao_leitor():
     html = CL.secao_qualificacao({"p1": _laudo(_a("P3"))})["html"]
-    assert "art. 124" in html and "a conferir" not in html and "verificar antes" not in html
+    assert "art. 124" in html and "(a conferir" not in html and "acórdão a conferir" not in html and "verificar antes" not in html
 
 
 @pytest.fixture

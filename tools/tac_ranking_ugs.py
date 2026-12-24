@@ -54,7 +54,7 @@ interna — o ranking compara o que a unidade paga a fornecedor/pessoa, como sem
 def medir(db: str | Path | None = None, *, min_valor: float = MIN_VALOR) -> dict:
     from compliance_agent.cruzamentos_intel import _ob_paga
     from compliance_agent.reporting.cobertura_siafe import ANO_EMISSAO_SIAFE, estados_dos_pares
-    from compliance_agent.reporting.detector_tac import _RX_TAC
+    from compliance_agent.reporting.detector_tac import e_tac
     from compliance_agent.ugs import nome_canonico
 
     caminho = Path(db or os.environ.get("JFN_DB") or REPO / "data" / "compliance.db")
@@ -90,7 +90,7 @@ def medir(db: str | Path | None = None, *, min_valor: float = MIN_VALOR) -> dict
             d["total"] += v
             if not texto:
                 d["sem_obs"] += 1
-            elif _RX_TAC.search(str(texto)):
+            elif e_tac(str(texto)):
                 d["n_tac"] += 1
                 d["total_tac"] += v
         # UG que o espelho conhece de 2021 em diante e o SIAFE da casa nunca leu: fora do ranking, DITO (não é 0%)

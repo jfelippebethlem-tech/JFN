@@ -23,6 +23,9 @@ O QUE A SEÇÃO ENTREGA, e cada parte responde a uma exigência legal concreta:
      exigências das políticas públicas a seu cargo. Registrar isso não enfraquece a peça: é
      requisito de validade dela, e é o que a torna difícil de atacar.
 
+  6. **Divergência de interpretação** — Lei 8.429, art. 1º, §8º: a defesa mais usada. Quatro perguntas
+     de FATO dizem se ela cabe; sem o dado, «a conferir», nunca «não havia».
+
 HONESTIDADE. A seção qualifica HIPÓTESES. A tipificação é do Ministério Público, do Tribunal de
 Contas e do Judiciário — nunca do JFN. Os elementos "não podem ser presumidos" (Lei 8.429, art.
 17-C, I), e o texto gerado repete isso onde o leitor vai olhar.
@@ -95,10 +98,41 @@ _OBSTACULOS_PADRAO = (
 )
 
 
+_DIVERGENCIA_BASE = ("Lei 8.429/1992, art. 1º, §8º (redação da Lei 14.230/2021). O STF restringiu o alcance do dispositivo nas ADIs "
+                     "7156 e 7236 (julgamento encerrado em 01/07/2026; conferir o acórdão quando publicado)")
+_A_CONFERIR = "a conferir"
+
+
+def divergencia_interpretativa(dados: dict | None = None) -> dict[str, Any]:
+    """As quatro perguntas que respondem à defesa «era só divergência de interpretação».
+
+    `dados` (tudo opcional): `jurisprudencia_na_epoca`, `orientacao_do_orgao`, `alerta_previo` = texto com a fonte, ou False quando a
+    busca foi FEITA e nada achou; `data_ato` e `data_motivacao` = datas. Sem dado: «a conferir»."""
+    from compliance_agent.detectores.base import para_data
+    d = dados or {}
+
+    def _resp(chave: str) -> str:
+        v = d.get(chave)
+        return "não localizado na busca feita" if v is False else str(v) if v else _A_CONFERIR
+
+    ato, mot = para_data(d.get("data_ato")), para_data(d.get("data_motivacao"))
+    if not ato or not mot:
+        motivacao = _A_CONFERIR
+    elif mot > ato:
+        motivacao = f"motivação posterior: escrita em {mot:%d/%m/%Y}, depois do ato de {ato:%d/%m/%Y}"
+    else:
+        motivacao = f"escrita em {mot:%d/%m/%Y}, " + ("no mesmo dia do ato: conferir a ordem" if mot == ato else f"antes do ato de {ato:%d/%m/%Y}")
+    return {"fundamento": _DIVERGENCIA_BASE, "itens": [
+        ("Havia jurisprudência no sentido adotado na data do ato?", _resp("jurisprudencia_na_epoca")),
+        ("O órgão tinha orientação escrita sobre o tema?", _resp("orientacao_do_orgao")),
+        ("A motivação foi escrita antes do ato?", motivacao),
+        ("Houve alerta prévio do jurídico ou do controle?", _resp("alerta_previo"))]}
+
+
 def qualificar(vicio: str, *, provas_disponiveis: set[str] | list[str] | None = None,
                grau_evidencia: str | None = None, familias_independentes: int = 1,
                peca_recomendada: str | None = None,
-               medida: str | None = None) -> dict[str, Any]:
+               medida: str | None = None, divergencia: dict | None = None) -> dict[str, Any]:
     """Monta o conteúdo da seção. Puro e testável — não renderiza nada."""
     tip = o_que_falta(vicio, provas_disponiveis)
 
@@ -139,12 +173,21 @@ def qualificar(vicio: str, *, provas_disponiveis: set[str] | list[str] | None = 
             "aviso": ("Registrar os obstáculos reais não enfraquece a representação: é requisito "
                       "de validade da interpretação e o que a torna difícil de atacar."),
         },
+        "divergencia": (divergencia_interpretativa(divergencia)
+                        if any(r["regime"].startswith("improbidade") for r in tip.get("regimes", [])) else None),
         "ressalva": tip.get("ressalva", ""),
     }
 
 
 def _li(itens) -> str:
     return "".join(f"<li>{i}</li>" for i in itens)
+
+
+def html_divergencia(dv: dict | None) -> str:
+    if not dv:
+        return ""
+    return (f"<h3>Se a defesa alegar divergência de interpretação</h3><p><em>{dv['fundamento']}</em></p>"
+            f"<ul>{_li(f'{p} <strong>{r}</strong>' for p, r in dv['itens'])}</ul>")
 
 
 def render_html(q: dict) -> str:
@@ -171,6 +214,8 @@ def render_html(q: dict) -> str:
         "<th>Órgão competente</th><th>Situação</th><th>Falta provar</th></tr></thead>"
         f"<tbody>{''.join(linhas)}</tbody></table>",
     ]
+    if particular := next((r["particular"] for r in q["regimes"] if r.get("particular")), ""):
+        partes.append(f"<p><strong>Particular:</strong> {particular}</p>")
     if q.get("nota"):
         partes.append(f"<p><strong>Nota de enquadramento:</strong> {q['nota']}</p>")
     if q["o_que_falta"]:
@@ -198,6 +243,8 @@ def render_html(q: dict) -> str:
     partes.append(
         f"<h3>Obstáculos e dificuldades reais do gestor</h3><p><em>{o['fundamento']}</em></p>"
         f"<p>{o['aviso']}</p><ul>{_li(o['itens'])}</ul>")
+
+    partes.append(html_divergencia(q.get("divergencia")))
 
     if q.get("ressalva"):
         partes.append(f"<p class='ressalva'><strong>Ressalva:</strong> {q['ressalva']}</p>")

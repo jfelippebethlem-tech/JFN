@@ -82,7 +82,9 @@ PRETENSAO_STANDARD: dict[str, str] = {
     "requisicao_informacao": "indicio_qualificado",
     "representacao": "preponderancia",
     "representacao_cautelar": "preponderancia",
-    "ressarcimento": "preponderancia",
+    # o standard é o mesmo; o que muda é o que se prova: do agente, também dolo ou culpa grave (`tipicidade`, 24/12/2026)
+    "ressarcimento_empresa": "preponderancia",
+    "ressarcimento_agente": "preponderancia",
     "sancao_pessoal": "clara_e_convincente",
     "improbidade": "clara_e_convincente",
     "noticia_crime": "clara_e_convincente",
