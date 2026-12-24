@@ -130,3 +130,19 @@ def test_silencio_em_minutos():
               "29/12/2025 12:09:00 - Sistema : Proponente SEGUNDA LTDA (66.666.666/0001-66) Desclassificado para o Lote 1."]
     s = S.sinais(_um("Acompanhamento de Lances - PE 001/25 - VENTILADORES (Julgamento)\n" + "\n".join(linhas) + "\nEnviar\nLote 1\nSituação"))
     assert [(c["nome"], c["min_de_chance"]) for c in s["silencio_em_minutos"]] == [("SEGUNDA LTDA", 6)]
+
+
+def test_lance_isolado_sai_da_conta():
+    q = _um(LOTE.replace("R$ 1.600.000,00", "R$ 700.000,00"), ("ALFA COMERCIO LTDA", 2_399_800.0))
+    s = S.sinais(q)
+    assert s["diferenca"] is None and [p["lance"] for p in s["isolados"]] == [700_000.0]
+
+
+def test_bloco_da_pericia():
+    venc = VENC.replace("Item 2 - CADEIRA", "Item 1 - VIATURA").replace("Item 1 - POLTRONA", "Item 9 - X").replace("PE 003/25", "PE 016/24")
+    ata = "A comissão decidiu que a empresa BETA foi inabilitada por não apresentar o balanço exigido no item 9.1 do edital."
+    b = "\n".join(S.bloco([("sei:1", "Anexo", LOTE), ("sei:2", "Anexo", venc.replace("149.000,00", "2.399.800,00").replace("GAMA COMERCIAL", "ALFA COMERCIO")),
+                           ("sei:3", "Ata de Reunião", ata), ("sei:4", "Edital", ata.replace("balanço", "atestado"))]))
+    assert "ALFA COMERCIO LTDA por R$ 2.399.800,00" in b and "50,0% acima" in b and "[sei:3]" in b
+    assert "atestado exigido" not in b and "COMO TESTAR" in b
+    assert S.bloco([("sei:9", "Nota fiscal", "serviço prestado")]) == []

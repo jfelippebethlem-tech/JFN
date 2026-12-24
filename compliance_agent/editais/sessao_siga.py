@@ -7,7 +7,8 @@ cláusula num trecho e a queda noutro, sem juntar. Aqui sai o QUADRO DO CERTAME;
 
     ler(texto)          → uma tela: pregão, lote, placar (proposta, lance), eliminados, mensagens com data e hora
     juntar(telas)       → {(pregão, lote): quadro}, somando as telas do mesmo processo
-    sinais(quadro)      → fatos objetivos do quadro (nunca «fraude»); cada um traz a explicação inocente a conferir
+    sinais(quadro)      → fatos objetivos do quadro (nunca «fraude»)
+    bloco(peças)        → as linhas que a perícia (E11) põe no contexto de TODAS as fatias: o certame inteiro + o que testar
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from datetime import datetime
 _CNPJ = r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}"
 _RX_TELA = re.compile(r"Acompanhamento de Lances|LICITANTES (?:DESCLASSIFICADOS|INABILITADOS)|Sistema\s*:\s*Proponente", re.I)
 _RX_PREGAO = re.compile(r"Acompanhamento de Lances\s*-\s*((?:PE|PD|PREG|CC|CE|DL)[^\n-]{0,6}?\s*\d{1,4}/\d{2,4})\s*-\s*([^\n(]{3,160})")
-_RX_FORA = re.compile(r"LICITANTES (?:DESCLASSIFICADOS|INABILITADOS)")
+_RX_FORA = re.compile(r"LICITANTES (?:DESCLASSIFICADOS|INABILITADOS)(?:\s*/\s*INABILITADOS)?")
 _RX_UNIT = re.compile(r"Unit\.? Prop.{0,80}?Unit\.? Lance", re.S | re.I)      # item: unitário e total, na proposta e no lance
 _RX_LOTE = re.compile(r"^\s*(?:Lote|Item)\s+(\d{1,3})\s*(?:-|\n)", re.M)
 _RX_LOTE_FEITO = re.compile(r"para o (?:Lote|Item) (\d{1,3})", re.I)
@@ -199,18 +200,20 @@ def _quedas(msgs: list[dict], lote: int | None) -> list[dict]:
         # tempo de chance: da 1ª fala depois da queda anterior, no mesmo dia, até esta queda
         inicio = next((x["em"] for x in msgs[:i] if ultima and x["em"] > ultima and x["em"].date() == m["em"].date()), None)
         chance = round((m["em"] - inicio).total_seconds() / 60) if inicio else None
-        ultima = m["em"]
+        anterior, ultima = ultima, m["em"]
         p2 = _plano(nome).split()[:2]
         chave = p2[0] if p2 and len(p2[0]) >= 6 else " ".join(p2)
         antes = [x for x in msgs[:i] if "sistema" not in x["autor"].lower()]
         dela = [x for x in antes if chave and (chave in _plano(x["texto"]) or (cnpj and c[2] in x["texto"]))]
-        # o porquê: a justificativa do próprio registro; senão a fala do pregoeiro que cita a empresa até 60 min antes
-        fala = next((x for x in reversed(dela) if (m["em"] - x["em"]).total_seconds() <= 3600), None)
-        # aviso único para várias («…deverão ser INABILITADAS»), dado minutos antes sem repetir cada nome
-        fala = fala or next((x for x in reversed(antes) if (m["em"] - x["em"]).total_seconds() <= 1800
-                             and re.search(r"inabilit|desclassific", x["texto"], re.I)), None)
-        porque = (c[4] or "").strip() or (fala or {}).get("texto") or ""
-        pedido = next((x for x in dela if _RX_CONVOCA.search(x["texto"]) and x is not fala), None)
+        # o porquê: a justificativa do próprio registro; senão as últimas falas do pregoeiro antes da queda (depois da queda
+        # anterior, até 15 min); senão a última fala que cita a empresa ou o aviso único para várias, até 60 min antes
+        perto = [x for x in antes if (m["em"] - x["em"]).total_seconds() <= 900 and "preg" in x["autor"].lower()
+                 and not (anterior and x["em"] <= anterior) and _RX_FALA.search(x["texto"])][-2:]
+        longe = next((x for x in reversed(antes) if (m["em"] - x["em"]).total_seconds() <= 3600
+                      and (x in dela or re.search(r"inabilit|desclassific", x["texto"], re.I))), None)
+        falas = perto or ([longe] if longe else [])
+        porque = (c[4] or "").strip() or " / ".join(x["texto"][:300] for x in falas)
+        pedido = next((x for x in dela if _RX_CONVOCA.search(x["texto"]) and x not in falas), None)
         out.append({"em": m["em"], "cnpj": cnpj, "nome": nome, "porque": porque[:600], "motivo": motivo(porque),
                     "min_desde_pedido": round((m["em"] - pedido["em"]).total_seconds() / 60) if pedido else None,
                     "min_de_chance": chance, "doc": m["doc"]})
@@ -218,6 +221,7 @@ def _quedas(msgs: list[dict], lote: int | None) -> list[dict]:
 
 
 SILENCIO_MIN = 15    # caiu «por não responder» com até 15 min de chat (a outra ponta do prazo: ver o aviso de reabertura)
+ISOLADO = 0.5
 ESCALA = 5.0        # lance 5× menor que o do vencedor é outra unidade de medida (unitário × total) ou erro de digitação
 
 
@@ -229,11 +233,17 @@ def sinais(q: dict) -> dict:
     # a tela é paginada: quem sobrou nela NÃO é o vencedor. Só o vencedor declarado sustenta a diferença de preço
     venc = q.get("vencedor")
     s: dict = {"participantes": len(q["placar"]), "eliminados": len(fora), "restou": ativos[0] if ativos else None, "vencedor": venc,
-               "mais_baratos_fora": [], "diferenca": None, "diferenca_pct": None, "sem_motivo_na_tela": 0, "fora_de_escala": 0}
+               "mais_baratos_fora": [], "diferenca": None, "diferenca_pct": None, "sem_motivo_na_tela": 0, "fora_de_escala": 0, "isolados": []}
     if venc and venc["lance"] > 0 and q["lote"] is not None:
         baratos = [p for p in fora if 0 < p["lance"] < venc["lance"] and p["cnpj"] != venc["cnpj"]]
         s["mais_baratos_fora"] = sorted((p for p in baratos if p["lance"] * ESCALA >= venc["lance"]), key=lambda p: p["lance"])
         s["fora_de_escala"] = len(baratos) - len(s["mais_baratos_fora"])
+        # até 2 lances abaixo da metade do vencedor, sozinhos lá embaixo = provável erro de unidade ou preço inviável
+        # (PE 119/24: as mesmas duas empresas a um terço de todas as outras, em todos os lotes). 3 ou mais já é faixa de mercado
+        metade = [p for p in s["mais_baratos_fora"] if p["lance"] < venc["lance"] * ISOLADO]
+        if len(metade) < 3:
+            s["isolados"] = metade
+            s["mais_baratos_fora"] = [p for p in s["mais_baratos_fora"] if p not in metade]
         if s["mais_baratos_fora"]:
             m = s["mais_baratos_fora"][0]["lance"]
             s["diferenca"], s["diferenca_pct"] = round(venc["lance"] - m, 2), round((venc["lance"] / m - 1) * 100, 1)
@@ -242,3 +252,96 @@ def sinais(q: dict) -> dict:
     s["silencio_em_minutos"] = [c for c in q["quedas"] if c["motivo"] == MOTIVOS[1][0] and c["min_de_chance"] is not None
                                 and c["min_de_chance"] <= SILENCIO_MIN]
     return s
+
+
+_RX_QUEDA = re.compile(r"\b(?:desclassific|inabilit)(?:ad[ao]s?|[ao]u|ar|a[çc][ãa]o d[aeo]s? (?:empresa|licitante|proponente))", re.I)
+_RX_PORQUE = re.compile(r"motiv|raz[ãa]o|por (?:n[ãa]o|descumpr|aus)|pois|devido|deix|desaten|descumpr|n[ãa]o (?:apresent|aten|compro)|item \d", re.I)
+_RX_FALA = re.compile(r"inabilit|desclassific|aus[êe]ncia|n[ãa]o (?:apresent|envi|respond|manifest|atend)|equivoc|solicitando|diante d|conforme (?:certific|parecer|despacho)", re.I)
+_RX_EDITAL = re.compile(r"edital|termo de refer|minuta|estudo t[ée]c|checklist|contrato", re.I)
+_RX_ATA = re.compile(r"\bata\b|relat[óo]rio|julgament|recurso|decis[ãa]o|inabilit|desclassific|dilig[êe]ncia|an[áa]lise|parecer t[ée]c", re.I)
+TETO_BLOCO, TETO_TRECHOS = 5000, 2200
+
+COMO_TESTAR = (
+    "COMO TESTAR (C5 e C7). Só há indício de direcionamento com os DOIS sinais E sem a explicação inocente nos autos; só o 1º = "
+    "falha a verificar, grau baixo. (a) régua dupla: vício igual perdoado no vencedor e fatal no mais barato | inocente: vícios "
+    "diferentes; (b) caiu por documento de fato que já existia na abertura, sem diligência (art. 64 da Lei 14.133/2021), e era o melhor "
+    "preço ou outro teve diligência | inocente: foi chamado e não respondeu no prazo; (c) exigência fora do edital, ou que só o vencedor "
+    "atende | inocente: exigência legal ou necessidade técnica demonstrada antes do edital; (d) preço dito inexequível sem prova pedida "
+    "(art. 59, § 2º) | inocente: lance simbólico; (e) queda por silêncio em minutos, reabertura mal avisada, e o vencedor com prazo folgado | "
+    "inocente: aviso claro e prazo igual; (f) motivo novo depois do recurso; (g) amostra reprovada por critério não escrito; (h) cláusula "
+    "restritiva do edital que é a MESMA que derrubou os mais baratos. Diga qual letra, quem caiu, quem ganhou e a diferença; cite a peça.")
+
+
+def _valor(v: float) -> str:
+    return "R$ " + f"{v:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def _linhas_do_quadro(q: dict) -> list[str]:
+    s = sinais(q)
+    if not (q["quedas"] or s["eliminados"]):
+        return []
+    v = s["vencedor"]
+    out = [f"- {q['pregao'] or 'pregão'} lote/item {q['lote'] if q['lote'] is not None else '?'}: {s['participantes'] or '?'} "
+           f"licitante(s) na tela, {max(s['eliminados'], len(q['quedas']))} eliminado(s); vencedor declarado: "
+           + (f"{v['nome']} por {_valor(v['lance'])}" if v else "INDISPONÍVEL nas telas")]
+    if s["diferenca"] and s["mais_baratos_fora"]:
+        out.append("  mais baratos que o vencedor e eliminados: "
+                   + "; ".join(f"{p['nome']} {_valor(p['lance'])}" for p in s["mais_baratos_fora"][:6])
+                   + f" (vencedor {(v['lance'] / s['mais_baratos_fora'][0]['lance'] - 1) * 100:.1f}% acima do menor)".replace(".", ",", 1))
+    if s["isolados"]:
+        out.append("  lance isolado, menos da metade do vencedor (provável erro ou preço inviável): "
+                   + "; ".join(f"{p['nome']} {_valor(p['lance'])}" for p in s["isolados"]))
+    for c in q["quedas"][:10]:
+        t = f", {c['min_de_chance']} min após ser chamado" if c in s["silencio_em_minutos"] else ""
+        out.append(f"  caiu {c['nome']} em {c['em']:%d/%m/%Y %H:%M}{t}: {c['porque'][:320] or 'motivo não está nas telas'} [{c['doc']}]")
+    return out
+
+
+def _trechos(pecas: list[tuple[str, str, str]], telas: set[str]) -> list[str]:
+    """Frases que dizem quem caiu e por quê nas atas, pareceres e recursos (a tela do SIGA já saiu no quadro)."""
+    out, vistos, total = [], set(), 0
+    for doc, titulo, texto in pecas:
+        if doc in telas or not _RX_ATA.search(titulo or "") or _RX_EDITAL.search(titulo or ""):
+            continue
+        t, n, fim = " ".join(limpo(texto).split()), 0, -1
+        for m in _RX_QUEDA.finditer(t):
+            if m.start() < fim or n >= 3:
+                continue
+            f = t[max(0, m.start() - 160):m.end() + 240]
+            chave = re.sub(r"\W", "", f[100:220]).lower()
+            if not _RX_PORQUE.search(f) or chave in vistos:
+                continue
+            vistos.add(chave)
+            fim, n = m.end() + 240, n + 1
+            total += len(f)
+            if total > TETO_TRECHOS:
+                return out
+            out.append(f"- [{doc}] …{f}…")
+    return out
+
+
+def bloco(pecas: list[tuple[str, str, str]]) -> list[str]:
+    """[(doc_id, título, texto)] do PROCESSO INTEIRO → linhas de contexto, ou [] quando não há queda de licitante nos autos."""
+    telas, venc = [], []
+    for doc, _, texto in pecas:
+        x = ler(texto)
+        if x:
+            telas.append((doc, x))
+        v = vencedores(texto)
+        if v:
+            venc.append(v)
+    quadros = juntar(telas)
+    por_vencedor(quadros, venc)
+    linhas: list[str] = []
+    for _, q in sorted(quadros.items(), key=lambda kv: (str(kv[0][0]), kv[0][1] if kv[0][1] is not None else 999)):
+        novas = _linhas_do_quadro(q)
+        if sum(map(len, linhas)) + sum(map(len, novas)) > TETO_BLOCO:
+            linhas.append("- (há mais lotes nas telas além deste limite)")
+            break
+        linhas += novas
+    trechos = _trechos(pecas, {d for d, _ in telas})
+    if not linhas and not trechos:
+        return []
+    return (["QUADRO DO CERTAME (montado por código com TODAS as peças do processo; não é documento, não cite: cite a peça entre "
+             "colchetes se ela estiver nesta fatia):"] + linhas
+            + (["O QUE AS ATAS, PARECERES E RECURSOS DIZEM DE QUEM CAIU:"] + trechos if trechos else []) + [COMO_TESTAR])

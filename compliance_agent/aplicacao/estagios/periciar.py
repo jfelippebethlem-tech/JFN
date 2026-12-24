@@ -68,6 +68,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import os
 import random
 import re
@@ -592,6 +593,7 @@ class Preparo:
     reusos: list[dict] = field(default_factory=list)      # [{doc_id, sha, src}] texto já julgado nesta versão
     meta: dict = field(default_factory=dict)              # sha → (texto_sha, cabeça, corte, chars) do que foi lido
     origem: dict = field(default_factory=dict)            # doc_id → processo de origem (peça da família)
+    quadro: list[str] | None = None                       # quadro do certame (None = ainda não montado)
 
 
 def _sha(t: str) -> str:
@@ -906,6 +908,20 @@ def indice_do_processo(p: Preparo) -> list[str]:
             "falta no PROCESSO; diligência é pedido sobre o que o processo não traz:"] + linhas
 
 
+def quadro_do_certame(p: Preparo) -> list[str]:
+    """Quem caiu, por quê e quanto custou, igual em TODAS as fatias (24/12/2026, dono: «as formas como as empresas sao
+    desclassificadas»): cláusula, ata e recurso caem em fatias diferentes, e C7 saía em 14 de 3 mil processos. Sem
+    queda de licitante nos autos, nada muda no prompt. Falha de leitura não derruba a perícia, mas aparece no log."""
+    if p.quadro is None:
+        from compliance_agent.editais import sessao_siga as SS
+        try:
+            p.quadro = SS.bloco([(doc, str(d.get("titulo") or ""), str(d.get("texto") or "")) for doc, d in p.originais.items()])
+        except (ValueError, KeyError, TypeError) as e:
+            logging.getLogger(__name__).warning("quadro do certame de %s não montado: %s: %s", p.processo, type(e).__name__, e)
+            p.quadro = []
+    return p.quadro
+
+
 def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: dict,
                   sinais: list[dict] | None = None, ficha: dict | None = None,
                   regras: list | None = None, esgotados: dict[str, list[str]] | None = None,
@@ -938,6 +954,7 @@ def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: d
     if regras:          # 5/12: a camada determinística (pericia_regras) — premissas calculadas, não citáveis
         from compliance_agent import pericia_regras as PR
         linhas += [M.mascarar(x, fatia.mapa, estrito=True)[0] for x in PR.premissas(regras).splitlines()]
+    linhas += [M.mascarar(x, fatia.mapa, estrito=True)[0] for x in quadro_do_certame(p)]
     if sinais:
         # achados do E10 (detectores) — CONTEXTO: o laudo antigo citava estes blocos calculados como se fossem autos
         # (paridade O6.4: ~80 de 102 citações sem âncora); aqui eles orientam, e a prova tem de vir do documento.
@@ -1754,6 +1771,7 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
     laudo["fonte_texto"] = p.fonte_texto
     # o que o juiz VIU além dos autos (rastreável; fora da chave: OB nova não refaz a perícia sozinha)
     laudo["contexto_visto"] = {
+        "quadro_certame": len(quadro_do_certame(p)),
         "vigencia": (ficha or {}).get("vigencia", {}).get("situacao") or INDISPONIVEL,
         "obs": {k: (ficha or {}).get("obs", {}).get(k) for k in ("estado", "n", "total")},
         "familia": {"estado": (ficha or {}).get("familia", {}).get("estado") or INDISPONIVEL,
