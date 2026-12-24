@@ -52,3 +52,30 @@ def test_relatorio_traz_o_porque():
            "remuneracao_bruta": 63000, "componentes": {"Vencimento": 55000, "Diária (indeniz)": 8000}}
     md = T.relatorio(reg, teto=TETO)
     assert "Vencimento" in md and "não conta p/ teto" in md and "INDICIO_SUPERSALARIO" in md
+
+
+def test_teto_por_competencia_segue_o_ato_de_cada_periodo():
+    # 24/12/2026: a régua era só a de 2025 (46.366,19) para qualquer mês. Valores: atos citados em SUBSIDIO_STF.
+    casos = {"2015-01": 33763.00, "2018-12": 33763.00, "2019-01": 39293.32, "2023-03": 39293.32, "2023-04": 41650.92,
+             "2024-01": 41650.92, "2024-02": 44008.52, "2025-01": 44008.52, "2025-02": 46366.19, "2026-11": 46366.19}
+    assert {c: T.teto_da_competencia(c) for c in casos} == casos
+    # sem ato conferido, ou sem mês (a folha tem linha só com o ano): INDISPONÍVEL, nunca o valor de hoje
+    assert [T.teto_da_competencia(c) for c in ("2014-12", "2023", "", None, "2023-13")] == [None] * 5
+
+
+def test_excesso_de_2023_aparece_e_mes_sem_teto_fica_indisponivel():
+    regs = [{"nome": "A", "competencia": "2023-05", "remuneracao_bruta": 43000},     # > 41.650,92 e < 46.366,19
+            {"nome": "B", "competencia": "2025-05", "remuneracao_bruta": 43000},     # controle negativo: teto maior
+            {"nome": "C", "competencia": "2010-05", "remuneracao_bruta": 90000}]
+    r = T.analisar(regs)
+    assert [(a["nome"], a["teto"]) for a in r["achados"]] == [("A", 41650.92)]
+    assert r["n_teto_indisponivel"] == 1 and "INDISPONÍVEL" in r["leitura"]
+    assert "41.650,92" in T.relatorio(regs[0]) and "dentro do teto" in T.relatorio(regs[1])
+    assert "INDISPONÍVEL" in T.relatorio(regs[2])
+
+
+def test_parametro_do_nucleo_le_a_mesma_regua():
+    from compliance_agent.nucleo import parametros as P
+    import inspect
+    assert P.valor("teto_remuneratorio_rj") == T.TETO_CF_37_XI == 46366.19
+    assert "46_366" not in inspect.getsource(P)      # uma só escrita do número
