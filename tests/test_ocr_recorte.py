@@ -294,3 +294,22 @@ def test_nenhuma_pagina_fica_na_memoria_enquanto_a_ia_responde(tmp_path):
         O._imagens = original
     assert len(vivas) == 6 and leitor.na_espera == 0
     assert [r["pagina"] for r in out] == [3, 1, 6, 2, 5, 4] and {r["estado"] for r in out} == {"confere"}
+
+
+def test_hora_lida_com_os_mesmos_algarismos_confirma_e_a_diferente_nao():
+    """24/12/2026: «14:00» da folha de ponto saía do OCR como «14.00», virava valor e barrava o processo."""
+    r = {"tipo": "valor", "pagina": 1, "motor": "visao-folha x", "estado": "nao_confere"}
+    assert R.chaves_confirmadas([r | {"norma": "14.00", "texto": "14:00"}]) == {
+        "recorte:visao-folha x": {("valor", "14.00")}}
+    assert R.chaves_confirmadas([r | {"norma": "8.00", "texto": "08:00"}])
+    for norma, texto in (("1.56", "07:56"), ("141.00", "14:00"), ("22.00", "12.00"), ("14.00", "?4:00"),
+                         ("14.00", "ilegível"), ("26.10", "26:10"), ("14.00", "12:14:00")):
+        assert R.chaves_confirmadas([r | {"norma": norma, "texto": texto}]) == {}, (norma, texto)
+    assert R.chaves_confirmadas([{"tipo": "valor", "norma": "14.00", "pagina": 1, "estado": "sem_bbox"}]) == {}
+
+
+def test_correcao_aceita_a_hora_e_recusa_quando_ha_duas():
+    assert R._unico("14:00", "valor")["literal"] == "14:00"
+    assert R._unico("Domingo 13:00 17:00", "valor") is None
+    assert R._unico("14:00 R$ 20,00", "valor") is None
+    assert R._unico("14:00", "data") is None

@@ -115,6 +115,7 @@ def test_hora_colada_na_data_nao_e_valor_e_valor_de_verdade_fica():
     for t in ("21/05/2026,12:54 Banco Bradesco S/A", "30/03/2026,17:13 SEI/ERJ - 12872003", "1 / 5 / 2026,09h30 nota"):
         assert valores(t) == [] and [x["tipo"] for x in P.extrair(t)] == ["data"], t
         assert valores(t, tolerante=True) == []
+    assert valores("09 jun 2024,19:53:18 Operador", tolerante=True) == []             # com segundos só pode ser hora
     # nada além disso muda: sem a data antes, sem a hora depois, ou com hora impossível, continua a ser conferido
     assert valores("total 2026,12") == ["2026.12"] and valores("total 2026,12:54") == ["2026.12"]
     assert valores("em 21/05/2026,12 pago") == ["2026.12"] and valores("21/05/2026,45:10") == ["2026.45"]

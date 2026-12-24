@@ -79,8 +79,18 @@ def compactar(texto: str) -> str:
 _RX_ILEGIVEL = re.compile(r"[\d.,/-]*\?[\d.,/?-]*")
 
 
+# 24/12/2026: na folha de ponto o OCR troca «14:00» por «14.00», e a hora virava «valor» que leitor nenhum confirmava
+# (12.092 dos 110.053 números pendentes). Os MESMOS algarismos lidos como hora confirmam a leitura.
+_RX_HORA = re.compile(r"(?<![\d:.,/])([01]?\d|2[0-3]):([0-5]\d)(?![\d/])")
+
+
+def _horas(texto: str) -> list[dict]:
+    return [{"tipo": "valor", "norma": f"{int(m[1])}.{m[2]}", "literal": m[0]} for m in _RX_HORA.finditer(texto)]
+
+
 def _lidos(texto: str) -> set[tuple[str, str]]:
-    return {(y["tipo"], y["norma"]) for y in P.extrair(_RX_ILEGIVEL.sub(" ", compactar(texto)), tolerante=True)}
+    t = _RX_ILEGIVEL.sub(" ", compactar(texto))
+    return {(y["tipo"], y["norma"]) for y in P.extrair(t, tolerante=True) + _horas(t)}
 
 
 def linhas_com(pagina: dict, tipo: str, norma: str) -> list[list[float]]:
@@ -232,7 +242,8 @@ def completar_visao(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple
 
 def _unico(texto: str, tipo: str) -> dict | None:
     """O número deste tipo no texto, quando é UM só."""
-    achados = [x for x in P.extrair(compactar(texto), tolerante=True) if x["tipo"] == tipo]
+    t = compactar(texto)
+    achados = [x for x in P.extrair(t, tolerante=True) + _horas(t) if x["tipo"] == tipo]
     return achados[0] if len(achados) == 1 else None
 
 
@@ -321,9 +332,7 @@ def chaves_confirmadas(recortes: list[dict]) -> dict[str, set]:
     """{`recorte:<motor>`: {(tipo, norma)}} — conjunto re-derivado do TEXTO guardado do recorte (não do estado)."""
     out: dict[str, set] = {}
     for r in recortes:
-        if r.get("estado") != "confere":
-            continue
-        if (r["tipo"], r["norma"]) in _lidos(r.get("texto") or ""):
+        if r.get("motor") and (r["tipo"], r["norma"]) in _lidos(r.get("texto") or ""):
             out.setdefault(f"recorte:{r['motor']}", set()).add((r["tipo"], r["norma"]))
     return out
 

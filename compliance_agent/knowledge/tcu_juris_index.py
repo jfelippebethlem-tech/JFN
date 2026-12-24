@@ -26,6 +26,7 @@ import os
 import re
 import sqlite3
 import sys
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -188,10 +189,11 @@ def implausivel(numero: int, colegiado: str | None, ano: int,
 
     `nao_confirmado` só diz "não achei no recorte". Isto aqui diz "não pode existir": um
     'Acórdão 9.244/2024-Plenário' extrapola a série anual do Plenário. É o sinal forte de
-    citação fabricada por LLM.
+    citação fabricada por LLM. O ano corrente ainda está correndo: a série cresce depois da última coleta, então nele
+    nada é «impossível» (24/12/2026: o 2.321/2026-Plenário, real, saiu como inexistente com o índice de julho).
     """
     teto = teto_numeracao(colegiado, ano, db)
-    return teto is not None and numero > teto
+    return ano < date.today().year and teto is not None and numero > teto
 
 
 def _conferir_no_acervo(con, numero: int, ano: int, colegiado: str) -> dict:

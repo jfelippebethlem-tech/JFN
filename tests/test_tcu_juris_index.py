@@ -164,3 +164,13 @@ def test_colegiado_fora_da_selecionada_e_conferido_no_acervo(db):
 def test_divergencia_da_selecionada_fica_quando_o_ano_nao_foi_indexado(db):
     r = T.verificar_citacao("Acórdão 2696/2019-Segunda Câmara", db=db)[0]
     assert r["status"] == "colegiado_diverge" and r["colegiado_real"] == ["Primeira Câmara"]
+
+
+def test_ano_corrente_nunca_e_impossivel(monkeypatch):
+    """24/12/2026: o 2.321/2026-Plenário existe (acórdãos de 2026 do TCU) e saía como inventado com o índice de julho."""
+    from datetime import date
+
+    from compliance_agent.knowledge import tcu_juris_index as T
+    monkeypatch.setattr(T, "teto_numeracao", lambda *a, **k: 100)
+    ano = date.today().year
+    assert not T.implausivel(9_999, "Plenário", ano) and T.implausivel(9_999, "Plenário", ano - 1)

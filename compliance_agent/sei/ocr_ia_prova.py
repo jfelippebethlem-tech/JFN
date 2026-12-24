@@ -68,6 +68,7 @@ _RX_VALOR_TOLERANTE = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.,]\d{3})*[.,]\d{2})(?
 # 23/12/2026: o cabeçalho impresso do SEI ("21/05/2026,12:54 …", sem espaço no OCR) virava o VALOR «2026,12»: 979 processos
 # com esse falso número e 2.102 documentos barrados só por ele. Sai apenas data completa + vírgula + hora.
 _RX_FIM_DE_DATA = re.compile(r"(?<!\d)\d{1,2}\s?/\s?\d{1,2}\s?/\s?$")
+_RX_MINUTO_SEGUNDO = re.compile(r":[0-5]\d:[0-5]\d(?!\d)")          # «09 jun 2024,19:53:18»: com segundos só pode ser hora
 _RX_MINUTO = re.compile(r"\s?[:h]\s?[0-5]\d(?!\d)")
 _RX_DATA = re.compile(r"(?<![\d/])(\d{1,2})\s?/\s?(\d{1,2})\s?/\s?(\d{4})(?![\d/])")
 _RX_PROCESSO = re.compile(r"(?<!\d)(\d{5,6})\s*/\s*(\d{3,6})\s*/\s*(\d{4}|\d{2})(?![\d/])")
@@ -139,10 +140,11 @@ def normalizar(tipo: str, valor) -> str | None:
 
 
 def _data_com_hora(t: str, m) -> bool:
-    """O «valor» casado é o ano de uma data com a hora colada (`dd/mm/aaaa,hh:mm`)."""
+    """O «valor» casado é o ano de uma data com a hora colada (`dd/mm/aaaa,hh:mm` ou `aaaa,hh:mm:ss`)."""
     return (re.fullmatch(r"(?:19|20)\d{2}[.,][0-2]\d", m.group(1)) is not None
-            and _RX_FIM_DE_DATA.search(t[max(0, m.start(1) - 12):m.start(1)]) is not None
-            and _RX_MINUTO.match(t, m.end(1)) is not None)
+            and (_RX_MINUTO_SEGUNDO.match(t, m.end(1)) is not None
+                 or (_RX_FIM_DE_DATA.search(t[max(0, m.start(1) - 12):m.start(1)]) is not None
+                     and _RX_MINUTO.match(t, m.end(1)) is not None)))
 
 
 def extrair(texto: str, *, tolerante: bool = False) -> list[dict]:
