@@ -12,6 +12,8 @@ def test_copia_do_cache_da_porta_nao_e_original(tmp_path, monkeypatch):
     cache.parent.mkdir(parents=True)
     cache.write_bytes(b"%PDF")
     monkeypatch.setattr(E7.T, "localizar_binario", lambda *a, **k: cache)
+    monkeypatch.setattr(E7.BO, "copias", lambda con, sha: [("itcampo", str(cache))])      # o índice só conhece a do cache
+    monkeypatch.setattr(E7.BO, "no_atual", lambda: "itcampo")
     assert E7.localizar(None, "p", "sei:1", "abc", {}) is None
     original = tmp_path / "data" / "001.pdf"
     original.parent.mkdir(parents=True)
