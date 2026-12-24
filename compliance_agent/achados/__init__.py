@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import time
+from datetime import date
 from pathlib import Path
 
 from compliance_agent import recorte as R
@@ -220,8 +221,15 @@ def _sancionados(con, cnpjs: set[str]) -> dict[str, dict]:
     (`detalhar(...)["veda_alvo"]`). Fica a sanção mais grave de cada CNPJ."""
     out: dict = {}
 
+    def _desde(reg):                                 # maior = começou antes; encerrada ou sem data perde da vigente
+        aberta = not reg["ate"] or reg["ate"] >= date.today().isoformat()
+        return aberta, -int((reg["de"] or "9999-12-31").replace("-", "")) if reg["impede"] else 0
+
     def guardar(c, reg):
-        if c not in out or (reg["impede"] and not out[c]["impede"]):
+        # entre as que impedem vale a que começou antes: em 24/12/2026 a ficha do IDEAS olhava só a de 07/08 e dizia
+        # «sem pagamento enquanto valia», com R$ 101,6 mi pagos desde a de 10/03 (sem prazo final)
+        ja = out.get(c)
+        if not ja or (reg["impede"], _desde(reg)) > (ja["impede"], _desde(ja)):
             out[c] = reg
     if con.execute("SELECT 1 FROM sqlite_master WHERE name = 'siga_sancoes'").fetchone():
         for d, t, dt in con.execute("SELECT doc, enquadramento, data_efetivacao FROM siga_sancoes"):
@@ -236,7 +244,8 @@ def _sancionados(con, cnpjs: set[str]) -> dict[str, dict]:
         con.row_factory = sqlite3.Row
         try:
             for c in cnpjs:
-                for s_ in detalhar(c, con)["sancoes"][:1]:            # já vem ordenada: a que veda o RJ primeiro
+                todas = detalhar(c, con)["sancoes"]              # já vem ordenada: a que veda o RJ primeiro
+                for s_ in [x for x in todas if x["veda_alvo"]] or todas[:1]:
                     de, ate = (_iso(x) for x in (s_["vigencia"].split("→") + [""])[:2])
                     periodo = f" de {_dt(de)} a {_dt(ate) if ate else 'sem prazo final'}" if de else ""
                     rot = s_["rotulo"].split(" — ")[0]
@@ -705,7 +714,6 @@ def r_governos_fornecedor(con, cnpj, nome) -> list[dict]:
             continue
         de_c = cob.get("coberto_de") or jan[0]
         v = sum(o["valor"] for o in pago_por_orgao(con, cnpj, de_c, jan[1]))
-        from datetime import date
         dias = max((date.fromisoformat(jan[1]) - date.fromisoformat(de_c)).days + 1, 1)
         linhas.append({"governo": g["rotulo"], "de": de_c, "ate": jan[1], "valor": round(v, 2), "por_dia": v / dias,
                        "parcial": cob["estado"] != "COMPLETO"})

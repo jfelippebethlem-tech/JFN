@@ -74,6 +74,22 @@ def test_sancao_depois_do_pagamento_nao_soma(con):
     assert "a base não tem Ordem Bancária" in a["frase"]          # o zero medido é dito, não calado
 
 
+def test_entre_duas_sancoes_abertas_vale_a_que_comecou_antes(con):
+    """24/12/2026: a ficha do IDEAS olhava a mais nova e dizia «sem pagamento enquanto valia»."""
+    for dia in ("2025-11-01", "2025-01-02"):
+        con.execute("INSERT INTO siga_sancoes VALUES ('11.111.111/0001-11','Lei 8.666/93, art. 87, Inc. IV. (Inidoneidade)',?)", (dia,))
+    r = A.achados(con, "orgao", "100", de="2025-01-01", ate="2025-12-31", casos={})
+    assert next(x for x in r["achados"] if x["regra"] == "cruzamento")["pago_na_sancao"] == 600.0
+
+
+def test_sancao_federal_aberta_vence_a_encerrada(con, monkeypatch):
+    con.execute("CREATE TABLE IF NOT EXISTS sancoes_federais(x)")
+    reg = lambda v: {"vigencia": v, "rotulo": "Inidoneidade", "cadastro": "CEIS", "veda_alvo": True}
+    monkeypatch.setattr(A, "detalhar", lambda c, con: {"sancoes": [reg("2026-08-07→2031-08-06"), reg("2019-01-01→2020-01-01"),
+                                                                   reg("2026-03-10→")]})
+    assert A._sancionados(con, {"24006302000488"})["24006302000488"]["de"] == "2026-03-10"
+
+
 def test_cruzamento_controle_negativo_sem_registro(con):
     r = A.achados(con, "orgao", "100", de="2025-01-01", ate="2025-12-31", casos={})
     assert not [a for a in r["achados"] if a["regra"] == "cruzamento"]

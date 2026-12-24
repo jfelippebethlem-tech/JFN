@@ -70,6 +70,7 @@ URLS=(
   "periodo/alertas"
   # 2026-12-23 (percurso do celular): telas novas que nunca entraram aqui — Comissão > 60 s, cidades 29 s, evolução 19 s.
   "orgaos/ranking"
+  "fornecedores/explorador"   # 2026-12-24: ~60 s a frio (OB inteira, sócios, sanções, SIGA, TAC e laudos)
   "orcamento_orgao"
   "comissao/orgaos"
   "orgao/cidades"
