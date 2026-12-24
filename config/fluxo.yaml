@@ -1489,6 +1489,8 @@ rotinas:
         (O3–O8); até lá: rc 0 + log sem traceback'}
   refazer_pericia_antiga:
     estagio: E18
+    ativa: false
+    bloqueio: 'perícia (E11/E12) pausada pelo dono em 24/12/2026 para economizar cota; ligar só quando ele liberar'
     descricao: Laudo de modelo fraco com motivo concreto de erro volta à perícia, por dinheiro pago e com teto
     comando: ['{py}', -m, tools.refazer_pericia_antiga, --teto, '5', --aplicar]
     recursos: [cpu_leve]
