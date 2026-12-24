@@ -184,10 +184,11 @@ def test_le_uma_vez_e_conta_o_que_nao_esta_no_no(pg, tmp_path, monkeypatch):  # 
 def test_atesto_assinado_depois_do_pagamento():
     """Caso real: OB de 08/07 e assinatura em 22/07, num papel que outros já tinham assinado em maio."""
     con = sqlite3.connect(":memory:")
-    con.execute("CREATE TABLE ob_orcamentaria_siafe(processo, credor, status, data_emissao, numero_ob, valor, nome_credor)")
-    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?,?)", [
-        (f"SEI-{P}", "11222333000144", "Contabilizado", "08/07/2026", "2026OB1", 900.0, "EMPRESA X"),
-        (f"SEI-{P}", "99888777000100", "Contabilizado", "30/06/2026", "2026OB0", 100.0, "OUTRA")])
+    con.execute("CREATE TABLE ob_orcamentaria_siafe(processo, credor, status, status_envio, data_emissao, numero_ob, valor, nome_credor)")
+    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?,?,?)", [
+        (f"SEI-{P}", "11222333000144", "Contabilizado", "Enviado", "08/07/2026", "2026OB1", 900.0, "EMPRESA X"),
+        (f"SEI-{P}", "11222333000144", "Contabilizado", "Erro no Pagamento", "01/08/2026", "2026OB2", 900.0, "EMPRESA X"),    # devolvida pelo banco
+        (f"SEI-{P}", "99888777000100", "Contabilizado", "Enviado", "30/06/2026", "2026OB0", 100.0, "OUTRA")])
     def a(em, papel="atestou", raiz="11222333"):
         return (P, raiz, "sei:9", f"FULANO DE TAL {em[-2:]}", "DIRETOR", em, papel)
     x, = PT.atesto_depois(con, [a("2026-05-25"), a("2026-07-22")])
