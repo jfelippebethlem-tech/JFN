@@ -9,7 +9,7 @@ RAIZ="$(cd "$(dirname "$0")/../../.." && pwd)"
 AQUI="$RAIZ/deploy/vm2/brain"
 VM=vm2-ts
 URL=https://jfn-agent-2.tailbbe6c9.ts.net:8443
-ARQS=(brain_core.py indexer.py server.py brain_notas.py migracao_f4.sql ug_cores.json)
+ARQS=(brain_core.py indexer.py server.py brain_notas.py brain_sessoes.py migracao_f4.sql ug_cores.json)
 FTS="$RAIZ/compliance_agent/cerebro_fts.py"
 
 saude() {  # REST: saúde, busca com resultado, recall; MCP: lista de ferramentas com brain_search

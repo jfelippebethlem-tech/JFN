@@ -11,6 +11,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 
 import brain_core as B
+import brain_sessoes as S
 
 # ---------------------------------------------------------------- MCP
 mcp = FastMCP(
@@ -90,6 +91,13 @@ def brain_forget(memory_id: int, source: str = "agente") -> dict:
 
 
 @mcp.tool()
+def brain_sessoes(dias: float = 2, maquina: str | None = None, q: str | None = None) -> list[dict]:
+    """O que as sessões de Claude de TODAS as máquinas (vm1, vm2, vm3, itcampo) pediram e deixaram: pedido, arquivos, commits,
+    desfecho. `q` filtra por texto (projeto, arquivo). Use antes de mexer num projeto que outra sessão pode estar tocando."""
+    return S.sessoes(dias, maquina, q)
+
+
+@mcp.tool()
 def brain_stats() -> dict:
     """Tamanho e frescor do cérebro."""
     return B.stats()
@@ -99,6 +107,7 @@ def brain_stats() -> dict:
 @contextlib.asynccontextmanager
 async def lifespan(_):
     B.embed_one("aquecimento")
+    S.preparar()
     async with mcp.session_manager.run():
         yield
 
@@ -178,6 +187,39 @@ def api_remember(m: MemIn):
         return B.remember(**m.model_dump())
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
+
+
+class TurnoIn(BaseModel):
+    maquina: str = Field(max_length=40)
+    sessao: str = Field(min_length=6, max_length=80)
+    pasta: str = Field("", max_length=300)
+    texto: str = Field("", max_length=4000)
+    buscar: bool = True
+
+
+class FimIn(BaseModel):
+    maquina: str = Field(max_length=40)
+    sessao: str = Field(min_length=6, max_length=80)
+    pasta: str = Field("", max_length=300)
+    arquivos: list[str] = []
+    commits: list[str] = []
+    desfecho: str = ""
+    fim: bool = True
+
+
+@app.post("/api/turno")
+def api_turno(t: TurnoIn):
+    return S.turno(**t.model_dump())
+
+
+@app.post("/api/sessao/fim")
+def api_fim(f: FimIn):
+    return S.fechar(**f.model_dump())
+
+
+@app.get("/api/sessoes")
+def api_sessoes(dias: float = 2, maquina: str | None = None, q: str | None = None, limite: int = 20):
+    return S.sessoes(dias, maquina, q, limite)
 
 
 @app.get("/api/stats")
