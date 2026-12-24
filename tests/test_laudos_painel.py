@@ -10,7 +10,7 @@ LAUDO = {"cobertura": {"leitura": "integral", "fracao": 1.0, "docs_julgados": 3,
                    "preco": {"grau": 2, "estado": "PROPOSTA", "motivo": None, "pontos": {"P1": "desconforme", "P2": "conforme"},
                              "achados": [{"grau": 2, "ponto": "P1", "doc_id": "sei:77", "pagina": 3, "citacao": "cotação de CPF 123.456.789-01", "estado": "VERIFICADO",
                                           "descricao": "d", "fundamento": "f", "hipotese_inocente": "h"}]}}}
-LINHA = ("1/2026", None, "INCERTO", "claude-x", "pv3-1", "2026-12-21 10:00:00.1+00", "integral", 1.0, None, 2, "preco", 1, False, 9000.0)
+LINHA = ("1/2026", None, "INCERTO", "claude-x", "pv3-1", "2026-12-21 10:00:00.1+00", "integral", 1.0, None, 2, "preco", 1, False, 9000.0, None, None)
 
 
 class _Con:
@@ -26,6 +26,17 @@ def test_lista_no_formato_da_tela():
     x = LP.listar(_Con(), "sombra")[0]
     assert x["estado"] == "LAUDO · INCERTO" and x["grau_max"] == 2 and x["valor_pago"] is None and x["n_achados"] == 1 and x["valor_ente_publico"] == 9000.0
     assert LP._estado("PROPOSTA", True) == "LAUDO · CONFERIDO"
+
+
+def test_laudo_rebaixado_na_conferencia_nao_sai_como_conferido():
+    """24/12/2026: 225 laudos que o Opus rebaixou ou contestou saíam «CONFERIDO»: a consulta olhava a data, não o veredito."""
+    assert LP._estado("PROPOSTA", True, "confirma") == "LAUDO · CONFERIDO" and LP._estado("PROPOSTA", False, None) == "LAUDO · PROPOSTA"
+    linha = (*LINHA[:12], True, 9000.0, "rebaixa", "o CPF 123.456.789-01 não prova")
+    x, g = LP.listar(_Con(linha), "sombra")[0], LP.detalhe("1/2026", _Con(linha), "sombra")["global"]
+    for r in (x, g):
+        assert r["estado"] == LP.REBAIXADO == "LAUDO · REBAIXADO NA CONFERÊNCIA" and r["veredito"] == "rebaixa"
+        assert r["veredito_motivo"].endswith("não prova") and "123.456.789-01" not in r["veredito_motivo"]
+    assert LP._estado("PROPOSTA", True, "diverge") == LP.REBAIXADO and x["grau_max"] == 2      # marcado, não some
 
 
 def test_laudo_sem_documento_lido_fica_fora():

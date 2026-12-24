@@ -195,11 +195,13 @@ def secao_suspeitas(con: sqlite3.Connection, cnpj: str, d: dict) -> dict | None:
 
 def secao_reincidencia(r: dict) -> dict | None:
     """O mesmo ponto de controle em vários processos desta empresa, acima do acaso (`reincidencia.do_fornecedor`)."""
+    from compliance_agent.laudos_painel import CONTRA
     if not r.get("itens"):
         return None
     blocos = []
     for x in r["itens"]:
-        linhas = "".join(f"<tr><td>{_esc(p['processo'])}</td><td class='num'>R$ {moeda(p['pago'])}</td></tr>" for p in x["lista"])
+        linhas = "".join(f"<tr><td>{_esc(p['processo'])}{' (rebaixado na conferência)' if p.get('veredito') in CONTRA else ''}</td>"
+                         f"<td class='num'>R$ {moeda(p['pago'])}</td></tr>" for p in x["lista"])
         blocos.append(
             f"<h3>Regra não atendida: {_esc(x['ponto_texto'])}</h3><p>O descumprimento foi apontado em <b>{x['processos']} de {x['periciados']}</b> processos já analisados "
             f"desta empresa ({_esc(x['cnpj'])}). Entre os demais fornecedores, o mesmo ponto aparece em {100 * x['taxa_geral']:.1f}% "

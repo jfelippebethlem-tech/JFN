@@ -40,6 +40,16 @@ def test_nada_alem_de_conduta_e_norma_sai_como_provado():
     assert [(p["orgao"], p["processos"], p["graves"]) for p in r["padroes"]] == [("ORGAO A", 5, 5)]
 
 
+def test_rebaixado_na_conferencia_sai_marcado_no_fim_e_fora_dos_graves():
+    xs = [_a(f"P{i}", "O4", "A sindicância confirmou serviço sem contrato.") for i in range(5)]
+    cred, lidos = _mundo(xs)
+    r = Q.montar(xs, cred, {f"P{i}": "ORGAO A" for i in range(5)}, lidos, vereditos={"P0": ("diverge", "a nota é de outro contrato"), "P1": ("confirma", "ok")})
+    assert (r["itens"][-1]["processo"], r["itens"][-1]["veredito"], r["itens"][-1]["veredito_motivo"]) == ("P0", "diverge", "a nota é de outro contrato")
+    assert r["rebaixados"] == 1 and r["processos"] == 5 and r["padroes"][0]["graves"] == 4
+    t = Q.em_texto({**r, "ressalva": ""})
+    assert "4 processos com achado grave" in t and "1 rebaixado" in t
+
+
 def test_guia_de_tributo_e_concessionaria_nao_entram_na_repeticao_de_servico_sem_contrato():
     xs = [_a(f"P{i}", "O4") for i in range(6)]
     cred, lidos = _mundo(xs)
@@ -125,7 +135,7 @@ def test_cache_do_quadro_cai_quando_o_codigo_muda():
 
     from rotas import investigacao as I
     base = Path(I.__file__).resolve().parents[1] / "compliance_agent"
-    for chave, modulo in (("pericia_ilicitos:v2", "tac_pago"), ("pericia_ilicitos:v2", "quadro_ilicito"), ("pericia_reincidencia:v1", "reincidencia")):
+    for chave, modulo in (("pericia_ilicitos:v3", "tac_pago"), ("pericia_ilicitos:v3", "quadro_ilicito"), ("pericia_reincidencia:v2", "reincidencia")):
         assert I._codigo_mudou_em(chave) >= (base / f"{modulo}.py").stat().st_mtime
     assert I._codigo_mudou_em("outra:v1") == 0.0
 

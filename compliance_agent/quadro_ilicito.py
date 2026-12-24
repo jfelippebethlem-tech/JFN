@@ -27,7 +27,7 @@ MIN_REPETE = 3
 TOP_CADEIA = 60       # as de maior valor pago; a lista inteira sai de `tac_pago.cadeias`
 TOP_TAC = 30          # as que mais receberam; a lista inteira sai de `tac_pago.por_empresa`
 RESSALVA = ("Hipóteses para orientar diligência, não acusação. Intenção, dano e autoria aparecem no máximo como sinal a confirmar. Só "
-            "entram processos já periciados, e o laudo sem conferência é proposta.")
+            "entram processos já periciados, laudo sem conferência é proposta, e o rebaixado na conferência vai marcado, no fim.")
 ESTADOS = {"NOS_AUTOS": 1.0, "SINAL": 0.5, "FALTA": 0.0}
 ROTULO = {"conduta": "Conduta", "norma": "Norma violada", "dano": "Dano", "nexo": "Ligação com o pagamento", "dolo": "Intenção",
           "beneficiario": "Quem se beneficiou", "ato_lesivo": "Ato da empresa contra a licitação", "vantagem": "Vantagem do agente",
@@ -157,11 +157,14 @@ def _hipoteses(vicio: str, tem: dict[str, dict], monopolio: bool = False) -> lis
 
 def montar(achados: list[dict], credor: dict[str, dict], orgao: dict[str, str], lidos: set[str] | None = None,
            tacs: dict[str, dict] | None = None, sinais: dict[str, dict[str, str]] | None = None,
-           cadeias: list[dict] | None = None) -> dict:
+           cadeias: list[dict] | None = None, vereditos: dict[str, tuple[str, str]] | None = None) -> dict:
     """`achados` = achados conferidos de todos os laudos, cada um com `processo` e `pago`; `lidos` = todo processo periciado (a
-    base do teste do acaso). Puro."""
+    base do teste do acaso); `vereditos` = {processo: (veredito, justificativa)} da conferência. Puro."""
     from compliance_agent.aplicacao.detectores.concentracao_nicho import monopolio_legitimo
     from compliance_agent.knowledge.catalogo_vicios import obter
+    from compliance_agent.laudos_painel import CONTRA
+    ver = vereditos or {}
+    contra = {p for p, (v, _m) in ver.items() if v in CONTRA}
     por: dict[tuple[str, str], list[dict]] = defaultdict(list)
     com: dict[str, set[str]] = defaultdict(set)
     for a in achados:
@@ -188,6 +191,7 @@ def montar(achados: list[dict], credor: dict[str, dict], orgao: dict[str, str], 
         if hip := _hipoteses(v, tem, mono):
             itens.append({"processo": p, "orgao": org[p], "vicio": v, "vicio_nome": NOME.get(v) or obter(v).nome, "pago": round(xs[0]["pago"], 2),
                           "cnpj": cr["cnpj"] if cr else None, "fornecedor": cr["nome"] if cr else None, "achados": len(xs),
+                          "veredito": ver.get(p, (None, None))[0], "veredito_motivo": ver.get(p, (None, None))[1],
                           "resumo": xs[0]["descricao"], "tac": {c: v for c, v in tac.items() if c != "serie"} if tac else None,
                           "cadeia": {c: v for c, v in elo[p].items() if c != "processos"} if tac and p in elo else None,
                           # o maior, não a soma: peças do mesmo processo repetem o mesmo valor
@@ -196,15 +200,16 @@ def montar(achados: list[dict], credor: dict[str, dict], orgao: dict[str, str], 
                           "outra_explicacao": _unicos(a.get("hipotese_inocente") for a in xs)[:3],
                           "hipoteses": hip, "proximidade": 0.0 if mono else hip[0]["proximidade"],
                           "sabia": bool(tem.get("dolo", {}).get("conhecido"))})
-    itens.sort(key=lambda x: (-x["proximidade"], not x["sabia"], -(x["risco"] or 0), -x["pago"], x["processo"]))
+    itens.sort(key=lambda x: (x["processo"] in contra, -x["proximidade"], not x["sabia"], -(x["risco"] or 0), -x["pago"], x["processo"]))
     padroes = []
     for (o, v), (k, n) in no_orgao.items():
         ps = sorted((p for p in com[v] if org[p] == o), key=lambda p: ((p, v) not in grave, -por[p, v][0]["pago"]))
         padroes.append({"orgao": o, "vicio": v, "vicio_nome": NOME.get(v) or obter(v).nome, "processos": k, "periciados": n,
-                        "graves": sum((p, v) in grave for p in ps), "pago": round(sum(por[p, v][0]["pago"] for p in ps), 2), "lista": ps})
+                        "graves": sum((p, v) in grave and p not in contra for p in ps), "pago": round(sum(por[p, v][0]["pago"] for p in ps), 2), "lista": ps})
     padroes.sort(key=lambda x: (-x["graves"], -x["pago"]))
     sem = {a["processo"] for a in achados if int(a.get("grau") or 0) >= 2} - {x["processo"] for x in itens}
-    return {"itens": itens, "padroes": padroes, "processos": len({x["processo"] for x in itens}), "sem_hipotese": len(sem)}
+    return {"itens": itens, "padroes": padroes, "processos": len({x["processo"] for x in itens}),
+            "rebaixados": len({x["processo"] for x in itens} & contra), "sem_hipotese": len(sem)}
 
 
 def _orgaos(fonte: sqlite3.Connection, processos: set[str]) -> dict[str, str]:
@@ -235,7 +240,7 @@ def _tacs(empresas: dict[str, dict], sin: dict[str, dict[str, str]], rotulo: dic
 def listar() -> dict:
     from compliance_agent import assina_pela_empresa
     from compliance_agent.dominio import processo_id as PID
-    from compliance_agent.laudos_painel import _conectar, mascarar_payload
+    from compliance_agent.laudos_painel import _conectar, mascarar_payload, vereditos
     from compliance_agent.pessoas_tac import ler_saida
     from compliance_agent.reincidencia import _SQL_LIDOS, credores
     from compliance_agent.rotina_base import DATA
@@ -245,6 +250,7 @@ def listar() -> dict:
     try:
         linhas = con.execute(_SQL.format(esq=esq)).fetchall()
         lidos = {PID.chave_processo(r[0]) or r[0] for r in con.execute(_SQL_LIDOS.format(esq=esq)).fetchall()}
+        ver = {PID.chave_processo(p) or p: v for p, v in vereditos(con, esq).items()}
     finally:
         con.close()
     achados = [{**mascarar_payload(a), "processo": PID.chave_processo(p) or p, "pago": float(ob or 0), "modelo": m} for p, m, ob, a in linhas]
@@ -255,7 +261,7 @@ def listar() -> dict:
         sin, cad = sinais_tac(fonte), cadeias(fonte, tac["pagos"])
     finally:
         fonte.close()
-    return {"ok": True, "estado": "PENDENTE", **montar(achados, cred, orgs, procs, tac["empresas"], sin, cad),
+    return {"ok": True, "estado": "PENDENTE", **montar(achados, cred, orgs, procs, tac["empresas"], sin, cad, ver),
             "cadeias": cad[:TOP_CADEIA], "cadeias_total": len(cad), "cadeias_pago": round(sum(x["pago"] for x in cad), 2),
             "cadeias_um_ano": sum(x["meses"] >= 12 for x in cad),
             "tacs": _tacs(tac["empresas"], sin, SINAIS), "pessoas_tac": ler_saida(),
@@ -267,6 +273,7 @@ def listar() -> dict:
 def filtrar(r: dict, cnpj: str = "", processo: str = "") -> dict:
     """O mesmo resultado, só de uma empresa (pela raiz do CNPJ) ou de um processo."""
     from compliance_agent.dominio import processo_id as PID
+    from compliance_agent.laudos_painel import CONTRA
     raiz, p = re.sub(r"\D", "", cnpj)[:8], (PID.chave_processo(processo) or processo.strip()) if processo.strip() else ""
     if cnpj.strip() and len(raiz) < 8:
         raise ValueError("CNPJ incompleto")
@@ -290,18 +297,23 @@ def filtrar(r: dict, cnpj: str = "", processo: str = "") -> dict:
     return {**r, "assina_pela_empresa": assina, "itens": itens, "padroes": [] if raiz or p else r["padroes"], "pessoas_tac": gente,
             "tacs": [x for x in r.get("tacs", []) if not p and (not raiz or x["cnpj_raiz"] == raiz)],
             "cadeias": [x for x in r.get("cadeias", []) if (not raiz or x["cnpj_raiz"] == raiz) and (not p or p in x["processos"])],
-            "processos": len({x["processo"] for x in itens})}
+            "processos": len({x["processo"] for x in itens}),
+            "rebaixados": len({x["processo"] for x in itens if x["veredito"] in CONTRA})}
 
 
 def em_texto(r: dict, n: int = 6) -> str:
+    from compliance_agent.laudos_painel import CONTRA
     if not r["itens"]:
         return "Nenhum achado grave conferido nesse recorte. Isso não prova regularidade: só entram processos já periciados."
-    linhas = [f"{r['processos']} processos com achado grave ligado a uma hipótese legal. Os {min(n, len(r['itens']))} mais próximos de fechar:"]
+    reb = r["rebaixados"]
+    linhas = [f"{r['processos'] - reb} processos com achado grave ligado a uma hipótese legal"
+              + (f", mais {reb} rebaixado{'s' * (reb > 1)} na conferência, no fim da lista" if reb else "") + f". Os {min(n, len(r['itens']))} mais próximos de fechar:"]
     for x in r["itens"][:n]:
         h = x["hipoteses"][0]
         falta = [e["rotulo"].lower() for e in h["elementos"] if e["estado"] == "FALTA"]
         sinal = [e["rotulo"].lower() for e in h["elementos"] if e["estado"] == "SINAL"]
         linhas.append(f"• {x['processo']} ({x['orgao']}; {x['fornecedor'] or 'sem empresa com pagamento localizado'}): {x['vicio_nome']}. "
+                      + ("REBAIXADO NA CONFERÊNCIA. " if x["veredito"] in CONTRA else "") +
                       f"Hipótese: {h['nome']}. Pago no processo: R$ {moeda(x['pago'])}."
                       + (f" Valor em risco: R$ {moeda(x['risco'])}." if x["risco"] else "")
                       + (f" Com sinal, a confirmar: {', '.join(sinal)}." if sinal else "") + (f" Falta: {', '.join(falta)}." if falta else ""))

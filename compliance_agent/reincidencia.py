@@ -18,7 +18,7 @@ from math import comb
 
 MIN_PROCESSOS, MAX_ACASO = 3, 0.001
 RESSALVA = ("Indício de padrão, não prova: processos do mesmo contrato podem repetir o mesmo fato, e só entram os processos já "
-            "periciados. Os laudos sem conferência são propostas.")
+            "periciados. Laudo sem conferência é proposta, e o rebaixado na conferência não conta como grave.")
 _SQL = """SELECT l.processo, a->>'ponto', max((a->>'grau')::int), count(*)
 FROM "{esq}".laudos_v2 l, jsonb_each(l.laudo->'eixos') e,
      jsonb_array_elements(CASE WHEN jsonb_typeof(e.value->'achados') = 'array' THEN e.value->'achados' ELSE '[]'::jsonb END) a
@@ -32,8 +32,12 @@ def chance_do_acaso(k: int, n: int, p: float) -> float:
     return min(1.0, sum(comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(k, n + 1)))
 
 
-def cruzar(achados: list[tuple[str, str, int, int]], credor: dict[str, dict]) -> list[dict]:
-    """`achados` = (processo, ponto, maior grau, nº); `credor` = {processo: {cnpj, nome, pago}} de TODO processo periciado."""
+def cruzar(achados: list[tuple[str, str, int, int]], credor: dict[str, dict],
+           vereditos: dict[str, tuple[str, str]] | None = None) -> list[dict]:
+    """`achados` = (processo, ponto, maior grau, nº); `credor` = {processo: {cnpj, nome, pago}} de TODO processo periciado;
+    `vereditos` = {processo: (veredito, justificativa)} da conferência."""
+    from compliance_agent.laudos_painel import CONTRA
+    ver = {p: v for p, (v, _m) in (vereditos or {}).items()}
     do_forn: dict[str, set[str]] = defaultdict(set)
     for p, x in credor.items():
         do_forn[x["cnpj"]].add(p)
@@ -54,9 +58,10 @@ def cruzar(achados: list[tuple[str, str, int, int]], credor: dict[str, dict]) ->
         if acaso > MAX_ACASO:
             continue
         out.append({"cnpj": cnpj, "fornecedor": credor[next(iter(ps))]["nome"], "ponto": ponto, "processos": k, "periciados": n,
-                    "taxa": round(k / n, 4), "taxa_geral": round(base, 4), "acaso": acaso, "graves": sum(g >= 2 for g in ps.values()),
+                    "taxa": round(k / n, 4), "taxa_geral": round(base, 4), "acaso": acaso, 
+                    "graves": sum(g >= 2 and ver.get(p) not in CONTRA for p, g in ps.items()), "rebaixados": sum(ver.get(p) in CONTRA for p in ps),
                     "pago": round(sum(credor[p]["pago"] for p in ps), 2),
-                    "lista": sorted(({"processo": p, "grau": g, "pago": round(credor[p]["pago"], 2)} for p, g in ps.items()),
+                    "lista": sorted(({"processo": p, "grau": g, "pago": round(credor[p]["pago"], 2), "veredito": ver.get(p)} for p, g in ps.items()),
                                     key=lambda x: (-x["grau"], -x["pago"]))})
     return sorted(out, key=lambda x: (x["acaso"], -x["pago"]))
 
@@ -80,12 +85,13 @@ def credores(fonte: sqlite3.Connection, processos: set[str]) -> dict[str, dict]:
 def listar() -> dict:
     from compliance_agent.aplicacao.estagios.periciar import EIXOS
     from compliance_agent.dominio import processo_id as PID
-    from compliance_agent.laudos_painel import _conectar
+    from compliance_agent.laudos_painel import _conectar, vereditos
     from compliance_agent.rotina_base import DATA
     con, esq = _conectar()
     try:
         achados = con.execute(_SQL.format(esq=esq)).fetchall()
         lidos = {PID.chave_processo(r[0]) or r[0] for r in con.execute(_SQL_LIDOS.format(esq=esq)).fetchall()}
+        ver = {PID.chave_processo(p) or p: v for p, v in vereditos(con, esq).items()}
     finally:
         con.close()
     fonte = sqlite3.connect(f"file:{DATA / 'compliance.db'}?mode=ro", uri=True, timeout=30)
@@ -95,7 +101,7 @@ def listar() -> dict:
         fonte.close()
     textos = {p["id"]: (p["texto"], e["nome"]) for e in EIXOS for p in e["pontos"]}
     itens = [{**x, "ponto_texto": textos.get(x["ponto"], (x["ponto"], ""))[0], "eixo": textos.get(x["ponto"], ("", ""))[1]}
-             for x in cruzar([(PID.chave_processo(p) or p, pt, g, n) for p, pt, g, n in achados], cred)]
+             for x in cruzar([(PID.chave_processo(p) or p, pt, g, n) for p, pt, g, n in achados], cred, ver)]
     return {"ok": True, "estado": "PENDENTE", "itens": itens, "total": len(itens), "fornecedores": len({x["cnpj"] for x in itens}),
             "processos_periciados": len(lidos), "processos_com_fornecedor": len(cred), "sem_fornecedor": len(lidos) - len(cred),
             "ressalva": RESSALVA, "fonte": "laudos vigentes do motor (PostgreSQL) × OB paga no SIAFE (compliance.db)"}

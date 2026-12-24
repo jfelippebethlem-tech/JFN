@@ -17,6 +17,13 @@ def test_ponto_raro_repetido_no_mesmo_fornecedor_aparece():
     assert x["lista"][0]["processo"] == "A3" and x["acaso"] < R.MAX_ACASO and x["taxa_geral"] < 0.07
 
 
+def test_laudo_rebaixado_nao_conta_como_grave_e_diz_o_veredito():
+    cred, outros = _mundo()
+    (x,) = R.cruzar(outros + [(f"A{i}", "P5", 2, 5) for i in range(4)], cred, {"A0": ("rebaixa", "só formal"), "A1": ("confirma", "ok")})
+    assert (x["graves"], x["rebaixados"], x["processos"]) == (3, 1, 4)
+    assert {y["processo"]: y["veredito"] for y in x["lista"]} == {"A0": "rebaixa", "A1": "confirma", "A2": None, "A3": None}
+
+
 def test_ponto_que_todo_mundo_tem_e_coincidencia_de_dois_nao_aparecem():
     cred, _ = _mundo()
     comum = [(p, "X5", 1, 1) for p in list(cred)[::2]] + [(f"A{i}", "X5", 1, 1) for i in range(4)]

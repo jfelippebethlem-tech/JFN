@@ -71,7 +71,7 @@ def api_pericia_integrais(limite: int = 5000):
     # 11/12/2026 (auditoria do painel): 22 s com o cache frio. Um cálculo por chave, guardado em disco e servido
     # enquanto recalcula; TTL 10 min (a rodada de perícia muda por hora, não por segundo). Falha não vai ao cache.
     try:
-        return JSONResponse(_cache_calc(f"pericia_integrais:v3:{lim}", 600, lambda: _com_laudos(_so_ok(listar(lim)))))
+        return JSONResponse(_cache_calc(f"pericia_integrais:v4:{lim}", 600, lambda: _com_laudos(_so_ok(listar(lim)))))
     except _ListaFalhou as exc:
         return JSONResponse(exc.args[0], status_code=503)
 
@@ -93,6 +93,7 @@ def _com_laudos(r: dict) -> dict:
     itens.sort(key=lambda x: (-(x["grau_max"] if x["grau_max"] is not None else -1), -(x["valor_pago"] or 0)))
     return {**r, "itens": itens, "total": len(itens), "laudos_motor": len(novos), "sem_leitura": vazios, "motor": "VERIFICADO",
             "verificados": sum(x["estado"] in ("VERIFICADO", "LAUDO · CONFERIDO") for x in itens),
+            "rebaixados": sum(x["estado"] == laudos_painel.REBAIXADO for x in itens),
             "fonte": "laudos do motor (PostgreSQL) + perícias até 28/11/2026 (compliance.db)"}
 
 
@@ -110,7 +111,7 @@ def api_pericia_reincidencia(cnpj: str = ""):
     from compliance_agent import reincidencia
     from rotas.investigacao import _cache_calc, _noutro_processo
     try:
-        r = _cache_calc("pericia_reincidencia:v1", 3600, lambda: _noutro_processo(reincidencia.listar))
+        r = _cache_calc("pericia_reincidencia:v2", 3600, lambda: _noutro_processo(reincidencia.listar))
         r = reincidencia.do_fornecedor(cnpj, r) if cnpj.strip() else r
         return JSONResponse({**r, "texto": reincidencia.em_texto(r)})
     except (psycopg.Error, sqlite3.Error, OSError, RuntimeError) as exc:
@@ -124,7 +125,7 @@ def api_pericia_ilicitos(cnpj: str = "", processo: str = ""):
     from compliance_agent import quadro_ilicito
     from rotas.investigacao import _cache_calc, _noutro_processo
     try:   # 26 s a frio (23/12/2026): fora do processo do painel e mantido quente pelo tools/prewarm_painel.sh
-        r = quadro_ilicito.filtrar(_cache_calc("pericia_ilicitos:v2", 3600, lambda: _noutro_processo(quadro_ilicito.listar)), cnpj, processo)
+        r = quadro_ilicito.filtrar(_cache_calc("pericia_ilicitos:v3", 3600, lambda: _noutro_processo(quadro_ilicito.listar)), cnpj, processo)
         return JSONResponse({**r, "texto": quadro_ilicito.em_texto(r)})
     except ValueError as exc:
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=400)

@@ -6,7 +6,7 @@ ancorado na citação literal, existiam só no PG. Aqui eles saem no MESMO forma
 ficha antigas, para uma tela só.
 
 Honestidade: o estado é o do laudo (PROPOSTA/INCERTO); CONFERIDO só quando o E12 (Opus) conferiu ESTE laudo, depois de
-gravado; eixo sem peça nos autos fica com grau nulo e o motivo, nunca «sem sinal»; grau 0 em eixo INCERTO também vira
+gravado, e confirmou; se rebaixou ou contestou, sai REBAIXADO NA CONFERÊNCIA com a justificativa; eixo sem peça nos autos fica com grau nulo e o motivo, nunca «sem sinal»; grau 0 em eixo INCERTO também vira
 nulo (o laudo diz que «sem sinal» não se afirma com peça não lida); OB sem estado VERIFICADO = None.
 Laudo SEM LEITURA (nenhum documento julgado: a captura do SEI ainda não chegou — 1.509 de 2.480 em 22/12) não é
 perícia: não entra na lista, não cobre a perícia antiga e só aparece contado (`sem_leitura`).
@@ -16,6 +16,11 @@ from __future__ import annotations
 from compliance_agent.cpf_cnpj import mascarar_payload
 
 _PONTO = {"conforme": "atende", "desconforme": "nao_atende", "nao_se_aplica": "nao_se_aplica", "indeterminado": "indeterminado"}
+REBAIXADO = "LAUDO · REBAIXADO NA CONFERÊNCIA"
+CONTRA = ("rebaixa", "diverge")       # vereditos da conferência que tiram o laudo dos «conferidos» e o achado dos «graves»
+# a última conferência de cada laudo; só vale se for posterior a ele (o laudo refeito ainda não foi conferido)
+_CONF = ("(SELECT DISTINCT ON (ref) ref, em, veredito, motivo FROM \"{esq}\".conferencia_e12 WHERE alvo = 'laudo' AND estado = 'CONFERIDO' "
+         "ORDER BY ref, em DESC) c")
 # a agregação fica no PG: os laudos vigentes somam ~44 MB de JSON
 _LIDO = "coalesce((l.cobertura->>'docs_julgados')::int, 0) > 0"
 _SQL_LISTA = """
@@ -23,9 +28,10 @@ SELECT l.processo, l.grau_global, l.estado_global, l.modelo, l.prompt_version, l
        l.cobertura->>'leitura', (l.cobertura->>'fracao')::float8,
        CASE WHEN l.laudo->>'ob_paga_estado' = 'VERIFICADO' THEN (l.laudo->>'ob_paga')::float8 END,
        e.grau_max, e.graves, e.n,
-       coalesce(c.em >= l.criado_em, false), (l.laudo->>'ob_ente_publico')::float8
+       coalesce(c.em >= l.criado_em, false), (l.laudo->>'ob_ente_publico')::float8,
+       CASE WHEN c.em >= l.criado_em THEN c.veredito END, CASE WHEN c.em >= l.criado_em THEN c.motivo END
 FROM "{esq}".laudos_v2 l
-LEFT JOIN (SELECT ref, max(em) AS em FROM "{esq}".conferencia_e12 WHERE alvo = 'laudo' AND estado = 'CONFERIDO' GROUP BY ref) c ON c.ref = l.processo
+LEFT JOIN """ + _CONF + """ ON c.ref = l.processo
 CROSS JOIN LATERAL (
     SELECT max(CASE WHEN x.value->>'estado' = 'PROPOSTA' OR (x.value->>'grau')::int > 0 THEN (x.value->>'grau')::int END) AS grau_max,
            string_agg(x.key, ', ' ORDER BY x.key) FILTER (WHERE (x.value->>'grau')::int >= 2) AS graves,
@@ -40,8 +46,17 @@ def _conectar():
     return conferir.conectar({}), conferir.esquema_vigente()
 
 
-def _estado(estado: str | None, conferido: bool) -> str:
+def _estado(estado: str | None, conferido: bool, veredito: str | None = None) -> str:
+    if conferido and veredito in CONTRA:
+        return REBAIXADO
     return "LAUDO · " + ("CONFERIDO" if conferido else estado or "INCERTO")
+
+
+def vereditos(con, esq: str) -> dict[str, tuple[str, str]]:
+    """{processo: (veredito, justificativa)} da conferência que vale para o laudo vigente."""
+    linhas = con.execute(f'SELECT l.processo, c.veredito, c.motivo FROM "{esq}".laudos_v2 l JOIN {_CONF.format(esq=esq)} ON c.ref = l.processo '
+                         "WHERE l.vigente AND c.em >= l.criado_em AND c.veredito IS NOT NULL").fetchall()
+    return {p: (v, mascarar_payload(m)) for p, v, m in linhas}
 
 
 def listar(con=None, esq: str | None = None) -> list[dict]:
@@ -54,9 +69,9 @@ def listar(con=None, esq: str | None = None) -> list[dict]:
         if proprio:
             con.close()
     return [{"processo": p, "rodada": None, "grau_global": g, "grau_max": gm, "eixos_graves": graves or "", "n_achados": int(n or 0),
-             "estado": _estado(est, conf), "modelo": f"claude:{mod}", "versao_prompt": pv, "valor_pago": ob, "valor_ente_publico": pub, "criado_em": em[:19],
+             "estado": _estado(est, conf, ver), "veredito": ver, "veredito_motivo": mascarar_payload(vm), "modelo": f"claude:{mod}", "versao_prompt": pv, "valor_pago": ob, "valor_ente_publico": pub, "criado_em": em[:19],
              "leitura": lt, "fracao_lida": fr, "regime": None, "origem": "motor"}
-            for p, g, est, mod, pv, em, lt, fr, ob, gm, graves, n, conf, pub in linhas]
+            for p, g, est, mod, pv, em, lt, fr, ob, gm, graves, n, conf, pub, ver, vm in linhas]
 
 
 def _grau(e: dict) -> int | None:
@@ -112,7 +127,7 @@ def detalhe(processo: str, con=None, esq: str | None = None) -> dict | None:
     cob = laudo.get("cobertura") or {}
     nao_lidas = [f"{p.get('titulo') or p.get('doc_id')}: {p.get('motivo')}" for p in laudo.get("pecas_nao_lidas") or []]
     return mascarar_payload({"ok": True, "processo": processo, "origem": "motor", "eixos": eixos, "pecas_nao_lidas": nao_lidas,
-                             "global": {"grau": r[1], "estado": _estado(r[2], r[12]), "modelo": r[3], "versao_prompt": r[4], "criado_em": r[5][:19], "valor_pago": r[8], "valor_ente_publico": r[13],
+                             "global": {"grau": r[1], "estado": _estado(r[2], r[12], r[14]), "veredito": r[14], "veredito_motivo": r[15], "modelo": r[3], "versao_prompt": r[4], "criado_em": r[5][:19], "valor_pago": r[8], "valor_ente_publico": r[13],
                                         "cobertura": {"leitura": cob.get("leitura"), "fracao_lida": cob.get("fracao"), "docs_lidos": cob.get("docs_julgados"),
                                                       "docs_com_texto": cob.get("docs_com_texto")}},
                              "historico": [{"rodada": v, "grau": g, "modelo": m, "situacao": "vigente" if vig else "substituída", "versao_prompt": pv, "criado_em": em[:19]}

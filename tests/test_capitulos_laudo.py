@@ -160,6 +160,13 @@ def test_fornecedor_sem_laudo_e_dito_no_dossie(monkeypatch):
     assert "Nenhum dos 2 processos" in s["html"] and "não é ausência de achado" in s["html"]
 
 
+def test_matriz_diz_que_o_laudo_foi_rebaixado_na_conferencia():
+    laudo = {**_laudo(_a("C5")), "conferencia": ("rebaixa", "a nota é de outro contrato")}
+    h = CL.secao_matriz({"p": laudo})["html"]
+    assert "Rebaixado na conferência" in h and "a nota é de outro contrato" in h
+    assert "Rebaixado" not in CL.secao_matriz({"p": {**laudo, "conferencia": ("confirma", "ok")}})["html"]
+
+
 def test_pericia_por_agente_so_mostra_achado_com_citacao_localizada(tmp_path):
     trecho = "material de baixa qualidade e quantidade insuficiente para o período"
     (tmp_path / "030022_000757_2024.json").write_text(json.dumps({

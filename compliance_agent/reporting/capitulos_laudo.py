@@ -87,10 +87,11 @@ def laudos_dos_processos(processos: list[str], con=None, esq: str | None = None)
     try:
         linhas = con.execute(f'SELECT l.processo, l.laudo FROM "{esq}".laudos_v2 l WHERE l.vigente AND {LP._LIDO} '
                              "AND l.processo = ANY(%s) ORDER BY l.processo", (alvos,)).fetchall()
+        ver = LP.vereditos(con, esq)
     finally:
         if proprio:
             con.close()
-    return {p: mascarar_payload(laudo) for p, laudo in linhas}
+    return {p: mascarar_payload({**laudo, "conferencia": ver.get(p)}) for p, laudo in linhas}
 
 
 def _achados(laudo: dict):
@@ -101,6 +102,7 @@ def _achados(laudo: dict):
 def secao_matriz(laudos: dict[str, dict]) -> dict | None:
     """Uma linha por constatação (com documento, página e trecho); os pontos não aferidos vão em lista."""
     from compliance_agent.aplicacao.estagios.periciar import EIXOS
+    from compliance_agent.laudos_painel import CONTRA
     from compliance_agent.reporting import matriz_achados as M
     texto = {p["id"]: _legivel(p["texto"]) for e in EIXOS for p in e["pontos"]}
     blocos = []
@@ -121,6 +123,8 @@ def secao_matriz(laudos: dict[str, dict]) -> dict | None:
         if not linhas and not faltam:
             continue
         bloco = f"<h3>Processo {_esc(proc)}</h3>"
+        if (laudo.get("conferencia") or ("",))[0] in CONTRA:
+            bloco += f"<p><b>Rebaixado na conferência.</b> {_esc(_legivel(laudo['conferencia'][1]))}</p>"
         if linhas:
             c = M.consolidar(linhas)
             bloco += (f"<p>{c['linhas_completas']} de {c['n_linhas']} constatações com trecho conferido nos autos.</p>"
