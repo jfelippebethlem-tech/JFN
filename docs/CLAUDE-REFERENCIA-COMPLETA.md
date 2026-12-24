@@ -2,14 +2,11 @@
 
 **Projeto:** JFN — Agente de Auditoria e Compliance do Estado do Rio de Janeiro  
 **Owner:** jfelippebethlem-tech  
-**Branch padrão:** `claude/rj-finance-agent-BYlhJ`  
+**Ramo único:** `main`  
 **Repo:** https://github.com/jfelippebethlem-tech/JFN.git
 
-> 🐧 **BRANCH `claude/ambiente-e-relatorio` = USO EXCLUSIVO LINUX (VM).** Não usar no Windows — ver [`PLATAFORMA-LINUX-ONLY.md`](PLATAFORMA-LINUX-ONLY.md).
-
-> 🧭 **Ambiente de execução:** leia [`AMBIENTE.md`](AMBIENTE.md) (+ [`ambiente.json`](ambiente.json)) — a
-> fonte única de verdade de ONDE tudo roda (VM Linux GCP, **não** Windows), o workflow de boot e como o
-> Yoda aciona o JFN/Massare pela API em `127.0.0.1:8000`. O JFN é o **motor + barramento** do ecossistema.
+> 🧭 **Ambiente de execução:** [`AMBIENTE.md`](../AMBIENTE.md) (+ [`ambiente.json`](../ambiente.json)) é a fonte única de
+> ONDE tudo roda e de como o Yoda aciona o JFN pela API em `127.0.0.1:8000`.
 
 ---
 
@@ -48,7 +45,7 @@ Isso não é opcional. Aplica-se em todas as sessões, em todos os contextos, se
 
 ### 4. GIT
 
-- Branch de desenvolvimento: `claude/rj-finance-agent-BYlhJ`
+- Branch de desenvolvimento: `main`, ramo único
 - Nunca fazer force push sem confirmação explícita
 - Todo trabalho relevante: commit + push antes de encerrar a sessão
 - Se push rejeitar por divergência: `git pull --rebase` antes de tentar novamente
@@ -80,36 +77,16 @@ desculpa para reduzir análise, verificação adversarial, abrangência de fonte
 
 ### 6. COLETA SIAFE
 
-- SIAFE-Rio 2: `siafe2.fazenda.rj.gov.br` — WAF bloqueia IPs não-governamentais
-- GitHub Actions (Azure IPs) têm acesso — usar workflows para coleta remota
-- Exercícios confirmados: `{2027: "0", 2026: "1", 2025: "2", 2024: "3", 2023: "4"}`
+- SIAFE 2 (`siafe2.fazenda.rj.gov.br`): exercícios `{2027: "0", 2026: "1", 2025: "2", 2024: "3"}`
+- SIAFE 1 (`www5.fazenda.rj.gov.br/SiafeRio`): 2016 a 2023
+- O login funciona da VM; falha de coleta é de método: tentar de novo e ler `SIAFE-RIO2-GUIA-AUTOMACAO.md`
 - MFA: quando detectado, pedir o código diretamente ao usuário no chat
-- Sistema de progresso: `data/sei_cache/obs_progress.json` — sempre atualizar após coleta
 
 ---
 
 ## ARQUITETURA DO PROJETO
 
-```
-JFN/
-├─ CLAUDE.md                          ← você está aqui
-├─ _SANDBOX/
-│  ├─ coletar_obs_agora.py            ← script principal de coleta SIAFE
-│  └─ gerar_relatorio_obs_pdf.py      ← gerador de PDF
-├─ data/
-│  ├─ empresas_target.json            ← 10 empresas-alvo com CNPJs
-│  └─ sei_cache/
-│     ├─ obs_progress.json            ← índice de progresso de coleta
-│     ├─ obs_todas.json               ← consolidado de todas as OBs
-│     └─ obs_{cnpj}_{ano}.json        ← por empresa por ano
-├─ reports/
-│  └─ mgs_clean_inteligencia_2026.md  ← relatório de due diligence MGS CLEAN
-├─ .github/
-│  └─ workflows/
-│     └─ coletar-obs-siafe.yml        ← workflow de coleta (disparo manual)
-└─ hermes-yoda/
-   └─ CLAUDE.md                       ← contexto do agente Hermes/Yoda
-```
+Mapa por tema: [`INDEX.md`](INDEX.md). Estado, roadmap e lições: [`REFERENCIA-PROJETO.md`](REFERENCIA-PROJETO.md).
 
 ---
 
@@ -148,28 +125,30 @@ EMPENHO (NE) → LIQUIDAÇÃO → PAGAMENTO (OB)
 
 **Regra de ouro:** OBs são o único dado definitivo de pagamento. Empenhos podem ser emitidos e anulados no mesmo exercício.
 
-### Modalidades de Licitação (Lei 14.133/2021 — nova LLCA)
+### Modalidades de Licitação (Lei 14.133/2021)
 
-| Modalidade | Valor (obras) | Valor (serviços) | Critério |
-|---|---|---|---|
-| Dispensa eletrônica | < R$ 100k | < R$ 50k | Menor preço |
-| Concorrência | > R$ 3,3M | > R$ 1,65M | Vários |
-| Pregão eletrônico | Qualquer | Qualquer | Menor preço |
-| Tomada de Preços (revogada) | Até R$ 1,43M | Até R$ 715k | — |
-| Convite (revogado) | Até R$ 330k | Até R$ 176k | — |
+Pregão, concorrência, concurso, leilão e diálogo competitivo (art. 28). A modalidade depende do objeto, não do valor.
+Tomada de preços e convite só existem em contratos regidos pela Lei 8.666/93.
+
+**Teto de dispensa por valor:** muda por decreto todo ano. Usar `compliance_agent/limites_dispensa.py`
+(`limite_dispensa(ano, tipo)`), fonte única da casa, que também trata os exercícios regidos pela Lei 8.666/93.
 
 **Lei 8.666/93** (revogada em 01/04/2023 pela Lei 14.133/21) ainda rege contratos firmados sob sua vigência.
 
 ### Ilícitos Mais Relevantes — Contratação Pública
 
-| Conduta | Fundamento | Pena |
-|---|---|---|
-| Fracionamento de despesa | Art. 89 Lei 8.666/93 / Art. 337-E CP | Detenção 2-4 anos + multa |
-| Dispensa irregular | Art. 89 Lei 8.666/93 | Idem |
-| Superfaturamento | Art. 96 Lei 8.666/93 / Art. 337-J CP | Reclusão 3-8 anos |
-| Direcionamento de licitação | Art. 90 Lei 8.666/93 / Art. 337-F CP | Detenção 2-4 anos |
-| Pagamento antecipado irregular | Art. 38 Decreto 93.872/86 | Responsabilidade administrativa |
-| Conluio entre licitantes | Art. 36 Lei 12.529/11 (CADE) | Multa 0,1%-20% faturamento |
+Os crimes da Lei 8.666/93 (arts. 89 a 108) foram revogados em 01/04/2021 e só regem fato anterior; depois valem os
+arts. 337-E a 337-P do Código Penal. Fonte da casa: `compliance_agent/knowledge/base_legal.py`. Pena: conferir no texto
+da lei antes de citar.
+
+| Conduta | Fundamento (fatos desde 01/04/2021) |
+|---|---|
+| Contratação direta ilegal (dispensa ou inexigibilidade indevida) | Art. 337-E CP |
+| Frustração do caráter competitivo (direcionamento, conluio) | Art. 337-F CP |
+| Fraude em licitação ou contrato que o torna mais oneroso (superfaturamento) | Art. 337-L, V, CP: exige fraude e prejuízo |
+| Fracionamento de despesa | Art. 75, §1º, Lei 14.133/2021 (art. 23, §5º, Lei 8.666/93 nos contratos antigos) |
+| Pagamento antecipado irregular | Art. 38 Decreto 93.872/86 |
+| Conluio entre licitantes (esfera concorrencial) | Art. 36 Lei 12.529/11 (CADE) |
 
 ### Controle Externo — RJ
 
@@ -221,7 +200,7 @@ EMPENHO (NE) → LIQUIDAÇÃO → PAGAMENTO (OB)
 | Contratos | Execução > CDP | Metadados contratuais |
 | UGs (Unidades Gestoras) | Cadastros > Entidades | Mapeamento de órgãos |
 
-**Exercícios mapeados (SIAFE-Rio 2):** `{2027: "0", 2026: "1", 2025: "2", 2024: "3", 2023: "4"}`
+**Exercícios mapeados (SIAFE-Rio 2):** `{2027: "0", 2026: "1", 2025: "2", 2024: "3"}`; 2016 a 2023 ficam no SIAFE 1.
 
 ### UGs Relevantes — Estado do Rio de Janeiro
 
@@ -269,11 +248,10 @@ EMPENHO (NE) → LIQUIDAÇÃO → PAGAMENTO (OB)
   oficial `tfe-despesa` (dadosabertos.rj.gov.br, organização SEFAZ) diz: «despesas públicas estaduais de forma online
   (um dia de defasagem), como espelho do SIAFE-Rio». **A expansão da sigla NÃO aparece em fonte oficial**: não
   escrever «Tesouro da Fazenda Estadual» nem outra por suposição. Na tela, dizer «espelho do SIAFE (TFE/SEFAZ)».
-- **SIAFE-Rio 2 — WAF/exercícios:** o WAF bloqueia IP não-gov (acesso só por login real; detalhe de automação
-  em "MOTOR DE RELATÓRIOS"/`docs/SIAFE-RIO2-GUIA-AUTOMACAO.md`). Rotina diária `siafe_runner diario`
-  (cron 05:00, incremental) + backfill por sweep. Códigos de exercício: **2024=`3`, 2025=`2`, 2026=`1`**
-  (mapa completo `{2027:"0",2026:"1",2025:"2",2024:"3",2023:"4"}`).
-- **SEI sweep:** `tools/sei_sweep.py` + `sei_supervisor.sh` (resumível, **login itkava**) varre processos SEI;
+- **SIAFE-Rio 2:** acesso por login real, da própria VM (detalhe em [`SIAFE-RIO2-GUIA-AUTOMACAO.md`](SIAFE-RIO2-GUIA-AUTOMACAO.md)).
+  Coleta diária pela rotina `siafe_runner_diario` da esteira. Códigos de exercício: **2024=`3`, 2025=`2`, 2026=`1`,
+  2027=`0`**. O exercício de 2023 se coleta no SIAFE 1.
+- **SEI sweep:** `tools/sei_sweep.py` + `tools/sei_supervisor.sh` (resumível, **login interno**) varre processos SEI;
   a **ficha** `tools/sei_ficha.py` (modelo **nous**) inventaria os documentos de cada processo
   (edital / contrato / parecer) e levanta red flags. Correlação OB↔SEI: `compliance_agent/correlacao_sei.py`
   (casa `numero_ob`+UG, preenche `ordens_bancarias.numero_sei`; é o insumo do Lex).
@@ -299,8 +277,7 @@ Todo relatório gerado deve seguir este padrão mínimo:
 
 ## MOTOR DE RELATÓRIOS E BARRAMENTO DE AGENTES (atualizado 2026-06-06)
 
-> Documentação completa da sessão: [`docs/HANDOFF-2026-06-06-SESSAO-COMPLETA.md`](docs/HANDOFF-2026-06-06-SESSAO-COMPLETA.md).
-> Ambiente e workflow de boot: [`AMBIENTE.md`](AMBIENTE.md) + [`ambiente.json`](ambiente.json).
+> Ambiente e workflow de boot: [`AMBIENTE.md`](../AMBIENTE.md) + [`ambiente.json`](../ambiente.json).
 
 O **Yoda** (bot Telegram) é o MAESTRO e aciona o JFN pela **API HTTP em `127.0.0.1:8000`** (`server.py`,
 `jfn.service`). Rotas do barramento:
@@ -325,20 +302,16 @@ estética, com `grau_lex` 🟢/🟡/🔴. Lex aplica os red flags do controle ex
 processos SEI correlacionados; base jurídica em [`docs/LEX-BASE-JURIDICA.md`](docs/LEX-BASE-JURIDICA.md). Retorno
 do endpoint: `path_pdf`, `path_xlsx`, `path_lex`, `grau_lex`.
 
-**Lex LÊ A ÍNTEGRA do SEI** (módulo do JFN ligado ao Lex): `_ler_integra_sei()` usa `collectors/sei_cdp.py`
-(Chrome 9222 + OCR de CAPTCHA) com fallback em `collectors/sei_portal.py` (httpx), extrai objeto/modalidade/
-documentos/CNPJs/valores e gera achados sobre o **texto real** (R5 dispensa/inexigibilidade, R3 pesquisa de
-preços, R9 aditivos, R7 restrição) — seção "II-B" do parecer. Env: `JFN_LEX_LER_SEI`, `JFN_LEX_MAX_SEI`,
-`JFN_LEX_SEI_BUDGET`. ⚠️ **Bloqueio de infra:** da VM (IP GCP) o `sei.rj.gov.br` é barrado por **WAF**
-("Web Page Blocked") e `consultaprocessos.rj.gov.br` não resolve DNS — a leitura efetiva exige **IP
-autorizado/proxy**; o Lex detecta a página de WAF e reporta honestamente. Cache 24h em
-`data/sei_cache/cdp_*.json`: se preenchido de um IP permitido, o parecer passa a usar a íntegra.
+**Lex LÊ A ÍNTEGRA do SEI:** primeiro o dossiê já consolidado; sem ele, `collectors/sei_cdp.py`, que usa o leitor de
+login interno, sem CAPTCHA (`compliance_agent/lex_sei_leitura.py`). Gera achados sobre o **texto real** (R5
+dispensa/inexigibilidade, R3 pesquisa de preços, R9 aditivos, R7 restrição) na seção "II-B" do parecer. Env:
+`JFN_LEX_LER_SEI`, `JFN_LEX_MAX_SEI`, `JFN_LEX_SEI_BUDGET`. Caminho único de leitura: [`PLAYBOOK-SEI.md`](PLAYBOOK-SEI.md).
 
 **Correlação OB↔SEI** (`compliance_agent/correlacao_sei.py`): o SIAFE traz o **processo SEI** que originou cada OB
 (campo Processo). `correlacionar()` casa por `numero_ob`+UG e preenche `ordens_bancarias.numero_sei` (SIAFE
 prepondera). É o insumo do Lex (`processos_de_fornecedor(cnpj)`).
 
-**Obrigatório em todo relatório:** a seção **"Análise Jurídica e de Mérito — Parecer Preliminar do JFN"**
+**Obrigatório em todo relatório:** a seção **"Análise Jurídica e de Mérito — Parecer Preliminar"**
 (`parecer_fornecedor`/`parecer_orgao`): mérito + avaliação jurídica (CF/88 art.37, Lei 14.133/8.666/4.320,
 TCU/ACFE) + grau de atenção + ressalvas. **Honesto:** indícios a verificar, NUNCA afirma irregularidade nem
 inventa número (presunção de regularidade dos atos administrativos).
@@ -374,34 +347,7 @@ lockfile (`siafe_runner`).
 
 ---
 
-## OPERAÇÃO MULTIPLATAFORMA (um repo, três alvos)
+## OPERAÇÃO
 
-O mesmo repositório roda em três lugares. **Não** colocar caminhos fixos de SO no
-código (ex.: `C:\...`); usar `Path` relativo, `platform.system()` ou variável de ambiente.
-
-| Alvo | Caminho | Como rodar |
-|---|---|---|
-| **Windows desktop** | `C:\JFN\jfn` | `JFN.bat` / `.bat` launchers; Chrome real na porta 9222 |
-| **VM Linux GCP** | `~/JFN` | `docker compose up -d` **ou** `python server.py --host 0.0.0.0 --port 8000` |
-| **GitHub Actions** ("rodar no git") | nuvem | aba **Actions** → `coletar-obs-siafe` → **Run workflow** (disparável pelo celular) |
-
-**Celular:** controle via **Telegram** (comandos do JFN / bot Yoda) e disparo do
-workflow pelo app do GitHub. O painel web (porta 8000) **não** é exposto à internet por padrão.
-
-### Variáveis de ambiente (resumo — ver `.env.example`)
-- **LLM (≥1 obrigatória):** `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `FREE_LLM_PREFER`.
-- **SIAFE (rede gov/Actions):** `SIAFE_USER`, `SIAFE_PASS`, `SIAFE_CLIENTE`, `SIAFE_EXERCICIO`.
-- **Telegram (celular):** `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
-- **Portabilidade (opcionais):** `TESSERACT_CMD` (caminho do Tesseract), `JFN_DATA_DIR` (pasta de dados).
-- **Outras:** `HERMES_MAX_TOKENS`, `SEI_CAPTCHA_TENTATIVAS`, `AUDITOR_24H_INTERVALO`, `ANTHROPIC_API_KEY`.
-
-### Setup rápido (Linux/VM)
-```bash
-pip install -r requirements.txt && playwright install chromium
-cp .env.example .env   # preencher as chaves
-python server.py --host 0.0.0.0 --port 8000
-```
-No Docker, o `Dockerfile` já instala Chromium **e** Tesseract (pt) para o OCR do SEI.
-
-> **Handoff de portabilidade:** ver `docs/HANDOFF-2026-06-05-multiplataforma.md` —
-> passo a passo do que foi tornado independente de SO e como testar/validar em cada alvo.
+Máquinas, caminhos, portas e boot: [`AMBIENTE.md`](../AMBIENTE.md). Variáveis de ambiente: `.env.example`.
+Não colocar caminho fixo de sistema no código: usar `Path` relativo ou variável de ambiente.
