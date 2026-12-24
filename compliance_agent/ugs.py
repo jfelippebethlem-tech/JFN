@@ -70,18 +70,20 @@ def _curadoria() -> dict[str, dict]:
 
 
 @lru_cache(maxsize=1)
-def _sucessao() -> dict[str, str]:
-    return {u: x["sucessora"] for u, x in json.loads(_SUCESSAO.read_text(encoding="utf-8")).items() if u.isdigit()}
+def _sucessao() -> dict[str, dict]:
+    return {u: x for u, x in json.loads(_SUCESSAO.read_text(encoding="utf-8")).items() if u.isdigit()}
 
 
-def orgao_atual(ug_codigo: str) -> str:
-    """UG do órgão que existe hoje: a extinta devolve a sucessora (dono, 24/12/2026: «orgaos mudam de nome e de ug»).
-    Para contar ou comparar órgãos no tempo; o documento continua citado com a UG que o emitiu."""
-    cod, vistos = str(ug_codigo or "").strip(), set()
-    while cod in _sucessao() and cod not in vistos:
-        vistos.add(cod)
-        cod = _sucessao()[cod]
-    return cod
+def somar_por_orgao(pagos: dict[str, float], primeira: dict[str, str]) -> dict[str, float]:
+    """Pago por UG → pago por órgão, somando a UG extinta na que ficou no lugar (dono, 24/12/2026: «orgaos mudam de nome
+    e de ug»). `primeira` = data ISO do 1º pagamento em cada UG. Só soma quando a nova começou a pagar depois da troca:
+    quem recebia das duas antes da fusão tinha dois órgãos. O documento continua citado com a UG que o emitiu."""
+    out = dict(pagos)
+    for velha, x in _sucessao().items():
+        nova = x["sucessora"]
+        if velha in out and nova in out and (x.get("mesma_entidade") or primeira[nova] >= x["desde"]):
+            out[nova] += out.pop(velha)
+    return out
 
 
 def nome_curto(ug_codigo: str) -> str:

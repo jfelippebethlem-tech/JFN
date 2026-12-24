@@ -64,11 +64,12 @@ def _pagamentos(con: sqlite3.Connection) -> tuple[dict[str, dict], list[int], li
     for credor, nome, ug, dia, valor, processo in con.execute(
             "SELECT credor, nome_credor, ug_emitente, data_emissao_iso, valor, processo FROM ob_orcamentaria_siafe "
             f"WHERE {ob_paga_sql(con)} AND length(credor)=14 AND valor>0 AND data_emissao_iso IS NOT NULL AND {_SQL_NAO_PUBLICO}"):
-        e = por.setdefault(credor[:8], {"cnpjs": Counter(), "nomes": {}, "ugs": Counter(), "dias": Counter(), "maior": 0.0, "n": 0,
+        e = por.setdefault(credor[:8], {"cnpjs": Counter(), "nomes": {}, "ugs": Counter(), "ug_de": {}, "dias": Counter(), "maior": 0.0, "n": 0,
                                         "govs": [0.0] * len(govs), "procs": set()})
         e["cnpjs"][credor] += valor
         e["nomes"][credor] = nome
         e["ugs"][ug] += valor
+        e["ug_de"][ug] = min(dia, e["ug_de"].get(ug, dia))
         e["dias"][dia] += valor
         e["maior"] = max(e["maior"], valor)
         e["n"] += 1
@@ -133,7 +134,7 @@ def _laudos() -> dict[str, bool]:
 
 def montar(con: sqlite3.Connection, laudos: dict[str, bool], tacs: dict[str, dict], hoje: str) -> dict:
     from compliance_agent.dominio.processo_id import chave_processo
-    from compliance_agent.ugs import orgao_atual
+    from compliance_agent.ugs import somar_por_orgao
     por, anos, govs = _pagamentos(con)
     raizes = set(por)
     cad = {r[0]: r[1:] for r in con.execute("SELECT cnpj_basico, porte_txt, natureza_cod, capital_social, razao_social FROM empresas_cadastro")}
@@ -162,7 +163,7 @@ def montar(con: sqlite3.Connection, laudos: dict[str, bool], tacs: dict[str, dic
             s[1] += float(valor or 0)
         elif _COMPETIU.search(t) or "ADESAO" in t:
             s[2] += float(valor or 0)
-    ugs = sorted({x for e in por.values() for u in e["ugs"] for x in (u, orgao_atual(u))})
+    ugs = sorted({u for e in por.values() for u in e["ugs"]})
     n_ug = {u: i for i, u in enumerate(ugs)}
     linhas = []
     for raiz, e in por.items():
@@ -172,9 +173,7 @@ def montar(con: sqlite3.Connection, laudos: dict[str, bool], tacs: dict[str, dic
         situacao = (matriz.get(raiz) or rec.get(cnpj) or (None,))[0]
         abertura = matriz.get(raiz, (None, None))[1]       # a data da filial não é a idade da empresa
         norm, cidade, uf = ende.get(cnpj) or ende_raiz.get(raiz) or (None,) * 3
-        orgs = Counter()                                    # a UG extinta soma na sucessora: troca de código não é órgão novo
-        for u, v in e["ugs"].items():
-            orgs[orgao_atual(u)] += v
+        orgs = Counter(somar_por_orgao(e["ugs"], e["ug_de"]))      # troca de código não é órgão novo
         ug, v_ug = orgs.most_common(1)[0]
         de, ate, abre = min(e["dias"]), max(e["dias"]), _iso(abertura)
         por_ano = Counter()

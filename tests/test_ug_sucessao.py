@@ -6,10 +6,18 @@ from compliance_agent import ugs
 from tools import priorizar_couto_pericia as P
 
 
-def test_ug_extinta_leva_a_que_existe_hoje_e_repasse_parcial_nao():
-    assert ugs.orgao_atual("070100") == "530100" and ugs.orgao_atual("404350") == "404310"
-    assert ugs.orgao_atual("530100") == "530100" and ugs.orgao_atual("") == ""
-    assert ugs.orgao_atual("140100") == "140100"      # Casa Civil repassou processos à Mulher e continua existindo
+def test_ug_extinta_soma_na_nova_so_para_quem_seguiu_o_orgao():
+    f = ugs.somar_por_orgao
+    assert f({"070100": 5.0, "530100": 7.0}, {"070100": "2021-02-01", "530100": "2023-04-01"}) == {"530100": 12.0}
+    # recebia de Infraestrutura E de Cidades antes da fusão: eram dois órgãos
+    dois = {"070100": 5.0, "530100": 7.0}
+    assert f(dois, {"070100": "2021-02-01", "530100": "2021-05-01"}) == dois
+    assert f({"070100": 5.0}, {"070100": "2021-02-01"}) == {"070100": 5.0}      # nunca passou à nova: fica com quem pagou
+    assert f({"404350": 1.0, "404310": 2.0}, {"404350": "2022-07-01", "404310": "2021-01-01"}) == {"404310": 3.0}
+
+
+def test_repasse_parcial_e_secretaria_recriada_nao_sao_sucessao():
+    assert not {"140100", "404100", "400100"} & ugs._sucessao().keys()
 
 
 def test_toda_sucessao_tem_ato_fonte_e_ug_com_nome():

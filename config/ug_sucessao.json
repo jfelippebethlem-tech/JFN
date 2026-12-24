@@ -1,7 +1,9 @@
 {
- "_leia": "UG extinta -> UG do órgão que ficou no lugar. Só entra com ato oficial. Repasse de alguns processos (Casa Civil -> Mulher em 2026) e fundo novo do mesmo órgão (Faperj -> Fatec) NÃO são sucessão.",
- "070100": {"sucessora": "530100", "desde": "2023-01-01", "ato": "Decreto 48.301/2023 (SEINFRA extinta, entra a SEIC); Decreto 48.707/2023 (SEIC vira SEIOP)", "fonte": "Relatório Anual de Atividades 2023 da Auditoria Interna da SEIOP, SEI 67448685: SEINFRA UG 070100; SEIC e SEIOP UG 530100"},
+ "_leia": "UG extinta -> UG que ficou no lugar. Só entra com ato oficial. Fusão não apaga o passado: quem recebia das duas antes de `desde` tinha dois órgãos (ver ugs.somar_por_orgao). NÃO são sucessão: repasse de alguns processos (Casa Civil -> Mulher, 2026), fundo novo do mesmo órgão (Faperj -> Fatec) e a Ciência e Tecnologia (400100), extinta em 05/08/2026 (Decreto 50.413) e recriada em 15/09/2026 (Decreto 50.472).",
+ "070100": {"sucessora": "530100", "desde": "2023-01-01", "ato": "Decretos 48.301 e 48.308/2023: SEINFRA e Cidades viram SEIC, com contratos e orçamento; Decreto 48.707/2023: SEIC vira SEIOP", "fonte": "DOERJ 24/02/2023; Relatório Anual da Auditoria Interna 2023, SEI 67448685 (SEINFRA UG 070100; SEIC e SEIOP UG 530100)"},
  "404700": {"sucessora": "404310", "desde": "2022-03-22", "ato": "Lei 9.602/2022, art. 4º: Uerj sucessora da Uezo", "fonte": "Lei Ordinária 9.602/2022 (Alerj)"},
- "404350": {"sucessora": "404310", "desde": "2023-01-01", "ato": "Lei 9.602/2022: campus Zona Oeste da própria Uerj; última OB em 12/2022", "fonte": "Lei Ordinária 9.602/2022 (Alerj); OB do SIAFE"},
- "620100": {"sucessora": "620200", "desde": "2024-08-09", "ato": "mesma secretaria (SEDCON) com código novo; última OB na antiga em 10/2022", "fonte": "nome da UG no SIAFE em 2022 e 2024"}
+ "404350": {"sucessora": "404310", "desde": "2022-03-22", "mesma_entidade": true, "ato": "Lei 9.602/2022: campus Zona Oeste da própria Uerj; última OB em 12/2022", "fonte": "Lei Ordinária 9.602/2022 (Alerj); OB do SIAFE"},
+ "620100": {"sucessora": "620200", "desde": "2023-10-23", "ato": "Decreto 48.761/2023 cria de novo a Secretaria de Defesa do Consumidor", "fonte": "Plano de Integridade 2025 da SEDCON; OB do SIAFE (antiga até 10/2022, nova desde 08/2024)"},
+ "270100": {"sucessora": "130100", "desde": "2026-07-14", "ato": "Decreto 50.380/2026: SEAPA e SEDIPAF viram uma secretaria só; os pagamentos seguem pela UG 130100", "fonte": "DOERJ 14/07/2026; OB do SIAFE"},
+ "640100": {"sucessora": "220100", "desde": "2026-08-01", "ato": "Decreto 50.391/2026: Energia e Economia do Mar incorporada ao Desenvolvimento Econômico", "fonte": "DOERJ 22/07/2026; OB do SIAFE"}
 }
