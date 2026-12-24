@@ -146,7 +146,7 @@ def test_tac_valor_do_siafe_observacao_do_espelho(base):
     assert (m["n"], m["total"], m["total_tac"]) == (2, 140.0, 100.0)          # 999 do espelho não entra
     assert m["cobertura_siafe"]["anos_indisponiveis"] == ["2020"]
     u = dt.tac_por_ug("240100", db_path=base)
-    assert (u["total"], u["total_tac"], u["ug_nome"]) == (140.0, 100.0, "SECRETARIA X")
+    assert (u["total"], u["total_tac"], u["ug_nome"]) == (140.0, 100.0, "Secretaria de Estado do Ambiente e Sustentabilidade")
     assert dt._ugs_do_cnpj(CNPJ, base) == [("240100", "", 140.0)]
     assert dt.medir_emergencial("240100", db_path=base)["total"] == 140.0
 

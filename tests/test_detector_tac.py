@@ -223,3 +223,10 @@ def test_e_tac_le_a_sigla_e_o_plural_sem_confundir_com_ajuste_de_conduta():
                 "TAC N° 005/2020, 3º TERMO ADITIVO DO TERMO DE COLABORAÇÃO N° 005/2020",
                 "PAGAMENTO DE SENTENÇA JUDICIAL, CONFORME GUIA - TAC: 009/2019", "CONTATO TACOGRAFO"):
         assert not e_tac(nao), nao
+
+
+def test_piso_da_enfermagem_por_apostilamento_e_contrato_por_ajuste_de_contas_e_tac():
+    """24/12/2026: 7 OBs (R$ 921.051,36) do piso pago por apostilamento de contrato vigente contavam como TAC."""
+    from compliance_agent.reporting.detector_tac import e_tac
+    assert not e_tac("PAGAMENTO DO TERMO DE APOSTILAMENTO - INDENIZAÇÃO DO PISO NACIONAL DE ENFERMAGEM, REFERENTE AO CONTRATO 276/2024")
+    assert e_tac("TERMO DE AJUSTE DE CONTAS -- INDENIZAÇÃO REFERENTE AO PISO NACIONAL DE ENFERMAGEM AOS PROFISSIONAIS TERCEIRIZADOS")
