@@ -62,6 +62,7 @@ import socket
 import sys
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Protocol
 
@@ -69,7 +70,7 @@ from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, Estagi
 from compliance_agent.aplicacao.estagios import arvore as A
 from compliance_agent.armazenamento import HD_EXTERNO
 from compliance_agent.aplicacao.estagios import texto as T
-from compliance_agent.fluxo.fila import Resultado
+from compliance_agent.fluxo.fila import Adiado, Resultado
 
 VERSAO = "e5-3"                              # e5-2 (O3.6): img_sha por página + dedup por hash de imagem; e5-3
 #                                              (O8.5): bbox do Tesseract da MESMA imagem que deu o texto
@@ -794,15 +795,17 @@ def localizar_pdf(con, processo: str, doc_id: str, sha: str, payload: dict, no: 
         # 4/12/2026: item legado sem sha (fila_gpu) — acha pelo caminho relativo no índice e segue pelo sha de lá
         # (2.769 PDFs foram ao frio da VM-2 em 24/11 e o job, só do it-campo, falhava «nem no índice»)
         for s_ in ([sha] if sha else shas_pelo_rel(con, rel)):
-            if (p := BO.buscar(con, s_, A.RAIZ)) is not None:
+            if (p := BO.buscar(con, s_, A.RAIZ) or BO.do_arquivo(con, s_)) is not None:
                 return p
     if outra:
         # 9/12/2026: 63 foram à quarentena «permanente» com a cópia certa indexada no HD2 do it-campo, desligado
         # em 6–8/12. Cópia certa CONHECIDA e fora de alcance = espera (transitório); permanente só sem nenhuma.
-        if con is not None and sha and (conhecidas := BO.copias(con, sha)):
+        # 24/12/2026: a ARQUIVADA também conta (24 de 30 tinham), e a espera não gasta tentativa
+        if con is not None and sha and (conhecidas := BO.copias(con, sha) or con.execute(
+                "SELECT 'arquivada', origem FROM arquivamento WHERE sha256 = %s AND apagado LIMIT 1", (sha,)).fetchall()):
             no_, cam = conhecidas[0]
-            raise RuntimeError(f"{rel}: cópia com o sha certo indexada em {no_}:{cam}, fora de alcance agora "
-                               "(HD desligado?) — tento de novo")
+            raise Adiado(f"{rel}: cópia com o sha certo indexada em {no_}:{cam}, fora de alcance agora "
+                         "(HD desligado?) — tento de novo", datetime.now(timezone.utc) + timedelta(hours=1))
         raise ErroPermanente(f"{rel}: sha256 diferente do declarado na migração (nenhuma cópia com o sha certo)")
     from compliance_agent import armazenamento
     # 6/12/2026: o E7 arquivou PDFs da fila legada com a chave do lugar onde ESTAVAM — as pastas do HD (o atual e a
@@ -814,7 +817,6 @@ def localizar_pdf(con, processo: str, doc_id: str, sha: str, payload: dict, no: 
         except FileNotFoundError as e:
             ultimo = e
     if no and no != "itcampo":               # 2/12/2026: o legado mora no HD do it-campo — fora dele é espera, não falha
-        from compliance_agent.fluxo.fila import Adiado
         raise Adiado(f"{rel}: PDF só no HD do it-campo — espera o it-campo voltar") from ultimo
     raise RuntimeError(f"{rel}: PDF não está em nenhuma raiz nem na porta única (HD desligado?)") from ultimo
 

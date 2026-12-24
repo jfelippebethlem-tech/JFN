@@ -635,13 +635,15 @@ def test_pdf_legado_cópia_certa_indexada_mas_fora_de_alcance_espera(monkeypatch
     monkeypatch.setattr(O, "raizes_legado", lambda: [a])
     monkeypatch.setattr(O, "_do_pacote", lambda rel: None)
     monkeypatch.setattr(BO, "buscar", lambda con, s, raiz: None)
+    monkeypatch.setattr(BO, "do_arquivo", lambda con, s: None)
     monkeypatch.setattr(BO, "copias", lambda con, s: [("itcampo", "/mnt/f/JFN-Frio/sei_pdfs/integra_x/001.pdf")])
     with pytest.raises(RuntimeError, match="indexada") as e:
         O.localizar_pdf(object(), "p", "d", sha, {"rel": "integra_x/001.pdf"})
     assert not isinstance(e.value, O.ErroPermanente)
     monkeypatch.setattr(BO, "copias", lambda con, s: [])
+    con = type("C", (), {"execute": lambda s, *a: s, "fetchall": lambda s: []})()          # nem arquivada
     with pytest.raises(O.ErroPermanente, match="nenhuma cópia"):
-        O.localizar_pdf(object(), "p", "d", sha, {"rel": "integra_x/001.pdf"})
+        O.localizar_pdf(con, "p", "d", sha, {"rel": "integra_x/001.pdf"})
 
 
 def test_quem_espera_a_placa_entra_na_primeira_vaga_que_abrir(tmp_path, monkeypatch):
@@ -663,3 +665,32 @@ def test_quem_espera_a_placa_entra_na_primeira_vaga_que_abrir(tmp_path, monkeypa
     curta.__exit__(None, None, None)                    # a longa (vaga 0) segue ocupada
     assert entrou.wait(3)
     longa.__exit__(None, None, None)
+
+
+@precisa_pg
+def test_copia_certa_so_no_arquivamento_e_lida_e_hd_fora_do_ar_e_espera(pg, monkeypatch, tmp_path):  # noqa: F811
+    """24/12/2026: 24 de 30 «nenhuma cópia com o sha certo» tinham a cópia arquivada; só o índice do disco era consultado.
+    Arquivada e fora de alcance agora é espera, sem gastar tentativa; permanente só quando não há cópia nenhuma."""
+    from compliance_agent import armazenamento
+    from compliance_agent.fluxo.fila import Adiado
+    con, _ = pg
+    (tmp_path / "a" / "integra_x").mkdir(parents=True)
+    (tmp_path / "a" / "integra_x" / "001.pdf").write_bytes(b"versao nova")
+    certo = tmp_path / "trazido.pdf"
+    certo.write_bytes(b"versao lida")
+    sha = T.sha256_arquivo(certo)
+    monkeypatch.setattr(O, "raizes_legado", lambda: [tmp_path / "a"])
+    monkeypatch.setattr(O, "_do_pacote", lambda rel: None)
+    pl = {"rel": "integra_x/001.pdf"}
+    with pytest.raises(O.ErroPermanente, match="nenhuma cópia"):
+        O.localizar_pdf(con, PROC, "sei:1", sha, pl, no="itcampo")
+    con.execute("INSERT INTO arquivamento(processo, doc_id, sha256, md5, bytes, destino, chave, origem, apagado, job_chave, "
+                "ficha) VALUES (%s,'sei:1',%s,'m',11,'porta_unica','k','/x/integra_x/001.pdf',true,'arquivar:x',1)", (PROC, sha))
+
+    def fora(p, *a, **k):
+        raise FileNotFoundError(str(p))
+    monkeypatch.setattr(armazenamento, "obter", fora)
+    with pytest.raises(Adiado, match="arquivada"):
+        O.localizar_pdf(con, PROC, "sei:1", sha, pl, no="itcampo")
+    monkeypatch.setattr(armazenamento, "obter", lambda p, *a, **k: certo)
+    assert O.localizar_pdf(con, PROC, "sei:1", sha, pl, no="itcampo") == certo
