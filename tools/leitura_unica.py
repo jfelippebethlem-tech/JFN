@@ -2,9 +2,9 @@
 """LEITURA ÚNICA: uma chamada por processo, sobre os FATOS já extraídos de todos os documentos, diz onde a perícia inteira deve ir primeiro.
 
 Por que existe (24/12/2026, dono: «quantas semanas de cota gastariamos pra fazer todas as pericias? isso tem que diminuir»). Medido às
-cegas contra 26 laudos prontos (16 com achado grave, 4 a 60 fatias), Sonnet 5.6: peso médio 0,09 por processo (a perícia inteira custa
-de 1,5 a 3); separa grave de não grave com AUC 0,81; conferidos um a um, 43 dos 46 fatos graves já aparecem nas suspeitas. Os 3 que
-escaparam pedem conta dentro do documento (memória de cálculo, índice de reajuste, demanda de energia). Haiku: AUC 0,69, reprovado.
+cegas contra 32 laudos prontos (16 com achado grave, 4 a 60 fatias), Sonnet 5.6: peso médio 0,09 por processo (a perícia inteira custa
+de 1,5 a 3); separa grave de não grave com AUC 0,75; conferidos um a um, 43 dos 46 fatos graves já aparecem nas suspeitas. Os 3 que
+escaparam pedem conta dentro do documento (memória de cálculo, índice de reajuste, demanda de energia). Haiku: AUC 0,64, reprovado.
 
 Não é laudo e não descarta ninguém: a suspeita é HIPÓTESE a confirmar no documento, e a nota só muda a ORDEM da fila da perícia.
 
@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 VERSAO = "unica-1"
 TETO_LETRAS = 230_000        # ~58 mil tokens; acima disso cada documento fica com os primeiros N fatos
-NOTA_ALTA = 6                # 10 de 16 graves e 2 de 10 não graves na medição
+NOTA_ALTA = 6                # 9 de 16 graves e 3 de 16 não graves na medição: serve para ordenar, não para cortar
 PRIORIDADE_NOTA_ALTA = 32    # um degrau à frente de `priorizar_urgentes.PRIORIDADE_PERICIA_LIVRE`
 PARALELO = 4
 DDL = ("CREATE TABLE IF NOT EXISTS leitura_unica (processo text PRIMARY KEY, versao text NOT NULL, lido_em timestamptz NOT NULL DEFAULT "

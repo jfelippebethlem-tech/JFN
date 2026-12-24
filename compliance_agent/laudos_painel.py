@@ -132,8 +132,53 @@ def _certame(con, processo: str) -> dict | None:
     return eixo_certame(r[0]) if r else None
 
 
+UNICA = "LEITURA ÚNICA · HIPÓTESES"
+
+
+def _tem_unica(con) -> bool:
+    return con.execute("SELECT to_regclass('public.leitura_unica')").fetchone()[0] is not None
+
+
+def listar_unica(con=None, esq: str | None = None) -> list[dict]:
+    """Processos que só têm a leitura única (`tools/leitura_unica`): hipóteses sobre fatos extraídos, sem laudo. Grau sempre nulo: a
+    nota 0–10 diz a chance de haver indício grave, não é grau de achado."""
+    proprio = con is None
+    if proprio:
+        con, esq = _conectar()
+    try:
+        linhas = con.execute("SELECT u.processo, u.nota, jsonb_array_length(u.leitura->'suspeitas'), u.leitura->>'resumo', u.versao, u.lido_em::text FROM "
+                             f'public.leitura_unica u WHERE NOT EXISTS (SELECT 1 FROM "{esq}".laudos_v2 l WHERE l.processo = u.processo AND l.vigente '
+                             f"AND {_LIDO})").fetchall() if _tem_unica(con) else []
+    finally:
+        if proprio:
+            con.close()
+    return [{"processo": p, "rodada": None, "grau_global": None, "grau_max": None, "eixos_graves": "", "n_achados": int(n or 0), "estado": UNICA,
+             "nota_leitura": nota, "resumo": mascarar_payload(r), "veredito": None, "veredito_motivo": None, "modelo": "claude:sonnet-5-6", "versao_prompt": v,
+             "valor_pago": None, "valor_ente_publico": None, "criado_em": em[:19], "leitura": "única", "fracao_lida": None, "regime": None,
+             "origem": "leitura_unica"} for p, nota, n, r, v, em in linhas]
+
+
+def _so_unica(con, processo: str) -> dict | None:
+    r = con.execute("SELECT nota, leitura, versao, lido_em::text, n_fatos FROM public.leitura_unica WHERE processo = %s", (processo,)).fetchone() \
+        if _tem_unica(con) else None
+    if r is None:
+        return None
+    nota, lei, versao, em, n = r
+    achados = [_achado({"grau": None, "ponto": "suspeita grave" if s.get("grau") == 2 else "a esclarecer", "doc_id": ", ".join(s["docs"]),
+                        "descricao": s.get("o_que"), "estado": "HIPOTESE"}) for s in lei.get("suspeitas") or []]
+    eixo = {"eixo": "leitura_unica", "grau": None, "estado": "HIPÓTESE", "motivo": f"nota {nota} de 10: {lei.get('resumo') or ''}".strip(" :"),
+            "pergunta": "O que os fatos extraídos de todos os documentos, cruzados numa leitura só, sugerem conferir?", "fundamento": None,
+            "achados": achados, "pontos": {}, "lacunas": [], "diligencias": [f"Ler {d}" for d in lei.get("documentos_a_ler") or []]}
+    return mascarar_payload({"ok": True, "processo": processo, "origem": "leitura_unica", "eixos": [x for x in (_certame(con, processo), eixo) if x],
+                             "pecas_nao_lidas": [], "historico": [],
+                             "global": {"grau": None, "estado": UNICA, "veredito": None, "veredito_motivo": None, "modelo": "claude:sonnet-5-6", "versao_prompt": versao,
+                                        "criado_em": em[:19], "valor_pago": None, "valor_ente_publico": None,
+                                        "cobertura": {"leitura": f"só os {n} fatos extraídos; nenhum documento relido", "fracao_lida": None,
+                                                      "docs_lidos": None, "docs_com_texto": None}}})
+
+
 def detalhe(processo: str, con=None, esq: str | None = None) -> dict | None:
-    """A ficha no formato de `pericia_integral_painel.detalhe`, ou None se o motor não periciou o processo."""
+    """A ficha no formato de `pericia_integral_painel.detalhe`, ou None se o motor não periciou nem fez a leitura única."""
     from compliance_agent.aplicacao.estagios.periciar import EIXOS
     proprio = con is None
     if proprio:
@@ -141,7 +186,7 @@ def detalhe(processo: str, con=None, esq: str | None = None) -> dict | None:
     try:
         r = con.execute(_SQL_LISTA.format(esq=esq, filtro="AND l.processo = %s"), (processo,)).fetchone()
         if r is None:
-            return None
+            return _so_unica(con, processo)
         laudo = con.execute(f'SELECT laudo FROM "{esq}".laudos_v2 WHERE processo = %s AND vigente', (processo,)).fetchone()[0]
         hist = con.execute(f'SELECT versao, grau_global, modelo, vigente, prompt_version, criado_em::text FROM "{esq}".laudos_v2 '
                            "WHERE processo = %s ORDER BY id DESC LIMIT 50", (processo,)).fetchall()

@@ -1777,6 +1777,8 @@ rotinas:
     efeito: {descricao: 'Vigia do Sonnet: fatias sorteadas relidas pelo Opus e placar gravado', so_rc: 'rc 0 = relidas; rc 75 = adiado pela trava; placar em data/ab_pericia_vigia.json e no cérebro (chave vigia-sonnet-pericia)'}
   leitura_certame:
     estagio: E17
+    ativa: false
+    bloqueio: 'dono 24/12/2026, 18h: a perícia religada era «so pra testar pra fins de economia»; segue desligada até ele mandar'
     descricao: 'Certames com licitante mais barato eliminado: uma leitura do julgamento por processo (houve direcionamento?), por ordem de dinheiro'
     comando: ['{py}', -m, tools.leitura_certame, --fila, '6']
     env: {JFN_CLAUDE_ESPERA_S: '900'}
@@ -1791,14 +1793,16 @@ rotinas:
     efeito: {descricao: 'certames lidos nesta rodada', log_contem: 'leitura_certame: [0-9]+ lido'}
   leitura_unica:
     estagio: E17
+    ativa: false
+    bloqueio: 'dono 24/12/2026, 18h: a perícia religada era «so pra testar pra fins de economia»; segue desligada até ele mandar'
     descricao: 'Leitura única: uma chamada por processo, sobre os fatos já extraídos, diz onde a perícia inteira vai primeiro (não descarta ninguém)'
     comando: ['{py}', -m, tools.leitura_unica, --fila, '60']
     env: {JFN_CLAUDE_ESPERA_S: '900'}
     nos: [itcampo]
     timeout_s: 3300
     recursos: [cpu_leve]             # o motor tem as próprias vagas do claude (como leitura_certame)
-    nota: 'dono 24/12/2026: «quantas semanas de cota gastariamos pra fazer todas as pericias? isso tem que diminuir». Medido em 26 processos: peso
-      0,09 (perícia inteira 1,5 a 3), AUC 0,81, 43 de 46 fatos graves já nas suspeitas. Resultado em `leitura_unica` no PG da captura.'
+    nota: 'dono 24/12/2026: «quantas semanas de cota gastariamos pra fazer todas as pericias? isso tem que diminuir». Medido em 32 processos: peso
+      0,09 (perícia inteira 1,5 a 3), AUC 0,75, 43 de 46 fatos graves já nas suspeitas. Resultado em `leitura_unica` no PG da captura.'
     agenda:
     - {cron: '22 * * * *'}
     origem: [novo-20261224-leitura-unica]

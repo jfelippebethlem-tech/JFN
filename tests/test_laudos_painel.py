@@ -14,8 +14,11 @@ LINHA = ("1/2026", None, "INCERTO", "claude-x", "pv3-1", "2026-12-21 10:00:00.1+
 
 
 class _Con:
-    def __init__(self, linha=LINHA, certame=None): self.linha, self.certame = linha, certame
+    def __init__(self, linha=LINHA, certame=None, unica=None): self.linha, self.certame, self.unica = linha, certame, unica
     def execute(self, sql, par=()):
+        if "leitura_unica" in sql:
+            self.r = [("leitura_unica" if self.unica else None,)] if "to_regclass" in sql else [self.unica]
+            return self
         if "leitura_certame" in sql:
             self.r = [("leitura_certame" if self.certame else None,)] if "to_regclass" in sql else [(self.certame,)]
             return self
@@ -65,9 +68,10 @@ def test_pg_fora_mantem_a_lista_antiga_e_avisa(monkeypatch):
     r = _com_laudos({"ok": True, "itens": [{"processo": "a"}], "total": 1})
     assert r["total"] == 1 and r["motor"].startswith("INDISPONÍVEL")
     monkeypatch.setattr(LP, "sem_leitura", lambda: 7)
+    monkeypatch.setattr(LP, "listar_unica", lambda: [{"processo": p, "grau_max": None, "valor_pago": None, "estado": LP.UNICA, "nota_leitura": 8} for p in "bc"])
     monkeypatch.setattr(LP, "listar", lambda: [{"processo": "a", "grau_max": 1, "valor_pago": None, "estado": "LAUDO · CONFERIDO"}])
     r = _com_laudos({"ok": True, "itens": [{"processo": "a", "grau_max": 2, "valor_pago": 5, "estado": "VERIFICADO"}, {"processo": "b", "grau_max": None, "valor_pago": 1, "estado": "VERIFICADO"}]})
-    assert [x["processo"] for x in r["itens"]] == ["a", "b"] and r["itens"][0]["grau_max"] == 1 and r["verificados"] == 2 and r["laudos_motor"] == 1 and r["sem_leitura"] == 7
+    assert [x["processo"] for x in r["itens"]] == ["a", "c", "b"] and r["total"] == 2 and r["leitura_unica"] == 1 and r["itens"][0]["grau_max"] == 1 and r["verificados"] == 2 and r["laudos_motor"] == 1 and r["sem_leitura"] == 7
 
 
 def test_leitura_do_certame_entra_como_eixo_e_so_o_provado_aparece():
@@ -79,3 +83,13 @@ def test_leitura_do_certame_entra_como_eixo_e_so_o_provado_aparece():
     assert e["eixo"] == "certame" and e["grau"] == 2 and [a["grau"] for a in e["achados"]] == [2, 1]
     assert e["achados"][0]["documento"] == "Documento SEI 5" and "Ganhou: BETA." in e["achados"][0]["descricao"]
     assert LP.eixo_certame({"julgamento": "correto", "resumo": "ok"})["grau"] == 0 and LP.eixo_certame({"julgamento": "sem elementos"})["grau"] is None
+
+
+def test_processo_so_com_leitura_unica_sai_como_hipotese_sem_grau():
+    lei = {"resumo": "TAC sem contrato.", "suspeitas": [{"grau": 2, "o_que": "Pago a CPF 123.456.789-01.", "docs": ["sei:7", "sei:8"]}], "documentos_a_ler": ["sei:7"]}
+    d = LP.detalhe("3/2026", _Con(None, unica=(8, lei, "unica-1", "2026-12-24 17:00:00+00", 90)), "sombra")
+    e, = d["eixos"]
+    assert d["global"]["estado"] == LP.UNICA and d["global"]["grau"] is None and e["grau"] is None and e["achados"][0]["grau"] is None
+    assert not e["achados"][0]["citacao_conferida"] and "123.456.789-01" not in str(d) and e["motivo"].startswith("nota 8 de 10")
+    x, = LP.listar_unica(_Con(unica=("3/2026", 8, 1, "r", "unica-1", "2026-12-24 17:00:00+00")), "sombra")
+    assert x["grau_max"] is None and x["nota_leitura"] == 8 and x["estado"] == LP.UNICA
