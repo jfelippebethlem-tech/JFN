@@ -16,7 +16,7 @@ CLI:
   python -m compliance_agent.siafe_runner retentar [MIN]    # retentativa diurna: avisa o dono MIN min antes (MFA)
   python -m compliance_agent.siafe_runner status [DIAS] [ANO]  # recoleta status_envio das OBs intermediárias
   python -m compliance_agent.siafe_runner gd [UGS] [ANO]       # Guias de Devolução, fila por valor
-O diário roda status + gd ao final (pós-coleta, teto POS_MINUTOS; desliga com JFN_SIAFE_POS_DIARIO=0).
+O diário roda lacunas do TFE + status + gd ao final (pós-coleta, teto POS_MINUTOS; desliga com JFN_SIAFE_POS_DIARIO=0).
 """
 from __future__ import annotations
 
@@ -264,12 +264,18 @@ async def atualizar_diario(exercicio: int | None = None, maxn: int = 1000) -> di
 POS_MINUTOS = 45        # teto da pós-coleta: o diário das 05:00 termina antes das ~06:15 (dreno às 06:50)
 POS_MAX_DIAS = 6        # dias de OB recolhidos por passada (~37 mil OBs intermediárias em ~200 dias)
 POS_MAX_UGS_GD = 2
+POS_MAX_DIAS_TFE = 2    # dias de lacuna TFE por passada (5–12 min cada, medido em 31/10/2026)
 
 
-async def pos_coleta(ano: int, minutos: int = POS_MINUTOS, _status=None, _gd=None, _relogio=time.time) -> dict:
-    """Recoleta de status (maior valor intermediário primeiro) e depois a fila da GD, com um prazo comum conferido
-    entre dias/UGs/fatias. Uma etapa que falha não derruba a outra nem o diário. Desliga com
-    JFN_SIAFE_POS_DIARIO=0. Quem chama segura o lock do runner."""
+async def pos_coleta(ano: int, minutos: int = POS_MINUTOS, _status=None, _gd=None, _lacunas=None,
+                     _relogio=time.time) -> dict:
+    """Lacunas apontadas pelo espelho TFE, recoleta de status (maior valor intermediário primeiro) e depois a fila da
+    GD, com um prazo comum conferido entre dias/UGs/fatias. Uma etapa que falha não derruba a outra nem o diário.
+    Desliga com JFN_SIAFE_POS_DIARIO=0. Quem chama segura o lock do runner.
+
+    As lacunas moram aqui desde 24/12/2026: o único caminho delas era o `--remediar` da automelhoria, que saiu do fluxo
+    em 25/11, e o sensor acusou por 430 rodadas sem ninguém recolher. Vêm primeiro porque o status costuma gastar o
+    prazo inteiro e tem passada própria de dia (`siafe_status_releitura`); sem lacuna, a etapa só custa um SELECT."""
     import os
     if os.environ.get("JFN_SIAFE_POS_DIARIO", "1") == "0":
         return {"ok": True, "pulado": "JFN_SIAFE_POS_DIARIO=0"}
@@ -284,10 +290,19 @@ async def pos_coleta(ano: int, minutos: int = POS_MINUTOS, _status=None, _gd=Non
 
         async def _gd(a, max_ugs, ate):
             return await siafe_gd.coletar_fila(a, max_ugs=max_ugs, ate=ate, batimento=refresh_lock)
+    if _lacunas is None:
+        from tools import siafe_recoletar_dias
+
+        async def _lacunas(a, max_dias, prazo):
+            lac = siafe_recoletar_dias.lacunas_tfe(a)
+            dias = await siafe_recoletar_dias.recoletar_tfe([d for d, _ in lac[:max_dias]], a, prazo=prazo,
+                                                            batimento=refresh_lock)
+            return {"ok": all(r.get("ok") for r in dias.values()), "fila": len(lac), "dias": dias}
     prazo = _relogio() + minutos * 60
     ate = datetime.fromtimestamp(prazo).strftime("%Y-%m-%dT%H:%M")
     saida: dict = {"ok": True}
-    for nome, etapa in (("status", lambda: _status(ano, POS_MAX_DIAS, prazo)),
+    for nome, etapa in (("lacunas_tfe", lambda: _lacunas(ano, POS_MAX_DIAS_TFE, prazo)),
+                        ("status", lambda: _status(ano, POS_MAX_DIAS, prazo)),
                         ("gd", lambda: _gd(ano, POS_MAX_UGS_GD, ate))):
         refresh_lock()
         try:

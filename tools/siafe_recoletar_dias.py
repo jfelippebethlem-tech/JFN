@@ -235,10 +235,18 @@ def lacunas_tfe(exercicio: int | None = None, db: Path = DB, minimo: int = MIN_L
     return sorted(out, key=lambda x: -x[1])
 
 
-async def recoletar_tfe(dias: list[str], exercicio: int) -> dict:
+async def recoletar_tfe(dias: list[str], exercicio: int, prazo: float | None = None, batimento=None,
+                        _relogio=time.time) -> dict:
+    """`prazo` (epoch) é conferido ENTRE dias; `batimento` renova o lock do runner. Login que falha para a passada:
+    cada dia é um login novo, e insistir pediria MFA de novo ao dono."""
     from compliance_agent import siafe_ob_orcamentaria as M
+    from compliance_agent.siafe_status_ob import _falha_de_login
     vistos, out = _tfe_verificados(), {}
     for d in dias:
+        if prazo is not None and _relogio() >= prazo:
+            break
+        if batimento:
+            batimento()
         antes = _faltas_tfe(exercicio, dia=d).get(d, 0)
         r = await M.coletar_por_data(exercicio, d)
         depois = _faltas_tfe(exercicio, dia=d).get(d, 0)
@@ -253,6 +261,8 @@ async def recoletar_tfe(dias: list[str], exercicio: int) -> dict:
                          "falta_depois": depois, "ingeridas": r.get("ingeridas")}
             TFE_VERIFICADOS.write_text(json.dumps(vistos, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"[{datetime.now():%F %T}] dia {d} (lacuna TFE): {out[d]}", flush=True)
+        if not r.get("ok") and _falha_de_login(r):
+            break
     return out
 
 

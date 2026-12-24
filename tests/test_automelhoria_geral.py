@@ -438,6 +438,34 @@ def test_lacuna_tfe_colheita_no_plato_nao_vira_visita(tmp_path, monkeypatch):
     assert json.loads((tmp_path / "t.json").read_text())["01/09/2026"]["ingeridas"] == 3199
 
 
+def test_lacuna_tfe_respeita_prazo_e_para_no_login(tmp_path, monkeypatch):
+    """Na pós-coleta do diário: prazo conferido entre dias, lock renovado, e login que falha não vira 2º pedido de MFA."""
+    import asyncio
+    import compliance_agent.siafe_ob_orcamentaria as M
+    import tools.siafe_recoletar_dias as R
+    monkeypatch.setattr(R, "TFE_VERIFICADOS", tmp_path / "t.json")
+    monkeypatch.setattr(R, "_faltas_tfe", lambda ex, dia=None: {dia: 520})
+    visitados, batidas = [], []
+
+    async def colhe(ex, d):
+        visitados.append(d)
+        return {"ok": True, "estouro": True, "ingeridas": 1500}
+
+    async def sem_mfa(ex, d):
+        visitados.append(d)
+        return {"ok": False, "etapa": "login", "erro": "mfa_sem_codigo"}
+    dias = ["02/09/2026", "01/10/2026"]
+    relogio = iter([0.0, 100.0])
+    monkeypatch.setattr(M, "coletar_por_data", colhe)
+    asyncio.run(R.recoletar_tfe(dias, 2026, prazo=50.0, batimento=lambda: batidas.append(1),
+                                _relogio=lambda: next(relogio)))
+    assert visitados == ["02/09/2026"] and batidas == [1]
+    visitados.clear()
+    monkeypatch.setattr(M, "coletar_por_data", sem_mfa)
+    out = asyncio.run(R.recoletar_tfe(dias, 2026))
+    assert visitados == ["02/09/2026"] and out["02/09/2026"]["erro"] == "mfa_sem_codigo"
+
+
 def test_remedio_roda_com_o_barramento_da_sessao(tmp_path, monkeypatch):
     visto = {}
     monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
