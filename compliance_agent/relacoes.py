@@ -20,6 +20,7 @@ from pathlib import Path
 
 from compliance_agent.collectors.arquivos import dir_dados
 from compliance_agent.reporting.intel_base import SQL_FAVORECIDO_PJ
+from compliance_agent.ugs import nome_canonico
 
 _DB = dir_dados() / "compliance.db"
 # endereços genéricos que NÃO caracterizam co-endereço (evita falso vínculo)
@@ -45,7 +46,8 @@ def _orgaos_de(con, cnpj: str, limite: int = 12) -> list[dict]:
         "SELECT ug_codigo, MAX(ug_nome) nome, COUNT(*) n, ROUND(SUM(valor),2) tot "
         "FROM ordens_bancarias WHERE favorecido_cpf=? AND ug_codigo IS NOT NULL "
         "GROUP BY ug_codigo ORDER BY tot DESC LIMIT ?", (cnpj, limite)).fetchall()
-    return [{"ug": r[0], "nome": r[1], "n_ob": r[2], "total": r[3] or 0.0} for r in rows]
+    # a OB traz o nome da secretaria-mãe (Degase saía «Educação», Iterj «Infraestrutura»): vale a tabela da casa
+    return [{"ug": r[0], "nome": nome_canonico(r[0], r[1] or ""), "n_ob": r[2], "total": r[3] or 0.0} for r in rows]
 
 
 def relacoes(alvo: str, db_path: str | Path | None = None, limite: int = 40) -> dict:

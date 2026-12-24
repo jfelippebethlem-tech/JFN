@@ -107,7 +107,7 @@ def medir(db: str | Path | None = None, *, min_valor: float = MIN_VALOR) -> dict
         com_obs = d["n"] - d["sem_obs"]
         incompletos = {a: e["rotulo"] for (u, a), e in est.items() if u == ug and e["rotulo"] != "VERIFICADO"}
         linhas.append({
-            "ug": ug, "nome": d["nome"] or nome_canonico(ug, ""),
+            "ug": ug, "nome": nome_canonico(ug, "") or d["nome"],
             "n": d["n"], "n_tac": d["n_tac"],
             "total": round(d["total"], 2), "total_tac": round(d["total_tac"], 2),
             "pct": round(100 * d["total_tac"] / d["total"], 1) if d["total"] else None,

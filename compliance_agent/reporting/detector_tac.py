@@ -32,6 +32,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from compliance_agent.reporting.intel_base import SQL_CREDOR_PJ_SIAFE, SQL_CREDOR_TERCEIRO_SIAFE, reais as _moeda, so_digitos as _digitos
+from compliance_agent.ugs import nome_canonico
 
 logger = logging.getLogger(__name__)
 
@@ -303,7 +304,7 @@ def tac_por_ug(ug_codigo: str, *, db_path=None) -> dict:
             r = con.execute(
                 "SELECT ug_nome FROM ordens_bancarias WHERE ug_codigo=? AND ug_nome IS NOT NULL LIMIT 1",
                 (ug,)).fetchone()
-            nome = (r[0] if r else "") or ""
+            nome = nome_canonico(ug, (r[0] if r else "") or "")
         except sqlite3.OperationalError:
             linhas = []
         cob = _cobertura_siafe(con, db, ug=ug)
@@ -350,7 +351,7 @@ def worklist_tac_por_ug(ug_codigo: str, *, db_path=None, top_n: int = 12,
             rn = con.execute(
                 "SELECT ug_nome FROM ordens_bancarias WHERE ug_codigo=? AND ug_nome IS NOT NULL LIMIT 1",
                 (ug,)).fetchone()
-            out["ug_nome"] = (rn[0] if rn else "") or ""
+            out["ug_nome"] = nome_canonico(ug, (rn[0] if rn else "") or "")
         except sqlite3.OperationalError:
             return out
         # candidatos: maior TAC% acima dos limiares (worklist de co-suspeitos)

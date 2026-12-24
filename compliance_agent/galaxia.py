@@ -34,12 +34,14 @@ import sqlite3
 import time
 import unicodedata
 from collections import Counter, defaultdict
+from difflib import SequenceMatcher
 from itertools import combinations
 from pathlib import Path
 
 from compliance_agent import cores_orgaos
 from compliance_agent.cruzamentos_intel import _ob_paga
 from compliance_agent.orgao_fonte import esfera_de
+from compliance_agent.ugs import nome_canonico
 
 SOCIOS_POR_CNPJ = 4
 ORGAOS_POR_CNPJ = 3
@@ -135,6 +137,31 @@ class _G:
             self.arestas[k] = {"a": k[0], "b": k[1], "tipo": tipo, "peso": peso, **extra}
 
 
+# nome escrito na OB que a semelhança não resolve: abreviado (UERJ) ou da pasta antes de mudar de nome (Casa Civil, 2019)
+_NOME_DE_OB = {"FUNDACAO UNIV DO EST RIO DE JANEIRO": "404310", "SECRETARIA DE ESTADO DA CASA CIVIL E GOVERNANCA": "140100"}
+
+
+def _ug_por_nome(nomes_ug: dict) -> dict[str, str]:
+    """{nome normalizado: ug}. A OB repete o nome da secretaria-mãe em várias unidades: com nome repetido vencia a última, e alerta da
+    Secretaria de Educação caía no Degase. Vale a unidade cujo nome na tabela da casa é o mais parecido com o que a OB escreveu."""
+    donos: dict[str, set[str]] = defaultdict(set)
+    proprio = {}
+    for ug, cru in nomes_ug.items():
+        proprio[ug] = _norm(nome_canonico(ug).split(" — ")[-1])       # «SEFAZ — Secretaria de Estado de Fazenda» → sem a sigla
+        for n in (_norm(cru), proprio[ug], _norm(nome_canonico(ug))):
+            if n:
+                donos[n].add(ug)
+    por = {}
+    for n, ugs in donos.items():
+        parecido = {u: SequenceMatcher(None, n, proprio[u]).ratio() for u in ugs}
+        ug = min(ugs, key=lambda u: (-parecido[u], u))
+        if len(ugs) == 1 or parecido[ug] >= 0.7:            # secretaria extinta sem unidade própria não vira uma vinculada qualquer
+            por[n] = ug
+        elif _NOME_DE_OB.get(n) in nomes_ug:
+            por[n] = _NOME_DE_OB[n]
+    return por
+
+
 def _alertas(g: _G, con, nomes_ug: dict):
     try:
         rows = _q(con, "SELECT id, tipo, severidade, titulo, evidencias FROM alertas WHERE status NOT IN ('descartado', 'arquivado')")
@@ -142,7 +169,7 @@ def _alertas(g: _G, con, nomes_ug: dict):
     except sqlite3.Error:
         g.fontes["alertas"] = "INDISPONÍVEL"
         return
-    por_nome = {_norm(v): k for k, v in nomes_ug.items()}
+    por_nome = _ug_por_nome(nomes_ug)
     for aid, tipo, sev, tit, ev in rows:
         g.n_alertas += 1
         try:
@@ -178,7 +205,7 @@ def _alertas(g: _G, con, nomes_ug: dict):
         def org_nome(nome):
             n = _norm(nome)
             ug = por_nome.get(n)
-            return (f"ug:{ug}", nomes_ug[ug]) if ug else (f"nome:{n}", nome.strip())
+            return (f"ug:{ug}", nome_canonico(ug, nomes_ug[ug])) if ug else (f"nome:{n}", nome.strip())
 
         if tipo == "acumulacao":                                    # pessoa → só conta no órgão
             for nome in str(d.get("orgaos") or "").split(","):
@@ -268,7 +295,7 @@ def _casos(g: _G, casos: list[dict], nomes_ug: dict):
         for c in cnpjs:
             g.f(c)["casos"].add(caso["slug"])
         if ug:
-            g.o(f"ug:{ug}", nomes_ug.get(ug) or f"UG {ug}")
+            g.o(f"ug:{ug}", nome_canonico(ug, nomes_ug.get(ug) or f"UG {ug}"))
 
 
 def _orgaos(g: _G, con, nomes_ug: dict):
@@ -318,7 +345,7 @@ def _orgaos(g: _G, con, nomes_ug: dict):
     for chave in {k for f in g.forn.values() for k in f["org"]}:
         if chave.startswith("ug:"):
             ug = chave[3:]
-            g.o(chave, nomes_ug.get(ug) or f"UG {ug}")
+            g.o(chave, nome_canonico(ug, nomes_ug.get(ug) or f"UG {ug}"))
     for sql in ("SELECT favorecido_cpf, favorecido_nome FROM favorecido_resumo WHERE favorecido_cpf IN ({})",
                 "SELECT cnpj, razao_social FROM empresas WHERE cnpj IN ({})",
                 "SELECT cnpj, razao FROM endereco_fornecedor WHERE cnpj IN ({})",
@@ -445,7 +472,7 @@ def _casos_pela_fonte(g: _G, con, resto: list[dict], nomes_ug: dict):
         r = of.resolver(k["sei"], k["cnpjs"], pref, proc, pago, k.get("esfera", ""))
         if r["ug"]:
             k["cl"], k["via"] = f"ug:{r['ug']}", f"{r['via']}: {r['det']}"
-            g.o(k["cl"], nomes_ug.get(r["ug"]) or f"UG {r['ug']}")
+            g.o(k["cl"], nome_canonico(r["ug"], nomes_ug.get(r["ug"]) or f"UG {r['ug']}"))
         else:
             k["cl"], k["mot"] = f"sem:dossie_{r['motivo']}", of.MOTIVOS_CASO[r["motivo"]]
             g.o(k["cl"], f"Dossiês sem órgão — {k['mot']}")

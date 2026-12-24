@@ -126,14 +126,17 @@ def _restricao_por_unidade(caminho: Path, base: Path) -> dict[str, Any]:
     try:
         con = sqlite3.connect(f"file:{caminho}?mode=ro", uri=True)
         try:
-            melhor: dict[str, tuple[int, str]] = {}
-            # Só o NOME da unidade vem do espelho TFE (metadado: o rótulo mais frequente por prefixo SEI).
-            for pre, nome, n in con.execute(
-                    "SELECT substr(numero_sei, 5, 6), ug_nome, COUNT(*) FROM ordens_bancarias "
-                    "WHERE numero_sei LIKE 'SEI-%' GROUP BY 1, 2"):
-                if pre and nome and int(n or 0) > melhor.get(str(pre), (0, ""))[0]:
-                    melhor[str(pre)] = (int(n), str(nome))
-            nomes = {k: v[1] for k, v in melhor.items()}
+            from compliance_agent.ugs import nome_canonico
+            conta: dict[str, dict[str, int]] = {}
+            # Só o NOME da unidade vem do espelho TFE (metadado: o rótulo mais frequente por prefixo SEI), pela tabela da casa:
+            # a OB traz a secretaria-mãe.
+            for pre, ug, nome, n in con.execute(
+                    "SELECT substr(numero_sei, 5, 6), ug_codigo, ug_nome, COUNT(*) FROM ordens_bancarias "
+                    "WHERE numero_sei LIKE 'SEI-%' GROUP BY 1, 2, 3"):
+                if pre and (nome := nome_canonico(ug, nome or "")):
+                    d = conta.setdefault(str(pre), {})
+                    d[nome] = d.get(nome, 0) + int(n or 0)
+            nomes = {k: max(v, key=lambda x: v[x]) for k, v in conta.items()}
             # O VALOR PAGO por prefixo é OB PAGA do SIAFE (régua `_ob_paga`) — até 24/11/2026 somava o espelho TFE.
             from compliance_agent.cruzamentos_intel import _ob_paga
             for pre, v in con.execute(

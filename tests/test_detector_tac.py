@@ -112,7 +112,7 @@ def test_tac_por_ug_db(tmp_path):
     ])
     u = tac_por_ug("294200", db_path=db)
     assert u["pct"] == 50.0
-    assert u["ug_nome"] == "FUNDO X"
+    assert u["ug_nome"].startswith("Fundação Saúde")      # nome da tabela da casa, não o da OB
 
 
 def test_red_flag_tac_dispara_e_nao_dispara(tmp_path):
@@ -152,7 +152,7 @@ def test_worklist_tac_por_ug_ranqueia_por_valor(tmp_path):
     ])
     w = worklist_tac_por_ug("294200", db_path=db, min_total=1_000_000.0)
     assert w["ok"] is True
-    assert w["ug_nome"] == "FSERJ"
+    assert w["ug_nome"].startswith("Fundação Saúde")
     cnpjs = [f["cnpj"] for f in w["fornecedores"]]
     assert "11111111000111" in cnpjs           # alto valor + alto TAC entra
     assert "33333333000133" not in cnpjs        # limpo não entra
