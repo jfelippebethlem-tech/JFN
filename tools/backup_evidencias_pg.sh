@@ -3,13 +3,19 @@
 # pg_dump formato custom na VM-2 → arquivo na VM-1 → porta única de armazenamento (classe backup_db = insubstituível:
 # Drive + 2ª cópia num remoto grátis; hash conferido antes de apagar o local). Sem binário novo, sem nuvem paga.
 # Restauração: age -d -i ~/.ssh/id_ed25519 <arquivo>.age > <arquivo>; pg_restore -d jfn_evidencias <arquivo>
-# (ver deploy/vm2/postgres/restaurar_teste.sh). 25/11/2026: cifrado com age (tools/cifrar_backup.sh) antes de subir.
+# (ver deploy/vm2/postgres/restaurar_teste.sh). Argumento `brain` = banco do segundo cérebro (24/12/2026: não tinha cópia).
+# 25/11/2026: cifrado com age (tools/cifrar_backup.sh) antes de subir.
 set -u
 cd /home/ubuntu/JFN || exit 1
+case "${1:-evidencias}" in
+  evidencias) banco=jfn_evidencias; nome=evidencias_pg ;;
+  brain) banco=brain; nome=cerebro_pg ;;
+  *) echo "banco desconhecido: $1"; exit 2 ;;
+esac
 mkdir -p data/backups
-arq="data/backups/evidencias_pg_$(date +%Y%m%d).dump"
+arq="data/backups/${nome}_$(date +%Y%m%d).dump"
 if ! timeout 1800 ssh -o BatchMode=yes -o ConnectTimeout=20 vm2-ts \
-     "sudo -n -u postgres pg_dump -Fc -d jfn_evidencias" > "$arq.tmp"; then
+     "sudo -n -u postgres pg_dump -Fc -d $banco" > "$arq.tmp"; then
   echo "$(date '+%F %T') pg_dump falhou — backup NÃO feito (o anterior segue no armazenamento)"; rm -f "$arq.tmp"; exit 1
 fi
 [ -s "$arq.tmp" ] || { echo "$(date '+%F %T') dump vazio — backup NÃO feito"; rm -f "$arq.tmp"; exit 1; }
@@ -20,4 +26,6 @@ if ! arq=$(tools/cifrar_backup.sh "$arq"); then
 fi
 PYTHONPATH=. nice -n 15 timeout 3600 .venv/bin/python -m compliance_agent.armazenamento guardar "$arq" \
   --classe backup_db --apagar-local
-echo "$(date '+%F %T') armazenamento rc=$?"
+rc=$?
+echo "$(date '+%F %T') armazenamento rc=$rc"
+exit $rc

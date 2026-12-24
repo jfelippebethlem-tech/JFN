@@ -8,6 +8,7 @@ jfn-brain) e, onde não existe, ~/.claude/CLAUDE.md. Cópia do arquivo antes de 
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 import urllib.request
@@ -89,6 +90,8 @@ def main() -> int:
         return 2
     if "--conferir" not in sys.argv:
         instalar(casa, maquina)
+        subprocess.run([sys.executable, str(casa / ".claude/cerebro/cerebro_gancho.py"), "fila"], timeout=300, check=False,
+                       stdout=subprocess.DEVNULL)          # o que ficou esperando o cérebro voltar
     f, t0 = faltas(casa, maquina), time.time()
     try:
         with urllib.request.urlopen(f"{URL}/healthz", timeout=10) as r:
