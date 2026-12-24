@@ -39,50 +39,56 @@ def _valido(r: ResultadoDetector) -> None:
 
 
 # ───────────────────────────── J1 — conluio/cartel ─────────────────────────────
-def _conc_com_socio_elo(share=42.0, n_cnpjs=4, n_raizes=2):
-    """maior_grupo_multi com n_cnpjs > n_raizes ⇒ sócio-elo (CNPJs de raízes distintas unidos por sócio)."""
+def _conc(share=42.0, unido_por=("FULANO",)):
     return {
         "ug": "036100", "ug_nome": "X", "indicio": True, "n_cnpjs": 30, "n_grupos": 12, "n_grupos_multi": 1,
-        "maior_grupo_multi": {"grupo": "g", "n_cnpjs": n_cnpjs, "n_raizes": n_raizes, "total": 1_000_000.0,
-                              "share": share, "top_nome": "ALFA LTDA", "cnpjs": ["11111111000100", "22222222000100"]},
+        "maior_grupo_multi": {"grupo": "g", "n_cnpjs": 2, "n_raizes": 2, "total": 1_000_000.0, "share": share,
+                              "top_nome": "ALFA LTDA", "cnpjs": ["11111111000100", "22222222000100"],
+                              "unido_por": list(unido_por)},
         "grupos": [],
     }
 
 
-def _conc_sem_socio_elo(share=42.0):
-    """grupo multi-raiz mas n_cnpjs == n_raizes ⇒ SEM sócio-elo materializado (apenas concentração)."""
-    m = _conc_com_socio_elo(share=share, n_cnpjs=2, n_raizes=2)
-    return m
+_RODIZIO = {"indicio": True, "score": 0.7, "n_campeoes": 3, "n_anos": 3, "alternancia": 0.6,
+            "campeoes": [{"nome": "ALFA"}, {"nome": "BETA"}]}
 
 
-def test_j1_critico_com_socio_elo():
-    ctx = {"ug": "036100", "concentracao": _conc_com_socio_elo(), "rodizio": {"indicio": False}}
-    r = J1Cartel().avaliar(ctx)
+@pytest.mark.parametrize("disputas,rodizio,esperado", [
+    ({"PE 1/2025": 3}, _RODIZIO, "critico"),             # mesmo dono, mesmo item, vencedores alternados
+    ({"PE 1/2025": 3}, {"indicio": False}, "forte"),     # disputa entre si, sem outro indício
+    ({}, _RODIZIO, "medio"),                             # nunca no mesmo item: concentração, não conluio
+    ({}, {"indicio": False}, "medio"),
+])
+def test_j1_critico_exige_disputa_e_outro_indicio(disputas, rodizio, esperado):
+    r = J1Cartel().avaliar({"ug": "036100", "concentracao": _conc(), "rodizio": rodizio, "co_disputas": disputas})
     _valido(r)
-    assert r.status == "confirmado"
-    assert r.score == ANCORAS["critico"]           # sócio comum entre "concorrentes" = crítico
+    assert r.status == "confirmado" and r.score == ANCORAS[esperado]
     assert r.valores["socio_elo_presente"] is True
-    assert r.evidencia, "deve citar os CNPJs do grupo + o sócio-elo"
-    assert any("sócio" in e["trecho"].lower() or "socio" in e["trecho"].lower() for e in r.evidencia)
+    assert ("concentração em grupo econômico" in r.motivo_refutacao) is (not disputas)
+    assert any("sócio" in e["trecho"].lower() for e in r.evidencia)
 
 
-def test_j1_medio_so_concentracao_sem_socio():
-    ctx = {"ug": "036100", "concentracao": _conc_sem_socio_elo(), "rodizio": {"indicio": False}}
-    r = J1Cartel().avaliar(ctx)
-    _valido(r)
-    assert r.status == "confirmado"
-    assert r.score == ANCORAS["medio"]             # concentração sem sócio-elo → médio (FP: mercado restrito)
+def test_j1_filial_nao_e_socio_em_comum():
+    r = J1Cartel().avaliar({"ug": "036100", "concentracao": _conc(unido_por=()), "rodizio": {}, "co_disputas": {}})
     assert r.valores["socio_elo_presente"] is False
 
 
-def test_j1_rodizio_reforca_para_forte():
-    rod = {"indicio": True, "score": 0.7, "n_campeoes": 3, "n_anos": 3, "alternancia": 0.6,
-           "campeoes": [{"nome": "ALFA"}, {"nome": "BETA"}]}
-    ctx = {"ug": "036100", "concentracao": _conc_sem_socio_elo(), "rodizio": rod}
-    r = J1Cartel().avaliar(ctx)
-    _valido(r)
-    assert r.score == ANCORAS["forte"]             # médio + rodízio corroborando → forte
-    assert r.valores["rodizio_indicio"] is True
+def test_co_disputas_conta_so_o_mesmo_item(tmp_path, monkeypatch):
+    import sqlite3
+
+    import compliance_agent.grafo_cartel as gc
+    db = tmp_path / "c.db"
+    monkeypatch.setattr(gc, "_resolver_db", lambda: str(db))
+    a, b, filial = "11111111000100", "22222222000100", "11111111000281"
+    sqlite3.connect(db).close()
+    assert gc.co_disputas([a, b]) is None                # sem a base: não medido, não «zero»
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE proposta_item (certame, item, fornecedor_cnpj)")
+    con.executemany("INSERT INTO proposta_item VALUES (?,?,?)",
+                    [("C1", 1, a), ("C1", 1, b), ("C2", 1, a), ("C2", 2, b), ("C3", 1, a), ("C3", 1, filial)])
+    con.commit()
+    con.close()
+    assert gc.co_disputas([a, b, filial]) == {"C1": 1}
 
 
 def test_j1_descartado_sem_grupo_multi():
@@ -255,7 +261,7 @@ def test_c_degrada_quando_investigar_quebra(monkeypatch):
 
 # ───────────────────────────── Orquestrador ─────────────────────────────
 def test_rodar_orgao_usa_j1(monkeypatch):
-    r = rodar_orgao("036100", contexto={"concentracao": _conc_com_socio_elo(), "rodizio": {"indicio": False}})
+    r = rodar_orgao("036100", contexto={"concentracao": _conc(), "rodizio": {"indicio": False}, "co_disputas": {}})
     assert any(x.detector == "J1" and x.status == "confirmado" for x in r)
     for x in r:
         _valido(x)
