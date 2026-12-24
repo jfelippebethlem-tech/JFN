@@ -91,6 +91,8 @@ def diretor_socio(fonte: sqlite3.Connection, alvos: list[tuple]) -> list[dict]:
                 itens.append({"nome": nome, "cnpj_raiz": raiz, "empresa": tacs[0][2], "cargo": m["cargo"], "unidade": m["unidade"],
                               "cargo_de": m["de"], "cargo_ate": m["ate"], "folha_ate": max(folha), "socio_de": socio_de,
                               "qualificacao": qual, "socios": len(socios), "mesmo_dia": sum(s[2] == entrada for s in socios),
-                              "mesma_unidade": bool(na), "pago": round(sum(float(t[5] or 0) for t in (na or serv)), 2),
+                              "mesma_unidade": bool(na), "sem_extrato": sum(not objeto.get(t[0]) for t in serv),      # sem extrato não se sabe a unidade: não é «outra»
+                              "outros_meses": sorted({t[3] for t in tacs if t[3] and t not in serv and atende(objeto.get(t[0], ""), m["unidade"])}),
+                              "pago": round(sum(float(t[5] or 0) for t in (na or serv)), 2),
                               "processos": [{"processo": t[0], "de": t[3], "pago": float(t[5] or 0)} for t in sorted(na or serv, key=lambda t: t[3])]})
-    return sorted(itens, key=lambda x: (not x["mesma_unidade"], -x["pago"], x["nome"]))
+    return sorted(itens, key=lambda x: (not x["mesma_unidade"], not x["outros_meses"], -x["pago"], x["nome"]))

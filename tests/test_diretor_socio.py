@@ -59,6 +59,13 @@ def test_empresa_que_atende_outra_unidade_fica_marcada():
     assert x["mesma_unidade"] is False
 
 
+def test_sem_extrato_nao_vira_outra_unidade_e_mostra_os_outros_meses():
+    c, alvos = _base([("2026-08-24", NOMEIA[1])], [(FULANA, "***123456**", "20261015")], [(FULANA, "XX123456XXX", "DIRETOR ASSISTENCIAL", "2026-11")],
+                     [TACS[0], ("z", None, "2026-11", 7.0)])
+    (x,) = D.diretor_socio(c, alvos)
+    assert not x["mesma_unidade"] and x["sem_extrato"] == 1 and x["outros_meses"] == ["2026-07"] and x["pago"] == 7.0
+
+
 def test_unidade_i_nao_casa_com_unidade_ii():
     assert D.atende("para UPA 24h Campo Grande I e Campo Grande II, no período", UPA + "Campo Grande II")
     assert not D.atende("para UPA 24h Campo Grande II, no período", UPA + "Campo Grande I")
