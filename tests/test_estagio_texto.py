@@ -240,7 +240,7 @@ def test_orfao_de_texto_e_recolhido_uma_vez_e_quem_esta_a_caminho_nao(pg, esquem
     assert {(p, n) for p, _, n in T.orfaos(con, cf)} == {(PROC, 2), (outro, 2)}
     fila.enfileirar(cf, "capturar", f"capturar:{outro}", {"processo": outro})              # captura aberta: ela mesma avisará
     fila.enfileirar(cf, "texto", T.chave_job("texto", PROC, "sei:1", "a1" * 32), {"processo": PROC})
-    assert T.recolher_orfaos(con, cf) == {"processos": 1, "documentos": 1, "ocr": 0}
+    assert T.recolher_orfaos(con, cf) == {"processos": 1, "documentos": 1, "ocr": 0, "brancas_antigas": 0}
     assert cf.execute("SELECT fonte, tipo, chave, detalhe->>'aquisicao_id' FROM eventos").fetchall() == [
         ("capturar", "versao_nova", PROC, "e3:a")]
     cf.close()
@@ -268,6 +268,28 @@ def test_orfao_do_ocr_volta_a_conferencia_e_o_que_esta_em_dia_nao(pg, esquema_tm
                                                                  ("ocr", "numero_ia", f"{PROC}|sei:3")}
     fila.enfileirar(cf, "confirmar_ocr", T.chave_job("confirmar_ocr", PROC, "sei:3", "2a" * 32), {"processo": PROC})
     assert [k for _, _, k, _ in T.orfaos_ocr(con, cf)] == [f"{PROC}|sei:1"]
+    cf.close()
+
+
+@precisa_pg
+def test_pagina_em_branco_de_versao_antiga_volta_ao_e4_e_a_nova_nao(pg, esquema_tmp):  # noqa: F811
+    """24/12/2026: 3.437 «brancas» sem teste de tinta barravam ~1.100 processos e ninguém as relia."""
+    from compliance_agent.fluxo import fila
+    con, _ = pg
+    cf = fila.conectar(DSN, esquema_tmp)
+    for n, (doc, versoes) in enumerate({"sei:1": ["e4-2"], "sei:2": ["e4-3"], "sei:3": ["e4-1", "e4-3"]}.items()):
+        sha = f"{n}b" * 32
+        con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de) VALUES "
+                    "(%s, %s, %s, 0, 'sei:e3', 'x', 'binario')", (PROC, doc, sha))
+        for v in versoes:
+            con.execute("INSERT INTO transformacao(processo, doc_id, tipo, entrada_sha, saida_sha, parametros, versao_estagio) "
+                        "VALUES (%s, %s, 'texto_nativo', %s, 'vazio', %s, %s)",
+                        (PROC, doc, sha, json.dumps({"perfil": "branca", "versao": v}), v))
+        fila.enfileirar(cf, "texto", T.chave_job("texto", PROC, doc, sha), {"processo": PROC})
+    cf.execute("UPDATE jobs SET estado = 'feito', concluido_em = now()")
+    assert T.brancas_antigas(con) == [T.chave_job("texto", PROC, "sei:1", "0b" * 32)]
+    assert T.recolher_orfaos(con, cf)["brancas_antigas"] == 1
+    assert cf.execute("SELECT count(*) FROM jobs WHERE estado = 'fila'").fetchone()[0] == 1
     cf.close()
 
 

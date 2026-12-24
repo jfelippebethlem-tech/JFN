@@ -409,3 +409,33 @@ def test_assinatura_contida_faz_o_ocr_esperar_e_nao_le_com_menos_fontes(monkeypa
     assert e.value.reabre_em is not None and consultas == ["ocr_visao"]
     monkeypatch.setattr(ritmo, "motivo", lambda con, tarefa: None)
     C._esperar_cota()                                        # liberada: segue
+
+
+def test_contrato_nf_e_pedaco_de_data_ou_cpf_conferem_pelo_recorte():
+    """24/12/2026: contrato/ata/NF não tinham recorte e prendiam 749 documentos; «02,04» era a data 02/04/26."""
+    R = C.R
+    assert R.confirma("contrato", "12/2019", "DE GESTÃO N° 012/2019") and not R.confirma("contrato", "12/2019", "Nº 112/2019")
+    assert R.confirma("ata", "7/2025", "ARP 07/25") and not R.confirma("contrato", "15/2022", "15/2023")
+    assert R.confirma("nf", "58181", "Nº 58.181 série 1") and not R.confirma("nf", "58181", "158181") and not R.confirma("nf", "28", "28")
+    assert R.confirma("valor", "2.04", "em 02/04/26") and not R.confirma("valor", "2.04", "em 02/05/26")
+    assert R.confirma("valor", "111222.33", "Cpf.: 111. 222.333-44") and not R.confirma("valor", "7.33", "Cpf.: 111.222.333-44")
+    pg = {"linhas": [{"bbox": [1, 2, 30, 40], "texto": "nº 006/2026 firmado"}]}
+    assert R.linhas_com(pg, "contrato", "6/2026") == [[1.0, 2.0, 30.0, 40.0]] and R.linhas_com(pg, "nf", "6") == []
+
+
+def test_numero_sem_4a_leitura_ganha_a_dele_ao_completar(monkeypatch):
+    import numpy as np
+    monkeypatch.setattr(C.R.O, "_imagens", lambda pdf, pgs: iter([(pgs[0], np.zeros((200, 400, 3), dtype="uint8"), 0, 0)]))
+
+    class Folha:
+        familia = "visao"
+
+        def motor(self):
+            return "folha"
+
+        def ler_folha(self, recortes):
+            yield {s: "Contrato nº 15/2022" for s in recortes}
+    e5 = {"paginas": {"1": {"linhas": [{"bbox": [10, 10, 200, 40], "texto": "15/2022"}]}}}
+    out = C.R.completar_visao(None, e5, [], {("contrato", "15/2022")}, Folha())
+    assert [(r["estado"], r["passo"]) for r in out] == [("confere", 4)]
+    assert C.R.chaves_confirmadas(out) == {"recorte:folha": {("contrato", "15/2022")}}

@@ -8,7 +8,7 @@ RapidOCR). Só confirma se o número normalizado (`ocr_ia_prova.extrair(tolerant
 leitura independente, focada no ponto onde o número está — fonte `recorte:<motor>` de NÍVEL A no E6.
 
 Fora do recorte (declarado, não "confirmado por omissão"):
-  · tipos que dependem de palavra-chave fora da linha (NF, contrato, ata) — ficam com as outras fontes;
+  · NF de até 2 algarismos sem a palavra «nota fiscal» na linha: «28» solto não prova nada;
   · QUANTIDADE: o `ocr_ia_prova` não extrai quantidade (é coluna de tabela; extrator por regex fabricaria o sinal);
   · número sem linha que o contenha inteiro (quebrado entre linhas) ou bbox fora da página: `sem_bbox`.
 
@@ -28,7 +28,10 @@ from compliance_agent.sei import ocr_ia_prova as P
 
 logger = logging.getLogger(__name__)
 
-TIPOS_RECORTE = ("valor", "cnpj", "data", "processo")
+# 24/12/2026: contrato, ata e NF não tinham recorte (a palavra-chave pode estar na linha de cima) e, sem outra fonte, 749
+# documentos ficavam presos para sempre. O NOME vem da 1ª leitura; o recorte confere o NÚMERO, inteiro, na linha dele.
+TIPOS_ROTULO = ("contrato", "ata", "nf")
+TIPOS_RECORTE = ("valor", "cnpj", "data", "processo", *TIPOS_ROTULO)
 MARGEM = 12                      # px a 200 dpi (~1,5 mm): não corta o dígito da borda nem pega a linha vizinha
 ESCALA = 2                       # ampliação do recorte (linha de 25–35 px vira 50–70: a faixa boa dos dois motores)
 # o detector de linha parte "82.526,42" em duas caixas e a montagem junta com espaço ("82.526, 42", "0 , 00"):
@@ -93,14 +96,50 @@ def _lidos(texto: str) -> set[tuple[str, str]]:
     return {(y["tipo"], y["norma"]) for y in P.extrair(t, tolerante=True) + _horas(t)}
 
 
+def _rx_rotulo(tipo: str, norma: str) -> re.Pattern | None:
+    """O número de contrato/ata/NF como peça inteira do texto. None = curto demais para valer sem a palavra-chave."""
+    if tipo == "nf":
+        if len(norma) < 3 or not norma.isdigit():
+            return None
+        return re.compile(r"(?<![\d.,/-])0*" + r"\.?".join(norma) + r"(?![\d/]|[.,-]\d)")
+    n, _, ano = norma.partition("/")
+    return re.compile(rf"(?<![\d.,/-])0*{re.escape(n)}\s*/\s*(?:{re.escape(ano)}|{re.escape(ano[-2:])})(?![\d/])")
+
+
+# Pedaço de data ou de CPF que o OCR pontuou como dinheiro («02,04/26», «111.222,33 3-44»): o «valor» não existe e nenhum
+# leitor o confirmava. Como na hora (acima), os MESMOS algarismos no mesmo lugar confirmam a leitura.
+_RX_DATA_SOLTA = re.compile(r"(?<![\d.,/])(\d{1,2})\s?/\s?(\d{2})(?:\s?/\s?(\d{2}|\d{4}))?(?![\d/])")
+_RX_CPF = re.compile(r"(?<![\d.])\d{3}\.\s?\d{3}\.\s?\d{3}\s?[-.]\s?\d{2}(?!\d)")
+
+
+def confirma(tipo: str, norma: str, texto: str) -> bool:
+    """O texto do recorte traz ESTE número?"""
+    if (tipo, norma) in _lidos(texto):
+        return True
+    t = _RX_ILEGIVEL.sub(" ", compactar(texto))
+    if tipo in TIPOS_ROTULO:
+        rx = _rx_rotulo(tipo, norma)
+        return rx is not None and rx.search(t) is not None
+    if tipo == "valor":
+        for m in _RX_DATA_SOLTA.finditer(t):
+            if norma == f"{int(m[1])}.{m[2]}" or (m[3] and len(m[3]) == 2 and norma == f"{int(m[2])}.{m[3]}"):
+                return True
+        d = norma.replace(".", "")
+        return len(d) >= 7 and any(d in re.sub(r"\D", "", m[0]) for m in _RX_CPF.finditer(t))
+    return False
+
+
 def linhas_com(pagina: dict, tipo: str, norma: str) -> list[list[float]]:
     """bboxes das linhas do E5 cujo texto, sozinho, contém o número (mesma extração do E6)."""
+    rx = _rx_rotulo(tipo, norma) if tipo in TIPOS_ROTULO else None
     out = []
     for ln in pagina.get("linhas") or []:
         bb = ln.get("bbox") or []
         if len(bb) != 4:
             continue
-        if any((x["tipo"], x["norma"]) == (tipo, norma) for x in P.extrair(ln.get("texto") or "", tolerante=True)):
+        txt = ln.get("texto") or ""
+        if (rx is not None and rx.search(txt)) or any((x["tipo"], x["norma"]) == (tipo, norma)
+                                                      for x in P.extrair(txt, tolerante=True)):
             out.append([float(v) for v in bb])
     return out
 
@@ -152,7 +191,7 @@ def conferir(pdf: Path, e5: dict, numeros: list[dict], leitores: dict[str, Leito
                     continue
                 txt, sha_c = lidos_bbox[k]
                 r |= {"bbox": bb, "texto": txt, "recorte_sha": sha_c}
-                if (base["tipo"], base["norma"]) in _lidos(txt):
+                if confirma(base["tipo"], base["norma"], txt):
                     r["estado"] = "confere"
                     break
             return r
@@ -215,7 +254,7 @@ def _ler_em_folha(leitor, folha: list, out: list[dict]) -> None:
             if sha not in lidos:
                 continue
             r = base | {"passo": 4, "motor": leitor.motor(), "bbox": bb, "texto": lidos[sha], "recorte_sha": sha,
-                        "estado": "confere" if (base["tipo"], base["norma"]) in _lidos(lidos[sha]) else "nao_confere"}
+                        "estado": "confere" if confirma(base["tipo"], base["norma"], lidos[sha]) else "nao_confere"}
             if r["estado"] == "confere":
                 break
         out[pos] = r
@@ -223,9 +262,17 @@ def _ler_em_folha(leitor, folha: list, out: list[dict]) -> None:
 
 def completar_visao(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple[str, str]], leitor) -> list[dict]:
     """Os `recortes` já guardados, com a 4ª leitura (folha) só dos números de `faltam` que ficaram sem ela. Nada do que
-    já foi lido é relido (23/12/2026: 3 a 20 minutos por documento refazendo Tesseract e código de barras)."""
+    já foi lido é relido (23/12/2026: 3 a 20 minutos por documento refazendo Tesseract e código de barras). Número que
+    nunca teve o 4º passo (contrato/ata/NF antes de 24/12, página de motor sem 3ª família) ganha o dele aqui."""
     out, folha, aberta = list(recortes), [], (None, None)
-    for pos, r in sorted(enumerate(recortes), key=lambda x: int(x[1].get("pagina") or 0)):   # uma página por vez
+    com_4a = {(r["tipo"], r["norma"]) for r in recortes if r.get("passo") == 4}
+    for tipo, norma in sorted(faltam - com_4a):
+        n = next((int(k) for k, pg in sorted((e5.get("paginas") or {}).items(), key=lambda kv: int(kv[0]))
+                  if linhas_com(pg, tipo, norma)), None)
+        if n is not None:
+            out.append({"tipo": tipo, "norma": norma, "pagina": n, "estado": "sem_leitor",
+                        "familia_pedida": FAMILIA_VISAO, "passo": 4})
+    for pos, r in sorted(enumerate(out), key=lambda x: int(x[1].get("pagina") or 0)):   # uma página por vez
         if r.get("passo") != 4 or r.get("estado") != "sem_leitor" or (r["tipo"], r["norma"]) not in faltam:
             continue
         n = int(r["pagina"])
@@ -332,7 +379,7 @@ def chaves_confirmadas(recortes: list[dict]) -> dict[str, set]:
     """{`recorte:<motor>`: {(tipo, norma)}} — conjunto re-derivado do TEXTO guardado do recorte (não do estado)."""
     out: dict[str, set] = {}
     for r in recortes:
-        if r.get("motor") and (r["tipo"], r["norma"]) in _lidos(r.get("texto") or ""):
+        if r.get("motor") and confirma(r["tipo"], r["norma"], r.get("texto") or ""):
             out.setdefault(f"recorte:{r['motor']}", set()).add((r["tipo"], r["norma"]))
     return out
 

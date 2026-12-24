@@ -1513,6 +1513,19 @@ rotinas:
     - {cron: '25 */6 * * *'}
     nos: [vm1]
     efeito: {descricao: 'contagem dos processos e documentos recolocados', log_contem: 'orfaos: \{'}
+  reabrir_ocr_regra_nova:
+    estagio: E18
+    descricao: OCR «a conferir» decidido por regra anterior ganha uma chance com a regra de hoje, se a leitura do processo o espera
+    comando: ['{py}', -m, tools.reabrir_ocr_a_conferir, --regra-nova, --executar]
+    recursos: [cpu_leve]
+    timeout_s: 900
+    nota: '24/12/2026: 4.667 documentos «a conferir» com o trabalho dado por concluído seguravam o processo para sempre. Uma vez por
+      mudança de `confirmar_ocr.REGRA`, nunca em laço; o E6 lê só o número que falta.'
+    agenda:
+    - {cron: '50 */6 * * *'}
+    nos: [vm1]
+    origem: [novo-20261224-encadeamento]
+    efeito: {descricao: 'documentos reabertos nesta rodada', log_contem: 'reabertos: [0-9]+'}
   ritmo_assinatura:
     estagio: E18
     descricao: Ritmo da assinatura (medir)

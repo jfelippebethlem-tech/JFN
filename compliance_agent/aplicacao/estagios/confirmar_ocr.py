@@ -52,6 +52,8 @@ from compliance_agent.sei import ocr_ia_prova as P
 from compliance_agent.fluxo import fonte_coleta
 
 VERSAO = "e6-3"                              # e6-3 (29/11): 3ª leitura (GPU) + IA grátis com visão; ppocrv6 → Tesseract
+REGRA = "r2"          # muda quando a conferência passa a resolver o que antes não resolvia: cada «a_conferir» de regra antiga
+                      # ganha UMA nova chance (`tools/reabrir_ocr_a_conferir`), que só lê o que falta
 NIVEL_A = "A"
 FONTES_A = ("leitura:", "siafe_ob", "siafe_ne", "barras", "recorte:")
 PRECEDENCIA = ("barras", "siafe_ob", "siafe_ne", "recorte:", "leitura:")      # a fonte gravada = a 1ª que concorda
@@ -328,11 +330,11 @@ def leituras_guardadas(caminho: Path, e5: dict) -> dict | None:
     if lat is None or lat[0].get("versao") != VERSAO or lat[0].get("texto_sha") != e5["texto_sha"]:
         return None
     g = lat[0]
+    if _folha_ligada():                      # 24/12/2026: com a folha, só ela pode trazer novidade; o resto seria relido igual
+        return g
     faltam = _faltam(decidir(numeros_do_ocr(e5), g.get("leituras") or {}, _externos(
         g.get("siafe") or {}, g.get("barras") or {}, g.get("recortes") or [])))
-    sem_4a = {(r["tipo"], r["norma"]) for r in g.get("recortes") or []
-              if r.get("passo") == 4 and r.get("estado") == "sem_leitor"}
-    return g if not faltam or (faltam & sem_4a and _folha_ligada()) else None
+    return None if faltam else g
 
 
 def _faltam(dec: list[dict]) -> set[tuple[str, str]]:
@@ -410,7 +412,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         fontes = {"leitura": sorted(leituras), "barras": {k: bar[k] for k in ("disponivel", "motivo") if k in bar},
                   "recorte": _contar(r["estado"] for r in rec),
                   "siafe": {k: sia[k] for k in ("disponivel", "motivo", "fonte") if k in sia},
-                  "lateral": str(e6), "lateral_sha": e6_sha}
+                  "lateral": str(e6), "lateral_sha": e6_sha, "regra": REGRA}
         ef = gravar(con, processo, doc_id, e5["texto_sha"], dec, fontes, ctx)
         if e5["texto_sha"] != antigo:             # o texto corrigido substitui a conferência do texto com o erro
             ef["corrigidos"] = len(e5["correcoes"])

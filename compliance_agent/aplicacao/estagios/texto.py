@@ -810,16 +810,32 @@ def orfaos_ocr(con, con_fluxo) -> list[tuple[str, str, str, dict]]:
     return list(out.values())
 
 
+def brancas_antigas(con) -> list[str]:
+    """Jobs do E4 cuja leitura MAIS NOVA ainda é «página em branco» de antes do e4-3 (sem o teste de tinta; 145 de 160 tinham
+    conteúdo). 24/12/2026: 3.437 documentos de ~1.100 processos: a porta da leitura não os aceita, com razão, e ninguém os
+    relia. Refeitos, a linha nova toma o lugar da velha e eles saem daqui: não há laço."""
+    return [chave_job("texto", p, d, e) for p, d, e in con.execute(
+        "SELECT x.processo, x.doc_id, x.entrada_sha FROM transformacao x WHERE x.tipo = 'texto_nativo' AND "
+        "x.parametros->>'perfil' = 'branca' AND coalesce(x.parametros->>'versao', 'e4-1') IN ('e4-1', 'e4-2') AND NOT EXISTS "
+        "(SELECT 1 FROM transformacao n WHERE n.tipo = 'texto_nativo' AND n.processo = x.processo AND n.doc_id = x.doc_id AND "
+        "n.entrada_sha = x.entrada_sha AND n.id > x.id) AND " + _VIGENTE.format("x")).fetchall()]
+
+
 def recolher_orfaos(con, con_fluxo) -> dict:
     """Reemite o aviso que faltou, e o trabalho nasce pelo caminho de sempre."""
     from compliance_agent.fluxo import fila
+    brancas = con_fluxo.execute(
+        "UPDATE jobs SET estado = 'fila', tentativas = 0, erro_tipo = NULL, erro_resumo = NULL, efeito = NULL, dono = NULL, "
+        "prazo = NULL, concluido_em = NULL, disponivel_em = now() WHERE chave = ANY(%s) AND estado = 'feito'",
+        (brancas_antigas(con),)).rowcount
     do_ocr = orfaos_ocr(con, con_fluxo)
     for fonte, tipo, chave, det in do_ocr:
         fila.emitir(con_fluxo, fonte, tipo, chave, det)
     achados = orfaos(con, con_fluxo)
     for p, aq, n in achados:
         fila.emitir(con_fluxo, "capturar", "versao_nova", p, {"aquisicao_id": aq, "n": n, "por": "recolher_orfaos"})
-    return {"processos": len(achados), "documentos": sum(n for _, _, n in achados), "ocr": len(do_ocr)}
+    return {"processos": len(achados), "documentos": sum(n for _, _, n in achados), "ocr": len(do_ocr),
+            "brancas_antigas": brancas}
 
 
 _PENDENTES = {
