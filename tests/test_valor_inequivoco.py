@@ -96,3 +96,16 @@ def test_resolvedor_nao_multiplica_numero_nem_ponto_decimal():
     from tools.resolver_duplicidade_nf import _money
     assert _money(1234.5) == 1234.5 and _money("1234.56") == 1234.56      # antes: 12.345,00 e 123.456,00
     assert _money("1.23,45") is None and _money("ilegível") is None
+
+
+def test_x4_quantidade_em_grafia_brasileira_conta():
+    from compliance_agent.detectores.x4_carona_abusiva import X4CaronaAbusiva
+
+    def rodar(registrado, adesao):
+        return X4CaronaAbusiva().avaliar({"processo": "P", "ata": {"orgao_gerenciador": "G", "itens": [
+            {"item": "1", "quantitativo_registrado": registrado}]},
+            "adesoes": [{"item": "1", "aderente": "A", "quantidade": adesao}]})
+    ref = rodar(1000.0, 1234.56)
+    assert ref.valores["violacoes_individuais_50pct"]
+    assert rodar("1.000,00", "1.234,56").valores == ref.valores == rodar("1000.00", "1234.56").valores
+    assert rodar("1.000,00", "1.234").valores["n_adesoes"] == 0            # ambígua: não conta como 1,234
