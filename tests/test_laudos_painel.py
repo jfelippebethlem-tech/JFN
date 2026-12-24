@@ -14,8 +14,11 @@ LINHA = ("1/2026", None, "INCERTO", "claude-x", "pv3-1", "2026-12-21 10:00:00.1+
 
 
 class _Con:
-    def __init__(self, linha=LINHA): self.linha = linha
+    def __init__(self, linha=LINHA, certame=None): self.linha, self.certame = linha, certame
     def execute(self, sql, par=()):
+        if "leitura_certame" in sql:
+            self.r = [("leitura_certame" if self.certame else None,)] if "to_regclass" in sql else [(self.certame,)]
+            return self
         self.r = ([self.linha] if self.linha else []) if "jsonb_each" in sql else [(LAUDO,)] if "SELECT laudo" in sql else [(1, None, "claude-x", True, "pv3-1", "2026-12-21 10:00:00.1+00")]
         return self
     def fetchall(self): return self.r
@@ -65,3 +68,14 @@ def test_pg_fora_mantem_a_lista_antiga_e_avisa(monkeypatch):
     monkeypatch.setattr(LP, "listar", lambda: [{"processo": "a", "grau_max": 1, "valor_pago": None, "estado": "LAUDO · CONFERIDO"}])
     r = _com_laudos({"ok": True, "itens": [{"processo": "a", "grau_max": 2, "valor_pago": 5, "estado": "VERIFICADO"}, {"processo": "b", "grau_max": None, "valor_pago": 1, "estado": "VERIFICADO"}]})
     assert [x["processo"] for x in r["itens"]] == ["a", "b"] and r["itens"][0]["grau_max"] == 1 and r["verificados"] == 2 and r["laudos_motor"] == 1 and r["sem_leitura"] == 7
+
+
+def test_leitura_do_certame_entra_como_eixo_e_so_o_provado_aparece():
+    h = {"padrao": "régua dupla", "quem_caiu": "ALFA", "quem_ganhou": "BETA", "sinal1": {"fato": "Caiu por X.", "doc_id": "sei:5", "citacao": "trecho literal"},
+         "sinal2": {"fato": "BETA tinha X."}, "inocente": {"explicacao": "vícios diferentes", "situacao": "não demonstrada"}, "falta": "o atestado",
+         "sinal1_provado": True, "situacao": "indício a conferir", "grau": 7}
+    certame = {"julgamento": "com indício", "resumo": "Resumo.", "hipoteses": [h, {**h, "sinal1_provado": False}, {**h, "situacao": "falha a verificar", "grau": 3}]}
+    e = LP.detalhe("1/2026", _Con(certame=certame), "sombra")["eixos"][0]
+    assert e["eixo"] == "certame" and e["grau"] == 2 and [a["grau"] for a in e["achados"]] == [2, 1]
+    assert e["achados"][0]["documento"] == "Documento SEI 5" and "Ganhou: BETA." in e["achados"][0]["descricao"]
+    assert LP.eixo_certame({"julgamento": "correto", "resumo": "ok"})["grau"] == 0 and LP.eixo_certame({"julgamento": "sem elementos"})["grau"] is None

@@ -1775,6 +1775,20 @@ rotinas:
     - {cron: 50 5 * * *}
     origem: [novo-20261222-vigia-sonnet]
     efeito: {descricao: 'Vigia do Sonnet: fatias sorteadas relidas pelo Opus e placar gravado', so_rc: 'rc 0 = relidas; rc 75 = adiado pela trava; placar em data/ab_pericia_vigia.json e no cérebro (chave vigia-sonnet-pericia)'}
+  leitura_certame:
+    estagio: E17
+    descricao: 'Certames com licitante mais barato eliminado: uma leitura do julgamento por processo (houve direcionamento?), por ordem de dinheiro'
+    comando: ['{py}', -m, tools.leitura_certame, --fila, '6']
+    env: {JFN_CLAUDE_ESPERA_S: '900'}
+    nos: [vm2]
+    timeout_s: 7000
+    recursos: [cpu_leve]             # o motor tem as próprias vagas do claude (como vigia_sonnet_pericia)
+    nota: 'dono 24/12/2026: «pensamento bem mais assertivo nas hipoteses de direcionamento». Só na VM-2, onde moram os textos. ~0,25 de peso por
+      processo; lê uma vez, e de novo só se chegar a peça que faltava. Resultado em `leitura_certame` no PG da captura.'
+    agenda:
+    - {cron: '35 3,15 * * *'}
+    origem: [novo-20261224-leitura-certame]
+    efeito: {descricao: 'certames lidos nesta rodada', log_contem: 'leitura_certame: [0-9]+ lido'}
   alivio_disco_vm2:
     estagio: E17
     descricao: 'Alívio de disco (vm2): apaga do cache de captura o PDF com cópia conferida no arquivo frio; só age com o disco ≥ 80% (dono 12/12/2026: «nada é pra ficar sem storage»)'

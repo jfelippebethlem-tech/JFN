@@ -99,6 +99,39 @@ def _achado(a: dict) -> dict:
             "citacao_conferida": a.get("estado") == "VERIFICADO"}
 
 
+_SITUACAO_CERTAME = {"correto": "julgamento correto, com prova nos autos", "com indício": "com indício a conferir",
+                     "falha a verificar": "falha a verificar", "sem elementos": "sem elementos nos autos lidos"}
+
+
+def eixo_certame(r: dict) -> dict:
+    """A leitura do certame (`tools/leitura_certame`) como mais um eixo da ficha. Grau 2 só com os dois sinais citados nos autos e a
+    explicação inocente não demonstrada; o resto é grau 1. Os números das telas não são prova: ficam fora, só a citação entra."""
+    achados = []
+    for h in r.get("hipoteses") or []:
+        s1, s2, ino = h.get("sinal1") or {}, h.get("sinal2") or {}, h.get("inocente") or {}
+        if not h.get("sinal1_provado"):
+            continue
+        achados.append(_achado({
+            "grau": 2 if h.get("situacao") == "indício a conferir" and h.get("grau", 0) >= 6 else 1, "ponto": h.get("padrao"),
+            "doc_id": s1.get("doc_id"), "citacao": s1.get("citacao"), "estado": "VERIFICADO",
+            "descricao": " ".join(x for x in (s1.get("fato"), s2.get("fato"), f"Caiu: {h['quem_caiu']}." if h.get("quem_caiu") else "",
+                                              f"Ganhou: {h['quem_ganhou']}." if h.get("quem_ganhou") else "") if x),
+            "hipotese_inocente": f"{ino.get('explicacao')} ({ino.get('situacao')})" if ino.get("explicacao") else None,
+            "discriminante": h.get("falta")}))
+    return {"eixo": "certame", "grau": max((a["grau"] for a in achados), default=0 if r.get("julgamento") == "correto" else None),
+            "estado": "PROPOSTA" if r.get("julgamento") != "sem elementos" else "INCERTO",
+            "motivo": f"{_SITUACAO_CERTAME.get(str(r.get('julgamento')), r.get('julgamento'))}: {r.get('resumo') or ''}".strip(" :"),
+            "pergunta": "Houve direcionamento no edital ou no julgamento desta licitação?", "fundamento": "Lei 14.133/2021, arts. 5º, 9º, 59, § 2º, e 64",
+            "achados": achados, "pontos": {}, "lacunas": [], "diligencias": []}
+
+
+def _certame(con, processo: str) -> dict | None:
+    if con.execute("SELECT to_regclass('public.leitura_certame')").fetchone()[0] is None:
+        return None
+    r = con.execute("SELECT laudo FROM public.leitura_certame WHERE processo = %s", (processo,)).fetchone()
+    return eixo_certame(r[0]) if r else None
+
+
 def detalhe(processo: str, con=None, esq: str | None = None) -> dict | None:
     """A ficha no formato de `pericia_integral_painel.detalhe`, ou None se o motor não periciou o processo."""
     from compliance_agent.aplicacao.estagios.periciar import EIXOS
@@ -112,6 +145,7 @@ def detalhe(processo: str, con=None, esq: str | None = None) -> dict | None:
         laudo = con.execute(f'SELECT laudo FROM "{esq}".laudos_v2 WHERE processo = %s AND vigente', (processo,)).fetchone()[0]
         hist = con.execute(f'SELECT versao, grau_global, modelo, vigente, prompt_version, criado_em::text FROM "{esq}".laudos_v2 '
                            "WHERE processo = %s ORDER BY id DESC LIMIT 50", (processo,)).fetchall()
+        certame = _certame(con, processo)
     finally:
         if proprio:
             con.close()
@@ -124,6 +158,8 @@ def detalhe(processo: str, con=None, esq: str | None = None) -> dict | None:
                       "fundamento": d.get("base"), "achados": [_achado(a) for a in e.get("achados") or []],
                       "pontos": {textos.get(k, k): {"status": _PONTO.get(v, v)} for k, v in (e.get("pontos") or {}).items()},
                       "lacunas": e.get("lacunas") or [], "diligencias": e.get("diligencias") or []})
+    if certame:
+        eixos.insert(0, certame)
     cob = laudo.get("cobertura") or {}
     nao_lidas = [f"{p.get('titulo') or p.get('doc_id')}: {p.get('motivo')}" for p in laudo.get("pecas_nao_lidas") or []]
     return mascarar_payload({"ok": True, "processo": processo, "origem": "motor", "eixos": eixos, "pecas_nao_lidas": nao_lidas,

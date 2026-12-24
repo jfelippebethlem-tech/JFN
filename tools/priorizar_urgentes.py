@@ -206,6 +206,29 @@ def adiantar_fatos_completos(con, esquema_captura: str = "public") -> int:
         {"pr": PRIORIDADE_COMPLETO, "t": list(_LEITURA)}).rowcount
 
 
+PRIORIDADE_PERICIA_LIVRE = 33
+
+
+def adiantar_pericia_livre(con) -> int:
+    """Perícia sem nada a esperar passa na frente de leitura nova. 24/12/2026 MEDIDO: 52 livres empatavam em 36 com 721 `fatos`, e
+    no empate vale o `disponivel_em`, que o reordenador por dinheiro põe mais cedo nos `fatos`: 1 perícia por vez, 16 vagas na
+    leitura. Todas ficam no mesmo degrau, então entre elas segue valendo só a ordem por dinheiro."""
+    return con.execute(
+        "WITH presos AS MATERIALIZED (SELECT payload->>'processo' AS p FROM jobs WHERE tipo IN ('fatos', 'detectar') AND estado IN "
+        "('fila', 'reservado')) UPDATE jobs j SET prioridade = %(pr)s WHERE j.tipo = 'periciar' AND j.estado = 'fila' AND "
+        "j.prioridade > %(pr)s AND NOT EXISTS (SELECT 1 FROM presos WHERE presos.p = j.payload->>'processo')",
+        {"pr": PRIORIDADE_PERICIA_LIVRE}).rowcount
+
+
+def adiantar_leitura_com_pericia_a_espera(con) -> int:
+    """A leitura do processo cuja perícia já está na fila vem logo depois das perícias livres; a que espera texto fica onde está."""
+    return con.execute(
+        "UPDATE jobs j SET prioridade = %(pr)s WHERE j.tipo IN ('fatos', 'detectar') AND j.estado = 'fila' AND j.prioridade > %(pr)s "
+        "AND coalesce(j.erro_resumo, '') NOT LIKE 'esperando texto%%' AND j.payload->>'processo' IN "
+        "(SELECT payload->>'processo' FROM jobs WHERE tipo = 'periciar' AND estado = 'fila')",
+        {"pr": PRIORIDADE_PERICIA_LIVRE + 1}).rowcount
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m tools.priorizar_urgentes")
     ap.add_argument("--aplicar", action="store_true")
@@ -233,6 +256,10 @@ def main(argv: list[str] | None = None) -> int:
                 r["leitura completa"] = n
             if a.aplicar and (n := adiantar_fatos_completos(con)):
                 r["fatos completos"] = n
+            if a.aplicar and (n := adiantar_pericia_livre(con)):
+                r["perícias livres"] = n
+            if a.aplicar and (n := adiantar_leitura_com_pericia_a_espera(con)):
+                r["leitura com perícia à espera"] = n
         else:
             r = {t: con.execute("SELECT count(*) FROM jobs WHERE tipo = %s AND estado = 'fila' AND prioridade = %s "
                                 f"AND {_DO_URGENTE}", (t, p, sorted(procs), sorted(procs))).fetchone()[0]

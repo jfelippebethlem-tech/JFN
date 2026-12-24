@@ -149,3 +149,19 @@ def test_fatos_de_processo_completo_passa_na_frente(con, esquema_tmp):  # noqa: 
     assert PU.adiantar_fatos_completos(con, esquema_tmp) == 1
     assert con.execute("SELECT chave FROM jobs WHERE prioridade = %s", (PU.PRIORIDADE_COMPLETO,)).fetchall() == [("fatos:completo",)]
     assert PU.adiantar_fatos_completos(con, esquema_tmp) == 0
+
+
+@precisa_pg
+def test_pericia_livre_passa_a_leitura_nova_e_a_que_espera_nao(con):  # noqa: F811
+    """24/12/2026: 52 perícias prontas empatavam em prioridade com 721 leituras e perdiam sempre."""
+    for p in ("livre", "espera"):
+        fila.enfileirar(con, "periciar", f"periciar:{p}", {"processo": p}, prioridade=36)
+    fila.enfileirar(con, "fatos", "fatos:espera", {"processo": "espera"}, prioridade=36)
+    assert PU.adiantar_pericia_livre(con) == 1
+    assert con.execute("SELECT chave FROM jobs WHERE prioridade = %s", (PU.PRIORIDADE_PERICIA_LIVRE,)).fetchall() == [("periciar:livre",)]
+    assert PU.adiantar_pericia_livre(con) == 0
+    fila.enfileirar(con, "periciar", "periciar:sem_texto", {"processo": "sem_texto"}, prioridade=36)
+    fila.enfileirar(con, "fatos", "fatos:sem_texto", {"processo": "sem_texto"}, prioridade=41)
+    con.execute("UPDATE jobs SET erro_resumo = 'esperando texto: x' WHERE chave = 'fatos:sem_texto'")
+    assert PU.adiantar_leitura_com_pericia_a_espera(con) == 1
+    assert con.execute("SELECT prioridade FROM jobs WHERE chave = 'fatos:espera'").fetchone()[0] == PU.PRIORIDADE_PERICIA_LIVRE + 1
