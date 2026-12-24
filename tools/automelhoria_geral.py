@@ -1394,7 +1394,8 @@ def problemas_encadeamento(sem_texto: list[str], zerados: list[str], consultas: 
     if sem_texto:
         out.append(_p("motor", "elo:sem_texto", f"{len(sem_texto)} processo(s) com a leitura esperando texto que ninguém "
                       "vai extrair", "ex.: " + ", ".join(sem_texto[:5]),
-                      acao_humana="reabrir o `expandir:texto` da última captura (texto.jobs_da_aquisicao cobre o que falta)"))
+                      acao_humana="a rotina recolher_orfaos_texto reemite o aviso de 6 em 6 h; se seguem aqui, o trabalho de texto está "
+                      "em quarentena ou cancelado: ver o erro dele"))
     if zerados:
         out.append(_p("motor", "elo:laudo_zerado", f"{len(zerados)} laudo(s) vigente(s) sem documento julgado por "
                       "reaproveitar o próprio processo", "ex.: " + ", ".join(zerados[:5]),
@@ -1409,6 +1410,7 @@ def sensor_encadeamento() -> list[dict]:
     sys.path.insert(0, str(_REPO))
     import psycopg
 
+    from compliance_agent.aplicacao.estagios import texto
     from compliance_agent.fluxo import fila
     try:
         con = fila.conectar()
@@ -1432,6 +1434,12 @@ def sensor_encadeamento() -> list[dict]:
             (CONSULTA_LONGA_MIN,)).fetchall()
     finally:
         con.close()
+    if sem_texto:              # a mensagem do trabalho envelhece: 880 de 895 já tinham o texto e só esperavam a vez (24/12/2026)
+        cap = texto.conectar()
+        try:
+            sem_texto = [p for p in sem_texto if texto.deve_texto(cap, p)]
+        finally:
+            cap.close()
     return problemas_encadeamento(sem_texto, zerados, [(p, float(m), q) for p, m, q in consultas])
 
 
