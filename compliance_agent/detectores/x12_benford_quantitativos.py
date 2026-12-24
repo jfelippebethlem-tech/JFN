@@ -37,6 +37,7 @@ Verba e itens sem quantidade entram como lacuna, nunca como zero.
 from __future__ import annotations
 
 from compliance_agent.analysis.benford import N_CONFIAVEL_MAD, benford
+from compliance_agent.collectors.formato import valor_inequivoco
 from compliance_agent.detectores.base import Detector, ResultadoDetector, ancora, evidencia
 
 # Mínimo de itens para a análise valer. NÃO é o default do módulo de Benford (50) — medido nesta
@@ -52,11 +53,8 @@ FRAC_REDONDOS_ALERTA = 0.45
 
 
 def _num(v) -> float | None:
-    try:
-        x = float(v)
-        return x if x > 0 else None
-    except (TypeError, ValueError):
-        return None
+    x = valor_inequivoco(v)
+    return x if x is not None and x > 0 else None
 
 
 def fracao_redondos(quantitativos: list[float]) -> float:

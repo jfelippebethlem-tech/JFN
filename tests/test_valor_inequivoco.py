@@ -130,3 +130,9 @@ def test_e1_item_ilegivel_nao_encolhe_o_total_licitado():
         r = _e1(total, 200.0)
         assert r.valores["quantitativo_licitado"] is None and r.status != "confirmado"
     assert _e1({"a": 100.0, "b": 10000.0}, 200.0).valores["quantitativo_licitado"] == 10100.0
+
+
+def test_x12_quantidade_em_grafia_brasileira_conta():
+    from compliance_agent.detectores.x12_benford_quantitativos import _num
+    assert [_num(v) for v in ("1.234,56", "1234.56", 1234.56, 7, "12")] == [1234.56, 1234.56, 1234.56, 7.0, 12.0]
+    assert [_num(v) for v in ("1.234", "", None, 0, -5, "abc", float("nan"))] == [None] * 7
