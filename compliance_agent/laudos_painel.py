@@ -135,6 +135,10 @@ def _certame(con, processo: str) -> dict | None:
 UNICA = "LEITURA ÚNICA · HIPÓTESES"
 
 
+def _estado_certame(julgamento) -> str:
+    return f"CERTAME · {str(julgamento or 'sem elementos').upper()}"
+
+
 def _tem_unica(con) -> bool:
     return con.execute("SELECT to_regclass('public.leitura_unica')").fetchone()[0] is not None
 
@@ -158,11 +162,43 @@ def listar_unica(con=None, esq: str | None = None) -> list[dict]:
              "origem": "leitura_unica"} for p, nota, n, r, v, em in linhas]
 
 
+def listar_certame(con=None, esq: str | None = None) -> list[dict]:
+    """Processos em que só o julgamento do certame foi lido (`tools/leitura_certame`), no formato de `listar_unica`."""
+    proprio = con is None
+    if proprio:
+        con, esq = _conectar()
+    try:
+        tem = con.execute("SELECT to_regclass('public.leitura_certame')").fetchone()[0] is not None
+        linhas = con.execute("SELECT c.processo, c.julgamento, jsonb_array_length(c.laudo->'hipoteses'), c.laudo->>'resumo', c.versao, c.lido_em::text FROM "
+                             f'public.leitura_certame c WHERE NOT EXISTS (SELECT 1 FROM "{esq}".laudos_v2 l WHERE l.processo = c.processo AND l.vigente '
+                             f"AND {_LIDO})").fetchall() if tem else []
+    finally:
+        if proprio:
+            con.close()
+    return [{"processo": p, "rodada": None, "grau_global": None, "grau_max": None, "eixos_graves": "", "n_achados": int(n or 0), "estado": _estado_certame(j),
+             "nota_leitura": None, "resumo": mascarar_payload(r), "veredito": None, "veredito_motivo": None,
+             "modelo": "claude:sonnet-5-6", "versao_prompt": v, "valor_pago": None, "valor_ente_publico": None, "criado_em": em[:19],
+             "leitura": "certame", "fracao_lida": None, "regime": None, "origem": "leitura_certame"} for p, j, n, r, v, em in linhas]
+
+
+def _so_certame(con, processo: str) -> dict | None:
+    eixo = _certame(con, processo)
+    if eixo is None:
+        return None
+    lau, versao, em = con.execute("SELECT laudo, versao, lido_em::text FROM public.leitura_certame WHERE processo = %s", (processo,)).fetchone()
+    lidas = len(lau.get("pecas_lidas") or [])
+    return mascarar_payload({"ok": True, "processo": processo, "origem": "leitura_certame", "eixos": [eixo], "pecas_nao_lidas": [], "historico": [],
+                             "global": {"grau": eixo["grau"], "estado": _estado_certame(lau.get("julgamento")), "veredito": None, "veredito_motivo": None,
+                                        "modelo": "claude:sonnet-5-6", "versao_prompt": versao, "criado_em": em[:19], "valor_pago": None, "valor_ente_publico": None,
+                                        "cobertura": {"leitura": "só o julgamento da licitação; o resto do processo não foi periciado", "fracao_lida": None,
+                                                      "docs_lidos": lidas, "docs_com_texto": lau.get("pecas_com_texto")}}})
+
+
 def _so_unica(con, processo: str) -> dict | None:
     r = con.execute("SELECT nota, leitura, versao, lido_em::text, n_fatos FROM public.leitura_unica WHERE processo = %s", (processo,)).fetchone() \
         if _tem_unica(con) else None
     if r is None:
-        return None
+        return _so_certame(con, processo)
     nota, lei, versao, em, n = r
     achados = [_achado({"grau": None, "ponto": "suspeita grave" if s.get("grau") == 2 else "a esclarecer", "doc_id": ", ".join(s["docs"]),
                         "descricao": s.get("o_que"), "estado": "HIPOTESE"}) for s in lei.get("suspeitas") or []]

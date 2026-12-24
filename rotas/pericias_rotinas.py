@@ -71,7 +71,7 @@ def api_pericia_integrais(limite: int = 5000):
     # 11/12/2026 (auditoria do painel): 22 s com o cache frio. Um cálculo por chave, guardado em disco e servido
     # enquanto recalcula; TTL 10 min (a rodada de perícia muda por hora, não por segundo). Falha não vai ao cache.
     try:
-        return JSONResponse(_cache_calc(f"pericia_integrais:v5:{lim}", 600, lambda: _com_laudos(_so_ok(listar(lim)))))
+        return JSONResponse(_cache_calc(f"pericia_integrais:v6:{lim}", 600, lambda: _com_laudos(_so_ok(listar(lim)))))
     except _ListaFalhou as exc:
         return JSONResponse(exc.args[0], status_code=503)
 
@@ -86,15 +86,18 @@ def _com_laudos(r: dict) -> dict:
     from compliance_agent import laudos_painel
     try:
         novos, vazios, unica = laudos_painel.listar(), laudos_painel.sem_leitura(), laudos_painel.listar_unica()
+        certame = laudos_painel.listar_certame()
     except (psycopg.Error, OSError, RuntimeError) as exc:
         return {**r, "motor": f"INDISPONÍVEL: {type(exc).__name__}"}
     tem = {x["processo"] for x in novos}
     antigos = [x for x in r["itens"] if x["processo"] not in tem]
     tem |= {x["processo"] for x in antigos}
     unica = [x for x in unica if x["processo"] not in tem]        # hipótese não cobre perícia, nem a antiga
-    itens = novos + antigos + unica
+    tem |= {x["processo"] for x in unica}
+    certame = [x for x in certame if x["processo"] not in tem]
+    itens = novos + antigos + unica + certame
     itens.sort(key=lambda x: (-(x["grau_max"] if x["grau_max"] is not None else -1), -(x.get("nota_leitura") or 0), -(x["valor_pago"] or 0)))
-    return {**r, "itens": itens, "total": len(itens) - len(unica), "laudos_motor": len(novos), "leitura_unica": len(unica), "sem_leitura": vazios, "motor": "VERIFICADO",
+    return {**r, "itens": itens, "total": len(novos) + len(antigos), "laudos_motor": len(novos), "leitura_unica": len(unica), "leitura_certame": len(certame), "sem_leitura": vazios, "motor": "VERIFICADO",
             "verificados": sum(x["estado"] in ("VERIFICADO", "LAUDO · CONFERIDO") for x in itens),
             "rebaixados": sum(x["estado"] == laudos_painel.REBAIXADO for x in itens),
             "fonte": "laudos do motor (PostgreSQL) + perícias até 28/11/2026 (compliance.db)"}
@@ -151,6 +154,9 @@ def api_pericia_integral(processo: str = ""):
             r["sinais_detectores"] = mascarar_payload(sinais_e10(processo))
     except (psycopg.Error, OSError, RuntimeError) as exc:
         r, falha = None, type(exc).__name__
+    if r and str(r.get("origem") or "").startswith("leitura_") and (antiga := detalhe(processo)).get("ok"):
+        # hipótese não cobre perícia: a antiga fica e a leitura entra como mais um eixo
+        r = {**antiga, "eixos": [*(antiga.get("eixos") or []), *r["eixos"]], "sinais_detectores": r.get("sinais_detectores")}
     if r is None:
         r = detalhe(processo)
         if falha:

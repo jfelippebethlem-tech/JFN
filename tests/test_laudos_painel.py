@@ -20,7 +20,7 @@ class _Con:
             self.r = [("leitura_unica" if self.unica else None,)] if "to_regclass" in sql else [self.unica]
             return self
         if "leitura_certame" in sql:
-            self.r = [("leitura_certame" if self.certame else None,)] if "to_regclass" in sql else [(self.certame,)]
+            self.r = [("leitura_certame" if self.certame else None,)] if "to_regclass" in sql else [self.certame if isinstance(self.certame, tuple) else (self.certame,)]
             return self
         self.r = ([self.linha] if self.linha else []) if "jsonb_each" in sql else [(LAUDO,)] if "SELECT laudo" in sql else [(1, None, "claude-x", True, "pv3-1", "2026-12-21 10:00:00.1+00")]
         return self
@@ -69,6 +69,7 @@ def test_pg_fora_mantem_a_lista_antiga_e_avisa(monkeypatch):
     assert r["total"] == 1 and r["motor"].startswith("INDISPONÍVEL")
     monkeypatch.setattr(LP, "sem_leitura", lambda: 7)
     monkeypatch.setattr(LP, "listar_unica", lambda: [{"processo": p, "grau_max": None, "valor_pago": None, "estado": LP.UNICA, "nota_leitura": 8} for p in "bc"])
+    monkeypatch.setattr(LP, "listar_certame", lambda: [])
     monkeypatch.setattr(LP, "listar", lambda: [{"processo": "a", "grau_max": 1, "valor_pago": None, "estado": "LAUDO · CONFERIDO"}])
     r = _com_laudos({"ok": True, "itens": [{"processo": "a", "grau_max": 2, "valor_pago": 5, "estado": "VERIFICADO"}, {"processo": "b", "grau_max": None, "valor_pago": 1, "estado": "VERIFICADO"}]})
     assert [x["processo"] for x in r["itens"]] == ["a", "c", "b"] and r["total"] == 2 and r["leitura_unica"] == 1 and r["itens"][0]["grau_max"] == 1 and r["verificados"] == 2 and r["laudos_motor"] == 1 and r["sem_leitura"] == 7
@@ -93,3 +94,32 @@ def test_processo_so_com_leitura_unica_sai_como_hipotese_sem_grau():
     assert not e["achados"][0]["citacao_conferida"] and "123.456.789-01" not in str(d) and e["motivo"].startswith("nota 8 de 10")
     x, = LP.listar_unica(_Con(unica=("3/2026", 8, 1, "r", "unica-1", "2026-12-24 17:00:00+00")), "sombra")
     assert x["grau_max"] is None and x["nota_leitura"] == 8 and x["estado"] == LP.UNICA
+
+
+def test_processo_so_com_certame_lido_aparece_na_lista_e_na_ficha(monkeypatch):
+    """24/12/2026: 21 das 22 leituras de certame não apareciam em lugar nenhum da tela."""
+    lau = {"julgamento": "falha a verificar", "resumo": "CPF 123.456.789-01 caiu.", "hipoteses": [], "pecas_lidas": ["sei:1"], "pecas_com_texto": 9}
+    d = LP.detalhe("4/2026", _Con(None, certame=(lau, "certame-3", "2026-12-24 20:34:10+00")), "sombra")
+    assert d["global"]["estado"] == "CERTAME · FALHA A VERIFICAR" and d["eixos"][0]["eixo"] == "certame" and "123.456.789-01" not in str(d)
+    x, = LP.listar_certame(_Con(certame=("4/2026", "falha a verificar", 2, "r", "certame-3", "2026-12-24 20:34:10+00")), "sombra")
+    assert x["grau_max"] is None and x["estado"] == d["global"]["estado"] and x["n_achados"] == 2 and LP.listar_certame(_Con(), "sombra") == []
+    from rotas.pericias_rotinas import _com_laudos
+    for nome, v in (("listar", []), ("sem_leitura", 0), ("listar_unica", []), ("listar_certame", [x])):
+        monkeypatch.setattr(LP, nome, lambda v=v: v)
+    r = _com_laudos({"ok": True, "itens": [], "total": 0})
+    assert r["total"] == 0 and r["leitura_certame"] == 1 and r["itens"] == [x]
+
+
+def test_hipotese_nao_esconde_a_pericia_antiga_na_ficha(monkeypatch):
+    import json
+
+    from compliance_agent import pericia_integral_painel as PI
+    from compliance_agent.aplicacao.estagios import pericia_ficha
+    from rotas import pericias_rotinas as R
+    monkeypatch.setattr(LP, "detalhe", lambda p: {"ok": True, "origem": "leitura_unica", "eixos": [{"eixo": "leitura_unica"}], "global": {"grau": None}})
+    monkeypatch.setattr(pericia_ficha, "sinais_e10", lambda p: [])
+    monkeypatch.setattr(PI, "detalhe", lambda p: {"ok": True, "eixos": [{"eixo": "juridico"}], "global": {"grau": 2}})
+    r = json.loads(R.api_pericia_integral("1/2026").body)
+    assert r["global"]["grau"] == 2 and [e["eixo"] for e in r["eixos"]] == ["juridico", "leitura_unica"]
+    monkeypatch.setattr(PI, "detalhe", lambda p: {"ok": False, "erro": "sem perícia"})
+    assert json.loads(R.api_pericia_integral("1/2026").body)["origem"] == "leitura_unica"
