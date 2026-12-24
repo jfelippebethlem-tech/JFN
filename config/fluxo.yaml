@@ -1489,16 +1489,16 @@ rotinas:
         (O3–O8); até lá: rc 0 + log sem traceback'}
   refazer_pericia_antiga:
     estagio: E18
-    descricao: Laudo julgado com regra antiga volta à perícia, por dinheiro pago e com teto
+    descricao: Laudo de modelo fraco com motivo concreto de erro volta à perícia, por dinheiro pago e com teto
     comando: ['{py}', -m, tools.refazer_pericia_antiga, --teto, '5', --aplicar]
     recursos: [cpu_leve]
     timeout_s: 900
-    nota: '24/12/2026: a regra de julgar mudava e o laudo velho seguia valendo. Só completa até 5 perícias prontas na fila: a nova vem antes (dono 18/12)'
+    nota: '24/12/2026, dono: «nada de gastar cota com repericias desnecessarias, a menos que elas tenham sido feitas pelas ias fracas anteriores e estiverem erradas». Versão antiga sozinha não é motivo. Só completa até 5 perícias prontas na fila: a nova vem antes'
     agenda:
     - {cron: '40 */6 * * *'}
     nos: [vm1]
     origem: [novo-20261224-encadeamento]
-    efeito: {descricao: 'laudos de regra antiga devolvidos à perícia nesta rodada', log_contem: 'refazer_pericia_antiga: [0-9]+ laudo'}
+    efeito: {descricao: 'laudos devolvidos à perícia nesta rodada e quantos antigos ficaram sem motivo', log_contem: 'refazer_pericia_antiga: [0-9]+ laudo'}
   recolher_orfaos_texto:
     estagio: E18
     descricao: Documento capturado sem texto e sem trabalho aberto volta à fila de leitura

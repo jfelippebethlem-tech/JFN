@@ -76,6 +76,7 @@ import sqlite3
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from typing import Callable
 
@@ -1301,8 +1302,9 @@ def preparar_sem_repagar(con, processo: str, fatos: list[dict], **kw) -> Preparo
     return antigo if falta(antigo) < falta(p) else p
 
 
-def fatia_salva(con, chave: str) -> dict | None:
-    r = con.execute("SELECT resposta FROM laudo_fatias WHERE chave = %s", (chave,)).fetchone()
+def fatia_salva(con, chave: str, depois_de: str | None = None) -> dict | None:
+    r = con.execute("SELECT resposta FROM laudo_fatias WHERE chave = %s AND (%s::timestamptz IS NULL OR em > %s::timestamptz)",
+                    (chave, depois_de, depois_de)).fetchone()
     return None if r is None else r[0]
 
 
@@ -1668,9 +1670,17 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
              cerebro: dict | None = None, eixos: tuple[str, ...] | None = None, modelo: str = MODELO,
              sinais: list[dict] | None = None, con_cap=None, ficha: dict | None = None,
              regras: list | None = None, publicos: frozenset[str] | set[str] = frozenset(),
-             revisor: Juiz | None = None, revisar_por_tipo: bool = True, ob_por_credor: dict | None = None) -> dict:
-    p = preparar_sem_repagar(con, processo, fatos, eixos=eixos, con_cap=con_cap, origem=origem_da_ficha(ficha),
-                             textos_lidos=textos_ja_julgados(con, so=E8.saidas_do_processo(con_cap, processo)))
+             revisor: Juiz | None = None, revisar_por_tipo: bool = True, ob_por_credor: dict | None = None,
+             refazer: str | None = None) -> dict:
+    """`refazer` = instante do pedido (tools/refazer_pericia_antiga): o laudo está errado, então o que ESTE processo já julgou
+    antes dele não vale — nem fatia salva, nem herança. Entra na chave: com a mesma, o laudo derrubado nunca se refaria."""
+    lidos = textos_ja_julgados(con, so=E8.saidas_do_processo(con_cap, processo))
+    if refazer:
+        lidos = {k: v for k, v in lidos.items() if v["processo"] != processo}
+    p = (preparar if refazer else partial(preparar_sem_repagar, con))(
+        processo, fatos, eixos=eixos, con_cap=con_cap, origem=origem_da_ficha(ficha), textos_lidos=lidos)
+    if refazer:
+        p.chave = chave_laudo(processo, [p.chave, f"refazer:{refazer}"], p.fatos_sha, p.eixos)
     if regras is not None:        # 23/12/2026: propostas lado a lado — cada fatia só vê a sua
         from compliance_agent.sei import certidoes_autos, pesquisa_sem_preco, propostas_autos
         autos = [(d, x["titulo"], x["texto"]) for d, x in p.originais.items()]
@@ -1695,13 +1705,13 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
     if pre is not None:
         envio = []
         for f in p.fatias:
-            if fatia_salva(con, f.chave) is None:
+            if fatia_salva(con, f.chave, refazer) is None:
                 sis, instr = montar_prompt(p, f, ob_paga=ob_paga, cerebro=cerebro, sinais=sinais, ficha=ficha,
                                            regras=regras, esgotados={})
                 envio.append((f.chave, sis, instr + regua, f.documentos))
         pre(envio, processo)
     for f in p.fatias:
-        salvo = fatia_salva(con, f.chave)
+        salvo = fatia_salva(con, f.chave, refazer)
         if salvo is not None:
             contribs.append(salvo)
             continue
@@ -1876,7 +1886,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                                  ob_paga=ob, cnpj=payload.get("cnpj"), cerebro=contexto_cerebro(processo), eixos=eixos,
                                  con_cap=cap, modelo=modelo, ficha=ficha, sinais=PF.sinais_e10(processo),
                                  regras=regras, publicos=publicos, revisor=revisor, revisar_por_tipo=complexo,
-                                 ob_por_credor=ob_por_credor)
+                                 ob_por_credor=ob_por_credor, refazer=payload.get("refazer"))
             finally:
                 cf.close()
         finally:

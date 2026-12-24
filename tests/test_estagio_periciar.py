@@ -929,3 +929,17 @@ def test_pacote_corta_a_planilha_e_mantem_o_contrato_que_vem_depois(monkeypatch)
     assert contrato in x and x.count("NÃO foi enviado à perícia") == 3 and len(x) < 2 * P.ALVO_CHARS + 301_000
     assert P.texto_a_enviar("Anexo", "=== Contrato.pdf ===\n" + "clausula\n" * 20_000) is None
     assert P.texto_a_enviar("Pesquisa de preços", orc) == orc[:P.so_o_comeco("Pesquisa de preços", orc)]
+
+
+@precisa_pg
+def test_refazer_julga_de_novo_o_que_a_conferencia_derrubou(pg, tmp_path, monkeypatch):
+    """24/12/2026: a chave não diz quem julgou; o laudo rebaixado do modelo fraco reabria e saía «já periciado»."""
+    _acervo(tmp_path, monkeypatch, [("Despacho (1000001)", DESPACHO), ("Atesto (1000002)", ATESTO)])
+    kw = dict(fatos=[], ob_paga=10000.0, cnpj="11222333000181", cerebro=CEREBRO)
+    j = _Juiz()
+    r1 = P.periciar(pg, PROC, j, **kw)
+    corte = pg.execute("SELECT clock_timestamp()::text").fetchone()[0]
+    r2 = P.periciar(pg, PROC, j, refazer=corte, **kw)
+    assert r2["nova_versao"] and r2["versao"] == 2 and r2["chave"] != r1["chave"] and len(j.chamadas) == 2
+    assert P.efeito_ok(P.conferir(pg, r2))
+    assert P.periciar(pg, PROC, j, refazer=corte, **kw)["ja_periciado"] and len(j.chamadas) == 2   # o mesmo pedido não repaga
