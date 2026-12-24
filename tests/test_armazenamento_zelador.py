@@ -957,7 +957,11 @@ def test_podar_guarda_as_n_mais_novas_por_destino_e_journal_antes(amb):
 
 
 def _serie_datada(tmp, nuvem, idades):
-    """Série com carimbo relativo a hoje (idade em dias), para a regra dos 30 dias não envelhecer com o calendário."""
+    """Série com carimbo relativo a hoje (idade em dias), para a regra dos 30 dias não envelhecer com o calendário.
+    O `hd2` só existe nos nós do `so_no` (VMs/it-campo): fixa a VM-1 e recarrega a config, para o teste não depender
+    do hostname de quem roda (fora da VM o `hd2` nem entra em DESTINOS)."""
+    os.environ["JFN_MAQUINA"] = "vm1"               # o `amb` (monkeypatch) restaura ao fim do teste
+    A.configurar()
     con = A.conectar()
     pasta = tmp / "dados" / "backups"
     pasta.mkdir(parents=True, exist_ok=True)
