@@ -16,7 +16,7 @@ decide: candidato ÚNICO vira o processo; vários → vale o que tiver NF com o 
 Fila persistente, lote pequeno, sob o `browser_lock` do SEI (o mesmo do sweep). Repete só o que deu
 `nao_parseei`/erro, depois de 3 dias.
 
-    PYTHONPATH=. .venv/bin/python tools/sei_busca_credor.py [--lote 6] [--dry-run]
+    PYTHONPATH=. .venv/bin/python tools/sei_busca_credor.py [--lote 6] [--minutos 20] [--dry-run]
 """
 from __future__ import annotations
 
@@ -44,7 +44,9 @@ _RETENTAR_DIAS = 3
 # Desde 20/11/2026 a busca diz COMO a paginação acabou (`fim_paginacao`); antes disso um `com_resultado`/`sem_resultado`
 # podia ser lista cortada no teto de páginas sem que ninguém soubesse. Resultado anterior a este marco é refeito uma vez
 # e, até lá, o resolvedor o trata como PARCIAL (medido em 20/11: 10 linhas — uma `sem_resultado` com 1 candidato).
-INICIO_FIM_PAGINACAO = "2026-11-20T13:00:00"
+# 24/12/2026: até aqui a paginação relia a página anterior quando a nova demorava e gravava a lista pela metade como inteira
+# (587 registros, 30 processos); o `sem_resultado` do período também não prova nada. O marco avança para refazer os 244.
+INICIO_FIM_PAGINACAO = "2026-12-24T07:00:00"
 
 
 def cnpj_fmt(c: str) -> str:
@@ -136,7 +138,7 @@ def pendentes(c, todas: list[tuple]) -> list[tuple]:
             or (feitos[k][1] or "") < INICIO_FIM_PAGINACAO]
 
 
-def buscar(cnpj: str, ano: int, sigla: str, paginas: int = 10) -> dict:
+def buscar(cnpj: str, ano: int, sigla: str, paginas: int = 25) -> dict:
     env = dict(os.environ, SEI_BUSCA_PAGINAS=str(paginas), SEI_BUSCA_PRAZO_S="600")
     try:
         r = subprocess.run([sys.executable, str(REPO / "tools" / "sei_busca_mgs.py"), cnpj_fmt(cnpj),
@@ -156,17 +158,13 @@ def buscar(cnpj: str, ano: int, sigla: str, paginas: int = 10) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--lote", type=int, default=6)
+    ap.add_argument("--minutos", type=float, default=0, help="não começa busca nova depois deste tempo (0 = sem limite)")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     ro = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=60)
     pref = prefixos_por_ug(ro)
     siglas = siglas_por_ug(ro)
     fila = pendentes(ro, chaves(ro))
-    try:
-        parciais = {(cn, str(ug), int(ano)) for cn, ug, ano in ro.execute(
-            "SELECT cnpj, ug, ano FROM sei_busca_credor WHERE estado='com_resultado_parcial'")}
-    except sqlite3.OperationalError:
-        parciais = set()
     ro.close()
     print(f"[{time.strftime('%F %T')}] {len(fila)} chave(s) pendentes; lote {a.lote}", flush=True)
     if a.dry_run:
@@ -174,15 +172,21 @@ def main() -> int:
             print("  ", k, siglas.get(k[1], "SEM SIGLA"), sorted(pref.get(k[1], set())))
         return 0
     from compliance_agent.recursos import browser_lock
+    inicio = time.monotonic()
     for cnpj, ug, ano in fila[: a.lote]:
+        if a.minutos and time.monotonic() - inicio >= a.minutos * 60:
+            print(f"  parou em {a.minutos:g} min: a vaga do navegador também é do SIAFE", flush=True)
+            break
+        d = {}
         if not pref.get(ug):
             estado, cands, n = "sem_prefixo_ug", [], 0
         elif not siglas.get(ug):
             estado, cands, n = "sem_orgao_sei", [], 0      # sem filtro de órgão a busca não cabe no slot
         else:
-            # quem já voltou PARCIAL é refeito com teto maior: a lista inteira, não a mesma lista cortada de novo
+            # 25 páginas já na 1ª vez (24/12/2026): com 10, as duas primeiras buscas certas pararam no teto e seriam refeitas inteiras;
+            # quem segura o tempo é o SEI_BUSCA_PRAZO_S
             with browser_lock(espera_max=1800):
-                d = buscar(cnpj, ano, siglas[ug], paginas=25 if (cnpj, ug, ano) in parciais else 10)
+                d = buscar(cnpj, ano, siglas[ug], paginas=25)
             estado = d.get("estado") or ("erro" if not d.get("ok") else "nao_parseei")
             if d.get("vm_guard"):
                 estado = "adiado_carga"
@@ -207,6 +211,7 @@ def main() -> int:
         finally:
             c.close()
         print(f"  {cnpj} UG {ug} {ano}: {estado} · {n} achado(s) · {len(cands)} candidato(s) {cands[:4]}"
+              + (f" · {d.get('n_registros')} registro(s), fim: {d['fim_paginacao']}" if d.get("fim_paginacao") else "")
               + (f" · motivo: {str(d.get('erro') or d.get('vm_guard') or '')[-160:]}" if estado == "erro" else ""), flush=True)
         if estado == "adiado_carga":
             break

@@ -27,7 +27,7 @@ def test_mapa_busca_marca_o_estado_parcial():
     c.execute("CREATE TABLE sei_busca_credor (cnpj TEXT, ug TEXT, ano INTEGER, estado TEXT, n_total INTEGER, "
               "candidatos_json TEXT, buscado_em TEXT)")
     c.execute("INSERT INTO sei_busca_credor VALUES ('1','2',2022,'com_resultado_parcial',140,'[\"SEI-1\"]','x')")
-    c.execute("INSERT INTO sei_busca_credor VALUES ('1','2',2023,'com_resultado',3,'[\"SEI-2\"]','2026-11-21T00:00:00')")
+    c.execute("INSERT INTO sei_busca_credor VALUES ('1','2',2023,'com_resultado',3,'[\"SEI-2\"]','2026-12-25T00:00:00')")
     c.execute("INSERT INTO sei_busca_credor VALUES ('1','2',2021,'com_resultado',3,'[\"SEI-3\"]','2026-11-13T06:11:26')")
     m = R.mapa_busca(c)
     assert m[("1", "2", 2022)] == {"parcial": True, "candidatos": ["SEI-1"]}
