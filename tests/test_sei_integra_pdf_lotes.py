@@ -304,3 +304,33 @@ def test_lotes_que_nada_entregaram_na_posse_anterior_cedem_a_janela_ao_laco():
     assert lotes_nesta_posse({"lotes_pedidos": 4, "lotes_ok": 0}) is False  # nada: o laço fica com a janela
     assert lotes_nesta_posse({"lotes_pedidos": 0, "lotes_ok": 0}) is True   # nem pediu (tudo retomado): neutro
     assert lotes_nesta_posse(None) is True
+
+
+def test_pdf_dificil_nao_derruba_o_processo_e_a_peca_vai_ao_laco(tmp_path, monkeypatch, capsys):
+    """24/12/2026: `FzErrorLimit` (080002/023077/2025, 300001/001044/2024) não é RuntimeError: UMA peça derrubava as outras."""
+    docs = [_doc(k, str(90000001 + k)) for k in range(3)]
+    certo = C._gravar_peca
+
+    def gravar(pdf, paginas, fp, titulo):
+        if "90000002" in titulo:
+            fp.write_bytes(b"pela metade")
+            raise fitz.mupdf.FzErrorLimit("too many operations")
+        return certo(pdf, paginas, fp, titulo)
+    monkeypatch.setattr(C, "_gravar_peca", gravar)
+    r = _rodar(docs, tmp_path)
+    assert sorted(r["via"]) == [0, 2] and r["vazios"] == [1]             # a peça não conta como lida: vai ao laço
+    assert not (tmp_path / "001.pdf").exists() and "FzErrorLimit" in capsys.readouterr().out
+    # e o PDF inteiro ilegível: nada do lote conta como vindo
+    monkeypatch.setattr(C, "segmentos_por_marcador", lambda pdf: (_ for _ in ()).throw(fitz.mupdf.FzErrorFormat("ruim")))
+    (tmp_path / "b").mkdir()
+    r2 = _rodar(docs, tmp_path / "b")
+    assert r2["via"] == {} and sorted(r2["omitidos"]) == [0, 1, 2]
+
+
+def test_todo_ponto_que_abre_pdf_na_captura_pega_o_erro_do_mupdf():
+    """O laço doc a doc e o PDF único moram dentro do `main` (navegador): a garantia aqui é pelo código."""
+    import ast
+    import inspect
+    pegos = [ast.unparse(h.type) for h in ast.walk(ast.parse(inspect.getsource(C)))
+             if isinstance(h, ast.ExceptHandler) and h.type is not None and "FzErrorBase" in ast.unparse(h.type)]
+    assert len(pegos) == 4

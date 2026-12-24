@@ -353,7 +353,8 @@ def cortar_lote(pdf_path: Path, lote: list[tuple[int, dict]], outdir: Path) -> d
             fp = outdir / f"{i:03d}.pdf"
             try:
                 ok = _gravar_peca(pdf, paginas, fp, x.get("t") or "")
-            except (RuntimeError, ValueError, OSError):
+            except (RuntimeError, ValueError, OSError, fitz.mupdf.FzErrorBase) as e:   # FzError* não é RuntimeError
+                print(f"  {fp.name}: corte falhou ({type(e).__name__}: {str(e)[:60]}) — vai ao laço", flush=True)
                 ok = False
             if ok and fp.exists() and fp.stat().st_size > 0:
                 registrar_dono(outdir, i, x)
@@ -488,7 +489,7 @@ async def gerar_pdf_lotes(pg, docs: list[dict], outdir: Path, *, prazo: float | 
             r["lotes_ok"] += 1
             try:
                 c = cortar_lote(destino, lote, outdir)
-            except (RuntimeError, ValueError, OSError) as e:   # PDF ilegível: nada deste lote conta como vindo
+            except (RuntimeError, ValueError, OSError, fitz.mupdf.FzErrorBase) as e:   # PDF ilegível: nada deste lote conta como vindo
                 print(f"  lote {seq}: PDF ilegível ({str(e)[:60]}) — os {len(lote)} docs vão ao laço", flush=True)
                 c = {"gravados": [], "omitidos": [i for i, _ in lote], "vazios": [], "sem_numero": [], "extras": []}
             finally:
@@ -843,7 +844,8 @@ async def main():
                         # Só dispara se algo travar de verdade (o request tem timeout próprio, 45s).
                         if await asyncio.wait_for(baixa_um(x, fp), timeout=int(os.environ.get("SEI_DOC_TIMEOUT", "450"))):
                             paths.append(fp); ok = True; via = "arvore"
-                    except (asyncio.TimeoutError, PWError, httpx.HTTPError, RuntimeError, OSError, ValueError) as e:
+                    except (asyncio.TimeoutError, PWError, httpx.HTTPError, RuntimeError, OSError, ValueError,
+                            fitz.mupdf.FzErrorBase) as e:
                         print(f"  doc {i} pulado: {str(e)[:35]}", flush=True)
                         motivos[fp.name] = f"{type(e).__name__}: {str(e)[:120]}"
                 if ok:
@@ -882,7 +884,7 @@ async def main():
                     s = fitz.open(str(PC.documento(fp)))
                     if s.is_pdf and s.page_count: out.insert_pdf(s)
                     s.close()
-                except (RuntimeError, ValueError, OSError) as e: print(f"  ÍNTEGRA: {fp.name} fora do PDF consolidado ({type(e).__name__}: {str(e)[:60]})", file=sys.stderr, flush=True)
+                except (RuntimeError, ValueError, OSError, fitz.mupdf.FzErrorBase) as e: print(f"  ÍNTEGRA: {fp.name} fora do PDF consolidado ({type(e).__name__}: {str(e)[:60]})", file=sys.stderr, flush=True)
             full = Path(f"data/sei_cache/INTEGRA_{TAG}.pdf"); out.save(str(full), deflate=True, garbage=4)
             sz = full.stat().st_size; print(f"ÍNTEGRA: {len(paths)} docs, {out.page_count} págs, {sz/1024/1024:.1f}MB", flush=True)
             # envia (divide se >45MB); SEI_SEM_TG=1 → só baixa/arquiva, sem Telegram

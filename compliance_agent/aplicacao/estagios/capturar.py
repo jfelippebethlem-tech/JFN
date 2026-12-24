@@ -37,9 +37,11 @@ import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import NoReturn
 
-from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, Estagio
+from compliance_agent.aplicacao.estagios import MARCA_FORA_DE_ALCANCE, Contexto, ErroPermanente, Estagio
 from compliance_agent.aplicacao.estagios import arvore as A
 from compliance_agent.dominio import documento_id as DI
 from compliance_agent.dominio import processo_id as PI
@@ -488,6 +490,28 @@ def complemento_publico(con, processo: str, ctx: Contexto, raiz: Path, lente: li
     return ef
 
 
+def _reler_arvore(processo: str, erro: A.FicouRestrito) -> NoReturn:
+    """O processo ficou restrito depois da árvore: reabre o E2, que desvia para a pesquisa pública, e espera por ele.
+    24/12/2026: 6 capturas gastaram as 5 tentativas na mesma resposta; 4 dos 6 processos estavam públicos."""
+    from compliance_agent.fluxo import fila
+    from compliance_agent.fluxo.triagem_quarentena import _reabrir_arvore
+    cf = fila.conectar()
+    try:
+        estado, motivo, recente = cf.execute(
+            "SELECT estado, erro_resumo, concluido_em > now() - interval '2 hours' FROM jobs WHERE chave = %s",
+            (f"arvore:{processo}",)).fetchone() or (None, None, None)
+        if estado == "quarentena" and MARCA_FORA_DE_ALCANCE in (motivo or ""):
+            raise fila.Adiado(f"{processo}: ficou restrito e a pesquisa pública não o entrega (árvore fora de alcance)",
+                              datetime.now(timezone.utc) + timedelta(days=7))
+        if estado == "quarentena" or (estado == "feito" and recente):    # relida agora e nada mudou: falha de verdade
+            raise erro
+        _reabrir_arvore(cf, processo, "ficou_restrito")
+    finally:
+        cf.close()
+    raise fila.Adiado(f"{processo}: ficou restrito depois da árvore — árvore reaberta pela pesquisa pública",
+                      datetime.now(timezone.utc) + timedelta(hours=1))
+
+
 def _handler(payload: dict, ctx: Contexto) -> Resultado:
     processo = A.processo_do(payload, ctx)
     raiz = Path(payload.get("raiz") or RAIZ_PADRAO)
@@ -498,7 +522,10 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         publica = A.via_vigente(con, processo) in (VIA, VIA_CONFERENCIA)
         nav = (A.obter_navegador_publico(A.pares_crc(con, processo)) if publica
                else A.obter_navegador())
-        ef = capturar(con, nav, processo, ctx, raiz, A._lente(payload))
+        try:
+            ef = capturar(con, nav, processo, ctx, raiz, A._lente(payload))
+        except A.FicouRestrito as e:
+            _reler_arvore(processo, e)
         comp = None
         if not publica and os.environ.get("JFN_E3_COMPLEMENTO_PUBLICO", "1") != "0":
             comp = complemento_publico(con, processo, ctx, raiz, A._lente(payload), ef.get("aquisicao_id"))

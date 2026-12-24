@@ -269,15 +269,15 @@ def _superadas(con, linhas, esquema: str = "public") -> set[int]:
 PRIORIDADE_PERDIDO = 25      # 23/12/2026: na prioridade comum, 85 recapturas ficaram atrás de 13 mil árvores
 
 
-def _reabrir_arvore(con, processo: str) -> None:
+def _reabrir_arvore(con, processo: str, origem: str = "binario_perdido") -> None:
     from compliance_agent.fluxo import grafo as G
     from compliance_agent.fluxo.fila import enfileirar
     g = G.carregar()
     c = g.contrato_do_estagio("E2")
     enfileirar(con, "arvore", f"arvore:{processo}",
-               {**g.payload_do_estagio("E2"), "processo": processo, "origem": "binario_perdido"},
+               {**g.payload_do_estagio("E2"), "processo": processo, "origem": origem},
                prioridade=min(PRIORIDADE_PERDIDO, c["prioridade"]), recursos=c["recursos"], volta=c["volta"], no_preferido=c["no_preferido"],
-               correlation_id="binario_perdido", reabrir=True)
+               correlation_id=origem, reabrir=True)
 
 
 def _pedir_leitura(con, processo: str, doc_id: str, sha: str) -> None:

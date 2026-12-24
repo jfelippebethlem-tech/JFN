@@ -218,6 +218,10 @@ def id_documento(d: dict) -> str:
     return m.group(1) if m else str(d.get("id_documento") or "")
 
 
+class FicouRestrito(RuntimeError):
+    """A captura logada abriu o processo e o SEI respondeu RESTRITO (a árvore, lida antes, ainda abria)."""
+
+
 class NavegadorSEI:
     """O navegador real: leitor canônico itkava (tools/sei_reader.py) para a árvore; tools/sei_integra_completa.py
     (subprocesso, delta ligado) para a captura. Um navegador por vez (`recursos.browser_lock_async`)."""
@@ -305,8 +309,10 @@ class NavegadorSEI:
                            env=env, capture_output=True, text=True, timeout=t)
         cauda = (p.stdout or "")[-1500:] + (p.stderr or "")[-500:]
         if p.returncode != 0:
-            raise RuntimeError(f"sei_integra_completa rc={p.returncode} (3 login, 4 sem árvore, 75 adiado): "
-                               f"{cauda[-400:]}")
+            # RC_SEM_ARVORE com a resposta do próprio SEI; o aviso é procurado na saída inteira (a cauda pode cortá-lo)
+            erro = FicouRestrito if p.returncode == 4 and "RESTRITO: SEI diz" in (p.stdout or "") else RuntimeError
+            raise erro(f"sei_integra_completa rc={p.returncode} (3 login, 4 sem árvore, 75 adiado): "
+                       f"{cauda[-400:]}")
         (raiz / f"integra_{pasta}" / "e3_saida.log").write_text(cauda, encoding="utf-8")
         return raiz / f"integra_{pasta}"
 
