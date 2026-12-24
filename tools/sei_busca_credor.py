@@ -137,7 +137,7 @@ def pendentes(c, todas: list[tuple]) -> list[tuple]:
 
 
 def buscar(cnpj: str, ano: int, sigla: str, paginas: int = 10) -> dict:
-    env = dict(os.environ, SEI_BUSCA_PAGINAS=str(paginas))
+    env = dict(os.environ, SEI_BUSCA_PAGINAS=str(paginas), SEI_BUSCA_PRAZO_S="600")
     try:
         r = subprocess.run([sys.executable, str(REPO / "tools" / "sei_busca_mgs.py"), cnpj_fmt(cnpj),
                             f"--de=01/01/{ano}", f"--ate=31/12/{ano + 1}", f"--orgao=^{re.escape(sigla)}$"],

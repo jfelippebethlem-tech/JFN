@@ -8,8 +8,10 @@ import asyncio
 import json
 import os
 import sys
+import time
 from pathlib import Path
-sys.path.insert(0, "/home/ubuntu/JFN")
+RAIZ = Path(__file__).resolve().parent.parent        # era /home/ubuntu/JFN fixo: nas outras máquinas nem importava
+sys.path.insert(0, str(RAIZ))
 from tools.vm_guard import preflight, cleanup_orphans
 
 import re
@@ -68,6 +70,58 @@ def parse_resultado(html: str) -> dict:
         # a barra existe e não traz contagem: a tela do SEI a omite quando não há nada
         return {"estado": "sem_resultado", "total": 0, "exibindo": (0, 0), "processos": procs}
     return {"estado": "nao_parseei", "total": None, "exibindo": None, "processos": procs}
+
+
+INICIO = time.monotonic()
+PARCIAIS = ("teto_de_paginas", "erro_na_paginacao", "pagina_nao_virou", "prazo")
+_JS_PROXIMA = r"""()=>{const a=[...document.querySelectorAll('a')].find(e=>/pr[oó]xim|seguinte|^›$|^»$/i.test(((e.innerText||'')+' '+(e.title||'')).trim())&&!/desabilit|disabled/i.test(e.className||''));if(a){a.click();return true;}return false;}"""
+
+
+async def paginar(pg, colher, achados: dict, laudo: dict, paginas: int, prazo: float, espera_s: float = 90) -> str:
+    """Percorre as páginas e diz COMO acabou. Só «ultima_pagina» (e «pagina_sem_novos», sem contagem na tela) é lista inteira.
+
+    24/12/2026: depois do clique esperava 2,5 s fixos; se a página demorava, relia a anterior, não via processo novo e dava a
+    lista por completa. Agora a página só conta quando «Exibindo X - Y de Z» anda. E página sem processo novo não é o fim: a
+    busca lista DOCUMENTOS, e dez deles podem ser do mesmo processo. Passou do prazo, devolve o que já achou, como parcial."""
+    from playwright.async_api import Error as PWErro
+    visto, total = laudo["exibindo"], laudo["total"]
+    for _ in range(paginas):
+        if visto and total is not None and visto[1] >= total:
+            return "ultima_pagina"
+        if time.monotonic() > prazo:
+            return "prazo"
+        antes = len(achados)
+        try:
+            if not await pg.evaluate(_JS_PROXIMA):
+                return "ultima_pagina"
+        except PWErro:
+            return "erro_na_paginacao"
+        limite = min(time.monotonic() + espera_s, prazo)
+        while True:
+            await pg.wait_for_timeout(1500)
+            try:
+                novo = parse_resultado(await pg.content())
+            except PWErro:                            # página trocando: o conteúdo ainda não existe
+                novo = {"exibindo": None, "processos": {}}
+            if not visto or (novo["exibindo"] and novo["exibindo"][0] > visto[0]):
+                break
+            if time.monotonic() > limite:
+                return "pagina_nao_virou"
+        visto = novo["exibindo"] or visto
+        await colher()
+        for num, tipo in novo["processos"].items():
+            achados.setdefault(num, tipo)
+        # PERSISTÊNCIA INCREMENTAL. O JSON final só era gravado no fim; quando um timeout externo matava a paginação no
+        # meio (18/09/2026: 40 min de varredura perdidos), todas as páginas já colhidas iam junto.
+        try:
+            (RAIZ / "data" / "busca_parcial.json").write_text(
+                json.dumps({"termo": TERMO, "parcial": True, "n_ate_agora": len(achados),
+                            "todos": dict(sorted(achados.items()))}, ensure_ascii=False, indent=1))
+        except OSError as e:                          # nunca derrubar a busca por causa do rastro
+            print(f"[aviso] parcial não gravou: {type(e).__name__}: {e}", file=sys.stderr)
+        if total is None and len(achados) == antes:
+            return "pagina_sem_novos"
+    return "ultima_pagina" if visto and total is not None and visto[1] >= total else "teto_de_paginas"
 
 
 async def main():
@@ -159,8 +213,7 @@ async def main():
                 # que não deu, não diz o quê. O diagnóstico à mão via a tela normalmente enquanto a
                 # ferramenta não — e sem o HTML dela o próximo passo vira adivinhação.
                 try:
-                    import pathlib as _pl
-                    _d = _pl.Path("/home/ubuntu/JFN/data/sei_buscas")
+                    _d = RAIZ / "data" / "sei_buscas"
                     _d.mkdir(parents=True, exist_ok=True)
                     _slug = re.sub(r"[^A-Za-z0-9]+", "_", TERMO)[:40] or "termo"
                     (_d / f"_naoparseei_{_slug}.html").write_text(await pg.content(), encoding="utf-8")
@@ -192,7 +245,9 @@ async def main():
             async def _colher_eval():
                 pares = await pg.evaluate(r"""()=>{
                   const out=[]; let tipo='';
-                  document.querySelectorAll('a,span,td,div').forEach(e=>{
+                  // só a lista: o formulário tem milhares de opções, e innerText em cada elemento custava minutos na VM-1
+                  const areas=[...document.querySelectorAll('.pesquisaResultado')];
+                  (areas.length?areas:[document]).flatMap(r=>[...r.querySelectorAll('a,span,td,div')]).forEach(e=>{
                     const s=(e.innerText||'').replace(/\s+/g,' ').trim();
                     const m=s.match(/(?:(.+?)\s+N[ºo°]\s*)?SEI[- ]?(\d{6}\/\d{6}\/\d{4})/);
                     if(m){ if(m[1])tipo=m[1].trim().slice(0,70); out.push([m[2], (m[1]||tipo||'').trim().slice(0,70)]); }
@@ -208,34 +263,8 @@ async def main():
             # em 18/09/2026. Quem precisa do universo inteiro sobe o teto explicitamente.
             # COMO A PAGINAÇÃO ACABOU vai no resultado: lista colhida até o TETO é PARCIAL e não autoriza afirmar
             # ausência nem "candidato único" (20/11/2026: o teto era gravado como resultado final).
-            fim_paginacao = "teto_de_paginas"
-            for _ in range(int(os.environ.get("SEI_BUSCA_PAGINAS", "5"))):
-                antes = len(achados)
-                try:
-                    prox = await pg.evaluate(r"""()=>{const a=[...document.querySelectorAll('a')].find(e=>/pr[oó]xim|seguinte|^›$|^»$/i.test(((e.innerText||'')+' '+(e.title||'')).trim())&&!/desabilit|disabled/i.test(e.className||''));if(a){a.click();return true;}return false;}""")
-                except Exception:
-                    fim_paginacao = "erro_na_paginacao"
-                    break
-                if not prox:
-                    fim_paginacao = "ultima_pagina"
-                    break
-                await pg.wait_for_timeout(2500)
-                await colher()
-                # PERSISTÊNCIA INCREMENTAL. O JSON final só era gravado no fim; quando um timeout
-                # externo matava a paginação no meio (medido 18/09/2026: 40 min de varredura
-                # perdidos, log com crash EPIPE do driver e o runner registrando rc=0), TODAS as
-                # páginas já colhidas iam junto. Agora cada página deixa rastro em disco: uma
-                # interrupção passa a custar a última página, não a rodada inteira.
-                try:
-                    Path("data/busca_parcial.json").write_text(
-                        json.dumps({"termo": TERMO, "parcial": True, "n_ate_agora": len(achados),
-                                    "todos": dict(sorted(achados.items()))},
-                                   ensure_ascii=False, indent=1))
-                except Exception as e:                       # nunca derrubar a busca por causa do rastro
-                    print(f"[aviso] parcial não gravou: {type(e).__name__}: {e}", file=sys.stderr)
-                if len(achados) == antes:  # não cresceu → fim
-                    fim_paginacao = "pagina_sem_novos"
-                    break
+            fim_paginacao = await paginar(pg, colher, achados, laudo, int(os.environ.get("SEI_BUSCA_PAGINAS", "5")),
+                                          INICIO + float(os.environ.get("SEI_BUSCA_PRAZO_S", "inf")))
             pagamentos = {n: t for n, t in achados.items() if re.search(r"pagament", t, re.I)}
             # o que a página DIZ, ao lado do que nós colhemos: se `estado` é `nao_parseei`, um
             # `n_total: 0` não é zero — é leitura falha, e quem consome tem de saber a diferença.
@@ -245,7 +274,7 @@ async def main():
                               "considerar_docs": DOCS, "setup": setup, "interessado_dbg": inter_dbg,
                               "diag_submit": diag, "n_registros": reg, "n_total": len(achados),
                               "fim_paginacao": fim_paginacao,
-                              "parcial": fim_paginacao in ("teto_de_paginas", "erro_na_paginacao"),
+                              "parcial": fim_paginacao in PARCIAIS,
                               "n_pagamentos": len(pagamentos),
                               "pagamentos": dict(sorted(pagamentos.items())),
                               "todos": dict(sorted(achados.items()))}
@@ -265,10 +294,9 @@ def _registrar(payload: dict) -> None:
     dizendo "controle positivo não devolveu contagem válida" e o motivo se perdeu com o stdout.
     """
     import datetime
-    import pathlib
     import re as _re
     try:
-        base = pathlib.Path("/home/ubuntu/JFN/data/sei_buscas")
+        base = RAIZ / "data" / "sei_buscas"
         base.mkdir(parents=True, exist_ok=True)
         slug = _re.sub(r"[^A-Za-z0-9]+", "_", TERMO)[:40] or "termo"
         payload = dict(payload)
