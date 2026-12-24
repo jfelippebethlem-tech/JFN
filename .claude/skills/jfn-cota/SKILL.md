@@ -4,8 +4,8 @@ description: "Use ao medir, cortar ou destravar o gasto da assinatura do Claude 
 ---
 # Cota da assinatura — medir antes, cortar sem perder qualidade
 
-Medido 11/12/2026 (7 dias, 3 máquinas): **perícia = 85–99% do PESO da cota**; leitura de fatos (Haiku) <1–3%;
-conferências Opus ~5%. Medir sempre por PESO (tokens × preço), nunca por número de chamadas.
+Quem pesa: a perícia (`pericia_integral`) e a sessão interativa do Claude Code, que relê o contexto a cada resposta. A
+proporção muda com o dia: medir antes de escolher o corte, sempre por PESO (tokens × preço), nunca por número de chamadas.
 
 ## 1. Medir
 - Janela qualquer, 3 nós: `python -m tools.gasto_assinatura --desde "AAAA-MM-DD HH:MM" --horas 2`
@@ -18,7 +18,8 @@ conferências Opus ~5%. Medir sempre por PESO (tokens × preço), nunca por núm
   19h + **freio de velocidade** (ritmo da última hora > 2× o sustentável ⇒ economia). Os nós leem a medição do PG
   (`fluxo.ritmo.publicar`) — campo novo que o freio usa tem de estar em `CAMPOS`, senão só vale na VM-1 (11/12).
 - **Teto diário** (`llm/orcamento`, interruptor `orcamento_diario_livre`): com 0, parou os 3 nós às 15h com a semana
-  abaixo da linha. Padrão = 1; o sensor `plataforma:teto_diario_parou_motor` acusa.
+  abaixo da linha. O padrão do código é 0: conferir em `interruptor status` se está 1. O sensor
+  `plataforma:teto_diario_parou_motor` acusa.
 - Conferir a porta: `ritmo.motivo(fila.conectar(), "pericia_integral")` (None = pode).
 
 ## 3. Cortar
@@ -36,10 +37,14 @@ conferências Opus ~5%. Medir sempre por PESO (tokens × preço), nunca por núm
   achados, grau). O fs-2 («só pontos decididos») passou no teste do parser e derrubou 146/155 → 0/40 (revertido
   b15e60ae). Fatias julgadas com formato ruim são reaproveitadas por `fatia_salva` — apagar e re-enfileirar.
 - **Nunca trocar `PROMPT_VERSION` da perícia por ajuste de formato**: compõe `chave_laudo` ⇒ re-perícia do acervo.
-- **Modelo**: Opus vê o que o Sonnet perde em anticorrupção e orçamentário e gradua melhor o 🔴 (bancada Sonnet×Opus; skill jfn/pericia §3);
-  «Sonnet filtra, Opus só no marcado» não é seguro. Grátis (Gemini, Nemotron, OVH, Qwen no Kaggle) reprovados
+- **Modelo**: o Sonnet NUNCA julga sozinho processo complexo. Com `pericia_dupla`=1 ele lê toda fatia e o Opus relê a fatia
+  INTEIRA quando há nota 2 ou fato de peso (~10–12% sobem): custo ~23% abaixo de tudo no Opus (estimado). Graves que
+  chegaram ao Opus: 41 de 41 (23/12) e 8 de 9 fatias (24/12; escapou multa de ISS de R$ 14.892,65). Dono aprovou em 24/12/2026.
+- **Revisão curta do Opus (só os apontamentos do Sonnet): REPROVADA em 24/12** — 4 de 12 graves mantidos, ganho ~5%. Não repetir.
+- **Leitura única sem reuso** (`ocr_visao`, `conferencia_e12`): sem cache; gravar o que ninguém relê custa 25% a mais.
+- **Grátis** (Gemini, Nemotron, OVH, Qwen no Kaggle) reprovados
   para julgar e para ler fatos (recall 17–52% vs Haiku).
 
 ## 4. Depois de mudar
-Deploy fora de hora com `prioridade=15` (skill jfn/publicar); conferir por efeito no log do nó (`cr`, `out`) e na
+Deploy fora de hora com `prioridade=15` (skill `jfn-publicar`); conferir por efeito no log do nó (`cr`, `out`) e na
 qualidade (`laudo_fatias`), não pelo «feito» do job.

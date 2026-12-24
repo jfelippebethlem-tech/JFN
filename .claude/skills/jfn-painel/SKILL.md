@@ -18,7 +18,8 @@ Atenção: há GET que grava em disco (`/api/compliance/relatorio_30d`).
 - teste com `_CACHE_DIR` e `_cache` isolados (monkeypatch) provando «calcula uma vez»;
 - depois do restart, medir a 1ª e a 2ª chamada.
 
-**Front (~/jfn-site):** testes `node --test tools/teste_*.mjs`; build
-`npx vite build --mode painel --base=/painel/ --outDir dist-painel` + `python3 tools/catraca_build.py`; conferir no
+**Front (~/jfn-site):** testes `node --test tools/teste_*.mjs`;
+prévia `npm run previa` (sai em `/painel/previa/`), depois `npm run painel` (sai em `dist-painel-novo`, copiada para
+`dist-painel` com o `index.html` por último) + `python3 tools/catraca_build.py`; conferir no
 Chromium com pageerror; commit no master. Recorte global (governo/período): a escolha vai à URL antes dos ouvintes
 (`src/painel/recorte.js`).

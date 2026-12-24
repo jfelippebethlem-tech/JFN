@@ -4,7 +4,7 @@ description: "Use ao mexer na perícia do JFN (E11 periciar, E12 conferir, laudo
 ---
 # Perícia (E11/E12) — um laudo por processo, julgado fatia a fatia
 
-A perícia é **85–99% do peso da cota** (skill jfn/cota). Código: `compliance_agent/aplicacao/estagios/periciar.py`
+Custo e medição: skill `jfn-cota`. Código: `compliance_agent/aplicacao/estagios/periciar.py`
 (E11), `conferir.py` (E12, Opus confere), `pericia_funil.py`/`pericia_ficha.py`, `compliance_agent/pericia_regras`
 (camada determinística), `llm/claude_motor.py` (CLI da assinatura). Legado de 1 chamada/processo:
 `compliance_agent/pericia_integral.py` (pi-3, só bancada).
@@ -14,7 +14,8 @@ A perícia é **85–99% do peso da cota** (skill jfn/cota). Código: `complianc
   (`leitura_integral.fatiar`), cada documento em UMA fatia. Contexto do processo vai no FIM do sistema
   (`prefixo_do_processo`) = prefixo cacheado e relido em todas as fatias.
 - Modelo: `modelo_da_triagem` — conta recorrente, repasse público e contrato < R$ 1 mi → Sonnet; resto → Opus
-  (`JFN_INTEGRAL_TRIAGEM=0` = tudo Opus). Pela assinatura, nunca pela API.
+  (`JFN_INTEGRAL_TRIAGEM=0` = tudo Opus). Com `pericia_dupla`=1 (dono, 23/12/2026) o Sonnet lê toda fatia e o Opus relê as
+  de nota 2 ou fato de peso (`sobe_ao_revisor`); nos processos simples, só as de nota 2. Pela assinatura, nunca pela API.
 - Grava em PG `jfn_evidencias` (esquema `JFN_E11_ESQUEMA`, padrão `sombra`): `laudos_v2` (laudo versionado),
   `laudo_fatias` (contribuição por fatia), `pericia_textos_lidos` (texto já julgado → reaproveitado).
 - Efeito do job: `fatias_julgadas_agora`, `docs_reaproveitados`, `achados`, `grau_global`, `conferencia`.
@@ -37,7 +38,7 @@ Faltou a terceira em 11/12: os 4 jobs saíram VAZIOS (`fatias: []`, laudo INCERT
   `TETO_SEMANA=<pct>`). Grátis reprovados para julgar.
 
 - **Bancada fechada em 125 (12/12)**: grau global igual 96,8%, 0 grave (IC95 ≤ 3%), mas o Sonnet rebaixou 4 dos 6 🔴
-  do Opus — não ampliar o Sonnet na triagem sem amostra só de 🔴.
+  do Opus: o Sonnet só julga processo complexo com o revisor Opus relendo a fatia inteira (`pericia_dupla`, §1; números em `jfn-cota` §3).
 - **A/B por braço**: `python -m tools.ab_pericia_bracos selecionar|rodar|relatorio` — referência = resposta já gravada
   da mesma fatia (`laudo_fatias`, custo zero) + braço `ruido` (o mesmo modelo de novo: o Opus repete só ~92–97% dos
   graus e perde/ganha achado grau 1). Na VM-1: `JFN_FATOS_FONTE=~/JFN/data/compliance.db` e
@@ -49,9 +50,9 @@ Faltou a terceira em 11/12: os 4 jobs saíram VAZIOS (`fatias: []`, laudo INCERT
 - **Índice do processo** (`pericia_indice_processo`=1 desde 12/12): lista de peças no contexto cacheado; fatia deixa
   de registrar lacuna/diligência de peça de outra fatia (lacunas 289 → 59 em 29 fatias, achados 23 → 29, peso −3,6%).
 
-## 4. Custo (ver jfn/cota)
+## 4. Custo (ver `jfn-cota`)
 - Docs da fatia entram como ENTRADA comum pelo proxy (`llm/proxy_cache.py`); log do motor mostra `px=N/N` e `w1h=0`.
-  `px=-(motivo)` = foi direto (filtro de saída da fatia, WSL do it-campo — skill jfn/cota §3).
+  `px=-(motivo)` = foi direto (filtro de saída da fatia, WSL do it-campo — skill `jfn-cota` §3).
 - Saída ≈ 60% do custo do Sonnet: é onde sobra peso, e só se mexe com A/B (§3).
 - **Marcação compacta** (`pericia_marca_curta`=1 desde 12/12): o marcador de dados por linha tem 2 letras em vez de 10
   (`prompt_seguro.compacta`); abertura e fecho do bloco seguem inteiros. A/B: entrada −32%, peso −17,6% no Opus, graus e

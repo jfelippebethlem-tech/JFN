@@ -264,7 +264,7 @@ def ambiente_limpo() -> dict:
 # «essa repetição de 40% não é admissível»). Medir pelo `cr=` do log do motor.
 # 12/12/2026 MEDIDO (VM-2, 400 chamadas): conferencia_e12 grava 1.270.675 tokens e relê 53.612 (4%), e a gravação sai
 # de 1 h (w1h = cw, 2 × a entrada) mesmo com FORCE_PROMPT_CACHING_5M — prompt único por item: sem cache.
-SEM_CACHE_PADRAO = "conferencia_opus,juiz_qualidade,conferencia_e12"
+SEM_CACHE_PADRAO = "conferencia_opus,juiz_qualidade,conferencia_e12,ocr_visao"   # ocr_visao 24/12/2026: 3,7 M gravados, 13 mil relidos
 
 
 def ambiente_da_tarefa(tarefa: str) -> dict:
