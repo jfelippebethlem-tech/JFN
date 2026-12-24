@@ -28,6 +28,7 @@ from datetime import date
 from pathlib import Path
 
 from compliance_agent import tac_apuracao
+from compliance_agent.atesto_sem_cargo import atesto_sem_cargo
 from compliance_agent.diretor_socio import diretor_na_escala, diretor_socio
 from compliance_agent.identidade_pessoa import COMPATIVEL, comparar_cpf, normalizar_nome, posicoes_folha
 
@@ -392,6 +393,9 @@ def main(argv: list[str] | None = None) -> int:
                     assinam = con.execute(_SQL_ASSINAM).fetchall()
                     j["atesta_e_recebe"] = atesta_e_recebe(fonte, linhas, assinam)
                     j["atesto_depois"] = atesto_depois(fonte, assinam)
+                    j["atesto_sem_cargo"] = atesto_sem_cargo(fonte, con.execute(
+                        "SELECT t.processo, a.cnpj_raiz, a.empresa, a.ate, a.pago, t.doc_id, t.nome, t.cargo, to_char(t.em, 'YYYY-MM-DD') "
+                        "FROM tac_atesto t JOIN tac_alvo a USING (processo) WHERE t.papel = 'atestou'").fetchall())
                     j["diretor_socio"] = diretor_socio(fonte, con.execute("SELECT processo, cnpj_raiz, empresa, de, ate, pago FROM tac_alvo").fetchall())
                     j["diretor_na_escala"] = diretor_na_escala(fonte, con.execute(
                         "SELECT a.processo, a.cnpj_raiz, a.empresa, a.de, a.pago, h.doc_id, h.nome, h.vezes FROM tac_horario h JOIN tac_alvo a USING (processo)").fetchall())
@@ -403,7 +407,7 @@ def main(argv: list[str] | None = None) -> int:
                     tmp = SAIDA.with_suffix(".tmp")
                     tmp.write_text(json.dumps(j, ensure_ascii=False), encoding="utf-8")
                     os.replace(tmp, SAIDA)
-                    listas = ("atesta_e_recebe", "atesto_depois", "diretor_socio", "diretor_na_escala", "sem_apuracao")
+                    listas = ("atesta_e_recebe", "atesto_depois", "atesto_sem_cargo", "diretor_socio", "diretor_na_escala", "sem_apuracao")
                     r = {k: v for k, v in j.items() if k not in ("itens", "ressalva", *listas)} | {
                         k: len(j[k]) for k in listas}
             finally:
