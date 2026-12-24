@@ -241,3 +241,15 @@ def test_estagio_handler_e_efeito(pg):
     assert r.efeito["achados"] >= 2
     falso = type(r)(efeito={**r.efeito, "versao_chave": "f" * 64}, eventos=[])
     assert E14.ESTAGIO.efeito(payload, ctx, falso) is False              # declarou versão que não é a vigente
+
+
+@precisa_pg
+def test_laudo_de_processo_sem_achado_nao_cria_caso_vazio(pg):
+    """24/12/2026: o laudo novo acorda o caso; sem achado e sem caso não há o que montar."""
+    from compliance_agent.aplicacao.estagios import Contexto
+    ch = "processo:SEI-480002/999999/2024"
+    payload = {"chave": ch, "dsn": DSN, "esquema": pg.execute("SHOW search_path").fetchone()[0].strip('"')}
+    ctx = Contexto(no="teste", tipo=f"caso:{ch}", chave=f"caso:{ch}", ficha=0, tentativa=1)
+    r = E14.ESTAGIO.handler(payload, ctx)
+    assert r.efeito["sem_achado"] and r.eventos == [] and E14.ESTAGIO.efeito(payload, ctx, r) is True
+    assert pg.execute("SELECT count(*) FROM caso WHERE chave LIKE '%999999%'").fetchone()[0] == 0

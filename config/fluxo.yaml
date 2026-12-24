@@ -4038,6 +4038,7 @@ nativos:
     - {evento: elegibilidade/mudou, estagio: E10, forma: detectores, nota: um detectar por detector cuja exigência é da unidade}
     - {evento: detectar/achado_processo, estagio: E11, forma: processo}
     - {evento: periciar/laudo, estagio: E12, forma: laudo}
+    - {evento: periciar/laudo, estagio: E14, forma: caso, nota: '24/12: o caso mostra as lacunas do laudo vigente; sem achado e sem caso, não cria'}
     - {evento: periciar/sem_acervo, estagio: E2, forma: processo, nota: '4/12: processo apontado pelo E10 sem acervo capturado — a perícia pede a árvore; a cadeia E3→E4→E8 reabre o E11 pelo fatos/mudou'}
     - {evento: periciar/sem_captura, estagio: E3, forma: processo, nota: '4/12: árvore no PG (carga legada) sem aquisição do E3 — a perícia pede a captura; E4→E8 reabre o E11'}
     - {evento: coleta/fonte_mudou, estagio: E15, forma: fixo, chave: siafe_stats, payload: {visao: siafe_stats},

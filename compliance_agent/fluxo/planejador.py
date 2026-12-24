@@ -233,6 +233,8 @@ def jobs_nativos(dep: Mapping, chave: str | None, detalhe: Mapping | None) -> li
                  {"unidade": unidade, **({"exercicio": ex} if ex and ex != "todos" else {})})]
     if forma == "laudo":
         return [(tipo, f"{tipo}:laudo:{k}", {"alvo": "laudo", "ref": k})]
+    if forma == "caso":
+        return [(tipo, f"{tipo}:processo:{k}", {"chave": f"processo:{k}"})]
     if forma in ("achados", "casos"):                 # k = '<detector>:<escopo>' da rodada do E10
         return [(f"expandir:{tipo}", f"expandir:{tipo}:{k}", {"rodada": k})]
     if forma == "citado":                             # `_prof_de` = profundidade do processo que citou (planejador)

@@ -248,7 +248,7 @@ class Transitorio(_Base):
 
 
 FORMAS = ("processo", "documento", "aquisicao", "unidade", "detectores", "laudo", "agrupado", "fixo", "citado",
-          "achados", "casos")
+          "achados", "casos", "caso")
 EXPANDIR_PRIORIDADE = 20      # à frente de todo estágio (E10 = 45, E4 = 60) e dos degraus de priorizar_urgentes
 # forma → estágio cujos N jobs um job `expandir:` cria (no filho: fluxo/expandir.py)
 EXPANDE = {"aquisicao": "texto", "detectores": "detectar", "achados": "conferir", "casos": "caso"}
@@ -263,7 +263,7 @@ class RotaNativa(_Base):
     `laudo` `conferir:laudo:<processo>` · `agrupado` UM job do tipo (recálculo da base) · `fixo` `<tipo>:<chave>` com
     o `payload` da rota · `citado` `arvore:<processo citado>` até `max_profundidade` saltos de um processo com OB ·
     `achados` um `expandir:conferir` (um conferir por achado da rodada) · `casos` um `expandir:caso` (processos e
-    CNPJs que os achados da rodada citam). `max_reaberturas`: a mesma chave do evento mais que N vezes em 24 h é laço
+    CNPJs que os achados da rodada citam) · `caso` `caso:processo:<processo>`, o mesmo job do `casos`. `max_reaberturas`: a mesma chave do evento mais que N vezes em 24 h é laço
     (descartado, visível na saúde) — a recaptura de tela de WAF não gira para sempre."""
     evento: str
     estagio: str

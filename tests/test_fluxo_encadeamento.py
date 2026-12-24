@@ -104,6 +104,7 @@ def test_grafo_real_encadeia_os_nativos(real):
     assert [d["tipo"] for d in gp["texto/invalido"]] == ["arvore"] and gp["texto/invalido"][0]["max_reaberturas"] == 3
     assert [d["tipo"] for d in gp["sei_relacionado/citado"]] == ["arvore"]
     assert sorted(d["tipo"] for d in gp["detectar/achados"]) == ["caso", "conferir"]
+    assert [d["tipo"] for d in gp["periciar/laudo"]] == ["conferir", "caso"]
     assert [d["tipo"] for d in gp["caso/versao"]] == ["entregar"] and "enviar" not in gp["caso/versao"][0]["payload"]
 
 
@@ -122,6 +123,8 @@ def test_jobs_nativos_por_forma():
         ("expandir:detectar", "expandir:detectar:ob_siafe:2025", {"unidade": "ob_siafe", "exercicio": "2025"})]
     assert P.jobs_nativos({"tipo": "conferir", "forma": "laudo"}, "p1", {}) == [
         ("conferir", "conferir:laudo:p1", {"alvo": "laudo", "ref": "p1"})]
+    # laudo novo refaz o MESMO job do caso que o `expandir:caso` cria (24/12: 1.365 de 1.886 casos mais velhos que o laudo)
+    assert P.jobs_nativos({"tipo": "caso", "forma": "caso"}, "p1", {}) == [("caso", "caso:processo:p1", {"chave": "processo:p1"})]
     assert P.jobs_nativos({"tipo": "calibrar", "forma": "agrupado"}, None, {}) == [("calibrar", "calibrar", {})]
     for forma, det in (("documento", {"sha256": "curto"}), ("aquisicao", {})):
         with pytest.raises(ValueError):

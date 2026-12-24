@@ -471,6 +471,8 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     con = conectar(payload)
     try:
         aplicar_schema(con, esquema_vigente(payload))
+        if _caso(con, ch) is None and not relacionados(con, *analisar_chave(ch)[:2]):
+            return Resultado(efeito={"chave": ch, "sem_achado": True, "esquema": esquema_vigente(payload)}, eventos=[])
         r = montar(con, ch, AC.Principal(f"servico:fluxo@{ctx.no}", AC.Papel.SERVICO),
                    titulo=str(payload.get("titulo") or ""), classe=payload.get("classe"))
     finally:
@@ -511,6 +513,8 @@ def _efeito(payload: dict, ctx: Contexto, resultado: Resultado) -> bool:
         return False
     con = conectar(payload)
     try:
+        if ef.get("sem_achado"):
+            return _caso(con, ef["chave"]) is None
         c = conferir(con, ef)
     finally:
         con.close()
