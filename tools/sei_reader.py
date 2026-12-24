@@ -1271,7 +1271,8 @@ async def _conteudo_via_arvore(pg, doc: dict) -> dict | None:
                 tentativas.append(f"{type(exc).__name__}: {str(exc)[:60]}")
                 logger.warning("download/OCR do anexo (via árvore) %r falhou: %s", (doc.get("texto") or "")[:60], str(exc)[:80])
         ULTIMA_FALHA_CONTEUDO = ("; ".join(tentativas) if tentativas else
-                                 f"placeholder sem link de download ({len(txt)} car. no frame, {len(links)} links)")
+                                 f"placeholder sem link de download ({len(txt)} car. no frame, {len(links)} links)"
+                                 + (f": «{' '.join(txt.split())[:110]}»" if txt else ""))
         return None
     # documento NATIVO (editor): texto inline já renderizado no ifrVisualizacao
     if len(txt) > 50:

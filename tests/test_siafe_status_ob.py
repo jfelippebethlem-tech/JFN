@@ -193,3 +193,50 @@ def test_rodar_nao_entra_na_janela_do_diario_e_prazo_para_antes_dela(tmp_path, m
     assert "janela do diário" in r["pulado"] and (tmp_path / "estado.json").exists()
     assert S.prazo_fora_da_janela(datetime(2026, 11, 19, 3, 30), 80) == datetime(2026, 11, 19, 4, 0)
     assert S.prazo_fora_da_janela(datetime(2026, 11, 19, 14, 0), 80) == datetime(2026, 11, 19, 15, 20)
+
+
+def _passada(respostas, dias):
+    vistos = []
+
+    async def coleta(ex, data):
+        vistos.append((ex, data))
+        r = respostas[ex]
+        if isinstance(r, Exception):
+            raise r
+        return r
+    return vistos, coleta, [{"data": d, "exercicio": ex, "motivo": "nao_final"} for ex, d in dias]
+
+
+def test_exercicio_que_nao_abre_nao_para_os_outros(tmp_path):
+    """18/12/2026: um dia de 2024 no topo da fila (login_nav) parou cinco passadas e 2026 ficou sem releitura."""
+    db = tmp_path / "c.db"
+    _base(db)
+    v, c, dias = _passada({2024: {"ok": False, "etapa": "login_nav"}, 2026: {"ok": True}},
+                          [(2024, "23/08/2024"), (2024, "24/08/2024"), (2026, "02/09/2026")])
+    r = asyncio.run(S._recoletar_dias(dias, db=db, _coletar_dia=c))
+    assert v == [(2024, "23/08/2024"), (2026, "02/09/2026")] and r["ok"] and r["relidos"] == 1
+    assert r["dias"][1]["pulado"] == "exercicio_sem_acesso"
+
+
+def test_segundo_exercicio_sem_login_ou_senha_param_tudo(tmp_path):
+    db = tmp_path / "c.db"
+    _base(db)
+    nav = {"ok": False, "etapa": "login_nav"}
+    v, c, dias = _passada({2024: nav, 2025: nav, 2026: {"ok": True}},
+                          [(2024, "23/08/2024"), (2025, "01/02/2025"), (2026, "02/09/2026")])
+    r = asyncio.run(S._recoletar_dias(dias, db=db, _coletar_dia=c))
+    assert len(v) == 2 and r["parou"] == "login_nav" and not r["ok"]
+    v, c, dias = _passada({2024: {"ok": False, "erro": "mfa_pendente"}, 2026: {"ok": True}},
+                          [(2024, "23/08/2024"), (2026, "02/09/2026")])
+    assert not asyncio.run(S._recoletar_dias(dias, db=db, _coletar_dia=c))["ok"] and len(v) == 1
+
+
+def test_tela_que_nao_abriu_num_dia_nao_derruba_a_passada(tmp_path):
+    db = tmp_path / "c.db"
+    _base(db)
+    v, c, dias = _passada({2025: RuntimeError("Timeout 30000ms"), 2026: {"ok": True}},
+                          [(2025, "01/02/2025"), (2026, "02/09/2026")])
+    r = asyncio.run(S._recoletar_dias(dias, db=db, _coletar_dia=c))
+    assert r["ok"] and r["dias"][0]["erro"] == "tela:RuntimeError" and len(v) == 2
+    v, c, dias = _passada({2025: RuntimeError("x")}, [(2025, "01/02/2025")])
+    assert not asyncio.run(S._recoletar_dias(dias, db=db, _coletar_dia=c))["ok"]      # nada relido não é sucesso

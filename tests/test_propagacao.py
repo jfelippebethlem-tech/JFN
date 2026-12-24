@@ -760,3 +760,24 @@ def test_filho_recem_lancado_com_cmdline_do_pai_ainda_vive(tmp_path, monkeypatch
     assert P._rodando_destacado(con, cfg) == {"pes"}
     con.execute("UPDATE derivado SET ultimo_inicio=? WHERE id='pes'", (time.time() - 60,))
     assert P._rodando_destacado(con, cfg) == set()                 # passada a carência, cmdline alheio = morto
+
+
+def test_estado_com_despachante_aposentado_vem_da_esteira():
+    """24/12/2026: a tela dizia «PARADO, 43 atrasados» com tudo rodando na esteira."""
+    import time
+    from compliance_agent import propagacao as P
+    agora = time.time()
+    foto = {"ok": True, "estado": "PARADO", "gerado_em": agora, "ultimo_ciclo": {"quando": agora - 30 * 86400},
+            "resumo": {"derivados": 5}, "atrasados": [{"id": "a"}],
+            "derivados": [{"id": i, "nome": i, "peso": "leve", "slo_s": 3600, "sujo": True} for i in "abcde"]}
+    j = lambda e, u=0, d=0: {"estado": e, "ultimo": agora - u, "devido": agora - d, "erro": "rc=2"}  # noqa: E731
+    r = P._pela_esteira(foto, {"a": j("feito", 7200), "b": j("fila", 7200, 600), "c": j("fila", 90000, 7200),
+                               "d": j("quarentena", 6 * 86400)})
+    assert r["estado"] == "ATRASADO" and [x["id"] for x in r["atrasados"]] == ["d", "c"]
+    d = {x["id"]: x for x in r["derivados"]}
+    assert not d["a"]["sujo"] and d["b"]["sujo"] and not d["b"]["atrasado"] and d["d"]["ultimo_estado"] == "falhou"
+    assert d["e"]["ultimo_fim"] is None and not d["e"]["atrasado"]
+    assert P._pela_esteira(foto, {"a": j("feito")})["estado"] == "ok"
+    ia = {"a": {**j("fila", 9e5, 9e5), "recursos": ["llm"]}}      # cota parada por ordem do dono não é atraso
+    assert P._pela_esteira(foto, ia)["estado"] == "ATRASADO"
+    assert P._pela_esteira(foto, ia, cota_parada=True)["estado"] == "ok"

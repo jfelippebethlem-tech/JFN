@@ -332,6 +332,23 @@ def test_documento_que_nunca_vem_vira_irrecuperavel_na_terceira_tentativa(pg, mo
 
 
 @precisa_pg
+def test_sei_diz_que_nao_ha_anexo_fecha_na_primeira(pg, monkeypatch, tmp_path):  # noqa: F811
+    """24/12/2026: «Documento não contém anexo.» é resposta do SEI (o órgão não subiu o arquivo), não falha de captura."""
+    con, nome = pg
+    motivo = "sem texto (0 car.; via=None, anexo=0 bytes): placeholder sem link de download (27 car. no frame, 0 links)"
+    nav = SEIFalso(arvore_falsa(6), sem_texto={4: motivo + ": «Documento não contém anexo.»"})
+    monkeypatch.setattr(A, "obter_navegador", lambda: nav)
+    _e2(nav, nome, 1)
+    r, ok = _e3(nome, 1, tmp_path)
+    c = r.efeito["conferencia"]
+    assert ok and c["irrecuperaveis"] == 1 and c["faltas_recontadas"] == 0 and r.efeito["omitidos"] == 1
+    falta = {o["doc_id"] for (d,) in con.execute("SELECT detalhe->'omitidos' FROM aquisicao") for o in d or []}
+    proc = con.execute("SELECT detalhe->>'processo' FROM aquisicao WHERE fonte = 'sei:e3' LIMIT 1").fetchone()[0]
+    assert C.motivos_irrecuperaveis(con, proc, falta) == dict.fromkeys(falta, C.SEM_ANEXO) and falta
+    assert C.motivos_irrecuperaveis(con, proc, {"sei:0"}) == {}
+
+
+@precisa_pg
 def test_janela_esgotada_nao_conta_como_tentativa(pg, monkeypatch, tmp_path):  # noqa: F811
     con, nome = pg
     nav = SEIFalso(arvore_falsa(6), sem_texto={4: "não tentado: janela da captura esgotada — a próxima passada retoma"})

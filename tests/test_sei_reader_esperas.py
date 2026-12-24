@@ -187,6 +187,9 @@ def test_leitura_sem_conteudo_registra_o_motivo_e_a_que_le_limpa():
     pg, vf = _pagina_com_documento([0, None] + [None] * 60 + [[]])
     assert asyncio.run(SR._conteudo_via_arvore(pg, {"url": "https://sei/?id_documento=42", "texto": "Anexo"})) is None
     assert SR.ULTIMA_FALHA_CONTEUDO.startswith("placeholder sem link de download")
+    pg, vf = _pagina_com_documento([0, None, ["complete", "Documento não contém anexo."], []])   # 24/12: a fala do SEI fica
+    assert asyncio.run(SR._conteudo_via_arvore(pg, {"url": "https://sei/?id_documento=44", "texto": "Ordem"})) is None
+    assert SR.ULTIMA_FALHA_CONTEUDO.endswith("(27 car. no frame, 0 links): «Documento não contém anexo.»")
     nativo = "Despacho de encaminhamento. " * 10
     pg, vf = _pagina_com_documento([0, None, ["complete", nativo]])
     assert asyncio.run(SR._conteudo_via_arvore(pg, {"url": "https://sei/?id_documento=43", "texto": "Despacho"}))

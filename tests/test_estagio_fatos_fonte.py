@@ -327,6 +327,20 @@ def test_documento_restrito_no_sei_nao_barra_e_vai_declarado(cap, sem_legado):
 
 
 @precisa_pg
+def test_documento_sem_anexo_no_sei_nao_segura_o_processo(cap, sem_legado):
+    """24/12/2026: a OB registrada sem o arquivo («Documento não contém anexo.») barrava o processo inteiro para sempre."""
+    ob = {"doc_id": "sei:333", "titulo": "Ordem Bancária (333)", "sem_binario": True, "paginas": []}
+    motivo = "sem texto (0 car.; via=None, anexo=0 bytes): placeholder sem link de download (27 car. no frame, 0 links)"
+    _semear(cap, sem_legado / "texto", _dois() + [ob], omitidos=[{"doc_id": "sei:333", "i": 3, "motivo": motivo}])
+    a = F.acervo_do_estagio(cap, PROC)
+    assert a.fora_da_porta is None and [x["doc_id"] for x in a.inobteniveis] == ["sei:333"]
+    assert "sem subir o arquivo" in a.inobteniveis[0]["motivo"] and "INDISPONÍVEL" in a.inobteniveis[0]["motivo"]
+    cap.execute("UPDATE aquisicao SET detalhe = jsonb_set(detalhe, '{omitidos,0,motivo}', '\"download HTTP 500\"')")
+    b = F.acervo_do_estagio(cap, PROC)                      # controle: falha nossa, na 1ª tentativa, segue barrando
+    assert b.fora_da_porta and not b.inobteniveis
+
+
+@precisa_pg
 def test_folha_em_branco_provada_nao_barra_e_a_nao_provada_barra(cap, sem_legado):
     """23/12/2026: uma folha em branco barrava o processo para sempre (85 processos) — e 145 das 160 «brancas» do e4-2
     tinham conteúdo. Só passa a provada: página renderizada sem tinta (e4-3) ou OCR vazio conferido pelo E6."""

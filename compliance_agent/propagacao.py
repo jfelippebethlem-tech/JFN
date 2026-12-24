@@ -1013,8 +1013,72 @@ def ponte_fluxo(cfg: dict | None = None, db: Path | None = None, con_fluxo=None)
 
 
 # ───────────────────────────── leitura (painel) ─────────────────────────────
-def estado(cfg: dict | None = None, db: Path | None = None) -> dict:
-    """Fotografia para o painel. Só leitura; base ausente = INDISPONÍVEL (o despachante nunca rodou)."""
+_APOSENTADO_S = 86400     # sem ciclo há mais de um dia = quem recalcula é a esteira (fluxo), não este despachante
+
+_SQL_ESTEIRA = """
+SELECT DISTINCT ON (tipo) substr(tipo, 8), estado, coalesce(concluido_em, iniciado_em), disponivel_em, erro_resumo, recursos
+FROM fluxo.jobs WHERE tipo = ANY(%s) ORDER BY tipo, criado_em DESC, id DESC"""
+
+
+def _ler_esteira(ids: list[str]) -> dict[str, dict]:
+    from compliance_agent.aplicacao.estagios import arvore
+    con = arvore.conectar()
+    try:
+        linhas = con.execute(_SQL_ESTEIRA, ([f"legado:{i}" for i in ids],)).fetchall()
+    finally:
+        con.close()
+    ts = lambda d: d.timestamp() if d else None  # noqa: E731
+    return {i: {"estado": e, "ultimo": ts(u), "devido": ts(d), "erro": er, "recursos": list(rec or [])}
+            for i, e, u, d, er, rec in linhas}
+
+
+def _cota_parada_por_ordem() -> bool:
+    from compliance_agent.llm.ritmo_assinatura import teto_dono_local
+    return (teto_dono_local() or {}).get("teto_pct") == 0
+
+
+def _pela_esteira(foto: dict, linhas: dict[str, dict], cota_parada: bool = False) -> dict:
+    """24/12/2026: o despachante saiu em 24/11 e a tela seguia dizendo «PARADO, 43 atrasados» (e a automelhoria abria um
+    item por derivado), com todos rodando na esteira. Atrasado agora é o que ESTÁ na fila além do SLO ou em quarentena."""
+    agora, atrasados, ders = foto["gerado_em"], [], []
+    for d in foto["derivados"]:
+        j = linhas.get(d["id"])
+        espera = agora - j["devido"] if j and j["estado"] == "fila" and j["devido"] else None
+        preso = bool(j and j["estado"] in ("quarentena", "falhou_efeito"))
+        if preso:
+            espera = agora - (j["ultimo"] or agora)
+        ordem = bool(cota_parada and espera is not None and not preso and "llm" in j.get("recursos", ()))
+        tarde = preso or (espera is not None and espera > d["slo_s"] and not ordem)
+        d = {**d, "sujo": bool(j and j["estado"] in ("fila", "reservado")) or preso, "motivos": [], "eventos_pendentes": 0,
+             "sujo_desde": agora - espera if espera and espera > 0 else None, "ultimo_inicio": j and j["ultimo"],
+             "ultimo_fim": j and j["ultimo"], "ultimo_estado": "falhou" if preso else ("ok" if j else None),
+             "ultimo_erro": (j["erro"] or "")[-400:] if preso else None, "adiado": "parado por ordem do dono (cota)" if ordem else None, "atrasado": tarde}
+        ders.append(d)
+        if tarde:
+            atrasados.append({"id": d["id"], "nome": d["nome"], "sujo_ha_h": round(espera / 3600, 1),
+                              "slo_h": round(d["slo_s"] / 3600, 1), "peso": d["peso"],
+                              "adiado": "em quarentena na esteira: ler o erro" if preso else "na fila da esteira"})
+    atrasados.sort(key=lambda x: -x["sujo_ha_h"])
+    return {**foto, "motor": "esteira", "estado": "ATRASADO" if atrasados else "ok", "derivados": ders, "atrasados": atrasados,
+            "resumo": {**foto["resumo"], "sujos": sum(1 for x in ders if x["sujo"]), "atrasados": len(atrasados),
+                       "com_falha": sum(1 for x in ders if x["ultimo_estado"] == "falhou")}}
+
+
+def estado(cfg: dict | None = None, db: Path | None = None, _esteira=None) -> dict:
+    """Fotografia para o painel. Com o despachante aposentado, a situação de cada derivado vem da esteira (`fluxo.jobs`)."""
+    foto = _estado_despachante(cfg, db)
+    ult = foto.get("ultimo_ciclo")
+    if not foto.get("ok") or (ult and foto["gerado_em"] - ult["quando"] <= _APOSENTADO_S) or (db and not _esteira):
+        return foto
+    try:
+        linhas = (_esteira or _ler_esteira)([d["id"] for d in foto["derivados"]])
+    except Exception as e:  # noqa: BLE001 — sem o banco da esteira não se sabe: INDISPONÍVEL, nunca «43 atrasados»
+        return {"ok": False, "estado": "INDISPONIVEL", "motivo": f"esteira não respondeu: {type(e).__name__}"}
+    return _pela_esteira(foto, linhas, _cota_parada_por_ordem())
+
+
+def _estado_despachante(cfg: dict | None = None, db: Path | None = None) -> dict:
+    """O que o despachante próprio gravou. Só leitura; base ausente = INDISPONÍVEL (nunca rodou)."""
     cfg = cfg or carregar()
     alvo = db or DATA / "propagacao.db"
     if not alvo.exists():

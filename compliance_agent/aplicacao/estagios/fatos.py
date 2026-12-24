@@ -385,8 +385,19 @@ def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) 
     if e3 is None:
         return Acervo(FONTE_ESTAGIO, SEM_CAPTURA, pendencias=[
             {"doc_id": "*", "motivo": "sem aquisição do E3 para o processo"}])
+    # A mesma regra do dono (29/11) para o que o SEI não tem como entregar: anexo que o órgão nunca subiu e documento que
+    # falhou em 3 tentativas. Até 24/12/2026 um só deles segurava o processo inteiro fora da perícia, para sempre.
+    from compliance_agent.aplicacao.estagios.capturar import motivos_irrecuperaveis
+    com_binario = {r[0] for r in con_cap.execute(
+        "SELECT DISTINCT doc_id FROM versoes WHERE processo = %s AND hash_de = 'binario'", (processo,))}
+    nunca = motivos_irrecuperaveis(con_cap, processo, {d for d, _p, _t in docs} - com_binario)
+    inob += [{"doc_id": d, "titulo": t, "motivo": f"{nunca[d]} — INDISPONÍVEL, não ausência do ato"}
+             for d, _p, t in docs if d in nunca]
+    docs = [x for x in docs if x[0] not in nunca]
+    if not docs:
+        return Acervo(FONTE_ESTAGIO, "sem documento obtenível: nenhum tem arquivo no SEI", inobteniveis=inob)
     pend: list[dict] = [{"doc_id": str(o.get("doc_id") or o.get("i")), "motivo": "omitido na captura do E3"}
-                        for o in (e3[0] or []) if isinstance(o, dict)]
+                        for o in (e3[0] or []) if isinstance(o, dict) and o.get("doc_id") not in nunca]
     alvos = []                                   # (doc_id, posicao, titulo, e4, e5, ocr, confirmado)
     for doc_id, pos, titulo in docs:
         b = con_cap.execute("SELECT sha256 FROM versoes WHERE processo = %s AND doc_id = %s AND hash_de = 'binario' "

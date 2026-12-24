@@ -23,6 +23,9 @@ Só as classes que lá se mostraram MECÂNICAS viram regra; o resto continua «s
                      está feito ou na fila ⇒ cancelado (23/12/2026: 82 de 222; a peça segue pela versão nova); ou sobre uma cópia
                      perdida, com outra cópia do mesmo documento localizada e lida
 
+  R8 rotina_unica    rotina de linha única (chave = tipo, disparada por evento) ⇒ volta à fila (mesmo teto): não há «próximo
+                     horário» que a refaça
+
 NÃO toca (fica para gente): `fora_de_alcance` (SEI RESTRITO etc.), ErroPermanente de conteúdo («não é a versão»,
 «sha256 diferente») sem o binário no índice, decisão do dono (calibrar sem fonte), rotina de agenda sem execução posterior boa (defeito vivo:
 a folha do Estado ficou 8 dias assim — reabrir esconderia). Nunca apaga linha (runbook do SLO).
@@ -92,6 +95,10 @@ def classificar(tipo: str, chave: str, erro: str, reaberturas: int, feito_depois
     # backup diário do compliance.db morreu às 4h38 e o dia ficaria sem cópia, calado.
     if ultima and reaberturas == 0 and ":agenda:" in chave and "lease vencido" in erro:
         return "R3_transitorio"
+    # Rotina de linha ÚNICA (chave = tipo, disparada por evento): sem horário seguinte, uma quarentena a matava para sempre
+    # (a releitura das OBs do SIAFE ficou calada de 18 a 24/12/2026). O teto por janela impede laço.
+    if chave == tipo and tipo.startswith("legado:") and reaberturas < MAX_REABERTURAS:
+        return "R8_rotina_unica"
     return None
 
 
@@ -250,7 +257,7 @@ def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:
         with con.transaction():
             for jid, (r, _, _) in regras.items():
                 nota = json.dumps({"regra": r})
-                if r in ("R3_transitorio", "R4_binario_achado", "R5_conferencia"):
+                if r in ("R3_transitorio", "R4_binario_achado", "R5_conferencia", "R8_rotina_unica"):
                     con.execute(
                         "UPDATE jobs SET estado = 'fila', tentativas = 0, dono = NULL, prazo = NULL, concluido_em = NULL, "
                         "disponivel_em = now(), erro_tipo = 'reaberto', "

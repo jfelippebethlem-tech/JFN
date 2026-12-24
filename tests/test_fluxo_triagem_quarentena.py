@@ -17,13 +17,14 @@ def test_r1_superado_so_rotina_de_agenda_com_feito_posterior():
     # negativo: sem execução posterior boa é defeito VIVO (a folha do Estado: 8 dias, 0/83) — fica para gente
     assert classificar("legado:folha_estado_historico", AG, "rc=[1] (ver log)", 0, False) is None
     # negativo: chave fixa (rotina por evento) não é «superada» por outro job do tipo — ela é que recebe o evento
-    assert classificar("legado:siafe_status_releitura", "legado:siafe_status_releitura", "rc=[1]", 0, True) is None
+    assert classificar("legado:siafe_status_releitura", "legado:siafe_status_releitura", "rc=[1]", 0, True) \
+        == "R8_rotina_unica"                                     # 24/12/2026: volta à fila, não é cancelada
 
 
 def test_r2_trava_ocupada():
     e = "FalhaTransitoria: trava pcrj_sei_ingest.lock ocupada (a rotina já roda fora deste job)"
     assert classificar("legado:pcrj_sei_ingest", "legado:pcrj_sei_ingest", e, 0, False) == "R2_trava_ocupada"
-    assert classificar("legado:x", "legado:x", "trava aberta normalmente", 0, False) is None
+    assert classificar("legado:x", "legado:x:agenda:x", "trava aberta normalmente", 0, False) is None
 
 
 def test_r3_transitorio_com_teto_de_reaberturas():
@@ -223,3 +224,12 @@ def test_recaptura_do_que_se_perdeu_vai_na_frente_da_fila(monkeypatch):
     monkeypatch.setattr(fila, "enfileirar", lambda con, tipo, chave, payload, **k: visto.update(k, tipo=tipo, payload=payload))
     TQ._reabrir_arvore(None, "330003/001724/2026")
     assert visto["prioridade"] == TQ.PRIORIDADE_PERDIDO and visto["reabrir"] and visto["payload"]["origem"] == "binario_perdido"
+
+
+def test_rotina_de_linha_unica_volta_ate_o_teto():
+    """A releitura das OBs (chave = tipo, sem agenda) ficou em quarentena de 18 a 24/12/2026 sem ninguém reabrir."""
+    r = "legado:siafe_status_releitura"
+    assert classificar(r, r, "rc=[2] (ver log)", 0, False) == "R8_rotina_unica"
+    assert classificar(r, r, "rc=[2] (ver log)", MAX_REABERTURAS, False) is None
+    assert classificar(r, r + ":agenda:x:2026-12-20T07:00", "rc=[2]", 0, False) is None
+    assert classificar(r, r, "[fora_de_alcance] restrito", 0, False) is None

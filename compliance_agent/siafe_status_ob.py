@@ -220,12 +220,15 @@ async def _recoletar_dias(dias: list[dict], prazo: float | None = None, db=None,
     if _coletar_dia is None:
         from compliance_agent import siafe_ob_orcamentaria as M
         _coletar_dia = M.coletar_por_data
-    feitos, parou = [], None
+    feitos, parou, sem_acesso = [], None, set()
     for d in dias:
         ex, cons = int(d.get("exercicio")), d.get("motivo") == "consolidacao"
         if prazo is not None and _relogio() >= prazo:
             feitos.append({"data": d["data"], "exercicio": ex, "pulado": "prazo"})
             break
+        if ex in sem_acesso:
+            feitos.append({"data": d["data"], "exercicio": ex, "pulado": "exercicio_sem_acesso"})
+            continue
         if batimento:
             batimento()
         con = sqlite3.connect(f"file:{db or _DB}?mode=ro", uri=True, timeout=60)
@@ -237,8 +240,15 @@ async def _recoletar_dias(dias: list[dict], prazo: float | None = None, db=None,
             r = await _coletar_dia(ex, d["data"])
         except TimeoutError as e:       # browser ocupado por outra coleta: o dia volta na próxima passada
             r = {"ok": False, "erro": "navegador_ocupado", "detail": str(e)[:120]}
+        except Exception as e:  # noqa: BLE001 — a tela que não abriu num dia não derruba os outros (fica registrado)
+            r = {"ok": False, "erro": f"tela:{type(e).__name__}", "detail": str(e)[:200]}
         if not r.get("ok"):
             feitos.append({"data": d["data"], "exercicio": ex, "ok": False, "erro": r.get("erro") or r.get("etapa")})
+            # 'login_nav' = entrou e não chegou à tela DAQUELE exercício. Em 18/12/2026 um dia de 2024 no topo da fila parou
+            # cinco passadas, e 2026 ficou sem releitura até 24/12. Vale uma chance por exercício; senha/MFA param tudo.
+            if feitos[-1]["erro"] == "login_nav" and not sem_acesso:
+                sem_acesso.add(ex)
+                continue
             if _falha_de_login(r) or r.get("erro") == "navegador_ocupado":
                 parou = feitos[-1]["erro"]
                 break
@@ -246,7 +256,7 @@ async def _recoletar_dias(dias: list[dict], prazo: float | None = None, db=None,
         feitos.append({**registrar(ex, d["data"], antes, db=db, consolidacao=cons), "exercicio": ex, "ok": True})
     devolvidas = sum(f.get("transicoes", {}).get("Erro no Pagamento", 0) for f in feitos)
     devolvidas += sum(v for f in feitos for k, v in f.get("transicoes", {}).items() if k.endswith("→Erro no Pagamento"))
-    return {"ok": parou is None, "fila": len(dias), "dias": feitos, "parou": parou,
+    return {"ok": parou is None and (not dias or any(f.get("ok") or f.get("pulado") == "prazo" for f in feitos)), "fila": len(dias), "dias": feitos, "parou": parou,
             "viraram_erro_no_pagamento": devolvidas,
             "relidos": sum(1 for f in feitos if f.get("ok")),
             "ob_que_mudaram": sum(f.get("mudaram", 0) for f in feitos)}

@@ -276,15 +276,28 @@ def irrecuperaveis(con, processo: str, faltando: set[str]) -> set[str]:
     por anexo sem texto extraível (zip/rar/vídeo), placeholder sem link de download e OCR vazio — um mesmo documento
     omitido em 8 capturas numa madrugada. Ele continua DECLARADO omitido, com o motivo, na aquisição (o E8 e a perícia
     leem); só deixa de reprovar a conferência. Janela esgotada nunca conta (não foi tentado)."""
+    return set(motivos_irrecuperaveis(con, processo, faltando))
+
+
+# 24/12/2026, lido ao vivo: o SEI responde «Documento não contém anexo.» (27 caracteres, nenhum link) quando o órgão
+# registrou o documento e nunca subiu o arquivo — 538 documentos, quase todos ordens bancárias. É resposta, não falha.
+SEM_ANEXO = "o órgão registrou o documento no SEI sem subir o arquivo («Documento não contém anexo»)"
+_SQL_SEM_ANEXO = "(o->>'motivo' LIKE '%%não contém anexo%%' OR o->>'motivo' LIKE '%%(27 car. no frame, 0 links)%%')"
+
+
+def motivos_irrecuperaveis(con, processo: str, faltando: set[str]) -> dict[str, str]:
+    """{doc_id: motivo} do que não há como obter: o SEI disse que não tem arquivo, ou faltou nas 3 tentativas de verdade."""
     if not faltando:
-        return set()
+        return {}
     linhas = con.execute(
-        "SELECT o->>'doc_id', count(DISTINCT a.id) FROM aquisicao a, "
+        "SELECT o->>'doc_id', count(DISTINCT a.id), bool_or(" + _SQL_SEM_ANEXO + "), "
+        "(array_agg(o->>'motivo' ORDER BY a.id DESC))[1] FROM aquisicao a, "
         "jsonb_array_elements(coalesce(a.detalhe->'omitidos', '[]'::jsonb)) o "
         "WHERE a.fonte = %s AND a.detalhe->>'processo' = %s AND o->>'doc_id' = ANY(%s) "
         "AND coalesce(o->>'motivo', '') NOT LIKE 'não tentado%%' GROUP BY 1",
         (FONTE, processo, sorted(faltando))).fetchall()
-    return {k for k, n in linhas if n >= TENTATIVAS_IRRECUPERAVEL}
+    return {k: SEM_ANEXO if vazio else f"não obtido em {n} tentativas: {str(m)[:160]}"
+            for k, n, vazio, m in linhas if vazio or n >= TENTATIVAS_IRRECUPERAVEL}
 
 
 def continua(c: dict) -> bool:
