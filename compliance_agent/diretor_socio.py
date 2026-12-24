@@ -85,7 +85,8 @@ def diretor_socio(fonte: sqlite3.Connection, alvos: list[tuple]) -> list[dict]:
                     continue
                 ini = max(socio_de, m["de"] or socio_de)
                 fim = m["ate"] or max(folha) + "-31"             # sem exoneração publicada: até o último mês visto na folha
-                serv = [t for t in tacs if t[3] and ini[:7] <= t[3] <= fim[:7]]
+                # mês só conta com ao menos metade dos dias no cargo e na sociedade: quem saiu no dia 5 não responde pelo mês
+                serv = [t for t in tacs if t[3] and ini <= t[3] + "-16" <= fim]
                 na = [t for t in serv if atende(objeto.get(t[0], ""), m["unidade"])]
                 itens.append({"nome": nome, "cnpj_raiz": raiz, "empresa": tacs[0][2], "cargo": m["cargo"], "unidade": m["unidade"],
                               "cargo_de": m["de"], "cargo_ate": m["ate"], "folha_ate": max(folha), "socio_de": socio_de,

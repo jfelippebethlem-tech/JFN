@@ -29,6 +29,7 @@ def _base(atos, socios, folha, tacs):
 
 FULANA = "FULANA TAVARES MANHAES"
 TACS = [("a", "serviços médicos, para UPA 24h Campos dos Goytacazes, no período", "2026-07", 10.0),
+        ("m", "serviços médicos, para UPA 24h Campos dos Goytacazes, no período", "2026-08", 5.0),      # saiu no dia 5: não conta
         ("b", "serviços médicos, para UPA 24h Campos dos Goytacazes, no período", "2026-10", 20.0)]
 NOMEIA = ("2023-09-21", _ato("NOMEIA", "FULANA TAVARES MANHÃES", "DIRETOR ASSIS- TENCIAL", UPA + "Campos dos Goyta- cazes"))
 FOLHA = [(FULANA, "XX123456XXX", "DIRETOR ASSISTENCIAL", "2026-07")]
