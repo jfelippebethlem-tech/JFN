@@ -697,6 +697,23 @@ fontes:
     frequencia: evento
     propagacao: [codigo_commit]
 
+  ug_nome_canonico:
+    nome: Mapa de nome das unidades gestoras regerado (data/ug_canonico.json)
+    natureza: interna
+    dono: frente SIAFE (E1)
+    coletor: compliance_agent.ugs
+    frequencia: evento
+    propagacao: [ug_canonico]
+
+  socios_receita_carga:
+    nome: Fim da carga mensal do quadro societário da Receita (aviso lido no log da carga)
+    natureza: interna
+    dono: frente cadastro (E1)
+    coletor: tools/socios_dump_refresh.sh
+    frequencia: mensal
+    propagacao: [socios_receita]
+    observacao: a tabela só guarda o mês da carga (fonte_mes, AAAA-MM), sem data de coleta para medir frescor em horas
+
   triagem_e_revisao:
     nome: Veredito da triagem, revisão humana de alerta e conferência do Opus
     natureza: interna
@@ -720,7 +737,7 @@ fontes:
     coletor: git
     frequencia: evento
     propagacao: [regra_pericia, regra_emendas, regra_pcrj, regra_vinculo, regra_territorio, regra_governo_couto,
-                 regra_orcamento, regra_detectores, regra_iss_retido, regra_fracionamento]
+                 regra_orcamento, regra_detectores, regra_padroes, regra_iss_retido, regra_fracionamento]
 
   decisoes:
     nome: Decisão do dono e lição registrada na memória dos agentes

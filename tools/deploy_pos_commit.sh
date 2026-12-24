@@ -103,7 +103,7 @@ while :; do
 done
 # A 1ª visita depois do reinício pagava o cálculo frio (Perícias 10 s, Ao vivo e comparador até 8 s): aquece uma a uma,
 # com a ponte ainda atendendo.
-for r in /api/ao-vivo/estado /api/ao-vivo/conferencia-opus /api/pericia/integrais /api/pericia/ilicitos /api/pericia/reincidencia /api/comparador/economia /api/casos; do
+for r in /api/ao-vivo/estado /api/ao-vivo/conferencia-opus /api/pericia/integrais /api/pericia/ilicitos /api/pericia/reincidencia /api/comparador/economia /api/casos /api/fornecedores/explorador; do
   curl -s -o /dev/null --max-time 120 "$SAUDE_URL$r"
 done
 systemctl --user stop jfn-painel-troca.service >/dev/null 2>&1
