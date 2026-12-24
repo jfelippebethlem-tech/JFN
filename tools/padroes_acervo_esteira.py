@@ -1,0 +1,96 @@
+# -*- coding: utf-8 -*-
+"""Põe na réplica dos padrões o processo que só a ESTEIRA leu (24/12/2026). Roda no it-campo, antes de `padroes_varrer`.
+
+Os detectores de `compliance_agent/padroes` leem `data/sei_arquivo`, que não recebe processo novo desde o começo de
+dezembro: 3.965 dos 10.008 processos com texto da esteira (E4/E5) ficavam fora. Aqui cada um ganha, no formato que eles
+já leem, um manifesto e `texto/NNN_titulo.e4.json.txt`, que é LIGAÇÃO FÍSICA para o lateral (`sei/acervo_texto.bruto` o
+decodifica): nenhum texto é copiado. Processo que a VM-1 arquivou fica como está. Documento lido por OCR leva
+`ocr_motor`, e o número dele que ainda não foi conferido rebaixa o achado (`padroes/_comum.travar_ocr_ia`).
+
+    python -m tools.padroes_acervo_esteira --texto ~/JFN-worker/data/sei_texto --cache ~/JFN-worker/data/sei_cache \\
+        --arquivo ~/jfn-replica/data/sei_arquivo --lista ~/jfn-replica/.da_esteira
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+from pathlib import Path
+
+from compliance_agent.rotina_base import gravar_json
+from compliance_agent.sei.documentos_alheios import numero_do_contexto
+from tools.sei_arquivar_do_cache import _slug_arquivo
+
+_TAG = re.compile(r"\d{6}_\d{6}_\d{4}")
+
+
+def _serve(p: Path) -> bool:
+    """O lateral tem texto do documento? Lê só o começo: as chaves saem em ordem, e as páginas vêm depois destas."""
+    with p.open("rb") as f:
+        cab = f.read(4096)
+    chars, invalido = re.search(rb'"chars": (\d+)', cab), re.search(rb'"invalido": "([^"]*)"', cab)
+    return bool(chars and int(chars[1])) and not (invalido and invalido[1])
+
+
+def laterais(pasta: Path) -> dict[str, Path]:
+    """{nº do documento: lateral que vale}: o do OCR (E5, que já traz o nativo junto) antes do nativo (E4); depois, o mais novo."""
+    out: dict[str, tuple] = {}
+    for p in pasta.iterdir():
+        m = re.fullmatch(r"sei_(\d+)\.[0-9a-f]+\.e([45])\.json", p.name)
+        if m and _serve(p):
+            k = (m[2], p.stat().st_mtime, p)
+            if m[1] not in out or k > out[m[1]]:
+                out[m[1]] = k
+    return {n: k[2] for n, k in out.items()}
+
+
+def montar(tag: str, texto: Path, cache: Path, destino: Path) -> int | None:
+    """Nº de documentos com texto do processo na réplica; None = sem manifesto da captura neste nó."""
+    try:
+        man = json.loads((cache / f"integra_{tag}" / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    docs = man if isinstance(man, list) else man.get("docs") or []
+    lat, processo, novos = laterais(texto / tag), tag.replace("_", "/"), []
+    for d in docs:
+        nums, alheio = re.findall(r"\d{6,}", str(d.get("titulo") or "")), numero_do_contexto(d.get("contexto"))
+        p = lat.get(nums[-1]) if nums else None
+        if p and not (alheio and alheio != processo):
+            i = int(d.get("i") or 0)
+            nome = f"{_slug_arquivo(str(d['titulo']), i)[:-4]}.{p.name.split('.', 2)[2]}.txt"
+            novos.append(({"i": i, "titulo": d["titulo"], "texto": f"texto/{nome}",
+                           **({"ocr_motor": "reserva (E5)"} if p.name.endswith(".e5.json") else {})}, p))
+    if not novos:
+        return 0
+    (destino / tag / "texto").mkdir(parents=True, exist_ok=True)
+    for d, p in novos:
+        lig = destino / tag / d["texto"]
+        if not (lig.exists() and lig.samefile(p)):
+            tmp = lig.with_name(lig.name + ".tmp")
+            tmp.unlink(missing_ok=True)
+            os.link(p, tmp)
+            os.replace(tmp, lig)
+    gravar_json(destino / tag / "manifest.json", {"processo": processo, "origem": "esteira", "docs": [d for d, _ in novos],
+                                                  "total_arvore": len(docs)})
+    return len(novos)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    for x in ("texto", "cache", "arquivo", "lista"):
+        ap.add_argument(f"--{x}", type=Path, required=True)
+    a = ap.parse_args(argv)
+    antes = set(a.lista.read_text(encoding="utf-8").split()) if a.lista.exists() else set()
+    da_vm1 = {p.name for p in a.arquivo.iterdir()} - antes
+    alvos = sorted({p.name for p in a.texto.iterdir() if _TAG.fullmatch(p.name)} - da_vm1)
+    # a lista vai ANTES de montar: o que está nela o rsync da réplica não apaga (replica_sync.sh), e o que sai dela, sim
+    a.lista.write_text("\n".join(alvos) + "\n", encoding="utf-8")
+    n = [montar(t, a.texto, a.cache, a.arquivo) for t in alvos]
+    print(json.dumps({"ev": "acervo_esteira", "processos": sum(bool(x) for x in n), "docs": sum(x or 0 for x in n),
+                      "sem_manifesto": n.count(None), "sem_texto": n.count(0), "da_vm1": len(da_vm1)}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

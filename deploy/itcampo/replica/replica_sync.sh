@@ -16,8 +16,15 @@ main() {
   done
   inicio=$(date +%s)
   # acervo SEI: texto + manifestos (os detectores nunca abrem foto nem PDF)
+  # .da_esteira = processos que só a esteira leu, montados aqui por tools/padroes_acervo_esteira: o --delete não os tira.
+  # O que a VM-1 passou a arquivar sai da lista e volta a vir dela.
+  local L=~/jfn-replica/.da_esteira; touch "$L"
+  if ssh -o BatchMode=yes vm1-ts '/bin/ls -1 JFN/data/sei_arquivo' > "$L.vm1" && [ -s "$L.vm1" ]; then
+    grep -vxFf "$L.vm1" "$L" > "$L.novo"; mv "$L.novo" "$L"
+  fi
+  sed 's|.*|/&/|' "$L" > "$L.rsync"
   nice -n 10 rsync -a --delete --rsync-path="nice -n 15 ionice -c3 rsync" \
-      --exclude='fotos/' --exclude='*.pdf' --exclude='*.jpg' --exclude='*.jpeg' --exclude='*.png' \
+      --exclude='fotos/' --exclude='*.pdf' --exclude='*.jpg' --exclude='*.jpeg' --exclude='*.png' --exclude-from="$L.rsync" \
       vm1-ts:JFN/data/sei_arquivo/ "$R/sei_arquivo/" || rc=1
   nice -n 10 rsync -a --delete --rsync-path="nice -n 15 ionice -c3 rsync" --include='*/' \
       --include='manifest.json' --include='*.txt' --include='*.json' --exclude='*' --prune-empty-dirs \

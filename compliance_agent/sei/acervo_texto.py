@@ -228,6 +228,15 @@ def etiqueta_de(pasta: Path | str, doc: dict) -> str:
         return ""
 
 
+def bruto(p: Path) -> str:
+    """O texto do arquivo. `….json.txt` é ligação para o lateral da esteira (tools/padroes_acervo_esteira): sai o texto das páginas."""
+    t = p.read_text(encoding="utf-8", errors="ignore")
+    if not p.name.endswith(".json.txt"):
+        return t
+    d = json.loads(t)
+    return d.get("texto_composto") or "\f".join(pg.get("texto") or "" for pg in d.get("paginas") or [])
+
+
 def ler(pasta: Path | str, doc: dict, teto: int | None = None) -> str:
     """Texto do documento no acervo, JÁ sem a etiqueta. Padrão correto: ninguém precisa lembrar.
 
@@ -239,8 +248,8 @@ def ler(pasta: Path | str, doc: dict, teto: int | None = None) -> str:
         return ""
     p = Path(pasta) / rel
     try:
-        bruto = p.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
+        t = bruto(p)
+    except (OSError, ValueError):
         return ""
-    limpo = sem_etiqueta(bruto, str(doc.get("titulo") or doc.get("ref") or ""))
+    limpo = sem_etiqueta(t, str(doc.get("titulo") or doc.get("ref") or ""))
     return limpo if teto is None else limpo[:teto]

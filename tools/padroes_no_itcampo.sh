@@ -8,8 +8,9 @@ J=/home/ubuntu/JFN
 cd "$J" || exit 1
 S=(ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=60 it-campo 'wsl -d Ubuntu -- bash -s')
 echo "[$(date '+%F %T')] réplica → it-campo"
+# 24/12/2026: a varredura já levava 2.567 s de 2.700 e ganhou os processos da esteira (+20%): 4.800. A soma cabe nos 8.100 do job
 if timeout -k 60 2400 "${S[@]}" < deploy/itcampo/replica/replica_sync.sh \
-   && timeout -k 60 2700 "${S[@]}" -- "${JFN_PADROES_PARALELO:-4}" < deploy/itcampo/replica/padroes_remoto.sh; then
+   && timeout -k 60 4800 "${S[@]}" -- "${JFN_PADROES_PARALELO:-4}" < deploy/itcampo/replica/padroes_remoto.sh; then
   echo "[$(date '+%F %T')] it-campo ok"
   exit 0
 fi

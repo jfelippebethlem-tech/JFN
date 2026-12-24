@@ -16,6 +16,9 @@ main() {
   for x in compliance.db receita_estab.db sei_arquivo sei_cache pericia_agentes padroes; do
     [ -L "$C/data/$x" ] || { [ -e "$C/data/$x" ] && mv "$C/data/$x" "$C/data/$x.local-$(date +%s)"; ln -s "$R/$x" "$C/data/$x"; }
   done
+  # processo que só a esteira leu (texto do E4/E5 em ~/JFN-worker) entra na réplica por ligação física
+  ( cd "$C" && PYTHONPATH="$C" nice -n 15 ionice -c3 .venv/bin/python -m tools.padroes_acervo_esteira --texto "$B/data/sei_texto" \
+      --cache "$B/data/sei_cache" --arquivo "$R/sei_arquivo" --lista ~/jfn-replica/.da_esteira ) || echo '{"ev":"acervo_esteira_falhou"}'
   touch ~/jfn-replica/.marco_padroes
   local t0=$(date +%s) rc ids_arg=""
   for i in "$@"; do ids_arg="$ids_arg --id $i"; done

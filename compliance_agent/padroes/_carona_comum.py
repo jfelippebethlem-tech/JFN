@@ -21,6 +21,7 @@ from pathlib import Path
 from compliance_agent.padroes._comum import DB, RAIZ, con_ro, credor_publico, documento_publico, ordenar, travar_ocr_ia
 from compliance_agent.padroes._comum import trecho as _trecho
 from compliance_agent.rotina_base import gravar_json
+from compliance_agent.sei.acervo_texto import bruto
 
 ARQUIVO = RAIZ / "data" / "sei_arquivo"
 CACHE = RAIZ / "data" / "sei_cache"
@@ -65,8 +66,8 @@ def sem_acento(s: str) -> str:
 
 def _ler(p: Path) -> str:
     try:
-        return p.read_text(encoding="utf-8", errors="replace")
-    except OSError:
+        return bruto(p) if p.name.endswith(".json.txt") else p.read_text(encoding="utf-8", errors="replace")
+    except (OSError, ValueError):
         return ""
 
 

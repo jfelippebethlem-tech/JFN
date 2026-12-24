@@ -152,8 +152,8 @@ def ler(doc: dict, teto: int | None = None) -> str:
     melhor = ""
     for p in doc.get("caminhos") or ([doc["caminho"]] if doc.get("caminho") else []):
         try:
-            t = Path(p).read_text(encoding="utf-8", errors="ignore")
-        except OSError:
+            t = acervo_texto.bruto(Path(p))
+        except (OSError, ValueError):
             continue
         t = acervo_texto.sem_etiqueta(t, doc.get("titulo") or "")
         if len(t.strip()) > len(melhor.strip()):
