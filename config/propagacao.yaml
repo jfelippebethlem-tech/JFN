@@ -179,6 +179,12 @@ fontes:
     nome: Correção nos detectores de padrão de irregularidade
     sonda: {git: [compliance_agent/padroes], assunto: '^(fix|feat|perf)'}
     cerebro: {de: commit, kind: experiencial, rotulo: "correção de detector de padrão", assunto: "padrões de irregularidade"}
+  socios_receita:
+    nome: Quadro societário da Receita do mês novo carregado
+    sonda: {log: data/socios_dump_refresh.log, regex: 'socios_dump_refresh FIM \(mês ([0-9-]+);', texto: "sócios da Receita de {1}"}
+  ug_canonico:
+    nome: Nome canônico de unidade gestora mudou (data/ug_canonico.json)
+    sonda: {arquivo: data/ug_canonico.json}
   vault_casos_md:
     nome: Caso do vault criado ou editado (afirmação que o juiz de qualidade tem de julgar)
     sonda: {pasta: "~/vault/casos", glob: "*.md"}
@@ -484,7 +490,7 @@ derivados:
   governo_couto_regras:
     nome: Gestão Couto — regras D01–D20 e hipóteses
     onde: Estado › Governo Couto · Início › Sinais críticos
-    depende: [siafe_status, siafe_gd, regra_pericia, regra_governo_couto]
+    depende: [siafe_status, siafe_gd, regra_pericia, regra_governo_couto, socios_receita]
     comando: ["{py}", "-m", "compliance_agent.governo_couto_regras"]
     env: {PATH: "/home/ubuntu/.local/bin:/home/ubuntu/.npm-global/bin:/usr/bin:/bin"}
     peso: pesado
@@ -722,7 +728,7 @@ derivados:
     # lê as ROTAS do painel (só GET em 127.0.0.1:8000): por isso depende dos caches do painel, não das fontes cruas —
     # roda depois que o número novo já está no painel. Não regrava nota cujo conteúdo não mudou (sem ruído no Syncthing).
     # Sobrepreço não tem sonda própria: entra de carona na próxima rodada (há pelo menos uma por dia, pela OB do SIAFE).
-    depende: [pericia_contabil, governo_couto_regras, cge_confronto, territorio, painel_ob, painel_contratos]
+    depende: [pericia_contabil, governo_couto_regras, cge_confronto, territorio, painel_ob, painel_contratos, ug_canonico]
     comando: ["{py}", "-m", "compliance_agent.vault_retratos"]
     peso: leve
     debounce_s: 900
@@ -807,7 +813,7 @@ derivados:
     nome: Painel — caches de sanções
     onde: Transversal › Sancionadas · filtro Ano/Mês
     tipo: cache
-    depende: [sancoes]
+    depende: [sancoes, socios_receita]
     prefixos: ["periodo:sancoes_estado", "periodo:sancoes_prefeitura", "intel:socio_sancionada"]
     urls:
       "periodo/sancoes_estado": "periodo:sancoes_estado"

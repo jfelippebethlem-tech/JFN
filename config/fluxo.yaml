@@ -311,7 +311,7 @@ fontes: {siafe_ob: OB nova ou regravada no SIAFE, siafe_status: 'Status de envio
   conferencia_opus: Conferência do Opus corrigiu resultado produzido em contingência (Claude da assinatura no limite), decisao_dono: Decisão do dono que
     muda requisito (manual), compras_diretas_tcerj: Compras diretas novas do TCE-RJ (dispensas e inexigibilidades), regra_fracionamento: Correção na régua
     de fracionamento por objeto (art. 75 §1º), codigo_commit: 'Commit novo no código do repositório canônico (VM-1) — sonda git da
-    propagação, entregue pela ponte (propagacao_ponte)', regra_padroes: Correção nos detectores de padrão de irregularidade (compliance_agent/padroes)}
+    propagação, entregue pela ponte (propagacao_ponte)', regra_padroes: Correção nos detectores de padrão de irregularidade (compliance_agent/padroes), socios_receita: Quadro societário da Receita do mês novo carregado, ug_canonico: Nome canônico de unidade gestora mudou}
 rotinas:
   e2_semear:
     estagio: E2
@@ -1931,6 +1931,7 @@ rotinas:
     timeout_s: 2400
     trava: data/locks/pessoas_tac_ler.lock
     recursos: [cpu_leve]
+    evento: {depende: [pessoas_tac_alvos], debounce_s: 300, intervalo_min_s: 1800, agrupar: true}   # 24/12/2026: a agenda fica de rede
     agenda:
     - {cron: '10 0,6,12,18 * * *'}
     origem: [novo-20261224-pessoas-tac]
@@ -1943,6 +1944,7 @@ rotinas:
     timeout_s: 900
     trava: data/locks/pessoas_tac_cruzar.lock
     recursos: [cpu_leve]
+    evento: {depende: [pessoas_tac_ler, folha_orquestrador, socios_receita], debounce_s: 300, intervalo_min_s: 1800, agrupar: true}   # 24/12/2026: a agenda fica de rede
     agenda:
     - {cron: '5 1,7,13,19 * * *'}
     origem: [novo-20261224-pessoas-tac]
@@ -1979,6 +1981,7 @@ rotinas:
     timeout_s: 900
     trava: data/locks/assina_pela_empresa_cruzar.lock
     recursos: [cpu_leve]
+    evento: {depende: [assina_pela_empresa_ler_vm2, assina_pela_empresa_ler_itcampo, folha_orquestrador], debounce_s: 300, intervalo_min_s: 1800, agrupar: true}   # 24/12/2026: a agenda fica de rede
     agenda:
     - {cron: '35 4,16 * * *'}
     origem: [novo-20261224-assina-pela-empresa]
@@ -3043,7 +3046,7 @@ rotinas:
     path_extra: [~/.local/bin, ~/.npm-global/bin]
     prioridade: 70
     evento:
-      depende: [siafe_status, siafe_gd, regra_pericia, regra_governo_couto]
+      depende: [siafe_status, siafe_gd, regra_pericia, regra_governo_couto, socios_receita]
       debounce_s: 1800
       intervalo_min_s: 86400
       agrupar: true
@@ -3267,7 +3270,7 @@ rotinas:
     efeito: {descricao: data/vault_retratos_estado.json regravado depois do início, arquivo: data/vault_retratos_estado.json}
     prioridade: 85
     evento:
-      depende: [pericia_contabil, governo_couto_regras, cge_confronto, territorio, painel_ob, painel_contratos]
+      depende: [pericia_contabil, governo_couto_regras, cge_confronto, territorio, painel_ob, painel_contratos, ug_canonico]
       debounce_s: 900
       intervalo_min_s: 10800
       agrupar: true
@@ -3371,7 +3374,7 @@ rotinas:
     nota: ponte para propagacao._rodar_cache (prefixos/urls ficam no propagacao.yaml até o E15 portar, O7)
     prioridade: 70
     evento:
-      depende: [sancoes]
+      depende: [sancoes, socios_receita]
       debounce_s: 900
       intervalo_min_s: 3600
       agrupar: true
@@ -3897,7 +3900,7 @@ rotinas:
     nota: 'Religada na O9.0 (25/11/2026). Era o bloqueio da parada: «parada de obras (24/11/2026): religa na O9.0. Até lá as visões só são regravadas à mão (`materializar rodar --todas`) e o sensor visoes.atrasadas declara o atraso; as rotas migradas servem a última visão (cabeçalho X-JFN-Visao-Gerado-Em) e, sem visão, caem no cálculo legado (X-JFN-Visao: ausente)». O7.1. Cada passo é o estágio nativo `materializar` pela CLI (handler + efeito no mesmo processo; a linha de prova só sai depois de conferir sha256 do corpo no disco = meta = declarado e o universo recontado). Quando o grafo agendar tipo nativo, cada passo vira um job `materializar:<visao>` sujo pelas fontes da visão (VISOES[...].fontes). O cálculo é pesado (conflito ~24–200 s): na VM-1 porque o compliance.db mora lá; volta VM-2 só com o snapshot conferido'
     agenda:
     - {cron: '20 * * * *'}
-    evento: {depende: [siafe_ob, siafe_status, siafe_gd, contratos_tcerj, tcerj_licitante, pcrj_base, sancoes, sei_arquivado, sei_lote, sei_ficha, triagem, revisao_humana, memoria_claude, regra_detectores, codigo_commit], debounce_s: 600, intervalo_min_s: 1800, agrupar: true}
+    evento: {depende: [siafe_ob, siafe_status, siafe_gd, contratos_tcerj, tcerj_licitante, pcrj_base, sancoes, sei_arquivado, sei_lote, sei_ficha, triagem, revisao_humana, memoria_claude, regra_detectores, codigo_commit, ug_canonico], debounce_s: 600, intervalo_min_s: 1800, agrupar: true}
     origem: [prewarm_painel]
     efeito: {descricao: 'cada visão regravada com sha256 conferido no disco (a CLI só imprime depois de conferir)', log_contem: 'materializar: [a-z_]+ sha256 [0-9a-f]{16} conferido'}
 duplicacoes:

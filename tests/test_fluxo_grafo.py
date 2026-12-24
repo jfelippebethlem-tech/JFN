@@ -100,6 +100,20 @@ def test_detector_de_padrao_corrigido_manda_varrer_de_novo_sem_acordar_o_juiz(re
     assert [d["tipo"] for d in real.grafo_planejador()["regra_padroes"]] == ["legado:padroes"]
 
 
+def test_quem_le_o_resultado_de_outra_rotina_acorda_com_ela(real):
+    """24/12/2026: leitura nova esperava o relógio do cruzamento (até 12 h), e sócio ou nome de UG novo não refazia nada."""
+    g = real.grafo_planejador()
+
+    def acorda(f):
+        return {d["tipo"].removeprefix("legado:") for d in g[f]}
+    assert "pessoas_tac_ler" in acorda("pessoas_tac_alvos") and "pessoas_tac_cruzar" in acorda("pessoas_tac_ler")
+    assert {"pessoas_tac_cruzar", "assina_pela_empresa_cruzar"} <= acorda("folha_orquestrador")
+    for no in ("vm2", "itcampo"):
+        assert "assina_pela_empresa_cruzar" in acorda(f"assina_pela_empresa_ler_{no}")
+    assert acorda("socios_receita") == {"painel_sancoes", "governo_couto_regras", "pessoas_tac_cruzar"}
+    assert acorda("ug_canonico") == {"vault_retratos", "materializar_painel"}
+
+
 def test_grafo_planejador_agrupa_e_leva_o_intervalo(real):
     deps = {d["tipo"]: d for d in real.grafo_planejador()["siafe_ob"]}
     pc = deps["legado:pericia_contabil"]
