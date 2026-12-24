@@ -205,7 +205,8 @@ fontes:
     sonda: {sql: "SELECT MAX(rowid) || '|' || COUNT(*) FROM compras_diretas_tcerj", unidade: "compra(s) direta(s)"}
   regra_fracionamento:
     nome: Correção na régua de fracionamento por objeto (art. 75 §1º)
-    sonda: {git: [tools/sweep_fracionamento_tcerj.py, compliance_agent/detectores/p4_fracionamento.py,
+    sonda: {git: [tools/sweep_fracionamento_tcerj.py, compliance_agent/aplicacao/detectores/fracionamento_objeto.py,
+                  compliance_agent/detectores/p4_fracionamento.py,
                   compliance_agent/objeto_similaridade.py, compliance_agent/limites_dispensa.py]}
 
   codigo_commit:

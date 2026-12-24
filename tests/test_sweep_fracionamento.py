@@ -132,3 +132,11 @@ def test_contratacao_com_ente_publico_nao_soma(tmp_path):
         ("P-31/2025", 2025, 35_000.0, "aquisição de certificado digital A3", "Dispensa - Pequenas Compras", "UG D", "IMPRENSA OFICIAL DO ESTADO DO RIO DE JANEIRO"),
     ])
     assert rodar_sweep(carregar_grupos(db_path=db)) == []
+
+
+def test_regra_do_art_75_vem_do_detector_e_nao_de_copia():
+    # 24/12/2026: o sweep e o E10 tinham cópias idênticas da mesma regra, as duas no fluxo — a próxima correção sairia em uma
+    from compliance_agent.aplicacao.detectores import fracionamento_objeto as D
+    from tools import sweep_fracionamento_tcerj as S
+    assert (S._tipo_obj, S._inciso_valor, S._nao_fornecedor, S._dispensa_por_valor) == \
+        (D.tipo_objeto, D.inciso_valor, D.nao_fornecedor, D.dispensa_por_valor)

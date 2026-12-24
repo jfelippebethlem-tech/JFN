@@ -49,6 +49,8 @@ _RE_OBRAS = re.compile(r"(?<!m[ãa]o de )\bobras?\b|engenharia|reforma|constru[�
 # AQUISIÇÃO de material (ainda que "de construção") é COMPRA (art. 75, II), não obra (I): sweep de 19/11/2026.
 _RE_AQUISICAO = re.compile(r"^\W*(?:o\s+presente\s+.{0,80}?objeto\s+a\s+)?(?:aquisi[çc][ãa]o|compra|"
                            r"fornecimento\s+de\s+(?:materia|produto|equipamento))", re.I)
+# Só dispensa POR VALOR (inciso I ou II do art. 75, ou dos arts. 24 e 29 das leis anteriores) pode ser fuga do teto: sem
+# este filtro o sweep agrupava dispensas emergenciais de R$ 60 milhões da FSERJ.
 _INCISOS_VALOR = {"I", "II", "1", "2"}
 # Não é contratação de objeto (não soma no art. 75 §1º): medido nos sweeps de 19/11 e 23/11/2026 (FEC chamada pública,
 # UERJ inscrições/anuidades, GSI juros e multas do INSS; CODERTE/INEA/IVB/EMOP somavam conta de Light/Ampla/Águas).
