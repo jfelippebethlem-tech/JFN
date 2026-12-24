@@ -669,7 +669,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         pdf = localizar_binario(con, processo, doc_id, sha, payload.get("arquivo"))
         ex = extracao_feita(con, sha)                        # O8.5: os mesmos bytes não são lidos duas vezes
         if ex is None or ex["invalido"] or (            # descartado pela regra antiga, ou lido «em branco» até 23/12: refaz
-                any(a_reler(p["texto"]) for p in ex["paginas"])) or (
+                any(a_reler(p["texto"]) or _RX_CONTROLE.search(p["texto"] or "") for p in ex["paginas"])) or (
                 ex.get("pacote") and FL.disponivel() and any(FL.PENDENTE in p["texto"] for p in ex["paginas"])) or (
                 not ex.get("pacote") and (_eh_ole(pdf) or PC.precisa_derivar(pdf) or _desafio(pdf))):
             ex = extrair(pdf)

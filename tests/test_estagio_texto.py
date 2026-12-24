@@ -150,6 +150,21 @@ def test_e4_grava_transformacao_versao_e_lateral_e_e_idempotente(pg, tmp_path):
 
 
 @precisa_pg
+def test_leitura_antiga_com_simbolo_invisivel_e_refeita(pg, tmp_path, monkeypatch):
+    """24/12/2026: a leitura anterior a 23/12 guardava o símbolo invisível; reaproveitada, reprovava na conferência."""
+    con, nome = pg
+    pdf = pdf_de(tmp_path / "001.pdf", ["nativa"])
+    ex = T.extrair(pdf)
+    velha = {**ex, "paginas": [{**p, "texto": "\x02 " + p["texto"]} for p in ex["paginas"]]}
+    velha["texto_sha"] = T.sha256_texto(T.texto_composto(velha))
+    assert not any(T.a_reler(p["texto"]) for p in velha["paginas"])
+    monkeypatch.setattr(T, "extracao_feita", lambda *a, **k: velha)
+    r, ok, _, _ = rodar_e4(nome, tmp_path, pdf)
+    assert ok, r.efeito["conferencia"]
+    assert r.efeito["texto_sha"] == ex["texto_sha"]
+
+
+@precisa_pg
 def test_so_nativo_vai_direto_ao_e7(pg, tmp_path):
     _, nome = pg
     r, ok, _, _ = rodar_e4(nome, tmp_path, pdf_de(tmp_path / "002.pdf", ["nativa"]))
