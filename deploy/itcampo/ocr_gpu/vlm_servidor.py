@@ -5,7 +5,7 @@ gratuito»). Dois modelos abertos de famílias diferentes da do leitor principal
   POST /ler?motor=<nome>   → {"texto", "motor"}       (corpo = PNG do recorte)
   POST /soltar             → devolve a memória da placa (o PP-OCRv6 chama antes de uma página gigante)
 Só um modelo na placa por vez, e nenhum depois de `OCIOSO` segundos parado: a placa tem 8 GB e o leitor principal vem
-primeiro. Só 127.0.0.1. Uso: ~/jfn-gpu/.venv/bin/python vlm_servidor.py
+primeiro. Só 127.0.0.1. Uso: ~/ocr-vlm/.venv/bin/python vlm_servidor.py
 """
 from __future__ import annotations
 
@@ -69,11 +69,11 @@ def esvaziar_placa() -> None:
         torch.cuda.empty_cache()
 
 
-def carregar(nome: str):
+def carregar(nome: str, pasta: str | None = None):
     import torch
     from PIL import Image
     from transformers import AutoModelForImageTextToText, AutoProcessor
-    pasta = str((RAIZ / nome).resolve())
+    pasta = pasta or str((RAIZ / nome).resolve())
     proc = AutoProcessor.from_pretrained(pasta, local_files_only=True)
     modelo = AutoModelForImageTextToText.from_pretrained(pasta, dtype=torch.bfloat16, local_files_only=True).to("cuda").eval()
 

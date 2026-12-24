@@ -72,9 +72,11 @@ trap limpar EXIT
 rc=$?; rm -f "/tmp/portao-fetch-$RUN.log"
 [ "$rc" -eq 0 ] || exit "$rc"
 
-# ── 2. o venv da suíte (o mesmo de tools/testar_na_vm2.sh: requirements.txt + requirements-dev.txt, md5 marcado) ──
+# ── 2. o venv da suíte (o mesmo de tools/testar_na_vm2.sh: a TRAVA requirements-dev.lock, md5 marcado) ──
+# 24/12/2026: montava do requirements.txt, que só diz «de tal versão para cima»: a suíte testava versões que não eram as da
+# trava nem as dos workers. Agora testa exatamente o que vai ser instalado.
 W1="$BASE_RUN/w1"
-REQ=$(cat "$W1/requirements.txt" "$W1/requirements-dev.txt" | md5sum | cut -d' ' -f1)
+REQ=$(cat "$W1/requirements-dev.lock" | md5sum | cut -d' ' -f1)
 (
   flock -w 1800 7 || { echo "PORTAO_INFRA venv ocupado por 1800 s"; exit 90; }
   [ "$(cat "$VENV/.req_md5" 2>/dev/null)" = "$REQ" ] && exit 0
@@ -83,13 +85,11 @@ REQ=$(cat "$W1/requirements.txt" "$W1/requirements-dev.txt" | md5sum | cut -d' '
   rm -rf "$VENV.novo"
   if [ -n "$UV" ]; then
     ( set -e; "$UV" venv -q -p 3.12 "$VENV.novo"
-      "$UV" pip install -q --python "$VENV.novo/bin/python" --index-url https://download.pytorch.org/whl/cpu torch torchvision
-      "$UV" pip install -q --python "$VENV.novo/bin/python" -r "$W1/requirements.txt" -r "$W1/requirements-dev.txt" )
+      "$UV" pip install -q --python "$VENV.novo/bin/python" --require-hashes -r "$W1/requirements-dev.lock" )
   else
     ( set -e; python3.12 -m venv "$VENV.novo"
       nice -n 15 "$VENV.novo/bin/python" -m pip install -q --upgrade pip
-      nice -n 15 "$VENV.novo/bin/python" -m pip install -q --index-url https://download.pytorch.org/whl/cpu torch torchvision
-      nice -n 15 "$VENV.novo/bin/python" -m pip install -q -r "$W1/requirements.txt" -r "$W1/requirements-dev.txt" )
+      nice -n 15 "$VENV.novo/bin/python" -m pip install -q --require-hashes -r "$W1/requirements-dev.lock" )
   fi >"/tmp/jfn-suite-venv.log" 2>&1 || { echo "PORTAO_INFRA venv não montou (log no nó: /tmp/jfn-suite-venv.log)"; exit 90; }
   rm -rf "$VENV" && mv "$VENV.novo" "$VENV" && echo "$REQ" > "$VENV/.req_md5"
 ) 7>"$HOME/.jfn-suite-venv.lock"

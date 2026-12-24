@@ -711,6 +711,66 @@ rotinas:
     nos: [vm1]
     timeout_s: 4200
     efeito: {descricao: 'linha de resultado da atualização (pendentes, restam, versão do Claude, reinício, erros)', log_contem: 'atualizar_no: '}
+  atualizar_ocr:
+    estagio: E17
+    descricao: 'Atualização SEMANAL dos leitores de OCR do it-campo (programas e modelos abertos): copia o ambiente, mede a versão nova no gabarito fixo e só troca se acerta igual ou mais e inventa igual ou menos; volta sozinha se o serviço não responder (dono 24/12/2026: «sempre temos que buscar atualizações de tudo que usamos e fazer automaticamente»)'
+    comando: ['{py}', -m, tools.atualizar_ocr]
+    agenda:
+    - {cron: '30 3 * * 0'}
+    origem: [dono-24-12-atualizacao-ocr]
+    nos: [itcampo]
+    timeout_s: 21600
+    efeito: {descricao: 'linha de resultado: por leitor, versões, notas antes e depois e o que foi trocado, recusado ou voltou', log_contem: 'atualizar_ocr: '}
+  atualizar_dependencias:
+    estagio: E17
+    descricao: 'Atualização SEMANAL das bibliotecas Python: refaz as travas com o que já tem 7 dias de publicado e só publica se a suíte passar no portão, já com as versões novas (dono 24/12/2026: «sempre temos que buscar atualizações de tudo que usamos e fazer automaticamente»)'
+    comando: ['{py}', -m, tools.atualizar_dependencias]
+    agenda:
+    - {cron: '30 1 * * 0'}
+    origem: [dono-24-12-atualizacao-dependencias]
+    nos: [vm1]
+    timeout_s: 16200
+    efeito: {descricao: 'linha de resultado: pacotes que mudaram, publicada ou reprovada com o motivo, e os presos por versão exata', log_contem: 'atualizar_dependencias: '}
+  sincronizar_venv_vm2:
+    estagio: E17
+    descricao: 'O ambiente Python de vm2 fica igual à trava: instala numa cópia, confere imports e o OCR de reserva, e só então troca; o anterior fica guardado para voltar'
+    comando: ['{py}', -m, tools.sincronizar_venv]
+    agenda:
+    - {cron: '20 6 * * 0'}
+    origem: [dono-24-12-atualizacao-dependencias]
+    nos: [vm2]
+    timeout_s: 5400
+    efeito: {descricao: 'em dia, trocado (quantos pacotes) ou voltou', log_contem: 'sincronizar_venv: '}
+  sincronizar_venv_vm3:
+    estagio: E17
+    descricao: 'O ambiente Python de vm3 fica igual à trava: instala numa cópia, confere imports e o OCR de reserva, e só então troca; o anterior fica guardado para voltar'
+    comando: ['{py}', -m, tools.sincronizar_venv]
+    agenda:
+    - {cron: '35 6 * * 0'}
+    origem: [dono-24-12-atualizacao-dependencias]
+    nos: [vm3]
+    timeout_s: 5400
+    efeito: {descricao: 'em dia, trocado (quantos pacotes) ou voltou', log_contem: 'sincronizar_venv: '}
+  sincronizar_venv_itcampo:
+    estagio: E17
+    descricao: 'O ambiente Python de itcampo fica igual à trava: instala numa cópia, confere imports e o OCR de reserva, e só então troca; o anterior fica guardado para voltar'
+    comando: ['{py}', -m, tools.sincronizar_venv]
+    agenda:
+    - {cron: '50 6 * * 0'}
+    origem: [dono-24-12-atualizacao-dependencias]
+    nos: [itcampo]
+    timeout_s: 5400
+    efeito: {descricao: 'em dia, trocado (quantos pacotes) ou voltou', log_contem: 'sincronizar_venv: '}
+  sincronizar_venv_vm1:
+    estagio: E17
+    descricao: 'O ambiente Python de vm1 fica igual à trava: instala numa cópia, confere imports e o OCR de reserva, e só então troca; o anterior fica guardado para voltar'
+    comando: ['{py}', -m, tools.sincronizar_venv, --servico, jfn.service]
+    agenda:
+    - {cron: '10 7 * * 0'}
+    origem: [dono-24-12-atualizacao-dependencias]
+    nos: [vm1]
+    timeout_s: 5400
+    efeito: {descricao: 'em dia, trocado (quantos pacotes) ou voltou', log_contem: 'sincronizar_venv: '}
   atualizar_vm1:
     estagio: E17
     descricao: 'Atualização SEMANAL do VM-1: apt, Claude Code e plugins; reinício só se o kernel pedir (dono 27/11: «uma vez por semana sem eu precisar pedir»)'

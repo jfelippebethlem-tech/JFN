@@ -61,13 +61,12 @@ mkdir -p $REMOTO && tar xzf $TGZ -C $REMOTO && rm -f $TGZ && cd $REMOTO
 # (-f: arquivo versionado que casa com .gitignore, como data/*.json, tambem tem de entrar).
 # SEM CRASE NEM CIFRAO AQUI: este bloco esta dentro de aspas duplas e a crase executaria NA VM-1.
 git init -q && git add -A -f && git -c user.name=vm2 -c user.email=vm2@localhost commit -q --no-verify -m vm2
-REQ=\$(cat requirements.txt requirements-dev.txt | md5sum | cut -d' ' -f1)
+REQ=\$(cat requirements-dev.lock | md5sum | cut -d' ' -f1)
 if [ \"\$(cat $VENV/.req_md5 2>/dev/null)\" != \"\$REQ\" ]; then
   echo '[vm2] requirements mudaram — remontando o venv limpo da suíte…'
   if ( set -e; rm -rf $VENV.novo; python3.12 -m venv $VENV.novo
        nice -n 15 $VENV.novo/bin/python -m pip install -q --upgrade pip
-       nice -n 15 $VENV.novo/bin/python -m pip install -q --index-url https://download.pytorch.org/whl/cpu torch torchvision
-       nice -n 15 $VENV.novo/bin/python -m pip install -q -r requirements.txt -r requirements-dev.txt ) >/tmp/jfn-suite-venv.log 2>&1
+       nice -n 15 $VENV.novo/bin/python -m pip install -q --require-hashes -r requirements-dev.lock ) >/tmp/jfn-suite-venv.log 2>&1
   then rm -rf $VENV && mv $VENV.novo $VENV && echo \"\$REQ\" > $VENV/.req_md5
   else echo '[vm2] AVISO: venv limpo NAO montou (log em vm2:/tmp/jfn-suite-venv.log)'; fi
 fi

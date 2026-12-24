@@ -60,6 +60,7 @@ xlrd>=2.0.1          # `sei/office_texto.py` — planilha .xls antiga anexada ao
 pyxlsb>=1.0.10       # `sei/office_texto.py` — planilha binária .xlsb (boletins de medição)
 pypdf>=4.0.0         # manipulação de PDF nos relatórios
 pdfminer.six>=20231228  # extração de texto (camada 2 do PDF)
+packaging>=24.0      # `tools/sincronizar_venv.py` — quais pacotes da trava valem nesta máquina
 pillow>=10.0.0       # `import PIL` — imagem/foto de medição
 cryptography>=42.0.0 # assinatura/credencial
 jinja2>=3.1.0        # template de relatório (uso direto, não só via fastapi)

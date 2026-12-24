@@ -135,7 +135,8 @@ def _carregar() -> None:
     from paddleocr import PaddleOCR
     _ler = montar(PaddleOCR(text_detection_model_name="PP-OCRv6_medium_det",
                             text_recognition_model_name="PP-OCRv6_medium_rec", use_doc_orientation_classify=False,
-                            use_doc_unwarping=False, use_textline_orientation=False, device="gpu:0"))
+                            use_doc_unwarping=False, use_textline_orientation=False,
+                            device=os.environ.get("JFN_PPOCRV6_DEVICE", "gpu:0")))
 
 
 def _ler_pagina(dados: bytes) -> dict:

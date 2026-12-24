@@ -30,6 +30,7 @@ requirements mudar sem o lock ser regenerado.
 
     python tools/lock_dependencias.py            # regenera os três
     python tools/lock_dependencias.py --upgrade  # idem, puxando as versões novas
+    python tools/lock_dependencias.py --upgrade --dias 7   # só o que já tem 7 dias de publicado (a rotina semanal)
 """
 from __future__ import annotations
 
@@ -40,6 +41,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timedelta, timezone
 
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
 
@@ -105,7 +107,7 @@ def _pos_processar(texto: str, restr: str) -> str:
     return "\n".join(saida) + "\n"
 
 
-def gerar(upgrade: bool = False) -> None:
+def gerar(upgrade: bool = False, dias: int = 0) -> None:
     uv = shutil.which("uv")
     if not uv:
         sys.exit("uv não encontrado no PATH (https://docs.astral.sh/uv/)")
@@ -121,6 +123,8 @@ def gerar(upgrade: bool = False) -> None:
                 cmd += ["-c", BASE]
             if upgrade and not com_base:
                 cmd.append("--upgrade")
+            if dias:
+                cmd += ["--exclude-newer", (datetime.now(timezone.utc) - timedelta(days=dias)).strftime("%Y-%m-%dT%H:%M:%SZ")]
             subprocess.run(cmd, cwd=RAIZ, check=True)
             alvo = RAIZ / lock
             corpo = "".join(ln for ln in alvo.read_text(encoding="utf-8").splitlines(keepends=True)
@@ -130,4 +134,5 @@ def gerar(upgrade: bool = False) -> None:
 
 
 if __name__ == "__main__":
-    gerar(upgrade="--upgrade" in sys.argv[1:])
+    args = sys.argv[1:]
+    gerar(upgrade="--upgrade" in args, dias=int(args[args.index("--dias") + 1]) if "--dias" in args else 0)

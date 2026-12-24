@@ -1,6 +1,6 @@
 # LOCK GERADO por tools/lock_dependencias.py — não editar à mão; regenerar: python tools/lock_dependencias.py
 # Instalar: pip install --require-hashes -r <este arquivo>   (torch CPU vem pelos --find-links abaixo)
-# entrada: requirements.txt sha256=f23220136afc065b4dac1743b15cc5104c82e7469de576edf81337e38c3ee156
+# entrada: requirements.txt sha256=8182a67b308af325824d8ce03adaec4b2184fd8470a97df43f03628a7ca5da63
 # entrada: requirements-sei.txt sha256=9cffcee024fc216e9e2bd5c7c053f78455361bf65931373cf34b757cce303ec4
 --find-links https://download.pytorch.org/whl/torch/
 --find-links https://download.pytorch.org/whl/torchvision/
@@ -2250,6 +2250,7 @@ packaging==26.4 \
     --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2 \
     --hash=sha256:c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a
     # via
+    #   -r requirements.txt
     #   huggingface-hub
     #   lazy-loader
     #   matplotlib

@@ -519,7 +519,7 @@ def sobe_ao_revisor(contrib: dict, por_tipo: bool = True) -> list[str]:
 # 24/12/2026, dono: «sempre é grave pagar por tac». Serviço prestado sem contrato e pago por ajuste de contas é grau 2 por
 # REGRA, sem pergunta ao modelo. Antes, em processo de TAC, 47% das fatias subiam ao Opus para julgar de novo o mesmo fato
 # (previsto: 9 a 12%), e ele dava ora 1, ora 2. Medido em 35 releituras repetidas (respostas já
-# pagas dos dois modelos): 24 evitadas; 1 fato grave diferente perdido (despesa antes do empenho, que o Sonnet não apontou).
+# pagas dos dois modelos): 24 evitadas; nenhum fato grave perdido (os 2 que o Opus tinha a mais em grau 2 o Sonnet já dava como graves).
 ENV_TAC_REGRA = "JFN_PERICIA_TAC_REGRA"
 PONTOS_DO_TAC = {"C2", "C3", "J1", "J5", "O2", "X5"}
 _RX_SEM_CONTRATO = re.compile(r"(sem|falta de) (a |o )?(devid[ao] |pr[eé]vi[ao] )?(cobertura|respaldo|instrumento|contrat|licita)|fora de contrato|indeniza[cç]", re.I)
