@@ -33,5 +33,5 @@ def test_nivel_pela_cadeia_e_o_que_nao_se_avalia():
     achados = [("A", "d1", "pedida", "x"), ("B", "d1", "pedida", "x"), ("C", "d1", "pedida", "x"), ("C", "d2", "instaurada", "y")]
     pend = [("D", "Despacho de Encaminhamento 123"), ("A", "Folha de ponto 9")]
     r = T.sem_apuracao(procs, achados, pend, [{"processos": ["B"], "meses": 8}])
-    assert [(x["processo"], x["nivel"], x["cadeia"]) for x in r["itens"]] == [("B", "forte", 8), ("A", "medio", 0)]
+    assert [(x["processo"], x["nivel"], x["cadeia"]) for x in r["itens"]] == [("B", "medio", 8), ("A", "medio", 0)]
     assert r["com_apuracao"] == 1 and r["nao_avaliados"] == 2       # D: despacho não lido; E: nada lido com esta regra

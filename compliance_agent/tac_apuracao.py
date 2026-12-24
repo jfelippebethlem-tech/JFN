@@ -7,7 +7,7 @@ falta saber é se ela foi ABERTA. Aqui, por documento: `instaurada` (diz que foi
 cobra, recomenda ou promete). Por processo lido: nenhum documento `instaurada` = indício, a conferir.
 
 Limites ditos ao leitor: a apuração pode correr em outro processo sem ser citada neste (na Fundação Saúde, a Portaria 2.696 criou comissão
-permanente para os TACs de 2026); documento restrito ou não lido que possa trazê-la (despacho, parecer, portaria) = não avaliado.
+permanente para os TACs de 2026), por isso o nível nunca passa de médio: é falta de prova no processo, não prova de omissão; documento restrito ou não lido que possa trazê-la (despacho, parecer, portaria) = não avaliado.
 """
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ def sem_apuracao(processos: list[tuple], achados: list[tuple], pendentes: list[t
         else:
             pedidas, c = por.get(p, {}).get("pedida", []), elo.get(p)
             r["itens"].append({"processo": p, "cnpj_raiz": raiz, "empresa": empresa, "pago": round(float(pago), 2), "lidos": lidos,
-                               "nivel": "forte" if c else "medio", "cadeia": c["meses"] if c else 0,
+                               "nivel": "medio", "cadeia": c["meses"] if c else 0,
                                "pedida_em": [d for d, _ in pedidas][:20], "trecho": pedidas[-1][1] if pedidas else ""})
-    r["itens"].sort(key=lambda x: (x["nivel"] != "forte", -x["pago"], x["processo"]))
+    r["itens"].sort(key=lambda x: (not x["cadeia"], -x["pago"], x["processo"]))
     return r
