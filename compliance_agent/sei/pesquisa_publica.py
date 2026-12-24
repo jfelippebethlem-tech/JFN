@@ -165,7 +165,7 @@ def _doc_arvore(d: Documento, pares: dict[str, str] | None = None) -> dict:
     crc = (pares or {}).get(d.numero) if d.url is None else None
     # O3.8 d: sem link mas com o par verificador+CRC no acervo = obtível pela Conferência de Autenticidade
     return {"t": f"{d.tipo} ({d.numero})", "u": d.url or "", "restrito": d.url is None and not crc,
-            "id_documento": f"p{d.numero}", **({"crc": crc, "verificador": d.numero} if crc else {})}
+            "id_documento": f"p{d.numero}", "data": d.data, "unidade": d.unidade, **({"crc": crc, "verificador": d.numero} if crc else {})}
 
 
 def _doc_do_par(verificador: str, crc: str) -> dict:

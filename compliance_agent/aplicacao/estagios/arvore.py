@@ -424,7 +424,7 @@ def registrar(con, processo: str, lido: dict, ctx: Contexto, lente: list[str]) -
     estado = DOC_NOVO if falta else (SEM_MUDANCA if igual else SEM_DOC_NOVO)
     em = time.strftime("%Y-%m-%d %H:%M:%S")
     linhas = [{"doc_id": k, "i": i, "titulo": d.get("t", ""), "id_documento": id_documento(d),
-               "restrito": bool(d.get("restrito"))} for i, (k, d) in enumerate(zip(ids, docs))]
+               "restrito": bool(d.get("restrito")), **{c: d[c] for c in ("data", "unidade") if d.get(c)}} for i, (k, d) in enumerate(zip(ids, docs))]
     with con.transaction():
         con.execute(_INS_LEIT, (processo, h, len(ids), json.dumps(ids), json.dumps(linhas, ensure_ascii=False),
                                 json.dumps(lido["relacionados"]), lido["via"], lido["paginas"], ctx.no,
@@ -496,13 +496,16 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
             c0.close()
         pub = ler_arvore(obter_navegador_publico(pares), processo)
         obtenivel = any(d.get("u") or d.get("crc") for d in pub["docs"])
-        if pub["via"] == VIA_CONFERENCIA:
-            # 24/12/2026: a pública não acha o processo; os documentos vieram dos pares do acervo. A via marca a árvore como
-            # PARCIAL (`fatos.PARCIAL`): captura e guarda, mas a perícia nunca a lê como processo completo.
+        parcial = pub["via"] == VIA_CONFERENCIA
+        if parcial or (pub["docs"] and not obtenivel):
             c0 = conectar(payload.get("dsn"), payload.get("esquema"))
             try:
+                # 24/12/2026: a pública não acha o processo; os documentos vieram dos pares do acervo. A via marca a árvore
+                # como PARCIAL (`fatos.PARCIAL`): captura e guarda, mas a perícia nunca a lê como processo completo.
                 if tem_arvore_melhor(c0, processo):
-                    obtenivel, pub["docs"] = False, []
+                    obtenivel, pub["docs"] = False, [] if parcial else pub["docs"]
+                elif not obtenivel:          # só a lista, toda restrita: guarda (eram lidas ~2.680 e jogadas fora)
+                    registrar(c0, processo, pub, ctx, _lente(payload))
             finally:
                 c0.close()
         if not obtenivel:

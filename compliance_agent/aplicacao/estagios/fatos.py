@@ -106,6 +106,7 @@ VERIFICADO = "VERIFICADO"
 FALHA_CITACAO = "INDETERMINADO_FALHA_CITACAO"
 FORA_DA_PORTA = "fora_da_porta"
 SEM_ACERVO = "sem acervo capturado"         # nem saída do E2–E5 no PG nem manifesto legado (o E11 pede o E2 — 4/12)
+SO_RESTRITOS = "sem documento obtenível: todos restritos no SEI"
 PARCIAL = "árvore parcial: só os documentos de que temos o código de conferência; o SEI não mostra os outros"
 SEM_CAPTURA = "captura não declarada completa"   # árvore no PG, sem aquisição do E3 (o E11 pede o E3 — 4/12)
 MOTIVO_JSON_INVALIDO = "resposta do modelo inválida (JSON)"   # peça não lida: a fatia dela é relida na reexecução
@@ -384,7 +385,7 @@ def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) 
              "acesso — INDISPONÍVEL, não ausência"} for d, _p, t, r in todos if r]
     docs = [(d, p, t) for d, p, t, r in todos if not r]
     if not docs:
-        return Acervo(FONTE_ESTAGIO, "sem documento obtenível: todos restritos no SEI", inobteniveis=inob)
+        return Acervo(FONTE_ESTAGIO, SO_RESTRITOS, inobteniveis=inob)
     e3 = con_cap.execute("SELECT detalhe->'omitidos' FROM aquisicao WHERE fonte = 'sei:e3' AND detalhe->>'processo' "
                          "= %s ORDER BY concluida_em DESC NULLS LAST, criada_em DESC LIMIT 1", (processo,)).fetchone()
     if e3 is None:

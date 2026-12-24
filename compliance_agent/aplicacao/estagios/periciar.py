@@ -1776,9 +1776,10 @@ def conferir(con, efeito: dict, amostra: int = AMOSTRA_EFEITO, con_cap=None) -> 
     declarada (`fonte_texto`): saída do E4/E5 (`con_cap`, sem reaproveitamento — lê tudo) ou o legado."""
     out = {"vigente": False, "cadeia": False, "global_ok": False, "amostra": 0, "divergentes": []}
     fora = efeito.get("fora_da_porta")
-    if fora and fora not in (E8.SEM_ACERVO, E8.SEM_CAPTURA):
+    if fora and fora not in (E8.SEM_ACERVO, E8.SEM_CAPTURA, E8.SO_RESTRITOS):
         # 23/12/2026: 12 processos com fatos prontos ficaram «periciados» sem nada lido (texto fora do nó naquela hora):
-        # é espera, como no E8. Sem acervo/captura conclui: o evento pede o E2/E3, que reabre a cadeia.
+        # é espera, como no E8. Sem acervo/captura conclui: o evento pede o E2/E3, que reabre a cadeia. Só restritos também:
+        # não há o que esperar.
         return {**out, "esperando_texto": True, "motivo": f"fora da porta do E11: {fora} — nada julgado"}
     v = laudo_vigente(con, efeito.get("processo"))
     if v is None or v["chave"] != efeito.get("chave"):
