@@ -447,12 +447,16 @@ def _secao_financeiro(ctx, analise, G, exc_por_rf) -> list[str]:
         L += _conclusao_eixo(G, "financeiro")
         return L
     tot = p["total_geral"]
+
+    def estagio(rotulo, tem, valor, n, fonte) -> str:
+        if not exe.get(tem):   # sem a fonte lida não há valor nem contagem: INDISPONÍVEL ≠ 0
+            return f"| {rotulo} | — | — | {fonte} | **{INDISPONIVEL}** |"
+        return f"| {rotulo} | {brl(exe.get(valor))} | {inteiro(exe.get(n))} | {fonte} | **{PENDENTE}** (piso) |"
+
     L += ["### 4.2 Empenhado × liquidado × pago", "",
           "| Estágio | Valor (R$) | Documentos | Fonte | Estado |", "|---|---:|---:|---|---|",
-          f"| Empenhado (NE contabilizadas) | {brl(exe.get('empenhado_piso'))} | {inteiro(exe.get('n_ne'))} | {lf.FONTE_NE} | "
-          f"**{PENDENTE if exe.get('tem_ne') else INDISPONIVEL}** (piso) |",
-          f"| Liquidado (NL contabilizadas) | {brl(exe.get('liquidado_piso'))} | {inteiro(exe.get('n_nl'))} | {lf.FONTE_NL} | "
-          f"**{PENDENTE if exe.get('tem_nl') else INDISPONIVEL}** (piso) |",
+          estagio("Empenhado (NE contabilizadas)", "tem_ne", "empenhado_piso", "n_ne", lf.FONTE_NE),
+          estagio("Liquidado (NL contabilizadas)", "tem_nl", "liquidado_piso", "n_nl", lf.FONTE_NL),
           f"| **Pago (OB SIAFE, régua _ob_paga)** | **{brl(tot)}** | {inteiro(p['n_geral'])} | {lf.FONTE_OB} | **{VERIFICADO}** |", ""]
     if exe.get("tem_nl"):
         L.append(f"> **Leitura honesta:** {pct(exe['cobertura_nl_valor'])}% do valor pago ({pct(exe['cobertura_nl_n'])}% das "
