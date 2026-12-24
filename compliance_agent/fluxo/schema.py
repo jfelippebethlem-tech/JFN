@@ -8,6 +8,7 @@ LEITURA — pode rodar contra o banco real sem risco (23/11/2026: a suíte antig
 CLI:
     python -m compliance_agent.fluxo.schema verificar [--esquema fluxo]    # só leitura; sai 1 se faltar algo
     python -m compliance_agent.fluxo.schema aplicar   [--esquema fluxo]    # idempotente
+    python -m compliance_agent.fluxo.schema publicas                       # captura_* e texto_ocr_* que faltam em `public`
 """
 from __future__ import annotations
 
@@ -78,6 +79,30 @@ def aplicar(con, esquema: str = ESQUEMA_PADRAO) -> list[str]:
     return sorted(set(_versoes(con, esquema)) - antes)
 
 
+# as migrações do acervo (esquema `public`): nada as cobrava nem aplicava — a captura_013 foi à mão (24/12/2026)
+PUBLICAS = ("captura_", "texto_ocr_")
+_RX_NAO_SO_ACRESCENTA = re.compile(r"\b(DROP|DELETE|TRUNCATE|UPDATE|RENAME|ALTER\s+COLUMN)\b", re.I)
+
+
+def so_acrescenta(sql: str) -> bool:
+    """Sem comando que apague, renomeie ou reescreva: só esta migração entra sozinha."""
+    return not _RX_NAO_SO_ACRESCENTA.search(re.sub(r"--[^\n]*", "", sql))
+
+
+def aplicar_publicas(con, sqls: dict[str, str], esquema: str = "public") -> list[str]:
+    """Aplica as que faltam (nome → SQL), em ordem. Cada arquivo tem o seu BEGIN/COMMIT: estourou a espera, nada fica."""
+    faltam = [v for v in sorted(sqls) if v not in _versoes(con, esquema)]
+    if recusa := [v for v in faltam if not so_acrescenta(sqls[v])]:
+        raise ValueError(f"não só acrescenta, aplicar à mão: {', '.join(recusa)}")
+    con.execute(f"SET lock_timeout = '{LOCK_TIMEOUT}'")
+    con.execute("SET statement_timeout = '60s'")
+    for v in faltam:
+        con.execute(renderizar(sqls[v], esquema))
+    con.execute("RESET lock_timeout")
+    con.execute("RESET statement_timeout")
+    return faltam
+
+
 def _versoes(con, esquema: str) -> list[str]:
     existe = con.execute("SELECT to_regclass(%s)", (f'"{esquema}".migracoes',)).fetchone()[0]
     if not existe:
@@ -129,13 +154,21 @@ def conectar_leitura(dsn: str):
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="schema do motor de fluxo")
-    ap.add_argument("acao", choices=("verificar", "aplicar"))
+    ap.add_argument("acao", choices=("verificar", "aplicar", "publicas"))
     ap.add_argument("--esquema", default=ESQUEMA_PADRAO)
     a = ap.parse_args(argv)
     dsn = dsn_vigente()
     if not dsn:
         print("sem JFN_EVIDENCIAS_DSN (nem ~/.config/jfn/pg_evidencias.env)", file=sys.stderr)
         return 2
+    if a.acao == "publicas":
+        import psycopg
+        con = psycopg.connect(dsn, autocommit=True)
+        feitas = aplicar_publicas(con, {p.stem: p.read_text(encoding="utf-8") for p in PASTA_SQL.glob("*.sql")
+                                        if p.name.startswith(PUBLICAS)})
+        con.close()
+        print(f"migrações do acervo aplicadas: {', '.join(feitas) or 'nenhuma faltava'}")
+        return 0
     if a.acao == "verificar":
         con = conectar_leitura(dsn)
         r = verificar(con, a.esquema)

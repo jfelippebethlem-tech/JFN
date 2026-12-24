@@ -31,16 +31,22 @@ head=$(git rev-parse HEAD 2>/dev/null) || exit 0
 base=$(cat "$ULTIMO" 2>/dev/null)
 git cat-file -e "${base:-x}^{commit}" 2>/dev/null || base=$(git rev-parse HEAD~1)
 [ "$base" = "$head" ] && exit 0
-mudou=$(git diff --name-only "$base" "$head" -- rotas/ server.py compliance_agent/ | head -50)
-if [ -z "$mudou" ]; then
-  echo "$head" > "$ULTIMO"; exit 0
-fi
-
 estado() {  # ok motivo
   printf '{"ok": %s, "commit": "%s", "base": "%s", "quando": %s, "ponte": "%s", "quedas": %s, "motivo": "%s"}\n' \
     "$1" "${head:0:12}" "${base:0:12}" "$(date +%s)" "${ponte:-nao}" "${quedas:-0}" "$(printf '%s' "$2" | tr '"\n' "' " | cut -c1-300)" > "$ESTADO.tmp" \
     && mv "$ESTADO.tmp" "$ESTADO"
 }
+
+# a tabela nova antes do código que a lê (24/12/2026); sem ela o painel fica no código anterior
+if ! git diff --quiet "$base" "$head" -- deploy/vm2/postgres/ && ! .venv/bin/python -m compliance_agent.fluxo.schema publicas >> "$LOG" 2>&1; then
+  log "FALHOU: migração do acervo não entrou — o painel segue no código anterior"
+  estado false "migração do acervo não entrou (fim de $LOG); aplicar: .venv/bin/python -m compliance_agent.fluxo.schema publicas"
+  exit 0
+fi
+mudou=$(git diff --name-only "$base" "$head" -- rotas/ server.py compliance_agent/ | head -50)
+if [ -z "$mudou" ]; then
+  echo "$head" > "$ULTIMO"; exit 0
+fi
 
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}   # gancho de agente/cron não tem o barramento
 log "deploy ${base:0:8}..${head:0:8}: $(echo "$mudou" | wc -l) arquivo(s) de código — reiniciando jfn.service"
@@ -97,7 +103,7 @@ while :; do
 done
 # A 1ª visita depois do reinício pagava o cálculo frio (Perícias 10 s, Ao vivo e comparador até 8 s): aquece uma a uma,
 # com a ponte ainda atendendo.
-for r in /api/ao-vivo/estado /api/ao-vivo/conferencia-opus /api/pericia/integrais /api/comparador/economia /api/casos; do
+for r in /api/ao-vivo/estado /api/ao-vivo/conferencia-opus /api/pericia/integrais /api/pericia/ilicitos /api/pericia/reincidencia /api/comparador/economia /api/casos; do
   curl -s -o /dev/null --max-time 120 "$SAUDE_URL$r"
 done
 systemctl --user stop jfn-painel-troca.service >/dev/null 2>&1

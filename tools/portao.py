@@ -523,11 +523,12 @@ def medir(repo: Path, base: str, sha: str) -> Veredito:
 
 
 def migracoes_sem_registro(repo: Path, sha: str, aplicadas: set[str] | None = None) -> list[str] | None:
-    """Migrações do fluxo que o commit traz e o PG de produção não registrou (None = PG ilegível).
+    """Migrações do fluxo e do acervo que o commit traz e o PG de produção não registrou (None = PG ilegível).
     15/12/2026: o índice da fluxo_006 foi criado à mão (CONCURRENTLY) sem a linha em `migracoes`; o supervisor recusa
     subir com o esquema incompleto e, na recarga, VM-2 (2h20), it-campo (1h45) e VM-1 ficaram em laço de reinício."""
+    from compliance_agent.fluxo.schema import PUBLICAS
     nomes = _git("ls-tree", "--name-only", sha, "deploy/vm2/postgres/", repo=repo).split()
-    esperadas = sorted(Path(n).stem for n in nomes if Path(n).name.startswith("fluxo_") and n.endswith(".sql"))
+    esperadas = sorted(Path(n).stem for n in nomes if Path(n).name.startswith(("fluxo_", *PUBLICAS)) and n.endswith(".sql"))
     if not esperadas:
         return []
     if aplicadas is None:
@@ -537,7 +538,7 @@ def migracoes_sem_registro(repo: Path, sha: str, aplicadas: set[str] | None = No
         try:
             con = fila.conectar()
             try:
-                aplicadas = {r[0] for r in con.execute("SELECT versao FROM migracoes").fetchall()}
+                aplicadas = {r[0] for r in con.execute("SELECT versao FROM migracoes UNION SELECT versao FROM public.migracoes").fetchall()}
             finally:
                 con.close()
         except (OSError, RuntimeError, KeyError, psycopg.Error) as e:  # PG fora/sem DSN: não afirma
@@ -546,11 +547,37 @@ def migracoes_sem_registro(repo: Path, sha: str, aplicadas: set[str] | None = No
     return [v for v in esperadas if v not in aplicadas]
 
 
-def _migracoes_ok(repo: Path, sha: str) -> bool:
+def _aplicar_do_acervo(repo: Path, sha: str, versoes: list[str]) -> None:
+    import psycopg
+
+    from compliance_agent.evidencias import dsn_vigente
+    from compliance_agent.fluxo.schema import aplicar_publicas
+    con = psycopg.connect(dsn_vigente(), autocommit=True)
+    try:
+        aplicar_publicas(con, {v: _git("show", f"{sha}:deploy/vm2/postgres/{v}.sql", repo=repo) for v in versoes})
+    finally:
+        con.close()
+
+
+def _migracoes_ok(repo: Path, sha: str, publicando: bool = False) -> bool:
+    """As do acervo (captura_*, texto_ocr_*) entram sozinhas quando o push vai para o main; as do fluxo, à mão."""
+    from compliance_agent.fluxo.schema import PUBLICAS
     faltam = migracoes_sem_registro(repo, sha)
     if faltam is None:
         print("[portão] ⛔ não conferi as migrações do fluxo no PG de produção — o supervisor não sobe sem elas")
         return False
+    if acervo := [v for v in faltam if v.startswith(PUBLICAS)]:
+        faltam = [v for v in faltam if v not in acervo]
+        if publicando and not faltam:
+            import psycopg
+            try:
+                _aplicar_do_acervo(repo, sha, acervo)
+            except (OSError, ValueError, psycopg.Error) as e:
+                print(f"[portão] ⛔ migração do acervo não entrou ({', '.join(acervo)}): {e}")
+                return False
+            print(f"[portão] migração do acervo aplicada: {', '.join(acervo)}")
+        else:
+            print(f"[portão] migração do acervo falta no PG e entra na publicação: {', '.join(acervo)}")
     if faltam:
         print(f"[portão] ⛔ migração no commit sem registro no PG de produção: {', '.join(faltam)} — os supervisores "
               f"não sobem na recarga. Aplicar (schema aplicar, ou o arquivo com lock_timeout) antes de publicar")
@@ -586,7 +613,7 @@ def pre_push(remoto: str, url: str, linhas: list[str], repo: Path) -> int:
         if not _scan_pii(repo, base, sha):
             print(f"[portão] ⛔ CPF com DV válido no que este push leva ({base[:10]}..{sha[:10]}) — mascare antes de subir")
             return 1
-        if not _migracoes_ok(repo, sha):
+        if not _migracoes_ok(repo, sha, publicando=ref_remota == "refs/heads/main"):
             return 1
         v = medir(repo, base, sha)
         if v.estado == "reprovado":
