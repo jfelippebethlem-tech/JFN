@@ -78,6 +78,23 @@ def test_apurar_nao_da_o_arquivo_de_um_documento_a_outro(tmp_path):
     assert len(ap["versoes"]) == 3, "baixado agora com os mesmos bytes: é o mesmo anexo juntado duas vezes"
 
 
+def test_papel_de_outro_documento_que_volta_da_retomada_nao_passa_por_baixado(tmp_path):
+    """24/12/2026: a árvore ganhou um documento, o arquivo mudou de número e a retomada lhe deu a data de agora."""
+    import time
+
+    from tools import sei_integra_completa as S
+    docs = arvore_falsa(3)
+    out = _manifesto(tmp_path, docs, ok={0, 1, 2})
+    sha = C.sha256_arquivo(out / "001.pdf")
+    doc = {"id_documento": json.loads((out / "manifest.json").read_text(encoding="utf-8"))["docs"][1]["id_documento"]}
+    S._mover(out / "001.pdf", out / S.RETOMADA / f"{doc['id_documento']}.pdf")
+    assert S.arquivo_retomado(out, 1, doc) == out / "001.pdf"
+    ap = C.apurar(out, set(), set(), {sha: {"sei:90000000"}}, desde=time.time() - 60)
+    assert ap["sem_dono"] == ["sei:90000001"] and not (out / "001.pdf").exists()
+    S.preparar_retomada(out, [])
+    assert not (out / C.RETOMADOS).exists(), "a lista vale só para a rodada que a escreveu"
+
+
 def test_apurar_sem_manifesto_e_erro(tmp_path):
     with pytest.raises(RuntimeError, match="sem manifesto"):
         C.apurar(tmp_path, set(), set())

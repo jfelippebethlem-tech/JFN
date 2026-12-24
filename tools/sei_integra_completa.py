@@ -163,6 +163,7 @@ def preparar_retomada(outdir: Path, docs: list[dict]) -> dict:
     dono.update({k: v for k, v in _donos(outdir).items() if v})   # rodada que morreu no meio: o registro vale mais
     atual = {i: id_documento(x) for i, x in enumerate(docs)}
     mantidos = movidos = 0
+    (outdir / RETOMADA / RETOMADOS).unlink(missing_ok=True)      # a lista é da rodada
     ficam: dict[str, str] = {}
     for fp in sorted(outdir.glob("*.pdf")):
         m = _RX_PECA.match(fp.name)
@@ -179,6 +180,7 @@ def preparar_retomada(outdir: Path, docs: list[dict]) -> dict:
     return {"mantidos": mantidos, "movidos": movidos}
 
 
+RETOMADOS = "retomados.txt"     # os `NNN.pdf` que esta rodada trouxe de `_retomada/` em vez de baixar
 DONOS = "donos.json"            # {NNN.pdf: id_documento} de cada PDF no lugar — sobrevive à rodada que morre no meio
 
 
@@ -221,6 +223,9 @@ def arquivo_retomado(outdir: Path, i: int, doc: dict) -> Path | None:
     if guardado is not None and guardado.exists() and guardado.stat().st_size > 0:
         _mover(guardado, fp)
         os.utime(fp)
+        # 24/12/2026: a data nova fazia o papel de OUTRO documento passar por recém-baixado (131 ligações separadas voltaram iguais)
+        with open(outdir / RETOMADA / RETOMADOS, "a", encoding="utf-8") as f:
+            f.write(fp.name + "\n")
         return fp
     return None
 

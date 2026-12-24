@@ -107,6 +107,7 @@ def _ler_json(p: Path) -> dict:
 
 DONOS = Path("_retomada") / "donos.json"        # onde `tools/sei_integra_completa.py` o grava. Até 23/12/2026 líamos a raiz da
 #                                                 pasta: a trava do arquivo de outro documento nunca disparou
+RETOMADOS = Path("_retomada") / "retomados.txt"   # idem: os que voltaram da rodada anterior com a data de agora
 
 
 def donos_por_sha(con, processo: str) -> dict[str, set[str]]:
@@ -121,7 +122,7 @@ def apurar(outdir: Path, ja_tinha: set[str], restritos: set[str], conhecidos: di
            desde: float = 0.0) -> dict:
     """Do manifesto da captura: versões novas (doc_id, i, arquivo, sha256, id_documento, título), omitidos e o resumo
     da conferência por marcador. `ja_tinha` = doc_id com versão ANTES desta captura (o delta os pulou de propósito).
-    Arquivo que JÁ ESTAVA na pasta (mais velho que `desde`) e cujos bytes o PG conhece como de OUTRO documento
+    Arquivo que JÁ ESTAVA na pasta (mais velho que `desde`, ou trazido de `_retomada/`, que ganha data nova) e cujos bytes o PG conhece como de OUTRO documento
     (`conhecidos`) não vira versão deste e sai do lugar (`_trocados/`): em 23/12/2026 a pasta que misturava arquivos de
     dois nós tinha dado a «Ordem Bancária 2025OB0347» o conteúdo de um checklist. Baixado agora, os bytes iguais são o
     mesmo anexo juntado duas vezes, e valem."""
@@ -131,6 +132,7 @@ def apurar(outdir: Path, ja_tinha: set[str], restritos: set[str], conhecidos: di
         raise RuntimeError(f"captura sem manifesto/documentos em {outdir}")
     ids = DI.ids_documentos([{"titulo": e.get("titulo", ""), "i": e.get("i")} for e in entradas])
     donos = _ler_json(outdir / DONOS)
+    retomados = set((outdir / RETOMADOS).read_text(encoding="utf-8").split()) if (outdir / RETOMADOS).is_file() else set()
     versoes, omitidos, restr, sem_dono = [], [], [], []
     for k, e in zip(ids, entradas):
         idd = str(e.get("id_documento") or "")
@@ -140,7 +142,7 @@ def apurar(outdir: Path, ja_tinha: set[str], restritos: set[str], conhecidos: di
         if tem_arquivo and donos.get(fp.name) not in (None, idd):
             sem_dono.append(k)                  # arquivo de OUTRO documento no lugar: não vira versão deste
             tem_arquivo = False
-        elif tem_arquivo and fp.stat().st_mtime < desde and k not in (conhecidos or {}).get(sha, {k}):
+        elif tem_arquivo and (fp.stat().st_mtime < desde or fp.name in retomados) and k not in (conhecidos or {}).get(sha, {k}):
             sem_dono.append(k)
             (outdir / "_trocados").mkdir(exist_ok=True)
             fp.replace(outdir / "_trocados" / f"{fp.stem}.{sha[:12]}{fp.suffix}")
