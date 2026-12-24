@@ -123,6 +123,8 @@ def main() -> None:
     print(json.dumps(res, ensure_ascii=False))
     if res.get("rc"):
         raise SystemExit(res["rc"])            # coleta que falhou no job do fluxo = job que falhou
+    if res.get("pulado") and "--esperar" in args[1:]:
+        raise SystemExit(75)                   # 24/12/2026: pular saía como «feito» e 998 OBs ficaram 6 dias sem releitura
 
 
 if __name__ == "__main__":

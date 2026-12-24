@@ -85,3 +85,19 @@ def test_main_esperar_devolve_o_rc_da_coleta(monkeypatch):
     except SystemExit as e:
         rc = e.code
     assert vistos == {"nome": "status", "esperar": True} and rc == 3
+
+
+def test_pular_no_fluxo_e_adiar_nao_concluir(monkeypatch):
+    """24/12/2026: a releitura do status saía «feita» às 4h09 sem ler nada (fora da janela do SIAFE)."""
+    import pytest
+
+    from compliance_agent import host_siafe
+    from compliance_agent.aplicacao.estagios.legado import RC_ADIADO
+    monkeypatch.setattr(host_siafe, "exigir_autorizacao", lambda: None)
+    monkeypatch.setattr(A, "disparar", lambda nome, esperar=False: {"tarefa": nome, "pulado": "fora da janela"})
+    monkeypatch.setattr(A.sys, "argv", ["siafe_agenda", "status", "--esperar"])
+    with pytest.raises(SystemExit) as e:
+        A.main()
+    assert e.value.code == RC_ADIADO
+    monkeypatch.setattr(A.sys, "argv", ["siafe_agenda", "status"])      # fora do fluxo: pular não é erro
+    A.main()

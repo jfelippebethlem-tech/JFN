@@ -92,3 +92,27 @@ def test_c8_gerencia_em_outro_orgao_cita_o_estatuto_do_estado(cargo, fonte, cita
         assert ("Decreto-Lei RJ 220/1975" in r.evidencia[0]) is cita and "8.112" not in r.evidencia[0]
     else:
         assert not cita
+
+
+@pytest.mark.parametrize("texto, cargo, sim", [
+    ("REFORMA os militares abaixo relacionados, a saber: BELTRANO CORONEL 00/1 FULANO DE TAL CAPITÃO 00/2", "CAPITÃO BM", True),
+    ("TRANSFERE para a Reserva Remunerada os seguintes: FULANO DE TAL, Capitão PM, RG 1", "CAPITÃO PM", True),
+    ("FIXADOS os proventos de FULANO DE TAL, SUBTENENTE BM RG 1", "CORONEL PM", False),                     # homônimo
+    ("TRANSFERE para a Reserva Remunerada BELTRANO, Major PM. PROMOVE FULANO DE TAL, Capitão PM", "CAPITÃO PM", False),
+])
+def test_militar_na_reserva_ou_reformado(con, texto, cargo, sim):
+    _pub(con, "2022-01-11", texto)
+    assert bool(aposentado_desde(con, "8881839-1", "FULANO DE TAL", cargo, "EFETIVO")) is sim
+
+
+def test_c8_cotista_entre_dezenas_nao_e_critico_mas_diretor_e():
+    socios = [{"nome": f"MEDICO {i} SILVA", "doc": f"***1{i:05d}**", "qualificacao": "Sócio"} for i in range(30)]
+    socios.append({"nome": "FULANO DE TAL", "doc": "***026477**", "qualificacao": "Sócio"})
+
+    def roda(cargo):
+        return C8ServidorSocio().avaliar({
+            "processo": "x", "orgao_contratante": "FUNDACAO SAUDE", "socios": socios,
+            "servidores": [{"nome": "FULANO DE TAL", "cpf": "XX026477XXX", "orgao": "FUNDACAO SAUDE", "cargo": cargo,
+                            "vinculo": "EFETIVO", "fonte": "gesperj_estado", "competencia": "2026-05", "desde": "2026-05"}]})
+    medico, diretor = roda("MÉDICO"), roda("DIRETOR GERAL")
+    assert medico.score < diretor.score and "31 sócios" in medico.evidencia[0] and "31 sócios" not in diretor.evidencia[0]

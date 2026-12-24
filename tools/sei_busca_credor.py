@@ -206,7 +206,8 @@ def main() -> int:
             c.commit()
         finally:
             c.close()
-        print(f"  {cnpj} UG {ug} {ano}: {estado} · {n} achado(s) · {len(cands)} candidato(s) {cands[:4]}", flush=True)
+        print(f"  {cnpj} UG {ug} {ano}: {estado} · {n} achado(s) · {len(cands)} candidato(s) {cands[:4]}"
+              + (f" · motivo: {str(d.get('erro') or d.get('vm_guard') or '')[-160:]}" if estado == "erro" else ""), flush=True)
         if estado == "adiado_carga":
             break
     return 0

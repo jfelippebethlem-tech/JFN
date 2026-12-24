@@ -110,6 +110,7 @@ def _mesmo_orgao(contratante: str, servidor: dict) -> bool:
         return contratante in ugs_do_vinculo(servidor.get("orgao") or "", servidor.get("fonte") or "")
     return contratante == _norm(servidor.get("orgao"))
 
+_MUITOS_SOCIOS = 20      # empresas de médicos que têm de 24 a 148 sócios (medido em 24/12/2026)
 _DL_220 = ("Decreto-Lei RJ 220/1975, art. 40, V, 1 e 2 (servidor civil não participa de diretoria, gerência ou administração de "
            "empresa contratante ou fornecedora de órgão estadual)")
 
@@ -187,6 +188,8 @@ class C8ServidorSocio(Detector):
                     _norm(socio.get("qualificacao") or socio.get("qualificacao_txt")))),
                 "orgao_servidor": escolhido.get("orgao") or "",
                 "cargo": escolhido.get("cargo") or "", "vinculo": escolhido.get("vinculo") or "",
+                "direcao": bool(re.search(r"\b(DIRETOR|SUPERINTENDENTE|COORDENADOR|PRESIDENTE|SECRETARIO)\b",
+                                          _norm(escolhido.get("cargo")))),
                 "estatuto_rj": _estatuto_rj(escolhido),
                 "corroborado_por_cpf": corroborado,
                 "mesmo_orgao": _mesmo_orgao(orgao_contratante, escolhido),
@@ -194,6 +197,7 @@ class C8ServidorSocio(Detector):
             })
 
         res.valores = {"n_socios": len(socios), "n_achados": len(achados),
+                       "n_do_orgao": sum(a["mesmo_orgao"] for a in achados),
                        "homonimos_descartados": homonimos, "indeterminados_so_nome": so_nome,
                        "aposentados_antes_do_pagamento": aposentados,
                        "orgao_contratante_informado": bool(orgao_contratante)}
@@ -223,18 +227,23 @@ class C8ServidorSocio(Detector):
                                     "fornecedor")
             return res
 
-        # o mais grave manda: art. 9º primeiro, depois gerência, depois corroboração
-        achados.sort(key=lambda a: (not a["mesmo_orgao"], not a["gerencia"],
+        # o mais grave manda: art. 9º primeiro, depois quem dirige (o órgão ou a empresa), depois corroboração
+        achados.sort(key=lambda a: (not a["mesmo_orgao"], bool(a["aposentado"]), not (a["direcao"] or a["gerencia"]),
                                     not a["corroborado_por_cpf"]))
         a = achados[0]
         antes_da_folha = bool(ultimo_pagamento and a["na_folha_desde"] and ultimo_pagamento < a["na_folha_desde"])
         dono = bool(re.search("SOCIO|TITULAR|EMPRESARIO", _norm(a["qualificacao"])))
         impedido = a["mesmo_orgao"] and dono and not antes_da_folha and not a["aposentado"]
         if a["mesmo_orgao"]:
-            nivel = "critico" if impedido else "forte"
+            muitos_socios = len(socios) >= _MUITOS_SOCIOS and not a["direcao"] and not a["gerencia"]
+            nivel = "critico" if impedido and not muitos_socios else "forte"
             fundamento = "Lei 14.133/2021 art. 9º, §1º (agente público do órgão contratante, com ou sem gerência)"
             if a["gerencia"] and a["estatuto_rj"]:
                 fundamento += f"; {_DL_220}"
+            if muitos_socios:
+                fundamento += (f"; a empresa tem {len(socios)} sócios: é profissional que presta serviço como cotista, sem gerência "
+                               "nem direção no órgão. O que apurar é o conjunto: quantos empregados do órgão trabalham também "
+                               "pela empresa que ele paga")
             if not dono:
                 fundamento += "; é dirigente, sem cota declarada: conferir a natureza da entidade e o papel dele nela"
             if antes_da_folha:

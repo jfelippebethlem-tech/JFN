@@ -12,7 +12,8 @@ Três provas, pela matrícula (ID funcional), que não tem homônimo:
   • vaga aberta «conforme APOSENTADORIA» dele.
 Quem tem dois vínculos pode se aposentar de um só: o ato vale para o vínculo que ele cita («/1», «vínculo 02»); sem citar, só
 prova quando a folha tem um único vínculo efetivo com aquela matrícula.
-Militar não traz ID no ato: vale «proventos de NOME, … PM/BM», só para vínculo de PM ou BM.
+Militar não traz ID no ato: vale o NOME em «proventos de», em «TRANSFERE para a Reserva Remunerada» ou em «REFORMA os
+militares», só para vínculo de PM ou BM; o posto e a corporação ao lado têm de ser os dele (homônimo é comum).
 Sem prova = None, que é «não sei», nunca «está na ativa»: o Diário coletado não cobre tudo.
 """
 from __future__ import annotations
@@ -29,6 +30,30 @@ _ANTES = re.compile(r"(?:\bAPOSENTA(?:R|DO|DA)?\b[ ,]|(?i:proventos (?:mensais )
                     r"(?i:aposentadoria d[oae]+ (?:servidor|[A-Z]{3})))(?:(?!PROCESSO N|\bAPOSENTA).){0,220}$")
 _VINC = re.compile(r"^(?:\s*/\s*0?(\d)(?!\d)|,? v[íi]nculo 0?(\d)(?!\d))")
 _DEPOIS = re.compile(r"^[^;]{0,90}?(?:FIXADOS,? (?:com validade[^,]{0,40}, )?os proventos|conforme APOSENTADORIA)")
+
+
+_INATIVA = re.compile(r"TRANSFER(?:E|IR),? PARA [AE]? ?RESERVA|\bREFORMA(?:R)? (?:OS|O|A|EX)\b|RESERVA REMUNERADA PARA (?:A )?DE REFORMADO|"
+                      r"\bPROVENTOS D[EOA]S?\b")
+_POSTO = {"CORONEL": "(?<!TENENTE )CORONEL|(?<!TEN )CEL", "TENENTE CORONEL": "TENENTE CORONEL|TEN CEL", "MAJOR": "MAJOR|MAJ",
+          "CAPITAO": "CAPITAO|CAP", "TENENTE": "(?<!SUB )TENENTE(?! CORONEL)|TEN(?! CEL)", "SUBTENENTE": "SUBTENENTE|SUBTEN|SUB TENENTE",
+          "SARGENTO": "SARGENTO|SGT", "CABO": "CABO|CB", "SOLDADO": "SOLDADO|SD"}
+_OUTRO_ATO = re.compile(r"\b(?:NOMEIA|DESIGNA|EXONERA|PROMOVE|DISPENSA|CONCEDE|CONCEDO|AUTORIZO|AGREGA|REVERTE|CESSA|LICITA|INDEFIRO|"
+                        r"SECRETARIA DE ESTADO|DESPACHOS? D[OAE]|TORNA SEM EFEITO)\b")
+
+
+def _militar_inativo(texto: str, alvo: str, posto: str, corpo: str) -> bool:
+    """O último ato aberto antes do nome é o que leva à reserva ou à reforma?"""
+    t = normalizar_nome(texto)
+    for m in re.finditer(rf"\b{re.escape(alvo)}\b", t):
+        antes = t[:m.start()]
+        atos = list(_INATIVA.finditer(antes))
+        if not atos or _OUTRO_ATO.search(antes, atos[-1].end()):
+            continue
+        perto = t[max(0, m.start() - 45):m.end() + 45]
+        corpos = set(re.findall(r"\b[PB]M\b", perto))
+        if re.search(rf"\b(?:{_POSTO.get(posto, posto)})\b", perto) and (not corpos or corpo in corpos):
+            return True
+    return False
 
 
 def _junta(texto: str) -> str:
@@ -104,9 +129,11 @@ def aposentado_desde(con: sqlite3.Connection, matricula: str | None, nome: str |
                         return {"desde": data, "prova": f"lista de inativos do Rioprevidência no DOERJ de {data}"}
         if nome and re.search(r"\b[PB]M\b", cargo or ""):
             alvo = normalizar_nome(nome)
-            for data, t in _paginas(con, f'"proventos de {alvo}"'):
-                if re.search(rf"proventos de {re.escape(alvo)} ?, [^,.]{{0,40}}\b[PB]M\b", t):
-                    return {"desde": data, "prova": f"proventos de inatividade no DOERJ de {data}"}
+            corpo = re.search(r"\b[PB]M\b", cargo)[0]
+            posto = normalizar_nome(re.sub(r"\b[PB]M\b", "", cargo))
+            for data, t in _paginas(con, f'"{alvo}"'):
+                if _militar_inativo(t, alvo, posto, corpo):
+                    return {"desde": data, "prova": f"reserva, reforma ou proventos de inatividade no DOERJ de {data}"}
     except sqlite3.OperationalError:           # base sem o Diário indexado: não sei
         return None
     return None

@@ -1466,7 +1466,7 @@ rotinas:
     trava: data/locks/pericia_integral.lock
     concorrencia: [assinatura_claude]
     agenda:
-    - {cron: '*/20 * * * *'}
+    - {cron: '20 */6 * * *'}   # 24/12/2026: a fila própria está vazia desde 09/12 e cada volta custa ~3 min da VM-1 (era */20)
     origem: [vm1-cron-compliance-agent-pericia-integral-rodar]
     recursos: [llm]
     nos: [vm1]
@@ -3574,7 +3574,7 @@ rotinas:
     volta: {nos: [], nota: 'sem volta: lê o compliance.db da VM-1 e escreve a fila do PG'}
     nota: 'idempotente; reaplicar_contrato (yaml recarregado) devolve ao valor do contrato e a próxima rodada refaz. Desligar: tirar urgente: true da lente e rodar python -m tools.priorizar_urgentes --desfazer'
     agenda:
-    - {cron: '*/10 * * * *'}
+    - {cron: '6,36 * * * *'}   # 24/12/2026: ~2 min por volta na VM-1 saturada (era */10)
     origem: [dono-04-12-contratos-vigentes]
     efeito: {descricao: 'a linha final diz quantos jobs foram ajustados', log_contem: 'priorizar_urgentes: aplicado — '}
   graphify_retencao:

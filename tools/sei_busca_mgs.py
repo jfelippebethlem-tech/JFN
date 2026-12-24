@@ -124,8 +124,9 @@ async def main():
               return {tem_sbmPesquisar:!!b, botoes_pesquisar:todos};
             }""")
             # submit PROVADO: #sbmPesquisar uma vez + expect_navigation
+            # 24/12/2026: 35 s era pouco para CNPJ em texto livre em órgão grande: a página guardada ainda era o formulário
             try:
-                async with pg.expect_navigation(wait_until="domcontentloaded", timeout=35000):
+                async with pg.expect_navigation(wait_until="domcontentloaded", timeout=180000):
                     await pg.evaluate(r"""()=>{const b=document.querySelector('#sbmPesquisar');if(b){b.click();return;}const f=document.querySelector('#frmProtocoloPesquisa,form[action*=protocolo_pesquisar],form[action*=pesquisa]');if(f)f.submit();}""")
             except Exception as exc:  # sem navegação a espera por presença abaixo decide; fica o rastro
                 print(f"[busca_mgs] submit sem navegação: {str(exc)[:120]}", file=sys.stderr)
