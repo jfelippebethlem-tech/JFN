@@ -237,7 +237,8 @@ class C8ServidorSocio(Detector):
         if a["mesmo_orgao"]:
             muitos_socios = len(socios) >= _MUITOS_SOCIOS and not a["direcao"] and not a["gerencia"]
             nivel = "critico" if impedido and not muitos_socios else "forte"
-            fundamento = "Lei 14.133/2021 art. 9º, §1º (agente público do órgão contratante, com ou sem gerência)"
+            fundamento = ("Lei 14.133/2021 art. 9º, §1º (agente público do órgão contratante, com ou sem gerência); "
+                           "contrato regido pela Lei 8.666/1993: art. 9º, III")
             if a["gerencia"] and a["estatuto_rj"]:
                 fundamento += f"; {_DL_220}"
             if muitos_socios:
