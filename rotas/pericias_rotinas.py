@@ -139,9 +139,13 @@ def api_pericia_integral(processo: str = ""):
     from compliance_agent.pericia_integral_painel import detalhe
     import psycopg
     from compliance_agent import laudos_painel
+    from compliance_agent.aplicacao.estagios.pericia_ficha import sinais_e10
+    from compliance_agent.cpf_cnpj import mascarar_payload
     processo, falha = processo.strip()[:80], None
     try:
         r = laudos_painel.detalhe(processo) if processo else None
+        if r:      # achado de detector posterior ao laudo aparece na ficha sem refazer a perícia (24/12/2026)
+            r["sinais_detectores"] = mascarar_payload(sinais_e10(processo))
     except (psycopg.Error, OSError, RuntimeError) as exc:
         r, falha = None, type(exc).__name__
     if r is None:

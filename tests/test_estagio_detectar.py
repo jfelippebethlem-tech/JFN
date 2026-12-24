@@ -427,3 +427,35 @@ def test_e9_sem_linha_para_nenhum_item_reprova_o_efeito(pg, fonte):
     assert res.efeito["achados"] == 0 and res.efeito["resumo"]["itens"] == res.efeito["resumo"]["itens_sem_linha_e9"]
     assert D.ESTAGIO.efeito(payload, _ctx(did), res) is False
     assert "E9" in res.efeito["conferencia"]["entrada"]["motivo"]
+
+
+@precisa_pg
+def test_achado_novo_so_volta_a_pericia_de_quem_falta_ler(pg):
+    """24/12/2026: o sha do módulo mudou, todo achado parecia novo e cada processo já periciado voltaria ao E11."""
+    from types import SimpleNamespace as NS
+    con, _e9, e10, _v = pg
+    con.execute(f'CREATE SCHEMA "{e10}"')
+    con.execute(f'CREATE TABLE "{e10}".laudos_v2(processo text, vigente boolean, cobertura jsonb)')
+    con.execute(f'CREATE TABLE "{e10}".pericia_textos_lidos(processo text, sha text, texto_sha text)')
+    for p, n in (("lido", 3), ("lido-doc", 3), ("doc-novo", 3), ("vazio", 0)):
+        con.execute(f'INSERT INTO "{e10}".laudos_v2 VALUES (%s, true, jsonb_build_object(\'docs_julgados\', %s::int))', (p, n))
+    con.execute(f'INSERT INTO "{e10}".pericia_textos_lidos VALUES (\'lido-doc\', \'x\', \'d1\')')
+
+    def achado(proc, doc=None):
+        return NS(execucao=NS(resultado={"vinculo_processo": {"processos": [{"processo": proc}]}}), evidencias=[NS(documento_sha256=doc)])
+    assert D.a_periciar(con, e10, [achado("lido"), achado("lido-doc", "d1"), achado("doc-novo", "d9"), achado("vazio"),
+                                   achado("sem-laudo")]) == ["doc-novo", "sem-laudo", "vazio"]
+
+
+@precisa_pg
+def test_mudar_o_modulo_sem_mudar_o_achado_nao_manda_periciar(pg, fonte_com_processo, monkeypatch):
+    con, e9, e10, _veredito = pg
+    did = "e10.ob_antes_da_liquidacao"
+    payload = {"detector": did, "fonte": str(fonte_com_processo), "dsn": DSN, "esquema": e10, "esquema_e9": e9}
+
+    def pede():
+        return [e["chave"] for e in D.ESTAGIO.handler(payload, _ctx(did)).eventos if e["tipo"] == "achado_processo"]
+    assert pede() == ["010100/000007/2025"]
+    antes = D.versao_execucao(did)
+    monkeypatch.setattr(D, "versao_execucao", lambda _d: antes + "x")
+    assert pede() == []
