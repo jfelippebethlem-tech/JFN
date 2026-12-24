@@ -210,22 +210,35 @@ def na_porta_legado(rel: str, bancos: list | None = None) -> dict | None:
     return None
 
 
+def copia_no_cache(con, sha: str) -> Path | None:
+    """A cópia íntegra (sha conferido) que o cache da porta tem NESTE nó. Não é o original, mas prova o conteúdo."""
+    return next((Path(c) for _, c in BO.copias(con, sha) if "/jfn-frio/" in str(c) and Path(c).is_file()
+                 and T.sha256_arquivo(Path(c)) == sha), None)
+
+
 def na_porta_pelo_indice(con, sha: str, bancos: list | None = None) -> dict | None:
     """Original que o zelador já guardou em LOTE (tar), com cópia conferida: casa o caminho exato que `binario_onde`
-    registrou para este sha. 23/12/2026: de 200 presos «não está no disco», 189 estavam assim — o E7 só conhecia o PG."""
+    registrou para este sha. 23/12/2026: de 200 presos «não está no disco», 189 estavam assim — o E7 só conhecia o PG.
+    24/12/2026: quando só resta a cópia do cache, casa pelo md5 do conteúdo (o nome em `conteudo/<md5>.pdf`, ou o do
+    arquivo conferido aqui): 106 de 128 presos já estavam guardados, em pacote de outra pasta."""
     import sqlite3
-    caminhos = [str(c) for _, c in BO.copias(con, sha) if "/jfn-frio/" not in str(c)]
-    if not caminhos:
+    todos = [str(c) for _, c in BO.copias(con, sha)]
+    caminhos = [c for c in todos if "/jfn-frio/" not in c]
+    md5s = {Path(c).stem for c in todos if "/jfn-frio/conteudo/" in c}
+    if (cache := copia_no_cache(con, sha)) is not None:
+        md5s.add(md5_arquivo(cache))
+    if not caminhos and not md5s:
         return None
     if bancos is None:
         from compliance_agent import armazenamento as AR
         bancos = AR.bancos()
-    marcas = ",".join("?" * len(caminhos))
+    marcas, marcas5 = ",".join("?" * len(caminhos)), ",".join("?" * len(md5s))
     for db in bancos:
         c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)
         try:
             r = c.execute(f"SELECT m.chave, m.caminho, m.md5 FROM membros m JOIN copias c ON c.chave = m.chave "
-                          f"WHERE m.caminho IN ({marcas}) AND c.status = 'ok' LIMIT 1", caminhos).fetchone()
+                          f"WHERE (m.caminho IN ({marcas}) OR m.md5 IN ({marcas5})) AND c.status = 'ok' LIMIT 1",
+                          [*caminhos, *md5s]).fetchone()
         finally:
             c.close()
         if r:
@@ -319,7 +332,14 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                 ef = {"processo": processo, "doc_id": doc_id, "sha256": sha, "ja_na_porta": True, "porta": np_,
                       "liberado_bytes": 0, "versao": VERSAO}
                 return Resultado(efeito=ef, eventos=[])
-            raise RuntimeError(f"{processo} {doc_id}: original {sha[:12]} não está no disco e não há arquivamento")
+            # nenhum índice tem o conteúdo: a cópia íntegra do cache é a última que existe — guarda-se ela (24/12/2026)
+            pdf = copia_no_cache(con, sha) if sha and not ja else None
+            if pdf is None:
+                no = next((n for n, cam in BO.copias(con, sha) if n != ctx.no and n in (payload.get("nos") or [])
+                           and "/jfn-frio/" in str(cam)), None) if sha and not ja else None
+                if no and not any(n == ctx.no for n, _ in BO.copias(con, sha)):
+                    raise Adiado(f"{processo} {doc_id}: só resta a cópia do cache de {no} — espera ele reservar")
+                raise RuntimeError(f"{processo} {doc_id}: original {sha[:12]} não está no disco e não há arquivamento")
         motivo = ocr_pendente(con, processo, doc_id, sha, payload.get("rel"), raiz, obter_fila_legada())
         if motivo:
             raise OcrPendente(f"{processo} {doc_id}: {motivo} — o original fica na VM-2")

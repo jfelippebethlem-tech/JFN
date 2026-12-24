@@ -252,6 +252,43 @@ def test_original_guardado_em_lote_pelo_zelador_e_reconhecido_pelo_sha(tmp_path,
     assert E7.na_porta_pelo_indice(None, "a" * 64, bancos=[ok]) is None              # só cache não prova nada
 
 
+def test_so_resta_o_cache_e_o_indice_confirma_pelo_conteudo(tmp_path, monkeypatch):
+    """24/12/2026: 106 de 128 presos já estavam guardados, em pacote de outra pasta: o md5 do conteúdo os encontra."""
+    ok, ruim = _indice(tmp_path, "ok.db", "/outra/pasta/9.pdf"), _indice(tmp_path, "ruim.db", "/o/9.pdf", status="falhou")
+    monkeypatch.setattr(E7.BO, "copias", lambda con, sha: [("vm1", "/x/.cache/jfn-frio/conteudo/abc.pdf")])
+    assert E7.na_porta_pelo_indice(None, "a" * 64, bancos=[ruim, ok])["chave"] == "k1"
+    assert E7.na_porta_pelo_indice(None, "a" * 64, bancos=[ruim]) is None
+    cam = tmp_path / ".cache/jfn-frio/home/x/9.pdf"
+    cam.parent.mkdir(parents=True)
+    cam.write_bytes(b"%PDF unico")
+    monkeypatch.setattr(E7.BO, "copias", lambda con, sha: [("vm1", str(cam))])
+    sha = T.sha256_arquivo(cam)
+    assert E7.copia_no_cache(None, sha) == cam and E7.copia_no_cache(None, "b" * 64) is None   # sha errado não prova
+    monkeypatch.setattr(E7, "md5_arquivo", lambda p: "abc")
+    assert E7.na_porta_pelo_indice(None, sha, bancos=[ok])["chave"] == "k1"
+    assert E7.na_porta_pelo_indice(None, "b" * 64, bancos=[ok]) is None
+
+
+@precisa_pg
+def test_ultima_copia_no_cache_e_arquivada_e_nao_descartada(pg, tmp_path, monkeypatch):  # noqa: F811
+    """24/12/2026: 21 presos só existiam no cache da porta, fora de todo índice: guardar, nunca largar no cache."""
+    con, nome = pg
+    pdf = pdf_de(tmp_path / "001.pdf", ["nativa"])
+    rodar_e4(nome, tmp_path, pdf)
+    sha = T.sha256_arquivo(pdf)
+    cache = tmp_path / ".cache/jfn-frio/home/x/9.pdf"
+    cache.parent.mkdir(parents=True)
+    pdf.rename(cache)
+    monkeypatch.setattr(E7, "localizar", lambda *a, **k: None)
+    monkeypatch.setattr(E7, "na_porta_pelo_indice", lambda *a, **k: None)
+    monkeypatch.setattr(E7.BO, "copias", lambda c, s: [])
+    with pytest.raises(RuntimeError, match="não há arquivamento"):              # sem cópia em lugar nenhum: diz que falta
+        _e7(nome, tmp_path, pdf, sha, NuvemFalsa(), monkeypatch)
+    monkeypatch.setattr(E7.BO, "copias", lambda c, s: [("vm2", str(cache))])
+    r, ok = _e7(nome, tmp_path, pdf, sha, NuvemFalsa(), monkeypatch, ficha=2)
+    assert ok and r.efeito["conferido"] and r.efeito["origem"] == str(cache)
+
+
 def test_conferencia_do_achado_pelo_sha(tmp_path, monkeypatch):
     from compliance_agent import armazenamento as AR
     pdf = tmp_path / "integra_1/050.pdf"
