@@ -4,7 +4,7 @@
 A regra dura do spec P3: **item sem referência NÃO pontua sobrepreço**. Amostra insuficiente é
 `nao_avaliavel`, nunca zero e nunca achado. O outro ponto delicado é o gate anti-outlier: razão
 alta pode nascer de UM preço absurdamente baixo (erro de unidade no cadastro) e não de sobrepreço
-— por isso a razão só sustenta 'forte' se o maior preço também desviar da MEDIANA.
+— por isso o nível vem da distância do maior preço até a MEDIANA.
 
 Os testes injetam `achados` pré-computados (caminho previsto no docstring do detector), então
 nada aqui depende de `precos_extract` nem toca banco.
@@ -14,7 +14,7 @@ from __future__ import annotations
 import pytest
 
 from compliance_agent.detectores.base import ANCORAS, STATUS_VALIDOS
-from compliance_agent.detectores.p3_sobrepreco import P3Sobrepreco, _nivel_por_razao
+from compliance_agent.detectores.p3_sobrepreco import P3Sobrepreco, _nivel
 
 _P = {"processo": "ITEM-TESTE/0001"}
 
@@ -36,20 +36,21 @@ def _achado(razao: float, pct_med: float | None = None) -> list[dict]:
 ])
 def test_nivel_por_razao_sem_sinal_robusto(razao, esperado):
     """Sem `pct_vs_mediana` o comportamento é o legado: só a razão decide."""
-    assert _nivel_por_razao(razao) == esperado
+    assert _nivel(razao) == esperado
 
 
 @pytest.mark.parametrize("razao,pct_med,esperado", [
-    (5.0, 150.0, "forte"),   # razão alta E desvio robusto alto → forte de verdade
-    (5.0, 70.0, "medio"),    # razão alta mas desvio moderado → rebaixa
-    (5.0, 10.0, "fraco"),    # razão alta sem desvio robusto → é outlier BAIXO, não sobrepreço
-    (3.5, 60.0, "medio"),
-    (3.5, 20.0, "fraco"),
+    (5.0, 200.0, "forte"),   # 3 vezes a mediana
+    (5.0, 150.0, "medio"),   # 2,5 vezes
+    (5.0, 70.0, "fraco"),    # 1,7 vez
+    (5.0, 10.0, None),       # o que destoa é o preço BAIXO: não é sobrepreço
+    (3.5, 20.0, None),
+    (2.4, 140.0, "medio"),   # razão pequena, mas longe do preço de mercado
 ])
-def test_gate_anti_outlier_rebaixa_quando_a_mediana_nao_confirma(razao, pct_med, esperado):
-    """Razão 5× com o maior preço colado na mediana significa que o MENOR é que está errado
-    (erro de unidade: 'caixa' cadastrada como 'unidade'). Acusar sobrepreço aí é falso positivo."""
-    assert _nivel_por_razao(razao, pct_med) == esperado
+def test_nivel_e_a_distancia_ate_a_mediana(razao, pct_med, esperado):
+    """24/12/2026: a referência é o preço de mercado (mediana), não a proposta mais barata. Razão 5× com o maior preço
+    colado na mediana significa que o MENOR é que está errado ('caixa' cadastrada como 'unidade')."""
+    assert _nivel(razao, pct_med) == esperado
 
 
 # ───────────────────────────── invariante de honestidade ──────────────────────────────────────
@@ -94,10 +95,11 @@ def test_sobrepreco_forte_com_sinal_robusto():
     assert res.valores["item"] == "cartucho de toner"
 
 
-def test_razao_alta_sem_desvio_da_mediana_nao_vira_achado_forte():
+def test_razao_alta_sem_desvio_da_mediana_nao_vira_achado():
     """O caso do erro de unidade: 6× de razão, mas o maior preço mal desvia da mediana."""
     res = P3Sobrepreco().avaliar({**_P, "achados": _achado(6.0, 5.0)})
-    assert res.score == pytest.approx(ANCORAS["fraco"])
+    assert res.status == "descartado" and res.score == 0.0
+    assert "mediana" in res.motivo_refutacao
 
 
 def test_conta_quantos_itens_foram_flagrados():
@@ -106,9 +108,9 @@ def test_conta_quantos_itens_foram_flagrados():
     assert res.valores["n_itens_flagrados"] == 2
 
 
-def test_usa_o_primeiro_achado_que_e_o_de_maior_razao():
-    """`sobrepreco_interno` já devolve ordenado desc — o detector confia nisso."""
-    achados = _achado(9.0, 300.0) + _achado(2.1, 10.0)
+def test_usa_o_achado_mais_longe_da_mediana():
+    """`sobrepreco_interno` ordena pela razão; aqui manda a distância até a mediana."""
+    achados = _achado(12.0, 10.0) + _achado(9.0, 300.0)
     res = P3Sobrepreco().avaliar({**_P, "achados": achados})
     assert res.valores["razao_max_min"] == 9.0
 

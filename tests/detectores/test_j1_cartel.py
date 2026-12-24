@@ -6,7 +6,7 @@ O detector consome o retorno de `grafo_cartel.concentracao_por_grupo` e, opciona
 próprio docstring do detector indica), então nada aqui toca DuckDB nem o banco de produção.
 
 O ponto delicado: mercado restrito genuíno gera concentração SEM cartel. Concentração isolada,
-sem sócio-elo, não pode subir acima de 'medio' — senão o detector acusa toda UG que compra de
+sem disputa entre as empresas do grupo, não pode subir acima de 'medio' — senão o detector acusa toda UG que compra de
 poucos fornecedores porque só existem poucos.
 """
 from __future__ import annotations
@@ -20,8 +20,7 @@ from compliance_agent.detectores.j1_cartel import J1Cartel, _share
 def _conc(share: float, n_raizes: int, n_cnpjs_grupo: int, n_cnpjs: int = 40) -> dict:
     """Retorno sintético de `concentracao_por_grupo`.
 
-    `n_cnpjs_grupo > n_raizes` é o que materializa o SÓCIO-ELO: dois CNPJs de raízes distintas
-    colapsaram no mesmo grupo porque compartilham sócio.
+    `n_cnpjs_grupo > n_raizes` só diz que há FILIAL no grupo; o sócio em comum vem em `unido_por`.
     """
     return {"n_cnpjs": n_cnpjs, "n_grupos_multi": 1,
             "maior_grupo_multi": {"share": share, "n_raizes": n_raizes, "n_cnpjs": n_cnpjs_grupo}}
@@ -113,26 +112,40 @@ def test_concentracao_sem_socio_elo_nao_passa_de_medio():
     assert res.valores["socio_elo_presente"] is False
 
 
-# ───────────────────────────── sócio-elo: o achado forte ──────────────────────────────────────
+# ───────────────────────────── disputa entre empresas do grupo: o achado forte ──────
 
-def test_socio_elo_entre_raizes_distintas_e_critico():
-    """CNPJs de raízes diferentes unidos por sócio comum, concentrando a UG = concorrência fictícia."""
-    res = J1Cartel().avaliar({"ug": "133100", "concentracao": _conc(share=60.0, n_raizes=2,
-                                                                    n_cnpjs_grupo=5)})
+def _ctx(unido=("SOCIO TESTE",), **k) -> dict:
+    c = _conc(share=60.0, n_raizes=2, n_cnpjs_grupo=2)
+    c["maior_grupo_multi"]["unido_por"] = list(unido)
+    return {"ug": "133100", "concentracao": c, **k}
+
+
+def test_socio_em_comum_sem_disputa_medida_fica_em_medio():
+    """24/12/2026 (TCU 333/2015 e 2.531/2021-Plenário): sócio em comum, sozinho, não prova conluio. O único crítico do
+    acervo pela regra antiga era banco com as próprias controladas."""
+    res = J1Cartel().avaliar(_ctx())
     assert res.valores["socio_elo_presente"] is True
-    assert res.score >= ANCORAS["critico"] or res.score == pytest.approx(1.0)
+    assert res.score == pytest.approx(ANCORAS["medio"])
+    assert res.valores["certames_disputados_entre_si"] is None and "não medida" in res.motivo_refutacao
 
 
-# ───────────────────────────── rodízio como reforço ───────────────────────────────────────────
+def test_filial_nao_e_socio_em_comum():
+    res = J1Cartel().avaliar({"ug": "133100", "concentracao": _conc(share=60.0, n_raizes=2, n_cnpjs_grupo=5)})
+    assert res.valores["socio_elo_presente"] is False
 
-def test_rodizio_corrobora_e_eleva():
-    sem = J1Cartel().avaliar({"ug": "133100",
-                              "concentracao": _conc(share=70.0, n_raizes=3, n_cnpjs_grupo=3)})
-    com = J1Cartel().avaliar({"ug": "133100",
-                              "concentracao": _conc(share=70.0, n_raizes=3, n_cnpjs_grupo=3),
-                              "rodizio": {"indicio": True, "score": 0.7}})
-    assert com.score > sem.score
-    assert com.valores["rodizio_indicio"] is True
+
+def test_disputar_o_mesmo_item_e_forte_e_com_rodizio_critico():
+    forte = J1Cartel().avaliar(_ctx(co_disputas={"CERTAME-1": 2}))
+    critico = J1Cartel().avaliar(_ctx(co_disputas={"CERTAME-1": 2}, rodizio={"indicio": True, "score": 0.7}))
+    assert forte.score == pytest.approx(ANCORAS["forte"])
+    assert critico.score == pytest.approx(ANCORAS["critico"]) and critico.valores["rodizio_indicio"] is True
+
+
+def test_rodizio_do_orgao_sem_disputa_do_grupo_nao_eleva():
+    """O rodízio é medido no órgão inteiro: sem disputa entre as empresas DO GRUPO, não é prova contra elas."""
+    res = J1Cartel().avaliar(_ctx(co_disputas={}, rodizio={"indicio": True, "score": 0.7}))
+    assert res.score == pytest.approx(ANCORAS["medio"])
+    assert res.valores["rodizio_indicio"] is True and "não encontrada" in res.motivo_refutacao
 
 
 def test_rodizio_ausente_nao_derruba_o_detector():

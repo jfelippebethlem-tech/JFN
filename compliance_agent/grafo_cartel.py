@@ -341,6 +341,8 @@ def co_disputas(cnpjs: list[str]) -> dict[str, int] | None:
     {} = nada nas propostas LIDAS, que são uma parte dos certames — não prova que nunca disputaram."""
     import sqlite3 as _sq
     alvo = sorted({c for c in cnpjs if c})
+    if len({c[:8] for c in alvo}) < 2:
+        return None                         # sem duas empresas para comparar: não medido, nunca «não disputaram»
     try:
         con = _sq.connect(f"file:{_resolver_db()}?mode=ro", uri=True)
         try:
