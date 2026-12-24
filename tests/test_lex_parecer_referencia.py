@@ -107,3 +107,21 @@ def test_camada_subjetiva_so_opus_da_assinatura(monkeypatch):
     assert nada["estado"] == "INDISPONÍVEL"
     monkeypatch.setenv("JFN_LEX_SUBJETIVA", "0")
     assert lex_subjetiva.avaliar("alvo", [], [], [])["estado"] == "INDISPONÍVEL"
+
+
+def _linhas_estagio(tem_ne, tem_nl, ne=(), nl=()):
+    base = dict(_base([_ob("2025OB1", "2025-02-15", 1000.0)]), tem_ne=tem_ne, tem_nl=tem_nl, ne=list(ne), nl=list(nl))
+    G = {"financeiro": {"achados": [], "nome": "Financeiro", "emoji": "🟢", "rotulo": "VERDE", "just": "sem indício"}}
+    md = lp._secao_financeiro({"pagamentos": lf.pagamentos(base)}, {"execucao": lf.execucao(base), "base": base}, G, {})
+    return {k: next(x for x in md if x.startswith(f"| {k} (")) for k in ("Empenhado", "Liquidado")}
+
+
+def test_estagio_sem_fonte_sai_indisponivel_e_nao_zero():
+    # 24/12/2026: sem NE/NL na base (todo parecer de ÓRGÃO) o quadro 4.2 imprimia "0,00 | 0" ao lado de INDISPONÍVEL
+    for linha in _linhas_estagio(False, False).values():
+        assert "0,00" not in linha and "| 0 |" not in linha and linha.count("INDISPONÍVEL") == 1 and "(piso)" not in linha
+    # controle: com a fonte lida, o piso continua impresso com o valor e o estado de antes
+    doc = {"numero": "2025NE1", "ug_emitente": "133100", "status": "Contabilizado", "valor": 1500.0, "data": ""}
+    com = _linhas_estagio(True, True, ne=[doc], nl=[dict(doc, numero="2025NL1", valor=1200.0)])
+    assert "| 1.500,00 | 1 |" in com["Empenhado"] and "**PENDENTE** (piso)" in com["Empenhado"]
+    assert "| 1.200,00 | 1 |" in com["Liquidado"] and "**PENDENTE** (piso)" in com["Liquidado"]

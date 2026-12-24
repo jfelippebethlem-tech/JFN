@@ -25,97 +25,22 @@ import re
 import sqlite3
 from pathlib import Path
 
-from compliance_agent.detectores.p4_fracionamento import P4Fracionamento, limite_dispensa
+# a regra do art. 75 (natureza do objeto, inciso por valor, o que não é contratação, credor não licitável) é a do E10
+from compliance_agent.aplicacao.detectores.fracionamento_objeto import (
+    dispensa_por_valor as _dispensa_por_valor,
+    inciso_valor as _inciso_valor,  # noqa: F401 — reexportado para os testes do sweep
+    nao_fornecedor as _nao_fornecedor,
+    tipo_objeto as _tipo_obj,
+)
+from compliance_agent.detectores.p4_fracionamento import P4Fracionamento
 from compliance_agent.objeto_similaridade import ramo_atividade
 
 DB = Path(__file__).resolve().parent.parent / "data" / "compliance.db"
 OUT = Path(__file__).resolve().parent.parent / "output" / "sweep_fracionamento_tcerj.json"
 
-# obra/engenharia → limite do art. 75, I (maior); o resto cai em "compras" (II).
-# art. 75, I = obras, SERVIÇOS DE ENGENHARIA e manutenção de veículos. Reforma/impermeabilização são serviço de
-# engenharia (sweep 19/11/2026: ITERJ 2026 media duas reformas de cisterna contra o teto de COMPRAS); e "obra"
-# solta casava "MÃO DE OBRA" de serviço comum.
-_RE_OBRAS = re.compile(r"(?<!m[ãa]o de )\bobras?\b|engenharia|reforma|constru[çc][ãa]o|pavimenta|"
-                       r"impermeabiliza|manuten[çc][ãa]o\s+predial|manuten[çc][ãa]o\s+(?:de\s+)?ve[íi]culo", re.I)
-
 # quantos clusters extrair por (unidade, exercício): o P4 devolve só o MELHOR cluster; removemos as
 # contratações do achado e re-rodamos até descartar/esgotar (cap de segurança).
 _MAX_CLUSTERS_POR_GRUPO = 10
-
-
-# AQUISIÇÃO de material (ainda que "de construção") é COMPRA (art. 75, II), não obra (I): medido no sweep de
-# 19/11/2026 — "aquisição de material de construção civil" caía em 'obras' pela palavra "construção".
-_RE_AQUISICAO = re.compile(r"^\W*(?:o\s+presente\s+.{0,80}?objeto\s+a\s+)?(?:aquisi[çc][ãa]o|compra|"
-                           r"fornecimento\s+de\s+(?:materia|produto|equipamento))", re.I)
-
-
-def _tipo_obj(objeto: str | None) -> str:
-    t = (objeto or "").lower()
-    if _RE_AQUISICAO.search(t):
-        return "compras"
-    return "obras" if _RE_OBRAS.search(t) else "compras"
-
-
-# Fracionamento por VALOR só faz sentido em dispensa POR VALOR: Lei 14.133 art. 75 I/II ·
-# Lei 8.666 art. 24 I/II · Lei 13.303 art. 29 I/II. Dispensa por OUTRO fundamento (emergência
-# art. 75 VIII / 24 IV, locação, etc.) não é "fuga do teto" — é matéria do R5 (enquadramento),
-# não do P4. Sem esse filtro, o smoke da FSERJ agrupava dispensas emergenciais de R$ 60M+.
-_INCISOS_VALOR = {"I", "II", "1", "2"}
-
-
-def _inciso_valor(enquadramento: str | None) -> bool | None:
-    """True se o enquadramento cita inciso de dispensa POR VALOR (75/24/29, I ou II); False se cita
-    outro inciso; None se não parseável (texto livre do TCE-RJ é sujo)."""
-    t = re.sub(r"[\s.ºo°]+", "", (enquadramento or "").upper())
-    if not t:
-        return None
-    m = re.search(r"INC(?:ISO)?([IVX]+|\d+),?D?O?ART(?:IGO)?(?:75|24|29)", t)
-    if not m:
-        m = re.search(r"ART(?:IGO)?(?:75|24|29)[^A-Z0-9]{0,3}(?:INC(?:ISO)?)?([IVX]+|\d+)", t)
-    if not m:
-        return None
-    return m.group(1) in _INCISOS_VALOR
-
-
-# NÃO É CONTRATAÇÃO de objeto (não soma no art. 75 §1º): inscrição em evento/curso, anuidade de associação,
-# juros/multas e CREDENCIAMENTO por chamada pública (procedimento auxiliar, art. 79 — vários credenciados é o
-# desenho, não a fuga). Medido no sweep de 19/11/2026: FEC 2025/2026 (chamada pública, 9 e 20 credenciados),
-# UERJ (inscrições e anuidades) e GSI (juros e multas do INSS) acendiam como "fracionamento".
-_RE_NAO_CONTRATACAO = re.compile(
-    r"inscri[çc](?:[ãa]o|[õo]es)|anuidade|juros\s+e\s+multas|credenci|chamada\s+p[úu]blica|"
-    # 23/11/2026: dívida de exercício anterior (DEA) é pagar o que já foi consumido, não contratar; e consumo de
-    # luz/água/esgoto da distribuidora é serviço contínuo de concessionária (inexigibilidade), não fracionável.
-    # Medido: CODERTE 2025, INEA 2023, IVB 2023 e EMOP 2024 somavam conta de Light/Ampla/Energisa/Águas do Rio.
-    r"reconhecimento\s+de\s+d[íi]vida|exerc[íi]cios?\s+anteriores|\bDEA\b|"
-    r"consumo\s+de\s+(?:energia|[áa]gua)|fornecimento\s+de\s+energia|[áa]gua\s+e\s+(?:tratamento\s+de\s+)?esgoto",
-    re.I)
-
-
-def _nao_fornecedor(nome: str | None) -> bool:
-    from compliance_agent.entidades_gov import eh_nao_fornecedor
-    from compliance_agent.fracionamento_siafe import _CREDOR_NAO_LICITAVEL
-    n = (nome or "").strip()
-    return bool(n) and bool(_CREDOR_NAO_LICITAVEL.search(n) or eh_nao_fornecedor(n))
-
-
-def _dispensa_por_valor(afastamento: str | None, enquadramento: str | None,
-                        valor: float, exercicio: int, tipo_obj: str, objeto: str | None = None) -> bool:
-    """A contratação conta como DISPENSA por valor p/ o P4? Inexigibilidade → False; 'Pequenas
-    Compras' → True (por definição); inciso citado decide; sem inciso parseável, heurística
-    conservadora: só é candidata a fuga-de-teto se o valor CABE no teto vigente (dispensa por
-    valor acima do próprio teto é impossível — seria outro fundamento)."""
-    a = (afastamento or "").lower()
-    if "dispensa" not in a:
-        return False
-    if objeto and _RE_NAO_CONTRATACAO.search(objeto):
-        return False
-    if "pequenas compras" in a:
-        return True
-    iv = _inciso_valor(enquadramento)
-    if iv is not None:
-        return iv
-    limite = limite_dispensa(exercicio, tipo_obj)
-    return limite is not None and valor <= limite
 
 
 def _sem_nome_da_unidade(objeto: str | None, unidade: str | None) -> str:

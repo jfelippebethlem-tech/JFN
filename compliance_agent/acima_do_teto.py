@@ -14,15 +14,40 @@ não são remuneração mensal). Acúmulo LÍCITO (art. 37 XVI) tem teto por ví
 Honestidade: é **indício**, não acusação; cita a composição e a competência. `relatorio()` gera o porquê por servidor.
 """
 from __future__ import annotations
+
+import re
+
 from compliance_agent.reporting.intel_base import moeda
 
-# Subsídio Ministro do STF (CF 37 XI). ⚠ atualizado por lei — verificar o valor do exercício analisado.
-TETO_CF_37_XI = 46366.19  # vigente em ref. 2025/2026 (confirmar reajuste anual)
+# Subsídio mensal de Ministro do STF (CF 37 XI) — fonte ÚNICA, por competência: (primeiro mês, valor, ato, link). Cada
+# valor foi lido no próprio ato em 24/12/2026. O marco é o do EFEITO FINANCEIRO: a Lei 13.752 é de 27/11/2018, mas a
+# Resolução STF 628/2018 só a paga a partir de 1º/01/2019. Antes de 2015 não há valor conferido (INDISPONÍVEL). Lei
+# nova → linha nova, nunca editar a antiga.
+_PLANALTO = "https://www.planalto.gov.br/ccivil_03/"
+_LEI_14520 = _PLANALTO + "_ato2023-2026/2023/lei/L14520.htm"
+SUBSIDIO_STF = (
+    ("2015-01", 33763.00, "Lei 13.091/2015, art. 1º; Resolução STF 544/2015",
+     "https://www.stf.jus.br/ARQUIVO/NORMA/RESOLUCAO544-2015.PDF"),
+    ("2019-01", 39293.32, "Lei 13.752/2018, art. 1º; Resolução STF 628/2018, art. 2º",
+     "https://www.stf.jus.br/ARQUIVO/NORMA/RESOLUCAO628-2018.PDF"),
+    ("2023-04", 41650.92, "Lei 14.520/2023, art. 1º, I", _LEI_14520),
+    ("2024-02", 44008.52, "Lei 14.520/2023, art. 1º, II", _LEI_14520),
+    ("2025-02", 46366.19, "Lei 14.520/2023, art. 1º, III", _LEI_14520),
+)
+TETO_CF_37_XI = SUBSIDIO_STF[-1][1]  # o vigente; mês passado → teto_da_competencia
 
 # chaves de verba que NÃO contam para o teto (parciais, casefold)
 _INDENIZATORIAS = ("indeniz", "diaria", "ajuda de custo", "auxilio", "ferias", "licenca premio",
                    "abono de permanencia", "abono permanencia", "terco de ferias", "1/3", "rra",
                    "retroativ", "exercicios anteriores", "verba indeniz")
+
+
+def teto_da_competencia(competencia: str | None) -> float | None:
+    """Teto do mês 'AAAA-MM'. None = INDISPONÍVEL: antes do primeiro ato conferido, ou competência sem mês."""
+    c = str(competencia or "").strip()
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", c):
+        return None
+    return next((valor for desde, valor, _, _ in reversed(SUBSIDIO_STF) if c >= desde), None)
 
 
 def _cf(s: str) -> str:
@@ -63,11 +88,17 @@ def classificar(bruto: float, componentes: dict | None = None, teto: float = TET
             "excesso_sobre_teto": excesso}
 
 
-def analisar(registros: list[dict], teto: float = TETO_CF_37_XI) -> dict:
-    """registros: [{nome, orgao, cargo, vinculo, remuneracao_bruta, competencia, componentes?}]. Agrega + classifica."""
+def analisar(registros: list[dict], teto: float | None = None) -> dict:
+    """registros: [{nome, orgao, cargo, vinculo, remuneracao_bruta, competencia, componentes?}]. Agrega + classifica.
+    Sem `teto`, vale o da competência de cada registro; competência sem teto conferido é contada, não classificada."""
     achados = []
+    sem_teto = 0
     for r in registros or []:
-        cls = classificar(r.get("remuneracao_bruta"), r.get("componentes"), teto)
+        t = teto if teto is not None else teto_da_competencia(r.get("competencia"))
+        if t is None:
+            sem_teto += 1
+            continue
+        cls = classificar(r.get("remuneracao_bruta"), r.get("componentes"), t)
         if not cls.get("acima"):
             continue
         achados.append({**{k: r.get(k) for k in ("nome", "orgao", "cargo", "vinculo", "competencia")}, **cls})
@@ -77,11 +108,14 @@ def analisar(registros: list[dict], teto: float = TETO_CF_37_XI) -> dict:
     achados.sort(key=lambda a: -a["excesso_sobre_teto"])
     return {"ok": True, "n_acima_bruto": len(achados), "por_status": cont,
             "n_indicio": cont.get("INDICIO_SUPERSALARIO", 0), "achados": achados,
-            "leitura": _leitura(len(achados), cont, teto)}
+            "n_teto_indisponivel": sem_teto, "leitura": _leitura(len(achados), cont, teto, sem_teto)}
 
 
-def relatorio(reg: dict, teto: float = TETO_CF_37_XI) -> str:
-    """Relatório (o PORQUÊ) de um servidor acima do teto."""
+def relatorio(reg: dict, teto: float | None = None) -> str:
+    """Relatório (o PORQUÊ) de um servidor acima do teto (sem `teto`, o da competência do registro)."""
+    teto = teto if teto is not None else teto_da_competencia(reg.get("competencia"))
+    if teto is None:
+        return f"{reg.get('nome')}: teto INDISPONÍVEL para a competência {reg.get('competencia')} — não classificado."
     cls = classificar(reg.get("remuneracao_bruta"), reg.get("componentes"), teto)
     if not cls.get("acima"):
         return f"{reg.get('nome')}: dentro do teto (R$ {moeda(reg.get('remuneracao_bruta', 0))} ≤ R$ {moeda(teto)})."
@@ -99,13 +133,15 @@ def relatorio(reg: dict, teto: float = TETO_CF_37_XI) -> str:
     return "\n".join(L)
 
 
-def _leitura(n: int, cont: dict, teto: float) -> str:
+def _leitura(n: int, cont: dict, teto: float | None, sem_teto: int = 0) -> str:
+    ref = f"R$ {moeda(teto)}" if teto is not None else "subsídio do STF na competência"
+    nota = f" Teto INDISPONÍVEL para a competência de {sem_teto} registro(s): não classificados." if sem_teto else ""
     if not n:
-        return f"Nenhum registro acima do teto (R$ {moeda(teto)}) na amostra (ou base sem remuneração)."
+        return f"Nenhum registro acima do teto ({ref}) na amostra (ou base sem remuneração).{nota}"
     ind = cont.get("INDICIO_SUPERSALARIO", 0)
     rra = cont.get("RRA_RETROATIVO_PROVAVEL", 0)
     ver = cont.get("VERIFICAR", 0)
-    return (f"**{n}** registro(s) com bruto acima do teto (R$ {moeda(teto)}). **Bruto > teto NÃO é ilegal por si** "
+    return (f"**{n}** registro(s) com bruto acima do teto ({ref}). **Bruto > teto NÃO é ilegal por si** "
             f"(CF 37 §11): destes, **{rra}** são provável **RRA/retroativo** (não mensal), **{ver}** precisam da "
             f"**composição** (indenizatórias/abono podem explicar) e **{ind}** têm **indício de supersalário** "
-            "(acima do teto mesmo excluindo indenizatórias). Puxar o contracheque detalhado para o 'porquê'.")
+            "(acima do teto mesmo excluindo indenizatórias). Puxar o contracheque detalhado para o 'porquê'." + nota)

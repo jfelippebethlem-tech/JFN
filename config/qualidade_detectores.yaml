@@ -1762,7 +1762,7 @@ detectores:
     - hipotese: soma igual ao teto não excede (comparação estrita soma > limite)
       excluida_por: compliance_agent/detectores/p4_fracionamento.py:P4Fracionamento.avaliar
     - hipotese: credenciamento, inscrição, anuidade, juros/multas não são contratação de objeto
-      excluida_por: tools/sweep_fracionamento_tcerj.py:_dispensa_por_valor
+      excluida_por: compliance_agent/aplicacao/detectores/fracionamento_objeto.py:dispensa_por_valor
     - hipotese: mesmo processo em grafias distintas ou irmão de sufixo com o mesmo valor (registro duplicado)
       excluida_por: tools/sweep_fracionamento_tcerj.py:carregar_grupos
     - hipotese: obra/serviço de engenharia (inciso I) somado com compra (inciso II) contra um teto só
@@ -5620,7 +5620,7 @@ detectores:
     controle_negativo: tests/test_sweep_fracionamento.py::test_sweep_dispensa_emergencial_nao_e_fracionamento
     hipoteses_inocentes:
     - hipotese: '''mão de obra'' não é obra'
-      excluida_por: tools/sweep_fracionamento_tcerj.py:_tipo_obj
+      excluida_por: compliance_agent/aplicacao/detectores/fracionamento_objeto.py:tipo_objeto
     dominio: dispensas por valor do espelho TCE-RJ (compras_diretas_tcerj)
     fp_medida: null
     estado: a_portar

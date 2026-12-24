@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import difflib
 
+from compliance_agent.collectors.formato import valor_inequivoco as _num
 from compliance_agent.detectores.base import (
     Detector,
     ResultadoDetector,
@@ -60,16 +61,6 @@ _RUBRICA_REDE = {
     "dispersao_natural": "ausente",     # aderentes dispersos → adesão legítima
     "concentracao_anomala": "forte",    # concentração com vínculo → vetor de investigação (cruzar C6)
 }
-
-
-def _num(v) -> float | None:
-    """Converte para float honesto: None/vazio/não-numérico → None (campo ausente ≠ 0)."""
-    if v is None or isinstance(v, bool):
-        return None
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
 
 
 def _similaridade(a: str, b: str) -> float:

@@ -12,17 +12,8 @@ Ver [[casos/iterj-mgs-clean-pagamentos]] e [[aprendizados/duplicidade-ob-compete
 from __future__ import annotations
 
 from collections import defaultdict
+from compliance_agent.collectors.formato import valor_exigido as _money
 from compliance_agent.reporting.intel_base import moeda
-
-
-def _money(s) -> float:
-    if isinstance(s, (int, float)):
-        return float(s)
-    s = str(s or "").strip().replace(".", "").replace(",", ".")
-    try:
-        return float(s)
-    except ValueError:
-        return 0.0
 
 
 def _comp_mm_aaaa(c: str) -> str:
@@ -44,6 +35,7 @@ def _mes_idx(comp: str) -> int | None:
 def detectar(obs: list[dict], favorecido: str = "", orgao: str = "") -> list[dict]:
     """`obs`: dicts com competencia, valor, re, pd (nl/numero_ob opcionais).
     Retorna red flags {favorecido,orgao,competencia,tipo_indicio,severidade,evidencia}. Indício ≠ acusação.
+    OB sem valor legível levanta `ValorIlegivel`: contá-la como 0 esconderia o mês dobrado (INDISPONÍVEL ≠ 0).
     """
     norm = []
     for o in obs:

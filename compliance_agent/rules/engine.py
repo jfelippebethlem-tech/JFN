@@ -30,14 +30,14 @@ from compliance_agent.database.models import (
     Alerta, Contrato, Empresa, EmpresaSocio, OrdemBancaria, Pessoa,
     PublicacaoDOERJ, RegistroFolha,
 )
-from compliance_agent.acima_do_teto import TETO_CF_37_XI, classificar as classificar_teto
+from compliance_agent.acima_do_teto import TETO_CF_37_XI, classificar as classificar_teto, teto_da_competencia
 from compliance_agent.credor_institucional import institucional
 from compliance_agent.reporting.intel_base import moeda
 from compliance_agent.rules.alerta import LoteAlertas
 
 
-# Teto remuneratório: o número é o da régua `acima_do_teto` (CF art. 37, XI), não uma cópia — o nome
-# antigo segue exportado porque tools/regravar_alertas_teto.py e os testes o importam daqui.
+# Teto remuneratório VIGENTE (a regra 3 usa o da competência): o número é o da régua `acima_do_teto` (CF art. 37, XI),
+# não uma cópia — o nome antigo segue exportado porque tools/regravar_alertas_teto.py e os testes o importam daqui.
 TETO_REMUNERATORIO_RJ = TETO_CF_37_XI
 
 # Empresa aberta há menos que isto ao contratar/receber é "empresa nova" (regras de contrato e de OB).
@@ -210,12 +210,16 @@ class MotorCompliance:
         """Detecta servidores com remuneração líquida acima do teto estadual."""
         if not competencia:
             return
+        teto = teto_da_competencia(competencia)
+        if teto is None:
+            logger.warning("rules.engine: teto remuneratório INDISPONÍVEL para %s — regra 3 não avaliada", competencia)
+            return
 
         acima_teto = (
             self.session.query(RegistroFolha)
             .filter(
                 RegistroFolha.competencia == competencia,
-                RegistroFolha.remuneracao_liquida > TETO_REMUNERATORIO_RJ,
+                RegistroFolha.remuneracao_liquida > teto,
             )
             .all()
         )
@@ -224,7 +228,7 @@ class MotorCompliance:
         # composição é VERIFICAR (média), ≥2,5× o teto é RRA provável (baixa); nunca "alta". Antes: 403 alertas
         # "alta" (53% dos "alta" do Início) pelo líquido cru.
         for reg in acima_teto:
-            cls = classificar_teto(reg.remuneracao_bruta or reg.remuneracao_liquida, None)
+            cls = classificar_teto(reg.remuneracao_bruta or reg.remuneracao_liquida, None, teto)
             if not cls.get("acima"):
                 continue
             pessoa = self.session.query(Pessoa).filter_by(cpf=reg.cpf).first() if reg.cpf else None
@@ -235,15 +239,15 @@ class MotorCompliance:
                 descricao  = (
                     f"'{reg.nome}' recebeu R$ {moeda(reg.remuneracao_liquida)} líquidos "
                     f"(R$ {moeda(reg.remuneracao_bruta)} brutos) em {competencia}; teto de referência "
-                    f"R$ {moeda(TETO_REMUNERATORIO_RJ)}. {cls['status']}: {cls['motivo']} "
+                    f"R$ {moeda(teto)}. {cls['status']}: {cls['motivo']} "
                     "(verba indenizatória não entra no teto — CF art. 37 §11). Indício a conferir, não acusação."
                 ),
                 evidencias = {
                     "nome": reg.nome, "cpf": reg.cpf,
                     "remuneracao": reg.remuneracao_liquida,
                     "remuneracao_bruta": reg.remuneracao_bruta,
-                    "teto": TETO_REMUNERATORIO_RJ,
-                    "excesso": reg.remuneracao_liquida - TETO_REMUNERATORIO_RJ,
+                    "teto": teto,
+                    "excesso": reg.remuneracao_liquida - teto,
                     "status_teto": cls["status"],
                 },
                 pessoa = pessoa,

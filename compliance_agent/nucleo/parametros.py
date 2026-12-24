@@ -32,6 +32,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from compliance_agent.acima_do_teto import SUBSIDIO_STF as _SUBSIDIO_STF
 from compliance_agent.limites_aditivo import ato_normativo as _ato_aditivo, teto_acrescimo as _teto_adit
 
 _TETO_ADITIVO_PADRAO = _teto_adit(None)
@@ -167,9 +168,9 @@ _PADRAO: list[Parametro] = [
     ),
     # Pessoal / teto
     Parametro(
-        "teto_remuneratorio_rj", 46_366.19, "reais",
-        "Teto remuneratório do funcionalismo do RJ (referência).",
-        "CF/88, art. 37, XI", "lei", minimo=30_000, maximo=60_000,
+        "teto_remuneratorio_rj", _SUBSIDIO_STF[-1][1], "reais",
+        "Teto remuneratório do funcionalismo do RJ (referência vigente; mês passado: acima_do_teto.teto_da_competencia).",
+        f"CF/88, art. 37, XI; {_SUBSIDIO_STF[-1][2]}", "lei", minimo=30_000, maximo=60_000,
     ),
     Parametro(
         "quid_pro_quo_janela_meses", 24, "contagem",
