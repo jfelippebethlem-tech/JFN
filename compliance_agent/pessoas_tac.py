@@ -55,7 +55,8 @@ _RX_TITULO_ATESTO = re.compile(r"ATESTADO DE REALIZACAO")
 _RX_AUTORIZA = re.compile(r"\bAUTORIZO (?:A|O) (?:PAGAMENTO|EMISSAO|LIQUIDACAO|DESPESA|EXECUCAO)|APROVO E AUTORIZO|SOLICITO A EMISSAO DA NOTA DE EMPENHO")
 PERTO = 12_000
 _RX_HORARIO = re.compile(r"((?:[A-ZÀ-Ú][A-ZÀ-Ú'.]{0,19} ){3,8})\d{1,2}:\d\d \d{1,2}:\d\d")
-_RX_ASSINA = re.compile(r"assinado\s+eletronicamente\s+por\s+([^,;\d]{8,90}),\s*([^,;]{3,90}),\s*em\s+(\d\d)/(\d\d)/(20\d\d)", re.I)
+# o cargo pode ter vírgula: «Presidente, Substituto» (24/12/2026: o substituto que atestava não era lido)
+_RX_ASSINA = re.compile(r"assinado\s+eletronicamente\s+por\s+([^,;\d]{8,90}),\s*([^;]{3,90}?),\s*em\s+(\d\d)/(\d\d)/(20\d\d)", re.I)
 _RX_DIRECAO = re.compile(r"\b(?:DIRETOR|SUPERINTENDENTE|PRESIDENTE|SUBSECRETARIO|SECRETARIO DE ESTADO)")
 
 
@@ -173,7 +174,7 @@ _SQL_LER = """SELECT DISTINCT ON (a.ate, a.pago, t.processo, t.doc_id) t.process
  ORDER BY a.ate DESC NULLS LAST, a.pago DESC, t.processo, t.doc_id, (t.tipo = 'ocr') DESC, t.id DESC"""
 
 
-REGRA = 2          # tac_lido.regra: subir quando a leitura passar a tirar outra coisa do documento; o já lido é relido
+REGRA = 3          # tac_lido.regra: subir quando a leitura passar a tirar outra coisa do documento; o já lido é relido
 
 
 def ler(con, prazo_s: float = 1500) -> dict:

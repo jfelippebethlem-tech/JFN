@@ -99,6 +99,10 @@ def test_c8_gerencia_em_outro_orgao_cita_o_estatuto_do_estado(cargo, fonte, cita
     ("TRANSFERE para a Reserva Remunerada os seguintes: FULANO DE TAL, Capitão PM, RG 1", "CAPITÃO PM", True),
     ("FIXADOS os proventos de FULANO DE TAL, SUBTENENTE BM RG 1", "CORONEL PM", False),                     # homônimo
     ("TRANSFERE para a Reserva Remunerada BELTRANO, Major PM. PROMOVE FULANO DE TAL, Capitão PM", "CAPITÃO PM", False),
+    ("torna pública a EXONERAÇÃO do Policial Militar FULANO DE TAL, SUBTEN PM RR, RG 1", "SUBTENENTE PM", True),
+    ("CONCEDO ao Subtenente BM RR FULANO DE TAL, RG 12.268", "SUBTENENTE BM", True),
+    ("CONCEDO ao Subtenente BM RR FULANO DE TAL, RG 12.268", "SUBTENENTE PM", False),                       # outra corporação
+    ("do extinto SUBTEN PM RR RG 65.340 BELTRANO. PROMOVE FULANO DE TAL, SUBTEN PM", "SUBTENENTE PM", False),
 ])
 def test_militar_na_reserva_ou_reformado(con, texto, cargo, sim):
     _pub(con, "2022-01-11", texto)

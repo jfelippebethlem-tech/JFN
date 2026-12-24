@@ -35,8 +35,9 @@ from compliance_agent.sei import acervo_texto
 from compliance_agent.sei.acervo_texto import normalizar
 
 # Rodapé de assinatura eletrônica do SEI-RJ, literal e estável desde o Decreto 48.209/2022.
+# O cargo pode ter vírgula («Presidente, Substituto»): sem isso a assinatura sumia (24/12/2026).
 _RE_ASSINATURA = re.compile(
-    r"assinado\s+eletronicamente\s+por\s+([^,]{3,80}?)\s*,([^,]{0,60}),\s*em\s+"
+    r"assinado\s+eletronicamente\s+por\s+([^,]{3,80}?)\s*,([^;]{0,90}?),\s*em\s+"
     r"(\d{2}/\d{2}/\d{4})(?:,\s*[àa]s\s*(\d{2}:\d{2}))?", re.I)
 
 _RE_ORDINAL_ADITIVO = re.compile(r"(\d{1,2})\s*[ºo°]\s*TERMO\s+ADITIVO", re.I)

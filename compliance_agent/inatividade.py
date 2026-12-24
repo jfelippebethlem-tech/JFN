@@ -12,7 +12,7 @@ Três provas, pela matrícula (ID funcional), que não tem homônimo:
   • vaga aberta «conforme APOSENTADORIA» dele.
 Quem tem dois vínculos pode se aposentar de um só: o ato vale para o vínculo que ele cita («/1», «vínculo 02»); sem citar, só
 prova quando a folha tem um único vínculo efetivo com aquela matrícula.
-Militar não traz ID no ato: vale o NOME em «proventos de», em «TRANSFERE para a Reserva Remunerada» ou em «REFORMA os
+Militar não traz ID no ato: vale o posto seguido de «PM RR» ou «PM REF» colado ao NOME, ou o NOME em «proventos de», em «TRANSFERE para a Reserva Remunerada» ou em «REFORMA os
 militares», só para vínculo de PM ou BM; o posto e a corporação ao lado têm de ser os dele (homônimo é comum).
 Sem prova = None, que é «não sei», nunca «está na ativa»: o Diário coletado não cobre tudo.
 """
@@ -44,6 +44,9 @@ _OUTRO_ATO = re.compile(r"\b(?:NOMEIA|DESIGNA|EXONERA|PROMOVE|DISPENSA|CONCEDE|C
 def _militar_inativo(texto: str, alvo: str, posto: str, corpo: str) -> bool:
     """O último ato aberto antes do nome é o que leva à reserva ou à reforma?"""
     t = normalizar_nome(texto)
+    sigla = rf"(?:{_POSTO.get(posto, posto)}) {corpo} (?:RR|REF)"     # «SUBTEN PM RR»: reserva remunerada; «REF»: reformado
+    if re.search(rf"\b{re.escape(alvo)} {sigla}\b|\b{sigla} (?:RG )?{re.escape(alvo)}\b", t):
+        return True
     for m in re.finditer(rf"\b{re.escape(alvo)}\b", t):
         antes = t[:m.start()]
         atos = list(_INATIVA.finditer(antes))

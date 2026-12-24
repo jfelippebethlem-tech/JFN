@@ -227,3 +227,8 @@ def test_filtro_por_empresa_e_por_processo_alcanca_as_tres_listas():
     r = {"itens": [], "padroes": [], "pessoas_tac": {k: [um, dois] for k in ("itens", "atesta_e_recebe", "atesto_depois")}}
     for f in ({"cnpj": "11.222.333/0001-44"}, {"processo": P}):
         assert all(Q.filtrar(r, **f)["pessoas_tac"][k] == [um] for k in ("itens", "atesta_e_recebe", "atesto_depois")), f
+
+
+def test_atesto_do_substituto_cargo_com_virgula():
+    t = "ATESTADO DE REALIZAÇÃO DOS SERVIÇOS. Documento assinado eletronicamente por Fulana de Tal Souza, Diretora, Substituta, em 08/01/2026, às 12:31"
+    assert PT.atestos(t) == [("FULANA DE TAL SOUZA", "DIRETORA SUBSTITUTA", "2026-01-08", "atestou")]

@@ -85,6 +85,34 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  assina_pela_empresa:
+    modulo: compliance_agent/assina_pela_empresa.py
+    simbolo: cruzar
+    afirma: Indício de servidor estadual da ativa que assina contrato ou aditivo pela empresa contratada
+    fonte:
+    - contrato_assina (PG, texto dos contratos do SEI)
+    - registros_folha
+    - ob_orcamentaria_siafe
+    grava: data/assina_pela_empresa.json
+    consome:
+    - /api/pericia/ilicitos
+    manchete: false
+    controle_positivo: tests/test_assina_pela_empresa.py::test_servidor_da_ativa_que_assina_pela_empresa_entra
+    controle_negativo: tests/test_assina_pela_empresa.py::test_saem_aposentado_exonerado_orgao_e_estatal
+    hipoteses_inocentes:
+    - hipotese: aposentado que a folha ainda chama de efetivo
+      excluida_por: compliance_agent/inatividade.py:aposentado_desde
+    - hipotese: autoridade que assina pelo Estado ao lado do CNPJ da empresa
+      excluida_por: compliance_agent/assina_pela_empresa.py:representantes
+    - hipotese: órgão, autarquia ou estatal que contrata com outro órgão
+      excluida_por: compliance_agent/assina_pela_empresa.py:cruzar
+    dominio: contratos e aditivos do SEI com texto lido e CPF do representante escrito; folha do Estado publicada a partir de 05/2026
+    fp_medida: null
+    estado: ativo
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   cge_confronto:
     modulo: compliance_agent/cge_confronto.py
     simbolo: confrontar

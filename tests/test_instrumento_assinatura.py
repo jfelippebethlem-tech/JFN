@@ -43,6 +43,11 @@ def test_le_as_assinaturas_do_rodape_do_sei():
     assert ass[0]["data"] == "16/05/2024"
 
 
+def test_cargo_com_virgula_nao_some_com_a_assinatura():
+    d = _doc("X", "contrato", "corpo", [("Fulano de Tal Souza", "Presidente, Substituto", "08/01/2026", "12:31")])
+    assert [a["nome"] for a in IA.assinaturas(d["texto"])] == ["Fulano de Tal Souza"]
+
+
 def test_documento_sem_rodape_devolve_lista_vazia_sem_quebrar():
     assert IA.assinaturas("texto qualquer sem rodapé") == []
 

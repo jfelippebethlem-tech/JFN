@@ -1947,6 +1947,42 @@ rotinas:
     - {cron: '5 1,7,13,19 * * *'}
     origem: [novo-20261224-pessoas-tac]
     efeito: {descricao: 'data/pessoas_tac.json regravado', log_contem: 'pessoas_tac: \{"pessoas"'}
+  assina_pela_empresa_ler_vm2:
+    estagio: E17
+    descricao: 'Contratos e aditivos com texto na vm2: quem assina pela empresa (só o que mudou; guarda 6 dígitos do CPF)'
+    comando: ['{py}', -m, compliance_agent.assina_pela_empresa, ler]
+    nos: [vm2]
+    timeout_s: 2400
+    trava: data/locks/assina_pela_empresa_ler.lock
+    recursos: [cpu_leve]
+    agenda:
+    - {cron: '20 2,14 * * *'}
+    origem: [novo-20261224-assina-pela-empresa]
+    efeito: {descricao: 'contratos lidos, ausentes neste nó e que faltam', log_contem: 'assina_pela_empresa: \{"lidos"'}
+  assina_pela_empresa_ler_itcampo:
+    estagio: E17
+    descricao: 'Contratos e aditivos com texto na itcampo: quem assina pela empresa (só o que mudou; guarda 6 dígitos do CPF)'
+    comando: ['{py}', -m, compliance_agent.assina_pela_empresa, ler]
+    nos: [itcampo]
+    timeout_s: 2400
+    trava: data/locks/assina_pela_empresa_ler.lock
+    recursos: [cpu_leve]
+    agenda:
+    - {cron: '20 3,15 * * *'}
+    origem: [novo-20261224-assina-pela-empresa]
+    efeito: {descricao: 'contratos lidos, ausentes neste nó e que faltam', log_contem: 'assina_pela_empresa: \{"lidos"'}
+  assina_pela_empresa_cruzar:
+    estagio: E17
+    descricao: 'Quem assina contrato pela empresa × folha do Estado: servidor da ativa que representa a contratada'
+    comando: ['{py}', -m, compliance_agent.assina_pela_empresa, cruzar]
+    nos: [vm1]
+    timeout_s: 900
+    trava: data/locks/assina_pela_empresa_cruzar.lock
+    recursos: [cpu_leve]
+    agenda:
+    - {cron: '35 4,16 * * *'}
+    origem: [novo-20261224-assina-pela-empresa]
+    efeito: {descricao: 'data/assina_pela_empresa.json regravado', log_contem: 'assina_pela_empresa: \{"itens"'}
   indice_binarios_vm2:
     estagio: E17
     descricao: 'Índice de onde está cada binário (vm2): registra arquivo novo e corrige o que mudou de conteúdo no mesmo caminho (23/12/2026: na VM-3, 8.874 linhas erradas e 10.055 arquivos fora do índice — «não está no disco» falso)'
