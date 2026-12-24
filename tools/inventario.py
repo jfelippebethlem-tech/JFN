@@ -48,13 +48,16 @@ def merece_hash(p: Path) -> bool:
     return bool(set(suf) & HASH_EXT) or ".bak" in p.name.lower()
 
 
-def varrer(con, no: str, raizes: list[Path], log=print, hash_=None) -> dict:
+def varrer(con, no: str, raizes: list[Path], log=print, hash_=None, reabrir=None) -> dict:
     """Upsert de cada arquivo das raízes; sha só do que mudou (tamanho/data); o não visto ganha `sumido_em`.
 
     Memória limitada (9/12/2026): carregava o inventário INTEIRO do nó num dicionário antes de olhar o disco — com os
     1,95 milhão de linhas da VM-1 passou de 1 GB (o teto do recurso `disco`) e o job morreu por OOM em 6, 7, 8 e 9/12
     antes de gravar a 1ª linha. Agora compara lote a lote (só os caminhos do lote vêm do banco) e «sumido» é o que,
-    sob as raízes, não foi visto nesta varredura (visto_em anterior ao início)."""
+    sob as raízes, não foi visto nesta varredura (visto_em anterior ao início).
+
+    `reabrir` devolve conexão nova: em 24/12/2026 ela se perdeu parada durante o sha e 2h20 de varredura foram embora."""
+    import psycopg
     if hash_ is None:
         from compliance_agent.aplicacao.estagios.binario_onde import sha256_arquivo as hash_
     inicio = con.execute("SELECT clock_timestamp()").fetchone()[0]
@@ -64,11 +67,13 @@ def varrer(con, no: str, raizes: list[Path], log=print, hash_=None) -> dict:
     t0 = time.time()
 
     def gravar():
+        nonlocal con
         if not pend:
             return
         antes = {c: (b, m, s) for c, b, m, s in con.execute(
             "SELECT caminho, bytes, mtime, sha256 FROM inventario_arquivo WHERE no = %s AND caminho = ANY(%s)",
             (no, [str(p) for p, _ in pend]))}
+        con.commit()          # não segura transação durante o sha, que em pacote de dezenas de GB leva horas
         lote = []
         for p, st in pend:
             cam = str(p)
@@ -86,12 +91,19 @@ def varrer(con, no: str, raizes: list[Path], log=print, hash_=None) -> dict:
                     except OSError:
                         r["erros"] += 1
             lote.append((no, cam, st.st_size, mtime, sha))
-        with con.cursor() as cur:
-            cur.executemany(
-                "INSERT INTO inventario_arquivo(no, caminho, bytes, mtime, sha256, visto_em, sumido_em) "
-                "VALUES (%s,%s,%s,%s,%s,now(),NULL) ON CONFLICT (no, caminho) DO UPDATE SET bytes=excluded.bytes, "
-                "mtime=excluded.mtime, sha256=excluded.sha256, visto_em=now(), sumido_em=NULL", lote)
-        con.commit()
+        for ultima in (reabrir is None, True):
+            try:
+                with con.cursor() as cur:
+                    cur.executemany(
+                        "INSERT INTO inventario_arquivo(no, caminho, bytes, mtime, sha256, visto_em, sumido_em) "
+                        "VALUES (%s,%s,%s,%s,%s,now(),NULL) ON CONFLICT (no, caminho) DO UPDATE SET bytes=excluded.bytes, "
+                        "mtime=excluded.mtime, sha256=excluded.sha256, visto_em=now(), sumido_em=NULL", lote)
+                con.commit()
+                break
+            except psycopg.OperationalError:          # o upsert se repete sem dano
+                if ultima or not con.closed:
+                    raise
+                con = reabrir()
         pend.clear()
 
     for raiz in raizes:
@@ -205,7 +217,8 @@ def main(argv: list[str] | None = None) -> int:
     con = E8._conectar_captura({})
     try:
         if a.cmd == "varrer":
-            print(f"inventario {a.no}:", varrer(con, a.no, [Path(os.path.expanduser(x)) for x in a.raiz]))
+            print(f"inventario {a.no}:", varrer(con, a.no, [Path(os.path.expanduser(x)) for x in a.raiz],
+                                                 reabrir=lambda: E8._conectar_captura({})))
         elif a.cmd == "buscar":
             for x in buscar(con, a.termo):
                 print(f"{x['no']:<11} {x['bytes']:>14,} {x['mtime'][:10]} {x['caminho']}"

@@ -88,3 +88,48 @@ def test_raiz_que_deixou_de_ser_varrida_sai_do_indice(pg, tmp_path):  # noqa: F8
     INV.varrer(con, "n1", [tmp_path], log=lambda *_: None)
     vivos = {c for (c,) in con.execute("SELECT caminho FROM inventario_arquivo WHERE no = 'n1' AND sumido_em IS NULL")}
     assert vivos == {str(tmp_path / "a.txt"), "/outra/raiz/recente.db"}
+
+
+@precisa_pg
+def test_nao_segura_transacao_enquanto_calcula_o_sha(pg, tmp_path):  # noqa: F811
+    """24/12/2026: sha de pacote grande levava horas com a transação parada; a conexão caía e o inventário falhava."""
+    from psycopg.pq import TransactionStatus
+    con, _ = pg
+    _arq(tmp_path / "a.db", b"v1")
+    estados = []
+
+    def hash_(_p):
+        estados.append(con.info.transaction_status)
+        return "0" * 64
+    INV.varrer(con, "vm2", [tmp_path], log=lambda *_: None, hash_=hash_)
+    assert estados == [TransactionStatus.IDLE]
+
+
+@precisa_pg
+def test_conexao_perdida_durante_o_sha_reabre_e_grava_o_lote(pg, tmp_path):  # noqa: F811
+    import psycopg
+    import pytest
+    con, _ = pg
+    esquema = con.execute("SHOW search_path").fetchone()[0]
+    con.commit()
+    _arq(tmp_path / "a.db", b"v1")
+
+    def nova():
+        c = psycopg.connect(con.info.dsn, password=con.info.password)
+        c.execute("SELECT set_config('search_path', %s, false)", (esquema,))
+        c.commit()
+        return c
+
+    def cai(c):
+        def hash_(_p):
+            con.execute("SELECT pg_terminate_backend(%s)", (c.info.backend_pid,))
+            con.commit()
+            return "0" * 64
+        return hash_
+    c = nova()
+    r = INV.varrer(c, "vm2", [tmp_path], log=lambda *_: None, hash_=cai(c), reabrir=nova)
+    assert r["hash"] == 1 and INV.buscar(con, "a.db")[0]["sha256"] == "0" * 64
+    (tmp_path / "b.db").write_bytes(b"v2")
+    c = nova()
+    with pytest.raises(psycopg.OperationalError):           # sem como reabrir, o erro aparece
+        INV.varrer(c, "vm2", [tmp_path], log=lambda *_: None, hash_=cai(c))

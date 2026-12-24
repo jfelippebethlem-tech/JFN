@@ -240,3 +240,13 @@ def test_tela_que_nao_abriu_num_dia_nao_derruba_a_passada(tmp_path):
     assert r["ok"] and r["dias"][0]["erro"] == "tela:RuntimeError" and len(v) == 2
     v, c, dias = _passada({2025: RuntimeError("x")}, [(2025, "01/02/2025")])
     assert not asyncio.run(S._recoletar_dias(dias, db=db, _coletar_dia=c))["ok"]      # nada relido não é sucesso
+
+
+def test_banco_ocupado_num_dia_nao_derruba_a_passada(tmp_path):
+    """18/12/2026: «database is locked» ao gravar um dia encerrou a rodada e os outros ficaram sem releitura."""
+    db = tmp_path / "c.db"
+    _base(db)
+    v, c, dias = _passada({2025: sqlite3.OperationalError("database is locked"), 2026: {"ok": True}},
+                          [(2025, "01/02/2025"), (2026, "02/09/2026")])
+    r = asyncio.run(S._recoletar_dias(dias, db=db, _coletar_dia=c))
+    assert r["ok"] and r["dias"][0]["erro"] == "tela:OperationalError" and len(v) == 2

@@ -241,7 +241,7 @@ async def _recoletar_dias(dias: list[dict], prazo: float | None = None, db=None,
             r = await _coletar_dia(ex, d["data"])
         except TimeoutError as e:       # browser ocupado por outra coleta: o dia volta na próxima passada
             r = {"ok": False, "erro": "navegador_ocupado", "detail": str(e)[:120]}
-        except (PWError, OSError, RuntimeError, ValueError, KeyError) as e:  # a tela que não abriu num dia não derruba os outros (fica registrado)
+        except (PWError, OSError, RuntimeError, ValueError, KeyError, sqlite3.OperationalError) as e:  # tela que não abriu ou banco ocupado num dia não derruba os outros (fica registrado)
             r = {"ok": False, "erro": f"tela:{type(e).__name__}", "detail": str(e)[:200]}
         if not r.get("ok"):
             feitos.append({"data": d["data"], "exercicio": ex, "ok": False, "erro": r.get("erro") or r.get("etapa")})
