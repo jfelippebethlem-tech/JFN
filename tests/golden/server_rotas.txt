@@ -73,10 +73,12 @@ GET /api/fiscal/recuperacao_judicial -> api_recuperacao_judicial
 GET /api/fiscal/taxa_por_unidade -> api_taxa_por_unidade
 GET /api/fiscal/zeros_sem_causa -> api_zeros_sem_causa
 GET /api/flags -> api_flags
+GET /api/fluxo/estagio/{eid} -> api_fluxo_estagio
 GET /api/fluxo/esteira -> api_fluxo_esteira
 GET /api/fluxo/evolucao -> api_fluxo_evolucao
 GET /api/fontes/frescor -> api_fontes_frescor
 GET /api/fontes/limites -> api_fontes_limites
+GET /api/fornecedores/explorador -> api_fornecedores_explorador
 GET /api/galaxia -> api_galaxia
 GET /api/galaxia/no -> api_galaxia_no
 GET /api/governo_couto -> api_governo_couto
