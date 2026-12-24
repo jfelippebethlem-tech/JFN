@@ -1789,6 +1789,20 @@ rotinas:
     - {cron: '35 3,15 * * *'}
     origem: [novo-20261224-leitura-certame]
     efeito: {descricao: 'certames lidos nesta rodada', log_contem: 'leitura_certame: [0-9]+ lido'}
+  leitura_unica:
+    estagio: E17
+    descricao: 'Leitura única: uma chamada por processo, sobre os fatos já extraídos, diz onde a perícia inteira vai primeiro (não descarta ninguém)'
+    comando: ['{py}', -m, tools.leitura_unica, --fila, '60']
+    env: {JFN_CLAUDE_ESPERA_S: '900'}
+    nos: [itcampo]
+    timeout_s: 3300
+    recursos: [cpu_leve]             # o motor tem as próprias vagas do claude (como leitura_certame)
+    nota: 'dono 24/12/2026: «quantas semanas de cota gastariamos pra fazer todas as pericias? isso tem que diminuir». Medido em 26 processos: peso
+      0,09 (perícia inteira 1,5 a 3), AUC 0,81, 43 de 46 fatos graves já nas suspeitas. Resultado em `leitura_unica` no PG da captura.'
+    agenda:
+    - {cron: '22 * * * *'}
+    origem: [novo-20261224-leitura-unica]
+    efeito: {descricao: 'processos lidos e perícias adiantadas nesta rodada', log_contem: 'leitura_unica: [0-9]+ lido'}
   alivio_disco_vm2:
     estagio: E17
     descricao: 'Alívio de disco (vm2): apaga do cache de captura o PDF com cópia conferida no arquivo frio; só age com o disco ≥ 80% (dono 12/12/2026: «nada é pra ficar sem storage»)'

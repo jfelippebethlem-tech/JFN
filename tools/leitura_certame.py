@@ -302,6 +302,7 @@ def rodar_fila(teto: int, seco: bool) -> int:
     from compliance_agent.aplicacao.estagios import fatos as E8
     from compliance_agent.aplicacao.estagios import periciar as P
     from compliance_agent.fluxo import fila
+    from compliance_agent.reporting.intel_base import moeda
     con = E8._conectar_captura({})
     con.autocommit = True
     try:
@@ -325,7 +326,7 @@ def rodar_fila(teto: int, seco: bool) -> int:
                 if r.get("motivo") != "resposta sem JSON":
                     gravar(con, r, dif)
                 lidos += 1
-                print(f"{p}: {r.get('julgamento') or r.get('motivo')} (diferença R$ {dif:,.2f})")
+                print(f"{p}: {r.get('julgamento') or r.get('motivo')} (diferença R$ {moeda(dif)})")
         finally:
             cf.close()
         print(f"leitura_certame: {lidos} lido(s)")
