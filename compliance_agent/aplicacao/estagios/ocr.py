@@ -1004,8 +1004,8 @@ def _efeito(payload: dict, ctx: Contexto, resultado: Resultado) -> bool:
 
 
 ESTAGIO = Estagio(handler=_handler, efeito=_efeito, recursos=["gpu"], prioridade=55,
-                  volta={"nos": ["vm2"], "nota": "GPU (Surya) no it-campo; sem ele, RapidOCR na CPU da VM-2 (§3.5 b)"})
-NOS = ["itcampo"]                                  # nó preferido do job (payload.nos); a volta acima é a VM-2
+                  volta={"nos": ["vm3", "vm2"], "nota": "GPU no it-campo; sem ele, RapidOCR na CPU da VM-3 e da VM-2 (§3.5 b)"})
+NOS = ["itcampo"]                                  # nó preferido do job (payload.nos); a volta acima são as VMs
 
 
 # ── ensaio: páginas/min de um executor sobre PDFs reais (cópias), sem PG ────────────────────────────────────────

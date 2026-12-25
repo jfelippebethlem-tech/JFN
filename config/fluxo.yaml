@@ -117,14 +117,14 @@ estagios:
     recursos: [gpu]
     nos: [itcampo]
     volta:
-      nos: [vm2]
+      nos: [vm3, vm2]             # 25/12/2026: a única vaga cpu_pesado da VM-2 fica com o E6 (vem antes, 50 < 55); a da VM-3 é só do OCR
       recursos: [cpu_pesado]
-      nota: 'CPU (RapidOCR/Tesseract) na VM-2: mais lento, nunca parado (~19 PDFs/dia, §16.1); a VM-2 não tem slot gpu'
+      nota: 'CPU (RapidOCR/Tesseract) na VM-3 e na VM-2: mais lento, nunca parado; as VMs não têm slot gpu'
     timeout_s: 7200
     prioridade: 55
     efeito: OCR gravado SÓ onde o texto estava vazio, com bbox e motor@versão
     depende: [E4]
-    sem_itcampo: CPU na VM-2
+    sem_itcampo: CPU na VM-3 e na VM-2
   E6:
     tipo: confirmar_ocr
     nome: Confirmar número do OCR
