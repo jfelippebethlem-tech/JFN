@@ -22,9 +22,12 @@ import pytest
 
 from compliance_agent.collectors.tcerj_licitantes import (
     DDL,
+    ROTAS,
+    ColetaIncompleta,
     coletar,
     contexto_certame,
     gravar,
+    main,
     normalizar,
 )
 
@@ -101,7 +104,23 @@ def test_corpo_que_nao_e_json_interrompe_sem_corromper():
     def buscar(_r, _p):
         raise ValueError("resposta não é objeto JSON")
 
-    assert list(coletar("perdedor", buscar=buscar)) == []
+    with pytest.raises(ColetaIncompleta, match="inicio=0"):
+        list(coletar("perdedor", buscar=buscar))
+
+
+def test_pagina_que_falha_no_meio_grava_o_que_veio_e_termina_em_erro(tmp_path, monkeypatch, capsys):
+    """25/12/2026: a 2ª página falhava, a coleta acabava ali e o comando dizia sucesso."""
+    def buscar(_rota, params):
+        if params["inicio"]:
+            raise TimeoutError("sem resposta")
+        chave = ROTAS["vencedor" if "vencedor" in _rota else "perdedor"][1]
+        return {chave: [{**_REG, "Resultado": "", "Participante": f"EMP {i}"} for i in range(1000)]}
+
+    monkeypatch.setattr("compliance_agent.collectors.tcerj_licitantes._buscar_http", buscar)
+    db = tmp_path / "t.db"
+    assert main(["--ano", "2024", "--db", str(db)]) == 1
+    assert "INCOMPLETA — perdedor: página inicio=1000" in capsys.readouterr().out
+    assert sqlite3.connect(db).execute("SELECT COUNT(*) FROM tcerj_licitante").fetchone()[0] == 2000
 
 
 def test_tipo_desconhecido_falha_alto():

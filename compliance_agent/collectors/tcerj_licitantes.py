@@ -103,6 +103,10 @@ def normalizar(reg: dict, resultado_padrao: str = "") -> dict | None:
     }
 
 
+class ColetaIncompleta(RuntimeError):
+    """A paginação parou antes do fim (página que falhou ou teto). As linhas já entregues valem; a coleta, não."""
+
+
 def _buscar_http(rota: str, params: dict) -> dict:
     import httpx
     r = httpx.get(f"{BASE_URL}/{rota}", params=params, timeout=120)
@@ -120,7 +124,7 @@ def coletar(tipo: str, *, ano: int | None = None, municipio: str | None = None,
             buscar: Callable[[str, dict], dict] | None = None) -> Iterator[dict]:
     """Itera registros normalizados de `vencedor` ou `perdedor`, paginando.
 
-    `buscar` é injetável para teste — nenhum teste desta casa toca a rede.
+    `buscar` é injetável para teste — nenhum teste desta casa toca a rede. Parou antes do fim → `ColetaIncompleta`.
     """
     if tipo not in ROTAS:
         raise ValueError(f"tipo desconhecido: {tipo!r} (use {tuple(ROTAS)})")
@@ -130,9 +134,7 @@ def coletar(tipo: str, *, ano: int | None = None, municipio: str | None = None,
     while True:
         if paginas >= teto_paginas:
             # teto atingido NÃO é "acabou": a base fica INCOMPLETA e o log diz (O4.11, 24/11/2026)
-            logger.warning("tcerj_licitantes: teto de %d páginas em %s sem fim de paginação — coleta INCOMPLETA",
-                           teto_paginas, rota)
-            return
+            raise ColetaIncompleta(f"teto de {teto_paginas} páginas em {rota} sem fim de paginação")
         paginas += 1
         params: dict[str, Any] = {"inicio": inicio, "limite": pagina}
         if ano:
@@ -141,11 +143,11 @@ def coletar(tipo: str, *, ano: int | None = None, municipio: str | None = None,
             params["municipio"] = municipio
         try:
             corpo = buscar(rota, params)
-        except Exception as exc:  # noqa: BLE001 — página que falha interrompe, não corrompe
-            logger.warning("tcerj_licitantes: página %s de %s falhou: %s", inicio, rota,
-                           str(exc)[:120])
-            return
-        registros = corpo.get(chave) or []
+        except Exception as exc:  # noqa: BLE001 — até 25/12/2026 saía daqui calada, e o comando terminava com sucesso
+            raise ColetaIncompleta(f"página inicio={inicio} de {rota} falhou: {str(exc)[:120]}") from exc
+        if chave not in corpo:      # o fim da lista vem como `{chave: [], "Count": 0}`; sem a chave é corpo de erro
+            raise ColetaIncompleta(f"página inicio={inicio} de {rota} veio sem '{chave}': {str(corpo)[:120]}")
+        registros = corpo[chave] or []
         if not registros:
             return
         # a API do TCE-RJ repete página cheia depois do fim (contratos_estado: 23,6 mi "ingeridos" para 40.620
@@ -325,7 +327,7 @@ def ranking_por_ente(con: sqlite3.Connection, *, ano: int | None = None,
     return saida
 
 
-def main(argv: list[str] | None = None) -> int:  # pragma: no cover
+def main(argv: list[str] | None = None) -> int:
     import argparse
 
     from compliance_agent.emendas.db import _DB_PADRAO
@@ -338,17 +340,24 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover
     a = ap.parse_args(argv)
 
     con = sqlite3.connect(a.db, timeout=60)
-    total = 0
+    total, falhas = 0, []
     try:
         for tipo in ("vencedor", "perdedor"):
-            linhas = list(coletar(tipo, ano=a.ano, municipio=a.municipio, limite_total=a.limite))
+            linhas: list[dict] = []
+            try:
+                for x in coletar(tipo, ano=a.ano, municipio=a.municipio, limite_total=a.limite):
+                    linhas.append(x)
+            except ColetaIncompleta as exc:       # o que veio é gravado; o comando termina em erro
+                falhas.append(f"{tipo}: {exc}")
             n = gravar(con, linhas)
             print(f"  {tipo}: {n} linhas")
             total += n
     finally:
         con.close()
     print(f"total: {total}")
-    return 0
+    for f in falhas:
+        print(f"INCOMPLETA — {f}")
+    return 1 if falhas else 0
 
 
 if __name__ == "__main__":  # pragma: no cover

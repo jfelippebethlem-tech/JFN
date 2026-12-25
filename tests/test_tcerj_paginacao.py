@@ -13,7 +13,7 @@ import sqlite3
 import pytest
 
 from compliance_agent.collectors import tcerj_aberto as ta
-from compliance_agent.collectors.tcerj_licitantes import coletar
+from compliance_agent.collectors.tcerj_licitantes import ColetaIncompleta, coletar
 
 
 def _mapper(r, agora):
@@ -109,11 +109,13 @@ def test_licitantes_pagina_repetida_encerra():
     assert len(chamadas) == 3
 
 
-def test_licitantes_teto_encerra_e_avisa(caplog):
+def test_licitantes_teto_encerra_e_avisa():
     def buscar(_rota, params):
         ini = params["inicio"]
         return {"LicitantesPerdedores": [_reg(i) for i in range(ini, ini + 10)]}
 
-    linhas = list(coletar("perdedor", pagina=10, teto_paginas=3, buscar=buscar))
+    linhas = []
+    with pytest.raises(ColetaIncompleta, match="teto de 3 páginas"):
+        for x in coletar("perdedor", pagina=10, teto_paginas=3, buscar=buscar):
+            linhas.append(x)
     assert len(linhas) == 30
-    assert "INCOMPLETA" in caplog.text
