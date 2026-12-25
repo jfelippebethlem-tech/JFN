@@ -793,6 +793,25 @@ async def _remover_limite(pg) -> str:
 TABLE_SCROLLER = "pt1:tblOBOrcamentaria:tabViewerDec::scroller"
 
 
+def _chave_linha(r: list, header: list) -> tuple[str, str] | None:
+    """(número, UG emitente) da linha, a identidade da OB; None = não é linha de OB. 25/12/2026: a colheita descartava a
+    repetida só pelo NÚMERO, que se repete entre unidades. Na consulta por DIA, 2026OB00885 da UG 590100 apagava a da 133100;
+    e a linha a menos ainda baixava a conta do dia cortado para aquém do platô (16/10: 972), que passava por completo."""
+    m = OB_RE.search(" ".join(r))
+    if not m:
+        return None
+    i = next((k for k, h in enumerate(header) if _LABEL2COL.get(_norm_label(h)) == "ug_emitente"), None)
+    ug = r[i] if i is not None and i < len(r) else next((c for c in r if re.fullmatch(r"\d{6}", c)), "")
+    return m.group(0), ug
+
+
+async def _total_declarado(pg) -> int | None:
+    """Quantas linhas o SIAFE diz que a consulta tem (`_rowCount` dos blocos da tabela); None = a tela não disse."""
+    n = await pg.evaluate(r"""()=>{const db=document.getElementById('""" + TABLE_DB + r"""');
+        const t=db&&db.querySelector('table[_rowCount]');return t?+t.getAttribute('_rowCount'):null;}""")
+    return int(n) if n and n > 0 else None
+
+
 async def _colher(pg, maxn: int, vistos: set, linhas: list, save_cb=None) -> list:
     """Colhe as OBs ROLANDO O CONTAINER VIRTUAL (`::scroller`, ~40000px), colhendo o corpo (`::db`) a cada
     passo. A tabela é virtualizada (só ~50 linhas no DOM por vez) e tem limite de 1000 registros por
@@ -813,9 +832,9 @@ async def _colher(pg, maxn: int, vistos: set, linhas: list, save_cb=None) -> lis
     async def _harvest():
         novos = 0
         for r in await pg.evaluate(js_rows):
-            m = OB_RE.search(" ".join(r))
-            if m and m.group(0) not in vistos and len([c for c in r if c]) >= 4:
-                vistos.add(m.group(0)); linhas.append(r); novos += 1
+            k = _chave_linha(r, header)
+            if k and k not in vistos and len([c for c in r if c]) >= 4:
+                vistos.add(k); linhas.append(r); novos += 1
         return novos
 
     await _harvest()  # 1ª janela (já no DOM)
@@ -854,9 +873,8 @@ def _ckpt_load(exercicio: int) -> tuple[set, list, list]:
             linhas = d.get("linhas", [])
             vistos = set()
             for r in linhas:
-                m = OB_RE.search(" ".join(r))
-                if m:
-                    vistos.add(m.group(0))
+                if k := _chave_linha(r, d.get("header", [])):
+                    vistos.add(k)
             return vistos, linhas, d.get("header", [])
     except Exception as exc:
         logger.debug("checkpoint de OBs (exercício %s) ausente ou ilegível em %s: %s", exercicio, _CKPT, exc)
@@ -1367,23 +1385,23 @@ async def coletar_por_ug_grande(exercicio=2026, ug="180100", headless=True, pref
                     work[:0] = [f"{pref}{d}" for d in range(10)]
                     continue
                 await _set_valor(pg, _F_VAL1_SEL, pref); await adf.wait(); await pg.wait_for_timeout(2200)
-                vistos, linhas = set(), []
                 # `_colher` DEVOLVE o cabeçalho ao vivo — e é ele que diz em que coluna está o
                 # número da OB. Este caminho passava `_COLS_SIAFE` (os nomes internos), que
                 # `_LABEL2COL` não reconhece: a ingestão caía no mapa POSICIONAL e, no SIAFE 1
                 # (19 colunas contra 23), tudo deslocava. Medido em 2026-08-09: as fatias entravam
                 # com `numero_ob` VAZIO, colapsavam todas na mesma chave primária e sobrava UMA
                 # linha por fatia — 100 OBs colhidas viravam 1 gravada, calada.
-                header = await _colher(pg, maxn, vistos, linhas, None)
+                header, vistos, linhas, total = await _colher_conferido(pg, maxn)
                 n = len(linhas)
-                if _fatia_capou(n, pref, exercicio):   # platô medido + limite de profundidade
+                if _fatia_capou(max(n, total or 0), pref, exercicio):   # platô medido + limite de profundidade
                     capped.add(pref); _save_ckpt()
                     work[:0] = [f"{pref}{d}" for d in range(10)]
                     print(f"  {ug} {exercicio} pref {pref}: {n} (CAP) → subdividindo", flush=True)
                 else:
                     if linhas:                          # ingere fatia COMPLETA
                         tot += ingerir(exercicio, header, linhas).get("ingeridas", 0)
-                        done.add(pref); _save_ckpt()
+                        if not total or n >= total:     # veio menos do que o SIAFE declara: grava, mas refaz depois
+                            done.add(pref); _save_ckpt()
                     # ZERO NÃO ENTRA NO CHECKPOINT. 24/10/2026: a UG 326100/2025 devolveu 0 em TODAS as fatias
                     # numa rodada e 1.000+ na seguinte, com o mesmo código — zero transitório. Gravado como
                     # `done`, ele escondia o par para sempre (conflito checkpoint × medidor). Re-consultar
@@ -1413,6 +1431,21 @@ async def coletar_por_ug_grande(exercicio=2026, ug="180100", headless=True, pref
             await _encerrar(pg, b)
 
 
+async def _colher_conferido(pg, maxn: int) -> tuple[list, set, list, int | None]:
+    """(cabeçalho, chaves, linhas, total declarado). Veio menos do que o SIAFE declara → rola de novo do topo, uma vez, somando."""
+    vistos, linhas = set(), []
+    header = await _colher(pg, maxn, vistos, linhas, None)
+    total = await _total_declarado(pg)
+    if total and len(linhas) < total:
+        outras: list = []
+        await _colher(pg, maxn, set(), outras, None)
+        for r in outras:
+            k = _chave_linha(r, header)
+            if k and k not in vistos:
+                vistos.add(k); linhas.append(r)
+    return header, vistos, linhas, total
+
+
 async def coletar_por_data(exercicio=2026, data="", headless=True, maxn=20000) -> dict:
     """VERIFICADOR/COMPLETADOR de DIA: coleta todas as OBs com Data Emissão = <data> (DD/MM/AAAA).
     Se o dia tiver >1000 OBs (cap), subdivide por Número 'começa com' prefixo (Data na linha 0 + Número
@@ -1440,12 +1473,12 @@ async def coletar_por_data(exercicio=2026, data="", headless=True, maxn=20000) -
             # 236 conferências (log do diário até 24/10/2026), enquanto 8 dias de 2026 ficaram parados no
             # platô do teto (981–997 OBs, entre eles 19 e 21/10). Colhe-se primeiro; se bateu no platô,
             # o que veio é ingerido (idempotente) e o dia é refeito por subdivisão de Número.
-            vistos, linhas = set(), []
-            header = await _colher(pg, maxn, vistos, linhas, None)   # cabeçalho VIVO
+            header, primeira, linhas, total = await _colher_conferido(pg, maxn)   # cabeçalho VIVO
             ing = ingerir(exercicio, header, linhas) if linhas else {"ingeridas": 0}
-            if len(linhas) < _FATIA_CAPOU:
-                return {"ok": True, "data": data, "estouro": False, "colhidas": len(linhas),
-                        "ingeridas": ing.get("ingeridas")}
+            if max(len(linhas), total or 0) < _FATIA_CAPOU:
+                inteiro = not total or len(linhas) >= total
+                return {"ok": inteiro, "data": data, "estouro": False, "colhidas": len(linhas), "declaradas": total,
+                        "ingeridas": ing.get("ingeridas"), **({} if inteiro else {"erro": "colheita_incompleta"})}
             # ESTOURO: >1000 no dia → subdivide por Número (linha 1). A linha nasce sozinha
             # depois da 1ª completa — esperar a PRESENÇA, como na coleta por UG grande.
             if not await _esperar_linha_filtro(pg, 1, adf):
@@ -1458,21 +1491,29 @@ async def coletar_por_data(exercicio=2026, data="", headless=True, maxn=20000) -
                 from compliance_agent import siafe_runner as _sr
             except Exception:
                 _sr = None
-            tot, work = 0, [f"{exercicio}OB{d}" for d in range(10)]
+            # Fatia que volta vazia ou curta não é fatia sem OB: a tela falha assim de passagem (UG 326100, 24/10/2026).
+            # O dia só sai completo se cada fatia fechou com o total declarado E tudo o que a 1ª colheita viu reapareceu.
+            tot, work, colhidas, curtas = 0, [f"{exercicio}OB{d}" for d in range(10)], set(), []
             while work:
                 if _sr:
                     _sr.refresh_lock()
                 pref = work.pop(0)
                 await _set_valor(pg, _F_VAL1_SEL, pref); await adf.wait(); await pg.wait_for_timeout(2000)
-                vistos, linhas = set(), []
-                header = await _colher(pg, maxn, vistos, linhas, None)   # cabeçalho VIVO, ver acima
-                n = len(linhas)
-                if _fatia_capou(n, pref, exercicio):
+                header, vistos, linhas, total = await _colher_conferido(pg, maxn)   # cabeçalho VIVO, ver acima
+                if _fatia_capou(max(len(linhas), total or 0), pref, exercicio):
                     work[:0] = [f"{pref}{d}" for d in range(10)]
-                elif linhas:
+                    continue
+                if total and len(linhas) < total:
+                    curtas.append(f"{pref}: {len(linhas)} de {total}")
+                colhidas |= vistos
+                if linhas:
                     tot += ingerir(exercicio, header, linhas).get("ingeridas", 0)
-            return {"ok": True, "data": data, "estouro": True, "ingeridas": tot,
-                    "detalhe": f">1000 OBs no dia {data} — coletado completo por subdivisão de Número"}
+            sumidas = primeira - colhidas
+            r = {"ok": not (curtas or sumidas), "data": data, "estouro": True, "colhidas": len(colhidas | primeira), "ingeridas": tot}
+            if r["ok"]:
+                return {**r, "detalhe": f">1000 OBs no dia {data} — coletado completo por subdivisão de Número"}
+            return {**r, "erro": "colheita_incompleta",
+                    "detail": f"fatias curtas: {curtas[:5]}; {len(sumidas)} OB da 1ª colheita não reapareceram na subdivisão"}
         finally:
             await _encerrar(pg, b)
 

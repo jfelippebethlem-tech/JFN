@@ -156,8 +156,8 @@ def test_estouro_do_dia_se_mede_no_colhido_nao_no_dom():
 
     fonte = inspect.getsource(M.coletar_por_data)
     assert "await _contar_linhas" not in fonte, "estouro decidido pelo DOM (~50 linhas renderizadas) de novo"
-    i_colhe = fonte.find("_colher(")
-    i_decide = fonte.find("len(linhas) < _FATIA_CAPOU")
+    i_colhe = fonte.find("_colher_conferido(")
+    i_decide = fonte.find("max(len(linhas), total or 0) < _FATIA_CAPOU")
     i_subdiv = fonte.find("_esperar_linha_filtro")
     assert 0 < i_colhe < i_decide < i_subdiv
 

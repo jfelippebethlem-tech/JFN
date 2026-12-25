@@ -165,7 +165,7 @@ def test_plato_ignora_dia_ja_verificado(tmp_path, monkeypatch):
     con.commit(); con.close()
     monkeypatch.setattr(R, "VERIFICADOS", tmp_path / "v.json")
     assert R.suspeitos(2026, db) == [("21/10/2026", 992), ("19/10/2026", 996)]
-    (tmp_path / "v.json").write_text('{"19/10/2026": {}}')
+    (tmp_path / "v.json").write_text(f'{{"19/10/2026": {{"regra": {R.REGRA}}}}}')
     assert R.suspeitos(2026, db) == [("21/10/2026", 992)]
 
 

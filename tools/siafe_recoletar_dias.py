@@ -22,6 +22,7 @@ import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
+from statistics import median
 
 _REPO = Path(__file__).resolve().parent.parent
 DB = _REPO / "data" / "compliance.db"
@@ -29,11 +30,16 @@ VERIFICADOS = _REPO / "data" / "siafe_dias_verificados.json"
 PLATO = (975, 1000)          # [min, max): faixa em que a colheita bate no teto (platô medido 980–997)
 
 
+REGRA = 2       # 25/12/2026: até a regra 1 a colheita por dia perdia a OB de número repetido em outra UG, e o dia era dado por
+                # conferido (17/03: 879 colhidas «estáveis» com 998 na base). Conferência antiga não vale: o dia volta à fila.
+
+
 def verificados() -> dict:
     try:
-        return json.loads(VERIFICADOS.read_text(encoding="utf-8"))
+        d = json.loads(VERIFICADOS.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    return {k: v for k, v in d.items() if v.get("regra") == REGRA}
 
 
 INCONCLUSIVOS = _REPO / "data" / "siafe_dias_inconclusivos.json"
@@ -57,7 +63,8 @@ def _contar(dia: str, exercicio: int, db: Path = DB) -> int:
 
 
 def suspeitos(exercicio: int | None = None, db: Path = DB) -> list[tuple[str, int]]:
-    """Dias do exercício com contagem no platô e ainda não verificados. `data_emissao` é TEXTO DD/MM/AAAA."""
+    """Dias do exercício ainda não verificados com contagem no platô, ou úteis com menos de 1/4 da mediana (16/11/2026: 101 OBs
+    de 6 UGs, dia mal visitado que o espelho TFE, parado em 01/10, não acusava). `data_emissao` é TEXTO DD/MM/AAAA."""
     ano = exercicio or datetime.now().year
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     try:
@@ -66,8 +73,27 @@ def suspeitos(exercicio: int | None = None, db: Path = DB) -> list[tuple[str, in
     finally:
         con.close()
     ok = verificados()
-    return sorted(((d, n) for d, n in rows if PLATO[0] <= n < PLATO[1] and d not in ok),
-                  key=lambda x: datetime.strptime(x[0], "%d/%m/%Y"), reverse=True)
+    uteis = {d: n for d, n in rows if _data(d).weekday() < 5}
+    ralo = median(uteis.values()) / 4 if len(uteis) >= 20 else 0
+    return sorted(((d, n) for d, n in rows if d not in ok and (PLATO[0] <= n < PLATO[1] or uteis.get(d, ralo) < ralo)),
+                  key=lambda x: _data(x[0]), reverse=True)
+
+
+def nunca_conferidos(exercicio: int | None = None, db: Path = DB) -> list[tuple[str, int]]:
+    """Os outros dias do exercício sem conferência pela regra em vigor, do mais novo ao mais antigo."""
+    ano = exercicio or datetime.now().year
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        rows = con.execute("SELECT data_emissao, COUNT(*) FROM ob_orcamentaria_siafe WHERE exercicio=? "
+                           "GROUP BY data_emissao", (ano,)).fetchall()
+    finally:
+        con.close()
+    fora = set(verificados()) | {d for d, _ in suspeitos(ano, db)}
+    return sorted(((d, n) for d, n in rows if d not in fora), key=lambda x: _data(x[0]), reverse=True)
+
+
+def _data(d: str) -> datetime:
+    return datetime.strptime(d, "%d/%m/%Y")
 
 
 async def recoletar(dias: list[str], exercicio: int) -> dict:
@@ -76,18 +102,21 @@ async def recoletar(dias: list[str], exercicio: int) -> dict:
     for d in dias:
         antes = _contar(d, exercicio)
         r = await M.coletar_por_data(exercicio, d)
-        out[d] = {k: r.get(k) for k in ("ok", "estouro", "ingeridas", "erro")} | {"antes": antes}
+        out[d] = {k: r.get(k) for k in ("ok", "estouro", "colhidas", "declaradas", "ingeridas", "erro", "detail")} | {
+            "antes": antes, "depois": _contar(d, exercicio)}
         # VERIFICADO SÓ COM PROVA: subdividiu (estouro) OU a colheita viu ao menos o que a base já tem.
         # Medido em 24/10/2026 no 17/03: colheu 879 com 998 na base — a rolagem parou antes do fim; marcar
         # como verificado seria declarar cura sem efeito. Fica inconclusivo, o sensor insiste e escala.
+        # …OU PROVADO: colheu tudo o que a tela do SIAFE declara (`declaradas`, 25/12/2026).
         # …OU ESTÁVEL: duas colheitas independentes, abaixo do teto, com o MESMO número provam que a visão por
         # data está completa. Medido em 24/10/2026: 17/03 deu 879 duas vezes (passo e espera diferentes) com
         # 998 na base — as 119 a mais vêm de outras coletas (dreno por UG), não de truncamento.
         n = r.get("ingeridas") or 0
         estavel = bool(r.get("ok")) and n < 980 and _ULT_INCONCLUSIVO.get(d) == n
-        if r.get("ok") and (r.get("estouro") or n >= antes or estavel):
+        provado = bool(r.get("declaradas")) and r.get("colhidas") == r["declaradas"]
+        if r.get("ok") and (r.get("estouro") or n >= antes or provado or estavel):
             ok[d] = {"quando": datetime.now().isoformat(timespec="seconds"), "estouro": r.get("estouro"),
-                     "ingeridas": n, "base": antes,
+                     "ingeridas": n, "base": antes, "regra": REGRA, "base_depois": _contar(d, exercicio),
                      "nota": "colheita estável em 2 rodadas; a base tem OBs de outras coletas" if estavel and n < antes
                      else ""}
             VERIFICADOS.write_text(json.dumps(ok, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -185,10 +214,10 @@ def main() -> int:
     if a.listar or not a.auto:
         print(json.dumps(sus, ensure_ascii=False))
         return 0
-    if sus:
-        asyncio.run(recoletar([d for d, _ in sus[:a.max]], ano))
+    if fila := (sus + nunca_conferidos(ano))[:a.max]:
+        asyncio.run(recoletar([d for d, _ in fila], ano))
     else:
-        print(f"[{datetime.now():%F %T}] nenhum dia no platô por verificar em {ano}")
+        print(f"[{datetime.now():%F %T}] todos os dias já conferidos pela regra {REGRA} em {ano}")
     return 0
 
 

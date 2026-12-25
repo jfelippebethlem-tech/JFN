@@ -1,0 +1,154 @@
+"""Coleta do SIAFE por DIA (25/12/2026). Faltavam 18 OBs do ITERJ (R$ 934.168,60) porque a colheita descartava a linha de
+número repetido em outra UG, e porque dia cortado ou fatia curta saíam como completos."""
+import asyncio
+import json
+import sqlite3
+
+import pytest
+
+from compliance_agent import siafe_ob_orcamentaria as M
+
+CAB = ["Número", "UG Emitente", "Data Emissão", "Status", "Credor", "Valor"]
+DIA = "15/10/2026"
+
+
+def _ob(n, ug, dia=DIA):
+    return [f"2026OB{n:05d}", ug, dia, "Contabilizado", "CG0000001", "10,00"]
+
+
+class Grade:
+    """Tabela virtual do ADF: 50 linhas por janela, teto de 1.000 por consulta, filtro por prefixo do número."""
+
+    def __init__(self, linhas, falha=None, declara=True):
+        self.todas, self.prefixo, self.y, self.falha, self.declara, self.voltas = linhas, "", 0, falha or {}, declara, {}
+
+    def _vis(self):
+        return [r for r in self.todas if r[0].startswith(self.prefixo)][:1000]
+
+    async def evaluate(self, js, *_):
+        v = self._vis()
+        if "::ch" in js:
+            self.y = 0
+            self.voltas[self.prefixo] = self.voltas.get(self.prefixo, 0) + 1
+            return CAB
+        if "_rowCount" in js:
+            return len(v) if self.declara and v else None
+        if "s.scrollTop=" in js:
+            self.y = int(js.split("s.scrollTop=")[1].split(";")[0])
+            return self.y
+        if "scrollHeight" in js:
+            return {"top": self.y, "sh": len(v) * 20, "ch": 700}
+        corte = self.falha.get(self.prefixo, {}).get(self.voltas.get(self.prefixo))
+        i = self.y // 20
+        return [r for k, r in enumerate(v) if i <= k < i + 50 and (corte is None or k < corte)]
+
+    async def wait_for_timeout(self, _):
+        return None
+
+
+@pytest.fixture
+def dia(monkeypatch, tmp_path):
+    db = tmp_path / "c.db"
+    monkeypatch.setattr(M, "_DB", db)
+
+    def rodar(grade):
+        class Loc:
+            async def count(self):
+                return 1
+
+        class Adf:
+            def __init__(self, _):
+                pass
+
+            async def boot(self):
+                pass
+            wait = boot
+
+        class Trava:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                return False
+
+        async def ok(*_a, **_k):
+            return {"ok": True}
+
+        async def browser(*_a, **_k):
+            return None, grade
+
+        async def valor(_pg, sel, v):
+            if sel == M._F_VAL1_SEL:
+                grade.prefixo = v
+
+        async def viva(_pg):
+            return False
+        grade.locator = lambda _s: Loc()
+        monkeypatch.setattr("playwright.async_api.async_playwright", Trava)
+        monkeypatch.setattr("compliance_agent.siafe_adf.AdfSync", Adf)
+        monkeypatch.setattr(M, "browser_lock_async", lambda **_k: Trava())
+        monkeypatch.setattr(M, "_novo_browser", browser)
+        monkeypatch.setattr(M, "_set_valor", valor)
+        monkeypatch.setattr(M, "_sessao_perdida", viva)
+        for f in ("_login_e_navegar", "_typeahead", "_encerrar", "_esperar_linha_filtro"):
+            monkeypatch.setattr(M, f, ok)
+        monkeypatch.setattr("compliance_agent.siafe_runner.refresh_lock", lambda *a, **k: None)
+        r = asyncio.run(M.coletar_por_data(2026, DIA))
+        con = sqlite3.connect(db)
+        return r, con.execute("SELECT COUNT(*) FROM ob_orcamentaria_siafe").fetchone()[0], con
+    return rodar
+
+
+def test_mesmo_numero_em_duas_ugs_no_mesmo_dia_sao_duas_obs(dia):
+    r, n, con = dia(Grade([_ob(k, "590100") for k in range(880, 900)] + [_ob(k, "133100") for k in range(885, 889)]))
+    assert (r["ok"], r["colhidas"], r["declaradas"], n) == (True, 24, 24, 24)
+    assert con.execute("SELECT COUNT(*) FROM ob_orcamentaria_siafe WHERE ug_emitente='133100'").fetchone()[0] == 4
+
+
+def test_dia_cortado_com_repetidas_subdivide_e_fecha(dia):
+    """16/10/2026: 972 distintas em 1.000 linhas ficavam abaixo do platô, e o dia cortado passava por completo."""
+    linhas = [_ob(k, ug) for k in range(100, 800) for ug in ("111111", "222222")]
+    r, n, _ = dia(Grade(linhas))
+    assert (r["ok"], r["estouro"], n) == (True, True, 1400)
+
+
+def test_rolagem_que_para_antes_e_refeita_do_topo(dia):
+    r, n, _ = dia(Grade([_ob(k, "111111") for k in range(300)], falha={"": {1: 120}}))
+    assert (r["ok"], n) == (True, 300)
+
+
+def test_colheita_menor_que_a_declarada_nao_sai_como_completa(dia):
+    r, n, _ = dia(Grade([_ob(k, "111111") for k in range(300)], falha={"": {1: 120, 2: 150}}))
+    assert (r["ok"], r["erro"], r["colhidas"], r["declaradas"], n) == (False, "colheita_incompleta", 150, 300, 150)
+
+
+def test_fatia_que_volta_vazia_na_subdivisao_e_acusada(dia):
+    """Sem total declarado, a prova é a 1ª colheita: o que ela viu tem de reaparecer na subdivisão."""
+    linhas = [_ob(k, "111111") for k in range(1200)]
+    r, n, _ = dia(Grade(linhas, falha={"2026OB001": {1: 0, 2: 0}}, declara=False))
+    assert (r["ok"], r["erro"]) == (False, "colheita_incompleta") and "100 OB" in r["detail"]
+
+
+def test_checkpoint_retoma_com_a_mesma_identidade(monkeypatch, tmp_path):
+    ck = tmp_path / "ck.json"
+    ck.write_text(json.dumps({"exercicio": 2026, "header": CAB, "linhas": [_ob(1, "111111"), _ob(1, "222222")]}))
+    monkeypatch.setattr(M, "_CKPT", ck)
+    assert M._ckpt_load(2026)[0] == {("2026OB00001", "111111"), ("2026OB00001", "222222")}
+
+
+def test_dia_quase_vazio_e_suspeito_e_conferencia_antiga_nao_vale(monkeypatch, tmp_path):
+    from tools import siafe_recoletar_dias as R
+    db = tmp_path / "c.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob TEXT, data_emissao TEXT, exercicio INT)")
+    uteis = [f"{d:02d}/10/2026" for d in range(1, 32) if R._data(f"{d:02d}/10/2026").weekday() < 5]
+    for d in uteis:
+        con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES ('x', ?, 2026)", [(d,)] * (10 if d == "16/10/2026" else 100))
+    con.execute("INSERT INTO ob_orcamentaria_siafe VALUES ('x', '17/10/2026', 2026)")       # sábado: vazio é normal
+    con.commit()
+    v = tmp_path / "v.json"
+    v.write_text(json.dumps({"16/10/2026": {"nota": "estável"}, "15/10/2026": {"regra": R.REGRA}}))
+    monkeypatch.setattr(R, "VERIFICADOS", v)
+    assert R.suspeitos(2026, db) == [("16/10/2026", 10)]
+    resto = [d for d, _ in R.nunca_conferidos(2026, db)]
+    assert "15/10/2026" not in resto and "16/10/2026" not in resto and len(resto) == len(uteis) - 1

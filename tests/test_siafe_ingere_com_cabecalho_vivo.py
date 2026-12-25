@@ -64,7 +64,7 @@ def test_caminhos_de_subdivisao_usam_o_cabecalho_vivo():
         fonte = inspect.getsource(fn)
         assert "ingerir(exercicio, _COLS_SIAFE" not in fonte, (
             f"{fn.__name__} voltou a ingerir com nomes internos no lugar do cabeçalho da tela")
-        assert "header = await _colher" in fonte, (
+        assert "header, vistos, linhas, total = await _colher_conferido" in fonte, (
             f"{fn.__name__} descartou o cabeçalho que `_colher` devolve")
 
 

@@ -316,7 +316,8 @@ recusa.
    00:00 UTC e a 2ª cópia vai para o próximo remoto grátis.
 2. **Cliente OAuth próprio do Drive** (tira o gargalo do cliente compartilhado): console.cloud.google.com → projeto
    novo "jfn-rclone" → APIs e serviços → ativar *Google Drive API* → Tela de consentimento OAuth (Externo, adicionar
-   o próprio e-mail como usuário de teste) → Credenciais → *ID do cliente OAuth* → tipo **App para computador** →
+   o próprio e-mail como usuário de teste) → Público-alvo → **Publicar app** (em «Teste» a autorização vence em 7 dias; botão
+   cinza = o Google exige página inicial e política de privacidade em «Branding») → não vincular faturamento → Credenciais → *ID do cliente OAuth* → tipo **App para computador** →
    copiar ID e segredo. Depois, num computador com navegador e rclone (o it-campo já tem rclone no WSL; no Windows,
    `rclone.exe`): `rclone authorize "drive" "<ID>" "<SEGREDO>"` → clicar em Permitir → colar o bloco `{...}` que
    aparece. Na VM-1 (o Claude faz): `rclone config update gdrive client_id=<ID> client_secret=<SEGREDO>
