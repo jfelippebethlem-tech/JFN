@@ -69,7 +69,7 @@ def test_republicacao_do_mesmo_termo_conta_uma_vez(con):
 
 def test_republicacao_com_outro_numero_conta_uma_vez(con):
     tac(con, 1, 178052.94, num="026/2025", emp="MEDSUR COMÉRCIO LTDA")
-    tac(con, 1, 178052.94, num="567/2025", emp="MEDSUR COM. LTDA", doe="2026-07-20")
+    tac(con, 1, 178052.94, num="567/2025", emp="MED-SUR COM. LTDA", doe="2026-07-20")
     assert len(T.termos(con)) == 1
     tac(con, 1, 178052.94, num="568/2025", emp="MEDSUR COMÉRCIO LTDA", m="05")                             # outro mês é outro termo
     tac(con, 1, 178052.94, num="569/2025", emp="BETA LTDA")

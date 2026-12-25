@@ -88,7 +88,7 @@ def termos(con: sqlite3.Connection) -> list[dict]:
         # sem número, só é republicação se o período também for o mesmo
         ch = (k, num or per or (obj or "")[:120], round(valor, 2))
         # 25/12/2026: o mesmo termo também volta ao Diário com OUTRO número (Medsur, 030223/2024: 026/2025 e 567/2025)
-        de_novo = (k, per, round(valor, 2), forn.split()[0].upper()) if per and forn.split() else ch
+        de_novo = (k, per, round(valor, 2), re.sub(r"\W", "", TP._maiusculas(forn))[:3]) if per else ch       # «MED-SUR» e «MEDSUR»
         if not k or ch in vistos or de_novo in vistos:
             continue
         vistos |= {ch, de_novo}
