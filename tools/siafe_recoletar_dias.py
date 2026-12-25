@@ -162,6 +162,8 @@ async def recoletar(dias: list[str], exercicio: int, minutos: float | None = Non
             r = {"ok": False, "erro": "tela", "detail": str(exc)[:160]}
         out[d] = {k: r.get(k) for k in ("ok", "estouro", "colhidas", "declaradas", "ingeridas", "erro", "detail")} | {
             "antes": antes, "depois": _contar(d, exercicio)}
+        if not r.get("ok"):         # login, menu ou filtro: o motivo volta em `etapa`/`ultimo`, não em `erro`
+            out[d] |= {k: r[k] for k in ("etapa", "tentativas", "ultimo", "erros") if r.get(k)}
         # VERIFICADO SÓ COM PROVA: subdividiu (estouro) OU a colheita viu ao menos o que a base já tem.
         # Medido em 24/10/2026 no 17/03: colheu 879 com 998 na base — a rolagem parou antes do fim; marcar
         # como verificado seria declarar cura sem efeito. Fica inconclusivo, o sensor insiste e escala.

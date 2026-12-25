@@ -280,3 +280,19 @@ def test_releitura_comeca_pelo_dia_com_mais_buracos_na_numeracao(monkeypatch, tm
     monkeypatch.setattr(R, "VERIFICADOS", tmp_path / "v.json")
     assert dict(R.buracos(2026, db)) == {"02/03/2026": 7, "04/03/2026": 1}
     assert [d for d, _ in R.nunca_conferidos(2026, db)] == ["02/03/2026", "04/03/2026", "03/03/2026"]
+
+
+def test_dia_que_nao_entrou_no_sistema_diz_o_motivo(monkeypatch, tmp_path):
+    """13/11/2026, 16h15: o login falhou e o registro saiu todo vazio."""
+    import asyncio
+    from tools import siafe_recoletar_dias as R
+    monkeypatch.setattr(R, "VERIFICADOS", tmp_path / "v.json")
+    monkeypatch.setattr(R, "INCONCLUSIVOS", tmp_path / "i.json")
+    monkeypatch.setattr(R, "_contar", lambda *a, **k: 988)
+
+    async def coletar(_ano, _d):
+        return {"ok": False, "etapa": "login_nav", "tentativas": 3, "ultimo": {"erro": "login_falhou"}, "erros": []}
+    monkeypatch.setattr(M, "coletar_por_data", coletar)
+    r = asyncio.run(R.recoletar(["13/11/2026"], 2026))["13/11/2026"]
+    assert r["etapa"] == "login_nav" and r["ultimo"] == {"erro": "login_falhou"} and "erros" not in r
+    assert R.verificados() == {}
