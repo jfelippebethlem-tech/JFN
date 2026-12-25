@@ -44,13 +44,14 @@ import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, Estagio
 from compliance_agent.aplicacao.estagios import arvore as A
 from compliance_agent.dominio import documento_id as DI
 from compliance_agent.dominio import processo_id as PI
-from compliance_agent.fluxo.fila import Resultado
+from compliance_agent.fluxo.fila import Adiado, Resultado
 from compliance_agent.sei import ocr_docs
 
 logger = logging.getLogger(__name__)
@@ -501,7 +502,7 @@ def trazer_captura(outdir: Path, origem: str | None = None, so_do: tuple[str, st
     tem a VM-1 de volta e o E5 prefere o it-campo, mas a captura morava só na VM-2 (§3.5). Nenhuma fonte serviu ⇒ False
     (o chamador segue com o erro de antes). O sha256 da versão é conferido depois, venha de onde vier."""
     from compliance_agent.aplicacao.estagios import binario_onde as BO
-    if origem and origem != BO.no_atual() and origem in ORIGENS_DA_CAPTURA:
+    if origem and origem != BO.no_atual() and origem in ORIGENS_DA_CAPTURA and not BO.no_fora(origem):
         host, base, rs = ORIGENS_DA_CAPTURA[origem]
         if _rsync_de(host, base, outdir, rs, so_do):
             return True
@@ -536,7 +537,7 @@ def _da_retomada(outdir: Path, no: str | None, id_documento: str | None, sha: st
         host, base, rs = ORIGENS_DA_CAPTURA.get(no or "", ("", "", ""))
         if not host:
             host, _, base = (os.environ.get("JFN_E3_ESPELHO") or "").partition(":")
-        if not host or no == BO.no_atual():
+        if not host or no == BO.no_atual() or BO.no_fora(no):
             return None
         p.parent.mkdir(parents=True, exist_ok=True)
         r = subprocess.run(["rsync", "-a", "--timeout=120", *([f"--rsync-path={rs}"] if rs else []),
@@ -592,7 +593,13 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
             BO.registrar(con, sha, BO.no_atual(), nuvem.resolve(), "nuvem", nuvem.stat().st_size)
             return nuvem
     achado = (BO.buscar(con, sha, A.RAIZ) or BO.do_arquivo(con, sha)
-              or (_da_retomada(*captura, sha) if captura else None) or BO.do_processo(con, processo, sha))
+              or (_da_retomada(*captura, sha) if captura else None))
+    # 25/12/2026: com o it-campo desligado, o documento que só ele tem gastava as tentativas, ia à quarentena e a procura nos
+    # pacotes (feita sem o HD2) ficava valendo como completa por 12 h
+    if achado is None and (fora := BO.nos_fora_com_copia(con, sha, captura[1] if captura else None)):
+        raise Adiado(f"{processo} {doc_id}: binário {sha[:12]} espera {', '.join(fora)} voltar (fora do ar)",
+                     datetime.now(timezone.utc) + timedelta(hours=1))
+    achado = achado or BO.do_processo(con, processo, sha)
     if achado is not None:
         return achado
     if trocado is not None:

@@ -1345,10 +1345,17 @@ def _indices_velhos() -> bool:
     return True
 
 
+def _dono_fora(destino: str) -> bool:
+    """O remoto é o HD de outra máquina (HD2 no it-campo) e ela está desligada agora."""
+    from compliance_agent import no_fora
+    lote = NUVENS["remotos"].get(destino, {}).get("hash_em_lote") or {}
+    return bool(lote.get("ssh")) and maquina() not in lote.get("exceto_no", []) and no_fora.fora(lote["ssh"])
+
+
 def _urls_da_unidade(con: sqlite3.Connection, chave: str, nbytes: int, rc: Rclone) -> list[str]:
     """As cópias conferidas da unidade na ordem de download; nenhuma cabe no teto → só a 1ª (a recusa fica registrada)."""
     cps = {c["destino"]: c for c in con.execute("SELECT * FROM copias WHERE chave=? AND status='ok'", (chave,))}
-    ordem = [cps[d]["url"] for d in PREFERENCIA_DOWNLOAD if d in cps]
+    ordem = [cps[d]["url"] for d in PREFERENCIA_DOWNLOAD if d in cps and not _dono_fora(d)]
     return [u for u in ordem if rc.pode("baixar", u, nbytes) is None] or ordem[:1]
 
 

@@ -38,6 +38,21 @@ def _ssh_do_no(no: str) -> str | None:
     return extra.get(no) or SSH_DO_NO.get(no)
 
 
+def no_fora(no: str | None) -> bool:
+    """O nó (ou o HD ligado nele) está desligado ou sem rede agora? O próprio nó e nome desconhecido nunca."""
+    from compliance_agent import no_fora as NF
+    no = "itcampo" if no == NO_HD else no
+    host = _ssh_do_no(no) if no and no != no_atual() else None
+    return bool(host) and NF.fora(host)
+
+
+def nos_fora_com_copia(con, sha256: str, no_da_captura: str | None) -> list[str]:
+    """Nós fora do ar onde o documento ainda pode estar: quem capturou, quem o índice aponta e o it-campo (dono do HD2, onde
+    mora o arquivado). Enquanto algum estiver fora, «não achei» não quer dizer «não existe»."""
+    nos = {no_da_captura, "itcampo", *(n for n, _ in (copias(con, sha256) if con is not None else ()))} - {None}
+    return sorted({"itcampo" if n == NO_HD else n for n in nos if no_fora(n)})
+
+
 def sha256_arquivo(p: Path) -> str:
     h = hashlib.sha256()
     with open(p, "rb") as f:
@@ -148,7 +163,7 @@ def buscar(con, sha256: str, raiz: Path, rodar=subprocess.run, obter=None) -> Pa
         return local
     for no, caminho in copias(con, sha256):                                              # as daqui já saíram do índice
         host = _ssh_do_no(no)
-        if not host:
+        if not host or no_fora(no):
             nuvem = da_nuvem(caminho, sha256, obter)
             if nuvem is not None:
                 registrar(con, sha256, aqui, nuvem, "nuvem", nuvem.stat().st_size)

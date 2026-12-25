@@ -77,6 +77,9 @@ def _isola_db(request, tmp_path, monkeypatch):
     monkeypatch.setenv("JFN_LLM_COOLDOWN", str(tmp_path / "llm_cooldown_teste.json"))   # cooldown entre processos
     # 24/12/2026: no it-campo o 4º leitor do OCR está NO AR; o teste que não o dubla mede como se ele não existisse
     monkeypatch.setenv("JFN_OCR_VLM_URL", "http://127.0.0.1:9")
+    # 25/12/2026: saber se um nó está no ar abre conexão de verdade; quem testa a queda troca a resposta
+    from compliance_agent import no_fora
+    monkeypatch.setattr(no_fora, "fora", lambda host: False)
     # 29/11/2026: porta «só com captura completa» (perícia de execução e conferência do Opus) lê o acervo REAL; os
     # testes que não são dela rodam sem ela. Os da porta ligam com "1" (test_conferencia_captura_completa e cia).
     monkeypatch.setenv("JFN_CONFERENCIA_SO_CAPTURA_COMPLETA", "0")
