@@ -77,9 +77,27 @@ URLS=(
   "fluxo/esteira"
   "fluxo/evolucao"
 )
+# 25/12/2026: as listas do painel novo pedem a rota SEM parâmetro (`intel/socio_servidor`), outra chave de cache que as de
+# cima (`?limite=150`): estavam sempre frias (mais de 90 s, e a tela desiste em 30 s). A lista sai do inventário do próprio
+# painel, para nenhuma rota nova ficar de fora. As mais caras primeiro.
+INVENTARIO=${JFN_PAINEL_INVENTARIO:-/home/ubuntu/jfn-site/src/painel/colunas.json}
+rotas_do_painel(){
+  python3 - "$INVENTARIO" <<'PY'
+import json, re, sys
+segundos = {}
+for aba in json.load(open(sys.argv[1]))["abas"].values():
+    for r in aba.get("rotas") or []:
+        if r["rota"].startswith("/api/") and not re.search(r"/stream|/status|/api/(eventos|ao-vivo)", r["rota"]):
+            segundos[r["rota"]] = max(segundos.get(r["rota"], 0), r.get("seg") or 0)
+print("\n".join(r[len("/api/"):] for r in sorted(segundos, key=lambda r: -segundos[r])))
+PY
+}
+if [ "${1:-}" = "--listar" ]; then printf '%s\n' "${URLS[@]}"; rotas_do_painel; exit; fi
+mapfile -t DO_PAINEL < <(rotas_do_painel)
+[ "${#DO_PAINEL[@]}" -gt 0 ] || echo "── $(date -Is) SEM o inventário do painel ($INVENTARIO)" >> "$LOG"
 {
   echo "── $(date -Is) prewarm"
-  for u in "${URLS[@]}"; do
+  for u in "${URLS[@]}" "${DO_PAINEL[@]}"; do
     # -m: sem teto, uma rota travada segurava o flock e calava todas as rodadas seguintes
     t=$(nice -n 15 curl -s -m 600 -o /dev/null -w "%{http_code} %{time_total}" "$BASE/$u")
     echo "  $t $u"
