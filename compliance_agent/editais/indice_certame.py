@@ -46,6 +46,7 @@ import json
 import math
 import re
 import sqlite3
+import time
 from collections import Counter, defaultdict
 
 from compliance_agent.limites_aditivo import teto_acrescimo as _teto_acrescimo
@@ -309,25 +310,33 @@ def _f_fraude_cadastral(conn: sqlite3.Connection, ctx: dict) -> dict:
     return _familia(flags, "fantasma_score + sancoes_federais")
 
 
+_PRECOS: tuple = (None, 0.0, {})     # (base, quando, {item normalizado: [(certame, unitário)]})
+
+
+def _precos_por_item(conn: sqlite3.Connection) -> dict[str, list[tuple[str, float]]]:
+    """Preços do PNCP por item normalizado, agrupados uma vez e guardados por até 10 min enquanto a tabela não muda. Refeito a
+    cada certame, o índice levava 5 h (136 mil descrições × 6 mil certames, 25/12/2026)."""
+    global _PRECOS
+    base = (conn.execute("PRAGMA database_list").fetchone()[2], *conn.execute("SELECT count(*), max(rowid) FROM pncp_resultado").fetchone())
+    if not base[0] or _PRECOS[0] != base or time.monotonic() - _PRECOS[1] > 600:
+        por: dict[str, list[tuple[str, float]]] = defaultdict(list)
+        for c, d, v in consultar(conn, "SELECT certame, item_descricao, valor_unitario FROM pncp_resultado WHERE valor_unitario > 0", ()):
+            por[_norm_item(d or "")].append((c, v))
+        _PRECOS = (base, time.monotonic(), dict(por))
+    return _PRECOS[2]
+
+
 def _f_preco(conn: sqlite3.Connection, certame: str, ctx: dict) -> dict:
     """Sobrepreço do VENCEDOR vs mediana do item normalizado em OUTROS certames (outlier local,
     não threshold universal — Cardinal). preco_referencia_cache (CATMAT) não é joinável (ver
     docstring do módulo)."""
     melhor: tuple[float, str, str] | None = None
     apuravel = False
-    precos_por_item: dict[str, list[float]] | None = None
     for desc, vu in ctx["itens_vencedor"]:
         base = _norm_item(desc)
         if not base:
             continue
-        if precos_por_item is None:
-            # agrupa pelo item normalizado em Python (_norm_item não existe em SQL) — uma leitura
-            # para todos os itens do vencedor
-            precos_por_item = defaultdict(list)
-            for d, v in consultar(conn, "SELECT item_descricao, valor_unitario FROM pncp_resultado "
-                                        "WHERE certame != ? AND valor_unitario > 0", (certame,)):
-                precos_por_item[_norm_item(d or "")].append(v)
-        precos = sorted(precos_por_item.get(base, ()))
+        precos = sorted(v for c, v in _precos_por_item(conn).get(base, ()) if c != certame)
         if len(precos) < MIN_AMOSTRA_PRECO:
             continue
         med = _mediana(precos)
