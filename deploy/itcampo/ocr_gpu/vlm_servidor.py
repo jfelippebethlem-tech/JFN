@@ -123,6 +123,7 @@ class Placa:
             self.conta["pedidos"] += len(lote)
             self.conta["imagens"] += sum(len(p.dados) for p in lote)
             self.conta["segundos"] = round(self.conta["segundos"] + self._uso - t0, 1)
+            devolver_memoria()
         return True
 
     def soltar(self, ocioso: float = 0) -> bool:
@@ -146,6 +147,14 @@ def esvaziar_placa() -> None:
     import sys
     if (torch := sys.modules.get("torch")) is not None and torch.cuda.is_available():
         torch.cuda.empty_cache()
+
+
+def devolver_memoria() -> None:
+    """25/12/2026: cada pedido vem numa thread nova, e o glibc guardava em 125 arenas o que os pesos e as imagens já tinham
+    largado: 4,9 dos 6 GB do teto, e a máquina sem memória fechava as vagas do OCR. (Mesmo caso do trabalhador, 19/11.)"""
+    import ctypes
+    if trim := getattr(ctypes.CDLL(None), "malloc_trim", None):      # só a glibc tem
+        trim(0)
 
 
 def carregar(nome: str, pasta: str | None = None):

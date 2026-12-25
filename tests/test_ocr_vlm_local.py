@@ -32,6 +32,16 @@ def test_um_modelo_na_placa_por_vez_e_nenhum_parado():
     assert p.soltar(60) is True and p.nome is None and p.soltar() is False
 
 
+def test_cada_lote_devolve_a_memoria_mesmo_quando_falha(monkeypatch):
+    vezes = []
+    monkeypatch.setattr(S, "devolver_memoria", lambda: vezes.append(1))
+    p = S.Placa(lambda n: lambda ds: [str(1 // len(d)) for d in ds])
+    assert p.ler("a", [b"1"]) == ["1"] and vezes == [1]
+    with pytest.raises(ZeroDivisionError):
+        p.ler("a", [b""])
+    assert vezes == [1, 1]
+
+
 def _placa_ocupada(pedidos, agora=None):
     """Um 1º pedido segura a placa; os outros entram na fila enquanto isso. Devolve (lotes lidos, respostas, placa)."""
     lotes, solta, dentro, respostas = [], threading.Event(), threading.Event(), {}

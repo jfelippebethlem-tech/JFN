@@ -7,6 +7,7 @@ Description=JFN — leitor de recortes (GPU) na 127.0.0.1:8793
 [Service]
 WorkingDirectory=%h/JFN-worker
 Environment=HF_HUB_OFFLINE=1
+Environment=MALLOC_ARENA_MAX=2
 ExecStart=%h/ocr-vlm/.venv/bin/python deploy/itcampo/ocr_gpu/vlm_servidor.py
 Restart=always
 RestartSec=15
