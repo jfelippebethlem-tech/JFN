@@ -21,6 +21,7 @@ import json
 import sqlite3
 import sys
 import time
+from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 from statistics import median
@@ -85,12 +86,34 @@ def suspeitos(exercicio: int | None = None, db: Path = DB) -> list[tuple[str, in
                   key=lambda x: _data(x[0]), reverse=True)
 
 
+def buracos(ano: int, db: Path = DB) -> Counter:
+    """Por dia, quantos números de OB faltam entre duas OB da MESMA UG emitidas nele. Só ordena a releitura, não acusa: a OB não
+    orçamentária usa a mesma numeração (25/12/2026: 13% nos dias provados completos, 31% nos demais)."""
+    por_ug: dict[str, dict[int, str]] = defaultdict(dict)
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        for ug, num, dia in con.execute("SELECT ug_emitente, numero_ob, data_emissao FROM ob_orcamentaria_siafe WHERE exercicio = ?", (ano,)):
+            n = str(num or "").partition("OB")[2]
+            if n.isdigit() and dia:
+                por_ug[ug][int(n)] = dia
+    finally:
+        con.close()
+    out: Counter = Counter()
+    for m in por_ug.values():
+        nums = sorted(m)
+        for a, b in zip(nums, nums[1:]):
+            if m[a] == m[b]:
+                out[m[a]] += b - a - 1
+    return out
+
+
 def nunca_conferidos(exercicio: int | None = None, db: Path = DB) -> list[tuple[str, int]]:
-    """Os outros dias do exercício sem conferência pela regra em vigor, do mais novo ao mais antigo."""
+    """Os outros dias do exercício sem conferência pela regra em vigor: mais buracos na numeração primeiro; empate, o mais novo."""
     ano = exercicio or datetime.now().year
     rows = _por_dia(ano, db)
     fora = set(verificados()) | {d for d, _ in suspeitos(ano, db)}
-    return sorted(((d, n) for d, n in rows if d not in fora), key=lambda x: _data(x[0]), reverse=True)
+    falta = buracos(ano, db)
+    return sorted(((d, n) for d, n in rows if d not in fora), key=lambda x: (falta[x[0]], _data(x[0])), reverse=True)
 
 
 def _data(d: str) -> datetime:

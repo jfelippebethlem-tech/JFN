@@ -152,11 +152,11 @@ def test_dia_quase_vazio_e_suspeito_e_conferencia_antiga_nao_vale(monkeypatch, t
     from tools import siafe_recoletar_dias as R
     db = tmp_path / "c.db"
     con = sqlite3.connect(db)
-    con.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob TEXT, data_emissao TEXT, exercicio INT)")
+    con.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob TEXT, data_emissao TEXT, exercicio INT, ug_emitente TEXT)")
     uteis = [f"{d:02d}/10/2026" for d in range(1, 32) if R._data(f"{d:02d}/10/2026").weekday() < 5]
     for d in uteis:
-        con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES ('x', ?, 2026)", [(d,)] * (10 if d == "16/10/2026" else 100))
-    con.execute("INSERT INTO ob_orcamentaria_siafe VALUES ('x', '17/10/2026', 2026)")       # sábado: vazio é normal
+        con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES ('x', ?, 2026, '1')", [(d,)] * (10 if d == "16/10/2026" else 100))
+    con.execute("INSERT INTO ob_orcamentaria_siafe VALUES ('x', '17/10/2026', 2026, '1')")       # sábado: vazio é normal
     con.commit()
     v = tmp_path / "v.json"
     v.write_text(json.dumps({"16/10/2026": {"nota": "estável"}, "15/10/2026": {"regra": R.REGRA}}))
@@ -263,3 +263,20 @@ def test_rotina_so_de_cpu_nao_fica_no_estagio_da_ia():
     presas = {k for k, v in r.items() if v.get("estagio") in ("E8", "E11", "E12") and v.get("recursos")
               and "llm" not in v["recursos"] and (v.get("agenda") or v.get("evento"))}
     assert presas <= {"vm2_amostra"}          # amostra só para a conferência por IA
+
+
+def test_releitura_comeca_pelo_dia_com_mais_buracos_na_numeracao(monkeypatch, tmp_path):
+    import sqlite3
+    from tools import siafe_recoletar_dias as R
+    db = tmp_path / "b.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE ob_orcamentaria_siafe (ug_emitente TEXT, numero_ob TEXT, data_emissao TEXT, exercicio INTEGER)")
+    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,2026)", [
+        ("1", "2026OB00001", "02/03/2026"), ("1", "2026OB00009", "02/03/2026"),      # faltam 7 no mesmo dia
+        ("1", "2026OB00020", "03/03/2026"), ("2", "2026OB00005", "03/03/2026"),      # entre dias ou entre UGs não conta
+        ("2", "2026OB00006", "04/03/2026"), ("2", "2026OB00008", "04/03/2026")])     # falta 1
+    con.commit()
+    con.close()
+    monkeypatch.setattr(R, "VERIFICADOS", tmp_path / "v.json")
+    assert dict(R.buracos(2026, db)) == {"02/03/2026": 7, "04/03/2026": 1}
+    assert [d for d, _ in R.nunca_conferidos(2026, db)] == ["02/03/2026", "04/03/2026", "03/03/2026"]
