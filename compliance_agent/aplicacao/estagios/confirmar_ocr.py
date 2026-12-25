@@ -153,7 +153,8 @@ def _paginas_cinza(pdf: Path, paginas: list[int]):
     with fitz.open(PC.documento(pdf)) as doc:
         for n in paginas:
             if 1 <= n <= min(doc.page_count, O.MAX_PAGINAS):
-                pix = doc.load_page(n - 1).get_pixmap(dpi=DPI_BARRAS, colorspace=fitz.csGRAY)
+                pg = doc.load_page(n - 1)
+                pix = pg.get_pixmap(dpi=O.dpi_da_pagina(pg, DPI_BARRAS), colorspace=fitz.csGRAY)
                 yield n, np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width)
 
 
