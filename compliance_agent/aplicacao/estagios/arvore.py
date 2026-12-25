@@ -246,6 +246,9 @@ class NavegadorSEI:
             try:
                 if not await SR.entrar(pg, fixo=fixo, tentativas=25):
                     raise RuntimeError(f"login no SEI falhou — {SR.ULTIMA_FALHA_LOGIN or 'sem motivo registrado'}")
+                direta = await self._por_http(ctx, processo)
+                if direta is not None:
+                    return direta
                 dump: dict = {}
                 try:
                     dump = await SR._ler_cracked(pg, processo)
@@ -274,6 +277,19 @@ class NavegadorSEI:
                                     controle_positivo=controle)
             finally:
                 await SR.fechar_sei(b, pg, fixo=fixo)
+
+    @staticmethod
+    async def _por_http(ctx, processo: str) -> PaginaArvore | None:
+        """A árvore por requisição direta (interruptor `sei_arvore_http`, desligado por padrão). None = desligado ou
+        resposta fora do esperado: segue o navegador, como sempre."""
+        from compliance_agent.sei import arvore_http as AH
+        r = await AH.tentar(ctx, processo)
+        if r is None:
+            return None
+        docs = [{"t": d["titulo"], "u": d["url"], "restrito": d["restrito"]} for d in r["documentos"]]
+        rel = {PI.chave_processo(x["texto"]) for x in r["relacionados"]}
+        return PaginaArvore(docs=docs, via=AH.VIA, relacionados=sorted(k for k in rel if k and k != processo),
+                            restrito=r.get("restrito"))
 
     @staticmethod
     async def _controle_positivo(SR, pg) -> bool:

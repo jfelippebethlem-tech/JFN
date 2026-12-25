@@ -165,6 +165,10 @@ CHAVES: dict[str, Chave] = {
                                 "N navegadores do SEI logados e reaproveitados entre processos no nó (um por vaga do "
                                 "E2/E3); sem valor = um navegador e um login por processo. 14/12: os logins "
                                 "simultâneos eram 100% das falhas de conexão — tools/sei_reader.navegador_sei"),
+    "sei_arvore_http": Chave("JFN_SEI_ARVORE_HTTP", "bool", "0",
+                             "1 = E2/E3 leem a árvore e pedem o PDF em lotes por requisição direta, na sessão do "
+                             "navegador da casa; resposta fora do esperado cai no caminho do navegador "
+                             "— sei/arvore_http.py"),
     "e3_espelhar": Chave("JFN_E3_ESPELHAR", "bool", "1",
                          "E3 copia a captura para a VM-2 (0 = fica no nó que capturou; texto/OCR/arquivo trazem da origem)"),
     "e8_planilha_inicio": Chave("JFN_E8_PLANILHA_INICIO", "bool", "0",

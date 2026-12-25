@@ -605,15 +605,19 @@ async def main():
             # unidade que o itkava VÊ mas o abrir_processo/arvore_do_fonte não abre (070002/INEA,
             # 070026/SEAS). Provado 2026-07-13: INEA 070002/004135/2025 = 274 docs via cracked. Fallback:
             # arvore_do_fonte (unidade do login). Os docs trazem {titulo,url}; a url é o nó arvore_visualizar.
-            arv = []
-            dump = {}
-            try:
-                dump = await SR._ler_cracked(pg, PROC)
-                arv = dump.get("documentos") or []
-            except (PWError, asyncio.TimeoutError) as e:
-                print(f"cracked: {str(e)[:60]}", flush=True)
+            from compliance_agent.sei import arvore_http as AH
+            direta = await AH.tentar(ctx, PROC) or {}    # interruptor `sei_arvore_http`, desligado por padrão
+            arv = direta.get("documentos") or []
+            dump = direta if arv else {}
+            origem = AH.VIA if arv else None
+            if not arv:
+                try:
+                    dump = await SR._ler_cracked(pg, PROC)
+                    arv = dump.get("documentos") or []
+                except (PWError, asyncio.TimeoutError) as e:
+                    print(f"cracked: {str(e)[:60]}", flush=True)
+                origem = "cracked" if arv else None
             fr = None
-            origem = "cracked" if arv else None
             if not arv:
                 fr = await SR.abrir_processo(pg, PROC)
                 if fr:
@@ -661,6 +665,7 @@ async def main():
                     for d in arv if d.get("url")]
             etapas["arvore_s"] = round(_tm.monotonic() - t_arv, 1)
             etapas["arvore_n"] = len(docs)
+            etapas["arvore_via"] = origem
             if dump.get("tempos"):
                 etapas["arvore_tempos"] = dump["tempos"]
             print(f"baixando {len(docs)} docs…", flush=True)
@@ -755,7 +760,10 @@ async def main():
                 a renovação falhava calada e a aba seguia crescendo (1,4 GB em 159 docs)."""
                 if not await SR.ja_logado(aba):
                     return False
-                if origem == "cracked":
+                if origem == AH.VIA:             # a árvore veio sem tela: aqui ela abre pela 1ª vez, pelas duas vias
+                    if not ((await SR._ler_cracked(aba, PROC)).get("documentos") or await SR.abrir_processo(aba, PROC)):
+                        return False
+                elif origem == "cracked":
                     if not ((await SR._ler_cracked(aba, PROC)).get("documentos")):
                         return False
                 elif not (await SR.abrir_processo(aba, PROC) and await SR.arvore_do_fonte(aba)):
@@ -785,10 +793,29 @@ async def main():
             if PDF_LOTES and not usar_lotes:
                 print("PDF EM LOTES pulado: na passada anterior nenhum lote veio — o laço doc a doc fica com a janela",
                       flush=True)
+            tela_aberta = origem != AH.VIA
+
+            async def abrir_tela() -> None:
+                """Árvore lida por HTTP: o que ainda precisa da tela (lote que não veio, documento a documento) a abre
+                uma vez só. Falhou → o documento fica sem arquivo, com o motivo, e a captura não fecha completa."""
+                nonlocal tela_aberta
+                if not tela_aberta:
+                    tela_aberta = True
+                    print(f"abro a árvore na tela: {'ok' if await reabrir(pg) else 'não abriu'}", flush=True)
             if usar_lotes:
                 t_l = _tm.monotonic()
                 try:
-                    res = await gerar_pdf_lotes(pg, docs, outdir, prazo=t_lock + JANELA_LOTES_S, pular=delta_pular)
+                    pedir = None
+                    if not tela_aberta and direta.get("url_pdf"):
+                        http, baixar = AH.transporte(ctx), AH.pela_aba(pg)
+
+                        async def pedir(lote, destino):
+                            return await AH.pedir_lote(http, baixar, direta["url_pdf"],
+                                                       valor_documentos_apenas([x for _, x in lote]), destino)
+                    else:
+                        await abrir_tela()
+                    res = await gerar_pdf_lotes(pg, docs, outdir, prazo=t_lock + JANELA_LOTES_S, pular=delta_pular,
+                                                pedir=pedir)
                 except (PWError, asyncio.TimeoutError, OSError, RuntimeError, ValueError, AttributeError,
                         TypeError, KeyError) as e:
                     # o complemento NUNCA derruba a captura (ensaio 20/11: um AttributeError do Playwright derrubou)
@@ -842,6 +869,7 @@ async def main():
                                                   "s": round(_t.time() - t0, 1)}) + "\n")
                     baixados_desde += 1
                     try:
+                        await abrir_tela()
                         # REDE DE SEGURANÇA acima do orçamento do OCR (OCR_BUDGET_S=300s): o
                         # OCR de scan se AUTO-LIMITA por tempo e declara parcial, então este
                         # wait_for não precisa mais casar com nº de páginas (o design frágil
