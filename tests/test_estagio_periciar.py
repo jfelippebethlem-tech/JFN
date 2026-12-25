@@ -856,7 +856,12 @@ def test_revisor_opus_prevalece_so_na_fatia_que_sobe(pg, tmp_path, monkeypatch):
     assert len(s.chamadas) == len(o.chamadas) == r["fatias_revistas"] == 1
     assert P.calibragem(P.MODELO_SIMPLES) in s.chamadas[0][1] and P.calibragem(P.MODELO_SIMPLES) not in o.chamadas[0][1]
     assert pg.execute("SELECT motor FROM laudo_fatias").fetchone()[0].startswith("claude-opus-5-6")
-    assert "lido pelo revisor" in json.dumps(P.laudo_vigente(pg, PROC)["laudo"], ensure_ascii=False)
+    laudo = json.dumps(P.laudo_vigente(pg, PROC)["laudo"], ensure_ascii=False)
+    assert "lido pelo revisor" in laudo and P.PRIMEIRA not in laudo
+    chave, resp = pg.execute("SELECT chave, resposta FROM laudo_fatias").fetchone()
+    assert resp[P.PRIMEIRA]["motivos"] == ["nota 2"] and "sonnet" in resp[P.PRIMEIRA]["motor"] + P.MODELO_SIMPLES
+    assert "atesto genérico" in json.dumps(resp[P.PRIMEIRA]["resposta"], ensure_ascii=False)      # a leitura do Sonnet, inteira
+    assert P.PRIMEIRA not in P.fatia_salva(pg, chave)
 
 
 @precisa_pg

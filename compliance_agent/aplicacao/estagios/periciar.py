@@ -1338,6 +1338,8 @@ def julgamentos_proprios(con, p: Preparo) -> tuple[list[dict], set[str], str | N
     for resp, _ in linhas:
         c = {}
         for n, e in resp.items():
+            if n == PRIMEIRA:
+                continue
             if isinstance(e, dict) and e.get("achados"):
                 vivos = [a for a in e["achados"] if docs.get(a.get("doc_id")) == a.get("doc_sha")]
                 if not vivos:                    # a prova do eixo sumiu dos autos: o grau dela não se sustenta
@@ -1391,10 +1393,16 @@ def preparar_sem_repagar(con, processo: str, fatos: list[dict], **kw) -> Preparo
 def fatia_salva(con, chave: str, depois_de: str | None = None) -> dict | None:
     r = con.execute("SELECT resposta FROM laudo_fatias WHERE chave = %s AND (%s::timestamptz IS NULL OR em > %s::timestamptz)",
                     (chave, depois_de, depois_de)).fetchone()
-    return None if r is None else r[0]
+    return None if r is None else {k: v for k, v in r[0].items() if k != PRIMEIRA}
 
 
-def salvar_fatia(con, processo: str, laudo_chave: str, fatia: Fatia, contrib: dict, motor: str) -> None:
+# 25/12/2026: a leitura do Sonnet que o Opus releu, guardada junto da resposta que vale. Só para medir a dupla sem pagar de
+# novo (quem subiu à toa, o que o Opus tirou ou pôs); quem lê a fatia para montar laudo não a recebe.
+PRIMEIRA = "_primeira_leitura"
+
+
+def salvar_fatia(con, processo: str, laudo_chave: str, fatia: Fatia, contrib: dict, motor: str, primeira: dict | None = None) -> None:
+    contrib = {**contrib, PRIMEIRA: primeira} if primeira else contrib
     con.execute("INSERT INTO laudo_fatias(chave, processo, laudo_chave, idx, resposta, motor, em) "
                 "VALUES (%s,%s,%s,%s,%s::jsonb,%s, now()) ON CONFLICT (chave) DO UPDATE SET resposta = excluded.resposta, "
                 "motor = excluded.motor, em = excluded.em",
@@ -1817,7 +1825,7 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
         if c is None:
             invalidas.append(f)
             continue
-        motor_fatia = r.motor
+        motor_fatia, primeira = r.motor, None
         if revisor is not None and pre is None and (motivos := sobe_ao_revisor(c, revisar_por_tipo)):
             r2 = revisor(sis, instr, f.documentos)          # sem a régua do Sonnet: a mesma pergunta que o Opus sempre teve
             if r2 is None:
@@ -1825,10 +1833,11 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
                               "cota — ela não foi salva; o processo NÃO foi periciado")
             c2 = interpretar(r2.texto, p, f, ob_paga=ob_paga)
             if c2 is not None:                              # resposta ilegível do revisor não apaga a leitura válida
+                primeira = {"motor": r.motor, "motivos": motivos, "resposta": c}
                 c, motor_fatia = c2, r2.motor
                 base["fatias_revistas"] = base.get("fatias_revistas", 0) + 1
         aplicar_regra_do_tac(c)
-        salvar_fatia(con, processo, p.chave, f, c, motor_fatia)
+        salvar_fatia(con, processo, p.chave, f, c, motor_fatia, primeira)
         contribs.append(c)
     laudo = montar_laudo(p, herdadas + contribs, invalidas, modelo=motor, ob_paga=ob_paga, cnpj_resolvido=cnpj_ok,
                          cerebro=cerebro)
