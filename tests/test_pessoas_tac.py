@@ -232,3 +232,28 @@ def test_filtro_por_empresa_e_por_processo_alcanca_as_tres_listas():
 def test_atesto_do_substituto_cargo_com_virgula():
     t = "ATESTADO DE REALIZAÇÃO DOS SERVIÇOS. Documento assinado eletronicamente por Fulana de Tal Souza, Diretora, Substituta, em 08/01/2026, às 12:31"
     assert PT.atestos(t) == [("FULANA DE TAL SOUZA", "DIRETORA SUBSTITUTA", "2026-01-08", "atestou")]
+
+
+def test_cruzar_guarda_so_a_folha_da_pessoa_corrente():
+    """25/12/2026: 959 mil linhas e a folha de todos na memória passavam de 1 GB, e o kernel matou o job 11 vezes."""
+    import tracemalloc
+    n = 1500
+    folha = _folha(*((f"XX{i:06d}XXX", f"PESSOA NUMERO TESTE {i} " + "X" * 2000, "O", "MEDICO", "EFETIVO", "2026-10") for i in range(n)))
+    linhas = ((P, "11222333", "E", "2026-10", "2026-10", 1, "sei:1", f"{i:06d}", "", "folha", "") for i in range(n))
+    tracemalloc.start()
+    try:
+        assert PT.cruzar(folha, linhas)["cruzados"] == 1
+        assert tracemalloc.get_traced_memory()[1] < 1_000_000
+    finally:
+        tracemalloc.stop()
+
+
+@precisa_pg
+def test_linhas_do_cruzamento_vem_aos_poucos_em_ordem_e_se_repetem(pg):  # noqa: F811
+    con, _ = pg
+    PT.gravar_alvos(con, [(P, "11222333", "EMPRESA X", "2026-10", "2026-10", 1000)])
+    for i in (3, 1, 2):
+        con.execute("INSERT INTO tac_pessoa(processo, doc_id, cpf6, contexto, peca, mes) VALUES (%s,'sei:1',%s,'C','folha','')", (P, f"00000{i}"))
+    linhas = PT.Linhas(con)
+    assert [x[7] for x in linhas] == [x[7] for x in linhas] == ["000001", "000002", "000003"]
+    assert con.info.transaction_status == 0                                  # nenhuma transação aberta no banco da fila

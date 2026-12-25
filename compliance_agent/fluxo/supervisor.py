@@ -122,6 +122,7 @@ def custa_horas(job: Job) -> bool:
 
 RITMO_VALE_S = 20.0             # por quanto a resposta «a assinatura pode?» vale no laço
 VERSAO_A_CADA_S = 60.0          # confere se a árvore andou (git rev-parse) — ver recarregar_se_codigo_mudou
+SAIDAS_DE_SINAL = (-15, -9, 137, 143)
 SAIDA_PERMANENTE = 3                  # = executar.SAIDA_PERMANENTE (sem importar o filho: catraca)
 SAIDA_ADIADO = 4                      # = executar.SAIDA_ADIADO: espera conhecida, sem gastar tentativa
 ESPERA_TEXTO_S = 6 * 3600      # E8 "esperando texto": reabre em 6 h (JFN_E8_ESPERA_TEXTO_S sobrepõe)
@@ -186,6 +187,19 @@ def matar_escopo(unidade: str | None, rodar=None) -> bool:
         log.warning("faxina do escopo %s não confirmada (%s): sigo trabalhando", unidade, type(exc).__name__)
         return False
     return True
+
+
+def passou_do_teto(unidade: str | None, rodar=None) -> bool:
+    """O kernel matou o job por passar do MemoryMax DELE? O systemd guarda isso no escopo (Result=oom-kill). 25/12/2026: a
+    morte chegava como «rc=-15», igual à de um reinício, e as 11 da mesma rotina pareciam efeito do deploy."""
+    if not unidade:
+        return False
+    try:
+        r = (rodar or subprocess.run)(["systemctl", "--user", "show", "-p", "Result", "--value", f"{unidade}.scope"],
+                                      capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return (r.stdout or "").strip() == "oom-kill"
 
 
 def matar_escopos_orfaos(rodar=subprocess.run) -> list[str]:
@@ -540,6 +554,10 @@ class Supervisor:
             elif rc == SAIDA_PERMANENTE:
                 self._contar(r, fila.falhar(self.con, f.job.ficha, (dados or {}).get("erro") or self._stderr(f),
                                             False, "permanente"), "falhou")
+            elif rc in SAIDAS_DE_SINAL and passou_do_teto(f.unidade):
+                teto = LIMITE_CONFERIR[0] if f.fase == "conferir" else limites_do_job(f.job.recursos, f.job.payload)[0]
+                self._contar(r, fila.falhar(self.con, f.job.ficha, f"sem memória: o job passou do próprio teto de {teto} "
+                                            f"na fase {f.fase} {self._stderr(f)}", True, "memoria"), "falhou")
             else:
                 self._contar(r, fila.falhar(self.con, f.job.ficha, f"rc={rc} {self._stderr(f)}", True,
                                             "conferencia" if f.fase == "conferir" else "erro"), "falhou")

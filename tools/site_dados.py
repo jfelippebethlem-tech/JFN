@@ -206,6 +206,7 @@ _FALA = [(re.compile(rx, re.I), txt) for rx, txt in (
     (r"está lendo os mesmos documentos", "Outro trabalho está lendo os mesmos documentos; vai aproveitar a leitura"),
     (r"^esperando texto", "Espera o texto dos documentos ficar pronto e conferido"),
     (r"morto pelo governador", "A máquina ficou sem memória no meio"),
+    (r"passou do próprio teto", "O trabalho precisou de mais memória do que o limite dele"),
     (r"lease vencido|SIGTERM|supervisor parado", "A máquina parou no meio (reinício ou queda)"),
     (r"rsync|Broken pipe", "A cópia do arquivo entre as máquinas falhou"),
     (r"binário não está no disco|nenhuma cópia com o sha certo", "O arquivo original não foi achado em nenhuma máquina"),

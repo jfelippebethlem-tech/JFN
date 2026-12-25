@@ -4,6 +4,7 @@ subprocesso, e a CATRACA — o supervisor nunca roda handler no próprio process
 import ast
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -711,3 +712,20 @@ def test_morte_por_memoria_da_maquina_nao_gasta_tentativa(con, esquema_tmp, monk
     finally:
         sup.fechar()
     assert esperas == [(1, 30), (2, 60), (3, 60), (4, 60), (5, 360), (6, 360)]
+
+
+def test_job_que_passa_do_proprio_teto_diz_memoria_e_nao_sinal(monkeypatch, tmp_path):
+    """25/12/2026: `pessoas_tac_cruzar` morreu 11 vezes por passar de 1 GB e o motivo gravado era só «rc=-15»."""
+    ditos = []
+    monkeypatch.setattr(S.fila, "falhar", lambda con, ficha, erro, transitorio, tipo: ditos.append((erro, tipo)) or "fila")
+    monkeypatch.setattr(S, "matar_escopo", lambda *a, **k: True)
+    for resultado in ("oom-kill\n", "success\n"):
+        monkeypatch.setattr(S.subprocess, "run", lambda *a, _r=resultado, **k: S.subprocess.CompletedProcess(a, 0, _r, ""))
+        sup = object.__new__(S.Supervisor)
+        sup.con = None
+        job = fila.Job(1, "legado:x", "legado:x", 1, {}, ["cpu_leve"], 1, 5)
+        proc = type("P", (), {"poll": lambda self: -15})()
+        sup.filhos = [S.Filho(job, "rodar", proc, tmp_path / "nada", time.monotonic(), 1e9, unidade="jfn-job-1-1-rodar")]
+        assert sup._colher()["falhou"] == 1
+    assert ditos[0][1] == "memoria" and "passou do próprio teto de 1G" in ditos[0][0]
+    assert ditos[1][1] == "erro" and ditos[1][0].startswith("rc=-15")

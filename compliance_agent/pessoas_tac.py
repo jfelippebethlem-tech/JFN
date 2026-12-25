@@ -26,6 +26,7 @@ import sys
 import time
 from datetime import date
 from pathlib import Path
+from typing import Iterable
 
 from compliance_agent import tac_apuracao
 from compliance_agent.atesto_sem_cargo import atesto_sem_cargo
@@ -222,8 +223,9 @@ def ler(con, prazo_s: float = 1500) -> dict:
     return r
 
 
-def cruzar(fonte: sqlite3.Connection, linhas: list[tuple]) -> dict:
-    """`linhas` = (processo, cnpj_raiz, empresa, de, ate, pago, doc_id, cpf6, contexto, peca, mes). Um item por pessoa e empresa."""
+def cruzar(fonte: sqlite3.Connection, linhas: Iterable[tuple]) -> dict:
+    """`linhas` = (processo, cnpj_raiz, empresa, de, ate, pago, doc_id, cpf6, contexto, peca, mes). Um item por pessoa e empresa.
+    Em ordem de `cpf6` a folha é lida uma vez por pessoa; só a da pessoa corrente fica na memória."""
     folha: dict[str, list] = {}
     ach: dict[tuple[str, str], dict] = {}
     outros, sem_mes, sem_folha, com = set(), set(), set(), set()
@@ -241,6 +243,7 @@ def cruzar(fonte: sqlite3.Connection, linhas: list[tuple]) -> dict:
             continue
         com.add(proc)
         if cpf6 not in folha:
+            folha.clear()
             folha[cpf6] = fonte.execute("SELECT nome, cpf, orgao_nome, cargo, vinculo, competencia FROM registros_folha "
                                         "WHERE cpf = ? AND fonte = ?", (f"XX{cpf6}XXX", FONTE)).fetchall()
         for nome, cpf, orgao, cargo, vinculo, comp in folha[cpf6]:
@@ -282,7 +285,7 @@ def _distancia(meses: list[str], de: str, ate: str) -> int | None:
     return max(0, _num(de) - _num(meses[-1])) or min(0, _num(ate) - _num(meses[0]))
 
 
-def atesta_e_recebe(fonte: sqlite3.Connection, linhas: list[tuple], assinam: list[tuple]) -> list[dict]:
+def atesta_e_recebe(fonte: sqlite3.Connection, linhas: Iterable[tuple], assinam: list[tuple]) -> list[dict]:
     """Quem atesta o serviço ou autoriza o pagamento de uma empresa e está na relação de pessoal DELA, em qualquer ano e processo.
 
     `assinam` = (processo, cnpj_raiz, doc_id, nome, cargo, AAAA-MM-DD, papel). Se a folha do Estado tem a pessoa, o CPF da relação
@@ -370,7 +373,22 @@ def ler_saida() -> dict | None:
 
 
 _SQL_CRUZAR = """SELECT a.processo, a.cnpj_raiz, a.empresa, a.de, a.ate, a.pago, p.doc_id, p.cpf6, p.contexto, p.peca, p.mes
- FROM tac_pessoa p JOIN tac_alvo a USING (processo)"""
+ FROM tac_pessoa p JOIN tac_alvo a USING (processo) ORDER BY p.cpf6, a.processo, p.doc_id, p.mes"""
+
+
+class Linhas:
+    """As linhas de `_SQL_CRUZAR`, aos poucos e quantas vezes for preciso. 25/12/2026: 959 mil linhas numa lista só ocupavam o
+    1 GB do job; o kernel o matou 11 vezes em um dia (rc=-15). O cursor WITH HOLD fica pronto no servidor sem deixar transação
+    aberta: o banco é o mesmo da fila, e transação longa ali impede a limpeza."""
+
+    def __init__(self, con):
+        self.cur = con.cursor(name="tac_cruzar", withhold=True, scrollable=True)
+        self.cur.execute(_SQL_CRUZAR)
+
+    def __iter__(self):
+        self.cur.scroll(0, mode="absolute")
+        while lote := self.cur.fetchmany(5000):          # iterar o cursor uma segunda vez devolve vazio, sem erro
+            yield from lote
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -389,7 +407,7 @@ def main(argv: list[str] | None = None) -> int:
                 if a.passo == "alvos":
                     r = {"alvos": gravar_alvos(con, alvos(fonte))}
                 else:
-                    linhas = con.execute(_SQL_CRUZAR).fetchall()
+                    linhas = Linhas(con)
                     j = cruzar(fonte, linhas)
                     assinam = con.execute(_SQL_ASSINAM).fetchall()
                     j["atesta_e_recebe"] = atesta_e_recebe(fonte, linhas, assinam)
