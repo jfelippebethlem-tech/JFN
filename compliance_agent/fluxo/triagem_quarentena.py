@@ -77,7 +77,8 @@ _RX_TRANSITORIO = re.compile(
     r"|JSONDecodeError: Expecting value: line 1 column 1 \(char 0\)"
     # 23/12: navegador sem rede no it-campo e disco cheio por minutos (o alívio de disco já libera)
     r"|ERR_SOCKET_NOT_CONNECTED|No space left on device")
-_RX_VERSAO = re.compile(r"não é a versão|não está no disco \(procurei")
+# 25/12/2026: «nenhuma cópia com o sha certo» é o mesmo arquivo perdido, dito pela conferência do OCR
+_RX_VERSAO = re.compile(r"não é a versão|não está no disco \(procurei|nenhuma cópia com o sha certo")
 # 23/12/2026: 37 textos de arquivo que NÃO existe mais na origem (rc=23) voltavam à fila como «queda de rede»
 _RX_SUMIU = re.compile(r"não está no disco \(procurei.*rsync falhou: \S+ rc=23\b", re.S)
 _RX_NUNCA = re.compile(r"\[fora_de_alcance\]|não é a versão|sha256 diferente|não está no config/fluxo\.yaml"
@@ -169,10 +170,11 @@ WHERE EXISTS (SELECT 1 FROM {e}.versoes v WHERE v.processo = x.processo AND v.do
 # ↑ só versão mais NOVA dispensa o pedido (dela cuida a R7). 23/12/2026: qualquer outra versão dispensava, e 116 documentos
 #   cuja versão atual se perdeu, com uma antiga no registro, ficaram presos sem ninguém pedir de novo ao SEI.
 def pedir_recapturas(con, linhas, reabrir_arvore, esquema: str = "public") -> int:
-    """R6: pede ao SEI, UMA vez por documento, o binário que não existe em lugar nenhum. Devolve quantos pediu."""
+    """R6: pede ao SEI, UMA vez por documento, o binário que não existe em lugar nenhum. Devolve quantos pediu. Vale para
+    qualquer trabalho da versão: até 25/12/2026 o original perdido só no arquivamento ou na conferência ninguém pedia (25 presos)."""
     from compliance_agent.aplicacao.estagios.arvore import MOTIVO_PERDIDO
     alvo = [(*x[2].split(":", 1)[1].split("|")[:2], x[6]) for x in linhas
-            if x[1] in ("texto", "ocr") and x[6] and x[2].count("|") == 2 and _RX_VERSAO.search(x[3])]
+            if x[1] in _TIPOS_DA_VERSAO and x[6] and x[2].count("|") == 2 and _RX_VERSAO.search(x[3])]
     if not alvo or con.execute("SELECT to_regclass(%s)", (f"{esquema}.recaptura_pedida",)).fetchone()[0] is None:
         return 0
     p, d, s = (list(z) for z in zip(*alvo))

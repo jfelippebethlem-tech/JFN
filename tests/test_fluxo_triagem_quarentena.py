@@ -159,6 +159,13 @@ def test_r6_pede_a_recaptura_uma_vez_e_so_do_que_nao_existe_em_lugar_nenhum(pg):
     assert con.execute("SELECT doc_id FROM recaptura_pedida ORDER BY 1").fetchall() == [("sei:a",), ("sei:e",)]
     assert TQ.pedir_recapturas(con, linhas, lambda c, p: reabertas.append(p), nome) == 0 and reabertas == ["P"]   # sem laço
     assert classificar("texto", linhas[0][2], erro, 0, False, True) == "R4_binario_achado"     # voltou: o job anda sozinho
+    # 25/12/2026: o original perdido no arquivamento e na conferência do OCR também se pede
+    for k, tipo, dito in (("7", "arquivar", "P sei:7: 7.pdf não é a versão 77 (sha256 diferente)"),
+                          ("8", "confirmar_ocr", "sha256 diferente do declarado na migração (nenhuma cópia com o sha certo)")):
+        con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de) VALUES "
+                    "('P', %s, %s, 0, 'sei:e3', '2026-12-01', 'binario')", (f"sei:{k}", k * 64))
+        preso = [(9, tipo, f"{tipo}:P|sei:{k}|{k * 16}", dito, 0, False, k * 64, "quarentena")]
+        assert TQ.pedir_recapturas(con, preso, lambda c, p: reabertas.append(p), nome) == 1
 
 
 @precisa_pg
