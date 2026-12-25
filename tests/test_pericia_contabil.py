@@ -712,3 +712,19 @@ def test_complementar_e_reemitida_nao_somam_no_pago(tmp_path):
     con.commit(); con.close()
     res = {r["id"]: r for r in pc.avaliar_estado(db, corte=date(2026, 7, 1))}
     assert res["A"]["pago"] == pytest.approx(135_000.0)     # nem a complementar nem a reemitida entram
+
+
+@pytest.mark.parametrize("valor_tce,categoria", [(100_000.0, "A_MAIOR"), (200_000.0, "INDETERMINADO")])
+def test_pago_que_cabe_no_valor_do_tce_nao_e_a_maior(tmp_path, valor_tce, categoria):
+    """Leblon-Rio Pianos (25/12/2026): o PNCP publica menos que o TCE-RJ registra; o pago passa de um e cabe no outro."""
+    db = _base_estado(tmp_path)
+    db = db if isinstance(db, (str, type(tmp_path))) else tmp_path / "c.db"
+    con = sqlite3.connect(db)
+    con.execute("UPDATE contratos_tcerj SET valor_contrato = ? WHERE id = 'A'", (valor_tce,))
+    con.execute("INSERT INTO pcrj_contratos VALUES ('N-A', '11111111000111', 60000, 60000, '2025-01-31')")
+    con.execute("INSERT INTO contrato_aditivo (numero_controle_pncp, sequencial_termo, valor_global, processo) "
+                "VALUES ('N-A', 1, 60000, 'SEI-100001/000001/2024')")
+    con.commit()
+    con.close()
+    r = next(x for x in pc.avaliar_estado(db) if x["id"] == "A")
+    assert r["categoria"] == categoria and (r["motivo"] == "valor_diverge_entre_fontes") == (valor_tce > 100_000), r

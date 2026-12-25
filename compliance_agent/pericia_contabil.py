@@ -141,6 +141,8 @@ MOTIVOS = {
     "vigencia_do_periodo_prorrogado": "a vigência publicada é a do período prorrogado (ano do contrato anterior ao "
                                       "início da vigência) e o início original não está publicado — pró-rata "
                                       "inaferível",
+    "valor_diverge_entre_fontes": "o pago passa do valor publicado no PNCP, mas cabe no valor que o TCE-RJ registra para "
+                                  "o mesmo contrato — requerer os termos",
 }
 MOTIVOS.update({
     "processos_de_origem_distintos": "o registro lista desdobramentos de MAIS de um processo de origem — agrupar "
@@ -1164,6 +1166,11 @@ def _avaliar_um_estado(c, chave, grupos, obs, nao_contab, pncp, procs_do_credor,
                                                         f"{ini.strftime('%d/%m/%Y')}, início da vigência registrada, "
                                                         f"e contratação em {d_contr.strftime('%d/%m/%Y')} — o valor "
                                                         "registrado é o de um período; requerer os termos")}
+    if cat == "A_MAIOR" and float(valor) > float(r["valor_atualizado"] or 0) and pago <= float(valor) * 1.001:
+        # Leblon-Rio Pianos (25/12/2026): pago 471 mil; o PNCP publica 373 mil e o TCE-RJ registra 763 mil no mesmo contrato
+        return {**r, "categoria": "INDETERMINADO", "subtipo": "", "motivo": "valor_diverge_entre_fontes",
+                "ressalvas": _junta(r["ressalvas"], f"o TCE-RJ registra R$ {fmt_brl(float(valor))} e o PNCP, R$ "
+                                                    f"{fmt_brl(r['valor_atualizado'])} para o mesmo contrato")}
     if cat == "A_MAIOR" and a and a["estado"] == "sem_valor":
         # há termo aditivo nos autos que fala em valor, mas o total do contrato não foi extraído com segurança:
         # o "acima do valor" pode ser só o aditivo — nunca se afirma
