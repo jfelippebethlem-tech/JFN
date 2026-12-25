@@ -279,7 +279,7 @@ def _texto_de_pdf(blob: bytes, max_paginas: int = 600, max_chars: int = 400_000)
 
         with pymupdf.open(stream=blob, filetype="pdf") as d:
             return junta(d[k].get_text() for k in range(min(len(d), max_paginas)))
-    except Exception as exc:
+    except (ImportError, RuntimeError, ValueError, TypeError) as exc:
         logger.debug("PyMuPDF não leu o PDF do PNCP (tenta o pypdf): %s", exc)
     try:
         import io
