@@ -41,3 +41,15 @@ def test_outro_erro_nao_marca_queda(rc, err):
 def test_copia_entre_dois_destinos_nao_acusa_o_errado(rc):
     rc._run(["copyto", "gdrive:a", "hd2:a"])                 # não se sabe qual dos dois caiu
     assert not rc.quedas
+
+
+def test_sonda_que_estoura_o_tempo_conta_como_queda(rc):
+    """Desligado na Tailscale não recusa: cala. Cada consulta esperava 5 min de novo e a limpeza da VM-2 não andava."""
+    rc.rc, rc.err = 124, "timeout"
+    assert not rc.acessivel("hd2:frio") and not rc.acessivel("hd2:frio")
+    assert len(rc.idas) == 1
+    assert rc.idas[0][rc.idas[0].index("--retries") + 1] == "1"
+
+
+def test_nuvem_mantem_as_tentativas_na_sonda():
+    assert A._flags_sonda("gdrive") == [] and "--contimeout" in A._flags_sonda("hd2")

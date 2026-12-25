@@ -499,8 +499,9 @@ class Rclone:
             if n in self.quedas and time.monotonic() - self.quedas[n][0] < QUEDA_VALE_S:
                 return subprocess.CompletedProcess([self.binario, *args], 1, "", f"{n} sem conexão há pouco: {self.quedas[n][1]}")
         r = self._executar(args, timeout)
-        if r.returncode and len(nomes) == 1 and (m := _RX_SEM_CONEXAO.search(r.stderr or "")):
-            self.quedas[nomes[0]] = (time.monotonic(), m.group(0))
+        # máquina desligada na Tailscale não recusa a conexão, só não responde: a sonda estoura o tempo (25/12/2026, 5 min por consulta)
+        if r.returncode and len(nomes) == 1 and (m := _RX_SEM_CONEXAO.search(r.stderr or "") or (args[0] == "lsf" and r.returncode == 124)):
+            self.quedas[nomes[0]] = (time.monotonic(), m.group(0) if m is not True else "não respondeu")
         return r
 
     def _executar(self, args: list[str], timeout: int | None = None) -> subprocess.CompletedProcess:
@@ -811,7 +812,7 @@ class Rclone:
         if quando is None or time.monotonic() - quando >= RAIZ_VALE_S:
             if self.pode("acessivel", raiz) is not None:
                 return False
-            r = self._run(["lsf", "--max-depth", "1", raiz], timeout=300)
+            r = self._run(["lsf", "--max-depth", "1", *_flags_sonda(nome), raiz], timeout=300)
             self._registrar(nome, "acessivel", r)
             viva = r.returncode == 0 and bool((r.stdout or "").strip())
             self.raizes[nome] = (viva, time.monotonic())
@@ -865,13 +866,20 @@ class Rclone:
         nome, motivo = self._gate("acessivel", base)
         if motivo:
             return False
-        r = self._run(["lsf", "--max-depth", "1", base], timeout=300)
+        r = self._run(["lsf", "--max-depth", "1", *_flags_sonda(nome), base], timeout=300)
         self._registrar(nome, "acessivel", r)
         if r.returncode == 0 or "directory not found" not in (r.stderr or ""):
             return r.returncode == 0
         # nuvem nova ainda sem a pasta serve de destino; disco local cuja raiz não aparece está desmontado, e o envio
         # gravaria no ponto de montagem
         return (NUVENS["remotos"].get(nome_remoto(base) or "") or {}).get("tipo") != "local" or self.raiz_responde(base)
+
+
+def _flags_sonda(nome: str | None) -> list[str]:
+    """Disco de outra máquina nossa: ligado, responde em segundos; desligado, não adianta insistir. As nuvens mantêm as tentativas."""
+    if nome and NUVENS["remotos"].get(nome, {}).get("tipo") == "local":
+        return ["--retries", "1", "--low-level-retries", "2", "--contimeout", "15s"]
+    return []
 
 
 def _flags_envio(nome: str | None) -> list[str]:
