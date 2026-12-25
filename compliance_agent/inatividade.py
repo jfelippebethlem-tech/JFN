@@ -60,7 +60,9 @@ def _militar_inativo(texto: str, alvo: str, posto: str, corpo: str) -> bool:
 
 
 def _junta(texto: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"-[ \t]*\n\s*", "", texto or ""))
+    t = re.sub(r"-[ \t]*\n\s*", "", texto or "")
+    m = " ".join(t.split())      # página de Diário tem ~120 mil letras: `split` sai bem mais barato que `\s+` por regex
+    return f"{' ' * t[0].isspace()}{m}{' ' * t[-1].isspace()}" if m else " " * bool(t)
 
 
 def _id(matricula: str | None) -> str:
@@ -76,9 +78,11 @@ def _consulta_id(d: str) -> str:
 
 
 def _paginas(con: sqlite3.Connection, consulta: str):
-    for data, texto in con.execute(
-            "SELECT p.data_publicacao, p.texto FROM fts_doerj f JOIN publicacoes_doerj p ON p.id = f.rowid "
-            "WHERE fts_doerj MATCH ? ORDER BY p.data_publicacao LIMIT 80", (consulta,)):
+    # o texto só depois da ordem: ordenar levando 80 páginas inteiras custava mais que achar o nome, e a 1ª prova encerra a busca
+    for rowid, data in con.execute(
+            "SELECT p.id, p.data_publicacao FROM fts_doerj f JOIN publicacoes_doerj p ON p.id = f.rowid "
+            "WHERE fts_doerj MATCH ? ORDER BY p.data_publicacao LIMIT 80", (consulta,)).fetchall():
+        texto = con.execute("SELECT texto FROM publicacoes_doerj WHERE id = ?", (rowid,)).fetchone()[0]
         yield str(data or "")[:10], _junta(texto)
 
 

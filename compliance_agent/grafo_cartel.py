@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 
 from compliance_agent.duckdb_util import conectar
@@ -57,39 +58,72 @@ def _hhi(shares: list[float]) -> float:
     return round(sum((s * 100) ** 2 for s in shares), 1)
 
 
+def _pago_por_par(con) -> list[tuple]:
+    """(ug, credor, nome, total pago, 1ª emissão, última emissão) de cada par UG × credor TERCEIRO: a varredura da OB inteira
+    que a captura e a dependência usam. O nome é o da OB mais recente: com um nome qualquer (`ANY_VALUE`) o mesmo credor era
+    fundo municipal numa rodada e fornecedor na outra, e entrava ou saía da lista por acaso. 25/12/2026: cada uma varria a base a cada hora (44 s e 15 s) sobre a cópia analítica, que só
+    muda de madrugada. Agora fica guardada ao lado da cópia e vale enquanto o arquivo e a régua forem os mesmos."""
+    import logging
+    import os
+    from pathlib import Path
+    dia = "(substr(data_emissao,7,4) || '-' || substr(data_emissao,4,2) || '-' || substr(data_emissao,1,2))"
+    sql = f"""
+        SELECT ug_emitente, credor, arg_max(nome_credor, {dia} || nome_credor), SUM(valor), MIN({dia}), MAX({dia})
+        FROM db.ob_orcamentaria_siafe WHERE {_ob_paga_duck()} AND valor > 0 AND {_TERCEIRO}
+        GROUP BY ug_emitente, credor ORDER BY ug_emitente, credor"""
+    from compliance_agent.duckdb_util import escolher_db
+    # o caminho vem do que ESTÁ anexado, não do que se pediria; o banco vivo muda a toda hora e não se guarda
+    anexado = con.execute("SELECT path FROM duckdb_databases() WHERE database_name='db'").fetchone()[0]
+    alvo, motivo = escolher_db(None)
+    guarda = chave = None
+    if anexado and motivo.startswith("snapshot") and os.path.realpath(anexado) == os.path.realpath(alvo):
+        st = os.stat(alvo)
+        chave = [st.st_mtime_ns, st.st_size, sql]
+        guarda = Path(alvo).parent / "cache" / "cartel_pago_por_par.json"
+        try:
+            d = json.loads(guarda.read_text(encoding="utf-8"))
+            if d["chave"] == chave:
+                return [tuple(r) for r in d["pares"]]
+        except (OSError, ValueError, KeyError):
+            logging.getLogger(__name__).debug("sem agregado guardado; varrendo a OB", exc_info=True)
+    pares = [(ug, c, n, float(t), ini, fim) for ug, c, n, t, ini, fim in con.execute(sql).fetchall()]
+    if guarda:
+        try:
+            guarda.parent.mkdir(exist_ok=True)
+            tmp = guarda.with_suffix(f".tmp-{os.getpid()}")
+            tmp.write_text(json.dumps({"chave": chave, "pares": pares}, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, guarda)
+        except OSError as exc:
+            logging.getLogger(__name__).warning("agregado do cartel não foi guardado: %s", exc)
+    return pares
+
+
 def captura_orgaos(min_fornecedores: int = 5, min_total: float = 1_000_000,
                    limite: int = 30) -> list[dict]:
     """UGs com pagamento concentrado: top-fornecedor com fatia alta apesar de haver vários fornecedores.
     Filtra UGs pequenas (poucos fornecedores/valor baixo) onde concentração é trivial."""
     con = conectar()
     try:
-        rows = con.execute(f"""
-            WITH forn AS (
-                SELECT ug_emitente ug_codigo, '' ug_nome, credor favorecido_cpf,
-                       ANY_VALUE(nome_credor) nome, SUM(valor) tot
-                FROM db.ob_orcamentaria_siafe WHERE {_ob_paga_duck()} AND valor > 0 AND {_TERCEIRO}
-                GROUP BY ug_emitente, credor
-            ), ag AS (
-                SELECT ug_codigo, ANY_VALUE(ug_nome) ug_nome, COUNT(*) n_forn, SUM(tot) total,
-                       MAX(tot) top_valor,
-                       arg_max(nome, tot) top_nome, arg_max(favorecido_cpf, tot) top_cnpj
-                FROM forn GROUP BY ug_codigo
-            )
-            SELECT ug_codigo, ug_nome, n_forn, total, top_valor, top_nome, top_cnpj
-            FROM ag WHERE n_forn >= ? AND total >= ?
-            ORDER BY (top_valor/total) DESC, total DESC LIMIT ?
-        """, [min_fornecedores, min_total, limite * 3 + 10]).fetchall()
+        por_ug: dict[str, list[tuple]] = {}
+        for ug, credor, nome, tot, _ini, _fim in _pago_por_par(con):
+            por_ug.setdefault(ug, []).append((tot, nome, credor))
+        rows = []
+        for ug, forn in por_ug.items():
+            total = math.fsum(f[0] for f in forn)
+            if len(forn) >= min_fornecedores and total >= min_total:
+                rows.append((ug, len(forn), total, *max(forn, key=lambda f: f[0])))
+        rows.sort(key=lambda r: (-(r[3] / r[2]), -r[2]))
         # exclui UGs cujo "top fornecedor" é entidade intra-gov/tributo (Min. Fazenda, Estado, INSS…):
         # 99% indo a um repasse obrigatório NÃO é captura/cartel — é falso-positivo estrutural.
         from compliance_agent.entidades_gov import eh_nao_fornecedor
         from compliance_agent import ugs as _ugs
         out = []
-        for ug, ugn, nf, total, topv, topn, topc, in rows:
+        for ug, nf, total, topv, topn, topc in rows[:limite * 3 + 10]:
             if eh_nao_fornecedor(topn):
                 continue
             out.append({
-                "ug": ug, "ug_nome": _ugs.nome_canonico(str(ug), fallback="") or ugn, "n_fornecedores": nf,
-                "total": float(total), "top_share": round(topv / total * 100, 1),
+                "ug": ug, "ug_nome": _ugs.nome_canonico(str(ug), fallback=""), "n_fornecedores": nf,
+                "total": total, "top_share": round(topv / total * 100, 1),
                 "top_fornecedor": topn, "top_cnpj": topc,
             })
             if len(out) >= limite:
@@ -103,30 +137,27 @@ def dependencia_fornecedores(min_total: float = 1_000_000, limite: int = 30) -> 
     """Fornecedores cujo faturamento público vem quase todo de UM órgão (dependência → risco de captura)."""
     con = conectar()
     try:
-        brutas = con.execute(f"""
-            SELECT credor, ANY_VALUE(nome_credor) nome, ug_emitente, SUM(valor) tot,
-                   MIN(substr(data_emissao,7,4) || '-' || substr(data_emissao,4,2) || '-' || substr(data_emissao,1,2)) primeira,
-                   SUM(SUM(valor)) OVER (PARTITION BY credor) total
-            FROM db.ob_orcamentaria_siafe WHERE {_ob_paga_duck()} AND valor > 0 AND {_TERCEIRO}
-            GROUP BY credor, ug_emitente QUALIFY total >= ?
-        """, [min_total]).fetchall()
         # órgão que trocou de código é um só (dono, 24/12/2026): soma a UG extinta na sucessora antes de medir a dependência
         from compliance_agent.ugs import somar_por_orgao
         por_credor: dict[str, dict] = {}
-        for c, n, ug, tot, primeira, total in brutas:
-            e = por_credor.setdefault(c, {"nome": n, "pago": {}, "de": {}, "total": total})
-            e["pago"][ug], e["de"][ug] = float(tot), primeira
+        for ug, c, n, tot, primeira, ultima in _pago_por_par(con):
+            e = por_credor.setdefault(c, {"nome": (ultima or "", n or ""), "pago": {}, "de": {}})
+            e["nome"] = max(e["nome"], (ultima or "", n or ""))
+            e["pago"][ug], e["de"][ug] = tot, primeira
         rows = []
         for c, e in por_credor.items():
+            total = math.fsum(e["pago"].values())
+            if total < min_total:
+                continue
             orgs = somar_por_orgao(e["pago"], e["de"])
             top = max(orgs, key=orgs.get)
-            rows.append((c, e["nome"], len(orgs), e["total"], orgs[top], top))
-        rows.sort(key=lambda r: (-(r[4] / float(r[3])), -float(r[3])))
+            rows.append((c, e["nome"][1], len(orgs), total, orgs[top], top))
+        rows.sort(key=lambda r: (-(r[4] / r[3]), -r[3]))
         # exclui não-fornecedores (intra-gov/tributo) — não são "dependentes" de captura
         from compliance_agent.entidades_gov import eh_nao_fornecedor
         out = [{
-            "cnpj": c, "nome": n, "n_orgaos": nu, "total": float(t),
-            "dependencia_top": round(tv / float(t) * 100, 1), "top_ug": tu,
+            "cnpj": c, "nome": n, "n_orgaos": nu, "total": t,
+            "dependencia_top": round(tv / t * 100, 1), "top_ug": tu,
         } for c, n, nu, t, tv, tu in rows if not eh_nao_fornecedor(n)]
         return out[:limite]
     finally:

@@ -22,6 +22,7 @@ import logging
 import re
 import sqlite3
 from collections import defaultdict
+from functools import lru_cache
 from pathlib import Path
 
 from compliance_agent.cruzamentos_intel import _mediana, _norm_item
@@ -210,12 +211,18 @@ def fora_de_mercado(r: dict) -> str | None:
     if r.get("modalidade") == _MODALIDADE_INEXIGIBILIDADE:
         return ("inexigibilidade: preço sem disputa (fornecedor exclusivo, chamada pública) — "
                 "não é referência de mercado nem se compara com ela")
-    from compliance_agent.preco_normalizado import _norm as _n
-    m = _OBJ_FORA_DE_MERCADO.search(_n(r.get("objeto") or ""))
-    if m:
+    trecho = _condicao_do_objeto(r.get("objeto") or "")
+    if trecho:
         return (f"objeto com condição que muda o preço (agricultura familiar, marca exigida, "
-                f"comodato) ('{m.group(0)}') — não se compara com o item genérico")
+                f"comodato) ('{trecho}') — não se compara com o item genérico")
     return None
+
+
+@lru_cache(maxsize=60_000)      # o objeto é o mesmo em todos os itens do certame
+def _condicao_do_objeto(objeto: str) -> str | None:
+    from compliance_agent.preco_normalizado import _norm
+    m = _OBJ_FORA_DE_MERCADO.search(_norm(objeto))
+    return m.group(0) if m else None
 
 
 def comparacao_homogenea(con, min_amostra: int = 5, min_certames: int = 4,

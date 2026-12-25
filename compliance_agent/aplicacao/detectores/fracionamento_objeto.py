@@ -125,6 +125,7 @@ def dispensa_por_valor(afastamento: str | None, enquadramento: str | None, valor
 
 
 def _sem_nome_da_unidade(objeto: str | None, unidade: str | None) -> str:
+    """Tira do objeto as palavras da SIGLA da unidade (parte antes de " - ") — não identificam objeto."""
     sigla = (unidade or "").split(" - ")[0]
     out = objeto or ""
     for w in re.findall(r"\w{3,}", sigla):
@@ -133,6 +134,7 @@ def _sem_nome_da_unidade(objeto: str | None, unidade: str | None) -> str:
 
 
 def _norm_processo(p: str | None) -> str:
+    """Chave de grafia do processo: só letras/dígitos, sem o prefixo SEI (mantém sufixo A/B)."""
     t = re.sub(r"[^0-9A-Z]", "", (p or "").upper())
     return t[3:] if t.startswith("SEI") else t
 

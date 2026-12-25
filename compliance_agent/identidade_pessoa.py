@@ -81,11 +81,17 @@ FAIXA_ETARIA = {"1": "0 a 12 anos", "2": "13 a 20 anos", "3": "21 a 30 anos", "4
 _RX_PENSAO = re.compile(r"PENS|BENEF|BENEFEC|DEPENDENT")
 
 
+_SO_LETRAS = {i: " " for i in range(128) if not 65 <= i <= 90}
+_RX_RESTO = re.compile("[^\x00-\x7f\u0300-\u034e\u0350-\u036f]")     # nem ASCII nem acento que o NFKD solta
+
+
 def normalizar_nome(s: str) -> str:
     """Maiúsculas, sem acento, só letras e espaço simples (mesma régua de `cruzamentos_intel._norm_nome`)."""
-    s = unicodedata.normalize("NFKD", (s or "").upper())
-    s = "".join(c for c in s if not unicodedata.combining(c))
-    return re.sub(r"\s+", " ", re.sub(r"[^A-Z ]", " ", s)).strip()
+    s = (s or "").upper()
+    if not s.isascii():      # 25/12/2026: letra por letra em Python, uma página do Diário levava 50 ms; quase todo nome da folha já é ASCII
+        s = _RX_RESTO.sub(lambda m: "" if unicodedata.combining(m[0]) else " ", unicodedata.normalize("NFKD", s))
+        s = s.encode("ascii", "ignore").decode()      # sobraram só os acentos
+    return " ".join(s.translate(_SO_LETRAS).split())
 
 
 from compliance_agent.cpf_cnpj import digitos as _dig  # noqa: E402

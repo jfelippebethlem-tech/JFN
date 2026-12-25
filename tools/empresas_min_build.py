@@ -21,6 +21,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from tools.receita_dump import conectar, zip_ok
+
 _REPO = Path(__file__).resolve().parent.parent
 _DB = _REPO / "data" / "compliance.db"
 _DUMP = _REPO / "data" / "receita_dump"
@@ -35,24 +37,9 @@ CREATE TABLE IF NOT EXISTS empresas_min (
 """
 
 
-def _conectar() -> sqlite3.Connection:
-    con = sqlite3.connect(str(_DB), timeout=60)
-    con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA busy_timeout=60000")
-    con.execute("PRAGMA synchronous=NORMAL")
-    return con
-
-
 def _guarda_recursos() -> None:
     from tools.freio_carga import esperar_folga
     esperar_folga("empmin")
-
-
-def _zip_ok(zf: Path) -> bool:
-    try:
-        return subprocess.run(["unzip", "-l", str(zf)], capture_output=True, timeout=30).returncode == 0
-    except Exception:
-        return False
 
 
 def _alvo_raizes(con: sqlite3.Connection) -> set[str]:
@@ -95,7 +82,7 @@ def _stream_zip(zf: Path, alvo: set[str], con: sqlite3.Connection, mes: str):
 
 
 def construir(mes: str) -> None:
-    con = _conectar()
+    con = conectar(_DB)
     con.execute(_DDL)
     con.commit()
 
@@ -110,7 +97,7 @@ def construir(mes: str) -> None:
     t0 = time.time()
     total_lidas = total_match = 0
     for zf in zips:
-        if not _zip_ok(zf):
+        if not zip_ok(zf):
             print(f"[empmin] PULA {zf.name} (zip incompleto/inválido)", flush=True)
             continue
         _guarda_recursos()

@@ -5,17 +5,17 @@ Usa Groq (llama-3.3-70b, gratuito) como LLM principal.
 Fallback: OpenRouter ou Anthropic se configurados no .env.
 """
 
-import asyncio
 import json
 import os
 from datetime import datetime
 from pathlib import Path
 from typing import Optional, Any
 
-import httpx
 from rich.console import Console
 from rich.panel import Panel
 from rich.markdown import Markdown
+
+from compliance_agent.llm.agente_http import detect_fallback, detect_provider, llm_request
 
 from .browser.siafe_browser import SIAFEBrowser
 from .browser.sei_browser import SEIBrowser
@@ -64,220 +64,6 @@ Formato de resposta:
 - Datas: DD/MM/AAAA
 """
 
-# ── Configuração de provedor LLM ──────────────────────────────────────────────
-
-_GROQ_BASE       = "https://api.groq.com/openai/v1"
-_OPENROUTER_BASE = "https://openrouter.ai/api/v1"
-_ANTHROPIC_BASE  = "https://api.anthropic.com"
-
-_GROQ_MODEL      = "llama-3.3-70b-versatile"
-_ANTHROPIC_MODEL = "claude-opus-4-8"
-
-
-def _openrouter_model() -> str:
-    # "openrouter/free" é o roteador inteligente do OpenRouter: escolhe automaticamente
-    # um modelo gratuito que suporte tool calling — nunca retorna 404.
-    return os.environ.get("OPENROUTER_SMART_MODEL", "openrouter/free")
-
-
-def _detect_provider() -> tuple[str, str, str]:
-    groq_key       = os.environ.get("GROQ_API_KEY", "").strip()
-    anthropic_key  = os.environ.get("ANTHROPIC_API_KEY", "").strip()
-    openrouter_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
-    prefer         = os.environ.get("FREE_LLM_PREFER", "groq").lower()
-
-    free_options = [
-        ("groq",       groq_key,       _GROQ_MODEL),
-        ("openrouter", openrouter_key, _openrouter_model()),
-    ]
-    if prefer == "openrouter":
-        free_options = list(reversed(free_options))
-
-    for name, key, model in free_options:
-        if key:
-            return name, key, model
-
-    if anthropic_key:
-        return "anthropic", anthropic_key, _ANTHROPIC_MODEL
-
-    raise RuntimeError(
-        "\n\n❌  Nenhuma chave de LLM configurada!\n\n"
-        "Abra o arquivo .env e preencha:\n\n"
-        "  GROQ_API_KEY=sua_chave_aqui      ← grátis em console.groq.com\n"
-        "  OPENROUTER_API_KEY=sua_chave     ← grátis em openrouter.ai (Hermes-3)\n"
-    )
-
-
-def _detect_fallback() -> tuple:
-    """Retorna o segundo provedor disponível para usar quando o principal retornar 429."""
-    groq_key       = os.environ.get("GROQ_API_KEY", "").strip()
-    openrouter_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
-    prefer         = os.environ.get("FREE_LLM_PREFER", "groq").lower()
-    if prefer == "openrouter":
-        return ("groq", groq_key, _GROQ_MODEL) if groq_key else (None, None, None)
-    else:
-        return ("openrouter", openrouter_key, _openrouter_model()) if openrouter_key else (None, None, None)
-
-
-_MAX_TOOL_CONTENT = 3000  # chars — Groq rejects huge tool results
-
-
-def _sanitize_messages(messages: list[dict]) -> list[dict]:
-    """
-    Clean up message list before sending to any LLM:
-    - Replace None content with "" (Groq/OpenRouter rejects null)
-    - Truncate oversized tool result strings
-    - Keep only last 12 messages + system prompt to avoid 400/context errors
-    """
-    out = []
-    for m in messages:
-        m = dict(m)
-        if m.get("content") is None:
-            m["content"] = ""
-        # Truncate large tool results
-        if m.get("role") == "tool" and isinstance(m.get("content"), str):
-            if len(m["content"]) > _MAX_TOOL_CONTENT:
-                m = dict(m)
-                m["content"] = m["content"][:_MAX_TOOL_CONTENT] + "\n... [truncado]"
-        out.append(m)
-
-    # Keep system prompt + last 12 messages
-    system_msgs = [m for m in out if m.get("role") == "system"]
-    other_msgs  = [m for m in out if m.get("role") != "system"]
-    if len(other_msgs) > 12:
-        other_msgs = other_msgs[-12:]
-    return system_msgs + other_msgs
-
-
-async def _call_one(
-    provider: str, api_key: str, model: str,
-    messages: list[dict], tools: list[dict], max_tokens: int,
-) -> dict:
-    if provider == "anthropic":
-        return await _anthropic_request(api_key, model, messages, tools, max_tokens)
-
-    base = _GROQ_BASE if provider == "groq" else _OPENROUTER_BASE
-    url  = f"{base}/chat/completions"
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    if provider == "openrouter":
-        headers["HTTP-Referer"] = "https://github.com/jfn/compliance-agent"
-        headers["X-Title"] = "JFN SIAFE Agent"
-
-    clean = _sanitize_messages(messages)
-    payload: dict = {"model": model, "messages": clean, "max_tokens": max_tokens, "temperature": 0.1}
-    if tools:
-        payload["tools"] = tools
-        payload["tool_choice"] = "auto"
-
-    async with httpx.AsyncClient(timeout=120) as client:
-        resp = await client.post(url, json=payload, headers=headers)
-        if not resp.is_success:
-            # Log the error body to help diagnose
-            try:
-                err_body = resp.json()
-                console.print(f"[red]Erro {resp.status_code} de {provider}: {err_body}[/red]")
-            except Exception:
-                console.print(f"[red]Erro {resp.status_code} de {provider}: {resp.text[:300]}[/red]")
-        resp.raise_for_status()
-        return resp.json()
-
-
-async def _llm_request(
-    provider: str,
-    api_key: str,
-    model: str,
-    messages: list[dict],
-    tools: list[dict],
-    max_tokens: int = 4096,
-    fallback: tuple | None = None,
-) -> dict:
-    for attempt in range(2):
-        try:
-            return await _call_one(provider, api_key, model, messages, tools, max_tokens)
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code == 429:
-                if attempt == 0:
-                    console.print(f"[yellow]⏳ {provider} no limite de taxa — aguardando 10s...[/yellow]")
-                    await asyncio.sleep(10)
-                    continue
-                if fallback and fallback[0]:
-                    fb_provider, fb_key, fb_model = fallback
-                    console.print(f"[yellow]↩ Fallback: {fb_provider}[/yellow]")
-                    return await _call_one(fb_provider, fb_key, fb_model, messages, tools, max_tokens)
-                raise RuntimeError(
-                    f"❌ {provider} com limite esgotado. Aguarde 1 minuto ou configure um segundo LLM no .env"
-                ) from e
-            raise
-
-
-async def _anthropic_request(
-    api_key: str, model: str, messages: list[dict], tools: list[dict], max_tokens: int
-) -> dict:
-    """Chama API Anthropic e converte resposta para formato OpenAI."""
-    anthropic_tools = [
-        {
-            "name": t["function"]["name"],
-            "description": t["function"].get("description", ""),
-            "input_schema": t["function"].get("parameters", {"type": "object", "properties": {}}),
-        }
-        for t in tools
-    ]
-    system_msg = ""
-    history = []
-    for m in messages:
-        if m["role"] == "system":
-            system_msg = m["content"]
-        else:
-            history.append(m)
-
-    payload: dict = {
-        "model": model,
-        "max_tokens": max_tokens,
-        "system": system_msg,
-        "messages": history,
-    }
-    if anthropic_tools:
-        payload["tools"] = anthropic_tools
-
-    async with httpx.AsyncClient(timeout=120) as client:
-        resp = await client.post(
-            f"{_ANTHROPIC_BASE}/v1/messages",
-            json=payload,
-            headers={
-                "x-api-key": api_key,
-                "anthropic-version": "2023-06-01",
-                "content-type": "application/json",
-            },
-        )
-        resp.raise_for_status()
-        data = resp.json()
-
-    blocks = data.get("content", [])
-    text_parts = [b["text"] for b in blocks if b.get("type") == "text"]
-    tool_calls_raw = [b for b in blocks if b.get("type") == "tool_use"]
-
-    message: dict = {"role": "assistant", "content": " ".join(text_parts) or None}
-    if tool_calls_raw:
-        message["tool_calls"] = [
-            {
-                "id": b["id"],
-                "type": "function",
-                "function": {
-                    "name": b["name"],
-                    "arguments": json.dumps(b.get("input", {}), ensure_ascii=False),
-                },
-            }
-            for b in tool_calls_raw
-        ]
-
-    return {
-        "choices": [{
-            "message": message,
-            "finish_reason": "tool_calls" if tool_calls_raw else "stop",
-        }]
-    }
-
-
 # ── Agente SIAFE ──────────────────────────────────────────────────────────────
 
 class SIAFEAgent:
@@ -292,8 +78,8 @@ class SIAFEAgent:
         default_cliente: Optional[str] = None,
         default_exercicio: Optional[str] = None,
     ):
-        self._provider, self._api_key, self._model = _detect_provider()
-        self._fallback = _detect_fallback()
+        self._provider, self._api_key, self._model = detect_provider(os.environ.get("ANTHROPIC_API_KEY", "").strip())
+        self._fallback = detect_fallback()
         self._siafe = SIAFEBrowser(headless=headless, screenshots_dir="screenshots")
         self._sei: Optional[SEIBrowser] = None
         self._output_dir = Path(output_dir)
@@ -370,12 +156,15 @@ class SIAFEAgent:
         messages = [{"role": "system", "content": system}] + self._conversation
 
         while True:
-            data = await _llm_request(
+            data = await llm_request(
                 self._provider, self._api_key, self._model,
                 messages, TOOLS,
-                fallback=self._fallback,
+                max_tokens=4096, fallback=self._fallback, titulo="JFN SIAFE Agent",
             )
 
+            # HTTP 200 com corpo de erro: diz a causa em vez de estourar KeyError em "choices"
+            from compliance_agent.llm.free_llm import garantir_sem_erro
+            garantir_sem_erro(data)
             choice     = data["choices"][0]
             msg        = choice["message"]
             finish     = choice.get("finish_reason", "stop")

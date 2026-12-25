@@ -255,7 +255,7 @@ def test_serie_recusa_ingerir_por_cima_do_legado_de_14_digitos(monkeypatch, tmp_
     con.execute("INSERT INTO socio_snapshot (fonte_mes,cnpj_basico,doc_socio,nome_norm,ident) "
                 "VALUES ('2026-07','11111111','22222222000155','HOLDING','1')")
     con.commit(); con.close()
-    monkeypatch.setattr(ssh, "_conectar", lambda: sqlite3.connect(db))
+    monkeypatch.setattr(ssh, "conectar", lambda _db: sqlite3.connect(db))
     monkeypatch.setattr(ssh, "ingerir_snapshot", lambda *a, **k: pytest.fail("não podia ingerir"))
     assert ssh.main(["--mes", "2026-08-10"]) == 1
 

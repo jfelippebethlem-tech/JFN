@@ -27,6 +27,8 @@ from pathlib import Path
 
 # a regra do art. 75 (natureza do objeto, inciso por valor, o que não é contratação, credor não licitável) é a do E10
 from compliance_agent.aplicacao.detectores.fracionamento_objeto import (
+    _norm_processo,
+    _sem_nome_da_unidade,
     dispensa_por_valor as _dispensa_por_valor,
     inciso_valor as _inciso_valor,  # noqa: F401 — reexportado para os testes do sweep
     nao_fornecedor as _nao_fornecedor,
@@ -41,21 +43,6 @@ OUT = Path(__file__).resolve().parent.parent / "output" / "sweep_fracionamento_t
 # quantos clusters extrair por (unidade, exercício): o P4 devolve só o MELHOR cluster; removemos as
 # contratações do achado e re-rodamos até descartar/esgotar (cap de segurança).
 _MAX_CLUSTERS_POR_GRUPO = 10
-
-
-def _sem_nome_da_unidade(objeto: str | None, unidade: str | None) -> str:
-    """Tira do objeto as palavras da SIGLA da unidade (parte antes de " - ") — não identificam objeto."""
-    sigla = (unidade or "").split(" - ")[0]
-    out = objeto or ""
-    for w in re.findall(r"\w{3,}", sigla):
-        out = re.sub(rf"\b{re.escape(w)}\b", " ", out, flags=re.I)
-    return out
-
-
-def _norm_processo(p: str | None) -> str:
-    """Chave de grafia do processo: só letras/dígitos, sem o prefixo SEI (mantém sufixo A/B)."""
-    t = re.sub(r"[^0-9A-Z]", "", (p or "").upper())
-    return t[3:] if t.startswith("SEI") else t
 
 
 def carregar_grupos(db_path: Path = DB, ano: int | None = None,

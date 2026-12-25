@@ -5,6 +5,7 @@ As partes de PG rodam SEMPRE num esquema temporário (tests/fluxo_pg.py) — nun
 import json
 import math
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -286,6 +287,85 @@ def test_passo_que_quebra_dentro_do_script_aparece(tmp_path):
     r = S.g_passos(S.Ctx(no="vm2", con=None, agora=datetime.now(timezone.utc), raiz=raiz))[0]
     assert r.valor == 2 and r.rotulos["passos"] == 4
     assert [x.split(" (")[0] for x in r.rotulos["com_erro"]] == ["suite: lote 1 rc=1", "vm2_sweeps: certames rc=1"]
+
+
+def test_excecao_engolida_na_ultima_execucao_aparece(tmp_path):
+    """Falha calada: a rotina imprime o Traceback, sai com rc=0 e o job fica `feito`."""
+    logs = tmp_path / "data" / "logs" / "fluxo"
+    logs.mkdir(parents=True)
+    ruim = "Traceback (most recent call last):\n  File x\nsqlite3.OperationalError: database is locked\n"
+    cab = "\n== 2026-12-25 0{}:00:00 job legado:x ficha 1 no vm1\n-- python x\n"
+    (logs / "engoliu.log").write_text(cab.format(1) + "ok\n" + cab.format(2) + ruim + "fim\n")
+    (logs / "curou.log").write_text(cab.format(1) + ruim + cab.format(2) + "ok\n")
+    (logs / "longo.log").write_text(cab.format(1) + "x\n" * 150_000 + ruim)
+    r = S.g_passos(S.Ctx(no="vm1", con=None, agora=datetime.now(timezone.utc), raiz=tmp_path))[0]
+    assert r.valor == 2
+    assert r.rotulos["com_erro"] == ["engoliu: exceção na última execução (2026-12-25 02:00)",
+                                     "longo: exceção na última execução (log longo)"]
+
+
+@precisa_pg
+def test_rotina_que_falha_todo_dia_ou_fica_presa_aparece(con):
+    """CONTROLE POSITIVO 25/12/2026: nada disto passava por `fila` há 2 dias, e o sensor dizia zero."""
+    casos = {"quarentena": "quarentena", "triada": "cancelado", "sem_efeito": "falhou_efeito", "presa": "reservado",
+             "tratada": "cancelado", "curada": "quarentena", "recente": "quarentena"}
+    for rid in [*casos, "sem_pedido", "compartilhada"]:
+        con.execute("INSERT INTO agenda(id, cron_expr, tipo_job, ativo, proximo) VALUES (%s, '0 1 * * *', %s, true, now() - make_interval(days => %s))",
+                    (rid, "l:" + rid, 3 if rid == "sem_pedido" else 0))
+    for rid, estado in casos.items():
+        for dias in ([1] if rid == "recente" else [3, 1]):           # todo dia um pedido novo, nenhum esperando na fila
+            con.execute("INSERT INTO jobs(tipo, chave, estado, erro_resumo, criado_em, concluido_em) "
+                        "VALUES (%s, %s, %s, %s, now() - make_interval(days => %s), now() - make_interval(days => %s))",
+                        ("l:" + rid, f"{rid}:{dias}", estado, "triagem_quarentena R2" if rid == "triada" else "causa resolvida", dias, dias))
+    con.execute("INSERT INTO jobs(tipo, chave, estado, concluido_em) VALUES ('l:curada', 'c', 'feito', now())")
+    r = S.rotinas_paradas(con)
+    assert [x.split(" (")[0] for x in r.rotulos["paradas"]] == ["presa", "quarentena", "sem_efeito", "sem_pedido", "triada"]
+
+
+def test_rotinas_que_dependem_do_itcampo_por_ssh_estao_declaradas():
+    import yaml
+    rotinas = yaml.safe_load((S.RAIZ / "config" / "fluxo.yaml").read_text(encoding="utf-8"))["rotinas"]
+    achadas = {n for n, r in rotinas.items() if r.get("ativa", True) and "itcampo" not in r["nos"]
+               and re.search(r"it-?campo", n + str([r.get("comando"), r.get("passos")]))}
+    com_ciclo_local = {"itcampo_saude", "indeterminados", "padroes"}     # nova aqui: ver se ela anda sem o it-campo e pôr na lista certa
+    assert achadas == S.SO_POR_SSH_NO_ITCAMPO | com_ciclo_local
+
+
+@precisa_pg
+def test_maquina_desligada_nao_e_rotina_quebrada(con):
+    """25/12/2026: o it-campo vai ficar desligado sem data de volta; as rotinas dele não podem virar alarme, e as outras sim."""
+    def agenda(rid, nos):
+        con.execute("INSERT INTO agenda(id, cron_expr, tipo_job, ativo, proximo, payload) VALUES (%s, '0 1 * * *', %s, true, now(), %s)",
+                    (rid, "l:" + rid, json.dumps({"nos": nos})))
+        con.execute("INSERT INTO jobs(tipo, chave, estado, criado_em) VALUES (%s, %s, 'fila', now() - interval '10 days')", ("l:" + rid, rid))
+
+    def heartbeat(no, horas):
+        con.execute("INSERT INTO nos(no, heartbeat_em) VALUES (%s, now() - make_interval(hours => %s)) "
+                    "ON CONFLICT (no) DO UPDATE SET heartbeat_em = EXCLUDED.heartbeat_em", (no, horas))
+
+    def nomes(chave):
+        return [x.split(" (")[0] for x in S.rotinas_paradas(con).rotulos[chave]]
+    for rid, nos in {"so_itcampo": ["itcampo"], "quebrada_la": ["itcampo"], "caiu_junto": ["itcampo"], "padroes": ["vm1"], "atualizar_itcampo": ["vm1"],
+                     "da_vm1": ["vm1"], "em_dois": ["itcampo", "vm1"]}.items():
+        agenda(rid, nos)
+    for rid, horas in (("quebrada_la", 300), ("caiu_junto", 239)):        # a máquina saiu há 240 h
+        con.execute("UPDATE jobs SET estado = 'quarentena', concluido_em = now() - make_interval(hours => %s) WHERE chave = %s", (horas, rid))
+    heartbeat("vm1", 0)
+    heartbeat("itcampo", 0)
+    todas = ["atualizar_itcampo", "caiu_junto", "da_vm1", "em_dois", "padroes", "quebrada_la", "so_itcampo"]
+    assert nomes("paradas") == todas and nomes("maquina_desligada") == []           # ligada: tudo é rotina quebrada
+    heartbeat("itcampo", 240)
+    r = S.rotinas_paradas(con)
+    assert nomes("paradas") == ["da_vm1", "em_dois", "padroes"] and r.valor == 3      # `padroes` tem ciclo local
+    assert nomes("maquina_desligada") == ["atualizar_itcampo", "caiu_junto", "quebrada_la", "so_itcampo"]
+    assert [x for x in r.rotulos["maquina_desligada"] if "já falhava" in x] == ["quebrada_la (itcampo; já falhava antes de a máquina sair)"]
+    # voltou agora: passou fora a maior parte dos 2 dias, a fila que juntou ainda não é alarme
+    heartbeat("itcampo", 0)
+    con.execute("INSERT INTO metricas(no, nome, valor, quando, rotulos) SELECT 'vm1', 'fluxo.nos_sem_heartbeat', 1, "
+                "now() - make_interval(hours => h), '{\"fora\": [\"itcampo\"]}' FROM generate_series(1, 40) h")
+    assert nomes("paradas") == ["da_vm1", "em_dois", "padroes"]
+    con.execute("UPDATE metricas SET rotulos = '{\"fora\": []}' WHERE quando > now() - interval '30 hours'")
+    assert nomes("paradas") == todas                                                # um dia ligada e a rotina não andou: alarme
 
 
 @precisa_pg

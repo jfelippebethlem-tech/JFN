@@ -46,10 +46,11 @@ from compliance_agent.osint.historico_societario import (  # noqa: E402
     normalizar_doc_socio,
     snapshots_ingeridos,
 )
+from tools.receita_dump import conectar  # noqa: E402
 from tools.socios_dump_sweep import (  # noqa: E402
+    _DB,
     _carregar_qualif,
     _carregar_raizes,
-    _conectar,
     _guarda_recursos,
     _norm,
 )
@@ -178,7 +179,7 @@ def ingerir_snapshot(data_pasta: str, *, con=None, manter_zip: bool = False) -> 
     raizes = _carregar_raizes()
     qualif = _carregar_qualif()
     fechar = con is None
-    con = con or _conectar()
+    con = con or conectar(_DB)
     criar_schema(con)
     lidas = casadas = 0
     tmp = Path(tempfile.mkdtemp(prefix="socios_", dir="/tmp"))
@@ -232,14 +233,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if a.listar:
         disp = listar_snapshots()
-        con = _conectar(); criar_schema(con)
+        con = conectar(_DB); criar_schema(con)
         ja = set(snapshots_ingeridos(con)); con.close()
         print(f"{len(disp)} snapshots no espelho ({disp[0]} a {disp[-1]}):")
         for d in disp:
             print(f"  {d}  {'JÁ INGERIDO' if _mes(d) in ja else ''}")
         return 0
 
-    con = _conectar()
+    con = conectar(_DB)
     criar_schema(con)
     try:
         alvos = list(a.mes)

@@ -133,14 +133,22 @@ def _carregar_folha(con, nomes: set[str]) -> dict[str, list[dict]]:
     """nome → pessoas distintas da folha com esse nome. Pessoa = (fonte, CPF posicional) quando a fonte
     publica CPF; senão (fonte, órgão, cargo). Guarda o período (1ª e última competência)."""
     pessoas: dict[tuple, dict] = {}
-    cache: dict[str, str] = {}
-    for r in con.execute("SELECT nome, cpf, orgao_nome, cargo, vinculo, fonte, competencia, matricula "
-                         "FROM registros_folha WHERE nome IS NOT NULL"):
-        nn = cache.get(r["nome"])
-        if nn is None:
-            nn = cache[r["nome"]] = ip.normalizar_nome(r["nome"])
-        if nn not in nomes:
-            continue
+    # 25/12/2026: a folha tem 3,4 mi de linhas e poucas são de sócio. A 1ª passada lê só o nome (cabe no índice
+    # ix_folha_dedup); a 2ª busca a linha inteira de quem interessa, na ordem da tabela.
+    cache: dict[str, str | None] = {}
+    achadas: dict[int, str] = {}
+    cur = con.cursor()
+    cur.row_factory = None
+    for rowid, nome in cur.execute("SELECT rowid, nome FROM registros_folha WHERE nome IS NOT NULL"):
+        if nome not in cache:
+            nn = ip.normalizar_nome(nome)
+            cache[nome] = nn if nn in nomes else None
+        if (nn := cache[nome]) is not None:
+            achadas[rowid] = nn
+    for rowid in sorted(achadas):
+        nn = achadas[rowid]
+        r = con.execute("SELECT nome, cpf, orgao_nome, cargo, vinculo, fonte, competencia, matricula "
+                        "FROM registros_folha WHERE rowid=?", (rowid,)).fetchone()
         pos = ip.posicoes_folha(r["cpf"], r["fonte"], r["competencia"])
         chave = (nn, r["fonte"], tuple(sorted(pos.items())) if pos else (r["orgao_nome"], r["cargo"]))
         p = pessoas.get(chave)

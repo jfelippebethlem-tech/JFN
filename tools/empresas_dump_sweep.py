@@ -25,6 +25,8 @@ import sys
 import time
 from pathlib import Path
 
+from tools.receita_dump import conectar, zip_ok
+
 _REPO = Path(__file__).resolve().parent.parent
 _DB = _REPO / "data" / "compliance.db"
 _DUMP = _REPO / "data" / "receita_dump"
@@ -51,15 +53,6 @@ def _carregar_raizes() -> set[str]:
     return {ln.strip() for ln in _RAIZES.read_text().splitlines() if ln.strip().isdigit()}
 
 
-def _conectar() -> "subprocess.sqlite3.Connection":  # type: ignore
-    import sqlite3
-    con = sqlite3.connect(str(_DB), timeout=60)
-    con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA busy_timeout=60000")
-    con.execute("PRAGMA synchronous=NORMAL")
-    return con
-
-
 def _guarda_recursos() -> None:
     from tools.freio_carga import esperar_folga
     esperar_folga("empcad")
@@ -70,13 +63,6 @@ def _capital(txt: str) -> float | None:
         return float((txt or "").replace(".", "").replace(",", ".")) or 0.0
     except ValueError:
         return None
-
-
-def _zip_ok(zf: Path) -> bool:
-    try:
-        return subprocess.run(["unzip", "-l", str(zf)], capture_output=True, timeout=30).returncode == 0
-    except Exception:  # noqa: BLE001
-        return False
 
 
 def _stream_zip(zf: Path, raizes: set[str], con, mes: str):
@@ -114,7 +100,7 @@ def _stream_zip(zf: Path, raizes: set[str], con, mes: str):
 
 def indexar(mes: str) -> None:
     raizes = _carregar_raizes()
-    con = _conectar()
+    con = conectar(_DB)
     con.execute(_DDL)
     con.execute("CREATE INDEX IF NOT EXISTS ix_empcad_cnpj ON empresas_cadastro(cnpj_basico)")
     con.commit()
@@ -123,7 +109,7 @@ def indexar(mes: str) -> None:
     t0 = time.time()
     tot_l = tot_m = 0
     for zf in zips:
-        if not _zip_ok(zf):
+        if not zip_ok(zf):
             print(f"[empcad] PULA {zf.name} (zip inválido)", flush=True)
             continue
         _guarda_recursos()

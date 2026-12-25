@@ -965,46 +965,99 @@ def g_integridade(ctx: Ctx) -> list[Leitura]:
 
 
 # `ab_pericia_auto` gasta a assinatura sem declarar `llm` (config/fluxo.yaml diz por quê).
-# «Parada» = ligada na agenda, com pedido esperando há 2 dias e nenhuma conclusão nesses 2 dias (qualquer periodicidade).
-_SQL_ROTINAS_PARADAS = (
-    "SELECT a.id, bool_or('llm' = ANY(j.recursos) OR a.id = 'ab_pericia_auto'), min(j.criado_em)::date::text FROM agenda a "
-    "JOIN jobs j ON j.tipo = a.tipo_job AND j.estado = 'fila' AND j.criado_em < now() - interval '2 days' "
-    "WHERE a.ativo AND NOT EXISTS (SELECT 1 FROM jobs f WHERE f.tipo = a.tipo_job AND f.estado = 'feito' "
-    "AND f.concluido_em > now() - interval '2 days') GROUP BY a.id ORDER BY a.id")
+# «Parada» = ligada na agenda, com pedido feito há mais de 2 dias e sem nenhuma conclusão depois dele, ou que a agenda deixou
+# de pedir há 2 dias. 25/12/2026: só o pedido em `fila` contava; a rotina que falhava todo dia e ia para a quarentena (de onde
+# a triagem automática a cancela) e a que ficava presa em `reservado` nunca apareciam. Cancelado por gente = caso tratado.
+_SQL_ROTINAS_PARADAS = """
+WITH a AS MATERIALIZED (SELECT id, tipo_job, proximo, coalesce(payload->'nos', '[]') AS nos FROM agenda WHERE ativo),
+t AS MATERIALIZED (SELECT DISTINCT tipo_job FROM a),
+j AS MATERIALIZED (
+  SELECT p.* FROM t, LATERAL (SELECT tipo, true AS pendente, false AS resolvido, criado_em, concluido_em, recursos FROM jobs WHERE tipo = t.tipo_job AND estado IN ('fila', 'reservado') OFFSET 0) p
+  UNION ALL SELECT tipo, false, estado = 'cancelado' AND coalesce(erro_resumo, '') NOT LIKE 'triagem_quarentena%', criado_em, concluido_em, recursos FROM jobs WHERE estado IN ('quarentena', 'falhou_efeito', 'cancelado') AND tipo IN (SELECT tipo_job FROM t)),
+u AS MATERIALIZED (SELECT a.*, greatest((SELECT max(f.concluido_em) FROM jobs f WHERE f.tipo = a.tipo_job AND f.estado = 'feito'), (SELECT max(r.concluido_em) FROM j r WHERE r.tipo = a.tipo_job AND r.resolvido)) AS ult FROM a)
+SELECT u.id, coalesce(bool_or('llm' = ANY(j.recursos)), false) OR u.id = 'ab_pericia_auto', coalesce(min(j.criado_em), u.proximo)::date::text,
+       u.nos, min(j.concluido_em) FILTER (WHERE NOT j.pendente) FROM u
+LEFT JOIN j ON j.tipo = u.tipo_job AND NOT j.resolvido AND (u.ult IS NULL OR j.criado_em > u.ult OR (j.pendente AND u.ult < now() - interval '2 days'))
+GROUP BY u.id, u.proximo, u.nos HAVING min(j.criado_em) < now() - interval '2 days' OR u.proximo < now() - interval '2 days' ORDER BY u.id
+"""
+
+
+# roda na VM-1, mas só trabalha por ssh no it-campo. `padroes` e `indeterminados` também vão lá, só que sem ele fazem o ciclo
+# na VM-1, e `itcampo_saude` conclui dizendo «inacessível»: paradas, estas três são defeito e contam.
+SO_POR_SSH_NO_ITCAMPO = frozenset({"atualizar_itcampo"})
+NO_DESLIGADO_S = 3600
+
+
+def _nos_desligados(c) -> dict:
+    """{nó: último heartbeat} de quem está fora há mais de 1 h, ou passou fora a maior parte dos últimos 2 dias: quem acaba de
+    voltar ainda está esvaziando a fila que juntou."""
+    ultimo = dict(c.execute("SELECT no, heartbeat_em FROM nos").fetchall())
+    fora = {n for (n,) in c.execute("SELECT no FROM nos WHERE heartbeat_em < now() - make_interval(secs => %s)", (NO_DESLIGADO_S,))}
+    fora |= {n for (n,) in c.execute(
+        "SELECT f.no FROM metricas m, jsonb_array_elements_text(m.rotulos->'fora') f(no) WHERE m.nome = 'fluxo.nos_sem_heartbeat' "
+        "AND m.quando > now() - interval '2 days' GROUP BY f.no HAVING count(*) * 2 > (SELECT count(*) FROM metricas "
+        "WHERE nome = 'fluxo.nos_sem_heartbeat' AND quando > now() - interval '2 days')")}
+    return {n: ultimo.get(n) for n in fora}
 
 
 def rotinas_paradas(c) -> Leitura:
     """25/12/2026: `vm2_analise` ficou 11 dias se adiando sozinha sem ninguém ver (metade dos credores sem grafo). As que
-    usam IA dependem da cota, que é decisão do dono: aparecem no rótulo e não contam."""
+    usam IA dependem da cota, que é decisão do dono: aparecem no rótulo e não contam. Também não conta a que só roda em
+    máquina desligada: não há o que consertar nela, e a máquina fora já tem o seu sensor (`fluxo.nos_sem_heartbeat`)."""
     r = c.execute(_SQL_ROTINAS_PARADAS).fetchall()
-    ruins = [f"{i} (desde {d})" for i, ia, d in r if not ia]
+    fora = _nos_desligados(c) if r else {}
+    ruins, espera_no = [], []
+    for i, ia, d, nos, falhou_em in r:
+        if ia:
+            continue
+        precisa = ["itcampo"] if i in SO_POR_SSH_NO_ITCAMPO else list(nos)
+        if not precisa or any(n not in fora for n in precisa):
+            ruins.append(f"{i} (desde {d})")
+            continue
+        ultimo = max((fora[n] for n in precisa if fora[n]), default=None)
+        antes = bool(falhou_em and ultimo and falhou_em <= ultimo)
+        espera_no.append(f"{i} ({'/'.join(precisa)}{'; já falhava antes de a máquina sair' if antes else ''})")
     return Leitura("rotinas.paradas", float(len(ruins)), motivo="paradas: " + ", ".join(ruins[:10]) if ruins else "",
-                   rotulos={"paradas": ruins, "esperando_cota": [i for i, ia, _ in r if ia]})
+                   rotulos={"paradas": ruins, "esperando_cota": [x[0] for x in r if x[1]], "maquina_desligada": espera_no})
 
 
 _RX_PASSO_RC = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d)[^\]]*\] (?:\[[\w.-]+\] )?([^=/\n]{1,60}?)[ :(]+rc=(-?\d+)", re.M)
 PASSO_JANELA_S = 3 * 86400
+_RX_EXECUCAO = re.compile(r"^== (\d{4}-\d\d-\d\d \d\d:\d\d):\d\d job ", re.M)   # cabeçalho que estagios/legado.py escreve
+
+
+def _cauda(p: Path, corte: float) -> str:
+    """Fim do log escrito depois de `corte`; vazio quando é mais antigo ou não se lê."""
+    try:
+        st = p.stat()
+        if st.st_mtime < corte:
+            return ""
+        with p.open("rb") as f:
+            f.seek(max(0, st.st_size - 200_000))
+            return f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
 
 
 def g_passos(ctx: Ctx) -> list[Leitura]:
     """Passo de script que terminou em erro com a rotina dada como feita: os `.sh` escrevem «[data] passo rc=N» em data/*.log
-    e seguem adiante. 25/12/2026: dois sweeps quebravam desde 28/11 e os sinais de TAC não saíam desde 5/12, sem aviso."""
+    e seguem adiante. 25/12/2026: dois sweeps quebravam desde 28/11 e os sinais de TAC não saíam desde 5/12, sem aviso.
+    Conta também a rotina cuja ÚLTIMA execução (data/logs/fluxo/*.log) imprimiu um Traceback: exceção engolida sai com rc=0."""
     corte = ctx.agora.timestamp() - PASSO_JANELA_S
     ruins, lidos = [], 0
     for p in sorted(ctx.data.glob("*.log")):
-        try:
-            st = p.stat()
-            if st.st_mtime < corte:
-                continue
-            with p.open("rb") as f:
-                f.seek(max(0, st.st_size - 200_000))
-                texto = f.read().decode("utf-8", "replace")
-        except OSError:
+        if not (texto := _cauda(p, corte)):
             continue
         ultimo = {m[2].strip(): (m[1], int(m[3])) for m in _RX_PASSO_RC.finditer(texto)}
         vivos = {k: v for k, v in ultimo.items() if datetime.strptime(v[0], "%Y-%m-%d %H:%M").timestamp() >= corte}
         lidos += len(vivos)
         ruins += [f"{p.stem}: {k} rc={rc} ({d})" for k, (d, rc) in vivos.items() if rc not in (0, 75)]
+    for p in sorted((ctx.data / "logs" / "fluxo").glob("*.log")):
+        texto = _cauda(p, corte)
+        execucoes = list(_RX_EXECUCAO.finditer(texto))       # nenhum cabeçalho na cauda = a última execução é maior que ela
+        if "\nTraceback (most recent call last)" in (texto[execucoes[-1].end():] if execucoes else texto):
+            lidos += 1
+            ruins.append(f"{p.stem}: exceção na última execução ({execucoes[-1][1] if execucoes else 'log longo'})")
     return [Leitura("rotinas.passos_com_erro", float(len(ruins)), rotulos={"passos": lidos, "com_erro": ruins[:20]},
                     motivo="com erro: " + "; ".join(ruins[:6]) if ruins else "")]
 

@@ -39,6 +39,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
+from functools import lru_cache
 
 GAP = 4.0          # salto entre preços consecutivos que separa faixas (produto/unidade diferente)
 DISP_MAX = 4.0     # p90/p10 máximo de um grupo de comparação aceitável
@@ -47,7 +48,10 @@ INDETERMINADO = "INDETERMINADO"
 
 
 def _norm(s: str | None) -> str:
-    t = unicodedata.normalize("NFKD", (s or "").lower())
+    t = (s or "").lower()
+    if t.isascii():
+        return t
+    t = unicodedata.normalize("NFKD", t)
     return "".join(c for c in t if not unicodedata.combining(c))
 
 
@@ -228,6 +232,7 @@ def _tokens_unidade(u: str) -> list[str]:
     return re.findall(r"[a-z]+", u)
 
 
+@lru_cache(maxsize=60_000)      # função pura e cara (dezenas de regex); quem chama só LÊ o resultado, que é compartilhado
 def normalizar(descricao: str | None, unidade: str | None) -> dict:
     """(descrição, unidade_medida do PNCP) → unidade canônica e fator de normalização.
 
