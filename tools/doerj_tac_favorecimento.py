@@ -290,9 +290,12 @@ def sinais_de(con: sqlite3.Connection, cnpj: str | None, fornecedor: str, n_tac:
         raiz = cnpj[:8]
         # contrato venceu → TAC no mês seguinte (o mecanismo da AGILE e da TUISE)
         if periodos_tac:
-            ctr = [(_iso(a), _iso(b), float(v or 0)) for a, b, v in con.execute(
-                "SELECT vig_inicio, vig_fim, valor_contrato FROM contratos_tcerj WHERE replace(replace(replace(cnpj,'.',''),'/',''),'-','')=? "
-                "AND vig_inicio LIKE '__/__/____' AND vig_fim LIKE '__/__/____'", (cnpj,))]
+            from compliance_agent.vigencia import janelas_contratuais
+            linhas = con.execute(
+                "SELECT num_contratacao, vig_inicio, vig_fim, valor_contrato FROM contratos_tcerj WHERE replace(replace(replace(cnpj,'.',''),'/',''),'-','')=? "
+                "AND vig_inicio LIKE '__/__/____' AND vig_fim LIKE '__/__/____'", (cnpj,)).fetchall()
+            real = {n: (a.isoformat(), b.isoformat()) for n, (a, b) in janelas_contratuais(con, [r[0] for r in linhas if r[0]][:900]).items() if a and b}
+            ctr = [(*real.get(n, (_iso(a), _iso(b))), float(v or 0)) for n, a, b, v in linhas]
             cv = contrato_vencido_para_tac(ctr, periodos_tac)
             if cv:
                 c0 = cv["casos"][0]

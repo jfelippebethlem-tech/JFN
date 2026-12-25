@@ -55,6 +55,53 @@ def iso(d) -> str:
     return d[:10] if len(d) >= 10 and d[4] == "-" else ""
 
 
+def janela_contratual(regime, tipo, assinatura, ini: date | None, fim: date | None) -> tuple[date | None, date | None]:
+    """O prazo contado como o contrato manda. O SIGA (e o PNCP, que ele alimenta) conta da PUBLICAÇÃO, e um apostilamento
+    publicado depois reinicia a conta: o contrato 300/2024 da Palmar, assinado em 04/09/2024 por 12 meses, aparece de
+    21/07/2025 a 21/07/2026. Na dispensa da Lei 14.133 o extrato diz «contados da data de assinatura»; no pregão, da divulgação
+    no PNCP (dias depois), e só o salto de mais de 60 dias é defeito. Início = assinatura + prazo é prorrogação: a janela é uma só."""
+    a = _data(assinatura)
+    if not (a and ini and fim and a < ini) or "14.133" not in str(regime or ""):
+        return ini, fim
+    prazo, salto = (fim - ini).days, (ini - a).days
+    if abs(salto - prazo) <= 5:
+        return a, fim
+    if prazo > 370 or (salto <= 60 and "dispensa" not in str(tipo or "").lower()):
+        return ini, fim
+    return a, a + timedelta(days=prazo)
+
+
+def _data(d) -> date | None:
+    try:
+        return date.fromisoformat(iso(d))
+    except ValueError:
+        return None
+
+
+def janelas_contratuais(con: sqlite3.Connection, nums: list[str] | None = None) -> dict[str, tuple[date | None, date | None]]:
+    """Por nº de contratação (todos, ou só `nums`), a janela que o contrato de fato teve (`janela_contratual`), cortada na rescisão que o PNCP registra.
+    25/12/2026: o cadastro dava por vigente contrato da JP encerrado em 31/07/2025 e os da Palmar, FH, WF e Medviva já terminados,
+    e os termos do mês seguinte ao fim saíam como «tinha contrato»."""
+    if not _tem(con, "contratos_siga"):
+        return {}
+    rescindidos: dict[tuple[str, str], list[tuple[float, date | None]]] = {}
+    if _tem(con, "contrato_aditivo") and _tem(con, "pcrj_contratos"):
+        for doc, valor, assin, resc in con.execute(
+                "SELECT p.fornecedor_documento, p.valor_global, p.data_assinatura, a.data_assinatura FROM contrato_aditivo a "
+                "JOIN pcrj_contratos p USING (numero_controle_pncp) WHERE a.tipo_termo = 'Termo de Rescisão'"):
+            rescindidos.setdefault((so_digitos(doc)[:8], iso(assin)), []).append((valor or 0.0, _data(resc)))
+    out = {}
+    for num, cnpj, valor, regime, tipo, contratado, assin, a, b in con.execute(
+            "SELECT contratacao, cnpj, valor_contrato, regime, tipo_aquisicao, data_contratacao, data_assinatura, vig_inicio, vig_fim FROM contratos_siga"
+            + (f" WHERE contratacao IN ({','.join('?' * len(nums))})" if nums is not None else ""), nums or []):
+        ini, fim = janela_contratual(regime, tipo, assin or contratado, _data(a), _data(b))
+        for v, dia in rescindidos.get((so_digitos(cnpj)[:8], iso(assin)), ()):
+            if ini and fim and abs(v - (valor or 0.0)) <= 0.01 * max(v, 1.0):
+                fim = min(fim, max(ini, dia or ini))              # rescisão com a data do próprio contrato: o fim real não se sabe
+        out[num] = (ini, fim)
+    return out
+
+
 def so_digitos(x) -> str:
     return "".join(ch for ch in str(x or "") if ch.isdigit())
 

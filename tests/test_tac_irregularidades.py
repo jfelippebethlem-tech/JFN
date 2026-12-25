@@ -288,3 +288,36 @@ def test_mes_com_termo_em_outro_processo_da_mesma_empresa_nao_e_mes_sem_termo(co
     assert "meses_sem_termo" in regras(con)
     tac(con, 3, 310000.0, obj="Indenização por serviços de informática, período de 01/03/2026 a 31/03/2026, NF 1, e no período de 01/05/2026 a 31/05/2026, NF 2")
     assert "meses_sem_termo" not in regras(con)              # o segundo período do objeto também conta (Engesan, 360017/002231/2025)
+
+
+def _siga(c, *, assin, ini, fim, tipo="Dispensa de Licitação", regime="Lei 14.133/2021"):
+    c.execute("INSERT INTO contratos_tcerj VALUES ('11111111000191','FUNDAÇÃO SAÚDE','LIMPEZA HOSPITALAR NO HOSPITAL ESTADUAL GETULIO VARGAS',?,?,'Ativo','7','p')", (ini, fim))
+    c.execute("CREATE TABLE contratos_siga(contratacao, cnpj, valor_contrato, regime, tipo_aquisicao, data_contratacao, data_assinatura, vig_inicio, vig_fim)")
+    c.execute("INSERT INTO contratos_siga VALUES ('7','11111111000191',1000.0,?,?,?,?,?,?)", (regime, tipo, assin, assin, ini, fim))
+
+
+@pytest.mark.parametrize("assin, ini, fim, tipo, regime, tinha", [
+    ("2025-04-10", "2025-12-01", "2026-12-01", "Dispensa de Licitação", "Lei 14.133/2021", False),      # apostilamento reiniciou a conta (Palmar, WF, FH)
+    ("2025-04-10", "2025-05-02", "2026-05-02", "Dispensa de Licitação", "Lei 14.133/2021", False),      # publicado 22 dias depois de assinado
+    ("2025-05-10", "2025-05-20", "2026-05-20", "Dispensa de Licitação", "Lei 14.133/2021", True),       # ainda valia em abril
+    ("2025-04-10", "2025-05-02", "2026-05-02", "Pregão Eletrônico", "Lei 14.133/2021", True),           # pregão: conta da divulgação
+    ("2025-04-10", "2025-05-02", "2026-05-02", "Pregão Eletrônico", "Lei 8.666/1993", True),            # lei antiga: conta da publicação
+    ("2025-04-10", "2026-04-10", "2027-04-10", "Dispensa de Licitação", "Lei 14.133/2021", True),       # prorrogado: a janela é uma só
+])
+def test_prazo_da_dispensa_conta_da_assinatura(con, assin, ini, fim, tipo, regime, tinha):
+    tac(con, 1, 100000.0, s="limpeza hospitalar")
+    _siga(con, assin=assin, ini=ini, fim=fim, tipo=tipo, regime=regime)
+    assert ("contrato_vigente" in regras(con)) is tinha
+
+
+def test_contrato_rescindido_nao_prova_cobertura(con):
+    tac(con, 1, 100000.0, s="limpeza hospitalar")
+    _siga(con, assin="2026-01-05", ini="2026-01-05", fim="2027-01-04")
+    con.execute("CREATE TABLE pcrj_contratos(numero_controle_pncp, fornecedor_documento, valor_global, data_assinatura)")
+    con.execute("CREATE TABLE contrato_aditivo(numero_controle_pncp, tipo_termo, data_assinatura)")
+    con.execute("INSERT INTO pcrj_contratos VALUES ('c1','11111111000191',1000.0,'2026-01-05')")
+    assert "contrato_vigente" in regras(con)
+    con.execute("INSERT INTO contrato_aditivo VALUES ('c1','Termo de Rescisão','2026-07-01')")
+    assert "contrato_vigente" in regras(con)                                                             # rescindido depois do serviço
+    con.execute("UPDATE contrato_aditivo SET data_assinatura = '2026-01-05'")
+    assert "contrato_vigente" not in regras(con)                                                         # fim real desconhecido (JP)

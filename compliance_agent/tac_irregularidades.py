@@ -38,6 +38,7 @@ from compliance_agent import tac_pago as TP
 from compliance_agent.dominio import processo_id as PID
 from compliance_agent.dominio.pagamento import ob_paga_sql
 from compliance_agent.nome_empresa import nome_empresa
+from compliance_agent.vigencia import janelas_contratuais
 
 RAIZ = Path(__file__).resolve().parents[1]
 NIVEL = {"pago_em_dobro": "forte", "sancionada": "forte", "pago_sem_assinatura": "medio", "contrato_vigente": "medio",
@@ -302,9 +303,10 @@ def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
     from tools.doerj_tac_favorecimento import ug_do_orgao
     docs = {t["cnpj"][:8] for t in ts if t["cnpj"]}
     por: dict[str, list[tuple]] = defaultdict(list)
+    janelas = janelas_contratuais(con)
     for cnpj, uni, obj, a, b, st, num, proc in con.execute(
             "SELECT cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo FROM contratos_tcerj"):
-        raiz, a, b = re.sub(r"\D", "", str(cnpj or ""))[:8], _dia(a), _dia(b)
+        raiz, a, b = re.sub(r"\D", "", str(cnpj or ""))[:8], *janelas.get(num, (_dia(a), _dia(b)))
         if raiz in docs and a and b and str(st or "") != "Cancelado":
             por[raiz].append((ug_do_orgao(uni or ""), uni, _palavras(obj), a, b, num, proc, obj))
     out, siglas, nomes = [], _siglas(ts), _nomes(ts)
