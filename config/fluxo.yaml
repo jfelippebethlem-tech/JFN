@@ -1331,6 +1331,18 @@ rotinas:
     - {cron: '50 3 * * *'}
     origem: [novo-20261225-pncp-itens]
     efeito: {descricao: 'certames relidos por inteiro, com o que ainda falta', log_contem: '"faltam":'}
+  cerebro_lint:
+    estagio: E18
+    descricao: 'Conferência semanal do segundo cérebro: links quebrados, notas soltas e nomes repetidos; regrava o mapa e a saúde'
+    comando: ['{py}', tools/cerebro_lint.py, --gravar]
+    nota: 'sem IA e sem apagar nada (dono, 25/12/2026: segundo cérebro no estado da arte, grátis e sem perdas)'
+    timeout_s: 600
+    recursos: [cpu_leve]
+    nos: [vm1]
+    agenda:
+    - {cron: '10 6 * * 0'}
+    origem: [novo-20261225-cerebro-lint]
+    efeito: {descricao: 'mapa e saúde do cérebro regravados', log_contem: 'cerebro_lint: '}
   indice_certame:
     estagio: E10
     descricao: 'Índice de direcionamento dos certames do Estado e da Prefeitura do Rio: recalcula tudo com os itens, propostas e atas mais novos'
