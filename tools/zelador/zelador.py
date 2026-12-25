@@ -913,9 +913,9 @@ def aberto_algo_dentro(d: Path) -> bool:
 
 
 def folga_do_vhdx(usado: int | None = None, base: Path = Path("/mnt/c/Users")) -> dict | None:
-    """Quanto o arquivo de disco do WSL ocupa no C: além do que há dentro dele. O arquivo só cresce: o que o zelador
-    apaga volta a ser usado pelo WSL, mas o C: só recebe de volta com a compactação (25/12/2026: C: parado em 97,2%
-    por 7 ciclos seguidos, com 114 GB liberados dentro)."""
+    """Quanto o arquivo de disco do WSL ocupa no C: além do que há dentro dele: o que o zelador apaga o WSL reaproveita, mas
+    não volta ao C: (25/12/2026: 97,2% por 7 ciclos seguidos). NÃO é o que a compactação devolve: ela só solta bloco de
+    32 MB inteiro livre — em 22/12, 16,4 e 16,0 GiB por vez. Devolver tudo exige recriar o WSL."""
     try:
         discos = [d.stat().st_size for d in base.glob("*/AppData/Local/wsl/*/ext4.vhdx")]
     except OSError:
@@ -924,7 +924,7 @@ def folga_do_vhdx(usado: int | None = None, base: Path = Path("/mnt/c/Users")) -
         return None
     usado = shutil.disk_usage("/").used if usado is None else usado
     return {"vhdx_gb": round(max(discos) / 1e9, 1), "usado_dentro_gb": round(usado / 1e9, 1),
-            "so_compactando_gb": round((max(discos) - usado) / 1e9, 1)}
+            "folga_dentro_gb": round((max(discos) - usado) / 1e9, 1)}
 
 
 def disco_pct(alvo: str = "/") -> float:
@@ -1103,11 +1103,11 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
         status = "insuficiente"                 # liberou, mas o disco segue sob pressão: não é «feito» (24/12/2026)
     folga = folga_do_vhdx() if perfil.disco_alvo == "/mnt/c" else None
     # 25/12/2026: o C: do it-campo não se mexe porque o arquivo do WSL não encolhe. Descontada essa folga, se ele já
-    # estaria abaixo do limite, o zelador fez a parte dele: o que falta é compactar (depende do dono), não repetir o ciclo.
+    # estaria abaixo do limite, o zelador fez a parte dele e repetir não adianta. Quem avisa do C: é o sensor `itcampo_saude`.
     if status == "insuficiente" and folga:
         t, u, _ = shutil.disk_usage(perfil.disco_alvo)
-        if (u - folga["so_compactando_gb"] * 1e9) * 100 / t < max(PRESSAO_PCT, perfil.aviso_disco_pct):
-            status = "espera_compactacao"
+        if (u - folga["folga_dentro_gb"] * 1e9) * 100 / t < max(PRESSAO_PCT, perfil.aviso_disco_pct):
+            status = "preso_no_vhdx"
     recusas = list(dict.fromkeys(c.rc.orcamento.recusas)) if c.rc.orcamento else []
     for m in recusas:
         A.journal(con, "recusado_prevoo", perfil.nome, m, c.id)
@@ -1206,7 +1206,7 @@ def main(argv=None) -> int:
     rel = rodar(perfil, aplicar=a.aplicar, teto_gb=a.teto_gb)
     print(json.dumps({k: v for k, v in rel.items() if k not in ("acoes", "lista_candidatos")},
                      ensure_ascii=False, indent=1))
-    return 0 if rel["status"] in ("ok", "espera_compactacao") else 2
+    return 0 if rel["status"] in ("ok", "preso_no_vhdx") else 2
 
 
 if __name__ == "__main__":

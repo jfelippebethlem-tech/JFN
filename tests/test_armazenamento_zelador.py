@@ -2273,13 +2273,13 @@ def test_cache_do_frio_respeita_o_teto_e_poupa_o_que_acabou_de_chegar(amb, monke
     assert ficam(1e-9) == {"d.pdf"}
 
 
-def test_folga_do_vhdx_diz_o_que_so_a_compactacao_devolve(tmp_path):
+def test_folga_do_vhdx_e_o_que_o_arquivo_ocupa_alem_do_conteudo(tmp_path):
     d = tmp_path / "iterj" / "AppData" / "Local" / "wsl" / "ubuntu"
     assert Z.folga_do_vhdx(1, tmp_path) is None
     d.mkdir(parents=True)
     with open(d / "ext4.vhdx", "wb") as f:
         f.truncate(3_000_000_000)
-    assert Z.folga_do_vhdx(1_000_000_000, tmp_path) == {"vhdx_gb": 3.0, "usado_dentro_gb": 1.0, "so_compactando_gb": 2.0}
+    assert Z.folga_do_vhdx(1_000_000_000, tmp_path) == {"vhdx_gb": 3.0, "usado_dentro_gb": 1.0, "folga_dentro_gb": 2.0}
 
 
 def _hd(tmp_path, monkeypatch):
@@ -2345,13 +2345,13 @@ def test_consolidar_legado_recusa_principal_vazio_com_copias_no_indice(amb, monk
 
 
 # ── 25/12/2026: C: parado com o WSL folgado, e o índice de 2 GB subindo três vezes por ciclo ─────────────────
-@pytest.mark.parametrize("folga,esperado", [(0.0, "insuficiente"), (30.0, "espera_compactacao")])
-def test_c_cheio_so_por_folga_do_vhdx_espera_compactacao(amb, monkeypatch, folga, esperado):
+@pytest.mark.parametrize("folga,esperado", [(0.0, "insuficiente"), (30.0, "preso_no_vhdx")])
+def test_c_cheio_so_por_folga_do_vhdx_preso_no_vhdx(amb, monkeypatch, folga, esperado):
     """O zelador do it-campo saía rc 2 para sempre (C: em 97,2% por 7 ciclos): o que libera fica dentro do vhdx. Só deixa
     de ser falha quando, descontada essa folga, o disco já estaria abaixo do limite."""
     tmp, raiz = amb
     monkeypatch.setattr(Z, "disco_pct", lambda alvo="/": 97.0)
-    monkeypatch.setattr(Z, "folga_do_vhdx", lambda: {"so_compactando_gb": folga})
+    monkeypatch.setattr(Z, "folga_do_vhdx", lambda: {"folga_dentro_gb": folga})
     monkeypatch.setattr(Z.shutil, "disk_usage", lambda p: shutil._ntuple_diskusage(int(100e9), int(97e9), int(3e9)))
     nuvem, con = NuvemFalsa(tmp / "nuvem"), A.conectar()
     perfil = Z.Perfil("teste", raizes=[Z.Raiz(raiz, "quarentena", idade_dias=1)], disco_alvo="/mnt/c")

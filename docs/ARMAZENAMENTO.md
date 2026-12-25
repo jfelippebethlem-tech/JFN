@@ -132,8 +132,9 @@ Cada zelador sobe o seu índice a **duas** nuvens (`gdrive:indice/<maq>.db`, `b2
    regenerável: caches de pip/uv/npm, revisões do Playwright que nenhum `browsers.json` instalado referencia e que
    não estão rodando, `/tmp/pytest-of-*` parado há 2 dias.
 7. **Exportar** o índice às duas nuvens. Falhou → ciclo marcado abortado.
-   Status além de `ok`/`abortado`: `sem_efeito` e `insuficiente` (rc 2); `espera_compactacao` (rc 0, só no it-campo):
-   descontada a folga do `ext4.vhdx`, o C: já estaria abaixo do limite, e só compactar o devolve.
+   Status além de `ok`/`abortado`: `sem_efeito` e `insuficiente` (rc 2); `preso_no_vhdx` (rc 0, só no it-campo):
+   descontada a folga do `ext4.vhdx`, o C: já estaria abaixo do limite. Compactar devolveu 16 GiB por vez em 22/12;
+   devolver a folga toda exige recriar o WSL.
 8. **Relatório** em `~/.zelador/relatorio-<ciclo>.json`; aviso ao dono (Telegram, entrega conferida por
    `message_id`) só se houve ação, falha (🆘 ESCALADO) ou disco > 85%.
 
