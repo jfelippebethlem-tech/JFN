@@ -18,13 +18,20 @@ import argparse
 import sys
 
 
-def chaves(cap, regra: str | None = None) -> list[str]:
-    """A chave do job leva o sha do BINÁRIO (entrada do OCR); a conferência guarda o do TEXTO (saída do E5)."""
+def chaves(cap, regra: str | None = None, menos: str | None = None) -> list[str]:
+    """A chave do job leva o sha do BINÁRIO (entrada do OCR); a conferência guarda o do TEXTO (saída do E5). `menos`: a
+    regra que fica de fora."""
     return [f"confirmar_ocr:{p}|{d}|{str(s)[:16]}" for p, d, s in cap.execute(
         "SELECT DISTINCT c.processo, c.doc_id, t.entrada_sha FROM ocr_conferencia c JOIN transformacao t ON "
         "t.processo = c.processo AND t.doc_id = c.doc_id AND t.tipo = 'ocr' AND t.saida_sha = c.texto_sha "
-        "WHERE c.estado = 'a_conferir' AND (%s::text IS NULL OR c.fontes->>'regra' IS DISTINCT FROM %s) ORDER BY 1, 2",
-        (regra, regra))]
+        "WHERE c.estado = 'a_conferir' AND (%s::text IS NULL OR c.fontes->>'regra' IS DISTINCT FROM %s) "
+        "AND (%s::text IS NULL OR c.fontes->>'regra' IS DISTINCT FROM %s) ORDER BY 1, 2", (regra, regra, menos, menos))]
+
+
+def itcampo_vivo(con) -> bool:
+    from compliance_agent.fluxo import fila
+    return con.execute("SELECT 1 FROM nos WHERE no = 'itcampo' AND heartbeat_em > now() - make_interval(secs => %s)",
+                       (fila.NO_SEM_HEARTBEAT_S,)).fetchone() is not None
 
 
 def reabrir(con, ks: list[str], so_no: str | None = None, so_esperados: bool = False) -> int:
@@ -52,13 +59,13 @@ def main(argv: list[str] | None = None) -> int:
     from compliance_agent.aplicacao.estagios import confirmar_ocr as E6
     from compliance_agent.aplicacao.estagios import fatos as E8
     from compliance_agent.fluxo import fila
-    cap = E8._conectar_captura({})
-    try:
-        ks = chaves(cap, E6.REGRA if a.regra_nova else None)
-    finally:
-        cap.close()
     con = fila.conectar()
     try:
+        cap = E8._conectar_captura({})
+        try:       # sem o it-campo, o que só espera a 4ª leitura fica fora: reaberto, seguraria a leitura (E8) do processo à toa
+            ks = chaves(cap, E6.REGRA if a.regra_nova else None, None if itcampo_vivo(con) else E6.SEM_4A)
+        finally:
+            cap.close()
         existentes = con.execute("SELECT estado, count(*) FROM jobs WHERE chave = ANY(%s) GROUP BY estado",
                                  (ks,)).fetchall()
         print(f"documentos a_conferir: {len(ks)}; jobs na fila por estado: {dict(existentes)}")
