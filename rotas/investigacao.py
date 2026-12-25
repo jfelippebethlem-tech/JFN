@@ -25,6 +25,7 @@ from fastapi.responses import JSONResponse, Response
 logger = logging.getLogger(__name__)
 
 
+TETO_LISTA = 5000      # linhas que uma rota de lista manda ao painel; os totais (`n`) nunca saem do tamanho da lista
 router = APIRouter()
 
 # Raiz do repo (~/JFN) — após o split de server.py p/ rotas/ (2026-07-06), os caminhos por
@@ -106,19 +107,19 @@ def _grafo_rede_completa_sync(limite: int = 120):
 
 
 @router.get("/api/coendereco/clusters")
-def api_coendereco_clusters(min_forn: int = 2, top: int = 50):
-    """Padrão do painel (2, 50): visão materializada `coendereco_clusters` (E15). Outro recorte → cálculo legado."""
-    if min_forn == 2 and top == 50:
+def api_coendereco_clusters(min_forn: int = 2, top: int = TETO_LISTA):
+    """Padrão do painel (2, lista inteira): visão materializada `coendereco_clusters` (E15). Outro recorte → cálculo legado."""
+    if min_forn == 2 and top == TETO_LISTA:
         return _visao("coendereco_clusters") or _legado("coendereco_clusters", _api_coendereco_clusters_legado())
     return _api_coendereco_clusters_legado(min_forn, top)
 
 
-def _api_coendereco_clusters_legado(min_forn: int = 2, top: int = 50):
+def _api_coendereco_clusters_legado(min_forn: int = 2, top: int = TETO_LISTA):
     """Descoberta proativa: grupos de fornecedores que dividem a MESMA sede e recebem do Estado.
     Red flag de fachada/laranja (art. 337-F CP). Varre a base de endereços ingeridos."""
     try:
         from compliance_agent.cruzamento import clusters_mesmo_endereco
-        top = max(1, min(int(top or 50), 200))
+        top = max(1, min(int(top or TETO_LISTA), TETO_LISTA))
         dados = clusters_mesmo_endereco(min_forn=max(2, int(min_forn or 2)), limite=top)
         return JSONResponse({"ok": dados.get("ok", False), "dados": dados,
                              "aviso": "Indícios de fachada/co-localização para apuração interna — não são acusação."})
@@ -714,14 +715,14 @@ def api_sugestoes(q: str = "", limite: int = 8):
 
 
 @router.get("/api/conflito")
-def api_conflito(cnpj: str = "", candidato: str = "", limite: int = 200):
+def api_conflito(cnpj: str = "", candidato: str = "", limite: int = TETO_LISTA):
     """Varredura geral (sem filtro): visão materializada `conflito` (E15, sem TTL). Filtro → cálculo legado."""
-    if not cnpj and not candidato and limite == 200:
+    if not cnpj and not candidato and limite == TETO_LISTA:
         return _visao("conflito") or _legado("conflito", _api_conflito_legado(cnpj, candidato, limite))
     return _api_conflito_legado(cnpj, candidato, limite)
 
 
-def _api_conflito_legado(cnpj: str = "", candidato: str = "", limite: int = 200):
+def _api_conflito_legado(cnpj: str = "", candidato: str = "", limite: int = TETO_LISTA):
     """Onda 2 — Conflito de interesse: doador TSE ↔ (empresa | SÓCIO da empresa) ↔ OB.
 
     Cruza `doacoes_eleitorais` (TSE) com OBs (TFE/SIAFE) e QSA (`socios_fornecedor`).
@@ -934,6 +935,17 @@ def _cache_calc(chave: str, ttl: int, calcular):
         return _cache_put(chave, calcular())
 
 
+_LISTAS_RECORTAVEIS = ("achados", "hipoteses", "indeterminados", "divergencias_tfe", "empresas", "orgaos", "ranking")
+
+
+def _recortar(d: dict, limite: int | None) -> dict:
+    """Aplica o `limite` pedido à resposta já calculada com a lista inteira (`n` continua sendo o total).
+    25/12/2026: cada `limite` era um cálculo e um cache próprios, e sem `limite` a rota mandava 60 a 120 linhas: o filtro do
+    painel procurava em 120 das 473 fênix, 100 dos 4.358 do radar, e `fornecedor_dependente` dizia que o total era 120."""
+    lim = max(1, min(int(limite or TETO_LISTA), TETO_LISTA))
+    return {k: v[:lim] if k in _LISTAS_RECORTAVEIS and isinstance(v, list) else v for k, v in d.items()}
+
+
 _PROCESSOS_FORA = _threading.Semaphore(2)     # a VM-1 tem 2 vCPU: o pré-aquecimento renova uma dúzia de cálculos de uma vez
 
 
@@ -1115,7 +1127,7 @@ def api_nomeados_candidatos(request: Request, esfera: str = "estado", limite: in
 
 
 @router.get("/api/pericias")
-def api_pericias(q: str = "", grau: str = "", limite: int = 60, ordem: str = "score"):
+def api_pericias(q: str = "", grau: str = "", limite: int = 5000, ordem: str = "score"):
     """Ranking pesquisável de perícias de fornecedor (pericia_fornecedor). ?q=nome/cnpj &grau=🟡/🟢/⚪
     &ordem=score|total. Cada fornecedor é agregado (maior grau, soma de OB, achados). Indício."""
     try:
@@ -1142,7 +1154,7 @@ def api_pericias(q: str = "", grau: str = "", limite: int = 60, ordem: str = "sc
             f"       SUM(n_confirmados) confirmados, SUM(n_indicios) indicios, COUNT(DISTINCT ug) ugs "
             f"FROM pericia_fornecedor {where} GROUP BY cnpj {having} "
             f"ORDER BY {col} DESC LIMIT ?", (*params, *([grau] if grau else []),
-                                             max(10, min(int(limite or 60), 300)))).fetchall()
+                                             max(10, min(int(limite or 5000), 5000)))).fetchall()
         # quantos fornecedores há em cada grau (agregado, mesma busca `q`, sem o filtro de grau) — os chips da aba dizem
         # o tamanho de cada fila em vez de só a página de 80
         por_grau = {g: n for g, n in con.execute(

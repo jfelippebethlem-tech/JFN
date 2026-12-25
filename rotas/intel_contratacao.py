@@ -12,7 +12,7 @@ import sqlite3
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from rotas.investigacao import RAIZ, _cache_calc, _noutro_processo, _ro, logger
+from rotas.investigacao import RAIZ, TETO_LISTA, _cache_calc, _noutro_processo, _recortar, _ro, logger
 
 router = APIRouter()
 
@@ -20,7 +20,7 @@ router = APIRouter()
 # ── INTELIGÊNCIA 2026-07-17: sancionadas × contratadas, perdedoras contumazes, fantasmas ──
 
 @router.get("/api/intel/sancionadas")
-def api_intel_sancionadas(limite: int = 60):
+def api_intel_sancionadas(limite: int = TETO_LISTA):
     """Empresas com sanção IMPEDITIVA (CEIS/CNEP) que receberam OB do Estado ou venceram no PNCP —
     com o teste temporal "à época" (ato DENTRO da vigência da sanção). Cache materializado por
     tools/intel (cruzamentos_intel.gerar_cache_intel); fallback = computa na hora."""
@@ -31,14 +31,14 @@ def api_intel_sancionadas(limite: int = 60):
             d = _cache_calc("intel:sanc", 3600, lambda: _noutro_processo(sancionadas_contratadas))
         d = dict(d)
         # teto explícito 1000 > n atual (770): cobre a base inteira (~839 KB, leitura de cache)
-        d["empresas"] = d.get("empresas", [])[:max(1, min(int(limite or 60), 1000))]
+        d = _recortar(d, limite)
         return JSONResponse(d)
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
 
 @router.get("/api/doerj/tac_recorrente")
-def api_doerj_tac_recorrente(top: int = 20):
+def api_doerj_tac_recorrente(top: int = 5000):
     """Termos de Ajuste de Contas publicados no DOERJ (PDF integral, desde 09/09/2026) — quem recebe
     sem cobertura contratual, quantas vezes, quanto. Materializado por tools/doerj_tac_recorrente
     (cruzador 23:00). Valores são os PUBLICADOS nos extratos, não OB; fornecedor '(não lido)' = extrato
@@ -55,7 +55,7 @@ def api_doerj_tac_recorrente(top: int = 20):
                      "SELECT fornecedor, count(*), count(valor), round(sum(valor),2) AS soma, count(DISTINCT orgao), "
                      "min(data_doe), max(data_doe), count(DISTINCT processo) FROM doerj_tac "
                      "WHERE fornecedor IS NOT NULL GROUP BY fornecedor ORDER BY count(*) DESC, soma DESC LIMIT ?",
-                     (max(1, min(int(top or 20), 200)),))]
+                     (max(1, min(int(top or 5000), 5000)),))]
         orgaos = [dict(zip(("orgao", "n", "soma"), r)) for r in con.execute(
             "SELECT coalesce(orgao,'(não lido)'), count(*), round(sum(valor),2) FROM doerj_tac GROUP BY 1 "
             "ORDER BY 2 DESC LIMIT 8")]
@@ -116,7 +116,7 @@ def api_imprensa_orgaos(dias: int = 30, so_adversas: int = 1, limite: int = 120)
 
 
 @router.get("/api/intel/sancionadas_municipio")
-def api_intel_sancionadas_municipio(limite: int = 60):
+def api_intel_sancionadas_municipio(limite: int = TETO_LISTA):
     """Empresas com sanção IMPEDITIVA contratadas pela PREFEITURA DO RIO (pcrj_contratos fonte='pncp'),
     com o teste "à época" (contrato ASSINADO dentro da vigência da sanção). Análogo municipal do
     /api/intel/sancionadas (competência TCM-RJ). Descarta órgão federal/estadual (contabiliza)."""
@@ -125,7 +125,7 @@ def api_intel_sancionadas_municipio(limite: int = 60):
         ck = "intel:sanc_mun"
         d = _cache_calc(ck, 3600, lambda: sancionadas_municipio())
         d = dict(d)
-        d["empresas"] = d.get("empresas", [])[:max(1, min(int(limite or 60), 300))]
+        d = _recortar(d, limite)
         d["explicacao"] = ("Contratação municipal do Rio de empresa sob sanção impeditiva vigente à "
                            "época da assinatura (vedação: Lei 14.133 art. 156 §1º). Competência de "
                            "controle externo: TCM-RJ. `descartados_outra_esfera` = órgãos federais "
@@ -136,14 +136,14 @@ def api_intel_sancionadas_municipio(limite: int = 60):
 
 
 @router.get("/api/intel/concentracao_municipio")
-def api_intel_concentracao_municipio(limite: int = 60):
+def api_intel_concentracao_municipio(limite: int = TETO_LISTA):
     """Concentração de fornecedor por RAMO de objeto no município do Rio (HHI + top-share sobre
     pcrj_contratos, fonte='pncp'). Análogo municipal do cartel do Estado (que lê OB SIAFE).
     Base = valor CONTRATADO, não pago (ressalva no payload). Competência TCM-RJ."""
     try:
         from compliance_agent.cruzamentos_intel import concentracao_municipio
         ck = "intel:conc_mun"
-        d = _cache_calc(ck, 3600, lambda: concentracao_municipio(limite=max(1, min(int(limite or 60), 200))))
+        d = _cache_calc(ck, 3600, lambda: concentracao_municipio(limite=TETO_LISTA))
         return JSONResponse(d)
     except Exception as exc:  # noqa: BLE001 — idioma-padrão das rotas (catch-and-return)
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
@@ -195,17 +195,16 @@ def api_intel_comunidades():
 
 
 @router.get("/api/intel/radar")
-def api_intel_radar(limite: int = 100):
+def api_intel_radar(limite: int = TETO_LISTA):
     """RADAR composto: score 0-100 por fornecedor somando os sinais de todos os detectores —
     a fila de apuração priorizada. Cache do intel; fallback = computa na hora."""
     try:
         from compliance_agent.cruzamentos_intel import ler_cache_intel, radar_risco
         d = ler_cache_intel("radar_risco")
         if not d:
-            lim = max(1, min(int(limite or 100), 300))
-            d = _cache_calc(f"intel:radar:{lim}", 3600, lambda: _noutro_processo(radar_risco, limite=lim))
+            d = _cache_calc("intel:radar", 3600, lambda: _noutro_processo(radar_risco, limite=TETO_LISTA))
         from compliance_agent.proveniencia_manchetes import anexar
-        return JSONResponse(anexar("/api/intel/radar", d))
+        return JSONResponse(anexar("/api/intel/radar", _recortar(d, limite)))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
@@ -236,14 +235,13 @@ def api_intel_lift():
 
 
 @router.get("/api/intel/fracionamento")
-def api_intel_fracionamento(limite: int = 120):
+def api_intel_fracionamento(limite: int = TETO_LISTA):
     """Fracionamento de despesa pelo OBJETO (Lei 14.133 art. 75 §1º): unidade gestora × exercício ×
     natureza do objeto, soma das dispensas por valor contra o teto do ano, qualquer que seja o fornecedor.
     O agrupamento por CREDOR+UG+mês não é servido: mede pagamento de contrato contínuo, não fracionamento."""
     try:
         from compliance_agent.fracionamento_objeto import fracionamento_por_objeto
-        lim = max(1, min(int(limite or 120), 300))
-        d = fracionamento_por_objeto(limite=lim)
+        d = fracionamento_por_objeto(limite=max(1, min(int(limite or TETO_LISTA), TETO_LISTA)))
         # 23/11/2026: a lista "mesmo credor + UG + mês" SAIU da tela. Ela mede PAGAMENTO, não contratação:
         # enchia de serviço contínuo (luz, vigilância, publicidade, combustível — um contrato pago mês a mês)
         # e de transferência a ente público. Fracionamento é o MESMO OBJETO em contratações distintas.
@@ -264,52 +262,48 @@ async def api_intel_pdf(tipo: str):
 
 
 @router.get("/api/intel/capital_incompativel")
-def api_intel_capital(limite: int = 120):
+def api_intel_capital(limite: int = TETO_LISTA):
     """Capital irrisório (<R$50k) frente ao volume recebido (≥100× o capital) — subcapitalização/
     fachada (Lei 14.133 art. 5, 62-63). Fonte do capital: dump da Receita (empresas_cadastro)."""
     try:
         from compliance_agent.cruzamentos_intel import capital_incompativel
-        lim = max(1, min(int(limite or 120), 300))
-        d = _cache_calc(f"intel:capinc:{lim}", 600, lambda: capital_incompativel(limite=lim))
-        return JSONResponse(d)
+        d = _cache_calc("intel:capinc", 600, lambda: capital_incompativel(limite=TETO_LISTA))
+        return JSONResponse(_recortar(d, limite))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
 
 @router.get("/api/intel/prioridade_valor")
-def api_intel_prioridade_valor(limite: int = 60, min_score: int = 10):
+def api_intel_prioridade_valor(limite: int = TETO_LISTA, min_score: int = 10):
     """Fila priorizada por VALOR EM RISCO: interseção do RADAR (fornecedor arriscado) com a ECONOMIA
     POTENCIAL (R$ recuperável se tivesse pago a mediana). Cruza 'quem paga mais' com o radar."""
     try:
         from compliance_agent.cruzamentos_intel import prioridade_valor
-        lim = max(1, min(int(limite or 60), 200))
         ms = max(0, min(int(min_score or 10), 100))
-        d = _cache_calc(f"intel:prival:{lim}:{ms}", 900, lambda: prioridade_valor(min_score=ms, limite=lim))
-        return JSONResponse(d)
+        d = _cache_calc(f"intel:prival:{ms}", 900, lambda: prioridade_valor(min_score=ms, limite=TETO_LISTA))
+        return JSONResponse(_recortar(d, limite))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
 
 @router.get("/api/intel/fornecedor_dependente")
-def api_intel_fornecedor_dependente(limite: int = 120):
+def api_intel_fornecedor_dependente(limite: int = TETO_LISTA):
     """Fornecedor comercial com ≥90% da receita do Estado numa única unidade gestora ('empresa do órgão')."""
     try:
         from compliance_agent.cruzamentos_intel import fornecedor_dependente
-        lim = max(1, min(int(limite or 120), 300))
-        d = _cache_calc(f"intel:dep:{lim}", 3600, lambda: _noutro_processo(fornecedor_dependente, limite=lim))
-        return JSONResponse(d)
+        d = _cache_calc("intel:dep", 3600, lambda: _noutro_processo(fornecedor_dependente, limite=TETO_LISTA))
+        return JSONResponse(_recortar(d, limite))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
 
 @router.get("/api/intel/corrida_dezembro")
-def api_intel_corrida_dezembro(limite: int = 120):
+def api_intel_corrida_dezembro(limite: int = TETO_LISTA):
     """Fornecedor comercial com ≥75% do valor do ano concentrado em dezembro (corrida do empenho)."""
     try:
         from compliance_agent.cruzamentos_intel import corrida_dezembro
-        lim = max(1, min(int(limite or 120), 300))
-        d = _cache_calc(f"intel:dez:{lim}", 600, lambda: _noutro_processo(corrida_dezembro, limite=lim))
-        return JSONResponse(d)
+        d = _cache_calc("intel:dez", 600, lambda: _noutro_processo(corrida_dezembro, limite=TETO_LISTA))
+        return JSONResponse(_recortar(d, limite))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
@@ -339,42 +333,39 @@ def api_intel_ordem_cronologica():
 
 
 @router.get("/api/intel/aditivos")
-def api_intel_aditivos(limite: int = 120, esfera: str = ""):
+def api_intel_aditivos(limite: int = TETO_LISTA, esfera: str = ""):
     """Aditivos que estouram o limite legal de acréscimo (25%/50%, Lei 14.133 art. 125) e change
     orders em série (≥3 aditivos). Fonte: pcrj_contratos + contrato_aditivo."""
     try:
         from compliance_agent.cruzamentos_intel import aditivos_estouro
-        lim = max(1, min(int(limite or 120), 300))
-        ck = f"intel:adit:{lim}:{esfera or 'todas'}"
-        d = _cache_calc(ck, 600, lambda: aditivos_estouro(limite=lim, esfera=esfera or None))
-        return JSONResponse(d)
+        ck = f"intel:adit:{esfera or 'todas'}"
+        d = _cache_calc(ck, 600, lambda: aditivos_estouro(limite=TETO_LISTA, esfera=esfera or None))
+        return JSONResponse(_recortar(d, limite))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
 
 @router.get("/api/intel/escalada")
-def api_intel_escalada(limite: int = 120, esfera: str = ""):
+def api_intel_escalada(limite: int = TETO_LISTA, esfera: str = ""):
     """Escalada de preço unitário: MESMO fornecedor vende o MESMO item por preços cada vez maiores
     ao longo do tempo (≥3 compras, ≥45 dias, alta ≥3×). Preço dirigido/captura. Fonte: PNCP."""
     try:
         from compliance_agent.cruzamentos_intel import escalada_preco
-        lim = max(1, min(int(limite or 120), 300))
-        ck = f"intel:escal:{lim}:{esfera or 'todas'}"
-        d = _cache_calc(ck, 3600, lambda: _noutro_processo(escalada_preco, limite=lim, esfera=esfera or None))
-        return JSONResponse(d)
+        ck = f"intel:escal:{esfera or 'todas'}"
+        d = _cache_calc(ck, 3600, lambda: _noutro_processo(escalada_preco, limite=TETO_LISTA, esfera=esfera or None))
+        return JSONResponse(_recortar(d, limite))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
 
 @router.get("/api/intel/sobrepreco")
-def api_intel_sobrepreco(limite: int = 120, esfera: str = ""):
+def api_intel_sobrepreco(limite: int = TETO_LISTA, esfera: str = ""):
     """Sobrepreço por mediana de item: mesmo produto (descrição normalizada) comprado por vários
     órgãos; sinaliza preço unitário ≥2× a mediana (e fora de mediana+3·MAD). Fonte: PNCP."""
     try:
         from compliance_agent.cruzamentos_intel import sobrepreco
-        lim = max(1, min(int(limite or 120), 300))
-        ck = f"intel:sobre:{lim}:{esfera or 'todas'}"
-        d = _cache_calc(ck, 3600, lambda: _noutro_processo(sobrepreco, limite=lim, esfera=esfera or None))
-        return JSONResponse(d)
+        ck = f"intel:sobre:{esfera or 'todas'}"
+        d = _cache_calc(ck, 3600, lambda: _noutro_processo(sobrepreco, limite=TETO_LISTA, esfera=esfera or None))
+        return JSONResponse(_recortar(d, limite))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)

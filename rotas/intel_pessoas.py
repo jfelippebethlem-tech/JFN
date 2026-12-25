@@ -15,7 +15,7 @@ from typing import Optional
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from rotas.investigacao import RAIZ, _cache_calc, _cache_get, _cache_put, _noutro_processo, _ro
+from rotas.investigacao import RAIZ, TETO_LISTA, _cache_calc, _cache_get, _cache_put, _noutro_processo, _recortar, _ro
 
 router = APIRouter()
 
@@ -126,14 +126,13 @@ def api_intel_comunidades_grafo():
 
 
 @router.get("/api/intel/fenix")
-def api_intel_fenix(limite: int = 120):
+def api_intel_fenix(limite: int = TETO_LISTA):
     """Empresa fênix: BAIXADA/INAPTA que recebeu, ou aberta ≤12m antes do 1º pagamento."""
     try:
         from compliance_agent.cruzamentos_intel import empresa_fenix
-        lim = max(1, min(int(limite or 120), 300))
-        d = _cache_calc(f"intel:fenix:{lim}", 3600, lambda: _noutro_processo(empresa_fenix, limite=lim))
+        d = _cache_calc("intel:fenix", 3600, lambda: _noutro_processo(empresa_fenix, limite=TETO_LISTA))
         from compliance_agent.proveniencia_manchetes import anexar
-        return JSONResponse(anexar("/api/intel/fenix", d))
+        return JSONResponse(anexar("/api/intel/fenix", _recortar(d, limite)))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
@@ -150,78 +149,72 @@ def api_intel_socio_sancionada():
 
 
 @router.get("/api/intel/porta_giratoria")
-def api_intel_porta_giratoria(limite: int = 120):
+def api_intel_porta_giratoria(limite: int = TETO_LISTA):
     """Porta giratória: ex-servidor (inativo/exonerado) que virou sócio de fornecedor do Estado."""
     try:
         from compliance_agent.cruzamentos_intel import porta_giratoria
-        lim = max(1, min(int(limite or 120), 300))
-        d = _cache_calc(f"intel:porta:{lim}", 3600, lambda: _noutro_processo(porta_giratoria, limite=lim))
-        return JSONResponse(d)
+        d = _cache_calc("intel:porta", 3600, lambda: _noutro_processo(porta_giratoria, limite=TETO_LISTA))
+        return JSONResponse(_recortar(d, limite))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
 
 @router.get("/api/intel/nepotismo_cruzado")
-def api_intel_nepotismo_cruzado(limite: int = 60):
+def api_intel_nepotismo_cruzado(limite: int = TETO_LISTA):
     """Nepotismo cruzado: colocação recíproca de parentes entre dois órgãos (dribla a SV13)."""
     try:
         from compliance_agent.cruzamentos_intel import nepotismo_cruzado
-        lim = max(1, min(int(limite or 60), 200))
-        d = _cache_calc(f"intel:nepcruz:{lim}", 3600, lambda: _noutro_processo(nepotismo_cruzado, limite=lim))
-        return JSONResponse(d)
+        d = _cache_calc("intel:nepcruz", 3600, lambda: _noutro_processo(nepotismo_cruzado, limite=TETO_LISTA))
+        return JSONResponse(_recortar(d, limite))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
 
 @router.get("/api/intel/nepotismo")
-def api_intel_nepotismo(limite: int = 120):
+def api_intel_nepotismo(limite: int = TETO_LISTA):
     """Nepotismo (SV13 STF): ≥2 pessoas de nomes distintos, mesmo sobrenome de família raro, ambas
     em cargo de confiança no mesmo órgão. Fragmento de CPF corrobora pessoas distintas."""
     try:
         from compliance_agent.cruzamentos_intel import nepotismo
-        lim = max(1, min(int(limite or 120), 300))
-        d = _cache_calc(f"intel:nep:{lim}", 3600, lambda: _noutro_processo(nepotismo, limite=lim))
-        return JSONResponse(d)
+        d = _cache_calc("intel:nep", 3600, lambda: _noutro_processo(nepotismo, limite=TETO_LISTA))
+        return JSONResponse(_recortar(d, limite))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
 
 @router.get("/api/intel/socio_oculto")
-def api_intel_socio_oculto(limite: int = 120):
+def api_intel_socio_oculto(limite: int = TETO_LISTA):
     """Pessoa/holding sócia de ≥3 empresas fornecedoras do Estado (empresário oculto / grupo familiar)."""
     try:
         from compliance_agent.cruzamentos_intel import socio_oculto
-        lim = max(1, min(int(limite or 120), 300))
-        d = _cache_calc(f"intel:ocult:{lim}", 600, lambda: socio_oculto(limite=lim))
-        return JSONResponse(d)
+        d = _cache_calc("intel:ocult", 600, lambda: socio_oculto(limite=TETO_LISTA))
+        return JSONResponse(_recortar(d, limite))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
 
 @router.get("/api/intel/socio_servidor")
-def api_intel_socio_servidor(limite: int = 1000):
+def api_intel_socio_servidor(limite: int = TETO_LISTA):
     """Sócio na folha: servidor público que é sócio-dono de fornecedor pago pelo Estado — uma linha por
     PESSOA, identidade desambiguada em camadas (`identidade_pessoa`: CPF na janela de cada folha,
     prevalência do nome, faixa etária). Lista principal = VERIFICADO + PROVÁVEL; indeterminados e
     homônimos vêm à parte. Chave `socserv2`: o formato mudou em 19/11/2026 (cache antigo não serve)."""
     try:
         from compliance_agent.cruzamentos_intel import socio_servidor
-        lim = max(1, min(int(limite or 1000), 2000))
-        d = _cache_calc(f"intel:socserv2:{lim}", 6 * 3600, lambda: _noutro_processo(socio_servidor, limite=lim))
-        return JSONResponse(d)
+        d = _cache_calc("intel:socserv2", 6 * 3600, lambda: _noutro_processo(socio_servidor, limite=TETO_LISTA))
+        return JSONResponse(_recortar(d, limite))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
 
 @router.get("/api/intel/fantasmas")
-def api_intel_fantasmas(limite: int = 50):
+def api_intel_fantasmas(limite: int = TETO_LISTA):
     """Ranking de risco de empresa-fantasma (8 sinais determinísticos do /fantasma) no conjunto-alvo
     (capturas, rodízios, perdedoras contumazes, sancionadas, top favorecidos)."""
     try:
         from compliance_agent.cruzamentos_intel import ranking_fantasmas
-        lim = max(1, min(int(limite or 50), 200))
-        d = _cache_calc(f"intel:fant:{lim}", 3600, lambda: ranking_fantasmas(limite=lim))
-        return JSONResponse(d)
+        d = _cache_calc("intel:fant", 3600, lambda: ranking_fantasmas(limite=TETO_LISTA))
+        return JSONResponse(_recortar(d, limite))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 

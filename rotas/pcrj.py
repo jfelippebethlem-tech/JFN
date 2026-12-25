@@ -20,7 +20,7 @@ router = APIRouter()
 
 
 @router.get("/api/pcrj/comissionados_candidatos")
-def api_pcrj_comissionados_candidatos(limite: int = 300):
+def api_pcrj_comissionados_candidatos(limite: int = 5000):
     """Comissionados da PREFEITURA do Rio que foram CANDIDATOS (TSE) — tabela
     pcrj_comissionado_candidato (data/pcrj.db, coletor pcrj/comissionados_candidatos).
     Agregado por PESSOA (nome_norm): 1 entrada por pessoa com a lista de postos
@@ -29,7 +29,7 @@ def api_pcrj_comissionados_candidatos(limite: int = 300):
     o mesmo vínculo em várias linhas (achado 2026-07-21); `limite` agora é por PESSOA,
     não por linha bruta. Padrão de agrupamento espelha pericia.py::_tabela_comissionados_cand."""
     try:
-        lim = max(1, min(int(limite or 300), 1000))
+        lim = max(1, min(int(limite or 5000), 5000))
         ck = f"pcrj:comis_cand:v3:{lim}"  # v3: identidade (homônimo visível no TSE/folha)
 
         # 11/12/2026 (auditoria do painel): 25 s com o cache frio — _cache_calc (um cálculo por chave, último valor
@@ -68,11 +68,11 @@ def api_pcrj_comissionados_candidatos(limite: int = 300):
 
 
 @router.get("/api/pcrj/fantasmas")
-def api_pcrj_fantasmas(faixa: str = "", limite: int = 200):
+def api_pcrj_fantasmas(faixa: str = "", limite: int = 5000):
     """Servidor-fantasma na folha da Câmara/PCRJ — 8 sinais determinísticos (pcrj/fantasma_servidor),
     cache materializado em pcrj_fantasma_servidor. ?faixa=forte|verificar|fraco filtra."""
     try:
-        lim = max(1, min(int(limite or 200), 800))
+        lim = max(1, min(int(limite or 5000), 5000))
         fx = faixa if faixa in ("forte", "verificar", "fraco") else ""
         ck = f"pcrj:fantasma:{fx}:{lim}"
         if d := _cache_get(ck, 600):
@@ -110,12 +110,12 @@ def api_pcrj_fantasmas(faixa: str = "", limite: int = 200):
 
 
 @router.get("/api/pcrj/gastos_achados")
-def api_pcrj_gastos_achados(limite_por_detector: int = 40):
+def api_pcrj_gastos_achados(limite_por_detector: int = 5000):
     """Achados da perícia de gastos da PREFEITURA (D7 fracionamento · D8 recém-aberta · D9 sócio na
     folha · D10 rede de sócios entre concorrentes · aditivo estourado) — lê os alertas gravados pela
     última corrida de tools/pcrj_pericia_gastos.py (dedup por título, mais recente vence)."""
     try:
-        lim = max(5, min(int(limite_por_detector or 40), 200))
+        lim = max(5, min(int(limite_por_detector or 5000), 5000))
         ck = f"pcrj:gastos:{lim}"
         if d := _cache_get(ck, 600):
             return JSONResponse(d)
@@ -251,7 +251,7 @@ def _con_integras():
 
 @router.get("/api/pcrj/integras")
 def api_pcrj_integras(q: str = "", modalidade: str = "", fonte: str = "",
-                      ordem: str = "valor", limite: int = 200):
+                      ordem: str = "valor", limite: int = 2000):
     """Lista as íntegras capturadas. `q` casa fornecedor, objeto do contrato ou nº de processo."""
     con = _con_integras()
     try:

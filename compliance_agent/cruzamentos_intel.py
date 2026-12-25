@@ -2694,7 +2694,7 @@ def gerar_cache_intel(db_path: str | None = None) -> dict:
                          "compliance_agent.ninho_sala", fromlist=["ninhos_por_sala"]
                      ).ninhos_por_sala(db_path=db_path)),
                      ("comunidades", _comunidades),
-                     ("radar_risco", lambda: radar_risco(db_path))):
+                     ("radar_risco", lambda: radar_risco(db_path, limite=5000))):
         try:
             d = fn()
             (_CACHE_DIR / f"{nome}.json").write_text(

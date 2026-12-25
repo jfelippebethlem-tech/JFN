@@ -7,7 +7,7 @@
    ],
    "path": "/api/anomalias",
    "nome": "api_anomalias",
-   "assinatura": "(orgao: 'Optional[str]' = None, fornecedor: 'Optional[str]' = None, top: 'int' = 20, incluir_gov: 'bool' = False)",
+   "assinatura": "(orgao: 'Optional[str]' = None, fornecedor: 'Optional[str]' = None, top: 'int' = 500, incluir_gov: 'bool' = False)",
    "modulo": "rotas.consultas"
   },
   {
@@ -16,7 +16,7 @@
    ],
    "path": "/api/cartel",
    "nome": "api_cartel",
-   "assinatura": "(modo: 'str' = 'captura', cnpj: 'Optional[str]' = None, top: 'int' = 20)",
+   "assinatura": "(modo: 'str' = 'captura', cnpj: 'Optional[str]' = None, top: 'int' = 5000)",
    "modulo": "rotas.consultas"
   },
   {
@@ -25,7 +25,7 @@
    ],
    "path": "/api/cartel",
    "nome": "api_cartel",
-   "assinatura": "(modo: 'str' = 'captura', cnpj: 'Optional[str]' = None, top: 'int' = 20)",
+   "assinatura": "(modo: 'str' = 'captura', cnpj: 'Optional[str]' = None, top: 'int' = 5000)",
    "modulo": "rotas.consultas"
   },
   {
@@ -61,7 +61,7 @@
    ],
    "path": "/api/coendereco/clusters",
    "nome": "api_coendereco_clusters",
-   "assinatura": "(min_forn: 'int' = 2, top: 'int' = 50)",
+   "assinatura": "(min_forn: 'int' = 2, top: 'int' = 5000)",
    "modulo": "rotas.investigacao"
   },
   {
@@ -70,7 +70,7 @@
    ],
    "path": "/api/orgao/cidades",
    "nome": "api_orgao_cidades",
-   "assinatura": "(ug: 'Optional[str]' = None, top: 'int' = 20)",
+   "assinatura": "(ug: 'Optional[str]' = None, top: 'int' = 5000)",
    "modulo": "rotas.consultas"
   },
   {
@@ -196,7 +196,7 @@
    ],
    "path": "/api/conflito",
    "nome": "api_conflito",
-   "assinatura": "(cnpj: 'str' = '', candidato: 'str' = '', limite: 'int' = 200)",
+   "assinatura": "(cnpj: 'str' = '', candidato: 'str' = '', limite: 'int' = 5000)",
    "modulo": "rotas.investigacao"
   },
   {
@@ -421,7 +421,7 @@
    ],
    "path": "/api/pericias",
    "nome": "api_pericias",
-   "assinatura": "(q: 'str' = '', grau: 'str' = '', limite: 'int' = 60, ordem: 'str' = 'score')",
+   "assinatura": "(q: 'str' = '', grau: 'str' = '', limite: 'int' = 5000, ordem: 'str' = 'score')",
    "modulo": "rotas.investigacao"
   },
   {
@@ -439,7 +439,7 @@
    ],
    "path": "/api/intel/sancionadas",
    "nome": "api_intel_sancionadas",
-   "assinatura": "(limite: 'int' = 60)",
+   "assinatura": "(limite: 'int' = 5000)",
    "modulo": "rotas.intel_contratacao"
   },
   {
@@ -448,7 +448,7 @@
    ],
    "path": "/api/doerj/tac_recorrente",
    "nome": "api_doerj_tac_recorrente",
-   "assinatura": "(top: 'int' = 20)",
+   "assinatura": "(top: 'int' = 5000)",
    "modulo": "rotas.intel_contratacao"
   },
   {
@@ -466,7 +466,7 @@
    ],
    "path": "/api/intel/sancionadas_municipio",
    "nome": "api_intel_sancionadas_municipio",
-   "assinatura": "(limite: 'int' = 60)",
+   "assinatura": "(limite: 'int' = 5000)",
    "modulo": "rotas.intel_contratacao"
   },
   {
@@ -475,7 +475,7 @@
    ],
    "path": "/api/intel/concentracao_municipio",
    "nome": "api_intel_concentracao_municipio",
-   "assinatura": "(limite: 'int' = 60)",
+   "assinatura": "(limite: 'int' = 5000)",
    "modulo": "rotas.intel_contratacao"
   },
   {
@@ -511,7 +511,7 @@
    ],
    "path": "/api/intel/radar",
    "nome": "api_intel_radar",
-   "assinatura": "(limite: 'int' = 100)",
+   "assinatura": "(limite: 'int' = 5000)",
    "modulo": "rotas.intel_contratacao"
   },
   {
@@ -619,7 +619,7 @@
    ],
    "path": "/api/intel/fracionamento",
    "nome": "api_intel_fracionamento",
-   "assinatura": "(limite: 'int' = 120)",
+   "assinatura": "(limite: 'int' = 5000)",
    "modulo": "rotas.intel_contratacao"
   },
   {
@@ -637,7 +637,7 @@
    ],
    "path": "/api/intel/capital_incompativel",
    "nome": "api_intel_capital",
-   "assinatura": "(limite: 'int' = 120)",
+   "assinatura": "(limite: 'int' = 5000)",
    "modulo": "rotas.intel_contratacao"
   },
   {
@@ -646,7 +646,7 @@
    ],
    "path": "/api/intel/prioridade_valor",
    "nome": "api_intel_prioridade_valor",
-   "assinatura": "(limite: 'int' = 60, min_score: 'int' = 10)",
+   "assinatura": "(limite: 'int' = 5000, min_score: 'int' = 10)",
    "modulo": "rotas.intel_contratacao"
   },
   {
@@ -655,7 +655,7 @@
    ],
    "path": "/api/intel/fornecedor_dependente",
    "nome": "api_intel_fornecedor_dependente",
-   "assinatura": "(limite: 'int' = 120)",
+   "assinatura": "(limite: 'int' = 5000)",
    "modulo": "rotas.intel_contratacao"
   },
   {
@@ -664,7 +664,7 @@
    ],
    "path": "/api/intel/corrida_dezembro",
    "nome": "api_intel_corrida_dezembro",
-   "assinatura": "(limite: 'int' = 120)",
+   "assinatura": "(limite: 'int' = 5000)",
    "modulo": "rotas.intel_contratacao"
   },
   {
@@ -691,7 +691,7 @@
    ],
    "path": "/api/intel/fenix",
    "nome": "api_intel_fenix",
-   "assinatura": "(limite: 'int' = 120)",
+   "assinatura": "(limite: 'int' = 5000)",
    "modulo": "rotas.intel_pessoas"
   },
   {
@@ -736,7 +736,7 @@
    ],
    "path": "/api/intel/porta_giratoria",
    "nome": "api_intel_porta_giratoria",
-   "assinatura": "(limite: 'int' = 120)",
+   "assinatura": "(limite: 'int' = 5000)",
    "modulo": "rotas.intel_pessoas"
   },
   {
@@ -745,7 +745,7 @@
    ],
    "path": "/api/intel/nepotismo_cruzado",
    "nome": "api_intel_nepotismo_cruzado",
-   "assinatura": "(limite: 'int' = 60)",
+   "assinatura": "(limite: 'int' = 5000)",
    "modulo": "rotas.intel_pessoas"
   },
   {
@@ -754,7 +754,7 @@
    ],
    "path": "/api/intel/nepotismo",
    "nome": "api_intel_nepotismo",
-   "assinatura": "(limite: 'int' = 120)",
+   "assinatura": "(limite: 'int' = 5000)",
    "modulo": "rotas.intel_pessoas"
   },
   {
@@ -763,7 +763,7 @@
    ],
    "path": "/api/intel/socio_oculto",
    "nome": "api_intel_socio_oculto",
-   "assinatura": "(limite: 'int' = 120)",
+   "assinatura": "(limite: 'int' = 5000)",
    "modulo": "rotas.intel_pessoas"
   },
   {
@@ -772,7 +772,7 @@
    ],
    "path": "/api/intel/aditivos",
    "nome": "api_intel_aditivos",
-   "assinatura": "(limite: 'int' = 120, esfera: 'str' = '')",
+   "assinatura": "(limite: 'int' = 5000, esfera: 'str' = '')",
    "modulo": "rotas.intel_contratacao"
   },
   {
@@ -781,7 +781,7 @@
    ],
    "path": "/api/intel/socio_servidor",
    "nome": "api_intel_socio_servidor",
-   "assinatura": "(limite: 'int' = 1000)",
+   "assinatura": "(limite: 'int' = 5000)",
    "modulo": "rotas.intel_pessoas"
   },
   {
@@ -790,7 +790,7 @@
    ],
    "path": "/api/intel/escalada",
    "nome": "api_intel_escalada",
-   "assinatura": "(limite: 'int' = 120, esfera: 'str' = '')",
+   "assinatura": "(limite: 'int' = 5000, esfera: 'str' = '')",
    "modulo": "rotas.intel_contratacao"
   },
   {
@@ -799,7 +799,7 @@
    ],
    "path": "/api/intel/sobrepreco",
    "nome": "api_intel_sobrepreco",
-   "assinatura": "(limite: 'int' = 120, esfera: 'str' = '')",
+   "assinatura": "(limite: 'int' = 5000, esfera: 'str' = '')",
    "modulo": "rotas.intel_contratacao"
   },
   {
@@ -808,7 +808,7 @@
    ],
    "path": "/api/intel/fantasmas",
    "nome": "api_intel_fantasmas",
-   "assinatura": "(limite: 'int' = 50)",
+   "assinatura": "(limite: 'int' = 5000)",
    "modulo": "rotas.intel_pessoas"
   },
   {
@@ -835,7 +835,7 @@
    ],
    "path": "/api/pcrj/comissionados_candidatos",
    "nome": "api_pcrj_comissionados_candidatos",
-   "assinatura": "(limite: 'int' = 300)",
+   "assinatura": "(limite: 'int' = 5000)",
    "modulo": "rotas.pcrj"
   },
   {
@@ -844,7 +844,7 @@
    ],
    "path": "/api/pcrj/fantasmas",
    "nome": "api_pcrj_fantasmas",
-   "assinatura": "(faixa: 'str' = '', limite: 'int' = 200)",
+   "assinatura": "(faixa: 'str' = '', limite: 'int' = 5000)",
    "modulo": "rotas.pcrj"
   },
   {
@@ -853,7 +853,7 @@
    ],
    "path": "/api/pcrj/gastos_achados",
    "nome": "api_pcrj_gastos_achados",
-   "assinatura": "(limite_por_detector: 'int' = 40)",
+   "assinatura": "(limite_por_detector: 'int' = 5000)",
    "modulo": "rotas.pcrj"
   },
   {
@@ -934,7 +934,7 @@
    ],
    "path": "/api/pcrj/integras",
    "nome": "api_pcrj_integras",
-   "assinatura": "(q: 'str' = '', modalidade: 'str' = '', fonte: 'str' = '', ordem: 'str' = 'valor', limite: 'int' = 200)",
+   "assinatura": "(q: 'str' = '', modalidade: 'str' = '', fonte: 'str' = '', ordem: 'str' = 'valor', limite: 'int' = 2000)",
    "modulo": "rotas.pcrj"
   },
   {

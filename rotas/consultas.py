@@ -20,7 +20,7 @@ router = APIRouter()
 
 
 @router.get("/api/anomalias")
-def api_anomalias(orgao: Optional[str] = None, fornecedor: Optional[str] = None, top: int = 20,
+def api_anomalias(orgao: Optional[str] = None, fornecedor: Optional[str] = None, top: int = 500,
                         incluir_gov: bool = False):
     """Ranking de OBs suspeitas (Onda 1): score PyOD + red flags determinísticas. Filtros: ?orgao= &fornecedor= &top=.
 
@@ -28,7 +28,7 @@ def api_anomalias(orgao: Optional[str] = None, fornecedor: Optional[str] = None,
     `python -m compliance_agent.anomalias --rodar`."""
     try:
         from compliance_agent import anomalias
-        top = max(1, min(int(top or 20), 200))
+        top = max(1, min(int(top or 500), 500))
         # 11/12/2026 (auditoria do painel): 33–175 s (ORDER BY com subconsulta por OB) contra o teto de 30 s do
         # painel. Um cálculo por chave + último valor enquanto recalcula, TTL 1 h (como /api/cartel): a OB do SIAFE
         # e o modelo mudam por dia.
@@ -63,12 +63,12 @@ def api_anomalias(orgao: Optional[str] = None, fornecedor: Optional[str] = None,
 
 @router.get("/api/cartel")
 @router.post("/api/cartel")  # aceita GET e POST: o Yoda às vezes chuta o método (evita 405 na integração)
-def api_cartel(modo: str = "captura", cnpj: Optional[str] = None, top: int = 20):
+def api_cartel(modo: str = "captura", cnpj: Optional[str] = None, top: int = 5000):
     """Grafo fornecedor↔órgão (Onda 3). ?modo=captura (UGs concentradas) | dependencia (fornecedores
     presos a 1 órgão) | vizinhanca&cnpj=... (co-ocorrência/rodízio). Indício a verificar, nunca acusação."""
     try:
         from compliance_agent import grafo_cartel as G
-        top = max(1, min(int(top or 20), 100))
+        top = max(1, min(int(top or 5000), 5000))
         # captura/dependencia varrem a base inteira e não dependem de cnpj. Medido 21/11/2026 sob carga: 24 s e 51 s
         # (não ~3 s) → `_cache_calc` (um cálculo por chave + entrega o último valor enquanto recalcula), TTL 1 h:
         # a OB do SIAFE muda por dia, não por minuto.
@@ -141,12 +141,12 @@ async def api_cruzamento(cnpj: str):
 
 
 @router.get("/api/orgao/cidades")
-def api_orgao_cidades(ug: Optional[str] = None, top: int = 20):
+def api_orgao_cidades(ug: Optional[str] = None, top: int = 5000):
     """Concentração GEOGRÁFICA dos fornecedores de um órgão (ou de todo o Estado se ug ausente):
     em que cidades se sediam quem o órgão paga. Red flag de fachada/direcionamento (art. 337-F CP)."""
     try:
         from compliance_agent.cruzamento import cidades_de_orgao
-        top = max(1, min(int(top or 20), 100))
+        top = max(1, min(int(top or 5000), 5000))
         from rotas.investigacao import _cache_calc      # 23/12/2026: 29 s a cada visita, sem cache nenhum
         dados = _cache_calc(f"orgao_cidades:v1:{ug or ''}:{top}", 3600, lambda: cidades_de_orgao(ug=ug, limite=top))
         return JSONResponse({"ok": dados.get("ok", False), "dados": dados})

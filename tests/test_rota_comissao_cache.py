@@ -33,7 +33,7 @@ def test_cidades_do_orgao_calcula_uma_vez(monkeypatch, tmp_path):
     monkeypatch.setattr(X, "cidades_de_orgao", lambda ug=None, limite=20: n.append((ug, limite)) or {"ok": True, "ug": ug})
     for ug in (None, None, "133100"):
         assert json.loads(api_orgao_cidades(ug=ug).body)["dados"]["ug"] == ug
-    assert n == [(None, 20), ("133100", 20)]
+    assert n == [(None, 5000), ("133100", 5000)]
 
 
 def test_prewarm_cobre_a_primeira_carga_das_telas_de_orgaos_e_sistema():
