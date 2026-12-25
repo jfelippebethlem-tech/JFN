@@ -127,6 +127,15 @@ def test_pdf_que_nao_abre_e_permanente(tmp_path):
         T.extrair(tmp_path / "x.pdf")
 
 
+def test_pdf_com_senha_e_permanente_na_primeira_tentativa(tmp_path):
+    import pymupdf
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "Conta de energia")
+    doc.save(tmp_path / "s.pdf", encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="x", owner_pw="y")
+    with pytest.raises(ErroPermanente, match="PDF com senha"):
+        T.extrair(tmp_path / "s.pdf")
+
+
 def test_registro_e_rotina_inativa():
     assert estagio_de("texto:x") is T.ESTAGIO
     rot = yaml.safe_load(open(T.A.RAIZ / "config" / "fluxo.yaml", encoding="utf-8"))["rotinas"]["texto_e4"]

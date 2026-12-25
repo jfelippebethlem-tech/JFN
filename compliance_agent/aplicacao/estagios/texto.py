@@ -142,7 +142,8 @@ def lateral_local(gravado: str | None) -> Path | None:
 
 def gravar_planilha(pdf: Path, ex: dict, lateral_e4: Path) -> Path | None:
     """24/12/2026: a planilha grande remontada linha a linha (`sei/planilha_linhas.py`), num lateral ao lado do E4. O texto do
-    E4 não muda; PDF que o remontador não abre fica só com ele, avisado no log."""
+    E4 não muda; PDF que o remontador não abre fica só com ele, avisado no log. O que o remontador leu e não é tabela fica
+    marcado (`marca_nao_e_planilha`): sem isso voltava à lista das que faltam em toda rodada (25/12/2026)."""
     from compliance_agent.sei import planilha_linhas as PL
     if ex.get("chars", 0) < PL.MIN_CHARS or ex.get("pacote") or ex.get("invalido"):
         return None
@@ -153,6 +154,8 @@ def gravar_planilha(pdf: Path, ex: dict, lateral_e4: Path) -> Path | None:
         logging.getLogger(__name__).warning("%s: planilha não remontada (%s: %s)", pdf.name, type(e).__name__, str(e)[:120])
         return None
     if tab is None:
+        if _eh_pdf(pdf) or ex.get("paginas"):        # Office sem as páginas do E4 não foi lido: não é resposta
+            gravar_lateral(marca_nao_e_planilha(lateral_e4), {"versao": PL.VERSAO, "texto_sha": ex["texto_sha"]})
         return None
     p = _lateral_da_planilha(lateral_e4)
     gravar_lateral(p, tab | {"texto_sha": ex["texto_sha"]})
@@ -161,6 +164,12 @@ def gravar_planilha(pdf: Path, ex: dict, lateral_e4: Path) -> Path | None:
 
 def _lateral_da_planilha(lateral_e4: Path) -> Path:
     return lateral_e4.with_name(lateral_e4.name.removesuffix(".e4.json") + ".tab.json")
+
+
+def marca_nao_e_planilha(lateral_e4: Path) -> Path:
+    """Leva a versão do remontador no nome: regra nova, documento relido."""
+    from compliance_agent.sei import planilha_linhas as PL
+    return lateral_e4.with_name(f"{lateral_e4.name.removesuffix('.e4.json')}.nao-planilha-{PL.VERSAO}.json")
 
 
 def planilha_de(e4: dict | None, chars: int) -> str | None:
@@ -412,6 +421,8 @@ def extrair(pdf: Path) -> dict:
             raise ErroPermanente(f"{pdf.name}: não abre como documento ({type(e).__name__}: {str(e)[:120]})") from e
         paginas = []
         with doc:
+            if doc.needs_pass:        # tentar 5 vezes não abre: 7 contas da Light e da Claro (25/12/2026)
+                raise ErroPermanente(f"{pdf.name}: PDF com senha; só abre com a senha de quem o emitiu")
             for i in range(doc.page_count):
                 pg = doc.load_page(i)
                 t = pg.get_text("text") or ""

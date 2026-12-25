@@ -209,7 +209,7 @@ _FALA = [(re.compile(rx, re.I), txt) for rx, txt in (
     (r"lease vencido|SIGTERM|supervisor parado", "A máquina parou no meio (reinício ou queda)"),
     (r"rsync|Broken pipe", "A cópia do arquivo entre as máquinas falhou"),
     (r"binário não está no disco|nenhuma cópia com o sha certo", "O arquivo original não foi achado em nenhuma máquina"),
-    (r"closed or encrypted", "PDF com senha"),
+    (r"closed or encrypted|PDF com senha", "PDF com senha"),
     (r"arquivo do Office.*sem texto", "Arquivo do Office sem texto legível"),
     (r"Traceback|FalhaTransitoria|^rc=\S*\s*$|FutureWarning|un_module_as_main", "O programa deu erro; o registro completo está no log"),
     (r"inativa: dono", "Rotina desligada por ordem do dono"),

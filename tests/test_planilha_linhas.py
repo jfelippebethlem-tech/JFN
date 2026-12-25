@@ -102,6 +102,24 @@ def test_lateral_da_planilha_fica_ao_lado_do_e4(tmp_path, monkeypatch):
     assert T.planilha_de(tr | {"saida_sha": "outro"}, 200_000) is None
 
 
+def test_o_que_nao_e_planilha_fica_marcado_e_nao_volta_a_lista(tmp_path, monkeypatch):
+    from compliance_agent.sei import planilha_linhas
+    from tools import remontar_planilhas as RP
+    e4 = tmp_path / "sei_1.abc.e4.json"
+    e4.write_text("{}")
+    con = type("C", (), {"execute": lambda *a: [("P", "sei:1", "s", "t1", str(e4), "Planilha de custos", 200_000)]})()
+    monkeypatch.setattr(T, "lateral_local", lambda g: e4)
+    monkeypatch.setattr(T, "_eh_pdf", lambda p: True)
+    ex = {"chars": 200_000, "texto_sha": "t1"}
+    monkeypatch.setattr(PL, "remontar", lambda p: int("x"))            # o remontador quebrou: não é resposta, volta
+    assert T.gravar_planilha(tmp_path / "x.pdf", ex, e4) is None and len(RP.alvos(con)) == 1
+    monkeypatch.setattr(PL, "remontar", lambda p: None)
+    assert T.gravar_planilha(tmp_path / "x.pdf", ex, e4) is None and RP.alvos(con) == []
+    assert T.planilha_de({"parametros": {"lateral": str(e4)}, "saida_sha": "t1"}, 200_000) is None
+    monkeypatch.setattr(planilha_linhas, "VERSAO", "outra")               # regra nova relê
+    assert len(RP.alvos(con)) == 1
+
+
 def test_pericia_parada_no_meio_nao_paga_de_novo_pela_planilha_remontada(monkeypatch):
     from types import SimpleNamespace as NS
     feitas = {"remontada": ["r1", "r2"], "crua": ["c1", "c2"], "inteira": ["i1", "i2", "i3"]}
