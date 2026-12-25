@@ -473,23 +473,20 @@ async def buscar_contratos_fornecedor(
     if len(cnpj) != 14:
         return []
 
-    # A API IGNORA `cnpjFornecedor` — medido em 2026-08-09 contra a fonte: pedindo o CNPJ
-    # 00801512000157 ela devolveu contrato de `niFornecedor` 45769285000168. O parâmetro não
-    # filtra e não dá erro. Por isso o filtro é aplicado AQUI, sobre o que voltou, e o resultado
-    # é uma AMOSTRA da janela — não a lista completa do fornecedor.
-    params = {
-        "cnpjFornecedor": cnpj,
-        "dataInicial": data_inicial.strftime("%Y%m%d"),
-        "dataFinal": data_final.strftime("%Y%m%d"),
-        "pagina": 1,
-        "tamanhoPagina": 50,
-    }
-    result = await _get_pncp("/contratos", params)
-    if not result:
-        return []
-    linhas = result.get("data", []) or (result if isinstance(result, list) else [])
-    return [c for c in linhas
-            if re.sub(r"\D", "", str(c.get("niFornecedor") or "")) == cnpj]
+    # A API IGNORA `cnpjFornecedor` (medido em 09/08/2026): não filtra e não dá erro. Até 25/12/2026 filtrávamos aqui a 1ª
+    # página do país e a rota dizia «0 contratos» para quem tem. A base local guarda os contratos do Estado e da Prefeitura.
+    from compliance_agent.editais.db import conectar_ro
+    con = conectar_ro()
+    try:
+        cur = con.execute(
+            "SELECT numero_controle_pncp, orgao_nome, unidade, fornecedor_documento, fornecedor_nome, tipo, objeto, valor_inicial, "
+            "valor_global, data_assinatura, vigencia_ini, vigencia_fim, num_aditivos, coletado_em FROM pcrj_contratos "
+            "WHERE fornecedor_documento = ? AND data_assinatura BETWEEN ? AND ? ORDER BY data_assinatura DESC",
+            (cnpj, data_inicial.isoformat(), data_final.isoformat()))
+        nomes = [c[0] for c in cur.description]
+        return [dict(zip(nomes, r)) for r in cur]
+    finally:
+        con.close()
 
 
 async def verificar_obs_sem_pncp(session, target_date: date = None) -> list[dict]:

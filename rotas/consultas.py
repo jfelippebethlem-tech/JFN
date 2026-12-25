@@ -194,7 +194,9 @@ async def api_pncp(uf: str = "RJ", orgao: str = "", cnpj: str = "", id: str = ""
                 cnpj, hoje - timedelta(days=max(dias, 365)), hoje)
             return JSONResponse(content={"ok": True, "modo": "fornecedor", "cnpj": cnpj,
                                          "n": len(contratos), "contratos": contratos,
-                                         "_fonte": "PNCP API consulta (sem login)"})
+                                         "_fonte": "PNCP, base coletada pela casa",
+                                         "_nota": "Só contratos do Estado do RJ e da Prefeitura do Rio, assinados na janela "
+                                                  "pedida; ausência aqui não prova que não haja contrato."})
         ck = f"pncp:{uf}:{orgao}:{abertos}:{modalidade}:{dias}:{esfera}"
         if (cache := _cache_get(ck, 3600)) is not None:
             return JSONResponse(content=cache)

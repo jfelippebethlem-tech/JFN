@@ -120,3 +120,23 @@ def test_compra_que_so_o_contrato_conhece_entra_na_fila(tmp_path):
     con.execute("CREATE TABLE pcrj_contratos (numero_compra, valor_global)")
     con.executemany("INSERT INTO pcrj_contratos VALUES (?,?)", [("42498600000171-1-000009/2025", 9.0), ("00394452000103-1-000001/2025", 99.0), (None, 1.0)])
     assert PR.certames_a_reler(con) == ["42498600000171-1-000009/2025"]
+
+
+def test_contratos_do_fornecedor_saem_da_base_da_casa(tmp_path, monkeypatch):
+    import sqlite3
+    from datetime import date
+
+    from compliance_agent.collectors import pncp as P
+    from compliance_agent.editais import db as EDB
+    db = tmp_path / "c.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE pcrj_contratos (numero_controle_pncp, orgao_nome, unidade, fornecedor_documento, fornecedor_nome, tipo, "
+                "objeto, valor_inicial, valor_global, data_assinatura, vigencia_ini, vigencia_fim, num_aditivos, coletado_em)")
+    for n, doc, quando in (("a", "1" * 14, "2026-03-01"), ("b", "2" * 14, "2026-03-01"), ("c", "1" * 14, "2020-01-01")):
+        con.execute("INSERT INTO pcrj_contratos (numero_controle_pncp, fornecedor_documento, data_assinatura) VALUES (?,?,?)", (n, doc, quando))
+    con.commit()
+    con.close()
+    original = EDB.conectar_ro
+    monkeypatch.setattr(EDB, "conectar_ro", lambda *_: original(str(db)))
+    r = asyncio.run(P.buscar_contratos_fornecedor("1" * 14, date(2026, 1, 1), date(2026, 12, 31)))
+    assert [x["numero_controle_pncp"] for x in r] == ["a"]
