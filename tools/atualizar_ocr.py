@@ -12,6 +12,7 @@ anunciado (`outros_modelos`): entrar exige bancada.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -93,11 +94,16 @@ def _versoes(venv: Path) -> dict[str, str]:
 
 def provar(venv: Path, motor: str, modelo: Path | None = None) -> dict:
     saida = CASA / "ocr-vlm" / f"prova-{motor}.json"
-    # o PP-OCRv6 é medido na CPU (mesma leitura): a placa está com o serviço em produção
-    _rodar(["nice", venv / "bin/python", "-W", "ignore", "tools/prova_ocr.py", motor, GABARITO, saida,
-            *([modelo] if modelo else [])],
-           timeout=5400, PYTHONPATH=str(RAIZ), JFN_PPOCRV6_DEVICE="cpu", HF_HUB_OFFLINE="1",
-           PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT="False")        # oneDNN do paddle 3.3 quebra nesta CPU (medido)
+    # o PP-OCRv6 é medido na CPU (mesma leitura): a placa está com o serviço em produção. Os outros esperam a vez na placa e
+    # tiram dela o modelo da produção, que volta sozinho no próximo lote
+    from compliance_agent.aplicacao.estagios import ocr_recorte as R
+    with contextlib.nullcontext() if motor == "ppocrv6" else R.vez_na_placa():
+        if motor != "ppocrv6":
+            R.soltar_vlm()
+        _rodar(["nice", venv / "bin/python", "-W", "ignore", "tools/prova_ocr.py", motor, GABARITO, saida,
+                *([modelo] if modelo else [])],
+               timeout=5400, PYTHONPATH=str(RAIZ), JFN_PPOCRV6_DEVICE="cpu", HF_HUB_OFFLINE="1",
+               PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT="False")        # oneDNN do paddle 3.3 quebra nesta CPU (medido)
     return nota(json.loads(saida.read_text(encoding="utf-8")),
                 json.loads((GABARITO / "gab.json").read_text(encoding="utf-8")))
 

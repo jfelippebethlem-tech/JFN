@@ -1,5 +1,6 @@
 """Leitor de recortes local e gratuito do it-campo (24/12/2026) — servidor, cliente e a regra dos dois modelos."""
 import base64
+import contextlib
 import importlib.util
 import io
 import json
@@ -120,3 +121,26 @@ def test_le_em_lotes_e_devolve_o_texto_do_recorte_certo(monkeypatch):
     recortes = {f"s{w}": np.zeros((10, w, 3), dtype="uint8") for w in range(50, 10, -1)}
     lidos = {k: v for parte in R.LeitorVLM("glm-ocr", "GLM-OCR").ler_folha(recortes) for k, v in parte.items()}
     assert pedidos == [16, 16, 8] and lidos == {f"s{w}": str(w) for w in range(11, 51)}
+
+
+def test_prova_de_versao_nova_espera_a_vez_e_libera_a_placa(monkeypatch, tmp_path):
+    from tools import atualizar_ocr as A
+    ordem = []
+
+    @contextlib.contextmanager
+    def vez():
+        ordem.append("entra")
+        yield
+        ordem.append("sai")
+    (tmp_path / "gab.json").write_text("[]")
+    (tmp_path / "ocr-vlm").mkdir()
+    for m in ("glm-ocr", "ppocrv6"):
+        (tmp_path / "ocr-vlm" / f"prova-{m}.json").write_text("{}")
+    monkeypatch.setattr(A, "CASA", tmp_path)
+    monkeypatch.setattr(A, "GABARITO", tmp_path)
+    monkeypatch.setattr(A, "_rodar", lambda *a, **k: ordem.append("prova"))
+    monkeypatch.setattr(R, "vez_na_placa", vez)
+    monkeypatch.setattr(R, "soltar_vlm", lambda: ordem.append("solta"))
+    A.provar(tmp_path, "glm-ocr")
+    A.provar(tmp_path, "ppocrv6")                            # este roda na CPU
+    assert ordem == ["entra", "solta", "prova", "sai", "prova"]

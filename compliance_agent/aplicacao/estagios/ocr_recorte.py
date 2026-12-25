@@ -16,6 +16,7 @@ Puro sobre um leitor injetável (`Leitor`): os testes usam um falso; o real é R
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import os
@@ -590,6 +591,17 @@ def vlm_no_ar(timeout: float = 3.0) -> dict[str, str]:
         return {}
 
 
+@contextlib.contextmanager
+def vez_na_placa():
+    """Um por vez no leitor local, entre processos: os lotes dos documentos e a prova de versão nova (`tools.atualizar_ocr`),
+    que carrega outro modelo e em 24/12/2026 estourou os 8 GB com o da produção na placa."""
+    import fcntl
+    import tempfile
+    with (Path(tempfile.gettempdir()) / "jfn-ocr-vlm.lock").open("a") as trava:
+        fcntl.flock(trava, fcntl.LOCK_EX)
+        yield
+
+
 class LeitorVLM:
     """4º passo LOCAL e de graça (24/12/2026, dono: «não é pra usar cota no OCR de jeito algum se há algo gratuito»): um
     modelo aberto na GPU do it-campo. Ele não recebe o número esperado; quem decide é a igualdade literal. `segundo` é o
@@ -606,9 +618,7 @@ class LeitorVLM:
         """{sha: imagem} → {sha: texto}, de `VLM_LOTE` em `VLM_LOTE`, os de tamanho parecido juntos (o lote anda no passo do
         maior)."""
         import base64
-        import fcntl
         import io
-        import tempfile
 
         from PIL import Image
         ordem = sorted(recortes, key=lambda s: recortes[s].size)
@@ -619,8 +629,7 @@ class LeitorVLM:
                 Image.fromarray(recortes[sha]).save(buf, format="PNG")
                 pngs.append(base64.b64encode(buf.getvalue()).decode())
             # a vez é do LOTE, não do documento: um de mil números não segura os outros (a troca de modelo custa ~2 s)
-            with (Path(tempfile.gettempdir()) / "jfn-ocr-vlm.lock").open("a") as trava:
-                fcntl.flock(trava, fcntl.LOCK_EX)
+            with vez_na_placa():
                 textos = self._pedir(pngs)
             yield {s: _uma_linha(t) for s, t in zip(shas, textos, strict=True)}
 
@@ -637,6 +646,15 @@ class LeitorVLM:
             return textos
         except (OSError, ValueError, KeyError) as e:
             raise LeitorIndisponivel(f"leitor local {self.nome}: {type(e).__name__}: {str(e)[:120]}") from e
+
+
+def soltar_vlm() -> None:
+    """Pede ao leitor local que devolva a memória da placa; fora do ar, não há o que soltar."""
+    import urllib.request
+    try:
+        urllib.request.urlopen(urllib.request.Request(f"{_vlm_url()}/soltar", data=b""), timeout=60).close()
+    except OSError as e:
+        logger.info("leitor local sem resposta ao /soltar: %s", e)
 
 
 def leitor_vlm() -> LeitorVLM | None:
