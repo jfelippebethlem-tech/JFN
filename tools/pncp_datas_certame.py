@@ -27,6 +27,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 DB = RAIZ / "data" / "compliance.db"
 URL = "https://pncp.gov.br/api/consulta/v1/orgaos/{cnpj}/compras/{ano}/{seq}"
 INTERVALO_S = 1.0
+TENTATIVAS_429 = 4
 ID = re.compile(r"^(\d{14})-\d+-(\d+)/(\d{4})$")
 
 DDL = """CREATE TABLE IF NOT EXISTS pncp_certame_datas (
@@ -67,13 +68,18 @@ def pendentes(con: sqlite3.Connection) -> list[str]:
     return [c for lista in por_esfera for c in lista if c not in feitos and partes(c)]
 
 
-def buscar(certame: str, sessao=requests) -> tuple[int, dict | None]:
+def buscar(certame: str, sessao=requests, espera=time.sleep) -> tuple[int, dict | None]:
+    """429 = o PNCP pedindo para esperar (25/12/2026: 20 seguidos pararam a coleta com 2.594 compras na fila): espera e pede de novo."""
     cnpj, ano, seq = partes(certame)
-    try:
-        r = sessao.get(URL.format(cnpj=cnpj, ano=ano, seq=seq), timeout=60,
-                       headers={"User-Agent": "JFN-Compliance/2.0"})
-    except requests.RequestException:
-        return 0, None
+    for n in range(TENTATIVAS_429 + 1):
+        try:
+            r = sessao.get(URL.format(cnpj=cnpj, ano=ano, seq=seq), timeout=60,
+                           headers={"User-Agent": "JFN-Compliance/2.0"})
+        except requests.RequestException:
+            return 0, None
+        if r.status_code != 429 or n == TENTATIVAS_429:
+            break
+        espera(min(15.0 * 2 ** n, 120.0))
     if r.status_code == 200:
         try:
             return 200, r.json()

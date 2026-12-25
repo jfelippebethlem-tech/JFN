@@ -1353,6 +1353,7 @@ rotinas:
     timeout_s: 7200
     trava: data/locks/julgamento_pedir.lock
     recursos: [cpu_leve]
+    concorrencia: [pncp]
     nos: [vm1]
     agenda:
     - {cron: '10 1 * * *'}

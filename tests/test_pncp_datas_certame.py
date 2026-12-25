@@ -79,3 +79,13 @@ def test_gravar_espera_trava_do_banco_e_nao_derruba_a_coleta():
 def test_410_publicacao_excluida_e_ausente_nao_erro():
     """06/12/2026: os 51 certames que sobravam respondiam 410 (excluídos no PNCP) e travavam a rodada em «indisponível»."""
     assert P.linha("x", 410, None)[1] == "ausente"
+
+
+def test_429_espera_e_pede_de_novo():
+    fila, esperas = [_R(429), _R(429), _R(200, {"processo": "SEI-1"})], []
+
+    class _Fila:
+        def get(self, *_a, **_k):
+            return fila.pop(0)
+    assert P.buscar("42498600000171-1-000081/2024", _Fila(), esperas.append) == (200, {"processo": "SEI-1"})
+    assert esperas == [15.0, 30.0]
