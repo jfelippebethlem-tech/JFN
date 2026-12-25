@@ -485,7 +485,10 @@ class Rclone:
 
     def _run(self, args: list[str], timeout: int | None = None) -> subprocess.CompletedProcess:
         try:
-            return subprocess.run([self.binario, *self.args_do_remoto(args), *self.extra], capture_output=True, text=True,
+            # o geral ANTES do específico: no rclone vale a última ocorrência. Até 25/12/2026 o pedaço de 32M do geral
+            # anulava o de 512M do envio (o Drive ainda recusou com 512M naquele dia: a causa da recusa é outra)
+            cmd, *resto = self.args_do_remoto(args)
+            return subprocess.run([self.binario, cmd, *self.extra, *resto], capture_output=True, text=True,
                                   timeout=timeout or self.timeout)
         except subprocess.TimeoutExpired as e:
             return subprocess.CompletedProcess(e.cmd, 124, "", "timeout")

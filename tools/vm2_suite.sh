@@ -42,6 +42,8 @@ for l in 1 2 3 4; do
   say "lote $l rc=$? — $(tail -1 "$TMP/lote.log" | tr -d '\r')"
 done
 
+# o motivo de cada falha fica no log: o lote.log é apagado na saída, e por semanas só o nome do teste sobrava
+command grep -E '^(FAILED|ERROR) ' "$TMP/lote.log" | cut -c1-400 | sed 's/^/    motivo: /' >> "$LOG"
 # DELTA, não verde: falha nova é regressão; falha conhecida é ambiente.
 $PY -m tools.ci_delta "$TMP/lote.log" --base tests/BASE-FALHAS-VM2.txt >> "$LOG" 2>&1
 rc=$?

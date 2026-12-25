@@ -12,3 +12,15 @@ def test_outros_remotos_sem_flag():
     outros = [n for n, r in A.NUVENS["remotos"].items() if r.get("tipo") != "drive"]
     assert all(A._flags_envio(n) == [] for n in outros)
     assert A._flags_envio(None) == []
+
+
+def test_o_pedaco_do_envio_vence_o_geral(monkeypatch, tmp_path):
+    """25/12/2026: `--drive-chunk-size` ia duas vezes e a última (32M) valia."""
+    import subprocess
+    linhas = []
+    monkeypatch.setattr(A.subprocess, "run", lambda cmd, **k: linhas.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", ""))
+    nome = next(n for n, r in A.NUVENS["remotos"].items() if r.get("tipo") == "drive")
+    A.Rclone(binario="rclone")._run(["copyto", *A._flags_envio(nome), "a", f"{nome}:b"])
+    cmd = linhas[0]
+    valores = [cmd[i + 1] for i, x in enumerate(cmd) if x == "--drive-chunk-size"]
+    assert cmd[:2] == ["rclone", "copyto"] and valores[-1] == "512M"
