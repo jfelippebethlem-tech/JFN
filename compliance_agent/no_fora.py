@@ -40,6 +40,8 @@ def fora(host: str) -> bool:
         try:
             socket.create_connection(destino, timeout=CONEXAO_S).close()
             return False
+        except socket.gaierror:           # apelido sem configuração aqui (o próprio nó): não prova queda
+            return False
         except OSError:
             continue
     marca.touch()

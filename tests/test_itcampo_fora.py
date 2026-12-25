@@ -20,6 +20,7 @@ from tests.fluxo_pg import con, esquema_tmp, precisa_pg  # noqa: F401 — fixtur
 from tests.test_estagio_confirmar_ocr import FontesFalsas, _e6, _preparar
 from tests.test_estagio_texto import PROC, pg  # noqa: F401 — esquema temporário do texto/OCR
 
+ADIAR_DE_VERDADE = BO.adiar_sem_alcance
 FORA_DE_VERDADE = NF.fora                                      # o conftest troca `fora`; aqui se mede a função real
 
 
@@ -66,6 +67,11 @@ def test_no_desligado_responde_em_segundos_e_a_resposta_vale_dois_minutos(tmp_pa
     assert not FORA_DE_VERDADE("no-x")                                          # voltou
     s.close()
 
+    def sem_nome(*a, **k):
+        raise socket.gaierror("nome desconhecido")
+    monkeypatch.setattr(NF.socket, "create_connection", sem_nome)
+    assert not FORA_DE_VERDADE("no-y") and not (tmp_path / "no-y").exists()     # apelido desconhecido não prova queda
+
 
 @precisa_pg
 def test_binario_so_no_itcampo_espera_sem_rsync_e_sem_marcar_procura(pg, tmp_path, monkeypatch):  # noqa: F811
@@ -95,6 +101,27 @@ def test_binario_so_no_itcampo_espera_sem_rsync_e_sem_marcar_procura(pg, tmp_pat
     assert not isinstance(e.value, Adiado) and rsyncs
 
 
+@precisa_pg
+def test_os_outros_que_so_o_itcampo_tem_saem_da_frente_juntos(con, pg):  # noqa: F811
+    """25 mil de 41 mil OCR estão só no it-campo: adiados um a um, de hora em hora, a VM nunca chegava nos que ela lê."""
+    cap, esquema = pg
+    s = {k: k * 32 for k in ("a1", "b2", "c3", "d4", "e5")}
+    BO.registrar(cap, s["a1"], "itcampo", "/x/a", "e3")                                   # só no nó desligado
+    BO.registrar(cap, s["b2"], "itcampo", "/x/b", "e3")
+    BO.registrar(cap, s["b2"], "vm3", "/x/b", "e3")                                       # a VM-3 também tem
+    for k, copias in (("c3", {"hd2": "ok"}), ("d4", {"hd2": "ok", "gdrive": "ok"})):
+        cap.execute("INSERT INTO arquivamento(processo, doc_id, sha256, destino, chave, md5, bytes, origem, apagado, copias, job_chave, ficha) "
+                    "VALUES (%s, 'sei:1', %s, 'x', 'k', 'm', 1, '/o', true, %s, 'j', 1)", (PROC, s[k], json.dumps(copias)))
+    for i, k in enumerate(s):
+        fila.enfileirar(con, "ocr", f"ocr:{k}", {"sha256": s[k]}, prioridade=30 + i)
+    fila.enfileirar(con, "ocr", "ocr:legado", {"rel": "integra_x/1.pdf"}, prioridade=40)
+    assert ADIAR_DE_VERDADE(["itcampo"], ("ocr",), con=con, captura=esquema) == 3
+    esperam = {c for (c,) in con.execute("SELECT chave FROM jobs WHERE disponivel_em > now() + interval '50 minutes'")}
+    assert esperam == {"ocr:a1", "ocr:c3", "ocr:legado"}                                  # e5: sem notícia, tenta
+    assert con.execute("SELECT max(tentativas) FROM jobs").fetchone()[0] == 0
+    assert fila.reservar(con, "vm3", {"cpu_leve": 1}).chave == "ocr:b2"
+
+
 def test_copia_no_hd_do_itcampo_desligado_e_pulada(monkeypatch):
     con_ = AR.sqlite3.connect(":memory:")
     con_.row_factory = AR.sqlite3.Row
@@ -105,6 +132,9 @@ def test_copia_no_hd_do_itcampo_desligado_e_pulada(monkeypatch):
         def pode(self, *a):
             return None
     monkeypatch.setenv("JFN_MAQUINA", "vm3")
+    lote = json.loads(AR.caminho_config_nuvens().read_text(encoding="utf-8"))["remotos"]["hd2"]["hash_em_lote"]
+    monkeypatch.setattr(AR, "NUVENS", {"remotos": {"hd2": {"hash_em_lote": lote}, "gdrive": {}}})
+    monkeypatch.setattr(AR, "PREFERENCIA_DOWNLOAD", ("hd2", "gdrive"))
     assert AR._urls_da_unidade(con_, "u", 1, Rc()) == ["hd2:a", "gdrive:a"]
     monkeypatch.setattr(NF, "fora", lambda host: host == "it-campo")
     assert AR._urls_da_unidade(con_, "u", 1, Rc()) == ["gdrive:a"]

@@ -44,14 +44,13 @@ import shutil
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, Estagio
 from compliance_agent.aplicacao.estagios import arvore as A
 from compliance_agent.dominio import documento_id as DI
 from compliance_agent.dominio import processo_id as PI
-from compliance_agent.fluxo.fila import Adiado, Resultado
+from compliance_agent.fluxo.fila import Resultado
 from compliance_agent.sei import ocr_docs
 
 logger = logging.getLogger(__name__)
@@ -547,9 +546,11 @@ def _da_retomada(outdir: Path, no: str | None, id_documento: str | None, sha: st
     return p if p.is_file() and sha256_arquivo(p) == sha else None
 
 
-def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | None = None) -> Path:
+def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | None = None,
+                      tipos: tuple[str, ...] = ("texto", "arquivar")) -> Path:
     """O PDF da versão: o `arquivo` do payload ou, sem ele, o do manifesto da aquisição do E3 que gravou a versão.
-    Em qualquer caso o sha256 recalculado TEM de ser o da versão (senão é outro arquivo no lugar)."""
+    Em qualquer caso o sha256 recalculado TEM de ser o da versão (senão é outro arquivo no lugar). `tipos`: os jobs de quem
+    chama, que esperam juntos quando o binário só está em nó fora do ar."""
     from compliance_agent.aplicacao.estagios import binario_onde as BO
     # 23/12/2026: 65% do tempo do E4 no it-campo era procurar pela rede, documento a documento, um PDF que já estava aqui
     if not arquivo and (local := BO.neste_no(con, sha, A.RAIZ)) is not None:
@@ -597,8 +598,7 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
     # 25/12/2026: com o it-campo desligado, o documento que só ele tem gastava as tentativas, ia à quarentena e a procura nos
     # pacotes (feita sem o HD2) ficava valendo como completa por 12 h
     if achado is None and (fora := BO.nos_fora_com_copia(con, sha, captura[1] if captura else None)):
-        raise Adiado(f"{processo} {doc_id}: binário {sha[:12]} espera {', '.join(fora)} voltar (fora do ar)",
-                     datetime.now(timezone.utc) + timedelta(hours=1))
+        BO.esperar_no(fora, tipos, f"{processo} {doc_id}: binário {sha[:12]} espera {', '.join(fora)} voltar (fora do ar)")
     achado = achado or BO.do_processo(con, processo, sha)
     if achado is not None:
         return achado
