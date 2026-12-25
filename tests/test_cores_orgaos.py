@@ -95,6 +95,42 @@ def test_esfera_e_poder_cnf12_sem_chute():
     assert co.esfera_poder("x", {"x": "Tribunal de Justiça do Estado"}, "") == ("estadual", "Judiciário")
 
 
+def test_esfera_pelo_orgao_estadual_escrito_por_extenso_cnf12():
+    # 25/12/2026: nota com `orgao` estadual por extenso e sem UG ficava sem esfera
+    nota = "---\ntipo: caso\norgao: {}\nug:\ntags: [caso]\n---\nc\n"
+    m = co.marcar_nota(nota.format("Fundação Saúde do Estado do Rio de Janeiro (FSERJ)"), None, NOMES)
+    assert "esfera: estadual" in m and "poder: Executivo" in m and "orgao/indeterminado" in m      # esfera não vira UG
+    tj = co.marcar_nota(nota.format("Tribunal de Justiça do Estado do Rio de Janeiro"), None, NOMES)
+    assert "esfera: estadual" in tj and "poder: Judiciário" in tj
+    for fora in ("Secretaria de Estado de Saúde", "Governo do Estado de São Paulo", "Universidade Federal do Rio de Janeiro"):
+        assert "esfera:" not in co.marcar_nota(nota.format(fora), None, NOMES)                    # sem marca do RJ ou de outro ente
+
+
+def test_esfera_pelos_processos_citados_sem_o_prefixo_sei_cnf12(tmp_path, monkeypatch):
+    # 25/12/2026: caso com vários órgãos (sem UG única) cita os processos como 150001/001884/2024, sem "SEI-"
+    import sqlite3
+    from compliance_agent import orgao_fonte as of
+    nomes = {**NOMES, "140100": "Secretaria de Estado da Casa Civil", "390200": "Fundo Qualquer", "030100": "Tribunal de Justiça"}
+    pref = {"150001": {"140100": 5, "390200": 5}, "180001": {"180100": 9}, "030001": {"030100": 9}, "770001": {"180100": 1}}
+    fm = "---\ntipo: caso\norgao:\ntags: [caso]\n---\n"
+    ep = of.esfera_poder_dos_processos
+    assert ep(fm + "| **150001/001884/2024** | 180001/003216/2025 |", pref, nomes) == ("estadual", "Executivo")
+    assert ep(fm + "SEI-150001/001884/2024 e 030001/000001/2024", pref, nomes) == ("estadual", "")     # Poderes diferentes: não escolhe
+    assert ep(fm + "150001/001884/2024 e 999999/000001/2024", pref, nomes) == ("", "")            # um sem prova: não decide
+    assert ep(fm + "770001/000001/2024", pref, nomes) == ("", "")                                 # menos que o mínimo de OB
+    assert ep(fm + "Prefeitura de Magé; 150001/001884/2024", pref, nomes) == ("", "")             # cita município: não decide
+    assert ep(fm + "sem processo", pref, nomes) == ("", "")
+
+    (tmp_path / "casos").mkdir()
+    (tmp_path / "casos" / "x.md").write_text(fm + "150001/001884/2024 e 180001/003216/2025\n", encoding="utf-8")
+    monkeypatch.setenv("JFN_DATA_DIR", str(tmp_path))
+    sqlite3.connect(tmp_path / "compliance.db").close()
+    monkeypatch.setattr(of, "mapa_prefixos", lambda con: pref)
+    co.aplicar_vault(tmp_path, nomes, pastas=("casos",), idade_min_s=0)
+    x = (tmp_path / "casos" / "x.md").read_text(encoding="utf-8")
+    assert "esfera: estadual" in x and "poder: Executivo" in x and "orgao/indeterminado" in x and "ug:" not in x
+
+
 def test_caso_escrito_a_mao_dispara_o_marcador_cnf12():
     # 05/12/2026: caso novo com ug válida ficou sem esfera (CNF-12) — o marcador só roda em `cerebro_ponte sincronizar`,
     # que só era disparado por perícia/automelhoria; editar caso no vault (fonte `vault_casos_md`) não o acordava

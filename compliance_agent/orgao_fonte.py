@@ -193,6 +193,46 @@ def citados(stem: str, texto: str) -> tuple[list[str], list[str], str]:
     return sorted(seis), sorted(cnpjs), esfera_de(campo.get("esfera", ""), tags, campo.get("entidade", ""), campo.get("orgao", ""))
 
 
+_PROC_NU = re.compile(r"(?<![\d./])(\d{6})/\d{6}/\d{4}(?!\d)")     # com ou sem "SEI-" na frente
+
+
+def esfera_poder_dos_processos(texto: str, prefixos: dict, nomes: dict[str, str]) -> tuple[str, str]:
+    """(esfera, poder) de uma nota SEM UG única (caso com vários órgãos), pelos processos citados. O índice de prefixos
+    só tem OB do SIAFE do Estado do RJ: TODO processo citado com prefixo nele (≥ `MIN_OB_PREFIXO` OB, Poder em maioria
+    estrita) → "estadual"; Poder só quando é o mesmo em todos. Um processo sem prova, ou nota que declara outra esfera
+    ou cita município → ("", "")."""
+    from compliance_agent import esfera_orgao as eo
+    citam = set(_PROC_NU.findall(texto))
+    if not citam or citados("", texto)[2] or eo.RX_MUNICIPAL.search(texto):
+        return "", ""
+    poderes = set()
+    for p in citam:
+        votos: Counter = Counter()
+        for ug, n in (prefixos.get(p) or {}).items():
+            if ug in nomes:
+                votos[eo.poder_por_nome(nomes[ug], "Executivo")] += n
+        poder = _maioria(votos, MIN_OB_PREFIXO)
+        if not poder:
+            return "", ""
+        poderes.add(poder)
+    return "estadual", poderes.pop() if len(poderes) == 1 else ""
+
+
+def esferas_das_notas(notas: dict[str, str], nomes: dict[str, str], db: Path | None = None) -> dict[str, tuple[str, str]]:
+    """{nome do arquivo: (esfera, poder)} das notas que os processos citados resolvem; base ausente → {}."""
+    notas = {s: t for s, t in notas.items() if _PROC_NU.search(t)}
+    db = db or Path(os.environ.get("JFN_DATA_DIR") or _REPO / "data") / "compliance.db"
+    if not notas or not db.exists():
+        return {}
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)
+    try:
+        pref = mapa_prefixos(con)
+    finally:
+        con.close()
+    r = {s: esfera_poder_dos_processos(t, pref, nomes) for s, t in notas.items()}
+    return {s: ep for s, ep in r.items() if ep[0]}
+
+
 def ug_declarada(texto: str) -> str:
     """UG que o AUTOR escreveu na entidade/órgão do frontmatter ("… × INEA (UG 243200)") — a mesma leitura da galáxia."""
     fm = re.match(r"\A---\n(.*?\n)---\n", texto, re.S)

@@ -95,21 +95,26 @@ def _declara_ug_valida(texto: str, nomes: dict[str, str]) -> bool:
 
 def esfera_poder(ug: str, nomes: dict[str, str], fm: str) -> tuple[str, str]:
     """(esfera, poder) da nota — regra CNF-12 (19/11/2026: 132 casos abertos sem esfera). UG estadual válida →
-    estadual + Poder pelo nome do órgão (sem casar, Executivo); sem UG e frontmatter de Prefeitura → municipal.
+    estadual + Poder pelo nome do órgão (sem casar, Executivo); sem UG e frontmatter de Prefeitura → municipal; sem UG
+    e `orgao` escrito por extenso com marca do Estado do RJ → estadual (25/12/2026).
     Sem dado → ("", ""): a nota fica sem esfera e o sensor segue apontando (nunca chute)."""
     # Poder pelo nome e sinal municipal: FONTE ÚNICA `esfera_orgao` (19/11/2026). UG do SIAFE = Estado do RJ.
-    from compliance_agent.esfera_orgao import RX_MUNICIPAL, poder_por_nome
+    from compliance_agent.esfera_orgao import RX_MUNICIPAL, classificar, poder_por_nome
     if ug and ug in nomes:
         return "estadual", poder_por_nome(nomes[ug], "Executivo")
     campos = " ".join(ln for ln in fm.splitlines() if re.match(r"^(orgao|entidade|tags|esfera_texto):", ln))
     if RX_MUNICIPAL.search(campos):
         return "municipal", ("Legislativo" if re.search(r"c[aâ]mara", campos, re.I) else "Executivo")
+    orgao = next((_valor(ln) for ln in fm.splitlines() if ln.startswith("orgao:")), "")
+    if orgao and classificar("", orgao, fatos={})["esfera"] == "estadual-rj":
+        return "estadual", poder_por_nome(orgao, "Executivo")
     return "", ""
 
 
-def marcar_nota(texto: str, ug, nomes: dict[str, str]) -> str | None:
+def marcar_nota(texto: str, ug, nomes: dict[str, str], esfera_lida: tuple[str, str] = ("", "")) -> str | None:
     """A nota com `ug`/`orgao` (se o autor não escreveu) e as tags `ug/<código>` + `orgao/<sigla>`. A UG que a nota declara
-    vence; `ug` (lida de fora, do SIAFE) só vale para nota que não declara nenhuma. None se a nota não tem frontmatter. Só o frontmatter muda."""
+    vence; `ug` (lida de fora, do SIAFE) só vale para nota que não declara nenhuma; `esfera_lida` (dos processos citados),
+    só para nota sem UG nem órgão que a digam. None se a nota não tem frontmatter. Só o frontmatter muda."""
     m = _RE_FM.match(texto)
     if not m:
         return None
@@ -128,12 +133,14 @@ def marcar_nota(texto: str, ug, nomes: dict[str, str]) -> str | None:
     novas = ([f'ug: "{ug}"'] if ug and "ug" not in tem else []) + ([f"orgao: {_y(nomes[ug])}"] if ug and "orgao" not in tem else [])
     if not any(k in tem and _valor(linhas[tem[k]]) for k in ("esfera", "ente")):
         esf, poder = esfera_poder(ug, nomes, m.group(1))
+        if not esf:
+            esf, poder = esfera_lida
         if esf:
             if "esfera" in tem:
                 linhas[tem["esfera"]] = f"esfera: {esf}"
             else:
                 novas.append(f"esfera: {esf}")
-            if "poder" not in tem:
+            if poder and "poder" not in tem:
                 novas.append(f"poder: {poder}")
     if "tags" in tem:
         i = tem["tags"]
@@ -200,6 +207,7 @@ def aplicar_vault(vault: Path | None = None, nomes: dict[str, str] | None = None
     fora; sem ele, a UG das notas de `processos/` que não a declaram vem da OB do SIAFE (`ug_dos_processos`) e a das
     demais notas sem UG, do SEI/CNPJ citado (`orgao_fonte.resolver_notas`). Nota mexida há menos de `idade_min_s` é pulada (alguém está editando)."""
     vault, nomes = vault or VAULT, nomes if nomes is not None else nomes_ug()
+    esfera_de: dict[str, tuple[str, str]] = {}
     if ug_de is None:
         ug_de = {}
         if "processos" in pastas:                            # notas de processo que ainda não declaram UG: OB do processo
@@ -208,17 +216,19 @@ def aplicar_vault(vault: Path | None = None, nomes: dict[str, str] | None = None
             ug_de = ug_dos_processos(falta)
         # demais notas sem UG (19/11/2026): OB paga do processo citado → prefixo SEI no índice de OB → quem mais pagou
         # o CNPJ citado (`orgao_fonte`); sem nada disso a nota segue `orgao/indeterminado`
-        from compliance_agent.orgao_fonte import resolver_notas
+        from compliance_agent.orgao_fonte import esferas_das_notas, resolver_notas
         sem_ug = {a.stem: t for p in pastas for a in sorted((vault / p).glob("*.md")) if a.stem not in ug_de
                   for t in [a.read_text(encoding="utf-8")] if not _declara_ug_valida(t, nomes)}
         ug_de.update({s: r["ug"] for s, r in resolver_notas(sem_ug).items() if r.get("ug")})
+        # nota que segue sem UG única (caso de vários órgãos): a esfera sai dos processos citados (CNF-12, 25/12/2026)
+        esfera_de = esferas_das_notas({s: t for s, t in sem_ug.items() if s not in ug_de}, nomes)
     ug_de = ug_de or {}
     r = {"notas": 0, "marcadas": 0, "indeterminadas": 0, "grupos": 0}
     presentes: set[str] = set()
     for pasta in pastas:
         for arq in sorted((vault / pasta).glob("*.md")):
             texto = arq.read_text(encoding="utf-8")
-            novo = marcar_nota(texto, ug_de.get(arq.stem), nomes)
+            novo = marcar_nota(texto, ug_de.get(arq.stem), nomes, esfera_de.get(arq.stem, ("", "")))
             if novo is None:
                 continue
             r["notas"] += 1
