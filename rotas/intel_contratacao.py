@@ -110,7 +110,8 @@ def api_doerj_tac_irregularidades(limite: int = TETO_LISTA):
               "obs": ", ".join(o["ob"] for o in a["obs"] if o["ob"])} for a in d["achados"]]
     por = [{"irregularidade": ROTULO[k], "casos": v["casos"], "valor": v["valor"]} for k, v in d["por_regra"].items()]
     return JSONResponse({"ok": True, "estado": "PENDENTE", "gerado_em": d["gerado_em"], "cobertura": d["cobertura"], "total": len(itens),
-                         "por_regra": por, "itens": itens[:max(1, min(int(limite or TETO_LISTA), TETO_LISTA))]})
+                         "nota": "Um mesmo termo pode aparecer em mais de um tipo, e parte ainda está a conferir: os valores não se somam.",
+                         "nao_somar": ["valor"], "por_regra": por, "itens": itens[:max(1, min(int(limite or TETO_LISTA), TETO_LISTA))]})
 
 
 @router.get("/api/imprensa/orgaos")

@@ -191,3 +191,16 @@ def test_competencia_posterior_ao_pagamento_e_ano_digitado_errado(con):
     assert "meses_sem_termo" not in regras(con)
     ob(con, 1, 310000.0, "01/04/2025", num="2025OB452", comp="11/2025")
     assert "11/2024" in regras(con)["meses_sem_termo"]["texto"]
+
+
+def test_a_rota_diz_que_os_valores_nao_se_somam(monkeypatch, tmp_path):
+    """25/12/2026: o painel somava os tipos e mostrava R$ 1,08 bilhão, com termo repetido e caso ainda a conferir."""
+    import json
+
+    import rotas.intel_contratacao as R
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "tac_irregularidades.json").write_text(json.dumps(
+        {"gerado_em": "x", "cobertura": {}, "por_regra": {"pago_em_dobro": {"casos": 1, "valor": 5.0}}, "achados": []}))
+    monkeypatch.setattr(R, "RAIZ", tmp_path)
+    d = json.loads(R.api_doerj_tac_irregularidades().body)
+    assert d["nao_somar"] == ["valor"] and "não se somam" in d["nota"]

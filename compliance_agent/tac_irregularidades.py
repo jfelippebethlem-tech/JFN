@@ -43,7 +43,7 @@ NIVEL = {"pago_em_dobro": "forte", "sancionada": "forte", "pago_sem_assinatura":
          "divida_antiga": "medio", "meses_sem_termo": "medio", "contrato_paralelo": "a_conferir", "dois_termos_no_mes": "a_conferir", "empresa_nova": "a_conferir", "pago_com_atraso": "a_conferir"}
 ROTULO = {"pago_em_dobro": "Pago duas vezes", "sancionada": "Empresa punida na assinatura", "pago_sem_assinatura": "Pago antes de assinar",
           "contrato_vigente": "Tinha contrato na mesma unidade", "divida_antiga": "Dívida com mais de 5 anos", "meses_sem_termo": "Meses pagos sem termo publicado",
-          "contrato_paralelo": "Recebeu por fora de contrato em vigor", "dois_termos_no_mes": "Dois termos no mesmo mês",
+          "contrato_paralelo": "Contrato em vigor, unidade a conferir", "dois_termos_no_mes": "Dois termos no mesmo mês",
           "empresa_nova": "Empresa com menos de um ano", "pago_com_atraso": "Pago mais de um ano depois"}
 FORCA = {"forte": "Forte", "medio": "Médio", "a_conferir": "A conferir"}
 FOLGA = 1.02                 # o pago pode passar do publicado por arredondamento e reajuste mínimo
