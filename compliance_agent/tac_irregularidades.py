@@ -44,11 +44,13 @@ from compliance_agent.vigencia import janelas_contratuais
 
 RAIZ = Path(__file__).resolve().parents[1]
 NIVEL = {"pago_em_dobro": "forte", "sancionada": "forte", "pago_sem_assinatura": "medio", "contrato_vigente": "medio",
-         "divida_antiga": "medio", "meses_sem_termo": "medio", "contrato_paralelo": "a_conferir", "dois_termos_no_mes": "a_conferir", "empresa_nova": "a_conferir", "pago_com_atraso": "a_conferir", "sancionada_depois": "a_conferir"}
+         "divida_antiga": "medio", "meses_sem_termo": "medio", "contrato_paralelo": "a_conferir", "dois_termos_no_mes": "a_conferir", "empresa_nova": "a_conferir", "pago_com_atraso": "a_conferir", "sancionada_depois": "a_conferir",
+         "contrato_de_outra": "a_conferir"}
 ROTULO = {"pago_em_dobro": "Pago duas vezes", "sancionada": "Empresa punida durante o serviço", "sancionada_depois": "Empresa punida só na assinatura", "pago_sem_assinatura": "Pago antes de assinar",
           "contrato_vigente": "Tinha contrato na mesma unidade", "divida_antiga": "Dívida com mais de 5 anos", "meses_sem_termo": "Meses pagos sem termo publicado",
           "contrato_paralelo": "Contrato em vigor, unidade a conferir", "dois_termos_no_mes": "Dois termos no mesmo mês",
-          "empresa_nova": "Empresa com menos de um ano", "pago_com_atraso": "Pago mais de um ano depois"}
+          "empresa_nova": "Empresa com menos de um ano", "pago_com_atraso": "Pago mais de um ano depois",
+          "contrato_de_outra": "Outra empresa tinha o contrato"}
 FORCA = {"forte": "Forte", "medio": "Médio", "a_conferir": "A conferir"}
 FOLGA = 1.02                 # o pago pode passar do publicado por arredondamento e reajuste mínimo
 DIAS_NOVA, DIAS_ATRASO, ANOS_PRESCRICAO = 365, 365, 5
@@ -260,7 +262,9 @@ def _rx_unidade(lugar: str) -> re.Pattern | None:
     nome = [p for p in re.findall(r"\b(?:[A-Z]{3,}|[IVX]{1,4})\b", lugar) if p not in _FORA_DO_NOME and p not in {"DOS", "DAS"}]
     if not any(len(p) > 3 for p in nome):
         return None
-    return re.compile(r"\b" + r"\W+(?:(?:D[AEO]S?|E|DRA?|PROF)\W+)*".join(nome) + r"\b")
+    # termo que diz só «UPA Nova Iguaçu» não prova que é a Nova Iguaçu II do contrato
+    sem_numero = "" if re.fullmatch(r"[IVX]{1,4}", nome[-1]) else r"(?!\W+[IVX]{1,4}\b)"
+    return re.compile(r"\b" + r"\W+(?:(?:D[AEO]S?|E|DRA?|PROF)\W+)*".join(nome) + r"\b" + sem_numero)
 
 
 def _lugar(objeto: str | None) -> str:
@@ -363,6 +367,55 @@ def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
     return out
 
 
+# palavras que sozinhas não dizem QUAL é o serviço: «locação de equipamento médico» serve para um monitor e para um tomógrafo
+_GENERICAS = {"LOCACAO", "EQUIPAMENTO", "EQUIPAMENTOS", "MEDICO", "MEDICOS", "HOSPITALAR", "HOSPITALARES", "LOCAL", "APOIO", "GERAL", "MATERIAL",
+              "MATERIAIS", "GESTAO", "MANUTENCAO", "TECNICO", "TECNICOS", "OPERACIONAL", "CONTINUADA", "CONTINUOS", "PROFISSIONAIS", "REALIZACAO",
+              "EXECUCAO", "INSUMOS", "INSTALACAO", "PREVENTIVA", "CORRETIVA", "ATENDIMENTO",
+              "LABORATORIAL", "LABORATORIAIS", "LABORATORIO", "JUNTO", "REAGENTES", "EXAMES"}
+
+
+def contrato_de_outra(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
+    """O serviço estava contratado com OUTRA empresa para a mesma unidade e foi pago por termo a esta. 25/12/2026, HERCRUZ: 159
+    monitores contratados com a MTB a R$ 623,68 e 140 pagos à VLS, por termo, a R$ 1.400,00. Só vale o contrato que nomeia essa
+    única unidade (o que lista onze UPAs é um lote só e não diz de qual) e cujo valor mensal é da ordem do termo."""
+    from tools.doerj_tac_favorecimento import ug_do_orgao
+    por, janelas = defaultdict(list), janelas_contratuais(con)
+    for cnpj, uni, obj, a, b, st, num, proc, forn, val in con.execute(
+            "SELECT cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo, fornecedor, valor_contrato FROM contratos_tcerj"):
+        a, b = janelas.get(num, (_dia(a), _dia(b)))
+        o = TP._maiusculas(obj or "")
+        if a and b and val and str(st or "") != "Cancelado" and not o.strip().startswith("AQUISI") and not _RX_TODAS.search(o):
+            por[ug_do_orgao(uni or "")].append((re.sub(r"\D", "", str(cnpj or ""))[:8], _palavras(obj), a, b, num, proc, forn,
+                                                float(val) / max(1, round((b - a).days / 30.4)), o))
+    siglas, nomes, g = _siglas(ts), _nomes(ts), defaultdict(list)
+    for t in ts:
+        proprias = t["servico"] - _GENERICAS
+        rx = _rx_unidade(_lugar(t["objeto"]))
+        if not (t["cnpj"] and t["periodo"] and proprias and (ug := ug_do_orgao(t["orgao"] or ""))):
+            continue
+        ini, fim = (date(m // 12, m % 12 + 1, d) for m, d in zip(t["periodo"], (1, 28)))
+        mensal = t["valor"] / (t["periodo"][1] - t["periodo"][0] + 1)
+        dele = siglas & set(_RX_SIGLA_UNIDADE.findall(_trecho_do_lugar(t["objeto"]))[:1])
+        for c in por.get(ug, ()):
+            if c[0] == t["cnpj"][:8] or not (c[2] <= ini and c[3] >= fim and 0.4 <= mensal / c[7] <= 2.5):
+                continue
+            if len(proprias & c[1]) < min(2, len(proprias)):
+                continue
+            if not (rx and rx.search(c[8]) or dele & set(re.findall(r"[A-Z]+", c[8]))):
+                continue
+            # «UPA Nova Iguaçu II (Botafogo)» é um lugar com dois nomes, e não duas unidades
+            resto = rx.sub(" ", re.sub(r"UPA [A-Z0-9 ]+\((?=" + rx.pattern + r"\))", " ", c[8])) if rx else c[8]
+            if not any(n.search(resto) for n in nomes if not dele or not n.search(_trecho_do_lugar(t["objeto"]))):
+                g[c, t["cnpj"][:8]].append(t)
+    out = []
+    for ((_, _, a, b, num, proc, forn, mes, _), _), lista in g.items():
+        out.append(_achado("contrato_de_outra", lista, sum(t["valor"] for t in lista),
+                           f"{forn} tinha o contrato {num} ({(proc or '')[:60]}), de {a:%d/%m/%Y} a {b:%d/%m/%Y}, {_moeda(mes)} por mês, para o mesmo serviço nesta "
+                           f"unidade; mesmo assim, {len(lista)} termo(s) foram pagos ou reconhecidos a outra empresa.",
+                           "Ver se o contrato foi rescindido ou não foi executado, por quê, e comparar o preço unitário e a quantidade."))
+    return out
+
+
 def da_empresa(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
     from compliance_agent.sancao_abrangencia import sql_campos_ceis, veda_ente
     abertura = {re.sub(r"\D", "", c)[:8]: _dia(a) for c, a in con.execute("SELECT cnpj, abertura_empresa FROM receita_credor WHERE abertura_empresa IS NOT NULL")}
@@ -428,7 +481,7 @@ def apurar(con: sqlite3.Connection, lidos: list[dict] | None = None) -> dict:
     ts = termos(con)
     com_cnpj(con, ts)
     pagos = pagamentos(con, {t["processo"] for t in ts})
-    achados = repetidos(ts, pagos) + do_processo(ts, pagos) + divida_antiga(ts) + contrato_vigente(con, ts) + da_empresa(con, ts)
+    achados = repetidos(ts, pagos) + do_processo(ts, pagos) + divida_antiga(ts) + contrato_vigente(con, ts) + contrato_de_outra(con, ts) + da_empresa(con, ts)
     lidos = yaml.safe_load((RAIZ / "config" / "tac_conferidos.yaml").read_text(encoding="utf-8")) if lidos is None else lidos
     achados, explicados = conferidos(achados, lidos)
     ordem = {"forte": 0, "medio": 1, "a_conferir": 2}

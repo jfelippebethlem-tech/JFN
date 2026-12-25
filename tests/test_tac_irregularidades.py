@@ -17,7 +17,7 @@ def con():
       CREATE TABLE doerj_tac(data_doe, numero_tac, orgao, fornecedor, cnpj, valor REAL, processo, objeto, data_assinatura);
       CREATE TABLE ob_orcamentaria_siafe(processo, numero_ob, data_emissao, valor REAL, credor, nome_credor, competencia, ug_emitente,
         status, status_envio, tipo_regularizacao);
-      CREATE TABLE contratos_tcerj(cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo);
+      CREATE TABLE contratos_tcerj(cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo, fornecedor, valor_contrato);
       CREATE TABLE receita_credor(cnpj, abertura_empresa);
       CREATE TABLE sancoes_federais(cadastro, cpf_cnpj, nome, categoria, data_inicio, data_fim, orgao, uf, fundamentacao, abrangencia,
         esfera_sancionador, data_publicacao);""")
@@ -126,7 +126,7 @@ def test_divida_com_mais_de_cinco_anos(con):
 
 def test_contrato_so_e_vigente_quando_cita_a_unidade(con):
     tac(con, 1, 1000.0, s="limpeza hospitalar")
-    con.execute("INSERT INTO contratos_tcerj VALUES ('11111111000191','FUNDAÇÃO SAÚDE','LIMPEZA HOSPITALAR NAS UNIDADES','01/01/2026','31/12/2026','Ativo','1','p')")
+    con.execute("INSERT INTO contratos_tcerj(cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo) VALUES ('11111111000191','FUNDAÇÃO SAÚDE','LIMPEZA HOSPITALAR NAS UNIDADES','01/01/2026','31/12/2026','Ativo','1','p')")
     r = regras(con)
     assert "contrato_paralelo" in r and "contrato_vigente" not in r
     con.execute("UPDATE contratos_tcerj SET objeto = 'LIMPEZA HOSPITALAR NO HOSPITAL ESTADUAL GETULIO VARGAS'")
@@ -137,7 +137,7 @@ def test_contrato_so_e_vigente_quando_cita_a_unidade(con):
 
 def test_upa_i_nao_e_a_upa_ii(con):
     tac(con, 1, 1000.0, s="apoio assistencial", u="UPA 24h Campo Grande I")
-    con.execute("INSERT INTO contratos_tcerj VALUES ('11111111000191','FUNDAÇÃO SAÚDE','APOIO ASSISTENCIAL - UPA CAMPO GRANDE II','01/01/2026','31/12/2026','Ativo','1','p')")
+    con.execute("INSERT INTO contratos_tcerj(cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo) VALUES ('11111111000191','FUNDAÇÃO SAÚDE','APOIO ASSISTENCIAL - UPA CAMPO GRANDE II','01/01/2026','31/12/2026','Ativo','1','p')")
     assert "contrato_vigente" not in regras(con)
     con.execute("UPDATE contratos_tcerj SET objeto = 'APOIO ASSISTENCIAL - UPA CAMPO GRANDE I'")
     assert "contrato_vigente" in regras(con)
@@ -145,7 +145,7 @@ def test_upa_i_nao_e_a_upa_ii(con):
 
 def test_nome_da_unidade_tem_de_vir_inteiro(con):
     tac(con, 1, 1000.0, s="limpeza", u="Hospital Estadual Ricardo Cruz")
-    con.execute("INSERT INTO contratos_tcerj VALUES ('11111111000191','FUNDAÇÃO SAÚDE','LIMPEZA NAS UPAS DE SANTA CRUZ, IRAJÁ E RICARDO DE ALBUQUERQUE','01/01/2026','31/12/2026','Ativo','1','p')")
+    con.execute("INSERT INTO contratos_tcerj(cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo) VALUES ('11111111000191','FUNDAÇÃO SAÚDE','LIMPEZA NAS UPAS DE SANTA CRUZ, IRAJÁ E RICARDO DE ALBUQUERQUE','01/01/2026','31/12/2026','Ativo','1','p')")
     assert "contrato_vigente" not in regras(con)
     con.execute("UPDATE contratos_tcerj SET objeto = 'LIMPEZA NO HOSPITAL ESTADUAL DR. RICARDO CRUZ'")
     assert "contrato_vigente" in regras(con)
@@ -284,7 +284,7 @@ def test_contrato_de_outra_unidade_nao_e_paralelo(con):
     """25/12/2026: contrato da UPA Realengo contava contra 29 termos de outros lugares."""
     tac(con, 1, 1000.0, s="apoio assistencial", u="Hospital Estadual Getúlio Vargas - HEGV")
     tac(con, 2, 1000.0, s="apoio assistencial", u="Hospital Estadual Getúlio Vargas - HEGV", m="05")
-    con.execute("INSERT INTO contratos_tcerj VALUES ('11111111000191','FUNDAÇÃO SAÚDE','APOIO ASSISTENCIAL - UPA REALENGO','01/01/2026','31/12/2026','Ativo','1','p')")
+    con.execute("INSERT INTO contratos_tcerj(cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo) VALUES ('11111111000191','FUNDAÇÃO SAÚDE','APOIO ASSISTENCIAL - UPA REALENGO','01/01/2026','31/12/2026','Ativo','1','p')")
     assert not {"contrato_paralelo", "contrato_vigente"} & set(regras(con))
     for obj, regra in (("APOIO ASSISTENCIAL - HEGV", "contrato_vigente"),                                   # só a sigla: é a mesma
                        ("APOIO ASSISTENCIAL NA UPA REALENGO E DEMAIS UNIDADES", "contrato_paralelo"),       # vale para todas
@@ -296,7 +296,7 @@ def test_contrato_de_outra_unidade_nao_e_paralelo(con):
 
 def test_termo_de_varias_unidades_conta_se_uma_e_do_contrato(con):
     tac(con, 1, 1000.0, s="limpeza", u="Hospital Estadual Carlos Chagas - HECC, Hospital Estadual Santa Maria - HESM")
-    con.execute("INSERT INTO contratos_tcerj VALUES ('11111111000191','FUNDAÇÃO SAÚDE','LIMPEZA NO HOSPITAL ESTADUAL SANTA MARIA','01/01/2026','31/12/2026','Ativo','1','p')")
+    con.execute("INSERT INTO contratos_tcerj(cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo) VALUES ('11111111000191','FUNDAÇÃO SAÚDE','LIMPEZA NO HOSPITAL ESTADUAL SANTA MARIA','01/01/2026','31/12/2026','Ativo','1','p')")
     assert "contrato_paralelo" in regras(con)
 
 
@@ -304,7 +304,7 @@ def test_nome_inteiro_de_outra_unidade_nao_empresta_palavra(con):
     """O Ricardo Cruz ficava preso a um contrato das UPAs Ricardo de Albuquerque e Santa Cruz."""
     for n, u in enumerate(("UPA 24h Ricardo de Albuquerque", "UPA 24h Santa Cruz", "Hospital Estadual Ricardo Cruz - HERCRUZ") * 2, 1):
         tac(con, n, 1000.0 + n, s="limpeza", u=u)
-    con.execute("INSERT INTO contratos_tcerj VALUES ('11111111000191','FUNDAÇÃO SAÚDE','LIMPEZA NAS UPAS DE SANTA CRUZ, IRAJÁ E RICARDO DE ALBUQUERQUE','01/01/2026','31/12/2026','Ativo','1','p')")
+    con.execute("INSERT INTO contratos_tcerj(cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo) VALUES ('11111111000191','FUNDAÇÃO SAÚDE','LIMPEZA NAS UPAS DE SANTA CRUZ, IRAJÁ E RICARDO DE ALBUQUERQUE','01/01/2026','31/12/2026','Ativo','1','p')")
     a = T.contrato_vigente(con, T.termos(con))
     assert len([x for x in a if x["regra"] == "contrato_vigente"]) == 4 and not [x for x in a if x["regra"] == "contrato_paralelo"]
 
@@ -322,7 +322,7 @@ def test_mes_com_termo_em_outro_processo_da_mesma_empresa_nao_e_mes_sem_termo(co
 
 
 def _siga(c, *, assin, ini, fim, tipo="Dispensa de Licitação", regime="Lei 14.133/2021"):
-    c.execute("INSERT INTO contratos_tcerj VALUES ('11111111000191','FUNDAÇÃO SAÚDE','LIMPEZA HOSPITALAR NO HOSPITAL ESTADUAL GETULIO VARGAS',?,?,'Ativo','7','p')", (ini, fim))
+    c.execute("INSERT INTO contratos_tcerj(cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo) VALUES ('11111111000191','FUNDAÇÃO SAÚDE','LIMPEZA HOSPITALAR NO HOSPITAL ESTADUAL GETULIO VARGAS',?,?,'Ativo','7','p')", (ini, fim))
     c.execute("CREATE TABLE contratos_siga(contratacao, cnpj, valor_contrato, regime, tipo_aquisicao, data_contratacao, data_assinatura, vig_inicio, vig_fim)")
     c.execute("INSERT INTO contratos_siga VALUES ('7','11111111000191',1000.0,?,?,?,?,?,?)", (regime, tipo, assin, assin, ini, fim))
 
@@ -370,3 +370,31 @@ def test_registro_das_conferencias_e_valido():
     for x in yaml.safe_load((T.RAIZ / "config" / "tac_conferidos.yaml").read_text(encoding="utf-8")):
         assert x["regra"] in T.NIVEL and x["resultado"] in ("explicado", "confirmado") and x["nota"] and f"{x['em']:%Y}"
         assert all(isinstance(p, str) and p.count("/") == 2 for p in x["processos"])
+
+
+@pytest.mark.parametrize("objeto, valor, cnpj, acusa", [
+    ("LOCACAO DE MONITOR MULTIPARAMETRICO PARA O HOSPITAL ESTADUAL GETULIO VARGAS", 1189981.44, "22222222000191", True),      # VLS x MTB
+    ("LOCACAO DE MONITOR MULTIPARAMETRICO PARA O HOSPITAL ESTADUAL GETULIO VARGAS", 1189981.44, "11111111000191", False),     # é dela mesma
+    ("LOCACAO DE VENTILADOR PARA O HOSPITAL ESTADUAL GETULIO VARGAS", 1189981.44, "22222222000191", False),                   # outro serviço
+    ("LOCACAO DE MONITOR MULTIPARAMETRICO PARA O HOSPITAL ESTADUAL CARLOS CHAGAS", 1189981.44, "22222222000191", False),      # outra unidade
+    ("LOCACAO DE MONITOR MULTIPARAMETRICO PARA OS HOSPITAIS CARLOS CHAGAS E GETULIO VARGAS", 1189981.44, "22222222000191", False),   # um lote só
+    ("AQUISICAO DE MONITOR MULTIPARAMETRICO PARA O HOSPITAL ESTADUAL GETULIO VARGAS", 1189981.44, "22222222000191", False),
+    ("LOCACAO DE MONITOR MULTIPARAMETRICO PARA O HOSPITAL ESTADUAL GETULIO VARGAS", 33999.60, "22222222000191", False)])      # lote pequeno
+def test_servico_contratado_com_outra_empresa(con, objeto, valor, cnpj, acusa):
+    for n in (1, 2):                                                       # o nome da unidade só vale se dois processos o citam
+        tac(con, 90 + n, 1000.0, s="limpeza", u="Hospital Estadual Carlos Chagas - HECC", m="01")
+    tac(con, 1, 196000.0, s="locação de monitor multiparamétrico")
+    con.execute("INSERT INTO contratos_tcerj VALUES (?,'FUNDAÇÃO SAÚDE',?,'01/01/2026','31/12/2026','Ativo','2024008291','p','MTB',?)",
+                (cnpj, objeto, valor))
+    r = T.contrato_de_outra(con, T.termos(con))
+    assert bool(r) is acusa
+    if acusa:
+        assert r[0]["valor"] == 196000.0 and "R$ 99.165,12 por mês" in r[0]["texto"]
+    con.execute("UPDATE contratos_tcerj SET vig_fim = '10/04/2026'")       # acabou no meio do mês: não cobre
+    assert not T.contrato_de_outra(con, T.termos(con))
+
+
+def test_unidade_sem_numero_nao_e_a_numerada():
+    rx = T._rx_unidade("UPA 24H NOVA IGUACU")
+    assert not rx.search("APOIO NA UPA DE NOVA IGUACU II, UNIDADE APOIADA") and rx.search("APOIO NA UPA DE NOVA IGUACU, UNIDADE")
+    assert T._rx_unidade("UPA 24H NOVA IGUACU II").search("APOIO NA UPA DE NOVA IGUACU II, UNIDADE")
