@@ -118,8 +118,20 @@ def test_rolagem_que_para_antes_e_refeita_do_topo(dia):
 
 
 def test_colheita_menor_que_a_declarada_nao_sai_como_completa(dia):
-    r, n, _ = dia(Grade([_ob(k, "111111") for k in range(300)], falha={"": {1: 120, 2: 150}}))
-    assert (r["ok"], r["erro"], r["colhidas"], r["declaradas"], n) == (False, "colheita_incompleta", 150, 300, 150)
+    """Duas rolagens curtas: as fatias por número leem o resto. Se nem a menor fatia vem inteira, o dia sai reprovado."""
+    linhas = [_ob(k, "111111") for k in range(300)]
+    r, n, _ = dia(Grade(linhas, falha={"": {1: 120, 2: 150}}))
+    assert (r["ok"], r["colhidas"], n) == (True, 300, 300)
+    surda = {"2026OB00299"[:k]: {v: 0 for v in range(1, 9)} for k in range(7, 12)}
+    r, n, _ = dia(Grade(linhas, falha={"": {1: 120, 2: 150}, **surda}))
+    assert (r["ok"], r["erro"]) == (False, "colheita_incompleta") and "2026OB00299: 0 de 1" in r["detail"]
+
+
+def test_fatia_sem_o_ultimo_bloco_fecha_pela_primeira_colheita_ou_por_fatias_menores(dia):
+    """15/10/2026: 147 de 162 e 649 de 664 em quatro rolagens; a união com a 1ª colheita dava as 1.483 declaradas."""
+    linhas = [_ob(k, "111111") for k in range(1200)]
+    r, n, _ = dia(Grade(linhas, falha={"2026OB0": {1: 985, 2: 985}, "2026OB01": {1: 185, 2: 185}}))
+    assert (r["ok"], r["colhidas"], n) == (True, 1200, 1200)
 
 
 def test_fatia_que_volta_vazia_na_subdivisao_e_acusada(dia):

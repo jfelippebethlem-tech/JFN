@@ -1350,6 +1350,11 @@ def _fatia_capou(n: int, prefixo: str, exercicio: int) -> bool:
     return n >= _FATIA_CAPOU and profundidade < _PROF_MAX_PREFIXO
 
 
+def _divide_curta(prefixo: str, exercicio: int) -> bool:
+    """Fatia que a grade não entrega inteira ainda cabe dividir? Só até os 5 dígitos do número: além disso toda filha é vazia."""
+    return len(prefixo) - len(str(exercicio)) - 2 < 5
+
+
 async def coletar_por_ug_grande(exercicio=2026, ug="180100", headless=True, prefixos=None, maxn=20000) -> dict:
     """UG GRANDE (>1000/ano): combina UG Emitente (linha 0) + Número 'começa com' <prefixo> (linha 1),
     iterando prefixos {ano}OB0..9 (sub-divide se uma fatia ainda bater ~1000). Fura o teto p/ UGs grandes."""
@@ -1423,10 +1428,11 @@ async def coletar_por_ug_grande(exercicio=2026, ug="180100", headless=True, pref
                 # linha por fatia — 100 OBs colhidas viravam 1 gravada, calada.
                 header, vistos, linhas, total = await _colher_conferido(pg, maxn)
                 n = len(linhas)
-                if _fatia_capou(max(n, total or 0), pref, exercicio):   # platô medido + limite de profundidade
+                # platô medido, ou grade que não entrega o fim nem na 2ª rolagem (25/12/2026): fatias menores cabem na 1ª janela
+                if (total and n < total and _divide_curta(pref, exercicio)) or _fatia_capou(max(n, total or 0), pref, exercicio):
                     capped.add(pref); _save_ckpt()
                     work[:0] = [f"{pref}{d}" for d in range(10)]
-                    print(f"  {ug} {exercicio} pref {pref}: {n} (CAP) → subdividindo", flush=True)
+                    print(f"  {ug} {exercicio} pref {pref}: {n} de {total or '?'} → subdividindo", flush=True)
                 else:
                     if linhas:                          # ingere fatia COMPLETA
                         tot += ingerir(exercicio, header, linhas).get("ingeridas", 0)
@@ -1510,10 +1516,10 @@ async def coletar_por_data(exercicio=2026, data="", headless=True, maxn=20000) -
             header, primeira, linhas, total = await _colher_conferido(pg, maxn)   # cabeçalho VIVO
             ing = ingerir(exercicio, header, linhas) if linhas else {"ingeridas": 0}
             if max(len(linhas), total or 0) < _FATIA_CAPOU:
-                inteiro = not total or len(linhas) >= total
-                return {"ok": inteiro, "data": data, "estouro": False, "colhidas": len(linhas), "declaradas": total,
-                        "ingeridas": ing.get("ingeridas"), **({} if inteiro else {"erro": "colheita_incompleta"})}
-            # ESTOURO: >1000 no dia → subdivide por Número (linha 1). A linha nasce sozinha
+                if not total or len(linhas) >= total:
+                    return {"ok": True, "data": data, "estouro": False, "colhidas": len(linhas), "declaradas": total,
+                            "ingeridas": ing.get("ingeridas")}
+            # ESTOURO (>1000 no dia) ou grade que não entrega o fim → subdivide por Número (linha 1). A linha nasce sozinha
             # depois da 1ª completa — esperar a PRESENÇA, como na coleta por UG grande.
             if not await _esperar_linha_filtro(pg, 1, adf):
                 return {"ok": False, "data": data, "etapa": "filtro_linha1",
@@ -1527,7 +1533,7 @@ async def coletar_por_data(exercicio=2026, data="", headless=True, maxn=20000) -
                 _sr = None
             # Fatia que volta vazia ou curta não é fatia sem OB: a tela falha assim de passagem (UG 326100, 24/10/2026).
             # O dia só sai completo se cada fatia fechou com o total declarado E tudo o que a 1ª colheita viu reapareceu.
-            tot, work, colhidas, curtas = 0, [f"{exercicio}OB{d}" for d in range(10)], set(), []
+            tot, work, colhidas, faltou = 0, [f"{exercicio}OB{d}" for d in range(10)], set(), {}
             while work:
                 if _sr:
                     _sr.refresh_lock()
@@ -1538,15 +1544,25 @@ async def coletar_por_data(exercicio=2026, data="", headless=True, maxn=20000) -
                 if _fatia_capou(max(len(linhas), total or 0), pref, exercicio):
                     work[:0] = [f"{pref}{d}" for d in range(10)]
                     continue
-                if total and len(linhas) < total:
-                    curtas.append(f"{pref}: {len(linhas)} de {total}")
+                # 15/10/2026: duas fatias pararam 15 linhas antes do fim em quatro rolagens, e o dia lido inteiro (1.483 = soma das
+                # fatias) saía reprovado. Completa com o que a 1ª colheita viu; se ainda falta, fatias menores cabem na 1ª janela.
+                if total and len(vistos) < total:
+                    com_primeira = vistos | {k for k in primeira if k[0].startswith(pref)}
+                    if len(com_primeira) == total:
+                        vistos = com_primeira
+                    else:
+                        faltou[pref] = total
+                        if _divide_curta(pref, exercicio):
+                            work[:0] = [f"{pref}{d}" for d in range(10)]
                 colhidas |= vistos
                 if linhas:
                     tot += ingerir(exercicio, header, linhas).get("ingeridas", 0)
+            # filha que volta vazia não declara total: quem prova a fatia dividida é o total que a mãe declarou
+            curtas = [f"{p}: {n} de {t}" for p, t in faltou.items() if (n := sum(k[0].startswith(p) for k in colhidas)) < t]
             sumidas = primeira - colhidas
             r = {"ok": not (curtas or sumidas), "data": data, "estouro": True, "colhidas": len(colhidas | primeira), "ingeridas": tot}
             if r["ok"]:
-                return {**r, "detalhe": f">1000 OBs no dia {data} — coletado completo por subdivisão de Número"}
+                return {**r, "detalhe": f"dia {data} coletado completo por subdivisão de Número"}
             return {**r, "erro": "colheita_incompleta",
                     "detail": f"fatias curtas: {curtas[:5]}; {len(sumidas)} OB da 1ª colheita não reapareceram na subdivisão"}
         finally:
