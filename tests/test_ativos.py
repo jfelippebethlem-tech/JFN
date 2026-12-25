@@ -48,6 +48,7 @@ def test_distribuir_diz_a_maquina_que_nao_recebeu():
 
     def rodar(cmd, timeout):
         vistos.append(cmd)
-        return R(1 if "vm3" in " ".join(cmd) else 0)
+        destino = cmd[-1] if cmd[0] == "scp" else cmd[-2]     # não o comando inteiro: a pasta do portão termina em «-vm3»
+        return R(1 if destino.split(":")[0] == "vm3" else 0)
     assert A.distribuir(rodar) == ["vm3"]
     assert any(c[0] == "ssh" and c[-2] == "it-campo" and "wsl" in c[-1] for c in vistos)
