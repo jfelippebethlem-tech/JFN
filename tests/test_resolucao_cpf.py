@@ -197,6 +197,15 @@ def test_socios_servidores_accessor(tmp_path):
     assert socios_servidores("99999999000199", db_path=p) == []
 
 
+def test_dd_diz_indisponivel_quando_a_base_de_socios_nao_abre(tmp_path, monkeypatch):
+    """25/12/2026: base fora do nó saía como «nenhum sócio servidor», sem aviso."""
+    from compliance_agent import investigacao_dd as dd
+    from compliance_agent import resolucao_cpf as R
+    monkeypatch.setattr(R, "_DB", tmp_path / "nao_existe.db")
+    out = dd.investigar("11111111000111", cadastral={}, pagamentos={"total_pago": 1.0}, usar_beneficios=False)
+    assert out["cobertura"]["socio_servidor"].startswith("INDISPONIVEL")
+
+
 def test_dd_hipotese_socio_servidor(tmp_path, monkeypatch):
     from compliance_agent import investigacao_dd as dd
     monkeypatch.setattr("compliance_agent.resolucao_cpf.socios_servidores",

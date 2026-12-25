@@ -767,8 +767,9 @@ def investigar(cnpj: str, *, cadastral: dict | None = None, pagamentos: dict | N
         try:
             from compliance_agent.resolucao_cpf import socios_servidores
             servs = socios_servidores(cnpj)
-        except Exception:
+        except Exception as e:  # noqa: BLE001 — a DD segue sem esta hipótese, mas diz que não a mediu
             servs = []
+            cobertura["socio_servidor"] = f"INDISPONIVEL ({type(e).__name__})"
         if servs:
             nomes = ", ".join(s["nome"] for s in servs if s.get("nome"))[:200]
             nivel = "ALTO" if total_pago > 1_000_000 else "MEDIO"

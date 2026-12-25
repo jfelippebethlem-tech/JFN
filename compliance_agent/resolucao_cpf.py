@@ -307,21 +307,18 @@ def fusao_folha_qsa(nome: str, doc_mascarado_qsa: str, folha_idx: dict) -> dict:
 def socios_servidores(cnpj: str, db_path: str | Path | None = None) -> list[dict]:
     """Sócios da empresa que a fusão folha×QSA marcou como prováveis SERVIDORES (precomputado por
     `tools/resolver_cpf_socios.py` na coluna `socio_servidor`). Leitura barata p/ a DD (sem recarregar
-    o índice da folha). Retorna [{nome, cpf_pos3a9}] — indício de conflito/laranja, a apurar."""
+    o índice da folha). Retorna [{nome, cpf_pos3a9}] — indício de conflito/laranja, a apurar. Base que não abre levanta
+    `sqlite3.Error`: lista vazia é «nenhum sócio servidor», não «não consegui olhar» (25/12/2026)."""
     c = _digitos(cnpj)
-    p = Path(db_path or _DB)
-    if len(c) != 14 or not p.exists():
+    if len(c) != 14:
         return []
+    con = sqlite3.connect(f"file:{Path(db_path or _DB)}?mode=ro", uri=True)
     try:
-        con = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
-        try:
-            rows = con.execute(
-                "SELECT socio_nome, cpf_pos3a9 FROM socios_fornecedor "
-                "WHERE cnpj=? AND socio_servidor=1", (c,)).fetchall()
-        finally:
-            con.close()
-    except Exception:  # noqa: BLE001 — coluna/tabela ausente → vazio (honesto)
-        return []
+        rows = con.execute(
+            "SELECT socio_nome, cpf_pos3a9 FROM socios_fornecedor "
+            "WHERE cnpj=? AND socio_servidor=1", (c,)).fetchall()
+    finally:
+        con.close()
     return [{"nome": r[0], "cpf_pos3a9": r[1]} for r in rows]
 
 
