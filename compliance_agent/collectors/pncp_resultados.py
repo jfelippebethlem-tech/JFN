@@ -16,6 +16,7 @@ LIMITE DE REQUISIÇÃO: janela de 1 ANO estoura 429. Varre-se MÊS A MÊS com pa
 from __future__ import annotations
 
 import asyncio
+import itertools
 import re
 import sqlite3
 from datetime import date
@@ -24,7 +25,7 @@ import httpx
 
 from compliance_agent.collectors.arquivos import abrir_banco, caminho_db
 from compliance_agent.collectors.pncp import (
-    CONSULTA_BASE, MODALIDADES_PADRAO, PNCP_BASE, PncpIndisponivel, _parse_id_pncp, itens_da_compra,
+    CONSULTA_BASE, MODALIDADES_TODAS, PNCP_BASE, PncpIndisponivel, _parse_id_pncp, itens_da_compra,
 )
 
 _H = {"User-Agent": "JFN-Compliance/2.0"}
@@ -155,7 +156,7 @@ async def _resultado_item(client: httpx.AsyncClient, cnpj: str, ano: str, seq: i
 
 async def coletar_resultados(con, uf: str = "RJ", ano_ini: int = PNCP_PRIMEIRO_ANO_DENSO,
                              mes_ini: int = 1, ano_fim: int | None = None, mes_fim: int | None = None,
-                             modalidades=None, max_paginas: int = 40, pausa: float = 0.3) -> dict:
+                             modalidades=None, pausa: float = 0.3) -> dict:
     """Varre contratações publicadas (mês a mês) e grava o vencedor de cada item em pncp_resultado.
 
     Idempotente (PRIMARY KEY certame+item+fornecedor; usa INSERT OR IGNORE). Serial e educado com a
@@ -164,14 +165,14 @@ async def coletar_resultados(con, uf: str = "RJ", ano_ini: int = PNCP_PRIMEIRO_A
     hoje = date.today()
     ano_fim = ano_fim or hoje.year
     mes_fim = mes_fim or hoje.month
-    modalidades = modalidades or MODALIDADES_PADRAO
+    modalidades = modalidades or MODALIDADES_TODAS
     tot = {"meses": 0, "certames": 0, "itens_com_resultado": 0, "gravados": 0}
     _FALHAS["api"] = 0
     async with httpx.AsyncClient(timeout=40) as client:
         for d_ini, d_fim in _meses(ano_ini, mes_ini, ano_fim, mes_fim):
             tot["meses"] += 1
             for mod in modalidades:
-                for pagina in range(1, max_paginas + 1):
+                for pagina in itertools.count(1):      # até a última: o teto de 40 páginas cortava sem dizer
                     try:
                         j = await _consulta(client, "/contratacoes/publicacao", {
                             "dataInicial": d_ini, "dataFinal": d_fim, "uf": uf.upper(),
@@ -307,7 +308,10 @@ def certames_a_reler(con) -> list[str]:
     from compliance_agent import esfera_orgao
     linhas = con.execute("""
         WITH c AS (SELECT numero_controle_pncp certame, MAX(valor_estimado) v FROM pcrj_licitacoes GROUP BY 1
-                   UNION ALL SELECT certame, SUM(valor_homologado) FROM pncp_resultado GROUP BY 1)
+                   UNION ALL SELECT certame, SUM(valor_homologado) FROM pncp_resultado GROUP BY 1
+                   -- a compra que deu origem a um contrato da base e nunca foi colhida
+                   UNION ALL SELECT numero_compra, SUM(valor_global) FROM pcrj_contratos
+                             WHERE numero_compra LIKE '%-1-%' GROUP BY 1)
         SELECT c.certame FROM c LEFT JOIN pncp_certame_itens i USING (certame)
         WHERE i.certame IS NULL OR ((i.n_em_andamento > 0 OR i.n_itens = 0) AND i.lido_em < datetime('now', '-30 days'))
         GROUP BY c.certame ORDER BY MAX(COALESCE(c.v, 0)) DESC, c.certame""").fetchall()

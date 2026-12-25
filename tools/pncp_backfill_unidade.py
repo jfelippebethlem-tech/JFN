@@ -24,7 +24,7 @@ import httpx
 
 from compliance_agent.collectors.pncp import CONSULTA_BASE, PncpIndisponivel, _parse_id_pncp
 from compliance_agent.collectors.pncp_resultados import (
-    MODALIDADES_PADRAO, PNCP_PRIMEIRO_ANO_DENSO, _consulta, _meses, init_schema,
+    MODALIDADES_TODAS, PNCP_PRIMEIRO_ANO_DENSO, _consulta, _meses, init_schema,
 )
 
 _H = {"User-Agent": "JFN-Compliance/2.0"}
@@ -110,7 +110,7 @@ async def backfill_bulk(con, uf: str = "RJ", ano_ini: int = PNCP_PRIMEIRO_ANO_DE
                 tot["pulados"] += 1
                 continue
             tot["meses"] += 1
-            for mod in MODALIDADES_PADRAO:
+            for mod in MODALIDADES_TODAS:
                 for pagina in range(1, max_paginas + 1):
                     try:
                         j = await _consulta(client, "/contratacoes/publicacao", {

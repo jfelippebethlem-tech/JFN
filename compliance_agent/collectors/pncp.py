@@ -41,6 +41,10 @@ CONSULTA_BASE = "https://pncp.gov.br/api/consulta/v1"
 # chamador nao especifica, varremos as de maior relevancia fiscalizatoria.
 #   4=Concorrencia-Eletronica · 6=Pregao-Eletronico · 8=Dispensa · 9=Inexigibilidade
 MODALIDADES_PADRAO = [6, 8, 9, 4]
+# Coleta em segundo plano: todas. Até 25/12/2026 usava as quatro acima e nunca trouxe credenciamento (40 no RJ só em
+# 11/2026), concorrência e pregão presenciais, diálogo competitivo, concurso nem leilão.
+MODALIDADES_TODAS = list(range(1, 14))
+CNPJ_ESTADO_RJ = "42498600000171"
 MODALIDADE_NOME = {
     1: "Leilao-Eletronico", 2: "Dialogo Competitivo", 3: "Concurso",
     4: "Concorrencia-Eletronica", 5: "Concorrencia-Presencial", 6: "Pregao-Eletronico",
@@ -149,6 +153,14 @@ def _simplificar_contratacao(it: dict) -> dict:
     }
 
 
+def _janelas_de_um_ano(ini: date, fim: date):
+    """A API recusa intervalo maior que 365 dias."""
+    while ini <= fim:
+        ate = min(fim, ini + timedelta(days=364))
+        yield ini, ate
+        ini = ate + timedelta(days=1)
+
+
 async def buscar_contratacoes(
     uf: str = "RJ",
     data_ini: Optional[date] = None,
@@ -156,57 +168,71 @@ async def buscar_contratacoes(
     modalidade: Optional[int] = None,
     abertos: bool = False,
     orgao_cnpj: Optional[str] = None,
-    max_paginas: int = 3,
+    max_paginas: Optional[int] = 3,
 ) -> list[dict]:
     """Consulta contratacoes no PNCP (API publica de consulta) — Onda 2.
 
     abertos=False: historico por publicacao (janela data_ini..data_fim).
     abertos=True:  contratacoes com PROPOSTA EM ABERTO (fiscalizacao preventiva) —
-                   a API exige dataFinal >= hoje (prazo de encerramento futuro).
-    modalidade=None varre MODALIDADES_PADRAO. orgao_cnpj filtra por orgao (client-side).
-    tamanhoPagina e fixo em 50 (a API exige >=10). Idempotente; dedup por id_pncp.
+                   a API exige dataFinal >= hoje (prazo de encerramento futuro); sem modalidade, traz TODAS numa consulta só.
+    modalidade=None varre MODALIDADES_PADRAO no histórico. `orgao_cnpj`: CNPJ do ente ou UG do Estado (6 dígitos, que é o
+    `codigoUnidade` do PNCP); o filtro vai na consulta e traz todas as páginas. `max_paginas=None` lê até o fim.
+    Fonte fora do ar sem nada lido levanta `PncpIndisponivel`; página que falha no meio vai ao log. Dedup por id_pncp.
+
+    25/12/2026: o órgão era filtrado DEPOIS do corte de páginas (de 50 em 50 do RJ inteiro) e a UG era comparada com CNPJ.
     """
     hoje = date.today()
     if abertos:
         # propostas abertas: encerramento entre hoje e +N dias
-        d_fim = data_fim or (hoje + timedelta(days=30))
-        if d_fim < hoje:
-            d_fim = hoje + timedelta(days=30)
-        endpoint, base_params = "/contratacoes/proposta", {"dataFinal": d_fim.strftime("%Y%m%d")}
+        d_fim = data_fim if data_fim and data_fim >= hoje else hoje + timedelta(days=30)
+        endpoint, janelas = "/contratacoes/proposta", [{"dataFinal": d_fim.strftime("%Y%m%d")}]
+        modalidades = [modalidade]
     else:
-        d_ini = data_ini or (hoje - timedelta(days=30))
         d_fim = data_fim or hoje
         endpoint = "/contratacoes/publicacao"
-        base_params = {"dataInicial": d_ini.strftime("%Y%m%d"), "dataFinal": d_fim.strftime("%Y%m%d")}
+        janelas = [{"dataInicial": i.strftime("%Y%m%d"), "dataFinal": f.strftime("%Y%m%d")}
+                   for i, f in _janelas_de_um_ano(data_ini or (hoje - timedelta(days=30)), d_fim)]
+        modalidades = [modalidade] if modalidade else MODALIDADES_PADRAO
+    filtro = {"uf": uf.upper()} if uf else {}
+    alvo = re.sub(r"\D", "", orgao_cnpj or "")
+    ug = alvo if len(alvo) == 6 else None
+    if alvo:
+        filtro["cnpj"] = CNPJ_ESTADO_RJ if ug else alvo
+        max_paginas = None
+        if ug:
+            filtro["codigoUnidadeAdministrativa"] = ug
 
-    if uf:
-        base_params["uf"] = uf.upper()
-    modalidades = [modalidade] if modalidade else MODALIDADES_PADRAO
-    alvo_orgao = re.sub(r"\D", "", orgao_cnpj) if orgao_cnpj else None
-
-    vistos: set[str] = set()
-    out: list[dict] = []
-    for mod in modalidades:
-        for pagina in range(1, max_paginas + 1):
-            params = {**base_params, "codigoModalidadeContratacao": mod,
-                      "pagina": pagina, "tamanhoPagina": 50}
-            j, _motivo = await _get_consulta(endpoint, params)
-            data = (j or {}).get("data") or []
-            if not data:
-                break
-            for it in data:
-                cid = it.get("numeroControlePNCP")
-                if not cid or cid in vistos:
-                    continue
-                if alvo_orgao and re.sub(r"\D", "", (it.get("orgaoEntidade") or {}).get("cnpj", "")) != alvo_orgao:
-                    continue
-                vistos.add(cid)
-                out.append(_simplificar_contratacao(it))
-            total_pag = (j or {}).get("totalPaginas") or 1
-            if pagina >= total_pag:
-                break
-            await asyncio.sleep(0.2)
-    return out
+    out: dict[str, dict] = {}
+    falhas = []
+    for janela in janelas:
+        for mod in modalidades:
+            pagina = 1
+            while True:
+                params = {**janela, **filtro, "pagina": pagina, "tamanhoPagina": 50}
+                if mod:
+                    params["codigoModalidadeContratacao"] = mod
+                j, motivo = await _get_consulta(endpoint, params)
+                if j is None:
+                    falhas.append(f"{janela} modalidade {mod or 'todas'} página {pagina}: {motivo}")
+                    break
+                data = j.get("data") or []
+                for it in data:
+                    # confere o que o servidor filtrou: parâmetro ignorado não pode virar contratação de outro órgão
+                    if alvo and re.sub(r"\D", "", (it.get("orgaoEntidade") or {}).get("cnpj", "")) != filtro["cnpj"]:
+                        continue
+                    if ug and str((it.get("unidadeOrgao") or {}).get("codigoUnidade")) != ug:
+                        continue
+                    if cid := it.get("numeroControlePNCP"):
+                        out.setdefault(cid, _simplificar_contratacao(it))
+                if not data or pagina >= (j.get("totalPaginas") or 1) or pagina == max_paginas:
+                    break
+                pagina += 1
+                await asyncio.sleep(0.2)
+    if falhas:
+        logger.warning("PNCP: %d consulta(s) de contratações falharam, a lista está incompleta: %s", len(falhas), falhas[:3])
+        if not out:
+            raise PncpIndisponivel(f"PNCP não respondeu: {falhas[0]}")
+    return list(out.values())
 
 
 # ---------------------------------------------------------------------------
@@ -373,54 +399,12 @@ async def baixar_documentos(id_pncp: str, max_arquivos: int = 5, max_chars: int 
     arquivos = meta if isinstance(meta, list) else (meta or {}).get("data", []) if meta else []
     if ordem:
         arquivos = sorted(arquivos or [], key=ordem)
-    out: list[dict] = []
-    total = 0
-    for a in (arquivos or [])[:max_arquivos]:
-        url = a.get("url") or a.get("uri")
-        if not url:
-            continue
-        try:
-            # URL vem do JSON do PNCP (dado externo): cliente seguro anti-SSRF (O0.4)
-            d = await rede_segura.obter_async(url, "pncp", timeout=60,
-                                              headers={"User-Agent": "JFN-Compliance/2.0"})
-            blob = d.content if d.status_code == 200 else b""
-        except Exception:
-            blob = b""
-        texto = _extrair_texto(a.get("titulo", "") or "", blob) if blob else ""
-        if total < max_chars:
-            texto = texto[: max_chars - total]
-            total += len(texto)
-        else:
-            texto = ""
-        out.append({
-            "titulo": a.get("titulo"),
-            "tipo": a.get("tipoDocumentoNome"),
-            "url": url,
-            "n_chars": len(texto),
-            "texto": texto,
-        })
-        await asyncio.sleep(0.2)
-    return out
+    return await _ler_arquivos(arquivos, max_arquivos, max_chars)
 
 
-async def baixar_arquivos_contrato(cnpj: str, ano, seq, *, max_arquivos: int = 3,
-                                   max_chars: int = 120_000) -> list[dict]:
-    """Baixa os arquivos do CONTRATO (instrumento assinado) e extrai o texto.
-
-    Endpoint distinto do de compras: ``/orgaos/{cnpj}/contratos/{ano}/{seq}/arquivos``. Os
-    sequenciais de compra e de contrato são numerações INDEPENDENTES — usar o seq de contrato
-    na rota de compras traz o documento de outra licitação.
-
-    Devolve [{titulo, tipo, url, n_chars, texto}]. É aqui que mora a íntegra: o PDF assinado
-    cita o processo SEI que originou a contratação (ver ``processos_sei_no_texto``).
-    """
-    meta = await _get_pncp(f"/orgaos/{cnpj}/contratos/{ano}/{seq}/arquivos", {})
-    if meta is None:
-        # None = a REQUISIÇÃO falhou (502/503/timeout/disconnect do PNCP), que é diferente de
-        # "o contrato não tem arquivo publicado". Confundir os dois grava ausência como fato e
-        # exclui o contrato do universo para sempre — aconteceu com 455 registros em 2026-09-05.
-        raise PncpIndisponivel(f"PNCP não respondeu para contrato {cnpj}/{ano}/{seq}")
-    arquivos = meta if isinstance(meta, list) else (meta or {}).get("data", [])
+async def _ler_arquivos(arquivos: list[dict] | None, max_arquivos: int, max_chars: int) -> list[dict]:
+    """Baixa e extrai cada arquivo: [{titulo, tipo, url, n_chars, texto, falhou}]. `falhou` separa "não consegui baixar" de
+    "baixei e não tem texto": sem ele, queda de rede virava contrato digitalizado ou edital lido inteiro."""
     out: list[dict] = []
     total = 0
     for a in (arquivos or [])[:max_arquivos]:
@@ -430,22 +414,38 @@ async def baixar_arquivos_contrato(cnpj: str, ano, seq, *, max_arquivos: int = 3
         nome = a.get("titulo") or a.get("nomeArquivo") or ""
         try:
             # URL vem do JSON do PNCP (dado externo): cliente seguro anti-SSRF (O0.4)
-            d = await rede_segura.obter_async(url, "pncp", timeout=90,
-                                              headers={"User-Agent": "JFN-Compliance/2.0"})
+            d = await rede_segura.obter_async(url, "pncp", timeout=90, headers={"User-Agent": "JFN-Compliance/2.0"})
             blob = d.content if d.status_code == 200 else b""
+            falhou = not blob and d.status_code not in (404, 410)      # retirado da fonte é fato; o resto se tenta de novo
         except (requests.RequestException, rede_segura.RedeBloqueada) as exc:  # rede/timeout/SSRF
-            logger.debug("PNCP contrato %s/%s/%s: falha em %s: %s", cnpj, ano, seq, url, exc)
-            blob = b""
-        texto = _extrair_texto(nome, blob) if blob else ""
-        if total < max_chars:
-            texto = texto[: max_chars - total]
-            total += len(texto)
-        else:
-            texto = ""
-        out.append({"titulo": nome, "tipo": a.get("tipoDocumentoNome"),
-                    "url": url, "n_chars": len(texto), "texto": texto})
+            logger.debug("PNCP: falha ao baixar %s: %s", url, exc)
+            blob, falhou = b"", True
+        texto = (_extrair_texto(nome, blob) if blob else "")[: max(0, max_chars - total)]
+        total += len(texto)
+        out.append({"titulo": nome, "tipo": a.get("tipoDocumentoNome"), "url": url, "n_chars": len(texto),
+                    "texto": texto, "falhou": falhou})
         await asyncio.sleep(0.2)
     return out
+
+
+async def baixar_arquivos_contrato(cnpj: str, ano, seq, *, max_arquivos: int = 10,
+                                   max_chars: int = 120_000) -> list[dict]:
+    """Baixa os arquivos do CONTRATO (instrumento assinado) e extrai o texto.
+
+    Endpoint distinto do de compras: ``/orgaos/{cnpj}/contratos/{ano}/{seq}/arquivos``. Os
+    sequenciais de compra e de contrato são numerações INDEPENDENTES — usar o seq de contrato
+    na rota de compras traz o documento de outra licitação.
+
+    Devolve [{titulo, tipo, url, n_chars, texto, falhou}]. É aqui que mora a íntegra: o PDF assinado
+    cita o processo SEI que originou a contratação (ver ``processos_sei_no_texto``).
+    """
+    meta = await _get_pncp(f"/orgaos/{cnpj}/contratos/{ano}/{seq}/arquivos", {})
+    if meta is None:
+        # None = a REQUISIÇÃO falhou (502/503/timeout/disconnect do PNCP), que é diferente de
+        # "o contrato não tem arquivo publicado". Confundir os dois grava ausência como fato e
+        # exclui o contrato do universo para sempre — aconteceu com 455 registros em 2026-09-05.
+        raise PncpIndisponivel(f"PNCP não respondeu para contrato {cnpj}/{ano}/{seq}")
+    return await _ler_arquivos(meta if isinstance(meta, list) else (meta or {}).get("data", []), max_arquivos, max_chars)
 
 
 # O nº de processo SEI.RIO citado no corpo do contrato é a ponte para o SEI municipal. Vem do
@@ -648,7 +648,7 @@ async def coletar_contratacoes_municipio_rio(data_ini: str, data_fim: str,
     vistos: set[str] = set()
     falhas_pag1 = 0
     furos: list[str] = []          # modalidade/página que falhou com dado já colhido → parcial
-    for mod in (modalidades or MODALIDADES_PADRAO):
+    for mod in (modalidades or MODALIDADES_TODAS):
         pagina = 1
         while True:
             j = await _consulta_retry("/contratacoes/publicacao", {
@@ -671,7 +671,7 @@ async def coletar_contratacoes_municipio_rio(data_ini: str, data_fim: str,
                 break
             pagina += 1
             await asyncio.sleep(0.3)
-    if falhas_pag1 == len(modalidades or MODALIDADES_PADRAO):
+    if falhas_pag1 == len(modalidades or MODALIDADES_TODAS):
         return {"verificado": False, "parcial": False, "itens": [], "motivo": "PNCP /contratacoes indisponível"}
     if furos:
         return {"verificado": False, "parcial": True, "itens": itens,

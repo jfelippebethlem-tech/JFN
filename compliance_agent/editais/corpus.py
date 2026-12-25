@@ -51,6 +51,8 @@ async def _itens_crus(id_pncp: str) -> list[dict]:
 
 async def coletar_um(con, numero_controle_pncp: str) -> dict:
     docs = await pncp.baixar_documentos(numero_controle_pncp, MAX_ARQUIVOS, MAX_CHARS, ordem=peso_do_arquivo, exigir=True)
+    if any(d.get("falhou") for d in docs):      # fica pendente: metade do edital não é o edital
+        raise pncp.PncpIndisponivel(f"{sum(d['falhou'] for d in docs)} de {len(docs)} arquivo(s) não baixaram")
     itens = await _itens_crus(numero_controle_pncp)
     texto = "\n".join(d.get("texto", "") for d in docs)
     disp = 1 if texto.strip() else 0

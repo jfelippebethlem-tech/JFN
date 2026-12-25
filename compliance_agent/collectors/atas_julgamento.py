@@ -87,8 +87,9 @@ def _marcar_exame(con, certame: str, motivo: str) -> None:
 
 
 def _motivo_do_certame(motivos: list[str]) -> str:
-    """Um motivo por certame: ata gravada vence; download falho (transitório) vence descarte de conteúdo."""
-    for m in ("ata_gravada", "download_falhou"):
+    """Um motivo por certame: download falho (transitório) vence tudo, até a ata gravada — a outra ata do certame
+    ficaria perdida; ata gravada vence descarte de conteúdo."""
+    for m in ("download_falhou", "ata_gravada"):
         if m in motivos:
             return m
     return motivos[-1] if motivos else "sem_arquivo_ata"
@@ -100,7 +101,7 @@ def linha_resumo(tot: dict) -> str:
     return f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] resumo atas: {tot}"
 
 
-def _ocr_pdf(blob: bytes, max_paginas: int = 8, dpi: int = 200) -> str:
+def _ocr_pdf(blob: bytes, max_paginas: int = 60, dpi: int = 200) -> str:
     """OCR de PDF escaneado (PyMuPDF renderiza → tesseract-por). CARO — só quando o pypdf falha."""
     try:
         import io
@@ -154,7 +155,8 @@ async def _certames_pendentes(con, limite: int) -> list[tuple[str, str]]:
         f"  CASE ci.faixa WHEN 'EXTREMO' THEN 0 WHEN 'ALTO' THEN 1 ELSE 2 END AS prio "
         f"FROM pncp_resultado p LEFT JOIN certame_indice ci ON ci.certame = p.certame "
         f"WHERE p.modalidade IN ({marc}) AND p.ordem_classificacao=1 AND p.certame IS NOT NULL "
-        f"AND p.certame NOT IN (SELECT certame FROM ata_documento) "
+        # ata gravada só encerra o certame se foi lida inteira (antes de 25/12/2026 o PDF parava na 12ª página)
+        f"AND p.certame NOT IN (SELECT certame FROM ata_exame WHERE motivo='ata_gravada' AND examinado_em >= '2026-12-25') "
         f"AND p.certame NOT IN (SELECT certame FROM ata_exame WHERE examinado_em > datetime('now', "
         f"  CASE WHEN motivo IN ({','.join('?' * len(_MOTIVOS_TRANSITORIOS))}) THEN ? ELSE ? END)) "
         f"ORDER BY prio, p.data_pub DESC",

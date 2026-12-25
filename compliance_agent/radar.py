@@ -126,15 +126,21 @@ async def ciclo(max_por_alvo: int = 5, avisar: bool = True) -> dict:
     from compliance_agent.lex import analisar_texto_edital
 
     novos: list[dict] = []
+    abertos_rj: list[dict] | None = None        # uma consulta por ciclo serve a todos os alvos de nome e objeto
     for w in listar_watch():
         alvo, tipo = w["alvo"], w["tipo"]
         # (1) PNCP — propostas EM ABERTO no RJ (preventivo); filtra por órgão se tipo=ug, senão por objeto/nome
         try:
-            ug = alvo if tipo == "ug" else None
-            obj = alvo if tipo in ("nome", "objeto") else None
-            abertos = await pncp.buscar_contratacoes(uf="RJ", abertos=True, orgao_cnpj=ug, max_paginas=1)
-            if obj:
-                abertos = [c for c in abertos if obj.lower() in (c.get("objeto") or "").lower()]
+            if tipo == "ug":
+                abertos = await pncp.buscar_contratacoes(uf="RJ", abertos=True, orgao_cnpj=alvo)
+            elif tipo in ("nome", "objeto"):
+                if abertos_rj is None:
+                    abertos_rj = await pncp.buscar_contratacoes(uf="RJ", abertos=True, max_paginas=None)
+                abertos = [c for c in abertos_rj if alvo.lower() in (c.get("objeto") or "").lower()]
+            else:
+                abertos = []                    # CNPJ: o edital aberto ainda não tem fornecedor
+            if len(abertos) > max_por_alvo:
+                logger.info("radar: alvo %s tem %d editais abertos; lidos %d neste ciclo", alvo, len(abertos), max_por_alvo)
             for c in abertos[:max_por_alvo]:
                 ref = c.get("id_pncp")
                 if not ref:

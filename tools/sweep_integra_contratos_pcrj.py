@@ -88,8 +88,10 @@ def _pendentes(con, limite: int) -> list[tuple]:
                ON i.numero_controle_pncp = c.numero_controle_pncp
         WHERE c.orgao_cnpj = ?
           AND c.numero_controle_pncp GLOB '*-*-*/[0-9][0-9][0-9][0-9]'
-          AND (i.numero_controle_pncp IS NULL OR i.estado = 'ERRO_REDE')
-        ORDER BY v DESC
+          -- até 25/12/2026 o download que falhava era gravado como PDF_IMAGEM de zero letra: relê uma vez
+          AND (i.numero_controle_pncp IS NULL OR i.estado = 'ERRO_REDE'
+               OR (i.estado = 'PDF_IMAGEM' AND i.n_chars = 0 AND i.coletado_em < '2026-12-26'))
+        ORDER BY i.numero_controle_pncp IS NOT NULL, i.coletado_em, v DESC   -- o que falha não toma a vez do novo
         LIMIT ?
         """,
         [CNPJ_MUNICIPIO, limite],
@@ -104,6 +106,8 @@ async def _uma(con, numero: str, fornecedor: str | None, valor) -> int:
     cnpj, ano, seq = partes
     try:
         arquivos = await baixar_arquivos_contrato(cnpj, ano, seq)
+        if any(a["falhou"] for a in arquivos):     # o que faltou pode ser justamente o contrato
+            raise PncpIndisponivel(f"{sum(a['falhou'] for a in arquivos)} de {len(arquivos)} arquivo(s) não baixaram")
     except PncpIndisponivel as exc:
         # ERRO_REDE é retentável; SEM_ARQUIVO seria uma afirmação sobre o contrato.
         logger.warning("  %s: %s", numero, exc)
