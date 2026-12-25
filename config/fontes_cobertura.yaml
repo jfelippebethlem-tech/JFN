@@ -350,7 +350,8 @@ fontes:
     motivo_estado: >-
       sem agendamento algum: uma coleta manual em 29/07/2026 (2024–2026; 125.251 linhas). Paginação com a
       mesma fragilidade (página que falha encerra calada; página repetida não para) — consertado com o mesmo
-      guarda de hash/teto em 24/11/2026
+      guarda de hash/teto em 24/11/2026; em 25/12/2026 página que falha é tentada 3 vezes e, se não vier, a coleta
+      grava o que tem e termina em erro (antes terminava em sucesso)
     tabela: tcerj_licitante
     coluna_frescor: coletado_em
     slo_frescor_h: 744

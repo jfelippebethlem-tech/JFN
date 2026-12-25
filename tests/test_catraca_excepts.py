@@ -154,7 +154,7 @@ REPO = Path(__file__).resolve().parent.parent
 #   • collectors/tcerj_licitantes.coletar — página que falha INTERROMPE a paginação e loga, em
 #     vez de propagar: uma página ruim não pode corromper o que já veio, e o coletor precisa
 #     tolerar 200-com-corpo-de-erro (a assinatura da falha que matou o Querido Diário em
-#     silêncio).
+#     silêncio). Desde 25/12/2026 o que veio é gravado e a coleta termina em ERRO (`ColetaIncompleta`).
 # Os outros +2 vieram de `_SANDBOX/`, alterado por OUTRA sessão. Não dá para separá-los da
 # medição sem descartar o arquivo alheio, e descartar seria pior; ficam registrados aqui para que
 # a próxima sessão saiba que a dívida não é da leva de conhecimento jurídico — os módulos
