@@ -12,6 +12,8 @@ Restart=always
 RestartSec=15
 RuntimeMaxSec=24h
 MemoryMax=6G
+# 25/12/2026: no teto, o kernel mandava o modelo para a troca (1,6 GB em 6 min, 430 batidas) e a pressão fechava as vagas
+MemorySwapMax=0
 Nice=5
 
 [Install]

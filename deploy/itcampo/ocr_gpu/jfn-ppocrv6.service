@@ -19,6 +19,8 @@ RestartSec=15
 # 25/12/2026: 8h → 3h — acumulava 3 GB de swap em ~4 h e tirava do cache os modelos do leitor de recortes (26 s por troca)
 RuntimeMaxSec=3h
 MemoryMax=5G
+# 25/12/2026: no teto, o kernel mandava o modelo para a troca (1,6 GB em 6 min, 430 batidas) e a pressão fechava as vagas
+MemorySwapMax=0
 Nice=5
 
 [Install]
