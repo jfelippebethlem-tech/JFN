@@ -38,13 +38,13 @@ def atesto_sem_cargo(fonte: sqlite3.Connection, assinam: list[tuple], orgao: str
         por_doc[a[0], a[5]].add(a[6])
         por_nome[a[6]].append(a)
     itens, tarde = [], {}
+    # uma varredura só: a folha não tem índice por nome, e uma consulta por pessoa relia 2,4 milhões de linhas (25/12/2026: 94 s)
+    desde = dict(fonte.execute("SELECT nome, min(competencia) FROM registros_folha WHERE fonte = ? AND orgao_nome LIKE ? GROUP BY nome",
+                               (FONTE, f"%{orgao}%")))
     for nome, ass in sorted(por_nome.items()):
-        nomeado = primeira_nomeacao(fonte, nome)
+        folha = desde.get(nome)
+        nomeado = primeira_nomeacao(fonte, nome) if folha else ""      # sem folha não há a 2ª prova
         if not nomeado:
-            continue
-        folha = fonte.execute("SELECT min(competencia) FROM registros_folha WHERE fonte = ? AND nome = ? AND orgao_nome LIKE ?",
-                              (FONTE, nome, f"%{orgao}%")).fetchone()[0]
-        if not folha:                                    # sem folha não há a 2ª prova
             continue
         docs = [a for a in ass if a[3] and a[3][:7] < min(nomeado[:7], folha[:7]) and a[8] >= nomeado]
         if docs:
