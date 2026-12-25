@@ -90,6 +90,7 @@ from compliance_agent.dominio import mascara as M
 from compliance_agent.dominio import processo_id as PID
 from compliance_agent.dominio.estados import EstadoSaida
 from compliance_agent.fluxo.fila import Adiado, Resultado
+from compliance_agent.sei import planilha_linhas as PL
 
 VERSAO = "e11-2"                                 # lógica do estágio (validação, agregação, chaves)
 # e11-2 (4/12/2026): ficha oficial + sinais do E10 no prompt; achado com força da prova, valor em risco e
@@ -743,15 +744,23 @@ def _pacote_aparado(texto: str, alvo: int) -> str | None:
     return "".join(out) if cortou else None
 
 
-def texto_a_enviar(titulo: str, texto: str, alvo: int = ALVO_CHARS) -> str | None:
-    """O texto deste documento que vai à perícia, se não for o inteiro."""
+ENV_PLANILHA_REMONTADA = "JFN_PERICIA_PLANILHA_REMONTADA"
+
+
+def texto_a_enviar(titulo: str, texto: str, alvo: int = ALVO_CHARS, planilha: str | None = None) -> str | None:
+    """O texto deste documento que vai à perícia, se não for o inteiro. `planilha` = ela remontada por código: vai no lugar do
+    começo do texto cru, com o mesmo teto (24/12/2026: no texto cru o PDF solta os preços longe dos itens)."""
     from compliance_agent.sei import pacote as PC
     if os.environ.get(ENV_PLANILHA_INICIO, "0").strip() != "1" or len(texto) < PLANILHA_MIN_CHARS:
         return None
     if PC.pecas(texto):
         return _pacote_aparado(texto, alvo)
     n = so_o_comeco(titulo, texto, alvo)
-    return None if n is None else texto[:n]
+    if n is None:
+        return None
+    if planilha and os.environ.get(ENV_PLANILHA_REMONTADA, "0").strip() == "1":
+        return planilha if len(planilha) <= alvo else planilha[:planilha.rfind("\n", 0, alvo)]
+    return texto[:n]
 
 
 def enxuto(d: dict) -> dict:
@@ -790,12 +799,14 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
                        "fatias": 0}
         return p
     lidos = ac.docs                              # O8.5: lidos UMA vez; o fatiador recebe a mesma lista
-    p.originais = {d["doc_id"]: {"texto": d["texto"], "sha": d["sha"], "titulo": d["titulo"]} for d in lidos
+    p.originais = {d["doc_id"]: {"texto": E8.texto_citavel(d), "sha": d["sha"], "titulo": d["titulo"]} for d in lidos
                    if "texto" in d}
     julgados = {d["sha"] for d in lidos if "reuso" in d}
     aparados = {d["doc_id"]: t for d in lidos
-                if not inteiro and "texto" in d and (t := texto_a_enviar(str(d["titulo"]), d["texto"], alvo)) is not None}
-    p.cortados = {d["doc_id"]: (len(aparados[d["doc_id"]]), len(d["texto"])) for d in lidos if d["doc_id"] in aparados}
+                if not inteiro and "texto" in d and (t := texto_a_enviar(str(d["titulo"]), d["texto"], alvo, d.get("planilha"))) is not None}
+    remontadas = {x for x, t in aparados.items() if t.startswith(PL.MARCA)}
+    p.cortados = {d["doc_id"]: (len(aparados[d["doc_id"]]), len(d["planilha" if d["doc_id"] in remontadas else "texto"]))
+                  for d in lidos if d["doc_id"] in aparados}
     enviar = [{**d, "texto": aparados[d["doc_id"]]} if d["doc_id"] in aparados else d for d in lidos]
     enxuga = XG.ligado() and not inteiro
     if enxuga:
@@ -814,7 +825,9 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
     p.pecas_nao_lidas = ([{"doc_id": x, "motivo": "OCR ainda não confirmado"} for x in cob["docs_ocr_pendente"]]
                          + [{"doc_id": x, "motivo": "tabela aguardando o leitor por código"} for x in cob["docs_tabela"]]
                          + [{"doc_id": x, "motivo": f"lido só o começo ({n} de {total} caracteres): planilha, pesquisa de "
-                             "preço ou folha muito grande — o resto NÃO foi lido"} for x, (n, total) in p.cortados.items()]
+                             "preço ou folha muito grande — o resto NÃO foi lido" + (
+                                 " (as contas de todas as linhas foram conferidas por código)" if x in remontadas else "")}
+                            for x, (n, total) in p.cortados.items() if n < total]
                          + ac.inobteniveis)             # restrito no SEI: declarado ao laudo, não barra
     extras: list[dict] = []
     if origem:
@@ -1888,7 +1901,7 @@ def conferir(con, efeito: dict, amostra: int = AMOSTRA_EFEITO, con_cap=None) -> 
             docs = {d["doc_id"]: d for d in LI._docs(E8.pasta_do(efeito["processo"]))}
     for a in sorteio:
         d = docs.get(a["doc_id"])
-        if d is None or d["sha"] != a["doc_sha"] or d["texto"][a["inicio"]:a["fim"]] != a["citacao"]:
+        if d is None or d["sha"] != a["doc_sha"] or E8.texto_citavel(d)[a["inicio"]:a["fim"]] != a["citacao"]:
             out["divergentes"].append(f"{a['doc_id']}@{a['inicio']}")
     out["amostra"] = len(sorteio)
     return out

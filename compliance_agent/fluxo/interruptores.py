@@ -109,6 +109,10 @@ CHAVES: dict[str, Chave] = {
                                      "só o começo e declara o resto como não lido (medido 23/12: ~23% da cota da perícia, "
                                      "~30 de 6.959 apontamentos, nenhum grave) — estagios/periciar.so_o_comeco; espera "
                                      "a decisão do dono"),
+    "pericia_planilha_remontada": Chave("JFN_PERICIA_PLANILHA_REMONTADA", "bool", "0",
+                                        "1 = no lugar do começo cru da planilha grande vai ela remontada linha a linha por código, "
+                                        "com as contas de todas as linhas conferidas (só vale com pericia_planilha_inicio=1) — "
+                                        "sei/planilha_linhas.py"),
     "pericia_enxugar": Chave("JFN_PERICIA_ENXUGAR", "bool", "0",
                              "1 = o texto-modelo oficial (rodapé do SEI, texto fixo de certidão, campo nulo do SIAFE) sai "
                              "ANTES de fatiar: menos fatias do mesmo tamanho (medido 23/12: −20% das fatias; 0 fato "

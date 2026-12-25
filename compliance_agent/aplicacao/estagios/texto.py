@@ -140,6 +140,38 @@ def lateral_local(gravado: str | None) -> Path | None:
     return p if p.exists() else raiz_texto() / p.parent.name / p.name
 
 
+def gravar_planilha(pdf: Path, ex: dict, lateral_e4: Path) -> Path | None:
+    """24/12/2026: a planilha grande remontada linha a linha (`sei/planilha_linhas.py`), num lateral ao lado do E4. O texto do
+    E4 não muda; PDF que o remontador não abre fica só com ele, avisado no log."""
+    from compliance_agent.sei import planilha_linhas as PL
+    if ex.get("chars", 0) < PL.MIN_CHARS or ex.get("pacote") or ex.get("invalido") or not _eh_pdf(pdf):
+        return None
+    try:
+        tab = PL.remontar(pdf)
+    except (RuntimeError, ValueError) as e:
+        logging.getLogger(__name__).warning("%s: planilha não remontada (%s: %s)", pdf.name, type(e).__name__, str(e)[:120])
+        return None
+    if tab is None:
+        return None
+    p = _lateral_da_planilha(lateral_e4)
+    gravar_lateral(p, tab | {"texto_sha": ex["texto_sha"]})
+    return p
+
+
+def _lateral_da_planilha(lateral_e4: Path) -> Path:
+    return lateral_e4.with_name(lateral_e4.name.removesuffix(".e4.json") + ".tab.json")
+
+
+def planilha_de(e4: dict | None, chars: int) -> str | None:
+    """O texto da planilha remontada deste E4, ou None (documento pequeno, não planilha ou ainda não remontado)."""
+    from compliance_agent.sei import planilha_linhas as PL
+    par = (e4 or {}).get("parametros") or {}
+    if chars < PL.MIN_CHARS or (p := lateral_local(par.get("lateral"))) is None:
+        return None
+    lat = ler_lateral(_lateral_da_planilha(p))
+    return lat[0].get("texto") if lat and lat[0].get("texto_sha") == e4.get("saida_sha") else None
+
+
 def _espelho_texto(p: Path) -> tuple[str, str] | None:
     """(host, caminho remoto) do lateral na VM-2, ou None se não se aplica (sem JFN_TEXTO_ESPELHO, ou `p` fora da
     raiz do texto). 26/11/2026: o E5 rodava no it-campo e o E6 na VM-2 caía em quarentena «sem lateral do E5»."""
@@ -684,6 +716,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                               else None)
         lat_sha = gravar_lateral(lat, {"versao": VERSAO, "processo": processo, "doc_id": doc_id, "entrada_sha": sha,
                                        "arquivo": str(pdf), **ex})
+        gravar_planilha(pdf, ex, lat)
         ef = registrar(con, processo, doc_id, sha, ex, lat, lat_sha, ctx)
     finally:
         con.close()

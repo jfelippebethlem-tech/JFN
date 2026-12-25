@@ -173,7 +173,16 @@ def localizar(citacao: str, texto: str) -> tuple[int, int] | None:
     return (m.start(), m.end()) if m else None
 
 
+def texto_citavel(d: dict) -> str:
+    """O texto em que a citação é procurada: o do documento e, no fim, a planilha remontada (as posições do original não
+    mudam). O sha do documento segue sendo o do original."""
+    return f"{d['texto']}\n{d['planilha']}" if d.get("planilha") else d["texto"]
+
+
 def pagina_de(texto: str, inicio: int) -> int:
+    from compliance_agent.sei.planilha_linhas import pagina_em
+    if (p := pagina_em(texto, inicio)) is not None:
+        return p
     return texto.count("\f", 0, inicio) + 1
 
 
@@ -472,7 +481,8 @@ def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) 
             pend.append({"doc_id": doc_id, "motivo": "documento sem texto (E4: " + str(
                 ((e4 or {}).get("parametros") or {}).get("perfil") or "?") + ")"})
             continue
-        out.append({**base, "texto": texto, "sha": _sha(texto), "cabeca": cabeca, "corte": corte})
+        out.append({**base, "texto": texto, "sha": _sha(texto), "cabeca": cabeca, "corte": corte}
+                   | ({"planilha": t} if (t := T.planilha_de(e4, len(texto))) else {}))
     if quebra:
         return Acervo(FONTE_ESTAGIO, "texto do estágio não confere com o PG", out, quebra, inobteniveis=inob)
     if pend or not out:

@@ -1,0 +1,75 @@
+"""Remonta por código as planilhas grandes que o E4 leu ANTES de 24/12/2026 (as novas já saem do E4). De graça, sem IA: grava
+`<doc>.<sha>.tab.json` ao lado do texto (`texto.gravar_planilha`). O dinheiro maior primeiro. Rodar no nó que tem os PDFs.
+
+    python -m tools.remontar_planilhas                       # ensaio: quantas faltam
+    python -m tools.remontar_planilhas --executar --minutos 40
+"""
+from __future__ import annotations
+
+import argparse
+import time
+
+from compliance_agent.aplicacao.estagios import ErroPermanente
+from compliance_agent.aplicacao.estagios import periciar as E11
+from compliance_agent.aplicacao.estagios import texto as T
+from compliance_agent.sei import planilha_linhas as PL
+
+_SQL = """SELECT DISTINCT ON (t.processo, t.doc_id) t.processo, t.doc_id, t.entrada_sha, t.saida_sha, t.parametros->>'lateral',
+       d.titulo, v.chars
+  FROM transformacao t JOIN versoes v ON v.processo = t.processo AND v.doc_id = t.doc_id AND v.sha256 = t.saida_sha
+  JOIN documentos d ON d.processo = t.processo AND d.doc_id = t.doc_id
+ WHERE t.tipo = %s AND v.hash_de = 'texto' AND v.chars >= %s
+ ORDER BY t.processo, t.doc_id, v.vista_em DESC"""
+
+
+def alvos(con) -> list[dict]:
+    """As planilhas pela régua da perícia (título) que ainda não têm a remontada nem a tentativa registrada."""
+    nomes = ("processo", "doc_id", "sha", "texto_sha", "lateral", "titulo", "chars")
+    out = []
+    for r in con.execute(_SQL, (T.TIPO_TRANSFORMACAO, PL.MIN_CHARS)):
+        x = dict(zip(nomes, r, strict=True))
+        if E11.corte_da_planilha(str(x["titulo"] or ""), " " * x["chars"]) is None or not (p := T.lateral_local(x["lateral"])):
+            continue
+        if not T._lateral_da_planilha(p).exists():
+            out.append(x | {"caminho": p})
+    return sorted(out, key=lambda x: -x["chars"])
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--executar", action="store_true")
+    ap.add_argument("--minutos", type=float, default=40)
+    a = ap.parse_args(argv)
+    from compliance_agent import evidencias as EV
+    con = T.conectar(EV.dsn_vigente() or None)
+    conta = {"remontada": 0, "nao_e_planilha": 0, "sem_pdf": 0, "por_igual": 0}
+    t0, feitas = time.monotonic(), {}
+    try:
+        fila = alvos(con)
+        print(f"remontar_planilhas: {len(fila)} planilhas sem remontar, {sum(x['chars'] for x in fila):,} caracteres")
+        for x in fila if a.executar else []:
+            if time.monotonic() - t0 > a.minutos * 60:
+                break
+            ex = {"chars": x["chars"], "texto_sha": x["texto_sha"]}
+            if x["texto_sha"] in feitas:                       # a mesma planilha em outro processo não é lida de novo
+                if (tab := feitas[x["texto_sha"]]) is not None:
+                    T.gravar_lateral(T._lateral_da_planilha(x["caminho"]), tab)
+                conta["por_igual"] += 1
+                continue
+            try:
+                pdf = T.localizar_binario(con, x["processo"], x["doc_id"], x["sha"])
+            except ErroPermanente as e:
+                conta["sem_pdf"] += 1
+                print(f"  {x['processo']} {x['doc_id']}: {str(e)[:120]}")
+                continue
+            p = T.gravar_planilha(pdf, ex, x["caminho"])
+            feitas[x["texto_sha"]] = T.ler_lateral(p)[0] if p else None
+            conta["remontada" if p else "nao_e_planilha"] += 1
+    finally:
+        con.close()
+    print(f"remontar_planilhas: {conta}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
