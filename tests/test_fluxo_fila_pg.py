@@ -5,8 +5,11 @@ Critério de pronto da O1.7: 3 workers × 1.000 jobs ⇒ 0 duplicado e 0 perdido
 velha não conclui; idempotência por chave; backoff e quarentena; 'feito' só com efeito conferido."""
 import threading
 
+import pytest
+
 from compliance_agent.fluxo import fila
 from compliance_agent.fluxo.fila import Resultado
+from compliance_agent.fluxo.grafo import NOS
 from tests.fluxo_pg import DSN, con, esquema_tmp, precisa_pg  # noqa: F401 — fixtures
 
 pytestmark = precisa_pg
@@ -253,54 +256,82 @@ def test_arquivar_jobs_move_so_feito_antigo(con):
     assert con.execute("SELECT count(*) FROM jobs").fetchone()[0] == 2
 
 
-def _nos_vivos(con):
-    for no in fila.NOS_DO_MOTOR:
+# A consulta de antes de 21/12/2026 (uma varredura por prioridade): lenta na fila cheia, mas é a DEFINIÇÃO da ordem. Oráculo.
+_ANTIGA_CANDIDATO = """  SELECT j.id, j.prioridade, j.no_preferido, j.disponivel_em FROM jobs j, cheias, seguram, vivos, liberados
+  WHERE j.estado = 'fila' AND j.disponivel_em <= now()
+    AND (%(tipos)s::text[] IS NULL OR j.tipo = ANY(%(tipos)s::text[])) AND j.tipo <> ALL(%(fora)s::text[])
+    AND (((NOT (j.payload ? 'nos') OR j.payload->'nos' ? %(no)s) AND j.recursos <@ %(livres)s::text[])
+         OR (coalesce(j.volta->'nos' ? %(no)s, false) AND NOT (j.payload->'nos' ?| vivos.nos)
+             AND (CASE WHEN jsonb_typeof(j.volta->'recursos') = 'array'
+                       THEN ARRAY(SELECT jsonb_array_elements_text(j.volta->'recursos')) ELSE j.recursos END)
+                 <@ %(livres)s::text[]))
+""" + fila._SQL_FILTROS
+_ANTIGA = """
+WITH """ + fila._SQL_CONJUNTOS + """pref AS (""" + _ANTIGA_CANDIDATO + """    AND j.no_preferido = %(no)s
+  ORDER BY j.prioridade, j.disponivel_em, j.id
+  LIMIT 1 FOR UPDATE OF j SKIP LOCKED),
+geral AS (""" + _ANTIGA_CANDIDATO + """  ORDER BY j.prioridade, j.disponivel_em, j.id
+  LIMIT 1 FOR UPDATE OF j SKIP LOCKED)
+UPDATE jobs SET estado = 'reservado', dono = %(no)s, ficha = nextval('fichas'), tentativas = tentativas + 1,
+       prazo = now() + make_interval(secs => %(prazo)s), heartbeat_em = now(), iniciado_em = now()
+WHERE id = (
+  SELECT c.id FROM (SELECT * FROM pref UNION ALL SELECT * FROM geral) c
+  ORDER BY c.prioridade, (c.no_preferido IS DISTINCT FROM %(no)s), c.disponivel_em, c.id
+  LIMIT 1)
+RETURNING id, tipo, chave, ficha, payload,
+  CASE WHEN payload ? 'nos' AND NOT (payload->'nos' ? %(no)s) AND jsonb_typeof(volta->'recursos') = 'array'
+       THEN ARRAY(SELECT jsonb_array_elements_text(volta->'recursos')) ELSE recursos END,
+  tentativas, max_tentativas, correlation_id, volta"""
+
+
+def _nos_vivos(con, *fora):
+    for no in sorted(NOS - set(fora)):
         con.execute("INSERT INTO nos(no, heartbeat_em) VALUES (%s, now()) ON CONFLICT (no) DO UPDATE SET heartbeat_em = now()",
                     (no,))
 
 
-def test_nos_do_motor_sao_os_do_grafo():
-    from compliance_agent.fluxo import grafo
-    assert fila.NOS_DO_MOTOR == grafo.NOS
-
-
-def test_reserva_por_grupo_escolhe_o_mesmo_job_da_consulta_antiga(con, monkeypatch):
-    """Fila sorteada (recursos, nó preferido, prioridade, nós, ritmo, teto): as duas consultas dão a MESMA ordem."""
+@pytest.mark.parametrize("no,fora", [("vm2", ()), ("vm2", ("itcampo",)), ("vm3", ("itcampo",)), ("vm1", ("itcampo", "vm2"))])
+def test_reserva_por_grupo_escolhe_o_mesmo_job_da_consulta_antiga(con, monkeypatch, no, fora):
+    """Fila sorteada (recursos, nó preferido, prioridade, nós, volta, ritmo, teto), com todos os nós vivos e com nó fora: as
+    duas consultas dão a MESMA ordem e os mesmos recursos gastos."""
     import random
     sorteio = random.Random(7)
-    for i in range(80):
-        p = {}
-        if sorteio.random() < .4:
-            p["nos"] = sorteio.sample(sorted(fila.NOS_DO_MOTOR), 2)
+    for i in range(120):
+        p, volta = {}, None
+        tipo, rec = sorteio.choice([("texto", ["cpu_leve"]), ("arquivar", ["disco"]), ("ocr", ["gpu"]),
+                                    ("dossie", ["cpu_leve", "disco"])])
+        if tipo == "ocr":                                  # a volta é do contrato do estágio: igual em todo o grupo
+            p["nos"], volta = ["itcampo"], {"nos": ["vm3", "vm2"], "recursos": ["cpu_pesado"]}
+        elif sorteio.random() < .4:
+            p["nos"] = sorteio.sample(sorted(NOS), 2)
+            volta = {"nos": ["vm1"]} if tipo == "texto" else None
         if sorteio.random() < .2:
             p["ritmo"] = sorteio.choice(["a", "b"])
         if sorteio.random() < .2:
             p["concorrencia"] = ["sei"]
-        tipo, rec = sorteio.choice([("texto", ["cpu_leve"]), ("arquivar", ["disco"]), ("ocr", ["gpu"]),
-                                    ("dossie", ["cpu_leve", "disco"])])
-        fila.enfileirar(con, tipo, f"{tipo}:{i}", p, prioridade=sorteio.choice([10, 50, 50, 80]), recursos=rec,
+        fila.enfileirar(con, tipo, f"{tipo}:{i}", p, prioridade=sorteio.choice([10, 50, 50, 80]), recursos=rec, volta=volta,
                         no_preferido=sorteio.choice([None, "vm2", "itcampo"]))
-    _nos_vivos(con)
+    _nos_vivos(con, *fora)
 
-    def ordem(antiga: bool) -> list[str]:
+    def ordem(antiga: bool) -> list[tuple]:
         saiu = []
         with con.transaction(force_rollback=True):
             if antiga:
-                monkeypatch.setattr(fila, "_SQL_RESERVAR_GRUPO", fila._SQL_RESERVAR)
-            for _ in range(80):
-                j = fila.reservar(con, "vm2", {"cpu_leve": 9, "disco": 9}, tetos={"sei": 3}, ritmo_bloqueado=["a"])
+                monkeypatch.setattr(fila, "_SQL_RESERVAR", _ANTIGA)
+            for _ in range(120):
+                j = fila.reservar(con, no, {"cpu_leve": 9, "disco": 9, "cpu_pesado": 9}, tetos={"sei": 3}, ritmo_bloqueado=["a"])
                 if j is None:
                     break
-                saiu.append(j.chave)
+                saiu.append((j.chave, j.recursos))
         monkeypatch.undo()
         return saiu
     nova = ordem(False)
     assert len(nova) > 20 and nova == ordem(True)
+    assert any(k.startswith("ocr:") for k, _ in nova) == ("itcampo" in fora and no != "vm1")
 
 
-def test_rotina_que_espera_demais_passa_a_frente_do_volume(con, monkeypatch):
+def test_rotina_que_espera_demais_passa_a_frente_do_volume(con):
     """23/12/2026: textos na prioridade 20 seguraram por 75 min as rotinas da VM-1 (25), inclusive a que leva o código."""
-    monkeypatch.setattr(fila, "NOS_DO_MOTOR", frozenset())
     fila.enfileirar(con, "texto", "texto:a", prioridade=20)
     fila.enfileirar(con, "texto", "texto:b", prioridade=20)
     fila.enfileirar(con, "legado:ponte", "legado:ponte:agenda:1", prioridade=25)
