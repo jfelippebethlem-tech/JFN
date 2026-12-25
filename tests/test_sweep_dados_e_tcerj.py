@@ -1,0 +1,61 @@
+# -*- coding: utf-8 -*-
+"""Rotina que falha por dentro falha por fora; linha parecida da fonte não apaga a outra (25/12/2026)."""
+from __future__ import annotations
+
+import sqlite3
+import subprocess
+from pathlib import Path
+
+from compliance_agent.collectors import tcerj_aberto as T
+
+ROTEIRO = Path(__file__).resolve().parent.parent / "tools" / "sweep_dados.sh"
+
+
+def _rodar(tmp_path, passos):
+    txt = ROTEIRO.read_text()
+    funcao = txt[txt.index("OK=data/sweep_dados_ok"):txt.index("\n}\n") + 3]
+    fim = txt[txt.index('if [ -n "$FALHAS" ]'):]
+    (tmp_path / "data").mkdir(exist_ok=True)
+    r = subprocess.run(["bash", "-c", f'set -u\nPRIO=""\nsay(){{ echo "$*"; }}\n{funcao}\n{passos}\n{fim}'], cwd=tmp_path, capture_output=True, text=True)
+    return r.returncode, r.stdout.splitlines()
+
+
+def test_passo_que_falha_derruba_a_rotina_e_a_nova_tentativa_refaz_so_ele(tmp_path):
+    passos = 'passo "um" um 5 um.log true\npasso "dois" dois 1 dois.log sleep 5\npasso "três" tres 5 tres.log true'
+    rc, linhas = _rodar(tmp_path, passos)
+    assert rc == 1 and linhas[:3] == ["um rc=0", "dois rc=124", "três rc=0"] and "dois(rc=124)" in linhas[-1]
+    rc, linhas = _rodar(tmp_path, passos.replace("sleep 5", "true"))
+    assert rc == 0 and linhas == ["um já feito — pulei", "dois rc=0", "três já feito — pulei", "fim"]
+
+
+def test_passo_pausado_nao_roda_nem_falha(tmp_path):
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / ".pause_um").touch()
+    assert _rodar(tmp_path, 'passo "um" um 5 um.log false') == (0, ["um pausado — pulei", "fim"])
+
+
+def test_mesma_chave_com_conteudo_diferente_fica_e_a_rodada_seguinte_nao_duplica(tmp_path, monkeypatch):
+    base = {"Processo": "P", "Item": "PAPEL", "Objeto": "O", "ValorProcesso": "1", "ValorUnitario": "2"}
+    lote = [{**base, "Quantidade": 10}, {**base, "Quantidade": 20}, {**base, "Quantidade": 10}]
+    abrir = lambda *a, **k: sqlite3.connect(tmp_path / "c.db")
+    monkeypatch.setattr(T, "_fetch", lambda *a, **k: lote)
+    for nome in ("_con", "abrir_banco", "_conectar"):
+        if hasattr(T, nome):
+            monkeypatch.setattr(T, nome, abrir)
+    for _ in range(2):
+        T.ingerir_compras_diretas()
+    assert sorted(r[0] for r in abrir().execute("SELECT quantidade FROM compras_diretas_tcerj")) == ["10", "20"]
+
+
+def test_socio_sem_cpf_resolvido_volta_a_fila_depois_dos_novos():
+    from tools import beneficios_sweep as B
+    con = sqlite3.connect(":memory:")
+    B.ensure_schema(con)
+    con.execute("CREATE TABLE socios_fornecedor (socio_nome_norm, socio_doc)")
+    linhas = [("NOVO", None, None, None), ("ANTIGO", 0, 0, "-31 days"), ("RECENTE", 0, 0, "-3 days"), ("RESOLVIDO", 1, 1, "-90 days"), ("API CAIU", 1, 0, "-5 days")]
+    for nome, resolvido, verificado, quando in linhas:
+        con.execute("INSERT INTO socios_fornecedor VALUES (?, '***111222**')", (nome,))
+        if quando:
+            con.execute("INSERT INTO socio_beneficio (socio_nome_norm, socio_doc, resolvido, verificado, atualizado_em) "
+                        "VALUES (?, '***111222**', ?, ?, datetime('now', ?))", (nome, resolvido, verificado, quando))
+    assert [r[0] for r in B._pendentes(con, 9)] == ["NOVO", "ANTIGO", "API CAIU"]

@@ -10,11 +10,16 @@ falha transitória. Este script ataca DIRETO o gap de endereco_fornecedor, reten
 Fonte = credores das OB (ob_orcamentaria_siafe.credor) + favorecidos (ordens_bancarias.favorecido_cpf), 14 díg.
 Idempotente e resumível: a cada execução recomputa o gap (CNPJs sem linha em endereco_fornecedor).
 
-Uso: PYTHONPATH=. .venv/bin/python -m tools.backfill_enderecos   (rodar com run_in_background)
+Roda na rotina `sweep_dados`, antes do passo «endereço», que verifica o que este grava. Até 25/12/2026 ninguém o chamava:
+1.511 credores estavam sem endereço e o passo seguinte registrava «0 fornecedor(es) a verificar».
+
+Uso: PYTHONPATH=. .venv/bin/python -m tools.backfill_enderecos [--limite 600]
 """
 from __future__ import annotations
 
+import argparse
 import asyncio
+import random
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -79,9 +84,11 @@ async def _fetch(client: httpx.AsyncClient, cnpj: str, tentativas: int = 4) -> d
     return {}
 
 
-async def main(delay: float = 0.6) -> None:
+async def main(delay: float = 0.6, limite: int | None = None) -> None:
     gap = _gap()
     _log(f"gap inicial = {len(gap)} CNPJs sem endereço")
+    if limite and len(gap) > limite:
+        gap = random.sample(gap, limite)       # sorteio: o que a fonte não tem não ocupa a frente da fila para sempre
     if not gap:
         _log("nada a fazer.")
         return
@@ -110,4 +117,6 @@ async def main(delay: float = 0.6) -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    ap = argparse.ArgumentParser(description="Endereço dos credores que ainda não têm")
+    ap.add_argument("--limite", type=int, default=None)
+    asyncio.run(main(limite=ap.parse_args().limite))

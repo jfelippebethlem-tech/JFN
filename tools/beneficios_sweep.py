@@ -60,14 +60,17 @@ def ensure_schema(con: sqlite3.Connection) -> None:
     con.commit()
 
 
-def _pendentes(con: sqlite3.Connection, limite: int) -> list[tuple[str, str]]:
-    """Sócios distintos mascarados ainda não processados (fila resumível)."""
+def _pendentes(con: sqlite3.Connection, limite: int) -> list[tuple[str, str, str | None]]:
+    """Sócios mascarados nunca processados, depois os que pedem nova tentativa: CPF não resolvido há mais de 30 dias (as
+    fontes de CPF crescem todo dia; 22.969 de 24.062 tinham parado na 1ª tentativa) e benefício que a API não respondeu."""
     return con.execute(
-        """SELECT DISTINCT s.socio_nome_norm, s.socio_doc
+        """SELECT DISTINCT s.socio_nome_norm, s.socio_doc, b.atualizado_em
              FROM socios_fornecedor s
+             LEFT JOIN socio_beneficio b ON b.socio_nome_norm = s.socio_nome_norm AND b.socio_doc = s.socio_doc
             WHERE s.socio_doc LIKE '%*%' AND s.socio_nome_norm <> ''
-              AND NOT EXISTS (SELECT 1 FROM socio_beneficio b
-                               WHERE b.socio_nome_norm = s.socio_nome_norm AND b.socio_doc = s.socio_doc)
+              AND (b.socio_doc IS NULL OR (b.resolvido = 0 AND b.atualizado_em < datetime('now', '-30 days'))
+                   OR (b.resolvido = 1 AND b.verificado = 0 AND b.atualizado_em < datetime('now', '-2 days')))
+            ORDER BY b.atualizado_em
             LIMIT ?""",
         (limite,),
     ).fetchall()
@@ -120,7 +123,7 @@ async def processar_lote(db_path: str | Path | None = None, limite: int = 800, *
         if beneficio_fn is None:
             beneficio_fn = verificar_beneficios
         resolvidos = com_beneficio = 0
-        for nome, doc in pend:
+        for nome, doc, _ in pend:
             res = resolver_multi(nome, doc, db_path=p, tse_idx=tse_idx, pf_idx=pf_idx, sei_idx=sei_idx)
             benef = None
             if res.get("resolvido") and res.get("cpf"):

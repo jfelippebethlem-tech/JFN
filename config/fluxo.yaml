@@ -455,7 +455,7 @@ rotinas:
     estagio: E10
     descricao: Sweep de dados (cruzamentos diários)
     comando: [bash, tools/sweep_dados.sh]
-    timeout_s: 3600
+    timeout_s: 7200           # 25/12/2026: agente reverso até 40 min, uma vez por semana
     agenda:
     - {cron: '0 10,16 * * *'}
     origem: [vm1-cron-sweep-dados-sh, vm1-cron-sweep-dados-sh-2]

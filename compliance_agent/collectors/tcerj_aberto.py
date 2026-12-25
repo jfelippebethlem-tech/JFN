@@ -108,6 +108,16 @@ def _hash_pagina(lote: list) -> str:
     return hashlib.sha256(json.dumps(lote, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
 
+def _sem_colisao(row: tuple, conteudo: dict[str, tuple], agora: str) -> tuple:
+    """Duas linhas da fonte com a mesma chave e conteúdo diferente ficam as duas: a segunda ganha chave do conteúdo inteiro.
+    Medido em 25/12/2026: 51 compras (mesmo item, outra quantidade ou preço) e 79 contratos sumiam no INSERT OR REPLACE."""
+    if conteudo.setdefault(row[0], row[1:]) == row[1:]:
+        return row
+    novo = (_hid(row[0], *(x for x in row[1:] if x != agora)), *row[1:])
+    conteudo[novo[0]] = novo[1:]
+    return novo
+
+
 def _ingerir_paginado(endpoint: str, tabela: str, mapper, limite: int = 1000, maxreg: int | None = None,
                       teto_paginas: int = TETO_PAGINAS, buscar=None) -> int:
     """Pagina `inicio`/`limite` até página vazia ou curta — e PARA quando a página se repete.
@@ -123,6 +133,7 @@ def _ingerir_paginado(endpoint: str, tabela: str, mapper, limite: int = 1000, ma
     con = _con(); _ddl(con)
     agora = datetime.now().isoformat(timespec="seconds")
     inicio, paginas, ids, hashes = 0, 0, set(), set()
+    conteudo: dict[str, tuple] = {}
     try:
         while True:
             if paginas >= teto_paginas:
@@ -133,7 +144,7 @@ def _ingerir_paginado(endpoint: str, tabela: str, mapper, limite: int = 1000, ma
             if not lote:
                 break
             h = _hash_pagina(lote)
-            rows = [mapper(r, agora) for r in lote]
+            rows = [_sem_colisao(mapper(r, agora), conteudo, agora) for r in lote]
             novos = {r[0] for r in rows} - ids
             if h in hashes or not novos:
                 print(f"  [{tabela}] página inicio={inicio} repete página já lida — fim da paginação "
