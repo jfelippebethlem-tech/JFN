@@ -27,6 +27,7 @@ def test_chaves_cobrem_os_setups_do_dono_e_cada_uma_tem_a_sua_variavel():
         "pericia_sem_letra_espacada": "JFN_PERICIA_SEM_LETRA_ESPACADA",
         "pericia_linha_repetida": "JFN_PERICIA_LINHA_REPETIDA",
         "pericia_planilha_inicio": "JFN_PERICIA_PLANILHA_INICIO", "pericia_tac_regra": "JFN_PERICIA_TAC_REGRA",
+        "pericia_planilha_remontada": "JFN_PERICIA_PLANILHA_REMONTADA",
         "pericia_enxugar": "JFN_PERICIA_ENXUGAR",
         "pericia_dupla": "JFN_PERICIA_DUPLA",
         "pericia_repetidos_curtos": "JFN_PERICIA_REPETIDOS_CURTOS",
