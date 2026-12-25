@@ -26,6 +26,24 @@ def test_le_valor_brasileiro_no_texto():
     assert CV.valores("sem valor algum") == []
 
 
+def test_valor_sem_ponto_de_milhar_conta_no_contrato_e_no_pagamento():
+    """25/12/2026: 92 de 700 processos do acervo trazem valores assim; o contrato ficava sem teto e a OB sem valor."""
+    assert CV.valores("R$ 15000,00 e R$ 1.518,00") == [15000.0, 1518.0]
+    r = CV.analisar_valores([{"titulo": "Contrato", "texto": "Valor global do contrato: R$ 100000,00"},
+                             {"titulo": "Ordem bancária", "texto": "R$ 180000,00"}])
+    assert r["grau"] == "vermelho" and r["excesso"] == 80000.0
+
+
+def test_moeda_dos_padroes_e_do_iss_le_o_valor_inteiro():
+    import re
+
+    from compliance_agent import detector_iss_retido as D
+    from compliance_agent.padroes import _pagamento_comum as P
+    for moeda in (D._MOEDA, P.MOEDA):
+        assert re.findall(moeda, "bruto 15000,00 líquido 1.234.567,89 taxa 0,00") == ["15000,00", "1.234.567,89", "0,00"]
+        assert re.findall(moeda, "0,001.234,56") == ["0,00", "1.234,56"]      # colunas coladas da nota continuam separando
+
+
 def test_ignora_numero_que_nao_e_dinheiro():
     """Processo, CNPJ e data têm dígitos e ponto — não são valores."""
     assert CV.valores("Processo 080001.012345/2024-11 de 05/03/2024, CNPJ 12.345.678/0001-99") == []

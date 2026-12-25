@@ -28,7 +28,7 @@ ACERVO = RAIZ / "data" / "sei_arquivo"
 CACHE = RAIZ / "data" / "sei_cache"
 
 _RE_TAG = re.compile(r"(\d{6})_(\d{6})_(\d{4})")
-MOEDA = r"\d{1,3}(?:\.\d{3})*,\d{2}"
+MOEDA = r"(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}"      # com ou sem ponto de milhar
 
 
 def processo(tag: str) -> str:

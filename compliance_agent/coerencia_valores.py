@@ -21,7 +21,8 @@ from __future__ import annotations
 import re
 
 # valor em real: exige o "R$" — número solto no texto é nº de processo, CNPJ, data ou quantidade
-_RE_VALOR = re.compile(r"R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})")
+_NUM = r"((?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})"      # com ou sem ponto de milhar: 'R$ 1200000,00' sumia do contrato e da OB
+_RE_VALOR = re.compile(r"R\$\s*" + _NUM)
 # VALOR GLOBAL do contrato: só serve de teto o número anunciado como global/total/mensal×prazo. Medido no
 # acervo: pegar "o maior valor da peça" transformou uma multa diária de R$ 192,17 em teto contratual, e
 # contrato sem valor legível virou teto ZERO — os dois faziam qualquer pagamento "exceder".
@@ -29,7 +30,7 @@ _RE_GLOBAL = re.compile(
     # NÃO usar [^R] aqui: com re.I isso exclui também o "r" minúsculo, e "contrato" tem um — foi o que
     # impediu "Valor global do contrato: R$ 100.000,00" de casar. Preguiçoso resolve e não atravessa frase.
     r"valor\s+(?:global|total|do\s+contrato|contratual|da\s+contrata[çc][ãa]o|estimado).{0,60}?"
-    r"R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})", re.I)
+    r"R\$\s*" + _NUM, re.I)
 _RE_CNPJ = re.compile(r"\b(\d{2})\.(\d{3})\.(\d{3})/(\d{4})-(\d{2})\b")
 _TOLERANCIA = 0.01        # 1% — absorve arredondamento, centavos e reajuste miúdo
 _MARCADOR = {

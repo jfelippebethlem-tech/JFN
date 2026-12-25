@@ -59,7 +59,7 @@ ALIQ_MIN, ALIQ_MAX = 2.0, 5.0   # LC 116/2003 art. 8º-A e art. 8º, II
 # Documento que é (ou carrega) NFS-e: pelo título ou pelo arquivo declarado no manifesto.
 RE_DOC_NF = re.compile(r"nota[\s_]+fiscal|\bnfs|nfse|danfse|(?:^|[\s_])nf(?:[\s_.]|$)", re.I)
 
-_MOEDA = r"\d{1,3}(?:\.\d{3})*,\d{2}"
+_MOEDA = r"(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}"      # com ou sem ponto de milhar
 
 
 def _num(s: str) -> float:
