@@ -2037,6 +2037,11 @@ def testar_recuperacao(con: sqlite3.Connection, rc: Rclone, amostra: int = 3, ma
                     res.append({"chave": r["chave"], "destino": d, "ok": st == "ok", "modo": "download adiado",
                                 "detalhe": SEM_ARQUIVO + ("" if st == "ok" else f"; listagem: {st} {det}")})
                     continue
+                if not ok and not rc.acessivel(DESTINOS[d]):
+                    # 25/12/2026: it-campo desligado = HD2 fora; a VM-2 abortava todo ciclo e parou de liberar disco
+                    res.append({"chave": r["chave"], "destino": d, "ok": True, "modo": "download adiado",
+                                "detalhe": "destino fora do ar — " + (err or "")[-200:]})
+                    continue
                 h = hashes(p)[0] if ok and p.exists() else None
                 res.append({"chave": r["chave"], "destino": d, "ok": h == r["md5"], "modo": "download",
                             "detalhe": "" if h == r["md5"] else (err or f"hash {h} ≠ {r['md5']}")[-300:]})

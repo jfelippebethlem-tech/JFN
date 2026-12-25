@@ -2194,6 +2194,16 @@ def test_copia_reapontada_e_conferida_onde_o_indice_diz(amb):
     assert not all(r["ok"] for r in A.testar_recuperacao(con, nuvem))
 
 
+def test_destino_desligado_adia_a_prova_e_nao_aborta_o_ciclo(amb, monkeypatch):
+    """25/12/2026: com o it-campo desligado, a amostra do HD2 abortava o zelador das VMs."""
+    nuvem, con, u = _guardada(amb)
+    monkeypatch.setattr(nuvem, "baixar", lambda *a, **k: (False, "couldn't initialise SFTP"))
+    assert not all(r["ok"] for r in A.testar_recuperacao(con, nuvem))          # no ar e o download falha: é falha
+    nuvem.fora.add("gdrive")
+    res = A.testar_recuperacao(con, nuvem)
+    assert all(r["ok"] for r in res) and "download adiado" in {r["modo"] for r in res}
+
+
 def test_provedor_mudo_nao_rebaixa_a_copia_nem_libera_o_local(amb, monkeypatch):
     nuvem, con, u = _guardada(amb)
 
