@@ -499,6 +499,10 @@ def saude(con, nos_esperados: tuple[str, ...] = (), grafo: Mapping[str, list] | 
 # governador da assinatura (`ritmo`) fica onde está (a perícia é o dono quem controla); job de estágio não entra.
 FOME_S = 3600
 PRIORIDADE_FOME = 42                  # à frente da captura (43), da árvore (48) e do texto (58)
+# 25/12/2026 (medido na VM-1): em 42 ela seguia atrás dos textos pedidos com urgência (20 a 34) e das rotinas curtas (<= 30), que
+# não acabam — sei_cpf esperou 20 h. Em 30 entra em fila._ROTINA_ESPEROU, que vence toda prioridade.
+FOME_LONGA_S = 3 * 3600
+PRIORIDADE_FOME_LONGA = 30
 FOME_INTERVALO_S = 300                # a varredura da fila (171 mil linhas) roda no máximo a cada 5 min
 _socorro_em = 0.0
 
@@ -509,10 +513,10 @@ def socorrer_famintos(con, forcar: bool = False) -> int:
     if not forcar and time.monotonic() - _socorro_em < FOME_INTERVALO_S:
         return 0
     _socorro_em = time.monotonic()
-    return con.execute(
+    return sum(con.execute(
         "UPDATE jobs SET prioridade = %(p)s WHERE estado = 'fila' AND tipo LIKE 'legado:%%' AND prioridade > %(p)s "
         "AND disponivel_em < now() - make_interval(secs => %(s)s) AND NOT (payload ? 'ritmo')",
-        {"p": PRIORIDADE_FOME, "s": FOME_S}).rowcount
+        {"p": p, "s": s}).rowcount for p, s in ((PRIORIDADE_FOME_LONGA, FOME_LONGA_S), (PRIORIDADE_FOME, FOME_S)))
 
 
 _saude_em = float("-inf")

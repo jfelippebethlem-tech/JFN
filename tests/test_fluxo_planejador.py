@@ -288,3 +288,17 @@ def test_rotina_faminta_sobe_a_frente_da_fila_de_massa_e_roda_uma_vez(con):
     assert fila.reservar(con, "vm1", {"cpu_leve": 1}).chave == "a"      # e a faminta passa à frente do texto
     assert P.socorrer_famintos(con, forcar=True) == 0                   # idempotente
     assert P.socorrer_famintos(con) == 0                                # e espaçado: a 2ª chamada logo depois não varre
+
+
+def test_rotina_que_espera_horas_passa_a_frente_do_texto_pedido_com_urgencia(con):
+    """25/12/2026 (medido na VM-1): em 42 a faminta seguia atrás dos textos urgentes (20 a 34) e das rotinas curtas (<= 30), que
+    não acabam: sei_cpf esperava havia 20 h, conformidade 4 h. Passadas FOME_LONGA_S ela entra na regra da fila para quem
+    esperou demais. A que espera há pouco mais de 1 h continua no primeiro degrau."""
+    for tipo, chave, pri, horas in (("legado:sei_cpf", "longa", 70, 4), ("legado:certeza", "ja_em_42", 42, 4),
+                                    ("legado:padroes", "curta", 70, 1.5), ("texto", "urgente", 20, 4)):
+        fila.enfileirar(con, tipo, chave, {}, prioridade=pri, recursos=["cpu_leve"])
+        con.execute("UPDATE jobs SET disponivel_em = now() - make_interval(secs => %s) WHERE chave = %s", (horas * 3600, chave))
+    assert P.socorrer_famintos(con, forcar=True) == 3
+    pri = dict(con.execute("SELECT chave, prioridade FROM jobs").fetchall())
+    assert pri == {"longa": P.PRIORIDADE_FOME_LONGA, "ja_em_42": P.PRIORIDADE_FOME_LONGA, "curta": P.PRIORIDADE_FOME, "urgente": 20}
+    assert [fila.reservar(con, "vm1", {"cpu_leve": 1}).chave for _ in range(4)][2:] == ["urgente", "curta"]
