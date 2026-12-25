@@ -41,6 +41,7 @@ from compliance_agent.dominio.achado import Fato, Papel
 from compliance_agent.dominio.contrato_id import chave_espelho_tcerj, deduplicar
 from compliance_agent.dominio.pagamento import ob_paga_sql
 from compliance_agent.governo_couto import INICIO as CORTE
+from compliance_agent.nome_empresa import nome_empresa
 from compliance_agent.pericia_contabil import situacao_devolucao, valor_efetivo_ob
 from compliance_agent.reporting.intel_base import reais
 
@@ -617,7 +618,7 @@ class _ObAnulada(_Regra):
 class _TacAceleracao(_Regra):
     """O TAC não é unidade da E9: o veredito `fornecedor` é do CREDOR e é lido na maior OB paga do mesmo CNPJ
     (`chave_e9` dela); TAC sem CNPJ, ou CNPJ sem OB, fica sem linha na E9 → INDETERMINADO, contado."""
-    ID, UNIDADE, VERSAO = "e10.tg_tac_aceleracao", "ob_siafe", "e10-tg-d16-1"
+    ID, UNIDADE, VERSAO = "e10.tg_tac_aceleracao", "ob_siafe", "e10-tg-d16-2"
     MIN_NOVO = 1e6
 
     def _ler(self, con, exercicio):
@@ -632,7 +633,7 @@ class _TacAceleracao(_Regra):
             if r:
                 rep[d] = f"{r[0]}|{r[1]}|{r[2]}"
         itens = [{"chave_e9": rep.get(dig(cj)), "data": d, "orgao": o, "fornecedor": f, "cnpj": dig(cj),
-                  "valor": float(v or 0), "numero_tac": nt, "processo": pr, "grupo": GC.norm_nome(f),
+                  "valor": float(v or 0), "numero_tac": nt, "processo": pr, "grupo": nome_empresa(f),
                   "janela": "POS" if d >= self.corte else "PRE"} for d, o, f, cj, v, nt, pr in rows]
         ult = max((r[0] for r in rows), default=None)
         dias_pre = (date.fromisoformat(jn["p1"]) - date.fromisoformat(jn["p0"])).days + 1

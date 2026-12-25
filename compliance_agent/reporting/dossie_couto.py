@@ -49,6 +49,7 @@ from compliance_agent import governo_couto as gc
 from compliance_agent.certeza.config import BASE_PAGO_CONFIRMADO
 from compliance_agent.certeza.fatos import brl, slug
 from compliance_agent.cpf_cnpj import mascarar_cpf_no_texto as mascarar
+from compliance_agent.nome_empresa import nome_empresa
 from compliance_agent.reporting.completude import campo, top_declarado, tudo
 
 logger = logging.getLogger(__name__)
@@ -448,7 +449,9 @@ def coletar_tac(con: sqlite3.Connection) -> dict:
         rows = con.execute("SELECT fornecedor, cnpj, valor, orgao FROM doerj_tac WHERE data_doe BETWEEN ? AND ?",
                            (ini, fim)).fetchall()
         por = defaultdict(lambda: {"n": 0, "valor": 0.0, "orgaos": set(), "cnpj": ""})
+        grafia: dict[str, str] = {}          # a mesma empresa com outra grafia soma na primeira
         for forn, cnpj, val, org in rows:
+            forn = grafia.setdefault(nome_empresa(forn), forn) if forn else forn
             tipo, doc = gc.doc_exibivel(_dig(cnpj))
             k = "pessoa física" if tipo == "CPF" else mascarar((forn or "—").strip().upper())
             por[k]["n"] += 1

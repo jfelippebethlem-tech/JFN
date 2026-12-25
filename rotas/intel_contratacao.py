@@ -12,6 +12,7 @@ import sqlite3
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from compliance_agent.nome_empresa import nome_empresa
 from rotas.investigacao import RAIZ, TETO_LISTA, _cache_calc, _noutro_processo, _recortar, _ro, logger
 
 router = APIRouter()
@@ -44,17 +45,18 @@ def api_doerj_tac_recorrente(top: int = 5000):
     (cruzador 23:00). Valores são os PUBLICADOS nos extratos, não OB; fornecedor '(não lido)' = extrato
     sem campo PARTES legível (conta na soma, não no ranking)."""
     con = _ro()
+    con.create_function("nome_empresa", 1, nome_empresa, deterministic=True)     # grafias da mesma empresa numa linha só
     try:
         try:
             tot = con.execute("SELECT count(*), count(valor), round(sum(valor),2), min(data_doe), max(data_doe), "
-                              "count(DISTINCT fornecedor) FROM doerj_tac").fetchone()
+                              "count(DISTINCT CASE WHEN fornecedor IS NOT NULL THEN nome_empresa(fornecedor) END) FROM doerj_tac").fetchone()
         except sqlite3.OperationalError:
             return JSONResponse({"ok": True, "aviso": "doerj_tac ainda não materializada", "total": 0, "itens": []})
         itens = [dict(zip(("fornecedor", "n", "n_com_valor", "soma", "n_orgaos", "de", "ate", "processos"), r))
                  for r in con.execute(
-                     "SELECT fornecedor, count(*), count(valor), round(sum(valor),2) AS soma, count(DISTINCT orgao), "
+                     "SELECT min(fornecedor), count(*), count(valor), round(sum(valor),2) AS soma, count(DISTINCT orgao), "
                      "min(data_doe), max(data_doe), count(DISTINCT processo) FROM doerj_tac "
-                     "WHERE fornecedor IS NOT NULL GROUP BY fornecedor ORDER BY count(*) DESC, soma DESC LIMIT ?",
+                     "WHERE fornecedor IS NOT NULL GROUP BY nome_empresa(fornecedor) ORDER BY count(*) DESC, soma DESC LIMIT ?",
                      (max(1, min(int(top or 5000), 5000)),))]
         orgaos = [dict(zip(("orgao", "n", "soma"), r)) for r in con.execute(
             "SELECT coalesce(orgao,'(não lido)'), count(*), round(sum(valor),2) FROM doerj_tac GROUP BY 1 "

@@ -39,6 +39,7 @@ from pathlib import Path
 _REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO))
 from compliance_agent.database.datas_iso import expr_iso  # noqa: E402
+from compliance_agent.dominio.pagamento import ob_paga_sql  # noqa: E402
 from compliance_agent.nome_empresa import nome_empresa  # noqa: E402
 from compliance_agent.reporting.intel_base import moeda  # noqa: E402
 
@@ -84,7 +85,7 @@ def empresas_dos_tacs(con: sqlite3.Connection, min_tac: int) -> list[dict]:
     for sql in ("SELECT fornecedor, cnpj, count(*) FROM contratos_tcerj GROUP BY 1, 2",
                 "SELECT razao, cnpj, count(*) FROM socios_fornecedor GROUP BY 1, 2",
                 "SELECT razao_social, cnpj, 1 FROM empresas",
-                "SELECT nome_credor, credor, count(*) FROM ob_orcamentaria_siafe GROUP BY 1, 2"):
+                f"SELECT nome_credor, credor, count(*) FROM ob_orcamentaria_siafe WHERE {ob_paga_sql(con)} GROUP BY 1, 2"):
         try:
             for nome, doc, n in con.execute(sql):
                 doc = re.sub(r"\D", "", str(doc or ""))
@@ -104,7 +105,8 @@ def empresas_dos_tacs(con: sqlite3.Connection, min_tac: int) -> list[dict]:
         grupos[nome_empresa(f) or f]["publicados"][doc] += n
     try:
         for f, doc, nome, _ in con.execute("SELECT DISTINCT t.fornecedor, o.credor, o.nome_credor, t.processo FROM doerj_tac t JOIN ob_orcamentaria_siafe o "
-                                        "ON o.processo = t.processo WHERE t.fornecedor IS NOT NULL AND length(o.credor) = 14 AND o.credor NOT GLOB '*[^0-9]*'"):
+                                        "ON o.processo = t.processo WHERE t.fornecedor IS NOT NULL AND length(o.credor) = 14 AND o.credor NOT GLOB '*[^0-9]*' "
+                                        f"AND {ob_paga_sql(con, 'o')}"):
             k = nome_empresa(f) or f
             if not re.search(r"\bBANCO\b|CAIXA ECONOMICA", norm(nome)):     # crédito cedido: quem recebe é o banco
                 grupos[k]["credores"][doc] += 1

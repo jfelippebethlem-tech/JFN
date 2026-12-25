@@ -27,6 +27,7 @@ from typing import Callable
 
 from compliance_agent import periodo as P
 from compliance_agent.cruzamentos_intel import _ob_paga
+from compliance_agent.nome_empresa import nome_empresa
 
 TOP = 15
 
@@ -301,10 +302,11 @@ def _tac_agregar(con, hoje):
 
 def _tac_itens(con, ano, mes):
     pref = f"{ano:04d}-{mes:02d}" if mes else f"{ano:04d}"
+    con.create_function("nome_empresa", 1, nome_empresa, deterministic=True)     # grafias da mesma empresa numa linha só
     return [{"nome": f or "(fornecedor não lido)", "doc": P.mascarar_doc(d), "n": n, "valor": P.reais(c), "orgaos": o}
             for f, d, n, c, o in con.execute(
-                f"SELECT fornecedor, MAX(cnpj), COUNT(*), {P.sql_centavos('valor')}, COUNT(DISTINCT orgao) FROM doerj_tac "
-                f"WHERE substr(data_doe,1,?)=? GROUP BY fornecedor ORDER BY 4 DESC LIMIT {TOP}", (len(pref), pref))]
+                f"SELECT MIN(fornecedor), MAX(cnpj), COUNT(*), {P.sql_centavos('valor')}, COUNT(DISTINCT orgao) FROM doerj_tac "
+                f"WHERE substr(data_doe,1,?)=? GROUP BY nome_empresa(fornecedor) ORDER BY 4 DESC LIMIT {TOP}", (len(pref), pref))]
 
 
 # ── Sanções (CEIS/CNEP) e alertas (transversal) ─────────────────────────────────────────────────

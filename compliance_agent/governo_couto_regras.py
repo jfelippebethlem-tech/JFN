@@ -39,6 +39,7 @@ import unicodedata
 from pathlib import Path
 
 from compliance_agent import rotina_base
+from compliance_agent.nome_empresa import nome_empresa
 from compliance_agent.rotina_base import DATA, RAIZ, agora_iso, executar, gravar_json, ler_json, pensar
 
 logger = logging.getLogger(__name__)
@@ -1338,12 +1339,12 @@ def d16(c: Ctx) -> dict:
     dias_pre = (D.date.fromisoformat(P1) - D.date.fromisoformat(P0)).days + 1
     ult = max(r[0] for r in rows)
     dias_pos = max(1, (D.date.fromisoformat(ult) - D.date.fromisoformat(G0)).days + 1)
-    fpre = {norm_nome(r[2]) for r in pre}
+    fpre = {nome_empresa(r[2]) for r in pre}
     porf = collections.defaultdict(lambda: [0, 0.0, "", set()])
     novos = collections.defaultdict(lambda: [0, 0.0, "", set()])
     for d, o, f, cj, v in pos:
-        for alvo in ((porf,) if norm_nome(f) in fpre else (porf, novos)):
-            a = alvo[norm_nome(f)]
+        for alvo in ((porf,) if nome_empresa(f) in fpre else (porf, novos)):
+            a = alvo[nome_empresa(f)]
             a[0] += 1
             a[1] += v or 0
             a[2] = f
