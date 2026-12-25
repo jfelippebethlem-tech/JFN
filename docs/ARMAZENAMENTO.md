@@ -94,6 +94,7 @@ navegador logado (`chrome-jfn`, `navegador-claude`, `siafe_profile`, `yt-login`)
 * `copias` — onde está cada cópia (`gdrive`, `b2`, `r2`), status (`ok`/`sumida`/`nao_conferida`/`divergente`), hash conferido, ciclo
   da conferência. `sumida` só com prova de ausência; provedor que não responde não rebaixa a cópia `ok`, e as marcadas
   como sumidas são olhadas de novo a cada ciclo (60 por vez).
+  Ausência só conta com a RAIZ do destino respondendo e com conteúdo (rc 3 do rclone é também o do HD2 desmontado).
 * `externos` — o que veio antes deste sistema: `~/.zelador/manifesto-nuvem.tsv` (109 arquivos em R2+B2),
   `manifesto-itcampo.tsv` (1.180 arquivos levados ao it-campo em 21/11), `data/sei_arquivo_frio.jsonl` (pastas
   levadas à VM-2/it-campo pela lane horária).
@@ -131,6 +132,9 @@ Cada zelador sobe o seu índice a **duas** nuvens (`gdrive:indice/<maq>.db`, `b2
    regenerável: caches de pip/uv/npm, revisões do Playwright que nenhum `browsers.json` instalado referencia e que
    não estão rodando, `/tmp/pytest-of-*` parado há 2 dias.
 7. **Exportar** o índice às duas nuvens. Falhou → ciclo marcado abortado.
+   Status além de `ok`/`abortado`: `sem_efeito` e `insuficiente` (rc 2); `preso_no_vhdx` (rc 0, só no it-campo):
+   descontada a folga do `ext4.vhdx`, o C: já estaria abaixo do limite. Compactar devolveu 16 GiB por vez em 22/12;
+   devolver a folga toda exige recriar o WSL.
 8. **Relatório** em `~/.zelador/relatorio-<ciclo>.json`; aviso ao dono (Telegram, entrega conferida por
    `message_id`) só se houve ação, falha (🆘 ESCALADO) ou disco > 85%.
 

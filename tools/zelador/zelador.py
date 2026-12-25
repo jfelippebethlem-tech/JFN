@@ -257,7 +257,9 @@ def perfis() -> dict[str, Perfil]:
             ],
             # 22/12/2026 (dono: «deixar ele com o maximo de storage possivel para minhas questoes pessoais»): libera a cada
             # 5 GB (antes só no fim: ciclo interrompido não liberava nada) e leva até 200 GB por ciclo
-            teto_gb=200.0, liberar_a_cada_gb=5,
+            # 25/12/2026: 5 → 20. Cada marco sobe o índice de 2 GB a dois lugares: ~20 min parados para liberar 5 GB,
+            # dentro dos 45 min de envio da rodada
+            teto_gb=200.0, liberar_a_cada_gb=20,
             # 25/12/2026: entrada de ~140 GB por dia; só por idade o cache voltava a 143 GB entre um ciclo e outro
             caches_regeneraveis=[".cache/pip", ".cache/uv"], cache_frio_dias=1.0, cache_frio_gb=40.0,
             # 1.221 pastas de artefato de navegador órfãs nas sessões (15–24/11, ~100 GB)
@@ -911,9 +913,9 @@ def aberto_algo_dentro(d: Path) -> bool:
 
 
 def folga_do_vhdx(usado: int | None = None, base: Path = Path("/mnt/c/Users")) -> dict | None:
-    """Quanto o arquivo de disco do WSL ocupa no C: além do que há dentro dele. O arquivo só cresce: o que o zelador
-    apaga volta a ser usado pelo WSL, mas o C: só recebe de volta com a compactação (25/12/2026: C: parado em 97,2%
-    por 7 ciclos seguidos, com 114 GB liberados dentro)."""
+    """Quanto o arquivo de disco do WSL ocupa no C: além do que há dentro dele: o que o zelador apaga o WSL reaproveita, mas
+    não volta ao C: (25/12/2026: 97,2% por 7 ciclos seguidos). NÃO é o que a compactação devolve: ela só solta bloco de
+    32 MB inteiro livre — em 22/12, 16,4 e 16,0 GiB por vez. Devolver tudo exige recriar o WSL."""
     try:
         discos = [d.stat().st_size for d in base.glob("*/AppData/Local/wsl/*/ext4.vhdx")]
     except OSError:
@@ -922,7 +924,7 @@ def folga_do_vhdx(usado: int | None = None, base: Path = Path("/mnt/c/Users")) -
         return None
     usado = shutil.disk_usage("/").used if usado is None else usado
     return {"vhdx_gb": round(max(discos) / 1e9, 1), "usado_dentro_gb": round(usado / 1e9, 1),
-            "so_compactando_gb": round((max(discos) - usado) / 1e9, 1)}
+            "folga_dentro_gb": round((max(discos) - usado) / 1e9, 1)}
 
 
 def disco_pct(alvo: str = "/") -> float:
@@ -1067,7 +1069,7 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
                 c.acoes.append(f"repetido não apagado em {nome}: {f}")
         for chave, dest in inv.get("copias_sumidas_ou_divergentes", [])[:20]:
             c.falhar(f"cópia sumida/divergente na nuvem: {dest} {chave}")
-    if aplicar and not c.falhas and c.enviados:
+    if aplicar and not c.falhas and c.enviados[c.n_liberados:]:      # o marco já exportou o que ele liberou
         exp = A.exportar_indice(con, c.rc)      # o índice (com o que vai sair) em 2 provedores ANTES de apagar
         if not A.indice_exportado(exp):
             c.falhar(f"índice não exportado antes de liberar: {exp}")
@@ -1099,6 +1101,13 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
         status = "sem_efeito"
     elif aplicar and status == "ok" and depois >= max(PRESSAO_PCT, perfil.aviso_disco_pct):
         status = "insuficiente"                 # liberou, mas o disco segue sob pressão: não é «feito» (24/12/2026)
+    folga = folga_do_vhdx() if perfil.disco_alvo == "/mnt/c" else None
+    # 25/12/2026: o C: do it-campo não se mexe porque o arquivo do WSL não encolhe. Descontada essa folga, se ele já
+    # estaria abaixo do limite, o zelador fez a parte dele e repetir não adianta. Quem avisa do C: é o sensor `itcampo_saude`.
+    if status == "insuficiente" and folga:
+        t, u, _ = shutil.disk_usage(perfil.disco_alvo)
+        if (u - folga["folga_dentro_gb"] * 1e9) * 100 / t < max(PRESSAO_PCT, perfil.aviso_disco_pct):
+            status = "preso_no_vhdx"
     recusas = list(dict.fromkeys(c.rc.orcamento.recusas)) if c.rc.orcamento else []
     for m in recusas:
         A.journal(con, "recusado_prevoo", perfil.nome, m, c.id)
@@ -1114,7 +1123,7 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
         "nuvens_depois": A.estado_nuvens(c.rc) if c.nuvens_antes else {}, "acoes": c.acoes[:400],
         "lista_candidatos": [f"{r.classe}\t{a}\t{len(fs)}\t{t}" for r, a, fs, t, _ in c.candidatos][:2000],
     }
-    if perfil.disco_alvo == "/mnt/c" and (folga := folga_do_vhdx()):
+    if folga:
         rel["vhdx"] = folga
     con.execute("UPDATE ciclos SET fim=?, status=?, resumo=? WHERE id=?",
                 (A.agora(), status, json.dumps({k: v for k, v in rel.items() if k not in ("acoes", "lista_candidatos")},
@@ -1197,7 +1206,7 @@ def main(argv=None) -> int:
     rel = rodar(perfil, aplicar=a.aplicar, teto_gb=a.teto_gb)
     print(json.dumps({k: v for k, v in rel.items() if k not in ("acoes", "lista_candidatos")},
                      ensure_ascii=False, indent=1))
-    return 0 if rel["status"] == "ok" else 2
+    return 0 if rel["status"] in ("ok", "preso_no_vhdx") else 2
 
 
 if __name__ == "__main__":

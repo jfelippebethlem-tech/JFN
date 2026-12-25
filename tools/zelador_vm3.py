@@ -5,13 +5,14 @@
 ENVIA nada (quem envia, desde 21/12, é o perfil `vm3` de tools/zelador/zelador.py, que roda nela). 18/12 ela virou nó de captura e, em 21/12, tinha 129 GB de PDF e disco a 88%: a limpeza de cache não
 liberava nada e o arquivamento (E7, na VM-2/it-campo) seguia a ordem de chegada, com 162 mil na fila. Agora, no
 limiar, o zelador também passa à FRENTE do E7 os maiores PDFs que moram lá (4 mil arquivos = 18 GB); depois de
-guardados no HD2 com md5, a rotina `limpar_copias_vm3` apaga a cópia. Se ainda assim o disco ficar acima do limiar,
+guardados no HD2 com md5, a rotina `limpar_copias_vm3` apaga a cópia. Se ainda assim o disco ficar sob pressão,
 sai rc 2 — a rotina aparece como falha em vez de «feita».
 
     python -m tools.zelador_vm3 --ensaio
     python -m tools.zelador_vm3 --aplicar --se-precisar 80
 
-rc 0 = mediu (e limpou, se precisava); rc 2 = disco segue no limiar; rc 75 = não mediu (VM-3 inacessível).
+rc 0 = mediu (e limpou, se precisava); rc 2 = disco sob pressão depois de agir (≥ 80%); rc 75 = não mediu (VM-3
+inacessível) ou segue acima da meta sem pressão: volta sem gastar tentativa (quem envia é o perfil `vm3`, de hora em hora).
 """
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ MEDIR = "df --output=pcent,avail -B1 / | tail -1"
 
 
 # o E7 entra na fila com 80 (config/fluxo.yaml); 78 passa à frente sem furar o E4/E5, que saem antes de 60
+PRESSAO_PCT = 80.0                      # a mesma do zelador (`tools/zelador/zelador.py`)
 PRIORIDADE_NORMAL, PRIORIDADE_FRENTE, MAIORES = 80, 78, 3000
 
 
@@ -95,7 +97,12 @@ def rodar(aplicar: bool, limiar: float | None, ssh_fn=ssh, adiantar=adiantar_arq
     if depois is None:
         return 75, {**rel, "erro": "não mediu depois da limpeza"}
     rel.update(agiu=True, disco_pct_depois=depois[0], liberado_gb=round((depois[1] - antes[1]) / 1e9, 2))
-    return (2 if limiar is not None and depois[0] >= limiar else 0), rel
+    if limiar is None or depois[0] < limiar:
+        return 0, rel
+    if depois[0] >= max(PRESSAO_PCT, limiar):
+        return 2, rel
+    # 25/12/2026: 5 voltas em uma hora com 61% → 61%, até a quarentena; repetir em seguida não libera nada
+    return 75, {**rel, "motivo": f"acima da meta de {limiar:g}%, sem pressão: fica para a próxima rodada do zelador de lá"}
 
 
 def main(argv=None) -> int:

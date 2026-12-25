@@ -55,18 +55,21 @@ def test_nuvem_segue_com_o_prazo_curto():
 
 
 class _Muda(_Rc):
-    """Provedor que não responde (rc 1), ou que responde que não existe (rc 3)."""
-    def __init__(self, rc):
+    """Provedor que não responde (rc 1), ou que responde que não existe (rc 3) com a raiz viva ou fora do ar."""
+    def __init__(self, rc, raiz_viva=True):
         super().__init__(False)
-        self.rc = rc
+        self.rc, self.raiz_viva = rc, raiz_viva
 
     def _run(self, args, timeout=None):
+        if args[0] == "lsf" and self.raiz_viva:
+            return subprocess.CompletedProcess(args, 0, "frio/\n", "")
         return subprocess.CompletedProcess(args, self.rc, "", "timeout" if self.rc == 1 else "directory not found")
 
 
 def test_provedor_que_nao_responde_nao_prova_que_a_copia_sumiu():
     assert A.conferir_copia(_Muda(1), "hd2", "b", 3, "m", "s")[0] == "nao_conferida"
     assert A.conferir_copia(_Muda(3), "hd2", "b", 3, "m", "s")[0] == "sumida"
+    assert A.conferir_copia(_Muda(3, raiz_viva=False), "hd2", "b", 3, "m", "s")[0] == "nao_conferida"    # HD2 desmontado
     rc = _Muda(1)
     A.conferir_copia(rc, "hd2", "b", 3, "m", "s")
     rc.rc = 3                                             # a resposta seguinte não herda o motivo da anterior

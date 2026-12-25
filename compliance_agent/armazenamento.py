@@ -461,6 +461,9 @@ def _binario_rclone() -> str:
     return os.environ.get("JFN_RCLONE") or (str(loc) if loc.exists() else (shutil.which("rclone") or str(loc)))
 
 
+RAIZ_VALE_S = 300                       # a resposta da raiz do destino vale isto: o disco pode cair no meio de um ciclo de horas
+
+
 @dataclass
 class Rclone:
     binario: str = field(default_factory=_binario_rclone)
@@ -473,6 +476,7 @@ class Rclone:
     orcamento: Orcamento | None = field(default_factory=lambda: Orcamento())
     desistidos: set = field(default_factory=set)        # destinos que este ciclo desistiu de usar (fallback)
     falhas_seguidas: dict = field(default_factory=dict)
+    raizes: dict = field(default_factory=dict)          # destino → (respondeu com conteúdo?, quando)
 
     @staticmethod
     def args_do_remoto(args: list[str]) -> list[str]:
@@ -767,7 +771,6 @@ class Rclone:
         filtro = "/" + re.sub(r"([\\*?\[\]{}])", r"\\\1", arq)
         r = self._run(["lsjson", "--files-only", "--hash", *so, "--include", filtro, pasta], timeout=3600 if so else 600)
         self._registrar(nome, "listar", r)
-        # 3 e 4 são os códigos do rclone para pasta e arquivo inexistentes: ausência provada, como a listagem que responde
         if r.returncode not in (0, 3, 4):
             self.sem_resposta = f"rclone rc={r.returncode}: {(r.stderr or '').strip()[-200:]}"
         try:
@@ -775,7 +778,28 @@ class Rclone:
         except ValueError:
             self.sem_resposta = "listagem ilegível"
             return None
-        return next((i for i in itens if isinstance(i, dict) and i.get("Name") == arq), None)
+        achado = next((i for i in itens if isinstance(i, dict) and i.get("Name") == arq), None)
+        # 3 e 4 (pasta e arquivo inexistentes) e a listagem vazia são também o que se vê com o disco desmontado: só provam
+        # ausência se a raiz do destino responder com conteúdo (25/12/2026)
+        if achado is None and not self.sem_resposta and not self.raiz_responde(remoto):
+            self.sem_resposta = f"a raiz de {nome_remoto(remoto) or remoto} não respondeu ou está vazia"
+        return achado
+
+    def raiz_responde(self, remoto: str) -> bool:
+        """A raiz do destino de `remoto` está lá e tem conteúdo? Uma ida por destino, guardada por RAIZ_VALE_S."""
+        nome = nome_remoto(remoto)
+        raiz = (NUVENS["remotos"].get(nome or "") or {}).get("raiz")
+        if not raiz:
+            return False
+        viva, quando = self.raizes.get(nome, (False, None))
+        if quando is None or time.monotonic() - quando >= RAIZ_VALE_S:
+            if self.pode("acessivel", raiz) is not None:
+                return False
+            r = self._run(["lsf", "--max-depth", "1", raiz], timeout=300)
+            self._registrar(nome, "acessivel", r)
+            viva = r.returncode == 0 and bool((r.stdout or "").strip())
+            self.raizes[nome] = (viva, time.monotonic())
+        return viva
 
     def hash_baixando(self, remoto: str, tipo: str = "md5", nbytes: int = 0) -> str | None:
         nome, motivo = self._gate("hash_baixando", remoto, nbytes)
@@ -827,7 +851,11 @@ class Rclone:
             return False
         r = self._run(["lsf", "--max-depth", "1", base], timeout=300)
         self._registrar(nome, "acessivel", r)
-        return r.returncode == 0 or "directory not found" in (r.stderr or "")
+        if r.returncode == 0 or "directory not found" not in (r.stderr or ""):
+            return r.returncode == 0
+        # nuvem nova ainda sem a pasta serve de destino; disco local cuja raiz não aparece está desmontado, e o envio
+        # gravaria no ponto de montagem
+        return (NUVENS["remotos"].get(nome_remoto(base) or "") or {}).get("tipo") != "local" or self.raiz_responde(base)
 
 
 def _flags_envio(nome: str | None) -> list[str]:
@@ -1687,6 +1715,11 @@ def _prefixo_frio(nome: str) -> str:
     return (rel + "/") if rel else ""
 
 
+def _guarda_copia(con: sqlite3.Connection, destino: str, prefixo: str = "") -> bool:
+    return con.execute("SELECT 1 FROM copias WHERE destino=? AND status='ok' AND substr(chave, 1, ?)=? LIMIT 1",
+                       (destino, len(prefixo), prefixo)).fetchone() is not None
+
+
 def inventariar_nuvens(con: sqlite3.Connection, rc: Rclone, bases: dict[str, str] | None = None) -> dict:
     """Foto do que existe em cada remoto (rclone lsjson -R) e marca cópias do índice que sumiram/divergem."""
     bases = bases or {n: c["raiz"] for n, c in NUVENS["remotos"].items()}
@@ -1702,7 +1735,7 @@ def inventariar_nuvens(con: sqlite3.Connection, rc: Rclone, bases: dict[str, str
         # das 2 h do timeout e o «inventário de hd falhou» abortava o zelador da VM-1 antes de liberar (5/12/2026).
         # A divergência abaixo é por tamanho; hash da cópia é conferido no download da recuperação.
         itens = rc.listar(base, hash=NUVENS["remotos"].get(nome, {}).get("tipo") != "local")
-        if itens is None:
+        if itens is None or (not itens and _guarda_copia(con, nome)):    # vazio com cópias no índice = disco ou raiz fora
             out[nome] = "erro"
             continue
         con.execute("DELETE FROM remotos WHERE remoto=?", (nome,))
@@ -2187,6 +2220,8 @@ def consolidar_legado(con: sqlite3.Connection, rc: Rclone, aplicar: bool = False
 
     def lista(d: str) -> dict | None:
         itens = rc.listar(f"{DESTINOS[d]}/{maq}")
+        if d == principal and not itens and _guarda_copia(con, d, pref):
+            raise ErroArmazenamento(f"listagem do principal ({d}) falhou ou veio vazia, e o índice tem cópias lá — nada muda")
         return None if itens is None else {pref + i["Path"]: i for i in itens}
 
     def hs(i: dict) -> dict:

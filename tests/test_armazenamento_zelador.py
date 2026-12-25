@@ -2273,10 +2273,100 @@ def test_cache_do_frio_respeita_o_teto_e_poupa_o_que_acabou_de_chegar(amb, monke
     assert ficam(1e-9) == {"d.pdf"}
 
 
-def test_folga_do_vhdx_diz_o_que_so_a_compactacao_devolve(tmp_path):
+def test_folga_do_vhdx_e_o_que_o_arquivo_ocupa_alem_do_conteudo(tmp_path):
     d = tmp_path / "iterj" / "AppData" / "Local" / "wsl" / "ubuntu"
     assert Z.folga_do_vhdx(1, tmp_path) is None
     d.mkdir(parents=True)
     with open(d / "ext4.vhdx", "wb") as f:
         f.truncate(3_000_000_000)
-    assert Z.folga_do_vhdx(1_000_000_000, tmp_path) == {"vhdx_gb": 3.0, "usado_dentro_gb": 1.0, "so_compactando_gb": 2.0}
+    assert Z.folga_do_vhdx(1_000_000_000, tmp_path) == {"vhdx_gb": 3.0, "usado_dentro_gb": 1.0, "folga_dentro_gb": 2.0}
+
+
+def _hd(tmp_path, monkeypatch):
+    """rclone DE VERDADE com o destino numa pasta local (alias), como o hd2 no it-campo: (Rclone, raiz ainda por criar)."""
+    raiz, conf = tmp_path / "f" / "porta", tmp_path / "rclone.conf"
+    conf.write_text(f"[gdrive]\ntype = alias\nremote = {raiz}\n")
+    monkeypatch.setenv("RCLONE_CONFIG", str(conf))
+    monkeypatch.setitem(A.NUVENS["remotos"]["gdrive"], "tipo", "local")
+    return A.Rclone(orcamento=None), raiz
+
+
+@pytest.mark.skipif(not shutil.which("rclone"), reason="sem rclone")
+def test_raiz_que_nao_responde_nao_prova_ausencia(amb, tmp_path, monkeypatch):
+    """25/12/2026: o rclone devolve 3 («directory not found») tanto para a pasta que não existe quanto para o HD2 desmontado;
+    com o disco fora, todas as cópias dele viravam «sumida»."""
+    rc, raiz = _hd(tmp_path, monkeypatch)
+    alvo = "gdrive:frio/x/a.pdf"
+    assert rc.stat(alvo) is None and rc.sem_resposta                   # raiz ausente (F: desmontado)
+    assert A.conferir_copia(rc, "gdrive", "x/a.pdf", 1, "m", "s")[0] == "nao_conferida"
+    assert not rc.acessivel("gdrive:frio")                                # nem serve de destino: gravaria no ponto de montagem
+    raiz.mkdir(parents=True)
+    assert rc.stat(alvo) is None and rc.sem_resposta                   # raiz vazia prova tão pouco quanto a ausente
+    (raiz / "frio" / "x").mkdir(parents=True)
+    (raiz / "frio" / "x" / "outro.pdf").write_bytes(b"1")
+    rc.raizes.clear()                                                  # ciclo seguinte: a resposta é guardada por ciclo
+    assert rc.stat(alvo) is None and not rc.sem_resposta               # raiz viva: ausência provada
+    assert rc.stat("gdrive:frio/nao_existe/a.pdf") is None and not rc.sem_resposta
+    assert A.conferir_copia(rc, "gdrive", "x/a.pdf", 1, "m", "s")[0] == "sumida"
+    assert rc.acessivel("gdrive:frio")
+
+
+@pytest.mark.skipif(not shutil.which("rclone"), reason="sem rclone")
+def test_raiz_e_perguntada_uma_vez_e_de_novo_quando_a_resposta_envelhece(amb, tmp_path, monkeypatch):
+    rc, raiz = _hd(tmp_path, monkeypatch)
+    (raiz / "frio").mkdir(parents=True)
+    idas, run = [], rc._run
+    monkeypatch.setattr(rc, "_run", lambda args, timeout=None: idas.append(args) or run(args, timeout))
+    for n in "abc":
+        assert rc.stat(f"gdrive:frio/{n}.pdf") is None and not rc.sem_resposta
+    assert sum(a[0] == "lsf" for a in idas) == 1
+    raiz.rename(tmp_path / "desmontado")                               # o disco cai no meio do ciclo
+    monkeypatch.setattr(A, "RAIZ_VALE_S", 0)
+    assert rc.stat("gdrive:frio/a.pdf") is None and rc.sem_resposta
+
+
+def test_inventario_vazio_com_copias_no_indice_e_erro_e_nao_rebaixa(amb, monkeypatch):
+    nuvem, con, u = _guardada(amb)
+    out = A.inventariar_nuvens(con, nuvem, {"gdrive": "gdrive:"})       # listagem respondeu [], o índice diz que há cópia
+    assert out["gdrive"] == "erro" and _copia(con, u.chave)["status"] == "ok"
+    assert Z.inventario_falhou(con, out)[0]
+    monkeypatch.setattr(nuvem, "listar", lambda base, hash=True: [{"Path": "outra", "Size": 1}])
+    A.inventariar_nuvens(con, nuvem, {"gdrive": "gdrive:"})             # a raiz lista outra coisa: sumiu de fato
+    assert _copia(con, u.chave)["status"] == "sumida"
+
+
+def test_consolidar_legado_recusa_principal_vazio_com_copias_no_indice(amb, monkeypatch):
+    nuvem, con, u = _guardada(amb)
+    monkeypatch.setattr(nuvem, "listar", lambda base, hash=True:
+                        [{"Path": "x.pdf", "Size": 1, "Hashes": {"md5": "0" * 32}}] if base.startswith("r2") else [])
+    with pytest.raises(A.ErroArmazenamento, match="vazia"):
+        A.consolidar_legado(con, nuvem, maq="teste")
+    assert _copia(con, u.chave)["status"] == "ok"
+
+
+# ── 25/12/2026: C: parado com o WSL folgado, e o índice de 2 GB subindo três vezes por ciclo ─────────────────
+@pytest.mark.parametrize("folga,esperado", [(0.0, "insuficiente"), (30.0, "preso_no_vhdx")])
+def test_c_cheio_so_por_folga_do_vhdx_preso_no_vhdx(amb, monkeypatch, folga, esperado):
+    """O zelador do it-campo saía rc 2 para sempre (C: em 97,2% por 7 ciclos): o que libera fica dentro do vhdx. Só deixa
+    de ser falha quando, descontada essa folga, o disco já estaria abaixo do limite."""
+    tmp, raiz = amb
+    monkeypatch.setattr(Z, "disco_pct", lambda alvo="/": 97.0)
+    monkeypatch.setattr(Z, "folga_do_vhdx", lambda: {"folga_dentro_gb": folga})
+    monkeypatch.setattr(Z.shutil, "disk_usage", lambda p: shutil._ntuple_diskusage(int(100e9), int(97e9), int(3e9)))
+    nuvem, con = NuvemFalsa(tmp / "nuvem"), A.conectar()
+    perfil = Z.Perfil("teste", raizes=[Z.Raiz(raiz, "quarentena", idade_dias=1)], disco_alvo="/mnt/c")
+    Z.rodar(perfil, aplicar=False, rc=nuvem, con=con, avisar_fn=lambda t: True)
+    rel = Z.rodar(perfil, aplicar=True, rc=nuvem, con=con, avisar_fn=lambda t: True)
+    assert rel["liberado_gb"] >= 0 and rel["status"] == esperado
+
+
+def test_indice_nao_sobe_de_novo_se_o_marco_ja_liberou_tudo(amb, monkeypatch):
+    tmp, raiz = amb
+    nuvem, con = NuvemFalsa(tmp / "nuvem"), A.conectar()
+    perfil = Z.Perfil("teste", raizes=[Z.Raiz(raiz, "quarentena", idade_dias=1)], aviso_disco_pct=101, liberar_a_cada_gb=1e-9)
+    Z.rodar(perfil, aplicar=False, rc=nuvem, con=con, avisar_fn=lambda t: True)
+    vezes, exportar = [], A.exportar_indice
+    monkeypatch.setattr(A, "exportar_indice", lambda *a, **k: vezes.append(1) or exportar(*a, **k))
+    rel = Z.rodar(perfil, aplicar=True, rc=nuvem, con=con, avisar_fn=lambda t: True)
+    marcos = sum(a.startswith("marco:") for a in rel["acoes"])
+    assert rel["status"] == "ok" and marcos and len(vezes) == marcos + 1       # os marcos e a exportação final

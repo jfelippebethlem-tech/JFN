@@ -163,13 +163,17 @@ def test_condicao_de_dia_da_semana(raiz, monkeypatch):
                     Resultado(efeito={"rotina": "domingo", "pulado": "condicao"})) is False
 
 
-def test_trava_ocupada_e_transitoria(raiz, monkeypatch):
+def test_trava_ocupada_e_adiada_sem_gastar_tentativa(raiz, monkeypatch):
+    """25/12/2026: a rotina das 4h do zelador gastou 5 tentativas em 40 min esperando a de hora em hora (rodadas de 1h30 a 2h24
+    com a MESMA trava) e foi à quarentena. Esperar a irmã acabar não é falha."""
     import fcntl
+
+    from compliance_agent.fluxo.fila import Adiado
     _grafo(raiz, monkeypatch, travada=dict(comando=[PY, "-c", "print('ok')"], trava="data/locks/x.lock"))
     (raiz / "data/locks").mkdir(parents=True)
     with open(raiz / "data/locks/x.lock", "a") as fh:
         fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        with pytest.raises(L.FalhaTransitoria, match="ocupada"):
+        with pytest.raises(Adiado, match="ocupada"):
             L.handler({"rotina": "travada"}, _ctx("travada"))
     assert _rodar("travada")[1] is True
 
