@@ -7,6 +7,7 @@ O cache do painel e os ajudantes (`_ro`, `_cache_calc`…) continuam em `rotas/i
 (o materializador e os testes redirecionam aqueles nomes naquele módulo)."""
 from __future__ import annotations
 
+import json
 import sqlite3
 
 from fastapi import APIRouter
@@ -91,6 +92,25 @@ def api_doerj_tac_recorrente(top: int = 5000):
                          # fornecedores por sinal (o mecanismo "contrato venceu → TAC" tem KPI próprio no painel)
                          "por_sinal": {k: sum(1 for v in sinais.values() if any(x["sinal"] == k for x in v))
                                        for k in sorted({x["sinal"] for v in sinais.values() for x in v})}})
+
+
+@router.get("/api/doerj/tac_irregularidades")
+def api_doerj_tac_irregularidades(limite: int = TETO_LISTA):
+    """Irregularidades termo a termo nos Termos de Ajuste de Contas: cada termo do DOERJ confrontado com os outros termos,
+    a OB paga, os contratos, as sanções e a Receita. Materializado por compliance_agent.tac_irregularidades (cruzador 23:00).
+    Indício a confirmar nos autos; o valor é o dos termos ou o pago, como o texto de cada linha diz. Sem arquivo = INDISPONÍVEL."""
+    from compliance_agent.tac_irregularidades import FORCA, ROTULO
+    try:
+        d = json.loads((RAIZ / "data" / "tac_irregularidades.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return JSONResponse({"ok": True, "estado": "INDISPONIVEL", "aviso": "cálculo ainda não rodou", "itens": []})
+    itens = [{"forca": FORCA[a["nivel"]], "irregularidade": ROTULO[a["regra"]], "fornecedor": a["empresa"], "cnpj": a["cnpj"],
+              "orgao": a["orgao"], "valor": a["valor"], "n": len(a["termos"]), "detalhe": a["texto"], "conferir": a["conferir"],
+              "processos": ", ".join(dict.fromkeys(t["processo"] for t in a["termos"] if t["processo"])),
+              "obs": ", ".join(o["ob"] for o in a["obs"] if o["ob"])} for a in d["achados"]]
+    por = [{"irregularidade": ROTULO[k], "casos": v["casos"], "valor": v["valor"]} for k, v in d["por_regra"].items()]
+    return JSONResponse({"ok": True, "estado": "PENDENTE", "gerado_em": d["gerado_em"], "cobertura": d["cobertura"], "total": len(itens),
+                         "por_regra": por, "itens": itens[:max(1, min(int(limite or TETO_LISTA), TETO_LISTA))]})
 
 
 @router.get("/api/imprensa/orgaos")

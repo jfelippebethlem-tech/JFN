@@ -1065,6 +1065,39 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  tac.irregularidades:
+    modulo: compliance_agent/tac_irregularidades.py
+    simbolo: apurar
+    afirma: Indício de irregularidade em cada Termo de Ajuste de Contas (pago duas vezes, empresa punida na assinatura, dívida
+      de mais de cinco anos, contrato em vigor na mesma unidade, mês pago sem termo publicado e outras cinco regras)
+    fonte:
+    - doerj_tac
+    - ob_orcamentaria_siafe
+    - contratos_tcerj
+    - sancoes_federais
+    - receita_credor
+    grava: data/tac_irregularidades.json (cruzador noturno)
+    consome:
+    - rotas/intel_contratacao.py
+    manchete: false
+    controle_positivo: tests/test_tac_irregularidades.py::test_mesmo_valor_em_dois_processos_pagos
+    controle_negativo: tests/test_tac_irregularidades.py::test_meses_ou_unidades_diferentes_nao_repetem
+    hipoteses_inocentes:
+    - hipotese: ordem devolvida pelo banco e refeita não é pagamento repetido
+      excluida_por: compliance_agent/dominio/pagamento.py:ob_paga_sql
+    - hipotese: o contrato em vigor cobre outra unidade (UPA I não é a UPA II)
+      excluida_por: compliance_agent/tac_irregularidades.py:contrato_vigente
+    - hipotese: a sanção não alcança o Estado do RJ
+      excluida_por: compliance_agent/sancao_abrangencia.py:veda_ente
+    - hipotese: serviço dividido entre equipes ou setores no mesmo mês
+      excluida_por: null
+    dominio: Termos de Ajuste de Contas publicados no DOERJ
+    fp_medida: null
+    estado: ativo
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   det.C9TacFornecedor:
     modulo: compliance_agent/detectores/c9_tac_fornecedor.py
     simbolo: C9TacFornecedor

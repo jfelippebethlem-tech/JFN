@@ -1,0 +1,168 @@
+# -*- coding: utf-8 -*-
+"""Cada regra com um caso que acende e outro que não pode acender (25/12/2026)."""
+import sqlite3
+from datetime import date
+
+import pytest
+
+from compliance_agent import tac_irregularidades as T
+
+OBJ = "Tem por objeto a indenização pela prestação de serviços de {s}, para o {u}, no período de 01/{m}/{a} a 28/{m}/{a}, conforme solicitado"
+
+
+@pytest.fixture()
+def con():
+    c = sqlite3.connect(":memory:")
+    c.executescript("""
+      CREATE TABLE doerj_tac(data_doe, numero_tac, orgao, fornecedor, cnpj, valor REAL, processo, objeto, data_assinatura);
+      CREATE TABLE ob_orcamentaria_siafe(processo, numero_ob, data_emissao, valor REAL, credor, nome_credor, competencia, ug_emitente,
+        status, status_envio, tipo_regularizacao);
+      CREATE TABLE contratos_tcerj(cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo);
+      CREATE TABLE receita_credor(cnpj, abertura_empresa);
+      CREATE TABLE sancoes_federais(cadastro, cpf_cnpj, nome, categoria, data_inicio, data_fim, orgao, uf, fundamentacao, abrangencia,
+        esfera_sancionador, data_publicacao);""")
+    return c
+
+
+def tac(c, n, valor, *, emp="ALFA SERVICOS LTDA", cnpj="11111111000191", s="informática", u="Hospital Estadual Getúlio Vargas - HEGV", m="04", a="2026",
+        doe="2026-06-10", ass="01/06/2026", obj=None, num=None):
+    c.execute("INSERT INTO doerj_tac VALUES (?,?,?,?,?,?,?,?,?)", (doe, num or f"{n}/2026", "Fundação Saúde do Estado do Rio de Janeiro", emp, cnpj, valor,
+                                                                 f"SEI-080002/{n:06d}/2026", obj or OBJ.format(s=s, u=u, m=m, a=a), ass))
+
+
+def ob(c, n, valor, dia="10/06/2026", *, num="2026OB1", cnpj="11111111000191", nome="ALFA SERVICOS LTDA", comp="04/2026", envio="Processado e Pago"):
+    c.execute("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+              (f"SEI-080002/{n:06d}/2026", num, dia, valor, cnpj, nome, comp, "294200", "Contabilizado", envio, ""))
+
+
+def regras(c):
+    ts = T.termos(c)
+    p = T.pagamentos(c, {t["processo"] for t in ts})
+    return {a["regra"]: a for a in T.repetidos(ts, p) + T.do_processo(ts, p) + T.divida_antiga(ts) + T.contrato_vigente(c, ts) + T.da_empresa(c, ts)}
+
+
+def test_mesmo_valor_em_dois_processos_pagos(con):
+    tac(con, 1, 59425.0)
+    tac(con, 2, 59425.0)
+    ob(con, 1, 59425.0)
+    assert "pago_em_dobro" not in regras(con)                       # o segundo ainda não foi pago
+    ob(con, 2, 59425.0, num="2026OB2", envio="Erro no Pagamento")
+    assert "pago_em_dobro" not in regras(con)                       # devolvida pelo banco não é paga
+    ob(con, 2, 59425.0, num="2026OB3")
+    assert regras(con)["pago_em_dobro"]["valor"] == 59425.0
+
+
+def test_meses_ou_unidades_diferentes_nao_repetem(con):
+    tac(con, 1, 59425.0)
+    tac(con, 2, 59425.0, m="05")
+    tac(con, 3, 59425.0, u="Hospital Estadual Carlos Chagas - HECC")
+    for n in (1, 2, 3):
+        ob(con, n, 59425.0)
+    assert not {"pago_em_dobro", "dois_termos_no_mes"} & set(regras(con))
+
+
+def test_republicacao_do_mesmo_termo_conta_uma_vez(con):
+    tac(con, 1, 59425.0)
+    tac(con, 1, 59425.0, doe="2026-06-20")
+    assert len(T.termos(con)) == 1
+
+
+def test_meses_pagos_sem_termo(con):
+    tac(con, 1, 300000.0)
+    ob(con, 1, 300000.0)
+    ob(con, 1, 900000.0, num="2026OB2", cnpj="22222222000191", nome="OUTRA LTDA", comp="05/2026")     # outra empresa: não conta
+    assert "meses_sem_termo" not in regras(con)
+    ob(con, 1, 310000.0, num="2026OB3", comp="05/2026")
+    a = regras(con)["meses_sem_termo"]
+    assert a["valor"] == 310000.0 and "05/2026" in a["texto"]
+
+
+def test_pago_antes_de_assinar(con):
+    tac(con, 1, 1000.0)
+    ob(con, 1, 1000.0, "31/05/2026")
+    assert "pago_sem_assinatura" in regras(con)
+    con.execute("UPDATE ob_orcamentaria_siafe SET data_emissao = '01/06/2026'")
+    assert "pago_sem_assinatura" not in regras(con)
+
+
+def test_divida_com_mais_de_cinco_anos(con):
+    tac(con, 1, 14e6, obj="Reconhecimento de que a empresa prestou os serviços nos períodos de 01 a 31/01/2019 e de 01 a 28/02/2019", ass="23/07/2025")
+    a = regras(con)["divida_antiga"]
+    assert "02/2019" in a["texto"]
+    con.execute("UPDATE doerj_tac SET data_assinatura = '10/01/2024'")
+    assert "divida_antiga" not in regras(con)
+
+
+def test_contrato_so_e_vigente_quando_cita_a_unidade(con):
+    tac(con, 1, 1000.0, s="limpeza hospitalar")
+    con.execute("INSERT INTO contratos_tcerj VALUES ('11111111000191','FUNDAÇÃO SAÚDE','LIMPEZA HOSPITALAR NAS UNIDADES','01/01/2026','31/12/2026','Ativo','1','p')")
+    r = regras(con)
+    assert "contrato_paralelo" in r and "contrato_vigente" not in r
+    con.execute("UPDATE contratos_tcerj SET objeto = 'LIMPEZA HOSPITALAR NO HOSPITAL ESTADUAL GETULIO VARGAS'")
+    assert "contrato_vigente" in regras(con)
+    con.execute("UPDATE contratos_tcerj SET vig_fim = '10/04/2026'")
+    assert not {"contrato_paralelo", "contrato_vigente"} & set(regras(con))
+
+
+def test_upa_i_nao_e_a_upa_ii(con):
+    tac(con, 1, 1000.0, s="apoio assistencial", u="UPA 24h Campo Grande I")
+    con.execute("INSERT INTO contratos_tcerj VALUES ('11111111000191','FUNDAÇÃO SAÚDE','APOIO ASSISTENCIAL - UPA CAMPO GRANDE II','01/01/2026','31/12/2026','Ativo','1','p')")
+    assert "contrato_vigente" not in regras(con)
+    con.execute("UPDATE contratos_tcerj SET objeto = 'APOIO ASSISTENCIAL - UPA CAMPO GRANDE I'")
+    assert "contrato_vigente" in regras(con)
+
+
+def test_nome_da_unidade_tem_de_vir_inteiro(con):
+    tac(con, 1, 1000.0, s="limpeza", u="Hospital Estadual Ricardo Cruz")
+    con.execute("INSERT INTO contratos_tcerj VALUES ('11111111000191','FUNDAÇÃO SAÚDE','LIMPEZA NAS UPAS DE SANTA CRUZ, IRAJÁ E RICARDO DE ALBUQUERQUE','01/01/2026','31/12/2026','Ativo','1','p')")
+    assert "contrato_vigente" not in regras(con)
+    con.execute("UPDATE contratos_tcerj SET objeto = 'LIMPEZA NO HOSPITAL ESTADUAL DR. RICARDO CRUZ'")
+    assert "contrato_vigente" in regras(con)
+
+
+def test_fundacao_saude_nao_e_unidade():
+    assert T._rx_unidade("FUNDACAO SAUDE") is None
+    assert T._rx_unidade("UPA 24H CAMPO GRANDE I").search("UPA CAMPO GRANDE I, IRAJA")
+
+
+def test_sancao_so_quando_alcanca_o_estado(con):
+    tac(con, 1, 1000.0)
+    con.execute("INSERT INTO sancoes_federais VALUES ('CNEP','11111111000191','ALFA','Publicação extraordinária da decisão condenatória','2021-01-01',NULL,"
+                "'Petróleo Brasileiro S.A.','','LEI 12846',NULL,'FEDERAL',NULL)")
+    assert "sancionada" not in regras(con)                          # publicação não impede contratar
+    con.execute("INSERT INTO sancoes_federais VALUES ('CEIS','11111111000191','ALFA','Declaração de Inidoneidade sem prazo determinado','2022-10-07',NULL,"
+                "'Controladoria Geral do Estado do Rio de Janeiro - CGE-RJ','RJ','LEI 8666 - ART. 88, II','Na Esfera e no Poder do órgão sancionador','ESTADUAL','2022-10-07')")
+    assert "CGE-RJ" in regras(con)["sancionada"]["texto"]
+
+
+def test_empresa_nova(con):
+    tac(con, 1, 1000.0)
+    con.execute("INSERT INTO receita_credor VALUES ('11111111000191','2025-12-01')")
+    assert "empresa_nova" in regras(con)
+    con.execute("UPDATE receita_credor SET abertura_empresa = '2020-12-01'")
+    assert "empresa_nova" not in regras(con)
+
+
+def test_datas():
+    assert T._dia("05/03/2026") == T._dia("2026-03-05") == date(2026, 3, 5) and T._dia("") is None
+
+
+def test_rota_sem_arquivo_diz_indisponivel_e_com_arquivo_da_rotulo(tmp_path, monkeypatch, con):
+    import json
+
+    from rotas import intel_contratacao as R
+    monkeypatch.setattr(R, "RAIZ", tmp_path)
+    vazio = json.loads(R.api_doerj_tac_irregularidades().body)
+    assert vazio["estado"] == "INDISPONIVEL" and vazio["itens"] == []
+    from compliance_agent.tac_irregularidades import FORCA, NIVEL, ROTULO, apurar
+    monkeypatch.setattr(T, "com_cnpj", lambda c, ts: None)            # o cadastro da Receita não existe nesta base de teste
+    assert set(ROTULO) == set(NIVEL) and set(NIVEL.values()) == set(FORCA)
+    tac(con, 1, 9000.0)
+    tac(con, 2, 9000.0)
+    ob(con, 1, 9000.0)
+    ob(con, 2, 9000.0)
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "tac_irregularidades.json").write_text(json.dumps(apurar(con)))
+    d = json.loads(R.api_doerj_tac_irregularidades().body)
+    x = next(i for i in d["itens"] if i["irregularidade"] == "Pago duas vezes")
+    assert x["forca"] == "Forte" and x["n"] == 2 and len(x["processos"].split(", ")) == 2 and d["total"] == len(d["itens"])

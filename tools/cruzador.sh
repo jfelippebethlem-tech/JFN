@@ -29,6 +29,8 @@ $PRIO timeout 600 $PY -m tools.doerj_tac_recorrente --top 5 >> "$LOG" 2>&1; say 
 $PRIO timeout 1500 $PY -m tools.doerj_tac_favorecimento --top 5 >> "$LOG" 2>&1; say "doerj_tac_favorecimento rc=$?"
 # 1e) contratadas da FSERJ (contrato + TAC) com sócio na folha da saúde estadual → fserj_socio_agente
 $PRIO timeout 600 $PY -m tools.fserj_socio_agente --top 5 >> "$LOG" 2>&1; say "fserj_socio_agente rc=$?"
+# 1f) irregularidades TERMO A TERMO nos TACs (pago duas vezes, empresa punida, dívida antiga, contrato em vigor…) → data/tac_irregularidades.json
+$PRIO timeout 1200 $PY -m compliance_agent.tac_irregularidades >> "$LOG" 2>&1; say "tac_irregularidades rc=$?"
 # 2) concentração por grupo econômico nas 60 maiores UGs (cartel oculto) — DuckDB pesado, mas SOZINHO à noite
 $PRIO timeout 1800 $PY - >> "$LOG" 2>&1 <<'PYEOF'
 from compliance_agent import grafo_cartel as gc

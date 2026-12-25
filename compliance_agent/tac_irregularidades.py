@@ -1,0 +1,333 @@
+# -*- coding: utf-8 -*-
+"""Irregularidades TERMO A TERMO nos Termos de Ajuste de Contas do Diário Oficial (25/12/2026). Sem IA, só leitura.
+
+Dono: «se debruçar bem em destrinchar os tacs e verificar diversas irregularidades». Os outros módulos olham a EMPRESA
+(`tools/doerj_tac_favorecimento`), a sequência de meses (`tac_pago.cadeias`), quem trabalha (`pessoas_tac`) e a apuração
+(`tac_apuracao`). Aqui cada termo é confrontado com os outros termos, com a Ordem Bancária paga, com os contratos e com a Receita:
+
+  pago_em_dobro        mesma empresa, serviço, unidade e mês, em processos diferentes, com o MESMO valor e os dois pagos
+  dois_termos_no_mes   idem, com valores diferentes: pode ser serviço dividido (equipes, setores) ou parte repetida
+  meses_sem_termo      o processo pagou à empresa mais do que os termos publicados somam, em mais meses do que eles citam
+  pago_sem_assinatura  a ordem bancária saiu antes da data de assinatura do termo
+  contrato_vigente     havia contrato da mesma empresa e serviço, citando a MESMA unidade, valendo em todo o período indenizado
+  contrato_paralelo    idem, sem o contrato dizer a unidade: por contrato, quanto a empresa recebeu por fora dele
+  empresa_nova         a empresa tinha menos de um ano quando começou o serviço indenizado
+  sancionada           sanção que alcança o Estado do RJ valia na assinatura
+  divida_antiga        o termo reconhece serviço terminado há mais de cinco anos (Decreto 20.910/1932: prescrição em cinco anos)
+  pago_com_atraso      mais de um ano entre o fim do serviço e o primeiro pagamento
+
+Cuidados aprendidos no ensaio: ordens iguais no mesmo dia costumam ser MESES diferentes (olhar a competência); ordem devolvida
+pelo banco e refeita não é pagamento repetido (`ob_paga_sql` já a exclui); o processo pode pagar também a outra empresa (só conta
+o credor do termo). Indício não é acusação: `nivel` diz o que falta conferir nos autos.
+
+    python -m compliance_agent.tac_irregularidades [--saida data/tac_irregularidades.json]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sqlite3
+import sys
+from collections import defaultdict
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+from compliance_agent import tac_pago as TP
+from compliance_agent.dominio import processo_id as PID
+from compliance_agent.dominio.pagamento import ob_paga_sql
+from compliance_agent.nome_empresa import nome_empresa
+
+RAIZ = Path(__file__).resolve().parents[1]
+NIVEL = {"pago_em_dobro": "forte", "sancionada": "forte", "pago_sem_assinatura": "medio", "contrato_vigente": "medio",
+         "divida_antiga": "medio", "meses_sem_termo": "medio", "contrato_paralelo": "a_conferir", "dois_termos_no_mes": "a_conferir", "empresa_nova": "a_conferir", "pago_com_atraso": "a_conferir"}
+ROTULO = {"pago_em_dobro": "Pago duas vezes", "sancionada": "Empresa punida na assinatura", "pago_sem_assinatura": "Pago antes de assinar",
+          "contrato_vigente": "Tinha contrato na mesma unidade", "divida_antiga": "Dívida com mais de 5 anos", "meses_sem_termo": "Meses pagos sem termo publicado",
+          "contrato_paralelo": "Recebeu por fora de contrato em vigor", "dois_termos_no_mes": "Dois termos no mesmo mês",
+          "empresa_nova": "Empresa com menos de um ano", "pago_com_atraso": "Pago mais de um ano depois"}
+FORCA = {"forte": "Forte", "medio": "Médio", "a_conferir": "A conferir"}
+FOLGA = 1.02                 # o pago pode passar do publicado por arredondamento e reajuste mínimo
+DIAS_NOVA, DIAS_ATRASO, ANOS_PRESCRICAO = 365, 365, 5
+PISO_DOBRO = 5000.0          # abaixo disso o valor igual costuma ser preço de tabela por paciente (caixa cirúrgica)
+_RX_DATA = re.compile(r"(?<![\d/])(?:(\d{1,2})/)?(\d{1,2})/((?:20)\d{2})(?!\d)")
+_RX_SERVICO = re.compile(r"PRESTACAO DE(?: SERVICOS?)?(?: DE| DO| DA)? (.{4,90}?)(?:,| PARA | NO PERIODO| REFERENTE| NO HOSPITAL|$)")
+_VAZIAS = {"PARA", "COMO", "PELA", "PELO", "SERVICO", "SERVICOS", "PRESTACAO", "FORNECIMENTO", "CONTRATACAO", "EMPRESA", "ESPECIALIZADA",
+           "HOSPITAL", "ESTADUAL", "UNIDADE", "UNIDADES", "ESTADO", "JANEIRO", "SAUDE", "FUNDACAO", "INCLUINDO", "ATENDER", "NECESSIDADES"}
+
+
+def _dia(s) -> date | None:
+    s = str(s or "").strip()[:10]
+    for f in ("%d/%m/%Y", "%Y-%m-%d", "%Y%m%d"):
+        try:
+            return datetime.strptime(s, f).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _palavras(t: str | None) -> frozenset[str]:
+    return frozenset(p for p in re.findall(r"[A-Z]{4,}", TP._maiusculas(t or "")) if p not in _VAZIAS)
+
+
+def _mes_de(competencia) -> int | None:
+    m = re.fullmatch(r"(\d{2})/(\d{4})", str(competencia or "").strip())
+    return int(m[2]) * 12 + int(m[1]) - 1 if m else None
+
+
+def termos(con: sqlite3.Connection) -> list[dict]:
+    """Um dict por termo publicado; republicação do mesmo termo (processo, número e valor) conta uma vez, na 1ª data."""
+    vistos, out = set(), []
+    for doe, num, org, forn, cnpj, valor, proc, obj, ass in con.execute(
+            "SELECT data_doe, numero_tac, orgao, fornecedor, cnpj, valor, processo, objeto, data_assinatura FROM doerj_tac "
+            "WHERE fornecedor IS NOT NULL AND valor > 0 ORDER BY data_doe"):
+        k = PID.chave_processo(proc or "")
+        t = TP._maiusculas(obj or "")
+        per, uni, serv = TP._periodo(t), TP._RX_UNIDADE.search(t), _RX_SERVICO.search(t)
+        # sem número, só é republicação se o período também for o mesmo
+        ch = (k, num or per or (obj or "")[:120], round(valor, 2))
+        if not k or ch in vistos:
+            continue
+        vistos.add(ch)
+        nome, sigla = TP._unidade(uni.group(1).strip(" ,.-")) if uni else (None, None)
+        out.append({"processo": k, "numero": num, "doe": doe, "assinado": _dia(ass), "orgao": org, "empresa": forn, "chave": nome_empresa(forn),
+                    "cnpj": cnpj, "valor": round(valor, 2), "periodo": per, "unidade": sigla or nome,
+                    "servico": _palavras(serv.group(1)) if serv else frozenset(), "objeto": obj})
+    return out
+
+
+def pagamentos(con: sqlite3.Connection, processos: set[str]) -> dict[str, list[dict]]:
+    """{processo: ordens bancárias PAGAS}, com credor e competência."""
+    out: dict[str, list[dict]] = defaultdict(list)
+    for proc, ob, em, v, cred, nome, comp, ug in con.execute(
+            "SELECT processo, numero_ob, data_emissao, valor, credor, nome_credor, competencia, ug_emitente FROM ob_orcamentaria_siafe "
+            f"WHERE coalesce(processo,'') <> '' AND {ob_paga_sql(con)}"):
+        k = PID.chave_processo(proc)
+        if k in processos:
+            out[k].append({"ob": ob, "ug": ug, "dia": _dia(em), "valor": float(v or 0), "cnpj": re.sub(r"\D", "", str(cred or "")),
+                           "chave": nome_empresa(nome or ""), "mes": _mes_de(comp)})
+    return out
+
+
+def _do_credor(t: dict, obs: list[dict]) -> list[dict]:
+    """As ordens pagas à empresa do termo, pelo CNPJ (raiz) ou pelo nome; outra empresa no mesmo processo fica fora."""
+    raiz = (t["cnpj"] or "")[:8]
+    return [o for o in obs if (raiz and o["cnpj"][:8] == raiz) or o["chave"] == t["chave"]]
+
+
+def _achado(regra: str, ts: list[dict], valor: float, texto: str, conferir: str, obs: list[dict] = ()) -> dict:
+    return {"regra": regra, "nivel": NIVEL[regra], "empresa": ts[0]["empresa"], "cnpj": next((t["cnpj"] for t in ts if t["cnpj"]), None),
+            "orgao": ts[0]["orgao"], "valor": round(valor, 2), "texto": texto, "conferir": conferir,
+            "termos": [{"processo": t["processo"], "numero": t["numero"], "doe": t["doe"], "valor": t["valor"]} for t in ts],
+            "obs": [{"ob": o["ob"], "ug": o["ug"], "dia": str(o["dia"] or ""), "valor": round(o["valor"], 2)} for o in obs]}
+
+
+def repetidos(ts: list[dict], pagos: dict[str, list[dict]]) -> list[dict]:
+    grupos: dict[tuple, list[dict]] = defaultdict(list)
+    for t in ts:
+        if t["periodo"] and t["unidade"] and t["servico"]:
+            grupos[t["chave"], t["unidade"], t["servico"], t["periodo"]].append(t)
+    out = []
+    for (_, uni, _, per), g in grupos.items():
+        if len({t["processo"] for t in g}) < 2:
+            continue
+        mes = TP._mes(per[0])
+        for v in sorted({t["valor"] for t in g}):
+            iguais = list({t["processo"]: t for t in g if t["valor"] == v}.values())
+            ob = {t["processo"]: _do_credor(t, pagos.get(t["processo"], [])) for t in iguais}
+            iguais = [t for t in iguais if ob[t["processo"]]]
+            if len(iguais) > 1 and v >= PISO_DOBRO:
+                out.append(_achado("pago_em_dobro", iguais, v * (len(iguais) - 1),
+                                   f"O mesmo serviço em {uni}, de {mes}, foi pago em {len(iguais)} processos, com o mesmo valor em cada um.",
+                                   "Comparar as notas fiscais e os atestos dos processos: nota igual prova a repetição; notas diferentes podem ser lotes distintos.",
+                                   [o for t in iguais for o in ob[t["processo"]]]))
+        if len({t["valor"] for t in g}) > 1:
+            out.append(_achado("dois_termos_no_mes", g, sum(t["valor"] for t in g) - max(t["valor"] for t in g),
+                               f"{len(g)} termos para o mesmo serviço em {uni}, de {mes}, com valores diferentes.",
+                               "Ver se cada termo cobre equipe ou setor diferente; repetição de posto ou plantão entre eles é pagamento em dobro."))
+    return out
+
+
+def do_processo(ts: list[dict], pagos: dict[str, list[dict]]) -> list[dict]:
+    por: dict[tuple, list[dict]] = defaultdict(list)
+    for t in ts:
+        por[t["processo"], t["chave"]].append(t)
+    out = []
+    for (k, _), g in por.items():
+        obs = sorted(_do_credor(g[0], pagos.get(k, [])), key=lambda o: o["dia"] or date.max)
+        if not obs:
+            continue
+        pub, pago = sum(t["valor"] for t in g), sum(o["valor"] for o in obs)
+        meses = {o["mes"] for o in obs if o["mes"]}
+        citados = {m for t in g if t["periodo"] for m in range(t["periodo"][0], t["periodo"][1] + 1)}
+        if pago > pub * FOLGA + 1 and citados and meses - citados:
+            fora = [o for o in obs if o["mes"] and o["mes"] not in citados]
+            if fora:
+                out.append(_achado("meses_sem_termo", g, sum(o["valor"] for o in fora),
+                                   f"Pago {_moeda(pago)} e publicado {_moeda(pub)}; meses pagos sem termo localizado: {', '.join(TP._mes(m) for m in sorted(meses - citados))}.",
+                                   "Procurar no processo o termo desses meses: a publicação pode reunir vários ou não ter sido lida.", fora))
+        if len(g) == 1:                      # com vários termos não se sabe qual ordem é de qual
+            t, prim = g[0], obs[0]["dia"]
+            casa = 0.80 <= pago / pub <= FOLGA
+            if casa and t["assinado"] and prim and prim < t["assinado"] and (t["assinado"] - prim).days < 730:
+                out.append(_achado("pago_sem_assinatura", g, pago, f"Pago em {prim:%d/%m/%Y}; o termo só foi assinado em {t['assinado']:%d/%m/%Y}.",
+                                   "Conferir no SEI a data da assinatura eletrônica: o Diário pode trazer a data errada.", obs))
+            if casa and t["periodo"] and prim:
+                fim = t["periodo"][1]
+                dias = (prim - date(fim // 12, fim % 12 + 1, 28)).days
+                if dias > DIAS_ATRASO:
+                    out.append(_achado("pago_com_atraso", g, pago, f"Serviço até {TP._mes(fim)}, pago só em {prim:%d/%m/%Y} ({dias} dias).",
+                                       "Ver quem segurou o processo e se houve juros ou reconhecimento de dívida de ano anterior.", obs))
+    return out
+
+
+def divida_antiga(ts: list[dict]) -> list[dict]:
+    """Serviço cujo mês mais recente citado no objeto terminou mais de cinco anos antes da assinatura (ou da publicação)."""
+    out = []
+    for t in ts:
+        ref = t["assinado"] or _dia(t["doe"])
+        meses = [int(a) * 12 + int(m) - 1 for _, m, a in _RX_DATA.findall(t["objeto"] or "") if 1 <= int(m) <= 12]
+        fim = t["periodo"][1] if t["periodo"] else max(meses, default=None)
+        if ref and fim and ref.year * 12 + ref.month - 1 - fim > ANOS_PRESCRICAO * 12:
+            out.append(_achado("divida_antiga", [t], t["valor"], f"Termo de {ref:%d/%m/%Y} reconhece serviço que terminou em {TP._mes(fim)}, há mais de {ANOS_PRESCRICAO} anos.",
+                               "Ver no processo o que interrompeu a prescrição (pedido da empresa, reconhecimento anterior, ação) e o parecer jurídico."))
+    return out
+
+
+def _moeda(v: float) -> str:
+    return "R$ " + f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+_FORA_DO_NOME = {"UPA", "HOSPITAL", "INSTITUTO", "ESTADUAL", "REGIONAL", "CENTRO", "DOUTOR", "DOUTORA", "RIO", "FUNDACAO", "SAUDE", "ESTADO",
+                 "JANEIRO", "SECRETARIA", "UNIDADE", "UNIDADES", "COMO", "PARA", "UTILIZACAO", "SEDE"}
+
+
+def _rx_unidade(lugar: str) -> re.Pattern | None:
+    """O nome da unidade INTEIRO e na ordem. Palavra solta não serve: o Hospital Ricardo Cruz casava com um contrato que cita
+    «Ricardo de Albuquerque» e «Santa Cruz». O numeral conta: UPA Campo Grande I não é a Campo Grande II."""
+    nome = [p for p in re.findall(r"\b(?:[A-Z]{3,}|[IVX]{1,4})\b", lugar) if p not in _FORA_DO_NOME and p not in {"DOS", "DAS"}]
+    if not any(len(p) > 3 for p in nome):
+        return None
+    return re.compile(r"\b" + r"\W+(?:(?:D[AEO]S?|E|DRA?|PROF)\W+)*".join(nome) + r"\b")
+
+
+def _lugar(objeto: str | None) -> str:
+    m = TP._RX_UNIDADE.search(TP._maiusculas(objeto or ""))
+    return re.split(r" - |\(|,", m.group(1))[0] if m else ""          # sem a sigla («- HEGV»), que o contrato não escreve
+
+
+def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
+    """Contrato da mesma empresa e do mesmo órgão, com 2+ palavras do objeto em comum, valendo do começo ao fim do período."""
+    from tools.doerj_tac_favorecimento import ug_do_orgao
+    docs = {t["cnpj"][:8] for t in ts if t["cnpj"]}
+    por: dict[str, list[tuple]] = defaultdict(list)
+    for cnpj, uni, obj, a, b, st, num, proc in con.execute(
+            "SELECT cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo FROM contratos_tcerj"):
+        raiz, a, b = re.sub(r"\D", "", str(cnpj or ""))[:8], _dia(a), _dia(b)
+        if raiz in docs and a and b and str(st or "") != "Cancelado":
+            por[raiz].append((ug_do_orgao(uni or ""), uni, _palavras(obj), a, b, num, proc, obj))
+    out = []
+    paralelo: dict[tuple, list[dict]] = defaultdict(list)
+    for t in ts:
+        if not (t["cnpj"] and t["periodo"] and t["servico"]):
+            continue
+        ini, fim = (date(m // 12, m % 12 + 1, d) for m, d in zip(t["periodo"], (1, 28)))
+        ug = ug_do_orgao(t["orgao"] or "")
+        ser = [c for c in por.get(t["cnpj"][:8], ()) if ug and ug == c[0] and c[3] <= ini and c[4] >= fim
+               and len(t["servico"] & c[2]) >= min(2, len(t["servico"]))]
+        if not ser:
+            continue
+        rx = _rx_unidade(_lugar(t["objeto"]))
+        mesma = [c for c in ser if rx and rx.search(TP._maiusculas(c[7] or ""))]
+        if mesma:
+            _, uni, _, a, b, num, proc, obj = mesma[0]
+            out.append(_achado("contrato_vigente", [t], t["valor"],
+                               f"Contrato {num} ({proc[:60]}), de {a:%d/%m/%Y} a {b:%d/%m/%Y}, valia no período indenizado e cita a mesma unidade; objeto: {(obj or '')[:200]}.",
+                               "Ler o contrato: se cobre este serviço, ele tinha contrato e foi pago por fora dele, sem o limite de aditivo."))
+        else:
+            paralelo[ser[0]].append(t)
+    for (_, uni, _, a, b, num, proc, obj), g in paralelo.items():
+        out.append(_achado("contrato_paralelo", g, sum(t["valor"] for t in g),
+                           f"Com o contrato {num} em vigor ({a:%d/%m/%Y} a {b:%d/%m/%Y}), a empresa teve {len(g)} termo(s) do mesmo tipo de serviço; objeto do contrato: {(obj or '')[:140]}.",
+                           "Ver quais unidades o contrato cobre: termo de unidade coberta é pagamento por fora do contrato."))
+    return out
+
+
+def da_empresa(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
+    from compliance_agent.sancao_abrangencia import sql_campos_ceis, veda_ente
+    abertura = {re.sub(r"\D", "", c)[:8]: _dia(a) for c, a in con.execute("SELECT cnpj, abertura_empresa FROM receita_credor WHERE abertura_empresa IS NOT NULL")}
+    raizes = {t["cnpj"][:8] for t in ts if t["cnpj"]}
+    cols = ("cadastro", "cpf_cnpj", "nome", "categoria", "data_inicio", "data_fim", "orgao", "uf", "fundamentacao", "abrangencia",
+            "esfera_sancionador", "data_publicacao")
+    sanc: dict[str, list[dict]] = defaultdict(list)
+    for r in con.execute(f"SELECT cadastro, cpf_cnpj, nome, categoria, data_inicio, data_fim, orgao, uf, fundamentacao, {sql_campos_ceis(con)} FROM sancoes_federais"):
+        s = dict(zip(cols, r))
+        d = re.sub(r"\D", "", str(s["cpf_cnpj"] or ""))
+        if len(d) == 14 and d[:8] in raizes and veda_ente(s, "estadual", "RJ")["veda"]:
+            sanc[d[:8]].append(s)
+    nova: dict[str, list[dict]] = defaultdict(list)
+    punida: dict[str, list[tuple[dict, dict]]] = defaultdict(list)
+    for t in ts:
+        raiz = (t["cnpj"] or "")[:8]
+        if not raiz:
+            continue
+        if t["periodo"] and (a := abertura.get(raiz)):
+            d = (date(t["periodo"][0] // 12, t["periodo"][0] % 12 + 1, 1) - a).days
+            if -31 <= d < DIAS_NOVA:
+                nova[raiz].append(t)
+        ref = t["assinado"] or _dia(t["doe"])
+        for s in sanc.get(raiz, ()):
+            i, f = _dia(s["data_inicio"]), _dia(s["data_fim"])
+            if ref and i and i <= ref and (f is None or ref <= f):
+                punida[raiz].append((t, s))
+                break
+    out = [_achado("empresa_nova", g, sum(t["valor"] for t in g), f"Empresa aberta em {abertura[r]:%d/%m/%Y}; {len(g)} termo(s) no primeiro ano de vida.",
+                   "Ver a capacidade técnica exigida e de quem a empresa herdou o serviço.") for r, g in nova.items()]
+    for g in punida.values():
+        s = g[0][1]
+        out.append(_achado("sancionada", [t for t, _ in g], sum(t["valor"] for t, _ in g),
+                           f"{s['cadastro']}: {s['categoria']}, por {s['orgao']}, de {s['data_inicio']} a {s['data_fim'] or 'sem fim informado'}.",
+                           "Conferir na publicação se a sanção alcança o Estado do RJ e se estava suspensa por decisão judicial."))
+    return out
+
+
+def com_cnpj(con: sqlite3.Connection, ts: list[dict]) -> None:
+    """Completa o CNPJ do termo com o provado por `empresas_dos_tacs` (nome igual ou credor do processo)."""
+    from tools.doerj_tac_favorecimento import empresas_dos_tacs
+    de = {nome_empresa(e["fornecedor"]): e["cnpj"] for e in empresas_dos_tacs(con, 1) if e["cnpj"]}
+    for t in ts:
+        t["cnpj"] = re.sub(r"\D", "", t["cnpj"] or "") or de.get(t["chave"])
+
+
+def apurar(con: sqlite3.Connection) -> dict:
+    ts = termos(con)
+    com_cnpj(con, ts)
+    pagos = pagamentos(con, {t["processo"] for t in ts})
+    achados = repetidos(ts, pagos) + do_processo(ts, pagos) + divida_antiga(ts) + contrato_vigente(con, ts) + da_empresa(con, ts)
+    ordem = {"forte": 0, "medio": 1, "a_conferir": 2}
+    achados.sort(key=lambda a: (ordem[a["nivel"]], -a["valor"]))
+    cob = {"termos": len(ts), "com_periodo": sum(bool(t["periodo"]) for t in ts), "com_unidade": sum(bool(t["unidade"]) for t in ts),
+           "com_cnpj": sum(bool(t["cnpj"]) for t in ts), "com_assinatura": sum(bool(t["assinado"]) for t in ts),
+           "com_ob_paga": sum(bool(_do_credor(t, pagos.get(t["processo"], []))) for t in ts)}
+    por = {r: {"casos": sum(a["regra"] == r for a in achados), "valor": round(sum(a["valor"] for a in achados if a["regra"] == r), 2)} for r in NIVEL}
+    return {"gerado_em": datetime.now(timezone.utc).isoformat(timespec="seconds"), "cobertura": cob, "por_regra": por, "achados": achados}
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m compliance_agent.tac_irregularidades")
+    ap.add_argument("--db", default=str(RAIZ / "data" / "compliance.db"))
+    ap.add_argument("--saida", default=str(RAIZ / "data" / "tac_irregularidades.json"))
+    a = ap.parse_args(argv)
+    con = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True)
+    try:
+        r = apurar(con)
+    finally:
+        con.close()
+    tmp = Path(a.saida + ".tmp")
+    tmp.write_text(json.dumps(r, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(a.saida)
+    print("tac_irregularidades: " + json.dumps({"cobertura": r["cobertura"], "por_regra": r["por_regra"]}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
