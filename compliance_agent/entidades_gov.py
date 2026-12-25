@@ -59,8 +59,19 @@ def eh_administracao_publica(natureza_cod) -> bool:
 # (nome de escola) não é sociedade anônima.
 _FORMA_EMPRESA = re.compile(r"\b(ltda|eireli|epp|sociedade\s+an[oô]nima)\b|\bs\s?[./]\s?a\b\.?", re.I)
 
+# ENTIDADE PRIVADA SEM FIM LUCRATIVO também vence a palavra de ente (25/12/2026): «... do Estado do Rio», «... do Município
+# de», «... da Defensoria» no fim do nome escondiam associação, federação e cooperativa das telas de fornecedor. Medido na
+# OB paga, sem nenhum de natureza 1xxx: 23 credores, R$ 59.494.082,35, entre eles a Caixa de Assistência aos Membros da
+# Defensoria (R$ 41,8 mi) e a Federação de Esporte Eletrônico (R$ 10,1 mi). A AAE (apoio à escola) segue fora: é transferência.
+_ENTIDADE_PRIVADA = re.compile(
+    r"\bassocia[cç]|^(federa[cç][aã]o|confedera[cç][aã]o|sindicato|cooperativa|desafio\s+jovem|conselho\s+de\s+ministros|catedral|"
+    r"igreja|caixa\s+de\s+assist[eê]ncia\s+(aos|dos)\b|c[aâ]mara\s+de\s+com[eé]rcio|uni[aã]o\s+nacional\s+d)|\badvogados\b", re.I)
+_APOIO_ESCOLA = re.compile(r"apoio\s+[àa]?\s*escola|\baae\b", re.I)
+
 
 def eh_nao_fornecedor(nome: str) -> bool:
     """True se `nome` é uma entidade intra-governamental/tributo (não um fornecedor de compra)."""
     nome = nome or ""
-    return bool(_NAO_FORNECEDOR.search(nome)) and not _FORMA_EMPRESA.search(nome)
+    if not _NAO_FORNECEDOR.search(nome) or _FORMA_EMPRESA.search(nome):
+        return False
+    return bool(_APOIO_ESCOLA.search(nome)) or not _ENTIDADE_PRIVADA.search(nome)
