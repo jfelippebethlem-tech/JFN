@@ -793,56 +793,6 @@ async def _remover_limite(pg) -> str:
 TABLE_SCROLLER = "pt1:tblOBOrcamentaria:tabViewerDec::scroller"
 
 
-# BLOCO A BLOCO (25/12/2026). O SIAFE entrega a tabela em blocos de 50 linhas, cada um em 55–90 ms de servidor, com o total
-# (`_rowCount`) e a 1ª linha (`_startRow`) no próprio HTML. `_colher` rola 0,7 de tela por vez com 1,1 s fixo: 7 passos por
-# bloco, 102 s para 735 OBs. Aqui: rola direto ao primeiro bloco que falta, espera ELE chegar e confere o total no fim.
-# DESLIGADO por padrão (JFN_SIAFE_BLOCOS=1 liga); total que não fecha volta à rolagem de sempre, do topo.
-_ENV_BLOCOS = "JFN_SIAFE_BLOCOS"
-_JS_BLOCOS = r"""()=>{const s=document.getElementById('""" + TABLE_SCROLLER + r"""'),db=document.getElementById('""" + TABLE_DB + r"""');
-    if(!s||!db)return null;
-    return {sh:s.scrollHeight,blocos:[...db.querySelectorAll('table[_startRow]')].map(t=>({ini:+t.getAttribute('_startRow'),
-        total:+t.getAttribute('_rowCount'),linhas:[...t.rows].map(tr=>[...tr.cells].map(td=>(td.innerText||'').replace(/\s+/g,' ').trim()))}))};}"""
-
-
-async def _colher_blocos(pg, vistos: set, linhas: list, teto_bloco_s: float = 15.0) -> bool:
-    """Acrescenta a `linhas` a tabela INTEIRA e devolve True; False (sem acrescentar nada) se algum bloco não veio ou se
-    o nº de linhas não é o que o SIAFE declara."""
-    tem: dict[int, list] = {}
-    total, alvo, fim = None, 0, time.monotonic() + teto_bloco_s
-    while True:
-        g = await pg.evaluate(_JS_BLOCOS)
-        if not g:
-            return False
-        for b in g["blocos"]:
-            if total not in (None, b["total"]):
-                return False                            # a consulta mudou no meio da leitura
-            total = b["total"]
-            tem.update({b["ini"] + k: r for k, r in enumerate(b["linhas"])})
-        if total is None:
-            return False
-        falta = next((k for k in range(total) if k not in tem), None)
-        if falta is None:
-            break
-        if falta != alvo:
-            alvo, fim = falta, time.monotonic() + teto_bloco_s
-            y = int(falta * g["sh"] / total)
-            await pg.evaluate(r"""(y)=>{const s=document.getElementById('""" + TABLE_SCROLLER + r"""');
-                s.scrollTop=y;s.dispatchEvent(new Event('scroll',{bubbles:true}));}""", y)
-        elif time.monotonic() > fim:
-            return False
-        await pg.wait_for_timeout(100)
-    novas = []
-    for k in range(total):
-        m = OB_RE.search(" ".join(tem[k]))
-        if not m or len([c for c in tem[k] if c]) < 4:
-            return False
-        if m.group(0) not in vistos:
-            novas.append((m.group(0), tem[k]))
-    vistos.update(o for o, _ in novas)
-    linhas += [r for _, r in novas]
-    return True
-
-
 async def _colher(pg, maxn: int, vistos: set, linhas: list, save_cb=None) -> list:
     """Colhe as OBs ROLANDO O CONTAINER VIRTUAL (`::scroller`, ~40000px), colhendo o corpo (`::db`) a cada
     passo. A tabela é virtualizada (só ~50 linhas no DOM por vez) e tem limite de 1000 registros por
@@ -868,15 +818,6 @@ async def _colher(pg, maxn: int, vistos: set, linhas: list, save_cb=None) -> lis
                 vistos.add(m.group(0)); linhas.append(r); novos += 1
         return novos
 
-    if os.environ.get(_ENV_BLOCOS, "0") == "1" and not linhas:
-        if await _colher_blocos(pg, vistos, linhas):
-            if await _sessao_perdida(pg):
-                raise SessaoPerdida(f"deslogado após colher {len(linhas)} OBs")
-            if save_cb:
-                save_cb(header, linhas)
-            return header
-        print("   [colher] blocos não fecharam o total declarado — volto à rolagem de sempre", flush=True)
-        await pg.evaluate(js_scroll_to(0)); await pg.wait_for_timeout(2500)
     await _harvest()  # 1ª janela (já no DOM)
     geo = await pg.evaluate(js_geo) or {"sh": 0, "ch": 727}
     sh, ch = geo["sh"], max(geo["ch"], 300)

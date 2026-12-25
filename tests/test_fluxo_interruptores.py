@@ -38,7 +38,7 @@ def test_chaves_cobrem_os_setups_do_dono_e_cada_uma_tem_a_sua_variavel():
         "pericia_lacunas_enxutas": "JFN_PERICIA_LACUNAS_ENXUTAS", "pericia_lacunas_esgotadas": "JFN_PERICIA_LACUNAS_ESGOTADAS", "pericia_pontos_curtos": "JFN_PERICIA_PONTOS_CURTOS",
         "e3_espelhar": "JFN_E3_ESPELHAR", "e8_formato_compacto": "JFN_E8_FORMATO_COMPACTO",
         "e8_planilha_inicio": "JFN_E8_PLANILHA_INICIO", "e8_planilha_remontada": "JFN_E8_PLANILHA_REMONTADA",
-        "sei_arvore_http": "JFN_SEI_ARVORE_HTTP", "siafe_blocos": "JFN_SIAFE_BLOCOS",
+        "sei_arvore_http": "JFN_SEI_ARVORE_HTTP",
         "sei_navegador_fixo": "JFN_SEI_NAVEGADOR_FIXO", "ocr_visao_assinatura": "JFN_OCR_VISAO_ASSINATURA"}
 
 

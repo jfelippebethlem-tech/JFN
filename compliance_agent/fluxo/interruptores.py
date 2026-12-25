@@ -169,9 +169,6 @@ CHAVES: dict[str, Chave] = {
                              "1 = E2/E3 leem a árvore e pedem o PDF em lotes por requisição direta, na sessão do "
                              "navegador da casa; resposta fora do esperado cai no caminho do navegador "
                              "— sei/arvore_http.py"),
-    "siafe_blocos": Chave("JFN_SIAFE_BLOCOS", "bool", "0",
-                          "1 = a grade de OB do SIAFE é lida bloco a bloco e confere o total declarado; se não fechar, "
-                          "volta à rolagem de sempre — siafe_ob_orcamentaria._colher_blocos"),
     "e3_espelhar": Chave("JFN_E3_ESPELHAR", "bool", "1",
                          "E3 copia a captura para a VM-2 (0 = fica no nó que capturou; texto/OCR/arquivo trazem da origem)"),
     "e8_planilha_inicio": Chave("JFN_E8_PLANILHA_INICIO", "bool", "0",
