@@ -25,6 +25,21 @@ def test_linha_com_valor_nunca_sai_e_o_resto_e_contado():
     assert (r["so_zeros"], r["repetidas"], r["linhas"], r["mantidas"]) == (1, 1, 6, 4)
 
 
+def test_valor_no_meio_da_frase_tambem_nunca_sai():
+    frase = ["Valor Estimado: R$ 24.039,0000 aceito"]
+    texto, r = PL.condensar([[frase, frase, ["Valor: R$ 0,00"], ["Valor: R$ 0,00"]] + [["texto corrido"], ["mais texto"]] * 50])
+    assert texto.count("24.039,0000") == 2 and r["repetidas"] == 99
+
+
+def test_letra_espacada_vira_palavra_e_numero_mas_so_na_pagina_espacada():
+    def letras(cel, x, y):
+        return [(x + 6 * k, y, x + 6 * k + 5, y + 10, c) for k, c in enumerate(cel)]
+    folha = [w for y in range(5) for w in letras("INSS", 0, 20 * y) + letras("2.594,11", 60, 20 * y)]
+    assert PL.linhas(folha) == [["INSS", "2.594,11"]] * 5
+    comum = [(6 * k, 0, 6 * k + 5, 10, c) for k, c in enumerate("123")] + _palavras([["Balde azul grande", "Total geral"]] * 9)[8:]
+    assert ["1 2 3"] in PL.linhas(comum)
+
+
 def test_catalogo_sem_quantidade_sai_com_marca_e_paginas():
     cat = [[f"TB{i}-A", f"Tubo {i}", "M", "R$ 7,50"] for i in range(1, 1700)]
     texto, r = PL.condensar([ITENS, cat, ITENS])
@@ -39,6 +54,11 @@ def test_contas_apontam_so_a_linha_que_destoa():
     assert len(r["destoam"]) == 1 and "Balde caro" in r["destoam"][0][1]
     outra = [["Gás", "Mês", "x", "3", "R$ 80,00", "R$ 15,00"] for _ in range(20)]      # não é tabela de quantidade × preço
     assert PL.contas([outra])["linhas"] == 0
+
+
+def test_folha_de_pagamento_nao_vira_quantidade_vezes_preco():
+    rubrica = [["070", "GRATIFICACAO", "20,00", "896,64", "17.932,80"]] * 30 + [["071", "SALARIO", "1,00", "950,10", "950,10"]] * 30
+    assert PL.contas([[*rubrica, ["072", "GRATIFICACAO", "20,00", "896,64", "223,56"]]])["linhas"] == 0
 
 
 def test_prosa_nao_e_planilha():

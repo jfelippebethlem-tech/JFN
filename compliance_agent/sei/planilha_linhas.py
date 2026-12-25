@@ -11,16 +11,20 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-VERSAO = "pl-1"
+VERSAO = "pl-2"
 MIN_CHARS = 100_000              # o mesmo piso de `periciar.PLANILHA_MIN_CHARS`: abaixo disso o documento vai inteiro
-FRACAO_COM_NUMERO = 0.3          # menos que isto de linhas com número não é planilha
+FRACAO_COM_NUMERO = 0.15         # 25/12/2026: contrato em prosa 0,09; pesquisa e proposta de descrição longa 0,20 a 0,30
+ESPACADA = 0.7                   # fração de palavras de UMA letra que faz a página ser de letra espaçada («2 . 5 9 4 , 1 1»)
 MARCA = "[PLANILHA REMONTADA POR CÓDIGO"
 DESTOAM_MAX = 40
 BLOCO_SEM_NUMERO = 60            # linhas seguidas sem número: acima disto é catálogo, e ficam só as pontas
 CATALOGO = 1500                  # ~30 páginas; lista de preços de uma proposta é menor que isto
 PONTAS = 5
+PROVAS = 5                       # contas diferentes, sem «× 1», para dizer que a tabela é quantidade × preço
 _RX_NUM = re.compile(r"^(?:R\$)?\s*[-(]?\d[\d.]*(?:,\d+)?\)?\s*%?$")
-_RX_SEMPRE = re.compile(r"\b(sub)?total|valor global|cnpj|cpf|lote|raz[aã]o social|fornecedor|licitante|proponente|bdi", re.I)
+_RX_SEMPRE = re.compile(r"\b(sub)?total|valor global|cnpj|cpf|lote|raz[aã]o social|fornecedor|licitante|proponente|bdi"
+                        r"|vencedor|inabilit|desclassific|recusad|homologad", re.I)
+_RX_VALOR = re.compile(r"\d[\d.]*,\d{2,4}(?!\d)")            # valor no meio da frase: «Valor Estimado: R$ 24.039,0000»
 
 
 def linhas(palavras: list) -> list[list[str]]:
@@ -33,6 +37,8 @@ def linhas(palavras: list) -> list[list[str]]:
         else:
             grupos.append((y, [w]))
     out = []
+    # só a página inteira decide: numa tabela comum, «1 2 3» na mesma célula são três números
+    junta = "" if sum(len(w[4]) == 1 for w in palavras) >= ESPACADA * max(1, len(palavras)) else " "
     for _, g in grupos:
         g.sort(key=lambda w: w[0])
         celulas, fim = [g[0][4]], g[0][2]
@@ -40,7 +46,7 @@ def linhas(palavras: list) -> list[list[str]]:
             if w[0] - fim > 0.55 * (w[3] - w[1]) and celulas[-1] != "R$":
                 celulas.append(w[4])
             else:
-                celulas[-1] += " " + w[4]
+                celulas[-1] += junta + w[4]
             fim = w[2]
         out.append(celulas)
     return out
@@ -62,6 +68,8 @@ def condensar(paginas: list[list[list[str]]]) -> tuple[str, dict]:
             r["linhas"] += 1
             t = "\t".join(celulas)
             n, uteis = _numeros(celulas)
+            if not uteis:
+                uteis = int(any(re.search(r"[1-9]", v) for v in _RX_VALOR.findall(t)))
             sempre = bool(_RX_SEMPRE.search(t))
             if n and not uteis and not sempre:
                 r["so_zeros"] += 1
@@ -143,8 +151,10 @@ def contas(paginas: list[list[list[str]]], minimo: int = 8, regra: float = 0.9) 
                         continue
                     uteis = [x for x in ls if x[2][q] and x[2][u] and x[2][t]]
                     sim = [x for x in uteis if _fecha((x[2][q], x[2][u], x[2][t]))]
-                    if len(uteis) >= minimo and len(sim) >= regra * len(uteis) and len(sim) > melhor[0] \
-                            and any(x[2][q] != 1 and x[2][u] != 1 for x in sim):
+                    if len(uteis) < minimo or len(sim) < regra * len(uteis) or len(sim) <= melhor[0]:
+                        continue
+                    # 25/12/2026: em folha de pagamento, «× 1» e a mesma rubrica repetida pareciam conta (5 alarmes falsos)
+                    if len({(x[2][q], x[2][u]) for x in sim if x[2][q] != 1 and x[2][u] != 1}) >= PROVAS:
                         melhor = (len(sim), uteis, [x for x in uteis if x not in sim])
         r["linhas"] += len(melhor[1])
         r["fecham"] += melhor[0]
