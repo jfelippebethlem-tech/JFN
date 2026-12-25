@@ -135,6 +135,9 @@ def contas(paginas: list[list[list[str]]], minimo: int = 8, regra: float = 0.9) 
     tabelas: dict[tuple, list] = {}
     for pag, ls in enumerate(paginas, 1):
         for celulas in ls:
+            # item em percentual (1,00 % de R$ 159,99) e memória de cálculo (19 x 14 x 0,60) não são quantidade × preço
+            if "%" in celulas or sum(c.lower() == "x" for c in celulas) >= 2:
+                continue
             v = [_valor(c) for c in celulas]
             tipo = tuple("x" if n is None else "m" if "R$" in c else "d" if "," in c or "." in c else "i"
                          for c, n in zip(celulas, v, strict=True))
@@ -175,7 +178,7 @@ def montar(paginas: list[list[list[str]]]) -> dict | None:
            "catálogo de preços sem quantidade.]"]
     if k["linhas"]:
         cab.append(f"[Contas conferidas por código em todas as linhas: quantidade × preço = total em {k['fecham']} de "
-                   f"{k['linhas']}." + (" Não fecham:]" if k["destoam"] else "]"))
+                   f"{k['linhas']}." + (" Não fecham (pode ser perda, encargo ou arredondamento previsto; conferir):]" if k["destoam"] else "]"))
         cab += [f"pág. {p}: {t}" for p, t in k["destoam"][:DESTOAM_MAX]]
         if (resto := len(k["destoam"]) - DESTOAM_MAX) > 0:
             cab.append(f"[mais {resto} que não fecham]")

@@ -56,6 +56,12 @@ def test_contas_apontam_so_a_linha_que_destoa():
     assert PL.contas([outra])["linhas"] == 0
 
 
+def test_percentual_e_memoria_de_calculo_nao_sao_apontados():
+    extra = [["99", "Ferramentas", "%", "1,00", "R$ 159,99", "R$ 4,80"], ["Cortina", "19,00", "x", "14,00", "x", "0,60"]]
+    r = PL.contas([[*ITENS, *extra]])
+    assert (r["linhas"], r["destoam"]) == (19, [])
+
+
 def test_folha_de_pagamento_nao_vira_quantidade_vezes_preco():
     rubrica = [["070", "GRATIFICACAO", "20,00", "896,64", "17.932,80"]] * 30 + [["071", "SALARIO", "1,00", "950,10", "950,10"]] * 30
     assert PL.contas([[*rubrica, ["072", "GRATIFICACAO", "20,00", "896,64", "223,56"]]])["linhas"] == 0
