@@ -410,7 +410,7 @@ rotinas:
     descricao: 'SIAFE: dreno dos dias capados'
     comando: [bash, tools/siafe_drenar_capados.sh, '5']
     concorrencia: [siafe_sessao]
-    timeout_s: 3600
+    timeout_s: 5400
     agenda:
     - {cron: 50 */2 * * *}
     origem: [vm1-cron-siafe-drenar-capados-sh]
