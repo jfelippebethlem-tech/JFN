@@ -1,0 +1,440 @@
+# Programas de TERCEIROS das nossas máquinas: fonte única (dono 25/12/2026). Lida por tools/atualizar_programas.py.
+#
+# politica:  auto      atualiza sozinho (exige `fumaca`, o teste de antes e depois, e uma instalação que saiba voltar)
+#            so_avisa  mostra no placar que há versão nova; quem decide é gente (exige `motivo`)
+#            fixo      não muda (exige `motivo`)
+# como:      uv-tool | pip-venv | pipx | npm | npm-windows | binario | git | plugin   (atualizáveis)
+#            manual (só mede a versão) | rotina (outra rotina nossa já atualiza)
+# origem:    pypi:<pacote> | npm:<pacote> | github:<dono/repo> | git:<url> | plugin:<nome@loja>, sempre a oficial já usada
+# nos:       em cada nó, o que muda ali (caminho, prefixo, política…); {} = igual ao do programa
+# Bibliotecas Python do JFN: tools/atualizar_dependencias.py. Leitores de OCR: tools/atualizar_ocr.py.
+# Fora daqui por ordem do dono: driver de GPU, Windows Update e reinício do Windows.
+dias_minimos: 3          # versão com menos que isso espera: pacote adulterado costuma ser descoberto nesse prazo
+nos:
+  vm1: jfn-core
+  vm2: JFN-Agent-2
+  vm3: jfn-vm3
+  itcampo: WSL do it-campo
+  itcampo-win: Windows do it-campo, comandado da VM-1
+
+programas:
+  # ── conhecimento e código ──
+  - nome: graphify
+    origem: pypi:graphifyy
+    usa: grafo do código do JFN e do cérebro; skill /graphify
+    politica: auto
+    fumaca: printf 'def a():\n    return b()\n\n\ndef b():\n    return 1\n' > a.py; graphify update .; test -s graphify-out/graph.json
+    nos:
+      vm1: &graphify_skill
+        como: uv-tool
+        skill: {gerar: graphify install --platform claude, pasta: .claude/skills/graphify, instalada: ~/.claude/skills/graphify}   # tem ajuste nosso (uso de subagentes): mescla em 3 vias
+      vm2: {<<: *graphify_skill, como: pip-venv, caminho: ~/.local/share/graphify-venv}
+      itcampo: {como: uv-tool}
+  - nome: gitnexus
+    origem: npm:gitnexus
+    usa: MCP do Claude Code (quem chama o quê no código)
+    politica: auto                 # licença PolyForm Noncommercial: uso não comercial
+    como: npm
+    fumaca: 'mcp: gitnexus mcp'
+    nos: {vm1: {}}
+  - nome: obsidian-second-brain
+    origem: github:eugeniughelbur/obsidian-second-brain
+    usa: skill e comandos /obsidian-*
+    politica: so_avisa
+    como: manual
+    motivo: skill e comandos com ajustes nossos (sem os lembretes automáticos); base medida em 25/12/2026, a mais próxima é a v0.20.0
+    versao_cmd: echo 0.20.0
+    nos: {vm1: {}}
+  - nome: obsidian-second-brain-vm2
+    origem: github:eugeniughelbur/obsidian-second-brain
+    usa: skill da VM-2
+    politica: so_avisa
+    como: manual
+    motivo: cópia de 26/06/2026, mais antiga que a da VM-1 e sem versão gravada; trocar junto com a da VM-1
+    versao_cmd: grep -c '' ~/.claude/skills/obsidian-second-brain/SKILL.md
+    versao_re: \d+
+    nos: {vm2: {origem: git:sem-versao-gravada}}
+  - nome: skills-firecrawl
+    origem: git:https://github.com/firecrawl/cli.git
+    usa: ninguém no JFN (o serviço por trás é pago)
+    politica: fixo
+    como: manual
+    motivo: são só textos de um serviço pago que não usamos; candidatas a sair
+    versao_cmd: ls -d ~/.agents/skills/firecrawl* | wc -l
+    versao_re: \d+
+    nos: {vm1: {}}
+
+  # ── repositórios clonados ──
+  - nome: claude-video
+    origem: git:https://github.com/bradautomates/claude-video.git
+    usa: plugin watch (assistir vídeo)
+    politica: auto
+    como: git
+    caminho: ~/claude-video
+    fumaca: python3 -m json.tool ~/claude-video/.claude-plugin/marketplace.json; claude plugin list --json | grep -q '"watch@claude-video"'
+    nos: {vm1: {}}
+  - nome: whatsapp-mcp
+    origem: git:https://github.com/verygoodplugins/whatsapp-mcp.git
+    usa: WhatsApp do dono (leitura e secretário)
+    politica: so_avisa
+    como: git
+    caminho: ~/whatsapp-mcp
+    motivo: ponte com código nosso e serviço no ar; nunca enviar nada à origem; mesclar à mão
+    nos: {vm1: {}}
+  - nome: mcp-captcha-solver
+    origem: git:https://github.com/aezizhu/mcp-captcha-solver
+    usa: MCP captcha-ocr
+    politica: so_avisa
+    como: git
+    caminho: /opt/stealth/mcp-captcha-solver
+    motivo: dependências trocadas por nós para o processador ARM
+    nos: {vm1: {}}
+  - nome: ruflo
+    origem: git:https://github.com/ruvnet/ruflo.git
+    usa: sem uso registrado
+    politica: so_avisa
+    como: git
+    caminho: ~/ferramentas/ruflo
+    motivo: tem travas nossas de custo zero; projeto muda muito por semana
+    nos: {vm1: {}}
+  - nome: superpowers-clone
+    origem: git:https://github.com/obra/superpowers.git
+    usa: sem uso registrado (o Claude usa o plugin)
+    politica: so_avisa
+    como: git
+    caminho: ~/.claude/external/superpowers
+    motivo: cópia parada; quem vale é o plugin superpowers; candidata a sair
+    nos: {vm1: {}}
+  - nome: karpathy-skills
+    origem: git:https://github.com/multica-ai/andrej-karpathy-skills.git
+    usa: referência das regras de código
+    politica: so_avisa
+    como: git
+    caminho: ~/.claude/external/andrej-karpathy-skills
+    motivo: só leitura; o que usamos já está no CLAUDE.md
+    nos: {vm1: {}}
+  - nome: openbb
+    origem: pypi:openbb
+    usa: Massare (dados de mercado)
+    politica: so_avisa
+    como: pip-venv
+    caminho: ~/openbb-venv
+    motivo: a versão 5 muda o primeiro número; o Massare é que precisa testar
+    nos: {vm2: {}}
+  - nome: openbb-src
+    origem: git:https://github.com/OpenBB-finance/OpenBB.git
+    usa: consulta do código (Massare)
+    politica: so_avisa
+    como: git
+    caminho: ~/openbb-src
+    motivo: tem de acompanhar a versão instalada em ~/openbb-venv
+    nos: {vm2: {}}
+  - nome: corvo-nfse
+    origem: git:https://github.com/corvo-technology/corvo-nfse.git
+    usa: serviço de nota fiscal no ar (contêineres)
+    politica: so_avisa
+    como: manual
+    motivo: preso num commit, com imagens montadas aqui e banco no ar; atualizar exige cópia do banco
+    versao_cmd: git -C ~/corvo-nfse log -1 --format=%h
+    versao_re: \w+
+    nos: {vm3: {}}
+  - nome: liveportrait
+    origem: git:https://github.com/KwaiVGI/LivePortrait.git
+    usa: vídeo do Coach
+    politica: so_avisa
+    como: git
+    caminho: ~/LivePortrait
+    motivo: preso à versão do torch e da placa; atualizar só com clipe de prova
+    nos: {itcampo: {}}
+
+  # ── Yoda ──
+  - nome: hermes-agent
+    origem: github:NousResearch/hermes-agent
+    usa: Yoda
+    politica: so_avisa
+    como: rotina
+    motivo: rotina própria, de madrugada, que volta sozinha (mescla com as nossas mudanças na VM-1; versão estável na VM-2); hoje ela não espera os 3 dias
+    versao_cmd: git -C ~/hermes-agent describe --tags --match 'v[0-9]*'      # `hermes --version` ora diz 0.21.5, ora a certa
+    versao_re: v\d[\w.-]+
+    nos: {vm1: {}, vm2: {versao_cmd: "git -C ~/.hermes/hermes-agent describe --tags --match 'v[0-9]*'"}}
+
+  # ── navegadores discretos e MCPs ──
+  - nome: camoufox-mcp
+    origem: npm:camoufox-mcp
+    usa: MCP camoufox
+    politica: auto
+    como: npm
+    fumaca: 'mcp: xvfb-run -a camoufox-mcp'
+    nos: {vm1: {}}
+  - nome: browserstealthmcp
+    origem: pypi:browserstealthmcp
+    usa: MCP stealth-browser
+    politica: auto
+    como: pipx
+    fumaca: 'mcp: xvfb-run -a browserstealthmcp'
+    nos: {vm1: {}}
+  - &stealth
+    nome: nodriver
+    origem: pypi:nodriver
+    usa: scripts de captura (/opt/stealth)
+    politica: so_avisa
+    como: pip-venv
+    caminho: /opt/stealth/venv
+    motivo: biblioteca e navegador andam juntos, com perfis logados; trocar só com prova no site de verdade
+    nos: {vm1: {}}
+  - {<<: *stealth, nome: patchright, origem: 'pypi:patchright'}
+  - {<<: *stealth, nome: camoufox, origem: 'pypi:camoufox'}
+  - {<<: *stealth, nome: seleniumbase, origem: 'pypi:seleniumbase'}
+  - nome: playwright-mcp
+    origem: npm:@playwright/mcp
+    usa: MCP navegador-cdp (Chromium logado)
+    politica: so_avisa
+    como: manual
+    motivo: é chamado com `@latest`, então pega versão nova sem esperar os 3 dias; prender a versão na configuração do Claude é decisão do dono
+    versao_cmd: cat $(ls -t ~/.npm/_npx/*/node_modules/@playwright/mcp/package.json | head -1) | grep -m1 '"version"'
+    nos: {vm1: {}}
+  - nome: jfn-brain
+    origem: git:nosso
+    usa: segundo cérebro de todos os agentes
+    politica: fixo
+    como: manual
+    motivo: é código nosso (VM-2, ~/brain), não é de terceiro
+    versao_cmd: git -C ~/brain log -1 --format=%h
+    versao_re: \w+
+    nos: {vm2: {}}
+
+  # ── linha de comando ──
+  - nome: rclone
+    origem: github:rclone/rclone
+    usa: armazenamento nas nuvens
+    politica: auto
+    como: binario
+    caminho: ~/.local/bin/rclone
+    instalar: '{caminho} selfupdate --stable --version v{versao}'     # confere a assinatura do autor
+    fumaca: echo teste > a; ~/.local/bin/rclone copyto a d/a; ~/.local/bin/rclone check . d --include /a; test -n "$(~/.local/bin/rclone listremotes)"
+    nos: {vm1: {}, vm2: {}, vm3: {}, itcampo: {}}
+  - nome: uv
+    origem: github:astral-sh/uv
+    usa: instala o graphify e o yt-dlp; atualiza os leitores de OCR
+    politica: auto
+    como: binario
+    caminho: ~/.local/bin/uv
+    instalar: '{caminho} self update {versao}'
+    fumaca: ~/.local/bin/uv venv -q v; ~/.local/bin/uv pip install -q -p v/bin/python packaging; v/bin/python -c 'import packaging'; ~/.local/bin/uv tool list
+    nos: {vm1: {}, itcampo: {}}
+  - nome: yt-dlp
+    origem: pypi:yt-dlp
+    usa: baixar vídeo e áudio
+    politica: auto
+    como: uv-tool
+    fumaca: yt-dlp --version; yt-dlp --list-extractors | grep -x youtube; ~/.local/share/uv/tools/yt-dlp/bin/python -c 'import curl_cffi'
+    nos: {vm1: {}}
+  - nome: py-spy
+    origem: pypi:py-spy
+    usa: diagnóstico de processo Python
+    politica: auto
+    como: uv-tool
+    fumaca: py-spy --version
+    nos: {vm1: {}}
+  - nome: impacket
+    origem: pypi:impacket
+    usa: sem uso registrado
+    politica: so_avisa
+    como: uv-tool
+    motivo: ferramenta de teste de invasão sem uso registrado; candidata a sair
+    nos: {vm1: {}}
+  - nome: gemini-cli
+    origem: npm:@google/gemini-cli
+    usa: consulta manual
+    politica: auto
+    como: npm
+    prefixo: ~/.local
+    fumaca: gemini --version; gemini --help
+    nos:
+      vm1: {}
+      itcampo-win: {como: npm-windows, fumaca: ssh -o BatchMode=yes it-campo 'gemini.cmd --version'}
+  - nome: codex
+    origem: npm:@openai/codex
+    usa: bancadas de comparação (codex exec)
+    politica: auto
+    como: npm
+    prefixo: ~/.local
+    fumaca: codex --version; codex exec --help
+    nos:
+      vm1: {}
+      itcampo-win: {como: npm-windows, fumaca: ssh -o BatchMode=yes it-campo 'codex.cmd --version'}
+  - nome: ast-grep
+    origem: npm:@ast-grep/cli
+    usa: busca de código
+    politica: auto
+    como: npm-windows
+    fumaca: ssh -o BatchMode=yes it-campo 'ast-grep.cmd --version'
+    nos: {itcampo-win: {}}
+  - nome: mimo-cli
+    origem: npm:@mimo-ai/cli
+    usa: sem uso registrado
+    politica: so_avisa
+    como: npm
+    prefixo: ~/.local
+    motivo: sem uso registrado; candidato a sair
+    nos: {vm2: {}}
+  - nome: pm2
+    origem: npm:pm2
+    usa: Bond (politimonitor e trabalhadores)
+    politica: so_avisa
+    como: npm
+    motivo: serviços no ar; em 24/09/2026 atualizar esvaziou a lista de processos
+    nos: {vm1: {}}
+  - nome: pnpm
+    origem: npm:pnpm
+    usa: Aidea e Coach
+    politica: so_avisa
+    como: npm
+    motivo: os projetos travam a versão 9 e o Node 18 da máquina não roda a nova
+    nos: {vm3: {}}
+  - nome: cloudflared
+    origem: github:cloudflare/cloudflared
+    usa: túnel do painel (VM-1)
+    politica: so_avisa
+    como: manual
+    motivo: só vale reiniciando o túnel, e o endereço público muda junto
+    versao_cmd: cloudflared --version
+    nos: {vm1: {}, vm2: {}}
+  - nome: gitleaks
+    origem: github:gitleaks/gitleaks
+    usa: portão de envio (segredo no código)
+    politica: so_avisa
+    como: manual
+    motivo: não tem atualizador próprio e bloqueia todo envio se quebrar
+    versao_cmd: gitleaks --version
+    nos: {vm1: {}}
+  - nome: rtk
+    origem: github:rtk-ai/rtk
+    usa: gancho do Claude Code em todo comando
+    politica: so_avisa
+    como: manual
+    motivo: roda em cada comando de toda sessão; se quebrar, para todas
+    versao_cmd: rtk --version
+    nos: {vm1: {}}
+  - nome: pinchtab
+    origem: github:pinchtab/pinchtab
+    usa: sem uso registrado
+    politica: so_avisa
+    como: manual
+    motivo: sem atualizador próprio e sem uso registrado
+    versao_cmd: pinchtab --version
+    nos: {vm1: {}}
+
+  # ── plugins do Claude Code instalados por nós (os @synced são do claude.ai e os @builtin vêm com ele) ──
+  - &plugin
+    nome: plugin-obsidian
+    origem: plugin:obsidian@obsidian-skills
+    usa: Claude Code
+    politica: auto
+    como: plugin
+    fumaca: claude plugin list --json | python3 -c "import json,os,sys; p=[x for x in json.load(sys.stdin) if x['id']=='obsidian@obsidian-skills']; sys.exit(not p or bool(p[0].get('errors')) or not os.path.isdir(p[0]['installPath']))"
+    nos: {vm1: {}, vm2: {}}
+  - <<: *plugin
+    nome: plugin-agent-skills
+    origem: plugin:agent-skills@addy-agent-skills
+    fumaca: claude plugin list --json | python3 -c "import json,os,sys; p=[x for x in json.load(sys.stdin) if x['id']=='agent-skills@addy-agent-skills']; sys.exit(not p or bool(p[0].get('errors')) or not os.path.isdir(p[0]['installPath']))"
+  - <<: *plugin
+    nome: plugin-superpowers
+    origem: plugin:superpowers@claude-plugins-official
+    fumaca: claude plugin list --json | python3 -c "import json,os,sys; p=[x for x in json.load(sys.stdin) if x['id']=='superpowers@claude-plugins-official']; sys.exit(not p or bool(p[0].get('errors')) or not os.path.isdir(p[0]['installPath']))"
+  - <<: *plugin
+    nome: plugin-superpowers-obra
+    origem: plugin:superpowers@superpowers-marketplace
+    fumaca: claude plugin list --json | python3 -c "import json,os,sys; p=[x for x in json.load(sys.stdin) if x['id']=='superpowers@superpowers-marketplace']; sys.exit(not p or bool(p[0].get('errors')) or not os.path.isdir(p[0]['installPath']))"
+    nos: {vm1: {}}
+  - <<: *plugin
+    nome: plugin-untangle-codebase
+    origem: plugin:untangle-codebase@caldo-skills
+    fumaca: claude plugin list --json | python3 -c "import json,os,sys; p=[x for x in json.load(sys.stdin) if x['id']=='untangle-codebase@caldo-skills']; sys.exit(not p or bool(p[0].get('errors')) or not os.path.isdir(p[0]['installPath']))"
+    nos: {vm1: {}}
+  - <<: *plugin
+    nome: plugin-watch
+    origem: plugin:watch@claude-video
+    fumaca: claude plugin list --json | python3 -c "import json,os,sys; p=[x for x in json.load(sys.stdin) if x['id']=='watch@claude-video']; sys.exit(not p or bool(p[0].get('errors')) or not os.path.isdir(p[0]['installPath']))"
+    nos: {vm1: {}}
+
+  # ── já cuidados por outra rotina nossa ──
+  - nome: claude-code
+    origem: npm:@anthropic-ai/claude-code
+    usa: todas as sessões e o motor
+    politica: so_avisa
+    como: rotina
+    motivo: regra do dono de 27/11/2026 (sempre a última); claude_sessoes_vm1/vm2 e atualizar_no.sh cuidam
+    versao_cmd: claude --version
+    nos: {vm1: {}, vm2: {}, vm3: {}, itcampo-win: {versao_cmd: ssh -o BatchMode=yes it-campo 'claude.cmd --version'}}
+  - &apt
+    nome: node
+    origem: apt:nodejs
+    usa: Claude Code, MCPs, Bond, Aidea e Coach
+    politica: so_avisa
+    como: rotina
+    motivo: vem do sistema (apt), no mesmo domingo, por atualizar_no.sh
+    versao_cmd: node --version
+    nos: {vm1: {}, vm2: {}, vm3: {}, itcampo: {}}
+  - {<<: *apt, nome: ffmpeg, origem: 'apt:ffmpeg', usa: áudio e vídeo, versao_cmd: ffmpeg -version}
+  - {<<: *apt, nome: tesseract, origem: 'apt:tesseract-ocr', usa: OCR de reserva e captcha-ocr, versao_cmd: tesseract --version}
+  - {<<: *apt, nome: tailscale, origem: 'apt:tailscale', usa: rede entre as máquinas, versao_cmd: tailscale version, nos: {vm1: {}, vm2: {}, vm3: {}}}
+  - {<<: *apt, nome: syncthing, origem: 'apt:syncthing', usa: sincroniza o vault, versao_cmd: syncthing --version, nos: {vm1: {}, vm2: {}}}
+  - {<<: *apt, nome: gh, origem: 'apt:gh', usa: GitHub, versao_cmd: gh --version, nos: {vm1: {}}}
+  - nome: docker-postgres-nginx
+    origem: apt:docker.io
+    usa: Aidea, Coach e corvo-nfse no ar
+    politica: so_avisa
+    como: manual
+    motivo: atualizar reinicia os serviços dos clientes; atualizar_no.sh segura estes pacotes na VM-3
+    versao_cmd: docker --version
+    nos: {vm3: {}}
+
+  # ── Windows do it-campo ──
+  - nome: comfyui
+    origem: github:Comfy-Org/ComfyUI
+    usa: vídeo e imagem sem crédito
+    politica: so_avisa
+    como: manual
+    motivo: preso à placa e aos fluxos já provados (Wan 2.2); atualizar só com clipe de prova
+    versao_cmd: ssh -o BatchMode=yes it-campo 'git -C C:\ComfyUI_windows_portable\ComfyUI -c safe.directory=* describe --tags'
+    nos: {itcampo-win: {}}
+  - nome: programas-winget
+    origem: winget:todos
+    usa: Obsidian, Git, Node, Syncthing, Tailscale, llama.cpp, OBS e outros
+    politica: so_avisa
+    como: manual
+    motivo: instalador do Windows não tem volta garantida, e Tailscale e Syncthing derrubam a ligação durante a troca; decidir com o dono na máquina
+    versao_cmd: ssh -o BatchMode=yes it-campo 'winget upgrade --accept-source-agreements --disable-interactivity' | grep -E ' winget *.?$' | awk -F'  +' '{printf "%s, ", $1}' | sed 's/, $//'
+    versao_re: .+
+    nos: {itcampo-win: {}}
+  - nome: blender-voicebox
+    origem: winget:fora
+    usa: arte do painel; voz do dono
+    politica: fixo
+    como: manual
+    motivo: Blender 5.3.1 e Voicebox 0.6.0 presos aos arquivos e modelos provados; sem atualizador de linha de comando
+    versao_cmd: ssh -o BatchMode=yes it-campo 'Get-ChildItem C:\blender -Directory | Select-Object -First 1 -ExpandProperty Name'
+    versao_re: .+
+    nos: {itcampo-win: {}}
+  - nome: modelos-ocr
+    origem: huggingface:varios
+    usa: leitura dos processos
+    politica: so_avisa
+    como: rotina
+    motivo: tools/atualizar_ocr.py mede no gabarito e troca aos domingos, 03h30 (não há ollama em nenhuma máquina)
+    versao_cmd: ls ~/ocr-vlm/modelos | tr '\n' ' '
+    versao_re: .+
+    nos: {itcampo: {}}
+
+# Repositórios do dono: só comparar com o GitHub. Nada de baixar, mesclar ou enviar.
+repos_do_dono:
+  - {nome: JFN, ramo: main, nos: {vm1: ~/JFN, vm2: ~/JFN-worker, vm3: ~/JFN-worker, itcampo: ~/JFN-worker}}
+  - {nome: jfn-site, ramo: master, nos: {vm1: ~/jfn-site}}
+  - {nome: atena, ramo: main, nos: {vm1: ~/atena, vm2: ~/atena}}
+  - {nome: vault, ramo: master, nos: {vm1: ~/vault, vm2: ~/vault-jfn}}
+  - {nome: sessoes, ramo: main, nos: {vm1: ~/sessoes, vm2: ~/sessoes}}
+  - {nome: Bond, ramo: seguranca/p0-fixes, nos: {vm1: ~/likers-sync}}
+  - {nome: edicao-de-videos, ramo: main, nos: {vm1: ~/edicao-de-videos, vm2: ~/edicao-de-videos}}
+  - {nome: AIDEA, ramo: main, nos: {vm3: ~/AIDEA}}
+  - {nome: AICOACH, ramo: main, nos: {vm3: ~/AICOACH}}
