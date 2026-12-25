@@ -6,6 +6,7 @@ ganhar». A tela «Acompanhamento de Lances» e o chat vão impressos aos autos 
 cláusula num trecho e a queda noutro, sem juntar. Aqui sai o QUADRO DO CERTAME; o juízo é de quem lê os autos.
 
     ler(texto)          → uma tela: pregão, lote, placar (proposta, lance), eliminados, mensagens com data e hora
+                          (também o «Mapa comparativo de lances / propostas»: todos os participantes, sem dizer quem caiu)
     juntar(telas)       → {(pregão, lote): quadro}, somando as telas do mesmo processo
     sinais(quadro)      → fatos objetivos do quadro (nunca «fraude»)
     bloco(peças)        → as linhas que a perícia (E11) põe no contexto de TODAS as fatias: o certame inteiro + o que testar
@@ -17,8 +18,9 @@ import unicodedata
 from datetime import datetime
 
 _CNPJ = r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}"
+_PREGAO = r"(?:PE|PD|PREG|CC|CE|DL)[^\n-]{0,6}?\s*\d{1,4}/\d{2,4}(?:\s*R\d{1,2}\b)?"
 _RX_TELA = re.compile(r"Acompanhamento de Lances|LICITANTES (?:DESCLASSIFICADOS|INABILITADOS)|Sistema\s*:\s*Proponente", re.I)
-_RX_PREGAO = re.compile(r"Acompanhamento de Lances\s*-\s*((?:PE|PD|PREG|CC|CE|DL)[^\n-]{0,6}?\s*\d{1,4}/\d{2,4})\s*-\s*([^\n(]{3,160})")
+_RX_PREGAO = re.compile(rf"Acompanhamento de Lances\s*-\s*({_PREGAO})\s*-\s*([^\n(]{{3,160}})")
 _RX_FORA = re.compile(r"LICITANTES (?:DESCLASSIFICADOS|INABILITADOS)(?:\s*/\s*INABILITADOS)?")
 _RX_UNIT = re.compile(r"Unit\.? Prop.{0,80}?Unit\.? Lance", re.S | re.I)      # item: unitário e total, na proposta e no lance
 _RX_LOTE = re.compile(r"^\s*(?:Lote|Item)\s+(\d{1,3})\s*(?:-|\n)", re.M)
@@ -29,9 +31,17 @@ _RX_MSG = re.compile(r"(\d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2})\s*-?\s*([^:\n]{3,90
 _RX_CAIU = re.compile(rf"Proponente\s+(.{{3,170}}?)\s*(?:\(({_CNPJ})\))?\s*(?:Desclassificado|Inabilitado)\s+para\s+o"
                       r"(?:\(s\))?\s+(?:Lote|Item)(?:\(?s\)?)?\s*(\d{1,3})(?:.{0,6}Justificativa\s*:\s*(.*))?", re.S | re.I)
 _RX_VENC = re.compile(r"Defini[çc][ãa]o dos Vencedores|Proponentes Habilitados", re.I)
-_RX_VENC_PREGAO = re.compile(r"((?:PE|PD|CC|CE|DL)\s*\d{1,4}/\d{2,4})\s*\n\s*Licita[çc][ãa]o Lances")
+_RX_VENC_ABAS = re.compile(r"^([^\n]*\d/\d{2}[^\n]*)\n\s*(?:Licita[çc][ãa]o|Dispensa de Licita[çc][ãa]o|LICIT & DISP) Lances", re.M)
 _RX_VENC_BLOCO = re.compile(r"^\s*(?:Lote|Item)\s+(\d{1,3})\s*(?:-|\n)(.*?)(?=^\s*(?:Lote|Item)\s+\d{1,3}\s*(?:-|\n)|\Z)", re.M | re.S)
-_RX_VENC_LINHA = re.compile(r"^\s*\d{1,3}\s*-\s*([^\n]{3,150})\n\s*((?:R\$\s*[\d.]+,\d{2,4}\s*){1,2})", re.M)
+_RX_VENC_LINHA = re.compile(r"^\s*\d{1,3}\s*-\s*([^\n]{3,150}(?:\n(?!\s*(?:R\$|\d{1,3}\s*-))[^\n]{2,80}){0,2})\n\s*((?:R\$\s*[\d.]+,\d{2,4}\s*){1,2})", re.M)
+# «Mapa comparativo» (25/12/2026: 178 no acervo, 3 lidos): por item, sem CNPJ e com a marca na última linha; por lote, com CNPJ
+_RX_MAPA = re.compile(rf"MAPA COMPARATIVO DE LANCES\s*/\s*PROPOSTAS\s*-\s*({_PREGAO})\s+([^\n]{{3,160}})")
+_RX_MAPA_BLOCO = re.compile(r"^\s*(?:Item\s*\n\s*C[óo]digo|Lote\s*\n\s*Vl\. Total)", re.M)
+_RX_MAPA_QTD = re.compile(r"\s*[\d.,]+ ?[A-ZÀ-Ü][^\n]{0,40}$")
+_RX_MAPA_VALORES = re.compile(r"\s*[\d.]+,\d{4}\s+([\d.]+,\d{2})(?![\d,])")
+_RX_RODAPE = re.compile(r"^\s*(?:\d{2}/\d{2}/\d{4},? \d{2}:\d{2}.*|Sistema Integrado de Gest[^\n]*|https?://\S*|\d{1,3}/\d{1,3}|Retornar|Imprimir)\s*$\n?", re.M)
+_RX_SO_NUMEROS = re.compile(r"[\s\d.,/-]+$")
+_RX_MAPA_LOTE = re.compile(rf"([A-ZÀ-Ü0-9](?:[^()]|\([^()\d]{{1,60}}\)){{2,170}}?)\s*\(({_CNPJ})\)\s*(?:Ver Itens)?\s*R\$\s*([\d.]+,\d{{2}})")
 _RX_DECLARADO = re.compile(r"Declarado Vencedor para o (?:Lote|Item) (\d{1,3})\s*:\s*(?:Proponente\s+)?(.{3,170}?)\.?$", re.I)
 _RX_CONVOCA = re.compile(r"solicit|convoc|apresent|enviar|envio|prazo|encaminh", re.I)
 
@@ -97,10 +107,79 @@ def _placar(t: str) -> list[dict]:
     return placar
 
 
+_RX_SUFIXO = re.compile(r"\b(?:LTDA|EPP|ME|EIRELI|S/?A|MATRIZ|FILIAL)\b|[^A-Z0-9 ]")
+
+
+def _chave(p: dict) -> str:
+    """O mapa por item não traz CNPJ: ali a empresa é o nome, sem o tipo societário."""
+    return p["cnpj"] or "nome:" + " ".join(_RX_SUFIXO.sub(" ", _plano(p["nome"])).split())
+
+
+def _mesmo_nome(a: str, b: str) -> bool:
+    """A marca em duas linhas gruda no começo do nome seguinte do mapa: vale também um nome terminar no outro."""
+    a, b = sorted((_chave({"cnpj": "", "nome": x})[5:] for x in (a, b)), key=len)
+    return a == b or (len(a) >= 10 and b.endswith(" " + a))
+
+
+def _linhas_do_mapa(linhas: list[str]) -> list[tuple[str, str, str]]:
+    """Por item: nome (1 a 4 linhas), quantidade, [meses], unitário e total do lance, o negociado e, por fim, a marca."""
+    out, nome, i = [], [], 0
+    while i < len(linhas):
+        if nome and _RX_MAPA_QTD.match(linhas[i]):
+            j = i + 1
+            while j < len(linhas) and re.match(r"\s*(?:Meses|Temp|\d+ Meses)", linhas[j]):
+                j += 1
+            if m := _RX_MAPA_VALORES.match("\n".join(linhas[j:j + 2])):
+                out.append((" ".join(nome[-4:]), "", m[1]))
+                while j < len(linhas) and _RX_SO_NUMEROS.match(linhas[j]):
+                    j += 1
+                nome, i = [], j + 1             # a linha depois dos números é a marca
+                continue
+        nome.append(linhas[i])
+        i += 1
+    return out
+
+
+def _mapa(texto: str) -> dict | None:
+    t = _RX_RODAPE.sub("", limpo(texto).replace("\f", "\n"))
+    if not (cab := _RX_MAPA.search(t)):
+        return None
+    ini = [m.start() for m in _RX_MAPA_BLOCO.finditer(t)]
+    lotes: dict[int | None, list] = {}
+    lidas, esperadas, ruim = 0, 0, False
+    for a, b in zip(ini, ini[1:] + [len(t)]):
+        estimado, _, linhas = t[a:b].partition("\nParticipante")
+        n = re.search(r"^\s*(\d{1,4})\s*$", estimado, re.M)
+        if "Marca" in linhas:                   # o cabeçalho das colunas acaba em «Marca»
+            corpo = linhas.partition("Marca")[2]
+            achados = _linhas_do_mapa([x for x in corpo.split("\n") if x.strip()])
+            esperadas += len(re.findall(r"^\s*[\d.]+,\d{4}\s+[\d.]+,\d{2}(?![\d,])", corpo, re.M))
+        else:
+            esperadas += linhas.count("Ver Itens")
+            achados = [(re.sub(r"^.*(?:Negociado|R\$\s*[\d.,]+)\s", "", m[1], flags=re.S), re.sub(r"\D", "", m[2]), m[3])
+                       for m in _RX_MAPA_LOTE.finditer(linhas)]
+        lidas += len(achados)
+        ruim = ruim or any(len(_chave({"cnpj": "", "nome": n})) < 9 for n, _, _ in achados)
+        for nome, cnpj, valor in achados:
+            v = _reais("R$ " + valor)[0]
+            if v > 0:
+                lotes.setdefault(int(n[1]) if n else None, []).append(
+                    {"nome": " ".join(nome.split()), "cnpj": cnpj, "proposta": v, "lance": v, "eliminado": False})
+    if ruim or lidas != esperadas:              # linha perdida ou tabela embaralhada no OCR: contar daria número errado
+        lotes = {}
+    todas = [p for ps in lotes.values() for p in ps]
+    nomes = sorted({p["nome"] for p in todas}, key=len)
+    for p in todas:
+        p["nome"] = next(n for n in nomes if _mesmo_nome(n, p["nome"]))
+    return {"pregao": " ".join(cab[1].split()), "objeto": " ".join(cab[2].split()), "lotes": lotes, "mensagens": [], "mapa": True}
+
+
 def ler(texto: str) -> dict | None:
     """Uma tela impressa do SIGA. None = não é tela de lances."""
     if not e_tela(texto):
         return None
+    if mapa := _mapa(texto):
+        return mapa
     t = limpo(texto)
     pg = _RX_PREGAO.search(t)
     marcas = list(_RX_LOTE.finditer(t))
@@ -128,13 +207,14 @@ def vencedores(texto: str) -> dict | None:
     if not _RX_VENC.search(texto or ""):
         return None
     t = limpo(texto)
-    pg = _RX_VENC_PREGAO.search(t)
+    abas = _RX_VENC_ABAS.search(t)              # com mais de um pregão aberto, a impressão não diz qual é o da tela
+    abas = re.findall(_PREGAO, abas[1]) if abas else []
     lotes = {}
     for b in _RX_VENC_BLOCO.finditer(t):
         linhas = _RX_VENC_LINHA.findall(b[2])
         if len(linhas) == 1:                    # mais de um habilitado no lote: a tela não diz sozinha quem venceu
             lotes[int(b[1])] = (" ".join(linhas[0][0].split()), _reais(linhas[0][1])[0])
-    return {"pregao": " ".join(pg[1].split()) if pg else None, "lotes": lotes} if lotes else None
+    return {"pregao": " ".join(abas[0].split()) if len(abas) == 1 else None, "lotes": lotes} if lotes else None
 
 
 def por_vencedor(quadros: dict[tuple, dict], telas: list[dict]) -> None:
@@ -150,9 +230,9 @@ def por_vencedor(quadros: dict[tuple, dict], telas: list[dict]) -> None:
 
 def _anota_vencedor(q: dict, nome: str, valor: float | None) -> None:
     """O preço é o lance dele no placar do MESMO lote; o da tela de vencedores só vale se ele não estiver no placar lido."""
-    p = next((p for p in q["placar"].values() if _plano(p["nome"]) == _plano(nome)), None)
+    p = next((p for p in q["placar"].values() if _mesmo_nome(p["nome"], nome)), None)
     if p or valor:
-        q["vencedor"] = {"nome": nome, "cnpj": p["cnpj"] if p else None, "lance": p["lance"] if p else valor}
+        q["vencedor"] = {"nome": nome, "cnpj": (p["cnpj"] or None) if p else None, "lance": p["lance"] if p else valor}
         if p:
             p["eliminado"] = False
 
@@ -169,9 +249,17 @@ def juntar(telas: list[tuple[str, dict]]) -> dict[tuple, dict]:
             q = out.setdefault((x["pregao"], lote), {"pregao": x["pregao"], "lote": lote, "objeto": x["objeto"],
                                                      "placar": {}, "docs": []})
             q["docs"].append(doc)
+            q["mapa"] = q.get("mapa", False) or (bool(placar) and x.get("mapa", False))
             for p in placar:
-                a = q["placar"].get(p["cnpj"])
-                q["placar"][p["cnpj"]] = {**p, "lance": min(p["lance"], a["lance"]) if a and a["lance"] > 0 else p["lance"],
+                k = _chave(p)                   # a mesma empresa sem CNPJ (mapa) e com CNPJ (tela de lances) é uma só
+                par = next((c for c, o in q["placar"].items() if c != k and not (o["cnpj"] and p["cnpj"])
+                            and _mesmo_nome(o["nome"], p["nome"])), None)
+                if par:
+                    a = q["placar"].pop(par)
+                    p, k = ({**p, "cnpj": a["cnpj"]}, a["cnpj"]) if a["cnpj"] else (p, k)
+                    q["placar"][k] = a
+                a = q["placar"].get(k)
+                q["placar"][k] = {**p, "lance": min(p["lance"], a["lance"]) if a and a["lance"] > 0 else p["lance"],
                                           "eliminado": p["eliminado"] or bool(a and a["eliminado"]), "doc": doc}
     for (pg, lote), q in out.items():
         q["mensagens"] = sorted(msgs.get(pg, {}).values(), key=lambda m: m["em"])
@@ -233,7 +321,7 @@ def sinais(q: dict) -> dict:
     # a tela é paginada: quem sobrou nela NÃO é o vencedor. Só o vencedor declarado sustenta a diferença de preço
     venc = q.get("vencedor")
     s: dict = {"participantes": len(q["placar"]), "eliminados": len(fora), "restou": ativos[0] if ativos else None, "vencedor": venc,
-               "mais_baratos_fora": [], "diferenca": None, "diferenca_pct": None, "sem_motivo_na_tela": 0, "fora_de_escala": 0, "isolados": []}
+               "mais_baratos_fora": [], "diferenca": None, "diferenca_pct": None, "sem_motivo_na_tela": 0, "fora_de_escala": 0, "isolados": [], "menores_sem_explicacao": []}
     if venc and venc["lance"] > 0 and q["lote"] is not None:
         baratos = [p for p in fora if 0 < p["lance"] < venc["lance"] and p["cnpj"] != venc["cnpj"]]
         s["mais_baratos_fora"] = sorted((p for p in baratos if p["lance"] * ESCALA >= venc["lance"]), key=lambda p: p["lance"])
@@ -247,6 +335,9 @@ def sinais(q: dict) -> dict:
         if s["mais_baratos_fora"]:
             m = s["mais_baratos_fora"][0]["lance"]
             s["diferenca"], s["diferenca_pct"] = round(venc["lance"] - m, 2), round((venc["lance"] / m - 1) * 100, 1)
+        # o mapa traz todos e não diz quem caiu: menor que o do vencedor e sem queda conhecida = pergunta, não resposta
+        s["menores_sem_explicacao"] = sorted((p for p in ativos if q.get("mapa") and p["lance"] < venc["lance"] <= p["lance"] * ESCALA
+                                              and not _mesmo_nome(p["nome"], venc["nome"])), key=lambda p: p["lance"])
     s["sem_motivo_na_tela"] = sum(1 for c in q["quedas"] if not c["porque"])
     s["queda_em_minutos"] = [c for c in q["quedas"] if c["min_desde_pedido"] is not None and c["min_desde_pedido"] < 120]
     s["silencio_em_minutos"] = [c for c in q["quedas"] if c["motivo"] == MOTIVOS[1][0] and c["min_de_chance"] is not None
@@ -278,7 +369,7 @@ def _valor(v: float) -> str:
 
 def _linhas_do_quadro(q: dict) -> list[str]:
     s = sinais(q)
-    if not (q["quedas"] or s["eliminados"]):
+    if not (q["quedas"] or s["eliminados"] or s["menores_sem_explicacao"]):
         return []
     v = s["vencedor"]
     out = [f"- {q['pregao'] or 'pregão'} lote/item {q['lote'] if q['lote'] is not None else '?'}: {s['participantes'] or '?'} "
@@ -288,6 +379,9 @@ def _linhas_do_quadro(q: dict) -> list[str]:
         out.append("  mais baratos que o vencedor e eliminados: "
                    + "; ".join(f"{p['nome']} {_valor(p['lance'])}" for p in s["mais_baratos_fora"][:6])
                    + f" (vencedor {(v['lance'] / s['mais_baratos_fora'][0]['lance'] - 1) * 100:.1f}% acima do menor)".replace(".", ",", 1))
+    if s["menores_sem_explicacao"]:
+        out.append("  no mapa de lances, abaixo do vencedor e sem queda registrada nas telas (verificar por que não levaram; o mapa pode "
+                   "ser anterior à negociação): " + "; ".join(f"{p['nome']} {_valor(p['lance'])}" for p in s["menores_sem_explicacao"][:6]))
     if s["isolados"]:
         out.append("  lance isolado, menos da metade do vencedor (provável erro ou preço inviável): "
                    + "; ".join(f"{p['nome']} {_valor(p['lance'])}" for p in s["isolados"]))

@@ -23,7 +23,7 @@ import sys
 from compliance_agent.detectores import coletor_ata as CA
 from compliance_agent.editais import sessao_siga as SS
 
-VERSAO = "julg-1"
+VERSAO = "julg-2"
 DDL = """CREATE TABLE IF NOT EXISTS julgamento_sei (processo text PRIMARY KEY, certame text NOT NULL, versao text, marca bigint,
     fonte text, resultado jsonb, lido_em timestamptz)"""
 _RX_PROC = re.compile(r"(\d{6})\D(\d{6})\D(\d{4})")
@@ -39,7 +39,7 @@ def do_siga(pecas: list[tuple[str, str, str]]) -> dict | None:
     vencedor = None
     for q in quadros.values():
         for p in q["placar"].values():
-            lotes.setdefault(p["cnpj"], []).append(bool(p["eliminado"]))
+            lotes.setdefault(SS._chave(p), []).append(bool(p["eliminado"]))
         for x in q["quedas"]:
             if x["cnpj"]:
                 quedas.setdefault(x["cnpj"], x)
@@ -49,7 +49,8 @@ def do_siga(pecas: list[tuple[str, str, str]]) -> dict | None:
     fora = {c for c, e in lotes.items() if all(e)} | {c for c in quedas if c not in lotes}
     det = [{"cnpj": c, "motivo": x["porque"], "diligencia": bool(_RX_DILIGENCIA.search(x["porque"]))}
            for c, x in quedas.items() if c in fora and x["porque"]]
-    return {"licitantes": len(set(lotes) | fora) if vencedor and lotes else None, "inabilitados": len(fora),
+    completo = vencedor or any(q.get("mapa") for q in quadros.values())      # o mapa comparativo lista todos os participantes
+    return {"licitantes": len(set(lotes) | fora) if completo and lotes else None, "inabilitados": len(fora),
             "motivos": [d["motivo"] for d in det], "motivos_det": det, "vencedor_cnpj": (vencedor or {}).get("cnpj")}
 
 

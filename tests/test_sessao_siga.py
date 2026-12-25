@@ -146,3 +146,42 @@ def test_bloco_da_pericia():
     assert "ALFA COMERCIO LTDA por R$ 2.399.800,00" in b and "50,0% acima" in b and "[sei:3]" in b
     assert "atestado exigido" not in b and "COMO TESTAR" in b
     assert S.bloco([("sei:9", "Nota fiscal", "serviço prestado")]) == []
+
+
+_CAB = " PE 031/26  PE 007/25\n Licitação \ue5cc Lances / Fase Final \ue5cc Acompanhamento de Lances / Propostas\n"
+_COLUNAS = "Participante\nQtd\nLicitada\nVl. Unitário\nLance\nVl. Total\nLance *\nQtd.Licit\nValor Unit\nNegoc/Total\nLicit\nMarca\n"
+_ITEM = "Item\nCódigo\nQtd.Licit\nDescrição\nVl. Unit.\nEstimado\nVl. Total\nEstimado\n{n}\n6643.006.0009\n(ID 163494)\n1 UN\n1 - TIPO: X\n76.300,8840\n76.300,88\n"
+MAPA = (_CAB + "MAPA COMPARATIVO DE LANCES / PROPOSTAS - PE 031/26  ESPECTROFOTÔMETRO\n" + _ITEM.format(n=1) + _COLUNAS
+        + "ALFA DO BRASIL DISTRIBUIDORA DE\nEQUIPAMENTOS LTDA\n1 UN\n76.850,0000\n76.850,00\n76.850,00 /\n76.300,88\n76.300,8800\n/ 76.300,88\nMARCA\nDUPLA\n"
+        + "BETA CIENTIFICA LTDA EPP\n1 UN\nMeses : 6\n89.700,0000 89.700,00 89.700,00 / --\n--\n---- / ----\nOUTRA\n"
+        + "17/08/2026, 15:44\nSistema Integrado de Gestão de Aquisição\nhttps://www.compras.rj.gov.br/x.asp\n1/2\n" + _ITEM.format(n=2) + _COLUNAS
+        + "BETA CIENTIFICA LTDA EPP\n2 UN\n10,0000\n20,00\n20,00 / ----\n---- / ----\nOUTRA\n")
+MAPA_LOTE = (_CAB + "MAPA COMPARATIVO DE LANCES / PROPOSTAS - PE 004/25  ALIMENTAÇÃO\nLote\nVl. Total Estimado\n1\n4.213.518,41\nParticipante\n"
+             "Detalhamento\nVl. Total Lance\nVl. Total Negociado\nALFA COMERCIO EIRELI (11.111.111/0001-\n00)\nVer Itens\n  R$ 2.411.930,00\n  R$ 0,00\n"
+             "GAMA SERVIÇOS LTDA (SMART\nSERVICE) (22.222.222/0001-22)\nVer Itens\n  R$ 2.700.000,00\n  R$ 0,00\n")
+
+
+def test_mapa_comparativo_por_item_traz_todos_os_participantes():
+    x = S.ler(MAPA)
+    assert (x["pregao"], x["objeto"]) == ("PE 031/26", "ESPECTROFOTÔMETRO")
+    assert [(p["nome"], p["lance"]) for p in x["lotes"][1]] == [("ALFA DO BRASIL DISTRIBUIDORA DE EQUIPAMENTOS LTDA", 76850.0),
+                                                                ("BETA CIENTIFICA LTDA EPP", 89700.0)]      # sem a marca grudada
+    assert [(p["nome"], p["lance"]) for p in x["lotes"][2]] == [("BETA CIENTIFICA LTDA EPP", 20.0)]
+
+
+def test_mapa_comparativo_por_lote_traz_o_cnpj():
+    assert [(p["nome"], p["cnpj"], p["lance"]) for p in S.ler(MAPA_LOTE)["lotes"][1]] == [
+        ("ALFA COMERCIO EIRELI", "11111111000100", 2411930.0), ("GAMA SERVIÇOS LTDA (SMART SERVICE)", "22222222000122", 2700000.0)]
+
+
+def test_mapa_com_linha_que_nao_se_le_nao_conta_ninguem():
+    assert S.ler(MAPA.replace("2 UN\n10,0000", "10,0000"))["lotes"] == {}
+
+
+def test_nome_do_vencedor_em_duas_linhas_e_menor_lance_sem_explicacao():
+    venc = (" PE 031/26\n Licitação \ue5cc Lances / Fase Final \ue5cc Definição dos Vencedores\nItem 1 - ESPECTRO\n Proponentes Habilitados\n"
+            "Valor Lance\n2 - BETA CIENTIFICA\nLTDA EPP\nR$ 89.700,00\n--------\n1 UN\n")
+    assert S.vencedores(venc) == {"pregao": "PE 031/26", "lotes": {1: ("BETA CIENTIFICA LTDA EPP", 89700.0)}}
+    assert S.vencedores(venc.replace(" PE 031/26\n", " PE 031/26  PE 007/25\n"))["pregao"] is None       # duas abas: não diz qual
+    linhas = "\n".join(S.bloco([("sei:1", "Mapa", MAPA), ("sei:2", "Vencedor", venc)]))
+    assert "abaixo do vencedor e sem queda registrada" in linhas and "ALFA DO BRASIL" in linhas
