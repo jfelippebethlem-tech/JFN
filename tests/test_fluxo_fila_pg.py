@@ -393,6 +393,7 @@ def test_processo_passado_a_frente_leva_a_vez_ate_a_leitura(con):
             p = f"080002/00000{n}/2026"
             fila.enfileirar(con, tipo, f"{tipo}:{p}", {"processo": p}, prioridade=60)
     r = dict(con.execute("SELECT chave, prioridade FROM jobs WHERE tipo <> 'arvore'").fetchall())
-    assert r["capturar:080002/000001/2026"] == r["texto:080002/000001/2026"] == 20
+    assert r["texto:080002/000001/2026"] == 20
+    assert r["capturar:080002/000001/2026"] == 19                    # no empate a árvore, mais antiga, tomava as vagas
     assert r["arquivar:080002/000001/2026"] == 60                    # arquivar não é leitura
     assert {v for k, v in r.items() if "000002" in k} == {60}        # urgente comum segue o contrato

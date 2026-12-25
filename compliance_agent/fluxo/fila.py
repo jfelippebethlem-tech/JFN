@@ -115,7 +115,8 @@ def enfileirar(con, tipo: str, chave: str, payload: Mapping | None = None, prior
     proc = (payload or {}).get("processo") if tipo in HERDA_DO_PROCESSO and prioridade > PASSADO_A_FRENTE else None
     if proc and (m := con.execute("SELECT prioridade FROM jobs WHERE chave = %s AND prioridade <= %s",
                                   (f"arvore:{proc}", PASSADO_A_FRENTE)).fetchone()):
-        prioridade = m[0]
+        # a captura nasce um degrau à frente: no empate a árvore, mais antiga, tomava as vagas de navegador (45 paradas)
+        prioridade = max(1, m[0] - 1) if tipo == "capturar" else m[0]
     r = con.execute(
         "INSERT INTO jobs(tipo, chave, payload, prioridade, recursos, volta, no_preferido, correlation_id, "
         "max_tentativas, disponivel_em) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, "
