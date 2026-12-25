@@ -10,3 +10,7 @@
    nota: 'OB 2026OB25992 emitida em 08/07/2026; o diretor assinou o termo em 09/07/2026, às 12h53, e a cláusula quinta só dá efeitos «a partir da presente data».'}
 - {regra: contrato_vigente, processos: [080002/024703/2025], resultado: confirmado, em: 2026-12-25,
    nota: 'O contrato 344/2024 foi assinado em 01/10/2024 por um ano, e o termo indeniza 26 a 30/09/2025 como serviço «sem cobertura contratual» (Parecer 2404).'}
+- {regra: contrato_vigente, processos: [080002/026084/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'Granmed, HEER, agosto/2026: o contrato 2025005440 é de equipamentos oftalmológicos; a NF 64 cobra 8 monitores multiparâmetros.'}
+- {regra: pago_com_atraso, processos: [080001/003792/2026], resultado: confirmado, em: 2026-12-25,
+   nota: 'O termo paga diárias de UTI neonatal acima do quantitativo do credenciamento 010/2024, que estava em vigor (11/06/2024 a 10/06/2025); a área de compras dispensou a pesquisa de preços; sindicância no processo 080001/008325/2026.'}
