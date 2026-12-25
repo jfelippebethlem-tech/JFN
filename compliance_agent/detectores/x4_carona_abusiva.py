@@ -324,7 +324,7 @@ class X4CaronaAbusiva(Detector):
         trechos = []
         if par_max is not None:
             trechos = [par_max[0][1][:200], par_max[1][1][:200]]
-        prompt = f"Justificativas de vantagem (aderentes distintos):\n{chr(10).join(trechos)[:1000]}"
+        prompt = f"Justificativas de vantagem (aderentes distintos):\n{chr(10).join(trechos)[:6000]}"
         status, motivo, _ = perguntar_rubrica(gerar, prompt, sistema, _RUBRICA_JUSTIFICATIVA)
         return {"status": status, "motivo": motivo, "similaridade": round(sim_max, 4)}
 
@@ -352,6 +352,6 @@ class X4CaronaAbusiva(Detector):
             "Você é auditor de controle externo avaliando o PADRÃO GEOGRÁFICO/POLÍTICO da rede de aderentes a uma ata. "
             "Classifique conforme a rubrica fechada. Responda SOMENTE com JSON: "
             '{"nivel":"dispersao_natural|concentracao_anomala","trecho":"<citação literal>"}. Sem trecho, não classifique.')
-        prompt = f"Municípios dos aderentes: {municipios[:1000]}\n\nDispersão natural ou concentração anômala?"
+        prompt = f"Municípios dos aderentes: {municipios[:6000]}\n\nDispersão natural ou concentração anômala?"
         status, motivo, _ = perguntar_rubrica(gerar, prompt, sistema, _RUBRICA_REDE)
         return {"status": status, "motivo": motivo}

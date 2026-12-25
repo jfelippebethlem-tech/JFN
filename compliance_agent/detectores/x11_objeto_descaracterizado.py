@@ -202,8 +202,8 @@ class X11ObjetoDescaracterizado(Detector):
         if rubrica is None and gerar:
             try:
                 bruto = gerar(
-                    f"OBJETO CONTRATADO:\n{obj_contrato[:1500]}\n\n"
-                    f"OBJETO ADITADO:\n{fonte_rubrica[:1500]}\n\nResponda só o JSON.",
+                    f"OBJETO CONTRATADO:\n{obj_contrato[:6000]}\n\n"
+                    f"OBJETO ADITADO:\n{fonte_rubrica[:6000]}\n\nResponda só o JSON.",
                     _SYS_PERTINENCIA)
                 from compliance_agent.llm.json_resposta import parse_json_llm
                 rubrica = parse_json_llm(bruto) or {}

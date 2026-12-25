@@ -237,7 +237,10 @@ def _llm_extrair_decisoes(fontes: list[dict], gerar: Callable[[str, str], str] |
             from compliance_agent.direcionamento_cerebro import gerar_sync as gerar  # type: ignore
         except ImportError:
             return []
-    contexto = "\n\n".join(f"[{f['fonte']}]\n{f['texto'][:1500]}" for f in fontes[:4])[:6000]
+    # a decisão mora no fim da ata: em 654 atas longas, as primeiras 1.500 letras não traziam nenhuma (25/12/2026)
+    from compliance_agent.direcionamento_cerebro import _KW_ATA, _trechos_relevantes
+    cada = 6000 // max(1, len(fontes[:4]))
+    contexto = "\n\n".join(f"[{f['fonte']}]\n{_trechos_relevantes(f['texto'], _KW_ATA, cada)}" for f in fontes[:4])
     prompt = (f"ATA/DECISÕES:\n{contexto}\n\n"
               "Extraia as decisões de habilitação por licitante. Responda só com o JSON.")
     try:

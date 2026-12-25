@@ -264,7 +264,7 @@ class J6SubcontratacaoCruzada(Detector):
             str(s.get("objeto") or "")[:120] for s in (contexto.get("subcontratadas") or []) if isinstance(s, dict))
         prompt = (
             f"Objeto principal do contrato: {objeto_principal[:600]}\n"
-            f"Objeto(s) subcontratado(s): {objetos_sub[:1000]}\n\n"
+            f"Objeto(s) subcontratado(s): {objetos_sub[:6000]}\n\n"
             "A subcontratação é de especialidade real não detida pelo vencedor, ou recai sobre o núcleo do objeto?")
         status, motivo, _ = perguntar_rubrica(gerar, prompt, sistema, _RUBRICA_SUBCONTRATACAO)
         return {"status": status, "motivo": motivo}

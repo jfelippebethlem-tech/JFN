@@ -329,9 +329,9 @@ class J7InabilitacaoSeletiva(Detector):
     def _prompt_decisoes(self, contexto: dict, pergunta: str) -> str:
         decisoes = _decisoes_validas(contexto)
         linhas = "; ".join(
-            f"{d['cnpj']} [{d['classe']}/{d['decisao']}]: {d['falha'][:80]}"
-            for d in decisoes[:10])
-        return f"Decisões de habilitação pareadas: {linhas[:1200]}\n\n{pergunta}"
+            f"{d['cnpj']} [{d['classe']}/{d['decisao']}]: {d['falha'][:160]}"
+            for d in decisoes)
+        return f"Decisões de habilitação pareadas: {linhas[:6000]}\n\n{pergunta}"
 
     def _rodar_rubrica(self, contexto: dict, *, chave_pre: str, escala: dict, sistema: str, prompt: str) -> dict:
         """Núcleo comum das duas rubricas (molde do J4). Rubrica pré-injetada (teste) tem prioridade; senão LLM

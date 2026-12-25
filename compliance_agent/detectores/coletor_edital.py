@@ -524,6 +524,11 @@ _SYS_EXTRACAO = (
 )
 
 
+# onde moram os campos pedidos (modalidade, datas e valor estimado)
+_KW_CAMPOS = ("modalidade", "pregão", "pregao", "concorrência", "concorrencia", "dispensa", "inexigibilidade", "publicad", "publicaç",
+              "abertura", "sessão pública", "sessao publica", "valor estimado", "valor total", "r$")
+
+
 def _llm_extrair(faltantes: list[str], fontes: list[dict], gerar: Callable[[str, str], str] | None) -> dict:
     """Extração estruturada LLM-OPCIONAL dos campos `faltantes`. Schema JSON fixo, citação obrigatória; campo sem
     trecho é descartado (honesto). Sem motor LLM → {} (degrada). Retorna {campo: {valor, prov}}."""
@@ -535,7 +540,9 @@ def _llm_extrair(faltantes: list[str], fontes: list[dict], gerar: Callable[[str,
         except Exception:
             return {}  # sem motor → degrada honesto (campos ficam fora do ctx)
 
-    contexto = "\n\n".join(f"[{f['fonte']}]\n{f['texto'][:1500]}" for f in fontes[:4])[:6000]
+    from compliance_agent.direcionamento_cerebro import _trechos_relevantes
+    cada = 6000 // max(1, len(fontes[:4]))
+    contexto = "\n\n".join(f"[{f['fonte']}]\n{_trechos_relevantes(f['texto'], _KW_CAMPOS, cada)}" for f in fontes[:4])
     prompt = (
         f"CAMPOS A EXTRAIR: {', '.join(faltantes)}\n\n"
         f"TRECHO DO PROCESSO:\n{contexto}\n\n"

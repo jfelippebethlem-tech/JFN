@@ -275,7 +275,7 @@ class X7ReequilibrioIndevido(Detector):
                 if not texto.strip():
                     continue
                 try:
-                    bruto = gerar(f"PLEITO/OBJETO DO TERMO:\n{texto[:2000]}\n\nResponda só o JSON.",
+                    bruto = gerar(f"PLEITO/OBJETO DO TERMO:\n{texto[:6000]}\n\nResponda só o JSON.",
                                   _SYS_ALEA)
                 except Exception as exc:  # noqa: BLE001 — LLM fora do ar não zera o objetivo
                     lacunas.append(f"rubrica de álea indisponível: {str(exc)[:60]}")

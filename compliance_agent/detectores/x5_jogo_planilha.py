@@ -302,7 +302,7 @@ class X5JogoDePlanilha(Detector):
             "variações de quantitativo dos aditivos conforme a rubrica fechada. Responda SOMENTE com JSON: "
             '{"nivel":"superveniente_documentado|erro_de_projeto_alegado|sem_justificativa",'
             '"trecho":"<citação literal da justificativa>"}. Sem trecho, não classifique.')
-        prompt = (f"Justificativas dos aditivos de quantitativo: {justs[:1000] or '(nenhuma justificativa anexada)'}\n\n"
+        prompt = (f"Justificativas dos aditivos de quantitativo: {justs[:6000] or '(nenhuma justificativa anexada)'}\n\n"
                   "Classifique a natureza da justificativa técnica das variações.")
         status, motivo, _ = perguntar_rubrica(gerar, prompt, sistema, _RUBRICA_JUSTIFICATIVA)
         return {"status": status, "motivo": motivo}

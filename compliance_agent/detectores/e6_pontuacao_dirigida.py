@@ -304,7 +304,9 @@ class E6PontuacaoDirigida(Detector):
             "'notas_sem_fundamentacao' = notas atribuídas sem motivar. Sem trecho, não classifique."
         )
         ata_txt = atas if isinstance(atas, str) else "\n".join(str(a) for a in atas)
-        prompt = f"ATA(S) DE JULGAMENTO:\n{ata_txt[:1500]}\n\nAs notas estão fundamentadas?"
+        from compliance_agent.direcionamento_cerebro import _trechos_relevantes
+        ata_txt = _trechos_relevantes(ata_txt, ("nota", "pontua", "critério", "criterio", "justific", "fundament", "técnica", "tecnica"), 6000)
+        prompt = f"ATA(S) DE JULGAMENTO:\n{ata_txt}\n\nAs notas estão fundamentadas?"
         status, motivo, dados = perguntar_rubrica(gerar, prompt, sistema, _RUBRICA_CONSISTENCIA)
         if status == "nao_avaliavel":
             return {"status": status, "motivo": motivo}
