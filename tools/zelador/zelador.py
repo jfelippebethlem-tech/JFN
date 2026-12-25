@@ -111,6 +111,7 @@ class Perfil:
     liberar_a_cada_gb: float = 0.0                 # > 0: exporta o índice e apaga o já conferido a cada N GB enviados
     limpar_tmp_da_porta: bool = False              # ~/.zelador/tmp parado há > 2 dias (perfis reais, nunca teste)
     cache_frio_dias: float = 0.0                   # > 0: a cópia que a porta trouxe do HD2/nuvem sai com esta idade
+    cache_frio_gb: float = 0.0                     # > 0: acima disto as mais antigas saem antes da idade (nunca as de < 3 h)
     repos_git: list = field(default_factory=list)  # worktree já incorporado ao main sai sozinho (`worktrees_incorporados`)
 
     def __post_init__(self):
@@ -129,10 +130,19 @@ LIMITE_VMS_PCT = 60.0
 # 2 dias» não podiam sair. Sob pressão o re-obtível parado há meio dia também vai (a porta traz de volta se pedirem).
 PRESSAO_PCT = 80.0
 IDADE_PRESSAO_DIAS = 0.5
+CACHE_FRIO_PISO_DIAS = 3 / 24           # o job que pediu a cópia lê em minutos; antes disto ela não sai por tamanho
+RECONFERIR_ATE = 3                      # reenviar o repetido custa ~3 leituras dele (origem, gravação, conferência)
+RECONFERIR_PISO = 20_000_000            # pacote até aqui se relê num instante: sempre compensa não duplicar
 
 
-def idade_minima(raiz: Raiz, disco: float) -> float:
-    aperta = disco >= PRESSAO_PCT and A.CLASSES[raiz.classe] == "reobtivel" and not raiz.so_backup
+def pressao(perfil: Perfil) -> float:
+    """25/12/2026: a VM-2 oscilava entre 76% e 79%, acima do limite do dono (60%) e abaixo dos 80%: a regra de pressão
+    nunca entrava e o ciclo saía «ok» sem candidato nenhum. A pressão começa no limite do perfil."""
+    return min(PRESSAO_PCT, perfil.aviso_disco_pct)
+
+
+def idade_minima(raiz: Raiz, disco: float, limite: float = PRESSAO_PCT) -> float:
+    aperta = disco >= limite and A.CLASSES[raiz.classe] == "reobtivel" and not raiz.so_backup
     return min(raiz.idade_dias, IDADE_PRESSAO_DIAS) if aperta else raiz.idade_dias
 
 
@@ -248,7 +258,8 @@ def perfis() -> dict[str, Perfil]:
             # 22/12/2026 (dono: «deixar ele com o maximo de storage possivel para minhas questoes pessoais»): libera a cada
             # 5 GB (antes só no fim: ciclo interrompido não liberava nada) e leva até 200 GB por ciclo
             teto_gb=200.0, liberar_a_cada_gb=5,
-            caches_regeneraveis=[".cache/pip", ".cache/uv"], cache_frio_dias=1.0,
+            # 25/12/2026: entrada de ~140 GB por dia; só por idade o cache voltava a 143 GB entre um ciclo e outro
+            caches_regeneraveis=[".cache/pip", ".cache/uv"], cache_frio_dias=1.0, cache_frio_gb=40.0,
             # 1.221 pastas de artefato de navegador órfãs nas sessões (15–24/11, ~100 GB)
             limpar_tmp_da_porta=True, tmp_globs=[str(HOME / "JFN-sessoes" / "*" / "tmp" / "playwright-artifacts-*"),
                        # PDFs que o OCR tirou dos .tar do HD (ocr._do_pacote): o original continua no pacote
@@ -434,7 +445,7 @@ def coletar(c: Ciclo) -> None:
     for raiz in c.perfil.raizes:
         if not raiz.caminho.is_dir():
             continue
-        idade = idade_minima(raiz, disco)
+        idade = idade_minima(raiz, disco, pressao(c.perfil))
         fila = _ler_fila(raiz.fila_viva) if raiz.fila_viva else set()
         if fila is None:
             c.falhar(f"fila viva ilegível para {raiz.caminho} — sem ela não sei o que está em uso")
@@ -593,6 +604,7 @@ def _adotar_repetidos(c: Ciclo, raiz: Raiz, arquivos: list[Path]) -> tuple[list[
     if c.alheios is None:
         c.alheios = A.indices_alheios()
     novos, adotado = [], 0
+    achados, peso = [], {}
     for f in arquivos:
         st = f.stat()
         md5 = A.hashes(f)[0]
@@ -600,7 +612,16 @@ def _adotar_repetidos(c: Ciclo, raiz: Raiz, arquivos: list[Path]) -> tuple[list[
         if achado is None:
             novos.append(f)
             continue
+        achados.append((f, st, md5, achado))
         chave = achado["unidade"]["chave"]
+        peso[chave] = peso.get(chave, 0) + st.st_size
+    for f, st, md5, achado in achados:
+        chave = achado["unidade"]["chave"]
+        # 25/12/2026 (it-campo): 17 pacotes (2,9 GB) relidos no HD2 para não reenviar 22 arquivos (10 MB). Reconferir lê o
+        # pacote inteiro: só compensa quando o que se repete pesa nele.
+        if chave not in c.reconferidas and int(achado["unidade"]["bytes"] or 0) > max(RECONFERIR_PISO, RECONFERIR_ATE * peso[chave]):
+            novos.append(f)
+            continue
         m = A.Membro(f, raiz.original(f) if raiz.original else f, achado["nome"], st.st_size, md5, st.st_mtime)
         u = A.adotar(c.con, achado, m)
         if chave not in c.reconferidas:
@@ -717,22 +738,40 @@ def cache_do_frio(c: Ciclo, executar: bool) -> None:
     base, dias = A.cache_frio(), c.perfil.cache_frio_dias
     if not dias or not base.is_dir():
         return
-    if disco_pct(c.perfil.disco_alvo) >= PRESSAO_PCT:
+    if disco_pct(c.perfil.disco_alvo) >= pressao(c.perfil):
         dias = min(dias, IDADE_PRESSAO_DIAS)
     renovar_abertos()
     n = total = 0
+    ficam: list[tuple[float, int, Path]] = []
+
+    def tirar(p: Path, tam: int) -> None:
+        nonlocal n, total
+        try:
+            if executar:
+                p.unlink()
+        except FileNotFoundError:                 # o job que a trouxe já a tirou
+            return
+        n, total = n + 1, total + tam
     for pasta, _, nomes in os.walk(base):
         for nome in nomes:
             p = Path(pasta, nome)
             try:
-                if p.is_symlink() or idade_dias(p) <= dias or aberto(p):
+                if p.is_symlink():
                     continue
-                tam = p.stat().st_size
-                if executar:
-                    p.unlink()
-            except FileNotFoundError:             # o job que a trouxe já a tirou
+                idade, tam = idade_dias(p), p.stat().st_size
+            except FileNotFoundError:
                 continue
-            n, total = n + 1, total + tam
+            if idade > dias and not aberto(p):
+                tirar(p, tam)
+            else:
+                ficam.append((idade, tam, p))
+    sobra = sum(t for _, t, _ in ficam) - c.perfil.cache_frio_gb * 1e9 if c.perfil.cache_frio_gb else 0
+    for idade, tam, p in sorted(ficam, key=lambda x: -x[0]):
+        if sobra <= 0 or idade <= CACHE_FRIO_PISO_DIAS:
+            break
+        if not aberto(p):
+            tirar(p, tam)
+            sobra -= tam
     if n:
         c.acoes.append(f"{'apagadas' if executar else 'apagaria'} {n} cópias do frio em {base} ({total / 1e9:.2f} GB)")
         if executar:
@@ -871,6 +910,21 @@ def aberto_algo_dentro(d: Path) -> bool:
     return any(x.startswith(pre) for x in abertos_agora())
 
 
+def folga_do_vhdx(usado: int | None = None, base: Path = Path("/mnt/c/Users")) -> dict | None:
+    """Quanto o arquivo de disco do WSL ocupa no C: além do que há dentro dele. O arquivo só cresce: o que o zelador
+    apaga volta a ser usado pelo WSL, mas o C: só recebe de volta com a compactação (25/12/2026: C: parado em 97,2%
+    por 7 ciclos seguidos, com 114 GB liberados dentro)."""
+    try:
+        discos = [d.stat().st_size for d in base.glob("*/AppData/Local/wsl/*/ext4.vhdx")]
+    except OSError:
+        return None
+    if not discos:
+        return None
+    usado = shutil.disk_usage("/").used if usado is None else usado
+    return {"vhdx_gb": round(max(discos) / 1e9, 1), "usado_dentro_gb": round(usado / 1e9, 1),
+            "so_compactando_gb": round((max(discos) - usado) / 1e9, 1)}
+
+
 def disco_pct(alvo: str = "/") -> float:
     t, u, _ = shutil.disk_usage(alvo)
     return u * 100 / t
@@ -984,6 +1038,8 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
     if not c.falhas:
         cache_do_frio(c, executar=aplicar)      # antes do envio (horas): devolve o disco já no começo
         recuperacao(c)
+        if aplicar and (v := A.reabilitar_copias(con, c.rc))["olhadas"]:
+            c.acoes.append(f"cópias dadas como sumidas: {v['olhadas']} olhadas de novo, {v['voltaram']} estavam inteiras")
     if not c.falhas:
         coletar(c)
     if aplicar and not c.falhas:
@@ -1058,6 +1114,8 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
         "nuvens_depois": A.estado_nuvens(c.rc) if c.nuvens_antes else {}, "acoes": c.acoes[:400],
         "lista_candidatos": [f"{r.classe}\t{a}\t{len(fs)}\t{t}" for r, a, fs, t, _ in c.candidatos][:2000],
     }
+    if perfil.disco_alvo == "/mnt/c" and (folga := folga_do_vhdx()):
+        rel["vhdx"] = folga
     con.execute("UPDATE ciclos SET fim=?, status=?, resumo=? WHERE id=?",
                 (A.agora(), status, json.dumps({k: v for k, v in rel.items() if k not in ("acoes", "lista_candidatos")},
                                                ensure_ascii=False), c.id))

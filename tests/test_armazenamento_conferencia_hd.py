@@ -3,7 +3,16 @@ tentativa calculava o hash da pasta inteira. Com isso o backup diário recomeça
 import json
 import subprocess
 
+import pytest
+
 from compliance_agent import armazenamento as A
+
+
+@pytest.fixture(autouse=True)
+def _com_hd2(monkeypatch):
+    """O arquivo vizinho reconfigura as nuvens para uma máquina sem HD2; a ordem dos testes não pode decidir o resultado."""
+    monkeypatch.setenv("JFN_MAQUINA", "vm1")
+    A.configurar()
 
 
 class _Rc(A.Rclone):
@@ -43,3 +52,22 @@ def test_nuvem_segue_com_o_prazo_curto():
     rc.stat("gdrive:frio/b[1].age")
     args, prazo = rc.chamadas[0]
     assert "--hash-type" not in args and prazo == 600
+
+
+class _Muda(_Rc):
+    """Provedor que não responde (rc 1), ou que responde que não existe (rc 3)."""
+    def __init__(self, rc):
+        super().__init__(False)
+        self.rc = rc
+
+    def _run(self, args, timeout=None):
+        return subprocess.CompletedProcess(args, self.rc, "", "timeout" if self.rc == 1 else "directory not found")
+
+
+def test_provedor_que_nao_responde_nao_prova_que_a_copia_sumiu():
+    assert A.conferir_copia(_Muda(1), "hd2", "b", 3, "m", "s")[0] == "nao_conferida"
+    assert A.conferir_copia(_Muda(3), "hd2", "b", 3, "m", "s")[0] == "sumida"
+    rc = _Muda(1)
+    A.conferir_copia(rc, "hd2", "b", 3, "m", "s")
+    rc.rc = 3                                             # a resposta seguinte não herda o motivo da anterior
+    assert A.conferir_copia(rc, "hd2", "b", 3, "m", "s")[0] == "sumida"

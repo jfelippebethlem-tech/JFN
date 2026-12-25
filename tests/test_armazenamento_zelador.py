@@ -27,6 +27,10 @@ class NuvemFalsa(A.Rclone):
         self.base, self.mentir, self.corromper, self.fora = base, set(mentir_envio), set(corromper), set(fora)
         self.uso_extra = dict(uso_extra or {})
 
+    def _run(self, args, timeout=None):
+        """25/12/2026: o que esta classe não cobria caía no rclone DE VERDADE — `cleanup` no B2 de produção a cada rodada."""
+        return subprocess.CompletedProcess(args, 0 if args[0] == "cleanup" else 1, "", "nuvem falsa: sem rclone")
+
     def versao(self):
         return "rclone v-falso"
 
@@ -2159,3 +2163,120 @@ def test_copia_do_frio_sai_por_idade_e_mais_cedo_com_o_disco_cheio(amb, monkeypa
     assert ciclo() == (10, todas - {"conteudo/velha.pdf"})
     assert ciclo(disco=96.0) == (10, {"conteudo/nova.pdf", "conteudo/aberta.pdf"})
     assert Z.perfis()["itcampo"].cache_frio_dias == 1.0
+
+
+def _guardada(amb, nome="solto.pdf", classe="sei_pdf"):
+    tmp, raiz = amb
+    nuvem, con = NuvemFalsa(tmp / "nuvem"), A.conectar()
+    arq = raiz / nome
+    arq.write_bytes(os.urandom(4096))
+    u = A.unidade_arquivo(arq, classe, maq="teste")
+    assert A.copias_ok(A.enviar_unidade(con, nuvem, u, "c1")) == {"gdrive"}
+    return nuvem, con, u
+
+
+def _copia(con, chave, destino="gdrive"):
+    return con.execute("SELECT * FROM copias WHERE chave=? AND destino=?", (chave, destino)).fetchone()
+
+
+def test_copia_reapontada_e_conferida_onde_o_indice_diz(amb):
+    """25/12/2026: 16 ciclos da VM-2 abortados porque a amostra procurava a cópia no endereço canônico, e não no da igual
+    para onde `reapontar_repetidos` a tinha levado."""
+    nuvem, con, u = _guardada(amb)
+    novo = A.url("gdrive", "outra/igual.pdf")
+    nuvem._p(novo).parent.mkdir(parents=True)
+    nuvem._p(A.url("gdrive", u.chave)).rename(nuvem._p(novo))
+    con.execute("UPDATE copias SET url=? WHERE chave=?", (novo, u.chave))
+    assert all(r["ok"] for r in A.testar_recuperacao(con, nuvem))
+    assert [r["status"] for r in A.conferir(con, nuvem)] == ["ok"]
+    assert A.reconferir_unidade(con, nuvem, u, "c2") == {"gdrive": "ok"} and _copia(con, u.chave)["url"] == novo
+    nuvem._p(novo).unlink()                               # sumiu de verdade: continua falhando
+    assert not all(r["ok"] for r in A.testar_recuperacao(con, nuvem))
+
+
+def test_provedor_mudo_nao_rebaixa_a_copia_nem_libera_o_local(amb, monkeypatch):
+    nuvem, con, u = _guardada(amb)
+
+    def mudo(remoto):
+        nuvem.sem_resposta = "rclone rc=124: timeout"
+    monkeypatch.setattr(nuvem, "stat", mudo)
+    assert A.reconferir_unidade(con, nuvem, u, "c2") == {"gdrive": "nao_conferida"}
+    assert _copia(con, u.chave)["status"] == "ok" and not A.liberado_para_apagar(con, u.chave, "c2")
+    assert all(r["ok"] for r in A.testar_recuperacao(con, nuvem) if r["modo"] == "listagem adiada")
+
+
+def test_copia_dada_como_sumida_volta_se_estiver_inteira(amb):
+    nuvem, con, u = _guardada(amb)
+    _, _, v = _guardada(amb, "perdida.pdf")
+    nuvem._p(A.url("gdrive", v.chave)).unlink()
+    con.execute("UPDATE copias SET status='sumida', ciclo_conferido=NULL")
+    assert A.reabilitar_copias(con, nuvem) == {"olhadas": 2, "voltaram": 1}
+    assert _copia(con, u.chave)["status"] == "ok" and _copia(con, v.chave)["status"] == "sumida"
+    assert not A.liberado_para_apagar(con, u.chave, "c1")   # voltar ao índice nunca autoriza apagar
+
+
+def test_indice_vai_ao_segundo_lugar_quando_o_do_disco_esta_em_uso(amb, monkeypatch):
+    """25/12/2026: «permission denied» ao trocar itcampo.db lido por outra máquina; o ciclo não liberava nada."""
+    tmp, _ = amb
+    nuvem, con = NuvemFalsa(tmp / "nuvem"), A.conectar()
+    monkeypatch.setitem(A.NUVENS["remotos"]["b2"], "tipo", "local")
+    enviar, presos = nuvem.enviar, {f"{A.INDICE_REMOTO['b2']}/teste.db"}
+    monkeypatch.setattr(nuvem, "enviar", lambda loc, rem, substitui=0:
+                        (False, "permission denied") if rem in presos else enviar(loc, rem, substitui))
+    out = A.exportar_indice(con, nuvem)
+    assert out["b2"] == "ok" and A.indice_exportado(out)
+    assert nuvem._p(f"{A.INDICE_REMOTO['b2']}/teste.reserva.db").exists()
+    presos.add(f"{A.INDICE_REMOTO['b2']}/teste.reserva.db")
+    nuvem._p(f"{A.INDICE_REMOTO['b2']}/teste.reserva.db").unlink()
+    assert A.exportar_indice(con, nuvem)["b2"].startswith("falhou")
+
+
+def test_repetido_pequeno_num_pacote_grande_sobe_sem_reler_o_pacote(amb, monkeypatch):
+    nuvem, con, u = _guardada(amb)
+    tmp, raiz = amb
+    gemeo = raiz / "gemeo.pdf"
+    shutil.copyfile(raiz / "solto.pdf", gemeo)
+    c = Z.Ciclo(_perfil(raiz, "sei_pdf"), True, nuvem, con, 1.0, id="c2")
+    lidos, r = [], Z.Raiz(raiz, "sei_pdf")
+    reconferir = A.reconferir_unidade
+    monkeypatch.setattr(A, "reconferir_unidade", lambda *a: lidos.append(a[2].chave) or reconferir(*a))
+    con.execute("UPDATE unidades SET bytes=?", (300_000_000,))
+    assert Z._adotar_repetidos(c, r, [gemeo]) == ([gemeo], 0) and not lidos
+    con.execute("UPDATE unidades SET bytes=4096")
+    assert Z._adotar_repetidos(c, r, [gemeo]) == ([], 4096) and lidos == [u.chave]
+
+
+def test_pressao_comeca_no_limite_do_perfil():
+    """25/12/2026: a VM-2 parada entre 76% e 79% com ciclo «ok» e nenhum candidato; o limite do dono é 60%."""
+    vm2, it = Z.perfis()["vm2"], Z.perfis()["itcampo"]
+    pdf = Z.Raiz(Path("/x"), "sei_pdf", idade_dias=2)
+    assert Z.pressao(vm2) == 60 and Z.pressao(it) == 80
+    assert Z.idade_minima(pdf, 76, Z.pressao(vm2)) == 0.5 and Z.idade_minima(pdf, 59, Z.pressao(vm2)) == 2
+
+
+def test_cache_do_frio_respeita_o_teto_e_poupa_o_que_acabou_de_chegar(amb, monkeypatch):
+    base = A.cache_frio()
+    base.mkdir(parents=True, exist_ok=True)
+    idades = {"a.pdf": 0.4, "b.pdf": 0.3, "c.pdf": 0.2, "d.pdf": 0.05}
+    for n in idades:
+        (base / n).write_bytes(b"x" * 1000)
+    monkeypatch.setattr(Z, "idade_dias", lambda p: idades[p.name])
+    monkeypatch.setattr(Z, "disco_pct", lambda *_: 50.0)
+    con = A.conectar()
+
+    def ficam(teto):
+        c = Z.Ciclo(Z.Perfil("t", [], cache_frio_dias=1.0, cache_frio_gb=teto), True, None, con, 1.0, id="t")
+        Z.cache_do_frio(c, True)
+        return {n for n in idades if (base / n).exists()}
+    assert ficam(0) == set(idades)
+    assert ficam(2.5e-6) == {"c.pdf", "d.pdf"}
+    assert ficam(1e-9) == {"d.pdf"}
+
+
+def test_folga_do_vhdx_diz_o_que_so_a_compactacao_devolve(tmp_path):
+    d = tmp_path / "iterj" / "AppData" / "Local" / "wsl" / "ubuntu"
+    assert Z.folga_do_vhdx(1, tmp_path) is None
+    d.mkdir(parents=True)
+    with open(d / "ext4.vhdx", "wb") as f:
+        f.truncate(3_000_000_000)
+    assert Z.folga_do_vhdx(1_000_000_000, tmp_path) == {"vhdx_gb": 3.0, "usado_dentro_gb": 1.0, "so_compactando_gb": 2.0}

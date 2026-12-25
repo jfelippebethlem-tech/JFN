@@ -91,8 +91,9 @@ navegador logado (`chrome-jfn`, `navegador-claude`, `siafe_profile`, `yt-login`)
   bytes, md5, sha1, assinatura.
 * `membros` — **uma linha por arquivo original** (caminho lógico, md5, processo, CNPJ, quando o local foi apagado).
   É por ela que `onde` e `obter` acham qualquer arquivo, inclusive dentro de um pacote.
-* `copias` — onde está cada cópia (`gdrive`, `b2`, `r2`), status (`ok`/`sumida`/`divergente`), hash conferido, ciclo
-  da conferência.
+* `copias` — onde está cada cópia (`gdrive`, `b2`, `r2`), status (`ok`/`sumida`/`nao_conferida`/`divergente`), hash conferido, ciclo
+  da conferência. `sumida` só com prova de ausência; provedor que não responde não rebaixa a cópia `ok`, e as marcadas
+  como sumidas são olhadas de novo a cada ciclo (60 por vez).
 * `externos` — o que veio antes deste sistema: `~/.zelador/manifesto-nuvem.tsv` (109 arquivos em R2+B2),
   `manifesto-itcampo.tsv` (1.180 arquivos levados ao it-campo em 21/11), `data/sei_arquivo_frio.jsonl` (pastas
   levadas à VM-2/it-campo pela lane horária).
