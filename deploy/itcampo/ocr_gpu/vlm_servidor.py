@@ -1,7 +1,7 @@
 """Leitor de recortes na GPU do it-campo, de graça (24/12/2026, dono: «não é pra usar cota no OCR de jeito algum se há algo
 gratuito»). Dois modelos abertos de famílias diferentes da do leitor principal; a bancada está em `~/vault/refatoracao/o36-ocr.md`.
 
-  GET  /saude              → {"motores": {nome: versão}, "pronto": true, "conta": {lotes, imagens, pedidos, trocas, segundos}}
+  GET  /saude              → {"motores": {nome: versão}, "pronto": true, "conta": {lotes, imagens, pedidos, trocas, segundos, segundos_troca}}
   POST /ler?motor=<nome>   → {"textos", "motor"}      (corpo = {"imagens": [PNG em base64]}, até `LOTE`)
   POST /soltar             → devolve a memória da placa (o PP-OCRv6 chama antes de uma página gigante)
 Só um modelo na placa por vez, e nenhum depois de `OCIOSO` segundos parado: a placa tem 8 GB e o leitor principal vem
@@ -23,10 +23,14 @@ from urllib.parse import parse_qs, urlparse
 PORTA = int(os.environ.get("JFN_OCR_VLM_PORTA", "8793"))
 RAIZ = Path(os.environ.get("JFN_OCR_VLM_MODELOS", str(Path.home() / "ocr-vlm" / "modelos")))
 PEDIDO = {"paddleocr-vl": "OCR:", "glm-ocr": "Text Recognition:"}      # o texto fixo que cada modelo espera
-OCIOSO = 60
+OCIOSO = 900      # a página gigante e a prova pedem a placa por /soltar; parado por parado, reler custa até 26 s
 MAX_TOKENS = 160
 LADO_MAX = 2000
-ESPERA_MAX = 20    # segundos: o pedido do outro modelo não espera mais que isto
+# 25/12/2026, medido: reler um modelo custa 2 s com ele no cache do sistema e 26 s sem (a memória da máquina vive apertada): 8
+# trocas em 9 min eram ~60% do tempo. Troca-se quando o outro modelo tem um lote cheio, quando este ficou PAUSA sem pedido
+# ou quando alguém já espera há ESPERA_MAX.
+ESPERA_MAX = 90    # segundos
+PAUSA = 10         # segundos
 LOTE = 16          # um a um a fila parou (24/12/2026): 3 s por recorte e todo documento esperando a vez; em lote, 0,8 s
 
 
@@ -49,14 +53,14 @@ class _Pedido:
 class Placa:
     """Um modelo por vez, um LOTE por vez. 25/12/2026: cada documento entrava sozinho, com o lote meio vazio, e a vez trocava
     de modelo (~2 s) a cada pedido. Agora os pedidos que esperam pelo MESMO modelo enchem o lote (até `LOTE`, o de sempre), e
-    a troca só vem quando o modelo da placa não tem pedido ou o mais antigo do outro espera há `ESPERA_MAX`."""
+    a troca só vem com lote cheio do outro, `PAUSA` sem pedido deste ou alguém à espera há `ESPERA_MAX`."""
 
-    def __init__(self, carregar, relogio=time.monotonic):
-        self._carregar, self._relogio, self._trava = carregar, relogio, threading.Lock()
+    def __init__(self, carregar, relogio=time.monotonic, dorme=time.sleep):
+        self._carregar, self._relogio, self._trava, self._dorme = carregar, relogio, threading.Lock(), dorme
         self.nome, self._ler, self._uso = None, None, 0.0
         self._fila: list[_Pedido] = []
         self._porta = threading.Lock()               # protege só a fila
-        self.conta = {"lotes": 0, "imagens": 0, "pedidos": 0, "trocas": 0, "segundos": 0.0}
+        self.conta = {"lotes": 0, "imagens": 0, "pedidos": 0, "trocas": 0, "segundos": 0.0, "segundos_troca": 0.0}
 
     def ler(self, nome: str, dados: list[bytes]) -> list[str]:
         p = _Pedido(nome, dados, self._relogio())
@@ -64,18 +68,24 @@ class Placa:
             self._fila.append(p)
         while not p.pronto:                          # quem pega a trava lê o lote de todos; os outros acham o seu pronto
             with self._trava:
-                if not p.pronto:
-                    self._um_lote()
+                leu = p.pronto or self._um_lote()
+            if not leu:
+                self._dorme(0.2)
         if p.erro is not None:
             raise p.erro
         return p.textos
 
     def _escolher(self) -> list[_Pedido]:
+        """O próximo lote, ou [] se vale esperar mais um pouco antes de trocar de modelo."""
         with self._porta:
-            velho = self._fila[0]
+            velho, agora = self._fila[0], self._relogio()
             nome = velho.nome
-            if self._relogio() - velho.quando < ESPERA_MAX and any(p.nome == self.nome for p in self._fila):
-                nome = self.nome
+            if self.nome is not None and agora - velho.quando < ESPERA_MAX:
+                do_outro = sum(len(p.dados) for p in self._fila if p.nome != self.nome)
+                if any(p.nome == self.nome for p in self._fila):
+                    nome = self.nome
+                elif do_outro < LOTE and agora - self._uso < PAUSA:
+                    return []
             lote, n = [], 0
             for p in [p for p in self._fila if p.nome == nome]:
                 if lote and n + len(p.dados) > LOTE:
@@ -85,13 +95,16 @@ class Placa:
             self._fila = [p for p in self._fila if p not in lote]
         return lote
 
-    def _um_lote(self) -> None:
-        lote, t0 = self._escolher(), self._relogio()
+    def _um_lote(self) -> bool:
+        if not (lote := self._escolher()):
+            return False
+        t0 = self._relogio()
         try:
             if self.nome != lote[0].nome:
                 self._soltar()
                 self._ler, self.nome = self._carregar(lote[0].nome), lote[0].nome
                 self.conta["trocas"] += 1
+                self.conta["segundos_troca"] = round(self.conta["segundos_troca"] + self._relogio() - t0, 1)
             textos = self._ler([d for p in lote for d in p.dados])
             for p in lote:
                 p.textos, textos = textos[:len(p.dados)], textos[len(p.dados):]
@@ -110,6 +123,7 @@ class Placa:
             self.conta["pedidos"] += len(lote)
             self.conta["imagens"] += sum(len(p.dados) for p in lote)
             self.conta["segundos"] = round(self.conta["segundos"] + self._uso - t0, 1)
+        return True
 
     def soltar(self, ocioso: float = 0) -> bool:
         with self._trava:

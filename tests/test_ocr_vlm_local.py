@@ -23,11 +23,12 @@ _spec.loader.exec_module(S)
 
 def test_um_modelo_na_placa_por_vez_e_nenhum_parado():
     cargas, agora = [], [0.0]
-    p = S.Placa(lambda n: cargas.append(n) or (lambda ds: [f"{n}:{len(d)}" for d in ds]), relogio=lambda: agora[0])
+    p = S.Placa(lambda n: cargas.append(n) or (lambda ds: [f"{n}:{len(d)}" for d in ds]), relogio=lambda: agora[0], dorme=lambda s: agora.__setitem__(0, agora[0] + 1))
     assert p.ler("a", [b"12", b"1"]) == ["a:2", "a:1"] and p.ler("a", [b"1"]) == ["a:1"] and p.ler("b", [b""]) == ["b:0"]
     assert cargas == ["a", "b"] and p.nome == "b"
+    assert agora[0] == S.PAUSA                                                   # a troca espera a pausa do outro
     assert p.soltar(60) is False
-    agora[0] = 61
+    agora[0] += 61
     assert p.soltar(60) is True and p.nome is None and p.soltar() is False
 
 
@@ -44,7 +45,7 @@ def _placa_ocupada(pedidos, agora=None):
                 raise ValueError("imagem ruim")
             return [f"{n}:{d.decode()}" for d in ds]
         return ler
-    p = S.Placa(carregar, **({"relogio": agora} if agora else {}))
+    p = S.Placa(carregar, dorme=lambda s: threading.Event().wait(0.01), **({"relogio": agora} if agora else {}))
 
     def pedir(k, n, ds):
         try:
@@ -65,7 +66,8 @@ def _placa_ocupada(pedidos, agora=None):
     return lotes, respostas, p
 
 
-def test_pedidos_do_mesmo_modelo_enchem_o_lote_e_cada_um_recebe_o_seu():
+def test_pedidos_do_mesmo_modelo_enchem_o_lote_e_cada_um_recebe_o_seu(monkeypatch):
+    monkeypatch.setattr(S, "PAUSA", 0)
     lotes, r, p = _placa_ocupada([("a", [b"1"] * 9), ("b", [b"2"]), ("a", [b"3"] * 5), ("a", [b"4"] * 9), ("b", [b"5", b"6"])])
     assert lotes == [("a", 1), ("a", 14), ("a", 9), ("b", 3)]                    # sem trocar de modelo a cada pedido
     assert r[1] == ["a:1"] * 9 and r[3] == ["a:3"] * 5 and r[4] == ["a:4"] * 9 and r[5] == ["b:5", "b:6"] and r[2] == ["b:2"]
@@ -73,9 +75,15 @@ def test_pedidos_do_mesmo_modelo_enchem_o_lote_e_cada_um_recebe_o_seu():
 
 
 def test_quem_espera_demais_passa_na_frente():
-    passo = iter(range(0, 10_000, 15))
+    passo = iter(range(0, 100_000, 60))
     lotes, _, _ = _placa_ocupada([("b", [b"1"]), ("a", [b"2"])], agora=lambda: next(passo))
     assert [n for n, _ in lotes] == ["a", "b", "a"]
+
+
+def test_lote_cheio_do_outro_modelo_nao_espera_a_pausa():
+    agora = [0.0]
+    p = S.Placa(lambda n: lambda ds: [n] * len(ds), relogio=lambda: agora[0], dorme=lambda s: pytest.fail("não devia esperar"))
+    assert p.ler("a", [b"1"]) == ["a"] and p.ler("b", [b"1"] * S.LOTE) == ["b"] * S.LOTE
 
 
 def test_imagem_ruim_so_derruba_o_pedido_dela():
