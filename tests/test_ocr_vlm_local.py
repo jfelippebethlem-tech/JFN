@@ -1,11 +1,14 @@
 """Leitor de recortes local e gratuito do it-campo (24/12/2026) — servidor, cliente e a regra dos dois modelos."""
+import base64
 import importlib.util
+import io
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 np = pytest.importorskip("numpy")
 from compliance_agent.aplicacao.estagios import ocr_recorte as R  # noqa: E402
@@ -19,8 +22,8 @@ _spec.loader.exec_module(S)
 
 def test_um_modelo_na_placa_por_vez_e_nenhum_parado():
     cargas, agora = [], [0.0]
-    p = S.Placa(lambda n: cargas.append(n) or (lambda d: f"{n}:{len(d)}"), relogio=lambda: agora[0])
-    assert p.ler("a", b"12") == "a:2" and p.ler("a", b"1") == "a:1" and p.ler("b", b"") == "b:0"
+    p = S.Placa(lambda n: cargas.append(n) or (lambda ds: [f"{n}:{len(d)}" for d in ds]), relogio=lambda: agora[0])
+    assert p.ler("a", [b"12", b"1"]) == ["a:2", "a:1"] and p.ler("a", [b"1"]) == ["a:1"] and p.ler("b", [b""]) == ["b:0"]
     assert cargas == ["a", "b"] and p.nome == "b"
     assert p.soltar(60) is False
     agora[0] = 61
@@ -51,10 +54,11 @@ def servidor(monkeypatch):
             self._r(200, {"motores": {"glm-ocr": "GLM-OCR", "paddleocr-vl": "PaddleOCR-VL-1.6"}})
 
         def do_POST(self):
-            assert self.rfile.read(int(self.headers["Content-Length"]))[:4] == b"\x89PNG"
+            imgs = [base64.b64decode(x) for x in json.loads(self.rfile.read(int(self.headers["Content-Length"])))["imagens"]]
+            assert 0 < len(imgs) <= S.LOTE == R.VLM_LOTE and all(i[:4] == b"\x89PNG" for i in imgs)
             m = self.path.split("=")[1]
             pedidos.append(m)
-            self._r(500, {"erro": "x"}) if falas[m] is None else self._r(200, {"texto": falas[m]})
+            self._r(500, {"erro": "x"}) if falas[m] is None else self._r(200, {"textos": [falas[m]] * len(imgs)})
 
         def log_message(self, *a):
             pass
@@ -107,3 +111,12 @@ def test_relê_de_graca_o_que_o_leitor_pago_nao_confirmou(tmp_path, servidor):
 def test_no_sem_servidor_fica_sem_o_leitor(monkeypatch):
     monkeypatch.setenv(R.ENV_VLM_URL, "http://127.0.0.1:9")
     assert R.vlm_no_ar(0.2) == {} and R.leitor_vlm() is None
+
+
+def test_le_em_lotes_e_devolve_o_texto_do_recorte_certo(monkeypatch):
+    pedidos = []
+    monkeypatch.setattr(R.LeitorVLM, "_pedir", lambda self, pngs: pedidos.append(len(pngs)) or [
+        str(np.asarray(Image.open(io.BytesIO(base64.b64decode(p)))).shape[1]) for p in pngs])
+    recortes = {f"s{w}": np.zeros((10, w, 3), dtype="uint8") for w in range(50, 10, -1)}
+    lidos = {k: v for parte in R.LeitorVLM("glm-ocr", "GLM-OCR").ler_folha(recortes) for k, v in parte.items()}
+    assert pedidos == [16, 16, 8] and lidos == {f"s{w}": str(w) for w in range(11, 51)}

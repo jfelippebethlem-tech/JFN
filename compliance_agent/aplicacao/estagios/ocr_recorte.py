@@ -571,6 +571,7 @@ class LeitorFolha:
 
 ENV_VLM_URL = "JFN_OCR_VLM_URL"
 MOTOR_LOCAL = "visao-local"
+VLM_LOTE = 16               # o mesmo teto do servidor
 VLM_NA_ORDEM = ("paddleocr-vl", "glm-ocr")
 
 
@@ -602,29 +603,38 @@ class LeitorVLM:
         return f"{MOTOR_LOCAL} {self.versao} (GPU it-campo)"
 
     def ler_folha(self, recortes: dict):
-        """{sha: imagem} → {sha: texto}."""
+        """{sha: imagem} → {sha: texto}, de `VLM_LOTE` em `VLM_LOTE`, os de tamanho parecido juntos (o lote anda no passo do
+        maior)."""
+        import base64
         import fcntl
         import io
         import tempfile
 
         from PIL import Image
-        lidos = {}
-        # um documento por vez: dois intercalados trocariam o modelo da placa (~2 s) a cada recorte
-        with (Path(tempfile.gettempdir()) / "jfn-ocr-vlm.lock").open("a") as trava:
-            fcntl.flock(trava, fcntl.LOCK_EX)
-            for sha, c in recortes.items():
+        ordem = sorted(recortes, key=lambda s: recortes[s].size)
+        for k in range(0, len(ordem), VLM_LOTE):
+            shas, pngs = ordem[k:k + VLM_LOTE], []
+            for sha in shas:
                 buf = io.BytesIO()
-                Image.fromarray(c).save(buf, format="PNG")
-                lidos[sha] = _uma_linha(self._pedir(buf.getvalue()))
-        yield lidos
+                Image.fromarray(recortes[sha]).save(buf, format="PNG")
+                pngs.append(base64.b64encode(buf.getvalue()).decode())
+            # a vez é do LOTE, não do documento: um de mil números não segura os outros (a troca de modelo custa ~2 s)
+            with (Path(tempfile.gettempdir()) / "jfn-ocr-vlm.lock").open("a") as trava:
+                fcntl.flock(trava, fcntl.LOCK_EX)
+                textos = self._pedir(pngs)
+            yield {s: _uma_linha(t) for s, t in zip(shas, textos, strict=True)}
 
-    def _pedir(self, png: bytes) -> str:
+    def _pedir(self, pngs: list[str]) -> list[str]:
         import json
         import urllib.request
-        req = urllib.request.Request(f"{_vlm_url()}/ler?motor={self.nome}", data=png, headers={"Content-Type": "image/png"})
+        req = urllib.request.Request(f"{_vlm_url()}/ler?motor={self.nome}", data=json.dumps({"imagens": pngs}).encode(),
+                                     headers={"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=300) as r:
-                return str(json.loads(r.read().decode())["texto"])
+                textos = [str(t) for t in json.loads(r.read().decode())["textos"]]
+            if len(textos) != len(pngs):
+                raise ValueError(f"{len(textos)} textos para {len(pngs)} imagens")
+            return textos
         except (OSError, ValueError, KeyError) as e:
             raise LeitorIndisponivel(f"leitor local {self.nome}: {type(e).__name__}: {str(e)[:120]}") from e
 

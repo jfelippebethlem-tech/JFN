@@ -10,6 +10,7 @@ import json
 import sys
 from pathlib import Path
 
+LOTE = 16
 SERVIDORES = Path(__file__).resolve().parents[1] / "deploy" / "itcampo" / "ocr_gpu"
 
 
@@ -21,18 +22,21 @@ def _servidor(nome: str):
 
 
 def leitor(motor: str, modelo: str | None):
-    """bytes do PNG → texto, pela MESMA função que a produção usa."""
+    """lista de PNG → lista de textos, pela MESMA função e no MESMO lote que a produção usa."""
     if motor == "ppocrv6":
         s = _servidor("ppocrv6_servidor")
         s._carregar()
-        return lambda dados: s._ler_pagina(dados)["texto"]
+        return lambda dados: [s._ler_pagina(d)["texto"] for d in dados]
     return _servidor("vlm_servidor").carregar(motor, modelo)
 
 
 def main(motor: str, pasta: str, saida: str, modelo: str | None = None) -> None:
     raiz = Path(pasta)
     ler = leitor(motor, modelo)
-    textos = {x["img"]: ler((raiz / x["img"]).read_bytes()) for x in json.loads((raiz / "gab.json").read_text())}
+    imgs = sorted((x["img"] for x in json.loads((raiz / "gab.json").read_text())), key=lambda i: (raiz / i).stat().st_size)
+    textos = {}
+    for k in range(0, len(imgs), LOTE):
+        textos.update(zip(imgs[k:k + LOTE], ler([(raiz / i).read_bytes() for i in imgs[k:k + LOTE]]), strict=True))
     Path(saida).write_text(json.dumps(textos, ensure_ascii=False), encoding="utf-8")
 
 

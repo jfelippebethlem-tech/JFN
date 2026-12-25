@@ -2,13 +2,14 @@
 gratuito»). Dois modelos abertos de famílias diferentes da do leitor principal; a bancada está em `~/vault/refatoracao/o36-ocr.md`.
 
   GET  /saude              → {"motores": {nome: versão}, "pronto": true}
-  POST /ler?motor=<nome>   → {"texto", "motor"}       (corpo = PNG do recorte)
+  POST /ler?motor=<nome>   → {"textos", "motor"}      (corpo = {"imagens": [PNG em base64]}, até `LOTE`)
   POST /soltar             → devolve a memória da placa (o PP-OCRv6 chama antes de uma página gigante)
 Só um modelo na placa por vez, e nenhum depois de `OCIOSO` segundos parado: a placa tem 8 GB e o leitor principal vem
 primeiro. Só 127.0.0.1. Uso: ~/ocr-vlm/.venv/bin/python vlm_servidor.py
 """
 from __future__ import annotations
 
+import base64
 import gc
 import io
 import json
@@ -25,6 +26,7 @@ PEDIDO = {"paddleocr-vl": "OCR:", "glm-ocr": "Text Recognition:"}      # o texto
 OCIOSO = 60
 MAX_TOKENS = 160
 LADO_MAX = 2000
+LOTE = 16          # um a um a fila parou (24/12/2026): 3 s por recorte e todo documento esperando a vez; em lote, 0,8 s
 
 
 def motores(raiz: Path = RAIZ) -> dict[str, str]:
@@ -40,7 +42,7 @@ class Placa:
         self._carregar, self._relogio, self._trava = carregar, relogio, threading.Lock()
         self.nome, self._ler, self._uso = None, None, 0.0
 
-    def ler(self, nome: str, dados: bytes) -> str:
+    def ler(self, nome: str, dados: list[bytes]) -> list[str]:
         with self._trava:
             if self.nome != nome:
                 self._soltar()
@@ -77,16 +79,20 @@ def carregar(nome: str, pasta: str | None = None):
     proc = AutoProcessor.from_pretrained(pasta, local_files_only=True)
     modelo = AutoModelForImageTextToText.from_pretrained(pasta, dtype=torch.bfloat16, local_files_only=True).to("cuda").eval()
 
-    def ler(dados: bytes) -> str:
-        im = Image.open(io.BytesIO(dados)).convert("RGB")
-        im.thumbnail((LADO_MAX, LADO_MAX))
-        msg = [{"role": "user", "content": [{"type": "image", "image": im}, {"type": "text", "text": PEDIDO[nome]}]}]
-        ent = proc.apply_chat_template(msg, add_generation_prompt=True, tokenize=True, return_dict=True,
-                                       return_tensors="pt").to("cuda")
+    proc.tokenizer.padding_side = "left"          # em lote, o texto gerado começa no mesmo ponto para todos
+
+    def ler(dados: list[bytes]) -> list[str]:
+        msgs = []
+        for d in dados:
+            im = Image.open(io.BytesIO(d)).convert("RGB")
+            im.thumbnail((LADO_MAX, LADO_MAX))
+            msgs.append([{"role": "user", "content": [{"type": "image", "image": im}, {"type": "text", "text": PEDIDO[nome]}]}])
+        ent = proc.apply_chat_template(msgs, add_generation_prompt=True, tokenize=True, return_dict=True,
+                                       return_tensors="pt", padding=True).to("cuda")
         ent.pop("token_type_ids", None)
         with torch.no_grad():
             s = modelo.generate(**ent, max_new_tokens=MAX_TOKENS, do_sample=False)
-        return proc.decode(s[0][ent["input_ids"].shape[1]:], skip_special_tokens=True)
+        return [proc.decode(x[ent["input_ids"].shape[1]:], skip_special_tokens=True) for x in s]
     return ler
 
 
@@ -122,8 +128,11 @@ def main() -> None:
             if u.path != "/ler" or not versao:
                 return self._json(404, {"erro": f"motor ausente: {nome!r}"})
             try:
-                self._json(200, {"texto": placa.ler(nome, dados), "motor": versao})
-            except (OSError, ValueError, RuntimeError) as e:
+                imagens = [base64.b64decode(x) for x in json.loads(dados)["imagens"]]
+                if not 0 < len(imagens) <= LOTE:
+                    raise ValueError(f"{len(imagens)} imagens (de 1 a {LOTE})")
+                self._json(200, {"textos": placa.ler(nome, imagens), "motor": versao})
+            except (OSError, ValueError, KeyError, RuntimeError) as e:
                 erro = f"{type(e).__name__}: {str(e)[:300]}"
                 print(f"[vlm] /ler 500 — {erro}", flush=True)
                 self._json(500, {"erro": erro})
