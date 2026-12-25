@@ -1331,6 +1331,19 @@ rotinas:
     - {cron: '50 3 * * *'}
     origem: [novo-20261225-pncp-itens]
     efeito: {descricao: 'certames relidos por inteiro, com o que ainda falta', log_contem: '"faltam":'}
+  indice_certame:
+    estagio: E10
+    descricao: 'Índice de direcionamento dos certames do Estado e da Prefeitura do Rio: recalcula tudo com os itens, propostas e atas mais novos'
+    comando: ['{py}', -m, compliance_agent.editais.indice_certame, --todos, --sem-caso]   # medido 25/12: 0,1 s por certame
+    nota: 'auditoria de 25/12/2026: parado desde 26/11; nenhuma rotina recalculava o conjunto.'
+    timeout_s: 5400
+    trava: data/locks/indice_certame.lock
+    recursos: [cpu_leve]
+    nos: [vm1]
+    agenda:
+    - {cron: '30 5 * * 0'}
+    origem: [novo-20261225-indice-certame]
+    efeito: {descricao: 'certames recalculados por faixa', log_contem: 'indice_certame: '}
   siconfi_rj:
     estagio: E1
     descricao: SICONFI RJ + peças da comissão de orçamento

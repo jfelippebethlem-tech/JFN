@@ -46,7 +46,7 @@ import json
 import math
 import re
 import sqlite3
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from compliance_agent.limites_aditivo import teto_acrescimo as _teto_acrescimo
 from compliance_agent.collectors.pncp import MODALIDADE_NOME
@@ -392,11 +392,17 @@ def _faixa(score: float) -> str:
             else "ALTO" if score < FAIXA_ALTO_MAX else "EXTREMO")
 
 
+# nenhuma família com dado. Até 25/12/2026 saía «BAIXO»: 3.225 dos 6.002 certames indexados eram falta de dado
+INDETERMINADO = "INDETERMINADO"
+
+
 def matriz_sv(faixa: str, confianca: float, n_drivers: int) -> dict:
     """Matriz Severidade × Verossimilhança (escala 1-5 cada; nível e ação pela régua única
     `escalada.nivel_sv`). Severidade = dano potencial (faixa do score); Verossimilhança = robustez
     do indício (nº de famílias concordantes; teto 3 com confianca <0.5 — sem dado, não passa de
-    'possível')."""
+    'possível'). Certame INDETERMINADO não tem matriz: {}."""
+    if faixa == INDETERMINADO:
+        return {}
     sev = {"EXTREMO": 5, "ALTO": 4, "MEDIO": 3, "BAIXO": 2}[faixa]
     ver = 5 if n_drivers >= 3 else 4 if n_drivers == 2 else 3 if n_drivers == 1 else 2
     if confianca < 0.5:
@@ -432,7 +438,7 @@ def calcular(certame: str, db_path=None) -> dict:
              if peso_total else 0.0)
     score = round(score, 2)
     confianca = round(len(apuraveis) / len(FAMILIAS), 2)
-    faixa = _faixa(score) if apuraveis else "BAIXO"
+    faixa = _faixa(score) if apuraveis else INDETERMINADO
 
     drivers = []
     for f, d in apuraveis.items():
@@ -545,17 +551,19 @@ def calcular_e_persistir(certame: str, db_path=None, gravar_caso: bool = True) -
 
 
 def _certames_com_contexto(db_path=None) -> list[str]:
-    """Certames com algum sinal contextual coletado (edital, propostas ou vereditos) — o
-    universo útil do índice; rodar sobre os 40k+ certames crus do PNCP seria só transparencia."""
+    """Certames do Estado e da Prefeitura do Rio com algum sinal contextual coletado (edital, propostas ou vereditos),
+    e os já indexados — o universo útil do índice; os 40k+ certames crus do PNCP seriam só transparencia."""
+    from compliance_agent import esfera_orgao
     conn = conectar_ro(db_path)
     try:
         out: set[str] = set()
         for sql in ("SELECT DISTINCT numero_controle_pncp FROM edital_documento",
                     "SELECT DISTINCT certame FROM proposta_item",
                     "SELECT DISTINCT numero_controle_pncp FROM clausula_veredito "
-                    "WHERE numero_controle_pncp IS NOT NULL"):
+                    "WHERE numero_controle_pncp IS NOT NULL",
+                    "SELECT certame FROM certame_indice"):
             out.update(r[0] for r in consultar(conn, sql) if r[0])
-        return sorted(out)
+        return sorted(c for c in out if esfera_orgao.no_rj(esfera_orgao.cnpj_do_controle_pncp(c)))
     finally:
         conn.close()
 
@@ -566,13 +574,18 @@ def main(argv=None) -> int:
     g.add_argument("--certame", help="numero de controle PNCP do certame")
     g.add_argument("--todos", action="store_true",
                    help="serial sobre certames com contexto coletado (edital/propostas/vereditos)")
+    ap.add_argument("--sem-caso", action="store_true", help="não abre caso: pontuação alta é fila de leitura, não achado")
     ap.add_argument("--db", default=None, help="caminho alternativo do compliance.db")
     args = ap.parse_args(argv)
     alvos = [args.certame] if args.certame else _certames_com_contexto(args.db)
+    faixas: Counter = Counter()
     for c in alvos:
-        r = calcular_e_persistir(c, args.db)
-        print(f"{c}  score={r['score']:.1f} ({r['faixa']})  confianca={r['confianca']} "
+        r = calcular_e_persistir(c, args.db, gravar_caso=not args.sem_caso)
+        faixas[r["faixa"]] += 1
+        if not args.todos:
+            print(f"{c}  score={r['score']:.1f} ({r['faixa']})  confianca={r['confianca']} "
               f"prioridade={r['prioridade']:.1f}  drivers={len(r['drivers'])}")
+    print(f"indice_certame: {len(alvos)} certames · " + " · ".join(f"{k} {v}" for k, v in faixas.most_common()))
     return 0
 
 

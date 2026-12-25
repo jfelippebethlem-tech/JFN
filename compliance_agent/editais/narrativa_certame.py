@@ -202,9 +202,10 @@ def _template(certame: str, indice: dict) -> dict:
             + "; evidências: "
             + ("; ".join(d["evidencia"] for d in indice["drivers"][:4])
                if indice["drivers"] else "sem flag dominante nas famílias apuráveis") + ".")
-    paragrafo = (tese + f" Matriz S×V: {indice['matriz_sv']['nivel']} "
-                 f"(produto {indice['matriz_sv']['produto']}/25) — {indice['matriz_sv']['acao']}. "
-                 "Indício de priorização interna, não acusação (presunção de legitimidade).")
+    sv = indice["matriz_sv"]
+    paragrafo = (tese + (f" Matriz S×V: {sv['nivel']} (produto {sv['produto']}/25) — {sv['acao']}. " if sv else
+                         " Matriz S×V: INDETERMINADA, sem família com dado. ")
+                 + "Indício de priorização interna, não acusação (presunção de legitimidade).")
     return {**_base(certame, indice), "tese": tese, "paragrafo": paragrafo, "rubrica": None,
             "rubrica_crua": None, "alpha_aplicado": 0.0,
             "score_final": round(indice["score"] / 100.0, 4), "citacoes": [],

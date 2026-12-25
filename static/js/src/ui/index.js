@@ -367,7 +367,7 @@ export async function abrirCertame(certame){
   const ix=d.indice||{},fam=ix.familias||{},sv=ix.matriz_sv||{},drivers=ix.drivers||[];
   const cor=ix.faixa==='EXTREMO'||ix.faixa==='ALTO'?'var(--rose)':ix.faixa==='MEDIO'?'var(--amber)':'var(--tx2)';
   let h=`<span class="x" onclick="fecharCertame()">✕ fechar</span><div class="grab"></div>`;
-  h+=`<div style="display:flex;gap:12px;align-items:center"><div style="font-weight:800;font-size:28px;color:${cor}">${(ix.score||0).toFixed(0)}</div>
+  h+=`<div style="display:flex;gap:12px;align-items:center"><div style="font-weight:800;font-size:28px;color:${cor}">${ix.confianca>0?(ix.score||0).toFixed(0):'—'}</div>
       <div style="min-width:0"><div style="font-weight:800;font-size:15px;line-height:1.2">${esc(certame)}</div>
       <div class="dim">faixa <b>${esc(ix.faixa||'—')}</b> · confiança ${((ix.confianca||0)*100).toFixed(0)}% (${Object.values(fam).filter(f=>f.apuravel).length}/7 famílias apuráveis)</div></div></div>`;
   if(sv.nivel)h+=`<div style="height:12px"></div>`+card(`<div class="kv"><span class="k">Matriz S×V</span><b>${esc(sv.nivel)} (${sv.severidade}×${sv.verossimilhanca}=${sv.produto})</b></div><div class="kv"><span class="k">Ação recomendada</span><b class="right" style="max-width:64%">${esc(sv.acao||'')}</b></div><div class="dim" style="margin-top:4px">${esc(sv.regua||'')}</div>`);

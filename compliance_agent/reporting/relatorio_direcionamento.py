@@ -27,7 +27,7 @@ import sqlite3
 from datetime import datetime
 
 from compliance_agent.editais.escalada import nivel_sv
-from compliance_agent.editais.indice_certame import matriz_sv as _matriz_sv_certame
+from compliance_agent.editais.indice_certame import INDETERMINADO, matriz_sv as _matriz_sv_certame
 from compliance_agent.editais.peer_diff import SUBTIPO_PARA_TIPO_E7
 from compliance_agent.editais.teste_finalistico import avaliar as _teste_exec
 from compliance_agent.knowledge.jurisprudencia import fundamentar_clausula, obter_sumula
@@ -465,7 +465,7 @@ def _bloco_indice_certame(row) -> str:
     familias = json.loads(_g(row, "familias_json") or "{}")
     drivers = json.loads(_g(row, "drivers_json") or "[]")
     score = float(_g(row, "score") or 0.0)
-    faixa = _g(row, "faixa") or "BAIXO"
+    faixa = _g(row, "faixa") or INDETERMINADO
     confianca = float(_g(row, "confianca") or 0.0)
 
     partes = ["<h4>VIII. Contexto do certame — Índice de Direcionamento</h4>",
@@ -499,7 +499,9 @@ def _bloco_indice_certame(row) -> str:
         partes.append(f"<p class='sub'>Drivers do índice (família ≥ 0,50):</p><ul>{itens}</ul>")
 
     m = _matriz_sv_certame(faixa, confianca, len(drivers))
-    partes.append("<div class='matriz'><b>Matriz de risco do certame (Severidade × Verossimilhança, "
+    partes.append("<div class='matriz'><b>Matriz de risco do certame:</b> INDETERMINADA — nenhuma família com dado; "
+                  "ler edital, propostas e ata antes de avaliar.</div>" if not m else
+                  "<div class='matriz'><b>Matriz de risco do certame (Severidade × Verossimilhança, "
                   f"escala 1–5 cada; produto 1–25):</b> severidade <b>{m['severidade']}/5</b> × "
                   f"verossimilhança <b>{m['verossimilhanca']}/5</b> = <b>{m['produto']}/25 — "
                   f"{_esc(m['nivel'])}</b>. Ação recomendada: {_esc(m['acao'])}. "

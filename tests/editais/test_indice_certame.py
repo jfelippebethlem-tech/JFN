@@ -6,6 +6,7 @@ Fixtures replicam as COLUNAS reais do compliance.db (PRAGMA table_info verificad
 `coletor_propostas.garantir_tabela`; clausula_veredito/certame_indice via `db.init_schema`.
 """
 import math
+import json
 import sqlite3
 
 import pytest
@@ -219,3 +220,29 @@ def test_calcular_e_persistir(db):
     calcular_e_persistir("DUAS-1-000001/2026", p)
     n = con.execute("SELECT COUNT(*) FROM certame_indice").fetchone()[0]
     assert n == 1
+
+
+# ──────────────────────────── certame sem dado nenhum ────────────────────────────
+def test_sem_familia_com_dado_e_indeterminado_e_nao_risco_baixo(db):
+    """25/12/2026: 3.225 dos 6.002 certames indexados saíam «BAIXO» só por falta de dado."""
+    from compliance_agent.editais.narrativa_certame import _template
+    from compliance_agent.reporting.relatorio_direcionamento import _bloco_indice_certame
+    p, _con = db
+    nc = "42498600000171-1-000009/2025"
+    r = calcular_e_persistir(nc, p)
+    assert (r["faixa"], r["confianca"], r["matriz_sv"], r["drivers"]) == ("INDETERMINADO", 0.0, {}, [])
+    assert sqlite3.connect(p).execute("select faixa from certame_indice").fetchall() == [("INDETERMINADO",)]
+    ficha = _bloco_indice_certame({**r, "familias_json": json.dumps(r["familias"]), "drivers_json": "[]"})
+    assert "INDETERMINADA" in ficha and "BAIXO" not in ficha
+    assert "INDETERMINADA" in _template(nc, r)["paragrafo"]
+
+
+def test_reindexacao_geral_so_do_escopo_e_sem_abrir_caso(db, capsys):
+    from compliance_agent.editais import indice_certame as I
+    p, con = db
+    rio, marinha = "42498733000148-1-000001/2025", "00394502000144-1-000001/2025"
+    con.executemany("insert into certame_indice (certame, faixa) values (?, 'BAIXO')", [(rio,), (marinha,)])
+    con.commit()
+    assert I._certames_com_contexto(p) == [rio]
+    assert I.main(["--todos", "--sem-caso", "--db", str(p)]) == 0
+    assert "indice_certame: 1 certames · INDETERMINADO 1" in capsys.readouterr().out
