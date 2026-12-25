@@ -20,6 +20,7 @@ e a posição na ordem.
 Só LÊ o compliance.db (mode=ro, sem immutable: o banco é vivo) e o PG.
 
     python -m tools.e2_semear [--teto 40] [--ensaio] [--mostrar 20]
+    python -m tools.e2_semear --tac      # processos de Termo de Ajuste de Contas publicados no DOERJ (25/12/2026)
 """
 from __future__ import annotations
 
@@ -38,6 +39,8 @@ FILAS_ANTIGAS = ("sei_fila_dinheiro.json", "sei_fila_vinculo_ob.json", "bombeiro
 TETO = 40
 COTA_FAMILIA = 0.25                   # família dos urgentes: até 10 de 40 por lote (o resto segue para os vigentes)
 CORRELACAO = "e2_semear"
+TAC_ALTO = 500_000.0                  # TAC a partir daqui passa à frente da fila; os demais vão na prioridade do contrato
+PRIORIDADE_TAC = 44                   # fora da faixa que o priorizar_urgentes recalcula (contrato 50, até 5 degraus)
 
 
 def filas_antigas(pasta: Path = RAIZ / "data") -> dict[str, set[str]]:
@@ -185,6 +188,28 @@ def semear(con_fluxo, g, escolhidos: list[tuple], familia: dict[str, str] | None
     return {"escolhidos": len(escolhidos), "novos": novos}
 
 
+def tac_sem_job(fonte: sqlite3.Connection, excluir: set[str]) -> list[tuple[str, float]]:
+    """[(processo, valor publicado)] dos TACs do DOERJ ainda sem árvore pedida, do maior ao menor. O semeador por OB leva
+    40 por ciclo e não conhece o Diário: em 25/12/2026, 11.824 dos 14.418 processos de TAC nunca tinham sido pedidos."""
+    from compliance_agent.dominio import processo_id as PI
+    soma: dict[str, float] = {}
+    for p, v in fonte.execute("SELECT processo, valor FROM doerj_tac WHERE processo <> ''"):
+        k = PI.chave_processo(p)
+        if k and k not in excluir:
+            soma[k] = soma.get(k, 0.0) + (v or 0.0)
+    return sorted(soma.items(), key=lambda x: (-x[1], x[0]))
+
+
+def semear_tac(con_fluxo, g, processos: list[tuple[str, float]]) -> int:
+    """Enfileira `arvore:<processo>` dos TACs; idempotente pela chave. Devolve quantos entraram."""
+    from compliance_agent.fluxo import fila
+    c, base = g.contrato_do_estagio("E2"), g.payload_do_estagio("E2")
+    return sum(fila.enfileirar(con_fluxo, "arvore", f"arvore:{p}", {**base, "processo": p, "origem": "tac_doerj", "valor_tac": round(v, 2)},
+                               prioridade=min(PRIORIDADE_TAC, c["prioridade"]) if v >= TAC_ALTO else c["prioridade"],
+                               recursos=c["recursos"], volta=c["volta"], no_preferido=c["no_preferido"],
+                               correlation_id="tac_doerj") is not None for p, v in processos)
+
+
 def _motivo(e: dict) -> str:
     s = e.get("sinais") or {}
     partes = [f"OB paga R$ {s.get('ob_paga', 0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")]
@@ -198,13 +223,33 @@ def _motivo(e: dict) -> str:
     return "; ".join(partes)
 
 
+def _main_tac(a) -> int:
+    from compliance_agent.fluxo import fila
+    from compliance_agent.fluxo import grafo as G
+    con = fila.conectar()
+    fonte = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True)
+    try:
+        alvos = tac_sem_job(fonte, ja_tem(con, legado=False) | restritos_confirmados())
+        novos = 0 if a.ensaio else semear_tac(con, G.carregar(), alvos)
+    finally:
+        fonte.close()
+        con.close()
+    for p, v in alvos[: a.mostrar if a.ensaio else 0]:
+        print(f"  {p:<28} R$ {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
+    print(f"e2_semear: semeados {novos} de {len(alvos)} (TAC do DOERJ{', ENSAIO' if a.ensaio else ''})")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m tools.e2_semear")
     ap.add_argument("--teto", type=int, default=TETO)
     ap.add_argument("--ensaio", action="store_true", help="só mostra os escolhidos com o motivo; não grava")
     ap.add_argument("--mostrar", type=int, default=20)
     ap.add_argument("--db", default=str(DB))
+    ap.add_argument("--tac", action="store_true", help="só os processos de TAC publicados no DOERJ, sem teto")
     a = ap.parse_args(argv)
+    if a.tac:
+        return _main_tac(a)
     from compliance_agent.aplicacao.estagios import arvore as A
     from compliance_agent.evidencias import dsn_vigente
     from compliance_agent.fluxo import grafo as G

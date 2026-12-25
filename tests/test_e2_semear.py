@@ -118,3 +118,23 @@ def test_familia_tem_cota_no_lote():
                        familia={f"f{i}" for i in range(10)})
     nomes = [it.processo for it, _, _ in out]
     assert sum(n.startswith("f") for n in nomes) == 2 and len(nomes) == 8     # 25% de 8
+
+
+def test_tac_do_diario_vira_pedido_por_valor_e_sem_repetir(monkeypatch):
+    """25/12/2026 (dono: «vc consegue os processos sei dos tacs tambem?»): 11.824 de 14.418 nunca tinham sido pedidos."""
+    import sqlite3
+    from compliance_agent.fluxo import fila
+    from tools import e2_semear as E
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE doerj_tac(processo TEXT, valor REAL)")
+    con.executemany("INSERT INTO doerj_tac VALUES (?,?)", [
+        ("SEI-080002/000001/2024", 300000.0), ("SEI-080002/000001/2024", 300000.0),   # dois extratos do mesmo: soma
+        ("SEI-080002/000002/2024", None), ("SEI-080002/000003/2024", 9e6), ("", 5.0), ("ilegível", 5.0)])
+    alvos = E.tac_sem_job(con, {"080002/000003/2024"})                                # o 3 já foi pedido
+    assert alvos == [("080002/000001/2024", 600000.0), ("080002/000002/2024", 0.0)]
+    vistos = []
+    monkeypatch.setattr(fila, "enfileirar", lambda c, t, ch, p, **k: vistos.append((t, ch, k["prioridade"])) or (1 if len(vistos) == 1 else None))
+    contrato = {"prioridade": 50, "recursos": ["navegador"], "volta": None, "no_preferido": None}
+    g = type("G", (), {"contrato_do_estagio": lambda s, e: contrato, "payload_do_estagio": lambda s, e: {"estagio": e}})()
+    assert E.semear_tac(None, g, alvos) == 1                                          # o segundo já existia: não conta
+    assert vistos == [("arvore", "arvore:080002/000001/2024", E.PRIORIDADE_TAC), ("arvore", "arvore:080002/000002/2024", 50)]

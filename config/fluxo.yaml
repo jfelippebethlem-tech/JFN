@@ -326,6 +326,19 @@ rotinas:
     - {cron: '25 */2 * * *'}
     origem: [o90-religacao]
     efeito: {descricao: 'os escolhidos estão na fila como arvore:<processo> (idempotente pela chave)', log_contem: 'e2_semear: semeados [0-9]+ de [0-9]+'}
+  e2_semear_tac:
+    estagio: E2
+    descricao: 'Processos SEI de Termo de Ajuste de Contas publicados no DOERJ e ainda sem árvore viram jobs arvore:<processo>, do maior valor ao menor, idempotente pela chave'
+    comando: ['{py}', -m, tools.e2_semear, --tac]
+    recursos: [cpu_leve]
+    nos: [vm1]
+    timeout_s: 900
+    volta: {nos: [], nota: 'sem volta: o compliance.db só existe na VM-1'}
+    nota: 'Dono, 25/12/2026: «vc consegue os processos sei dos tacs tambem?». O e2_semear leva 40 por ciclo, por OB, e não conhece o Diário: 11.824 de 14.418 processos de TAC nunca tinham sido pedidos.'
+    agenda:
+    - {cron: '50 5 * * *'}
+    origem: [novo-20261225-tac]
+    efeito: {descricao: 'processos de TAC na fila como arvore:<processo>', log_contem: 'e2_semear: semeados [0-9]+ de [0-9]+ \(TAC'}
   e1_eventos:
     estagio: E1
     descricao: 'E1 → estágios nativos (O9.0): emite coleta/ob_nova (OB emitida nova, por processo SEI-RJ), coleta/fonte_mudou (unidade do E9 cuja tabela mudou) e coleta/conferidos (veredito novo da triagem) a partir da coleta legada'
