@@ -94,29 +94,43 @@ def _itens(edital: dict) -> list[dict]:
     return dados if isinstance(dados, list) else []
 
 
-def _serie_do_item(con: sqlite3.Connection, descricao: str, limite: int = 40) -> list[dict]:
-    """Preços homologados do mesmo item em OUTROS certames — a régua de P3.
+def _serie_do_item(con: sqlite3.Connection, certame: str) -> tuple[list[dict], list[dict]] | None:
+    """(registros, achados) do P3 para TODOS os itens do certame, pela régua única do comparador de preços: grupo homogêneo
+    (CATMAT ou descrição com especificação, preço na mesma unidade, sem salto de 4×) e item DESTE certame a 2× a mediana ou mais.
+    None = nenhum item do certame tem grupo comparável (segue `nao_avaliavel`).
 
-    Casamento por descrição normalizada é grosseiro e produz falso negativo (grafia diferente
-    não casa). Falso negativo aqui é o erro tolerável: deixa de apontar sobrepreço que existe,
-    em vez de apontar sobrepreço que não existe.
-
-    ⚠ NÃO "CONSERTAR" PARA item_descricao/valor_unitario SEM CALIBRAR (medido 12/11/2026): esta consulta
-    olha a coluna `item` (o NÚMERO do item) e, por isso, nunca casa — o P3 fica `nao_avaliavel`. Religada
-    em `item_descricao` + `unidade_medida` + `valor_unitario`, há 4.108 itens com ≥3 preços, mas a régua
-    do P3 (máx/mín ≥ 2×) marcaria 2.889 deles (70%) e "preço ≥ 2× a mediana dos outros" marca 24% —
-    descrição genérica do PNCP ("Ventilador") cobre produtos distintos e unidade vem trocada (caixa ×
-    unidade; ≥10× em 8%). Sem CATMAT + especificação, isso é falso indício em massa, não referência.
+    Até 25/12/2026 a consulta procurava a descrição do 1º item na coluna `item`, que é o NÚMERO: nunca casava, e o P3 não media
+    certame nenhum. Comparar por descrição solta não serve (12/11/2026: marcaria 70% dos itens). Pela régua do comparador, dos
+    17.129 certames do Estado e da Prefeitura, 791 têm item comparável e 17 pontuam. Remédio sem a concentração e órgão público como fornecedor ficam de fora.
     """
-    alvo = " ".join((descricao or "").upper().split())[:60]
-    if len(alvo) < 12:
-        return []
-    return [dict(r) for r in _linhas(con, """
-        SELECT certame, item, valor_homologado, fornecedor_cnpj
-        FROM pncp_resultado
-        WHERE UPPER(item) LIKE ? AND COALESCE(valor_homologado,0) > 0
-        LIMIT ?
-    """, (f"%{alvo}%", limite))]
+    from compliance_agent import comparador_precos as CP
+    from compliance_agent.entidades_gov import eh_nao_fornecedor
+    from compliance_agent.equivalencia_item import equivalente, na_menor_unidade
+    if not _linhas(con, "SELECT 1 FROM pncp_resultado WHERE certame = ? AND ordem_classificacao = 1 AND valor_unitario > 0 "
+                        "AND quantidade >= 2 LIMIT 1", (certame,)):
+        return None
+    base = CP.comparacao_homogenea(con)
+    if "por_certame" not in base:               # índice guardado junto do memo do comparador (10 min)
+        base["por_certame"] = idx = {}
+        for grp in base["grupos"]:
+            for c in {r["certame"] for r in grp["itens"]}:
+                idx.setdefault(c, []).append(grp)
+    registros, achados = [], []
+    for grp in base["por_certame"].get(certame) or []:
+        registros += [{"descricao": grp["desc"], "preco_unitario": r["pn"], "ref": r["certame"], "orgao": r.get("orgao_nome")}
+                      for r in grp["itens"]]
+        barato = min(grp["itens"], key=lambda r: r["pn"])
+        for r, _z in CP.achados_do_grupo(grp):
+            m = na_menor_unidade(r["d"], r["un"])
+            if (r["certame"] != certame or not m["ok"] or not equivalente(r, CP._norm_item, m)[0]
+                    or eh_nao_fornecedor(r.get("fornecedor_nome") or "")):      # PRODERJ e afins cobram tabela própria
+                continue
+            achados.append({"item": f"{r['d']} ({grp['rotulo']})", "n": grp["n"], "min": grp["min"], "max": r["pn"],
+                            "mediana": grp["mediana"], "razao_max_min": round(r["pn"] / grp["min"], 1),
+                            "mais_caro": {"preco": r["pn"], "ref": certame, "orgao": r.get("orgao_nome")},
+                            "mais_barato": {"preco": barato["pn"], "ref": barato["certame"], "orgao": barato.get("orgao_nome")},
+                            "sobrepreco_pct_vs_mediana": round(100 * (r["pn"] / grp["mediana"] - 1), 1)})
+    return (registros, achados) if registros else None
 
 
 def _homologado_pareado(con: sqlite3.Connection, certame: str, itens: list[dict],
@@ -218,9 +232,6 @@ def montar_contexto(con: sqlite3.Connection, certame: str) -> dict[str, Any]:
                for n, i in enumerate(itens, 1) if i.get("catmat")}
         if cat:
             ctx["catmat_por_item"] = cat
-        principal = itens[0].get("descricao") or ""
-        serie = _serie_do_item(con, principal)
-        if len(serie) >= 3:
-            ctx["item"] = principal
-            ctx["registros"] = serie
+    if serie := _serie_do_item(con, certame):
+        ctx["registros"], ctx["achados"] = serie
     return ctx
