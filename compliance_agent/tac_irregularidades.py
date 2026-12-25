@@ -153,8 +153,10 @@ def repetidos(ts: list[dict], pagos: dict[str, list[dict]]) -> list[dict]:
 
 def do_processo(ts: list[dict], pagos: dict[str, list[dict]]) -> list[dict]:
     por: dict[tuple, list[dict]] = defaultdict(list)
+    da_mesma: dict[str, list[dict]] = defaultdict(list)
     for t in ts:
         por[t["processo"], t["chave"]].append(t)
+        da_mesma[t["chave"]].append(t)
     out = []
     for (k, _), g in por.items():
         obs = sorted(_do_credor(g[0], pagos.get(k, [])), key=lambda o: o["dia"] or date.max)
@@ -164,10 +166,13 @@ def do_processo(ts: list[dict], pagos: dict[str, list[dict]]) -> list[dict]:
         meses = {o["mes"] for o in obs if o["mes"]}
         citados = {m for t in g if t["periodo"] for m in range(t["periodo"][0], t["periodo"][1] + 1)}
         if pago > pub * FOLGA + 1 and citados and meses - citados:
-            fora = [o for o in obs if o["mes"] and o["mes"] not in citados]
+            # a ordem pode citar o processo do mês vizinho (Betel: o termo de dez/2024 está no 2479, a OB cita o 2020): há termo, só trocou o número
+            fora = [o for o in obs if o["mes"] and o["mes"] not in citados and not any(
+                t["processo"] != k and (o["mes"] in _meses_citados(t["objeto"]) or t["periodo"] and t["periodo"][0] <= o["mes"] <= t["periodo"][1]) and 0.80 <= o["valor"] / t["valor"] <= FOLGA
+                for t in da_mesma[g[0]["chave"]])]
             if fora:
                 out.append(_achado("meses_sem_termo", g, sum(o["valor"] for o in fora),
-                                   f"Pago {_moeda(pago)} e publicado {_moeda(pub)}; meses pagos sem termo localizado: {', '.join(TP._mes(m) for m in sorted(meses - citados))}.",
+                                   f"Pago {_moeda(pago)} e publicado {_moeda(pub)}; meses pagos sem termo localizado: {', '.join(TP._mes(m) for m in sorted({o['mes'] for o in fora}))}.",
                                    "Procurar no processo o termo desses meses: a publicação pode reunir vários ou não ter sido lida.", fora))
         if len(g) == 1:                      # com vários termos não se sabe qual ordem é de qual
             t, prim = g[0], obs[0]["dia"]

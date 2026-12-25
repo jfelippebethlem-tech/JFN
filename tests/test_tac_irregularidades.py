@@ -276,3 +276,15 @@ def test_nome_inteiro_de_outra_unidade_nao_empresta_palavra(con):
     con.execute("INSERT INTO contratos_tcerj VALUES ('11111111000191','FUNDAÇÃO SAÚDE','LIMPEZA NAS UPAS DE SANTA CRUZ, IRAJÁ E RICARDO DE ALBUQUERQUE','01/01/2026','31/12/2026','Ativo','1','p')")
     a = T.contrato_vigente(con, T.termos(con))
     assert len([x for x in a if x["regra"] == "contrato_vigente"]) == 4 and not [x for x in a if x["regra"] == "contrato_paralelo"]
+
+
+def test_mes_com_termo_em_outro_processo_da_mesma_empresa_nao_e_mes_sem_termo(con):
+    """Betel (Vital Brazil): a OB de dez/2024 cita o processo de setembro, mas o termo de dezembro existe em outro processo."""
+    tac(con, 1, 300000.0)
+    ob(con, 1, 300000.0)
+    ob(con, 1, 310000.0, num="2026OB3", comp="05/2026")
+    assert "meses_sem_termo" in regras(con)
+    tac(con, 2, 500000.0, m="05")                            # termo do mês, valor de outra coisa: não explica
+    assert "meses_sem_termo" in regras(con)
+    tac(con, 3, 310000.0, obj="Indenização por serviços de informática, período de 01/03/2026 a 31/03/2026, NF 1, e no período de 01/05/2026 a 31/05/2026, NF 2")
+    assert "meses_sem_termo" not in regras(con)              # o segundo período do objeto também conta (Engesan, 360017/002231/2025)
