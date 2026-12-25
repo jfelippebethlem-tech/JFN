@@ -1927,6 +1927,7 @@ rotinas:
         para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
   zelador_vm1_se_precisar:
     estagio: E17
+    prioridade: 18                # 25/12/2026: em 42 a limpeza da VM-2 esperava atrás de 60 mil jobs com o disco em 87%
     descricao: 'Zelador da VM-1 sempre que necessário: de hora em hora, só age com o disco ≥ 60% (dono 2/12 e 15/12/2026)'
     comando: ['{py}', tools/zelador/zelador.py, --perfil, vm1, --aplicar, --se-precisar, '60', --horas, '0.75']
     env: {JFN_MAQUINA: vm1, JFN_DESTINO_REOBTIVEL: 'hd2,gdrive'}
@@ -1941,6 +1942,7 @@ rotinas:
     efeito: {descricao: 'Zelador da VM-1 sempre que necessário: rodou até o fim sem traceback', so_rc: 'rc 0 + log sem traceback (o relatório do ciclo vai para ~/.zelador)'}
   zelador_vm2_se_precisar:
     estagio: E17
+    prioridade: 18                # 25/12/2026: em 42 a limpeza da VM-2 esperava atrás de 60 mil jobs com o disco em 87%
     descricao: 'Zelador da VM-2 sempre que necessário: diário, só age com o disco ≥ 85% (dono 2/12/2026)'
     comando: ['{py}', tools/zelador/zelador.py, --perfil, vm2, --aplicar, --se-precisar, '60', --horas, '0.75']
     env: {JFN_MAQUINA: vm2, JFN_DESTINO_REOBTIVEL: 'hd2,gdrive'}
@@ -2306,6 +2308,7 @@ rotinas:
     efeito: {descricao: 'Zelador do it-campo sempre que necessário: rodou até o fim sem traceback', so_rc: 'rc 0 + log sem traceback (o relatório do ciclo vai para ~/.zelador)'}
   zelador_vm3_se_precisar:
     estagio: E17
+    prioridade: 18                # 25/12/2026: em 42 a limpeza da VM-2 esperava atrás de 60 mil jobs com o disco em 87%
     descricao: 'Zelador da VM-3 sempre que necessário: de hora em hora, só age com o disco ≥ 60%; leva os PDFs parados há 2 dias ao HD2 (dono 21/12/2026)'
     comando: ['{py}', tools/zelador/zelador.py, --perfil, vm3, --aplicar, --se-precisar, '60', --horas, '0.75']
     env: {JFN_MAQUINA: vm3, JFN_DESTINO_REOBTIVEL: 'hd2,gdrive'}

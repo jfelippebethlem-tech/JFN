@@ -2393,3 +2393,10 @@ def test_indice_nao_sobe_de_novo_se_o_marco_ja_liberou_tudo(amb, monkeypatch):
     rel = Z.rodar(perfil, aplicar=True, rc=nuvem, con=con, avisar_fn=lambda t: True)
     marcos = sum(a.startswith("marco:") for a in rel["acoes"])
     assert rel["status"] == "ok" and marcos and len(vezes) == marcos + 1       # os marcos e a exportação final
+
+
+def test_limpeza_por_disco_cheio_passa_a_frente_da_fila():
+    """25/12/2026: em 42, a limpeza da VM-2 esperava atrás de 60 mil textos com o disco em 87%, e os textos o enchiam."""
+    from compliance_agent.fluxo import grafo
+    g = grafo.carregar()
+    assert all(g.rotinas[f"zelador_{v}_se_precisar"].prioridade < 20 for v in ("vm1", "vm2", "vm3"))
