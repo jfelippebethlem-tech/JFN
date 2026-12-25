@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import asyncio
+import math
 import os
 import re
 import sqlite3
@@ -44,6 +45,14 @@ def _so_digitos(s: str) -> str:
 
 # ───────────────────────── OBs do SIAFE + processos SEI por CNPJ ─────────────────────────
 
+def _obs_pagas(con, cnpj: str, ob_paga: str) -> tuple[int, float]:
+    """(nº de OB, total recebido do Estado em todas as UGs) pela régua `ob_paga` já montada; só valores positivos somam."""
+    row = con.execute(
+        "SELECT COUNT(*), COALESCE(SUM(CASE WHEN valor>0 THEN valor ELSE 0 END),0) "
+        f"FROM ob_orcamentaria_siafe WHERE credor=? AND {ob_paga}", (cnpj,)).fetchone()
+    return int(row[0] or 0), float(row[1] or 0.0)
+
+
 def obs_e_sei(cnpj: str) -> dict:
     """Pegada nas OBs do SIAFE + processos SEI de um CNPJ.
 
@@ -61,11 +70,7 @@ def obs_e_sei(cnpj: str) -> dict:
         # total_pago = total recebido do Estado (TODAS as UGs) — OB PAGA do SIAFE (régua `_ob_paga`), nunca o
         # espelho TFE (21/11/2026); só valores positivos. Não filtra por UG aqui de propósito.
         from compliance_agent.cruzamentos_intel import _ob_paga
-        row = con.execute(
-            "SELECT COUNT(*), COALESCE(SUM(CASE WHEN valor>0 THEN valor ELSE 0 END),0) "
-            f"FROM ob_orcamentaria_siafe WHERE credor=? AND {_ob_paga(con)}",
-            (cnpj,)).fetchone()
-        out["n_obs"], out["total_pago"] = int(row[0] or 0), float(row[1] or 0.0)
+        out["n_obs"], out["total_pago"] = _obs_pagas(con, cnpj, _ob_paga(con))
 
         seis: set[str] = set()
         for col in ("numero_sei", "numero_processo"):
@@ -288,17 +293,20 @@ def clusters_mesmo_endereco(min_forn: int = 2, limite: int = 50, so_com_obs: boo
                WHERE endereco_norm!='' AND length(endereco_norm)>=12
                GROUP BY endereco_norm HAVING n>=? ORDER BY n DESC""", (min_forn,)).fetchall()
         clusters = []
+        # 25/12/2026: `obs_e_sei` por empresa abria uma conexão, remontava a régua e buscava os processos SEI, que esta
+        # lista não mostra. Aqui só a conta das OB, numa conexão só.
+        from compliance_agent.cruzamentos_intel import _ob_paga
+        ob_paga = _ob_paga(con)
         for g in grupos:
             membros = con.execute(
                 "SELECT cnpj, razao FROM endereco_fornecedor WHERE endereco_norm=?", (g["endereco_norm"],)).fetchall()
             empresas, total_pago, n_com_obs = [], 0.0, 0
             for m in membros:
-                os_ = obs_e_sei(m["cnpj"])
-                if os_["total_pago"] > 0 or os_["n_obs"] > 0:
+                n_obs, pago = _obs_pagas(con, _so_digitos(m["cnpj"]), ob_paga)
+                if pago > 0 or n_obs > 0:
                     n_com_obs += 1
-                total_pago += os_["total_pago"]
-                empresas.append({"cnpj": m["cnpj"], "razao": m["razao"] or "",
-                                 "n_obs": os_["n_obs"], "total_pago": os_["total_pago"]})
+                total_pago += pago
+                empresas.append({"cnpj": m["cnpj"], "razao": m["razao"] or "", "n_obs": n_obs, "total_pago": pago})
             if so_com_obs and n_com_obs < min_forn:
                 continue  # só interessa quando ≥min_forn co-localizados de fato recebem do Estado
             empresas.sort(key=lambda x: -x["total_pago"])
@@ -351,29 +359,26 @@ def cidades_de_orgao(ug: str | None = None, anos: list[int] | None = None, limit
                 ",".join("?" * len(anos))
             params += [str(a) for a in anos]
 
-        # universo: total pago e nº de fornecedores do órgão (denominador da cobertura)
-        tot = con.execute(
-            f"SELECT COALESCE(SUM(ob.valor),0), COUNT(DISTINCT ob.credor) "
-            f"FROM ob_orcamentaria_siafe ob {filtro}", params).fetchone()   # {filtro} leva _ob_paga(con, 'ob')
-        total_pago, total_forn = float(tot[0] or 0.0), int(tot[1] or 0)
-        if total_pago <= 0 and total_forn == 0:
-            out["_nota"] = "Nenhuma OB para este filtro."
-            con.close(); return out
-
-        # agregação por cidade, só para CNPJs com endereço ingerido
-        rows = con.execute(
+        # uma varredura só (25/12/2026: eram duas da OB inteira): cada credor tem no máximo um endereço, então o grupo sem
+        # cidade é o que falta para o universo do órgão (denominador da cobertura)
+        grupos = con.execute(
             f"""SELECT ef.municipio AS municipio, ef.uf AS uf,
                        SUM(ob.valor) AS total_pago,
                        COUNT(DISTINCT ob.credor) AS n_forn,
                        COUNT(*) AS n_obs
                 FROM ob_orcamentaria_siafe ob  -- o filtro abaixo leva _ob_paga
-                JOIN endereco_fornecedor ef ON ef.cnpj = ob.credor
-                {filtro} AND length(ef.cnpj)=14
-                  AND ef.municipio IS NOT NULL AND ef.municipio!=''
+                LEFT JOIN endereco_fornecedor ef ON ef.cnpj = ob.credor AND length(ef.cnpj)=14
+                {filtro}
                 GROUP BY ef.municipio, ef.uf
                 ORDER BY total_pago DESC""", params).fetchall()
     finally:
         con.close()
+    total_pago = math.fsum(float(r["total_pago"] or 0) for r in grupos)
+    total_forn = sum(int(r["n_forn"] or 0) for r in grupos)
+    if total_pago <= 0 and total_forn == 0:
+        out["_nota"] = "Nenhuma OB para este filtro."
+        return out
+    rows = [r for r in grupos if r["municipio"]]
 
     pago_conhecido = sum(float(r["total_pago"] or 0) for r in rows)
     forn_conhecido = sum(int(r["n_forn"] or 0) for r in rows)
