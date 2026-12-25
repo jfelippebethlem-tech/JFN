@@ -1014,6 +1014,38 @@ def enviar_unidade(con: sqlite3.Connection, rc: Rclone, u: Unidade, ciclo: str,
     return res
 
 
+def repassar(con: sqlite3.Connection, rc: Rclone, chave: str, destino: str) -> str:
+    """Leva ao `destino` a unidade que já está 'ok' no HD do nó de `repasse` (config do remoto), enviada POR AQUELE nó: o
+    Google recusa o arquivo grande que sai do IP da nuvem. Quem confere o md5 é esta máquina, pela listagem do destino."""
+    cfg = NUVENS["remotos"][destino].get("repasse")
+    c = {r["destino"]: r for r in con.execute("SELECT * FROM copias WHERE chave=?", (chave,))}
+    u = con.execute("SELECT bytes, md5, sha1 FROM unidades WHERE chave=?", (chave,)).fetchone()
+    if destino in c and c[destino]["status"] == "ok":
+        return "ok"
+    if not cfg or not u or cfg["de"] not in c or c[cfg["de"]]["status"] != "ok":
+        return "sem_origem"
+    de, para = url(cfg["de"], chave), url(destino, chave)
+    if not re.fullmatch(r"[\w:./-]+", de + para):          # vai na linha de comando do outro nó
+        return "chave_invalida"
+    if rc.pode_enviar(destino, u["bytes"], alvo=para) is not None:
+        return "recusado"
+    ciclo = time.strftime("repassar-%Y%m%d-%H%M%S")
+    journal(con, "enviar", chave, f"{destino} por {cfg['ssh']}", ciclo)
+    try:
+        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", cfg["ssh"],
+                            " ".join(["wsl", "-e", "nice", cfg["rclone"], "copyto", "--checksum", *rc.extra, *_flags_envio(destino),
+                                      de, para])], capture_output=True, text=True, errors="replace", timeout=5400)
+        err = (r.stderr or "")[-300:] if r.returncode else ""
+    except (OSError, subprocess.SubprocessError) as e:
+        err = str(e)[-300:]
+    status, htipo, det = conferir_copia(rc, destino, chave, u["bytes"], u["md5"], u["sha1"], permitir_download=False)
+    con.execute("INSERT OR REPLACE INTO copias VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (chave, destino, para, status, htipo, u["md5"] if htipo.startswith("md5") else u["sha1"], u["bytes"], agora(),
+                 agora(), ciclo if status == "ok" else None, "" if status == "ok" else f"repasse por {cfg['ssh']}: {err} | {det}"))
+    con.commit()
+    return status
+
+
 def copias_ok(res: dict[str, str]) -> set[str]:
     return {d for d, s in res.items() if s == "ok"}
 
@@ -2414,6 +2446,8 @@ def main(argv=None) -> int:
     p.add_argument("--manter-outros", type=int, required=True); p.add_argument("--aplicar", action="store_true")
     p.add_argument("--dias-principal", type=int, default=0, help="no principal fica também tudo com até N dias")
     p.add_argument("--arquivo", default=None, help="remoto que recebe (hash conferido) o que sai do principal")
+    p = sub.add_parser("repassar", help="envia ao destino, pelo it-campo, a unidade que já está no HD de lá")
+    p.add_argument("chave"); p.add_argument("--para", default="gdrive")
     p = sub.add_parser("encher"); p.add_argument("--aplicar", action="store_true")
     p.add_argument("--item", nargs="*", default=None, help="só estes itens da config (nome)")
     p = sub.add_parser("repetidos", help="apaga do remoto as cópias idênticas que nenhum índice referencia")
@@ -2452,6 +2486,10 @@ def main(argv=None) -> int:
     if a.cmd == "nuvens":
         print(json.dumps(estado_nuvens(Rclone()), ensure_ascii=False, indent=1))
         return 0
+    if a.cmd == "repassar":
+        status = repassar(con, Rclone(), a.chave, a.para)
+        print(json.dumps({"chave": a.chave, a.para: status}, ensure_ascii=False))
+        return 0 if status == "ok" else 2
     if a.cmd == "podar":
         rc = Rclone()
         r = podar(con, rc, a.prefixo, a.manter_principal, a.manter_outros, aplicar=a.aplicar,

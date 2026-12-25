@@ -95,6 +95,9 @@ if [ $RC -ne 0 ] || [ -z "$DEST" ]; then
 fi
 echo "[backup] ✓ off-box: $DEST:$PREFIXO$TS.db.gz.age (porta única, cifrado)"
 
+# 3b) o Google recusa o arquivo de 3 GB vindo do IP desta VM: o it-campo repassa do HD2 (sem efeito se o Drive já tem)
+$PY -m compliance_agent.armazenamento repassar "$PREFIXO$TS.db.gz.age" 2>&1 | tail -1 | sed 's/^/[backup] repassar /'
+
 # 4) retenção pela porta (a trava da mais nova está DENTRO do podar)
 $PY -m compliance_agent.armazenamento podar --prefixo "$PREFIXO" --manter-principal "$MANTER_PRINCIPAL" \
   --manter-outros "$MANTER_OUTROS" --dias-principal "$DIAS_PRINCIPAL" --arquivo "$ARQUIVO" --aplicar | sed 's/^/[backup] podar /'
