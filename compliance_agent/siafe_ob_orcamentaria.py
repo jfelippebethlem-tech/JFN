@@ -1350,6 +1350,16 @@ def _fatia_capou(n: int, prefixo: str, exercicio: int) -> bool:
     return n >= _FATIA_CAPOU and profundidade < _PROF_MAX_PREFIXO
 
 
+def _o_que_falta(faltou: dict[str, int], colhidas: set, primeira: set) -> tuple[list[str], set]:
+    """(fatias abaixo do total declarado, OB da 1ª colheita que nenhuma fatia explica). 13/11/2026: a fatia declarou 410, a divisão
+    trouxe 398 e as 12 restantes eram da 1ª colheita: o total da mãe fecha com as duas leituras juntas, e o dia saía reprovado."""
+    juntas = colhidas | primeira
+    n = {p: sum(k[0].startswith(p) for k in juntas) for p in faltou}
+    curtas = [f"{p}: {n[p]} de {t}" for p, t in faltou.items() if n[p] < t]
+    fechadas = tuple(p for p, t in faltou.items() if n[p] == t)
+    return curtas, {k for k in primeira - colhidas if not k[0].startswith(fechadas)}
+
+
 def _divide_curta(prefixo: str, exercicio: int) -> bool:
     """Fatia que a grade não entrega inteira ainda cabe dividir? Só até os 5 dígitos do número: além disso toda filha é vazia."""
     return len(prefixo) - len(str(exercicio)) - 2 < 5
@@ -1558,8 +1568,7 @@ async def coletar_por_data(exercicio=2026, data="", headless=True, maxn=20000) -
                 if linhas:
                     tot += ingerir(exercicio, header, linhas).get("ingeridas", 0)
             # filha que volta vazia não declara total: quem prova a fatia dividida é o total que a mãe declarou
-            curtas = [f"{p}: {n} de {t}" for p, t in faltou.items() if (n := sum(k[0].startswith(p) for k in colhidas)) < t]
-            sumidas = primeira - colhidas
+            curtas, sumidas = _o_que_falta(faltou, colhidas, primeira)
             r = {"ok": not (curtas or sumidas), "data": data, "estouro": True, "colhidas": len(colhidas | primeira), "ingeridas": tot}
             if r["ok"]:
                 return {**r, "detalhe": f"dia {data} coletado completo por subdivisão de Número"}

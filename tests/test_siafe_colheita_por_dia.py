@@ -226,3 +226,13 @@ def test_releitura_segue_para_o_ano_anterior_e_respeita_o_tempo(monkeypatch, tmp
         return {"ok": True, "ingeridas": 5, "colhidas": 5, "declaradas": 5}
     monkeypatch.setattr(M, "coletar_por_data", coletar)
     assert list(asyncio.run(R.recoletar(["10/03", "09/03", "08/03"], ano, minutos=35))) == ["10/03", "09/03"]
+
+
+def test_fatia_que_fecha_com_a_primeira_colheita_nao_reprova_o_dia():
+    """13/11/2026: 398 da divisão + 12 da 1ª colheita = 410 declaradas."""
+    from compliance_agent.siafe_ob_orcamentaria import _o_que_falta
+    div, prim = {("2026OB11", "1"), ("2026OB12", "1")}, {("2026OB12", "1"), ("2026OB13", "1")}
+    assert _o_que_falta({"2026OB1": 3}, div, prim) == ([], set())
+    curtas, sumidas = _o_que_falta({"2026OB1": 4}, div, prim)                     # falta uma: segue reprovado
+    assert curtas == ["2026OB1: 3 de 4"] and sumidas == {("2026OB13", "1")}
+    assert _o_que_falta({}, div, prim | {("2026OB21", "1")})[1] == {("2026OB13", "1"), ("2026OB21", "1")}
