@@ -1929,7 +1929,9 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     from compliance_agent.aplicacao.estagios import pericia_funil as FUNIL
     from compliance_agent.credor_generico import raizes_publicas
     from compliance_agent.aplicacao.estagios import pericia_ficha as PF
-    fonte = E8.abrir_fonte(payload.get("fonte") or os.environ.get(E8.ENV_FONTE))
+    caminho_fonte = payload.get("fonte") or os.environ.get(E8.ENV_FONTE)
+    cadastro = partial(FUNIL.cadastro_da_fonte, caminho_fonte)
+    fonte = E8.abrir_fonte(caminho_fonte)
     try:
         ob = ob_paga_siafe(processo, fonte)
         ficha = PF.ficha(fonte, processo)
@@ -1957,11 +1959,11 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                                              FUNIL.juiz_modelo(MODELO, cf), fatos=fatos_pg(processo, payload.get("dsn")),
                                              ob_paga=ob, datas_ob=datas_ob, cnpj=payload.get("cnpj"),
                                              obs_valores=obs_valores, ob_por_credor=ob_por_credor,
-                                             cerebro=contexto_cerebro(processo), eixos=eixos, con_cap=cap)
+                                             cerebro=contexto_cerebro(processo), eixos=eixos, con_cap=cap, cadastro=cadastro)
                 else:
                     fatos = fatos_pg(processo, payload.get("dsn"))
                     regras = FUNIL.regras_processo(fatos, ob_paga=ob, datas_ob=datas_ob, obs_valores=obs_valores,
-                                                   ob_por_credor=ob_por_credor, cnpj=payload.get("cnpj"),
+                                                   ob_por_credor=ob_por_credor, cnpj=payload.get("cnpj"), cadastro=cadastro,
                                                    contratos_siga=(ficha.get("vigencia") or {}).get("contratos"))
                     api_ok = bool(autorizacao_so_api()) and not api_do_ciclo_esgotada()
                     revisor, complexo = None, modelo != MODELO_SIMPLES

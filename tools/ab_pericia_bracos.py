@@ -15,6 +15,7 @@ Estado em `data/ab_pericia_bracos.json`. Nada é gravado no PG.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import sys
@@ -175,6 +176,7 @@ def _entrada(P, processo: str):
     fatos = P.fatos_pg(processo, None)
     regras = FUNIL.regras_processo(fatos, ob_paga=ob, datas_ob=datas_ob, obs_valores=obs_valores,
                                    ob_por_credor=ob_por_credor, cnpj=None,
+                                   cadastro=functools.partial(FUNIL.cadastro_da_fonte, os.environ.get(E8.ENV_FONTE)),
                                    contratos_siga=(ficha.get("vigencia") or {}).get("contratos"))
     cap = E8._conectar_captura({})
     try:

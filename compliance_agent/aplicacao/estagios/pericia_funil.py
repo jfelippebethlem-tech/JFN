@@ -97,26 +97,33 @@ def _alvo_situacao(cnpj: str | None, cnpj_fato: str | None, ob_por_credor: dict 
     return alvo, (por.get(alvo) if alvo else None)
 
 
+def cadastro_da_fonte(caminho_fonte, cnpj: str) -> dict:
+    """Cadastro da Receita, porte e pico de recebimento do CNPJ, lidos da fonte distribuída ao nó (`receita_credor`)."""
+    from compliance_agent import receita_credor
+    fonte = P.E8.abrir_fonte(caminho_fonte)
+    try:
+        return receita_credor.ler(fonte, cnpj)
+    finally:
+        fonte.close()
+
+
 def regras_processo(fatos: list[dict], *, ob_paga: float | None, datas_ob: list[str] | None,
                     obs_valores: list[float] | None, ob_por_credor: dict | None, cnpj: str | None = None,
-                    sancoes=None, suja=None, contratos_siga: list[dict] | None = None) -> list:
+                    sancoes=None, suja=None, contratos_siga: list[dict] | None = None, cadastro=None) -> list:
     """As regras determinísticas (`pericia_regras.avaliar`) com os insumos do SIAFE e da Receita — a MESMA conta no
-    funil e no caminho normal do E11 (5/12/2026: antes só o funil, desligado, as via)."""
+    funil e no caminho normal do E11 (5/12/2026: antes só o funil, desligado, as via). `cadastro(cnpj)`: ver
+    `cadastro_da_fonte`; sem ele, situação, idade e porte ficam INDISPONÍVEL."""
     from compliance_agent import pericia_regras as PR
     cnpj_fato = next((f.get("valor") for f in fatos if f.get("tipo") == "cnpj" and
                       len(re.sub(r"\D", "", str(f.get("valor") or ""))) == 14), None)
     # situação cadastral NA DATA do CNPJ que RECEBEU (base primária da Receita, 0 ms por CNPJ) × as OB pagas a ele
     alvo_sit, obs_alvo = _alvo_situacao(cnpj, cnpj_fato, ob_por_credor)
-    situacao = abertura = porte = pico = None
-    if alvo_sit:
-        from compliance_agent.investigacao_dd import data_abertura, pico_anual_empresa, porte_declarado, situacao_com_data
-        situacao, abertura = situacao_com_data(alvo_sit), data_abertura(alvo_sit)
-        porte, pico = porte_declarado(alvo_sit), pico_anual_empresa(alvo_sit)
+    cad = cadastro(alvo_sit) if cadastro and alvo_sit and len(alvo_sit) == 14 else {}
     # sanção mede o MESMO CNPJ da situação cadastral (5/12: sem CNPJ nos fatos, ficava "não resolvido" com o credor
     # das OB já conhecido)
     return PR.avaliar(fatos, ob_paga=ob_paga, datas_ob=datas_ob, cnpj=cnpj or cnpj_fato or alvo_sit, sancoes=sancoes,
-                      suja=suja, obs_valores=obs_valores, situacao=situacao, obs_credor=obs_alvo, abertura=abertura,
-                      porte=porte, pico_empresa=pico, contratos_siga=contratos_siga)
+                      suja=suja, obs_valores=obs_valores, situacao=cad.get("situacao"), obs_credor=obs_alvo,
+                      abertura=cad.get("abertura"), porte=cad.get("porte"), pico_empresa=cad.get("pico"), contratos_siga=contratos_siga)
 
 
 def triar(resultados, *, ob_paga: float | None, chave: str) -> dict:
@@ -221,11 +228,11 @@ def periciar_funil(con, processo: str, juiz_sonnet, juiz_opus, *, fatos: list[di
                    datas_ob: list[str] | None = None, cnpj: str | None = None, cerebro: dict | None = None,
                    eixos: tuple[str, ...] | None = None, con_cap=None, sancoes=None, suja=None,
                    gravar: bool = True, obs_valores: list[float] | None = None,
-                   ob_por_credor: dict[str, list[str]] | None = None) -> dict:
+                   ob_por_credor: dict[str, list[str]] | None = None, cadastro=None) -> dict:
     from compliance_agent import pericia_regras as PR
     p = P.preparar(processo, fatos, eixos=eixos, con_cap=con_cap, textos_lidos={})
     rs = regras_processo(fatos, ob_paga=ob_paga, datas_ob=datas_ob, obs_valores=obs_valores,
-                         ob_por_credor=ob_por_credor, cnpj=cnpj, sancoes=sancoes, suja=suja)
+                         ob_por_credor=ob_por_credor, cnpj=cnpj, sancoes=sancoes, suja=suja, cadastro=cadastro)
     tri = triar(rs, ob_paga=ob_paga, chave=processo)
     regras = [r.como_dict() for r in rs]
     cerebro = cerebro if cerebro is not None else {"estado": P.INDISPONIVEL, "motivo": "não consultado"}

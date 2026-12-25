@@ -33,6 +33,9 @@ mkdir -p data/backups
 # 1) integridade: quem confere é o quick_check da CÓPIA (passo 2) — página corrompida na base vem corrompida na cópia, e
 # base corrompida não sobe. Conferir também a base viva era o mesmo trabalho duas vezes (45 min em 23/12/2026).
 
+# o cadastro da Receita dos credores viaja nesta cópia até os nós que fazem a perícia; falhou, vai a tabela de ontem
+$PY -m compliance_agent.receita_credor materializar || echo "[backup] receita_credor NÃO refeita: segue a anterior"
+
 # sobra CRUA (.db) de tentativa que morreu no meio: a trava desta rotina garante que nenhuma está em uso. 22/12/2026: 7
 # cópias de até 9,7 GB (44 GB) num dia levaram o disco da VM-1 a 84%
 find "$PWD/data/backups" -maxdepth 1 -name 'compliance-20[0-9]*.db*' ! -name '*.gz*' -print -delete \
