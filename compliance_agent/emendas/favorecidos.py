@@ -127,9 +127,9 @@ def coletar_favorecidos(con, chave: str | None = None, pausa: float = 1.0,
                 time.sleep(pausa)
             sabidos = {r[0] for r in con.execute(
                 "select documento_ref from emenda_favorecidos where codigo_emenda=?", (cod,))}
-            if inteira and any(d.get("fase") == "Pagamento" for d in docs):
-                # passou de empenhada a paga: os dois juntos somariam o mesmo dinheiro duas vezes
-                con.execute("delete from emenda_favorecidos where codigo_emenda=? and fase='Empenho'", (cod,))
+            # passou de empenhada a paga: os dois juntos somariam o mesmo dinheiro duas vezes
+            virou_paga = inteira and any(d.get("fase") == "Pagamento" for d in docs)
+            linhas: list[dict] = []        # a rede toda antes; a transação dura só a escrita
             novos = [d for d in escolher_documentos(docs, cap=len(docs)) if d["codigoDocumento"] not in sabidos]
             inteira = inteira and len(novos) <= cap_docs
             for d in novos[:cap_docs]:
@@ -147,13 +147,16 @@ def coletar_favorecidos(con, chave: str | None = None, pausa: float = 1.0,
                 row = parse_documento_detalhe(cod, det)
                 if not row["documento_favorecido"]:
                     continue
-                con.execute(
-                    """INSERT OR IGNORE INTO emenda_favorecidos
-                         (codigo_emenda, documento_favorecido, nome_favorecido,
-                          fase, documento_ref, valor)
-                       VALUES (:codigo_emenda,:documento_favorecido,:nome_favorecido,
-                               :fase,:documento_ref,:valor)""", row)
-                tot += 1
+                linhas.append(row)
+            if virou_paga:
+                con.execute("delete from emenda_favorecidos where codigo_emenda=? and fase='Empenho'", (cod,))
+            con.executemany(
+                """INSERT OR IGNORE INTO emenda_favorecidos
+                     (codigo_emenda, documento_favorecido, nome_favorecido,
+                      fase, documento_ref, valor)
+                   VALUES (:codigo_emenda,:documento_favorecido,:nome_favorecido,
+                           :fase,:documento_ref,:valor)""", linhas)
+            tot += len(linhas)
             devidas += not inteira
             con.execute("insert or replace into emenda_lida select codigo, datetime('now'), ?, pago, empenhado, resto_pago "
                         "from emendas where codigo=?", (int(inteira), cod))

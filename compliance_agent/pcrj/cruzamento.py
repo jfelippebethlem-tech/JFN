@@ -137,8 +137,8 @@ def cruzar(competencias: list[tuple[int, int]] | None = None, gabinete: int | No
                          conf, _db.observacao_vinculo(row.get("admissao"), row.get("exoneracao"),
                                                       mat, row.get("valor_liquido")), agora))
             feitos += 1
+            con.commit()
             if feitos % 50 == 0:
-                con.commit()
                 print(f"  ...{feitos}/{len(pessoas)} consultados", flush=True)
         # Reconciliação (runs suplementares): quem tem match em QUALQUER competência não pode
         # seguir também como 'nao_encontrado'/'indisponivel' de outro run (dupla contagem).

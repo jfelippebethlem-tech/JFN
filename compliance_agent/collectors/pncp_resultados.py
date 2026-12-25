@@ -437,10 +437,10 @@ async def backfill_precos_unitarios(con, limite: int = 3000, pausa: float = 0.25
                         {"desc": desc, "unid": unid, "vunit": rr.get("valorUnitarioHomologado"),
                          "qtd": rr.get("quantidadeHomologada"), "certame": idp, "item": num, "forn": forn})
                     tot["linhas_completadas"] += cur.rowcount > 0
+                con.commit()
                 await asyncio.sleep(pausa)
             tot["certames"] += 1
             if tot["certames"] % 50 == 0:
-                con.commit()
                 print(f"[backfill precos] {tot['certames']}/{len(certames)} certames · "
                       f"{tot['linhas_completadas']} linhas", flush=True)
     con.commit()

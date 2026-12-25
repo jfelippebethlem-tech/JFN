@@ -110,15 +110,14 @@ def enriquecer(limite: int = 400, min_valor: float = 100_000.0, pausa: float = 0
                 print(f"[cadenrich] lookup falhou {cnpj}: {exc}", flush=True)
             if r and r.ok and isinstance(r.dados, dict) and r.dados.get("situacao"):
                 _upsert(con, cnpj, r.dados)
+                con.commit()
                 ok += 1
             else:
                 falha += 1
             if i % 50 == 0:
-                con.commit()
                 print(f"[cadenrich] {i}/{len(alvos)} · ok={ok} falha={falha} · {time.time()-t0:.0f}s",
                       flush=True)
             time.sleep(pausa)
-        con.commit()
     finally:
         n = con.execute("SELECT COUNT(*) FROM empresas WHERE situacao IS NOT NULL AND situacao<>''").fetchone()[0]
         con.close()

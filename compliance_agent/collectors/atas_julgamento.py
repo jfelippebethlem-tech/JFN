@@ -262,6 +262,7 @@ async def coletar_atas_julgamento(con, limite: int = 200, com_ocr: bool = True,
                 "INSERT OR REPLACE INTO ata_documento "
                 "(certame, orgao_cnpj, titulo, fonte_texto, n_cnpj, texto) VALUES (?,?,?,?,?,?)",
                 (idp, ocnpj, tit[:200], fonte, n_cnpj, texto[:400_000]))
+            con.commit()                       # o próximo arquivo pode levar minutos de download e OCR
             tot["atas_gravadas"] += 1
             motivos.append("ata_gravada")
             if fonte == "ocr":

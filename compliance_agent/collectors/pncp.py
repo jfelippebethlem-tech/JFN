@@ -818,8 +818,7 @@ async def coletar_termos_municipio(con, limite: int = 600, pausa: float = 0.3,
         tot["consultados"] += 1
         tot["com_termo"] += bool(termos)
         tot["termos"] += len(termos)
-        if tot["consultados"] % 50 == 0:
-            con.commit()
+        con.commit()                    # antes da rede: a transação aberta trava a escrita do sistema inteiro
         await asyncio.sleep(pausa)
     con.commit()
     return tot
@@ -930,6 +929,7 @@ async def coletar_contratos_estado(con, ano_ini: int = 2021, mes_ini: int = 1,
         pr = _parse_id_pncp(ncp)
         if not pr:
             con.execute("UPDATE pcrj_contratos SET aditivos_checados=1 WHERE numero_controle_pncp=?", (ncp,))
+            con.commit()
             continue
         ok, termos = await _termos_medidos(*pr)
         if not ok:
@@ -958,8 +958,8 @@ async def coletar_contratos_estado(con, ano_ini: int = 2021, mes_ini: int = 1,
         tot["termos"] += len(termos)
         if acresc > 0 or (vg_max or 0) > 0:
             tot["com_acrescimo"] += 1
+        con.commit()        # antes da rede: em 25/12/2026 o lote de 100 segurava o banco e derrubava as outras coletas a 1/30
         if tot["aditivos_checados"] % 100 == 0:
-            con.commit()
             print(f"[contratos-estado] aditivos {tot['aditivos_checados']}/{len(pend)} · "
                   f"{tot['com_acrescimo']} com acréscimo", flush=True)
         await asyncio.sleep(pausa)

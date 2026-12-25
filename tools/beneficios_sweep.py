@@ -134,7 +134,7 @@ async def processar_lote(db_path: str | Path | None = None, limite: int = 800, *
                 if pausa:
                     await asyncio.sleep(pausa)
             _gravar(con, nome, doc, res, benef)
-        con.commit()
+            con.commit()
         return {"processados": len(pend), "resolvidos": resolvidos, "com_beneficio": com_beneficio}
     finally:
         con.close()

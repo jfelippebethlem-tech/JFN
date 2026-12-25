@@ -98,13 +98,13 @@ def coletar(workers: int = 2, pausa: float = 0.4, db_path=None) -> dict:
                              r.get("vantagens"), agora))
             con.execute("INSERT OR REPLACE INTO pcrj_cargo_portal_consulta VALUES (?,?,?,?)",
                         (nn, comp, len(linhas), agora))
+            for t in range(6):
+                try:
+                    con.commit()
+                    break
+                except sqlite3.OperationalError:
+                    time.sleep(5 * (t + 1))
             if n % 50 == 0:
-                for t in range(6):
-                    try:
-                        con.commit()
-                        break
-                    except sqlite3.OperationalError:
-                        time.sleep(5 * (t + 1))
                 print(f"  {n}/{len(fila)} · falhas {falhas}", flush=True)
     con.commit()
     con.close()

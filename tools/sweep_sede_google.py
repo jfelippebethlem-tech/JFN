@@ -228,8 +228,8 @@ def main() -> int:
         escrita.execute(
             f"INSERT OR REPLACE INTO verificacao_sede ({_COLUNAS_VS}) VALUES ({','.join('?' * 28)})",
             _valores_vs(c, bk, cep, sig, vd, aprox))
-        if i % 50 == 0:  # commit frequente: crash perde no máx. ~50 (resumível)
-            con.commit()
+        con.commit()     # antes da próxima consulta à rede
+        if i % 50 == 0:
             print(f"  …{i}/{len(alvos)} novos={novos} herda_predio={herdados_predio} "
                   f"herda_cep={herdados_cep} places={places_usados} sem_cota={sem_cota}", flush=True)
     con.commit()
