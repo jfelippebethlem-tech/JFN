@@ -100,20 +100,24 @@ def _priorizar_sei(sei: list[dict]) -> list[dict]:
 def _contratos_tcerj(cnpj: str) -> list[dict]:
     """Contratos + compras diretas do TCE-RJ Dados Abertos (objeto/critério/valores/dispensa). Fonte que
     NÃO depende do SEI (WAF) — traz o texto oficial do controle externo direto da API pública."""
-    try:
-        from compliance_agent.collectors.tcerj_aberto import contratos_de_fornecedor
-        return contratos_de_fornecedor(cnpj, limite=100)
-    except Exception:
-        return []
+    from compliance_agent.collectors.tcerj_aberto import contratos_de_fornecedor
+    return contratos_de_fornecedor(cnpj, limite=100_000)
 
 
 def _cartel_do_fornecedor(cnpj: str) -> dict:
     """Ego-rede fornecedor↔órgão (Onda 3): co-ocorrência com outros fornecedores não-ubíquos nos mesmos órgãos."""
+    from compliance_agent.grafo_cartel import vizinhanca_cartel
+    return vizinhanca_cartel(cnpj, limite=10)
+
+
+def _tentar(falhas: list[str], rotulo: str, fn, *args, vazio):
+    """Bloco opcional do parecer: se falhar, o parecer sai e a falha é escrita nele (INDISPONÍVEL ≠ «nada encontrado»)."""
     try:
-        from compliance_agent.grafo_cartel import vizinhanca_cartel
-        return vizinhanca_cartel(cnpj, limite=10)
-    except Exception:
-        return {}
+        return fn(*args)
+    except Exception as exc:  # noqa: BLE001 — um bloco não derruba a peça; a lacuna é declarada
+        logger.warning("Lex: %s falhou: %s: %s", rotulo, type(exc).__name__, exc)
+        falhas.append(rotulo)
+        return vazio
 
 
 
@@ -137,17 +141,18 @@ def _analise(ctx: dict, ler_sei: bool | None = None) -> dict:
     # O correlacionador antigo unia o espelho TFE e mostrava "valor pago" do TFE — fora da régua.
     sei = _priorizar_sei([{"numero_sei": x["processo"], "n_obs": x["n_obs"], "total": x["pago"]}
                           for x in procs if x.get("canon")])
+    falhas: list[str] = []
     ach_dados = _detectar(ctx)
     ach_contabil = _lf.achados_contabeis(exe)
     padroes = _lf.padroes_do_alvo({x["canon"] for x in procs if x.get("canon")}, cnpj)
     ach_padroes = _lf.achados_padroes(padroes)
 
     # Onda 2 — contratos/compras do TCE-RJ (não dependem do SEI/WAF)
-    itens_tcerj = _contratos_tcerj(cnpj)
+    itens_tcerj = _tentar(falhas, "contratos e compras diretas do TCE-RJ", _contratos_tcerj, cnpj, vazio=[])
     ach_tcerj, resumo_tcerj = _analisar_contratos_tcerj(itens_tcerj)
 
     # Onda 3 — rede fornecedor↔órgão (indício de rodízio/cartel)
-    cartel = _cartel_do_fornecedor(cnpj)
+    cartel = _tentar(falhas, "rede fornecedor × órgão", _cartel_do_fornecedor, cnpj, vazio={})
     ach_cartel = []
     fortes = [v for v in (cartel.get("vizinhos") or []) if v.get("orgaos_comuns", 0) >= 3]
     if len(fortes) >= 3 and (cartel.get("n_orgaos") or 0) >= 2:
@@ -162,7 +167,9 @@ def _analise(ctx: dict, ler_sei: bool | None = None) -> dict:
     try:
         from compliance_agent.rede_societaria import cruzar_cartel
         cruzado = cruzar_cartel(cnpj)
-    except Exception:
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Lex: sócio em comum falhou: %s", exc)
+        falhas.append("cruzamento por sócio em comum")
         cruzado = {}
     socio_match = cruzado.get("co_ocorrencia_com_socio_comum") or []
     if socio_match:
@@ -263,6 +270,7 @@ def _analise(ctx: dict, ler_sei: bool | None = None) -> dict:
             investigacao["veredito_fachada"] = rf.veredito_llm(pacote)
         except Exception as exc:  # noqa: BLE001 — pacote/LLM degradam honesto; a DD básica permanece
             logger.warning("veredito de fachada (LLM) indisponível — parecer segue só com a DD básica: %s", exc)
+            falhas.append("sinais de empresa de fachada")
         # Sócio na folha pública (folha do Estado × QSA) — segunda perna do conflito de interesse
         # (a primeira, doador × sócio, está em lex_conflito.conflito). Aditivo e degrada em silêncio.
         try:
@@ -273,6 +281,7 @@ def _analise(ctx: dict, ler_sei: bool | None = None) -> dict:
                 ach_estrutural.append(_ach)
         except (ImportError, sqlite3.Error) as exc:
             logger.debug("sócio-agente indisponível para %s: %s", cnpj, exc)
+            falhas.append("sócio na folha pública")
         # TAC recorrente no D.O. (doerj_tac): pagamento sem contrato como rotina — terceira perna, aditiva.
         try:
             from compliance_agent.lex_conflito import achado_tac_recorrente, sinais_tac_do_fornecedor, tacs_do_fornecedor
@@ -284,6 +293,7 @@ def _analise(ctx: dict, ler_sei: bool | None = None) -> dict:
                 ach_estrutural.append(_ach)
         except (ImportError, sqlite3.Error) as exc:
             logger.debug("doerj_tac indisponível para %s: %s", cnpj, exc)
+            falhas.append("termos de ajuste no Diário Oficial")
         # Cadastro de Empregadores do MTE (trabalho escravo) — fonte pública, sem API. Aditivo.
         try:
             from compliance_agent.lex_conflito import achado_lista_suja, lista_suja
@@ -293,6 +303,7 @@ def _analise(ctx: dict, ler_sei: bool | None = None) -> dict:
                 ach_estrutural.append(_ach)
         except (ImportError, sqlite3.Error) as exc:
             logger.debug("lista_suja_mte indisponível para %s: %s", cnpj, exc)
+            falhas.append("cadastro de trabalho escravo (MTE)")
         # Portal SIGA: emergência como regime (tools/siga_contratos). Aditivo.
         try:
             from compliance_agent.lex_conflito import achado_emergencia_siga, siga_do_fornecedor
@@ -302,6 +313,7 @@ def _analise(ctx: dict, ler_sei: bool | None = None) -> dict:
                 ach_estrutural.append(_ach)
         except (ImportError, sqlite3.Error) as exc:
             logger.debug("siga_contratos indisponível para %s: %s", cnpj, exc)
+            falhas.append("contratos do SIGA")
         # Registro estadual de sanções (Portal SIGA, tools/siga_sancoes). Aditivo.
         try:
             from compliance_agent.lex_conflito import achado_sancao_siga, sancoes_siga
@@ -311,6 +323,7 @@ def _analise(ctx: dict, ler_sei: bool | None = None) -> dict:
                 ach_estrutural.append(_ach)
         except (ImportError, sqlite3.Error) as exc:
             logger.debug("siga_sancoes indisponível para %s: %s", cnpj, exc)
+            falhas.append("sanções do SIGA")
         # Prefeitura do Rio (ContasRio/CCON, tools/contasrio_ingest): contratação direta como regime. Aditivo.
         try:
             from compliance_agent.lex_conflito import achado_contratacao_direta_pcrj, contratos_pcrj
@@ -320,8 +333,10 @@ def _analise(ctx: dict, ler_sei: bool | None = None) -> dict:
                 ach_estrutural.append(_ach)
         except (ImportError, sqlite3.Error) as exc:
             logger.debug("contasrio_contrato indisponível para %s: %s", cnpj, exc)
-    except Exception:
-        investigacao = {}
+            falhas.append("contratos da Prefeitura do Rio")
+    except Exception as exc:  # noqa: BLE001 — o que já foi apurado fica; a falha é declarada
+        logger.warning("Lex: due diligence interrompida: %s: %s", type(exc).__name__, exc)
+        falhas.append("due diligence (interrompida)")
 
     # Direcionamento (Fase 4): parecer LLM ON-DEMAND já persistido (tools.sei_direcionamento_llm) — SURFACE,
     # nunca dispara o LLM aqui (só leitura). Honesto: None se o fornecedor não está nos top-score avaliados.
@@ -329,7 +344,9 @@ def _analise(ctx: dict, ler_sei: bool | None = None) -> dict:
     try:
         from tools.sei_direcionamento_llm import parecer_fornecedor
         direcionamento = parecer_fornecedor(cnpj)
-    except Exception:  # noqa: BLE001 — surface é best-effort; ausência não derruba o parecer
+    except Exception as exc:  # noqa: BLE001 — surface é best-effort; ausência não derruba o parecer
+        logger.warning("Lex: direcionamento falhou: %s", exc)
+        falhas.append("parecer de direcionamento já gravado")
         direcionamento = None
 
     # Pesquisa-internet (Fase 5): parecer já persistido (tools.lex_pesquisa_internet) — SURFACE só leitura,
@@ -338,7 +355,9 @@ def _analise(ctx: dict, ler_sei: bool | None = None) -> dict:
     try:
         from tools.lex_pesquisa_internet import parecer_pesquisa
         pesquisa = parecer_pesquisa(cnpj)
-    except Exception:  # noqa: BLE001 — surface best-effort
+    except Exception as exc:  # noqa: BLE001 — surface best-effort
+        logger.warning("Lex: pesquisa falhou: %s", exc)
+        falhas.append("pesquisa na internet já gravada")
         pesquisa = None
 
     # Onda motor — AUDITORIA DE CONTRATO CONTÍNUO (bateria T01–T22 de auditoria_contrato, via pericia_sweep.periciar).
@@ -360,7 +379,9 @@ def _analise(ctx: dict, ler_sei: bool | None = None) -> dict:
                     aud_contrato = periciar(cnpj, ug_row["ug"], cc)
             finally:
                 cc.close()
-        except Exception:  # noqa: BLE001 — motor degrada honesto; ausência não derruba o parecer
+        except Exception as exc:  # noqa: BLE001 — motor degrada honesto; ausência não derruba o parecer
+            logger.warning("Lex: auditoria de contrato contínuo falhou: %s", exc)
+            falhas.append("auditoria de contrato contínuo")
             aud_contrato = {}
 
     # A bateria de contrato contínuo tinha "grau próprio" fora do grau do parecer: a peça podia sair 🟢 com um
@@ -384,7 +405,7 @@ def _analise(ctx: dict, ler_sei: bool | None = None) -> dict:
     exculpatorio = _exculpatorio(achados)
     destinatarios = _destinatarios(achados)
     return {"cnpj": cnpj, "ctx": ctx, "base": base, "execucao": exe, "processos": procs, "cadastro": cad,
-            "padroes": padroes, "sei": sei, "leituras": leituras, "achados": achados,
+            "padroes": padroes, "sei": sei, "leituras": leituras, "falhas": falhas, "achados": achados,
             "tem_leitura_doc": bool(ach_doc), "tcerj": resumo_tcerj, "cartel": cartel,
             "cruzado": cruzado, "investigacao": investigacao, "direcionamento": direcionamento,
             "pesquisa": pesquisa, "auditoria_contrato": aud_contrato,

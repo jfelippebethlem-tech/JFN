@@ -252,7 +252,13 @@ def _lacunas(analise: dict) -> list[str]:
     if not lidos:
         L.append("íntegra dos processos SEI não lida nesta execução (vícios de planejamento, edital e julgamento "
                  "não examinados)")
-    if not (analise.get("tcerj") or {}).get("n_contratos"):
+    elif len(lidos) < len(analise.get("sei") or []):
+        L.append(f"íntegra do SEI lida em {inteiro(len(lidos))} de {inteiro(len(analise['sei']))} processos do fornecedor "
+                 "(os de maior prioridade); os demais não foram examinados")
+    falhas = analise.get("falhas") or []
+    if falhas:
+        L.append("não apurado por falha na consulta (não significa que nada exista): " + ", ".join(falhas))
+    if not (analise.get("tcerj") or {}).get("n_contratos") and not any("TCE-RJ" in f for f in falhas):
         L.append("nenhum contrato do fornecedor na base de Dados Abertos do TCE-RJ (valor contratado e aditivos não "
                  "confrontados com o pago)")
     cob = (analise.get("investigacao") or {}).get("cobertura") or {}
@@ -289,13 +295,15 @@ def mapa_de_cobertura(analise: dict) -> list[tuple[str, str, str, str]]:
     M += [("Jurídico", "Contratos e compras diretas (TCE-RJ Dados Abertos)",
            VERIFICADO if (tc.get("n_contratos") or tc.get("n_compras_diretas")) else PENDENTE,
            f"{tc.get('n_contratos', 0)} contrato(s), {tc.get('n_compras_diretas', 0)} compra(s) direta(s)"),
-          ("Jurídico", "Íntegra dos processos SEI (edital, TR, atas, pareceres)", VERIFICADO if lidos else INDISPONIVEL,
-           f"{len(lidos)} processo(s) lidos" if lidos else "leitura não executada"),
+          ("Jurídico", "Íntegra dos processos SEI (edital, TR, atas, pareceres)",
+           INDISPONIVEL if not lidos else PENDENTE if len(lidos) < len(analise.get("sei") or []) else VERIFICADO,
+           f"{len(lidos)} de {max(len(lidos), len(analise.get('sei') or []))} processo(s) lidos" if lidos else "leitura não executada"),
           ("Jurídico", "Acervo SEI da casa (fases documentadas por processo)",
            VERIFICADO if any((x.get("acervo") or {}).get("estado") == VERIFICADO for x in analise.get("processos") or [])
            else PENDENTE, "manifesto de data/sei_arquivo dos maiores processos"),
           ("Jurídico", "Padrões da casa por processo", VERIFICADO if (analise.get("padroes") or {}).get("estado") == VERIFICADO
            else INDISPONIVEL, f"{len((analise.get('padroes') or {}).get('lidos') or [])} padrão(ões) lido(s)")]
+    M += [("Compliance", f[:1].upper() + f[1:], INDISPONIVEL, "a consulta falhou nesta execução") for f in analise.get("falhas") or []]
     cob = (analise.get("investigacao") or {}).get("cobertura") or {}
     for k, v in cob.items():
         sv = str(v)
@@ -343,7 +351,8 @@ def _secao_sumario(ctx, analise, G, F, lac, dil) -> list[str]:
     for a in sorted(achados, key=lambda x: -x["grav"])[:3]:
         L.append(f"  - Indício **{a['rf']}** ({_nome_rf(a['rf'])}, grav. {a['grav']}/5): {_limpo(a['obs'], 220)}")
     if lac:
-        L.append("- **Não verificado (lacunas declaradas):** " + "; ".join(lac[:5]) + ".")
+        L.append("- **Não verificado (lacunas declaradas):** " + "; ".join(lac[:5])
+                 + (f"; e mais {len(lac) - 5}, no mapa de cobertura (seção 3.3)" if len(lac) > 5 else "") + ".")
     if dil:
         L.append("- **Diligências prioritárias:**")
         for d in dil[:4]:
