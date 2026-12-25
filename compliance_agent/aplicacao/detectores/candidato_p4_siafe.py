@@ -27,9 +27,8 @@ from functools import lru_cache
 from compliance_agent.aplicacao.detectores import Carga, Disparo, elegivel
 from compliance_agent.dominio.achado import Fato, Papel
 from compliance_agent.dominio.identidade import resolver
-from compliance_agent.entidades_gov import eh_nao_fornecedor
-from compliance_agent.fracionamento_siafe import (_CREDOR_NAO_LICITAVEL, FAIXA_RENTE_AO_TETO, MIN_OBS, _data,
-                                                  _nl_nao_contratacao, _pago, _prioridade)
+from compliance_agent.fracionamento_siafe import (FAIXA_RENTE_AO_TETO, MIN_OBS, _data, _nl_nao_contratacao, _pago,
+                                                  _prioridade, credor_nao_licitavel)
 from compliance_agent.limites_dispensa import ato_normativo, limite_dispensa
 from compliance_agent.reporting.intel_base import reais
 
@@ -49,7 +48,7 @@ _SQL = ("SELECT ug_emitente, credor, nome_credor, data_emissao, valor, processo,
 
 @lru_cache(maxsize=None)
 def _licitavel(nome: str) -> bool:
-    return bool(nome) and not _CREDOR_NAO_LICITAVEL.search(nome) and not eh_nao_fornecedor(nome)
+    return bool(nome) and not credor_nao_licitavel(nome)
 
 
 def _exercicios(con: sqlite3.Connection, exercicio: int | None) -> list[int]:

@@ -787,10 +787,8 @@ def _direta_de_regime_proprio(cnpj, fornecedor, linhas_diretas) -> str | None:
             _CACHE_REGIME_PROPRIO[d] = m
         if _CACHE_REGIME_PROPRIO[d]:
             return _CACHE_REGIME_PROPRIO[d]
-    from compliance_agent.entidades_gov import eh_nao_fornecedor
-    from compliance_agent.fracionamento_siafe import _CREDOR_NAO_LICITAVEL
-    n = fornecedor or ""
-    if eh_nao_fornecedor(n) or _CREDOR_NAO_LICITAVEL.search(n):
+    from compliance_agent.fracionamento_siafe import credor_nao_licitavel
+    if credor_nao_licitavel(fornecedor or ""):
         return "concessionária ou ente público (pelo nome)"
     return None
 

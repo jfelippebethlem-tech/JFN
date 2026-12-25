@@ -90,7 +90,7 @@ def carregar_grupos(db_path: Path = DB, ano: int | None = None,
             "modalidade": r["afastamento"],
             # flag EXPLÍCITA p/ o _is_dispensa do P4: só dispensa POR VALOR conta p/ fracionamento
             # fornecedor que não é compra licitável (concessionária, ente público, tributo) não soma — a MESMA
-            # peneira da triagem SIAFE (fonte única: fracionamento_siafe._CREDOR_NAO_LICITAVEL + entidades_gov)
+            # peneira da triagem SIAFE (fonte única: fracionamento_siafe.credor_nao_licitavel)
             "dispensa": (not _nao_fornecedor(r["fornecedor"])
                          and _dispensa_por_valor(r["afastamento"], r["enquadramento"], valor,
                                                  int(r["ano_processo"]), tipo_obj, r["objeto"])),

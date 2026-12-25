@@ -100,10 +100,9 @@ def inciso_valor(enquadramento: str | None) -> bool | None:
 def nao_fornecedor(nome: str | None) -> bool:
     """Credor que não é compra licitável (concessionária, ente público, tributo): peneira canônica, pelo nome — a
     E9 já tirou o ente público pela natureza jurídica quando havia CNPJ; isto cobre o processo sem CNPJ."""
-    from compliance_agent.entidades_gov import eh_nao_fornecedor
-    from compliance_agent.fracionamento_siafe import _CREDOR_NAO_LICITAVEL
+    from compliance_agent.fracionamento_siafe import credor_nao_licitavel
     n = (nome or "").strip()
-    return bool(n) and bool(_CREDOR_NAO_LICITAVEL.search(n) or eh_nao_fornecedor(n))
+    return bool(n) and credor_nao_licitavel(n)
 
 
 def dispensa_por_valor(afastamento: str | None, enquadramento: str | None, valor: float, exercicio: int,

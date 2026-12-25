@@ -65,13 +65,17 @@ _FORMA_EMPRESA = re.compile(r"\b(ltda|eireli|epp|sociedade\s+an[oô]nima)\b|\bs\
 # Defensoria (R$ 41,8 mi) e a Federação de Esporte Eletrônico (R$ 10,1 mi). A AAE (apoio à escola) segue fora: é transferência.
 _ENTIDADE_PRIVADA = re.compile(
     r"\bassocia[cç]|^(federa[cç][aã]o|confedera[cç][aã]o|sindicato|cooperativa|desafio\s+jovem|conselho\s+de\s+ministros|catedral|"
-    r"igreja|caixa\s+de\s+assist[eê]ncia\s+(aos|dos)\b|c[aâ]mara\s+de\s+com[eé]rcio|uni[aã]o\s+nacional\s+d)|\badvogados\b", re.I)
+    r"igreja|caixa\s+de\s+assist[eê]ncia\s+(aos|dos)\b|centro\s+de\s+integr\S*\s*emp|c[aâ]mara\s+de\s+com[eé]rcio|uni[aã]o\s+nacional\s+d)|\badvogados\b", re.I)
 _APOIO_ESCOLA = re.compile(r"apoio\s+[àa]?\s*escola|\baae\b", re.I)
+
+
+def forma_privada(nome: str) -> bool:
+    """O próprio nome diz que é empresa ou entidade privada; a palavra de ente nele é endereço ou público atendido."""
+    nome = nome or ""
+    return bool(_FORMA_EMPRESA.search(nome) or _ENTIDADE_PRIVADA.search(nome)) and not _APOIO_ESCOLA.search(nome)
 
 
 def eh_nao_fornecedor(nome: str) -> bool:
     """True se `nome` é uma entidade intra-governamental/tributo (não um fornecedor de compra)."""
     nome = nome or ""
-    if not _NAO_FORNECEDOR.search(nome) or _FORMA_EMPRESA.search(nome):
-        return False
-    return bool(_APOIO_ESCOLA.search(nome)) or not _ENTIDADE_PRIVADA.search(nome)
+    return bool(_NAO_FORNECEDOR.search(nome)) and not _FORMA_EMPRESA.search(nome) and not forma_privada(nome)

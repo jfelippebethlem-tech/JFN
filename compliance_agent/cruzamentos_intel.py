@@ -1301,8 +1301,11 @@ def _ob_paga(con, alias: str = "") -> str:
 # canônica + a natureza da Receita, numa função SQL registrada por `registrar_peneira` (ver `_ro`). Do conjunto
 # antigo fica só o que a canônica não cobre e o dado real exige (banco como credor: repasse/consignado; equalização;
 # controladoria; instituto de previdência; câmara).
+# 25/12/2026: `câmara` e `assembleia` soltos escondiam a Câmara Costa Eng. Integr. e Projetos Ltda (R$ 27,3 mi em OB paga), a
+# Assembleia de Deus e as câmaras de comércio. Só o Legislativo.
 _RX_BANCO_OU_PUBLICO_LEGADO = re.compile(
-    r"\bbanco\b|caixa\s+econ|equaliz|controladoria|instituto\s+de\s+prev|\bc[âa]mara\b|assembleia|\btribunal\b", re.I)
+    r"\bbanco\b(?!\s+da\s+provid)|caixa\s+econ|equaliz|controladoria|instituto\s+de\s+prev|\bc[âa]mara\s+(mun|(d[eo]s?\s+)?(vereador|deputad))|"
+    r"assembleia\s+(leg|est)|\btribunal\b", re.I)
 _SQL_NAO_PUBLICO = "jfn_eh_publico(nome_credor, credor) = 0"
 
 
