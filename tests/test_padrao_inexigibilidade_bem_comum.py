@@ -38,3 +38,14 @@ def test_negativo_inexistencia_de_outros_fornecedores_e_justificativa():
              "inexistência de outros fornecedores com capacidade técnica e institucional equivalente para realizar")
     r = avaliar([DESP, tr])
     assert r["outros_fornecedores"] is None
+
+
+def test_contra_teste_carta_de_exclusividade_na_14133_nao_acende():
+    """SEI-150001/006393/2024: carta do fabricante é meio de prova aceito (Lei 14.133/2021, art. 74, §1º). Textos
+    SINTÉTICOS (a íntegra não está nesta VM); o último par prova que o detector segue vivo com a carta nos autos."""
+    carta = Doc("arquivo", "30", "Carta de Exclusividade", "Declaramos que a contratada é distribuidora exclusiva.")
+    tr = Doc("arquivo", "15", "Termo de Referência", "A exclusividade é comprovada pela carta do fabricante; não há outras "
+             "empresas autorizadas que atendam ao objeto.")
+    r = avaliar([DESP, carta, tr])
+    assert r["inciso"] == "I" and r["tem_tr"] and not r["bem_comum"] and not r["outros_fornecedores"]
+    assert avaliar([DESP, carta, TR_EP])["outros_fornecedores"]

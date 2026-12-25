@@ -45,3 +45,16 @@ def test_qualificacao_tecnica_com_similares_nao_e_equivalencia_do_objeto(tmp_pat
     tr = {"titulo": "Termo de Referência", "texto": "a prévia experiência em atividades congêneres ou similares ao objeto licitado"}
     r = analisar([CONTRATO, tr], "SEI-1/1/2025", db_path=_db(tmp_path))
     assert r["grau"] == "verde"
+
+
+def test_contra_teste_carta_de_exclusividade_na_14133_nao_e_achado(tmp_path):
+    """SEI-150001/006393/2024: a carta como prova da exclusividade foi apontada como vício; o art. 74, §1º, da Lei
+    14.133/2021 a aceita. Textos SINTÉTICOS (a íntegra não está nesta VM); o par abaixo prova que a regra segue viva."""
+    db = _db(tmp_path)
+    ato = {"titulo": "Contrato", "texto": "inexigibilidade, art. 74, I, da Lei nº 14.133/2021"}
+    carta = {"titulo": "Carta de Exclusividade", "texto": "Declaramos que a contratada é distribuidora exclusiva."}
+    tr = {"titulo": "Termo de Referência", "texto": "A exclusividade é comprovada pela carta do fabricante."}
+    assert analisar([ato, carta, tr], "SEI-1/1/2024", db_path=db)["grau"] == "verde"
+    contradiz = {**tr, "texto": tr["texto"] + " Aceitam-se outras marcas, desde que tenham características similares."}
+    r = analisar([ato, carta, contradiz], "SEI-1/1/2024", db_path=db)
+    assert [a["tipo"] for a in r["achados"]] == ["etp_admite_equivalente"]

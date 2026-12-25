@@ -14,6 +14,7 @@ sinal: >
 explicacoes_inocentes:
   - "Item 'bem comum' herdado do modelo de TR — por isso C1 sozinho é médio"
   - "Atestado de exclusividade/direito autoral juntado — conferir antes de graduar"
+  - "Exclusividade provada só por carta/declaração do fabricante NÃO é vício na Lei 14.133/2021 (art. 74, §1º); o atestado de órgão de registro era da Lei 8.666/1993 (art. 25, I) — contra-teste, origem SEI-150001/006393/2024"
   - "Negação ('não é caracterizado como comum', 'não há outras editoras', 'inexistência de outros fornecedores' — esta é a JUSTIFICATIVA da exclusividade) — descartada (falso positivo da 1ª varredura: SEI-240002/003084/2025, 270006/012496/2025)"
 controle_positivo: SEI-030001/064253/2025 doc 9 (TR 1.3 + nota ao 9.1 "outras editoras") × doc 8 (art. 74, I)
 controle_negativo: SEI-030001/087803/2025 (pregão — sem inexigibilidade) e TR que nega ser comum — testes
