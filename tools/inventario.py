@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import os
+import stat
 import sys
 import time
 from collections import defaultdict
@@ -116,7 +117,9 @@ def varrer(con, no: str, raizes: list[Path], log=print, hash_=None, reabrir=None
                 except OSError:
                     r["erros"] += 1
                     continue
-                if not p.is_file() or p.is_symlink():
+                # o lstat acima já diz se é arquivo comum: perguntar de novo (is_file, is_symlink) triplicava o tempo no HD2, que
+                # fica atrás da ponte do Windows (28 → 9 ms por arquivo; a varredura de 4 h estourava o limite, 25/12/2026)
+                if not stat.S_ISREG(st.st_mode):
                     continue
                 r["arquivos"] += 1
                 pend.append((p, st))
