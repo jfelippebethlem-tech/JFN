@@ -45,9 +45,15 @@ def _rotulo(palavra: str) -> str:
 _VALOR, _PARTES, _OBJETO = _rotulo("VALOR"), _rotulo("PARTES"), _rotulo("OBJETO")
 _FUNDAMENTO, _INSTRUMENTO, _EXTRATO = _rotulo("FUNDAMENTO"), _rotulo("INSTRUMENTO"), _rotulo("EXTRATO")
 _RE_VALOR = re.compile(_VALOR + r"(?:\s+TOTAL|\s+GLOBAL)?[^:R$]{0,30}(?::?\s*R\$|:)\s*([\d][\d.]*,\d{2})", re.I)
+# 25/12/2026: «referente à NF 27099 no valor de R$ 314.960,00 (…) VALOR TOTAL: R$ 934.720,00». O valor citado no meio do objeto cortava o
+# objeto e virava o valor do termo; os outros meses saíam como «pagos sem termo». Rótulo é o que vem com dois-pontos ou, sem eles, em
+# frase nova; o citado vale só quando não há rótulo.
+_RE_VALOR_ROTULO = re.compile(rf"\b{_VALOR}\b(?:\s+(?:TOTAL|GLOBAL)|\s+D[AEO]S?(?:\s+\w+){{1,6}})*\s*:\s*(?:R\s*\$?\s*([\d][\d.]*,\d{{2}})|([\d][\d.]*,\d{{2}})|[^$:]{{0,140}}?R\s*\$\s*([\d][\d.]*,\d{{2}}))", re.I)
+_FIM_OBJETO = (rf"\b(?:{_FUNDAMENTO}|{_VALOR}|DATA|PROCESSO|{_PARTES}|PRAZO)\b[^.:;$]{{0,45}}:|(?<=[.;)])\s*(?:{_FUNDAMENTO}|{_VALOR}|DATA|PROCESSO|{_PARTES}|PRAZO)\b|"
+               rf"\bDATA\s+D[AE]\s+{_rotulo('ASSINATURA')}|\bId:")
 _RE_PARTES = re.compile(rf"(?:{_PARTES}\s*:|(?-i:\b{_PARTES}\s)(?=\s*[A-ZÀ-Ú]))\s*(.+?)(?=\s(?:{_OBJETO}|{_FUNDAMENTO}|{_VALOR}|DATA|PROCESSO|Id:)\b|$)", re.I | re.S)
 _RE_PROCESSO = re.compile(r"SEI\s*-?\s*((?:\d\s?){6}/\s?(?:\d\s?){6}/\s?(?:\d\s?){4})", re.I)   # dígitos podem vir espaçados no PDF
-_RE_OBJETO = re.compile(rf"{_OBJETO}\s*:\s*(.+?)(?=\s(?:{_FUNDAMENTO}|{_VALOR}|DATA|PROCESSO|{_PARTES}|PRAZO|Id:)\b|$)", re.I | re.S)
+_RE_OBJETO = re.compile(rf"{_OBJETO}\s*:\s*(.+?)(?={_FIM_OBJETO}|$)", re.I | re.S)
 _RE_DENTRO_DO_OBJETO = re.compile(rf"{_OBJETO}\s*:\s*(?:(?:o|este)\s+)?(?:presente\s+)?$", re.I)   # "OBJETO: O presente Termo de Ajuste de Contas…"
 _RE_EM_FAVOR = re.compile(r"\bem\s+favor\s+d[aeo]\s+(?:empresa\s+)?((?-i:[A-ZÀ-Ú0-9]).{4,120}?)(?=,|\.\s|;|\s+no\s+valor|\s+CNPJ|\s+inscrit|\s+referente)", re.I | re.S)   # despacho que reconhece a dívida "via TAC"
 # fim do extrato: o Id do D.O. ou o próximo cabeçalho. 25/12/2026: o PDF parte «INSTRUMEN TO» e «EXTR ATO S DE», e o termo engolia o
@@ -126,7 +132,7 @@ def extrair_tacs(texto: str) -> list[dict]:
         orgao, forn = _partes(seg)
         if not orgao and not m.group(1) and (fv := _RE_EM_FAVOR.search(seg)):
             forn = re.sub(r"\s+", " ", fv.group(1)).strip(" .,")
-        v = _RE_VALOR.search(seg)
+        v = _RE_VALOR_ROTULO.search(seg) or _RE_VALOR.search(seg)
         pr = _RE_PROCESSO.search(seg)
         ob = _RE_OBJETO.search(seg)
         dt = _RE_DATA.search(seg)
@@ -138,7 +144,7 @@ def extrair_tacs(texto: str) -> list[dict]:
             "numero_tac": m.group(1),
             "orgao": orgao,
             "fornecedor": forn,
-            "valor": _valor_br(v.group(1)) if v else None,
+            "valor": _valor_br(next(g for g in v.groups() if g)) if v else None,
             "processo": "SEI-" + re.sub(r"\s", "", pr.group(1)) if pr else None,
             "objeto": re.sub(r"\s+", " ", ob.group(1)).strip()[:4000] if ob else None,
             "data_assinatura": re.sub(r"\s", "", dt.group(1)) if dt else None,

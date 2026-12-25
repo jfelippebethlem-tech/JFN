@@ -190,3 +190,19 @@ def test_objeto_longo_nao_perde_o_valor_que_vem_depois():
          "no período de 01/10/2026 a 31/10/2026. VALOR TOTAL: R$ 9.859.542,63. PROCESSO Nº SEI-080002/036236/2026.\n")
     x, = extrair_tacs(t)
     assert x["valor"] == 9859542.63 and x["processo"].endswith("080002/036236/2026")
+
+
+def test_valor_citado_no_objeto_nao_vira_o_valor_do_termo():
+    """25/12/2026: três meses num termo só; ficava o primeiro valor, e os outros meses saíam como «pagos sem termo»."""
+    from tools.doerj_tac_recorrente import extrair_tacs
+    base = ("INSTRUMENTO: Termo de Ajuste de Contas nº 36/2024. PARTES: SECRETARIA DE ESTADO DE SAÚDE e a empresa MENDES REFEIÇÕES LTDA. "
+            "OBJETO: Preparo de quentinhas, no período de 01/03/2024 à 31/03/2024, NF 27099 no valor de R$ 314.960,00 (trezentos), e no período "
+            "de 01/04/2024 à 30/04/2024, NF 27556 no valor de R$ 304.800,00 (trezentos), conforme processo de origem. {} "
+            "DATA DE ASSINATURA: 12/09/2024. PROCESSO Nº SEI-310001/001769/2024. Id: 1")
+    for rotulo in ("VALOR TOTAL: R$ 619.760,00 (seiscentos).", "VA LOR : R$ 619.760,00.",
+                   "VA LOR : Dá-se a este Termo de Ajuste o valor total de R$ 619.760,00 (seiscentos)."):
+        t = extrair_tacs(base.format(rotulo))[0]
+        assert t["valor"] == 619760.0, rotulo
+        assert "30/04/2024" in t["objeto"] and t["objeto"].endswith("conforme processo de origem."), t["objeto"]
+        assert (t["processo"], t["data_assinatura"]) == ("SEI-310001/001769/2024", "12/09/2024")
+    assert extrair_tacs(base.format(""))[0]["valor"] == 314960.0            # sem rótulo, vale o citado
