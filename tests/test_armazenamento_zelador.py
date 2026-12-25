@@ -1179,6 +1179,7 @@ def test_inventario_que_falha_so_bloqueia_nuvem_que_guarda_copia(amb):
                  if not con.execute("SELECT 1 FROM copias WHERE destino=? AND status='ok'", (n,)).fetchone())
     falhas, avisos = Z.inventario_falhou(con, {com: "erro", vazia: "erro"})
     assert falhas == [f"inventário de {com} falhou"]
+    assert Z.inventario_falhou(con, {com: "erro"}, {com})[0] == []             # desligado e visto pelo pré-voo: avisa, não aborta
     assert len(avisos) == 1 and avisos[0].startswith(f"inventário de {vazia} falhou")
     assert Z.inventario_falhou(con, {com: 3, vazia: 0}) == ([], [])
 
@@ -2202,6 +2203,18 @@ def test_destino_desligado_adia_a_prova_e_nao_aborta_o_ciclo(amb, monkeypatch):
     nuvem.fora.add("gdrive")
     res = A.testar_recuperacao(con, nuvem)
     assert all(r["ok"] for r in res) and "download adiado" in {r["modo"] for r in res}
+
+
+def test_montagem_ausente_pula_so_o_que_mora_nela(amb, tmp_path):
+    _, raiz = amb
+    fora = tmp_path / "it-campo"
+    perfil = Z.Perfil("teste", raizes=[Z.Raiz(fora / "vm1", "quarentena"), Z.Raiz(raiz, "quarentena")], montagens=[fora])
+    c = Z.Ciclo(perfil, True, NuvemFalsa(tmp_path / "nuvem"), A.conectar(), 1.0, id="c1")
+    Z.prevoo(c)
+    assert not c.falhas and [r.caminho for r in c.perfil.raizes] == [raiz]
+    c.perfil = Z.Perfil("teste", raizes=[Z.Raiz(fora / "vm1", "quarentena")], montagens=[fora])
+    Z.prevoo(c)
+    assert c.falhas                                       # nada mais a fazer: continua sendo falha
 
 
 def test_provedor_mudo_nao_rebaixa_a_copia_nem_libera_o_local(amb, monkeypatch):

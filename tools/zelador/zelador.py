@@ -6,7 +6,7 @@ sem storage" · "automatize isso sem margem pra erro". Política e camadas: `doc
 nuvem e índice: `compliance_agent/armazenamento.py`.
 
 O ciclo (sempre nesta ordem; QUALQUER falha numa etapa → `abortar`: nada é apagado e o dono é avisado):
-  1. PRÉ-VOO     rclone responde em cada destino exigido; montagens do perfil presentes; espaço p/ empacotar.
+  1. PRÉ-VOO     rclone responde em cada destino exigido; montagem ausente pula só o que mora nela; espaço p/ empacotar.
   2. RECUPERAÇÃO traz de volta uma amostra do que já está na nuvem e confere o hash (a cópia que não volta
                  não é cópia).
   3. CANDIDATOS  só nas RAÍZES do perfil (lista branca), com as travas de `pode_sair()`:
@@ -379,7 +379,11 @@ def prevoo(c: Ciclo) -> None:
     do dia/mês contra os limites grátis da config. Vaga sem nenhum remoto utilizável = falha (aborta)."""
     for m in c.perfil.montagens:
         if not os.path.ismount(m):
-            c.falhar(f"montagem ausente: {m}")
+            # 25/12/2026: it-campo desligado; UMA raiz mora lá, e a VM-1 deixava de limpar todas as outras
+            c.perfil.raizes = [r for r in c.perfil.raizes if not r.caminho.is_relative_to(m)]
+            c.acoes.append(f"montagem ausente: {m} — o que mora nela fica para depois")
+            if not c.perfil.raizes:
+                c.falhar(f"montagem ausente: {m}")
     ver = c.rc.versao()
     if not ver:
         c.falhar(f"rclone não responde: {c.rc.binario}")
@@ -1008,17 +1012,19 @@ def vigiar_outros(avisar_fn=avisar, dias_max: float = 38.5) -> list[str]:  # 38,
     return msgs
 
 
-def inventario_falhou(con, inv: dict) -> tuple[list[str], list[str]]:
+def inventario_falhou(con, inv: dict, fora=()) -> tuple[list[str], list[str]]:
     """(falhas, avisos) do inventário das nuvens. Listagem que falhou só bloqueia o ciclo se a nuvem guarda cópia
     'ok' do índice — sem cópia lá não há o que sumir (3/12/2026: o MediaFire, vazio, perde a sessão em horas e
-    abortou o zelador da VM-1 três ciclos seguidos sem liberar nada, com o disco a 91%)."""
+    abortou o zelador da VM-1 três ciclos seguidos sem liberar nada, com o disco a 91%). `fora`: o pré-voo já o viu
+    desligado (25/12/2026, it-campo em viagem); nada é apagado por conta dele, porque liberar exige cópia conferida no ciclo."""
     falhas, avisos = [], []
     for nome in A.NUVENS["remotos"]:
         if inv.get(nome) != "erro":
             continue
         guarda = con.execute("SELECT 1 FROM copias WHERE destino=? AND status='ok' LIMIT 1", (nome,)).fetchone()
-        (falhas if guarda else avisos).append(f"inventário de {nome} falhou" +
-                                             ("" if guarda else " (nenhuma cópia guardada lá: não bloqueia)"))
+        (falhas if guarda and nome not in fora else avisos).append(f"inventário de {nome} falhou" + (
+            "" if guarda and nome not in fora else " (destino desligado: conferido quando voltar)" if guarda else
+            " (nenhuma cópia guardada lá: não bloqueia)"))
     return falhas, avisos
 
 
@@ -1052,7 +1058,7 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
         except OSError as e:
             c.falhar(f"importar manifestos: {e}")
         inv = A.inventariar_nuvens(con, c.rc)          # foto das 3 nuvens; cópia do índice que sumiu = falha
-        falhas, avisos = inventario_falhou(con, inv)
+        falhas, avisos = inventario_falhou(con, inv, c.rc.desistidos)
         for f in falhas:
             c.falhar(f)
         c.acoes.extend(avisos)

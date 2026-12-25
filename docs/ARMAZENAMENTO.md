@@ -276,12 +276,10 @@ ligados depois, a 1ª medição (ensaio de 21/11 22:57). **Depois** = pré-voo d
 * **Ciclo real da VM-1** (22/11 05:35): 20 unidades guardadas, 0,01 GB liberado + 0,2 GB regenerável, sem falha
   e sem recusa do pré-voo.
 
-Atenção (1): o rclone usa o **cliente OAuth padrão do próprio rclone**, compartilhado no mundo todo (e que o rclone
-avisa que será aposentado em 2026); o Drive responde `403 rateLimitExceeded` ("Queries per minute" do projeto
-202264815644) e um tar de 80 MB chegou a ficar 10 min em backoff (21/11). Enquanto o dono não criar o cliente próprio
-(passo em §9), o destino do re-obtível pode ser trocado por `JFN_DESTINO_REOBTIVEL=r2` (mesma regra de 1 cópia) —
-**dentro do alvo grátis do R2**: o pré-voo recusa o que passar de 9,5 GB. O que ainda está no disco volta ao Drive
-sozinho no ciclo seguinte; o que já saiu do disco migra R2 → Drive com `consolidar-legado`.
+Atenção (1): desde 25/12/2026 o Drive usa **cliente OAuth próprio** (projeto `jfn-rclone-drive`, sem faturamento, em
+produção; ID e segredo só em `~/.config/jfn/rclone_gdrive_oauth.env` da VM-1) nas três VMs; o it-campo recebe quando voltar.
+O compartilhado do rclone dava `403 rateLimitExceeded` e passa a ser limitado em 01/04/2027. Autorizar de novo: §9.
+Koofr e Blomp estão configurados nas três VMs: com o HD2 fora, são eles que recebem a 2ª cópia.
 
 ---
 
@@ -314,7 +312,7 @@ recusa.
 1. ~~B2 › Caps & Alerts: subir o teto~~ — **revogado pelo dono em 21/11: o teto fica em US$ 0,00.** Em vez disso
    o pré-voo (§6) não deixa o JFN passar do grátis diário; se o B2 responder 403/cap, o remoto fica esgotado até
    00:00 UTC e a 2ª cópia vai para o próximo remoto grátis.
-2. **Cliente OAuth próprio do Drive** (tira o gargalo do cliente compartilhado): console.cloud.google.com → projeto
+2. **Cliente OAuth próprio do Drive — FEITO em 25/12/2026** (páginas do «Branding» no repositório público `rclone-pessoal`; tira o gargalo do cliente compartilhado): console.cloud.google.com → projeto
    novo "jfn-rclone" → APIs e serviços → ativar *Google Drive API* → Tela de consentimento OAuth (Externo, adicionar
    o próprio e-mail como usuário de teste) → Público-alvo → **Publicar app** (em «Teste» a autorização vence em 7 dias; botão
    cinza = o Google exige página inicial e política de privacidade em «Branding») → não vincular faturamento → Credenciais → *ID do cliente OAuth* → tipo **App para computador** →
