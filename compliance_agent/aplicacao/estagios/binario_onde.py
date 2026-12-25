@@ -38,6 +38,84 @@ def _ssh_do_no(no: str) -> str | None:
     return extra.get(no) or SSH_DO_NO.get(no)
 
 
+def no_fora(no: str | None) -> bool:
+    """O nó (ou o HD ligado nele) está desligado ou sem rede agora? O próprio nó e nome desconhecido nunca."""
+    from compliance_agent import no_fora as NF
+    no = "itcampo" if no == NO_HD else no
+    host = _ssh_do_no(no) if no and no != no_atual() else None
+    return bool(host) and NF.fora(host)
+
+
+def nos_fora_com_copia(con, sha256: str, no_da_captura: str | None) -> list[str]:
+    """Nós fora do ar onde o documento ainda pode estar: quem capturou, quem o índice aponta e o it-campo (dono do HD2, onde
+    mora o arquivado). Enquanto algum estiver fora, «não achei» não quer dizer «não existe»."""
+    nos = {no_da_captura, "itcampo", *(n for n, _ in (copias(con, sha256) if con is not None else ()))} - {None}
+    return sorted({"itcampo" if n == NO_HD else n for n in nos if no_fora(n)})
+
+
+ESPERA_NO_S = 3600
+JANELA_SEM_ALCANCE = 50_000
+_SQL_SEM_ALCANCE = """
+WITH na_fila AS MATERIALIZED (
+  SELECT j.id, j.prioridade, j.disponivel_em, j.payload->>'sha256' AS sha, j.payload ? 'rel' AS legado FROM jobs j
+  WHERE j.estado = 'fila' AND j.tipo = ANY(%(tipos)s::text[]) AND j.disponivel_em <= now()),
+x AS MATERIALIZED (SELECT * FROM na_fila ORDER BY prioridade, disponivel_em, id LIMIT %(janela)s),
+copias AS MATERIALIZED (
+  SELECT sha256, bool_or(no <> ALL(%(fora)s::text[])) AS perto FROM {cap}.binario_onde GROUP BY sha256),
+guardados AS MATERIALIZED (
+  SELECT a.sha256, bool_or(jsonb_path_exists(CASE WHEN %(hd_fora)s THEN a.copias - 'hd2' ELSE a.copias END,
+                                             '$.* ? (@ == "ok")')) AS perto
+  FROM {cap}.arquivamento a WHERE a.apagado GROUP BY a.sha256)
+SELECT x.id FROM x LEFT JOIN copias c ON c.sha256 = x.sha LEFT JOIN guardados g ON g.sha256 = x.sha
+WHERE CASE WHEN x.sha IS NULL THEN x.legado AND %(hd_fora)s
+           ELSE (c.sha256 IS NOT NULL OR g.sha256 IS NOT NULL) AND NOT coalesce(c.perto, false) AND NOT coalesce(g.perto, false) END"""
+
+
+def adiar_sem_alcance(fora: list[str], tipos: tuple[str, ...], con=None, captura: str | None = None) -> int:
+    """Os jobs de `tipos` que TAMBÉM só têm cópia nos nós fora do ar esperam juntos (1 h, sem gastar tentativa).
+    25/12/2026: 25 mil dos 41 mil OCR estão só no it-campo; adiados um a um e reabertos de hora em hora, voltavam sempre à
+    frente e a VM não chegava nos 13 mil que ela consegue ler. Uma máquina por vez; ocupada, segue sem esperar. Em blocos
+    pequenos: a reserva, que espera a linha travada, segura os 4 nós."""
+    from compliance_agent.aplicacao.estagios import arvore as A
+    from compliance_agent.fluxo import fila
+    propria = con is None
+    con = con if con is not None else fila.conectar()
+    hd_fora, trava, n = "itcampo" in fora, fila.CHAVE_RESERVA + 1, 0
+    try:
+        if not con.execute("SELECT pg_try_advisory_lock(%s)", (trava,)).fetchone()[0]:
+            return 0
+        try:
+            with con.transaction():
+                con.execute("SET LOCAL jit = off")
+                ids = [r[0] for r in con.execute(_SQL_SEM_ALCANCE.format(cap=f'"{captura or A.esquema_vigente(None)}"'), {
+                    "tipos": list(tipos), "janela": JANELA_SEM_ALCANCE, "hd_fora": hd_fora,
+                    "fora": [*fora, *([NO_HD] if hd_fora else [])]}).fetchall()]
+            for i in range(0, len(ids), 200):
+                n += con.execute(
+                    "UPDATE jobs SET disponivel_em = now() + make_interval(secs => %s), erro_tipo = 'adiado', erro_resumo = %s "
+                    "WHERE id IN (SELECT id FROM jobs WHERE id = ANY(%s) AND estado = 'fila' FOR UPDATE SKIP LOCKED)",
+                    (ESPERA_NO_S, f"binário só em {', '.join(fora)} (fora do ar)", ids[i:i + 200])).rowcount
+        finally:
+            con.execute("SELECT pg_advisory_unlock(%s)", (trava,))
+        return n
+    finally:
+        if propria:
+            con.close()
+
+
+def esperar_no(fora: list[str], tipos: tuple[str, ...], motivo: str) -> None:
+    """Levanta `Adiado` por nó fora do ar, depois de afastar os outros jobs na mesma situação."""
+    import psycopg
+    from datetime import datetime, timedelta, timezone
+
+    from compliance_agent.fluxo.fila import Adiado
+    try:
+        adiar_sem_alcance(fora, tipos)
+    except (psycopg.Error, RuntimeError) as e:            # a espera deste job não depende disso
+        log.warning("não adiou os outros jobs sem alcance: %s: %s", type(e).__name__, str(e)[:200])
+    raise Adiado(motivo, datetime.now(timezone.utc) + timedelta(seconds=ESPERA_NO_S))
+
+
 def sha256_arquivo(p: Path) -> str:
     h = hashlib.sha256()
     with open(p, "rb") as f:
@@ -148,7 +226,7 @@ def buscar(con, sha256: str, raiz: Path, rodar=subprocess.run, obter=None) -> Pa
         return local
     for no, caminho in copias(con, sha256):                                              # as daqui já saíram do índice
         host = _ssh_do_no(no)
-        if not host:
+        if not host or no_fora(no):
             nuvem = da_nuvem(caminho, sha256, obter)
             if nuvem is not None:
                 registrar(con, sha256, aqui, nuvem, "nuvem", nuvem.stat().st_size)

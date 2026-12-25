@@ -72,6 +72,11 @@ def _preparar(nome, tmp_path, monkeypatch, texto=LIDO):
     return pl, sha
 
 
+def _regra_velha(con):
+    """O documento foi decidido por regra anterior: a rodada seguinte lê tudo de novo mesmo sem a 4ª leitura no nó."""
+    con.execute("UPDATE ocr_conferencia SET fontes = jsonb_set(fontes, '{regra}', '\"r1\"')")
+
+
 def _e6(pl, sha, fontes, monkeypatch, ficha=1):
     monkeypatch.setattr(C, "obter_fontes", lambda: fontes)
     c = ctx("confirmar_ocr", "sei:111", sha, ficha)
@@ -90,6 +95,7 @@ def test_so_nivel_a_confirma_e_documento_so_com_todos(pg, tmp_path, monkeypatch)
     assert est == {"valor": "confirmado", "cnpj": "a_conferir", "data": "a_conferir"}
     # SIAFE confirma o CNPJ; leitura independente a data ⇒ todos em nível A ⇒ documento confirmado
     f = FontesFalsas(leitura="total R$ 1.234,56 em 10/11/2026", siafe={"siafe_ob": {("cnpj", "11222333000181")}})
+    _regra_velha(con)
     r, ok = _e6(pl, sha, f, monkeypatch, ficha=2)
     assert ok and r.efeito["estado"] == C.CONFIRMADO and r.efeito["por_fonte"] == {"leitura": 2, "siafe_ob": 1}
     assert con.execute("SELECT count(*) FROM ocr_numero").fetchone()[0] == 3          # substituído, não duplicado
@@ -249,7 +255,8 @@ def test_pdf_para_os_numeros_fora_do_itcampo_tambem_espera(monkeypatch):
     monkeypatch.setattr(C.T, "alvo_do", lambda payload, ctx: ("300001/003004/2026", "135530824", "abc"))
     monkeypatch.setattr(C.T, "conectar", lambda *a: _Con())
     monkeypatch.setattr(BO, "no_atual", lambda: "vm2")
-    monkeypatch.setattr(C.T, "ler_lateral", lambda caminho: ({"paginas": []}, ""))
+    monkeypatch.setattr(C.T, "ler_lateral", lambda caminho: ({"paginas": [], "texto_sha": "t"}, ""))
+    monkeypatch.setattr(C, "_esperar_4a_leitura", lambda *a: None)
     monkeypatch.setattr(C, "numeros_do_ocr", lambda e5: [{"pagina": 1, "motor": "surya"}])
     monkeypatch.setattr(C, "obter_fontes", lambda: object())
     monkeypatch.setattr(C.O, "localizar_pdf", _localizar)
@@ -284,6 +291,7 @@ def test_leitura_guardada_incompleta_le_tudo_de_novo(pg, tmp_path, monkeypatch):
     pl, sha = _preparar(nome, tmp_path, monkeypatch, texto="total R$ 1.234,56")
     r, ok = _e6(pl, sha, FontesFalsas(leitura="ilegível"), monkeypatch)
     assert ok and r.efeito["estado"] == C.A_CONFERIR
+    _regra_velha(_con)
     r, ok = _e6(pl, sha, FontesFalsas(leitura="total R$ 1.234,56"), monkeypatch, ficha=2)
     assert ok and r.efeito["estado"] == C.CONFIRMADO
 

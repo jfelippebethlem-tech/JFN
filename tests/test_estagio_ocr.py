@@ -91,7 +91,7 @@ def test_escolha_do_executor_e_volta_cpu(monkeypatch):
     monkeypatch.setenv(O.ENV_EXECUTOR, "cpu")                          # it-campo forçado à CPU (ensaio)
     assert isinstance(O.escolher("itcampo")[0], O.ExecutorCPU)
     assert estagio_de("ocr:x") is O.ESTAGIO and O.ESTAGIO.recursos == ["gpu"]  # = estagios.E5 do yaml (a volta à CPU é do yaml)
-    assert O.ESTAGIO.volta["nos"] == ["vm2"] and O.NOS == ["itcampo"]
+    assert O.ESTAGIO.volta["nos"] == ["vm3", "vm2"] and O.NOS == ["itcampo"]
 
 
 def test_plano_da_migracao_legada():

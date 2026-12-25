@@ -62,7 +62,8 @@ SLOTS_INICIAIS: dict[str, dict[str, int]] = {
     "itcampo": {"cpu_leve": 14, "cpu_pesado": 8, "navegador": 8, "gpu": 8, "llm": 16, "disco": 8},
     # vm3 (15/12/2026, dono: «use todo poder computacional da vm1, 2 e 3»): 2 vCPU que dividem com AIDEA/AICOACH/corvo
     # navegador 0→1 (16/12/2026, dono autorizou a credencial do SEI na VM-3): login real ok pela VM-3, 8 GB livres
-    "vm3": {"cpu_leve": 3, "navegador": 2, "disco": 1},   # 19/12: 2→3 (load 0,24, 8 GB livres)
+    # cpu_pesado 0→1 (25/12/2026): só o OCR (E5) a usa, e só com o it-campo fora; nenhum outro estágio ou rotina pesada lista a vm3
+    "vm3": {"cpu_leve": 3, "cpu_pesado": 1, "navegador": 2, "disco": 1},   # 19/12: 2→3 (load 0,24, 8 GB livres)
 }
 PESADOS = frozenset({"cpu_pesado", "navegador", "gpu", "disco"})
 SEM_CPU = frozenset({"llm", "materializar"})        # espera de rede / painel: seguem mesmo contido

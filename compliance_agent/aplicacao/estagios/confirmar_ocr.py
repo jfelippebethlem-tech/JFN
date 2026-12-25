@@ -54,6 +54,7 @@ from compliance_agent.fluxo import fonte_coleta
 VERSAO = "e6-3"                              # e6-3 (29/11): 3ª leitura (GPU) + IA grátis com visão; ppocrv6 → Tesseract
 REGRA = "r2"          # muda quando a conferência passa a resolver o que antes não resolvia: cada «a_conferir» de regra antiga
                       # ganha UMA nova chance (`tools/reabrir_ocr_a_conferir`), que só lê o que falta
+SEM_4A = REGRA + "/sem-4a"      # decidido num nó sem o leitor de recortes (VM, it-campo fora): reabre quando ele voltar
 NIVEL_A = "A"
 FONTES_A = ("leitura:", "siafe_ob", "siafe_ne", "barras", "recorte:")
 PRECEDENCIA = ("barras", "siafe_ob", "siafe_ne", "recorte:", "leitura:")      # a fonte gravada = a 1ª que concorda
@@ -254,6 +255,21 @@ def _esperar_cota() -> None:
                           reabre_em=datetime.now(timezone.utc) + timedelta(hours=1))
 
 
+def _tem_4a_leitura() -> bool:
+    return bool(R.vlm_no_ar()) or _folha_ligada()
+
+
+def _esperar_4a_leitura(con, processo: str, doc_id: str, texto_sha: str) -> None:
+    """25/12/2026: o documento reaberto só para a 4ª leitura, reservado por uma VM (que não a tem), refazia Tesseract e código
+    de barras (4 min em média) para chegar ao mesmo resultado. Volta à fila e espera o it-campo."""
+    r = con.execute("SELECT fontes->>'regra' FROM ocr_conferencia WHERE processo = %s AND doc_id = %s AND texto_sha = %s "
+                    "AND estado = %s", (processo, doc_id, texto_sha, A_CONFERIR)).fetchone()
+    if r and r[0] == SEM_4A and not _tem_4a_leitura():
+        from compliance_agent.fluxo import fila
+        raise fila.Adiado("só falta a 4ª leitura, e o leitor de recortes está no it-campo",
+                          reabre_em=datetime.now(timezone.utc) + timedelta(hours=1))
+
+
 def obter_fontes() -> Fontes:
     return Fontes()
 
@@ -336,7 +352,7 @@ def leituras_guardadas(caminho: Path, e5: dict) -> dict | None:
     if lat is None or lat[0].get("versao") != VERSAO or lat[0].get("texto_sha") != e5["texto_sha"]:
         return None
     g = lat[0]
-    if R.vlm_no_ar() or _folha_ligada():     # 24/12/2026: com a 4ª leitura à mão, só ela pode trazer novidade; o resto seria relido igual
+    if _tem_4a_leitura():     # 24/12/2026: com a 4ª leitura à mão, só ela pode trazer novidade; o resto seria relido igual
         return g
     faltam = _faltam(decidir(numeros_do_ocr(e5), g.get("leituras") or {}, _externos(
         g.get("siafe") or {}, g.get("barras") or {}, g.get("recortes") or [])))
@@ -392,6 +408,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                 pdf = O.localizar_pdf(con, processo, doc_id, sha, payload, no=no)
                 rec = fx.completar(pdf, e5, rec, faltam)
         elif numeros:
+            _esperar_4a_leitura(con, processo, doc_id, e5["texto_sha"])
             pdf = O.localizar_pdf(con, processo, doc_id, sha, payload, no=no)    # 9/12: sem o nó, ia à quarentena
             # uma abertura do PDF e uma rasterização por (página, dpi) no job: a leitura independente e o recorte
             # usam a MESMA imagem a 200 dpi (antes, cada um renderizava e abria o PDF de novo)
@@ -418,7 +435,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         fontes = {"leitura": sorted(leituras), "barras": {k: bar[k] for k in ("disponivel", "motivo") if k in bar},
                   "recorte": _contar(r["estado"] for r in rec),
                   "siafe": {k: sia[k] for k in ("disponivel", "motivo", "fonte") if k in sia},
-                  "lateral": str(e6), "lateral_sha": e6_sha, "regra": REGRA}
+                  "lateral": str(e6), "lateral_sha": e6_sha, "regra": SEM_4A if _faltam(dec) and not _tem_4a_leitura() else REGRA}
         ef = gravar(con, processo, doc_id, e5["texto_sha"], dec, fontes, ctx)
         if e5["texto_sha"] != antigo:             # o texto corrigido substitui a conferência do texto com o erro
             ef["corrigidos"] = len(e5["correcoes"])

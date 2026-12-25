@@ -776,11 +776,14 @@ def shas_pelo_rel(con, rel: str) -> list[str]:
         "SELECT DISTINCT sha256 FROM binario_onde WHERE caminho LIKE %s", ("%/" + rel,))]
 
 
+TIPOS_OCR = ("ocr", "confirmar_ocr")
+
+
 def localizar_pdf(con, processo: str, doc_id: str, sha: str, payload: dict, no: str | None = None) -> Path:
     """O binário do E3 (pela aquisição) ou, na fila legada, `rel` (`integra_<tag>/NNN.pdf`) nas raízes conhecidas e,
     não achando, pela porta única (`armazenamento.obter`) antes de concluir que não existe."""
     if not payload.get("rel"):
-        return T.localizar_binario(con, processo, doc_id, sha, payload.get("arquivo"))
+        return T.localizar_binario(con, processo, doc_id, sha, payload.get("arquivo"), TIPOS_OCR)
     rel = str(payload["rel"])
     if ".." in Path(rel).parts or Path(rel).is_absolute():
         raise ErroPermanente(f"rel inválido: {rel!r}")
@@ -825,6 +828,9 @@ def localizar_pdf(con, processo: str, doc_id: str, sha: str, payload: dict, no: 
         except FileNotFoundError as e:
             ultimo = e
     if no and no != "itcampo":               # 2/12/2026: o legado mora no HD do it-campo — fora dele é espera, não falha
+        from compliance_agent.aplicacao.estagios import binario_onde as BO
+        if BO.no_fora("itcampo"):
+            BO.esperar_no(["itcampo"], TIPOS_OCR, f"{rel}: PDF só no HD do it-campo — espera o it-campo voltar")
         raise Adiado(f"{rel}: PDF só no HD do it-campo — espera o it-campo voltar") from ultimo
     raise RuntimeError(f"{rel}: PDF não está em nenhuma raiz nem na porta única (HD desligado?)") from ultimo
 
@@ -1004,8 +1010,8 @@ def _efeito(payload: dict, ctx: Contexto, resultado: Resultado) -> bool:
 
 
 ESTAGIO = Estagio(handler=_handler, efeito=_efeito, recursos=["gpu"], prioridade=55,
-                  volta={"nos": ["vm2"], "nota": "GPU (Surya) no it-campo; sem ele, RapidOCR na CPU da VM-2 (§3.5 b)"})
-NOS = ["itcampo"]                                  # nó preferido do job (payload.nos); a volta acima é a VM-2
+                  volta={"nos": ["vm3", "vm2"], "nota": "GPU no it-campo; sem ele, RapidOCR na CPU da VM-3 e da VM-2 (§3.5 b)"})
+NOS = ["itcampo"]                                  # nó preferido do job (payload.nos); a volta acima são as VMs
 
 
 # ── ensaio: páginas/min de um executor sobre PDFs reais (cópias), sem PG ────────────────────────────────────────

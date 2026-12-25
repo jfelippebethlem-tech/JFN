@@ -156,7 +156,7 @@ def test_evento_nativo_vira_job_do_estagio_seguinte(con, real):
         "documento_novo"
     assert jobs["expandir:texto:aq-1"][1]["alvo"]["tipo"] == "texto"
     rec = con.execute("SELECT recursos, volta FROM jobs WHERE tipo = 'ocr'").fetchone()
-    assert rec[0] == ["gpu"] and rec[1]["nos"] == ["vm2"] and rec[1]["recursos"] == ["cpu_pesado"]
+    assert rec[0] == ["gpu"] and rec[1]["nos"] == ["vm3", "vm2"] and rec[1]["recursos"] == ["cpu_pesado"]
     pend = con.execute("SELECT fonte || '/' || tipo FROM eventos WHERE processado_em IS NULL").fetchall()
     assert pend == [("fora_do_grafo/x",)]                                 # fica, não some
     s = P.saude(con, grafo=gp, terminais=term, dividas=div)
