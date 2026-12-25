@@ -136,10 +136,10 @@ def test_orgao_sem_um_ano_de_historico_no_painel_e_indisponivel_e_nao_novo(tmp_p
 
 
 def test_alerta_que_a_regra_nao_sustenta_mais_e_rebaixado_e_nao_apagado():
-    from compliance_agent.detectores.p7_direta_de_risco import rebaixar_os_que_cairam
+    from compliance_agent.varredura_orgaos import rebaixar_os_que_cairam
     ca = sqlite3.connect(":memory:")
     ca.execute("CREATE TABLE achado_detector (ug, detector, processo, escopo, status, motivo)")
     ca.executemany("INSERT INTO achado_detector VALUES (?,?,?,'contratacao_direta','confirmado','')",
                    [("A", "P7", "1"), ("A", "P7", "2"), ("A", "C7", "2")])
-    assert rebaixar_os_que_cairam(ca, {("A", "1")}) == 1
+    assert rebaixar_os_que_cairam(ca, "P7", "contratacao_direta", {("A", "1")}) == 1
     assert ca.execute("SELECT detector, processo FROM achado_detector WHERE status='descartado'").fetchall() == [("P7", "2")]

@@ -210,17 +210,19 @@ def main(argv: list[str] | None = None) -> int:
         resumo[r.detector] = resumo.get(r.detector, 0) + 1
     print(json.dumps({"disparos": resumo}, ensure_ascii=False))
     if a.gravar and res:
-        from compliance_agent.varredura_orgaos import _persistir, abrir_achados
+        from compliance_agent.varredura_orgaos import _persistir, abrir_achados, rebaixar_os_que_cairam
         ca = abrir_achados()
         try:
             por_ug: dict[str, list] = {}
             for r in res:
                 por_ug.setdefault(str(r.valores.get("unidade") or "?"), []).append(r)
             n = sum(_persistir(ca, ug, "contrato_estadual", rs) for ug, rs in por_ug.items())
+            caiu = 0 if a.limite else sum(rebaixar_os_que_cairam(ca, d, "contrato_estadual", {
+                (ug, r.processo) for ug, rs in por_ug.items() for r in rs if r.detector == d}) for d in ("EST-VALOR-EXCEDIDO", "EST-ADITIVO-TETO"))
             ca.commit()
         finally:
             ca.close()
-        print(json.dumps({"gravados": n}))
+        print(json.dumps({"gravados": n, "deixaram_de_disparar": caiu}))
     return 0
 
 

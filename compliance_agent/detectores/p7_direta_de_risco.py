@@ -217,16 +217,6 @@ def varrer(con: sqlite3.Connection, *, ano_min: int | None = None) -> list[Resul
     return out
 
 
-def rebaixar_os_que_cairam(ca: sqlite3.Connection, vivos: set[tuple[str, str]]) -> int:
-    """Alerta gravado que a regra de hoje não sustenta vira «descartado» com o motivo (nada se apaga). Só na varredura inteira."""
-    caidos = [k for k in ca.execute("SELECT ug, processo FROM achado_detector WHERE detector='P7' AND "
-                                    "escopo='contratacao_direta' AND status='confirmado'") if tuple(k) not in vivos]
-    ca.executemany("UPDATE achado_detector SET status='descartado', motivo='descartado: a regra atual não dispara mais "
-                   "(dado ou critério corrigido)' WHERE detector='P7' AND escopo='contratacao_direta' AND ug=? AND processo=?",
-                   caidos)
-    return len(caidos)
-
-
 def main(argv: list[str] | None = None) -> int:
     import argparse
     import os
@@ -246,14 +236,14 @@ def main(argv: list[str] | None = None) -> int:
             por_regra[g] = por_regra.get(g, 0) + 1
     print(json.dumps({"disparos": len(res), "por_regra": por_regra}, ensure_ascii=False))
     if a.gravar and res:
-        from compliance_agent.varredura_orgaos import _persistir, abrir_achados
+        from compliance_agent.varredura_orgaos import _persistir, abrir_achados, rebaixar_os_que_cairam
         ca = abrir_achados()
         try:
             por_ug: dict[str, list] = {}
             for r in res:
                 por_ug.setdefault(str(r.valores.get("ug") or "?"), []).append(r)
             n = sum(_persistir(ca, ug, "contratacao_direta", rs) for ug, rs in por_ug.items())
-            caiu = 0 if a.ano_min else rebaixar_os_que_cairam(ca, {(ug, r.processo) for ug, rs in por_ug.items() for r in rs})
+            caiu = 0 if a.ano_min else rebaixar_os_que_cairam(ca, "P7", "contratacao_direta", {(ug, r.processo) for ug, rs in por_ug.items() for r in rs})
             ca.commit()
         finally:
             ca.close()

@@ -395,6 +395,17 @@ def _persistir(con: sqlite3.Connection, ug: str, escopo: str,
     return len(linhas)
 
 
+def rebaixar_os_que_cairam(ca: sqlite3.Connection, detector: str, escopo: str, vivos: set[tuple[str, str]]) -> int:
+    """Alerta gravado que a regra de hoje não sustenta vira «descartado» com o motivo (nada se apaga). Só na varredura inteira.
+    25/12/2026: `EST-VALOR-EXCEDIDO` só acrescentava, e guardava 501 confirmados quando a regra dava 364."""
+    caidos = [k for k in ca.execute("SELECT ug, processo FROM achado_detector WHERE detector=? AND escopo=? AND status='confirmado'",
+                                    (detector, escopo)) if tuple(k) not in vivos]
+    ca.executemany("UPDATE achado_detector SET status='descartado', motivo='descartado: a regra atual não dispara mais "
+                   "(dado ou critério corrigido)' WHERE detector=? AND escopo=? AND ug=? AND processo=?",
+                   [(detector, escopo, *k) for k in caidos])
+    return len(caidos)
+
+
 def varrer_ug(con: sqlite3.Connection, ug: str, *, exercicio: int | None = None,
               max_fornecedores: int = 25, gerar: Callable | None = None,
               con_achados: sqlite3.Connection | None = None) -> dict[str, Any]:

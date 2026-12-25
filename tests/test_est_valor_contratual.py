@@ -135,3 +135,14 @@ def test_contrato_irmao_sem_valor_no_tce_vem_do_siga(tmp_path):
     con.execute("CREATE TABLE contratos_siga (cnpj TEXT, processo TEXT, valor_contrato REAL)")
     con.executemany("INSERT INTO contratos_siga VALUES ('11.222.333/0001-81',?,?)", [("SEI-080001/005089D/2022", 4_000.0), ("SEI-080001/005089A/2022", 165_000.0)])
     assert E.varrer(con) == []
+
+
+def test_gravar_rebaixa_o_alerta_que_a_regra_nao_sustenta_mais(tmp_path):
+    from compliance_agent import varredura_orgaos as V
+    ca = sqlite3.connect(tmp_path / "a.db")
+    ca.execute("CREATE TABLE achado_detector (ug, detector, processo, escopo, status, motivo)")
+    ca.executemany("INSERT INTO achado_detector (ug, detector, processo, escopo, status) VALUES ('U', ?, ?, 'contrato_estadual', 'confirmado')",
+                   [("EST-VALOR-EXCEDIDO", "p1"), ("EST-VALOR-EXCEDIDO", "p2"), ("P7", "p1")])
+    assert V.rebaixar_os_que_cairam(ca, "EST-VALOR-EXCEDIDO", "contrato_estadual", {("U", "p2")}) == 1
+    assert dict(ca.execute("SELECT detector || processo, status FROM achado_detector")) == {
+        "EST-VALOR-EXCEDIDOp1": "descartado", "EST-VALOR-EXCEDIDOp2": "confirmado", "P7p1": "confirmado"}
