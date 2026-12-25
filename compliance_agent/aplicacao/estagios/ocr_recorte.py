@@ -604,13 +604,18 @@ def vlm_no_ar(timeout: float = 3.0) -> dict[str, str]:
 
 
 @contextlib.contextmanager
-def vez_na_placa():
-    """Um por vez no leitor local, entre processos: os lotes dos documentos e a prova de versão nova (`tools.atualizar_ocr`),
-    que carrega outro modelo e em 24/12/2026 estourou os 8 GB com o da produção na placa."""
+def vez_na_placa(sozinho: bool = False):
+    """Entre processos: os lotes dos documentos entram JUNTOS (o servidor os reúne) e a prova de versão nova
+    (`tools.atualizar_ocr`, `sozinho`) fica com a placa só para ela — em 24/12/2026 o modelo dela estourou os 8 GB com o da
+    produção. A porta impede que a fila de documentos, que nunca para, deixe a prova esperando para sempre."""
     import fcntl
     import tempfile
-    with (Path(tempfile.gettempdir()) / "jfn-ocr-vlm.lock").open("a") as trava:
-        fcntl.flock(trava, fcntl.LOCK_EX)
+    base, modo = Path(tempfile.gettempdir()), fcntl.LOCK_EX if sozinho else fcntl.LOCK_SH
+    with (base / "jfn-ocr-vlm.porta").open("a") as porta, (base / "jfn-ocr-vlm.lock").open("a") as trava:
+        fcntl.flock(porta, modo)
+        fcntl.flock(trava, modo)
+        if not sozinho:
+            fcntl.flock(porta, fcntl.LOCK_UN)
         yield
 
 

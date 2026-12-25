@@ -1,7 +1,7 @@
 """Leitor de recortes na GPU do it-campo, de graça (24/12/2026, dono: «não é pra usar cota no OCR de jeito algum se há algo
 gratuito»). Dois modelos abertos de famílias diferentes da do leitor principal; a bancada está em `~/vault/refatoracao/o36-ocr.md`.
 
-  GET  /saude              → {"motores": {nome: versão}, "pronto": true}
+  GET  /saude              → {"motores": {nome: versão}, "pronto": true, "conta": {lotes, imagens, pedidos, trocas, segundos}}
   POST /ler?motor=<nome>   → {"textos", "motor"}      (corpo = {"imagens": [PNG em base64]}, até `LOTE`)
   POST /soltar             → devolve a memória da placa (o PP-OCRv6 chama antes de uma página gigante)
 Só um modelo na placa por vez, e nenhum depois de `OCIOSO` segundos parado: a placa tem 8 GB e o leitor principal vem
@@ -26,6 +26,7 @@ PEDIDO = {"paddleocr-vl": "OCR:", "glm-ocr": "Text Recognition:"}      # o texto
 OCIOSO = 60
 MAX_TOKENS = 160
 LADO_MAX = 2000
+ESPERA_MAX = 20    # segundos: o pedido do outro modelo não espera mais que isto
 LOTE = 16          # um a um a fila parou (24/12/2026): 3 s por recorte e todo documento esperando a vez; em lote, 0,8 s
 
 
@@ -34,23 +35,81 @@ def motores(raiz: Path = RAIZ) -> dict[str, str]:
     return {n: (raiz / n).resolve().name for n in PEDIDO if (raiz / n / "config.json").is_file()}
 
 
+class _Pedido:
+    def __init__(self, nome: str, dados: list[bytes], quando: float):
+        self.nome, self.dados, self.quando = nome, dados, quando
+        self.textos: list[str] | None = None
+        self.erro: Exception | None = None
+
+    @property
+    def pronto(self) -> bool:
+        return self.textos is not None or self.erro is not None
+
+
 class Placa:
-    """Um modelo por vez, um pedido por vez. A troca custa ~2 s (os pesos ficam no cache de arquivos do sistema); quem lê
-    em lote pede tudo de um modelo antes do outro (`ocr_recorte.LeitorVLM`)."""
+    """Um modelo por vez, um LOTE por vez. 25/12/2026: cada documento entrava sozinho, com o lote meio vazio, e a vez trocava
+    de modelo (~2 s) a cada pedido. Agora os pedidos que esperam pelo MESMO modelo enchem o lote (até `LOTE`, o de sempre), e
+    a troca só vem quando o modelo da placa não tem pedido ou o mais antigo do outro espera há `ESPERA_MAX`."""
 
     def __init__(self, carregar, relogio=time.monotonic):
         self._carregar, self._relogio, self._trava = carregar, relogio, threading.Lock()
         self.nome, self._ler, self._uso = None, None, 0.0
+        self._fila: list[_Pedido] = []
+        self._porta = threading.Lock()               # protege só a fila
+        self.conta = {"lotes": 0, "imagens": 0, "pedidos": 0, "trocas": 0, "segundos": 0.0}
 
     def ler(self, nome: str, dados: list[bytes]) -> list[str]:
-        with self._trava:
-            if self.nome != nome:
+        p = _Pedido(nome, dados, self._relogio())
+        with self._porta:
+            self._fila.append(p)
+        while not p.pronto:                          # quem pega a trava lê o lote de todos; os outros acham o seu pronto
+            with self._trava:
+                if not p.pronto:
+                    self._um_lote()
+        if p.erro is not None:
+            raise p.erro
+        return p.textos
+
+    def _escolher(self) -> list[_Pedido]:
+        with self._porta:
+            velho = self._fila[0]
+            nome = velho.nome
+            if self._relogio() - velho.quando < ESPERA_MAX and any(p.nome == self.nome for p in self._fila):
+                nome = self.nome
+            lote, n = [], 0
+            for p in [p for p in self._fila if p.nome == nome]:
+                if lote and n + len(p.dados) > LOTE:
+                    continue
+                lote.append(p)
+                n += len(p.dados)
+            self._fila = [p for p in self._fila if p not in lote]
+        return lote
+
+    def _um_lote(self) -> None:
+        lote, t0 = self._escolher(), self._relogio()
+        try:
+            if self.nome != lote[0].nome:
                 self._soltar()
-                self._ler, self.nome = self._carregar(nome), nome
-            try:
-                return self._ler(dados)
-            finally:
-                self._uso = self._relogio()
+                self._ler, self.nome = self._carregar(lote[0].nome), lote[0].nome
+                self.conta["trocas"] += 1
+            textos = self._ler([d for p in lote for d in p.dados])
+            for p in lote:
+                p.textos, textos = textos[:len(p.dados)], textos[len(p.dados):]
+        except Exception as e:                       # noqa: BLE001 — vai a quem pediu, que responde 500
+            for p in lote:
+                p.erro = e
+            if len(lote) > 1 and not sem_memoria(e):     # uma imagem ruim não derruba o pedido dos outros
+                for p in lote:
+                    try:
+                        p.textos, p.erro = self._ler(p.dados), None
+                    except Exception as e1:          # noqa: BLE001
+                        p.erro = e1
+        finally:
+            self._uso = self._relogio()
+            self.conta["lotes"] += 1
+            self.conta["pedidos"] += len(lote)
+            self.conta["imagens"] += sum(len(p.dados) for p in lote)
+            self.conta["segundos"] = round(self.conta["segundos"] + self._uso - t0, 1)
 
     def soltar(self, ocioso: float = 0) -> bool:
         with self._trava:
@@ -63,6 +122,10 @@ class Placa:
         self.nome = self._ler = None
         gc.collect()
         esvaziar_placa()
+
+
+def sem_memoria(e: Exception) -> bool:
+    return "out of memory" in str(e) or "CUDA error" in str(e)
 
 
 def esvaziar_placa() -> None:
@@ -116,7 +179,7 @@ def main() -> None:
 
         def do_GET(self):
             m = motores()
-            self._json(200, {"motores": m, "pronto": bool(m)}) if self.path == "/saude" else self._json(404, {})
+            self._json(200, {"motores": m, "pronto": bool(m), "conta": placa.conta}) if self.path == "/saude" else self._json(404, {})
 
         def do_POST(self):
             u = urlparse(self.path)
@@ -136,7 +199,7 @@ def main() -> None:
                 erro = f"{type(e).__name__}: {str(e)[:300]}"
                 print(f"[vlm] /ler 500 — {erro}", flush=True)
                 self._json(500, {"erro": erro})
-                if "out of memory" in str(e) or "CUDA error" in str(e):    # processo envenenado: o systemd religa limpo
+                if sem_memoria(e):    # processo envenenado: o systemd religa limpo
                     os._exit(1)
 
         def log_message(self, *a):

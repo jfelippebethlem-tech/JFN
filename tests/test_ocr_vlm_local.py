@@ -31,6 +31,76 @@ def test_um_modelo_na_placa_por_vez_e_nenhum_parado():
     assert p.soltar(60) is True and p.nome is None and p.soltar() is False
 
 
+def _placa_ocupada(pedidos, agora=None):
+    """Um 1º pedido segura a placa; os outros entram na fila enquanto isso. Devolve (lotes lidos, respostas, placa)."""
+    lotes, solta, dentro, respostas = [], threading.Event(), threading.Event(), {}
+
+    def carregar(n):
+        def ler(ds):
+            lotes.append((n, len(ds)))
+            dentro.set()
+            assert solta.wait(5)
+            if b"ruim" in ds:
+                raise ValueError("imagem ruim")
+            return [f"{n}:{d.decode()}" for d in ds]
+        return ler
+    p = S.Placa(carregar, **({"relogio": agora} if agora else {}))
+
+    def pedir(k, n, ds):
+        try:
+            respostas[k] = p.ler(n, ds)
+        except ValueError as e:
+            respostas[k] = str(e)
+    ts = [threading.Thread(target=pedir, args=(0, "a", [b"0"]))]
+    ts[0].start()
+    assert dentro.wait(5)
+    for k, (n, ds) in enumerate(pedidos, 1):
+        ts.append(threading.Thread(target=pedir, args=(k, n, ds)))
+        ts[-1].start()
+        while len(p._fila) < k:
+            threading.Event().wait(0.001)
+    solta.set()
+    for t in ts:
+        t.join(5)
+    return lotes, respostas, p
+
+
+def test_pedidos_do_mesmo_modelo_enchem_o_lote_e_cada_um_recebe_o_seu():
+    lotes, r, p = _placa_ocupada([("a", [b"1"] * 9), ("b", [b"2"]), ("a", [b"3"] * 5), ("a", [b"4"] * 9), ("b", [b"5", b"6"])])
+    assert lotes == [("a", 1), ("a", 14), ("a", 9), ("b", 3)]                    # sem trocar de modelo a cada pedido
+    assert r[1] == ["a:1"] * 9 and r[3] == ["a:3"] * 5 and r[4] == ["a:4"] * 9 and r[5] == ["b:5", "b:6"] and r[2] == ["b:2"]
+    assert p.conta["trocas"] == 2 and p.conta["imagens"] == 27 and p.conta["pedidos"] == 6 and p._fila == []
+
+
+def test_quem_espera_demais_passa_na_frente():
+    passo = iter(range(0, 10_000, 15))
+    lotes, _, _ = _placa_ocupada([("b", [b"1"]), ("a", [b"2"])], agora=lambda: next(passo))
+    assert [n for n, _ in lotes] == ["a", "b", "a"]
+
+
+def test_imagem_ruim_so_derruba_o_pedido_dela():
+    _, r, _ = _placa_ocupada([("a", [b"1"]), ("a", [b"ruim"]), ("a", [b"3"])])
+    assert r[1] == ["a:1"] and r[2] == "imagem ruim" and r[3] == ["a:3"]
+
+
+def test_documentos_dividem_a_placa_e_a_prova_fica_sozinha(tmp_path, monkeypatch):
+    import tempfile
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    ordem, entrou = [], threading.Event()
+
+    def prova():
+        with R.vez_na_placa(sozinho=True):
+            ordem.append("prova")
+            entrou.set()
+    with R.vez_na_placa(), R.vez_na_placa():                                     # dois documentos ao mesmo tempo
+        t = threading.Thread(target=prova)
+        t.start()
+        assert not entrou.wait(0.2)
+        ordem.append("documentos")
+    t.join(5)
+    assert ordem == ["documentos", "prova"]
+
+
 def test_motor_so_existe_com_o_modelo_no_disco(tmp_path):
     assert S.motores(tmp_path) == {}
     (tmp_path / "PaddleOCR-VL-1.6").mkdir()
@@ -128,8 +198,8 @@ def test_prova_de_versao_nova_espera_a_vez_e_libera_a_placa(monkeypatch, tmp_pat
     ordem = []
 
     @contextlib.contextmanager
-    def vez():
-        ordem.append("entra")
+    def vez(sozinho=False):
+        ordem.append("entra" if sozinho else "entra junto")
         yield
         ordem.append("sai")
     (tmp_path / "gab.json").write_text("[]")

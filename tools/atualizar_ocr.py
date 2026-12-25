@@ -97,7 +97,7 @@ def provar(venv: Path, motor: str, modelo: Path | None = None) -> dict:
     # o PP-OCRv6 é medido na CPU (mesma leitura): a placa está com o serviço em produção. Os outros esperam a vez na placa e
     # tiram dela o modelo da produção, que volta sozinho no próximo lote
     from compliance_agent.aplicacao.estagios import ocr_recorte as R
-    with contextlib.nullcontext() if motor == "ppocrv6" else R.vez_na_placa():
+    with contextlib.nullcontext() if motor == "ppocrv6" else R.vez_na_placa(sozinho=True):
         if motor != "ppocrv6":
             R.soltar_vlm()
         _rodar(["nice", venv / "bin/python", "-W", "ignore", "tools/prova_ocr.py", motor, GABARITO, saida,
