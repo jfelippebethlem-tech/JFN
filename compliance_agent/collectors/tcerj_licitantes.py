@@ -108,9 +108,18 @@ class ColetaIncompleta(RuntimeError):
 
 
 def _buscar_http(rota: str, params: dict) -> dict:
+    import time
+
     import httpx
-    r = httpx.get(f"{BASE_URL}/{rota}", params=params, timeout=120)
-    r.raise_for_status()
+    for espera in (5, 30, None):      # 25/12/2026: conexão derrubada na 14ª das 35 páginas de perdedores de 2024
+        try:
+            r = httpx.get(f"{BASE_URL}/{rota}", params=params, timeout=120)
+            r.raise_for_status()
+            break
+        except httpx.HTTPError:
+            if espera is None:
+                raise
+            time.sleep(espera)
     dados = r.json()
     if not isinstance(dados, dict):
         # A API já devolveu HTML de erro com status 200 em outros endpoints da casa; um corpo que

@@ -123,6 +123,24 @@ def test_pagina_que_falha_no_meio_grava_o_que_veio_e_termina_em_erro(tmp_path, m
     assert sqlite3.connect(db).execute("SELECT COUNT(*) FROM tcerj_licitante").fetchone()[0] == 2000
 
 
+def test_conexao_derrubada_e_tentada_de_novo(monkeypatch):
+    """25/12/2026: a API derrubou a conexão na 14ª das 35 páginas de perdedores de 2024 (13.000 de 34.659 linhas)."""
+    import httpx
+
+    from compliance_agent.collectors import tcerj_licitantes as T
+    idas = []
+
+    def get(url, **kw):
+        idas.append(url)
+        if len(idas) == 1:
+            raise httpx.ReadError("connection reset by peer")
+        return httpx.Response(200, json={"LicitantesPerdedores": [], "Count": 0}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    assert T._buscar_http("licitante_perdedor_municipio", {})["Count"] == 0 and len(idas) == 2
+
+
 def test_tipo_desconhecido_falha_alto():
     with pytest.raises(ValueError):
         list(coletar("inventado"))
