@@ -742,9 +742,13 @@ async def _buscar_docs_pncp(refs: dict, contexto: dict) -> list[dict]:
     uf = (contexto or {}).get("uf", "RJ")
     orgao = (contexto or {}).get("orgao_cnpj") or (contexto or {}).get("cnpj_orgao")
     hoje = date.today()
-    # buscar_contratacoes degrada internamente (retorna [] em erro de rede) — sem except redundante aqui.
-    cs = await pncp.buscar_contratacoes(uf=uf, data_ini=hoje - timedelta(days=1460), data_fim=hoje,
-                                        orgao_cnpj=orgao, max_paginas=2)
+    # com o órgão, a busca filtra no servidor e lê todas as páginas; sem ele, são só as 2 primeiras do estado por modalidade
+    try:
+        cs = await pncp.buscar_contratacoes(uf=uf, data_ini=hoje - timedelta(days=1460), data_fim=hoje,
+                                            orgao_cnpj=orgao, max_paginas=2)
+    except pncp.PncpIndisponivel as e:      # quem chama declara a lacuna «edital_ata_nao_obtido»
+        logger.warning("PNCP fora do ar ao buscar o edital: %s", e)
+        return []
     alvos = {re.sub(r"\D", "", p) for p in pregoes if p}
     for c in cs or []:
         num = re.sub(r"\D", "", str(c.get("numero") or c.get("objeto") or ""))

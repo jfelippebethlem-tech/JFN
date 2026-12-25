@@ -347,7 +347,9 @@ def verificar_adversarial(
         except Exception as e:  # noqa: BLE001 — sem motor LLM disponível
             return False, f"nao_avaliavel: motor LLM não importável ({str(e)[:60]})", ""
 
-    ev_txt = json.dumps(list(evidencia_list or []), ensure_ascii=False)[:6000]
+    ev_txt = json.dumps(list(evidencia_list or []), ensure_ascii=False)
+    if len(ev_txt) > 6000:      # o modelo precisa saber que não viu tudo: falta de prova no pedaço não refuta o achado
+        ev_txt = ev_txt[:6000] + f"… [evidência cortada: 6000 de {len(ev_txt)} caracteres]"
     prompt = (
         f"ACHADO PRELIMINAR (indício a refutar): {achado}\n\n"
         f"EVIDÊNCIA (lista de {{fonte,trecho,hash,capturado_em}}):\n{ev_txt}\n\n"

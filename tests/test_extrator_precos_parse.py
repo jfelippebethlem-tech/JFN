@@ -87,3 +87,15 @@ def test_pdf_corrompido_nao_derruba_a_extracao():
 def test_objeto_solto_em_vez_de_lista_nao_vira_item_falso():
     """Contrato é LISTA de itens; um dict avulso não é tabela e não pode ser inventado."""
     assert _camada_llm_texto("texto", _gerar('{"erro":"nao consegui"}')) == []
+
+
+def test_documento_longo_e_lido_inteiro_sem_partir_linha():
+    vistos = []
+
+    def gerar(prompt):
+        vistos.append(prompt.split("TEXTO:\n", 1)[1])
+        return ITEM
+    texto = "".join(f"{i:05d} item de tabela com preço\n" for i in range(1000))      # ~30 mil letras
+    itens = _camada_llm_texto(texto, gerar)
+    assert "".join(vistos) == texto and len(vistos) == len(itens) == 3
+    assert all(v.endswith("\n") and len(v) <= 12_000 for v in vistos)

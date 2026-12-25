@@ -106,10 +106,32 @@ def _texto_pdf(pdf_bytes: bytes) -> str:
         return ""
 
 
+_PEDACO, _MAX_PEDACOS = 12_000, 12
+
+
+def _pedacos(texto: str) -> list[str]:
+    """Texto em pedaços de até 12 mil letras, quebrados em fim de linha (linha de tabela não se parte)."""
+    out, atual = [], ""
+    for linha in (texto or "").splitlines(keepends=True):
+        if atual and len(atual) + len(linha) > _PEDACO:
+            out.append(atual)
+            atual = ""
+        atual += linha
+    return [*out, atual]
+
+
 def _camada_llm_texto(texto: str, gerar) -> list[dict]:
+    """Lê o documento INTEIRO: até 25/12/2026 só as primeiras 12 mil letras iam ao modelo e os itens seguintes sumiam."""
+    pedacos = _pedacos(texto)
+    if len(pedacos) > _MAX_PEDACOS:
+        logger.warning("tabela de preços: lidos %s de %s pedaços do documento", _MAX_PEDACOS, len(pedacos))
+    return [i for p in pedacos[:_MAX_PEDACOS] for i in _itens_do_pedaco(p, gerar)]
+
+
+def _itens_do_pedaco(texto: str, gerar) -> list[dict]:
     prompt = ('Extraia a tabela de itens (preço unitário) deste documento de licitação como JSON: lista de '
               '{"item","descricao","marca","unidade","quantidade","valor_unitario","valor_total","fornecedor","cnpj"}. '
-              'Números em formato brasileiro. Se NÃO houver tabela de preços, responda [].\n\nTEXTO:\n' + (texto or "")[:12000])
+              'Números em formato brasileiro. Se NÃO houver tabela de preços, responda [].\n\nTEXTO:\n' + texto)
     # O desembrulho à mão (`removeprefix("```json")`) só acertava a forma mais simples e
     # devolvia [] para cerca no meio da prosa, vírgula sobrando ou resposta cortada — e []
     # aqui não é "sem tabela de preços": é a tabela sendo jogada fora depois de paga, num
