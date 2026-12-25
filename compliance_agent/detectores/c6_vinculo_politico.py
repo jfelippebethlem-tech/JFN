@@ -67,7 +67,7 @@ def _norm_nome(s: str | None) -> str:
     if not s:
         return ""
     t = unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode("ascii")
-    t = re.sub(r"\s+", " ", t).strip().lower()
+    t = re.sub(r"[\s']+", " ", t).strip().lower()
     return t
 
 

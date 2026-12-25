@@ -99,8 +99,9 @@ DESLOC_CPF_FONTE = {"gesperj_estado": 3, "dprj_transparencia": 2}
 
 
 def normalizar(nome: str) -> str:
+    # o TSE escreve «D AVILA» e a folha «D'AVILA» (537 linhas): o apóstrofo vira espaço nos dois lados
     s = unicodedata.normalize("NFKD", nome or "").encode("ascii", "ignore").decode().upper()
-    return re.sub(r"\s+", " ", s).strip()
+    return re.sub(r"[\s']+", " ", s).strip()
 
 
 def fragmento_folha(cpf: str) -> str | None:
@@ -189,7 +190,7 @@ def cruzar(con: sqlite3.Connection, tse_dir: Path = TSE_DIR) -> dict:
     for nome, cpf, cargo, vinculo, orgao, fonte, comp in con.execute(
             "SELECT nome, cpf, cargo, vinculo, orgao_nome, fonte, MAX(competencia) FROM registros_folha "
             "WHERE nome IN (SELECT n FROM _nc_nomes) OR nome GLOB '*[^ -~]*' OR nome LIKE '%  %' "
-            "OR nome <> TRIM(nome) OR nome <> UPPER(nome) "
+            "OR nome <> TRIM(nome) OR nome <> UPPER(nome) OR instr(nome, char(39)) "
             "GROUP BY nome, cpf, cargo, vinculo, orgao_nome, fonte"):
         nn = normalizar(nome)
         if nn not in nomes:

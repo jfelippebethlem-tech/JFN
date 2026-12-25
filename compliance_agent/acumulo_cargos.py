@@ -24,7 +24,7 @@ _DB = dir_dados() / "compliance.db"
 def _norm(s: str) -> str:
     s = (s or "").upper().strip()
     s = "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
-    return re.sub(r"\s+", " ", s)
+    return re.sub(r"[\s']+", " ", s).strip()
 
 
 def _con(db_path, ro=True):

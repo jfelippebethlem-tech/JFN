@@ -65,18 +65,8 @@ def _conectar() -> sqlite3.Connection:
 
 
 def _guarda_recursos() -> None:
-    try:
-        load = float(open("/proc/loadavg").read().split()[0])
-        free_mb = int(subprocess.run(["free", "-m"], capture_output=True).stdout.decode()
-                      .splitlines()[1].split()[6])
-        while load >= 4 or free_mb < 800:
-            print(f"[srev] pausa: load={load:.1f} free={free_mb}MB", flush=True)
-            time.sleep(20)
-            load = float(open("/proc/loadavg").read().split()[0])
-            free_mb = int(subprocess.run(["free", "-m"], capture_output=True).stdout.decode()
-                          .splitlines()[1].split()[6])
-    except Exception:
-        pass
+    from tools.freio_carga import esperar_folga
+    esperar_folga("srev")
 
 
 def _zip_ok(zf: Path) -> bool:

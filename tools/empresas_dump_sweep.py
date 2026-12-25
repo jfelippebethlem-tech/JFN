@@ -61,18 +61,8 @@ def _conectar() -> "subprocess.sqlite3.Connection":  # type: ignore
 
 
 def _guarda_recursos() -> None:
-    try:
-        load = float(open("/proc/loadavg").read().split()[0])
-        free_mb = int(subprocess.run(["free", "-m"], capture_output=True).stdout.decode()
-                      .splitlines()[1].split()[6])
-        while load >= 4 or free_mb < 800:
-            print(f"[empcad] pausa: load={load:.1f} free={free_mb}MB", flush=True)
-            time.sleep(20)
-            load = float(open("/proc/loadavg").read().split()[0])
-            free_mb = int(subprocess.run(["free", "-m"], capture_output=True).stdout.decode()
-                          .splitlines()[1].split()[6])
-    except Exception as exc:  # noqa: BLE001
-        print(f"[empcad] guarda-recursos indisponível: {exc}", flush=True)
+    from tools.freio_carga import esperar_folga
+    esperar_folga("empcad")
 
 
 def _capital(txt: str) -> float | None:
