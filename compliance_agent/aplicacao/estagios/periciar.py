@@ -523,6 +523,11 @@ def sobe_ao_revisor(contrib: dict, por_tipo: bool = True) -> list[str]:
 ENV_TAC_REGRA = "JFN_PERICIA_TAC_REGRA"
 PONTOS_DO_TAC = {"C2", "C3", "J1", "J5", "O2", "X5"}
 _RX_SEM_CONTRATO = re.compile(r"(sem|falta de) (a |o )?(devid[ao] |pr[eé]vi[ao] )?(cobertura|respaldo|instrumento|contrat|licita)|fora de contrato|indeniza[cç]", re.I)
+# para SUBIR a nota o achado tem de AFIRMAR a falta de contrato; «indenização» só basta onde o ponto já é esse fato (C3, O2).
+# Ensaio de 24/12/2026 nos laudos prontos: sem isto subiam falhas formais (TAC que cita o art. 148 no lugar do 149).
+_RX_AFIRMA_SEM_CONTRATO = re.compile(
+    r"\b(sem|falta de|ausência de|não havia) (a |o |novo |qualquer )?(devid[ao] |pr[eé]vi[ao] )?(cobertura|respaldo|lastro|instrumento|contrat(?!a[cç]))|"
+    r"fora de contrato", re.I)
 _RX_AJUSTE = re.compile(r"ajustes? de contas|\bTACs?\b|reconhecimento de d[ií]vida", re.I)
 _RX_CONDUTA = re.compile(r"ajust(e|amento) de conduta", re.I)
 
@@ -545,7 +550,8 @@ def aplicar_regra_do_tac(contrib: dict) -> int:
     for e in contrib.values() if tac_por_regra() else ():
         for a in (e.get("achados") or []) if isinstance(e, dict) else ():
             d = str(a.get("descricao") or "")
-            if fato_do_tac(a) and _RX_AJUSTE.search(d) and _RX_SEM_CONTRATO.search(d) and (a.get("grau") or 0) < 2:
+            afirma = _RX_AFIRMA_SEM_CONTRATO.search(d) or (a.get("ponto") in ("C3", "O2") and _RX_SEM_CONTRATO.search(d))
+            if fato_do_tac(a) and _RX_AJUSTE.search(d) and afirma and (a.get("grau") or 0) < 2:
                 a.update(grau_do_modelo=a.get("grau"), grau=2, regra="pagamento por TAC é sempre grave (dono, 24/12/2026)")
                 e["grau"] = max(e.get("grau") or 0, 2)
                 n += 1
@@ -1758,8 +1764,8 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
     base = {"processo": processo, "chave": p.chave, "fatias": [f.chave for f in p.fatias], "fatias_julgadas_agora": 0,
             "fonte_texto": p.fonte_texto, "docs_reaproveitados": len(p.reusos), "fora_da_porta": p.fora_da_porta}
     v = laudo_vigente(con, processo)
-    if v and v["chave"] == p.chave:
-        return {**base, "ja_periciado": True, "versao": v["versao"], "laudo_id": v["id"]}
+    if v and p.chave in (v["chave"], v["laudo"].get("chave_lida")):      # `chave_lida`: laudo que só mudou por regra, sem releitura
+        return {**base, "chave": v["chave"], "ja_periciado": True, "versao": v["versao"], "laudo_id": v["id"]}
     cnpj_ok = bool(re.sub(r"\D", "", cnpj or "")) or any(f.get("tipo") == "cnpj" for f in fatos)
     cerebro = cerebro if cerebro is not None else {"estado": INDISPONIVEL, "motivo": "não consultado"}
     contribs, invalidas = [], []

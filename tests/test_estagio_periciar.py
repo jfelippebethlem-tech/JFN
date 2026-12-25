@@ -890,6 +890,9 @@ def test_tac_e_grave_por_regra_e_nao_chama_o_opus(monkeypatch):
     assert P.sobe_ao_revisor(misto)
     # citar o TAC sem dizer que faltou contrato não vira grave; termo de ajustamento de CONDUTA não é ajuste de contas
     assert P.aplicar_regra_do_tac(laudo("J1", 1, "O TAC foi publicado com atraso.")) == 0
+    formal = "O TAC se fundamenta no art. 148 da Lei 14.133, que trata de nulidade; a indenização está no art. 149."
+    assert P.aplicar_regra_do_tac(laudo("J5", 1, formal)) == 0
+    assert P.aplicar_regra_do_tac(laudo("O2", 1, "Empenho posterior ao serviço, regularizado por indenização via TAC.")) == 1
     assert P.aplicar_regra_do_tac(laudo("J1", 1, "Obra sem licitação citada no Termo de Ajustamento de Conduta (TAC).")) == 0
 
 
