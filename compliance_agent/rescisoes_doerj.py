@@ -128,6 +128,27 @@ def objeto_publicado(con: sqlite3.Connection, fornecedor: str, valor: float) -> 
     return " ".join(sorted({obj[:obj.find(v)][:900] for _, obj in _extratos(con, fornecedor, v) if v in obj}))
 
 
+def objeto_do_processo(con: sqlite3.Connection, fornecedor: str, processos: str) -> str:
+    """O objeto dos extratos da empresa que citam o processo do contrato; '' quando não há. Serve quando o valor publicado difere do
+    cadastrado. O número vem antes de «INSTRUMENTO:» («PROCESSO N° SEI-080007/002700/2023. INSTRUMENTO: 4º Termo Aditivo»)."""
+    ps = {(m[1], m[2], m[3]) for m in re.finditer(r"(\d{6})/(\d{6})(?:[/-]+\w+)?/(\d{4})\b", str(processos or ""))}
+    if not ps or not (nome := _nome(fornecedor)) or not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'fts_doerj'").fetchone():
+        return ""
+    achados = set()
+    for orgao, num, ano in ps:
+        tem = re.compile(rf"{orgao}/{num}(?:[/-]+\w+)?/{ano}\b")
+        for _, ato in _atos(con, " AND ".join([f'"{num}"', *(f'"{x}"' for x in nome)]), tem):
+            cortes = [c.start() for c in _RX_EXTRATO.finditer(ato)] + [len(ato)]
+            for m in tem.finditer(ato):
+                i = next((k for k, c in enumerate(cortes[:-1]) if m.end() <= c <= m.end() + 60), None)
+                if i is None:
+                    i = next((k for k in range(len(cortes) - 1) if cortes[k] <= m.start() < cortes[k + 1]), None)
+                trecho = ato[cortes[i]:cortes[i + 1]] if i is not None else ""
+                if (o := _RX_OBJETO.search(trecho)) and _da_empresa(fornecedor, trecho[:o.end()][-500:]):
+                    achados.add(trecho[o.end():o.end() + 900])
+    return " ".join(sorted(achados))
+
+
 def ligar(con: sqlite3.Connection) -> list[tuple[str, str, str, str]]:
     """(contratação no cadastro, último dia, número no órgão, trecho do ato)."""
     por: dict[tuple[str, int], dict[tuple[str, ...], list[tuple[str, str, str]]]] = {}

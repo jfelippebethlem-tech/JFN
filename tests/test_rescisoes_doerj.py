@@ -90,3 +90,13 @@ def test_cancelar_um_item_nao_encerra_o_contrato():
                                            ("RESCISAO UNILATERAL DO CONTRATO NO 61/2022, PELA INEXECUCAO PARCIAL DO CONTRATO", True)])
 def test_rescisao_parcial_nao_encerra_mas_inexecucao_parcial_sim(texto, encerra):
     assert bool(R._RX_NAO_ENCERRA.search(texto)) is not encerra
+
+
+def test_processo_vem_antes_do_instrumento(base):
+    """O número do processo abre o extrato dele, e não fecha o do vizinho."""
+    con = base("PROCESSO Nº SEI-080007/001111/2023. INSTRUMENTO: 1º Termo ao Contrato nº 001/2024. PARTES: Fundação Saúde e BETA SERVIÇOS LTDA. OBJETO: limpeza na UPA Penha. "
+               "PROCESSO Nº SEI-080007/002700/2023. INSTRUMENTO: 4º Termo Aditivo ao Contrato nº 011/2024. PARTES: Fundação Saúde e a SALUS SERVIÇOS MÉDICOS LTDA. OBJETO: plantões no HECC. ")
+    con = con if isinstance(con, sqlite3.Connection) else sqlite3.connect(con)
+    achado = R.objeto_do_processo(con, "SALUS SERVIÇOS MÉDICOS LTDA", "SEI-080007/002700-A/2023, SEI-080007/002700-B/2023")
+    assert "HECC" in achado and "PENHA" not in achado
+    assert R.objeto_do_processo(con, "BETA SERVIÇOS LTDA", "SEI-080007/002700-A/2023") == ""

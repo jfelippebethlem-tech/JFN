@@ -450,3 +450,50 @@ def test_contrato_so_de_ventilador_nao_cobre_o_monitor(con, monkeypatch, servico
     tac(con, 1, 1000.0, s=servico, u="Hospital Estadual Getúlio Vargas", m="02")
     _contrato(con, "LOCACAO DE EQUIPAMENTOS MEDICOS HOSPITALARES VENTILADOR MECANICO, MONITOR MULTIPARAMETRICO, NO HOSPITAL ESTADUAL GETULIO VARGAS")
     assert {"contrato_vigente", "contrato_paralelo"} & set(regras(con)) == esperado
+
+
+@pytest.mark.parametrize("fim_contrato,esperado", [("29/01/2026", False), ("31/01/2026", True)])
+def test_periodo_do_termo_vale_pelos_dias(con, fim_contrato, esperado):
+    """UPA Irajá, 001897/2026: termo de 30 e 31/01, contrato até 29/01. Lido como o mês inteiro, virava contrato em vigor."""
+    con.execute("INSERT INTO doerj_tac VALUES ('2026-03-25','1','FUNDAÇÃO SAÚDE','ALFA','11111111000191',1000.0,'080002/001897/2026',"
+                "'indenização pela prestação de serviços de apoio assistencial, para UPA 24h Irajá, no período de 30/01/2026 à 31/01/2026, conforme','23/03/2026')")
+    _contrato(con, "APOIO ASSISTENCIAL NA UPA IRAJA")
+    con.execute("UPDATE contratos_tcerj SET vig_fim = ?", (fim_contrato,))
+    assert ("contrato_vigente" in regras(con)) is esperado
+
+
+@pytest.mark.parametrize("contrato,lugar,outra", [
+    ("SERVICOS MEDICOS NO HOSPITAL DONA LINDU E ATENDER A DEMANDA DAS UNIDADES POR UM ANO", "UPA 24H IRAJA", True),
+    ("MANUTENCAO PREDIAL NA UPA PENHA, SOB GESTAO DA FUNDACAO SAUDE", "UPA 24H IRAJA", True),
+    ("MANUTENCAO PREDIAL NAS UNIDADES SOB GESTAO DA FUNDACAO SAUDE", "UPA 24H IRAJA", False),
+    ("APOIO NA UPA ILHA DO GOVERNADOR", "CENTRO PSIQUIATRICO DO RIO DE JANEIRO - CPRJ", True),
+    ("APOIO NA UPA ILHA DO GOVERNADOR", "CAMARA DE RESOLUCAO DE LITIGIOS EM SAUDE - CRLS", True),
+    ("APOIO NAS UPAS DE CAMPOS DOS GOYTACAZES E QUEIMADOS", "FUNDACAO SAUDE - SEDE", True),
+    ("APOIO NA SEDE DA FUNDACAO SAUDE E NA UPA QUEIMADOS", "FUNDACAO SAUDE - SEDE", False)])
+def test_quando_o_contrato_e_de_outro_lugar(contrato, lugar, outra):
+    assert T._outra_unidade(lugar, contrato, {"CPRJ", "CRLS"}) is outra
+
+
+def test_equipamento_entre_parenteses_decide(con, monkeypatch):
+    """VLS, HEAL: «locação de equipamentos (videolaparoscopia)» contra contrato de endoscópio: os dois são «locação de equipamentos»."""
+    monkeypatch.setattr(T, "objeto_publicado", lambda *a: "LOCACAO DE EQUIPAMENTOS VIDEOENDOSCOPIO PARA O HOSPITAL ESTADUAL AZEVEDO LIMA")
+    _contrato(con, "LOCACAO DE EQUIPAMENTOS NO HOSPITAL ESTADUAL AZEVEDO LIMA")
+    tac(con, 1, 1000.0, s="locação de equipamentos (videolaparoscopia)", u="Hospital Estadual Azevedo Lima", m="05")
+    assert not {"contrato_vigente", "contrato_paralelo"} & set(regras(con))
+    tac(con, 2, 1000.0, s="locação de equipamentos (videoendoscopia)", u="Hospital Estadual Azevedo Lima", m="06")
+    assert "contrato_vigente" in regras(con)
+
+
+def test_paralelo_solta_so_o_termo_ja_lido():
+    a = {"regra": "contrato_paralelo", "valor": 30.0, "texto": "a empresa teve 2 termo(s)", "termos": [{"processo": "A", "valor": 10.0}, {"processo": "B", "valor": 20.0}]}
+    lido = {"regra": "contrato_paralelo", "processos": ["A"], "resultado": "explicado", "nota": "outra unidade", "em": date(2026, 12, 25)}
+    ficam, saem = T.conferidos([a], [lido])
+    assert [(x["valor"], len(x["termos"])) for x in ficam] == [(20.0, 1)] and "1 termo(s)" in ficam[0]["texto"]
+    assert [(x["valor"], x["termos"][0]["processo"]) for x in saem] == [(10.0, "A")]
+
+
+def test_competencias_diferentes_nao_sao_pagamento_em_dobro():
+    """Air Liquide: o extrato repetiu o período, e as ordens são de 05/2024 e de 07/2024."""
+    g = [{"processo": p, "objeto": "no período de 01/07/2024 a 31/07/2024"} for p in "AB"]
+    assert T._se_cruzam(g, {"A": [{"mes": 5}], "B": [{"mes": 7}]}) == []
+    assert T._se_cruzam(g, {"A": [{"mes": 7}], "B": []}) == g

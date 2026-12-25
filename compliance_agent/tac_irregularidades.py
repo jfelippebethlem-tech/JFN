@@ -40,7 +40,7 @@ from compliance_agent import tac_pago as TP
 from compliance_agent.dominio import processo_id as PID
 from compliance_agent.dominio.pagamento import ob_paga_sql
 from compliance_agent.nome_empresa import nome_empresa
-from compliance_agent.rescisoes_doerj import objeto_publicado
+from compliance_agent.rescisoes_doerj import objeto_do_processo, objeto_publicado
 from compliance_agent.vigencia import janelas_contratuais
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -145,12 +145,24 @@ def _dias(objeto: str | None) -> tuple[date, date] | None:
     return (ini, fim) if ini and fim and ini <= fim else None
 
 
-def _se_cruzam(g: list[dict]) -> list[dict]:
+def _janela(t: dict) -> tuple[date, date]:
+    """Do primeiro ao último dia do serviço. Sem os dias no objeto, os meses inteiros. 25/12/2026, UPA Irajá: termo de 30 e 31/01 lido
+    como janeiro inteiro acusava o contrato que tinha acabado em 29/01."""
+    if (d := _dias(t["objeto"])) and all(x.year * 12 + x.month - 1 == m for x, m in zip(d, t["periodo"])):
+        return d
+    ini, fim = (date(m // 12, m % 12 + 1, dia) for m, dia in zip(t["periodo"], (1, 28)))
+    return ini, fim
+
+
+def _se_cruzam(g: list[dict], obs: dict[str, list[dict]]) -> list[dict]:
     """Os termos com dia em comum com termo de outro processo. Dias 1 a 5 e 6 a 30 são serviços seguidos, não repetidos
-    (25/12/2026, 4ID no Hemorio). Sem os dias no objeto, o termo continua no grupo."""
+    (25/12/2026, 4ID no Hemorio). Sem os dias no objeto, o termo continua no grupo.
+    Ordens pagas de competências sem mês em comum também são serviços diferentes: o extrato repetiu o período (Air Liquide, 05 e 07/2024)."""
     dias = [_dias(t["objeto"]) for t in g]
-    return [t for t, d in zip(g, dias) if any(
-        o["processo"] != t["processo"] and (not d or not e or (d[0] <= e[1] and e[0] <= d[1])) for o, e in zip(g, dias))]
+    meses = [{o["mes"] for o in obs.get(t["processo"], ()) if o["mes"]} for t in g]
+    return [t for t, d, m in zip(g, dias, meses) if any(
+        o["processo"] != t["processo"] and (not d or not e or (d[0] <= e[1] and e[0] <= d[1])) and (not m or not n or m & n)
+        for o, e, n in zip(g, dias, meses))]
 
 
 def repetidos(ts: list[dict], pagos: dict[str, list[dict]]) -> list[dict]:
@@ -162,17 +174,16 @@ def repetidos(ts: list[dict], pagos: dict[str, list[dict]]) -> list[dict]:
     for (_, uni, _, per), g in grupos.items():
         if len({t["processo"] for t in g}) < 2:
             continue
-        mes = TP._mes(per[0])
+        mes, ob = TP._mes(per[0]), {t["processo"]: _do_credor(t, pagos.get(t["processo"], [])) for t in g}
         for v in sorted({t["valor"] for t in g}):
-            iguais = _se_cruzam(list({t["processo"]: t for t in g if t["valor"] == v}.values()))
-            ob = {t["processo"]: _do_credor(t, pagos.get(t["processo"], [])) for t in iguais}
+            iguais = _se_cruzam(list({t["processo"]: t for t in g if t["valor"] == v}.values()), ob)
             iguais = [t for t in iguais if ob[t["processo"]]]
             if len(iguais) > 1 and v >= PISO_DOBRO:
                 out.append(_achado("pago_em_dobro", iguais, v * (len(iguais) - 1),
                                    f"O mesmo serviço em {uni}, de {mes}, foi pago em {len(iguais)} processos, com o mesmo valor em cada um.",
                                    "Comparar as notas fiscais e os atestos dos processos: nota igual prova a repetição; notas diferentes podem ser lotes distintos.",
                                    [o for t in iguais for o in ob[t["processo"]]]))
-        g = _se_cruzam(g)
+        g = _se_cruzam(g, ob)
         if len({t["valor"] for t in g}) > 1:
             out.append(_achado("dois_termos_no_mes", g, sum(t["valor"] for t in g) - max(t["valor"] for t in g),
                                f"{len(g)} termos para o mesmo serviço em {uni}, de {mes}, com valores diferentes.",
@@ -274,9 +285,11 @@ def _lugar(objeto: str | None) -> str:
 
 
 _RX_SIGLA_UNIDADE = re.compile(r"(?:- ?|\()([A-Z]{4,8})\b(?=\)|,|;| E |$)")
-_RX_TIPO_UNIDADE = re.compile(r"\b(?:UPAS?|HOSPITAL|HOSPITAIS|INSTITUTO (?:ESTADUAL|DE)|CENTRO (?:ESTADUAL|PSIQ|DE DIAG)|COMPLEXO REGIONAL|LABORATORIO CENTRAL|HEMORIO|"
-                              r"LACEN|SAMU|SEDE|PRONTO.SOCORRO|CENTRAL (?:ESTADUAL )?DE REGULACAO|AMBULANCIAS?)\b")
-_RX_TODAS = re.compile(r"\bGERID[AO]S PEL|\bSOB (?:A )?GESTAO|\b(?:TODAS AS|DEMAIS|DIVERSAS|NAS|DAS) UNIDADES\b|\bUNIDADES (?:DE SAUDE|ASSISTENCIAIS|HOSPITALARES|SOB)\b")
+_RX_TIPO_UNIDADE = re.compile(r"\b(?:UPAS?|HOSPITAL|HOSPITAIS|INSTITUTO (?:ESTADUAL|DE)|CENTRO (?:ESTADUAL|PSIQ\w*|DE DIAG\w*|DE RASTREIO)|COMPLEXO REGIONAL|LABORATORIO CENTRAL|HEMORIO|"
+                              r"LACEN|SAMU|SEDE|PRONTO.SOCORRO|CENTRAL (?:ESTADUAL )?DE REGULACAO|AMBULANCIAS?|"
+                              r"CAMARA DE RESOLUCAO|NUCLEO DE|FARMACIA ESTADUAL|SERVICO ESPECIALIZADO EM ENGENHARIA|SANATORIO|POSTO DE ATENDIMENTO|POLO)\b")
+# «na unidade X, sob gestão da Fundação» é uma só, e «para atender a demanda das unidades» é a finalidade: nenhuma das duas é «todas»
+_RX_TODAS = re.compile(r"\bUNIDADES\b[^.]{0,60}(?:\bGERID[AO]S PEL|\bSOB (?:A )?GESTAO)|(?<!DEMANDA )(?<!DEMANDAS )\b(?:TODAS AS|DEMAIS|DIVERSAS|NAS|DAS) UNIDADES\b|\bUNIDADES (?:DE SAUDE|ASSISTENCIAIS|HOSPITALARES|SOB)\b")
 
 
 def _trecho_do_lugar(objeto: str | None) -> str:
@@ -334,6 +347,8 @@ def _outra_unidade(trecho: str, contrato: str, siglas: set[str], nomes: list[re.
             resto = rx.sub(" ", resto)
     if nome and not nome & set(re.findall(r"[A-Z]+", resto)):
         return True
+    if not nome and "SEDE" in trecho and "SEDE" not in palavras:
+        return True
     m = re.search(r"\bUPA (?:24 ?H(?:ORAS)? )?-? ?([A-Z ]+?) ([IVX]{1,4})$", trecho)            # Campo Grande I não é a Campo Grande II
     if not m or not (n := re.findall(rf"\b{m[1]} ([IVX]{{1,4}})\b", contrato)):
         return False
@@ -345,6 +360,12 @@ def _certame(processo: str | None) -> str:
     p = re.sub(r"^SEI-?", "", str(processo or "").strip())
     m = re.match(r"(\d{6}/\d{6})[/-]\w+/(\d{4})", p)
     return f"{m[1]}/{m[2]}" if m else p
+
+
+def _entre_parenteses(objeto: str | None) -> frozenset[str]:
+    """Os nomes próprios do serviço que o termo põe entre parênteses, antes de dizer a unidade."""
+    m = _RX_SERVICO.search(TP._maiusculas(objeto or ""))
+    return frozenset(w for p in re.findall(r"\(([^)]*)\)", m[1] if m else "") for w in _palavras(p)) - _GENERICAS
 
 
 def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
@@ -372,7 +393,9 @@ def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
             lote = len(irmaos[_certame(c[6]), o]) > 1 and _quantas_unidades(o, nomes) > 2
             pub = objeto_publicado(con, c[8], c[9]) if c[9] else ""
             n = _quantas_unidades(pub, nomes)
-            usa = bool(n or siglas & set(re.findall(r"[A-Z]+", pub))) and (lote or not _quantas_unidades(o, nomes))
+            if not n and (lote or _RX_TODAS.search(o) or not _quantas_unidades(o, nomes)) and (do_processo := objeto_do_processo(con, c[8], c[6])):
+                pub, n = do_processo, _quantas_unidades(do_processo, nomes)
+            usa = bool(n or siglas & set(re.findall(r"[A-Z]+", pub))) and bool(lote or _RX_TODAS.search(o) or not _quantas_unidades(o, nomes))
             # dois lotes de mesmo valor trazem dois extratos: não se sabe qual é o deste contrato
             lidos[c[5]] = (pub if usa else o, usa and n < 2 if lote else True, _palavras(pub))
         return lidos[c[5]]
@@ -381,6 +404,9 @@ def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
         """O contrato de ventiladores não cobre o monitor: o cadastro diz «equipamentos», o extrato diz quais. None = o termo não diz
         qual é o equipamento, e fica a conferir."""
         pub = alvo(c)[2]
+        # «locação de equipamentos (videolaparoscopia)»: o que está entre parênteses diz qual é
+        if pub and (qual := _entre_parenteses(t["objeto"])) and not any(a[:7] == b[:7] for a in qual for b in pub):
+            return False
         if not pub or len(t["servico"] & pub) >= min(2, len(t["servico"])):
             return True
         return False if t["servico"] - _GENERICAS else None
@@ -389,7 +415,7 @@ def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
     for t in ts:
         if not (t["cnpj"] and t["periodo"] and t["servico"]):
             continue
-        ini, fim = (date(m // 12, m % 12 + 1, d) for m, d in zip(t["periodo"], (1, 28)))
+        ini, fim = _janela(t)
         ug = ug_do_orgao(t["orgao"] or "")
         ser = [c for c in por.get(t["cnpj"][:8], ()) if ug and ug == c[0] and c[3] <= ini and c[4] >= fim
                and len(t["servico"] & c[2]) >= min(2, len(t["servico"])) and cobre(t, c) is not False]
@@ -439,7 +465,7 @@ def contrato_de_outra(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
         rx = _rx_unidade(_lugar(t["objeto"]))
         if not (t["cnpj"] and t["periodo"] and proprias and (ug := ug_do_orgao(t["orgao"] or ""))):
             continue
-        ini, fim = (date(m // 12, m % 12 + 1, d) for m, d in zip(t["periodo"], (1, 28)))
+        ini, fim = _janela(t)
         mensal = t["valor"] / (t["periodo"][1] - t["periodo"][0] + 1)
         dele = siglas & set(_RX_SIGLA_UNIDADE.findall(_trecho_do_lugar(t["objeto"]))[:1])
         for c in por.get(ug, ()):
@@ -516,9 +542,18 @@ def com_cnpj(con: sqlite3.Connection, ts: list[dict]) -> None:
 
 
 def conferidos(achados: list[dict], lidos: list[dict]) -> tuple[list[dict], list[dict]]:
-    """(achados que ficam, explicados) segundo `config/tac_conferidos.yaml`. O registro só vale se cobre TODOS os processos."""
+    """(achados que ficam, explicados) segundo `config/tac_conferidos.yaml`. O registro só vale se cobre TODOS os processos
+    (menos no paralelo, em que cada termo se explica sozinho)."""
     ficam, explicados = [], []
+    lido = {(x["regra"], p): x for x in lidos if x["resultado"] == "explicado" for p in x["processos"]}
     for a in achados:
+        # o paralelo junta termos de unidades diferentes sob um contrato: o que já se leu sai do grupo, e o resto continua
+        if a["regra"] == "contrato_paralelo" and 0 < len(resta := [t for t in a["termos"] if (a["regra"], t["processo"]) not in lido]) < len(a["termos"]):
+            saem = [t for t in a["termos"] if t not in resta]
+            notas = " ".join(dict.fromkeys(lido[a["regra"], t["processo"]]["nota"] for t in saem))
+            explicados.append(a | {"termos": saem, "valor": round(sum(t["valor"] for t in saem), 2), "texto": f"{a['texto']} Lido nos autos: {notas}"})
+            a = a | {"termos": resta, "valor": round(sum(t["valor"] for t in resta), 2),
+                     "texto": a["texto"].replace(f"{len(a['termos'])} termo(s)", f"{len(resta)} termo(s)")}
         ps = {t["processo"] for t in a["termos"]}
         x = next((x for x in lidos if x["regra"] == a["regra"] and ps <= set(x["processos"])), None)
         if x:

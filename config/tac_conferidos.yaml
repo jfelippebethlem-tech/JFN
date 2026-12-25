@@ -46,3 +46,46 @@
    nota: 'Marja, HTO Baixada, dezembro/2024: o termo saiu em 03/07/2025 e a dívida só foi reconhecida no Diário de 15/12/2025 (doc 121612424).'}
 - {regra: dois_termos_no_mes, processos: [080002/025993/2024, 080002/028925/2024], resultado: explicado, em: 2026-12-25,
    nota: 'MC Alimentação, IEDS: são dois meses. O termo do 028925/2024 é de outubro/2024 e o extrato saiu com o mês errado, corrigido por apostilamento (doc 96063023).'}
+- {regra: contrato_vigente, processos: [080002/024759/2025], resultado: confirmado, em: 2026-12-25,
+   nota: 'Monteiro, UPA Mesquita: o contrato 2024007757 foi assinado em 01/10/2024 por um ano, e o termo indeniza 26 a 30/09/2025 como serviço «sem cobertura contratual válida» (Parecer 2467, doc 116884932). Os despachos lidos não explicam o motivo.'}
+- {regra: pago_sem_assinatura, processos: [260007/064814/2023], resultado: confirmado, em: 2026-12-25,
+   nota: 'FGR, UERJ: OB 2024OB00486 paga em 23/01/2024 (doc 69846115), antes do parecer jurídico (01/02/2024, doc 67081089) e da assinatura (02/02/2024, doc 68313700). A unidade admite «o pagamento anterior» (doc 68443462).'}
+- {regra: contrato_vigente, processos: [080002/007714/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'FH, HEER, 01 a 08/02/2026: o contrato 005/2026 só começou a ser executado em 09/02/2026 (doc 128082632).'}
+- {regra: contrato_vigente, processos: [080002/009035/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'VLS, HERCRUZ, março/2026: o termo paga 140 monitores multiparamétricos a R$ 1.400,00 (doc 132081942); o contrato 2025008721 é de videoendoscópio e videocolonoscópio.'}
+- {regra: contrato_vigente, processos: [080002/000600/2026, 080002/004271/2026, 080002/006483/2026, 080002/009118/2026, 080002/018809/2026, 080002/025005/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'Lifecare, CEDI Baixada (II): as planilhas do SEI-080002/033101/2025 (docs 121410623, 123372023, 125675367, 133111880 e 137773269) dizem densitometria óssea; o contrato 2024002333 é de mamotomia. Notas fiscais não lidas.'}
+- {regra: contrato_vigente, processos: [080002/005097/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'Granmed, HEER, janeiro/2026: monitores (planilha de março, doc 125675367) ou ventilador (Diário de 07/04/2026, mesmo valor em dezembro); o contrato 2025005440 é de equipamentos oftalmológicos. Nota fiscal não lida.'}
+- {regra: contrato_vigente, processos: [080002/016696/2026, 080002/015911/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'VLS, HEAL e HECC, 16 a 31/05/2026: o termo é de videolaparoscopia (Diário de 29/07/2026); o contrato 2025008984 é de videoendoscópio e videocolonoscópio.'}
+- {regra: contrato_de_outra, processos: [080002/027960/2025], resultado: explicado, em: 2026-12-25,
+   nota: 'Inter Quality, HERCRUZ, outubro/2025: o termo é de monitor BIS (Diário de 27/03/2026), que não consta do objeto do contrato 2024009122, da MTB. Autos sem captura.'}
+- {regra: pago_sem_assinatura, processos: [080002/016237/2024], resultado: explicado, em: 2026-12-25,
+   nota: 'Plasma, UPA Mesquita: apostilamento no Diário de 26/03/2025 corrigiu a data do termo para 17/09/2024, antes da OB de 20/09/2024. Assinatura eletrônica não lida.'}
+- {regra: dois_termos_no_mes, processos: [080002/014501/2026, 080002/014513/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'RTS, ONCO Baixada: locação para 10 leitos (doc 132795160) e para 8 leitos (doc 132804752).'}
+- {regra: dois_termos_no_mes, processos: [080002/008395/2024, 080002/008575/2024], resultado: explicado, em: 2026-12-25,
+   nota: 'Enge: serviço EAP (doc 73483193) e apoio assistencial na UPA SEAP (doc 73936510).'}
+- {regra: dois_termos_no_mes, processos: [080007/015349/2023, 080007/013971/2023], resultado: explicado, em: 2026-12-25,
+   nota: 'Conserv, UPA Queimados: apoio assistencial (doc 57688287) e apoio administrativo e operacional (doc 56631188).'}
+- {regra: contrato_paralelo, processos: [080002/030205/2026], resultado: explicado, em: 2026-12-25, nota: '4ID: termo no HERC; o contrato 010/2024 é do HECC e do IECAC (doc 144398032).'}
+- {regra: contrato_paralelo, processos: [080002/010541/2026, 080002/017953/2026, 080002/020665/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'Eco Rio: ONCO Baixada e HESM fora do contrato 006/2023 (docs 130105587, 135483384 e 137317792).'}
+- {regra: contrato_paralelo, processos: [080002/024846/2026], resultado: explicado, em: 2026-12-25, nota: 'CWR: HEGV (doc 140573487); o contrato 318/2024 é da UPA São Pedro da Aldeia.'}
+- {regra: contrato_paralelo, processos: [080002/022542/2026], resultado: explicado, em: 2026-12-25, nota: 'DIMPI: UPAs em julho/2026 (doc 138755497); o contrato é de radiologia no HTO Dona Lindu.'}
+- {regra: contrato_paralelo, processos: [080002/026874/2026, 080002/008499/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'Jesban: HEAL, contrato 626/2023 findo em 28/06/2024 (docs 141903606 e 128829039); o 319/2024 só lista UPAs.'}
+- {regra: contrato_paralelo, processos: [080002/010315/2026], resultado: explicado, em: 2026-12-25, nota: 'APPA: CPRJ, HEAN e IECAC (doc 129970182); o contrato é da Sede, do CET/PET e do SAMU.'}
+- {regra: contrato_paralelo, processos: [080002/006982/2026, 080002/010135/2026, 080002/015359/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'Bravo: CET/PET (docs 127111609, 129840513 e 133570773); os contratos são de UPAs.'}
+- {regra: contrato_paralelo, processos: [080002/028593/2026], resultado: explicado, em: 2026-12-25, nota: 'Max Clean: UPA São Gonçalo I (doc 143170847), fora do contrato 032/2024.'}
+- {regra: contrato_paralelo, processos: [080002/004839/2025, 080002/029728/2025], resultado: explicado, em: 2026-12-25,
+   nota: 'Conserv: Sede (doc 93974575) e apoio no PS Hamilton Agostinho (doc 119355857); os contratos são da UPA Campos e da limpeza do HEGV.'}
+- {regra: contrato_paralelo, processos: [080002/010067/2026], resultado: explicado, em: 2026-12-25, nota: 'Célere: HMÃE, contrato 225/2024 findo em 12/08/2025 (doc 129816699); o vigente é do HEAL.'}
+- {regra: contrato_paralelo, processos: [080002/025209/2026], resultado: explicado, em: 2026-12-25, nota: 'Renal: HEJBC e HEAT (doc 140831071); o contrato é da ONCO Baixada.'}
+- {regra: contrato_paralelo, processos: [080002/017042/2026, 080002/018065/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'Tuise: Polo Epidermólise Bolhosa (docs 134541264 e 135587138); os contratos são das UPAs Realengo e Santa Cruz.'}
+- {regra: contrato_paralelo, processos: [080002/015943/2026, 080002/019479/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'Crown: função fora do contrato (doc 133840782); no HEAL a execução só começou em 09/03/2026 (doc 143201232).'}
