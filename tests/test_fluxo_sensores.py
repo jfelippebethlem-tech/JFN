@@ -327,8 +327,8 @@ def test_rotinas_que_dependem_do_itcampo_por_ssh_estao_declaradas():
     rotinas = yaml.safe_load((S.RAIZ / "config" / "fluxo.yaml").read_text(encoding="utf-8"))["rotinas"]
     achadas = {n for n, r in rotinas.items() if r.get("ativa", True) and "itcampo" not in r["nos"]
                and re.search(r"it-?campo", n + str([r.get("comando"), r.get("passos")]))}
-    com_ciclo_local = {"itcampo_saude", "indeterminados", "padroes"}     # nova aqui: ver se ela anda sem o it-campo e pôr na lista certa
-    assert achadas == S.SO_POR_SSH_NO_ITCAMPO | com_ciclo_local
+    # todas concluem com a máquina fora (as duas de atualização dizem «não verificado»): paradas, são defeito. Nova aqui: conferir isso
+    assert achadas == {"itcampo_saude", "indeterminados", "padroes", "atualizar_itcampo", "programas_seguranca_itcampo"}
 
 
 @precisa_pg
@@ -356,14 +356,14 @@ def test_maquina_desligada_nao_e_rotina_quebrada(con):
     assert nomes("paradas") == todas and nomes("maquina_desligada") == []           # ligada: tudo é rotina quebrada
     heartbeat("itcampo", 240)
     r = S.rotinas_paradas(con)
-    assert nomes("paradas") == ["da_vm1", "em_dois", "padroes"] and r.valor == 3      # `padroes` tem ciclo local
-    assert nomes("maquina_desligada") == ["atualizar_itcampo", "caiu_junto", "quebrada_la", "so_itcampo"]
+    assert nomes("paradas") == ["atualizar_itcampo", "da_vm1", "em_dois", "padroes"] and r.valor == 4      # rodam na VM-1
+    assert nomes("maquina_desligada") == ["caiu_junto", "quebrada_la", "so_itcampo"]
     assert [x for x in r.rotulos["maquina_desligada"] if "já falhava" in x] == ["quebrada_la (itcampo; já falhava antes de a máquina sair)"]
     # voltou agora: passou fora a maior parte dos 2 dias, a fila que juntou ainda não é alarme
     heartbeat("itcampo", 0)
     con.execute("INSERT INTO metricas(no, nome, valor, quando, rotulos) SELECT 'vm1', 'fluxo.nos_sem_heartbeat', 1, "
                 "now() - make_interval(hours => h), '{\"fora\": [\"itcampo\"]}' FROM generate_series(1, 40) h")
-    assert nomes("paradas") == ["da_vm1", "em_dois", "padroes"]
+    assert nomes("paradas") == ["atualizar_itcampo", "da_vm1", "em_dois", "padroes"]
     con.execute("UPDATE metricas SET rotulos = '{\"fora\": []}' WHERE quando > now() - interval '30 hours'")
     assert nomes("paradas") == todas                                                # um dia ligada e a rotina não andou: alarme
 

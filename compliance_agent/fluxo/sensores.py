@@ -982,9 +982,6 @@ GROUP BY u.id, u.proximo, u.nos HAVING min(j.criado_em) < now() - interval '2 da
 """
 
 
-# roda na VM-1, mas só trabalha por ssh no it-campo. `padroes` e `indeterminados` também vão lá, só que sem ele fazem o ciclo
-# na VM-1, e `itcampo_saude` conclui dizendo «inacessível»: paradas, estas três são defeito e contam.
-SO_POR_SSH_NO_ITCAMPO = frozenset({"atualizar_itcampo"})
 NO_DESLIGADO_S = 3600
 
 
@@ -1010,7 +1007,7 @@ def rotinas_paradas(c) -> Leitura:
     for i, ia, d, nos, falhou_em in r:
         if ia:
             continue
-        precisa = ["itcampo"] if i in SO_POR_SSH_NO_ITCAMPO else list(nos)
+        precisa = list(nos)
         if not precisa or any(n not in fora for n in precisa):
             ruins.append(f"{i} (desde {d})")
             continue
