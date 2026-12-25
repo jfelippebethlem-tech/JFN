@@ -26,15 +26,15 @@ def api_fachada_revisar(limite: int = 50):
     Maior valor primeiro. Inclui motivo do flag, endereço e coordenada (link Street View no front)."""
     try:
         con = _ro(linhas=True)
-        vetados = {r[0] for r in con.execute("SELECT cnpj FROM fachada_veredito WHERE status IN ('real','pular','fachada','indicio')")}
-        rows = con.execute(
+        # o já julgado sai ANTES do corte: tirado depois, a fila das maiores secava com 243 sedes ainda por ver (25/12/2026)
+        onde = ("FROM verificacao_sede WHERE nivel IN ('SEM_GOOGLE','FECHADO_GOOGLE','REVISAR_FACHADA') AND cnpj NOT IN "
+                "(SELECT cnpj FROM fachada_veredito WHERE status IN ('real','pular','fachada','indicio') AND cnpj IS NOT NULL) ")
+        total = con.execute("SELECT COUNT(*) " + onde).fetchone()[0]
+        out = [dict(r) for r in con.execute(
             "SELECT cnpj, razao, endereco, municipio, uf, total_recebido, nivel, evidencia, geo_lat, geo_lon, "
-            "places_status, visual_classe FROM verificacao_sede "
-            "WHERE nivel IN ('SEM_GOOGLE','FECHADO_GOOGLE','REVISAR_FACHADA') "
-            "ORDER BY total_recebido DESC LIMIT ?", (max(1, min(int(limite), 500)),)).fetchall()
+            "places_status, visual_classe " + onde + "ORDER BY total_recebido DESC LIMIT ?", (max(1, min(int(limite), 500)),))]
         con.close()
-        out = [dict(r) for r in rows if r["cnpj"] not in vetados]
-        return JSONResponse(content={"ok": True, "total": len(out), "fachadas": out})
+        return JSONResponse(content={"ok": True, "total": total, "fachadas": out})
     except Exception as e:
         return JSONResponse(content={"ok": False, "erro": str(e)})
 

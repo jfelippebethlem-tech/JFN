@@ -662,7 +662,7 @@ def api_fiscal_fila(limite: int = 60, so_osint: int = 0):
                 capture_output=True, text=True, timeout=300, cwd=str(RAIZ), check=False)
             if r.returncode != 0:
                 raise _RankingFalhou()
-            return {"stdout": r.stdout}
+            return {"stdout": f"{r.stdout}\n{r.stderr}"}         # o resumo («N processos avaliados») sai pelo stderr
         try:
             saida = _cache_calc(f"fiscal_fila:{' '.join(_args)}", 3600, _rodar)["stdout"]
         except _RankingFalhou:
@@ -679,13 +679,15 @@ def api_fiscal_fila(limite: int = 60, so_osint: int = 0):
                               "osint": "OSINT:" in m.group(5)})
             elif "processos avaliados" in linha:
                 resumo = linha.strip()
+        avaliados = re.match(r"(\d+) processos avaliados", resumo)
         if so_osint:
             # com --osint todo item já tem sinal; o filtro fica como cinto de segurança e NÃO
             # aplica `limite` — a lista de OSINT é curta (dezenas) e cortá-la reintroduziria o
             # zero-por-janela que este modo existe para eliminar.
             itens = [x for x in itens if x["osint"]]
         return JSONResponse({
-            "ok": True, "total": len(itens),
+            "ok": True,         # total = quantos o ranking tem; sem o resumo, só o que veio (25/12/2026: dizia 200 com a fila cortada)
+            "total": len(itens) if so_osint or not avaliados else int(avaliados.group(1)),
             "com_osint": sum(1 for x in itens if x["osint"]),
             "resumo": resumo, "itens": itens,
             "regua": ("Pontos por QUALIDADE do achado, não por score cru — o score de convergência "

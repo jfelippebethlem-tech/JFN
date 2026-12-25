@@ -42,6 +42,7 @@ import logging
 import os
 import re
 import sqlite3
+import sys
 import subprocess
 import time
 import unicodedata
@@ -298,7 +299,8 @@ def dinheiro_publico(con: sqlite3.Connection) -> tuple[dict[str, dict], dict[str
     for nome, sql, e_pagamento in _TORNEIRAS:
         try:
             linhas = con.execute(sql.replace("{paga}", _ob_paga(con))).fetchall()
-        except sqlite3.Error:
+        except sqlite3.Error as e:         # fonte que não respondeu é INDISPONÍVEL: dizer, nunca só pular
+            print(f"[agente_publico_reverso] fonte {nome} INDISPONÍVEL: {e}", file=sys.stderr)
             continue
         for doc, v in linhas:
             d = re.sub(r"\D", "", str(doc or ""))
