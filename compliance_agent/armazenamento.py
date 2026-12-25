@@ -461,6 +461,9 @@ def _binario_rclone() -> str:
     return os.environ.get("JFN_RCLONE") or (str(loc) if loc.exists() else (shutil.which("rclone") or str(loc)))
 
 
+# o destino nem abriu a conexão (máquina desligada); erro de cota, de permissão ou de arquivo não entra aqui
+_RX_SEM_CONEXAO = re.compile(r"couldn't (?:initialise SFTP|connect SSH)|no route to host|connection refused|dial tcp\b[^\n]*timeout", re.I)
+QUEDA_VALE_S = 600                      # por quanto tempo um destino que não abriu conexão não é tentado de novo
 RAIZ_VALE_S = 300                       # a resposta da raiz do destino vale isto: o disco pode cair no meio de um ciclo de horas
 
 
@@ -477,6 +480,7 @@ class Rclone:
     desistidos: set = field(default_factory=set)        # destinos que este ciclo desistiu de usar (fallback)
     falhas_seguidas: dict = field(default_factory=dict)
     raizes: dict = field(default_factory=dict)          # destino → (respondeu com conteúdo?, quando)
+    quedas: dict = field(default_factory=dict)          # destino → (quando não abriu conexão, erro)
 
     @staticmethod
     def args_do_remoto(args: list[str]) -> list[str]:
@@ -488,6 +492,18 @@ class Rclone:
         return args
 
     def _run(self, args: list[str], timeout: int | None = None) -> subprocess.CompletedProcess:
+        """25/12/2026, it-campo desligado: o zelador esperava a conexão falhar em cada arquivo do HD2 (1 min cada, 76 min de um
+        ciclo de 45) e nunca chegava à limpeza. Quem não abriu conexão só é tentado de novo depois de QUEDA_VALE_S."""
+        nomes = [n for n in map(nome_remoto, args) if n]
+        for n in nomes:
+            if n in self.quedas and time.monotonic() - self.quedas[n][0] < QUEDA_VALE_S:
+                return subprocess.CompletedProcess([self.binario, *args], 1, "", f"{n} sem conexão há pouco: {self.quedas[n][1]}")
+        r = self._executar(args, timeout)
+        if r.returncode and len(nomes) == 1 and (m := _RX_SEM_CONEXAO.search(r.stderr or "")):
+            self.quedas[nomes[0]] = (time.monotonic(), m.group(0))
+        return r
+
+    def _executar(self, args: list[str], timeout: int | None = None) -> subprocess.CompletedProcess:
         try:
             # o geral ANTES do específico: no rclone vale a última ocorrência. Até 25/12/2026 o pedaço de 32M do geral
             # anulava o de 512M do envio (o Drive ainda recusou com 512M naquele dia: a causa da recusa é outra)
