@@ -361,6 +361,11 @@ async def ler_documento_sei(url: str, usar_cache: bool = True) -> str:
 
 # ── Análise de processo ───────────────────────────────────────────────────────
 
+# as 3.000 primeiras letras são capa e despacho de rotina; o que se pergunta está no meio (25/12/2026)
+_KW_PROCESSO = ("objeto", "contratad", "cnpj", "valor", "r$", "sem contrato", "ajuste de contas", "dispensa", "inexigib", "aditivo",
+                "glosa", "irregular", "prorroga", "emergenc", "parecer", "ressalva")
+
+
 async def analisar_processo_sei(
     numero_sei: str,
     session: Session,
@@ -421,6 +426,7 @@ async def analisar_processo_sei(
     resumo_llm = ""
     if usar_llm_gratis and texto_completo:
         try:
+            from compliance_agent.direcionamento_cerebro import _trechos_relevantes
             from compliance_agent.llm.free_llm import best_free_chat_async
             resumo_llm = await best_free_chat_async(
                 prompt=(
@@ -431,7 +437,7 @@ async def analisar_processo_sei(
                     "4. Possíveis irregularidades\n\n"
                     f"Número SEI: {numero_sei}\n"
                     f"Tipo: {processo.get('tipo', '')}\n"
-                    f"Conteúdo:\n{texto_completo[:3000]}"
+                    f"Conteúdo:\n{_trechos_relevantes(texto_completo, _KW_PROCESSO, 6000)}"
                 ),
                 fallback="Análise LLM não disponível.",
             )

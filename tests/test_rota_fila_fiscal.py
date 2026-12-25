@@ -151,10 +151,13 @@ def test_ranking_calcula_uma_vez_e_falha_nao_entra_no_cache(monkeypatch, tmp_pat
 
     def falso(*a, **k):
         chamadas.append(a)
-        return types.SimpleNamespace(returncode=saida["rc"], stdout="  1. [ 9 pts] 080002/000001/2026 (alto) — x\n")
+        return types.SimpleNamespace(returncode=saida["rc"], stdout="  1. [ 9 pts] 080002/000001/2026 (alto) — x\n",
+                                     stderr="\n1234 processos avaliados · 7 com achado forte (≥5 pts)\n")
     monkeypatch.setattr(subprocess, "run", falso)
     assert api_fiscal_fila(limite=7).status_code == 503        # falhou: 503 e nada guardado
     saida["rc"] = 0
     assert api_fiscal_fila(limite=7).status_code == 200
     assert api_fiscal_fila(limite=7).status_code == 200
+    d = __import__("json").loads(api_fiscal_fila(limite=7).body)
+    assert d["total"] == 1234 and len(d["itens"]) == 1         # o total é o do ranking, não o da lista cortada
     assert len(chamadas) == 2                                  # a falha + UM cálculo; o 3º veio do cache
