@@ -58,6 +58,15 @@ def _valor_br(s: str) -> float:
     return float(s.replace(".", "").replace(",", "."))
 
 
+# o nome do ÓRGÃO também tem " e " ("Desenvolvimento Social e Direitos Humanos", "Águas e Esgotos"): cortar no primeiro
+# grudava o fim do órgão na empresa (415 TACs até 25/12/2026)
+_RE_RESTO_DO_ORGAO = re.compile(
+    r"(?:DIREITOS\s+HUMANOS|ESGOTOS|(?:[AÀ]\s+)?ADOLESC[ÊE]NCIA|EDUCA[ÇC][ÃA]O\s+SUPERIOR\s+A\s+DIST|FORMA[ÇC][ÃA]O\s+DE\s+SERVIDORES|"
+    r"DEFESA\s+DO\s+CONSUMIDOR|MEDIDAS\s+DO\s+ESTADO|OBRAS\s+P[ÚU]BLICAS|SUSTENTABILIDADE|LOG[ÍI]STICA\s*-|ECONOMIA\s+CRIATIVA|INOVA[ÇC][ÃA]O,|"
+    r"SANEAMENTO\s+B[ÁA]SICO\s+DO\s+ESTADO|DO\s+SOM\s+DO\s+RIO)", re.I)
+_RE_E = re.compile(r",?\s+e\s+(?:a\s+empresa\s+|a\s+|o\s+)?(?=[A-ZÀ-Ú0-9])", re.I)
+
+
 def _partes(seg: str) -> tuple[str | None, str | None]:
     m = _RE_PARTES.search(seg)
     if not m:
@@ -66,13 +75,15 @@ def _partes(seg: str) -> tuple[str | None, str | None]:
     # "Fundação Saúde do Estado do Rio de Janeiro e a empresa X" / "… e X LTDA"
     # "Estado do RJ, através da Secretaria X, e EMPRESA" / "Fundação Y e a empresa Z" / "… e a Z LTDA"
     # a SEEDUC publica em CAIXA ALTA ("…, E A EMPRESA AGILE…"): o divisor tem de ser case-insensitive
-    div = re.split(r",?\s+e\s+(?:a\s+empresa\s+|a\s+|o\s+)?(?=[A-ZÀ-Ú0-9])", p, maxsplit=1, flags=re.I)
-    if len(div) == 2:
+    cortes = list(_RE_E.finditer(p))
+    corte = next((m for m in cortes if not _RE_RESTO_DO_ORGAO.match(p, m.end())), cortes[0] if cortes else None)
+    if corte:
+        div = [p[:corte.start()], p[corte.end():]]
         orgao = div[0]
         m2 = re.search(r"(?:atrav[ée]s|por\s+interm[ée]dio)\s+d[aeo]s?\s+(.+)$", orgao, re.I)
         if m2:
             orgao = m2.group(1)
-        forn = re.split(r",?\s*CNPJ\b", div[1], maxsplit=1, flags=re.I)[0]   # o CNPJ tem campo próprio
+        forn = re.split(r",?\s*(?:inscrit[ao]\s+no\s+)?CNPJ\b|,?\s*inscrit[ao]\s+no\s*$", div[1], maxsplit=1, flags=re.I)[0]   # o CNPJ tem campo próprio
         return orgao.strip(" ,")[:120], forn.strip(" .,")[:120]
     return p[:120], None
 
@@ -131,25 +142,20 @@ def extrair_tacs(texto: str) -> list[dict]:
 def materializar() -> dict:
     con = sqlite3.connect(DB, timeout=120)
     con.execute("PRAGMA busy_timeout=120000")
-    con.executescript("""
-        DROP TABLE IF EXISTS doerj_tac;
-        CREATE TABLE doerj_tac (
-            data_doe TEXT, numero_tac TEXT, orgao TEXT, fornecedor TEXT, cnpj TEXT, valor REAL, processo TEXT,
-            objeto TEXT, data_assinatura TEXT, id_publicacao INTEGER, gerado_em TEXT
-        );
-        CREATE INDEX ix_doerj_tac_forn ON doerj_tac(fornecedor);
-    """)
     agora = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    n = 0
     rows = con.execute("SELECT id, data_publicacao, texto FROM publicacoes_doerj "
                        "WHERE texto LIKE '%Ajuste de Con%'").fetchall()
+    # lê tudo antes de tocar na tabela: o painel não pode vê-la vazia nem o banco ficar preso durante a leitura
+    novos = [(str(data), r["numero_tac"], r["orgao"], r["fornecedor"], r["cnpj"], r["valor"], r["processo"], r["objeto"],
+              r["data_assinatura"], pid, agora) for pid, data, texto in rows for r in extrair_tacs(texto)]
+    n = len(novos)
+    con.execute("""CREATE TABLE IF NOT EXISTS doerj_tac (
+            data_doe TEXT, numero_tac TEXT, orgao TEXT, fornecedor TEXT, cnpj TEXT, valor REAL, processo TEXT,
+            objeto TEXT, data_assinatura TEXT, id_publicacao INTEGER, gerado_em TEXT)""")
+    con.execute("CREATE INDEX IF NOT EXISTS ix_doerj_tac_forn ON doerj_tac(fornecedor)")
     with con:
-        for pid, data, texto in rows:
-            for r in extrair_tacs(texto):
-                con.execute("INSERT INTO doerj_tac VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                            (str(data), r["numero_tac"], r["orgao"], r["fornecedor"], r["cnpj"], r["valor"], r["processo"],
-                             r["objeto"], r["data_assinatura"], pid, agora))
-                n += 1
+        con.execute("DELETE FROM doerj_tac")
+        con.executemany("INSERT INTO doerj_tac VALUES (?,?,?,?,?,?,?,?,?,?,?)", novos)
     conc = concordancia_siafe(con)
     gravar_meta(con, conc, n)
     con.close()

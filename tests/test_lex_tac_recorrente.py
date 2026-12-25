@@ -2,7 +2,7 @@
 """Lex: TAC como rotina vira achado estrutural graduado por quantidade/valor (Decreto 47.283/2020, art. 4º, III)."""
 from __future__ import annotations
 
-from compliance_agent.lex_conflito import _tokens_tac, achado_tac_recorrente
+from compliance_agent.lex_conflito import achado_tac_recorrente
 
 
 def _tac(d, v, org="Fundação Saúde do Estado do Rio de Janeiro"):
@@ -22,10 +22,25 @@ def test_tres_tacs_grave_3_e_seis_ou_dez_milhoes_grave_4():
     assert achado_tac_recorrente([_tac("2026-01-02", 4e6), _tac("2026-02-02", 4e6), _tac("2026-03-02", 4e6)])["grav"] == 4
 
 
-def test_tokens_do_nome_ignoram_forma_juridica():
-    assert _tokens_tac("CMP - CAMPOS CLÍNICA MÉDICA E PEDIÁTRICA LTDA") == ["CMP", "CAMPOS"]
-    assert _tokens_tac("AGILE CORP SERVIÇOS ESPECIALIZADOS LTDA") == ["AGILE", "CORP"]
-    assert _tokens_tac("LTDA") == []
+def test_tac_de_outra_empresa_nao_entra_no_parecer(tmp_path, monkeypatch):
+    """25/12/2026: casava pelas duas primeiras palavras; 136 de 527 empresas recebiam TAC alheio."""
+    import sqlite3
+    from compliance_agent import lex_conflito as LC
+    db = tmp_path / "c.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE doerj_tac (data_doe, numero_tac, orgao, valor, processo, fornecedor, cnpj)")
+    con.execute("CREATE TABLE doerj_tac_sinal (fornecedor, cnpj, sinal, grau, detalhe)")
+    con.executemany("INSERT INTO doerj_tac VALUES (?,?,'SES',1.0,'',?,NULL)", [
+        ("2026-01-01", "1", "MED RIO SERVIÇOS MÉDICOS LTDA"), ("2026-01-02", "2", "Med Rio Servicos Medicos Ltda, inscrita no"),
+        ("2026-01-03", "3", "MED RIO EMERGENCIAS LTDA"), ("2026-01-04", "4", "MEDRIO NOVA RAZAO LTDA")])
+    con.executemany("INSERT INTO doerj_tac_sinal VALUES (?,?,'capital_infimo','🟡','x')", [
+        ("MED RIO SERVIÇOS MÉDICOS LTDA", "11111111000111"), ("MEDRIO NOVA RAZAO LTDA", "11111111000111"), ("MED RIO EMERGENCIAS LTDA", "22222222000122")])
+    con.commit()
+    monkeypatch.setattr(LC, "_resolver_db", lambda: db)
+    assert [t["numero"] for t in LC.tacs_do_fornecedor("11.111.111/0001-11", "MED RIO SERVICOS MEDICOS")] == ["1", "2", "4"]
+    assert [t["numero"] for t in LC.tacs_do_fornecedor(None, "MED RIO EMERGÊNCIAS LTDA")] == ["3"]
+    assert LC.tacs_do_fornecedor(None, "MED RIO LTDA") == []
+    assert len(LC.sinais_tac_do_fornecedor("MED RIO SERVICOS MEDICOS")) == 1      # repetido por grafia, contado uma vez
 
 
 def test_cruzamentos_entram_na_obs_quando_existem():

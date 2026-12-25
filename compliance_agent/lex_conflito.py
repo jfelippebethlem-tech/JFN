@@ -18,6 +18,7 @@ Uso:
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import sqlite3
@@ -26,6 +27,7 @@ import unicodedata
 from compliance_agent.cruzamentos_intel import _ob_paga
 from compliance_agent.database.datas_iso import expr_iso
 from compliance_agent.database.models import _resolver_db
+from compliance_agent.nome_empresa import nome_empresa
 
 
 logger = logging.getLogger(__name__)
@@ -322,44 +324,41 @@ def achado_socio_agente(socios: list[dict]) -> dict | None:
 
 
 # ── TAC recorrente (D.O. do Estado × fornecedor) — 10/09/2026 ─────────────────────────────────
-_GENERICOS_TAC = {"LTDA", "EIRELI", "SERVICOS", "MEDICOS", "MEDICA", "SAUDE", "DISTRIBUIDORA", "COMERCIO",
-                  "HOSPITALAR", "PRODUTOS", "CLINICA", "SOCIEDADE", "SIMPLES", "EPP", "ME", "SA", "S/A"}
 
 
-def _tokens_tac(nome: str | None) -> list[str]:
-    return [t for t in _norm_nome(nome or "").split() if len(t) >= 3 and t not in _GENERICOS_TAC][:2]
+def _grafias_tac(con: sqlite3.Connection, cnpj: str, nome: str | None) -> list[str]:
+    """Como o fornecedor aparece no Diário: o mesmo nome (`nome_empresa`) e as grafias já ligadas ao CNPJ em `doerj_tac_sinal`.
+
+    Casava pelas duas primeiras palavras do nome: 136 de 527 empresas recebiam no parecer TAC de outra (25/12/2026)."""
+    chave = nome_empresa(nome)
+    grafias = {f for (f,) in con.execute("SELECT DISTINCT fornecedor FROM doerj_tac WHERE fornecedor IS NOT NULL") if chave and nome_empresa(f) == chave}
+    try:
+        dono = dict(con.execute("SELECT DISTINCT fornecedor, substr(cnpj, 1, 8) FROM doerj_tac_sinal WHERE cnpj IS NOT NULL"))
+    except sqlite3.OperationalError:
+        return sorted(grafias)
+    raizes = {cnpj[:8]} if len(cnpj) == 14 else {dono[f] for f in grafias if f in dono}
+    # homônimo com CNPJ provado de outra raiz sai; a mesma empresa com outra grafia entra
+    return sorted({f for f in grafias if dono.get(f) is None or dono[f] in raizes} | {f for f, r in dono.items() if r in raizes})
 
 
 def tacs_do_fornecedor(cnpj: str | None, nome: str | None) -> list[dict]:
-    """Termos de Ajuste de Contas publicados no DOERJ (tabela `doerj_tac`) para este fornecedor.
-    Casa por CNPJ quando o extrato o publicou (raro) e, senão, pelos 2 primeiros tokens distintivos do
-    nome — o mesmo casamento do `doerj_tac_favorecimento`. Vazio = nada casou OU base ausente."""
+    """Termos de Ajuste de Contas publicados no DOERJ (tabela `doerj_tac`) para este fornecedor: pelo CNPJ quando o
+    extrato o publicou (raro) e pelas grafias do nome (`_grafias_tac`). Vazio = nada casou OU base ausente."""
     _DB = _resolver_db()
     if not _DB.exists():
         return []
-    toks = _tokens_tac(nome)
     dig = _digits(cnpj or "")
-    if not toks and len(dig) != 14:
-        return []
     con = sqlite3.connect(f"file:{_DB}?mode=ro", uri=True, timeout=30)
     try:
-        # O upper() do SQLite não dobra acento ('GESTÃO' ≠ 'GESTAO'): busca pelo 1º token e confere o resto em
-        # Python com o nome normalizado (a TUISE sumia do Lex por isso — 10/09).
-        cond, args = [], []
-        if len(dig) == 14:
-            cond.append("cnpj = ?"); args.append(dig)
-        if toks:
-            cond.append("upper(fornecedor) LIKE ?"); args.append(f"%{toks[0]}%")
+        grafias = _grafias_tac(con, dig, nome)
         rows = con.execute(
-            "SELECT data_doe, numero_tac, orgao, valor, processo, fornecedor FROM doerj_tac WHERE " + " OR ".join(cond) +
-            # sem LIMIT: cortava antes de conferir o nome e sumia com os TAC mais novos
-            " ORDER BY data_doe", args).fetchall()
+            "SELECT data_doe, numero_tac, orgao, valor, processo FROM doerj_tac WHERE fornecedor IN (SELECT value FROM json_each(?)) "
+            "OR (length(?) = 14 AND cnpj = ?) ORDER BY data_doe", (json.dumps(grafias), dig, dig)).fetchall()
     except sqlite3.Error as exc:
         logger.debug("doerj_tac indisponível para %s: %s", cnpj, exc)
         return []
     finally:
         con.close()
-    rows = [r for r in rows if all(t in _norm_nome(r[5] or "") for t in toks)] if toks else rows
     return [{"data": r[0], "numero": r[1] or "", "orgao": r[2] or "", "valor": r[3], "processo": r[4] or ""} for r in rows]
 
 
@@ -367,18 +366,18 @@ def _moeda(v: float) -> str:
     return f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def sinais_tac_do_fornecedor(nome: str | None) -> list[dict]:
-    """Sinais do cruzamento TAC × favorecimento (`doerj_tac_sinal`, tools/doerj_tac_favorecimento) para o nome."""
+def sinais_tac_do_fornecedor(nome: str | None, cnpj: str | None = None) -> list[dict]:
+    """Sinais do cruzamento TAC × favorecimento (`doerj_tac_sinal`, tools/doerj_tac_favorecimento) para o fornecedor."""
     _DB = _resolver_db()
-    toks = _tokens_tac(nome)
-    if not _DB.exists() or not toks:
+    if not _DB.exists():
         return []
     con = sqlite3.connect(f"file:{_DB}?mode=ro", uri=True, timeout=30)
     try:
+        # a tabela repete os sinais da empresa em cada grafia do nome
         rows = con.execute(
-            "SELECT sinal, grau, detalhe, fornecedor FROM doerj_tac_sinal WHERE sinal NOT IN ('sem_sinal','cnpj_nao_localizado') "
-            "AND upper(fornecedor) LIKE ? ORDER BY grau <> '🔴', sinal", (f"%{toks[0]}%",)).fetchall()
-        rows = [r for r in rows if all(t in _norm_nome(r[3] or "") for t in toks)][:8]
+            "SELECT DISTINCT sinal, grau, detalhe FROM doerj_tac_sinal WHERE sinal NOT IN ('sem_sinal','cnpj_nao_localizado') "
+            "AND fornecedor IN (SELECT value FROM json_each(?)) ORDER BY grau <> '🔴', sinal",
+            (json.dumps(_grafias_tac(con, _digits(cnpj or ""), nome)),)).fetchall()
     except sqlite3.Error as exc:
         logger.debug("doerj_tac_sinal indisponível: %s", exc)
         return []

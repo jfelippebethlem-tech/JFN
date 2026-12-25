@@ -119,3 +119,15 @@ def test_mencao_dentro_do_objeto_nao_abre_extrato_e_caixa_alta_separa_as_partes(
     assert r["cnpj"] == "00801512000157"
     assert r["valor"] == 15648509.04
     assert r["processo"] == "SEI-030001/040129/2026"
+
+
+def test_orgao_com_e_no_nome_nao_gruda_na_empresa():
+    def partes(p):
+        (r,) = extrair_tacs(f"INSTRUMENTO: Termo de Ajuste de Contas nº 1/2026. PARTES: {p}. OBJETO: serviço. VALOR: R$ 1,00")
+        return r["orgao"], r["fornecedor"], r["cnpj"]
+    assert partes("SECRETARIA DE ESTADO DE DESENVOLVIMENTO SOCIAL E DIREITOS HUMANOS E A EMPRESA CM DISTRIBUIDORA, SERVIÇOS E LOCAÇÕES LTDA, "
+                  "inscrita no CNPJ: 26.725.081/0001-80") == (
+        "SECRETARIA DE ESTADO DE DESENVOLVIMENTO SOCIAL E DIREITOS HUMANOS", "CM DISTRIBUIDORA, SERVIÇOS E LOCAÇÕES LTDA", "26725081000180")
+    assert partes("Secretaria de Estado de Desenvolvimento Social e Direitos Humanos (SEDSODH) e Associação Lar Santa Catarina")[1] == "Associação Lar Santa Catarina"
+    # controle negativo: o " e " do nome da EMPRESA não é corte
+    assert partes("Fundação Saúde do Estado do Rio de Janeiro e a CARDIOMED SERV. DE LOC. E MANUT. LTDA")[1] == "CARDIOMED SERV. DE LOC. E MANUT. LTDA"

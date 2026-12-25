@@ -33,11 +33,13 @@ import time
 import unicodedata
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from difflib import SequenceMatcher
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO))
 from compliance_agent.database.datas_iso import expr_iso  # noqa: E402
+from compliance_agent.nome_empresa import nome_empresa  # noqa: E402
 from compliance_agent.reporting.intel_base import moeda  # noqa: E402
 
 DB = _REPO / "data" / "compliance.db"
@@ -61,19 +63,81 @@ def _like(col: str, toks: list[str]) -> str:
     return " AND ".join(f"{col} LIKE '%{t}%'" for t in toks) or "0"
 
 
-def resolver_cnpj(con: sqlite3.Connection, fornecedor: str) -> str | None:
-    toks = tokens(fornecedor)
-    if not toks:
-        return None
-    for tabela, col_nome, col_cnpj in (("contratos_tcerj", "fornecedor", "cnpj"), ("socios_fornecedor", "razao", "cnpj")):
-        rows = con.execute(f"SELECT {col_cnpj} FROM {tabela} WHERE {_like(col_nome, toks)} AND {col_cnpj} IS NOT NULL").fetchall()
-        c = Counter(re.sub(r"\D", "", r[0]) for r in rows if r[0])
-        c.pop("", None)
-        if c:
-            cnpj, n = c.most_common(1)[0]
-            if len(cnpj) == 14:
-                return cnpj
-    return None
+def _parecidos(a: str, b: str) -> bool:
+    """Para o credor pago no PRÓPRIO processo: tolera abreviação e erro de digitação, não outra empresa."""
+    return bool(a and b) and (SequenceMatcher(None, a, b).ratio() >= 0.75 or (min(len(a), len(b)) >= 10 and (a in b or b in a)))
+
+
+def _um_so(c: Counter) -> str | None:
+    """O CNPJ mais citado, se todos são da mesma raiz (nome em duas raízes = homônimo: não se escolhe)."""
+    return c.most_common(1)[0][0] if len({x[:8] for x in c}) == 1 else None
+
+
+def empresas_dos_tacs(con: sqlite3.Connection, min_tac: int) -> list[dict]:
+    """Fornecedores de TAC agrupados por EMPRESA: [{fornecedor, grafias, cnpj, n, soma}], do maior número de TACs ao menor.
+
+    CNPJ só com prova: o nome é igual ao de um credor, contratado ou empresa da base, ou é o do credor pago pela OB no
+    processo do TAC. Até 25/12/2026 valia a 1ª empresa com as DUAS primeiras palavras do nome: 147 de 730 CNPJs não eram
+    do nome (27 fornecedores com o mesmo), e cada grafia contava como empresa. Nome diferente do credor só vale quando a OB
+    paga o MESMO CNPJ em 3+ processos e 80% deles (a Bravo Engenharia é paga, em 190 de 199, no CNPJ da Bravo Assessoria)."""
+    por_nome: dict[str, Counter] = defaultdict(Counter)
+    for sql in ("SELECT fornecedor, cnpj, count(*) FROM contratos_tcerj GROUP BY 1, 2",
+                "SELECT razao, cnpj, count(*) FROM socios_fornecedor GROUP BY 1, 2",
+                "SELECT razao_social, cnpj, 1 FROM empresas",
+                "SELECT nome_credor, credor, count(*) FROM ob_orcamentaria_siafe GROUP BY 1, 2"):
+        try:
+            for nome, doc, n in con.execute(sql):
+                doc = re.sub(r"\D", "", str(doc or ""))
+                if len(doc) == 14 and nome:
+                    por_nome[nome_empresa(nome)][doc] += n
+        except sqlite3.OperationalError as e:
+            if "no such table" not in str(e):
+                raise
+    grupos: dict[str, dict] = {}
+    for f, n, soma in con.execute("SELECT fornecedor, count(*), coalesce(sum(valor), 0) FROM doerj_tac WHERE fornecedor IS NOT NULL "
+                                  "GROUP BY 1 ORDER BY 2 DESC"):
+        g = grupos.setdefault(nome_empresa(f) or f, {"fornecedor": f, "grafias": [], "n": 0, "soma": 0.0, "publicados": Counter(), "pagos": Counter(), "credores": Counter()})
+        g["grafias"].append(f)
+        g["n"] += n
+        g["soma"] += soma
+    for f, doc, n in con.execute("SELECT fornecedor, cnpj, count(*) FROM doerj_tac WHERE fornecedor IS NOT NULL AND length(cnpj) = 14 GROUP BY 1, 2"):
+        grupos[nome_empresa(f) or f]["publicados"][doc] += n
+    try:
+        for f, doc, nome, _ in con.execute("SELECT DISTINCT t.fornecedor, o.credor, o.nome_credor, t.processo FROM doerj_tac t JOIN ob_orcamentaria_siafe o "
+                                        "ON o.processo = t.processo WHERE t.fornecedor IS NOT NULL AND length(o.credor) = 14 AND o.credor NOT GLOB '*[^0-9]*'"):
+            k = nome_empresa(f) or f
+            if not re.search(r"\bBANCO\b|CAIXA ECONOMICA", norm(nome)):     # crédito cedido: quem recebe é o banco
+                grupos[k]["credores"][doc] += 1
+            if _parecidos(k, nome_empresa(nome)):
+                grupos[k]["pagos"][doc] += 1
+    except sqlite3.OperationalError as e:
+        if "no such table" not in str(e):
+            raise
+    empresas: dict[str, dict] = {}
+    for k, g in grupos.items():
+        publicados, pagos, credores = g.pop("publicados"), g.pop("pagos"), g.pop("credores")
+        dono, n_dono = credores.most_common(1)[0] if credores else (None, 0)
+        g["cnpj"] = (_um_so(publicados) or _um_so(por_nome.get(k, Counter())) or _um_so(pagos)
+                     or (dono if n_dono >= 3 and n_dono >= 0.8 * sum(credores.values()) else None))
+        e = empresas.setdefault(g["cnpj"][:8] if g["cnpj"] else k, {**g, "grafias": [], "n": 0, "soma": 0.0})
+        e["grafias"] += g["grafias"]
+        e["n"] += g["n"]
+        e["soma"] = round(e["soma"] + g["soma"], 2)
+    return sorted((e for e in empresas.values() if e["n"] >= min_tac), key=lambda e: -e["n"])
+
+
+def emergencias_por_empresa(con: sqlite3.Connection) -> dict[str, dict]:
+    """Compras diretas por emergência de cada empresa (`nome_empresa`): processos, soma e anos. A tabela tem uma linha por
+    ITEM, com o valor do processo repetido em todas (R$ 41 bi somados por linha, R$ 19,7 bi por processo)."""
+    out: dict[str, dict] = {}
+    for nome, valor, ano in con.execute(
+            "SELECT fornecedor, max(valor), max(ano_processo) FROM compras_diretas_tcerj WHERE fornecedor IS NOT NULL AND (afastamento LIKE '%merg%' "
+            "OR enquadramento_legal LIKE '%VIII%' OR enquadramento_legal LIKE '%inciso IV%') GROUP BY processo, fornecedor"):
+        e = out.setdefault(nome_empresa(nome), {"n": 0, "soma": 0.0, "anos": []})
+        e["n"] += 1
+        e["soma"] = round(e["soma"] + (valor or 0), 2)
+        e["anos"] = sorted({*e["anos"], ano} - {None})
+    return out
 
 
 def grau_agente(orgao: str | None) -> str:
@@ -217,7 +281,7 @@ def previsto_no_pca(con: sqlite3.Connection, orgao: str | None, objeto: str | No
 
 def sinais_de(con: sqlite3.Connection, cnpj: str | None, fornecedor: str, n_tac: int, soma_tac: float,
               socios_por_nome: dict[str, set[str]], doadores: dict[str, list[tuple]] | None = None,
-              periodos_tac: list[tuple[str, str]] | None = None) -> list[dict]:
+              periodos_tac: list[tuple[str, str]] | None = None, emergencia: dict | None = None) -> list[dict]:
     out: list[dict] = []
     toks = tokens(fornecedor)
     if cnpj:
@@ -346,14 +410,11 @@ def sinais_de(con: sqlite3.Connection, cnpj: str | None, fornecedor: str, n_tac:
                         "detalhe": f"{ma['n_adversos']} notícia(s) com termo de risco: " +
                                    "; ".join(f"{a.get('titulo','')[:70]} ({(a.get('data') or '')[:16]})" for a in adv),
                         "evidencia": {"adversos": adv, "fonte": ma.get("_fonte")}})
-    if toks:
-        e = con.execute(f"SELECT count(*), round(sum(valor),2), min(ano_processo), max(ano_processo) FROM compras_diretas_tcerj "
-                        f"WHERE {_like('fornecedor', toks)} AND (afastamento LIKE '%merg%' OR enquadramento_legal LIKE '%VIII%' "
-                        f"OR enquadramento_legal LIKE '%inciso IV%')").fetchone()
-        if e and e[0] and e[0] >= 3:
-            out.append({"sinal": "emergencia_recorrente", "grau": "🟡",
-                        "detalhe": f"{e[0]} compras diretas por emergência ({e[2]}→{e[3]}) somando {moeda(e[1] or 0)} — além dos {n_tac} TAC",
-                        "evidencia": {"n": e[0], "soma": e[1], "anos": [e[2], e[3]]}})
+    if emergencia and emergencia["n"] >= 3:
+        anos = emergencia["anos"] or ["?"]
+        out.append({"sinal": "emergencia_recorrente", "grau": "🟡",
+                    "detalhe": f"{emergencia['n']} compras diretas por emergência ({anos[0]}→{anos[-1]}) somando {moeda(emergencia['soma'])} — além dos {n_tac} TAC",
+                    "evidencia": {"n": emergencia["n"], "soma": emergencia["soma"], "anos": [anos[0], anos[-1]]}})
     return out
 
 
@@ -365,13 +426,12 @@ def materializar(min_tac: int = 3) -> dict:
         con.execute(f"CREATE INDEX IF NOT EXISTS ix_{t}_doc_limpo ON {t}(replace(replace(replace({c},'.',''),'/',''),'-',''))")
     con.commit()
     _midia_gasto[0] = 0.0
-    forns = con.execute("SELECT fornecedor, count(*), round(sum(valor),2) FROM doerj_tac WHERE fornecedor IS NOT NULL "
-                        "GROUP BY 1 HAVING count(*) >= ? ORDER BY 2 DESC", (min_tac,)).fetchall()
-    cnpj_de = {f: resolver_cnpj(con, f) for f, _, _ in forns}
+    forns = empresas_dos_tacs(con, min_tac)
+    emergencias = emergencias_por_empresa(con)
     # rede de sócios só entre os fornecedores de TAC (o que interessa é a ligação entre eles)
     socios_por_nome: dict = defaultdict(set)
     socios_por_nome["_por_socio"] = defaultdict(set)
-    cnpjs = [c for c in cnpj_de.values() if c]
+    cnpjs = [e["cnpj"] for e in forns if e["cnpj"]]
     for cnpj in cnpjs:
         for (s,) in con.execute("SELECT socio_nome_norm FROM socios_fornecedor WHERE replace(replace(replace(cnpj,'.',''),'/',''),'-','')=?", (cnpj,)):
             if s and len(s) > 8:
@@ -389,25 +449,28 @@ def materializar(min_tac: int = 3) -> dict:
     # UMA transação por fornecedor, não uma para o laço inteiro: com a mídia adversa (~20 s por alvo, fonte
     # externa) o laço leva ~50 min, e um `with con:` em volta dele segurava o lock de ESCRITA do banco esse
     # tempo todo — o servidor e os outros crons batiam em 'database is locked' (12/09/2026).
-    for f, n, soma in forns:
-        cnpj = cnpj_de[f]
+    for e in forns:
+        cnpj, n, soma = e["cnpj"], e["n"], e["soma"]
         if not cnpj:
             nao_res += 1
-        periodos = periodos_dos_tacs(o for (o,) in con.execute("SELECT objeto FROM doerj_tac WHERE fornecedor=?", (f,)))
-        sinais = sinais_de(con, cnpj, f, n, soma or 0, socios_por_nome, doadores, periodos_tac=periodos)
-        with con:
-            if cnpj and not sinais:      # linha-âncora: o CNPJ resolvido fica materializado mesmo sem sinal
-                con.execute("INSERT INTO doerj_tac_sinal_novo VALUES (?,?,?,?,?,?,?,?,?)",
-                            (f, cnpj, n, soma, "sem_sinal", "⚪", "nenhum cruzamento positivo — não é atestado", "{}", agora))
-            for s in sinais:
-                con.execute("INSERT INTO doerj_tac_sinal_novo VALUES (?,?,?,?,?,?,?,?,?)",
-                            (f, cnpj, n, soma, s["sinal"], s["grau"], s["detalhe"], json.dumps(s["evidencia"], ensure_ascii=False), agora))
-                n_sin += 1
-                por_sinal[s["sinal"]] += 1
-            if not cnpj:
-                con.execute("INSERT INTO doerj_tac_sinal_novo VALUES (?,?,?,?,?,?,?,?,?)",
-                            (f, None, n, soma, "cnpj_nao_localizado", "⚪", "nome não casou em contratos_tcerj nem socios_fornecedor — sem cruzamento possível",
-                             "{}", agora))
+        periodos = periodos_dos_tacs(o for f in e["grafias"] for (o,) in con.execute("SELECT objeto FROM doerj_tac WHERE fornecedor=?", (f,)))
+        emergencia = max((emergencias.get(nome_empresa(f), {"n": 0}) for f in e["grafias"]), key=lambda x: x["n"])
+        sinais = sinais_de(con, cnpj, e["fornecedor"], n, soma, socios_por_nome, doadores, periodos_tac=periodos, emergencia=emergencia)
+        # uma linha por GRAFIA, com os totais da empresa: o painel e o Lex procuram pelo nome como saiu no Diário
+        for f in e["grafias"]:
+            with con:
+                if cnpj and not sinais:      # linha-âncora: o CNPJ resolvido fica materializado mesmo sem sinal
+                    con.execute("INSERT INTO doerj_tac_sinal_novo VALUES (?,?,?,?,?,?,?,?,?)",
+                                (f, cnpj, n, soma, "sem_sinal", "⚪", "nenhum cruzamento positivo — não é atestado", "{}", agora))
+                for s in sinais:
+                    con.execute("INSERT INTO doerj_tac_sinal_novo VALUES (?,?,?,?,?,?,?,?,?)",
+                                (f, cnpj, n, soma, s["sinal"], s["grau"], s["detalhe"], json.dumps(s["evidencia"], ensure_ascii=False), agora))
+                    n_sin += 1
+                    por_sinal[s["sinal"]] += 1
+                if not cnpj:
+                    con.execute("INSERT INTO doerj_tac_sinal_novo VALUES (?,?,?,?,?,?,?,?,?)",
+                                (f, None, n, soma, "cnpj_nao_localizado", "⚪", "nome sem par único nas bases e sem credor pago no processo — sem cruzamento possível",
+                                 "{}", agora))
     with con:
         con.executescript("""
             DROP TABLE IF EXISTS doerj_tac_sinal;
@@ -423,7 +486,7 @@ def resumo(top: int = 20) -> list[dict]:
     rows = con.execute(
         "SELECT fornecedor, cnpj, n_tac, soma_tac, group_concat(grau || ' ' || sinal, ' · '), "
         "sum(grau='🔴') vermelhos, count(*) n FROM doerj_tac_sinal WHERE sinal NOT IN ('cnpj_nao_localizado','sem_sinal') "
-        "GROUP BY 1,2,3,4 ORDER BY vermelhos DESC, n DESC, soma_tac DESC LIMIT ?", (top,)).fetchall()
+        "GROUP BY coalesce(cnpj, fornecedor) ORDER BY vermelhos DESC, n DESC, soma_tac DESC LIMIT ?", (top,)).fetchall()
     con.close()
     return [dict(zip(("fornecedor", "cnpj", "n_tac", "soma_tac", "sinais", "vermelhos", "n"), r)) for r in rows]
 

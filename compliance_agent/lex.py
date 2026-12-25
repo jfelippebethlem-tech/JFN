@@ -287,7 +287,7 @@ def _analise(ctx: dict, ler_sei: bool | None = None) -> dict:
             from compliance_agent.lex_conflito import achado_tac_recorrente, sinais_tac_do_fornecedor, tacs_do_fornecedor
             _tacs = tacs_do_fornecedor(cnpj, ctx.get("nome"))
             investigacao["tacs_doerj"] = _tacs
-            _sin = sinais_tac_do_fornecedor(ctx.get("nome")) if _tacs else []
+            _sin = sinais_tac_do_fornecedor(ctx.get("nome"), cnpj) if _tacs else []
             investigacao["tacs_sinais"] = _sin
             if (_ach := achado_tac_recorrente(_tacs, _sin)):
                 ach_estrutural.append(_ach)
