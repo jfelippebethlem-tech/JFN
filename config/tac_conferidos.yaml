@@ -14,3 +14,5 @@
    nota: 'Granmed, HEER, agosto/2026: o contrato 2025005440 é de equipamentos oftalmológicos; a NF 64 cobra 8 monitores multiparâmetros.'}
 - {regra: pago_com_atraso, processos: [080001/003792/2026], resultado: confirmado, em: 2026-12-25,
    nota: 'O termo paga diárias de UTI neonatal acima do quantitativo do credenciamento 010/2024, que estava em vigor (11/06/2024 a 10/06/2025); a área de compras dispensou a pesquisa de preços; sindicância no processo 080001/008325/2026.'}
+- {regra: dois_termos_no_mes, processos: [080007/019074/2022, 080007/000343/2023], resultado: explicado, em: 2026-12-25,
+   nota: 'Guerreiro, UPAs Nova Iguaçu I e II, dezembro/2022: a NF 57 cobre 1 a 15/12 e a NF 58, 16 a 31/12.'}
