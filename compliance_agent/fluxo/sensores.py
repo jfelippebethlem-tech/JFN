@@ -982,6 +982,33 @@ def rotinas_paradas(c) -> Leitura:
                    rotulos={"paradas": ruins, "esperando_cota": [i for i, ia, _ in r if ia]})
 
 
+_RX_PASSO_RC = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d)[^\]]*\] (?:\[[\w.-]+\] )?([^=/\n]{1,60}?)[ :(]+rc=(-?\d+)", re.M)
+PASSO_JANELA_S = 3 * 86400
+
+
+def g_passos(ctx: Ctx) -> list[Leitura]:
+    """Passo de script que terminou em erro com a rotina dada como feita: os `.sh` escrevem «[data] passo rc=N» em data/*.log
+    e seguem adiante. 25/12/2026: dois sweeps quebravam desde 28/11 e os sinais de TAC não saíam desde 5/12, sem aviso."""
+    corte = ctx.agora.timestamp() - PASSO_JANELA_S
+    ruins, lidos = [], 0
+    for p in sorted(ctx.data.glob("*.log")):
+        try:
+            st = p.stat()
+            if st.st_mtime < corte:
+                continue
+            with p.open("rb") as f:
+                f.seek(max(0, st.st_size - 200_000))
+                texto = f.read().decode("utf-8", "replace")
+        except OSError:
+            continue
+        ultimo = {m[2].strip(): (m[1], int(m[3])) for m in _RX_PASSO_RC.finditer(texto)}
+        vivos = {k: v for k, v in ultimo.items() if datetime.strptime(v[0], "%Y-%m-%d %H:%M").timestamp() >= corte}
+        lidos += len(vivos)
+        ruins += [f"{p.stem}: {k} rc={rc} ({d})" for k, (d, rc) in vivos.items() if rc not in (0, 75)]
+    return [Leitura("rotinas.passos_com_erro", float(len(ruins)), rotulos={"passos": lidos, "com_erro": ruins[:20]},
+                    motivo="com erro: " + "; ".join(ruins[:6]) if ruins else "")]
+
+
 def g_rotinas(ctx: Ctx) -> list[Leitura]:
     from tools import pipelines_slo, sentinela_integridade
     itens = pipelines_slo.checar()
@@ -1308,6 +1335,7 @@ GRUPOS: dict[str, Grupo] = {
                                "sqlite.wal_mb")),
     "fonte_coleta": Grupo(g_fonte_coleta, ("fonte_coleta.idade_h",)),
     "integridade": Grupo(g_integridade, ("db.integridade",), intervalo_s=3600),
+    "passos": Grupo(g_passos, ("rotinas.passos_com_erro",), intervalo_s=3600),
     "rotinas": Grupo(g_rotinas, ("pipelines.atrasadas", "integridade.violacoes"), intervalo_s=3600),
     "qualidade": Grupo(g_qualidade, ("qualidade.bloqueantes",)),
     "assistentes": Grupo(g_assistentes, ("assinatura.ritmo_pp", "handoff.nao_lidos", "yoda.falhas_abertas",

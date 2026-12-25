@@ -49,12 +49,12 @@ from compliance_agent.varredura_certames import varrer_todos, init_schema
 con = sqlite3.connect('data/compliance.db', timeout=60); con.execute('PRAGMA busy_timeout=60000')
 con.row_factory = sqlite3.Row   # certames_com_resultado indexa por NOME (r['certame'])
 ach = sqlite3.connect('data/achados.db', timeout=60); init_schema(ach)
-r = varrer_todos(con, limite=60, con_achados=ach, log=print)
+r = varrer_todos(con, limite=600, con_achados=ach, log=print)
 print('certames:', {k: v for k, v in r.items() if k != 'por_certame'})
 " >> data/sweep_aval_certames.out 2>&1; say "certames rc=$?"
 
 # 4) CONTRATO/EXECUÇÃO — X1..X13 sobre os contratos com aditivo/pagamento
-$PRIO timeout -k 60 --foreground 1200 $PY -m compliance_agent.varredura_execucao --limite 120 --gravar \
+$PRIO timeout -k 60 --foreground 1200 $PY -m compliance_agent.varredura_execucao --limite 1200 --gravar \
   >> data/sweep_aval_execucao.out 2>&1; say "execucao rc=$?"
 
 # 5) ÓRGÃO — cartel por grupo (J1) + perfil dos fornecedores da UG (idem: biblioteca, não CLI)

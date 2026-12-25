@@ -29,6 +29,7 @@ import json
 import re
 import sqlite3
 import sys
+import time
 import unicodedata
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -140,6 +141,8 @@ def contrato_vencido_para_tac(contratos: list[tuple[str, str, float]], periodos:
 
 
 MIDIA_CACHE_DIAS = 7
+MIDIA_ORCAMENTO_S = 480          # por rodada: a busca externa (~20 s cada) não pode impedir a tabela de sair (parada 5/12→25/12/2026)
+_midia_gasto = [0.0]
 
 
 def _midia_adversa_cache(con: sqlite3.Connection, alvo: str) -> dict | None:
@@ -151,15 +154,21 @@ def _midia_adversa_cache(con: sqlite3.Connection, alvo: str) -> dict | None:
     agora = datetime.now(timezone.utc)
     if row:
         try:
-            if agora - datetime.fromisoformat(row[1]) < timedelta(days=MIDIA_CACHE_DIAS):
+            # vencida, ainda serve quando o orçamento da rodada acabou: a próxima renova
+            if (agora - datetime.fromisoformat(row[1]) < timedelta(days=MIDIA_CACHE_DIAS) or _midia_gasto[0] >= MIDIA_ORCAMENTO_S):
                 return json.loads(row[0])
         except ValueError:
             logging.getLogger(__name__).debug("doerj_tac_favorecimento.py:154: exceção ignorada (era except-pass mudo)", exc_info=True)
+    if _midia_gasto[0] >= MIDIA_ORCAMENTO_S:
+        return None
+    t0 = time.monotonic()
     try:
         from compliance_agent.enrich.midia_adversa import varrer
         r = varrer(alvo, max_artigos=12)
     except (ImportError, OSError, ValueError):   # fonte externa/JSON: indisponível não derruba o cruzamento
         return None
+    finally:
+        _midia_gasto[0] += time.monotonic() - t0
     if not r.get("ok"):
         return None
     with con:
@@ -351,6 +360,11 @@ def sinais_de(con: sqlite3.Connection, cnpj: str | None, fornecedor: str, n_tac:
 def materializar(min_tac: int = 3) -> dict:
     con = sqlite3.connect(DB, timeout=120)
     con.execute("PRAGMA busy_timeout=120000")
+    # as consultas por CNPJ limpo varriam a tabela inteira a cada fornecedor (0,7 s × 811, sem disputa de disco)
+    for t, c in (("contratos_tcerj", "cnpj"), ("doacoes_eleitorais", "cpf_cnpj_doador")):
+        con.execute(f"CREATE INDEX IF NOT EXISTS ix_{t}_doc_limpo ON {t}(replace(replace(replace({c},'.',''),'/',''),'-',''))")
+    con.commit()
+    _midia_gasto[0] = 0.0
     forns = con.execute("SELECT fornecedor, count(*), round(sum(valor),2) FROM doerj_tac WHERE fornecedor IS NOT NULL "
                         "GROUP BY 1 HAVING count(*) >= ? ORDER BY 2 DESC", (min_tac,)).fetchall()
     cnpj_de = {f: resolver_cnpj(con, f) for f, _, _ in forns}

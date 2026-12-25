@@ -209,7 +209,8 @@ def varrer_todos(con: sqlite3.Connection, *, ano: int | None = None, orgao: str 
                  limite: int | None = None, gerar: Callable | None = None,
                  con_achados: sqlite3.Connection | None = None,
                  log: Callable[[str], None] | None = None) -> dict[str, Any]:
-    contratos = contratos_com_aditivo(con, ano=ano, orgao=orgao, limite=limite)
+    from compliance_agent.varredura_orgaos import em_rodizio
+    contratos = em_rodizio(contratos_com_aditivo(con, ano=ano, orgao=orgao), con_achados, "execucao_cobertura", "contrato", limite)
     por_contrato, total = [], 0
     for i, c in enumerate(contratos, 1):
         r = varrer_contrato(con, c, gerar=gerar, con_achados=con_achados)

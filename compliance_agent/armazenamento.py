@@ -663,14 +663,15 @@ class Rclone:
         if motivo:
             return None
         # remoto LOCAL (o HD do it-campo): o rclone calcularia todos os hashes (blake3, whirlpool…) — 607 s num pacote de
-        # 1,67 GB, acima do prazo, e a cópia virava 'sumida' (2/12/2026). Só os que a conferência usa.
-        so = (["--hash-type", "md5", "--hash-type", "sha1"]
-              if NUVENS["remotos"].get(nome, {}).get("tipo") == "local" else [])
+        # 1,67 GB, acima do prazo, e a cópia virava 'sumida' (2/12/2026). Só o md5, que é o que a conferência compara primeiro
+        # (com o sha1 eram duas leituras: 25/12/2026, 3,1 GB inteiros no HD2 deram 'sumida' e o backup de 2 h recomeçou).
+        local = NUVENS["remotos"].get(nome, {}).get("tipo") == "local"
+        so, prazo = (["--hash-type", "md5"], 3600) if local else ([], 600)
         if self.pastas is not None:
             d = self._stat_em_lote(nome, remoto, so)
             if d is not None:
                 return d
-        r = self._run(["lsjson", "--stat", "--hash", *so, remoto], timeout=600)
+        r = self._run(["lsjson", "--stat", "--hash", *so, remoto], timeout=prazo)
         self._registrar(nome, "stat", r)
         try:
             d = json.loads(r.stdout or "null") if r.returncode == 0 else None
@@ -753,7 +754,9 @@ class Rclone:
         pasta, _, arq = remoto.rpartition("/")
         if not pasta or not arq or pasta.endswith(":"):
             return None
-        r = self._run(["lsjson", "--files-only", "--hash", *so, pasta], timeout=600)
+        # só ESTE arquivo: sem o filtro o HD2 calculava o hash da pasta inteira (dezenas de GB de backups)
+        filtro = "/" + re.sub(r"([\\*?\[\]{}])", r"\\\1", arq)
+        r = self._run(["lsjson", "--files-only", "--hash", *so, "--include", filtro, pasta], timeout=3600 if so else 600)
         self._registrar(nome, "listar", r)
         try:
             itens = json.loads(r.stdout or "[]") if r.returncode == 0 else []

@@ -436,6 +436,16 @@ def varrer_ug(con: sqlite3.Connection, ug: str, *, exercicio: int | None = None,
     return resumo
 
 
+def em_rodizio(alvos: list[str], con_achados: sqlite3.Connection | None, tabela: str, coluna: str,
+               limite: int | None) -> list[str]:
+    """Os `limite` que mais esperam: nunca varridos primeiro (na ordem recebida, a do dinheiro), depois os vistos há mais tempo.
+    25/12/2026: cortar os maiores sem lembrar quem já foi visto reexaminava sempre os mesmos (29 de 144 UGs, 506 de 6.603 certames)."""
+    if not limite or con_achados is None:
+        return alvos[:limite] if limite else alvos
+    visto = {str(r[0]): r[1] or "" for r in con_achados.execute(f"SELECT {coluna}, gerado_em FROM {tabela}")}
+    return sorted(alvos, key=lambda a: visto.get(str(a), ""))[:limite]
+
+
 def varrer_todas(con: sqlite3.Connection, *, exercicio: int | None = None,
                  limite_ugs: int | None = None, max_fornecedores: int = 25,
                  gerar: Callable | None = None,
@@ -443,8 +453,7 @@ def varrer_todas(con: sqlite3.Connection, *, exercicio: int | None = None,
                  log: Callable[[str], None] | None = None) -> dict[str, Any]:
     """Percorre as UGs por volume pago. Uma UG por vez — a VM tem 2 vCPU."""
     ugs = ugs_com_pagamento(con, exercicio=exercicio)
-    if limite_ugs:
-        ugs = ugs[:limite_ugs]
+    ugs = em_rodizio(ugs, con_achados, "varredura_cobertura", "ug", limite_ugs)
     total_achados = 0
     por_ug: list[dict] = []
     for i, ug in enumerate(ugs, 1):

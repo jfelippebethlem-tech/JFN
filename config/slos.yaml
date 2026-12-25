@@ -277,6 +277,22 @@ slos:
     runbook: doc 2 §9 (backlog por prioridade; evitar backlog oculto)
     remediar: 'ver tipos com mais backlog (fila.idade_s.por_tipo) e a vazão por nó'
     origem: [doc2 §9]
+  passos_com_erro:
+    sensor: rotinas.passos_com_erro
+    descricao: passos de script cujo último resultado, em 3 dias, foi erro (rc fora de 0 e 75) com a rotina dada como feita
+    unidade: passos
+    sentido: max
+    saudavel: 0
+    degradado: 2
+    pior: DEGRADADO
+    janela_s: 10800
+    escopo: maquina
+    nos: [vm1, vm2]
+    dono: fluxo
+    severidade: alta
+    fonte: 'data/*.log (linhas «[data] passo rc=N»)'
+    remediar: 'abrir o log citado, consertar o passo e rodar de novo; prazo estourado (rc=124) pede consulta mais leve, não prazo maior às cegas'
+    runbook: 'o rótulo traz log, passo, código e hora'
   rotinas_paradas:
     sensor: rotinas.paradas
     descricao: rotinas ligadas na agenda que esperam há 2 dias sem nenhuma conclusão (as que usam IA não contam)

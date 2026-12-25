@@ -185,7 +185,8 @@ def varrer_todos(con: sqlite3.Connection, *, ano: int | None = None, orgao: str 
                  limite: int | None = None, gerar: Callable | None = None,
                  con_achados: sqlite3.Connection | None = None,
                  log: Callable[[str], None] | None = None) -> dict[str, Any]:
-    certames = certames_com_resultado(con, ano=ano, orgao=orgao, limite=limite)
+    from compliance_agent.varredura_orgaos import em_rodizio
+    certames = em_rodizio(certames_com_resultado(con, ano=ano, orgao=orgao), con_achados, "certame_cobertura", "certame", limite)
     por_certame, total = [], 0
     for i, c in enumerate(certames, 1):
         r = varrer_certame(con, c, gerar=gerar, con_achados=con_achados)

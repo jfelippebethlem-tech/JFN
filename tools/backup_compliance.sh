@@ -43,6 +43,13 @@ find "$PWD/data/backups" -maxdepth 1 -name 'compliance-20[0-9]*.db*' ! -name '*.
 
 # 2) snapshot a quente + quick_check do snapshot + gzip (a mesma função do `encher` da porta). A cópia de uma tentativa
 # interrompida DEPOIS de pronta é reaproveitada: em 23/12/2026 a das 11h12 estava íntegra e tudo recomeçou às 12h01.
+# A já CIFRADA (volta conferida pelo cifrar_backup.sh; a coleta dos nós já a recebeu) segue direto para o envio: em
+# 25/12/2026 o HD2 demorou a responder e a repetição refez 1 h de retrato à toa.
+CIFRADA=$(find "$PWD/data/backups" -maxdepth 1 -name 'compliance-20[0-9]*.db.gz.age' -mmin -720 | sort | tail -1)
+if [ -n "$CIFRADA" ]; then
+  ARQ="$CIFRADA"; TS=$(basename "$ARQ" .db.gz.age); TS="${TS#compliance-}"
+  echo "[backup] cópia de $TS já cifrada: segue para o envio"
+else
 PRONTA=$(find "$PWD/data/backups" -maxdepth 1 -name 'compliance-20[0-9]*.db.gz' -mmin -720 | sort | tail -1)
 if [ -n "$PRONTA" ] && ionice -c3 nice -n19 gzip -t "$PRONTA" 2>/dev/null; then
   ARQ="$PRONTA"; TS=$(basename "$ARQ" .db.gz); TS="${TS#compliance-}"
@@ -68,6 +75,7 @@ if ! CIF=$(tools/cifrar_backup.sh "$ARQ"); then
   echo "[backup] ⛔ cifragem falhou — snapshot local em claro mantido em $ARQ; nada subiu"; exit 1
 fi
 ARQ="$CIF"
+fi
 
 # 3) guardar pela porta única (2 provedores, hash conferido, só então apaga o local)
 OUT=$(nice -n 15 timeout 10800 $PY -m compliance_agent.armazenamento guardar "$ARQ" --classe backup_db --apagar-local \

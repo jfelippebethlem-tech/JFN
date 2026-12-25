@@ -232,3 +232,16 @@ def test_ob_anulada_nao_entra_no_total_pago_do_fornecedor(base):
     ctx = V.contexto_fornecedor(V.abrir_leitura(str(base)), "11222333000144", "133100")
     assert ctx["pagamentos"]["total_pago"] == 200_000.0
     assert ctx["pagamentos"]["n_obs"] == 4
+
+
+def test_rodizio_poe_na_frente_quem_nunca_foi_visto():
+    """25/12/2026: as varreduras pegavam sempre os mesmos maiores (29 de 144 órgãos e 506 de 6.603 certames vistos)."""
+    import sqlite3
+
+    from compliance_agent.varredura_orgaos import em_rodizio
+    c = sqlite3.connect(":memory:")
+    c.execute("CREATE TABLE varredura_cobertura (ug TEXT, gerado_em TEXT)")
+    c.executemany("INSERT INTO varredura_cobertura VALUES (?,?)", [("A", "2026-12-25"), ("B", "2026-08-01")])
+    assert em_rodizio(["A", "B", "C", "D"], c, "varredura_cobertura", "ug", 3) == ["C", "D", "B"]
+    assert em_rodizio(["A", "B"], None, "varredura_cobertura", "ug", 1) == ["A"]
+    assert em_rodizio(["A", "B"], c, "varredura_cobertura", "ug", None) == ["A", "B"]

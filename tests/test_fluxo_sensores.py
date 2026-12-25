@@ -276,6 +276,18 @@ def test_sensores_de_fila_e_tendencia_no_pg(con):
     assert t.valor is not None and t.rotulos["pontos"] == 3
 
 
+def test_passo_que_quebra_dentro_do_script_aparece(tmp_path):
+    h = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    raiz, tmp_path = tmp_path, tmp_path / "data"
+    tmp_path.mkdir()
+    (tmp_path / "vm2_sweeps.log").write_text(f"[{h}] certames rc=0\n[{h}] certames rc=1\n[{h}] orgaos rc=0\n[{h}] cedeu rc=75\n"
+                                             "[2026-01-01 00:00:00] antigo rc=1\n")
+    (tmp_path / "suite.log").write_text(f"[{h}] [vm2_suite] lote 1 rc=1 — 5 failed\n[{h}] 270089/001815/2023: captura rc=1\n")
+    r = S.g_passos(S.Ctx(no="vm2", con=None, agora=datetime.now(timezone.utc), raiz=raiz))[0]
+    assert r.valor == 2 and r.rotulos["passos"] == 4
+    assert [x.split(" (")[0] for x in r.rotulos["com_erro"]] == ["suite: lote 1 rc=1", "vm2_sweeps: certames rc=1"]
+
+
 @precisa_pg
 def test_rotina_ligada_que_nao_conclui_aparece(con):
     con.execute("INSERT INTO agenda(id, cron_expr, tipo_job, ativo, proximo) VALUES ('parada', '0 1 * * *', 'l:parada', true, now()), "
