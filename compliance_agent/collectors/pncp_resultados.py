@@ -327,6 +327,23 @@ def _cadastro_na_base(con, certame: str) -> dict | None:
                   "modalidadeId": r[6], "objetoCompra": r[7], "dataPublicacaoPncp": r[8]}
 
 
+_MODALIDADE_ID = {"Pregão - Eletrônico": 6, "Pregão - Presencial": 7, "Dispensa": 8, "Inexigibilidade": 9,
+                  "Concorrência - Eletrônica": 4, "Concorrência - Presencial": 5}
+
+
+def _cadastro_da_prefeitura(con, certame: str, itens: list[dict]) -> dict | None:
+    """Cadastro montado com o que a base da Prefeitura já tem (licitação ou contrato); a data é a de inclusão dos itens, igual à
+    de publicação em 60 de 60 certames conferidos. A rota de cadastro aceita ~9 chamadas por minuto: em 25/12/2026, 12.545
+    certames tiveram os itens lidos e jogados fora por falta dela."""
+    r = con.execute("""SELECT orgao_nome, NULL, modalidade, objeto FROM pcrj_licitacoes WHERE numero_controle_pncp=:c
+                       UNION ALL SELECT orgao_nome, unidade, NULL, objeto FROM pcrj_contratos WHERE numero_compra=:c LIMIT 1""",
+                    {"c": certame}).fetchone()
+    data = min((it["dataInclusao"] for it in itens if it.get("dataInclusao")), default=None)
+    return r and data and {"orgaoEntidade": {"cnpj": certame.split("-")[0], "razaoSocial": r[0]},
+                           "unidadeOrgao": {"ufSigla": "RJ", "municipioNome": "Rio de Janeiro", "nomeUnidade": r[1]},
+                           "modalidadeId": _MODALIDADE_ID.get(r[2]), "objetoCompra": r[3], "dataPublicacaoPncp": data}
+
+
 async def reler_itens(con, limite: int | None = None, pausa: float = 0.05) -> dict:
     """Relê itens e vencedores de `certames_a_reler`, uma transação curta por certame; falha da fonte deixa pendente.
 
@@ -356,7 +373,7 @@ async def reler_itens(con, limite: int | None = None, pausa: float = 0.05) -> di
                 _marcar_lido(con, certame, itens)
                 con.commit()
                 continue
-            ct = _cadastro_na_base(con, certame)
+            ct = _cadastro_na_base(con, certame) or _cadastro_da_prefeitura(con, certame, itens)
             if not ct and consulta_caiu < 5:
                 try:
                     ct = await _get_medido(client, "{}/orgaos/{}/compras/{}/{}".format(CONSULTA_BASE, *pr), None, 2, 1.5, 4,

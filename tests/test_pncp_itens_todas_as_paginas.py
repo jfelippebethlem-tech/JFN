@@ -69,6 +69,12 @@ def _con():
     return con
 
 
+def _tabelas_pcrj(con):
+    con.execute("create table pcrj_licitacoes (numero_controle_pncp, valor_estimado, orgao_nome, modalidade, objeto)")
+    if "unidade" not in {x[1] for x in con.execute("pragma table_info(pcrj_contratos)")}:
+        con.execute("create table pcrj_contratos (numero_compra, valor_global, orgao_nome, unidade, objeto)")
+
+
 CT = {"numeroControlePNCP": COMPRA, "orgaoEntidade": {"cnpj": "42498600000171", "razaoSocial": "ESTADO DO RIO DE JANEIRO"},
       "unidadeOrgao": {"ufSigla": "RJ"}, "modalidadeId": 6, "objetoCompra": "objeto", "dataPublicacaoPncp": "2025-02-01"}
 
@@ -152,14 +158,14 @@ def test_certame_lido_pela_metade_nao_fica_marcado_como_lido():
 
 def test_releitura_pega_o_cortado_e_o_que_estava_em_andamento(monkeypatch):
     con = _con()
-    con.execute("create table pcrj_licitacoes (numero_controle_pncp, valor_estimado)")
+    _tabelas_pcrj(con)
     lido, velho, federal = "42498733000148-1-000001/2025", "42498733000148-1-000002/2025", "00394502000144-1-000003/2025"
     vazio = "42498733000148-1-000004/2025"
-    con.execute("insert into pcrj_licitacoes values (?, 1)", (vazio,))
+    con.execute("insert into pcrj_licitacoes (numero_controle_pncp, valor_estimado) values (?, 1)", (vazio,))
     con.execute("insert into pncp_resultado (certame, item, fornecedor_cnpj) values (?,1,'1')", (vazio,))
     con.execute("insert into pncp_certame_itens values (?, 0, 0, 0, datetime('now','-40 days'))", (vazio,))
     for nc in (COMPRA, lido, velho, federal):
-        con.execute("insert into pcrj_licitacoes values (?, 1)", (nc,))
+        con.execute("insert into pcrj_licitacoes (numero_controle_pncp, valor_estimado) values (?, 1)", (nc,))
         con.execute("insert into pncp_resultado (certame, orgao_cnpj, item, fornecedor_cnpj, uf, objeto) values (?,?,1,'1','RJ','o')", (nc, nc[:14]))
     con.execute("insert into pncp_certame_itens values (?, 5, 5, 0, datetime('now'))", (lido,))
     con.execute("insert into pncp_certame_itens values (?, 5, 1, 4, datetime('now','-40 days'))", (velho,))
@@ -182,10 +188,32 @@ def test_consulta_fora_do_ar_nao_para_a_releitura(monkeypatch):
             self.sem_resultado = {1, 2, 3} if "/99/" in url else set()
             return await super().get(url, params, headers)
     con, api = _con(), _ConsultaCaida(3)
-    con.execute("create table pcrj_licitacoes (numero_controle_pncp, valor_estimado)")
-    con.executemany("insert into pcrj_licitacoes values (?, ?)",
+    _tabelas_pcrj(con)
+    con.executemany("insert into pcrj_licitacoes (numero_controle_pncp, valor_estimado) values (?, ?)",
                     [(f"42498600000171-1-0000{k:02d}/2025", 100 - k) for k in (*range(1, 10), 99)])
     monkeypatch.setattr(P.httpx, "AsyncClient", api)
     r = asyncio.run(P.reler_itens(con, pausa=0))
     assert r["sem_vencedor"] == 1 and r["cadastro_indisponivel"] == 9 and r["faltam"] == 9
     assert sum("/consulta/" in u for u in api.urls) == 5
+
+
+def test_cadastro_sai_da_base_da_prefeitura_sem_a_rota_que_recusa(monkeypatch):
+    """25/12/2026: 12.545 certames com itens lidos e jogados fora — a rota de cadastro aceita ~9 chamadas por minuto."""
+    class _ComData(_Api):
+        async def get(self, url, params=None, headers=None):
+            r = await super().get(url, params, headers)
+            if url.endswith("/itens") and r.json():
+                for i, it in enumerate(r.json()):
+                    it["dataInclusao"] = f"2024-05-{10 + i}T08:00:00"
+            return r
+    lic, ctr = "42498733000148-1-000007/2024", "42498733000148-1-000008/2024"
+    con, api = _con(), _ComData(2)
+    _tabelas_pcrj(con)
+    con.execute("insert into pcrj_licitacoes values (?, 5, 'MUNICIPIO', 'Dispensa', 'gaze')", (lic,))
+    con.execute("insert into pcrj_contratos (numero_compra, valor_global, orgao_nome, unidade, objeto) values (?, 5, 'MUNICIPIO', 'SMS', 'luva')", (ctr,))
+    monkeypatch.setattr(P.httpx, "AsyncClient", api)
+    r = asyncio.run(P.reler_itens(con, pausa=0))
+    assert r["faltam"] == 0 and not any("/consulta/" in u for u in api.urls)
+    linhas = con.execute("select distinct certame, orgao_cnpj, modalidade, objeto, data_pub, unidade_nome, uf from pncp_resultado order by 1").fetchall()
+    assert [tuple(x) for x in linhas] == [(lic, lic[:14], 8, "gaze", "2024-05-10", None, "RJ"),
+                                          (ctr, ctr[:14], None, "luva", "2024-05-10", "SMS", "RJ")]
