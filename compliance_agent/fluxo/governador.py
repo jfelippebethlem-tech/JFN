@@ -55,7 +55,10 @@ SLOTS_INICIAIS: dict[str, dict[str, int]] = {
     # gpu 4→8 (23/12, dono: «use todo poder computacional das 4 maquinas»): MEDIDO 0h12 — placa entre 0 e 68% (média ~30%)
     # com as 4 vagas cheias e documento curto a ~30 s, quase todo de baixar e renderizar. O servidor lê uma página por vez:
     # vaga a mais não gasta VRAM nem muda a leitura.
-    "itcampo": {"cpu_leve": 22, "cpu_pesado": 8, "navegador": 8, "gpu": 8, "llm": 16, "disco": 8},
+    # cpu_leve 22→14 (24/12, dono: «continua ate terminar o ocr gratuito»): MEDIDO 23h28 — a memória disponível oscilava entre
+    # 12 e 28% e fechava as vagas do E6 (22,9 mil na fila, ~280/h); 58 processos leves (texto) somavam 4,6 GB. Voltar a 22
+    # quando a fila do `confirmar_ocr` acabar.
+    "itcampo": {"cpu_leve": 14, "cpu_pesado": 8, "navegador": 8, "gpu": 8, "llm": 16, "disco": 8},
     # vm3 (15/12/2026, dono: «use todo poder computacional da vm1, 2 e 3»): 2 vCPU que dividem com AIDEA/AICOACH/corvo
     # navegador 0→1 (16/12/2026, dono autorizou a credencial do SEI na VM-3): login real ok pela VM-3, 8 GB livres
     "vm3": {"cpu_leve": 3, "navegador": 2, "disco": 1},   # 19/12: 2→3 (load 0,24, 8 GB livres)
