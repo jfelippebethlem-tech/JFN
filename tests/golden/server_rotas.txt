@@ -50,6 +50,7 @@ GET /api/cruzamento -> api_cruzamento
 GET /api/detectores_achados -> api_detectores_achados
 GET /api/diario -> api_diario
 GET /api/doador_contrato -> api_doador_contrato
+GET /api/doerj/tac_irregularidades -> api_doerj_tac_irregularidades
 GET /api/doerj/tac_recorrente -> api_doerj_tac_recorrente
 GET /api/empresa -> api_empresa
 GET /api/empresa/raiz -> api_empresa_raiz

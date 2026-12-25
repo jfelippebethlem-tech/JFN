@@ -30,6 +30,7 @@ _RAIZ = Path(__file__).resolve().parents[1]
 # Fonte ÚNICA para as duas (órfãs e sem-superfície): nominal, uma a uma, com o arquivo consumidor — não é padrão
 # que engole rota nova. Rota sai daqui quando o painel antigo também a usar ou quando o consumidor for removido.
 PAINEL_V2_ROTAS = {
+    "/api/doerj/tac_irregularidades": "jfn-site src/painel/colunas.json (Fornecedores › Diário e notícias › TAC termo a termo)",
     "/api/pericia/integrais": "jfn-site src/painel/vistas/pericias.js (Casos › Perícias, lista)",
     "/api/pericia/integral": "jfn-site src/painel/vistas/pericias.js (ficha da perícia: 10 eixos + histórico)",
     "/api/pericia/ilicitos": "jfn-site src/painel/vistas/pericias.js (Casos › Perícias › O que falta provar)",

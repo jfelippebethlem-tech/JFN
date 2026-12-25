@@ -708,11 +708,30 @@ async def tabela_pronta(pg) -> bool:
     return n2 == n1 and n2 > 0  # estável entre duas leituras
 
 
+async def _clicar_ate(pg, js_clique: str, rotulo: str, tentativas: int = 10, passo_ms: int = 3000) -> bool:
+    """Clica até o item `rotulo` do menu seguinte aparecer. 25/12/2026: o clique dado logo depois do login se perdia (a tela
+    já mostra o menu e ainda não responde), os passos seguintes não achavam nada e a passada morria em `login_nav` depois de
+    esperar 90 s pela grade: 43 dias de releitura perdidos assim. Contar segundos não prova que o menu abriu."""
+    from playwright.async_api import Error as PWError
+    ver = r"""(r)=>[...document.querySelectorAll('a')].some(e=>e.offsetParent&&(e.innerText||'').trim().toLowerCase().normalize('NFD')
+        .replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ')===r)"""
+    for _ in range(tentativas):
+        try:
+            if await pg.evaluate(ver, rotulo):
+                return True
+            await pg.evaluate(js_clique)
+        except PWError as exc:                    # a página trocou no meio do clique: é o menu andando
+            logger.debug("menu do SIAFE em troca de página: %s", str(exc)[:80])
+        await pg.wait_for_timeout(passo_ms)
+    return False
+
+
 async def _navegar(pg) -> dict:
-    """Execução → Execução Financeira → OB Orçamentária. Retorna {ok, itens_submenu}."""
+    """Execução → Execução Financeira → OB Orçamentária. Retorna {ok, itens_submenu} ou {ok: False, parou_em}."""
     await _shot(pg, "0_poslogin")
-    await pg.evaluate(r"""()=>{const a=[...document.querySelectorAll('a.xyo')].find(e=>(e.innerText||'').trim()==='Execução');if(a)a.click();}""")
-    await pg.wait_for_timeout(1800)
+    if not await _clicar_ate(pg, r"""()=>{const a=[...document.querySelectorAll('a.xyo')].find(e=>(e.innerText||'').trim()==='Execução');if(a)a.click();}""",
+                             "execucao financeira"):
+        return {"ok": False, "parou_em": "Execução"}
     await _shot(pg, "1_execucao")
     # TEXTO PRIMEIRO, id como último recurso. O id `pt1:pt_np3:1:...` é o ÍNDICE do item no menu
     # do SIAFE 2; no SIAFE 1 o mesmo id existe e aponta para OUTRO item (lá "Execução" é o índice
@@ -720,15 +739,15 @@ async def _navegar(pg) -> dict:
     # SEFAZ — que parece bloqueio de IP e não é: `curl` no login do www5 devolve a página normal, e
     # o print pós-login mostra o SIAFE-Rio aberto no exercício certo. Índice de menu não é
     # identidade; o rótulo é.
-    await pg.evaluate(r"""()=>{
+    if not await _clicar_ate(pg, r"""()=>{
         const norm = s => (s||'').trim().toLowerCase().replace(/\s+/g,' ');
         const a = [...document.querySelectorAll('a.xyo')]
                     .find(e => norm(e.innerText) === 'execução financeira'
                             || norm(e.innerText) === 'execucao financeira')
                   || document.getElementById('pt1:pt_np3:1:pt_cni4::disclosureAnchor');
         if (a) a.click();
-    }""")
-    await pg.wait_for_timeout(2200)
+    }""", "ob orcamentaria"):
+        return {"ok": False, "parou_em": "Execução Financeira"}
     await _shot(pg, "2_execfinanceira")
     itens = await pg.evaluate(r"""()=>[...document.querySelectorAll('a')].map(e=>(e.innerText||'').trim()).filter(t=>t.length>2&&t.length<60)""")
     # clica EXATAMENTE em "OB Orçamentária" (não em "Execução Orçamentária", que também casa "orçamentária")
@@ -1183,8 +1202,11 @@ async def _login_e_navegar(pg, exercicio: int, tentativas: int = 3) -> dict:
     for tentativa in range(max(1, tentativas)):
         try:
             ultimo = await _login(pg, exercicio)
-            if ultimo.get("ok") and (await _navegar(pg)).get("ok"):
+            nav = await _navegar(pg) if ultimo.get("ok") else {}
+            if nav.get("ok"):
                 return {"ok": True, "tentativas": tentativa + 1, "erros_anteriores": erros}
+            if nav.get("parou_em"):
+                ultimo = {**ultimo, "parou_em": nav["parou_em"]}
         except PWError as exc:
             ultimo = {"ok": False, "erro": f"{type(exc).__name__}: {str(exc)[:90]}"}
         erros.append(str(ultimo.get("erro") or "navegacao"))

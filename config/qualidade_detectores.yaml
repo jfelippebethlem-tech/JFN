@@ -1078,7 +1078,7 @@ detectores:
     - receita_credor
     grava: data/tac_irregularidades.json (cruzador noturno)
     consome:
-    - rotas/intel_contratacao.py
+    - rotas/achados.py
     manchete: false
     controle_positivo: tests/test_tac_irregularidades.py::test_mesmo_valor_em_dois_processos_pagos
     controle_negativo: tests/test_tac_irregularidades.py::test_meses_ou_unidades_diferentes_nao_repetem

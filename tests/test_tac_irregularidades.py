@@ -150,7 +150,7 @@ def test_datas():
 def test_rota_sem_arquivo_diz_indisponivel_e_com_arquivo_da_rotulo(tmp_path, monkeypatch, con):
     import json
 
-    from rotas import intel_contratacao as R
+    from rotas import achados as R
     monkeypatch.setattr(R, "RAIZ", tmp_path)
     vazio = json.loads(R.api_doerj_tac_irregularidades().body)
     assert vazio["estado"] == "INDISPONIVEL" and vazio["itens"] == []
@@ -197,7 +197,7 @@ def test_a_rota_diz_que_os_valores_nao_se_somam(monkeypatch, tmp_path):
     """25/12/2026: o painel somava os tipos e mostrava R$ 1,08 bilhão, com termo repetido e caso ainda a conferir."""
     import json
 
-    import rotas.intel_contratacao as R
+    import rotas.achados as R
     (tmp_path / "data").mkdir()
     (tmp_path / "data" / "tac_irregularidades.json").write_text(json.dumps(
         {"gerado_em": "x", "cobertura": {}, "por_regra": {"pago_em_dobro": {"casos": 1, "valor": 5.0}}, "achados": []}))

@@ -82,3 +82,33 @@ def test_todo_caminho_de_menu_prefere_rotulo():
             if pos_txt > pos_id:
                 faltando.append(f"{arq.relative_to(raiz)} (id antes do rótulo)")
     assert not faltando, "clique por índice de menu sem rótulo antes: " + "; ".join(faltando)
+
+
+class _Menu:
+    """Tela que mostra o menu antes de responder: os primeiros `surdos` cliques se perdem, como logo depois do login."""
+
+    def __init__(self, surdos):
+        self.surdos, self.cliques, self.aberto = surdos, 0, False
+
+    async def evaluate(self, js, rotulo=None):
+        if rotulo is not None:
+            return self.aberto and rotulo == "execucao financeira"
+        self.cliques += 1
+        self.aberto = self.cliques > self.surdos
+
+    async def wait_for_timeout(self, _):
+        return None
+
+
+def test_clique_perdido_logo_apos_o_login_e_repetido():
+    """25/12/2026: 43 passadas morreram em `login_nav` porque o 1º clique em «Execução» caía numa tela ainda surda."""
+    import asyncio
+    pg = _Menu(surdos=3)
+    assert asyncio.run(M._clicar_ate(pg, "clique", "execucao financeira")) and pg.cliques == 4
+    assert asyncio.run(M._clicar_ate(pg, "clique", "execucao financeira")) and pg.cliques == 4      # já aberto: não clica de novo
+
+
+def test_menu_que_nao_abre_diz_onde_parou():
+    import asyncio
+    r = asyncio.run(M._navegar(_Menu(surdos=999)))
+    assert r == {"ok": False, "parou_em": "Execução"}
