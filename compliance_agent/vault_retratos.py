@@ -804,7 +804,7 @@ _MARCA = ("# jfn:propriedades — geradas por compliance_agent/vault_retratos.py
 _RE_FM = re.compile(r"\A---\n(.*?\n)---\n", re.S)
 _RE_CHAVE = re.compile(r"^([A-Za-z_][\w-]*):[ \t]*(.*)$")
 _RE_UG_TXT = re.compile(r"\bUGs?\s*[:`(]?\s*(\d{6})\b")
-_RE_RS = re.compile(r"R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})(?!\d)")
+_RE_RS = re.compile(r"R\$\s*((?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})(?!\d)")
 _CORES = ("🔴", "🟡", "🟢", "⚪")
 _FECHADO = ("conclu", "afastad", "arquivad", "encerrad", "descartad", "fechad")
 

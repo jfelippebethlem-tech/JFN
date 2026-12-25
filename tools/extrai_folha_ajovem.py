@@ -11,7 +11,7 @@ import sys
 from pdfminer.high_level import extract_text
 
 PDFS = sorted(glob.glob("data/ajovem_folhas/*.pdf"))
-_NUM = re.compile(r"(\d{1,3}(?:\.\d{3})*,\d{2})")
+_NUM = re.compile(r"((?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})")
 _CPF = re.compile(r"CPF\s*:\s*(\d{11})")
 _MATNOME = re.compile(r"(\d{6})\s+([A-ZÀ-Ÿ][A-ZÀ-Ÿ .'\-]{4,60})")
 _FUN = re.compile(r"Fun[çc][ãa]o\s*:\s*([^\n]+)")

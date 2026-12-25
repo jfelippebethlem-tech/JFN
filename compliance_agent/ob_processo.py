@@ -34,7 +34,7 @@ _TOL = 0.01
 _PREFILTRO_MAX = 50           # até aqui, um LIKE por processo no SQL; acima, varredura única de toda OB com processo
 
 _RE_DOC = re.compile(r"\b(20\d{2})\s*(NL|PD|OB|GD)\s*0*(\d{1,5})\b", re.I)
-_RE_MOEDA = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})*,\d{2})(?![\d,])")
+_RE_MOEDA = re.compile(r"(?<![\d.,])((?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})(?![\d,])")
 _RE_UG = re.compile(r"^\s*(\d{6})\s*-\s", re.M)
 _RE_CREDOR = re.compile(r"(?:Credor|Favorecido)\s*\n(?:.*\n){0,2}?\s*(\d{14}|\d{11})\s*-", re.I)
 _RE_PROC = re.compile(r"Processo\s*\n\s*(\S+)", re.I)

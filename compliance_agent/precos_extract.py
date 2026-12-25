@@ -18,7 +18,7 @@ import statistics
 import unicodedata
 
 # valor BR: 1.234.567,89 → float
-_VALOR = r"(\d{1,3}(?:\.\d{3})*,\d{2})"
+_VALOR = r"((?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})"
 _UNID = r"(UN|UNID|UNIDADE|PC|PCT|CX|CAIXA|KG|G|L|ML|M|M2|M3|MES|MÊS|HORA|H|SERV|SERVICO|SERVIÇO|GLOBAL|VB|RESMA|PAR|KIT|FRASCO|LITRO|METRO|TON)"
 
 # Padrão A — explícito: "...Valor/Vlr Unitário[ : ] R$ X" (com qtd opcional antes)

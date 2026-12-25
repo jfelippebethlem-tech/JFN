@@ -119,7 +119,7 @@ class Avaliacao:
 
 
 # ───────────────────────────── de onde vêm as afirmações ─────────────────────────────
-_RE_REAIS = re.compile(r"R\$\s?(\d{1,3}(?:\.\d{3})*,\d{2})")
+_RE_REAIS = re.compile(r"R\$\s?((?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})")
 
 
 def _valores_reais(texto: str) -> list[float]:

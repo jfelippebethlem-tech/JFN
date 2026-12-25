@@ -585,7 +585,7 @@ def extenso_para_numero(s: str) -> float | None:
 
 
 # número com milhar BEM agrupado ("R$ 71.443.87,35" é erro material do próprio número, não divergência de extenso)
-RE_VALOR_EXTENSO = re.compile(r"R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})\s*\(\s*([^()]{5,400}?)\s*\)", re.S)
+RE_VALOR_EXTENSO = re.compile(r"R\$\s*((?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})\s*\(\s*([^()]{5,400}?)\s*\)", re.S)
 # só cláusula de VALOR do contrato/termo — garantia, caução e valor de NF ficam fora (medido: "reforço da garantia em
 # R$ 200.970,89 (duzentos e quinze mil...)")
 _RE_CTX_VALOR = re.compile(r"valor|totaliza|pagar|quantia|pre[çc]o|reajust|passa\s+de", re.I)

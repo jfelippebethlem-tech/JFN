@@ -24,7 +24,7 @@ from compliance_agent.padroes import _aditivos_comum as C
 
 ID = "empenho_acima_do_credito"
 _RE_TIT_NE = re.compile(r"nota\s+de\s+empenho|\bNE\b", re.I)
-_RE_VALOR = re.compile(r"-?\d{1,3}(?:\.\d{3})*,\d{2}(?!\d)")
+_RE_VALOR = re.compile(r"-?(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}(?!\d)")
 _RE_ANTIGO = re.compile(r"C\s?r\s?[ée]\s?d\s?i\s?t\s?o\s+d\s?i\s?s\s?p\s?o\s?n")
 _RE_NUM = re.compile(r"\b\d{4}NE\d{3,6}\b")
 

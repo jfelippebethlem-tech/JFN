@@ -25,7 +25,7 @@ _UA = "Mozilla/5.0 (X11; Linux x86_64) Chrome/120"
 # linha de pagamento (pdftotext -layout): natureza(6) ... CREDOR ... NE ... NL ... data ... R$ valor (último)
 _RE_PAG = re.compile(
     r"^\s*(?P<natureza>\d{6})\s+(?P<credor>.+?)\s+(?P<ne>\d{4}NE\d+)\s+(?P<nl>\d{4}NL\d+)\s+"
-    r"(?P<data>\d{2}/\d{2}/\d{4}).*?R\$\s*(?P<valor>\d{1,3}(?:\.\d{3})*,\d{2})\s*$")
+    r"(?P<data>\d{2}/\d{2}/\d{4}).*?R\$\s*(?P<valor>(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})\s*$")
 _RE_MESANO = re.compile(r"pagamentos realizados\s*-\s*([A-Za-zçÇ]+)\s*/?\s*(\d{4})", re.I)
 
 
