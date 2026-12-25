@@ -91,3 +91,9 @@
    nota: 'Crown: função fora do contrato (doc 133840782); no HEAL a execução só começou em 09/03/2026 (doc 143201232).'}
 - {regra: contrato_vigente, processos: [080002/028569/2025, 080002/030927/2025, 080002/001334/2026, 080002/006377/2026, 080002/016106/2026], resultado: confirmado, em: 2026-12-25,
    nota: 'UP MED, Hemorio: o termo continua OUTRO contrato, o 161/2024, encerrado em 22/07/2025 (doc 120810579). O problema é o preço: R$ 55.000,00 por mês no termo, quando a mesma empresa oferecia R$ 30.000,00 na licitação e o órgão sabia desde 05/12/2025 (docs 120809369, 120810337 e 120810404).'}
+- {regra: contrato_vigente, processos: [080002/032719/2026, 080002/025039/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'Salus, HECC: o termo paga endoscopia, colonoscopia e anestesia (docs 145634397 e 140701372); no contrato 011/2024 a parte do HECC é radiologia (doc 69833136).'}
+- {regra: contrato_vigente, processos: [080002/006792/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'Max Clean, HEGV, 01 a 07/02/2026: a ordem de início do contrato 002/2026 é de 08/02/2026 (docs 124549765 e 128665474).'}
+- {regra: contrato_paralelo, processos: [080002/033756/2026, 080002/034030/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'Guerreiro, outubro/2026: Copacabana, Nova Iguaçu I e II e Marechal Hermes não estão no contrato 111/2026 dela; são dos contratos da DIMPI e da Monteiro, com início adiado em 29/10/2026 (doc 145282226).'}
