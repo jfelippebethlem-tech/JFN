@@ -340,6 +340,17 @@ def detectar_rodizio_vencedores(registros: list[dict], min_certames: int = 5,
                         "rodízio (mesmo objeto) pede exame das propostas e do QSA. Indício ≠ acusação."}
 
 
+_RX_ATA_NO_TOPO = re.compile(
+    r"\bata\s+(?:n[ºo°.]+\s*\S+\s+)?(?:d[aeo]s?\s+)?(?:sess|julg|abertura|realiza|reuni|preg|certame|habilita|licita|p[úu]blica|final)|"
+    r"mapa\s+de\s+lances|(?:resultado|termo|relat[óo]rio)\s+d[aeo]\s+julgamento", re.IGNORECASE)
+_RX_OUTRA_PECA = re.compile(r"\bedital\s+(?:de|n)|\baviso\b|termo\s+de\s+refer|\bminuta\b|estudo\s+t[ée]c", re.IGNORECASE)
+
+
+def _abre_como_ata(texto: str) -> bool:
+    m = _RX_ATA_NO_TOPO.search(texto[:600])
+    return bool(m) and not _RX_OUTRA_PECA.search(texto[:m.start()])
+
+
 def coletar_atas_do_corpus(db_path: str | None = None, limite: int = 8000) -> list[dict]:
     """Lê o corpus de editais/atas já coletado (edital_documento) filtrando os que têm marcadores de
     RESULTADO (vencedor/adjudicado + inabilitado). Certame = numero_controle_pncp; órgão = orgao_cnpj."""
@@ -353,11 +364,10 @@ def coletar_atas_do_corpus(db_path: str | None = None, limite: int = 8000) -> li
             "AND length(texto) > 1500 LIMIT ?", (limite,)).fetchall()
     finally:
         con.close()
-    # pós-filtro: o LIKE acima é satisfeito pelo BOILERPLATE de edital ("será inabilitado o
-    # licitante que…"); só entra no grafo o texto com marcador REAL de ata/sessão de julgamento.
-    from compliance_agent.detectores.coletor_ata import _RX_ATA_MARCADOR
-    out = [{"certame": r["npc"], "orgao": r["orgao_cnpj"], "texto": r["texto"]}
-           for r in rows if _RX_ATA_MARCADOR.search(r["texto"])]
+    # pós-filtro: o LIKE acima é satisfeito pelo BOILERPLATE de edital ("será inabilitado o licitante que…"), e «sessão
+    # pública do pregão» também está em todo edital: 25/12/2026, 3.912 de 3.986 editais entravam como ata e nenhum era.
+    # Ata se apresenta no começo do texto, antes de dizer edital, aviso ou termo de referência.
+    out = [{"certame": r["npc"], "orgao": r["orgao_cnpj"], "texto": r["texto"]} for r in rows if _abre_como_ata(r["texto"])]
     # atas de julgamento REAIS coletadas do PNCP (atas_julgamento — a fonte densa de perdedoras)
     con2 = sqlite3.connect(f"file:{caminho_db(db_path)}?mode=ro", uri=True)
     con2.row_factory = sqlite3.Row

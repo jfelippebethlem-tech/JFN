@@ -113,3 +113,13 @@ def test_cnpj_cru_com_dv_valido_entra_e_processo_nao():
     cnpjs = {p["cnpj"]: p["venceu"] for p in out["participantes"]}
     assert cnpjs.get("11222333000181") is True          # DV válido → entra
     assert "12345678901234" not in cnpjs                # DV inválido (nº qualquer) → fora
+
+
+def test_edital_que_fala_em_sessao_publica_nao_e_ata():
+    """25/12/2026: 3.912 de 3.986 editais entravam no grafo como ata porque citam «sessão pública do pregão»."""
+    from compliance_agent.rodizio_grafo import _abre_como_ata
+    resto = " Será inabilitado o licitante que não comprovar. Declarado vencedor o de menor preço."
+    assert not _abre_como_ata("EDITAL DE LICITAÇÃO PE 078/25. Data da sessão pública do pregão. Ata de sessão pública será lavrada." + resto)
+    assert not _abre_como_ata("AVISO DE CONTRATAÇÃO DIRETA 90045/2025. Abertura da sessão pública de lances." + resto)
+    assert _abre_como_ata("PREFEITURA MUNICIPAL\nATA DE SESSÃO\nPregão Eletrônico nº 59/2025" + resto)
+    assert _abre_como_ata("Ata nº 3 da sessão de julgamento. Edital nº 12." + resto)
