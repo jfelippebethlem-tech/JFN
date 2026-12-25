@@ -4,8 +4,11 @@
 O sinal: os mesmos bytes em dois documentos do mesmo processo, com títulos diferentes, vindos de capturas diferentes.
 O dono é quem os teve PRIMEIRO — conferido pelo «código verificador» impresso no papel, com o sha do arquivo na mão:
 certo em 275 de 276. As outras ligações vão inteiras para `versoes_trocadas` (captura_009; nada se apaga) e o documento
-que ficou sem versão volta à captura. Título igual = o mesmo papel juntado duas vezes: fica. Ligação que já foi separada
-uma vez e voltou por download novo também fica (é papel repetido de verdade; sem isto haveria laço de recaptura).
+que ficou sem versão volta à captura. Título igual = o mesmo papel juntado duas vezes: fica, salvo documento FEITO NO SEI
+(número sem parênteses), que imprime o próprio código e não pode ter os bytes de outro: 95 de 95 conferidos eram do primeiro
+dono, e nenhum aparece entre os 3.183 papéis repetidos de verdade (25/12/2026). Ligação que já foi separada uma vez e voltou
+por download novo também fica (sem isto haveria laço de recaptura). O mesmo documento com o número cortado no cadastro
+(`pos:5`, `sei:1488942`) não é troca: 59 eram baixados de novo à toa.
     python -m tools.versoes_trocadas [--executar]
 """
 from __future__ import annotations
@@ -16,6 +19,9 @@ import re
 import sys
 
 _RX_NUM = re.compile(r"[\s(]*\d{6,}\)?\s*$")
+_RX_FEITO_NO_SEI = re.compile(r"[^\d(]\d{6,}\s*$")
+# até 24/12/2026 a retomada devolvia o arquivo errado como recém-baixado: o que voltou antes disso não é download novo
+_RETOMADA_CONSERTADA = "2026-12-25"
 _SQL = """
 WITH b AS (SELECT processo, doc_id, sha256, titulo, vista_em, aquisicao_id FROM versoes
            WHERE hash_de = 'binario' AND origem = 'sei:e3'),
@@ -23,6 +29,7 @@ WITH b AS (SELECT processo, doc_id, sha256, titulo, vista_em, aquisicao_id FROM 
            HAVING count(DISTINCT doc_id) > 1 AND count(DISTINCT aquisicao_id) > 1)
 SELECT b.processo, b.sha256, b.doc_id, b.titulo, b.vista_em FROM b JOIN g USING (processo, sha256)
 WHERE NOT EXISTS (SELECT 1 FROM versoes_trocadas t WHERE (t.processo, t.doc_id, t.sha256) = (b.processo, b.doc_id, b.sha256))
+   OR b.vista_em < %s
 """
 
 
@@ -30,17 +37,29 @@ def titulo_sem_numero(t: str | None) -> str:
     return _RX_NUM.sub("", t or "").strip().lower()
 
 
+def mesmo_documento(d1: str, t1: str, d2: str, t2: str) -> bool:
+    """O mesmo documento, uma vez com o número (e o título) cortado no cadastro. Títulos já sem número."""
+    (c, tc), (n, tn) = sorted(((d1, t1), (d2, t2)), key=lambda x: (not x[0].startswith("pos:"), len(x[0])))
+    a, b = sorted((tc.rstrip(" -"), tn.rstrip(" -")), key=len)
+    return (c.startswith("pos:") or n.startswith(c)) and len(a) >= 20 and b.startswith(a)
+
+
 def trocadas(linhas) -> list[tuple[str, str, str, str]]:
     """[(processo, sha256, doc_id, título, vista_em)] → [(processo, doc_id, sha256, dono)] das ligações erradas. Puro."""
     grupos: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
+    do_sei = set()
     for p, s, d, t, v in linhas:
         grupos.setdefault((p, s), []).append((str(v), d, titulo_sem_numero(t)))
+        if _RX_FEITO_NO_SEI.search(t or ""):
+            do_sei.add((p, d))
     out = []
     for (p, s), g in grupos.items():
         primeiro = min(v for v, _, _ in g)
         donos = sorted(d for v, d, _ in g if v == primeiro)
-        titulos = {t for v, _, t in g if v == primeiro}
-        out += [(p, d, s, donos[0]) for v, d, t in g if v != primeiro and t not in titulos]
+        dos_donos = [(d, t) for v, d, t in g if v == primeiro]
+        titulos = {t for _, t in dos_donos}
+        out += [(p, d, s, donos[0]) for v, d, t in g if v != primeiro and (t not in titulos or (p, d) in do_sei)
+                and not any(mesmo_documento(d, t, x, tx) for x, tx in dos_donos)]
     return sorted(out)
 
 
@@ -110,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
     from compliance_agent.fluxo import fila
     con = A.conectar()
     try:
-        alvo = trocadas(con.execute(_SQL).fetchall())
+        alvo = trocadas(con.execute(_SQL, (_RETOMADA_CONSERTADA,)).fetchall())
         r = {"ligacoes": len(alvo), "processos": len({x[0] for x in alvo}), "executado": a.executar}
         if a.executar:
             sem = separar(con, alvo)
