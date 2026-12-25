@@ -19,9 +19,10 @@ from datetime import datetime
 
 _CNPJ = r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}"
 _PREGAO = r"(?:PE|PD|PREG|CC|CE|DL)[^\n-]{0,6}?\s*\d{1,4}/\d{2,4}(?:\s*R\d{1,2}\b)?"
-_RX_TELA = re.compile(r"Acompanhamento de Lances|LICITANTES (?:DESCLASSIFICADOS|INABILITADOS)|Sistema\s*:\s*Proponente", re.I)
+_RX_TELA = re.compile(r"Acompanhamento de Lances|(?:LICITANTES|FORNECEDORES) (?:DESCLASSIFICADOS|INABILITADOS)|Sistema\s*:\s*Proponente", re.I)
 _RX_PREGAO = re.compile(rf"Acompanhamento de Lances\s*-\s*({_PREGAO})\s*-\s*([^\n(]{{3,160}})")
-_RX_FORA = re.compile(r"LICITANTES (?:DESCLASSIFICADOS|INABILITADOS)(?:\s*/\s*INABILITADOS)?")
+# 25/12/2026: na dispensa a tela diz «FORNECEDORES INABILITADOS»; sem isso quem caiu contava como ativo
+_RX_FORA = re.compile(r"(?:LICITANTES|FORNECEDORES) (?:DESCLASSIFICADOS|INABILITADOS)(?:\s*/\s*INABILITADOS)?")
 _RX_UNIT = re.compile(r"Unit\.? Prop.{0,80}?Unit\.? Lance", re.S | re.I)      # item: unitário e total, na proposta e no lance
 _RX_LOTE = re.compile(r"^\s*(?:Lote|Item)\s+(\d{1,3})\s*(?:-|\n)", re.M)
 _RX_LOTE_FEITO = re.compile(r"para o (?:Lote|Item) (\d{1,3})", re.I)

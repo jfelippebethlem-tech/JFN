@@ -69,3 +69,25 @@ def test_ligar_grava_o_lido_e_retira_o_que_nao_se_confirma():
     n = J.ligar(con, _PG([("080002/002430/2025", "c1", r), ("260006/023436/2026", "c9", None), ("080002/000009/2025", "c8", None)]))
     assert n == {"gravados": 1, "retirados": 1}
     assert dict(con.execute("SELECT certame, inabilitados FROM certame_julgamento")) == {"c1": 1, "c8": 1}
+
+
+def test_numero_com_letra_ou_barra_dupla_tambem_acha_o_certame():
+    con = _base()
+    con.executemany("INSERT INTO pncp_certame_datas VALUES (?,?)", [
+        ("c5", "SEI-080001/005854-B/2025"), ("c6", "SEI-080004/001894//2024"),
+        ("c7", "SEI-080001/000009/2025"), ("c8", "SEI-080001/000009-A/2025")])      # irmão com letra: dois certames nos mesmos autos
+    assert J.processo_para_certame(con) == {"080002/002430/2025": "c1", "080001/005854/2025": "c5", "080004/001894/2024": "c6"}
+
+
+def test_peca_de_recurso_nao_diz_quem_venceu_nem_quem_caiu():
+    recurso = ("Ata de julgamento.\n\nO INSTITUTO BETA, CNPJ 22.222.222/0001-22, recorre da decisão que declarou vencedor o GAMA, "
+               "CNPJ 33.333.333/0001-33, que deveria ser inabilitado.")
+    assert J.julgar([("1", "Anexo Recurso Razões empresa BETA (1)", recurso)]) == (None, None)
+    _, r = J.julgar([("1", "Anexo Recurso Razões empresa BETA (1)", recurso), ("2", "Ata de Reunião (2)", ATA + " Vencedor: ALFA.")])
+    assert r["inabilitados"] == 1 and r["vencedor_cnpj"] is None
+
+
+def test_dispensa_diz_fornecedores_e_nao_licitantes():
+    fonte, r = J.julgar([("1", "Documento PED (1)", LOTE.replace("LICITANTES DESCLASSIFICADOS / INABILITADOS", "FORNECEDORES INABILITADOS")
+                          .replace("Desclassificado para o Lote 1", "avisado"))])
+    assert (fonte, r["inabilitados"]) == ("siga", 1)

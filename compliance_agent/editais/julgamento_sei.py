@@ -21,13 +21,14 @@ import re
 import sys
 
 from compliance_agent.detectores import coletor_ata as CA
+from compliance_agent.dominio.processo_id import analisar
 from compliance_agent.editais import sessao_siga as SS
 
-VERSAO = "julg-2"
+VERSAO = "julg-3"
 DDL = """CREATE TABLE IF NOT EXISTS julgamento_sei (processo text PRIMARY KEY, certame text NOT NULL, versao text, marca bigint,
     fonte text, resultado jsonb, lido_em timestamptz)"""
-_RX_PROC = re.compile(r"(\d{6})\D(\d{6})\D(\d{4})")
 _RX_DILIGENCIA = re.compile(r"dilig[êe]ncia|sanea", re.I)
+_RX_RECURSO = re.compile(r"recurso|contrarraz", re.I)
 
 
 def do_siga(pecas: list[tuple[str, str, str]]) -> dict | None:
@@ -55,8 +56,11 @@ def do_siga(pecas: list[tuple[str, str, str]]) -> dict | None:
 
 
 def da_ata(pecas: list[tuple[str, str, str]]) -> dict | None:
+    """Só as quedas. 25/12/2026: a peça de recurso é a versão de quem perdeu («em face da decisão que declarou vencedor o CDP») e
+    virava vencedor o recorrente: as 2 atas com vencedor divergiam do PNCP. Vencedor só da tela do SIGA."""
+    pecas = [p for p in pecas if not _RX_RECURSO.search(p[1])]
     r = CA.montar_ctx_julgamento({"conteudo_documentos": [{"doc": t, "conteudo": x} for _, t, x in pecas]}).get("resultado")
-    return {**r, "licitantes": None} if r else None
+    return {**r, "licitantes": None, "vencedor_cnpj": None} if r else None
 
 
 def julgar(pecas: list[tuple[str, str, str]]) -> tuple[str | None, dict | None]:
@@ -68,14 +72,16 @@ def julgar(pecas: list[tuple[str, str, str]]) -> tuple[str | None, dict | None]:
 
 
 def processo_para_certame(con) -> dict[str, str]:
-    """{processo: certame}. O que o PNCP informa vale mais que o par já gravado. Processo com dois certames fica fora: sem palpite."""
+    """{processo: certame}. O que o PNCP informa vale mais que o par já gravado. Processo com dois certames fica fora: sem palpite.
+    O número com letra, lote ou barra a mais («SEI-080001/005854-B/2025») é outro certame dos MESMOS autos. 25/12/2026: a leitura
+    rígida perdia 376 compras assim escritas e dava por certame único 62 processos que tinham outro com letra."""
     mapa: dict[str, str] = {}
     for sql in ("SELECT processo, certame FROM pncp_certame_datas WHERE processo IS NOT NULL",
                 "SELECT processo_sei, certame FROM certame_julgamento WHERE processo_sei IS NOT NULL AND processo_sei <> ''"):
         achados: dict[str, set] = {}
-        for p, c in con.execute(sql):
-            if m := _RX_PROC.search(p or ""):
-                achados.setdefault("/".join(m.groups()), set()).add(c)
+        for bruto, c in con.execute(sql):
+            if p := analisar(bruto):
+                achados.setdefault(p.canonica, set()).add(c)
         for p, cs in achados.items():
             if len(cs) == 1:
                 mapa.setdefault(p, next(iter(cs)))
