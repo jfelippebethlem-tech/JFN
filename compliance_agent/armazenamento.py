@@ -662,8 +662,10 @@ class Rclone:
 
     def stat(self, remoto: str) -> dict | None:
         """Objeto remoto (Size, Hashes) ou None se não existe/erro/recusado. Não confia no rc do envio."""
+        self.sem_resposta = ""
         nome, motivo = self._gate("stat", remoto)
         if motivo:
+            self.sem_resposta = motivo
             return None
         # remoto LOCAL (o HD do it-campo): o rclone calcularia todos os hashes (blake3, whirlpool…) — 607 s num pacote de
         # 1,67 GB, acima do prazo, e a cópia virava 'sumida' (2/12/2026). Só o md5, que é o que a conferência compara primeiro
@@ -683,6 +685,10 @@ class Rclone:
         if isinstance(d, dict) and not d.get("IsDir"):
             return d
         return self._stat_pela_pasta(nome, remoto, so)
+
+    # 25/12/2026: por que o último `stat` devolveu None sem PROVA de ausência (prazo, recusa, provedor fora); "" = a
+    # listagem respondeu e o arquivo não está lá. Sem essa distinção 159 cópias inteiras ficaram «sumida» no índice.
+    sem_resposta: str = ""
 
     # 12/12/2026 (MEDIDO na VM-2): reconferir cópia já enviada custava um `rclone` por arquivo — 121 arquivos em
     # 12 min contra o HD2 (sftp), e o ciclo gastava as 6 h só reconferindo, sem enviar nem liberar. Com `pastas`
@@ -761,9 +767,13 @@ class Rclone:
         filtro = "/" + re.sub(r"([\\*?\[\]{}])", r"\\\1", arq)
         r = self._run(["lsjson", "--files-only", "--hash", *so, "--include", filtro, pasta], timeout=3600 if so else 600)
         self._registrar(nome, "listar", r)
+        # 3 e 4 são os códigos do rclone para pasta e arquivo inexistentes: ausência provada, como a listagem que responde
+        if r.returncode not in (0, 3, 4):
+            self.sem_resposta = f"rclone rc={r.returncode}: {(r.stderr or '').strip()[-200:]}"
         try:
             itens = json.loads(r.stdout or "[]") if r.returncode == 0 else []
         except ValueError:
+            self.sem_resposta = "listagem ilegível"
             return None
         return next((i for i in itens if isinstance(i, dict) and i.get("Name") == arq), None)
 
@@ -843,14 +853,19 @@ def tamanho_confere(destino: str, listado, real: int) -> bool:
 
 
 def conferir_copia(rc: Rclone, destino: str, chave: str, bytes_: int, md5: str, sha1: str,
-                   permitir_download: bool = True) -> tuple[str, str, str]:
-    """('ok'|'sumida'|'divergente'|'sem_hash', hash_tipo, detalhe). Só 'ok' conta como cópia.
+                   permitir_download: bool = True, remoto: str = "") -> tuple[str, str, str]:
+    """('ok'|'sumida'|'nao_conferida'|'divergente'|'sem_hash', hash_tipo, detalhe). Só 'ok' conta como cópia.
+
+    'nao_conferida' = o provedor não respondeu (prazo, limite do dia, rede): não prova que a cópia sumiu.
+    `remoto`: o endereço gravado no índice, quando não é o canônico (cópia reapontada por `reapontar_repetidos`).
 
     Exige: o objeto EXISTE na listagem, o tamanho bate e um hash forte bate. Um `rclone` que devolve 0 sem
     o arquivo estar lá cai em 'sumida' — o rc do envio nunca é prova.
     """
-    u = url(destino, chave)
+    u = remoto or url(destino, chave)
     st = rc.stat(u)
+    if st is None and rc.sem_resposta:
+        return "nao_conferida", "", f"{u}: {rc.sem_resposta}"
     if st is None:
         return "sumida", "", f"não listado em {u}"
     if not tamanho_confere(destino, st.get("Size"), bytes_):
@@ -1174,16 +1189,20 @@ def reconferir_unidade(con: sqlite3.Connection, rc: Rclone, u: Unidade, ciclo: s
     """Reconfere, NESTE ciclo, as cópias que o índice diz existir (vaga de um remoto só: sempre). Vaga com
     alternativas satisfeita na primeira 'ok' — não gasta operação das outras. Quem decide é `vagas_satisfeitas`."""
     res = {}
-    tem = {c["destino"] for c in con.execute("SELECT destino FROM copias WHERE chave=?", (u.chave,))}
+    tem = {c["destino"]: c["url"] for c in con.execute("SELECT destino, url FROM copias WHERE chave=?", (u.chave,))}
     alvos = []
     for vaga in POLITICA[u.natureza]:
         alvos += list(vaga) if len(vaga) == 1 else [d for d in vaga if d in tem]
     for d in alvos:
         if any(res.get(o) == "ok" for v in POLITICA[u.natureza] if d in v and len(v) > 1 for o in v):
             continue
-        status, htipo, det = conferir_copia(rc, d, u.chave, u.bytes, u.md5, u.sha1)
+        onde_esta = tem.get(d) or url(d, u.chave)
+        status, htipo, det = conferir_copia(rc, d, u.chave, u.bytes, u.md5, u.sha1, remoto=onde_esta)
+        if status == "nao_conferida" and d in tem:      # sem resposta não rebaixa a cópia; e sem conferência nada é apagado
+            res[d] = status
+            continue
         con.execute("INSERT OR REPLACE INTO copias VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                    (u.chave, d, url(d, u.chave), status, htipo, u.md5 if htipo.startswith("md5") else u.sha1,
+                    (u.chave, d, onde_esta, status, htipo, u.md5 if htipo.startswith("md5") else u.sha1,
                      u.bytes, None, agora(), ciclo if status == "ok" else None, "reconferida: " + det))
         con.commit()
         res[d] = status
@@ -1953,10 +1972,12 @@ def testar_recuperacao(con: sqlite3.Connection, rc: Rclone, amostra: int = 3, ma
                 res.append({"chave": r["chave"], "destino": d, "ok": True, "modo": "listagem adiada",
                             "detalhe": motivo})
                 continue
-            st, _, det = conferir_copia(rc, d, r["chave"], r["bytes"], r["md5"], r["sha1"], permitir_download=False)
-            if st == "sumida" and (motivo := rc.pode("stat", url(d, r["chave"]))) is not None:
+            st, _, det = conferir_copia(rc, d, r["chave"], r["bytes"], r["md5"], r["sha1"], permitir_download=False,
+                                        remoto=r["url"])
+            motivo = rc.pode("stat", r["url"]) if st == "sumida" else None
+            if st == "nao_conferida" or motivo is not None:
                 res.append({"chave": r["chave"], "destino": d, "ok": True, "modo": "listagem adiada",
-                            "detalhe": motivo})
+                            "detalhe": motivo or det})
                 continue
             if st == "sem_hash":
                 sem_hash.append(r)
@@ -1979,7 +2000,7 @@ def testar_recuperacao(con: sqlite3.Connection, rc: Rclone, amostra: int = 3, ma
                 if err == SEM_ARQUIVO:
                     # o provedor recusou o download; a cópia só passa se a LISTAGEM provar tamanho e hash dela
                     st, _, det = conferir_copia(rc, d, r["chave"], r["bytes"], r["md5"], r["sha1"],
-                                                permitir_download=False)
+                                                permitir_download=False, remoto=r["url"])
                     res.append({"chave": r["chave"], "destino": d, "ok": st == "ok", "modo": "download adiado",
                                 "detalhe": SEM_ARQUIVO + ("" if st == "ok" else f"; listagem: {st} {det}")})
                     continue
@@ -2010,15 +2031,22 @@ def exportar_indice(con: sqlite3.Connection, rc: Rclone, maq: str | None = None)
                 if pulo:
                     out[d] = "pulado: " + pulo[:250]
                     continue
-                ok, err = rc.enviar(snap, u)
+                # 25/12/2026: no disco externo a troca do índice em uso por outra máquina dá «permission denied» e a gravação
+                # de 2 GB às vezes dá «cannot allocate memory»; sem a 2ª cópia, 11 dos 19 ciclos do it-campo abortaram sem liberar o
+                # que já estava guardado. O segundo lugar nunca é lido por ninguém: a troca lá não disputa com leitor.
+                lugares = [u]
+                if (NUVENS["remotos"].get(d) or {}).get("tipo") == "local":
+                    lugares.append(f"{INDICE_REMOTO[d]}/{maq}.reserva.db")
+                for u in lugares:
+                    ok, err = rc.enviar(snap, u)
+                    if not ok and err.startswith("RECUSADO"):
+                        break
+                    bom = conferir_copia(rc, d, "", snap.stat().st_size, md5, sha1, remoto=u)[0] == "ok"
+                    if bom:
+                        break
                 if not ok and err.startswith("RECUSADO"):
                     out[d] = err[:300]
                     continue
-                st = rc.stat(u)
-                hs = {k.lower(): (v or "").lower() for k, v in ((st or {}).get("Hashes") or {}).items()}
-                bom = bool(st) and tamanho_confere(d, st.get("Size"), snap.stat().st_size) and \
-                    (hs.get("md5") == md5 or hs.get("sha1") == sha1 or
-                     (not hs.get("md5") and not hs.get("sha1") and rc.hash_baixando(u, "md5", snap.stat().st_size) == md5))
                 out[d] = "ok" if bom else f"falhou {err[-200:]}"
                 if bom:
                     if (NUVENS["remotos"].get(d) or {}).get("limpar_versoes"):     # 16/12/2026: B2 versiona
@@ -2079,12 +2107,15 @@ def resumo(con: sqlite3.Connection | None = None) -> dict:
 
 
 def conferir(con: sqlite3.Connection, rc: Rclone, amostra: int = 20) -> list[dict]:
-    rows = con.execute("SELECT c.chave, c.destino, u.bytes, u.md5, u.sha1 FROM copias c JOIN unidades u "
+    rows = con.execute("SELECT c.chave, c.destino, c.url, u.bytes, u.md5, u.sha1 FROM copias c JOIN unidades u "
                        "USING(chave) WHERE c.status='ok'").fetchall()
     res = []
     for r in random.sample(rows, min(amostra, len(rows))):
         st, ht, det = conferir_copia(rc, r["destino"], r["chave"], r["bytes"], r["md5"], r["sha1"],
-                                     permitir_download=False)
+                                     permitir_download=False, remoto=r["url"])
+        if st == "nao_conferida":
+            res.append({"chave": r["chave"], "destino": r["destino"], "status": st, "detalhe": det})
+            continue
         if st not in ("ok", "sem_hash"):
             con.execute("UPDATE copias SET status=?, detalhe=? WHERE chave=? AND destino=?",
                         (st, det, r["chave"], r["destino"]))
@@ -2094,6 +2125,33 @@ def conferir(con: sqlite3.Connection, rc: Rclone, amostra: int = 20) -> list[dic
         res.append({"chave": r["chave"], "destino": r["destino"], "status": st, "detalhe": det})
     con.commit()
     return res
+
+
+def reabilitar_copias(con: sqlite3.Connection, rc: Rclone, limite: int = 60, prazo_s: int = 600) -> dict[str, int]:
+    """Olha de novo as cópias dadas como sumidas ou não conferidas, das que esperam há mais tempo para as mais novas. A que
+    está lá com tamanho e hash certos volta a 'ok' (25/12/2026: 159 de 276 «sumidas» do Drive e do HD2 estavam inteiras,
+    e 54 delas eram a única cópia do índice). Não marca o ciclo: isto nunca autoriza apagar o arquivo local."""
+    fim, out = time.time() + prazo_s, {"olhadas": 0, "voltaram": 0}
+    for r in con.execute("SELECT c.chave, c.destino, c.url, u.bytes, u.md5, u.sha1 FROM copias c JOIN unidades u "
+                         "USING(chave) WHERE c.status IN ('sumida','nao_conferida') "
+                         "ORDER BY c.conferido_em LIMIT ?", (limite,)).fetchall():
+        if time.time() > fim:
+            break
+        if r["destino"] not in DESTINOS or rc.pode("stat", r["url"]) is not None:
+            continue
+        st, htipo, det = conferir_copia(rc, r["destino"], r["chave"], r["bytes"], r["md5"], r["sha1"],
+                                        permitir_download=False, remoto=r["url"])
+        out["olhadas"] += 1
+        if st == "ok":
+            out["voltaram"] += 1
+            con.execute("UPDATE copias SET status='ok', hash_tipo=?, hash=?, conferido_em=?, detalhe='estava lá' "
+                        "WHERE chave=? AND destino=?", (htipo, r["md5"] if htipo.startswith("md5") else r["sha1"],
+                                                        agora(), r["chave"], r["destino"]))
+        else:
+            con.execute("UPDATE copias SET conferido_em=? WHERE chave=? AND destino=?",
+                        (agora(), r["chave"], r["destino"]))
+        con.commit()
+    return out
 
 
 # ── consolidação do frio legado (R2 × B2 iguais, 21/11) ────────────────────────────────────────────────

@@ -16,12 +16,14 @@ caminho/tamanho/data e o sha256 dos bancos, backups e compactados (só quando o 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import os
 import stat
 import sys
 import time
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 # pastas que são instalação/cache regenerável, não dado do JFN
@@ -35,6 +37,7 @@ HASH_EXT = {".db", ".sqlite", ".sqlite3", ".gz", ".zst", ".xz", ".bz2", ".zip", 
 TETO_HASH = 20 * 1024 ** 3            # acima de 20 GB não calcula (registra sem sha)
 LOTE = 2000
 DIAS_SEM_VER = 14
+LEITORES = 8                          # consultas de arquivo ao mesmo tempo (ver `varrer`)
 
 
 def _pula_pasta(raiz: str, nome: str) -> bool:
@@ -107,14 +110,19 @@ def varrer(con, no: str, raizes: list[Path], log=print, hash_=None, reabrir=None
                 con = reabrir()
         pend.clear()
 
-    for raiz in raizes:
-        for d, dirs, nomes in os.walk(raiz):
+    def ver(p: Path) -> os.stat_result | None:
+        with contextlib.suppress(OSError):
+            return p.lstat()
+        return None
+
+    # 25/12/2026: o HD2 tem 744 mil arquivos e cada consulta espera a ponte do Windows; uma por vez, a varredura passava
+    # das 4 h e era morta. Medido no HD2 em uso, em blocos nunca lidos: 5,6 e 9,1 ms uma a uma; 1,7 e 4,1 ms com 8.
+    with ThreadPoolExecutor(LEITORES) as leitores:
+        for d, dirs, nomes in (x for raiz in raizes for x in os.walk(raiz)):
             dirs[:] = [x for x in dirs if not _pula_pasta(d, x)]
-            for nome in nomes:
-                p = Path(d) / nome
-                try:
-                    st = p.lstat()
-                except OSError:
+            caminhos = [Path(d) / nome for nome in nomes]
+            for p, st in zip(caminhos, leitores.map(ver, caminhos)):
+                if st is None:
                     r["erros"] += 1
                     continue
                 # o lstat acima já diz se é arquivo comum: perguntar de novo (is_file, is_symlink) triplicava o tempo no HD2, que
@@ -221,6 +229,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if a.cmd == "varrer":
             print(f"inventario {a.no}:", varrer(con, a.no, [Path(os.path.expanduser(x)) for x in a.raiz],
+                                                 log=lambda *x: print(*x, flush=True),    # sem isto o log parece parado
                                                  reabrir=lambda: E8._conectar_captura({})))
         elif a.cmd == "buscar":
             for x in buscar(con, a.termo):
