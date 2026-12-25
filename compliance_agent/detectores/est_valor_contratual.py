@@ -38,22 +38,19 @@ import sqlite3
 from typing import Any
 
 from compliance_agent.cruzamentos_intel import _ob_paga
+from compliance_agent.dominio.processo_id import analisar
 from compliance_agent.detectores.base import ResultadoDetector, ancora
 from compliance_agent.limites_aditivo import acrescimo_computavel, ato_normativo, estouro, teto_acrescimo, tipo_objeto
 from compliance_agent.reporting.intel_base import moeda
 
 TOL_CENTAVOS = 0.02          # materialidade de arredondamento (R$), a mesma da auditoria de contrato
 
-_RX_PROC = re.compile(r"(\d{6})\D*(\d{6})\D*(\d{4}|\d{2})(?!\d)")
-
 
 def processo_canonico(s: str | None) -> str | None:
-    """Nº de processo SEI → 'UUUUUUNNNNNNAAAA'. O SIAFE grava o ano com 2 ou 4 dígitos ('…/24' e '…/2024')."""
-    m = _RX_PROC.search(s or "")
-    if not m:
-        return None
-    ano = m.group(3)
-    return m.group(1) + m.group(2) + (ano if len(ano) == 4 else "20" + ano)
+    """Nº de processo SEI → 'UUUUUUNNNNNNAAAA', pela regra única. Até 25/12/2026 a expressão própria não lia «SEI-040014/1296/2024»
+    nem «…/2/2024» (5.987 OB, R$ 13,3 bilhões) e tomava o sufixo «-17» pelo ano."""
+    p = analisar(s)
+    return p.canonica.replace("/", "") if p else None
 
 
 def _pago(contrato: dict, obs: list[dict]) -> tuple[float, int]:
@@ -101,21 +98,25 @@ def avaliar(contrato: dict, obs: list[dict], aditivos: list[dict] | None = None)
         coberto += comp["acrescimo"] + sum(v for k, v in comp["fora_do_teto"].items() if k in ("reajuste", "misto"))
         lacunas += comp["lacunas"]
     r = ResultadoDetector(detector="EST-VALOR-EXCEDIDO", processo=proc, explicacao_inocente=inocente)
+    irmaos = float(contrato.get("valor_irmaos") or 0)      # o pago é do processo: soma também o que é dos outros contratos dele
+    coberto += irmaos
     excedente = pago - coberto
     r.valores = {**base, "pago_ob_contabilizada": pago, "n_ob": n_ob, "valor_coberto": round(coberto, 2),
-                 "excedente": round(excedente, 2), "pct_excedente": round(100 * (pago / vc - 1), 2),
+                 "excedente": round(excedente, 2), "pct_excedente": round(100 * (pago / (vc + irmaos) - 1), 2),
+                 "valor_irmaos": round(irmaos, 2),
                  "lacunas": lacunas}
     if excedente > TOL_CENTAVOS:
         r.status = "confirmado"
         # 'forte' só com os aditivos CONHECIDOS: sem eles, o excedente pode ser aditivo não coletado (medido em
         # 13/11/2026: 390 de 493 disparos seriam 'forte' às cegas — ruído, não sinal)
-        r.score = ancora("forte" if comp is not None and pago / vc - 1 > teto else "medio")
+        r.score = ancora("forte" if comp is not None and pago / (vc + irmaos) - 1 > teto else "medio")
         r.add_evidencia(
             "ob_orcamentaria_siafe × contratos_tcerj",
             f"R$ {moeda(pago)} pagos em {n_ob} OB Contabilizada(s) ao credor do contrato, no processo {proc}, contra "
-            f"R$ {moeda(vc)} contratados" + (f" (R$ {moeda(coberto)} com os aditivos conhecidos)" if comp else "")
-            + f" — excedente de R$ {moeda(excedente)} ({100 * (pago / vc - 1):.1f}% sobre o contratado)"
-            + (f", acima do teto de {teto:.0%} do {ato_normativo()}" if pago / vc - 1 > teto else "")
+            f"R$ {moeda(vc + irmaos)} contratados" + (" (soma dos contratos da empresa no processo)" if irmaos else "")
+            + (f" (R$ {moeda(coberto)} com os aditivos conhecidos)" if comp else "")
+            + f" — excedente de R$ {moeda(excedente)} ({100 * (pago / (vc + irmaos) - 1):.1f}% sobre o contratado)"
+            + (f", acima do teto de {teto:.0%} do {ato_normativo()}" if pago / (vc + irmaos) - 1 > teto else "")
             + ("; aditivos do contrato NÃO coletados (não coletado ≠ inexistente)" if comp is None else ""))
     else:
         r.status = "descartado"
@@ -158,6 +159,25 @@ def varrer(con: sqlite3.Connection, *, limite: int | None = None) -> list[Result
     sql = ("SELECT id, processo, valor_contrato, cnpj, objeto, unidade, fornecedor FROM contratos_tcerj "
            "WHERE valor_contrato > 0 AND length(cnpj) = 14 AND processo IS NOT NULL ORDER BY cnpj")
     contratos = [dict(r) for r in con.execute(sql + (f" LIMIT {int(limite)}" if limite else ""))]
+    # 25/12/2026: dois contratos da empresa no mesmo processo eram comparados, cada um, com o pago dos dois: 161 dos 364 alertas
+    grupo: dict[tuple, list[dict]] = {}
+    for c in contratos:
+        if k := processo_canonico(c["processo"]):
+            grupo.setdefault((c["cnpj"], k), []).append(c)
+    # o TCE-RJ deixa em branco o valor dos maiores (contratos de gestão A a K do 080001/005089/2022, pagos R$ 820 mi); o SIGA traz
+    no_siga: dict[tuple, float] = {}
+    try:
+        for cnpj, proc, v in con.execute("SELECT cnpj, processo, valor_contrato FROM contratos_siga WHERE valor_contrato > 0"):
+            if k := processo_canonico(proc):
+                k = (re.sub(r"\D", "", str(cnpj or "")), k)
+                no_siga[k] = no_siga.get(k, 0.0) + float(v)
+    except sqlite3.OperationalError:
+        pass                                                         # base sem SIGA: vale só o TCE-RJ
+    for k, g in grupo.items():
+        total = max(sum(float(x["valor_contrato"]) for x in g), no_siga.get(k, 0.0))
+        for c in g:
+            c["valor_irmaos"] = total - float(c["valor_contrato"])
+    repetido = {id(c) for g in grupo.values() for c in g[1:]}        # o excesso é do processo: um alerta, não um por contrato
     sql_ob = ("SELECT numero_ob, status, credor, processo, valor FROM ob_orcamentaria_siafe "
               f"WHERE credor = ? AND {_ob_paga(con)}")
     obs_por_credor: dict[str, list[dict]] = {}
@@ -167,7 +187,8 @@ def varrer(con: sqlite3.Connection, *, limite: int | None = None) -> list[Result
             obs_por_credor.clear()            # contratos vêm ordenados por CNPJ: guarda só o credor corrente
             obs_por_credor[c["cnpj"]] = [dict(o) for o in con.execute(sql_ob, (c["cnpj"],))]
         ads = aditivos.get(processo_canonico(c["processo"]) or "")
-        out += [r for r in avaliar(c, obs_por_credor[c["cnpj"]], ads) if r.status == "confirmado"]
+        out += [r for r in avaliar(c, obs_por_credor[c["cnpj"]], ads) if r.status == "confirmado"
+                and not (r.detector == "EST-VALOR-EXCEDIDO" and id(c) in repetido)]
     return out
 
 

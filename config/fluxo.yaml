@@ -485,7 +485,7 @@ rotinas:
     origem: [vm1-cron-cruzador-sh]
     recursos: [llm]
     nos: [vm1]
-    timeout_s: 8100   # 25/12/2026: os passos somam 7.800 s desde que as irregularidades de TAC entraram
+    timeout_s: 9300   # 25/12/2026: os passos somam 9.000 s com as irregularidades de TAC e as rescisões do Diário
     nota: '11/12/2026: teto 900 → 6300 s (soma dos timeouts dos passos; em 7/12 o job era morto aos 15 min antes do fim). Carga alta → rc 75 (adiado, volta à fila sem gastar tentativa) em vez de rc 0 calado'
     efeito: {descricao: 'Cruzador noturno: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio (O3–O8);
         até lá: rc 0 + log sem traceback'}

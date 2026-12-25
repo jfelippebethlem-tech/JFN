@@ -104,3 +104,34 @@ def test_varrer_le_tce_e_siafe(tmp_path):
     res = E.varrer(con)
     assert [r.detector for r in res] == ["EST-VALOR-EXCEDIDO"]
     assert res[0].valores["pago_ob_contabilizada"] == 140_000.0
+
+
+def _base(tmp_path, contratos, obs):
+    con = sqlite3.connect(tmp_path / "c.db")
+    con.execute("CREATE TABLE contratos_tcerj (id TEXT, processo TEXT, valor_contrato REAL, cnpj TEXT, objeto TEXT, unidade TEXT, fornecedor TEXT)")
+    con.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob TEXT, status TEXT, credor TEXT, processo TEXT, valor REAL)")
+    con.executemany("INSERT INTO contratos_tcerj VALUES (?,?,?,?,'Manutenção','UG','F')", [(i, p, v, CNPJ) for i, p, v in contratos])
+    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,'Contabilizado',?,?,?)", [(str(n), CNPJ, p, v) for n, (p, v) in enumerate(obs)])
+    return con
+
+
+def test_dois_contratos_da_empresa_no_processo_se_comparam_somados(tmp_path):
+    """25/12/2026: cada contrato era comparado com o pago dos dois; 161 dos 364 alertas eram isso."""
+    irmaos = [("c1", "SEI-040014/001296/1/2024", 100_000.0), ("c2", "SEI-040014/001296/2/2024", 50_000.0)]
+    assert E.varrer(_base(tmp_path, irmaos, [("SEI-040014/1296/2024", 100_000.0), ("SEI-040014/001296/24", 50_000.0)])) == []
+
+
+def test_excesso_do_processo_com_dois_contratos_da_um_alerta_so(tmp_path):
+    irmaos = [("c1", "SEI-040014/001296/1/2024", 100_000.0), ("c2", "SEI-040014/001296/2/2024", 50_000.0)]
+    r = E.varrer(_base(tmp_path, irmaos, [("SEI-040014/1296/2024", 180_000.0)]))
+    assert len(r) == 1 and r[0].valores["excedente"] == 30_000.0 and r[0].valores["pct_excedente"] == 20.0
+    assert "soma dos contratos" in str(r[0].evidencia)
+
+
+def test_contrato_irmao_sem_valor_no_tce_vem_do_siga(tmp_path):
+    """SEI-080001/005089/2022: o TCE-RJ traz só os ajustes pequenos; os grandes estão no SIGA."""
+    con = _base(tmp_path, [("c1", "SEI-080001/005089D/2022", 4_000.0)], [("SEI-080001/005089/2022", 100_000.0)])
+    assert len(E.varrer(con)) == 1
+    con.execute("CREATE TABLE contratos_siga (cnpj TEXT, processo TEXT, valor_contrato REAL)")
+    con.executemany("INSERT INTO contratos_siga VALUES ('11.222.333/0001-81',?,?)", [("SEI-080001/005089D/2022", 4_000.0), ("SEI-080001/005089A/2022", 165_000.0)])
+    assert E.varrer(con) == []
