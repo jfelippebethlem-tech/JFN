@@ -24,7 +24,7 @@ import httpx
 
 from compliance_agent.collectors.arquivos import abrir_banco, caminho_db
 from compliance_agent.collectors.pncp import (
-    CONSULTA_BASE, MODALIDADES_PADRAO, PNCP_BASE, PncpIndisponivel, _parse_id_pncp,
+    CONSULTA_BASE, MODALIDADES_PADRAO, PNCP_BASE, PncpIndisponivel, _parse_id_pncp, itens_da_compra,
 )
 
 _H = {"User-Agent": "JFN-Compliance/2.0"}
@@ -59,6 +59,9 @@ def init_schema(con: sqlite3.Connection) -> None:
             coletado_em   TEXT DEFAULT (datetime('now')),
             PRIMARY KEY (certame, item, fornecedor_cnpj)
         )""")
+    # certame com TODOS os itens lidos; é o que diz se falta reler (`pncp_resultado` só guarda item com vencedor)
+    con.execute("""CREATE TABLE IF NOT EXISTS pncp_certame_itens (
+        certame TEXT PRIMARY KEY, n_itens INTEGER, n_com_resultado INTEGER, n_em_andamento INTEGER, lido_em TEXT)""")
     # migração: bases antigas não têm unidadeOrgao (orgao_nome = razão social do ENTE —
     # p/ contratação estadual é sempre "Estado do Rio de Janeiro", colapsando os órgãos),
     # nem os campos de item (descrição/preço unitário) usados na detecção de sobrepreço
@@ -189,6 +192,7 @@ async def coletar_resultados(con, uf: str = "RJ", ano_ini: int = PNCP_PRIMEIRO_A
                             for ct in data:
                                 n = await _gravar_certame(con, client, ct, tot)
                                 tot["gravados"] += n
+                                con.commit()          # não segura o banco durante as chamadas do próximo certame
                                 await asyncio.sleep(pausa)
                             con.commit()
                             break
@@ -207,7 +211,7 @@ async def coletar_resultados(con, uf: str = "RJ", ano_ini: int = PNCP_PRIMEIRO_A
     return tot
 
 
-async def _gravar_certame(con, client, ct: dict, tot: dict) -> int:
+async def _gravar_certame(con, client, ct: dict, tot: dict, itens: list[dict] | None = None) -> int:
     idp = ct.get("numeroControlePNCP")
     pr = _parse_id_pncp(idp or "")
     if not pr:
@@ -224,15 +228,17 @@ async def _gravar_certame(con, client, ct: dict, tot: dict) -> int:
         "data_pub": (ct.get("dataPublicacaoPncp") or ct.get("dataInclusao") or "")[:10],
         "unidade_codigo": uni.get("codigoUnidade"), "unidade_nome": uni.get("nomeUnidade"),
     }
-    try:
-        itens = await _consulta_itens(client, cnpj, ano, seq)
-    except PncpIndisponivel:
-        tot["certames_itens_indisponiveis"] = tot.get("certames_itens_indisponiveis", 0) + 1
-        return 0
-    gravados = 0
+    if itens is None:
+        try:
+            itens = await _consulta_itens(client, cnpj, ano, seq)
+        except PncpIndisponivel:
+            tot["certames_itens_indisponiveis"] = tot.get("certames_itens_indisponiveis", 0) + 1
+            return 0
+    linhas: list[dict] = []
+    falhou = False
     for it in itens:
         num = it.get("numeroItem")
-        if num is None:
+        if num is None or it.get("temResultado") is False:   # conferido 25/12/2026: 104 de 104 itens com vencedor têm True
             continue
         # descrição/unidade do item vêm do /itens (base do sobrepreço: "Ventilador", "Caixa"...)
         desc = (it.get("descricao") or "")[:200]
@@ -241,6 +247,7 @@ async def _gravar_certame(con, client, ct: dict, tot: dict) -> int:
             res = await _resultado_item(client, cnpj, ano, seq, num)
         except PncpIndisponivel:
             tot["itens_resultado_indisponivel"] = tot.get("itens_resultado_indisponivel", 0) + 1
+            falhou = True
             continue
         if res:
             tot["itens_com_resultado"] += 1
@@ -248,9 +255,30 @@ async def _gravar_certame(con, client, ct: dict, tot: dict) -> int:
             forn = re.sub(r"\D", "", rr.get("niFornecedor", "") or "")
             if not forn:
                 continue
-            # UPSERT: linha nova entra completa; linha já existente ganha os campos de item
-            # (descrição/preço unitário/qtd) — permite o backfill de sobrepreço sobre a base atual.
-            cur = con.execute("""INSERT INTO pncp_resultado
+            linhas.append({**meta, "item": num, "forn": forn,
+                           "nome": rr.get("nomeRazaoSocialFornecedor"),
+                           "valor": rr.get("valorTotalHomologado"),
+                           "ordem": rr.get("ordemClassificacaoSrp"),
+                           "porte": rr.get("porteFornecedorId"),
+                           "desc": desc, "unid": unid,
+                           "vunit": rr.get("valorUnitarioHomologado"),
+                           "qtd": rr.get("quantidadeHomologada")})
+    # a rede ficou toda acima: a transação dura só a escrita. UPSERT: linha nova entra completa; a que existe ganha os
+    # campos de item. `rowcount` por linha: `con.total_changes` é cumulativo da conexão e contava TODA linha lida
+    gravados = sum(con.execute(_UPSERT, x).rowcount > 0 for x in linhas)
+    if not falhou:
+        _marcar_lido(con, idp, itens)
+    return gravados
+
+
+def _marcar_lido(con, certame: str, itens: list[dict]) -> None:
+    con.execute("INSERT OR REPLACE INTO pncp_certame_itens VALUES (?,?,?,?,datetime('now'))",
+                (certame, len(itens), sum(it.get("temResultado") is not False for it in itens),
+                 sum(it.get("situacaoCompraItem") == _ITEM_EM_ANDAMENTO for it in itens)))
+
+
+_ITEM_EM_ANDAMENTO = 1     # situacaoCompraItem do PNCP; 2 = homologado
+_UPSERT = """INSERT INTO pncp_resultado
                 (certame, orgao_cnpj, orgao_nome, uf, municipio, modalidade, objeto, data_pub,
                  item, fornecedor_cnpj, fornecedor_nome, valor_homologado, ordem_classificacao,
                  porte_fornecedor, unidade_codigo, unidade_nome,
@@ -264,23 +292,82 @@ async def _gravar_certame(con, client, ct: dict, tot: dict) -> int:
                     valor_unitario=COALESCE(excluded.valor_unitario, valor_unitario),
                     quantidade=COALESCE(excluded.quantidade, quantidade),
                     unidade_codigo=COALESCE(excluded.unidade_codigo, unidade_codigo),
-                    unidade_nome=COALESCE(excluded.unidade_nome, unidade_nome)""",
-                        {**meta, "item": num, "forn": forn,
-                         "nome": rr.get("nomeRazaoSocialFornecedor"),
-                         "valor": rr.get("valorTotalHomologado"),
-                         "ordem": rr.get("ordemClassificacaoSrp"),
-                         "porte": rr.get("porteFornecedorId"),
-                         "desc": desc, "unid": unid,
-                         "vunit": rr.get("valorUnitarioHomologado"),
-                         "qtd": rr.get("quantidadeHomologada")})
-            # `con.total_changes` é cumulativo da conexão: depois da 1ª escrita contava TODA linha lida
-            gravados += cur.rowcount > 0
-    return gravados
+                    unidade_nome=COALESCE(excluded.unidade_nome, unidade_nome)"""
 
 
 async def _consulta_itens(client, cnpj: str, ano: str, seq: int) -> list[dict]:
-    return await _get_medido(client, f"{PNCP_BASE}/orgaos/{cnpj}/compras/{ano}/{seq}/itens",
-                             None, 4, 1.5, 4, vazio=(204, 404)) or []
+    async def pedir(rota: str, params: dict):
+        return await _get_medido(client, f"{PNCP_BASE}{rota}", params, 4, 1.5, 4, vazio=(204, 404))
+    return await itens_da_compra(pedir, cnpj, ano, seq)
+
+
+def certames_a_reler(con) -> list[str]:
+    """Certames do Estado e da Prefeitura do Rio sem leitura completa dos itens (os de antes de 25/12/2026 pararam no 10º)
+    ou lidos há mais de 30 dias sem item ou com item em andamento (a homologação tardia nunca era recolhida). Maior valor primeiro."""
+    from compliance_agent import esfera_orgao
+    linhas = con.execute("""
+        WITH c AS (SELECT numero_controle_pncp certame, MAX(valor_estimado) v FROM pcrj_licitacoes GROUP BY 1
+                   UNION ALL SELECT certame, SUM(valor_homologado) FROM pncp_resultado GROUP BY 1)
+        SELECT c.certame FROM c LEFT JOIN pncp_certame_itens i USING (certame)
+        WHERE i.certame IS NULL OR ((i.n_em_andamento > 0 OR i.n_itens = 0) AND i.lido_em < datetime('now', '-30 days'))
+        GROUP BY c.certame ORDER BY MAX(COALESCE(c.v, 0)) DESC, c.certame""").fetchall()
+    return [x[0] for x in linhas if x[0] and esfera_orgao.no_rj(esfera_orgao.cnpj_do_controle_pncp(x[0]))]
+
+
+def _cadastro_na_base(con, certame: str) -> dict | None:
+    """Cadastro do certame que a base já tem, no formato da API de consulta."""
+    r = con.execute("""SELECT orgao_cnpj, orgao_nome, uf, municipio, unidade_codigo, unidade_nome, modalidade, objeto, data_pub
+                       FROM pncp_resultado WHERE certame=? ORDER BY unidade_codigo IS NULL LIMIT 1""", (certame,)).fetchone()
+    return r and {"orgaoEntidade": {"cnpj": r[0], "razaoSocial": r[1]},
+                  "unidadeOrgao": {"ufSigla": r[2], "municipioNome": r[3], "codigoUnidade": r[4], "nomeUnidade": r[5]},
+                  "modalidadeId": r[6], "objetoCompra": r[7], "dataPublicacaoPncp": r[8]}
+
+
+async def reler_itens(con, limite: int | None = None, pausa: float = 0.05) -> dict:
+    """Relê itens e vencedores de `certames_a_reler`, uma transação curta por certame; falha da fonte deixa pendente.
+
+    Itens primeiro (rota estável); o cadastro só para quem tem vencedor e não está na base. A API de consulta cai e limita
+    (503 e 429 em 25/12/2026): depois de 5 falhas seguidas ela não é mais chamada nesta rodada."""
+    init_schema(con)
+    tot = {"certames": 0, "itens_com_resultado": 0, "gravados": 0}
+    _FALHAS["api"] = consulta_caiu = 0
+
+    def conta(chave: str) -> None:
+        tot[chave] = tot.get(chave, 0) + 1
+
+    async with httpx.AsyncClient(timeout=40) as client:
+        for certame in certames_a_reler(con)[:limite]:
+            pr = _parse_id_pncp(certame)
+            if not pr:
+                conta("numero_invalido")
+                continue
+            await asyncio.sleep(pausa)
+            try:
+                itens = await _consulta_itens(client, *pr)
+            except PncpIndisponivel:
+                conta("certames_itens_indisponiveis")
+                continue
+            if not any(it.get("temResultado") is not False for it in itens):
+                conta("sem_vencedor")
+                _marcar_lido(con, certame, itens)
+                con.commit()
+                continue
+            ct = _cadastro_na_base(con, certame)
+            if not ct and consulta_caiu < 5:
+                try:
+                    ct = await _get_medido(client, "{}/orgaos/{}/compras/{}/{}".format(CONSULTA_BASE, *pr), None, 2, 1.5, 4,
+                                           vazio=(204, 404))
+                    consulta_caiu = 0
+                except PncpIndisponivel:
+                    consulta_caiu += 1
+            if not ct:
+                conta("cadastro_indisponivel")
+                continue
+            tot["gravados"] += await _gravar_certame(con, client, {**ct, "numeroControlePNCP": certame}, tot, itens)
+            con.commit()
+    tot["falhas_api"] = _FALHAS["api"]
+    tot["faltam"] = len(certames_a_reler(con))
+    return tot
 
 
 async def backfill_precos_unitarios(con, limite: int = 3000, pausa: float = 0.25) -> dict:
@@ -652,6 +739,9 @@ if __name__ == "__main__":
         # repopula preço unitário/descrição nas linhas antigas (sobrepreço). [N] = teto de certames.
         n = next((int(a) for a in args if a.isdigit()), 3000)
         r = asyncio.run(backfill_precos_unitarios(con, limite=n))
+    elif "--reler-itens" in args:
+        # itens do 11º em diante e homologação tardia, Estado e Prefeitura do Rio. [N] = teto de certames.
+        r = asyncio.run(reler_itens(con, limite=next((int(a) for a in args if a.isdigit()), None)))
     elif "--incremental" in args:
         # timer: só os 2 meses mais recentes (idempotente — reprocessa o que fechou/foi homologado agora)
         hoje = date.today()

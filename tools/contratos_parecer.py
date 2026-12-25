@@ -123,13 +123,6 @@ def _ref_fn(descricao: str):
     return precos.preco_referencia(cs[0]["codigo"])
 
 
-def _itens_sync(nc: str):
-    try:
-        return asyncio.run(pncp.buscar_itens(nc))
-    except Exception:
-        return []
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--max-contratos", type=int, default=30)
@@ -160,7 +153,7 @@ def main():
 
     pareceres = []
     for nc in alvos:
-        d = dossie.montar_dossie(con, nc, com_rede=True, itens_fn=_itens_sync)
+        d = dossie.montar_dossie(con, nc, com_rede=True)
         achados = thoughts.rodar_thoughts(d, ref_fn=_ref_fn)
         if not any(a["risco"] >= parecer.LIMIAR_DELIBERA for a in achados):
             continue

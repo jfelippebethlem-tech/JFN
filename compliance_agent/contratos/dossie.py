@@ -50,12 +50,21 @@ def sinais_fornecedor(con, doc: str, com_rede: bool) -> list[str]:
     return sinais
 
 
-def _itens_default(nc: str) -> list[dict]:
+def _itens_default(numero_compra: str) -> list[dict]:
     from compliance_agent.collectors import pncp
+    return asyncio.run(pncp.buscar_itens(numero_compra))
+
+
+def _itens_da_compra(numero_compra: str | None, itens_fn) -> tuple[list[dict], str]:
+    """(itens, proveniência) da COMPRA que originou o contrato. 25/12/2026: ia o número do contrato, e o de software saía
+    com os itens de uma compra de vale-transporte. Sem compra de origem ou sem resposta, INDISPONÍVEL dito."""
+    from compliance_agent.collectors.pncp import PncpIndisponivel
+    if not numero_compra:
+        return [], "INDISPONÍVEL: o contrato não traz a compra de origem"
     try:
-        return asyncio.run(pncp.buscar_itens(nc))
-    except Exception:
-        return []
+        return itens_fn(numero_compra), f"PNCP itens da compra {numero_compra}"
+    except (PncpIndisponivel, ValueError) as exc:
+        return [], f"INDISPONÍVEL: {exc}"
 
 
 def montar_dossie(con, numero_controle_pncp: str, com_rede: bool = True, itens_fn=None) -> dict:
@@ -64,7 +73,7 @@ def montar_dossie(con, numero_controle_pncp: str, com_rede: bool = True, itens_f
     c = con.execute(
         """select numero_controle_pncp, ano, orgao_cnpj, orgao_nome, fornecedor_documento,
                   fornecedor_nome, tipo, objeto, valor_inicial, valor_global, data_assinatura,
-                  vigencia_ini, vigencia_fim, num_aditivos
+                  vigencia_ini, vigencia_fim, num_aditivos, numero_compra
            from pcrj_contratos where numero_controle_pncp=?""", (numero_controle_pncp,)).fetchone()
     contrato = dict(c) if c else {"numero_controle_pncp": numero_controle_pncp}
     aditivos = [dict(r) for r in con.execute(
@@ -87,14 +96,15 @@ def montar_dossie(con, numero_controle_pncp: str, com_rede: bool = True, itens_f
     pagamentos = ({"empenhado": pag[0], "liquidado": pag[1], "pago": pag[2],
                    "escopo": "despesa da Prefeitura do Rio ao CNPJ (todas, não só deste contrato)"} if pag else
                   {"indisponivel": "contratante fora da Prefeitura do Rio: pagamento não está no ContasRio"} if doc else {})
+    itens, prov_itens = _itens_da_compra(contrato.get("numero_compra"), itens_fn)
     return {
         "contrato": contrato,
         "aditivos": aditivos,
         "pagamentos": pagamentos,
-        "itens": itens_fn(numero_controle_pncp),
+        "itens": itens,
         "sinais_fornecedor": sinais_fornecedor(con, doc, com_rede),
         "proveniencia": {
             "contrato": "pcrj_contratos (PNCP)", "aditivos": "PNCP termos api/pncp/v1",
-            "pagamentos": "pcrj_despesa (ContasRio)", "itens": "PNCP itens",
+            "pagamentos": "pcrj_despesa (ContasRio)", "itens": prov_itens,
             "sinais_fornecedor": "CEIS/emendas/rede local"},
     }

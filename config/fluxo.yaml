@@ -1317,6 +1317,20 @@ rotinas:
     - {cron: '15 2 * * *'}
     origem: [novo-20261225-editais-corpus]
     efeito: {descricao: 'editais lidos, com o que ainda falta', log_contem: 'editais_corpus: '}
+  pncp_itens_reler:
+    estagio: E1
+    descricao: 'PNCP: todos os itens e vencedores dos certames do Estado e da Prefeitura do Rio (os de antes de 25/12/2026 pararam no 10º item) e homologação tardia'
+    comando: ['{py}', -m, compliance_agent.collectors.pncp_resultados, --reler-itens]   # medido 25/12: ~600 certames por minuto
+    nota: 'auditoria de 25/12/2026: a API devolve 10 itens sem tamanhoPagina e não avisa. 13.513 certames a reler; depois da primeira passada, só os com item em andamento há 30 dias.'
+    timeout_s: 7200
+    trava: data/locks/pncp_itens_reler.lock
+    recursos: [cpu_leve]
+    concorrencia: [pncp]
+    nos: [vm1]
+    agenda:
+    - {cron: '50 3 * * *'}
+    origem: [novo-20261225-pncp-itens]
+    efeito: {descricao: 'certames relidos por inteiro, com o que ainda falta', log_contem: '"faltam":'}
   siconfi_rj:
     estagio: E1
     descricao: SICONFI RJ + peças da comissão de orçamento

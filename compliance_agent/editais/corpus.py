@@ -14,10 +14,8 @@ import re
 import unicodedata
 from collections import Counter
 
-import httpx
-
 from compliance_agent.collectors import pncp
-from compliance_agent.collectors.pncp import PNCP_BASE, _parse_id_pncp
+from compliance_agent.collectors.pncp import _parse_id_pncp
 
 
 def _material_predominante(itens: list[dict]) -> str | None:
@@ -46,18 +44,9 @@ def peso_do_arquivo(a: dict) -> int:
 
 
 async def _itens_crus(id_pncp: str) -> list[dict]:
+    """Fonte fora do ar levanta `PncpIndisponivel`: o edital fica pendente em vez de ser gravado sem itens."""
     pr = _parse_id_pncp(id_pncp)
-    if not pr:
-        return []
-    cnpj, ano, seq = pr
-    try:
-        async with httpx.AsyncClient(timeout=30) as c:
-            r = await c.get(f"{PNCP_BASE}/orgaos/{cnpj}/compras/{ano}/{seq}/itens",
-                            headers={"User-Agent": "JFN-Compliance/2.0"})
-            return r.json() if r.status_code == 200 else []
-    except (httpx.HTTPError, ValueError) as e:
-        print(f"  itens PNCP {cnpj}/{ano}/{seq}: INDISPONÍVEL ({e})", flush=True)
-        return []
+    return await pncp.itens_da_compra(pncp.pedir_ou_falhar, *pr) if pr else []
 
 
 async def coletar_um(con, numero_controle_pncp: str) -> dict:
@@ -81,7 +70,7 @@ async def coletar_um(con, numero_controle_pncp: str) -> dict:
         (numero_controle_pncp, lic["ano"] if lic else None, lic["orgao_cnpj"] if lic else None,
          lic["objeto"] if lic else None, _material_predominante(itens),
          lic["valor_estimado"] if lic else None, texto[:400_000],
-         json.dumps(itens, ensure_ascii=False)[:400_000], disp))
+         json.dumps(itens, ensure_ascii=False), disp))
     con.commit()
     return {"verificado": True, "documento_disponivel": disp, "n_chars": len(texto)}
 

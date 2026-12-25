@@ -227,6 +227,36 @@ def _parse_id_pncp(id_pncp: str) -> Optional[tuple]:
         return None
 
 
+_ITENS_POR_PAGINA = 500
+
+
+async def itens_da_compra(pedir, cnpj: str, ano: str, seq: int) -> list[dict]:
+    """TODOS os itens de uma compra: caminho único dos três leitores. `pedir(rota, params)` devolve a lista (ou vazio) e
+    levanta `PncpIndisponivel` quando a fonte não responde.
+
+    25/12/2026: sem `tamanhoPagina` a API devolve 10 itens e não avisa; os vencedores e preços do 11º em diante nunca
+    entravam. Página de tamanho redondo pode ser corte do servidor: pede-se a seguinte até vir vazia ou repetida."""
+    itens: dict = {}
+    pagina = 1
+    while True:
+        lote = await pedir(f"/orgaos/{cnpj}/compras/{ano}/{seq}/itens",
+                           {"pagina": pagina, "tamanhoPagina": _ITENS_POR_PAGINA}) or []
+        antes = len(itens)
+        for it in lote:
+            itens.setdefault((it.get("numeroItem"), it.get("descricao")), it)
+        if len(itens) == antes or len(lote) % 10:
+            return list(itens.values())
+        pagina += 1
+
+
+async def pedir_ou_falhar(rota: str, params: dict) -> list[dict]:
+    """`_get_pncp` que separa "a fonte não respondeu" (levanta) de "a fonte diz que não há" (lista vazia)."""
+    corpo = await _get_pncp(rota, params)
+    if corpo is None:
+        raise PncpIndisponivel(f"PNCP não respondeu: {rota}")
+    return corpo
+
+
 async def buscar_itens(id_pncp: str) -> list[dict]:
     """Itens com PREÇO UNITÁRIO de uma contratação (a 'tabela de preço' da Lei 14.133, ESTRUTURADA).
 
@@ -234,20 +264,15 @@ async def buscar_itens(id_pncp: str) -> list[dict]:
     acessíveis via OB são de pagamento), mas o PNCP a expõe estruturada, pública e sem login —
     `GET /api/pncp/v1/orgaos/{cnpj}/compras/{ano}/{seq}/itens`. Insumo do extrator de preço e do conluio
     (comparar valor unitário entre fornecedores do mesmo objeto). id_pncp vem de `buscar_contratacoes`.
+    Levanta `PncpIndisponivel` se a fonte não responder e ValueError para número de CONTRATO (`-2-`): o sequencial do
+    contrato na rota de compras traz os itens de OUTRA licitação.
     """
     pr = _parse_id_pncp(id_pncp)
     if not pr:
         return []
-    cnpj, ano, seq = pr
-    try:
-        async with httpx.AsyncClient(timeout=30) as client:
-            r = await client.get(f"{PNCP_BASE}/orgaos/{cnpj}/compras/{ano}/{seq}/itens",
-                                 headers={"User-Agent": "JFN-Compliance/2.0"})
-            if r.status_code != 200:
-                return []
-            itens = r.json() or []
-    except Exception:
-        return []
+    if id_pncp.split("-")[1] != "1":
+        raise ValueError(f"{id_pncp} não é número de compra (módulo 1) do PNCP")
+    itens = await itens_da_compra(pedir_ou_falhar, *pr)
     out = []
     for it in itens:
         out.append({
