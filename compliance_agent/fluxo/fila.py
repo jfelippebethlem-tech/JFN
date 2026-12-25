@@ -116,7 +116,9 @@ def enfileirar(con, tipo: str, chave: str, payload: Mapping | None = None, prior
     if proc and (m := con.execute("SELECT prioridade FROM jobs WHERE chave = %s AND prioridade <= %s",
                                   (f"arvore:{proc}", PASSADO_A_FRENTE)).fetchone()):
         # a captura nasce um degrau à frente: no empate a árvore, mais antiga, tomava as vagas de navegador (45 paradas)
-        prioridade = max(1, m[0] - 1) if tipo == "capturar" else m[0]
+        # a confirmação também: sem o it-campo ela divide com o OCR a única vaga pesada da VM-2, e no empate o OCR, mais
+        # antigo, levava todas (25/12/2026: de 10 a 37 por hora para 1 ou 2, com 23 mil na fila)
+        prioridade = max(1, m[0] - 1) if tipo in ("capturar", "confirmar_ocr") else m[0]
     r = con.execute(
         "INSERT INTO jobs(tipo, chave, payload, prioridade, recursos, volta, no_preferido, correlation_id, "
         "max_tentativas, disponivel_em) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, "
