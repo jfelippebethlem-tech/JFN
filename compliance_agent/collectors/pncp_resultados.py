@@ -728,7 +728,9 @@ def conluio_enriquecido(con, uf: str | None = "RJ", min_certames: int = 5,
 if __name__ == "__main__":
     import json
     import sys
+    from compliance_agent.coleta_lock import recusar_opcao_desconhecida
     args = sys.argv[1:]
+    recusar_opcao_desconhecida(args, {"--atas", "--backfill-precos", "--reler-itens", "--incremental"})
     # timeout alto: compliance.db é compartilhado com o jfn.service vivo — numa carga de horas o
     # busy_timeout de 5s (default) estouraria em contenção de escrita. WAL + 60s absorve.
     con = abrir_banco()

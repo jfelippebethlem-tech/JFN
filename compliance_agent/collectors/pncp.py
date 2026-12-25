@@ -970,8 +970,9 @@ async def coletar_contratos_estado(con, ano_ini: int = 2021, mes_ini: int = 1,
 if __name__ == "__main__":
     import json
     import sys
-    from compliance_agent.coleta_lock import coleta_lock
+    from compliance_agent.coleta_lock import coleta_lock, recusar_opcao_desconhecida
     args = sys.argv[1:]
+    recusar_opcao_desconhecida(args, {"--termos-pcrj", "--declarados", "--aditivos", "--incremental"})
     # Este entrypoint escreve no MESMO compliance.db que o fisc_coletar_tudo (que já pega o
     # lock). Sem pegar deste lado, o mutex não serializa nada: o intel-cache das 07:10 atropelou
     # o fisc-refresh em 2026-07-20 e morreu ele próprio em 2026-07-25, ambos com 'database is

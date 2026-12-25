@@ -46,3 +46,10 @@ def coleta_lock(timeout_s: int = 0, espera_intervalo: float = 5.0):
         with contextlib.suppress(Exception):
             fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
         fh.close()
+
+
+def recusar_opcao_desconhecida(args: list[str], conhecidas: set[str]) -> None:
+    """O coletor sem opção faz a coleta COMPLETA (horas). Opção errada, ou `--help`, caía nela em silêncio (25/12/2026)."""
+    ruins = [a for a in args if a.startswith("-") and a not in conhecidas]
+    if ruins:
+        raise SystemExit(f"opção desconhecida: {' '.join(ruins)}; aceitas: {' '.join(sorted(conhecidas))}")
