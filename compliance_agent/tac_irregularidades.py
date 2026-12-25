@@ -103,8 +103,11 @@ def pagamentos(con: sqlite3.Connection, processos: set[str]) -> dict[str, list[d
             f"WHERE coalesce(processo,'') <> '' AND {ob_paga_sql(con)}"):
         k = PID.chave_processo(proc)
         if k in processos:
-            out[k].append({"ob": ob, "ug": ug, "dia": _dia(em), "valor": float(v or 0), "cnpj": re.sub(r"\D", "", str(cred or "")),
-                           "chave": nome_empresa(nome or ""), "mes": _mes_de(comp)})
+            dia, mes = _dia(em), _mes_de(comp)
+            while dia and mes is not None and mes > dia.year * 12 + dia.month - 1:      # indenização é de serviço já prestado: competência
+                mes -= 12                                                                # 11/2025 em ordem de 01/04/2025 é ano digitado errado
+            out[k].append({"ob": ob, "ug": ug, "dia": dia, "valor": float(v or 0), "cnpj": re.sub(r"\D", "", str(cred or "")),
+                           "chave": nome_empresa(nome or ""), "mes": mes})
     return out
 
 
@@ -180,15 +183,30 @@ def do_processo(ts: list[dict], pagos: dict[str, list[dict]]) -> list[dict]:
     return out
 
 
+_MESES = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
+_RX_MES_EXTENSO = re.compile(rf"\b({'|'.join(_MESES)}|marco)(?:\s+de|/)?\s*(20\d{{2}})\b", re.I)
+_RX_ATO = re.compile(r"(?:\bn\s?[.º°o]*|\b(?:contrato|decreto|lei|processo|termo|edital|preg[ãa]o|ata|resolu[çc][ãa]o|portaria|aditivo|conv[êe]nio|tac)s?\b[^\d]{0,12})\s*"
+                     r"(?:\d{1,4}/\d{2,4}\s*(?:\([^)]*\))?\s*(?:,|;|\be\b)\s*)*$", re.I)      # e a lista: «nº 09/2018 (lote 02), 10/2018 (lote 03)»
+
+
+def _meses_citados(objeto: str | None) -> list[int]:
+    """Os meses que o objeto cita como DATA. «Contrato SEEDUC nº 10/2018» e «Decreto nº 12/2011» são números de ato: lidos como data,
+    faziam de 7 termos de 2021 a 2023 uma dívida de mais de 5 anos (25/12/2026)."""
+    o = objeto or ""
+    out = [int(m[3]) * 12 + int(m[2]) - 1 for m in _RX_DATA.finditer(o)
+           if 1 <= int(m[2]) <= 12 and (m[1] or not _RX_ATO.search(o[max(0, m.start() - 120):m.start()]))]
+    return out + [int(m[2]) * 12 + _MESES.index(m[1].lower().replace("marco", "março")) for m in _RX_MES_EXTENSO.finditer(o)]
+
+
 def divida_antiga(ts: list[dict]) -> list[dict]:
     """Serviço cujo mês mais recente citado no objeto terminou mais de cinco anos antes da assinatura (ou da publicação)."""
     out = []
     for t in ts:
         ref = t["assinado"] or _dia(t["doe"])
-        meses = [int(a) * 12 + int(m) - 1 for _, m, a in _RX_DATA.findall(t["objeto"] or "") if 1 <= int(m) <= 12]
+        meses = _meses_citados(t["objeto"])
         fim = t["periodo"][1] if t["periodo"] else max(meses, default=None)
         if ref and fim and ref.year * 12 + ref.month - 1 - fim > ANOS_PRESCRICAO * 12:
-            out.append(_achado("divida_antiga", [t], t["valor"], f"Termo de {ref:%d/%m/%Y} reconhece serviço que terminou em {TP._mes(fim)}, há mais de {ANOS_PRESCRICAO} anos.",
+            out.append(_achado("divida_antiga", [t], t["valor"], f"Termo de {ref:%d/%m/%Y} reconhece serviço cuja última data citada é {TP._mes(fim)}, há mais de {ANOS_PRESCRICAO} anos.",
                                "Ver no processo o que interrompeu a prescrição (pedido da empresa, reconhecimento anterior, ação) e o parecer jurídico."))
     return out
 

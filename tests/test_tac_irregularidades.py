@@ -166,3 +166,28 @@ def test_rota_sem_arquivo_diz_indisponivel_e_com_arquivo_da_rotulo(tmp_path, mon
     d = json.loads(R.api_doerj_tac_irregularidades().body)
     x = next(i for i in d["itens"] if i["irregularidade"] == "Pago duas vezes")
     assert x["forca"] == "Forte" and x["n"] == 2 and len(x["processos"].split(", ")) == 2 and d["total"] == len(d["itens"])
+
+
+@pytest.mark.parametrize("obj", [
+    "limpeza escolar após o termo da vigência do Contrato SEEDUC nº 10/2018",                                      # AGILE CORP, 030029/010781/2023
+    "obras emergenciais em janeiro de 2021, calamidade declarada pelo Decreto Estadual nº 12/2011",                # Habittare, 170002/002054/2022
+    "após o termo da vigência dos contratos SEEDUC nº 09/2018 (lote 02), 10/2018 (lote 03) e 32/2019 (lote 04)",      # 030029/015396/2023
+    "serviço prestado na forma do Contrato 09/2018 e do Termo Aditivo n° 03/2017"])
+def test_numero_de_contrato_ou_decreto_nao_e_data_do_servico(con, obj):
+    tac(con, 1, 2e6, obj=obj, ass="24/11/2023")
+    assert "divida_antiga" not in regras(con)
+
+
+def test_datas_do_servico_por_extenso_e_da_nota():
+    assert T._meses_citados("serviço em janeiro de 2021") == [2021 * 12]
+    assert T._meses_citados("Nota Fiscal 423 de 28/08/2017") == [2017 * 12 + 7]                                   # Granrio, 490002/001752/2024
+    assert T._meses_citados("competência 08/2017") == [2017 * 12 + 7]
+
+
+def test_competencia_posterior_ao_pagamento_e_ano_digitado_errado(con):
+    """SIAFE, 2025OB00452: paga em 01/04/2025 com competência 11/2025; o termo é de 10/2024."""
+    tac(con, 1, 300000.0, m="10", a="2024", ass="10/03/2025")
+    ob(con, 1, 300000.0, "01/04/2025", comp="10/2025")
+    assert "meses_sem_termo" not in regras(con)
+    ob(con, 1, 310000.0, "01/04/2025", num="2025OB452", comp="11/2025")
+    assert "11/2024" in regras(con)["meses_sem_termo"]["texto"]
