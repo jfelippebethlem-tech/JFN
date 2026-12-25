@@ -1350,6 +1350,11 @@ def _fatia_capou(n: int, prefixo: str, exercicio: int) -> bool:
     return n >= _FATIA_CAPOU and profundidade < _PROF_MAX_PREFIXO
 
 
+def _sem_prova(n: int, total: int | None) -> bool:
+    """A tela não disse quantas linhas tem e a janela (50) veio cheia: pode haver mais. 23/03/2026: 50 de 994 saíram como dia completo."""
+    return not total and n >= 50
+
+
 def _o_que_falta(faltou: dict[str, int], colhidas: set, primeira: set) -> tuple[list[str], set]:
     """(fatias abaixo do total declarado, OB da 1ª colheita que nenhuma fatia explica). 13/11/2026: a fatia declarou 410, a divisão
     trouxe 398 e as 12 restantes eram da 1ª colheita: o total da mãe fecha com as duas leituras juntas, e o dia saía reprovado."""
@@ -1439,7 +1444,7 @@ async def coletar_por_ug_grande(exercicio=2026, ug="180100", headless=True, pref
                 header, vistos, linhas, total = await _colher_conferido(pg, maxn)
                 n = len(linhas)
                 # platô medido, ou grade que não entrega o fim nem na 2ª rolagem (25/12/2026): fatias menores cabem na 1ª janela
-                if (total and n < total and _divide_curta(pref, exercicio)) or _fatia_capou(max(n, total or 0), pref, exercicio):
+                if ((total and n < total or _sem_prova(n, total)) and _divide_curta(pref, exercicio)) or _fatia_capou(max(n, total or 0), pref, exercicio):
                     capped.add(pref); _save_ckpt()
                     work[:0] = [f"{pref}{d}" for d in range(10)]
                     print(f"  {ug} {exercicio} pref {pref}: {n} de {total or '?'} → subdividindo", flush=True)
@@ -1526,7 +1531,7 @@ async def coletar_por_data(exercicio=2026, data="", headless=True, maxn=20000) -
             header, primeira, linhas, total = await _colher_conferido(pg, maxn)   # cabeçalho VIVO
             ing = ingerir(exercicio, header, linhas) if linhas else {"ingeridas": 0}
             if max(len(linhas), total or 0) < _FATIA_CAPOU:
-                if not total or len(linhas) >= total:
+                if not _sem_prova(len(linhas), total) and len(linhas) >= (total or 0):
                     return {"ok": True, "data": data, "estouro": False, "colhidas": len(linhas), "declaradas": total,
                             "ingeridas": ing.get("ingeridas")}
             # ESTOURO (>1000 no dia) ou grade que não entrega o fim → subdivide por Número (linha 1). A linha nasce sozinha
@@ -1556,6 +1561,8 @@ async def coletar_por_data(exercicio=2026, data="", headless=True, maxn=20000) -
                     continue
                 # 15/10/2026: duas fatias pararam 15 linhas antes do fim em quatro rolagens, e o dia lido inteiro (1.483 = soma das
                 # fatias) saía reprovado. Completa com o que a 1ª colheita viu; se ainda falta, fatias menores cabem na 1ª janela.
+                if _sem_prova(len(linhas), total) and _divide_curta(pref, exercicio):
+                    work[:0] = [f"{pref}{d}" for d in range(10)]
                 if total and len(vistos) < total:
                     com_primeira = vistos | {k for k in primeira if k[0].startswith(pref)}
                     if len(com_primeira) == total:

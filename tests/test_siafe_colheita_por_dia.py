@@ -141,6 +141,15 @@ def test_fatia_que_volta_vazia_na_subdivisao_e_acusada(dia):
     assert (r["ok"], r["erro"]) == (False, "colheita_incompleta") and "100 OB" in r["detail"]
 
 
+def test_janela_cheia_sem_total_declarado_nao_fecha_o_dia(dia):
+    """23/03/2026: a tela não disse o total, a rolagem parou em 50 e o dia saiu completo, com 994 na base."""
+    linhas = [_ob(k, "111111") for k in range(900)]
+    r, n, _ = dia(Grade(linhas, falha={"": {1: 50}, "2026OB002": {1: 50}}, declara=False))
+    assert (r["ok"], r["estouro"], n) == (True, True, 900)
+    r, n, _ = dia(Grade(linhas[:30], declara=False))
+    assert (r["ok"], r["estouro"], r["colhidas"]) == (True, False, 30)        # janela com folga: não há mais o que rolar
+
+
 def test_checkpoint_retoma_com_a_mesma_identidade(monkeypatch, tmp_path):
     ck = tmp_path / "ck.json"
     ck.write_text(json.dumps({"exercicio": 2026, "header": CAB, "linhas": [_ob(1, "111111"), _ob(1, "222222")]}))
