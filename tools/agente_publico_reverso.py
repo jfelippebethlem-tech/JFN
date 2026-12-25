@@ -275,8 +275,9 @@ _TORNEIRAS = (
                  "WHERE {paga} AND length(credor)=14 GROUP BY 1", True),
     ("pcrj_despesa", "SELECT credor_documento, SUM(pago) FROM pcrj_despesa "
                      "WHERE pago > 0 GROUP BY 1", True),
-    ("emenda_favorecidos", "SELECT documento_favorecido, SUM(valor) FROM emenda_favorecidos "
-                           "WHERE fase='Pagamento' GROUP BY 1", True),
+    ("emenda_favorecidos", "SELECT documento_favorecido, SUM(v) FROM "   # a mesma OB atende a várias emendas
+                           "(SELECT documento_favorecido, MAX(valor) v FROM emenda_favorecidos "
+                           "WHERE fase='Pagamento' GROUP BY 1, COALESCE(documento_ref, id)) GROUP BY 1", True),
     ("pcrj_contratos", "SELECT fornecedor_documento, SUM(COALESCE(valor_global, valor_inicial)) "
                        "FROM pcrj_contratos GROUP BY 1", False),
 )

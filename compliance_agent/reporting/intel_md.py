@@ -453,17 +453,25 @@ def emendas_do_favorecido(cnpj: str, db_path=None) -> dict:
     con.row_factory = sqlite3.Row
     try:
         try:
+            # a mesma OB atende a várias emendas e está em cada uma pelo valor cheio: conta uma vez por autor e uma vez no total
             linhas = con.execute(
-                "SELECT e.autor_norm autor, e.tipo, e.ano, COUNT(*) n, ROUND(SUM(f.valor),2) v "
-                "FROM emenda_favorecidos f LEFT JOIN emendas e ON e.codigo=f.codigo_emenda "
-                "WHERE f.documento_favorecido=? AND f.fase='Pagamento' "
-                "GROUP BY e.autor_norm, e.tipo, e.ano ORDER BY v DESC", (cn,)).fetchall()
+                "SELECT autor, MIN(tipo) tipo, MIN(ano) ano, COUNT(*) n, ROUND(SUM(v),2) v FROM "
+                "(SELECT e.autor_norm autor, MIN(e.tipo) tipo, MIN(e.ano) ano, MAX(f.valor) v "
+                " FROM emenda_favorecidos f LEFT JOIN emendas e ON e.codigo=f.codigo_emenda "
+                " WHERE f.documento_favorecido=? AND f.fase='Pagamento' "
+                " GROUP BY e.autor_norm, COALESCE(f.documento_ref, f.id)) GROUP BY autor, tipo, ano ORDER BY v DESC",
+                (cn,)).fetchall()
+            total, bancada = (x or 0.0 for x in con.execute(
+                "SELECT SUM(v), SUM(CASE WHEN bancada THEN v ELSE 0 END) FROM (SELECT MAX(f.valor) v, "
+                " MAX(LOWER(COALESCE(e.tipo,'')) LIKE '%bancada%') bancada "
+                " FROM emenda_favorecidos f LEFT JOIN emendas e ON e.codigo=f.codigo_emenda "
+                " WHERE f.documento_favorecido=? AND f.fase='Pagamento' GROUP BY COALESCE(f.documento_ref, f.id))",
+                (cn,)).fetchone())
         except sqlite3.OperationalError:
             return {"tem_dados": False}
         if not linhas:
             return {"tem_dados": False}
         por_autor: dict[str, dict] = {}
-        total = 0.0
         for r in linhas:
             a = por_autor.setdefault(r["autor"] or "—", {"autor": r["autor"] or "—",
                                                           "tipo": r["tipo"], "n": 0, "v": 0.0,
@@ -472,11 +480,9 @@ def emendas_do_favorecido(cnpj: str, db_path=None) -> dict:
             a["v"] += r["v"] or 0.0
             if r["ano"]:
                 a["anos"].add(r["ano"])
-            total += r["v"] or 0.0
         autores = sorted(por_autor.values(), key=lambda a: -a["v"])
         for a in autores:
             a["anos"] = ", ".join(str(x) for x in sorted(a["anos"]))
-        bancada = sum(a["v"] for a in autores if "bancada" in (a["tipo"] or "").lower())
         return {"tem_dados": True, "total": total, "n_autores": len(autores),
                 "autores": autores, "total_bancada": bancada,
                 "total_individual": total - bancada}
@@ -512,6 +518,10 @@ def _render_emendas(ctx: dict) -> str:
     add(f"**{em['n_autores']} parlamentar(es)** direcionaram recurso a esta entidade, somando "
         f"**R$ {moeda(em['total'])}** pagos — R$ {moeda(em['total_individual'])} por emenda "
         f"individual e R$ {moeda(em['total_bancada'])} por bancada.")
+    if sum(a["v"] for a in em["autores"]) > em["total"] + 0.01:
+        add("")
+        add("_A mesma ordem bancária atende a emendas de mais de um autor: a soma das linhas passa do total, "
+            "que conta cada ordem uma única vez._")
     add("")
     add("| # | Parlamentar (autor) | Tipo de emenda | Anos | Nº | Valor pago (R$) |")
     add("|---:|---|---|---|---:|---:|")

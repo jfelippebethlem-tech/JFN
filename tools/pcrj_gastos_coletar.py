@@ -23,7 +23,12 @@ def gravar_contratos(con, itens: list[dict]) -> int:
         if not it.get("numero_controle_pncp"):
             continue
         cols = list(it)
-        sets = ",".join(f"{c}=excluded.{c}" for c in cols if c != "numero_controle_pncp")
+        # o feed não conhece os termos: contrato já lido no endpoint de termos guarda o nº e o valor que eles deram; e a
+        # `fonte` é de quem gravou primeiro (a coleta da Prefeitura regravava contrato do Estado)
+        sets = ",".join(f"{c}=excluded.{c}" for c in cols
+                        if c not in ("numero_controle_pncp", "fonte", "num_aditivos", "valor_global"))
+        sets += ("".join(f",{c}=CASE WHEN COALESCE(aditivos_checados,0)=1 AND COALESCE(num_aditivos,0)>0 "
+                         f"THEN {c} ELSE excluded.{c} END" for c in ("num_aditivos", "valor_global") if c in cols))
         con.execute(
             f"INSERT INTO pcrj_contratos ({','.join(cols)}) "
             f"VALUES ({','.join(':' + c for c in cols)}) "

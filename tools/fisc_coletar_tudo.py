@@ -20,7 +20,7 @@ pendentes, PNCP só o semestre corrente; pula ContasRio (fonte para em 2023).
 import argparse
 import asyncio
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -38,6 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pcrj_gastos_coletar import gravar_contratos, gravar_licitacoes  # noqa: E402
 
 CONTASRIO_ULTIMO_ANO = 2023   # a fonte de dados abertos da CGM cobre até 2023
+PRIMEIRO_ANO_EMENDAS = 2019
 
 
 def _log(msg):
@@ -71,6 +72,12 @@ def _rotulo(r: dict) -> str:
     return f" [INDISPONÍVEL: {r.get('motivo')}]"
 
 
+def _no_escopo(con, cnpj: str) -> bool:
+    from compliance_agent.collectors.pncp_resultados import classificar_esfera, esferas_por_ente
+    nome = con.execute("select max(orgao_nome) from pcrj_licitacoes where orgao_cnpj=?", (cnpj,)).fetchone()[0]
+    return classificar_esfera({"orgao_cnpj": cnpj, "orgao_nome": nome}, esferas_por_ente(con)) in ("estado", "prefeitura")
+
+
 async def _pncp(con, desde: int):
     hoje = date.today()
     pncp_desde = max(desde, 2023)   # PNCP só tem cobertura densa a partir de 2023
@@ -89,7 +96,8 @@ async def _pncp(con, desde: int):
     # órgãos municipais descobertos → contratos de cada um
     outros = [r[0] for r in con.execute(
         "select distinct orgao_cnpj from pcrj_licitacoes "
-        "where orgao_cnpj is not null and orgao_cnpj != ?", (pncp.CNPJ_PCRJ,))]
+        "where orgao_cnpj is not null and orgao_cnpj != ?", (pncp.CNPJ_PCRJ,))
+        if _no_escopo(con, r[0])]      # Estado e Prefeitura do Rio (dono 19/11): 91 mil contratos federais vinham toda semana
     for cnpj in outros:
         for di, df in _semestres(pncp_desde, hoje):
             rc = await pncp.coletar_contratos_pcrj(di, df, cnpj_orgao=cnpj)
@@ -117,14 +125,11 @@ async def main():
     pular = {p.strip() for p in args.pular.split(",") if p.strip()}
     ano_atual = date.today().year
     if args.incremental:
-        anos = [ano_atual]
+        # emenda antiga continua sendo paga (restos a pagar): todos os anos da base são relidos, não só o corrente
+        # — 2019 a 2025 estavam congelados em 10/07/2026
+        anos = list(range(PRIMEIRO_ANO_EMENDAS, ano_atual + 1))
         pular.add("pcrj_csv")            # fonte CGM para em 2023 — nada novo p/ puxar
-        # o checkpoint marca o ano como concluído; p/ pegar emendas NOVAS do ano
-        # corrente, reanda o ano do zero (upsert só atualiza/insere)
-        ck = coletor._ckpt_load()
-        if str(ano_atual) in ck:
-            del ck[str(ano_atual)]
-            coletor._ckpt_save(ck)
+        coletor._ckpt_save({})           # reanda cada ano do zero (upsert só atualiza/insere)
     else:
         anos = list(range(args.desde, ano_atual + 1))
 
@@ -167,7 +172,8 @@ async def main():
 
         if "pncp" not in pular:
             _log("[5/5] PNCP municipal por semestre…")
-            desde_pncp = ano_atual if args.incremental else args.desde
+            # 90 dias atrás: em janeiro o que foi publicado no fim de dezembro ainda entra
+            desde_pncp = (date.today() - timedelta(days=90)).year if args.incremental else args.desde
             await _pncp(con, desde_pncp)
 
     _log("coleta 2021→hoje concluída.")

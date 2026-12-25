@@ -719,6 +719,12 @@ def _gravar_termos(con, ncp: str, termos: list[dict]) -> None:
                  :prazo_aditado_dias,:vigencia_fim,:qualif_acrescimo,:qualif_vigencia,:qualif_reajuste,
                  :fundamento_legal,:data_assinatura,:tipo_termo,:processo)
                    ON CONFLICT(numero_controle_pncp, sequencial_termo) DO UPDATE SET
+                     numero_termo=COALESCE(excluded.numero_termo, numero_termo),
+                     objeto=COALESCE(excluded.objeto, objeto),
+                     valor_acrescido=COALESCE(excluded.valor_acrescido, valor_acrescido),
+                     valor_global=COALESCE(excluded.valor_global, valor_global),
+                     prazo_aditado_dias=COALESCE(excluded.prazo_aditado_dias, prazo_aditado_dias),
+                     vigencia_fim=COALESCE(excluded.vigencia_fim, vigencia_fim),
                      data_assinatura=COALESCE(excluded.data_assinatura, data_assinatura),
                      tipo_termo=COALESCE(excluded.tipo_termo, tipo_termo),
                      processo=COALESCE(excluded.processo, processo)""",
@@ -764,6 +770,13 @@ async def _termos_medidos(cnpj: str, ano, seq) -> tuple[bool, list[dict]]:
     return True, [_parse_termo(t) for t in corpo]
 
 
+# Aditivo nasce durante a vigência: contrato em vigor (ou vencido há até 90 dias) volta à fila todo mês. Lido uma vez só,
+# 7 de 120 contratos sorteados em 25/12/2026 tinham no PNCP termo que a base não conhecia.
+_TERMOS_A_LER = ("(COALESCE(aditivos_checados,0)=0 OR (COALESCE(vigencia_fim,'9999') >= date('now','-90 days') "
+                 "AND COALESCE(aditivos_em,'') < date('now','-30 days')))")
+_ORDEM_TERMOS = "ORDER BY COALESCE(aditivos_checados,0), COALESCE(aditivos_em,''), "
+
+
 async def coletar_termos_municipio(con, limite: int = 600, pausa: float = 0.3,
                                    so_declarados: bool = False) -> dict:
     """Termos aditivos dos contratos da PREFEITURA DO RIO (esfera municipal-rio) ainda não
@@ -775,10 +788,8 @@ async def coletar_termos_municipio(con, limite: int = 600, pausa: float = 0.3,
     `so_declarados` prioriza quem o PNCP já diz ter aditivo; sem ele, varre todos os pendentes
     (o contador `num_aditivos` do feed é o mesmo que nunca atualiza o global)."""
     from compliance_agent.pcrj.esfera import classificar_esfera
-    cols = {r[1] for r in con.execute("PRAGMA table_info(pcrj_contratos)")}
-    if "aditivos_checados" not in cols:
-        con.execute("ALTER TABLE pcrj_contratos ADD COLUMN aditivos_checados INTEGER DEFAULT 0")
-        con.commit()
+    from compliance_agent.pcrj.gastos_db import init_schema
+    init_schema(con)
     alvo = [o[0] for o in con.execute(
         "SELECT DISTINCT orgao_cnpj, COALESCE(orgao_nome,'') FROM pcrj_contratos "
         "WHERE orgao_cnpj IS NOT NULL").fetchall()
@@ -789,9 +800,9 @@ async def coletar_termos_municipio(con, limite: int = 600, pausa: float = 0.3,
     marcas = ",".join("?" * len(alvo))
     pend = [r[0] for r in con.execute(
         f"SELECT numero_controle_pncp FROM pcrj_contratos WHERE orgao_cnpj IN ({marcas}) "
-        "AND COALESCE(aditivos_checados,0)=0 "
+        f"AND {_TERMOS_A_LER} "
         + ("AND COALESCE(num_aditivos,0)>0 " if so_declarados else "")
-        + "ORDER BY COALESCE(num_aditivos,0) DESC, data_assinatura DESC LIMIT ?",
+        + _ORDEM_TERMOS + "COALESCE(num_aditivos,0) DESC, data_assinatura DESC LIMIT ?",
         (*alvo, limite))]
     tot["pendentes"] = len(pend)
     for ncp in pend:
@@ -805,7 +816,7 @@ async def coletar_termos_municipio(con, limite: int = 600, pausa: float = 0.3,
             await asyncio.sleep(pausa)
             continue
         _gravar_termos(con, ncp, termos)
-        con.execute("UPDATE pcrj_contratos SET aditivos_checados=1, num_aditivos=? "
+        con.execute("UPDATE pcrj_contratos SET aditivos_checados=1, aditivos_em=datetime('now'), num_aditivos=? "
                     "WHERE numero_controle_pncp=?", (len(termos), ncp))
         tot["consultados"] += 1
         tot["com_termo"] += bool(termos)
@@ -882,10 +893,8 @@ async def coletar_contratos_estado(con, ano_ini: int = 2021, mes_ini: int = 1,
     a fase de aditivos da coleta de contratos (que o PNCP rate-limita depois de muitas chamadas)."""
     from compliance_agent.pcrj.gastos_db import init_schema
     init_schema(con)
-    cols = {r[1] for r in con.execute("PRAGMA table_info(pcrj_contratos)")}
-    if "aditivos_checados" not in cols:
-        con.execute("ALTER TABLE pcrj_contratos ADD COLUMN aditivos_checados INTEGER DEFAULT 0")
-        con.commit()
+    con.execute("CREATE TABLE IF NOT EXISTS pncp_janela_pendente (orgao_cnpj TEXT, ini TEXT, fim TEXT, "
+                "falhou_em TEXT, PRIMARY KEY (orgao_cnpj, ini, fim))")
     hoje = date.today()
     ano_fim = ano_fim or hoje.year
     mes_fim = mes_fim or hoje.month
@@ -895,10 +904,18 @@ async def coletar_contratos_estado(con, ano_ini: int = 2021, mes_ini: int = 1,
     if not so_aditivos:
         for cnpj in _entes_estado(con):
             tot["entes"] += 1
-            for d_ini, d_fim in _meses_iso(ano_ini, mes_ini, ano_fim, mes_fim):
+            # a janela que falhou volta até ser lida inteira: a rotina diária só olha 2 meses e o mês perdido sumia
+            devidas = con.execute("SELECT ini, fim FROM pncp_janela_pendente WHERE orgao_cnpj=?", (cnpj,)).fetchall()
+            for d_ini, d_fim in dict.fromkeys([*_meses_iso(ano_ini, mes_ini, ano_fim, mes_fim),
+                                               *((r[0], r[1]) for r in devidas)]):
                 res = await coletar_contratos_pcrj(d_ini, d_fim, cnpj_orgao=cnpj)
-                if not res.get("verificado"):       # parcial ou indisponível: o total fica incompleto
+                if res.get("verificado"):
+                    con.execute("DELETE FROM pncp_janela_pendente WHERE orgao_cnpj=? AND ini=? AND fim=?",
+                                (cnpj, d_ini, d_fim))
+                else:                               # parcial ou indisponível: o total fica incompleto
                     tot["janelas_incompletas"] = tot.get("janelas_incompletas", 0) + 1
+                    con.execute("INSERT OR REPLACE INTO pncp_janela_pendente VALUES (?,?,?,datetime('now'))",
+                                (cnpj, d_ini, d_fim))
                 for c in res.get("itens", []):
                     if c.get("numero_controle_pncp"):
                         _upsert_contrato_estado(con, c)
@@ -907,10 +924,11 @@ async def coletar_contratos_estado(con, ano_ini: int = 2021, mes_ini: int = 1,
                 await asyncio.sleep(pausa)
 
     # ── fase 2: termos aditivos (resumível) ────────────────────────────────
+    # pelo ENTE, não pela `fonte`: a coleta semanal da Prefeitura regravou contrato do Estado como 'pncp' e ele saía da fila
+    entes = _entes_estado(con)
     pend = [r[0] for r in con.execute(
-        "SELECT numero_controle_pncp FROM pcrj_contratos "
-        "WHERE fonte='pncp_estado' AND COALESCE(aditivos_checados,0)=0 "
-        "ORDER BY data_assinatura DESC LIMIT ?", (limite_termos,))]
+        f"SELECT numero_controle_pncp FROM pcrj_contratos WHERE orgao_cnpj IN ({','.join('?' * len(entes))}) "
+        f"AND {_TERMOS_A_LER} {_ORDEM_TERMOS} data_assinatura DESC LIMIT ?", (*entes, limite_termos))]
     for ncp in pend:
         pr = _parse_id_pncp(ncp)
         if not pr:
@@ -932,7 +950,7 @@ async def coletar_contratos_estado(con, ano_ini: int = 2021, mes_ini: int = 1,
         # valor global efetivo: PRIORIZA inicial + Σacréscimo (confiável); o valorGlobal do termo
         # às vezes vem com lixo (< inicial) — só o usa se for sanamente MAIOR que o inicial.
         con.execute(
-            """UPDATE pcrj_contratos SET num_aditivos=?, aditivos_checados=1,
+            """UPDATE pcrj_contratos SET num_aditivos=?, aditivos_checados=1, aditivos_em=datetime('now'),
                  valor_global=CASE
                     WHEN ?>0 THEN COALESCE(valor_inicial,0)+?
                     WHEN ?>COALESCE(valor_inicial,0) THEN ?

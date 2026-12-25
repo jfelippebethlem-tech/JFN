@@ -270,6 +270,8 @@ def _consulta_minhareceita(cnpj: str) -> dict | None:
 
 def d8_credor_recem_aberto(con, consulta_cnpj=None, dias: int = D8_DIAS_RECEM_ABERTA,
                            valor_minimo: float = D8_VALOR_MINIMO, top: int = 60) -> list[dict]:
+    """Todos os credores acima do mínimo. `top` limita só as consultas à internet de quem não está na base: como corte
+    da lista, deixava 623 credores sem teste e sem aviso, e empresa nova costuma ser a pequena (25/12/2026)."""
     consulta_cnpj = consulta_cnpj or _consulta_minhareceita
     # "firmava contratação com a PCRJ": primeiro contrato, soma e contagem SÓ dos órgãos municipais do Rio.
     # Sem o filtro, contrato federal entrava na soma e na data (o alerta de maior valor, R$ 289,9 mi, era de
@@ -281,24 +283,37 @@ def d8_credor_recem_aberto(con, consulta_cnpj=None, dias: int = D8_DIAS_RECEM_AB
                min(orgao_cnpj) as orgao_cnpj
         from pcrj_contratos
         where length(fornecedor_documento) = 14 and data_assinatura is not null and {onde}
-        group by 1 having total >= ? order by total desc limit ?""",
-        alvo + (valor_minimo, top)).fetchall()
+        group by 1 having total >= ? order by total desc""",
+        alvo + (valor_minimo,)).fetchall()
     # cadastro LOCAL primeiro (tabela empresas, backfill diário): quando a minhareceita cai,
     # o D8 inteiro zerava silenciosamente — 1.820 fornecedores têm data_abertura local
+    from compliance_agent.receita_credor import data_receita
+
     def _abertura_local(doc: str) -> str | None:
-        try:
-            r = con.execute("SELECT data_abertura FROM empresas WHERE cnpj=? "
-                            "AND data_abertura IS NOT NULL", (doc,)).fetchone()
-            return r[0] if r else None
-        except Exception:  # noqa: BLE001 — tabela pode não existir num banco parcial
-            return None
+        # `receita_credor` primeiro: traz a abertura da EMPRESA (filial nova de empresa antiga não é recém-aberta)
+        for sql in ("SELECT abertura_empresa FROM receita_credor WHERE cnpj=? AND abertura_empresa IS NOT NULL",
+                    "SELECT data_abertura FROM empresas WHERE cnpj=? AND data_abertura IS NOT NULL"):
+            try:
+                r = con.execute(sql, (doc,)).fetchone()
+            except sqlite3.OperationalError:    # tabela pode não existir num banco parcial
+                continue
+            if r:                               # a Receita grava AAAAMMDD; `empresas`, AAAA-MM-DD
+                d = data_receita(r[0])
+                return d.isoformat() if d else None
+        return None
 
     achados = []
+    consultas = sem_data = 0
     for r in rows:
         local = _abertura_local(r["fornecedor_documento"])
-        info = {"data_inicio_atividade": local} if local else consulta_cnpj(r["fornecedor_documento"])
+        if local:
+            info = {"data_inicio_atividade": local}
+        else:
+            info = consulta_cnpj(r["fornecedor_documento"]) if consultas < top else None
+            consultas += 1
         if not info:
-            continue        # INDISPONÍVEL — logado na consulta; não vira "limpo"
+            sem_data += 1
+            continue        # INDISPONÍVEL — contado na cobertura; não vira "limpo"
         abertura = _data(str(info.get("data_inicio_atividade") or ""))
         primeiro = _data(r["primeiro"])
         if not abertura or not primeiro:
@@ -318,6 +333,8 @@ def d8_credor_recem_aberto(con, consulta_cnpj=None, dias: int = D8_DIAS_RECEM_AB
             {"subtipo": "recem_aberta", "cnpj": r["fornecedor_documento"],
              "orgao_cnpj": r["orgao_cnpj"], "esfera": ESFERA_DA_PERICIA,
              "idade_dias": idade, "total": r["total"]}))
+    d8_credor_recem_aberto.cobertura = f"{len(rows) - sem_data} de {len(rows)} credor(es) com data de abertura" + (
+        f"; {sem_data} INDISPONÍVEL, não limpo" if sem_data else "")
     return achados
 
 
@@ -740,7 +757,8 @@ def rodar_todas(con, gravar_alertas: bool = False) -> dict:
     for nome, fn in _DETECTORES.items():
         try:
             res = fn(con)
-            cobertura[nome] = f"ok: {len(res)} achado(s)"
+            extra = getattr(fn, "cobertura", "")
+            cobertura[nome] = f"ok: {len(res)} achado(s)" + (f" — {extra}" if extra else "")
             achados.extend(res)
         except Exception as e:
             logger.exception("detector %s falhou", nome)

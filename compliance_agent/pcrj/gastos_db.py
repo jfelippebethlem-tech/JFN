@@ -42,4 +42,8 @@ def init_schema(con: sqlite3.Connection) -> None:
     cols = {r[1] for r in con.execute("PRAGMA table_info(pcrj_contratos)")}
     if "numero_compra" not in cols:
         con.execute("ALTER TABLE pcrj_contratos ADD COLUMN numero_compra TEXT")
+    if "aditivos_checados" not in cols:
+        con.execute("ALTER TABLE pcrj_contratos ADD COLUMN aditivos_checados INTEGER DEFAULT 0")
+    if "aditivos_em" not in cols:           # quando os termos foram lidos: contrato em vigor é relido (25/12/2026)
+        con.execute("ALTER TABLE pcrj_contratos ADD COLUMN aditivos_em TEXT")
     con.commit()

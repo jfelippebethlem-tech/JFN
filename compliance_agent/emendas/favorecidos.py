@@ -72,8 +72,11 @@ def _get(cli: httpx.Client, url: str, params: dict | None = None):
 def coletar_favorecidos(con, chave: str | None = None, pausa: float = 1.0,
                         max_emendas: int | None = None, cap_docs: int = 25,
                         orcamento_s: float | None = None) -> dict:
-    """Para cada emenda sem favorecido coletado (maior pago primeiro):
-    lista documentos → detalha os escolhidos → grava emenda_favorecidos.
+    """Para cada emenda nunca lida por inteiro ou cujo pago/empenhado mudou desde a leitura (maior pago primeiro):
+    lista documentos → detalha os que a base ainda não tem → grava emenda_favorecidos.
+
+    `cap_docs` é o teto de documentos NOVOS por emenda e rodada: o que sobra fica devido (`completa=0`) e entra na
+    próxima. Antes o teto era definitivo (247 emendas com exatos 25) e um favorecido gravado aposentava a emenda.
 
     ``orcamento_s``: teto de tempo — encerra LIMPO ao estourar (retomada é idempotente:
     pend = left join null). Sem teto, 488 emendas × ~25 docs × pausa estoura o
@@ -81,14 +84,18 @@ def coletar_favorecidos(con, chave: str | None = None, pausa: float = 1.0,
     chave = chave or _chave()
     if not chave:
         return {"verificado": False, "emendas": 0, "favorecidos": 0, "motivo": "sem chave"}
+    con.execute("create table if not exists emenda_lida (codigo_emenda text primary key, lida_em text, "
+                "completa integer not null, pago real, empenhado real, resto_pago real)")
     pend = [r[0] for r in con.execute(
         """select e.codigo from emendas e
-           left join emenda_favorecidos f on f.codigo_emenda = e.codigo
-           where f.id is null and (e.pago > 0 or e.empenhado > 0)
-           order by e.pago desc, e.empenhado desc""").fetchall()]
+           left join emenda_lida l on l.codigo_emenda = e.codigo
+           where (e.pago > 0 or e.empenhado > 0)
+             and (l.codigo_emenda is null or l.completa = 0 or l.pago is not e.pago or l.empenhado is not e.empenhado
+                  or l.resto_pago is not e.resto_pago)
+           order by l.completa is not null, e.pago desc, e.empenhado desc""").fetchall()]
     if max_emendas:
         pend = pend[:max_emendas]
-    tot = 0
+    tot = devidas = 0
     t0 = time.monotonic()
     parcial = False
     with httpx.Client(timeout=_TIMEOUT, headers={**_HEADERS, "chave-api-dados": chave}) as cli:
@@ -100,30 +107,42 @@ def coletar_favorecidos(con, chave: str | None = None, pausa: float = 1.0,
             if i_em % 20 == 0:
                 print(f"  favorecidos: {i_em}/{len(pend)} emendas ({tot} gravados)", flush=True)
             docs: list[dict] = []
+            inteira = True                 # página ou detalhe que falhou deixa a emenda devida
             pagina = 1
             while True:
                 r = _get(cli, f"{_BASE}/emendas/documentos/{cod}", {"pagina": pagina})
                 if r is None or r.status_code != 200:
+                    inteira = False
                     break
                 try:
                     pagina_docs = r.json()
                 except ValueError:  # 200 com corpo não-JSON (HTML de erro do Portal) — lição 2026-07-16
                     logger.warning("favorecidos: resposta não-JSON p/ emenda %s pág %s — pulando", cod, pagina)
+                    inteira = False
                     break
                 if not pagina_docs:
                     break
                 docs.extend(pagina_docs)
                 pagina += 1
                 time.sleep(pausa)
-            for d in escolher_documentos(docs, cap=cap_docs):
+            sabidos = {r[0] for r in con.execute(
+                "select documento_ref from emenda_favorecidos where codigo_emenda=?", (cod,))}
+            if inteira and any(d.get("fase") == "Pagamento" for d in docs):
+                # passou de empenhada a paga: os dois juntos somariam o mesmo dinheiro duas vezes
+                con.execute("delete from emenda_favorecidos where codigo_emenda=? and fase='Empenho'", (cod,))
+            novos = [d for d in escolher_documentos(docs, cap=len(docs)) if d["codigoDocumento"] not in sabidos]
+            inteira = inteira and len(novos) <= cap_docs
+            for d in novos[:cap_docs]:
                 rd = _get(cli, f"{_BASE}/despesas/documentos/{d['codigoDocumento']}")
                 time.sleep(pausa)
                 if rd is None or rd.status_code != 200:
+                    inteira = False
                     continue
                 try:
                     det = rd.json()
                 except ValueError:
                     logger.warning("favorecidos: detalhe não-JSON p/ doc %s — pulando", d.get("codigoDocumento"))
+                    inteira = False
                     continue
                 row = parse_documento_detalhe(cod, det)
                 if not row["documento_favorecido"]:
@@ -135,6 +154,9 @@ def coletar_favorecidos(con, chave: str | None = None, pausa: float = 1.0,
                        VALUES (:codigo_emenda,:documento_favorecido,:nome_favorecido,
                                :fase,:documento_ref,:valor)""", row)
                 tot += 1
+            devidas += not inteira
+            con.execute("insert or replace into emenda_lida select codigo, datetime('now'), ?, pago, empenhado, resto_pago "
+                        "from emendas where codigo=?", (int(inteira), cod))
             con.commit()
     return {"verificado": True, "emendas": len(pend), "favorecidos": tot,
-            "parcial": parcial, "motivo": None}
+            "devidas": devidas, "parcial": parcial, "motivo": None}

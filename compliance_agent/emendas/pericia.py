@@ -256,21 +256,30 @@ def _avaliar_cnpj_padrao(cnpj: str) -> dict | None:
 
 
 def d4_favorecido_fantasma(con, avaliar_cnpj=None, valor_minimo: float = D4_VALOR_MINIMO,
-                           score_minimo: int = D4_SCORE_MINIMO, top: int = 200) -> list[dict]:
+                           score_minimo: int = D4_SCORE_MINIMO) -> list[dict]:
+    """Todos os favorecidos acima do mínimo: o corte nos 200 maiores deixava 1.157 de fora sem dizer (25/12/2026)."""
     avaliar_cnpj = avaliar_cnpj or _avaliar_cnpj_padrao
     achados = []
     rows = con.execute("""
-        select documento_favorecido, nome_favorecido,
-               sum(valor) as total, count(distinct codigo_emenda) as n_emendas,
-               min(codigo_emenda) as uma_emenda
-        from emenda_favorecidos
-        where length(documento_favorecido) = 14
-        group by 1, 2 having total >= ? order by total desc limit ?""",
-        (valor_minimo, top)).fetchall()
+        select documento_favorecido, max(nome_favorecido) as nome_favorecido,
+               sum(valor) as total, min(uma_emenda) as uma_emenda,
+               (select count(distinct f.codigo_emenda) from emenda_favorecidos f
+                where f.documento_favorecido = x.documento_favorecido and f.fase = 'Pagamento') as n_emendas
+        -- a mesma OB atende a várias emendas e está em cada uma pelo valor cheio: cada OB conta uma vez
+        from (select documento_favorecido, nome_favorecido, documento_ref, max(valor) as valor,
+                     min(codigo_emenda) as uma_emenda
+              from emenda_favorecidos
+              where length(documento_favorecido) = 14 and fase = 'Pagamento'
+              group by documento_favorecido, coalesce(documento_ref, id)) x
+        group by 1 having total >= ? order by total desc""",
+        (valor_minimo,)).fetchall()
+    testados = sem_perfil = 0
     for r in rows:
         if _ENTE_PUBLICO.search(r["nome_favorecido"] or ""):
             continue        # fundo/prefeitura recebe por desenho legal — não é fachada
         res = avaliar_cnpj(r["documento_favorecido"])
+        testados += 1
+        sem_perfil += not res
         if not res or (res.get("score") or 0) < score_minimo:
             continue
         sinais = ", ".join(s.get("id", "?") for s in res.get("sinais", [])) or "n/d"
@@ -285,6 +294,8 @@ def d4_favorecido_fantasma(con, avaliar_cnpj=None, valor_minimo: float = D4_VALO
             f"in loco, não acusa. (fontes: Portal da Transparência + Receita/QSA local)",
             {"cnpj": r["documento_favorecido"], "score": res["score"],
              "sinais": res.get("sinais", []), "total": r["total"]}, r["uma_emenda"]))
+    d4_favorecido_fantasma.cobertura = f"{testados - sem_perfil} de {testados} favorecido(s) avaliados" + (
+        f"; {sem_perfil} sem cadastro na base: INDISPONÍVEL, não limpo" if sem_perfil else "")
     return achados
 
 
@@ -322,7 +333,7 @@ def d5_retroalimentacao_eleitoral(con) -> list[dict]:
                d.nome_doador, d.cpf_cnpj_doador, d.valor as doacao, d.ano_eleicao,
                case when d.cpf_cnpj_doador != '' and d.cpf_cnpj_doador = s.doc_socio
                     then 'CPF' else 'NOME' end as match_tipo,
-               sum(f.valor) as valor_emenda
+               sum(case when f.fase = 'Pagamento' then f.valor else 0 end) as valor_emenda
         from emendas e
         join emenda_favorecidos f on f.codigo_emenda = e.codigo
         join socios_receita s
