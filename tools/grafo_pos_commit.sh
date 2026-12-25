@@ -52,14 +52,9 @@ while :; do
   rm -f "$PENDENTE"
   echo "=== $(date '+%F %T') $(git -C "$RAIZ" rev-parse --short HEAD)"
   if ! remoto; then
-    carga=$(cut -d' ' -f1 /proc/loadavg)
-    if awk -v l="$carga" 'BEGIN{exit !(l < 4)}' && command -v graphify >/dev/null; then
-      echo "it-campo não fez — graphify local (load $carga)"
-      out="$(nice -n 19 ionice -c3 graphify update "$COMUM" 2>&1)" \
-        || printf '%s' "$out" | grep -q "Refusing to overwrite" || echo "graphify update local falhou: ${out: -300}"
-    else
-      echo "it-campo não fez e load $carga ≥ 4 — graphify ADIADO para o próximo commit"
-    fi
+    # 25/12/2026: a volta local (nice 19) levou 85 min e pôs a fila de CPU da VM-1 em 90%; pausada, 36%. O governador lê essa
+    # fila e parava de lançar rotinas. São 2 vCPU: sem o it-campo o grafo espera o próximo commit.
+    echo "it-campo não fez — graphify ADIADO para o próximo commit"
   fi
   [ -x "$COMUM/tools/graphify_snapshots_comprimir.sh" ] && nice -n 19 ionice -c3 bash "$COMUM/tools/graphify_snapshots_comprimir.sh" "$COMUM"
   command -v codegraph >/dev/null && nice -n 19 codegraph sync -q "$COMUM"
