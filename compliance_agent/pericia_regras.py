@@ -524,8 +524,8 @@ FONTE_PORTE = ("LC 123/2006, art. 3º, I e II e §9º-A (teto anual e tolerânci
                "(`empresas_cadastro`); OB SIAFE paga à empresa por ano-calendário (régua do Couto D04)")
 
 
-def porte_faturamento(porte: str | None, pico: tuple[int, float] | None) -> ResultadoRegra:
-    from compliance_agent.limites_porte import TETO_ANUAL_POR_PORTE, TOLERANCIA_PORTE
+def porte_faturamento(porte: str | None, pico: tuple[int, float] | None, cnae: str | None = None) -> ResultadoRegra:
+    from compliance_agent.limites_porte import CNAE_CONTA_ALHEIA, TETO_ANUAL_POR_PORTE, TOLERANCIA_PORTE
     nome, pontos = "R_PORTE_FATURAMENTO", ("F3",)
     if not porte:
         return ResultadoRegra(nome, pontos, INDISPONIVEL, None, False,
@@ -539,6 +539,10 @@ def porte_faturamento(porte: str | None, pico: tuple[int, float] | None) -> Resu
                               f"{porte} (teto {brl(teto)}/ano), sem OB paga à empresa para medir o ano de pico", FONTE_PORTE)
     ano, v = pico
     limite = teto * (1 + TOLERANCIA_PORTE)
+    if v > limite and cnae in CNAE_CONTA_ALHEIA:
+        return ResultadoRegra(nome, pontos, PENDENTE, None, False,
+                              f"{porte} que recebeu {brl(v)} do Estado em {ano}, mas é {CNAE_CONTA_ALHEIA[cnae]}: repassa a "
+                              "terceiros e a receita dela é só a comissão (LC 123, art. 3º, §1º), que o pago não mostra", FONTE_PORTE)
     if v > limite:
         return ResultadoRegra(nome, pontos, VERIFICADO, True, True,
                               f"{porte} hoje (teto {brl(teto)}/ano) e recebeu {brl(v)} do Estado em {ano} — acima de 1,2 × "
@@ -555,14 +559,14 @@ def avaliar(fatos: list[dict], *, ob_paga: float | None, datas_ob: list[str] | N
             situacao: tuple[str, date | None] | None = None,
             obs_credor: list[tuple[str, float]] | None = None,
             abertura: date | None = None, porte: str | None = None,
-            pico_empresa: tuple[int, float] | None = None,
+            pico_empresa: tuple[int, float] | None = None, cnae: str | None = None,
             contratos_siga: list[dict] | None = None) -> list[ResultadoRegra]:
     fatos = [f for f in (fatos or []) if f.get("citacao")]
     r_reg, lei = regime(fatos)
     return [r_reg, dispensa_teto(fatos, lei), ob_acima_do_contrato(fatos, ob_paga, contratos_siga), seq_pagamento(fatos, datas_ob),
             documentos(fatos), sancao(cnpj, sancoes=sancoes, suja=suja), dea_indenizacao(fatos),
             ob_liquida(fatos, obs_valores), empenho_previo(fatos), situacao_na_data(situacao, [d for d, _ in obs_credor or []] or None),
-            idade_fornecedor(abertura, obs_credor), porte_faturamento(porte, pico_empresa)]
+            idade_fornecedor(abertura, obs_credor), porte_faturamento(porte, pico_empresa, cnae)]
 
 
 # regras que medem EFEITO financeiro/legal: sem elas medidas o código não afirma "sem sinal" (vai ao juízo)

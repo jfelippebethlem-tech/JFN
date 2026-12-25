@@ -123,7 +123,8 @@ def regras_processo(fatos: list[dict], *, ob_paga: float | None, datas_ob: list[
     # das OB já conhecido)
     return PR.avaliar(fatos, ob_paga=ob_paga, datas_ob=datas_ob, cnpj=cnpj or cnpj_fato or alvo_sit, sancoes=sancoes,
                       suja=suja, obs_valores=obs_valores, situacao=cad.get("situacao"), obs_credor=obs_alvo,
-                      abertura=cad.get("abertura"), porte=cad.get("porte"), pico_empresa=cad.get("pico"), contratos_siga=contratos_siga)
+                      abertura=cad.get("abertura"), porte=cad.get("porte"), pico_empresa=cad.get("pico"), cnae=cad.get("cnae"),
+                      contratos_siga=contratos_siga)
 
 
 def triar(resultados, *, ob_paga: float | None, chave: str) -> dict:

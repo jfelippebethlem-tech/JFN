@@ -11,17 +11,21 @@ CLI (VM-1): `python -m compliance_agent.receita_credor materializar`
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import sqlite3
 import sys
 
 from compliance_agent.collectors.arquivos import abrir_banco, dir_dados
 from compliance_agent.dominio.pagamento import ob_paga_sql
+from compliance_agent.limites_porte import CNAE_CONTA_ALHEIA
+
+logger = logging.getLogger(__name__)
 
 TABELA = "receita_credor"
 DDL = f"""CREATE TABLE IF NOT EXISTS {TABELA} (
     cnpj TEXT PRIMARY KEY, situacao TEXT, data_situacao TEXT, motivo TEXT,
     abertura_empresa TEXT,       -- estabelecimento mais antigo do CNPJ básico (filial nova de empresa velha não é nova)
-    atualizado_em TEXT)"""
+    atualizado_em TEXT, cnae TEXT)"""
 _UNIVERSO = (("ob_orcamentaria_siafe", "credor"), ("contratos_siga", "cnpj"), ("contratos_tcerj", "cnpj"),
              ("pcrj_contratos", "fornecedor_documento"), ("pncp_resultado", "fornecedor_cnpj"))
 
@@ -44,7 +48,7 @@ def materializar(con: sqlite3.Connection, estab: sqlite3.Connection) -> dict:
                 f"SELECT DISTINCT {coluna} FROM {tabela} WHERE length({coluna})=14 AND {coluna} NOT GLOB '*[^0-9]*'"))
     linhas, abertura = [], {}
     for cnpj in sorted(alvo):
-        r = estab.execute("SELECT situacao_cadastral, data_situacao, motivo_situacao FROM estabelecimentos WHERE cnpj=?",
+        r = estab.execute("SELECT situacao_cadastral, data_situacao, motivo_situacao, cnae_principal FROM estabelecimentos WHERE cnpj=?",
                           (cnpj,)).fetchone()
         if not r:
             continue
@@ -53,27 +57,40 @@ def materializar(con: sqlite3.Connection, estab: sqlite3.Connection) -> dict:
             abertura[basico] = estab.execute(
                 "SELECT MIN(data_inicio_atividade) FROM estabelecimentos WHERE cnpj >= ? AND cnpj < ? "
                 "AND data_inicio_atividade GLOB '[12][0-9][0-9][0-9]*'", (basico, basico + "~")).fetchone()[0]
-        linhas.append((cnpj, *r, abertura[basico]))
+        linhas.append((cnpj, *r[:3], abertura[basico], r[3]))
     if not linhas:
         raise RuntimeError(f"nenhum dos {len(alvo)} CNPJs achado no dump da Receita: tabela anterior mantida")
     con.execute(DDL)
+    if "cnae" not in {r[1] for r in con.execute(f"PRAGMA table_info({TABELA})")}:
+        con.execute(f"ALTER TABLE {TABELA} ADD COLUMN cnae TEXT")
     with con:
         con.execute(f"DELETE FROM {TABELA}")
-        con.executemany(f"INSERT INTO {TABELA} VALUES (?,?,?,?,?,datetime('now'))", linhas)
+        con.executemany(f"INSERT INTO {TABELA} VALUES (?,?,?,?,?,datetime('now'),?)", linhas)
     return {"cnpjs": len(alvo), "na_receita": len(linhas), "fora_da_receita": len(alvo) - len(linhas)}
+
+
+def conta_alheia(con: sqlite3.Connection, esquema: str = "main") -> set[str]:
+    """CNPJ básico de quem recebe em conta alheia (`limites_porte.CNAE_CONTA_ALHEIA`): o pago não mede a receita dele.
+    Base sem a coluna `cnae` (tabela ainda não refeita) avisa no log e devolve vazio: o detector segue sem a exclusão."""
+    try:
+        return {r[0] for r in con.execute(f"SELECT DISTINCT substr(cnpj,1,8) FROM {esquema}.{TABELA} WHERE cnae IN "
+                                          f"({','.join('?' * len(CNAE_CONTA_ALHEIA))})", tuple(CNAE_CONTA_ALHEIA))}
+    except sqlite3.OperationalError as exc:
+        logger.warning("conta alheia não apurada (%s): intermediários entram na conta do porte", exc)
+        return set()
 
 
 def ler(fonte: sqlite3.Connection, cnpj: str) -> dict:
     """{situacao: (código, data) | None, abertura, porte, pico: (ano, valor) | None} do CNPJ na fonte distribuída.
     Fonte sem a tabela (cópia de antes de 25/12/2026) levanta: o nó velho não pode parecer empresa fora da Receita."""
-    r = fonte.execute(f"SELECT situacao, data_situacao, abertura_empresa FROM {TABELA} WHERE cnpj=?", (cnpj,)).fetchone()
+    r = fonte.execute(f"SELECT situacao, data_situacao, abertura_empresa, cnae FROM {TABELA} WHERE cnpj=?", (cnpj,)).fetchone()
     p = fonte.execute("SELECT porte_txt FROM empresas_cadastro WHERE cnpj_basico=?", (cnpj[:8],)).fetchone()
     # ano em que a EMPRESA (matriz + filiais) mais recebeu do Estado em OB paga, todas as UGs (régua do Couto D04)
     v = fonte.execute("SELECT substr(data_emissao,7,4) ano, SUM(valor) v FROM ob_orcamentaria_siafe WHERE credor >= ? AND "
                       f"credor < ? AND length(credor)=14 AND {ob_paga_sql(fonte)} GROUP BY ano ORDER BY v DESC LIMIT 1",
                       (cnpj[:8], cnpj[:8] + "~")).fetchone()
     return {"situacao": (str(r[0] or ""), data_receita(r[1])) if r else None,
-            "abertura": data_receita(r[2]) if r else None, "porte": (p and p[0]) or None,
+            "abertura": data_receita(r[2]) if r else None, "porte": (p and p[0]) or None, "cnae": (r and r[3]) or None,
             "pico": (int(v[0]), float(v[1])) if v and v[1] and str(v[0]).isdigit() else None}
 
 

@@ -24,6 +24,7 @@ Uso:  nice -n 15 timeout 3600 python -m compliance_agent.governo_couto_regras [-
 """
 from __future__ import annotations
 
+from compliance_agent import receita_credor
 from compliance_agent.limites_porte import TETO_ANUAL_POR_PORTE
 
 import argparse
@@ -666,6 +667,8 @@ def d04(c: Ctx) -> dict:
     valor global de contrato (plurianual) contra teto anual, e a tolerância de 20% não era testada. Agora: só OB do
     ano-calendário contra o teto; caso = acima de 1,2× o teto (o resto vai contado à parte); contrato é contexto."""
     porte = {b: (p, cap) for b, p, cap in c.W.execute("SELECT cnpj_basico, porte_txt, capital_social FROM m.empresas_cadastro")}
+    for b in receita_credor.conta_alheia(c.W, "m"):      # viagens, publicidade…: o pago é repasse, não receita
+        porte.pop(b, None)
     try:
         fonte_mes = c.W.execute("SELECT max(fonte_mes) FROM m.empresas_cadastro").fetchone()[0]
     except sqlite3.OperationalError:
@@ -727,7 +730,8 @@ def d04(c: Ctx) -> dict:
     inocente = (
         f"TESTADO por código: tolerância de 20% (LC 123/2006, art. 3º, §9º-A — excesso de até 20% só desenquadra no ano "
         f"seguinte): {len(tolerancia)} credores entre 1,0× e 1,2× o teto ({brl(soma_tol)} em OB de {ano}) ficaram FORA "
-        f"dos casos. NÃO TESTADO (sem fonte no espelho): (i) porte declaratório ou desatualizado no CNPJ — cadastro da "
+        f"dos casos; agência de viagens, de publicidade e outras que recebem em conta alheia também ficaram fora (a receita "
+        f"delas é a comissão, art. 3º, §1º). NÃO TESTADO (sem fonte no espelho): (i) porte declaratório ou desatualizado no CNPJ — cadastro da "
         f"Receita {('de ' + str(fonte_mes)) if fonte_mes else 'sem data de referência'}; a empresa pode ter comunicado o "
         "desenquadramento depois; (ii) fruição do benefício de ME/EPP no certame (exclusividade, cota reservada, empate "
         "ficto — LC 123, arts. 44 e 48) — sem edital/ata no espelho; passar do teto sozinho não é ilegal, leva ao "

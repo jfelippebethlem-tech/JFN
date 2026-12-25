@@ -250,6 +250,21 @@ def _pico_anual_ob(cnpj: str) -> tuple[int, float] | None:
     return (int(r[0]), float(r[1])) if r and r[1] else None
 
 
+def _recebe_em_conta_alheia(cnpj: str) -> bool:
+    """Agência de viagens, de publicidade e afins: o pago é repasse, e o teto do porte se mede na comissão."""
+    import sqlite3
+
+    from compliance_agent.receita_credor import conta_alheia
+    base = _caminho_db()
+    if not base.exists():
+        return False
+    con = sqlite3.connect(f"file:{base}?mode=ro", uri=True, timeout=10)
+    try:
+        return _digitos(cnpj)[:8] in conta_alheia(con)
+    finally:
+        con.close()
+
+
 def _veredito_foto(cnpj: str) -> dict | None:
     """Veredito da foto da sede (`fachada_foto`): só julga foto que prova ser do endereço."""
     import sqlite3
@@ -699,7 +714,9 @@ def investigar(cnpj: str, *, cadastral: dict | None = None, pagamentos: dict | N
 
     # H-PORTE — porte declarado incompatível com o volume recebido
     tp = _teto_do_porte(cad.get("porte") or "")
-    if tp and total_pago > 0:
+    if tp and total_pago > tp[1] and _recebe_em_conta_alheia(cnpj):
+        cobertura["porte"] = "não se mede pelo pago (recebe em conta alheia: a receita é a comissão)"
+    elif tp and total_pago > 0:
         chave, teto = tp
         # O teto da LC 123 (art. 3º) é de receita bruta ANUAL. Comparar a soma de todos os anos com ele
         # acusava quem nunca passou do teto em ano nenhum (medido 14/11/2026: 08.746.676/0001-30, EPP,

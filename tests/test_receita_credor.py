@@ -19,10 +19,10 @@ BAIXADA, FILIAL, FORA = "11222333000181", "44555666000299", "77888999000100"
 @pytest.fixture()
 def fonte(tmp_path):
     estab = sqlite3.connect(":memory:")
-    estab.execute("create table estabelecimentos (cnpj text primary key, situacao_cadastral, data_situacao, motivo_situacao, data_inicio_atividade)")
-    estab.executemany("insert into estabelecimentos values (?,?,?,?,?)", [
-        (BAIXADA, "08", "20260110", "01", "20250901"), (FILIAL, "02", "20240301", "00", "20240301"),
-        ("44555666000100", "02", "19670101", "00", "19670101")])
+    estab.execute("create table estabelecimentos (cnpj text primary key, situacao_cadastral, data_situacao, motivo_situacao, data_inicio_atividade, cnae_principal)")
+    estab.executemany("insert into estabelecimentos values (?,?,?,?,?,?)", [
+        (BAIXADA, "08", "20260110", "01", "20250901", "4120400"), (FILIAL, "02", "20240301", "00", "20240301", "7911200"),
+        ("44555666000100", "02", "19670101", "00", "19670101", "7911200")])
     p = tmp_path / "compliance.db"
     con = sqlite3.connect(p)
     con.execute("create table ob_orcamentaria_siafe (credor, data_emissao, valor, status)")
@@ -67,7 +67,7 @@ def test_no_com_copia_velha_falha_alto_em_vez_de_calar(fonte):
 
 def test_dump_vazio_nao_apaga_a_tabela_boa(fonte):
     vazio = sqlite3.connect(":memory:")
-    vazio.execute("create table estabelecimentos (cnpj text primary key, situacao_cadastral, data_situacao, motivo_situacao, data_inicio_atividade)")
+    vazio.execute("create table estabelecimentos (cnpj text primary key, situacao_cadastral, data_situacao, motivo_situacao, data_inicio_atividade, cnae_principal)")
     con = sqlite3.connect(fonte)
     with pytest.raises(RuntimeError):
         R.materializar(con, vazio)
@@ -77,3 +77,32 @@ def test_dump_vazio_nao_apaga_a_tabela_boa(fonte):
 @pytest.mark.parametrize("bruta,esperada", [("20260110", dt.date(2026, 1, 10)), ("00000000", None), ("20260230", None), (None, None)])
 def test_data_da_receita(bruta, esperada):
     assert R.data_receita(bruta) == esperada
+
+
+def test_agencia_de_viagens_repassa_e_nao_e_marcada_pelo_porte(fonte):
+    """Webtrip (28 perícias): o pago é a passagem, a receita dela é a comissão. A construtora ao lado segue marcada."""
+    con = sqlite3.connect(fonte)
+    con.execute("insert into empresas_cadastro values ('44555666', 'Microempresa')")
+    con.commit()
+    assert R.conta_alheia(con) == {"44555666"}
+    r = _regras(fonte, FILIAL, 900_000.0)["R_PORTE_FATURAMENTO"]
+    assert (r.estado, r.sinal) == (PR.PENDENTE, None) and "comissão" in r.resumo
+    assert _regras(fonte, BAIXADA, 6_000_000.0)["R_PORTE_FATURAMENTO"].sinal is True
+
+
+def test_tabela_de_antes_da_atividade_ganha_a_coluna_e_o_detector_deixa_a_agencia_fora():
+    from tools import porte_incompativel as P
+    estab, con = sqlite3.connect(":memory:"), sqlite3.connect(":memory:")
+    estab.execute("create table estabelecimentos (cnpj text primary key, situacao_cadastral, data_situacao, motivo_situacao, "
+                  "data_inicio_atividade, cnae_principal)")
+    estab.executemany("insert into estabelecimentos values (?,'02','20240301','00','20240301',?)", [(BAIXADA, "4120400"), (FILIAL, "7311400")])
+    con.executescript(f"""create table {R.TABELA} (cnpj text primary key, situacao, data_situacao, motivo, abertura_empresa, atualizado_em);
+      create table empresas_cadastro (cnpj_basico, porte_txt, capital_social, razao_social, natureza_cod);
+      insert into empresas_cadastro values ('11222333','Microempresa',1,'OBRA','2062'), ('44555666','Microempresa',1,'ANUNCIO','2062');
+      create table socios_receita (cnpj_basico);
+      create table ob_orcamentaria_siafe (credor, data_emissao, valor, ug_emitente, status);""")
+    con.executemany("insert into ob_orcamentaria_siafe values (?,'01/03/2026',900000,'133100','Contabilizado')", [(BAIXADA,), (FILIAL,)])
+    assert R.conta_alheia(con) == set()                      # base antiga: avisa e segue
+    R.materializar(con, estab)
+    assert R.conta_alheia(con) == {"44555666"}
+    assert [x["razao_social"] for x in P.incompativeis(con)] == ["OBRA"]

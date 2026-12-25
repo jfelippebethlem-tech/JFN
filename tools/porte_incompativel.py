@@ -50,6 +50,7 @@ Uso:
 from __future__ import annotations
 
 from compliance_agent.limites_porte import TETO_ANUAL_POR_PORTE
+from compliance_agent.receita_credor import conta_alheia
 
 import argparse
 import collections
@@ -102,6 +103,8 @@ def incompativeis(con: sqlite3.Connection, min_razao: float = 1.0,
     porte = {str(b).zfill(8): (p, cap, rs, str(nat)) for b, p, cap, rs, nat in con.execute(
         "SELECT cnpj_basico, porte_txt, capital_social, razao_social, natureza_cod "
         "FROM empresas_cadastro")}
+    for b in conta_alheia(con):      # viagens, publicidade…: o pago é repasse, não receita
+        porte.pop(b, None)
     # QSA da Receita: quantos sócios a empresa DECLARA. Não é quadro de pessoal — é estrutura.
     socios: dict = collections.Counter()
     for (v,) in con.execute("SELECT cnpj_basico FROM socios_receita"):

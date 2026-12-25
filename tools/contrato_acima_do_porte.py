@@ -51,6 +51,7 @@ Uso:
 from __future__ import annotations
 
 from compliance_agent.limites_porte import TETO_ANUAL_POR_PORTE
+from compliance_agent.receita_credor import conta_alheia
 
 import argparse
 import collections
@@ -73,6 +74,8 @@ def acima_do_porte(con: sqlite3.Connection, min_razao: float = 1.0) -> list[dict
     """Contratos do espelho do TCE-RJ cujo valor supera o teto do porte do contratado."""
     porte = {str(b).zfill(8): (p, cap) for b, p, cap in
              con.execute("SELECT cnpj_basico, porte_txt, capital_social FROM empresas_cadastro")}
+    for b in conta_alheia(con):      # viagens, publicidade…: o contrato é repasse, não receita
+        porte.pop(b, None)
 
     por_empresa: dict = collections.defaultdict(
         lambda: {"contratos": [], "soma": 0.0, "nome": "", "porte": "", "capital": 0.0})

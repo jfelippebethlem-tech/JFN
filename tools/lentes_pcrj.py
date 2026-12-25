@@ -36,6 +36,7 @@ from collections import defaultdict
 
 from compliance_agent.pcrj.natureza_despesa import ELEMENTOS as ELEMENTOS_OFICIAIS
 from compliance_agent.pcrj.universo import DB as DB_PADRAO, conectar, filtro_sql
+from compliance_agent.receita_credor import conta_alheia
 from compliance_agent.reporting.intel_base import moeda
 
 logger = logging.getLogger(__name__)
@@ -146,6 +147,8 @@ def me_epp_acima_do_teto(db_path=None) -> dict:
     try:
         porte = {r[0]: (r[1], r[2]) for r in con.execute(
             "SELECT cnpj_basico, porte_cod, porte_txt FROM empresas_cadastro")}
+        for b in conta_alheia(con):      # viagens, publicidade…: o pago é repasse, não receita
+            porte.pop(b, None)
         rows = con.execute(
             f"SELECT exercicio, credor_documento, credor_nome, sum(pago) FROM pcrj_despesa "
             f"WHERE {filtro_sql()} GROUP BY 1,2,3").fetchall()

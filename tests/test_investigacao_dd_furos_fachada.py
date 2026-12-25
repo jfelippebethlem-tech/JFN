@@ -137,3 +137,12 @@ def test_investigacao_devolve_a_combinacao_dos_validadores(monkeypatch):
     assert "validadores_sede" in out
     v = out["validadores_sede"]
     assert v is None or (v["grau"] in ("🔴", "🟡", "🟢", "⚪") and v["explicacao_inocente"])
+
+
+def test_agencia_que_repassa_nao_e_acusada_pelo_porte(monkeypatch):
+    """O pago à agência de viagens é a passagem de terceiros: a receita dela é a comissão (LC 123, art. 3º, §1º)."""
+    _sem_foto(monkeypatch)
+    monkeypatch.setattr(I, "_pico_anual_ob", lambda c: (2025, 30_963_042.02))
+    monkeypatch.setattr(I, "_recebe_em_conta_alheia", lambda c: True)
+    out = _inv({"porte": "Empresa de Pequeno Porte"}, total=60_000_000.0)
+    assert not _hip(out, "H-PORTE") and "comissão" in out["cobertura"]["porte"]

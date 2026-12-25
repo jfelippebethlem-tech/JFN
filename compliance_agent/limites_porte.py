@@ -22,3 +22,15 @@ TETO_ANUAL_POR_PORTE: dict[str, float] = {
 # LC 123/2006, art. 3º, §9º-A: excesso de receita de até 20% sobre o teto só desenquadra no ano-calendário SEGUINTE;
 # acima disso, no próprio ano. Indício de enquadramento indevido = receita do ano > (1 + TOLERANCIA_PORTE) × teto.
 TOLERANCIA_PORTE = 0.20
+
+# LC 123/2006, art. 3º, §1º: nas operações em CONTA ALHEIA a receita bruta é só o resultado (a comissão). Quem intermedeia
+# recebe do Estado e repassa a passagem, o anúncio, o combustível ou o cachê: o pago NÃO é piso da receita dele.
+# 25/12/2026: a Webtrip (agência de viagens) saía «acima do teto» em 28 perícias. CNAE principal, tabela do IBGE.
+CNAE_CONTA_ALHEIA = {
+    "7911200": "agência de viagens",
+    "7311400": "agência de publicidade",
+    "7312200": "agenciamento de espaço publicitário",
+    "7490104": "intermediação e agenciamento de serviços",
+    "7490105": "agenciamento de artistas e profissionais",
+    "8299702": "emissão de vale-alimentação e similares",
+}
