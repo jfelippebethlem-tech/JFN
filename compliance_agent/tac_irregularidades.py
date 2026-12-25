@@ -87,9 +87,11 @@ def termos(con: sqlite3.Connection) -> list[dict]:
         per, uni, serv = TP._periodo(t), TP._RX_UNIDADE.search(t), _RX_SERVICO.search(t)
         # sem número, só é republicação se o período também for o mesmo
         ch = (k, num or per or (obj or "")[:120], round(valor, 2))
-        if not k or ch in vistos:
+        # 25/12/2026: o mesmo termo também volta ao Diário com OUTRO número (Medsur, 030223/2024: 026/2025 e 567/2025)
+        de_novo = (k, per, round(valor, 2), forn.split()[0].upper()) if per and forn.split() else ch
+        if not k or ch in vistos or de_novo in vistos:
             continue
-        vistos.add(ch)
+        vistos |= {ch, de_novo}
         nome, sigla = TP._unidade(uni.group(1).strip(" ,.-")) if uni else (None, None)
         out.append({"processo": k, "numero": num, "doe": doe, "assinado": _dia(ass), "orgao": org, "empresa": forn, "chave": nome_empresa(forn),
                     "cnpj": cnpj, "valor": round(valor, 2), "periodo": per, "unidade": sigla or nome,
