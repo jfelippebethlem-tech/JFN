@@ -23,7 +23,12 @@ say(){ echo "[$(date '+%F %T')] [vm2_suite] $*" | tee -a "$LOG"; }
 
 [ -f data/.pause_vm2_suite ] && { say "pausada (.pause_vm2_suite)"; exit 75; }
 L=$(awk '{print int($1)}' /proc/loadavg)
-if [ "$L" -ge 3 ]; then say "load $L — cedendo a vez para a captura"; exit 75; fi
+FEITA=data/vm2_suite_feita.log
+# Cede a vez, mas não por mais de 24 h: com o OCR e o texto a carga passa de 3 o dia todo, e a suíte ficou sem terminar uma
+# rodada. Em 25/12/2026 rodou inteira com carga 6 a 9 (14.041 testes, no fundo da fila). Falta de memória continua barrando.
+LIVRE=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo)
+if [ "$LIVRE" -lt 4 ]; then say "só $LIVRE GB livres — cedendo a vez"; exit 75; fi
+if [ "$L" -ge 3 ] && [ -n "$(find "$FEITA" -mmin -1440 2>/dev/null)" ]; then say "load $L — cedendo a vez para a captura"; exit 75; fi
 
 PRIO="nice -n 15 ionice -c3"
 TMP=$(mktemp -d)
@@ -42,6 +47,7 @@ for l in 1 2 3 4; do
   say "lote $l rc=$? — $(tail -1 "$TMP/lote.log" | tr -d '\r')"
 done
 
+touch "$FEITA"
 # o motivo de cada falha fica no log: o lote.log é apagado na saída, e por semanas só o nome do teste sobrava
 command grep -E '^(FAILED|ERROR) ' "$TMP/lote.log" | cut -c1-400 | sed 's/^/    motivo: /' >> "$LOG"
 # DELTA, não verde: falha nova é regressão; falha conhecida é ambiente.
