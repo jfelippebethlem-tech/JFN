@@ -30,6 +30,7 @@ from pathlib import Path
 from compliance_agent.cruzamentos_intel import _ob_paga
 from compliance_agent.osint.historico_societario import _com_espera, normalizar_doc_socio
 from compliance_agent.osint.historico_societario import nome_norm as _norm
+from tools.receita_dump import conectar, zip_ok
 
 _REPO = Path(__file__).resolve().parent.parent
 _DB = _REPO / "data" / "compliance.db"
@@ -93,14 +94,6 @@ _IDX = [
 ]
 
 
-def _conectar() -> sqlite3.Connection:
-    con = sqlite3.connect(str(_DB), timeout=60)
-    con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA busy_timeout=60000")
-    con.execute("PRAGMA synchronous=NORMAL")
-    return con
-
-
 def _guarda_recursos() -> None:
     from tools.freio_carga import esperar_folga
     esperar_folga("socrec")
@@ -110,7 +103,7 @@ def indexar(mes: str) -> None:
     """Reconstrói `socios_receita` com a foto do mês `mes` (o mês que foi de fato baixado)."""
     raizes = _carregar_raizes()
     qualif = _carregar_qualif()
-    con = _conectar()
+    con = conectar(_DB)
     con.execute(_DDL)
     for ddl in _IDX:
         con.execute(ddl)
@@ -127,7 +120,7 @@ def indexar(mes: str) -> None:
     total_lidas = 0
     total_match = 0
     for zf in zips:
-        if not _zip_ok(zf):
+        if not zip_ok(zf):
             # pular um zip e trocar a foto seria publicar um QSA parcial como se fosse o do mês
             con.execute(f"DROP TABLE IF EXISTS {_CARGA}")
             con.commit()
@@ -163,13 +156,6 @@ def indexar(mes: str) -> None:
     print(f"[socrec] CONCLUÍDO: {total_lidas:,} linhas lidas | {n:,} sócios | "
           f"{nf:,} fornecedores nossos c/ QSA | {time.time()-t0:.0f}s", flush=True)
     con.close()
-
-
-def _zip_ok(zf: Path) -> bool:
-    try:
-        return subprocess.run(["unzip", "-l", str(zf)], capture_output=True, timeout=30).returncode == 0
-    except Exception:
-        return False
 
 
 def _stream_zip(zf: Path, raizes: set[str], qualif: dict, con: sqlite3.Connection, mes: str,
@@ -220,7 +206,7 @@ def materializar_rede(con: sqlite3.Connection | None = None) -> None:
     Casa por nome_norm + doc_socio (doc mascarado já desambigua homônimo pelos 6 díg do CPF)."""
     own = con is None
     if con is None:
-        con = _conectar()
+        con = conectar(_DB)
     # o objeto pode existir como VIEW ou TABLE (estados históricos do DB);
     # DROP do tipo errado é OperationalError no SQLite — tentar ambos
     for _stmt in ("DROP VIEW IF EXISTS rede_socios_fornecedores",

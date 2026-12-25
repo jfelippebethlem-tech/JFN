@@ -147,6 +147,15 @@ def sem_etiqueta(texto: str, titulo: str = "") -> str:
     return t
 
 
+def docs_sem_etiqueta(docs: list[dict] | None) -> list[dict]:
+    """Documentos com o texto livre da ETIQUETA do arquivo, normalizados uma vez na entrada; idempotente.
+
+    A porta única (`processo_360._texto_de`) já entrega limpo; isto é cinto de segurança para quem monta a lista por conta
+    própria (`lex_analise_conteudo`, `backfill_dossie_mestre`, linha de comando). A etiqueta punha a NOSSA classificação
+    dentro do documento e comia até 478 caracteres de janelas de 200 (2026-08-03). Eram três cópias até 25/12/2026."""
+    return [{**d, "texto": sem_etiqueta(d.get("texto") or "", str(d.get("ref") or ""))} for d in docs or [] if isinstance(d, dict)]
+
+
 # Piso de teor herdado de `sei_integra_fila._arquivado_ok`: abaixo disto o arquivo não carrega
 # documento, carrega resíduo. A casa já usava 40 no manifesto; aqui o mesmo número vale no disco.
 MIN_CHARS_CONTEUDO = 40
