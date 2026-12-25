@@ -340,5 +340,10 @@ if [ "$feitos" -gt 0 ]; then
   echo "$VEZ" > "$VEZF"
 else
   say "vez $VEZ NÃO consumida (0 pares drenados) — a próxima passada repete esta prioridade"
+  # 25/12/2026: os 195 pares que restam não têm fonte (exercício < 2023) e a passada saía vazia. A vaga relê dias: até a regra 2
+  # a colheita por dia perdia linhas (16/10/2026: 77 OB, R$ 11,8 mi). 35 min para começar o último; o job tem 60.
+  if [ "$MAX" != 0 ]; then
+    $PY tools/siafe_recoletar_dias.py --auto --max 6 --minutos 35 2>&1 | tee -a data/siafe_recoletar_dias.log | tail -8
+  fi
 fi
 say "fim ($feitos par(es) nesta passada)"

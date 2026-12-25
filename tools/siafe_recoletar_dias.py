@@ -20,6 +20,7 @@ import asyncio
 import json
 import sqlite3
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 from statistics import median
@@ -96,10 +97,38 @@ def _data(d: str) -> datetime:
     return datetime.strptime(d, "%d/%m/%Y")
 
 
-async def recoletar(dias: list[str], exercicio: int) -> dict:
+def marcar_se_provado(dia: str, r: dict, base: int | None = None) -> bool:
+    """Dia conferido por outra rotina (releitura de status): só com a colheita igual ao total que a tela declara, ou com o dia
+    subdividido até o fim (`estouro` com ok)."""
+    if not r.get("ok") or not (r.get("estouro") or (r.get("declaradas") and r.get("colhidas") == r["declaradas"])):
+        return False
+    ok = verificados()
+    ok[dia] = {"quando": datetime.now().isoformat(timespec="seconds"), "estouro": r.get("estouro"), "ingeridas": r.get("ingeridas"),
+               "base": base, "regra": REGRA, "nota": "releitura de status"}
+    VERIFICADOS.write_text(json.dumps(ok, ensure_ascii=False, indent=1), encoding="utf-8")
+    return True
+
+
+PRIMEIRO_ANO = 2023          # o SIAFE 2 não oferece exercício anterior (medido em 11/11/2026)
+
+
+def proximos(maximo: int, exercicio: int | None = None, db: Path = DB) -> tuple[int, list[str]]:
+    """O exercício e os dias a reler: o ano corrente inteiro antes do anterior, até o primeiro que o SIAFE 2 oferece."""
+    corrente = datetime.now().year
+    for ano in ([exercicio] if exercicio else range(corrente, PRIMEIRO_ANO - 1, -1)):
+        if fila := (suspeitos(ano, db) + nunca_conferidos(ano, db))[:maximo]:
+            return ano, [d for d, _ in fila]
+    return exercicio or corrente, []
+
+
+async def recoletar(dias: list[str], exercicio: int, minutos: float | None = None) -> dict:
+    """`minutos`: depois disso não COMEÇA outro dia (um dia cheio leva ~10 min; o que está em curso termina)."""
     from compliance_agent import siafe_ob_orcamentaria as M
-    ok, out = verificados(), {}
+    ok, out, inicio = verificados(), {}, time.monotonic()
     for d in dias:
+        if minutos and time.monotonic() - inicio > minutos * 60:
+            print(f"[{datetime.now():%F %T}] {minutos:g} min gastos: {len(dias) - len(out)} dia(s) ficam para a próxima passada", flush=True)
+            break
         antes = _contar(d, exercicio)
         r = await M.coletar_por_data(exercicio, d)
         out[d] = {k: r.get(k) for k in ("ok", "estouro", "colhidas", "declaradas", "ingeridas", "erro", "detail")} | {
@@ -198,6 +227,7 @@ def main() -> int:
     ap.add_argument("--auto", action="store_true")
     ap.add_argument("--max", type=int, default=3)
     ap.add_argument("--exercicio", type=int, default=None)
+    ap.add_argument("--minutos", type=float, default=None, help="não começa outro dia depois deste tempo")
     ap.add_argument("--tfe", action="store_true", help="dias que o espelho TFE aponta como lacuna do SIAFE")
     a = ap.parse_args()
     ano = a.exercicio or datetime.now().year
@@ -210,14 +240,14 @@ def main() -> int:
         else:
             print(f"[{datetime.now():%F %T}] nenhuma lacuna do TFE por recolher em {ano}")
         return 0
-    sus = suspeitos(ano)
     if a.listar or not a.auto:
-        print(json.dumps(sus, ensure_ascii=False))
+        print(json.dumps(suspeitos(ano), ensure_ascii=False))
         return 0
-    if fila := (sus + nunca_conferidos(ano))[:a.max]:
-        asyncio.run(recoletar([d for d, _ in fila], ano))
+    ano, dias = proximos(a.max, a.exercicio)
+    if dias:
+        asyncio.run(recoletar(dias, ano, a.minutos))
     else:
-        print(f"[{datetime.now():%F %T}] todos os dias já conferidos pela regra {REGRA} em {ano}")
+        print(f"[{datetime.now():%F %T}] todos os dias já conferidos pela regra {REGRA}")
     return 0
 
 

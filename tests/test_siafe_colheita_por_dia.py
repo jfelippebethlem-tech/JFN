@@ -181,3 +181,36 @@ def test_provisoria_e_definitiva_de_mesmo_numero_sao_duas_linhas():
     a, b = _ob(19460, "036100"), _ob(19460, "036100")
     b[0] += "P"
     assert M._chave_linha(a, CAB) != M._chave_linha(b, CAB)
+
+
+def test_releitura_de_status_vale_como_conferencia_so_com_prova(monkeypatch, tmp_path):
+    from tools import siafe_recoletar_dias as R
+    monkeypatch.setattr(R, "VERIFICADOS", tmp_path / "v.json")
+    assert not R.marcar_se_provado("01/10/2026", {"ok": True, "colhidas": 90, "declaradas": None})
+    assert not R.marcar_se_provado("01/10/2026", {"ok": False, "estouro": True})
+    assert R.verificados() == {}
+    assert R.marcar_se_provado("01/10/2026", {"ok": True, "colhidas": 90, "declaradas": 90, "estouro": False})
+    assert R.marcar_se_provado("02/10/2026", {"ok": True, "estouro": True, "colhidas": 1400})
+    assert set(R.verificados()) == {"01/10/2026", "02/10/2026"}
+
+
+def test_releitura_segue_para_o_ano_anterior_e_respeita_o_tempo(monkeypatch, tmp_path):
+    import asyncio
+    from tools import siafe_recoletar_dias as R
+    ano = R.datetime.now().year
+    fila = {ano: [], ano - 1: [("10/03", 5), ("09/03", 5), ("08/03", 5)]}
+    monkeypatch.setattr(R, "suspeitos", lambda a, db=None: [])
+    monkeypatch.setattr(R, "nunca_conferidos", lambda a, db=None: fila.get(a, []))
+    assert R.proximos(2) == (ano - 1, ["10/03", "09/03"])
+    assert R.proximos(2, ano) == (ano, [])
+    monkeypatch.setattr(R, "VERIFICADOS", tmp_path / "v.json")
+    monkeypatch.setattr(R, "INCONCLUSIVOS", tmp_path / "i.json")
+    monkeypatch.setattr(R, "_contar", lambda d, a: 5)
+    hora = [0.0]
+    monkeypatch.setattr(R, "time", type("T", (), {"monotonic": staticmethod(lambda: hora[0])}))
+
+    async def coletar(a, d):
+        hora[0] += 20 * 60
+        return {"ok": True, "ingeridas": 5, "colhidas": 5, "declaradas": 5}
+    monkeypatch.setattr(M, "coletar_por_data", coletar)
+    assert list(asyncio.run(R.recoletar(["10/03", "09/03", "08/03"], ano, minutos=35))) == ["10/03", "09/03"]

@@ -221,7 +221,9 @@ async def _recoletar_dias(dias: list[dict], prazo: float | None = None, db=None,
     if _coletar_dia is None:
         from compliance_agent import siafe_ob_orcamentaria as M
         _coletar_dia = M.coletar_por_data
+    from tools.siafe_recoletar_dias import marcar_se_provado
     feitos, parou, sem_acesso = [], None, set()
+    leu, nav = set(), Counter()          # exercícios lidos nesta passada; `login_nav` seguidos em cada um
     for d in dias:
         ex, cons = int(d.get("exercicio")), d.get("motivo") == "consolidacao"
         if prazo is not None and _relogio() >= prazo:
@@ -247,14 +249,24 @@ async def _recoletar_dias(dias: list[dict], prazo: float | None = None, db=None,
             feitos.append({"data": d["data"], "exercicio": ex, "ok": False, "erro": r.get("erro") or r.get("etapa")})
             # 'login_nav' = entrou e não chegou à tela DAQUELE exercício. Em 18/12/2026 um dia de 2024 no topo da fila parou
             # cinco passadas, e 2026 ficou sem releitura até 24/12. Vale uma chance por exercício; senha/MFA param tudo.
-            if feitos[-1]["erro"] == "login_nav" and not sem_acesso:
-                sem_acesso.add(ex)
-                continue
+            # 25/12/2026: um clique perdido no 3º dia pulou os 11 seguintes de 2026 como «sem acesso», com dois recém-lidos.
+            # Exercício que já abriu nesta passada só para na 2ª falha seguida.
+            if feitos[-1]["erro"] == "login_nav":
+                nav[ex] += 1
+                if ex in leu and nav[ex] < 2:
+                    continue
+                if not sem_acesso:
+                    sem_acesso.add(ex)
+                    continue
             if _falha_de_login(r) or r.get("erro") == "navegador_ocupado":
                 parou = feitos[-1]["erro"]
                 break
             continue                     # sem registro: falha não conta como "sem mudança"
+        leu.add(ex)
+        nav[ex] = 0
         feitos.append({**registrar(ex, d["data"], antes, db=db, consolidacao=cons), "exercicio": ex, "ok": True})
+        if db is None:                   # a mesma colheita serve à conferência por dia: não percorrer o SIAFE duas vezes
+            marcar_se_provado(d["data"], r, len(antes) if cons else None)
     devolvidas = sum(f.get("transicoes", {}).get("Erro no Pagamento", 0) for f in feitos)
     devolvidas += sum(v for f in feitos for k, v in f.get("transicoes", {}).items() if k.endswith("→Erro no Pagamento"))
     return {"ok": parou is None and (not dias or any(f.get("ok") or f.get("pulado") == "prazo" for f in feitos)), "fila": len(dias), "dias": feitos, "parou": parou,

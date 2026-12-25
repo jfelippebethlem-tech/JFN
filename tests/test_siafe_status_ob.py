@@ -250,3 +250,19 @@ def test_banco_ocupado_num_dia_nao_derruba_a_passada(tmp_path):
                           [(2025, "01/02/2025"), (2026, "02/09/2026")])
     r = asyncio.run(S._recoletar_dias(dias, db=db, _coletar_dia=c))
     assert r["ok"] and r["dias"][0]["erro"] == "tela:OperationalError" and len(v) == 2
+
+
+def test_clique_perdido_num_dia_nao_tira_o_exercicio_que_acabou_de_abrir(tmp_path):
+    """25/12/2026: a falha de um dia pulou os 11 seguintes de 2026 como «sem acesso», depois de dois dias de 2026 lidos."""
+    db = tmp_path / "c.db"
+    _base(db)
+    dias = [{"data": f"{d:02d}/09/2026", "exercicio": 2026} for d in range(1, 8)]
+    falham: set = {"03/09/2026"}
+
+    async def coletar(ex, data):
+        return {"ok": False, "etapa": "login_nav"} if data in falham else {"ok": True}
+    r = asyncio.run(S._recoletar_dias(dias, db=db, _coletar_dia=coletar))
+    assert r["relidos"] == 6 and not any(x.get("pulado") for x in r["dias"]) and r["parou"] is None
+    falham |= {"04/09/2026"}                                  # duas seguidas: aí o exercício saiu do ar
+    r = asyncio.run(S._recoletar_dias(dias, db=db, _coletar_dia=coletar))
+    assert r["relidos"] == 2 and [x["data"] for x in r["dias"] if x.get("pulado")] == ["05/09/2026", "06/09/2026", "07/09/2026"]
