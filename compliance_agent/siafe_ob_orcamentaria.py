@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 # anos 2016–2023) — mesmo login/nav ADF. Sessões independentes → pode rodar 1 e 2 em paralelo.
 LOGIN_URL = os.environ.get("JFN_SIAFE_LOGIN_URL", "https://siafe2.fazenda.rj.gov.br/Siafe/faces/login.jsp")
 TABLE_DB = "pt1:tblOBOrcamentaria:tabViewerDec::db"   # container rolável do corpo da tabela
-OB_RE = re.compile(r"20\d\dOB\d{5,6}")
+OB_RE = re.compile(r"20\d\dOB\d{5,6}P?")
 _STATE = _REPO / "data" / "sei_cache" / "siafe_state.json"
 _CKPT = _REPO / "data" / "sei_cache" / "ob_orcamentaria_checkpoint.json"
 
@@ -816,7 +816,7 @@ def _chave_linha(r: list, header: list) -> tuple[str, str] | None:
     """(número, UG emitente) da linha, a identidade da OB; None = não é linha de OB. 25/12/2026: a colheita descartava a
     repetida só pelo NÚMERO, que se repete entre unidades. Na consulta por DIA, 2026OB00885 da UG 590100 apagava a da 133100;
     e a linha a menos ainda baixava a conta do dia cortado para aquém do platô (16/10: 972), que passava por completo."""
-    m = OB_RE.search(" ".join(r))
+    m = OB_RE.search(" ".join(r))      # com o «P» da provisória: OB19460P e OB19460 são duas linhas
     if not m:
         return None
     i = next((k for k, h in enumerate(header) if _LABEL2COL.get(_norm_label(h)) == "ug_emitente"), None)
@@ -856,15 +856,23 @@ async def _colher(pg, maxn: int, vistos: set, linhas: list, save_cb=None) -> lis
                 vistos.add(k); linhas.append(r); novos += 1
         return novos
 
+    # Consulta nova e total declarado: para quando a conta fecha, sem rolar em vão até o fim (25/12/2026).
+    total = None if vistos else await _total_declarado(pg)
     await _harvest()  # 1ª janela (já no DOM)
     geo = await pg.evaluate(js_geo) or {"sh": 0, "ch": 727}
     sh, ch = geo["sh"], max(geo["ch"], 300)
     passo = int(ch * 0.7)  # sobreposição p/ não pular linhas
     y, seco, ciclo = 0, 0, 0
-    while len(linhas) < maxn and seco < 10:
+    while len(linhas) < maxn and seco < 10 and not (total and len(vistos) >= total):
         y += passo
+        # No fim da rolagem com a conta aberta falta o último bloco, que o ADF entrega atrasado: subir uma tela e descer de
+        # novo refaz o pedido. 15/10/2026: 147 de 162 e 649 de 664, sempre as 15 últimas, porque saía no 1º giro sem linha.
+        no_fim = bool(total) and seco > 0 and y >= sh - ch
+        if no_fim:
+            await pg.evaluate(js_scroll_to(max(0, sh - 3 * ch)))
+            await pg.wait_for_timeout(700)
         await pg.evaluate(js_scroll_to(y))
-        await pg.wait_for_timeout(1100)  # espera o ADF buscar/renderizar o próximo bloco
+        await pg.wait_for_timeout(2200 if no_fim else 1100)  # espera o ADF buscar/renderizar o próximo bloco
         novos = await _harvest()
         seco = 0 if novos else seco + 1
         if save_cb and novos:
@@ -874,7 +882,7 @@ async def _colher(pg, maxn: int, vistos: set, linhas: list, save_cb=None) -> lis
         geo = await pg.evaluate(js_geo)
         if geo:
             sh = max(sh, geo["sh"])
-            if y >= sh - ch and not novos:
+            if y >= sh - ch and not novos and not total:
                 break
         if ciclo % 8 == 0 and await _sessao_perdida(pg):
             if save_cb:
@@ -1453,8 +1461,12 @@ async def coletar_por_ug_grande(exercicio=2026, ug="180100", headless=True, pref
             await _encerrar(pg, b)
 
 
-async def _colher_conferido(pg, maxn: int) -> tuple[list, set, list, int | None]:
-    """(cabeçalho, chaves, linhas, total declarado). Veio menos do que o SIAFE declara → rola de novo do topo, uma vez, somando."""
+async def _colher_conferido(pg, maxn: int, divide: bool = False) -> tuple[list, set, list, int | None]:
+    """(cabeçalho, chaves, linhas, total declarado). Veio menos do que o SIAFE declara → rola de novo do topo, uma vez, somando.
+    `divide`: fatia que ainda se subdivide e já se declara no teto não é lida (as filhas a leem inteira)."""
+    total = await _total_declarado(pg) if divide else None
+    if total and total >= _FATIA_CAPOU:
+        return [], set(), [], total
     vistos, linhas = set(), []
     header = await _colher(pg, maxn, vistos, linhas, None)
     total = await _total_declarado(pg)
@@ -1521,7 +1533,8 @@ async def coletar_por_data(exercicio=2026, data="", headless=True, maxn=20000) -
                     _sr.refresh_lock()
                 pref = work.pop(0)
                 await _set_valor(pg, _F_VAL1_SEL, pref); await adf.wait(); await pg.wait_for_timeout(2000)
-                header, vistos, linhas, total = await _colher_conferido(pg, maxn)   # cabeçalho VIVO, ver acima
+                header, vistos, linhas, total = await _colher_conferido(
+                    pg, maxn, divide=_fatia_capou(_FATIA_CAPOU, pref, exercicio))   # cabeçalho VIVO, ver acima
                 if _fatia_capou(max(len(linhas), total or 0), pref, exercicio):
                     work[:0] = [f"{pref}{d}" for d in range(10)]
                     continue

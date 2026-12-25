@@ -62,16 +62,21 @@ def _contar(dia: str, exercicio: int, db: Path = DB) -> int:
         con.close()
 
 
+def _por_dia(ano: int, db: Path) -> list[tuple[str, int]]:
+    """OB colhidas em cada dia (completude da coleta, não pagamento: contam em qualquer situação)."""
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        return con.execute("SELECT data_emissao, COUNT(*) FROM ob_orcamentaria_siafe WHERE exercicio=? "
+                           "GROUP BY data_emissao", (ano,)).fetchall()
+    finally:
+        con.close()
+
+
 def suspeitos(exercicio: int | None = None, db: Path = DB) -> list[tuple[str, int]]:
     """Dias do exercício ainda não verificados com contagem no platô, ou úteis com menos de 1/4 da mediana (16/11/2026: 101 OBs
     de 6 UGs, dia mal visitado que o espelho TFE, parado em 01/10, não acusava). `data_emissao` é TEXTO DD/MM/AAAA."""
     ano = exercicio or datetime.now().year
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    try:
-        rows = con.execute("SELECT data_emissao, COUNT(*) FROM ob_orcamentaria_siafe WHERE exercicio=? "
-                           "GROUP BY data_emissao", (ano,)).fetchall()
-    finally:
-        con.close()
+    rows = _por_dia(ano, db)
     ok = verificados()
     uteis = {d: n for d, n in rows if _data(d).weekday() < 5}
     ralo = median(uteis.values()) / 4 if len(uteis) >= 20 else 0
@@ -82,12 +87,7 @@ def suspeitos(exercicio: int | None = None, db: Path = DB) -> list[tuple[str, in
 def nunca_conferidos(exercicio: int | None = None, db: Path = DB) -> list[tuple[str, int]]:
     """Os outros dias do exercício sem conferência pela regra em vigor, do mais novo ao mais antigo."""
     ano = exercicio or datetime.now().year
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    try:
-        rows = con.execute("SELECT data_emissao, COUNT(*) FROM ob_orcamentaria_siafe WHERE exercicio=? "
-                           "GROUP BY data_emissao", (ano,)).fetchall()
-    finally:
-        con.close()
+    rows = _por_dia(ano, db)
     fora = set(verificados()) | {d for d, _ in suspeitos(ano, db)}
     return sorted(((d, n) for d, n in rows if d not in fora), key=lambda x: _data(x[0]), reverse=True)
 

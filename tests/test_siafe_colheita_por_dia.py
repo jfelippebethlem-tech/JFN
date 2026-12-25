@@ -152,3 +152,32 @@ def test_dia_quase_vazio_e_suspeito_e_conferencia_antiga_nao_vale(monkeypatch, t
     assert R.suspeitos(2026, db) == [("16/10/2026", 10)]
     resto = [d for d, _ in R.nunca_conferidos(2026, db)]
     assert "15/10/2026" not in resto and "16/10/2026" not in resto and len(resto) == len(uteis) - 1
+
+
+class GradeAtrasada(Grade):
+    """O último bloco só vem depois que a rolagem sai do fim e volta, como na tela real de 15/10/2026."""
+
+    descidas = 0
+
+    async def evaluate(self, js, *_):
+        antes, fim = self.y, len(self._vis()) * 20 - 700
+        r = await super().evaluate(js)
+        self.y = min(self.y, fim)                 # o navegador não rola além do fim
+        if "::ch" in js:
+            self.descidas = 0
+        elif "s.scrollTop=" in js and self.y >= fim > antes:
+            self.descidas += 1
+        elif isinstance(r, list) and self.descidas < 2:
+            r = [x for x in r if x not in self._vis()[-15:]]
+        return r
+
+
+def test_ultimo_bloco_atrasado_e_lido(dia):
+    r, n, _ = dia(GradeAtrasada([_ob(1000 + i, "133100") for i in range(162)]))
+    assert r["ok"] and n == r["colhidas"] == r["declaradas"] == 162
+
+
+def test_provisoria_e_definitiva_de_mesmo_numero_sao_duas_linhas():
+    a, b = _ob(19460, "036100"), _ob(19460, "036100")
+    b[0] += "P"
+    assert M._chave_linha(a, CAB) != M._chave_linha(b, CAB)
