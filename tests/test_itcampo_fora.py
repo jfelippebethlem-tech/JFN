@@ -115,7 +115,9 @@ def test_os_outros_que_so_o_itcampo_tem_saem_da_frente_juntos(con, pg):  # noqa:
     for i, k in enumerate(s):
         fila.enfileirar(con, "ocr", f"ocr:{k}", {"sha256": s[k]}, prioridade=30 + i)
     fila.enfileirar(con, "ocr", "ocr:legado", {"rel": "integra_x/1.pdf"}, prioridade=40)
-    assert ADIAR_DE_VERDADE(["itcampo"], ("ocr",), con=con, captura=esquema) == 3
+    con.execute("INSERT INTO nos(no, heartbeat_em) VALUES ('vm3', now()), ('itcampo', now() - interval '3 hours')")
+    assert ADIAR_DE_VERDADE(["vm3"], ("ocr",), con=con, captura=esquema) == 0             # viva: ela mesma lê o que tem
+    assert ADIAR_DE_VERDADE(["itcampo", "vm3"], ("ocr",), con=con, captura=esquema) == 3
     esperam = {c for (c,) in con.execute("SELECT chave FROM jobs WHERE disponivel_em > now() + interval '50 minutes'")}
     assert esperam == {"ocr:a1", "ocr:c3", "ocr:legado"}                                  # e5: sem notícia, tenta
     assert con.execute("SELECT max(tentativas) FROM jobs").fetchone()[0] == 0

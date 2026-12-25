@@ -75,14 +75,20 @@ def adiar_sem_alcance(fora: list[str], tipos: tuple[str, ...], con=None, captura
     """Os jobs de `tipos` que TAMBÉM só têm cópia nos nós fora do ar esperam juntos (1 h, sem gastar tentativa).
     25/12/2026: 25 mil dos 41 mil OCR estão só no it-campo; adiados um a um e reabertos de hora em hora, voltavam sempre à
     frente e a VM não chegava nos 13 mil que ela consegue ler. Uma máquina por vez; ocupada, segue sem esperar. Em blocos
-    pequenos: a reserva, que espera a linha travada, segura os 4 nós."""
+    pequenos: a reserva, que espera a linha travada, segura os 4 nós.
+    No mesmo dia: a VM-2, sem conseguir abrir o ssh da VM-3 cheia, adiou para TODOS os nós 870 mil jobs que a própria VM-3
+    lê do disco dela. Quem tem batimento recente no banco está vivo e não entra aqui."""
     from compliance_agent.aplicacao.estagios import arvore as A
     from compliance_agent.fluxo import fila
+    from compliance_agent.fluxo.trava_disco import HEARTBEAT_MAX_S
     propria = con is None
     con = con if con is not None else fila.conectar()
+    vivos = {r[0] for r in con.execute("SELECT no FROM nos WHERE heartbeat_em > now() - make_interval(secs => %s)",
+                                       (HEARTBEAT_MAX_S,)).fetchall()}
+    fora = [n for n in fora if n not in vivos]
     hd_fora, trava, n = "itcampo" in fora, fila.CHAVE_RESERVA + 1, 0
     try:
-        if not con.execute("SELECT pg_try_advisory_lock(%s)", (trava,)).fetchone()[0]:
+        if not fora or not con.execute("SELECT pg_try_advisory_lock(%s)", (trava,)).fetchone()[0]:
             return 0
         try:
             with con.transaction():
