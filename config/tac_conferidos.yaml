@@ -26,3 +26,15 @@
    nota: 'Real Toner na UPA São Gonçalo I, julho/2026: não é cobrança repetida (impressoras por R$ 4.662,50 e uma impressora térmica por R$ 110,00). Os pareceres 143367667 e 145074712 criticam a divisão em processos separados sem justificativa.'}
 - {regra: contrato_de_outra, processos: [080002/013220/2025, 080002/026607/2025], resultado: confirmado, em: 2026-12-25,
    nota: 'Os 159 monitores da MTB (R$ 623,68 cada) foram entregues em 22/11/2024 sem os módulos de PAM e capnografia, que o termo de referência pedia, e ficaram parados no hospital até 14/04/2025 (docs 121165968 e 121163919, processo 080002/014619/2024). A MTB se ofereceu para instalar; nos autos lidos não há rescisão nem multa. A VLS recebeu R$ 1.400,00 por monitor.'}
+- {regra: dois_termos_no_mes, processos: [080002/011454/2024, 080002/011059/2024], resultado: explicado, em: 2026-12-25,
+   nota: 'Enge Service, UPA SEAP, maio/2024: a NF 0575 do 011454/2024 é da equipe de avaliação de medidas terapêuticas (EAP), confirmada pelo RH no doc 77580979; o outro termo é o apoio assistencial da unidade.'}
+- {regra: contrato_vigente, processos: [080002/012588/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'Lifecare, CEDI Baixada, abril/2026: o termo paga 913 densitometrias ósseas a R$ 20,00 (doc 131586661); o contrato 2024002333 é de mamotomia.'}
+- {regra: contrato_vigente, processos: [080002/015335/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'Lifecare, CEDI Baixada, maio/2026: o termo paga 1.357 densitometrias ósseas a R$ 20,00 (doc 134081384); o contrato 2024002333 é de mamotomia. O parecer 2201 pergunta por que há contrato com o mesmo objeto em outra unidade e termo nesta.'}
+- {regra: pago_com_atraso, processos: [080002/004835/2025], resultado: confirmado, em: 2026-12-25,
+   nota: 'Quattuor, IEDS, novembro/2024: a área de compras apontou custo unitário acima do lote 3 do contrato 391/2022 (doc 105496839); a empresa deu dois descontos (R$ 7.082,52 e R$ 10.888,56). A apuração de quem deu causa só foi pedida em 27/07/2026 (doc 137543049).'}
+- {regra: pago_com_atraso, processos: [080002/029399/2024], resultado: confirmado, em: 2026-12-25,
+   nota: 'RC Construções, 3 UPAs, julho/2024: a nota foi emitida em 03/12/2024 e paga em 15/09/2025. A auditoria interna (Desp. 2807/2026, doc 149272996) aponta INSS retido (R$ 40.522,35) recolhido fora do prazo; a Controladoria acompanhou o pedido de sindicância (doc 149327331).'}
+- {regra: pago_com_atraso, processos: [080005/001552/2023], resultado: confirmado, em: 2026-12-25,
+   nota: 'JD Construções, geradores do Instituto Vital Brazil, 08/05 a 21/06/2023, 44 dias sem contrato. A Betel tinha contrato assinado em 05/06/2023; a sindicância (doc 68806607) não achou o motivo de a JD continuar e afastou pagamento em dobro com base num depoimento.'}

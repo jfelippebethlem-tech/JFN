@@ -305,6 +305,15 @@ def _nomes(ts: list[dict]) -> list[re.Pattern]:
 _COMUNS = _FORA_DO_NOME | {"SERVICO", "SERVICOS", "ATENDIMENTO", "MEDICO", "MEDICOS", "APOIO", "GERAL", "MOVEL", "URGENCIA", "ESTADUAIS", "HOSPITAIS"}
 
 
+def _quantas_unidades(contrato: str, nomes: list[re.Pattern]) -> int:
+    """Lugares distintos que o contrato nomeia; `nomes` vem do mais longo ao mais curto, e o apelido do mesmo lugar não conta de novo."""
+    n = 0
+    for rx in nomes:
+        contrato, k = rx.subn(" ", contrato)
+        n += bool(k)
+    return n
+
+
 def _outra_unidade(trecho: str, contrato: str, siglas: set[str], nomes: list[re.Pattern] = ()) -> bool:
     """O contrato NOMEIA unidade e nenhuma é a do termo. 25/12/2026: contrato da UPA Realengo contava contra 29 termos de outros
     lugares. Na dúvida (contrato que vale para todas, termo sem unidade, uma palavra do nome em comum) é False: fica a conferir."""
@@ -312,6 +321,9 @@ def _outra_unidade(trecho: str, contrato: str, siglas: set[str], nomes: list[re.
     if _RX_TODAS.search(contrato) or not (_RX_TIPO_UNIDADE.search(contrato) or siglas & palavras):
         return False
     if not _RX_TIPO_UNIDADE.search(trecho):
+        return False
+    # cita a própria unidade do termo; sem isto o nome composto de outro termo («Realengo, Bangu») a apagava do contrato abaixo
+    if (dela := _rx_unidade(re.split(r" - |\(|,", trecho)[0])) and dela.search(contrato):
         return False
     nome = {p for p in re.findall(r"[A-Z]{4,}", trecho) if p not in _COMUNS}
     # tira do contrato o nome inteiro das OUTRAS unidades: «Ricardo de Albuquerque» e «Santa Cruz» não são o Ricardo Cruz
@@ -327,14 +339,23 @@ def _outra_unidade(trecho: str, contrato: str, siglas: set[str], nomes: list[re.
     return m[2] not in n
 
 
+def _certame(processo: str | None) -> str:
+    """O processo sem a letra ou o número do lote: «SEI-080002/000749/H/2024» → «080002/000749/2024»."""
+    p = re.sub(r"^SEI-?", "", str(processo or "").strip())
+    m = re.match(r"(\d{6}/\d{6})[/-]\w+/(\d{4})", p)
+    return f"{m[1]}/{m[2]}" if m else p
+
+
 def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
     """Contrato da mesma empresa e do mesmo órgão, com 2+ palavras do objeto em comum, valendo do começo ao fim do período."""
     from tools.doerj_tac_favorecimento import ug_do_orgao
     docs = {t["cnpj"][:8] for t in ts if t["cnpj"]}
     por: dict[str, list[tuple]] = defaultdict(list)
     janelas = janelas_contratuais(con)
+    irmaos: dict[tuple, set] = defaultdict(set)
     for cnpj, uni, obj, a, b, st, num, proc in con.execute(
             "SELECT cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo FROM contratos_tcerj"):
+        irmaos[_certame(proc), TP._maiusculas(obj or "")].add(num)
         raiz, a, b = re.sub(r"\D", "", str(cnpj or ""))[:8], *janelas.get(num, (_dia(a), _dia(b)))
         if raiz in docs and a and b and str(st or "") != "Cancelado":
             por[raiz].append((ug_do_orgao(uni or ""), uni, _palavras(obj), a, b, num, proc, obj))
@@ -352,7 +373,10 @@ def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
         rx, trecho = _rx_unidade(_lugar(t["objeto"])), _trecho_do_lugar(t["objeto"])
         # a sigla vale como o nome: o contrato escreve «HERCRUZ» e o termo «Hospital Estadual Ricardo Cruz - HERCRUZ»
         dele = siglas & set(_RX_SIGLA_UNIDADE.findall(trecho)[:1])
-        mesma = [c for c in ser if (o := TP._maiusculas(c[7] or "")) and (rx and rx.search(o) or dele & set(re.findall(r"[A-Z]+", o)))]
+        # 25/12/2026, SEI-080002/000749/2024: um contrato por lote (B a K), cada um de UMA UPA, e todos com o objeto que lista as onze.
+        # Esse contrato não diz de qual unidade é: o termo vai para «contrato_paralelo», que manda ver quais ele cobre.
+        mesma = [c for c in ser if (o := TP._maiusculas(c[7] or "")) and not (
+                     len(irmaos[_certame(c[6]), o]) > 1 and _quantas_unidades(o, nomes) > 2) and (rx and rx.search(o) or dele & set(re.findall(r"[A-Z]+", o)))]
         if mesma:
             _, uni, _, a, b, num, proc, obj = mesma[0]
             out.append(_achado("contrato_vigente", [t], t["valor"],

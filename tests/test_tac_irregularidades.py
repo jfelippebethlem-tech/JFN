@@ -398,3 +398,18 @@ def test_unidade_sem_numero_nao_e_a_numerada():
     rx = T._rx_unidade("UPA 24H NOVA IGUACU")
     assert not rx.search("APOIO NA UPA DE NOVA IGUACU II, UNIDADE APOIADA") and rx.search("APOIO NA UPA DE NOVA IGUACU, UNIDADE")
     assert T._rx_unidade("UPA 24H NOVA IGUACU II").search("APOIO NA UPA DE NOVA IGUACU II, UNIDADE")
+
+
+def test_lote_que_lista_varias_unidades_nao_diz_de_qual_e(con):
+    """SEI-080002/000749/2024: dez contratos com o mesmo objeto, que lista onze UPAs, e cada um vale para uma só."""
+    obj = "APOIO OPERACIONAL NAS UPAS DE BANGU, REALENGO E SANTA CRUZ"
+    for n, u in enumerate(("Bangu", "Realengo", "Santa Cruz", "Realengo, Bangu") * 2, 1):
+        tac(con, n, 1000.0 + n, s="apoio operacional", u=f"UPA 24h {u}", m=f"{n:02d}")
+    sql = "INSERT INTO contratos_tcerj(cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo) VALUES (?,'FUNDAÇÃO SAÚDE',?,'01/01/2026','31/12/2026','Ativo',?,?)"
+    con.execute(sql, ("11111111000191", obj, "7850", "SEI-080002/000749/H/2024"))
+    assert "contrato_vigente" in regras(con)                               # contrato único: vale para as três
+    con.execute(sql, ("22222222000191", obj, "5438", "SEI-080002/000749/C/2024"))
+    r = regras(con)
+    assert "contrato_vigente" not in r and "contrato_paralelo" in r
+    con.execute("UPDATE contratos_tcerj SET objeto = 'APOIO OPERACIONAL NA UPA DE BANGU'")
+    assert "contrato_vigente" in regras(con)                               # lote de uma unidade só: não há dúvida
