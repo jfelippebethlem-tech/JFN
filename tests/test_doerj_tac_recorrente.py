@@ -131,3 +131,29 @@ def test_orgao_com_e_no_nome_nao_gruda_na_empresa():
     assert partes("Secretaria de Estado de Desenvolvimento Social e Direitos Humanos (SEDSODH) e Associação Lar Santa Catarina")[1] == "Associação Lar Santa Catarina"
     # controle negativo: o " e " do nome da EMPRESA não é corte
     assert partes("Fundação Saúde do Estado do Rio de Janeiro e a CARDIOMED SERV. DE LOC. E MANUT. LTDA")[1] == "CARDIOMED SERV. DE LOC. E MANUT. LTDA"
+
+
+def test_rotulo_partido_com_hifen_e_cnpj_que_e_do_orgao():
+    (a,) = extrair_tacs("INSTRUMENTO: Termo de Ajuste de Contas nº 429/2022. PA R - TES:Fundação Saúde do Estado do Rio de Janeiro e a empresa "
+                        "CLÍNICA DR GABRIEL MASSOT EIRELI. OBJE - TO: indenização. VA - LOR: R$ 559.680,00")
+    assert (a["fornecedor"], a["objeto"], a["valor"]) == ("CLÍNICA DR GABRIEL MASSOT EIRELI", "indenização.", 559680.0)
+    (b,) = extrair_tacs("INSTRUMENTO: Termo de Ajuste de Contas nº 02/2025. PA RTES Secretaria de Estado de Desenvolvimento Social e Direitos Humanos "
+                        "e a empresa O UNIVERSITÁRIO RESTAURANTE LTDA, inscrita no CNPJ/MF n° 01.646.611/0003-36. OBJE TO : quentinhas")
+    assert (b["fornecedor"], b["cnpj"]) == ("O UNIVERSITÁRIO RESTAURANTE LTDA", "01646611000336")
+    pm = "Termo de Ajuste de Contas nº 1/2026. PARTES: Estado do Rio de Janeiro, pela Secretaria de Estado de Polícia Militar, inscrita no CNPJ 32.690.668/0001-02 e a empresa NOAH TERAPIAS LTDA"
+    assert extrair_tacs(pm + ", inscrita no CNPJ sob o nº 46.133.301/0001-94. OBJETO: x")[0]["cnpj"] == "46133301000194"
+    assert extrair_tacs(pm + ". OBJETO: x")[0]["cnpj"] is None
+    # a palavra «partes» no meio da frase não é rótulo
+    assert extrair_tacs("Termo de Ajuste de Contas nº 3/2026 acordado entre as partes para regularizar o débito. VALOR: R$ 1,00")[0]["fornecedor"] is None
+
+
+def test_objeto_que_repete_o_termo_despacho_e_apuracao():
+    (a,) = extrair_tacs("INSTRUMENTO: Termo de Ajuste de Contas e Quitação nº 04/2024. PARTES: O Estado do Rio de Janeiro, por intermédio da Secretaria de "
+                        "Estado de Educação, e a empresa AGILE CORP LTDA., CNPJ: 00.801.512/0001-57. OBJETO: Este TERMO DE AJUSTE DE CONTAS tem por objeto "
+                        "regularizar pendência. VALOR: R$ 5.611.584,09")
+    assert (a["numero_tac"], a["fornecedor"], a["valor"]) == ("04/2024", "AGILE CORP LTDA", 5611584.09)
+    (b,) = extrair_tacs("RECONHEÇO a dívida, via Termo de Ajuste de Contas - TAC, em favor da empresa INTELIGENCIA ARTIFICIAL LTDA, antiga INVESTIPLAN, no valor R$ 13.099.965,29")
+    assert (b["fornecedor"], b["valor"]) == ("INTELIGENCIA ARTIFICIAL LTDA", 13099965.29)
+    assert extrair_tacs("despesas a pagar referentes ao Termo de Ajuste de Contas (TAC) junto à empresa diversas, no valor total de R$ 108.697.340,95") == []
+    assert extrair_tacs("Termo de Ajuste de Contas nº 5/2026 PARTES: justas e acordadas, assinam o presente. VALOR: R$ 1,00")[0]["fornecedor"] is None
+    assert extrair_tacs("Termo de Ajuste de Contas nº 6/2026 PARTES: SES e a sociedade empresária GÉRANCE CONSULTORIA LTDA. VALOR: R$ 1,00")[0]["fornecedor"] == "GÉRANCE CONSULTORIA LTDA"

@@ -36,12 +36,19 @@ DB = _REPO / "data" / "compliance.db"
 _RE_HIFEN_QUEBRA = re.compile(r"(?<=\w)-\s+(?=\w)")   # "RESTAU- RANTE", "OBJE-\nTO": hífen de quebra, sem espaço ANTES
 _RE_ESPACADO = re.compile(r"\b(?:[A-ZÇÃÕÉÍÓÚÂÊ] ){2,}[A-ZÇÃÕÉÍÓÚÂÊ]\b")
 
-_RE_TAC = re.compile(r"Termo\s+de\s+Ajuste\s+de\s+Contas(?:\s*[-–]?\s*(?:N\.?I\.?|n[º°o.]*)\s*(\d{1,5}/\d{4}))?", re.I)   # NI antes de nº: o ramo curto casava e engolia o número
-_RE_VALOR = re.compile(r"V\s*A\s*(?:-\s*)?L\s*O\s*R(?:\s+TOTAL|\s+GLOBAL)?[^:R$]{0,30}:?\s*R\$\s*([\d][\d.]*,\d{2})", re.I)   # "VA - LOR": hífen de quebra COM espaço antes (o normalizador não o remove p/ não colar "CMP - CAMPOS")
-_RE_PARTES = re.compile(r"P\s*A\s*R\s*T\s*E\s*S\s*:\s*(.+?)(?=\s(?:O\s*B\s*J\s*E\s*T\s*O|FUNDAMENTO|V\s*A\s*L\s*O\s*R|DATA|PROCESSO|Id:)\b|$)", re.I | re.S)
+_RE_TAC = re.compile(r"Termo\s+de\s+Ajuste\s+de\s+Contas(?:\s+e\s+Quita[çc][ãa]o)?(?:\s*[-–]?\s*(?:N\.?I\.?|n[º°o.]*)\s*(\d{1,5}/\d{4}))?", re.I)   # NI antes de nº: o ramo curto casava e engolia o número
+def _rotulo(palavra: str) -> str:
+    """O rótulo como o PDF o parte: "VA LOR", "VA - LOR", "PA R - TES" (o hífen de quebra com espaço antes fica no texto)."""
+    return r"\s*(?:-\s*)?".join(palavra)
+
+
+_VALOR, _PARTES, _OBJETO = _rotulo("VALOR"), _rotulo("PARTES"), _rotulo("OBJETO")
+_RE_VALOR = re.compile(_VALOR + r"(?:\s+TOTAL|\s+GLOBAL)?[^:R$]{0,30}:?\s*R\$\s*([\d][\d.]*,\d{2})", re.I)
+_RE_PARTES = re.compile(rf"(?:{_PARTES}\s*:|(?-i:\b{_PARTES}\s)(?=\s*[A-ZÀ-Ú]))\s*(.+?)(?=\s(?:{_OBJETO}|FUNDAMENTO|{_VALOR}|DATA|PROCESSO|Id:)\b|$)", re.I | re.S)
 _RE_PROCESSO = re.compile(r"SEI\s*-?\s*((?:\d\s?){6}/\s?(?:\d\s?){6}/\s?(?:\d\s?){4})", re.I)   # dígitos podem vir espaçados no PDF
-_RE_OBJETO = re.compile(r"O\s*B\s*J\s*E\s*T\s*O\s*:\s*(.+?)(?=\s(?:FUNDAMENTO|V\s*A\s*L\s*O\s*R|DATA|PROCESSO|P\s*A\s*R\s*T\s*E\s*S|PRAZO|Id:)\b|$)", re.I | re.S)
-_RE_DENTRO_DO_OBJETO = re.compile(r"O\s*B\s*J\s*E\s*T\s*O\s*:\s*$", re.I)   # o marcador vem logo depois de "OBJETO:"
+_RE_OBJETO = re.compile(rf"{_OBJETO}\s*:\s*(.+?)(?=\s(?:FUNDAMENTO|{_VALOR}|DATA|PROCESSO|{_PARTES}|PRAZO|Id:)\b|$)", re.I | re.S)
+_RE_DENTRO_DO_OBJETO = re.compile(rf"{_OBJETO}\s*:\s*(?:(?:o|este)\s+)?(?:presente\s+)?$", re.I)   # "OBJETO: O presente Termo de Ajuste de Contas…"
+_RE_EM_FAVOR = re.compile(r"\bem\s+favor\s+d[aeo]\s+(?:empresa\s+)?((?-i:[A-ZÀ-Ú0-9]).{4,120}?)(?=,|\.\s|;|\s+no\s+valor|\s+CNPJ|\s+inscrit|\s+referente)", re.I | re.S)   # despacho que reconhece a dívida "via TAC"
 _RE_FIM_EXTRATO = re.compile(r"\bId:\s*\d|\bINSTRUMENTO\s*:|\bEXTRATO\s+DE\s+(?:TERMO|CONTRATO)", re.I)   # fim do extrato: marcador Id do D.O. ou o próximo cabeçalho
 _RE_DATA = re.compile(r"DATA\s+D[AE]\s+ASSINATURA\s*:?\s*(\d{2}/\d{2}/\d{4})", re.I)
 _RE_CNPJ = re.compile(r"CNPJ[^\d]{0,12}((?:\d\s?){2}\.?\s?(?:\d\s?){3}\.?\s?(?:\d\s?){3}/\s?(?:\d\s?){4}-?\s?(?:\d\s?){2})", re.I)
@@ -84,6 +91,10 @@ def _partes(seg: str) -> tuple[str | None, str | None]:
         if m2:
             orgao = m2.group(1)
         forn = re.split(r",?\s*(?:inscrit[ao]\s+no\s+)?CNPJ\b|,?\s*inscrit[ao]\s+no\s*$", div[1], maxsplit=1, flags=re.I)[0]   # o CNPJ tem campo próprio
+        # "a LEFE…", "sociedade empresária GÉRANCE…": sai o que vem em minúscula antes do nome; frase sem nome não é empresa
+        forn = re.sub(r"^(?:[a-zà-ú][^\s]*\s+)+(?=[A-ZÀ-Ú0-9])", "", forn)
+        if forn[:1].islower():
+            return p[:120], None
         return orgao.strip(" ,")[:120], forn.strip(" .,")[:120]
     return p[:120], None
 
@@ -110,11 +121,15 @@ def extrair_tacs(texto: str) -> list[dict]:
             fim = corte.start()
         seg = t[m.start():fim]
         orgao, forn = _partes(seg)
+        if not orgao and not m.group(1) and (fv := _RE_EM_FAVOR.search(seg)):
+            forn = re.sub(r"\s+", " ", fv.group(1)).strip(" .,")
         v = _RE_VALOR.search(seg)
         pr = _RE_PROCESSO.search(seg)
         ob = _RE_OBJETO.search(seg)
         dt = _RE_DATA.search(seg)
-        cj = _RE_CNPJ.search(seg[max(0, (seg.find(forn[:20]) if forn else 0) - 40):] if forn else seg)
+        # só do nome da empresa em diante: antes dele o CNPJ é do órgão (a NOAH saía com o da Polícia Militar)
+        corrido = re.sub(r"\s+", " ", seg)
+        cj = _RE_CNPJ.search(corrido, corrido.find(forn[:20])) if forn and forn[:20] in corrido else None
         out.append({
             "cnpj": re.sub(r"\D", "", cj.group(1)) if cj else None,
             "numero_tac": m.group(1),
@@ -127,7 +142,8 @@ def extrair_tacs(texto: str) -> list[dict]:
         })
     # MENÇÃO não é extrato: resolução que delega "assinar Termo de Ajuste de Contas", sindicância que cita o
     # TAC — sem nº, sem partes e sem valor não entra (medido 09/09: eram a maioria dos "(não lido)").
-    out = [r for r in out if r["numero_tac"] or r["fornecedor"] or r["valor"] is not None]
+    # Só o VALOR também não prova: um despacho de apuração de R$ 108,7 mi, publicado duas vezes, somava como TAC (25/12/2026).
+    out = [r for r in out if r["numero_tac"] or r["fornecedor"]]
     # a mesma publicação repete o TAC (apostilamento cita o TAC original): dedupe por nº + fornecedor
     vistos, dedup = set(), []
     for r in out:
