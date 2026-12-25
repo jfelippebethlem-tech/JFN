@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Runner: baixa o corpus de editais municipais. Uso: tools/editais_corpus.py [--limite N]"""
+"""Runner: baixa os editais do RJ que faltam, do maior valor para o menor. Uso: tools/editais_corpus.py [--limite N]"""
 import argparse
 import asyncio
+import json
 import sys
 from pathlib import Path
 
@@ -19,8 +20,11 @@ async def main():
     with coleta_lock():
         con = ed.conectar()
         ed.init_schema(con)
-        print(await corpus.coletar_corpus(con, limite=args.limite), flush=True)
+        r = await corpus.coletar_corpus(con, limite=args.limite)
+        print("editais_corpus:", json.dumps(r, ensure_ascii=False), flush=True)
+        # tudo falhou = fonte fora do ar, não «nada novo»
+        return 1 if r["processados"] and r["falhas"] == r["processados"] else 0
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    sys.exit(asyncio.run(main()))

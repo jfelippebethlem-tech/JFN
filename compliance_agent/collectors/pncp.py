@@ -263,14 +263,29 @@ async def buscar_itens(id_pncp: str) -> list[dict]:
     return out
 
 
-def _texto_de_pdf(blob: bytes, max_paginas: int = 12) -> str:
+def _texto_de_pdf(blob: bytes, max_paginas: int = 600, max_chars: int = 400_000) -> str:
+    """Texto do PDF até `max_chars`. 25/12/2026: parava na página 12, e a habilitação, a prova de conceito e as
+    desclassificações das atas ficavam de fora sem aviso. PyMuPDF primeiro (edital de 400 mil letras: >1 min no pypdf)."""
+    def junta(paginas) -> str:
+        partes, total = [], 0
+        for t in paginas:
+            partes.append(t or "")
+            total += len(partes[-1])
+            if total >= max_chars:
+                break
+        return "\n".join(partes)
+    try:
+        import pymupdf
+
+        with pymupdf.open(stream=blob, filetype="pdf") as d:
+            return junta(d[k].get_text() for k in range(min(len(d), max_paginas)))
+    except Exception as exc:
+        logger.debug("PyMuPDF não leu o PDF do PNCP (tenta o pypdf): %s", exc)
     try:
         import io
 
         from pypdf import PdfReader
-
-        rd = PdfReader(io.BytesIO(blob))
-        return "\n".join((p.extract_text() or "") for p in rd.pages[:max_paginas])
+        return junta(p.extract_text() for p in PdfReader(io.BytesIO(blob)).pages[:max_paginas])
     except Exception:
         return ""
 
@@ -314,19 +329,25 @@ def _extrair_texto(nome: str, blob: bytes) -> str:
     return ""
 
 
-async def baixar_documentos(id_pncp: str, max_arquivos: int = 5,
-                            max_chars: int = 80_000) -> list[dict]:
+async def baixar_documentos(id_pncp: str, max_arquivos: int = 5, max_chars: int = 80_000, *,
+                            ordem=None, exigir: bool = False) -> list[dict]:
     """Baixa os arquivos de uma contratação do PNCP e extrai o texto (PDF/ZIP/DOCX).
 
     Retorna [{titulo, tipo, url, n_chars, texto}]. Idempotente (cache em data/pncp_cache/).
     O texto alimenta os red flags do Lex (Onda 2c). Sem login (API pública).
+    `ordem`: chave de ordenação dos arquivos, para o corte não deixar de fora o que importa. `exigir`: fonte que não
+    respondeu levanta `PncpIndisponivel` em vez de parecer contratação sem arquivo.
     """
     parsed = _parse_id_pncp(id_pncp)
     if not parsed:
         return []
     cnpj, ano, seq = parsed
     meta = await _get_pncp(f"/orgaos/{cnpj}/compras/{ano}/{seq}/arquivos", {})
+    if meta is None and exigir:
+        raise PncpIndisponivel(f"PNCP não respondeu para a compra {cnpj}/{ano}/{seq}")
     arquivos = meta if isinstance(meta, list) else (meta or {}).get("data", []) if meta else []
+    if ordem:
+        arquivos = sorted(arquivos or [], key=ordem)
     out: list[dict] = []
     total = 0
     for a in (arquivos or [])[:max_arquivos]:

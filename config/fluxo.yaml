@@ -1303,6 +1303,20 @@ rotinas:
     nos: [vm1]
     efeito: {descricao: 'SEI: busca por credor: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}
+  editais_corpus:
+    estagio: E1
+    descricao: 'Editais do RJ com disputa que faltam ler (PNCP): texto, cláusulas e índice de direcionamento, por código e sem IA, do maior valor para o menor'
+    comando: ['{py}', tools/editais_corpus.py, --limite, '900']   # medido 25/12: 3,6 s por edital
+    nota: 'dono 24/12/2026: «voce precisa estudar muito mais e ter um pensamento bem mais assertivo nas hipoteses de direcionamento nos editais». Medido 25/12: nenhuma rotina chamava o coletor desde 11/07; de 2026 havia 8 editais lidos.'
+    timeout_s: 5400
+    trava: data/locks/editais_corpus.lock
+    recursos: [cpu_leve]
+    concorrencia: [pncp]
+    nos: [vm1]
+    agenda:
+    - {cron: '15 2 * * *'}
+    origem: [novo-20261225-editais-corpus]
+    efeito: {descricao: 'editais lidos, com o que ainda falta', log_contem: 'editais_corpus: '}
   siconfi_rj:
     estagio: E1
     descricao: SICONFI RJ + peças da comissão de orçamento
