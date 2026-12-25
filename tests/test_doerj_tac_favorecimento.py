@@ -89,3 +89,20 @@ def test_compra_direta_conta_processo_e_nao_item():
     con.executemany("INSERT INTO compras_diretas_tcerj VALUES (?,?,?,?,?,?)", [("1", "ALFA LTDA", 100.0, 2024, "Emergência", "")] * 5
                     + [("2", "ALFA LTDA", 50.0, 2025, "Emergência", ""), ("3", "ALFA LTDA", 9.0, 2025, "Inexigibilidade", "")])
     assert emergencias_por_empresa(con) == {"ALFA": {"n": 2, "soma": 150.0, "anos": [2024, 2025]}}
+
+
+def test_ranking_conta_o_sinal_uma_vez_por_empresa_e_nao_por_grafia(tmp_path, monkeypatch):
+    """25/12/2026: 11 grafias de uma empresa com 1 sinal apareciam no topo como «11 vermelhos», à frente de quem tinha 2."""
+    import sqlite3
+
+    from tools import doerj_tac_favorecimento as F
+    con = sqlite3.connect(tmp_path / "b.db")
+    con.execute("CREATE TABLE doerj_tac_sinal (fornecedor TEXT, cnpj TEXT, n_tac INT, soma_tac REAL, sinal TEXT, grau TEXT, detalhe TEXT, evidencia TEXT, gerado_em TEXT)")
+    lin = [(f"ALFA {i}", "1", 75, 10.0, "contrato_vencido_tac", "🔴", "", "", "") for i in range(11)]
+    lin += [(f, "2", 5, 90.0, s, g, "", "", "") for f in ("BETA", "BETA LTDA") for s, g in (("doacao_socio", "🔴"), ("sancao_siga", "🔴"), ("socio_comum", "🟡"))]
+    con.executemany("INSERT INTO doerj_tac_sinal VALUES (?,?,?,?,?,?,?,?,?)", lin)
+    con.commit()
+    con.close()
+    monkeypatch.setattr(F, "DB", tmp_path / "b.db")
+    r = F.resumo(5)
+    assert [(x["cnpj"], x["vermelhos"], x["n"], x["n_tac"]) for x in r] == [("2", 2, 3, 5), ("1", 1, 1, 75)]

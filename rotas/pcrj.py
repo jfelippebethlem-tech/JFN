@@ -272,7 +272,7 @@ def api_pcrj_integras(q: str = "", modalidade: str = "", fonte: str = "",
            f"processos_sei, estado, coalesce(fonte_texto,'nativo'), ano "
            f"FROM contrato_integra WHERE {' AND '.join(where)} "
            f"ORDER BY {ordens.get(ordem, ordens['valor'])} LIMIT ?")
-    linhas = con.execute(sql, args + [max(1, min(limite, 2000))]).fetchall()
+    linhas = con.execute(sql, args + [max(1, min(limite, 20000))]).fetchall()
     total = con.execute("SELECT count(*) FROM contrato_integra").fetchone()[0]
     legiveis = con.execute("SELECT count(*) FROM contrato_integra WHERE estado='TEXTO_OK'").fetchone()[0]
     # ERRO_REDE é fila, NÃO é processado: contá-lo na cobertura infla o placar — foi o que

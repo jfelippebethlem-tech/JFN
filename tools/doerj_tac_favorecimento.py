@@ -458,6 +458,8 @@ def materializar(min_tac: int = 3) -> dict:
         periodos = periodos_dos_tacs(o for f in e["grafias"] for (o,) in con.execute("SELECT objeto FROM doerj_tac WHERE fornecedor=?", (f,)))
         emergencia = max((emergencias.get(nome_empresa(f), {"n": 0}) for f in e["grafias"]), key=lambda x: x["n"])
         sinais = sinais_de(con, cnpj, e["fornecedor"], n, soma, socios_por_nome, doadores, periodos_tac=periodos, emergencia=emergencia)
+        n_sin += len(sinais)                 # por empresa: contado por grafia, o mesmo sinal valia 11
+        por_sinal.update(s["sinal"] for s in sinais)
         # uma linha por GRAFIA, com os totais da empresa: o painel e o Lex procuram pelo nome como saiu no Diário
         for f in e["grafias"]:
             with con:
@@ -467,8 +469,6 @@ def materializar(min_tac: int = 3) -> dict:
                 for s in sinais:
                     con.execute("INSERT INTO doerj_tac_sinal_novo VALUES (?,?,?,?,?,?,?,?,?)",
                                 (f, cnpj, n, soma, s["sinal"], s["grau"], s["detalhe"], json.dumps(s["evidencia"], ensure_ascii=False), agora))
-                    n_sin += 1
-                    por_sinal[s["sinal"]] += 1
                 if not cnpj:
                     con.execute("INSERT INTO doerj_tac_sinal_novo VALUES (?,?,?,?,?,?,?,?,?)",
                                 (f, None, n, soma, "cnpj_nao_localizado", "⚪", "nome sem par único nas bases e sem credor pago no processo — sem cruzamento possível",
@@ -485,10 +485,12 @@ def materializar(min_tac: int = 3) -> dict:
 
 def resumo(top: int = 20) -> list[dict]:
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=60)
+    # a tabela repete os sinais em cada grafia do nome: sem o DISTINCT, 11 grafias com 1 sinal passavam à frente de 6 sinais (25/12/2026)
     rows = con.execute(
-        "SELECT fornecedor, cnpj, n_tac, soma_tac, group_concat(grau || ' ' || sinal, ' · '), "
-        "sum(grau='🔴') vermelhos, count(*) n FROM doerj_tac_sinal WHERE sinal NOT IN ('cnpj_nao_localizado','sem_sinal') "
-        "GROUP BY coalesce(cnpj, fornecedor) ORDER BY vermelhos DESC, n DESC, soma_tac DESC LIMIT ?", (top,)).fetchall()
+        "SELECT min(fornecedor), cnpj, max(n_tac), max(soma_tac), group_concat(grau || ' ' || sinal, ' · '), "
+        "sum(grau='🔴') vermelhos, count(*) n FROM (SELECT min(fornecedor) fornecedor, cnpj, max(n_tac) n_tac, max(soma_tac) soma_tac, sinal, "
+        "min(grau) grau FROM doerj_tac_sinal WHERE sinal NOT IN ('cnpj_nao_localizado','sem_sinal') GROUP BY coalesce(cnpj, fornecedor), sinal) "
+        "GROUP BY coalesce(cnpj, fornecedor) ORDER BY vermelhos DESC, n DESC, max(soma_tac) DESC LIMIT ?", (top,)).fetchall()
     con.close()
     return [dict(zip(("fornecedor", "cnpj", "n_tac", "soma_tac", "sinais", "vermelhos", "n"), r)) for r in rows]
 
