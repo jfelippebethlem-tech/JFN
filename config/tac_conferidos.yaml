@@ -89,3 +89,5 @@
    nota: 'Tuise: Polo Epidermólise Bolhosa (docs 134541264 e 135587138); os contratos são das UPAs Realengo e Santa Cruz.'}
 - {regra: contrato_paralelo, processos: [080002/015943/2026, 080002/019479/2026], resultado: explicado, em: 2026-12-25,
    nota: 'Crown: função fora do contrato (doc 133840782); no HEAL a execução só começou em 09/03/2026 (doc 143201232).'}
+- {regra: contrato_vigente, processos: [080002/028569/2025, 080002/030927/2025, 080002/001334/2026, 080002/006377/2026, 080002/016106/2026], resultado: confirmado, em: 2026-12-25,
+   nota: 'UP MED, Hemorio: o termo continua OUTRO contrato, o 161/2024, encerrado em 22/07/2025 (doc 120810579). O problema é o preço: R$ 55.000,00 por mês no termo, quando a mesma empresa oferecia R$ 30.000,00 na licitação e o órgão sabia desde 05/12/2025 (docs 120809369, 120810337 e 120810404).'}
