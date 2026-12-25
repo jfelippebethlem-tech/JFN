@@ -62,3 +62,31 @@ def test_objeto_publicado_diz_a_unidade_do_lote(base):
     assert "HAMILTON AGOSTINHO" in R.objeto_publicado(con, "ENGE SERVICE ENGENHARIA", 12162329.40)
     assert R.objeto_publicado(con, "OUTRA FIRMA", 12162329.40) == ""
     assert R.objeto_publicado(con, "ENGE SERVICE ENGENHARIA", 5.0) == ""
+
+
+def test_sigla_de_duas_letras_faz_parte_do_nome():
+    """«VB Serviços Comércio e Administração» virava só ADMINISTRACAO, que casa com qualquer secretaria."""
+    assert R._nome("VB SERVIÇOS COMERCIO E ADMINISTRAÇÃO LTDA") == ["VB", "ADMINISTRACAO"]
+    assert R._nome("ENGE SERVICE ENGENHARIA E SERVIÇOS LTDA ME") == ["ENGE", "SERVICE"]
+
+
+def test_numero_do_contrato_nao_casa_em_data():
+    assert not R.re.compile(r"contrato[^/]{0,15}?(?<!\d)0*1/2024", R.re.I).search("contrato assinado em 11/01/2024")
+
+
+def test_dois_extratos_no_mesmo_id_nao_se_misturam():
+    ato = R._limpo("INSTRUMENTO: Contrato nº 170/2021. PARTES: SEPM e E. TAMUSSINO & CIA LTDA. OBJETO: aquisição. "
+                   "INSTRUMENTO: Termo de Rescisão ao Contrato nº 111/2021. PARTES: SEPM e a empresa NOVA LINEA COMERCIO LTDA. OBJETO: rescisão.")
+    trechos = list(R._trechos(ato))
+    assert len(trechos) == 1
+    assert "NOVA LINEA" in trechos[0][0] and "TAMUSSINO" not in trechos[0][0] and "170/2021" not in trechos[0][0]
+
+
+def test_cancelar_um_item_nao_encerra_o_contrato():
+    assert R._RX_NAO_ENCERRA.search("RESCISAO UNILATERAL REFERENTE AO CANCELAMENTO DA AQUISICAO DO ITEM 01 DO OBJETO DO CONTRATO")
+
+
+@pytest.mark.parametrize("texto,encerra", [("TERMO DE RESCISAO UNILATERAL PARCIAL AO CONTRATO NO 241/2026/HUPE", False),
+                                           ("RESCISAO UNILATERAL DO CONTRATO NO 61/2022, PELA INEXECUCAO PARCIAL DO CONTRATO", True)])
+def test_rescisao_parcial_nao_encerra_mas_inexecucao_parcial_sim(texto, encerra):
+    assert bool(R._RX_NAO_ENCERRA.search(texto)) is not encerra

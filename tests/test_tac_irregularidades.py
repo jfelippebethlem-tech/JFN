@@ -238,7 +238,7 @@ def test_a_rota_diz_que_os_valores_nao_se_somam(monkeypatch, tmp_path):
 
 
 def test_punicao_posterior_ao_servico_nao_e_forte(con):
-    """25/12/2026, lido nos autos: IASE serviu de 30/11/2025 a 14/01/2026 e só foi punido em 23/06/2026; a Judkal já serviu punida."""
+    """25/12/2026: a punição que começa depois do serviço não o alcança; a que já valia antes dele, sim (Judkal e IASE)."""
     tac(con, 1, 1000.0)
     ini = T.termos(con)[0]["periodo"][1] + 1
     con.execute("INSERT INTO sancoes_federais VALUES ('CEIS','11111111000191','ALFA','Declaração de Inidoneidade sem prazo determinado',?,NULL,"
@@ -246,6 +246,10 @@ def test_punicao_posterior_ao_servico_nao_e_forte(con):
                 (f"{ini // 12}-{ini % 12 + 1:02d}-01",))
     r = regras(con)
     assert "sancionada" not in r and r["sancionada_depois"]["nivel"] == "a_conferir"
+    # IASE: havia um impedimento anterior, e a regra parava na punição mais nova, que era a primeira da lista
+    con.execute("INSERT INTO sancoes_federais VALUES ('CEIS','11111111000191','ALFA','Declaração de Inidoneidade sem prazo determinado','2022-10-07',NULL,"
+                "'Controladoria-Geral da União','DF','LEI 8666 - ART. 87, IV','Todas as Esferas em todos os Poderes','FEDERAL',NULL)")
+    assert "sancionada" in regras(con)
 
 
 @pytest.mark.parametrize("texto,esperado", [
@@ -414,3 +418,35 @@ def test_lote_que_lista_varias_unidades_nao_diz_de_qual_e(con):
     assert "contrato_vigente" not in r and "contrato_paralelo" in r
     con.execute("UPDATE contratos_tcerj SET objeto = 'APOIO OPERACIONAL NA UPA DE BANGU'")
     assert "contrato_vigente" in regras(con)                               # lote de uma unidade só: não há dúvida
+
+
+def _contrato(con, obj, num="7850", proc="SEI-080002/000749/H/2024"):
+    con.execute("INSERT INTO contratos_tcerj VALUES ('11111111000191','FUNDAÇÃO SAÚDE',?,'01/01/2026','31/12/2026','Ativo',?,?,'ALFA',1000)", (obj, num, proc))
+
+
+@pytest.mark.parametrize("extrato,regra", [("APOIO OPERACIONAL NA UPA REALENGO (LOTE 9)", "contrato_vigente"),
+                                           ("APOIO OPERACIONAL NA UPA REALENGO APOIO OPERACIONAL NA UPA DE BANGU", "contrato_paralelo"),
+                                           ("", "contrato_paralelo")])
+def test_extrato_do_diario_diz_a_unidade_do_lote(con, monkeypatch, extrato, regra):
+    """Dois lotes de mesmo valor trazem dois extratos (IDESI, Realengo e Marechal Hermes): não prova qual é o do contrato."""
+    monkeypatch.setattr(T, "objeto_publicado", lambda *a: extrato)
+    for n in (1, 2):
+        tac(con, n, 1000.0 + n, s="apoio operacional", u="UPA 24h Realengo", m=f"{n:02d}")
+        tac(con, n + 5, 1000.0 + n, s="apoio operacional", u="UPA 24h Bangu", m=f"{n:02d}", cnpj="33333333000191")
+        tac(con, n + 8, 1000.0 + n, s="apoio operacional", u="UPA 24h Irajá", m=f"{n:02d}", cnpj="33333333000191")
+    obj = "APOIO OPERACIONAL NAS UPAS DE BANGU, REALENGO E IRAJÁ"
+    _contrato(con, obj)
+    _contrato(con, obj, "5438", "SEI-080002/000749/C/2024")
+    r = regras(con)
+    assert regra in r and ({"contrato_vigente", "contrato_paralelo"} - {regra}).isdisjoint(r)
+
+
+@pytest.mark.parametrize("servico,esperado", [("locação de monitor multiparamétrico", set()),
+                                              ("locação de equipamentos médicos hospitalares", {"contrato_paralelo"}),
+                                              ("locação de ventilador mecânico", {"contrato_vigente"})])
+def test_contrato_so_de_ventilador_nao_cobre_o_monitor(con, monkeypatch, servico, esperado):
+    """SEI-080002/001792/2025: o cadastro lista todos os equipamentos do edital; o extrato do contrato, só o ventilador."""
+    monkeypatch.setattr(T, "objeto_publicado", lambda *a: "LOCACAO DE EQUIPAMENTO VENTILADOR MECANICO, LOTE 01, PARA O HOSPITAL ESTADUAL GETULIO VARGAS")
+    tac(con, 1, 1000.0, s=servico, u="Hospital Estadual Getúlio Vargas", m="02")
+    _contrato(con, "LOCACAO DE EQUIPAMENTOS MEDICOS HOSPITALARES VENTILADOR MECANICO, MONITOR MULTIPARAMETRICO, NO HOSPITAL ESTADUAL GETULIO VARGAS")
+    assert {"contrato_vigente", "contrato_paralelo"} & set(regras(con)) == esperado

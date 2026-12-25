@@ -19,12 +19,14 @@ _RX_ATO = re.compile(r"\bId ?: ?\d{6,8}\b", re.I)
 _RX_ASSUNTO = re.compile(r"res-?\s*ci-?\s*s|dis-?\s*tra|re-?\s*si-?\s*li", re.I)      # no texto cru, com a palavra partida no fim da linha
 _RX_FIM = re.compile(r"RESCISAO UNILATERAL|TERMO DE (?:RESCISAO|DISTRATO|RESILICAO)|\bDISTRATO\b|RESCISAO AMIGAVEL|RESILICAO")
 # o que só anuncia, estuda ou desfaz a rescisão não encerra contrato
-_RX_NAO_ENCERRA = re.compile(r"SEM EFEITO|A SER DEFINIDA|VISANDO A RESCISAO|PARA FINS DE RESCISAO|SOB PENA DE|SUSPENS|DEFESA PREVIA|TERMO DE COLABORACAO")
+_RX_NAO_ENCERRA = re.compile(r"SEM EFEITO|A SER DEFINIDA|VISANDO A RESCISAO|PARA FINS DE RESCISAO|SOB PENA DE|SUSPENS|DEFESA PREVIA|TERMO DE COLABORACAO|"
+                              r"CANCELAMENTO (?:PARCIAL )?DA AQUISICAO|RESCISAO (?:CONTRATUAL |UNILATERAL |E )*PARCIAL\b")
+_RX_EXTRATO = re.compile(r"\bI ?N ?S ?T ?R ?U ?M ?E ?N ?T ?O ?:|\bEXTRATO (?:DE|DO)\b")
 _RX_NUMERO = re.compile(r"CONTRATOS? N ?[O0.]{0,2} ?((?:\d{1,4}/20\d\d(?: ?(?:,|E) ?)?)+)")
 _RX_DIA = re.compile(r"(?:A CONTAR D[EO]|A PARTIR D[EO]|DATA DA ASSINATURA ?:?) ?(\d{2})/(\d{2})/(\d{4})")
 _JURIDICO = set("LTDA EIRELI EIRELL EPP EMPRESA COMERCIO COMERCIAL COMERCIALIZACAO SERVICOS SERVICO INSTITUTO GRUPO SOCIEDADE ASSOCIACAO CONSTRUTORA BRASIL "
                 "GERAL GERAIS HOSPITALAR HOSPITALARES PRODUTOS EQUIPAMENTOS MATERIAIS MEDICAMENTOS INDUSTRIA IMPORTACAO EXPORTACAO DISTRIBUIDORA LOCACAO "
-                "ESPECIAIS RIO JANEIRO ESTADO DAS DOS SPE".split())
+                "ESPECIAIS RIO JANEIRO ESTADO DAS DOS DE DA DO EM ME SA SPE".split())
 _SEM_ACENTO = {i: unicodedata.normalize("NFKD", chr(i))[0] for i in range(0xC0, 0x180)} | {ord("º"): "o", ord("°"): "o", ord("ª"): "a"}
 _RX_OBJETO = re.compile(r"\bO ?B ?J ?E ?T ?O ?:")
 DDL = """CREATE TABLE IF NOT EXISTS contrato_rescisao_doe (
@@ -38,7 +40,7 @@ def _limpo(texto: str) -> str:
 
 
 def _nome(fornecedor: str) -> list[str]:
-    return [p for p in re.findall(r"[A-Z0-9]{3,}", _limpo(fornecedor)) if p not in _JURIDICO][:2]
+    return [p for p in re.findall(r"[A-Z0-9]{2,}", _limpo(fornecedor)) if p not in _JURIDICO][:2]
 
 
 @functools.lru_cache(maxsize=None)
@@ -65,18 +67,32 @@ def _atos(con: sqlite3.Connection, busca: str, tem: re.Pattern):
                     yield str(dia)[:10], _limpo(ato[ini:fim])
 
 
+def _trechos(ato: str):
+    """O extrato em volta de cada menção à rescisão. Um «Id» só pode trazer dez extratos, de dez empresas: sem isto a rescisão de uma
+    encerrava o contrato das vizinhas."""
+    fim = -1
+    for m in _RX_FIM.finditer(ato):
+        if m.start() > fim:
+            cortes = [c.start() for c in _RX_EXTRATO.finditer(ato)]
+            ini = max([c for c in cortes if c <= m.start()] + [m.start() - 900, 0])
+            fim = min([c for c in cortes if c > m.end() + 40] + [m.start() + 900, len(ato)])
+            yield ato[ini:fim], m.start() - ini
+
+
 def encerramentos(con: sqlite3.Connection) -> list[tuple[str, date, str]]:
-    """(número no órgão, último dia de vigência, ato) de cada rescisão ou distrato publicado."""
+    """(número no órgão, último dia de vigência, extrato) de cada rescisão ou distrato publicado. O número é o mais próximo da menção."""
     out = []
     for pub, ato in _atos(con, "rescis* OR distrato OR resili*", _RX_ASSUNTO):
-        if (m := _RX_FIM.search(ato)) and not _RX_NAO_ENCERRA.search(ato):
-            nums = {n for g in _RX_NUMERO.findall(ato) for n in re.findall(r"\d{1,4}/20\d\d", g)}
-            d = _RX_DIA.search(ato, m.start()) or _RX_DIA.search(ato)
+        for t, i in _trechos(ato):
+            perto = min(_RX_NUMERO.finditer(t), key=lambda g: g.start() - i if g.start() >= i else i - g.end(), default=None)
+            if not perto or _RX_NAO_ENCERRA.search(t):
+                continue
+            d = _RX_DIA.search(t, i) or _RX_DIA.search(t)
             try:
                 dia = date(int(d[3]), int(d[2]), int(d[1])) if d else date.fromisoformat(pub)
             except ValueError:
                 dia = date.fromisoformat(pub)
-            out += [(n, dia, ato) for n in nums]
+            out += [(n, dia, t) for n in set(re.findall(r"\d{1,4}/20\d\d", perto[1]))]
     return out
 
 
@@ -124,7 +140,7 @@ def ligar(con: sqlite3.Connection) -> list[tuple[str, str, str, str]]:
         ano, certos = int(n[-4:]), set()
         rx = re.compile(rf"CONTRATO N ?[O0.]{{0,2}} ?0*{n.lstrip('0')}\b")
         empresas: dict[tuple[str, ...], list] = {}
-        for p in set(re.findall(r"[A-Z0-9]{3,}", ato)):
+        for p in set(re.findall(r"[A-Z0-9]{2,}", ato)):
             for a in (ano, ano + 1):
                 for nome, contratos in por.get((p, a), {}).items():
                     if _rx_empresa(nome).search(ato):

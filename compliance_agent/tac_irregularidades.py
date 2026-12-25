@@ -361,19 +361,30 @@ def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
         if raiz in docs and a and b and str(st or "") != "Cancelado":
             por[raiz].append((ug_do_orgao(uni or ""), uni, _palavras(obj), a, b, num, proc, obj, forn or "", float(val or 0)))
     out, siglas, nomes = [], _siglas(ts), _nomes(ts)
-    lidos: dict[str, tuple[str, bool]] = {}
+    lidos: dict[str, tuple[str, bool, frozenset]] = {}
 
-    def alvo(c) -> tuple[str, bool]:
-        """(objeto que diz a unidade, vale como prova). 25/12/2026, SEI-080002/000749/2024: um contrato por lote (B a K), cada um de UMA
-        UPA, e todos com o objeto que lista as onze; a UPA do lote está no extrato do Diário. Sem extrato, fica a conferir."""
+    def alvo(c) -> tuple[str, bool, frozenset]:
+        """(objeto que diz a unidade, vale como prova, palavras do objeto publicado). 25/12/2026, SEI-080002/000749/2024: um contrato por
+        lote (B a K), cada um de UMA UPA, e todos com o objeto que lista as onze; a UPA do lote está no extrato do Diário. Sem extrato,
+        fica a conferir. O extrato também diz a unidade quando o cadastro não a diz."""
         if c[5] not in lidos:
             o = TP._maiusculas(c[7] or "")
-            if len(irmaos[_certame(c[6]), o]) > 1 and _quantas_unidades(o, nomes) > 2:
-                pub = objeto_publicado(con, c[8], c[9]) if c[9] else ""
-                lidos[c[5]] = (pub or o, bool(pub))
-            else:
-                lidos[c[5]] = (o, True)
+            lote = len(irmaos[_certame(c[6]), o]) > 1 and _quantas_unidades(o, nomes) > 2
+            pub = objeto_publicado(con, c[8], c[9]) if c[9] else ""
+            n = _quantas_unidades(pub, nomes)
+            usa = bool(n or siglas & set(re.findall(r"[A-Z]+", pub))) and (lote or not _quantas_unidades(o, nomes))
+            # dois lotes de mesmo valor trazem dois extratos: não se sabe qual é o deste contrato
+            lidos[c[5]] = (pub if usa else o, usa and n < 2 if lote else True, _palavras(pub))
         return lidos[c[5]]
+
+    def cobre(t: dict, c) -> bool | None:
+        """O contrato de ventiladores não cobre o monitor: o cadastro diz «equipamentos», o extrato diz quais. None = o termo não diz
+        qual é o equipamento, e fica a conferir."""
+        pub = alvo(c)[2]
+        if not pub or len(t["servico"] & pub) >= min(2, len(t["servico"])):
+            return True
+        return False if t["servico"] - _GENERICAS else None
+
     paralelo: dict[tuple, list[dict]] = defaultdict(list)
     for t in ts:
         if not (t["cnpj"] and t["periodo"] and t["servico"]):
@@ -381,13 +392,13 @@ def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
         ini, fim = (date(m // 12, m % 12 + 1, d) for m, d in zip(t["periodo"], (1, 28)))
         ug = ug_do_orgao(t["orgao"] or "")
         ser = [c for c in por.get(t["cnpj"][:8], ()) if ug and ug == c[0] and c[3] <= ini and c[4] >= fim
-               and len(t["servico"] & c[2]) >= min(2, len(t["servico"]))]
+               and len(t["servico"] & c[2]) >= min(2, len(t["servico"])) and cobre(t, c) is not False]
         if not ser:
             continue
         rx, trecho = _rx_unidade(_lugar(t["objeto"])), _trecho_do_lugar(t["objeto"])
         # a sigla vale como o nome: o contrato escreve «HERCRUZ» e o termo «Hospital Estadual Ricardo Cruz - HERCRUZ»
         dele = siglas & set(_RX_SIGLA_UNIDADE.findall(trecho)[:1])
-        mesma = [c for c in ser if (o := alvo(c))[1] and o[0] and (rx and rx.search(o[0]) or dele & set(re.findall(r"[A-Z]+", o[0])))]
+        mesma = [c for c in ser if cobre(t, c) and (o := alvo(c))[1] and o[0] and (rx and rx.search(o[0]) or dele & set(re.findall(r"[A-Z]+", o[0])))]
         if mesma:
             _, uni, _, a, b, num, proc, obj, _, _ = mesma[0]
             out.append(_achado("contrato_vigente", [t], t["valor"],
