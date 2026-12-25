@@ -177,7 +177,7 @@ def ligar(con: sqlite3.Connection) -> list[tuple[str, str, str, str]]:
 
 
 def gravar(caminho) -> int:
-    con = sqlite3.connect(caminho, timeout=120)
+    con = sqlite3.connect(caminho, timeout=900)      # 7 min de conta não se perdem por uma escrita alheia demorada
     try:
         linhas = ligar(con)
         with con:                                               # tabela derivada: refeita inteira, numa transação só

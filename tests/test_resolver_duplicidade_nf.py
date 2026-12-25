@@ -626,3 +626,19 @@ def test_confirmado_volta_ao_resolvedor_e_vai_na_frente():
     c.executemany("INSERT INTO pericia_fornecedor VALUES (?,?,?,?,?,?)", [
         ("A", "1", "a", ind, "🟡", 900.0), ("R", "1", "r", conf, "🔴", 10.0), ("Z", "1", "z", "[]", "🟢", 999.0)])
     assert [p[0] for p in R.pares_amarelos(c)] == ["R", "A"]
+
+
+def test_a_conta_demorada_nao_prende_a_escrita_do_banco(arq, tmp_path, monkeypatch):
+    """25/12/2026: a transação ficava aberta por 20 pares (minutos) e as outras rotinas morriam em «database is locked»."""
+    db = _banco(tmp_path, _serie())
+    real, livres = R.ps.periciar, []
+
+    def periciar(*a, **k):
+        outra = sqlite3.connect(db, timeout=0)
+        outra.execute("CREATE TABLE IF NOT EXISTS prova(x)")
+        livres.append(outra.execute("INSERT INTO prova VALUES (1)").rowcount)
+        outra.commit(); outra.close()
+        return real(*a, **k)
+    monkeypatch.setattr(R.ps, "periciar", periciar)
+    R.rodar(db=db, gerar=None)
+    assert livres == [1]

@@ -847,7 +847,7 @@ def pares_amarelos(c, limit: int | None = None) -> list[tuple]:
     return out[:limit] if limit else out
 
 
-def rodar(db=DB, limit: int | None = None, gerar=None, dry_run: bool = False, lote: int = 20,
+def rodar(db=DB, limit: int | None = None, gerar=None, dry_run: bool = False,
           teto_fila: int = 500, log=None) -> dict:
     """Resolve os pares 🟡 com T07 INDICIO. `gerar=None` = só a regra. `dry_run` abre o banco read-only."""
     if dry_run:
@@ -882,10 +882,11 @@ def rodar(db=DB, limit: int | None = None, gerar=None, dry_run: bool = False, lo
             c.execute("DELETE FROM resolucao_duplicidade WHERE cnpj=? AND ug=?", (cnpj, str(ug)))
             gravar(c, linhas)
             enfileirados += enfileirar(c, linhas, max(0, teto_fila - enfileirados))
-            ps._gravar(c, ps.periciar(cnpj, ug, c))          # o T07 relê a tabela na hora
-            if i % lote == 0:
-                c.commit()
-        if not dry_run:
+            # 25/12/2026: gravar de 20 em 20 pares, a ~20 s cada, prendia a escrita do banco por minutos e as outras rotinas
+            # morriam em «database is locked». A conta demorada fica sempre fora da transação.
+            c.commit()
+            laudo = ps.periciar(cnpj, ug, c)                 # o T07 relê a tabela na hora
+            ps._gravar(c, laudo)
             c.commit()
     finally:
         c.close()
@@ -904,14 +905,13 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true", help="não grava nada (banco read-only)")
     ap.add_argument("--limit", type=int, default=None, help="máximo de pares")
     ap.add_argument("--sem-llm", action="store_true", help="só a camada determinística")
-    ap.add_argument("--lote", type=int, default=20, help="commit a cada N pares")
     ap.add_argument("--teto-fila", type=int, default=500, help="máximo de processos enfileirados por rodada")
     a = ap.parse_args()
     try:
         os.nice(10)
     except OSError:
         pass
-    out = rodar(limit=a.limit, gerar=None if a.sem_llm else _gerar_free, dry_run=a.dry_run, lote=a.lote,
+    out = rodar(limit=a.limit, gerar=None if a.sem_llm else _gerar_free, dry_run=a.dry_run,
                 teto_fila=a.teto_fila, log=lambda m: print(m, flush=True))
     print(json.dumps(out, ensure_ascii=False))
     return 0

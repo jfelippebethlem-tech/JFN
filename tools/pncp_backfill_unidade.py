@@ -85,8 +85,8 @@ async def backfill_certame(con, limite: int = 0, pausa: float = 0.4) -> dict:
                 tot["linhas"] += n
             else:
                 tot["falhas"] += 1  # erro transitório: fica NULL e volta no próximo round
+            con.commit()          # a cada certame: a próxima ida à internet leva segundos e não pode segurar a escrita do banco
             if i % 10 == 0:
-                con.commit()  # commit curto: a API anda a segundos/request — não perder progresso
                 print(f"[backfill] {i}/{len(pend)} ok={tot['ok']} falhas={tot['falhas']}", flush=True)
             await asyncio.sleep(pausa)
     con.commit()
