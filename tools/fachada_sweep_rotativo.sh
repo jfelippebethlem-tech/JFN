@@ -8,7 +8,9 @@ cd /home/ubuntu/JFN || exit 1
 OUT=data/dd_sweep; mkdir -p "$OUT"
 [ -f data/.pause_fachada_sweep ] && { echo "pausado"; exit 0; }
 # guard de carga (não competir com SEI+endereço sob pressão)
-L=$(awk '{print int($1)}' /proc/loadavg); [ "$L" -ge 3 ] && { echo "load $L alto — pula"; exit 0; }
+# 25/12/2026: era carga ≥ 3 com exit 0: 1.588 pulos contados como feitos. Agora a pressão da esteira, e pular é adiar (75)
+P=$(PYTHONPATH=. .venv/bin/python -m compliance_agent.fluxo.governador 2>&1); RC=$?
+[ $RC -ne 0 ] && { echo "máquina apertada ou sem medida ($P) — adia"; exit "$RC"; }
 
 # UGs alvo por volume de fornecedores (cauda = onde mora fachada). Ordem de prioridade.
 UGS="010100 016100 036100 030100 290100 170100 200100 180100 240100 250100 320100 130100 160100 403200"

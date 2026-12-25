@@ -32,7 +32,8 @@ say(){ echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 # Não abrir uma segunda varredura por cima da anterior (o cron repete; a fila não se perde).
 if pgrep -f 'varredura_orgaos_swee[p]' >/dev/null; then say "já rodando — pula"; exit 75; fi
 # Backstop de VM: com a máquina carregada, adia. O cron volta no próximo slot.
-L=$(awk '{print int($1)}' /proc/loadavg); [ "$L" -ge 4 ] && { say "load $L alto — adia"; exit 75; }
+P=$($PY -m compliance_agent.fluxo.governador 2>&1); RC=$?   # 25/12/2026: a pressão que a esteira mede, não a carga
+[ $RC -ne 0 ] && { say "máquina apertada ou sem medida ($P) — adia"; exit "$RC"; }
 
 PRIO="nice -n 12 ionice -c2 -n7"
 ANO=$(date +%Y)

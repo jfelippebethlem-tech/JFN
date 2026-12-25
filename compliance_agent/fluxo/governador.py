@@ -19,6 +19,7 @@ from __future__ import annotations
 import glob
 import os
 import shutil
+import sys
 import time
 from dataclasses import asdict, dataclass, field
 from statistics import median
@@ -335,3 +336,22 @@ def decidir(m: Medida, base: Mapping[str, int], ocupados: Mapping[str, int] | No
     elif estado == "contido" and contido_seguidas + 1 >= LEITURAS_PARA_SUSPENDER:
         acao = "suspender"
     return Decisao(estado=estado, livres=livres, acao=acao, motivos=motivos)
+
+
+RC_ADIA = 75                     # EX_TEMPFAIL: o estágio legado devolve à fila sem gastar tentativa
+
+
+def porta(m: Medida) -> tuple[int, str]:
+    """A pergunta das rotinas em shell antes de começar (`python -m compliance_agent.fluxo.governador`): 0 = pode, RC_ADIA =
+    máquina apertada. 25/12/2026: elas olhavam a carga (≥ 4), que o motor já não usa, e a VM-1 passa o dia acima
+    disso: o `sweep_dados` foi lançado 13 vezes no dia, com vaga dada pelo governador, e adiou as 13."""
+    estado, motivos = classificar(m)
+    if m.mem_disp_pct and m.mem_disp_pct < MEM_DISP_PESADO_PCT:
+        estado, motivos = "contido", [*motivos, f"memória disponível {m.mem_disp_pct:.0f}% < {MEM_DISP_PESADO_PCT:.0f}%"]
+    return (RC_ADIA if estado == "contido" else 0), " · ".join([estado, *motivos])
+
+
+if __name__ == "__main__":
+    rc_, texto_ = porta(medir())
+    print(texto_)
+    sys.exit(rc_)

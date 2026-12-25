@@ -8,7 +8,7 @@
 set -u
 cd /home/ubuntu/JFN || exit 1
 # load-guard: VM de 2 vCPU sem swap — não empilhar
-L=$(awk '{print int($1)}' /proc/loadavg)
-[ "${L:-0}" -ge 4 ] && { echo "$(date -Is) load alto ($L) — pula"; exit 75; }
+P=$(PYTHONPATH=. .venv/bin/python -m compliance_agent.fluxo.governador 2>&1); RC=$?   # 25/12/2026: a pressão que a esteira mede, não a carga
+[ $RC -ne 0 ] && { echo "$(date -Is) máquina apertada ou sem medida ($P) — adia"; exit "$RC"; }
 nice -n10 ionice -c2 -n6 .venv/bin/python -c \
   "from compliance_agent.reporting.inteligencia import atualizar_favorecido_resumo as a; print('$(date -Is)', a())"

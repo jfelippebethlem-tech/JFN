@@ -11,7 +11,10 @@ LOG=data/sweep_dados.log
 say(){ echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 
 [ -f data/.pause_sweeps ] && { say "pausado (.pause_sweeps) — pulei"; exit 75; }
-L=$(awk '{print int($1)}' /proc/loadavg); [ "$L" -ge 4 ] && { say "load $L alto — adia"; exit 75; }
+# 25/12/2026: a mesma pressão que a esteira mede, não a carga (13 adiamentos no dia com a vaga já dada pelo governador)
+P=$($PY -m compliance_agent.fluxo.governador 2>&1); RC=$?
+[ $RC -eq 75 ] && { say "máquina apertada ($P) — adia"; exit 75; }
+[ $RC -ne 0 ] && { say "não medi a pressão: ${P##*$'\n'}"; echo "sweep_dados: não mediu a pressão"; exit 1; }
 PRIO="nice -n 10 ionice -c2 -n6"   # qualidade: best-effort, progride sem starvar
 OK=data/sweep_dados_ok; mkdir -p "$OK"; FALHAS=""
 # passo NOME PAUSA TETO_S LOG COMANDO… — o sucesso fica carimbado: a nova tentativa da esteira refaz só o que falhou, e a
@@ -22,6 +25,7 @@ passo(){
   [ -f "data/.pause_$pausa" ] && { say "$nome pausado — pulei"; return; }
   [ -n "$(find "$OK/$pausa" -mmin "-${VALE_MIN:-180}" 2>/dev/null)" ] && { say "$nome já feito — pulei"; return; }
   $PRIO timeout "$teto" "$@" >> "data/$log" 2>&1; rc=$?
+  [ $rc -eq 75 ] && { say "$nome adiado — fica para a próxima rodada"; return; }
   say "$nome rc=$rc"
   if [ $rc -eq 0 ]; then touch "$OK/$pausa"; else FALHAS="$FALHAS $pausa(rc=$rc)"; fi
 }

@@ -59,3 +59,16 @@ def test_socio_sem_cpf_resolvido_volta_a_fila_depois_dos_novos():
             con.execute("INSERT INTO socio_beneficio (socio_nome_norm, socio_doc, resolvido, verificado, atualizado_em) "
                         "VALUES (?, '***111222**', ?, ?, datetime('now', ?))", (nome, resolvido, verificado, quando))
     assert [r[0] for r in B._pendentes(con, 9)] == ["NOVO", "ANTIGO", "API CAIU"]
+
+
+def test_passo_adiado_nao_conta_como_feito_nem_como_falha(tmp_path):
+    """25/12/2026: a varredura de fachada pulava por carga com exit 0 e ganhava o carimbo de feita."""
+    assert _rodar(tmp_path, 'passo "um" um 5 um.log bash -c "exit 75"') == (0, ["um adiado — fica para a próxima rodada", "fim"])
+    assert not (tmp_path / "data" / "sweep_dados_ok" / "um").exists()
+
+
+def test_rotinas_perguntam_a_pressao_da_esteira_e_nao_a_carga():
+    for nome in ("sweep_dados.sh", "sweep_sede.sh", "fachada_sweep_rotativo.sh", "cruzador.sh", "sweep_fiscalizacao_247.sh",
+                 "refresh_favorecido_resumo.sh"):
+        txt = (ROTEIRO.parent / nome).read_text()
+        assert "-m compliance_agent.fluxo.governador" in txt and "/proc/loadavg" not in txt, nome

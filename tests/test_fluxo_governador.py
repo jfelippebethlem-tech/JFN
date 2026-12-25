@@ -264,3 +264,11 @@ def test_job_no_proprio_teto_nao_fecha_o_ocr_com_memoria_sobrando(tmp_path):
     for n in (2, 3, 4):
         job(n, 100, "max", 15)
     assert livres() == 0                                      # todos sentem: é a máquina
+
+
+def test_porta_das_rotinas_em_shell_olha_pressao_e_nao_carga():
+    """25/12/2026: `sweep_dados` adiou 13 vezes por carga ≥ 4 com a vaga já dada pelo governador."""
+    assert G.porta(G.Medida(cpu_some=20, io_some=80, mem_disp_pct=50, cpu_some_sistema=99))[0] == 0
+    rc, motivo = G.porta(G.Medida(cpu_some=79, mem_disp_pct=50))
+    assert rc == 75 and "cpu some 79.0" in motivo
+    assert G.porta(G.Medida(cpu_some=5, mem_disp_pct=9))[0] == 75            # memória acabando

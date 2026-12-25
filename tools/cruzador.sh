@@ -15,7 +15,8 @@ say(){ echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 # tentativa. Com rc 0 o job virava «feito» sem ter cruzado nada — 4 noites seguidas (8–11/12) por carga ≥ 4.
 [ -f data/.pause_sweeps ] && { say "pausado (.pause_sweeps) — adiado"; exit 75; }
 # VM = 2 vCPU → backstop se algo pesado ainda estiver vivo
-L=$(awk '{print int($1)}' /proc/loadavg); [ "$L" -ge 4 ] && { say "load $L alto — adia cruzador"; exit 75; }
+P=$($PY -m compliance_agent.fluxo.governador 2>&1); RC=$?   # 25/12/2026: a pressão que a esteira mede, não a carga
+[ $RC -ne 0 ] && { say "máquina apertada ou sem medida ($P) — adia cruzador"; exit "$RC"; }
 PRIO="nice -n 10 ionice -c2 -n6"
 say "início — cruzando dados"
 # 1) OB ↔ SEI (processo ↔ pagamentos)
