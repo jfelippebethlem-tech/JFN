@@ -288,6 +288,39 @@ def test_passo_que_quebra_dentro_do_script_aparece(tmp_path):
     assert [x.split(" (")[0] for x in r.rotulos["com_erro"]] == ["suite: lote 1 rc=1", "vm2_sweeps: certames rc=1"]
 
 
+def test_excecao_engolida_na_ultima_execucao_aparece(tmp_path):
+    """Falha calada: a rotina imprime o Traceback, sai com rc=0 e o job fica `feito`."""
+    logs = tmp_path / "data" / "logs" / "fluxo"
+    logs.mkdir(parents=True)
+    ruim = "Traceback (most recent call last):\n  File x\nsqlite3.OperationalError: database is locked\n"
+    cab = "\n== 2026-12-25 0{}:00:00 job legado:x ficha 1 no vm1\n-- python x\n"
+    (logs / "engoliu.log").write_text(cab.format(1) + "ok\n" + cab.format(2) + ruim + "fim\n")
+    (logs / "curou.log").write_text(cab.format(1) + ruim + cab.format(2) + "ok\n")
+    (logs / "longo.log").write_text(cab.format(1) + "x\n" * 150_000 + ruim)
+    r = S.g_passos(S.Ctx(no="vm1", con=None, agora=datetime.now(timezone.utc), raiz=tmp_path))[0]
+    assert r.valor == 2
+    assert r.rotulos["com_erro"] == ["engoliu: exceção na última execução (2026-12-25 02:00)",
+                                     "longo: exceção na última execução (log longo)"]
+
+
+@precisa_pg
+def test_rotina_que_falha_todo_dia_ou_fica_presa_aparece(con):
+    """CONTROLE POSITIVO 25/12/2026: nada disto passava por `fila` há 2 dias, e o sensor dizia zero."""
+    casos = {"quarentena": "quarentena", "triada": "cancelado", "sem_efeito": "falhou_efeito", "presa": "reservado",
+             "tratada": "cancelado", "curada": "quarentena", "recente": "quarentena"}
+    for rid in [*casos, "sem_pedido", "compartilhada"]:
+        con.execute("INSERT INTO agenda(id, cron_expr, tipo_job, ativo, proximo) VALUES (%s, '0 1 * * *', %s, true, now() - make_interval(days => %s))",
+                    (rid, "l:" + rid, 3 if rid == "sem_pedido" else 0))
+    for rid, estado in casos.items():
+        for dias in ([1] if rid == "recente" else [3, 1]):           # todo dia um pedido novo, nenhum esperando na fila
+            con.execute("INSERT INTO jobs(tipo, chave, estado, erro_resumo, criado_em, concluido_em) "
+                        "VALUES (%s, %s, %s, %s, now() - make_interval(days => %s), now() - make_interval(days => %s))",
+                        ("l:" + rid, f"{rid}:{dias}", estado, "triagem_quarentena R2" if rid == "triada" else "causa resolvida", dias, dias))
+    con.execute("INSERT INTO jobs(tipo, chave, estado, concluido_em) VALUES ('l:curada', 'c', 'feito', now())")
+    r = S.rotinas_paradas(con)
+    assert [x.split(" (")[0] for x in r.rotulos["paradas"]] == ["presa", "quarentena", "sem_efeito", "sem_pedido", "triada"]
+
+
 @precisa_pg
 def test_rotina_ligada_que_nao_conclui_aparece(con):
     con.execute("INSERT INTO agenda(id, cron_expr, tipo_job, ativo, proximo) VALUES ('parada', '0 1 * * *', 'l:parada', true, now()), "

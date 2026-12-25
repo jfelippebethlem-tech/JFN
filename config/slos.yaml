@@ -279,7 +279,7 @@ slos:
     origem: [doc2 §9]
   passos_com_erro:
     sensor: rotinas.passos_com_erro
-    descricao: passos de script cujo último resultado, em 3 dias, foi erro (rc fora de 0 e 75) com a rotina dada como feita
+    descricao: passos de script cujo último resultado, em 3 dias, foi erro (rc fora de 0 e 75) e rotinas cuja última execução imprimiu exceção
     unidade: passos
     sentido: max
     saudavel: 0
@@ -290,12 +290,12 @@ slos:
     nos: [vm1, vm2]
     dono: fluxo
     severidade: alta
-    fonte: 'data/*.log (linhas «[data] passo rc=N»)'
+    fonte: 'data/*.log (linhas «[data] passo rc=N») e data/logs/fluxo/*.log (Traceback na última execução)'
     remediar: 'abrir o log citado, consertar o passo e rodar de novo; prazo estourado (rc=124) pede consulta mais leve, não prazo maior às cegas'
     runbook: 'o rótulo traz log, passo, código e hora'
   rotinas_paradas:
     sensor: rotinas.paradas
-    descricao: rotinas ligadas na agenda que esperam há 2 dias sem nenhuma conclusão (as que usam IA não contam)
+    descricao: rotinas ligadas na agenda sem nenhuma conclusão depois de um pedido de mais de 2 dias, em qualquer estado, ou sem pedido há 2 dias (as que usam IA não contam)
     unidade: rotinas
     sentido: max
     saudavel: 0

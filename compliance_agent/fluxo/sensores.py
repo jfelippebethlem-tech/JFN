@@ -965,12 +965,20 @@ def g_integridade(ctx: Ctx) -> list[Leitura]:
 
 
 # `ab_pericia_auto` gasta a assinatura sem declarar `llm` (config/fluxo.yaml diz por quê).
-# «Parada» = ligada na agenda, com pedido esperando há 2 dias e nenhuma conclusão nesses 2 dias (qualquer periodicidade).
-_SQL_ROTINAS_PARADAS = (
-    "SELECT a.id, bool_or('llm' = ANY(j.recursos) OR a.id = 'ab_pericia_auto'), min(j.criado_em)::date::text FROM agenda a "
-    "JOIN jobs j ON j.tipo = a.tipo_job AND j.estado = 'fila' AND j.criado_em < now() - interval '2 days' "
-    "WHERE a.ativo AND NOT EXISTS (SELECT 1 FROM jobs f WHERE f.tipo = a.tipo_job AND f.estado = 'feito' "
-    "AND f.concluido_em > now() - interval '2 days') GROUP BY a.id ORDER BY a.id")
+# «Parada» = ligada na agenda, com pedido feito há mais de 2 dias e sem nenhuma conclusão depois dele, ou que a agenda deixou
+# de pedir há 2 dias. 25/12/2026: só o pedido em `fila` contava; a rotina que falhava todo dia e ia para a quarentena (de onde
+# a triagem automática a cancela) e a que ficava presa em `reservado` nunca apareciam. Cancelado por gente = caso tratado.
+_SQL_ROTINAS_PARADAS = """
+WITH a AS MATERIALIZED (SELECT id, tipo_job, proximo FROM agenda WHERE ativo),
+t AS MATERIALIZED (SELECT DISTINCT tipo_job FROM a),
+j AS MATERIALIZED (
+  SELECT p.* FROM t, LATERAL (SELECT tipo, true AS pendente, false AS resolvido, criado_em, concluido_em, recursos FROM jobs WHERE tipo = t.tipo_job AND estado IN ('fila', 'reservado') OFFSET 0) p
+  UNION ALL SELECT tipo, false, estado = 'cancelado' AND coalesce(erro_resumo, '') NOT LIKE 'triagem_quarentena%', criado_em, concluido_em, recursos FROM jobs WHERE estado IN ('quarentena', 'falhou_efeito', 'cancelado') AND tipo IN (SELECT tipo_job FROM t)),
+u AS MATERIALIZED (SELECT a.*, greatest((SELECT max(f.concluido_em) FROM jobs f WHERE f.tipo = a.tipo_job AND f.estado = 'feito'), (SELECT max(r.concluido_em) FROM j r WHERE r.tipo = a.tipo_job AND r.resolvido)) AS ult FROM a)
+SELECT u.id, coalesce(bool_or('llm' = ANY(j.recursos)), false) OR u.id = 'ab_pericia_auto', coalesce(min(j.criado_em), u.proximo)::date::text FROM u
+LEFT JOIN j ON j.tipo = u.tipo_job AND NOT j.resolvido AND (u.ult IS NULL OR j.criado_em > u.ult OR (j.pendente AND u.ult < now() - interval '2 days'))
+GROUP BY u.id, u.proximo HAVING min(j.criado_em) < now() - interval '2 days' OR u.proximo < now() - interval '2 days' ORDER BY u.id
+"""
 
 
 def rotinas_paradas(c) -> Leitura:
@@ -984,27 +992,41 @@ def rotinas_paradas(c) -> Leitura:
 
 _RX_PASSO_RC = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d)[^\]]*\] (?:\[[\w.-]+\] )?([^=/\n]{1,60}?)[ :(]+rc=(-?\d+)", re.M)
 PASSO_JANELA_S = 3 * 86400
+_RX_EXECUCAO = re.compile(r"^== (\d{4}-\d\d-\d\d \d\d:\d\d):\d\d job ", re.M)   # cabeçalho que estagios/legado.py escreve
+
+
+def _cauda(p: Path, corte: float) -> str:
+    """Fim do log escrito depois de `corte`; vazio quando é mais antigo ou não se lê."""
+    try:
+        st = p.stat()
+        if st.st_mtime < corte:
+            return ""
+        with p.open("rb") as f:
+            f.seek(max(0, st.st_size - 200_000))
+            return f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
 
 
 def g_passos(ctx: Ctx) -> list[Leitura]:
     """Passo de script que terminou em erro com a rotina dada como feita: os `.sh` escrevem «[data] passo rc=N» em data/*.log
-    e seguem adiante. 25/12/2026: dois sweeps quebravam desde 28/11 e os sinais de TAC não saíam desde 5/12, sem aviso."""
+    e seguem adiante. 25/12/2026: dois sweeps quebravam desde 28/11 e os sinais de TAC não saíam desde 5/12, sem aviso.
+    Conta também a rotina cuja ÚLTIMA execução (data/logs/fluxo/*.log) imprimiu um Traceback: exceção engolida sai com rc=0."""
     corte = ctx.agora.timestamp() - PASSO_JANELA_S
     ruins, lidos = [], 0
     for p in sorted(ctx.data.glob("*.log")):
-        try:
-            st = p.stat()
-            if st.st_mtime < corte:
-                continue
-            with p.open("rb") as f:
-                f.seek(max(0, st.st_size - 200_000))
-                texto = f.read().decode("utf-8", "replace")
-        except OSError:
+        if not (texto := _cauda(p, corte)):
             continue
         ultimo = {m[2].strip(): (m[1], int(m[3])) for m in _RX_PASSO_RC.finditer(texto)}
         vivos = {k: v for k, v in ultimo.items() if datetime.strptime(v[0], "%Y-%m-%d %H:%M").timestamp() >= corte}
         lidos += len(vivos)
         ruins += [f"{p.stem}: {k} rc={rc} ({d})" for k, (d, rc) in vivos.items() if rc not in (0, 75)]
+    for p in sorted((ctx.data / "logs" / "fluxo").glob("*.log")):
+        texto = _cauda(p, corte)
+        execucoes = list(_RX_EXECUCAO.finditer(texto))       # nenhum cabeçalho na cauda = a última execução é maior que ela
+        if "\nTraceback (most recent call last)" in (texto[execucoes[-1].end():] if execucoes else texto):
+            lidos += 1
+            ruins.append(f"{p.stem}: exceção na última execução ({execucoes[-1][1] if execucoes else 'log longo'})")
     return [Leitura("rotinas.passos_com_erro", float(len(ruins)), rotulos={"passos": lidos, "com_erro": ruins[:20]},
                     motivo="com erro: " + "; ".join(ruins[:6]) if ruins else "")]
 
