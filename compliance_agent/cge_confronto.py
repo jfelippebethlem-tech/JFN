@@ -29,6 +29,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from compliance_agent.cruzamentos_intel import _ob_paga
+from compliance_agent.dominio.processo_id import analisar
 from compliance_agent.rotina_base import DATA, RAIZ, agora_iso, executar, gravar_json, ler_json
 
 NOME = "cge_confronto"
@@ -45,12 +46,9 @@ HIST_MAX = 60
 
 
 def chave(processo) -> str | None:
-    """'SEI-090002/000036/2025', '090002/000036/25', '090002_000036_2025' → 16 dígitos."""
-    s = re.sub(r"[_\s]", "/", str(processo or ""))
-    m = re.search(r"(\d{6})/(\d{6})/(\d{4}|\d{2})(?!\d)", s)
-    if not m:
-        return None
-    return m.group(1) + m.group(2) + (m.group(3) if len(m.group(3)) == 4 else "20" + m.group(3))
+    """'SEI-090002/000036/2025', '090002/000036/25', '090002_000036_2025' → 16 dígitos, pela regra única (25/12/2026)."""
+    p = analisar(processo)
+    return p.canonica.replace("/", "") if p else None
 
 
 def _ro(p: Path) -> sqlite3.Connection | None:

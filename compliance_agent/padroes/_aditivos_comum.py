@@ -24,6 +24,7 @@ from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
+from compliance_agent.dominio.processo_id import analisar
 from compliance_agent.padroes._comum import RAIZ, con_ro, credor_publico, ordenar, travar_ocr_ia
 from compliance_agent.padroes._comum import trecho as _trecho
 from compliance_agent.rotina_base import gravar_json
@@ -34,19 +35,13 @@ ARQUIVO = RAIZ / "data" / "sei_arquivo"
 CACHE = RAIZ / "data" / "sei_cache"
 LIMIAR_ARVORE_GRANDE = 1000
 
-_RE_PROC = re.compile(r"(\d{5,6})\s*[/.]\s*(\d{5,6})\s*[/.]\s*(\d{4}|\d{2})\b")
-
 
 # ── processo ────────────────────────────────────────────────────────────────────────────────────
 def chave_processo(s: str | None) -> str | None:
-    """'SEI-210108/000153/23' → '210108/000153/2023'. None se não houver número de processo SEI-RJ."""
-    m = _RE_PROC.search(str(s or ""))
-    if not m:
-        return None
-    ano = m.group(3)
-    if len(ano) == 2:
-        ano = "20" + ano
-    return f"{int(m.group(1)):06d}/{int(m.group(2)):06d}/{ano}"
+    """'SEI-210108/000153/23' → '210108/000153/2023', pela regra única: a expressão própria não lia «SEI-040014/1296/2024» nem
+    «…/2/2024» (25/12/2026). None se não houver número de processo SEI-RJ."""
+    p = analisar(s)
+    return p.canonica if p else None
 
 
 def tag_de(chave: str) -> str:
