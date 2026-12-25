@@ -40,16 +40,20 @@ def test_estados_ok_ausente_erro_e_200_sem_json():
 
 def test_pendentes_retenta_erro_e_pula_feito():
     con = sqlite3.connect(":memory:")
-    con.execute("CREATE TABLE pncp_resultado(certame, orgao_cnpj)")
-    con.executemany("INSERT INTO pncp_resultado VALUES (?,?)",
-                    [("42498600000171-1-000001/2024", P.CNPJ_ESTADO), ("42498600000171-1-000002/2024", P.CNPJ_ESTADO),
-                     ("42498600000171-1-000003/2024", P.CNPJ_ESTADO), ("00000000000191-1-000009/2024", "00000000000191")])
+    con.execute("CREATE TABLE pncp_resultado(certame, orgao_cnpj, orgao_nome, unidade_nome, municipio)")
+    con.execute("CREATE TABLE pncp_ente(cnpj, esfera_id)")
+    estado, prefeitura, tribunal = "42498600000171", "42498733000148", "28538734000148"
+    con.executemany("INSERT INTO pncp_ente VALUES (?,?)", [(estado, "E"), (prefeitura, "M"), (tribunal, "E"), ("00000000000191", "F")])
+    con.executemany("INSERT INTO pncp_resultado VALUES (?,?,?,?,?)", [
+        (f"{c}-1-{n:06d}/2024", c, nome, "", "Rio de Janeiro") for c, n, nome in (
+            (prefeitura, 5, "MUNICIPIO DE RIO DE JANEIRO"), (estado, 1, "ESTADO DO RIO DE JANEIRO"), (estado, 2, "ESTADO DO RIO DE JANEIRO"),
+            (tribunal, 3, "TRIBUNAL DE JUSTICA DO ESTADO DO RIO DE JANEIRO"), ("00000000000191", 9, "BANCO DO BRASIL SA"))])
     con.execute(P.DDL)
     con.execute("INSERT INTO pncp_certame_datas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 P.linha("42498600000171-1-000001/2024", 200, {"processo": "p"}))
     con.execute("INSERT INTO pncp_certame_datas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 P.linha("42498600000171-1-000002/2024", 503, None))
-    assert P.pendentes(con) == ["42498600000171-1-000002/2024", "42498600000171-1-000003/2024"]
+    assert P.pendentes(con) == ["28538734000148-1-000003/2024", "42498600000171-1-000002/2024", "42498733000148-1-000005/2024"]
 
 
 def test_gravar_espera_trava_do_banco_e_nao_derruba_a_coleta():

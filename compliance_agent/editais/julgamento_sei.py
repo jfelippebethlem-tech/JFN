@@ -1,0 +1,169 @@
+# -*- coding: utf-8 -*-
+"""Quem caiu no certame e por quê, tirado dos AUTOS por código (25/12/2026, custo zero).
+
+`certame_julgamento` tinha 149 linhas. O número do certame quase nunca está escrito nos autos, mas o PNCP informa o PROCESSO de
+cada compra (`pncp_certame_datas.processo`): 590 certames têm os autos no acervo. E o leitor antigo tratava certidão da SEFAZ e banco
+de preços como ata (ver `detectores/coletor_ata`). São três passos porque o `compliance.db` mora na VM-1 e os textos na VM-2:
+
+    pedir (VM-1)  → põe em `julgamento_sei` (PG) cada processo que tem certame conhecido
+    ler   (VM-2)  → lê as peças de quem ainda não foi lido, ou ganhou peça nova
+    ligar (VM-1)  → grava em `certame_julgamento` e retira o que a leitura nova não confirma
+
+A tela do SIGA manda; sem ela, a ata. O número de licitantes só é gravado quando a tela traz o placar E o vencedor declarado: contar
+os CNPJs citados numa ata não diz quantos disputaram. Sem isso fica INDISPONÍVEL (NULL), e valem só as quedas e os motivos.
+
+    python -m compliance_agent.editais.julgamento_sei pedir|ler|ligar
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+
+from compliance_agent.detectores import coletor_ata as CA
+from compliance_agent.editais import sessao_siga as SS
+
+VERSAO = "julg-1"
+DDL = """CREATE TABLE IF NOT EXISTS julgamento_sei (processo text PRIMARY KEY, certame text NOT NULL, versao text, marca bigint,
+    fonte text, resultado jsonb, lido_em timestamptz)"""
+_RX_PROC = re.compile(r"(\d{6})\D(\d{6})\D(\d{4})")
+_RX_DILIGENCIA = re.compile(r"dilig[êe]ncia|sanea", re.I)
+
+
+def do_siga(pecas: list[tuple[str, str, str]]) -> dict | None:
+    """[(doc_id, título, texto)] → resultado no formato de `salvar_julgamento`, ou None sem placar nem queda."""
+    quadros = SS.juntar([(d, x) for d, _, t in pecas if (x := SS.ler(t))])
+    SS.por_vencedor(quadros, [v for _, _, t in pecas if (v := SS.vencedores(t))])
+    lotes: dict[str, list[bool]] = {}
+    quedas: dict[str, dict] = {}
+    vencedor = None
+    for q in quadros.values():
+        for p in q["placar"].values():
+            lotes.setdefault(p["cnpj"], []).append(bool(p["eliminado"]))
+        for x in q["quedas"]:
+            if x["cnpj"]:
+                quedas.setdefault(x["cnpj"], x)
+        vencedor = vencedor or q.get("vencedor")
+    if not lotes and not quedas:
+        return None
+    fora = {c for c, e in lotes.items() if all(e)} | {c for c in quedas if c not in lotes}
+    det = [{"cnpj": c, "motivo": x["porque"], "diligencia": bool(_RX_DILIGENCIA.search(x["porque"]))}
+           for c, x in quedas.items() if c in fora and x["porque"]]
+    return {"licitantes": len(set(lotes) | fora) if vencedor and lotes else None, "inabilitados": len(fora),
+            "motivos": [d["motivo"] for d in det], "motivos_det": det, "vencedor_cnpj": (vencedor or {}).get("cnpj")}
+
+
+def da_ata(pecas: list[tuple[str, str, str]]) -> dict | None:
+    r = CA.montar_ctx_julgamento({"conteudo_documentos": [{"doc": t, "conteudo": x} for _, t, x in pecas]}).get("resultado")
+    return {**r, "licitantes": None} if r else None
+
+
+def julgar(pecas: list[tuple[str, str, str]]) -> tuple[str | None, dict | None]:
+    """Sem placar completo e sem ninguém eliminado, a peça não disse nada do julgamento: não grava linha vazia."""
+    for fonte, r in (("siga", do_siga(pecas)), ("ata", da_ata(pecas))):
+        if r and (r["licitantes"] or r["inabilitados"]):
+            return fonte, r
+    return None, None
+
+
+def processo_para_certame(con) -> dict[str, str]:
+    """{processo: certame}. O que o PNCP informa vale mais que o par já gravado. Processo com dois certames fica fora: sem palpite."""
+    mapa: dict[str, str] = {}
+    for sql in ("SELECT processo, certame FROM pncp_certame_datas WHERE processo IS NOT NULL",
+                "SELECT processo_sei, certame FROM certame_julgamento WHERE processo_sei IS NOT NULL AND processo_sei <> ''"):
+        achados: dict[str, set] = {}
+        for p, c in con.execute(sql):
+            if m := _RX_PROC.search(p or ""):
+                achados.setdefault("/".join(m.groups()), set()).add(c)
+        for p, cs in achados.items():
+            if len(cs) == 1:
+                mapa.setdefault(p, next(iter(cs)))
+    return mapa
+
+
+def pedir(con, pg) -> int:
+    mapa = processo_para_certame(con)
+    pg.execute(DDL)
+    n = pg.execute("INSERT INTO julgamento_sei (processo, certame) SELECT * FROM unnest(%s::text[], %s::text[]) AS x(p, c) WHERE EXISTS "
+                   "(SELECT 1 FROM documentos d WHERE d.processo = x.p) ON CONFLICT (processo) DO UPDATE SET certame = excluded.certame",
+                   (list(mapa), list(mapa.values()))).rowcount
+    print(f"julgamento_sei: {n} processo(s) com certame e autos no acervo")
+    return n
+
+
+def _pecas(pg, processo: str) -> list[tuple[str, str, str]]:
+    from compliance_agent.aplicacao.estagios import texto as T
+    out = []
+    for doc, titulo, _pos, tipo, lateral in sorted(pg.execute(
+            "SELECT DISTINCT ON (d.doc_id) d.doc_id, d.titulo, d.posicao, t.tipo, t.parametros->>'lateral' FROM documentos d JOIN "
+            "transformacao t ON t.processo = d.processo AND t.doc_id = d.doc_id AND t.tipo IN ('ocr', %s) WHERE d.processo = %s AND NOT "
+            "d.restrito ORDER BY d.doc_id, (t.tipo = 'ocr') DESC, t.id DESC", (T.TIPO_TRANSFORMACAO, processo)).fetchall(),
+            key=lambda x: (x[2] or 0, x[0])):
+        arq = T.lateral_local(lateral)
+        try:
+            j = json.loads(arq.read_bytes()) if arq else {}
+        except (OSError, ValueError):
+            j = {}
+        if texto := (T.QUEBRA.join(j.get("compostas") or []) if tipo == "ocr" else T.texto_composto(j)) if j else "":
+            out.append((doc, " ".join(str(titulo or "").split()), texto))
+    return out
+
+
+def ler(pg) -> dict[str, int]:
+    """Nenhuma peça legível neste nó = não lido (fica para a próxima), nunca «sem julgamento»."""
+    n = {"siga": 0, "ata": 0, "sem julgamento": 0, "sem texto aqui": 0}
+    for p, marca in pg.execute(
+            "SELECT j.processo, max(t.id) FROM julgamento_sei j JOIN transformacao t ON t.processo = j.processo GROUP BY j.processo, "
+            "j.versao, j.marca HAVING j.versao IS DISTINCT FROM %s OR max(t.id) > coalesce(j.marca, 0)", (VERSAO,)).fetchall():
+        pecas = _pecas(pg, p)
+        if not pecas:
+            n["sem texto aqui"] += 1
+            continue
+        fonte, r = julgar(pecas)
+        pg.execute("UPDATE julgamento_sei SET versao = %s, marca = %s, fonte = %s, resultado = %s, lido_em = now() WHERE processo = %s",
+                   (VERSAO, marca, fonte, json.dumps(r, ensure_ascii=False) if r else None, p))
+        n[fonte or "sem julgamento"] += 1
+    print("julgamento_sei: lidos · " + " · ".join(f"{k} {v}" for k, v in n.items()))
+    return n
+
+
+def ligar(con, pg) -> dict[str, int]:
+    from compliance_agent.editais.db import init_schema, salvar_julgamento
+    init_schema(con)
+    n = {"gravados": 0, "retirados": 0}
+    for p, c, r in pg.execute("SELECT processo, certame, resultado FROM julgamento_sei WHERE versao = %s", (VERSAO,)).fetchall():
+        if r:
+            salvar_julgamento(con, c, r, processo_sei=p, houve_diligencia=any(d["diligencia"] for d in r.get("motivos_det") or []))
+            n["gravados"] += 1
+        elif con.execute("DELETE FROM certame_julgamento WHERE certame = ? AND processo_sei LIKE ?", (c, f"%{p}%")).rowcount:
+            n["retirados"] += 1
+            print(f"retirado {c} ({p}): a leitura nova não confirma julgamento nos autos")
+    con.commit()
+    print("julgamento_sei: ligados · " + " · ".join(f"{k} {v}" for k, v in n.items()))
+    return n
+
+
+def main(argv: list[str] | None = None) -> int:
+    acao = (sys.argv[1:] if argv is None else argv)
+    if acao not in (["pedir"], ["ler"], ["ligar"]):
+        print(__doc__)
+        return 2
+    from compliance_agent.aplicacao.estagios.arvore import conectar
+    pg = conectar()
+    try:
+        if acao == ["ler"]:
+            ler(pg)
+            return 0
+        from compliance_agent.editais.db import conectar as conectar_db
+        con = conectar_db()
+        try:
+            (pedir if acao == ["pedir"] else ligar)(con, pg)
+        finally:
+            con.close()
+    finally:
+        pg.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

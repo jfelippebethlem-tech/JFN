@@ -47,34 +47,39 @@ _RX_MOTIVO = re.compile(
     r"(?:por(?:que)?|em\s+raz[ãa]o\s+d[eo]|motivos?[:\s]|deixou\s+de|n[ãa]o\s+apresentou|"
     r"aus[êe]ncia\s+de|face\s+[àa]|tendo\s+em\s+vista)\s+(.+)$",
     re.IGNORECASE)
-# marcadores FORTES de que uma fonte é uma ata/sessão de julgamento (fallback quando o título não classifica).
-# NÃO usa 'habilitad'/'inabilitad' isolado — essas palavras aparecem no próprio edital e gerariam falso positivo.
-_RX_ATA_MARCADOR = re.compile(
-    r"ata\s+d[ae]\s+(?:sess|julgamento)|sess[ãa]o\s+p[úu]blica\s+(?:de|do|para)|"
-    r"julgamento\s+das?\s+propostas?|mapa\s+de\s+lances|resultado\s+d[ao]\s+julgamento",
-    re.IGNORECASE)
+# 25/12/2026, medido em 105 processos com julgamento lido só por aqui: a certidão da SEFAZ («Habilitada 03.939…») virava licitante
+# habilitado e um banco de preços virava «75 licitantes, 14 inabilitados». Só vale a peça que É ata, julgamento ou recurso.
+_RX_CARA_DE_ATA = re.compile(
+    r"\bata\s+(?:n[ºo°.]+\s*\S+\s+)?(?:d[aeo]s?\s+)?(?:\d+\S*\s+)?(?:sess|julg|abertura|reabertura|encerramento|realiza|reuni|preg|certame|habilita|"
+    r"licita|p[úu]blica|final)|sess[ãa]o\s+p[úu]blica\s+d[eo]|mapa\s+de\s+lances|resultado\s+d[ao]\s+julgamento|"
+    r"acompanhamento\s+de\s+lances|julgamento\s+d[ae]s?\s+(?:proposta|habilita|recurso)", re.IGNORECASE)
+_RX_NAO_E_ATA = re.compile(
+    r"documentos?\s+d[ea]\s+habilita|edital|termo\s+de\s+refer|estudo\s+t[ée]c|pesquisa|banco\s+de\s+pre|or[çc]a[mç]|despesa|portaria|"
+    r"contrato|publica[çc]|e-?mail|nota\s+de|certid|procura[çc]|proposta\s+(?:comercial|de\s+pre|vencedora|ajustada)|"
+    r"originais?\s+d[ae]s\s+propostas|registro\s+de\s+pre[çc]", re.IGNORECASE)
+_CABECA_ATA = 1500
 
 
 def _docs_de_julgamento(leitura: dict) -> list[dict]:
-    """Fontes {fonte, texto} dos documentos de JULGAMENTO/HABILITAÇÃO/RECURSO do processo, achadas por
-    `sei.fases.classificar` (determinístico). Sem título que classifique → fallback por marcador de ata no
-    conteúdo (títulos SEI são ruidosos), mas nunca inventa: só entra o que tem marcador real."""
-    fontes: list[dict] = []
+    """Fontes {fonte, texto} das peças de JULGAMENTO do processo. O título decide pela régua da casa (`sei.fases.classificar`);
+    «habilitação» é quase sempre o documento que a própria empresa entregou, por isso só entra se tiver cara de ata no título
+    ou no começo do texto. Sem título que classifique → a cara de ata decide, nunca uma palavra solta no meio da peça."""
+    por_titulo: list[dict] = []
+    por_texto: list[dict] = []
     for cd in leitura.get("conteudo_documentos") or []:
         doc = str(cd.get("doc") or "").strip()
         conteudo = (cd.get("conteudo") or "").strip()
-        if not conteudo:
+        if not conteudo or _RX_NAO_E_ATA.search(doc):
             continue
         fase, tipo = classificar(doc)
-        if fase == "selecao" and tipo in ("julgamento", "habilitacao", "recurso"):
-            fontes.append({"fonte": f"documento '{doc}' (seleção/{tipo})", "texto": conteudo})
-    if fontes:
-        return fontes
-    # fallback honesto: nenhum título casou — varre as fontes cujo CONTEÚDO tem marcador de ata
-    for f in _texto_unificado(leitura):
-        if _RX_ATA_MARCADOR.search(f["texto"]):
-            fontes.append(f)
-    return fontes
+        ata = bool(_RX_CARA_DE_ATA.search(f"{doc}\n{conteudo[:_CABECA_ATA]}"))
+        if fase == "selecao" and (tipo in ("julgamento", "recurso") or (tipo == "habilitacao" and ata)):
+            por_titulo.append({"fonte": f"documento '{doc}' (seleção/{tipo})", "texto": conteudo})
+        elif ata:
+            por_texto.append({"fonte": f"documento '{doc}'", "texto": conteudo})
+    if por_titulo or por_texto:
+        return por_titulo + por_texto
+    return [f for f in _texto_unificado({**leitura, "conteudo_documentos": []}) if _RX_CARA_DE_ATA.search(f["texto"][:_CABECA_ATA])]
 
 
 def _blocos_com_contexto(fontes: list[dict]) -> list[tuple[str, str]]:

@@ -1343,10 +1343,41 @@ rotinas:
     - {cron: '10 6 * * 0'}
     origem: [novo-20261225-cerebro-lint]
     efeito: {descricao: 'mapa e saúde do cérebro regravados', log_contem: 'cerebro_lint: '}
+  julgamento_pedir:
+    estagio: E1
+    descricao: 'PNCP: processo e datas de cada compra do Estado e da Prefeitura do Rio; depois pede a leitura dos autos dos certames que temos no acervo'
+    passos:
+    - ['{py}', -m, tools.pncp_datas_certame]
+    - ['{py}', -m, compliance_agent.editais.julgamento_sei, pedir]
+    nota: 'F13, 25/12/2026: a coleta de datas existia sem rotina desde 6/12. 1 pedido por segundo; a primeira passada tem 2.620 compras.'
+    timeout_s: 7200
+    trava: data/locks/julgamento_pedir.lock
+    recursos: [cpu_leve]
+    nos: [vm1]
+    agenda:
+    - {cron: '10 1 * * *'}
+    origem: [novo-20261225-julgamento-sei]
+    efeito: {descricao: 'processos com certame e autos pedidos', log_contem: 'julgamento_sei: [0-9]+ processo'}
+  julgamento_ler:
+    estagio: E10
+    descricao: 'Lê nos autos quem caiu no certame e por quê (tela do SIGA e atas), por código, sem IA'
+    comando: ['{py}', -m, compliance_agent.editais.julgamento_sei, ler]
+    nota: 'medido 25/12/2026: 40.735 peças de 307 processos em 224 s. Só na VM-2, onde moram os textos.'
+    timeout_s: 3600
+    trava: data/locks/julgamento_ler.lock
+    recursos: [cpu_leve]
+    nos: [vm2]
+    agenda:
+    - {cron: '40 3 * * *'}
+    origem: [novo-20261225-julgamento-sei]
+    efeito: {descricao: 'processos lidos por fonte', log_contem: 'julgamento_sei: lidos'}
   indice_certame:
     estagio: E10
     descricao: 'Índice de direcionamento dos certames do Estado e da Prefeitura do Rio: recalcula tudo com os itens, propostas e atas mais novos'
-    comando: ['{py}', -m, compliance_agent.editais.indice_certame, --todos, --sem-caso]   # medido 25/12: 0,1 s por certame
+    passos:          # primeiro o que ocorreu na sessão (autos do SEI e ata do PNCP), depois a nota
+    - ['{py}', -m, compliance_agent.editais.ata_para_julgamento]
+    - ['{py}', -m, compliance_agent.editais.julgamento_sei, ligar]
+    - ['{py}', -m, compliance_agent.editais.indice_certame, --todos, --sem-caso]   # medido 25/12: 0,1 s por certame
     nota: 'auditoria de 25/12/2026: parado desde 26/11; nenhuma rotina recalculava o conjunto.'
     timeout_s: 5400
     trava: data/locks/indice_certame.lock

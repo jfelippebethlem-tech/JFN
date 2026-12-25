@@ -76,3 +76,10 @@ def backfill(con: sqlite3.Connection | None = None, *, limite: int | None = None
     finally:
         if fechar:
             con.close()
+
+
+if __name__ == "__main__":          # todas, e não só as pendentes: a ata relida ou o leitor corrigido mudam o que já estava gravado
+    r = backfill(so_pendentes=False)
+    print(f"ata_para_julgamento: {r['persistidos']} de {r['candidatos']} certames com julgamento na ata do PNCP; "
+          f"{r['sem_resultado']} sem decisão legível, {r['erro']} erro(s)")
+    raise SystemExit(1 if r["erro"] else 0)

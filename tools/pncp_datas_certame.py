@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Datas do certame do Estado no PNCP — insumo da lacuna 4.2 (`docs/TIPOLOGIAS-CORRUPCAO-E-DETECCAO.md`, 5/12/2026).
 
-Para cada compra do Estado do RJ que a casa já conhece (`pncp_resultado.certame`, formato `<cnpj>-<n>-<seq>/<ano>`),
+Para cada compra do Estado do RJ e da Prefeitura do Rio que a casa já conhece (`pncp_resultado.certame`, formato `<cnpj>-<n>-<seq>/<ano>`),
 busca na API de CONSULTA do PNCP (`/orgaos/{cnpj}/compras/{ano}/{seq}`) as datas que a casa não tinha: publicação
 no PNCP, abertura e encerramento do recebimento de propostas, processo, modalidade, situação e unidade.
 
@@ -25,7 +25,6 @@ import requests
 
 RAIZ = Path(__file__).resolve().parent.parent
 DB = RAIZ / "data" / "compliance.db"
-CNPJ_ESTADO = "42498600000171"
 URL = "https://pncp.gov.br/api/consulta/v1/orgaos/{cnpj}/compras/{ano}/{seq}"
 INTERVALO_S = 1.0
 ID = re.compile(r"^(\d{14})-\d+-(\d+)/(\d{4})$")
@@ -56,10 +55,16 @@ def linha(certame: str, http: int, d: dict | None) -> tuple:
 
 
 def pendentes(con: sqlite3.Connection) -> list[str]:
+    """Estado inteiro (Executivo, Assembleia, Tribunais, MP…) antes da Prefeitura do Rio: até 25/12/2026 só o CNPJ do Executivo entrava,
+    e nenhuma rotina rodava isto desde 6/12."""
+    from compliance_agent.collectors.pncp_resultados import certames_das_esferas
     feitos = {r[0] for r in con.execute("SELECT certame FROM pncp_certame_datas WHERE estado IN ('ok', 'ausente')")}
-    todos = [r[0] for r in con.execute("SELECT DISTINCT certame FROM pncp_resultado WHERE orgao_cnpj=? "
-                                       "ORDER BY certame", (CNPJ_ESTADO,))]
-    return [c for c in todos if c not in feitos and partes(c)]
+    fabrica, con.row_factory = con.row_factory, sqlite3.Row
+    try:
+        por_esfera = [sorted(certames_das_esferas(con, {e}) or ()) for e in ("estado", "prefeitura")]
+    finally:
+        con.row_factory = fabrica
+    return [c for lista in por_esfera for c in lista if c not in feitos and partes(c)]
 
 
 def buscar(certame: str, sessao=requests) -> tuple[int, dict | None]:
