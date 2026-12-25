@@ -394,21 +394,27 @@ def vizinhanca_cartel(cnpj: str, limite: int = 15, max_ubiquidade: int = 40) -> 
             return {"cnpj": cnpj, "orgaos": [], "vizinhos": [], "n_orgaos": 0}
         ug_codes = [u[0] for u in ugs]
         ph = ",".join("?" * len(ug_codes))
-        # co-ocorrência nos mesmos órgãos, EXCLUINDO fornecedores ubíquos (footprint total grande)
-        viz = con.execute(f"""
-            WITH foot AS (   -- footprint total de cada fornecedor (em quantos órgãos atua no total)
-                SELECT credor, COUNT(DISTINCT {_ugs.sql_orgao('ug_emitente')}) n_ug_total
-                FROM db.ob_orcamentaria_siafe WHERE {paga} AND valor > 0 AND {_TERCEIRO} GROUP BY credor
-            )
-            SELECT o.credor, ANY_VALUE(o.nome_credor) nome,
-                   COUNT(DISTINCT {_ugs.sql_orgao('o.ug_emitente')}) ugs_comuns, SUM(o.valor) valor_nesses_orgaos,
-                   ANY_VALUE(f.n_ug_total) n_ug_total
-            FROM db.ob_orcamentaria_siafe o JOIN foot f USING (credor)
-            WHERE {_ob_paga_duck("o")} AND o.ug_emitente IN ({ph}) AND o.credor != ? AND o.valor > 0 AND {terceiro_o}
-                  AND f.n_ug_total <= ?
-            GROUP BY o.credor
-            ORDER BY ugs_comuns DESC, valor_nesses_orgaos DESC LIMIT ?
-        """, ug_codes + [cnpj, max_ubiquidade, limite]).fetchall()
+        # co-ocorrência nos mesmos órgãos, EXCLUINDO fornecedores ubíquos (footprint total grande). O órgão que trocou de código
+        # conta uma vez, pela regra com data: quem recebia dos dois antes da fusão tinha dois órgãos
+        brutas = con.execute(f"""
+            SELECT o.credor, ANY_VALUE(o.nome_credor) nome, o.ug_emitente, SUM(o.valor) tot,
+                   MIN(substr(o.data_emissao,7,4) || '-' || substr(o.data_emissao,4,2) || '-' || substr(o.data_emissao,1,2)) primeira
+            FROM db.ob_orcamentaria_siafe o
+            WHERE {_ob_paga_duck("o")} AND o.valor > 0 AND {terceiro_o} AND o.credor != ?
+                  AND o.credor IN (SELECT credor FROM db.ob_orcamentaria_siafe WHERE ug_emitente IN ({ph}))
+            GROUP BY o.credor, o.ug_emitente
+        """, [cnpj] + ug_codes).fetchall()
+        por_credor: dict[str, dict] = {}
+        for c, n, ug, tot, primeira in brutas:
+            e = por_credor.setdefault(c, {"nome": n, "pago": {}, "de": {}})
+            e["pago"][ug], e["de"][ug] = float(tot), primeira
+        alvo_ugs, viz = set(ug_codes), []
+        for c, e in por_credor.items():
+            comuns = _ugs.somar_por_orgao({u: v for u, v in e["pago"].items() if u in alvo_ugs}, e["de"])
+            pegada = len(_ugs.somar_por_orgao(e["pago"], e["de"]))
+            if comuns and pegada <= max_ubiquidade:
+                viz.append((c, e["nome"], len(comuns), sum(comuns.values()), pegada))
+        viz = sorted(viz, key=lambda v: (-v[2], -v[3]))[:limite]
         return {
             "cnpj": cnpj,
             "n_orgaos": len(_ugs.somar_por_orgao({u: float(t) for u, _, t, _ in ugs}, {u: d for u, _, _, d in ugs})),

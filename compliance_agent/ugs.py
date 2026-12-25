@@ -102,14 +102,6 @@ def somar_por_orgao(pagos: dict[str, float], primeira: dict[str, str]) -> dict[s
     return out
 
 
-def sql_orgao(coluna: str) -> str:
-    """Expressão SQL que troca a UG extinta pela sucessora. Só para CONTAR órgãos distintos (o mesmo órgão com dois códigos
-    não são dois); para somar pagamento usar `somar_por_orgao`, que olha a data."""
-    pares = {v: x["sucessora"] for v, x in _sucessao().items()}
-    pares = {v: pares.get(n, n) for v, n in pares.items()}
-    return f"CASE {coluna} " + " ".join(f"WHEN '{v}' THEN '{n}'" for v, n in sorted(pares.items())) + f" ELSE {coluna} END"
-
-
 def nome_curto(ug_codigo: str) -> str:
     """Nome de tela, único por UG. Código fora da tabela aparece como código, nunca com o nome de outro órgão."""
     cod = str(ug_codigo or "").strip()

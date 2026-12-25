@@ -40,3 +40,11 @@ def test_dependencia_soma_o_codigo_antigo_no_novo(base):
 def test_orgao_em_comum_nao_conta_duas_vezes(base):
     v = G.vizinhanca_cartel(base[0])
     assert v["n_orgaos"] == 1 and v["vizinhos"][0]["orgaos_comuns"] == 1
+
+
+def test_quem_recebia_dos_dois_antes_da_fusao_tinha_dois_orgaos(base):
+    G.conectar().execute("INSERT INTO db.ob_orcamentaria_siafe VALUES (?,?,?,?,?)", ("3" * 14, "C", "070100", 9e6, "10/05/2022"))
+    G.conectar().execute("INSERT INTO db.ob_orcamentaria_siafe VALUES (?,?,?,?,?)", ("3" * 14, "C", "530100", 1e6, "11/05/2022"))
+    d = {x["cnpj"]: x for x in G.dependencia_fornecedores()}
+    assert (d["3" * 14]["dependencia_top"], d["3" * 14]["n_orgaos"]) == (90.0, 2)
+    assert {v["cnpj"]: v["orgaos_comuns"] for v in G.vizinhanca_cartel(base[0])["vizinhos"]}["3" * 14] == 2
