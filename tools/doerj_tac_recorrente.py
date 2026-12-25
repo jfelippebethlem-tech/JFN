@@ -43,14 +43,17 @@ def _rotulo(palavra: str) -> str:
 
 
 _VALOR, _PARTES, _OBJETO = _rotulo("VALOR"), _rotulo("PARTES"), _rotulo("OBJETO")
-_RE_VALOR = re.compile(_VALOR + r"(?:\s+TOTAL|\s+GLOBAL)?[^:R$]{0,30}:?\s*R\$\s*([\d][\d.]*,\d{2})", re.I)
-_RE_PARTES = re.compile(rf"(?:{_PARTES}\s*:|(?-i:\b{_PARTES}\s)(?=\s*[A-ZÀ-Ú]))\s*(.+?)(?=\s(?:{_OBJETO}|FUNDAMENTO|{_VALOR}|DATA|PROCESSO|Id:)\b|$)", re.I | re.S)
+_FUNDAMENTO, _INSTRUMENTO, _EXTRATO = _rotulo("FUNDAMENTO"), _rotulo("INSTRUMENTO"), _rotulo("EXTRATO")
+_RE_VALOR = re.compile(_VALOR + r"(?:\s+TOTAL|\s+GLOBAL)?[^:R$]{0,30}(?::?\s*R\$|:)\s*([\d][\d.]*,\d{2})", re.I)
+_RE_PARTES = re.compile(rf"(?:{_PARTES}\s*:|(?-i:\b{_PARTES}\s)(?=\s*[A-ZÀ-Ú]))\s*(.+?)(?=\s(?:{_OBJETO}|{_FUNDAMENTO}|{_VALOR}|DATA|PROCESSO|Id:)\b|$)", re.I | re.S)
 _RE_PROCESSO = re.compile(r"SEI\s*-?\s*((?:\d\s?){6}/\s?(?:\d\s?){6}/\s?(?:\d\s?){4})", re.I)   # dígitos podem vir espaçados no PDF
-_RE_OBJETO = re.compile(rf"{_OBJETO}\s*:\s*(.+?)(?=\s(?:FUNDAMENTO|{_VALOR}|DATA|PROCESSO|{_PARTES}|PRAZO|Id:)\b|$)", re.I | re.S)
+_RE_OBJETO = re.compile(rf"{_OBJETO}\s*:\s*(.+?)(?=\s(?:{_FUNDAMENTO}|{_VALOR}|DATA|PROCESSO|{_PARTES}|PRAZO|Id:)\b|$)", re.I | re.S)
 _RE_DENTRO_DO_OBJETO = re.compile(rf"{_OBJETO}\s*:\s*(?:(?:o|este)\s+)?(?:presente\s+)?$", re.I)   # "OBJETO: O presente Termo de Ajuste de Contas…"
 _RE_EM_FAVOR = re.compile(r"\bem\s+favor\s+d[aeo]\s+(?:empresa\s+)?((?-i:[A-ZÀ-Ú0-9]).{4,120}?)(?=,|\.\s|;|\s+no\s+valor|\s+CNPJ|\s+inscrit|\s+referente)", re.I | re.S)   # despacho que reconhece a dívida "via TAC"
-_RE_FIM_EXTRATO = re.compile(r"\bId:\s*\d|\bINSTRUMENTO\s*:|\bEXTRATO\s+DE\s+(?:TERMO|CONTRATO)", re.I)   # fim do extrato: marcador Id do D.O. ou o próximo cabeçalho
-_RE_DATA = re.compile(r"DATA\s+D[AE]\s+ASSINATURA\s*:?\s*(\d{2}/\d{2}/\d{4})", re.I)
+# fim do extrato: o Id do D.O. ou o próximo cabeçalho. 25/12/2026: o PDF parte «INSTRUMEN TO» e «EXTR ATO S DE», e o termo engolia o
+# extrato do vizinho (ELMED: R$ 2.740.182,68 do contrato de outra empresa no lugar de R$ 19.760,00)
+_RE_FIM_EXTRATO = re.compile(rf"\bId:\s*\d|\b{_INSTRUMENTO}\s*:|\b{_EXTRATO}\s*S?\s+DE\s+(?:TERMO|CONTRATO|INSTRUMENTO)", re.I)
+_RE_DATA = re.compile(rf"DATA\s+D[AE]\s+{_rotulo('ASSINATURA')}\s*:?\s*((?:\d\s?){{2}}/\s?(?:\d\s?){{2}}/\s?(?:\d\s?){{3}}\d)", re.I)
 _RE_CNPJ = re.compile(r"CNPJ[^\d]{0,12}((?:\d\s?){2}\.?\s?(?:\d\s?){3}\.?\s?(?:\d\s?){3}/\s?(?:\d\s?){4}-?\s?(?:\d\s?){2})", re.I)
 
 
@@ -115,7 +118,7 @@ def extrair_tacs(texto: str) -> list[dict]:
     matches = [m for m in _RE_TAC.finditer(t) if not _RE_DENTRO_DO_OBJETO.search(t[max(0, m.start() - 60):m.start()])]
     for i, m in enumerate(matches):
         fim = matches[i + 1].start() if i + 1 < len(matches) else len(t)
-        fim = min(fim, m.start() + 1500)
+        fim = min(fim, m.start() + 3000)      # 1500 cortava o processo ou o valor de 21 extratos longos (25/12/2026)
         corte = _RE_FIM_EXTRATO.search(t, m.end(), fim)
         if corte:
             fim = corte.start()
@@ -137,8 +140,8 @@ def extrair_tacs(texto: str) -> list[dict]:
             "fornecedor": forn,
             "valor": _valor_br(v.group(1)) if v else None,
             "processo": "SEI-" + re.sub(r"\s", "", pr.group(1)) if pr else None,
-            "objeto": re.sub(r"\s+", " ", ob.group(1)).strip()[:300] if ob else None,
-            "data_assinatura": dt.group(1) if dt else None,
+            "objeto": re.sub(r"\s+", " ", ob.group(1)).strip()[:4000] if ob else None,
+            "data_assinatura": re.sub(r"\s", "", dt.group(1)) if dt else None,
         })
     # MENÇÃO não é extrato: resolução que delega "assinar Termo de Ajuste de Contas", sindicância que cita o
     # TAC — sem nº, sem partes e sem valor não entra (medido 09/09: eram a maioria dos "(não lido)").

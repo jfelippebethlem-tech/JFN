@@ -157,3 +157,36 @@ def test_objeto_que_repete_o_termo_despacho_e_apuracao():
     assert extrair_tacs("despesas a pagar referentes ao Termo de Ajuste de Contas (TAC) junto à empresa diversas, no valor total de R$ 108.697.340,95") == []
     assert extrair_tacs("Termo de Ajuste de Contas nº 5/2026 PARTES: justas e acordadas, assinam o presente. VALOR: R$ 1,00")[0]["fornecedor"] is None
     assert extrair_tacs("Termo de Ajuste de Contas nº 6/2026 PARTES: SES e a sociedade empresária GÉRANCE CONSULTORIA LTDA. VALOR: R$ 1,00")[0]["fornecedor"] == "GÉRANCE CONSULTORIA LTDA"
+
+
+def test_nao_toma_valor_do_contrato_vizinho_quando_a_coluna_acaba():
+    """25/12/2026: página do DOERJ em que o extrato do TAC é cortado no fim da coluna e o que vem é outro contrato.
+    O extrator dava ao TAC da GPC os R$ 13.459.028,54 e o processo do aditivo da DUC GÁS."""
+    t = ("I N S T R U M E N TO : Termo de Ajuste de Contas nº 1987/2025. PA R T E S :\nFundação Saúde do Estado do Rio de "
+         "Janeiro e a empresa GPC SO-\nLUÇÕES EM SAÚDE LTDA. O B J E TO : Tem por objeto a indenização\npela prestação de "
+         "serviços médicos, para o Hospital Estadual Dr. Ri-\nSECRETARIA DE ESTADO DE SAÚDE\nFUNDAÇÃO SAÚDE DO ESTADO DO RIO "
+         "DE JANEIRO\nE X T R ATO S DE TERMOS ADITIVOS\nI N S T R U M E N TO : 1º Termo Aditivo ao Contrato n° 456/2024.\n"
+         "PA R T E S : Fundação Saúde do Estado do Rio de Janeiro e a DUC\nGÁS GASES MEDICINAIS E INDUSTRIAIS LTDA.\n"
+         "VALOR TOTAL: R$ 13.459.028,54 (treze milhões).\nDATA DA ASSINATURA: 02/12/2025.\nPROCESSO Nº SEI-080002/000801/2024.\n")
+    x, = extrair_tacs(t)
+    assert "GPC" in x["fornecedor"]
+    assert (x["valor"], x["processo"], x["data_assinatura"]) == (None, None, None)
+
+
+def test_valor_total_sem_cifrao_e_data_com_digitos_espacados():
+    t = ("INSTRUMENTO: Termo de Ajuste de Contas nº 1226/2025. PA R T E S :\nFundação Saúde do Estado do Rio de Janeiro e a "
+         "empresa ELMED\nHOSPITALAR LTDA. OBJETO: Tem por objeto a indenização pela\nprestação de serviços de fornecimento de "
+         "OPME, no período de 01/06/2025 à 29/06/2025. VALOR TOTAL: 19.760,00\nDATA DA ASSINATURA:\n11 / 1 2 / 2 0 2 5 .\n"
+         "I N S T R U M E N TO : 2° Termo Aditivo ao Contrato n° 419/2024. VALOR TOTAL: R$ 2.740.182,68\n")
+    x, = extrair_tacs(t)
+    assert x["valor"] == 19760.0
+    assert x["data_assinatura"] in ("11/12/2025", "2025-12-11")
+
+
+def test_objeto_longo_nao_perde_o_valor_que_vem_depois():
+    unidades = "Hospital Estadual dos Lagos Nossa Senhora de Nazareth - HELAGOS, " * 30
+    t = ("INSTRUMENTO: Termo de Ajuste de Contas nº 4217/2026. PARTES: Fundação Saúde do Estado do Rio de Janeiro e a empresa "
+         f"NUTRIMED ALIMENTAÇÃO INDUSTRIAL LTDA. OBJETO: Tem por objeto a indenização pelo fornecimento de alimentação, para {unidades}"
+         "no período de 01/10/2026 a 31/10/2026. VALOR TOTAL: R$ 9.859.542,63. PROCESSO Nº SEI-080002/036236/2026.\n")
+    x, = extrair_tacs(t)
+    assert x["valor"] == 9859542.63 and x["processo"].endswith("080002/036236/2026")
