@@ -40,6 +40,7 @@ from compliance_agent import tac_pago as TP
 from compliance_agent.dominio import processo_id as PID
 from compliance_agent.dominio.pagamento import ob_paga_sql
 from compliance_agent.nome_empresa import nome_empresa
+from compliance_agent.rescisoes_doerj import objeto_publicado
 from compliance_agent.vigencia import janelas_contratuais
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -353,13 +354,26 @@ def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
     por: dict[str, list[tuple]] = defaultdict(list)
     janelas = janelas_contratuais(con)
     irmaos: dict[tuple, set] = defaultdict(set)
-    for cnpj, uni, obj, a, b, st, num, proc in con.execute(
-            "SELECT cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo FROM contratos_tcerj"):
+    for cnpj, uni, obj, a, b, st, num, proc, forn, val in con.execute(
+            "SELECT cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo, fornecedor, valor_contrato FROM contratos_tcerj"):
         irmaos[_certame(proc), TP._maiusculas(obj or "")].add(num)
         raiz, a, b = re.sub(r"\D", "", str(cnpj or ""))[:8], *janelas.get(num, (_dia(a), _dia(b)))
         if raiz in docs and a and b and str(st or "") != "Cancelado":
-            por[raiz].append((ug_do_orgao(uni or ""), uni, _palavras(obj), a, b, num, proc, obj))
+            por[raiz].append((ug_do_orgao(uni or ""), uni, _palavras(obj), a, b, num, proc, obj, forn or "", float(val or 0)))
     out, siglas, nomes = [], _siglas(ts), _nomes(ts)
+    lidos: dict[str, tuple[str, bool]] = {}
+
+    def alvo(c) -> tuple[str, bool]:
+        """(objeto que diz a unidade, vale como prova). 25/12/2026, SEI-080002/000749/2024: um contrato por lote (B a K), cada um de UMA
+        UPA, e todos com o objeto que lista as onze; a UPA do lote está no extrato do Diário. Sem extrato, fica a conferir."""
+        if c[5] not in lidos:
+            o = TP._maiusculas(c[7] or "")
+            if len(irmaos[_certame(c[6]), o]) > 1 and _quantas_unidades(o, nomes) > 2:
+                pub = objeto_publicado(con, c[8], c[9]) if c[9] else ""
+                lidos[c[5]] = (pub or o, bool(pub))
+            else:
+                lidos[c[5]] = (o, True)
+        return lidos[c[5]]
     paralelo: dict[tuple, list[dict]] = defaultdict(list)
     for t in ts:
         if not (t["cnpj"] and t["periodo"] and t["servico"]):
@@ -373,18 +387,15 @@ def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
         rx, trecho = _rx_unidade(_lugar(t["objeto"])), _trecho_do_lugar(t["objeto"])
         # a sigla vale como o nome: o contrato escreve «HERCRUZ» e o termo «Hospital Estadual Ricardo Cruz - HERCRUZ»
         dele = siglas & set(_RX_SIGLA_UNIDADE.findall(trecho)[:1])
-        # 25/12/2026, SEI-080002/000749/2024: um contrato por lote (B a K), cada um de UMA UPA, e todos com o objeto que lista as onze.
-        # Esse contrato não diz de qual unidade é: o termo vai para «contrato_paralelo», que manda ver quais ele cobre.
-        mesma = [c for c in ser if (o := TP._maiusculas(c[7] or "")) and not (
-                     len(irmaos[_certame(c[6]), o]) > 1 and _quantas_unidades(o, nomes) > 2) and (rx and rx.search(o) or dele & set(re.findall(r"[A-Z]+", o)))]
+        mesma = [c for c in ser if (o := alvo(c))[1] and o[0] and (rx and rx.search(o[0]) or dele & set(re.findall(r"[A-Z]+", o[0])))]
         if mesma:
-            _, uni, _, a, b, num, proc, obj = mesma[0]
+            _, uni, _, a, b, num, proc, obj, _, _ = mesma[0]
             out.append(_achado("contrato_vigente", [t], t["valor"],
                                f"Contrato {num} ({proc[:60]}), de {a:%d/%m/%Y} a {b:%d/%m/%Y}, valia no período indenizado e cita a mesma unidade; objeto: {(obj or '')[:200]}.",
                                "Ler o contrato: se cobre este serviço, ele tinha contrato e foi pago por fora dele, sem o limite de aditivo."))
-        elif resta := [c for c in ser if not _outra_unidade(trecho, TP._maiusculas(c[7] or ""), siglas, nomes)]:
+        elif resta := [c for c in ser if not _outra_unidade(trecho, alvo(c)[0], siglas, nomes)]:
             paralelo[resta[0]].append(t)
-    for (_, uni, _, a, b, num, proc, obj), g in paralelo.items():
+    for (_, uni, _, a, b, num, proc, obj, _, _), g in paralelo.items():
         out.append(_achado("contrato_paralelo", g, sum(t["valor"] for t in g),
                            f"Com o contrato {num} em vigor ({a:%d/%m/%Y} a {b:%d/%m/%Y}), a empresa teve {len(g)} termo(s) do mesmo tipo de serviço; objeto do contrato: {(obj or '')[:140]}.",
                            "Ver quais unidades o contrato cobre: termo de unidade coberta é pagamento por fora do contrato."))
@@ -427,8 +438,10 @@ def contrato_de_outra(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
                 continue
             if not (rx and rx.search(c[8]) or dele & set(re.findall(r"[A-Z]+", c[8]))):
                 continue
-            # «UPA Nova Iguaçu II (Botafogo)» é um lugar com dois nomes, e não duas unidades
-            resto = rx.sub(" ", re.sub(r"UPA [A-Z0-9 ]+\((?=" + rx.pattern + r"\))", " ", c[8])) if rx else c[8]
+            # «UPA Nova Iguaçu II (Botafogo)»: Botafogo ali é o bairro (Diário de 19/12/2024), e não a UPA Botafogo da capital
+            if rx and not rx.search(re.sub(r"(UPA [A-Z0-9 ]+)\([A-Z ]+\)", r"\1", c[8])):
+                continue
+            resto = rx.sub(" ", c[8]) if rx else c[8]
             if not any(n.search(resto) for n in nomes if not dele or not n.search(_trecho_do_lugar(t["objeto"]))):
                 g[c, t["cnpj"][:8]].append(t)
     out = []
@@ -452,6 +465,8 @@ def da_empresa(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
         d = re.sub(r"\D", "", str(s["cpf_cnpj"] or ""))
         if len(d) == 14 and d[:8] in raizes and veda_ente(s, "estadual", "RJ")["veda"]:
             sanc[d[:8]].append(s)
+    for ss in sanc.values():                                     # a mais antiga primeiro: a IASE tinha impedimento de 02/2025 e saía só a punição de 2026
+        ss.sort(key=lambda s: str(s["data_inicio"] or "9"))
     nova: dict[str, list[dict]] = defaultdict(list)
     punida: dict[tuple[str, str], list[tuple[dict, dict]]] = defaultdict(list)
     for t in ts:

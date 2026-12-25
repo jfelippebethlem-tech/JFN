@@ -25,6 +25,8 @@ $PRIO timeout 900 $PY -m tools.pcrj_integra_x_doe >> "$LOG" 2>&1; say "pcrj_inte
 # (a cópia analítica do DuckDB saiu daqui em 11/12/2026: rotina própria `snapshot_analitico` na esteira, 22:30)
 # 1c) DOERJ: Termos de Ajuste de Contas recorrentes (quem recebe sem contrato, quantas vezes, quanto) → doerj_tac
 $PRIO timeout 600 $PY -m tools.doerj_tac_recorrente --top 5 >> "$LOG" 2>&1; say "doerj_tac_recorrente rc=$?"
+# 1c2) rescisões e distratos publicados → contrato_rescisao_doe (o cadastro mantém «Ativo»; `janelas_contratuais` corta o prazo por ela)
+$PRIO timeout 1200 $PY -m compliance_agent.rescisoes_doerj >> "$LOG" 2>&1; say "rescisoes_doerj rc=$?"
 # 1d) TAC × favorecimento (agente público no QSA, sócio comum, capital ínfimo, fachada, emergência recorrente, doação) → doerj_tac_sinal
 $PRIO timeout 1500 $PY -m tools.doerj_tac_favorecimento --top 5 >> "$LOG" 2>&1; say "doerj_tac_favorecimento rc=$?"
 # 1e) contratadas da FSERJ (contrato + TAC) com sócio na folha da saúde estadual → fserj_socio_agente

@@ -38,3 +38,11 @@
    nota: 'RC Construções, 3 UPAs, julho/2024: a nota foi emitida em 03/12/2024 e paga em 15/09/2025. A auditoria interna (Desp. 2807/2026, doc 149272996) aponta INSS retido (R$ 40.522,35) recolhido fora do prazo; a Controladoria acompanhou o pedido de sindicância (doc 149327331).'}
 - {regra: pago_com_atraso, processos: [080005/001552/2023], resultado: confirmado, em: 2026-12-25,
    nota: 'JD Construções, geradores do Instituto Vital Brazil, 08/05 a 21/06/2023, 44 dias sem contrato. A Betel tinha contrato assinado em 05/06/2023; a sindicância (doc 68806607) não achou o motivo de a JD continuar e afastou pagamento em dobro com base num depoimento.'}
+- {regra: sancionada, processos: [310003/000089/2026, 310003/000188/2026, 310003/000307/2026, 310003/000455/2026, 310003/000620/2026, 310003/000839/2026], resultado: confirmado, em: 2026-12-25,
+   nota: 'Judkal, Fundação Leão XIII: inidônea no cadastro nacional desde 29/11/2023, para todas as esferas, e o contrato foi assinado em 14/12/2023 (doc 137928961). Só 2 dos 6 autos têm texto, e neles ninguém cita a punição. Falta saber se a Justiça a suspendeu.'}
+- {regra: sancionada, processos: [310002/001193/2025], resultado: confirmado, em: 2026-12-25,
+   nota: 'IASE, FIA: serviço de 30/11/2025 a 14/01/2026 (doc 146636818). O cadastro nacional já trazia impedimento de contratar desde 28/02/2025, por decisão judicial, e depois inidoneidade desde 23/06/2026. O termo não cita nenhuma. Falta ler o alcance da decisão.'}
+- {regra: pago_com_atraso, processos: [080002/000941/2025], resultado: confirmado, em: 2026-12-25,
+   nota: 'Marja, HTO Baixada, dezembro/2024: o termo saiu em 03/07/2025 e a dívida só foi reconhecida no Diário de 15/12/2025 (doc 121612424).'}
+- {regra: dois_termos_no_mes, processos: [080002/025993/2024, 080002/028925/2024], resultado: explicado, em: 2026-12-25,
+   nota: 'MC Alimentação, IEDS: são dois meses. O termo do 028925/2024 é de outubro/2024 e o extrato saiu com o mês errado, corrigido por apostilamento (doc 96063023).'}
