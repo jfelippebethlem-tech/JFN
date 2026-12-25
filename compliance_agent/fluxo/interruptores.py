@@ -109,6 +109,9 @@ CHAVES: dict[str, Chave] = {
                                      "só o começo e declara o resto como não lido (medido 23/12: ~23% da cota da perícia, "
                                      "~30 de 6.959 apontamentos, nenhum grave) — estagios/periciar.so_o_comeco; espera "
                                      "a decisão do dono"),
+    "e8_planilha_remontada": Chave("JFN_E8_PLANILHA_REMONTADA", "bool", "0",
+                                   "1 = a leitura de fatos recebe a planilha grande remontada linha a linha por código (~42% do "
+                                   "tamanho, todo valor de item) no lugar do texto cru inteiro — estagios/fatos.trocar_planilhas"),
     "pericia_planilha_remontada": Chave("JFN_PERICIA_PLANILHA_REMONTADA", "bool", "0",
                                         "1 = no lugar do começo cru da planilha grande vai ela remontada linha a linha por código, "
                                         "com as contas de todas as linhas conferidas (só vale com pericia_planilha_inicio=1) — "

@@ -513,7 +513,22 @@ SO_O_INICIO = ":inicio"             # sufixo do sha em `docs_lidos` do documento
 
 
 def _sha_do_original(sha: str) -> str:
-    return sha.removesuffix(SO_O_INICIO)
+    return sha.removesuffix(SO_O_INICIO).removesuffix(REMONTADA)
+
+
+ENV_PLANILHA_REMONTADA = "JFN_E8_PLANILHA_REMONTADA"
+REMONTADA = ":remontada"            # sufixo do sha em `docs_lidos` do documento lido pela planilha remontada por código
+
+
+def trocar_planilhas(docs: list[dict], ja_lidos: set[str]) -> list[dict]:
+    """25/12/2026: no lugar da planilha crua INTEIRA (células soltas, preço longe do item) vai ela remontada linha a linha
+    (`sei/planilha_linhas.py`): ~42% do tamanho, com todo valor de item; o catálogo de preços que sai é declarado no texto. A
+    citação é procurada no original e na remontada (`texto_citavel`). Já lido, tabela e o que ainda não foi remontado: como estão."""
+    if os.environ.get(ENV_PLANILHA_REMONTADA, "0").strip() != "1":
+        return docs
+    return [{**d, "texto": t, "sha": d["sha"] + REMONTADA, "citavel": texto_citavel(d)}
+            if (t := d.get("planilha")) and "texto" in d and d["sha"] not in ja_lidos and len(t) < len(d["texto"])
+            and not LI.eh_tabela(d["texto"]) and not LI.eh_tabela(t) else d for d in docs]
 
 
 def aparar_planilhas(docs: list[dict], ja_lidos: set[str], alvo: int = ALVO_CHARS) -> tuple[list[dict], dict]:
@@ -552,7 +567,7 @@ def preparar(processo: str, ja_lidos: set[str], tabelas_lidas: set[str], *, alvo
         p.cobertura = {"chars_existentes": None, "chars_enviados": 0, "fracao": 0.0, "leitura": FORA_DA_PORTA}
         return p
     # O8.5: lidos UMA vez; o fatiador recebe a mesma lista
-    lidos, cortados = aparar_planilhas(ac.docs, ja_lidos, alvo)
+    lidos, cortados = aparar_planilhas(trocar_planilhas(ac.docs, ja_lidos), ja_lidos, alvo)
     originais = {d["doc_id"]: d for d in lidos}
     brutas, cob = LI.fatiar(pasta, alvo=alvo, sobreposicao=SOBREPOSICAO, ja_lidos=ja_lidos,
                             tabelas_lidas=tabelas_lidas, docs=lidos)
@@ -572,7 +587,8 @@ def preparar(processo: str, ja_lidos: set[str], tabelas_lidas: set[str], *, alvo
         if M.cpfs_expostos(texto):
             raise ErroPermanente(f"{processo}: CPF com DV válido sobrou depois da máscara — nada é enviado")
         lidas = [originais[x] for x in dict.fromkeys(d["doc_id"] for d in f["docs"])]
-        docs = {d["doc_id"]: {**d, "sha": _sha_do_original(d["sha"])} for d in lidas}      # a âncora vale no documento inteiro
+        docs = {d["doc_id"]: {**d, "texto": d.get("citavel", d["texto"]), "sha": _sha_do_original(d["sha"])}
+                for d in lidas}                                                # a âncora vale no documento inteiro
         p.fatias.append(Fatia(idx=f["id"], texto=texto, mapa=mapa, chave=chave_fatia(processo, texto, prompt_version,
                                                                                      modelo),
                               docs=docs, shas=[(d["sha"], d["doc_id"]) for d in lidas]))
@@ -589,7 +605,7 @@ def preparar(processo: str, ja_lidos: set[str], tabelas_lidas: set[str], *, alvo
         p.reusos.append({"doc_id": doc_id, "sha": d["sha"], "src": src,
                          "chave": _sha(f"reuso|{processo}|{doc_id}|{d['sha']}|{prompt_version}|{modelo}")})
     p.meta = {d["sha"]: (d["texto_sha"], d["cabeca"], d["corte"], len(d["texto"])) for d in lidos
-              if "cabeca" in d and d["doc_id"] not in cortados}      # cortado: sem texto_sha, senão passaria por lido inteiro
+              if "cabeca" in d and d["doc_id"] not in cortados and "citavel" not in d}     # senão passaria por lido inteiro cru
     return p
 
 
@@ -897,7 +913,7 @@ def conferir(con, efeito: dict, amostra: int = AMOSTRA_EFEITO, con_cap=None) -> 
             docs = {d["doc_id"]: d for d in LI._docs(pasta_do(proc))}
     for fid, doc, sha, ini, fim, cit in sorteio:
         d = docs.get(doc)
-        if d is None or d["sha"] != sha or d["texto"][ini:fim] != cit:
+        if d is None or d["sha"] != sha or texto_citavel(d)[ini:fim] != cit:
             out["divergentes"].append(fid)
     out["amostra"] = len(sorteio)
     return out

@@ -331,7 +331,14 @@ def resolver_documento_acervo(processo: str, doc_id: str) -> dict | None:
     pasta = E8.pasta_do(processo)
     if not (pasta / "manifest.json").exists():
         return None
-    return next(({"sha": d["sha"], "texto": d["texto"]} for d in LI._docs(pasta) if d["doc_id"] == doc_id), None)
+    d = next((d for d in LI._docs(pasta) if d["doc_id"] == doc_id), None)
+    if d is None:
+        return None
+    # 25/12/2026: a citação pode vir da planilha remontada por código, que fica depois do texto (`texto_citavel`)
+    from compliance_agent.aplicacao.estagios import texto as T
+    from compliance_agent.sei import planilha_linhas as PL
+    tab = T.planilha_do_documento(processo, doc_id, str(d.get("titulo") or ""), d["sha"]) if len(d["texto"]) >= PL.MIN_CHARS else None
+    return {"sha": d["sha"], "texto": E8.texto_citavel({**d, "planilha": tab})}
 
 
 # ══ 5. montagem do dossiê ═══════════════════════════════════════════════════════════════════════════════════════

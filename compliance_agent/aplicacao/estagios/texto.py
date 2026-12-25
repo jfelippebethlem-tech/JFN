@@ -172,6 +172,18 @@ def planilha_de(e4: dict | None, chars: int) -> str | None:
     return lat[0].get("texto") if lat and lat[0].get("texto_sha") == e4.get("saida_sha") else None
 
 
+def planilha_do_documento(processo: str, doc_id: str, titulo: str, sha_lido: str) -> str | None:
+    """A planilha remontada de um documento sem o PG à mão (dossiê): a do E4 cujo texto normalizado tem ESTE sha."""
+    from compliance_agent.aplicacao.estagios import fatos as E8
+    modelo = caminho_lateral(processo, doc_id, "0" * 64, "tab")
+    for tab in sorted(modelo.parent.glob(modelo.name.replace("0" * 16, "*"))):
+        e4, lat = ler_lateral(tab.with_name(tab.name.removesuffix(".tab.json") + ".e4.json")), ler_lateral(tab)
+        if e4 and lat and sha256_texto(t := texto_composto(e4[0])) == lat[0].get("texto_sha") \
+                and E8._sha(E8.normalizar_texto(t, titulo)[0]) == sha_lido:
+            return lat[0].get("texto")
+    return None
+
+
 def _espelho_texto(p: Path) -> tuple[str, str] | None:
     """(host, caminho remoto) do lateral na VM-2, ou None se não se aplica (sem JFN_TEXTO_ESPELHO, ou `p` fora da
     raiz do texto). 26/11/2026: o E5 rodava no it-campo e o E6 na VM-2 caía em quarentena «sem lateral do E5»."""

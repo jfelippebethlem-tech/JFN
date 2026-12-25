@@ -117,3 +117,29 @@ def test_pericia_parada_no_meio_nao_paga_de_novo_pela_planilha_remontada(monkeyp
         return P.preparar_sem_repagar(con, "p", []).nome
     assert escolha() == "remontada" and escolha("x") == "remontada"      # nada pago deste texto: vai a nova
     assert escolha("c1") == "crua" and escolha("i1", "i2", "i3") == "inteira" and escolha("r1", "c1") == "remontada"
+
+
+def test_leitura_de_fatos_recebe_a_remontada_inteira_e_ancora_no_original(monkeypatch):
+    tab = PL.montar([ITENS])["texto"]
+    cru = "\n".join(f"Balde azul {i} entregue conforme a proposta apresentada pela empresa vencedora" for i in range(2000))
+    d = {"doc_id": "d1", "titulo": "Planilha de preços", "texto": cru, "sha": "s", "planilha": tab}
+    assert E8.trocar_planilhas([d], set()) == [d]                                    # interruptor desligado
+    monkeypatch.setenv(E8.ENV_PLANILHA_REMONTADA, "1")
+    (n,) = E8.trocar_planilhas([d], set())
+    assert n["texto"] == tab and n["sha"] == "s:remontada" and E8._sha_do_original(n["sha"]) == "s"
+    assert E8._sha_do_original("s:remontada:inicio") == "s"
+    assert E8.trocar_planilhas([d], {"s"}) == [d]                                    # já lido inteiro não é relido
+    linha = "7\tBalde azul 7\tUND\t8\tR$ 25,00\tR$ 200,00"
+    f = E8.ancorar({"doc_id": "d1", "tipo": "valor", "valor": "200,00", "citacao": linha}, {"d1": {**n, "texto": n["citavel"], "sha": "s"}}, {})
+    assert f["estado"] == E8.VERIFICADO and E8.texto_citavel(d)[f["inicio"]:f["fim"]] == linha
+
+
+def test_dossie_acha_a_planilha_pelo_texto_que_foi_lido(tmp_path, monkeypatch):
+    monkeypatch.setattr(T, "raiz_texto", lambda: tmp_path)
+    p = T.caminho_lateral("080001/000001/2026", "sei:1", "ab" * 32, "e4")
+    bruto = "[Planilha]\nBalde azul\n"
+    T.gravar_lateral(p, {"paginas": [{"texto": bruto}]})
+    T.gravar_lateral(T._lateral_da_planilha(p), {"texto": "TAB", "texto_sha": T.sha256_texto(bruto)})
+    sha = E8._sha(E8.normalizar_texto(bruto, "Planilha")[0])
+    assert T.planilha_do_documento("080001/000001/2026", "sei:1", "Planilha", sha) == "TAB"
+    assert T.planilha_do_documento("080001/000001/2026", "sei:1", "Planilha", "outro") is None
