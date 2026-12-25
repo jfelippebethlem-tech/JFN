@@ -92,6 +92,7 @@ def buracos(ano: int, db: Path = DB) -> Counter:
     por_ug: dict[str, dict[int, str]] = defaultdict(dict)
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     try:
+        # ob-qualquer-status: a OB cancelada também ocupa um número; aqui se mede a coleta, não o pagamento
         for ug, num, dia in con.execute("SELECT ug_emitente, numero_ob, data_emissao FROM ob_orcamentaria_siafe WHERE exercicio = ?", (ano,)):
             n = str(num or "").partition("OB")[2]
             if n.isdigit() and dia:
