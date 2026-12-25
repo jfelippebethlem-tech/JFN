@@ -277,6 +277,18 @@ def test_sensores_de_fila_e_tendencia_no_pg(con):
 
 
 @precisa_pg
+def test_rotina_ligada_que_nao_conclui_aparece(con):
+    con.execute("INSERT INTO agenda(id, cron_expr, tipo_job, ativo, proximo) VALUES ('parada', '0 1 * * *', 'l:parada', true, now()), "
+                "('viva', '0 1 * * *', 'l:viva', true, now()), ('ia', '0 1 * * *', 'l:ia', true, now()), "
+                "('desligada', '0 1 * * *', 'l:desligada', false, now())")
+    con.execute("INSERT INTO jobs(tipo, chave, estado, recursos, criado_em) SELECT t, t || ':velho', 'fila', r, now() - interval '3 days' "
+                "FROM (VALUES ('l:parada', '{cpu_pesado}'::text[]), ('l:viva', '{}'), ('l:ia', '{llm}'), ('l:desligada', '{}')) v(t, r)")
+    con.execute("INSERT INTO jobs(tipo, chave, estado, concluido_em) VALUES ('l:viva', 'l:viva:2', 'feito', now())")
+    r = S.rotinas_paradas(con)
+    assert r.valor == 1 and r.rotulos["paradas"][0].startswith("parada (desde ") and r.rotulos["esperando_cota"] == ["ia"]
+
+
+@precisa_pg
 def test_estagio_observar_handler_e_efeito(con, esquema_tmp, monkeypatch):
     from compliance_agent.aplicacao.estagios import Contexto, estagio_de
     from compliance_agent.fluxo.fila import ENV_ESQUEMA, Resultado

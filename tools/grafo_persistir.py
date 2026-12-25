@@ -83,10 +83,9 @@ def universo(con: sqlite3.Connection, limite: int) -> list[tuple[str, float]]:
         "SELECT credor, SUM(valor) v FROM ob_orcamentaria_siafe "
         f"WHERE {_ob_paga(con)} AND length(credor)=14 "
         "  AND credor NOT IN (SELECT cnpj FROM grafo_persistido) "
-        "GROUP BY 1 ORDER BY v DESC LIMIT ?", (limite * max(total, 1),)).fetchall()]
-    if total > 1:
-        linhas = [x for x in linhas if int(x[0]) % total == indice]
-    return linhas[:limite]
+        "AND CAST(credor AS INTEGER) % ? = ? "       # a fatia entra na consulta: filtrar depois do LIMIT devolvia lista vazia
+        "GROUP BY 1 ORDER BY v DESC LIMIT ?", (total, indice, limite)).fetchall()]
+    return linhas
 
 
 def _naturezas(raizes: set[str]) -> dict[str, str]:

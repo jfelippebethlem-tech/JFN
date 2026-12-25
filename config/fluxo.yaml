@@ -2769,6 +2769,9 @@ rotinas:
     efeito: {descricao: 'Amostra estratificada na VM-2: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}
   vm2_analise:
+    ativa: false
+    substituida_por: E10
+    bloqueio: '25/12/2026: os quatro cálculos (grafo, agente público, elos ocultos, cocontato) rodam no sweep_dados da VM-1, que grava no banco lido pelo painel; o que a VM-2 produzia não era colhido desde 24/11 e a rotina se adiava sozinha desde 14/12'
     estagio: E10
     descricao: Análise na VM-2 (6 em 6 h)
     comando: [bash, tools/vm2_analise.sh]

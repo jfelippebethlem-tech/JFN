@@ -71,8 +71,10 @@ passo "sentinela" sentinela 300 sentinela_integridade.log $PY -m tools.sentinela
 # (`status='Contabilizado'`, OB anulada não é pagamento), do maior valor pago para o menor, e a
 # retomada é por FATO — o CNPJ processado é gravado mesmo com zero arestas, porque "olhei e não
 # achei" não é "nunca olhei". ~1,9 s por credor sobre 5.615: por isso vai em fatias.
+# SEM FATIA (25/12/2026): a metade 1/2 era da VM-2 e a colheita de lá parou em 24/11 — 4.148 credores (R$ 8,14 bi pagos)
+# ficaram sem grafo e esta metade devolvia «credores 0» todo dia. Agora a VM-1 faz o universo inteiro.
 # Pausa: data/.pause_grafo_persistir.
-passo "grafo persistir" grafo_persistir 900 grafo_persistir.log env JFN_SWEEP_FATIA=0/2 $PY -m tools.grafo_persistir --limite 420
+passo "grafo persistir" grafo_persistir 900 grafo_persistir.log $PY -m tools.grafo_persistir --limite 420
 # AGENTE PÚBLICO NO QUADRO SOCIETÁRIO DO PAÍS — uma passada de streaming sobre as 27,6 milhões de
 # linhas do cadastro nacional de sócios (`socios_full.csv.zst`), semeada pelas 251 mil pessoas das
 # folhas que conhecemos. Precisa de rotina porque as DUAS pontas mudam: a folha a cada competência

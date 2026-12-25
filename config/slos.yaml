@@ -277,6 +277,22 @@ slos:
     runbook: doc 2 §9 (backlog por prioridade; evitar backlog oculto)
     remediar: 'ver tipos com mais backlog (fila.idade_s.por_tipo) e a vazão por nó'
     origem: [doc2 §9]
+  rotinas_paradas:
+    sensor: rotinas.paradas
+    descricao: rotinas ligadas na agenda que esperam há 2 dias sem nenhuma conclusão (as que usam IA não contam)
+    unidade: rotinas
+    sentido: max
+    saudavel: 0
+    degradado: 2
+    pior: ATRASADO
+    janela_s: 1800
+    escopo: global
+    nos: [vm1, vm2, itcampo]
+    dono: fluxo
+    severidade: alta
+    fonte: fluxo.agenda × fluxo.jobs
+    remediar: 'consertar a causa que o log da rotina mostra ou desligá-la no YAML com o motivo (ativa: false + bloqueio)'
+    runbook: 'o rótulo diz qual rotina e desde quando; ler o log dela em data/logs/fluxo e a coluna erro_resumo do job'
   fila_quarentena:
     sensor: fila.quarentena
     descricao: jobs em quarentena (dead-letter)

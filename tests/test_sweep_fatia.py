@@ -63,3 +63,27 @@ def test_fatia_malformada_no_ambiente_nao_vira_maquina_unica_silenciosa(monkeypa
     monkeypatch.setenv("JFN_SWEEP_FATIA", "banana")
     with pytest.raises(ValueError):
         fatia_desta_maquina()
+
+
+def test_grafo_a_fatia_nao_esvazia_quando_o_topo_e_da_outra(monkeypatch):
+    """25/12/2026: o corte vinha antes da divisão; com os maiores todos ímpares, a metade par recebia 0 credores."""
+    import sqlite3
+
+    from tools import grafo_persistir as G
+    monkeypatch.setattr(G, "_ob_paga", lambda con: "1=1")
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE ob_orcamentaria_siafe (credor TEXT, valor REAL)")
+    impares = [(f"{i:014d}", 1000.0 + i) for i in range(101, 121, 2)]
+    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?)", impares + [("00000000000200", 5.0)])
+    monkeypatch.setenv("JFN_SWEEP_FATIA", "0/2")
+    assert [c for c, _ in G.universo(con, 2)] == ["00000000000200"]
+    monkeypatch.delenv("JFN_SWEEP_FATIA")
+    assert [v for _, v in G.universo(con, 3)] == [1119.0, 1117.0, 1115.0]
+
+
+def test_nenhuma_maquina_so_faz_metade_do_grafo():
+    """A VM-2 deixou de rodar a outra metade: fatia fixa no sweep deixa credor sem ninguém."""
+    from pathlib import Path
+    linha = next(x for x in (Path(__file__).resolve().parent.parent / "tools/sweep_dados.sh").read_text().splitlines()
+                 if x.startswith("passo ") and "grafo_persistir" in x)
+    assert "JFN_SWEEP_FATIA" not in linha

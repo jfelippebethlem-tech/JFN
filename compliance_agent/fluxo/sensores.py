@@ -541,6 +541,7 @@ def g_fila(ctx: Ctx) -> list[Leitura]:
     vivos = {x[0] for x in c.execute("SELECT no FROM nos WHERE heartbeat_em > now() - make_interval(secs => %s)",
                                      (NO_SEM_HEARTBEAT_S,))}
     fora = [n for n in NOS_FLUXO if n not in vivos]
+    out.append(rotinas_paradas(c))
     out.append(Leitura("fluxo.nos_sem_heartbeat", float(len(fora)), rotulos={"fora": fora, "vivos": sorted(vivos)}))
     return out
 
@@ -963,6 +964,24 @@ def g_integridade(ctx: Ctx) -> list[Leitura]:
                     motivo=f"quick_check={saida[:200]} — corrupção REAL: não reiniciar, perícia de dado")]
 
 
+# `ab_pericia_auto` gasta a assinatura sem declarar `llm` (config/fluxo.yaml diz por quê).
+# «Parada» = ligada na agenda, com pedido esperando há 2 dias e nenhuma conclusão nesses 2 dias (qualquer periodicidade).
+_SQL_ROTINAS_PARADAS = (
+    "SELECT a.id, bool_or('llm' = ANY(j.recursos) OR a.id = 'ab_pericia_auto'), min(j.criado_em)::date::text FROM agenda a "
+    "JOIN jobs j ON j.tipo = a.tipo_job AND j.estado = 'fila' AND j.criado_em < now() - interval '2 days' "
+    "WHERE a.ativo AND NOT EXISTS (SELECT 1 FROM jobs f WHERE f.tipo = a.tipo_job AND f.estado = 'feito' "
+    "AND f.concluido_em > now() - interval '2 days') GROUP BY a.id ORDER BY a.id")
+
+
+def rotinas_paradas(c) -> Leitura:
+    """25/12/2026: `vm2_analise` ficou 11 dias se adiando sozinha sem ninguém ver (metade dos credores sem grafo). As que
+    usam IA dependem da cota, que é decisão do dono: aparecem no rótulo e não contam."""
+    r = c.execute(_SQL_ROTINAS_PARADAS).fetchall()
+    ruins = [f"{i} (desde {d})" for i, ia, d in r if not ia]
+    return Leitura("rotinas.paradas", float(len(ruins)), motivo="paradas: " + ", ".join(ruins[:10]) if ruins else "",
+                   rotulos={"paradas": ruins, "esperando_cota": [i for i, ia, _ in r if ia]})
+
+
 def g_rotinas(ctx: Ctx) -> list[Leitura]:
     from tools import pipelines_slo, sentinela_integridade
     itens = pipelines_slo.checar()
@@ -1275,7 +1294,7 @@ GRUPOS: dict[str, Grupo] = {
     "painel": Grupo(g_painel, ("painel.latencia_ms",)),
     "painel_malformed": Grupo(g_painel_malformed, ("painel.rotas_malformed",), intervalo_s=1800),
     "fila": Grupo(g_fila, ("fila.idade_max_s", "fila.elegiveis", "fila.quarentena", "fila.orfaos",
-                           "fila.conclusoes_h", "fluxo.nos_sem_heartbeat", "fila.espera_p95_s")),
+                           "fila.conclusoes_h", "fluxo.nos_sem_heartbeat", "fila.espera_p95_s", "rotinas.paradas")),
     "wal_pg": Grupo(g_wal_pg, ("wal.pg_arquivo_atraso_s",)),
     "pg_saude": Grupo(g_pg_saude, ("pg.snapshot_mais_velho_s", "pg.fluxo_jobs_mortas_pct")),
     "recarga": Grupo(g_recarga, ("fluxo.recarga_atraso_max_s",), intervalo_s=900),
