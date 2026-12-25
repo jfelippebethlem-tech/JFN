@@ -310,6 +310,16 @@ def completar_visao(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple
     return out
 
 
+_RX_CORTADO = re.compile(r"(?<![\d.,])0\d+[.,]\d")
+
+
+def _duvidosa(texto: str, velho: dict, tipo: str) -> bool:
+    """A leitura não serve para corrigir (24/12/2026, conferido nas correções do dia): valor que começa em zero é número
+    cortado («071.83» virou 71,83); e se o número antigo aparece dentro dela, ele é de outra coisa e não erro de leitura
+    (a data tirada do processo E-12/001/11/2015 foi trocada pela data ao lado)."""
+    return bool(tipo == "valor" and _RX_CORTADO.search(texto)) or velho["literal"] in texto
+
+
 def _unico(texto: str, tipo: str) -> dict | None:
     """O número deste tipo no texto, quando é UM só."""
     t = compactar(texto)
@@ -361,6 +371,8 @@ def correcoes(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple[str, 
         velho = [x for x in P.extrair(linha, tolerante=True) if x["tipo"] == r["tipo"]]
         if len(velho) != 1 or velho[0]["norma"] != r["norma"]:
             continue
+        if _duvidosa(r["texto"], velho[0], r["tipo"]):
+            continue
         de = _trecho(pg.get("texto") or "", velho[0]["literal"], novo["literal"], r["tipo"])
         if de is None or _trecho(linha, velho[0]["literal"], novo["literal"], r["tipo"]) != de:
             continue
@@ -369,24 +381,24 @@ def correcoes(pdf: Path, e5: dict, recortes: list[dict], faltam: set[tuple[str, 
             aberta = (n, next(i for _, i, _, _ in O._imagens(pdf, [n])))
         c = recortar(aberta[1], bbs[0])
         if c is not None:
-            cand.append((r, de, novo, bbs[0], c))
+            cand.append((r, de, novo, bbs[0], c, velho[0]))
     if not cand:
         return []
     del aberta
     O.soltar_paginas()
     lidos: dict[str, str] = {}
     try:
-        for parte in segundo.ler_folha({hashlib.sha256(c.tobytes()).hexdigest(): c for *_, c in cand}):
+        for parte in segundo.ler_folha({hashlib.sha256(c.tobytes()).hexdigest(): c for *_, c, _ in cand}):
             lidos.update(parte)
     except LeitorIndisponivel as e:              # sem a 2ª leitura não há correção: o número segue pendente
         logger.warning("2ª leitura (%s) indisponível, %d número(s) seguem pendentes: %s", segundo.motor(), len(cand), e)
     out = []
-    for r, de, novo, bb, c in cand:
+    for r, de, novo, bb, c, velho in cand:
         sha = hashlib.sha256(c.tobytes()).hexdigest()
         outro = _unico(lidos.get(sha) or "", r["tipo"])
         if any((x["tipo"], x["norma_de"], x["pagina"]) == (r["tipo"], r["norma"], int(r["pagina"])) for x in out):
             continue                                 # já corrigido por outro par de leitores
-        if outro is None or outro["norma"] != novo["norma"]:
+        if outro is None or outro["norma"] != novo["norma"] or _duvidosa(lidos[sha], velho, r["tipo"]):
             continue
         out.append({"tipo": r["tipo"], "pagina": int(r["pagina"]), "de": de, "para": novo["literal"],
                     "norma_de": r["norma"], "norma_para": novo["norma"], "bbox": bb, "recorte_sha": sha,

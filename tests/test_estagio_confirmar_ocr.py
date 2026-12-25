@@ -387,6 +387,22 @@ def test_nao_corrige_onde_ha_duvida_do_que_trocar(monkeypatch):
         assert C.R.correcoes(None, doc, rec, faltam, Folha("o", "09/06/2026")) == []
 
 
+def test_leitura_cortada_ou_de_outro_numero_nao_corrige(monkeypatch):
+    """24/12/2026, dos autos: «071.83» lido pelos dois virou 71,83 no lugar de 971,83; e a data tirada de dentro do processo
+    E-12/001/11/2015 foi trocada pela data que estava ao lado."""
+    import numpy as np
+    monkeypatch.setattr(O, "_imagens", lambda pdf, pags: ((n, np.full((200, 400, 3), 255, "uint8"), 1, 1) for n in pags))
+
+    def corrige(tipo, norma, linha, lido, lido2=None):
+        pag = {"texto": linha, "linhas": [{"texto": linha, "bbox": [10, 5, 200, 25]}]}
+        rec = [{"tipo": tipo, "norma": norma, "pagina": 1, "estado": "nao_confere", "motor": "s", "passo": 4, "texto": lido}]
+        return C.R.correcoes(None, {"paginas": {"1": pag}}, rec, {(tipo, norma)}, Folha("o", lido2 or lido))
+    assert len(corrige("valor", "3407.09", "3.407,09", "3.407,08")) == 1
+    assert corrige("valor", "971.83", "971,83", "071,83") == []
+    assert corrige("data", "2015-11-01", "DE 3l/O3 PROC 01/11/2015", "DE 31/03/2015 PROC. E-12/001/11/2015") == []
+    assert corrige("data", "2015-11-01", "DE 3l/O3 PROC 01/11/2015", "DE 31/03/2015", "31/03/2015 E-12/001/11/2015") == []
+
+
 def test_assinatura_contida_faz_o_ocr_esperar_e_nao_le_com_menos_fontes(monkeypatch):
     """23/12/2026: com a cota parada pelo dono, o it-campo seguiu lendo recortes pela assinatura (a trava do motor lê um
     arquivo que só existe na VM-1). Aqui vale a medição do PG, e o documento espera sem gastar tentativa."""
