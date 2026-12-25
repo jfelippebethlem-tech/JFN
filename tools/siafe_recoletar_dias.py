@@ -123,14 +123,20 @@ def proximos(maximo: int, exercicio: int | None = None, db: Path = DB) -> tuple[
 
 async def recoletar(dias: list[str], exercicio: int, minutos: float | None = None) -> dict:
     """`minutos`: depois disso não COMEÇA outro dia (um dia cheio leva ~10 min; o que está em curso termina)."""
+    from playwright.async_api import Error as PWError
+
     from compliance_agent import siafe_ob_orcamentaria as M
-    ok, out, inicio = verificados(), {}, time.monotonic()
+    ok, out, inicio, quedas = verificados(), {}, time.monotonic(), 0
     for d in dias:
         if minutos and time.monotonic() - inicio > minutos * 60:
             print(f"[{datetime.now():%F %T}] {minutos:g} min gastos: {len(dias) - len(out)} dia(s) ficam para a próxima passada", flush=True)
             break
         antes = _contar(d, exercicio)
-        r = await M.coletar_por_data(exercicio, d)
+        try:
+            r = await M.coletar_por_data(exercicio, d)
+        except PWError as exc:      # 25/12/2026: a tela navegou no meio de um dia e a passada inteira caía com ele
+            quedas += 1
+            r = {"ok": False, "erro": "tela", "detail": str(exc)[:160]}
         out[d] = {k: r.get(k) for k in ("ok", "estouro", "colhidas", "declaradas", "ingeridas", "erro", "detail")} | {
             "antes": antes, "depois": _contar(d, exercicio)}
         # VERIFICADO SÓ COM PROVA: subdividiu (estouro) OU a colheita viu ao menos o que a base já tem.
@@ -154,6 +160,9 @@ async def recoletar(dias: list[str], exercicio: int, minutos: float | None = Non
             _ULT_INCONCLUSIVO[d] = n
         _salvar_inconclusivos()
         print(f"[{datetime.now():%F %T}] dia {d}: {out[d]}", flush=True)
+        if quedas >= 2:
+            print(f"[{datetime.now():%F %T}] a tela caiu 2 vezes: {len(dias) - len(out)} dia(s) ficam para a próxima passada", flush=True)
+            break
     return out
 
 

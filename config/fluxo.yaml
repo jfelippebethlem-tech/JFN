@@ -3065,7 +3065,7 @@ rotinas:
     origem: [vm1-deriv-pericia-contabil]
     nos: [vm1]
   pericia_emendas:
-    estagio: E11
+    estagio: E10    # 25/12/2026: só CPU; em E11, parava junto com a cota da IA
     descricao: Perícia das emendas (D1–D6) — regrava os alertas emendas_*
     comando: ['{py}', -m, tools.emendas_pericia, --sem-pdf, --sem-colegiado]
     timeout_s: 3600
@@ -3081,7 +3081,7 @@ rotinas:
     origem: [vm1-deriv-pericia-emendas]
     nos: [vm1]
   pericia_pcrj:
-    estagio: E11
+    estagio: E10    # 25/12/2026: só CPU; em E11, parava junto com a cota da IA
     descricao: Perícia de gastos da Prefeitura (D7–D12) — regrava os alertas pcrj_*
     comando: ['{py}', -m, tools.pcrj_pericia_gastos, --sem-pdf, --sem-colegiado]
     timeout_s: 5400
@@ -3203,7 +3203,7 @@ rotinas:
     origem: [vm1-deriv-vinculo-fila]
     nos: [vm1]
   indeterminados:
-    estagio: E11
+    estagio: E10    # 25/12/2026: só CPU; em E11, parava junto com a cota da IA
     descricao: Laudo de execução sem conclusão — causa medida, processo-mãe citado nos autos → fila SEI, fontes externas
     comando: [bash, tools/indeterminados_no_itcampo.sh]
     timeout_s: 7200
@@ -3394,7 +3394,7 @@ rotinas:
     nota: 'varre ~16,6 mil pastas do arquivo SEI (disco da VM-1, > 10 min): noturna, cpu_pesado'
     nos: [vm1]
   sei_cpf:
-    estagio: E8
+    estagio: E10    # 25/12/2026: só CPU; em E8, parava junto com a cota da IA
     descricao: 'SEI como 3ª fonte do resolvedor de CPF (regra única #62 do mapa O1.2; auditoria 27/11: só era chamado pelo sweep_sei.sh aposentado, parado desde 24/11): CPF com DV válido + nome dos documentos de habilitação/contrato social/procuração já capturados → sei_cpf (casamento nome + 6 dígitos centrais 1:1). Incremental (pula pasta sem mudança).'
     comando: ['{py}', -m, tools.sei_cpf_sweep, --acervo]
     timeout_s: 900

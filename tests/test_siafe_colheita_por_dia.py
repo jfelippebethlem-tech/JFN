@@ -236,3 +236,30 @@ def test_fatia_que_fecha_com_a_primeira_colheita_nao_reprova_o_dia():
     curtas, sumidas = _o_que_falta({"2026OB1": 4}, div, prim)                     # falta uma: segue reprovado
     assert curtas == ["2026OB1: 3 de 4"] and sumidas == {("2026OB13", "1")}
     assert _o_que_falta({}, div, prim | {("2026OB21", "1")})[1] == {("2026OB13", "1"), ("2026OB21", "1")}
+
+
+def test_dia_que_cai_nao_leva_a_passada_e_duas_quedas_param(monkeypatch, tmp_path):
+    from playwright.async_api import Error as PWError
+    from compliance_agent import siafe_ob_orcamentaria as M
+    from tools import siafe_recoletar_dias as R
+    monkeypatch.setattr(R, "VERIFICADOS", tmp_path / "v.json")
+    monkeypatch.setattr(R, "_salvar_inconclusivos", lambda: None)
+    monkeypatch.setattr(R, "_contar", lambda *a, **k: 5)
+
+    async def coletar(_ano, d):
+        if d in ("10/03/2026", "08/03/2026"):
+            raise PWError("Execution context was destroyed")
+        return {"ok": True, "colhidas": 5, "declaradas": 5, "ingeridas": 5}
+    monkeypatch.setattr(M, "coletar_por_data", coletar)
+    r = asyncio.run(R.recoletar(["10/03/2026", "09/03/2026", "08/03/2026", "07/03/2026"], 2026))
+    assert [x["ok"] for x in r.values()] == [False, True, False] and list(R.verificados()) == ["09/03/2026"]
+
+
+def test_rotina_so_de_cpu_nao_fica_no_estagio_da_ia():
+    """`sei_cpf` passou 21 h parada porque estava em E8, desligado com a cota."""
+    import yaml
+    from pathlib import Path
+    r = yaml.safe_load((Path(__file__).resolve().parents[1] / "config" / "fluxo.yaml").read_text(encoding="utf-8"))["rotinas"]
+    presas = {k for k, v in r.items() if v.get("estagio") in ("E8", "E11", "E12") and v.get("recursos")
+              and "llm" not in v["recursos"] and (v.get("agenda") or v.get("evento"))}
+    assert presas <= {"vm2_amostra"}          # amostra só para a conferência por IA
