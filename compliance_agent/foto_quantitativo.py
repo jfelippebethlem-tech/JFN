@@ -747,13 +747,10 @@ _COLS_OB = ["numero_ob", "ug", "data_emissao", "valor", "nl", "credor_nome", "cr
 
 
 def chave_processo(p: str | None) -> str | None:
-    """'SEI-070002/005897/2024', 'SEI070002/5897/24' e '070002/005897/2024' são o MESMO processo
-    (mesma regra de `tools.lex_execucao._chave_processo`)."""
-    m = re.search(r"(\d{6})\s*/\s*0*(\d+)(?:-\d)?\s*/\s*(\d{4}|\d{2})(?!\d)", p or "")
-    if not m:
-        return None
-    ano = m.group(3) if len(m.group(3)) == 4 else "20" + m.group(3)
-    return f"{m.group(1)}/{int(m.group(2))}/{ano}"
+    """'SEI-070002/005897/2024', 'SEI070002/5897/24' e '070002/005897/2024' são o MESMO processo. 25/12/2026: a cópia da
+    regra que havia aqui não lia «SEI-330003000881/2026» nem «…/005854/B/2025» (1.115 OB, R$ 288,0 milhões); agora delega."""
+    from compliance_agent.ob_processo import chave_processo as canonica
+    return canonica(p)
 
 
 def mapa_obs_pagas(con, processos) -> dict[str, list[dict]]:
