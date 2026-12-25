@@ -1049,6 +1049,9 @@ def pdf_defeito(p: Path) -> str | None:
     return None if b"%%EOF" in fim else "sem o fim do PDF (parcial)"
 
 
+PARTIAL_VELHO_S = 6 * 3600
+
+
 def indices_alheios() -> list[sqlite3.Connection]:
     """Os índices das outras máquinas já sincronizados, só para leitura."""
     proprio = caminho_indice().resolve()
@@ -1988,12 +1991,18 @@ def indice_exportado(out: dict[str, str]) -> bool:
 
 
 def sincronizar_indices(rc: Rclone | None = None) -> dict[str, str]:
-    """Baixa os índices das outras máquinas (do remoto que responder, na ordem de preferência de download)."""
+    """Baixa os índices das outras máquinas. O principal vem primeiro: é o único que recebe TODA exportação; a 2ª cópia muda de
+    provedor e envelhece (25/12/2026: VM-2 e VM-3 usavam o índice da VM-1 de 21/12, do HD2, com o de hoje no Drive).
+    Cópia interrompida deixa um `.partial` do tamanho do índice (5,3 GB na VM-2): sai na sincronização seguinte."""
     rc = rc or Rclone()
     out = {}
     d = dir_indices_outros()
     d.mkdir(parents=True, exist_ok=True)
-    bases = [INDICE_REMOTO[n] for n in PREFERENCIA_DOWNLOAD if n in INDICE_REMOTO]
+    for resto in d.glob("*.db.*.partial"):
+        if resto.stat().st_mtime < time.time() - PARTIAL_VELHO_S:
+            resto.unlink(missing_ok=True)
+    principal = NUVENS["principal"]
+    bases = [INDICE_REMOTO[n] for n in (principal, *(x for x in PREFERENCIA_DOWNLOAD if x != principal)) if n in INDICE_REMOTO]
     for maq in ("vm1", "vm2", "vm3", "itcampo"):
         if maq == maquina():
             continue
