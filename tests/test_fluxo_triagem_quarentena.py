@@ -233,6 +233,7 @@ def test_r9_manda_ler_a_copia_guardada_quando_a_pedida_se_perdeu(pg):  # noqa: F
     assert pedidos == [("P", "sei:a", "1" * 64), ("P", "sei:e", "6" * 64)]
 
 
+@precisa_pg
 def test_r7_fecha_o_trabalho_da_ligacao_desfeita_so_se_a_peca_tem_outro_dono(pg):  # noqa: F811
     """23/12/2026: 23 cópias de 260001/000010/2026 presas por uma ligação peça × documento que já tinha sido corrigida."""
     con, nome = pg
