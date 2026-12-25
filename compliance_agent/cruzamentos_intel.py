@@ -23,6 +23,7 @@ import json
 import logging
 import re
 import sqlite3
+from functools import lru_cache
 from pathlib import Path
 from compliance_agent.reporting.intel_base import SQL_FAVORECIDO_PJ, moeda
 
@@ -984,6 +985,7 @@ def socio_servidor(db_path: str | None = None, limite: int = 150) -> dict:
     return socio_na_folha.para_api(socio_na_folha.calcular(db_path), limite=limite)
 
 
+@lru_cache(maxsize=60_000)      # 25/12/2026: a mesma descrição se repete entre certames e em cada passo da comparação
 def _norm_item(desc: str) -> str:
     """Normaliza a descrição do item p/ agrupar compras comparáveis: minúsculas, sem acento,
     sem plural simples, sem pontuação/números soltos. 'Ventiladores' e 'VENTILADOR' → 'ventilador'."""
@@ -1370,15 +1372,22 @@ def nepotismo(db_path: str | None = None, min_membros: int = 2, max_raridade: in
         from collections import defaultdict
         total_fam: dict[str, set] = defaultdict(set)
         org_fam: dict = defaultdict(lambda: defaultdict(dict))
+        # a folha repete a pessoa a cada mês (3,4 mi de linhas): nome e cargo são normalizados uma vez só (25/12/2026)
+        por_nome: dict[str, tuple] = {}
+        por_cargo: dict[str | None, bool] = {}
         for r in con.execute("SELECT nome, orgao_nome, cargo, cpf, fonte, competencia FROM registros_folha "
                              "WHERE nome IS NOT NULL"):
-            toks = _nep_tokens(r["nome"])
-            fam = _nep_familia(toks)
+            if (lido := por_nome.get(r["nome"])) is None:
+                toks = _nep_tokens(r["nome"])
+                lido = por_nome[r["nome"]] = (_nep_familia(toks), " ".join(toks))
+                if lido[0]:
+                    total_fam[lido[0]].add(lido[1])
+            fam, nn = lido
             if not fam:
                 continue
-            nn = " ".join(toks)
-            total_fam[fam].add(nn)
-            if _NEP_CONF.search((r["cargo"] or "").upper()):
+            if (confianca := por_cargo.get(r["cargo"])) is None:
+                confianca = por_cargo[r["cargo"]] = bool(_NEP_CONF.search((r["cargo"] or "").upper()))
+            if confianca:
                 frag = re.sub(r"\D", "", r["cpf"] or "")
                 org_fam[r["orgao_nome"]][fam][nn] = {
                     "nome": r["nome"], "cargo": r["cargo"],
