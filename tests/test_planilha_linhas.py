@@ -100,3 +100,20 @@ def test_lateral_da_planilha_fica_ao_lado_do_e4(tmp_path, monkeypatch):
     e4.write_text("{}")
     assert T.planilha_de(tr, 200_000).startswith(PL.MARCA) and T.planilha_de(tr, 10) is None
     assert T.planilha_de(tr | {"saida_sha": "outro"}, 200_000) is None
+
+
+def test_pericia_parada_no_meio_nao_paga_de_novo_pela_planilha_remontada(monkeypatch):
+    from types import SimpleNamespace as NS
+    feitas = {"remontada": ["r1", "r2"], "crua": ["c1", "c2"], "inteira": ["i1", "i2", "i3"]}
+
+    def preparar(processo, fatos, inteiro=False, crua=False):
+        return NS(nome=(n := "inteira" if inteiro else "crua" if crua else "remontada"), fatias=[NS(chave=c) for c in feitas[n]])
+    monkeypatch.setattr(P, "preparar", preparar)
+    monkeypatch.setenv(P.ENV_PLANILHA_INICIO, "1")
+    monkeypatch.setenv(P.ENV_PLANILHA_REMONTADA, "1")
+
+    def escolha(*salvas):
+        con = NS(execute=lambda *a: NS(fetchall=lambda: [(c,) for c in salvas]))
+        return P.preparar_sem_repagar(con, "p", []).nome
+    assert escolha() == "remontada" and escolha("x") == "remontada"      # nada pago deste texto: vai a nova
+    assert escolha("c1") == "crua" and escolha("i1", "i2", "i3") == "inteira" and escolha("r1", "c1") == "remontada"

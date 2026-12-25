@@ -774,8 +774,8 @@ def enxuto(d: dict) -> dict:
 
 def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None = None, alvo: int = ALVO_CHARS,
              tabelas_lidas: set[str] | None = None, con_cap=None, textos_lidos: dict | None = None,
-             origem: list[str] | None = None, inteiro: bool = False) -> Preparo:
-    """`inteiro`: sem enxugar nem cortar planilha, quaisquer que sejam os interruptores (`preparar_sem_repagar`).
+             origem: list[str] | None = None, inteiro: bool = False, crua: bool = False) -> Preparo:
+    """`crua`: a planilha vai como antes de ser remontada. `inteiro`: sem enxugar nem cortar planilha, quaisquer que sejam os interruptores (`preparar_sem_repagar`).
     Tudo o que se sabe antes do modelo. SEM TETO por processo: todo documento com texto certo entra em alguma
     fatia (o fatiador do E8 — a perícia relê o que o E8 já extraiu, para JULGAR). O que não entra é declarado em
     `pecas_nao_lidas` com o motivo.
@@ -803,7 +803,8 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
                    if "texto" in d}
     julgados = {d["sha"] for d in lidos if "reuso" in d}
     aparados = {d["doc_id"]: t for d in lidos
-                if not inteiro and "texto" in d and (t := texto_a_enviar(str(d["titulo"]), d["texto"], alvo, d.get("planilha"))) is not None}
+                if not inteiro and "texto" in d and (t := texto_a_enviar(str(d["titulo"]), d["texto"], alvo,
+                                                                       None if crua else d.get("planilha"))) is not None}
     remontadas = {x for x, t in aparados.items() if t.startswith(PL.MARCA)}
     p.cortados = {d["doc_id"]: (len(aparados[d["doc_id"]]), len(d["planilha" if d["doc_id"] in remontadas else "texto"]))
                   for d in lidos if d["doc_id"] in aparados}
@@ -1378,11 +1379,13 @@ def preparar_sem_repagar(con, processo: str, fatos: list[dict], **kw) -> Preparo
     salvas = {r[0] for r in con.execute("SELECT chave FROM laudo_fatias WHERE processo = %s", (processo,)).fetchall()}
     if not salvas or not p.fatias:
         return p
-    antigo = preparar(processo, fatos, inteiro=True, **kw)
+    antigos = [preparar(processo, fatos, inteiro=True, **kw)]
+    if os.environ.get(ENV_PLANILHA_REMONTADA, "0").strip() == "1":        # 25/12/2026: 26 fatias pagas de 4 processos
+        antigos.append(preparar(processo, fatos, crua=True, **kw))
 
     def falta(x: Preparo) -> int:
         return sum(f.chave not in salvas for f in x.fatias)
-    return antigo if falta(antigo) < falta(p) else p
+    return min([p, *antigos], key=falta)                 # empate: fica o novo
 
 
 def fatia_salva(con, chave: str, depois_de: str | None = None) -> dict | None:
