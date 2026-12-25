@@ -351,3 +351,17 @@ def test_triagem_ve_o_feito_depois_so_em_agenda_e_religar(con):
     con.execute("UPDATE jobs SET estado = 'feito', concluido_em = now() WHERE chave LIKE '%:2'")
     achou = {r[2]: r[5] for r in T.candidatos(con, 60)}
     assert achou == {"legado:x:agenda:1": True, "texto:1": False}
+
+
+def test_processo_passado_a_frente_leva_a_vez_ate_a_leitura(con):
+    """25/12/2026: a captura e o texto de um processo adiantado nasciam com a prioridade do contrato e iam ao fim da fila."""
+    fila.enfileirar(con, "arvore", "arvore:080002/000001/2026", {"processo": "080002/000001/2026"}, prioridade=20)
+    fila.enfileirar(con, "arvore", "arvore:080002/000002/2026", {"processo": "080002/000002/2026"}, prioridade=46)
+    for n in (1, 2):
+        for tipo in ("capturar", "texto", "arquivar"):
+            p = f"080002/00000{n}/2026"
+            fila.enfileirar(con, tipo, f"{tipo}:{p}", {"processo": p}, prioridade=60)
+    r = dict(con.execute("SELECT chave, prioridade FROM jobs WHERE tipo <> 'arvore'").fetchall())
+    assert r["capturar:080002/000001/2026"] == r["texto:080002/000001/2026"] == 20
+    assert r["arquivar:080002/000001/2026"] == 60                    # arquivar não é leitura
+    assert {v for k, v in r.items() if "000002" in k} == {60}        # urgente comum segue o contrato

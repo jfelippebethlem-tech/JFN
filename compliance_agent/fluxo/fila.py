@@ -93,6 +93,12 @@ def backoff_s(tentativas: int) -> float:
     return min(BACKOFF_TETO_S, BACKOFF_BASE_S * 2 ** max(0, tentativas - 1))
 
 
+# 25/12/2026: processo passado à frente (árvore com prioridade ≤ 30; o contrato é 50 e o urgente chega a 46) perdia a vez na
+# etapa seguinte, que nascia com a do contrato: 416 processos e 10.886 documentos no fim da fila. A cadeia de LEITURA herda.
+PASSADO_A_FRENTE = 30
+HERDA_DO_PROCESSO = ("capturar", "expandir:texto", "texto", "ocr", "confirmar_ocr", "fatos", "periciar")
+
+
 def enfileirar(con, tipo: str, chave: str, payload: Mapping | None = None, prioridade: int = 100,
                recursos: Iterable[str] | None = None, volta: Mapping | None = None, *, no_preferido: str | None = None,
                correlation_id: str | None = None, max_tentativas: int = 5, atraso_s: float = 0.0,
@@ -106,6 +112,10 @@ def enfileirar(con, tipo: str, chave: str, payload: Mapping | None = None, prior
                 "disponivel_em = EXCLUDED.disponivel_em, erro_tipo = NULL, erro_resumo = NULL, efeito = NULL, "
                 "dono = NULL, prazo = NULL, concluido_em = NULL, correlation_id = EXCLUDED.correlation_id "
                 "WHERE jobs.estado IN ('feito', 'falhou_efeito')") if reabrir else "DO NOTHING"
+    proc = (payload or {}).get("processo") if tipo in HERDA_DO_PROCESSO and prioridade > PASSADO_A_FRENTE else None
+    if proc and (m := con.execute("SELECT prioridade FROM jobs WHERE chave = %s AND prioridade <= %s",
+                                  (f"arvore:{proc}", PASSADO_A_FRENTE)).fetchone()):
+        prioridade = m[0]
     r = con.execute(
         "INSERT INTO jobs(tipo, chave, payload, prioridade, recursos, volta, no_preferido, correlation_id, "
         "max_tentativas, disponivel_em) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, "

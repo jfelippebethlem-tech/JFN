@@ -54,7 +54,8 @@ fi
 ssh -o BatchMode=yes "$PAR" "
 set -e
 [ \"\$(md5sum $TGZ | cut -d' ' -f1)\" = '$MD5' ] || { echo '[vm2] md5 do pacote NÃO confere — abortando'; exit 3; }
-trap \"cd; rm -rf \$HOME/$REL $TGZ\" EXIT
+PGB=/usr/lib/postgresql/16/bin; PGT=/tmp/jfn-pg-$RUN
+trap \"cd; \$PGB/pg_ctl -D \$PGT/d -m immediate stop >/dev/null 2>&1; rm -rf \$HOME/$REL $TGZ \$PGT\" EXIT
 mkdir -p $REMOTO && tar xzf $TGZ -C $REMOTO && rm -f $TGZ && cd $REMOTO
 # As catracas (compliance_agent/qualidade/catraca.py) medem por git ls-files e git grep: sem repositorio
 # elas morrem com not-a-git-repository. Um commit local dos arquivos enviados reproduz o checkout
@@ -74,5 +75,10 @@ fi
 echo \"[vm2] md5 confere ($MD5); load \$(cut -d' ' -f1 /proc/loadavg); rodando\"
 set +e
 export PYTHONPATH=.
+# 25/12/2026: sem DSN, 55 de 96 testes da fila eram PULADOS e o comando saia verde. Banco descartavel, so por soquete, apagado no fim.
+if [ -x \$PGB/initdb ] && mkdir -m 700 \$PGT && \$PGB/initdb -D \$PGT/d -U t --auth=trust -E UTF8 --locale=C.UTF-8 >/dev/null \\
+   && \$PGB/pg_ctl -D \$PGT/d -o \"-c listen_addresses= -k \$PGT -c shared_buffers=64MB -c fsync=off\" -l \$PGT/log -w start >/dev/null
+then export JFN_EVIDENCIAS_DSN=\"postgresql://t@/postgres?host=\$PGT\"; echo '[vm2] banco de teste no ar'
+else echo '[vm2] AVISO: sem banco de teste, os testes de PostgreSQL serao pulados'; fi
 $CMD
 "
