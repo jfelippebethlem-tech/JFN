@@ -114,6 +114,8 @@ def ingerir(regs: list[dict]) -> dict:
     con = abrir_banco()
     try:
         con.execute("CREATE INDEX IF NOT EXISTS ix_folha_dedup ON registros_folha(fonte,competencia,cpf,nome)")
+        # sócio × folha pergunta pelo nome: sem índice, 3,8 milhões de linhas por fornecedor (25/12/2026)
+        con.execute("CREATE INDEX IF NOT EXISTS ix_folha_nome ON registros_folha(nome)")
         ins = pul = 0
         for r in regs:
             ex = con.execute("SELECT 1 FROM registros_folha WHERE fonte=? AND competencia=? AND cpf=? AND nome=?",

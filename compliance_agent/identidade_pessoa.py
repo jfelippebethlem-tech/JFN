@@ -356,9 +356,10 @@ def selo_socio_folha(con, pares) -> dict:
         return {}
     nomes = {normalizar_nome(n) for n, _ in pares}
     folha: dict[str, list] = {}
-    if len(nomes) <= 500:
-        sql = f"SELECT nome, cpf, fonte, competencia FROM registros_folha WHERE nome IN ({','.join('?' * len(nomes))})"
-        cur = con.execute(sql, sorted(nomes))
+    if len(nomes) <= 500:                  # a folha guarda o nome como publicado: com acento e apóstrofo também
+        nomes_sql = sorted(nomes | {str(n).upper().strip() for n, _ in pares if n})
+        sql = f"SELECT nome, cpf, fonte, competencia FROM registros_folha WHERE nome IN ({','.join('?' * len(nomes_sql))})"
+        cur = con.execute(sql, nomes_sql)
     else:
         cur = con.execute("SELECT nome, cpf, fonte, competencia FROM registros_folha")
     for nome, cpf, fonte, comp in cur:

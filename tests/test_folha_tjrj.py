@@ -104,7 +104,7 @@ def test_bruto_e_o_total_de_creditos_e_total_geral_nao_e_servidor():
             "<td>Total de Débitos (10)</td></tr>"
             "<tr><td>FULANA DE TAL</td><td>GAB</td><td>JUIZ APOSENTADO</td><td>40.000,00</td><td>1.000,00</td>"
             "<td>35.000,00</td><td>9.000,00</td></tr>"
-            "<tr><td>TOTA LIMA</td><td>GAB</td><td>TECNICO</td><td>0,00</td><td>10,00</td><td>10,00</td><td>1,00</td></tr>"
+            "<tr><td>TOTA LIMA17</td><td>GAB</td><td>TECNICO</td><td>0,00</td><td>10,00</td><td>10,00</td><td>1,00</td></tr>"
             "<tr><td>TOTAL GERAL:</td><td>***</td><td>***</td><td>40.000,00</td><td>1.010,00</td><td>35.010,00</td>"
             "<td>9.001,00</td></tr></table>")
     regs = T.parsear(html, "2024-07")

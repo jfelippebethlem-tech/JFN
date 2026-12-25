@@ -149,7 +149,8 @@ def parsear(txt: str | Iterable[str], comp: str) -> list[dict]:
         # linha de servidor: nome (letras maiúsculas) + lotação + cargo + valores
         if len(cs) < 4 or not re.search(r"[A-ZÀ-Ú]{3,}", cs[0]) or "nome" in cs[0].lower():
             continue
-        nome, lotacao, cargo = cs[0], cs[1], cs[2]
+        # o anexo gruda o número da nota de rodapé no nome («FRAGOSO1»): 7.030 nomes não casavam com nada (25/12/2026)
+        nome, lotacao, cargo = re.sub(r"[\s\d.]+$", "", cs[0]), cs[1], cs[2]
         if not nome or len(nome) < 4 or re.match(r"(?i)(total|totais)\b", nome):
             continue                                     # «TOTAL GERAL:» entrava como servidor (R$ 85–147 mi/mês)
         bruto = valor_br(cs[col_total]) if col_total is not None and col_total < len(cs) else None

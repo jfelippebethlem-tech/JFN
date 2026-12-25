@@ -195,3 +195,17 @@ def test_para_api_nunca_poe_par_so_por_nome_na_lista(base):
     assert {x["selo"] for x in api["pessoas"]} <= {ip.VERIFICADO, ip.PROVAVEL}
     assert all(a["selo"] in (ip.VERIFICADO, ip.PROVAVEL) for a in api["achados"])
     assert api["n_indeterminado"] == 1 and api["homonimos_descartados"] == 1 and api["n_art9"] == 1
+
+
+def test_socio_na_folha_acha_o_nome_publicado_com_acento_e_apostrofo():
+    """A folha guarda «D'OLIVEIRA» e «ARAÚJO»; a busca de poucos nomes só perguntava pelo nome normalizado (25/12/2026)."""
+    import sqlite3
+    from compliance_agent import identidade_pessoa as I
+    con = sqlite3.connect(":memory:")
+    con.execute("create table registros_folha (nome, cpf, fonte, competencia)")
+    con.executemany("insert into registros_folha values (?,'','tjrj_anexo8','2025-01')", [("ANA D'OLIVEIRA",), ("ANA ARAUJO",)])
+    vistos = []
+    con.set_trace_callback(vistos.append)
+    pares = [("Ana D'Oliveira", "***111222**"), ("ANA ARAUJO", "***111222**")]
+    assert set(I.selo_socio_folha(con, pares)) == set(pares)
+    assert "ANA D''OLIVEIRA" in vistos[-1] and "ANA D OLIVEIRA" in vistos[-1]
