@@ -247,3 +247,32 @@ def test_data_do_material_descartado_nao_e_a_do_servico(con):
     tac(con, 1, 25452.69, obj="Prestação de serviço de descarte de inservíveis gerados no período de julho a agosto de 2020", ass="06/03/2026")
     assert "divida_antiga" not in regras(con)
     assert T.termos(con)[0]["periodo"] is None
+
+
+def test_contrato_de_outra_unidade_nao_e_paralelo(con):
+    """25/12/2026: contrato da UPA Realengo contava contra 29 termos de outros lugares."""
+    tac(con, 1, 1000.0, s="apoio assistencial", u="Hospital Estadual Getúlio Vargas - HEGV")
+    tac(con, 2, 1000.0, s="apoio assistencial", u="Hospital Estadual Getúlio Vargas - HEGV", m="05")
+    con.execute("INSERT INTO contratos_tcerj VALUES ('11111111000191','FUNDAÇÃO SAÚDE','APOIO ASSISTENCIAL - UPA REALENGO','01/01/2026','31/12/2026','Ativo','1','p')")
+    assert not {"contrato_paralelo", "contrato_vigente"} & set(regras(con))
+    for obj, regra in (("APOIO ASSISTENCIAL - HEGV", "contrato_vigente"),                                   # só a sigla: é a mesma
+                       ("APOIO ASSISTENCIAL NA UPA REALENGO E DEMAIS UNIDADES", "contrato_paralelo"),       # vale para todas
+                       ("APOIO ASSISTENCIAL NO HOSPITAL VARGAS", "contrato_paralelo"),                      # nome parecido: a conferir
+                       ("APOIO ASSISTENCIAL", "contrato_paralelo")):
+        con.execute("UPDATE contratos_tcerj SET objeto = ?", (obj,))
+        assert {"contrato_paralelo", "contrato_vigente"} & set(regras(con)) == {regra}, obj
+
+
+def test_termo_de_varias_unidades_conta_se_uma_e_do_contrato(con):
+    tac(con, 1, 1000.0, s="limpeza", u="Hospital Estadual Carlos Chagas - HECC, Hospital Estadual Santa Maria - HESM")
+    con.execute("INSERT INTO contratos_tcerj VALUES ('11111111000191','FUNDAÇÃO SAÚDE','LIMPEZA NO HOSPITAL ESTADUAL SANTA MARIA','01/01/2026','31/12/2026','Ativo','1','p')")
+    assert "contrato_paralelo" in regras(con)
+
+
+def test_nome_inteiro_de_outra_unidade_nao_empresta_palavra(con):
+    """O Ricardo Cruz ficava preso a um contrato das UPAs Ricardo de Albuquerque e Santa Cruz."""
+    for n, u in enumerate(("UPA 24h Ricardo de Albuquerque", "UPA 24h Santa Cruz", "Hospital Estadual Ricardo Cruz - HERCRUZ") * 2, 1):
+        tac(con, n, 1000.0 + n, s="limpeza", u=u)
+    con.execute("INSERT INTO contratos_tcerj VALUES ('11111111000191','FUNDAÇÃO SAÚDE','LIMPEZA NAS UPAS DE SANTA CRUZ, IRAJÁ E RICARDO DE ALBUQUERQUE','01/01/2026','31/12/2026','Ativo','1','p')")
+    a = T.contrato_vigente(con, T.termos(con))
+    assert len([x for x in a if x["regra"] == "contrato_vigente"]) == 4 and not [x for x in a if x["regra"] == "contrato_paralelo"]

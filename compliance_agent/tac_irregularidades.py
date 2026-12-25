@@ -237,6 +237,61 @@ def _lugar(objeto: str | None) -> str:
     return re.split(r" - |\(|,", m.group(1))[0] if m else ""          # sem a sigla («- HEGV»), que o contrato não escreve
 
 
+_RX_SIGLA_UNIDADE = re.compile(r"(?:- ?|\()([A-Z]{4,8})\b(?=\)|,|;| E |$)")
+_RX_TIPO_UNIDADE = re.compile(r"\b(?:UPAS?|HOSPITAL|HOSPITAIS|INSTITUTO (?:ESTADUAL|DE)|CENTRO (?:ESTADUAL|PSIQ|DE DIAG)|COMPLEXO REGIONAL|LABORATORIO CENTRAL|HEMORIO|"
+                              r"LACEN|SAMU|SEDE|PRONTO.SOCORRO|CENTRAL (?:ESTADUAL )?DE REGULACAO|AMBULANCIAS?)\b")
+_RX_TODAS = re.compile(r"\bGERID[AO]S PEL|\bSOB (?:A )?GESTAO|\b(?:TODAS AS|DEMAIS|DIVERSAS|NAS|DAS) UNIDADES\b|\bUNIDADES (?:DE SAUDE|ASSISTENCIAIS|HOSPITALARES|SOB)\b")
+
+
+def _trecho_do_lugar(objeto: str | None) -> str:
+    """Tudo o que o termo escreve entre «para o» e «no período»: pode ser mais de uma unidade."""
+    m = TP._RX_UNIDADE.search(TP._maiusculas(objeto or ""))
+    return m.group(1).strip(" ,.-") if m else ""
+
+
+def _siglas(ts: list[dict]) -> set[str]:
+    """As siglas de unidade que os próprios termos escrevem («- HERCRUZ», «(HEAL)»), em dois ou mais processos."""
+    vistas: dict[str, set] = defaultdict(set)
+    for t in ts:
+        for s in _RX_SIGLA_UNIDADE.findall(_trecho_do_lugar(t["objeto"])):
+            vistas[s].add(t["processo"])
+    return {s for s, ps in vistas.items() if len(ps) > 1 and s not in _FORA_DO_NOME}
+
+
+def _nomes(ts: list[dict]) -> list[re.Pattern]:
+    """O nome inteiro de cada unidade que os termos citam em dois ou mais processos, do mais longo ao mais curto."""
+    vistos: dict[str, set] = defaultdict(set)
+    for t in ts:
+        if _RX_TIPO_UNIDADE.search(lugar := _lugar(t["objeto"])) and (rx := _rx_unidade(lugar)):
+            vistos[rx.pattern].add(t["processo"])
+    return [re.compile(p) for p in sorted((p for p, ps in vistos.items() if len(ps) > 1), key=lambda p: (-len(p), p))]
+
+
+_COMUNS = _FORA_DO_NOME | {"SERVICO", "SERVICOS", "ATENDIMENTO", "MEDICO", "MEDICOS", "APOIO", "GERAL", "MOVEL", "URGENCIA", "ESTADUAIS", "HOSPITAIS"}
+
+
+def _outra_unidade(trecho: str, contrato: str, siglas: set[str], nomes: list[re.Pattern] = ()) -> bool:
+    """O contrato NOMEIA unidade e nenhuma é a do termo. 25/12/2026: contrato da UPA Realengo contava contra 29 termos de outros
+    lugares. Na dúvida (contrato que vale para todas, termo sem unidade, uma palavra do nome em comum) é False: fica a conferir."""
+    palavras = set(re.findall(r"[A-Z]+", contrato))
+    if _RX_TODAS.search(contrato) or not (_RX_TIPO_UNIDADE.search(contrato) or siglas & palavras):
+        return False
+    if not _RX_TIPO_UNIDADE.search(trecho):
+        return False
+    nome = {p for p in re.findall(r"[A-Z]{4,}", trecho) if p not in _COMUNS}
+    # tira do contrato o nome inteiro das OUTRAS unidades: «Ricardo de Albuquerque» e «Santa Cruz» não são o Ricardo Cruz
+    resto = contrato
+    for rx in nomes:
+        if not rx.search(trecho):
+            resto = rx.sub(" ", resto)
+    if nome and not nome & set(re.findall(r"[A-Z]+", resto)):
+        return True
+    m = re.search(r"\bUPA (?:24 ?H(?:ORAS)? )?-? ?([A-Z ]+?) ([IVX]{1,4})$", trecho)            # Campo Grande I não é a Campo Grande II
+    if not m or not (n := re.findall(rf"\b{m[1]} ([IVX]{{1,4}})\b", contrato)):
+        return False
+    return m[2] not in n
+
+
 def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
     """Contrato da mesma empresa e do mesmo órgão, com 2+ palavras do objeto em comum, valendo do começo ao fim do período."""
     from tools.doerj_tac_favorecimento import ug_do_orgao
@@ -247,7 +302,7 @@ def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
         raiz, a, b = re.sub(r"\D", "", str(cnpj or ""))[:8], _dia(a), _dia(b)
         if raiz in docs and a and b and str(st or "") != "Cancelado":
             por[raiz].append((ug_do_orgao(uni or ""), uni, _palavras(obj), a, b, num, proc, obj))
-    out = []
+    out, siglas, nomes = [], _siglas(ts), _nomes(ts)
     paralelo: dict[tuple, list[dict]] = defaultdict(list)
     for t in ts:
         if not (t["cnpj"] and t["periodo"] and t["servico"]):
@@ -258,15 +313,17 @@ def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
                and len(t["servico"] & c[2]) >= min(2, len(t["servico"]))]
         if not ser:
             continue
-        rx = _rx_unidade(_lugar(t["objeto"]))
-        mesma = [c for c in ser if rx and rx.search(TP._maiusculas(c[7] or ""))]
+        rx, trecho = _rx_unidade(_lugar(t["objeto"])), _trecho_do_lugar(t["objeto"])
+        # a sigla vale como o nome: o contrato escreve «HERCRUZ» e o termo «Hospital Estadual Ricardo Cruz - HERCRUZ»
+        dele = siglas & set(_RX_SIGLA_UNIDADE.findall(trecho)[:1])
+        mesma = [c for c in ser if (o := TP._maiusculas(c[7] or "")) and (rx and rx.search(o) or dele & set(re.findall(r"[A-Z]+", o)))]
         if mesma:
             _, uni, _, a, b, num, proc, obj = mesma[0]
             out.append(_achado("contrato_vigente", [t], t["valor"],
                                f"Contrato {num} ({proc[:60]}), de {a:%d/%m/%Y} a {b:%d/%m/%Y}, valia no período indenizado e cita a mesma unidade; objeto: {(obj or '')[:200]}.",
                                "Ler o contrato: se cobre este serviço, ele tinha contrato e foi pago por fora dele, sem o limite de aditivo."))
-        else:
-            paralelo[ser[0]].append(t)
+        elif resta := [c for c in ser if not _outra_unidade(trecho, TP._maiusculas(c[7] or ""), siglas, nomes)]:
+            paralelo[resta[0]].append(t)
     for (_, uni, _, a, b, num, proc, obj), g in paralelo.items():
         out.append(_achado("contrato_paralelo", g, sum(t["valor"] for t in g),
                            f"Com o contrato {num} em vigor ({a:%d/%m/%Y} a {b:%d/%m/%Y}), a empresa teve {len(g)} termo(s) do mesmo tipo de serviço; objeto do contrato: {(obj or '')[:140]}.",
