@@ -553,9 +553,9 @@ def aparar_planilhas(docs: list[dict], ja_lidos: set[str], alvo: int = ALVO_CHAR
 
 def preparar(processo: str, ja_lidos: set[str], tabelas_lidas: set[str], *, alvo: int = ALVO_CHARS,
              prompt_version: str = PROMPT_VERSION, modelo: str = MODELO, con_cap=None,
-             textos_lidos: dict | None = None) -> Preparo:
+             textos_lidos: dict | None = None, crua: bool = False) -> Preparo:
     """Tudo o que se sabe ANTES de chamar o modelo. Determinístico: mesmo acervo ⇒ mesmas fatias e mesmas chaves.
-    `con_cap`: o PG da captura (texto do E4/E5 e porta pelo E6); sem ele, o legado (declarado em `fonte_texto`)."""
+    `crua`: a planilha vai como antes de ser remontada. `con_cap`: o PG da captura (texto do E4/E5 e porta pelo E6); sem ele, o legado (declarado em `fonte_texto`)."""
     pasta = pasta_do(processo)
     p = Preparo(processo=processo, pasta=pasta)
     ac = acervo(processo, con_cap, textos_lidos)
@@ -567,7 +567,7 @@ def preparar(processo: str, ja_lidos: set[str], tabelas_lidas: set[str], *, alvo
         p.cobertura = {"chars_existentes": None, "chars_enviados": 0, "fracao": 0.0, "leitura": FORA_DA_PORTA}
         return p
     # O8.5: lidos UMA vez; o fatiador recebe a mesma lista
-    lidos, cortados = aparar_planilhas(trocar_planilhas(ac.docs, ja_lidos), ja_lidos, alvo)
+    lidos, cortados = aparar_planilhas(ac.docs if crua else trocar_planilhas(ac.docs, ja_lidos), ja_lidos, alvo)
     originais = {d["doc_id"]: d for d in lidos}
     brutas, cob = LI.fatiar(pasta, alvo=alvo, sobreposicao=SOBREPOSICAO, ja_lidos=ja_lidos,
                             tabelas_lidas=tabelas_lidas, docs=lidos)
@@ -841,11 +841,21 @@ def leitor_assinatura(con_fluxo=None) -> Leitor:
     return ler
 
 
+def preparar_sem_repagar(con, processo: str, ja_lidos: set[str], tabelas_lidas: set[str], **kw) -> Preparo:
+    """`preparar` com a planilha remontada, salvo quando a leitura parou no meio da crua e nela falta ler menos: a chave da
+    fatia muda, e a já paga ficaria órfã (25/12/2026: 7.613 fatias de 73 processos). Empate: a remontada."""
+    p = preparar(processo, ja_lidos, tabelas_lidas, **kw)
+    if os.environ.get(ENV_PLANILHA_REMONTADA, "0").strip() != "1" or not any(REMONTADA in sha for f in p.fatias for sha, _ in f.shas):
+        return p
+    crua = preparar(processo, ja_lidos, tabelas_lidas, crua=True, **kw)
+    return min([p, crua], key=lambda x: sum(not fatia_gravada(con, f.chave) for f in x.fatias))
+
+
 # ══ 5. o processo inteiro (handler) e a conferência (efeito) ═══════════════════════════════════════════════════
 def ler_processo(con, processo: str, leitor: Leitor, via: str = "assinatura", con_cap=None) -> dict:
     lidos = ja_lidos(con)
-    p = preparar(processo, lidos, tabelas_lidas(con), con_cap=con_cap,
-                 textos_lidos=textos_ja_lidos(con, so=saidas_do_processo(con_cap, processo)))
+    p = preparar_sem_repagar(con, processo, lidos, tabelas_lidas(con), con_cap=con_cap,
+                             textos_lidos=textos_ja_lidos(con, so=saidas_do_processo(con_cap, processo)))
     registrar_textos(con, p, lidos)
     base = {"processo": processo, "chave": p.chave, "versao": versao_chave(), "estagio_versao": VERSAO,
             "fatias": [f.chave for f in p.fatias] + [r["chave"] for r in p.reusos], "fatias_lidas_agora": 0,
@@ -1146,7 +1156,7 @@ def lote_enviar(con, processos: list[str], teto_usd: float, enviar: bool) -> dic
     itens, mapas, resumo = [], {}, {"processos": 0, "fatias": 0, "fora_da_porta": 0, "ja_lidos": 0}
     cap = _conectar_captura({})   # 18/12/2026: sem o PG da captura o preparo caía no legado — «sem acervo» em 36/36
     for proc in processos:
-        p = preparar(proc, lidos, tabs, con_cap=cap, textos_lidos=txt)
+        p = preparar_sem_repagar(con, proc, lidos, tabs, con_cap=cap, textos_lidos=txt)
         if p.fora_da_porta:
             resumo["fora_da_porta"] += 1
             print(f"fora da porta: {proc} — {p.fora_da_porta}", file=sys.stderr)
@@ -1219,7 +1229,7 @@ def lote_colher(con) -> list[dict]:
             por_proc.setdefault(info["processo"], []).append(cid)
         r = {"lote": lote, "gravadas": 0, "descartadas": 0, "invalidas": 0, "processos_concluidos": 0}
         for proc, cids in por_proc.items():
-            p = preparar(proc, lidos, tabs, con_cap=cap, textos_lidos=txt)
+            p = preparar_sem_repagar(con, proc, lidos, tabs, con_cap=cap, textos_lidos=txt)
             fat = {f.chave: f for f in p.fatias}
             invalidas = []
             for cid in cids:

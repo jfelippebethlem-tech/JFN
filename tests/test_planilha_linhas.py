@@ -152,3 +152,20 @@ def test_planilha_de_excel_usa_a_linha_do_extrator(tmp_path, monkeypatch):
     lat = T.ler_lateral(p)[0]
     assert lat["contas"] == {"linhas": 19, "fecham": 19, "destoam": []} and "Balde azul 7\tUND\t8" in lat["texto"]
     assert T.gravar_planilha(tmp_path / "x.html", {"chars": 200_000, "texto_sha": "t"}, tmp_path / "b.e4.json") is None
+
+
+def test_leitura_de_fatos_parada_no_meio_segue_na_crua(monkeypatch):
+    from types import SimpleNamespace as NS
+
+    def preparar(processo, lidos, tabs, crua=False):
+        ch, sha = (["c1", "c2", "c3", "c4"], "s") if crua else (["r1", "r2"], "s:remontada")
+        return NS(crua=crua, fatias=[NS(chave=c, shas=[(sha, "d1")]) for c in ch])
+    monkeypatch.setattr(E8, "preparar", preparar)
+    salvas = set()
+    monkeypatch.setattr(E8, "fatia_gravada", lambda con, chave: chave in salvas)
+    monkeypatch.setenv(E8.ENV_PLANILHA_REMONTADA, "1")
+    assert E8.preparar_sem_repagar(None, "p", set(), set()).crua is False
+    salvas |= {"c1", "c2"}                                                           # faltam 2 e 2: a remontada, que é menor
+    assert E8.preparar_sem_repagar(None, "p", set(), set()).crua is False
+    salvas.add("c3")
+    assert E8.preparar_sem_repagar(None, "p", set(), set()).crua is True
