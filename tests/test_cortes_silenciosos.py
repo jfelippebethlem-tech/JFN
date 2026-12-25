@@ -105,3 +105,16 @@ def test_siga_sancoes_vazio_nao_zera_a_tabela(tmp_path, monkeypatch):
         with pytest.raises(RuntimeError, match="tabela mantida"):
             SS.materializar(ruim)
     assert sqlite3.connect(tmp_path / "c.db").execute("SELECT count(*) FROM siga_sancoes").fetchone() == (10,)
+
+
+def test_corrida_de_dezembro_conta_ano_a_ano(tmp_path):
+    db = tmp_path / "c.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob, credor, nome_credor, valor REAL, data_emissao, status, ug_emitente)")
+    linhas = [("A" * 14, "10/06/2023", 9e6), ("A" * 14, "20/12/2024", 3e6), ("B" * 14, "10/06/2024", 3e6), ("B" * 14, "20/12/2024", 1e6)]
+    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,'Contabilizado','1')",
+                    [(str(i), c, c, v, d) for i, (c, d, v) in enumerate(linhas)])
+    con.commit()
+    con.close()
+    (a,) = CI.corrida_dezembro(str(db))["achados"]
+    assert (a["cnpj"], a["anos"], a["total"], a["share"]) == ("A" * 14, "2024", 3e6, 1.0)

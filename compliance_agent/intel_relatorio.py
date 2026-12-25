@@ -141,7 +141,7 @@ def _b_corrida_dezembro(d):
     return ("Corrida do empenho de dezembro",
             f"{d.get('n',0)} fornecedores comerciais com ≥75% do valor concentrado em dezembro",
             [{"titulo": "1. Concentração de pagamentos no fim do exercício",
-              "html": _tabela(["% dez.", "Empresa", "Em dezembro", "Total ano"], ls)}], d)
+              "html": _tabela(["% dez.", "Empresa", "Em dezembro", "Total do(s) ano(s)"], ls)}], d)
 
 
 def _b_socio_oculto(d):

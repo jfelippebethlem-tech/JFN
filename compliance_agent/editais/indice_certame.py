@@ -439,6 +439,8 @@ def calcular(certame: str, db_path=None) -> dict:
     score = round(score, 2)
     confianca = round(len(apuraveis) / len(FAMILIAS), 2)
     faixa = _faixa(score) if apuraveis else INDETERMINADO
+    if faixa == "EXTREMO" and len(apuraveis) == 1:      # 25/12/2026: 434 dos 451 «EXTREMO» vinham de uma só família medida
+        faixa = "ALTO"                                  # em sete; a faixa máxima exige concordância de ao menos duas
 
     drivers = []
     for f, d in apuraveis.items():

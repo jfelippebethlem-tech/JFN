@@ -1597,24 +1597,33 @@ def capital_incompativel(db_path: str | None = None, min_total: float = 1_000_00
 def corrida_dezembro(db_path: str | None = None, min_total: float = 2_000_000,
                      min_share: float = 0.75, limite: int = 120) -> dict:
     """Fornecedor comercial com ≥75% do valor recebido no ano concentrado em DEZEMBRO — corrida do
-    empenho de fim de ano (planejamento deficiente ou direcionamento na virada do exercício)."""
+    empenho de fim de ano (planejamento deficiente ou direcionamento na virada do exercício).
+
+    Conta ANO A ANO (25/12/2026): somando todos os anos juntos, a concentração de um ano sumia na média dos outros (39
+    empresas em vez de 152). `total`, `dezembro` e `share` somam só os anos em que a concentração apareceu (`anos`)."""
     con = _ro(db_path)
     try:
         rows = con.execute(f"""
-        WITH t AS (SELECT credor, MAX(nome_credor) nome, SUM(valor) tot,
+        WITH t AS (SELECT credor, substr(data_emissao,7,4) ano, MAX(nome_credor) nome, SUM(valor) tot,
                      SUM(CASE WHEN substr(data_emissao,4,2)='12' THEN valor ELSE 0 END) dez,
                      COUNT(*) n_obs
                    FROM ob_orcamentaria_siafe WHERE {_ob_paga(con)} AND length(credor)=14 AND valor>0 AND {_SQL_NAO_PUBLICO}
-                   GROUP BY credor HAVING tot >= ?)
-        SELECT credor, nome, tot, dez, n_obs FROM t WHERE dez >= ? * tot
-        ORDER BY tot DESC""", (min_total, min_share)).fetchall()
-        achados = [{
-            "cnpj": r["credor"], "nome": r["nome"],
-            "cnpj_fmt": (f"{r['credor'][:2]}.{r['credor'][2:5]}.{r['credor'][5:8]}/{r['credor'][8:12]}-{r['credor'][12:]}"),
-            "total": r["tot"], "dezembro": r["dez"], "share": round(r["dez"] / r["tot"], 2) if r["tot"] else 0,
-            "n_obs": r["n_obs"]} for r in rows]
+                   GROUP BY credor, ano HAVING tot >= ?)
+        SELECT credor, ano, nome, tot, dez, n_obs FROM t WHERE dez >= ? * tot
+        ORDER BY ano""", (min_total, min_share)).fetchall()
+        por_credor: dict[str, list] = {}
+        for r in rows:
+            por_credor.setdefault(r["credor"], []).append(r)
+        achados = []
+        for c, rs in por_credor.items():
+            tot, dez = sum(r["tot"] for r in rs), sum(r["dez"] for r in rs)
+            achados.append({
+                "cnpj": c, "nome": rs[-1]["nome"], "cnpj_fmt": f"{c[:2]}.{c[2:5]}.{c[5:8]}/{c[8:12]}-{c[12:]}",
+                "anos": ", ".join(r["ano"] for r in rs), "total": round(tot, 2), "dezembro": round(dez, 2),
+                "share": round(dez / tot, 2), "n_obs": sum(r["n_obs"] for r in rs)})
+        achados.sort(key=lambda a: -a["total"])
         return {"ok": True, "achados": achados[:limite], "n": len(achados),
-                "explicacao": ("Fornecedor que recebeu a maior parte do ano em DEZEMBRO. Concentração "
+                "explicacao": ("Fornecedor que recebeu a maior parte do ano em DEZEMBRO (valores só dos anos indicados). Concentração "
                                "no fim do exercício é red-flag de 'corrida do empenho' — verba usada às "
                                "pressas antes de perder o orçamento, terreno fértil para dispensa e "
                                "direcionamento."),

@@ -246,3 +246,22 @@ def test_reindexacao_geral_so_do_escopo_e_sem_abrir_caso(db, capsys):
     assert I._certames_com_contexto(p) == [rio]
     assert I.main(["--todos", "--sem-caso", "--db", str(p)]) == 0
     assert "indice_certame: 1 certames · INDETERMINADO 1" in capsys.readouterr().out
+
+
+def test_uma_familia_so_nao_chega_a_extremo(monkeypatch, tmp_path):
+    from compliance_agent.editais import indice_certame as IC
+    fora = {"apuravel": False, "valor": None, "flags": []}
+    alto = {"apuravel": True, "valor": 1.0, "flags": [{"flag": "x", "valor": 1.0, "evidencia": "e"}]}
+
+    class _Con:
+        def close(self):
+            pass
+    monkeypatch.setattr(IC, "conectar_ro", lambda *_: _Con())
+    monkeypatch.setattr(IC, "_contexto_pncp", lambda *_: {"valor_total": 0.0})
+    for f in IC.FAMILIAS:
+        monkeypatch.setattr(IC, f"_f_{f}", lambda *_: fora)
+    monkeypatch.setattr(IC, "_f_competicao", lambda *_: alto)
+    r = IC.calcular("c")
+    assert (r["faixa"], r["score"]) == ("ALTO", 100.0)
+    monkeypatch.setattr(IC, "_f_transparencia", lambda *_: alto)
+    assert IC.calcular("c")["faixa"] == "EXTREMO"
