@@ -866,7 +866,7 @@ class Rclone:
         nome, motivo = self._gate("acessivel", base)
         if motivo:
             return False
-        r = self._run(["lsf", "--max-depth", "1", *_flags_sonda(nome), base], timeout=300)
+        r = self._run(["lsf", "--max-depth", "1", *_flags_sonda(nome_remoto(base)), base], timeout=300)
         self._registrar(nome, "acessivel", r)
         if r.returncode == 0 or "directory not found" not in (r.stderr or ""):
             return r.returncode == 0
