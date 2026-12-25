@@ -16,7 +16,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-from compliance_agent.cruzamentos_intel import _ob_paga
+from compliance_agent.cruzamentos_intel import _ob_paga, ob_nao_saiu
 
 _RAIZ = Path(__file__).resolve().parents[1]
 DB_COMPLIANCE = _RAIZ / "data" / "compliance.db"
@@ -155,7 +155,8 @@ def _ficha_estado(canon: str) -> dict:
             nao_pagas = [dict(x) for x in con.execute(
                 f"SELECT numero_ob, data_emissao, ug_emitente, credor, nome_credor, valor, status{env} FROM ob_orcamentaria_siafe "
                 f"WHERE processo IN ({q})", vars_)
-                if x["status"] != "Contabilizado" or (env and x["status_envio"] == "Erro no Pagamento")]
+                if x["status"] != "Contabilizado" or (env and (x["status_envio"] == "Erro no Pagamento"
+                                                                  or ob_nao_saiu(x["numero_ob"], x["status_envio"])))]
             lista = sorted(lista + nao_pagas, key=lambda x: (x["data_emissao"] or "")[6:10] + (x["data_emissao"] or "")[3:5]
                            + (x["data_emissao"] or "")[0:2], reverse=True)[:400]
             por_credor: dict = {}

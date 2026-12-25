@@ -232,6 +232,7 @@ def _natureza_sql() -> str:
 def _motivo_fora_sql() -> str:
     return ("CASE WHEN COALESCE(status,'')<>'Contabilizado' THEN 'status '||COALESCE(NULLIF(status,''),'vazio') "
             "WHEN COALESCE(status_envio,'')='Erro no Pagamento' THEN 'devolvida (erro no pagamento)' "
+            "WHEN COALESCE(status_envio,'')='Aguardando Envio' AND numero_ob>='2026OB' THEN 'ainda não enviada ao banco' "
             "WHEN COALESCE(tipo_regularizacao,'')='Pagamento Complementar' THEN 'pagamento complementar' "
             "WHEN COALESCE(numero_ob,'')='' THEN 'sem número de OB' ELSE 'reemitida (1ª emissão)' END")
 

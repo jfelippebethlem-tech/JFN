@@ -1249,6 +1249,12 @@ def escalada_preco(db_path: str | None = None, min_compras: int = 3, fator: floa
 # 24/09/2026 e entravam em TODOS os detectores deste módulo (fracionamento, dependente, corrida de dezembro,
 # pago após a baixa…) — a mesma inflação já corrigida na ficha do Acervo (commit 50a8093b).
 _OB_PAGA = "status='Contabilizado'"
+ENVIO_NAO_SAIU, ENVIO_NAO_SAIU_DESDE = "Aguardando Envio", "2026OB"
+
+
+def ob_nao_saiu(numero_ob, status_envio) -> bool:
+    """A mesma regra de `_ob_paga` para a OB já lida: ainda espera o envio ao banco (2026 em diante)."""
+    return str(status_envio or "").strip() == ENVIO_NAO_SAIU and str(numero_ob or "") >= ENVIO_NAO_SAIU_DESDE
 
 
 def _ob_paga(con, alias: str = "") -> str:
@@ -1272,6 +1278,11 @@ def _ob_paga(con, alias: str = "") -> str:
     # (FES × Juturnaíba: 2026OB08840 R$ 218.665,32 = NL líquida 181.489,48 + complementar 37.175,84, lançada 2×).
     if "tipo_regularizacao" in cols:
         r += f" AND COALESCE({a}tipo_regularizacao,'')<>'Pagamento Complementar'"
+    # 'Aguardando Envio' ainda não chegou ao banco: não é pago (decisão do dono, 25/12/2026). Só de 2026 em diante, onde a
+    # recoleta diária troca o status quando o banco recebe (699 OB de 23/12 saíram em um dia). Antes disso o status ficou
+    # congelado: 496 OB de 2016–2025, R$ 283,2 mi, quase tudo folha da ALERJ — tirá-las diria que a folha não foi paga.
+    if tem and "numero_ob" in cols:
+        r += f" AND NOT (COALESCE({a}status_envio,'')='{ENVIO_NAO_SAIU}' AND {a}numero_ob>='{ENVIO_NAO_SAIU_DESDE}')"
     # 'Enviado ao Banco' REEMITIDA e paga (mesmo credor/UG/valor/processo, ≤10 dias): a 1ª não é pagamento (19/11/2026:
     # 123 OB, R$ 19,65 mi). A lista vem de `compliance_agent.ob_reemitida` (tabela pequena); sem ela, regra antiga.
     try:

@@ -71,7 +71,8 @@ def couto(lente: L.Lente, fonte: sqlite3.Connection) -> dict:
     novo = recorte_ob(fonte, lente)["universo"]
     cols = {r[1] for r in fonte.execute("PRAGMA table_info(ob_orcamentaria_siafe)")}
     base = (f"exercicio={int(lente.desde[:4])} AND {_OB_ISO} >= '{lente.desde}' AND status='Contabilizado' "
-            "AND COALESCE(status_envio,'')<>'Erro no Pagamento' AND TRIM(COALESCE(numero_ob,''))<>''")
+            "AND COALESCE(status_envio,'')<>'Erro no Pagamento' AND TRIM(COALESCE(numero_ob,''))<>'' "
+            "AND NOT (COALESCE(status_envio,'')='Aguardando Envio' AND numero_ob>='2026OB')")
     # ob-qualquer-status: decompõe a diferença antigo × novo — complementar e reemitida são justamente o que _ob_paga exclui
     comp = (fonte.execute(f"SELECT COUNT(*), SUM(valor) FROM ob_orcamentaria_siafe WHERE {base} AND "
                           "COALESCE(tipo_regularizacao,'')='Pagamento Complementar'").fetchone()

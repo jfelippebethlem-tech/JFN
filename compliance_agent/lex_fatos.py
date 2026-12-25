@@ -146,11 +146,14 @@ def _tem_tabela(con, nome: str) -> bool:
 
 
 def _motivo_nao_paga(r: dict) -> str:
+    from compliance_agent.cruzamentos_intel import ob_nao_saiu
     st = (r.get("status") or "").strip()
     if st != "Contabilizado":
         return f"status '{st or 'vazio'}'"
     if (r.get("status_envio") or "") == "Erro no Pagamento":
         return "devolvida pelo banco (Erro no Pagamento)"
+    if ob_nao_saiu(r.get("numero_ob"), r.get("status_envio")):
+        return "ainda não enviada ao banco (Aguardando Envio)"
     if (r.get("tipo_regularizacao") or "") == "Pagamento Complementar":
         return "pagamento complementar (já contido na OB principal)"
     if not (r.get("numero_ob") or ""):

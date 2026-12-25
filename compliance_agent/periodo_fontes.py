@@ -75,6 +75,10 @@ def _ob_agregar(con, hoje):
                  for n, c in con.execute(
                      f"SELECT COUNT(*), {P.sql_centavos('valor')} FROM ob_orcamentaria_siafe "
                      "WHERE status='Contabilizado' AND status_envio='Erro no Pagamento'") if n]
+        fora += [{"status": "Contabilizado — ainda não enviada ao banco (Aguardando Envio)", "n": n, "valor": P.reais(c)}
+                 for n, c in con.execute(
+                     f"SELECT COUNT(*), {P.sql_centavos('valor')} FROM ob_orcamentaria_siafe WHERE status='Contabilizado' "
+                     "AND status_envio='Aguardando Envio' AND numero_ob>='2026OB'") if n]
     cob = P.Cobertura(
         inicio=inicio, fim=fim, anos_sem_coleta=frozenset(set(range(inicio[0], fim[0] + 1)) - anos),
         # 2016–2020: ~2,2 mil OB/ano coletadas contra ~180 mil+ a partir de 2021

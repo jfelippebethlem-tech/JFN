@@ -85,3 +85,16 @@ def test_enviado_ao_banco_reemitida_nao_e_paga():
     con.executemany("INSERT INTO ob_reemitida VALUES (?,?,?)", RE.calcular(con))
     assert soma() == 207.0
     assert con.execute(f"SELECT SUM(o.valor) FROM ob_orcamentaria_siafe o WHERE {CI._ob_paga(con, 'o')}").fetchone()[0] == 207.0
+
+
+def test_aguardando_envio_de_2026_nao_e_paga_e_a_antiga_continua():
+    """Decisão do dono, 25/12/2026: sem o banco receber não é pago. De 2016 a 2025 o status ficou congelado (folha da ALERJ)."""
+    com = sqlite3.connect(":memory:")
+    com.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob TEXT, status TEXT, status_envio TEXT, valor REAL)")
+    obs = [("2026OB00001", "Aguardando Envio", 100.0), ("2022OB00495", "Aguardando Envio", 10.0),
+           ("2026OB00002", "Processado e Pago", 1.0), ("2026OB00003", None, 2.0)]
+    com.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,'Contabilizado',?,?)", obs)
+    for al in ("", "o"):
+        q = f"SELECT SUM(valor) FROM ob_orcamentaria_siafe {al} WHERE {CI._ob_paga(com, al)}"
+        assert com.execute(q).fetchone()[0] == 13.0
+    assert [n for n, e, _ in obs if CI.ob_nao_saiu(n, e)] == ["2026OB00001"]

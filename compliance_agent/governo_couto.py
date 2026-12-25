@@ -329,7 +329,8 @@ def _execucao(con: sqlite3.Connection, con_ab: sqlite3.Connection | None) -> dic
     cols = {r[1] for r in con.execute("PRAGMA table_info(ob_orcamentaria_siafe)")}
     env = "coalesce(status_envio,'')" if "status_envio" in cols else "''"
     st_ef = (f"CASE WHEN status='Contabilizado' AND {env}='Erro no Pagamento' THEN 'Devolvida pelo banco (erro no "
-             "pagamento)' WHEN status='Contabilizado' AND trim(coalesce(numero_ob,''))='' THEN 'Linha sem número de OB' "
+             f"pagamento)' WHEN status='Contabilizado' AND {env}='Aguardando Envio' AND coalesce(numero_ob,'')>='2026OB' "
+             "THEN 'Ainda não enviada ao banco' WHEN status='Contabilizado' AND trim(coalesce(numero_ob,''))='' THEN 'Linha sem número de OB' "
              "ELSE status END")
     grupos = con.execute(
         f"SELECT ug_emitente, credor, MAX(nome_credor), {st_ef}, COUNT(*), SUM(valor), MAX({_OB_ISO}), MAX(coletado_em) "

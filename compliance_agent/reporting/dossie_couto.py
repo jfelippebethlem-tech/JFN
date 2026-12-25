@@ -284,6 +284,7 @@ def _classe_sql(paga: str) -> str:
             f"ELSE 'sem_confirmacao' END "
             "WHEN COALESCE(status,'')<>'Contabilizado' THEN 'status:'||COALESCE(status,'') "
             "WHEN COALESCE(status_envio,'')='Erro no Pagamento' THEN 'devolvida' "
+            "WHEN COALESCE(status_envio,'')='Aguardando Envio' AND numero_ob>='2026OB' THEN 'nao_enviada' "
             "WHEN COALESCE(tipo_regularizacao,'')='Pagamento Complementar' THEN 'complementar' "
             "WHEN COALESCE(numero_ob,'')='' THEN 'sem_numero' ELSE 'reemitida' END")
 
@@ -892,7 +893,7 @@ class Montador:
                  'foi pago.</p>')
         # 3.6 fora da soma
         h.append("<h3>3.6 O que NÃO entrou na soma (e por quê)</h3>")
-        rot = {"devolvida": "Devolvida pelo banco (erro no pagamento)", "complementar": "Pagamento complementar (listado "
+        rot = {"devolvida": "Devolvida pelo banco (erro no pagamento)", "nao_enviada": "Ainda não enviada ao banco", "complementar": "Pagamento complementar (listado "
                "na OB principal — somar contaria em dobro)", "sem_numero": "Linha sem número de OB (repetição de coleta)",
                "reemitida": "OB reemitida (a primeira não foi paga)"}
         lin = []
