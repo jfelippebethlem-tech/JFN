@@ -21,6 +21,7 @@ import os
 import shutil
 import time
 from dataclasses import asdict, dataclass, field
+from statistics import median
 from typing import Mapping
 
 # Slots iniciais da §3.4 (o O1.6/O1.10 ajusta). Recurso ausente vale 0 no nó. `disco` (E7/E17) não estava na
@@ -81,6 +82,7 @@ DISCO_MIN_PCT = 10.0
 MEM_DISP_PESADO_PCT = 15.0
 MEM_DISP_NAVEGADOR_PCT = 8.0
 LEITURAS_PARA_SUSPENDER = 3
+NO_PROPRIO_TETO = 0.9            # uso ≥ 90% do MemoryMax: a pressão é do teto do job, não da máquina
 # SIGKILL só vale num job que pesa (RSS do grupo de processos): com a pressão vinda de fora dos jobs, matar filho de
 # 15 MB não alivia nada e virava uma fila de mortes (25/11/2026: 12 em 3 min).
 MATAR_MIN_KB = 512 * 1024
@@ -215,8 +217,35 @@ def medir(proc: str = "/proc", disco: str = "/", cgroup: str | None = None) -> M
     mem_jobs = ler(os.path.join(cg, "memory.pressure")) if cg else ""
     if mem_jobs and m.mem_disp_pct >= MEM_DISP_MATAR_PCT:
         j = ler_psi(mem_jobs)
-        m.mem_some, m.mem_full = min(m.mem_some, j["some"]), min(m.mem_full, j["full"])
+        t = pressao_tipica(cg) or j
+        m.mem_some, m.mem_full = min(m.mem_some, j["some"], t["some"]), min(m.mem_full, j["full"], t["full"])
     return m
+
+
+def pressao_tipica(cg: str) -> dict[str, float] | None:
+    """Pressão de memória MEDIANA dos jobs que não estão no próprio MemoryMax; None = menos de 3 para comparar.
+
+    25/12/2026, medido no it-campo: 1,6 milhão de batidas no teto do PRÓPRIO job (2 jobs de 1 GB e um de 3 GB) punham a
+    fatia em «mem some 19,9» com 31% da memória livre, e as vagas do OCR ficavam fechadas (23,9 mil na fila, 1 rodando).
+    Falta de memória da máquina aperta todos os jobs; o teto de um só aperta aquele."""
+    vistos = []
+    for pasta, filhas, _ in os.walk(cg):
+        if filhas or not pasta.endswith(".scope"):
+            continue
+        try:
+            with open(os.path.join(pasta, "memory.current"), encoding="ascii") as f:
+                usa = int(f.read())
+            with open(os.path.join(pasta, "memory.max"), encoding="ascii") as f:
+                teto = f.read().strip()
+            if teto != "max" and usa >= NO_PROPRIO_TETO * int(teto):
+                continue
+            with open(os.path.join(pasta, "memory.pressure"), encoding="ascii") as f:
+                vistos.append(ler_psi(f.read()))
+        except (OSError, ValueError):               # o job terminou no meio da leitura
+            continue
+    if len(vistos) < 3:
+        return None
+    return {k: median(v[k] for v in vistos) for k in ("some", "full")}
 
 
 # ADAPTAÇÃO (dono 20/12/2026: «todas as maquinas devem se adaptar e sempre estar usando todo seu poder computacional»).

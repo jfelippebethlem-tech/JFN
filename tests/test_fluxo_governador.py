@@ -231,3 +231,36 @@ def test_navegador_no_proprio_teto_nao_fecha_o_no_com_memoria_sobrando(tmp_path)
     assert medida(12).mem_full == 8.64
     (cg / "memory.pressure").write_text(psi.format("7.00"))                    # os jobs sofrem: não é de fora
     assert medida(47).mem_full == 7.0
+
+
+def test_job_no_proprio_teto_nao_fecha_o_ocr_com_memoria_sobrando(tmp_path):
+    """25/12/2026: a pressão vinha de jobs no próprio MemoryMax; com a máquina apertada de verdade, todos sentem."""
+    def psi(v):
+        return f"some avg10={v} avg60=0 avg300=0 total=0\nfull avg10={v} avg60=0 avg300=0 total=0\n"
+    (tmp_path / "proc/pressure").mkdir(parents=True)
+    for r, v in (("cpu", 0), ("memory", 19.9), ("io", 0)):
+        (tmp_path / "proc/pressure" / r).write_text(psi(v))
+    (tmp_path / "proc/meminfo").write_text("MemTotal: 1000 kB\nMemAvailable: 310 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n")
+    cg = tmp_path / "jfn.slice"
+
+    def job(n, usa, teto, v):
+        d = cg / "jfn-coletor.slice" / f"jfn-job-{n}.scope"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "memory.current").write_text(str(usa))
+        (d / "memory.max").write_text(str(teto))
+        (d / "memory.pressure").write_text(psi(v))
+    job(1, 999, 1000, 60)
+    (cg / "cpu.pressure").write_text(psi(0))
+    (cg / "memory.pressure").write_text(psi(19.9))
+    base = {"cpu_pesado": 8}
+
+    def livres():
+        m = G.medir(str(tmp_path / "proc"), str(tmp_path), cgroup=str(cg))
+        return G.decidir(m, base).livres["cpu_pesado"]
+    assert livres() == 0                                      # sem 3 jobs para comparar, vale a regra antiga
+    for n in (2, 3, 4):
+        job(n, 100, 1000, 0)
+    assert livres() == 8
+    for n in (2, 3, 4):
+        job(n, 100, "max", 15)
+    assert livres() == 0                                      # todos sentem: é a máquina
