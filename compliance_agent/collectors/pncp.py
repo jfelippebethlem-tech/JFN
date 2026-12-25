@@ -832,7 +832,7 @@ async def coletar_termos_municipio(con, limite: int = 600, pausa: float = 0.3,
 # Entes estaduais do RJ no PNCP (esfera E). A lista base cobre os grandes; em runtime
 # unimos com o que o pncp_ente já conhece (cresce sozinho a cada coleta de resultados).
 _ENTES_ESTADO_BASE = {
-    "42498600000171": "ESTADO DO RIO DE JANEIRO",       # Executivo (todas as secretarias, por unidade)
+    CNPJ_ESTADO_RJ: "ESTADO DO RIO DE JANEIRO",         # Executivo (todas as secretarias, por unidade)
     "28538734000148": "TRIBUNAL DE JUSTICA DO RJ",
     "31443526000170": "DEFENSORIA PUBLICA DO RJ",
     "28305936000140": "MINISTERIO PUBLICO DO RJ",

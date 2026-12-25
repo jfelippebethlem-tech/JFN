@@ -93,9 +93,10 @@ def test_valor_nunca_e_somado_as_cegas_entre_fontes():
                                                ('11111111000100','Anulado',9999.0);
       CREATE TABLE pcrj_despesa (credor_documento TEXT, pago REAL);
       INSERT INTO pcrj_despesa VALUES ('11111111000100', 50.0), ('22222222000100', 7.0);
-      CREATE TABLE emenda_favorecidos (documento_favorecido TEXT, fase TEXT, valor REAL);
-      INSERT INTO emenda_favorecidos VALUES ('11111111000100','Pagamento',5.0),
-                                            ('11111111000100','Empenho',888.0);
+      CREATE TABLE emenda_favorecidos (id INTEGER PRIMARY KEY, documento_favorecido TEXT, fase TEXT, valor REAL, documento_ref TEXT);
+      INSERT INTO emenda_favorecidos (documento_favorecido, fase, valor, documento_ref) VALUES
+        ('11111111000100','Pagamento',5.0,'OB1'), ('11111111000100','Pagamento',5.0,'OB1'),  -- a mesma OB em duas emendas
+        ('11111111000100','Empenho',888.0,'NE1');
       CREATE TABLE pcrj_contratos (fornecedor_documento TEXT, valor_global REAL, valor_inicial REAL);
       INSERT INTO pcrj_contratos VALUES ('33333333000100', 1000.0, 1000.0);
     """)
@@ -103,7 +104,7 @@ def test_valor_nunca_e_somado_as_cegas_entre_fontes():
     con.close()
 
     assert valor["11111111"] == {"siafe_ob": 100.0, "pcrj_despesa": 50.0,
-                                 "emenda_favorecidos": 5.0}, "OB anulada ou empenho entraram"
+                                 "emenda_favorecidos": 5.0}, "OB anulada, empenho ou OB repetida entraram"
     assert valor["33333333"] == {}, "contrato assinado não é desembolso"
     assert "pcrj_contratos" in fontes["33333333"], "mas a procedência tem de constar"
     assert fontes["22222222"] == ["pcrj_despesa"]
