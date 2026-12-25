@@ -10,6 +10,7 @@ from compliance_agent.aplicacao.estagios import ErroPermanente, estagio_de
 from compliance_agent.aplicacao.estagios import ocr as O
 from compliance_agent.aplicacao.estagios import texto as T
 from compliance_agent.aplicacao.estagios import texto_ocr_legado as L
+from compliance_agent.fluxo.fila import Adiado
 from tests.fluxo_pg import DSN, con, esquema_tmp, precisa_pg  # noqa: F401 — fixtures do fluxo temporário
 from tests.test_estagio_texto import PROC, ctx, pdf_de, pg, rodar_e4  # noqa: F401 — fixture do esquema temporário
 
@@ -77,14 +78,14 @@ def test_erro_de_inferencia_e_erro_nao_vazio(tmp_path):
 
 def test_escolha_do_executor_e_volta_cpu(monkeypatch):
     monkeypatch.delenv(O.ENV_EXECUTOR, raising=False)
-    monkeypatch.setattr(O, "_gpu_disponivel", lambda: True)
     # 27/11/2026: isolado do ambiente — no it-campo o servidor PP-OCRv6 real responde e o teste dependia da máquina
     monkeypatch.setattr(O, "_ppocrv6_disponivel", lambda: True)
     p, s = O.escolher("itcampo")
     assert isinstance(p, O.ExecutorPPOCRv6) and isinstance(s, O.ExecutorCPU)      # PP-OCRv6 primeiro no it-campo
     monkeypatch.setattr(O, "_ppocrv6_disponivel", lambda: False)
-    p, s = O.escolher("itcampo")
-    assert isinstance(p, O.ExecutorGPU) and isinstance(s, O.ExecutorCPU)           # sem ele, a GPU de sempre
+    with pytest.raises(Adiado) as e:                                   # religando: espera, sem gastar tentativa nem cair no Surya
+        O.escolher("itcampo")
+    assert e.value.reabre_em is not None
     p, s = O.escolher("vm2")
     assert isinstance(p, O.ExecutorCPU) and isinstance(s, O.ExecutorTesseract)
     monkeypatch.setenv(O.ENV_EXECUTOR, "cpu")                          # it-campo forçado à CPU (ensaio)
@@ -365,15 +366,18 @@ def test_bloco_com_erro_do_surya_vira_pagina_incompleta_e_nao_derruba_o_job(monk
 
 
 # ── 27/11/2026: PP-OCRv6 na GPU vira o motor principal no it-campo (97,07% × 69,42% do Surya no controle nativo) ──
-def test_escolher_prefere_ppocrv6_no_itcampo_e_volta_ao_surya_sem_ele(monkeypatch):
+def test_escolher_ppocrv6_no_itcampo_e_espera_sem_ele(monkeypatch):
     from compliance_agent.aplicacao.estagios import ocr as O
     monkeypatch.delenv(O.ENV_EXECUTOR, raising=False)
-    monkeypatch.setattr(O, "_gpu_disponivel", lambda: True)
     monkeypatch.setattr(O, "_ppocrv6_disponivel", lambda url=None: True)
     p, s = O.escolher("itcampo")
     assert isinstance(p, O.ExecutorPPOCRv6) and isinstance(s, O.ExecutorCPU) and p.familia != s.familia
     monkeypatch.setattr(O, "_ppocrv6_disponivel", lambda url=None: False)
-    assert isinstance(O.escolher("itcampo")[0], O.ExecutorGPU)                # servidor fora: Surya, como antes
+    with pytest.raises(Adiado):
+        O.escolher("itcampo")
+    monkeypatch.setenv(O.ENV_EXECUTOR, "gpu")                                 # Surya só na bancada, forçado
+    assert isinstance(O.escolher("itcampo")[0], O.ExecutorGPU)
+    monkeypatch.delenv(O.ENV_EXECUTOR)
     monkeypatch.setattr(O, "_ppocrv6_disponivel", lambda url=None: True)
     assert isinstance(O.escolher("vm2")[0], O.ExecutorCPU)                    # fora do it-campo: CPU (volta declarada)
 

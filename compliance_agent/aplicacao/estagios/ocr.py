@@ -553,27 +553,23 @@ def _trava_gpu():
         f.close()
 
 
-def _gpu_disponivel() -> bool:
-    try:
-        from importlib.util import find_spec
-        return find_spec("surya") is not None
-    except (ImportError, ValueError):
-        return False
-
-
 def escolher(no: str | None = None) -> tuple[Executor, Executor | None]:
     """(principal, segundo motor para a página vazia). Forçado por `JFN_OCR_EXECUTOR`; senão, no it-campo: PP-OCRv6 na
-    GPU quando o servidor dele responde (27/11/2026: 97,07% contra 69,42% do Surya no controle nativo), Surya se só ele
-    estiver de pé; fora do it-campo, CPU (a volta declarada)."""
+    GPU (27/11/2026: 97,07% contra 69,42% do Surya no controle nativo); fora dele, CPU (a volta declarada). O servidor
+    religa a cada 3 h: nesses segundos o trabalho ESPERA. Até 25/12/2026 caía no Surya, que saiu da produção em 25/11 e não
+    tem servidor: 116 documentos gastaram as tentativas nisso e 26 foram à quarentena."""
     forcado = (os.environ.get(ENV_EXECUTOR) or "").strip().lower()
     no = no or os.environ.get("JFN_NO") or socket.gethostname()
     if forcado == "tesseract":
         return ExecutorTesseract(), ExecutorCPU()
     no_itcampo = "itcampo" in str(no).replace("-", "")
-    if forcado == "ppocrv6" or (not forcado and no_itcampo and _ppocrv6_disponivel()):
-        return ExecutorPPOCRv6(), ExecutorCPU()
-    if forcado == "gpu" or (not forcado and no_itcampo and _gpu_disponivel()):
+    if forcado == "gpu":
         return ExecutorGPU(), ExecutorCPU()
+    if forcado == "ppocrv6" or (not forcado and no_itcampo):
+        if not forcado and not _ppocrv6_disponivel():
+            raise Adiado("leitor da placa (PP-OCRv6, 8792) fora do ar ou religando: o documento espera por ele",
+                         datetime.now(timezone.utc) + timedelta(minutes=3))
+        return ExecutorPPOCRv6(), ExecutorCPU()
     return ExecutorCPU(), ExecutorTesseract()
 
 
