@@ -1068,7 +1068,7 @@ detectores:
   tac.irregularidades:
     modulo: compliance_agent/tac_irregularidades.py
     simbolo: apurar
-    afirma: Indício de irregularidade em cada Termo de Ajuste de Contas (pago duas vezes, empresa punida na assinatura, dívida
+    afirma: Indício de irregularidade em cada Termo de Ajuste de Contas (pago duas vezes, empresa já punida ao servir, dívida
       de mais de cinco anos, contrato em vigor na mesma unidade, mês pago sem termo publicado e outras cinco regras)
     fonte:
     - doerj_tac
@@ -1089,6 +1089,8 @@ detectores:
       excluida_por: compliance_agent/tac_irregularidades.py:contrato_vigente
     - hipotese: a sanção não alcança o Estado do RJ
       excluida_por: compliance_agent/sancao_abrangencia.py:veda_ente
+    - hipotese: a punição veio depois do serviço, e o termo só paga o que já tinha sido prestado
+      excluida_por: compliance_agent/tac_irregularidades.py:da_empresa
     - hipotese: serviço dividido entre equipes ou setores no mesmo mês
       excluida_por: null
     dominio: Termos de Ajuste de Contas publicados no DOERJ

@@ -159,6 +159,8 @@ MOTIVO_ROTINA = {
     "materializar_painel": "é o próprio estágio nativo E15 pela CLI (18 visões); religado na O9.0",
     "e1_eventos": "ponte E1 → nativos (O9.0): emite coleta/ob_nova, coleta/fonte_mudou e coleta/conferidos",
     "deploy_vm2": "deploy por evento do worker da VM-2 (O2.4); religado na O9.0",
+    "e2_semear_tac": "semeador dos processos de TAC publicados no Diário (25/12/2026): enfileira jobs NATIVOS arvore:<processo>, do maior "
+                     "valor ao menor; não lê o SEI — o E2 nativo é quem lê",
     "e2_semear": "semeador do backlog do E2 (O9.0): enfileira jobs NATIVOS arvore:<processo> na prioridade única; não "
                  "abre navegador (a porta continua sendo o E2 nativo)",
     "sei_compactar": "2/12/2026: manutenção de armazenamento da VM-1 (E17) — as páginas escaneadas de "
