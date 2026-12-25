@@ -16,3 +16,11 @@
    nota: 'O termo paga diárias de UTI neonatal acima do quantitativo do credenciamento 010/2024, que estava em vigor (11/06/2024 a 10/06/2025); a área de compras dispensou a pesquisa de preços; sindicância no processo 080001/008325/2026.'}
 - {regra: dois_termos_no_mes, processos: [080007/019074/2022, 080007/000343/2023], resultado: explicado, em: 2026-12-25,
    nota: 'Guerreiro, UPAs Nova Iguaçu I e II, dezembro/2022: a NF 57 cobre 1 a 15/12 e a NF 58, 16 a 31/12.'}
+- {regra: contrato_vigente, processos: [080002/002922/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'VLS no HERCRUZ, janeiro/2026: o termo paga 140 monitores multiparamétricos (R$ 1.400,00 cada; despacho 124557873 e planilha 125220679); o contrato 2025008721 é de videoendoscópio e videocolonoscópio. A contratação regular dos monitores corre no SEI-080002/009819/2025.'}
+- {regra: dois_termos_no_mes, processos: [080002/025161/2026, 080002/025203/2026, 080002/025140/2026], resultado: confirmado, em: 2026-12-25,
+   nota: 'NEO no HEAT, julho/2026: equipamentos diferentes (5 impressoras térmicas, impressoras etiquetadoras e totens), em três processos. Os pareceres 145287929 e 145303241 criticam a abertura de processos separados «sem justificativa técnica ou administrativa». Na NF 20, o ofício e o atestado dizem 6 impressoras a R$ 180,00, e o valor cobrado (R$ 1.260,00) é o de 7.'}
+- {regra: dois_termos_no_mes, processos: [080002/023298/2026, 080002/023215/2026], resultado: confirmado, em: 2026-12-25,
+   nota: 'NEO no HEAT, 26 a 30/06/2026: não é cobrança repetida (20 computadores num processo; impressoras de três unidades no outro). O parecer 145294331 critica a divisão em processos separados sem justificativa.'}
+- {regra: dois_termos_no_mes, processos: [080002/022027/2026, 080002/022052/2026], resultado: confirmado, em: 2026-12-25,
+   nota: 'Real Toner na UPA São Gonçalo I, julho/2026: não é cobrança repetida (impressoras por R$ 4.662,50 e uma impressora térmica por R$ 110,00). Os pareceres 143367667 e 145074712 criticam a divisão em processos separados sem justificativa.'}

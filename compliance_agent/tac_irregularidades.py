@@ -130,6 +130,26 @@ def _achado(regra: str, ts: list[dict], valor: float, texto: str, conferir: str,
             "obs": [{"ob": o["ob"], "ug": o["ug"], "dia": str(o["dia"] or ""), "valor": round(o["valor"], 2)} for o in obs]}
 
 
+_RX_DIAS = re.compile(r"(\d{2}\s?/\s?\d{2}\s?/\s?\d{4})\s*(?:a|à|á|at[eé]|e|-|–)\s*(\d{2}\s?/\s?\d{2}\s?/\s?\d{4})(?!\d)", re.I)
+
+
+def _dias(objeto: str | None) -> tuple[date, date] | None:
+    """Primeiro e último dia do serviço; None quando o objeto não diz, diz mais de um período ou diz um ao contrário."""
+    achados = {(_dia(a.replace(" ", "")), _dia(b.replace(" ", ""))) for a, b in _RX_DIAS.findall(objeto or "")}
+    if len(achados) != 1:
+        return None
+    ini, fim = achados.pop()
+    return (ini, fim) if ini and fim and ini <= fim else None
+
+
+def _se_cruzam(g: list[dict]) -> list[dict]:
+    """Os termos com dia em comum com termo de outro processo. Dias 1 a 5 e 6 a 30 são serviços seguidos, não repetidos
+    (25/12/2026, 4ID no Hemorio). Sem os dias no objeto, o termo continua no grupo."""
+    dias = [_dias(t["objeto"]) for t in g]
+    return [t for t, d in zip(g, dias) if any(
+        o["processo"] != t["processo"] and (not d or not e or (d[0] <= e[1] and e[0] <= d[1])) for o, e in zip(g, dias))]
+
+
 def repetidos(ts: list[dict], pagos: dict[str, list[dict]]) -> list[dict]:
     grupos: dict[tuple, list[dict]] = defaultdict(list)
     for t in ts:
@@ -141,7 +161,7 @@ def repetidos(ts: list[dict], pagos: dict[str, list[dict]]) -> list[dict]:
             continue
         mes = TP._mes(per[0])
         for v in sorted({t["valor"] for t in g}):
-            iguais = list({t["processo"]: t for t in g if t["valor"] == v}.values())
+            iguais = _se_cruzam(list({t["processo"]: t for t in g if t["valor"] == v}.values()))
             ob = {t["processo"]: _do_credor(t, pagos.get(t["processo"], [])) for t in iguais}
             iguais = [t for t in iguais if ob[t["processo"]]]
             if len(iguais) > 1 and v >= PISO_DOBRO:
@@ -149,6 +169,7 @@ def repetidos(ts: list[dict], pagos: dict[str, list[dict]]) -> list[dict]:
                                    f"O mesmo serviço em {uni}, de {mes}, foi pago em {len(iguais)} processos, com o mesmo valor em cada um.",
                                    "Comparar as notas fiscais e os atestos dos processos: nota igual prova a repetição; notas diferentes podem ser lotes distintos.",
                                    [o for t in iguais for o in ob[t["processo"]]]))
+        g = _se_cruzam(g)
         if len({t["valor"] for t in g}) > 1:
             out.append(_achado("dois_termos_no_mes", g, sum(t["valor"] for t in g) - max(t["valor"] for t in g),
                                f"{len(g)} termos para o mesmo serviço em {uni}, de {mes}, com valores diferentes.",

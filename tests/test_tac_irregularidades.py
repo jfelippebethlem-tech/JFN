@@ -52,6 +52,28 @@ def test_mesmo_valor_em_dois_processos_pagos(con):
     assert regras(con)["pago_em_dobro"]["valor"] == 59425.0
 
 
+_COM_DIAS = ("Tem por objeto a indenização pela prestação de serviços de informática, para o Hospital Estadual Getúlio Vargas - HEGV, "
+             "no período de {} {} {}, conforme solicitado e comprovado")
+
+
+@pytest.mark.parametrize("p1, p2, acusa", [
+    (("01/04/2026", "a", "05/04/2026"), ("06/04/2026", "a", "30/04/2026"), False),      # 4ID no Hemorio: um segue o outro
+    (("01/04/2026", "à", "12/04/2026"), ("01/04/2026", "a", "30/04/2026"), True),       # Conserv em Queimados: 12 dias em comum
+    (("01/04/2026", "a", "15/04/2026"), ("15/04/2026", "a", "30/04/2026"), True),       # um dia em comum basta
+])
+def test_dias_que_nao_se_cruzam_nao_sao_dois_termos(con, p1, p2, acusa):
+    tac(con, 1, 1000.0, obj=_COM_DIAS.format(*p1))
+    tac(con, 2, 3000.0, obj=_COM_DIAS.format(*p2))
+    assert ("dois_termos_no_mes" in regras(con)) is acusa
+
+
+def test_dias_separados_de_mesmo_valor_nao_sao_pagamento_em_dobro(con):
+    for n, dias in ((1, ("01/04/2026", "a", "15/04/2026")), (2, ("16/04/2026", "a", "30/04/2026"))):
+        tac(con, n, 59425.0, obj=_COM_DIAS.format(*dias))
+        ob(con, n, 59425.0, num=f"2026OB{n}")
+    assert "pago_em_dobro" not in regras(con)
+
+
 def test_meses_ou_unidades_diferentes_nao_repetem(con):
     tac(con, 1, 59425.0)
     tac(con, 2, 59425.0, m="05")
