@@ -108,6 +108,7 @@ data/benchmark_ias.csv
 
 # Logs e dumps de sessao em runtime (regeneraveis) — nao versionar
 data/*.log
+data/programas_*.json
 data/sessao_*.txt
 data/benchmark_resultados.json
 

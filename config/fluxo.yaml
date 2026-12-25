@@ -673,7 +673,7 @@ rotinas:
         para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
   atualizar_vm2:
     estagio: E17
-    descricao: 'Atualização SEMANAL do VM-2: apt, Claude Code e plugins; reinício só se o kernel pedir (dono 27/11: «uma vez por semana sem eu precisar pedir»)'
+    descricao: 'Atualização SEMANAL do VM-2: apt, Claude Code e programas de terceiros (config/programas.yaml); reinício só se o kernel pedir (dono 27/11: «uma vez por semana sem eu precisar pedir»)'
     comando: ['bash', tools/atualizar_no.sh, vm2]
     agenda:
     - {cron: '30 4 * * 0'}
@@ -716,13 +716,13 @@ rotinas:
     efeito: {descricao: 'competências completas nesta execução e no histórico', log_contem: 'folha_estado_historico: ok'}
   atualizar_itcampo:
     estagio: E17
-    descricao: 'Atualização SEMANAL do it-campo (WSL como root pelo Windows + Claude Code do Windows): apt, Claude Code e plugins; reinício só se o kernel pedir (dono 27/11: «uma vez por semana sem eu precisar pedir»)'
+    descricao: 'Atualização SEMANAL do it-campo (WSL como root pelo Windows + Claude Code do Windows): apt, Claude Code e programas de terceiros (config/programas.yaml); reinício só se o kernel pedir (dono 27/11: «uma vez por semana sem eu precisar pedir»)'
     comando: ['bash', tools/atualizar_itcampo.sh]
     agenda:
     - {cron: '50 4 * * 0'}
     origem: [dono-27-11-atualizacao-semanal]
     nos: [vm1]
-    timeout_s: 4200
+    timeout_s: 9000
     efeito: {descricao: 'linha de resultado da atualização (pendentes, restam, versão do Claude, reinício, erros)', log_contem: 'atualizar_no: '}
   atualizar_ocr:
     estagio: E17
@@ -786,7 +786,7 @@ rotinas:
     efeito: {descricao: 'em dia, trocado (quantos pacotes) ou voltou', log_contem: 'sincronizar_venv: '}
   atualizar_vm1:
     estagio: E17
-    descricao: 'Atualização SEMANAL do VM-1: apt, Claude Code e plugins; reinício só se o kernel pedir (dono 27/11: «uma vez por semana sem eu precisar pedir»)'
+    descricao: 'Atualização SEMANAL do VM-1: apt, Claude Code e programas de terceiros (config/programas.yaml); reinício só se o kernel pedir (dono 27/11: «uma vez por semana sem eu precisar pedir»)'
     comando: ['bash', tools/atualizar_no.sh, vm1]
     agenda:
     - {cron: '10 5 * * 0'}
@@ -794,6 +794,66 @@ rotinas:
     nos: [vm1]
     timeout_s: 4200
     efeito: {descricao: 'linha de resultado da atualização (pendentes, restam, versão do Claude, reinício, erros)', log_contem: 'atualizar_no: '}
+  atualizar_vm3:
+    estagio: E17
+    descricao: 'Atualização SEMANAL do VM-3: apt (menos docker, postgres e nginx, que servem Aidea, Coach e corvo-nfse), Claude Code e programas de terceiros; não reinicia (o dono marca a hora)'
+    comando: ['bash', tools/atualizar_no.sh, vm3]
+    agenda:
+    - {cron: '40 5 * * 0'}
+    origem: [dono-25-12-programas-de-terceiros]
+    nos: [vm3]
+    timeout_s: 4200
+    efeito: {descricao: 'linha de resultado: o que mudou, o que voltou, o que só avisa e os erros', log_contem: 'atualizar_no: '}
+  programas_seguranca_vm1:
+    estagio: E17
+    descricao: 'Todo dia, em vm1: programa de terceiro com falha pública conhecida (base OSV) é atualizado sem esperar o domingo, com teste e volta; config/programas.yaml'
+    comando: ['{py}', -m, tools.atualizar_programas, --no, 'vm1', --aplicar, --seguranca]
+    agenda:
+    - {cron: '20 6 * * 1-6'}
+    origem: [dono-25-12-programas-de-terceiros]
+    nos: [vm1]
+    timeout_s: 3600
+    efeito: {descricao: 'linha de resultado: o que mudou, o que voltou, o que só avisa e os erros', log_contem: 'atualizar_programas: '}
+  programas_seguranca_itcampo_win:
+    estagio: E17
+    descricao: 'Todo dia, no Windows do it-campo (comandado da VM-1; separado porque a máquina às vezes está desligada): programa de terceiro com falha pública conhecida (base OSV) é atualizado sem esperar o domingo, com teste e volta; config/programas.yaml'
+    comando: ['{py}', -m, tools.atualizar_programas, --no, 'itcampo-win', --aplicar, --seguranca]
+    agenda:
+    - {cron: '0 12 * * 1-6'}
+    origem: [dono-25-12-programas-de-terceiros]
+    nos: [vm1]
+    timeout_s: 3600
+    efeito: {descricao: 'linha de resultado: o que mudou, o que voltou, o que só avisa e os erros', log_contem: 'atualizar_programas: '}
+  programas_seguranca_vm2:
+    estagio: E17
+    descricao: 'Todo dia, em vm2: programa de terceiro com falha pública conhecida (base OSV) é atualizado sem esperar o domingo, com teste e volta; config/programas.yaml'
+    comando: ['{py}', -m, tools.atualizar_programas, --no, 'vm2', --aplicar, --seguranca]
+    agenda:
+    - {cron: '30 6 * * 1-6'}
+    origem: [dono-25-12-programas-de-terceiros]
+    nos: [vm2]
+    timeout_s: 3600
+    efeito: {descricao: 'linha de resultado: o que mudou, o que voltou, o que só avisa e os erros', log_contem: 'atualizar_programas: '}
+  programas_seguranca_vm3:
+    estagio: E17
+    descricao: 'Todo dia, em vm3: programa de terceiro com falha pública conhecida (base OSV) é atualizado sem esperar o domingo, com teste e volta; config/programas.yaml'
+    comando: ['{py}', -m, tools.atualizar_programas, --no, 'vm3', --aplicar, --seguranca]
+    agenda:
+    - {cron: '40 6 * * 1-6'}
+    origem: [dono-25-12-programas-de-terceiros]
+    nos: [vm3]
+    timeout_s: 3600
+    efeito: {descricao: 'linha de resultado: o que mudou, o que voltou, o que só avisa e os erros', log_contem: 'atualizar_programas: '}
+  programas_seguranca_itcampo:
+    estagio: E17
+    descricao: 'Todo dia, em itcampo: programa de terceiro com falha pública conhecida (base OSV) é atualizado sem esperar o domingo, com teste e volta; config/programas.yaml'
+    comando: ['{py}', -m, tools.atualizar_programas, --no, 'itcampo', --aplicar, --seguranca]
+    agenda:
+    - {cron: '50 6 * * 1-6'}
+    origem: [dono-25-12-programas-de-terceiros]
+    nos: [itcampo]
+    timeout_s: 3600
+    efeito: {descricao: 'linha de resultado: o que mudou, o que voltou, o que só avisa e os erros', log_contem: 'atualizar_programas: '}
   claude_sessoes_vm1:
     estagio: E17
     descricao: 'REGRA do dono (27/11): Claude Code sempre atualizado em todas as máquinas — atualiza o executável (6 h) e reinicia sessão DESATUALIZADA e OCIOSA, retomando (VM-1)'
