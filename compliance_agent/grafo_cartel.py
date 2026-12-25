@@ -103,25 +103,30 @@ def dependencia_fornecedores(min_total: float = 1_000_000, limite: int = 30) -> 
     """Fornecedores cujo faturamento público vem quase todo de UM órgão (dependência → risco de captura)."""
     con = conectar()
     try:
-        rows = con.execute(f"""
-            WITH fu AS (
-                SELECT credor favorecido_cpf, ANY_VALUE(nome_credor) nome, ug_emitente ug_codigo, SUM(valor) tot
-                FROM db.ob_orcamentaria_siafe WHERE {_ob_paga_duck()} AND valor > 0 AND {_TERCEIRO}
-                GROUP BY credor, ug_emitente
-            ), ag AS (
-                SELECT favorecido_cpf, ANY_VALUE(nome) nome, COUNT(*) n_ug, SUM(tot) total,
-                       MAX(tot) top_valor, arg_max(ug_codigo, tot) top_ug
-                FROM fu GROUP BY favorecido_cpf
-            )
-            SELECT favorecido_cpf, nome, n_ug, total, top_valor, top_ug
-            FROM ag WHERE total >= ?
-            ORDER BY (top_valor/total) DESC, total DESC LIMIT ?
-        """, [min_total, limite * 3 + 10]).fetchall()
+        brutas = con.execute(f"""
+            SELECT credor, ANY_VALUE(nome_credor) nome, ug_emitente, SUM(valor) tot,
+                   MIN(substr(data_emissao,7,4) || '-' || substr(data_emissao,4,2) || '-' || substr(data_emissao,1,2)) primeira,
+                   SUM(SUM(valor)) OVER (PARTITION BY credor) total
+            FROM db.ob_orcamentaria_siafe WHERE {_ob_paga_duck()} AND valor > 0 AND {_TERCEIRO}
+            GROUP BY credor, ug_emitente QUALIFY total >= ?
+        """, [min_total]).fetchall()
+        # órgão que trocou de código é um só (dono, 24/12/2026): soma a UG extinta na sucessora antes de medir a dependência
+        from compliance_agent.ugs import somar_por_orgao
+        por_credor: dict[str, dict] = {}
+        for c, n, ug, tot, primeira, total in brutas:
+            e = por_credor.setdefault(c, {"nome": n, "pago": {}, "de": {}, "total": total})
+            e["pago"][ug], e["de"][ug] = float(tot), primeira
+        rows = []
+        for c, e in por_credor.items():
+            orgs = somar_por_orgao(e["pago"], e["de"])
+            top = max(orgs, key=orgs.get)
+            rows.append((c, e["nome"], len(orgs), e["total"], orgs[top], top))
+        rows.sort(key=lambda r: (-(r[4] / float(r[3])), -float(r[3])))
         # exclui não-fornecedores (intra-gov/tributo) — não são "dependentes" de captura
         from compliance_agent.entidades_gov import eh_nao_fornecedor
         out = [{
             "cnpj": c, "nome": n, "n_orgaos": nu, "total": float(t),
-            "dependencia_top": round(tv / t * 100, 1), "top_ug": tu,
+            "dependencia_top": round(tv / float(t) * 100, 1), "top_ug": tu,
         } for c, n, nu, t, tv, tu in rows if not eh_nao_fornecedor(n)]
         return out[:limite]
     finally:
@@ -380,7 +385,8 @@ def vizinhanca_cartel(cnpj: str, limite: int = 15, max_ubiquidade: int = 40) -> 
     try:
         paga, terceiro_o = _ob_paga_duck(), _TERCEIRO.replace("credor", "o.credor")
         ugs = con.execute(f"""
-            SELECT ug_emitente ug_codigo, '' ug_nome, SUM(valor) tot
+            SELECT ug_emitente ug_codigo, '' ug_nome, SUM(valor) tot,
+                   MIN(substr(data_emissao,7,4) || '-' || substr(data_emissao,4,2) || '-' || substr(data_emissao,1,2)) primeira
             FROM db.ob_orcamentaria_siafe WHERE {paga} AND credor = ? AND valor > 0
             GROUP BY ug_emitente ORDER BY tot DESC
         """, [cnpj]).fetchall()
@@ -391,11 +397,11 @@ def vizinhanca_cartel(cnpj: str, limite: int = 15, max_ubiquidade: int = 40) -> 
         # co-ocorrência nos mesmos órgãos, EXCLUINDO fornecedores ubíquos (footprint total grande)
         viz = con.execute(f"""
             WITH foot AS (   -- footprint total de cada fornecedor (em quantos órgãos atua no total)
-                SELECT credor, COUNT(DISTINCT ug_emitente) n_ug_total
+                SELECT credor, COUNT(DISTINCT {_ugs.sql_orgao('ug_emitente')}) n_ug_total
                 FROM db.ob_orcamentaria_siafe WHERE {paga} AND valor > 0 AND {_TERCEIRO} GROUP BY credor
             )
             SELECT o.credor, ANY_VALUE(o.nome_credor) nome,
-                   COUNT(DISTINCT o.ug_emitente) ugs_comuns, SUM(o.valor) valor_nesses_orgaos,
+                   COUNT(DISTINCT {_ugs.sql_orgao('o.ug_emitente')}) ugs_comuns, SUM(o.valor) valor_nesses_orgaos,
                    ANY_VALUE(f.n_ug_total) n_ug_total
             FROM db.ob_orcamentaria_siafe o JOIN foot f USING (credor)
             WHERE {_ob_paga_duck("o")} AND o.ug_emitente IN ({ph}) AND o.credor != ? AND o.valor > 0 AND {terceiro_o}
@@ -405,9 +411,9 @@ def vizinhanca_cartel(cnpj: str, limite: int = 15, max_ubiquidade: int = 40) -> 
         """, ug_codes + [cnpj, max_ubiquidade, limite]).fetchall()
         return {
             "cnpj": cnpj,
-            "n_orgaos": len(ugs),
+            "n_orgaos": len(_ugs.somar_por_orgao({u: float(t) for u, _, t, _ in ugs}, {u: d for u, _, _, d in ugs})),
             "orgaos": [{"ug": u, "ug_nome": _ugs.nome_canonico(str(u), fallback="") or n, "total": float(t)}
-                       for u, n, t in ugs[:limite]],
+                       for u, n, t, _ in ugs[:limite]],
             "fonte": "SIAFE (OB paga, régua _ob_paga)",
             "vizinhos": [{"cnpj": c, "nome": n, "orgaos_comuns": k, "valor_nos_orgaos": float(v),
                           "footprint_total": ft}
