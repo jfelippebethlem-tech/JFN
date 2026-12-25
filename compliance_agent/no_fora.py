@@ -35,7 +35,10 @@ def fora(host: str) -> bool:
             return True
     except OSError:                       # sem marca: ninguém achou o nó fora
         pass
-    destino = _endereco(host)
+    try:
+        destino = _endereco(host)
+    except (subprocess.TimeoutExpired, ValueError):     # máquina cheia não prova que o outro nó caiu
+        return False
     for _ in range(2):
         try:
             socket.create_connection(destino, timeout=CONEXAO_S).close()

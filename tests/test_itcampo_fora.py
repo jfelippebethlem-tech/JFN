@@ -159,3 +159,18 @@ def test_conferido_sem_a_4a_leitura_reabre_quando_o_itcampo_volta(pg, tmp_path, 
     monkeypatch.setattr(C.R, "vlm_no_ar", lambda *a, **k: {"paddleocr-vl": "x"})
     r, ok = _e6(pl, sha, Proibida(), monkeypatch, ficha=3)
     assert ok and RE.chaves(con, C.REGRA) == []                                 # teve a 4ª leitura: decidido pela regra inteira
+
+
+def test_ssh_lento_nesta_maquina_nao_prova_que_o_no_caiu(monkeypatch, tmp_path):
+    """Com a máquina cheia, `ssh -G` pode passar do prazo: o job não cai nem o nó é dado por desligado."""
+    import subprocess
+
+    from compliance_agent import no_fora
+    monkeypatch.undo()                                    # o conftest troca `fora`; aqui vale a de verdade
+    monkeypatch.setattr(no_fora, "_marca", lambda host: tmp_path / host)
+
+    def estoura(host):
+        raise subprocess.TimeoutExpired("ssh", 10)
+    monkeypatch.setattr(no_fora, "_endereco", estoura)
+    assert no_fora.fora("no-qualquer") is False
+    assert not (tmp_path / "no-qualquer").exists()
