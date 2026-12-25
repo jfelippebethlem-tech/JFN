@@ -62,6 +62,8 @@ def main(argv: list[str] | None = None) -> int:
                 conta["sem_pdf"] += 1
                 print(f"  {x['processo']} {x['doc_id']}: {str(e)[:120]}")
                 continue
+            if not T._eh_pdf(pdf) and (lat := T.ler_lateral(x["caminho"])):
+                ex["paginas"] = lat[0].get("paginas")
             p = T.gravar_planilha(pdf, ex, x["caminho"])
             feitas[x["texto_sha"]] = T.ler_lateral(p)[0] if p else None
             conta["remontada" if p else "nao_e_planilha"] += 1

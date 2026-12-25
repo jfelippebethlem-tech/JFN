@@ -185,6 +185,10 @@ def montar(paginas: list[list[list[str]]]) -> dict | None:
     return {"versao": VERSAO, "texto": "\n".join([*cab, texto]), "contagem": r, "contas": k}
 
 
+def de_office(paginas) -> list[list[list[str]]]:
+    return [[[c.strip() for c in ln.split(" | ")] for ln in t.splitlines() if ln.strip()] for t in paginas]
+
+
 def remontar(pdf: Path) -> dict | None:
     import pymupdf
     with pymupdf.open(pdf) as doc:

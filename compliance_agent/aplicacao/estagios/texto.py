@@ -144,10 +144,11 @@ def gravar_planilha(pdf: Path, ex: dict, lateral_e4: Path) -> Path | None:
     """24/12/2026: a planilha grande remontada linha a linha (`sei/planilha_linhas.py`), num lateral ao lado do E4. O texto do
     E4 não muda; PDF que o remontador não abre fica só com ele, avisado no log."""
     from compliance_agent.sei import planilha_linhas as PL
-    if ex.get("chars", 0) < PL.MIN_CHARS or ex.get("pacote") or ex.get("invalido") or not _eh_pdf(pdf):
+    if ex.get("chars", 0) < PL.MIN_CHARS or ex.get("pacote") or ex.get("invalido"):
         return None
     try:
-        tab = PL.remontar(pdf)
+        # Excel e Word: o extrator de Office já deu a linha inteira, células por « | »
+        tab = PL.remontar(pdf) if _eh_pdf(pdf) else PL.montar(PL.de_office(p["texto"] for p in ex.get("paginas") or []))
     except (RuntimeError, ValueError) as e:
         logging.getLogger(__name__).warning("%s: planilha não remontada (%s: %s)", pdf.name, type(e).__name__, str(e)[:120])
         return None

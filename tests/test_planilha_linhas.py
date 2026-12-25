@@ -143,3 +143,12 @@ def test_dossie_acha_a_planilha_pelo_texto_que_foi_lido(tmp_path, monkeypatch):
     sha = E8._sha(E8.normalizar_texto(bruto, "Planilha")[0])
     assert T.planilha_do_documento("080001/000001/2026", "sei:1", "Planilha", sha) == "TAB"
     assert T.planilha_do_documento("080001/000001/2026", "sei:1", "Planilha", "outro") is None
+
+
+def test_planilha_de_excel_usa_a_linha_do_extrator(tmp_path, monkeypatch):
+    monkeypatch.setattr(T, "_eh_pdf", lambda p: False)
+    texto = "\n".join(" | ".join(ls) for ls in ITENS)
+    p = T.gravar_planilha(tmp_path / "x.html", {"chars": 200_000, "texto_sha": "t", "paginas": [{"texto": texto}]}, tmp_path / "a.e4.json")
+    lat = T.ler_lateral(p)[0]
+    assert lat["contas"] == {"linhas": 19, "fecham": 19, "destoam": []} and "Balde azul 7\tUND\t8" in lat["texto"]
+    assert T.gravar_planilha(tmp_path / "x.html", {"chars": 200_000, "texto_sha": "t"}, tmp_path / "b.e4.json") is None
