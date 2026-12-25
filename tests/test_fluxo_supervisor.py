@@ -455,6 +455,8 @@ def test_sessao_de_lideranca_tem_keepalive_curto(con, esquema_tmp):
     sup = _sup(esquema_tmp)
     try:
         assert sup._liderar()
+        if (sup._con_lider.info.host or "/").startswith("/"):
+            pytest.skip("conexão por soquete local: o PostgreSQL devolve sempre 0 para tcp_keepalives")
         for k, v in S.KEEPALIVE_LIDER.items():
             assert int(sup._con_lider.execute(f"SHOW {k}").fetchone()[0].rstrip("s")) == v
     finally:
