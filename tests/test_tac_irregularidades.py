@@ -240,3 +240,10 @@ def test_ano_errado_no_extrato_nao_e_atraso(con):
     assert "pago_com_atraso" not in regras(con)
     con.execute("UPDATE ob_orcamentaria_siafe SET competencia = '04/2026'")
     assert "pago_com_atraso" in regras(con)
+
+
+def test_data_do_material_descartado_nao_e_a_do_servico(con):
+    """PVAX, 080001/019310/2025: material de 2020 descartado em março de 2025."""
+    tac(con, 1, 25452.69, obj="Prestação de serviço de descarte de inservíveis gerados no período de julho a agosto de 2020", ass="06/03/2026")
+    assert "divida_antiga" not in regras(con)
+    assert T.termos(con)[0]["periodo"] is None

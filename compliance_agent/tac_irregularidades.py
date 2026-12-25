@@ -207,6 +207,8 @@ def divida_antiga(ts: list[dict]) -> list[dict]:
         ref = t["assinado"] or _dia(t["doe"])
         meses = _meses_citados(t["objeto"])
         fim = t["periodo"][1] if t["periodo"] else max(meses, default=None)
+        if TP._RX_DATA_DO_MATERIAL.search(TP._maiusculas(t["objeto"] or "")):
+            continue
         if ref and fim and ref.year * 12 + ref.month - 1 - fim > ANOS_PRESCRICAO * 12:
             out.append(_achado("divida_antiga", [t], t["valor"], f"Termo de {ref:%d/%m/%Y} reconhece serviço cuja última data citada é {TP._mes(fim)}, há mais de {ANOS_PRESCRICAO} anos.",
                                "Ver no processo o que interrompeu a prescrição (pedido da empresa, reconhecimento anterior, ação) e o parecer jurídico."))

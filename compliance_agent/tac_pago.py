@@ -108,8 +108,15 @@ def _cabe(ini: int, fim: int) -> tuple[int, int] | None:
     return (ini, fim) if 2015 * 12 < ini and 0 <= fim - ini <= 12 else None
 
 
+# «Descarte de inservíveis gerados em julho e agosto de 2020»: a data é a do material vencido; o serviço foi em março de 2025
+# (autos 080001/019310/2025, parecer 269/2025). Vale para toda a família de descarte da Saúde.
+_RX_DATA_DO_MATERIAL = re.compile(r"\bDESCARTE\b.{0,80}\bINSERVIVEIS\b")
+
+
 def _periodo(objeto: str) -> tuple[int, int] | None:
     """(primeiro, último) mês do serviço, contados em meses desde o ano zero; None se o extrato não diz ou diz algo impossível."""
+    if _RX_DATA_DO_MATERIAL.search(objeto):
+        return None
     objeto = re.sub(r"/{2,}", "/", objeto)
     if not (m := _RX_PERIODO.search(objeto)):
         return next((p for m in _RX_QUANDO.finditer(objeto) if (p := _periodo_solto(m.group(1)))), None)
