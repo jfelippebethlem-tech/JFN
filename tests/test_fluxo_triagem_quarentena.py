@@ -200,6 +200,7 @@ def test_r7_fecha_a_copia_perdida_so_se_ha_outra_do_mesmo_documento_localizada_e
     assert TQ._superadas(con, linhas, nome) == {1}              # a cópia «perdida» apareceu: o trabalho segue
 
 
+@precisa_pg
 def test_r7_fecha_o_trabalho_da_ligacao_desfeita_so_se_a_peca_tem_outro_dono(pg):  # noqa: F811
     """23/12/2026: 23 cópias de 260001/000010/2026 presas por uma ligação peça × documento que já tinha sido corrigida."""
     con, nome = pg
