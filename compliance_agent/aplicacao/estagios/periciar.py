@@ -1948,6 +1948,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         datas_ob = FUNIL.datas_ob_siafe(processo, fonte)
         obs_valores = FUNIL.valores_ob_siafe(processo, fonte)
         ob_por_credor = FUNIL.ob_por_credor_siafe(processo, fonte)
+        cadeia = FUNIL.cadeia_empenho_siafe(processo, fonte)
         if publico := FUNIL.pago_a_ente_publico(ob_por_credor, fonte):
             ficha = {**ficha, "ob_ente_publico": publico}
         publicos = raizes_publicas(fonte)
@@ -1968,11 +1969,12 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                                              FUNIL.juiz_modelo(MODELO, cf), fatos=fatos_pg(processo, payload.get("dsn")),
                                              ob_paga=ob, datas_ob=datas_ob, cnpj=payload.get("cnpj"),
                                              obs_valores=obs_valores, ob_por_credor=ob_por_credor,
-                                             cerebro=contexto_cerebro(processo), eixos=eixos, con_cap=cap, cadastro=cadastro)
+                                             cerebro=contexto_cerebro(processo), eixos=eixos, con_cap=cap, cadastro=cadastro,
+                                             cadeia=cadeia)
                 else:
                     fatos = fatos_pg(processo, payload.get("dsn"))
                     regras = FUNIL.regras_processo(fatos, ob_paga=ob, datas_ob=datas_ob, obs_valores=obs_valores,
-                                                   ob_por_credor=ob_por_credor, cnpj=payload.get("cnpj"), cadastro=cadastro,
+                                                   ob_por_credor=ob_por_credor, cnpj=payload.get("cnpj"), cadastro=cadastro, cadeia=cadeia,
                                                    contratos_siga=(ficha.get("vigencia") or {}).get("contratos"))
                     api_ok = bool(autorizacao_so_api()) and not api_do_ciclo_esgotada()
                     revisor, complexo = None, modelo != MODELO_SIMPLES

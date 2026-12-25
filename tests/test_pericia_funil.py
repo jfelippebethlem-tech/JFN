@@ -141,3 +141,27 @@ def test_ob_a_ente_publico_separada_de_pagamento_a_fornecedor():
            "11222333000181": [("02/07/2026", 900.0)], "12345678901": [("02/07/2026", 7.0)]}
     assert F.pago_a_ente_publico(por, con) == 5387382.04
     assert F.pago_a_ente_publico({"11222333000181": [("02/07/2026", 900.0)]}, con) == 0.0 == F.pago_a_ente_publico(None, con)
+
+
+def test_cadeia_de_empenho_sai_do_siafe():
+    import sqlite3
+    from datetime import date
+
+    from compliance_agent.aplicacao.estagios import pericia_funil as F
+    c = sqlite3.connect(":memory:")
+    c.executescript("""
+      CREATE TABLE ob_orcamentaria_siafe(numero_ob, ug_emitente, credor, competencia, nl, status, status_envio, valor,
+        processo, data_emissao, gd, pd, tipo_regularizacao, nome_credor, exercicio);
+      CREATE TABLE nl_siafe(numero, ug_emitente, ne);
+      CREATE TABLE ne_siafe(numero, ug_emitente, data_emissao, natureza, tipo_alt);
+      INSERT INTO ob_orcamentaria_siafe VALUES
+        ('2026OB1','1','11222333000181','09/2026','2026NL1','Contabilizado','Processado e Pago',10.0,
+         'SEI-080001/038649/2026','05/11/2026','','','','X',2026),
+        ('2026OB2','1','11222333000181','10/2026','2026NL2','Contabilizado','Processado e Pago',10.0,
+         'SEI-080001/038649/2026','05/11/2026','','','','X',2026);
+      INSERT INTO nl_siafe VALUES ('2026NL1','1','2026NE1');
+      INSERT INTO ne_siafe VALUES ('2026NE1','1','22/10/2026','339039','');""")
+    com_ne, sem_ne = F.cadeia_empenho_siafe("080001/038649/2026", c)
+    assert (com_ne["fim_competencia"], com_ne["data_ne"], com_ne["natureza"]) == (date(2026, 9, 30), date(2026, 10, 22), "339039")
+    assert sem_ne["ne"] is None and sem_ne["data_ne"] is None                  # NE não coletada = lacuna, não some
+    assert F.cadeia_empenho_siafe("080001/038649/2026", sqlite3.connect(":memory:")) is None      # nó sem SIAFE

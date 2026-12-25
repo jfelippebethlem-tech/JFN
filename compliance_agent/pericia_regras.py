@@ -26,7 +26,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date
 
 VERIFICADO, PENDENTE, INDISPONIVEL = "VERIFICADO", "PENDENTE", "INDISPONIVEL"
-VERSAO = "pr-7"   # pr-7 (25/12): valor sem ponto de milhar ou em grafia inglesa é lido inteiro; pr-6 (5/12): R_OB_CONTRATO usa o valor registrado no SIGA quando os fatos não trazem o do contrato; pr-2 (29/11): datas aa + R_EMPENHO_PREVIO (O2); pr-3: R_SITUACAO_NA_DATA (F4); pr-4: R_IDADE_FORNECEDOR (F2); pr-5: R_PORTE_FATURAMENTO (F3)
+VERSAO = "pr-7"   # pr-7 (25/12): valor sem ponto de milhar ou em grafia inglesa é lido inteiro; R_EMPENHO_PREVIO usa a cadeia OB→NL→NE quando os fatos não trazem as datas; pr-6 (5/12): R_OB_CONTRATO usa o valor registrado no SIGA quando os fatos não trazem o do contrato; pr-2 (29/11): datas aa + R_EMPENHO_PREVIO (O2); pr-3: R_SITUACAO_NA_DATA (F4); pr-4: R_IDADE_FORNECEDOR (F2); pr-5: R_PORTE_FATURAMENTO (F3)
 
 # ── fontes normativas (texto literal; cópias com md5 em ~/vault/fontes/juridicas/, como em dominio/regime.py) ──
 FONTE_L4320_62 = ("Lei 4.320/1964, art. 62: \"O pagamento da despesa só será efetuado quando ordenado após sua "
@@ -405,7 +405,39 @@ _RX_INICIO = re.compile(r"in[ií]cio\s+d[aoe]s?\s+(execu|servi|presta|obra|forne
 _RX_NUM_NE = re.compile(r"\b20\d{2}NE\d{3,6}\b", re.I)
 
 
-def empenho_previo(fatos: list[dict]) -> ResultadoRegra:
+# natureza em que empenhar depois da competência costuma ser regular: folha, repasse, tributo e despesa de exercício anterior
+_NAT_EMPENHO_DEPOIS = re.compile(r"^(319|33[59]04[17]|334041|444041|\d{4}92)")
+
+
+def empenho_previo_siafe(cadeia: list[dict] | None) -> ResultadoRegra | None:
+    """Reserva de `empenho_previo` pela cadeia OB→NL→NE do SIAFE: empenho emitido depois do FIM da competência paga.
+    Nunca é bandeira de efeito: em indenização (339093) o empenho posterior é a própria forma. None = sem cadeia."""
+    nome, pontos, fonte = "R_EMPENHO_PREVIO", ("O2",), FONTE_L4320_60 + " · SIAFE OB→NL→NE"
+    uteis = [c for c in cadeia or [] if not _NAT_EMPENHO_DEPOIS.match(str(c.get("natureza") or ""))
+             and len(re.sub(r"\D", "", str(c.get("credor") or ""))) == 14]
+    medidas = [c for c in uteis if c.get("fim_competencia") and c.get("data_ne")]
+    if not medidas:
+        return None
+    depois = [c for c in medidas if c["data_ne"] > c["fim_competencia"] and not c.get("reforco")]
+    if depois:
+        p = max(depois, key=lambda c: (c["data_ne"] - c["fim_competencia"]).days)
+        return ResultadoRegra(nome, pontos, VERIFICADO, True, False,
+                              f"{len(depois)} de {len(medidas)} OB com empenho emitido depois do fim da competência paga; maior "
+                              f"distância: OB {p['ob']}, competência encerrada em {p['fim_competencia'].isoformat()}, "
+                              f"{p['ne']} de {p['data_ne'].isoformat()} (natureza {p['natureza']}). Em indenização/TAC é a forma "
+                              "do ato; se havia cobertura anterior é juízo", fonte)
+    if len(medidas) < len(uteis):
+        return None                                      # OB sem NE coletada: não se afirma «sem sinal»
+    return ResultadoRegra(nome, pontos, VERIFICADO, False, False,
+                          f"{len(medidas)} OB com empenho até o fim da competência paga", fonte)
+
+
+def empenho_previo(fatos: list[dict], cadeia: list[dict] | None = None) -> ResultadoRegra:
+    r = _empenho_previo_fatos(fatos)
+    return (empenho_previo_siafe(cadeia) or r) if r.sinal is None else r
+
+
+def _empenho_previo_fatos(fatos: list[dict]) -> ResultadoRegra:
     nome, pontos = "R_EMPENHO_PREVIO", ("O2",)
     ini = sorted([(d, f) for d, f in ((data_de(f.get("valor")), f) for f in _de(fatos, "data", _RX_INICIO)) if d],
                  key=lambda x: x[0])
@@ -567,12 +599,12 @@ def avaliar(fatos: list[dict], *, ob_paga: float | None, datas_ob: list[str] | N
             obs_credor: list[tuple[str, float]] | None = None,
             abertura: date | None = None, porte: str | None = None,
             pico_empresa: tuple[int, float] | None = None, cnae: str | None = None,
-            contratos_siga: list[dict] | None = None) -> list[ResultadoRegra]:
+            contratos_siga: list[dict] | None = None, cadeia: list[dict] | None = None) -> list[ResultadoRegra]:
     fatos = [f for f in (fatos or []) if f.get("citacao")]
     r_reg, lei = regime(fatos)
     return [r_reg, dispensa_teto(fatos, lei), ob_acima_do_contrato(fatos, ob_paga, contratos_siga), seq_pagamento(fatos, datas_ob),
             documentos(fatos), sancao(cnpj, sancoes=sancoes, suja=suja), dea_indenizacao(fatos),
-            ob_liquida(fatos, obs_valores), empenho_previo(fatos), situacao_na_data(situacao, [d for d, _ in obs_credor or []] or None),
+            ob_liquida(fatos, obs_valores), empenho_previo(fatos, cadeia), situacao_na_data(situacao, [d for d, _ in obs_credor or []] or None),
             idade_fornecedor(abertura, obs_credor), porte_faturamento(porte, pico_empresa, cnae)]
 
 

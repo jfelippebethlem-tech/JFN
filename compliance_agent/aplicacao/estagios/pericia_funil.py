@@ -72,6 +72,39 @@ def ob_por_credor_siafe(processo: str, fonte) -> dict[str, list[tuple[str, float
     return out or None
 
 
+def cadeia_empenho_siafe(processo: str, fonte) -> list[dict] | None:
+    """Uma linha por OB paga do processo, com o fim da competência e o empenho a que a NL se liga; NE não coletada fica
+    None (lacuna). Base sem NE/NL → None."""
+    import calendar
+    import sqlite3
+    from datetime import date
+
+    from compliance_agent import pericia_regras as PR
+    from compliance_agent.cruzamentos_intel import _ob_paga
+    from compliance_agent.ob_processo import chave_processo, obs_por_processo
+    k = chave_processo(processo)
+    d = obs_por_processo(fonte, [processo], autos=True, so_pagos=True).get(k) if k else None
+    linhas = []
+    try:
+        paga = _ob_paga(fonte)
+        for o in (d or {}).get("obs") or []:
+            if o["valor_efetivo"] <= 0:                  # devolvida não é pagamento
+                continue
+            for r in fonte.execute(
+                    "SELECT o.credor, o.competencia, e.numero, e.data_emissao, e.natureza, e.tipo_alt FROM (SELECT credor, "
+                    f"competencia, nl, ug_emitente FROM ob_orcamentaria_siafe WHERE {paga} AND numero_ob = ? AND ug_emitente = ?) o "
+                    "LEFT JOIN nl_siafe l ON l.numero = o.nl AND l.ug_emitente = o.ug_emitente "
+                    "LEFT JOIN ne_siafe e ON e.numero = l.ne AND e.ug_emitente = l.ug_emitente LIMIT 1",
+                    (o["numero_ob"], o["ug"])):
+                m = re.fullmatch(r"(0[1-9]|1[0-2])/(20\d\d)", str(r[1] or "").strip())
+                fim = date(int(m[2]), int(m[1]), calendar.monthrange(int(m[2]), int(m[1]))[1]) if m else None
+                linhas.append({"ob": o["numero_ob"], "credor": r[0], "fim_competencia": fim, "ne": r[2],
+                               "data_ne": PR.data_de(r[3]), "natureza": r[4], "reforco": bool(r[5])})
+    except sqlite3.OperationalError:
+        return None
+    return linhas or None
+
+
 def pago_a_ente_publico(ob_por_credor: dict | None, fonte) -> float:
     """R$ das OB pagas do processo cujo credor é ÓRGÃO: código de UG no campo do credor, ou CNPJ de ente público
     (`credor_generico.raizes_publicas`). 350005/004838/2025: três OB de R$ 5.387.372,04 da UG 261100 à UG 266500 saíam
@@ -109,7 +142,8 @@ def cadastro_da_fonte(caminho_fonte, cnpj: str) -> dict:
 
 def regras_processo(fatos: list[dict], *, ob_paga: float | None, datas_ob: list[str] | None,
                     obs_valores: list[float] | None, ob_por_credor: dict | None, cnpj: str | None = None,
-                    sancoes=None, suja=None, contratos_siga: list[dict] | None = None, cadastro=None) -> list:
+                    sancoes=None, suja=None, contratos_siga: list[dict] | None = None, cadastro=None,
+                    cadeia: list[dict] | None = None) -> list:
     """As regras determinísticas (`pericia_regras.avaliar`) com os insumos do SIAFE e da Receita — a MESMA conta no
     funil e no caminho normal do E11 (5/12/2026: antes só o funil, desligado, as via). `cadastro(cnpj)`: ver
     `cadastro_da_fonte`; sem ele, situação, idade e porte ficam INDISPONÍVEL."""
@@ -124,7 +158,7 @@ def regras_processo(fatos: list[dict], *, ob_paga: float | None, datas_ob: list[
     return PR.avaliar(fatos, ob_paga=ob_paga, datas_ob=datas_ob, cnpj=cnpj or cnpj_fato or alvo_sit, sancoes=sancoes,
                       suja=suja, obs_valores=obs_valores, situacao=cad.get("situacao"), obs_credor=obs_alvo,
                       abertura=cad.get("abertura"), porte=cad.get("porte"), pico_empresa=cad.get("pico"), cnae=cad.get("cnae"),
-                      contratos_siga=contratos_siga)
+                      contratos_siga=contratos_siga, cadeia=cadeia)
 
 
 def triar(resultados, *, ob_paga: float | None, chave: str) -> dict:
@@ -229,11 +263,12 @@ def periciar_funil(con, processo: str, juiz_sonnet, juiz_opus, *, fatos: list[di
                    datas_ob: list[str] | None = None, cnpj: str | None = None, cerebro: dict | None = None,
                    eixos: tuple[str, ...] | None = None, con_cap=None, sancoes=None, suja=None,
                    gravar: bool = True, obs_valores: list[float] | None = None,
-                   ob_por_credor: dict[str, list[str]] | None = None, cadastro=None) -> dict:
+                   ob_por_credor: dict[str, list[str]] | None = None, cadastro=None,
+                   cadeia: list[dict] | None = None) -> dict:
     from compliance_agent import pericia_regras as PR
     p = P.preparar(processo, fatos, eixos=eixos, con_cap=con_cap, textos_lidos={})
     rs = regras_processo(fatos, ob_paga=ob_paga, datas_ob=datas_ob, obs_valores=obs_valores,
-                         ob_por_credor=ob_por_credor, cnpj=cnpj, sancoes=sancoes, suja=suja, cadastro=cadastro)
+                         ob_por_credor=ob_por_credor, cnpj=cnpj, sancoes=sancoes, suja=suja, cadastro=cadastro, cadeia=cadeia)
     tri = triar(rs, ob_paga=ob_paga, chave=processo)
     regras = [r.como_dict() for r in rs]
     cerebro = cerebro if cerebro is not None else {"estado": P.INDISPONIVEL, "motivo": "não consultado"}

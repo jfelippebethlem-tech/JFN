@@ -311,3 +311,32 @@ def test_ob_contrato_usa_valor_do_siga_sem_fato_e_fica_pendente():
     assert PR.ob_acima_do_contrato([], 300000.0, siga).sinal is False               # controle negativo (≤ 1,25×)
     assert PR.ob_acima_do_contrato([], 546118.08, []).estado == PR.INDISPONIVEL      # sem registro: não afirma
     assert PR.ob_acima_do_contrato([], None, siga).estado == PR.INDISPONIVEL
+
+
+def _elo(fim, ne, **k):
+    return {"ob": "2026OB1", "credor": "11222333000181", "fim_competencia": fim, "ne": "2026NE1", "data_ne": ne,
+            "natureza": "339039", "reforco": False} | k
+
+
+def test_empenho_previo_pela_cadeia_do_siafe():
+    """Sem as datas nos fatos, a cadeia OB→NL→NE responde; não vira bandeira de efeito (caso 080001/038649/2026)."""
+    set26, out22 = date(2026, 9, 30), date(2026, 10, 22)
+    r = PR.empenho_previo([], [_elo(set26, out22)])
+    assert r.sinal is True and not PR.bandeiras([r]) and "SIAFE" in r.fonte and "2026-10-22" in r.resumo
+    assert PR.empenho_previo([], [_elo(set26, date(2026, 9, 1))]).sinal is False
+
+
+@pytest.mark.parametrize("cadeia", [
+    None, [], [_elo(date(2026, 9, 30), None)],                                                     # sem NE coletada
+    [_elo(date(2026, 9, 30), date(2026, 9, 1)), _elo(date(2026, 8, 31), None)],                     # cadeia parcial sem sinal
+    [_elo(date(2026, 9, 30), date(2026, 10, 22), natureza="319011")],                              # folha
+    [_elo(date(2026, 9, 30), date(2026, 10, 22), natureza="339092")],                              # exercício anterior
+    [_elo(date(2026, 9, 30), date(2026, 10, 22), natureza="334041")],                              # repasse
+    [_elo(date(2026, 9, 30), date(2026, 10, 22), credor="***.111.222-**")]])                       # pessoa física
+def test_cadeia_que_nao_mede_segue_indisponivel(cadeia):
+    r = PR.empenho_previo([], cadeia)
+    assert r.sinal is None and r.estado == PR.INDISPONIVEL
+
+
+def test_reforco_posterior_nao_e_falta_de_empenho():
+    assert PR.empenho_previo([], [_elo(date(2026, 9, 30), date(2026, 10, 22), reforco=True)]).sinal is False

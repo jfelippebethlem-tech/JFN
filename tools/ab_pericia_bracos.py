@@ -171,11 +171,12 @@ def _entrada(P, processo: str):
         modelo = P.modelo_da_triagem(processo, fonte)
         datas_ob, obs_valores = FUNIL.datas_ob_siafe(processo, fonte), FUNIL.valores_ob_siafe(processo, fonte)
         ob_por_credor = FUNIL.ob_por_credor_siafe(processo, fonte)
+        cadeia = FUNIL.cadeia_empenho_siafe(processo, fonte)
     finally:
         fonte.close()
     fatos = P.fatos_pg(processo, None)
     regras = FUNIL.regras_processo(fatos, ob_paga=ob, datas_ob=datas_ob, obs_valores=obs_valores,
-                                   ob_por_credor=ob_por_credor, cnpj=None,
+                                   ob_por_credor=ob_por_credor, cnpj=None, cadeia=cadeia,
                                    cadastro=functools.partial(FUNIL.cadastro_da_fonte, os.environ.get(E8.ENV_FONTE)),
                                    contratos_siga=(ficha.get("vigencia") or {}).get("contratos"))
     cap = E8._conectar_captura({})
