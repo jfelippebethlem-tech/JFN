@@ -34,6 +34,8 @@ from collections import defaultdict
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+import yaml
+
 from compliance_agent import tac_pago as TP
 from compliance_agent.dominio import processo_id as PID
 from compliance_agent.dominio.pagamento import ob_paga_sql
@@ -389,18 +391,32 @@ def com_cnpj(con: sqlite3.Connection, ts: list[dict]) -> None:
         t["cnpj"] = re.sub(r"\D", "", t["cnpj"] or "") or de.get(t["chave"])
 
 
-def apurar(con: sqlite3.Connection) -> dict:
+def conferidos(achados: list[dict], lidos: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(achados que ficam, explicados) segundo `config/tac_conferidos.yaml`. O registro só vale se cobre TODOS os processos."""
+    ficam, explicados = [], []
+    for a in achados:
+        ps = {t["processo"] for t in a["termos"]}
+        x = next((x for x in lidos if x["regra"] == a["regra"] and ps <= set(x["processos"])), None)
+        if x:
+            a["texto"] += f" Lido nos autos em {x['em']:%d/%m/%Y}: {x['nota']}"
+        (explicados if x and x["resultado"] == "explicado" else ficam).append(a)
+    return ficam, explicados
+
+
+def apurar(con: sqlite3.Connection, lidos: list[dict] | None = None) -> dict:
     ts = termos(con)
     com_cnpj(con, ts)
     pagos = pagamentos(con, {t["processo"] for t in ts})
     achados = repetidos(ts, pagos) + do_processo(ts, pagos) + divida_antiga(ts) + contrato_vigente(con, ts) + da_empresa(con, ts)
+    lidos = yaml.safe_load((RAIZ / "config" / "tac_conferidos.yaml").read_text(encoding="utf-8")) if lidos is None else lidos
+    achados, explicados = conferidos(achados, lidos)
     ordem = {"forte": 0, "medio": 1, "a_conferir": 2}
     achados.sort(key=lambda a: (ordem[a["nivel"]], -a["valor"]))
     cob = {"termos": len(ts), "com_periodo": sum(bool(t["periodo"]) for t in ts), "com_unidade": sum(bool(t["unidade"]) for t in ts),
            "com_cnpj": sum(bool(t["cnpj"]) for t in ts), "com_assinatura": sum(bool(t["assinado"]) for t in ts),
            "com_ob_paga": sum(bool(_do_credor(t, pagos.get(t["processo"], []))) for t in ts)}
     por = {r: {"casos": sum(a["regra"] == r for a in achados), "valor": round(sum(a["valor"] for a in achados if a["regra"] == r), 2)} for r in NIVEL}
-    return {"gerado_em": datetime.now(timezone.utc).isoformat(timespec="seconds"), "cobertura": cob, "por_regra": por, "achados": achados}
+    return {"gerado_em": datetime.now(timezone.utc).isoformat(timespec="seconds"), "cobertura": cob, "por_regra": por, "achados": achados, "explicados": explicados}
 
 
 def main(argv: list[str] | None = None) -> int:

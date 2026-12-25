@@ -1,0 +1,12 @@
+# Achados de TAC já lidos nos autos. `explicado` sai da lista e do total; `confirmado` fica, com a nota da leitura.
+# Vale para a mesma regra e só enquanto o achado não ganhar processo que não esteja aqui (termo novo reabre a dúvida).
+- {regra: dois_termos_no_mes, processos: [080002/032987/2026, 080002/032931/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'Salus, HEC, outubro/2026: a NF 289 (R$ 76.901,81) é a equipe de transplante renal; a NF 288 (R$ 1.734.843,13), as demais especialidades.'}
+- {regra: dois_termos_no_mes, processos: [080002/002043/2026, 080002/001855/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'Bravo, janeiro/2026: a NF 0092 é do SAMU e a NF 0093 é do transporte inter-hospitalar (TIH).'}
+- {regra: dois_termos_no_mes, processos: [080002/021287/2026, 080002/023666/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'Eco Rio, HECC, julho/2026: a NF 356 (R$ 1.006.776,13) é o CTI; a NF 359 (R$ 1.968.672,33), o resto do hospital, sem intensivistas na planilha.'}
+- {regra: pago_sem_assinatura, processos: [080002/011591/2026], resultado: confirmado, em: 2026-12-25,
+   nota: 'OB 2026OB25992 emitida em 08/07/2026; o diretor assinou o termo em 09/07/2026, às 12h53, e a cláusula quinta só dá efeitos «a partir da presente data».'}
+- {regra: contrato_vigente, processos: [080002/024703/2025], resultado: confirmado, em: 2026-12-25,
+   nota: 'O contrato 344/2024 foi assinado em 01/10/2024 por um ano, e o termo indeniza 26 a 30/09/2025 como serviço «sem cobertura contratual» (Parecer 2404).'}

@@ -330,3 +330,21 @@ def test_contrato_rescindido_nao_prova_cobertura(con):
     assert "contrato_vigente" in regras(con)                                                             # rescindido depois do serviço
     con.execute("UPDATE contrato_aditivo SET data_assinatura = '2026-01-05'")
     assert "contrato_vigente" not in regras(con)                                                         # fim real desconhecido (JP)
+
+
+def test_achado_lido_nos_autos_sai_do_total_ou_leva_a_nota():
+    from datetime import date
+    a = lambda regra, *ps: {"regra": regra, "texto": "x.", "termos": [{"processo": p} for p in ps]}  # noqa: E731
+    lidos = [{"regra": "dois_termos_no_mes", "processos": ["1", "2"], "resultado": "explicado", "em": date(2026, 12, 25), "nota": "equipes"},
+             {"regra": "pago_sem_assinatura", "processos": ["3"], "resultado": "confirmado", "em": date(2026, 12, 25), "nota": "OB antes"}]
+    ficam, fora = T.conferidos([a("dois_termos_no_mes", "1", "2"), a("dois_termos_no_mes", "1", "2", "9"), a("pago_sem_assinatura", "3"),
+                                a("pago_em_dobro", "1", "2")], lidos)
+    assert [len(x["termos"]) for x in fora] == [2]
+    assert [x["texto"] for x in ficam] == ["x.", "x. Lido nos autos em 25/12/2026: OB antes", "x."]     # processo novo reabre
+
+
+def test_registro_das_conferencias_e_valido():
+    import yaml
+    for x in yaml.safe_load((T.RAIZ / "config" / "tac_conferidos.yaml").read_text(encoding="utf-8")):
+        assert x["regra"] in T.NIVEL and x["resultado"] in ("explicado", "confirmado") and x["nota"] and f"{x['em']:%Y}"
+        assert all(isinstance(p, str) and p.count("/") == 2 for p in x["processos"])
