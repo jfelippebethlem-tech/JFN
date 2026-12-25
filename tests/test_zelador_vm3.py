@@ -36,6 +36,14 @@ def test_limpeza_que_nao_resolve_e_falha_e_nao_concluido():
     assert rc == 2 and rel["disco_pct_depois"] == 92
 
 
+def test_acima_da_meta_sem_pressao_espera_a_proxima_hora():
+    """25/12/2026: 61% → 61% repetido 5 vezes em uma hora (cada volta apagando o cache do npm) até a quarentena; quem envia é o
+    zelador que roda nela, e naquela manhã levou o disco de 62,9% a 49,7%. Falha é ficar sob pressão (80%)."""
+    rc, rel = Z.rodar(True, 60, falso([(63, 76_000_000_000), (64, 76_000_000_000)], []), lambda: 9)
+    assert rc == 75 and rel["agiu"] and "próxima" in rel["motivo"]
+    assert Z.rodar(True, 60, falso([(80, 40_000_000_000), (80, 40_000_000_000)], []), lambda: 9)[0] == 2
+
+
 def test_inacessivel_e_adiado_e_ensaio_nao_limpa():
     assert Z.rodar(True, 80, falso([], []))[0] == 75
     ch = []

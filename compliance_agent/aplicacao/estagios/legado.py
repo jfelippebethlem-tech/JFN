@@ -10,7 +10,7 @@ handler(payload, ctx):
     horário (ex.: a data do DOERJ); `payload.desde` (job de religação, O9.0) vira `JFN_DESDE` no ambiente;
   · rotina inativa ⇒ ErroPermanente (quarentena, com o `bloqueio` do yaml); nó fora de `nos` ⇒ falha transitória;
   · `condicao.dia_semana_iso` falsa hoje ⇒ "pulado" declarado (o `[ "$(date +%u)" = 7 ] &&` do cron antigo);
-  · trava por rotina (flock não bloqueante, o MESMO arquivo que o cron/despachante usavam) ocupada ⇒ transitória;
+  · trava por rotina (flock não bloqueante, o MESMO arquivo que o cron/despachante usavam) ocupada ⇒ adiada, sem gastar tentativa;
   · cada passo roda em grupo de processos próprio, saída anexada a data/logs/fluxo/<rotina>.log, teto `timeout_s`;
   · qualquer rc ≠ 0 ou teto estourado ⇒ falha transitória (o motor faz backoff e, esgotado, quarentena).
 efeito(payload, ctx, resultado) — roda em OUTRO processo e relê o mundo: rc==0 de todos os passos E o trecho do log
@@ -47,7 +47,7 @@ RC_ADIADO = 75   # EX_TEMPFAIL: contrato das rotinas (padroes_no_itcampo.sh, dos
 
 
 class FalhaTransitoria(RuntimeError):
-    """Tentar de novo pode dar certo (trava ocupada, rc ≠ 0, teto de tempo)."""
+    """Tentar de novo pode dar certo (rc ≠ 0, teto de tempo)."""
 
 
 ENV_DESDE = "JFN_DESDE"      # data ISO da parada: a coleta que sabe ler isto recupera a lacuna (a que não sabe ignora)
@@ -171,7 +171,8 @@ def handler(payload: dict, ctx: Contexto) -> Resultado:
         try:
             fcntl.flock(trava, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise FalhaTransitoria(f"trava {trava_p.name} ocupada (a rotina já roda fora deste job)") from None
+            # 25/12/2026: contava como falha, e a rotina que divide a trava com outra de 1 a 5 h ia à quarentena em 40 min
+            raise Adiado(f"trava {trava_p.name} ocupada (a rotina já roda fora deste job)") from None
         env = montar_env(r)
         if payload.get("desde"):                         # religação (O9.0): E1 recupera a lacuna desde a parada
             env[ENV_DESDE] = str(payload["desde"])
