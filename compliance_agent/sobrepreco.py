@@ -20,6 +20,10 @@ _EP_MATERIAL = "/1_consultarMaterial"
 _EP_SERVICO = "/2_consultarServico"
 
 
+class FonteForaDoAr(RuntimeError):
+    """A fonte de preços não respondeu: não é "item sem amostra", e meia amostra não vira mediana."""
+
+
 async def _coletar_precos(codigo: int, servico: bool, max_paginas: int) -> list[float]:
     ep = _EP_SERVICO if servico else _EP_MATERIAL
     precos: list[float] = []
@@ -30,10 +34,10 @@ async def _coletar_precos(codigo: int, servico: bool, max_paginas: int) -> list[
                 r = await client.get(f"{_BASE}{ep}", params=params,
                                      headers={"User-Agent": "JFN-Compliance/2.0"})
                 if r.status_code != 200 or "json" not in r.headers.get("content-type", ""):
-                    break
+                    raise FonteForaDoAr(f"HTTP {r.status_code} na página {pagina}")
                 res = (r.json() or {}).get("resultado") or []
-            except Exception:
-                break
+            except (httpx.HTTPError, ValueError, AttributeError) as exc:
+                raise FonteForaDoAr(f"{type(exc).__name__} na página {pagina}") from exc
             if not res:
                 break
             for it in res:
@@ -71,18 +75,22 @@ def _classificar(pct: float, n_amostra: int = 999, iqr_ratio: float | None = Non
 
 
 async def sobrepreco(codigo_catmat: int, valor_pago: Optional[float] = None,
-                     servico: bool = False, max_paginas: int = 2) -> dict:
+                     servico: bool = False, max_paginas: int = 10) -> dict:
     """Compara um valor pago com a mediana de referência do item (CATMAT/CATSER).
 
     Retorna {ok, codigo, servico, n_amostra, mediana_ref, p25, p75, valor_pago, pct,
     classificacao, fonte}. Se sem amostra: mediana_ref=None, fonte='INDISPONÍVEL'.
     """
-    precos = await _coletar_precos(int(codigo_catmat), servico, max_paginas)
+    motivo = "sem amostra no Compras Dados Abertos para este CATMAT/CATSER"
+    try:
+        precos = await _coletar_precos(int(codigo_catmat), servico, max_paginas)
+    except FonteForaDoAr as exc:
+        precos, motivo = [], f"Compras Dados Abertos não respondeu ({exc}); tente de novo"
     if not precos:
         return {
             "ok": True, "codigo": codigo_catmat, "servico": servico, "n_amostra": 0,
             "mediana_ref": None, "valor_pago": valor_pago, "pct": None, "classificacao": "—",
-            "fonte": "INDISPONÍVEL: sem amostra no Compras Dados Abertos para este CATMAT/CATSER",
+            "fonte": f"INDISPONÍVEL: {motivo}",
         }
     mediana = statistics.median(precos)
     quantis = statistics.quantiles(precos, n=4) if len(precos) >= 4 else [mediana, mediana, mediana]
@@ -98,6 +106,7 @@ async def sobrepreco(codigo_catmat: int, valor_pago: Optional[float] = None,
         "iqr_ratio": iqr_ratio, "amostra_suficiente": len(precos) >= _MIN_AMOSTRA,
         "valor_pago": valor_pago, "pct": pct,
         "classificacao": _classificar(pct, n_amostra=len(precos), iqr_ratio=iqr_ratio),
-        "fonte": "Compras Dados Abertos (pesquisa de preço por CATMAT/CATSER)",
+        "fonte": "Compras Dados Abertos (pesquisa de preço por CATMAT/CATSER)"
+                 + (f" — só os {max_paginas * 100} primeiros preços" if len(precos) >= max_paginas * 95 else ""),
         "_nota": "Indício a verificar (especificação/quantidade/região podem justificar diferença), nunca acusação.",
     }

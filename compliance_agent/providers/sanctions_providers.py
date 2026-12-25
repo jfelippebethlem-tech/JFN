@@ -34,13 +34,13 @@ class PortalTransparenciaCEIS:
         self._rl.aguardar()
         key = os.getenv("PORTAL_TRANSPARENCIA_KEY", "").strip()
         try:
-            params = {"pagina": 1, "codigoSancionado": c}
-            r = httpx.get("https://api.portaldatransparencia.gov.br/api-de-dados/ceis",
-                          params=params, headers={"chave-api-dados": key}, timeout=20)
-            if r.status_code == 200:
-                lst = r.json()
-                return Resultado(True, {"fonte_lista": "CEIS/CNEP", "n": len(lst), "sancoes": lst},
-                                 self.id, agora_iso())
-            return Resultado(False, None, self.id, agora_iso(), "INDISPONIVEL", f"HTTP {r.status_code}")
+            lst = []
+            for lista in ("ceis", "cnep"):      # dizia "CEIS/CNEP" e só consultava o CEIS
+                r = httpx.get(f"https://api.portaldatransparencia.gov.br/api-de-dados/{lista}",
+                              params={"pagina": 1, "codigoSancionado": c}, headers={"chave-api-dados": key}, timeout=20)
+                if r.status_code != 200:
+                    return Resultado(False, None, self.id, agora_iso(), "INDISPONIVEL", f"{lista.upper()}: HTTP {r.status_code}")
+                lst += r.json()
+            return Resultado(True, {"fonte_lista": "CEIS/CNEP", "n": len(lst), "sancoes": lst}, self.id, agora_iso())
         except Exception as e:  # noqa: BLE001
             return Resultado(False, None, self.id, agora_iso(), "INDISPONIVEL", str(e)[:80])

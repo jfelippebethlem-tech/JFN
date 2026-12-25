@@ -56,6 +56,11 @@ def materializar(itens: list[dict] | None = None) -> dict:
     itens = itens if itens is not None else baixar()
     con = sqlite3.connect(DB, timeout=120)
     con.execute("PRAGMA busy_timeout=120000")
+    tinha = con.execute("SELECT count(*) FROM siga_sancoes").fetchone()[0] if con.execute(
+        "SELECT 1 FROM sqlite_master WHERE name='siga_sancoes'").fetchone() else 0
+    if not itens or len(itens) < tinha // 2:        # resposta vazia do portal não é «ninguém sancionado»
+        con.close()
+        raise RuntimeError(f"SIGA devolveu {len(itens)} sanções e a base tem {tinha}: tabela mantida")
     agora = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with con:
         con.execute("DROP TABLE IF EXISTS siga_sancoes_novo")

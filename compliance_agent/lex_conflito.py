@@ -272,7 +272,7 @@ def socios_agentes_publicos(cnpj: str) -> list[dict]:
     con = sqlite3.connect(f"file:{_DB}?mode=ro", uri=True, timeout=30)
     try:
         rows = con.execute("SELECT nome_socio, cargo, vinculo, orgao, origem, doc_socio FROM agente_publico_societario "
-                           "WHERE cnpj_basico=? LIMIT 20", (raiz,)).fetchall()
+                           "WHERE cnpj_basico=?", (raiz,)).fetchall()
         selos = _identidade_socio_folha(con, [(r[0], r[5]) for r in rows if r[4] == "folha_estado"])
     except sqlite3.Error as exc:
         logger.debug("agente_publico_societario indisponível para %s: %s", raiz, exc)
@@ -352,14 +352,15 @@ def tacs_do_fornecedor(cnpj: str | None, nome: str | None) -> list[dict]:
             cond.append("upper(fornecedor) LIKE ?"); args.append(f"%{toks[0]}%")
         rows = con.execute(
             "SELECT data_doe, numero_tac, orgao, valor, processo, fornecedor FROM doerj_tac WHERE " + " OR ".join(cond) +
-            " ORDER BY data_doe LIMIT 400", args).fetchall()
+            # sem LIMIT: cortava antes de conferir o nome e sumia com os TAC mais novos
+            " ORDER BY data_doe", args).fetchall()
     except sqlite3.Error as exc:
         logger.debug("doerj_tac indisponível para %s: %s", cnpj, exc)
         return []
     finally:
         con.close()
     rows = [r for r in rows if all(t in _norm_nome(r[5] or "") for t in toks)] if toks else rows
-    return [{"data": r[0], "numero": r[1] or "", "orgao": r[2] or "", "valor": r[3], "processo": r[4] or ""} for r in rows[:200]]
+    return [{"data": r[0], "numero": r[1] or "", "orgao": r[2] or "", "valor": r[3], "processo": r[4] or ""} for r in rows]
 
 
 def _moeda(v: float) -> str:
@@ -376,7 +377,7 @@ def sinais_tac_do_fornecedor(nome: str | None) -> list[dict]:
     try:
         rows = con.execute(
             "SELECT sinal, grau, detalhe, fornecedor FROM doerj_tac_sinal WHERE sinal NOT IN ('sem_sinal','cnpj_nao_localizado') "
-            "AND upper(fornecedor) LIKE ? ORDER BY grau <> '🔴', sinal LIMIT 40", (f"%{toks[0]}%",)).fetchall()
+            "AND upper(fornecedor) LIKE ? ORDER BY grau <> '🔴', sinal", (f"%{toks[0]}%",)).fetchall()
         rows = [r for r in rows if all(t in _norm_nome(r[3] or "") for t in toks)][:8]
     except sqlite3.Error as exc:
         logger.debug("doerj_tac_sinal indisponível: %s", exc)

@@ -47,13 +47,13 @@ async def buscar_historico(
     Retorna lista de publicações encontradas; falha vira [] com log (contrato fixado nos testes).
     Quem vai AFIRMAR ausência a partir do resultado usa `_buscar_medido`.
     """
-    _, gazettes = await _buscar_medido(termo, desde, ate, max_resultados)
+    _, gazettes, _ = await _buscar_medido(termo, desde, ate, max_resultados)
     return gazettes
 
 
 async def _buscar_medido(termo: str, desde: Optional[date], ate: Optional[date],
-                         max_resultados: int) -> tuple[bool, list[dict]]:
-    """(ok, gazettes). ok=False = a API não respondeu o que devia — INDISPONÍVEL, não "0 publicações"."""
+                         max_resultados: int) -> tuple[bool, list[dict], int]:
+    """(ok, gazettes, total na fonte). ok=False = a API não respondeu o que devia — INDISPONÍVEL, não "0 publicações"."""
     params = {
         "querystring": termo,
         "territory_ids": RJ_TERRITORY,
@@ -72,12 +72,14 @@ async def _buscar_medido(termo: str, desde: Optional[date], ate: Optional[date],
                                  headers={"User-Agent": "JFN-Compliance/1.0"})
             # 200 com HTML = SPA/erro de rota: não engolir calado (foi assim que o coletor morreu).
             if r.status_code == 200 and "json" in r.headers.get("content-type", ""):
-                return True, r.json().get("gazettes", [])
+                corpo = r.json()
+                gazettes = corpo.get("gazettes", [])
+                return True, gazettes, max(int(corpo.get("total_gazettes") or 0), len(gazettes))
             logging.warning("QueridoDiario: resposta inesperada %s %s",
                             r.status_code, r.headers.get("content-type"))
     except Exception as e:
         logging.warning("QueridoDiario indisponível: %s", e)
-    return False, []
+    return False, [], 0
 
 
 async def historico_empresa(cnpj_ou_nome: str, anos: int = 3) -> dict:
@@ -89,7 +91,7 @@ async def historico_empresa(cnpj_ou_nome: str, anos: int = 3) -> dict:
     VM-1 nem do it-campo (`tools/desmascarar_cpf_externo.py`), ou seja, era o caso comum.
     """
     desde = date.today() - timedelta(days=365 * anos)
-    ok, resultados = await _buscar_medido(cnpj_ou_nome, desde, None, 20)
+    ok, resultados, total = await _buscar_medido(cnpj_ou_nome, desde, None, 100)
     if not ok:
         raise RuntimeError("Querido Diário indisponível — histórico do DOERJ não consultado")
 
@@ -117,9 +119,11 @@ async def historico_empresa(cnpj_ou_nome: str, anos: int = 3) -> dict:
 
     return {
         "termo": cnpj_ou_nome,
-        "total_publicacoes": len(resultados),
+        "total_publicacoes": total,
+        "lidas": len(resultados),
         "tipos": tipos,
-        "tem_sancao_historica": tipos.get("sancao", 0) > 0,
+        # None = não achei nas lidas, mas há publicação que não li: não é «sem sanção»
+        "tem_sancao_historica": True if tipos.get("sancao") else (None if total > len(resultados) else False),
         "excerpts": excerpts[:5],
     }
 

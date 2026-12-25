@@ -13,6 +13,7 @@ import httpx
 
 BASE = "https://api.portaldatransparencia.gov.br/api-de-dados"
 TIMEOUT = 20
+MAX_PAGINAS = 30
 
 
 def chave() -> str:
@@ -21,9 +22,21 @@ def chave() -> str:
 
 
 async def consultar(client: httpx.AsyncClient, endpoint: str, params: dict, chave_api: str) -> tuple[bool, list, str]:
-    """(ok, lista, motivo). ok=False → INDISPONÍVEL (não dá para afirmar nada). Só a 1ª página."""
+    """(ok, lista, motivo), todas as páginas. ok=False → INDISPONÍVEL (não dá para afirmar nada)."""
+    tudo: list = []
+    for pagina in range(1, MAX_PAGINAS + 1):
+        ok, lote, motivo = await _pagina(client, endpoint, {**params, "pagina": pagina}, chave_api)
+        if not ok:
+            return False, [], motivo
+        tudo += lote
+        if len(lote) < 10:          # a página da API tem 15 ou mais; menos de 10 é a última
+            return True, tudo, ""
+    return False, [], f"mais de {MAX_PAGINAS} páginas: consulta ampla demais"
+
+
+async def _pagina(client: httpx.AsyncClient, endpoint: str, params: dict, chave_api: str) -> tuple[bool, list, str]:
     try:
-        r = await client.get(f"{BASE}/{endpoint}", params={**params, "pagina": 1},
+        r = await client.get(f"{BASE}/{endpoint}", params=params,
                              headers={"chave-api-dados": chave_api, "Accept": "application/json"},
                              timeout=TIMEOUT)
     except httpx.TimeoutException:

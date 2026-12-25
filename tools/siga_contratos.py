@@ -50,14 +50,14 @@ def parse_linha(row: list, cnpj: str) -> dict:
             "valor": _valor(str(r[4])), "modalidade": str(r[6]).strip(), "gestores": " | ".join(gestores)}
 
 
-def listar(cnpj: str, client: httpx.Client, por_pagina: int = 100, max_paginas: int = 10) -> list[dict]:
+def listar(cnpj: str, client: httpx.Client, por_pagina: int = 100) -> list[dict]:
+    """Todos os contratos do fornecedor; página que falha levanta (lista pela metade não é a lista)."""
     out, start = [], 0
-    for _ in range(max_paginas):
+    while True:
         r = client.post(f"{BASE}/Contrato/paginate.action",
                         data={"draw": 1, "start": start, "length": por_pagina, "orderColumn": 0, "orderDirection": "asc",
                               "cnpjFornecedor": fmt_cnpj(cnpj)}, timeout=90)
-        if r.status_code != 200:
-            break
+        r.raise_for_status()
         d = r.json()
         rows = d.get("data") or []
         out.extend(parse_linha(x, cnpj) for x in rows if isinstance(x, list))

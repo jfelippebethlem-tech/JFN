@@ -162,6 +162,9 @@ def coletar_termo(termo: str, *, ano_min: int = 2021, max_paginas: int = 5,
     """
     db.inicializar(db_path)
     con = db.conectar(db_path)
+    # o ano filtra no servidor: filtrado depois de baixar, ato antigo gastava as páginas
+    anos = anos or list(range(ano_min, datetime.now().year + 1))
+    total, vistos = None, 0
     gravadas = 0
     processos_todos: list[str] = []
     por_tipo: dict[str, int] = {}
@@ -169,8 +172,10 @@ def coletar_termo(termo: str, *, ano_min: int = 2021, max_paginas: int = 5,
     try:
         for p in range(max_paginas):
             res = buscar(termo, pagina=p, exata=exata, anos=anos, client=client)
+            total = res["total"]
             if not res["hits"]:
                 break
+            vistos += len(res["hits"])
             for hit in res["hits"]:
                 if hit["ano"] and hit["ano"] < ano_min:
                     continue
@@ -200,6 +205,7 @@ def coletar_termo(termo: str, *, ano_min: int = 2021, max_paginas: int = 5,
     procs_unicos = list(dict.fromkeys(processos_todos))
     return {
         "termo": termo, "ano_min": ano_min, "paginas": max_paginas,
+        "total_na_fonte": total, "lidas": vistos,       # lidas < total: a busca parou no teto de páginas
         "gravadas": gravadas, "com_processo": sum(1 for _ in procs_unicos),
         "processos": procs_unicos, "por_tipo": por_tipo,
     }
@@ -266,7 +272,7 @@ def sweep_contratacao(*, anos: Optional[list[int]] = None, ano_min: int = 2024,
         except (httpx.HTTPError, OSError, ValueError, sqlite3.Error) as exc:
             por_termo[termo] = {"erro": f"{type(exc).__name__}: {exc}"}
             continue
-        por_termo[termo] = {"gravadas": r["gravadas"], "por_tipo": r["por_tipo"]}
+        por_termo[termo] = {"gravadas": r["gravadas"], "total_na_fonte": r["total_na_fonte"], "lidas": r["lidas"], "por_tipo": r["por_tipo"]}
         gravadas += r["gravadas"]
         procs.update(r["processos"])
         for t, n in r["por_tipo"].items():

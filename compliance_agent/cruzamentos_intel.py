@@ -1607,13 +1607,13 @@ def corrida_dezembro(db_path: str | None = None, min_total: float = 2_000_000,
                    FROM ob_orcamentaria_siafe WHERE {_ob_paga(con)} AND length(credor)=14 AND valor>0 AND {_SQL_NAO_PUBLICO}
                    GROUP BY credor HAVING tot >= ?)
         SELECT credor, nome, tot, dez, n_obs FROM t WHERE dez >= ? * tot
-        ORDER BY tot DESC LIMIT ?""", (min_total, min_share, limite)).fetchall()
+        ORDER BY tot DESC""", (min_total, min_share)).fetchall()
         achados = [{
             "cnpj": r["credor"], "nome": r["nome"],
             "cnpj_fmt": (f"{r['credor'][:2]}.{r['credor'][2:5]}.{r['credor'][5:8]}/{r['credor'][8:12]}-{r['credor'][12:]}"),
             "total": r["tot"], "dezembro": r["dez"], "share": round(r["dez"] / r["tot"], 2) if r["tot"] else 0,
             "n_obs": r["n_obs"]} for r in rows]
-        return {"ok": True, "achados": achados, "n": len(achados),
+        return {"ok": True, "achados": achados[:limite], "n": len(achados),
                 "explicacao": ("Fornecedor que recebeu a maior parte do ano em DEZEMBRO. Concentração "
                                "no fim do exercício é red-flag de 'corrida do empenho' — verba usada às "
                                "pressas antes de perder o orçamento, terreno fértil para dispensa e "
