@@ -3,6 +3,8 @@
 de honestidade (insumo ausente = INDISPONÍVEL, nunca 'sem sinal'; ausência de peça nunca é bandeira — R1)."""
 from datetime import date
 
+import pytest
+
 from compliance_agent import pericia_regras as PR
 
 
@@ -23,6 +25,16 @@ def test_datas_e_valores_em_formato_dos_autos():
     assert PR.data_de("31/02/26") is None                 # data impossível não vira data
     assert PR.valor_de("R$ 1.127.083,91") == 1127083.91
     assert PR.valor_de("sem valor") is None               # ausência ≠ 0
+
+
+@pytest.mark.parametrize("texto,valor", [
+    ("R$ 15000,00", 15000.0), ("R$24384,34", 24384.34), ("1127083,91", 1127083.91),          # sem ponto de milhar
+    ("R$ 341,785.47", 341785.47), ("16,360,472.80", 16360472.80), ("R$ 7.90", 7.90),         # planilha em inglês
+    ("12000,0000", 12000.0), ("R$ 65.625,015", 65625.015), ("0,87", 0.87), ("R$ 1.518,00 (mensal)", 1518.0),
+    ("12.10.2026", None), ("1.234", None), ("item 3.10 do edital", None), ("1,234", None)])
+def test_valor_e_lido_inteiro_em_qualquer_grafia(texto, valor):
+    """25/12/2026: 3.531 fatos sem ponto de milhar e 30.906 em grafia inglesa eram lidos pelo pedaço."""
+    assert PR.valor_de(texto) == valor
 
 
 # ── R_REGIME ──

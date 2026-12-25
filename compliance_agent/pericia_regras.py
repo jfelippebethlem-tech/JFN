@@ -26,7 +26,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date
 
 VERIFICADO, PENDENTE, INDISPONIVEL = "VERIFICADO", "PENDENTE", "INDISPONIVEL"
-VERSAO = "pr-6"   # pr-6 (5/12): R_OB_CONTRATO usa o valor registrado no SIGA quando os fatos não trazem o do contrato; pr-2 (29/11): datas aa + R_EMPENHO_PREVIO (O2); pr-3: R_SITUACAO_NA_DATA (F4); pr-4: R_IDADE_FORNECEDOR (F2); pr-5: R_PORTE_FATURAMENTO (F3)
+VERSAO = "pr-7"   # pr-7 (25/12): valor sem ponto de milhar ou em grafia inglesa é lido inteiro; pr-6 (5/12): R_OB_CONTRATO usa o valor registrado no SIGA quando os fatos não trazem o do contrato; pr-2 (29/11): datas aa + R_EMPENHO_PREVIO (O2); pr-3: R_SITUACAO_NA_DATA (F4); pr-4: R_IDADE_FORNECEDOR (F2); pr-5: R_PORTE_FATURAMENTO (F3)
 
 # ── fontes normativas (texto literal; cópias com md5 em ~/vault/fontes/juridicas/, como em dominio/regime.py) ──
 FONTE_L4320_62 = ("Lei 4.320/1964, art. 62: \"O pagamento da despesa só será efetuado quando ordenado após sua "
@@ -45,7 +45,10 @@ _MESES = {m: i + 1 for i, m in enumerate(("janeiro", "fevereiro", "marco", "abri
 _RX_DMY = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b")
 _RX_DMY2 = re.compile(r"(?<![\d/.-])(\d{1,2})[/.-](\d{1,2})[/.-](\d{2})(?![\d/.-])")
 _RX_EXT = re.compile(r"\b(\d{1,2})º?\s+de\s+([a-zç]+)\s+de\s+(\d{4})\b", re.I)
-_RX_VALOR = re.compile(r"(\d{1,3}(?:\.\d{3})*,\d{2})")
+# '1.234,56' e '1234,56'; '1,234.56' (planilha em inglês); o lookbehind impede ler só o fim de um número maior
+_RX_VALOR = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+,\d{2,}|\d+,(?:\d{4}|\d{2}))(?!\d|[.,]\d)")
+_RX_VALOR_US = re.compile(r"(?<![\d.,])(\d{1,3}(?:,\d{3})+\.\d{2})(?!\d|[.,]\d)")
+_RX_VALOR_PONTO = re.compile(r"(?:R\$)?\s*(\d+\.\d{2})")          # só a célula inteira: 'R$ 7.90'; no meio do texto pode ser data ou item
 
 
 def data_de(v) -> date | None:
@@ -70,9 +73,13 @@ def data_de(v) -> date | None:
 
 
 def valor_de(v) -> float | None:
-    """'R$ 1.127.083,91' | '1.127.083,91' → float; sem valor → None (ausência ≠ 0)."""
-    m = _RX_VALOR.search(str(v or ""))
-    return float(m[1].replace(".", "").replace(",", ".")) if m else None
+    """'R$ 1.127.083,91' | '1127083,91' | '1,127,083.91' → float; sem valor → None (ausência ≠ 0). Até 25/12/2026 só lia a
+    1ª grafia e pegava o PEDAÇO que cabia nas outras: '15000,00' virava 0,00 e '341,785.47' virava 341,78."""
+    s = str(v or "").strip()
+    if m := _RX_VALOR.search(s):
+        return float(m[1].replace(".", "").replace(",", "."))
+    m = _RX_VALOR_US.search(s) or _RX_VALOR_PONTO.fullmatch(s)
+    return float(m[1].replace(",", "")) if m else None
 
 
 @dataclass(frozen=True)
