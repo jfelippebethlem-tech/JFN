@@ -84,6 +84,9 @@ def por_empresa(fonte: sqlite3.Connection) -> dict:
 
 MESES_CADEIA = 6
 _RX_PERIODO = re.compile(r"PERIODO DE\s*(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})\s*(?:ATE|A|E|-)?\s*(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})")
+_MESES = ("JANEIRO", "FEVEREIRO", "MARCO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO")
+_RX_QUANDO = re.compile(r"\b(?:PERIODOS?|COMPETENCIAS?|MES(?:ES)?)\b(.{4,170}?(?=,? CONFORME|,? SEM (?:A )?(?:DEVIDA )?COBERTURA|,? PARA |,? APOS |,? EM DECORR|, TENDO|$)|.{4,90})")
+_RX_QUANDO_PARTE = re.compile(rf"(?<![\d/.])(?:(\d{{1,2}})[/.])?(\d{{1,2}})[/.](20\d{{2}}|\d{{2}})(?![\d/.]\d)|\b({'|'.join(_MESES)})\b|(?<![\d.-])(20\d{{2}})(?!\d)")
 _RX_UNIDADE = re.compile(r"\bPARA (?:O |A |OS |AS )?(.{3,110}?),? (?:NO|DURANTE O|REFERENTE AO) (?:PERIODO|MES)")
 _RX_SIGLA = re.compile(r"^(.*)\s*[-(]\s*([A-Z]{3,8})\)?$")
 
@@ -101,13 +104,43 @@ def _unidade(nome: str) -> tuple[str, str | None]:
     return nome, None
 
 
+def _cabe(ini: int, fim: int) -> tuple[int, int] | None:
+    return (ini, fim) if 2015 * 12 < ini and 0 <= fim - ini <= 12 else None
+
+
 def _periodo(objeto: str) -> tuple[int, int] | None:
     """(primeiro, último) mês do serviço, contados em meses desde o ano zero; None se o extrato não diz ou diz algo impossível."""
+    objeto = re.sub(r"/{2,}", "/", objeto)
     if not (m := _RX_PERIODO.search(objeto)):
-        return None
+        return next((p for m in _RX_QUANDO.finditer(objeto) if (p := _periodo_solto(m.group(1)))), None)
     _, mi, ai, _, mf, af = (int(x) for x in m.groups())
     ini, fim = (ai + 2000 * (ai < 100)) * 12 + mi - 1, (af + 2000 * (af < 100)) * 12 + mf - 1
-    return (ini, fim) if 1 <= mi <= 12 and 1 <= mf <= 12 and 2015 * 12 < ini and 0 <= fim - ini <= 12 else None
+    return _cabe(ini, fim) if 1 <= mi <= 12 and 1 <= mf <= 12 else None
+
+
+def _periodo_solto(t: str) -> tuple[int, int] | None:
+    """O período por extenso ou em data solta: «01 A 28 DE FEVEREIRO DE 2026», «MARCO/2021», «MESES DE FEVEREIRO A JUNHO/2024».
+    25/12/2026: só a data em números era lida, e 2.281 termos ficavam sem período (a Judkal, já punida ao servir, escapava).
+    Meses soltos com buraco no meio («JANEIRO, FEVEREIRO E JUNHO») não viram período: diriam serviço em mês que não houve."""
+    meses, ano = [], None
+    for m in reversed(list(_RX_QUANDO_PARTE.finditer(t))):            # de trás para a frente: o mês sem ano herda o ano seguinte
+        dia, mes_n, ano_n, nome, so_ano = m.groups()
+        if so_ano:
+            ano = int(so_ano)
+        elif nome and ano:
+            meses.append((ano * 12 + _MESES.index(nome), m.start()))
+        elif mes_n and 1 <= int(mes_n) <= 12:
+            ano = int(ano_n) + 2000 * (int(ano_n) < 100)
+            meses.append((ano * 12 + int(mes_n) - 1, m.start()))
+    if not meses:
+        return None
+    vistos = sorted({x for x, _ in meses})
+    ini, fim = vistos[0], vistos[-1]
+    if fim - ini + 1 > len(vistos):                                   # há buraco: só vale «de X a Y»
+        pos = sorted(p for _, p in meses)
+        if len(vistos) > 2 or not re.search(r"\b(?:A|AO|ATE)\b", t[pos[0]:pos[-1]]):
+            return None
+    return _cabe(ini, fim)
 
 
 def _mes(m: int) -> str:

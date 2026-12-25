@@ -204,3 +204,39 @@ def test_a_rota_diz_que_os_valores_nao_se_somam(monkeypatch, tmp_path):
     monkeypatch.setattr(R, "RAIZ", tmp_path)
     d = json.loads(R.api_doerj_tac_irregularidades().body)
     assert d["nao_somar"] == ["valor"] and "não se somam" in d["nota"]
+
+
+def test_punicao_posterior_ao_servico_nao_e_forte(con):
+    """25/12/2026, lido nos autos: IASE serviu de 30/11/2025 a 14/01/2026 e só foi punido em 23/06/2026; a Judkal já serviu punida."""
+    tac(con, 1, 1000.0)
+    ini = T.termos(con)[0]["periodo"][1] + 1
+    con.execute("INSERT INTO sancoes_federais VALUES ('CEIS','11111111000191','ALFA','Declaração de Inidoneidade sem prazo determinado',?,NULL,"
+                "'Controladoria-Geral da União','DF','LEI 8666 - ART. 87, IV','Todas as Esferas em todos os Poderes','FEDERAL',NULL)",
+                (f"{ini // 12}-{ini % 12 + 1:02d}-01",))
+    r = regras(con)
+    assert "sancionada" not in r and r["sancionada_depois"]["nivel"] == "a_conferir"
+
+
+@pytest.mark.parametrize("texto,esperado", [
+    ("LOCACAO DE VAN. PERIODO: 01 A 28 DE FEVEREIRO DE 2026.", (2026 * 12 + 1, 2026 * 12 + 1)),
+    ("PERIODO: 01 A 30 DE ABRIL DE 2026 E 01 A 31 DE MAIO DE 2026.", (2026 * 12 + 3, 2026 * 12 + 4)),
+    ("PARA UPA 24H MESQUITA, NO PERIODO DE JANEIRO/2022, CONFORME SOLICITADO", (2022 * 12, 2022 * 12)),
+    ("NOS MESES DE FEVEREIRO A JUNHO/2024.", (2024 * 12 + 1, 2024 * 12 + 5)),
+    ("NO PERIODO DE 18 DE DEZEMBRO DE 2020 A 17 DE JANEIRO DE 2021", (2020 * 12 + 11, 2021 * 12)),
+    ("NO PERIODO DE 01/05/2026 A 31//07/2026, CONFORME", (2026 * 12 + 4, 2026 * 12 + 6)),
+    ("AOS MESES DE JANEIRO, FEVEREIRO E JUNHO DE 2023", None),                    # houve buraco: não inventar os meses do meio
+    ("NO PERIODO DE MARCO E MAIO/2026.", None),
+    ("NOS TERMOS DA PORTARIA GM/MS 1.135/2023", None),
+    ("NO PERIODO DE 1O A 28 DE FEVEREIRO/2025, APOS O FIM DA VIGENCIA CONTRATUAL, " + "X" * 200, (2025 * 12 + 1, 2025 * 12 + 1)),
+])
+def test_periodo_por_extenso(texto, esperado):
+    from compliance_agent import tac_pago as TP
+    assert TP._periodo(texto) == esperado
+
+
+def test_ano_errado_no_extrato_nao_e_atraso(con):
+    tac(con, 1, 1000.0, m="01", a="2025", doe="2026-03-10", ass="01/03/2026")
+    ob(con, 1, 1000.0, "07/04/2026", comp="01/2026")
+    assert "pago_com_atraso" not in regras(con)
+    con.execute("UPDATE ob_orcamentaria_siafe SET competencia = '04/2026'")
+    assert "pago_com_atraso" in regras(con)

@@ -12,7 +12,8 @@ Dono: «se debruçar bem em destrinchar os tacs e verificar diversas irregularid
   contrato_vigente     havia contrato da mesma empresa e serviço, citando a MESMA unidade, valendo em todo o período indenizado
   contrato_paralelo    idem, sem o contrato dizer a unidade: por contrato, quanto a empresa recebeu por fora dele
   empresa_nova         a empresa tinha menos de um ano quando começou o serviço indenizado
-  sancionada           sanção que alcança o Estado do RJ valia na assinatura
+  sancionada           sanção que alcança o Estado do RJ já valia durante o serviço indenizado
+  sancionada_depois    valia na assinatura do termo, mas começou depois do serviço (ou o termo não diz o período)
   divida_antiga        o termo reconhece serviço terminado há mais de cinco anos (Decreto 20.910/1932: prescrição em cinco anos)
   pago_com_atraso      mais de um ano entre o fim do serviço e o primeiro pagamento
 
@@ -40,8 +41,8 @@ from compliance_agent.nome_empresa import nome_empresa
 
 RAIZ = Path(__file__).resolve().parents[1]
 NIVEL = {"pago_em_dobro": "forte", "sancionada": "forte", "pago_sem_assinatura": "medio", "contrato_vigente": "medio",
-         "divida_antiga": "medio", "meses_sem_termo": "medio", "contrato_paralelo": "a_conferir", "dois_termos_no_mes": "a_conferir", "empresa_nova": "a_conferir", "pago_com_atraso": "a_conferir"}
-ROTULO = {"pago_em_dobro": "Pago duas vezes", "sancionada": "Empresa punida na assinatura", "pago_sem_assinatura": "Pago antes de assinar",
+         "divida_antiga": "medio", "meses_sem_termo": "medio", "contrato_paralelo": "a_conferir", "dois_termos_no_mes": "a_conferir", "empresa_nova": "a_conferir", "pago_com_atraso": "a_conferir", "sancionada_depois": "a_conferir"}
+ROTULO = {"pago_em_dobro": "Pago duas vezes", "sancionada": "Empresa punida durante o serviço", "sancionada_depois": "Empresa punida só na assinatura", "pago_sem_assinatura": "Pago antes de assinar",
           "contrato_vigente": "Tinha contrato na mesma unidade", "divida_antiga": "Dívida com mais de 5 anos", "meses_sem_termo": "Meses pagos sem termo publicado",
           "contrato_paralelo": "Contrato em vigor, unidade a conferir", "dois_termos_no_mes": "Dois termos no mesmo mês",
           "empresa_nova": "Empresa com menos de um ano", "pago_com_atraso": "Pago mais de um ano depois"}
@@ -177,7 +178,8 @@ def do_processo(ts: list[dict], pagos: dict[str, list[dict]]) -> list[dict]:
             if casa and t["periodo"] and prim:
                 fim = t["periodo"][1]
                 dias = (prim - date(fim // 12, fim % 12 + 1, 28)).days
-                if dias > DIAS_ATRASO:
+                # mesmo mês, um ano depois na OB: o extrato errou o ano (Judkal: «janeiro de 2025», OB com competência 01/2026)
+                if dias > DIAS_ATRASO and meses != {fim + 12}:
                     out.append(_achado("pago_com_atraso", g, pago, f"Serviço até {TP._mes(fim)}, pago só em {prim:%d/%m/%Y} ({dias} dias).",
                                        "Ver quem segurou o processo e se houve juros ou reconhecimento de dívida de ano anterior.", obs))
     return out
@@ -283,7 +285,7 @@ def da_empresa(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
         if len(d) == 14 and d[:8] in raizes and veda_ente(s, "estadual", "RJ")["veda"]:
             sanc[d[:8]].append(s)
     nova: dict[str, list[dict]] = defaultdict(list)
-    punida: dict[str, list[tuple[dict, dict]]] = defaultdict(list)
+    punida: dict[tuple[str, str], list[tuple[dict, dict]]] = defaultdict(list)
     for t in ts:
         raiz = (t["cnpj"] or "")[:8]
         if not raiz:
@@ -296,14 +298,17 @@ def da_empresa(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
         for s in sanc.get(raiz, ()):
             i, f = _dia(s["data_inicio"]), _dia(s["data_fim"])
             if ref and i and i <= ref and (f is None or ref <= f):
-                punida[raiz].append((t, s))
+                # 25/12/2026: pagar serviço anterior à punição não é o mesmo que contratar empresa já punida
+                durante = t["periodo"] and t["periodo"][1] >= i.year * 12 + i.month - 1
+                punida[raiz, "sancionada" if durante else "sancionada_depois"].append((t, s))
                 break
     out = [_achado("empresa_nova", g, sum(t["valor"] for t in g), f"Empresa aberta em {abertura[r]:%d/%m/%Y}; {len(g)} termo(s) no primeiro ano de vida.",
                    "Ver a capacidade técnica exigida e de quem a empresa herdou o serviço.") for r, g in nova.items()]
-    for g in punida.values():
+    for (_, regra), g in punida.items():
         s = g[0][1]
-        out.append(_achado("sancionada", [t for t, _ in g], sum(t["valor"] for t, _ in g),
-                           f"{s['cadastro']}: {s['categoria']}, por {s['orgao']}, de {s['data_inicio']} a {s['data_fim'] or 'sem fim informado'}.",
+        out.append(_achado(regra, [t for t, _ in g], sum(t["valor"] for t, _ in g),
+                           f"{s['cadastro']}: {s['categoria']}, por {s['orgao']}, de {s['data_inicio']} a {s['data_fim'] or 'sem fim informado'}."
+                           + (" O serviço indenizado é anterior à punição, ou o termo não diz o período." if regra == "sancionada_depois" else ""),
                            "Conferir na publicação se a sanção alcança o Estado do RJ e se estava suspensa por decisão judicial."))
     return out
 
