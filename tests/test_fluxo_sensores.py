@@ -5,6 +5,7 @@ As partes de PG rodam SEMPRE num esquema temporário (tests/fluxo_pg.py) — nun
 import json
 import math
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -319,6 +320,52 @@ def test_rotina_que_falha_todo_dia_ou_fica_presa_aparece(con):
     con.execute("INSERT INTO jobs(tipo, chave, estado, concluido_em) VALUES ('l:curada', 'c', 'feito', now())")
     r = S.rotinas_paradas(con)
     assert [x.split(" (")[0] for x in r.rotulos["paradas"]] == ["presa", "quarentena", "sem_efeito", "sem_pedido", "triada"]
+
+
+def test_rotinas_que_dependem_do_itcampo_por_ssh_estao_declaradas():
+    import yaml
+    rotinas = yaml.safe_load((S.RAIZ / "config" / "fluxo.yaml").read_text(encoding="utf-8"))["rotinas"]
+    achadas = {n for n, r in rotinas.items() if r.get("ativa", True) and "itcampo" not in r["nos"]
+               and re.search(r"it-?campo", n + str([r.get("comando"), r.get("passos")]))}
+    com_ciclo_local = {"itcampo_saude", "indeterminados", "padroes"}     # nova aqui: ver se ela anda sem o it-campo e pôr na lista certa
+    assert achadas == S.SO_POR_SSH_NO_ITCAMPO | com_ciclo_local
+
+
+@precisa_pg
+def test_maquina_desligada_nao_e_rotina_quebrada(con):
+    """25/12/2026: o it-campo vai ficar desligado sem data de volta; as rotinas dele não podem virar alarme, e as outras sim."""
+    def agenda(rid, nos):
+        con.execute("INSERT INTO agenda(id, cron_expr, tipo_job, ativo, proximo, payload) VALUES (%s, '0 1 * * *', %s, true, now(), %s)",
+                    (rid, "l:" + rid, json.dumps({"nos": nos})))
+        con.execute("INSERT INTO jobs(tipo, chave, estado, criado_em) VALUES (%s, %s, 'fila', now() - interval '10 days')", ("l:" + rid, rid))
+
+    def heartbeat(no, horas):
+        con.execute("INSERT INTO nos(no, heartbeat_em) VALUES (%s, now() - make_interval(hours => %s)) "
+                    "ON CONFLICT (no) DO UPDATE SET heartbeat_em = EXCLUDED.heartbeat_em", (no, horas))
+
+    def nomes(chave):
+        return [x.split(" (")[0] for x in S.rotinas_paradas(con).rotulos[chave]]
+    for rid, nos in {"so_itcampo": ["itcampo"], "quebrada_la": ["itcampo"], "caiu_junto": ["itcampo"], "padroes": ["vm1"], "atualizar_itcampo": ["vm1"],
+                     "da_vm1": ["vm1"], "em_dois": ["itcampo", "vm1"]}.items():
+        agenda(rid, nos)
+    for rid, horas in (("quebrada_la", 300), ("caiu_junto", 239)):        # a máquina saiu há 240 h
+        con.execute("UPDATE jobs SET estado = 'quarentena', concluido_em = now() - make_interval(hours => %s) WHERE chave = %s", (horas, rid))
+    heartbeat("vm1", 0)
+    heartbeat("itcampo", 0)
+    todas = ["atualizar_itcampo", "caiu_junto", "da_vm1", "em_dois", "padroes", "quebrada_la", "so_itcampo"]
+    assert nomes("paradas") == todas and nomes("maquina_desligada") == []           # ligada: tudo é rotina quebrada
+    heartbeat("itcampo", 240)
+    r = S.rotinas_paradas(con)
+    assert nomes("paradas") == ["da_vm1", "em_dois", "padroes"] and r.valor == 3      # `padroes` tem ciclo local
+    assert nomes("maquina_desligada") == ["atualizar_itcampo", "caiu_junto", "quebrada_la", "so_itcampo"]
+    assert [x for x in r.rotulos["maquina_desligada"] if "já falhava" in x] == ["quebrada_la (itcampo; já falhava antes de a máquina sair)"]
+    # voltou agora: passou fora a maior parte dos 2 dias, a fila que juntou ainda não é alarme
+    heartbeat("itcampo", 0)
+    con.execute("INSERT INTO metricas(no, nome, valor, quando, rotulos) SELECT 'vm1', 'fluxo.nos_sem_heartbeat', 1, "
+                "now() - make_interval(hours => h), '{\"fora\": [\"itcampo\"]}' FROM generate_series(1, 40) h")
+    assert nomes("paradas") == ["da_vm1", "em_dois", "padroes"]
+    con.execute("UPDATE metricas SET rotulos = '{\"fora\": []}' WHERE quando > now() - interval '30 hours'")
+    assert nomes("paradas") == todas                                                # um dia ligada e a rotina não andou: alarme
 
 
 @precisa_pg

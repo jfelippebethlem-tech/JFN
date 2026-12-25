@@ -295,7 +295,7 @@ slos:
     runbook: 'o rótulo traz log, passo, código e hora'
   rotinas_paradas:
     sensor: rotinas.paradas
-    descricao: rotinas ligadas na agenda sem nenhuma conclusão depois de um pedido de mais de 2 dias, em qualquer estado, ou sem pedido há 2 dias (as que usam IA não contam)
+    descricao: rotinas ligadas na agenda sem nenhuma conclusão depois de um pedido de mais de 2 dias, em qualquer estado, ou sem pedido há 2 dias (as que usam IA e as de máquina desligada não contam, só aparecem no rótulo)
     unidade: rotinas
     sentido: max
     saudavel: 0
