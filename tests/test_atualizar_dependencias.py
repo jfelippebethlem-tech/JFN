@@ -33,7 +33,7 @@ def _dublar(monkeypatch, raiz, falha=None):
 
     def rodar(cmd, timeout=0):
         if cmd[0] == "cp":
-            novo.mkdir()
+            (novo / "bin").mkdir(parents=True)
             (novo / "v").write_text("novo")
         elif falha and falha in map(str, cmd):
             raise RuntimeError("a prova falhou")
@@ -92,3 +92,26 @@ def test_so_publica_o_que_o_portao_aprovou(tmp_path, monkeypatch, passa, fim):
     assert r["resultado"] == fim and r["pacotes"] == {"a": "1→2"}
     assert ((D.RAIZ, "merge") in pedidos) is passa and (passa or "1 failed" in r["motivo"])
     assert json.dumps(r)
+
+
+def test_servico_que_nao_reinicia_faz_o_ambiente_voltar(tmp_path, monkeypatch, capsys):
+    raiz = _arvore(tmp_path)
+    _dublar(monkeypatch, raiz)
+    original = S.sincronizar
+    monkeypatch.setattr(S, "sincronizar", lambda religar: original(raiz, religar))
+    monkeypatch.setattr(S.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(S.subprocess.CalledProcessError(1, "systemctl")))
+    assert S.main(["--servico", "jfn.service"]) == 1
+    assert (raiz / ".venv" / "v").read_text() == "velho" and '"voltou"' in capsys.readouterr().out
+
+
+def test_comandos_da_copia_passam_a_apontar_para_o_ambiente_em_uso(tmp_path):
+    venv, novo = tmp_path / ".venv", tmp_path / ".venv.prova"
+    for d in (venv, novo):
+        (d / "bin").mkdir(parents=True)
+    (venv / "bin/velho").write_text(f"#!{venv}/bin/python\n")
+    (novo / "bin/velho").hardlink_to(venv / "bin/velho")
+    (novo / "bin/ruff").write_text(f"#!{novo}/bin/python\nimport x\n")
+    (novo / "bin/ruff").chmod(0o755)
+    assert S.enderecar(novo, venv) == 1
+    assert (novo / "bin/ruff").read_text() == f"#!{venv}/bin/python\nimport x\n" and (novo / "bin/ruff").stat().st_mode & 0o111
+    assert (novo / "bin/velho").samefile(venv / "bin/velho")

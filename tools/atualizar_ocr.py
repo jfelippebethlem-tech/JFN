@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from tools.sincronizar_venv import enderecar
+
 RAIZ = Path(__file__).resolve().parents[1]
 CASA = Path.home()
 GABARITO = CASA / "ocr-gabarito"
@@ -130,6 +132,7 @@ def trocar(venv: Path, novo: Path, religar) -> bool:
     """`novo` entra no lugar de `venv`; se o serviço não responde, o anterior volta."""
     volta = venv.with_name(venv.name + ".volta")
     _descartar(volta)
+    enderecar(novo, venv)
     venv.rename(volta)
     novo.rename(venv)
     if religar():

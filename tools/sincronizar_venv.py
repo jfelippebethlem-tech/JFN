@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import platform
 import re
 import shutil
@@ -73,6 +74,21 @@ def responde(url: str, espera: int = 180) -> bool:
     return False
 
 
+def enderecar(novo: Path, venv: Path) -> int:
+    """Os comandos instalados na cópia (`bin/`) nascem com o caminho DELA na 1ª linha e quebrariam na troca (24/12/2026: 48
+    na VM-1). Grava arquivo novo: os que não mudaram são links físicos do ambiente em uso."""
+    n = 0
+    for f in (novo / "bin").glob("*"):
+        if f.is_symlink() or not f.is_file() or str(novo).encode() not in (dados := f.read_bytes()):
+            continue
+        tmp = f.with_name(f.name + ".troca")
+        tmp.write_bytes(dados.replace(str(novo).encode(), str(venv).encode()))
+        shutil.copymode(f, tmp)
+        tmp.replace(f)
+        n += 1
+    return n
+
+
 def _descartar(copia: Path) -> None:
     """Só apaga o que esta rotina criou."""
     if copia.name in (".venv.prova", ".venv.volta") and copia.is_dir():
@@ -93,6 +109,7 @@ def sincronizar(raiz: Path = RAIZ, religar=None) -> dict:
             raise RuntimeError(f"a cópia não ficou igual à trava: {dict(list(resta.items())[:5])}")
         _rodar([novo / "bin/python", "-W", "ignore", "-c", CONFERE])
         _rodar([novo / "bin/python", "-W", "ignore", "-m", "tools.prova_rapidocr"])      # o OCR de reserva do nó
+        enderecar(novo, venv)
         _descartar(volta)
         venv.rename(volta)
         novo.rename(venv)
@@ -114,7 +131,12 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     def religar() -> bool:
-        subprocess.run(["systemctl", "--user", "restart", a.servico], check=True, timeout=180)
+        os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+        try:                                     # não reiniciou = não vale: o ambiente anterior volta
+            subprocess.run(["systemctl", "--user", "restart", a.servico], check=True, timeout=180)
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"sincronizar_venv: {a.servico} não reiniciou: {e}")
+            return False
         return responde(a.saude)
     try:
         r = sincronizar(religar=religar if a.servico and a.saude else None)
