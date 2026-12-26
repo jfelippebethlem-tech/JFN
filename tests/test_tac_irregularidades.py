@@ -562,3 +562,13 @@ def test_paralelo_todo_explicado_por_registros_diferentes_sai_da_lista():
     assert "unidade A." in explicados[0]["texto"] and "unidade B." in explicados[0]["texto"]
     ficam, explicados = T.conferidos([dict(a)], lidos[:1])            # controle: o termo não lido continua na lista
     assert [(x["valor"], len(x["termos"])) for x in ficam] == [(20.0, 1)] and len(explicados) == 1
+
+
+def test_palavra_generica_nao_e_nome_de_unidade():
+    """26/12/2026: «para a manutenção na UPA» ensinava MANUTENCAO como unidade, e 14 contratos de manutenção casavam entre si."""
+    def nomes(*lugares):
+        return [rx.pattern for rx in T._nomes([{"processo": f"{i}{j}", "objeto": OBJ.format(s="limpeza", u=u, m="04", a="2026")}
+                                               for i, u in enumerate(lugares) for j in "ab"])]
+    assert nomes("manutenção na UPA", "UPAs 24h") == []
+    botafogo, = nomes("UPAs 24h Botafogo")
+    assert "BOTAFOGO" in botafogo

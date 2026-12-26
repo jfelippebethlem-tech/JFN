@@ -314,11 +314,16 @@ def _siglas(ts: list[dict]) -> set[str]:
     return {s for s, ps in vistas.items() if len(ps) > 1 and s not in _FORA_DO_NOME}
 
 
+_NAO_E_NOME = {"MANUTENCAO", "UPAS"}
+
+
 def _nomes(ts: list[dict]) -> list[re.Pattern]:
-    """O nome inteiro de cada unidade que os termos citam em dois ou mais processos, do mais longo ao mais curto."""
+    """O nome inteiro de cada unidade que os termos citam em dois ou mais processos, do mais longo ao mais curto. 26/12/2026: de «para a
+    manutenção na UPA» e «para as UPAs» sobrava MANUTENCAO e UPAS, e todo contrato de manutenção «nomeava» uma unidade."""
     vistos: dict[str, set] = defaultdict(set)
     for t in ts:
-        if _RX_TIPO_UNIDADE.search(lugar := _lugar(t["objeto"])) and (rx := _rx_unidade(lugar)):
+        if _RX_TIPO_UNIDADE.search(lugar := _lugar(t["objeto"])) and (rx := _rx_unidade(lugar)) and \
+                set(re.findall(r"\b[A-Z]{4,}\b", lugar)) - _FORA_DO_NOME - _NAO_E_NOME:
             vistos[rx.pattern].add(t["processo"])
     return [re.compile(p) for p in sorted((p for p, ps in vistos.items() if len(ps) > 1), key=lambda p: (-len(p), p))]
 
