@@ -205,3 +205,18 @@
    nota: 'Mais Clean, março/2026: o termo é da UPA Nova Iguaçu I, e o contrato 2025007622 é só da UPA Campo Grande I.'}
 - {regra: contrato_paralelo, processos: [080002/031319/2025, 080002/031373/2025], resultado: explicado, em: 2026-12-26,
    nota: 'Guerreiro, UPAs Copacabana e Niterói, novembro/2025: o contrato dessas unidades (364/2024) acabou em outubro/2025, e o contrato 2024009294 é da UPA Nova Iguaçu I.'}
+- regra: contrato_paralelo
+  processos: [080002/017359/2026, 080002/014520/2026, 080002/019738/2026, 080002/017589/2026, 080002/023134/2026, 080002/022715/2026, 080002/023394/2026, 080002/026231/2026, 080002/036469/2026]
+  resultado: explicado
+  em: 2026-12-26
+  nota: >-
+    Max Clean: o contrato 032/2024 cobre CEDI Rio Imagem, HEER, Hospital da Mulher, Hospital da Mãe e HEAL (doc 71446314), mais o Ricardo Cruz e o PAM Cavalcanti,
+    incluídos por aditivo (docs 80708277 e 91738481). Os termos são de outras unidades: CEDI Lagos, CEDI Zona Oeste, HERC, HEAT, HEJBC e UPA São Gonçalo I.
+- regra: contrato_paralelo
+  processos: [080002/000601/2025, 080002/002804/2025, 080002/007979/2025, 080002/010745/2025, 080002/013022/2025, 080002/016013/2025, 080002/019228/2025, 080002/021723/2025, 080002/025122/2025]
+  resultado: explicado
+  em: 2026-12-26
+  nota: >-
+    Inter Quality, Ricardo Cruz: o contrato dela (2024009135) é só do berço aquecido, e os termos pagam ventiladores neonatais e monitor BIS. Fica outra pergunta: o
+    ventilador mecânico do mesmo processo (003370/2024) foi contratado com a VLS (2024008936) desde 01/11/2024, e os termos de dezembro, janeiro e março
+    (R$ 26.900,00 cada) dizem que esse processo ainda «visa a contratação».
