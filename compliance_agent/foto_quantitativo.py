@@ -755,14 +755,21 @@ def chave_processo(p: str | None) -> str | None:
 
 def mapa_obs_pagas(con, processos) -> dict[str, list[dict]]:
     """OB do SIAFE (nunca o espelho TFE) por processo, só as PAGAS pela regra canônica `_ob_paga` (Contabilizado,
-    não devolvida pelo banco, com número). UMA varredura para o lote — a tabela não tem índice por processo."""
+    não devolvida pelo banco, com número). UMA varredura para o lote; com poucos processos, procura no índice de
+    `processo` pelo nº/ano (26/12/2026: a varredura inteira passava de 110 s por processo na VM-1)."""
     from compliance_agent.cruzamentos_intel import _ob_paga
+    from compliance_agent.ob_processo import _PREFILTRO_MAX
     alvo = {k for k in map(chave_processo, processos) if k}
     out: dict[str, list[dict]] = {}
     vistos = set()
     sql = (f"SELECT numero_ob, ug_emitente, data_emissao, valor, nl, nome_credor, credor, tipo_ob, finalidade, status, "
            f"status_envio, processo FROM ob_orcamentaria_siafe WHERE {_ob_paga(con)}")
-    for r in con.execute(sql):
+    args: list[str] = []
+    if len(alvo) <= _PREFILTRO_MAX:
+        args = [f"%{k.split('/')[1]}/%" for k in alvo]
+        sql += (" AND rowid IN (SELECT rowid FROM ob_orcamentaria_siafe WHERE "
+                + (" OR ".join("processo LIKE ?" for _ in args) or "0") + ")")
+    for r in con.execute(sql, args):
         k = chave_processo(r[11])
         if k not in alvo:
             continue

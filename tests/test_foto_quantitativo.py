@@ -417,3 +417,18 @@ def test_linha_de_bdi_com_valores_nao_vira_quantidade():
     txt = "7.1\nBDI 19%\nVB\n1,00\n2.819.728,48\n2.819.728,48\n7.731.494,64\n1.047.874,79\n8.779.369,43\n"
     it = fq.itens_boletim(txt)[0]
     assert it["per"] is None and it["acum"] is None
+
+
+def test_mapa_obs_de_poucos_processos_procura_pelo_indice_e_acha_grafia_irregular():
+    """26/12/2026: sem o filtro, cada processo varria 2,5 milhões de OBs (mais de 110 s na VM-1; com ele, 4 s)."""
+    import sqlite3
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob TEXT, ug_emitente TEXT, data_emissao TEXT, valor REAL, nl TEXT, "
+                "nome_credor TEXT, credor TEXT, tipo_ob TEXT, finalidade TEXT, status TEXT, status_envio TEXT, processo TEXT)")
+    for n, proc in (("2026OB1", "SEI-490001/000393/2026"), ("2026OB2", "SEI-490001000393/2026"), ("2026OB3", "SEI-490001/000394/2026")):
+        con.execute("INSERT INTO ob_orcamentaria_siafe VALUES (?,'650100','01/06/2026',1.0,'','X','1','','','Contabilizado','',?)", (n, proc))
+    sqls = []
+    con.set_trace_callback(sqls.append)
+    r = fq.mapa_obs_pagas(con, ["490001/000393/2026"])
+    assert sorted(o["numero_ob"] for v in r.values() for o in v) == ["2026OB1", "2026OB2"]
+    assert any("LIKE '%393/%'" in s for s in sqls)
