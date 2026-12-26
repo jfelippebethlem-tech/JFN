@@ -314,11 +314,17 @@ def citacoes_e11(pg, processos: list[str]) -> list[dict]:
     esq = E11.esquema_vigente()
     if not processos or pg.execute("SELECT to_regclass(%s)", (f'"{esq}".laudos_v2',)).fetchone()[0] is None:
         return []
+    from compliance_agent import laudos_painel as LP
+    from compliance_agent.aplicacao.estagios.conferir import id_do_achado
+    tem_conferencia = pg.execute("SELECT to_regclass(%s)", (f'"{esq}".conferencia_e12',)).fetchone()[0] is not None
+    caiu = LP.derrubados(pg, esq) if tem_conferencia else {}
     out = []
     for proc, eixos in pg.execute(f'SELECT processo, laudo -> \'eixos\' FROM "{esq}".laudos_v2 WHERE vigente AND '
                                   "processo = ANY(%s) ORDER BY processo", (processos,)):
         for nome, ex in sorted((eixos or {}).items()):
-            for a in ex.get("achados") or []:
+            for i, a in enumerate(ex.get("achados") or []):
+                if (proc, id_do_achado(nome, i), str(a.get("doc_id") or "")) in caiu:      # derrubado na conferência não é prova
+                    continue
                 if a.get("citacao") and a.get("doc_sha") and a.get("inicio") is not None:
                     out.append({"processo": proc, "eixo": nome, "doc_id": a["doc_id"], "documento_sha256": a["doc_sha"],
                                 "inicio": int(a["inicio"]), "fim": int(a["fim"]), "citacao": a["citacao"]})

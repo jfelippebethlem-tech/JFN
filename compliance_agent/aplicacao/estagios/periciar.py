@@ -1500,11 +1500,52 @@ def registrar_julgados(con, p: Preparo, lidas: set[str]) -> int:
     return len(linhas)
 
 
+def _marca(eixo: str, a: dict) -> tuple:
+    """O que identifica o achado também na cópia: o texto e o trecho, sem o documento (cada processo tem o seu)."""
+    return (eixo, a.get("ponto"), a.get("doc_sha"), a.get("inicio"), a.get("fim"), a.get("citacao"), a.get("descricao"))
+
+
+def marcas_derrubadas(con, processo: str) -> set[tuple]:
+    """Achados deste processo que a conferência derrubou (26/12/2026), em qualquer versão do laudo: vale a última conferência
+    que viu cada achado. A versão nova relê as fatias antigas, então olhar só a vigente traria o derrubado de volta."""
+    if con.execute("SELECT to_regclass('conferencia_e12')").fetchone()[0] is None:
+        return set()
+    from compliance_agent.aplicacao.estagios.conferir import achados_derrubados, id_do_achado
+    fora: set[tuple] = set()
+    for laudo, resposta in con.execute(
+            "SELECT l.laudo, c.resposta FROM laudos_v2 l JOIN LATERAL (SELECT resposta FROM conferencia_e12 WHERE alvo = 'laudo' AND "
+            "estado = 'CONFERIDO' AND ref = l.processo AND em >= l.criado_em AND NOT EXISTS (SELECT 1 FROM laudos_v2 n WHERE "
+            "n.processo = l.processo AND n.criado_em > l.criado_em AND n.criado_em <= em) ORDER BY em DESC LIMIT 1) c ON true "
+            "WHERE l.processo = %s ORDER BY l.criado_em", (processo,)).fetchall():
+        caiu, visto = achados_derrubados(resposta), {True: set(), False: set()}
+        for nome, e in (laudo.get("eixos") or {}).items():
+            for reap, campo in ((False, "achados"), (True, "achados_reaproveitados")):
+                for i, a in enumerate(e.get(campo) or []):
+                    derrubado = (id_do_achado(nome, i, reap), str(a.get("doc_id") or "")) in caiu
+                    visto[derrubado].add(_marca(nome, a))
+        fora = (fora | visto[True]) - visto[False]            # repetido igual em que só uma cópia caiu: a outra segue valendo
+    return fora
+
+
+def eixo_de_pe(e: dict, caidos: set[int]) -> dict:
+    """O eixo sem os achados derrubados (posições em `caidos`): a nota é a maior entre os que ficaram, nunca acima da original,
+    e o ponto que perdeu toda a prova deixa de ser «desconforme». Sem derrubado, devolve o eixo como está. Puro."""
+    if not caidos:
+        return e
+    xs, g = e.get("achados") or [], e.get("grau")
+    ficam = [a for i, a in enumerate(xs) if i not in caidos]
+    sem_prova = {a.get("ponto") for i, a in enumerate(xs) if i in caidos} - {a.get("ponto") for a in ficam}
+    resta = max((g if a.get("grau") is None else a["grau"] for a in ficam), default=0) if g is not None else None
+    return {**e, "achados": ficam, "grau": None if g is None else min(g, resta),
+            "pontos": {k: "indeterminado" if k in sem_prova and v == "desconforme" else v for k, v in (e.get("pontos") or {}).items()}}
+
+
 def julgamentos_proprios(con, p: Preparo) -> tuple[list[dict], set[str], str | None]:
     """(respostas, documentos, motor) das fatias em que ESTE processo já julgou os documentos que agora voltam como
     reaproveitados. 22/12/2026: 35 laudos com documentos lidos foram substituídos por um INCERTO vazio e 3 perderam o
     grau, porque o reaproveitamento (feito para texto repetido ENTRE processos) valia também para a versão anterior do
-    próprio laudo. A versão nova herda aqueles juízos, sem gastar cota. Achado de documento que mudou não entra."""
+    próprio laudo. A versão nova herda aqueles juízos, sem gastar cota. Achado de documento que mudou não entra, nem o que
+    a conferência derrubou."""
     docs = {r["doc_id"]: r["sha"] for r in p.reusos
             if r["src"]["processo"] == p.processo and r["src"]["doc_id"] == r["doc_id"]}
     if not docs:
@@ -1514,6 +1555,7 @@ def julgamentos_proprios(con, p: Preparo) -> tuple[list[dict], set[str], str | N
         "pericia_textos_lidos WHERE processo = %s AND versao = %s AND doc_id = ANY(%s)) AND chave <> ALL(%s) ORDER BY em, idx",
         (p.processo, p.processo, versao_julgamento(), list(docs), [f.chave for f in p.fatias])).fetchall()   # a que volta agora não conta 2 vezes
     out = []
+    fora = marcas_derrubadas(con, p.processo) if linhas else set()
     for resp, _ in linhas:
         c = {}
         for n, e in resp.items():
@@ -1523,7 +1565,7 @@ def julgamentos_proprios(con, p: Preparo) -> tuple[list[dict], set[str], str | N
                 vivos = [a for a in e["achados"] if docs.get(a.get("doc_id")) == a.get("doc_sha")]
                 if not vivos:                    # a prova do eixo sumiu dos autos: o grau dela não se sustenta
                     continue
-                e = {**e, "achados": vivos}
+                e = eixo_de_pe({**e, "achados": vivos}, {i for i, a in enumerate(vivos) if _marca(n, a) in fora})
             c[n] = e
         out.append(c)
     return out, set(docs) if out else set(), linhas[-1][1] if linhas else None
@@ -1532,8 +1574,15 @@ def julgamentos_proprios(con, p: Preparo) -> tuple[list[dict], set[str], str | N
 def achados_reaproveitados(con, p: Preparo) -> dict[str, list[dict]]:
     """eixo → achados ANCORADOS no texto reaproveitado, vindos do laudo vigente do processo de origem, com o documento
     deste processo (mesmo doc_sha/página/offset/citação: o texto normalizado é o mesmo). Não mexem no grau: o grau
-    é do conjunto dos autos de cada processo; o achado entra como prova citável."""
+    é do conjunto dos autos de cada processo; o achado entra como prova citável. O que a conferência derrubou na origem
+    não passa, nem por meio de um terceiro processo que já o tivesse copiado."""
     out: dict[str, list[dict]] = {}
+    marcas: dict[str, set[tuple]] = {}
+
+    def caiu(proc: str, nome: str, a: dict) -> bool:
+        if proc not in marcas:
+            marcas[proc] = marcas_derrubadas(con, proc)
+        return _marca(nome, a) in marcas[proc]
     for r in p.reusos:
         if (r["src"]["processo"], r["src"]["doc_id"]) == (p.processo, r["doc_id"]):      # entra em julgamentos_proprios
             continue
@@ -1541,6 +1590,8 @@ def achados_reaproveitados(con, p: Preparo) -> dict[str, list[dict]]:
         for nome, e in ((v or {}).get("laudo") or {}).get("eixos", {}).items():
             for a in list(e.get("achados") or []) + list(e.get("achados_reaproveitados") or []):
                 if a.get("doc_id") == r["src"]["doc_id"] and a.get("doc_sha") == r["sha"]:
+                    if any(caiu(q, nome, a) for q in {r["src"]["processo"], (a.get("reaproveitado_de") or r["src"])["processo"]}):
+                        continue
                     out.setdefault(nome, []).append({**a, "doc_id": r["doc_id"], "reaproveitado_de": r["src"]})
     return out
 

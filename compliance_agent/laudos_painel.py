@@ -13,6 +13,8 @@ perícia: não entra na lista, não cobre a perícia antiga e só aparece contad
 """
 from __future__ import annotations
 
+import re
+
 from compliance_agent.cpf_cnpj import mascarar_payload
 
 _PONTO = {"conforme": "atende", "desconforme": "nao_atende", "nao_se_aplica": "nao_se_aplica", "indeterminado": "indeterminado"}
@@ -85,6 +87,30 @@ def chaves_derrubadas(con, esq: str) -> list[str]:
     return ["|".join(k) for k in derrubados(con, esq)]
 
 
+ROTULO_EIXO = {"contratacao": "Contratação", "preco": "Preço", "execucao": "Execução", "juridico": "Jurídico", "contabil": "Contábil",
+               "societario": "Societário", "beneficios": "Benefícios"}
+
+
+def sem_id_interno(texto: str | None, eixos: dict) -> str | None:
+    """Troca o id do achado («contabil/5», «preco/r4») pelo nome do eixo e do ponto: o leitor não tem como abrir um id. Puro."""
+    from compliance_agent.aplicacao.estagios.periciar import EIXOS
+    pontos = {p["id"]: p["texto"].split(" (")[0] for e in EIXOS for p in e["pontos"]}
+
+    def nome(m) -> str:
+        xs = (eixos.get(m[1]) or {}).get("achados_reaproveitados" if m[2] else "achados") or []
+        ponto = pontos.get(xs[int(m[3])].get("ponto")) if int(m[3]) < len(xs) else None
+        return f"{ROTULO_EIXO[m[1]]}: «{ponto}»" if ponto else f"outro achado de {ROTULO_EIXO[m[1]]}"
+    return re.sub(rf"\b({'|'.join(ROTULO_EIXO)})/(r?)(\d+)\b", nome, texto) if texto else texto
+
+
+def de_pe(processo: str, eixos: dict, caiu: dict) -> dict:
+    """{eixo: eixo só com o que ficou de pé na conferência} (`periciar.eixo_de_pe`). O laudo gravado não muda."""
+    from compliance_agent.aplicacao.estagios.conferir import id_do_achado
+    from compliance_agent.aplicacao.estagios.periciar import eixo_de_pe
+    return {n: eixo_de_pe(e, {i for i, a in enumerate(e.get("achados") or []) if (processo, id_do_achado(n, i), str(a.get("doc_id") or "")) in caiu})
+            for n, e in eixos.items()}
+
+
 def contestacao(contra: dict, processo: str, a: dict) -> str | None:
     v = a.get("valor_em_risco")
     return contra.get((processo, str(a.get("doc_id") or ""), round(float(v), 2))) if isinstance(v, (int, float)) else None
@@ -96,13 +122,33 @@ def listar(con=None, esq: str | None = None) -> list[dict]:
         con, esq = _conectar()
     try:
         linhas = con.execute(_SQL_LISTA.format(esq=esq, filtro="")).fetchall()
+        caiu = derrubados(con, esq)
+        com = con.execute(f'SELECT processo, laudo->\'eixos\' FROM "{esq}".laudos_v2 WHERE vigente AND processo = ANY(%s)',
+                          (sorted({k[0] for k in caiu}),)).fetchall() if caiu else []
     finally:
         if proprio:
             con.close()
-    return [{"processo": p, "rodada": None, "grau_global": g, "grau_max": gm, "eixos_graves": graves or "", "n_achados": int(n or 0),
+    itens = [{"processo": p, "rodada": None, "grau_global": g, "grau_max": gm, "eixos_graves": graves or "", "n_achados": int(n or 0),
              "estado": _estado(est, conf, ver), "veredito": ver, "veredito_motivo": mascarar_payload(vm), "modelo": f"claude:{mod}", "versao_prompt": pv, "valor_pago": ob, "valor_ente_publico": pub, "criado_em": em[:19],
              "leitura": lt, "fracao_lida": fr, "regime": None, "origem": "motor"}
             for p, g, est, mod, pv, em, lt, fr, ob, gm, graves, n, conf, pub, ver, vm in linhas]
+    restam = {p: de_pe(p, eixos, caiu) for p, eixos in com}
+    for x in itens:                      # achado derrubado não conta em número nenhum; a nota original vai ao lado
+        x["grau_original"] = None
+        if (eixos := restam.get(x["processo"])) is None:
+            continue
+        notas = {n: _grau(e) for n, e in eixos.items()}
+        resta = max((g for g in notas.values() if g is not None), default=None)
+        x.update(grau_original=x["grau_max"] if resta != x["grau_max"] else None, grau_max=resta, grau_global=_global(x["grau_global"], eixos),
+                 eixos_graves=", ".join(sorted(n for n, g in notas.items() if (g or 0) >= 2)), n_achados=sum(len(e.get("achados") or []) for e in eixos.values()))
+    return itens
+
+
+def _global(gravado: int | None, eixos: dict) -> int | None:
+    """Nota global só pelos achados de pé, nunca acima da gravada; laudo sem nota global continua sem."""
+    from compliance_agent.aplicacao.estagios.periciar import grau_global
+    resta = grau_global(eixos)
+    return gravado if gravado is None or resta is None else min(gravado, resta)
 
 
 def _grau(e: dict) -> int | None:
@@ -264,22 +310,24 @@ def detalhe(processo: str, con=None, esq: str | None = None) -> dict | None:
         if proprio:
             con.close()
     defs = {e["nome"]: e for e in EIXOS}
+    restam = de_pe(processo, laudo["eixos"], caiu)
+    nota = _global(r[1], restam) if caiu else r[1]
     eixos = []
     for nome in [n for n in defs if n in laudo["eixos"]] + [n for n in laudo["eixos"] if n not in defs]:
-        e, d = laudo["eixos"][nome], defs.get(nome, {})
+        e, d, pe = laudo["eixos"][nome], defs.get(nome, {}), restam[nome]
         textos = {p["id"]: p["texto"] for p in d.get("pontos", ())}
-        eixos.append({"eixo": nome, "grau": _grau(e), "estado": e.get("estado"), "motivo": e.get("motivo"), "pergunta": d.get("pergunta"),
+        eixos.append({"eixo": nome, "grau": _grau(pe), "grau_original": _grau(e) if _grau(pe) != _grau(e) else None, "estado": e.get("estado"), "motivo": e.get("motivo"), "pergunta": d.get("pergunta"),
                       "fundamento": d.get("base"), "achados": [{**_achado(a), "valor_contestado": contestacao(contra, processo, a),
-                                                                "derrubado": caiu.get((processo, id_do_achado(nome, i), str(a.get("doc_id") or "")))}
+                                                                "derrubado": sem_id_interno(caiu.get((processo, id_do_achado(nome, i), str(a.get("doc_id") or ""))), laudo["eixos"])}
                                                                for i, a in enumerate(e.get("achados") or [])],
-                      "pontos": {textos.get(k, k): {"status": _PONTO.get(v, v)} for k, v in (e.get("pontos") or {}).items()},
+                      "pontos": {textos.get(k, k): {"status": _PONTO.get(v, v)} for k, v in (pe.get("pontos") or {}).items()},
                       "lacunas": e.get("lacunas") or [], "diligencias": e.get("diligencias") or []})
     if certame:
         eixos.insert(0, certame)
     cob = laudo.get("cobertura") or {}
     nao_lidas = [f"{p.get('titulo') or p.get('doc_id')}: {p.get('motivo')}" for p in laudo.get("pecas_nao_lidas") or []]
     return mascarar_payload({"ok": True, "processo": processo, "origem": "motor", "eixos": eixos, "pecas_nao_lidas": nao_lidas,
-                             "global": {"grau": r[1], "estado": _estado(r[2], r[12], r[14]), "veredito": r[14], "veredito_motivo": r[15], "modelo": r[3], "versao_prompt": r[4], "criado_em": r[5][:19], "valor_pago": r[8], "valor_ente_publico": r[13],
+                             "global": {"grau": nota, "grau_original": r[1] if nota != r[1] else None, "estado": _estado(r[2], r[12], r[14]), "veredito": r[14], "veredito_motivo": sem_id_interno(r[15], laudo["eixos"]), "modelo": r[3], "versao_prompt": r[4], "criado_em": r[5][:19], "valor_pago": r[8], "valor_ente_publico": r[13],
                                         "cobertura": {"leitura": cob.get("leitura"), "fracao_lida": cob.get("fracao"), "docs_lidos": cob.get("docs_julgados"),
                                                       "docs_com_texto": cob.get("docs_com_texto")}},
                              "historico": [{"rodada": v, "grau": g, "modelo": m, "situacao": "vigente" if vig else "substituída", "versao_prompt": pv, "criado_em": em[:19]}

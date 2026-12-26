@@ -4,6 +4,9 @@ com `confirmado` do E6, legado só como volta declarada, e leitura única por te
 julgado 1×; os achados ancorados vêm da perícia de origem com a citação no documento de CADA processo).
 Reproduz o achado da frente B2 (25/11/2026): sem a ponte do ensaio, o E11 lia `data/sei_arquivo` e os laudos saíam
 INCERTO com 0 peça lida. LLM sempre FALSO. Só com JFN_EVIDENCIAS_DSN (VM-2), em esquemas temporários."""
+import json
+from types import SimpleNamespace
+
 import pytest
 
 from compliance_agent.aplicacao.estagios import fatos as F
@@ -122,3 +125,63 @@ def test_e11_fora_da_porta_espera_e_nao_cobre_laudo_com_grau(cap, pg, sem_legado
     v = P.laudo_vigente(pg, PROC)
     assert (v["chave"], r["chave"], r["nova_versao"]) == ("com-grau", "com-grau", False)
     assert P.conferir(pg, r, con_cap=cap)["esperando_texto"]
+
+
+def _derrubar(pg, proc, id_, doc):
+    """A conferência confirma o laudo vigente e derruba um achado."""
+    from compliance_agent.aplicacao.estagios import conferir as C
+    esq = pg.execute("SELECT current_schema()").fetchone()[0]
+    for x in C.DDL.format(e=esq).split(";"):
+        pg.execute(x)
+    resp = {"veredito": "confirma", "achados_derrubados": [{"id": id_, "doc_id": doc, "falha": "citacao", "porque": "é de outra nota"}]}
+    pg.execute("INSERT INTO conferencia_e12(chave, entrada_sha, alvo, ref, motivos, decisao, estado, motivo, versao, veredito, resposta) "
+               "VALUES (%s, %s, 'laudo', %s, '[]', 'fila', 'CONFERIDO', 'm', 'e12-5', 'confirma', %s)", (proc, id_, proc, json.dumps(resp)))
+
+
+@precisa_pg
+def test_e11_achado_derrubado_na_origem_nao_vira_heranca(cap, pg, sem_legado):
+    """26/12/2026: a conferência derruba o achado no processo de origem e a perícia de outro processo o copiava como prova.
+    Vale também quando a cópia vem por um terceiro processo, periciado antes da conferência."""
+    ps = ["999002/000041/2026", "999002/000042/2026", "999002/000043/2026"]
+    for i, proc in enumerate(ps):
+        _semear(cap, sem_legado / "t", [_decreto(f"sei:7{i}1", f"Decreto 48.692 (7{i}1)"),
+                                       {"doc_id": f"sei:7{i}2", "titulo": f"Despacho (7{i}2)", "paginas": [(T.NATIVA, NATIVO + f" Folha {i}.")]}][:1 + (i > 0)], proc=proc)
+    j, ver = _Juiz(), dict(fatos=[], ob_paga=10.0, cnpj="11222333000181", con_cap=cap)
+    P.periciar(pg, ps[0], j, **ver)
+    P.periciar(pg, ps[1], j, **ver)
+    copia = P.laudo_vigente(pg, ps[1])["laudo"]["eixos"]["execucao"]["achados_reaproveitados"]
+    assert [a["doc_id"] for a in copia] == ["sei:711"]                    # antes da conferência a herança funciona
+    _derrubar(pg, ps[0], "execucao/0", "sei:701")
+    P.periciar(pg, ps[2], j, **ver)
+    def herdados(proc):
+        return [a["doc_id"] for a in P.laudo_vigente(pg, proc)["laudo"]["eixos"]["execucao"].get("achados_reaproveitados") or []]
+    assert "sei:721" not in herdados(ps[2])
+    por_terceiro = SimpleNamespace(processo=ps[2], reusos=[{"doc_id": "sei:721", "sha": copia[0]["doc_sha"], "src": {"processo": ps[1], "doc_id": "sei:711"}}])
+    assert P.achados_reaproveitados(pg, por_terceiro) == {}
+
+
+@precisa_pg
+def test_e11_versao_nova_nao_ressuscita_o_achado_derrubado(cap, pg, sem_legado):
+    """A versão nova relê as fatias salvas: sem isto, o achado derrubado voltava vivo e com a nota até a próxima conferência."""
+    proc = "999002/000044/2026"
+    _semear(cap, sem_legado / "t", [_decreto("sei:941", "Decreto 48.692 (941)")], proc=proc)
+    j, ver = _Juiz(), dict(ob_paga=10.0, cnpj="11222333000181", con_cap=cap)
+    P.periciar(pg, proc, j, fatos=[], **ver)
+    assert P.laudo_vigente(pg, proc)["laudo"]["grau_global"] == 1
+    _derrubar(pg, proc, "execucao/0", "sei:941")
+    for n in (2, 3):                                                      # a 3ª também: a 2ª já não tem o achado para lembrar
+        fato = [{"tipo": "cnpj", "valor": f"1122233300018{n}", "doc_id": "sei:941", "citacao": "x", "estado": "ok"}]
+        assert P.periciar(pg, proc, j, fatos=fato, **ver)["versao"] == n
+        laudo = P.laudo_vigente(pg, proc)["laudo"]
+        assert laudo["eixos"]["execucao"]["achados"] == [] and laudo["grau_global"] == 0
+    assert len(j.chamadas) == 1
+
+
+def test_eixo_de_pe_perde_so_o_que_o_achado_sustentava():
+    a = {"ponto": "X1", "grau": 2}
+    e = {"grau": 2, "estado": "PROPOSTA", "pontos": {"X1": "desconforme", "X2": "desconforme", "X3": "conforme"},
+         "achados": [a, {"ponto": "X2", "grau": 1}, {**a, "grau": 1}]}
+    assert P.eixo_de_pe(e, set()) is e
+    assert (P.eixo_de_pe(e, {0})["grau"], P.eixo_de_pe(e, {0})["pontos"]) == (1, e["pontos"])       # X1 ainda tem outro achado
+    assert P.eixo_de_pe(e, {0, 2})["pontos"] == {"X1": "indeterminado", "X2": "desconforme", "X3": "conforme"}
+    assert P.eixo_de_pe(e, {0, 1, 2})["grau"] == 0 and P.eixo_de_pe({**e, "grau": 1}, {1})["grau"] == 1      # nunca acima da original

@@ -96,13 +96,14 @@ def laudos_dos_processos(processos: list[str], con=None, esq: str | None = None)
 
 def _sem_derrubados(proc: str, laudo: dict, caiu: dict) -> dict:
     from compliance_agent.aplicacao.estagios.conferir import id_do_achado
+    from compliance_agent.laudos_painel import sem_id_interno
     eixos, fora = {}, []
     for nome, e in (laudo.get("eixos") or {}).items():
         ficam = []
         for i, a in enumerate(e.get("achados") or []):
             porque = caiu.get((proc, id_do_achado(nome, i), str(a.get("doc_id") or "")))
             if porque:
-                fora.append({**a, "derrubado": porque})
+                fora.append({**a, "derrubado": sem_id_interno(porque, laudo["eixos"])})
             else:
                 ficam.append(a)
         eixos[nome] = {**e, "achados": ficam}

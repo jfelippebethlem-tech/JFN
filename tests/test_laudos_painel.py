@@ -2,6 +2,8 @@
 """Laudos do motor na tela de Perícias: mesmo formato da ficha antiga, estado honesto, ausência nunca vira «sem sinal»."""
 from __future__ import annotations
 
+import json
+
 from compliance_agent import laudos_painel as LP
 
 LAUDO = {"cobertura": {"leitura": "integral", "fracao": 1.0, "docs_julgados": 3, "docs_com_texto": 4},
@@ -167,6 +169,66 @@ def test_achado_derrubado_na_conferencia_sai_marcado_na_ficha():
     assert a["derrubado"] is None and c["derrubado"] is None                    # só o que caiu; id que não bate com o documento não vale
     assert b["derrubado"].startswith("a citação é do CPF") and "123.456.789-01" not in b["derrubado"]
     assert LP.chaves_derrubadas(Con(), "sombra") == ["1/2026|preco/1|sei:77", "1/2026|preco/2|sei:OUTRO"]
+
+
+def _con_derrubado(derrubados, veredito="rebaixa", motivo="m"):
+    """Laudo grave: preço com um achado grave e um de atenção em pontos diferentes; execução com um de atenção."""
+    ach = LAUDO["eixos"]["preco"]["achados"][0]
+    laudo = {**LAUDO, "eixos": {**LAUDO["eixos"],
+             "preco": {**LAUDO["eixos"]["preco"], "pontos": {"P1": "desconforme", "P2": "desconforme"}, "achados": [ach, {**ach, "ponto": "P2", "grau": 1}]},
+             "execucao": {"grau": 1, "estado": "PROPOSTA", "pontos": {"X1": "desconforme"}, "achados": [{**ach, "ponto": "X1", "grau": 1}]}}}
+    resp = json.dumps({"veredito": veredito, "achados_derrubados": [{"id": i, "doc_id": "sei:77", "falha": "conta", "porque": p} for i, p in derrubados]})
+    linha = ("1/2026", 2, *LINHA[2:9], 2, "preco", 3, True, 9000.0, veredito, motivo)
+
+    class Con(_Con):
+        def execute(self, sql, par=()):
+            if "c.resposta" in sql:
+                self.r = [("1/2026", resp)] if "achados_derrubados" in sql else []
+                return self
+            super().execute(sql, par)
+            if "SELECT processo, laudo->'eixos'" in sql:
+                self.r = [("1/2026", laudo["eixos"])]
+            elif "SELECT laudo" in sql:
+                self.r = [(laudo,)]
+            return self
+    return Con(linha)
+
+
+def test_achado_derrubado_nao_conta_na_lista():
+    assert LP.listar(_con_derrubado([]), "sombra")[0]["n_achados"] == 3
+    x = LP.listar(_con_derrubado([("preco/0", "não fecha")]), "sombra")[0]
+    assert x["n_achados"] == 2 and x["eixos_graves"] == ""
+
+
+def test_ponto_que_perdeu_toda_a_prova_deixa_de_ser_nao_atende():
+    def pontos(derr):
+        e = next(e for e in LP.detalhe("1/2026", _con_derrubado(derr), "sombra")["eixos"] if e["eixo"] == "preco")
+        return [v["status"] for v in e["pontos"].values()], len(e["achados"])
+    assert pontos([]) == (["nao_atende", "nao_atende"], 2)
+    assert pontos([("preco/0", "não fecha")]) == (["indeterminado", "nao_atende"], 2)          # o achado segue na ficha, com o motivo
+
+
+def test_nota_que_restou_sai_com_a_original_ao_lado():
+    con = _con_derrubado([("preco/0", "não fecha")])
+    x, d = LP.listar(con, "sombra")[0], LP.detalhe("1/2026", con, "sombra")
+    preco = next(e for e in d["eixos"] if e["eixo"] == "preco")
+    execucao = next(e for e in d["eixos"] if e["eixo"] == "execucao")
+    assert (x["grau_max"], x["grau_global"], x["grau_original"]) == (1, 1, 2)
+    assert (d["global"]["grau"], d["global"]["grau_original"]) == (1, 2) and (preco["grau"], preco["grau_original"]) == (1, 2)
+    assert (execucao["grau"], execucao["grau_original"]) == (1, None)
+    con = _con_derrubado([("preco/0", "a"), ("preco/1", "b"), ("execucao/0", "c")])
+    assert LP.listar(con, "sombra")[0]["grau_max"] == 0 and LP.detalhe("1/2026", con, "sombra")["global"]["grau"] == 0
+    con = _con_derrubado([])                                                                    # rebaixado sem achado apontado: nada a recalcular
+    x, g = LP.listar(con, "sombra")[0], LP.detalhe("1/2026", con, "sombra")["global"]
+    assert (x["grau_max"], x["grau_original"], g["grau"], g["grau_original"]) == (2, None, 2, None)
+
+
+def test_motivo_troca_o_id_interno_pelo_nome_do_eixo_e_do_ponto():
+    d = LP.detalhe("1/2026", _con_derrubado([("preco/0", "repete preco/1 e execucao/9; proc. 1/2026")], motivo="preco/0 caiu"), "sombra")
+    porque = next(e for e in d["eixos"] if e["eixo"] == "preco")["achados"][0]["derrubado"]
+    assert porque == ("repete Preço: «o preço contratado está dentro do estimado e das referências PRESENTES nos autos» e "
+                      "outro achado de Execução; proc. 1/2026")
+    assert d["global"]["veredito_motivo"].startswith("Preço: «a pesquisa de preços tem 3+ fontes")
 
 
 def test_quadro_e_reincidencia_tiram_o_achado_derrubado_no_pg():

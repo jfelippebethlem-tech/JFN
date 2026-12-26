@@ -6,6 +6,7 @@ conferência do PDF (página numerada, número e seção presentes), entrega hon
 message_id inteiro vale) e, no PG (VM-2, esquema temporário), RBAC + acesso_log + entrega append-only + efeito.
 O PDF real (Chromium + pdftotext) roda com JFN_TESTE_PDF=1 (VM-2/it-campo)."""
 import hashlib
+import json
 import os
 import sqlite3
 import uuid
@@ -297,6 +298,23 @@ def paginas(monkeypatch):
     estado = {}
     monkeypatch.setattr(E16, "texto_pdf", lambda p: estado["paginas"])
     return estado
+
+
+@precisa_pg
+def test_citacao_de_achado_derrubado_nao_entra_no_dossie(pg, esquema):
+    """26/12/2026: o dossiê citava como prova o trecho de achado que a conferência já tinha derrubado."""
+    from compliance_agent.aplicacao.estagios import conferir as C
+    a = {"doc_id": "sei:1", "doc_sha": "s", "inicio": 0, "fim": 4}
+    pg.execute(f'CREATE TABLE IF NOT EXISTS "{esquema}".laudos_v2(processo text, vigente bool, laudo jsonb, criado_em timestamptz)')
+    pg.execute(f'INSERT INTO "{esquema}".laudos_v2 VALUES (\'p\', true, %s, now() - interval \'1 hour\')',
+               (json.dumps({"eixos": {"preco": {"achados": [{**a, "citacao": "fica"}, {**a, "citacao": "caiu"}]}}}),))
+    assert [c["citacao"] for c in E16.citacoes_e11(pg, ["p"])] == ["fica", "caiu"]           # sem conferência, tudo vale
+    for x in C.DDL.format(e=esquema).split(";"):
+        pg.execute(x)
+    pg.execute(f'INSERT INTO "{esquema}".conferencia_e12(chave, entrada_sha, alvo, ref, motivos, decisao, estado, motivo, versao, veredito, resposta) '
+               "VALUES ('p', 's', 'laudo', 'p', '[]', 'fila', 'CONFERIDO', 'm', 'e12-5', 'confirma', %s)",
+               ('{"achados_derrubados": [{"id": "preco/1", "doc_id": "sei:1", "falha": "conta", "porque": "não fecha"}]}',))
+    assert [c["citacao"] for c in E16.citacoes_e11(pg, ["p"])] == ["fica"]
 
 
 @precisa_pg
