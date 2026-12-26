@@ -1204,6 +1204,35 @@ def ancorar_achado(a: dict, originais: dict, mapa: dict) -> dict:
             "fim": fim, "estado": E8.VERIFICADO, "motivo": None}
 
 
+# o CPF/CNPJ chega ao juiz com pontos na peça e só com dígitos na ficha do SIAFE; «outro identificador» do MESMO número não é divergência (26/12/2026)
+_DOC_FORMATADO = re.compile(r"(?<!\d)(?:\d{3}\.\d{3}\.\d{3}-\d\d|\d{2}\.\d{3}\.\d{3}/\d{4}-\d\d)(?!\d)")
+_DOC_SO_DIGITOS = re.compile(r"(?<![\d.])(?:\d{14}|\d{11})(?!\d)")
+_ID_DIVERGE = re.compile(r"outro identificador|identificador(?:es)? (?:diferentes?|diverg\w+|distintos?)|identidade entre [^.]{0,60} n[aã]o se confirma", re.I)
+MOTIVO_NEGA_OB = "nega OB/pagamento que o SIAFE registra como pago (R7)"
+MOTIVO_SO_AUSENCIA = "achado só de ausência: é lacuna (R1)"
+MOTIVO_MESMO_ID = "o CPF/CNPJ dito divergente é o mesmo número em dois formatos"
+
+
+def mesmo_id_dito_divergente(descricao: str) -> bool:
+    return bool(_ID_DIVERGE.search(descricao)) and bool(
+        {re.sub(r"\D", "", x) for x in _DOC_FORMATADO.findall(descricao)} & set(_DOC_SO_DIGITOS.findall(descricao)))
+
+
+def regras_do_achado(r: dict, ob_paga: float | None) -> dict:
+    """O achado de citação conferida depois das regras R7, R1, mesmo CPF/CNPJ, R4 e R10: descartado com motivo, rebaixado com nota ou como veio."""
+    if ob_paga and NEGA_OB.search(r["descricao"]):
+        return {**r, "estado": FALHA_CITACAO, "motivo": MOTIVO_NEGA_OB}
+    if SO_AUSENCIA.search(r["descricao"]) and not CITACAO_DECLARA_FALTA.search(r["citacao"]):
+        return {**r, "estado": FALHA_CITACAO, "motivo": MOTIVO_SO_AUSENCIA}
+    if mesmo_id_dito_divergente(r["descricao"]):
+        return {**r, "estado": FALHA_CITACAO, "motivo": MOTIVO_MESMO_ID}
+    if r["grau"] == 2 and not r["fundamento"].strip():
+        return {**r, "grau": 1, "nota": "grau 2 sem norma violada vira 1 (R4)"}
+    if r["grau"] == 2 and r["forca_prova"] != "direta":
+        return {**r, "grau": 1, "nota": f"grau 2 sem prova direta ({r['forca_prova']}) vira 1 (R10)"}
+    return r
+
+
 def validar_eixo(nome: str, bruto, originais: dict, mapa: dict, *, ob_paga: float | None) -> dict:
     """Uma contribuição (eixo × fatia) validada. `rejeitado` = a contribuição não conta (schema estrito)."""
     ids = tuple(p["id"] for p in _EIXO[nome]["pontos"])
@@ -1220,16 +1249,10 @@ def validar_eixo(nome: str, bruto, originais: dict, mapa: dict, *, ob_paga: floa
         if not isinstance(a, dict):
             continue
         r = ancorar_achado(a, originais, mapa)
-        if r["estado"] == E8.VERIFICADO and ob_paga and NEGA_OB.search(r["descricao"]):
-            r = {**r, "estado": FALHA_CITACAO, "motivo": "nega OB/pagamento que o SIAFE registra como pago (R7)"}
-        if r["estado"] == E8.VERIFICADO and SO_AUSENCIA.search(r["descricao"]) \
-                and not CITACAO_DECLARA_FALTA.search(r["citacao"]):
-            lacunas.append(r["descricao"][:200])
-            r = {**r, "estado": FALHA_CITACAO, "motivo": "achado só de ausência: é lacuna (R1)"}
-        if r["estado"] == E8.VERIFICADO and r["grau"] == 2 and not r["fundamento"].strip():
-            r = {**r, "grau": 1, "nota": "grau 2 sem norma violada vira 1 (R4)"}
-        if r["estado"] == E8.VERIFICADO and r["grau"] == 2 and r["forca_prova"] != "direta":
-            r = {**r, "grau": 1, "nota": f"grau 2 sem prova direta ({r['forca_prova']}) vira 1 (R10)"}
+        if r["estado"] == E8.VERIFICADO:
+            r = regras_do_achado(r, ob_paga)
+            if r["motivo"] == MOTIVO_SO_AUSENCIA:
+                lacunas.append(r["descricao"][:200])
         if a.get("repete") is True and not r.get("nota"):
             r = {**r, "nota": NOTA_REPETIDO}
         (validos if r["estado"] == E8.VERIFICADO else fora).append(r)
@@ -1272,6 +1295,10 @@ def _ponto_agregado(valores: list[str]) -> str:
     return "indeterminado"
 
 
+SEM_GRAU_VALIDADO = "sem grau validado (lacuna ou citação não conferida)"
+SEM_SINAL_PARCIAL = "'sem sinal' não se afirma com peça não lida (cobertura < 1)"
+
+
 def agregar(p: Preparo, contribs: list[dict], *, cnpj_resolvido: bool) -> dict:
     """{eixo: laudo do eixo}. `contribs` = uma entrada por fatia VÁLIDA (dict de `interpretar`)."""
     out = {}
@@ -1299,11 +1326,11 @@ def agregar(p: Preparo, contribs: list[dict], *, cnpj_resolvido: bool) -> dict:
             motivo = ("; ".join(dict.fromkeys(abst)) if abst else
                       ("; ".join(dict.fromkeys(rej)) if rej else "nenhuma fatia válida"))
         elif e["grau"] is None:
-            estado, motivo = INCERTO, "sem grau validado (lacuna ou citação não conferida)"
+            estado, motivo = INCERTO, SEM_GRAU_VALIDADO
         elif any(c["incerto"] for c in cs if c["grau"] == e["grau"]):
             estado, motivo = INCERTO, "o modelo declarou o eixo incerto"
         elif e["grau"] == 0 and parcial:
-            estado, motivo = INCERTO, "'sem sinal' não se afirma com peça não lida (cobertura < 1)"
+            estado, motivo = INCERTO, SEM_SINAL_PARCIAL
         else:
             estado = PROPOSTA
         e["estado"], e["motivo"] = estado, motivo
