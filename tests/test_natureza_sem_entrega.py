@@ -119,6 +119,7 @@ def test_dotacao_do_contrato_juntado_nao_e_a_natureza_do_pagamento(monkeypatch):
 
 @pytest.mark.parametrize("texto,acha", [
     ("foi identificada a comprovação de 76,30% do valor já repassado, conforme detalhamento abaixo", True),
+    ("foi identificada a comprovação de 66.37% do valor já repassado", True),   # ponto: 300001/001527/2026
     ("D.2. Despesas Não Comprovadas pela Entidade R$ 1.651.248,20", True),
     ("classificá-la como IRREGULAR, tendo ocorrido glosas no montante de R$ 1.014.311,70", True),
     ("identifica o projeto como IRREGULAR, no valor total de R$ 1.014.311,70", True),

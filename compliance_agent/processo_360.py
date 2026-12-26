@@ -191,7 +191,7 @@ def _natureza_de_repasse(pasta: Path, docs: list[dict]) -> list[str]:
 
 # 26/12/2026: a parceria virou «falta localizar a prestação de contas» com a conta analisada nos autos e reprovada em parte:
 # 300001/003089/2025 (R$ 1.651.248,20 não comprovados, e mais R$ 7.029.470,01 pagos) e 300001/003523/2026 (65,52% comprovados).
-_RX_CONTA_COM_FALTA = re.compile(r"comprova[çc][ãa]o\s+de\s+\d{1,2}(?:,\d+)?\s?%\s+do\s+valor\s+j[áa]\s+repassado|"
+_RX_CONTA_COM_FALTA = re.compile(r"comprova[çc][ãa]o\s+de\s+\d{1,2}(?:[.,]\d+)?\s?%\s+do\s+valor\s+j[áa]\s+repassado|"
                                  r"despesas\s+n[ãa]o\s+comprovadas\s+pela\s+entidade\s+R\$\s?(?!0,00)[\d.]+,\d\d|"
                                  # 300001/000079/2026 (R$ 1.014.311,70 de R$ 8.850.000,00) e 150013/001095/2024 (tomada de contas)
                                  r"(?:ocorrido\s+glosas\s+no\s+montante|projeto\s+como\s+irregular,\s+no\s+valor\s+total)\s+de\s+"
