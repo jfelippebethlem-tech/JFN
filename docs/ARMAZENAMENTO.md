@@ -52,7 +52,7 @@
 
 | Natureza | Classes | Cópias | Destino(s) | Por quê |
 |---|---|---|---|---|
-| **Re-obtível** (a fonte pública tem) | `sei_pdf`, `sei_foto`, `sei_cache`, `sei_arvore`, `quarentena`, `substituido`, `tse`, `pncp`, `receita`, `coleta_cache` | **1** | Drive | o provedor já replica internamente; perder = baixar de novo da fonte (índice guarda origem e hash) |
+| **Re-obtível** (a fonte pública tem) | `sei_pdf`, `sei_foto`, `sei_cache`, `sei_arvore`, `quarentena`, `substituido`, `tse`, `pncp`, `receita`, `coleta_cache`, `sei_texto` | **1** | Drive | o provedor já replica internamente; perder = baixar de novo da fonte (índice guarda origem e hash) |
 | **Insubstituível** (trabalho próprio) | `backup_db`, `trabalho`, `sessao_claude`, `indice`, `relatorio`, `midia` | **2, provedores diferentes** | Drive + o 1º de `segunda_copia` que couber no grátis (B2 → R2 → MEGA → … → TeraBox, ordem da config) | falha de UM provedor (conta, cobrança, exclusão) não pode levar a única cópia |
 
 Retenção e gatilhos (perfis em `tools/zelador/zelador.py::perfis()`):
@@ -68,6 +68,7 @@ Retenção e gatilhos (perfis em `tools/zelador/zelador.py::perfis()`):
 | VM-2 | `arquivo_frio/vm2_quarentena`, `vm2_substituidos`, `sei_arquivo_substituido` | quarentena/substituido | 2 dias | |
 | VM-2 | `arquivo_frio/sei_fotos` | sei_foto | 7 dias | páginas que o `foto_medicao` descarta |
 | VM-2 | `arquivo_frio/sei_pdfs`, `sei_cache` | sei_pdf/sei_cache | **só backup** | insumo do OCR; apagar tiraria o documento da fila em silêncio. Libera quando o OCR buscar pelo `obter()` |
+| VM-2 | `data/sei_texto/<processo>` | sei_texto | 7 dias | processo inteiro parado e sem job na fila; a pressão de disco não encurta os 7 dias. Pacote `.tar.gz` de até 30 MB; cada nome que sai fica em `<processo>/.no_frio`. `texto.ler_lateral` traz de volta; guardado que não volta é `TextoIndisponivel` (o job espera), nunca «não existe» |
 | it-campo | `C:\JFN-Arquivo\{sei_fotos, sei_fotos_orig, vm2_quarentena, vm2_substituidos, sei_arquivo_substituido}` | | 1 dia | sobe ao Drive e libera o it-campo |
 | it-campo | `C:\JFN-Arquivo\sei_pdfs` | sei_pdf | **só backup** | `sei_ocr_gpu_fila --itcampo-local` lê daqui |
 

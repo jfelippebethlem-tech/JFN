@@ -264,19 +264,26 @@ def alvos(telas: dict[str, list[tuple[str, str]]]) -> list[tuple[float, str]]:
 
 
 def telas_do_acervo(con) -> dict[str, list[tuple[str, str]]]:
-    """Só o que está NESTE disco: a varredura não traz arquivo de outra máquina. Texto de tela não decide nada sozinho; quem lê o
+    """Só o que está NESTE disco (ou saiu dele para o frio): a varredura não traz arquivo de outra máquina. Processo com tela que
+    não voltou do frio fica de fora desta rodada: com metade dos lances a diferença sairia errada. Texto de tela não decide nada sozinho; quem lê o
     processo depois confere a assinatura de cada peça (`pecas_do_processo`)."""
     from compliance_agent.aplicacao.estagios import texto as T
     out: dict[str, list[tuple[str, str]]] = {}
+    sem: set[str] = set()
     for p, d, lateral, tipo in con.execute(SQL_TELAS).fetchall():
         try:
-            j = json.loads(T.lateral_local(lateral).read_bytes())
+            j = json.loads(T.corpo_lateral(lateral))
+        except T.TextoIndisponivel:
+            sem.add(p)
+            continue
         except (OSError, ValueError):
             continue
         t = T.QUEBRA.join(j.get("compostas") or []) if tipo == "ocr" else T.texto_composto(j)
         if SS.e_tela(t) or SS.vencedores(t):
             out.setdefault(p, []).append((d, t))
-    return out
+    if sem:
+        print(f"{len(sem)} processo(s) com tela no frio que não voltou agora: ficam para a próxima rodada")
+    return {p: v for p, v in out.items() if p not in sem}
 
 
 def _numeros_em_falta(r: dict) -> list[str]:

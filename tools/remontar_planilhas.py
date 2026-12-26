@@ -30,7 +30,7 @@ def alvos(con) -> list[dict]:
         x = dict(zip(nomes, r, strict=True))
         if E11.corte_da_planilha(str(x["titulo"] or ""), " " * x["chars"]) is None or not (p := T.lateral_local(x["lateral"])):
             continue
-        if not T._lateral_da_planilha(p).exists() and not T.marca_nao_e_planilha(p).exists():
+        if not T.existe_lateral(T._lateral_da_planilha(p)) and not T.existe_lateral(T.marca_nao_e_planilha(p)):
             out.append(x | {"caminho": p})
     return sorted(out, key=lambda x: -x["chars"])
 
@@ -63,8 +63,8 @@ def main(argv: list[str] | None = None) -> int:
                 conta["sem_pdf"] += 1
                 print(f"  {x['processo']} {x['doc_id']}: {str(e)[:120]}")
                 continue
-            if not T._eh_pdf(pdf) and (lat := T.ler_lateral(x["caminho"])):
-                ex["paginas"] = lat[0].get("paginas")
+            if (lat := T.ler_lateral(x["caminho"])) and (lat[0].get("pacote") or not T._eh_pdf(pdf)):
+                ex |= {"paginas": lat[0].get("paginas"), "pacote": lat[0].get("pacote")}
             p = T.gravar_planilha(pdf, ex, x["caminho"])
             nome = T._lateral_da_planilha if p else T.marca_nao_e_planilha
             feitas[x["texto_sha"]] = (nome, (T.ler_lateral(nome(x["caminho"])) or (None,))[0])

@@ -85,7 +85,7 @@ ENV_PPOCRV6_URL = "JFN_PPOCRV6_URL"         # servidor local do PP-OCRv6 (padrã
 ENV_TRAVA_GPU = "JFN_OCR_GPU_TRAVA"
 ENV_WORKER_GPU = "JFN_OCR_GPU_DIR"           # onde mora o ocr_gpu_worker.py no it-campo
 ENV_RAIZES = "JFN_OCR_RAIZES"                # raízes extras onde procurar o PDF legado (":"-separadas)
-PASTA_DEDUP = "_dedup_imagem"
+PASTA_DEDUP = T.PASTA_DEDUP
 ORCAMENTO_RASTER = 1536 << 20                # bytes de páginas rasterizadas guardadas no job (120 págs A4 a 200 dpi
 #                                              ≈ 1,4 GB); acima, a página é renderizada de novo e CONTADA como repetida
 # rótulos de bloco do Surya que podem vir sem texto sem perda (figura, foto, logotipo, assinatura desenhada)

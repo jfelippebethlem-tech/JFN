@@ -191,8 +191,8 @@ def ler(con, prazo_s: float = 1500) -> dict:
         docs, gente, quem, hora, apura, socios = [], [], [], [], [], []
         for p, d, caminho, sha in pend[i:i + LOTE]:
             try:
-                corpo = E5.lateral_local(caminho).read_bytes()
-            except OSError:
+                corpo = E5.corpo_lateral(caminho)
+            except (OSError, E5.TextoIndisponivel):
                 r["ausentes"] += 1
                 continue
             if E5.sha256_bytes(corpo) != sha:
