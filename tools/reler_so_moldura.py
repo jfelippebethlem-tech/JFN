@@ -24,6 +24,7 @@ from pathlib import Path
 from tools.reler_texto_cortado import ob_paga, pedir
 
 _PRIMEIRO = re.compile(r"contrato|termo aditivo|\baditivo\b|atest|medi[çc][ãa]o|recebimento|nota\s+fiscal|\bnfs?-?e?\b|danfe|fatura", re.I)
+_NAO_E = re.compile(r"^\W*(?:guias?|comprovante|gps|darf|fgts)\b", re.I)      # «Guia de ISS … 38ª Medição» não é a medição
 
 SQL_DOCS = """
 SELECT t.processo, t.doc_id, t.entrada_sha, coalesce(d.titulo, '') FROM public.transformacao t
@@ -48,7 +49,7 @@ def carregar(arquivo: str) -> dict[str, int]:
 def ordenar(docs, folhas: dict[str, int], paga: dict[str, float]) -> list[dict]:
     """Contrato, atesto e NF primeiro; depois a OB paga do processo; depois mais folhas."""
     linhas = [{"processo": p, "doc_id": d, "sha": s, "titulo": t, "folhas": folhas[s], "ob_paga": paga.get(p),
-               "primeiro": bool(_PRIMEIRO.search(t))} for p, d, s, t in docs]
+               "primeiro": bool(_PRIMEIRO.search(t)) and not _NAO_E.search(t)} for p, d, s, t in docs]
     return sorted(linhas, key=lambda x: (not x["primeiro"], -(x["ob_paga"] or 0), -x["folhas"], x["processo"], x["doc_id"]))
 
 
@@ -88,8 +89,9 @@ def main(argv: list[str] | None = None) -> int:
             n = pedir(con, G.carregar(), "planilha", [(x["processo"], [(x["doc_id"], x["sha"])]) for x in alvo], "so_moldura")
     finally:
         con.close()
-    por = {x["processo"]: x["ob_paga"] or 0 for x in alvo}
-    print(f"reler_so_moldura: {len(alvo)} documento(s), {sum(x['folhas'] for x in alvo)} folha(s), {len(por)} processo(s), "
+    por, unicos = {x["processo"]: x["ob_paga"] or 0 for x in alvo}, {x["sha"] for x in alvo}
+    print(f"reler_so_moldura: {len(alvo)} documento(s), {len(por)} processo(s), {sum(folhas[u] for u in unicos)} folha(s) a "
+          f"ler em {len(unicos)} arquivo(s) distintos (cópia aproveita a leitura), "
           f"OB paga R$ {moeda(sum(por.values()))}; {sum(x['primeiro'] for x in alvo)} de contrato, atesto ou nota; "
           + (f"{n} job(s) devolvido(s) à fila" if a.executar else "ENSAIO, nada gravado"))
     return 0

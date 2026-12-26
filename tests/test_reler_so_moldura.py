@@ -20,9 +20,9 @@ def test_lista_soma_as_folhas_e_deixa_fora_o_erro_e_o_documento_sem_folha(tmp_pa
 
 def test_contrato_atesto_e_nota_vem_antes_do_valor():
     docs = [("rico", "sei:1", "a", "Anexo projeto"), ("medio", "sei:2", "b", "Nota Fiscal 12"), ("pobre", "sei:3", "c", "Contrato 5/2025"),
-            ("sem", "sei:4", "d", "Atestado de visita")]
-    r = R.ordenar(docs, dict.fromkeys("abcd", 1), {"rico": 9e6, "medio": 5e3, "pobre": 10.0})
-    assert [x["processo"] for x in r] == ["medio", "pobre", "sem", "rico"] and r[2]["ob_paga"] is None      # sem OB não é zero
+            ("sem", "sei:4", "d", "Atesto do fiscal"), ("rico", "sei:5", "e", "Guia de ISS 38ª Medição")]
+    r = R.ordenar(docs, dict.fromkeys("abcde", 1), {"rico": 9e6, "medio": 5e3, "pobre": 10.0})
+    assert [x["processo"] for x in r] == ["medio", "pobre", "sem", "rico", "rico"] and r[2]["ob_paga"] is None      # sem OB não é zero
 
 
 class Con:
