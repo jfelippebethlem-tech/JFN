@@ -1,0 +1,485 @@
+{
+ "dentro": [
+  {
+   "liquido": 48478.35,
+   "bruto": 57267.68,
+   "folhas": [
+    {
+     "folha": "Mensal",
+     "vantagens": {
+      "Férias": 28633.84,
+      "Adicionais De Tempo De Serviço": 2886.3,
+      "Gratificações/adicionais Diversos": 7996.95,
+      "Outras Vantagens": 3806.31,
+      "Vencimentos Basicos, Proventos": 11545.2,
+      "Gratificações/adicionais Inerentes Ao Cargo": 2399.08
+     },
+     "descontos": {}
+    },
+    {
+     "folha": "13 Salário",
+     "vantagens": {
+      "13 Salario": 27148.64
+     },
+     "descontos": {}
+    }
+   ]
+  },
+  {
+   "liquido": 62115.2,
+   "bruto": 74411.84,
+   "folhas": [
+    {
+     "folha": "Mensal",
+     "vantagens": {
+      "Férias": 37205.92,
+      "Abonos E Complementos": 4101.71,
+      "Adicionais De Tempo De Serviço": 4361.97,
+      "Gratificações/adicionais Diversos": 7996.95,
+      "Outras Vantagens": 3806.31,
+      "Vencimentos Basicos, Proventos": 14539.9,
+      "Gratificações/adicionais Inerentes Ao Cargo": 2399.08
+     },
+     "descontos": {}
+    },
+    {
+     "folha": "13 Salário",
+     "vantagens": {
+      "Abonos E Complementos": 2982.13,
+      "13 Salario": 33606.04
+     },
+     "descontos": {}
+    }
+   ]
+  },
+  {
+   "liquido": 66709.95,
+   "bruto": 84731.91,
+   "folhas": [
+    {
+     "folha": "Mensal",
+     "vantagens": {
+      "Férias": 41033.13,
+      "Abonos E Complementos": 3589.63,
+      "Adicionais De Tempo De Serviço": 9596.34,
+      "Incorporações/direitos Pessoais": 50,
+      "Gratificações/adicionais Diversos": 7996.95,
+      "Outras Vantagens": 3806.31,
+      "Vencimentos Basicos, Proventos": 18659.55
+     },
+     "descontos": {}
+    },
+    {
+     "folha": "13 Salário",
+     "vantagens": {
+      "Abonos E Complementos": 3589.63,
+      "13 Salario": 37705.45
+     },
+     "descontos": {}
+    }
+   ]
+  }
+ ],
+ "seguem_acima": [
+  {
+   "liquido": 61023.96,
+   "bruto": 94178.45,
+   "folhas": [
+    {
+     "folha": "Mensal",
+     "vantagens": {
+      "Férias": 11044.34,
+      "Abonos E Complementos": 6491.27,
+      "Adicionais De Tempo De Serviço": 22945.29,
+      "Outras Vantagens": 15455.4,
+      "Vencimentos Basicos, Proventos": 12257.1,
+      "Gratificações/adicionais Inerentes Ao Cargo": 25985.05
+     },
+     "descontos": {
+      "Desconto Excedente": 14821.25
+     }
+    },
+    {
+     "folha": "13 Salário",
+     "vantagens": {
+      "Abonos E Complementos": 6164.29,
+      "Ajustes E Devoluções": 4241.49,
+      "13 Salario": 64433.08
+     },
+     "descontos": {
+      "Desconto Excedente": 18066.89
+     }
+    }
+   ]
+  },
+  {
+   "liquido": 61792.38,
+   "bruto": 61972.38,
+   "folhas": [
+    {
+     "folha": "Mensal",
+     "vantagens": {
+      "Férias": 61612.38,
+      "Vencimentos Basicos, Proventos": 360
+     },
+     "descontos": {
+      "Desconto Excedente": 180
+     }
+    },
+    {
+     "folha": "Mensal",
+     "vantagens": {
+      "Adicionais De Tempo De Serviço": 19065.22,
+      "Gratificações/adicionais Diversos": 34048.9,
+      "Vencimentos Basicos, Proventos": 19214.3
+     },
+     "descontos": {
+      "Desconto Excedente": 19586.9
+     }
+    },
+    {
+     "folha": "13 Salário",
+     "vantagens": {
+      "Ajustes E Devoluções": 6611.62,
+      "13 Salario": 61432.38
+     },
+     "descontos": {
+      "Desconto Excedente": 19586.9
+     }
+    }
+   ]
+  },
+  {
+   "liquido": 103144.39,
+   "bruto": 144964.93,
+   "folhas": [
+    {
+     "folha": "31/12/2026",
+     "vantagens": {
+      "Outras Vantagens": 144964.93
+     },
+     "descontos": {}
+    }
+   ]
+  },
+  {
+   "liquido": 60466.75,
+   "bruto": 86575.09,
+   "folhas": [
+    {
+     "folha": "Mensal",
+     "vantagens": {
+      "Férias": 11044.34,
+      "Adicionais De Tempo De Serviço": 10899.02,
+      "Gratificações/adicionais Diversos": 12846.27,
+      "Outras Vantagens": 15455.4,
+      "Vencimentos Basicos, Proventos": 11644.25,
+      "Gratificações/adicionais Inerentes Ao Cargo": 24685.81
+     },
+     "descontos": {
+      "Desconto Excedente": 862.89
+     }
+    },
+    {
+     "folha": "13 Salário",
+     "vantagens": {
+      "13 Salario": 47229.08
+     },
+     "descontos": {
+      "Desconto Excedente": 862.89
+     }
+    }
+   ]
+  },
+  {
+   "liquido": 57555.67,
+   "bruto": 57735.67,
+   "folhas": [
+    {
+     "folha": "Mensal",
+     "vantagens": {
+      "Férias": 57375.67,
+      "Vencimentos Basicos, Proventos": 360
+     },
+     "descontos": {
+      "Desconto Excedente": 180
+     }
+    },
+    {
+     "folha": "Mensal",
+     "vantagens": {
+      "Adicionais De Tempo De Serviço": 14828.51,
+      "Gratificações/adicionais Diversos": 34048.9,
+      "Auxílios/ajuda De Custo": 1488.12,
+      "Vencimentos Basicos, Proventos": 19214.3
+     },
+     "descontos": {
+      "Desconto Excedente": 15350.19
+     }
+    },
+    {
+     "folha": "13 Salário",
+     "vantagens": {
+      "Ajustes E Devoluções": 3763.24,
+      "13 Salario": 57253.94
+     },
+     "descontos": {
+      "Desconto Excedente": 15408.46
+     }
+    }
+   ]
+  },
+  {
+   "liquido": 72260.89,
+   "bruto": 95840.43,
+   "folhas": [
+    {
+     "folha": "Mensal",
+     "vantagens": {
+      "Férias": 44525.05,
+      "Adicionais De Tempo De Serviço": 4040.82,
+      "Gratificações/adicionais Diversos": 9996.95,
+      "Outras Vantagens": 16904.37,
+      "Vencimentos Basicos, Proventos": 16374.76,
+      "Gratificações/adicionais Inerentes Ao Cargo": 3998.48
+     },
+     "descontos": {
+      "Desconto Excedente": 4679.56
+     }
+    },
+    {
+     "folha": "13 Salário",
+     "vantagens": {
+      "13 Salario": 35819.58
+     },
+     "descontos": {}
+    }
+   ]
+  },
+  {
+   "liquido": 82271.39,
+   "bruto": 100881.63,
+   "folhas": [
+    {
+     "folha": "Mensal",
+     "vantagens": {
+      "Férias": 46241.5,
+      "Adicionais De Tempo De Serviço": 4361.97,
+      "13 Salario": 9.93,
+      "Gratificações/adicionais Diversos": 9996.95,
+      "Outras Vantagens": 16905.48,
+      "Vencimentos Basicos, Proventos": 20966.72,
+      "Gratificações/adicionais Inerentes Ao Cargo": 2399.08
+     },
+     "descontos": {
+      "Desconto Excedente": 6396.01
+     }
+    },
+    {
+     "folha": "13 Salário",
+     "vantagens": {
+      "13 Salario": 37389.02
+     },
+     "descontos": {}
+    }
+   ]
+  },
+  {
+   "liquido": 73989.05,
+   "bruto": 74160.66,
+   "folhas": [
+    {
+     "folha": "Mensal",
+     "vantagens": {
+      "Férias": 73817.44,
+      "Vencimentos Basicos, Proventos": 343.22
+     },
+     "descontos": {
+      "Desconto Excedente": 171.61
+     }
+    },
+    {
+     "folha": "Mensal",
+     "vantagens": {
+      "Abonos E Complementos": 5858.37,
+      "Adicionais De Tempo De Serviço": 25420.3,
+      "Gratificações/adicionais Diversos": 34048.9,
+      "Vencimentos Basicos, Proventos": 17591.49
+     },
+     "descontos": {
+      "Desconto Excedente": 25941.98
+     }
+    },
+    {
+     "folha": "13 Salário",
+     "vantagens": {
+      "Abonos E Complementos": 5858.37,
+      "Ajustes E Devoluções": 9460.01,
+      "13 Salario": 73645.83
+     },
+     "descontos": {
+      "Desconto Excedente": 25941.98
+     }
+    }
+   ]
+  },
+  {
+   "liquido": 81626.41,
+   "bruto": 99394.65,
+   "folhas": [
+    {
+     "folha": "Mensal",
+     "vantagens": {
+      "Férias": 45709.57,
+      "Adicionais De Tempo De Serviço": 5195.34,
+      "Gratificações/adicionais Diversos": 9996.95,
+      "Outras Vantagens": 16905.03,
+      "Vencimentos Basicos, Proventos": 17589.28,
+      "Gratificações/adicionais Inerentes Ao Cargo": 3998.48
+     },
+     "descontos": {
+      "Desconto Excedente": 5864.08
+     }
+    },
+    {
+     "folha": "13 Salário",
+     "vantagens": {
+      "13 Salario": 36968.28
+     },
+     "descontos": {}
+    }
+   ]
+  },
+  {
+   "liquido": 76731.09,
+   "bruto": 99060.01,
+   "folhas": [
+    {
+     "folha": "Mensal",
+     "vantagens": {
+      "Férias": 46968.5,
+      "Adicionais De Tempo De Serviço": 5088.97,
+      "Gratificações/adicionais Diversos": 7996.95,
+      "Outras Vantagens": 16793.6,
+      "Vencimentos Basicos, Proventos": 19812.91,
+      "Gratificações/adicionais Inerentes Ao Cargo": 2399.08
+     },
+     "descontos": {
+      "Desconto Excedente": 5123.01
+     }
+    },
+    {
+     "folha": "13 Salário",
+     "vantagens": {
+      "13 Salario": 38238.04
+     },
+     "descontos": {}
+    }
+   ]
+  },
+  {
+   "liquido": 46924.54,
+   "bruto": 81950.86,
+   "folhas": [
+    {
+     "folha": "Mensal",
+     "vantagens": {
+      "Férias": 11044.34,
+      "Adicionais De Tempo De Serviço": 17208.97,
+      "Outras Vantagens": 15455.4,
+      "Vencimentos Basicos, Proventos": 12257.1,
+      "Gratificações/adicionais Inerentes Ao Cargo": 25985.05
+     },
+     "descontos": {
+      "Desconto Excedente": 9084.93
+     }
+    },
+    {
+     "folha": "Mensal",
+     "vantagens": {
+      "13 Salario": 11053.19,
+      "Vencimentos Basicos, Proventos": 23534.72
+     },
+     "descontos": {
+      "Desconto Excedente": 27725.09
+     }
+    },
+    {
+     "folha": "13 Salário",
+     "vantagens": {
+      "Ajustes E Devoluções": 1670.42,
+      "13 Salario": 55451.12
+     },
+     "descontos": {
+      "Desconto Excedente": 9084.93
+     }
+    }
+   ]
+  },
+  {
+   "liquido": 47597.96,
+   "bruto": 63446.43,
+   "folhas": [
+    {
+     "folha": "31/12/2026",
+     "vantagens": {
+      "Outras Vantagens": 63446.43
+     },
+     "descontos": {}
+    },
+    {
+     "folha": "18/12/2026",
+     "vantagens": {
+      "Outras Vantagens": 4702.92
+     },
+     "descontos": {}
+    }
+   ]
+  },
+  {
+   "liquido": 71057.34,
+   "bruto": 95804.2,
+   "folhas": [
+    {
+     "folha": "31/12/2026",
+     "vantagens": {
+      "Outras Vantagens": 95804.2
+     },
+     "descontos": {}
+    },
+    {
+     "folha": "18/12/2026",
+     "vantagens": {
+      "Outras Vantagens": 7793.8
+     },
+     "descontos": {}
+    }
+   ]
+  },
+  {
+   "liquido": 98599.7,
+   "bruto": 108900.21,
+   "folhas": [
+    {
+     "folha": "Mensal",
+     "vantagens": {
+      "Férias": 32616.92,
+      "Adicionais De Tempo De Serviço": 5714.87,
+      "Gratificações/adicionais Diversos": 7996.95,
+      "Outras Vantagens": 3806.31,
+      "Vencimentos Basicos, Proventos": 56366.08,
+      "Gratificações/adicionais Inerentes Ao Cargo": 2399.08
+     },
+     "descontos": {}
+    },
+    {
+     "folha": "13 Salário",
+     "vantagens": {
+      "13 Salario": 31131.71
+     },
+     "descontos": {}
+    }
+   ]
+  }
+ ]
+}

@@ -33,7 +33,8 @@ from compliance_agent.database.models import (
     Alerta, Contrato, Empresa, EmpresaSocio, OrdemBancaria, Pessoa,
     PublicacaoDOERJ, RegistroFolha,
 )
-from compliance_agent.acima_do_teto import TETO_CF_37_XI, classificar as classificar_teto, teto_da_competencia
+from compliance_agent.collectors.arquivos import dir_dados, gravar_atomico
+from compliance_agent.acima_do_teto import TETO_CF_37_XI, classificar as classificar_teto, classificar_contracheque, teto_da_competencia
 from compliance_agent.credor_institucional import institucional
 from compliance_agent.reporting.intel_base import moeda
 from compliance_agent.rules.alerta import LoteAlertas
@@ -66,6 +67,22 @@ _PORTES_PEQUENOS = ("MICRO EMPRESA", "EMPRESA DE PEQUENO PORTE", "ME", "EPP")
 RAZAO_CAPITAL_INCOMPATIVEL = 500
 # Uma regra que emite mais que isto numa rodada está larga demais ou represada: alguém olha antes (13.398 em 26/12/2026).
 TETO_GRAVAR = 1000
+PRAZO_CONTRACHEQUE_S = 300          # ~1,3 s por pessoa na API da folha
+_CONFERIDOS = "teto_contracheque_conferido.json"
+
+
+def _ler_conferidos() -> list[str]:
+    try:
+        return json.loads((dir_dados() / _CONFERIDOS).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+
+
+def _gravar_conferidos(chaves: list[str]) -> None:
+    if chaves:
+        gravar_atomico(dir_dados() / _CONFERIDOS, json.dumps(chaves))
+
+
 
 
 def _segundo_sinal_dispersao(doc, empresa, total) -> dict:
@@ -231,19 +248,37 @@ class MotorCompliance:
             )
             .all()
         )
-        # Régua única `acima_do_teto.classificar` (17/11/2026): a folha da base não traz a composição do
-        # contracheque, e indenizatórias/férias/13º/retroativos não contam para o teto (CF art. 37 §11) — sem
-        # composição é VERIFICAR (média), ≥2,5× o teto é RRA provável (baixa); nunca "alta". Antes: 403 alertas
-        # "alta" (53% dos "alta" do Início) pelo líquido cru.
+        # Régua única `acima_do_teto` (17/11/2026): indenizatórias/férias/13º/retroativos não contam para o teto (CF art. 37 §11).
+        # 26/12/2026: as verbas estão na fonte oficial — dos 127 de dezembro, 113 cabiam no teto. Consulta antes de alertar; o que
+        # não der para consultar sai «a conferir», nunca como teto estourado. Quem já tem alerta não é consultado de novo.
+        conferidos, prazo, adiados = _ler_conferidos(), time.monotonic() + PRAZO_CONTRACHEQUE_S, 0
         for reg in acima_teto:
-            cls = classificar_teto(reg.remuneracao_bruta or reg.remuneracao_liquida, None, teto)
-            if not cls.get("acima"):
+            if not classificar_teto(reg.remuneracao_bruta or reg.remuneracao_liquida, None, teto).get("acima"):
                 continue
+            nomes = {True: f"Remuneração acima do teto — {reg.nome}", False: f"Remuneração a conferir com o teto — {reg.nome}"}
+            if any(self._lote.existe(t) for t in nomes.values()):
+                continue
+            chave = f"{competencia}|{reg.id}|{reg.remuneracao_liquida}"
+            if chave in conferidos:                       # já visto dentro do teto
+                continue
+            if time.monotonic() > prazo:
+                adiados += 1
+                continue
+            folhas = self._contracheque(reg)
+            if folhas is None:
+                cls = classificar_teto(reg.remuneracao_bruta or reg.remuneracao_liquida, None, teto)
+                cls["motivo"] = "a conferir, contracheque não consultado — " + cls["motivo"]
+            else:
+                cls = classificar_contracheque(folhas, teto)
+            if not cls["acima"]:
+                conferidos.append(chave)
+                continue
+            indicio = cls["status"] == "INDICIO_SUPERSALARIO"
             pessoa = self.session.query(Pessoa).filter_by(cpf=reg.cpf).first() if reg.cpf else None
             self._lote.criar(
                 tipo       = "enriquecimento",
                 severidade = "baixa" if cls["status"] == "RRA_RETROATIVO_PROVAVEL" else "média",
-                titulo     = f"Remuneração acima do teto — {reg.nome}",
+                titulo     = nomes[indicio],
                 descricao  = (
                     f"'{reg.nome}' recebeu R$ {moeda(reg.remuneracao_liquida)} líquidos "
                     f"(R$ {moeda(reg.remuneracao_bruta)} brutos) em {competencia}; teto de referência "
@@ -255,11 +290,23 @@ class MotorCompliance:
                     "remuneracao": reg.remuneracao_liquida,
                     "remuneracao_bruta": reg.remuneracao_bruta,
                     "teto": teto,
-                    "excesso": reg.remuneracao_liquida - teto,
+                    "excesso": cls["excesso_sobre_teto"],
                     "status_teto": cls["status"],
+                    "contracheque": folhas,
                 },
                 pessoa = pessoa,
             )
+        _gravar_conferidos(conferidos)
+        if adiados:
+            logger.warning("rules.engine: %d remunerações acima do teto sem consulta nesta rodada (tempo) — ficam para a próxima", adiados)
+
+    def _contracheque(self, reg: RegistroFolha) -> list[dict] | None:
+        if reg.fonte != "gesperj_estado":
+            return None
+        from compliance_agent.collectors.folha_estado import contracheque
+        mat = self.session.execute(text("SELECT matricula FROM registros_folha WHERE id = :i"), {"i": reg.id}).scalar()
+        ano, mes = map(int, reg.competencia.split("-"))
+        return contracheque(ano, mes, mat or "", reg.nome)
 
     # ── Regra 4: Fracionamento de contrato — DEPRECATED (O4.8, plano mestre v2 §4.5) ─────────────────
     def _regra_fracionamento_contrato(self):

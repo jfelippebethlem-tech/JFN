@@ -16,6 +16,7 @@ Honestidade: é **indício**, não acusação; cita a composição e a competên
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from compliance_agent.reporting.intel_base import moeda
 
@@ -48,6 +49,10 @@ def teto_da_competencia(competencia: str | None) -> float | None:
     if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", c):
         return None
     return next((valor for desde, valor, _, _ in reversed(SUBSIDIO_STF) if c >= desde), None)
+
+
+def _sem_acento(s: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", s or "") if unicodedata.category(c) != "Mn").strip().casefold()
 
 
 def _cf(s: str) -> str:
@@ -86,6 +91,42 @@ def classificar(bruto: float, componentes: dict | None = None, teto: float = TET
     return {"acima": True, "status": status, "motivo": motivo, "teto": teto,
             "bruto": round(bruto, 2), "base_teto": round(base, 2), "excluido_indenizatorio": round(excl, 2),
             "excesso_sobre_teto": excesso}
+
+
+# Rótulos que a folha oficial usa sem dizer o que são (abono de permanência, 1/3 do teto dos procuradores, retroativo…): não absolvem
+# nem acusam.
+_GENERICAS = ("outras vantagens", "abonos e complementos")
+_FORA_DO_TETO = ("ferias", "13 salario", "auxilio", "ajuda de custo")
+_FOLHA_13 = re.compile(r"13[ºo°]?\s*sal", re.I)
+
+
+def classificar_contracheque(folhas: list[dict], teto: float) -> dict:
+    """Um mês inteiro da pessoa, com as verbas da fonte oficial: `folhas` = [{folha, vantagens: {verba: R$}, descontos: {…}}].
+
+    A folha do 13º fica à parte (tem o seu próprio limite e o seu próprio corte). «Desconto Excedente» é o abate do teto feito pela
+    folha: o que sobra dá exatamente o teto (46.366,19) ou 90,25% dele (41.845,48), conferido em 26/12/2026."""
+    bruto = base = genericas = 0.0
+    for f in folhas:
+        verbas = {_sem_acento(k): float(v or 0) for k, v in (f.get("vantagens") or {}).items()}
+        bruto += sum(verbas.values())
+        if _FOLHA_13.search(f.get("folha") or ""):
+            continue
+        conta = {k: v for k, v in verbas.items() if not any(x in k for x in _FORA_DO_TETO)}
+        corte = float((f.get("descontos") or {}).get("Desconto Excedente") or 0)
+        base += max(0.0, sum(conta.values()) - corte)
+        genericas += sum(v for k, v in conta.items() if k in _GENERICAS)
+    base, genericas = round(base, 2), round(genericas, 2)
+    if base <= teto + 0.01:
+        status, motivo = "DENTRO_APOS_EXCLUSAO", "cabe no teto sem férias, 13º, auxílios e o que a folha já abateu"
+    elif base - genericas <= teto + 0.01:
+        status, motivo = "VERIFICAR", (f"a conferir: o que passa do teto (R$ {moeda(base - teto)}) cabe em verbas que a fonte não "
+                                       f"detalha («Outras Vantagens», «Abonos E Complementos»: R$ {moeda(genericas)})")
+    else:
+        status, motivo = "INDICIO_SUPERSALARIO", (
+            f"sem férias, 13º, auxílios e o que a folha já abateu, a base (R$ {moeda(base)}) passa o teto em R$ {moeda(base - teto)}, "
+            "mesmo sem as verbas não detalhadas; pode ser atrasado, que a fonte não separa — comparar com os meses vizinhos")
+    return {"acima": status != "DENTRO_APOS_EXCLUSAO", "status": status, "motivo": motivo, "teto": teto, "bruto": round(bruto, 2),
+            "base_teto": base, "nao_detalhado": genericas, "excesso_sobre_teto": round(base - teto, 2)}
 
 
 def analisar(registros: list[dict], teto: float | None = None) -> dict:

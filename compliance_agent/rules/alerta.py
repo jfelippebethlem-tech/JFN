@@ -26,12 +26,16 @@ class LoteAlertas:
         self._titulos: set[str] = {a.titulo for a in self.novos}
         self._do_banco: Optional[set[str]] = None
 
+    def existe(self, titulo: str) -> bool:
+        if self._do_banco is None:          # uma leitura por execução: sem índice em `titulo`, cada busca lia a tabela toda
+            self._do_banco = {t for (t,) in self.session.query(Alerta.titulo)}
+        titulo = titulo[:TITULO_MAX]
+        return titulo in self._titulos or titulo in self._do_banco
+
     def criar(self, tipo: str, severidade: str, titulo: str, descricao: str, evidencias: dict,
               pessoa=None, empresa=None, contrato=None, ordem_bancaria=None) -> Optional[Alerta]:
         titulo = titulo[:TITULO_MAX]
-        if self._do_banco is None:          # uma leitura por execução: sem índice em `titulo`, cada busca lia a tabela toda
-            self._do_banco = {t for (t,) in self.session.query(Alerta.titulo)}
-        if titulo in self._titulos or titulo in self._do_banco:
+        if self.existe(titulo):
             return None
         self._titulos.add(titulo)
         alerta = Alerta(
