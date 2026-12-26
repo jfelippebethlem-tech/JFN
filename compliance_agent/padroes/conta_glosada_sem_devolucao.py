@@ -6,7 +6,8 @@ ORIGEM (leitura dos autos, 26/12/2026):
     IRREGULAR, no valor total de R$ 1.014.311,70"; a única guia nos autos (143742849) devolve R$ 207,70;
   · Loterj, SEI-150013/001095/2024, adiantamento: nota de auditoria 128183151 — "saldo não comprovado de R$ 5.657,40",
     sem recolhimento, com tomada de contas aberta em outro processo;
-  · FUNRIO × FIA, SEI-310005/000164/2023: a própria entidade declara saldo a devolver de R$ 7.156.939,85 (139832242).
+  · FUNRIO × FIA, SEI-310005/000164/2023: a própria entidade declara saldo a devolver de R$ 7.156.939,85 (139832242). A conta é do
+    Termo 001/2025, pago no SEI-310002/000054/2025: as OBs do processo onde ela foi juntada são de outro termo.
 
 SINAL: valor em reais glosado, julgado irregular, não comprovado ou declarado «a devolver», menos as guias de devolução dos
 autos e do SIAFE (GD). Falta mais de R$ 1.000,00:
@@ -58,6 +59,9 @@ _SANADO = re.compile(r"(?:aprovo|aprovada|homologo|homologada)\s+(?:a\s+|com\s+r
                      r"(?:pend[êe]ncias|irregularidades|impropriedades)\s+(?:foram\s+)?(?:integralmente\s+|totalmente\s+)?sanadas", re.I)
 _CONDICAO = re.compile(r"\b(?:caso|se|quando|ap[óo]s|at[ée]|desde\s+que|n[ãa]o|sem)\b[^.;]{0,60}$", re.I)
 _GUIA = re.compile(r"Guia\s+Devolu[çc][ãa]o\b.{0,400}?\b(\d{4}GD\d{5})\b.{0,300}?CONTA\s+[ÚU]NICA\s+(" + C.MOEDA + r")", re.I)
+# a conta pode estar juntada em processo diferente do que pagou: o cabeçalho dela diz o termo e o processo
+_PAGADOR = re.compile(r"termo\s+de\s+(?:fomento|colabora[çc][ãa]o)\s+n.{0,140}?processo\s+(?:SEI\s*)?(?:n[º°o.]*\s*)?(?:SEI-)?(\d{6}/\d{6}/\d{4})", re.I)
+_CNPJ = re.compile(r"\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b")
 _TITULO = re.compile(r"relat[oó]rio|parecer|despacho|of[ií]cio|auditoria|presta[cç][aã]o de contas|an[aá]lise|glosa|"
                      r"tomada de contas|notifica|nota t[eé]cnica|guia|devolu", re.I)
 _CONTAS = re.compile(r"adiantamento|presta[cç][aã]o de contas|tomada de contas|sindic", re.I)
@@ -87,6 +91,13 @@ def guias(texto: str) -> dict[str, float]:
     return {m[1]: C.num(m[2]) for m in _GUIA.finditer(plano(texto))}
 
 
+def pagador(texto: str) -> dict:
+    """O processo que o cabeçalho da conta declara para o termo, e os CNPJs do documento (para conferir o credor)."""
+    t = plano(texto)
+    m = _PAGADOR.search(t)
+    return {"processo_do_termo": f"SEI-{m[1]}", "cnpjs": sorted({re.sub(r"\D", "", c) for c in _CNPJ.findall(t)})} if m else {}
+
+
 def avaliar(lidos: list[dict], captura=None, devolvido_siafe: float = 0.0) -> dict | None:
     """`lidos`: [{doc, texto}] do processo. Devolve o achado (sem processo) ou None."""
     gds, contas, bons = {}, [], []
@@ -94,7 +105,7 @@ def avaliar(lidos: list[dict], captura=None, devolvido_siafe: float = 0.0) -> di
         gds.update(guias(d["texto"]))
         data = C.data_do_atesto(d["texto"])
         if c := contestacao(d["texto"]):
-            contas.append({**c, "doc": d["doc"], "data": data})
+            contas.append({**c, "doc": d["doc"], "data": data, "pagador": pagador(d["texto"])})
         elif data and sanado(d["texto"]):
             bons.append(data)
     if not contas:
@@ -110,7 +121,7 @@ def avaliar(lidos: list[dict], captura=None, devolvido_siafe: float = 0.0) -> di
     grau = "fraco" if falta <= MINIMO else "forte" if c["conclusivo"] and (dias or 0) >= PRAZO_DIAS else "medio"
     guia = f"guias de devolução encontradas: R$ {C.fmt(devolvido)}" if devolvido else "nenhuma guia de devolução nos autos lidos"
     return {"grau": grau, "valor_contestado": c["valor"], "valor_devolvido": devolvido, "valor_sem_devolucao": falta,
-            "dias_ate_a_captura": dias, "conclusivo": c["conclusivo"], "prova": f"{c['doc']}: “{c['trecho']}” | {guia}",
+            "dias_ate_a_captura": dias, "conclusivo": c["conclusivo"], **c["pagador"], "prova": f"{c['doc']}: “{c['trecho']}” | {guia}",
             "porque": ("O órgão registrou valor glosado, irregular ou sem comprovação e a devolução não aparece no todo. Pode haver "
                        "devolução em outro processo ou justificativa posterior à captura: pedir a guia e a decisão final.")}
 
@@ -123,16 +134,31 @@ def _processo(pasta, man, sel):
     return ([{"processo": C.processo(pasta.name), **r}] if r else []), {"processos_com_conta_a_prestar": 1}
 
 
+def _obs_do_termo(con, achados: list[dict]) -> dict[str, list[dict]]:
+    """OBs por achado: as do processo que a conta declara, se o credor é um CNPJ dela; senão, as do processo onde ela está."""
+    obs = C.obs_pagas(con, [p for a in achados for p in (a["processo"], a.get("processo_do_termo")) if p])
+    out = {}
+    for a in achados:
+        cnpjs, outro = a.pop("cnpjs", []), a.pop("processo_do_termo", None)
+        do_termo = [o for o in obs.get(outro, []) if re.sub(r"\D", "", str(o.get("credor") or "")) in cnpjs]
+        if outro and outro != a["processo"] and do_termo:
+            a["processo_pagador"] = outro
+            a["prova"] += f" | termo pago no processo {outro}"
+        out[a["processo"]] = do_termo if a.get("processo_pagador") else obs.get(a["processo"], [])
+    return out
+
+
 def _abater_guias_do_siafe(achados: list[dict]) -> list[dict]:
-    """A guia que não está nos autos pode estar no SIAFE, ligada à OB do processo: abate e reclassifica."""
+    """A guia que não está nos autos pode estar no SIAFE, ligada à OB do termo: abate e reclassifica. Põe também o valor pago."""
     from compliance_agent.siafe_gd import devolvido_por_ob
     con = C.con_ro()
     try:
-        dev, obs = devolvido_por_ob(con), C.obs_pagas(con, [a["processo"] for a in achados])
+        dev, obs = devolvido_por_ob(con), _obs_do_termo(con, achados)
     finally:
         con.close()
     out, coletadas = [], {ug for _, ug in dev}
     for a in achados:
+        a.update(valor_pago_ob=C.pago(obs[a["processo"]]), credor=C.credores(obs[a["processo"]]))
         gd = round(sum(dev.get((str(o["numero_ob"]).strip(), str(o["ug_emitente"]).strip()), 0.0) for o in obs.get(a["processo"], [])), 2)
         if gd > a["valor_devolvido"]:
             falta = round(a["valor_contestado"] - gd, 2)
@@ -150,7 +176,6 @@ def varrer(limite: int | None = None, so: list[str] | None = None) -> dict:
     achados, cob, _ = C.varrer_acervo(_TITULO, _processo, so=so, limite=limite)
     if achados:
         achados = _abater_guias_do_siafe(achados)
-    C.completar_com_ob(achados)
     cob["universo_definicao"] = "processos de parceria, adiantamento, prestação ou tomada de contas (títulos do manifesto)"
     return C.resultado(ID, cob.get("processos_com_conta_a_prestar", 0), cob, achados,
                        "texto do processo no SEI; guias de devolução e ordens bancárias do SIAFE")

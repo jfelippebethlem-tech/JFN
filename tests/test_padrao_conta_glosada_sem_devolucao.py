@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 """conta_glosada_sem_devolucao — trechos literais dos autos (FERJEE × SEEL; adiantamento da Loterj; ECOS)."""
+import sqlite3
 from datetime import date
 
 import pytest
 
+from compliance_agent.padroes import conta_glosada_sem_devolucao as M
 from compliance_agent.padroes.conta_glosada_sem_devolucao import avaliar, contestacao, guias, sanado
 
 ASS = " Documento assinado eletronicamente por Fulano de Tal, Assistente, em {}, às 17:09, conforme horário oficial de Brasília"
@@ -84,3 +86,22 @@ def test_glosa_com_valor_conta_quando_e_de_prestacao_de_contas():
 ])
 def test_saldo_a_devolver_declarado_ou_cobrado(texto, valor):
     assert contestacao(texto)["valor"] == valor
+
+
+# 310005/000164/2023, documento 139832242: a conta do Termo 001/2025 foi juntada no processo do Termo 001/2024
+FUNRIO = ("FUNRIO CNPJ 04.313.403/0001-41 Termo de Fomento nº 001/FIARJ/2025 Vigência: 21 de fevereiro de 2025 a 20 de fevereiro de 2026 "
+          "Processo SEI nº 310002/000054/2025 PRESTAÇÃO DE CONTAS FINAL. O saldo a devolver à concedente, apurado conforme demonstrativo "
+          "do Anexo II, totaliza R$ 7.156.939,85")
+
+
+@pytest.mark.parametrize("cnpj,pago,outro", [("04313403000141", 31152992.64, "SEI-310002/000054/2025"),
+                                             ("11111111000111", 10784920.77, None)])      # credor alheio: fica no processo da conta
+def test_conta_juntada_em_processo_diferente_do_que_pagou(monkeypatch, cnpj, pago, outro):
+    def ob(n, v, c):
+        return {"numero_ob": n, "ug_emitente": "424100", "valor": v, "credor": c, "nome_credor": "Fundacao"}
+    monkeypatch.setattr(M.C, "obs_pagas", lambda con, ps: {
+        "SEI-310005/000164/2023": [ob("2025OB00051", 10784920.77, "04313403000141")], "SEI-310002/000054/2025": [ob("2025OB00247", 31152992.64, cnpj)]})
+    monkeypatch.setattr(M.C, "con_ro", lambda: sqlite3.connect(":memory:"))
+    monkeypatch.setattr("compliance_agent.siafe_gd.devolvido_por_ob", lambda con: {})
+    a, = M._abater_guias_do_siafe([{"processo": "SEI-310005/000164/2023", **avaliar(_docs(FUNRIO), CAPTURA)}])
+    assert a["valor_pago_ob"] == pago and a.get("processo_pagador") == outro and "cnpjs" not in a
