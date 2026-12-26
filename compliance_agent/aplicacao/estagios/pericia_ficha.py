@@ -15,6 +15,7 @@ do documento). Fonte ausente = INDISPONÍVEL declarado (nunca "nada consta").
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 
 from compliance_agent import vigencia as V
@@ -127,9 +128,31 @@ def tacs(fonte: sqlite3.Connection, processo: str) -> list[dict]:
         (processo, f"SEI-{processo}"))]
 
 
+def _nome(t: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", str(t or "").upper())
+
+
+def incorporadas(fonte: sqlite3.Connection, credores: set[str]) -> list[dict]:
+    """Empresas que o SIGA registra como incorporadas pelo credor das OB, com a data da baixa por incorporação (motivo 02) na Receita.
+    26/12/2026: contrato em nome da EBEC, OB para a LET'S RENT A CAR, e o perito apontava credor estranho ao contrato em 7 processos."""
+    credores = {V.so_digitos(c) for c in credores} - {""}
+    if not credores or not _tem(fonte, "contratos_siga"):
+        return []
+    out = {}
+    for nome, cnpj in fonte.execute("SELECT DISTINCT fornecedor, cnpj FROM contratos_siga WHERE fornecedor LIKE '%INCORPORADA PELA %'"):
+        m = re.search(r"\(INCORPORADA PELA ([^)]+)\)", nome)
+        for c in credores if m and cnpj not in credores else ():
+            if _nome(m[1]) in {_nome(n) for (n,) in fonte.execute("SELECT DISTINCT fornecedor FROM contratos_siga WHERE cnpj = ?", (c,))}:
+                b = fonte.execute("SELECT data_situacao FROM receita_credor WHERE cnpj = ? AND situacao = 'BAIXADA' AND motivo = '02'",
+                                  (cnpj,)).fetchone() if _tem(fonte, "receita_credor") else None
+                out[(c, cnpj)] = {"credor": c, "cnpj": cnpj, "nome": nome.replace(m[0], "").strip(), "baixa": f"{b[0][6:8]}/{b[0][4:6]}/{b[0][:4]}" if b else None}
+    return list(out.values())
+
+
 def ficha(fonte: sqlite3.Connection, processo: str) -> dict:
-    return {"tac": tacs(fonte, processo), "vigencia": V.do_processo(fonte, V.so_digitos(processo)), "obs": obs(fonte, processo),
-            "familia": familia(fonte, processo)}
+    ob = obs(fonte, processo)
+    return {"tac": tacs(fonte, processo), "vigencia": V.do_processo(fonte, V.so_digitos(processo)), "obs": ob,
+            "familia": familia(fonte, processo), "incorporadas": incorporadas(fonte, {o["credor"] for o in ob.get("itens") or []})}
 
 
 def _retencao(o: dict) -> str:
@@ -187,6 +210,12 @@ def bloco(f: dict | None) -> list[str]:
                f"{o['credor'] or '?'} | {o['ug'] or '?'}{_retencao(o)}" for o in ob["itens"]]
     else:
         ln.append(f"OB PAGAS (SIAFE): INDISPONÍVEL — {ob.get('motivo')}")
+    for i in f.get("incorporadas") or []:
+        ln.append(f"INCORPORAÇÃO: o SIGA registra {i['nome']} (CNPJ {i['cnpj']}) como incorporada pelo credor {i['credor']}"
+                  + (f"; a Receita a dá como baixada por incorporação em {i['baixa']}. Desde essa data a incorporadora a sucede nos direitos "
+                     "e obrigações (Lei 6.404/1976, art. 227): contrato em nome da incorporada e OB para este credor não são, sozinhos, "
+                     "divergência de credor. OB anterior a essa data continua a pedir explicação" if i["baixa"] else "; a Receita não confirma a data")
+                  + ". Confira nos autos o termo aditivo que troca a contratada, a data dele e a habilitação da incorporadora")
     if f.get("tac"):
         ln.append("TAC DESTE PROCESSO (extrato no DOERJ); outro TAC citado nos autos é de outro processo, até prova em contrário:")
         ln += [f"- TAC {t['numero']} | {t['fornecedor']} | {_moeda(t['valor'])} | assinado em {t['assinatura'] or '?'} | "
