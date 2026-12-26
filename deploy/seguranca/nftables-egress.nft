@@ -38,10 +38,13 @@ table inet jfn_egress {
 	#                       consolidacao_noite, vault_retratos, conferencia_opus_fila); medido: propagacao_ponte
 	#                       «URLError [Errno 111] Connection refused» em toda volta, com rc 0 (falha calada)
 	#   100.75.118.110:22   ssh VM-1→it-campo (indeterminados, padroes, dossie_couto, itcampo_vigia da automelhoria)
+	#   100.116.219.73:22   ssh e rsync →VM-3 (26/12/2026): nó do motor desde 15/12 e fora desta lista. `texto.trazer_captura` e
+	#                       `binario_onde` não traziam o que ela capturou (recusados: 3.126 pacotes na VM-1, 4.582 na VM-2),
+	#                       e `rede_maquinas` dava 15/21 em toda rodada, com 21/21 à mão
 	set tailnet_v4 {
 		type ipv4_addr . inet_service
 		elements = { 100.74.228.51 . 5432, 100.74.228.51 . 2222, 100.123.89.59 . 2222, 100.74.228.51 . 8443,
-			     100.75.118.110 . 22 }
+			     100.75.118.110 . 22, 100.116.219.73 . 22 }
 	}
 	set tailnet_v6 {
 		type ipv6_addr . inet_service

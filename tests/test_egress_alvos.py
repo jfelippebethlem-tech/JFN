@@ -27,7 +27,10 @@ TAILNET_V4 = {
     ("100.123.89.59", 2222): "deploy_vm2 (origin git da VM-1), vm2_amostra (vm1-ts)",
     ("100.74.228.51", 8443): "handoff_watcher, propagacao_ponte, cerebro_*, vault_retratos, conferencia_opus_fila",
     ("100.75.118.110", 22): "indeterminados, padroes, dossie_couto, itcampo_vigia (ssh it-campo)",
+    ("100.116.219.73", 22): "texto.trazer_captura, binario_onde, rede_maquinas (ssh/rsync vm3-ts)",
 }
+NO_DO_MOTOR = {"vm1": ("100.123.89.59", 2222), "vm2": ("100.74.228.51", 2222), "vm3": ("100.116.219.73", 22),
+               "itcampo": ("100.75.118.110", 22)}
 
 
 def _conjunto(nome: str) -> str:
@@ -53,6 +56,14 @@ def test_tailnet_libera_o_que_as_rotinas_da_fatia_usam():
     pares = set((ip, int(p)) for ip, p in re.findall(r"(\d+\.\d+\.\d+\.\d+) \. (\d+)", _conjunto("tailnet_v4")))
     faltam = {k: quem for k, quem in TAILNET_V4.items() if k not in pares}
     assert not faltam, f"alvo da Tailnet recusado à fatia, mas usado por: {faltam}"
+
+
+def test_todo_no_do_motor_esta_liberado():
+    """26/12/2026: a VM-3 virou nó em 15/12 e ficou fora da lista; o rsync do que ela capturou era recusado, sem ninguém ver."""
+    from compliance_agent.aplicacao.estagios.binario_onde import SSH_DO_NO
+    assert set(SSH_DO_NO) == set(NO_DO_MOTOR), "nó novo: declare o endereço aqui e no filtro"
+    pares = set((ip, int(p)) for ip, p in re.findall(r"(\d+\.\d+\.\d+\.\d+) \. (\d+)", _conjunto("tailnet_v4")))
+    assert set(NO_DO_MOTOR.values()) <= pares
 
 
 def test_v6_do_brain_acompanha_o_v4():
