@@ -233,6 +233,7 @@ DETECTORES: dict[str, dict] = {
     "padrao.municipio_medido_fora_do_diario": {"ob_siafe": "execucao"},
     "padrao.ob_antes_da_entrega": {"ob_siafe": "execucao"},
     "padrao.obra_dentro_da_manutencao": {"ob_siafe": "execucao"},
+    "padrao.obra_iniciada_antes_do_empenho": {"ob_siafe": "execucao"},
     "padrao.reserva_tecnica_multiplicada": {"ob_siafe": "execucao"},
     "pcrj.d7_fracionamento": {"contrato_pcrj": "dispensa_valor"},
     "pcrj.d8_credor_recem_aberto": {"contrato_pcrj": "fornecedor"},

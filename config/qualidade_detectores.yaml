@@ -5038,6 +5038,33 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.obra_iniciada_antes_do_empenho:
+    modulo: compliance_agent/padroes/obra_iniciada_antes_do_empenho.py
+    simbolo: varrer
+    afirma: Obra ou serviço com ordem de início anterior ao primeiro empenho do contrato
+    fonte:
+    - data/sei_arquivo (ordem de início, boletim, cronograma) × ne_siafe × contratos_siga
+    grava: data/padroes/obra_iniciada_antes_do_empenho.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_obra_iniciada_antes_do_empenho.py::test_positivo_lasc_ordem_de_inicio_antes_do_empenho
+    controle_negativo: tests/test_padrao_obra_iniciada_antes_do_empenho.py::test_negativo_empenho_no_dia_do_inicio
+    hipoteses_inocentes:
+    - hipotese: Empenho do contrato em outro processo
+      excluida_por: null
+    - hipotese: Ordem de início retificada ou data que só marca o prazo
+      excluida_por: null
+    dominio: 'Peça de início com data legível, em unidade que tem 5 ou mais empenhos em ne_siafe no mês do início e no do contrato (compliance_agent/padroes/obra_iniciada_antes_do_empenho.py:julgar)'
+    fp_medida: null
+    estado: ativo
+    familia: aditivos_execucao_contratual
+    especificacao: config/padroes/obra_iniciada_antes_do_empenho.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.execucao_acima_do_valor_antes_do_aditivo:
     modulo: compliance_agent/padroes/execucao_acima_do_valor_antes_do_aditivo.py
     simbolo: varrer
