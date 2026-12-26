@@ -21,7 +21,8 @@ Cuidados medidos em 26/12/2026:
   · 97% dos termos saem no Diário sem CNPJ: comparar só pelo CNPJ zerava `nao_acabou`. Vale também o nome da empresa.
   · Nos 17 fortes o contrato anterior foi pela Lei 8.666/93: a letra do art. 75, VIII («já contratada com base neste inciso») não
     os alcança. O que se aponta é a mesma emergência passando de um ano, e o texto do achado diz qual lei regia cada um.
-  · Objeto que lista várias unidades não prova qual é a do lote: fica fora dos termos.
+  · Objeto que lista várias unidades não prova qual é a do lote: fica fora dos termos e, na recontratada, vai a conferir. O lote 3 do
+    080002/010448/2024 é a UPA Jacarepaguá, e o contrato anterior da mesma empresa era da UPA Fonseca.
 
     python -m compliance_agent.emergencia_prazo
 """
@@ -156,6 +157,8 @@ def _recontratadas(cs: list[dict], ts: list[dict], lidos: list[dict]) -> list[di
             iguais = [a for a in antes if a["unidades"] and a["unidades"] == b["unidades"] and _parecido(a, b) >= 0.6]
             possiveis = [a for a in antes if not (a["unidades"] and b["unidades"]) and len(k := a["palavras"] & b["palavras"]) >= 3
                          and len(k) >= 0.6 * min(len(a["palavras"]), len(b["palavras"]))]
+            if len(b["unidades"]) > 2 and len(b["sei_norm"]) > 16:       # um contrato por lote, todos com o objeto que lista as unidades
+                iguais, possiveis = [], iguais + possiveis
             lido = autos.get(b["sei_norm"])
             if lido and lido["resultado"] == "explicado":
                 continue

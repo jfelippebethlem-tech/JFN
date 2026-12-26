@@ -132,3 +132,15 @@ def test_insumo_diferente_para_a_mesma_unidade_nao_e_recontratacao():
     a = {"objeto": "Aquisição de insumos específicos para o LACEN com fornecimento de 01 equipamento em sistema de COMODATO para diagnóstico de MENINGITE"}
     b = {"objeto": "Aquisição de Equipamento em sistema de comodato e Insumos Para Identificação e Sensibilidade (Fúngica e Bacteriana)."}
     assert M._parecido(a, b) == 0.0
+
+
+def test_lote_de_objeto_que_lista_varias_unidades_fica_a_conferir():
+    """080002/010448/3/2024: seis UPAs no objeto, um contrato por lote; o lote era da Jacarepaguá e o anterior, da Fonseca."""
+    varias = "Contratação de empresa especializada na prestação de serviços assistenciais nas UPA Botafogo, UPA Tijuca e UPA Jacarepaguá"
+    con = _con([("08000700892542023", ECO, varias, "2023-07-04", None, None, IV), ("08000201044812024", ECO, varias, "2024-11-28", "2024-12-14", "2025-12-13", VIII)])
+    for i, upa in enumerate(("Botafogo", "Tijuca", "Jacarepaguá")):
+        for j in "ab":
+            con.execute("INSERT INTO doerj_tac VALUES ('2024-10-01',?,'Fundação Saúde','EMPRESA',?,100.0,?,?,'01/10/2024')",
+                        (f"9{i}{j}/2024", OUTRA, f"SEI-080002/02{i}{ord(j)}/2024", f"Tem por objeto a indenização pela prestação de serviços de limpeza, para a UPA {upa}, no período de 01/01/2020 a 31/01/2020"))
+    r, = M.apurar(con, lidos=[])["recontratada"]
+    assert (r["nivel"], r["anterior"], r["anteriores_possiveis"]) == ("a_conferir", None, ["08000700892542023"])

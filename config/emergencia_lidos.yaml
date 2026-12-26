@@ -1,3 +1,9 @@
 # Emergências já lidas nos autos (compliance_agent/emergencia_prazo.py). `confirmado` fixa o contrato anterior; `explicado` tira o achado.
 - {sinal: recontratada, novo: '0800020034522024', anterior: '0800070151862023', resultado: confirmado, em: 2026-12-26,
    nota: 'Limpeza do Hospital Ricardo Cruz: os autos do 080002/003452/2024 citam o contrato 486/2023, até 01/04/2024 (docs 69762325 e 69860510), do processo 080007/015186/2023. O cadastro só diz «todas as unidades».'}
+- {sinal: recontratada, novo: '08000201044832024', resultado: explicado, em: 2026-12-26,
+   nota: 'O lote 3 é a UPA Jacarepaguá (docs 75199444 e 79008454); o contrato anterior da IDESI, 080007/008925/4/2023, era da UPA Fonseca (ratificação de 03/07/2023 no Diário, dispensa 207/2023).'}
+- {sinal: recontratada, novo: '08000200128422024', anterior: '08000701600722023', resultado: confirmado, em: 2026-12-26,
+   nota: 'MASP na UPA Queimados: a dispensa 352/2023 (080007/016007/2023, contrato 518/2023) cobria as UPAs Queimados e Jacarepaguá, segundo o Diário, até 03/04/2024 (1º aditivo).'}
+- {sinal: recontratada, novo: '08000200128452024', anterior: '08000701600752023', resultado: confirmado, em: 2026-12-26,
+   nota: 'MASP na UPA Jacarepaguá, terceira emergência seguida: 212/2023 (080007/002687/2023), 518/2023 (080007/016007/2023) e o lote 5 do 080002/001284/2024 (doc 68173972).'}
