@@ -67,6 +67,57 @@ def test_regua_do_e8_curta_sem_numero_cai_curta_com_numero_ganha_contexto():
     assert F.citacao_suficiente("x" * 25) and not F.citacao_suficiente("Assinatura:")
 
 
+# ── reparo por código (26/12/2026): o fato certo que a régua recusava ───────────────────────────────────────
+def _um(texto: str, **fato) -> dict:
+    return F.ancorar({"doc_id": "sei:1", **fato}, {"sei:1": _doc(texto)}, {})
+
+
+def test_citacao_sem_acento_ou_pontuacao_volta_ao_trecho_literal():
+    texto = "Declaro que a instituição não possui parceria\u200b vigente, na forma da Lei."
+    f = _um(texto, tipo="condicao", citacao="a instituicao nao possui parceria vigente na forma da lei")
+    assert f["estado"] == F.VERIFICADO and f["citacao"] == texto[f["inicio"]:f["fim"]]
+    assert f["citacao"] == "a instituição não possui parceria\u200b vigente, na forma da Lei"
+    # em dois lugares, ou com outra palavra, segue recusada
+    assert _um(texto + " " + texto, tipo="condicao", citacao="a instituicao nao possui parceria vigente")["estado"] == F.FALHA_CITACAO
+    assert _um(texto, tipo="condicao", citacao="a instituicao possui parceria vigente na forma")["estado"] == F.FALHA_CITACAO
+
+
+def test_documento_trocado_pelo_nome_do_arquivo_de_dentro_so_com_dono_unico():
+    docs = {"sei:1": _doc("=== 2026OB13560.pdf ===\nPagamento de auxílio do programa, competência junho."),
+            "sei:2": _doc("Outro documento qualquer, sem relação.", "sei:2")}
+    fato = {"tipo": "objeto", "citacao": "Pagamento de auxílio do programa, competência junho", "doc_id": "2026OB13560.pdf"}
+    f = F.ancorar(fato, docs, {})
+    assert f["estado"] == F.VERIFICADO and f["doc_id"] == "sei:1" and f["doc_sha"] == docs["sei:1"]["sha"]
+    docs["sei:2"] = _doc(docs["sei:1"]["texto"], "sei:2")
+    assert "não está na fatia" in F.ancorar(fato, docs, {})["motivo"]
+
+
+def test_data_de_dois_algarismos_e_valor_por_extenso_conferem():
+    assert _um("Emitido por Fulano em 14/08/26 às 15:10", tipo="data", valor="14/08/2026",
+               citacao="Emitido por Fulano em 14/08/26 às 15:10")["estado"] == F.VERIFICADO
+    assert _um("Emitido por Fulano em 14/08/26 às 15:10", tipo="data", valor="14/08/2025",
+               citacao="Emitido por Fulano em 14/08/26 às 15:10")["estado"] == F.FALHA_CITACAO
+    ext = "Quatrocentos e noventa e seis reais e quarenta e cinco centavos"
+    assert _um(ext, tipo="valor", valor="496,45", citacao=ext)["estado"] == F.VERIFICADO
+    assert _um(ext, tipo="valor", valor="497,45", citacao=ext)["estado"] == F.FALHA_CITACAO
+
+
+def test_rotulo_alcanca_o_valor_ao_lado_mas_nao_pula_coluna_de_tabela():
+    f = _um("Esta certidão tem validade até  20/03/2025.", tipo="data", valor="20/03/2025", citacao="Esta certidão tem validade até")
+    assert f["estado"] == F.VERIFICADO and f["citacao"].endswith("20/03/2025")
+    tabela = "27.386.725,90\n3.898.708,92\n1.088.278,20\nGratificação especial temporária"
+    assert _um(tabela, tipo="valor", valor="27.386.725,90", citacao="Gratificação especial temporária")["estado"] == F.FALHA_CITACAO
+
+
+def test_valor_vazio_sai_da_citacao_e_o_tipo_segue_o_numero_do_siafe():
+    assert _um("Vigência a partir de 14/05/2026", tipo="data", valor="", citacao="Vigência a partir de 14/05/2026")["valor"] == "14/05/2026"
+    assert _um("de 14/05/2026 até 13/05/2027 inclusive", tipo="data", valor="", citacao="de 14/05/2026 até 13/05/2027 inclusive")["valor"] == ""
+    assert _um("Emitido em 9/11/2026 10:10 AM no sistema", tipo="data", valor="", citacao="Emitido em 9/11/2026 10:10 AM")["valor"] == ""
+    assert _um("Taxa de 13,25% ao ano, conforme o edital", tipo="valor", valor="", citacao="Taxa de 13,25% ao ano, conforme o edital")["valor"] == ""
+    for numero, tipo in (("2026NL08324", "nl"), ("2026PD13743", "pd"), ("2026NR01014", "nr"), ("2026NE00206", "ne")):
+        assert _um(f"Documento {numero}", tipo="ne", valor=numero, citacao=numero)["tipo"] == tipo
+
+
 def test_resposta_invalida_e_none_nao_lista_vazia():
     assert F.interpretar("não é json", {}, {}) is None
     assert F.interpretar('{"fatos": []}', {}, {}) == []
@@ -314,6 +365,21 @@ def test_conferencia_aceita_planilha_lida_so_no_comeco_e_o_reuso_copia(pg, tmp_p
         assert con.execute("SELECT count(*) FROM fatos WHERE processo = %s AND estado = %s", (proc, F.VERIFICADO)).fetchone()[0] >= 1
         assert con.execute("SELECT leitura FROM leituras WHERE processo = %s", (proc,)).fetchone()[0] == "parcial"
     assert con.execute("SELECT bool_and(sha LIKE '%%:inicio' AND texto_sha IS NULL) FROM docs_lidos").fetchone()[0]
+
+
+@precisa_pg
+def test_reuso_de_texto_lido_no_piloto_leva_os_fatos_conferidos_de_novo(pg, tmp_path, monkeypatch):
+    con, _ = pg
+    _acervo(tmp_path, monkeypatch, [("Atesto (123456789)", _TEXTO_CPF)])
+    falso = _Falso()
+    F.ler_processo(con, PROC, falso)
+    con.execute("UPDATE fatos SET doc_sha = NULL, chave = NULL, pagina = NULL, inicio = NULL, fim = NULL")   # como o piloto gravou
+    outro = "888003/000003/2026"
+    _acervo(tmp_path, monkeypatch, [("Atesto (123456789)", _TEXTO_CPF)], outro)
+    ef = F.ler_processo(con, outro, falso)
+    assert len(falso.chamadas) == 1 and ef["reuso"]["fatos_copiados"] == 2 and ef["reuso"]["sem_fatos_ancorados"] == 0
+    assert F._efeito_ok(ef, c := F.conferir(con, ef)) and c["amostra"] == 2, c
+    assert con.execute("SELECT count(*) FROM fatos WHERE processo = %s AND estado <> %s", (outro, F.VERIFICADO)).fetchone()[0] == 0
 
 
 @precisa_pg

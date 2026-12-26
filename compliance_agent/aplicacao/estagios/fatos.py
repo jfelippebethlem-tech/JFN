@@ -68,9 +68,11 @@ import random
 import re
 import sqlite3
 import sys
+import unicodedata
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 
@@ -187,6 +189,78 @@ def pagina_de(texto: str, inicio: int) -> int:
     return texto.count("\f", 0, inicio) + 1
 
 
+# ── reparo por código do fato certo que a régua recusava (26/12/2026, 20 processos conferidos contra a peça) ──
+# O que se grava continua sendo pedaço LITERAL do documento, com o valor dentro: o reparo só acha o lugar.
+@lru_cache(maxsize=8)
+def _plano(texto: str) -> tuple[str, list[int]]:
+    """(só letras sem acento e algarismos, em minúsculas; posição de cada um no texto)."""
+    letras, onde = [], []
+    for i, c in enumerate(texto):
+        for x in (c if c.isascii() else unicodedata.normalize("NFKD", c)).lower():
+            if x.isascii() and x.isalnum():
+                letras.append(x)
+                onde.append(i)
+    return "".join(letras), onde
+
+
+def localizar_tolerante(citacao: str, texto: str) -> tuple[int, int] | None:
+    """O modelo tira o acento ou a pontuação ao copiar. Mesmas letras e algarismos, na mesma ordem e num lugar só."""
+    alvo = _plano(citacao)[0]
+    if len(alvo) < 12:
+        return None
+    plano, onde = _plano(texto)
+    i = plano.find(alvo)
+    return None if i < 0 or plano.find(alvo, i + 1) >= 0 else (onde[i], onde[i + len(alvo) - 1] + 1)
+
+
+_RX_REAIS = re.compile(r"(?<![\d.,])(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}(?!\d|\s*%)")
+_RX_DIA = re.compile(r"(?<![\d/])\d{1,2}/\d{1,2}/(?:\d{4}|\d{2})(?![\d/])")
+_RX_SIAFE = re.compile(r"(?<![A-Z\d])20\d{2}(NE|OB|NL|PD|NR|RE)\d{5}(?!\d)")
+_RX_CNPJ = re.compile(r"(?<!\d)\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}(?!\d)")
+_NUMERO_DO_TIPO = {"valor": _RX_REAIS, "data": _RX_DIA, "ne": _RX_SIAFE, "ob": _RX_SIAFE, "cnpj": _RX_CNPJ}
+JANELA_VALOR = 120
+
+
+def _confere_por_outra_grafia(tipo: str, valor: str, trecho: str) -> bool:
+    """O valor está na citação escrito de outro jeito: ano com 2 algarismos (telas do SIAFE) ou por extenso."""
+    if tipo == "data" and (m := re.fullmatch(r"\s*(\d{2}/\d{2}/)20(\d{2})\s*", valor)):
+        return re.search(rf"(?<![\d/]){m[1]}{m[2]}(?![\d/])", trecho) is not None
+    if tipo == "valor" and re.search(r"\b(reais|real|centavos?)\b", trecho, re.I) and (n := _RX_REAIS.search(valor)):
+        from compliance_agent.padroes._aditivos_comum import extenso_para_numero
+        lido = extenso_para_numero(re.sub(r"^\s*hum\b", "um", trecho.strip(" .()"), flags=re.I))
+        return lido is not None and lido == round(float(n[0].replace(".", "").replace(",", ".")), 2)
+    return False
+
+
+def _alargar_ate_o_valor(tipo: str, valor: str, texto: str, ini: int, fim: int) -> tuple[int, int] | None:
+    """A citação é o rótulo e o valor está ao lado: o trecho cresce até ele. Só se a citação não traz outro número da
+    mesma espécie (seria trocar o que o modelo citou) e o valor aparece uma vez só na vizinhança."""
+    rx = _NUMERO_DO_TIPO.get(tipo)
+    m = rx.search(valor) if rx else None
+    if m is None or rx.search(texto[ini:fim]):
+        return None
+    a = max(0, ini - JANELA_VALOR)
+    vizinhos = list(rx.finditer(texto, a, min(len(texto), fim + JANELA_VALOR)))
+    achados = [x for x in vizinhos if x[0] == m[0]]
+    if len(achados) != 1:
+        return None
+    a, b = min(ini, achados[0].start()), max(fim, achados[0].end())
+    # outro número da espécie no caminho = coluna de tabela: não há como saber a qual rótulo o valor pertence
+    return None if any(a <= x.start() < b and x is not achados[0] for x in vizinhos) else (a, b)
+
+
+def _completar(tipo: str | None, valor: str, trecho: str) -> tuple[str | None, str]:
+    """Valor vazio com UM só número da espécie na citação ganha esse número; e o tipo de número do SIAFE segue o próprio
+    número (o prompt só tem `ne` e `ob`: a NL, a PD e a NR vinham como empenho ou como pagamento)."""
+    if not valor.strip() and (rx := _NUMERO_DO_TIPO.get(tipo)):
+        unicos = {m[0] for m in rx.finditer(trecho)}
+        if len(unicos) == 1 and not (tipo == "data" and re.search(r"\d\s*[AP]M\b", trecho)):   # tela em inglês: mês antes do dia
+            valor = unicos.pop()
+    if tipo in ("ne", "ob") and (m := _RX_SIAFE.fullmatch(valor.strip())):
+        tipo = m[1].lower()
+    return tipo, valor
+
+
 def ancorar(fato: dict, docs: dict[str, dict], mapa: dict) -> dict:
     """Fato do modelo → linha de `fatos`. `docs` = {doc_id: documento ORIGINAL (texto, sha)} da fatia; `mapa` = mapa
     da máscara da fatia (a citação volta desmascarada antes de ser procurada no original)."""
@@ -203,9 +277,14 @@ def ancorar(fato: dict, docs: dict[str, dict], mapa: dict) -> dict:
     if not citado.strip():
         return falha("sem citação")
     d = docs.get(doc_id)
-    if d is None:
-        return falha(f"documento {doc_id!r} não está na fatia")
-    span = localizar(citado, d["texto"])
+    if d is None:                                # PDF com vários arquivos: o modelo dá o nome do arquivo de dentro
+        donos = [x for x, y in docs.items() if not doc_id.startswith("sei:") and len(_normal(citado)) >= MIN_CITACAO
+                 and localizar(citado, y["texto"])]
+        if len(donos) != 1:
+            return falha(f"documento {doc_id!r} não está na fatia")
+        d = docs[donos[0]]
+        base["doc_id"] = donos[0]
+    span = localizar(citado, d["texto"]) or localizar_tolerante(citado, d["texto"])
     if span is None:
         return falha("citação não existe no documento")
     ini, fim = span
@@ -213,8 +292,13 @@ def ancorar(fato: dict, docs: dict[str, dict], mapa: dict) -> dict:
     if not citacao_suficiente(trecho):
         return falha(f"citação curta (< {MIN_CITACAO} caracteres) sem número exato")
     conf = LI.verificar({"citacao": trecho, "doc_id": "d", "valor": valor, "tipo": fato.get("tipo")}, {"d": trecho})
-    if conf["estado"] != VERIFICADO:
-        return falha(conf["motivo"] or "valor não conferido")
+    if conf["estado"] != VERIFICADO and not _confere_por_outra_grafia(fato.get("tipo"), valor, trecho):
+        largo = _alargar_ate_o_valor(fato.get("tipo"), valor, d["texto"], ini, fim)
+        if largo is None:
+            return falha(conf["motivo"] or "valor não conferido")
+        ini, fim = largo
+        trecho = d["texto"][ini:fim]
+    base["tipo"], base["valor"] = _completar(fato.get("tipo"), valor, trecho)
     curta = len(_normal(trecho)) < MIN_CITACAO
     return {**base, "citacao": trecho, "doc_sha": d["sha"], "pagina": pagina_de(d["texto"], ini), "inicio": ini,
             "fim": fim, "estado": VERIFICADO, "motivo": None,
@@ -705,10 +789,35 @@ def registrar_textos(con, p: "Preparo", lidos: set[str], prompt_version: str = P
     return n
 
 
-def copiar_fatos(con, p: "Preparo", prompt_version: str = PROMPT_VERSION, modelo: str = MODELO) -> dict:
+def _fatos_do_piloto(con, src: dict, p: "Preparo", r: dict, prompt_version: str, textos) -> list[tuple]:
+    """O piloto (22/11/2026) gravou fatos sem sha, página nem posição: o reuso não os achava e a peça ficava «lida» sem
+    fato nenhum. Cada um é conferido de novo contra o texto deste documento; só volta o que ancora. `textos()`: os
+    documentos do processo com o texto, abertos só quando há o que conferir."""
+    proprio = (src["processo"], src["doc_id"]) == (p.processo, r["doc_id"])      # os verificados dele já estão no processo
+    linhas = con.execute(
+        "SELECT tipo, valor, descricao, citacao, motor, payload_sha FROM fatos WHERE processo = %s AND doc_id = %s AND "
+        "doc_sha IS NULL AND versao = %s AND chave IS NULL AND NOT (%s AND estado = %s) ORDER BY id",
+        (src["processo"], src["doc_id"], prompt_version, proprio, VERIFICADO)).fetchall()
+    d = textos().get(r["doc_id"]) if linhas else None
+    if d is None or d["sha"] != _sha_do_original(r["sha"]):
+        return []
+    out = []
+    for t, v, de, c, mt, ps in linhas:
+        f = ancorar({"tipo": t, "valor": v, "descricao": de, "citacao": c, "doc_id": r["doc_id"]}, {r["doc_id"]: d}, {})
+        if f["estado"] == VERIFICADO:
+            out.append((f["tipo"], f["valor"], de, f["citacao"], VERIFICADO, None, mt, ps, f["pagina"], f["inicio"],
+                        f["fim"], f["contexto"]))
+    return out
+
+
+def copiar_fatos(con, p: "Preparo", prompt_version: str = PROMPT_VERSION, modelo: str = MODELO, con_cap=None) -> dict:
     """Os fatos ANCORADOS da leitura de origem, regravados para cada documento que reaproveitou o texto: mesmo
     doc_sha, página, offset e citação (o texto é o mesmo), outro processo/documento. Idempotente pela chave."""
     out = {"docs": len(p.reusos), "fatos_copiados": 0, "sem_fatos_ancorados": 0}
+
+    @lru_cache(maxsize=1)
+    def textos() -> dict[str, dict]:
+        return {d["doc_id"]: {**d, "texto": texto_citavel(d)} for d in acervo(p.processo, con_cap).docs}
     for r in p.reusos:
         src = r["src"]
         if src is None:
@@ -720,6 +829,8 @@ def copiar_fatos(con, p: "Preparo", prompt_version: str = PROMPT_VERSION, modelo
             "FROM fatos WHERE processo = %s AND doc_id = %s AND doc_sha = %s AND versao = %s AND estado = %s "
             "ORDER BY id", (src["processo"], src["doc_id"], _sha_do_original(r["sha"]), prompt_version, VERIFICADO)).fetchall() \
             if src else []
+        if src and not linhas:
+            linhas = _fatos_do_piloto(con, src, p, r, prompt_version, textos)
         agora = EV._agora()
         with con.transaction():
             con.execute("DELETE FROM fatos WHERE chave = %s", (r["chave"],))
@@ -890,7 +1001,7 @@ def ler_processo(con, processo: str, leitor: Leitor, via: str = "assinatura", co
             if sem_cota is not None:
                 raise SemCota(f"{processo}: leitor sem cota na fatia {sem_cota.idx} — {base['fatias_lidas_agora']} fatia(s) "
                               "gravada(s); o processo NÃO foi marcado como lido")
-    base["reuso"] = copiar_fatos(con, p)
+    base["reuso"] = copiar_fatos(con, p, con_cap=con_cap)
     base["fatos_gravados"] = int(con.execute("SELECT count(*) FROM fatos WHERE chave = ANY(%s)",
                                              (base["fatias"],)).fetchone()[0]) if base["fatias"] else 0
     return {**base, **concluir(con, p, via, invalidas), "ja_lido": False, "fracao": p.cobertura.get("fracao"),
