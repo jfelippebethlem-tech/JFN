@@ -55,9 +55,18 @@ def test_o_que_vale_no_destino_ou_esta_no_documento_comum_continua(monkeypatch):
 
 
 def test_sem_o_texto_so_cai_o_que_e_de_pagamento(monkeypatch):
-    do_extrato = _achado("O extrato do TAC nº 3004/2026, de R$ 503.225,28, saiu depois da execução.")
-    assert _copiar(monkeypatch, [CASO, do_extrato], texto=None) == [do_extrato["descricao"]]
-    assert _copiar(monkeypatch, [do_extrato], texto="outro assunto") == []
+    do_processo = _achado(f"A cotação veio do processo {ORIGEM}.")
+    assert _copiar(monkeypatch, [CASO, do_processo], texto=None) == [do_processo["descricao"]]
+    assert _copiar(monkeypatch, [do_processo], texto="outro assunto") == []
+
+
+def test_copia_que_so_fala_do_tac_da_origem_cai_mesmo_com_o_extrato_no_documento_comum(monkeypatch):
+    pagina = "TAC nº 3004/2026 R$ 503.225,28 ... TAC nº 3021/2026 R$ 1.076.636,82"
+    alheios = [_achado("O extrato do TAC nº 3004/2026 saiu depois da execução."), _achado("A dívida de R$ 503.225,28 foi reconhecida por ajuste.")]
+    assert _copiar(monkeypatch, alheios, texto=pagina) == _copiar(monkeypatch, alheios, texto=None) == []
+    bons = [_achado("Os TAC nº 3004/2026 e TAC nº 3021/2026 indenizam o mesmo mês."), _achado("O TAC nº 3004/2026 repete o TAC nº 2900/2026."), _achado("O TAC nº 3021/2026 saiu depois da execução."),
+            _achado("A página traz o TAC nº 2900/2026, de terceiro."), _achado("A página publica 19 termos de ajuste no mesmo dia.")]
+    assert _copiar(monkeypatch, bons, texto=pagina) == [a["descricao"] for a in bons]
 
 
 def test_conferente_nao_recebe_a_copia_alheia_e_o_laudo_nao_muda(monkeypatch):

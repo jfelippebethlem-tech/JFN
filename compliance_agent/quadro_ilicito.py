@@ -20,7 +20,7 @@ import re
 import sqlite3
 from collections import defaultdict
 
-from compliance_agent.laudos_painel import SEM_DERRUBADO
+from compliance_agent.laudos_painel import SEM_DERRUBADO, texto_cortado
 from compliance_agent.reporting.capitulos_laudo import vicio_do
 from compliance_agent.reporting.intel_base import moeda
 
@@ -257,7 +257,7 @@ def listar() -> dict:
         contra = contestados(con, esq)
     finally:
         con.close()
-    achados = [{**mascarar_payload(a), "processo": PID.chave_processo(p) or p, "pago": float(ob or 0), "modelo": m,
+    achados = [{**mascarar_payload({**a, **{c: texto_cortado(a.get(c)) for c in ("descricao", "hipotese_inocente", "discriminante")}}), "processo": PID.chave_processo(p) or p, "pago": float(ob or 0), "modelo": m,
                 **({"valor_em_risco": None} if contestacao(contra, p, a) else {})} for p, m, ob, a in linhas]
     procs = lidos | {a["processo"] for a in achados}
     fonte = sqlite3.connect(f"file:{DATA / 'compliance.db'}?mode=ro", uri=True, timeout=30)
