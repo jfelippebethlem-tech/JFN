@@ -5389,6 +5389,33 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.local_medido_sem_foto_nem_diario:
+    modulo: compliance_agent/padroes/local_medido_sem_foto_nem_diario.py
+    simbolo: varrer
+    afirma: Lugar com parcela grande da medição ausente das fotos legendadas e do diário da mesma medição
+    fonte:
+    - data/sei_arquivo (memória de cálculo, relatório fotográfico e diário)
+    grava: data/padroes/local_medido_sem_foto_nem_diario.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_local_medido_sem_foto_nem_diario.py::test_positivo_monsuaba_15_mil_m2_sem_foto
+    controle_negativo: tests/test_padrao_local_medido_sem_foto_nem_diario.py::test_negativo_lugar_na_foto_ou_no_diario
+    hipoteses_inocentes:
+    - hipotese: Foto do lugar existe e não foi juntada
+      excluida_por: null
+    - hipotese: Relatório fotográfico por amostra, sem todos os lugares
+      excluida_por: null
+    dominio: 'Medição com memória e relatório fotográfico que legenda 3 ou mais logradouros, sem página muda (compliance_agent/padroes/local_medido_sem_foto_nem_diario.py:comparar)'
+    fp_medida: null
+    estado: ativo
+    familia: aditivos_execucao_contratual
+    especificacao: config/padroes/local_medido_sem_foto_nem_diario.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.municipio_medido_fora_do_diario:
     modulo: compliance_agent/padroes/municipio_medido_fora_do_diario.py
     simbolo: varrer

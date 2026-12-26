@@ -1,0 +1,16 @@
+id: local_medido_sem_foto_nem_diario
+nome: Lugar medido que não aparece nas fotos nem no diário
+familia: aditivos_execucao_contratual
+origem:
+  processo: SEI-490001/000393/2026
+  caso: SEHIS × Augusto Velloso — memória 131080655 mede 15.000,00 m² em Monsuaba; relatório fotográfico 131080955 não cita o lugar
+norma:
+- Lei 14.133/2021, arts. 117 e 140 (fiscalização e recebimento)
+- Lei 4.320/1964, art. 63 (liquidação pela prestação efetiva)
+sinal: lugar com 20% ou mais da quantidade lida na mesma unidade, ausente das legendas e do diário da medição, quando o relatório
+  identifica 3 ou mais logradouros. Médio, ou fraco se o lugar aparece em foto ou diário de outra medição.
+explicacoes_inocentes:
+- Foto do lugar existe e não foi juntada
+- Relatório fotográfico por amostra, sem todos os lugares
+controle_positivo: SEI-490001/000393/2026
+controle_negativo: Lugar medido e citado na legenda ou no diário
