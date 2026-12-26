@@ -103,7 +103,8 @@ def _pagina_com_fotografia(pg: fitz.Page) -> bool:
     O critério antigo só olhava página com menos de 200 caracteres. Relatório fotográfico feito no editor de texto tem
     legenda, cabeçalho e rodapé, passa dos 200, e as fotos sumiam sem aviso: 26/12/2026, `420001/001478/2025`, peça
     «Foto Carnaval 2025…» (97157422), 63 páginas com fotos e `fotos: []`. Imagem a partir de 4% da página (abaixo é
-    brasão ou assinatura) só conta se o conteúdo tonal for de fotografia: escaneado com camada de OCR não entra."""
+    brasão ou assinatura) só conta se o conteúdo tonal for de fotografia: escaneado com camada de OCR e faixa de papel
+    timbrado (`260007/013514/2025`, peça 115) não entram."""
     try:
         area = abs(pg.rect)
         caixas = [r for r in (fitz.Rect(i["bbox"]) & pg.rect for i in pg.get_image_info())
@@ -111,11 +112,12 @@ def _pagina_com_fotografia(pg: fitz.Page) -> bool:
         if not caixas:
             return False
         from PIL import Image
-        from compliance_agent.foto_medicao import _parece_fotografia
+        from compliance_agent.foto_medicao import _fundo_de_papel, _parece_fotografia
         pix = pg.get_pixmap(dpi=36, colorspace=fitz.csRGB)
         im = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
         k = 36 / 72
-        return any(_parece_fotografia(im, tuple(v * k for v in (r - (pg.rect.x0, pg.rect.y0) * 2))) for r in caixas)
+        recortes = [tuple(v * k for v in (r - (pg.rect.x0, pg.rect.y0) * 2)) for r in caixas]
+        return any(_parece_fotografia(im, c) and not _fundo_de_papel(im.crop(c).convert("L")) for c in recortes)
     except (RuntimeError, ValueError, KeyError, ImportError) as e:
         logger.debug("teste de fotografia falhou: %s", e)
         return False
