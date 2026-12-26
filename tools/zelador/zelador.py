@@ -223,8 +223,10 @@ def perfis() -> dict[str, Perfil]:
                 # 26/12/2026 (dono: «mandar o que precisar pro hd2»): 41 GB de texto, sem rota. Processo inteiro parado há 7
                 # dias e sem job na fila; volta sozinho por `texto.ler_lateral`. Lote pequeno: a volta de UM texto baixa o
                 # pacote. `_dedup_imagem` (leituras por imagem, vivas) não casa com `[0-9]*`.
-                Raiz(HOME / "JFN-worker" / "data" / "sei_texto", "sei_texto", idade_dias=7, subpastas="[0-9]*",
-                     padrao="*.json", lote_mb=30, relido=True),
+                # Desligada até os 4 nós terem o código da volta (`JFN_ZELADOR_TEXTO=1` no serviço do zelador): antes disso, nó
+                # antigo leria «documento sem texto».
+                *([Raiz(HOME / "JFN-worker" / "data" / "sei_texto", "sei_texto", idade_dias=7, subpastas="[0-9]*",
+                        padrao="*.json", lote_mb=30, relido=True)] if os.environ.get("JFN_ZELADOR_TEXTO") == "1" else []),
             ],
             liberar_a_cada_gb=5, aviso_disco_pct=LIMITE_VMS_PCT,
             caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache", ".cache/jfn-frio"],

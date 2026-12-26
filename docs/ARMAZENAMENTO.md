@@ -68,7 +68,7 @@ Retenção e gatilhos (perfis em `tools/zelador/zelador.py::perfis()`):
 | VM-2 | `arquivo_frio/vm2_quarentena`, `vm2_substituidos`, `sei_arquivo_substituido` | quarentena/substituido | 2 dias | |
 | VM-2 | `arquivo_frio/sei_fotos` | sei_foto | 7 dias | páginas que o `foto_medicao` descarta |
 | VM-2 | `arquivo_frio/sei_pdfs`, `sei_cache` | sei_pdf/sei_cache | **só backup** | insumo do OCR; apagar tiraria o documento da fila em silêncio. Libera quando o OCR buscar pelo `obter()` |
-| VM-2 | `data/sei_texto/<processo>` | sei_texto | 7 dias | processo inteiro parado e sem job na fila; a pressão de disco não encurta os 7 dias. Pacote `.tar.gz` de até 30 MB; cada nome que sai fica em `<processo>/.no_frio`. `texto.ler_lateral` traz de volta; guardado que não volta é `TextoIndisponivel` (o job espera), nunca «não existe» |
+| VM-2 | `data/sei_texto/<processo>` | sei_texto | 7 dias | **desligado até `JFN_ZELADOR_TEXTO=1`**; processo inteiro parado e sem job na fila; a pressão de disco não encurta os 7 dias. Pacote `.tar.gz` de até 30 MB; cada nome que sai fica em `<processo>/.no_frio`. `texto.ler_lateral` traz de volta; guardado que não volta é `TextoIndisponivel` (o job espera), nunca «não existe» |
 | it-campo | `C:\JFN-Arquivo\{sei_fotos, sei_fotos_orig, vm2_quarentena, vm2_substituidos, sei_arquivo_substituido}` | | 1 dia | sobe ao Drive e libera o it-campo |
 | it-campo | `C:\JFN-Arquivo\sei_pdfs` | sei_pdf | **só backup** | `sei_ocr_gpu_fila --itcampo-local` lê daqui |
 

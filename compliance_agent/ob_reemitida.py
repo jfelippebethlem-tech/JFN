@@ -19,7 +19,7 @@ só é reemissão quando nada indica outra despesa:
 - credor identificado: «CG…» é credor genérico do SIAFE (prêmio, bolsa, peritos), com vários beneficiários de mesmo valor;
 - só esse par na janela: Viva Rio, 2021OB00871, 00896, 00899 e 00942, R$ 959.720,24 cada, são quatro UPAs (histórico do TFE).
 
-No MESMO DIA (26/12/2026): só com guia na 1ª e mesma NL e processo (Mapfre, 2024OB13345 → 13362, R$ 11.697.335,99);
+No MESMO DIA (26/12/2026): só com guia de valor cheio na 1ª (parcial ou de valor desconhecido não basta) e mesma NL e processo (Mapfre, 2024OB13345 → 13362, R$ 11.697.335,99);
 a competência pode ter sido corrigida na 2ª (2025OB00329 → 00361). Sem guia são parcelas: UG 296100, 25/03/2024, um mês por OB, e o TFE publica todas cheias.
 
 A tabela `ob_reemitida` (ob, ug) é lida por `cruzamentos_intel._ob_paga` (NOT EXISTS) — sem a tabela, regra antiga.
@@ -70,7 +70,7 @@ def _e_reemissao(a: dict, p: dict, obs: list[dict], janela: int) -> bool:
         unico = sum(o["numero_ob"][:4] == a["numero_ob"][:4] for o in obs) == 2
         return (regularizada and dias >= 0 and a["numero_ob"][:4] == p["numero_ob"][:4]
                 and (mesma_comp or (unico and dias <= janela)))
-    if dias == 0 and a["gd"] and not p["gd"] and a["nl"] and a["nl"] == p["nl"]:     # devolvida e refeita no mesmo dia
+    if dias == 0 and a.get("voltou_inteira") and not p["gd"] and a["nl"] and a["nl"] == p["nl"]:     # devolvida e refeita no mesmo dia
         return a["processo"] == p["processo"] and a["numero_ob"] < p["numero_ob"]
     if not (0 < dias <= janela or (dias == 0 and regularizada)):
         return False
@@ -83,6 +83,7 @@ def _e_reemissao(a: dict, p: dict, obs: list[dict], janela: int) -> bool:
 
 def calcular(con: sqlite3.Connection, janela: int = JANELA_DIAS) -> list[tuple[str, str, float]]:
     """[(numero_ob, ug, valor)] das OB substituídas por outra que pagou a mesma despesa; cada paga substitui uma só."""
+    from compliance_agent.siafe_gd import devolvido_por_ob
     cols = {r[1] for r in con.execute("PRAGMA table_info(ob_orcamentaria_siafe)")}
     c = {k: f"COALESCE({k},'')" if k in cols else "''" for k in ("processo", "competencia", "gd", "tipo_regularizacao", "nl")}
     base = (f"SELECT numero_ob, ug_emitente, credor, valor, data_emissao, status_envio, {c['processo']} processo, "
@@ -96,10 +97,12 @@ def calcular(con: sqlite3.Connection, janela: int = JANELA_DIAS) -> list[tuple[s
     cur = con.execute(f"{base} AND EXISTS (SELECT 1 FROM temp._prim x WHERE x.credor=ob_orcamentaria_siafe.credor "
                       "AND x.ug_emitente=ob_orcamentaria_siafe.ug_emitente AND x.valor=ob_orcamentaria_siafe.valor)")
     nomes = [d[0] for d in cur.description]
+    devolvido = devolvido_por_ob(con)
     grupos: dict[tuple, dict[str, dict]] = {}
     for linha in cur:
         o = dict(zip(nomes, linha))
         o["dia"] = _dia(o["data_emissao"])
+        o["voltou_inteira"] = bool(o["gd"]) and devolvido.get((o["numero_ob"], str(o["ug_emitente"])), 0) >= o["valor"] - 0.01
         o["devolvida"] = bool(o["status_envio"] == "Processado e Pago" and o["gd"] and not o["tipo_regularizacao"])
         grupos.setdefault((o["credor"], o["ug_emitente"], o["valor"]), {})[o["numero_ob"]] = o
     fora = []

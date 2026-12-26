@@ -145,7 +145,10 @@ def test_texto_regravado_na_hora_de_apagar_fica(acervo, monkeypatch):
     assert not list((raiz / FRIO).glob("*.saindo"))
 
 
-def test_disco_cheio_nao_encurta_os_7_dias_do_texto():
+def test_disco_cheio_nao_encurta_os_7_dias_do_texto(monkeypatch):
+    monkeypatch.delenv("JFN_ZELADOR_TEXTO", raising=False)
+    assert not any(r.classe == "sei_texto" for r in Z.perfis()["vm2"].raizes)      # desligada até os 4 nós terem o código
+    monkeypatch.setenv("JFN_ZELADOR_TEXTO", "1")
     r = next(r for r in Z.perfis()["vm2"].raizes if r.classe == "sei_texto")
     assert (r.idade_dias, Z.idade_minima(r, 99.0, 60.0), r.relido, r.parcial) == (7, 7, True, False)
     assert not any(x.classe == "sei_texto" for n in ("vm1", "vm3", "itcampo") for x in Z.perfis()[n].raizes)
