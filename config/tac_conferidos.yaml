@@ -121,3 +121,5 @@
    nota: 'Salus, HECC, julho/2026: o termo paga endoscopia e colonoscopia (doc 138268426); no contrato 011/2024 a parte do HECC é radiologia (doc 69833136).'}
 - {regra: contrato_vigente, processos: [080002/018319/2026, 080002/024890/2026], resultado: confirmado, em: 2026-12-25,
    nota: 'Lifecare, CEDI: a lista da Fundação diz que o termo paga densitometria óssea, com contratação própria no SEI-080002/028785/2025 (docs 142820031 e 147559783). O contrato 2023000353 é de «exames de radiodiagnóstico»; falta ler a tabela de exames dele para saber se a densitometria está incluída.'}
+- {regra: contrato_paralelo, processos: [080002/000213/2026], resultado: confirmado, em: 2026-12-25,
+   nota: 'O contrato 2024010678 (SEI-080002/001284-1/2024) é da própria UPA Campos e valia até 01/01/2026, segundo o SIGA; o termo indeniza 29 a 31/12/2025 na mesma UPA. Falta ler nos autos se o plantão excedia o contratado.'}

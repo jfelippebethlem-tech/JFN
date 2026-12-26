@@ -292,7 +292,8 @@ def _lugar(objeto: str | None) -> str:
 
 _RX_SIGLA_UNIDADE = re.compile(r"(?:- ?|\()([A-Z]{4,8})\b(?=\)|,|;| E |$)")
 _RX_TIPO_UNIDADE = re.compile(r"\b(?:UPAS?|HOSPITAL|HOSPITAIS|INSTITUTO (?:ESTADUAL|DE)|CENTRO (?:ESTADUAL|PSIQ\w*|DE DIAG\w*|DE RASTREIO)|COMPLEXO REGIONAL|LABORATORIO CENTRAL|HEMORIO|"
-                              r"LACEN|SAMU|SEDE|PRONTO.SOCORRO|CENTRAL (?:ESTADUAL )?DE REGULACAO|AMBULANCIAS?|"
+                              r"LACEN|SAMU|SEDE|PRONTO.SOCORRO|CENTRAL (?:ESTADUAL )?DE (?:REGULACAO|TRANSPLANTES)|AMBULANCIAS?|"
+                              r"AMBULATORIO MEDICO|CENTRO DE ESPECIALIDADES|AME|CRLS|NAT|TIH|TRANSPORTE INT(?:RA|ER).HOSPITALAR|RIOFARMES|"
                               r"CAMARA DE RESOLUCAO|NUCLEO DE|FARMACIA ESTADUAL|SERVICO ESPECIALIZADO EM ENGENHARIA|SANATORIO|POSTO DE ATENDIMENTO|POLO)\b")
 # «na unidade X, sob gestão da Fundação» é uma só, e «para atender a demanda das unidades» é a finalidade: nenhuma das duas é «todas»
 _RX_TODAS = re.compile(r"\bUNIDADES\b[^.]{0,60}(?:\bGERID[AO]S PEL|\bSOB (?:A )?GESTAO)|(?<!DEMANDA )(?<!DEMANDAS )\b(?:TODAS AS|DEMAIS|DIVERSAS|NAS|DAS) UNIDADES\b|\bUNIDADES (?:DE SAUDE|ASSISTENCIAIS|HOSPITALARES|SOB)\b")
@@ -322,7 +323,7 @@ def _nomes(ts: list[dict]) -> list[re.Pattern]:
     return [re.compile(p) for p in sorted((p for p, ps in vistos.items() if len(ps) > 1), key=lambda p: (-len(p), p))]
 
 
-_COMUNS = _FORA_DO_NOME | {"SERVICO", "SERVICOS", "ATENDIMENTO", "MEDICO", "MEDICOS", "APOIO", "GERAL", "MOVEL", "URGENCIA", "ESTADUAIS", "HOSPITAIS"}
+_COMUNS = _FORA_DO_NOME | {"HOSPITALAR", "SERVICO", "SERVICOS", "ATENDIMENTO", "MEDICO", "MEDICOS", "APOIO", "GERAL", "MOVEL", "URGENCIA", "ESTADUAIS", "HOSPITAIS"}
 
 
 def _quantas_unidades(contrato: str, nomes: list[re.Pattern]) -> int:
@@ -334,9 +335,16 @@ def _quantas_unidades(contrato: str, nomes: list[re.Pattern]) -> int:
     return n
 
 
+def _unidade_do_fim(contrato: str, nomes: list[re.Pattern]) -> str:
+    """«nas Unidades de Pronto Atendimento (UPAs) - UPA Niterói»: o fim diz qual é, se o começo não nomeia outra."""
+    fim = re.search(r"- ((?:UPA|HOSPITAL|INSTITUTO)\b[^-]{3,60})$", contrato)
+    return fim[1] if fim and not any(rx.search(contrato[:fim.start()]) for rx in nomes) else ""
+
+
 def _outra_unidade(trecho: str, contrato: str, siglas: set[str], nomes: list[re.Pattern] = ()) -> bool:
     """O contrato NOMEIA unidade e nenhuma é a do termo. 25/12/2026: contrato da UPA Realengo contava contra 29 termos de outros
     lugares. Na dúvida (contrato que vale para todas, termo sem unidade, uma palavra do nome em comum) é False: fica a conferir."""
+    contrato = _unidade_do_fim(contrato, nomes) or contrato
     palavras = set(re.findall(r"[A-Z]+", contrato))
     if _RX_TODAS.search(contrato) or not (_RX_TIPO_UNIDADE.search(contrato) or siglas & palavras):
         return False
@@ -345,7 +353,7 @@ def _outra_unidade(trecho: str, contrato: str, siglas: set[str], nomes: list[re.
     # cita a própria unidade do termo; sem isto o nome composto de outro termo («Realengo, Bangu») a apagava do contrato abaixo
     if (dela := _rx_unidade(re.split(r" - |\(|,", trecho)[0])) and dela.search(contrato):
         return False
-    nome = {p for p in re.findall(r"[A-Z]{4,}", trecho) if p not in _COMUNS}
+    nome = {p for p in re.findall(r"[A-Z]{4,}|\b(?:AME|NAT|TIH)\b", trecho) if p not in _COMUNS}
     # tira do contrato o nome inteiro das OUTRAS unidades: «Ricardo de Albuquerque» e «Santa Cruz» não são o Ricardo Cruz
     resto = contrato
     for rx in nomes:
@@ -396,6 +404,7 @@ def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
         fica a conferir. O extrato também diz a unidade quando o cadastro não a diz."""
         if c[5] not in lidos:
             o = TP._maiusculas(c[7] or "")
+            o = _unidade_do_fim(o, nomes) or o
             lote = len(irmaos[_certame(c[6]), o]) > 1 and _quantas_unidades(o, nomes) > 2
             pub = objeto_publicado(con, c[8], c[9]) if c[9] else ""
             n = _quantas_unidades(pub, nomes)
