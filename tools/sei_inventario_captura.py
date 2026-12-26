@@ -195,7 +195,37 @@ def ler_registro_restritos() -> dict[str, dict]:
         if len(dig) != 16:              # 6+6+4 dígitos; fora disso não dá para casar com o resto da casa
             continue
         out[dig] = {"numero_sei": f"SEI-{dig[:6]}/{dig[6:12]}/{dig[12:]}",
+                    "n_leituras": int(v.get("n_leituras") or 0),
                     "fonte": f"sei_restritos:{v.get('fonte') or '?'}"}
+    return out
+
+
+def leitura_nativa(pg) -> dict[str, str]:
+    """{16 dígitos: 'aberto' | 'restrito'} do que o SEI respondeu ao E2 (a leitura mais nova vence)."""
+    ultimo: dict[str, tuple] = {}
+    for proc, em, est in pg.execute(
+            "SELECT processo, max(lida_em), 'aberto' FROM public.arvore_leitura WHERE n_docs > 0 GROUP BY 1 UNION ALL "
+            "SELECT replace(chave, 'arvore:', ''), max(concluido_em), 'restrito' FROM fluxo.jobs WHERE tipo = 'arvore' "
+            "AND estado = 'quarentena' AND erro_resumo LIKE '%%SEI respondeu RESTRITO%%' GROUP BY 1"):
+        k = so_digitos(proc)
+        if len(k) == 16 and em and em > ultimo.get(k, (em.min.replace(tzinfo=em.tzinfo),))[0]:
+            ultimo[k] = (em, est)
+    return {k: est for k, (_, est) in ultimo.items()}
+
+
+def marca_de_sigilo(registro: dict[str, dict], nativa: dict[str, str]) -> dict[str, tuple[int | None, str]]:
+    """{16 dígitos: (cadeado, fonte)}. Cadeado=1 (vai para ofício) só com recusa do SEI ao E2 ou com duas leituras no registro
+    antigo. Em 26/12/2026, 7 de 17 marcas sem leitura nenhuma abriram com 1.573 peças: sem leitura é «a reconferir», não restrito."""
+    out: dict[str, tuple[int | None, str]] = {}
+    for k in set(registro) | {k for k, e in nativa.items() if e == "restrito"}:
+        if nativa.get(k) == "restrito":
+            out[k] = (1, "E2: SEI respondeu RESTRITO")
+        elif nativa.get(k) == "aberto":
+            out[k] = (None, "E2: árvore abriu — cadeado não aferível")
+        elif registro[k].get("n_leituras", 0) >= 2:
+            out[k] = (1, registro[k]["fonte"])
+        else:
+            out[k] = (None, registro[k]["fonte"] + " sem leitura — a reconferir")
     return out
 
 
@@ -303,9 +333,19 @@ def main() -> int:
         # Fora do cache: (1) restrição DECLARADA pelo SEI no registro → cadeado=1; (2) processo com texto no
         # acervo (íntegra dos nós) → cadeado NULL = NÃO AFERÍVEL (o manifesto não registra cadeado; ter texto
         # não prova ausência de documento restrito). INDISPONÍVEL ≠ 0: nunca gravar 0 sem medição.
-        registro = ler_registro_restritos()
-        extra = [(v["numero_sei"], k, 1, None, None, None, 1 if k in locais else 0, v["fonte"], agora)
-                 for k, v in registro.items() if k not in cache]
+        from compliance_agent.fluxo import fila
+        pg = fila.conectar()                       # sem o motor não se sabe o que o SEI recusou: o erro sobe, a tabela fica como está
+        try:
+            nativa = leitura_nativa(pg)
+        finally:
+            pg.close()
+        registro = marca_de_sigilo(ler_registro_restritos(), nativa)
+        # cache sem documento e com cadeado é leitura velha do processo inteiro: a resposta do E2 vale mais
+        velhos = {k for k, v in cache.items() if v["cadeado"] and not v["n_docs"] and k in nativa}
+        for k in velhos:
+            registro.setdefault(k, (None, "E2: árvore abriu — cadeado não aferível"))
+        extra = [(f"SEI-{k[:6]}/{k[6:12]}/{k[12:]}", k, cad, None, None, None, 1 if k in locais else 0, fonte, agora)
+                 for k, (cad, fonte) in registro.items() if k not in cache or k in velhos]
         vistos = set(cache) | set(registro)
         nomes = {so_digitos(p.name): p.name for p in ACERVO.iterdir() if p.is_dir()} if ACERVO.is_dir() else {}
         extra += [("SEI-" + nomes[k].replace("_", "/"), k, None, None, None, None, 1,
