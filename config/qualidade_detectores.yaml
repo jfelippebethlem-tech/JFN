@@ -5314,6 +5314,34 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.consorcio_reparte_diferente:
+    modulo: compliance_agent/padroes/consorcio_reparte_diferente.py
+    simbolo: varrer
+    afirma: Consórcio cuja nota fiscal reparte o pagamento em percentual diferente do contrato, ou com sócio de 2% ou menos
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/consorcio_reparte_diferente.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_consorcio_reparte_diferente.py::test_controle_positivo_malvinas_fatura_diferente_do_contrato
+    controle_negativo: tests/test_padrao_consorcio_reparte_diferente.py::test_negativo_repartição_igual_nos_dois_documentos
+    hipoteses_inocentes:
+    - hipotese: Alteração do termo de consórcio autorizada pelo contratante
+      excluida_por: null
+    - hipotese: Os dois quadros são de contratos diferentes das mesmas empresas
+      excluida_por: null
+    dominio: consórcios com processo de pagamento no acervo do SEI e percentual escrito ao lado do nome de cada empresa
+    fp_medida: null
+    estado: ativo
+    familia: aditivos_execucao_contratual
+    especificacao: config/padroes/consorcio_reparte_diferente.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.retificacao_altera_valor:
     modulo: compliance_agent/padroes/retificacao_altera_valor.py
     simbolo: varrer

@@ -1,0 +1,21 @@
+id: consorcio_reparte_diferente
+nome: Consórcio que reparte o pagamento em percentual diferente do contratado, ou com sócio simbólico
+familia: consorcio
+origem:
+  processo: SEI-490002/004280/2025
+  caso: "Consórcio Bairro Malvinas × CEHAB: 34/33/33 no contrato e na ART; 66,90/0,10/33 na carta da nota fiscal (490002/001373/2026, 490002/002641/2025)"
+norma:
+  - Lei 14.133/2021, art. 15 (inclusive §5º), art. 67 e art. 122
+  - Lei 8.666/1993, art. 33 (contratos anteriores); Lei 13.303/2016 nas estatais (caso Malvinas, CEHAB)
+sinal: >
+  Dois quadros completos (soma 100%) das mesmas empresas, no mesmo processo ou em processos irmãos. Forte: alguma muda 10 pontos ou mais.
+  Médio: sem mudança, mas há consorciada com 2% ou menos.
+explicacoes_inocentes:
+  - "Os dois quadros são de contratos diferentes das mesmas empresas (conferir o número do contrato)"
+  - "Alteração do termo de consórcio autorizada pelo contratante (pedir o termo e a autorização)"
+  - "Repartição por medição, conforme quem executou cada etapa, prevista no termo de consórcio"
+  - "Sócio de 1% ou 2% que trouxe só parte da habilitação somada, o que a lei admite (médio, não forte)"
+controle_positivo: "SEI-490002/001373/2026 e 490002/002641/2025 (Malvinas, forte); SEI-330001/000391/2026 (Parque Novo Mundo, 66,57/0,10/33,33, médio); SEI-070001/001230/2026 (HFB, 98/1/1, médio)"
+controle_negativo: "SEI-150001/000217/2025 (RJ Cidadão, 95/5 igual nas notas); SEI-510001/001040/2025 (51/49)"
+nao_coberto:
+  - "Repartição que só aparece nas guias de INSS por consorciada, sem o percentual escrito (490002/004280/2025, despacho 121020494)"
