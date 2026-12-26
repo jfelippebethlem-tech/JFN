@@ -137,7 +137,7 @@ def test_pacote_corrompido_no_disco_nao_apaga_nada(lote, porta, monkeypatch):
 @pytest.mark.parametrize("onde", ["gravando", "antes_da_copia_ok", "antes_do_pg", "apagando", "antes_de_marcar"])
 def test_queda_no_meio_nao_perde_e_nao_grava_de_novo(lote, porta, monkeypatch, onde):
     shas = {p: sha for p, sha, _ in lote.arqs}
-    alvo = {"gravando": (P, "reler"), "antes_da_copia_ok": (P, "_marcar_ok"), "antes_do_pg": (P, "liberar"),
+    alvo = {"gravando": (P, "reler"), "antes_da_copia_ok": (P, "marcar_ok"), "antes_do_pg": (P, "liberar"),
             "apagando": (E7, "md5_arquivo"), "antes_de_marcar": (E7, "marcar_apagado")}[onde]
     original, n = getattr(*alvo), []
 

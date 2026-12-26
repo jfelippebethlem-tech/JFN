@@ -31,14 +31,10 @@ from compliance_agent.aplicacao.estagios import arquivar as E7
 from compliance_agent.aplicacao.estagios import binario_onde as BO
 from compliance_agent.aplicacao.estagios import texto as T
 from compliance_agent.fluxo import fila
+from compliance_agent.pacote_disco import conferir_membros, gravar, marcar_ok, nada, no_disco, reler
 
 PASTA = "pacotes_e7"
 MAX_BYTES = 300 * 1000 * 1000
-BLOCO = 1 << 20
-
-
-class PacoteCorrompido(RuntimeError):
-    """O tar relido não devolve o que foi lido na origem: nada é apagado."""
 
 
 @dataclass
@@ -53,23 +49,6 @@ class Item:
     chave: str = ""                       # do pacote; vazio = não entrou
 
 
-class _Lendo:
-    """Leitura que soma os hashes do que passa."""
-
-    def __init__(self, f, *nomes: str):
-        self.f, self.h = f, {n: hashlib.new(n) for n in nomes}
-
-    def read(self, n: int = -1) -> bytes:
-        b = self.f.read(n)
-        for h in self.h.values():
-            h.update(b)
-        return b
-
-
-def _nada() -> None:
-    return None
-
-
 # ── o tar ────────────────────────────────────────────────────────────
 def nome_no_pacote(p: Path) -> str:
     try:
@@ -78,81 +57,25 @@ def nome_no_pacote(p: Path) -> str:
         return str(p).lstrip("/")
 
 
-def escrever(itens: list[Item], alvo: Path, pulso=_nada) -> list[AR.Membro]:
+def escrever(itens: list[Item], alvo: Path, pulso=nada) -> list[AR.Membro]:
     """Grava o tar lendo cada original uma vez. Quem sumiu ou não é a versão (sha256) não vira membro."""
-    membros: dict[Path, AR.Membro | None] = {}
-    alvo.parent.mkdir(parents=True, exist_ok=True)
-    with alvo.open("wb") as f:
-        with tarfile.open(fileobj=f, mode="w", format=tarfile.PAX_FORMAT) as tf:
-            for it in itens:
-                pulso()
-                if it.pdf not in membros:
-                    membros[it.pdf] = None
-                    try:
-                        origem = it.pdf.open("rb")
-                    except FileNotFoundError:
-                        continue
-                    with origem:
-                        st = os.fstat(origem.fileno())
-                        ti = tarfile.TarInfo(nome_no_pacote(it.pdf))
-                        ti.size, ti.mtime, ti.mode = st.st_size, st.st_mtime, 0o644
-                        lido = _Lendo(origem, "sha256", "md5")
-                        tf.addfile(ti, lido)              # origem que encolheu no meio: OSError, o pacote não vale
-                    if lido.h["sha256"].hexdigest() == it.sha:
-                        membros[it.pdf] = AR.Membro(it.pdf, it.pdf, ti.name, st.st_size, lido.h["md5"].hexdigest(), st.st_mtime)
-                m = membros[it.pdf]
-                if m is not None:
-                    it.bytes, it.md5 = m.bytes, m.md5
-        f.flush()
-        os.fsync(f.fileno())
-    return [m for m in membros.values() if m is not None]
-
-
-def reler(tar: Path, pulso=_nada) -> tuple[dict[str, str], str, str]:
-    """({nome: md5 de cada membro}, md5 e sha1 do tar) numa leitura só, do disco e não da memória."""
-    out: dict[str, str] = {}
-    with tar.open("rb") as f:
-        os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
-        tudo = _Lendo(f, "md5", "sha1")
-        with tarfile.open(fileobj=tudo, mode="r|", bufsize=BLOCO) as tf:
-            for ti in tf:
-                pulso()
-                h, src = hashlib.md5(), tf.extractfile(ti)
-                while src is not None and (b := src.read(BLOCO)):
-                    h.update(b)
-                out[ti.name] = h.hexdigest()
-        while tudo.read(BLOCO):
-            pass
-    return out, tudo.h["md5"].hexdigest(), tudo.h["sha1"].hexdigest()
+    feitos = gravar([(p, nome_no_pacote(p)) for p in dict.fromkeys(i.pdf for i in itens)], alvo, pulso)
+    bons: dict[Path, AR.Membro] = {}
+    for it in itens:
+        m, sha = feitos.get(it.pdf, (None, ""))
+        if m is not None and sha == it.sha:
+            it.bytes, it.md5 = m.bytes, m.md5
+            bons[it.pdf] = m
+    return list(bons.values())
 
 
 # ── o destino ──────────────────────────────────────────────────────────
-def no_disco(chave: str) -> tuple[str, Path] | None:
-    """(destino, caminho) quando o disco do re-obtível está montado NESTA máquina; None = vai pelo `rclone`."""
-    d = AR.POLITICA["reobtivel"][0][0]
-    nome, _, resto = AR.url(d, chave).partition(":")
-    for disco in AR.NUVENS.get("discos_inteiros", []):
-        if disco["nome"] == nome and AR.maquina() in disco.get("so_no", []):
-            porta = Path(disco["raiz_local"]) / "porta"
-            if not porta.is_dir():
-                raise RuntimeError(f"{nome} não está montado ({porta}) — os originais ficam")
-            return d, porta / resto
-    return None
-
-
-def _marcar_ok(con, destino: str, chave: str, nbytes: int, md5: str, ciclo: str) -> None:
-    con.execute("INSERT OR REPLACE INTO copias VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                (chave, destino, AR.url(destino, chave), "ok", "md5", md5, nbytes, AR.agora(), AR.agora(), ciclo,
-                 "gravado no disco e relido membro a membro"))
-    con.commit()
-
-
 def _faixa() -> tuple[str, str]:
     p = f"{AR.maquina()}/{PASTA}/"
     return p, p + "\uffff"
 
 
-def retomar(con, ciclo: str, pulso=_nada) -> int:
+def retomar(con, ciclo: str, pulso=nada) -> int:
     """Pacote que caiu entre o registro no índice e a cópia `ok`: relido por inteiro, passa a valer. `.partial` velho sai (é
     gravação que não terminou; os originais dela não foram tocados)."""
     n = 0
@@ -160,7 +83,7 @@ def retomar(con, ciclo: str, pulso=_nada) -> int:
                          "(SELECT 1 FROM copias c WHERE c.chave = u.chave AND c.status = 'ok')", _faixa()).fetchall():
         d = no_disco(u["chave"])
         if d and d[1].is_file() and reler(d[1], pulso)[1] == u["md5"]:
-            _marcar_ok(con, d[0], u["chave"], u["bytes"], u["md5"], ciclo)
+            marcar_ok(con, d[0], u["chave"], u["bytes"], u["md5"], ciclo)
             n += 1
     d = no_disco(_faixa()[0] + "x")
     if d and d[1].parent.is_dir():
@@ -170,7 +93,7 @@ def retomar(con, ciclo: str, pulso=_nada) -> int:
     return n
 
 
-def guardar(con, itens: list[Item], ciclo: str, pulso=_nada, rc: AR.Rclone | None = None) -> dict[str, str]:
+def guardar(con, itens: list[Item], ciclo: str, pulso=nada, rc: AR.Rclone | None = None) -> dict[str, str]:
     """Guarda os itens num pacote e devolve {destino: 'ok'}. Só volta sem erro com cada membro relido do lugar final."""
     ass = hashlib.sha1("\n".join(sorted(f"{i.pdf}\t{i.sha}" for i in itens)).encode()).hexdigest()
     chave = f"{_faixa()[0]}{ass[:2]}/{ass}.tar"
@@ -185,16 +108,14 @@ def guardar(con, itens: list[Item], ciclo: str, pulso=_nada, rc: AR.Rclone | Non
         if not membros:
             return {}
         lidos, md5, sha1 = reler(alvo, pulso)
-        ruins = [m.nome for m in membros if lidos.get(m.nome) != m.md5]
-        if ruins:
-            raise PacoteCorrompido(f"{len(ruins)} de {len(membros)} membro(s) não conferem depois de gravados: {ruins[0]}")
+        conferir_membros(lidos, membros)
         origem = os.path.commonpath([str(m.original.parent) for m in membros])
         u = AR.Unidade(chave, origem, "pacote", E7.CLASSE, alvo, membros, alvo.stat().st_size, md5, sha1, ass)
         if disco:
             AR.journal(con, "enviar", chave, f"{disco[0]}: {len(membros)} membros", ciclo)
             AR.registrar_unidade(con, u, ciclo)
             os.replace(alvo, disco[1])
-            _marcar_ok(con, disco[0], chave, u.bytes, md5, ciclo)
+            marcar_ok(con, disco[0], chave, u.bytes, md5, ciclo)
             res = {disco[0]: "ok"}
         else:
             res = AR.enviar_unidade(con, rc or AR.Rclone(), u, ciclo)
@@ -207,7 +128,7 @@ def guardar(con, itens: list[Item], ciclo: str, pulso=_nada, rc: AR.Rclone | Non
     return res
 
 
-def ja_em_pacote(con, it: Item, relidos: dict[str, dict[str, str]], pulso=_nada) -> bool:
+def ja_em_pacote(con, it: Item, relidos: dict[str, dict[str, str]], pulso=nada) -> bool:
     """O original que uma vez anterior já pôs num pacote e não chegou a apagar. O tar é relido antes de valer."""
     r = con.execute("SELECT m.chave, m.nome, m.md5, m.bytes FROM membros m JOIN copias c ON c.chave = m.chave AND c.status = 'ok' "
                     "WHERE m.caminho = ? AND m.chave >= ? AND m.chave < ? LIMIT 1", (str(it.pdf), *_faixa())).fetchone()
@@ -226,7 +147,7 @@ def ja_em_pacote(con, it: Item, relidos: dict[str, dict[str, str]], pulso=_nada)
 
 
 # ── a origem ───────────────────────────────────────────────────────────�
-def liberar(cap, con, itens: list[Item], copias: dict[str, str], ciclo: str, pulso=_nada) -> set[int]:
+def liberar(cap, con, itens: list[Item], copias: dict[str, str], ciclo: str, pulso=nada) -> set[int]:
     """Registra no PG e apaga a origem de quem está no pacote conferido. Devolve as fichas que saíram do disco."""
     with cap.transaction():
         for it in itens:
@@ -281,7 +202,7 @@ def lotes(itens: list[Item], max_bytes: int) -> list[list[Item]]:
     return out
 
 
-def atender(fila_con, jobs: list[fila.Job], no: str, avulso, pulso=_nada, max_bytes: int = MAX_BYTES,
+def atender(fila_con, jobs: list[fila.Job], no: str, avulso, pulso=nada, max_bytes: int = MAX_BYTES,
             rc: AR.Rclone | None = None) -> dict[str, int]:
     """Atende os jobs reservados: os que cabem saem em pacote, o resto pelo `avulso(job)`. Devolve a conta por desfecho."""
     conta: dict[str, int] = {}

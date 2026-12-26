@@ -47,6 +47,7 @@ from pathlib import Path
 _AQUI = Path(__file__).resolve()
 sys.path.insert(0, str(_AQUI.parent.parent.parent))
 from compliance_agent import armazenamento as A  # noqa: E402
+from compliance_agent import pacote_disco as PD  # noqa: E402
 
 HOME = Path.home()
 ESTADO = HOME / ".zelador"
@@ -571,14 +572,20 @@ def enviar(c: Ciclo) -> None:
                 continue
             if adotado:
                 ass = A.assinatura_de(arquivos, base)
-            if raiz.modo == "arquivos":
-                orig = raiz.original(alvo) if raiz.original else alvo
-                u = A.unidade_arquivo(alvo, raiz.classe, original=orig)
+            sufixo = ass[:12] if alvo == raiz.caminho else ""
+            direto = None
+            if raiz.modo != "arquivos" and os.environ.get("JFN_PACOTE_DIRETO") == "1":
+                direto = PD.guardar_pasta(c.con, c.rc, alvo, arquivos, raiz.classe, c.id, raiz.original, sufixo, ass)
+            if direto is not None:
+                u, res = direto
             else:
-                u = A.unidade_pacote(alvo, arquivos, raiz.classe, tmp, c.id, original_de=raiz.original,
-                                     sufixo=ass[:12] if alvo == raiz.caminho else "")
-            u.assinatura = ass
-            res = A.enviar_unidade(c.con, c.rc, u, c.id)
+                if raiz.modo == "arquivos":
+                    orig = raiz.original(alvo) if raiz.original else alvo
+                    u = A.unidade_arquivo(alvo, raiz.classe, original=orig)
+                else:
+                    u = A.unidade_pacote(alvo, arquivos, raiz.classe, tmp, c.id, original_de=raiz.original, sufixo=sufixo)
+                u.assinatura = ass
+                res = A.enviar_unidade(c.con, c.rc, u, c.id)
             if not A.vagas_satisfeitas(u.natureza, A.copias_ok(res)):
                 c.falhar(f"cópia não conferida {u.chave}: {res}")
             else:
