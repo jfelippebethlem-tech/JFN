@@ -406,6 +406,17 @@ def _e_ente_publico(cnpj: str) -> bool:
     return bool(row) and eh_administracao_publica(row[0])
 
 
+# Peça que mostra execução já no TÍTULO sem ser o atesto. Medido em 26/12/2026: 88 dos 348 processos que seguiam
+# críticos tinham uma destas («Folha de Ponto», «Relatório de Produção», «Guia de Recebimento»).
+_RX_TITULO_PROVA = re.compile(
+    r"\bfolhas? de (?:ponto|frequ[êe]ncia)\b|\brelat[óo]rio (?:mensal )?de (?:produ[çc][ãa]o|atendimentos?)\b"
+    r"|\bguia de recebimento\b|\bcomprovantes? de entrega\b|\batestos\b", re.I)
+
+
+def _prova_no_titulo(docs: list[dict]) -> str | None:
+    return next((str(d["titulo"]) for d in docs if _RX_TITULO_PROVA.search(str(d.get("titulo") or ""))), None)
+
+
 def _so_transferencia_publica(numero: str) -> bool:
     """Todas as OBs do processo foram a ente público (repasse fundo a fundo, a prefeitura)? Sem OB na base → False.
 
@@ -630,6 +641,11 @@ def avaliar_pasta(pasta: Path, *, com_llm: bool = False, teto_docs_llm: int | No
                                   "documento nos autos que DECLARA a entrega — conferir o teor "
                                   "antes de tratar como pagamento sem prova (art. 63 Lei 4.320)")
                     ach["apoio"] = f"{decl['ref']} · «{decl['trecho']}»"
+                elif (peca := _prova_no_titulo(docs)):
+                    ach["gravidade"] = "media"
+                    ach["diz"] = ("há peça que mostra execução (ponto, produção ou recebimento), mas o atesto formal "
+                                  "não foi localizado — conferir a peça e exigir o atesto (art. 63 Lei 4.320)")
+                    ach["apoio"] = peca
             achados.append(ach)
 
     # 2) ordem dos marcos (a inversão contrato→parecer também é a A1 da triagem: dedup por

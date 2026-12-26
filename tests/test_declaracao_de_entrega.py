@@ -119,3 +119,13 @@ def test_repasse_so_a_ente_publico_nao_e_servico_sem_atesto(tmp_path, monkeypatc
     assert not P._so_transferencia_publica("080001/000002/2024")
     assert not P._so_transferencia_publica("080001/000003/2024")      # sem OB na base: nada se afirma
     P._e_ente_publico.cache_clear()
+
+
+def test_peca_de_execucao_no_titulo_e_reconhecida_e_a_que_nao_prova_nao():
+    from compliance_agent.processo_360 import _prova_no_titulo as p
+    for t in ("Folha de Ponto Individual/Folha de Frequência (83239919)", "Relatório de Produção - CLÍNICA X (80385297)",
+              "Anexo Guia de Recebimento INEA - N° 10/2025 (120512550)", "Comprovante de entrega (89860550)"):
+        assert p([{"titulo": "Nota de Empenho"}, {"titulo": t}]) == t
+    for t in ("Folha de Pagamento", "Guia de Recolhimento do FGTS", "Nota Patrimonial - Prestação de Contas",
+              "Atestado de Capacidade Técnica", "Despacho de Encaminhamento de Processo 1", None):
+        assert p([{"titulo": t}]) is None
