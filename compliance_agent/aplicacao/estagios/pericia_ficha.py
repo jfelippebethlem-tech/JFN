@@ -138,7 +138,7 @@ def _retencao(o: dict) -> str:
     t = f" | NL bruta {_moeda(o['nl_bruto'])}, retido na fonte {_moeda(o['nl_retido'])}"
     if abs(o["nl_falta"]) <= 0.01:
         return t + ": bruto menos retido = pago"
-    return t + f": NÃO fecha com o pago por essa NL neste processo, diferença de {_moeda(o['nl_falta'])}"
+    return t + f": NÃO fecha com o pago por essa NL neste processo, diferença de {_moeda(o['nl_falta'])} (pode ser parcela paga em outro processo ou retenção fora da base: só é achado com prova nos autos)"
 
 
 def _moeda(v) -> str:
