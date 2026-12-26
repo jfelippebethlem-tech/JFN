@@ -189,20 +189,19 @@ def _natureza_de_repasse(pasta: Path, docs: list[dict]) -> list[str]:
     return sorted(vistas) if vistas and all(_RX_NATUREZA_REPASSE.fullmatch(n) for n in vistas) else []
 
 
-# 26/12/2026: a parceria virou «falta localizar a prestação de contas» com a conta analisada nos autos e reprovada em parte:
-# 300001/003089/2025 (R$ 1.651.248,20 não comprovados, e mais R$ 7.029.470,01 pagos) e 300001/003523/2026 (65,52% comprovados).
-_RX_CONTA_COM_FALTA = re.compile(r"comprova[çc][ãa]o\s+de\s+\d{1,2}(?:[.,]\d+)?\s?%\s+do\s+valor\s+j[áa]\s+repassado|"
-                                 r"despesas\s+n[ãa]o\s+comprovadas\s+pela\s+entidade\s+R\$\s?(?!0,00)[\d.]+,\d\d|"
-                                 # 300001/000079/2026 (R$ 1.014.311,70 de R$ 8.850.000,00) e 150013/001095/2024 (tomada de contas)
-                                 r"(?:ocorrido\s+glosas\s+no\s+montante|projeto\s+como\s+irregular,\s+no\s+valor\s+total)\s+de\s+"
-                                 r"R\$\s?(?!0,00)[\d.]+,\d\d|sindic[âa]ncia\s+que\s+apurou\s+danos?\s+ao\s+er[áa]rio", re.I)
+# 26/12/2026: a parceria virou «falta localizar a prestação de contas» com valor glosado ou dano apurado nos autos
+# (300001/000079/2026, 150013/001095/2024). Percentual comprovado NÃO entra: 65% libera a parcela (Resolução 350/2014, art. 46).
+_RX_DANO_APURADO = re.compile(r"sindic[âa]ncia\s+que\s+apurou\s+danos?\s+ao\s+er[áa]rio", re.I)
 
 
 def _conta_com_falta(pasta: Path, docs: list[dict]) -> str:
     """Documento em que o próprio órgão registra valor não comprovado, glosa ou dano, com a frase; '' se nenhum."""
+    from compliance_agent.padroes.conta_glosada_sem_devolucao import contestacao
     for d in docs or []:
-        if m := _RX_CONTA_COM_FALTA.search(_texto_de(pasta, d) or ""):
-            return f"{d.get('titulo') or 'documento'} · «{' '.join(m.group(0).split())}»"
+        t = _texto_de(pasta, d) or ""
+        frase = c["trecho"] if (c := contestacao(t)) else m.group(0) if (m := _RX_DANO_APURADO.search(t)) else ""
+        if frase:
+            return f"{d.get('titulo') or 'documento'} · «{' '.join(frase.split())}»"
     return ""
 
 

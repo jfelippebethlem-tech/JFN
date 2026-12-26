@@ -1,0 +1,19 @@
+id: conta_glosada_sem_devolucao
+nome: Conta glosada, irregular ou sem comprovação, sem a devolução correspondente
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-300001/000079/2026
+  caso: FERJEE × SEEL (IEM Rio 2026), glosa de R$ 1.014.311,70 e guia de R$ 207,70; e adiantamento da Loterj, SEI-150013/001095/2024
+norma:
+  - Lei 13.019/2014, arts. 52, 69 § 5º, 70 e 72 (saldo, manifestação conclusiva, saneamento e contas irregulares)
+sinal: >
+  Valor em reais que o próprio órgão glosou, julgou irregular ou deu por não comprovado, menos as guias de devolução dos autos e do
+  SIAFE. Forte = decisão conclusiva e 30 dias ou mais até a captura; médio = decisão recente ou despesa sem comprovação em conta
+  parcial; fraco = falta até R$ 1.000,00.
+explicacoes_inocentes:
+  - "Devolução feita em outro processo ou por guia ainda não ligada à OB"
+  - "Justificativa aceita depois da captura do processo"
+  - "Conta parcial: a entidade ainda pode juntar o documento até a prestação final"
+  - "Glosa formal (código de atividade, falta de retenção) de serviço prestado — pode virar ressalva, sem dano"
+controle_positivo: SEI-300001/000079/2026 (relatório 142713805 e guia 143742849)
+controle_negativo: glosa com guia no valor inteiro; cláusula que só prevê glosa; percentual comprovado de 65% ou mais

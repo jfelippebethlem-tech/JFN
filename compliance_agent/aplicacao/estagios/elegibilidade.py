@@ -223,6 +223,7 @@ DETECTORES: dict[str, dict] = {
     "padrao.atesto_antes_do_periodo": {"ob_siafe": "execucao"},
     "padrao.beneficio_para_conta_do_orgao": {"ob_siafe": "universo"},    # o alvo é o benefício pago ao órgão
     "padrao.consorcio_reparte_diferente": {"ob_siafe": "execucao"},
+    "padrao.conta_glosada_sem_devolucao": {"ob_siafe": "execucao"},
     "padrao.despesa_estranha_ao_objeto": {"ob_siafe": "execucao"},
     "padrao.diario_gerado_antes_do_dia": {"ob_siafe": "execucao"},
     "padrao.empenho_depois_da_medicao": {"ob_siafe": "execucao"},

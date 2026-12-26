@@ -1,0 +1,69 @@
+# -*- coding: utf-8 -*-
+"""conta_glosada_sem_devolucao — trechos literais dos autos (FERJEE × SEEL; adiantamento da Loterj; ECOS)."""
+from datetime import date
+
+import pytest
+
+from compliance_agent.padroes.conta_glosada_sem_devolucao import avaliar, contestacao, guias, sanado
+
+ASS = " Documento assinado eletronicamente por Fulano de Tal, Assistente, em {}, às 17:09, conforme horário oficial de Brasília"
+RELATORIO = ("esta Coordenadoria identifica o projeto como IRREGULAR, no valor total de R$ 1.014.311,70 (um milhão, quatorze mil "
+             "trezentos e onze reais e setenta centavos), condicionando a expedição do Termo de Encerramento e Quitação das "
+             "providências." + ASS.format("02/10/2026"))
+GUIA = ("Governo do Estado do Rio de Janeiro Guia Devolução Encerrado até Agosto Identificação UG Emitente Documento Emissão 170100 - "
+        "SECRETARIA DE ESTADO DE ESPORTE E LAZER 2026GD00068 05/10/26 UG Liquidante Domicílio Bancário Retorno Valor 170100 - SEEL "
+        "237 - 6898 - 0000000027 - CONTA ÚNICA {} Detalhamento Ordem Bancária 2026OB00351 Valor da OB 8.850.000,00")
+LOTERJ = ("restou evidenciada a não comprovação da correta aplicação integral dos recursos concedidos a título de adiantamento, com "
+          "saldo não comprovado de R$ 5.657,40 (cinco mil seiscentos e cinquenta e sete reais e quarenta centavos)." + ASS.format("26/03/2026"))
+ECOS = "D.1. Despesas Apresentadas pela Entidade R$ 16.966.341,08 D.2. Despesas Não Comprovadas pela Entidade R$ 1.651.248,20" + ASS.format("18/12/2025")
+CAPTURA = date(2026, 11, 15)
+
+
+def _docs(*textos):
+    return [{"doc": f"doc {i}", "texto": t} for i, t in enumerate(textos)]
+
+
+def test_controle_positivo_glosa_com_guia_que_devolve_so_a_tarifa():
+    r = avaliar(_docs(RELATORIO, GUIA.format("207,70")), CAPTURA)
+    assert (r["grau"], r["valor_contestado"], r["valor_devolvido"], r["valor_sem_devolucao"]) == ("forte", 1014311.70, 207.70, 1014104.00)
+    assert "R$ 207,70" in r["prova"] and "IRREGULAR" in r["prova"]
+
+
+def test_controle_negativo_glosa_devolvida_por_inteiro():
+    assert avaliar(_docs(RELATORIO, GUIA.format("1.014.311,70")), CAPTURA) is None
+    assert avaliar(_docs(RELATORIO), CAPTURA, devolvido_siafe=1014311.70) is None
+
+
+def test_adiantamento_com_saldo_nao_comprovado_e_forte():
+    assert avaliar(_docs(LOTERJ), CAPTURA)["grau"] == "forte"
+
+
+def test_decisao_recente_ou_conta_parcial_e_medio():
+    assert avaliar(_docs(RELATORIO), date(2026, 10, 12))["grau"] == "medio"
+    assert avaliar(_docs(ECOS), CAPTURA)["grau"] == "medio"
+
+
+def test_falta_pequena_e_fraco():
+    assert avaliar(_docs(RELATORIO, GUIA.format("1.013.900,00")), CAPTURA)["grau"] == "fraco"
+
+
+def test_conta_aprovada_depois_sai_e_promessa_de_aprovacao_nao():
+    assert avaliar(_docs(RELATORIO, "As pendências foram integralmente sanadas." + ASS.format("20/10/2026")), CAPTURA) is None
+    assert avaliar(_docs(RELATORIO, "Caso as pendências sejam regularizadas, retorne." + ASS.format("20/10/2026")), CAPTURA)
+    assert not sanado("até que as irregularidades foram sanadas") and not sanado("quando a prestação de contas for aprovada")
+
+
+@pytest.mark.parametrize("texto", [
+    "Serão glosadas pela concedente as despesas realizadas em data anterior ou posterior à vigência do Termo de Fomento",
+    "foi identificada a comprovação de 65,52% do valor já repassado",
+    "D.2. Despesas Não Comprovadas pela Entidade R$ 0,00",
+    "transferirá o valor total de R$ 8.850.000,00 em uma única parcela",
+])
+def test_controle_negativo_clausula_percentual_e_zero(texto):
+    assert contestacao(texto) is None
+
+
+def test_a_mesma_guia_repetida_conta_uma_vez():
+    g = GUIA.format("207,70")
+    assert guias(g + " " + g) == {"2026GD00068": 207.70}
+    assert avaliar(_docs(RELATORIO, g, g), CAPTURA)["valor_devolvido"] == 207.70

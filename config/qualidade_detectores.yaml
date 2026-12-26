@@ -4888,6 +4888,34 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.conta_glosada_sem_devolucao:
+    modulo: compliance_agent/padroes/conta_glosada_sem_devolucao.py
+    simbolo: varrer
+    afirma: Conta glosada, irregular ou sem comprovação, sem a devolução correspondente
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/conta_glosada_sem_devolucao.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_conta_glosada_sem_devolucao.py::test_controle_positivo_glosa_com_guia_que_devolve_so_a_tarifa
+    controle_negativo: tests/test_padrao_conta_glosada_sem_devolucao.py::test_controle_negativo_glosa_devolvida_por_inteiro
+    hipoteses_inocentes:
+    - hipotese: Devolução feita em outro processo ou por guia ainda não ligada à OB
+      excluida_por: null
+    - hipotese: Conta parcial, em que a entidade ainda pode juntar o documento
+      excluida_por: null
+    dominio: processos do SEI de parceria, adiantamento, prestação ou tomada de contas
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/conta_glosada_sem_devolucao.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.despesa_estranha_ao_objeto:
     modulo: compliance_agent/padroes/despesa_estranha_ao_objeto.py
     simbolo: varrer
