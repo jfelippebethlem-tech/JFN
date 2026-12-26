@@ -327,9 +327,8 @@ def _drenar_pendentes(con: sqlite3.Connection) -> None:
 
 def _deixar_pendente(linha: dict) -> None:
     p = _pendentes()
-    with arq.trava(p.with_name(p.name + ".lock"), TRACE_ESPERA_S) as minha:
-        if not minha:
-            raise OSError("pendentes do trace em uso")
+    # sem prazo: quem segura a trava larga em até TRACE_ESPERA_S; com prazo igual, a fila de vagas ainda perdia linha (26/12/2026)
+    with arq.trava(p.with_name(p.name + ".lock"), None):
         with p.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps({"ts": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), **linha},
                                 ensure_ascii=False) + "\n")

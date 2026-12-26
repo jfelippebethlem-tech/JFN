@@ -201,3 +201,30 @@ def test_gravacao_nao_repete_a_migracao(_isolado, monkeypatch):
     for _ in range(3):
         G._gravar({"provedor": "a", "ok": 1, "origem": "gateway"})
     assert len(vezes) == 1 and len(_linhas(_isolado)) == 3
+
+
+def test_fila_de_pendentes_presa_espera_e_nao_perde(_isolado, monkeypatch):
+    """26/12/2026, it-campo: 12 de 576 chamadas ainda sumiam: banco E fila de pendentes ocupados por mais de 30 s."""
+    import threading
+    import time
+
+    from compliance_agent.llm import arquivo_estado as arq
+    G._gravar({"provedor": "a", "ok": 1, "origem": "gateway"})
+    monkeypatch.setattr(G, "TRACE_ESPERA_S", 0.05)
+    outro = sqlite3.connect(_isolado / "trace.db", isolation_level=None)
+    outro.execute("BEGIN IMMEDIATE")
+    p, pegou = G._pendentes(), threading.Event()
+
+    def drenando():
+        with arq.trava(p.with_name(p.name + ".lock"), 5) as minha:
+            assert minha
+            pegou.set()
+            time.sleep(1.5)
+    t = threading.Thread(target=drenando)
+    t.start()
+    assert pegou.wait(5)
+    G._gravar({"provedor": "b", "ok": 1, "origem": "gateway"})
+    t.join()
+    outro.execute("COMMIT")
+    G._gravar({"provedor": "c", "ok": 1, "origem": "gateway"})
+    assert [x["provedor"] for x in _linhas(_isolado)] == ["a", "b", "c"]
