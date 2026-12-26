@@ -195,10 +195,11 @@
   resultado: confirmado
   em: 2026-12-26
   nota: >-
-    Sterimed, HEGV, agosto a outubro/2025 (R$ 157.937,46 por mês): o contrato 122/2025 já valia desde 28/07/2025 e inclui a locação dos equipamentos de esterilização
-    do HEGV por R$ 714.999,84 ao ano, ou R$ 59.583,32 por mês (doc 104577016), mas a empresa só assumiu o hospital pelo contrato em 01/11/2025 (doc 116175421).
-    Quando o contrato começou, o termo caiu para R$ 71.737,46, só de insumos: a diferença, R$ 86.200,00 por mês, sugere que a locação foi paga por fora, acima do
-    preço licitado. É inferência: a divisão do valor está na nota 31963 (doc 114342954), sem texto, e só os autos de agosto foram lidos.
+    Sterimed, HEGV, agosto a outubro/2025 (R$ 157.937,46 por mês): a planilha do termo de setembro (doc 118096678) separa R$ 86.200,00 de aluguel de equipamentos e
+    R$ 71.737,46 de insumos. O contrato 122/2025, em vigor desde 28/07/2025, já alugava os equipamentos de esterilização do HEGV por R$ 59.583,32 ao mês
+    (R$ 714.999,84 ao ano, doc 104577016), mas a empresa só assumiu o hospital por ele em 01/11/2025 (doc 116175421). Aluguel pago por fora em três meses:
+    R$ 258.600,00, ou R$ 79.850,04 acima do preço licitado. A pesquisa que deu o termo como vantajoso compara com cotações de R$ 233.992,63 e não cita o contrato.
+    A lista de equipamentos dos dois é parecida, não idêntica; a composição de agosto e de outubro é a mesma por igualdade do valor.
 - {regra: contrato_paralelo, processos: [080002/022588/2026, 080002/025787/2026], resultado: explicado, em: 2026-12-26,
    nota: 'Intensive: os termos são do ONCO Baixada e do HRZAN (extratos do Diário), e o contrato 2025003674 é só do HEGV.'}
 - {regra: contrato_paralelo, processos: [080002/009174/2026], resultado: explicado, em: 2026-12-26,
@@ -220,3 +221,7 @@
     Inter Quality, Ricardo Cruz: o contrato dela (2024009135) é só do berço aquecido, e os termos pagam ventiladores neonatais e monitor BIS. Fica outra pergunta: o
     ventilador mecânico do mesmo processo (003370/2024) foi contratado com a VLS (2024008936) desde 01/11/2024, e os termos de dezembro, janeiro e março
     (R$ 26.900,00 cada) dizem que esse processo ainda «visa a contratação».
+- {regra: contrato_paralelo, processos: [080002/032065/2025], resultado: confirmado, em: 2026-12-26,
+   nota: 'Guerreiro, UPA Nova Iguaçu II, só os 4 primeiros dias: no SIGA, o contrato do lote 2 (2024009112) vai de 11/11/2024 a 10/11/2025, e o termo começa em 07/11/2025. Parte dos dias sobrepostos, por proporção: R$ 65.388,16. Nenhuma peça do termo cita o contrato; falta ler os autos dele.'}
+- {regra: contrato_paralelo, processos: [080002/032027/2025, 080002/032078/2025, 080002/032358/2025], resultado: explicado, em: 2026-12-26,
+   nota: 'Guerreiro, UPAs Santa Cruz, Marechal Hermes e Bangu, novembro/2025: os termos começam depois do fim dos contratos dos lotes 3, 4 e 6 (um ano da assinatura em 11/11/2024 no primeiro; 05/11/2025 no SIGA nos outros dois). Ressalva: no PNCP o de Santa Cruz iria até 27/11/2025.'}
