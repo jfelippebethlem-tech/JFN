@@ -125,3 +125,10 @@ def test_mesma_unidade_com_servico_diferente_nao_e_recontratacao():
     a = "Prestação de serviços técnicos assistenciais no Hospital Estadual Carlos Chagas"
     b = "Prestação de serviços de apoio operacional e administrativo no Hospital Estadual Carlos Chagas"
     assert M.apurar(_con([("0800070219712023", ECO, a, "2023-12-22", None, None, IV), ("0800020103192024", ECO, b, "2025-05-13", None, None, VIII)]))["recontratada"] == []
+
+
+def test_insumo_diferente_para_a_mesma_unidade_nao_e_recontratacao():
+    """Objetos reais da Masterlab no LACEN: meningite em 2023, identificação bacteriana em 2025."""
+    a = {"objeto": "Aquisição de insumos específicos para o LACEN com fornecimento de 01 equipamento em sistema de COMODATO para diagnóstico de MENINGITE"}
+    b = {"objeto": "Aquisição de Equipamento em sistema de comodato e Insumos Para Identificação e Sensibilidade (Fúngica e Bacteriana)."}
+    assert M._parecido(a, b) == 0.0

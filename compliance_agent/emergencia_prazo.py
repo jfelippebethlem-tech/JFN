@@ -50,7 +50,7 @@ _NAO_E_LUGAR = {"MANUTENCAO", "ONCOLOGIA", "TRANSPLANTES", "REGULACAO", "PSIQUIA
                 "DIAGNOSTICO", "IMAGEM", "ESPECIALIDADES", "FUNDACAO", "SAUDE", "SEDE", "UNIDADE", "UNIDADES", "POR", "ESTADO", "RIO", "JANEIRO"}
 _FORMULA = {"CONTRATACAO", "EMERGENCIAL", "EMPRESA", "ESPECIALIZADA", "ESPECIALIADA", "PRESTACAO", "SERVICO", "SERVICOS", "SEREM", "EXECUTADOS", "PRESTADOS", "PACIENTES",
             "NECESSITEM", "ATENCAO", "ACOMPANHAMENTO", "HOSPITAL", "ESTADUAL", "UNIDADE", "UNIDADES", "FUNDACAO", "SAUDE", "PRESENTE", "TERMO",
-            "REFERENCIA", "VISA", "FORNECIMENTO", "EQUIPAMENTO", "EQUIPAMENTOS", "COMODATO", "SISTEMA", "REALIZACAO"}
+            "REFERENCIA", "VISA", "TECNICO", "TECNICOS", "FORNECIMENTO", "EQUIPAMENTO", "EQUIPAMENTOS", "COMODATO", "SISTEMA", "REALIZACAO", "AQUISICAO", "INSUMOS"}
 FORA = ("Cancelado", "Em Aprovação", "Aguard. Liberação", "Rejeitado")
 
 
@@ -121,9 +121,14 @@ def _mesmo_servico(c: dict, t: dict) -> bool:
     return bool(t["rx"].search(c["maiusculo"])) if t["rx"] else t["samu"] and "SAMU" in c["unidades"]
 
 
+_RX_ONDE = re.compile(r"\b(?:N[AO]S?|EM|PARA [AO]S?|D[AO]S?) (?:TOD[AO]S AS \w+ DAS )?(?:UNIDADES?|HOSPITAL|HOSPITAIS|UPAS?|CENTRO|INSTITUTO|COMPLEXO|LACEN|LABORATORIO|SEDE)\b")
+
+
 def _servico(c: dict) -> frozenset[str]:
-    """As palavras do objeto sem o nome da unidade nem a fórmula que todo objeto da saúde repete."""
-    return c["palavras"] - set(re.findall(r"[A-Z]{4,}", " ".join(c["unidades"]))) - _FORMULA
+    """O que se contrata: o objeto até dizer onde, sem a fórmula que todo objeto repete, pelo radical («assistencial» e «assistenciais»)."""
+    o = TP._maiusculas(c["objeto"])
+    onde = _RX_ONDE.search(o)
+    return frozenset(p[:8] for p in TI._palavras(o[:onde.start()] if onde else o) - _FORMULA)
 
 
 def _parecido(a: dict, b: dict) -> float:
