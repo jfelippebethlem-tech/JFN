@@ -564,10 +564,12 @@ def conferidos(achados: list[dict], lidos: list[dict]) -> tuple[list[dict], list
     lido = {(x["regra"], p): x for x in lidos if x["resultado"] == "explicado" for p in x["processos"]}
     for a in achados:
         # o paralelo junta termos de unidades diferentes sob um contrato: o que já se leu sai do grupo, e o resto continua
-        if a["regra"] == "contrato_paralelo" and 0 < len(resta := [t for t in a["termos"] if (a["regra"], t["processo"]) not in lido]) < len(a["termos"]):
+        if a["regra"] == "contrato_paralelo" and len(resta := [t for t in a["termos"] if (a["regra"], t["processo"]) not in lido]) < len(a["termos"]):
             saem = [t for t in a["termos"] if t not in resta]
             notas = " ".join(dict.fromkeys(lido[a["regra"], t["processo"]]["nota"] for t in saem))
             explicados.append(a | {"termos": saem, "valor": round(sum(t["valor"] for t in saem), 2), "texto": f"{a['texto']} Lido nos autos: {notas}"})
+            if not resta:                          # tudo lido, ainda que em registros diferentes
+                continue
             a = a | {"termos": resta, "valor": round(sum(t["valor"] for t in resta), 2),
                      "texto": a["texto"].replace(f"{len(a['termos'])} termo(s)", f"{len(resta)} termo(s)")}
         partes = [a]

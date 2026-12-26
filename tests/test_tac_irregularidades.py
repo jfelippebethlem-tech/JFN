@@ -549,3 +549,16 @@ def test_paralelo_confirmado_ganha_linha_propria():
     assert "mesma UPA" in ficam[1]["texto"] and "mesma UPA" not in ficam[0]["texto"] and "1 termo(s)" in ficam[0]["texto"]
     assert [t["processo"] for x in explicados for t in x["termos"]] == ["A"]
     assert a["valor"] == 60.0 and len(a["termos"]) == 3                    # a entrada não muda
+
+
+def test_paralelo_todo_explicado_por_registros_diferentes_sai_da_lista():
+    """26/12/2026: 126 termos (Eco Rio, Jesban, APPA, Célere, Crown) lidos em mais de um registro continuavam na lista, R$ 73,3 milhões."""
+    a = {"regra": "contrato_paralelo", "nivel": "a_conferir", "valor": 30.0, "texto": "teve 2 termo(s).",
+         "termos": [{"processo": "1", "valor": 10.0}, {"processo": "2", "valor": 20.0}]}
+    um = {"regra": "contrato_paralelo", "resultado": "explicado", "em": date(2026, 12, 25)}
+    lidos = [um | {"processos": ["1"], "nota": "unidade A."}, um | {"processos": ["2"], "nota": "unidade B."}]
+    ficam, explicados = T.conferidos([dict(a)], lidos)
+    assert ficam == [] and [(x["valor"], len(x["termos"])) for x in explicados] == [(30.0, 2)]
+    assert "unidade A." in explicados[0]["texto"] and "unidade B." in explicados[0]["texto"]
+    ficam, explicados = T.conferidos([dict(a)], lidos[:1])            # controle: o termo não lido continua na lista
+    assert [(x["valor"], len(x["termos"])) for x in ficam] == [(20.0, 1)] and len(explicados) == 1
