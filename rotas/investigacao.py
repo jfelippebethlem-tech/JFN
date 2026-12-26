@@ -22,7 +22,7 @@ from typing import Optional
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
-from compliance_agent.alertas_persistencia import FORA_DO_PAINEL
+from compliance_agent.alertas_persistencia import FORA_DO_PAINEL, faixa
 
 logger = logging.getLogger(__name__)
 
@@ -505,7 +505,7 @@ def api_compliance_stats():
         sev_counts = {}
         for row in (session.query(Alerta.severidade, func.count(Alerta.id)).filter(ativo)
                     .group_by(Alerta.severidade).all()):
-            sev_counts[row[0] or "desconhecida"] = row[1]
+            sev_counts[faixa(row[0])] = sev_counts.get(faixa(row[0]), 0) + row[1]
 
         # Alert counts by tipo
         tipo_counts = {}

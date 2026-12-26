@@ -55,14 +55,18 @@ def esfera_do_tipo(tipo: str | None) -> str:
     return next((esf for pref, esf in ESFERA_POR_PREFIXO if t.startswith(pref)), ESFERA_PADRAO)
 
 
+def faixa(severidade) -> str:
+    """'alta' | 'media' | 'baixa'. A tabela guarda «média» e «media» (dois produtores): quem lê só uma perde a outra."""
+    return {"alta": "alta", "média": "media", "media": "media"}.get(str(severidade or "").lower(), "baixa")
+
+
 def contagem_por_esfera(linhas) -> dict[str, dict[str, int]]:
     """[(tipo, severidade, n)] → {esfera: {alta, media, baixa, total}}. 'média' e 'media' são a mesma faixa;
     severidade ausente ou fora do vocabulário conta como baixa (alta + media + baixa = total, por esfera)."""
     out: dict[str, dict[str, int]] = {}
     for tipo, sev, n in linhas:
         d = out.setdefault(esfera_do_tipo(tipo), {"alta": 0, "media": 0, "baixa": 0, "total": 0})
-        faixa = {"alta": "alta", "média": "media", "media": "media"}.get(str(sev or "").lower(), "baixa")
-        d[faixa] += int(n or 0)
+        d[faixa(sev)] += int(n or 0)
         d["total"] += int(n or 0)
     return out
 

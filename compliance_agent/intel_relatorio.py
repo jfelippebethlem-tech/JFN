@@ -440,7 +440,7 @@ def _d_gastos_pcrj(p):
     try:
         rows = con.execute(
             """SELECT tipo, severidade, titulo, descricao, MAX(id) id FROM alertas
-               WHERE tipo LIKE 'pcrj_d%' GROUP BY titulo
+               WHERE tipo LIKE 'pcrj_d%' AND COALESCE(status, '') NOT IN ('descartado', 'arquivado') GROUP BY titulo
                ORDER BY CASE severidade WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, id DESC
             """).fetchall()
     finally:

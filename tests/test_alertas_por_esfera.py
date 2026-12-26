@@ -19,3 +19,21 @@ def test_contagem_por_esfera_nao_soma_esferas():
     assert r["prefeitura"] == {"alta": 5, "media": 0, "baixa": 4, "total": 9}
     assert r["federal"] == {"alta": 0, "media": 0, "baixa": 7, "total": 7}
     assert all(d["alta"] + d["media"] + d["baixa"] == d["total"] for d in r.values())
+
+
+def test_media_com_e_sem_acento_e_a_mesma_faixa():
+    from compliance_agent.alertas_persistencia import faixa
+    assert faixa("média") == faixa("media") == "media" and faixa("Alta") == "alta" and faixa(None) == "baixa"
+
+
+def test_relatorio_da_prefeitura_nao_imprime_achado_descartado(tmp_path):
+    """26/12/2026: 5 achados descartados saíam no relatório de gastos como válidos."""
+    import sqlite3
+    from compliance_agent.intel_relatorio import _d_gastos_pcrj
+    p = tmp_path / "c.db"
+    con = sqlite3.connect(p)
+    con.execute("CREATE TABLE alertas (id INTEGER PRIMARY KEY, tipo, severidade, titulo, descricao, status)")
+    con.executemany("INSERT INTO alertas (tipo, severidade, titulo, descricao, status) VALUES ('pcrj_d7', 'alta', ?, '', ?)",
+                    [("vale", "novo"), ("sem status", None), ("caiu", "descartado"), ("guardado", "arquivado")])
+    con.commit()
+    assert {i["titulo"] for i in _d_gastos_pcrj(p)["itens"]} == {"vale", "sem status"}
