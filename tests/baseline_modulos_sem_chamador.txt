@@ -33,3 +33,6 @@ compliance_agent.database.migrations.003_missoes_auditoria  # [morto] idem 001 (
 compliance_agent.aplicacao.estagios.texto_ocr_legado  # CLI de migração única das filas JSON → fluxo (O3.4; replay 30 d com 0 perda); roda uma vez na O9.0 por `python -m`, não é chamada por código
 compliance_agent.llm.integral_fora_da_fila  # 24/11/2026 D3: CLI sombra/aplicar dos pendentes da integral — o dono/religação roda `aplicar` uma vez (PARADA DE OBRAS); a regra de entrada vive em llm/conferencia_opus
 compliance_agent.aplicacao.lentes_paridade  # 25/11/2026 O7.2: CLI de paridade lente × script antigo sobre o snapshot da parada (`python -m …lentes_paridade --fonte ~/snapshot-20261124/compliance.db`); roda antes de apagar cada script (decisão do dono, PARADA DE OBRAS), não é chamada por código
+compliance_agent.coletar_obs_sessao  # [cli] 26/12/2026: só o siafe_ppr (aposentado) o carregava; ligar ou apagar é do dono
+compliance_agent.foto_quantitativo  # [cli] 26/12/2026: pedido do dono de 18/11; só o sei_inscrever_teto40 (aposentado) o importava; falta ligar à esteira
+compliance_agent.sei.navegador  # [biblioteca] 26/12/2026: só o pilot_sei_avaliar (aposentado) o usava; ligar ou apagar é do dono

@@ -226,7 +226,8 @@ REPO = Path(__file__).resolve().parent.parent
 #   perdeu a remoção de três scripts (`enviar_sessao_telegram`, `enviar_forense_telegram`, `painel_extrair`) cujo
 #   ganho a linha acima já contava. Reaplicadas as remoções; mais graph_analyzer, módulos sem chamador e excepts
 #   que escondiam `database is locked` trocados por exceção específica.
-BASELINE = 1526
+# 2026-12-26: -70 (1526->1456) — saída dos 27 programas sem uso (autorizada pelo dono) e folga que já havia.
+BASELINE = 1456
 
 
 def _contar() -> int:
