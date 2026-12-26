@@ -334,7 +334,13 @@ def score(df: pd.DataFrame, con, dataset_hash: str) -> int:
 def rodar(limite: int | None = None) -> dict:
     con = _con()
     _ddl(con)
-    dh = _dataset_hash(con)
+    dh = _dataset_hash(con) + (f":{int(limite)}" if limite else "")
+    # 26/12/2026: 1,1 milhão de OBs refeitas 3 vezes ao dia, em até 15 min, sem uma OB nova. O score é o último passo e grava de uma
+    # vez: linha com este hash e esta versão = as três etapas terminaram sobre a mesma base
+    n = con.execute("SELECT COUNT(*) FROM ob_anomaly_siafe WHERE dataset_hash = ? AND modelo_versao = ?", (dh, MODELO_VERSAO)).fetchone()[0]
+    if n:
+        con.close()
+        return {"ok": True, "sem_mudanca": True, "scores": n, "dataset_hash": dh, "modelo_versao": MODELO_VERSAO}
     q = _sql_ob_siafe(con)
     if limite:
         q += f" LIMIT {int(limite)}"

@@ -24,11 +24,14 @@ class LoteAlertas:
         self.session = session
         self.novos: list[Alerta] = list(novos or [])
         self._titulos: set[str] = {a.titulo for a in self.novos}
+        self._do_banco: Optional[set[str]] = None
 
     def criar(self, tipo: str, severidade: str, titulo: str, descricao: str, evidencias: dict,
               pessoa=None, empresa=None, contrato=None, ordem_bancaria=None) -> Optional[Alerta]:
         titulo = titulo[:TITULO_MAX]
-        if titulo in self._titulos or self.session.query(Alerta).filter_by(titulo=titulo).first():
+        if self._do_banco is None:          # uma leitura por execução: sem índice em `titulo`, cada busca lia a tabela toda
+            self._do_banco = {t for (t,) in self.session.query(Alerta.titulo)}
+        if titulo in self._titulos or titulo in self._do_banco:
             return None
         self._titulos.add(titulo)
         alerta = Alerta(

@@ -29,6 +29,7 @@ import json
 import os
 import pathlib
 import sqlite3
+import time
 from datetime import datetime
 from typing import Any, Callable, Iterable
 
@@ -476,13 +477,19 @@ def varrer_todas(con: sqlite3.Connection, *, exercicio: int | None = None,
                  limite_ugs: int | None = None, max_fornecedores: int = 25,
                  gerar: Callable | None = None,
                  con_achados: sqlite3.Connection | None = None,
-                 log: Callable[[str], None] | None = None) -> dict[str, Any]:
-    """Percorre as UGs por volume pago. Uma UG por vez — a VM tem 2 vCPU."""
+                 log: Callable[[str], None] | None = None, segundos: float | None = None) -> dict[str, Any]:
+    """Percorre as UGs por volume pago. Uma UG por vez — a VM tem 2 vCPU. Passados `segundos`, não começa outra: a que ficou é a
+    primeira do rodízio seguinte (26/12/2026: a rodada morria no meio de uma UG de 15 min e perdia o que já lera dela)."""
+    inicio = time.monotonic()
     ugs = ugs_com_pagamento(con, exercicio=exercicio)
     ugs = em_rodizio(ugs, con_achados, "varredura_cobertura", "ug", limite_ugs)
     total_achados = 0
     por_ug: list[dict] = []
     for i, ug in enumerate(ugs, 1):
+        if segundos is not None and time.monotonic() - inicio >= segundos:
+            if log:
+                log(f"  tempo da rodada acabou: {len(ugs) - i + 1} de {len(ugs)} UG(s) ficam para a próxima")
+            break
         r = varrer_ug(con, ug, exercicio=exercicio, max_fornecedores=max_fornecedores,
                       gerar=gerar, con_achados=con_achados)
         total_achados += r["n_confirmados"]
@@ -491,5 +498,5 @@ def varrer_todas(con: sqlite3.Connection, *, exercicio: int | None = None,
             log(f"  [{i}/{len(ugs)}] UG {ug}: {r['n_confirmados']} achado(s) em "
                 f"{r['n_avaliaveis']}/{r['n_detectores']} avaliáveis "
                 f"({r['n_fornecedores']} fornecedores)")
-    return {"n_ugs": len(ugs), "total_achados": total_achados, "por_ug": por_ug,
+    return {"n_ugs": len(por_ug), "total_achados": total_achados, "por_ug": por_ug,
             "exercicio": exercicio}

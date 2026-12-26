@@ -251,6 +251,8 @@ def rodar_regras():
     print(f"  Competência: {competencia}")
     print(f"  {DIM}Rodando todas as regras...(pode levar alguns segundos){RST}\n")
 
+    import logging
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")          # quanto leva cada regra
     motor = MotorCompliance(session)
     try:
         alertas = motor.executar_todas_as_regras(competencia=competencia)

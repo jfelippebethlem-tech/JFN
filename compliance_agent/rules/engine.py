@@ -20,6 +20,8 @@ Toda regra emite pelo `LoteAlertas` (`rules/alerta.py`): o título é a identida
 
 import json
 import logging
+import re
+import time
 from datetime import date as _date, timedelta
 from typing import Optional
 
@@ -116,25 +118,21 @@ class MotorCompliance:
         `competencia` filtra a folha de pagamento (formato AAAA-MM).
         """
         self._alertas_novos = []
-
-        self._regra_acumulo_cargo(competencia)
-        self._regra_funcionario_fantasma(competencia)
-        self._regra_remuneracao_acima_teto(competencia)
-        self._regra_fracionamento_contrato()
-        self._regra_empresa_parente()
-        self._regra_empresa_mesmo_cep_servidor()
-        self._regra_cnpj_abertura_recente_contrato()
-        self._regra_cpf_duplicado_fontes(competencia)
-        self._regra_emprego_multiplo_orgaos(competencia)
-        self._regra_ob_fracionamento()
-        self._regra_ob_sem_processo_sei()
-        self._regra_ob_favorecido_multiplas_ugs()
-        self._regra_ob_empresa_nova()
-        self._regra_ob_valor_redondo()
-        self._regra_ob_favorecido_doerj_cruzado()
-
-        self.session.add_all(self._alertas_novos)
-        self.session.commit()
+        # 26/12/2026: gravava tudo só no fim; o tempo da rotina acabou em 3 rodadas seguidas e nenhum alerta ficou. Cada regra grava o
+        # seu e diz quanto levou
+        for regra, *args in (
+                (self._regra_acumulo_cargo, competencia), (self._regra_funcionario_fantasma, competencia),
+                (self._regra_remuneracao_acima_teto, competencia), (self._regra_fracionamento_contrato,),
+                (self._regra_empresa_parente,), (self._regra_empresa_mesmo_cep_servidor,),
+                (self._regra_cnpj_abertura_recente_contrato,), (self._regra_cpf_duplicado_fontes, competencia),
+                (self._regra_emprego_multiplo_orgaos, competencia), (self._regra_ob_fracionamento,),
+                (self._regra_ob_sem_processo_sei,), (self._regra_ob_favorecido_multiplas_ugs,), (self._regra_ob_empresa_nova,),
+                (self._regra_ob_valor_redondo,), (self._regra_ob_favorecido_doerj_cruzado,)):
+            antes, inicio = len(self._alertas_novos), time.monotonic()
+            regra(*args)
+            self.session.add_all(self._alertas_novos[antes:])
+            self.session.commit()
+            logger.info("%s: %d alerta(s) novo(s) em %.1f s", regra.__name__, len(self._alertas_novos) - antes, time.monotonic() - inicio)
 
         return [self._alerta_to_dict(a) for a in self._alertas_novos]
 
@@ -737,6 +735,18 @@ class MotorCompliance:
                 ordem_bancaria  = ob,
             )
 
+    def _publicacoes_por_cnpj(self, cnpjs: set[str], por_cnpj: int = 5) -> dict[str, list[int]]:
+        """As publicações mais recentes de cada CNPJ, numa passada só. 26/12/2026: um LIKE por favorecido lia a tabela inteira
+        até 100 vezes (a coluna vem depois do `texto`, de até 500 mil caracteres por linha)."""
+        achadas: dict[str, list[int]] = {}
+        for i, extraidos in (self.session.query(PublicacaoDOERJ.id, PublicacaoDOERJ.cnpjs_extraidos)
+                             .filter(PublicacaoDOERJ.cnpjs_extraidos.isnot(None))
+                             .order_by(PublicacaoDOERJ.data_publicacao.desc())):
+            for c in cnpjs.intersection(re.findall(r"\d{14}", extraidos)):
+                if len(achadas.setdefault(c, [])) < por_cnpj:
+                    achadas[c].append(i)
+        return achadas
+
     def _regra_ob_favorecido_doerj_cruzado(self):
         """
         Cruzamento entre favorecido de OBs e publicações do DOERJ.
@@ -769,6 +779,7 @@ class MotorCompliance:
             .all()
         )
 
+        publicacoes = self._publicacoes_por_cnpj({(c or "").strip() for c, _ in favorecidos}) if favorecidos else {}
         for cpf_cnpj, _total in favorecidos:
             cpf_cnpj = (cpf_cnpj or "").strip()
             if len(cpf_cnpj) != 14 or not cpf_cnpj.isdigit():
@@ -785,13 +796,7 @@ class MotorCompliance:
             if len(nome) < 5 or eh_orgao_publico(nome):
                 continue  # o próprio ente (Secretaria etc.) não é fornecedor sancionável
 
-            doerj_hits = (
-                self.session.query(PublicacaoDOERJ)
-                .filter(PublicacaoDOERJ.cnpjs_extraidos.like(f"%{cpf_cnpj}%"))
-                .order_by(PublicacaoDOERJ.data_publicacao.desc())
-                .limit(5)
-                .all()
-            )
+            doerj_hits = [self.session.get(PublicacaoDOERJ, i) for i in publicacoes.get(cpf_cnpj, [])]
 
             if not doerj_hits:
                 continue
