@@ -14,8 +14,8 @@ sinal: >
   período, ou atesto anterior ao início, com 4 dias ou mais de folga. Médio: só o atesto antecipado. Fraco: > 45 dias,
   ou mês citado só pelo nome, fora de dezembro e sem OB da competência (erro material provável).
   EVENTO (26/12/2026): atesto, recebimento ou NL anterior ao último dia do evento, com a data lida no próprio ato, na ordem,
-  formulário ou planilha que ele cita pelo id SEI, ou na única data de evento do processo. Também aponta ficha de avaliação
-  cujo «processo do evento» é outro.
+  formulário ou planilha que ele cita pelo id SEI, ou na única data de evento do processo. Ficha de avaliação cujo «processo do
+  evento» é outro entra na prova desse achado; sozinha, não abre achado.
 explicacoes_inocentes:
   - "Concessionária: o mês é o ciclo de leitura (341 FP no FZ1) — excluída por código"
   - "Período de vigência/garantia/aditivo do contrato, não do serviço — excluído por código"

@@ -29,6 +29,7 @@ _RE_TITULO = re.compile(r"^[A-ZÀ-Ü][A-ZÀ-Ü' ]{3,40}$")
 _NUM = r"\d{1,3}(?:\.\d{3})*,\d{1,4}"
 _RE_QTD = re.compile(rf"^({_NUM})\s*(m[23²³]?|un[d.]*)?$", re.I)
 _RE_UNID = re.compile(r"^(m[23²³]?|und?\.?|unid\.?)$", re.I)
+_RE_CORTADO = re.compile(r"(?:\b(?:d[aeo]s?|e)|[-–/(])\s*$", re.I)          # «Rua Capitão João Manoel de»: a célula acabou no meio do nome
 _GENERICO = frozenset(
     "avenida praca rodovia estrada travessa alameda servidao largo beco bairro centro lote norte ruas pracas trecho entre "
     "esquina lado direito esquerdo doutor professor senador coronel tenente capitao general padre santo santa dona governador "
@@ -96,7 +97,7 @@ def comparar(memoria: str, fotos: str, diario: str) -> list[dict] | None:
     for v in medidos.values():
         total[v["unidade"]] = total.get(v["unidade"], 0) + v["qtd"]
     return [{**v, "parcela": round(v["qtd"] / total[v["unidade"]], 4), "chave": k} for k, v in medidos.items()
-            if v["qtd"] / total[v["unidade"]] >= MIN_PARCELA and not citado(k, nas_fotos) and not citado(k, no_diario)]
+            if v["unidade"] and not _RE_CORTADO.search(v["nome"]) and v["qtd"] / total[v["unidade"]] >= MIN_PARCELA and not citado(k, nas_fotos) and not citado(k, no_diario)]
 
 
 def varrer(limite: int | None = None) -> dict:
