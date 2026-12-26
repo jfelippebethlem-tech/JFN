@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import shutil
 import tarfile
@@ -33,6 +34,7 @@ from compliance_agent.aplicacao.estagios import texto as T
 from compliance_agent.fluxo import fila
 from compliance_agent.pacote_disco import conferir_membros, gravar, marcar_ok, nada, no_disco, reler
 
+logger = logging.getLogger(__name__)
 PASTA = "pacotes_e7"
 MAX_BYTES = 300 * 1000 * 1000
 
@@ -165,7 +167,7 @@ def liberar(cap, con, itens: list[Item], copias: dict[str, str], ciclo: str, pul
                 continue
             it.pdf.unlink()
         except FileNotFoundError:                          # o mesmo arquivo serve a dois documentos
-            pass
+            logger.debug("já não estava no disco: %s", it.pdf)
         fora.append(it)
     con.executemany("UPDATE membros SET local_apagado_em = ? WHERE chave = ? AND caminho = ?",
                     [(AR.agora(), it.chave, str(it.pdf)) for it in fora])
@@ -227,8 +229,8 @@ def atender(fila_con, jobs: list[fila.Job], no: str, avulso, pulso=nada, max_byt
                 try:
                     processo, doc_id, sha = T.alvo_do(pl, ctx)
                     pdf = original_daqui(cap, sha, pl)
-                except ErroPermanente:                      # o avulso dá o desfecho dele
-                    pass
+                except ErroPermanente as e:                 # o avulso dá o desfecho dele
+                    logger.debug("ficha %s sai pelo avulso: %s", job.ficha, e)
             if pdf is None:
                 resto.append(job)
                 continue
