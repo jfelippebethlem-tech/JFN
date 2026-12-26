@@ -64,7 +64,26 @@ def obs(fonte: sqlite3.Connection, processo: str) -> dict:
                      "numero_ob": o.get("numero_ob"), "credor": o.get("credor"), "ug": o.get("ug")}
                     for o in d.get("obs") or [] if float(o.get("valor_efetivo") or 0) > 0),
                    key=lambda x: x["data"] or "", reverse=True)
+    anotar_retencao(fonte, itens)
     return {"estado": "OK", "total": round(float(d["total"]), 2), "n": len(itens), "itens": itens[:MAX_OBS]}
+
+
+def anotar_retencao(fonte: sqlite3.Connection, itens: list[dict]) -> None:
+    """Põe em cada OB o bruto e o retido da sua NL quando a OB é menor que o bruto. 26/12/2026: a ficha só dava o líquido, e o perito
+    apontava como diferença sem explicação o IR retido na fonte (080002/022394/2026: NL de R$ 24.026,98, retido R$ 1.153,30, OB
+    de R$ 22.873,68). A conta fecha por NL, que pode ter mais de uma OB; o que não fecha sai com o valor que falta."""
+    if not _tem(fonte, "nl_siafe"):
+        return
+    pago: dict[tuple, float] = {}
+    for o in itens:
+        pago[(o["nl"], o["ug"])] = pago.get((o["nl"], o["ug"]), 0.0) + o["valor"]
+    for o in itens:                      # as OB já passaram pela régua `_ob_paga` (`obs_por_processo`); o status abaixo é o da NL
+        r = fonte.execute("SELECT valor, valor_retido FROM nl_siafe WHERE numero = ? AND ug_emitente = ? AND status = 'Contabilizado'",
+                          (o["nl"], o["ug"])).fetchone() if o["nl"] else None
+        soma = pago[(o["nl"], o["ug"])]
+        if r and r[0] and r[0] - soma > 0.01:
+            retido = float(r[1] or 0)
+            o["nl_bruto"], o["nl_retido"], o["nl_falta"] = r[0], retido, round(r[0] - retido - soma, 2)
 
 
 def sinais_e10(processo: str, con=None) -> list[dict]:
@@ -98,9 +117,28 @@ def sinais_e10(processo: str, con=None) -> list[dict]:
     return out[:MAX_SINAIS]
 
 
+def tacs(fonte: sqlite3.Connection, processo: str) -> list[dict]:
+    """TAC cujo extrato no DOERJ traz o nº DESTE processo. 26/12/2026: a mesma peça publica vários termos, e o perito atribuía a este
+    processo o TAC de outra empresa ou unidade (080002/025990/2026: citou o 3004/2026; o do processo é o 3021/2026)."""
+    if not _tem(fonte, "doerj_tac"):
+        return []
+    return [dict(zip(("numero", "fornecedor", "valor", "assinatura", "objeto"), r)) for r in fonte.execute(
+        "SELECT DISTINCT numero_tac, fornecedor, valor, data_assinatura, objeto FROM doerj_tac WHERE processo IN (?, ?) ORDER BY data_doe",
+        (processo, f"SEI-{processo}"))]
+
+
 def ficha(fonte: sqlite3.Connection, processo: str) -> dict:
-    return {"vigencia": V.do_processo(fonte, V.so_digitos(processo)), "obs": obs(fonte, processo),
+    return {"tac": tacs(fonte, processo), "vigencia": V.do_processo(fonte, V.so_digitos(processo)), "obs": obs(fonte, processo),
             "familia": familia(fonte, processo)}
+
+
+def _retencao(o: dict) -> str:
+    if "nl_bruto" not in o:
+        return ""
+    t = f" | NL bruta {_moeda(o['nl_bruto'])}, retido na fonte {_moeda(o['nl_retido'])}"
+    if abs(o["nl_falta"]) <= 0.01:
+        return t + ": bruto menos retido = pago"
+    return t + f": NÃO fecha com o pago por essa NL neste processo, diferença de {_moeda(o['nl_falta'])}"
 
 
 def _moeda(v) -> str:
@@ -126,7 +164,12 @@ def bloco(f: dict | None) -> list[str]:
                       + (f" | TCE-RJ: {tce.get('tce_status')} até {tce.get('tce_fim') or '?'}"
                          f"{'' if tce.get('concorda', True) else ' (DIVERGE do SIGA)'}" if tce else "")
                       + f" | objeto: {str(c.get('objeto') or '')[:160]}")
-            if orig:
+            if orig and orig["instrumento"] == "Empenho":
+                # 320001/003054/2025 e 310003/000068/2026: o SIAFE diz «SEM CONTRATO» porque não houve termo, e saía como falta de cobertura
+                ln.append("  INSTRUMENTO dessa contratação no PNCP: nota de empenho no lugar do termo de contrato. O campo «SEM CONTRATO» do "
+                          "SIAFE pode decorrer disso e não prova, sozinho, falta de contratação; o que cabe conferir é se a troca era permitida "
+                          "(Lei 14.133/2021, art. 95). Não vale para pagamento por TAC ou indenização, que continua sem contrato")
+            if orig and orig["difere"]:
                 ln.append(f"  TERMO ORIGINAL dessa contratação no PNCP: vigência {orig['inicio']} a {orig['fim']}"
                           + (f" | {_moeda(orig['valor'])}" if orig.get("valor") else "")
                           + (f" | {orig['termos']} termo(s) posterior(es): a vigência e o valor da linha acima são os do último; o "
@@ -141,9 +184,13 @@ def bloco(f: dict | None) -> list[str]:
         ln.append(f"OB PAGAS (SIAFE): {ob['n']} OB, total {_moeda(ob['total'])}; as {len(ob['itens'])} mais recentes "
                   "(data | valor | NL | nº OB | credor | UG) — compare datas com empenho, liquidação e atesto dos autos:")
         ln += [f"- {o['data'] or '?'} | {_moeda(o['valor'])} | NL {o['nl'] or '?'} | {o['numero_ob'] or '?'} | "
-               f"{o['credor'] or '?'} | {o['ug'] or '?'}" for o in ob["itens"]]
+               f"{o['credor'] or '?'} | {o['ug'] or '?'}{_retencao(o)}" for o in ob["itens"]]
     else:
         ln.append(f"OB PAGAS (SIAFE): INDISPONÍVEL — {ob.get('motivo')}")
+    if f.get("tac"):
+        ln.append("TAC DESTE PROCESSO (extrato no DOERJ); outro TAC citado nos autos é de outro processo, até prova em contrário:")
+        ln += [f"- TAC {t['numero']} | {t['fornecedor']} | {_moeda(t['valor'])} | assinado em {t['assinatura'] or '?'} | "
+               f"{str(t['objeto'] or '')[:200]}" for t in f["tac"][:MAX_FAMILIA]]
     fa = f.get("familia") or {}
     if fa.get("estado") == "OK" and (fa["cita"] or fa["citado_por"]):
         ln.append("FAMÍLIA (outros processos ligados por citação — a contratação, os aditivos e os pagamentos costumam "

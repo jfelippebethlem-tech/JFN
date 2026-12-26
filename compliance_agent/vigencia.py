@@ -167,7 +167,7 @@ _RX_URL_PNCP = re.compile(r"contratos/(\d{14})/(\d{4})/0*(\d+)")
 
 
 def termo_original(con: sqlite3.Connection, nums: list[str]) -> dict[str, dict]:
-    """Por nº de contratação, a vigência e o valor do TERMO ORIGINAL no PNCP, só quando diferem dos do SIGA.
+    """Por nº de contratação, o instrumento registrado no PNCP e a vigência e o valor do TERMO ORIGINAL (`difere` = não são os do SIGA).
     26/12/2026: publicado o aditivo, o SIGA (e o TCE-RJ, que o copia) troca a vigência do contrato pela do aditivo. A ficha dava
     06/08/2026 como início do contrato 2026005707, que vale desde 16/07/2026, e 21 achados do mesmo laudo (180002/001800/2026)
     apontaram serviço prestado antes da vigência."""
@@ -182,15 +182,16 @@ def termo_original(con: sqlite3.Connection, nums: list[str]) -> dict[str, dict]:
         if not m:
             continue
         chave = f"{m[1]}-2-{int(m[3]):06d}/{m[2]}"
-        p = con.execute("SELECT vigencia_ini, vigencia_fim, valor_inicial FROM pcrj_contratos WHERE numero_controle_pncp = ?",
+        p = con.execute("SELECT vigencia_ini, vigencia_fim, valor_inicial, tipo FROM pcrj_contratos WHERE numero_controle_pncp = ?",
                         (chave,)).fetchone()
         if not p or not iso(p[0]) or not iso(p[1]):
             continue
-        if (iso(p[0]), iso(p[1])) != (iso(a), iso(b)) or (p[2] and valor and abs(p[2] - valor) >= 0.01):
-            n = con.execute("SELECT count(*) FROM contrato_aditivo WHERE numero_controle_pncp = ?", (chave,)).fetchone()[0]
-            fim, novo = _data(p[1]), _data(a)
-            vao = (novo - fim).days - 1 if n and fim and novo else 0         # 030001/013588/2025: fim em 08/08, termo em 13/08
-            out[str(num)] = {"inicio": iso(p[0]), "fim": iso(p[1]), "valor": p[2], "termos": n, "vao_dias": max(vao, 0)}
+        difere = (iso(p[0]), iso(p[1])) != (iso(a), iso(b)) or bool(p[2] and valor and abs(p[2] - valor) >= 0.01)
+        n = con.execute("SELECT count(*) FROM contrato_aditivo WHERE numero_controle_pncp = ?", (chave,)).fetchone()[0]
+        fim, novo = _data(p[1]), _data(a)
+        vao = (novo - fim).days - 1 if n and fim and novo else 0             # 030001/013588/2025: fim em 08/08, termo em 13/08
+        out[str(num)] = {"inicio": iso(p[0]), "fim": iso(p[1]), "valor": p[2], "termos": n, "vao_dias": max(vao, 0),
+                         "difere": difere, "instrumento": p[3] or ""}
     return out
 
 
