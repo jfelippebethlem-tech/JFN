@@ -10,11 +10,12 @@ ainda que simbólico): aqui o que se compara é o FIM do período medido e a SOM
 
 SINAL: no mesmo documento (nota, carta, atestado ou medição) há período de execução e valor; um empenho ou a soma de até 4
 empenhos VIVOS dos processos que os autos citam dá esse valor (diferença até R$ 1,00), e a maior parte (≥ 90%) foi emitida
-depois do fim do período. O empenho vem do SIAFE (`ne_siafe`, exercícios de 2024 em diante): a nota costuma estar no
-processo do contrato, não no do pagamento, e a data lida por OCR falha («Os12/25», LLX). `ne_siafe` cobre 16 unidades gestoras
-das 125 que pagaram em 2025 (medido 26/12/2026; a SEHIS está fora): para as outras vale a nota de empenho juntada aos autos.
-  · forte = nenhum outro empenho vivo do mesmo credor nesses processos até o fim do período;
-  · medio = há outro anterior: pode ser a cobertura do contrato, com o novo a servir de reforço.
+depois do fim do período. O empenho vem do SIAFE (`ne_siafe`): a nota costuma estar no
+processo do contrato, não no do pagamento, e a data lida por OCR falha («Os12/25», LLX). A nota juntada aos autos completa.
+Só vira achado o FORTE: todos os empenhos casados estão no SIAFE local e o credor não tem outro empenho vivo no exercício até o
+fim do período. O resto é contado no funil, sem acusar. `ne_siafe` (medido 26/12/2026): 5 unidades gestoras em 2024, 16 em 2025,
+4 em 2026; a SEIOP só em 2025, a SEHIS em nenhum. Dos 40 «médios» da primeira varredura, em 30 o empenho não estava na base com aquele
+número e valor: não há como saber, por código, se empenho anterior cobria a medição.
 Fora: processo sem medição de obra no título; valor abaixo de R$ 10.000,00; empenho anulado por inteiro ou excluído.
 Fora: empenho anterior anulado e refeito, quando o saldo anulado depois do período cobria a medição.
 EXPLICAÇÕES INOCENTES: empenho global do contrato em outro processo; troca de fonte, com anulação do empenho anterior.
@@ -134,6 +135,23 @@ def graduar(r: dict, do_credor: list[dict], ilegiveis: int = 0) -> tuple[str, st
     return r["grau"], ""
 
 
+def provado(r: dict, do_siafe: list[dict]) -> tuple[bool, str]:
+    """(vira achado?, motivo do funil). `do_siafe` = linhas do credor na base, em qualquer processo, mesmo gravado truncado. Função pura."""
+    if any(not any(x["numero"] == e["numero"] and abs(x["valor"] - e["valor"]) <= TOLERANCIA for x in do_siafe) for e in r["empenhos"]):
+        return False, "empenho_fora_da_base"          # unidade ou ano sem coleta: a falta de empenho anterior não prova nada
+    return (True, "") if graduar(r, vivos(do_siafe))[0] == "forte" else (False, "pode_haver_cobertura")
+
+
+def _siafe_do_credor(credor: str) -> list[dict]:
+    con = C.con_ro()
+    try:
+        return [{"numero": n, "data": dt or "", "valor": float(v or 0), "processo": p or "", "status": st, "tipo": t, "original": o}
+                for n, dt, v, p, st, t, o in con.execute(
+                    "SELECT numero, data_emissao, valor, processo, status, tipo_alt, doc_alt FROM ne_siafe WHERE credor = ?", (credor,))]
+    finally:
+        con.close()
+
+
 def credor_da_nota(nota: dict, digitos: set[str]) -> str | None:
     """CNPJ, entre os que assinam a medição, que aparece na nota de empenho. Função pura."""
     na_nota = re.sub(r"\D", "", nota["texto"])
@@ -167,7 +185,7 @@ def varrer(limite: int | None = None) -> dict:
         for r in linhas_do_processo:
             do_credor.setdefault(r["credor"], {}).setdefault(k, []).append(r)
     funil = {"processos": len(idx), "com_medicao": 0, "com_periodo_e_valor": 0, "com_empenho_lido": 0,
-             "coberto_por_empenho_refeito": 0, "achados": 0}
+             "coberto_por_empenho_refeito": 0, "empenho_fora_da_base": 0, "pode_haver_cobertura": 0, "achados": 0}
     achados = []
     for tag, p in idx.items():
         if not any(_RE_TIT_MED.search(d["titulo"] or "") for d in p["docs"]):
@@ -217,19 +235,23 @@ def varrer(limite: int | None = None) -> dict:
             if any(saldo_devolvido(x, r["fim"]) >= r["valor"] - TOLERANCIA for x in do_credor.get(credor, {}).values()):
                 funil["coberto_por_empenho_refeito"] += 1
                 continue
+            sim, motivo = provado(r, _siafe_do_credor(credor))
+            if sim and ilegiveis:
+                sim, motivo = False, "pode_haver_cobertura"
+            if not sim:
+                funil[motivo] += 1
+                continue
             funil["achados"] += 1
-            grau, ressalva = graduar(r, [e for x in do_credor.get(credor, {}).values() for e in vivos(x)], ilegiveis)
+            grau = "forte"
             d = onde[(r["fim"], r["valor"])]
             lista = "; ".join(f"{e['numero']} de {e['data']:%d/%m/%Y}, R$ {_br(e['valor'])} (SEI-{e['processo']})" for e in r["empenhos"])
             achados.append(C.achado(
                 C.chave_de_tag(tag), grau,
                 prova=f"doc {d['i']} ({d['titulo'][:60]}) — medição até {r['fim']:%d/%m/%Y}, R$ {_br(r['valor'])}; empenhos: {lista}",
                 porque=("O empenho saiu depois do serviço medido e no valor exato da medição (Lei 4.320/1964, art. 60)."
-                        + (f" Há empenho anterior do mesmo credor ({', '.join(r['anteriores_fora'][:4])}): conferir se cobria a despesa."
-                           if r["anteriores_fora"] else " Conferir se há empenho global em outro processo.")
-                        + (f" Ressalva: {ressalva}." if ressalva else "")),
+                        " Conferir se há empenho global em outro processo."),
                 fonte=f"nota de empenho (SIAFE ou autos) × medição ({p['fonte']})", fim_do_periodo=r["fim"].isoformat(), valor_medido=r["valor"],
                 empenhos=[e["numero"] for e in r["empenhos"]]))
             break
-    return C.resultado(ID, funil["com_medicao"], {"nota": "ne_siafe cobre 2024 em diante e 16 unidades gestoras; no resto, só a nota juntada aos autos"},
+    return C.resultado(ID, funil["com_medicao"], {"nota": "ne_siafe cobre 5 unidades gestoras em 2024, 16 em 2025 e 4 em 2026; fora disso não vira achado"},
                        achados, funil)

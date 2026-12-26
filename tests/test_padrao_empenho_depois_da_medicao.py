@@ -90,3 +90,20 @@ def test_nota_de_empenho_ilegivel_nos_autos_impede_o_forte():
     """SEI-020001/000697/2024: cinco notas anteriores não foram lidas; não dá para afirmar que não havia empenho."""
     r = {"fim": date(2024, 10, 7), "grau": "forte", "empenhos": [{"numero": "2024NE01895", "data": date(2024, 11, 7), "valor": 496158.92}]}
     assert M.graduar(r, [], ilegiveis=5) == ("medio", "5 nota(s) de empenho dos autos sem leitura")
+
+
+def _linha(num, dia, valor, processo="SEI-070020/0002"):
+    return {"numero": num, "data": dia, "valor": valor, "processo": processo, "status": "Contabilizado", "tipo": "", "original": "",
+            "credor": "33157408000120"}
+
+
+def test_so_vira_achado_quando_o_siafe_local_cobre_o_empenho():
+    """Dos 40 «médios» de 26/12/2026, 30 não estavam na base: não dá para dizer se empenho anterior cobria. Ficam no funil."""
+    r = {"fim": date(2025, 3, 11), "grau": "forte", "valor": 220838.69,
+         "empenhos": [{"numero": "2025NE00150", "data": date(2025, 4, 1), "valor": 220838.36}]}
+    base = [_linha("2025NE00150", "01/04/2025", 220838.36)]
+    assert M.provado(r, base) == (True, "")
+    # SEI-020001/001292/2025 e SEI-270006/032776/2024: a nota só existe nos autos, a unidade não está na base
+    assert M.provado(r, []) == (False, "empenho_fora_da_base")
+    # empenho anterior do credor em processo gravado truncado também conta
+    assert M.provado(r, base + [_linha("2025NE00020", "10/02/2025", 900000.0)]) == (False, "pode_haver_cobertura")
