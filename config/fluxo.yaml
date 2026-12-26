@@ -1399,7 +1399,7 @@ rotinas:
     nota: 'dono 24/12/2026: «voce precisa estudar muito mais e ter um pensamento bem mais assertivo nas hipoteses de direcionamento nos editais». Medido 25/12: nenhuma rotina chamava o coletor desde 11/07; de 2026 havia 8 editais lidos.'
     timeout_s: 5400
     trava: data/locks/editais_corpus.lock
-    recursos: [cpu_leve]
+    recursos: [cpu_pesado]      # 26/12/2026: anexo de 20 MB e 9 páginas chega a 763 MB no PyMuPDF; em cpu_leve (1 GB) o kernel matou as 2 rodadas
     concorrencia: [pncp]
     nos: [vm1]
     agenda:

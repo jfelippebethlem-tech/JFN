@@ -140,3 +140,13 @@ def test_contratos_do_fornecedor_saem_da_base_da_casa(tmp_path, monkeypatch):
     monkeypatch.setattr(EDB, "conectar_ro", lambda *_: original(str(db)))
     r = asyncio.run(P.buscar_contratos_fornecedor("1" * 14, date(2026, 1, 1), date(2026, 12, 31)))
     assert [x["numero_controle_pncp"] for x in r] == ["a"]
+
+
+def test_anexo_depois_do_teto_de_letras_nao_e_baixado(monkeypatch):
+    """26/12/2026: com as 400 mil letras já preenchidas, os anexos seguintes eram baixados e abertos para guardar 0 letra; o
+    coletor de editais passava de 1 GB e era morto."""
+    _rede(monkeypatch, {"a": (200, b"%PDF"), "b": (200, b"%PDF")})
+    abertos = []
+    monkeypatch.setattr(pncp, "_extrair_texto", lambda nome, blob: abertos.append(nome) or "x" * 50)
+    docs = asyncio.run(pncp._ler_arquivos([{"titulo": n, "url": n} for n in "ab"], 5, 40))
+    assert abertos == ["a"] and [(d["n_chars"], d.get("fora_do_teto", False)) for d in docs] == [(40, False), (0, True)]

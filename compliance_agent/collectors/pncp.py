@@ -412,6 +412,10 @@ async def _ler_arquivos(arquivos: list[dict] | None, max_arquivos: int, max_char
         if not url:
             continue
         nome = a.get("titulo") or a.get("nomeArquivo") or ""
+        if total >= max_chars:      # 26/12/2026: baixava e abria os anexos seguintes para guardar 0 letra (9 páginas = 763 MB)
+            out.append({"titulo": nome, "tipo": a.get("tipoDocumentoNome"), "url": url, "n_chars": 0, "texto": "",
+                        "falhou": False, "fora_do_teto": True})
+            continue
         try:
             # URL vem do JSON do PNCP (dado externo): cliente seguro anti-SSRF (O0.4)
             d = await rede_segura.obter_async(url, "pncp", timeout=90, headers={"User-Agent": "JFN-Compliance/2.0"})
