@@ -438,7 +438,11 @@ def _e_ente_publico(cnpj: str) -> bool:
 # críticos tinham uma destas («Folha de Ponto», «Relatório de Produção», «Guia de Recebimento»).
 _RX_TITULO_PROVA = re.compile(
     r"\bfolhas? de (?:ponto|frequ[êe]ncia)\b|\brelat[óo]rio (?:mensal )?de (?:produ[çc][ãa]o|atendimentos?)\b"
-    r"|\bguia de recebimento\b|\bcomprovantes? de entrega\b|\batestos\b", re.I)
+    r"|\bguia de recebimento\b|\bcomprovantes? de entrega\b|\batestos\b"
+    # 26/12/2026, nos 119 que restavam: a nota juntada com o acompanhamento do fiscal, o recebimento ou o atesto no título
+    r"|\bnota fiscal\b.{0,12}\b(?:acompanhamentos? de fiscaliza[çc][ãa]o|recebimento de material|atestad[ao])\b"
+    r"|(?<!modelo de )\brelat[óo]rio (?:mensal )?(?:de )?execu[çc][ãa]o\b|\brelat[óo]rio f[íi]sico-financeiro\b"
+    r"|\batestado de loca[çc][ãa]o\b|\bsobre a execu[çc][ãa]o e cumprimento do obj", re.I)
 
 
 def _prova_no_titulo(docs: list[dict]) -> str | None:

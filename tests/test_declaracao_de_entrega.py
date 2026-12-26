@@ -141,10 +141,15 @@ def test_repasse_so_a_ente_publico_nao_e_servico_sem_atesto(tmp_path, monkeypatc
 def test_peca_de_execucao_no_titulo_e_reconhecida_e_a_que_nao_prova_nao():
     from compliance_agent.processo_360 import _prova_no_titulo as p
     for t in ("Folha de Ponto Individual/Folha de Frequência (83239919)", "Relatório de Produção - CLÍNICA X (80385297)",
-              "Anexo Guia de Recebimento INEA - N° 10/2025 (120512550)", "Comprovante de entrega (89860550)"):
+              "Anexo Guia de Recebimento INEA - N° 10/2025 (120512550)", "Comprovante de entrega (89860550)",
+              "Nota Fiscal - NF e Acompanhamento de Fiscalização (89889684)", "Nota Fiscal - NF e Recebimento de Material (130843805)",
+              "Nota Fiscal - NF Atestada (118039893)", "Anexo RELATÓRIO MENSAL DE EXECUÇÃO DO OBJETO (1)",
+              "Relatório Físico-Financeiro (135532106)", "Anexo Atestado de Locação/Permissão Onerosa de Imóveis (132481126)"):
         assert p([{"titulo": "Nota de Empenho"}, {"titulo": t}]) == t
     for t in ("Folha de Pagamento", "Guia de Recolhimento do FGTS", "Nota Patrimonial - Prestação de Contas",
-              "Atestado de Capacidade Técnica", "Despacho de Encaminhamento de Processo 1", None):
+              "Atestado de Capacidade Técnica", "Despacho de Encaminhamento de Processo 1", None,
+              "Despacho de Autorização de Emissão e Execução - PD 1", "Anexo Modelo de Relatório de Execução do Objeto (1)",
+              "Nota Fiscal - NF 41 (1)"):
         assert p([{"titulo": t}]) is None
 
 
