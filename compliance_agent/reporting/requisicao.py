@@ -223,3 +223,18 @@ def markdown(minuta: dict, *, data: str | None = None) -> str:
               "contrato ou Ordem Bancária paga com o número do processo; o pagamento pode constar de outro processo.", ""]
 
     return "\n".join(L)
+
+
+_CSS_PECA = """body{font-family:Georgia,serif;font-size:10.5pt;line-height:1.45;color:#222}
+h1{font-size:17pt;color:#1f4e79;border-bottom:2px solid #1f4e79;padding-bottom:6px}h2{font-size:12.5pt;color:#1f4e79;margin-top:18px}
+hr{border:0;border-top:1px solid #ccc;margin:14px 0}
+table{border-collapse:collapse;width:100%;font-size:8.5pt;line-height:1.3}thead{display:table-header-group}tr{page-break-inside:avoid}
+th{background:#1f4e79;color:#fff;text-align:left}th,td{padding:4px 6px;border-bottom:1px solid #ddd;vertical-align:top}
+.num{text-align:right;white-space:nowrap}"""
+
+
+def html(md: str) -> str:
+    """HTML da peça para o PDF. O `render_html` do relatório de fornecedor não lê markdown: o ofício saía em branco."""
+    from compliance_agent.reporting.consolidado import _md_to_html
+    return (f"<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'><style>{_CSS_PECA}</style></head>"
+            f"<body>{_md_to_html(md)}</body></html>")

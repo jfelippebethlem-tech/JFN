@@ -20,7 +20,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from compliance_agent.collectors.arquivos import caminho_db  # noqa: E402
-from compliance_agent.reporting.requisicao import markdown, minutas  # noqa: E402
+from compliance_agent.reporting.requisicao import html, markdown, minutas  # noqa: E402
 
 
 def main() -> int:
@@ -58,10 +58,8 @@ def main() -> int:
 
         if a.pdf:
             try:
-                from compliance_agent.reporting.render_html import html_to_pdf, render_html
-                html = render_html({"titulo": f"Requisição de Informação — {m['nome']}",
-                                    "corpo_md": md, "analista": "Controle Externo"})
-                asyncio.run(html_to_pdf(html, str(alvo.with_suffix(".pdf"))))
+                from compliance_agent.reporting.render_html import html_to_pdf
+                asyncio.run(html_to_pdf(html(md), str(alvo.with_suffix(".pdf"))))
             except Exception as e:  # noqa: BLE001 — PDF é conveniência; o .md é o entregável
                 print(f"    PDF de {m['orgao']} não saiu ({type(e).__name__}: {str(e)[:70]})")
 

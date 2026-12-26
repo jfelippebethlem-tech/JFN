@@ -12,7 +12,7 @@ import sqlite3
 import pytest
 
 from compliance_agent.reporting.requisicao import (
-    PALAVRAS_VEDADAS, markdown, minutas, nome_orgao,
+    PALAVRAS_VEDADAS, html, markdown, minutas, nome_orgao,
 )
 
 
@@ -163,3 +163,9 @@ def test_contrato_sem_ob_propria_sobe_na_lista(con_pago):
     con_pago.executemany("INSERT INTO contratos_siga VALUES ('080002/011406/2024','FSERJ',?)", [("48000.0",), ("48000.0",)])
     m = next(x for x in minutas(con_pago, limite_por_orgao=1) if x["orgao"] == "080002")
     assert "| 1 | SEI-080002/011406/2024 | 48.000,00 | — |" in markdown(m)
+
+
+def test_pdf_leva_o_texto_da_minuta(con):
+    """Até 26/12/2026 o --pdf saía só com a capa: `render_html` ignora markdown."""
+    h = html(markdown(next(x for x in minutas(con) if x["orgao"] == "080002")))
+    assert "SEI-080002/011406/2024" in h and "<table>" in h and "fundamento legal da restrição" in h
