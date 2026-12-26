@@ -331,8 +331,9 @@ def citacoes_e11(pg, processos: list[str]) -> list[dict]:
     return out[:CITACOES_MAX]
 
 
-def resolver_documento_acervo(processo: str, doc_id: str) -> dict | None:
-    """{sha, texto} do documento no acervo (o mesmo leitor do E8/E11) ou None."""
+def resolver_documento_acervo(processo: str, doc_id: str, sha: str | None = None) -> dict | None:
+    """{sha, texto} do documento no acervo (o mesmo leitor do E8/E11) ou None. `sha`: o da citação; se não é o do acervo, tenta a
+    peça como a perícia a leu, com o número não confirmado coberto."""
     from compliance_agent import leitura_integral as LI
     from compliance_agent.aplicacao.estagios import fatos as E8
     pasta = E8.pasta_do(processo)
@@ -341,6 +342,8 @@ def resolver_documento_acervo(processo: str, doc_id: str) -> dict | None:
     d = next((d for d in LI._docs(pasta) if d["doc_id"] == doc_id), None)
     if d is None:
         return None
+    if sha and sha != d["sha"] and (coberto := E8.texto_coberto_dos_laterais(processo, doc_id, str(d.get("titulo") or ""), sha)):
+        return {"sha": sha, "texto": coberto}
     # 25/12/2026: a citação pode vir da planilha remontada por código, que fica depois do texto (`texto_citavel`)
     from compliance_agent.aplicacao.estagios import texto as T
     from compliance_agent.sei import planilha_linhas as PL
@@ -616,7 +619,8 @@ def validar(dossie: dict, html: str, *, resolver_doc: Resolvedor | None = None, 
         if c is None:
             defeito("citacao_inexistente", f"{cid} sem item no manifesto")
             continue
-        doc = resolver(c["processo"], c["doc_id"])
+        doc = (resolver(c["processo"], c["doc_id"], c["documento_sha256"]) if resolver is resolver_documento_acervo
+               else resolver(c["processo"], c["doc_id"]))
         trecho = doc["texto"][c["inicio"]:c["fim"]] if doc else None
         if doc is None:
             defeito("citacao_inexistente", f"{cid}: documento {c['doc_id']} de {c['processo']} não abre")

@@ -178,6 +178,10 @@ CHAVES: dict[str, Chave] = {
                                 "1 = de pesquisa de preço, planilha e folha acima de 100 mil caracteres a leitura de fatos lê "
                                 "só o começo e declara o resto como não lido (medido 24/12: ~36% do custo dos fatos em 140 "
                                 "documentos) — estagios/fatos.aparar_planilhas"),
+    "e8_a_conferir_coberto": Chave("JFN_E8_A_CONFERIR_COBERTO", "bool", "0",
+                                   "1 = processo preso só por número de OCR não confirmado anda, na leitura de fatos e na perícia: o "
+                                   "número vai coberto («[número ilegível, a conferir]») e a lacuna é declarada no laudo (dono, "
+                                   "26/12/2026). Outro motivo continua prendendo — sei/numero_coberto.py"),
     "e8_telas_codigo": Chave("JFN_E8_TELAS_CODIGO", "bool", "0",
                              "1 = telas do SIAFE (OB, NL, PD, NE, NR, GD) lidas pelos rótulos, sem IA; o documento só de telas "
                              "completas não vai ao modelo. Medido 26/12: 1.768 telas contra a base do SIAFE, nenhuma "

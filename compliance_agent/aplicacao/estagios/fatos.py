@@ -83,6 +83,7 @@ from compliance_agent.dominio import mascara as M
 from compliance_agent.fluxo.fila import Adiado, Resultado
 from compliance_agent.llm.verificacao import _normal
 from compliance_agent.fluxo import fonte_coleta
+from compliance_agent.sei import numero_coberto as NC
 
 VERSAO = "e8-1"                                  # lógica do estágio (âncora, régua da citação, chaves)
 PROMPT_VERSION = LI.VERSAO_PROMPT                # li-2: o MESMO prompt do piloto (`LI.SISTEMA`)
@@ -299,6 +300,8 @@ def ancorar(fato: dict, docs: dict[str, dict], mapa: dict) -> dict:
         ini, fim = largo
         trecho = d["texto"][ini:fim]
     base["tipo"], base["valor"] = _completar(fato.get("tipo"), valor, trecho)
+    if NC.MARCA in str(base["valor"] or ""):
+        return falha("valor coberto: número não confirmado no OCR")
     curta = len(_normal(trecho)) < MIN_CITACAO
     return {**base, "citacao": trecho, "doc_sha": d["sha"], "pagina": pagina_de(d["texto"], ini), "inicio": ini,
             "fim": fim, "estado": VERIFICADO, "motivo": None,
@@ -371,7 +374,7 @@ def pasta_do(processo: str) -> Path:
 # `data/sei_arquivo` (legado), não do E4/E5. Agora, quando o PG da captura tem o processo (documentos do E2/E3), o
 # texto é o que o E4 (nativo) e o E5 (OCR) GRAVARAM — `transformacao` + lateral conferido pelo sha256 — e o OCR só
 # entra com `ocr_conferencia.estado = 'confirmado'` do E6 para o MESMO texto (processo, doc_id, sha256 da saída do
-# E5). `a_conferir`, sem conferência, conferência de outra versão do texto ou página escaneada sem saída do E5: a
+# E5) — ou, com `JFN_E8_A_CONFERIR_COBERTO`, `a_conferir` com o número duvidoso coberto. Sem conferência, conferência de outra versão do texto ou página escaneada sem saída do E5: a
 # porta barra o processo e declara cada documento. O legado só entra quando o estágio não tem saída para o processo
 # (declarado em `fonte_texto`, e contado no efeito).
 FONTE_ESTAGIO = "estagio"
@@ -385,9 +388,68 @@ class Acervo:
     docs: list[dict] = field(default_factory=list)          # formato de `LI._docs` (+ `ocr_confirmado` no estágio)
     pendencias: list[dict] = field(default_factory=list)    # [{doc_id, motivo}] do que barrou a porta
     inobteniveis: list[dict] = field(default_factory=list)  # [{doc_id, titulo, motivo}] restrito no SEI: não barra
+    lacunas: list[dict] = field(default_factory=list)       # [{doc_id, titulo, motivo}] peça lida com número coberto
 
 
-def _texto_gravado(tr: dict, etapa: str) -> tuple[str | None, str]:
+ENV_A_CONFERIR = "JFN_E8_A_CONFERIR_COBERTO"
+PORTA_OCR = "documento de OCR ainda não confirmado"
+SEM_COBERTURA = "OCR ainda não confirmado pelo E6: número duvidoso sem lugar certo no texto para cobrir"
+
+
+def numeros_a_cobrir(con_cap, processo: str, doc_id: str, texto_sha: str) -> list[tuple]:
+    """Os números deste texto se o documento «a_conferir» pode seguir coberto; [] = continua preso: interruptor desligado, números
+    gravados que não batem com a decisão do E6, ou conferência que ainda não se esgotou (decidida por regra antiga ou sem a 4ª
+    leitura: `reabrir_ocr_a_conferir` lhe dá nova chance, e ler antes dela seria pagar a leitura duas vezes)."""
+    from compliance_agent.aplicacao.estagios.confirmar_ocr import REGRA
+    if os.environ.get(ENV_A_CONFERIR, "0").strip() != "1":
+        return []
+    ns = con_cap.execute("SELECT n.tipo, n.norma, n.literal, n.estado, c.numeros, c.a_conferir FROM ocr_conferencia c JOIN ocr_numero n "
+                         "USING (processo, doc_id, texto_sha) WHERE c.processo = %s AND c.doc_id = %s AND c.texto_sha = %s "
+                         "AND c.estado = 'a_conferir' AND c.fontes->>'regra' = %s ORDER BY n.tipo, n.norma",
+                         (processo, doc_id, texto_sha, REGRA)).fetchall()
+    duvidosos = sum(r[3] != NC.CONFIRMADO for r in ns)
+    return [r[:4] for r in ns] if ns and duvidosos and (len(ns), duvidosos) == tuple(ns[0][4:]) else []
+
+
+def sem_fatos_duvidosos(con_cap, processo: str, fatos: list[dict]) -> list[dict]:
+    """Os fatos lidos antes da cobertura que se apoiam num número hoje coberto não vão à perícia."""
+    from compliance_agent.aplicacao.estagios import texto as T
+    if con_cap is None or not fatos or os.environ.get(ENV_A_CONFERIR, "0").strip() != "1":
+        return fatos
+    fora: set[int] = set()
+    for (doc_id, titulo) in con_cap.execute("SELECT DISTINCT d.doc_id, d.titulo FROM documentos d JOIN ocr_conferencia c USING (processo, doc_id) "
+                                            "WHERE d.processo = %s AND c.estado = 'a_conferir'", (processo,)).fetchall():
+        dele = [f for f in fatos if f.get("doc_id") == doc_id]
+        b = con_cap.execute("SELECT sha256 FROM versoes WHERE processo = %s AND doc_id = %s AND hash_de = 'binario' "
+                            "ORDER BY vista_em DESC, sha256 LIMIT 1", (processo, doc_id)).fetchone() if dele else None
+        e5 = T.transformacao_de(con_cap, processo, doc_id, "ocr", b[0]) if b else None
+        ns = numeros_a_cobrir(con_cap, processo, doc_id, e5["saida_sha"]) if e5 else []
+        if not ns:
+            continue
+        texto = _texto_gravado(e5, "E5", ns)[0]
+        texto = normalizar_texto(texto, titulo)[0] if texto else ""
+        fora |= {id(f) for f in dele if NC.usa_duvidoso(f, ns, texto)}
+    return [f for f in fatos if id(f) not in fora]
+
+
+def texto_coberto_dos_laterais(processo: str, doc_id: str, titulo: str, sha_lido: str) -> str | None:
+    """O texto coberto que a perícia leu, refeito dos laterais do E5/E6 (o dossiê não tem o PG à mão); só o que dá ESTE sha."""
+    from compliance_agent.aplicacao.estagios import confirmar_ocr as E6
+    from compliance_agent.aplicacao.estagios import texto as T
+    modelo = T.caminho_lateral(processo, doc_id, "0" * 64, "e6")
+    for p6 in sorted(modelo.parent.glob(modelo.name.replace("0" * 16, "*"))):
+        e6, e5 = T.ler_lateral(p6), T.ler_lateral(p6.with_name(p6.name.removesuffix(".e6.json") + ".e5.json"))
+        if not e6 or not e5 or e6[0].get("texto_sha") != e5[0].get("texto_sha"):
+            continue
+        literais = {f"{x['tipo']}|{x['norma']}": x["literal"] for x in E6.numeros_do_ocr(e5[0])}
+        cobertas = NC.cobrir(e5[0], [(*k.split("|", 1), literais.get(k), NC.CONFIRMADO if fontes else "a_conferir")
+                                     for k, fontes in (e6[0].get("concordantes") or {}).items()])
+        if cobertas and _sha(t := normalizar_texto(T.QUEBRA.join(cobertas), titulo)[0]) == sha_lido:
+            return t
+    return None
+
+
+def _texto_gravado(tr: dict, etapa: str, cobrir: list[tuple] = ()) -> tuple[str | None, str]:
     """(texto, '') do lateral que o estágio GRAVOU na `transformacao`, conferido: sha256 do arquivo = o gravado e
     sha256 do texto composto = `saida_sha`. Senão (None, motivo) — nunca outro texto no lugar."""
     from compliance_agent.aplicacao.estagios import texto as T
@@ -408,6 +470,11 @@ def _texto_gravado(tr: dict, etapa: str) -> tuple[str | None, str]:
         texto = T.texto_composto(lat[0])
     if T.sha256_texto(texto) != tr.get("saida_sha"):
         return None, f"texto do {etapa} não confere com a saída gravada no PG"
+    if cobrir:
+        cobertas = NC.cobrir(lat[0], cobrir)
+        if cobertas is None:
+            return None, SEM_COBERTURA
+        texto = T.QUEBRA.join(cobertas)
     from compliance_agent.fluxo import leituras
     leituras.anotar("texto", _sha(texto.strip()), documento=str(p.name))
     return texto, ""
@@ -508,7 +575,7 @@ def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) 
         return Acervo(FONTE_ESTAGIO, "sem documento obtenível: nenhum tem arquivo no SEI", inobteniveis=inob)
     pend: list[dict] = [{"doc_id": str(o.get("doc_id") or o.get("i")), "motivo": "omitido na captura do E3"}
                         for o in (e3[0] or []) if isinstance(o, dict) and o.get("doc_id") not in nunca]
-    alvos = []                                   # (doc_id, posicao, titulo, e4, e5, ocr, confirmado)
+    alvos = []                                   # (doc_id, posicao, titulo, e4, e5, ocr, confirmado, números a cobrir)
     for doc_id, pos, titulo in docs:
         b = con_cap.execute("SELECT sha256 FROM versoes WHERE processo = %s AND doc_id = %s AND hash_de = 'binario' "
                             "ORDER BY vista_em DESC, sha256 LIMIT 1", (processo, doc_id)).fetchone()
@@ -519,7 +586,7 @@ def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) 
         e5 = T.transformacao_de(con_cap, processo, doc_id, "ocr", b[0])
         par4 = (e4 or {}).get("parametros") or {}
         escaneada = any(len(x) > 1 and x[1] == T.ESCANEADA for x in par4.get("paginas") or [])
-        ocr, conf = e5 is not None or escaneada, False
+        ocr, conf, cobrir = e5 is not None or escaneada, False, []
         if e5 is not None:
             r = con_cap.execute("SELECT estado FROM ocr_conferencia WHERE processo = %s AND doc_id = %s AND "
                                 "texto_sha = %s", (processo, doc_id, e5["saida_sha"])).fetchone()
@@ -527,7 +594,10 @@ def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) 
             # 29/11/2026, dono: «primeiro confere o OCR todo» — qualquer OCR não confirmado (inclusive «a_conferir», a
             # decisão do E6 de número sem nível A) BARRA o processo até ser conferido. (27/11 o «a_conferir» seguia
             # sem travar: o processo era periciado sem a peça e periciado de novo quando ela entrasse.)
-            if not conf:
+            # 26/12/2026, dono: «o processo anda e o número sai marcado "a conferir", nunca como certo» — só este motivo passa.
+            if not conf and r is not None:
+                cobrir = numeros_a_cobrir(con_cap, processo, doc_id, e5["saida_sha"])
+            if not conf and not cobrir:
                 pend.append({"doc_id": doc_id, "motivo": "OCR ainda não confirmado pelo E6: " + (
                     f"conferência '{r[0]}'" if r else "sem conferência do E6 para este texto")})
         elif escaneada:
@@ -536,18 +606,27 @@ def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) 
             pend.append({"doc_id": doc_id, "motivo": "sem texto do E4"})
         elif par4.get("perfil") == T.INVALIDA:
             pend.append({"doc_id": doc_id, "motivo": "texto inválido no E4 (pede recaptura)"})
-        alvos.append((doc_id, pos, titulo, e4, e5, ocr, conf))
+        alvos.append((doc_id, pos, titulo, e4, e5, ocr, conf, cobrir))
     if any(m["motivo"].startswith(("omitido", "sem versão binária")) for m in pend):
         return Acervo(FONTE_ESTAGIO, "documentos faltando na captura", pendencias=pend, inobteniveis=inob)
     if any(m["motivo"].startswith("OCR") for m in pend):
-        return Acervo(FONTE_ESTAGIO, "documento de OCR ainda não confirmado", pendencias=pend, inobteniveis=inob)
+        return Acervo(FONTE_ESTAGIO, PORTA_OCR, pendencias=pend, inobteniveis=inob)
     if pend:
         return Acervo(FONTE_ESTAGIO, "documento sem texto", pendencias=pend, inobteniveis=inob)
-    out, quebra, memoria = [], [], {}
-    for doc_id, pos, titulo, e4, e5, ocr, conf in alvos:
+    out, quebra, memoria, lacunas = [], [], {}, []
+    for doc_id, pos, titulo, e4, e5, ocr, conf, cobrir in alvos:
         tr = e5 if e5 is not None else e4
         base = {"doc_id": doc_id, "titulo": str(titulo or "").strip(), "ocr": ocr, "ocr_confirmado": conf,
                 "i": str(pos), "texto_sha": tr["saida_sha"]}
+        if cobrir:        # sem reuso nem `cabeca`: o texto coberto nunca passa pelo inteiro (nem o inteiro, lido antes, por ele)
+            texto, motivo = _texto_gravado(e5, "E5", cobrir)
+            if texto is None:
+                quebra.append({"doc_id": doc_id, "motivo": motivo})
+                continue
+            texto = normalizar_texto(texto, titulo)[0]
+            out.append({**base, "texto": texto, "sha": _sha(texto), "coberto": True})
+            lacunas.append({"doc_id": doc_id, "titulo": base["titulo"], "motivo": NC.lacuna(cobrir)})
+            continue
         lin = (textos_lidos or {}).get(tr["saida_sha"])
         if lin is not None and lin["cabeca"] is not None and corte_de(lin["cabeca"], titulo) == lin["corte"]:
             out.append({**base, "sha": lin["sha"], "chars": lin["chars"],
@@ -572,11 +651,13 @@ def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) 
             continue
         out.append({**base, "texto": texto, "sha": _sha(texto), "cabeca": cabeca, "corte": corte}
                    | ({"planilha": t} if (t := T.planilha_de(e4, len(texto))) else {}))
+    if quebra and all(m["motivo"] == SEM_COBERTURA for m in quebra):
+        return Acervo(FONTE_ESTAGIO, PORTA_OCR, pendencias=quebra, inobteniveis=inob)
     if quebra:
         return Acervo(FONTE_ESTAGIO, "texto do estágio não confere com o PG", out, quebra, inobteniveis=inob)
     if pend or not out:
         return Acervo(FONTE_ESTAGIO, "documento sem texto", out, pend, inobteniveis=inob)
-    return Acervo(FONTE_ESTAGIO, None, out, inobteniveis=inob)
+    return Acervo(FONTE_ESTAGIO, None, out, inobteniveis=inob, lacunas=lacunas)
 
 
 def acervo(processo: str, con_cap=None, textos_lidos: dict | None = None) -> Acervo:
@@ -720,7 +801,7 @@ def preparar(processo: str, ja_lidos: set[str], tabelas_lidas: set[str], *, alvo
         p.fatias.append(Fatia(idx=f["id"], texto=texto, mapa=mapa, chave=chave_fatia(processo, texto, prompt_version,
                                                                                      modelo),
                               docs=docs, shas=[(d["sha"], d["doc_id"]) for d in lidas]))
-    p.pecas_nao_lidas = espera + ac.inobteniveis     # restrito no SEI: declarado ao laudo, não barra
+    p.pecas_nao_lidas = ac.lacunas + espera + ac.inobteniveis     # restrito no SEI: declarado ao laudo, não barra
     p.cobertura = {k: cob[k] for k in ("chars_existentes", "chars_enviados", "fracao", "leitura")}
     # leitura única por texto: o documento que não foi às fatias por ter o MESMO texto já lido (neste processo ou
     # antes, nesta versão do prompt) recebe os fatos ancorados daquela leitura — citação, página e offset valem

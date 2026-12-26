@@ -183,7 +183,7 @@ def _ocr_ok(pasta: Path, d: dict) -> bool:
     """O documento de OCR está confirmado? O texto do estágio traz a decisão do E6 (`ocr_confirmado`, de
     `ocr_conferencia` para o mesmo texto — fatos.acervo_do_estagio); o do legado, o registro `sei/ocr_confirmacao`."""
     if "ocr_confirmado" in d:
-        return d["ocr_confirmado"] is True
+        return d["ocr_confirmado"] is True or d.get("coberto") is True      # coberto: o duvidoso não está no texto
     return (pasta.name, d["i"]) in _ocr_confirmados()
 
 

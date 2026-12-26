@@ -803,7 +803,8 @@ def docs_de_origem(origem: list[str], con_cap=None, ja: set[str] | None = None,
     """As peças de CONTRATAÇÃO dos processos da família (ordem dada), por prioridade de título, até `teto` chars.
     Devolve (docs no formato do acervo, com título rotulado e `origem`) e o resumo {processos, fora, docs, chars}."""
     escolhidos: list[tuple[int, int, dict]] = []
-    resumo = {"processos": [], "fora": [], "docs": 0, "chars": 0}
+    lacunas: dict[str, list[dict]] = {}
+    resumo = {"processos": [], "fora": [], "lacunas": [], "docs": 0, "chars": 0}
     for i, outro in enumerate(origem[:ORIGEM_MAX_TENTATIVAS]):
         if len(resumo["processos"]) >= ORIGEM_MAX_PROC:
             break
@@ -812,6 +813,7 @@ def docs_de_origem(origem: list[str], con_cap=None, ja: set[str] | None = None,
             resumo["fora"].append({"processo": outro, "motivo": ac.fora_da_porta})
             continue
         resumo["processos"].append(outro)
+        lacunas[outro] = ac.lacunas
         for d in ac.docs:
             pr = prioridade_origem(d.get("titulo"))
             if pr is not None and "texto" in d and d["doc_id"] not in (ja or set()):
@@ -823,6 +825,7 @@ def docs_de_origem(origem: list[str], con_cap=None, ja: set[str] | None = None,
             continue
         out.append(d)
         tam += len(d["texto"])
+        resumo["lacunas"] += [x for x in lacunas.get(d["origem"], []) if x["doc_id"] == d["doc_id"]]
     resumo["docs"], resumo["chars"] = len(out), tam
     return out, resumo
 
@@ -962,7 +965,7 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
                              "preço ou folha muito grande — o resto NÃO foi lido" + (
                                  " (as contas de todas as linhas foram conferidas por código)" if x in remontadas else "")}
                             for x, (n, total) in p.cortados.items() if n < total]
-                         + ac.inobteniveis)             # restrito no SEI: declarado ao laudo, não barra
+                         + ac.lacunas + ac.inobteniveis)             # restrito no SEI: declarado ao laudo, não barra
     extras: list[dict] = []
     if origem:
         ods, res = docs_de_origem(origem, con_cap, set(p.originais))
@@ -972,7 +975,7 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
                 p.originais[d["doc_id"]] = {"texto": d["texto"], "sha": d["sha"], "titulo": d["titulo"]}
                 p.origem[d["doc_id"]] = d["origem"]
         p.pecas_nao_lidas += [{"doc_id": "*", "motivo": f"processo de origem {x['processo']}: {x['motivo']}"}
-                              for x in res["fora"]]
+                              for x in res["fora"]] + res["lacunas"]
     linha_cache = os.environ.get(ENV_LINHA_CACHE, "0").strip() == "1"
     tl_txt, mapa0, tl_fora = "", {}, 0
     if linha_cache:                              # a linha do tempo é a mesma em toda fatia: mascarada uma vez, primeiro
@@ -2210,13 +2213,13 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                                  datetime.now(timezone.utc) + timedelta(minutes=ESPERA_IRMAO_MIN))
                 if FUNIL.ativo():          # JFN_PERICIA_FUNIL=1 — desligado até o A/B (tools/ab_pericia_funil.py)
                     r = FUNIL.periciar_funil(pg, processo, FUNIL.juiz_modelo(FUNIL.MODELO_SONNET, cf),
-                                             FUNIL.juiz_modelo(MODELO, cf), fatos=fatos_pg(processo, payload.get("dsn")),
+                                             FUNIL.juiz_modelo(MODELO, cf), fatos=E8.sem_fatos_duvidosos(cap, processo, fatos_pg(processo, payload.get("dsn"))),
                                              ob_paga=ob, datas_ob=datas_ob, cnpj=payload.get("cnpj"),
                                              obs_valores=obs_valores, ob_por_credor=ob_por_credor,
                                              cerebro=contexto_cerebro(processo), eixos=eixos, con_cap=cap, cadastro=cadastro,
                                              cadeia=cadeia)
                 else:
-                    fatos = fatos_pg(processo, payload.get("dsn"))
+                    fatos = E8.sem_fatos_duvidosos(cap, processo, fatos_pg(processo, payload.get("dsn")))
                     regras = FUNIL.regras_processo(fatos, ob_paga=ob, datas_ob=datas_ob, obs_valores=obs_valores,
                                                    ob_por_credor=ob_por_credor, cnpj=payload.get("cnpj"), cadastro=cadastro, cadeia=cadeia,
                                                    contratos_siga=(ficha.get("vigencia") or {}).get("contratos"))
