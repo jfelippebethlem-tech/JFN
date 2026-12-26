@@ -11,9 +11,11 @@ nos autos): aqui se compara a DATA DE INÍCIO escrita pelo órgão com a data do
 
 SINAL: a peça de início (ordem, memorando, boletim de cadastramento, cronograma da EMOP, relatório de conclusão) traz a data, e o
 empenho mais antigo do processo do contrato, mesmo que depois anulado, é posterior.
-  · forte = mais de 3 dias, contrato com data na base e um credor só;
-  · medio = até 3 dias, ou contrato sem data na base;
+  · forte = mais de 3 dias e um credor só no processo;
+  · medio = até 3 dias, ou mais de um credor;
   · fraco = início em janeiro ou fevereiro (abertura do orçamento).
+SÓ JULGA O PROCESSO DO CONTRATO (o que tem contrato em `contratos_siga`): o de pagamento pode ter empenho próprio e tardio, com o do
+contrato em outro lugar (FB Chaves, SEI-330003/002184/2025, empenho de 04/08/2025 em SEI-330003/001421/2025).
 SÓ JULGA ONDE HÁ COBERTURA: `ne_siafe` falta por unidade e por ano (EMOP, DER e SEIOP: só 2025, medido 26/12/2026). A unidade tem de
 ter empenho na base no mês do início e no mês do contrato; sem isso o processo sai no funil, nunca como «sem empenho».
 EXPLICAÇÕES INOCENTES: empenho do contrato em outro processo; data do boletim é só o marco do prazo; ordem de início retificada.
@@ -27,7 +29,7 @@ from compliance_agent.padroes import _aditivos_comum as C
 
 ID = "obra_iniciada_antes_do_empenho"
 FOLGA_DIAS, MIN_NE_NO_MES = 3, 5
-_RE_TIT = re.compile(r"ordem\s+de\s+in[ií]cio|in[ií]cio\s+d[eoa]s?\s+(?:servi|obra)|boletim|cadastr|cronograma|conclus[ãa]o\s+d[ea]\s+obra|^\W*anexo\W*\d*\W*$", re.I)
+_RE_TIT = re.compile(r"ordem\s+de\s+in[ií]cio|in[ií]cio\s+d[eoa]s?\s+(?:servi|obra)|boletim|cadastr|cronograma|conclus[ãa]o\s+d[ea]\s+obra", re.I)
 _D = r"(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})\b"
 _RE_INICIO = [re.compile(x, re.I) for x in (
     r"DATA DE IN[IÍ]CIO\s+DATA DE T[EÉ]RMINO.{0,40}?" + _D,                       # boletim de cadastramento da EMOP
@@ -37,6 +39,7 @@ _RE_INICIO = [re.compile(x, re.I) for x in (
     r"\bIN[IÍ]CIO\s*:\s*" + _D,                                                  # memorando do DER
     r"dar in[ií]cio\b[^.]{0,80}?\ba partir de\s+" + _D)]
 _RE_PROCESSO = re.compile(r"\d{6}\s*/\s*[\d.]{1,7}\s*/\s*20\d{2}")
+_RE_OBRA_EMOP = re.compile(r"C\.\s*OBRA\s*\.*\s*:\s*(\d{6})\.\d\s*/\s*(\d{2})\b", re.I)    # «001421.0/25» = SEI-330003/001421/2025
 
 
 def _dia(s: str | None) -> date | None:
@@ -67,6 +70,12 @@ def inicio_declarado(texto: str) -> date | None:
     return None
 
 
+def processos_citados(texto: str) -> list[str]:
+    """Processos escritos na peça, o da obra no código da EMOP primeiro."""
+    emop = [f"330003/{n}/20{a}" for n, a in _RE_OBRA_EMOP.findall(texto or "")]
+    return emop + [k for x in _RE_PROCESSO.findall(texto or "") if (k := C.chave_processo(re.sub(r"(?<=\d)\.(?=\d)", "", x)))]
+
+
 def primeiro_empenho(linhas: list[dict]) -> dict | None:
     """O mais antigo contabilizado. Vale o que foi anulado depois: naquele dia havia empenho."""
     v = [{**r, "dia": d} for r in linhas if r["status"] == "Contabilizado" and r["tipo"] != "Anulação" and (d := _dia(r["data"]))]
@@ -77,19 +86,19 @@ def coberta(ne_no_mes: dict[tuple[str, int, int], int], ug: str, dia: date) -> b
     return ne_no_mes.get((ug, dia.year, dia.month), 0) >= MIN_NE_NO_MES
 
 
-def julgar(inicio: date, linhas: list[dict], contrato: date | None, ne_no_mes: dict[tuple[str, int, int], int]) -> tuple[str, dict | None]:
+def julgar(inicio: date, linhas: list[dict], contrato: date, ne_no_mes: dict[tuple[str, int, int], int]) -> tuple[str, dict | None]:
     """(grau ou motivo de ficar fora, primeiro empenho). Função pura."""
     ne = primeiro_empenho(linhas)
     if not ne:
         return "sem_empenho_na_base", None
-    if not coberta(ne_no_mes, ne["ug"], inicio) or (contrato and contrato < inicio and not coberta(ne_no_mes, ne["ug"], contrato)):
+    if not coberta(ne_no_mes, ne["ug"], inicio) or not coberta(ne_no_mes, ne["ug"], contrato):
         return "sem_cobertura", ne
     if ne["dia"] <= inicio:
         return "empenho_previo", ne
     if inicio.month <= 2:
         return "fraco", ne
     um_credor = len({r["credor"] for r in linhas}) == 1
-    return ("forte" if (ne["dia"] - inicio).days > FOLGA_DIAS and contrato and um_credor else "medio"), ne
+    return ("forte" if (ne["dia"] - inicio).days > FOLGA_DIAS and um_credor else "medio"), ne
 
 
 def _base() -> tuple[dict[str, list[dict]], dict[tuple[str, int, int], int], dict[str, date]]:
@@ -117,7 +126,7 @@ def _base() -> tuple[dict[str, list[dict]], dict[tuple[str, int, int], int], dic
 def varrer(limite: int | None = None) -> dict:
     idx = C.indice(limite=limite)["processos"]
     ne, mes, contratos = _base()
-    funil = dict.fromkeys(("processos", "com_peca", "com_inicio", "sem_empenho_na_base", "sem_cobertura", "empenho_previo", "achados"), 0)
+    funil = dict.fromkeys(("processos", "com_peca", "com_inicio", "sem_contrato_na_base", "sem_empenho_na_base", "sem_cobertura", "empenho_previo", "achados"), 0)
     funil["processos"] = len(idx)
     vistos: dict[str, tuple] = {}
     for tag, p in idx.items():
@@ -127,15 +136,18 @@ def varrer(limite: int | None = None) -> dict:
             t = C.ler(d, 15000)
             if not (inicio := inicio_declarado(t)):
                 continue
-            citados = [k for x in _RE_PROCESSO.findall(t) if (k := C.chave_processo(re.sub(r"(?<=\d)\.(?=\d)", "", x)))]
-            chave = next((k for k in [*citados, C.chave_de_tag(tag)] if k in ne), None) or (citados or [C.chave_de_tag(tag)])[0]
+            citados = [*processos_citados(t), C.chave_de_tag(tag)]
+            chave = next((k for k in citados if k in contratos), citados[0])
             # a mesma obra tem a ordem em cada medição: fica a data mais recente, a mais favorável ao órgão
             if chave not in vistos or inicio > vistos[chave][0]:
                 vistos[chave] = (inicio, d, p["fonte"])
     funil["com_inicio"] = len(vistos)
     achados = []
     for chave, (inicio, d, fonte) in vistos.items():
-        grau, e = julgar(inicio, ne.get(chave, []), contratos.get(chave), mes)
+        if chave not in contratos:
+            funil["sem_contrato_na_base"] += 1
+            continue
+        grau, e = julgar(inicio, ne.get(chave, []), contratos[chave], mes)
         if grau in funil:
             funil[grau] += 1
             continue

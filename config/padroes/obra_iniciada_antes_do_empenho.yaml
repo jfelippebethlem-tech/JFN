@@ -7,9 +7,9 @@ origem:
     SEI-330002/027928/2025 — ordem de 01/10/2025, empenho de 14/10/2025. EMOP × LLX, SEI-330003/003231/2025
 norma:
 - Lei 4.320/1964, art. 60 (empenho prévio)
-sinal: Data de início escrita pelo órgão anterior ao empenho mais antigo do processo do contrato. Forte = mais de 3 dias, contrato
-  com data na base e um credor só; médio = até 3 dias, contrato sem data ou mais de um credor; fraco = janeiro e fevereiro. Só
-  julga unidade com 5 ou mais empenhos na base no mês do início e no do contrato.
+sinal: Data de início escrita pelo órgão anterior ao empenho mais antigo do processo do contrato. Forte = mais de 3 dias e um
+  credor só; médio = até 3 dias ou mais de um credor; fraco = janeiro e fevereiro. Só
+  julga o processo que tem contrato no SIGA, em unidade com 5 ou mais empenhos na base no mês do início e no do contrato.
 explicacoes_inocentes:
 - Empenho do contrato em outro processo
 - Ordem de início retificada ou data que só marca o prazo

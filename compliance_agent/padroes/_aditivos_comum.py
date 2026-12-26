@@ -307,7 +307,7 @@ INDICE_VALIDADE_H = 12
 _RE_TIT_FAMILIA = re.compile(
     r"aditivo|aditamento|apostil|retifica|medi[çc][ãa]o|boletim|planilha|di[áa]rio|nota\s+fiscal|\bNF|"
     r"fatura|empenho|\bNE\b|liquida|\bNL\b|contrato|atestad|atesto|relat[óo]rio|justificativa|"
-    r"reconhecimento\s+de\s+d[íi]vida|termo\s+de\s+refer", re.I)
+    r"reconhecimento\s+de\s+d[íi]vida|termo\s+de\s+refer|in[ií]cio\s+d[eoa]s?\s+(?:servi|obra)|ordem\s+de\s+in[ií]cio|cronograma|cadastr", re.I)
 
 
 def _doc_leve(d: dict) -> dict:
