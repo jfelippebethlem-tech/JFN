@@ -228,7 +228,7 @@ def reservar_lote(con, no: str, recursos_livres: Mapping[str, int] | Iterable[st
         r = con.execute(_SQL_RESERVAR, params).fetchone()
         jobs = [Job(*r)] if r else []
         if jobs and maximo > 1 and isinstance(recursos_livres, Mapping) and _simples(jobs[0]):
-            n = min([maximo, LOTE_MAX, *(int(recursos_livres.get(x, 0)) for x in jobs[0].recursos)]) - 1
+            n = min([maximo, *(int(recursos_livres.get(x, 0)) for x in jobs[0].recursos)]) - 1
             if n > 0:
                 a = jobs[0]
                 pref, prio = con.execute("SELECT coalesce(no_preferido, ''), prioridade FROM jobs WHERE id = %s",

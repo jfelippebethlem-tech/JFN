@@ -113,9 +113,12 @@ class PortaUnica:
                 u = con.execute("SELECT md5, natureza FROM unidades WHERE chave = ?", (chave,)).fetchone()
                 oks = {c["destino"] for c in con.execute(
                     "SELECT destino FROM copias WHERE chave = ? AND status = 'ok'", (chave,))}
+                # original dentro de um pacote (26/12/2026): o md5 é o do membro, não o do tar
+                dele = u is not None and (u["md5"] == md5 or con.execute(
+                    "SELECT 1 FROM membros WHERE chave = ? AND md5 = ? LIMIT 1", (chave, md5)).fetchone() is not None)
             finally:
                 con.close()
-            if u is not None and u["md5"] == md5 and copia_basta(u["natureza"], oks):
+            if dele and copia_basta(u["natureza"], oks):
                 return True
         return False
 
@@ -124,7 +127,8 @@ class PortaUnica:
         con = AR.conectar()
         try:
             AR.journal(con, "apagar_local", str(arquivo), "E7 arquivar: cópia conferida por md5", f"e7-{chave}")
-            con.execute("UPDATE membros SET local_apagado_em = ? WHERE chave = ?", (AR.agora(), chave))
+            con.execute("UPDATE membros SET local_apagado_em = ? WHERE chave = ? AND (nome = '' OR caminho = ?)",
+                        (AR.agora(), chave, str(arquivo)))
             con.commit()
         finally:
             con.close()
@@ -295,9 +299,28 @@ def registro(con, processo: str, doc_id: str, sha: str, destino: str) -> dict | 
     return None if r is None else dict(zip(("md5", "bytes", "chave", "copias", "origem", "apagado"), r))
 
 
-def _marcar_apagado(con, processo: str, doc_id: str, sha: str, destino: str) -> None:
+INS_ARQUIVAMENTO = (
+    "INSERT INTO arquivamento(processo, doc_id, sha256, md5, bytes, destino, chave, copias, origem, apagado, job_chave, ficha) "
+    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT ON CONSTRAINT arquivamento_pk DO UPDATE SET md5 = excluded.md5, "
+    "copias = excluded.copias, apagado = arquivamento.apagado OR excluded.apagado, job_chave = excluded.job_chave, "
+    "ficha = excluded.ficha, em = now()")
+
+
+def marcar_apagado(con, processo: str, doc_id: str, sha: str, destino: str) -> None:
     con.execute("UPDATE arquivamento SET apagado = true, em = now() WHERE processo = %s AND doc_id = %s AND "
                 "sha256 = %s AND destino = %s", (processo, doc_id, sha, destino))
+
+
+def ja_guardado_sem_original(con, processo: str, doc_id: str, sha: str, payload: dict, no: str, destino: str) -> dict | None:
+    """O índice da porta já tem o conteúdo e nenhum nó tem o original: fecha sem procurar. 26/12/2026: `localizar` trazia do
+    pacote para o cache o PDF e todos os vizinhos do processo, só para recusá-los («é cópia do cache») e fechar assim mesmo."""
+    if not sha or payload.get("rel") or payload.get("arquivo") or registro(con, processo, doc_id, sha, destino) is not None:
+        return None
+    if any(Path(cam).is_file() for _, cam in BO.copias(con, sha)) or (BO.cache_local(A.RAIZ) / f"{sha}.pdf").is_file():
+        return None
+    if no_do_original(con, processo, doc_id, sha, payload, no):
+        return None
+    return na_porta_pelo_indice(con, sha)
 
 
 def _handler(payload: dict, ctx: Contexto) -> Resultado:
@@ -307,6 +330,10 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     destino = obter_destino()
     con = T.conectar(payload.get("dsn"), payload.get("esquema"))
     try:
+        if (np_ := ja_guardado_sem_original(con, processo, doc_id, sha, payload, ctx.no, destino.nome)) is not None:
+            ef = {"processo": processo, "doc_id": doc_id, "sha256": sha, "ja_na_porta": True, "porta": np_,
+                  "liberado_bytes": 0, "versao": VERSAO}
+            return Resultado(efeito=ef, eventos=[])
         pdf = localizar(con, processo, doc_id, sha, payload)
         sha = sha or (T.sha256_arquivo(pdf) if pdf is not None else "")     # item legado: o arquivo achado
         ja = registro(con, processo, doc_id, sha, destino.nome) if sha else None
@@ -321,7 +348,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                     raise RuntimeError(f"{processo} {doc_id}: original {sha[:12]} sumiu do disco e a cópia "
                                        f"{ja['chave']} não confere na porta única — arquivamento fica apagado=false")
                 destino.registrar_apagado(ja["chave"], Path(ja["origem"]))
-                _marcar_apagado(con, processo, doc_id, sha, destino.nome)
+                marcar_apagado(con, processo, doc_id, sha, destino.nome)
                 ja["apagado"] = True
             if ja and ja["apagado"]:                         # idempotente: já saiu com cópia conferida
                 dono = ja["chave"].split("/", 1)[0]
@@ -366,17 +393,13 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         apagado = False
         if conferido:                       # o registro (apagado=false) vem ANTES do unlink: INSERT que falha ⇒ fica
             with con.transaction():
-                con.execute("INSERT INTO arquivamento(processo, doc_id, sha256, md5, bytes, destino, chave, copias, "
-                            "origem, apagado, job_chave, ficha) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
-                            "ON CONFLICT ON CONSTRAINT arquivamento_pk DO UPDATE SET md5 = excluded.md5, copias = "
-                            "excluded.copias, apagado = arquivamento.apagado OR excluded.apagado, job_chave = "
-                            "excluded.job_chave, ficha = excluded.ficha, em = now()",
+                con.execute(INS_ARQUIVAMENTO,
                             (processo, doc_id, sha, md5, nbytes, destino.nome, g["chave"],
                              json.dumps(g.get("copias") or {}), str(pdf), False, ctx.chave, ctx.ficha))
             if apagar and md5_arquivo(pdf) == md5:                       # relido IMEDIATAMENTE antes de apagar
                 pdf.unlink()
                 destino.registrar_apagado(g["chave"], pdf)
-                _marcar_apagado(con, processo, doc_id, sha, destino.nome)
+                marcar_apagado(con, processo, doc_id, sha, destino.nome)
                 apagado = True
     finally:
         con.close()

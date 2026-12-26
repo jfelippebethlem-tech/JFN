@@ -57,8 +57,9 @@ def contido(con, no: str) -> bool:
 
 
 def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None, esquema: str | None = None,
-              esperar_s: float = 15.0) -> dict:
-    """Laço de um trabalhador até `ate` (time.time). Fila vazia encerra."""
+              esperar_s: float = 15.0, pacote: int = 0, max_pacotes: int = 0) -> dict:
+    """Laço de um trabalhador até `ate` (time.time). Fila vazia encerra. `pacote` = quantos `arquivar` saem juntos num tar
+    (`estagios.arquivar_pacote`); `max_pacotes` encerra depois de tantos (ensaio)."""
     conta: dict[str, int] = {}
     recurso = estagio_de(tipo).recursos[0]
     con = fila.conectar(dsn, esquema)
@@ -70,9 +71,16 @@ def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None
                 conta["espera"] = conta.get("espera", 0) + 1
                 time.sleep(esperar_s)
                 continue
-            jobs = fila.reservar_lote(con, no, {recurso: fila.LOTE_MAX}, PRAZO_S, tipos=[tipo], liberacao=True)
+            n = pacote or fila.LOTE_MAX
+            jobs = fila.reservar_lote(con, no, {recurso: n}, PRAZO_S, tipos=[tipo], liberacao=True, maximo=n)
             if not jobs:
                 break
+            if pacote:
+                for k, v in _em_pacote(con, jobs, no, sinal).items():
+                    conta[k] = conta.get(k, 0) + v
+                if max_pacotes and conta.get("pacotes", 0) >= max_pacotes:
+                    break
+                continue
             renovado, minhas = time.monotonic(), {j.ficha for j in jobs}
             for i, job in enumerate(jobs):
                 if time.monotonic() - renovado > RENOVAR_S:
@@ -89,17 +97,30 @@ def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None
     return conta
 
 
-def _filho(tipo: str, no: str, ate: float, sinal, saida) -> None:
-    saida.put(trabalhar(tipo, no, ate, sinal))
+def _em_pacote(con, jobs: list[fila.Job], no: str, sinal) -> dict:
+    from compliance_agent.aplicacao.estagios import arquivar_pacote as P
+    renovado = [time.monotonic()]
+
+    def pulso() -> None:
+        if sinal is not None:
+            sinal.value = time.time()
+        if time.monotonic() - renovado[0] > RENOVAR_S:
+            fila.heartbeats(con, [j.ficha for j in jobs], PRAZO_S)
+            renovado[0] = time.monotonic()
+    return P.atender(con, jobs, no, lambda job: um(con, job, no), pulso)
 
 
-def correr(tipo: str, no: str, minutos: float, paralelo: int) -> dict:
+def _filho(tipo: str, no: str, ate: float, sinal, saida, pacote: int, max_pacotes: int) -> None:
+    saida.put(trabalhar(tipo, no, ate, sinal, pacote=pacote, max_pacotes=max_pacotes))
+
+
+def correr(tipo: str, no: str, minutos: float, paralelo: int, pacote: int = 0, max_pacotes: int = 0) -> dict:
     ctx = multiprocessing.get_context("spawn")
     ate, saida, total = time.time() + minutos * 60, ctx.Queue(), {"presos": 0, "quebrados": 0}
     filhos = []
     for _ in range(paralelo):
         s = ctx.Value("d", time.time())
-        p = ctx.Process(target=_filho, args=(tipo, no, ate, s, saida), daemon=True)
+        p = ctx.Process(target=_filho, args=(tipo, no, ate, s, saida, pacote, max_pacotes), daemon=True)
         p.start()
         filhos.append((p, s))
     while any(p.is_alive() for p, _ in filhos):
@@ -124,8 +145,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no", required=True)
     ap.add_argument("--minutos", type=float, default=13)
     ap.add_argument("--paralelo", type=int, default=3)
+    ap.add_argument("--pacote", type=int, default=0, help="só `arquivar`: até N originais por tar (300 MB); 0 = um a um")
+    ap.add_argument("--max-pacotes", type=int, default=0, help="encerra depois de N pacotes (ensaio); 0 = até o tempo acabar")
     a = ap.parse_args(argv)
-    t = correr(a.tipo, a.no, a.minutos, a.paralelo)
+    if a.pacote and a.tipo != "arquivar":
+        ap.error("--pacote só vale para --tipo arquivar")
+    t = correr(a.tipo, a.no, a.minutos, a.paralelo, a.pacote, a.max_pacotes)
     print(json.dumps(t, ensure_ascii=False))
     return 1 if t["quebrados"] == a.paralelo else 0
 
