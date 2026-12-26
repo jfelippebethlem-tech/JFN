@@ -46,22 +46,23 @@ def _maior_pedaco_que_cabe(pagina: fitz.Page, texto: str, caixa: fitz.Rect,
                            fontsize: int) -> tuple[str, str]:
     """Escreve na `pagina` o maior prefixo de `texto` que couber. → (escrito, resto).
 
-    Busca binária sobre LINHAS (a linha é a unidade que estoura a caixa). Cada
-    tentativa limpa a página antes de reescrever, para não empilhar sobras.
+    Busca binária sobre LINHAS (a linha é a unidade que estoura a caixa). A prova é feita numa página de rascunho: até
+    26/12/2026 era na própria página, com `clean_contents()` entre as tentativas — que não apaga nada. Cada prefixo que
+    coube ficava escrito por baixo, e o texto lido saía repetido, com o começo da página colado no meio do seguinte.
     """
     linhas = texto.split("\n")
     baixo, alto, melhor = 1, len(linhas), 0
     while baixo <= alto:
         meio = (baixo + alto) // 2
-        pagina.clean_contents()
-        if pagina.insert_textbox(caixa, "\n".join(linhas[:meio]), fontsize=fontsize) >= 0:
+        with fitz.open() as rascunho:
+            coube = rascunho.new_page(width=pagina.rect.width, height=pagina.rect.height).insert_textbox(
+                caixa, "\n".join(linhas[:meio]), fontsize=fontsize) >= 0
+        if coube:
             melhor, baixo = meio, meio + 1
         else:
             alto = meio - 1
     if not melhor:
-        pagina.clean_contents()
         return "", texto
-    pagina.clean_contents()
     escrito = "\n".join(linhas[:melhor])
     pagina.insert_textbox(caixa, escrito, fontsize=fontsize)
     return escrito, "\n".join(linhas[melhor:])
