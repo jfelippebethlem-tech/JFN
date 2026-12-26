@@ -248,7 +248,7 @@ def eh_tabela(texto: str) -> bool:
 
 def fatiar(pasta: Path, alvo: int = ALVO_CHARS, sobreposicao: int = SOBREPOSICAO,
            ja_lidos: set[str] | None = None, tabelas_lidas: set[str] | None = None,
-           docs: list[dict] | None = None, janela: int = 0) -> tuple[list[dict], dict]:
+           docs: list[dict] | None = None, janela: int = 0, completa: bool = False) -> tuple[list[dict], dict]:
     """Só vai à IA o texto que sabemos certo e ainda não lido: texto NATIVO do PDF (OCR — por IA ou Tesseract, que
     errou 8% na bancada de 23/11 — espera a confirmação por página), fora de tabela, e cujo sha256 não foi lido
     antes (`ja_lidos`, mesma versão do prompt) nem aparece de novo no próprio processo. Tudo o que não vai fica
@@ -256,7 +256,8 @@ def fatiar(pasta: Path, alvo: int = ALVO_CHARS, sobreposicao: int = SOBREPOSICAO
     `docs`: a lista que o chamador JÁ leu com `_docs(pasta)` (O8.5, leitura única: o E8 e o E11 liam cada documento
     duas vezes no mesmo job — uma para os originais, outra aqui). Sem ela, lê como antes.
     `janela`: antes de fechar uma fatia com espaço sobrando, entra nela o próximo documento que couber entre os `janela`
-    seguintes (nenhum é partido; 23/12/2026: −4% das fatias da perícia com 3). 0 = só a ordem dos autos."""
+    seguintes (nenhum é partido; 23/12/2026: −4% das fatias da perícia com 3). 0 = só a ordem dos autos.
+    `completa`: a última parte de um documento maior que o alvo fica aberta para os documentos seguintes que couberem."""
     fatias: list[dict] = []
     atual: list[dict] = []
     tam = 0
@@ -317,7 +318,9 @@ def fatiar(pasta: Path, alvo: int = ALVO_CHARS, sobreposicao: int = SOBREPOSICAO
             partes = _partes(d["texto"], alvo, sobreposicao)
             for k, t in enumerate(partes, 1):
                 atual = [dict(d, texto=t, titulo=f"{d['titulo']} [parte {k}/{len(partes)}]")]
-                fecha()
+                tam = len(t)
+                if not (completa and k == len(partes)):
+                    fecha()
             continue
         espera.append((d, n))
         while len(espera) > janela:

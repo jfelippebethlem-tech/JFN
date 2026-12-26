@@ -176,6 +176,9 @@ DOC_FATOS = "fatos_e8"                           # o bloco de fatos/linha do tem
 # documento não o conhece) e fecha com MARCA_FIM_PREFIXO, onde o proxy põe um ponto de cache: da 2ª fatia em diante
 # ela é lida do cache. O conteúdo é o mesmo; a chave da fatia também (calculada com o bloco inteiro).
 ENV_LINHA_CACHE = "JFN_PERICIA_LINHA_CACHE"
+# 26/12/2026 (proposta 3 da cota): a última parte do documento grande recebe os seguintes. Muda a chave das fatias:
+# só o teste (`tools.ab_pericia_processo`) liga; em produção exigiria valer apenas para processo novo.
+ENV_PARTES_CHEIAS = "JFN_PERICIA_PARTES_CHEIAS"
 # Ideia 6 da cota (16/12/2026, interruptor `pericia_fatos_reserva`, só liga pelo A/B): a linha do tempo (p50 5.444 de
 # 6.000 caracteres, medida nos 25 últimos periciados) enchia o teto e, em 167 de 428 fatias simuladas (39%), NENHUM
 # fato verificado dos documentos da própria fatia entrava. Ligado, a linha do tempo fica até `teto − RESERVA` — o mesmo
@@ -942,7 +945,8 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
     if enxuga:
         enviar = [enxuto(d) for d in enviar]
     brutas, cob = LI.fatiar(pasta, alvo=alvo, sobreposicao=LI.SOBREPOSICAO, ja_lidos=julgados,
-                            tabelas_lidas=tabelas_lidas or set(), docs=enviar, janela=3 if enxuga else 0)
+                            tabelas_lidas=tabelas_lidas or set(), docs=enviar, janela=3 if enxuga else 0,
+                            completa=os.environ.get(ENV_PARTES_CHEIAS, "0").strip() == "1")
     if p.cortados:
         lido = cob["fracao"] * cob["chars_existentes"]
         cob["chars_existentes"] += sum(total - n for n, total in p.cortados.values())
