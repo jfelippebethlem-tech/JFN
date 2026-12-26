@@ -45,12 +45,12 @@ from compliance_agent.detectores.base import para_data as _to_date  # nome antig
 # Limiar no CÓDIGO (spec §1.3) — jamais no prompt. Confirmar reajustes/regulamento local antes de uso probatório.
 MINIMOS_ART55: dict[str, dict[str, int]] = {
     # modalidade: {criterio_de_julgamento: dias_uteis_minimos}
-    "pregao":          {"menor_preco": 8, "maior_desconto": 8, "_default": 8},
+    "pregao":          {"menor_preco": 8, "maior_desconto": 8, "servicos_comuns": 10, "_default": 8},   # 8 = bens; serviço comum = 10
     "concorrencia":    {"menor_preco": 8, "maior_desconto": 8,         # bens/serviços comuns
-                        "tecnica_e_preco": 15, "melhor_tecnica": 15,   # técnica
-                        "maior_retorno_economico": 15,
+                        "tecnica_e_preco": 35, "melhor_tecnica": 35,   # art. 55, IV
+                        "maior_retorno_economico": 35,                 # art. 55, II, «d»
                         "obras_servicos_engenharia": 10,               # obras/serviços comuns de engenharia
-                        "obras_servicos_engenharia_especiais": 25,     # regime de contratação integrada/semi-integrada
+                        "obras_servicos_engenharia_especiais": 25,     # serviço especial (integrada 60, semi-integrada 35)
                         "_default": 8},
     "concurso":        {"_default": 35},
     "leilao":          {"_default": 15},

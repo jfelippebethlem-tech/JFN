@@ -190,7 +190,7 @@ def test_e1_nao_avaliavel_sem_base_numerica():
 def test_e2_tabela_art55_e_dias_uteis():
     """Sanidade das funções objetivas determinísticas."""
     assert minimo_art55("pregao", "menor_preco") == 8
-    assert minimo_art55("concorrencia", "tecnica_e_preco") == 15
+    assert minimo_art55("concorrencia", "tecnica_e_preco") == 35
     assert minimo_art55("modalidade_inexistente") is None
     from datetime import date
     # seg 2024-01-01 (feriado) a seg 2024-01-15: descontando 1º jan e fins de semana

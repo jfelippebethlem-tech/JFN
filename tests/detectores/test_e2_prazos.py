@@ -29,9 +29,10 @@ _BASE = {"processo": "SEI-TESTE/000001/2026", "modalidade": "pregao",
 
 @pytest.mark.parametrize("modalidade,criterio,esperado", [
     ("pregao", "menor_preco", 8),
+    ("pregao", "servicos_comuns", 10),                    # art. 55, II, «a»: 10 dias úteis, não os 8 dos bens
     ("pregao", None, 8),
     ("concorrencia", "menor_preco", 8),
-    ("concorrencia", "tecnica_e_preco", 15),
+    ("concorrencia", "tecnica_e_preco", 35),
     ("concorrencia", "obras_servicos_engenharia", 10),
     ("concorrencia", "obras_servicos_engenharia_especiais", 25),
     ("concurso", None, 35),
