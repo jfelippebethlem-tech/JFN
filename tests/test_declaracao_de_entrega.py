@@ -67,6 +67,18 @@ AFIRMAM = [
     "VALOR MEDIDO: ACUMULADO: SALDO A REALIZAR: R$ 27.354,38 R$ 27.354,38 R$ 34.523.476,44",
     "DESCRIÇÃO DO SERVIÇO UNID QUANTIDADES 1 CONTRATADA 21°MED ACUMULADA SALDO",
     "À 04-DAF, Considerando o atesto emitido pela Equipe de Fiscalização na Nota Fiscal n.º 49",
+    # Seas, UERJ, PCERJ e Seeduc (26/12/2026, os 90 que restavam)
+    "Atestamos que o fornecimento de bens constantes na nota fiscal doc nº 129145535, referente ao Contrato n.º "
+    "029/2025, firmado entre a Secretaria e a empresa W. S.A., CNPJ 30.376.144/0001-08, que tem como objeto aquisição "
+    "de embarcações. que foram entregues conforme as especificações contidas no Termo de Referência",
+    "SERVIÇOS/MAT PRESENTE FATURA Dea ln ra aa FORAM PRESTADOS SATISEAORIAMENTE",
+    "constantes do documento foram prestados/entregue(s) em condições satisfat Data 14",
+    "antas do presente doca foram prestados/entregue condições sa isfatõgas. Data",
+    "após a manifestação dos Fiscais do Contrato, que atestaram (138586411) a regularidade da prestação do serviço",
+    "Retorno o processo após devido ateste na Invoice, anexada no documento 140228443.",
+    "informamos que o tombamento e incorporação dos bens foram concluídos",
+    "OCORRÊNCIAS: Foi entregue 1 (uma) guarita em fibra de vidro",
+    "servidores abaixo ( Gestor ) e ( Fiscal ) , ATESTAM, para os devidos fins, que a SEEDUC ocupa o imóvel situado à",
 ]
 
 NAO_AFIRMAM = [
@@ -101,6 +113,12 @@ NAO_AFIRMAM = [
     "serviço prestado e comprovado através da apresentação das notas fiscais devidamente atestadas, referente "
     "ao período especificado no quadro abaixo",
     "O processo foi devolvido porque a nota fiscal não foi devidamente atestada por dois servidores.",
+    # o atesto da Seas pela metade, o carimbo negado, a ocorrência em branco e a exigência de uso
+    "Atestamos que o fornecimento de bens constantes na nota fiscal será pago em parcela única",
+    "Os serviços não foram prestados em condições satisfatórias",
+    "OCORRÊNCIAS: ____ Foi entregue notificação à contratada",
+    "Solicito o tombamento e incorporação dos bens adquiridos",
+    "Deverá o fiscal informar se a SEEDUC ocupa o imóvel locado",
     # vantajosidade "atestada" em planilha de preço não é recebimento
     "ratificamos a vantajosidade atestada na planilha comparativa de custos em anexo.",
 ]
@@ -157,12 +175,13 @@ def test_peca_de_execucao_no_titulo_e_reconhecida_e_a_que_nao_prova_nao():
               "Anexo Guia de Recebimento INEA - N° 10/2025 (120512550)", "Comprovante de entrega (89860550)",
               "Nota Fiscal - NF e Acompanhamento de Fiscalização (89889684)", "Nota Fiscal - NF e Recebimento de Material (130843805)",
               "Nota Fiscal - NF Atestada (118039893)", "Anexo RELATÓRIO MENSAL DE EXECUÇÃO DO OBJETO (1)",
-              "Relatório Físico-Financeiro (135532106)", "Anexo Atestado de Locação/Permissão Onerosa de Imóveis (132481126)"):
+              "Relatório Físico-Financeiro (135532106)", "Anexo Atestado de Locação/Permissão Onerosa de Imóveis (132481126)",
+              "Relatório de bens incorporados (1)", "Anexo Ficha Patrimonial (1)", "Comprovante de Incorporação (1)"):
         assert p([{"titulo": "Nota de Empenho"}, {"titulo": t}]) == t
     for t in ("Folha de Pagamento", "Guia de Recolhimento do FGTS", "Nota Patrimonial - Prestação de Contas",
               "Atestado de Capacidade Técnica", "Despacho de Encaminhamento de Processo 1", None,
               "Despacho de Autorização de Emissão e Execução - PD 1", "Anexo Modelo de Relatório de Execução do Objeto (1)",
-              "Nota Fiscal - NF 41 (1)"):
+              "Nota Fiscal - NF 41 (1)", "Nota Patrimonial - NP (1)", "Contrato Social - Incorporação da empresa (1)"):
         assert p([{"titulo": t}]) is None
 
 

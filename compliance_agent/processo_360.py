@@ -87,11 +87,19 @@ _RX_ENTREGA_AFIRMADA = re.compile(
     # que cita o atesto da nota, invoice, e a planilha de medição de obra (medido × acumulado × saldo).
     r"\bnf\.?\s*[\d/.-]{1,20}\s*,?\s*atestad[oa]s?\s+por\s+(?:dois|duas|0?2)\s+servidor|"
     r"\batesto\s+a\s*execu[çc][ãa]o\s+dos\s+servi|\batesto\s+da\s+nf\s+\d{6,}|\binvoice\s+devidamente\s+atestad|"
+    r"\bap[óo]s\s+devido\s+ateste\s+na\s+invoice|"
     r"\batestamos\s+que\s*\.?\s*os\s+(?:servi[çc]os|materiais)\s+referentes?\s+a|"
     r"materia(?:l|is)\s+recebid[oa]s?\s+nest[ae]\s+unidade|"
     r"comprova[çc][ãa]o\s+de\s+execu[çc][ãa]o\s+de\s+servi[çc]os?\s+atestamos|"
     r"\bvalor\s+medido:?\s+acumulado:?\s+saldo\s+a\s+realizar|\bcontratada\s+\d+\s*[ªa°º]?\s*med\w*\.?\s+acumulada\s+saldo|"
-    r"considerando\s+o\s+atesto\s+emitido\s+pela\s+(?:equipe\s+de\s+)?fiscaliza", re.I)
+    r"considerando\s+o\s+atesto\s+emitido\s+pela\s+(?:equipe\s+de\s+)?fiscaliza|"
+    # 26/12/2026, nos 90 que restavam: atesto da Seas (a frase cita nota, contrato e objeto antes do verbo), tombamento
+    # e carimbo da UERJ (com os erros do OCR), ocorrência da PCERJ e declaração de uso de imóvel da Seeduc.
+    r"\batest\w+\s+que\s+o\s+fornecimento\s+de\s+bens\b.{0,600}?\bforam\s+entregues\s+conforme|"
+    r"\btombamento\s+e\s+incorpora[çc][ãa]o\b[^.;]{0,60}?\bconclu[íi]d|"
+    r"\bforam\s+(?:prestad|entregu)\w*(?:\(s\))?[^.;]{0,60}?\bsatis[ef]|\bforam\s+prestados\s*/\s*entregue|"
+    r"\bfisca(?:l|is)\s+do\s+contrato\s*,?\s*que\s+atest(?:ou|aram)\s*\(\s*\d{6,}|"
+    r"\bocorr[êe]ncias:\s*foi\s+entregue\s+\d|\batestam?\b[^.;]{0,200}?\bque\s+a\s+seeduc\s+ocupa\s+o\s+im[óo]vel", re.I | re.S)
 # A lista de conferência da Fundação Saúde, com o SIM marcado. A pergunta sem resposta, ou com o NÃO, não prova nada.
 _RX_CONFERENCIA_ATESTADA = re.compile(
     r"nota\s+fiscal\s+ou\s+documento\s+equivalente\s+est[áa]\s+devidamente\s+atestad[oa]\s+por\s+dois\s+"
@@ -144,11 +152,41 @@ _RX_NATUREZA_SEM_ENTREGA = re.compile(
     r"319\d{3}|32\d{4}|46\d{4}|459066|339147|3390(?:08|14|15|18|46|47|48|49|59|91)")
 
 
+# Repasse cuja prova é a prestação de contas (ou a apuração do subsídio), não o atesto: transferência, contribuição,
+# subvenção, e os dois subitens que o SIAFE escreve sob 3390xx — desembolso descentralizado e adiantamento a servidor.
+_RX_NATUREZA_REPASSE = re.compile(r"[34][34][3-8]0(?:41|42|43|45)|regime descentralizado|adiantamento")
+_RX_SUBITEM = (("tarifa bancária", re.compile(r"\bdespesas\s+banc[áa]rias\b", re.I)),
+               ("regime descentralizado", re.compile(r"regime\s+(?:de|em)\s+desembolso\s+descentralizado|\b3\.?3\.?90\.?39\.98\b", re.I)),
+               ("adiantamento", re.compile(r"\bsuprimento\s+de\s+fundos\b", re.I)))
+
+
+def _naturezas(pasta: Path, docs: list[dict]) -> set[str]:
+    """Naturezas da despesa lidas nos autos; o subitem que muda a prova exigida entra no lugar do código."""
+    vistas: set[str] = set()
+    for d in docs or []:
+        if re.match(r"\W*(?:anexo\s+)?(?:minuta|contrato|edital)\b", str(d.get("titulo") or ""), re.I):
+            continue        # a dotação da cláusula pode ser de outro ajuste; vale a do empenho e do pagamento
+        texto = _texto_de(pasta, d) or ""
+        nats = {m[1].replace(".", "") for m in _RX_NATUREZA.finditer(texto)}
+        sub = next((nome for nome, rx in _RX_SUBITEM if nats and rx.search(texto)), None)
+        vistas |= {sub if sub and re.match(r"3390(?:30|39)|4490|319004", n) else n for n in nats}
+    vistas = {n for n in vistas if not n.endswith("00")}      # 339000 «A definir» é só a modalidade
+    # exercício anterior da própria folha acompanha a folha
+    return vistas - {"339092"} if any(n.startswith("319") for n in vistas) else vistas
+
+
 def _natureza_sem_entrega(pasta: Path, docs: list[dict]) -> list[str]:
     """As naturezas da despesa lidas nos autos, só quando TODAS são de despesa sem entrega. Uma única de bem ou
     serviço (339030, 339039, 449052…), ou nenhuma lida, devolve vazio e a cobrança continua."""
-    vistas = {m[1].replace(".", "") for d in docs or [] for m in _RX_NATUREZA.finditer(_texto_de(pasta, d) or "")}
-    return sorted(vistas) if vistas and all(_RX_NATUREZA_SEM_ENTREGA.fullmatch(n) for n in vistas) else []
+    vistas = _naturezas(pasta, docs)
+    return sorted(vistas) if vistas and all(
+        n == "tarifa bancária" or _RX_NATUREZA_SEM_ENTREGA.fullmatch(n) for n in vistas) else []
+
+
+def _natureza_de_repasse(pasta: Path, docs: list[dict]) -> list[str]:
+    """Idem, quando TODAS são de repasse que se prova com prestação de contas."""
+    vistas = _naturezas(pasta, docs)
+    return sorted(vistas) if vistas and all(_RX_NATUREZA_REPASSE.fullmatch(n) for n in vistas) else []
 
 
 def _instrumento_habil(docs: list[dict]) -> str | None:
@@ -451,7 +489,9 @@ _RX_TITULO_PROVA = re.compile(
     # 26/12/2026, nos 119 que restavam: a nota juntada com o acompanhamento do fiscal, o recebimento ou o atesto no título
     r"|\bnota fiscal\b.{0,12}\b(?:acompanhamentos? de fiscaliza[çc][ãa]o|recebimento de material|atestad[ao])\b"
     r"|(?<!modelo de )\brelat[óo]rio (?:mensal )?(?:de )?execu[çc][ãa]o\b|\brelat[óo]rio f[íi]sico-financeiro\b"
-    r"|\batestado de loca[çc][ãa]o\b|\bsobre a execu[çc][ãa]o e cumprimento do obj", re.I)
+    r"|\batestado de loca[çc][ãa]o\b|\bsobre a execu[çc][ãa]o e cumprimento do obj"
+    # tombamento do bem recebido (UERJ); «Nota Patrimonial» fica fora: é lançamento contábil
+    r"|\bbens incorporados\b|\bficha patrimonial\b|\bcomprovante de incorpora[çc][ãa]o\b", re.I)
 
 
 def _prova_no_titulo(docs: list[dict]) -> str | None:
@@ -487,6 +527,13 @@ def _so_transferencia_publica(numero: str) -> bool:
     credor genérico (CG…) fica de fora: ali há aluguel e setor da UERJ, e a prova continua devida."""
     credores = _credores_pagos(numero, "credor")
     return bool(credores) and all(re.fullmatch(r"\d{6}", c.strip()) or _e_ente_publico(c) for c in credores)
+
+
+def _so_concessionaria(numero: str) -> bool:
+    """Todas as OBs pagas foram a concessionária de água, energia ou gás. Telefonia e dados ficam fora: são contrato."""
+    from compliance_agent.credor_institucional import _receita, cnae_concessao
+    cnaes = [str((_receita(re.sub(r"\D", "", c)) or ("", ""))[1] or "") for c in _credores_pagos(numero, "credor")]
+    return bool(cnaes) and all(cnae_concessao(c) and not c.startswith("61") for c in cnaes)
 
 
 def _so_repasse_a_escola(numero: str) -> bool:
@@ -704,6 +751,15 @@ def avaliar_pasta(pasta: Path, *, com_llm: bool = False, teto_docs_llm: int | No
                     ach["gravidade"] = "media"
                     ach["diz"] = ("repasse à associação de apoio à escola (todas as OBs do processo): não há fornecedor a "
                                   "atestar aqui; falta localizar a prestação de contas da escola")
+                elif (nats := _natureza_de_repasse(pasta, docs)):
+                    ach["gravidade"] = "media"
+                    ach["diz"] = ("repasse, subvenção, descentralização ou adiantamento: não há fornecedor a atestar aqui; "
+                                  "falta localizar a prestação de contas de quem recebeu (ou a apuração do subsídio)")
+                    ach["apoio"] = "natureza da despesa nos autos: " + ", ".join(nats)
+                elif _so_concessionaria(numero):
+                    ach["gravidade"] = "media"
+                    ach["diz"] = ("conta de concessionária de serviço público (todas as OBs do processo): o consumo é medido "
+                                  "na fatura; falta localizar quem conferiu e atestou a fatura")
                 elif decl:
                     ach["gravidade"] = "media"
                     ach["diz"] = ("sem peça própria de execução (medição/atesto formal), mas há "

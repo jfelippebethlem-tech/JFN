@@ -180,3 +180,19 @@ def test_manifesto_com_docs_VAZIO_e_indice_quebrado_e_nao_indice_vazio(tmp_path)
     (tmp_path / "manifest.json").write_text(json.dumps({"docs": []}), encoding="utf-8")
     assert len(AT.arquivos_declarados(tmp_path)) == 3
     assert AT.orfaos(tmp_path) == []
+
+
+def test_tela_de_login_do_sei_nao_e_documento(tmp_path):
+    """080001/016326/2026: 34 de 34 documentos eram a tela de login e o processo passava por capturado e lido."""
+    orgaos = "\n".join(["AGENERSA", "SEAS", "SES", "UERJ", "VG"] * 30)
+    login = ("GOVERNO DO ESTADO DO RIO DE JANEIRO\nSistema Eletrônico de Informações\n \n" + orgaos
+             + "\nACESSAR\n\n\nAutenticação em dois fatores")
+    f = tmp_path / "015_nota.txt"
+    f.write_text("[Nota Fiscal - NF ABRIL (132222613)] (tipo: outros)\n\n" + login, encoding="utf-8")
+    assert f.stat().st_size > 600
+    assert not AT.tem_conteudo(f)
+    assert AT.ler(tmp_path, {"titulo": "Nota Fiscal", "texto": f.name}) == ""
+    # despacho que FALA da tela continua sendo documento
+    f.write_text("Governo do Estado do Rio de Janeiro\nSolicito acesso ao Sistema Eletrônico de Informações com "
+                 "Autenticação em dois fatores para o servidor.", encoding="utf-8")
+    assert AT.tem_conteudo(f)

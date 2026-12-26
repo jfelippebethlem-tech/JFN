@@ -117,6 +117,12 @@ _RE_ETIQUETA = re.compile(r"\A\[.*\]\s*\((?:fase|tipo):[^)\n]*\)[ \t]*\r?\n?")
 _RE_ETIQUETA_NUA = re.compile(r"\A\[(.*)\][ \t]*\r?\n")
 
 
+# A sessão do SEI caiu e o sweep gravou a TELA DE LOGIN no lugar do documento: 53 processos inteiros (de 16.601) do
+# lote de 25/07/2026, com `captura_completa: true`. Tela de login não é texto do documento — é captura a refazer.
+_RE_TELA_LOGIN = re.compile(r"\A\s*GOVERNO DO ESTADO DO RIO DE JANEIRO\s+Sistema Eletr[ôo]nico de Informa[çc][õo]es\s"
+                            r".{0,1200}\bACESSAR\s+Autentica[çc][ãa]o em dois fatores\s*\Z", re.S)
+
+
 def normalizar(s: str) -> str:
     """Sem acento, casefold, espaços colapsados — a comparação de texto que o pacote usa."""
     s = unicodedata.normalize("NFKD", (s or "").casefold())
@@ -144,7 +150,7 @@ def sem_etiqueta(texto: str, titulo: str = "") -> str:
         m = _RE_ETIQUETA_NUA.match(t)
         if m and normalizar(m.group(1)) and normalizar(m.group(1)) in normalizar(titulo):
             t = t[m.end():].lstrip("\n")
-    return t
+    return "" if len(t) < 1500 and _RE_TELA_LOGIN.match(t) else t
 
 
 def docs_sem_etiqueta(docs: list[dict] | None) -> list[dict]:
@@ -159,9 +165,9 @@ def docs_sem_etiqueta(docs: list[dict] | None) -> list[dict]:
 # Piso de teor herdado de `sei_integra_fila._arquivado_ok`: abaixo disto o arquivo não carrega
 # documento, carrega resíduo. A casa já usava 40 no manifesto; aqui o mesmo número vale no disco.
 MIN_CHARS_CONTEUDO = 40
-# Maior etiqueta medida no acervo tem 478 caracteres. Arquivo acima deste tamanho tem conteúdo
+# Maior etiqueta medida no acervo tem 478 caracteres, e a tela de login do SEI, 893. Arquivo acima deste tamanho tem conteúdo
 # por construção e não precisa ser aberto — poupa I/O em varredura de 45 mil arquivos.
-_TAMANHO_SEGURO = 600
+_TAMANHO_SEGURO = 1500
 
 
 def tem_conteudo(caminho: Path | str, minimo: int = MIN_CHARS_CONTEUDO) -> bool:

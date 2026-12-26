@@ -63,3 +63,55 @@ def test_repasse_a_unidade_do_estado_nao_tem_medicao(monkeypatch, credores, espe
     monkeypatch.setattr(processo_360, "_credores_pagos", lambda n, coluna: credores)
     monkeypatch.setattr(processo_360, "_e_ente_publico", lambda c: False)
     assert processo_360._so_transferencia_publica("080007/002208/2021") is esperado
+
+
+BANCO = "Natureza 339039 - Outros Serviços Valor Serviços de Terceiros - Pessoa Jurídica 40 - DESPESAS BANCÁRIAS 194"
+DESCENTRALIZADO = "Natureza 339039 - Outros Serviços 98 - REGIME EM DESEMBOLSO DESCENTRALIZADO - ÓRGÃOS ESTADUAIS"
+SUPRIMENTO = "Natureza 339030 - Material de Consumo Valor Suprimento de Fundos 94 - DESPESAS MIÚDAS DE PRONTO PAGAMENTO"
+
+
+@pytest.mark.parametrize("textos,esperado", [
+    (["Natureza 339048 - Outros Auxílios", BANCO], ["339048", "tarifa bancária"]),        # aluguel social e a tarifa do banco
+    (["Natureza 319011 - Vencimentos", "Natureza 339092 - Exercícios Anteriores"], ["319011"]),
+    (["Natureza 339092 - Exercícios Anteriores"], []),                                    # sozinho pode ser fornecedor
+    (["Natureza 339048 - Outros Auxílios", "Natureza 339039 - Serviços"], []),
+])
+def test_tarifa_e_exercicio_anterior_nao_quebram_a_folha(monkeypatch, textos, esperado):
+    assert _nats(monkeypatch, *textos) == esperado
+
+
+@pytest.mark.parametrize("textos,esperado", [
+    (["Natureza 336045 - Subvenções Econômicas"], ["336045"]),
+    (["Natureza 335043 - Subvenções Sociais"], ["335043"]),
+    (["Natureza 339000 - A definir", DESCENTRALIZADO], ["regime descentralizado"]),
+    ([DESCENTRALIZADO, "Natureza da Despesa: 339039.98"], ["regime descentralizado"]),
+    ([SUPRIMENTO], ["adiantamento"]),
+    ([DESCENTRALIZADO, "Natureza 339039 - Outros Serviços"], []),      # um serviço comum no meio: cobra o atesto
+    (["Natureza 339093 - Indenizações e Restituições"], []),
+    (["Natureza 339000 - A definir"], []),
+    ([], []),
+])
+def test_repasse_se_prova_com_prestacao_de_contas(monkeypatch, textos, esperado):
+    monkeypatch.setattr(processo_360, "_texto_de", lambda pasta, d, teto=None: d["texto"])
+    assert processo_360._natureza_de_repasse(None, [{"texto": t} for t in textos]) == esperado
+
+
+@pytest.mark.parametrize("cnaes,esperado", [
+    (["3514000"], True), (["3600601", "3514000"], True),
+    (["6110803"], False),                    # Infovia: contrato de dados, tem o que atestar
+    (["3514000", "4120400"], False), ([None], False), ([], False),
+])
+def test_conta_de_concessionaria(monkeypatch, cnaes, esperado):
+    from compliance_agent import credor_institucional
+    monkeypatch.setattr(processo_360, "_credores_pagos", lambda n, coluna: [str(i) for i in range(len(cnaes))])
+    monkeypatch.setattr(credor_institucional, "_receita", lambda c: ("2062", cnaes[int(c)]))
+    assert processo_360._so_concessionaria("030002/000001/2026") is esperado
+
+
+def test_dotacao_do_contrato_juntado_nao_e_a_natureza_do_pagamento(monkeypatch):
+    """100001/002142/2026: a subvenção (336045) dos trens traz anexo o contrato da bilhetagem, com dotação 3390.39."""
+    monkeypatch.setattr(processo_360, "_texto_de", lambda pasta, d, teto=None: d["texto"])
+    ob = {"titulo": "Ordem Bancária - OB", "texto": "Natureza 336045 - Subvenções Econômicas"}
+    outra = "Natureza da Despesa: 3390.39.82"
+    assert processo_360._natureza_de_repasse(None, [ob, {"titulo": "Contrato 008/2026", "texto": outra}]) == ["336045"]
+    assert processo_360._natureza_de_repasse(None, [ob, {"titulo": "Nota de Liquidação", "texto": outra}]) == []
