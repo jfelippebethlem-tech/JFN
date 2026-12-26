@@ -243,3 +243,21 @@ def test_evento_termo_de_fomento_e_repasse_antecipado():
           "Emitido/contabilizado por FULANO DE TAL em 07/08/25 às 11:13.")
     assert A.eventos(nl) and A.avaliar_evento(nl, {}, nl=True) is None
     assert A.avaliar_evento(nl.replace("Termo de Fomento", "Contrato"), {}, nl=True)
+
+
+MMAR = ("Atestamos que os serviços da nota fiscal n° 01058-25 referente à participação na 5ª edição do Rio Innovation Week, a ser realizada de 12 a 15 de "
+        "agosto de 2025, no Pier Mauá, foram executados de acordo com as especificações contratuais. Documento assinado eletronicamente por FULANO, "
+        "Coordenador, em 30/07/2025, às 15:01, conforme horário oficial de Brasília")
+
+
+def test_evento_positivo_edicao_sem_a_palavra_evento():
+    """SEAS × MMAR, SEI-070001/000637/2025, doc 105730399: «foram executados» 13 dias antes."""
+    r = A.avaliar_evento(MMAR, {})
+    assert r and r["inicio"] == date(2025, 8, 12) and r["antes_do_inicio"] and not r["cota"]
+
+
+def test_evento_cota_ou_area_so_cala_sem_declarar_executado():
+    area = MMAR.replace("participação na", "locação de área na")
+    r = A.avaliar_evento(area, {})
+    assert r and r["cota"] and A.classificar_evento(r, [])[0] == "medio"
+    assert A.avaliar_evento(area.replace("foram executados de acordo", "serão pagos de acordo"), {}) is None

@@ -218,13 +218,15 @@ _DATAS = (
 _ROTULO_EVENTO = re.compile(r"data\s+(?:de\s+realiza[cç][aã]o\s+)?do\s+evento\s*:?\s*(?:de\s+|dias?\s+)?", re.I)
 _CABECALHO_EVENTO = re.compile(r"(?:nome do )?evento\s*:[^:]{3,160}?\bdatas?\s*(?:/\s*hor[aá]rio\s*)?(?:de in[ií]cio\s*)?:\s*(?:de\s+|dias?\s+)?", re.I)
 _NOME_EVENTO = (r"(?:evento|congresso|semin[aá]rio|confer[eê]ncia|f[oó]rum|festival|(?<!-)(?<!gunda )(?<!er[cç]a )(?<!arta )(?<!inta )(?<!exta )feira|simp[oó]sio|festividade|"
-                r"cerim[oô]nia|exposi[cç][aã]o|campeonato|torneio|carnaval|r[eé]veillon)")
+                r"cerim[oô]nia|exposi[cç][aã]o|expo|week|summit|\d[ªaº°]?\s*edi[cç][aã]o|campeonato|torneio|carnaval|r[eé]veillon)")
 _REALIZADO = re.compile(_NOME_EVENTO + r"\b[^;]{0,220}?(?:realizad[oa]s?|a realizar-se|a ser realizad[oa]|ocorrid[oa]|aconteceu|"
                         r"acontecer[aá]|,(?=\s*(?:entre|nos?|em|dos?|de|dias?)\b))\s*(?:entre\s+|no per[ií]odo\s+|n?os?\s+|em\s+|de\s+|do\s+|d?os\s+)*(?:dias?\s*)?(?=\d)", re.I)
 _ADIADO = re.compile(r"\badiad[oa]|adiamento|remarcad[oa]|reagendad[oa]|nova data (?:do|para o) evento", re.I)
-_PAGO_ANTES_POR_NATUREZA = re.compile(r"patroc[ií]ni|cota de participa|inscri[cç][aã]o|inscri[cç][oõ]es|passage(?:m|ns)|ingressos?\b|"
-                                      r"anuidade|termo de (?:fomento|colabora[cç][aã]o)|339014|concess[aã]o de di[aá]ria|di[aá]rias? (?:-\s*)?(?:civil|d[oa]s? servidor|e passage|e transla|, transla)|di[aá]rias, transla|"
-                                      r"loca[cç][aã]o de [aá]rea|aquisi[cç][aã]o de [aá]rea|espa[cç]o (?:na|em) feira", re.I)
+# Pagar antes é natural; declarar «executado» antes do evento, não: só cala se o ato não fizer essa declaração
+_COTA_OU_AREA = re.compile(r"patroc[ií]ni|cota de participa|loca[cç][aã]o de [aá]rea|aquisi[cç][aã]o de [aá]rea|espa[cç]o (?:na|em) feira", re.I)
+_DECLARA_EXECUTADO = re.compile(r"(?:foram|foi|fora)\s+(?:devidamente\s+|integralmente\s+)?(?:executad|prestad|realizad|entregue)[oa]?s?\b", re.I)
+_PAGO_ANTES_POR_NATUREZA = re.compile(r"inscri[cç][aã]o|inscri[cç][oõ]es|passage(?:m|ns)|ingressos?\b|"
+                                      r"anuidade|termo de (?:fomento|colabora[cç][aã]o)|339014|concess[aã]o de di[aá]ria|di[aá]rias? (?:-\s*)?(?:civil|d[oa]s? servidor|e passage|e transla|, transla)|di[aá]rias, transla", re.I)
 _SO_PREPARO = re.compile(r"pr[eé][- ]?produ[cç][aã]o|montagem|projeto (?:executivo|arquitet[oô]nico|cenogr[aá]fico)|cria[cç][aã]o de identidade", re.I)
 # Item que só existe com o evento acontecendo: desfaz a hipótese de que o pago foi só o preparo
 _DIA_DO_EVENTO = re.compile(r"acompanhamento na execu|unidade/di[aá]ria|di[aá]ria\s*8\s*h|recep[cç]ionist|buffet|coffee|coquetel|"
@@ -295,10 +297,13 @@ def avaliar_evento(texto: str, ordens: dict[str, str], nl: bool = False, unico: 
     if _ADIADO.search(base) or _PAGO_ANTES_POR_NATUREZA.search(t[:6000]) or _ANTECIPACAO_PREVISTA.search(base) \
             or _NOTA_MERCADORIA.search(t[:6000]):
         return None
+    cota = bool(_COTA_OU_AREA.search(t[:6000]))
+    if cota and (nl or ini <= assinado or not _DECLARA_EXECUTADO.search(t[:6000])):
+        return None
     if _SO_PREPARO.search(t[:6000]) and not _DIA_DO_EVENTO.search(base):
         return None
     return {"assinado": assinado, "inicio": ini, "fim": fim, "folga": (fim - assinado).days, "trecho": tr, "onde": onde,
-            "antes_do_inicio": ini > assinado, "ato": "NL" if nl else "atesto"}
+            "antes_do_inicio": ini > assinado, "ato": "NL" if nl else "atesto", "cota": cota}
 
 
 def classificar_evento(r: dict, obs: list[dict]) -> tuple[str, list[dict]]:
@@ -306,7 +311,7 @@ def classificar_evento(r: dict, obs: list[dict]) -> tuple[str, list[dict]]:
     pagas = [o for o in obs if (d := C.data_br(o.get("data_emissao"))) and r["assinado"] <= d <= r["fim"]]
     if r["folga"] > 45:
         return "fraco", pagas
-    return ("forte" if r["antes_do_inicio"] and pagas else "medio" if r["antes_do_inicio"] or pagas else "fraco"), pagas
+    return ("forte" if r["antes_do_inicio"] and pagas and not r.get("cota") else "medio" if r["antes_do_inicio"] or pagas else "fraco"), pagas
 
 
 _FICHA = re.compile(r"avalia[cç][aã]o (?:d[ae] )?(?:e )?execu[cç][aã]o", re.I)

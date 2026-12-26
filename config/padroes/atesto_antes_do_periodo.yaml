@@ -24,8 +24,8 @@ explicacoes_inocentes:
   - "OB do mês anterior paga em dezembro — vai para 'conferir', não faz forte"
   - "Montagem/pré-produção que termina antes do evento (a NF fatura o evento inteiro) — não excluída"
   - "Antecipação prevista no contrato com garantia (art. 145 §1º) — não excluída"
-  - "Evento: patrocínio, termo de fomento, inscrição, passagem e diária de servidor (pagos antes por natureza), objeto só de montagem ou pré-produção, antecipação prevista e evento adiado — excluídos por código"
-controle_positivo: SEI-070001/002062/2025 (atesto 106420352 de 08/08, evento 11–13/08/2025); SEI-070001/002676/2024 (atesto 86996665 de 06/11, evento 14–16/11/2024); SEI-050001/000054/2026 doc 182 × NF doc 179; SEI-050001/000001/2025 doc 177 × NF 1378
+  - "Evento: patrocínio e locação de área (só calam se o ato não declarar «executado»), termo de fomento, inscrição, passagem e diária de servidor (pagos antes por natureza), objeto só de montagem ou pré-produção, antecipação prevista e evento adiado — excluídos por código"
+controle_positivo: SEI-070001/000637/2025 (atesto 105730399 de 30/07, edição de 12–15/08/2025); SEI-070001/002062/2025 (atesto 106420352 de 08/08, evento 11–13/08/2025); SEI-070001/002676/2024 (atesto 86996665 de 06/11, evento 14–16/11/2024); SEI-050001/000054/2026 doc 182 × NF doc 179; SEI-050001/000001/2025 doc 177 × NF 1378
 controle_negativo: "Sete eventos da Seas atestados depois do último dia; atesto assinado depois do fim do período; 'vigência pelo período de 01/01/2025 a 31/12/2025'"
 nao_coberto:
   - "Data de evento sem o ano («28/08 e 29/08») e data que só aparece em contrato, TR ou despacho"
