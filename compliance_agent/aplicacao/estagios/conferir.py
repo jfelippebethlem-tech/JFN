@@ -31,14 +31,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
+import sqlite3
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from decimal import Decimal
 from pathlib import Path
 
 from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, Estagio
 from compliance_agent.fluxo.fila import Adiado, Resultado
+
+log = logging.getLogger(__name__)
 
 TIPO = "conferir"
 VERSAO = "e12-2"                                               # 2: julgamento do Opus ligado
@@ -264,7 +270,25 @@ def id_do_achado(eixo: str, i: int, reaproveitado: bool = False) -> str:
     return f"{eixo}/{'r' if reaproveitado else ''}{i}"
 
 
-def corpo_do_laudo(laudo: dict, ref: str) -> dict:
+def copias_alheias(laudo: dict, ref: str, con_cap=None) -> frozenset[str]:
+    """Ids dos graves copiados cuja descrição traz número só do processo de origem (`achado_alheio`): não vão ao conferente. O laudo
+    gravado não muda. Sem a base oficial neste nó, nada sai."""
+    from compliance_agent.achado_alheio import Conferente
+    from compliance_agent.aplicacao.estagios import fatos as E8
+    copias = [(id_do_achado(n, i, True), a) for n, e in laudo["eixos"].items() for i, a in enumerate(e.get("achados_reaproveitados") or [])
+              if (a.get("grau") or 0) >= 2 and (a.get("reaproveitado_de") or {}).get("processo")]
+    if not copias:
+        return frozenset()
+    try:
+        with closing(E8.abrir_fonte()) as fonte:
+            alheio = Conferente(fonte, ref, partial(E8.texto_do_documento, con_cap, ref))
+            return frozenset(i for i, a in copias if alheio(a, a["reaproveitado_de"]["processo"]))
+    except (ErroPermanente, sqlite3.Error) as e:
+        log.warning("%s: cópias não conferidas com a base oficial: %s", ref, e)
+        return frozenset()
+
+
+def corpo_do_laudo(laudo: dict, ref: str, fora: frozenset[str] = frozenset()) -> dict:
     """O laudo como o conferente o lê: a nota e a cobertura primeiro, TODO achado grave inteiro, o resto resumido. 25/12/2026: o JSON
     cru era cortado em 60 mil letras; em 10 de 23 laudos o corte levou achado grave, e em todos os cortados a nota global.
     26/12/2026: o grau 1 volta a levar a prova; só com 300 letras de descrição, as rebaixas caíram de 26% para 1% (1 em 144).
@@ -274,6 +298,8 @@ def corpo_do_laudo(laudo: dict, ref: str) -> dict:
         for lista in ("achados", "achados_reaproveitados"):
             for i, a in enumerate(e.get(lista) or []):
                 quem = {"id": id_do_achado(nome, i, lista != "achados"), "eixo": nome}
+                if quem["id"] in fora:
+                    continue
                 if (a.get("grau") or 0) >= 2:
                     graves.append({**quem, **({} if lista == "achados" else {"reaproveitado": True}),
                                    **{k: v for k, v in a.items() if k not in _FORA_DO_ACHADO and v not in (None, "", [])}})
@@ -287,7 +313,7 @@ def corpo_do_laudo(laudo: dict, ref: str) -> dict:
              "eixos": {n: {k: e[k] for k in ("grau", "estado", "motivo", "pontos") if e.get(k) not in (None, "", [], {})}
                        for n, e in laudo["eixos"].items()},
              "achados_graves": graves, "demais_achados_resumidos": demais,
-             "nao_mostrados": {"achados_de_grau_1": reaproveitados, "provas_de_grau_1": 0, "tambem": "lacunas, diligências e pontos descartados do laudo"}}
+             "nao_mostrados": {"achados_de_grau_1": reaproveitados, "provas_de_grau_1": 0, **({"copiados_com_numero_de_outro_processo": len(fora)} if fora else {}), "tambem": "lacunas, diligências e pontos descartados do laudo"}}
     sobra = len(_json(corpo)) - MAX_LETRAS
     for a in sorted(reversed(demais), key=lambda a: "valor_em_risco" in a):
         if sobra <= 0:
@@ -310,7 +336,7 @@ def montar_prompt(item: dict, mot: list[str]) -> str:
                            for f in item["fatos"][:40]],
                  **({"fatos_nao_mostrados": n} if (n := len(item["fatos"]) - 40) > 0 else {})}
     else:
-        corpo = corpo_do_laudo(item["laudo"], item["ref"])
+        corpo = corpo_do_laudo(item["laudo"], item["ref"], item.get("fora") or frozenset())
     return (f"Motivos de risco que trouxeram o item à conferência: {', '.join(mot)}.\n<ITEM>\n" + _json(corpo) + "\n</ITEM>")
 
 
@@ -410,6 +436,10 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         if recusa:
             _gravar(con, esq, ctx, alvo, ref, item, m, decisao, ABSTEVE, recusa)
             raise SemCota(f"{ABSTEVE}({recusa}) — {alvo} {ref}, motivos {','.join(m['motivos'])}")
+        if alvo == "laudo":
+            from compliance_agent.aplicacao.estagios import fatos as E8
+            with closing(E8._conectar_captura(payload)) as cap:
+                item["fora"] = copias_alheias(item["laudo"], ref, cap)
         texto, modelo, porque = chamar_opus(montar_prompt(item, m["motivos"]), executor, SISTEMA_LAUDO if alvo == "laudo" else SISTEMA)
         if texto is None:
             _gravar(con, esq, ctx, alvo, ref, item, m, decisao, ABSTEVE, f"sem_llm: {porque}")

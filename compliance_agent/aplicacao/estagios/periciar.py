@@ -74,6 +74,7 @@ import random
 import re
 import unicodedata
 from collections import Counter
+from contextlib import closing
 from itertools import zip_longest
 import sqlite3
 import sys
@@ -1571,11 +1572,12 @@ def julgamentos_proprios(con, p: Preparo) -> tuple[list[dict], set[str], str | N
     return out, set(docs) if out else set(), linhas[-1][1] if linhas else None
 
 
-def achados_reaproveitados(con, p: Preparo) -> dict[str, list[dict]]:
+def achados_reaproveitados(con, p: Preparo, alheio: Callable[[dict, str], list] | None = None) -> dict[str, list[dict]]:
     """eixo → achados ANCORADOS no texto reaproveitado, vindos do laudo vigente do processo de origem, com o documento
     deste processo (mesmo doc_sha/página/offset/citação: o texto normalizado é o mesmo). Não mexem no grau: o grau
     é do conjunto dos autos de cada processo; o achado entra como prova citável. O que a conferência derrubou na origem
-    não passa, nem por meio de um terceiro processo que já o tivesse copiado."""
+    não passa, nem por meio de um terceiro processo que já o tivesse copiado, nem o que descreve números só da origem (`alheio`,
+    `achado_alheio.Conferente`)."""
     out: dict[str, list[dict]] = {}
     marcas: dict[str, set[tuple]] = {}
 
@@ -1592,7 +1594,10 @@ def achados_reaproveitados(con, p: Preparo) -> dict[str, list[dict]]:
                 if a.get("doc_id") == r["src"]["doc_id"] and a.get("doc_sha") == r["sha"]:
                     if any(caiu(q, nome, a) for q in {r["src"]["processo"], (a.get("reaproveitado_de") or r["src"])["processo"]}):
                         continue
-                    out.setdefault(nome, []).append({**a, "doc_id": r["doc_id"], "reaproveitado_de": r["src"]})
+                    copia = {**a, "doc_id": r["doc_id"], "reaproveitado_de": r["src"]}
+                    if alheio and any(alheio(copia, q) for q in {r["src"]["processo"], (a.get("reaproveitado_de") or r["src"])["processo"]}):
+                        continue
+                    out.setdefault(nome, []).append(copia)
     return out
 
 
@@ -1995,7 +2000,7 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
              sinais: list[dict] | None = None, con_cap=None, ficha: dict | None = None,
              regras: list | None = None, publicos: frozenset[str] | set[str] = frozenset(),
              revisor: Juiz | None = None, revisar_por_tipo: bool = True, ob_por_credor: dict | None = None,
-             refazer: str | None = None) -> dict:
+             refazer: str | None = None, fonte: sqlite3.Connection | None = None) -> dict:
     """`refazer` = instante do pedido (tools/refazer_pericia_antiga): o laudo está errado, então o que ESTE processo já julgou
     antes dele não vale — nem fatia salva, nem herança. Entra na chave: com a mesma, o laudo derrubado nunca se refaria."""
     lidos = textos_ja_julgados(con, so=E8.saidas_do_processo(con_cap, processo))
@@ -2105,7 +2110,9 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
     if regras is not None:
         from compliance_agent import pericia_regras as PR
         laudo["regras_codigo"] = {"versao": PR.VERSAO, "resultados": [r.como_dict() for r in regras]}
-    for nome, xs in achados_reaproveitados(con, p).items():
+    from compliance_agent.achado_alheio import Conferente
+    alheio = Conferente(fonte, processo, partial(E8.texto_do_documento, con_cap, processo)) if fonte is not None and p.reusos else None
+    for nome, xs in achados_reaproveitados(con, p, alheio).items():
         if nome in laudo["eixos"]:
             laudo["eixos"][nome]["achados_reaproveitados"] = xs
     if p.fora_da_porta and (bom := laudo_vigente(con, processo)) and bom["laudo"].get("grau_global") is not None:
@@ -2227,11 +2234,12 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                         modelo = MODELO_SIMPLES
                     juiz = (juiz_lote_api(pg, modelo, autorizacao_so_api()) if lote_api_ligado() and api_ok
                             else juiz_assinatura(cf, modelo, so_api=api_ok))
-                    r = periciar(pg, processo, juiz, fatos=fatos,
-                                 ob_paga=ob, cnpj=payload.get("cnpj"), cerebro=contexto_cerebro(processo), eixos=eixos,
-                                 con_cap=cap, modelo=modelo, ficha=ficha, sinais=PF.sinais_e10(processo),
-                                 regras=regras, publicos=publicos, revisor=revisor, revisar_por_tipo=complexo,
-                                 ob_por_credor=ob_por_credor, refazer=payload.get("refazer"))
+                    with closing(E8.abrir_fonte(caminho_fonte)) as fonte:
+                        r = periciar(pg, processo, juiz, fatos=fatos,
+                                     ob_paga=ob, cnpj=payload.get("cnpj"), cerebro=contexto_cerebro(processo), eixos=eixos,
+                                     con_cap=cap, modelo=modelo, ficha=ficha, sinais=PF.sinais_e10(processo),
+                                     regras=regras, publicos=publicos, revisor=revisor, revisar_por_tipo=complexo,
+                                     ob_por_credor=ob_por_credor, refazer=payload.get("refazer"), fonte=fonte)
             finally:
                 cf.close()
         finally:
