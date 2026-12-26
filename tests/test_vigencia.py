@@ -78,3 +78,50 @@ def test_lote_da_lente_bate_com_a_ficha():
     procs, m = V.vigentes(_base(), hoje=H)
     assert len(procs) == 1 and m["por_classe"]["COMPRA_PONTUAL"] == 1
     assert m["por_classe"]["VIGENTE_COM_EXECUCAO"] == 1 and m["por_classe"]["ENCERRADO_PRAZO"] == 1
+
+
+def _base_com_aditivo(aditivos=1, siga=("2026-08-06", "2027-01-06", 12500.0), tipo="Contrato (termo inicial)"):
+    f = sqlite3.connect(":memory:")
+    f.execute("CREATE TABLE contratos_siga (contratacao, processo, sei_norm, status, tipo_aquisicao, vig_inicio, "
+              "vig_fim, cnpj, cod_ug, fornecedor, valor_contrato, objeto, url_pncp)")
+    f.execute("CREATE TABLE pcrj_contratos (numero_controle_pncp, vigencia_ini, vigencia_fim, valor_inicial, tipo)")
+    f.execute("CREATE TABLE contrato_aditivo (numero_controle_pncp, tipo_termo)")
+    f.execute("INSERT INTO contratos_siga VALUES ('2026005707', 'SEI-180002/001800/2026', '1800020018002026', 'Ativo', "
+              "'Inexigibilidade - 14.133/2021', ?, ?, '50866785000158', '154100', 'A', ?, 'x', "
+              "'https://pncp.gov.br/app/contratos/42498600000171/2026/3061')", siga)
+    f.execute("INSERT INTO pcrj_contratos VALUES ('42498600000171-2-003061/2026', '2026-07-16', '2026-12-16', 10000.0, ?)", (tipo,))
+    f.executemany("INSERT INTO contrato_aditivo VALUES ('42498600000171-2-003061/2026', 'Termo Aditivo')", [()] * aditivos)
+    return f
+
+
+def _linhas_do_contrato(f):
+    from compliance_agent.aplicacao.estagios import pericia_ficha as PF
+    return "\n".join(PF.bloco({"vigencia": V.do_processo(f, "1800020018002026", hoje=H)}))
+
+
+def test_ficha_nao_da_a_vigencia_do_aditivo_como_a_do_contrato():
+    """180002/001800/2026: sessões de 16/07 a 03/08/2026, contrato desde 16/07, aditivo desde 06/08 (sei:138390952)."""
+    t = _linhas_do_contrato(_base_com_aditivo())
+    assert "2026-08-06 a 2027-01-06" in t and "TERMO ORIGINAL" in t and "o contrato começou em 2026-07-16" in t
+    assert "dia(s) entre o fim" not in t
+    assert "vigência 2026-07-16 a 2026-12-16 | R$ 10.000,00 | 1 termo(s) posterior(es)" in t
+
+
+def test_sem_diferenca_nada_se_acrescenta_e_divergencia_sem_aditivo_continua_divergencia():
+    assert "TERMO ORIGINAL" not in _linhas_do_contrato(_base_com_aditivo(0, ("2026-07-16", "2026-12-16", 10000.0)))
+    t = _linhas_do_contrato(_base_com_aditivo(0))
+    assert "divergem" in t and "o contrato começou em" not in t
+
+
+def test_vao_de_verdade_entre_o_original_e_o_aditivo_continua_a_vista():
+    """030001/013588/2025: original até 08/08/2025 e termo desde 13/08. A correção não pode esconder o serviço sem cobertura."""
+    t = _linhas_do_contrato(_base_com_aditivo(1, ("2026-12-21", "2027-01-06", 12500.0)))
+    assert "4 dia(s) entre o fim do original" in t
+    assert "dia(s) entre o fim" not in _linhas_do_contrato(_base_com_aditivo(1, ("2026-12-17", "2027-01-06", 12500.0)))
+
+
+def test_empenho_no_lugar_do_termo_explica_o_sem_contrato_do_siafe_e_nao_livra_tac():
+    igual = ("2026-07-16", "2026-12-16", 10000.0)
+    t = _linhas_do_contrato(_base_com_aditivo(0, igual, "Empenho"))
+    assert "nota de empenho no lugar do termo" in t and "Não vale para pagamento por TAC" in t and "TERMO ORIGINAL" not in t
+    assert "INSTRUMENTO" not in _linhas_do_contrato(_base_com_aditivo(0, igual))

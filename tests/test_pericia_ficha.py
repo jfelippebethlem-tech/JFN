@@ -41,3 +41,44 @@ def test_instalar_familia_grava_arquivo_proprio_sem_tocar_a_base(tmp_path, monke
     assert PF.familia(base, "1/2/2020")["cita"][0]["processo"] == "SEI-3/4/2021"
     monkeypatch.setattr(FC, "FAMILIA_DB", tmp_path / "nao.db")
     assert PF.familia(base, "1/2/2020")["estado"] == "INDISPONIVEL"
+
+
+def _linhas_ob(nls, obs):
+    import sqlite3
+
+    from compliance_agent.aplicacao.estagios import pericia_ficha as PF
+    f = sqlite3.connect(":memory:")
+    f.execute("CREATE TABLE nl_siafe (numero, ug_emitente, status, valor, valor_retido)")
+    f.executemany("INSERT INTO nl_siafe VALUES (?, '294200', 'Contabilizado', ?, ?)", nls)
+    itens = [{"data": "2026-11-24", "valor": v, "nl": nl, "numero_ob": f"OB{i}", "credor": "1", "ug": "294200"}
+             for i, (nl, v) in enumerate(obs)]
+    getattr(PF, "anotar_retencao", lambda *a: None)(f, itens)
+    return [x for x in PF.bloco({"obs": {"estado": "OK", "total": 1.0, "n": len(itens), "itens": itens}}) if "| OB" in x]
+
+
+def test_ob_menor_que_a_nl_por_retencao_sai_com_a_conta_fechada():
+    """080002/022394/2026: NL 2026NL19632 de R$ 24.026,98, retido R$ 1.153,30 (4,8%), OB 2026OB42517 de R$ 22.873,68."""
+    x, = _linhas_ob([("2026NL19632", 24026.98, 1153.3)], [("2026NL19632", 22873.68)])
+    assert "NL bruta R$ 24.026,98, retido na fonte R$ 1.153,30: bruto menos retido = pago" in x
+
+
+def test_diferenca_de_verdade_continua_a_vista_e_nl_em_duas_ob_fecha():
+    x, = _linhas_ob([("N1", 1000.0, 48.0)], [("N1", 900.0)])                  # faltam R$ 52,00 que a retenção não explica
+    assert "NÃO fecha" in x and "R$ 52,00" in x and "= pago" not in x
+    x, = _linhas_ob([("N1", 1000.0, 0.0)], [("N1", 952.0)])                   # 4,8% exatos, mas a NL não reteve nada
+    assert "NÃO fecha" in x and "R$ 48,00" in x
+    assert all("= pago" in x for x in _linhas_ob([("N1", 1000.0, 48.0)], [("N1", 500.0), ("N1", 452.0)]))
+    assert "NL bruta" not in _linhas_ob([("N1", 1000.0, 0.0)], [("N1", 1000.0)])[0]
+
+
+def test_tac_do_processo_vai_na_ficha_e_o_de_outro_processo_nao():
+    import sqlite3
+
+    from compliance_agent.aplicacao.estagios import pericia_ficha as PF
+    f = sqlite3.connect(":memory:")
+    f.execute("CREATE TABLE doerj_tac (data_doe, numero_tac, fornecedor, valor, processo, objeto, data_assinatura)")
+    f.executemany("INSERT INTO doerj_tac VALUES ('2026-09-28', ?, 'G', ?, ?, 'UPA', '24/09/2026')",
+                  [("3021/2026", 1076636.82, "SEI-080002/025990/2026"), ("3004/2026", 503225.28, "SEI-080002/025989/2026")])
+    t = "\n".join(PF.bloco(PF.ficha(f, "080002/025990/2026")))
+    assert "TAC 3021/2026 | G | R$ 1.076.636,82" in t and "3004/2026" not in t
+    assert "TAC DESTE PROCESSO" not in "\n".join(PF.bloco(PF.ficha(f, "080002/000001/2026")))     # sem extrato: nada se afirma

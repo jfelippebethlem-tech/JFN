@@ -21,6 +21,7 @@ Datas do TCE vêm `dd/mm/aaaa` — normalizadas aqui (comparar como texto já pr
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta
@@ -162,6 +163,38 @@ def _ultima_ob(con, cnpj: str, ug: str) -> str | None:
     return r[0] if r and r[0] else None
 
 
+_RX_URL_PNCP = re.compile(r"contratos/(\d{14})/(\d{4})/0*(\d+)")
+
+
+def termo_original(con: sqlite3.Connection, nums: list[str]) -> dict[str, dict]:
+    """Por nº de contratação, o instrumento registrado no PNCP e a vigência e o valor do TERMO ORIGINAL (`difere` = não são os do SIGA).
+    26/12/2026: publicado o aditivo, o SIGA (e o TCE-RJ, que o copia) troca a vigência do contrato pela do aditivo. A ficha dava
+    06/08/2026 como início do contrato 2026005707, que vale desde 16/07/2026, e 21 achados do mesmo laudo (180002/001800/2026)
+    apontaram serviço prestado antes da vigência."""
+    if not nums or not all(_tem(con, t) for t in ("pcrj_contratos", "contrato_aditivo")) \
+            or "url_pncp" not in {r[1] for r in con.execute("PRAGMA table_info(contratos_siga)")}:
+        return {}
+    out = {}
+    for num, url, a, b, valor in con.execute(
+            "SELECT contratacao, url_pncp, vig_inicio, vig_fim, valor_contrato FROM contratos_siga WHERE contratacao IN "
+            f"({','.join('?' * len(nums))})", nums).fetchall():
+        m = _RX_URL_PNCP.search(url or "")
+        if not m:
+            continue
+        chave = f"{m[1]}-2-{int(m[3]):06d}/{m[2]}"
+        p = con.execute("SELECT vigencia_ini, vigencia_fim, valor_inicial, tipo FROM pcrj_contratos WHERE numero_controle_pncp = ?",
+                        (chave,)).fetchone()
+        if not p or not iso(p[0]) or not iso(p[1]):
+            continue
+        difere = (iso(p[0]), iso(p[1])) != (iso(a), iso(b)) or bool(p[2] and valor and abs(p[2] - valor) >= 0.01)
+        n = con.execute("SELECT count(*) FROM contrato_aditivo WHERE numero_controle_pncp = ?", (chave,)).fetchone()[0]
+        fim, novo = _data(p[1]), _data(a)
+        vao = (novo - fim).days - 1 if n and fim and novo else 0             # 030001/013588/2025: fim em 08/08, termo em 13/08
+        out[str(num)] = {"inicio": iso(p[0]), "fim": iso(p[1]), "valor": p[2], "termos": n, "vao_dias": max(vao, 0),
+                         "difere": difere, "instrumento": p[3] or ""}
+    return out
+
+
 def do_processo(con: sqlite3.Connection, sei_norm: str, hoje: str | None = None) -> dict:
     """Vigência de TODOS os contratos do SIGA do processo (`sei_norm` = só dígitos), com a conferência do TCE-RJ e o
     2º sinal de execução. Tabela ausente = INDISPONÍVEL declarado (nunca 'sem contrato')."""
@@ -178,7 +211,7 @@ def do_processo(con: sqlite3.Connection, sei_norm: str, hoje: str | None = None)
         tce = {str(r[0]): {"status": r[1], "fim": iso(r[2])} for r in con.execute(
             f"SELECT num_contratacao, status, vig_fim FROM contratos_tcerj WHERE num_contratacao IN "
             f"({','.join('?' * len(nums))})", nums)}
-    out = []
+    out, originais = [], termo_original(con, nums)
     for r in linhas:
         c = Contrato(str(r[0] or ""), str(r[1] or ""), str(r[2] or ""), iso(r[3]), iso(r[4]), so_digitos(r[5]),
                      str(r[6] or ""), str(r[7] or ""), float(r[8] or 0.0), str(r[9] or "")[:200])
@@ -190,7 +223,8 @@ def do_processo(con: sqlite3.Connection, sei_norm: str, hoje: str | None = None)
             tce_vig = t["status"] in STATUS_VIGENTE and bool(t["fim"]) and t["fim"] >= hoje
             conf = {"tce_status": t["status"], "tce_fim": t["fim"],
                     "concorda": tce_vig == (cls in VIGENTES) if cls in VIGENTES or tce_vig else True}
-        out.append({**asdict(c), "classe": cls, "ultima_ob_ao_contratado": ult, "tce": conf})
+        out.append({**asdict(c), "classe": cls, "ultima_ob_ao_contratado": ult, "tce": conf,
+                    "original": originais.get(c.contratacao)})
     return {"situacao": situacao_do_processo([x["classe"] for x in out]), "hoje": hoje,
             "janela_execucao_dias": JANELA_EXECUCAO_DIAS, "contratos": out,
             "fonte": "SIGA (contratos_siga) + conferência TCE-RJ (contratos_tcerj) + OB paga do SIAFE ao CNPJ pela UG"}
