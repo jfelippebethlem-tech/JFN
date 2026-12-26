@@ -60,11 +60,15 @@ SLOTS_INICIAIS: dict[str, dict[str, int]] = {
     # cpu_leve 22→14 (24/12, dono: «continua ate terminar o ocr gratuito»): MEDIDO 23h28 — a memória disponível oscilava entre
     # 12 e 28% e fechava as vagas do E6 (22,9 mil na fila, ~280/h); 58 processos leves (texto) somavam 4,6 GB. Voltar a 22
     # quando a fila do `confirmar_ocr` acabar.
-    "itcampo": {"cpu_leve": 14, "cpu_pesado": 8, "navegador": 8, "gpu": 8, "llm": 16, "disco": 8},
+    # llm 16→24 (26/12/2026, dono: «pode fazer tudo pra até 17:00 gastarmos 95% da cota»): MEDIDO com vagas_pct 35 — io_full
+    # 52%→5%, load 15→3,6, 4,8 GB livres no WSL e 4,3 GB no Windows; cada `claude` ocupa ~0,1 GB. Quem ajusta é `vagas_claude`
+    "itcampo": {"cpu_leve": 14, "cpu_pesado": 8, "navegador": 8, "gpu": 8, "llm": 24, "disco": 8},
     # vm3 (15/12/2026, dono: «use todo poder computacional da vm1, 2 e 3»): 2 vCPU que dividem com AIDEA/AICOACH/corvo
     # navegador 0→1 (16/12/2026, dono autorizou a credencial do SEI na VM-3): login real ok pela VM-3, 8 GB livres
     # cpu_pesado 0→1 (25/12/2026): só o OCR (E5) a usa, e só com o it-campo fora; nenhum outro estágio ou rotina pesada lista a vm3
-    "vm3": {"cpu_leve": 3, "cpu_pesado": 1, "navegador": 2, "disco": 1},   # 19/12: 2→3 (load 0,24, 8 GB livres)
+    # llm 0→5 (26/12/2026, dono: «usar todo poder computacional das 4 maquinas pra preparar as perícias»): só a leitura do E8;
+    # MEDIDO 10h20 — 8,9 GB disponíveis na VM-3 enquanto o it-campo trocava memória (io_full 66%) e a VM-1 usava o swap todo
+    "vm3": {"cpu_leve": 3, "cpu_pesado": 1, "navegador": 2, "disco": 1, "llm": 5},   # 19/12: 2→3 (load 0,24, 8 GB livres)
 }
 PESADOS = frozenset({"cpu_pesado", "navegador", "gpu", "disco"})
 SEM_CPU = frozenset({"llm", "materializar"})        # espera de rede / painel: seguem mesmo contido

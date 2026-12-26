@@ -29,7 +29,7 @@ concorrencia:
   pncp: {max: 1, motivo: 'API PNCP: uma coleta por vez (limite de taxa)'}
   tcerj: {max: 1, motivo: 'portal aberto do TCE-RJ: uma coleta por vez'}
   receita_cadastro: {max: 1, motivo: 'consulta cadastral (dump/sweep de empresas): uma por vez'}
-  assinatura_claude: {max: 23, motivo: '23/12 20→23: soma das vagas dos nós (interruptor vagas_claude: it-campo 16 + VM-2 4 + VM-1 3); com 20, três ficavam vazias na largada das perícias; 19/12 16→20 (dono: «hoje gastaremos a cota primeiro», «todo o poder das 4 maquinas»: it-campo 8→12). CLI da assinatura (it-campo 8 + VM-2 4 + VM-1 3, +1 folga), com a faixa do dono (85%, llm/ritmo_assinatura); 4→6 em 27/11 (dono: «use todo o poder de todas as máquinas»); 6→14 em 4/12 (dono: «força máxima»); 14→16 em 4/12 (dono: chegar a 85% hoje; vagas do it-campo 6→8 pelo interruptor)'}
+  assinatura_claude: {max: 36, motivo: '26/12 23→36 (it-campo 24 + VM-2 4 + VM-1 3 + VM-3 5): a VM-3 passa a ler o E8 com 5 vagas (dono: «todo poder computacional das 4 maquinas pra preparar as perícias»); 23/12 20→23: soma das vagas dos nós (interruptor vagas_claude: it-campo 16 + VM-2 4 + VM-1 3); com 20, três ficavam vazias na largada das perícias; 19/12 16→20 (dono: «hoje gastaremos a cota primeiro», «todo o poder das 4 maquinas»: it-campo 8→12). CLI da assinatura (it-campo 8 + VM-2 4 + VM-1 3, +1 folga), com a faixa do dono (85%, llm/ritmo_assinatura); 4→6 em 27/11 (dono: «use todo o poder de todas as máquinas»); 6→14 em 4/12 (dono: «força máxima»); 14→16 em 4/12 (dono: chegar a 85% hoje; vagas do it-campo 6→8 pelo interruptor)'}
   llm_batch: {max: 2, motivo: lotes Batch (Haiku) em voo ao mesmo tempo}
   api_paga: {max: 1, motivo: 'API paga com teto de US$ 100/mês: um consumidor por vez (nunca assumir free tier)'}
   painel: {max: 1, motivo: 'recálculo do cache do painel: um pedido por vez (o painel entrega o anterior e recalcula em 2º plano)'}
@@ -156,7 +156,7 @@ estagios:
     recursos: [llm]
     # vm1 (2/12/2026): vagas do E8 e do E12 separadas por nó (30)
     # e o E11 (40), que pela prioridade seguravam o E8 (45) parado (811 na fila, 0 lidos)
-    nos: [vm2, itcampo, vm1]
+    nos: [vm2, itcampo, vm1, vm3]   # 26/12: +vm3 (só lê fatos; a perícia pede a cópia da base, que não há lá)
     volta:
       nos: [vm2]
     timeout_s: 3600

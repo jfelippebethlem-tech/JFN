@@ -321,7 +321,7 @@ def alvo_da_suspensao(filhos, rss: dict):
 
 # 27/11/2026 (dono: «use todo o poder de todas as máquinas»): leituras da assinatura simultâneas POR NÓ. As VMs
 # (2 vCPU) seguem com 1; o it-campo vai a 4 (= slot `llm` dele). O total da conta segue no teto `assinatura_claude`.
-VAGAS_CLAUDE = {"itcampo": 6, "vm2": 4, "vm1": 3}   # 4→2 em 28/11 (cota); 4/12 dono: «força máxima», assinatura até 85%
+VAGAS_CLAUDE = {"itcampo": 6, "vm2": 4, "vm1": 3, "vm3": 5}   # 4→2 em 28/11 (cota); 4/12 dono: «força máxima», assinatura até 85%
 
 
 def vagas_do_no(slots: dict[str, int]) -> dict[str, int]:
