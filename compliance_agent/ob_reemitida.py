@@ -19,6 +19,9 @@ só é reemissão quando nada indica outra despesa:
 - credor identificado: «CG…» é credor genérico do SIAFE (prêmio, bolsa, peritos), com vários beneficiários de mesmo valor;
 - só esse par na janela: Viva Rio, 2021OB00871, 00896, 00899 e 00942, R$ 959.720,24 cada, são quatro UPAs (histórico do TFE).
 
+No MESMO DIA (26/12/2026): só com guia na 1ª e mesma NL e processo (Mapfre, 2024OB13345 → 13362, R$ 11.697.335,99);
+a competência pode ter sido corrigida na 2ª (2025OB00329 → 00361). Sem guia são parcelas: UG 296100, 25/03/2024, um mês por OB, e o TFE publica todas cheias.
+
 A tabela `ob_reemitida` (ob, ug) é lida por `cruzamentos_intel._ob_paga` (NOT EXISTS) — sem a tabela, regra antiga.
 CLI: python -m compliance_agent.ob_reemitida  (recalcula; derivado `ob_reemitida` da propagação, depois da coleta)
 """
@@ -67,6 +70,8 @@ def _e_reemissao(a: dict, p: dict, obs: list[dict], janela: int) -> bool:
         unico = sum(o["numero_ob"][:4] == a["numero_ob"][:4] for o in obs) == 2
         return (regularizada and dias >= 0 and a["numero_ob"][:4] == p["numero_ob"][:4]
                 and (mesma_comp or (unico and dias <= janela)))
+    if dias == 0 and a["gd"] and not p["gd"] and a["nl"] and a["nl"] == p["nl"]:     # devolvida e refeita no mesmo dia
+        return a["processo"] == p["processo"] and a["numero_ob"] < p["numero_ob"]
     if not (0 < dias <= janela or (dias == 0 and regularizada)):
         return False
     if not (a["gd"] or regularizada):
@@ -124,6 +129,36 @@ def devolvidas_por_inteiro(con: sqlite3.Connection) -> tuple[list[tuple[str, str
             "AND status_envio='Enviado ao Banco' AND COALESCE(gd,'')<>'' AND COALESCE(numero_ob,'')<>''"):
         (inteiras if devolvido.get((ob, ug), 0) >= valor - 0.005 else abertas).append((ob, ug, valor))
     return inteiras, abertas
+
+
+def nl_paga_duas_vezes(con: sqlite3.Connection) -> list[dict]:
+    """DESLIGADA: só lista, ninguém tira da conta (26/12/2026). Duas OB iguais (credor, UG, exercício, valor), sem guia, que
+    são as únicas da mesma NL. «Soma das OB acima do valor da NL» sozinho não serve: de 102 pares, 100 eram NL por estimativa
+    ou mensal (folha, benefícios, água), que cresce depois da coleta. Situação:
+    - `nl_paga_duas_vezes`: a NL vale UMA das OB e a competência é a mesma;
+    - `a_conferir`: a 1ª está 'Enviado ao Banco' e o valor da NL não está na base, ou a competência difere."""
+    pares = con.execute(
+        "SELECT nl, ug_emitente, exercicio, valor, MIN(numero_ob), MAX(numero_ob), COUNT(DISTINCT COALESCE(competencia,'')), "
+        "SUM(status_envio='Enviado ao Banco'), MAX(ug_liquidante) FROM ob_orcamentaria_siafe "
+        "WHERE status='Contabilizado' AND COALESCE(nl,'')<>'' AND valor>0 AND COALESCE(status_envio,'')<>'Erro no Pagamento' "
+        "GROUP BY nl, ug_emitente, exercicio HAVING COUNT(*)=2 AND COUNT(DISTINCT credor)=1 AND MIN(valor)=MAX(valor) "
+        "AND SUM(COALESCE(gd,'')<>'')=0 AND SUM(COALESCE(tipo_regularizacao,'') IN (?,?,'Pagamento Complementar'))=0",
+        _REGULARIZACAO).fetchall()
+    saida = []
+    for nl, ug, ano, valor, ob1, ob2, competencias, no_banco, ug_liq in pares:
+        r = con.execute("SELECT valor FROM nl_siafe WHERE numero=? AND ug_emitente IN (?,?) AND status='Contabilizado' "
+                        "ORDER BY ug_emitente<>? LIMIT 1", (nl, ug, ug_liq, ug)).fetchone()
+        if r and abs(r[0] - valor) > 0.005:
+            continue                                  # a NL comporta as duas: parcelas
+        if r and competencias == 1:
+            situacao, motivo = "nl_paga_duas_vezes", "a NL vale uma só das duas OB"
+        elif no_banco:
+            situacao, motivo = "a_conferir", ("competência diferente nas duas OB" if r else "valor da NL não está na base")
+        else:
+            continue
+        saida.append({"nl": nl, "ug": ug, "exercicio": ano, "valor": valor, "obs": [ob1, ob2], "situacao": situacao,
+                      "motivo": motivo})
+    return saida
 
 
 def gravar(db: Path | None = None) -> dict:

@@ -104,8 +104,9 @@ def _con_reemissao(linhas):
     con = sqlite3.connect(":memory:")
     con.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob TEXT, ug_emitente TEXT, credor TEXT, valor REAL, "
                 "processo TEXT, data_emissao TEXT, status TEXT, status_envio TEXT, competencia TEXT, gd TEXT, "
-                "tipo_regularizacao TEXT, nl TEXT)")
-    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?,'Contabilizado',?,?,?,?,?)", [(*x, "")[:11] for x in linhas])
+                "tipo_regularizacao TEXT, nl TEXT, ug_liquidante TEXT, exercicio INTEGER)")
+    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?,'Contabilizado',?,?,?,?,?,?,?)",
+                    [(*(*x, "")[:11], x[1], int(x[0][:4])) for x in linhas])
     return con
 
 
@@ -194,6 +195,60 @@ def test_mesma_nl_nao_basta_para_ser_reemissao():
         ("2024OB04617", "296100", "1", 25668.0, "P", "25/03/2024", "Enviado ao Banco", "12/2023", "", "", "2024NL01631"),
         ("2024OB04616", "296100", "1", 25668.0, "P", "26/03/2024", "Processado e Pago", "08/2023", "", "", "2024NL01631")])
     assert RE.calcular(con) == []
+
+
+def test_nl_paga_duas_vezes_lista_sem_tirar_da_conta():
+    """MAIS MOBI (2026NL09913, R$ 7.789,30, duas OB em 32 dias) é listada; parcela, NL mensal e guia, não. Nada sai do pago."""
+    from compliance_agent import ob_reemitida as RE
+    banco, pago = "Enviado ao Banco", "Processado e Pago"
+    con = _con_reemissao([
+        ("2026OB16428", "296100", "57929012000112", 7789.3, "P", "03/11/2026", banco, "10/2026", "", "", "2026NL09913"),
+        ("2026OB18670", "296100", "57929012000112", 7789.3, "P", "04/12/2026", pago, "10/2026", "", "", "2026NL09913"),
+        # A CONFERIR: a NL não foi coletada (Prudenciatti e edital da Cultura)
+        ("2026OB01628", "297100", "1", 26752.88, "P", "30/09/2026", banco, "08/2026", "", "", "2026NL00973"),
+        ("2026OB01846", "297100", "1", 26752.88, "P", "08/10/2026", pago, "09/2026", "", "", "2026NL00973"),
+        ("2026OB00788", "156100", "CG3802977", 100000.0, "P", "29/09/2026", banco, "09/2026", "", "", "2026NL00556"),
+        ("2026OB00808", "156100", "CG3802977", 100000.0, "P", "30/09/2026", pago, "09/2026", "", "", "2026NL00556"),
+        # NEGATIVOS: a NL comporta as duas parcelas; NL mensal, com muitas OB; a 1ª voltou com guia
+        ("2025OB06453", "296100", "2", 400000.0, "P", "24/04/2025", pago, "03/2025", "", "", "2025NL02307"),
+        ("2025OB06796", "296100", "2", 400000.0, "P", "29/04/2025", pago, "04/2025", "", "", "2025NL02307"),
+        ("2025OB01036", "261100", "CG0004700", 4950.0, "P", "14/02/2025", pago, "01/2025", "", "", "2025NL00361"),
+        ("2025OB01782", "261100", "CG0004700", 4792.5, "P", "18/03/2025", pago, "02/2025", "", "", "2025NL00361"),
+        ("2025OB07776", "261100", "CG0004700", 4792.5, "P", "12/08/2025", pago, "07/2025", "", "", "2025NL00361"),
+        ("2026OB00010", "296100", "3", 50.0, "P", "01/03/2026", banco, "02/2026", "2026GD00001", "", "2026NL00010"),
+        ("2026OB00020", "296100", "3", 50.0, "P", "05/03/2026", pago, "02/2026", "", "", "2026NL00010")])
+    con.execute("CREATE TABLE nl_siafe (numero TEXT, ug_emitente TEXT, status TEXT, valor REAL)")
+    con.executemany("INSERT INTO nl_siafe VALUES (?,?,'Contabilizado',?)", [
+        ("2026NL09913", "296100", 7789.3), ("2025NL02307", "296100", 800000.0), ("2025NL00361", "261100", 4950.0),
+        ("2026NL00010", "296100", 50.0)])
+    r = {x["nl"]: x["situacao"] for x in RE.nl_paga_duas_vezes(con)}
+    assert r == {"2026NL09913": "nl_paga_duas_vezes", "2026NL00973": "a_conferir", "2026NL00556": "a_conferir"}
+    assert not {o for o, _, _ in RE.calcular(con)} & {"2026OB16428", "2026OB01628", "2026OB00788"}
+
+
+def test_devolvida_e_refeita_no_mesmo_dia_so_com_guia_e_mesma_nl():
+    from compliance_agent import ob_reemitida as RE
+    banco, pago, dia = "Enviado ao Banco", "Processado e Pago", "25/03/2024"
+    con = _con_reemissao([
+        # POSITIVOS: Mapfre e Emsimem, guia na 1ª, mesma NL e competência
+        ("2024OB13345", "166100", "61074175000138", 11697335.99, "M", "01/11/2024", banco, "10/2024", "2024GD00308", "", "2024NL04405"),
+        ("2024OB13362", "166100", "61074175000138", 11697335.99, "M", "01/11/2024", pago, "10/2024", "", "", "2024NL04405"),
+        ("2024OB03422", "137200", "05805527000107", 870000.0, "E", "27/12/2024", banco, "12/2024", "2024GD00316", "", "2024NL01059"),
+        ("2024OB03447", "137200", "05805527000107", 870000.0, "E", "27/12/2024", pago, "12/2024", "", "", "2024NL01059"),
+        # POSITIVO: a 2ª corrigiu a competência
+        ("2025OB00329", "210700", "V", 59729.35, "V", "30/01/2025", banco, "01/2025", "2025GD00005", "", "2025NL00170"),
+        ("2025OB00361", "210700", "V", 59729.35, "V", "30/01/2025", pago, "02/2024", "", "", "2025NL00170"),
+        # NEGATIVOS: três meses do repasse de saúde no mesmo dia, sem guia
+        ("2024OB04460", "296100", "S", 400000.0, "S", dia, pago, "09/2023", "", "", "2024NL01530"),
+        ("2024OB04463", "296100", "S", 400000.0, "S", dia, banco, "10/2023", "", "", "2024NL01530"),
+        ("2024OB04465", "296100", "S", 400000.0, "S", dia, pago, "11/2023", "", "", "2024NL01530"),
+        # duas parcelas iguais no mesmo dia, mesma NL e mês, sem guia
+        ("2024OB00001", "296100", "T", 50.0, "T", dia, banco, "03/2024", "", "", "2024NL00001"),
+        ("2024OB00002", "296100", "T", 50.0, "T", dia, pago, "03/2024", "", "", "2024NL00001"),
+        # com guia, mas a outra OB é de outra liquidação
+        ("2024OB00003", "296100", "U", 60.0, "U", dia, banco, "03/2024", "2024GD00001", "", "2024NL00002"),
+        ("2024OB00004", "296100", "U", 60.0, "U", dia, pago, "03/2024", "", "", "2024NL00003")])
+    assert {o for o, _, _ in RE.calcular(con)} == {"2024OB13345", "2024OB03422", "2025OB00329"}
 
 
 def test_com_guia_a_competencia_diferente_nao_impede():
