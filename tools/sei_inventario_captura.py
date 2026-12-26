@@ -227,6 +227,13 @@ def marca_de_sigilo(registro: dict[str, dict], nativa: dict[str, str]) -> dict[s
     return out
 
 
+def so_a_recusa_vai_a_oficio(con: sqlite3.Connection) -> int:
+    """Tira o cadeado de quem não tem a recusa do SEI ao E2: marca do cache antigo ou de rodada passada. Em 26/12/2026 eram 62 processos
+    em ofício por um cadeado do leitor antigo, sem recusa nenhuma. Devolve quantos."""
+    return con.execute("UPDATE sei_sigilo SET cadeado = NULL, fonte = fonte || ' sem recusa do SEI — a reconferir' "
+                       "WHERE cadeado = 1 AND fonte NOT LIKE 'E2:%'").rowcount
+
+
 def conhecidos(con: sqlite3.Connection) -> dict[str, dict]:
     """O que o pipeline de análise já sabe existir (com valor pago, quando houver)."""
     out: dict[str, dict] = {}
@@ -350,6 +357,7 @@ def main() -> int:
                    "acervo (íntegra) — cadeado não aferível", agora)
                   for k in sorted(locais - vistos) if k in nomes]
         con.executemany("INSERT OR REPLACE INTO sei_sigilo VALUES (?,?,?,?,?,?,?,?,?)", extra)
+        so_a_recusa_vai_a_oficio(con)
         # Upsert, não REPLACE: a fila tem outros seis escritores (todos OR IGNORE) e o `motivo` deles decide a
         # prioridade em `sei_integra_fila` (execução, parecer, caso…). Este só reescreve o motivo que é dele.
         con.executemany(
