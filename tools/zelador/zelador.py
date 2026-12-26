@@ -1212,7 +1212,10 @@ def main(argv=None) -> int:
     rel = rodar(perfil, aplicar=a.aplicar, teto_gb=a.teto_gb)
     print(json.dumps({k: v for k, v in rel.items() if k not in ("acoes", "lista_candidatos")},
                      ensure_ascii=False, indent=1))
-    return 0 if rel["status"] in ("ok", "preso_no_vhdx") else 2
+    # 26/12/2026: com o disco em 82% e NENHUM arquivo ainda com a idade mínima, a rotina de hora em hora da VM-2 repetia 5 vezes e
+    # ia à quarentena (3 em 3 h). Não há o que refazer: a hora seguinte olha de novo, e quem cobra o disco é o SLO `disco_livre`.
+    nada_a_fazer = a.se_precisar is not None and rel["status"] == "insuficiente" and not rel["candidatos"]
+    return 0 if nada_a_fazer or rel["status"] in ("ok", "preso_no_vhdx") else 2
 
 
 if __name__ == "__main__":

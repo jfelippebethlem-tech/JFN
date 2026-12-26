@@ -19,15 +19,19 @@ from compliance_agent.aplicacao.estagios import capturar as C
 
 TETO = 3
 PRIORIDADE = 28          # nunca < 26 a volume (faixa das rotinas)
+# 26/12/2026: a conta de capturas era refeita para cada um dos 2 milhões de documentos e a consulta passou dos 180 s (5 tentativas,
+# quarentena). Contada uma vez por processo: 25 s, mesma resposta.
 _SQL = """
-SELECT d.processo, array_agg(d.doc_id) FROM {e}.documentos d
-WHERE NOT coalesce(d.restrito, false)
-  AND EXISTS (SELECT 1 FROM {f}.jobs j WHERE j.tipo = 'capturar' AND j.chave = 'capturar:' || d.processo
-              AND j.estado IN ('feito', 'falhou_efeito') AND j.concluido_em < now() - interval '3 hours')
+WITH feitos AS MATERIALIZED (
+  SELECT substr(j.chave, 10) AS processo FROM {f}.jobs j WHERE j.tipo = 'capturar' AND j.estado IN ('feito', 'falhou_efeito')
+  AND j.concluido_em < now() - interval '3 hours'),
+no_teto AS MATERIALIZED (
+  SELECT a.detalhe->>'processo' AS processo FROM {e}.aquisicao a WHERE a.fonte = %s AND a.criada_em > now() - interval '7 days'
+  GROUP BY 1 HAVING count(*) >= %s)
+SELECT d.processo, array_agg(d.doc_id) FROM feitos JOIN {e}.documentos d USING (processo)
+WHERE NOT coalesce(d.restrito, false) AND NOT EXISTS (SELECT 1 FROM no_teto t WHERE t.processo = d.processo)
   AND NOT EXISTS (SELECT 1 FROM {e}.versoes v WHERE v.processo = d.processo AND v.doc_id = d.doc_id
                   AND v.hash_de = 'binario')
-  AND (SELECT count(*) FROM {e}.aquisicao a WHERE a.fonte = %s AND a.detalhe->>'processo' = d.processo
-       AND a.criada_em > now() - interval '7 days') < %s
 GROUP BY 1 ORDER BY count(*), 1"""
 
 

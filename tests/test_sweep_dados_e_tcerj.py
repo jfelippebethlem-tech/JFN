@@ -72,3 +72,22 @@ def test_rotinas_perguntam_a_pressao_da_esteira_e_nao_a_carga():
                  "refresh_favorecido_resumo.sh"):
         txt = (ROTEIRO.parent / nome).read_text()
         assert "-m compliance_agent.fluxo.governador" in txt and "/proc/loadavg" not in txt, nome
+
+
+def test_grafo_para_no_tempo_e_o_proximo_continua(tmp_path, monkeypatch):
+    """26/12/2026: 420 credores não cabiam em 900 s com a VM-1 cheia; o corte de fora (rc 124) reprovava a rotina inteira."""
+    import sqlite3
+    from types import SimpleNamespace
+
+    from tools import grafo_persistir as G
+    db = tmp_path / "c.db"
+    sqlite3.connect(db).close()
+    feitos, relogio = [], iter(range(0, 1000, 10))
+    monkeypatch.setattr(G, "universo", lambda con, n: con.execute(G._CRIA_MARCA) and [(f"{i:014d}", 1.0) for i in range(9)])
+    monkeypatch.setattr(G, "grafo_do_credor", lambda ro, c: feitos.append(c) or (SimpleNamespace(arestas=[]), {}, {"descartados": {}}))
+    monkeypatch.setattr(G, "salvar_grafo", lambda con, g: dict.fromkeys(("pessoas_novas", "arestas_novas", "arestas_repetidas", "recusadas"), 0))
+    monkeypatch.setattr(G.time, "time", lambda: next(relogio))
+    r = G.persistir(9, db=str(db), max_s=35)
+    assert len(feitos) == 3 == r["credores"] and r["pedidos"] == 9
+    assert sqlite3.connect(db).execute("SELECT count(*) FROM grafo_persistido").fetchone()[0] == 3
+    assert "--max-s 780" in open("tools/sweep_dados.sh", encoding="utf-8").read()

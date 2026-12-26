@@ -77,8 +77,10 @@ passo "sentinela" sentinela 300 sentinela_integridade.log $PY -m tools.sentinela
 # achei" não é "nunca olhei". ~1,9 s por credor sobre 5.615: por isso vai em fatias.
 # SEM FATIA (25/12/2026): a metade 1/2 era da VM-2 e a colheita de lá parou em 24/11 — 4.148 credores (R$ 8,14 bi pagos)
 # ficaram sem grafo e esta metade devolvia «credores 0» todo dia. Agora a VM-1 faz o universo inteiro.
+# PARA SOZINHO aos 780 s (26/12/2026): com a VM-1 cheia os 420 não cabem em 900 s; o corte de fora dava rc 124, a rotina inteira
+# repetia 5 vezes e ia à quarentena, mesmo com cada credor já gravado.
 # Pausa: data/.pause_grafo_persistir.
-passo "grafo persistir" grafo_persistir 900 grafo_persistir.log $PY -m tools.grafo_persistir --limite 420
+passo "grafo persistir" grafo_persistir 900 grafo_persistir.log $PY -m tools.grafo_persistir --limite 420 --max-s 780
 # AGENTE PÚBLICO NO QUADRO SOCIETÁRIO DO PAÍS — uma passada de streaming sobre as 27,6 milhões de
 # linhas do cadastro nacional de sócios (`socios_full.csv.zst`), semeada pelas 251 mil pessoas das
 # folhas que conhecemos. Precisa de rotina porque as DUAS pontas mudam: a folha a cada competência

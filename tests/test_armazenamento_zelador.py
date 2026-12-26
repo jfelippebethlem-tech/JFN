@@ -2440,3 +2440,13 @@ def test_operacao_lenta_nao_segura_a_trava_do_indice(amb, tmp_path, monkeypatch)
     for _ in range(2):                          # refeito a cada ciclo, sem repetir linha
         assert A.indexar_discos(con, maq="t")["hd2"]["arquivos_com_origem"] == 3
     assert con.execute("SELECT COUNT(*) FROM externos WHERE origem='disco:hd2'").fetchone()[0] == 3
+
+
+@pytest.mark.parametrize("status,candidatos,se_precisar,rc", [
+    ("insuficiente", 0, "60", 0), ("insuficiente", 12, "60", 2), ("sem_efeito", 0, "60", 2), ("insuficiente", 0, None, 2),
+    ("abortado", 0, "60", 2), ("ok", 3, "60", 0)])
+def test_disco_alto_sem_nada_na_idade_nao_e_falha_da_rotina(monkeypatch, status, candidatos, se_precisar, rc):
+    """26/12/2026: VM-2 em 82%, 15.501 arquivos com menos de meio dia e nenhum candidato: 5 repetições e quarentena, toda hora."""
+    monkeypatch.setattr(Z, "disco_pct", lambda alvo="/": 82.0)
+    monkeypatch.setattr(Z, "rodar", lambda *a, **k: {"status": status, "candidatos": candidatos})
+    assert Z.main(["--perfil", "vm2", "--aplicar", *(["--se-precisar", se_precisar] if se_precisar else [])]) == rc

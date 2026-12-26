@@ -137,7 +137,7 @@ def grafo_do_credor(con_ro: sqlite3.Connection, cnpj: str):
     return grafo, diag, contato
 
 
-def persistir(limite: int = 200, *, db: str = "", seco: bool = False) -> dict:
+def persistir(limite: int = 200, *, db: str = "", seco: bool = False, max_s: float = 0) -> dict:
     from compliance_agent.reporting.intel_base import _DB
 
     caminho = db or _DB
@@ -151,6 +151,9 @@ def persistir(limite: int = 200, *, db: str = "", seco: bool = False) -> dict:
     try:
         alvos = universo(con, limite)
         for cnpj, valor in alvos:
+            if max_s and time.time() - inicio > max_s:
+                break
+            tot["credores"] += 1
             grafo, _diag, contato = grafo_do_credor(ro, cnpj)
             for a in grafo.arestas:
                 por_tipo[a.tipo] += 1
@@ -170,7 +173,7 @@ def persistir(limite: int = 200, *, db: str = "", seco: bool = False) -> dict:
     finally:
         ro.close()
         con.close()
-    return {"credores": len(alvos), "segundos": round(time.time() - inicio, 1),
+    return {"credores": 0, "pedidos": len(alvos), "segundos": round(time.time() - inicio, 1),
             "por_tipo": dict(por_tipo), **dict(tot)}
 
 
@@ -178,8 +181,9 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--limite", type=int, default=200, help="credores por passada (~1,9 s cada)")
     ap.add_argument("--seco", action="store_true", help="mede sem escrever nada")
+    ap.add_argument("--max-s", type=float, default=0, help="para depois de tantos segundos; o resto fica para a próxima passada")
     a = ap.parse_args()
-    for k, v in persistir(a.limite, seco=a.seco).items():
+    for k, v in persistir(a.limite, seco=a.seco, max_s=a.max_s).items():
         print(f"{k:24s} {v}")
 
 
