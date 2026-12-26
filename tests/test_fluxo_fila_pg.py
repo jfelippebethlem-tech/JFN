@@ -398,3 +398,22 @@ def test_processo_passado_a_frente_leva_a_vez_ate_a_leitura(con):
     assert r["confirmar_ocr:080002/000001/2026"] == 19 < r["ocr:080002/000001/2026"]   # a mesma vaga pesada na VM-2
     assert r["arquivar:080002/000001/2026"] == 60                    # arquivar não é leitura
     assert {v for k, v in r.items() if "000002" in k} == {60}        # urgente comum segue o contrato
+
+
+def test_prioridade_1_nao_passa_a_peca_burocratica(con):
+    """26/12/2026: despacho de encaminhamento, e-mail e certidão de um processo em prioridade 1 seguravam o texto dos demais."""
+    for n, pr in ((1, 1), (2, 3)):
+        p = f"080002/00000{n}/2026"
+        fila.enfileirar(con, "arvore", f"arvore:{p}", {"processo": p}, prioridade=pr)
+        for doc, marca in (("contrato", {"prova": True}), ("anexo", {}), ("email", {"burocratica": True})):
+            fila.enfileirar(con, "texto", f"texto:{p}|{doc}|a", {"processo": p, **marca}, prioridade=60)
+            for tipo in ("ocr", "confirmar_ocr"):
+                fila.enfileirar(con, tipo, f"{tipo}:{p}|{doc}|a", {"processo": p}, prioridade=35)
+        fila.enfileirar(con, "fatos", f"fatos:{p}", {"processo": p}, prioridade=45)
+    r = dict(con.execute("SELECT chave, prioridade FROM jobs WHERE tipo <> 'arvore'").fetchall())
+    p = "080002/000001/2026"
+    for doc in ("contrato", "anexo"):                                # título vago pode ser OB ou medição: herda
+        assert {r[f"{t}:{p}|{doc}|a"] for t in ("texto", "ocr", "confirmar_ocr")} == {1}
+    assert (r[f"texto:{p}|email|a"], r[f"ocr:{p}|email|a"], r[f"confirmar_ocr:{p}|email|a"]) == (60, 35, 35)
+    assert r[f"fatos:{p}"] == 1
+    assert r["texto:080002/000002/2026|email|a"] == 3                # a ordem vale para a prioridade 1

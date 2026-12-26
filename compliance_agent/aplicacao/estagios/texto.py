@@ -826,6 +826,25 @@ def peca_de_prova(titulo) -> bool:
     return bool(_RX_PROVA.search(t)) and not _RX_PROVA_FORA.search(t)
 
 
+# 26/12/2026: dos 3.031 textos que três processos passados à frente puseram em prioridade 1, cerca de 1.241 eram destes. Título
+# vago («Anexo», «Planilha», «Ordem de Serviço») NÃO entra: ali estavam OB, medição e folha de ponto.
+_RX_BUROCRATICA = re.compile(
+    r"^\W*(?:anexo\b[\W\d]*)?(?:despachos?\s+(?:de\s+)?encaminhamento|e-?mails?\b|correio\s+eletr[ôo]nico|certid(?:[ãa]o|[õo]es)\b|"
+    r"certificado\s+de\s+regularidade|cndt\b|check\W?list\b|recibo\s+eletr[ôo]nico\s+de\s+protocolo|"
+    r"termo\s+de\s+(?:encerramento|cancelamento|juntada))", re.I)
+_RX_PROVA_NO_TITULO = re.compile(r"atest|medi[çc]|liquida|pagament|empenho|fatura|nota\s+fiscal|\bNF|\bOBs?\b|contrato|aditivo", re.I)
+
+
+def peca_burocratica(titulo) -> bool:
+    """Encaminhamento, e-mail, certidão, checklist e recibo do protocolo, se o título não fala de despesa. Não herda a prioridade 1."""
+    t = str(titulo or "")
+    return bool(_RX_BUROCRATICA.search(t)) and not _RX_PROVA_NO_TITULO.search(t)
+
+
+def marca_do_titulo(titulo) -> dict:
+    return {"prova": True} if peca_de_prova(titulo) else {"burocratica": True} if peca_burocratica(titulo) else {}
+
+
 def jobs_da_aquisicao(con, aquisicao_id: str) -> list[dict]:
     """O evento `capturar/versao_nova` (uma aquisição do E3) → um job `texto:` por versão binária dela, e pela última
     versão de cada documento do mesmo processo que ainda não tem texto. 22/12/2026: a captura que morria depois de gravar
@@ -840,7 +859,7 @@ def jobs_da_aquisicao(con, aquisicao_id: str) -> list[dict]:
         "t.processo = u.processo AND t.doc_id = u.doc_id AND t.entrada_sha = u.sha256 AND t.tipo IN ('texto_nativo', 'ocr'))) v "
         "LEFT JOIN documentos d ON d.processo = v.processo AND d.doc_id = v.doc_id ORDER BY 1, 2", (aquisicao_id, aquisicao_id)).fetchall()
     return [{"tipo": "texto", "chave": chave_job("texto", p, d, s), "payload": {
-        "processo": p, "doc_id": d, "sha256": s, "estagio": "E4", **({"prova": True} if peca_de_prova(t) else {})}}
+        "processo": p, "doc_id": d, "sha256": s, "estagio": "E4", **marca_do_titulo(t)}}
             for p, d, s, t in linhas]
 
 

@@ -598,15 +598,28 @@ def test_titulo_que_prova_a_despesa(titulo, prova):
     assert T.peca_de_prova(titulo) is prova
 
 
+@pytest.mark.parametrize("titulo,burocratica", [
+    ("Despacho de Encaminhamento de Processo 90000001", True), ("E-mail (1)", True), ("Certidão da União (1)", True),
+    ("Anexo CNDT 3 (1)", True), ("Certificado de Regularidade do FGTS – CRF (1)", True), ("Checklist 90000002", True),
+    ("Recibo Eletrônico de Protocolo 90000003", True), ("Termo de Encerramento de Processo 1", True),
+    ("Despacho de Encaminhamento de Fatura (1)", False), ("E-mail atesto da medição (1)", False),
+    ("Despacho de Formalização de Liquidação de Despesa 1", False), ("Despacho 90000004", False), ("Anexo 3 OB 55 INSS (1)", False),
+    ("Termo de Ajuste de Contas 7 (1)", False), ("Planilha Orçamentária Lote 2 Medição Agosto (1)", False),
+    ("Ordem de Serviço Lote 1 (1)", False), ("Folha de Ponto (1)", False), ("Contrato 1/2024 (1)", False), ("Anexo (1)", False), (None, False)])
+def test_titulo_burocratico_nao_alcanca_o_que_fala_de_despesa(titulo, burocratica):
+    assert T.peca_burocratica(titulo) is burocratica
+    assert T.marca_do_titulo(titulo).get("burocratica", False) is burocratica
+
+
 @precisa_pg
 def test_peca_de_prova_sai_marcada_da_expansao(pg):
     """26/12/2026: 680 mil textos na fila por chegada; o atesto e o contrato esperavam atrás de 157 mil despachos."""
     con, _ = pg
     con.execute("INSERT INTO aquisicao(id, fonte, detalhe) VALUES ('e3:p', 'sei:e3', %s)", (json.dumps({"processo": PROC}),))
-    for d, s, t in (("sei:1", "a1" * 32, "Contrato 1/2024 (1)"), ("sei:2", "b2" * 32, "Despacho (2)"), ("sei:3", "c3" * 32, None)):
+    for d, s, t in (("sei:1", "a1" * 32, "Contrato 1/2024 (1)"), ("sei:2", "b2" * 32, "Despacho de Encaminhamento de Processo 2"), ("sei:3", "c3" * 32, None)):
         con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de, aquisicao_id) VALUES "
                     "(%s, %s, %s, 0, 'sei:e3', 'x', 'binario', 'e3:p')", (PROC, d, s))
         if t:
             con.execute("INSERT INTO documentos(processo, doc_id, titulo, visto_em) VALUES (%s, %s, %s, 'x')", (PROC, d, t))
-    assert {j["payload"]["doc_id"]: j["payload"].get("prova") for j in T.jobs_da_aquisicao(con, "e3:p")} == {
-        "sei:1": True, "sei:2": None, "sei:3": None}
+    marcas = {j["payload"]["doc_id"]: {"prova", "burocratica"} & set(j["payload"]) for j in T.jobs_da_aquisicao(con, "e3:p")}
+    assert marcas == {"sei:1": {"prova"}, "sei:2": {"burocratica"}, "sei:3": set()}

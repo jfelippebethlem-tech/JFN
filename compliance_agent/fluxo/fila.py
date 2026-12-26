@@ -100,7 +100,17 @@ def backoff_s(tentativas: int) -> float:
 # 25/12/2026: processo passado à frente (árvore com prioridade ≤ 30; o contrato é 50 e o urgente chega a 46) perdia a vez na
 # etapa seguinte, que nascia com a do contrato: 416 processos e 10.886 documentos no fim da fila. A cadeia de LEITURA herda.
 PASSADO_A_FRENTE = 30
+# 26/12/2026 (ordem do coordenador): a prioridade 1 não passa ao despacho de encaminhamento, ao e-mail e à certidão (`burocratica` no
+# payload do `texto`, posta na expansão). O OCR e a confirmação do mesmo arquivo não têm o título: olham o job de texto dele.
+SO_PARA_PROVA = 1
 HERDA_DO_PROCESSO = ("capturar", "expandir:texto", "texto", "ocr", "confirmar_ocr", "fatos", "periciar")
+
+
+def _burocratica(con, tipo: str, chave: str, payload: Mapping) -> bool:
+    if tipo == "texto":
+        return bool(payload.get("burocratica"))
+    return tipo in ("ocr", "confirmar_ocr") and con.execute(
+        "SELECT 1 FROM jobs WHERE chave = %s AND payload ? 'burocratica'", (f"texto:{chave.partition(':')[2]}",)).fetchone() is not None
 
 
 def enfileirar(con, tipo: str, chave: str, payload: Mapping | None = None, prioridade: int = 100,
@@ -127,6 +137,9 @@ def enfileirar(con, tipo: str, chave: str, payload: Mapping | None = None, prior
     proc = (payload or {}).get("processo") if tipo in HERDA_DO_PROCESSO and prioridade > PASSADO_A_FRENTE else None
     if proc and (m := con.execute("SELECT prioridade FROM jobs WHERE chave = %s AND prioridade <= %s",
                                   (f"arvore:{proc}", PASSADO_A_FRENTE)).fetchone()):
+        if m[0] <= SO_PARA_PROVA and _burocratica(con, tipo, chave, payload):
+            m = None
+    if proc and m:
         # a captura nasce um degrau à frente: no empate a árvore, mais antiga, tomava as vagas de navegador (45 paradas)
         # a confirmação também: sem o it-campo ela divide com o OCR a única vaga pesada da VM-2, e no empate o OCR, mais
         # antigo, levava todas (25/12/2026: de 10 a 37 por hora para 1 ou 2, com 23 mil na fila)
