@@ -26,7 +26,7 @@ def _material_predominante(itens: list[dict]) -> str | None:
 # 25/12/2026: lia os 5 primeiros arquivos na ordem do PNCP, até 80 mil letras. No pregão 42498600000171-1-000213/2026
 # (R$ 2,04 bilhões, 24 arquivos) entravam declaração e termo de sigilo, e ficavam fora o Termo de Referência, as
 # Especificações Técnicas e a Prova de Conceito, onde mora o direcionamento.
-MAX_ARQUIVOS, MAX_CHARS = 14, 400_000
+MAX_ARQUIVOS = 14
 LIDO_INTEIRO_DESDE = "2026-12-25"
 _PESO = ((9, r"declarac|minuta|modelo|formulario|cadastro|sigilo|confidencial|ata de registro"),
          (1, r"termo de referencia|projeto basico|\btr\b|errata|retifica|esclarecimento|impugna"),
@@ -50,7 +50,7 @@ async def _itens_crus(id_pncp: str) -> list[dict]:
 
 
 async def coletar_um(con, numero_controle_pncp: str) -> dict:
-    docs = await pncp.baixar_documentos(numero_controle_pncp, MAX_ARQUIVOS, MAX_CHARS, ordem=peso_do_arquivo, exigir=True)
+    docs = await pncp.baixar_documentos(numero_controle_pncp, MAX_ARQUIVOS, None, ordem=peso_do_arquivo, exigir=True)
     if any(d.get("falhou") for d in docs):      # fica pendente: metade do edital não é o edital
         raise pncp.PncpIndisponivel(f"{sum(d['falhou'] for d in docs)} de {len(docs)} arquivo(s) não baixaram")
     itens = await _itens_crus(numero_controle_pncp)
@@ -71,7 +71,7 @@ async def coletar_um(con, numero_controle_pncp: str) -> dict:
               material_servico=excluded.material_servico, coletado_em=datetime('now')""",
         (numero_controle_pncp, lic["ano"] if lic else None, lic["orgao_cnpj"] if lic else None,
          lic["objeto"] if lic else None, _material_predominante(itens),
-         lic["valor_estimado"] if lic else None, texto[:400_000],
+         lic["valor_estimado"] if lic else None, texto,
          json.dumps(itens, ensure_ascii=False), disp))
     con.commit()
     return {"verificado": True, "documento_disponivel": disp, "n_chars": len(texto)}

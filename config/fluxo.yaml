@@ -1090,6 +1090,7 @@ rotinas:
     descricao: Íntegra de contratos da Prefeitura
     comando: ['{py}', tools/sweep_integra_contratos_pcrj.py, --limite, '80', --segundos, '1500']
     timeout_s: 1800
+    recursos: [cpu_pesado]      # 26/12/2026: abre todos os arquivos do contrato (sem teto de letras); anexo pesado passa de 1 GB
     agenda:
     - {cron: 50 2 * * *}
     origem: [vm1-cron-sweep-integra-contratos-pcrj-py]

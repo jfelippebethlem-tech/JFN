@@ -314,31 +314,42 @@ async def buscar_itens(id_pncp: str) -> list[dict]:
     return out
 
 
-def _texto_de_pdf(blob: bytes, max_paginas: int = 600, max_chars: int = 400_000) -> str:
-    """Texto do PDF até `max_chars`. 25/12/2026: parava na página 12, e a habilitação, a prova de conceito e as
-    desclassificações das atas ficavam de fora sem aviso. PyMuPDF primeiro (edital de 400 mil letras: >1 min no pypdf)."""
-    def junta(paginas) -> str:
-        partes, total = [], 0
-        for t in paginas:
-            partes.append(t or "")
-            total += len(partes[-1])
-            if total >= max_chars:
-                break
-        return "\n".join(partes)
+def _paginas_de_pdf(blob: bytes) -> list[str]:
+    """Texto de cada página, até a última. PyMuPDF primeiro (edital de 400 mil letras: >1 min no pypdf)."""
     try:
         import pymupdf
 
         with pymupdf.open(stream=blob, filetype="pdf") as d:
-            return junta(d[k].get_text() for k in range(min(len(d), max_paginas)))
+            return [p.get_text() or "" for p in d]
     except (ImportError, RuntimeError, ValueError, TypeError) as exc:
         logger.debug("PyMuPDF não leu o PDF do PNCP (tenta o pypdf): %s", exc)
     try:
         import io
 
         from pypdf import PdfReader
-        return junta(p.extract_text() for p in PdfReader(io.BytesIO(blob)).pages[:max_paginas])
+        return [p.extract_text() or "" for p in PdfReader(io.BytesIO(blob)).pages]
     except Exception:
-        return ""
+        return []
+
+
+def _texto_de_pdf(blob: bytes) -> str:
+    """O PDF inteiro. Parava na página 12 (até 25/12/2026) e depois na 600 ou em 400 mil letras, sem aviso."""
+    return "\n".join(_paginas_de_pdf(blob))
+
+
+def _cortar(texto: str, teto: int | None, blob: bytes = b"") -> tuple[str, dict]:
+    """(texto, registro do corte). Dentro do teto: igual e {}. Cortado: o que ficou de fora vai escrito no fim do texto e no registro."""
+    if teto is None or len(texto) <= teto:
+        return texto, {}
+    reg = {"letras_fora": len(texto) - teto}
+    if blob[:4] == b"%PDF":
+        fim, inteiras, paginas = -1, 0, _paginas_de_pdf(blob)
+        for p in paginas:
+            fim += len(p) + 1
+            inteiras += fim <= teto
+        reg.update(paginas=len(paginas), paginas_fora=len(paginas) - inteiras)
+    pag = f"{reg['paginas_fora']} de {reg['paginas']} páginas e " if "paginas" in reg else ""
+    return texto[:teto] + f"\n[⚠️ TEXTO PARCIAL: {pag}{reg['letras_fora']} letras deste arquivo ficaram fora (limite de leitura).]", reg
 
 
 def _texto_de_docx(blob: bytes) -> str:
@@ -380,7 +391,7 @@ def _extrair_texto(nome: str, blob: bytes) -> str:
     return ""
 
 
-async def baixar_documentos(id_pncp: str, max_arquivos: int = 5, max_chars: int = 80_000, *,
+async def baixar_documentos(id_pncp: str, max_arquivos: int = 5, max_chars: int | None = 80_000, *,
                             ordem=None, exigir: bool = False) -> list[dict]:
     """Baixa os arquivos de uma contratação do PNCP e extrai o texto (PDF/ZIP/DOCX).
 
@@ -402,8 +413,9 @@ async def baixar_documentos(id_pncp: str, max_arquivos: int = 5, max_chars: int 
     return await _ler_arquivos(arquivos, max_arquivos, max_chars)
 
 
-async def _ler_arquivos(arquivos: list[dict] | None, max_arquivos: int, max_chars: int) -> list[dict]:
-    """Baixa e extrai cada arquivo: [{titulo, tipo, url, n_chars, texto, falhou}]. `falhou` separa "não consegui baixar" de
+async def _ler_arquivos(arquivos: list[dict] | None, max_arquivos: int, max_chars: int | None) -> list[dict]:
+    """Baixa e extrai cada arquivo: [{titulo, tipo, url, n_chars, texto, falhou}]; `max_chars` None = tudo. Corte vai escrito no
+    texto e em `letras_fora`/`paginas_fora` (`n_chars` conta só o que é do arquivo). `falhou` separa "não consegui baixar" de
     "baixei e não tem texto": sem ele, queda de rede virava contrato digitalizado ou edital lido inteiro."""
     out: list[dict] = []
     total = 0
@@ -412,7 +424,7 @@ async def _ler_arquivos(arquivos: list[dict] | None, max_arquivos: int, max_char
         if not url:
             continue
         nome = a.get("titulo") or a.get("nomeArquivo") or ""
-        if total >= max_chars:      # 26/12/2026: baixava e abria os anexos seguintes para guardar 0 letra (9 páginas = 763 MB)
+        if max_chars is not None and total >= max_chars:      # 26/12/2026: baixava e abria os anexos seguintes para guardar 0 letra (9 páginas = 763 MB)
             out.append({"titulo": nome, "tipo": a.get("tipoDocumentoNome"), "url": url, "n_chars": 0, "texto": "",
                         "falhou": False, "fora_do_teto": True})
             continue
@@ -424,16 +436,20 @@ async def _ler_arquivos(arquivos: list[dict] | None, max_arquivos: int, max_char
         except (requests.RequestException, rede_segura.RedeBloqueada) as exc:  # rede/timeout/SSRF
             logger.debug("PNCP: falha ao baixar %s: %s", url, exc)
             blob, falhou = b"", True
-        texto = (_extrair_texto(nome, blob) if blob else "")[: max(0, max_chars - total)]
-        total += len(texto)
-        out.append({"titulo": nome, "tipo": a.get("tipoDocumentoNome"), "url": url, "n_chars": len(texto),
-                    "texto": texto, "falhou": falhou})
+        cheio = _extrair_texto(nome, blob) if blob else ""
+        texto, corte = _cortar(cheio, None if max_chars is None else max_chars - total, blob)
+        lidas = len(cheio) - corte.get("letras_fora", 0)
+        total += lidas
+        if corte:
+            logger.warning("PNCP: %s lido em parte: %s", nome or url, corte)
+        out.append({"titulo": nome, "tipo": a.get("tipoDocumentoNome"), "url": url, "n_chars": lidas,
+                    "texto": texto, "falhou": falhou, **corte})
         await asyncio.sleep(0.2)
     return out
 
 
 async def baixar_arquivos_contrato(cnpj: str, ano, seq, *, max_arquivos: int = 10,
-                                   max_chars: int = 120_000) -> list[dict]:
+                                   max_chars: int | None = None) -> list[dict]:
     """Baixa os arquivos do CONTRATO (instrumento assinado) e extrai o texto.
 
     Endpoint distinto do de compras: ``/orgaos/{cnpj}/contratos/{ano}/{seq}/arquivos``. Os
