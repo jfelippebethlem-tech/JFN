@@ -59,6 +59,8 @@ def test_conta_aprovada_depois_sai_e_promessa_de_aprovacao_nao():
     "D.2. Despesas Não Comprovadas pela Entidade R$ 0,00",
     # 030001/119900/2025: desconto na nota do fornecedor, nada a devolver
     "o serviço de maneira não satisfatória, na unidade foi apurada glosa no valor de R$ 1.812,67, com base no Acordo de Níveis de Serviço",
+    # 300001/001933/2025: devolvido por inteiro
+    "E. Saldo a Devolver R$ 611.891,53 G. Devolução Espontânea de Recursos R$ 611.891,53 H. Saldo a Devolver Final (E-G) R$ 0,00",
     "transferirá o valor total de R$ 8.850.000,00 em uma única parcela",
 ])
 def test_controle_negativo_clausula_percentual_e_zero(texto):
@@ -74,3 +76,11 @@ def test_a_mesma_guia_repetida_conta_uma_vez():
 def test_glosa_com_valor_conta_quando_e_de_prestacao_de_contas():
     t = "A análise da prestação de contas do Termo de Fomento resultou em glosa no valor de R$ 25.000,00"
     assert contestacao(t)["conclusivo"] and contestacao(t)["valor"] == 25000.0
+
+
+@pytest.mark.parametrize("texto,valor", [      # 310005/000164/2023 (139832242) e 210002/002856/2024 (128988209)
+    ("O saldo a devolver à concedente, apurado conforme demonstrativo do Anexo II, totaliza R$ 7.156.939,85 (sete milhões", 7156939.85),
+    ("foram identificadas pendências que demandam ressarcimento à conta do convênio (...) Total a devolver: R$ 59.634,48", 59634.48),
+])
+def test_saldo_a_devolver_declarado_ou_cobrado(texto, valor):
+    assert contestacao(texto)["valor"] == valor

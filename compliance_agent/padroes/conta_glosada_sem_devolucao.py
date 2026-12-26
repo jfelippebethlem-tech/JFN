@@ -5,9 +5,10 @@ ORIGEM (leitura dos autos, 26/12/2026):
   · FERJEE × SEEL, SEI-300001/000079/2026, Termo de Fomento 02/2026: relatório 142713805 — "identifica o projeto como
     IRREGULAR, no valor total de R$ 1.014.311,70"; a única guia nos autos (143742849) devolve R$ 207,70;
   · Loterj, SEI-150013/001095/2024, adiantamento: nota de auditoria 128183151 — "saldo não comprovado de R$ 5.657,40",
-    sem recolhimento, com tomada de contas aberta em outro processo.
+    sem recolhimento, com tomada de contas aberta em outro processo;
+  · FUNRIO × DEGASE, SEI-310005/000164/2023: a própria entidade declara saldo a devolver de R$ 7.156.939,85 (139832242).
 
-SINAL: valor em reais que o ÓRGÃO glosou, julgou irregular ou deu por não comprovado, menos as guias de devolução dos
+SINAL: valor em reais glosado, julgado irregular, não comprovado ou declarado «a devolver», menos as guias de devolução dos
 autos e do SIAFE (GD). Falta mais de R$ 1.000,00:
   · forte: decisão de glosa, irregularidade ou dano, com 30 dias ou mais entre ela e a captura do processo;
   · medio: a mesma decisão há menos de 30 dias, ou despesa sem comprovação numa conta PARCIAL (ainda pode ser sanada).
@@ -40,6 +41,8 @@ _DECISAO = [re.compile(p, re.I) for p in (
     r"projeto\s+como\s+irregular,\s+no\s+valor\s+total\s+de\s+" + _V,
     r"ocorrido\s+glosas\s+no\s+(?:montante|valor)\s+(?:total\s+)?de\s+" + _V,
     r"saldo\s+n[ãa]o\s+comprovado\s+de\s+" + _V,
+    r"\btotal\s+a\s+devolver:?\s+" + _V,
+    r"saldo\s+(?:total\s+)?a\s+devolver\s+[àa]\s+concedente(?:,[^.;]{0,90},\s+totaliza)?:?\s+" + _V,
     r"dano\s+ao\s+er[áa]rio\s+(?:apurado\s+)?(?:de|no\s+(?:valor|montante)\s+(?:total\s+)?de)\s+" + _V)]
 # «glosa de R$ X» sozinha é, quase sempre, desconto na nota do fornecedor: só conta perto de prestação de contas de parceria
 _GLOSA = [re.compile(p, re.I) for p in (
@@ -105,7 +108,7 @@ def avaliar(lidos: list[dict], captura=None, devolvido_siafe: float = 0.0) -> di
         return None
     dias = (captura - c["data"]).days if captura and c["data"] else None
     grau = "fraco" if falta <= MINIMO else "forte" if c["conclusivo"] and (dias or 0) >= PRAZO_DIAS else "medio"
-    guia = f"guias de devolução nos autos ou no SIAFE: R$ {C.fmt(devolvido)}" if devolvido else "nenhuma guia de devolução nos autos nem no SIAFE"
+    guia = f"guias de devolução encontradas: R$ {C.fmt(devolvido)}" if devolvido else "nenhuma guia de devolução nos autos lidos"
     return {"grau": grau, "valor_contestado": c["valor"], "valor_devolvido": devolvido, "valor_sem_devolucao": falta,
             "dias_ate_a_captura": dias, "conclusivo": c["conclusivo"], "prova": f"{c['doc']}: “{c['trecho']}” | {guia}",
             "porque": ("O órgão registrou valor glosado, irregular ou sem comprovação e a devolução não aparece no todo. Pode haver "
@@ -128,7 +131,7 @@ def _abater_guias_do_siafe(achados: list[dict]) -> list[dict]:
         dev, obs = devolvido_por_ob(con), C.obs_pagas(con, [a["processo"] for a in achados])
     finally:
         con.close()
-    out = []
+    out, coletadas = [], {ug for _, ug in dev}
     for a in achados:
         gd = round(sum(dev.get((str(o["numero_ob"]).strip(), str(o["ug_emitente"]).strip()), 0.0) for o in obs.get(a["processo"], [])), 2)
         if gd > a["valor_devolvido"]:
@@ -137,6 +140,8 @@ def _abater_guias_do_siafe(achados: list[dict]) -> list[dict]:
                 continue
             a.update(valor_devolvido=gd, valor_sem_devolucao=falta, grau="fraco" if falta <= MINIMO else a["grau"],
                      prova=f"{a['prova']} | SIAFE: R$ {C.fmt(gd)} devolvidos")
+        if ugs := {str(o["ug_emitente"]).strip() for o in obs.get(a["processo"], [])} - coletadas:
+            a["prova"] += f" | guias do SIAFE da UG {', '.join(sorted(ugs))}: INDISPONÍVEL (ainda não coletadas)"
         out.append(a)
     return out
 
