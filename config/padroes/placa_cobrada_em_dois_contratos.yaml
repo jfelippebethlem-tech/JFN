@@ -1,0 +1,23 @@
+id: placa_cobrada_em_dois_contratos
+nome: Mesma placa de carro alugado cobrada no mesmo período em dois contratos
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-420001/003306/2024
+  caso: "SEGOV × Let's Rent a Car: van RTO5H48 medida por 30 dias em março, abril, maio e junho/2024 no contrato 055/2021 (SEI-420001/003297/2024, R$ 8.294,28 por mês) e no 007/2019 (SEI-420001/003306/2024, docs 85026424, 85026447, 85027372 e 85026520, R$ 7.802,04 por mês)"
+norma:
+  - "Lei 4.320/1964, art. 63 (liquidação: verificar o que foi efetivamente fornecido)"
+  - "Lei 8.666/1993, art. 67 (fiscalização), para contrato regido por ela"
+  - "Lei 14.133/2021, art. 117 (fiscalização), só para contrato regido por ela"
+sinal: >
+  Duas linhas de medição com a mesma placa, contratos diferentes, períodos sobrepostos em 2 dias ou mais e valor cobrado
+  maior que zero nas duas. Grau sempre médio: a cobrança repetida é fato da peça; carro inexistente é hipótese.
+explicacoes_inocentes:
+  - "Contrato sucessor, substituição em dias distintos e reserva a custo zero — fora por código"
+  - "Mesmo contrato pago em vários processos e aba velha da planilha colada — fora por código"
+  - "Placa trocada na planilha, com outro carro rodando — não excluído (no caso de origem há sinal disso: a RKE5E98)"
+controle_positivo: SEI-420001/003306/2024 docs 85026424, 85026447, 85027372 e 85026520
+controle_negativo: "RJY5F87 (Detran 038/2020 até 03/12/2025, SEGOV 021/2025 a partir de 05/01/2026); RJL8C89 (aba de 12/2023 colada em planilhas de 2025); QXV1H83 (reserva com fator 0,000000)"
+nao_coberto:
+  - "Medição sem placa por linha, planilha com data em formato americano e contrato que o documento não informa"
+  - "Dois contratos de mesmo número em órgãos diferentes; cobrança de valor idêntico nos dois contratos"
+  - "Placa cobrada sem rastreamento, abastecimento, multa ou vistoria: o acervo só tem esses controles em poucos órgãos"

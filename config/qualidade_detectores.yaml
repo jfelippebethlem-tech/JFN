@@ -5502,6 +5502,35 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.placa_cobrada_em_dois_contratos:
+    modulo: compliance_agent/padroes/placa_cobrada_em_dois_contratos.py
+    simbolo: varrer
+    afirma: Mesma placa de carro alugado cobrada no mesmo período em dois contratos diferentes
+    fonte:
+    - data/sei_arquivo (medições e demonstrativos de fatura) × OB SIAFE
+    grava: data/padroes/placa_cobrada_em_dois_contratos.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_placa_cobrada_em_dois_contratos.py::test_positivo_van_da_segov_em_dois_contratos
+    controle_negativo: tests/test_padrao_placa_cobrada_em_dois_contratos.py::test_negativo_contrato_sucessor
+    hipoteses_inocentes:
+    - hipotese: Contrato sucessor, substituição em dias distintos, mesmo contrato em vários processos e aba velha colada
+      excluida_por: compliance_agent/padroes/placa_cobrada_em_dois_contratos.py:cruzar
+    - hipotese: Carro reserva entregue sem custo
+      excluida_por: compliance_agent/padroes/placa_cobrada_em_dois_contratos.py:_cobrado
+    - hipotese: Placa trocada na planilha, com outro carro rodando de fato
+      excluida_por: null
+    dominio: medições de locação de veículo com placa, período e valor por linha, em texto nativo
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/placa_cobrada_em_dois_contratos.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.preco_de_fonte_unica_interessada:
     modulo: compliance_agent/padroes/preco_de_fonte_unica_interessada.py
     simbolo: varrer
