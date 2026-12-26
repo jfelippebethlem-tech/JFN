@@ -3,7 +3,7 @@
 
 Decisão de 19/11/2026 (o dono delegou: "você que tem que decidir"). "Enviado ao Banco" segue contando como pago
 (a OB está Contabilizada e saiu do Tesouro), EXCETO quando há, em até 10 dias depois, uma OB do MESMO credor, UG,
-valor e processo já confirmada ('Processado e Pago' / 'Enviado Manualmente'): é a reemissão da mesma despesa e
+valor, processo e competência já confirmada ('Processado e Pago' / 'Enviado Manualmente'): é a reemissão da mesma despesa e
 somar as duas conta em dobro. Medido em 19/11/2026: 123 OB · R$ 19.653.969,33 com o mesmo processo (608 · R$ 67,44 mi sem exigir o processo) de 33.920 'Enviado ao Banco',
 R$ 5,33 bi); ex.: UG 070100, 2021OB01446 R$ 17.461.575,28 em 29/12/2021 → 2021OB01486 em 30/12/2021, mesmo processo.
 
@@ -12,6 +12,12 @@ R$ 5,33 bi); ex.: UG 070100, 2021OB01446 R$ 17.461.575,28 em 29/12/2021 → 2021
   caiu de 123 para 51 OB, com o próprio exemplo acima de volta à soma. Sem processo nos dois lados vale a mesma competência.
 - 1ª 'Processado e Pago' com guia de devolução (GD) e 2ª igual de regularização ('OB já encaminhada ao banco' ou 'Paga
   por ofício'): é a mesma despesa. Mesma competência, ou até 10 dias quando o valor só aparece nesse par.
+
+26/12/2026, 2ª volta: SEM guia de devolução a regra derrubava pagamento legítimo (25 das 34 OB). Sem guia e sem regularização,
+só é reemissão quando nada indica outra despesa:
+- competência igual (ALAG, 2026OB01302 de novembro × 01380 de dezembro: dois meses do mesmo contrato) e mesma NL, se houver;
+- credor identificado: «CG…» é credor genérico do SIAFE (prêmio, bolsa, peritos), com vários beneficiários de mesmo valor;
+- só esse par na janela: Viva Rio, 2021OB00871, 00896, 00899 e 00942, R$ 959.720,24 cada, são quatro UPAs (histórico do TFE).
 
 A tabela `ob_reemitida` (ob, ug) é lida por `cruzamentos_intel._ob_paga` (NOT EXISTS) — sem a tabela, regra antiga.
 CLI: python -m compliance_agent.ob_reemitida  (recalcula; derivado `ob_reemitida` da propagação, depois da coleta)
@@ -28,6 +34,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parents[1]
 JANELA_DIAS = 10
 _PAGA_CONFIRMADA = ("Processado e Pago", "Enviado Manualmente")
+_CREDOR_GENERICO = "CG"
 _REGULARIZACAO = ("OB já encaminhada ao banco", "Paga por ofício")
 
 
@@ -38,18 +45,32 @@ def _dia(data: str | None) -> date | None:
         return None
 
 
-def _e_reemissao(a: dict, p: dict, unico: bool, janela: int) -> bool:
-    """`p` é a reemissão de `a` (mesmo credor, UG e valor já garantidos)?"""
+def _mesma_despesa_sem_guia(a: dict, p: dict, obs: list[dict], janela: int) -> bool:
+    """Sem guia nem regularização: mesma competência e NL, credor identificado e nenhuma outra OB igual na janela."""
+    def chave(o: dict) -> tuple:
+        return o["processo"], o["competencia"]
+    if not a["competencia"] or chave(a) != chave(p) or (a["nl"] and p["nl"] and a["nl"] != p["nl"]):
+        return False
+    iguais = [o for o in obs if o["dia"] and abs((o["dia"] - a["dia"]).days) <= janela and chave(o) == chave(a)
+              and o["status_envio"] != "Erro no Pagamento"]
+    return len(iguais) == 2 and not str(a["credor"]).startswith(_CREDOR_GENERICO)
+
+
+def _e_reemissao(a: dict, p: dict, obs: list[dict], janela: int) -> bool:
+    """`p` é a reemissão de `a`? `obs` = todas as OB do mesmo credor, UG e valor."""
     if p["numero_ob"] == a["numero_ob"] or not (a["dia"] and p["dia"]):
         return False
     dias = (p["dia"] - a["dia"]).days
     mesma_comp = bool(a["competencia"]) and a["competencia"] == p["competencia"]
     regularizada = p["tipo_regularizacao"] in _REGULARIZACAO
     if a["devolvida"]:           # 1ª com guia de devolução: só a regularização a substitui, no mesmo exercício
+        unico = sum(o["numero_ob"][:4] == a["numero_ob"][:4] for o in obs) == 2
         return (regularizada and dias >= 0 and a["numero_ob"][:4] == p["numero_ob"][:4]
                 and (mesma_comp or (unico and dias <= janela)))
     if not (0 < dias <= janela or (dias == 0 and regularizada)):
         return False
+    if not (a["gd"] or regularizada):
+        return _mesma_despesa_sem_guia(a, p, obs, janela)
     if a["processo"] or p["processo"]:
         return dias > 0 and a["processo"] == p["processo"]
     return mesma_comp            # 2016–2023: a base não tem processo em nenhuma OB
@@ -58,9 +79,9 @@ def _e_reemissao(a: dict, p: dict, unico: bool, janela: int) -> bool:
 def calcular(con: sqlite3.Connection, janela: int = JANELA_DIAS) -> list[tuple[str, str, float]]:
     """[(numero_ob, ug, valor)] das OB substituídas por outra que pagou a mesma despesa; cada paga substitui uma só."""
     cols = {r[1] for r in con.execute("PRAGMA table_info(ob_orcamentaria_siafe)")}
-    c = {k: f"COALESCE({k},'')" if k in cols else "''" for k in ("processo", "competencia", "gd", "tipo_regularizacao")}
+    c = {k: f"COALESCE({k},'')" if k in cols else "''" for k in ("processo", "competencia", "gd", "tipo_regularizacao", "nl")}
     base = (f"SELECT numero_ob, ug_emitente, credor, valor, data_emissao, status_envio, {c['processo']} processo, "
-            f"{c['competencia']} competencia, {c['gd']} gd, {c['tipo_regularizacao']} tipo_regularizacao "
+            f"{c['competencia']} competencia, {c['gd']} gd, {c['tipo_regularizacao']} tipo_regularizacao, {c['nl']} nl "
             "FROM ob_orcamentaria_siafe WHERE status='Contabilizado' AND valor>0 AND COALESCE(numero_ob,'')<>''")
     primeira = (f"(status_envio='Enviado ao Banco' OR (status_envio='Processado e Pago' AND {c['gd']}<>'' "
                 f"AND {c['tipo_regularizacao']}=''))")
@@ -83,8 +104,7 @@ def calcular(con: sqlite3.Connection, janela: int = JANELA_DIAS) -> list[tuple[s
         for a in ordem:
             if not (a["devolvida"] or a["status_envio"] == "Enviado ao Banco"):
                 continue
-            unico = sum(o["numero_ob"][:4] == a["numero_ob"][:4] for o in ordem) == 2
-            cand = [p for p in pagas if _e_reemissao(a, p, unico, janela)]
+            cand = [p for p in pagas if _e_reemissao(a, p, ordem, janela)]
             if cand:
                 pagas.remove(cand[0])
                 fora.append((a["numero_ob"], ug, valor))

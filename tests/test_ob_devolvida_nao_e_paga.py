@@ -71,13 +71,13 @@ def test_enviado_ao_banco_reemitida_nao_e_paga():
     from compliance_agent import ob_reemitida as RE
     con = sqlite3.connect(":memory:")
     con.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob TEXT, ug_emitente TEXT, credor TEXT, valor REAL, "
-                "processo TEXT, data_emissao TEXT, status TEXT, status_envio TEXT)")
-    linhas = [("2021OB01446", "070100", "X", 100.0, "P1", "29/12/2021", "Contabilizado", "Enviado ao Banco"),
-              ("2021OB01486", "070100", "X", 100.0, "P1", "30/12/2021", "Contabilizado", "Processado e Pago"),
-              ("2021OB00001", "070100", "X", 50.0, "P2", "01/02/2021", "Contabilizado", "Enviado ao Banco"),
-              ("2021OB00002", "070100", "X", 50.0, "P2", "01/03/2021", "Contabilizado", "Processado e Pago"),
-              ("2021OB00003", "070100", "Y", 7.0, "P3", "01/03/2021", "Contabilizado", "Enviado ao Banco")]
-    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?,?,?)", linhas)
+                "processo TEXT, data_emissao TEXT, status TEXT, status_envio TEXT, competencia TEXT)")
+    linhas = [("2021OB01446", "070100", "X", 100.0, "P1", "29/12/2021", "Contabilizado", "Enviado ao Banco", "12/2021"),
+              ("2021OB01486", "070100", "X", 100.0, "P1", "30/12/2021", "Contabilizado", "Processado e Pago", "12/2021"),
+              ("2021OB00001", "070100", "X", 50.0, "P2", "01/02/2021", "Contabilizado", "Enviado ao Banco", "02/2021"),
+              ("2021OB00002", "070100", "X", 50.0, "P2", "01/03/2021", "Contabilizado", "Processado e Pago", "03/2021"),
+              ("2021OB00003", "070100", "Y", 7.0, "P3", "01/03/2021", "Contabilizado", "Enviado ao Banco", "03/2021")]
+    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?,?,?,?)", linhas)
     soma = lambda: con.execute(f"SELECT SUM(valor) FROM ob_orcamentaria_siafe WHERE {CI._ob_paga(con)}").fetchone()[0]
     assert soma() == 307.0                                               # sem a tabela: regra antiga
     assert RE.calcular(con) == [("2021OB01446", "070100", 100.0)]
@@ -104,8 +104,8 @@ def _con_reemissao(linhas):
     con = sqlite3.connect(":memory:")
     con.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob TEXT, ug_emitente TEXT, credor TEXT, valor REAL, "
                 "processo TEXT, data_emissao TEXT, status TEXT, status_envio TEXT, competencia TEXT, gd TEXT, "
-                "tipo_regularizacao TEXT)")
-    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?,'Contabilizado',?,?,?,?)", linhas)
+                "tipo_regularizacao TEXT, nl TEXT)")
+    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?,'Contabilizado',?,?,?,?,?)", [(*x, "")[:11] for x in linhas])
     return con
 
 
@@ -122,13 +122,55 @@ def test_reemissao_sem_processo_na_base_ainda_e_reconhecida():
         # parcela: competência diferente, sem processo → as duas são pagamento
         ("2023OB16694", "261100", "CLARO", 30.0, "", "22/12/2023", "Enviado ao Banco", "01/10/2023", "", ""),
         ("2023OB17419", "261100", "CLARO", 30.0, "", "28/12/2023", "Processado e Pago", "01/11/2023", "", ""),
-        # um só pagamento não cancela duas 'Enviado ao Banco'
+        # três iguais na mesma competência: não dá para saber de qual despesa é cada uma → todas contam
         ("2021OB00010", "296100", "OS", 9.0, "", "09/02/2021", "Enviado ao Banco", "01/02/2021", "", ""),
         ("2021OB00011", "296100", "OS", 9.0, "", "09/02/2021", "Enviado ao Banco", "01/02/2021", "", ""),
         ("2021OB00020", "296100", "OS", 9.0, "", "11/02/2021", "Processado e Pago", "01/02/2021", "", "")])
-    r = {o for o, _, _ in RE.calcular(con)}
-    assert {"2021OB01446", "2023OB01341"} <= r and "2023OB16694" not in r
-    assert len(r & {"2021OB00010", "2021OB00011"}) == 1
+    assert {o for o, _, _ in RE.calcular(con)} == {"2021OB01446", "2023OB01341"}
+
+
+def test_sem_guia_so_derruba_a_mesma_despesa():
+    """26/12/2026, casos da base: sem guia de devolução, 25 de 34 OB «reemitidas» eram outra despesa."""
+    from compliance_agent import ob_reemitida as RE
+    banco, pago = "Enviado ao Banco", "Processado e Pago"
+    p13, inss, alag = "SEI-140001/010985/2026", "SEI-490002/000006/2026", "SEI-180005/000013/2026"
+    con = _con_reemissao([
+        # POSITIVOS: mesmo processo, competência e NL (Maricá e INSS); pessoa física sem processo, dia seguinte
+        ("2026OB01983", "090100", "29131075000193", 13794.24, p13, "22/09/2026", banco, "08/2026", "", "", "2026NL01747"),
+        ("2026OB02071", "090100", "29131075000193", 13794.24, p13, "01/10/2026", pago, "08/2026", "", "", "2026NL01747"),
+        ("2026OB02077", "197100", "29979036021903", 92827.84, inss, "15/12/2026", banco, "12/2026", "", "", "2026NL01272"),
+        ("2026OB02180", "197100", "29979036021903", 92827.84, inss, "23/12/2026", pago, "12/2026", "", "", "2026NL01272"),
+        ("2023OB00706", "053100", "PF", 1354.05, "", "26/07/2023", banco, "01/04/2023", "", ""),
+        ("2023OB00714", "053100", "PF", 1354.05, "", "27/07/2023", pago, "01/04/2023", "", ""),
+        ("2023OB00749", "053100", "PF", 1354.05, "", "28/07/2023", pago, "01/05/2023", "", ""),
+        # NEGATIVOS: ALAG e Dady Ilha, dois meses do mesmo contrato
+        ("2026OB01302", "154300", "41710060000185", 7941.15, alag, "08/12/2026", banco, "11/2026", "", "", "2026NL00637"),
+        ("2026OB01380", "154300", "41710060000185", 7941.15, alag, "17/12/2026", pago, "12/2026", "", "", "2026NL00660"),
+        ("2026OB01156", "227100", "08540992000151", 3103.58, "P", "08/12/2026", banco, "11/2026", "", "", "2026NL00817"),
+        ("2026OB01205", "227100", "08540992000151", 3103.58, "P", "15/12/2026", pago, "12/2026", "", "", "2026NL00871"),
+        # mesma competência, liquidações diferentes: duas notas de mesmo valor
+        ("2026OB00001", "227100", "08540992000151", 10.0, "P", "08/12/2026", banco, "11/2026", "", "", "2026NL00001"),
+        ("2026OB00002", "227100", "08540992000151", 10.0, "P", "09/12/2026", pago, "11/2026", "", "", "2026NL00002"),
+        # credor genérico (CG): prêmio cultural e categoria de edital, vários beneficiários
+        ("2021OB00584", "090100", "CG0006043", 5000.0, "", "13/05/2021", banco, "01/04/2021", "", ""),
+        ("2021OB00596", "090100", "CG0006043", 5000.0, "", "17/05/2021", pago, "01/04/2021", "", ""),
+        ("2026OB00788", "156100", "CG3802977", 100000.0, "Q", "29/09/2026", banco, "09/2026", "", "", "2026NL00556"),
+        ("2026OB00808", "156100", "CG3802977", 100000.0, "Q", "30/09/2026", pago, "09/2026", "", "", "2026NL00556"),
+        # Viva Rio: quatro UPAs, quatro contratos de gestão, o mesmo repasse mensal
+        ("2021OB00871", "296100", "00343941000128", 959720.24, "", "08/02/2021", pago, "01/02/2021", "", ""),
+        ("2021OB00896", "296100", "00343941000128", 959720.24, "", "09/02/2021", banco, "01/02/2021", "", ""),
+        ("2021OB00899", "296100", "00343941000128", 959720.24, "", "09/02/2021", pago, "01/02/2021", "", ""),
+        ("2021OB00942", "296100", "00343941000128", 959720.24, "", "11/02/2021", pago, "01/02/2021", "", "")])
+    assert {o for o, _, _ in RE.calcular(con)} == {"2026OB01983", "2026OB02077", "2023OB00706"}
+
+
+def test_com_guia_a_competencia_diferente_nao_impede():
+    """A guia de devolução prova que o dinheiro voltou: a exigência de competência igual é só para quem não tem guia."""
+    from compliance_agent import ob_reemitida as RE
+    con = _con_reemissao([
+        ("2026OB00010", "100100", "1", 5.0, "P", "01/03/2026", "Enviado ao Banco", "02/2026", "2026GD00001", "", "2026NL00001"),
+        ("2026OB00020", "100100", "1", 5.0, "P", "05/03/2026", "Processado e Pago", "03/2026", "", "", "2026NL00002")])
+    assert {o for o, _, _ in RE.calcular(con)} == {"2026OB00010"}
 
 
 def test_ob_com_guia_de_devolucao_e_regularizada_conta_uma_vez():

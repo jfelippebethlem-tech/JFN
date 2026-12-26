@@ -436,7 +436,8 @@ derivados:
   ob_reemitida:
     nome: OB 'Enviado ao Banco' reemitida e paga (fora do pago — lida por cruzamentos_intel._ob_paga)
     onde: tabela ob_reemitida (compliance.db) · data/ob_reemitida.json
-    # decisão de 19/11/2026: mesma credor/UG/valor/processo com OB confirmada em ≤10 dias = reemissão (123 OB, R$ 19,65 mi)
+    # decisão de 19/11/2026: mesmo credor/UG/valor/processo com OB confirmada em ≤10 dias = reemissão; 26/12/2026: guia
+    # de devolução ou, sem guia, mesma competência e NL, credor identificado e par único (301 OB, R$ 437.592.757,60)
     depende: [siafe_ob]
     comando: ["{py}", "-m", "compliance_agent.ob_reemitida"]
     peso: leve
