@@ -34,6 +34,7 @@ def main(argv: list[str] | None = None) -> int:
     # Tesseract com 1 fio: mesmo texto e bem menos CPU (22/12/2026). Aqui, na porta de todo job: posto só em
     # `ocr_docs._tesseract_ok`, a conferência do OCR escapava (4 fios cada) e a CPU cheia fechava todas as vagas do nó
     os.environ.setdefault("OMP_THREAD_LIMIT", "1")
+    os.environ["JFN_FLUXO_CHAVE"] = str(e["chave"])      # o registro da cota diz de qual processo foi cada chamada
     if e["tipo"].startswith("expandir:"):
         from compliance_agent.fluxo import expandir
         estagio = expandir.ESTAGIO
