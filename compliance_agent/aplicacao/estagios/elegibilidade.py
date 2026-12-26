@@ -218,6 +218,7 @@ DETECTORES: dict[str, dict] = {
     "est.valor_excedido": {"ob_siafe": "execucao", "contrato_tcerj": "universo"},
     "padrao.atesto_antes_do_periodo": {"ob_siafe": "execucao"},
     "padrao.beneficio_para_conta_do_orgao": {"ob_siafe": "universo"},    # o alvo é o benefício pago ao órgão
+    "padrao.consorcio_reparte_diferente": {"ob_siafe": "execucao"},
     "padrao.despesa_estranha_ao_objeto": {"ob_siafe": "execucao"},
     "padrao.gestor_recebe_da_osc": {"ob_siafe": "universo"},
     "padrao.mrosc_atesto_contra_relatorio": {"ob_siafe": "execucao"},
