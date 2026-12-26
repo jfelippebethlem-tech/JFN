@@ -189,6 +189,20 @@ def _natureza_de_repasse(pasta: Path, docs: list[dict]) -> list[str]:
     return sorted(vistas) if vistas and all(_RX_NATUREZA_REPASSE.fullmatch(n) for n in vistas) else []
 
 
+# 26/12/2026: a parceria virou «falta localizar a prestação de contas» com a conta analisada nos autos e reprovada em parte:
+# 300001/003089/2025 (R$ 1.651.248,20 não comprovados, e mais R$ 7.029.470,01 pagos) e 300001/003523/2026 (65,52% comprovados).
+_RX_CONTA_COM_FALTA = re.compile(r"comprova[çc][ãa]o\s+de\s+\d{1,2}(?:,\d+)?\s?%\s+do\s+valor\s+j[áa]\s+repassado|"
+                                 r"despesas\s+n[ãa]o\s+comprovadas\s+pela\s+entidade\s+R\$\s?(?!0,00)[\d.]+,\d\d", re.I)
+
+
+def _conta_com_falta(pasta: Path, docs: list[dict]) -> str:
+    """Documento em que o próprio órgão diz que parte do repasse não foi comprovada, com a frase; '' se nenhum."""
+    for d in docs or []:
+        if m := _RX_CONTA_COM_FALTA.search(_texto_de(pasta, d) or ""):
+            return f"{d.get('titulo') or 'documento'} · «{' '.join(m.group(0).split())}»"
+    return ""
+
+
 def _instrumento_habil(docs: list[dict]) -> str | None:
     """Título da peça que a lei admite no lugar do termo de contrato. `None` se não houver."""
     for d in docs or []:
@@ -752,10 +766,14 @@ def avaliar_pasta(pasta: Path, *, com_llm: bool = False, teto_docs_llm: int | No
                     ach["diz"] = ("repasse à associação de apoio à escola (todas as OBs do processo): não há fornecedor a "
                                   "atestar aqui; falta localizar a prestação de contas da escola")
                 elif (nats := _natureza_de_repasse(pasta, docs)):
-                    ach["gravidade"] = "media"
-                    ach["diz"] = ("repasse, subvenção, descentralização ou adiantamento: não há fornecedor a atestar aqui; "
+                    falta = _conta_com_falta(pasta, docs)
+                    ach["gravidade"] = "alta" if falta else "media"
+                    ach["diz"] = ("repasse com prestação de contas incompleta: o próprio órgão registra que parte do valor já "
+                                  "repassado não foi comprovada; conferir se nova parcela saiu antes do saneamento "
+                                  "(Lei 13.019/2014, art. 48)") if falta else (
+                                  "repasse, subvenção, descentralização ou adiantamento: não há fornecedor a atestar aqui; "
                                   "falta localizar a prestação de contas de quem recebeu (ou a apuração do subsídio)")
-                    ach["apoio"] = "natureza da despesa nos autos: " + ", ".join(nats)
+                    ach["apoio"] = falta or "natureza da despesa nos autos: " + ", ".join(nats)
                 elif _so_concessionaria(numero):
                     ach["gravidade"] = "media"
                     ach["diz"] = ("conta de concessionária de serviço público (todas as OBs do processo): o consumo é medido "

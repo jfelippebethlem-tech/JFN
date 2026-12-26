@@ -115,3 +115,16 @@ def test_dotacao_do_contrato_juntado_nao_e_a_natureza_do_pagamento(monkeypatch):
     outra = "Natureza da Despesa: 3390.39.82"
     assert processo_360._natureza_de_repasse(None, [ob, {"titulo": "Contrato 008/2026", "texto": outra}]) == ["336045"]
     assert processo_360._natureza_de_repasse(None, [ob, {"titulo": "Nota de Liquidação", "texto": outra}]) == []
+
+
+@pytest.mark.parametrize("texto,acha", [
+    ("foi identificada a comprovação de 76,30% do valor já repassado, conforme detalhamento abaixo", True),
+    ("D.2. Despesas Não Comprovadas pela Entidade R$ 1.651.248,20", True),
+    ("D.2. Despesas Não Comprovadas pela Entidade R$ 0,00", False),
+    ("foi identificada a comprovação de 100% do valor já repassado", False),
+    ("a entidade deverá devolver as despesas não comprovadas, na forma da Lei 13.019/2014", False),       # cláusula
+])
+def test_repasse_com_conta_reprovada_em_parte_nao_fica_brando(monkeypatch, texto, acha):
+    monkeypatch.setattr(processo_360, "_texto_de", lambda pasta, d, teto=None: d["texto"])
+    r = processo_360._conta_com_falta(None, [{"titulo": "Despacho", "texto": "x"}, {"titulo": "Pronunciamento", "texto": texto}])
+    assert bool(r) is acha and (not acha or r.startswith("Pronunciamento"))
