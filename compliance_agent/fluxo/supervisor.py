@@ -612,7 +612,13 @@ class Supervisor:
         if not self.filhos or time.monotonic() - self._renovado_em < self.renovar_a_cada_s:
             return 0
         self._renovado_em = time.monotonic()
-        minhas = fila.heartbeats(self.con, [f.job.ficha for f in self.filhos], self.prazo_s)
+        fichas = {f.job.ficha for f in self.filhos}
+        minhas = fila.heartbeats(self.con, fichas, self.prazo_s)
+        if fora := fichas - minhas:
+            voltaram = fila.retomar(self.con, self.no, fora, self.prazo_s)
+            if voltaram:
+                log.warning("posse vencida e retomada (ninguém pegou): %d de %d filho(s)", len(voltaram), len(fora))
+            minhas |= voltaram
         for f in list(self.filhos):
             if f.job.ficha not in minhas:
                 log.warning("lease perdido: %s (ficha %s) — filho morto", f.job.chave, f.job.ficha)
@@ -801,8 +807,8 @@ class Supervisor:
             r["planejador"] = planejador.ciclo(self.con, self.grafo, self.contrato, self.terminais,
                                                self.nos_esperados, self.dividas, bloqueados,
                                                saude_a_cada_s=self.saude_a_cada_s)
+        r["leases_perdidos"] = self._renovar()          # antes de colher: quem terminou com a posse vencida seria recusado
         r["colhidos"] = self._colher()
-        r["leases_perdidos"] = self._renovar()
         m = self.medir()
         ocupados = self._ocupados()
         vagas = vagas_do_no(self.slots)
@@ -926,7 +932,9 @@ class Supervisor:
         return self._drenando() and all(
             (poucas and f in pericias)
             or (f.inicio > pedido and agora - f.inicio >= LONGO_S and not gasta_cota(f.job))
-            or (agora - pedido >= DRENO_S and recomeca_sem_perda(f.job)) for f in self.filhos)
+            or (agora - pedido >= DRENO_S and recomeca_sem_perda(f.job)
+                # a conferência leva segundos e fecha trabalho já feito: matá-la refaz o job inteiro
+                and not (getattr(f, "fase", "") == "conferir" and agora - f.inicio < DRENO_S)) for f in self.filhos)
 
     def encerrar_filhos(self, motivo: str = "supervisor parado (SIGTERM)") -> int:
         """Mata os filhos vivos e devolve os jobs à fila já (sem esperar o lease vencer). Fora do handler de sinal."""

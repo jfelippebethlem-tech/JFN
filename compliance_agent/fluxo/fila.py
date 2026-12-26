@@ -371,6 +371,21 @@ def heartbeats(con, fichas: Iterable[int], prazo_s: float = 300.0) -> set[int]:
         (float(prazo_s), fichas)).fetchall()}
 
 
+def retomar(con, no: str, fichas: Iterable[int], prazo_s: float = 300.0) -> set[int]:
+    """Devolve a posse a quem a perdeu SÓ pelo prazo: a ficha é a mesma (ninguém reservou depois) e nada mais mexeu no job.
+    26/12/2026, it-campo: a máquina congelou 3 min sem memória, as posses de 120 s venceram e, ao voltar, o supervisor matou
+    ~35 filhos vivos cujos jobs ainda estavam parados na fila."""
+    fichas = sorted(set(fichas))
+    if not fichas:
+        return set()
+    return {r[0] for r in con.execute(
+        "UPDATE jobs SET estado = 'reservado', dono = %s, heartbeat_em = now(), prazo = now() + make_interval(secs => %s), "
+        "concluido_em = NULL, erro_tipo = NULL, erro_resumo = NULL WHERE ficha = ANY(%s) AND ("
+        "(estado = 'reservado' AND dono = %s AND prazo < now()) OR (estado IN ('fila', 'quarentena') AND "
+        "erro_tipo = 'lease_vencido' AND erro_resumo = 'lease vencido com ' || %s)) RETURNING ficha",
+        (no, float(prazo_s), fichas, no, no)).fetchall()}
+
+
 _POSSE = "ficha = %s AND estado = 'reservado' AND prazo >= now()"
 
 

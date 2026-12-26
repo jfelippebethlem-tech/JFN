@@ -77,6 +77,12 @@ def test_pressao_com_memoria_sobrando_nao_mata_job():
     assert m.mem_disp_pct == 25.0
 
 
+def test_quem_manda_matar_por_memoria_nao_lanca_nada():
+    """26/12/2026, it-campo 01h35: 10 textos e uma perícia lançados com 12% de memória e ordem de matar; o nó congelou."""
+    d = G.decidir(G.Medida(mem_full=8.3, mem_some=9.0, mem_disp_pct=12.6), BASE)
+    assert d.acao == "matar" and not any(d.livres.values())
+
+
 def test_memoria_full_acima_de_5_pede_matar():
     assert G.decidir(G.Medida(mem_full=5.1), BASE).acao == "matar"
     assert G.decidir(G.Medida(mem_full=5.0), BASE).acao is None

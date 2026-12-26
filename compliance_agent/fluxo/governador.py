@@ -337,6 +337,9 @@ def decidir(m: Medida, base: Mapping[str, int], ocupados: Mapping[str, int] | No
     elif m.mem_full > MEM_FULL_MATAR:
         acao = "matar"
         motivos.append(f"mem full {m.mem_full:.1f} > {MEM_FULL_MATAR:.0f}")
+        # 26/12/2026, it-campo 01h35: com 12% de memória e esta mesma decisão, 10 textos e uma perícia foram lançados em 5 s
+        # (só o pesado estava fechado); 1 min depois restavam 2,7% e o nó congelou por 3 min. Quem manda matar não lança
+        livres = dict.fromkeys(livres, 0)
     elif estado == "contido" and contido_seguidas + 1 >= LEITURAS_PARA_SUSPENDER:
         acao = "suspender"
     return Decisao(estado=estado, livres=livres, acao=acao, motivos=motivos)

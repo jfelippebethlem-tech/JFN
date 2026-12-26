@@ -636,6 +636,50 @@ def test_laco_preso_nao_mata_trabalho_vivo(con, esquema_tmp, caplog):
 
 
 @precisa_pg
+@pytest.mark.parametrize("recuperado", [True, False])
+def test_posse_vencida_no_congelamento_e_retomada(con, esquema_tmp, recuperado):
+    """26/12/2026: o it-campo congelou 3 min sem memória e, ao voltar, matou ~35 filhos vivos que ninguém tinha pegado."""
+    import time
+    for n in ("a", "b"):
+        fila.enfileirar(con, "eco", f"eco:{n}")
+    sup = _sup(esquema_tmp, prazo_s=60.0)
+    mortos = []
+    sup._matar = lambda f: mortos.append(f.job.chave)
+    try:
+        for _ in range(2):
+            f = S.Filho.__new__(S.Filho)
+            f.job = fila.reservar_lote(con, "teste", {"cpu_leve": 1}, 0.2, maximo=1)[0]
+            f.unidade, f.pasta = None, "/nao/existe"
+            sup.filhos.append(f)
+        time.sleep(0.4)
+        if recuperado:
+            assert fila.recuperar_vencidos(con) == 2
+            con.execute("UPDATE jobs SET disponivel_em = now() WHERE chave = 'eco:b'")
+            outra = fila.reservar_lote(con, "outro", {"cpu_leve": 1}, 60, maximo=1)[0]      # este, outro nó pegou
+            assert outra.chave == "eco:b"
+        sup._encerrar = sup.filhos.remove
+        assert sup._renovar() == (1 if recuperado else 0)
+        assert mortos == (["eco:b"] if recuperado else [])
+        assert fila.heartbeats(con, [f.job.ficha for f in sup.filhos], 60) == {f.job.ficha for f in sup.filhos}
+    finally:
+        sup.filhos.clear()
+        sup.fechar()
+
+
+def test_recarga_espera_a_conferencia_que_esta_no_fim():
+    import time as _t
+    from types import SimpleNamespace as NS
+    ocr = fila.Job(1, "ocr", "o:1", 1, {"estagio": "E5"}, ["cpu_pesado"], 1, 5, None, None)
+    sup = S.Supervisor.__new__(S.Supervisor)
+    agora = _t.monotonic()
+    sup._recarga_ate = agora - 2 * S.DRENO_S + S.RECARGA_MAX_S
+    sup.filhos = [NS(job=ocr, inicio=agora - 5, fase="conferir")]
+    assert not sup.recarga_pronta()
+    sup.filhos = [NS(job=ocr, inicio=agora - S.DRENO_S - 1, fase="conferir")]      # conferência presa não segura o nó
+    assert sup.recarga_pronta()
+
+
+@precisa_pg
 def test_recarga_pendente_nao_pega_rotina_longa_nova(con, esquema_tmp):
     """23/12/2026: zelador e inventário se revezavam no it-campo e seguravam a troca de código por mais de 1 h."""
     fila.enfileirar(con, "eco", "eco:curto")
