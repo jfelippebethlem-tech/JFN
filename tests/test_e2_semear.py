@@ -181,3 +181,15 @@ def test_contratacao_direta_sem_pagamento_proprio_e_pedida(monkeypatch):
     g = type("G", (), {"contrato_do_estagio": lambda s, e: contrato, "payload_do_estagio": lambda s, e: {"estagio": e}})()
     assert E.semear_tac(None, g, alvos, "contratos_siga") == 2
     assert vistos[0] == ("arvore:030001/000002/2024", "contratos_siga", E.PRIORIDADE_TAC)
+
+
+def test_origem_que_a_pericia_declarou_faltar_e_pedida():
+    """26/12/2026: 449 processos de origem citados em 285 laudos como «sem acervo capturado» nunca tinham sido pedidos."""
+    from tools import e2_semear as E
+
+    class Pg:
+        def execute(self, sql, args=()):
+            assert "l.vigente" in sql and "'sem acervo capturado'" in sql
+            return iter([("SEI-080001/007247/2021", "a"), ("080001/007247/2021", "b"), ("SEI-080001/007247/2021", "a"),
+                         ("SEI-150001/000060/2025", "a"), ("SEI-030029/000877/2024", "c"), (None, "d")])
+    assert E.origens_sem_job(Pg(), {"030029/000877/2024"}) == [("080001/007247/2021", 2.0), ("150001/000060/2025", 1.0)]

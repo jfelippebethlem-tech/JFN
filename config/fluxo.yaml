@@ -352,6 +352,19 @@ rotinas:
     - {cron: '20 5 * * *'}
     origem: [novo-20261226-diretas]
     efeito: {descricao: 'processos de contratação direta na fila como arvore:<processo>', log_contem: 'e2_semear: semeados [0-9]+ de [0-9]+ \(contrata'}
+  e2_semear_origens:
+    estagio: E2
+    descricao: 'Processos de origem que a perícia declarou «sem acervo capturado» e ninguém pediu viram jobs arvore:<processo>, dos mais citados aos menos, idempotente pela chave'
+    comando: ['{py}', -m, tools.e2_semear, --origens]
+    recursos: [cpu_leve]
+    nos: [vm1]
+    timeout_s: 900
+    volta: {nos: [], nota: 'sem volta: o compliance.db só existe na VM-1'}
+    nota: 'O E11 só pede a árvore do processo periciado. Medido em 26/12/2026: 449 origens, citadas em 285 laudos, nunca pedidas.'
+    agenda:
+    - {cron: '35 5 * * *'}
+    origem: [novo-20261226-origens]
+    efeito: {descricao: 'processos de origem na fila como arvore:<processo>', log_contem: 'e2_semear: semeados [0-9]+ de [0-9]+ \(origem'}
   e1_eventos:
     estagio: E1
     descricao: 'E1 → estágios nativos (O9.0): emite coleta/ob_nova (OB emitida nova, por processo SEI-RJ), coleta/fonte_mudou (unidade do E9 cuja tabela mudou) e coleta/conferidos (veredito novo da triagem) a partir da coleta legada'
