@@ -192,11 +192,14 @@ def _natureza_de_repasse(pasta: Path, docs: list[dict]) -> list[str]:
 # 26/12/2026: a parceria virou «falta localizar a prestação de contas» com a conta analisada nos autos e reprovada em parte:
 # 300001/003089/2025 (R$ 1.651.248,20 não comprovados, e mais R$ 7.029.470,01 pagos) e 300001/003523/2026 (65,52% comprovados).
 _RX_CONTA_COM_FALTA = re.compile(r"comprova[çc][ãa]o\s+de\s+\d{1,2}(?:,\d+)?\s?%\s+do\s+valor\s+j[áa]\s+repassado|"
-                                 r"despesas\s+n[ãa]o\s+comprovadas\s+pela\s+entidade\s+R\$\s?(?!0,00)[\d.]+,\d\d", re.I)
+                                 r"despesas\s+n[ãa]o\s+comprovadas\s+pela\s+entidade\s+R\$\s?(?!0,00)[\d.]+,\d\d|"
+                                 # 300001/000079/2026 (R$ 1.014.311,70 de R$ 8.850.000,00) e 150013/001095/2024 (tomada de contas)
+                                 r"(?:ocorrido\s+glosas\s+no\s+montante|projeto\s+como\s+irregular,\s+no\s+valor\s+total)\s+de\s+"
+                                 r"R\$\s?(?!0,00)[\d.]+,\d\d|sindic[âa]ncia\s+que\s+apurou\s+danos?\s+ao\s+er[áa]rio", re.I)
 
 
 def _conta_com_falta(pasta: Path, docs: list[dict]) -> str:
-    """Documento em que o próprio órgão diz que parte do repasse não foi comprovada, com a frase; '' se nenhum."""
+    """Documento em que o próprio órgão registra valor não comprovado, glosa ou dano, com a frase; '' se nenhum."""
     for d in docs or []:
         if m := _RX_CONTA_COM_FALTA.search(_texto_de(pasta, d) or ""):
             return f"{d.get('titulo') or 'documento'} · «{' '.join(m.group(0).split())}»"
@@ -768,9 +771,9 @@ def avaliar_pasta(pasta: Path, *, com_llm: bool = False, teto_docs_llm: int | No
                 elif (nats := _natureza_de_repasse(pasta, docs)):
                     falta = _conta_com_falta(pasta, docs)
                     ach["gravidade"] = "alta" if falta else "media"
-                    ach["diz"] = ("repasse com prestação de contas incompleta: o próprio órgão registra que parte do valor já "
-                                  "repassado não foi comprovada; conferir se nova parcela saiu antes do saneamento "
-                                  "(Lei 13.019/2014, art. 48)") if falta else (
+                    ach["diz"] = ("repasse ou adiantamento com a conta contestada nos autos: o próprio órgão registra valor não "
+                                  "comprovado, glosado ou dano apurado; conferir a devolução e se nova parcela saiu antes do "
+                                  "saneamento") if falta else (
                                   "repasse, subvenção, descentralização ou adiantamento: não há fornecedor a atestar aqui; "
                                   "falta localizar a prestação de contas de quem recebeu (ou a apuração do subsídio)")
                     ach["apoio"] = falta or "natureza da despesa nos autos: " + ", ".join(nats)
