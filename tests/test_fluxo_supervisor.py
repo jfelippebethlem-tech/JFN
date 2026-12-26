@@ -789,8 +789,8 @@ def test_commit_que_o_supervisor_nao_carrega_nao_para_o_no(monkeypatch):
     novo e já roda a árvore nova; o yaml recarrega a quente. Só módulo carregado aqui (ou o que não se sabe) pede a recarga."""
     sup = S.Supervisor.__new__(S.Supervisor)
     monkeypatch.setattr(S.Supervisor, "_versao", staticmethod(lambda: "bbb2222"))
-    for mudou, recarrega in ((["tools/e2_semear.py", "config/fluxo.yaml", "tests/test_x.py"], False), ([], False), (None, True),
-                             (["tools/e2_semear.py", "compliance_agent/fluxo/fila.py"], True), (["config/propagacao.yaml"], True)):
+    for mudou, recarrega in ((["tools/arquivo_que_ninguem_importa.py", "config/fluxo.yaml", "tests/test_x.py"], False), ([], False), (None, True),
+                             (["tools/arquivo_que_ninguem_importa.py", "compliance_agent/fluxo/fila.py"], True), (["config/propagacao.yaml"], True)):
         sup._recarga_ate, sup.versao, sup._ultima_versao = None, "aaa1111", 0.0
         monkeypatch.setattr(S, "_mudou_entre", lambda a, b, m=mudou: m)
         r = sup.recarregar_se_codigo_mudou()
