@@ -447,7 +447,7 @@ def registrar(con, processo: str, lido: dict, ctx: Contexto, lente: list[str]) -
     estado = DOC_NOVO if falta else (SEM_MUDANCA if igual else SEM_DOC_NOVO)
     em = time.strftime("%Y-%m-%d %H:%M:%S")
     linhas = [{"doc_id": k, "i": i, "titulo": d.get("t", ""), "id_documento": id_documento(d),
-               "restrito": bool(d.get("restrito")), **{c: d[c] for c in ("data", "unidade") if d.get(c)}} for i, (k, d) in enumerate(zip(ids, docs))]
+               "restrito": bool(d.get("restrito")), **{c: d[c] for c in ("data", "unidade", "hipotese", "sem_chave") if d.get(c)}} for i, (k, d) in enumerate(zip(ids, docs))]
     with con.transaction():
         con.execute(_INS_LEIT, (processo, h, len(ids), json.dumps(ids), json.dumps(linhas, ensure_ascii=False),
                                 json.dumps(lido["relacionados"]), lido["via"], lido["paginas"], ctx.no,

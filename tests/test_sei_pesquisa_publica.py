@@ -145,3 +145,32 @@ def test_documento_que_nao_veio_leva_o_motivo(tmp_path):
     docs = json.loads((nav.capturar("080002/000001/2026", {}, tmp_path) / "manifest.json").read_text())["docs"]
     assert [d.get("motivo") for d in docs[:3]] == [None, PP.VAZIO, "OSError: rede caiu"]
     assert docs[3]["motivo"].startswith("não tentado")           # não conta como tentativa em `irrecuperaveis`
+
+
+_CHAVE = ('<img src="imagens/sei_chave_restrito.svg" style="vertical-align: middle;" '
+          'title="Acesso Restrito. &#13Informação Pessoal (Art. 31 da Lei nº 12.527/2011)">')
+
+
+def _tabela(*celulas):
+    return ('<table id="tblDocumentos">' + "".join(
+        f'<tr class="infraTrClara"><td class="no-print">&nbsp;</td><td align="center">{c}</td><td align="center">{t}</td>'
+        f'<td align="center">19/12/2024</td><td align="center">19/12/2024</td><td align="center"><a>FAPERJ/DEPFINANC</a></td>'
+        f'<td class="colunaAcoes"></td></tr>' for c, t in celulas) + "</table>")
+
+
+def test_a_marca_de_restrito_guarda_a_hipotese_legal_e_separa_o_que_so_nao_tem_link():
+    """26/12/2026: 31.965 peças marcadas restritas sem dizer quem marcou. A página traz a chave com a hipótese."""
+    a = PP.ler_arvore(_tabela((f"<span>89866282</span>{_CHAVE}", "Nota de Empenho Original - NE"), ("<span>149696548</span>", "Despacho")))
+    chave, nascendo = (PP._doc_arvore(d) for d in a.documentos)
+    assert chave["restrito"] and chave["hipotese"] == "Acesso Restrito. Informação Pessoal (Art. 31 da Lei nº 12.527/2011)"
+    assert nascendo["restrito"] and "hipotese" not in nascendo and nascendo["sem_chave"]
+
+
+def test_processo_anexado_e_relacionado_e_nao_documento_restrito():
+    """080002/003353/2024: a linha do anexado tem link de processo; entrava como documento «restrito» e ninguém lia o anexado."""
+    linha = ("""<a onclick="window.open('md_pesq_processo_exibir.php?32Rs,,');" title="Administrativo">SEI-080002/003919/2025</a>""",
+             "Administrativo: Elaboração de Correspondência Interna")
+    a = PP.ler_arvore(_tabela(linha, (f"<span>77359829</span>{_CHAVE}", "Despacho")))
+    assert [d.numero for d in a.documentos] == ["77359829"] and a.anexados == ["080002/003919/2025"]
+    nav = PP.NavegadorPublico(sessao=object(), consultar_fn=lambda s, p: (PP.SO_ARVORE, a))
+    assert nav.arvore("080002/003353/2024", 0).relacionados == ["080002/003919/2025"]
