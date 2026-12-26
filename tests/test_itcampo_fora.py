@@ -121,6 +121,7 @@ def test_os_outros_que_so_o_itcampo_tem_saem_da_frente_juntos(con, pg):  # noqa:
     esperam = {c for (c,) in con.execute("SELECT chave FROM jobs WHERE disponivel_em > now() + interval '50 minutes'")}
     assert esperam == {"ocr:a1", "ocr:c3", "ocr:legado"}                                  # e5: sem notícia, tenta
     assert con.execute("SELECT max(tentativas) FROM jobs").fetchone()[0] == 0
+    assert [r[0] for r in con.execute("SELECT prioridade FROM jobs WHERE chave LIKE 'ocr:__' ORDER BY chave")] == [30, 31, 32, 33, 34]   # volta no mesmo degrau
     assert fila.reservar(con, "vm3", {"cpu_leve": 1}).chave == "ocr:b2"
 
 

@@ -808,21 +808,40 @@ ESTAGIO = Estagio(handler=_handler, efeito=_efeito, recursos=["cpu_leve"], prior
                   volta={"nos": ["vm1"], "nota": "CPU leve: VM-2 e VM-1"})
 
 
+# 26/12/2026: título da peça que prova a despesa. Com 680 mil textos por ordem de chegada, contrato e atesto esperavam atrás de
+# 157 mil despachos de encaminhamento. A expansão marca `prova` no payload; quem sobe a prioridade é uma regra só
+# (tools/priorizar_urgentes.adiantar_provas, na VM-1), porque só lá se sabe se o processo tem OB paga.
+_RX_PROVA = re.compile(
+    r"^\W*(?:(?:anexo|sei|c[óo]pia|extrato)\b(?:\s+d[eoa]\b)?|primeiro|segundo|terceiro|quarto|quinto)?[\W\dªº]*(?:"
+    r"(?:termo\s+(?:de\s+)?)?(?:aditivo|aditamento)\b|contrato\b(?!\s+social)|atest(?:o|e|ado|a[çc][ãa]o)\b|"
+    r"(?:(?:boletim|planilha|folha|relat[óo]rio|mem[óo]ria|laudo)\s+(?:de\s+)?)?[\W\dªº]*medi[çc][ãa]o\b|"
+    r"notas?\s+fisca(?:l|is)\b|nfs?-?e?\b|danfe\b|notas?\s+de\s+(?:empenho|liquida[çc][ãa]o)\b|ordem\s+banc[áa]ria\b|ob\b|"
+    r"parecer\b|termo\s+de\s+refer[êe]ncia\b|relat[óo]rio\s+(?:de\s+)?fiscaliza)", re.I)
+_RX_PROVA_FORA = re.compile(r"capacidade|regularidade|minuta|disponibilidade|cancelamento|\bsaldo\b", re.I)
+
+
+def peca_de_prova(titulo) -> bool:
+    """Contrato, aditivo, atesto, medição, nota fiscal, empenho, liquidação, OB, parecer, termo de referência ou fiscalização."""
+    t = str(titulo or "")
+    return bool(_RX_PROVA.search(t)) and not _RX_PROVA_FORA.search(t)
+
+
 def jobs_da_aquisicao(con, aquisicao_id: str) -> list[dict]:
     """O evento `capturar/versao_nova` (uma aquisição do E3) → um job `texto:` por versão binária dela, e pela última
     versão de cada documento do mesmo processo que ainda não tem texto. 22/12/2026: a captura que morria depois de gravar
     as versões e antes do evento deixava os documentos sem texto para sempre — a seguinte via «nada mudou» (32 mantidos),
     não ganhava versão nenhuma, a expansão dava 0 job com «feito», e a leitura (E8) esperava um texto que ninguém faria."""
     linhas = con.execute(
+        "SELECT v.processo, v.doc_id, v.sha256, d.titulo FROM ("
         "SELECT processo, doc_id, sha256 FROM versoes WHERE aquisicao_id = %s AND hash_de = 'binario' UNION "
         "SELECT u.processo, u.doc_id, u.sha256 FROM (SELECT DISTINCT ON (doc_id) processo, doc_id, sha256 FROM versoes "
         "WHERE processo = (SELECT detalhe->>'processo' FROM aquisicao WHERE id = %s) AND hash_de = 'binario' "
         "ORDER BY doc_id, vista_em DESC, sha256) u WHERE NOT EXISTS (SELECT 1 FROM transformacao t WHERE "
-        "t.processo = u.processo AND t.doc_id = u.doc_id AND t.entrada_sha = u.sha256 AND t.tipo IN ('texto_nativo', 'ocr')) "
-        "ORDER BY 1, 2", (aquisicao_id, aquisicao_id)).fetchall()
-    return [{"tipo": "texto", "chave": chave_job("texto", p, d, s), "payload": {"processo": p, "doc_id": d,
-                                                                                "sha256": s, "estagio": "E4"}}
-            for p, d, s in linhas]
+        "t.processo = u.processo AND t.doc_id = u.doc_id AND t.entrada_sha = u.sha256 AND t.tipo IN ('texto_nativo', 'ocr'))) v "
+        "LEFT JOIN documentos d ON d.processo = v.processo AND d.doc_id = v.doc_id ORDER BY 1, 2", (aquisicao_id, aquisicao_id)).fetchall()
+    return [{"tipo": "texto", "chave": chave_job("texto", p, d, s), "payload": {
+        "processo": p, "doc_id": d, "sha256": s, "estagio": "E4", **({"prova": True} if peca_de_prova(t) else {})}}
+            for p, d, s, t in linhas]
 
 
 _SEM_TEXTO = ("NOT EXISTS (SELECT 1 FROM transformacao t WHERE t.processo = u.processo AND t.doc_id = u.doc_id AND "

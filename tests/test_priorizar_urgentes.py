@@ -172,3 +172,23 @@ def test_pericia_livre_passa_a_leitura_nova_e_a_que_espera_nao(con):  # noqa: F8
     con.execute("UPDATE jobs SET erro_resumo = 'esperando texto: x' WHERE chave = 'fatos:sem_texto'")
     assert PU.adiantar_leitura_com_pericia_a_espera(con) == 1
     assert con.execute("SELECT prioridade FROM jobs WHERE chave = 'fatos:espera'").fetchone()[0] == PU.PRIORIDADE_PERICIA_LIVRE + 1
+
+
+def test_prova_de_processo_pago_sobe_e_so_ela(con):
+    """26/12/2026: contrato, atesto, medição e OB de processo pago vêm logo abaixo do que serve perícia pronta (3 a 20)."""
+    for chave, proc, pr, extra in (("pago", "p1", 60, {"prova": True}), ("quase", "p1", 34, {"prova": True}), ("frente", "p1", 5, {"prova": True}),
+                                   ("despacho", "p1", 60, {}), ("sem_ob", "p2", 60, {"prova": True})):
+        fila.enfileirar(con, "texto", f"texto:{chave}", {"processo": proc, **extra}, prioridade=pr)
+    assert PU.adiantar_provas(con, {"p1"}) == 2
+    assert [_pr(con, f"texto:{c}") for c in ("pago", "quase", "frente", "despacho", "sem_ob")] == [21, 21, 5, 60, 60]
+    assert PU.adiantar_provas(con, {"p1"}) == 0
+
+
+def test_quase_pronto_nao_rebaixa_quem_ja_esta_a_frente(con):
+    """A faixa 30–36 era gravada com «diferente de»: o texto posto em 21 (ou 3) voltava para 30 na rodada seguinte."""
+    fila.enfileirar(con, "fatos", "fatos:p", {"processo": "p"}, prioridade=45)
+    for chave, pr in (("prova", 21), ("mao", 3), ("comum", 60), ("outra_faixa", 36)):
+        fila.enfileirar(con, "texto", f"texto:{chave}", {"processo": "p"}, prioridade=pr)
+    assert PU.adiantar_quase_prontos(con) == 2
+    assert [_pr(con, f"texto:{c}") for c in ("prova", "mao", "comum", "outra_faixa")] == [21, 3, 31, 31]
+    assert PU.PRIORIDADE_PROVA < PU.FAIXA_QUASE_PRONTO

@@ -37,8 +37,8 @@ DB = RAIZ / "data" / "compliance.db"
 VALOR_ALTO = 1_000_000.00
 
 
-def de_valor_alto(fonte: sqlite3.Connection, piso: float = VALOR_ALTO) -> set[str]:
-    """Processos (chave canônica) com OB paga ≥ `piso` — soma por processo de todas as UGs."""
+def pago_por_processo(fonte: sqlite3.Connection) -> dict[str, float]:
+    """{processo (chave canônica): soma da OB paga}, de todas as UGs."""
     from compliance_agent.dominio import processo_id as PI
     from compliance_agent.dominio.pagamento import ob_paga_sql
     pago, soma = ob_paga_sql(fonte), {}
@@ -47,7 +47,7 @@ def de_valor_alto(fonte: sqlite3.Connection, piso: float = VALOR_ALTO) -> set[st
         k = PI.chave_processo(p)
         if k:
             soma[k] = soma.get(k, 0.0) + float(v or 0.0)
-    return {k for k, v in soma.items() if v >= piso}
+    return soma
 
 
 def do_periodo_couto(fonte: sqlite3.Connection) -> set[str]:
@@ -160,12 +160,26 @@ def quase_prontos(con) -> dict[int, list[str]]:
 
 
 def adiantar_quase_prontos(con) -> int:
+    """Só troca de faixa quem está nela ou atrás dela: o que já está à frente de 30 (prova, pedido à mão) não é rebaixado."""
     n = 0
     for pr, procs in sorted(quase_prontos(con).items()):
         for i in range(0, len(procs), 50):          # poucos processos por vez: ver LOTE_GRAVA
             n += con.execute("UPDATE jobs SET prioridade = %s WHERE estado = 'fila' AND tipo IN ('texto', 'ocr', 'confirmar_ocr') "
-                             "AND prioridade <> %s AND payload->>'processo' = ANY(%s)", (pr, pr, procs[i:i + 50])).rowcount
+                             "AND prioridade <> %s AND prioridade >= %s AND payload->>'processo' = ANY(%s)",
+                             (pr, pr, FAIXA_QUASE_PRONTO, procs[i:i + 50])).rowcount
     return n
+
+
+PRIORIDADE_PROVA = 21           # logo abaixo do que serve perícia pronta (3 a 20)
+
+
+def adiantar_provas(con, pagos: set[str]) -> int:
+    """Texto marcado `prova` na expansão (texto.peca_de_prova) de processo com OB paga. O adiamento não mexe na prioridade:
+    o job que espera um nó volta neste mesmo degrau."""
+    ids = [i for i, p in con.execute("SELECT id, payload->>'processo' FROM jobs WHERE tipo = 'texto' AND estado = 'fila' "
+                                     "AND prioridade > %s AND payload ? 'prova' ORDER BY id", (PRIORIDADE_PROVA,)) if p in pagos]
+    return sum(con.execute("UPDATE jobs SET prioridade = LEAST(prioridade, %s) WHERE id = ANY(%s) AND estado = 'fila'",
+                           (PRIORIDADE_PROVA, ids[i:i + LOTE_GRAVA])).rowcount for i in range(0, len(ids), LOTE_GRAVA))
 
 
 def acordar_leitura_completa(con) -> int:
@@ -239,10 +253,11 @@ def main(argv: list[str] | None = None) -> int:
     fonte = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True)
     try:
         por_lente = urgentes(fonte)
-        valor = de_valor_alto(fonte)
+        pago = pago_por_processo(fonte)
         couto = do_periodo_couto(fonte)
     finally:
         fonte.close()
+    valor, pagos = {k for k, v in pago.items() if v >= VALOR_ALTO}, {k for k, v in pago.items() if v > 0}
     procs = set().union(*por_lente.values()) if por_lente else set()
     base = prioridades_base()
     con = conectar()
@@ -252,6 +267,8 @@ def main(argv: list[str] | None = None) -> int:
             r = aplicar(con, procs, base, desfazer=a.desfazer, valor=valor, couto=couto, nova=nova)     # em lotes: ver LOTE_GRAVA
             if a.aplicar and (n := adiantar_quase_prontos(con)):
                 r["quase prontos"] = n
+            if a.aplicar and (n := adiantar_provas(con, pagos)):
+                r["provas"] = n
             if a.aplicar and (n := acordar_leitura_completa(con)):
                 r["leitura completa"] = n
             if a.aplicar and (n := adiantar_fatos_completos(con)):
