@@ -8,7 +8,7 @@ norma:
 - Lei 14.133/2021, arts. 117 e 140 (fiscalização e recebimento)
 - Lei 4.320/1964, art. 63 (liquidação pela prestação efetiva)
 sinal: CreationDate e ModDate do PDF anteriores a dias rotulados como dia do registro. Forte = 2 dias ou mais depois da última
-  gravação; médio = depois só da criação; fraco = um dia só. Sem binário coletado, INDISPONÍVEL.
+  gravação; médio = 2 ou mais depois só da criação. Um dia só é erro de digitação e não conta. Sem binário coletado, INDISPONÍVEL.
 explicacoes_inocentes:
 - Relógio do computador atrasado
 - Modelo com dias pré-impressos

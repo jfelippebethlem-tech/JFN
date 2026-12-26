@@ -8,7 +8,9 @@ origem:
 norma:
 - Lei 4.320/1964, art. 60 (empenho prévio)
 sinal: Soma de até 4 empenhos vivos do credor, nos processos citados, igual à medição (até R$ 1,00), com 90% ou mais emitidos
-  depois do fim do período. Forte = sem outro empenho anterior; médio = há outro.
+  depois do fim do período. Forte = sem outro
+  empenho anterior do credor no exercício; médio = há outro, ou a despesa é de exercício anterior; fraco = janeiro, abertura do
+  orçamento. O SIAFE local só cobre 16 unidades gestoras (SEHIS fora) de 2024 em diante.
 explicacoes_inocentes:
 - Empenho global do contrato em outro processo
 - Troca de fonte com anulação do empenho anterior

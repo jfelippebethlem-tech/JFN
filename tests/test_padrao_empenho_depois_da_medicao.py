@@ -61,3 +61,32 @@ def test_nota_dos_autos_com_mais_de_um_credor_no_processo():
     nota = {"numero": "2025NE00001", "texto": "Credor 22222222000122 - EMPRESA B Valor 10,00"}
     assert M.credor_da_nota(nota, {"11111111000111", "22222222000122", "33333333000133"}) == "22222222000122"
     assert M.credor_da_nota(nota, {"11111111000111", "33333333000133"}) is None
+
+
+def test_rebaixa_o_que_tem_explicacao_conhecida():
+    """Lido no acervo: abertura do orçamento, dívida de exercício anterior e empenho do credor em outro processo não são forte."""
+    def r(fim, dia):
+        return {"fim": fim, "grau": "forte", "empenhos": [{"numero": "2026NE00063", "data": dia, "valor": 10.0}]}
+    assert M.graduar(r(date(2026, 1, 26), date(2026, 1, 28)), []) == ("fraco", "abertura do orçamento")
+    assert M.graduar(r(date(2025, 9, 16), date(2026, 4, 13)), []) == ("medio", "despesa de exercício anterior")
+    outro = {"numero": "2025NE00001", "data": date(2025, 2, 3), "valor": 99.0}
+    assert M.graduar(r(date(2025, 3, 13), date(2025, 3, 24)), [outro]) == ("medio", "credor já tinha empenho no exercício (2025NE00001)")
+    assert M.graduar(r(date(2025, 12, 21), date(2025, 12, 26)), [{**outro, "data": date(2025, 12, 23)}]) == ("forte", "")
+
+
+def test_negativo_empenho_anulado_e_refeito_ja_cobria_a_medicao():
+    """SEI-330001/001926/2025 (R. Rita): empenho de 11/09, medição até 31/10, saldo anulado em 16/12 e reemitido em 19/12."""
+    def n(num, dia, valor, tipo="", orig=""):
+        return {"numero": num, "data": dia, "valor": valor, "processo": "330001/001680/2024", "status": "Contabilizado", "tipo": tipo,
+                "original": orig, "credor": "50604004000157"}
+    linhas = [n("2025NE00681", "11/09/2025", 50000.0), n("2025NE01047", "16/12/2025", 49995.68, "Anulação", "2025NE00681"),
+              n("2025NE01083", "17/12/2025", 4.32, "Anulação", "2025NE00681"), n("2025NE01164", "19/12/2025", 49995.68)]
+    assert M.casar({(date(2025, 10, 31), 49995.68)}, M.vivos(linhas))             # sozinho, o casamento acusaria
+    assert M.saldo_devolvido(linhas, date(2025, 10, 31)) == 50000.0
+    assert M.saldo_devolvido(linhas, date(2025, 9, 10)) == 0                      # empenho posterior ao serviço não cobre
+
+
+def test_nota_de_empenho_ilegivel_nos_autos_impede_o_forte():
+    """SEI-020001/000697/2024: cinco notas anteriores não foram lidas; não dá para afirmar que não havia empenho."""
+    r = {"fim": date(2024, 10, 7), "grau": "forte", "empenhos": [{"numero": "2024NE01895", "data": date(2024, 11, 7), "valor": 496158.92}]}
+    assert M.graduar(r, [], ilegiveis=5) == ("medio", "5 nota(s) de empenho dos autos sem leitura")

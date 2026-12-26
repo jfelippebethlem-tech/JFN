@@ -16,6 +16,7 @@ das 125 que pagaram em 2025 (medido 26/12/2026; a SEHIS está fora): para as out
   · forte = nenhum outro empenho vivo do mesmo credor nesses processos até o fim do período;
   · medio = há outro anterior: pode ser a cobertura do contrato, com o novo a servir de reforço.
 Fora: processo sem medição de obra no título; valor abaixo de R$ 10.000,00; empenho anulado por inteiro ou excluído.
+Fora: empenho anterior anulado e refeito, quando o saldo anulado depois do período cobria a medição.
 EXPLICAÇÕES INOCENTES: empenho global do contrato em outro processo; troca de fonte, com anulação do empenho anterior.
 """
 from __future__ import annotations
@@ -110,6 +111,29 @@ def ler_ne(texto: str) -> dict | None:
             "original": orig[1] if orig else "", "texto": t}
 
 
+def saldo_devolvido(linhas: list[dict], fim: date) -> float:
+    """Anulado depois de `fim` em empenhos emitidos até `fim`: era saldo livre enquanto o serviço corria. Linhas de um processo só."""
+    antes = {r["numero"] for r in linhas if r["tipo"] != "Anulação" and r["status"] == "Contabilizado" and (d := _dia(r["data"])) and d <= fim}
+    return round(sum(r["valor"] for r in linhas if r["tipo"] == "Anulação" and r["status"] == "Contabilizado" and r["original"] in antes
+                     and (d := _dia(r["data"])) and d > fim), 2)
+
+
+def graduar(r: dict, do_credor: list[dict], ilegiveis: int = 0) -> tuple[str, str]:
+    """(grau, ressalva): rebaixa o que tem explicação conhecida. `do_credor` = empenhos dele em qualquer processo. Função pura."""
+    primeiro = min(e["data"] for e in r["empenhos"])
+    if r["fim"].month == 1 and primeiro.year == r["fim"].year and primeiro.month <= 2:
+        return "fraco", "abertura do orçamento"
+    if primeiro.year > r["fim"].year:
+        return ("medio" if r["grau"] == "forte" else r["grau"]), "despesa de exercício anterior"
+    usados = {e["numero"] for e in r["empenhos"]}
+    antes = [e["numero"] for e in do_credor if e["numero"] not in usados and e["data"] <= r["fim"] and e["data"].year == r["fim"].year]
+    if antes and r["grau"] == "forte":
+        return "medio", f"credor já tinha empenho no exercício ({antes[0]})"
+    if ilegiveis and r["grau"] == "forte":
+        return "medio", f"{ilegiveis} nota(s) de empenho dos autos sem leitura"
+    return r["grau"], ""
+
+
 def credor_da_nota(nota: dict, digitos: set[str]) -> str | None:
     """CNPJ, entre os que assinam a medição, que aparece na nota de empenho. Função pura."""
     na_nota = re.sub(r"\D", "", nota["texto"])
@@ -137,7 +161,13 @@ def casar(pares: set[tuple[date, float]], empenhos: list[dict]) -> dict | None:
 def varrer(limite: int | None = None) -> dict:
     idx = C.indice(limite=limite)["processos"]
     ne = _ne_por_processo()
-    funil = {"processos": len(idx), "com_medicao": 0, "com_periodo_e_valor": 0, "com_empenho_lido": 0, "achados": 0}
+    # por processo, porque o número da nota se repete entre unidades gestoras
+    do_credor: dict[str, dict[str, list[dict]]] = {}
+    for k, linhas_do_processo in ne.items():
+        for r in linhas_do_processo:
+            do_credor.setdefault(r["credor"], {}).setdefault(k, []).append(r)
+    funil = {"processos": len(idx), "com_medicao": 0, "com_periodo_e_valor": 0, "com_empenho_lido": 0,
+             "coberto_por_empenho_refeito": 0, "achados": 0}
     achados = []
     for tag, p in idx.items():
         if not any(_RE_TIT_MED.search(d["titulo"] or "") for d in p["docs"]):
@@ -163,8 +193,12 @@ def varrer(limite: int | None = None) -> dict:
         # só o empenho em favor de quem emitiu a nota ou assina a medição
         linhas = [r for k in citados for r in ne.get(k, []) if r["credor"] in digitos]
         ja = {r["numero"] for r in linhas}
+        ilegiveis = 0
         for d in p["docs"]:
-            if d.get("alheio") or not _RE_TIT_NE.search(d["titulo"] or "") or not (r := ler_ne(C.ler(d, 6000))):
+            if d.get("alheio") or not _RE_TIT_NE.search(d["titulo"] or ""):
+                continue
+            if not (r := ler_ne(C.ler(d, 6000))):
+                ilegiveis += 1
                 continue
             cred = credor_da_nota(r, digitos)
             if cred and r["numero"] not in ja:
@@ -176,19 +210,24 @@ def varrer(limite: int | None = None) -> dict:
         por_credor: dict[str, list[dict]] = {}
         for r in linhas:
             por_credor.setdefault(r["credor"], []).append(r)
-        for lista_ne in por_credor.values():
+        for credor, lista_ne in por_credor.items():
             r = casar(set(onde), vivos(lista_ne))
             if not r:
                 continue
+            if any(saldo_devolvido(x, r["fim"]) >= r["valor"] - TOLERANCIA for x in do_credor.get(credor, {}).values()):
+                funil["coberto_por_empenho_refeito"] += 1
+                continue
             funil["achados"] += 1
+            grau, ressalva = graduar(r, [e for x in do_credor.get(credor, {}).values() for e in vivos(x)], ilegiveis)
             d = onde[(r["fim"], r["valor"])]
             lista = "; ".join(f"{e['numero']} de {e['data']:%d/%m/%Y}, R$ {_br(e['valor'])} (SEI-{e['processo']})" for e in r["empenhos"])
             achados.append(C.achado(
-                C.chave_de_tag(tag), r["grau"],
+                C.chave_de_tag(tag), grau,
                 prova=f"doc {d['i']} ({d['titulo'][:60]}) — medição até {r['fim']:%d/%m/%Y}, R$ {_br(r['valor'])}; empenhos: {lista}",
                 porque=("O empenho saiu depois do serviço medido e no valor exato da medição (Lei 4.320/1964, art. 60)."
                         + (f" Há empenho anterior do mesmo credor ({', '.join(r['anteriores_fora'][:4])}): conferir se cobria a despesa."
-                           if r["anteriores_fora"] else " Conferir se há empenho global em outro processo.")),
+                           if r["anteriores_fora"] else " Conferir se há empenho global em outro processo.")
+                        + (f" Ressalva: {ressalva}." if ressalva else "")),
                 fonte=f"nota de empenho (SIAFE ou autos) × medição ({p['fonte']})", fim_do_periodo=r["fim"].isoformat(), valor_medido=r["valor"],
                 empenhos=[e["numero"] for e in r["empenhos"]]))
             break

@@ -9,7 +9,7 @@ SINAL: a data interna do arquivo (CreationDate e ModDate) é anterior a dias rot
 assinatura não contam.
   · forte = 2 dias ou mais posteriores à ÚLTIMA gravação do arquivo (criação e modificação);
   · medio = posteriores só à criação: o arquivo foi reaberto depois (juntar PDF ou assinar muda a data de modificação);
-  · fraco = um único dia posterior (erro de digitação provável).
+  · um único dia posterior = erro de digitação: não vira achado.
 O binário não mora na VM-1: `coletar` roda no nó que tem os PDFs e grava uma linha por diário; `varrer` só lê esse arquivo.
 Sem ele, a resposta é INDISPONÍVEL, não «zero achado». PDF escaneado, sem data interna ou sem dia rotulado é contado à parte.
 EXPLICAÇÕES INOCENTES: relógio do computador atrasado; modelo com os dias pré-impressos (o corpo do dia tem de estar preenchido).
@@ -59,10 +59,11 @@ def avaliar(criacao: str | None, modificacao: str | None, dias: list[date]) -> d
         return None
     ultima = max(c, _data_pdf(modificacao) or c)
     apos_tudo, apos_criacao = [d for d in dias if d > ultima], [d for d in dias if d > c]
-    if not apos_criacao:
+    # um dia só é data mal digitada, não diário antecipado: os 2 casos do acervo eram «08/08» no lugar do 08/06 que
+    # falta no mês (SEI-330018/000245/2022) e «05/05» no do 05/03 (SEI-070002/019996/2025)
+    if len(apos_criacao) < 2:
         return None
-    # um dia isolado longe dos outros é data errada, não diário antecipado
-    grau = "fraco" if len(apos_criacao) == 1 else "forte" if len(apos_tudo) >= 2 else "medio"
+    grau = "forte" if len(apos_tudo) >= 2 else "medio"
     return {"grau": grau, "criado": c, "gravado": ultima, "dias": apos_tudo if grau == "forte" else apos_criacao}
 
 

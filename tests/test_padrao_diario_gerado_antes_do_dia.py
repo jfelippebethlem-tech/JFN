@@ -33,10 +33,10 @@ def test_modelo_da_sehis_com_processo_entre_o_rotulo_e_o_dia():
     assert D.dias_relatados([f"RDO 001 DATA PROCESSO: SEI-490001/001323/2024 19/09/25 {CORPO}"]) == [date(2025, 9, 19)]
 
 
-def test_reaberto_depois_e_medio_e_um_dia_so_e_fraco():
+def test_reaberto_depois_e_medio_e_um_dia_so_e_erro_de_digitacao():
     dias = [date(2025, 9, d) for d in range(1, 31)]
     assert D.avaliar("D:20250926", "D:20251002", dias)["grau"] == "medio"
-    assert D.avaliar("D:20250715", "D:20250715", [date(2025, 6, 1), date(2025, 8, 8)])["grau"] == "fraco"
+    assert D.avaliar("D:20250715", "D:20250715", [date(2025, 6, 1), date(2025, 8, 8)]) is None
 
 
 def test_sem_arquivo_de_metadados_e_indisponivel(tmp_path, monkeypatch):
