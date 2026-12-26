@@ -26,6 +26,7 @@ def hd2(amb, monkeypatch):  # noqa: F811
     monkeypatch.setattr(A, "POLITICA", {**A.POLITICA, "reobtivel": (("hd2",),)})
     perfil = Z.Perfil("teste", raizes=[Z.Raiz(raiz, "sei_pdf", idade_dias=1, modo="pastas", subpastas="integra_*", padrao="*.pdf",
                                               lote_mb=300, parcial=True)], aviso_disco_pct=101)
+    Z.rodar(perfil, aplicar=False, rc=nuvem)                           # a 1ª rodada da máquina é sempre ensaio
     return tmp, raiz, nuvem, perfil
 
 

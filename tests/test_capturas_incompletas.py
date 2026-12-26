@@ -27,7 +27,7 @@ def test_reabre_so_o_incompleto_sem_explicacao_e_nao_vira_laco(pg, monkeypatch, 
     alvo = CI.incompletos(con, e, e)
     assert list(alvo) == [PROC] and len(alvo[PROC]) == 1                 # o sem anexo no SEI está explicado
     base = con.execute(f"SELECT doc_id FROM {e}.versoes WHERE processo = %s AND hash_de = 'binario' LIMIT 1", (PROC,)).fetchone()[0]
-    con.execute(f"INSERT INTO {e}.documentos(processo, doc_id, posicao, titulo) VALUES (%s, 'pos:90', 90, 'x'), (%s, %s, 91, 'y')",
+    con.execute(f"INSERT INTO {e}.documentos(processo, doc_id, posicao, titulo, visto_em) VALUES (%s, 'pos:90', 90, 'x', ''), (%s, %s, 91, 'y', '')",
                 (PROC, PROC, base + "#2"))
     assert CI.incompletos(con, e, e) == alvo                             # sobra da carga antiga não é peça que falta
     assert CI.reabrir(con, [PROC], e) == 1
