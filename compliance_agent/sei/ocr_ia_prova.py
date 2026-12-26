@@ -64,7 +64,9 @@ _RX_CNPJ = re.compile(r"(?<!\d)\d{2}[.,]?\d{3}[.,]?\d{3}\s?/\s?\d{4}[-.,]?\d{2}(
 _RX_VALOR = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,12},\d{2})(?![\d,]|\.\d)")
 # segunda leitura: o Tesseract troca a vírgula decimal por ponto em tabela miúda ("1.234.56") — mesma correção da
 # reserva (`tools/sei_ocr_reserva.corrigir`). Só na leitura de CONFERÊNCIA, nunca na da IA.
-_RX_VALOR_TOLERANTE = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.,]\d{3})*[.,]\d{2})(?![\d,]|\.\d)")
+# 26/12/2026: sem o ponto de milhar («8184,08») a conferência não o via, e leitor nenhum o confirmava (6.835 números, 767 documentos
+# presos só por isso).
+_RX_VALOR_TOLERANTE = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.,]\d{3})*[.,]\d{2}|\d{4,12}[.,]\d{2})(?![\d,]|\.\d)")
 # 23/12/2026: o cabeçalho impresso do SEI ("21/05/2026,12:54 …", sem espaço no OCR) virava o VALOR «2026,12»: 979 processos
 # com esse falso número e 2.102 documentos barrados só por ele. Sai apenas data completa + vírgula + hora.
 _RX_FIM_DE_DATA = re.compile(r"(?<!\d)\d{1,2}\s?/\s?\d{1,2}\s?/\s?$")
