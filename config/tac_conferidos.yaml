@@ -174,7 +174,7 @@
 - {regra: contrato_paralelo, processos: [080002/026382/2025], resultado: confirmado, em: 2026-12-26,
    nota: '4ID, UPA Valença, só os 5 primeiros dias: o contrato 293/2024 foi assinado em 16/09/2024 por 12 meses, e o termo começa em 11/09/2025. A nota fiscal cita o próprio contrato 293/2024 (doc 116835879). Parte dos dias sobrepostos, por proporção: R$ 89.391,96. Falta ler nos autos do contrato a data de início do serviço.'}
 - {regra: contrato_paralelo, processos: [080002/031572/2025], resultado: confirmado, em: 2026-12-26,
-   nota: 'Guerreiro, UPA Realengo, só os 5 primeiros dias: o contrato 439/2024 foi assinado em 14/11/2024 por um ano, e o termo começa em 09/11/2025. Parte dos dias sobrepostos, por proporção: R$ 78.263,89. Datas pelo extrato do Diário; falta ler os autos do contrato.'}
+   nota: 'Guerreiro, UPA Realengo, só os 5 primeiros dias: o contrato 439/2024 foi assinado em 14/11/2024 por um ano, e o termo começa em 09/11/2025. Parte dos dias sobrepostos, por proporção: R$ 78.263,89. A minuta retificada conta o ano da assinatura (doc 86516264, cláusula 2.1) e veda recontratar a empresa (2.2). O registro no PNCP vai até 27/11/2025 (doc 88167251) e a Coordenação de Contratos escreve 28/11/2025 (doc 123394851): por essas datas a sobreposição seria maior, e vale aqui a menor. A Controladoria da Fundação propôs sindicância sobre a emergência deste contrato (doc 144353322, 19/10/2026). O contrato assinado (doc 88164999) está sem texto.'}
 - {regra: contrato_paralelo, processos: [080002/028472/2025, 080002/028938/2025], resultado: confirmado, em: 2026-12-26,
    nota: 'Guerreiro, UPAs Copacabana e Niterói, só os 3 primeiros dias: o contrato 364/2024 foi assinado em 07/10/2024 por 12 meses, e os termos começam em 04/10/2025. Parte dos dias sobrepostos, por proporção: R$ 100.414,21. Datas pelo extrato do Diário; falta ler os autos do contrato.'}
 - regra: contrato_paralelo
@@ -186,3 +186,22 @@
     03/07/2026 (doc 104415662), e a minuta retificada (doc 101136712, cláusula 2.2) veda a prorrogação e a recontratação da empresa. O termo cobre julho de
     2026 inteiro: os primeiros dias com contrato em vigor e o resto depois do vencimento. A empresa seguiu na unidade por termo em agosto (025151/2026),
     setembro (028718/2026) e outubro (033064/2026). O contrato assinado (doc 103633903) está sem texto: conferir se a cláusula 2.2 foi mantida.
+- {regra: contrato_paralelo, processos: [080002/018249/2024], resultado: explicado, em: 2026-12-26,
+   nota: 'Eco Rio: o contrato 2024004931 é da UPA Nova Iguaçu II; a CI FS/COOCAP 491/2024 (doc 81114051) divide os R$ 2.050.585,45 por sede e 11 unidades, e essa UPA não está entre elas.'}
+- {regra: contrato_paralelo, processos: [080002/032193/2025, 080002/004505/2026, 080002/005446/2026, 080002/007858/2026], resultado: explicado, em: 2026-12-26,
+   nota: 'Sterimed, HEGV, novembro/2025 a fevereiro/2026 (R$ 71.737,46 por mês): o termo paga insumos de esterilização (despacho 121531637), e o contrato 122/2025 é só de locação de equipamentos (doc 104791994, cláusula 1.2).'}
+- regra: contrato_paralelo
+  processos: [080002/023745/2025, 080002/026810/2025, 080002/028769/2025]
+  resultado: confirmado
+  em: 2026-12-26
+  nota: >-
+    Sterimed, HEGV, agosto a outubro/2025 (R$ 157.937,46 por mês): o contrato 122/2025 já valia desde 28/07/2025 e inclui a locação dos equipamentos de esterilização
+    do HEGV por R$ 714.999,84 ao ano, ou R$ 59.583,32 por mês (doc 104577016), mas a empresa só assumiu o hospital pelo contrato em 01/11/2025 (doc 116175421).
+    Quando o contrato começou, o termo caiu para R$ 71.737,46, só de insumos: a diferença, R$ 86.200,00 por mês, sugere que a locação foi paga por fora, acima do
+    preço licitado. É inferência: a divisão do valor está na nota 31963 (doc 114342954), sem texto, e só os autos de agosto foram lidos.
+- {regra: contrato_paralelo, processos: [080002/022588/2026, 080002/025787/2026], resultado: explicado, em: 2026-12-26,
+   nota: 'Intensive: os termos são do ONCO Baixada e do HRZAN (extratos do Diário), e o contrato 2025003674 é só do HEGV.'}
+- {regra: contrato_paralelo, processos: [080002/009174/2026], resultado: explicado, em: 2026-12-26,
+   nota: 'Mais Clean, março/2026: o termo é da UPA Nova Iguaçu I, e o contrato 2025007622 é só da UPA Campo Grande I.'}
+- {regra: contrato_paralelo, processos: [080002/031319/2025, 080002/031373/2025], resultado: explicado, em: 2026-12-26,
+   nota: 'Guerreiro, UPAs Copacabana e Niterói, novembro/2025: o contrato dessas unidades (364/2024) acabou em outubro/2025, e o contrato 2024009294 é da UPA Nova Iguaçu I.'}
