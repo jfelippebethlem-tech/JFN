@@ -30,7 +30,7 @@ def test_o_que_decide_entra_o_resto_e_contado_e_a_ordem_e_cronologica():
     datas = [m[1] for x in linha if (m := re.match(r"- (\d{4}-\d\d-\d\d) ", x))]
     assert datas == sorted(datas) and len(datas) + fora == len(fatos)
     assert f"não couberam {fora} de {len(fatos)} datas" in txt and f"{fora} demais" in txt
-    assert len(txt) <= len("\n".join(antes)) <= P.TETO_FATOS_FATIA          # o envio não cresce
+    assert len(txt) <= P.TETO_FATOS_FATIA
 
 
 def test_cabendo_tudo_nada_muda():
@@ -69,3 +69,26 @@ def test_a_chave_do_laudo_e_das_fatias_nao_muda(tmp_path, monkeypatch):
     tl = [d.texto for d in novo.fatias[0].documentos if d.documento_id == P.DOC_LINHA][0]
     assert "2026OB00044" in tl and tl != antigo.fatias[0].documentos[0].texto and PROC == novo.processo
     assert novo.cobertura["datas_fora_da_linha"] == novo.fatias[0].fatos_fora - 1     # que conta também o cabeçalho
+
+
+@pytest.mark.parametrize("valor,citacao,iso", [
+    ("18/11/26", "Emitido/contabilizado em 18/11/26 às 12:27.", "2026-11-18"),        # como o SIAFE imprime
+    ("10 de abril de 2025", "Rio de Janeiro, 10 de abril de 2025", "2025-04-10"), ("1º de março de 2026", "", "2026-03-01"),
+    ("2026.02.05", "Dados: 2026.02.05 13:46:49", "2026-02-05"), ("", "Rio de Janeiro, 23 de JANEIRO\nde 2026", "2026-01-23"),
+    ("", "de 01/02/2026 a 28/02/2026", None), ("7/22/26", "em 7/22/26 às 10:21", None), ("4/1/26", "", None),
+    ("10/2025", "LTDA - 10/2025", None), ("2024/2025", "2024/2025", None), ("", "Decreto 35.724/2004", None), (None, None, None),
+    ("01/02/40", "", "2040-02-01"), ("01/02/41", "", None), ("01/02/98", "", None),                  # século
+    ("", "Processo nº 10/12/26", None), ("", "NF 10/11/26", None), ("", "SEI-070002/01/02/26", None),  # número de peça
+    ("", "tel. 21-10-26", None), ("", "(21) 98.10.26", None), ("", "item 01.02.26", None), ("", "10/12/26-55", None),
+    ("", "030001/011442/2026", None), ("", "CNPJ 11.222.333/0001-81", None), ("99/99/26", "", None)])
+def test_dia_do_fato(valor, citacao, iso):
+    assert P.data_do_fato({"valor": valor, "citacao": citacao}) == iso
+
+
+def test_pagamento_com_ano_de_dois_digitos_entra_e_documento_com_mes_na_frente_nao_e_adivinhado():
+    ob = {"tipo": "data", "valor": "04/10/26", "doc_id": "ob", "descricao": "data de emissão da OB", "citacao": "Emissão 04/10/26"}
+    assert not any("OB" in x for x in P.partes_fatos([ob], set())[0])       # a leitura da chave continua a mesma
+    assert "- 2026-10-04 [ob]" in "\n".join(P.linha_enviada([ob])[0])
+    us = {**ob, "valor": "7/22/26", "citacao": "7/22/26"}
+    linha, fora = P.linha_enviada([ob, us])
+    assert fora == 0 and len(linha) == 2 and "2 fato(s) de data sem dia legível" in linha[1]

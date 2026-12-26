@@ -454,7 +454,7 @@ def partes_fatos(fatos: list[dict], docs_da_fatia: set[str], teto: int = TETO_FA
 # o teto acabava em anexo velho: entravam 22% das datas do ano do processo em diante. Quando não cabe, a vaga vai
 # primeiro às datas que decidem execução e pagamento (uma de cada tipo por vez, da mais recente para a mais antiga).
 _RX_DATA_ACESSORIA = re.compile(r"validade|vigencia|certid|fgts|vencimento|previs|prazo|competencia|convencao|dissidio"
-                                r"|despacho|oficio|parecer|checklist|relatorio|declaracao|resolucao|decreto|\blei\b|proposta")
+                                r"|despacho|impress|oficio|parecer|checklist|relatorio|declaracao|resolucao|decreto|\blei\b|proposta")
 _TIPOS_DATA = (("sessão", re.compile(r"\bsessao|abertura d[ao]s? (licitacao|certame|pregao|propostas?)|homologa|adjudica")),
                ("pagamento", re.compile(r"ordem bancaria|ordens bancarias|\b(\d{4})?ob\d*\b|\bpag(amento|o|a)s?\b")),
                ("liquidação", re.compile(r"liquida|\b(\d{4})?nl\d*\b")),
@@ -465,48 +465,104 @@ _TIPOS_DATA = (("sessão", re.compile(r"\bsessao|abertura d[ao]s? (licitacao|cer
                                               r"(execucao|servicos?|obras?|contrato)")),
                ("contrato e aditivo", re.compile(r"(assinatura|celebracao|firma\w+).*(contrato|aditivo|\btac\b|termo|\bata\b)"
                                                  r"|(contrato|aditivo|\btac\b).*(assinad|celebrad|firmad)")))
-RESERVA_AVISO_LINHA = 340
+RESERVA_AVISO_LINHA = 420
 
 
 def tipo_da_data(descricao: str | None) -> str:
     """O tipo do ato que a data marca, pela descrição do E8; 'demais' quando não é um dos que decidem."""
-    d = "".join(c for c in unicodedata.normalize("NFD", (descricao or "").lower()) if not unicodedata.combining(c))
+    d = _sem_acento(descricao)
     if m := next((n for n, rx in _TIPOS_DATA if rx.search(d)), None):
         return m if m == "sessão" or not _RX_DATA_ACESSORIA.search(d) else "demais"
     return "demais"
 
 
-def linha_enviada(fatos: list[dict]) -> tuple[list[str], int]:
-    """(linha do tempo ENVIADA ao perito, nº de datas que ficaram de fora). Cabendo tudo, é a de `partes_fatos`, letra
-    por letra. Não cabendo: escolhe por tipo dentro do MESMO tamanho, conta no texto o que ficou de fora e sai em ordem
-    cronológica. Não entra na chave (`preparar` usa `partes_fatos`): laudo e fatia já pagos continuam valendo."""
-    linha = partes_fatos(fatos, set())[0]
-    todas = partes_fatos(fatos, set(), teto=1 << 60, reserva=0)[0]
-    if len(linha) == len(todas):
-        return linha, 0
-    descr = {}
-    for f in fatos:
-        if f.get("tipo") == "data" and (d := data_iso(f.get("valor"))):
-            descr[f"- {d} [{f.get('doc_id')}] {f.get('descricao') or ''} «{f.get('citacao')}»"] = (d, f.get("descricao"))
+_MESES = ("janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro",
+          "dezembro")
+_RX_DATA_TEXTO = re.compile(r"(?<![\d/.-])(?:(?P<d>\d{1,2})(?P<s>[/.-])(?P<m>\d{1,2})(?P=s)(?P<a>\d{4}|\d{2})(?![/.-]?\d|/)"
+                            r"|(?P<a2>(?:19|20)\d\d)[.-](?P<m2>\d\d)[.-](?P<d2>\d\d)(?!\d)"
+                            rf"|(?P<d3>\d{{1,2}})[ºo]? (?:de )?(?P<m3>{'|'.join(_MESES)}) (?:de )?(?P<a3>\d{{4}})(?!\d))")
+
+# número logo depois disto é número de peça, processo ou telefone, não data
+_RX_NAO_DATA = re.compile(r"(\bn[º°o.]*|processo|\bnf(s?-?e)?|\bnota|fiscal|contrato|\bata|\bitem|\blei|decreto|\btel\w*|fone|\bsei)"
+                          r"[ :.\-]*$")
+SECULO_ATE = 40                                             # «26» = 2026; de 41 a 99 não se adivinha o século
+
+
+def _sem_acento(t: str | None) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", (t or "").lower()) if not unicodedata.combining(c))
+
+
+def _mes_antes_do_dia(texto: str) -> bool:
+    """Há data «7/22/26» no texto? Parte das telas do SIAFE sai com o mês na frente."""
+    return any(m["a"] and len(m["a"]) == 2 and int(m["m"]) > 12 >= int(m["d"]) for m in _RX_DATA_TEXTO.finditer(texto))
+
+
+def datas_do_texto(texto: str | None, curtas: bool = True) -> list[str]:
+    """As datas com dia, mês e ano do texto, em ISO. Ano de 2 dígitos («18/11/26», como o SIAFE imprime) só com
+    `curtas`, barra e zero à esquerda: sem o zero pode ser mês/dia."""
+    out, texto = [], re.sub(r"\s+", " ", _sem_acento(texto))
+    for m in _RX_DATA_TEXTO.finditer(texto):
+        if not m["d3"] and _RX_NAO_DATA.search(texto[max(0, m.start() - 16):m.start()]):
+            continue
+        if m["a"]:
+            d, mes, a = m["d"], int(m["m"]), m["a"]
+            if len(a) == 2:
+                if not curtas or m["s"] != "/" or len(d) + len(m["m"]) < 4 or int(a) > SECULO_ATE:
+                    continue
+                a = f"20{a}"
+        elif m["a2"]:
+            d, mes, a = m["d2"], int(m["m2"]), m["a2"]
+        else:
+            d, mes, a = m["d3"], _MESES.index(m["m3"]) + 1, m["a3"]
+        if 1 <= int(d) <= 31 and 1 <= mes <= 12:
+            out.append(f"{a}-{mes:02d}-{int(d):02d}")
+    return out
+
+
+def data_do_fato(f: dict, curtas: bool = True) -> str | None:
+    """O dia do fato para a linha ENVIADA: o valor; sem dia nele, a citação, se ela tem uma data só. Mais larga que
+    `data_iso`, que fica como está porque o texto dela entra na chave dos laudos."""
+    if v := (data_iso(f.get("valor")) or next(iter(datas_do_texto(f.get("valor"), curtas)), None)):
+        return v
+    na_citacao = set(datas_do_texto(f.get("citacao"), curtas))
+    return na_citacao.pop() if len(na_citacao) == 1 else None
+
+
+def linha_enviada(fatos: list[dict], teto: int | None = None) -> tuple[list[str], int]:
+    """(linha do tempo ENVIADA ao perito, nº de datas com dia que não couberam). Escolhe por tipo dentro do teto, conta no
+    texto o que ficou de fora e sai em ordem cronológica. Não entra na chave (`preparar` usa `partes_fatos`): laudo e
+    fatia já pagos continuam valendo."""
+    if teto is None:
+        teto = TETO_FATOS_FATIA - (RESERVA_FATOS_FATIA if os.environ.get(ENV_FATOS_RESERVA, "0").strip() == "1" else 0)
+    datas = [f for f in {(f.get("valor"), f.get("citacao")): f for f in reversed(fatos) if f.get("tipo") == "data"}.values()]
+    trocado = {f.get("doc_id") for f in datas if _mes_antes_do_dia(f"{f.get('valor')} | {f.get('citacao')}")}
+    lidas = [(data_do_fato(f, f.get("doc_id") not in trocado), f) for f in datas]
+    itens = sorted({(d, str(f.get("doc_id")), f"- {d} [{f.get('doc_id')}] {f.get('descricao') or ''} «{f.get('citacao')}»",
+                     f.get("descricao") or "") for d, f in lidas if d})
+    cab, sem_dia = "LINHA DO TEMPO (datas verificadas pelo E8, processo inteiro):", sum(d is None for d, _ in lidas)
+    ilegiveis = f"{sem_dia} fato(s) de data sem dia legível (mês/ano, prazo, dia e mês duvidosos)"
+    if len(cab) + 1 + sum(len(x[2]) + 1 for x in itens) + len(ilegiveis) + 20 <= teto:
+        return [cab] + ([f"(fora daqui: {ilegiveis})"] if sem_dia else []) + [x[2] for x in itens], 0
     filas: dict[str, list[int]] = {n: [] for n, _ in _TIPOS_DATA}
     demais, repetidas, vistos, tipo = [], [], set(), {}
-    for i in range(len(todas) - 1, 0, -1):                  # da mais recente para a mais antiga
-        d, desc = descr[todas[i]]
+    for i in range(len(itens) - 1, -1, -1):                 # da mais recente para a mais antiga
+        d, _doc, _ln, desc = itens[i]
         tipo[i] = tipo_da_data(desc)
         k = (d, (desc or "").strip().lower())
         (repetidas if k in vistos else filas.get(tipo[i], demais)).append(i)
         vistos.add(k)
     ordem = [i for vez in zip_longest(*filas.values()) for i in vez if i is not None] + demais + repetidas
-    livre = sum(len(ln) + 1 for ln in linha) - len(todas[0]) - 1 - RESERVA_AVISO_LINHA
+    livre = teto - len(cab) - 1 - RESERVA_AVISO_LINHA
     entram = set()
     for i in ordem:
-        if len(todas[i]) + 1 <= livre:
+        if len(itens[i][2]) + 1 <= livre:
             entram.add(i)
-            livre -= len(todas[i]) + 1
+            livre -= len(itens[i][2]) + 1
     fora = Counter(tipo[i] for i in ordem if i not in entram)
     aviso = (f"(não couberam {sum(fora.values())} de {len(ordem)} datas: "
-             + ", ".join(f"{n} {t}" for t, n in fora.most_common()) + ". Data que falta aqui não é ato que falta no processo.)")
-    return [todas[0], aviso] + [todas[i] for i in sorted(entram)], sum(fora.values())
+             + ", ".join(f"{n} {t}" for t, n in fora.most_common())
+             + (f"; e {ilegiveis}" if sem_dia else "") + ". Data que falta aqui não é ato que falta no processo.)")
+    return [cab, aviso] + [itens[i][2] for i in sorted(entram)], sum(fora.values())
 
 
 def _mascarar_fatos(processo: str, texto: str, mapa: dict) -> tuple[str, dict]:
