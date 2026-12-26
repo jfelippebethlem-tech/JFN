@@ -1065,6 +1065,41 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  tac.inss_socios:
+    modulo: compliance_agent/inss_socios.py
+    simbolo: cruzar
+    afirma: Indício de INSS não retido com a declaração de serviço «pelos próprios sócios», quando menos de 10% de quem está na folha
+      ou na escala do processo é sócio na Receita
+    fonte:
+    - tac_socios e tac_pessoa (PG, texto dos TACs do SEI)
+    - doerj_tac
+    - ob_orcamentaria_siafe
+    - socios_receita
+    - socio_historico
+    grava: data/pessoas_tac.json, chave inss_socios (pessoas_tac cruzar)
+    consome:
+    - /api/pericia/ilicitos
+    manchete: false
+    controle_positivo: tests/test_inss_socios.py::test_quem_trabalhou_nao_e_socio
+    controle_negativo: tests/test_inss_socios.py::test_empresa_dos_proprios_medicos_nao_e_forte
+    hipoteses_inocentes:
+    - hipotese: a empresa é mesmo dos médicos que trabalham
+      excluida_por: compliance_agent/inss_socios.py:cruzar
+    - hipotese: quadro social desatualizado na Receita
+      excluida_por: compliance_agent/inss_socios.py:_socios
+    - hipotese: a retenção foi feita
+      excluida_por: compliance_agent/inss_socios.py:cruzar
+    - hipotese: a empresa recolheu o INSS por conta própria
+      excluida_por: null
+    - hipotese: não houve cessão de mão de obra
+      excluida_por: null
+    dominio: Termos de Ajuste de Contas pagos, com declaração e folha ou escala lidas no SEI
+    fp_medida: null
+    estado: ativo
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   tac.irregularidades:
     modulo: compliance_agent/tac_irregularidades.py
     simbolo: apurar

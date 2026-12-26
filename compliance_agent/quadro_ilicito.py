@@ -291,7 +291,7 @@ def filtrar(r: dict, cnpj: str = "", processo: str = "") -> dict:
                  "atesto_sem_cargo": [x for x in gente.get("atesto_sem_cargo", []) if (not raiz or raiz in x["raizes"])
                                       and (not p or any(y["processo"] == p for y in x["docs"]))],
                  **{k: [x for x in gente.get(k, []) if (not raiz or x["cnpj_raiz"] == raiz) and (not p or x["processo"] == p)]
-                    for k in ("atesto_depois", "sem_apuracao")},
+                    for k in ("atesto_depois", "sem_apuracao", "inss_socios")},
                  **{k: [x for x in gente.get(k, []) if (not raiz or x["cnpj_raiz"] == raiz)
                         and (not p or any(y["processo"] == p for y in x["processos"]))] for k in ("diretor_socio", "diretor_na_escala")}}
     assina = r.get("assina_pela_empresa")

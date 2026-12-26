@@ -28,7 +28,7 @@ from datetime import date
 from pathlib import Path
 from typing import Iterable
 
-from compliance_agent import tac_apuracao
+from compliance_agent import inss_socios, tac_apuracao
 from compliance_agent.atesto_sem_cargo import atesto_sem_cargo
 from compliance_agent.diretor_socio import diretor_na_escala, diretor_socio
 from compliance_agent.identidade_pessoa import COMPATIVEL, comparar_cpf, normalizar_nome, posicoes_folha
@@ -175,7 +175,7 @@ _SQL_LER = """SELECT DISTINCT ON (a.ate, a.pago, t.processo, t.doc_id) t.process
  ORDER BY a.ate DESC NULLS LAST, a.pago DESC, t.processo, t.doc_id, (t.tipo = 'ocr') DESC, t.id DESC"""
 
 
-REGRA = 3          # tac_lido.regra: subir quando a leitura passar a tirar outra coisa do documento; o já lido é relido
+REGRA = 4          # tac_lido.regra: subir quando a leitura passar a tirar outra coisa do documento; o já lido é relido
 
 
 def ler(con, prazo_s: float = 1500) -> dict:
@@ -188,7 +188,7 @@ def ler(con, prazo_s: float = 1500) -> dict:
         if time.monotonic() > fim:
             r["faltam"] = len(pend) - i
             break
-        docs, gente, quem, hora, apura = [], [], [], [], []
+        docs, gente, quem, hora, apura, socios = [], [], [], [], [], []
         for p, d, caminho, sha in pend[i:i + LOTE]:
             try:
                 corpo = E5.lateral_local(caminho).read_bytes()
@@ -206,6 +206,8 @@ def ler(con, prazo_s: float = 1500) -> dict:
             hora += [(p, d, n, v) for n, v in horarios(t).items()]
             if x := tac_apuracao.apuracao(t, p):
                 apura.append((p, d, *x))
+            if x := inss_socios.declaracao(t):
+                socios.append((p, d, x))
         with con.transaction(), con.cursor() as cur:
             cur.executemany("DELETE FROM tac_pessoa WHERE processo = %s AND doc_id = %s", [x[:2] for x in docs])
             cur.executemany("INSERT INTO tac_pessoa(processo, doc_id, cpf6, contexto, peca, mes) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING", gente)
@@ -215,6 +217,8 @@ def ler(con, prazo_s: float = 1500) -> dict:
             cur.executemany("INSERT INTO tac_horario(processo, doc_id, nome, vezes) VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING", hora)
             cur.executemany("DELETE FROM tac_apuracao WHERE processo = %s AND doc_id = %s", [x[:2] for x in docs])
             cur.executemany("INSERT INTO tac_apuracao(processo, doc_id, estado, trecho) VALUES (%s,%s,%s,%s)", apura)
+            cur.executemany("DELETE FROM tac_socios WHERE processo = %s AND doc_id = %s", [x[:2] for x in docs])
+            cur.executemany("INSERT INTO tac_socios(processo, doc_id, diz) VALUES (%s,%s,%s)", socios)
             cur.executemany("INSERT INTO tac_lido(processo, doc_id, lateral_sha, regra) VALUES (%s,%s,%s,%s) ON CONFLICT (processo, doc_id) "
                             "DO UPDATE SET lateral_sha = excluded.lateral_sha, regra = excluded.regra", [(*x, REGRA) for x in docs])
         r["lidos"] += len(docs)
@@ -367,6 +371,16 @@ def _apuracao(fonte: sqlite3.Connection, con) -> dict:
                                      con.execute(_SQL_PENDENTES).fetchall(), cadeias(fonte, por_empresa(fonte)["pagos"]))
 
 
+def _inss(fonte: sqlite3.Connection, con) -> dict:
+    # DISTINCT: a mesma pessoa aparece em muitos dias da folha, e são 959 mil linhas em `tac_pessoa`
+    return inss_socios.cruzar(
+        fonte, inss_socios.alvos(fonte, con.execute("SELECT processo, cnpj_raiz, empresa, pago FROM tac_alvo WHERE processo IN "
+                                                    "(SELECT processo FROM tac_socios)").fetchall()),
+        con.execute("SELECT processo, doc_id, diz FROM tac_socios").fetchall(),
+        con.execute("SELECT DISTINCT processo, '', cpf6, peca FROM tac_pessoa WHERE peca IN ('folha', 'escala') AND processo IN "
+                    "(SELECT processo FROM tac_socios)").fetchall())
+
+
 def ler_saida() -> dict | None:
     """O último cruzamento gravado, ou None (INDISPONÍVEL) se nunca rodou."""
     try:
@@ -423,13 +437,16 @@ def main(argv: list[str] | None = None) -> int:
                         "SELECT a.processo, a.cnpj_raiz, a.empresa, a.de, a.pago, h.doc_id, h.nome, h.vezes FROM tac_horario h JOIN tac_alvo a USING (processo)").fetchall())
                     ap = _apuracao(fonte, con)
                     j["sem_apuracao"], j["apuracao"] = ap.pop("itens"), ap
+                    ns = _inss(fonte, con)
+                    j["inss_socios"], j["inss"] = ns.pop("itens"), ns
                     j["com_atesto"] = len({a[0] for a in assinam if a[6] == "atestou"})
                     j["lidos"] = con.execute("SELECT count(*) FROM tac_lido").fetchone()[0]
                     j["em"] = time.strftime("%Y-%m-%dT%H:%M:%S")
                     tmp = SAIDA.with_suffix(".tmp")
                     tmp.write_text(json.dumps(j, ensure_ascii=False), encoding="utf-8")
                     os.replace(tmp, SAIDA)
-                    listas = ("atesta_e_recebe", "atesto_depois", "atesto_sem_cargo", "diretor_socio", "diretor_na_escala", "sem_apuracao")
+                    listas = ("atesta_e_recebe", "atesto_depois", "atesto_sem_cargo", "diretor_socio", "diretor_na_escala", "sem_apuracao",
+                              "inss_socios")
                     r = {k: v for k, v in j.items() if k not in ("itens", "ressalva", *listas)} | {
                         k: len(j[k]) for k in listas}
             finally:
