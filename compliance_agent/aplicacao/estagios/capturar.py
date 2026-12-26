@@ -248,7 +248,9 @@ def conferir(con, efeito: dict) -> dict:
     if outdir.name.endswith(SUFIXO_PUBLICA):    # 12/12: a identidade da pública só se compara com versão DELA
         ident = so_da_publica(ident)
     ret = set(A.retificados(ids, entradas, ident))                               # versão de outra identidade
-    falta = [k for k, e in zip(ids, entradas) if (k not in tem or k in ret)
+    # 26/12/2026: a pesquisa pública lista o processo ANEXADO e o documento sem link; a árvore da via logada não os tem, e 9 de 9
+    # complementos olhados foram reprovados por eles sem nada a baixar. O que falta da árvore vigente é contado logo abaixo.
+    falta = [k for k, e in zip(ids, entradas) if (k not in tem or k in ret) and not e.get("restrito")
              and str(e.get("id_documento") or "") not in restr]
     # a árvore VIGENTE do E2 também conta (revisão de falhas caladas S2): um manifesto que lista menos que a árvore
     # (captura parcial, só o baixado) não esconde o que nunca veio

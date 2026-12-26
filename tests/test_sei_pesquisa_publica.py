@@ -105,3 +105,25 @@ def test_registro_orfao_do_indice_nao_e_publico_e_nao_vira_falha():
     assert PP.consultar(sessao("Atributo [StaProtocolo] não recebeu valor."), "080002/006405/2026") == (PP.NAO_ACHADO, None)
     with pytest.raises(RuntimeError, match="no lugar do JSON"):
         PP.consultar(sessao("Erro conectando ao banco."), "080002/006405/2026")
+
+
+def test_celula_do_numero_sem_fechar_nao_desloca_as_colunas():
+    """26/12/2026, lido ao vivo (270004/003172/2024): o documento sem link e sem cadeado vem com o `<td>` do número aberto."""
+    aberta = ('<tr class="infraTrClara"><td  class="no-print" data-label="Tipo">&nbsp;</td><td  align="center" style="padding-right:22px"  '
+              'data-label="Data"><span class="retiraAncoraPadraoAzul">89875038</span><td  align="center" data-label="Unidade">Boletim '
+              '</td><td align="center">18/12/2024</td><td align="center">19/12/2024</td><td align="center"><a alt="Seção" '
+              'class="ancoraSigla">SEDEC/CBMERJ/CISJD</a></td><td  align="center" class="colunaAcoes"></td></tr>')
+    a = PP.ler_arvore(_pagina(aberta, _LINHA.format(c="Clara", doc=_LINK.format(n="111"), tipo="Ofício 6")))
+    assert [(d.numero, d.tipo, d.data, d.inclusao, d.unidade) for d in a.documentos] == [
+        ("89875038", "Boletim", "18/12/2024", "19/12/2024", "SEDEC/CBMERJ/CISJD"),
+        ("111", "Ofício 6", "01/02/2025", "02/02/2025", "SEDEC/X")]
+    assert PP._doc_arvore(a.documentos[0], {"89875038": "ABCD1234"})["crc"] == "ABCD1234"      # volta a sair pela Conferência
+
+
+def test_manifesto_publico_diz_o_que_nao_tem_link(tmp_path):
+    import json
+    arv = PP.ler_arvore(_pagina(_LINHA.format(c="Clara", doc="SEI-080007/001406/2024", tipo="Administrativo: Correspondência"),
+                                _LINHA.format(c="Clara", doc=_LINK.format(n="111"), tipo="Ofício 6")))
+    nav = PP.NavegadorPublico(sessao=object(), baixar=lambda u: b"%PDF-1.4 a", consultar_fn=lambda s, p: (PP.PUBLICO_COM_DOCS, arv))
+    m = json.loads((nav.capturar("080002/000001/2026", {}, tmp_path) / "manifest.json").read_text())
+    assert [d.get("restrito") for d in m["docs"]] == [True, None]

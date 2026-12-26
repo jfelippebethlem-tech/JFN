@@ -26,7 +26,9 @@ BASE = "https://sei.rj.gov.br/sei/modulos/pesquisa/"
 PUBLICO_COM_DOCS, SO_ARVORE, NAO_ACHADO = "PUBLICO_COM_DOCS", "SO_ARVORE", "NAO_ACHADO"
 
 _RX_LINHA = re.compile(r'<tr class="infraTr(?:Clara|Escura)">(.*?)</tr>', re.S)
-_RX_CELULA = re.compile(r"<td[^>]*>(.*?)</td>", re.S)
+# a célula vai até a próxima: o documento sem link e sem cadeado sai com o `<td>` do número sem fechar, e as colunas andavam uma casa
+# (26/12/2026: 13.159 documentos de 696 processos com a data no lugar do tipo e fora do alcance do par verificador + CRC)
+_RX_CELULA = re.compile(r"<td\b[^>]*>(.*?)(?=<td\b|</td>|$)", re.S)
 _RX_DOC_LINK = re.compile(r"window\.open\('(md_pesq_documento_consulta_externa\.php\?[^']+)'")
 _RX_PROC_LINK = re.compile(r'href="([^"]*md_pesq_processo_exibir[^"]*)"')
 _RX_TAG = re.compile(r"<[^>]+>")
@@ -254,7 +256,7 @@ class NavegadorPublico:
                 else:
                     falhas += 1
             manifest.append({"i": i, "arquivo": nome, "titulo": x["t"], "contexto": "", "url": x["u"],
-                             "id_documento": idd, "ok": ok, **({"via": v} if v else {})})
+                             "id_documento": idd, "ok": ok, **({"via": v} if v else {}), **({"restrito": True} if x.get("restrito") else {})})
         donos_p.write_text(json.dumps(donos), encoding="utf-8")
         (outdir / "manifest.json").write_text(json.dumps({
             "processo": processo, "total_arvore": len(docs), "completo": falhas == 0 and processo not in self._parciais,

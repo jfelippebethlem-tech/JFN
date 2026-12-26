@@ -374,3 +374,34 @@ def test_janela_esgotada_nao_conta_como_tentativa(pg, monkeypatch, tmp_path):  #
     for f in (1, 2, 3, 4):
         r, ok = _e3(nome, f, tmp_path)
     assert not ok and r.efeito["conferencia"]["irrecuperaveis"] == 0
+
+
+def test_processo_anexado_na_arvore_publica_nao_reprova_o_complemento(monkeypatch, tmp_path):
+    """26/12/2026: a pública lista o processo ANEXADO como linha da árvore, sem link (1.361 linhas em 484 processos); a captura
+    completa ficava reprovada para sempre. O documento com link que não veio continua reprovando."""
+    out = tmp_path / "integra_x__publica"
+    out.mkdir()
+    docs = [{"i": 0, "titulo": "Ofício (129344601)", "id_documento": "p129344601", "ok": True},
+            {"i": 1, "titulo": "Administrativo: Correspondência (SEI-080007/001406/2024)",
+             "id_documento": "pSEI-080007/001406/2024", "ok": False, "restrito": True}]
+    (out / "manifest.json").write_text(json.dumps({"docs": docs}))
+
+    class Con:
+        def execute(self, sql, par=()):
+            if "count(*)" in sql:
+                r = [(0,)]
+            else:
+                r = [({},)] if "FROM aquisicao" in sql else []
+            return type("R", (), {"fetchone": lambda _s: r[0] if r else None, "__iter__": lambda _s: iter(r),
+                                  "fetchall": lambda _s: r})()
+    monkeypatch.setattr(C, "com_binario", lambda con, p: {"sei:129344601"})
+    monkeypatch.setattr(C, "restritos_da_arvore", lambda con, p: set())
+    monkeypatch.setattr(A, "identidade_capturada", lambda con, p: {})
+    monkeypatch.setattr(C, "irrecuperaveis", lambda con, p, f: set())
+    ef = {"aquisicao_id": "e3:x", "processo": PROC, "outdir": str(out), "versoes": []}
+    c = C.conferir(Con(), ef)
+    assert c["ok"] and c["faltas_recontadas"] == 0, c
+    docs.append({"i": 2, "titulo": "Anexo (129344602)", "id_documento": "p129344602", "ok": False})
+    (out / "manifest.json").write_text(json.dumps({"docs": docs}))
+    c = C.conferir(Con(), ef)
+    assert not c["ok"] and c["faltas_recontadas"] == 1
