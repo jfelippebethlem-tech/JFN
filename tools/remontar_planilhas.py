@@ -14,6 +14,8 @@ from compliance_agent.aplicacao.estagios import periciar as E11
 from compliance_agent.aplicacao.estagios import texto as T
 from compliance_agent.sei import planilha_linhas as PL
 
+FALHAS_SEGUIDAS = 25            # rede ou depósito fora do ar: para com erro, em vez de contar a fila toda como «sem PDF»
+
 _SQL = """SELECT DISTINCT ON (t.processo, t.doc_id) t.processo, t.doc_id, t.entrada_sha, t.saida_sha, t.parametros->>'lateral',
        d.titulo, v.chars
   FROM transformacao t JOIN versoes v ON v.processo = t.processo AND v.doc_id = t.doc_id AND v.sha256 = t.saida_sha
@@ -43,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     from compliance_agent import evidencias as EV
     con = T.conectar(EV.dsn_vigente() or None)
     conta = {"remontada": 0, "nao_e_planilha": 0, "sem_pdf": 0, "por_igual": 0}
-    t0, feitas = time.monotonic(), {}
+    t0, feitas, seguidas = time.monotonic(), {}, 0
     try:
         fila = alvos(con)
         print(f"remontar_planilhas: {len(fila)} planilhas sem remontar, {sum(x['chars'] for x in fila):,} caracteres")
@@ -59,10 +61,14 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             try:
                 pdf = T.localizar_binario(con, x["processo"], x["doc_id"], x["sha"])
-            except ErroPermanente as e:
+            except (ErroPermanente, RuntimeError) as e:        # sem versão no banco (permanente) ou cópia fora de alcance agora
                 conta["sem_pdf"] += 1
+                seguidas += 1
                 print(f"  {x['processo']} {x['doc_id']}: {str(e)[:120]}")
+                if seguidas >= FALHAS_SEGUIDAS:
+                    break
                 continue
+            seguidas = 0
             if (lat := T.ler_lateral(x["caminho"])) and (lat[0].get("pacote") or not T._eh_pdf(pdf)):
                 ex |= {"paginas": lat[0].get("paginas"), "pacote": lat[0].get("pacote")}
             p = T.gravar_planilha(pdf, ex, x["caminho"])
@@ -72,6 +78,9 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         con.close()
     print(f"remontar_planilhas: {conta}")
+    if seguidas >= FALHAS_SEGUIDAS:
+        print(f"remontar_planilhas: parou com {seguidas} PDFs seguidos fora de alcance")
+        return 1
     return 0
 
 
