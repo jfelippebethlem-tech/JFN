@@ -97,3 +97,5 @@
    nota: 'Max Clean, HEGV, 01 a 07/02/2026: a ordem de início do contrato 002/2026 é de 08/02/2026 (docs 124549765 e 128665474).'}
 - {regra: contrato_paralelo, processos: [080002/033756/2026, 080002/034030/2026], resultado: explicado, em: 2026-12-25,
    nota: 'Guerreiro, outubro/2026: Copacabana, Nova Iguaçu I e II e Marechal Hermes não estão no contrato 111/2026 dela; são dos contratos da DIMPI e da Monteiro, com início adiado em 29/10/2026 (doc 145282226).'}
+- {regra: pago_em_dobro, processos: [080002/012057/2026, 080002/015516/2026], resultado: explicado, em: 2026-12-25,
+   nota: 'Abílio, HRZAN: a nota 167 é de abril (doc 131268581) e a 171 é de maio de 2026 (ofício do hospital, doc 133645172). O termo 2083/2026 e o SIAFE repetiram «abril» por engano (docs 137703089 e 138575113); nenhum outro termo cobre maio.'}
