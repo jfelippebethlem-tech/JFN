@@ -7,7 +7,7 @@ PRÓPRIOS outputs e MÉTODO contra a verdade (veredito dos casos) e gera **auto-
 acionáveis — categoria de memória `metodo` — que são reinjetadas no prompt (`contexto_para_prompt`
 inclui `metodo`), fechando o loop: erro pego → regra que o previne → aplicada nas próximas análises.
 
-Rodar: python tools/hermes_auto_melhoria.py {seed|run}
+Quem roda: tools/hermes_metacognicao.py
 """
 from __future__ import annotations
 import json

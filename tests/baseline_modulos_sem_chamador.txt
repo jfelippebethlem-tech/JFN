@@ -26,7 +26,6 @@ compliance_agent.receita.ingest_estabelecimentos  # [cli] 8 funções de teste
 compliance_agent.reports.html_report  # [cli]
 compliance_agent.sei_driver  # [cli]
 compliance_agent.siafe_login  # [cli]
-compliance_agent.siafe_ppr  # [cli]
 compliance_agent.siafe_session  # [cli]
 compliance_agent.database.migrations.001_extract_raw_json_data  # [morto] runner caseiro aposentado 24/11 (O4.2): absorvida na revisão Alembic 0001_base — apagar é do dono
 compliance_agent.database.migrations.002_categorize_ordens_bancarias  # [morto] idem 001 (O4.2)

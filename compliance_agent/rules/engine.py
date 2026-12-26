@@ -40,7 +40,7 @@ from compliance_agent.rules.alerta import LoteAlertas
 
 
 # Teto remuneratório VIGENTE (a regra 3 usa o da competência): o número é o da régua `acima_do_teto` (CF art. 37, XI),
-# não uma cópia — o nome antigo segue exportado porque tools/regravar_alertas_teto.py e os testes o importam daqui.
+# não uma cópia — o nome antigo segue exportado porque os testes o importam daqui.
 TETO_REMUNERATORIO_RJ = TETO_CF_37_XI
 
 # Empresa aberta há menos que isto ao contratar/receber é "empresa nova" (regras de contrato e de OB).

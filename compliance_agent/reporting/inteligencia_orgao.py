@@ -2360,7 +2360,7 @@ def _secao_painel_detectores_pdf(pdf, _t, ctx: dict) -> None:
 
 
 def _fotos_fachada_suspeitos_pdf(pdf, _t, suspeitos: list, limite: int = 6) -> int:
-    """Embute no PDF as fotos de fachada (guardadas no B2 pelo `tools.fachada_b2_sync`) dos co-suspeitos
+    """Embute no PDF as fotos de fachada (guardadas no B2 por `tools.fachada_streetview_sweep`) dos co-suspeitos
     da worklist §1-J que TÊM `verificacao_sede.visual_img_b2`. REUSA o helper `_foto_fachada_b2` de
     `inteligencia` (baixa via `rclone cat`, bounded, degrada honesto — NÃO duplica a lógica de B2).
     Legenda HONESTA: classe visual + fonte da imagem + fornecedor. Degrada honesto: se a foto faltar ou o

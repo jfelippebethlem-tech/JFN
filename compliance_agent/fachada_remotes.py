@@ -18,7 +18,7 @@ DESIGN:
   SEM failover/duplicação.
 
 Este módulo é a FONTE ÚNICA da lista de remotes, dos tetos e do parse — usado por
-`tools.fachada_b2_sync` (escrita) E por `reporting.inteligencia` (leitura).
+`tools.fachada_streetview_sweep` (escrita) E por `reporting.inteligencia` (leitura).
 
 Eficiência de cota/CPU: `escolher_remote()` consulta `rclone size` **uma vez por remote por run**
 (cacheado em memória) e **acumula em RAM os bytes subidos no run** — não chama `size` por foto.

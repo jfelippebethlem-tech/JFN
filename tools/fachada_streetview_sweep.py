@@ -61,7 +61,7 @@ from compliance_agent.reporting.intel_base import moeda  # noqa: E402
 
 _RCLONE = fr.rclone_bin()
 
-# ── Proteção da VM (mesmos parâmetros do protótipo streetview_embed_proto) ──
+# ── Proteção da VM ──
 _MEM_LIVRE_MIN_MB = int(os.environ.get("SV_MEM_MIN_MB", "1500"))
 _LOAD_MAX = float(os.environ.get("SV_LOAD_MAX", "3.0"))
 _MEM_MAX = os.environ.get("SV_MEM_MAX", "2G")        # cap de RAM REAL do cgroup

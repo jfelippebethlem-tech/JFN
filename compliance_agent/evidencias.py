@@ -144,7 +144,7 @@ def hash_arvore(ids: list[str]) -> str:
 
 def versao_texto(pasta: Path, d: dict) -> tuple[str, int, str] | None:
     """(sha256, chars, ocr) do TEXTO do documento como o acervo o serve (sem a etiqueta nossa); None sem texto.
-    A mesma conta para `importar_pasta` e `tools/evidencias_carga_manifestos.py` (O3.1)."""
+    A mesma conta para `importar_pasta` e a carga dos manifestos no PG (O3.1, feita em 24/11/2026)."""
     from compliance_agent.sei import acervo_texto
     texto = acervo_texto.ler(pasta, d) if d.get("texto") else ""
     if not texto:

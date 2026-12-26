@@ -180,14 +180,6 @@ def test_reproducao_acusa_divergencia_e_versao(bancos):
     assert R.comparar({**g, "regra_versao": "x@antiga"}, a)["veredito"] == "VERSAO_MUDOU"
 
 
-def test_amostra_e_estratificada_e_deterministica():
-    import tools.achados_sombra as S
-    todos = [A.de_alerta(_alerta(id=i)) for i in range(50)] + [A.de_alerta(_alerta(id=100, tipo="groq_ob"))]
-    am = S.amostrar(todos, 10)
-    assert len(am) == 10 and "nao_registrado.groq_ob" in {x.execucao.regra_id for x in am}    # piso de 1 por regra
-    assert [x.execucao.origem for x in am] == [x.execucao.origem for x in S.amostrar(todos, 10)]
-
-
 # ───────────────────────── PostgreSQL (esquema temporário) ─────────────────────────
 
 @pytest.fixture()
