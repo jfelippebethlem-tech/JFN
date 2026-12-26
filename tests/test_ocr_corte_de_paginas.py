@@ -19,7 +19,9 @@ def vm2(monkeypatch):
     api.Error, api.async_playwright = RuntimeError, None
     monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
     monkeypatch.setitem(sys.modules, "playwright.async_api", api)
-    monkeypatch.setitem(sys.modules, "sei_pcrj_sweep", types.ModuleType("sei_pcrj_sweep"))
+    sweep = types.ModuleType("sei_pcrj_sweep")
+    sweep.BASE = "https://exemplo/"
+    monkeypatch.setitem(sys.modules, "sei_pcrj_sweep", sweep)
     for m in ("ccon_anexos", "sei_pcrj_conferir", "ocr_integral"):
         monkeypatch.delitem(sys.modules, m, raising=False)
     estado = {"total": 9, "ilegivel": set()}
