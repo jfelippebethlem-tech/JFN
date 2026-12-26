@@ -252,6 +252,33 @@ def test_original_guardado_em_lote_pelo_zelador_e_reconhecido_pelo_sha(tmp_path,
     assert E7.na_porta_pelo_indice(None, "a" * 64, bancos=[ok]) is None              # só cache não prova nada
 
 
+def test_copia_registrada_que_nao_confere_vale_a_do_pacote_com_o_mesmo_conteudo(tmp_path, monkeypatch):
+    """26/12/2026: 070002/005877/2024 sei:126983066 em quarentena por «original sumiu», com o conteúdo num pacote conferido."""
+    cam = "/w/sei_cache/integra_070002_005877_2024/688.pdf"
+    db = _indice(tmp_path, "ok.db", cam)
+    monkeypatch.setattr(E7.BO, "copias", lambda con, sha: [("vm3", cam)])
+    assert E7.na_porta_pelo_indice(None, "a" * 64, bancos=[db], md5="abc")["chave"] == "k1"
+    assert E7.na_porta_pelo_indice(None, "a" * 64, bancos=[db], md5="outro") is None      # mesmo nome, outro documento
+
+    class Destino:
+        nome = "porta_unica"
+
+        def conferir(self, *_a):
+            return False
+    ja = {"md5": "abc", "bytes": 10, "chave": "vm2/x.pdf", "copias": {}, "origem": "/x.pdf", "apagado": False}
+    for alvo, valor in {(E7, "obter_destino"): lambda: Destino(), (E7, "localizar"): lambda *a: None,
+                        (E7, "registro"): lambda *a: ja, (T, "conectar"): lambda *a: type("C", (), {"close": lambda s: None})()}.items():
+        monkeypatch.setattr(*alvo, valor)
+    from compliance_agent import armazenamento as AR
+    monkeypatch.setattr(AR, "bancos", lambda: [db])
+    pl = {"processo": "070002/005877/2024", "doc_id": "sei:1", "sha256": "a" * 64}
+    c = ctx("arquivar", "sei:1", "a" * 64)
+    assert E7._handler(pl, c).efeito["ja_na_porta"] is True
+    ja["md5"] = "outro"
+    with pytest.raises(RuntimeError, match="sumiu do disco"):
+        E7._handler(pl, c)
+
+
 def test_so_resta_o_cache_e_o_indice_confirma_pelo_conteudo(tmp_path, monkeypatch):
     """24/12/2026: 106 de 128 presos já estavam guardados, em pacote de outra pasta: o md5 do conteúdo os encontra."""
     ok, ruim = _indice(tmp_path, "ok.db", "/outra/pasta/9.pdf"), _indice(tmp_path, "ruim.db", "/o/9.pdf", status="falhou")

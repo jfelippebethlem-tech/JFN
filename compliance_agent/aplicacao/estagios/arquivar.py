@@ -223,17 +223,20 @@ def copia_no_cache(con, sha: str) -> Path | None:
                  and T.sha256_arquivo(Path(c)) == sha), None)
 
 
-def na_porta_pelo_indice(con, sha: str, bancos: list | None = None) -> dict | None:
+def na_porta_pelo_indice(con, sha: str, bancos: list | None = None, md5: str | None = None) -> dict | None:
     """Original que o zelador já guardou em LOTE (tar), com cópia conferida: casa o caminho exato que `binario_onde`
     registrou para este sha. 23/12/2026: de 200 presos «não está no disco», 189 estavam assim — o E7 só conhecia o PG.
     24/12/2026: quando só resta a cópia do cache, casa pelo md5 do conteúdo (o nome em `conteudo/<md5>.pdf`, ou o do
-    arquivo conferido aqui): 106 de 128 presos já estavam guardados, em pacote de outra pasta."""
+    arquivo conferido aqui): 106 de 128 presos já estavam guardados, em pacote de outra pasta.
+    `md5` conhecido: só ele vale (o nome `688.pdf` é outro documento em cada captura)."""
     import sqlite3
     todos = [str(c) for _, c in BO.copias(con, sha)]
     caminhos = [c for c in todos if "/jfn-frio/" not in c]
     md5s = {Path(c).stem for c in todos if "/jfn-frio/conteudo/" in c}
     if (cache := copia_no_cache(con, sha)) is not None:
         md5s.add(md5_arquivo(cache))
+    if md5:
+        caminhos, md5s = [], {md5}
     if not caminhos and not md5s:
         return None
     if bancos is None:
@@ -310,6 +313,11 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         if pdf is None:
             if ja and not ja["apagado"]:                     # retomada: caiu entre o unlink e o UPDATE (1.4)
                 if not destino.conferir(ja["chave"], ja["md5"]):
+                    # 26/12/2026: 070002/005877/2024 ficou preso com o mesmo conteúdo guardado num pacote da VM-2
+                    if (np_ := na_porta_pelo_indice(con, sha, md5=ja["md5"])) is not None:
+                        ef = {"processo": processo, "doc_id": doc_id, "sha256": sha, "ja_na_porta": True, "porta": np_,
+                              "liberado_bytes": 0, "versao": VERSAO}
+                        return Resultado(efeito=ef, eventos=[])
                     raise RuntimeError(f"{processo} {doc_id}: original {sha[:12]} sumiu do disco e a cópia "
                                        f"{ja['chave']} não confere na porta única — arquivamento fica apagado=false")
                 destino.registrar_apagado(ja["chave"], Path(ja["origem"]))
