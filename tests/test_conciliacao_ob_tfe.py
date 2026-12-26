@@ -64,6 +64,20 @@ def test_negativo_dois_lados_iguais_nao_acusam_divergencia(tmp_path):
     assert r["maiores_so_tfe"] == [] and r["maiores_so_siafe"] == []
 
 
+def test_devolvida_por_inteiro_nao_e_rotulada_como_paga_por_outra(tmp_path):
+    ug, banco = "404310", ("Contabilizado", "Enviado ao Banco", None)
+    siafe = [("2026OB02746", ug, "31/03/2026", *banco, CNPJ, 936.0), ("2026OB00002", ug, "31/03/2026", *banco, CNPJ, 50.0)]
+    tfe = [("2026OB02746", ug, "2026-03-31", CNPJ, 936.0), ("2026OB00002", ug, "2026-03-31", CNPJ, 50.0)]
+    db = _base(tmp_path, siafe, tfe, [("2026OB02746", ug, 936.0), ("2026OB00002", ug, 50.0)])
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE gd_siafe (ob TEXT, ug_emitente TEXT, status TEXT, valor REAL)")
+    con.executemany("INSERT INTO gd_siafe VALUES (?,?,'Contabilizado',?)", [("2026OB02746", ug, 936.0), ("2026OB00002", ug, 20.0)])
+    con.commit()
+    con.close()
+    r = C.medir(db)
+    assert (_classe(r, "tfe", "devolvida_por_inteiro"), _classe(r, "tfe", "reemitida")) == (1, 1)
+
+
 def test_positivo_cada_classe_onde_foi_plantada(tmp_path):
     ug = "100100"
     siafe = [
