@@ -15,6 +15,7 @@ COMO EXPLICA (classes; uma por OB, na ordem abaixo):
     casada_numero            — o SIAFE tem a mesma OB, paga
     complementar             — o SIAFE tem, como 'Pagamento Complementar' (não vai ao banco; contá-la é dobro)
     devolvida                — o SIAFE tem, 'Erro no Pagamento' (o banco devolveu)
+    devolvida_por_inteiro    — o SIAFE tem, 'Enviado ao Banco', e a guia de devolução tem o valor cheio (`gd_siafe`)
     reemitida                — o SIAFE tem, e ela foi reemitida e paga por outra (tabela `ob_reemitida`)
     nao_contabilizada        — o SIAFE tem, mas não 'Contabilizado' (cancelada/anulada/em processamento)
     casada_credor_valor_data — número diverge, mas credor+valor+data+UG batem com OB paga do SIAFE
@@ -49,6 +50,7 @@ from typing import Any
 from compliance_agent.cruzamentos_intel import _ob_paga
 from compliance_agent.reporting.cobertura_siafe import ROTULO_DO_ESTADO, estado_por_contagem
 from compliance_agent.reporting.intel_base import SQL_CREDOR_TERCEIRO_SIAFE
+from compliance_agent.siafe_gd import devolvido_por_ob
 
 _REPO = Path(__file__).resolve().parent.parent
 ANO_INICIAL = 2021
@@ -56,13 +58,14 @@ ROTULO = "OB do SIAFE é a fonte; TFE é espelho e pode ter erro"
 TOL = 0.005
 N_AMOSTRA = 15
 
-CLASSES_TFE = ("casada_numero", "complementar", "devolvida", "reemitida", "nao_contabilizada",
+CLASSES_TFE = ("casada_numero", "complementar", "devolvida", "devolvida_por_inteiro", "reemitida", "nao_contabilizada",
                "casada_credor_valor_data", "cobertura_parcial_siafe", "ausente_no_siafe")
 CLASSES_SIAFE = ("casada_numero", "casada_credor_valor_data", "fora_do_universo_tfe", "tfe_defasado",
                  "ausente_no_tfe")
 EXPLICACAO = {
     "complementar": "Pagamento Complementar no SIAFE — não vai ao banco; somar seria dobro",
     "devolvida": "SIAFE: 'Erro no Pagamento' — o banco devolveu",
+    "devolvida_por_inteiro": "SIAFE: a guia de devolução tem o valor cheio da OB — não foi paga",
     "reemitida": "SIAFE: reemitida e paga por outra OB (ob_reemitida)",
     "nao_contabilizada": "SIAFE: não Contabilizada (cancelada/anulada/em processamento)",
     "casada_credor_valor_data": "mesmo credor, valor, data e UG — número da OB diverge entre as fontes",
@@ -109,6 +112,7 @@ def medir(db: str | Path | None = None, *, ano_inicial: int = ANO_INICIAL, anos:
         paga_s = _ob_paga(con, "s")
         paga_s2 = _ob_paga(con, "s2")
         tem_reem = "ob_reemitida" in tabelas
+        devolvido = devolvido_por_ob(con)            # {} sem a tabela `gd_siafe`
         filtro_ano_t = "CAST(substr(o.data_emissao,1,4) AS INTEGER) >= ?"
         filtro_ano_s = "CAST(substr(s.data_emissao,7,4) AS INTEGER) >= ?"
         p_ano: list[Any] = [ano_inicial]
@@ -171,6 +175,7 @@ def medir(db: str | Path | None = None, *, ano_inicial: int = ANO_INICIAL, anos:
             elif tem:
                 c = ("complementar" if (treg or "") == "Pagamento Complementar" else
                      "devolvida" if (ste or "") == "Erro no Pagamento" else
+                     "devolvida_por_inteiro" if reemitida and devolvido.get((num, ug), 0) >= float(sv or 0) - TOL else
                      "reemitida" if reemitida else "nao_contabilizada")
             elif casa2:
                 c = "casada_credor_valor_data"

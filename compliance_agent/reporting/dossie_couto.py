@@ -898,7 +898,7 @@ class Montador:
         h.append("<h3>3.6 O que NÃO entrou na soma (e por quê)</h3>")
         rot = {"devolvida": "Devolvida pelo banco (erro no pagamento)", "nao_enviada": "Ainda não enviada ao banco", "complementar": "Pagamento complementar (listado "
                "na OB principal — somar contaria em dobro)", "sem_numero": "Linha sem número de OB (repetição de coleta)",
-               "reemitida": "OB reemitida (a primeira não foi paga)"}
+               "reemitida": "OB reemitida ou devolvida por inteiro (não foi paga)"}
         lin = []
         for k in sorted(set(c["fora"]) | set(p["fora"]), key=lambda k: -c["fora"].get(k, [0, 0])[1]):
             x, y = c["fora"].get(k, [0, 0.0]), p["fora"].get(k, [0, 0.0])
