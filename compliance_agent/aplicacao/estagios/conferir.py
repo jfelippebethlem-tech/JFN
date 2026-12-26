@@ -273,6 +273,8 @@ def id_do_achado(eixo: str, i: int, reaproveitado: bool = False) -> str:
 def copias_alheias(laudo: dict, ref: str, con_cap=None) -> frozenset[str]:
     """Ids dos graves copiados cuja descrição traz número só do processo de origem (`achado_alheio`): não vão ao conferente. O laudo
     gravado não muda. Sem a base oficial neste nó, nada sai."""
+    import psycopg
+
     from compliance_agent.achado_alheio import Conferente
     from compliance_agent.aplicacao.estagios import fatos as E8
     copias = [(id_do_achado(n, i, True), a) for n, e in laudo["eixos"].items() for i, a in enumerate(e.get("achados_reaproveitados") or [])
@@ -283,7 +285,7 @@ def copias_alheias(laudo: dict, ref: str, con_cap=None) -> frozenset[str]:
         with closing(E8.abrir_fonte()) as fonte:
             alheio = Conferente(fonte, ref, partial(E8.texto_do_documento, con_cap, ref))
             return frozenset(i for i, a in copias if alheio(a, a["reaproveitado_de"]["processo"]))
-    except (ErroPermanente, sqlite3.Error) as e:
+    except (ErroPermanente, sqlite3.Error, psycopg.Error) as e:
         log.warning("%s: cópias não conferidas com a base oficial: %s", ref, e)
         return frozenset()
 

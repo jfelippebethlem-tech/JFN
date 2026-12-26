@@ -90,3 +90,15 @@ def test_sem_base_oficial_no_no_nada_sai(monkeypatch):
     monkeypatch.setattr(E8, "abrir_fonte", falta)
     laudo = {"eixos": {"juridico": {"achados_reaproveitados": [{**CASO, "reaproveitado_de": DOC}]}}}
     assert C.copias_alheias(laudo, DESTINO) == frozenset()
+
+
+def test_erro_do_pg_na_captura_nao_derruba_a_conferencia(monkeypatch):
+    import psycopg
+
+    from compliance_agent.aplicacao.estagios import fatos as E8
+
+    def cai(*a):
+        raise psycopg.OperationalError("conexão perdida")
+    monkeypatch.setattr(E8, "abrir_fonte", cai)
+    laudo = {"eixos": {"juridico": {"achados_reaproveitados": [{**CASO, "reaproveitado_de": DOC}]}}}
+    assert C.copias_alheias(laudo, DESTINO) == frozenset()

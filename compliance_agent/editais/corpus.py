@@ -55,7 +55,7 @@ async def coletar_um(con, numero_controle_pncp: str) -> dict:
         raise pncp.PncpIndisponivel(f"{sum(d['falhou'] for d in docs)} de {len(docs)} arquivo(s) não baixaram")
     itens = await _itens_crus(numero_controle_pncp)
     texto = "\n".join(d.get("texto", "") for d in docs)
-    disp = 1 if texto.strip() else 0
+    disp = 1 if re.sub(r"\[⚠️[^\]]*\]", "", texto).strip() else 0          # só o aviso «não lido» não é edital
     fora = [d["titulo"] or "sem título" for d in docs if d.get("fora_do_teto")]
     if disp and fora:
         texto += f"\n[⚠️ EDITAL PARCIAL: {len(fora)} de {len(docs)} arquivos não foram abertos (limite {MAX_ARQUIVOS}): {'; '.join(fora)[:1500]}]"

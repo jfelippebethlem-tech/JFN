@@ -247,7 +247,16 @@ def test_devolvida_e_refeita_no_mesmo_dia_so_com_guia_e_mesma_nl():
         ("2024OB00002", "296100", "T", 50.0, "T", dia, pago, "03/2024", "", "", "2024NL00001"),
         # com guia, mas a outra OB é de outra liquidação
         ("2024OB00003", "296100", "U", 60.0, "U", dia, banco, "03/2024", "2024GD00001", "", "2024NL00002"),
-        ("2024OB00004", "296100", "U", 60.0, "U", dia, pago, "03/2024", "", "", "2024NL00003")])
+        ("2024OB00004", "296100", "U", 60.0, "U", dia, pago, "03/2024", "", "", "2024NL00003"),
+        # guia PARCIAL (só 5 de 70 voltaram) e guia de valor desconhecido: as duas OB foram pagas
+        ("2024OB00005", "296100", "W", 70.0, "W", dia, banco, "03/2024", "2024GD00002", "", "2024NL00004"),
+        ("2024OB00006", "296100", "W", 70.0, "W", dia, pago, "03/2024", "", "", "2024NL00004"),
+        ("2024OB00007", "296100", "Z", 80.0, "Z", dia, banco, "03/2024", "2024GD00003", "", "2024NL00005"),
+        ("2024OB00008", "296100", "Z", 80.0, "Z", dia, pago, "03/2024", "", "", "2024NL00005")])
+    con.execute("CREATE TABLE IF NOT EXISTS gd_siafe (ob TEXT, ug_emitente TEXT, status TEXT, valor REAL)")
+    con.executemany("INSERT INTO gd_siafe (ob, ug_emitente, status, valor) VALUES (?,?,'Contabilizado',?)", [
+        ("2024OB13345", "166100", 11697335.99), ("2024OB03422", "137200", 870000.0), ("2025OB00329", "210700", 59729.35),
+        ("2024OB00003", "296100", 60.0), ("2024OB00005", "296100", 5.0)])
     assert {o for o, _, _ in RE.calcular(con)} == {"2024OB13345", "2024OB03422", "2025OB00329"}
 
 

@@ -174,6 +174,7 @@ def termo_original(con: sqlite3.Connection, nums: list[str]) -> dict[str, dict]:
     if not nums or not all(_tem(con, t) for t in ("pcrj_contratos", "contrato_aditivo")) \
             or "url_pncp" not in {r[1] for r in con.execute("PRAGMA table_info(contratos_siga)")}:
         return {}
+    checado = "aditivos_checados" if "aditivos_checados" in {r[1] for r in con.execute("PRAGMA table_info(pcrj_contratos)")} else "0"
     out = {}
     for num, url, a, b, valor in con.execute(
             "SELECT contratacao, url_pncp, vig_inicio, vig_fim, valor_contrato FROM contratos_siga WHERE contratacao IN "
@@ -182,7 +183,7 @@ def termo_original(con: sqlite3.Connection, nums: list[str]) -> dict[str, dict]:
         if not m:
             continue
         chave = f"{m[1]}-2-{int(m[3]):06d}/{m[2]}"
-        p = con.execute("SELECT vigencia_ini, vigencia_fim, valor_inicial, tipo FROM pcrj_contratos WHERE numero_controle_pncp = ?",
+        p = con.execute(f"SELECT vigencia_ini, vigencia_fim, valor_inicial, tipo, {checado} FROM pcrj_contratos WHERE numero_controle_pncp = ?",
                         (chave,)).fetchone()
         if not p or not iso(p[0]) or not iso(p[1]):
             continue
@@ -191,7 +192,7 @@ def termo_original(con: sqlite3.Connection, nums: list[str]) -> dict[str, dict]:
         fim, novo = _data(p[1]), _data(a)
         vao = (novo - fim).days - 1 if n and fim and novo else 0             # 030001/013588/2025: fim em 08/08, termo em 13/08
         out[str(num)] = {"inicio": iso(p[0]), "fim": iso(p[1]), "valor": p[2], "termos": n, "vao_dias": max(vao, 0),
-                         "difere": difere, "instrumento": p[3] or ""}
+                         "difere": difere, "instrumento": p[3] or "", "termos_conferidos": bool(n or p[4])}
     return out
 
 

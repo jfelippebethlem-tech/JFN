@@ -197,7 +197,8 @@ def bloco(f: dict | None) -> list[str]:
                           + (f" | {_moeda(orig['valor'])}" if orig.get("valor") else "")
                           + (f" | {orig['termos']} termo(s) posterior(es): a vigência e o valor da linha acima são os do último; o "
                              f"contrato começou em {orig['inicio']}" if orig["termos"]
-                             else " | sem termo posterior no PNCP: o SIGA e o PNCP divergem")
+                             else " | sem termo posterior no PNCP: o SIGA e o PNCP divergem" if orig.get("termos_conferidos")
+                             else " | termos posteriores ainda NÃO COLETADOS do PNCP: não conclua que não há aditivo")
                           + (f" | {orig['vao_dias']} dia(s) entre o fim do original e o início da linha acima: confira nos autos se "
                              "outro termo cobre" if orig["vao_dias"] else ""))
     else:
