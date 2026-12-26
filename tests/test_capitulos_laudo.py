@@ -177,3 +177,10 @@ def test_pericia_por_agente_so_mostra_achado_com_citacao_localizada(tmp_path):
     h = CL.secao_pericias_por_agente(["SEI-030022/000757/2024", "SEI-1/2/2024"], **args)["html"]
     assert "Sem glosa" in h and "R$ 197.177,55" in h and "1 de 2 constatações" in h and "Não localizado" not in h
     assert CL.secao_pericias_por_agente(["SEI-030022/000757/2024"], ["030022/000757/2024"], **args) is None      # o laudo do motor prevalece
+
+
+def test_achado_derrubado_sai_das_constatacoes_e_fica_com_o_motivo():
+    laudo = CL._sem_derrubados("p", _laudo(_a("C5"), _a("C5", descricao="preço em dobro")), {("p", "contratacao/1", "sei:123"): "a citação é de outra nota"})
+    h = CL.secao_matriz({"p": laudo})["html"]
+    assert "1 de 1 constatações" in h and "Derrubados na conferência" in h and "preço em dobro" in h and "a citação é de outra nota" in h
+    assert [a["descricao"] for a in CL._achados(laudo)] == ["exige marca"]

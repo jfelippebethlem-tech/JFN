@@ -76,7 +76,7 @@ def _sem_prefixo(numero: str) -> str:
 
 
 def laudos_dos_processos(processos: list[str], con=None, esq: str | None = None) -> dict[str, dict]:
-    """{processo: laudo} dos laudos vigentes e LIDOS. PG fora do ar levanta exceção (o dossiê diz INDISPONÍVEL)."""
+    """{processo: laudo} dos laudos vigentes e LIDOS. O achado derrubado na conferência sai dos eixos e vai para `derrubados`, com o motivo. PG fora do ar levanta exceção (o dossiê diz INDISPONÍVEL)."""
     from compliance_agent import laudos_painel as LP
     alvos = sorted({_sem_prefixo(p) for p in processos if p})
     if not alvos:
@@ -87,11 +87,26 @@ def laudos_dos_processos(processos: list[str], con=None, esq: str | None = None)
     try:
         linhas = con.execute(f'SELECT l.processo, l.laudo FROM "{esq}".laudos_v2 l WHERE l.vigente AND {LP._LIDO} '
                              "AND l.processo = ANY(%s) ORDER BY l.processo", (alvos,)).fetchall()
-        ver = LP.vereditos(con, esq)
+        ver, caiu = LP.vereditos(con, esq), LP.derrubados(con, esq)
     finally:
         if proprio:
             con.close()
-    return {p: mascarar_payload({**laudo, "conferencia": ver.get(p)}) for p, laudo in linhas}
+    return {p: mascarar_payload({**_sem_derrubados(p, laudo, caiu), "conferencia": ver.get(p)}) for p, laudo in linhas}
+
+
+def _sem_derrubados(proc: str, laudo: dict, caiu: dict) -> dict:
+    from compliance_agent.aplicacao.estagios.conferir import id_do_achado
+    eixos, fora = {}, []
+    for nome, e in (laudo.get("eixos") or {}).items():
+        ficam = []
+        for i, a in enumerate(e.get("achados") or []):
+            porque = caiu.get((proc, id_do_achado(nome, i), str(a.get("doc_id") or "")))
+            if porque:
+                fora.append({**a, "derrubado": porque})
+            else:
+                ficam.append(a)
+        eixos[nome] = {**e, "achados": ficam}
+    return {**laudo, "eixos": eixos, "derrubados": fora}
 
 
 def _achados(laudo: dict):
@@ -120,7 +135,8 @@ def secao_matriz(laudos: dict[str, dict]) -> dict | None:
             }, decisivos=("Constatação", "Trecho dos autos")))
         faltam = sorted({k for eixo in (laudo.get("eixos") or {}).values()
                          for k, v in (eixo.get("pontos") or {}).items() if v == "indeterminado"})
-        if not linhas and not faltam:
+        fora = laudo.get("derrubados") or []
+        if not linhas and not faltam and not fora:
             continue
         bloco = f"<h3>Processo {_esc(proc)}</h3>"
         if (laudo.get("conferencia") or ("",))[0] in CONTRA:
@@ -129,6 +145,9 @@ def secao_matriz(laudos: dict[str, dict]) -> dict | None:
             c = M.consolidar(linhas)
             bloco += (f"<p>{c['linhas_completas']} de {c['n_linhas']} constatações com trecho conferido nos autos.</p>"
                       + M.render_html(linhas, titulo="Constatações"))
+        if fora:
+            bloco += ("<p><b>Derrubados na conferência.</b> Não sustentam indício:</p><ul>" + "".join(
+                f"<li>{_esc(_legivel(a.get('descricao')))} <b>Motivo:</b> {_esc(_legivel(a['derrubado']))}</li>" for a in fora) + "</ul>")
         if faltam:                   # em lista: uma linha de tabela por ponto não aferido eram três páginas vazias
             bloco += (f"<p><b>Não aferidos ({len(faltam)}), por documento ausente ou não lido.</b> Pedem diligência; não são "
                       "indício nem atestado de regularidade:</p><ul>" + "".join(f"<li>{_esc(k)} · {_esc(texto.get(k, ''))}</li>" for k in faltam) + "</ul>")

@@ -16,14 +16,15 @@ import sqlite3
 from collections import defaultdict
 from math import comb
 
+from compliance_agent.laudos_painel import SEM_DERRUBADO
+
 MIN_PROCESSOS, MAX_ACASO = 3, 0.001
 RESSALVA = ("Indício de padrão, não prova: processos do mesmo contrato podem repetir o mesmo fato, e só entram os processos já "
             "periciados. Laudo sem conferência é proposta, e o rebaixado na conferência não conta como grave.")
 _SQL = """SELECT l.processo, a->>'ponto', max((a->>'grau')::int), count(*)
 FROM "{esq}".laudos_v2 l, jsonb_each(l.laudo->'eixos') e,
-     jsonb_array_elements(CASE WHEN jsonb_typeof(e.value->'achados') = 'array' THEN e.value->'achados' ELSE '[]'::jsonb END) a
-WHERE l.vigente AND a->>'estado' = 'VERIFICADO' AND coalesce(a->>'ponto', '') <> '' AND coalesce(a->>'consequencia', 'ressalva') <> 'ressalva'
-GROUP BY 1, 2"""
+     jsonb_array_elements(CASE WHEN jsonb_typeof(e.value->'achados') = 'array' THEN e.value->'achados' ELSE '[]'::jsonb END) WITH ORDINALITY x(a, i)
+WHERE l.vigente AND a->>'estado' = 'VERIFICADO' AND coalesce(a->>'ponto', '') <> '' AND coalesce(a->>'consequencia', 'ressalva') <> 'ressalva'""" + SEM_DERRUBADO + " GROUP BY 1, 2"
 _SQL_LIDOS = "SELECT processo FROM \"{esq}\".laudos_v2 WHERE vigente AND coalesce((cobertura->>'docs_julgados')::int, 0) > 0"
 
 
@@ -85,11 +86,11 @@ def credores(fonte: sqlite3.Connection, processos: set[str]) -> dict[str, dict]:
 def listar() -> dict:
     from compliance_agent.aplicacao.estagios.periciar import EIXOS
     from compliance_agent.dominio import processo_id as PID
-    from compliance_agent.laudos_painel import _conectar, vereditos
+    from compliance_agent.laudos_painel import _conectar, chaves_derrubadas, vereditos
     from compliance_agent.rotina_base import DATA
     con, esq = _conectar()
     try:
-        achados = con.execute(_SQL.format(esq=esq)).fetchall()
+        achados = con.execute(_SQL.format(esq=esq), (chaves_derrubadas(con, esq),)).fetchall()
         lidos = {PID.chave_processo(r[0]) or r[0] for r in con.execute(_SQL_LIDOS.format(esq=esq)).fetchall()}
         ver = {PID.chave_processo(p) or p: v for p, v in vereditos(con, esq).items()}
     finally:

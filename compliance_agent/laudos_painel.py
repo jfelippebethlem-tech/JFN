@@ -68,6 +68,23 @@ def contestados(con, esq: str, processo: str | None = None) -> dict[tuple[str, s
     return {(p, d, v): mascarar_payload(porque) for p, r in linhas for (d, v), porque in valores_contestados(r).items()}
 
 
+def derrubados(con, esq: str, processo: str | None = None) -> dict[tuple[str, str, str], str]:
+    """{(processo, id do achado, doc_id): porquê} dos achados que caíram na conferência vigente, mesmo com o laudo confirmado."""
+    from compliance_agent.aplicacao.estagios.conferir import achados_derrubados
+    linhas = con.execute(f'SELECT l.processo, c.resposta FROM "{esq}".laudos_v2 l JOIN {_CONF.format(esq=esq)} ON c.ref = l.processo '
+                         "WHERE l.vigente AND c.em >= l.criado_em AND c.resposta LIKE '%%achados_derrubados%%'"
+                         + (" AND l.processo = %s" if processo else ""), (processo,) if processo else ()).fetchall()
+    return {(p, i, d): mascarar_payload(porque) for p, r in linhas for (i, d), porque in achados_derrubados(r).items()}
+
+
+# para quem lista achados direto no PG (`e` = eixo, `x(a, i)` = achado e posição): tira os derrubados; recebe `chaves_derrubadas`
+SEM_DERRUBADO = " AND NOT (l.processo || '|' || e.key || '/' || (i - 1) || '|' || coalesce(a->>'doc_id', '')) = ANY(%s)"
+
+
+def chaves_derrubadas(con, esq: str) -> list[str]:
+    return ["|".join(k) for k in derrubados(con, esq)]
+
+
 def contestacao(contra: dict, processo: str, a: dict) -> str | None:
     v = a.get("valor_em_risco")
     return contra.get((processo, str(a.get("doc_id") or ""), round(float(v), 2))) if isinstance(v, (int, float)) else None
@@ -229,6 +246,7 @@ def _so_unica(con, processo: str) -> dict | None:
 
 def detalhe(processo: str, con=None, esq: str | None = None) -> dict | None:
     """A ficha no formato de `pericia_integral_painel.detalhe`, ou None se o motor não periciou nem fez a leitura única."""
+    from compliance_agent.aplicacao.estagios.conferir import id_do_achado
     from compliance_agent.aplicacao.estagios.periciar import EIXOS
     proprio = con is None
     if proprio:
@@ -241,7 +259,7 @@ def detalhe(processo: str, con=None, esq: str | None = None) -> dict | None:
         hist = con.execute(f'SELECT versao, grau_global, modelo, vigente, prompt_version, criado_em::text FROM "{esq}".laudos_v2 '
                            "WHERE processo = %s ORDER BY id DESC LIMIT 50", (processo,)).fetchall()
         certame = _certame(con, processo)
-        contra = contestados(con, esq, processo)
+        contra, caiu = contestados(con, esq, processo), derrubados(con, esq, processo)
     finally:
         if proprio:
             con.close()
@@ -251,7 +269,9 @@ def detalhe(processo: str, con=None, esq: str | None = None) -> dict | None:
         e, d = laudo["eixos"][nome], defs.get(nome, {})
         textos = {p["id"]: p["texto"] for p in d.get("pontos", ())}
         eixos.append({"eixo": nome, "grau": _grau(e), "estado": e.get("estado"), "motivo": e.get("motivo"), "pergunta": d.get("pergunta"),
-                      "fundamento": d.get("base"), "achados": [{**_achado(a), "valor_contestado": contestacao(contra, processo, a)} for a in e.get("achados") or []],
+                      "fundamento": d.get("base"), "achados": [{**_achado(a), "valor_contestado": contestacao(contra, processo, a),
+                                                                "derrubado": caiu.get((processo, id_do_achado(nome, i), str(a.get("doc_id") or "")))}
+                                                               for i, a in enumerate(e.get("achados") or [])],
                       "pontos": {textos.get(k, k): {"status": _PONTO.get(v, v)} for k, v in (e.get("pontos") or {}).items()},
                       "lacunas": e.get("lacunas") or [], "diligencias": e.get("diligencias") or []})
     if certame:

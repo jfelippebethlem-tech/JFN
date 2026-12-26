@@ -20,6 +20,7 @@ import re
 import sqlite3
 from collections import defaultdict
 
+from compliance_agent.laudos_painel import SEM_DERRUBADO
 from compliance_agent.reporting.capitulos_laudo import vicio_do
 from compliance_agent.reporting.intel_base import moeda
 
@@ -49,7 +50,7 @@ _RX_SABIA = re.compile(
 _RX_SO_APUROU = re.compile(r"\b(?:apurou|constatou|apont\w+)", re.I)
 _SQL = """SELECT l.processo, l.modelo, coalesce((l.laudo->>'ob_paga')::numeric, 0), a - 'citacao' - 'doc_sha' FROM "{esq}".laudos_v2 l,
  jsonb_each(l.laudo->'eixos') e, jsonb_array_elements(CASE WHEN jsonb_typeof(e.value->'achados') = 'array' THEN e.value->'achados'
- ELSE '[]'::jsonb END) a WHERE l.vigente AND a->>'estado' = 'VERIFICADO' AND coalesce(a->>'consequencia', 'ressalva') <> 'ressalva'"""
+ ELSE '[]'::jsonb END) WITH ORDINALITY x(a, i) WHERE l.vigente AND a->>'estado' = 'VERIFICADO' AND coalesce(a->>'consequencia', 'ressalva') <> 'ressalva'""" + SEM_DERRUBADO
 
 
 def _frase(rx: re.Pattern, texto: str, sem: re.Pattern | None = None) -> str | None:
@@ -242,7 +243,7 @@ def _tacs(empresas: dict[str, dict], sin: dict[str, dict[str, str]], rotulo: dic
 def listar() -> dict:
     from compliance_agent import assina_pela_empresa
     from compliance_agent.dominio import processo_id as PID
-    from compliance_agent.laudos_painel import _conectar, contestacao, contestados, mascarar_payload, vereditos
+    from compliance_agent.laudos_painel import _conectar, chaves_derrubadas, contestacao, contestados, mascarar_payload, vereditos
     from compliance_agent.pessoas_tac import ler_saida
     from compliance_agent.reincidencia import _SQL_LIDOS, credores
     from compliance_agent.rotina_base import DATA
@@ -250,7 +251,7 @@ def listar() -> dict:
     from compliance_agent.tac_pago import sinais as sinais_tac
     con, esq = _conectar()
     try:
-        linhas = con.execute(_SQL.format(esq=esq)).fetchall()
+        linhas = con.execute(_SQL.format(esq=esq), (chaves_derrubadas(con, esq),)).fetchall()
         lidos = {PID.chave_processo(r[0]) or r[0] for r in con.execute(_SQL_LIDOS.format(esq=esq)).fetchall()}
         ver = {PID.chave_processo(p) or p: v for p, v in vereditos(con, esq).items()}
         contra = contestados(con, esq)

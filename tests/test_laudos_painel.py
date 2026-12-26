@@ -146,3 +146,30 @@ def test_valor_contestado_pela_conferencia_sai_marcado_na_ficha():
     a, b = next(e for e in LP.detalhe("1/2026", Con(), "sombra")["eixos"] if e["eixo"] == "preco")["achados"]
     assert a["valor_em_risco"] == 674319.07 and a["valor_contestado"].startswith("outro processo") and "123.456.789-01" not in a["valor_contestado"]
     assert b["valor_em_risco"] == 10.0 and b["valor_contestado"] is None
+
+
+def test_achado_derrubado_na_conferencia_sai_marcado_na_ficha():
+    ach = LAUDO["eixos"]["preco"]["achados"][0]
+    laudo = {**LAUDO, "eixos": {"preco": {**LAUDO["eixos"]["preco"], "achados": [ach, {**ach, "descricao": "outro, mesmo documento e ponto"}, ach]}}}
+    resp = ('{"veredito": "confirma", "justificativa": "j", "achados_derrubados": [{"id": "preco/1", "doc_id": "sei:77", "falha": "citacao", '
+            '"porque": "a citação é do CPF 123.456.789-01"}, {"id": "preco/2", "doc_id": "sei:OUTRO", "falha": "conta", "porque": "id e documento não batem"}]}')
+
+    class Con(_Con):
+        def execute(self, sql, par=()):
+            if "c.resposta" in sql:
+                self.r = [("1/2026", resp)] if "achados_derrubados" in sql else []
+                return self
+            super().execute(sql, par)
+            if "SELECT laudo" in sql:
+                self.r = [(laudo,)]
+            return self
+    a, b, c = next(e for e in LP.detalhe("1/2026", Con(), "sombra")["eixos"] if e["eixo"] == "preco")["achados"]
+    assert a["derrubado"] is None and c["derrubado"] is None                    # só o que caiu; id que não bate com o documento não vale
+    assert b["derrubado"].startswith("a citação é do CPF") and "123.456.789-01" not in b["derrubado"]
+    assert LP.chaves_derrubadas(Con(), "sombra") == ["1/2026|preco/1|sei:77", "1/2026|preco/2|sei:OUTRO"]
+
+
+def test_quadro_e_reincidencia_tiram_o_achado_derrubado_no_pg():
+    from compliance_agent import quadro_ilicito, reincidencia
+    for m in (quadro_ilicito, reincidencia):
+        assert LP.SEM_DERRUBADO in m._SQL and "WITH ORDINALITY x(a, i)" in m._SQL and m._SQL.count("%s") == 1

@@ -206,8 +206,8 @@ def test_item_inexistente_e_permanente(esq):
 def _falso(monkeypatch, resposta, modelo="claude-opus-5-5"):
     chamadas = []
 
-    def chamar(prompt, executor):
-        chamadas.append((prompt, executor))
+    def chamar(prompt, executor, sistema):
+        chamadas.append((prompt, executor, sistema))
         return resposta, modelo, ""
     monkeypatch.setattr(C, "porta_opus", lambda: (None, "falso"))
     monkeypatch.setattr(C, "chamar_opus", chamar)
@@ -223,7 +223,7 @@ def test_veredito_do_opus_gravado_e_conferido(esq, monkeypatch, veredito, concor
     payload = {"alvo": "achado", "ref": str(aid), "dsn": DSN, "esquema": nome}
     res = C.ESTAGIO.handler(payload, _ctx(aid))
     assert res.efeito["estado"] == C.CONFERIDO and res.efeito["veredito"] == veredito and len(chamadas) == 1
-    assert "<ITEM>" in chamadas[0][0] and chamadas[0][1] == "falso"
+    assert "<ITEM>" in chamadas[0][0] and chamadas[0][1:] == ("falso", C.SISTEMA)      # o texto novo é só do laudo
     assert res.eventos == [{"fonte": "conferir", "tipo": "veredito", "chave": "e10.x",
                             "detalhe": {"alvo": "achado", "ref": str(aid), "veredito": veredito}}]
     row = con.execute(f'SELECT estado, veredito, concorda, modelo, rotulo FROM "{nome}".conferencia_e12').fetchone()
@@ -264,7 +264,7 @@ def test_teto_atingido_abstem_sem_chamar_o_opus(esq, monkeypatch, aut):
 def test_assinatura_recusa_abstem(esq, monkeypatch):
     con, nome = esq
     monkeypatch.setattr(C, "porta_opus", lambda: (None, "falso"))
-    monkeypatch.setattr(C, "chamar_opus", lambda p, e: (None, "", "limite de uso"))
+    monkeypatch.setattr(C, "chamar_opus", lambda *a: (None, "", "limite de uso"))
     aid = _gravar(con, nome, "5000000.00", _origem(False))
     with pytest.raises(C.SemCota, match=r"ABSTEVE\(sem_llm: limite de uso"):
         C.ESTAGIO.handler({"alvo": "achado", "ref": str(aid), "dsn": DSN, "esquema": nome}, _ctx(aid))
@@ -334,7 +334,7 @@ def test_versao_nova_refaz_so_a_conferencia_de_laudo(monkeypatch):
 
 
 def test_nota_fixada_por_regra_nao_e_rebaixada_pela_nota():
-    assert "sem rebaixar por causa da nota" in C.SISTEMA
+    assert "sem rebaixar por causa da nota" in C.SISTEMA and "sem discutir o grau" in C.SISTEMA_LAUDO
 
 
 def test_valor_em_risco_chega_ao_conferente_e_a_contestacao_volta():
@@ -344,7 +344,7 @@ def test_valor_em_risco_chega_ao_conferente_e_a_contestacao_volta():
     l["eixos"]["execucao"]["achados"][0]["valor_em_risco"] = 1234.5
     demais = _item_do_prompt(C.montar_prompt({"alvo": "laudo", "ref": "p", "laudo": l}, ["valor"]))["demais_achados_resumidos"]
     assert demais[0]["valor_em_risco"] == 1234.5 and "valor_em_risco" not in demais[1]
-    assert "valores_contestados" in C.SISTEMA
+    assert "valores_contestados" in C.SISTEMA and "valores_contestados" in C.SISTEMA_LAUDO
     r = ('{"veredito": "confirma", "justificativa": "ok", "valores_contestados": [{"doc_id": "sei:7", "valor": 674319.07, "porque": "é de outro '
          'processo"}, {"doc_id": "sei:8", "valor": "ilegível", "porque": "x"}, {"doc_id": "sei:9", "valor": 5}, "lixo"]}')
     assert C.analisar_resposta(r)["veredito"] == "confirma"
@@ -370,3 +370,16 @@ def test_acima_do_limite_sai_antes_a_prova_de_quem_nao_tem_valor():
     assert len(demais) == 100 and len(C._json(d)) <= C.MAX_LETRAS                    # nenhum achado some enquanto houver prova a tirar
     assert "citacao" in demais[0] and "citacao" in demais[99] and "citacao" not in demais[98]
     assert d["nao_mostrados"]["provas_de_grau_1"] == sum("citacao" not in a for a in demais) > 0
+
+
+def test_achado_derrubado_volta_pelo_id_mesmo_com_o_laudo_confirmado():
+    """26/12/2026: o conferente derrubava um achado na prosa e confirmava o laudo; o achado seguia no quadro. Documento e ponto não bastam para
+    dizer qual: 21.325 de 55.696 achados repetem o par com outro."""
+    d = C.corpo_do_laudo(_laudo_longo(2), "p")
+    assert [a["id"] for a in d["achados_graves"]] == ["fiscalizacao/0", "fiscalizacao/r0"]
+    assert [a["id"] for a in d["demais_achados_resumidos"]] == ["execucao/0", "execucao/1"]
+    assert "achados_derrubados" in C.SISTEMA_LAUDO and "achados_derrubados" not in C.SISTEMA
+    r = ('{"achados_derrubados": [{"id": "execucao/1", "doc_id": "sei:7", "falha": "conta", "porque": "a conta não fecha"}, {"id": "execucao/2", "porque": "sem '
+         'documento"}, {"id": "execucao/3", "doc_id": "sei:8"}, "lixo"], "veredito": "confirma", "justificativa": "ok", "valores_contestados": []}')
+    assert C.analisar_resposta(r)["veredito"] == "confirma" and C.achados_derrubados(r) == {("execucao/1", "sei:7"): "a conta não fecha"}
+    assert C.achados_derrubados("sem json") == {} == C.achados_derrubados(None) == C.achados_derrubados('{"veredito": "confirma"}')
