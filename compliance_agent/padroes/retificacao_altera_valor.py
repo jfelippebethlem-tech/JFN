@@ -15,7 +15,8 @@ art. 1.025 por analogia de praxe) — o pago pode ter seguido o número errado.
 GRAU: medio para ambos (indício; pede a memória de cálculo); fraco = nunca emitido. Não há "forte" automático:
 erro material corrigido é explicação inocente frequente.
 EXPLICAÇÕES INOCENTES: correção de erro de digitação sem efeito financeiro (pede conferir NL/OB); reajuste
-apostilado (permitido) — o achado registra se o termo cita reajuste.
+apostilado (permitido) — o achado registra se o termo cita reajuste; redução do valor (CBMERJ × Geometrie, contratos
+98 a 101/2022: as quatro apostilas baixaram o preço).
 """
 from __future__ import annotations
 
@@ -60,9 +61,23 @@ def onde_le_leia_se(texto: str) -> list[dict]:
     return out
 
 
+# 26/12/2026: apostila que FIXA o valor novo sem "onde se lê" nem o valor anterior (Seeduc × Disliv, apostila 33/2023)
+_RE_FIXA = re.compile(r"(?:fica(?:m)?\s+(?:retificad|alterad|corrigid)[oa]s?\s+o\s+valor(?!\s+da\s+nota)|"
+                      r"visa\s+(?:alterar|retificar|corrigir)\s+o\s+valor\s+do\s+contrato)"
+                      r"[^;]{0,300}?\b(?:em|para)\s+R\$\s*([\d.]+,\d{2})", re.I)
+
+
+def fixa_novo_valor(texto: str) -> list[dict]:
+    """Apostila/retificação que declara o valor novo do contrato sem dizer o anterior. Função pura."""
+    return [{"valor": C.num_br(m.group(1)), "reajuste": bool(_RE_REAJ.search(texto[max(0, m.start() - 800): m.end() + 800])),
+             "trecho": C.trecho(texto, m.start(), m.end(), 40)[:500]}
+            for m in _RE_FIXA.finditer(texto) if C.no_corpo(texto, m.start())]
+
+
 def varrer(limite: int | None = None) -> dict:
     idx = C.indice(limite=limite)["processos"]
-    funil = {"processos": len(idx), "com_termo": 0, "termos_lidos": 0, "retificacoes_de_valor": 0, "extenso_divergente": 0}
+    funil = {"processos": len(idx), "com_termo": 0, "termos_lidos": 0, "retificacoes_de_valor": 0, "novo_valor_sem_anterior": 0,
+             "extenso_divergente": 0}
     cob = {"termos_sem_texto": 0, "termos_alheios": 0}
     achados = []
     for tag, p in idx.items():
@@ -70,7 +85,7 @@ def varrer(limite: int | None = None) -> dict:
         if not docs:
             continue
         funil["com_termo"] += 1
-        provas, extra, vistos = [], {"retificacoes": [], "extenso": []}, set()
+        provas, extra, vistos = [], {"retificacoes": [], "novo_valor": [], "extenso": []}, set()
         for d in docs:
             if d.get("alheio"):
                 cob["termos_alheios"] += 1
@@ -88,6 +103,14 @@ def varrer(limite: int | None = None) -> dict:
                 funil["retificacoes_de_valor"] += 1
                 extra["retificacoes"].append({"doc": d["i"], **{x: r[x] for x in ("onde", "leia", "aumenta", "reajuste")}})
                 provas.append(f"doc {d['i']} ({d['titulo'][:60]}) — \"{r['trecho']}\"")
+            for f in fixa_novo_valor(t) if re.search(r"apostil|retifica", t[:1500], re.I) else []:
+                k = ("n", f["valor"])
+                if k in vistos:
+                    continue
+                vistos.add(k)
+                funil["novo_valor_sem_anterior"] += 1
+                extra["novo_valor"].append({"doc": d["i"], "valor": f["valor"], "reajuste": f["reajuste"]})
+                provas.append(f"doc {d['i']} ({d['titulo'][:60]}) — \"{f['trecho']}\"")
             for x in C.divergencias_extenso(t):
                 if not C.no_corpo(t, x["pos"]):
                     continue
@@ -105,6 +128,9 @@ def varrer(limite: int | None = None) -> dict:
         if extra["retificacoes"]:
             partes.append(f"{len(extra['retificacoes'])} retificação(ões) que trocam valor em R$"
                           + (" (alguma cita reajuste — apostila de reajuste é permitida)" if any(r["reajuste"] for r in extra["retificacoes"]) else ""))
+        if extra["novo_valor"]:
+            partes.append(f"{len(extra['novo_valor'])} termo(s) que fixam novo valor sem dizer o anterior "
+                          "(pode ser redução: comparar com o contrato assinado)")
         if extra["extenso"]:
             partes.append(f"{len(extra['extenso'])} valor(es) com número ≠ extenso")
         achados.append(C.achado(

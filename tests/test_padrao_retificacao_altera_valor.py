@@ -51,3 +51,19 @@ def test_negativo_retificacao_de_valor_de_nf_em_atestado():
     t = ("Onde se lê: \"Valor das Notas Fiscais: R$ 371.829,46 e R$ 379.505,44\" Leia-se: \"Valor das Notas Fiscais: "
          "R$ 371.829,46 e R$ 380.505,44\"")
     assert onde_le_leia_se(t) == []
+
+
+def test_apostila_que_fixa_novo_valor_sem_onde_se_le():
+    """Seeduc × Disliv (SEI-030029/000558/2024): apostila do dia seguinte ao contrato, +R$ 6.612.455,00, sem dizer o
+    valor anterior; e a forma dos contratos 98 a 101/2022 (SEI-270042/000539/2021)."""
+    from compliance_agent.padroes.retificacao_altera_valor import fixa_novo_valor
+    disliv = ("APOSTILA Nº 33/2023 CONTRATO SEEDUC nº 29/2023, e EDITORA GLOBO, inscrita no CNPJ/MF sob o nº "
+              "04.067.191/0001-60, fica retificado o valor no que se refere à empresa DISLIV DISTRIBUIDORA DE LIVROS "
+              "EIRELI-ME em R$ 36.368.502,50 (trinta e seis milhões...)")
+    assert [x["valor"] for x in fixa_novo_valor(disliv)] == [36368502.50]
+    cbmerj = "Este Termo de Apostilamento visa alterar o valor do contrato nº 101/2022 para R$ 2.001.273,36."
+    assert [x["valor"] for x in fixa_novo_valor(cbmerj)] == [2001273.36]
+    for nao in ("Por este termo não haverá alteração no valor global do contrato n° 58/2021, que permanece de R$ 3.921.600,00",
+                "O valor permanece inalterado em R$ 1.792.250,00",
+                "Retificação do valor da nota fiscal presente na cláusula primeira, que passa a ser: R$ 377.576,44"):
+        assert not fixa_novo_valor(nao), nao
