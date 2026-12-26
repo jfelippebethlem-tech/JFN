@@ -527,7 +527,8 @@ def da_empresa(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
     for (_, regra), g in punida.items():
         s = g[0][1]
         out.append(_achado(regra, [t for t, _ in g], sum(t["valor"] for t, _ in g),
-                           f"{s['cadastro']}: {s['categoria']}, por {s['orgao']}, de {s['data_inicio']} a {s['data_fim'] or 'sem fim informado'}."
+                           f"{s['cadastro']}: {s['categoria']}, por {s['orgao']}, desde {_dia(s['data_inicio']):%d/%m/%Y}"
+                           + (f" até {f:%d/%m/%Y}." if (f := _dia(s["data_fim"])) else ", sem fim informado.")
                            + (" O serviço indenizado é anterior à punição, ou o termo não diz o período." if regra == "sancionada_depois" else ""),
                            "Conferir na publicação se a sanção alcança o Estado do RJ e se estava suspensa por decisão judicial."))
     return out

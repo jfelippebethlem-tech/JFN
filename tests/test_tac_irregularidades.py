@@ -497,3 +497,13 @@ def test_competencias_diferentes_nao_sao_pagamento_em_dobro():
     g = [{"processo": p, "objeto": "no período de 01/07/2024 a 31/07/2024"} for p in "AB"]
     assert T._se_cruzam(g, {"A": [{"mes": 5}], "B": [{"mes": 7}]}) == []
     assert T._se_cruzam(g, {"A": [{"mes": 7}], "B": []}) == g
+
+
+@pytest.mark.parametrize("cru,limpo", [
+    ("Á Ç Fundação Saúde do Estado do Rio de Janeiro", "Fundação Saúde do Estado do Rio de Janeiro"),
+    ("A Secretaria de Estado de Polícia Civil", "Secretaria de Estado de Polícia Civil"), ("SEPOL", "Secretaria de Estado de Polícia Civil"),
+    ("SECRETARIA DE ESTADO DE POLÍCIA MILITAR - SEPM", "Secretaria de Estado de Polícia Militar"), ("CEHAB-RJ", "CEHAB-RJ"),
+    ("INSTITUTO VITAL BRAZIL S/A", "Instituto Vital Brazil S/A"), ("DETRAN/RJ", "DETRAN/RJ"), ("UERJ", "UERJ"), (None, "")])
+def test_o_mesmo_orgao_sai_com_um_nome_so(cru, limpo):
+    from rotas.achados import orgao_na_tela
+    assert orgao_na_tela(cru) == limpo

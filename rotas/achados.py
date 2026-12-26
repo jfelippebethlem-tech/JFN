@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 from pathlib import Path
 
@@ -134,6 +135,19 @@ def api_fornecedores_explorador():
     return JSONResponse(_cache_calc("forn:explorador", 3600, lambda: _noutro_processo(explorador)))
 
 
+_SIGLA_ORGAO = {"SEPOL": "Secretaria de Estado de Polícia Civil", "SEPM": "Secretaria de Estado de Polícia Militar",
+                "SES": "Secretaria de Estado de Saúde"}
+
+
+def orgao_na_tela(nome: str) -> str:
+    """O mesmo órgão com um nome só: o extrato do Diário traz artigo ou letra solta na frente, tudo em maiúscula e a sigla no fim."""
+    n = re.sub(r"\s+-\s+[A-ZÀ-Ý]{3,}$", "", re.sub(r"^(?:[AOÁÀÇÉ]\s+)+", "", str(nome or "").strip()))
+    n = _SIGLA_ORGAO.get(n, n)
+    if n == n.upper() and " " in n:
+        n = " ".join(p if "/" in p else p.lower() if p in ("DE", "DA", "DO", "DAS", "DOS", "E", "PARA") else p.capitalize() for p in n.split())
+    return n
+
+
 @router.get("/api/doerj/tac_irregularidades")
 def api_doerj_tac_irregularidades(limite: int = TETO_LISTA):
     """Irregularidades termo a termo nos Termos de Ajuste de Contas: cada termo do DOERJ confrontado com os outros termos,
@@ -145,11 +159,11 @@ def api_doerj_tac_irregularidades(limite: int = TETO_LISTA):
     except (OSError, ValueError):
         return JSONResponse({"ok": True, "estado": "INDISPONIVEL", "aviso": "cálculo ainda não rodou", "itens": []})
     itens = [{"forca": FORCA[a["nivel"]], "irregularidade": ROTULO[a["regra"]], "fornecedor": a["empresa"], "cnpj": a["cnpj"],
-              "orgao": a["orgao"], "valor": a["valor"], "n": len(a["termos"]), "detalhe": a["texto"], "conferir": a["conferir"],
+              "orgao": orgao_na_tela(a["orgao"]), "valor": a["valor"], "n": len(a["termos"]), "detalhe": a["texto"], "conferir": a["conferir"],
               "processos": ", ".join(dict.fromkeys(t["processo"] for t in a["termos"] if t["processo"])),
               "obs": ", ".join(o["ob"] for o in a["obs"] if o["ob"])} for a in d["achados"]]
     por = [{"irregularidade": ROTULO[k], "casos": v["casos"], "valor": v["valor"]} for k, v in d["por_regra"].items()]
     return JSONResponse({"ok": True, "estado": "PENDENTE", "gerado_em": d["gerado_em"], "cobertura": d["cobertura"], "total": len(itens),
                          "nota": "Um mesmo termo pode aparecer em mais de um tipo, e parte ainda está a conferir: os valores não se somam."
                          + (f" {len(x)} caso(s) saíram da lista depois de lidos nos autos." if (x := d.get("explicados")) else ""),
-                         "nao_somar": ["valor"], "por_regra": por, "itens": itens[:max(1, min(int(limite or TETO_LISTA), TETO_LISTA))]})
+                         "nao_somar": ["valor"], "em_ordem": True, "por_regra": por, "itens": itens[:max(1, min(int(limite or TETO_LISTA), TETO_LISTA))]})
