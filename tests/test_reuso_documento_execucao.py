@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """Documento de execução reaproveitado entre processos — controles positivo e negativo (COR-03).
 
-Positivos (casos medidos na fonte primária em 18/11/2026):
-  • SEHIS × Augusto Velloso: diário de obras com o mesmo corpo em 4 processos/3 contratos;
+Positivos (lidos na fonte primária):
+  • SEHIS × Augusto Velloso, contrato 019/2025: o diário de março de 2026 repete o de fevereiro (planilhas originais);
   • EUREKA × SEEDUC: relatório-modelo de fiscalização (galpão da Dutra, amostragem de 15%) em 3 pagamentos.
-Negativos: formulário-padrão do órgão em vários credores, juntada em duplicidade no mesmo processo, o
+Negativos: texto cortado pela captura na 1ª aba da planilha (os «cinco diários iguais» da SEHIS, caso derrubado em
+26/12/2026); formulário-padrão do órgão em vários credores, juntada em duplicidade no mesmo processo, o
 mesmo nº SEI em dois processos, cópia com as mesmas assinaturas, planilha de medição da mesma ata e
 portaria de designação da comissão.
 
@@ -91,15 +92,49 @@ def test_numero_sei_e_contrato():
 # ── controles POSITIVOS ────────────────────────────────────────────────────────────────────────
 
 def test_positivo_diario_identico_em_processos_diferentes_e_VERIFICADO():
-    a = _doc("490001/000249/2026", "135515994", "Diário de Obras", DIARIO, contratos=["34/2026"])
-    b = _doc("490001/000322/2026", "126871249", "Diário de Obras", DIARIO, contratos=["19/2025"])
+    a = _doc("100001/000001/2026", "111111111", "Diário de Obras", DIARIO, contratos=["1/2026"])
+    b = _doc("100001/000002/2026", "222222222", "Diário de Obras", DIARIO, contratos=["2/2025"])
     r = R.comparar(a, b)
     assert r["classe"] == "reuso_execucao" and r["forma"] == "integral"
     assert r["identico"] and r["estado"] == "VERIFICADO"
     assert r["nivel"] == "identico_contratos_diferentes"
     assert r["contratos_diferentes"] is True and r["mesmo_credor"] is True
-    assert r["a"]["sei"] == "135515994" and r["b"]["sei"] == "126871249"   # proveniência
+    assert r["a"]["sei"] == "111111111" and r["b"]["sei"] == "222222222"   # proveniência
     assert any("rodovia" in t or "estacas 12" in t or "escavacao" in t for t in r["trechos_comuns"])
+
+
+def _velloso():
+    f = json.loads((Path(__file__).parent / "fixtures" / "diario_velloso_019_2025.json").read_text(encoding="utf-8"))
+    return [R.preparar({"processo": x["processo"], "sei": x["sei"], "titulo": f"Diário de Obras ({x['sei']})", "tipo": "fiscalizacao",
+                        "texto": x["texto"], "credor": "60853934000106", "contratos": ["19/2025"]}) for x in (f["fevereiro"], f["marco"])]
+
+
+def test_positivo_diario_de_marco_repete_o_de_fevereiro():
+    """Contrato 019/2025, dias 9 a 13, texto das planilhas originais (126871249 e 129485829)."""
+    r = R.comparar(*_velloso())
+    assert r["classe"] == "reuso_execucao" and r["forma"] == "integral" and r["contencao"] >= 0.8
+    assert r["estado"] == "PENDENTE"                     # muda data e município: pede leitura lado a lado
+
+
+def test_negativo_diario_que_varia_de_um_mes_para_o_outro():
+    """Mesmo formulário, serviços, locais e quantidades diferentes: não é reuso."""
+    outro = DIARIO.split("Atividades:")[0].replace("EFETIVO PESSOAL 8", "EFETIVO PESSOAL 23") + (
+        "Atividades: concretagem da laje do reservatório com 38 m3 de concreto usinado, montagem de armação nos blocos 4, 5 e 6 "
+        "e lançamento de tubulação de 600 mm na Avenida Central.\nOcorrências: caminhão-betoneira atrasou duas horas.\n"
+        "Dia 2: desforma dos pilares, cura úmida e reaterro compactado da vala na Travessa do Porto, 96 m2.")
+    a = _doc("100001/000001/2026", "111111111", "Diário de Obras", DIARIO, contratos=["2/2025"])
+    b = _doc("100001/000002/2026", "222222222", "Diário de Obras", outro, contratos=["2/2025"])
+    assert R.comparar(a, b)["classe"] != "reuso_execucao"
+
+
+def test_negativo_texto_cortado_pela_captura_nao_e_identidade_verificada():
+    """26/12/2026: cinco diários «idênticos» eram a 1ª aba da planilha, cortada no meio da palavra; o mês estava nas outras."""
+    corpo = DIARIO + "\n" + "\n".join(f"Item {n}: escavação da vala {n} com {n * 3} m3 de material" for n in range(1500)) + "\nDesvio do transit"
+    docs = [R.preparar({"processo": f"100001/00000{n}/2026", "sei": str(n) * 9, "titulo": f"Diário de Obras ({str(n) * 9})",
+                        "tipo": "fiscalizacao", "texto": f"[Diário de Obras ({str(n) * 9})]\n{corpo}", "contratos": [f"{n}/2025"]}) for n in (1, 2)]
+    r = R.comparar(*docs)
+    assert r["identico"] and r["nivel"] == "identico_ate_o_corte_do_texto" and r["estado"] == "PENDENTE"
+    assert not R.texto_cortado(corpo[:-1] + ".") and not R.texto_cortado(DIARIO[:-1])
 
 
 def test_positivo_relatorio_modelo_com_cabecalho_diferente_dispara_por_trecho():
@@ -224,12 +259,13 @@ def _docs_reais(pastas):
 
 
 @real
-def test_real_sehis_os_cinco_diarios_tem_o_mesmo_corpo_e_disparam():
+def test_real_sehis_cinco_diarios_cortados_nao_sao_identidade_verificada():
+    """O caso de origem caiu: o acervo guarda só o começo da 1ª aba das cinco planilhas."""
     d = _docs_reais(_SEHIS)
-    seis = ["135515994", "140206635", "126871249", "126874480", "129485829"]
-    assert len({d[s]["hash"] for s in seis}) == 1
+    if not all(d[s]["cortado"] for s in ("135515994", "126871249")):
+        pytest.skip("acervo já recapturado com a planilha inteira")
     r = R.comparar(d["135515994"], d["126871249"])
-    assert r["classe"] == "reuso_execucao" and r["estado"] == "VERIFICADO"
+    assert r["estado"] == "PENDENTE" and r["nivel"] == "identico_ate_o_corte_do_texto"
     assert R.comparar(d["135515994"], d["140206635"])["classe"] == "mesmo_processo"
 
 

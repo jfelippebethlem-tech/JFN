@@ -4538,9 +4538,9 @@ detectores:
     - ob_orcamentaria_siafe.processo (credor do processo)
     grava: 'não grava no banco (sob demanda: etapas credores → exportar → parear; saída JSON com nº SEI de cada par, processos, credor, estado)'
     consome:
-    - casos do vault (SEHIS × Augusto Velloso, EUREKA × SEEDUC)
+    - casos do vault (SEHIS × Augusto Velloso, contrato 019/2025, março × fevereiro; EUREKA × SEEDUC)
     manchete: false
-    controle_positivo: tests/test_reuso_documento_execucao.py::test_positivo_diario_identico_em_processos_diferentes_e_VERIFICADO
+    controle_positivo: tests/test_reuso_documento_execucao.py::test_positivo_diario_de_marco_repete_o_de_fevereiro
     controle_negativo: tests/test_reuso_documento_execucao.py::test_negativo_formulario_padrao_do_orgao_em_varios_credores_e_modelo_nao_achado
     hipoteses_inocentes:
     - hipotese: formulário-padrão/modelo institucional do órgão (texto presente em documentos de 3 ou mais credores)
@@ -4555,6 +4555,8 @@ detectores:
       excluida_por: compliance_agent/sei/reuso_documento_execucao.py:titulo_e_de_designacao
     - hipotese: planilha de medição da mesma ata (descrição de itens do catálogo EMOP/SINAPI)
       excluida_por: compliance_agent/sei/reuso_documento_execucao.py:comparar
+    - hipotese: texto do acervo cortado pela captura (planilha com só a primeira aba, sobra de modelo)
+      excluida_por: compliance_agent/sei/reuso_documento_execucao.py:texto_cortado
     - hipotese: assinatura, rodapé SEI, número de processo/documento e CPF que variam entre cópias
       excluida_por: compliance_agent/sei/reuso_documento_execucao.py:normalizar_corpo
     - hipotese: relatório legitimamente idêntico para o mesmo período de um contrato em processos de pagamento parciais

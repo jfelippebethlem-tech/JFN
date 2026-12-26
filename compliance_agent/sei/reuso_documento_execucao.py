@@ -3,10 +3,11 @@
 fiscalização, medição ou relatório fotográfico com o MESMO corpo em processos diferentes.
 
 ORIGEM (18/11/2026, lido na fonte primária):
-  • SEHIS × Construtora Augusto Velloso — diários de obras SEI 135515994 e 140206635
-    (SEI-490001/000249/2026, Contrato 034/2026) com o corpo idêntico ao dos diários dos Contratos
-    019/2025 e 020/2025 (SEI 126871249, 126874480, 129485829), cabeçalho de outro processo
-    (SEI-490001/001323/2024) e efetivo de 8 pessoas.
+  • SEHIS × Construtora Augusto Velloso, contrato 019/2025 — o diário de março de 2026 (SEI 129485829) repete o de
+    fevereiro (126871249) em 28 de 28 dias, inclusive o efetivo de cada dia; mudam só data, prazo e municípios.
+    CORRIGIDO em 26/12/2026: o caso era «cinco diários de três contratos com o corpo idêntico». Falso: o texto do acervo
+    parava no meio da 1ª aba da planilha (79 mil caracteres), sobra de modelo comum às cinco. Aberta a planilha inteira
+    de dois deles, o mês medido está nas outras abas. Texto cortado igual não é documento igual: ver `texto_cortado`.
   • EUREKA × SEEDUC — o mesmo relatório-modelo de fiscalização (amostragem de 15%, galpão da
     Rod. Pres. Dutra 2.671, "projeto dos Itinerários Formativos", objeto do contrato 39/2024) nos
     três pagamentos SEI-030001/000071/2025, 015319/2025 e 025906/2025.
@@ -40,8 +41,8 @@ que o serviço não foi feito. Presunção de regularidade.
 MEDIDO NO ACERVO (18/11/2026, rodada final no it-campo, B=3): 20.816 documentos de execução com texto
 em 3.505 processos (1.118 INDISPONÍVEIS, sem texto — 855 atestos, 203 medições); 85.673 candidatos;
 2.335 pares (372 famílias). Por NÍVEL (pares de documentos / pares de processos):
-  identico_contratos_diferentes 9/6 — conferidos à mão: os 5 da SEHIS×Augusto Velloso e 1 da DEGASE
-    (Contratos 007/2020 × 008/2020, mesmo relatório escaneado) → os dois são casos reais a apurar;
+  identico_contratos_diferentes 9/6 — conferidos à mão: 5 da SEHIS×Augusto Velloso (derrubados em 26/12/2026) e 1 da DEGASE
+    (Contratos 007/2020 × 008/2020, mesmo relatório escaneado), que segue a apurar;
   trecho_contratos_diferentes 15/13 — 2 da EUREKA (reais); o resto é, na maioria, parágrafo de método
     do fiscal (≈ 3 a 4 em 13 merecem leitura) → PENDENTE, nunca manchete;
   quase_identico_contratos_diferentes 76/76 — amostra de 8: quase tudo formulário de avaliação
@@ -186,6 +187,16 @@ def formulario_em_branco(texto: str) -> bool:
     rotulos = sum(1 for ln in linhas if _RX_ROTULO_VAZIO.match(ln))
     numeros = sum(1 for t in normalizar_corpo(texto).split() if t[0].isdigit())
     return numeros < 15 and (lacunas >= 3 or (rotulos >= 5 and rotulos / len(linhas) >= 0.25))
+
+
+TETO_TEXTO = 59_000     # o leitor do SEI corta a partir de 60 mil caracteres (`SEI_MAX_CHARS_DOC`)
+
+
+def texto_cortado(texto: str) -> bool:
+    """Texto longo que termina no meio da frase: a captura parou antes do fim do documento. Planilha com uma aba por dia
+    mostra só a primeira, e a primeira pode ser a sobra do modelo (SEHIS, SEI 126871249 e 129485829, 26/12/2026)."""
+    t = (texto or "").rstrip()
+    return len(t) >= TETO_TEXTO and t[-1] not in ".!?;:)]|"
 
 
 def predominio_de_catalogo(texto: str) -> bool:
@@ -520,6 +531,9 @@ def comparar(a: dict, b: dict, df_credores: dict[int, int] | None = None,
         else:
             nivel = {True: "quase_identico_contratos_diferentes", False: "quase_identico_mesmo_contrato",
                      None: "quase_identico_contrato_indisponivel"}[contratos_diferentes]
+        cortado = bool(a.get("cortado") or b.get("cortado"))
+        if out["identico"] and cortado:     # igual só até onde a captura leu: abrir o arquivo original
+            nivel = "identico_ate_o_corte_do_texto"
         out["nivel"] = nivel
         out["relacao_contratual"] = {True: "contratos diferentes", False: "mesmo contrato",
                                      None: "contrato indisponível"}[contratos_diferentes]
@@ -528,7 +542,7 @@ def comparar(a: dict, b: dict, df_credores: dict[int, int] | None = None,
         out["mesmo_credor"] = rel
         # VERIFICADO = identidade literal conferida por código (mesmo hash do corpo normalizado e o
         # nº SEI de cada documento no próprio texto). A INTERPRETAÇÃO segue indício a verificar.
-        out["estado"] = "VERIFICADO" if (out["identico"] and _sei_conferido(a)
+        out["estado"] = "VERIFICADO" if (out["identico"] and not cortado and _sei_conferido(a)
                                          and _sei_conferido(b)) else "PENDENTE"
         out.setdefault("trecho_mais_longo", trecho_mais_longo(a["corpo"], comum))
         out["trechos_comuns"] = trechos_comuns(a["corpo"], comum)
@@ -571,6 +585,7 @@ def preparar(doc: dict) -> dict:
             "contratos_doc": sorted(contratos_citados(texto[:4000])),
             "em_branco": formulario_em_branco(texto),
             "catalogo": predominio_de_catalogo(texto),
+            "cortado": texto_cortado(texto),
             # o SEI aparece no rodapé "código verificador N" e no cabeçalho "[Título (N)]" do
             # acervo; o rodapé é do SEI, não nosso — por isso confere-se no texto SEM etiqueta
             "texto_bruto_inicio": sei if (sei and sei in texto) else ""}
@@ -648,7 +663,7 @@ def exportar(base: Path = BASE_ACERVO, saida: Path | None = None, limite: int | 
                     "registro": "doc", **{k: p[k] for k in ("processo", "pasta", "i", "titulo", "tipo",
                                                             "sei", "arquivo", "corpo", "hash",
                                                             "assinaturas", "texto_bruto_inicio",
-                                                            "contratos_doc", "em_branco", "catalogo")},
+                                                            "contratos_doc", "em_branco", "catalogo", "cortado")},
                     "credor": credor, "credor_fonte": fonte, "contratos": contratos,
                 }, ensure_ascii=False) + "\n")
                 n_doc += 1
