@@ -82,13 +82,17 @@ def conta_alheia(con: sqlite3.Connection, esquema: str = "main") -> set[str]:
 
 def ler(fonte: sqlite3.Connection, cnpj: str) -> dict:
     """{situacao: (código, data) | None, abertura, porte, pico: (ano, valor) | None} do CNPJ na fonte distribuída.
-    Fonte sem a tabela (cópia de antes de 25/12/2026) levanta: o nó velho não pode parecer empresa fora da Receita."""
-    r = fonte.execute(f"SELECT situacao, data_situacao, abertura_empresa, cnae FROM {TABELA} WHERE cnpj=?", (cnpj,)).fetchone()
+    Fonte sem a tabela (cópia de antes de 25/12/2026) levanta: o nó velho não pode parecer empresa fora da Receita.
+    Fonte só sem a coluna `cnae`: não se sabe se o CNPJ recebe em conta alheia, então o pico sai None (porte não apurado)."""
+    tem_cnae = "cnae" in {c[1] for c in fonte.execute(f"PRAGMA table_info({TABELA})")}
+    r = fonte.execute(f"SELECT situacao, data_situacao, abertura_empresa, {'cnae' if tem_cnae else 'NULL'} FROM {TABELA} WHERE cnpj=?", (cnpj,)).fetchone()
     p = fonte.execute("SELECT porte_txt FROM empresas_cadastro WHERE cnpj_basico=?", (cnpj[:8],)).fetchone()
+    if not tem_cnae:
+        logger.warning("fonte sem a coluna cnae: pico de recebimento não apurado para %s", cnpj)
     # ano em que a EMPRESA (matriz + filiais) mais recebeu do Estado em OB paga, todas as UGs (régua do Couto D04)
     v = fonte.execute("SELECT substr(data_emissao,7,4) ano, SUM(valor) v FROM ob_orcamentaria_siafe WHERE credor >= ? AND "
                       f"credor < ? AND length(credor)=14 AND {ob_paga_sql(fonte)} GROUP BY ano ORDER BY v DESC LIMIT 1",
-                      (cnpj[:8], cnpj[:8] + "~")).fetchone()
+                      (cnpj[:8], cnpj[:8] + "~")).fetchone() if tem_cnae else None
     return {"situacao": (str(r[0] or ""), data_receita(r[1])) if r else None,
             "abertura": data_receita(r[2]) if r else None, "porte": (p and p[0]) or None, "cnae": (r and r[3]) or None,
             "pico": (int(v[0]), float(v[1])) if v and v[1] and str(v[0]).isdigit() else None}

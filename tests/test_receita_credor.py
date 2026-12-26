@@ -106,3 +106,16 @@ def test_tabela_de_antes_da_atividade_ganha_a_coluna_e_o_detector_deixa_a_agenci
     R.materializar(con, estab)
     assert R.conta_alheia(con) == {"44555666"}
     assert [x["razao_social"] for x in P.incompativeis(con)] == ["OBRA"]
+
+
+def test_copia_sem_a_coluna_cnae_nao_derruba_a_pericia_nem_acusa_pelo_porte(fonte):
+    """25/12/2026: 15 perícias caíram com «no such column: cnae» porque o código chegou ao nó antes da cópia da fonte."""
+    con = sqlite3.connect(fonte)
+    con.execute("alter table receita_credor drop column cnae")
+    con.commit()
+    r = R.ler(con, BAIXADA)
+    assert r["situacao"][0] == "08" and r["porte"] == "Empresa de Pequeno Porte" and r["cnae"] is None and r["pico"] is None
+    assert PR.porte_faturamento(r["porte"], r["pico"], r["cnae"]).estado == PR.PENDENTE
+    con.execute("drop table receita_credor")
+    with pytest.raises(sqlite3.OperationalError):
+        R.ler(con, BAIXADA)

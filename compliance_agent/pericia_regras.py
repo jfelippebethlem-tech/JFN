@@ -575,7 +575,7 @@ def porte_faturamento(porte: str | None, pico: tuple[int, float] | None, cnae: s
                               f"porte '{porte}': sem teto de receita (não é ME/EPP)", FONTE_PORTE)
     if not pico:
         return ResultadoRegra(nome, pontos, PENDENTE, None, False,
-                              f"{porte} (teto {brl(teto)}/ano), sem OB paga à empresa para medir o ano de pico", FONTE_PORTE)
+                              f"{porte} (teto {brl(teto)}/ano), ano de pico não medido (sem OB paga à empresa, ou fonte sem o CNAE dela)", FONTE_PORTE)
     ano, v = pico
     limite = teto * (1 + TOLERANCIA_PORTE)
     if v > limite and cnae in CNAE_CONTA_ALHEIA:
