@@ -41,6 +41,7 @@ from compliance_agent.detectores import (
     rodar_planejamento,
 )
 from compliance_agent.llm.json_resposta import parse_json_llm
+from compliance_agent.prazo_edital_pncp import natureza
 from compliance_agent.sei.fases import classificar
 
 # ───────────────────────────── normalização de números/datas ─────────────────────────────
@@ -263,6 +264,20 @@ def _extrair_modalidade(fontes: list[dict]) -> tuple[dict | None, dict | None]:
         if modalidade and criterio:
             break
     return modalidade, criterio
+
+
+# o objeto declarado: «OBJETO: contratação de…», «tem por objeto a aquisição de…», «1. DO OBJETO 1.1. O registro de preços para…»
+_RE_OBJETO = re.compile(r"\bOBJETO\b[^A-Za-zÀ-ú]{0,12}(?:(?:[ÉEée]|\d[\d.]*|[Dd]a [Ll]icita[çc][ãa]o)\b[^A-Za-zÀ-ú]{0,8}){0,2}"
+                        r"((?:[AO]\s+|da presente licita[çc][ãa]o [ée] [ao]\s+)?(?:presta[çc][ãa]o|contrata[çc][ãa]o|aquisi[çc][ãa]o|registro\s+de\s+pre[çc]os?|"
+                        r"fornecimento|loca[çc][ãa]o|execu[çc][ãa]o|compra|servi[çc]os?)\b[^\n]{0,300})", re.IGNORECASE)
+
+
+def _extrair_natureza(fontes_edital: list[dict]) -> dict | None:
+    """'servico' ou 'bem', pelo objeto do edital; None se o objeto não aparece. Define o piso do art. 55 no E2 (10 ou 8 dias úteis)."""
+    for f in fontes_edital:
+        if m := _RE_OBJETO.search(f["texto"]):
+            return {"valor": natureza(m.group(1)), "prov": _prov(f["fonte"], m.group(1))}
+    return None
 
 
 # rótulos de data (publicação / abertura) — varre a linha (e a seguinte) por uma data
@@ -636,6 +651,8 @@ def montar_ctx_de_sei(leitura: dict, *, usar_llm: bool = False, gerar: Callable[
     # entende por `tr_texto`. O P1 volta a dizer `nao_avaliavel`, que é honesto.
     if fontes_edital:
         ctx["edital_texto"] = "\n\n".join(f["texto"] for f in fontes_edital)
+    if nat := _extrair_natureza(fontes_edital):
+        ctx["natureza"], prov["natureza"] = nat["valor"], nat["prov"]
     linhas_edital = _linhas_com_contexto(fontes_edital)
     exig = _extrair_exigencias(linhas_edital, valor_estimado)
     if exig:

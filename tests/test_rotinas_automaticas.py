@@ -353,7 +353,7 @@ def test_confronto_sem_lista_grava_indisponivel(tmp_path, monkeypatch):
 # ───────────────────────── rota dos detectores ─────────────────────────
 
 def test_resumir_achados_agrupa_e_mostra_semanal_sem_execucao():
-    from rotas.pericias_rotinas import resumir_achados
+    from rotas.pericias_rotinas import DETECTORES_AGENDADOS, resumir_achados
     linhas = [
         ("100100", "C9", "11111111000111", "x", 0.9, "confirmado", "motivo A 123.456.789-01", "inocente", '{"v": 1}', "", "2026-11-01"),
         ("100100", "C9", "22222222000122", "x", 0.1, "descartado", "", "", None, "", "2026-11-02"),
@@ -365,7 +365,7 @@ def test_resumir_achados_agrupa_e_mostra_semanal_sem_execucao():
     assert por["P7"]["n_confirmado"] == 1 and por["P7"]["agenda"]
     assert por["EST-VALOR-EXCEDIDO"]["sem_execucao"] and por["EST-VALOR-EXCEDIDO"]["n_confirmado"] is None
     assert "123.456.789-01" not in json.dumps(r, ensure_ascii=False) and "***.456.789-**" in json.dumps(r, ensure_ascii=False)  # CPF mascarado (PAD-04)
-    assert r["detectores"][0]["detector"] in ("P7", "EST-VALOR-EXCEDIDO", "EST-ADITIVO-TETO")
+    assert r["detectores"][0]["detector"] in DETECTORES_AGENDADOS
 
 
 def test_rota_de_rotina_sem_arquivo_diz_sem_execucao(tmp_path, monkeypatch):

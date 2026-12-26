@@ -33,6 +33,11 @@ Regras únicas perdidas que a auditoria de 27/11/2026 achou (mapa O1.2 × sistem
 
 Lacunas das tipologias (docs/TIPOLOGIAS-CORRUPCAO-E-DETECCAO.md §4, 5/12/2026):
   e10.r052_pe_na_porta          OCP R052: 1º contrato pequeno (direto) → 2º ≥ 3,66× em até 365 dias, mesma unidade
+
+Prazos legais (26/12/2026; réguas em emergencia_prazo e prazo_edital_pncp):
+  e10.emergencia_recontratada   mesma empresa, serviço e unidade em duas emergências que passam de um ano
+  e10.emergencia_esperou        contrato emergencial 90 dias ou mais depois do ano de abertura do processo
+  e10.prazo_edital              dias úteis entre PNCP e propostas abaixo do art. 55 (só certame com contrato no espelho)
 """
 from __future__ import annotations
 
@@ -63,6 +68,10 @@ MODULOS = {
     "e10.c_concentracao_nicho": "compliance_agent.aplicacao.detectores.concentracao_nicho",
     # 5/12/2026: lacuna 4.1 de docs/TIPOLOGIAS-CORRUPCAO-E-DETECCAO.md (OCP R052 no Estado)
     "e10.r052_pe_na_porta": "compliance_agent.aplicacao.detectores.pe_na_porta",
+    # 26/12/2026: prazos legais
+    "e10.emergencia_recontratada": "compliance_agent.aplicacao.detectores.emergencia_e_prazo:RECONTRATADA",
+    "e10.emergencia_esperou": "compliance_agent.aplicacao.detectores.emergencia_e_prazo:ESPEROU",
+    "e10.prazo_edital": "compliance_agent.aplicacao.detectores.emergencia_e_prazo:PRAZO",
 }
 
 

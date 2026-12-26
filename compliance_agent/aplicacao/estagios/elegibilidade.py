@@ -207,6 +207,9 @@ DETECTORES: dict[str, dict] = {
     "e10.c_sede_fachada": {"ob_siafe": "fornecedor"},
     "e10.c_concentracao_nicho": {"contrato_tcerj": "fornecedor"},
     "e10.r052_pe_na_porta": {"contrato_tcerj": "fornecedor"},
+    "e10.emergencia_recontratada": {"compra_direta_tcerj": "fornecedor"},
+    "e10.emergencia_esperou": {"compra_direta_tcerj": "fornecedor"},
+    "e10.prazo_edital": {"contrato_tcerj": "universo"},       # o objeto é o edital, a quem quer que se tenha contratado
     # emendas: o objeto É a transferência (PIX, convênio) — a exigência é o universo, não o fornecedor
     "emendas.D1": {"ob_siafe": "universo"},
     "emendas.D2": {"ob_siafe": "universo"},

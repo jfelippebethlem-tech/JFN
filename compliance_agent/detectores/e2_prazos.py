@@ -59,16 +59,18 @@ MINIMOS_ART55: dict[str, dict[str, int]] = {
 _DEFAULT_CRITERIO = "_default"
 
 
-def minimo_art55(modalidade: str | None, criterio: str | None = None) -> int | None:
+def minimo_art55(modalidade: str | None, criterio: str | None = None, natureza: str | None = None) -> int | None:
     """Prazo mínimo (dias úteis) do art. 55 para a modalidade × critério. Modalidade desconhecida → None
-    (→ detector marca nao_avaliavel, honesto — não inventamos o piso legal)."""
+    (→ detector marca nao_avaliavel, honesto — não inventamos o piso legal). `natureza` 'servico' sobe para 10 o piso de 8 dias,
+    que é só de aquisição de bens (inciso I, «a»; serviço comum, inciso II, «a»)."""
     m = (modalidade or "").strip().lower().replace("ã", "a").replace("á", "a").replace("é", "e").replace("ó", "o")
     m = m.replace("pregão", "pregao").replace("concorrência", "concorrencia").replace("leilão", "leilao")
     tabela = MINIMOS_ART55.get(m)
     if tabela is None:
         return None
     c = (criterio or "").strip().lower().replace(" ", "_").replace("-", "_")
-    return tabela.get(c, tabela.get(_DEFAULT_CRITERIO))
+    minimo = tabela.get(c, tabela.get(_DEFAULT_CRITERIO))
+    return MINIMOS_ART55["pregao"]["servicos_comuns"] if natureza == "servico" and minimo == MINIMOS_ART55["pregao"]["menor_preco"] else minimo
 
 
 def _feriados_set(feriados) -> set[date]:
@@ -125,6 +127,7 @@ class E2Prazos(Detector):
       contexto["data_abertura"]: data/hora da sessão de abertura/apresentação de propostas.
       contexto["modalidade"]: 'pregao'|'concorrencia'|'concurso'|'leilao'|'dialogo_competitivo'.
       contexto["criterio"] (opcional): critério de julgamento ('menor_preco','tecnica_e_preco',...).
+      contexto["natureza"] (opcional): 'servico' ou 'bem'. Sem ela, vale o piso menor (bens).
       contexto["feriados"] (opcional): lista de feriados (nacional/estadual RJ/municipal) p/ o prazo útil real.
       contexto["no_pncp"] (opcional bool): edital presente no PNCP? None/ausente → não pontua (campo ausente).
       contexto["versoes"] (opcional): lista de retificações [{secao, antes, depois, reabriu_prazo(bool),
@@ -160,7 +163,7 @@ class E2Prazos(Detector):
                            "data_abertura": dt_abe.date().isoformat()}
             return res
 
-        minimo = minimo_art55(modalidade, criterio)
+        minimo = minimo_art55(modalidade, criterio, contexto.get("natureza"))
         if minimo is None:
             res.motivo_refutacao = (f"nao_avaliavel: modalidade {modalidade!r} desconhecida — sem mínimo "
                                     "legal do art. 55 aplicável (não inventamos o piso)")
@@ -172,6 +175,7 @@ class E2Prazos(Detector):
         valores: dict = {
             "modalidade": str(modalidade).lower(),
             "criterio": (criterio or "_default"),
+            "natureza": contexto.get("natureza") or "nao_informada",
             "data_publicacao": dt_pub.date().isoformat(),
             "data_abertura": dt_abe.date().isoformat(),
             "prazo_util_dias": prazo,

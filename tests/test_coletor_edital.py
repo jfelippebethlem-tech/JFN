@@ -382,3 +382,12 @@ def test_leitura_com_erro_retorna_indisponivel():
     out = asyncio.run(analisar_processo_sei("SEI-erro", ler_fn=_ler_mock_erro()))
     assert out["status"] == "INDISPONIVEL"
     assert "SEI_PASS" in out["motivo"]
+
+
+def test_natureza_do_objeto_chega_ao_e2():
+    """Quem chama o E2 diz se é serviço ou bem: o piso do art. 55 é de 10 ou de 8 dias úteis."""
+    def ctx(objeto):
+        return montar_ctx_de_sei({"numero": "SEI-1", "conteudo_documentos": [{"doc": "Edital de Pregão Eletrônico 1/2026", "conteudo": objeto}]})
+    assert ctx("1. DO OBJETO\n1.1. O objeto da presente licitação é a contratação de empresa para prestação de serviços de limpeza.").get("natureza") == "servico"
+    assert ctx("1. OBJETO: Aquisição de medicamentos para as unidades.").get("natureza") == "bem"
+    assert "natureza" not in ctx("Edital de pregão. Critério: menor preço.")

@@ -1505,6 +1505,16 @@ rotinas:
     nos: [vm1]
     efeito: {descricao: 'Detector P7 (direta de risco): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}
+  detector_emergencia_e_prazo:
+    estagio: E10
+    descricao: Emergência recontratada, emergência que esperou 90 dias e edital com prazo abaixo da lei
+    comando: ['{py}', -m, compliance_agent.detectores.emergencia_e_prazo, --gravar]
+    timeout_s: 1800
+    agenda:
+    - {cron: 35 7 * * 0}
+    recursos: [cpu_pesado]
+    nos: [vm1]
+    efeito: {descricao: 'os três sinais foram gravados em achados.db (achado_detector), com a contagem de cada um', log_contem: 'emergencia_e_prazo: gravados \{"EMG-RECONTRATADA": [0-9]+, "EMG-ESPEROU": [0-9]+, "EDITAL-PRAZO": [0-9]+\}'}
   detector_est_valor_contratual:
     estagio: E10
     descricao: Detector EST valor contratual
@@ -4106,6 +4116,9 @@ rotinas:
     - ['{py}', -m, compliance_agent.aplicacao.estagios.detectar, rodar, --detector, e10.c_sede_fachada]
     - ['{py}', -m, compliance_agent.aplicacao.estagios.detectar, rodar, --detector, e10.c_concentracao_nicho]
     - ['{py}', -m, compliance_agent.aplicacao.estagios.detectar, rodar, --detector, e10.r052_pe_na_porta]
+    - ['{py}', -m, compliance_agent.aplicacao.estagios.detectar, rodar, --detector, e10.emergencia_recontratada]
+    - ['{py}', -m, compliance_agent.aplicacao.estagios.detectar, rodar, --detector, e10.emergencia_esperou]
+    - ['{py}', -m, compliance_agent.aplicacao.estagios.detectar, rodar, --detector, e10.prazo_edital]
     parar_no_erro: true
     recursos: [cpu_pesado]
     nos: [vm2]

@@ -231,3 +231,13 @@ def test_sombra_dispara_com_data_iso_apos_o_conserto():
     sombra, motivo = _is_data_sombra(_to_datetime("2026-07-03T17:00"), set())
     assert sombra and "sexta" in motivo
     assert _to_datetime("2026-07-03T17:00") == datetime(2026, 7, 3, 17, 0)
+
+
+def test_natureza_servico_pede_dez_dias_e_bem_pede_oito():
+    """Lei 14.133/2021, art. 55, I, «a» (bens, 8) e II, «a» (serviços comuns, 10). Antes o E2 lia todo pregão com o piso de bens."""
+    from compliance_agent.detectores.e2_prazos import minimo_art55
+    base = {"processo": "x", "modalidade": "pregao", "criterio": "menor_preco", "data_publicacao": "2026-03-02", "data_abertura": "2026-03-13"}
+    serv, bem, sem = (E2Prazos().avaliar(base | n) for n in ({"natureza": "servico"}, {"natureza": "bem"}, {}))
+    assert (serv.valores["prazo_util_dias"], serv.valores["minimo_art55_dias"]) == (9, 10) and serv.score > bem.score
+    assert bem.valores["minimo_art55_dias"] == 8 == sem.valores["minimo_art55_dias"] and sem.valores["natureza"] == "nao_informada"
+    assert minimo_art55("concorrencia", "tecnica_e_preco", "servico") == 35 and minimo_art55("leilao", None, "servico") == 15

@@ -146,6 +146,15 @@ VERSOES: dict[str, tuple[RegraVersao, ...]] = {
     "e10.ob_antes_da_liquidacao": (
         _v("e10.ob_antes_da_liquidacao", "Lei 4.320/1964, art. 62 (pagamento só quando ordenado após a regular "
            "liquidação)", EXECUCAO_4320, None, SHA_L4320, "4320", _TRECHO_62),),
+    "e10.emergencia_recontratada": (
+        _v("e10.emergencia_recontratada", "Lei 14.133/2021, art. 75, VIII (vedada a recontratação de empresa já contratada com base no inciso)",
+           VIGENCIA_14133, None, SHA_L14133, "14133",
+           "vedadas a prorrogação dos respectivos contratos e a recontratação de empresa já contratada com base no disposto neste inciso"),),
+    "e10.emergencia_esperou": _sinal("e10.emergencia_esperou"),
+    "e10.prazo_edital": (
+        _v("e10.prazo_edital", "Lei 14.133/2021, art. 55, I e II (prazos mínimos, em dias úteis, para a apresentação de propostas e lances)",
+           VIGENCIA_14133, None, SHA_L14133, "14133",
+           "Os prazos mínimos para apresentação de propostas e lances, contados a partir da data de divulgação do edital de licitação"),),
     **{rid: _sinal(rid) for rid in (
         "e10.tg_direta_salto", "e10.tg_emergencial_incumbente", "e10.tg_concentracao", "e10.tg_pico_vespera",
         "e10.tg_credor_estreante", "e10.tg_ob_anulada", "e10.tg_tac_aceleracao", "e10.c_sede_fachada",

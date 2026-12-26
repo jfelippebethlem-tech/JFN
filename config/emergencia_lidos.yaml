@@ -1,0 +1,3 @@
+# Emergências já lidas nos autos (compliance_agent/emergencia_prazo.py). `confirmado` fixa o contrato anterior; `explicado` tira o achado.
+- {sinal: recontratada, novo: '0800020034522024', anterior: '0800070151862023', resultado: confirmado, em: 2026-12-26,
+   nota: 'Limpeza do Hospital Ricardo Cruz: os autos do 080002/003452/2024 citam o contrato 486/2023, até 01/04/2024 (docs 69762325 e 69860510), do processo 080007/015186/2023. O cadastro só diz «todas as unidades».'}

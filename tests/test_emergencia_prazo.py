@@ -11,12 +11,12 @@ ECO, OUTRA = "14625837000130", "09588780000107"
 def _con(contratos, termos=()):
     con = sqlite3.connect(":memory:")
     con.execute("CREATE TABLE compras_diretas_tcerj(sei_norm, enquadramento_legal)")
-    con.execute("CREATE TABLE contratos_siga(sei_norm, contratacao, unidade, fornecedor, cnpj, objeto, data_contratacao, valor_contrato, status, "
+    con.execute("CREATE TABLE contratos_siga(sei_norm, contratacao, unidade, fornecedor, cnpj, objeto, data_contratacao, valor_contrato, status, processo, "
                 "regime, tipo_aquisicao, data_assinatura, vig_inicio, vig_fim)")
     con.execute("CREATE TABLE doerj_tac(data_doe, numero_tac, orgao, fornecedor, cnpj, valor, processo, objeto, data_assinatura)")
     for i, (sei, cnpj, obj, dia, ini, fim, enq) in enumerate(contratos):
         con.execute("INSERT INTO compras_diretas_tcerj VALUES (?,?)", (sei, enq))
-        con.execute("INSERT INTO contratos_siga VALUES (?,?,'FSERJ','EMPRESA',?,?,?,1000,'Ativo','Lei 14.133/2021','Dispensa de licitação',?,?,?)",
+        con.execute("INSERT INTO contratos_siga VALUES (?,?,'FSERJ','EMPRESA',?,?,?,1000,'Ativo','','Lei 14.133/2021','Dispensa de licitação',?,?,?)",
                     (sei, f"n{i}", cnpj, obj, dia, dia, ini, fim))
     # duas publicações da unidade em processos diferentes: é assim que o nome dela é aprendido
     for i, (cnpj, a, b) in enumerate([*termos, (OUTRA, "01/01/2020", "31/01/2020"), (OUTRA, "01/02/2020", "29/02/2020")]):
@@ -64,3 +64,64 @@ def test_dois_contratos_anteriores_contam_um_so():
                        ("0800020103192024", ECO, CHAGAS, "2025-05-13", None, None, VIII)]))
     assert [(x["sei_norm"], x["anterior"]) for x in r["recontratada"] if x["sei_norm"] == "0800020103192024"] == \
         [("0800020103192024", "0800070219712023")]
+
+
+LIMPEZA = ("Contratação de serviço de limpeza e desinfecção de superfícies, emergencial, incluindo manutenção de jardins e dedetização, em todas as "
+           "dependências das unidades de saúde sob a gestão da Fundação Saúde/RJ")
+
+
+def _termo(con, forn, cnpj, lugar, a, b, n):
+    con.execute("INSERT INTO doerj_tac VALUES ('2026-08-01',?,'Fundação Saúde',?,?,100.0,?,?,'01/08/2026')",
+                (f"{n}/2026", forn, cnpj, f"SEI-080002/02{n:04d}/2026",
+                 f"Tem por objeto a indenização pela prestação de serviços técnicos assistenciais, para {lugar}, no período de {a} a {b}"))
+
+
+def test_termo_sem_cnpj_vale_pelo_nome_da_empresa():
+    """4ID no HTO Baixada: contrato até 03/07/2026 e termos de agosto a outubro, todos publicados sem CNPJ. O sinal dava zero."""
+    con = _con([("0800020106722024", ECO, CHAGAS, "2025-06-26", "2025-07-03", "2026-07-03", VIII)])
+    _termo(con, "EMPRESA", None, "o Hospital Estadual Carlos Chagas", "01/08/2026", "31/08/2026", 1)
+    _termo(con, "OUTRA FIRMA", None, "o Hospital Estadual Carlos Chagas", "01/09/2026", "30/09/2026", 2)
+    x, = M.apurar(con)["nao_acabou"]
+    assert [t["de"] for t in x["termos"]] == ["2026-08-01"]
+
+
+def test_outro_contrato_valendo_nao_e_emergencia_que_nao_acabou():
+    con = _con([("0800020106722024", ECO, CHAGAS, "2025-06-26", "2025-07-03", "2026-07-03", VIII),
+                ("0800020106732026", ECO, CHAGAS, "2026-07-20", "2026-07-20", "2027-07-20", "Pregão")])
+    _termo(con, "EMPRESA", None, "o Hospital Estadual Carlos Chagas", "01/08/2026", "31/08/2026", 1)
+    assert M.apurar(con)["nao_acabou"] == []
+
+
+def test_palavra_do_servico_nao_vira_unidade_e_o_anterior_nao_e_afirmado():
+    """080002/003452/2024: «manutenção» passava por unidade, e o detector afirmava o contrato anterior errado."""
+    cs = [("08000700123122024", ECO, LIMPEZA, "2024-03-14", None, None, VIII), ("0800070151862023", ECO, LIMPEZA, "2023-10-03", None, None, IV),
+          ("0800020034522024", ECO, LIMPEZA, "2024-08-22", "2024-09-01", "2025-08-31", VIII)]
+    con = _con(cs)
+    for n in (1, 2):
+        _termo(con, "X", None, "manutenção da UPA", "01/01/2024", "31/01/2024", n)
+    x = next(x for x in M.apurar(con, [])["recontratada"] if x["sei_norm"] == "0800020034522024")
+    assert (x["nivel"], x["anterior"], x["anteriores_possiveis"]) == ("a_conferir", None, ["08000700123122024", "0800070151862023"])
+    x = next(x for x in M.apurar(con)["recontratada"] if x["sei_norm"] == "0800020034522024")          # com a leitura dos autos
+    assert (x["nivel"], x["anterior"]) == ("forte", "0800070151862023")
+
+
+def test_unidade_vem_do_extrato_quando_o_cadastro_nao_diz(monkeypatch):
+    monkeypatch.setattr(M, "_extrato", lambda con, c: "LIMPEZA NO HOSPITAL ESTADUAL CARLOS CHAGAS")
+    x, = M.apurar(_con([("0800070219712023", ECO, LIMPEZA, "2023-12-22", None, None, IV), ("0800020103192024", ECO, LIMPEZA, "2025-05-13", None, None, VIII)]))["recontratada"]
+    assert (x["nivel"], x["anterior"]) == ("forte", "0800070219712023") and "CARLOS CHAGAS" in x["extrato"]
+
+
+def test_contrato_que_nao_diz_a_unidade_deixa_a_conferir():
+    """4ID, HTO Baixada: o contrato 2024000418, sem unidade no objeto e válido até 2027, escondia os termos de agosto a outubro."""
+    con = _con([("0800020106722024", ECO, CHAGAS, "2025-06-26", "2025-07-03", "2026-07-03", VIII),
+                ("0800020106732024", ECO, "Prestação de serviços técnicos assistenciais", "2024-02-05", "2024-02-05", "2027-02-04", "Pregão")])
+    _termo(con, "EMPRESA", None, "o Hospital Estadual Carlos Chagas", "01/08/2026", "31/08/2026", 1)
+    x, = M.apurar(con)["nao_acabou"]
+    assert (x["nivel"], x["contratos_a_conferir"]) == ("a_conferir", ["n1"])
+
+
+def test_mesma_unidade_com_servico_diferente_nao_e_recontratacao():
+    """LACEN, Masterlab: comodato para meningite em 2023 e para identificação bacteriana em 2025. Mais Clean: assistencial e depois administrativo."""
+    a = "Prestação de serviços técnicos assistenciais no Hospital Estadual Carlos Chagas"
+    b = "Prestação de serviços de apoio operacional e administrativo no Hospital Estadual Carlos Chagas"
+    assert M.apurar(_con([("0800070219712023", ECO, a, "2023-12-22", None, None, IV), ("0800020103192024", ECO, b, "2025-05-13", None, None, VIII)]))["recontratada"] == []

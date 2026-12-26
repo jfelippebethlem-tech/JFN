@@ -30,6 +30,9 @@ DETECTORES_AGENDADOS = {
     "P7": "domingo 06:20 — p7_direta_de_risco (contratação direta de risco, painel de NE da CGE)",
     "EST-VALOR-EXCEDIDO": "domingo 06:50 — est_valor_contratual (OB acima do valor contratado)",
     "EST-ADITIVO-TETO": "domingo 06:50 — est_valor_contratual (aditivo acima do teto legal)",
+    "EMG-RECONTRATADA": "domingo 07:35 — emergencia_e_prazo (mesma empresa recontratada por emergência)",
+    "EMG-ESPEROU": "domingo 07:35 — emergencia_e_prazo (contrato emergencial 90 dias ou mais depois do ano de abertura)",
+    "EDITAL-PRAZO": "domingo 07:35 — emergencia_e_prazo (edital com menos dias úteis do que a lei pede)",
 }
 
 

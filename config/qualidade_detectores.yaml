@@ -6088,6 +6088,104 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  e10.emergencia_recontratada:
+    modulo: compliance_agent/aplicacao/detectores/emergencia_e_prazo.py
+    simbolo: _Sinal
+    afirma: 'Emergência recontratada: duas dispensas emergenciais em processos diferentes, para a mesma empresa, serviço e unidade nomeada (ou par lido nos autos), que somadas passam de um ano (Lei 14.133/2021, art. 75, VIII); valor contratado, não pago'
+    fonte:
+    - contratos_siga
+    - compras_diretas_tcerj (enquadramento legal)
+    - doerj_tac
+    - fts_doerj (extrato que nomeia a unidade)
+    - config/emergencia_lidos.yaml
+    - dominio.elegibilidade (E9, exigência fornecedor)
+    grava: PG jfn_evidencias, esquema sombra (execucao_regra + achado), via estágio E10 detectar; e achados.db (achado_detector), via
+      python -m compliance_agent.detectores.emergencia_e_prazo --gravar
+    consome:
+    - perícia E11 (ficha, sinais do E10 por processo)
+    - página do processo (compliance_agent/acervo.py)
+    - rotas/pericias_rotinas.py (/api/detectores_achados)
+    manchete: false
+    controle_positivo: tests/test_emergencia_prazo.py::test_controle_positivo_carlos_chagas
+    controle_negativo: tests/test_emergencia_prazo.py::test_mesma_unidade_com_servico_diferente_nao_e_recontratacao
+    hipoteses_inocentes:
+    - hipotese: lotes ou unidades da mesma compra, contratados quase juntos
+      excluida_por: compliance_agent/emergencia_prazo.py:_recontratadas
+    - hipotese: mesma unidade com serviço diferente
+      excluida_por: compliance_agent/emergencia_prazo.py:_parecido
+    - hipotese: situação emergencial nova, ou licitação parada por decisão de terceiro
+      excluida_por: null
+    dominio: dispensas emergenciais do espelho TCE-RJ com contrato no SIGA
+    fp_medida: null
+    estado: ativo
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  e10.emergencia_esperou:
+    modulo: compliance_agent/aplicacao/detectores/emergencia_e_prazo.py
+    simbolo: _Sinal
+    afirma: 'Emergência que esperou: contrato emergencial assinado 90 dias ou mais depois do último dia do ano em que o processo foi aberto; INDICIO quando termo de ajuste de contas indenizou o mesmo serviço na unidade durante a espera, INCERTO sem ele'
+    fonte:
+    - contratos_siga
+    - compras_diretas_tcerj (enquadramento legal)
+    - doerj_tac
+    - dominio.elegibilidade (E9, exigência fornecedor)
+    grava: PG jfn_evidencias, esquema sombra (execucao_regra + achado), via estágio E10 detectar; e achados.db (achado_detector), via
+      python -m compliance_agent.detectores.emergencia_e_prazo --gravar
+    consome:
+    - perícia E11 (ficha, sinais do E10 por processo)
+    - página do processo (compliance_agent/acervo.py)
+    - rotas/pericias_rotinas.py (/api/detectores_achados)
+    manchete: false
+    controle_positivo: tests/test_emergencia_prazo.py::test_controle_positivo_carlos_chagas
+    controle_negativo: tests/test_emergencia_prazo.py::test_vigencia_reiniciada_por_aditivo_nao_vira_espera
+    hipoteses_inocentes:
+    - hipotese: vigência reiniciada no cadastro por aditivo publicado depois
+      excluida_por: compliance_agent/emergencia_prazo.py:emergenciais
+    - hipotese: processo aberto como licitação e convertido em emergência
+      excluida_por: null
+    dominio: dispensas emergenciais do espelho TCE-RJ com contrato no SIGA
+    fp_medida: null
+    estado: ativo
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  e10.prazo_edital:
+    modulo: compliance_agent/aplicacao/detectores/emergencia_e_prazo.py
+    simbolo: _Sinal
+    afirma: 'Prazo de edital: menos dias úteis entre a publicação no PNCP e o fim das propostas do que a lei pede (Lei 14.133/2021, art. 55; Lei 13.303/2016, art. 39), sem aviso anterior no Diário que complete o prazo; destaque quando faltam dois dias ou mais'
+    fonte:
+    - pncp_certame_datas
+    - fts_doerj
+    - contratos_tcerj
+    - dominio.elegibilidade (E9, exigência universo)
+    grava: PG jfn_evidencias, esquema sombra (execucao_regra + achado), via estágio E10 detectar; e achados.db (achado_detector), via
+      python -m compliance_agent.detectores.emergencia_e_prazo --gravar
+    consome:
+    - perícia E11 (ficha, sinais do E10 por processo)
+    - página do processo (compliance_agent/acervo.py)
+    - rotas/pericias_rotinas.py (/api/detectores_achados)
+    manchete: false
+    controle_positivo: tests/test_detector_e10_emergencia_e_prazo.py::test_prazo_curto_vira_indicio_com_destaque
+    controle_negativo: tests/test_detector_e10_emergencia_e_prazo.py::test_prazo_cumprido_nao_dispara
+    hipoteses_inocentes:
+    - hipotese: aviso publicado antes no Diário Oficial
+      excluida_por: compliance_agent/prazo_edital_pncp.py:_avisos
+    - hipotese: feriado contado como dia útil
+      excluida_por: compliance_agent/prazo_edital_pncp.py:feriados
+    - hipotese: objeto misto lido como serviço
+      excluida_por: compliance_agent/prazo_edital_pncp.py:natureza
+    - hipotese: edital divulgado antes em outro meio ou reaberto por errata
+      excluida_por: null
+    dominio: pregões e concorrências do PNCP de órgãos do Estado; no E10, só os que têm contrato no espelho TCE-RJ
+    fp_medida: null
+    estado: ativo
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   e10.ob_paga_acima_liquidado:
     modulo: compliance_agent/aplicacao/detectores/contabil_siafe.py
     simbolo: _PagoAcima

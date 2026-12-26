@@ -294,7 +294,7 @@ dados_painel:
   data/cache/radar_risco.json: {gerador: compliance_agent/cruzamentos_intel.py, rota: /api/intel/radar}
   data/territorio.db: {gerador: compliance_agent/territorio/cli.py, rota: /api/territorio/estado}
   data/achados.db: {gerador: compliance_agent/varredura_orgaos.py, rota: /api/detectores_achados,
-                    nota: "cria achado_detector; os detectores P7/EST/X7 gravam com --gravar"}
+                    nota: "cria achado_detector; os detectores P7/EST/X7/EMG/EDITAL-PRAZO gravam com --gravar"}
 
 yoda:
   capacidades: {registro: capabilities.yaml}
@@ -489,7 +489,7 @@ rotas:
   "/api/conjunto/portfolio": {classe: afirma, afirma: "Ranking de ÓRGÃOS por risco de certame (portfólio, dossiê mestre §5): órgãos com ≥min_certames indexados, mediana do índice, desvio vs pares (peer-benchmark), g…", fonte: "compliance_agent.editais.avaliacao_conjunto"}
   "/api/conjunto/unidades": {classe: afirma, afirma: "Ranking por UNIDADE/secretaria do RJ (granularidade que o CNPJ guarda-chuva esconde): Hospital Pedro Ernesto, Fundo Estadual de Saúde, etc., pela mediana do Índ…", fonte: "compliance_agent.editais.avaliacao_conjunto"}
   "/api/cruzamento": {classe: afirma, afirma: "Cruzamento sócio × OB (SIAFE) × processo SEI × endereço de um fornecedor (Onda 4+).", fonte: "compliance_agent.cruzamento"}
-  "/api/detectores_achados": {classe: afirma, afirma: "Achados de TODOS os detectores gravados em `achados.db`; os semanais (P7, EST-*) aparecem mesmo sem linha (\"ainda não rodou\" — não é zero).", fonte: "tabelas achado_detector"}
+  "/api/detectores_achados": {classe: afirma, afirma: "Achados de TODOS os detectores gravados em `achados.db`; os semanais (P7, EST-*, EMG-*, EDITAL-PRAZO) aparecem mesmo sem linha (\"ainda não rodou\" — não é zero).", fonte: "tabelas achado_detector"}
   "/api/diario": {classe: afirma, afirma: "diários oficiais municipais (Querido Diário).", fonte: "compliance_agent.providers.lookup"}
   "/api/doador_contrato": {classe: afirma, afirma: "TSE doador×contrato: sócios (QSA) do fornecedor que aparecem como doadores de campanha (RJ).", fonte: "compliance_agent.providers.lookup"}
   "/api/doerj/tac_recorrente": {classe: afirma, afirma: "Termos de Ajuste de Contas publicados no DOERJ (PDF integral, desde 09/09/2026) — quem recebe sem cobertura contratual, quantas vezes, quanto.", fonte: "tabelas doerj_tac, doerj_tac_meta, doerj_tac_sinal, publicacoes_doerj"}
