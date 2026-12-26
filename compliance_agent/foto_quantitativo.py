@@ -767,6 +767,7 @@ def mapa_obs_pagas(con, processos) -> dict[str, list[dict]]:
     args: list[str] = []
     if len(alvo) <= _PREFILTRO_MAX:
         args = [f"%{k.split('/')[1]}/%" for k in alvo]
+        # ob-qualquer-status: só escolhe as linhas pelo índice; o filtro de paga está na consulta de fora
         sql += (" AND rowid IN (SELECT rowid FROM ob_orcamentaria_siafe WHERE "
                 + (" OR ".join("processo LIKE ?" for _ in args) or "0") + ")")
     for r in con.execute(sql, args):
