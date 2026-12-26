@@ -392,9 +392,31 @@ def test_reabrir_a_pericia_com_parte_ilegivel_rele_so_o_que_faltou(pg, tmp_path,
     r = P.periciar(pg, PROC, juiz, fatos=[], ob_paga=None, cnpj="11222333000181")
     assert not r["ja_periciado"] and 1 <= len(chamadas) - 2 < n
     assert P.laudo_vigente(pg, PROC)["laudo"]["cobertura"]["fatias_invalidas"] == 0 and P.efeito_ok(P.conferir(pg, r))
+    cob = P.laudo_vigente(pg, PROC)["laudo"]["cobertura"]
+    assert cob["fatias_validas"] + cob.get("fatias_herdadas", 0) == n          # nenhuma parte some nem conta duas vezes
     pagas = len(chamadas)
     r = P.periciar(pg, PROC, juiz, fatos=[], ob_paga=None, cnpj="11222333000181")
     assert len(chamadas) == pagas and P.efeito_ok(P.conferir(pg, r))
+
+
+@precisa_pg
+def test_documento_registrado_como_lido_com_parte_ilegivel_volta(pg, tmp_path, monkeypatch):
+    """Registro anterior a 26/12/2026: o documento entrou em `pericia_textos_lidos` com uma parte ilegível."""
+    par = "Atesto que os serviços foram prestados no mês, conforme a medição e o relatório do fiscal. " * 5
+    _acervo(tmp_path, monkeypatch, [("Atesto (1000002)", "\n\n".join(f"Parágrafo {i}: {par}" for i in range(300)))])
+    p, bom, chamadas = P.preparar(PROC, []), _Juiz(), []
+
+    def juiz(*a):
+        chamadas.append(1)
+        r = bom(*a)
+        return P.Julgamento(texto="{", motor=r.motor) if len(chamadas) in (1, 2) else r
+    P.periciar(pg, PROC, juiz, fatos=[], ob_paga=None, cnpj="11222333000181")
+    p.chave = P.laudo_vigente(pg, PROC)["chave"]
+    assert P.registrar_julgados(pg, p, set(p.originais)) == 1
+    chamadas[:] = [1, 1]
+    P.periciar(pg, PROC, juiz, fatos=[], ob_paga=None, cnpj="11222333000181")
+    cob = P.laudo_vigente(pg, PROC)["laudo"]["cobertura"]
+    assert len(chamadas) == 3 and cob["fatias_invalidas"] == 0 and cob["fatias_validas"] == len(p.fatias)
 
 
 def test_sinais_do_e10_entram_como_contexto_nao_citavel(tmp_path, monkeypatch):

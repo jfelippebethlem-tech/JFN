@@ -1331,6 +1331,9 @@ def validar_eixo(nome: str, bruto, originais: dict, mapa: dict, *, ob_paga: floa
     return out
 
 
+ILEGIVEL = "resposta do modelo inválida (JSON) nesta fatia"
+
+
 def interpretar(resposta: str | None, p: Preparo, fatia: Fatia, *, ob_paga: float | None) -> dict | None:
     """Resposta da fatia → {eixo: contribuição validada} ou {"_absteve": motivo}; JSON inválido ⇒ None."""
     m = re.search(r"\{.*\}", resposta or "", re.S)
@@ -1508,8 +1511,8 @@ def julgamentos_proprios(con, p: Preparo) -> tuple[list[dict], set[str], str | N
         return [], set(), None
     linhas = con.execute(
         "SELECT resposta, motor FROM laudo_fatias WHERE processo = %s AND laudo_chave IN (SELECT laudo_chave FROM "
-        "pericia_textos_lidos WHERE processo = %s AND versao = %s AND doc_id = ANY(%s)) ORDER BY em, idx",
-        (p.processo, p.processo, versao_julgamento(), list(docs))).fetchall()
+        "pericia_textos_lidos WHERE processo = %s AND versao = %s AND doc_id = ANY(%s)) AND chave <> ALL(%s) ORDER BY em, idx",
+        (p.processo, p.processo, versao_julgamento(), list(docs), [f.chave for f in p.fatias])).fetchall()   # a que volta agora não conta 2 vezes
     out = []
     for resp, _ in linhas:
         c = {}
@@ -1896,7 +1899,7 @@ def juiz_lote_api(con, modelo: str, aut: str, *, api=None, no: str | None = None
 
 def montar_laudo(p: Preparo, contribs: list[dict], invalidas: list[Fatia], *, modelo: str, ob_paga: float | None,
                  cnpj_resolvido: bool, cerebro: dict) -> dict:
-    pecas = list(p.pecas_nao_lidas) + [{"doc_id": d, "motivo": "resposta do modelo inválida (JSON) nesta fatia"}
+    pecas = list(p.pecas_nao_lidas) + [{"doc_id": d, "motivo": ILEGIVEL}
                                        for f in invalidas for d in f.doc_ids]
     lidas = {d for f in p.fatias if f not in invalidas for d in f.doc_ids}
     eixos = agregar(p, contribs, cnpj_resolvido=cnpj_resolvido)
@@ -1947,6 +1950,10 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
     lidos = textos_ja_julgados(con, so=E8.saidas_do_processo(con_cap, processo))
     if refazer:
         lidos = {k: v for k, v in lidos.items() if v["processo"] != processo}
+    v = laudo_vigente(con, processo)
+    # até 26/12/2026 o documento com UMA parte ilegível entrava como lido (27 documentos de 24 laudos): o laudo diz quais são
+    ilegiveis = {x["doc_id"] for x in (v["laudo"].get("pecas_nao_lidas") or [] if v else []) if x.get("motivo") == ILEGIVEL}
+    lidos = {k: x for k, x in lidos.items() if not (x["processo"] == processo and x["doc_id"] in ilegiveis)}
     p = (preparar if refazer else partial(preparar_sem_repagar, con))(
         processo, fatos, eixos=eixos, con_cap=con_cap, origem=origem_da_ficha(ficha), textos_lidos=lidos)
     if refazer:
@@ -1963,7 +1970,6 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
         p.chave = chave_laudo(processo, [p.chave, f"herda:{len(herdadas)}"], p.fatos_sha, p.eixos)
     base = {"processo": processo, "chave": p.chave, "fatias": [f.chave for f in p.fatias], "fatias_julgadas_agora": 0,
             "fonte_texto": p.fonte_texto, "docs_reaproveitados": len(p.reusos), "fora_da_porta": p.fora_da_porta}
-    v = laudo_vigente(con, processo)
     chave_lida = None
     if v and p.chave in (v["chave"], v["laudo"].get("chave_lida")):      # `chave_lida`: laudo que só mudou por regra, sem releitura
         if not (v["laudo"].get("cobertura") or {}).get("fatias_invalidas"):
