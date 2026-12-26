@@ -397,7 +397,7 @@ def afastado_pelo_historico(comp: str, obs: list[dict]) -> tuple[str, str] | Non
 def _eh_nf(doc: dict) -> bool:
     if _TITULO_NF.match(_norm(doc.get("titulo")).strip()):
         return True
-    corpo = _norm(doc.get("texto"))[:3000]
+    corpo = _norm(str(doc.get("texto") or "")[:12000])[:3000]   # só o começo decide: normalizar tudo custava a rodada
     return any(m in corpo for m in _MARCA_NF)
 
 
