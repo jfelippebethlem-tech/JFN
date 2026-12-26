@@ -78,7 +78,11 @@ _RX_ENTREGA_AFIRMADA = re.compile(
     # Degase, Ceasa, Fundação Saúde e SES, medidas nos 259 que ainda seguiam críticos (58 deles).
     r"atestad[oa]s?\s*(?:,\s*para\s+(?:fins\s+de\s+)?(?:liquida|pagamento)|pel[oa]s?\s+(?:servidor|fisca)|no\s+index))|"
     r"atestado\s+de\s+recebimento\s+de\s+(?:materia|bens|servi|produto|equip)|"
-    r"atest(?:o|amos|ei|ou)\s+(?:a|as|o|os)\s+(?:presentes?\s+)?(?:notas?\s+fisca(?:l|is)|fornecimentos?)\b", re.I)
+    r"atest(?:o|amos|ei|ou)\s+(?:a|as|o|os)\s+(?:presentes?\s+)?(?:notas?\s+fisca(?:l|is)|fornecimentos?)\b|"
+    r"atestado\s+de\s+realiza[çc][ãa]o\s+(?:parcial\s+)?d[oe]s?\s+servi|boletos?\b[^.;]{0,60}?\bdevidamente\s+atestad|"
+    r"\bforam\s+(?:recebid|entregu)[oa]s\s+\d+\s*\([^)]{3,30}\)\s+(?:unidade|viatura|ve[íi]culo|equipamento)|"
+    r"servi[çc]os\s+prestados\s+foram\b[^.;]{0,60}?condi[çc][õo]es\s+satisfat|"
+    r"presta[çc][ãa]o\s+de\s+contas\s+foi\s+contabilizada", re.I)
 # A lista de conferência da Fundação Saúde, com o SIM marcado. A pergunta sem resposta, ou com o NÃO, não prova nada.
 _RX_CONFERENCIA_ATESTADA = re.compile(
     r"nota\s+fiscal\s+ou\s+documento\s+equivalente\s+est[áa]\s+devidamente\s+atestad[oa]\s+por\s+dois\s+"

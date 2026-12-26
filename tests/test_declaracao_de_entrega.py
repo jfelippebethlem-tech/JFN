@@ -52,12 +52,20 @@ AFIRMAM = [
     "a Nota Fiscal nº 1876, emitida pela referida empresa, com a devida atestação visando análise",
     "Encaminho a Nota fiscal atestada, para liquidação de pagamento.",
     "ATESTO O FORNECIMENTO E/OU PRESTAÇÃO DE SERVIÇOS CONSTANTES DO PRESENTE DOCUMENTO.",
+    "Em 09 de janeiro de 2026, foram recebidas 12 (doze) unidades de viaturas 4x4, objeto do Contrato nº 032/2025",
+    "ATESTADO DE REALIZAÇÃO DOS SERVIÇOS Atestamos que os serviços do mês de Novembro de 2025",
+    "Atestamos Para os devidos Fins Que os SERVIÇOS Prestados Foram Realizados Em Condições Satisfatórias",
+    "pagamento do boleto nº 25/38287093 (95502347), devidamente atestado, em favor da empresa",
+    "Retorno o presente processo, informando que a prestação de contas foi contabilizada nesta data",
 ]
 
 NAO_AFIRMAM = [
     # instrução de como juntar papéis e atestado de habilitação: não dizem que a coisa chegou
     "Nota Fiscal ou documento equivalente atestada pelos fiscais, Certidões Negativas conforme Contrato",
     "Atestado de Capacidade Técnica emitido em favor da licitante",
+    "O pagamento será feito mediante apresentação do atestado de realização dos serviços pelo fiscal",
+    "a prestação de contas dos recursos vinculados aos projetos será feita ao fim da vigência",
+    "Atesto ter recebido e conferido (quantidade e numeração) das etiquetas de tombamento",
     # atesto do ATO financeiro — 93% da primeira amostra, e não diz nada sobre a entrega
     "Em prosseguimento, face da análise precedida, ATESTO e CERTIFICO a regularidade da "
     "liquidação da despesa, em favor de Fundo Municipal de Saúde.",
