@@ -220,9 +220,13 @@ DETECTORES: dict[str, dict] = {
     "padrao.beneficio_para_conta_do_orgao": {"ob_siafe": "universo"},    # o alvo é o benefício pago ao órgão
     "padrao.consorcio_reparte_diferente": {"ob_siafe": "execucao"},
     "padrao.despesa_estranha_ao_objeto": {"ob_siafe": "execucao"},
+    "padrao.diario_gerado_antes_do_dia": {"ob_siafe": "execucao"},
+    "padrao.empenho_depois_da_medicao": {"ob_siafe": "execucao"},
     "padrao.gestor_recebe_da_osc": {"ob_siafe": "universo"},
+    "padrao.medicao_sem_verificacao_em_campo": {"ob_siafe": "execucao"},
     "padrao.mrosc_atesto_contra_relatorio": {"ob_siafe": "execucao"},
     "padrao.mrosc_execucao_igual_limiar": {"ob_siafe": "execucao"},
+    "padrao.municipio_medido_fora_do_diario": {"ob_siafe": "execucao"},
     "padrao.ob_antes_da_entrega": {"ob_siafe": "execucao"},
     "padrao.reserva_tecnica_multiplicada": {"ob_siafe": "execucao"},
     "pcrj.d7_fracionamento": {"contrato_pcrj": "dispensa_valor"},
