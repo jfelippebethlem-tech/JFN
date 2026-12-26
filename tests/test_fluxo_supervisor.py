@@ -657,7 +657,7 @@ def test_posse_vencida_no_congelamento_e_retomada(con, esquema_tmp, recuperado):
             con.execute("UPDATE jobs SET disponivel_em = now() WHERE chave = 'eco:b'")
             outra = fila.reservar_lote(con, "outro", {"cpu_leve": 1}, 60, maximo=1)[0]      # este, outro nó pegou
             assert outra.chave == "eco:b"
-        sup._encerrar = sup.filhos.remove
+        sup._encerrar = lambda f: sup.filhos.pop(next(i for i, x in enumerate(sup.filhos) if x is f))
         assert sup._renovar() == (1 if recuperado else 0)
         assert mortos == (["eco:b"] if recuperado else [])
         assert fila.heartbeats(con, [f.job.ficha for f in sup.filhos], 60) == {f.job.ficha for f in sup.filhos}
