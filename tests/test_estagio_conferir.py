@@ -292,3 +292,46 @@ def test_laudo_vazio_nao_vai_ao_opus():
     assert C.motivos({"alvo": "laudo", "ref": "p", "chave_laudo": "c", "autor": "claude-sonnet-5-6", "laudo": vazio}, limiar=1e6)["motivos"] == []
     assert not C.laudo_vazio({**vazio, "cobertura": {"docs_julgados": 2}})
     assert not C.laudo_vazio({**vazio, "eixos": {"preco": {"achados": [{"grau": 1}]}}})     # achado reaproveitado conta
+
+
+def _laudo_longo(n_grau_1: int = 400) -> dict:
+    """O caso real de 25/12/2026: mais de 60 mil letras e o único achado grave no último eixo."""
+    a1 = [{"grau": 1, "ponto": "E1", "doc_id": str(i), "descricao": "x" * 500, "citacao": "y" * 300, "inicio": i, "fim": i} for i in range(n_grau_1)]
+    grave = {"grau": 2, "ponto": "F9", "doc_id": "999", "descricao": "pagou sem atesto", "citacao": "não consta atesto", "doc_sha": "abc", "regra": "R_X"}
+    return {"grau_global": 2, "estado_global": "PROPOSTA", "cobertura": {"docs_julgados": 9},
+            "eixos": {"execucao": {"grau": 1, "estado": "PROPOSTA", "achados": a1, "lacunas": ["z" * 900]},
+                      "fiscalizacao": {"grau": 2, "estado": "PROPOSTA", "achados": [grave],
+                                       "achados_reaproveitados": [{**grave, "doc_id": "998"}, {"grau": 1, "doc_id": "5"}]}}}
+
+
+def _item_do_prompt(p: str) -> dict:
+    return json.loads(p.split("<ITEM>\n")[1].split("\n</ITEM>")[0])
+
+
+@pytest.mark.parametrize("n", [3, 400])
+def test_laudo_longo_chega_inteiro_no_que_importa(n):
+    l = _laudo_longo(n)
+    d = _item_do_prompt(C.montar_prompt({"alvo": "laudo", "ref": "p", "laudo": l}, ["grave"]))      # JSON válido: nada cortado no meio
+    assert d["grau_global"] == 2 and d["eixos"]["fiscalizacao"]["grau"] == 2
+    assert [g["doc_id"] for g in d["achados_graves"]] == ["999", "998"] and d["achados_graves"][1]["reaproveitado"]
+    assert d["achados_graves"][0]["citacao"] == "não consta atesto" and d["achados_graves"][0]["regra"] == "R_X" and "doc_sha" not in d["achados_graves"][0]
+    assert len(d["demais_achados_resumidos"]) + d["nao_mostrados"]["achados_de_grau_1"] == n + 1      # nenhum some sem ser contado
+    assert len(C._json(d)) <= C.MAX_LETRAS
+
+
+def test_grave_nunca_sai_mesmo_acima_do_limite():
+    l = _laudo_longo(5)
+    l["eixos"]["fiscalizacao"]["achados"] = [{"grau": 2, "doc_id": str(i), "citacao": "c" * 900} for i in range(100)]
+    d = C.corpo_do_laudo(l, "p")
+    assert len(d["achados_graves"]) == 101 and d["demais_achados_resumidos"] == []
+
+
+def test_versao_nova_refaz_so_a_conferencia_de_laudo(monkeypatch):
+    laudo = {"alvo": "laudo", "ref": "p", "chave_laudo": "c", "autor": "s", "laudo": {**_laudo_longo(1), "ob_paga": 0.0, "chave": "c", "processo": "p"}}
+    antes, achado = C.motivos(laudo, limiar=1e6)["entrada_sha"], C.motivos(_achado(), limiar=1e6)["entrada_sha"]
+    monkeypatch.setattr(C, "VERSAO_LAUDO", "outra")
+    assert C.motivos(laudo, limiar=1e6)["entrada_sha"] != antes and C.motivos(_achado(), limiar=1e6)["entrada_sha"] == achado
+
+
+def test_nota_fixada_por_regra_nao_e_rebaixada_pela_nota():
+    assert "sem rebaixar por causa da nota" in C.SISTEMA

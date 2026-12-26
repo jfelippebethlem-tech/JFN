@@ -42,7 +42,8 @@ from compliance_agent.fluxo.fila import Adiado, Resultado
 
 TIPO = "conferir"
 VERSAO = "e12-2"                                               # 2: julgamento do Opus ligado
-PROMPT_VERSION = "e12-p1"
+VERSAO_LAUDO = "e12-3"                                         # 3: laudo inteiro (antes cortado em 60 mil letras); o achado fica na e12-2
+PROMPT_VERSION = "e12-p2"
 TAREFA = "conferencia_e12"
 ALVOS = ("achado", "laudo")
 ESQUEMA_PADRAO = "sombra"
@@ -72,6 +73,8 @@ SISTEMA = ("Você é o conferente independente (E12) do controle externo do Esta
            "Decida só pelo que os fatos mostram: 'confirma' (o item se sustenta como está), 'rebaixa' (há algo, mas "
            "mais fraco do que o item afirma: indício vira incerto/contexto) ou 'diverge' (os fatos não sustentam o "
            "item, ou uma hipótese inocente explica melhor). Indício não é acusação; sem dado, não presuma. "
+           "Achado com o campo `regra` tem a gravidade fixada por norma da casa: confira se o FATO está provado, "
+           "sem rebaixar por causa da nota. "
            'Responda SÓ com JSON: {"veredito": "confirma|rebaixa|diverge", "justificativa": "<até 600 caracteres, '
            'citando os fatos>", "hipotese_inocente": "<a mais provável ou vazio>"}')
 
@@ -146,7 +149,7 @@ def motivos(item: dict, limiar: float | None = None) -> dict:
         # quando a captura chega, a perícia reabre e o laudo novo tem outra chave.
         m = [] if laudo_vazio(item["laudo"]) else periciar.motivos_e12(item["laudo"])["motivos"]
         return {"motivos": m, "nao_se_aplica": ["divergencia"], "limiar": limiar,
-                "entrada_sha": _sha(VERSAO, "laudo", item["ref"], item["chave_laudo"], limiar)}
+                "entrada_sha": _sha(VERSAO_LAUDO, "laudo", item["ref"], item["chave_laudo"], limiar)}
     obs = [Decimal(str(f["valor"])) for f in item["fatos"]
            if f.get("papel") == "suporte" and f.get("tipo") == "ob" and f.get("valor") is not None]
     valor = float(sum(obs)) if obs else None
@@ -215,17 +218,52 @@ def chamar_opus(prompt: str, executor: str) -> tuple[str | None, str, str]:
 
 
 # ── julgamento ─────────────────────────────────────────────────────────────────────────────────────────────────
+_FORA_DO_ACHADO = {"doc_sha", "inicio", "fim", "pagina", "estado", "motivo"}      # endereço da citação: o código já a conferiu
+MAX_LETRAS = 60_000
+
+
+def _json(x) -> str:
+    return json.dumps(x, ensure_ascii=False, default=str)
+
+
+def corpo_do_laudo(laudo: dict, ref: str) -> dict:
+    """O laudo como o conferente o lê: a nota e a cobertura primeiro, TODO achado grave inteiro, o resto resumido. 25/12/2026: o JSON
+    cru era cortado em 60 mil letras; em 10 de 23 laudos o corte levou achado grave, e em todos os cortados a nota global.
+    Passou de `MAX_LETRAS`, saem os de grau 1 (contados), nunca um grave."""
+    graves, demais, reaproveitados = [], [], 0
+    for nome, e in laudo["eixos"].items():
+        for lista in ("achados", "achados_reaproveitados"):
+            for a in e.get(lista) or []:
+                if (a.get("grau") or 0) >= 2:
+                    graves.append({"eixo": nome, **({} if lista == "achados" else {"reaproveitado": True}),
+                                   **{k: v for k, v in a.items() if k not in _FORA_DO_ACHADO and v not in (None, "", [])}})
+                elif lista == "achados":
+                    demais.append({"eixo": nome, "ponto": a.get("ponto"), "doc_id": a.get("doc_id"),
+                                   "descricao": str(a.get("descricao") or "")[:300]})
+                else:
+                    reaproveitados += 1
+    corpo = {"processo": ref, **{k: laudo.get(k) for k in ("grau_global", "estado_global", "cobertura")},
+             "eixos": {n: {k: e[k] for k in ("grau", "estado", "motivo", "pontos") if e.get(k) not in (None, "", [], {})}
+                       for n, e in laudo["eixos"].items()},
+             "achados_graves": graves, "demais_achados_resumidos": demais,
+             "nao_mostrados": {"achados_de_grau_1": reaproveitados, "tambem": "lacunas, diligências e pontos descartados do laudo"}}
+    sobra = len(_json(corpo)) - MAX_LETRAS
+    while demais and sobra > 0:
+        sobra -= len(_json(demais.pop())) + 2
+        corpo["nao_mostrados"]["achados_de_grau_1"] += 1
+    return corpo
+
+
 def montar_prompt(item: dict, mot: list[str]) -> str:
     if item["alvo"] == "achado":
         corpo = {"regra": item["regra_id"], "estado": item["estado"], "observacao": item["observacao"],
                  "inferencia": item["inferencia"], "hipoteses_inocentes": item["hipoteses_alternativas"],
                  "fatos": [{k: f.get(k) for k in ("papel", "tipo", "fonte", "referencia", "valor", "descricao")}
-                           for f in item["fatos"][:40]]}
+                           for f in item["fatos"][:40]],
+                 **({"fatos_nao_mostrados": n} if (n := len(item["fatos"]) - 40) > 0 else {})}
     else:
-        corpo = {"processo": item["ref"], "laudo": {k: item["laudo"].get(k) for k in
-                                                    ("eixos", "grau_global", "estado_global", "cobertura")}}
-    return (f"Motivos de risco que trouxeram o item à conferência: {', '.join(mot)}.\n<ITEM>\n"
-            + json.dumps(corpo, ensure_ascii=False, default=str)[:60000] + "\n</ITEM>")
+        corpo = corpo_do_laudo(item["laudo"], item["ref"])
+    return (f"Motivos de risco que trouxeram o item à conferência: {', '.join(mot)}.\n<ITEM>\n" + _json(corpo) + "\n</ITEM>")
 
 
 def analisar_resposta(texto: str | None) -> dict | None:
@@ -268,7 +306,7 @@ def _gravar(con, esq: str, ctx: Contexto, alvo: str, ref: str, item: dict, m: di
                 "EXCLUDED.modelo, resposta = EXCLUDED.resposta, concorda = EXCLUDED.concorda, rotulo = "
                 "EXCLUDED.rotulo, versao = EXCLUDED.versao, em = now()",
                 (ctx.chave, m["entrada_sha"], alvo, ref, item["autor"], json.dumps(m["motivos"]), decisao, estado,
-                 motivo, VERSAO, (ver or {}).get("veredito"), modelo, resposta, concorda, rotulo))
+                 motivo, VERSAO_LAUDO if alvo == "laudo" else VERSAO, (ver or {}).get("veredito"), modelo, resposta, concorda, rotulo))
 
 
 def _resultado(alvo, ref, m, decisao, estado, motivo, esq, veredito=None, modelo=None, regra=None) -> Resultado:
