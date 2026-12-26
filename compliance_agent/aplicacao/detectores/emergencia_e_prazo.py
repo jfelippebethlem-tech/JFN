@@ -103,7 +103,7 @@ class _Sinal:
                 if self.sinal == T.PRAZO:
                     valores["destaque"] = T.destaque(x)
                 out.append(Disparo(
-                    chave=f"{c['grupo']}|{num}", grupo=c["grupo"], estado="INDICIO" if firme else "INCERTO", processo=str(c["processo"]),
+                    chave=f"{c['grupo']}|{num}", grupo=c["grupo"], estado="INDICIO" if firme else "INCERTO", processo=T.processo_sei(c["processo"]) or str(c["processo"]),
                     motivo_estado="" if firme else "sem termo de ajuste no intervalo: só os autos dizem se o processo nasceu como licitação",
                     observacao=f"{T.texto(self.sinal, x)} A afastar: {T.INOCENTE[self.sinal]}", evidencias=fatos, valores=valores,
                     entradas={"chave_e9": c["chave_e9"], **valores, "termos": [[t["processo"], t["numero"], t["valor"]] for t in x.get("termos", [])]}))

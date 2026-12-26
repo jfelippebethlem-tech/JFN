@@ -9,6 +9,7 @@ As réguas moram em `emergencia_prazo` e `prazo_edital_pncp`; aqui só se junta 
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 
 from compliance_agent import emergencia_prazo, prazo_edital_pncp
@@ -30,6 +31,12 @@ def _br(iso: str | None) -> str:
     return f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}" if iso else "?"
 
 
+def processo_sei(x: str | None) -> str | None:
+    """`SEI-UUUUUU/NNNNNN/AAAA`. O TCE-RJ e o SIGA põem o lote no meio («080002/010448/3/2024»): os autos são os do processo de base."""
+    d = re.sub(r"\D", "", x or "")
+    return PID.legivel(x) or (PID.legivel(d[:12] + d[-4:]) if len(d) in (17, 18) else None)
+
+
 def firme(sinal: str, x: dict) -> bool:
     """O que vira INDÍCIO. A espera sem termo de ajuste no meio não distingue a emergência que esperou da licitação convertida."""
     return bool(x["termos"]) if sinal == ESPEROU else x["nivel"] == "forte"
@@ -38,8 +45,8 @@ def firme(sinal: str, x: dict) -> bool:
 def texto(sinal: str, x: dict) -> str:
     if sinal == RECONTRATADA:
         return (f"{x['empresa']} foi contratada por emergência em {_br(x['contratado'])} ({reais(x['valor'])}) para o mesmo serviço e a mesma unidade "
-                f"da emergência de {_br(x['anterior_contratado'])} ({reais(x['anterior_valor'])}, processo {PID.chave_processo(x['anterior']) or x['anterior']}). "
-                f"Valores contratados, não pagos. O art. 75, VIII, da Lei 14.133/2021 veda recontratar a empresa pela mesma emergência.")
+                f"da emergência de {_br(x['anterior_contratado'])} ({reais(x['anterior_valor'])}, processo {processo_sei(x['anterior']) or x['anterior']}). "
+                f"Valores contratados, não pagos. O art. 75, VIII, da Lei 14.133/2021 veda recontratar a empresa pela mesma emergência além de um ano (STF, ADI 6.890).")
     if sinal == ESPEROU:
         n = len(x["termos"])
         pago = (f" Enquanto isso, {n} termo(s) de ajuste de contas de {reais(x['valor_termos'])} indenizaram o mesmo serviço na unidade." if n else
@@ -74,8 +81,8 @@ def resultados(con: sqlite3.Connection, sinal: str, xs: list[dict]) -> list[tupl
     """(unidade, resultado), um por processo: os lotes do mesmo processo se somam no texto, e a página acha pelo número com SEI-."""
     por: dict[tuple[str, str], list[dict]] = {}
     for x in xs:
-        if proc := PID.legivel(x.get("sei_norm") or x.get("processo")):
-            por.setdefault((str(x["unidade"] or "?"), proc), []).append(x)
+        bruto = x.get("sei_norm") or x.get("processo")          # sem número legível, vai como veio: achado não some calado
+        por.setdefault((str(x["unidade"] or "?"), processo_sei(bruto) or str(bruto)), []).append(x)
     out = []
     for (uni, proc), g in por.items():
         r = ResultadoDetector(sinal, proc, score=max(_score(sinal, x) for x in g), status="confirmado", explicacao_inocente=INOCENTE[sinal],

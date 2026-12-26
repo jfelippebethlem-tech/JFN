@@ -88,3 +88,15 @@ def test_grava_onde_a_pagina_do_processo_le_e_rebaixa_o_que_caiu():
     outro = [("0800070219712023", ECO, CHAGAS, "2022-12-22", None, None, IV), ("0800020999992024", ECO, CHAGAS, "2025-05-13", None, None, VIII)]
     T.gravar(_emergencias(outro), ca)
     assert ca.execute("SELECT status FROM achado_detector WHERE processo='SEI-080002/010319/2024' AND detector='EMG-RECONTRATADA'").fetchone() == ("descartado",)
+
+
+def test_processo_com_lote_no_meio_e_gravado_nos_autos_de_base():
+    """080002/010448/3/2024 no SIGA é o lote 3 do SEI-080002/010448/2024: 8 dos 17 fortes sumiam na gravação."""
+    from compliance_agent.varredura_orgaos import init_schema
+    lote = [("08000701733612023", ECO, CHAGAS, "2023-12-22", None, None, IV), ("08000201044832024", ECO, CHAGAS, "2025-05-13", None, None, VIII)]
+    assert T.processo_sei("SEI-080002/010448/3/2024") == "SEI-080002/010448/2024" and T.processo_sei("sem número") is None
+    ca = sqlite3.connect(":memory:")
+    init_schema(ca)
+    assert T.gravar(_emergencias(lote), ca)["EMG-RECONTRATADA"] == 1
+    (proc, motivo), = ca.execute("SELECT processo, motivo FROM achado_detector WHERE detector='EMG-RECONTRATADA'")
+    assert proc == "SEI-080002/010448/2024" and "SEI-080007/017336/2023" in motivo
