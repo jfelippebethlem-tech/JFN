@@ -216,14 +216,15 @@ _DATAS = (
     re.compile(r"(" + _DL + r")\s*/\s*(\d{1,2})\s*/\s*(20\d{2})", re.I),                                       # 14,15 e 16/11/2024
     re.compile(r"(" + _DL + r")\s+de\s+" + C.MES + _AN, re.I))                                                 # 11 a 13 de agosto de 2025
 _ROTULO_EVENTO = re.compile(r"data\s+(?:de\s+realiza[cç][aã]o\s+)?do\s+evento\s*:?\s*(?:de\s+|dias?\s+)?", re.I)
-_CABECALHO_EVENTO = re.compile(r"(?:nome do )?evento\s*:[^:]{3,160}?\bdatas?\s*:\s*(?:de\s+|dias?\s+)?", re.I)
-_NOME_EVENTO = (r"(?:evento|congresso|semin[aá]rio|confer[eê]ncia|f[oó]rum|festival|feira|simp[oó]sio|festividade|"
+_CABECALHO_EVENTO = re.compile(r"(?:nome do )?evento\s*:[^:]{3,160}?\bdatas?\s*(?:/\s*hor[aá]rio\s*)?(?:de in[ií]cio\s*)?:\s*(?:de\s+|dias?\s+)?", re.I)
+_NOME_EVENTO = (r"(?:evento|congresso|semin[aá]rio|confer[eê]ncia|f[oó]rum|festival|(?<!-)(?<!gunda )(?<!er[cç]a )(?<!arta )(?<!inta )(?<!exta )feira|simp[oó]sio|festividade|"
                 r"cerim[oô]nia|exposi[cç][aã]o|campeonato|torneio|carnaval|r[eé]veillon)")
 _REALIZADO = re.compile(_NOME_EVENTO + r"\b[^;]{0,220}?(?:realizad[oa]s?|a realizar-se|a ser realizad[oa]|ocorrid[oa]|aconteceu|"
                         r"acontecer[aá]|,(?=\s*(?:entre|nos?|em|dos?|de|dias?)\b))\s*(?:entre\s+|no per[ií]odo\s+|n?os?\s+|em\s+|de\s+|do\s+|d?os\s+)*(?:dias?\s*)?(?=\d)", re.I)
 _ADIADO = re.compile(r"\badiad[oa]|adiamento|remarcad[oa]|reagendad[oa]|nova data (?:do|para o) evento", re.I)
 _PAGO_ANTES_POR_NATUREZA = re.compile(r"patroc[ií]ni|cota de participa|inscri[cç][aã]o|inscri[cç][oõ]es|passage(?:m|ns)|ingressos?\b|"
-                                      r"anuidade|loca[cç][aã]o de [aá]rea|aquisi[cç][aã]o de [aá]rea|espa[cç]o (?:na|em) feira", re.I)
+                                      r"anuidade|339014|concess[aã]o de di[aá]ria|di[aá]rias? (?:-\s*)?(?:civil|d[oa]s? servidor|e passage|e transla|, transla)|di[aá]rias, transla|"
+                                      r"loca[cç][aã]o de [aá]rea|aquisi[cç][aã]o de [aá]rea|espa[cç]o (?:na|em) feira", re.I)
 _SO_PREPARO = re.compile(r"pr[eé][- ]?produ[cç][aã]o|montagem|projeto (?:executivo|arquitet[oô]nico|cenogr[aá]fico)|cria[cç][aã]o de identidade", re.I)
 # Item que só existe com o evento acontecendo: desfaz a hipótese de que o pago foi só o preparo
 _DIA_DO_EVENTO = re.compile(r"acompanhamento na execu|unidade/di[aá]ria|di[aá]ria\s*8\s*h|recep[cç]ionist|buffet|coffee|coquetel|"

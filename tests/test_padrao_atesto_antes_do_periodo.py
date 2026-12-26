@@ -224,3 +224,15 @@ def test_ficha_de_avaliacao_de_outro_processo():
     assert A.ficha_de_outro_processo(tit, f, "SEI-070001/002062/2025") == "070001/001015/2025"
     assert A.ficha_de_outro_processo(tit, f, "SEI-070001/001015/2025") is None
     assert A.ficha_de_outro_processo("Relatório de Fiscalização", f, "SEI-070001/002062/2025") is None
+
+
+def test_evento_diaria_de_servidor_e_paga_antes_por_natureza():
+    nl = ("Observação LIQUIDAÇÃO Diária do servidor X, referente a sua participação na Conferência Municipal de Saúde, no período 25/11 a 27/11/2026, "
+          "Emitido/contabilizado por FULANO DE TAL em 12/11/26 às 11:13.")
+    assert A.eventos(nl) and A.avaliar_evento(nl, {}, nl=True) is None
+    assert A.avaliar_evento(nl.replace("Diária do servidor X", "Serviço de buffet"), {}, nl=True)
+
+
+def test_evento_dia_da_semana_nao_e_feira_e_data_de_inicio_e_lida():
+    assert A.eventos("enviado na quinta-feira, em 20/08/2026; na quinta feira, em 20/08/2026") == []
+    assert A.eventos("Evento: Feira dos Produtores O.S. N º 08 Data / Horário de início: 17/04/2026")[0][0] == date(2026, 4, 17)
