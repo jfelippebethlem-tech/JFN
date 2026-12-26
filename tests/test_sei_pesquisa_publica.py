@@ -166,11 +166,16 @@ def test_a_marca_de_restrito_guarda_a_hipotese_legal_e_separa_o_que_so_nao_tem_l
     assert nascendo["restrito"] and "hipotese" not in nascendo and nascendo["sem_chave"]
 
 
-def test_processo_anexado_e_relacionado_e_nao_documento_restrito():
-    """080002/003353/2024: a linha do anexado tem link de processo; entrava como documento «restrito» e ninguém lia o anexado."""
+def test_processo_anexado_vira_relacionado_e_guarda_o_lugar():
+    """080002/003353/2024: a linha do anexado tem link de processo; ia como «restrito» e ninguém lia o anexado.
+    Fica na posição dele: sem isso a árvore gravada pareceria mudada e o arquivo NNN mudaria de dono."""
+    from compliance_agent.aplicacao.estagios import arvore as E2
     linha = ("""<a onclick="window.open('md_pesq_processo_exibir.php?32Rs,,');" title="Administrativo">SEI-080002/003919/2025</a>""",
              "Administrativo: Elaboração de Correspondência Interna")
     a = PP.ler_arvore(_tabela(linha, (f"<span>77359829</span>{_CHAVE}", "Despacho")))
-    assert [d.numero for d in a.documentos] == ["77359829"] and a.anexados == ["080002/003919/2025"]
-    nav = PP.NavegadorPublico(sessao=object(), consultar_fn=lambda s, p: (PP.SO_ARVORE, a))
-    assert nav.arvore("080002/003353/2024", 0).relacionados == ["080002/003919/2025"]
+    pg = PP.NavegadorPublico(sessao=object(), consultar_fn=lambda s, p: (PP.SO_ARVORE, a)).arvore("080002/003353/2024", 0)
+    assert pg.relacionados == ["080002/003919/2025"]
+    assert pg.docs[0]["anexado"] == "080002/003919/2025" and "sem_chave" not in pg.docs[0] and pg.docs[1]["hipotese"]
+    antes = [{"t": "Administrativo: Elaboração de Correspondência Interna (SEI-080002/003919/2025)", "id_documento": "pSEI-080002/003919/2025"},
+             {"t": "Despacho (77359829)", "id_documento": "p77359829"}]
+    assert E2.identidade(pg.docs) == E2.identidade(antes)

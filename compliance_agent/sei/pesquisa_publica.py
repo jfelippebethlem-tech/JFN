@@ -47,12 +47,12 @@ class Documento:
     unidade: str
     url: str | None                  # absoluta; None = documento sem link público
     hipotese: str = ""               # o que a chave do SEI diz; "" sem link = o SEI não o declara restrito (peça ainda nascendo)
+    anexado: str = ""                # nº do processo, quando a linha é um processo anexado (outra árvore, não documento desta)
 
 
 @dataclass
 class Arvore:
     documentos: list[Documento] = field(default_factory=list)
-    anexados: list[str] = field(default_factory=list)      # processos anexados: outra árvore, não documento desta
 
     @property
     def com_link(self) -> list[Documento]:
@@ -69,21 +69,19 @@ def ler_arvore(pagina: str) -> Arvore:
     if i < 0:
         return Arvore()
     fim = pagina.find("</table>", i)
-    out, anexados = [], []
+    out = []
     for linha in _RX_LINHA.findall(pagina[i: fim if fim > 0 else None]):
         cel = _RX_CELULA.findall(linha)
         if len(cel) < 6:
             continue
         m = _RX_DOC_LINK.search(cel[1])
-        if not m and "md_pesq_processo_exibir" in cel[1]:
-            anexados.append(PI.chave_processo(_texto(cel[1])))
-            continue
         k = _RX_CHAVE.search(cel[1])
         out.append(Documento(numero=_texto(cel[1]), tipo=_texto(cel[2]), data=_texto(cel[3]),
                              inclusao=_texto(cel[4]), unidade=_texto(cel[5]),
                              url=(BASE + H.unescape(m.group(1))) if m else None,
-                             hipotese=_texto(k.group(1).replace("&#13", " ")) if k else ""))
-    return Arvore(out, sorted({p for p in anexados if p}))
+                             hipotese=_texto(k.group(1).replace("&#13", " ")) if k else "",
+                             anexado=(PI.chave_processo(_texto(cel[1])) or "") if not m and "md_pesq_processo_exibir" in cel[1] else ""))
+    return Arvore(out)
 
 
 def classificar(arvore: Arvore | None) -> str:
@@ -180,7 +178,8 @@ def _doc_arvore(d: Documento, pares: dict[str, str] | None = None) -> dict:
     # O3.8 d: sem link mas com o par verificador+CRC no acervo = obtível pela Conferência de Autenticidade
     return {"t": f"{d.tipo} ({d.numero})", "u": d.url or "", "restrito": d.url is None and not crc,
             "id_documento": f"p{d.numero}", "data": d.data, "unidade": d.unidade,
-            **({"hipotese": d.hipotese} if d.hipotese else {"sem_chave": True} if d.url is None and not crc else {}), **({"crc": crc, "verificador": d.numero} if crc else {})}
+            # o anexado fica no lugar dele: tirá-lo deslocaria a posição (nome do arquivo, OCR antigo) e o hash da árvore
+            **({"anexado": d.anexado} if d.anexado else {"hipotese": d.hipotese} if d.hipotese else {"sem_chave": True} if d.url is None and not crc else {}), **({"crc": crc, "verificador": d.numero} if crc else {})}
 
 
 def _doc_do_par(verificador: str, crc: str) -> dict:
@@ -198,7 +197,6 @@ class NavegadorPublico:
         self._sessao, self._baixar, self._consultar = sessao, baixar, consultar_fn or consultar
         self._pares, self._conferir = dict(pares or {}), conferir_fn
         self._docs: dict[str, list[dict]] = {}
-        self._anexados: dict[str, list[str]] = {}
         self._parciais: set[str] = set()      # sem árvore pública: os documentos vieram dos pares
 
     def _s(self):
@@ -212,7 +210,6 @@ class NavegadorPublico:
         if processo not in self._docs:
             _classe, arv = self._consultar(self._s(), processo)
             self._docs[processo] = [_doc_arvore(d, self._pares) for d in (arv.documentos if arv else [])]
-            self._anexados[processo] = arv.anexados if arv else []
             if not self._docs[processo] and self._pares:
                 self._docs[processo] = [_doc_do_par(v, c) for v, c in sorted(self._pares.items())]
                 self._parciais.add(processo)
@@ -222,7 +219,7 @@ class NavegadorPublico:
         from compliance_agent.aplicacao.estagios.arvore import PaginaArvore
         docs = self._arvore(processo)
         return PaginaArvore(docs=list(docs), proxima=None, sem_resultado=not docs,
-                            relacionados=[p for p in self._anexados[processo] if p != processo],
+                            relacionados=sorted({d["anexado"] for d in docs if d.get("anexado")} - {processo}),
                             via=VIA_CONFERENCIA if processo in self._parciais else VIA)
 
     def _original(self, processo: str, x: dict) -> bytes:
@@ -255,7 +252,8 @@ class NavegadorPublico:
             idd = x["id_documento"]
             ok, nome, v = False, "", None
             # 26/12/2026: sem motivo escrito, 288 documentos de 165 processos foram dados por perdidos sem ninguém saber por quê
-            motivo = "não tentado: a pesquisa pública lista o documento sem link"
+            motivo = ("não tentado: processo anexado, com árvore própria" if x.get("anexado")
+                      else "não tentado: a pesquisa pública lista o documento sem link")
             if i in manter:
                 v = "delta_guardado"
             elif x["u"] or x.get("crc"):

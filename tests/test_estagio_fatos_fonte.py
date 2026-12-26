@@ -309,6 +309,18 @@ def test_mesmo_texto_lido_1x_e_fatos_reaproveitados_por_documento(cap, fat, sem_
 
 
 @precisa_pg
+def test_processo_anexado_vai_ao_laudo_como_anexado_e_nao_como_restrito(cap, sem_legado):
+    """26/12/2026: 1.382 processos anexados eram declarados à perícia como «restrito no SEI»."""
+    _semear(cap, sem_legado / "texto", _dois())
+    cap.execute("INSERT INTO documentos(processo, doc_id, posicao, titulo, tipo, fase, visto_em, restrito, id_documento) VALUES "
+                "(%s,'pos:9',9,'Administrativo (SEI-080002/003919/2025)','','','2026-11-25 10:00:00', true, "
+                "'pSEI-080002/003919/2025')", (PROC,))
+    a = F.acervo(PROC, cap)
+    assert a.fora_da_porta is None and [x["doc_id"] for x in a.inobteniveis] == ["pos:9"]
+    assert "processo anexado" in a.inobteniveis[0]["motivo"] and "restrito no SEI" not in a.inobteniveis[0]["motivo"]
+
+
+@precisa_pg
 def test_documento_restrito_no_sei_nao_barra_e_vai_declarado(cap, sem_legado):
     """29/11/2026, dono: «processo completo = todas as nossas capacidades de conseguir os documentos esgotadas; doc
     restrito pelo SEI que não conseguimos pegar ainda é completo». `restrito` no PG só nasce da pesquisa pública

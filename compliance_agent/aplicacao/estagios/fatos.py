@@ -465,7 +465,7 @@ def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) 
     (`textos_ja_lidos`: saida_sha → linha de `docs_lidos`), o texto que o modelo JÁ leu nesta versão do prompt nem é
     aberto — o documento entra sem `texto`, com o sha e o tamanho gravados e `reuso` = de onde vêm os fatos."""
     from compliance_agent.aplicacao.estagios import texto as T
-    todos = con_cap.execute("SELECT doc_id, posicao, titulo, restrito FROM documentos WHERE processo = %s ORDER BY "
+    todos = con_cap.execute("SELECT doc_id, posicao, titulo, restrito, coalesce(id_documento, '') LIKE 'pSEI-%%' FROM documentos WHERE processo = %s ORDER BY "
                             "posicao, doc_id", (processo,)).fetchall()
     if not todos:
         return None
@@ -476,9 +476,12 @@ def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) 
     # 29/11/2026, dono: «completo = todas as nossas capacidades de conseguir os documentos esgotadas; doc restrito pelo
     # SEI que não conseguimos pegar ainda é completo». `restrito` só nasce na pesquisa PÚBLICA (sem link e sem CRC —
     # medido: 498 de 498): não barra; vai declarado ao laudo como INDISPONÍVEL (nunca lido como ausência).
-    inob = [{"doc_id": d, "titulo": t, "motivo": "restrito no SEI: pesquisa pública e conferência de autenticidade sem "
-             "acesso — INDISPONÍVEL, não ausência"} for d, _p, t, r in todos if r]
-    docs = [(d, p, t) for d, p, t, r in todos if not r]
+    # 26/12/2026: 1.382 processos ANEXADOS iam ao laudo como «restrito no SEI»; a linha tem link para a árvore própria deles
+    inob = [{"doc_id": d, "titulo": t, "motivo": "processo anexado a estes autos: tem árvore própria e não foi lido aqui — "
+             "INDISPONÍVEL nesta leitura; não é peça restrita" if anexo else
+             "restrito no SEI: pesquisa pública e conferência de autenticidade sem acesso — INDISPONÍVEL, não ausência"}
+            for d, _p, t, r, anexo in todos if r]
+    docs = [(d, p, t) for d, p, t, r, _a in todos if not r]
     if not docs:
         return Acervo(FONTE_ESTAGIO, SO_RESTRITOS, inobteniveis=inob)
     e3 = con_cap.execute("SELECT detalhe->'omitidos' FROM aquisicao WHERE fonte = 'sei:e3' AND detalhe->>'processo' "
