@@ -175,7 +175,7 @@ def _ler_tela(texto: str, t: Tela, titulo: str) -> None:
     rotulo(r"(?P<r>DOCUMENTO ANULADO EM:?\s*)(?P<v>[^\n]+)", "anulado", "ato", f"anulação da {de}")
     rotulo(rf"\n(?P<r>Emitido/contabilizado por [^\n]+? em\s+)(?P<v>{_DIA})", "contabilizada", "data", f"emissão e contabilização da {de}",
            lambda r: _dia(r["v"], mes_na_frente))
-    t.completa = ok_valor and "emissao" in t.campos
+    t.completa = ok_valor and "emissao" in t.campos and "numero" in t.campos     # sem número não se sabe de que documento é
     if t.completa:
         _sobras(corpo, t)
 

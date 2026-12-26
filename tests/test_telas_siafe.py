@@ -113,6 +113,11 @@ def test_pagina_escrita_varias_vezes_nao_mistura_duas_obs():
     assert [(t.campos["numero"], t.campos.get("pd")) for t in ts] == [("2025OB00901", "2025PD01005"), ("2025OB00902", "2025PD01006")]
 
 
+def test_numero_partido_entre_paginas_nao_para_a_leitura_e_volta_a_ia():
+    t = OB.replace("133100 - ITERJ\n2025OB00901", "133100 - ITERJ\n\f2025OB00901", 1)
+    assert t != OB and [x.completa for x in T.telas(t)] == [False] and not T.fatos(t) and not T.so_telas(t)
+
+
 def test_tabela_da_tela_entra_inteira_em_bloco_literal():
     texto = OB.replace("Observação\n", "Retenções\nIRRF TERCEIROS\n1.543,54\nISS\n2025NE00669\n5.145,14\n15/12/2025\nObservação\n")
     fs = [f for f in T.fatos(texto) if f["descricao"] == "Retenções da ordem bancária 2025OB00901"]
