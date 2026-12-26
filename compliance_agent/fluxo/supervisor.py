@@ -109,8 +109,10 @@ def recomeca_sem_perda(job: Job) -> bool:
 
 
 def gasta_cota(job: Job) -> bool:
-    """23/12/2026: a recarga da VM-2 matou 4 perícias de 10–21 min; refeitas, gastam a assinatura duas vezes. Espera-se."""
-    return "llm" in job.recursos or bool((job.payload or {}).get("ritmo"))
+    """23/12/2026: a recarga da VM-2 matou 4 perícias de 10–21 min; refeitas, gastam a assinatura duas vezes. Espera-se.
+    26/12/2026: menos a leitura de fatos, que grava cada parte lida e retoma dali: uma de 70 partes, começada depois do
+    pedido, deixou a VM-1 mais de 35 min sem lançar nada, com 2 vagas livres e 414 processos na fila."""
+    return job.tipo != "fatos" and ("llm" in job.recursos or bool((job.payload or {}).get("ritmo")))
 
 
 def custa_horas(job: Job) -> bool:

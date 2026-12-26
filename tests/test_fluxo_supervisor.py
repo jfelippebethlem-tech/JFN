@@ -655,6 +655,22 @@ def test_recarga_pendente_nao_pega_rotina_longa_nova(con, esquema_tmp):
     assert (estado, espera) == ("fila", True) and tentativas == 0
 
 
+def test_recarga_nao_espera_a_leitura_de_fatos():
+    """26/12/2026: a leitura grava cada parte e retoma dali; uma de 70 partes segurava o nó inteiro. A perícia segue esperada."""
+    import time as _t
+    from types import SimpleNamespace as NS
+    sup = S.Supervisor.__new__(S.Supervisor)
+    agora = _t.monotonic()
+    sup._recarga_ate = agora - 3 * S.LONGO_S + S.RECARGA_MAX_S
+    fatos = NS(tipo="fatos", recursos=["llm"], payload={"estagio": "E8", "ritmo": "leitura_integral"})
+    pericia = NS(tipo="periciar", recursos=["llm"], payload={"estagio": "E11", "ritmo": "pericia_integral"})
+    for inicio in (agora - 2 * S.LONGO_S, agora - 5 * S.LONGO_S):           # começou depois e antes do pedido
+        sup.filhos = [NS(job=fatos, inicio=inicio)]
+        assert sup._drenando() and sup.recarga_pronta()
+    sup.filhos = [NS(job=fatos, inicio=agora - 2 * S.LONGO_S), NS(job=pericia, inicio=agora - 2 * S.LONGO_S)]
+    assert not sup.recarga_pronta()
+
+
 def test_recarga_espera_a_pericia_terminar():
     """23/12/2026: 4 perícias de 10–21 min morreram na recarga da VM-2 por terem começado depois do pedido."""
     import time as _t
