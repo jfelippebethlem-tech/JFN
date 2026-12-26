@@ -391,3 +391,11 @@ def test_drenador_recaptura_o_desatualizado_mesmo_com_manifesto_completo(tmp_pat
         {"sei": "SEI-100000/000001/2025", "desatualizado": True}]}), encoding="utf-8")
     monkeypatch.setattr(F, "ARQUIVO", arq)
     assert F._fila_indeterminados() == ["SEI-100000/000001/2025"]
+
+
+def test_busca_por_processo_usa_o_indice_e_nao_varre_a_tabela():
+    """25/12/2026: a varredura inteira, duas vezes por perícia, parou cinco perícias num disco frio."""
+    import inspect
+
+    from compliance_agent import ob_processo
+    assert "rowid IN (SELECT rowid FROM ob_orcamentaria_siafe WHERE" in inspect.getsource(ob_processo.obs_por_processo)

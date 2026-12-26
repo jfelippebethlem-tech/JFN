@@ -228,6 +228,8 @@ def obs_por_processo(con: sqlite3.Connection, processos: list[str], *, autos: bo
             # grafias irregulares (`_chave_tolerante`): o nº/ano sempre aparece inteiro
             pre = pre[:-1] + "".join(" OR processo LIKE ?" for _ in numeros) + ")"
             args += [f"%{k.split('/')[1]}/{k.split('/')[2]}%" for k in numeros]
+            # procura no índice de `processo`, não na tabela inteira (25/12/2026: 5 perícias juntas em disco frio, 20 min só nisto)
+            pre = f"rowid IN (SELECT rowid FROM ob_orcamentaria_siafe WHERE {pre})"
         rows = con.execute(f"SELECT {sel} FROM ob_orcamentaria_siafe WHERE {paga} AND {pre}", args).fetchall()
     except sqlite3.OperationalError:
         return out                                       # base sem SIAFE: quem chama diz INDISPONÍVEL
