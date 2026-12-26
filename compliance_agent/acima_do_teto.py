@@ -52,10 +52,10 @@ def teto_da_competencia(competencia: str | None) -> float | None:
     return next((valor for desde, valor, _, _ in reversed(SUBSIDIO_STF) if c >= desde), None)
 
 
-def meses_antes(competencia: str, n: int = 4) -> list[str]:
-    """Os `n` meses anteriores a 'AAAA-MM'."""
+def meses_vizinhos(competencia: str, n: int = 4) -> list[str]:
+    """Os `n` meses antes e os `n` depois de 'AAAA-MM': o atrasado aparece como pico entre meses normais dos dois lados."""
     k = int(competencia[:4]) * 12 + int(competencia[5:7]) - 1
-    return [f"{(k - i) // 12}-{(k - i) % 12 + 1:02d}" for i in range(1, n + 1)]
+    return [f"{(k + i) // 12}-{(k + i) % 12 + 1:02d}" for i in range(-n, n + 1) if i]
 
 
 def _sem_acento(s: str) -> str:
@@ -111,13 +111,13 @@ _ESTADUAL = 0.9025                       # subteto do art. 37, XI e §12; qual v
 _FOLHA_13 = re.compile(r"13[ºo°]?\s*sal", re.I)
 
 
-def classificar_contracheque(folhas: list[dict], teto: float, anteriores: list[float] | None = None) -> dict:
+def classificar_contracheque(folhas: list[dict], teto: float, vizinhos: list[float] | None = None) -> dict:
     """Um mês inteiro da pessoa, com as verbas da fonte oficial: `folhas` = [{folha, vantagens: {verba: R$}, descontos: {…}}].
 
     A folha do 13º fica à parte (tem o seu próprio limite e o seu próprio corte). «Desconto Excedente» é o abate do teto feito pela
     folha: o que sobra dá exatamente o teto (46.366,19) ou 90,25% dele (41.845,48), conferido em 26/12/2026.
 
-    `anteriores`: bruto dos meses vizinhos. Mês que dobra a mediana deles, todos dentro do teto, é atrasado provável."""
+    `vizinhos`: bruto dos meses vizinhos. Mês que dobra a mediana deles, todos dentro do teto, é atrasado provável."""
     bruto = base = genericas = maior = ferias = auxilios = abate = cortes = 0.0
     for f in folhas:
         verbas = {_sem_acento(k): float(v or 0) for k, v in (f.get("vantagens") or {}).items()}
@@ -134,7 +134,7 @@ def classificar_contracheque(folhas: list[dict], teto: float, anteriores: list[f
         base, genericas, maior = base + liquida, genericas + gen, max(maior, liquida - gen)
     base, genericas = round(base, 2), round(genericas, 2)
     maior = round(maior, 2)
-    antes = [float(b) for b in anteriores or [] if b]
+    perto = [float(b) for b in vizinhos or [] if b]
     if base <= teto + 0.01:
         status, motivo = "DENTRO_APOS_EXCLUSAO", "cabe no teto sem férias, 13º, auxílios e o que a folha já abateu"
         duvida = [t for t, sim in (
@@ -156,10 +156,10 @@ def classificar_contracheque(folhas: list[dict], teto: float, anteriores: list[f
         status, motivo = "INDICIO_SUPERSALARIO", (
             f"sem férias, 13º, auxílios, o que a folha já abateu e as verbas não detalhadas, a maior folha do mês (R$ {moeda(maior)}) passa "
             f"o teto em R$ {moeda(maior - teto)}; pode haver parcela que o órgão deixa fora do limite, com ou sem base legal")
-    if status in ("VERIFICAR", "INDICIO_SUPERSALARIO") and base > teto + 0.01 and len(antes) >= 2 and max(antes) <= teto \
-            and bruto >= 2 * statistics.median(antes):
+    if status in ("VERIFICAR", "INDICIO_SUPERSALARIO") and base > teto + 0.01 and len(perto) >= 2 and max(perto) <= teto \
+            and bruto >= 2 * statistics.median(perto):
         status, motivo = "RRA_RETROATIVO_PROVAVEL", (
-            f"atrasado provável: o mês soma R$ {moeda(bruto)}, contra mediana de R$ {moeda(statistics.median(antes))} nos {len(antes)} meses "
+            f"atrasado provável: o mês soma R$ {moeda(bruto)}, contra mediana de R$ {moeda(statistics.median(perto))} nos {len(perto)} meses "
             "vizinhos, todos dentro do teto; a fonte não separa o atrasado")
     excesso = maior - teto if status == "INDICIO_SUPERSALARIO" else base - teto
     return {"acima": status != "DENTRO_APOS_EXCLUSAO", "status": status, "motivo": motivo, "teto": teto, "bruto": round(bruto, 2),
@@ -167,10 +167,10 @@ def classificar_contracheque(folhas: list[dict], teto: float, anteriores: list[f
             "excesso_sobre_teto": round(max(0.0, excesso), 2)}
 
 
-def avaliar_com_contracheque(bruto: float, folhas: list[dict] | None, teto: float, anteriores: list[float] | None = None) -> dict:
+def avaliar_com_contracheque(bruto: float, folhas: list[dict] | None, teto: float, vizinhos: list[float] | None = None) -> dict:
     """A decisão do alerta. `folhas` None = a fonte oficial não respondeu: «a conferir», nunca teto estourado."""
     if folhas is not None:
-        return classificar_contracheque(folhas, teto, anteriores)
+        return classificar_contracheque(folhas, teto, vizinhos)
     cls = classificar(bruto, None, teto)
     cls["motivo"] = "a conferir, contracheque não consultado — " + cls["motivo"]
     return cls

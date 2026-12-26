@@ -45,7 +45,7 @@ def _nota_md(p: dict, hoje) -> str:
                             f"| {f.get('veredito_enxame') or '—'} | {f.get('score') or '—'} "
                             f"| {f.get('norma') or '—'} |\n")
     return (
-        f"---\ntipo: caso\nprojeto: jfn\nseveridade: 🔴 {p['score']}/10\nstatus: aberto\n"
+        f"---\ntipo: caso\nprojeto: jfn\nseveridade: 🟡 a verificar (triagem automática {p['score']}/10, sem prova primária conferida)\nstatus: aberto\n"
         f"fonte: câmara de contratos (parecer TC)\nesfera: {esfera}\natualizado: {hoje}\n---\n\n"
         f"# Parecer — Contrato {p['numero_controle_pncp']}\n\n"
         f"| | |\n|---|---|\n"
@@ -53,7 +53,7 @@ def _nota_md(p: dict, hoje) -> str:
         f"| **Fornecedor** | {r.get('fornecedor') or '—'} |\n"
         f"| **Objeto** | {(r.get('objeto') or '—')[:300]} |\n"
         f"| **Valor global** | {r.get('valor_global') or '—'} |\n"
-        f"| **Pago (OB)** | {r.get('pago') or '—'} |\n"
+        "| **Pago (OB)** | INDISPONÍVEL para este contrato (a base só soma despesa da Prefeitura ao credor, de 2019 a 2023) |\n"
         f"| **Vigência** | {r.get('vigencia') or '—'} |\n"
         f"| **Aditivos** | {r.get('n_aditivos', '—')} |\n\n"
         f"**Conclusão:** {p['conclusao']} · **Voto:** {p['voto']}\n\n"
@@ -83,8 +83,11 @@ def replay_notas(con) -> None:
         esfera, foro = parecer.foro_do_contrato(row[0] if row else "", row[1] if row else "")
         p["esfera"], p["foro"] = esfera, foro
         p["voto"] = parecer._voto(p["conclusao"], p["dimensoes"] or ["—"], foro)
-        (casos / f"contrato-{_slug(nc)}.md").write_text(_nota_md(p, hoje), encoding="utf-8")
+        nota = casos / f"contrato-{_slug(nc)}.md"
         regravadas.add(_slug(nc))
+        if nota.exists() and "## Errata" in nota.read_text(encoding="utf-8"):     # alguém conferiu e corrigiu: não regravar por cima
+            continue
+        nota.write_text(_nota_md(p, hoje), encoding="utf-8")
         print(f"replay: {nc} → foro {foro}")
 
     # notas órfãs (parecer não persistido): corpo mínimo da base + foro correto
@@ -97,9 +100,11 @@ def replay_notas(con) -> None:
             continue
         nc, orgao, ocnpj, forn, objeto, vglobal, vini, vfim = por_slug[slug]
         antigo = nota.read_text(encoding="utf-8")
+        if "## Errata" in antigo:
+            continue
         dims = _re.search(r"Dimensões: (.+)", antigo)
         dims = [d.strip() for d in dims.group(1).split(",")] if dims else ["—"]
-        sev = _re.search(r"severidade: 🔴 (\d+)/10", antigo)
+        sev = _re.search(r"severidade: .*?(\d+)/10", antigo)
         score = int(sev.group(1)) if sev else 8
         esfera, foro = parecer.foro_do_contrato(orgao or "", ocnpj or "")
         p = {"numero_controle_pncp": nc, "score": score, "dimensoes": dims,

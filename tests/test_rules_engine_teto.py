@@ -168,6 +168,12 @@ def test_rotulo_que_absolve_tem_limite():
     assert _c({"Férias": 13948.49, "Vencimentos Basicos, Proventos": 60000.0}, 18154.52)["status"] == "DENTRO_APOS_EXCLUSAO"      # auditor fiscal
 
 
+def test_exercicios_anteriores_seguem_reconhecidos_e_vizinhos_dos_dois_lados():
+    from compliance_agent.acima_do_teto import _INDENIZATORIAS, meses_vizinhos
+    assert "exercicios anteriores" in _INDENIZATORIAS
+    assert meses_vizinhos("2026-02", 2) == ["2025-12", "2026-01", "2026-03", "2026-04"]
+
+
 def test_mes_que_dobra_os_vizinhos_e_atrasado_provavel():
     v = {"Vencimentos Basicos, Proventos": 200000.0}
     assert _c(v, 0, [20000.0, 21000.0, 20500.0])["status"] == "RRA_RETROATIVO_PROVAVEL"

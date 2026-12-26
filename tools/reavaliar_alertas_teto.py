@@ -17,7 +17,7 @@ import re
 import sqlite3
 import time
 
-from compliance_agent.acima_do_teto import avaliar_com_contracheque, meses_antes, teto_da_competencia, texto_alerta
+from compliance_agent.acima_do_teto import avaliar_com_contracheque, meses_vizinhos, teto_da_competencia, texto_alerta
 from compliance_agent.collectors.arquivos import dir_dados, gravar_atomico
 from compliance_agent.collectors.folha_estado import contracheque
 
@@ -31,7 +31,7 @@ _NOSSOS = ("Remuneração acima do teto — ", "Remuneração a conferir com o t
 def _vizinhos(con: sqlite3.Connection, nome: str, matricula: str | None, comp: str) -> list[float]:
     if not matricula:
         return []
-    meses = meses_antes(comp)
+    meses = meses_vizinhos(comp)
     return [r[0] for r in con.execute(
         f"SELECT max(remuneracao_bruta) FROM registros_folha WHERE nome = ? AND matricula = ? AND fonte = 'gesperj_estado' "
         f"AND competencia IN ({','.join('?' * len(meses))}) GROUP BY competencia", (nome, matricula, *meses))]

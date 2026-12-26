@@ -44,3 +44,10 @@ def test_deliberar_sem_achado_relevante(monkeypatch, tmp_path):
               "sinais_fornecedor": []}
     p = parecer.deliberar(con, dossie, [{"dimensao": "x", "risco": 2, "texto": "", "norma": "", "proveniencia": {}}])
     assert p["conclusao"] == "regular"
+
+
+def test_nota_automatica_nao_nasce_vermelha_nem_diz_pago():
+    from tools.contratos_parecer import _nota_md
+    n = _nota_md({"numero_controle_pncp": "1-2-3/2025", "score": 9, "conclusao": "indício de irregularidade", "voto": "v",
+                  "dimensoes": ["lex"], "relatorio": {"pago": "R$ 98.138.847,74"}}, "2026-12-26")
+    assert "🔴" not in n and "a verificar" in n and "98.138.847,74" not in n
