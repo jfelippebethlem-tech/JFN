@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """Minuta de requisição: pede, não acusa.
 
-As duas listas produzidas pela varredura — processos com acesso restrito e processos conhecidos
-e não capturados — não abrem nenhum processo sozinhas. Ofício abre. Estes testes travam as três
+A lista de processos com acesso restrito não abre nenhum processo sozinha. Ofício abre. Estes testes travam as três
 propriedades que fazem a peça ser assinável: agrupamento certo, fundamento citado, e nenhuma
 palavra de juízo.
 """
@@ -45,7 +44,6 @@ def test_agrupa_por_orgao(con):
     m = {x["orgao"]: x for x in minutas(con)}
     assert set(m) == {"080002", "270006"}
     assert m["080002"]["n_restritos"] == 2
-    assert m["080002"]["n_fila"] == 2
 
 
 def test_processo_sem_cadeado_nao_entra(con):
@@ -77,15 +75,11 @@ def test_declara_a_presuncao_de_legitimidade(con):
     assert "presunção de legitimidade" in markdown(minutas(con)[0])
 
 
-def test_valor_ausente_vira_nao_informado_e_nunca_zero(con):
-    """INDISPONÍVEL ≠ 0. R$ 0,00 afirmaria que não houve pagamento."""
-    txt = markdown(minutas(con)[0])
-    assert "não informado" in txt
-    assert "R$ 0,00" not in txt
-
-
-def test_valor_presente_sai_formatado(con):
-    assert "R$ 250.000,00" in markdown(minutas(con)[0])
+def test_fila_de_captura_nao_vira_processo_nao_localizado(con):
+    """O que a casa ainda não foi buscar não é "não localizado na consulta pública" (até 26/12/2026 saía assim)."""
+    txt = " ".join(markdown(x) for x in minutas(con))
+    assert "não localizado" not in txt
+    assert "080002/000001/2024" not in txt and "080002/000002/2024" not in txt
 
 
 def test_passa_no_gate_de_neutralidade(con):
@@ -100,3 +94,24 @@ def test_orgao_desconhecido_nao_ganha_nome_inventado():
 def test_tabela_ausente_nao_quebra(tmp_path):
     c = sqlite3.connect(tmp_path / "vazio.db")
     assert minutas(c) == []
+
+
+@pytest.mark.parametrize("codigo,trecho", [
+    ("070002", "INEA"), ("080001", "Saúde"), ("080002", "Fundação Saúde"), ("210001", "Polícia Penal"),
+    ("260006", "UERJ"), ("260007", "UERJ"), ("270006", "Defesa Civil"), ("490001", "Habitação"),
+])
+def test_oficio_vai_para_o_orgao_certo(codigo, trecho):
+    """Até 26/12/2026 estes oito saíam endereçados a outro órgão (UERJ → Administração Penitenciária)."""
+    assert trecho in nome_orgao(codigo)
+
+
+def test_lista_cortada_diz_o_total(con):
+    m = next(x for x in minutas(con, limite_por_orgao=1) if x["orgao"] == "080002")
+    assert (m["n_restritos"], len(m["restritos"])) == (2, 1)
+    txt = markdown(m)
+    assert "acesso restrito (1 de 2)" in txt
+
+
+def test_lista_inteira_nao_fala_em_corte(con):
+    m = next(x for x in minutas(con) if x["orgao"] == "080002")
+    assert "acesso restrito (2)" in markdown(m)

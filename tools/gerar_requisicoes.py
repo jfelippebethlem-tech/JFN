@@ -6,7 +6,7 @@
     .venv/bin/python tools/gerar_requisicoes.py --resumo      # só a conta, sem gerar arquivo
 
 Fecha o pedido "queremos saber todos os processos em sigilo para buscarmos depois por meio
-formal": a lista existe em `sei_sigilo` e em `sei_fila_captura`, e aqui ela vira peça
+formal": a lista existe em `sei_sigilo`, e aqui ela vira peça
 assinável pelo gabinete, agrupada por órgão.
 """
 from __future__ import annotations
@@ -36,16 +36,13 @@ def main() -> int:
     con.close()
 
     if not lista:
-        print("nenhum processo restrito ou pendente de captura — nada a requisitar")
+        print("nenhum processo restrito — nada a requisitar")
         return 0
 
     tot_r = sum(m["n_restritos"] for m in lista)
-    tot_f = sum(m["n_fila"] for m in lista)
-    print(f"{len(lista)} órgão(s) · {tot_r} processo(s) com acesso restrito · "
-          f"{tot_f} não localizado(s)\n")
+    print(f"{len(lista)} órgão(s) · {tot_r} processo(s) com acesso restrito\n")
     for m in lista:
-        print(f"  {m['orgao']}  {m['nome'][:44]:46} restritos={m['n_restritos']:>3} "
-              f"não localizados={m['n_fila']:>3}")
+        print(f"  {m['orgao']}  {m['nome'][:44]:46} restritos={m['n_restritos']:>3}")
     if a.resumo:
         print("\n(--resumo: nenhum arquivo gerado)")
         return 0
@@ -69,8 +66,7 @@ def main() -> int:
                 print(f"    PDF de {m['orgao']} não saiu ({type(e).__name__}: {str(e)[:70]})")
 
     print(f"\n{len(gerados)} minuta(s) em {destino}/")
-    print("Confira uma antes de encaminhar: a peça PEDE, não acusa — e o valor 'não informado' "
-          "significa dado ausente, nunca ausência de pagamento.")
+    print("Confira uma antes de encaminhar: a peça PEDE, não acusa.")
     return 0
 
 
