@@ -838,8 +838,12 @@ def localizar_pdf(con, processo: str, doc_id: str, sha: str, payload: dict, no: 
 def e4_do(con, processo: str, doc_id: str, sha: str, pdf: Path, raiz: Path | None) -> dict:
     """O lateral do E4 desta versão; sem ele (fila legada, antes da esteira), extrai agora — declarado `e4_implicito`."""
     lat = T.ler_lateral(T.caminho_lateral(processo, doc_id, sha, "e4", raiz))
+    # 26/12/2026: o E4 releu o arquivo com a mesma versão (página embaralhada passou a «escaneada») noutro nó, e o lateral
+    # daqui seguia dizendo «nativa»: 11 OCR reprovados. Vale o lateral que o PG aponta; sem registro no PG, o que houver.
     if lat is not None and lat[0].get("versao") == T.VERSAO:
-        return lat[0] | {"e4_implicito": False}
+        pg = con and T.transformacao_de(con, processo, doc_id, T.TIPO_TRANSFORMACAO, sha, T.VERSAO)
+        if not pg or (pg["parametros"] or {}).get("lateral_sha") in (None, lat[1]):
+            return lat[0] | {"e4_implicito": False}
     # 4/12/2026: o nome do lateral é chaveado pela versão do ARQUIVO, não do E4 — o E5 no it-campo lia um lateral
     # `e4-1` (página em curvas = «branca») enquanto o E4 `e4-2` da VM-1 dizia «escaneada» e mandava ao E5: 14
     # quarentenas/dia «sem página escaneada». Lateral de outra versão do E4 não vale: reextrai com a régua atual.

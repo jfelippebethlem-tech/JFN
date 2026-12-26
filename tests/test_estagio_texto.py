@@ -527,3 +527,19 @@ def test_copia_velha_do_lateral_e_trocada_pela_do_espelho_so_quando_confere(monk
     monkeypatch.setenv("JFN_NO", T.NO_CANONICO)              # o nó do espelho não busca em si mesmo
     p.write_text('{"v": 1}')
     assert F._texto_gravado(tr, "E4")[0] is None
+
+
+@pytest.mark.parametrize("origem,ok", [(None, True), ("sei:e5", True), ("sei:e4", False)])
+def test_folha_em_branco_ja_conferida_pelo_ocr_nao_reprova_a_leitura(tmp_path, monkeypatch, origem, ok):
+    """26/12/2026: 10 textos reprovados 15 vezes cada um: a versão vazia que existia era do OCR, não deste estágio."""
+    pdf = pdf_de(tmp_path / "001.pdf", ["escaneada"])
+    ex, sha, lat = T.extrair(pdf), T.sha256_arquivo(pdf), tmp_path / "x.e4.json"
+    assert ex["chars"] == 0
+    lat_sha = T.gravar_lateral(lat, {"versao": T.VERSAO, "entrada_sha": sha, **ex})
+    monkeypatch.setattr(T, "lateral_local", lambda p: Path(p))
+    monkeypatch.setattr(T, "transformacao_de", lambda *a, **k: {"saida_sha": ex["texto_sha"], "parametros": {
+        "lateral_sha": lat_sha, "paginas": [[p["pagina"], p["perfil"], p["chars"]] for p in ex["paginas"]]}})
+    con = type("Con", (), {"execute": lambda s, sql, par: type("R", (), {"fetchone": lambda _: origem and (origem,)})()})()
+    c = T.conferir(con, {"processo": "1/2/2026", "doc_id": "sei:1", "entrada_sha": sha, "texto_sha": ex["texto_sha"],
+                         "lateral": str(lat), "arquivo": str(pdf), "versao_texto": False})
+    assert c["ok"] is ok, c

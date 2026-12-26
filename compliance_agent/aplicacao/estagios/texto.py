@@ -776,9 +776,10 @@ def conferir(con, ef: dict) -> dict:
         c["binario_sha"] = c["perfil_relido"] = c["texto_relido"] = False
     if lat is not None:
         c["texto_do_lateral"] = sha256_texto(texto_composto(lat[0])) == t["saida_sha"]
-    tem_ver = con.execute("SELECT 1 FROM versoes WHERE processo = %s AND doc_id = %s AND sha256 = %s AND "
-                          "hash_de = 'texto'", (ef["processo"], ef["doc_id"], ef["texto_sha"])).fetchone() is not None
-    c["versao_texto"] = tem_ver == bool(ef["versao_texto"])
+    # 26/12/2026: a página em branco conferida pelo OCR (`sei:e5`) já tem a versão vazia; só a gravada por ESTE estágio contradiz
+    dono = con.execute("SELECT origem FROM versoes WHERE processo = %s AND doc_id = %s AND sha256 = %s AND "
+                       "hash_de = 'texto'", (ef["processo"], ef["doc_id"], ef["texto_sha"])).fetchone()
+    c["versao_texto"] = dono is not None if ef["versao_texto"] else dono is None or dono[0] != ORIGEM
     c["ok"] = all(c.values())
     return c
 

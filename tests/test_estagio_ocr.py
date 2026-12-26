@@ -719,3 +719,17 @@ def test_pagina_gigante_e_lida_com_menos_resolucao_e_a_comum_nao_muda(tmp_path):
     assert next(O._imagens(pdf, [2]))[2:] == (1653, 2339)
     with fitz.open(pdf) as doc:
         assert O.dpi_da_pagina(doc[1], 200) == 200 and O.dpi_da_pagina(doc[0], 200) < 200
+
+
+def test_lateral_do_e4_que_o_pg_ja_trocou_nao_vale(monkeypatch, tmp_path):
+    """26/12/2026: 11 OCR reprovados («o PDF tem página escaneada»): o E4 releu o arquivo noutro nó, e aqui seguia o lateral
+    antigo, da mesma versão, dizendo «nativa»."""
+    pdf = pdf_de(tmp_path / "001.pdf", ["escaneada"])
+    velho = {"versao": T.VERSAO, "paginas": [{"pagina": 1, "perfil": T.NATIVA, "texto": "\x00\x01", "chars": 2}]}
+    monkeypatch.setattr(T, "ler_lateral", lambda p: (velho, "sha-velho"))
+    pg_diz = {"v": {"parametros": {"lateral_sha": "sha-novo"}}}
+    monkeypatch.setattr(T, "transformacao_de", lambda *a, **k: pg_diz["v"])
+    assert [p["perfil"] for p in O.e4_do("con", "1/2/2026", "sei:1", "ab", pdf, tmp_path)["paginas"]] == [T.ESCANEADA]
+    for v in ({"parametros": {"lateral_sha": "sha-velho"}}, None):
+        pg_diz["v"] = v
+        assert O.e4_do("con", "1/2/2026", "sei:1", "ab", pdf, tmp_path)["e4_implicito"] is False

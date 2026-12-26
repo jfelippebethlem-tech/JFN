@@ -322,3 +322,16 @@ def test_conferencia_do_achado_pelo_sha(tmp_path, monkeypatch):
     assert E7.conferir(None, ef)["ok"] is True                # nome reaproveitado pela recaptura não é o original
     meu.write_bytes(b"%PDF")
     assert E7.conferir(None, ef)["sem_original_local"] is False      # o original deste processo voltou: há o que liberar
+
+
+def test_recaptura_no_lugar_do_legado_nao_e_o_original(tmp_path, monkeypatch):
+    """26/12/2026: 4 arquivamentos reprovados 5 vezes: no caminho do item legado estava a recaptura, com outro conteúdo."""
+    p = tmp_path / "integra_1_2_2026/001.pdf"
+    p.parent.mkdir()
+    p.write_bytes(b"%PDF recaptura")
+    monkeypatch.setattr(E7, "na_porta_legado", lambda rel: {"chave": "x"})
+    monkeypatch.setattr(E7.O, "raizes_legado", lambda: [tmp_path])
+    ef = {"ja_na_porta": True, "rel": "integra_1_2_2026/001.pdf", "sha256": "0" * 64}
+    assert E7.conferir(None, ef)["ok"] is True
+    assert E7.conferir(None, ef | {"sha256": T.sha256_arquivo(p)})["sem_original_local"] is False
+    assert E7.conferir(None, ef | {"sha256": ""})["sem_original_local"] is False      # sem sha não há como distinguir

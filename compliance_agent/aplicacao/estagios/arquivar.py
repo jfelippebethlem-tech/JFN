@@ -398,7 +398,9 @@ def conferir(con, ef: dict) -> dict:
             c["ok"] = all(c.values())
             return c
         c = {"copia_na_porta": na_porta_legado(ef["rel"]) is not None,
-             "sem_original_local": not any((r / ef["rel"]).is_file() for r in O.raizes_legado())}
+             # 26/12/2026: no lugar pode haver a RECAPTURA, com outro conteúdo (o `localizar` a pula pelo sha): não é o original
+             "sem_original_local": not any(p.is_file() and (not ef.get("sha256") or T.sha256_arquivo(p) == ef["sha256"])
+                                           for p in (r / ef["rel"] for r in O.raizes_legado()))}
         c["ok"] = all(c.values())
         return c
     r = registro(con, ef["processo"], ef["doc_id"], ef["sha256"], ef["destino"])
