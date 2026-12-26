@@ -257,3 +257,14 @@ def test_orgao_usa_o_mesmo_teto_de_ob_no_md_e_no_pdf():
     assert io.TOP_OB_ANO is None, (
         f"TOP_OB_ANO={io.TOP_OB_ANO!r}: o entregável voltou a ter teto de OBs por exercício"
     )
+
+
+def test_corte_da_celula_nao_parte_numero():
+    """26/12/2026: «R$ 1.921.432.637,27» saía «R$ 1.921.4…» na régua do dossiê Couto; o verificador reprovava o dossiê inteiro."""
+    from compliance_agent.reporting.completude import campo
+    t = "A regra D16 registra 3700 TACs, com R$ 1.921.432.637,27 reconhecidos (+72,9%/dia)."
+    inteiros = {"D16", "3700", "R$ 1.921.432.637,27", "+72,9%"}
+    for n in range(12, len(t)):
+        for num in re.findall(r"R\$ [\d.,]+\d|\+[\d,]+%?|D?\d[\d.,]*", campo(t, n)):
+            assert num in inteiros or num == "1.921.432.637,27", (n, campo(t, n))
+    assert campo("12345678", 4) == "1234…" and campo(t, 500) == t

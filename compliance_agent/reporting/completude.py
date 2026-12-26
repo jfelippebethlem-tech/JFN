@@ -19,6 +19,7 @@ Uso:
 """
 from __future__ import annotations
 
+import re
 from typing import Iterable, Sequence, TypeVar
 
 T = TypeVar("T")
@@ -36,7 +37,12 @@ def campo(valor: object, largura: int, vazio: str = "—") -> str:
     if not txt:
         return vazio
     if largura and len(txt) > largura:
-        return txt[:largura].rstrip() + "…"
+        corte = txt[:largura]
+        # 26/12/2026: o corte caía dentro do número e «R$ 1.921.432.637,27» saía «R$ 1.921.4…», outro valor (o verificador do
+        # dossiê Couto reprovou 3 rodadas por isso). Número que não cabe inteiro fica fora.
+        if re.match(r"[.,]?\d|\s?%", txt[largura:]):
+            corte = re.sub(r"\(?(?:R\$\s?)?(?<![\d/.,-])\d[\d.,]*$", "", corte) or corte
+        return corte.rstrip() + "…"
     return txt
 
 
