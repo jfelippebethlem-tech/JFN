@@ -901,6 +901,26 @@ def test_tac_e_grave_por_regra_e_nao_chama_o_opus(monkeypatch):
     assert P.aplicar_regra_do_tac(laudo("J1", 1, "Obra sem licitação citada no Termo de Ajustamento de Conduta (TAC).")) == 0
 
 
+def test_empenho_tardio_na_parte_do_tac_nao_chama_o_opus(monkeypatch):
+    monkeypatch.setenv(P.ENV_TAC_REGRA, "1")
+    def parte(*contabil, tac=True):
+        c = {"contabil": {"grau": max(g for _, g, _ in contabil),
+                          "achados": [{"ponto": p, "grau": g, "descricao": t} for p, g, t in contabil]}}
+        if tac:
+            c["contratacao"] = {"grau": 2, "achados": [{"ponto": "C3", "grau": 2,
+                                "descricao": "Serviço prestado sem contrato, pago por Termo de Ajuste de Contas."}]}
+        return c
+    tarde = ("O2", 2, "O empenho foi emitido em 30/09, depois do serviço de julho.")
+    assert P.sobe_ao_revisor(parte(tarde)) == []
+    assert P.sobe_ao_revisor(parte(tarde, tac=False)) == ["nota 2"]                    # contrato comum: continua subindo
+    assert "nota 2" in P.sobe_ao_revisor(parte(tarde, ("X6", 2, "Atesto de mês que não terminou.")))   # outro grave sobe
+    assert "nota 2" in P.sobe_ao_revisor(parte(("O2", 2, "Empenho tardio e nota paga em duplicidade.")))
+    assert "nota 2" in P.sobe_ao_revisor(parte(("O3", 2, "Liquidação antes do fim do mês.")))
+    sem_achado = parte(tarde)
+    sem_achado["execucao"] = {"grau": 2, "achados": []}
+    assert P.sobe_ao_revisor(sem_achado) == ["nota 2"]                                # nota 2 sem achado que a explique
+
+
 def test_so_o_processo_mais_novo_espera_o_irmao(monkeypatch):
     class Con:
         def __init__(self, linhas):

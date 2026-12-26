@@ -508,8 +508,13 @@ def sobe_ao_revisor(contrib: dict, por_tipo: bool = True) -> list[str]:
     eixos = [e for e in contrib.values() if isinstance(e, dict)]
     achados = [a for e in eixos for a in e.get("achados") or []]
     if tac_por_regra():                          # a nota do TAC já está decidida: só fato DIFERENTE chama o Opus
-        eixos = [e for e in eixos if not any(fato_do_tac(a) and (a.get("grau") or 0) >= 2 for a in e.get("achados") or [])]
-        achados = [a for a in achados if not fato_do_tac(a)]
+        # 26/12/2026: empenho ou dotação depois do serviço, na parte em que o TAC já é o grave, é o mesmo fato visto pelo
+        # contábil. Medido em 77 releituras: 17 só por isto; o Opus deu 2 em 9 e 1 em 8 e nenhum grave de outro fato.
+        tac_na_parte = any(fato_do_tac(a) and _RX_AJUSTE.search(str(a.get("descricao") or "")) for a in achados)
+        so_tac = lambda a: fato_do_tac(a) or (tac_na_parte and empenho_tardio(a))  # noqa: E731
+        eixos = [{**e, "grau": None} if any((a.get("grau") or 0) >= 2 for a in e.get("achados") or [])
+                 and all(so_tac(a) for a in e["achados"] if (a.get("grau") or 0) >= 2) else e for e in eixos]
+        achados = [a for a in achados if not so_tac(a)]
     motivos = ["nota 2"] if any((x.get("grau") or 0) >= 2 for x in eixos + achados) else []
     if por_tipo:
         tipos = {n: rx for n, rx in FATOS_DE_PESO.items() if not (tac_por_regra() and n == "despesa sem contrato")}
@@ -542,6 +547,13 @@ def fato_do_tac(achado: dict) -> bool:
     d = str(achado.get("descricao") or "")
     return achado.get("ponto") in PONTOS_DO_TAC and not _RX_CONDUTA.search(d) and bool(
         _RX_AJUSTE.search(d) or _RX_SEM_CONTRATO.search(d))
+
+
+def empenho_tardio(achado: dict) -> bool:
+    """O achado é só «empenho, reserva ou dotação depois do serviço» (O2), sem fato de dinheiro pago ou medido a mais."""
+    d = str(achado.get("descricao") or "")
+    return (achado.get("ponto") == "O2" and bool(re.search(r"empenh|dota[cç]|reserva", d, re.I))
+            and not FATOS_DE_PESO["pago ou medido a mais"].search(d) and not FATOS_DE_PESO["encargo de mora pago"].search(d))
 
 
 def aplicar_regra_do_tac(contrib: dict) -> int:
