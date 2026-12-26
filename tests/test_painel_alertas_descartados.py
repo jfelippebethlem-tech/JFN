@@ -19,7 +19,7 @@ def painel(tmp_path, monkeypatch):
     from compliance_agent.database.models import Alerta, get_engine, get_session, init_db
     init_db(str(db))
     s = get_session(get_engine(str(db)))
-    linhas = ([("acumulacao", "alta", "descartado")] * 5 + [("acumulacao", "média", "novo")] * 3
+    linhas = ([("acumulacao", "alta", "descartado")] * 3 + [("acumulacao", "alta", "arquivado")] * 2 + [("acumulacao", "média", "novo")] * 3
               + [("enriquecimento", "alta", "novo")] * 2 + [("doerj_anomalia", "media", "investigando")]
               + [("pcrj_d7", "baixa", "novo")] + [("enriquecimento", "alta", "confirmado")]
               + [("fantasma", "alta", None)])                      # status ausente não é descarte
@@ -35,7 +35,7 @@ def painel(tmp_path, monkeypatch):
 
 def test_card_nao_conta_alerta_descartado(painel):
     a = painel["alertas"]
-    assert a["total"] == 8                 # 14 linhas − 5 descartadas − 1 da Prefeitura (pcrj_d7), contada à parte
+    assert a["total"] == 8                 # 14 linhas − 5 descartadas ou arquivadas − 1 da Prefeitura (pcrj_d7), contada à parte
     assert a["alta"] == 4                  # 2 novo + 1 confirmado + 1 sem status; as 5 descartadas fora
     assert a["media"] == 4                 # 'média' e 'media' somados
     assert a["baixa"] == 0

@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Optional
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from compliance_agent.alertas_persistencia import FORA_DO_PAINEL
+
 if TYPE_CHECKING:  # anotação apenas; import real é lazy nos handlers
     from compliance_agent.hermes_goal import HermesGoalAgent
 
@@ -44,7 +46,7 @@ async def api_hermes_estado():
             # ob-qualquer-status: contagem de cobertura da coleta, não soma de pagamento
             "n_obs": s.execute(_sa_text("SELECT COUNT(*) FROM ob_orcamentaria_siafe")).scalar(),
             "fonte_n_obs": "ob_orcamentaria_siafe (SIAFE, todas as situações)",
-            "n_alertas": s.query(Alerta).filter((Alerta.status.is_(None)) | (Alerta.status != "descartado")).count(),
+            "n_alertas": s.query(Alerta).filter((Alerta.status.is_(None)) | (Alerta.status.notin_(FORA_DO_PAINEL))).count(),
             "aprendizados": aprendizados,
         })
     finally:

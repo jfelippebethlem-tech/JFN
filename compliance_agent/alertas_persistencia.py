@@ -35,6 +35,10 @@ from typing import Iterable
 
 logger = logging.getLogger(__name__)
 
+# Status que não são alerta aberto. 26/12/2026: a limpeza O5.5 passou 58.253 de `descartado` a `arquivado` e o painel, que só
+# conhecia o primeiro, voltou a contá-los (58.315 «alta», das quais 62 abertas).
+FORA_DO_PAINEL = ("descartado", "arquivado")
+
 
 # ── De que ESFERA é cada família de alerta ──────────────────────────────────────────────────────────────────
 # A tabela `alertas` é uma só para três produtores de esferas diferentes. O card "Alertas" do painel somava

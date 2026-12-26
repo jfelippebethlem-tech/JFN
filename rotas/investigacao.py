@@ -22,6 +22,8 @@ from typing import Optional
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
+from compliance_agent.alertas_persistencia import FORA_DO_PAINEL
+
 logger = logging.getLogger(__name__)
 
 
@@ -196,7 +198,7 @@ def _api_painel_legado():
 
             # Só alerta NÃO descartado (13/11/2026): os 58.253 de emprego múltiplo por CPF mascarado foram
             # descartados, mas o card seguia contando a tabela inteira ("59.024 de gravidade alta").
-            ativo = sa.or_(Alerta.status.is_(None), Alerta.status != "descartado")
+            ativo = sa.or_(Alerta.status.is_(None), Alerta.status.notin_(FORA_DO_PAINEL))
             # ESFERAS ESTANQUES (20/11/2026): a tabela `alertas` junta o motor de regras do Estado, a perícia de
             # gastos da Prefeitura (pcrj_*) e a de emendas federais (emendas_*). O card é do Estado: alta/media/
             # baixa/total passam a ser SÓ dele; as outras duas saem em `por_esfera`, contadas à parte, nunca somadas.
@@ -257,7 +259,7 @@ def _api_painel_legado():
                         "tfe_total": total_obs, "tfe_valor_total": float(valor_total)},
                 "alertas": {"alta": alta, "media": media, "baixa": total_ativos - alta - media,
                             "total": total_ativos, "esfera": "estado",
-                            "criterio": ("não descartados (status ≠ descartado), só do Estado do RJ; Prefeitura do "
+                            "criterio": ("abertos (status ≠ descartado e ≠ arquivado), só do Estado do RJ; Prefeitura do "
                                          "Rio e emendas federais (fora do escopo) estão em por_esfera, sem somar"),
                             "por_esfera": por_esfera, "por_tipo": por_tipo},
                 "ultima_coleta": ultima_coleta,
@@ -497,7 +499,7 @@ def api_compliance_stats():
         session = get_session()
 
         from sqlalchemy import or_
-        ativo = or_(Alerta.status.is_(None), Alerta.status != "descartado")   # descartado não é alerta
+        ativo = or_(Alerta.status.is_(None), Alerta.status.notin_(FORA_DO_PAINEL))   # descartado não é alerta
 
         # Alert counts by severity
         sev_counts = {}
