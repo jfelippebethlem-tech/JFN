@@ -1964,8 +1964,13 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
     base = {"processo": processo, "chave": p.chave, "fatias": [f.chave for f in p.fatias], "fatias_julgadas_agora": 0,
             "fonte_texto": p.fonte_texto, "docs_reaproveitados": len(p.reusos), "fora_da_porta": p.fora_da_porta}
     v = laudo_vigente(con, processo)
+    chave_lida = None
     if v and p.chave in (v["chave"], v["laudo"].get("chave_lida")):      # `chave_lida`: laudo que só mudou por regra, sem releitura
-        return {**base, "chave": v["chave"], "ja_periciado": True, "versao": v["versao"], "laudo_id": v["id"]}
+        if not (v["laudo"].get("cobertura") or {}).get("fatias_invalidas"):
+            return {**base, "chave": v["chave"], "ja_periciado": True, "versao": v["versao"], "laudo_id": v["id"]}
+        # parte ilegível não é parte julgada: reaberta, a perícia pergunta só o que faltou (as válidas estão em `laudo_fatias`)
+        chave_lida, p.chave = p.chave, chave_laudo(processo, [p.chave, f"ilegivel:{v['versao']}"], p.fatos_sha, p.eixos)
+        base["chave"] = p.chave
     cnpj_ok = bool(re.sub(r"\D", "", cnpj or "")) or any(f.get("tipo") == "cnpj" for f in fatos)
     cerebro = cerebro if cerebro is not None else {"estado": INDISPONIVEL, "motivo": "não consultado"}
     contribs, invalidas = [], []
@@ -2027,6 +2032,8 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
     if p.fora_da_porta:
         laudo["fora_da_porta"] = p.fora_da_porta
     laudo["fonte_texto"] = p.fonte_texto
+    if chave_lida:
+        laudo["chave_lida"] = chave_lida
     # o que o juiz VIU além dos autos (rastreável; fora da chave: OB nova não refaz a perícia sozinha)
     laudo["contexto_visto"] = {
         "quadro_certame": len(quadro_do_certame(p)),
@@ -2051,7 +2058,8 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
                 "achados": 0, "fora_da_porta": p.fora_da_porta}
     g = gravar_laudo(con, laudo)
     if not p.fora_da_porta:
-        registrar_julgados(con, p, {d for f in p.fatias if f not in invalidas for d in f.doc_ids})
+        registrar_julgados(con, p, {d for f in p.fatias if f not in invalidas for d in f.doc_ids}
+                           - {d for f in invalidas for d in f.doc_ids})      # documento com uma parte ilegível não está lido
     return {**base, "ja_periciado": False, "versao": g["versao"], "laudo_id": g["id"], "nova_versao": g["nova"],
             "grau_global": laudo["grau_global"], "estado_global": laudo["estado_global"],
             "achados": sum(len(e["achados"]) for e in laudo["eixos"].values()), "fora_da_porta": p.fora_da_porta}

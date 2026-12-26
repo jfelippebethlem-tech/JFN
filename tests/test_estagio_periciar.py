@@ -391,7 +391,10 @@ def test_reabrir_a_pericia_com_parte_ilegivel_rele_so_o_que_faltou(pg, tmp_path,
     chamadas[:] = [1, 1]
     r = P.periciar(pg, PROC, juiz, fatos=[], ob_paga=None, cnpj="11222333000181")
     assert not r["ja_periciado"] and 1 <= len(chamadas) - 2 < n
-    assert P.laudo_vigente(pg, PROC)["laudo"]["cobertura"]["fatias_invalidas"] == 0
+    assert P.laudo_vigente(pg, PROC)["laudo"]["cobertura"]["fatias_invalidas"] == 0 and P.efeito_ok(P.conferir(pg, r))
+    pagas = len(chamadas)
+    r = P.periciar(pg, PROC, juiz, fatos=[], ob_paga=None, cnpj="11222333000181")
+    assert len(chamadas) == pagas and P.efeito_ok(P.conferir(pg, r))
 
 
 def test_sinais_do_e10_entram_como_contexto_nao_citavel(tmp_path, monkeypatch):
