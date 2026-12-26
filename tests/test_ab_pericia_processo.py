@@ -61,4 +61,47 @@ def test_grave_sumido_pede_leitura_e_rodar_sem_gastar_nao_chama(tmp_path, monkey
     assert AP.graves_sumidos({"achados": [g]}, {"achados": [{**g, "grau": 1}]}) == [g]
     monkeypatch.setattr(AP, "ESTADO", tmp_path / "a.json")
     AP._gravar({"itens": [{"processo": "x", "partes": [0], "soltas": False, "n_atual": 1, "n_cheias": 1, "bracos": {}}]})
+    assert AP.rodar("atual", True) == 2                       # sem teto não gasta
     assert AP.rodar("atual", False) == 0 and AP._ler()["itens"][0]["bracos"] == {}
+
+
+def test_teto_para_e_resposta_paga_nao_se_paga_de_novo(tmp_path, monkeypatch):
+    monkeypatch.setattr(AP, "ESTADO", tmp_path / "a.json")
+    pagas, it = [], {"processo": "x"}
+    d = {"itens": [it]}
+
+    def juiz(*_):
+        pagas.append(1)
+        return P.Julgamento(texto="t", motor="falso")
+    j = AP.juiz_com_teto(juiz, it, "atual", d, 2, lambda: lambda: [{"out": 5}])
+    assert j("", "", []).texto == "t" and j("", "", []) and j("", "", []) is None and len(pagas) == 2
+    d = AP._ler()                                            # outra execução, do arquivo
+    j = AP.juiz_com_teto(juiz, d["itens"][0], "atual", d, 2, lambda: lambda: [])
+    assert j("", "", []).motor == "falso" and j("", "", []) and j("", "", []) is None and len(pagas) == 2
+
+
+def test_juiz_do_teste_nunca_vai_a_api_paga(monkeypatch):
+    from compliance_agent.adaptadores.llm import gateway as G
+    camadas = []
+
+    def chamar(*_a, **kw):
+        camadas.append((kw["so_camadas"], "autorizacao_paga" in kw))
+        raise G.SemProvedor("x", [])
+    monkeypatch.setattr(G, "chamar", chamar)
+    monkeypatch.setattr(P, "motivo_assinatura", lambda *_: None)
+    monkeypatch.setenv(P.ENV_SO_API, "qualquer")
+    assert P.juiz_assinatura(None, P.MODELO_SIMPLES, so_api=False)("s", "i", []) is None
+    assert camadas == [([2], False)]
+
+
+def test_tokens_da_chamada_lidos_com_e_sem_o_campo_job(tmp_path, monkeypatch):
+    """26/12/2026: o log ganhou ` job=` depois do pid e o peso de todo braço saía zero."""
+    import os
+
+    from compliance_agent.llm import claude_motor as M
+    from tools import ab_pericia_funil as F
+    arq, pid = tmp_path / "log", os.getpid()
+    ln = "[x] tarefa=pericia_integral ok modelo=claude-sonnet-5-6 9s tok in=1 cw=2 cr=3 out={} w1h=0 px=1/1 pid={}"
+    arq.write_text("\n".join([ln.format(10, pid) + " job=-", ln.format(20, pid), ln.format(30, f"{pid}9") + " job=-"]), "utf-8")
+    monkeypatch.setattr(M, "_log_arq", lambda: arq)
+    assert [t["out"] for t in F._tokens_desde(0)] == [10, 20]

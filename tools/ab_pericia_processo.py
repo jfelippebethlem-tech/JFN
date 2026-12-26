@@ -6,7 +6,7 @@ processo todo na ordem da produção (Sonnet, com a régua e os avisos de lacuna
 
     python -m tools.ab_pericia_processo amostra --processos a,b,c [--partes 24]   # sem IA: monta e mede
     python -m tools.ab_pericia_processo rodar --braco atual                       # só diz o que faria
-    python -m tools.ab_pericia_processo rodar --braco atual --gastar              # GASTA a assinatura
+    python -m tools.ab_pericia_processo rodar --braco atual --gastar --max-chamadas 96   # GASTA a assinatura
     python -m tools.ab_pericia_processo relatorio
 
 `--partes N` sorteia N partes soltas: o 1º passo da proposta 2, só para medir a saída (sem a chamada do fim).
@@ -106,7 +106,7 @@ def _com_env(cfg: dict, fn):
 
 def env_de_producao() -> dict[str, str]:
     """Os interruptores da perícia como estão no banco: valem para todos os braços e ficam gravados na amostra (se a
-    produção mudar no meio, os braços continuam comparáveis). A API paga fica sempre desligada."""
+    produção mudar no meio, os braços continuam comparáveis). API paga nunca: SO_API vazio («0» seria lido como autorização)."""
     from compliance_agent.fluxo import fila, interruptores as I
     con = fila.conectar()
     try:
@@ -114,7 +114,7 @@ def env_de_producao() -> dict[str, str]:
     finally:
         con.close()
     env = {c.env: I.resolver(k, "", ls, {})[0] or "0" for k, c in I.CHAVES.items() if c.env.startswith("JFN_PERICIA_")}
-    return {**env, "JFN_PERICIA_SO_API": "0", "JFN_PERICIA_API_LOTE": "0"}
+    return {**env, "JFN_PERICIA_SO_API": "", "JFN_PERICIA_API_LOTE": "0"}
 
 
 def amostra(processos: list[str], n_partes: int, semente: int) -> int:
@@ -184,7 +184,35 @@ def ler_processo(P, it: dict, cfg: dict, p, extra: dict, fatos: list[dict], juiz
             "chamadas": len(contribs) + len(invalidas), "invalidas": len(invalidas), "sobem_ao_opus": sobem}
 
 
-def rodar(braco: str, gastar: bool) -> int:
+def juiz_com_teto(juiz, it: dict, braco: str, d: dict, teto: int, tokens_desde):
+    """Cada resposta é gravada na hora (texto, motor e tokens) e nunca é paga duas vezes; ao chegar em `teto` chamadas
+    na AMOSTRA inteira (todos os braços, todas as execuções) nada mais sai. A tentativa conta antes de sair."""
+    guardadas = it.setdefault("respostas", {}).setdefault(braco, {})
+    vez = iter(range(10_000))
+
+    def julgar(sis, instr, docs):
+        from types import SimpleNamespace
+        k = str(next(vez))
+        if k in guardadas:
+            return SimpleNamespace(**{n: guardadas[k][n] for n in ("texto", "motor")})
+        if d.get("chamadas", 0) >= teto:
+            print(f"teto de {teto} chamada(s) atingido: nada mais é enviado")
+            return None
+        d["chamadas"] = d.get("chamadas", 0) + 1
+        _gravar(d)
+        ler = tokens_desde()
+        r = juiz(sis, instr, docs)
+        tokens = ler()
+        if r is not None:
+            guardadas[k] = {"texto": r.texto, "motor": r.motor, "tokens": tokens}
+        _gravar(d)
+        print(f"  chamada {d['chamadas']}/{teto} {it['processo']} {braco}[{k}]: {'sem resposta' if r is None else r.motor}, "
+              f"{len(r.texto or '') if r else 0} letras, tokens {tokens}", flush=True)
+        return r
+    return julgar
+
+
+def rodar(braco: str, gastar: bool, teto: int = 0) -> int:
     d = _ler()
     faltam = [it for it in d["itens"] if braco not in it["bracos"]]
     n = sum(len(it["partes"]) if it["soltas"] else it["n_cheias" if "cheias" in braco else "n_atual"]
@@ -192,6 +220,9 @@ def rodar(braco: str, gastar: bool) -> int:
     print(f"{braco}: {len(faltam)} processo(s), {n} chamada(s) do Sonnet")
     if not gastar or not faltam:
         return 0
+    if teto <= 0:
+        print("--gastar exige --max-chamadas")
+        return 2
     from dotenv import load_dotenv
     load_dotenv(RAIZ / ".env")
     from compliance_agent.aplicacao.estagios import periciar as P
@@ -199,6 +230,10 @@ def rodar(braco: str, gastar: bool) -> int:
     from tools import ab_pericia_bracos as AB
     os.environ.update(d["env"])
     texto_regua = P.ARQ_CALIBRAGEM.read_text(encoding="utf-8").strip()
+    def tokens_desde():
+        arq = M._log_arq()
+        pos = arq.stat().st_size if arq.exists() else 0
+        return lambda: AB._tokens_desde(pos)
     for it in faltam:
         if m := M.motivo_desligado(tarefa=P.TAREFA):
             print(f"parado pela trava da assinatura: {m}")
@@ -214,13 +249,13 @@ def rodar(braco: str, gastar: bool) -> int:
                 finally:
                     pg.close()
             return ler_processo(P, it, BRACOS[braco], p, extra, P.fatos_pg(it["processo"], None),
-                                P.juiz_assinatura(None, P.MODELO_SIMPLES), texto_regua, salvas)
-        pos = M._log_arq().stat().st_size if M._log_arq().exists() else 0
+                                juiz_com_teto(P.juiz_assinatura(None, P.MODELO_SIMPLES, so_api=False), it, braco, d, teto, tokens_desde),
+                                texto_regua, salvas)
         r = _com_env(BRACOS[braco], um)
         if r is None:
-            print("sem cota: o braço deste processo não foi gravado")
+            print("parou no meio: as respostas já pagas ficam guardadas e a próxima execução continua delas")
             return 75
-        tokens = AB._tokens_desde(pos)
+        tokens = [t for x in it["respostas"][braco].values() for t in x["tokens"]]
         it["bracos"][braco] = {**r, "saida": sum(t["out"] for t in tokens), "peso": AB.peso(tokens)}
         _gravar(d)
         print(f"{it['processo']} {braco}: grau {r['grau_global']}, {len(r['achados'])} achado(s), saída "
@@ -270,11 +305,12 @@ def main() -> int:
     r = sp.add_parser("rodar")
     r.add_argument("--braco", required=True, choices=list(BRACOS))
     r.add_argument("--gastar", action="store_true")
+    r.add_argument("--max-chamadas", type=int, default=0, help="teto da amostra inteira, somando as já feitas")
     sp.add_parser("relatorio")
     x = ap.parse_args()
     if x.cmd == "amostra":
         return amostra(x.processos.split(","), x.partes, x.semente)
-    return rodar(x.braco, x.gastar) if x.cmd == "rodar" else relatorio()
+    return rodar(x.braco, x.gastar, x.max_chamadas) if x.cmd == "rodar" else relatorio()
 
 
 if __name__ == "__main__":

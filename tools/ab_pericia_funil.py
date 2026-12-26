@@ -147,9 +147,9 @@ def _tokens_desde(pos: int) -> list[dict]:
     except OSError:
         return []
     # 14/12/2026: só as linhas DESTE processo — a produção escreve no mesmo log e inflava o peso do braço
-    meu = f" pid={os.getpid()}"
+    meu = f" pid={os.getpid()} "                 # com o espaço: depois do pid a linha ganhou o campo `job=`
     return [{"modelo": m[1], "in": int(m[2]), "cw": int(m[3]), "cr": int(m[4]), "out": int(m[5])}
-            for lin in texto.splitlines() if lin.endswith(meu) for m in _RX_TOK.finditer(lin)]
+            for lin in texto.splitlines() if meu in lin + ' ' for m in _RX_TOK.finditer(lin)]
 
 
 def rodar(lote: int) -> int:
