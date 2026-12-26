@@ -82,3 +82,28 @@ def test_tac_do_processo_vai_na_ficha_e_o_de_outro_processo_nao():
     t = "\n".join(PF.bloco(PF.ficha(f, "080002/025990/2026")))
     assert "TAC 3021/2026 | G | R$ 1.076.636,82" in t and "3004/2026" not in t
     assert "TAC DESTE PROCESSO" not in "\n".join(PF.bloco(PF.ficha(f, "080002/000001/2026")))     # sem extrato: nada se afirma
+
+
+def _fonte_incorporada(baixa=True):
+    f = sqlite3.connect(":memory:")
+    f.execute("CREATE TABLE contratos_siga (fornecedor, cnpj)")
+    f.executemany("INSERT INTO contratos_siga VALUES (?, ?)", [
+        ("EMPRESA BRASILEIRA DE ENGENHARIA E COMÉRCIO S/A EBEC (INCORPORADA PELA LETS RENT A CAR SA)", "17162280000137"),
+        ("LETS RENT A CAR S/A", "00873894000124"), ("ARKCON CONSTRUTORA E INCORPORADORA LTDA", "11111111000111"), ("OUTRA LTDA", "22222222000122")])
+    if baixa:
+        f.execute("CREATE TABLE receita_credor (cnpj, situacao, data_situacao, motivo)")
+        f.execute("INSERT INTO receita_credor VALUES ('17162280000137', 'BAIXADA', '20240131', '02')")
+    return f
+
+
+def test_contrato_da_incorporada_e_ob_da_incorporadora_saem_ligados_com_a_data():
+    xs = PF.incorporadas(_fonte_incorporada(), {"00873894000124"})
+    t = "\n".join(PF.bloco({"incorporadas": xs}))
+    assert "EBEC (CNPJ 17162280000137) como incorporada pelo credor 00873894000124" in t and "em 31/01/2024" in t
+    assert "OB anterior a essa data continua a pedir explicação" in t
+
+
+def test_credor_sem_incorporacao_ou_sem_a_data_da_receita_nao_e_dado_como_explicado():
+    assert PF.incorporadas(_fonte_incorporada(), {"22222222000122", "11111111000111", ""}) == []
+    t = "\n".join(PF.bloco({"incorporadas": PF.incorporadas(_fonte_incorporada(baixa=False), {"00873894000124"})}))
+    assert "a Receita não confirma a data" in t and "divergência de credor" not in t
