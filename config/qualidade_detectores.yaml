@@ -1774,7 +1774,8 @@ detectores:
   det.P2CotacoesCombinadas:
     modulo: compliance_agent/detectores/p2_cotacoes_combinadas.py
     simbolo: P2CotacoesCombinadas
-    afirma: Indício de pesquisa de preços montada com cotações de empresas vinculadas entre si ou ao vencedor
+    afirma: Indício de pesquisa de preços montada com cotações de empresas vinculadas entre si ou ao vencedor, ou de filiais do
+      mesmo CNPJ
     fonte:
     - sei_arquivo
     grava: processo_avaliacao (via compliance_agent/processo_360.py → coletor_edital.rodar_planejamento)
@@ -1782,8 +1783,8 @@ detectores:
     - processo_360
     - rotas/produtos.py
     manchete: false
-    controle_positivo: tests/detectores/test_p2_cotacoes_combinadas.py::test_telefone_comum_entre_cotantes_e_vinculo_forte
-    controle_negativo: tests/detectores/test_p2_cotacoes_combinadas.py::test_pesquisa_independente_nao_inventa_indicio
+    controle_positivo: tests/test_cotacoes_acervo.py::test_caderno_com_varias_cotacoes_liga_o_mesmo_endereco_do_timbre
+    controle_negativo: tests/test_cotacoes_acervo.py::test_telefone_de_escritorio_ou_coworking_nao_liga
     hipoteses_inocentes:
     - hipotese: mercado regional pequeno (contador comum isolado = fraco)
       excluida_por: compliance_agent/detectores/p2_cotacoes_combinadas.py:P2CotacoesCombinadas.avaliar
@@ -1791,6 +1792,22 @@ detectores:
       excluida_por: compliance_agent/detectores/p2_cotacoes_combinadas.py:P2CotacoesCombinadas.avaliar
     - hipotese: commodity de preço regulado (CV baixo natural)
       excluida_por: compliance_agent/detectores/p2_cotacoes_combinadas.py:P2CotacoesCombinadas.avaliar
+    - hipotese: escritório de contabilidade ou coworking (telefone ou e-mail usado por mais de 5 empresas = contador, fraco)
+      excluida_por: compliance_agent/sei/cotacoes_acervo.py:montar_cotacoes
+    - hipotese: mesmo dono cotando itens diferentes do mapa (sem concorrência simulada no item = fraco)
+      excluida_por: compliance_agent/detectores/p2_cotacoes_combinadas.py:_mesmo_item
+    - hipotese: relatório de banco de preços ou página de pregão (preço homologado em outro órgão, não cotação do processo)
+      excluida_por: compliance_agent/sei/cotacoes_acervo.py:montar_cotacoes
+    - hipotese: mapa em colunas, em que o telefone impresso ao lado é de outra empresa
+      excluida_por: compliance_agent/sei/cotacoes_acervo.py:_timbre
+    - hipotese: cliente citado em ART, TRT ou atestado anexado ao orçamento (não é cotante)
+      excluida_por: compliance_agent/sei/cotacoes_acervo.py:_cotantes_do_caderno
+    - hipotese: controladora com balanço anexado, ou um fornecedor com dois CNPJs de faturamento na mesma proposta
+      excluida_por: compliance_agent/sei/cotacoes_acervo.py:_cotantes_do_caderno
+    - hipotese: preço de sistema oficial, contrato similar ou site, que ninguém cotou neste processo
+      excluida_por: compliance_agent/sei/cotacoes_acervo.py:montar_cotacoes
+    - hipotese: sócio comum que só entrou depois do processo (fraco), ou sem data de entrada (no máximo médio)
+      excluida_por: compliance_agent/detectores/p2_cotacoes_combinadas.py:_socio_do_cadastro
     dominio: pesquisa de preços da fase de planejamento (IN SEGES 65/2021)
     fp_medida: null
     estado: ativo
