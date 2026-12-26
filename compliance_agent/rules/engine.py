@@ -25,7 +25,7 @@ import time
 from datetime import date as _date, timedelta
 from typing import Optional
 
-from sqlalchemy import Integer, func
+from sqlalchemy import Integer, func, text
 from sqlalchemy.orm import Session
 
 from compliance_agent.database.models import (
@@ -736,16 +736,19 @@ class MotorCompliance:
             )
 
     def _publicacoes_por_cnpj(self, cnpjs: set[str], por_cnpj: int = 5) -> dict[str, list[int]]:
-        """As publicações mais recentes de cada CNPJ, numa passada só. 26/12/2026: um LIKE por favorecido lia a tabela inteira
-        até 100 vezes (a coluna vem depois do `texto`, de até 500 mil caracteres por linha)."""
-        achadas: dict[str, list[int]] = {}
-        for i, extraidos in (self.session.query(PublicacaoDOERJ.id, PublicacaoDOERJ.cnpjs_extraidos)
-                             .filter(PublicacaoDOERJ.cnpjs_extraidos.isnot(None))
-                             .order_by(PublicacaoDOERJ.data_publicacao.desc())):
-            for c in cnpjs.intersection(re.findall(r"\d{14}", extraidos)):
-                if len(achadas.setdefault(c, [])) < por_cnpj:
-                    achadas[c].append(i)
-        return achadas
+        """As publicações mais recentes de cada CNPJ, pelo índice de texto do diário. 26/12/2026: um LIKE por favorecido lia a
+        tabela inteira até 100 vezes; uma passada só ainda levava de 1 a 2 min (a coluna vem depois do `texto`)."""
+        if self.session.execute(text("SELECT 1 FROM sqlite_master WHERE name = 'fts_doerj'")).first():
+            sql = text("SELECT p.id FROM fts_doerj f JOIN publicacoes_doerj p ON p.id = f.rowid WHERE fts_doerj MATCH :q "
+                       "AND p.cnpjs_extraidos LIKE :c ORDER BY p.data_publicacao DESC, p.id DESC LIMIT :n")
+            return {c: ids for c in sorted(cnpjs) if len(c) == 14 and c.isdigit() and (ids := [r[0] for r in self.session.execute(
+                sql, {"q": f'"{c[:2]} {c[2:5]} {c[5:8]} {c[8:12]} {c[12:]}" OR "{c}"', "c": f"%{c}%", "n": por_cnpj})])}
+        achadas: dict[str, list[tuple]] = {}
+        for i, dia, extraidos in self.session.query(PublicacaoDOERJ.id, PublicacaoDOERJ.data_publicacao,
+                                                    PublicacaoDOERJ.cnpjs_extraidos).order_by(PublicacaoDOERJ.id).yield_per(2000):
+            for c in cnpjs.intersection(re.findall(r"\d{14}", extraidos or "")):
+                achadas.setdefault(c, []).append((dia, i))
+        return {c: [i for _, i in sorted(v, reverse=True)[:por_cnpj]] for c, v in achadas.items()}
 
     def _regra_ob_favorecido_doerj_cruzado(self):
         """

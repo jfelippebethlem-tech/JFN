@@ -21,6 +21,8 @@ TETO = 3
 PRIORIDADE = 28          # nunca < 26 a volume (faixa das rotinas)
 # 26/12/2026: a conta de capturas era refeita para cada um dos 2 milhões de documentos e a consulta passou dos 180 s (5 tentativas,
 # quarentena). Contada uma vez por processo: 25 s, mesma resposta.
+# 26/12/2026: linha da carga de 24/11 sem nº do SEI (`pos:N`, fora da árvore lida) ou repetida (`sei:N#2`, o mesmo nº já baixado)
+# não é peça que falta: 270003/002373/2024 tinha os 110 da árvore e era recapturado por 126 dessas.
 _SQL = """
 WITH feitos AS MATERIALIZED (
   SELECT substr(j.chave, 10) AS processo FROM {f}.jobs j WHERE j.tipo = 'capturar' AND j.estado IN ('feito', 'falhou_efeito')
@@ -30,8 +32,10 @@ no_teto AS MATERIALIZED (
   GROUP BY 1 HAVING count(*) >= %s)
 SELECT d.processo, array_agg(d.doc_id) FROM feitos JOIN {e}.documentos d USING (processo)
 WHERE NOT coalesce(d.restrito, false) AND NOT EXISTS (SELECT 1 FROM no_teto t WHERE t.processo = d.processo)
-  AND NOT EXISTS (SELECT 1 FROM {e}.versoes v WHERE v.processo = d.processo AND v.doc_id = d.doc_id
-                  AND v.hash_de = 'binario')
+  AND NOT EXISTS (SELECT 1 FROM {e}.versoes v WHERE v.processo = d.processo AND v.hash_de = 'binario'
+                  AND v.doc_id IN (d.doc_id, split_part(d.doc_id, '#', 1)))
+  AND (left(d.doc_id, 4) <> 'pos:' OR EXISTS (SELECT 1 FROM {e}.arvore_leitura l WHERE l.processo = d.processo
+       AND l.docs @> jsonb_build_array(jsonb_build_object('doc_id', d.doc_id))))
 GROUP BY 1 ORDER BY count(*), 1"""
 
 

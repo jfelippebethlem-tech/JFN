@@ -2,12 +2,12 @@
 import sqlite3
 
 import pytest
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import sessionmaker
 
 from compliance_agent import anomalias as AN
 from compliance_agent import varredura_orgaos as V
-from compliance_agent.database.models import Alerta, Base
+from compliance_agent.database.models import Alerta, Base, PublicacaoDOERJ
 from compliance_agent.rules.engine import MotorCompliance
 from tests.test_doerj_anomalia_mesmo_ato import _alertas, _ob, _pub, sessao  # noqa: F401 — fixture
 
@@ -52,6 +52,20 @@ def test_doerj_le_as_publicacoes_uma_vez_para_todos_os_favorecidos(sessao):  # n
                  lambda c, cur, sql, *a: lidas.append(sql) if "FROM publicacoes_doerj" in sql else None)
     _alertas(sessao)
     assert sum("WHERE publicacoes_doerj.id" not in s for s in lidas) == 1 and len(lidas) == 2
+
+
+def test_doerj_pelo_indice_de_texto_acha_as_mesmas_publicacoes(sessao):  # noqa: F811
+    for dia in range(1, 9):
+        _pub(sessao, f"Contrato {dia} com a empresa de CNPJ {'11.222.333/0001-81' if dia % 2 else '11222333000181'}.", dia=dia)
+    _pub(sessao, "Contrato com CNPJ 44.555.666/0001-81.", dia=9)
+    for p in sessao.query(PublicacaoDOERJ):
+        p.cnpjs_extraidos = '["44555666000181"]' if "44.555" in p.texto else '["11222333000181"]'
+    sessao.commit()
+    motor, pedidos = MotorCompliance(sessao), {"11222333000181", "44555666000181", "99888777000166", "", "12345678901"}
+    sem_indice = motor._publicacoes_por_cnpj(pedidos)
+    sessao.execute(text("CREATE VIRTUAL TABLE fts_doerj USING fts5(titulo, texto, orgao, tipo_ato, content=publicacoes_doerj, content_rowid=id)"))
+    sessao.execute(text("INSERT INTO fts_doerj(fts_doerj) VALUES ('rebuild')"))
+    assert motor._publicacoes_por_cnpj(pedidos) == sem_indice and [len(v) for v in sem_indice.values()] in ([5, 1], [1, 5])
 
 
 def test_anomalias_nao_refaz_a_base_que_nao_mudou(tmp_path, monkeypatch):
