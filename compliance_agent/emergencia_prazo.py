@@ -98,7 +98,11 @@ def _recontratadas(cs: list[dict], ts: list[dict]) -> list[dict]:
                 out.append(_resumo(b, meio, nivel="forte" if ua else "a_conferir", anterior=a["sei_norm"],
                                    anterior_contratado=str(a["contratado"]), anterior_valor=a["valor"], anterior_objeto=a["objeto"][:200]))
                 break                       # o par seguinte de `a` é o mesmo encadeamento, contado a partir de `b`
-    return sorted(out, key=lambda x: (x["nivel"] != "forte", -x["valor"]))
+    # um registro por contrato novo, com o anterior mais recente: somar pares repetia o mesmo valor
+    unico: dict[tuple, dict] = {}
+    for x in sorted(out, key=lambda x: (x["nivel"] == "forte", x["anterior_contratado"])):
+        unico[(x["sei_norm"], x["contratacao"])] = x
+    return sorted(unico.values(), key=lambda x: (x["nivel"] != "forte", -x["valor"]))
 
 
 def _resumo(c: dict, ts: list[dict], **extra) -> dict:

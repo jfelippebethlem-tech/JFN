@@ -55,3 +55,12 @@ def test_termo_da_mesma_empresa_depois_do_fim():
                       [(ECO, "01/08/2025", "31/08/2025"), (ECO, "01/03/2025", "31/03/2025"), (OUTRA, "01/09/2025", "30/09/2025")]))
     x, = r["nao_acabou"]
     assert [t["de"] for t in x["termos"]] == ["2025-08-01"]
+
+
+def test_dois_contratos_anteriores_contam_um_so():
+    """010319/2024 tinha dois antecessores (06/2023 e 12/2023): somar os pares dobrava o valor."""
+    r = M.apurar(_con([("0800070084521202023", ECO, CHAGAS, "2023-03-01", None, None, IV),
+                       ("0800070219712023", ECO, CHAGAS, "2023-12-22", None, None, IV),
+                       ("0800020103192024", ECO, CHAGAS, "2025-05-13", None, None, VIII)]))
+    assert [(x["sei_norm"], x["anterior"]) for x in r["recontratada"] if x["sei_norm"] == "0800020103192024"] == \
+        [("0800020103192024", "0800070219712023")]
