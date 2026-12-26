@@ -123,6 +123,11 @@ _RE_TELA_LOGIN = re.compile(r"\A\s*GOVERNO DO ESTADO DO RIO DE JANEIRO\s+Sistema
                             r".{0,1200}\bACESSAR\s+Autentica[çc][ãa]o em dois fatores\s*\Z", re.S)
 
 
+def tela_de_login(texto: str) -> bool:
+    """O texto é a tela de login do SEI, e não um documento? Quem grava (leitor, fusão do cache, arquivador) pergunta antes."""
+    return len(texto or "") < 1500 and bool(_RE_TELA_LOGIN.match(texto or ""))
+
+
 def normalizar(s: str) -> str:
     """Sem acento, casefold, espaços colapsados — a comparação de texto que o pacote usa."""
     s = unicodedata.normalize("NFKD", (s or "").casefold())
@@ -150,7 +155,7 @@ def sem_etiqueta(texto: str, titulo: str = "") -> str:
         m = _RE_ETIQUETA_NUA.match(t)
         if m and normalizar(m.group(1)) and normalizar(m.group(1)) in normalizar(titulo):
             t = t[m.end():].lstrip("\n")
-    return "" if len(t) < 1500 and _RE_TELA_LOGIN.match(t) else t
+    return "" if tela_de_login(t) else t
 
 
 def docs_sem_etiqueta(docs: list[dict] | None) -> list[dict]:

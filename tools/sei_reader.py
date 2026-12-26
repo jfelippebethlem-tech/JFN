@@ -610,6 +610,7 @@ def _grava_cache_atomico(cache_file, res: dict) -> None:
     mesmo processo, um novo e um velho comprimido, que é exatamente a dupla contagem que a fila de
     recaptura teve de deduplicar.
     """
+    from compliance_agent.sei.acervo_texto import tela_de_login
     from compliance_agent.sei.cache_arquivo import escrever_json as _ej, ler_json as _lj
 
     # `anexo_bytes` é o PDF ORIGINAL, útil só EM MEMÓRIA para quem arquiva na mesma execução.
@@ -630,7 +631,8 @@ def _grava_cache_atomico(cache_file, res: dict) -> None:
         vistos = {str(d.get("doc")) for d in novos if isinstance(d, dict)}
         resgatados = [d for d in (antigo.get("conteudo_documentos") or [])
                       if isinstance(d, dict) and d.get("conteudo")
-                      and str(d.get("doc")) not in vistos]
+                      and str(d.get("doc")) not in vistos
+                      and not tela_de_login(str(d["conteudo"]))]        # tela de login de sessão caída não é leitura
         if resgatados:
             limpo["conteudo_documentos"] = novos + resgatados
             # o CHAMADOR também precisa ver a união — a recaptura conta o ganho pelo retorno,
@@ -1335,6 +1337,11 @@ async def _conteudo_doc(pg, doc: dict) -> dict | None:
         if len(t) > len(best):
             best = t
     best = best[:8000]
+    from compliance_agent.sei.acervo_texto import tela_de_login
+    if tela_de_login(best):
+        global ULTIMA_FALHA_CONTEUDO
+        ULTIMA_FALHA_CONTEUDO = "a sessão caiu: veio a tela de login no lugar do documento"
+        return None
     if best and len(best.strip()) > 50:
         return {"doc": (doc.get("texto") or "")[:80], "conteudo": best}
     return None

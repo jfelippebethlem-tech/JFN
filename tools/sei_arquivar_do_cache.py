@@ -165,7 +165,8 @@ def candidatos(min_chars: int = MIN_CHARS) -> list[dict]:
             novos[chave] = marca
             continue
         numero = (d.get("numero") or "").strip()
-        cd = d.get("conteudo_documentos") or []
+        cd = d["conteudo_documentos"] = [x for x in d.get("conteudo_documentos") or []
+                                         if not acervo_texto.tela_de_login(str(x.get("conteudo") or x.get("texto") or ""))]
         if not numero or not cd:
             novos[chave] = marca
             continue
