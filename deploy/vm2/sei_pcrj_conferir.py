@@ -26,6 +26,7 @@ from playwright.async_api import Error as PlaywrightError
 
 import sei_pcrj_criterio as C
 import sei_pcrj_sweep as S
+from ocr_integral import ocr_pdf
 
 PARES = Path.home() / "shared-brain" / "sei_pcrj_crc_pares.txt"
 CONFERIR = (f"{S.BASE}/sei/controlador_externo.php?acao=documento_conferir"
@@ -47,9 +48,6 @@ def _html_para_texto(html: str) -> str:
     return re.sub(r"[ \t\r\f\v]+", " ", re.sub(r"\n\s*\n+", "\n", t)).strip()
 
 
-OCR_PAGINAS = 6   # PDF escaneado (planta, ofício digitalizado): OCR só das primeiras páginas
-
-
 def _pdf_para_texto(dados: bytes) -> str:
     with tempfile.NamedTemporaryFile(suffix=".pdf", delete=True) as f:
         f.write(dados)
@@ -59,15 +57,7 @@ def _pdf_para_texto(dados: bytes) -> str:
         if len(texto) >= 40:
             return texto
         # sem camada de texto → OCR (tesseract já está na VM-2 pelo captcha)
-        with tempfile.TemporaryDirectory() as d:
-            subprocess.run(["pdftoppm", "-r", "200", "-l", str(OCR_PAGINAS), "-png", f.name, f"{d}/p"],
-                           capture_output=True, timeout=180)
-            partes = []
-            for png in sorted(Path(d).glob("p*.png")):
-                o = subprocess.run(["tesseract", str(png), "-", "-l", "por"], capture_output=True, timeout=180)
-                partes.append(o.stdout.decode("utf-8", "replace"))
-        ocr = "\n".join(partes).strip()
-        return f"[OCR {min(OCR_PAGINAS, len(partes))} pág.]\n{ocr}" if len(ocr) >= 40 else texto
+        return ocr_pdf(f.name) or texto
 
 
 def extrair_texto(content_type: str, dados: bytes) -> str:

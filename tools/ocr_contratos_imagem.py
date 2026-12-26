@@ -39,7 +39,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--limite", type=int, default=5)
     ap.add_argument("--segundos", type=int, default=240)
-    ap.add_argument("--paginas", type=int, default=8, help="páginas por PDF (OCR é caro)")
+    ap.add_argument("--paginas", type=int, default=300, help="páginas por PDF; o que passar sai declarado no texto")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 

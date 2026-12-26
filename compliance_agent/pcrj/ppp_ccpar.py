@@ -121,10 +121,10 @@ def coletar_projeto(slug: str, *, db_path=None,
     return info
 
 
-def _texto_pdf(blob: bytes, max_paginas: int = 80) -> str:
+def _texto_pdf(blob: bytes) -> str:
     from pypdf import PdfReader
     r = PdfReader(io.BytesIO(blob))
-    return "\n".join((p.extract_text() or "") for p in r.pages[:max_paginas])
+    return "\n".join((p.extract_text() or "") for p in r.pages)
 
 
 def _prioridade_pdf(nome: str) -> int:
