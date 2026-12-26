@@ -108,10 +108,24 @@ def _pagos(con: sqlite3.Connection, processos: list[str]) -> dict[str, float | N
         return {}
 
 
+def _contratados(con: sqlite3.Connection) -> dict[str, float]:
+    """{dígitos do processo: maior contrato do SIGA}. O maior, não a soma: o mesmo contrato é registrado mais de uma vez."""
+    out: dict[str, float] = {}
+    try:
+        for proc, valor in con.execute("SELECT processo, CAST(valor_contrato AS REAL) FROM contratos_siga"):
+            k = so_digitos(proc)
+            if len(k) >= 16:
+                out[k] = max(out.get(k, 0.0), valor or 0.0)
+    except sqlite3.OperationalError:
+        return {}
+    return out
+
+
 def minutas(con: sqlite3.Connection, *, limite_por_orgao: int = 60) -> list[dict]:
-    """Uma minuta por órgão, com os processos restritos, os que mais receberam primeiro.
+    """Uma minuta por órgão, com os processos restritos, os de maior valor (contrato ou OB paga) primeiro.
 
     Até 26/12/2026 a lista era cortada em 60 por ordem de número: dos 526 da Fundação Saúde saíam os 60 mais antigos.
+    O contrato conta porque a OB costuma sair no processo da medição: o 330003/000613/2026 (R$ 48,6 mi) não tem OB própria.
 
     A fila de captura (`sei_fila_captura`) saiu daqui em 26/12/2026: são processos que a casa ainda não foi buscar,
     e a peça os declarava "não localizados na consulta pública"."""
@@ -134,14 +148,14 @@ def minutas(con: sqlite3.Connection, *, limite_por_orgao: int = 60) -> list[dict
         logging.getLogger(__name__).debug("requisicao.py:94: exceção ignorada (era except-pass mudo)", exc_info=True)
 
     pagos = _pagos(con, [p["numero"] for m in por_orgao.values() for p in m["restritos"]])
-    siga = nomes_do_siga(con)
+    siga, contratos = nomes_do_siga(con), _contratados(con)
     saida = []
     for m in por_orgao.values():
         if m["orgao"] not in _NOMES_ORGAO:
             m["nome"] = siga.get(m["orgao"], m["nome"])
         for p in m["restritos"]:
-            p["pago"] = pagos.get(p["numero"])
-        m["restritos"].sort(key=lambda p: (-(p["pago"] or 0), p["numero"]))
+            p["pago"], p["contrato"] = pagos.get(p["numero"]), contratos.get(so_digitos(p["numero"]))
+        m["restritos"].sort(key=lambda p: (-max(p["pago"] or 0, p["contrato"] or 0), p["numero"]))
         m["pago"] = sum(p["pago"] or 0 for p in m["restritos"])
         m["n_restritos"] = len(m["restritos"])          # o total, antes do corte da lista
         m["restritos"] = m["restritos"][:limite_por_orgao]
@@ -201,10 +215,11 @@ def markdown(minuta: dict, *, data: str | None = None) -> str:
     if minuta["restritos"]:
         L += ["---", "", f"## Anexo I — Processos com acesso restrito "
               f"{_contagem(len(minuta['restritos']), minuta['n_restritos'])}", "",
-              "| # | Processo | Pago em Ordem Bancária (R$) |", "|---:|---|---:|"]
+              "| # | Processo | Contrato no SIGA (R$) | Pago em Ordem Bancária (R$) |", "|---:|---|---:|---:|"]
         for i, p in enumerate(minuta["restritos"], 1):
-            L.append(f"| {i} | {p['numero']} | {_brl(p['pago']) if p.get('pago') else '—'} |")
-        L += ["", "Pagamentos conforme o SIAFE-Rio. O traço indica que não foi localizada Ordem Bancária paga com o "
-              "número do processo.", ""]
+            L.append(f"| {i} | {p['numero']} | {_brl(p['contrato']) if p.get('contrato') else '—'} | "
+                     f"{_brl(p['pago']) if p.get('pago') else '—'} |")
+        L += ["", "Contratos conforme o SIGA e pagamentos conforme o SIAFE-Rio. O traço indica que não foi localizado "
+              "contrato ou Ordem Bancária paga com o número do processo; o pagamento pode constar de outro processo.", ""]
 
     return "\n".join(L)
