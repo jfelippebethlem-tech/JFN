@@ -82,7 +82,16 @@ _RX_ENTREGA_AFIRMADA = re.compile(
     r"atestado\s+de\s+realiza[çc][ãa]o\s+(?:parcial\s+)?d[oe]s?\s+servi|boletos?\b[^.;]{0,60}?\bdevidamente\s+atestad|"
     r"\bforam\s+(?:recebid|entregu)[oa]s\s+\d+\s*\([^)]{3,30}\)\s+(?:unidade|viatura|ve[íi]culo|equipamento)|"
     r"servi[çc]os\s+prestados\s+foram\b[^.;]{0,60}?condi[çc][õo]es\s+satisfat|"
-    r"presta[çc][ãa]o\s+de\s+contas\s+foi\s+contabilizada", re.I)
+    r"presta[çc][ãa]o\s+de\s+contas\s+foi\s+contabilizada|"
+    # Medidas nos 104 que restavam: comprovante de OB da UERJ, carimbo com palavras coladas pelo OCR, índice de peças
+    # que cita o atesto da nota, invoice, e a planilha de medição de obra (medido × acumulado × saldo).
+    r"\bnf\.?\s*[\d/.-]{1,20}\s*,?\s*atestad[oa]s?\s+por\s+(?:dois|duas|0?2)\s+servidor|"
+    r"\batesto\s+a\s*execu[çc][ãa]o\s+dos\s+servi|\batesto\s+da\s+nf\s+\d{6,}|\binvoice\s+devidamente\s+atestad|"
+    r"\batestamos\s+que\s*\.?\s*os\s+(?:servi[çc]os|materiais)\s+referentes?\s+a|"
+    r"materia(?:l|is)\s+recebid[oa]s?\s+nest[ae]\s+unidade|"
+    r"comprova[çc][ãa]o\s+de\s+execu[çc][ãa]o\s+de\s+servi[çc]os?\s+atestamos|"
+    r"\bvalor\s+medido:?\s+acumulado:?\s+saldo\s+a\s+realizar|\bcontratada\s+\d+\s*[ªa°º]?\s*med\w*\.?\s+acumulada\s+saldo|"
+    r"considerando\s+o\s+atesto\s+emitido\s+pela\s+(?:equipe\s+de\s+)?fiscaliza", re.I)
 # A lista de conferência da Fundação Saúde, com o SIM marcado. A pergunta sem resposta, ou com o NÃO, não prova nada.
 _RX_CONFERENCIA_ATESTADA = re.compile(
     r"nota\s+fiscal\s+ou\s+documento\s+equivalente\s+est[áa]\s+devidamente\s+atestad[oa]\s+por\s+dois\s+"

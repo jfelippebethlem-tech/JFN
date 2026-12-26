@@ -57,9 +57,22 @@ AFIRMAM = [
     "Atestamos Para os devidos Fins Que os SERVIÇOS Prestados Foram Realizados Em Condições Satisfatórias",
     "pagamento do boleto nº 25/38287093 (95502347), devidamente atestado, em favor da empresa",
     "Retorno o presente processo, informando que a prestação de contas foi contabilizada nesta data",
+    # UERJ, Seap, Fundação Saúde, Seiop e Cehab (26/12/2026, os 104 que restavam)
+    "PROGRAMAÇÃO DE PAGAMENTO REFERENTE À NF. 24832, ATESTADO POR 2 SERVIDORES, CONFORME PROCESSO de aquisição",
+    "Valor Líquido ATESTO AEXECUÇÃO DOS SERVIÇOS. 4.550.449,39 Outras Informações conforme medição nº21",
+    "Documento Validade Indexador ATESTO DA NF 104720247 CND-RFB 31/12/2025",
+    "Retorno processo após inclusão da invoice devidamente atestada, conforme anexo 120225924.",
+    "material recebido nesta unidade em condições satisfatória e devidamente atestada por 02 (dois) servidores",
+    "RELATÓRIO DE COMPROVAÇÃO DE EXECUÇÃO DE SERVIÇO Atestamos por meio da nota fiscal nº 42499",
+    "VALOR MEDIDO: ACUMULADO: SALDO A REALIZAR: R$ 27.354,38 R$ 27.354,38 R$ 34.523.476,44",
+    "DESCRIÇÃO DO SERVIÇO UNID QUANTIDADES 1 CONTRATADA 21°MED ACUMULADA SALDO",
+    "À 04-DAF, Considerando o atesto emitido pela Equipe de Fiscalização na Nota Fiscal n.º 49",
 ]
 
 NAO_AFIRMAM = [
+    "Solicitando providenciar o ateste da Invoice, por dois servidores, declarando que o material foi comprado",
+    "20 CARIMBO DE ATESTO DO DANFE OU NF ELETRONICA? X 21 NOTAS FISCAIS DENTRO DA VIGENCIA",
+    "DECLARO QUE RECEBI OS VOLUMES DESTE CONHECIMENTO EM PERFEITO ESTADO PELO QUE DOU POR CUMPRIDO",
     # instrução de como juntar papéis e atestado de habilitação: não dizem que a coisa chegou
     "Nota Fiscal ou documento equivalente atestada pelos fiscais, Certidões Negativas conforme Contrato",
     "Atestado de Capacidade Técnica emitido em favor da licitante",
