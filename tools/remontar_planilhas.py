@@ -30,7 +30,7 @@ def alvos(con) -> list[dict]:
         x = dict(zip(nomes, r, strict=True))
         if E11.corte_da_planilha(str(x["titulo"] or ""), " " * x["chars"]) is None or not (p := T.lateral_local(x["lateral"])):
             continue
-        if not T._lateral_da_planilha(p).exists() and not T.marca_nao_e_planilha(p).exists():
+        if not T.existe_lateral(T._lateral_da_planilha(p)) and not T.existe_lateral(T.marca_nao_e_planilha(p)):
             out.append(x | {"caminho": p})
     return sorted(out, key=lambda x: -x["chars"])
 

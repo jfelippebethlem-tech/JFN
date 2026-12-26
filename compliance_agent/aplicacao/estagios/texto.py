@@ -35,12 +35,15 @@ CLI:
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import logging
 import os
 import re
+import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -50,7 +53,7 @@ from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, Estagi
 from compliance_agent.aplicacao.estagios import arvore as A
 from compliance_agent.dominio import documento_id as DI
 from compliance_agent.dominio import processo_id as PI
-from compliance_agent.fluxo.fila import Resultado
+from compliance_agent.fluxo.fila import Adiado, Resultado
 from compliance_agent.sei import ocr_docs
 
 logger = logging.getLogger(__name__)
@@ -187,7 +190,9 @@ def planilha_do_documento(processo: str, doc_id: str, titulo: str, sha_lido: str
     """A planilha remontada de um documento sem o PG à mão (dossiê): a do E4 cujo texto normalizado tem ESTE sha."""
     from compliance_agent.aplicacao.estagios import fatos as E8
     modelo = caminho_lateral(processo, doc_id, "0" * 64, "tab")
-    for tab in sorted(modelo.parent.glob(modelo.name.replace("0" * 16, "*"))):
+    padrao = modelo.name.replace("0" * 16, "*")
+    nomes = {x.name for x in modelo.parent.glob(padrao)} | {n for n in nomes_no_frio(modelo.parent) if fnmatch.fnmatchcase(n, padrao)}
+    for tab in (modelo.with_name(n) for n in sorted(nomes)):
         e4, lat = ler_lateral(tab.with_name(tab.name.removesuffix(".tab.json") + ".e4.json")), ler_lateral(tab)
         if e4 and lat and sha256_texto(t := texto_composto(e4[0])) == lat[0].get("texto_sha") \
                 and E8._sha(E8.normalizar_texto(t, titulo)[0]) == sha_lido:
@@ -227,6 +232,88 @@ def gravar_lateral(p: Path, dados: dict) -> str:
     return sha256_bytes(corpo)
 
 
+# 26/12/2026: texto parado sai da VM-2 para o HD2 em pacote por processo (`tools/zelador`). Antes de apagar, o zelador
+# anota o nome neste arquivo, na própria pasta. Quem não acha o texto olha aqui: anotado = traz de volta; não anotado = nunca
+# houve. Custa um `open` só quando o arquivo falta; o caminho de quem existe não muda.
+NO_FRIO = ".no_frio"
+PASTA_DEDUP = "_dedup_imagem"         # leituras de OCR por imagem: vivas, nunca saem para o frio
+
+
+class TextoIndisponivel(Adiado):
+    """O texto existe e está guardado, mas não veio agora. Espera (o job volta à fila), nunca «documento sem texto»."""
+
+
+def nomes_no_frio(pasta: Path) -> set[str]:
+    try:
+        return set((pasta / NO_FRIO).read_text(encoding="utf-8").splitlines())
+    except FileNotFoundError:
+        return set()
+
+
+def anotar_no_frio(pasta: Path, nomes: list[str]) -> None:
+    if novos := sorted(set(nomes) - nomes_no_frio(pasta)):
+        with open(pasta / NO_FRIO, "a", encoding="utf-8") as f:
+            f.write("".join(f"{n}\n" for n in novos))
+            f.flush()
+            os.fsync(f.fileno())
+
+
+def existe_lateral(p: Path) -> bool:
+    return p.exists() or p.name in nomes_no_frio(p.parent)
+
+
+def _repor_aqui(p: Path) -> None:
+    """Traz o texto e os vizinhos do processo de volta ao lugar, pela porta única."""
+    from compliance_agent import armazenamento as AR
+    try:
+        AR.obter(p, restaurar=True)
+    except (OSError, RuntimeError, ValueError, sqlite3.Error) as e:
+        raise TextoIndisponivel(f"{p.parent.name}/{p.name}: texto guardado no frio não voltou agora "
+                                f"({type(e).__name__}: {str(e)[:160]})") from e
+
+
+def corpo_lateral(gravado: str) -> bytes:
+    """Os bytes do lateral gravado no PG, deste disco ou do frio (`.no_frio`). OSError = não está neste nó."""
+    p = lateral_local(gravado)
+    try:
+        return p.read_bytes()
+    except OSError:
+        if p.name not in nomes_no_frio(p.parent):
+            raise
+    _repor_aqui(p)
+    return p.read_bytes()
+
+
+def _repor_na_vm2(alvo: tuple[str, str]) -> None:
+    """Pede à VM-2 que traga o texto de volta ao lugar dela: um download serve a todos os nós."""
+    host, remoto = alvo
+    repo, _, rel = remoto.rpartition("/data/sei_texto/")
+    cmd = (f"cd {shlex.quote(repo)} && PYTHONPATH=. nice .venv/bin/python -m compliance_agent.armazenamento obter "
+           f"\"$PWD\"/{shlex.quote('data/sei_texto/' + rel)} --restaurar")
+    try:
+        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host, cmd],
+                           capture_output=True, text=True, timeout=900)
+    except subprocess.TimeoutExpired as e:
+        raise TextoIndisponivel(f"{rel}: a {host} não trouxe o texto do frio em 900 s") from e
+    if r.returncode != 0:
+        raise TextoIndisponivel(f"{rel}: texto guardado no frio não voltou agora ({host} rc={r.returncode}: "
+                                f"{(r.stderr or '').strip()[-160:]})")
+
+
+def _rsync_lateral(alvo: tuple[str, str], destino: Path):
+    return subprocess.run(["rsync", "--checksum", "--timeout=60", f"{alvo[0]}:{alvo[1]}", str(destino)],
+                          capture_output=True, text=True, timeout=180)
+
+
+def _marca_do_espelho(alvo: tuple[str, str], p: Path) -> bool:
+    """O texto que o espelho não tem está anotado como guardado? Espelho que não responde não é resposta."""
+    r = subprocess.run(["rsync", "--checksum", "--timeout=60", f"{alvo[0]}:{alvo[1].rpartition('/')[0]}/{NO_FRIO}",
+                        str(p.with_name(NO_FRIO))], capture_output=True, text=True, timeout=180)
+    if r.returncode not in (0, 23):                       # 23 = o arquivo não existe lá
+        raise TextoIndisponivel(f"{p.parent.name}/{p.name}: {alvo[0]} não respondeu (rsync rc={r.returncode})")
+    return p.name in nomes_no_frio(p.parent)
+
+
 def renovar_lateral(p: Path, sha: str | None) -> tuple[dict, str] | None:
     """O lateral `p` cujo sha256 é `sha`, buscado no espelho quando a cópia DESTE nó é outra. None = o espelho também não
     a tem. 23/12/2026: outro nó refez o texto, o PG e o espelho mudaram e o it-campo seguiu lendo a cópia velha («não
@@ -236,8 +323,12 @@ def renovar_lateral(p: Path, sha: str | None) -> tuple[dict, str] | None:
         return None
     novo = p.with_name(p.name + f".novo{os.getpid()}")
     try:
-        subprocess.run(["rsync", "--checksum", "--timeout=60", f"{alvo[0]}:{alvo[1]}", str(novo)],
-                       capture_output=True, text=True, timeout=180)
+        _rsync_lateral(alvo, novo)
+        if not novo.exists() and _marca_do_espelho(alvo, p):
+            _repor_na_vm2(alvo)
+            _rsync_lateral(alvo, novo)
+            if not novo.exists():
+                raise TextoIndisponivel(f"{p.parent.name}/{p.name}: voltou do frio na {alvo[0]}, mas não chegou aqui")
         if not novo.exists() or sha256_bytes(novo.read_bytes()) != sha:
             return None
         os.replace(novo, p)
@@ -251,11 +342,16 @@ def ler_lateral(p: Path) -> tuple[dict, str] | None:
         corpo = p.read_bytes()
     except OSError:
         alvo = _espelho_texto(p) if os.environ.get("JFN_NO") != NO_CANONICO else None
-        if not alvo:
-            return None
-        p.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["rsync", "--checksum", "--timeout=60", f"{alvo[0]}:{alvo[1]}", str(p)],
-                       capture_output=True, text=True, timeout=180)
+        if alvo:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            _rsync_lateral(alvo, p)
+            if not p.exists() and p.parent.parent.name != PASTA_DEDUP and _marca_do_espelho(alvo, p):
+                _repor_na_vm2(alvo)
+                _rsync_lateral(alvo, p)
+                if not p.exists():
+                    raise TextoIndisponivel(f"{p.parent.name}/{p.name}: voltou do frio na {alvo[0]}, mas não chegou aqui")
+        elif p.name in nomes_no_frio(p.parent):
+            _repor_aqui(p)
         try:
             corpo = p.read_bytes()
         except OSError:

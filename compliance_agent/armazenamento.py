@@ -150,6 +150,8 @@ CLASSES = {
     "sei_pdf": "reobtivel", "sei_foto": "reobtivel", "sei_cache": "reobtivel", "sei_arvore": "reobtivel",
     "quarentena": "reobtivel", "substituido": "reobtivel", "tse": "reobtivel", "pncp": "reobtivel",
     "receita": "reobtivel", "coleta_cache": "reobtivel",
+    # texto lido pela esteira (E4/E5/E6): refaz-se do PDF, mas custa OCR. Só sai com volta automática (`data/sei_texto`)
+    "sei_texto": "reobtivel",
     # insubstituível
     "backup_db": "insubstituivel", "trabalho": "insubstituivel", "sessao_claude": "insubstituivel",
     "indice": "insubstituivel", "relatorio": "insubstituivel", "midia": "insubstituivel",
@@ -267,6 +269,10 @@ def journal(con: sqlite3.Connection, acao: str, alvo: str, detalhe: str = "", ci
 
 
 # ── rclone (injetável nos testes) ───────────────────────────────────────────────────────────────────────
+class Indisponivel(FileNotFoundError):
+    """O índice conhece o arquivo, mas nenhuma cópia veio agora (HD desligado, rede, cota). NÃO é «não existe»."""
+
+
 class ErroArmazenamento(RuntimeError):
     pass
 
@@ -982,8 +988,9 @@ def unidade_arquivo(p: Path, classe: str, original: Path | None = None, maq: str
 
 
 def unidade_pacote(pasta: Path, arquivos: list[Path], classe: str, tmpdir: Path, ciclo: str,
-                   original_de=None, maq: str | None = None, sufixo: str = "") -> Unidade:
-    """Empacota (tar sem compressão: PDF/JPG já são comprimidos) para não subir 100 mil objetos pequenos."""
+                   original_de=None, maq: str | None = None, sufixo: str = "", gz: bool = False) -> Unidade:
+    """Empacota (tar sem compressão: PDF/JPG já são comprimidos) para não subir 100 mil objetos pequenos. `gz` é para
+    texto: 31,8 MB viraram 6,6 MB em 2,5 s (medido na VM-2, 26/12/2026); quem lê abre os dois do mesmo jeito."""
     maq = maq or maquina()
     original_de = original_de or (lambda p: p)
     orig_pasta = original_de(pasta)
@@ -991,7 +998,7 @@ def unidade_pacote(pasta: Path, arquivos: list[Path], classe: str, tmpdir: Path,
     tmpdir.mkdir(parents=True, exist_ok=True)
     tar_path = tmpdir / (re.sub(r"[^A-Za-z0-9_.-]", "_", base_chave)[-170:] + f"__{ciclo}.tar")
     membros = []
-    with tarfile.open(tar_path, "w", format=tarfile.PAX_FORMAT) as tf:
+    with tarfile.open(tar_path, "w:gz" if gz else "w", format=tarfile.PAX_FORMAT) as tf:
         for f in sorted(arquivos):
             st = f.stat()
             md5, _ = hashes(f)
@@ -1000,7 +1007,7 @@ def unidade_pacote(pasta: Path, arquivos: list[Path], classe: str, tmpdir: Path,
             membros.append(Membro(f, original_de(f), nome, st.st_size, md5, st.st_mtime))
     md5, sha1 = hashes(tar_path)
     # chave estável pelo CONTEÚDO: reenviar uma pasta que não mudou sobrescreve o mesmo objeto (sem duplicar)
-    chave = f"{base_chave}__{md5[:12]}.tar"
+    chave = f"{base_chave}__{md5[:12]}.tar{'.gz' if gz else ''}"
     return Unidade(chave, str(orig_pasta), "pacote", classe, tar_path, membros, tar_path.stat().st_size, md5, sha1)
 
 
@@ -1396,6 +1403,15 @@ def _relativo_ao_repo(p: Path) -> str | None:
     return rel if rel.startswith(ARVORES_ENTRE_NOS) else None
 
 
+TEXTOS = "data/sei_texto/"
+
+
+def _e_texto(p: Path) -> bool:
+    """Texto da esteira: o arquivo é REESCRITO no mesmo nome quando o documento é relido, então só a versão mais nova do
+    índice serve, e quem chama nem sempre tem o sha para conferir."""
+    return (_relativo_ao_repo(p) or "").startswith(TEXTOS)
+
+
 INDICES_VELHOS_S = 6 * 3600
 
 
@@ -1471,14 +1487,21 @@ def _tirar_do_pacote(tar: Path, pedido, irmaos: list, alvo: Path, td: Path) -> P
 def _irmaos_do_pacote(con: sqlite3.Connection, m, alvo: Path) -> list:
     """Membros do mesmo pacote e processo, com o destino de cada um no cache. Só quando o alvo É o cache: um `restaurar`
     no lugar original não espalha arquivo que ninguém pediu. O pedido pode vir com a raiz de outro nó (/home/ubuntu ×
-    /home/iterj): o vizinho entra sob a MESMA raiz do pedido, onde o próximo job vai procurar."""
-    if not m["processo"] or cache_frio() not in alvo.parents:
+    /home/iterj): o vizinho entra sob a MESMA raiz do pedido, onde o próximo job vai procurar. Texto da esteira volta
+    ao lugar com os vizinhos (quem lê um lê o processo), menos o que tem versão mais nova em outro pacote."""
+    texto = _e_texto(alvo)
+    if not m["processo"] or not (texto or cache_frio() in alvo.parents):
         return []
+    velhos = {x[0] for x in con.execute(
+        "SELECT v.caminho FROM membros v JOIN membros n ON n.caminho = v.caminho AND n.chave <> v.chave "
+        "JOIN unidades uv ON uv.chave = v.chave JOIN unidades un ON un.chave = n.chave "
+        "WHERE v.chave = ? AND v.processo = ? AND un.criado_em > uv.criado_em",
+        (m["chave"], m["processo"]))} if texto else set()
     fim = os.path.commonprefix([str(alvo)[::-1], m["caminho"][::-1]])[::-1]
     de, para = m["caminho"][:len(m["caminho"]) - len(fim)], str(alvo)[:len(str(alvo)) - len(fim)]
     return [(x, Path(para + x["caminho"][len(de):])) for x in con.execute(
         "SELECT * FROM membros WHERE chave = ? AND processo = ? AND caminho <> ?",
-        (m["chave"], m["processo"], m["caminho"])) if x["caminho"].startswith(de)]
+        (m["chave"], m["processo"], m["caminho"])) if x["caminho"].startswith(de) and x["caminho"] not in velhos]
 
 
 @contextmanager
@@ -1493,12 +1516,15 @@ def _um_por_pacote(chave: str):
         yield
 
 
-def _baixar_de(db: Path, onde_sql: str, args: tuple, alvo: Path, rc: Rclone, irmaos: list | None = None) -> Path | None:
+def _baixar_de(db: Path, onde_sql: str, args: tuple, alvo: Path, rc: Rclone, irmaos: list | None = None,
+               conhecidos: list | None = None) -> Path | None:
     con = conectar(db)
     try:
         ms = con.execute("SELECT m.*, u.tipo, u.bytes AS ubytes, u.md5 AS umd5, u.sha1 AS usha1 FROM membros m "
                          f"JOIN unidades u USING(chave) WHERE {onde_sql} ORDER BY u.criado_em DESC", args).fetchall()
-        for m in ms:
+        if conhecidos is not None:
+            conhecidos += [m["chave"] for m in ms]
+        for m in ms[:1] if _e_texto(alvo) else ms:
             with _um_por_pacote(m["chave"]) if m["tipo"] == "pacote" else nullcontext():
                 if alvo.exists():                # quem tinha a trava já o tirou do pacote
                     return alvo
@@ -1545,17 +1571,21 @@ def obter(caminho: str | Path, restaurar: bool = False, rc: Rclone | None = None
     if alvo.exists():
         return alvo
     rel = _relativo_ao_repo(p)
+    conhecidos: list[str] = []
     for tentativa in (0, 1):
         if tentativa and not (rel and processo_de(rel) and _indices_velhos() and sincronizar_indices(rc)):
             break
         for db in bancos():
-            if (r := _baixar_de(db, "m.caminho=?", (str(p),), alvo, rc)) is not None:
+            if (r := _baixar_de(db, "m.caminho=?", (str(p),), alvo, rc, conhecidos=conhecidos)) is not None:
                 return r
         proc = processo_de(rel) if rel else None
         if proc:   # pelo índice de processo (LIKE '%…' sozinho varre a tabela: 1,8 s por ausente no índice da VM-1)
             for db in bancos():
-                if (r := _baixar_de(db, "m.processo = ? AND m.caminho LIKE ?", (proc, "%/" + rel), alvo, rc)) is not None:
+                if (r := _baixar_de(db, "m.processo = ? AND m.caminho LIKE ?", (proc, "%/" + rel), alvo, rc,
+                                    conhecidos=conhecidos)) is not None:
                     return r
+    if conhecidos:
+        raise Indisponivel(f"{p}: guardado em {conhecidos[0]}, mas nenhuma cópia veio agora")
     raise FileNotFoundError(f"{p}: não está no disco nem no índice do armazenamento (rode `onde`)")
 
 
@@ -2230,6 +2260,8 @@ def classe_por_caminho(caminho: str) -> str:
         return "backup_db"
     if "/sei_cache/" in c or "/sei_pdfs/" in c:
         return "sei_cache"
+    if "/sei_texto/" in c:
+        return "sei_texto"
     if "/tse_cache/" in c:
         return "tse"
     if any(k in c for k in ("/contasrio/", "/ajovem_folhas/", "/tfe_cache/", "/pcrj_opendata/", "/cge_paineis/")):

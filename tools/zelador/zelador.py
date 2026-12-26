@@ -83,6 +83,8 @@ class Raiz:
     so_backup: bool = False                         # sobe e indexa, mas não apaga o local
     recursivo: bool = True                          # 'arquivos': False = só o 1º nível (as subpastas vão em pacote)
     subpastas: str = "*"                            # 'pastas': só as subpastas que casam (2/12: sei_cache tem estado vivo)
+    relido: bool = False                            # texto que o motor relê (26/12/2026): processo com job na fila não sai, a
+    #                                                 pressão de disco não encurta a idade e cada nome fica em `.no_frio`
     lote_mb: int = 0                                # 'pastas': junta subpastas pequenas num pacote de até N MB (0 = uma por pacote)
 
 
@@ -143,7 +145,7 @@ def pressao(perfil: Perfil) -> float:
 
 
 def idade_minima(raiz: Raiz, disco: float, limite: float = PRESSAO_PCT) -> float:
-    aperta = disco >= limite and A.CLASSES[raiz.classe] == "reobtivel" and not raiz.so_backup
+    aperta = disco >= limite and A.CLASSES[raiz.classe] == "reobtivel" and not raiz.so_backup and not raiz.relido
     return min(raiz.idade_dias, IDADE_PRESSAO_DIAS) if aperta else raiz.idade_dias
 
 
@@ -218,6 +220,11 @@ def perfis() -> dict[str, Perfil]:
                 # 15/12/2026: 36 PDFs íntegros soltos na raiz do cache (7,4 GB, de novembro) não tinham rota
                 Raiz(HOME / "JFN-worker" / "data" / "sei_cache", "sei_pdf", modo="arquivos", idade_dias=2,
                      padrao="INTEGRA_*.pdf", recursivo=False),
+                # 26/12/2026 (dono: «mandar o que precisar pro hd2»): 41 GB de texto, sem rota. Processo inteiro parado há 7
+                # dias e sem job na fila; volta sozinho por `texto.ler_lateral`. Lote pequeno: a volta de UM texto baixa o
+                # pacote. `_dedup_imagem` (leituras por imagem, vivas) não casa com `[0-9]*`.
+                Raiz(HOME / "JFN-worker" / "data" / "sei_texto", "sei_texto", idade_dias=7, subpastas="[0-9]*",
+                     padrao="*.json", lote_mb=30, relido=True),
             ],
             liberar_a_cada_gb=5, aviso_disco_pct=LIMITE_VMS_PCT,
             caches_regeneraveis=[".cache/pip", ".cache/uv", ".npm/_cacache", ".cache/jfn-frio"],
@@ -428,6 +435,29 @@ def _ler_fila(arquivos: list) -> set[str] | None:
     return s
 
 
+TIPOS_QUE_LEEM_TEXTO = ("texto", "ocr", "confirmar_ocr", "arquivar", "fatos", "periciar", "conferir")
+
+
+def pastas_com_job() -> set[str] | None:
+    """Pastas de texto dos processos com job que ainda vai lê-las. None = a fila não respondeu (nada de texto sai): sem
+    abortar o ciclo, porque disco cheio derruba o PG e é aí que o PDF mais precisa sair."""
+    try:
+        import psycopg
+
+        from compliance_agent.aplicacao.estagios import texto as T
+        from compliance_agent.fluxo import fila
+        con = fila.conectar()
+        try:                    # `conferir` guarda o processo em `ref`
+            ps = con.execute("SELECT DISTINCT coalesce(payload->>'processo', payload->>'ref') FROM jobs WHERE tipo = ANY(%s) "
+                             "AND estado NOT IN ('feito', 'cancelado')", (list(TIPOS_QUE_LEEM_TEXTO),)).fetchall()
+        finally:
+            con.close()
+    except (psycopg.Error, RuntimeError, OSError) as e:
+        logger.warning("fila do motor sem resposta, nenhum texto sai: %s", e)
+        return None
+    return {T.caminho_lateral(p, "x", "0", "e4").parent.name for (p,) in ps if p}
+
+
 def vivos(arquivos: list[Path]) -> list[Path]:
     """Os que ainda existem. 22/12/2026: o E7 (`arquivar`) apaga do mesmo cache o que acabou de guardar; UM arquivo que
     sumiu entre a lista e o pacote abortava o ciclo inteiro — em duas noites 145 e 60 GB prontos não saíram do C:."""
@@ -465,7 +495,14 @@ def coletar(c: Ciclo) -> None:
                     continue                    # subpasta: é de outra raiz (modo pastas), não unidade solta
                 grupos.append((f, [f]))
         else:
+            com_job = pastas_com_job() if raiz.relido else set()
+            if com_job is None:
+                c.recusados["fila do motor sem resposta (texto não sai)"] = 1
+                continue
             for sub in sorted(p for p in raiz.caminho.glob(raiz.subpastas) if p.is_dir() and not p.is_symlink()):
+                if sub.name in com_job:
+                    c.recusados["processo com job na fila"] = c.recusados.get("processo com job na fila", 0) + 1
+                    continue
                 try:
                     grupos.append((sub, [f for f in sub.rglob(raiz.padrao) if f.is_file() or f.is_symlink()]))
                 except OSError as exc:      # 2/12: ENOMEM do /mnt/c (9p) numa pasta matava o ciclo inteiro
@@ -574,7 +611,8 @@ def enviar(c: Ciclo) -> None:
                 ass = A.assinatura_de(arquivos, base)
             sufixo = ass[:12] if alvo == raiz.caminho else ""
             direto = None
-            if raiz.modo != "arquivos" and os.environ.get("JFN_PACOTE_DIRETO") == "1":
+            # texto que o motor relê vai pelo caminho comprimido, o único com a volta automática testada
+            if raiz.modo != "arquivos" and not raiz.relido and os.environ.get("JFN_PACOTE_DIRETO") == "1":
                 direto = PD.guardar_pasta(c.con, c.rc, alvo, arquivos, raiz.classe, c.id, raiz.original, sufixo, ass)
             if direto is not None:
                 u, res = direto
@@ -583,7 +621,8 @@ def enviar(c: Ciclo) -> None:
                     orig = raiz.original(alvo) if raiz.original else alvo
                     u = A.unidade_arquivo(alvo, raiz.classe, original=orig)
                 else:
-                    u = A.unidade_pacote(alvo, arquivos, raiz.classe, tmp, c.id, original_de=raiz.original, sufixo=sufixo)
+                    u = A.unidade_pacote(alvo, arquivos, raiz.classe, tmp, c.id, original_de=raiz.original, sufixo=sufixo,
+                                         gz=raiz.relido)
                 u.assinatura = ass
                 res = A.enviar_unidade(c.con, c.rc, u, c.id)
             if not A.vagas_satisfeitas(u.natureza, A.copias_ok(res)):
@@ -612,7 +651,7 @@ def _adotar_repetidos(c: Ciclo, raiz: Raiz, arquivos: list[Path]) -> tuple[list[
     neste ciclo: o índice local passa a apontar para a unidade que já existe e o arquivo é liberado como os demais.
     Devolve (o que ainda precisa subir, bytes adotados). Só re-obtível; cópia que não confere agora ⇒ sobe a daqui."""
     nat = A.CLASSES[raiz.classe]
-    if nat != "reobtivel" or raiz.so_backup:
+    if nat != "reobtivel" or raiz.so_backup or raiz.relido:     # texto do processo fica num pacote só: a volta é um download
         return arquivos, 0
     if c.alheios is None:
         c.alheios = A.indices_alheios()
@@ -665,15 +704,39 @@ def marco(c: Ciclo) -> None:
     c.acoes.append(f"marco: {c.liberado_bytes / 1e9:.1f} GB liberados até aqui · disco {disco_pct(c.perfil.disco_alvo):.0f}%")
 
 
+def apagar_relido(m) -> bool:
+    """Texto pode ser REGRAVADO no mesmo nome por outro nó entre a conferência e o `unlink`: sai do nome primeiro, confere o
+    que saiu e só então apaga; se era versão nova, volta. O nome vai a `.no_frio` antes, para quem o procurar no meio."""
+    from compliance_agent.aplicacao.estagios import texto as T
+    T.anotar_no_frio(m.caminho.parent, [m.caminho.name])
+    saindo = m.caminho.with_name(m.caminho.name + ".saindo")
+    os.replace(m.caminho, saindo)
+    if A.hashes(saindo)[0] != m.md5:
+        if m.caminho.exists():                  # já há outra ainda mais nova no lugar
+            saindo.unlink()
+        else:
+            os.replace(saindo, m.caminho)
+        return False
+    saindo.unlink()
+    return True
+
+
 def liberar(c: Ciclo) -> None:
     pendentes, c.n_liberados = c.enviados[c.n_liberados:], len(c.enviados)
+    com_job = pastas_com_job() if any(r.relido for _, r in pendentes) else set()     # o envio leva horas: a fila andou
     for u, raiz in pendentes:
         if raiz.so_backup:
+            continue
+        if raiz.relido and com_job is None:
+            c.acoes.append(f"fila do motor sem resposta, textos ficam: {u.chave}")
             continue
         if not A.liberado_para_apagar(c.con, u.chave, c.id):
             c.falhar(f"trava: {u.chave} sem as cópias exigidas conferidas neste ciclo")
             return
         for m in u.membros:
+            if raiz.relido and m.caminho.relative_to(raiz.caminho).parts[0] in com_job:
+                c.acoes.append(f"ganhou job na fila, fica: {m.caminho}")
+                continue
             try:
                 st = m.caminho.stat()
                 if st.st_size != m.bytes or st.st_mtime != m.mtime or A.hashes(m.caminho)[0] != m.md5:
@@ -683,7 +746,12 @@ def liberar(c: Ciclo) -> None:
                     c.acoes.append(f"aberto agora, fica: {m.caminho}")
                     continue
                 A.journal(c.con, "apagar_local", str(m.caminho), u.chave, c.id)
-                m.caminho.unlink()
+                if raiz.relido:
+                    if not apagar_relido(m):
+                        c.acoes.append(f"regravado durante a saída, fica: {m.caminho}")
+                        continue
+                else:
+                    m.caminho.unlink()
                 c.con.execute("UPDATE membros SET local_apagado_em=? WHERE chave=? AND caminho=?",
                               (A.agora(), u.chave, str(m.original)))
                 c.con.commit()

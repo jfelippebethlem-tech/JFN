@@ -106,9 +106,8 @@ def _pecas(pg, processo: str) -> list[tuple[str, str, str]]:
             "transformacao t ON t.processo = d.processo AND t.doc_id = d.doc_id AND t.tipo IN ('ocr', %s) WHERE d.processo = %s AND NOT "
             "d.restrito ORDER BY d.doc_id, (t.tipo = 'ocr') DESC, t.id DESC", (T.TIPO_TRANSFORMACAO, processo)).fetchall(),
             key=lambda x: (x[2] or 0, x[0])):
-        arq = T.lateral_local(lateral)
         try:
-            j = json.loads(arq.read_bytes()) if arq else {}
+            j = json.loads(T.corpo_lateral(lateral)) if lateral else {}
         except (OSError, ValueError):
             j = {}
         if texto := (T.QUEBRA.join(j.get("compostas") or []) if tipo == "ocr" else T.texto_composto(j)) if j else "":
@@ -117,12 +116,19 @@ def _pecas(pg, processo: str) -> list[tuple[str, str, str]]:
 
 
 def ler(pg) -> dict[str, int]:
-    """Nenhuma peça legível neste nó = não lido (fica para a próxima), nunca «sem julgamento»."""
+    """Nenhuma peça legível neste nó, ou peça guardada no frio que não voltou = não lido (fica para a próxima), nunca «sem
+    julgamento»."""
+    from compliance_agent.aplicacao.estagios.texto import TextoIndisponivel
     n = {"siga": 0, "ata": 0, "sem julgamento": 0, "sem texto aqui": 0}
     for p, marca in pg.execute(
             "SELECT j.processo, max(t.id) FROM julgamento_sei j JOIN transformacao t ON t.processo = j.processo GROUP BY j.processo, "
             "j.versao, j.marca HAVING j.versao IS DISTINCT FROM %s OR max(t.id) > coalesce(j.marca, 0)", (VERSAO,)).fetchall():
-        pecas = _pecas(pg, p)
+        try:
+            pecas = _pecas(pg, p)
+        except TextoIndisponivel as e:
+            print(f"{p}: {str(e)[:200]}")
+            n["no frio, não voltou"] = n.get("no frio, não voltou", 0) + 1
+            continue
         if not pecas:
             n["sem texto aqui"] += 1
             continue
