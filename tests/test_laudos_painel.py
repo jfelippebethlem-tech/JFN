@@ -16,6 +16,9 @@ LINHA = ("1/2026", None, "INCERTO", "claude-x", "pv3-1", "2026-12-21 10:00:00.1+
 class _Con:
     def __init__(self, linha=LINHA, certame=None, unica=None): self.linha, self.certame, self.unica = linha, certame, unica
     def execute(self, sql, par=()):
+        if "c.resposta" in sql:
+            self.r = []
+            return self
         if "leitura_unica" in sql:
             self.r = [("leitura_unica" if self.unica else None,)] if "to_regclass" in sql else [self.unica]
             return self
@@ -123,3 +126,23 @@ def test_hipotese_nao_esconde_a_pericia_antiga_na_ficha(monkeypatch):
     assert r["global"]["grau"] == 2 and [e["eixo"] for e in r["eixos"]] == ["juridico", "leitura_unica"]
     monkeypatch.setattr(PI, "detalhe", lambda p: {"ok": False, "erro": "sem perícia"})
     assert json.loads(R.api_pericia_integral("1/2026").body)["origem"] == "leitura_unica"
+
+
+def test_valor_contestado_pela_conferencia_sai_marcado_na_ficha():
+    """26/12/2026: o Opus confirmava o laudo com a ressalva «este valor é de outro processo», e a tela seguia mostrando o valor."""
+    laudo = {**LAUDO, "eixos": {"preco": {**LAUDO["eixos"]["preco"], "achados": [
+        {**LAUDO["eixos"]["preco"]["achados"][0], "valor_em_risco": 674319.07}, {"grau": 1, "doc_id": "sei:78", "valor_em_risco": 10.0}]}}}
+    resp = '{"veredito": "confirma", "justificativa": "j", "valores_contestados": [{"doc_id": "sei:77", "valor": 674319.07, "porque": "outro processo, CPF 123.456.789-01"}]}'
+
+    class Con(_Con):
+        def execute(self, sql, par=()):
+            if "c.resposta" in sql:
+                self.r = [("1/2026", resp)]
+                return self
+            super().execute(sql, par)
+            if "SELECT laudo" in sql:
+                self.r = [(laudo,)]
+            return self
+    a, b = next(e for e in LP.detalhe("1/2026", Con(), "sombra")["eixos"] if e["eixo"] == "preco")["achados"]
+    assert a["valor_em_risco"] == 674319.07 and a["valor_contestado"].startswith("outro processo") and "123.456.789-01" not in a["valor_contestado"]
+    assert b["valor_em_risco"] == 10.0 and b["valor_contestado"] is None

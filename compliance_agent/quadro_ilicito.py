@@ -240,7 +240,7 @@ def _tacs(empresas: dict[str, dict], sin: dict[str, dict[str, str]], rotulo: dic
 def listar() -> dict:
     from compliance_agent import assina_pela_empresa
     from compliance_agent.dominio import processo_id as PID
-    from compliance_agent.laudos_painel import _conectar, mascarar_payload, vereditos
+    from compliance_agent.laudos_painel import _conectar, contestacao, contestados, mascarar_payload, vereditos
     from compliance_agent.pessoas_tac import ler_saida
     from compliance_agent.reincidencia import _SQL_LIDOS, credores
     from compliance_agent.rotina_base import DATA
@@ -251,9 +251,11 @@ def listar() -> dict:
         linhas = con.execute(_SQL.format(esq=esq)).fetchall()
         lidos = {PID.chave_processo(r[0]) or r[0] for r in con.execute(_SQL_LIDOS.format(esq=esq)).fetchall()}
         ver = {PID.chave_processo(p) or p: v for p, v in vereditos(con, esq).items()}
+        contra = contestados(con, esq)
     finally:
         con.close()
-    achados = [{**mascarar_payload(a), "processo": PID.chave_processo(p) or p, "pago": float(ob or 0), "modelo": m} for p, m, ob, a in linhas]
+    achados = [{**mascarar_payload(a), "processo": PID.chave_processo(p) or p, "pago": float(ob or 0), "modelo": m,
+                **({"valor_em_risco": None} if contestacao(contra, p, a) else {})} for p, m, ob, a in linhas]
     procs = lidos | {a["processo"] for a in achados}
     fonte = sqlite3.connect(f"file:{DATA / 'compliance.db'}?mode=ro", uri=True, timeout=30)
     try:

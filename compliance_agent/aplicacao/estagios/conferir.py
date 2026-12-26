@@ -43,7 +43,7 @@ from compliance_agent.fluxo.fila import Adiado, Resultado
 TIPO = "conferir"
 VERSAO = "e12-2"                                               # 2: julgamento do Opus ligado
 VERSAO_LAUDO = "e12-3"                                         # 3: laudo inteiro (antes cortado em 60 mil letras); o achado fica na e12-2
-PROMPT_VERSION = "e12-p2"
+PROMPT_VERSION = "e12-p3"                                    # 3: valor em risco à vista e contestado em campo próprio
 TAREFA = "conferencia_e12"
 ALVOS = ("achado", "laudo")
 ESQUEMA_PADRAO = "sombra"
@@ -76,7 +76,10 @@ SISTEMA = ("Você é o conferente independente (E12) do controle externo do Esta
            "Achado com o campo `regra` tem a gravidade fixada por norma da casa: confira se o FATO está provado, "
            "sem rebaixar por causa da nota. "
            'Responda SÓ com JSON: {"veredito": "confirma|rebaixa|diverge", "justificativa": "<até 600 caracteres, '
-           'citando os fatos>", "hipotese_inocente": "<a mais provável ou vazio>"}')
+           'citando os fatos>", "hipotese_inocente": "<a mais provável ou vazio>", '
+           '"valores_contestados": [{"doc_id": "<o do achado>", "valor": <o `valor_em_risco` do achado>, "porque": "<até 160 caracteres>"}]}. '
+           "Em `valores_contestados` entra só o `valor_em_risco` que os fatos não sustentam: conta errada, de outro processo, já explicado ou "
+           "repetido em outro achado (deixe um e conteste os demais). Vale também quando o veredito é 'confirma'; sem nenhum, lista vazia.")
 
 
 class SemCota(Adiado):         # espera conhecida: volta sem gastar tentativa (fila.adiar)
@@ -239,7 +242,8 @@ def corpo_do_laudo(laudo: dict, ref: str) -> dict:
                                    **{k: v for k, v in a.items() if k not in _FORA_DO_ACHADO and v not in (None, "", [])}})
                 elif lista == "achados":
                     demais.append({"eixo": nome, "ponto": a.get("ponto"), "doc_id": a.get("doc_id"),
-                                   "descricao": str(a.get("descricao") or "")[:300]})
+                                   "descricao": str(a.get("descricao") or "")[:300],
+                                   **({"valor_em_risco": a["valor_em_risco"]} if a.get("valor_em_risco") else {})})
                 else:
                     reaproveitados += 1
     corpo = {"processo": ref, **{k: laudo.get(k) for k in ("grau_global", "estado_global", "cobertura")},
@@ -278,6 +282,17 @@ def analisar_resposta(texto: str | None) -> dict | None:
     v, j = str(d.get("veredito") or "").strip().lower(), str(d.get("justificativa") or "").strip()
     return {"veredito": v, "justificativa": j[:600], "hipotese_inocente": str(d.get("hipotese_inocente") or "")[:300]} \
         if v in VEREDITOS and j else None
+
+
+def valores_contestados(texto: str | None) -> dict[tuple[str, float], str]:
+    """{(doc_id, valor em risco): porquê} do que o conferente contestou, mesmo confirmando o laudo. Sem número ou sem motivo não vale. Puro."""
+    m = re.search(r"\{.*\}", str(texto or ""), re.S)
+    try:
+        xs = json.loads(m.group(0)).get("valores_contestados") if m else None
+    except ValueError:
+        return {}
+    return {(str(x.get("doc_id") or ""), round(float(x["valor"]), 2)): str(x["porque"])[:160] for x in (xs if isinstance(xs, list) else [])
+            if isinstance(x, dict) and isinstance(x.get("valor"), (int, float)) and x.get("porque")}
 
 
 def _base(modelo: str | None) -> str:

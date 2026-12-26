@@ -122,21 +122,55 @@ def ler_caches() -> dict[str, dict]:
     return out
 
 
+MEMORIA_TEXTOS = pathlib.Path(os.environ.get("JFN_SEI_MEMORIA_TEXTOS", "data/_sei_inventario_textos.json"))
+
+
+def _marca(p: pathlib.Path) -> int:
+    """Última mudança da pasta: ela, `texto/` e os arquivos soltos (o manifesto é regravado a cada captura)."""
+    with os.scandir(p) as it:
+        return max([p.stat().st_mtime_ns, *(e.stat().st_mtime_ns for e in it)])
+
+
 def textos_locais() -> set[str]:
     """Processos com pelo menos um documento que VEIO com texto (régua única `manifesto_norm.conferir_documentos`).
 
     Existir `.txt` não é ter texto: o arquivo pode ter só a etiqueta que nós escrevemos, ou ser sobra de captura
-    anterior que o manifesto não declara. Pasta sem manifest legível segue pelo critério antigo (há `.txt`)."""
+    anterior que o manifesto não declara. Pasta sem manifest legível segue pelo critério antigo (há `.txt`).
+    26/12/2026: só confere de novo a pasta que mudou; a memória é gravada no caminho, para a nova tentativa não recomeçar do zero."""
     from compliance_agent.sei import manifesto_norm
     if not ACERVO.is_dir():
         return set()
-    out = set()
+    try:
+        antes = json.loads(MEMORIA_TEXTOS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        antes = {}
+    memoria: dict[str, list] = {}
+
+    def gravar(d: dict) -> None:
+        tmp = MEMORIA_TEXTOS.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d), encoding="utf-8")
+        os.replace(tmp, MEMORIA_TEXTOS)
+
+    out, relidas = set(), 0
     for p in ACERVO.iterdir():
-        if not (p.is_dir() and (p / "texto").is_dir() and any((p / "texto").glob("*.txt"))):
+        if not (p.is_dir() and (p / "texto").is_dir()):
             continue
-        conf = manifesto_norm.conferir_documentos(p)
-        if conf.get("motivo") == "sem manifest legível" or conf["com_texto"] > 0:
+        marca = _marca(p)
+        lembrada = antes.get(p.name)
+        if lembrada and lembrada[0] == marca:
+            tem = lembrada[1]
+        else:
+            tem = any((p / "texto").glob("*.txt"))
+            if tem:
+                conf = manifesto_norm.conferir_documentos(p)
+                tem = conf.get("motivo") == "sem manifest legível" or conf["com_texto"] > 0
+            relidas += 1
+        memoria[p.name] = [marca, bool(tem)]
+        if tem:
             out.add(so_digitos(p.name))
+        if relidas and relidas % 500 == 0 and memoria[p.name] != lembrada:
+            gravar({**antes, **memoria})
+    gravar(memoria)
     return out
 
 

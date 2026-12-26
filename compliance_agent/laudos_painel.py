@@ -19,7 +19,7 @@ _PONTO = {"conforme": "atende", "desconforme": "nao_atende", "nao_se_aplica": "n
 REBAIXADO = "LAUDO · REBAIXADO NA CONFERÊNCIA"
 CONTRA = ("rebaixa", "diverge")       # vereditos da conferência que tiram o laudo dos «conferidos» e o achado dos «graves»
 # a última conferência de cada laudo; só vale se for posterior a ele (o laudo refeito ainda não foi conferido)
-_CONF = ("(SELECT DISTINCT ON (ref) ref, em, veredito, motivo FROM \"{esq}\".conferencia_e12 WHERE alvo = 'laudo' AND estado = 'CONFERIDO' "
+_CONF = ("(SELECT DISTINCT ON (ref) ref, em, veredito, motivo, resposta FROM \"{esq}\".conferencia_e12 WHERE alvo = 'laudo' AND estado = 'CONFERIDO' "
          "ORDER BY ref, em DESC) c")
 # a agregação fica no PG: os laudos vigentes somam ~44 MB de JSON
 _LIDO = "coalesce((l.cobertura->>'docs_julgados')::int, 0) > 0"
@@ -57,6 +57,20 @@ def vereditos(con, esq: str) -> dict[str, tuple[str, str]]:
     linhas = con.execute(f'SELECT l.processo, c.veredito, c.motivo FROM "{esq}".laudos_v2 l JOIN {_CONF.format(esq=esq)} ON c.ref = l.processo '
                          "WHERE l.vigente AND c.em >= l.criado_em AND c.veredito IS NOT NULL").fetchall()
     return {p: (v, mascarar_payload(m)) for p, v, m in linhas}
+
+
+def contestados(con, esq: str, processo: str | None = None) -> dict[tuple[str, str, float], str]:
+    """{(processo, doc_id, valor em risco): porquê} que a conferência vigente contestou (26/12/2026)."""
+    from compliance_agent.aplicacao.estagios.conferir import valores_contestados
+    linhas = con.execute(f'SELECT l.processo, c.resposta FROM "{esq}".laudos_v2 l JOIN {_CONF.format(esq=esq)} ON c.ref = l.processo '
+                         "WHERE l.vigente AND c.em >= l.criado_em AND c.resposta LIKE '%%valores_contestados%%'"
+                         + (" AND l.processo = %s" if processo else ""), (processo,) if processo else ()).fetchall()
+    return {(p, d, v): mascarar_payload(porque) for p, r in linhas for (d, v), porque in valores_contestados(r).items()}
+
+
+def contestacao(contra: dict, processo: str, a: dict) -> str | None:
+    v = a.get("valor_em_risco")
+    return contra.get((processo, str(a.get("doc_id") or ""), round(float(v), 2))) if isinstance(v, (int, float)) else None
 
 
 def listar(con=None, esq: str | None = None) -> list[dict]:
@@ -227,6 +241,7 @@ def detalhe(processo: str, con=None, esq: str | None = None) -> dict | None:
         hist = con.execute(f'SELECT versao, grau_global, modelo, vigente, prompt_version, criado_em::text FROM "{esq}".laudos_v2 '
                            "WHERE processo = %s ORDER BY id DESC LIMIT 50", (processo,)).fetchall()
         certame = _certame(con, processo)
+        contra = contestados(con, esq, processo)
     finally:
         if proprio:
             con.close()
@@ -236,7 +251,7 @@ def detalhe(processo: str, con=None, esq: str | None = None) -> dict | None:
         e, d = laudo["eixos"][nome], defs.get(nome, {})
         textos = {p["id"]: p["texto"] for p in d.get("pontos", ())}
         eixos.append({"eixo": nome, "grau": _grau(e), "estado": e.get("estado"), "motivo": e.get("motivo"), "pergunta": d.get("pergunta"),
-                      "fundamento": d.get("base"), "achados": [_achado(a) for a in e.get("achados") or []],
+                      "fundamento": d.get("base"), "achados": [{**_achado(a), "valor_contestado": contestacao(contra, processo, a)} for a in e.get("achados") or []],
                       "pontos": {textos.get(k, k): {"status": _PONTO.get(v, v)} for k, v in (e.get("pontos") or {}).items()},
                       "lacunas": e.get("lacunas") or [], "diligencias": e.get("diligencias") or []})
     if certame:

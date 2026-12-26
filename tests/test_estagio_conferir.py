@@ -335,3 +335,18 @@ def test_versao_nova_refaz_so_a_conferencia_de_laudo(monkeypatch):
 
 def test_nota_fixada_por_regra_nao_e_rebaixada_pela_nota():
     assert "sem rebaixar por causa da nota" in C.SISTEMA
+
+
+def test_valor_em_risco_chega_ao_conferente_e_a_contestacao_volta():
+    """26/12/2026: o resumo do achado de grau 1 (25/12) perdeu o `valor_em_risco`; 699 valores de 146 laudos passaram sem o conferente ver,
+    e o que ele contestava no texto («não somar», «é de outro processo») não chegava ao painel."""
+    l = _laudo_longo(2)
+    l["eixos"]["execucao"]["achados"][0]["valor_em_risco"] = 1234.5
+    demais = _item_do_prompt(C.montar_prompt({"alvo": "laudo", "ref": "p", "laudo": l}, ["valor"]))["demais_achados_resumidos"]
+    assert demais[0]["valor_em_risco"] == 1234.5 and "valor_em_risco" not in demais[1]
+    assert "valores_contestados" in C.SISTEMA
+    r = ('{"veredito": "confirma", "justificativa": "ok", "valores_contestados": [{"doc_id": "sei:7", "valor": 674319.07, "porque": "é de outro '
+         'processo"}, {"doc_id": "sei:8", "valor": "ilegível", "porque": "x"}, {"doc_id": "sei:9", "valor": 5}, "lixo"]}')
+    assert C.analisar_resposta(r)["veredito"] == "confirma"
+    assert C.valores_contestados(r) == {("sei:7", 674319.07): "é de outro processo"}      # sem número ou sem motivo não vale
+    assert C.valores_contestados("sem json") == {} == C.valores_contestados(None) == C.valores_contestados('{"veredito": "confirma"}')
