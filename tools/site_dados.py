@@ -176,8 +176,10 @@ def sistema() -> dict:
         return {k: _n(None, FONTE_MOTOR, motivo, "INDISPONIVEL") for k in ("jobs_24h", "quarentena", "fila_ocr")} | {
             "saude": _n(None, FONTE_MOTOR, motivo, "INDISPONIVEL"), "nos": [], "estagios": []}
     try:
-        feitos = con.execute("SELECT count(*) FROM jobs WHERE estado = 'feito' AND concluido_em > now() - interval "
-                             "'24 hours'").fetchone()[0]
+        # uma contagem por índice: numa consulta só, o banco varria 2,7 mi de linhas (3 ao mesmo tempo paravam o disco da VM-2, 25/12/2026)
+        feitos_tipo = con.execute("SELECT tipo, count(*) FROM jobs WHERE estado = 'feito' AND concluido_em > now() - interval '24 hours' "
+                                  "GROUP BY tipo").fetchall()
+        feitos = sum(n for _, n in feitos_tipo)
         # restrito no SEI é resultado declarado (vai a ofício), não falha: 3.682 deles escondiam 154 falhas (23/12/2026)
         fora, quar = con.execute("SELECT count(*) FILTER (WHERE erro_resumo LIKE '[fora_de_alcance]%%'), count(*) FILTER (WHERE "
                                  "erro_resumo IS NULL OR erro_resumo NOT LIKE '[fora_de_alcance]%%') FROM jobs WHERE estado = 'quarentena'").fetchone()
@@ -185,10 +187,12 @@ def sistema() -> dict:
         g = grafo.carregar()
         sd = planejador.saude(con, tuple(g.nos), g.grafo_planejador(), g.terminais(), g.dividas())
         nos = [r[0] for r in con.execute("SELECT no FROM nos WHERE heartbeat_em > now() - interval '5 minutes' ORDER BY no")]
-        por_tipo = con.execute(
-            "SELECT tipo, count(*) FILTER (WHERE estado = 'feito' AND concluido_em > now() - interval '24 hours'), "
-            "count(*) FILTER (WHERE estado IN ('fila', 'reservado')), count(*) FILTER (WHERE estado = 'quarentena' "
-            "AND (erro_resumo IS NULL OR erro_resumo NOT LIKE '[fora_de_alcance]%%')) FROM jobs GROUP BY tipo").fetchall()
+        por_tipo = [(t, n, 0, 0) for t, n in feitos_tipo]
+        por_tipo += [(t, 0, n, 0) for t, n in con.execute(
+            "SELECT tipo, count(*) FROM jobs WHERE estado IN ('fila', 'reservado') GROUP BY tipo")]
+        por_tipo += [(t, 0, 0, n) for t, n in con.execute(
+            "SELECT tipo, count(*) FROM jobs WHERE estado = 'quarentena' AND (erro_resumo IS NULL OR erro_resumo NOT LIKE "
+            "'[fora_de_alcance]%%') GROUP BY tipo")]
         esteira = estagios_da_esteira(g.estagios, {n: r.estagio for n, r in g.rotinas.items()}, por_tipo)
     finally:
         con.close()
