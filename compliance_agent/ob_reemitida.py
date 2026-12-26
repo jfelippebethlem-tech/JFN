@@ -7,6 +7,12 @@ valor e processo já confirmada ('Processado e Pago' / 'Enviado Manualmente'): �
 somar as duas conta em dobro. Medido em 19/11/2026: 123 OB · R$ 19.653.969,33 com o mesmo processo (608 · R$ 67,44 mi sem exigir o processo) de 33.920 'Enviado ao Banco',
 R$ 5,33 bi); ex.: UG 070100, 2021OB01446 R$ 17.461.575,28 em 29/12/2021 → 2021OB01486 em 30/12/2021, mesmo processo.
 
+26/12/2026, duas falhas consertadas:
+- `processo` está vazio em toda OB de 2016 a 2023 (630 mil Contabilizadas); exigir processo igual calou a regra e a tabela
+  caiu de 123 para 51 OB, com o próprio exemplo acima de volta à soma. Sem processo nos dois lados vale a mesma competência.
+- 1ª 'Processado e Pago' com guia de devolução (GD) e 2ª igual de regularização ('OB já encaminhada ao banco' ou 'Paga
+  por ofício'): é a mesma despesa. Mesma competência, ou até 10 dias quando o valor só aparece nesse par.
+
 A tabela `ob_reemitida` (ob, ug) é lida por `cruzamentos_intel._ob_paga` (NOT EXISTS) — sem a tabela, regra antiga.
 CLI: python -m compliance_agent.ob_reemitida  (recalcula; derivado `ob_reemitida` da propagação, depois da coleta)
 """
@@ -16,32 +22,73 @@ import json
 import os
 import sqlite3
 import sys
+from datetime import date
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
 JANELA_DIAS = 10
 _PAGA_CONFIRMADA = ("Processado e Pago", "Enviado Manualmente")
+_REGULARIZACAO = ("OB já encaminhada ao banco", "Paga por ofício")
 
 
-def _j(a: str) -> str:
-    return (f"julianday(substr({a}.data_emissao,7,4)||'-'||substr({a}.data_emissao,4,2)||'-'||"
-            f"substr({a}.data_emissao,1,2))")
+def _dia(data: str | None) -> date | None:
+    try:
+        return date(int(data[6:10]), int(data[3:5]), int(data[:2]))
+    except (TypeError, ValueError):
+        return None
+
+
+def _e_reemissao(a: dict, p: dict, unico: bool, janela: int) -> bool:
+    """`p` é a reemissão de `a` (mesmo credor, UG e valor já garantidos)?"""
+    if p["numero_ob"] == a["numero_ob"] or not (a["dia"] and p["dia"]):
+        return False
+    dias = (p["dia"] - a["dia"]).days
+    mesma_comp = bool(a["competencia"]) and a["competencia"] == p["competencia"]
+    regularizada = p["tipo_regularizacao"] in _REGULARIZACAO
+    if a["devolvida"]:           # 1ª com guia de devolução: só a regularização a substitui, no mesmo exercício
+        return (regularizada and dias >= 0 and a["numero_ob"][:4] == p["numero_ob"][:4]
+                and (mesma_comp or (unico and dias <= janela)))
+    if not (0 < dias <= janela or (dias == 0 and regularizada)):
+        return False
+    if a["processo"] or p["processo"]:
+        return dias > 0 and a["processo"] == p["processo"]
+    return mesma_comp            # 2016–2023: a base não tem processo em nenhuma OB
 
 
 def calcular(con: sqlite3.Connection, janela: int = JANELA_DIAS) -> list[tuple[str, str, float]]:
-    """[(numero_ob, ug, valor)] das 'Enviado ao Banco' com reemissão paga no mesmo credor/UG/valor/processo."""
-    con.execute("DROP TABLE IF EXISTS temp._env")
-    con.execute(f"""CREATE TEMP TABLE _env AS SELECT numero_ob, ug_emitente, credor, valor, processo, {_j('a')} j
-        FROM ob_orcamentaria_siafe a WHERE a.status='Contabilizado' AND a.status_envio='Enviado ao Banco'
-        AND COALESCE(a.numero_ob,'')<>'' AND COALESCE(a.processo,'')<>'' AND a.valor>0""")
-    con.execute("DROP TABLE IF EXISTS temp._pag")
-    con.execute(f"""CREATE TEMP TABLE _pag AS SELECT numero_ob, ug_emitente, credor, valor, processo, {_j('b')} j
-        FROM ob_orcamentaria_siafe b WHERE b.status='Contabilizado' AND b.status_envio IN (?,?)
-        AND (b.credor, b.ug_emitente, b.valor) IN (SELECT credor, ug_emitente, valor FROM temp._env)""", _PAGA_CONFIRMADA)
-    con.execute("CREATE INDEX temp._ipag ON _pag(credor, ug_emitente, valor)")
-    return con.execute("""SELECT DISTINCT e.numero_ob, e.ug_emitente, e.valor FROM temp._env e WHERE EXISTS (
-        SELECT 1 FROM temp._pag p WHERE p.credor=e.credor AND p.ug_emitente=e.ug_emitente AND p.valor=e.valor
-        AND p.processo=e.processo AND p.numero_ob<>e.numero_ob AND p.j>e.j AND p.j-e.j<=?)""", (janela,)).fetchall()
+    """[(numero_ob, ug, valor)] das OB substituídas por outra que pagou a mesma despesa; cada paga substitui uma só."""
+    cols = {r[1] for r in con.execute("PRAGMA table_info(ob_orcamentaria_siafe)")}
+    c = {k: f"COALESCE({k},'')" if k in cols else "''" for k in ("processo", "competencia", "gd", "tipo_regularizacao")}
+    base = (f"SELECT numero_ob, ug_emitente, credor, valor, data_emissao, status_envio, {c['processo']} processo, "
+            f"{c['competencia']} competencia, {c['gd']} gd, {c['tipo_regularizacao']} tipo_regularizacao "
+            "FROM ob_orcamentaria_siafe WHERE status='Contabilizado' AND valor>0 AND COALESCE(numero_ob,'')<>''")
+    primeira = (f"(status_envio='Enviado ao Banco' OR (status_envio='Processado e Pago' AND {c['gd']}<>'' "
+                f"AND {c['tipo_regularizacao']}=''))")
+    con.execute("DROP TABLE IF EXISTS temp._prim")
+    con.execute(f"CREATE TEMP TABLE _prim AS {base} AND {primeira}")
+    con.execute("CREATE INDEX temp._iprim ON _prim(credor, ug_emitente, valor)")
+    cur = con.execute(f"{base} AND EXISTS (SELECT 1 FROM temp._prim x WHERE x.credor=ob_orcamentaria_siafe.credor "
+                      "AND x.ug_emitente=ob_orcamentaria_siafe.ug_emitente AND x.valor=ob_orcamentaria_siafe.valor)")
+    nomes = [d[0] for d in cur.description]
+    grupos: dict[tuple, dict[str, dict]] = {}
+    for linha in cur:
+        o = dict(zip(nomes, linha))
+        o["dia"] = _dia(o["data_emissao"])
+        o["devolvida"] = bool(o["status_envio"] == "Processado e Pago" and o["gd"] and not o["tipo_regularizacao"])
+        grupos.setdefault((o["credor"], o["ug_emitente"], o["valor"]), {})[o["numero_ob"]] = o
+    fora = []
+    for (_, ug, valor), obs in grupos.items():
+        ordem = sorted(obs.values(), key=lambda o: (o["dia"] or date.min, o["numero_ob"]))
+        pagas = [o for o in ordem if o["status_envio"] in _PAGA_CONFIRMADA and not o["devolvida"]]
+        for a in ordem:
+            if not (a["devolvida"] or a["status_envio"] == "Enviado ao Banco"):
+                continue
+            unico = sum(o["numero_ob"][:4] == a["numero_ob"][:4] for o in ordem) == 2
+            cand = [p for p in pagas if _e_reemissao(a, p, unico, janela)]
+            if cand:
+                pagas.remove(cand[0])
+                fora.append((a["numero_ob"], ug, valor))
+    return fora
 
 
 def gravar(db: Path | None = None) -> dict:

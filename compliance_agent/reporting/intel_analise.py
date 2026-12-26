@@ -114,11 +114,12 @@ def _anomalias_fornecedor(cnpj: str, limiar: float = 0.70, limite: int = 10) -> 
     if len(cnpj) != 14:
         return out
     try:
+        from compliance_agent.dominio.pagamento import ob_paga_sql
         con = sqlite3.connect(f"file:{_DB}?mode=ro", uri=True)
         try:
             # OB paga do SIAFE (24/11/2026: o modelo passou a `ob_anomaly_siafe`, chave = PK do SIAFE)
             j = ("FROM ob_anomaly_siafe a JOIN ob_orcamentaria_siafe o ON o.numero_ob=a.numero_ob "
-                 "AND o.ug_emitente=a.ug AND o.exercicio=a.exercicio WHERE o.credor=?")
+                 f"AND o.ug_emitente=a.ug AND o.exercicio=a.exercicio WHERE {ob_paga_sql(con, 'o')} AND o.credor=?")
             tot = con.execute(f"SELECT COUNT(*) {j}", (cnpj,)).fetchone()[0]
             if not tot:
                 return out

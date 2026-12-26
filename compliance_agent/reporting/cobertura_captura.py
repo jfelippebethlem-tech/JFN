@@ -208,11 +208,12 @@ def medir(*, db: str | Path | None = None, acervo: Path | None = None) -> dict[s
                     "restricao": _restricao_por_unidade(caminho, base),
                     "motivo": ("`ob_orcamentaria_siafe` ausente — sem a fonte canônica de "
                                "pagamento não se afirma quanto do dinheiro está fora do alcance")}
-        # universo: processos SEI com OB paga (Contabilizado); o resto é empenho/cancelado
+        # universo: processos SEI com OB paga (régua `_ob_paga`); o resto é empenho/cancelado
+        from compliance_agent.cruzamentos_intel import _ob_paga
         universo, pago = con.execute(
             "SELECT COUNT(DISTINCT processo), ROUND(COALESCE(SUM(valor), 0), 2) "
             "FROM ob_orcamentaria_siafe "
-            "WHERE processo LIKE 'SEI-%/%/20%' AND status='Contabilizado'").fetchone()
+            f"WHERE processo LIKE 'SEI-%/%/20%' AND {_ob_paga(con)}").fetchone()
     finally:
         con.close()
 

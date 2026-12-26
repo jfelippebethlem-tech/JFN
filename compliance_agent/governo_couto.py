@@ -322,6 +322,7 @@ _OB_ISO = "substr(data_emissao,7,4)||'-'||substr(data_emissao,4,2)||'-'||substr(
 def _execucao(con: sqlite3.Connection, con_ab: sqlite3.Connection | None) -> dict:
     """UMA varredura por exercício (a VM tem 2 vCPU): agrupa por UG × credor × status e agrega em Python."""
     from compliance_agent.comissao_orcamento import nomes_orgao, ug_para_orgao
+    from compliance_agent.dominio.pagamento import ob_paga_sql
     ano = int(INICIO[:4])
     # Verificação de 13/11/2026: a OB devolvida pelo banco segue 'Contabilizado' com status_envio 'Erro no
     # Pagamento', e a coleta deixou linhas sem número de OB que repetem uma OB numerada. Nenhuma das duas é
@@ -331,6 +332,7 @@ def _execucao(con: sqlite3.Connection, con_ab: sqlite3.Connection | None) -> dic
     st_ef = (f"CASE WHEN status='Contabilizado' AND {env}='Erro no Pagamento' THEN 'Devolvida pelo banco (erro no "
              f"pagamento)' WHEN status='Contabilizado' AND {env}='Aguardando Envio' AND coalesce(numero_ob,'')>='2026OB' "
              "THEN 'Ainda não enviada ao banco' WHEN status='Contabilizado' AND trim(coalesce(numero_ob,''))='' THEN 'Linha sem número de OB' "
+             f"WHEN status='Contabilizado' AND NOT ({ob_paga_sql(con)}) THEN 'Reemitida ou complementar (paga por outra OB)' "
              "ELSE status END")
     grupos = con.execute(
         f"SELECT ug_emitente, credor, MAX(nome_credor), {st_ef}, COUNT(*), SUM(valor), MAX({_OB_ISO}), MAX(coletado_em) "

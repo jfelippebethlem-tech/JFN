@@ -260,10 +260,13 @@ def _iter_ob(con: sqlite3.Connection, ano: int):
     c_env = "status_envio" if "status_envio" in cols else "''"
     c_tipo = "tipo_ob" if "tipo_ob" in cols else "''"
     c_cred = "credor" if "credor" in cols else "''"
+    # régua única do pago; a devolvida pelo banco e a linha sem número seguem lidas porque são contadas à parte abaixo
+    from compliance_agent.dominio.pagamento import ob_paga_sql
     devolvido = devolvido_por_ob(con)            # {} sem a tabela `gd_siafe`: vale a regra de piso
     for ug, num, data, tipo, valor, gd, env, credor in con.execute(
             f"SELECT ug_emitente, numero_ob, data_emissao, {c_tipo}, valor, {c_gd}, {c_env}, {c_cred} "
-            "FROM ob_orcamentaria_siafe WHERE exercicio=? AND status='Contabilizado'", (ano,)):
+            f"FROM ob_orcamentaria_siafe WHERE exercicio=? AND (({ob_paga_sql(con)}) OR (status='Contabilizado' AND "
+            f"({c_env}='Erro no Pagamento' OR trim(coalesce(numero_ob,''))='')))", (ano,)):
         valor = float(valor or 0)
         num = str(num or "").strip()
         if not num:                              # linha-fantasma da coleta: repete uma OB numerada — fora

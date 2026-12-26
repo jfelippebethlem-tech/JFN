@@ -147,7 +147,7 @@ def _siafe(tmp_path, n=3, mesmo_processo=False):
     con = sqlite3.connect(db)
     con.execute("CREATE TABLE ob_orcamentaria_siafe (exercicio INT, ug_emitente TEXT, credor TEXT, nome_credor TEXT, "
                 "data_emissao TEXT, valor REAL, processo TEXT, numero_ob TEXT, status TEXT)")
-    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (2025,'294200',?,?,?,?,?,?,'Pago')",
+    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (2025,'294200',?,?,?,?,?,?,'Contabilizado')",
                     [(PRIVADO, "ACME SERVICOS LTDA", f"2025-03-{i + 1:02d}", 40_000.0,
                       "P1" if mesmo_processo else f"P{i}", f"2025OB{i}") for i in range(n)])
     con.commit()

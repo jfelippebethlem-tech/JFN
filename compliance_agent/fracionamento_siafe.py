@@ -161,7 +161,8 @@ def triagem(con: sqlite3.Connection, *, exercicio: int, tipo: str = "compras",
     honesta do que a fonte NÃO permite afirmar."""
     con.row_factory = sqlite3.Row
     cols = {r[1] for r in con.execute("PRAGMA table_info(ob_orcamentaria_siafe)")}
-    sql = ("SELECT ug_emitente, credor, nome_credor, data_emissao, valor, processo, numero_ob, status"
+    from compliance_agent.dominio.pagamento import ob_paga_sql   # devolvida pelo banco, reemitida e complementar não somam
+    sql = (f"SELECT ug_emitente, credor, nome_credor, data_emissao, valor, processo, numero_ob, ({ob_paga_sql(con)}) AS paga"
            + (", nl" if "nl" in cols else ", NULL AS nl") + " FROM ob_orcamentaria_siafe WHERE exercicio = ?")
     params: list = [exercicio]
     if limite_ug:
@@ -173,7 +174,7 @@ def triagem(con: sqlite3.Connection, *, exercicio: int, tipo: str = "compras",
     grupos: dict[tuple, list[dict]] = {}
     desc_status = desc_credor = desc_natureza = 0
     for r in linhas:
-        if not _pago(r["status"]):
+        if not r["paga"]:
             desc_status += 1
             continue
         nome = (r["nome_credor"] or "").strip()

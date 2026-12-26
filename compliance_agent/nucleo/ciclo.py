@@ -51,12 +51,15 @@ def _paginar(session, filtro: str, params: dict):
     """Cursor por (valor desc, rowid desc) — página a página, SEM teto: quem para é o consumidor, ao achar
     `limite` OBs novas. O teto fixo (`.limit(limite*3)`) cortava ANTES do filtro do já periciado."""
     from sqlalchemy import text
+
+    from compliance_agent.dominio.pagamento import ob_paga_sql
+    paga = ob_paga_sql(session.connection().connection.driver_connection)
     ultimo = None
     while True:
         cond = "" if ultimo is None else " AND (valor < :uv OR (valor = :uv AND rowid < :ur))"
         rows = session.execute(text(
             "SELECT rowid, numero_ob, ug_emitente, exercicio, data_emissao, credor, nome_credor, processo, valor "
-            "FROM ob_orcamentaria_siafe WHERE status LIKE 'contabiliz%' AND valor IS NOT NULL AND "
+            f"FROM ob_orcamentaria_siafe WHERE {paga} AND valor IS NOT NULL AND "
             + filtro + cond + " ORDER BY valor DESC, rowid DESC LIMIT :pag"),
             {**params, "pag": _PAGINA, **({} if ultimo is None else {"uv": ultimo[0], "ur": ultimo[1]})}).fetchall()
         if not rows:

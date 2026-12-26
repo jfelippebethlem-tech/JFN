@@ -204,10 +204,10 @@ def test_paridade_bombeiros_fila_antiga(indice, fonte):
 BOMB_2026 = (121, 72601.0)          # as 121 OB de abril/2026 dos bombeiros também são do período Couto
 
 
-def test_paridade_couto_diferenca_e_exatamente_complementar_mais_reemitida(indice, fonte):
+def test_paridade_couto_usa_a_mesma_regua_do_pago(indice, fonte):
     r = P.couto(_cfg(indice, ["couto"])["couto"], fonte)
-    # antigo (governo_couto._execucao): C1 + C2 (complementar) + C3 (reemitida); devolvida, sem número e 22/03 fora
-    assert r["antigo"] == {"n_obs": BOMB_2026[0] + 3, "pago": BOMB_2026[1] + 1500.0}
+    # os dois lados (governo_couto._execucao e a lente) contam só C1: complementar, reemitida, devolvida e 22/03 fora
+    assert r["antigo"] == {"n_obs": BOMB_2026[0] + 1, "pago": BOMB_2026[1] + 1000.0}
     assert r["novo"] == {"n_obs": BOMB_2026[0] + 1, "pago": BOMB_2026[1] + 1000.0}
     d = r["diferencas"]
     assert d["pagamento_complementar"] == {"n": 1, "valor": 200.0, "causa": d["pagamento_complementar"]["causa"]}

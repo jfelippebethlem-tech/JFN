@@ -88,8 +88,8 @@ def couto(lente: L.Lente, fonte: sqlite3.Connection) -> dict:
                                  (lente.desde, int(lente.desde[:4]))).fetchone()[0]
     dn = (antigo.get("n_obs") or 0) - novo["obs_pagas"]
     dv = round((antigo.get("pago") or 0.0) - novo["valor_pago"], 2)
-    explicado_n = int(comp[0] or 0) + int(reem[0] or 0)
-    explicado_v = round(float(comp[1] or 0.0) + float(reem[1] or 0.0), 2)
+    # 26/12/2026: `_execucao` passou à régua única; complementar e reemitida saem dos DOIS lados e só informam o volume
+    explicado_n, explicado_v = 0, 0.0
     return {"lente": lente.nome, "antigo": {"n_obs": antigo.get("n_obs"), "pago": antigo.get("pago")},
             "novo": {"n_obs": novo["obs_pagas"], "pago": novo["valor_pago"]},
             "contido": dn == explicado_n and abs(dv - explicado_v) < 0.01,

@@ -212,9 +212,10 @@ def sweep(min_obs: int = 6, limit: int | None = None, ugs: list[str] | None = No
     if ugs:
         filtro_ug = f" AND ug_emitente IN ({','.join('?' * len(ugs))})"
         params = list(ugs)
-    # só OB efetivamente paga (status contabilizado) — exclui anulada/excluída/não-contab que inflavam o ranking
+    # só OB efetivamente paga (régua `_ob_paga`): anulada, devolvida pelo banco e reemitida inflavam o ranking
+    from compliance_agent.cruzamentos_intel import _ob_paga
     pares = c.execute(f"""SELECT credor,ug_emitente,COUNT(*) n,MAX(nome_credor) nome FROM ob_orcamentaria_siafe
-        WHERE credor IS NOT NULL AND credor!='' AND lower(status) LIKE 'contabiliz%'{filtro_ug}
+        WHERE credor IS NOT NULL AND credor!='' AND {_ob_paga(c)}{filtro_ug}
         GROUP BY credor,ug_emitente HAVING n>=? ORDER BY SUM(valor) DESC""", (*params, min_obs)).fetchall()
     rfb = _rfb(c)
     pares = [r for r in pares if not _fora_da_bateria(r["credor"], r["nome"], *rfb.get(r["credor"], ("", "")))]

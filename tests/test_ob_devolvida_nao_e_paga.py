@@ -98,3 +98,111 @@ def test_aguardando_envio_de_2026_nao_e_paga_e_a_antiga_continua():
         q = f"SELECT SUM(valor) FROM ob_orcamentaria_siafe {al} WHERE {CI._ob_paga(com, al)}"
         assert com.execute(q).fetchone()[0] == 13.0
     assert [n for n, e, _ in obs if CI.ob_nao_saiu(n, e)] == ["2026OB00001"]
+
+
+def _con_reemissao(linhas):
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob TEXT, ug_emitente TEXT, credor TEXT, valor REAL, "
+                "processo TEXT, data_emissao TEXT, status TEXT, status_envio TEXT, competencia TEXT, gd TEXT, "
+                "tipo_regularizacao TEXT)")
+    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?,'Contabilizado',?,?,?,?)", linhas)
+    return con
+
+
+def test_reemissao_sem_processo_na_base_ainda_e_reconhecida():
+    """26/12/2026: `processo` está vazio em toda OB de 2016 a 2023; exigir processo igual calou a regra (de 123 para 51
+    OB) e a 2021OB01446, R$ 17.461.575,28, voltou a somar com a 01486, paga por ofício no dia seguinte."""
+    from compliance_agent import ob_reemitida as RE
+    con = _con_reemissao([
+        ("2021OB01446", "070100", "X", 100.0, "", "29/12/2021", "Enviado ao Banco", "01/12/2021", "", ""),
+        ("2021OB01486", "070100", "X", 100.0, "", "30/12/2021", "Enviado Manualmente", "01/12/2021", "", "Paga por ofício"),
+        # mesma data, regularizada: TJ, 2023OB01341 × 01350
+        ("2023OB01341", "370200", "TJ", 34.0, None, "06/10/2023", "Enviado ao Banco", "01/10/2023", "", ""),
+        ("2023OB01350", "370200", "TJ", 34.0, None, "06/10/2023", "Enviado Manualmente", "01/10/2023", "", "Paga por ofício"),
+        # parcela: competência diferente, sem processo → as duas são pagamento
+        ("2023OB16694", "261100", "CLARO", 30.0, "", "22/12/2023", "Enviado ao Banco", "01/10/2023", "", ""),
+        ("2023OB17419", "261100", "CLARO", 30.0, "", "28/12/2023", "Processado e Pago", "01/11/2023", "", ""),
+        # um só pagamento não cancela duas 'Enviado ao Banco'
+        ("2021OB00010", "296100", "OS", 9.0, "", "09/02/2021", "Enviado ao Banco", "01/02/2021", "", ""),
+        ("2021OB00011", "296100", "OS", 9.0, "", "09/02/2021", "Enviado ao Banco", "01/02/2021", "", ""),
+        ("2021OB00020", "296100", "OS", 9.0, "", "11/02/2021", "Processado e Pago", "01/02/2021", "", "")])
+    r = {o for o, _, _ in RE.calcular(con)}
+    assert {"2021OB01446", "2023OB01341"} <= r and "2023OB16694" not in r
+    assert len(r & {"2021OB00010", "2021OB00011"}) == 1
+
+
+def test_ob_com_guia_de_devolucao_e_regularizada_conta_uma_vez():
+    """26/12/2026: 222 pares (R$ 429.476.111,27) passavam na regra: a 1ª 'Processado e Pago' com GD e a 2ª, igual, de
+    regularização 'OB já encaminhada ao banco'. Ex.: DRV, UG 044100, 2022OB05162 → 05484, R$ 9.453.543,56."""
+    from compliance_agent import ob_reemitida as RE
+    reg = "OB já encaminhada ao banco"
+    con = _con_reemissao([
+        ("2022OB05162", "044100", "DRV", 9.4, "", "09/08/2022", "Processado e Pago", "01/07/2022", "2022GD00273", ""),
+        ("2022OB05484", "044100", "DRV", 9.4, "", "16/08/2022", "Enviado Manualmente", "01/07/2022", "", reg),
+        # meses depois, mesma competência: segue sendo a mesma despesa
+        ("2022OB03008", "296100", "FMS", 30.0, "", "22/03/2022", "Processado e Pago", "01/03/2022", "2022GD00443", ""),
+        ("2022OB18848", "296100", "FMS", 30.0, "", "27/12/2022", "Enviado Manualmente", "01/03/2022", "", reg),
+        # competência corrigida em até 10 dias, valor que só existe no par
+        ("2022OB01536", "296100", "FSERJ", 58.7, "", "10/02/2022", "Processado e Pago", "01/02/2022", "2022GD00056", ""),
+        ("2022OB01731", "296100", "FSERJ", 58.7, "", "10/02/2022", "Enviado Manualmente", "01/01/2022", "", reg),
+        # parcela: outra competência e valor que se repete → as duas contam
+        ("2023OB07853", "296100", "FSERJ", 50.0, "", "14/07/2023", "Processado e Pago", "01/04/2023", "2023GD00268", ""),
+        ("2023OB07854", "296100", "FSERJ", 50.0, "", "17/07/2023", "Enviado Manualmente", "01/06/2023", "", reg),
+        ("2023OB09999", "296100", "FSERJ", 50.0, "", "17/09/2023", "Processado e Pago", "01/08/2023", "", ""),
+        # sem GD não há devolução: duas despesas iguais
+        ("2022OB00001", "296100", "Z", 5.0, "", "01/02/2022", "Processado e Pago", "01/02/2022", "", ""),
+        ("2022OB00002", "296100", "Z", 5.0, "", "02/02/2022", "Enviado Manualmente", "01/02/2022", "", reg)])
+    assert {o for o, _, _ in RE.calcular(con)} == {"2022OB05162", "2022OB03008", "2022OB01536"}
+
+
+def _base_consumidor(caminho=":memory:"):
+    """Quatro OB iguais no papel, uma só paga: a devolvida pelo banco, a reemitida e a complementar não contam."""
+    con = sqlite3.connect(caminho)
+    con.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob TEXT, ug_emitente TEXT, credor TEXT, nome_credor TEXT, "
+                "valor REAL, processo TEXT, data_emissao TEXT, status TEXT, status_envio TEXT, tipo_regularizacao TEXT, "
+                "exercicio INT, nl TEXT, gd TEXT, tipo_ob TEXT, coletado_em TEXT)")
+    for n, env, reg in (("01", "Erro no Pagamento", ""), ("02", "Enviado ao Banco", ""),
+                        ("03", "Enviado Manualmente", "Pagamento Complementar"), ("04", "Processado e Pago", "")):
+        con.execute("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?,?,'Contabilizado',?,?,2026,'','','Orçamentária','')",
+                    (f"2026OB000{n}", "100100", "11222333000181", "ACME COMERCIO LTDA", 50000.0,
+                     f"SEI-1/00000{n}/2026", f"{n}/05/2026", env, reg))
+    con.execute("CREATE TABLE ob_reemitida (ob TEXT, ug TEXT, valor REAL, PRIMARY KEY (ob, ug)) WITHOUT ROWID")
+    con.execute("INSERT INTO ob_reemitida VALUES ('2026OB00002', '100100', 50000)")
+    con.commit()
+    return con
+
+
+def test_triagem_de_fracionamento_nao_soma_ob_devolvida():
+    from compliance_agent.fracionamento_siafe import triagem
+    r = triagem(_base_consumidor(), exercicio=2026)
+    assert r["candidatos"] == [] and r["obs_descartadas_status"] == 3
+
+
+def test_anomalias_do_fornecedor_so_contam_ob_paga(tmp_path, monkeypatch):
+    from compliance_agent.reporting import intel_analise as IA
+    con = _base_consumidor(tmp_path / "c.db")
+    con.execute("CREATE TABLE ob_anomaly_siafe (numero_ob TEXT, ug TEXT, exercicio INT, score REAL, top_features TEXT, modelo_versao TEXT)")
+    con.execute("INSERT INTO ob_anomaly_siafe SELECT numero_ob, ug_emitente, exercicio, 0.9, '', 'v' FROM ob_orcamentaria_siafe")
+    con.commit()
+    monkeypatch.setattr(IA, "_DB", tmp_path / "c.db")
+    r = IA._anomalias_fornecedor("11222333000181")
+    assert r["ok"] and (r["n_obs"], [i["ob"] for i in r["itens"]]) == (1, ["2026OB00004"])
+
+
+def test_pago_do_orgao_e_da_gestao_seguem_a_regua_unica():
+    from compliance_agent import governo_couto as GC, orcamento_orgao as OO
+    con = _base_consumidor()
+    assert sum(x[4] or 0 for x in OO._iter_ob(con, 2026)) == 50000.0
+    r = GC._execucao(con, None)
+    assert sum(o["pago"] for o in r["por_orgao"]) == 50000.0
+
+
+def test_filas_e_cobertura_usam_a_regua_unica():
+    import inspect
+
+    from compliance_agent import anomalias, pericia_sweep
+    from compliance_agent.nucleo import ciclo
+    from compliance_agent.reporting import cobertura_captura
+    for f in (anomalias.top_anomalias, pericia_sweep.sweep, ciclo._paginar):
+        assert "ob_paga" in inspect.getsource(f), f.__name__
+    assert "status='Contabilizado'" not in inspect.getsource(cobertura_captura)

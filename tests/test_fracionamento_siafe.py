@@ -31,7 +31,7 @@ def con():
 
 def _ob(con, **kw):
     d = {"numero_ob": "2024OB001", "ug_emitente": "133100", "data_emissao": "10/03/2024",
-         "status": "Pago", "tipo_ob": "Orçamentária", "credor": "F001",
+         "status": "Contabilizado", "tipo_ob": "Orçamentária", "credor": "F001",
          "nome_credor": "ALFA COMERCIO LTDA", "processo": "2024-06000001", "valor": 25000.0,
          "exercicio": 2024}
     d.update(kw)
@@ -54,7 +54,7 @@ def test_tres_pagamentos_pequenos_que_somam_acima_do_limite_viram_candidato(con)
 
 def test_ob_excluida_nao_e_pagamento(con):
     # §2: só a OB efetivamente paga conta. 'Excluído' é OB cancelada — dinheiro que NÃO saiu.
-    for i, st in enumerate(("Pago", "Pago", "Excluído")):
+    for i, st in enumerate(("Contabilizado", "Contabilizado", "Excluído")):
         _ob(con, numero_ob=f"2024OB01{i}", status=st, valor=25000.0, processo=f"2024-060001{i}")
     r = FS.triagem(con, exercicio=2024)
     assert r["candidatos"] == []               # sobram 2 OBs (50k) — abaixo do limite

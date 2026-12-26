@@ -385,12 +385,13 @@ def top_anomalias(limite: int = 20, orgao: str | None = None, fornecedor: str | 
     Modelo ainda não rodado sobre o SIAFE → lista vazia; quem publica pergunta `estado_modelo()` (INDISPONÍVEL ≠ 0)."""
     con = _con()
     _ddl(con)
-    where, params = [], []
+    from compliance_agent.cruzamentos_intel import _ob_paga
+    where, params = [_ob_paga(con, "o")], []       # a OB pode ter sido devolvida ou reemitida depois do treino
     if orgao:
         where.append("o.ug_emitente = ?"); params += [orgao]
     if fornecedor:
         where.append("(o.credor = ? OR o.nome_credor LIKE ?)"); params += [fornecedor, f"%{fornecedor}%"]
-    wsql = ("WHERE " + " AND ".join(where)) if where else ""
+    wsql = "WHERE " + " AND ".join(where)
     _rf = "WHERE rf.numero_ob=a.numero_ob AND rf.ug=a.ug AND rf.exercicio=a.exercicio"
     # sobre-busca p/ compensar o filtro de não-fornecedor (feito em Python, robusto a acento/caixa)
     fetch = int(limite) if incluir_gov else int(limite) * 4 + 20
