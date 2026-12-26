@@ -37,6 +37,15 @@ AFIRMAM = [
     "identificada glosa no período.",
     "Considerando que os serviços foram prestados a contento, tendo sido analisada toda a "
     "documentação juntada aos autos.",
+    # as formas da UERJ/HUPE, Ceasa e Fundação Saúde (26/12/2026: 962 processos críticos, estas frases sem leitura)
+    "no valor de R$ 1.620,00 (mil seiscentos e vinte reais), com o recebimento devidamente atestado por dois "
+    "servidores, referente à Nota de Empenho nº 2025NE01234",
+    "Ao DRTC, Atestamos que os materiais constantes na NF 28320 foram recebidos em condições satisfatórias.",
+    "encaminhamos a Nota Fiscal abaixo, devidamente atestada, referente a entrega realizada no HEMORIO para "
+    "consumo da unidade.",
+    "pagamento das Notas Fiscais presentes no anexo (101747965), devidamente atestadas, em favor da empresa "
+    "referente aos serviços prestados para a manutenção",
+    "Programação de pagamento referente a(s) NF(s) 4125, atestado por dois servidores, conforme processo SEI",
 ]
 
 NAO_AFIRMAM = [
@@ -53,6 +62,17 @@ NAO_AFIRMAM = [
     # checklist: a exigência, não o cumprimento dela
     "atestação na nota fiscal e/ou fatura correspondente, por fiscal do contrato, da(s) "
     "parcela(s) executada(s), reconhecendo que o serviço foi prestado ou o bem foi entregue.",
+    # item de checklist impresso: a pergunta, com as duas caixas ao lado
+    "A primeira via da nota fiscal ou documento equivalente está devidamente atestada por dois servidores "
+    "público; SIM ( X ) NÃO ( )",
+    # cláusula de pagamento e texto padrão de TAC: condição e fórmula, não o ato de quem recebeu
+    "O pagamento será efetuado em 30 dias, mediante apresentação da nota fiscal devidamente atestada por dois "
+    "servidores.",
+    "serviço prestado e comprovado através da apresentação das notas fiscais devidamente atestadas, referente "
+    "ao período especificado no quadro abaixo",
+    "O processo foi devolvido porque a nota fiscal não foi devidamente atestada por dois servidores.",
+    # vantajosidade "atestada" em planilha de preço não é recebimento
+    "ratificamos a vantajosidade atestada na planilha comparativa de custos em anexo.",
 ]
 
 
@@ -64,3 +84,38 @@ def test_declaracao_de_entrega_afirmada_e_reconhecida():
 def test_atesto_do_ato_financeiro_e_norma_nao_valem_como_entrega():
     for texto in NAO_AFIRMAM:
         assert not _declara(texto), f"não afirma entrega, mas passou: {texto[:70]}"
+
+
+def test_frase_de_norma_antes_nao_esconde_a_declaracao_depois(tmp_path, monkeypatch):
+    """O mesmo documento traz a cláusula e, adiante, o atesto: vale o atesto."""
+    from compliance_agent import processo_360 as P
+    norma = "deve ser informado se o serviço foi prestado adequadamente. " + "x " * 200
+    monkeypatch.setattr(P, "_texto_de", lambda pasta, d: norma + "Atestamos o recebimento dos kits em 04/2024.")
+    achou = P._declaracao_de_entrega(tmp_path, [{"titulo": "Despacho 1"}])
+    assert achou and "Atestamos o recebimento" in achou["trecho"]
+
+
+def test_repasse_so_a_ente_publico_nao_e_servico_sem_atesto(tmp_path, monkeypatch):
+    """Fundo a fundo não tem entrega a atestar; basta um credor privado para a regra voltar a cobrar."""
+    import sqlite3
+
+    from compliance_agent import processo_360 as P
+    db = tmp_path / "c.db"
+    con = sqlite3.connect(db)
+    con.executescript("""
+        CREATE TABLE ob_orcamentaria_siafe (processo TEXT, credor TEXT, numero_ob TEXT DEFAULT '2024OB1',
+            status TEXT DEFAULT 'Contabilizado', status_envio TEXT DEFAULT 'Processado e Pago', gd TEXT);
+        CREATE TABLE empresas_cadastro (cnpj_basico TEXT, natureza_cod TEXT);
+        INSERT INTO empresas_cadastro VALUES ('11111111','1333'), ('22222222','2062');
+        INSERT INTO ob_orcamentaria_siafe (processo, credor) VALUES
+            ('SEI-080001/000001/2024','11111111000100'), ('SEI-080001/000002/2024','11111111000100'),
+            ('SEI-080001/000002/2024','22222222000100');
+    """)
+    con.commit(); con.close()
+    monkeypatch.setattr(P, "_DB", db)
+    P._e_ente_publico.cache_clear()
+    assert P._so_transferencia_publica("080001/000001/2024")
+    assert P._so_transferencia_publica("SEI-080001/000001/2024")
+    assert not P._so_transferencia_publica("080001/000002/2024")
+    assert not P._so_transferencia_publica("080001/000003/2024")      # sem OB na base: nada se afirma
+    P._e_ente_publico.cache_clear()

@@ -69,7 +69,12 @@ _RX_ENTREGA_AFIRMADA = re.compile(
     r"realiza[çc][ãa]o\s+d[eo])|"
     r"(?:servi[çc]os?|materia\w*|bens|produtos?|objeto|equipamentos?)\s+(?:foram|foi)\s+"
     r"(?:efetivamente\s+)?(?:prestad|entregu|executad|recebid|fornecid)|"
-    r"recebemos?\s+(?:definitivamente|provisoriamente)", re.I)
+    r"recebemos?\s+(?:definitivamente|provisoriamente)|"
+    # 26/12/2026: formas da UERJ/HUPE, Ceasa e Fundação Saúde, medidas nos 962 processos que seguiam críticos.
+    r"atest\w+\s+que\s+(?:a|o)s?\s+[^.;]{0,90}?(?:recebid|entregu|prestad|executad)[oa]s?\b|"
+    r"recebimento\s+(?:devidamente\s+)?atestad[oa]\b|"
+    r"(?:notas?\s+fisca(?:l|is)|\bnf(?:-?e)?(?:\(?s\)?)?)[^.;]{0,60}?\b(?:devidamente\s+atestad[oa]s?|"
+    r"atestad[oa](?:s|\(s\))?\s+por\s+(?:dois|duas|0?2)\s+servidor)", re.I)
 
 # O MODO VERBAL decide (família 19 do catálogo). Estes vizinhos denunciam norma, pergunta,
 # hipótese ou doutrina — nenhum afirma que a entrega ocorreu. Todos foram medidos no acervo:
@@ -82,7 +87,9 @@ _RX_ENTREGA_NAO_AFIRMADA = re.compile(
     r"dever[áa]\s+(?:ser\s+)?atest|deve\s+(?:ser\s+)?atest|"
     r"reconhecendo\s+que\s+(?:o|um\s+determinado)\s+servi[çc]o|"
     r"caso\s+(?:o|os|a|as)\s|se\s+o\s+servi[çc]o|"
-    r"na\s+hip[óo]tese|dever[áa]\s+ser\s+comprovad", re.I)
+    r"na\s+hip[óo]tese|dever[áa]\s+ser\s+comprovad|"
+    r"documento\s+equivalente|mediante\s+(?:a\s+)?apresenta|atrav[ée]s\s+da\s+apresenta|ap[óo]s\s+(?:o\s+)?atest|"
+    r"\bn[ãa]o\s+(?:foi|foram|est[áa]|est[ãa]o|consta\w*)\s+(?:devidamente\s+)?(?:atestad|recebid|entregu|prestad)", re.I)
 
 
 def _declaracao_de_entrega(pasta, docs: list[dict]) -> dict | None:
@@ -92,13 +99,10 @@ def _declaracao_de_entrega(pasta, docs: list[dict]) -> dict | None:
             texto = _texto_de(pasta, d) or ""
         except OSError:
             continue
-        m = _RX_ENTREGA_AFIRMADA.search(texto)
-        if not m:
-            continue
-        janela = re.sub(r"\s+", " ", texto[max(0, m.start() - 130):m.end() + 130]).strip()
-        if _RX_ENTREGA_NAO_AFIRMADA.search(janela):
-            continue
-        return {"ref": str(d.get("titulo") or d.get("i") or "documento"), "trecho": janela[:220]}
+        for m in _RX_ENTREGA_AFIRMADA.finditer(texto):
+            janela = re.sub(r"\s+", " ", texto[max(0, m.start() - 130):m.end() + 130]).strip()
+            if not _RX_ENTREGA_NAO_AFIRMADA.search(janela):
+                return {"ref": str(d.get("titulo") or d.get("i") or "documento"), "trecho": janela[:220]}
     return None
 
 
@@ -402,6 +406,28 @@ def _e_ente_publico(cnpj: str) -> bool:
     return bool(row) and eh_administracao_publica(row[0])
 
 
+def _so_transferencia_publica(numero: str) -> bool:
+    """Todas as OBs do processo foram a ente público (repasse fundo a fundo, a prefeitura)? Sem OB na base → False.
+
+    Medido em 26/12/2026: 95 dos 443 processos que seguiam como "pagamento sem evidência de execução" eram repasse a
+    fundo municipal de saúde ou a prefeitura — não há serviço contratado para medir ou atestar."""
+    from compliance_agent.cruzamentos_intel import _ob_paga
+    n = re.sub(r"^SEI-", "", str(numero or "").strip())
+    if not n or not _DB.exists():
+        return False
+    try:
+        con = sqlite3.connect(f"file:{_DB}?mode=ro", uri=True)
+        try:
+            credores = [str(r[0] or "") for r in con.execute(
+                f"SELECT DISTINCT credor FROM ob_orcamentaria_siafe WHERE processo = ? AND {_ob_paga(con)}",
+                (f"SEI-{n}",))]
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return False
+    return bool(credores) and all(_e_ente_publico(c) for c in credores)
+
+
 # "doravante denominado CONTRATANTE" identifica o ÓRGÃO; a exigência de que CONTRATADA não
 # apareça na mesma janela evita virar o jogo em cabeçalho que cita os dois lados de enfiada.
 _RX_E_CONTRATANTE = re.compile(r"\bCONTRATANTE\b", re.I)
@@ -594,7 +620,11 @@ def avaliar_pasta(pasta: Path, *, com_llm: bool = False, teto_docs_llm: int | No
                     ach["apoio"] = f"{cit['ref']} · «{cit['trecho']}»"
             if item.get("fase") == "execucao_sem_evidencia":
                 decl = _declaracao_de_entrega(pasta, docs)
-                if decl:
+                if _so_transferencia_publica(numero):
+                    ach["gravidade"] = "baixa"
+                    ach["diz"] = ("transferência só a ente público (todas as OBs do processo): não há entrega a "
+                                  "atestar aqui; a prova da aplicação é a prestação de contas do ente que recebeu")
+                elif decl:
                     ach["gravidade"] = "media"
                     ach["diz"] = ("sem peça própria de execução (medição/atesto formal), mas há "
                                   "documento nos autos que DECLARA a entrega — conferir o teor "
