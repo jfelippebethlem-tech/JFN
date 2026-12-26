@@ -111,17 +111,38 @@ def calcular(con: sqlite3.Connection, janela: int = JANELA_DIAS) -> list[tuple[s
     return fora
 
 
+def devolvidas_por_inteiro(con: sqlite3.Connection) -> tuple[list[tuple[str, str, float]], list[tuple[str, str, float]]]:
+    """'Enviado ao Banco' com guia de devolução: (voltou por inteiro, guia sem o valor na base ou só parcial).
+    A primeira lista não é pagamento (UERJ, 2026OB02746 e 2026OB02021); a segunda segue contando e é declarada."""
+    from compliance_agent.siafe_gd import devolvido_por_ob
+    if "gd" not in {r[1] for r in con.execute("PRAGMA table_info(ob_orcamentaria_siafe)")}:
+        return [], []
+    devolvido = devolvido_por_ob(con)
+    inteiras, abertas = [], []
+    for ob, ug, valor in con.execute(
+            "SELECT numero_ob, ug_emitente, valor FROM ob_orcamentaria_siafe WHERE status='Contabilizado' AND valor>0 "
+            "AND status_envio='Enviado ao Banco' AND COALESCE(gd,'')<>'' AND COALESCE(numero_ob,'')<>''"):
+        (inteiras if devolvido.get((ob, ug), 0) >= valor - 0.005 else abertas).append((ob, ug, valor))
+    return inteiras, abertas
+
+
 def gravar(db: Path | None = None) -> dict:
     db = db or Path(os.environ.get("JFN_DATA_DIR") or RAIZ / "data") / "compliance.db"
     con = sqlite3.connect(str(db), timeout=120)
     try:
         linhas = calcular(con)
+        fora = {(ob, ug) for ob, ug, _ in linhas}
+        inteiras, abertas = devolvidas_por_inteiro(con)
+        linhas += [x for x in inteiras if x[:2] not in fora]
+        abertas = [x for x in abertas if x[:2] not in fora]
         with con:
             con.execute("CREATE TABLE IF NOT EXISTS ob_reemitida (ob TEXT NOT NULL, ug TEXT NOT NULL, valor REAL, "
                         "PRIMARY KEY (ob, ug)) WITHOUT ROWID")
             con.execute("DELETE FROM ob_reemitida")
             con.executemany("INSERT OR IGNORE INTO ob_reemitida VALUES (?,?,?)", linhas)
-        return {"ok": True, "n": len(linhas), "valor": round(sum(v for _, _, v in linhas), 2)}
+        return {"ok": True, "n": len(linhas), "valor": round(sum(v for _, _, v in linhas), 2),
+                # 'Enviado ao Banco' com guia e sem 2ª OB: contam como pagas, valor devolvido INDISPONÍVEL
+                "guia_sem_valor_n": len(abertas), "guia_sem_valor": round(sum(v for _, _, v in abertas), 2)}
     finally:
         con.close()
 

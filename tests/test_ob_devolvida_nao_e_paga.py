@@ -164,6 +164,38 @@ def test_sem_guia_so_derruba_a_mesma_despesa():
     assert {o for o, _, _ in RE.calcular(con)} == {"2026OB01983", "2026OB02077", "2023OB00706"}
 
 
+def test_enviada_ao_banco_que_voltou_por_inteiro_nao_e_paga(tmp_path):
+    """UERJ 2026OB02746: guia do valor cheio e nenhuma 2ª OB. Guia parcial, anulada ou fora da base: conta, declarada."""
+    import sqlite3
+
+    from compliance_agent import ob_reemitida as RE
+    db = tmp_path / "compliance.db"
+    fonte = _con_reemissao([
+        ("2026OB02746", "404310", "CG0003352", 936.0, "P", "31/03/2026", "Enviado ao Banco", "03/2026", "2026GD00116", ""),
+        ("2026OB00002", "404310", "1", 100.0, "P", "31/03/2026", "Enviado ao Banco", "03/2026", "2026GD00002", ""),
+        ("2026OB00003", "404310", "1", 200.0, "P", "31/03/2026", "Enviado ao Banco", "03/2026", "2026GD00003", ""),
+        ("2026OB12678", "296100", "1", 300.0, "P", "01/09/2026", "Enviado ao Banco", "09/2026", "2026GD00480", "")])
+    fonte.execute("CREATE TABLE gd_siafe (ob TEXT, ug_emitente TEXT, status TEXT, valor REAL)")
+    fonte.executemany("INSERT INTO gd_siafe VALUES (?,?,?,?)", [
+        ("2026OB02746", "404310", "Contabilizado", 936.0), ("2026OB00002", "404310", "Contabilizado", 40.0),
+        ("2026OB00003", "404310", "Anulado", 200.0)])
+    fonte.commit()
+    with sqlite3.connect(db) as dest:
+        fonte.backup(dest)
+    r = RE.gravar(db)
+    assert (r["n"], r["valor"], r["guia_sem_valor_n"], r["guia_sem_valor"]) == (1, 936.0, 3, 600.0)
+    assert sqlite3.connect(db).execute("SELECT ob FROM ob_reemitida").fetchall() == [("2026OB02746",)]
+
+
+def test_mesma_nl_nao_basta_para_ser_reemissao():
+    """26/12/2026: 2024NL01631 (R$ 51.336,00) foi paga em duas OB legítimas de R$ 25.668,00, competências 08 e 12/2023."""
+    from compliance_agent import ob_reemitida as RE
+    con = _con_reemissao([
+        ("2024OB04617", "296100", "1", 25668.0, "P", "25/03/2024", "Enviado ao Banco", "12/2023", "", "", "2024NL01631"),
+        ("2024OB04616", "296100", "1", 25668.0, "P", "26/03/2024", "Processado e Pago", "08/2023", "", "", "2024NL01631")])
+    assert RE.calcular(con) == []
+
+
 def test_com_guia_a_competencia_diferente_nao_impede():
     """A guia de devolução prova que o dinheiro voltou: a exigência de competência igual é só para quem não tem guia."""
     from compliance_agent import ob_reemitida as RE
