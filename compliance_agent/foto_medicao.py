@@ -20,8 +20,12 @@ mesmo processo é anexo duplicado, não reciclagem. Cada achado cita os arquivos
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
+import os
 import re
+import time
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -162,10 +166,146 @@ def _fotos_do_processo(dir_processo: Path) -> list[Path]:
     return [tem[k] for k in sorted(tem)]
 
 
-def foto_local(dir_processo, rel: str) -> Path | None:
+_NO_HD = "it-campo"                       # quem enxerga o HD2; daqui se chega por ssh
+_ORIGEM_NO_INDICE = {"it-campo:/mnt/c/": "it-campo:C:/", "vm2-ts:/home/ubuntu/arquivo_frio/": "vm2:~/arquivo_frio/"}
+_tentadas: dict[str, float] = {}          # processo → quando o HD não respondeu ou não tinha (não insiste a cada foto)
+_TENTAR_DE_NOVO_S = 600
+_LOTE_BYTES = 100_000_000                 # por ida ao HD: há processo com 883 MB de páginas frias
+# roda onde o HD está: UM tar na saída com os arquivos pedidos (soltos ou membros de pacote), nomeados 0, 1, 2…
+_LEITOR_DO_HD = """
+import io, sys, tarfile
+from pathlib import Path
+raiz, pedidos = Path(RAIZ), PEDIDOS
+sai = tarfile.open(fileobj=sys.stdout.buffer, mode="w|")
+def por(n, corpo):
+    i = tarfile.TarInfo(str(n)); i.size = len(corpo); sai.addfile(i, io.BytesIO(corpo))
+if not raiz.is_dir():
+    sys.exit("HD fora: " + str(raiz))
+pacotes = {}
+for n, (rel, membro) in enumerate(pedidos):
+    if membro is not None:
+        pacotes.setdefault(rel, {})[membro] = n
+    elif (raiz / rel).is_file():
+        por(n, (raiz / rel).read_bytes())
+for rel, membros in pacotes.items():
+    if not (raiz / rel).is_file():
+        continue
+    with tarfile.open(raiz / rel) as t:
+        for m in t:
+            if m.name in membros:
+                por(membros.pop(m.name), t.extractfile(m).read())
+                if not membros:
+                    break
+sai.close()
+"""
+
+
+def _onde_esta_hoje(destinos: list[str]) -> dict[str, tuple[str, str | None]]:
+    """`destino` anotado no registro → (caminho relativo ao HD2, membro do pacote). A cópia anotada mudou de lugar duas
+    vezes (C: do it-campo e VM-2 → HD2): quem sabe onde ficou é `externos`, do índice da porta."""
+    from compliance_agent import armazenamento
+    achado: dict[str, tuple[str, str | None]] = {}
+    chave = {}
+    for d in destinos:
+        if "/JFN-Frio/" in d:                                       # já no HD (D: antigo ou F:): mesmo layout no HD2
+            achado[d] = (d.split("/JFN-Frio/", 1)[1], None)
+        for de, para in _ORIGEM_NO_INDICE.items():
+            if d.startswith(de):
+                chave[para + d[len(de):]] = d
+    for db in armazenamento.bancos() if chave else []:
+        con = armazenamento.conectar(db)
+        try:
+            for k, d in chave.items():
+                r = con.execute("SELECT onde FROM externos WHERE caminho_original=? AND onde LIKE 'hd2:%'", (k,)).fetchone()
+                if r and d not in achado:
+                    rel, _, membro = r["onde"][len("hd2:"):].partition("#")
+                    achado[d] = (rel, membro or None)
+        finally:
+            con.close()
+    return achado
+
+
+def _tar_do_hd(pedidos: list[tuple[str, str | None]]) -> bytes:
+    import subprocess
+    import sys
+    from compliance_agent import armazenamento
+    script = _LEITOR_DO_HD.replace("RAIZ", ascii(str(armazenamento.HD_EXTERNO)), 1).replace("PEDIDOS", ascii(pedidos), 1)
+    cmd = [sys.executable, "-"] if armazenamento.maquina() == "itcampo" else [
+        "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", _NO_HD, "wsl -d Ubuntu -e python3 -"]
+    r = subprocess.run(cmd, input=script.encode(), capture_output=True, timeout=600)
+    if r.returncode:
+        raise OSError(f"{_NO_HD}: rc={r.returncode} {r.stderr[-200:]!r}")
+    return r.stdout
+
+
+def _registradas(dir_processo: Path) -> dict[str, dict]:
+    """As páginas que saíram daqui por `sei_fotos_frio` e `sei_compactar`, pelos registros da pasta: relativo → item."""
+    itens: dict[str, dict] = {}
+    for reg in ("compactado.json", "fotos_frio.json"):
+        try:
+            lidos = json.loads((dir_processo / reg).read_text(encoding="utf-8")).get("itens") or []
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, AttributeError) as e:
+            logger.warning("%s de %s ilegível: %s", reg, dir_processo, e)
+            continue
+        itens.update({i["arquivo"]: i for i in lidos if i.get("destino") and i.get("sha256")})
+    return itens
+
+
+def _do_registro(dir_processo: Path, rel: str) -> Path | None:
+    """`rel` pela cópia fria anotada no registro da pasta, conferida pelo sha256 de lá. 26/12/2026: `foto_local` só
+    conhecia o disco e a porta — 241.924 páginas de 1.347 processos estavam no HD2 e voltavam como inexistentes.
+    Uma ida traz a página, as do mesmo documento e as demais do processo, nessa ordem, até `_LOTE_BYTES`, para o cache."""
+    import io
+    import sqlite3
+    import subprocess
+    import tarfile
+    from compliance_agent import armazenamento
+    itens = _registradas(dir_processo)
+    if rel not in itens:
+        return None
+    base = armazenamento.cache_frio() / str(dir_processo.absolute()).lstrip("/")
+    if (base / rel).is_file():
+        return base / rel
+    if time.monotonic() - _tentadas.get(str(dir_processo), float("-inf")) < _TENTAR_DE_NOVO_S:
+        return None
+    try:
+        doc = Path(rel).name.split("_")[0]
+        lista, soma = [], 0
+        for r in sorted(itens, key=lambda x: (x != rel, Path(x).name.split("_")[0] != doc, x)):
+            soma += itens[r].get("bytes") or itens[r].get("bytes_antes") or 0
+            if lista and soma > _LOTE_BYTES:
+                break
+            if not (base / r).is_file():
+                lista.append((r, itens[r]))
+        onde = _onde_esta_hoje([i["destino"] for _, i in lista])
+        lista = [(r, i, onde[i["destino"]]) for r, i in lista if i["destino"] in onde]
+        if lista and lista[0][0] == rel:
+            with tarfile.open(fileobj=io.BytesIO(_tar_do_hd([o for _, _, o in lista]))) as tf:
+                for m in tf:
+                    r, i, _ = lista[int(m.name)]
+                    corpo = tf.extractfile(m).read()
+                    if hashlib.sha256(corpo).hexdigest() != i["sha256"]:
+                        logger.warning("%s/%s: a cópia do HD2 não confere com o sha256 do registro", dir_processo, r)
+                        continue
+                    (base / r).parent.mkdir(parents=True, exist_ok=True)
+                    tmp = (base / r).with_name(f"{Path(r).name}.{os.getpid()}.parcial")
+                    tmp.write_bytes(corpo)
+                    tmp.replace(base / r)
+    except (OSError, subprocess.SubprocessError, sqlite3.Error, tarfile.TarError, armazenamento.ErroArmazenamento) as e:
+        logger.warning("página fria %s/%s INDISPONÍVEL agora (it-campo ou HD2 fora?): %s", dir_processo, rel, e)
+    if (base / rel).is_file():
+        return base / rel
+    _tentadas[str(dir_processo)] = time.monotonic()
+    return None
+
+
+def foto_local(dir_processo, rel: str, buscar_fria: bool = True) -> Path | None:
     """O arquivo do manifesto (`fotos/NNN_pPP.jpg`) como está HOJE: o próprio, a versão compacta `.webp` que
     `tools/sei_compactar` deixou no lugar da página (original no it-campo, ver `compactado.json`), ou a cópia que a
-    porta única trouxe do HD2 (5/12/2026)."""
+    porta única trouxe do HD2 (5/12/2026), ou a cópia fria anotada em `fotos_frio.json`/`compactado.json`
+    (`buscar_fria=False` em quem só conta: não vai ao HD2 por isso)."""
     p = Path(dir_processo) / rel
     for c in (p, p.with_suffix(".webp")):
         if c.is_file():
@@ -176,7 +316,7 @@ def foto_local(dir_processo, rel: str) -> Path | None:
         for c in (sub, str(Path(sub).with_suffix(".webp"))):
             if c in arq:
                 return arq[c]
-    return None
+    return _do_registro(Path(dir_processo), rel) if buscar_fria else None
 
 
 _RESSALVA = ("indício a apurar, não acusação; INDISPONÍVEL ≠ irregular; ausência de EXIF não é vício; "

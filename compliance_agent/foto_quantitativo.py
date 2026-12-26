@@ -897,7 +897,8 @@ def confrontar_medicao(pasta: Path | str, pk: dict, *, obs: list[dict] | None = 
            "relatorio": [d["titulo"] for d in pk["relatorio"]], "diario": [d["titulo"] for d in pk["diario"]],
            "periodo": [per[0].isoformat(), per[1].isoformat()] if per else None,
            "n_itens_lidos": len(itens), "n_itens_medidos": len(medidos), "valor_periodo_itens": valor_periodo,
-           "n_fotos": len(fotos), "fotos_locais": sum(_foto_local(pasta, f) is not None for f in fotos), "sinais": [],
+           "n_fotos": len(fotos), "sinais": [],
+           "fotos_locais": sum(_foto_local(pasta, f, buscar_fria=False) is not None for f in fotos),
            "estado": "VERIFICADO" if itens else ("INDISPONÍVEL" if pk["boletim"] else "SEM_BOLETIM")}
     if not pk["relatorio"]:
         res["estado"] = "SEM_RELATORIO"
