@@ -469,9 +469,11 @@ def _so_transferencia_publica(numero: str) -> bool:
     """Todas as OBs do processo foram a ente público (repasse fundo a fundo, a prefeitura)? Sem OB na base → False.
 
     Medido em 26/12/2026: 95 dos 443 processos que seguiam como "pagamento sem evidência de execução" eram repasse a
-    fundo municipal de saúde ou a prefeitura — não há serviço contratado para medir ou atestar."""
+    fundo municipal de saúde ou a prefeitura — não há serviço contratado para medir ou atestar. Credor de 6 dígitos é
+    código de UG: o Estado repassando a si mesmo (080007/002208/2021, R$ 7,9 bi à Fundação Saúde, seguia crítico). O
+    credor genérico (CG…) fica de fora: ali há aluguel e setor da UERJ, e a prova continua devida."""
     credores = _credores_pagos(numero, "credor")
-    return bool(credores) and all(_e_ente_publico(c) for c in credores)
+    return bool(credores) and all(re.fullmatch(r"\d{6}", c.strip()) or _e_ente_publico(c) for c in credores)
 
 
 def _so_repasse_a_escola(numero: str) -> bool:

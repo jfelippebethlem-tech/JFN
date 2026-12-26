@@ -51,3 +51,15 @@ def test_repasse_a_escola_pede_prestacao_de_contas(monkeypatch, tmp_path, credor
     con.close()
     monkeypatch.setattr(processo_360, "_DB", db)
     assert processo_360._so_repasse_a_escola("030001/000001/2024") is esperado
+
+
+@pytest.mark.parametrize("credores,esperado", [
+    (["294200"], True),                          # UG da Fundação Saúde
+    (["294200", "11222333000181"], False),       # um fornecedor no meio: cobra o atesto
+    (["CG0014021"], False),                      # credor genérico não diz quem recebeu
+    ([], False),
+])
+def test_repasse_a_unidade_do_estado_nao_tem_medicao(monkeypatch, credores, esperado):
+    monkeypatch.setattr(processo_360, "_credores_pagos", lambda n, coluna: credores)
+    monkeypatch.setattr(processo_360, "_e_ente_publico", lambda c: False)
+    assert processo_360._so_transferencia_publica("080007/002208/2021") is esperado
