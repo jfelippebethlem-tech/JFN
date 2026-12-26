@@ -1,0 +1,16 @@
+id: diario_gerado_antes_do_dia
+nome: Diário de obra com PDF gerado antes dos dias que relata
+familia: aditivos_execucao_contratual
+origem:
+  processo: SEI-490001/001738/2025
+  caso: SEHIS × Fab Mix — doc SEI 121250224, PDF de 10/12/2025 15:07 com registros até 19/12/2025
+norma:
+- Lei 14.133/2021, arts. 117 e 140 (fiscalização e recebimento)
+- Lei 4.320/1964, art. 63 (liquidação pela prestação efetiva)
+sinal: CreationDate e ModDate do PDF anteriores a dias rotulados como dia do registro. Forte = 2 dias ou mais depois da última
+  gravação; médio = depois só da criação; fraco = um dia só. Sem binário coletado, INDISPONÍVEL.
+explicacoes_inocentes:
+- Relógio do computador atrasado
+- Modelo com dias pré-impressos
+controle_positivo: SEI-490001/001738/2025
+controle_negativo: Diário gerado depois do último dia relatado

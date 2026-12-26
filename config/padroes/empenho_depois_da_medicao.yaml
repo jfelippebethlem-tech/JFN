@@ -1,0 +1,16 @@
+id: empenho_depois_da_medicao
+nome: Empenho emitido depois do período medido e no valor exato da medição
+familia: aditivos_execucao_contratual
+origem:
+  processo: SEI-330001/002080/2025
+  caso: SEIOP × consórcio DRV/Geologus (Quitandinha) — 3 empenhos somam R$ 13.791.452,86, a medição de 15 a 21/12/2025; dois
+    são de 26/12. EMOP × LLX, SEI-330003/003231/2025
+norma:
+- Lei 4.320/1964, art. 60 (empenho prévio)
+sinal: Soma de até 4 empenhos vivos do credor, nos processos citados, igual à medição (até R$ 1,00), com 90% ou mais emitidos
+  depois do fim do período. Forte = sem outro empenho anterior; médio = há outro.
+explicacoes_inocentes:
+- Empenho global do contrato em outro processo
+- Troca de fonte com anulação do empenho anterior
+controle_positivo: SEI-330001/002080/2025
+controle_negativo: 'FB Chaves, SEI-330003/002184/2025: empenho de 04/08/2025, medição de 07 a 31/08/2025'

@@ -1,0 +1,16 @@
+id: medicao_sem_verificacao_em_campo
+nome: Fiscalização declara que não verificou em campo a medição que atesta
+familia: aditivos_execucao_contratual
+origem:
+  processo: SEI-330001/002077/2025
+  caso: 'SEIOP × Axial — nota técnica SEI 121765167: «não houve tempo hábil para verificação integral em campo»'
+norma:
+- Lei 14.133/2021, arts. 117 e 140 (fiscalização e recebimento)
+- Lei 4.320/1964, art. 63 (liquidação pela prestação efetiva)
+sinal: Negação ligada à verificação, vistoria ou conferência em campo, em atestado, nota técnica ou relatório que trata de
+  medição.
+explicacoes_inocentes:
+- Vistoria feita depois e juntada
+- Glosa na medição seguinte
+controle_positivo: SEI-330001/002077/2025
+controle_negativo: Atestado que afirma a verificação em campo

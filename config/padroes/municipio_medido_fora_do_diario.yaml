@@ -1,0 +1,17 @@
+id: municipio_medido_fora_do_diario
+nome: Município pago na medição ausente de todos os diários de obra
+familia: aditivos_execucao_contratual
+origem:
+  processo: SEI-490001/001738/2025
+  caso: SEHIS × Fab Mix — memória 121250223 mede ruas de Belford Roxo e Nova Iguaçu; diário 121250224 só cita Queimados e
+    Benfica
+norma:
+- Lei 14.133/2021, arts. 117 e 140 (fiscalização e recebimento)
+- Lei 4.320/1964, art. 63 (liquidação pela prestação efetiva)
+sinal: 3 logradouros diferentes ou mais, com quantidade medida ao lado, em município que nenhum diário do processo cita, desde
+  que os diários nomeiem algum. Médio, ou fraco se o diário só nomeia a capital.
+explicacoes_inocentes:
+- Diário daquele lugar existe e não foi juntado
+- Planilha de que a captura só leu a primeira aba
+controle_positivo: SEI-490001/001738/2025
+controle_negativo: Município medido e citado no diário
