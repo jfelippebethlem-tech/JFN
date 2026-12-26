@@ -165,5 +165,6 @@ def api_doerj_tac_irregularidades(limite: int = TETO_LISTA):
     por = [{"irregularidade": ROTULO[k], "casos": v["casos"], "valor": v["valor"]} for k, v in d["por_regra"].items()]
     return JSONResponse({"ok": True, "estado": "PENDENTE", "gerado_em": d["gerado_em"], "cobertura": d["cobertura"], "total": len(itens),
                          "nota": "Um mesmo termo pode aparecer em mais de um tipo, e parte ainda está a conferir: os valores não se somam."
-                         + (f" {len(x)} caso(s) saíram da lista depois de lidos nos autos." if (x := d.get("explicados")) else ""),
+                         + (f" {len(x)} casos saíram da lista depois de lidos nos autos." if len(x := d.get("explicados") or []) > 1
+                            else " Um caso saiu da lista depois de lido nos autos." if x else ""),
                          "nao_somar": ["valor"], "em_ordem": True, "por_regra": por, "itens": itens[:max(1, min(int(limite or TETO_LISTA), TETO_LISTA))]})
