@@ -307,9 +307,11 @@ _PR_SET_PDEATHSIG = 1
 def _morrer_com_o_chamador(pai: int):
     """preexec do CLI (Linux): SIGKILL quando o chamador morrer. Em sessão própria, o CLI escapava do SIGKILL que o
     governador/lease/parada/teto do `legado` dão no grupo do JOB e seguia órfão gastando a assinatura (O9.0, 26/11)."""
+    import ctypes
+    prctl = ctypes.CDLL(None, use_errno=True).prctl      # no pai: importar depois do fork trava se outra thread segura o import
+
     def _pre():
-        import ctypes
-        ctypes.CDLL(None, use_errno=True).prctl(_PR_SET_PDEATHSIG, signal.SIGKILL)
+        prctl(_PR_SET_PDEATHSIG, signal.SIGKILL)
         if os.getppid() != pai:              # o chamador morreu antes do prctl: não nasce órfão
             os._exit(137)
     return _pre

@@ -69,6 +69,7 @@ import re
 import sqlite3
 import sys
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -810,6 +811,7 @@ class Leitura:
 
 
 Leitor = Callable[[str, str], "Leitura | None"]
+FATIAS_JUNTAS = 2       # partes do mesmo processo lidas ao mesmo tempo; o teto de `claude` por máquina (JFN_CLAUDE_VAGAS) segue valendo
 
 
 def motivo_assinatura(con_fluxo=None) -> str | None:
@@ -870,19 +872,24 @@ def ler_processo(con, processo: str, leitor: Leitor, via: str = "assinatura", co
     # sem fatia (tudo já lido pelo sha, ou à espera): a cobertura é registrada sem chamar o modelo. Tabela: o leitor
     # por CÓDIGO é o `leitura_integral.ler_tabelas` (à parte); até ele rodar, a peça fica em `pecas_nao_lidas`.
     invalidas: list[Fatia] = []
-    for f in p.fatias:
-        if fatia_gravada(con, f.chave):
-            continue
-        r = leitor(sistema(), f.texto)
-        if r is None:
-            raise SemCota(f"{processo}: leitor sem cota na fatia {f.idx} — {base['fatias_lidas_agora']} fatia(s) "
-                          "gravada(s); o processo NÃO foi marcado como lido")
-        fatos = interpretar(r.texto, f.docs, f.mapa)
-        base["fatias_lidas_agora"] += 1
-        if fatos is None:
-            invalidas.append(f)
-            continue
-        gravar_fatia(con, processo, f, fatos, r.motor)
+    faltam = [f for f in p.fatias if not fatia_gravada(con, f.chave)]
+    with ThreadPoolExecutor(FATIAS_JUNTAS) as ex:
+        for i in range(0, len(faltam), FATIAS_JUNTAS):      # em blocos: o que foi lido é gravado antes de seguir ou de parar
+            bloco = faltam[i:i + FATIAS_JUNTAS]
+            sem_cota = None
+            for f, r in zip(bloco, list(ex.map(lambda f: leitor(sistema(), f.texto), bloco))):
+                if r is None:
+                    sem_cota = sem_cota or f
+                    continue
+                fatos = interpretar(r.texto, f.docs, f.mapa)
+                base["fatias_lidas_agora"] += 1
+                if fatos is None:
+                    invalidas.append(f)
+                    continue
+                gravar_fatia(con, processo, f, fatos, r.motor)
+            if sem_cota is not None:
+                raise SemCota(f"{processo}: leitor sem cota na fatia {sem_cota.idx} — {base['fatias_lidas_agora']} fatia(s) "
+                              "gravada(s); o processo NÃO foi marcado como lido")
     base["reuso"] = copiar_fatos(con, p)
     base["fatos_gravados"] = int(con.execute("SELECT count(*) FROM fatos WHERE chave = ANY(%s)",
                                              (base["fatias"],)).fetchone()[0]) if base["fatias"] else 0

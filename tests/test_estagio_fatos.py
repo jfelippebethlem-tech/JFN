@@ -5,6 +5,7 @@ E8, CPF mascarado ANTES do envio, ordem única (OB paga desc + cota Couto), idem
 LLM sempre FALSO. Partes de PG só rodam com JFN_EVIDENCIAS_DSN (VM-2) — nunca no esquema `public` real."""
 import json
 import sqlite3
+import threading
 import uuid
 from pathlib import Path
 
@@ -330,6 +331,26 @@ def test_sem_cota_no_meio_nao_marca_lido_e_retoma_sem_duplicar(pg, tmp_path, mon
     r = F.ler_processo(con, PROC, falso)
     assert len(falso.chamadas) == n - 1                                 # a fatia gravada não é relida
     assert r["fatos_gravados"] == feitos * n and F._efeito_ok(r, F.conferir(con, r))
+    assert con.execute("SELECT count(DISTINCT chave) FROM fatos").fetchone()[0] == n
+
+
+@precisa_pg
+def test_le_duas_partes_do_processo_ao_mesmo_tempo(pg, tmp_path, monkeypatch):
+    """26/12/2026: uma parte por vez deixava a leitura lenta sem poupar cota. A barreira só abre com as duas chamadas juntas."""
+    con, _ = pg
+    grande = "\n\n".join(f"Parágrafo {i}: " + _TEXTO_CPF for i in range(260))
+    _acervo(tmp_path, monkeypatch, [("Atesto (123456789)", grande)])
+    n = len(F.preparar(PROC, set(), set()).fatias)
+    assert n >= 2
+    barreira, falso, visto = threading.Barrier(2), _Falso(), []
+
+    def ler(sistema, texto):
+        visto.append(1)
+        if len(visto) <= 2:
+            barreira.wait(timeout=20)
+        return falso(sistema, texto)
+    r = F.ler_processo(con, PROC, ler)
+    assert len(visto) == n and F._efeito_ok(r, F.conferir(con, r))
     assert con.execute("SELECT count(DISTINCT chave) FROM fatos").fetchone()[0] == n
 
 
