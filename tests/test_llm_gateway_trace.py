@@ -179,3 +179,25 @@ def test_campos_obrigatorios():
         G.chamar("classificacao", [{"role": "user", "content": "x"}], prompt_version="", classe_dado="publico")
     with pytest.raises(G.GatewayErro, match="user"):
         G.chamar("classificacao", [{"role": "system", "content": "x"}], prompt_version="v1", classe_dado="publico")
+
+
+def test_banco_ocupado_nao_perde_a_chamada_nem_o_gasto(_isolado, monkeypatch):
+    """26/12/2026: 16% das chamadas do it-campo sumiram do trace com «database is locked»."""
+    G._gravar({"provedor": "a", "ok": 1, "origem": "gateway", "pago": 0})
+    monkeypatch.setattr(G, "TRACE_ESPERA_S", 0.05, raising=False)
+    outro = sqlite3.connect(_isolado / "trace.db", isolation_level=None)
+    outro.execute("BEGIN IMMEDIATE")                              # outra vaga escrevendo
+    G._gravar({"provedor": "b", "ok": 1, "origem": "gateway", "pago": 1, "custo_usd": 2.5})
+    outro.execute("COMMIT")
+    assert G.gasto_mes_usd() == 2.5                               # a paga pendente entra antes da soma
+    G._gravar({"provedor": "c", "ok": 1, "origem": "gateway", "pago": 0})
+    assert [x["provedor"] for x in _linhas(_isolado)] == ["a", "b", "c"]
+    assert G.gasto_mes_usd() == 2.5                               # e só uma vez
+
+
+def test_gravacao_nao_repete_a_migracao(_isolado, monkeypatch):
+    vezes, migrar = [], G.migrar
+    monkeypatch.setattr(G, "migrar", lambda con: (vezes.append(1), migrar(con)))
+    for _ in range(3):
+        G._gravar({"provedor": "a", "ok": 1, "origem": "gateway"})
+    assert len(vezes) == 1 and len(_linhas(_isolado)) == 3

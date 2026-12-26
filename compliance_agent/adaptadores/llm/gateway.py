@@ -282,10 +282,57 @@ def _trace_db() -> Path:
     return Path(os.environ.get("JFN_LLM_TRACE_DB") or (_REPO / "data" / "llm_trace.db"))
 
 
+TRACE_ESPERA_S = 30.0
+_MIGRADOS: set[tuple[str, int]] = set()             # (arquivo, inode) já migrado por este processo
+
+
 def _conectar() -> sqlite3.Connection:
-    con = sqlite3.connect(_trace_db(), timeout=5)
-    migrar(con)
+    """26/12/2026: no it-campo (24 vagas) 1.742 de 10.615 chamadas da assinatura sumiram do trace em 12 h. Cada gravação
+    refazia a migração sob trava exclusiva e desistia em 5 s. Agora migra uma vez por processo, espera 30 s, e a linha
+    que não couber fica em `<trace>.pendentes.jsonl` e entra na próxima conexão (o gasto pago é somado daqui)."""
+    db = _trace_db()
+    con = sqlite3.connect(db, timeout=TRACE_ESPERA_S)
+    try:
+        chave = (str(db), db.stat().st_ino)
+        if chave not in _MIGRADOS:
+            migrar(con)
+            _MIGRADOS.add(chave)
+        _drenar_pendentes(con)
+    except BaseException:
+        con.close()
+        raise
     return con
+
+
+def _pendentes() -> Path:
+    return _trace_db().with_name(_trace_db().name + ".pendentes.jsonl")
+
+
+def _inserir(con: sqlite3.Connection, linha: dict) -> None:
+    con.execute(f"INSERT INTO llm_trace({', '.join(linha)}) VALUES({', '.join('?' * len(linha))})", list(linha.values()))
+
+
+def _drenar_pendentes(con: sqlite3.Connection) -> None:
+    p = _pendentes()
+    if not p.exists() or not p.stat().st_size:
+        return
+    with arq.trava(p.with_name(p.name + ".lock"), TRACE_ESPERA_S) as minha:
+        if not minha:
+            raise sqlite3.OperationalError("pendentes do trace em uso")
+        for ln in p.read_text(encoding="utf-8").splitlines():
+            _inserir(con, json.loads(ln))
+        con.commit()
+        p.write_text("", encoding="utf-8")
+
+
+def _deixar_pendente(linha: dict) -> None:
+    p = _pendentes()
+    with arq.trava(p.with_name(p.name + ".lock"), TRACE_ESPERA_S) as minha:
+        if not minha:
+            raise OSError("pendentes do trace em uso")
+        with p.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"ts": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), **linha},
+                                ensure_ascii=False) + "\n")
 
 
 def migrar(con: sqlite3.Connection) -> None:
@@ -305,18 +352,19 @@ def migrar(con: sqlite3.Connection) -> None:
 
 
 def _gravar(linha: dict) -> None:
-    """Uma linha por tentativa. Falha de disco não derruba a chamada (só avisa)."""
+    """Uma linha por tentativa. Falha de disco não derruba a chamada: a linha fica pendente; só se nem isso der, avisa."""
     try:
         con = _conectar()
         try:
-            cols = list(linha)
-            con.execute(f"INSERT INTO llm_trace({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})",
-                        [linha[c] for c in cols])
+            _inserir(con, linha)
             con.commit()
         finally:
             con.close()
     except (sqlite3.Error, OSError) as e:
-        logger.warning("gateway: trace não gravado (%s)", type(e).__name__)
+        try:
+            _deixar_pendente(linha)
+        except OSError as e2:
+            logger.warning("gateway: trace não gravado (%s; %s)", type(e).__name__, type(e2).__name__)
 
 
 def _sha(obj) -> str:
