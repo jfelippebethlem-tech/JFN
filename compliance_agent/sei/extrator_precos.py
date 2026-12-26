@@ -31,14 +31,12 @@ logger = logging.getLogger(__name__)
 
 
 def _num_br(s) -> float | None:
-    """'1.234,56' / 'R$ 1.234,56' -> 1234.56."""
-    if s is None:
-        return None
-    s = re.sub(r"[^\d,.-]", "", str(s)).replace(".", "").replace(",", ".")
-    try:
-        return float(s)
-    except ValueError:
-        return None
+    """'1.234,56' / 'R$ 1.234,56' / '1234.56' / 1234.56 → 1234.56; '1.234' é milhar (tabela brasileira). O modelo devolve o
+    preço como número JSON: tratado como texto, 1234.5 virava 12345.0."""
+    from compliance_agent.collectors.formato import valor_br, valor_inequivoco
+    v = re.sub(r"[^\d,.-]", "", s) if isinstance(s, str) else s
+    n = valor_inequivoco(v)
+    return valor_br(v) if n is None else n
 
 
 def _norm_cab(s: str) -> str:

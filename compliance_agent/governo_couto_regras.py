@@ -982,8 +982,9 @@ def _pal(t) -> set:
 
 
 def mascarar_doc_socio(doc) -> str | None:
-    d = dig(doc)
-    return f"***{d[3:6]}***" if d else None
+    """Máscara única da casa (PAD-04), venha o CPF inteiro ou já mascarado pelo QSA; None = sem documento legível."""
+    from compliance_agent.identidade_pessoa import mascarar, posicoes_qsa
+    return mascarar(doc) if posicoes_qsa(doc) else None
 
 
 def cpf_confere(doc_socio, cpf_folha, fonte: str | None) -> bool | None:
@@ -1520,7 +1521,7 @@ def d15(c: Ctx) -> dict:
             d = dig(doc)
             k = (nn(nome), d[:6])
             if len(d) == 6 and k in doa:
-                out.append(dict(cnpj_basico=b, credor=nm, pago_gestao=round(v, 2), socio=nome, doc_mascarado=f"***{d[:3]}***",
+                out.append(dict(cnpj_basico=b, credor=nm, pago_gestao=round(v, 2), socio=nome, doc_mascarado=mascarar_doc_socio(doc),
                                 qualificacao=q, doacoes=[dict(ano=a, beneficiario=be, partido=p, valor=va)
                                                           for a, be, p, va in doa[k]][:6],
                                 total_doado=round(sum(x[3] or 0 for x in doa[k]), 2)))

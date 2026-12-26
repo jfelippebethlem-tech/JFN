@@ -223,9 +223,11 @@ def regime(ds: list[Doc]) -> str:
 
 def ob_pagas(processos: set[str]) -> dict[str, dict]:
     """OB PAGA (SIAFE, `_ob_paga`) por processo, pela coluna `processo` — PISO: a ligação por NL/PD dos autos
-    (tools/lex_execucao.mapa_obs_siafe, em correção por outra frente) pode achar mais. Uma varredura só."""
+    (tools/lex_execucao.mapa_obs_siafe, em correção por outra frente) pode achar mais. Uma varredura só.
+    A devolução sai da soma pela régua de `ob_processo`: `valor` é o que ficou pago; OB com guia de devolução de valor
+    desconhecido fica fora e aparece em `devolucao_sem_valor` (R$ bruto), para que 0,00 não se leia como "nada pago"."""
     from compliance_agent.cruzamentos_intel import _ob_paga
-    from compliance_agent.ob_processo import grafias_gravadas
+    from compliance_agent.ob_processo import _consolidar, _gds, _linha, _select, grafias_gravadas
     if not processos or not DB.exists():
         return {}
     canons = sorted({p for p in processos if re.fullmatch(r"SEI-\d{6}/\d{6}/20\d{2}", p)})
@@ -233,18 +235,25 @@ def ob_pagas(processos: set[str]) -> dict[str, dict]:
     try:
         de = grafias_gravadas(con, canons)
         variantes = sorted(de)
-        out: dict[str, dict] = {}
         # filtro no SQL (IN em C): o laço Python sobre 1,36 mi de linhas levava ~15 min na VM-1 carregada
+        achadas: dict[str, dict] = {}
         for k in range(0, len(variantes), 500):
             lote = variantes[k:k + 500]
-            cur = con.execute(f"SELECT processo, numero_ob, valor, data_emissao, nome_credor, credor, ug_emitente "
-                              f"FROM ob_orcamentaria_siafe WHERE {_ob_paga(con)} AND processo IN "
-                              f"({','.join('?' * len(lote))})", lote)
-            for proc, nob, val, dt, nome, cred, ug in cur:
-                o = out.setdefault(de[proc], {"total": 0.0, "obs": [], "piso": True,
-                                        "fonte": "SIAFE ob_orcamentaria_siafe (_ob_paga), ligação pela coluna processo — piso"})
-                o["total"] = round(o["total"] + float(val or 0), 2)
-                o["obs"].append({"ob": nob, "valor": val, "data": dt, "credor": nome, "cnpj": cred, "ug": ug})
+            for r in con.execute(f"SELECT {_select(con)}, nome_credor, processo FROM ob_orcamentaria_siafe WHERE {_ob_paga(con)} AND processo IN "
+                                 f"({','.join('?' * len(lote))})", lote):
+                o = _linha(r)
+                achadas.setdefault(de[r[-1]], {})[(o["numero_ob"], o["ug_emitente"])] = {
+                    **o, "nome_credor": r[-2], "via": "processo"}
+        gds = _gds(con) if achadas else {}
+        out: dict[str, dict] = {}
+        for proc, obs in achadas.items():
+            c = _consolidar(obs, gds, {})
+            out[proc] = {"total": c["total"], "piso": True,
+                         "devolucao_sem_valor": round(sum(x["valor"] for x in c["obs"] if x["marca"] == "devolvida_sem_valor"), 2),
+                         "obs": [{"ob": x["numero_ob"], "valor": x["valor_efetivo"], "data": x["data"], "credor": o["nome_credor"],
+                                  "cnpj": o["credor"], "ug": x["ug"]}
+                                 for x in c["obs"] for o in [obs[(x["numero_ob"], x["ug"])]]],
+                         "fonte": "SIAFE ob_orcamentaria_siafe (_ob_paga, menos devolução), ligação pela coluna processo — piso"}
         return out
     finally:
         con.close()
@@ -296,7 +305,8 @@ def campos_ob(ds: list[Doc], ob: dict | None) -> dict:
     nome = credor_principal(ob)
     doc = next((o.get("cnpj") for o in (ob or {}).get("obs", []) if (o.get("credor") or "?") == nome), None)
     return {"orgao": orgao_ou_ug(ds, ob), "credor": credor_publico(doc, nome) if nome != "?" else nome,
-            "valor_pago_ob": ob["total"] if ob else None,
+            "valor_pago_ob": ob["total"] if ob and (ob["total"] or not ob.get("devolucao_sem_valor")) else None,
+            **({"valor_ob_devolucao_sem_valor": ob["devolucao_sem_valor"]} if ob and ob.get("devolucao_sem_valor") else {}),
             "obs": [{**o, "credor": credor_publico(o.get("cnpj"), o.get("credor")), "cnpj": documento_publico(o.get("cnpj"))}
                     for o in (ob or {}).get("obs", [])[:20]]}
 
