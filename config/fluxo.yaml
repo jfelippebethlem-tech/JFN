@@ -2938,8 +2938,8 @@ rotinas:
         o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
   deploy_vm2:
     estagio: E17
-    descricao: 'Deploy por evento na VM-2 (manter:deploy_vm2): git pull --ff-only na árvore do worker, HEAD = o que o origin anuncia, md5 da árvore = md5 do HEAD, recarga do supervisor só se o HEAD mudou'
-    comando: ['{py}', -m, tools.deploy_worker, --unit, jfn-fluxo@vm2.service]
+    descricao: 'Deploy por evento na VM-2 (manter:deploy_vm2): git pull --ff-only na árvore do worker, HEAD = o que o origin anuncia, md5 da árvore = md5 do HEAD; o supervisor vê o commit em 1 min e só recarrega se mudou algo que ele carrega'
+    comando: ['{py}', -m, tools.deploy_worker, --unit, jfn-fluxo@vm2.service, --sem-recarga]
     recursos: [cpu_leve]
     nos: [vm2]
     timeout_s: 600
@@ -2952,8 +2952,8 @@ rotinas:
     efeito: {descricao: 'o HEAD do worker é o anunciado pelo origin e a árvore confere por md5 (a CLI só imprime depois de conferir)', log_contem: 'deploy_worker: HEAD [0-9a-f]{40} confere'}
   deploy_vm3:
     estagio: E17
-    descricao: 'Deploy por evento na VM-3 (manter:deploy_vm3): o mesmo deploy_worker da VM-2 na árvore ~/JFN-worker da VM-3, recarga do supervisor só se o HEAD mudou'
-    comando: ['{py}', -m, tools.deploy_worker, --unit, jfn-fluxo@vm3.service]
+    descricao: 'Deploy por evento na VM-3 (manter:deploy_vm3): o mesmo deploy_worker da VM-2 na árvore ~/JFN-worker da VM-3; o supervisor decide sozinho se recarrega'
+    comando: ['{py}', -m, tools.deploy_worker, --unit, jfn-fluxo@vm3.service, --sem-recarga]
     recursos: [cpu_leve]
     nos: [vm3]
     timeout_s: 600

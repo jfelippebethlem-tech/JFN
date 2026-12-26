@@ -161,6 +161,22 @@ def montar_comando(fase: str, entrada: Path, saida: Path, limites: tuple[str, in
     return base
 
 
+def _mudou_entre(de: str, para: str) -> list[str] | None:
+    """Arquivos que mudaram entre dois commits; None = não deu para saber."""
+    try:
+        r = subprocess.run(["git", "diff", "--name-only", de, para, "--"], cwd=RAIZ, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout.split("\n")[:-1] if r.returncode == 0 else None
+
+
+def _carregado_aqui(arquivos: list[str]) -> bool:
+    """Algum destes arquivos está em memória neste processo? O fluxo.yaml não conta (recarrega a quente); o propagacao.yaml conta."""
+    meus = {str(Path(f).resolve()) for m in list(sys.modules.values()) if (f := getattr(m, "__file__", None))}
+    return any(a == "config/propagacao.yaml" or a.startswith("compliance_agent/fluxo/") or str((Path(RAIZ) / a).resolve()) in meus
+               for a in arquivos)
+
+
 def _hash_yaml() -> str:
     import hashlib
     return hashlib.sha256(Path(grafo_mod.CAMINHO).read_bytes()).hexdigest()
@@ -881,6 +897,12 @@ class Supervisor:
             # 1º commit visto (7b662787), nenhum nó rodava mais ele, a VM-1 parou de ceder e retomou a liderança com o
             # planejador velho (trava de disco no critério antigo: E3 pausado com o it-campo a 71% livre).
             self._versao_nova = atual
+            return None
+        mudou = _mudou_entre(self.versao, atual)
+        if mudou is not None and not _carregado_aqui(mudou):
+            # 26/12/2026: o filho é processo novo e já roda a árvore nova; parar o nó custava ~30 min de 14 vagas por publicação
+            log.info("código novo na árvore (%s → %s): nada que o supervisor carregue, sigo sem recarga", self.versao, atual)
+            self.versao = atual
             return None
         log.info("código novo na árvore (%s → %s): recarga suave", self.versao, atual)
         self._versao_nova = atual

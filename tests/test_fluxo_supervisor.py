@@ -782,3 +782,21 @@ def test_vagas_na_porcentagem_do_dono(monkeypatch, pct, esperado):
     monkeypatch.setenv("JFN_VAGAS_PCT", pct)
     assert S.vagas_do_no({"gpu": 8, "navegador": 6, "disco": 1, "llm": 0}) == esperado
     assert S.vagas_do_no({"llm": 16})["llm"] == 16      # 26/12: 40% levou a perícia de 16 vagas a 6; quem a corta é `vagas_claude`
+
+
+def test_commit_que_o_supervisor_nao_carrega_nao_para_o_no(monkeypatch):
+    """26/12/2026: cada publicação esvaziava o it-campo (14 vagas, carga 0,22) por meia hora, até por mudança em `tools/`. O filho é processo
+    novo e já roda a árvore nova; o yaml recarrega a quente. Só módulo carregado aqui (ou o que não se sabe) pede a recarga."""
+    sup = S.Supervisor.__new__(S.Supervisor)
+    monkeypatch.setattr(S.Supervisor, "_versao", staticmethod(lambda: "bbb2222"))
+    for mudou, recarrega in ((["tools/e2_semear.py", "config/fluxo.yaml", "tests/test_x.py"], False), ([], False), (None, True),
+                             (["tools/e2_semear.py", "compliance_agent/fluxo/fila.py"], True), (["config/propagacao.yaml"], True)):
+        sup._recarga_ate, sup.versao, sup._ultima_versao = None, "aaa1111", 0.0
+        monkeypatch.setattr(S, "_mudou_entre", lambda a, b, m=mudou: m)
+        r = sup.recarregar_se_codigo_mudou()
+        assert (r is not None) is recarrega and (sup._recarga_ate is not None) is recarrega
+        assert sup.versao == ("aaa1111" if recarrega else "bbb2222")        # o nó se anuncia na versão da árvore
+
+
+def test_mudou_entre_le_o_git_e_versao_desconhecida_e_none():
+    assert S._mudou_entre("HEAD", "HEAD") == [] and S._mudou_entre("0000000", "HEAD") is None
