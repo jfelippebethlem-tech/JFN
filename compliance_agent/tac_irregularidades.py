@@ -245,6 +245,12 @@ def _meses_citados(objeto: str | None) -> list[int]:
     return out + [int(m[2]) * 12 + _MESES.index(m[1].lower().replace("marco", "março")) for m in _RX_MES_EXTENSO.finditer(o)]
 
 
+def _ate(txt: str | None, n: int) -> str:
+    """Até `n` letras, sem cortar palavra nem número de processo; «…» diz que havia mais."""
+    txt = re.sub(r"\s+", " ", txt or "").strip()
+    return txt.rstrip(" ,;.") if len(txt) <= n else (txt[:n + 1].rpartition(" ")[0] or txt[:n]).rstrip(" ,;.") + "…"
+
+
 def divida_antiga(ts: list[dict]) -> list[dict]:
     """Serviço cujo mês mais recente citado no objeto terminou mais de cinco anos antes da assinatura (ou da publicação)."""
     out = []
@@ -428,13 +434,13 @@ def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
         if mesma:
             _, uni, _, a, b, num, proc, obj, _, _ = mesma[0]
             out.append(_achado("contrato_vigente", [t], t["valor"],
-                               f"Contrato {num} ({proc[:60]}), de {a:%d/%m/%Y} a {b:%d/%m/%Y}, valia no período indenizado e cita a mesma unidade; objeto: {(obj or '')[:200]}.",
+                               f"Contrato {num} ({_ate(proc, 60)}), de {a:%d/%m/%Y} a {b:%d/%m/%Y}, valia no período indenizado e cita a mesma unidade; objeto: {_ate(obj, 200)}",
                                "Ler o contrato: se cobre este serviço, ele tinha contrato e foi pago por fora dele, sem o limite de aditivo."))
         elif resta := [c for c in ser if not _outra_unidade(trecho, alvo(c)[0], siglas, nomes)]:
             paralelo[resta[0]].append(t)
     for (_, uni, _, a, b, num, proc, obj, _, _), g in paralelo.items():
         out.append(_achado("contrato_paralelo", g, sum(t["valor"] for t in g),
-                           f"Com o contrato {num} em vigor ({a:%d/%m/%Y} a {b:%d/%m/%Y}), a empresa teve {len(g)} termo(s) do mesmo tipo de serviço; objeto do contrato: {(obj or '')[:140]}.",
+                           f"Com o contrato {num} em vigor ({a:%d/%m/%Y} a {b:%d/%m/%Y}), a empresa teve {len(g)} termo(s) do mesmo tipo de serviço; objeto do contrato: {_ate(obj, 140)}",
                            "Ver quais unidades o contrato cobre: termo de unidade coberta é pagamento por fora do contrato."))
     return out
 
@@ -484,7 +490,7 @@ def contrato_de_outra(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
     out = []
     for ((_, _, a, b, num, proc, forn, mes, _), _), lista in g.items():
         out.append(_achado("contrato_de_outra", lista, sum(t["valor"] for t in lista),
-                           f"{forn} tinha o contrato {num} ({(proc or '')[:60]}), de {a:%d/%m/%Y} a {b:%d/%m/%Y}, {_moeda(mes)} por mês, para o mesmo serviço nesta "
+                           f"{forn} tinha o contrato {num} ({_ate(proc, 60)}), de {a:%d/%m/%Y} a {b:%d/%m/%Y}, {_moeda(mes)} por mês, para o mesmo serviço nesta "
                            f"unidade; mesmo assim, {len(lista)} termo(s) foram pagos ou reconhecidos a outra empresa.",
                            "Ver se o contrato foi rescindido ou não foi executado, por quê, e comparar o preço unitário e a quantidade."))
     return out

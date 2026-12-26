@@ -507,3 +507,10 @@ def test_competencias_diferentes_nao_sao_pagamento_em_dobro():
 def test_o_mesmo_orgao_sai_com_um_nome_so(cru, limpo):
     from rotas.achados import orgao_na_tela
     assert orgao_na_tela(cru) == limpo
+
+
+def test_texto_longo_nao_corta_palavra_nem_processo():
+    proc = "SEI-080007/007826-1/2021, SEI-080007/007826-2/2021, SEI-080007/007826-3/2021"
+    assert T._ate(proc, 60) == "SEI-080007/007826-1/2021, SEI-080007/007826-2/2021…"
+    assert T._ate("EXAMES DE  RADIOLOGIA.", 60) == "EXAMES DE RADIOLOGIA"
+    assert T._ate(None, 60) == "" and T._ate("A" * 70, 60) == "A" * 60 + "…"
