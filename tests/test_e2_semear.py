@@ -138,3 +138,28 @@ def test_tac_do_diario_vira_pedido_por_valor_e_sem_repetir(monkeypatch):
     g = type("G", (), {"contrato_do_estagio": lambda s, e: contrato, "payload_do_estagio": lambda s, e: {"estagio": e}})()
     assert E.semear_tac(None, g, alvos) == 1                                          # o segundo já existia: não conta
     assert vistos == [("arvore", "arvore:080002/000001/2024", E.PRIORIDADE_TAC), ("arvore", "arvore:080002/000002/2024", 50)]
+
+
+def test_contratacao_direta_sem_pagamento_proprio_e_pedida(monkeypatch):
+    """26/12/2026 (Pólis Civitas, Eureka): o dinheiro sai em OUTRO processo, então o da contratação não tem OB e o semeador por OB
+    nunca o pedia: 413 contratações diretas de R$ 3 milhões ou mais (R$ 6,66 bi) sem nenhum pedido."""
+    import sqlite3
+    from compliance_agent.fluxo import fila
+    from tools import e2_semear as E
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE contratos_siga(processo TEXT, valor_contrato REAL, tipo_aquisicao TEXT, fornecedor TEXT, data_contratacao TEXT)")
+    inex, pregao = "Inexigibilidade - 14.133/2021", "Pregão Eletrônico"
+    con.executemany("INSERT INTO contratos_siga VALUES (?,?,?,?,?)", [
+        ("SEI-030001/103373/A/2024", 2e6, inex, "EDITORA X", "2025-01-17"), ("SEI-030001/103373/B/2024", 2e6, inex, "EDITORA X", "2025-01-17"),  # lotes somam
+        ("SEI-030001/000002/2024", 9e6, "Dispensa - Especial", "OSS Y", "2024-01-01"),
+        ("SEI-030001/000003/2024", 9e6, pregao, "Z", "2024-01-01"), ("SEI-030001/000004/2024", 1e6, inex, "W", "2024-01-01"),
+        ("SEI-030001/000005/2024", 9e6, inex, "LIGHT SERVICOS DE ELETRICIDADE SA", "2024-01-01"),
+        ("SEI-030001/000006/2024", 9e6, inex, "JA PEDIDO", "2024-01-01"), ("SEI-030001/000007/2012", 9e6, inex, "ANTIGO", "2012-01-01")])
+    alvos = E.diretas_sem_job(con, {"030001/000006/2024"})
+    assert alvos == [("030001/000002/2024", 9e6), ("030001/103373/2024", 4e6)]
+    vistos = []
+    monkeypatch.setattr(fila, "enfileirar", lambda c, t, ch, p, **k: vistos.append((ch, p["origem"], k["prioridade"])) or 1)
+    contrato = {"prioridade": 50, "recursos": ["navegador"], "volta": None, "no_preferido": None}
+    g = type("G", (), {"contrato_do_estagio": lambda s, e: contrato, "payload_do_estagio": lambda s, e: {"estagio": e}})()
+    assert E.semear_tac(None, g, alvos, "contratos_siga") == 2
+    assert vistos[0] == ("arvore:030001/000002/2024", "contratos_siga", E.PRIORIDADE_TAC)

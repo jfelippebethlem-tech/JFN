@@ -433,3 +433,13 @@ def test_p7_credor_codigo_de_unidade_nao_e_contratacao():
 
 def test_p7_dispensa_de_continuo_acima_do_teto_continua_acendendo():
     assert _p7().status == "confirmado"
+
+
+def test_concessionarias_de_agua_e_gas_nao_viram_fracionamento():
+    """26/12/2026: Águas do Rio, Iguá, Prolagos e CEG (R$ 760 milhões em OB) escapavam da régua: conta de água lida como compra partida."""
+    from compliance_agent.fracionamento_siafe import _CREDOR_CONCESSIONARIA as R
+    for nome in ("AGUAS DO RIO 4 SPE S.A", "Águas de Niterói", "Aguas Do Paraiba S/a", "IGUÁ RIO DE JANEIRO S.A", "Prolagos S/a-conc Serv.pub.agua/esgoto",
+                 "Ceg Rio S/a", "Companhia Distr. De Gas Do Rj - Ceg", "NATURGY"):
+        assert R.search(nome), nome
+    for nome in ("COMERCIAL AGUAS CLARAS LTDA", "CEGONHA CONFECCOES LTDA", "corpo rh serviço de telemarketing ltda", "GASES MEDICINAIS LTDA"):
+        assert not R.search(nome), nome

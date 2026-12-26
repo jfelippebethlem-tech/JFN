@@ -21,6 +21,7 @@ Só LÊ o compliance.db (mode=ro, sem immutable: o banco é vivo) e o PG.
 
     python -m tools.e2_semear [--teto 40] [--ensaio] [--mostrar 20]
     python -m tools.e2_semear --tac      # processos de Termo de Ajuste de Contas publicados no DOERJ (25/12/2026)
+    python -m tools.e2_semear --diretas  # processos de contratação direta grande do SIGA (26/12/2026)
 """
 from __future__ import annotations
 
@@ -200,14 +201,33 @@ def tac_sem_job(fonte: sqlite3.Connection, excluir: set[str]) -> list[tuple[str,
     return sorted(soma.items(), key=lambda x: (-x[1], x[0]))
 
 
-def semear_tac(con_fluxo, g, processos: list[tuple[str, float]]) -> int:
-    """Enfileira `arvore:<processo>` dos TACs; idempotente pela chave. Devolve quantos entraram."""
+DIRETA_MINIMA, DIRETAS_DESDE = 3_000_000.0, "2023"
+
+
+def diretas_sem_job(fonte: sqlite3.Connection, excluir: set[str]) -> list[tuple[str, float]]:
+    """[(processo, valor contratado)] das dispensas e inexigibilidades grandes do SIGA ainda sem árvore pedida, do maior ao menor.
+    O pagamento corre em outro processo, então o da contratação não tem OB e o semeador por OB nunca o pedia (26/12/2026: 413
+    processos, R$ 6,66 bi). Fora: concessionárias de luz, água, gás e telefonia."""
+    from compliance_agent.dominio import processo_id as PI
+    from compliance_agent.fracionamento_siafe import _CREDOR_CONCESSIONARIA
+    soma: dict[str, float] = {}
+    for p, v, f in fonte.execute(
+            "SELECT processo, valor_contrato, fornecedor FROM contratos_siga WHERE data_contratacao >= ? AND "
+            "(tipo_aquisicao LIKE 'Inexig%' OR tipo_aquisicao LIKE 'Dispensa%')", (DIRETAS_DESDE,)):
+        k = PI.chave_processo(p or "")
+        if k and k not in excluir and not _CREDOR_CONCESSIONARIA.search(f or ""):
+            soma[k] = soma.get(k, 0.0) + (v or 0.0)
+    return sorted(((k, v) for k, v in soma.items() if v >= DIRETA_MINIMA), key=lambda x: (-x[1], x[0]))
+
+
+def semear_tac(con_fluxo, g, processos: list[tuple[str, float]], origem: str = "tac_doerj") -> int:
+    """Enfileira `arvore:<processo>` dos TACs (ou das diretas); idempotente pela chave. Devolve quantos entraram."""
     from compliance_agent.fluxo import fila
     c, base = g.contrato_do_estagio("E2"), g.payload_do_estagio("E2")
-    return sum(fila.enfileirar(con_fluxo, "arvore", f"arvore:{p}", {**base, "processo": p, "origem": "tac_doerj", "valor_tac": round(v, 2)},
+    return sum(fila.enfileirar(con_fluxo, "arvore", f"arvore:{p}", {**base, "processo": p, "origem": origem, "valor_tac": round(v, 2)},
                                prioridade=min(PRIORIDADE_TAC, c["prioridade"]) if v >= TAC_ALTO else c["prioridade"],
                                recursos=c["recursos"], volta=c["volta"], no_preferido=c["no_preferido"],
-                               correlation_id="tac_doerj") is not None for p, v in processos)
+                               correlation_id=origem) is not None for p, v in processos)
 
 
 def _motivo(e: dict) -> str:
@@ -229,14 +249,16 @@ def _main_tac(a) -> int:
     con = fila.conectar()
     fonte = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True)
     try:
-        alvos = tac_sem_job(fonte, ja_tem(con, legado=False) | restritos_confirmados())
-        novos = 0 if a.ensaio else semear_tac(con, G.carregar(), alvos)
+        escolher, origem, nome = ((diretas_sem_job, "contratos_siga", "contratação direta do SIGA") if a.diretas
+                                  else (tac_sem_job, "tac_doerj", "TAC do DOERJ"))
+        alvos = escolher(fonte, ja_tem(con, legado=False) | restritos_confirmados())
+        novos = 0 if a.ensaio else semear_tac(con, G.carregar(), alvos, origem)
     finally:
         fonte.close()
         con.close()
     for p, v in alvos[: a.mostrar if a.ensaio else 0]:
         print(f"  {p:<28} R$ {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
-    print(f"e2_semear: semeados {novos} de {len(alvos)} (TAC do DOERJ{', ENSAIO' if a.ensaio else ''})")
+    print(f"e2_semear: semeados {novos} de {len(alvos)} ({nome}{', ENSAIO' if a.ensaio else ''})")
     return 0
 
 
@@ -247,8 +269,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mostrar", type=int, default=20)
     ap.add_argument("--db", default=str(DB))
     ap.add_argument("--tac", action="store_true", help="só os processos de TAC publicados no DOERJ, sem teto")
+    ap.add_argument("--diretas", action="store_true", help="só as contratações diretas grandes do SIGA, sem teto")
     a = ap.parse_args(argv)
-    if a.tac:
+    if a.tac or a.diretas:
         return _main_tac(a)
     from compliance_agent.aplicacao.estagios import arvore as A
     from compliance_agent.evidencias import dsn_vigente

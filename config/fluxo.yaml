@@ -339,6 +339,19 @@ rotinas:
     - {cron: '50 5 * * *'}
     origem: [novo-20261225-tac]
     efeito: {descricao: 'processos de TAC na fila como arvore:<processo>', log_contem: 'e2_semear: semeados [0-9]+ de [0-9]+ \(TAC'}
+  e2_semear_diretas:
+    estagio: E2
+    descricao: 'Processos de contratação direta (dispensa e inexigibilidade) de R$ 3 milhões ou mais no SIGA e ainda sem árvore viram jobs arvore:<processo>, do maior valor ao menor, idempotente pela chave'
+    comando: ['{py}', -m, tools.e2_semear, --diretas]
+    recursos: [cpu_leve]
+    nos: [vm1]
+    timeout_s: 900
+    volta: {nos: [], nota: 'sem volta: o compliance.db só existe na VM-1'}
+    nota: 'O pagamento corre em outro processo; o da contratação não tem OB e o e2_semear, que escolhe por OB, nunca o pedia. Medido em 26/12/2026: 413 de 760 sem pedido, R$ 6,66 bi.'
+    agenda:
+    - {cron: '20 5 * * *'}
+    origem: [novo-20261226-diretas]
+    efeito: {descricao: 'processos de contratação direta na fila como arvore:<processo>', log_contem: 'e2_semear: semeados [0-9]+ de [0-9]+ \(contrata'}
   e1_eventos:
     estagio: E1
     descricao: 'E1 → estágios nativos (O9.0): emite coleta/ob_nova (OB emitida nova, por processo SEI-RJ), coleta/fonte_mudou (unidade do E9 cuja tabela mudou) e coleta/conferidos (veredito novo da triagem) a partir da coleta legada'

@@ -63,7 +63,7 @@ _SRC_ENCARGO_OU_ENTE = f"{_SRC_ENCARGO}|{_SRC_ENTE}"
 _SRC_CONCESSIONARIA = (
     # CONCESSIONÁRIA de utilidade pública: contratação por INEXIGIBILIDADE (art. 74) — hipótese própria,
     # não dispensa por valor. Somá-la produziria acusação contra conta de água e de luz.
-    r"companhia\s+estadual|CEDAE|[áa]guas\s+de|distr\w*\.?\s*de\s+energia|ampla\s+energia|energisa|vibra\s+energia|"
+    r"companhia\s+estadual|CEDAE|[áa]guas\s+d[eo]\b|igu[áa]\s+rio|prolagos|\bceg\b|naturgy|distr\w*\.?\s*de\s+energia|ampla\s+energia|energisa|vibra\s+energia|"
     r"\blight\b|\benel\b|telef[ôo]nica|\bclaro\b|\bvivo\b|"
     r"oi\s+s\.?a|correios|concession[áa]ria")
 _CREDOR_ENCARGO_OU_ENTE = re.compile(_SRC_ENCARGO_OU_ENTE, re.I)
