@@ -29,11 +29,14 @@ WITH feitos AS MATERIALIZED (
   AND j.concluido_em < now() - interval '3 hours'),
 no_teto AS MATERIALIZED (
   SELECT a.detalhe->>'processo' AS processo FROM {e}.aquisicao a WHERE a.fonte = %s AND a.criada_em > now() - interval '7 days'
-  GROUP BY 1 HAVING count(*) >= %s)
-SELECT d.processo, array_agg(d.doc_id) FROM feitos JOIN {e}.documentos d USING (processo)
-WHERE NOT coalesce(d.restrito, false) AND NOT EXISTS (SELECT 1 FROM no_teto t WHERE t.processo = d.processo)
+  GROUP BY 1 HAVING count(*) >= %s),
+sem_pdf AS MATERIALIZED (       -- 26/12/2026: `doc_id IN (d.doc_id, split_part(...))` impedia o hash e a consulta passava de 180 s; em 2 etapas, 16 s
+  SELECT d.processo, d.doc_id FROM feitos JOIN {e}.documentos d USING (processo) WHERE NOT coalesce(d.restrito, false)
+  AND NOT EXISTS (SELECT 1 FROM {e}.versoes v WHERE v.processo = d.processo AND v.doc_id = d.doc_id AND v.hash_de = 'binario'))
+SELECT d.processo, array_agg(d.doc_id) FROM sem_pdf d
+WHERE NOT EXISTS (SELECT 1 FROM no_teto t WHERE t.processo = d.processo)
   AND NOT EXISTS (SELECT 1 FROM {e}.versoes v WHERE v.processo = d.processo AND v.hash_de = 'binario'
-                  AND v.doc_id IN (d.doc_id, split_part(d.doc_id, '#', 1)))
+                  AND v.doc_id = split_part(d.doc_id, '#', 1))
   AND (left(d.doc_id, 4) <> 'pos:' OR EXISTS (SELECT 1 FROM {e}.arvore_leitura l WHERE l.processo = d.processo
        AND l.docs @> jsonb_build_array(jsonb_build_object('doc_id', d.doc_id))))
 GROUP BY 1 ORDER BY count(*), 1"""
