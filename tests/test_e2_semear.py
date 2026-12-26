@@ -7,13 +7,24 @@ def test_restrito_confirmado_e_recente_nao_e_semeado(tmp_path):
     from datetime import datetime, timedelta
     from tools import e2_semear as E
     agora = datetime(2026, 11, 26, 2, 0)
-    reg = {"1": {"numero": "070028/000089/2021", "status": "RESTRITO", "ultima": "2026-11-01 10:00"},
+    reg = {"1": {"numero": "070028/000089/2021", "status": "RESTRITO", "n_leituras": 2, "ultima": "2026-11-01 10:00"},
            "2": {"numero": "070028/000090/2021", "status": "RESTRITO?", "ultima": "2026-11-01 10:00"},
-           "3": {"numero": "070028/000091/2021", "status": "RESTRITO", "ultima": (agora - timedelta(days=91)).isoformat()}}
+           "3": {"numero": "070028/000091/2021", "status": "RESTRITO", "n_leituras": 2, "ultima": (agora - timedelta(days=91)).isoformat()}}
     (tmp_path / "sei_restritos.json").write_text(json.dumps(reg), encoding="utf-8")
     out = E.restritos_confirmados(tmp_path, agora)
     assert out == {__import__("compliance_agent.dominio.processo_id", fromlist=["x"]).chave_processo("070028/000089/2021")}
     assert E.restritos_confirmados(tmp_path / "nada", agora) == set()
+
+
+def test_restrito_herdado_sem_nenhuma_leitura_volta_a_ser_pedido(tmp_path):
+    """26/12/2026: 1.799 marcas `seed` (zero leituras) barravam R$ 22,4 bi em OB; 7 das 17 relidas abriram."""
+    import json
+    from datetime import datetime
+    from tools import e2_semear as E
+    (tmp_path / "sei_restritos.json").write_text(json.dumps({
+        str(n): {"numero": f"SEI-140001/00000{n}/2025", "status": "RESTRITO", "n_leituras": n, "ultima": "2026-11-14 10:33"}
+        for n in (0, 1, 2)}))
+    assert E.restritos_confirmados(tmp_path, datetime(2026, 12, 1)) == {"140001/000002/2025"}
 
 
 def test_urgente_do_dono_entra_sem_ob_e_o_resto_sem_ob_fica_fora():

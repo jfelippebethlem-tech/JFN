@@ -74,7 +74,8 @@ def restritos_confirmados(pasta: Path = None, agora: datetime | None = None) -> 
         return set()
     out = set()
     for e in reg.values() if isinstance(reg, dict) else []:
-        if not isinstance(e, dict) or e.get("status") != "RESTRITO":
+        # marca herdada (`seed`) tem zero leituras: em 26/12/2026, 7 de 17 dessas abriram, com 1.573 peças; não barra o pedido
+        if not isinstance(e, dict) or e.get("status") != "RESTRITO" or int(e.get("n_leituras") or 0) < 2:
             continue
         try:
             visto = datetime.fromisoformat(str(e.get("ultima") or "").replace(" ", "T"))
