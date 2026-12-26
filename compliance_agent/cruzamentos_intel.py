@@ -1771,10 +1771,12 @@ def grafo_familias(db_path: str | None = None, max_raridade: int = 12, so_com_em
                 e["empresas"].append((r["favorecido_nome"], r["total_pago"], r["cnpj"]))
         # raridade global (pessoas distintas com esse sobrenome em TODA a folha)
         tot_fam: dict[str, set] = defaultdict(set)
-        for r in con.execute("SELECT nome FROM registros_folha WHERE nome IS NOT NULL"):
-            f = _nep_familia(_nep_tokens(r["nome"]))
+        # 26/12/2026: nome repetido entre competências (3,8 mi de linhas, 421 mil nomes) era normalizado duas vezes por linha
+        for r in con.execute("SELECT DISTINCT nome FROM registros_folha WHERE nome IS NOT NULL"):
+            toks = _nep_tokens(r["nome"])
+            f = _nep_familia(toks)
             if f:
-                tot_fam[f].add(" ".join(_nep_tokens(r["nome"])))
+                tot_fam[f].add(" ".join(toks))
 
         nodes: dict[str, dict] = {}
         links: list[dict] = []

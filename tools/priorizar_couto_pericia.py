@@ -74,6 +74,18 @@ def chave_ordem(ob: float, couto: bool, fatias: float, sinal: bool) -> tuple:
     return (0 if couto else 1 if ob > 0 else 2, -ob / fatias)
 
 
+def reordenar(con, ids: list[int], base) -> int:
+    """Grava a ordem de `ids`. Só mexe no que consegue travar AGORA, em ordem de id: quem está preso por outro processo fica
+    para a próxima rodada. 26/12/2026: esperar pela trava dava impasse com a reserva e o `priorizar_urgentes` (15 rodadas perdidas)."""
+    with con.transaction():
+        livres = {r[0] for r in con.execute("SELECT id FROM jobs WHERE id = ANY(%s) AND estado = 'fila' ORDER BY id "
+                                            "FOR UPDATE SKIP LOCKED", (ids,))}
+        for i, j in enumerate(ids):
+            if j in livres:
+                con.execute("UPDATE jobs SET disponivel_em = %s - make_interval(secs => %s) WHERE id = %s", (base, len(ids) - i, j))
+    return len(livres)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--aplicar", action="store_true", help="sem isto só mostra a ordem")
@@ -119,11 +131,8 @@ def main(argv: list[str] | None = None) -> int:
                 ob, couto = valores.get(_chave(r[1], inv), (0.0, False))
                 print(f"   {r[1]}  OB paga {moeda(ob)}  couto={couto}")
             if a.aplicar:
-                with con.transaction():
-                    for i, r in enumerate(rs):
-                        con.execute("UPDATE jobs SET disponivel_em = %s - make_interval(secs => %s) "
-                                    "WHERE id = %s AND estado = 'fila'", (base, len(rs) - i, r[0]))
-                print(f"   {tipo}: reordenado")
+                n = reordenar(con, [r[0] for r in rs], base)
+                print(f"   {tipo}: reordenado ({n} de {len(rs)}; o resto estava em uso)")
         destravar = ("UPDATE jobs f SET disponivel_em = now() WHERE f.tipo = 'fatos' AND f.estado = 'fila' "
                      "AND f.disponivel_em > now() AND f.erro_resumo LIKE 'esperando texto:%%' "
                      "AND EXISTS (SELECT 1 FROM jobs p WHERE p.tipo = 'periciar' AND p.estado = 'fila' "

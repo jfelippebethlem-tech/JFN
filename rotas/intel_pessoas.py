@@ -107,7 +107,8 @@ def api_intel_grafo_familias():
     consumido pelo graph.html em /graph?fonte=familias."""
     try:
         from compliance_agent.cruzamentos_intel import grafo_familias
-        d = _cache_calc("intel:grafofam", 600, lambda: grafo_familias(db_path=str(RAIZ / "data" / "compliance.db")))
+        d = _cache_calc("intel:grafofam", 600, lambda: _noutro_processo(
+            grafo_familias, db_path=str(RAIZ / "data" / "compliance.db")))
         return JSONResponse(d)
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"nodes": [], "links": [], "erro": str(exc)}, status_code=500)
