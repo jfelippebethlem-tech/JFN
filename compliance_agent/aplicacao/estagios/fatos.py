@@ -457,6 +457,18 @@ def vazio_conferido(e4: dict | None, e5: dict | None, ocr_confirmado: bool) -> b
     return par.get("perfil") == T.BRANCA and par.get("versao") not in ("e4-1", "e4-2", None)
 
 
+def texto_do_documento(con_cap, processo: str, doc_id: str) -> str | None:
+    """O texto que o E4/E5 gravou de UM documento, ou None (sem captura, sem texto ou fora deste nó)."""
+    from compliance_agent.aplicacao.estagios import texto as T
+    b = None if con_cap is None else con_cap.execute(
+        "SELECT sha256 FROM versoes WHERE processo = %s AND doc_id = %s AND hash_de = 'binario' ORDER BY vista_em DESC, sha256 LIMIT 1",
+        (processo, doc_id)).fetchone()
+    for tipo, etapa in (("ocr", "E5"), (T.TIPO_TRANSFORMACAO, "E4")) if b else ():
+        if (tr := T.transformacao_de(con_cap, processo, doc_id, tipo, b[0])) is not None:
+            return _texto_gravado(tr, etapa)[0]
+    return None
+
+
 def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) -> Acervo | None:
     """O processo pela saída do E3/E4/E5/E6 no PG da captura. None = o estágio não tem o processo (volta ao legado).
     A decisão da porta usa SÓ o PG; os laterais (o texto) só são lidos quando a porta abre.
