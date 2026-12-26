@@ -622,7 +622,7 @@ rotinas:
     - {cron: 30 6 * * *}
     origem: [vm1-cron-compliance-agent-pericia-sweep]
     nos: [vm1]
-    timeout_s: 900
+    timeout_s: 14400           # 12 dias: máx 919 s com a VM-1 livre; em 26/12, carga 11, fez 2.200 de 30.879 em 900 s e recomeçou do zero 4 vezes
     efeito: {descricao: 'Sweep da perícia (min 3 observações): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para
         o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
   obra_fase_sei:
@@ -1640,7 +1640,7 @@ rotinas:
     origem: [vm1-cron-fila-analise-sei-sh-sigilo]
     recursos: [llm]
     nos: [vm1]
-    timeout_s: 900
+    timeout_s: 3300           # 12 dias: máx 752 s com a VM-1 livre, 931 s com carga; o próprio script se corta em 3.000 s
     efeito: {descricao: 'Fila de análise SEI: sigilo: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}
   vm_guard_navegador:
