@@ -20,6 +20,7 @@ from compliance_agent.cpf_cnpj import mascarar_payload
 _PONTO = {"conforme": "atende", "desconforme": "nao_atende", "nao_se_aplica": "nao_se_aplica", "indeterminado": "indeterminado"}
 REBAIXADO = "LAUDO · REBAIXADO NA CONFERÊNCIA"
 AJUSTA = "ajusta"                     # caíram achados, mas a nota ficou: conferido
+CORTE_ANTIGO = 400                      # `periciar.MAX_TEXTO_ACHADO` dos laudos gravados até 26/12/2026
 CONTRA = ("rebaixa", "diverge")       # vereditos da conferência que tiram o laudo dos «conferidos» e o achado dos «graves»
 # a última conferência de cada laudo; só vale se for posterior a ele (o laudo refeito ainda não foi conferido)
 _CONF = ("(SELECT DISTINCT ON (ref) ref, em, veredito, motivo, resposta FROM \"{esq}\".conferencia_e12 WHERE alvo = 'laudo' AND estado = 'CONFERIDO' "
@@ -190,11 +191,21 @@ def sem_leitura(con=None, esq: str | None = None) -> int:
             con.close()
 
 
+def texto_cortado(t: str | None) -> str | None:
+    """O texto que a gravação cortou em 400 letras (até 26/12/2026) sai com reticências: «OB de R$ 671» era R$ 671.xxx,xx e passava por valor
+    inteiro. O que falta não é adivinhado, e o laudo gravado não muda. Puro."""
+    if not t or len(t) != CORTE_ANTIGO:
+        return t
+    if re.search(r"R\$ ?[\d.]*(?:,\d?)?$", t):
+        return t.rstrip(".,") + "…"
+    return t if re.search(r"[.!?)»\"]$", t) else t + "…"
+
+
 def _achado(a: dict) -> dict:
     doc = str(a.get("doc_id") or "")
-    return {"grau": a.get("grau"), "ponto": a.get("ponto"), "citacao": a.get("citacao"), "descricao": a.get("descricao"), "fundamento": a.get("fundamento"),
+    return {"grau": a.get("grau"), "ponto": a.get("ponto"), "citacao": a.get("citacao"), "descricao": texto_cortado(a.get("descricao")), "fundamento": a.get("fundamento"),
             "documento": (f"Documento SEI {doc[4:]}" if doc.startswith("sei:") else doc) + (f", p. {a['pagina']}" if a.get("pagina") else ""),
-            "hipotese_inocente": a.get("hipotese_inocente"), "discriminante": a.get("discriminante"), "forca_prova": a.get("forca_prova"),
+            "hipotese_inocente": texto_cortado(a.get("hipotese_inocente")), "discriminante": texto_cortado(a.get("discriminante")), "forca_prova": a.get("forca_prova"),
             "consequencia": a.get("consequencia"), "valor_em_risco": a.get("valor_em_risco"),
             "citacao_conferida": a.get("estado") == "VERIFICADO"}
 

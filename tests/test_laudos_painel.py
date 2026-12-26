@@ -259,3 +259,13 @@ def test_rebaixa_que_so_tira_achado_e_mantem_a_nota_segue_conferido_e_grave():
     assert ve([("execucao/0", "ok"), ("preco/7", "id que não existe")]) == (LP.REBAIXADO, 2, True)
     con = _con_derrubado([("execucao/0", "x")], veredito="diverge")
     assert LP.listar(con, "sombra")[0]["estado"] == LP.REBAIXADO                                  # «diverge» nunca é suavizado
+
+
+def test_descricao_cortada_na_gravacao_sai_com_reticencias_e_nao_como_valor_inteiro():
+    """080002/017925/2026: «A ficha registra OB de R$ 671» era R$ 671.xxx,xx cortado na letra 400."""
+    corta = lambda fim: "a" * (400 - len(fim)) + fim                      # noqa: E731
+    for fim, sai in ((" OB de R$ 671", " OB de R$ 671…"), (" OB de R$ 671.", " OB de R$ 671…"), (" OB de R$ 1.493.5", " OB de R$ 1.493.5…"),
+                     (" OB de R$ 671.200,", " OB de R$ 671.200…"), (" foi pa", " foi pa…")):
+        assert LP._achado({"descricao": corta(fim)})["descricao"].endswith("a" + sai)
+    for inteiro in (corta(" OB de R$ 671."[:-1] + ",20."), corta(" fim da frase."), "OB de R$ 671", "b" * 1200, "", None):
+        assert LP.texto_cortado(inteiro) == inteiro

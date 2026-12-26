@@ -5,7 +5,10 @@ O documento comum a dois processos é julgado uma vez e o achado vai junto para 
 citar a OB, a NE ou o TAC da origem como se fossem «deste processo»: 080002/023163/2026 dizia R$ 1.493.500,21 em OB, que são as OB
 2026OB31544 e 2026OB31545 do 080002/020414/2026 (a dele é a 2026OB40527, de R$ 1.541.588,96). Só cai o que as bases oficiais dão à
 origem, não dão ao destino e não está no documento comum: conta feita sobre o próprio documento continua valendo. Sem o texto do
-documento, só cai o que é de pagamento (OB, NL, PD): valor e número de TAC, NE ou contrato podem estar escritos nele."""
+documento, só cai o que é de pagamento (OB, NL, PD): valor e número de TAC, NE ou contrato podem estar escritos nele.
+
+O TAC é diferente: a página do DOERJ publica vários, e o extrato do outro está mesmo no documento comum. O achado que só fala do TAC da
+origem não é deste processo (080002/026804/2026 trazia o TAC 3392/2026, do HTO Baixada; o dele é o 3288/2026, do CEDI Lagos)."""
 from __future__ import annotations
 
 import re
@@ -24,7 +27,7 @@ def _valor(t: str) -> float:
 
 def oficiais(fonte: sqlite3.Connection, processo: str) -> dict:
     """{valores, numeros} que SIAFE, SIGA e DOERJ dão ao processo: OB paga (e o total), NL, PD, NE, contrato e TAC. `so_pagamento` =
-    os que só vêm da OB."""
+    os que só vêm da OB; `tac` = nº e valor dos TAC."""
     from compliance_agent.ob_processo import chave_processo, obs_por_processo
     k = chave_processo(processo)
     d = (obs_por_processo(fonte, [processo], autos=True, so_pagos=True).get(k) if k else None) or {}
@@ -32,7 +35,7 @@ def oficiais(fonte: sqlite3.Connection, processo: str) -> dict:
     for o in d.get("obs") or []:
         valores |= {round(float(o.get(c) or 0), 2) for c in ("valor", "valor_efetivo")}
         numeros |= {str(o[c]) for c in ("numero_ob", "nl", "pd") if o.get(c)}
-    pagos, outros = valores | numeros - {processo}, {processo}
+    pagos, outros, tac = valores | numeros - {processo}, {processo}, set()
     grafias = (processo, f"SEI-{processo}")
     for tabela, sql, args in (
             ("ne_siafe", "SELECT numero, valor FROM ne_siafe WHERE processo IN (?, ?)", grafias),
@@ -43,12 +46,18 @@ def oficiais(fonte: sqlite3.Connection, processo: str) -> dict:
                 numeros |= {str(n)} if n else set()
                 valores.add(round(float(v or 0), 2))
                 outros |= {str(n), round(float(v or 0), 2)}
-    return {"valores": valores - {0.0}, "numeros": numeros, "so_pagamento": pagos - outros}
+                tac |= {str(n), round(float(v or 0), 2)} if tabela == "doerj_tac" else set()
+    return {"valores": valores - {0.0}, "numeros": numeros, "so_pagamento": pagos - outros, "tac": tac - {0.0}}
 
 
 def alheios(a: dict, origem: dict, destino: dict, texto: str | None = None) -> list[str]:
     """O que a descrição do achado copiado diz e é só da origem (`oficiais`), fora do trecho citado e do documento comum. Puro."""
     d = str(a.get("descricao") or "")
+    termos = {f"TAC {n}": f"TAC {n}" for n in _RX_TAC.findall(d)}
+    ditos = {_valor(v): f"R$ {v}" for v in _RX_VALOR.findall(d)} | termos
+    do_outro = [ditos[x] for x in ditos if x in origem["tac"]]
+    if do_outro and termos.keys() <= origem["tac"] and not ditos.keys() & (destino["valores"] | destino["numeros"]):
+        return do_outro
     so_origem = (origem["valores"] - destino["valores"]) | (origem["numeros"] - destino["numeros"])
     if texto is None:
         so_origem &= origem["so_pagamento"]

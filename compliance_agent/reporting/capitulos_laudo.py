@@ -68,6 +68,8 @@ def _pct(f: float) -> str:
 def _legivel(t: str | None) -> str | None:
     """O laudo é escrito em partes («fatias» de leitura) e o enunciado do ponto traz instrução ao perito: nada disso é
     para o leitor do dossiê. Não se aplica à citação, que é literal."""
+    from compliance_agent.laudos_painel import texto_cortado
+    t = texto_cortado(t)
     return re.sub(r"\bfatia(s?)\b", r"parte\1 dos autos", re.sub(r"\s*\(use a FAMÍLIA.*$", "", t)) if t else t
 
 
