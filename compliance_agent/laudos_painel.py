@@ -19,6 +19,7 @@ from compliance_agent.cpf_cnpj import mascarar_payload
 
 _PONTO = {"conforme": "atende", "desconforme": "nao_atende", "nao_se_aplica": "nao_se_aplica", "indeterminado": "indeterminado"}
 REBAIXADO = "LAUDO · REBAIXADO NA CONFERÊNCIA"
+AJUSTA = "ajusta"                     # caíram achados, mas a nota ficou: conferido
 CONTRA = ("rebaixa", "diverge")       # vereditos da conferência que tiram o laudo dos «conferidos» e o achado dos «graves»
 # a última conferência de cada laudo; só vale se for posterior a ele (o laudo refeito ainda não foi conferido)
 _CONF = ("(SELECT DISTINCT ON (ref) ref, em, veredito, motivo, resposta FROM \"{esq}\".conferencia_e12 WHERE alvo = 'laudo' AND estado = 'CONFERIDO' "
@@ -54,11 +55,33 @@ def _estado(estado: str | None, conferido: bool, veredito: str | None = None) ->
     return "LAUDO · " + ("CONFERIDO" if conferido else estado or "INCERTO")
 
 
+def nota_mantida(processo: str, laudo_eixos: dict, resposta: str | None) -> bool:
+    """O «rebaixa» que só tirou achados: a conferência disse quais caíram, todos existem no laudo e a maior nota não mudou (26/12/2026:
+    3 laudos com os graves de pé saíam da conta dos graves). Sem a lista, ou com id que não bate, vale o «rebaixa». Puro."""
+    from compliance_agent.aplicacao.estagios.conferir import achados_derrubados, id_do_achado
+    caiu = {(processo, i, d): "" for i, d in achados_derrubados(resposta)}
+    existem = {(processo, id_do_achado(n, i, r), str(a.get("doc_id") or "")) for n, e in laudo_eixos.items()
+               for r in (False, True) for i, a in enumerate(e.get("achados_reaproveitados" if r else "achados") or [])}
+    if not caiu or not caiu.keys() <= existem:
+        return False
+    antes, depois = ([g for e in xs.values() if (g := _grau(e)) is not None] for xs in (laudo_eixos, de_pe(processo, laudo_eixos, caiu)))
+    return bool(antes) and max(depois, default=None) == max(antes)
+
+
+def ajustados(con, esq: str, processo: str | None = None) -> set[str]:
+    """Processos com `nota_mantida`: seguem conferidos, só sem os achados que caíram."""
+    linhas = con.execute(f'SELECT l.processo, l.laudo->\'eixos\', c.resposta FROM "{esq}".laudos_v2 l JOIN {_CONF.format(esq=esq)} ON c.ref = l.processo '
+                         "WHERE l.vigente AND c.em >= l.criado_em AND c.veredito = 'rebaixa' AND c.resposta LIKE '%%achados_derrubados%%'"
+                         + (" AND l.processo = %s" if processo else ""), (processo,) if processo else ()).fetchall()
+    return {p for p, eixos, r in linhas if nota_mantida(p, eixos, r)}
+
+
 def vereditos(con, esq: str) -> dict[str, tuple[str, str]]:
     """{processo: (veredito, justificativa)} da conferência que vale para o laudo vigente."""
     linhas = con.execute(f'SELECT l.processo, c.veredito, c.motivo FROM "{esq}".laudos_v2 l JOIN {_CONF.format(esq=esq)} ON c.ref = l.processo '
                          "WHERE l.vigente AND c.em >= l.criado_em AND c.veredito IS NOT NULL").fetchall()
-    return {p: (v, mascarar_payload(m)) for p, v, m in linhas}
+    ajuste = ajustados(con, esq)
+    return {p: (AJUSTA if p in ajuste else v, mascarar_payload(m)) for p, v, m in linhas}
 
 
 def contestados(con, esq: str, processo: str | None = None) -> dict[tuple[str, str, float], str]:
@@ -122,14 +145,14 @@ def listar(con=None, esq: str | None = None) -> list[dict]:
         con, esq = _conectar()
     try:
         linhas = con.execute(_SQL_LISTA.format(esq=esq, filtro="")).fetchall()
-        caiu = derrubados(con, esq)
+        caiu, ajuste = derrubados(con, esq), ajustados(con, esq)
         com = con.execute(f'SELECT processo, laudo->\'eixos\' FROM "{esq}".laudos_v2 WHERE vigente AND processo = ANY(%s)',
                           (sorted({k[0] for k in caiu}),)).fetchall() if caiu else []
     finally:
         if proprio:
             con.close()
     itens = [{"processo": p, "rodada": None, "grau_global": g, "grau_max": gm, "eixos_graves": graves or "", "n_achados": int(n or 0),
-             "estado": _estado(est, conf, ver), "veredito": ver, "veredito_motivo": mascarar_payload(vm), "modelo": f"claude:{mod}", "versao_prompt": pv, "valor_pago": ob, "valor_ente_publico": pub, "criado_em": em[:19],
+             "estado": _estado(est, conf, AJUSTA if p in ajuste else ver), "veredito": AJUSTA if p in ajuste else ver, "veredito_motivo": mascarar_payload(vm), "modelo": f"claude:{mod}", "versao_prompt": pv, "valor_pago": ob, "valor_ente_publico": pub, "criado_em": em[:19],
              "leitura": lt, "fracao_lida": fr, "regime": None, "origem": "motor"}
             for p, g, est, mod, pv, em, lt, fr, ob, gm, graves, n, conf, pub, ver, vm in linhas]
     restam = {p: de_pe(p, eixos, caiu) for p, eixos in com}
@@ -306,6 +329,7 @@ def detalhe(processo: str, con=None, esq: str | None = None) -> dict | None:
                            "WHERE processo = %s ORDER BY id DESC LIMIT 50", (processo,)).fetchall()
         certame = _certame(con, processo)
         contra, caiu = contestados(con, esq, processo), derrubados(con, esq, processo)
+        ver = AJUSTA if processo in ajustados(con, esq, processo) else r[14]
     finally:
         if proprio:
             con.close()
@@ -327,7 +351,7 @@ def detalhe(processo: str, con=None, esq: str | None = None) -> dict | None:
     cob = laudo.get("cobertura") or {}
     nao_lidas = [f"{p.get('titulo') or p.get('doc_id')}: {p.get('motivo')}" for p in laudo.get("pecas_nao_lidas") or []]
     return mascarar_payload({"ok": True, "processo": processo, "origem": "motor", "eixos": eixos, "pecas_nao_lidas": nao_lidas,
-                             "global": {"grau": nota, "grau_original": r[1] if nota != r[1] else None, "estado": _estado(r[2], r[12], r[14]), "veredito": r[14], "veredito_motivo": sem_id_interno(r[15], laudo["eixos"]), "modelo": r[3], "versao_prompt": r[4], "criado_em": r[5][:19], "valor_pago": r[8], "valor_ente_publico": r[13],
+                             "global": {"grau": nota, "grau_original": r[1] if nota != r[1] else None, "estado": _estado(r[2], r[12], ver), "veredito": ver, "veredito_motivo": sem_id_interno(r[15], laudo["eixos"]), "modelo": r[3], "versao_prompt": r[4], "criado_em": r[5][:19], "valor_pago": r[8], "valor_ente_publico": r[13],
                                         "cobertura": {"leitura": cob.get("leitura"), "fracao_lida": cob.get("fracao"), "docs_lidos": cob.get("docs_julgados"),
                                                       "docs_com_texto": cob.get("docs_com_texto")}},
                              "historico": [{"rodada": v, "grau": g, "modelo": m, "situacao": "vigente" if vig else "substituída", "versao_prompt": pv, "criado_em": em[:19]}

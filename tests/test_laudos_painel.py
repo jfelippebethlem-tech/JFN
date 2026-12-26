@@ -138,6 +138,9 @@ def test_valor_contestado_pela_conferencia_sai_marcado_na_ficha():
 
     class Con(_Con):
         def execute(self, sql, par=()):
+            if "l.laudo->'eixos'" in sql:
+                self.r = []
+                return self
             if "c.resposta" in sql:
                 self.r = [("1/2026", resp)]
                 return self
@@ -158,6 +161,9 @@ def test_achado_derrubado_na_conferencia_sai_marcado_na_ficha():
 
     class Con(_Con):
         def execute(self, sql, par=()):
+            if "l.laudo->'eixos'" in sql:
+                self.r = []
+                return self
             if "c.resposta" in sql:
                 self.r = [("1/2026", resp)] if "achados_derrubados" in sql else []
                 return self
@@ -183,7 +189,10 @@ def _con_derrubado(derrubados, veredito="rebaixa", motivo="m"):
     class Con(_Con):
         def execute(self, sql, par=()):
             if "c.resposta" in sql:
-                self.r = [("1/2026", resp)] if "achados_derrubados" in sql else []
+                self.r = ([("1/2026", laudo["eixos"], resp)] if veredito == "rebaixa" else []) if "l.laudo->'eixos'" in sql else [("1/2026", resp)] if "achados_derrubados" in sql else []
+                return self
+            if "SELECT l.processo, c.veredito" in sql:
+                self.r = [("1/2026", veredito, motivo)]
                 return self
             super().execute(sql, par)
             if "SELECT processo, laudo->'eixos'" in sql:
@@ -235,3 +244,18 @@ def test_quadro_e_reincidencia_tiram_o_achado_derrubado_no_pg():
     from compliance_agent import quadro_ilicito, reincidencia
     for m in (quadro_ilicito, reincidencia):
         assert LP.SEM_DERRUBADO in m._SQL and "WITH ORDINALITY x(a, i)" in m._SQL and m._SQL.count("%s") == 1
+
+
+def test_rebaixa_que_so_tira_achado_e_mantem_a_nota_segue_conferido_e_grave():
+    """26/12/2026: 420001/004258/2024 e outros 2: os graves ficaram de pé e o laudo inteiro saía da conta dos graves."""
+    def ve(derr):
+        con = _con_derrubado(derr)
+        x, g = LP.listar(con, "sombra")[0], LP.detalhe("1/2026", con, "sombra")["global"]
+        assert x["estado"] == g["estado"] and x["veredito"] == g["veredito"] == LP.vereditos(con, "sombra")["1/2026"][0]
+        return x["estado"], x["grau_max"], x["veredito"] in LP.CONTRA
+    assert ve([("execucao/0", "é de outro item")]) == ("LAUDO · CONFERIDO", 2, False)
+    assert ve([("preco/0", "não fecha")]) == (LP.REBAIXADO, 1, True)                              # o grave caiu: rebaixado
+    assert ve([]) == (LP.REBAIXADO, 2, True)                                                      # não disse o que caiu: vale o «rebaixa»
+    assert ve([("execucao/0", "ok"), ("preco/7", "id que não existe")]) == (LP.REBAIXADO, 2, True)
+    con = _con_derrubado([("execucao/0", "x")], veredito="diverge")
+    assert LP.listar(con, "sombra")[0]["estado"] == LP.REBAIXADO                                  # «diverge» nunca é suavizado
