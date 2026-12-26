@@ -55,3 +55,17 @@ def test_nenhuma_fatia_comparavel_em_lugar_nenhum_e_adiado_nao_defeito(tmp_path,
     _amostra_por_processo(tmp_path, monkeypatch, {"P0": 0, "P1": 0})
     assert AB.automatico() == 75
     assert "próximo ciclo" in capsys.readouterr().out
+
+
+def test_frase_entra_no_fim_da_regra_certa_e_regra_inexistente_falha():
+    import pytest
+
+    from compliance_agent.aplicacao.estagios import periciar as P
+    for braco in ("r8_reforco", "r1_formal"):
+        (regra, frase), = AB.BRACOS[braco]["regras"].items()
+        novo = AB.com_frases(P.REGRAS, {regra: frase})
+        linha = next(x for x in novo.split("\n") if x.startswith(f"{regra}. "))
+        assert linha.endswith(frase) and len(novo) == len(P.REGRAS) + len(frase) + 1
+    assert AB.com_frases(P.REGRAS, {}) == P.REGRAS
+    with pytest.raises(KeyError):
+        AB.com_frases(P.REGRAS, {"R99": "x"})

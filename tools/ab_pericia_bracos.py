@@ -60,6 +60,15 @@ BRACOS = {
     # 24/12/2026: do 4º achado do mesmo ponto em diante, grau 1 do mesmo tipo vem só com a prova (71% repetem ponto)
     "base56": {"esgotados": True},                 # = a produção de hoje, de novo: a régua do ruído
     "repetidos": {"env": {"JFN_PERICIA_REPETIDOS_CURTOS": "1"}, "esgotados": True},
+    # 26/12/2026: frase nova no fim de uma regra do prompt (`regras`: {regra: frase}); compara com o `base56`
+    # medido em 18 fatias: r8 REPROVADO (o recolhimento em atraso grave caiu a 1 nas 3 tiragens; a base manteve 2 em 2 de 3)
+    "r8_reforco": {"esgotados": True, "regras": {"R8": (
+        "Divergência que outra peça pode explicar (número de empenho, aditivo, razão social) é `indeterminado` com diligência, não "
+        "achado. NE com o campo \"Reforço <outra NE>\" pertence ao mesmo empenho: número diferente entre as duas não é divergência. "
+        "Nunca escreva \"fatia\" na descrição: diga \"nas peças lidas\".")}},
+    "r1_formal": {"esgotados": True, "regras": {"R1": (
+        "Erro de digitação, campo em branco ou modelo sem preencher, sem efeito em valor, prazo ou competência, vai em `lacunas` e "
+        "não dá nota 1.")}},
     "linha_cache": {"env": {"JFN_PERICIA_LINHA_CACHE": "1"}},      # ideia 2 da cota (16/12): mesmo texto, outro lugar
     # ideia 6 (16/12): o bloco de fatos muda de propósito (a chave da fatia também) — a fatia é a do mesmo índice
     "fatos_reserva": {"env": {"JFN_PERICIA_FATOS_RESERVA": "1"}, "por_idx": True},
@@ -135,6 +144,17 @@ def _gravar(d: dict) -> None:
     ESTADO.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def com_frases(regras: str, frases: dict[str, str]) -> str:
+    """O texto das REGRAS com cada frase no fim da sua regra. Regra que não existe ⇒ KeyError (braço mudo não é teste)."""
+    linhas = regras.split("\n")
+    for regra, frase in frases.items():
+        i = next((i for i, x in enumerate(linhas) if x.startswith(f"{regra}. ")), None)
+        if i is None:
+            raise KeyError(regra)
+        linhas[i] += " " + frase
+    return "\n".join(linhas)
+
+
 def resumo(contrib: dict | None) -> dict | None:
     """O que se compara de uma contribuição de fatia (`periciar.interpretar`): graus, pontos decididos, achados, prosa."""
     if not isinstance(contrib, dict):
@@ -148,6 +168,7 @@ def resumo(contrib: dict | None) -> dict | None:
             "prosa": sum(len(str(a.get("descricao") or "")) for a in achados),
             "lacunas": sum(len(e.get("lacunas") or []) for e in eixos.values()),
             "diligencias": sum(len(e.get("diligencias") or []) for e in eixos.values()),
+            "onde": [[a.get("ponto"), a.get("grau"), a.get("doc_id")] for a in achados],      # na ordem de `descricoes`
             "descricoes": [str(a.get("descricao") or "")[:300] for a in achados],
             "lacunas_txt": [str(x)[:200] for e in eixos.values() for x in (e.get("lacunas") or [])],
             "diligencias_txt": [str(x)[:200] for e in eixos.values() for x in (e.get("diligencias") or [])]}
@@ -240,6 +261,8 @@ def rodar(braco: str, lote: int) -> int:
     feitos, cache = 0, {}
     antes = {k: os.environ.get(k) for k in cfg.get("env", {})}
     os.environ.update(cfg.get("env", {}))
+    regras = P.REGRAS
+    P.REGRAS = com_frases(regras, cfg.get("regras", {}))
     try:
         for it in d["itens"]:
             if feitos >= lote:
@@ -286,6 +309,7 @@ def rodar(braco: str, lote: int) -> int:
             print(f"{it['processo']} fatia {it['idx']}: ref {it['ref']['achados']} achado(s) × {braco} "
                   f"{b.get('achados')} · graus iguais {b.get('iguais')}/{b.get('pares')} · peso {b.get('peso')}")
     finally:
+        P.REGRAS = regras
         for k, v in antes.items():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
     return relatorio(False)
