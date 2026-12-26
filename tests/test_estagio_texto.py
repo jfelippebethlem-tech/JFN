@@ -484,6 +484,25 @@ def test_pagina_sem_texto_com_tinta_vai_ao_ocr_e_so_a_vazia_de_verdade_e_branca(
     assert ex["escaneadas"] == [1, 2] and ex["paginas"][0]["imagem"] >= T.FRACAO_IMAGEM > ex["paginas"][1]["imagem"]
 
 
+RODAPE = "Proposta X - RETIFICADA (124365940)         SEI SEI-080002/031709/2025 / pg. 2191"
+
+
+def test_rodape_do_sei_sobre_folha_digitalizada_nao_e_o_texto_dela(tmp_path):
+    """26/12/2026: contrato, proposta e nota fiscal juntados de outro processo só tinham «lido» o rodapé do SEI."""
+    ex = T.extrair(pdf_de(tmp_path / "r.pdf", [("escaneada", RODAPE), ("vetorial", ""), "nativa", "branca"]))
+    assert ex["escaneadas"] == [1, 2]
+    f = 1.0
+    assert T.perfil_pagina(RODAPE, f) == T.perfil_pagina("Docusign Envelope ID: 4EBAD01B-3D8A-49D7-ADC0-766BC487F744", 0.6) == T.ESCANEADA
+    assert T.perfil_pagina("05/11/26, 15:32\nNFS-e - Nota Fiscal\nhttps://spe.itaguai.rj.gov.br/nfse.aspx\n1/1", 0.85) == T.ESCANEADA
+    assert T.perfil_pagina(RODAPE, 0.0, T.MIN_TRACOS_VETOR) == T.ESCANEADA                  # mapa de preços em curvas
+    assert T.perfil_pagina(RODAPE, 0.1, 0) == T.NATIVA                                       # folha vazia com rodapé
+    # atesto digitado por cima da nota digitalizada: o atesto não é a nota
+    assert T.perfil_pagina("Atesto que os serviços foram prestados a contento.", 0.92) == T.ESCANEADA
+    assert T.perfil_pagina("Atesto que os serviços foram prestados a contento.", 0.5) == T.NATIVA
+    assert T.perfil_pagina("Despacho que cita o Processo SEI SEI-080002/031709/2025 e autoriza o pagamento.", 0.5) == T.NATIVA
+    assert T.perfil_pagina(NATIVO * 3 + "\n" + RODAPE, 1.0) == T.NATIVA                        # digitalização que já veio com o texto
+
+
 @precisa_pg
 def test_texto_refeito_em_outra_maquina_atualiza_o_sha_do_lateral(pg, tmp_path):  # noqa: F811
     """23/12/2026: o lateral guarda o caminho do PDF; refeito em outro nó, o sha mudava e o do PG ficava o antigo."""

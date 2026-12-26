@@ -55,8 +55,9 @@ from compliance_agent.sei import ocr_docs
 
 logger = logging.getLogger(__name__)
 
-VERSAO = "e4-3"                     # 2 (4/12/2026): texto vetorial (sem camada de texto) vai ao OCR, não é «branca»
+VERSAO = "e4-4"                     # 2 (4/12/2026): texto vetorial (sem camada de texto) vai ao OCR, não é «branca»
 #                                     3 (23/12/2026): «branca» só com a página renderizada sem tinta; imagem em pedaços soma
+#                                     4 (26/12/2026): rodapé do SEI sobre folha digitalizada não é o texto dela
 ORIGEM = "sei:e4"
 TIPO_TRANSFORMACAO = "texto_nativo"
 MOTOR = "pymupdf"
@@ -278,17 +279,20 @@ def tem_tinta(pg) -> bool:
     """A página renderizada mostra alguma coisa (pixel mais escuro que cinza-claro). 23/12/2026 MEDIDO: de 160 documentos
     dados por «em branco» em 85 processos barrados, 145 tinham conteúdo — cronograma, relatório fotográfico, proposta."""
     import pymupdf as fitz
-    px = pg.get_pixmap(dpi=100, colorspace=fitz.csGRAY)
+    folha = pg.rect if not pg.get_text("text").strip() else pg.rect & (pg.rect + (0, 0, 0, -0.05 * pg.rect.height))   # sem o rodapé
+    px = pg.get_pixmap(dpi=100, colorspace=fitz.csGRAY, clip=folha)
     return min(px.samples, default=255) < 200
 
 
 def perfil_pagina(texto: str, fracao_imagem: float, tracos: int = 0, tinta: bool = False) -> str:
-    chars = len((texto or "").strip())
+    chars = len(ocr_docs.texto_proprio(texto))
     if chars < MIN_CHARS and (fracao_imagem >= FRACAO_IMAGEM or tracos >= MIN_TRACOS_VETOR):
+        return ESCANEADA
+    if chars < ocr_docs.MAX_CARIMBO and fracao_imagem >= ocr_docs.FRACAO_FOLHA:
         return ESCANEADA
     if chars == 0 and tinta:
         return ESCANEADA
-    if chars == 0:
+    if not (texto or "").strip():
         return BRANCA
     return NATIVA
 
@@ -434,14 +438,14 @@ def extrair(pdf: Path) -> dict:
                 t = pg.get_text("text") or ""
                 fr = _fracao_imagem(pg)
                 # traços só onde decidem (pouco texto e sem imagem grande): get_drawings custa em página pesada
-                tr = len(pg.get_drawings()) if len(t.strip()) < MIN_CHARS and fr < FRACAO_IMAGEM else 0
+                tr = len(pg.get_drawings()) if len(ocr_docs.texto_proprio(t)) < MIN_CHARS and fr < FRACAO_IMAGEM else 0
                 if embaralhado(t):              # o texto não vale: a página vai ao OCR como se fosse foto
                     paginas.append({"pagina": i + 1, "perfil": ESCANEADA, "chars": 0, "imagem": round(fr, 4), "tracos": tr,
                                     "texto": "", "embaralhado": len(t)})
                     continue
                 t = _RX_CONTROLE.sub(" ", t)
                 perfil = perfil_pagina(t, fr, tr)
-                if perfil == BRANCA and tem_tinta(pg):
+                if perfil != ESCANEADA and not ocr_docs.texto_proprio(t) and tem_tinta(pg):
                     perfil = perfil_pagina(t, fr, tr, tinta=True)
                 paginas.append({"pagina": i + 1, "perfil": perfil, "chars": len(t.strip()),
                                 "imagem": round(fr, 4), "tracos": tr, "texto": t})

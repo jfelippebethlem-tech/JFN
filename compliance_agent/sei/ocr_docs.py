@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -351,6 +352,21 @@ def liberar_memoria_pdf() -> None:
 # `tools/sei_arquivar._pagina_com_imagem_grande`); logotipo em página digitada não conta. OCR_PAGINAS_MISTAS=0 desliga.
 _FRACAO_IMAGEM_PAGINA = 0.35
 
+# 26/12/2026 MEDIDO: em 201 de 6.000 documentos com página «nativa» curta, 22.699 páginas eram folha digitalizada (contrato,
+# proposta, nota fiscal, mapa de preços) cujo único texto era o rodapé que o SEI põe ao exportar: «Proposta X (124365940)
+# SEI SEI-080002/031709/2025 / pg. 2191». Passava de 40 letras, era «nativa» e ninguém lia a folha. O mesmo vale para o
+# envelope da DocuSign e para o cabeçalho do navegador na nota fiscal impressa como figura.
+_RX_MOLDURA = re.compile(
+    r"[^\n]*\bSEI\s+(?:SEI-?)?\s*(?:E-)?\d[\d/.]{8,}(?:[ \t]*/)?(?:[ \t]*p(?:g\.?)?[ \t]*\d*)?[ \t]*(?=\n|\Z)"
+    r"|[^\n]*\bEnvelope ID:[ \t]*[0-9A-F-]{30,}|^[ \t]*\d\d/\d\d/\d{2,4},? \d\d:\d\d\b[^\n]*|^[ \t]*https?://[^\n]*|^[ \t]*\d+/\d+[ \t]*$",
+    re.M | re.I)
+FRACAO_FOLHA, MAX_CARIMBO = 0.9, 220         # figura na folha inteira com poucas letras por cima: atesto, assinatura, etiqueta
+
+
+def texto_proprio(texto: str) -> str:
+    """O texto que é da folha: sem o rodapé do SEI, o envelope da DocuSign e o cabeçalho do navegador."""
+    return _RX_MOLDURA.sub("", texto or "").strip()
+
 
 def paginas_escaneadas(dados: bytes) -> list[int]:
     """Índices (0-based) das páginas sem camada de texto e com imagem grande. [] se não houver ou se o PDF não abrir."""
@@ -360,10 +376,11 @@ def paginas_escaneadas(dados: bytes) -> list[int]:
             out = []
             for i in range(doc.page_count):
                 pg = doc.load_page(i)
-                if len((pg.get_text() or "").strip()) >= MIN_CHARS_POR_PAGINA:
+                chars = len(texto_proprio(pg.get_text() or ""))
+                if chars >= MAX_CARIMBO:
                     continue
-                area = abs(pg.rect)
-                if any(abs(fitz.Rect(im["bbox"])) >= _FRACAO_IMAGEM_PAGINA * area for im in pg.get_image_info()):
+                piso = (_FRACAO_IMAGEM_PAGINA if chars < MIN_CHARS_POR_PAGINA else FRACAO_FOLHA) * abs(pg.rect)
+                if any(abs(fitz.Rect(im["bbox"])) >= piso for im in pg.get_image_info()):
                     out.append(i)
             return out
     except ImportError:

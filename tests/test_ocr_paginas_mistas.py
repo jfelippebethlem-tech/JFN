@@ -98,6 +98,16 @@ def test_orcamento_estourado_declara_paginas_que_faltaram(ocr_falso, monkeypatch
     assert "OCR PARCIAL" in out and "1 de 3" in out
 
 
+def test_rodape_do_sei_nao_conta_como_texto_da_pagina():
+    doc = fitz.open()
+    for imagem in (True, False):
+        pg = doc.new_page(width=595, height=842)
+        if imagem:
+            pg.insert_image(pg.rect, stream=_png_branco())
+        pg.insert_text((40, 830), "Nota Fiscal - NF 34460 (137084556)         SEI SEI-080002/020355/2026 / pg. 4", fontsize=7)
+    assert O.paginas_escaneadas(doc.tobytes()) == [0]
+
+
 def test_paginas_escaneadas_lista_indices():
     assert O.paginas_escaneadas(_pdf(["t", "s", "l", "s"])) == [1, 3]
     assert O.paginas_escaneadas(_pdf(["t"])) == []
