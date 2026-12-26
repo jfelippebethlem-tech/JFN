@@ -23,6 +23,7 @@ import logging
 import httpx
 import requests
 
+from compliance_agent.collectors import pdf_isolado
 from compliance_agent.adaptadores import rede_segura
 from compliance_agent.collectors.arquivos import abrir_banco
 
@@ -315,7 +316,14 @@ async def buscar_itens(id_pncp: str) -> list[dict]:
 
 
 def _paginas_de_pdf(blob: bytes) -> list[str]:
-    """Texto de cada página, até a última. PyMuPDF primeiro (edital de 400 mil letras: >1 min no pypdf)."""
+    """Texto de cada página, até a última. PyMuPDF primeiro (edital de 400 mil letras: >1 min no pypdf).
+    PDF pesado vai para um processo com teto de memória (`pdf_isolado`)."""
+    if len(blob) > pdf_isolado.PESADO_BYTES:
+        paginas = pdf_isolado.paginas(blob)
+        if paginas is None:
+            logger.warning("PNCP: PDF de %.1f MB não lido (memória, tempo ou arquivo defeituoso)", len(blob) / 1e6)
+            return [f"[⚠️ ARQUIVO NÃO LIDO: PDF de {len(blob) / 1e6:.1f} MB passou do limite de memória ou de tempo, ou está defeituoso.]"]
+        return paginas
     try:
         import pymupdf
 
@@ -410,7 +418,9 @@ async def baixar_documentos(id_pncp: str, max_arquivos: int = 5, max_chars: int 
     arquivos = meta if isinstance(meta, list) else (meta or {}).get("data", []) if meta else []
     if ordem:
         arquivos = sorted(arquivos or [], key=ordem)
-    return await _ler_arquivos(arquivos, max_arquivos, max_chars)
+    fora = [{"titulo": a.get("titulo") or a.get("nomeArquivo") or "", "tipo": a.get("tipoDocumentoNome"), "url": a.get("url") or a.get("uri"),
+             "n_chars": 0, "texto": "", "falhou": False, "fora_do_teto": True} for a in (arquivos or [])[max_arquivos:]] if exigir else []
+    return await _ler_arquivos(arquivos, max_arquivos, max_chars) + fora
 
 
 async def _ler_arquivos(arquivos: list[dict] | None, max_arquivos: int, max_chars: int | None) -> list[dict]:

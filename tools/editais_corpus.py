@@ -16,11 +16,12 @@ from compliance_agent.editais import db as ed  # noqa: E402
 async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--limite", type=int, default=None)
+    ap.add_argument("--reler-cortados", action="store_true", help="só os editais que o teto de 400 mil letras cortou")
     args = ap.parse_args()
     with coleta_lock():
         con = ed.conectar()
         ed.init_schema(con)
-        r = await corpus.coletar_corpus(con, limite=args.limite)
+        r = await corpus.coletar_corpus(con, limite=args.limite, fila=corpus.cortados if args.reler_cortados else None)
         print("editais_corpus:", json.dumps(r, ensure_ascii=False), flush=True)
         # tudo falhou = fonte fora do ar, não «nada novo»
         return 1 if r["processados"] and r["falhas"] == r["processados"] else 0

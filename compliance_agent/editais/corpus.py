@@ -26,7 +26,7 @@ def _material_predominante(itens: list[dict]) -> str | None:
 # 25/12/2026: lia os 5 primeiros arquivos na ordem do PNCP, até 80 mil letras. No pregão 42498600000171-1-000213/2026
 # (R$ 2,04 bilhões, 24 arquivos) entravam declaração e termo de sigilo, e ficavam fora o Termo de Referência, as
 # Especificações Técnicas e a Prova de Conceito, onde mora o direcionamento.
-MAX_ARQUIVOS = 14
+MAX_ARQUIVOS = 40        # era 14, calado (26/12/2026); o que passar sai escrito no texto, e declaração/minuta/modelo é o último da ordem
 LIDO_INTEIRO_DESDE = "2026-12-25"
 _PESO = ((9, r"declarac|minuta|modelo|formulario|cadastro|sigilo|confidencial|ata de registro"),
          (1, r"termo de referencia|projeto basico|\btr\b|errata|retifica|esclarecimento|impugna"),
@@ -56,6 +56,9 @@ async def coletar_um(con, numero_controle_pncp: str) -> dict:
     itens = await _itens_crus(numero_controle_pncp)
     texto = "\n".join(d.get("texto", "") for d in docs)
     disp = 1 if texto.strip() else 0
+    fora = [d["titulo"] or "sem título" for d in docs if d.get("fora_do_teto")]
+    if disp and fora:
+        texto += f"\n[⚠️ EDITAL PARCIAL: {len(fora)} de {len(docs)} arquivos não foram abertos (limite {MAX_ARQUIVOS}): {'; '.join(fora)[:1500]}]"
     if not disp and con.execute("update edital_documento set coletado_em=datetime('now') where numero_controle_pncp=? "
                                 "and documento_disponivel=1", (numero_controle_pncp,)).rowcount:
         con.commit()                            # a releitura veio vazia: fica o texto que já havia
@@ -94,11 +97,19 @@ def pendentes(con, limite: int | None = None) -> list[str]:
     return pend[:limite] if limite else pend
 
 
-async def coletar_corpus(con, limite: int | None = None, pausa: float = 0.4) -> dict:
+def cortados(con, limite: int | None = None) -> list[str]:
+    """Editais guardados com exatas 400 mil letras: o teto que valeu até 26/12/2026. Relido, sai da lista."""
+    r = [x[0] for x in con.execute("select numero_controle_pncp from edital_documento where length(texto) = 400000 "
+                                   "order by coalesce(valor_estimado, 0) desc, numero_controle_pncp")]
+    return r[:limite] if limite else r
+
+
+async def coletar_corpus(con, limite: int | None = None, pausa: float = 0.4, fila=None) -> dict:
     """Baixa o edital, extrai as cláusulas e recalcula o índice do certame, tudo por código (sem IA). O índice NÃO abre
     caso sozinho: pontuação alta é fila de leitura, não achado."""
     from compliance_agent.editais import clausulas, indice_certame
-    pend, com_doc, falhas, n_claus, altos = pendentes(con, limite), 0, 0, 0, 0
+    fila = fila or pendentes
+    pend, com_doc, falhas, n_claus, altos = fila(con, limite), 0, 0, 0, 0
     for nc in pend:
         try:
             r = await coletar_um(con, nc)
@@ -114,4 +125,4 @@ async def coletar_corpus(con, limite: int | None = None, pausa: float = 0.4) -> 
             print(f"  edital {nc}: falhou ({e})", flush=True)
         await asyncio.sleep(pausa)
     return {"verificado": True, "processados": len(pend), "com_documento": com_doc, "clausulas": n_claus,
-            "indice_alto": altos, "falhas": falhas, "faltam": len(pendentes(con))}
+            "indice_alto": altos, "falhas": falhas, "faltam": len(fila(con))}
