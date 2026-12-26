@@ -41,7 +41,7 @@ def test_cabendo_tudo_nada_muda():
 def test_um_tipo_numeroso_nao_expulsa_os_outros():
     obs = [_d(f"{1 + i % 28:02d}/{1 + i % 12:02d}/2027", f"data de emissão da OB 2027OB{i:05d}") for i in range(300)]
     linha, _ = P.linha_enviada(obs + DECIDEM)
-    assert all(f["descricao"] in "\n".join(linha) for f in DECIDEM)
+    assert all(f["descricao"] in "\n".join(linha) for f in DECIDEM[:-1])     # a última é OB, mais antiga que as 300
 
 
 @pytest.mark.parametrize("desc,tipo", [
@@ -68,4 +68,4 @@ def test_a_chave_do_laudo_e_das_fatias_nao_muda(tmp_path, monkeypatch):
     assert [f.chave for f in novo.fatias] == [f.chave for f in antigo.fatias] == [f.chave for f in sem.fatias]
     tl = [d.texto for d in novo.fatias[0].documentos if d.documento_id == P.DOC_LINHA][0]
     assert "2026OB00044" in tl and tl != antigo.fatias[0].documentos[0].texto and PROC == novo.processo
-    assert novo.cobertura["datas_fora_da_linha"] == novo.fatias[0].fatos_fora
+    assert novo.cobertura["datas_fora_da_linha"] == novo.fatias[0].fatos_fora - 1     # que conta também o cabeçalho
