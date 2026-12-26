@@ -94,7 +94,9 @@ def ja_tem(con_pg, legado: bool = True) -> set[str]:
         return out
     for t in ("public.arvore_leitura", "public.arvores")[: 2 if legado else 1]:   # E2 nativo e legada (O3.1)
         if con_pg.execute("SELECT to_regclass(%s)", (t,)).fetchone()[0]:
-            out |= {r[0] for r in con_pg.execute(f"SELECT DISTINCT processo FROM {t}")}
+            # árvore com 0 documento é captura que voltou VAZIA, não processo lido: contava como feita e 2.566 processos
+            # nunca mais eram pedidos (26/12/2026; um deles com R$ 276,5 mi em OB)
+            out |= {r[0] for r in con_pg.execute(f"SELECT DISTINCT processo FROM {t} WHERE n_docs > 0")}
     if con_pg.execute("SELECT to_regclass('fluxo.jobs')").fetchone()[0]:
         out |= {r[0].split(":", 1)[1] for r in con_pg.execute("SELECT chave FROM fluxo.jobs WHERE tipo = 'arvore'")}
     return out

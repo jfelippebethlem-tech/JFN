@@ -71,6 +71,24 @@ def test_ja_tem_sem_legado_ignora_a_tabela_arvores():
     assert E.ja_tem(Pg(), legado=False) == {"nat", "job"}
 
 
+def test_captura_vazia_nao_conta_como_processo_lido():
+    """26/12/2026: a linha com 0 documento em `arvores` tirava o processo da semeadura para sempre."""
+    import sqlite3
+    from tools import e2_semear as E
+    con = sqlite3.connect(":memory:")
+    con.execute("create table arvores (processo, n_docs)")
+    con.executemany("insert into arvores values (?,?)", [("lido", 12), ("vazio", 0), ("sem_conta", None)])
+
+    class Pg:
+        def execute(self, sql, args=()):
+            if "to_regclass" in sql:
+                return con.execute("select ?", ("x" if args == ("public.arvores",) else None,))
+            if "to_regclass" not in sql and "public.arvores" in sql:
+                return con.execute(sql.replace("public.", ""))
+            return iter([])
+    assert E.ja_tem(Pg()) == {"lido"}
+
+
 def test_familia_dos_urgentes_vem_da_familia_e_da_fila_de_licitacao(tmp_path):
     """5/12/2026 (perícia passo 1): 70 vigentes tinham família conhecida e 674 familiares NENHUM job de árvore — a
     contratação de origem nunca chegava ao acervo. O familiar de um urgente herda a urgência (só no semeador)."""
