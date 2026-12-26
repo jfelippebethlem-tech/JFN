@@ -45,6 +45,7 @@ ARQUIVO = RAIZ / "data" / "sei_arquivo"
 # docs destas categorias têm as páginas preservadas como imagem (prova visual)
 _TIPOS_FOTO = {"relatorio_fotografico", "medicao", "fiscalizacao"}
 _MAX_FOTOS_DOC = 60
+_FRACAO_FOTO = 0.04           # imagem menor que isso é brasão, logotipo ou assinatura
 _MIN_CHARS_PAG = 200          # abaixo disso a página é candidata a scan/foto
 
 
@@ -94,6 +95,30 @@ def _pagina_com_imagem_grande(pg: fitz.Page) -> bool:
     except Exception:
         pass
     return False
+
+
+def _pagina_com_fotografia(pg: fitz.Page) -> bool:
+    """A página traz FOTOGRAFIA embutida, com ou sem texto em volta?
+
+    O critério antigo só olhava página com menos de 200 caracteres. Relatório fotográfico feito no editor de texto tem
+    legenda, cabeçalho e rodapé, passa dos 200, e as fotos sumiam sem aviso: 26/12/2026, `420001/001478/2025`, peça
+    «Foto Carnaval 2025…» (97157422), 63 páginas com fotos e `fotos: []`. Imagem a partir de 4% da página (abaixo é
+    brasão ou assinatura) só conta se o conteúdo tonal for de fotografia: escaneado com camada de OCR não entra."""
+    try:
+        area = abs(pg.rect)
+        caixas = [r for r in (fitz.Rect(i["bbox"]) & pg.rect for i in pg.get_image_info())
+                  if abs(r) >= _FRACAO_FOTO * area]
+        if not caixas:
+            return False
+        from PIL import Image
+        from compliance_agent.foto_medicao import _parece_fotografia
+        pix = pg.get_pixmap(dpi=36, colorspace=fitz.csRGB)
+        im = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+        k = 36 / 72
+        return any(_parece_fotografia(im, tuple(v * k for v in (r - (pg.rect.x0, pg.rect.y0) * 2))) for r in caixas)
+    except (RuntimeError, ValueError, KeyError, ImportError) as e:
+        logger.debug("teste de fotografia falhou: %s", e)
+        return False
 
 
 def _salvar_foto(pg: fitz.Page, destino: Path) -> bool:
@@ -277,12 +302,16 @@ def arquivar(origem: Path, destino: Path, processo: str = "",
             encoding="utf-8")
         entrada["texto"], entrada["chars"] = txt_rel, len(texto)
 
-        # fotos: docs fotográficos inteiros; nos demais, só páginas com
-        # imagem grande e pouco texto (anexo com foto de entrega, por ex.)
-        paginas_foto = (range(doc.page_count) if tipo in _TIPOS_FOTO
-                        else [p for p in pobres
-                              if _pagina_com_imagem_grande(doc[p])])
-        for p in list(paginas_foto)[:_MAX_FOTOS_DOC]:
+        # fotos: docs fotográficos inteiros; nos demais, páginas com imagem grande e pouco texto
+        # (anexo com foto de entrega, por ex.) e páginas com fotografia embutida, tenham o texto que tiverem
+        so_pobres = set(pobres)
+        paginas_foto = (list(range(doc.page_count)) if tipo in _TIPOS_FOTO
+                        else [p for p in range(doc.page_count)
+                              if (p in so_pobres and _pagina_com_imagem_grande(doc[p]))
+                              or _pagina_com_fotografia(doc[p])])
+        if len(paginas_foto) > _MAX_FOTOS_DOC:
+            entrada["fotos_fora_do_teto"] = len(paginas_foto) - _MAX_FOTOS_DOC    # corte declarado, nunca calado
+        for p in paginas_foto[:_MAX_FOTOS_DOC]:
             frel = f"fotos/{i:03d}_p{p + 1:02d}.jpg"
             if not (destino / frel).exists() and (destino / frel).with_suffix(".webp").exists():
                 frel = frel[:-4] + ".webp"     # página já compactada (sei_compactar): não reextrai o JPG
