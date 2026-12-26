@@ -309,14 +309,15 @@ VAGAS_CLAUDE = {"itcampo": 6, "vm2": 4, "vm1": 3}   # 4→2 em 28/11 (cota); 4/1
 
 
 def vagas_do_no(slots: dict[str, int]) -> dict[str, int]:
-    """As vagas do nó na porcentagem do interruptor `vagas_pct` (JFN_VAGAS_PCT); recurso que existe fica com ao menos 1."""
+    """As vagas do nó na porcentagem do interruptor `vagas_pct` (JFN_VAGAS_PCT); recurso que existe fica com ao menos 1. A do
+    Claude não entra: tem interruptor próprio (`vagas_claude`), e cortar o disco cortava a perícia junto (26/12/2026)."""
     try:
         pct = float(os.environ.get("JFN_VAGAS_PCT") or 100)
     except ValueError:
         pct = 100.0
     if not 1 <= pct < 100:
         return dict(slots)
-    return {r: max(1, int(n * pct / 100)) if n else 0 for r, n in slots.items()}
+    return {r: n if r == "llm" else max(1, int(n * pct / 100)) if n else 0 for r, n in slots.items()}
 
 
 @dataclass

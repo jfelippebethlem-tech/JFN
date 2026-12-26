@@ -758,3 +758,4 @@ def test_vagas_na_porcentagem_do_dono(monkeypatch, pct, esperado):
     from compliance_agent.fluxo import supervisor as S
     monkeypatch.setenv("JFN_VAGAS_PCT", pct)
     assert S.vagas_do_no({"gpu": 8, "navegador": 6, "disco": 1, "llm": 0}) == esperado
+    assert S.vagas_do_no({"llm": 16})["llm"] == 16      # 26/12: 40% levou a perícia de 16 vagas a 6; quem a corta é `vagas_claude`
