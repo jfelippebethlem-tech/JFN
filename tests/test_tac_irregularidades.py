@@ -537,3 +537,15 @@ def test_texto_longo_nao_corta_palavra_nem_processo():
 ])
 def test_outra_unidade_reconhece_lugar_que_nao_e_upa_nem_hospital(trecho, contrato, outra):
     assert T._outra_unidade(trecho, contrato, {"CRLS", "IECAC"}) is outra
+
+
+def test_paralelo_confirmado_ganha_linha_propria():
+    a = {"regra": "contrato_paralelo", "valor": 60.0, "texto": "a empresa teve 3 termo(s)",
+         "termos": [{"processo": p, "valor": v} for p, v in (("A", 10.0), ("B", 20.0), ("C", 30.0))]}
+    base = {"regra": "contrato_paralelo", "em": date(2026, 12, 26)}
+    lidos = [base | {"processos": ["A"], "resultado": "explicado", "nota": "outra unidade"}, base | {"processos": ["B"], "resultado": "confirmado", "nota": "mesma UPA"}]
+    ficam, explicados = T.conferidos([a], lidos)
+    assert [([t["processo"] for t in x["termos"]], x["valor"]) for x in ficam] == [(["C"], 30.0), (["B"], 20.0)]
+    assert "mesma UPA" in ficam[1]["texto"] and "mesma UPA" not in ficam[0]["texto"] and "1 termo(s)" in ficam[0]["texto"]
+    assert [t["processo"] for x in explicados for t in x["termos"]] == ["A"]
+    assert a["valor"] == 60.0 and len(a["termos"]) == 3                    # a entrada não muda

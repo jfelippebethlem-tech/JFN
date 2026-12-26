@@ -570,11 +570,19 @@ def conferidos(achados: list[dict], lidos: list[dict]) -> tuple[list[dict], list
             explicados.append(a | {"termos": saem, "valor": round(sum(t["valor"] for t in saem), 2), "texto": f"{a['texto']} Lido nos autos: {notas}"})
             a = a | {"termos": resta, "valor": round(sum(t["valor"] for t in resta), 2),
                      "texto": a["texto"].replace(f"{len(a['termos'])} termo(s)", f"{len(resta)} termo(s)")}
-        ps = {t["processo"] for t in a["termos"]}
-        x = next((x for x in lidos if x["regra"] == a["regra"] and ps <= set(x["processos"])), None)
-        if x:
-            a["texto"] += f" Lido nos autos em {x['em']:%d/%m/%Y}: {x['nota']}"
-        (explicados if x and x["resultado"] == "explicado" else ficam).append(a)
+        partes = [a]
+        if a["regra"] == "contrato_paralelo":      # o termo confirmado ganha linha própria: no meio do grupo a leitura dele não aparecia
+            for x in (x for x in lidos if x["regra"] == a["regra"] and x["resultado"] == "confirmado"):
+                sim, nao = [t for t in a["termos"] if t["processo"] in x["processos"]], [t for t in a["termos"] if t["processo"] not in x["processos"]]
+                if sim and nao:
+                    partes.append(a | {"termos": sim, "valor": round(sum(t["valor"] for t in sim), 2), "texto": a["texto"].replace(f"{len(a['termos'])} termo(s)", f"{len(sim)} termo(s)")})
+                    a = partes[0] = a | {"termos": nao, "valor": round(sum(t["valor"] for t in nao), 2), "texto": a["texto"].replace(f"{len(a['termos'])} termo(s)", f"{len(nao)} termo(s)")}
+        for a in partes:
+            ps = {t["processo"] for t in a["termos"]}
+            x = next((x for x in lidos if x["regra"] == a["regra"] and ps <= set(x["processos"])), None)
+            if x:
+                a["texto"] += f" Lido nos autos em {x['em']:%d/%m/%Y}: {x['nota']}"
+            (explicados if x and x["resultado"] == "explicado" else ficam).append(a)
     return ficam, explicados
 
 
