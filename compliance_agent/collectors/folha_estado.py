@@ -108,12 +108,12 @@ def _get(client: httpx.Client, params: dict) -> dict | None:
     return None
 
 
-def contracheque(ano: int, mes: int, matricula: str, nome: str, client: httpx.Client | None = None) -> list[dict] | None:
+def contracheque(ano: int, mes: int, matricula: str, nome: str) -> list[dict] | None:
     """As verbas de TODAS as folhas da pessoa no mês (`/remuneracoes/detalhe`): [{folha, vantagens, descontos}]. None = não deu para
     consultar por inteiro (fonte fora, sem matrícula, pessoa não achada): quem chama não conclui nada."""
     if not _id(matricula):
         return None
-    with (client or httpx.Client(timeout=40)) as c:
+    with httpx.Client(timeout=40) as c:
         j = _get(c, {"page": 0, "size": _SIZE, "ano": ano, "mes": mes, "matricula": _id(matricula)})
         out = []
         for r in (j or {}).get("remuneracoes") or []:

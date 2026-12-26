@@ -16,8 +16,6 @@ import re
 import sqlite3
 import time
 
-import httpx
-
 from compliance_agent.acima_do_teto import avaliar_com_contracheque, teto_da_competencia, texto_alerta
 from compliance_agent.collectors.arquivos import dir_dados, gravar_atomico
 from compliance_agent.collectors.folha_estado import contracheque
@@ -43,7 +41,7 @@ def pendentes(con: sqlite3.Connection) -> list[dict]:
     return out
 
 
-def consultar(itens: list[dict], arq, busca=contracheque, pausa: float = PAUSA_S) -> dict[int, list | None]:
+def consultar(itens: list[dict], arq, busca, pausa: float) -> dict[int, list | None]:
     lidas = {}
     if arq.exists():
         for ln in arq.read_text(encoding="utf-8").splitlines():
@@ -96,8 +94,7 @@ def main(argv=None) -> int:
     itens = pendentes(con)
     pasta = dir_dados() / "teto_reavaliacao"
     try:
-        with httpx.Client(timeout=40) as http:
-            lidas = consultar(itens, pasta / "verbas.jsonl", lambda *x: contracheque_com(http, *x))
+        lidas = consultar(itens, pasta / "verbas.jsonl", contracheque, PAUSA_S)
         novos = [(i, decidir(i, lidas.get(i["alerta"]["id"]))) for i in itens]
         if a.aplicar and novos:
             gravar_atomico(pasta / f"alertas_antes_{time.strftime('%Y%m%d-%H%M%S')}.json",
@@ -115,10 +112,6 @@ def main(argv=None) -> int:
     for k, v in depois.most_common():
         print("depois:", v, k)
     return 0
-
-
-def contracheque_com(http: httpx.Client, ano: int, mes: int, matricula: str, nome: str) -> list | None:
-    return contracheque(ano, mes, matricula, nome, http)
 
 
 if __name__ == "__main__":

@@ -39,7 +39,7 @@ def _le(b):
 
 def test_ensaio_aplica_retoma_e_repete_sem_efeito(banco, monkeypatch, capsys):
     pedidos = []
-    monkeypatch.setattr(R, "contracheque", lambda a, m, mat, nome, http: pedidos.append(nome) or LISTA[int(mat) - 1]["folhas"])
+    monkeypatch.setattr(R, "contracheque", lambda a, m, mat, nome: pedidos.append(nome) or LISTA[int(mat) - 1]["folhas"])
     antes = _le(banco)
     assert R.main(["--banco", str(banco)]) == 0
     assert _le(banco) == antes and len(pedidos) == 4                       # ensaio não grava
