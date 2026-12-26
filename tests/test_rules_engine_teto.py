@@ -119,7 +119,7 @@ def test_controle_positivo_quem_segue_acima_continua_saindo(monkeypatch):
     m, _ = _com_verbas(CASOS["seguem_acima"], monkeypatch, "real")
     assert len(m._alertas_novos) == len(CASOS["seguem_acima"]) == 14
     indicio = [a for a in m._alertas_novos if "INDICIO_SUPERSALARIO" in a.descricao]
-    assert len(indicio) == 5 and all(a.titulo.startswith("Remuneração acima do teto") for a in indicio)
+    assert len(indicio) == 1 and all(a.titulo.startswith("Remuneração acima do teto") for a in indicio)
     assert all("a conferir com o teto" in a.titulo and "não detalha" in a.descricao for a in m._alertas_novos if a not in indicio)
 
 
@@ -133,3 +133,12 @@ def test_sem_tempo_fica_para_a_proxima_rodada_e_avisa(monkeypatch, caplog):
     monkeypatch.setattr("compliance_agent.rules.engine.PRAZO_CONTRACHEQUE_S", -1)
     m, pedidos = _com_verbas(CASOS["dentro"], monkeypatch, "real")
     assert m._alertas_novos == [] and pedidos == [] and "3 remunerações" in caplog.text
+
+
+def test_duas_folhas_que_cabem_cada_uma_ficam_a_conferir():
+    from compliance_agent.acima_do_teto import classificar_contracheque
+    f = [{"folha": "Mensal", "vantagens": {"Vencimentos Basicos, Proventos": 30000.0}, "descontos": {}}] * 2
+    r = classificar_contracheque(f, 46366.19)
+    assert r["status"] == "VERIFICAR" and "mais de uma folha" in r["motivo"]
+    f[1] = {**f[1], "vantagens": {"Vencimentos Basicos, Proventos": 50000.0}}
+    assert classificar_contracheque(f, 46366.19)["status"] == "INDICIO_SUPERSALARIO"

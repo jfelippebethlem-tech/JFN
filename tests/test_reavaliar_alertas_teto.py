@@ -8,7 +8,7 @@ import pytest
 from tools import reavaliar_alertas_teto as R
 
 CASOS = json.loads((Path(__file__).parent / "fixtures" / "teto_contracheques_202612.json").read_text(encoding="utf-8"))
-LISTA = [CASOS["dentro"][0], CASOS["dentro"][1], CASOS["seguem_acima"][0], CASOS["seguem_acima"][3]]   # 2 cabem, 1 a conferir, 1 acima
+LISTA = [CASOS["dentro"][0], CASOS["dentro"][1], CASOS["seguem_acima"][0], CASOS["seguem_acima"][13]]   # 2 cabem, 1 a conferir, 1 acima
 
 
 @pytest.fixture()
