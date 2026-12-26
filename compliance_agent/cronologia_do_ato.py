@@ -16,10 +16,17 @@ liquidação é 8 dias ANTERIOR à ordem de fornecimento: liquidou-se o que aind
 Patrimonial "de 31/12/24" cita o processo SEI-…/2025, que não existia em 2024 — o documento foi gerado com data
 retroativa no período de encerramento do exercício.
 
+CORREÇÃO (revisão de 13/11/2026, aplicada em 26/12/2026): a leitura acima estava ERRADA. No encerramento do exercício o
+SIAFE data o documento em 31/12, mas o rodapé diz quando ele foi feito: «Emitido/contabilizado por … em 09/01/25». A
+liquidação da Eureka veio um dia DEPOIS da ordem. Vale a data do rodapé (88 de 88 NL/NP medidas o trazem); sem ele, um
+31/12 não sustenta 🔴. O que sobra é o exercício: fato de 2025 liquidado em 2024.
+
 Regras (todas determinísticas; cada achado cita as duas peças e as duas datas):
   • liquidacao_antes_da_entrega — NL emitida antes da NF, da ordem ou do aceite (Lei 4.320/1964, art. 63, §2º:
     a liquidação se baseia nos comprovantes da entrega). 🔴
-  • ato_anterior_ao_processo — NL/NP/NE com emissão anterior à CRIAÇÃO do processo que a contém (data do
+  • liquidada_no_exercicio_anterior — lançada em janeiro com data de 31/12, e a ordem ou o aceite também são do ano
+    novo: despesa de um exercício apropriada no outro (Lei 4.320/1964, arts. 35 e 36). 🟡
+  • ato_anterior_ao_processo — NL/NP/NE com lançamento anterior à CRIAÇÃO do processo que a contém (data do
     catálogo público). 🔴 — só quando a data de criação é conhecida.
   • conferencia_antes_da_ordem — termo de recebimento com conferência ANTERIOR à ordem de fornecimento: ou o
     material chegou antes de ser pedido, ou o termo foi copiado sem nova conferência. 🟡
@@ -56,10 +63,14 @@ def _primeira(rx: re.Pattern, texto: str) -> date | None:
 
 # NL do SIAFE: "…\n2024NL26909\n31/12/24" (número do documento e, logo abaixo, a emissão)
 _RX_NL = re.compile(r"\b20\d{2}NL\d+\s*\n\s*(\d{2})/(\d{2})/(\d{2,4})\b")
+# rodapé do SIAFE com a data REAL do lançamento; o leitor de PDF às vezes separa letra por letra
+_RX_CONTAB = re.compile(r"\s*".join("contabilizadopor") + r".{0,160}?e\s*m\s*(\d\s*\d)\s*/\s*(\d\s*\d)\s*/\s*(\d\s*\d(?:\s*\d\s*\d)?)", re.I | re.S)
 # NF-e (DANFE / consulta): "DATA DA EMISSÃO\n08/01/2025" · "Data de Emissão\n08/01/2025 14:56" · "EMISSÃO: 08/01/2025"
 _RX_NF = re.compile(r"(?:data\s+d[ae]\s+emiss[ãa]o|\bemiss[ãa]o:)\s*\n?\s*" + _D4, re.I)
 # ordem de fornecimento: planilha "Data da Emissão | 2025-01-28" · e-mail "Data Qua, 08/01/2025 12:57"
 _RX_OF_ISO = re.compile(r"data\s+da\s+emiss[ãa]o\s*\|\s*(\d{4})-(\d{2})-(\d{2})", re.I)
+# ordem saída de planilha: «Data da Emissão 3/6/2025» é mês/dia
+_RX_OF_PLAN = re.compile(r"data\s+da\s+emiss[ãa]o\s*\|?\s*(\d{1,2})/(\d{1,2})/(\d{4})\b", re.I)
 _RX_OF_MAIL = re.compile(r"^\s*Data\s+\w{3},?\s+" + _D4, re.I | re.M)
 _RX_CONF = re.compile(r"data\s+de\s+confer[êe]ncia:\s*" + _D4, re.I)
 _RX_ACEITE = re.compile(r"data\s+(?:do\s+)?aceite:\s*" + _D4, re.I)
@@ -72,35 +83,69 @@ _T_PATRIM = re.compile(r"nota\s+patrimonial|\b20\d{2}NP\d+|nota\s+de\s+empenho|\
 _RX_NP = re.compile(r"\b20\d{2}N[PE]\d+\s*\n\s*(\d{2})/(\d{2})/(\d{2,4})\b")
 
 
+# chave de acesso da NF-e: UF, ano e mês da emissão, CNPJ, modelo 55
+_RX_CHAVE = re.compile(r"\b\d{2}(\d{2})\s?(\d{2})(?:\s?\d){14}\s?5\s?5")
+
+
+def _data_da_nota(x: str) -> date | None:
+    """Emissão da NF; None quando a leitura não se sustenta (data futura ou fora do mês da chave: OCR, «10/08/2028»)."""
+    ds = [d for m in _RX_NF.finditer(x) if (d := _dt(*m.groups())) and d <= date.today()]
+    if c := _RX_CHAVE.search(x):
+        ds = [d for d in ds if (d.year - 2000, d.month) == (int(c[1]), int(c[2]))]
+    return min(ds, default=None)
+
+
+def _data_da_ordem(x: str) -> date | None:
+    if m := _RX_OF_ISO.search(x):
+        return _dt(m.group(3), m.group(2), m.group(1))
+    if m := _RX_OF_PLAN.search(x):
+        a, b, ano = m.groups()
+        if a.startswith("0") or b.startswith("0"):
+            return _dt(a, b, ano)
+        return min((d for d in (_dt(a, b, ano), _dt(b, a, ano)) if d), default=None)      # na dúvida, a que menos acusa
+    return _primeira(_RX_OF_MAIL, x)
+
+
+def _lancamentos(rx: re.Pattern, x: str) -> list[tuple[date, date | None]]:
+    """[(data do documento, data real do lançamento ou None)] de cada NL/NP/NE da peça."""
+    ms = list(rx.finditer(x))
+    out = []
+    for m, prox in zip(ms, ms[1:] + [None]):
+        if (dd := _dt(*m.groups())):
+            c = _RX_CONTAB.search(x, m.end(), prox.start() if prox else len(x))
+            out.append((dd, _dt(*(re.sub(r"\s", "", g) for g in c.groups())) if c else None))
+    return out
+
+
 def datas_do_processo(docs: list[dict]) -> dict:
     """{marco: [(data, titulo)]} lido do TEXTO de cada peça. `docs`: [{titulo, tipo, texto}]."""
     out: dict[str, list] = {"liquidacao": [], "nota_fiscal": [], "ordem": [], "conferencia": [], "aceite": [],
-                            "patrimonial": []}
+                            "patrimonial": [], "encerramento": [], "sem_lancamento": [], "ordem_sem_data": [], "nota_sem_data": []}
     for d in docs or []:
         t = str(d.get("titulo") or "")
         x = str(d.get("texto") or "")
         tipo = str(d.get("tipo") or "")
         if _T_NL.search(t) or tipo == "nota_liquidacao":
-            for m in _RX_NL.finditer(x):
-                if (dd := _dt(*m.groups())):
-                    out["liquidacao"].append((dd, t))
+            for dd, real in _lancamentos(_RX_NL, x):
+                out["liquidacao"].append((max(dd, real) if real else dd, t))
+                if real and real.year > dd.year:
+                    out["encerramento"].append((dd, t))
+                elif not real and (dd.month, dd.day) == (12, 31):
+                    out["sem_lancamento"].append((dd, t))
         elif _T_NF.search(t) or tipo == "nota_fiscal":
-            if (dd := _primeira(_RX_NF, x)):
-                out["nota_fiscal"].append((dd, t))
+            dd = _data_da_nota(x)
+            out["nota_fiscal" if dd else "nota_sem_data"].append((dd or date.max, t))
         if _T_OF.search(t) or tipo == "ordem_inicio":
-            m = _RX_OF_ISO.search(x)
-            dd = _dt(m.group(3), m.group(2), m.group(1)) if m else _primeira(_RX_OF_MAIL, x)
-            if dd:
-                out["ordem"].append((dd, t))
+            dd = _data_da_ordem(x)
+            out["ordem" if dd else "ordem_sem_data"].append((dd or date.max, t))
         if _T_REC.search(t) or tipo in ("aceite", "fiscalizacao"):
             if (dd := _primeira(_RX_CONF, x)):
                 out["conferencia"].append((dd, t))
             if (dd := _primeira(_RX_ACEITE, x)):
                 out["aceite"].append((dd, t))
         if _T_PATRIM.search(t):
-            for m in _RX_NP.finditer(x):
-                if (dd := _dt(*m.groups())):
-                    out["patrimonial"].append((dd, t))
+            for dd, real in _lancamentos(_RX_NP, x):
+                out["patrimonial"].append((max(dd, real) if real else dd, t))
     return out
 
 
@@ -113,7 +158,8 @@ def _citam_o_processo(docs: list[dict], numero: str) -> set[str]:
     m = re.search(r"(\d{6})/(\d{6})/(\d{4})", numero or "")
     if not m:
         return set()
-    rx = re.compile(rf"{m[1]}\D{{0,2}}{m[2]}\D{{0,2}}{m[3]}")
+    # «SEI-…/2024 / pg.» é o carimbo que o SEI põe em toda página, não o empenho citando o processo
+    rx = re.compile(rf"{m[1]}\D{{0,2}}{m[2]}\D{{0,2}}{m[3]}(?!\s*/\s*pg)")
     return {str(d.get("titulo")) for d in docs or []
             if (_T_NL.search(str(d.get("titulo") or "")) or _T_PATRIM.search(str(d.get("titulo") or "")))
             and rx.search(str(d.get("texto") or ""))}
@@ -136,21 +182,34 @@ def analisar(docs: list[dict], *, criado_em: date | None = None, numero_processo
     achados: list[dict] = []
     # 🔴 NL antes da ORDEM: a ordem precede tudo — liquidou-se o que nem tinha sido pedido. Comparar a 1ª NL com
     # a 1ª NF confundia MESES em serviço contínuo com várias NLs (030002/000307/2025: NF do 1º mês sem data lida).
-    if dt["liquidacao"] and dt["ordem"]:
+    # «a 1ª ordem» e «a 1ª nota» só existem quando todas têm data: 150016/040531/2026 tem 80 ordens e uma só com data
+    todas_ordens, todas_notas = not dt["ordem_sem_data"], not dt["nota_sem_data"]
+    if dt["liquidacao"] and dt["ordem"] and todas_ordens:
         nl_d, nl_t = min(dt["liquidacao"])
         o_d, o_t = min(dt["ordem"])
         if nl_d < o_d:
             achados.append({
-                "tipo": "liquidacao_antes_da_ordem", "grau": "vermelho",
+                "tipo": "liquidacao_antes_da_ordem", "grau": "amarelo" if (nl_d, nl_t) in dt["sem_lancamento"] else "vermelho",
                 "fundamento": "Lei 4.320/1964, art. 63, §2º — a liquidação se baseia nos comprovantes da entrega",
                 "diz": (f"A liquidação ({nl_t}) foi emitida em {_fmt(nl_d)}, {(o_d - nl_d).days} dia(s) ANTES da "
                         f"ordem de fornecimento/serviço ({o_t}, {_fmt(o_d)}): liquidou-se o que ainda não tinha "
                         "sido pedido — ou a NL foi datada retroativamente."),
                 "pecas": [nl_t, o_t]})
+    if dt["encerramento"] and todas_ordens:
+        e_d, e_t = min(dt["encerramento"])
+        fato = min((x for k in ("ordem", "conferencia", "aceite") for x in dt[k]), default=None)
+        if fato and fato[0].year > e_d.year:
+            real = min(d for d, t in dt["liquidacao"] if t == e_t)
+            achados.append({
+                "tipo": "liquidada_no_exercicio_anterior", "grau": "amarelo",
+                "fundamento": "Lei 4.320/1964, arts. 35 e 36 — a despesa pertence ao exercício em que ocorreu",
+                "diz": (f"{e_t} foi lançada em {_fmt(real)} com data de {_fmt(e_d)}, mas a ordem ou o recebimento mais antigo "
+                        f"dos autos é de {_fmt(fato[0])} ({fato[1]}): despesa de {fato[0].year} liquidada no exercício de {e_d.year}."),
+                "pecas": [e_t, fato[1]]})
     # 🟡 NL antes da NF: só num ÚNICO ciclo — toda NF legível posterior à ÚLTIMA NL. Em serviço contínuo com
     # faturamento de dezembro emitido em janeiro (SEGOV × PRIME, 420001/000112/2025) é lançamento por competência
     # no encerramento do exercício: conferir se o fato ocorreu no exercício, não acusar.
-    if dt["liquidacao"] and dt["nota_fiscal"] and not any(a["tipo"] == "liquidacao_antes_da_ordem" for a in achados):
+    if dt["liquidacao"] and dt["nota_fiscal"] and todas_notas and not any(a["tipo"] == "liquidacao_antes_da_ordem" for a in achados):
         nl_max, nl_t = max(dt["liquidacao"])
         nf_min, nf_t = min(dt["nota_fiscal"])
         if nl_max < nf_min:
@@ -176,9 +235,9 @@ def analisar(docs: list[dict], *, criado_em: date | None = None, numero_processo
                         f", que não existia antes de {_fmt(criado_em)}: o documento foi gerado depois, com data "
                         "anterior.").replace(" o processo ,", " este processo,"),
                 "pecas": [t0]})
-    if dt["conferencia"] and dt["ordem"]:
+    if dt["conferencia"] and dt["ordem"] and todas_ordens:
         c_d, c_t = min(dt["conferencia"])
-        o_d, o_t = max(dt["ordem"])
+        o_d, o_t = min(dt["ordem"])                     # com várias ordens, a 1ª: conferir o lote 1 antes da ordem 2 é normal
         if c_d < o_d:
             achados.append({
                 "tipo": "conferencia_antes_da_ordem", "grau": "amarelo",
@@ -195,17 +254,21 @@ def analisar(docs: list[dict], *, criado_em: date | None = None, numero_processo
                 "fundamento": "atributo — dá peso aos demais; sozinho não é irregular (estoque pronto)",
                 "diz": f"Ordem, nota fiscal e aceite no mesmo dia ({_fmt(o_d)}).",
                 "pecas": []})
-    datas = {k: [(_fmt(d), t) for d, t in sorted(v)] for k, v in dt.items() if v}
-    if not any(dt.values()):
+    datas = {k: [(_fmt(d), t) for d, t in sorted(v)] for k, v in dt.items() if v and "sem_" not in k}
+    ressalva = _RESSALVA
+    if not (todas_ordens and todas_notas):
+        ressalva += (f" Sem data legível: {len(dt['ordem_sem_data'])} ordem(ns) e {len(dt['nota_sem_data'])} nota(s) fiscal(is); "
+                     "a comparação com a primeira delas não foi feita.")
+    if not datas:
         return {"grau": "nao_aplicavel", "achados": [], "datas": {},
                 "resumo": "Nenhuma data de ato legível nas peças de despesa — a cronologia não é avaliável aqui.",
-                "ressalva": _RESSALVA, "fonte": "cronologia_do_ato (determinístico/offline)"}
+                "ressalva": ressalva, "fonte": "cronologia_do_ato (determinístico/offline)"}
     grau = "vermelho" if any(a["grau"] == "vermelho" for a in achados) else (
         "amarelo" if achados else "verde")
     return {"grau": grau, "achados": achados, "datas": datas,
             "resumo": ("; ".join(a["diz"] for a in achados) if achados
                        else "Datas dos atos de despesa em ordem compatível (ordem → NF/aceite → liquidação)."),
-            "ressalva": _RESSALVA, "fonte": "cronologia_do_ato (determinístico/offline)"}
+            "ressalva": ressalva, "fonte": "cronologia_do_ato (determinístico/offline)"}
 
 
 _RESSALVA = ("datas lidas do TEXTO das peças (emissão da NL/NF, da ordem, conferência/aceite); OCR pode errar um "
