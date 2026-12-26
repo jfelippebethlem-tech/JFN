@@ -117,20 +117,20 @@ def test_dotacao_do_contrato_juntado_nao_e_a_natureza_do_pagamento(monkeypatch):
     assert processo_360._natureza_de_repasse(None, [ob, {"titulo": "Nota de Liquidação", "texto": outra}]) == []
 
 
-@pytest.mark.parametrize("texto,acha", [
+@pytest.mark.parametrize("texto,acha,decidido", [
     # 65% comprovados liberam a parcela (Resolução Casa Civil 350/2014, art. 46): percentual sozinho não é falta
-    ("foi identificada a comprovação de 76,30% do valor já repassado, conforme detalhamento abaixo", False),
+    ("foi identificada a comprovação de 76,30% do valor já repassado, conforme detalhamento abaixo", False, False),
     ("em razão da constatação de despesas no montante de R$ 500.687,97 (quinhentos mil seiscentos e oitenta e sete reais e "
-     "noventa e sete centavos), não identificadas ou desacompanhadas de documentação suficiente", True),
-    ("D.2. Despesas Não Comprovadas pela Entidade R$ 1.651.248,20", True),
-    ("classificá-la como IRREGULAR, tendo ocorrido glosas no montante de R$ 1.014.311,70", True),
-    ("identifica o projeto como IRREGULAR, no valor total de R$ 1.014.311,70", True),
-    ("Relatório da Comissão de Sindicância que apurou danos ao erário praticado pelo ex-servidor", True),
-    ("o gestor instaurará tomada de contas se houver dano ao erário ou glosas", False),                    # cláusula
-    ("D.2. Despesas Não Comprovadas pela Entidade R$ 0,00", False),
-    ("a entidade deverá devolver as despesas não comprovadas, na forma da Lei 13.019/2014", False),       # cláusula
+     "noventa e sete centavos), não identificadas ou desacompanhadas de documentação suficiente", True, False),
+    ("D.2. Despesas Não Comprovadas pela Entidade R$ 1.651.248,20", True, False),
+    ("classificá-la como IRREGULAR, tendo ocorrido glosas no montante de R$ 1.014.311,70", True, True),
+    ("identifica o projeto como IRREGULAR, no valor total de R$ 1.014.311,70", True, True),
+    ("Relatório da Comissão de Sindicância que apurou danos ao erário praticado pelo ex-servidor", True, True),
+    ("o gestor instaurará tomada de contas se houver dano ao erário ou glosas", False, False),                    # cláusula
+    ("D.2. Despesas Não Comprovadas pela Entidade R$ 0,00", False, False),
+    ("a entidade deverá devolver as despesas não comprovadas, na forma da Lei 13.019/2014", False, False),       # cláusula
 ])
-def test_repasse_com_conta_reprovada_em_parte_nao_fica_brando(monkeypatch, texto, acha):
+def test_repasse_com_conta_reprovada_em_parte_nao_fica_brando(monkeypatch, texto, acha, decidido):
     monkeypatch.setattr(processo_360, "_texto_de", lambda pasta, d, teto=None: d["texto"])
-    r = processo_360._conta_com_falta(None, [{"titulo": "Despacho", "texto": "x"}, {"titulo": "Pronunciamento", "texto": texto}])
-    assert bool(r) is acha and (not acha or r.startswith("Pronunciamento"))
+    r, d = processo_360._conta_com_falta(None, [{"titulo": "Despacho", "texto": "x"}, {"titulo": "Pronunciamento", "texto": texto}])
+    assert (bool(r), d) == (acha, decidido) and (not acha or r.startswith("Pronunciamento"))

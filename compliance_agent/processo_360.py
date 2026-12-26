@@ -194,15 +194,21 @@ def _natureza_de_repasse(pasta: Path, docs: list[dict]) -> list[str]:
 _RX_DANO_APURADO = re.compile(r"sindic[âa]ncia\s+que\s+apurou\s+danos?\s+ao\s+er[áa]rio", re.I)
 
 
-def _conta_com_falta(pasta: Path, docs: list[dict]) -> str:
-    """Documento em que o próprio órgão registra valor não comprovado, glosa ou dano, com a frase; '' se nenhum."""
+def _conta_com_falta(pasta: Path, docs: list[dict]) -> tuple[str, bool]:
+    """(documento com a frase, decidido?): valor glosado, irregular ou dano é decidido; despesa ainda sem prova em conta
+    parcial, não. ('', False) se nenhum."""
     from compliance_agent.padroes.conta_glosada_sem_devolucao import contestacao
+    parcial = ""
     for d in docs or []:
         t = _texto_de(pasta, d) or ""
-        frase = c["trecho"] if (c := contestacao(t)) else m.group(0) if (m := _RX_DANO_APURADO.search(t)) else ""
-        if frase:
-            return f"{d.get('titulo') or 'documento'} · «{' '.join(frase.split())}»"
-    return ""
+        c, m = contestacao(t), _RX_DANO_APURADO.search(t)
+        if not (c or m):
+            continue
+        frase = f"{d.get('titulo') or 'documento'} · «{' '.join((c['trecho'] if c else m.group(0)).split())}»"
+        if m or c["conclusivo"]:
+            return frase, True
+        parcial = parcial or frase
+    return parcial, False
 
 
 def _instrumento_habil(docs: list[dict]) -> str | None:
@@ -768,11 +774,12 @@ def avaliar_pasta(pasta: Path, *, com_llm: bool = False, teto_docs_llm: int | No
                     ach["diz"] = ("repasse à associação de apoio à escola (todas as OBs do processo): não há fornecedor a "
                                   "atestar aqui; falta localizar a prestação de contas da escola")
                 elif (nats := _natureza_de_repasse(pasta, docs)):
-                    falta = _conta_com_falta(pasta, docs)
-                    ach["gravidade"] = "alta" if falta else "media"
+                    falta, decidido = _conta_com_falta(pasta, docs)
+                    ach["gravidade"] = "alta" if decidido else "media"
                     ach["diz"] = ("repasse ou adiantamento com a conta contestada nos autos: o próprio órgão registra valor não "
-                                  "comprovado, glosado ou dano apurado; conferir a devolução e se nova parcela saiu antes do "
-                                  "saneamento") if falta else (
+                                  "comprovado, glosado ou dano apurado; conferir a devolução") if decidido else (
+                                  "repasse com conta parcial nos autos e despesa ainda não comprovada; conferir se foi sanada "
+                                  "antes da parcela seguinte") if falta else (
                                   "repasse, subvenção, descentralização ou adiantamento: não há fornecedor a atestar aqui; "
                                   "falta localizar a prestação de contas de quem recebeu (ou a apuração do subsídio)")
                     ach["apoio"] = falta or "natureza da despesa nos autos: " + ", ".join(nats)
