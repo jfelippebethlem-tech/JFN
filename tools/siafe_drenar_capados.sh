@@ -343,7 +343,9 @@ else
   # 25/12/2026: os 195 pares que restam não têm fonte (exercício < 2023) e a passada saía vazia. A vaga relê dias: até a regra 2
   # a colheita por dia perdia linhas (16/10/2026: 77 OB, R$ 11,8 mi). 60 min para começar o último; o job tem 90 (são ~840 dias úteis de 2023 a 2026).
   if [ "$MAX" != 0 ]; then
-    $PY tools/siafe_recoletar_dias.py --auto --max 12 --minutos 60 2>&1 | tee -a data/siafe_recoletar_dias.log | tail -8
+    # 26/12/2026: antes, os dias do ano em que o espelho TFE tem OB que falta aqui (13 dias, 2.264 OB); cada um é visitado uma vez.
+    $PY tools/siafe_recoletar_dias.py --tfe --auto --max 5 2>&1 | tee -a data/siafe_recoletar_dias.log | tail -6
+    $PY tools/siafe_recoletar_dias.py --auto --max 12 --minutos 40 2>&1 | tee -a data/siafe_recoletar_dias.log | tail -8
   fi
 fi
 say "fim ($feitos par(es) nesta passada)"
