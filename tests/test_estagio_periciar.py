@@ -373,6 +373,27 @@ def test_resposta_ilegivel_e_perguntada_mais_uma_vez(pg, tmp_path, monkeypatch, 
     assert len(n) == chamadas and P.laudo_vigente(pg, PROC)["laudo"]["cobertura"]["fatias_invalidas"] == invalidas
 
 
+@precisa_pg
+def test_reabrir_a_pericia_com_parte_ilegivel_rele_so_o_que_faltou(pg, tmp_path, monkeypatch):
+    def grande(nome):
+        par = f"Atesto que os serviços de {nome} foram prestados no mês, conforme a medição e o relatório do fiscal. " * 5
+        return "\n\n".join(f"Parágrafo {i} de {nome}: {par}" for i in range(140))
+    _acervo(tmp_path, monkeypatch, [("Atesto (1000002)", grande("limpeza")), ("Relatório (1000003)", grande("vigilância"))])
+    n, bom, chamadas = len(P.preparar(PROC, []).fatias), _Juiz(), []
+    assert n >= 2
+
+    def juiz(sis, instr, docs):
+        chamadas.append(1)
+        r = bom(sis, instr, docs)
+        return P.Julgamento(texto="{", motor=r.motor) if len(chamadas) in (1, 2) else r      # a 1ª parte falha nas duas vezes
+    P.periciar(pg, PROC, juiz, fatos=[], ob_paga=None, cnpj="11222333000181")
+    assert P.laudo_vigente(pg, PROC)["laudo"]["cobertura"]["fatias_invalidas"] == 1
+    chamadas[:] = [1, 1]
+    r = P.periciar(pg, PROC, juiz, fatos=[], ob_paga=None, cnpj="11222333000181")
+    assert not r["ja_periciado"] and 1 <= len(chamadas) - 2 < n
+    assert P.laudo_vigente(pg, PROC)["laudo"]["cobertura"]["fatias_invalidas"] == 0
+
+
 def test_sinais_do_e10_entram_como_contexto_nao_citavel(tmp_path, monkeypatch):
     p = _prep(tmp_path, monkeypatch)
     sinais = [{"detector": "e10.ob_paga_acima_liquidado", "resumo": "Achados a destacar: T07-DUPLICIDADE-COMP"}]
