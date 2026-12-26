@@ -7,7 +7,7 @@ from sqlalchemy.orm import sessionmaker
 
 from compliance_agent import anomalias as AN
 from compliance_agent import varredura_orgaos as V
-from compliance_agent.database.models import Alerta, Base, PublicacaoDOERJ
+from compliance_agent.database.models import Alerta, Base, PublicacaoDOERJ, RegistroFolha
 from compliance_agent.rules.engine import MotorCompliance
 from tests.test_doerj_anomalia_mesmo_ato import _alertas, _ob, _pub, sessao  # noqa: F401 — fixture
 
@@ -31,6 +31,28 @@ def test_regra_que_morre_nao_leva_as_anteriores(tmp_path, monkeypatch):
         motor.executar_todas_as_regras()
     outra = sessionmaker(bind=eng)()
     assert [a.titulo for a in outra.query(Alerta)] == ["apurado antes"]
+
+
+def test_regra_larga_demais_nao_grava_sozinha(sessao, monkeypatch, caplog):  # noqa: F811
+    motor = MotorCompliance(sessao)
+    monkeypatch.setattr("compliance_agent.rules.engine.TETO_GRAVAR", 2)
+    monkeypatch.setattr(motor, "_regra_ob_valor_redondo", lambda: [_criar(motor, f"r{i}") for i in range(3)])
+    motor._regra_ob_valor_redondo.__name__ = "larga"
+    motor.executar_todas_as_regras()
+    assert sessao.query(Alerta).count() == 0 and "larga: 3 alertas" in caplog.text
+    monkeypatch.setenv("JFN_ALERTAS_SEM_TETO", "1")
+    motor.executar_todas_as_regras()
+    assert sessao.query(Alerta).count() == 3
+
+
+def test_pensao_nao_e_cargo(sessao):  # noqa: F811
+    for cpf, orgaos in (("XX111111XXX", ("SECRETARIA A", "RIOPREVIDENCIA PENSÕES")), ("XX222222XXX", ("SECRETARIA A", "FUNDACAO B"))):
+        for o in orgaos:
+            sessao.add(RegistroFolha(cpf=cpf, nome="FULANO " + cpf[2], orgao_nome=o, orgao_codigo=o, competencia="2026-12", remuneracao_bruta=10))
+    sessao.commit()
+    motor = MotorCompliance(sessao)
+    motor._regra_emprego_multiplo_orgaos("2026-12")
+    assert ["XX222222XXX" in a.titulo for a in motor._alertas_novos] == [True]
 
 
 def test_titulo_do_banco_nao_repete_e_custa_uma_leitura(sessao):  # noqa: F811

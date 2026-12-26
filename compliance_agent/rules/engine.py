@@ -20,6 +20,7 @@ Toda regra emite pelo `LoteAlertas` (`rules/alerta.py`): o título é a identida
 
 import json
 import logging
+import os
 import re
 import time
 from datetime import date as _date, timedelta
@@ -63,6 +64,8 @@ def _mesma_pessoa_na_folha():
 # (114 conferidos: 0 aprofundar). Régua de capital = a de `empresa_fantasma._s_capital` (recebido/capital ≥ 500).
 _PORTES_PEQUENOS = ("MICRO EMPRESA", "EMPRESA DE PEQUENO PORTE", "ME", "EPP")
 RAZAO_CAPITAL_INCOMPATIVEL = 500
+# Uma regra que emite mais que isto numa rodada está larga demais ou represada: alguém olha antes (13.398 em 26/12/2026).
+TETO_GRAVAR = 1000
 
 
 def _segundo_sinal_dispersao(doc, empresa, total) -> dict:
@@ -130,9 +133,15 @@ class MotorCompliance:
                 (self._regra_ob_valor_redondo,), (self._regra_ob_favorecido_doerj_cruzado,)):
             antes, inicio = len(self._alertas_novos), time.monotonic()
             regra(*args)
-            self.session.add_all(self._alertas_novos[antes:])
+            novos, gasto = self._alertas_novos[antes:], time.monotonic() - inicio
+            if len(novos) > TETO_GRAVAR and os.environ.get("JFN_ALERTAS_SEM_TETO") != "1":
+                del self._alertas_novos[antes:]
+                logger.error("%s: %d alertas novos passam do teto de %d — NENHUM gravado; ver amostra e rodar com "
+                             "JFN_ALERTAS_SEM_TETO=1 (%.1f s)", regra.__name__, len(novos), TETO_GRAVAR, gasto)
+                continue
+            self.session.add_all(novos)
             self.session.commit()
-            logger.info("%s: %d alerta(s) novo(s) em %.1f s", regra.__name__, len(self._alertas_novos) - antes, time.monotonic() - inicio)
+            logger.info("%s: %d alerta(s) novo(s) em %.1f s", regra.__name__, len(novos), gasto)
 
         return [self._alerta_to_dict(a) for a in self._alertas_novos]
 
@@ -155,6 +164,7 @@ class MotorCompliance:
                 RegistroFolha.competencia == competencia,
                 RegistroFolha.cpf != "",
                 RegistroFolha.cpf.isnot(None),
+                RegistroFolha.orgao_nome.notlike("%PENSÕES%"),      # pensão não é cargo
             )
             .group_by(*_mesma_pessoa_na_folha())
             .having(func.count(func.distinct(RegistroFolha.orgao_codigo)) > 2)
@@ -460,6 +470,8 @@ class MotorCompliance:
                 RegistroFolha.cpf.isnot(None),
                 RegistroFolha.cpf != "",
                 RegistroFolha.remuneracao_bruta > 0,
+                # pensão não é cargo: 3 em cada 4 dos 13.398 represados em 26/12/2026 eram pensionista com um emprego só
+                RegistroFolha.orgao_nome.notlike("%PENSÕES%"),
             )
             .group_by(*_mesma_pessoa_na_folha())
             .having(func.count(func.distinct(RegistroFolha.orgao_nome)) > 1)
