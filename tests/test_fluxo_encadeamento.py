@@ -26,6 +26,11 @@ ESTAGIOS_DIR = Path(G.RAIZ) / "compliance_agent" / "aplicacao" / "estagios"
 SHA = "ab" * 32
 
 
+@pytest.fixture(autouse=True)
+def _nomes_no_lugar_de_numeros(monkeypatch):
+    monkeypatch.setattr(fila, "chave_para_pedir", lambda n: n)       # aqui o processo se chama «p2», não 080002/000001/2026
+
+
 @pytest.fixture(scope="module")
 def real():
     return G.carregar()

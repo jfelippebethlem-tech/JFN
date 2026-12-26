@@ -174,6 +174,27 @@ def test_leitura_antiga_com_simbolo_invisivel_e_refeita(pg, tmp_path, monkeypatc
 
 
 @precisa_pg
+def test_texto_cortado_no_teto_antigo_e_refeito(pg, tmp_path):
+    """26/12/2026: a planilha cortada em 60 mil letras era «já feita» nesta VERSAO, e reler devolvia o mesmo corte; a releitura
+    tem de virar a transformação que a perícia usa (a mais recente)."""
+    con, nome = pg
+    pdf = pdf_de(tmp_path / "002.pdf", ["nativa"])
+    r, ok, pl, _ = rodar_e4(nome, tmp_path, pdf)
+    certo = r.efeito["texto_sha"]
+    lat = next((tmp_path / "texto" / "270006_000236_2026").glob("*.e4.json"))
+    ex = T.extrair(pdf)
+    curta = {**ex, "paginas": [{**ex["paginas"][0], "texto": "a" * 60_000}]}
+    assert T.cortado_no_teto_antigo(curta) and not T.cortado_no_teto_antigo(ex)
+    d = {**json.loads(lat.read_text(encoding="utf-8")), "paginas": curta["paginas"]}
+    lat_sha = T.gravar_lateral(lat, d)
+    con.execute("UPDATE transformacao SET saida_sha = 'cortado', parametros = parametros || jsonb_build_object('lateral_sha', %s::text)", (lat_sha,))
+    r, ok, _, _ = rodar_e4(nome, tmp_path, pdf)
+    assert ok and r.efeito["texto_sha"] == certo
+    assert con.execute("SELECT saida_sha FROM transformacao WHERE tipo = %s ORDER BY id DESC LIMIT 1",
+                       (T.TIPO_TRANSFORMACAO,)).fetchone()[0] == certo
+
+
+@precisa_pg
 def test_so_nativo_vai_direto_ao_e7(pg, tmp_path):
     _, nome = pg
     r, ok, _, _ = rodar_e4(nome, tmp_path, pdf_de(tmp_path / "002.pdf", ["nativa"]))

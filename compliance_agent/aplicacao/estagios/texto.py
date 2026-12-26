@@ -309,6 +309,12 @@ def a_reler(texto: str) -> bool:
     return embaralhado(texto) or len(_RX_CONTROLE_ENTRE.findall(texto or "")) >= 5
 
 
+def cortado_no_teto_antigo(ex: dict) -> bool:
+    """A extração parou nas 60 mil letras do teto da planilha até 23/12/2026 14h28. A VERSAO não mudou com o teto: 71 documentos
+    da «e4-3» saíram cortados, e a releitura devolvia o mesmo texto cortado por ser «já feita»."""
+    return any(59_990 <= len(p["texto"] or "") <= 60_000 for p in ex["paginas"])
+
+
 def embaralhado(texto: str) -> bool:
     """A letra do PDF sem tabela de caracteres sai como símbolo inválido («\\x00\\x01\\x02…»): na tela o documento é legível,
     no texto não há uma palavra. 23/12/2026: ~0,3% das páginas «nativas» eram isso, e ninguém as mandava ao OCR. Ícone de
@@ -738,7 +744,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     try:
         pdf = localizar_binario(con, processo, doc_id, sha, payload.get("arquivo"))
         ex = extracao_feita(con, sha)                        # O8.5: os mesmos bytes não são lidos duas vezes
-        if ex is None or ex["invalido"] or (            # descartado pela regra antiga, ou lido «em branco» até 23/12: refaz
+        if ex is None or ex["invalido"] or cortado_no_teto_antigo(ex) or (            # descartado pela regra antiga, ou lido «em branco» até 23/12: refaz
                 any(a_reler(p["texto"]) or _RX_CONTROLE.search(p["texto"] or "") for p in ex["paginas"])) or (
                 ex.get("pacote") and FL.disponivel() and any(FL.PENDENTE in p["texto"] for p in ex["paginas"])) or (
                 not ex.get("pacote") and (_eh_ole(pdf) or PC.precisa_derivar(pdf) or _desafio(pdf))):
