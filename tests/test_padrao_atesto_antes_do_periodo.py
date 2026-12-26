@@ -236,3 +236,10 @@ def test_evento_diaria_de_servidor_e_paga_antes_por_natureza():
 def test_evento_dia_da_semana_nao_e_feira_e_data_de_inicio_e_lida():
     assert A.eventos("enviado na quinta-feira, em 20/08/2026; na quinta feira, em 20/08/2026") == []
     assert A.eventos("Evento: Feira dos Produtores O.S. N º 08 Data / Horário de início: 17/04/2026")[0][0] == date(2026, 4, 17)
+
+
+def test_evento_termo_de_fomento_e_repasse_antecipado():
+    nl = ("Observação Liquidação da Despesa referente ao Termo de Fomento nº 04/2025, apoio ao Campeonato Mundial, a ser realizado de 20 a 24/08/2025. "
+          "Emitido/contabilizado por FULANO DE TAL em 07/08/25 às 11:13.")
+    assert A.eventos(nl) and A.avaliar_evento(nl, {}, nl=True) is None
+    assert A.avaliar_evento(nl.replace("Termo de Fomento", "Contrato"), {}, nl=True)

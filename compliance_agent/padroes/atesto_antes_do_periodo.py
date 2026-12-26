@@ -223,7 +223,7 @@ _REALIZADO = re.compile(_NOME_EVENTO + r"\b[^;]{0,220}?(?:realizad[oa]s?|a reali
                         r"acontecer[aá]|,(?=\s*(?:entre|nos?|em|dos?|de|dias?)\b))\s*(?:entre\s+|no per[ií]odo\s+|n?os?\s+|em\s+|de\s+|do\s+|d?os\s+)*(?:dias?\s*)?(?=\d)", re.I)
 _ADIADO = re.compile(r"\badiad[oa]|adiamento|remarcad[oa]|reagendad[oa]|nova data (?:do|para o) evento", re.I)
 _PAGO_ANTES_POR_NATUREZA = re.compile(r"patroc[ií]ni|cota de participa|inscri[cç][aã]o|inscri[cç][oõ]es|passage(?:m|ns)|ingressos?\b|"
-                                      r"anuidade|339014|concess[aã]o de di[aá]ria|di[aá]rias? (?:-\s*)?(?:civil|d[oa]s? servidor|e passage|e transla|, transla)|di[aá]rias, transla|"
+                                      r"anuidade|termo de (?:fomento|colabora[cç][aã]o)|339014|concess[aã]o de di[aá]ria|di[aá]rias? (?:-\s*)?(?:civil|d[oa]s? servidor|e passage|e transla|, transla)|di[aá]rias, transla|"
                                       r"loca[cç][aã]o de [aá]rea|aquisi[cç][aã]o de [aá]rea|espa[cç]o (?:na|em) feira", re.I)
 _SO_PREPARO = re.compile(r"pr[eé][- ]?produ[cç][aã]o|montagem|projeto (?:executivo|arquitet[oô]nico|cenogr[aá]fico)|cria[cç][aã]o de identidade", re.I)
 # Item que só existe com o evento acontecendo: desfaz a hipótese de que o pago foi só o preparo
