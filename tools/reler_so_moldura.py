@@ -12,6 +12,7 @@ Ordem: contrato, atesto e nota fiscal primeiro; dentro de cada grupo, a OB PAGA 
 
     python -m tools.reler_so_moldura lista.jsonl --csv /tmp/lista.csv      # só mostra
     python -m tools.reler_so_moldura lista.jsonl --executar --limite 200   # no máximo 200 documentos
+    (com --sem-reler-fatos o texto novo não reabre o E8, que lê pela assinatura; a marca fica em eventos.detalhe.encerrado)
 """
 from __future__ import annotations
 
@@ -59,6 +60,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("lista")
     ap.add_argument("--executar", action="store_true")
+    ap.add_argument("--sem-reler-fatos", action="store_true",
+                    help="grava o texto novo sem reabrir o E8; o documento fica marcado para reler quando houver ordem")
     ap.add_argument("--limite", type=int, default=0, help="no máximo N documentos (0 = todos)")
     ap.add_argument("--csv", help="grava a lista inteira neste arquivo")
     ap.add_argument("--db", default=os.environ.get("JFN_DB", "data/compliance.db"))
@@ -66,6 +69,7 @@ def main(argv: list[str] | None = None) -> int:
     from compliance_agent.aplicacao.estagios import texto as T
     from compliance_agent.fluxo import fila
     from compliance_agent.fluxo import grafo as G
+    from compliance_agent.fluxo.planejador import SEM_FATOS
     from compliance_agent.reporting.intel_base import moeda
     folhas, docs = carregar(a.lista), []
     shas = sorted(folhas)
@@ -88,7 +92,8 @@ def main(argv: list[str] | None = None) -> int:
             if not con.execute(SQL_NO_AR, (T.VERSAO,)).fetchone():
                 print(f"RECUSADO: nenhuma leitura {T.VERSAO} no banco; a releitura repetiria o texto velho")
                 return 2
-            n = pedir(con, G.carregar(), "planilha", [(x["processo"], [(x["doc_id"], x["sha"])]) for x in alvo], "so_moldura")
+            n = pedir(con, G.carregar(), "planilha", [(x["processo"], [(x["doc_id"], x["sha"])]) for x in alvo],
+                      SEM_FATOS if a.sem_reler_fatos else "so_moldura")
     finally:
         con.close()
     por, unicos = {x["processo"]: x["ob_paga"] or 0 for x in alvo}, {x["sha"] for x in alvo}

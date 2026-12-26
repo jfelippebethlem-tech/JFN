@@ -245,6 +245,10 @@ def jobs_nativos(dep: Mapping, chave: str | None, detalhe: Mapping | None) -> li
     raise ValueError(f"forma desconhecida: {forma}")
 
 
+SEM_FATOS = "so_texto_sem_fatos"    # `correlation_id` do pedido que melhora o texto sem reabrir o E8 (lê pela assinatura)
+SEM_FATOS_MOTIVO = "fatos: texto melhorou, reler quando houver ordem"       # fica em `eventos.detalhe.encerrado`
+
+
 class _Encerrado(Exception):
     """A regra da rota encerra o evento sem job (não é defeito: fica em `detalhe.encerrado`, fora da saúde)."""
 
@@ -297,6 +301,9 @@ def propagar_eventos(con, grafo: Mapping[str, list], contrato: Mapping[str, Mapp
             adiar, descartes, encerrados = False, [], []
             for dep in list(grafo.get(fonte, [])) + list(grafo.get(f"{fonte}/{tipo_ev}", [])):
                 dep = {"tipo": dep} if isinstance(dep, str) else dep
+                if dep["tipo"] == "fatos" and (detalhe or {}).get("correlation_id") == SEM_FATOS:
+                    encerrados.append(SEM_FATOS_MOTIVO)             # E4, E5 e E6 herdam o id do pedido: basta aqui
+                    continue
                 agrupar = bool(dep.get("agrupar"))
                 if dep.get("forma"):
                     det = dict(detalhe or {})

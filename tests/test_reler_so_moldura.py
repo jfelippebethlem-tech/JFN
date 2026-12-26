@@ -3,6 +3,9 @@
 import json
 
 from compliance_agent.fluxo import fila
+from compliance_agent.fluxo import grafo as G
+from compliance_agent.fluxo import planejador as P
+from tests.fluxo_pg import con, esquema_tmp, precisa_pg  # noqa: F401 — fixtures
 from tools import reler_so_moldura as R
 
 
@@ -54,4 +57,26 @@ def _roda(monkeypatch, tmp_path, no_ar, *args):
 def test_ensaio_nao_grava_e_executar_so_com_a_leitura_nova_no_ar(monkeypatch, tmp_path):
     assert _roda(monkeypatch, tmp_path, True) == (0, [])
     assert _roda(monkeypatch, tmp_path, False, "--executar") == (2, [])
-    assert _roda(monkeypatch, tmp_path, True, "--executar") == (0, [("texto:1/2/2026|sei:1|" + "aa" * 8, "so_moldura", True)])
+    chave = "texto:1/2/2026|sei:1|" + "aa" * 8
+    assert _roda(monkeypatch, tmp_path, True, "--executar") == (0, [(chave, "so_moldura", True)])
+    assert _roda(monkeypatch, tmp_path, True, "--executar", "--sem-reler-fatos") == (0, [(chave, P.SEM_FATOS, True)])
+
+
+@precisa_pg
+def test_sem_reler_fatos_segue_do_texto_ao_ocr_e_a_confirmacao_sem_abrir_o_e8(con):  # noqa: F811
+    """O id do pedido passa do E4 ao E5 e ao E6; nenhum dos três reabre `fatos`, e o evento guarda a marca."""
+    g, sha, k = G.carregar(), "a" * 64, "270006/000236/2026|sei:1"
+    gp, ct, term = g.grafo_planejador(), g.contrato(), g.terminais()
+
+    def rodada(corr):
+        for fonte, tipo in (("texto", "texto_novo"), ("texto", "pagina_escaneada"), ("ocr", "texto_novo"), ("ocr", "numero_ia"),
+                            ("confirmar_ocr", "confirmado"), ("confirmar_ocr", "a_conferir")):
+            fila.emitir(con, fonte, tipo, k, {"sha256": sha, "paginas": [1], "correlation_id": corr})
+        P.propagar_eventos(con, gp, ct, terminais=term)
+        return dict(con.execute("SELECT tipo, correlation_id FROM jobs").fetchall())
+
+    jobs = rodada(P.SEM_FATOS)
+    assert "fatos" not in jobs and jobs["ocr"] == jobs["confirmar_ocr"] == P.SEM_FATOS
+    marcados = con.execute("SELECT count(*) FROM eventos WHERE detalhe->'encerrado' ? %s", (P.SEM_FATOS_MOTIVO,)).fetchone()[0]
+    assert marcados == 4
+    assert "fatos" in rodada("so_moldura")                          # o pedido comum segue reabrindo
