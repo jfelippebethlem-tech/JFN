@@ -1,13 +1,14 @@
-"""26/12/2026: o ofício de requisição saía de marca de restrito sem leitura nenhuma; 7 de 17 relidas abriram."""
+"""26/12/2026: o ofício de requisição saía de marca de restrito sem leitura nenhuma; 7 de 17 relidas abriram.
+No mesmo dia, 21 de 40 marcas com duas ou mais leituras também abriram: só a recusa do SEI ao E2 é prova."""
 from datetime import datetime, timezone
 
 from tools import sei_inventario_captura as I
 
 
-def test_so_vai_a_oficio_o_que_o_sei_recusou_ou_teve_duas_leituras():
+def test_so_vai_a_oficio_o_que_o_sei_recusou():
     reg = {k * 16: {"n_leituras": n, "fonte": "sei_restritos:x"} for k, n in (("1", 0), ("2", 2), ("3", 5), ("4", 0))}
     m = I.marca_de_sigilo(reg, {"3" * 16: "aberto", "4" * 16: "restrito", "5" * 16: "restrito", "6" * 16: "aberto"})
-    assert {k[0]: v[0] for k, v in m.items()} == {"1": None, "2": 1, "3": None, "4": 1, "5": 1}
+    assert {k[0]: v[0] for k, v in m.items()} == {"1": None, "2": None, "3": None, "4": 1, "5": 1}
     assert "a reconferir" in m["1" * 16][1]
 
 

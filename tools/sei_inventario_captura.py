@@ -214,18 +214,16 @@ def leitura_nativa(pg) -> dict[str, str]:
 
 
 def marca_de_sigilo(registro: dict[str, dict], nativa: dict[str, str]) -> dict[str, tuple[int | None, str]]:
-    """{16 dígitos: (cadeado, fonte)}. Cadeado=1 (vai para ofício) só com recusa do SEI ao E2 ou com duas leituras no registro
-    antigo. Em 26/12/2026, 7 de 17 marcas sem leitura nenhuma abriram com 1.573 peças: sem leitura é «a reconferir», não restrito."""
+    """{16 dígitos: (cadeado, fonte)}. Cadeado=1 (vai para ofício) só com a recusa do SEI ao E2. O registro antigo não
+    prova: em 26/12/2026 abriram 11 de 24 marcas sem leitura e 21 de 40 com duas ou mais (13 a 189 peças); é «a reconferir»."""
     out: dict[str, tuple[int | None, str]] = {}
     for k in set(registro) | {k for k, e in nativa.items() if e == "restrito"}:
         if nativa.get(k) == "restrito":
             out[k] = (1, "E2: SEI respondeu RESTRITO")
         elif nativa.get(k) == "aberto":
             out[k] = (None, "E2: árvore abriu — cadeado não aferível")
-        elif registro[k].get("n_leituras", 0) >= 2:
-            out[k] = (1, registro[k]["fonte"])
         else:
-            out[k] = (None, registro[k]["fonte"] + " sem leitura — a reconferir")
+            out[k] = (None, registro[k]["fonte"] + " sem recusa do SEI — a reconferir")
     return out
 
 
