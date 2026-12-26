@@ -367,6 +367,63 @@ def test_conferencia_aceita_planilha_lida_so_no_comeco_e_o_reuso_copia(pg, tmp_p
     assert con.execute("SELECT bool_and(sha LIKE '%%:inicio' AND texto_sha IS NULL) FROM docs_lidos").fetchone()[0]
 
 
+def _sem_telas(monkeypatch, liga):
+    monkeypatch.setenv(F.ENV_TELAS, "1" if liga else "0")
+
+
+@precisa_pg
+def test_tela_do_siafe_e_lida_por_codigo_e_nao_vai_ao_modelo(pg, tmp_path, monkeypatch):
+    from tests.test_telas_siafe import OB
+    con, _ = pg
+    docs = [("Ordem Bancária 2025OB00901 (123456780)", OB), ("Atesto (123456789)", _TEXTO_CPF)]
+    _acervo(tmp_path, monkeypatch, docs)
+    _sem_telas(monkeypatch, False)
+    assert "2025OB00901" in "".join(f.texto for f in F.preparar(PROC, set(), set()).fatias)       # desligado: como sempre
+    _sem_telas(monkeypatch, True)
+    falso = _Falso()
+    ef = F.ler_processo(con, PROC, falso)
+    assert len(falso.chamadas) == 1 and "2025OB00901" not in falso.chamadas[0] and ef["fracao"] == 1.0
+    assert F._efeito_ok(ef, c := F.conferir(con, ef)), (ef, c)
+    linhas = dict(con.execute("SELECT tipo, valor FROM fatos WHERE motor LIKE 'codigo:telas%%' AND tipo IN ('ob', 'valor', 'pd')").fetchall())
+    assert linhas == {"ob": "2025OB00901", "valor": "102.902,89", "pd": "2025PD01005"}
+    assert con.execute("SELECT count(*) FROM docs_lidos").fetchone()[0] == 2
+    outro = "888004/000004/2026"                                  # o mesmo texto noutro processo: copia, sem modelo
+    _acervo(tmp_path, monkeypatch, docs, outro)
+    assert F.ler_processo(con, outro, falso)["reuso"]["sem_fatos_ancorados"] == 0 and len(falso.chamadas) == 1
+
+
+@precisa_pg
+def test_leitura_parada_no_meio_nao_se_repaga_por_causa_das_telas(pg, tmp_path, monkeypatch):
+    from tests.test_telas_siafe import OB
+    con, _ = pg
+    _acervo(tmp_path, monkeypatch, [("Ordem Bancária (123456780)", OB), ("Atesto (123456789)", _TEXTO_CPF)])
+    _sem_telas(monkeypatch, False)
+    f = F.preparar(PROC, set(), set()).fatias[0]
+    F.gravar_fatia(con, PROC, f, [{"doc_id": "sei:123456789", "estado": F.VERIFICADO}], "falso")
+    _sem_telas(monkeypatch, True)
+    assert [x.chave for x in F.preparar_sem_repagar(con, PROC, set(), set()).fatias] == [f.chave]
+
+
+@precisa_pg
+def test_fatia_vazia_de_contrato_e_relida_uma_vez_so(pg, tmp_path, monkeypatch):
+    con, _ = pg
+    texto = "O contrato tem por objeto o serviço de limpeza, com valor e prazo definidos para a empresa contratada. " * 12
+    chamadas = []
+
+    def vazio(sistema, t):
+        chamadas.append(t)
+        return F.Leitura(texto='{"fatos": []}', motor="falso")
+    _acervo(tmp_path, monkeypatch, [("Contrato 001/2026 (123456789)", texto)])
+    ef = F.ler_processo(con, PROC, vazio)
+    assert len(chamadas) == 2 and chamadas[1].endswith(F.RELEITURA) and ef["fatias_relidas"] == 1 and ef["relidas_com_fato"] == 0
+    for proc, titulo, t in (("888005/000005/2026", "Convite (123456789)", texto + "a"),                     # peça que pode não ter fato
+                            ("888006/000006/2026", "Contrato (123456789)", "6:A6:59]A6H 5AD8b46H:5A345=AD46 " * 60)):   # ilegível
+        chamadas.clear()
+        _acervo(tmp_path, monkeypatch, [(titulo, t)], proc)
+        F.ler_processo(con, proc, vazio)
+        assert len(chamadas) == 1, titulo
+
+
 @precisa_pg
 def test_reuso_de_texto_lido_no_piloto_leva_os_fatos_conferidos_de_novo(pg, tmp_path, monkeypatch):
     con, _ = pg

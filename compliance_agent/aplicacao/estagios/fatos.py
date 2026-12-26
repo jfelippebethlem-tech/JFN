@@ -357,6 +357,7 @@ class Preparo:
     pecas_nao_lidas: list[dict] = field(default_factory=list)
     fonte_texto: str = ""
     reusos: list[dict] = field(default_factory=list)      # documentos cujo texto não foi lido aqui (fatos copiados)
+    telas: list[dict] = field(default_factory=list)       # telas do SIAFE lidas por código: {doc_id, sha, chave, fatos, so_telas}
     meta: dict = field(default_factory=dict)              # sha → (texto_sha, cabeça, corte, chars) do que foi lido
 
 
@@ -636,11 +637,47 @@ def aparar_planilhas(docs: list[dict], ja_lidos: set[str], alvo: int = ALVO_CHAR
     return out, cortados
 
 
+ENV_TELAS = "JFN_E8_TELAS_CODIGO"
+
+
+def telas_por_codigo(processo: str, lidos: list[dict], ja_lidos: set[str], prompt_version: str = PROMPT_VERSION) -> list[dict]:
+    """Telas do SIAFE (OB, NL, PD, NE, NR, GD) lidas pelos rótulos, sem IA (26/12/2026, ordem do dono). O documento feito só
+    de telas completas não vai ao modelo; nos outros os fatos das telas somam-se aos dele. OCR fica de fora: o dígito
+    trocado não se percebe. Interruptor desligado por padrão."""
+    if os.environ.get(ENV_TELAS, "0").strip() != "1":
+        return []
+    from compliance_agent import telas_siafe as TS
+    out = []
+    for d in lidos:
+        if "texto" not in d or d["ocr"] or d["sha"] in ja_lidos or d["sha"] != _sha_do_original(d["sha"]):
+            continue
+        ts = TS.telas(d["texto"])
+        fs = TS.fatos(d["texto"], ts)
+        if fs:
+            out.append({"doc_id": d["doc_id"], "sha": d["sha"], "so_telas": TS.so_telas(d["texto"], ts), "motor": TS.MOTOR,
+                        "chave": _sha(f"telas|{processo}|{d['doc_id']}|{d['sha']}|{prompt_version}|{TS.MOTOR}"),
+                        "fatos": [{**f, "pagina": pagina_de(d["texto"], f["inicio"]), "contexto":
+                                   d["texto"][max(0, f["inicio"] - CONTEXTO_NUMERO): f["fim"] + CONTEXTO_NUMERO]
+                                   if len(_normal(f["citacao"])) < MIN_CITACAO else None} for f in fs]})
+    return out
+
+
+def gravar_telas(con, p: "Preparo") -> int:
+    agora = EV._agora()
+    for t in p.telas:
+        con.execute("DELETE FROM fatos WHERE chave = %s", (t["chave"],))
+        con.cursor().executemany(_INS_FATO, [
+            (p.processo, t["doc_id"], f["tipo"], f["valor"], f["descricao"], f["citacao"], VERIFICADO, None, t["motor"],
+             PROMPT_VERSION, t["sha"], agora, t["sha"], f["pagina"], f["inicio"], f["fim"], f["contexto"], t["chave"], VERSAO)
+            for f in t["fatos"]])
+    return sum(len(t["fatos"]) for t in p.telas)
+
+
 def preparar(processo: str, ja_lidos: set[str], tabelas_lidas: set[str], *, alvo: int = ALVO_CHARS,
              prompt_version: str = PROMPT_VERSION, modelo: str = MODELO, con_cap=None,
-             textos_lidos: dict | None = None, crua: bool = False) -> Preparo:
+             textos_lidos: dict | None = None, crua: bool = False, por_codigo: bool = True) -> Preparo:
     """Tudo o que se sabe ANTES de chamar o modelo. Determinístico: mesmo acervo ⇒ mesmas fatias e mesmas chaves.
-    `crua`: a planilha vai como antes de ser remontada. `con_cap`: o PG da captura (texto do E4/E5 e porta pelo E6); sem ele, o legado (declarado em `fonte_texto`)."""
+    `crua`: a planilha vai como antes de ser remontada. `por_codigo`: ver `telas_por_codigo`. `con_cap`: o PG da captura (texto do E4/E5 e porta pelo E6); sem ele, o legado (declarado em `fonte_texto`)."""
     pasta = pasta_do(processo)
     p = Preparo(processo=processo, pasta=pasta)
     ac = acervo(processo, con_cap, textos_lidos)
@@ -654,7 +691,10 @@ def preparar(processo: str, ja_lidos: set[str], tabelas_lidas: set[str], *, alvo
     # O8.5: lidos UMA vez; o fatiador recebe a mesma lista
     lidos, cortados = aparar_planilhas(ac.docs if crua else trocar_planilhas(ac.docs, ja_lidos), ja_lidos, alvo)
     originais = {d["doc_id"]: d for d in lidos}
-    brutas, cob = LI.fatiar(pasta, alvo=alvo, sobreposicao=SOBREPOSICAO, ja_lidos=ja_lidos,
+    p.telas = telas_por_codigo(processo, lidos, ja_lidos, prompt_version) if por_codigo else []
+    dispensados = {t["doc_id"] for t in p.telas if t["so_telas"]}
+    brutas, cob = LI.fatiar(pasta, alvo=alvo, sobreposicao=SOBREPOSICAO,
+                            ja_lidos=set(ja_lidos) | {originais[x]["sha"] for x in dispensados},
                             tabelas_lidas=tabelas_lidas, docs=lidos)
     espera = ([{"doc_id": x, "motivo": "OCR ainda não confirmado"} for x in cob["docs_ocr_pendente"]]
               + [{"doc_id": x, "motivo": "tabela aguardando o leitor por código"} for x in cob["docs_tabela"]])
@@ -684,6 +724,8 @@ def preparar(processo: str, ja_lidos: set[str], tabelas_lidas: set[str], *, alvo
     # porque o texto normalizado é o mesmo (mesmo sha); só muda o documento/processo
     enviados = {sha: doc_id for f in p.fatias for sha, doc_id in f.shas}
     for doc_id in cob["docs_duplicados"]:
+        if doc_id in dispensados:
+            continue
         d = originais[doc_id]
         src = d.get("reuso") or ({"processo": processo, "doc_id": enviados[d["sha"]]} if d["sha"] in enviados
                                  else None)
@@ -884,7 +926,9 @@ def concluir(con, p: Preparo, via: str, invalidas: list[Fatia] = ()) -> dict:
     inválida: os documentos dela entram em `pecas_nao_lidas` e NÃO em `docs_lidos`."""
     pecas = list(p.pecas_nao_lidas) + [{"doc_id": d, "motivo": MOTIVO_JSON_INVALIDO}
                                        for f in invalidas for d in f.docs]
-    chaves = [f.chave for f in p.fatias]
+    chaves = [f.chave for f in p.fatias] + [t["chave"] for t in p.telas]
+    with con.transaction():
+        gravar_telas(con, p)
     cont = dict(con.execute("SELECT estado, count(*) FROM fatos WHERE chave = ANY(%s) GROUP BY estado",
                             (chaves,)).fetchall()) if chaves else {}
     ver, fal = int(cont.get(VERIFICADO, 0)), int(sum(v for k, v in cont.items() if k != VERIFICADO))
@@ -907,6 +951,8 @@ def concluir(con, p: Preparo, via: str, invalidas: list[Fatia] = ()) -> dict:
              p.texto_sha, MODELO, p.chave, json.dumps(pecas, ensure_ascii=False), ver, fal))
         linhas = [(sha, versao_chave(), p.processo, doc, via, agora, *(p.meta.get(sha) or (None,) * 4))
                   for f in p.fatias if f.chave not in ok_inv for sha, doc in f.shas]
+        linhas += [(t["sha"], versao_chave(), p.processo, t["doc_id"], t["motor"], agora, *(p.meta.get(t["sha"]) or (None,) * 4))
+                   for t in p.telas if t["so_telas"]]
         if linhas:
             con.cursor().executemany("INSERT INTO docs_lidos(sha, versao, processo, doc_id, lote, em, texto_sha, "
                                      "cabeca, corte, chars) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO "
@@ -922,6 +968,22 @@ class Leitura:
 
 
 Leitor = Callable[[str, str], "Leitura | None"]
+RELEITURA = "\n\n[Este trecho já foi lido uma vez e voltou sem nenhum fato. Leia de novo, do início ao fim.]"
+_RX_DEVE_TER_FATO = re.compile(r"termo de refer|contrat|aditiv|medi[cç][aã]o|nota fiscal|nfs?-?e\b|danfe|fatura|ordem banc|liquida|empenho|"
+                               r"desembolso|atest|ajuste de contas|edital", re.I)
+_COMUNS = frozenset("para como pela pelo pelos pelas quando sobre este esta deverá serão entre contrato serviço serviços empresa valor prazo "
+                    "data nota processo pagamento total documento contratada contratante objeto".split())
+
+
+def deveria_ter_fato(fatia: Fatia) -> bool:
+    """Peça que sempre tem fato (termo de referência, contrato, medição, NF, OB, NL, atesto…) e texto que se lê. Medido em
+    26/12/2026: das 34.995 fatias, 473 voltaram vazias; a maioria é fonte quebrada, binário ou planilha, e reler não ajuda."""
+    if not any(_RX_DEVE_TER_FATO.search(d.get("titulo") or "") for d in fatia.docs.values()):
+        return False
+    palavras = re.findall(r"[a-zà-ú]{4,}", fatia.texto.lower())
+    return len(palavras) >= 60 and sum(w in _COMUNS for w in palavras) >= 0.02 * len(palavras)
+
+
 FATIAS_JUNTAS = 2       # partes do mesmo processo lidas ao mesmo tempo; o teto de `claude` por máquina (JFN_CLAUDE_VAGAS) segue valendo
 
 
@@ -958,6 +1020,10 @@ def preparar_sem_repagar(con, processo: str, ja_lidos: set[str], tabelas_lidas: 
     """`preparar` com a planilha remontada, salvo quando a leitura parou no meio da crua e nela falta ler menos: a chave da
     fatia muda, e a já paga ficaria órfã (25/12/2026: 7.613 fatias de 73 processos). Empate: a remontada."""
     p = preparar(processo, ja_lidos, tabelas_lidas, **kw)
+    if any(t["so_telas"] for t in p.telas):      # tirar a tela da fatia muda a chave: leitura parada no meio não se repaga
+        ia = preparar(processo, ja_lidos, tabelas_lidas, por_codigo=False, **kw)
+        if any(fatia_gravada(con, f.chave) for f in ia.fatias):
+            kw["por_codigo"], p = False, ia
     if os.environ.get(ENV_PLANILHA_REMONTADA, "0").strip() != "1" or not any(REMONTADA in sha for f in p.fatias for sha, _ in f.shas):
         return p
     crua = preparar(processo, ja_lidos, tabelas_lidas, crua=True, **kw)
@@ -971,7 +1037,8 @@ def ler_processo(con, processo: str, leitor: Leitor, via: str = "assinatura", co
                              textos_lidos=textos_ja_lidos(con, so=saidas_do_processo(con_cap, processo)))
     registrar_textos(con, p, lidos)
     base = {"processo": processo, "chave": p.chave, "versao": versao_chave(), "estagio_versao": VERSAO,
-            "fatias": [f.chave for f in p.fatias] + [r["chave"] for r in p.reusos], "fatias_lidas_agora": 0,
+            "fatias": [f.chave for f in p.fatias] + [r["chave"] for r in p.reusos] + [t["chave"] for t in p.telas],
+            "fatias_lidas_agora": 0,
             "fatos_gravados": 0, "fonte_texto": p.fonte_texto}
     if p.fora_da_porta:
         # 4/12/2026: o motivo por documento ficava só em memória — 267 jobs diziam «não confere» sem dizer qual nem por quê
@@ -994,6 +1061,11 @@ def ler_processo(con, processo: str, leitor: Leitor, via: str = "assinatura", co
                     continue
                 fatos = interpretar(r.texto, f.docs, f.mapa)
                 base["fatias_lidas_agora"] += 1
+                if fatos == [] and deveria_ter_fato(f):          # uma vez só; o texto muda para não voltar a mesma resposta da memória
+                    if (r2 := leitor(sistema(), f.texto + RELEITURA)) is not None:
+                        r, fatos = r2, interpretar(r2.texto, f.docs, f.mapa) or []
+                    base["fatias_relidas"] = base.get("fatias_relidas", 0) + 1
+                    base["relidas_com_fato"] = base.get("relidas_com_fato", 0) + bool(fatos)
                 if fatos is None:
                     invalidas.append(f)
                     continue
@@ -1002,9 +1074,10 @@ def ler_processo(con, processo: str, leitor: Leitor, via: str = "assinatura", co
                 raise SemCota(f"{processo}: leitor sem cota na fatia {sem_cota.idx} — {base['fatias_lidas_agora']} fatia(s) "
                               "gravada(s); o processo NÃO foi marcado como lido")
     base["reuso"] = copiar_fatos(con, p, con_cap=con_cap)
+    fim = concluir(con, p, via, invalidas)
     base["fatos_gravados"] = int(con.execute("SELECT count(*) FROM fatos WHERE chave = ANY(%s)",
                                              (base["fatias"],)).fetchone()[0]) if base["fatias"] else 0
-    return {**base, **concluir(con, p, via, invalidas), "ja_lido": False, "fracao": p.cobertura.get("fracao"),
+    return {**base, **fim, "ja_lido": False, "fracao": p.cobertura.get("fracao"),
             "fatias_invalidas": [f.chave for f in invalidas]}
 
 
