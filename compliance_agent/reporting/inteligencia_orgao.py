@@ -194,12 +194,15 @@ def _sem_acento(s: str) -> str:
     return "".join(c for c in s if not unicodedata.combining(c))
 
 
-def listar_ugs(filtro: Optional[str] = None, limite: int = 50) -> dict:
+def listar_ugs(filtro: Optional[str] = None, limite: int = 50, catalogo: Optional[list[dict]] = None) -> dict:
     """Catálogo das UGs (órgãos) das OBs: código + nome canônico + nº de OBs + total pago. É o /UG do Yoda
     — para o Mestre Jorge saber quais códigos/nomes existem e então pedir o /orgao certo. Filtro opcional
     (acento-INsensível) por nome OU código. Honesto: total = OB PAGA do SIAFE (régua `_ob_paga`), nunca empenho
-    nem o espelho TFE; UG que só o espelho conhece sai com o pagamento INDISPONÍVEL (`total` None), não zero."""
+    nem o espelho TFE; UG que só o espelho conhece sai com o pagamento INDISPONÍVEL (`total` None), não zero.
+    `catalogo`: lista inteira já calculada (o cache em disco do painel); aqui só se filtra e recorta."""
     out = {"ok": True, "filtro": filtro or "", "n": 0, "n_total": 0, "ugs": [], "texto": ""}
+    if catalogo is not None:
+        return _ugs_responder(out, [dict(x) for x in catalogo], filtro, limite)
     if not _DB.exists():
         out["ok"] = False; out["texto"] = "Base local indisponível."; return out
     # 9/12/2026: o catálogo inteiro (GROUP BY em ordens_bancarias + pago SIAFE por UG) custava 26 s a CADA chamada,

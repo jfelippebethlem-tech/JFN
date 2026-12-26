@@ -37,23 +37,36 @@ router = APIRouter()
 # mesmo tempo, o `fim_de_exercicio` não respondeu em 300 s — não por ser lento, mas por estar
 # esperando a vez. O acervo muda por coleta, não por requisição; TTL de 1 h como nas rotas pesadas
 # de `investigacao`.
-_CACHE: dict[str, tuple[float, object]] = {}
 _TTL_PADRAO = 3600
 
 
+class _Falhou(Exception):
+    """Medição que devolveu `{"ok": False}`: vai na resposta (`args[0]`) e não ao cache."""
+
+
 def _cache(chave: str, calcular):
-    """Falha (`{"ok": False}`) não fica guardada: servia o erro por 1 h (`zeros_sem_causa`, até 20/11/2026)."""
-    import time as _t
-    v = _CACHE.get(chave)
-    if v and (_t.time() - v[0]) < _TTL_PADRAO:
-        return v[1]
-    val = calcular()
-    if not (isinstance(val, dict) and val.get("ok") is False):
-        _CACHE[chave] = (_t.time(), val)
-    return val
+    """Falha (`{"ok": False}`) não fica guardada: servia o erro por 1 h (`zeros_sem_causa`, até 20/11/2026).
+    26/12/2026: a cópia só em memória sumia a cada publicação (~30 por dia) e a tela esperava 20 a 60 s de novo; agora é o
+    cache em disco do painel, com um cálculo por chave e o último valor enquanto recalcula."""
+    from rotas.investigacao import _cache_calc
+
+    def _medir():
+        val = calcular()
+        if isinstance(val, dict) and val.get("ok") is False:
+            raise _Falhou(val)
+        return {"v": val}                  # embrulhado: lista vazia é medição feita, não falta de cache
+    try:
+        return _cache_calc(f"vinculos:{chave}", _TTL_PADRAO, _medir)["v"]
+    except _Falhou as exc:
+        return exc.args[0]
 
 
 def _fonte(*tabelas: str) -> dict:
+    """Estado das tabelas de origem (`_medir_fonte`), pelo cache: contar milhões de linhas a cada visita custava segundos."""
+    return _cache(f"fonte:{','.join(tabelas)}", lambda: _medir_fonte(*tabelas))
+
+
+def _medir_fonte(*tabelas: str) -> dict:
     """As tabelas de origem existem e têm linha? — para a rota distinguir MEDI E NÃO ACHEI de
     NÃO TENHO A FONTE.
 

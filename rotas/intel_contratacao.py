@@ -161,6 +161,9 @@ def api_intel_perdedoras():
         if not d:
             return JSONResponse({"ok": False, "erro": "cache ainda não gerado — "
                                  "rodar: python -m compliance_agent.cruzamentos_intel cache"})
+        if not (d.get("cobertura_extracao") or {}).get("atas_entrada"):     # 26/12/2026: lista vazia lida de 0 atas passava por «nada achado»
+            d = {**d, "estado": "INDISPONIVEL", "indisponivel": True,
+                 "erro": "nenhuma ata de julgamento lida: a lista vazia não diz que não há perdedora contumaz"}
         return JSONResponse(d)
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)

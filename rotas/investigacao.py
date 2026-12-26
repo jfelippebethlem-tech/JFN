@@ -965,7 +965,7 @@ def _noutro_processo(funcao, prazo: int = 900, **args) -> dict:
                            cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, encoding="utf-8",
                            timeout=prazo, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     if r.returncode:
-        raise RuntimeError(f"{alvo}: {(r.stderr or '').strip()[-300:]}")
+        raise RuntimeError(f"{alvo}: {(r.stderr or '').strip()[-300:] or f'encerrado de fora (código {r.returncode})'}")
     return json.loads(r.stdout)
 
 

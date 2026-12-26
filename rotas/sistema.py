@@ -470,6 +470,10 @@ def api_sweeps_retomar():
     return JSONResponse({"ok": True, "pausado": False})
 
 
+class _ForaDoCache(Exception):
+    """Resultado degradado (base ausente, medição impossível): vai na resposta, em `args[0]`, e não ao cache."""
+
+
 @router.get("/api/ugs")
 def api_ugs(filtro: Optional[str] = None, limite: int = 50):
     """Catálogo das UGs (órgãos) — o /UG do Yoda. Código + nome canônico + nº de OBs + total pago, para
@@ -477,7 +481,17 @@ def api_ugs(filtro: Optional[str] = None, limite: int = 50):
     try:
         from compliance_agent.reporting.inteligencia_orgao import listar_ugs
         limite = max(1, min(int(limite or 50), 151))
-        dados = listar_ugs(filtro=filtro, limite=limite)
+        # 26/12/2026: a cópia só em memória morria a cada publicação (~30 por dia) e a rota passava de 60 s
+        from rotas.investigacao import _cache_calc
+        def _catalogo():
+            d = listar_ugs(limite=100_000)
+            if not d["ok"]:
+                raise _ForaDoCache(d)
+            return {"ugs": d["ugs"]}
+        try:
+            dados = listar_ugs(filtro, limite, catalogo=_cache_calc("ugs:catalogo", 1800, _catalogo)["ugs"])
+        except _ForaDoCache as exc:
+            dados = exc.args[0]
         # `ok=False` SEM motivo é falha muda: o chamador recebia `erro=None` e não sabia se a base
         # sumiu ou se o catálogo está vazio. O `texto` do módulo já diz ("Base local
         # indisponível.") — basta não descartá-lo. INDISPONÍVEL tem de vir dito.
@@ -520,9 +534,6 @@ def api_eval_hermeneutica():
         return JSONResponse(content={"ok": False, "erro": str(e)}, status_code=500)
 
 
-_LIFT_CACHE: dict = {"t": 0.0}
-
-
 @router.get("/api/eval/lift")
 def api_eval_lift():
     """G.8 — poder preditivo MEDIDO de cada detector, contra sanção POSTERIOR ao sinal.
@@ -532,16 +543,24 @@ def api_eval_lift():
     sancionadas que a base, e priorizar por ele desperdiça o tempo do fiscal.
 
     Medido no painel (2026-07-31): 18,95 s por chamada, sempre — a varredura do acervo contra
-    sanção posterior é a mesma que a rota irmã `/api/intel/lift` já cacheava por 1 h. Aqui não
-    havia cache nenhum, e o custo caía inteiro na aba de Acurácia a cada abertura.
+    sanção posterior é a mesma que a rota irmã `/api/intel/lift` já cacheava por 1 h. 26/12/2026: as
+    duas usam a MESMA medição, guardada em disco; a cópia em memória sumia a cada publicação.
     """
     try:
         from compliance_agent.reporting import painel_lift
-        if time.time() - _LIFT_CACHE.get("t", 0) < 3600 and "d" in _LIFT_CACHE:
-            return JSONResponse(content=_LIFT_CACHE["d"])
-        d = painel_lift.montar()
-        if d.get("estado") == "medido":  # estado degradado não fica preso por 1 h
-            _LIFT_CACHE.update({"t": time.time(), "d": d})
+        from compliance_agent.retro_auditoria import avaliar_lift
+        from rotas.investigacao import _cache_calc
+
+        def _medir():
+            r = avaliar_lift()
+            if not r.get("ok"):              # estado degradado não fica preso por 1 h
+                raise _ForaDoCache(r)
+            return r
+        try:
+            medido = _cache_calc("intel:lift", 3600, _medir)
+        except _ForaDoCache as exc:
+            medido = exc.args[0]
+        d = painel_lift.montar(medido)
         return JSONResponse(content=d)
     # Estreito de propósito: `montar()` já é defensivo (arquivo ausente/corrompido vira estado
     # declarado), então aqui só restam falha de import e erro de leitura/forma.
