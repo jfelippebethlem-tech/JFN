@@ -73,6 +73,8 @@ import os
 import random
 import re
 import unicodedata
+from collections import Counter
+from itertools import zip_longest
 import sqlite3
 import sys
 from dataclasses import dataclass, field
@@ -446,6 +448,65 @@ def partes_fatos(fatos: list[dict], docs_da_fatia: set[str], teto: int = TETO_FA
         (linha if i < n_linha else resto).append(ln)
         total += len(ln) + 1
     return linha, resto, fora
+
+
+# 26/12/2026: a linha do tempo era cortada da data mais ANTIGA para a mais nova. Em 207 de 320 processos ela não cabe, e
+# o teto acabava em anexo velho: entravam 22% das datas do ano do processo em diante. Quando não cabe, a vaga vai
+# primeiro às datas que decidem execução e pagamento (uma de cada tipo por vez, da mais recente para a mais antiga).
+_RX_DATA_ACESSORIA = re.compile(r"validade|vigencia|certid|fgts|vencimento|previs|prazo|competencia|convencao|dissidio"
+                                r"|despacho|oficio|parecer|checklist|relatorio|declaracao|resolucao|decreto|\blei\b|proposta")
+_TIPOS_DATA = (("sessão", re.compile(r"\bsessao|abertura d[ao]s? (licitacao|certame|pregao|propostas?)|homologa|adjudica")),
+               ("pagamento", re.compile(r"ordem bancaria|ordens bancarias|\b(\d{4})?ob\d*\b|\bpag(amento|o|a)s?\b")),
+               ("liquidação", re.compile(r"liquida|\b(\d{4})?nl\d*\b")),
+               ("atesto", re.compile(r"\batest(o|e|acao|ada|ado pel)|recebimento (provisorio|definitivo)|medicao")),
+               ("nota fiscal", re.compile(r"nota fiscal|notas fiscais|\bnfs?(-?e)?\b|danfe|\bfatura")),
+               ("empenho", re.compile(r"empenho|\b(\d{4})?ne\d*\b")),
+               ("ordem de início", re.compile(r"ordem de (inicio|servico|execucao|fornecimento)|inicio d[aeo]s? "
+                                              r"(execucao|servicos?|obras?|contrato)")),
+               ("contrato e aditivo", re.compile(r"(assinatura|celebracao|firma\w+).*(contrato|aditivo|\btac\b|termo|\bata\b)"
+                                                 r"|(contrato|aditivo|\btac\b).*(assinad|celebrad|firmad)")))
+RESERVA_AVISO_LINHA = 340
+
+
+def tipo_da_data(descricao: str | None) -> str:
+    """O tipo do ato que a data marca, pela descrição do E8; 'demais' quando não é um dos que decidem."""
+    d = "".join(c for c in unicodedata.normalize("NFD", (descricao or "").lower()) if not unicodedata.combining(c))
+    if m := next((n for n, rx in _TIPOS_DATA if rx.search(d)), None):
+        return m if m == "sessão" or not _RX_DATA_ACESSORIA.search(d) else "demais"
+    return "demais"
+
+
+def linha_enviada(fatos: list[dict]) -> tuple[list[str], int]:
+    """(linha do tempo ENVIADA ao perito, nº de datas que ficaram de fora). Cabendo tudo, é a de `partes_fatos`, letra
+    por letra. Não cabendo: escolhe por tipo dentro do MESMO tamanho, conta no texto o que ficou de fora e sai em ordem
+    cronológica. Não entra na chave (`preparar` usa `partes_fatos`): laudo e fatia já pagos continuam valendo."""
+    linha = partes_fatos(fatos, set())[0]
+    todas = partes_fatos(fatos, set(), teto=1 << 60, reserva=0)[0]
+    if len(linha) == len(todas):
+        return linha, 0
+    descr = {}
+    for f in fatos:
+        if f.get("tipo") == "data" and (d := data_iso(f.get("valor"))):
+            descr[f"- {d} [{f.get('doc_id')}] {f.get('descricao') or ''} «{f.get('citacao')}»"] = (d, f.get("descricao"))
+    filas: dict[str, list[int]] = {n: [] for n, _ in _TIPOS_DATA}
+    demais, repetidas, vistos, tipo = [], [], set(), {}
+    for i in range(len(todas) - 1, 0, -1):                  # da mais recente para a mais antiga
+        d, desc = descr[todas[i]]
+        tipo[i] = tipo_da_data(desc)
+        k = (d, (desc or "").strip().lower())
+        (repetidas if k in vistos else filas.get(tipo[i], demais)).append(i)
+        vistos.add(k)
+    ordem = [i for vez in zip_longest(*filas.values()) for i in vez if i is not None] + demais + repetidas
+    livre = sum(len(ln) + 1 for ln in linha) - len(todas[0]) - 1 - RESERVA_AVISO_LINHA
+    entram = set()
+    for i in ordem:
+        if len(todas[i]) + 1 <= livre:
+            entram.add(i)
+            livre -= len(todas[i]) + 1
+    fora = Counter(tipo[i] for i in ordem if i not in entram)
+    aviso = (f"(não couberam {sum(fora.values())} de {len(ordem)} datas: "
+             + ", ".join(f"{n} {t}" for t, n in fora.most_common()) + ". Data que falta aqui não é ato que falta no processo.)")
+    return [todas[0], aviso] + [todas[i] for i in sorted(entram)], sum(fora.values())
 
 
 def _mascarar_fatos(processo: str, texto: str, mapa: dict) -> tuple[str, dict]:
@@ -853,9 +914,11 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
         p.pecas_nao_lidas += [{"doc_id": "*", "motivo": f"processo de origem {x['processo']}: {x['motivo']}"}
                               for x in res["fora"]]
     linha_cache = os.environ.get(ENV_LINHA_CACHE, "0").strip() == "1"
-    tl_txt, mapa0 = "", {}
+    tl_txt, mapa0, tl_fora = "", {}, 0
     if linha_cache:                              # a linha do tempo é a mesma em toda fatia: mascarada uma vez, primeiro
-        tl_txt, mapa0 = _mascarar_fatos(processo, "\n".join(partes_fatos(fatos, set())[0]), {})
+        tl, tl_fora = linha_enviada(fatos)
+        n_datas = len(partes_fatos(fatos, set(), teto=1 << 60, reserva=0)[0])
+        tl_txt, mapa0 = _mascarar_fatos(processo, "\n".join(tl), {})
 
     def mascarar_docs(f: dict, mapa: dict) -> tuple[list, list[str], dict]:
         docs, ids = [], []
@@ -878,6 +941,7 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
         if linha_cache and linha:                # mesmo texto, outra ordem de máscara: a linha do tempo primeiro
             docs, ids, mapa = mascarar_docs(f, dict(mapa0))
             ftxt, mapa = _mascarar_fatos(processo, "\n".join(resto), mapa)
+            fora += tl_fora - (n_datas - len(linha))
             docs.insert(0, PS.Documento(documento_id=DOC_LINHA, texto=tl_txt, origem="metadados"))
         if ftxt:
             docs.append(PS.Documento(documento_id=DOC_FATOS, texto=ftxt, origem="metadados"))
@@ -886,6 +950,8 @@ def preparar(processo: str, fatos: list[dict], *, eixos: tuple[str, ...] | None 
         f"reuso:{r['doc_id']}:{r['sha']}:{r['src']['processo']}" for r in p.reusos], p.fatos_sha, eixos)
     p.cobertura = {k: cob[k] for k in ("chars_existentes", "chars_enviados", "fracao", "leitura")}
     p.cobertura["fatias"] = len(p.fatias)
+    if tl_fora:
+        p.cobertura["datas_fora_da_linha"] = tl_fora
     p.cobertura["docs_reaproveitados"] = [{"doc_id": r["doc_id"], "de": r["src"]} for r in p.reusos]
     if origem:
         p.cobertura["origem"] = {**res, "docs_ids": sorted(p.origem)}
