@@ -66,7 +66,7 @@ def ordenar(docs, laudo: set[str], paga: dict[str, float]) -> list[tuple[str, li
     return [(p, sorted(por[p])) for p in sorted(por, key=lambda p: (p not in laudo, -paga.get(p, 0.0), p))]
 
 
-def pedir(con, g, tipo: str, alvo) -> int:
+def pedir(con, g, tipo: str, alvo, origem: str = "texto_cortado") -> int:
     """Grava o pedido e devolve à fila. Devolve quantos jobs entraram ou voltaram."""
     from compliance_agent.fluxo import fila
     est = "E2" if tipo == "legado" else "E4"
@@ -80,9 +80,9 @@ def pedir(con, g, tipo: str, alvo) -> int:
         else:
             jobs = [("texto", f"texto:{p}|{d}|{sha[:16]}", {"doc_id": d, "sha256": sha}) for d, sha in docs if sha]
         for t, chave, extra in jobs:
-            n += fila.enfileirar(con, t, chave, {**base, "processo": p, **extra, "origem": "texto_cortado"}, prioridade=c["prioridade"],
+            n += fila.enfileirar(con, t, chave, {**base, "processo": p, **extra, "origem": origem}, prioridade=c["prioridade"],
                                  recursos=c["recursos"], volta=c["volta"], no_preferido=c["no_preferido"],
-                                 correlation_id="texto_cortado", reabrir=True) is not None
+                                 correlation_id=origem, reabrir=True) is not None
     return n
 
 
