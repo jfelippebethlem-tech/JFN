@@ -95,6 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     from compliance_agent.fluxo import fila
     from compliance_agent.fluxo import grafo as G
+    from compliance_agent.reporting.intel_base import moeda
     con = fila.conectar()
     try:
         docs = con.execute(SQL_LEGADO if a.tipo == "legado" else SQL_PLANILHA).fetchall()
@@ -102,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
         paga = ob_paga(a.db, {d[0] for d in docs})
         alvo = ordenar(docs, laudo, paga)[: a.limite or None]
         for p, ds in alvo[:20]:
-            print(f"  {p:<24} {len(ds):>4} doc(s)  OB R$ {paga.get(p, 0):,.2f}{'  LAUDO' if p in laudo else ''}")
+            print(f"  {p:<24} {len(ds):>4} doc(s)  OB R$ {moeda(paga.get(p, 0))}{'  LAUDO' if p in laudo else ''}")
         n = pedir(con, G.carregar(), a.tipo, alvo) if a.executar else 0
     finally:
         con.close()
