@@ -177,7 +177,7 @@ def test_leitura_de_fatos_parada_no_meio_segue_na_crua(monkeypatch):
 
     def preparar(processo, lidos, tabs, crua=False):
         ch, sha = (["c1", "c2", "c3", "c4"], "s") if crua else (["r1", "r2"], "s:remontada")
-        return NS(crua=crua, fatias=[NS(chave=c, shas=[(sha, "d1")]) for c in ch])
+        return NS(crua=crua, telas=[], fatias=[NS(chave=c, shas=[(sha, "d1")]) for c in ch])
     monkeypatch.setattr(E8, "preparar", preparar)
     salvas = set()
     monkeypatch.setattr(E8, "fatia_gravada", lambda con, chave: chave in salvas)
