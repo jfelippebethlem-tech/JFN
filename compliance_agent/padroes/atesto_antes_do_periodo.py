@@ -201,6 +201,126 @@ def avaliar_atesto(texto_atesto: str, nfs: dict[str, str]) -> dict | None:
     return pior
 
 
+# ───────────────────────────── EVENTO (26/12/2026) ─────────────────────────────
+# ORIGEM: Seas × Volume. SEI-070001/002062/2025 (6ª Conferência das Cidades, 11 a 13/08/2025; atesto de 08/08, NL de 11/08,
+# 2025OB00555 de 13/08) e SEI-070001/002676/2024 (G20 Social, 14 a 16/11/2024; recebimento definitivo e atesto de 06/11,
+# 2024OB00649 de 12/11). `periodos` calava nos dois: exige a palavra «período», e a data do segundo só está na planilha.
+TIT_ORDEM = re.compile(r"solicita[cç][aã]o de servi|ordem de servi|formul[aá]rio de solicita|planilha|or[cç]amento", re.I)
+TIT_NL = re.compile(r"nota de liquida[cç]", re.I)
+_DL = r"\d{1,2}(?:\s*(?:,|e|a|à|até|-|–|\s)\s*\d{1,2}(?!\d))*"
+_AN = r"(?:\s*de\s*|\s*/\s*|\s+)(20\d{2})"
+_DATAS = (
+    re.compile(r"(\d{1,2})/(\d{1,2})/(20\d{2})" + _A + r"(\d{1,2})/(\d{1,2})/(20\d{2})", re.I),                 # dd/mm/aaaa a dd/mm/aaaa
+    re.compile(r"(\d{1,2})/(\d{1,2})" + _A + r"(\d{1,2})/(\d{1,2})/(20\d{2})", re.I),                           # dd/mm a dd/mm/aaaa
+    re.compile(r"(\d{1,2})\s+de\s+" + C.MES + _A + r"(\d{1,2})\s+de\s+" + C.MES + _AN, re.I),                  # dd de mês a dd de mês
+    re.compile(r"(" + _DL + r")\s*/\s*(\d{1,2})\s*/\s*(20\d{2})", re.I),                                       # 14,15 e 16/11/2024
+    re.compile(r"(" + _DL + r")\s+de\s+" + C.MES + _AN, re.I))                                                 # 11 a 13 de agosto de 2025
+_ROTULO_EVENTO = re.compile(r"data\s+(?:de\s+realiza[cç][aã]o\s+)?do\s+evento\s*:?\s*(?:de\s+|dias?\s+)?", re.I)
+_CABECALHO_EVENTO = re.compile(r"(?:nome do )?evento\s*:[^:]{3,160}?\bdatas?\s*:\s*(?:de\s+|dias?\s+)?", re.I)
+_NOME_EVENTO = (r"(?:evento|congresso|semin[aá]rio|confer[eê]ncia|f[oó]rum|festival|feira|simp[oó]sio|festividade|"
+                r"cerim[oô]nia|exposi[cç][aã]o|campeonato|torneio|carnaval|r[eé]veillon)")
+_REALIZADO = re.compile(_NOME_EVENTO + r"\b[^;]{0,220}?(?:realizad[oa]s?|a realizar-se|a ser realizad[oa]|ocorrid[oa]|aconteceu|"
+                        r"acontecer[aá]|,(?=\s*(?:entre|nos?|em|dos?|de|dias?)\b))\s*(?:entre\s+|no per[ií]odo\s+|n?os?\s+|em\s+|de\s+|do\s+|d?os\s+)*(?:dias?\s*)?(?=\d)", re.I)
+_ADIADO = re.compile(r"\badiad[oa]|adiamento|remarcad[oa]|reagendad[oa]|nova data (?:do|para o) evento", re.I)
+_PAGO_ANTES_POR_NATUREZA = re.compile(r"patroc[ií]ni|cota de participa|inscri[cç][aã]o|inscri[cç][oõ]es|passage(?:m|ns)|ingressos?\b|"
+                                      r"anuidade|loca[cç][aã]o de [aá]rea|aquisi[cç][aã]o de [aá]rea|espa[cç]o (?:na|em) feira", re.I)
+_SO_PREPARO = re.compile(r"pr[eé][- ]?produ[cç][aã]o|montagem|projeto (?:executivo|arquitet[oô]nico|cenogr[aá]fico)|cria[cç][aã]o de identidade", re.I)
+# Item que só existe com o evento acontecendo: desfaz a hipótese de que o pago foi só o preparo
+_DIA_DO_EVENTO = re.compile(r"acompanhamento na execu|unidade/di[aá]ria|di[aá]ria\s*8\s*h|recep[cç]ionist|buffet|coffee|coquetel|"
+                            r"seguran[cç]a (?:desarmad|do evento)|desmontagem|evento foi (?:entregue|realizado)", re.I)
+_ANTECIPACAO_PREVISTA = re.compile(r"(?<!veda)(?<!vedado o )(?:pagamento|parcela)[^.]{0,60}?(?:antecipad[oa]|antes d[oa] (?:evento|realiza))|"
+                                   r"art(?:igo|\.)?\s*145\s*,?\s*§\s*1", re.I)
+_NL_FEITA = re.compile(r"contabilizado por .{3,80}? em (\d{2})/(\d{2})/(\d{2,4})", re.I)
+
+
+def _data_do_evento(t: str, pos: int) -> tuple[date, date, int] | None:
+    """(início, fim, posição final) da data escrita a partir de `pos`."""
+    for k, rx in enumerate(_DATAS):
+        m = rx.match(t, pos)
+        if not m:
+            continue
+        g = m.groups()
+        if k == 0:
+            a, b = C.data_ymd(g[2], g[1], g[0]), C.data_ymd(g[5], g[4], g[3])
+        elif k == 1:
+            a, b = C.data_ymd(int(g[4]) - (int(g[1]) > int(g[3])), g[1], g[0]), C.data_ymd(g[4], g[3], g[2])
+        elif k == 2:
+            mi, mf = C.mes_num(g[1]), C.mes_num(g[3])
+            a, b = C.data_ymd(int(g[4]) - (mi > mf), mi, g[0]), C.data_ymd(g[4], mf, g[2])
+        else:
+            dias = [int(x) for x in re.findall(r"\d{1,2}", g[0])]
+            mes = g[1] if k == 3 else C.mes_num(g[1])
+            a, b = C.data_ymd(g[2], mes, dias[0]), C.data_ymd(g[2], mes, dias[-1])
+        if a and b and a <= b and (b - a).days <= 45:
+            return a, b, m.end()
+    return None
+
+
+def eventos(texto: str) -> list[tuple[date, date, str]]:
+    """[(início, fim, trecho)] das datas de EVENTO escritas no texto: rótulo, cabeçalho de planilha ou «evento X, realizado…»."""
+    t = re.sub(r"\s+", " ", texto or "")
+    t = re.sub(r"Documento assinado eletronicamente.*?Bras[ií]lia|Documento assinado eletronicamente.*$|" + C._RE_DATA_LOCAL.pattern, " ; ", t, flags=re.I)
+    out: list[tuple[date, date, str]] = []
+    for rx in (_ROTULO_EVENTO, _CABECALHO_EVENTO, _REALIZADO):
+        for m in rx.finditer(t):
+            r = _data_do_evento(t, m.end())
+            if r and not any(x[:2] == r[:2] for x in out):
+                out.append((r[0], r[1], t[max(m.start(), m.end() - 90):r[2]]))
+    return out
+
+
+def _data_nl(texto: str) -> date | None:
+    m = _NL_FEITA.search(re.sub(r"\s+", " ", texto or ""))
+    return C.data_ymd(int(m[3]) + (2000 if len(m[3]) == 2 else 0), m[2], m[1]) if m else None
+
+
+def avaliar_evento(texto: str, ordens: dict[str, str], nl: bool = False, unico: tuple | None = None) -> dict | None:
+    """Atesto, recebimento ou NL assinado antes do fim do EVENTO. A data vem do próprio texto, da ordem ou planilha que ele cita
+    pelo id SEI, ou de `unico` (o processo inteiro só fala de um evento). Inocentes viram None."""
+    t = re.sub(r"\s+", " ", texto or "")
+    assinado = _data_nl(t) if nl else C.data_do_atesto(t)
+    if not assinado:
+        return None
+    citadas = [ordens[i] for i in dict.fromkeys(re.findall(r"\b(\d{7,10})\b", t)) if i in ordens]
+    cands = [(e, "o próprio documento") for e in eventos(t)]
+    if not cands:
+        cands = [(e, "ordem ou planilha citada") for o in citadas for e in eventos(o)]
+    if not cands and unico:
+        cands = [(unico, "única data de evento do processo")]
+    if not cands or any(e[1] <= assinado for e, _ in cands):       # várias datas e uma já passou: pode ser dela que se fala
+        return None
+    (ini, fim, tr), onde = max(cands, key=lambda c: c[0][1])
+    base = " ".join([t, *citadas])
+    if _ADIADO.search(base) or _PAGO_ANTES_POR_NATUREZA.search(t[:6000]) or _ANTECIPACAO_PREVISTA.search(base) \
+            or _NOTA_MERCADORIA.search(t[:6000]):
+        return None
+    if _SO_PREPARO.search(t[:6000]) and not _DIA_DO_EVENTO.search(base):
+        return None
+    return {"assinado": assinado, "inicio": ini, "fim": fim, "folga": (fim - assinado).days, "trecho": tr, "onde": onde,
+            "antes_do_inicio": ini > assinado, "ato": "NL" if nl else "atesto"}
+
+
+def classificar_evento(r: dict, obs: list[dict]) -> tuple[str, list[dict]]:
+    """forte = assinado antes de o evento COMEÇAR e OB paga até o último dia; medio = só um dos dois; fraco = folga > 45 dias."""
+    pagas = [o for o in obs if (d := C.data_br(o.get("data_emissao"))) and r["assinado"] <= d <= r["fim"]]
+    if r["folga"] > 45:
+        return "fraco", pagas
+    return ("forte" if r["antes_do_inicio"] and pagas else "medio" if r["antes_do_inicio"] or pagas else "fraco"), pagas
+
+
+_FICHA = re.compile(r"avalia[cç][aã]o (?:d[ae] )?(?:e )?execu[cç][aã]o", re.I)
+_PROC_FICHA = re.compile(r"processo\s+do\s+(?:evento\s+)?(?:SEI[- ]?)?(\d{6}/\d{6}/\d{4})|processo\s+do\s+evento.{0,60}?(\d{6}/\d{6}/\d{4})", re.I)
+
+
+def ficha_de_outro_processo(titulo: str, texto: str, proc: str) -> str | None:
+    """Nº do processo no campo «processo do evento» da ficha de avaliação, quando não é o do próprio processo."""
+    if not _FICHA.search(titulo or ""):
+        return None
+    m = _PROC_FICHA.search(re.sub(r"\s+", " ", texto or ""))
+    n = m and (m[1] or m[2])
+    return n if n and n != proc.replace("SEI-", "") else None
+
+
 def _pasta(pasta, man, sel):
     nfs, atestos = {}, []
     for d in sel:
@@ -231,6 +351,72 @@ def _pasta(pasta, man, sel):
     return ([{"tag": pasta.name, "atestos": out}] if out else []), {"atestos_lidos": len(atestos)}
 
 
+_TIT_TUDO = re.compile("|".join((TIT_ALVO.pattern, TIT_ORDEM.pattern, TIT_NL.pattern, r"avalia[cç][aã]o")), re.I)
+
+
+def _pasta_evento(pasta, man, sel) -> tuple[list[dict], dict]:
+    """Atestos e NLs anteriores ao fim do evento, e fichas de avaliação que são de outro processo."""
+    proc, cache = C.processo(pasta.name), {}
+
+    def txt(d):
+        k = str(d.get("i"))
+        if k not in cache:
+            cache[k] = C.ler(pasta, man, d, teto=60000)
+        return cache[k]
+
+    tit = lambda d: str(d.get("titulo") or "")  # noqa: E731
+    atos = [d for d in sel if (TIT_ATESTO.search(tit(d)) or TIT_NL.search(tit(d))) and not re.search(r"cancelad", tit(d), re.I)]
+    fichas = [{"doc": C.numero_doc(d), "outro": n} for d in sel
+              if _FICHA.search(tit(d)) and (n := ficha_de_outro_processo(tit(d), txt(d), proc))]
+    ordens, datas = {}, {}
+    if atos:
+        for d in sel:
+            if TIT_ORDEM.search(tit(d)) and (m := re.search(r"(\d{7,10})\)?\s*$", tit(d))):
+                ordens[m[1]] = txt(d)
+                datas.update({e[:2]: e for e in eventos(ordens[m[1]])})
+    unico = next(iter(datas.values())) if len(datas) == 1 else None
+    out, legivel = [], bool(datas)
+    for d in atos:
+        t = txt(d)
+        legivel = legivel or bool(eventos(t))
+        fala = re.search(_NOME_EVENTO, t[:6000], re.I)
+        r = avaliar_evento(t, ordens, nl=not TIT_ATESTO.search(tit(d)), unico=unico if fala else None)
+        if r:
+            out.append({**r, "doc": C.numero_doc(d), "titulo": tit(d)[:120]})
+    cob = {"processos_com_data_de_evento": int(legivel), "fichas_de_avaliacao": sum(bool(_FICHA.search(tit(d))) for d in sel)}
+    return ([{"tag": pasta.name, "eventos": out, "fichas": fichas}] if out or fichas else []), cob
+
+
+def _pasta_tudo(pasta, man, sel):
+    a, ca = _pasta(pasta, man, [d for d in sel if TIT_ALVO.search(str(d.get("titulo") or ""))])
+    b, cb = _pasta_evento(pasta, man, sel)
+    junto = {"tag": pasta.name, "atestos": [], "eventos": [], "fichas": []}
+    for x in (*a, *b):
+        junto.update(x)
+    return ([junto] if a or b else []), {**ca, **cb}
+
+
+def achado_evento(proc: str, evs: list[dict], fichas: list[dict], ob_p: list[dict]) -> dict:
+    """Um achado por processo: o ato mais antecipado, com os demais citados."""
+    ordem = {"forte": 0, "medio": 1, "fraco": 2}
+    g, pagas, r = min(((*classificar_evento(e, ob_p), e) for e in evs), key=lambda x: (ordem[x[0]], -x[2]["folga"]))
+    outros = [e["doc"] for e in evs if e is not r]
+    return {"processo": proc, "grau": g, "tipo": "evento",
+            "prova": (f"{r['doc']} ({r['ato']}) de {r['assinado']:%d/%m/%Y} — evento lido em {r['onde']}: "
+                      f"\"{C.mascarar_cpf(r['trecho'])}\" ({r['inicio']:%d/%m/%Y} a {r['fim']:%d/%m/%Y})"
+                      + ("; OB paga até o último dia: " + ", ".join(
+                          f"{o['numero_ob']} de {o['data_emissao']} R$ {C.fmt(float(o['valor'] or 0))}" for o in pagas[:6]) if pagas else "")
+                      + (f"; no mesmo sentido: {', '.join(outros[:6])}" if outros else "")
+                      + "".join(f"; ficha de avaliação {f['doc']} é do processo {f['outro']}" for f in fichas[:3])),
+            "dias_antes_do_fim": r["folga"], "antes_do_inicio": r["antes_do_inicio"],
+            "obs_pagas_antes_do_fim": [o["numero_ob"] for o in pagas],
+            "valor_obs_antes_do_fim": round(sum(float(o["valor"] or 0) for o in pagas), 2) if pagas else None,
+            "valor_pago_ob": C.pago(ob_p), "credor": C.credor_nome(ob_p),
+            "porque": ("serviço de evento atestado ou liquidado antes de o evento acabar" + (" (antes até de começar)" if r["antes_do_inicio"] else "")
+                       + "; já excluídos: adiamento, patrocínio, inscrição, passagem, só montagem ou pré-produção, antecipação prevista"),
+            "fonte": "data/sei_arquivo (atesto ou NL × ordem, planilha) × ob_orcamentaria_siafe/_ob_paga (piso)"}
+
+
 def _competencia_ok(ob: dict, r: dict) -> bool | None:
     """A OB é do mês atestado? None = competência não informada na OB."""
     m = re.fullmatch(r"\s*(\d{1,2})/(\d{4})\s*", str(ob.get("competencia") or ""))
@@ -259,7 +445,7 @@ def classificar(r: dict, obs: list[dict]) -> tuple[str, list[dict]]:
 
 
 def varrer(limite: int | None = None, so: list[str] | None = None) -> dict:
-    brutos, cob, n = C.varrer_acervo(TIT_ALVO, _pasta, so=so, limite=limite)
+    brutos, cob, n = C.varrer_acervo(_TIT_TUDO, _pasta_tudo, so=so, limite=limite)
     con = C.con_ro()
     obs = C.obs_pagas(con, [C.processo(b["tag"]) for b in brutos])
     con.close()
@@ -273,6 +459,9 @@ def varrer(limite: int | None = None, so: list[str] | None = None) -> dict:
         if any(VALE_BENEFICIO.search(o.get("nome_credor") or "") for o in ob_p):
             cob["fora_cartao_beneficio"] = cob.get("fora_cartao_beneficio", 0) + len(b["atestos"])
             continue
+        ja = {r["doc"] for r in b["atestos"]}
+        if evs := [e for e in b["eventos"] if e["doc"] not in ja]:
+            achados.append(achado_evento(proc, evs, b["fichas"], ob_p))
         for r in b["atestos"]:
             g, pagas = classificar(r, ob_p)
             obs_txt = ", ".join(f"{o['numero_ob']} de {o['data_emissao']} R$ {C.fmt(float(o['valor'] or 0))}"

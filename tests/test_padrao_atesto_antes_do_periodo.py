@@ -159,3 +159,68 @@ def test_negativo_compra_com_nota_de_mercadoria():
     at = _at("dezembro/2024", "23 de dezembro de 2024", "NF 123(90115668)")
     assert A.avaliar_atesto(at, {"90115668": "DANFE. Natureza da operação: REVENDA DE MERCADORIAS. Rádio portátil, 282 un."}) is None
     assert A.avaliar_atesto(at, {"90115668": "NFS-e. Prestação de serviços de vigilância."}) is not None
+
+
+# ── EVENTO (26/12/2026): Seas × Volume. Textos reduzidos das peças, sem nome de servidor ──
+ASS = " Documento assinado eletronicamente por Fiscal Um, Assistente, em {}, às 16:46, conforme horário oficial de Brasília"
+CONFERENCIA = ('Referente aos serviços realizados para o evento “6° Conferência Estadual das Cidades" realizado entre os dias 11 e 13 '
+               'de agosto de 2025. Rio de Janeiro, 07 agosto de 2025' + ASS)
+G20 = ('de acordo com a planilha referente ao Orçamento Definitivo (86996931). Projeto arquitetônico - Previsão (86997589). Referente aos '
+       'serviços realizados para o evento “G20 SOCIAL – 01 FASE", em novembro de 2024.' + ASS)
+PLANILHA = ("Nome do Evento: Conexão 2030 G20 Social Data: 14,15 e 16/11/2024 Local: Píer Mauá. Planejamento, acompanhamento na execução "
+            "diária 140; auditório unidade/diária 8h 60")
+
+
+def test_evento_positivo_conferencia_das_cidades():
+    assert A.periodos(CONFERENCIA.format("08/08/2025")) == []            # a regra antiga não lia esta redação
+    r = A.avaliar_evento(CONFERENCIA.format("08/08/2025"), {})
+    assert r["inicio"] == date(2025, 8, 11) and r["fim"] == date(2025, 8, 13) and r["antes_do_inicio"]
+    ob = {"numero_ob": "2025OB00555", "data_emissao": "13/08/2025", "valor": 3951926.28}
+    assert A.classificar_evento(r, [ob])[0] == "forte" and A.classificar_evento(r, [])[0] == "medio"
+
+
+def test_evento_positivo_data_so_na_planilha_citada():
+    r = A.avaliar_evento(G20.format("06/11/2024"), {"86996931": PLANILHA})
+    assert r and r["assinado"] == date(2024, 11, 6) and r["fim"] == date(2024, 11, 16)
+    assert A.avaliar_evento(G20.format("06/11/2024"), {"999999999": PLANILHA}) is None      # planilha que o atesto não cita
+
+
+def test_evento_positivo_nota_de_liquidacao_no_primeiro_dia():
+    nl = ('serviços realizados no âmbito do evento 6° Conferência", realizado entre os dias 11 e 13 de agosto de 2025. '
+          "Emitido/contabilizado por Servidor Dois em 11/08/25 às 14:58.")
+    r = A.avaliar_evento(nl, {}, nl=True)
+    assert r["assinado"] == date(2025, 8, 11) and not r["antes_do_inicio"]
+
+
+def test_evento_negativos_de_ordem_correta():
+    """Os sete eventos lidos em que o atesto veio depois."""
+    for frase, dia in (("“GREEN RIO 2024\", do dia 31 de outubro a 02 de novembro de 2024", "06/11/2024"),
+                       ("“G20 SOCIAL – 02 FASE\", do dia 14 15 e 16 de novembro de 2024", "17/12/2024"),
+                       ("“Conferência da OCDE\", do dia 25 e 26 de novembro de 2025", "08/12/2025"),
+                       ("GREEN RIO 2025 , do dia 27 a 29 de novembro de 2025", "09/12/2025"),
+                       ("I FÓRUM GLOBAL DE INOVAÇÃO , do dia 05 e 06 de novembro de 2025", "26/11/2025"),
+                       ("CEMA.\", nos dias 12, 13 e 14 de fevereiro de 2025", "03/04/2025"),
+                       ("Cupula Mundial de Bacias\", do dia 16, 17 e 18/06/2026", "21/08/2026")):
+        t = "serviços realizados para o evento " + frase + "." + ASS
+        assert A.eventos(t), frase
+        assert A.avaliar_evento(t.format(dia), {}) is None, frase
+        assert A.avaliar_evento(t.format("01/01/" + frase[-4:]), {}), frase      # a mesma frase, assinada antes, dispara
+
+
+def test_evento_negativos_inocentes():
+    base = "serviços {} para o evento Feira X, realizado entre os dias 11 e 13 de agosto de 2025. {}" + ASS.format("08/08/2025")
+    assert A.avaliar_evento(base.format("prestados", ""), {})
+    for o, extra in (("de montagem do estande", ""), ("de pré-produção", ""), ("de cota de patrocínio", ""), ("de inscrição de servidores", ""),
+                     ("de emissão de passagens", ""), ("prestados", "O evento foi adiado por força da chuva."),
+                     ("prestados", "O contrato prevê pagamento de 50% antes do evento.")):
+        assert A.avaliar_evento(base.format(o, extra), {}) is None, (o, extra)
+    assert A.avaliar_evento(base.format("de montagem", "O evento foi entregue conforme especificações."), {})   # diz que o evento ocorreu
+    assert A.avaliar_evento(base.format("prestados", "É vedado o pagamento antecipado."), {})
+
+
+def test_ficha_de_avaliacao_de_outro_processo():
+    f = "AVALIAÇÃO DA EXECUÇÃO DOS SERVIÇOS Nº CONTRATO 002/2023 PROCESSO DO EVENTO SEI-070001/001015/2025 Reunião de catadores"
+    tit = "Anexo Avaliação de Execução dos Serviços (106420969)"
+    assert A.ficha_de_outro_processo(tit, f, "SEI-070001/002062/2025") == "070001/001015/2025"
+    assert A.ficha_de_outro_processo(tit, f, "SEI-070001/001015/2025") is None
+    assert A.ficha_de_outro_processo("Relatório de Fiscalização", f, "SEI-070001/002062/2025") is None
