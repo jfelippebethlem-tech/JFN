@@ -119,13 +119,21 @@ def bloco(f: dict | None) -> list[str]:
     if vg.get("contratos"):
         ln.append(f"CONTRATOS no SIGA (situação do processo em {vg.get('hoje')}: {vg.get('situacao')}):")
         for c in vg["contratos"][:10]:
-            tce = c.get("tce") or {}
+            tce, orig = c.get("tce") or {}, c.get("original")
             ln.append(f"- contratação {c.get('contratacao')} | {c.get('tipo')} | status {c.get('status')} | vigência "
                       f"{c.get('inicio') or '?'} a {c.get('fim') or '?'} | {_moeda(c.get('valor'))} | classe "
                       f"{c.get('classe')} | última OB ao contratado {c.get('ultima_ob_ao_contratado') or '—'}"
                       + (f" | TCE-RJ: {tce.get('tce_status')} até {tce.get('tce_fim') or '?'}"
                          f"{'' if tce.get('concorda', True) else ' (DIVERGE do SIGA)'}" if tce else "")
                       + f" | objeto: {str(c.get('objeto') or '')[:160]}")
+            if orig:
+                ln.append(f"  TERMO ORIGINAL dessa contratação no PNCP: vigência {orig['inicio']} a {orig['fim']}"
+                          + (f" | {_moeda(orig['valor'])}" if orig.get("valor") else "")
+                          + (f" | {orig['termos']} termo(s) posterior(es): a vigência e o valor da linha acima são os do último; o "
+                             f"contrato começou em {orig['inicio']}" if orig["termos"]
+                             else " | sem termo posterior no PNCP: o SIGA e o PNCP divergem")
+                          + (f" | {orig['vao_dias']} dia(s) entre o fim do original e o início da linha acima: confira nos autos se "
+                             "outro termo cobre" if orig["vao_dias"] else ""))
     else:
         ln.append(f"CONTRATOS no SIGA: {vg.get('situacao') or 'INDISPONIVEL'} — {vg.get('motivo') or 'nenhum pelo nº do processo'}")
     ob = f.get("obs") or {}
