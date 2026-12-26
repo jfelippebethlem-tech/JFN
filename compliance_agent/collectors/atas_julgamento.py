@@ -101,8 +101,9 @@ def linha_resumo(tot: dict) -> str:
     return f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] resumo atas: {tot}"
 
 
-def _ocr_pdf(blob: bytes, max_paginas: int = 60, dpi: int = 200) -> str:
-    """OCR de PDF escaneado (PyMuPDF renderiza → tesseract-por). CARO — só quando o pypdf falha."""
+def _ocr_pdf(blob: bytes, max_paginas: int = 300, dpi: int = 200) -> str:
+    """OCR de PDF escaneado (PyMuPDF renderiza → tesseract-por). CARO — só quando o pypdf falha. Página não lida (limite ou
+    erro) sai DECLARADA no texto (26/12/2026: parava na 60 calado)."""
     try:
         import io
 
@@ -117,17 +118,20 @@ def _ocr_pdf(blob: bytes, max_paginas: int = 60, dpi: int = 200) -> str:
     except Exception as exc:
         logger.debug("PDF ilegível p/ OCR: %s", exc)
         return ""
-    partes = []
+    partes, total = [], doc.page_count
     try:
         for pg in doc[:max_paginas]:
             pix = pg.get_pixmap(dpi=dpi)
             img = Image.open(io.BytesIO(pix.tobytes("png")))
             partes.append(pytesseract.image_to_string(img, lang="por"))
     except Exception as exc:
-        logger.debug("OCR parcial: %s", exc)
+        logger.warning("OCR parou na página %d de %d: %s", len(partes) + 1, total, exc)
     finally:
         doc.close()
-    return "\n".join(partes)
+    texto = "\n".join(partes)
+    if texto.strip() and len(partes) < total:
+        texto += f"\n\n[⚠️ OCR PARCIAL: transcritas {len(partes)} de {total} páginas deste documento. As demais NÃO foram lidas.]"
+    return texto
 
 
 def _extrair_texto_ata(blob: bytes, com_ocr: bool) -> tuple[str, str]:
@@ -261,7 +265,7 @@ async def coletar_atas_julgamento(con, limite: int = 200, com_ocr: bool = True,
             con.execute(
                 "INSERT OR REPLACE INTO ata_documento "
                 "(certame, orgao_cnpj, titulo, fonte_texto, n_cnpj, texto) VALUES (?,?,?,?,?,?)",
-                (idp, ocnpj, tit[:200], fonte, n_cnpj, texto[:400_000]))
+                (idp, ocnpj, tit[:200], fonte, n_cnpj, texto))
             con.commit()                       # o próximo arquivo pode levar minutos de download e OCR
             tot["atas_gravadas"] += 1
             motivos.append("ata_gravada")

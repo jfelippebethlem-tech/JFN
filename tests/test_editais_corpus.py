@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """T2 — corpus de editais (parte offline)."""
+import asyncio
+
 from compliance_agent.editais import corpus
 
 
@@ -33,7 +35,6 @@ def test_pendentes_so_rj_com_disputa_do_maior_valor_para_o_menor(monkeypatch):
 
 
 def test_coleta_extrai_clausula_calcula_indice_e_nao_abre_caso(monkeypatch):
-    import asyncio
 
     from compliance_agent.editais import clausulas, indice_certame
     con, casos, confianca = _base(monkeypatch), [], [0.4]
@@ -72,7 +73,6 @@ def test_termo_de_referencia_e_prova_de_conceito_antes_das_declaracoes():
 
 
 def test_fonte_fora_do_ar_nao_vira_edital_sem_documento(monkeypatch):
-    import asyncio
 
     import pytest
 
@@ -95,4 +95,27 @@ def test_pdf_do_pncp_e_lido_depois_da_pagina_12():
         d.new_page().insert_text((50, 72), f"pagina {i + 1} atestado")
     b = d.tobytes()
     assert "pagina 20 atestado" in pncp._texto_de_pdf(b)
-    assert "pagina 20" not in pncp._texto_de_pdf(b, max_chars=100)
+    cheio = pncp._texto_de_pdf(b)
+    assert pncp._cortar(cheio, None, b) == (cheio, {}) == pncp._cortar(cheio, len(cheio), b)
+    t, reg = pncp._cortar(cheio, 100, b)
+    assert reg["paginas"] == 20 and reg["paginas_fora"] == 20 - cheio[:100].count("atestado") and reg["letras_fora"] == len(cheio) - 100
+    assert "pagina 20" not in t and f"TEXTO PARCIAL: {reg['paginas_fora']} de 20 páginas" in t
+
+
+def test_edital_maior_que_400_mil_letras_e_guardado_inteiro(monkeypatch):
+    import inspect
+
+    from compliance_agent.collectors import pncp
+    from compliance_agent.editais import corpus
+
+    async def arquivos(*a, **k):
+        return [{"titulo": "edital.pdf", "url": "u"}, {"titulo": "tr.pdf", "url": "v"}]
+
+    async def rede(url, *a, **k):
+        return type("R", (), {"content": b"%PDF", "status_code": 200})()
+    monkeypatch.setattr(pncp, "_get_pncp", arquivos)
+    monkeypatch.setattr(pncp.rede_segura, "obter_async", rede)
+    monkeypatch.setattr(pncp, "_extrair_texto", lambda n, b: "x" * 450_000 + " FIM")
+    assert ", None, ordem=" in inspect.getsource(corpus.coletar_um)
+    d = asyncio.run(pncp.baixar_documentos("42498600000171-1-000001/2026", corpus.MAX_ARQUIVOS, None))
+    assert [x["n_chars"] for x in d] == [450_004, 450_004] and all(x["texto"].endswith(" FIM") for x in d)

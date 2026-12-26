@@ -22,19 +22,19 @@ import re
 import shutil
 import sqlite3
 import subprocess
-import tempfile
 import time
 from pathlib import Path
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import async_playwright
 
+from ocr_integral import ocr_pdf
+
 RAIZ = Path(__file__).resolve().parent
 DB = RAIZ / "data" / "ccon.db"
 CSV_DIR = RAIZ / "data" / "contasrio"
 SHARED = Path.home() / "shared-brain" / "ccon.db"
 CCON = "https://siafic-apps-externas.rio.rj.gov.br/ccon-web/?contrato={c}"
-OCR_PAGINAS = 6
 _RX_CONTRATO = re.compile(r"ccon-web/\?contrato=(\d+)")
 _RX_DESAFIO = re.compile(r"(\d+)\s*([+\-×x*])\s*(\d+)")
 
@@ -75,7 +75,7 @@ def contratos_dos_csv(csv_dir: Path = CSV_DIR) -> list[tuple[str, float, str]]:
 
 
 def extrair_texto(path: Path) -> str:
-    """PDF → pdftotext; sem camada de texto → OCR (tesseract, 6 páginas). Outros formatos → ''."""
+    """PDF → pdftotext; sem camada de texto → OCR de todas as páginas. Outros formatos → ''."""
     if path.suffix.lower() != ".pdf" and path.read_bytes()[:5] != b"%PDF-":
         return ""
     r = subprocess.run(["pdftotext", "-layout", str(path), "-"], capture_output=True, timeout=180)
@@ -83,13 +83,7 @@ def extrair_texto(path: Path) -> str:
     # camada de texto "de verdade" ou só um carimbo (extrato de 2 MB com 284 chars) → OCR
     if len(texto) >= 40 and (len(texto) >= 500 or path.stat().st_size < 300_000):
         return texto
-    with tempfile.TemporaryDirectory() as d:
-        subprocess.run(["pdftoppm", "-r", "200", "-l", str(OCR_PAGINAS), "-png", str(path), f"{d}/p"],
-                       capture_output=True, timeout=240)
-        partes = [subprocess.run(["tesseract", str(png), "-", "-l", "por"], capture_output=True, timeout=240)
-                  .stdout.decode("utf-8", "replace") for png in sorted(Path(d).glob("p*.png"))]
-    ocr = "\n".join(partes).strip()
-    return f"[OCR {len(partes)} pág.]\n{ocr}" if len(ocr) >= 40 else texto
+    return ocr_pdf(path) or texto
 
 
 async def _resolver_desafio(page) -> bool:

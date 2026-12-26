@@ -145,7 +145,7 @@ def _paginas_cinza(pdf: Path, paginas: list[int]):
     if r is not None:                                  # leitura única no job (O8.5): o PDF já aberto pelo job
         total = r.paginas(pdf)
         for n in paginas:
-            if 1 <= n <= min(total, O.MAX_PAGINAS):
+            if 1 <= n <= total:
                 yield n, r.imagem(pdf, n, dpi=DPI_BARRAS, cinza=True)
         return
     import pymupdf as fitz
@@ -153,7 +153,7 @@ def _paginas_cinza(pdf: Path, paginas: list[int]):
     from compliance_agent.sei import pacote as PC
     with fitz.open(PC.documento(pdf)) as doc:
         for n in paginas:
-            if 1 <= n <= min(doc.page_count, O.MAX_PAGINAS):
+            if 1 <= n <= doc.page_count:
                 pg = doc.load_page(n - 1)
                 pix = pg.get_pixmap(dpi=O.dpi_da_pagina(pg, DPI_BARRAS), colorspace=fitz.csGRAY)
                 yield n, np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width)
