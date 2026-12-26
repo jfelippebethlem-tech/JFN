@@ -572,3 +572,17 @@ def test_palavra_generica_nao_e_nome_de_unidade():
     assert nomes("manutenção na UPA", "UPAs 24h") == []
     botafogo, = nomes("UPAs 24h Botafogo")
     assert "BOTAFOGO" in botafogo
+
+
+def test_dois_lotes_e_duas_unidades_o_extrato_diz_de_qual_e(con, monkeypatch):
+    """SEI-080007/000515/2024: dois contratos com o objeto «UPAs de Campos e Queimados». O da Conserv (135/2024) é só o de Campos."""
+    obj = "APOIO ADMINISTRATIVO NAS UPAS DE CAMPOS DOS GOYTACAZES E QUEIMADOS"
+    for i, u in enumerate(("Campos dos Goytacazes", "Queimados")):
+        for j in (1, 2):
+            tac(con, 10 * i + j, 1000.0 + j, s="apoio administrativo", u=f"UPA 24h {u}", m="01")
+    for n in (1, 2):
+        con.execute("INSERT INTO contratos_tcerj VALUES (?,'FUNDAÇÃO SAÚDE',?,'01/01/2026','31/12/2026','Ativo',?,?,'ALFA',12000.0)",
+                    (("11111111000191", "22222222000191")[n - 1], obj, str(n), f"SEI-080007/000515-{n}/2024"))
+    monkeypatch.setattr(T, "objeto_publicado", lambda *a: "APOIO ADMINISTRATIVO A SEREM PRESTADOS NA UPA DE CAMPOS DOS GOYTACAZES")
+    a = T.contrato_vigente(con, T.termos(con))
+    assert {t["processo"] for x in a for t in x["termos"]} == {"080002/000001/2026", "080002/000002/2026"}

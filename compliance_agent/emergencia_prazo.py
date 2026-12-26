@@ -157,7 +157,7 @@ def _recontratadas(cs: list[dict], ts: list[dict], lidos: list[dict]) -> list[di
             iguais = [a for a in antes if a["unidades"] and a["unidades"] == b["unidades"] and _parecido(a, b) >= 0.6]
             possiveis = [a for a in antes if not (a["unidades"] and b["unidades"]) and len(k := a["palavras"] & b["palavras"]) >= 3
                          and len(k) >= 0.6 * min(len(a["palavras"]), len(b["palavras"]))]
-            if len(b["unidades"]) > 2 and len(b["sei_norm"]) > 16:       # um contrato por lote, todos com o objeto que lista as unidades
+            if len(b["unidades"]) > 1 and len(b["sei_norm"]) > 16:       # um contrato por lote, todos com o objeto que lista as unidades
                 iguais, possiveis = [], iguais + possiveis
             lido = autos.get(b["sei_norm"])
             if lido and lido["resultado"] == "explicado":

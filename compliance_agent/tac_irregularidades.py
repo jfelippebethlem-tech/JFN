@@ -410,7 +410,7 @@ def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
         if c[5] not in lidos:
             o = TP._maiusculas(c[7] or "")
             o = _unidade_do_fim(o, nomes) or o
-            lote = len(irmaos[_certame(c[6]), o]) > 1 and _quantas_unidades(o, nomes) > 2
+            lote = len(irmaos[_certame(c[6]), o]) > 1 and _quantas_unidades(o, nomes) > 1
             pub = objeto_publicado(con, c[8], c[9]) if c[9] else ""
             n = _quantas_unidades(pub, nomes)
             if not n and (lote or _RX_TODAS.search(o) or not _quantas_unidades(o, nomes)) and (do_processo := objeto_do_processo(con, c[8], c[6])):
