@@ -159,7 +159,8 @@ estagios:
     nos: [vm2, itcampo, vm1, vm3]   # 26/12: +vm3 (só lê fatos; a perícia pede a cópia da base, que não há lá)
     volta:
       nos: [vm2]
-    timeout_s: 3600
+    # 26/12/2026: 1 h matava processo gigante no meio (8 em 24 h, um na 4ª de 5 tentativas); a parte lida fica gravada e retoma
+    timeout_s: 10800
     prioridade: 45
     efeito: fatos com citação literal conferida (documento, versão, página, offset) + cobertura gravada
     concorrencia: [assinatura_claude]        # 27/11: llm_batch (máx 2, lotes da API) saiu — o handler lê pela ASSINATURA
@@ -197,7 +198,8 @@ estagios:
     nos: [vm2, itcampo]
     volta:
       nos: [vm2]
-    timeout_s: 3600
+    # 26/12/2026: 1 h matava processo gigante no meio (8 em 24 h, um na 4ª de 5 tentativas); a parte lida fica gravada e retoma
+    timeout_s: 10800
     prioridade: 40                # 26/11: regra única — o de baixo vem antes do de cima que disputa o mesmo recurso (catraca test_estagio_de_baixo_vem_antes…)
     efeito: laudo v2 por eixo com release_ia, cobertura e abstenção gravados
     concorrencia: [assinatura_claude]        # 4/12: llm_batch (máx 2, lotes da API) saiu — o E11 julga pela ASSINATURA; segurava a perícia em 2 simultâneas
