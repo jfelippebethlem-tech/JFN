@@ -133,6 +133,10 @@ def test_quem_leu_a_ob_nao_e_contestado():
     assert not L._NEGA_OB.search("ausência do valor da NL 2025NL03689, que está vinculada à mesma OB")
     assert not L._NEGA_OB.search("registro 'SEM CONTRATO' na Ordem Bancária principal")
     assert L._NEGA_OB.search("há ausência de atesto de recebimento, nota fiscal e Ordem Bancária para formalizar")
+    for leu in ("Não há discrepância aritmética entre NF, atesto, NL e OB", "relatório de fiscalização sem ocorrências e OB paga no SIAFE",
+                "Ausência da Nota Fiscal nº 2254, referenciada na Ordem Bancária", "sem cobertura contratual, com pendência de INSS e OB"):
+        assert not L._NEGA_OB.search(leu)
+    assert L._NEGA_OB.search("Ausência de documento de contratação, empenho ou ordem bancária que lastreie a despesa")
 
 
 def test_regra_do_liquido_esta_no_sistema():

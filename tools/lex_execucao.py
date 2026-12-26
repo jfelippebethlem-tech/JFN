@@ -482,9 +482,10 @@ def avaliar_processo(con: sqlite3.Connection, numero_sei: str, objeto: str, valo
 
 # Precisão > cobertura (o relatório põe aviso em quem casa): medido em 29/10/2026, a janela de 80 caracteres
 # pegava "ausência do valor da NL…, vinculada à mesma OB" e "'SEM CONTRATO' na Ordem Bancária" — leram a OB.
+# 26/12/2026: também "não há discrepância entre NL e OB" e "fiscalização sem ocorrências e OB paga".
 _NEGA_OB = re.compile(r"(aus[eê]ncia|sem|falta\w*|n[aã]o h[aá]|inexist[eê]ncia)\b"
-                      r"(?:(?!pr[oó]pria|vinculad|conforme|valor|reten[çc]|contrato)[^.;\"]){0,60}?"
-                      r"(ordem(ns)? banc|\bOBs?\b)(?! de reten)", re.I)
+                      r"(?:(?!pr[oó]pria|vinculad|conforme|valor|reten[çc]|contrato|contratual|discrep|diverg|origem da (?:OB|ordem)|referenciad|"
+                      r"ocorr[eê]ncia|irregularidade)[^.;\"]){0,60}?(ordem(ns)? banc|\bOBs?\b)(?! de reten)", re.I)
 
 # Vereditos dados ANTES de a perícia ver o SIAFE (29/10/2026) que acusaram falta de OB: refazer primeiro.
 _CORTE_SIAFE = "2026-10-29T00:12"

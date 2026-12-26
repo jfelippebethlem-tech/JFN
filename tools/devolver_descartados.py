@@ -6,6 +6,10 @@ vigente. Sem IA e sem cota: o achado está inteiro em `descartados`, com a cita�
     python -m tools.devolver_descartados --processo 080001/038956/2026
     python -m tools.devolver_descartados --executar             # o aviso de laudo novo pede a conferência (E12), que gasta a assinatura
     python -m tools.devolver_descartados --executar --sem-aviso # só grava; a conferência fica para quando houver cota
+    python -m tools.devolver_descartados --executar --poupar-conferidos  # deixa para depois quem tem conferência válida
+
+Versão nova derruba a conferência do laudo: o painel deixa de contá-lo como conferido e um grave REBAIXADO volta a aparecer como grave até ser
+reconferido. Por isso `--poupar-conferidos` existe (laudo que muda de nota entra mesmo assim: a conferência dele julgou outra nota).
 """
 from __future__ import annotations
 
@@ -77,17 +81,23 @@ def eixos_incertos(con, processo: str) -> frozenset[str]:
         "AND x.value->>'incerto' = 'true'", (processo,)).fetchall())
 
 
+def conferencia_valida(con, processo: str, versao: int) -> bool:
+    return con.execute("SELECT 1 FROM conferencia_e12 c JOIN laudos_v2 l ON l.processo = c.ref AND l.versao = %s WHERE c.alvo = 'laudo' "
+                       "AND c.estado = 'CONFERIDO' AND c.ref = %s AND c.em >= l.criado_em LIMIT 1", (versao, processo)).fetchone() is not None
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--executar", action="store_true")
     ap.add_argument("--sem-aviso", action="store_true")
+    ap.add_argument("--poupar-conferidos", action="store_true")
     ap.add_argument("--processo")
     a = ap.parse_args(argv)
     os.environ[E11.ENV_TAC_REGRA] = "1"
     from compliance_agent.fluxo import fila
     con = E11.conectar()
     fluxo = fila.conectar() if a.executar and not a.sem_aviso else None
-    achados = laudos = sobem = 0
+    achados = laudos = sobem = poupados = 0
     try:
         for (proc,) in con.execute("SELECT processo FROM laudos_v2 WHERE vigente AND (%s::text IS NULL OR processo = %s) ORDER BY processo",
                                    (a.processo, a.processo)).fetchall():
@@ -96,6 +106,9 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             novo, voltaram = laudo_com_devolvidos(v["laudo"], eixos_incertos(con, proc))
             antes, depois = v["laudo"]["grau_global"], novo["grau_global"]
+            if a.poupar_conferidos and antes == depois and conferencia_valida(con, proc, v["versao"]):
+                poupados += 1
+                continue
             laudos, achados, sobem = laudos + 1, achados + len(voltaram), sobem + (antes != depois)
             print(f"{proc}: {len(voltaram)} achado(s), nota {antes} → {depois}")
             for nome, x in voltaram if antes != depois else ():
@@ -108,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
         con.close()
         if fluxo is not None:
             fluxo.close()
-    print(f"devolver_descartados: {achados} achados em {laudos} laudos, {sobem} mudam de nota" + ("" if a.executar else " (ensaio: nada gravado)"))
+    print(f"devolver_descartados: {achados} achados em {laudos} laudos, {sobem} mudam de nota, {poupados} poupados por já conferidos" + ("" if a.executar else " (ensaio: nada gravado)"))
     return 0
 
 
