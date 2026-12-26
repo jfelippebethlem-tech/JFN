@@ -37,6 +37,7 @@ Régua (âncoras no CÓDIGO):
   • gerência, órgão diverso ....................... 'forte'
   • quotista sem gerência, órgão diverso .......... 'medio'
   • casamento só por NOME (sem fragmento) ......... rebaixa um nível e declara
+  • virou sócio depois do último pagamento ........ fora: não era dono quando o órgão pagou (QSA da Receita, 26/12/2026)
   • fragmento de CPF CONFLITANTE .................. descartado (homônimo)
   • sem lista de sócios ou de servidores ........... nao_avaliavel (INDISPONÍVEL ≠ 0)
 """
@@ -148,7 +149,8 @@ class C8ServidorSocio(Detector):
         for s in servidores:
             por_nome.setdefault(_norm(s.get("nome")), []).append(s)
 
-        achados, homonimos, so_nome, aposentados = [], 0, 0, 0
+        achados, homonimos, so_nome, aposentados, entrou_depois = [], 0, 0, 0, 0
+        pago_ate = str((contexto.get("pagamentos") or {}).get("ultima_data") or "")[:10]
         for socio in socios:
             nome = _norm(socio.get("nome") or socio.get("nome_socio"))
             cands = por_nome.get(nome)
@@ -180,6 +182,9 @@ class C8ServidorSocio(Detector):
             if aposentado and primeiro_pagamento >= aposentado["desde"]:
                 aposentados += 1
                 continue
+            if pago_ate and str(socio.get("entrada") or "") > pago_ate:
+                entrou_depois += 1
+                continue
             achados.append({
                 "aposentado": aposentado.get("prova"),
                 "socio": socio.get("nome") or socio.get("nome_socio"),
@@ -200,6 +205,7 @@ class C8ServidorSocio(Detector):
                        "n_do_orgao": sum(a["mesmo_orgao"] for a in achados),
                        "homonimos_descartados": homonimos, "indeterminados_so_nome": so_nome,
                        "aposentados_antes_do_pagamento": aposentados,
+                       "socios_depois_do_ultimo_pagamento": entrou_depois,
                        "orgao_contratante_informado": bool(orgao_contratante)}
 
         if not achados and so_nome:
@@ -214,6 +220,7 @@ class C8ServidorSocio(Detector):
             res.motivo_refutacao = (
                 f"{aposentados} sócio(s) na folha já estavam aposentados antes do primeiro pagamento: não são agentes do "
                 "órgão" if aposentados else
+                f"{entrou_depois} servidor(es) entraram na sociedade depois do último pagamento ({pago_ate})" if entrou_depois else
                 f"nenhum sócio consta na folha ({homonimos} homônimo(s) descartado(s) por "
                 "fragmento de CPF conflitante)" if homonimos else
                 "nenhum sócio da contratada consta nas folhas de pagamento coletadas")

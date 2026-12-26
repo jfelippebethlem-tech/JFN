@@ -132,6 +132,18 @@ def _caminho_do_banco(con: sqlite3.Connection) -> str:
     return f"mem:{id(con)}"
 
 
+def _entrada_do_socio(con: sqlite3.Connection, cnpj: str, nome: str) -> str:
+    """AAAA-MM-DD da entrada na sociedade pelo quadro da Receita; vazio = não sei."""
+    from compliance_agent.identidade_pessoa import normalizar_nome
+    try:
+        r = con.execute("SELECT MIN(data_entrada) FROM socios_receita WHERE cnpj_basico = ? AND nome_norm = ?",
+                        (cnpj[:8], normalizar_nome(nome))).fetchone()
+    except sqlite3.OperationalError:
+        return ""
+    d = str((r and r[0]) or "")
+    return f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 and d.isdigit() else ""
+
+
 def _indice_folha(con: sqlite3.Connection) -> dict[str, list[dict]] | None:
     """`nome normalizado → servidores` restrito a nomes de sócio. None = folha ilegível."""
     chave = _caminho_do_banco(con)
@@ -313,6 +325,9 @@ def contexto_fornecedor(con: sqlite3.Connection, cnpj: str, ug: str | None = Non
             vistos: list[dict] = []
             for s in socios:
                 vistos.extend(folha.get(_norm_c8(s["nome"]), []))
+            for s in socios:                     # quando virou sócio: sem a data, o C8 acusava quem entrou depois de tudo pago
+                if folha.get(_norm_c8(s["nome"])):
+                    s["entrada"] = _entrada_do_socio(con, cnpj, s["nome"])
             from compliance_agent.inatividade import aposentado_desde
             for v in vistos:                     # a folha dá o aposentado como «EFETIVO»: a prova está no Diário
                 if "aposentado" not in v:

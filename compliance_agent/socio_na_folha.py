@@ -41,7 +41,7 @@ ORGAO_UG = [
     ("POLICIA CIVIL", ["260400", "520100"]),             # SEPOL
     ("POLICIA PENAL", ["250100"]),                       # SEPPEN
     ("DEFESA CIVIL", ["160100", "166100"]),              # SEDEC / FUNESBOM
-    ("UNIVERSIDADE DO ESTADO", ["404300", "404310", "404320", "404350"]),  # UERJ
+    ("UNIVERSIDADE DO ESTADO", ["404300", "404310", "404320", "404340", "404350"]),  # UERJ (404340 = HUPE)
     ("NORTE FLUMINENSE", ["404500"]),                    # UENF
     ("ESCOLA TECNICA", ["404400"]),                      # FAETEC
     ("DEPARTAMENTO DE TRANSITO", ["263100"]),            # DETRAN
@@ -51,6 +51,64 @@ ORGAO_UG = [
     ("PROCURADORIA GERAL DO ESTADO", ["090100"]),        # PGE
     ("ASSISTENCIA DOS SERVIDORES", ["293100"]),          # IASERJ
     ("DEFENSORIA", ["110100"]),                          # DPGE
+    # 26/12/2026: 60 órgãos da folha estavam sem UG e neles o «pago pelo próprio órgão» nunca disparava. Códigos de
+    # config/ug_nomes.json. Ficam fora de propósito: pensionistas, encargos gerais, Banerj e órgãos sem OB no SIAFE.
+    ("CASA CIVIL", ["140100"]),
+    ("TRANSPORTES E MOBILIDADE", ["310100"]),            # SETRAM
+    ("CENTRO DE TECNOLOGIA DA INFORM", ["403200"]),      # PRODERJ
+    ("FUNDACAO LEAO X", ["324200"]),
+    ("INFANCIA E ADOLESCENCIA", ["424100"]),             # FIA
+    ("THEATRO MUNICIPAL", ["154300"]),
+    ("SECRETARIA DE ESTADO DE GOVERNO", ["570100"]),
+    ("DESENV SOCIAL E DE DIREITOS HUMANOS", ["490100"]),
+    ("ESPORTE E LAZER", ["170100"]),
+    ("CULTURA E ECONOMIA CRIATIVA", ["150100"]),
+    ("PLANEJAMENTO E GESTAO", ["210100"]),
+    ("ANITA MANTUANO", ["154100"]),                      # FUNARJ
+    ("FUNDO UNICO DE PREVIDENCIA", ["123400", "123425"]),  # RIOPREVIDÊNCIA (quem trabalha lá; pensões não casam)
+    ("PESOS E MEDIDAS", ["053100"]),                     # IPEM
+    ("SEC EST DESENV ECONOM", ["220100"]),
+    ("TRANSPORTES SOBRE TRILHOS", ["317300"]),           # RIOTRILHOS
+    ("ENGENHARIA DE TRANSP", ["317200"]),                # CENTRAL
+    ("SEC EST AGRIC", ["130100"]),
+    ("EMPRESA DE OBRAS PUBLICAS", ["045200"]),           # EMOP
+    ("TRABALHO E RENDA", ["300100"]),
+    ("ESTADO DA MULHER", ["590100"]),
+    ("INTERGERACIONAL", ["600100"]),
+    ("INFRAESTRUTURA E OBRAS PUBLICAS", ["530100"]),
+    ("HABITACAO DE INTERESSE SOCIAL", ["650100"]),
+    ("DESENVOLV RODOVIARIO E TERMINAIS", ["317100"]),    # CODERTE
+    ("SECRETARIA DE ESTADO DAS CIDADES", ["660100"]),
+    ("JUNTA COMERCIAL", ["223200"]),
+    ("CENTRAIS DE ABASTECIMENTO", ["137200"]),           # CEASA
+    ("EXTENSAO RURAL", ["135300"]),                      # EMATER
+    ("RECURSOS MINERAIS", ["353100"]),                   # DRM
+    ("CONTROLADORIA GERAL", ["500100"]),
+    ("SUPERINTENDENCIA DE DESPORTOS", ["173100"]),       # SUDERJ
+    ("FUND CENTRO EST DE ESTAT", ["124100"]),            # CEPERJ
+    ("PESQUISA AGROPECUARIA", ["135400"]),               # PESAGRO
+    ("COMPANHIA ESTADUAL DE HABITACAO", ["197100"]),     # CEHAB
+    ("CIENCIA TECNOLOGIA E INOVACAO", ["400100"]),
+    ("AMBIENTE E SUSTENTABILIDADE", ["240100"]),
+    ("SANTA CABRINI", ["254100"]),
+    ("TRANSPORTES RODOVIARIOS", ["313300"]),             # DETRO
+    ("ENERGIA E ECONOMIA DO MAR", ["640100"]),
+    ("ENGENHARIA E ARQUITETURA", ["243100"]),            # IEEA
+    ("EDUC SUP A DIST", ["404600"]),                     # CECIERJ
+    ("GABINETE DE SEGURANCA INSTITUCIONAL", ["060100", "210600"]),
+    ("LOTERIA DO ESTADO", ["203100"]),
+    ("TERRAS E CARTOGRAFIA", ["133100"]),                # ITERJ
+    ("VITAL BRA", ["297100"]),                           # IVB
+    ("REGULAD DE SERV PUBL DE TRANSP", ["043400"]),      # AGETRANSP
+    ("REGULAD DE ENERG E SANEAM", ["043500"]),           # AGENERSA
+    ("REPRESENTACAO DO GOVERNO EM BRASILIA", ["540100"]),
+    ("ESTADO DE TURISMO", ["430100"]),
+    ("COMPANHIA DE TURISMO", ["437100"]),                # TURISRIO
+    ("AUTARQUIA PROTECAO E DEFESA DO CONSUMIDOR", ["213600"]),  # PROCON
+    ("ESTADO DE SEGURANCA PUBLICA", ["260200"]),
+    ("DESENVOLVIMENTO INDUSTRIAL", ["227100"]),          # CODIN
+    ("AMPARO A PESQUISA", ["404100"]),                   # FAPERJ
+    ("INSTITUTO DE PESCA", ["134100"]),                  # FIPERJ
 ]
 UG_FONTE = {"dprj_transparencia": ["110100"], "tjrj_anexo8": ["030100", "036100"]}  # DPGE; TJ / FETJ
 
@@ -221,14 +279,18 @@ def _receita(con, nomes: set[str]) -> tuple[dict, dict]:
     return det, emp
 
 
-def _ob_siafe(con, cnpj: str, ob_paga: str, ug_nome: dict) -> dict:
-    rows = con.execute(f"SELECT ug_emitente ug, SUM(valor) v, COUNT(*) n FROM ob_orcamentaria_siafe "
+def _ob_siafe(con, cnpj: str, ob_paga: str, ug_nome: dict, entrada: str = "") -> dict:
+    """`entrada` = DD/MM/AAAA em que a pessoa virou sócia: `valor_socio` soma só o pago dali em diante (sem data, tudo)."""
+    desde = "".join(reversed(entrada.split("/")))
+    rows = con.execute(f"SELECT ug_emitente ug, SUM(valor) v, COUNT(*) n, SUM(CASE WHEN substr(data_emissao,7,4)||"
+                       f"substr(data_emissao,4,2)||substr(data_emissao,1,2) >= ? THEN valor ELSE 0 END) vs FROM ob_orcamentaria_siafe "
                        f"WHERE {ob_paga} AND credor=? AND valor>0 GROUP BY ug_emitente ORDER BY v DESC",
-                       (cnpj,)).fetchall()
+                       (desde, cnpj)).fetchall()
     if not rows:
         return {"estado": "INDISPONIVEL", "total": None, "n_ob": 0, "ugs": []}
     return {"estado": "VERIFICADO", "total": round(sum(r["v"] for r in rows), 2), "n_ob": sum(r["n"] for r in rows),
-            "ugs": [{"ug": r["ug"], "nome": ug_nome.get(r["ug"], ""), "valor": round(r["v"], 2)} for r in rows]}
+            "ugs": [{"ug": r["ug"], "nome": ug_nome.get(r["ug"], ""), "valor": round(r["v"], 2),
+                     "valor_socio": round(r["vs"] or 0, 2)} for r in rows]}
 
 
 def _data_br(d: str) -> str:
@@ -319,13 +381,14 @@ def calcular(db_path: str | None = None) -> dict:
             vinculos = list(por_vinc.values())
             empresas = []
             for e in pe["empresas"].values():
-                ob = _ob_siafe(con, e["cnpj"], ob_paga, ug_nome) if tem_siafe else {
+                ob = _ob_siafe(con, e["cnpj"], ob_paga, ug_nome, e["data_entrada"]) if tem_siafe else {
                     "estado": "INDISPONIVEL", "total": None, "n_ob": 0, "ugs": []}
-                mesmo = [u for u in ob["ugs"] if u["ug"] in ugs_vinc]
+                # 26/12/2026: só o pago depois que ele entrou na sociedade. 15 de 32 pares somavam o anterior; na Multicon, tudo
+                mesmo = [u for u in ob["ugs"] if u["ug"] in ugs_vinc and u["valor_socio"] > 0]
                 for u in ob["ugs"]:
-                    u["mesmo_orgao"] = u["ug"] in ugs_vinc
+                    u["mesmo_orgao"] = u in mesmo
                 empresas.append({**e, "ob_siafe": ob, "mesmo_orgao": bool(mesmo),
-                                 "ob_mesmo_orgao": round(sum(u["valor"] for u in mesmo), 2) if mesmo else 0.0})
+                                 "ob_mesmo_orgao": round(sum(u["valor_socio"] for u in mesmo), 2) if mesmo else 0.0})
             empresas.sort(key=lambda e: -(e["ob_siafe"]["total"] or 0))
             n_outras = max(0, len(outras.get((pe["nome_norm"], pe["doc"]), set()) - {e["cnpj"][:8] for e in empresas}))
             row = {"nome": pe["nome"], "cpf_mascarado": pe["cpf_mascarado"], "selo": selo,

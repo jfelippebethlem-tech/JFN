@@ -80,6 +80,19 @@ def test_c8_aposentado_antes_do_primeiro_pagamento_sai():
     assert ativo.valores["teste_objetivo"] == "violado" and "conferir o vínculo" in ativo.evidencia[0]
 
 
+def test_c8_quem_virou_socio_depois_do_ultimo_pagamento_sai():
+    """26/12/2026: engenheiro do DER entrou na Multicon em 08/05/2025; o DER pagou a empresa de 2021 a 2023."""
+    def roda(entrada):
+        return C8ServidorSocio().avaliar({
+            "processo": "x", "orgao_contratante": "DER", "pagamentos": {"primeira_data": "2021-08-09", "ultima_data": "2023-09-14"},
+            "socios": [{"nome": "FULANO DE TAL", "doc": "***026477**", "qualificacao": "Sócio-Administrador", "entrada": entrada}],
+            "servidores": [{"nome": "FULANO DE TAL", "cpf": "XX026477XXX", "orgao": "DER", "cargo": "ENGENHEIRO",
+                            "vinculo": "EFETIVO", "fonte": "gesperj_estado", "competencia": "2026-06"}]})
+    fora = roda("2025-05-08")
+    assert fora.status == "descartado" and "depois do último pagamento" in fora.motivo_refutacao
+    assert roda("2023-09-14").status == roda("1992-01-21").status == roda("").status == "confirmado"
+
+
 @pytest.mark.parametrize("cargo, fonte, cita", [("ENGENHEIRO", "gesperj_estado", True), ("CAPITÃO BM", "gesperj_estado", False),
                                                 ("ANALISTA", "tjrj_anexo8", False)])
 def test_c8_gerencia_em_outro_orgao_cita_o_estatuto_do_estado(cargo, fonte, cita):
