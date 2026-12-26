@@ -50,9 +50,13 @@ _RE_CPF_MEI = re.compile(r"[A-Za-zÀ-ÿ]\s+(\d{11})(?![\d/.-])")
 
 def mascarar_cpfs(texto: str) -> str:
     """Mascara TODO número com forma de CPF (formatado, ou 11 dígitos após a palavra "cpf"), sem conferir o dígito
-    verificador: é o que se faz antes de mandar um texto a qualquer modelo."""
+    verificador: é o que se faz antes de mandar um texto a qualquer modelo. O CPF solto depois do nome (MEI) só com
+    dígito válido, a mesma condição de `cpf_exposto`: o que o sensor acusa, a máscara cobre."""
     texto = _RE_CPF_FMT.sub(lambda m: mascarar_cpf("".join(m.groups())), texto or "")
-    return _RE_CPF_CRU.sub(lambda m: m.group(0)[:m.start(1) - m.start(0)] + f"***{m.group(1)[3:9]}**", texto)
+    def crua(m):
+        return m.group(0)[:m.start(1) - m.start(0)] + f"***{m.group(1)[3:9]}**"
+    texto = _RE_CPF_CRU.sub(crua, texto)
+    return _RE_CPF_MEI.sub(lambda m: crua(m) if cpf_valido(m.group(1)) else m.group(0), texto)
 
 
 def cpf_exposto(texto: str) -> list[str]:
