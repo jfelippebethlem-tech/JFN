@@ -35,6 +35,14 @@ def _scan() -> bytes:
     return _png(Image.fromarray(a))
 
 
+def _timbre() -> bytes:
+    """Papel timbrado como imagem de fundo: folha branca, logotipo e faixa vermelhos com meio-tom."""
+    a = np.full((842, 595, 3), 255, "uint8")
+    a[30:110, 180:420] = (200, 60, 60)
+    a[770:842] = (190, 20, 30)
+    return _png(Image.fromarray(a))
+
+
 def _montar(tmp_path, titulo, paginas):
     origem, destino = tmp_path / "integra_x", tmp_path / "arq"
     origem.mkdir()
@@ -58,8 +66,9 @@ def test_foto_com_legenda_longa_e_guardada(tmp_path):
     assert all((destino / f).stat().st_size > 1000 for f in d["fotos"])
 
 
-@pytest.mark.parametrize("img,caixa", [(_scan(), (0, 0, 595, 842)), (_foto(), (270, 210, 330, 260))])
-def test_escaneado_com_camada_de_texto_e_brasao_nao_sao_foto(tmp_path, img, caixa):
+@pytest.mark.parametrize("img,caixa", [(_scan(), (0, 0, 595, 842)), (_timbre(), (0, 0, 595, 842)),
+                                       (_foto(), (270, 210, 330, 260))])
+def test_escaneado_timbre_e_brasao_nao_sao_foto(tmp_path, img, caixa):
     d, _ = _montar(tmp_path, "Contrato 12/2025 (1)", [(img, caixa)])
     assert d["fotos"] == []
 
