@@ -4733,6 +4733,8 @@ detectores:
       excluida_por: null
     - hipotese: Período de vigência/garantia/aditivo do contrato, não do serviço — excluído por código
       excluida_por: null
+    - hipotese: 'Evento: patrocínio e locação de área (só calam se o ato não declarar «executado»), termo de fomento, inscrição, passagem e diária de servidor (pagos antes por natureza), objeto só de montagem ou pré-produção, antecipação prevista e evento adiado — excluídos por código'
+      excluida_por: null
     - hipotese: Montagem/pré-produção que termina antes do evento (a NF fatura o evento inteiro) — não excluída
       excluida_por: null
     - hipotese: Antecipação prevista no contrato com garantia (art. 145 §1º) — não excluída
