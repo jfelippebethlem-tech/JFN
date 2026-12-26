@@ -151,6 +151,7 @@ class Rotina(_Base):
     comando: list[str] | None = None
     passos: list[list[str]] | None = None
     parar_no_erro: bool = False
+    retomar_passos_min: int = 0        # >0: nova tentativa do mesmo job e código não refaz passo que terminou há menos de N min
     env: dict[str, str] = Field(default_factory=dict)
     carregar_env: bool = False
     path_extra: list[str] = Field(default_factory=list)

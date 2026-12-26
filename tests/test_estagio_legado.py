@@ -224,3 +224,38 @@ def test_rc_75_e_adiado_sem_gastar_tentativa(raiz, monkeypatch):
         L.handler({"rotina": "adia"}, _ctx("adia"))
     with pytest.raises(L.FalhaTransitoria, match=r"rc=\[75, 2\]"):
         L.handler({"rotina": "mista"}, _ctx("mista"))
+
+
+def _tres_passos(raiz, monkeypatch, **extra):
+    """O 2º passo falha enquanto não existir o arquivo `libera`; cada passo escreve uma letra em `feito`."""
+    p = [[PY, "-c", "open('feito','a').write('a'); print('ok')"],
+         [PY, "-c", "import os,sys; sys.exit(0 if os.path.exists('libera') else 1)"],
+         [PY, "-c", "open('feito','a').write('c'); print('ok')"]]
+    _grafo(raiz, monkeypatch, tres=dict(passos=p, parar_no_erro=True, **extra))
+    monkeypatch.setattr(L, "_versao_do_codigo", lambda: "v1")
+
+
+def test_nova_tentativa_retoma_do_passo_que_faltou(raiz, monkeypatch):
+    _tres_passos(raiz, monkeypatch, retomar_passos_min=60)
+    with pytest.raises(L.FalhaTransitoria):
+        _rodar("tres")
+    (raiz / "libera").touch()
+    _, ok = _rodar("tres")
+    assert ok and (raiz / "feito").read_text() == "ac"            # o 1º passo não se repetiu
+    _rodar("tres")
+    assert (raiz / "feito").read_text() == "acac"                 # terminou: a rodada seguinte faz tudo
+
+
+@pytest.mark.parametrize("muda", ["codigo", "tempo", "sem_opcao"])
+def test_passo_se_repete_quando_nao_da_para_aproveitar(raiz, monkeypatch, muda):
+    _tres_passos(raiz, monkeypatch, **({} if muda == "sem_opcao" else {"retomar_passos_min": 60}))
+    with pytest.raises(L.FalhaTransitoria):
+        _rodar("tres")
+    (raiz / "libera").touch()
+    if muda == "codigo":
+        monkeypatch.setattr(L, "_versao_do_codigo", lambda: "v2")
+    if muda == "tempo":
+        agora = L.time.time
+        monkeypatch.setattr(L.time, "time", lambda: agora() + 3700)
+    _rodar("tres")
+    assert (raiz / "feito").read_text() == "aac"

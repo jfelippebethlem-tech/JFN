@@ -22,6 +22,7 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import importlib.util
+import json
 import os
 import re
 import signal
@@ -142,6 +143,38 @@ def _rodar_passo(argv: list[str], env: dict, log, teto_s: float) -> int:
         return 124
 
 
+def _versao_do_codigo() -> str:
+    r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=RAIZ, capture_output=True, text=True, timeout=20)
+    return r.stdout.strip()
+
+
+class _Passos:
+    """Passos já concluídos deste job (26/12/2026: a remontagem do painel estourava 1.800 s com a VM-1 cheia e cada nova
+    tentativa refazia as 19 visões do zero). Gravado a cada passo: vale também quando o supervisor é parado no meio."""
+
+    def __init__(self, rid: str, chave: str, minutos: int):
+        self.arq, self.minutos = RAIZ / PASTA_LOG / f"{rid}.passos.json", minutos
+        self.dono = {"chave": chave, "codigo": _versao_do_codigo() if minutos else ""}
+        self.feitos: dict[str, float] = {}
+        if minutos and self.dono["codigo"]:
+            with contextlib.suppress(OSError, ValueError):
+                d = json.loads(self.arq.read_text(encoding="utf-8"))
+                if d.get("dono") == self.dono:
+                    self.feitos = {k: v for k, v in d["feitos"].items() if time.time() - v < minutos * 60}
+
+    def feito(self, argv: list[str]) -> bool:
+        return " ".join(argv) in self.feitos
+
+    def anotar(self, argv: list[str]) -> None:
+        if self.minutos:
+            self.feitos[" ".join(argv)] = time.time()
+            self.arq.write_text(json.dumps({"dono": self.dono, "feitos": self.feitos}), encoding="utf-8")
+
+    def encerrar(self) -> None:
+        if self.minutos:
+            self.arq.unlink(missing_ok=True)
+
+
 def handler(payload: dict, ctx: Contexto) -> Resultado:
     rid = _rotina_id(payload, ctx)
     g = _grafo()
@@ -182,12 +215,18 @@ def handler(payload: dict, ctx: Contexto) -> Resultado:
             log.write(f"\n== {agora:%Y-%m-%d %H:%M:%S} job {ctx.chave} ficha {ctx.ficha} no {ctx.no}\n".encode())
             log.flush()
             de = log.tell()
+            passos = _Passos(rid, ctx.chave, r.retomar_passos_min)
             for argv in argvs:
+                if passos.feito(argv):
+                    log.write(f"-- {' '.join(argv)} (já feito nesta rodada)\n".encode())
+                    continue
                 restante = teto - (time.time() - inicio)
                 log.write(f"-- {' '.join(argv)}\n".encode())
                 log.flush()
                 rc = _rodar_passo(argv, env, log, restante) if restante > 0 else 124
                 rcs.append(rc)
+                if rc == 0:
+                    passos.anotar(argv)
                 if rc != 0 and (r.parar_no_erro or rc == 124):
                     break
             log.flush()
@@ -201,6 +240,7 @@ def handler(payload: dict, ctx: Contexto) -> Resultado:
     if ruins:
         motivo = f"estourou o teto de {teto:.0f} s" if 124 in ruins else f"rc={ruins}"
         raise FalhaTransitoria(f"rotina '{rid}': {motivo} (ver {log_rel})")
+    passos.encerrar()
     return Resultado(efeito={"rotina": rid, "rc": 0, "rcs": rcs, "inicio": inicio, "fim": fim, "log": str(log_rel),
                              "log_de": de, "log_ate": ate},
                      eventos=[{"fonte": rid, "tipo": "concluido"}])
