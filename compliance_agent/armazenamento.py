@@ -1766,8 +1766,10 @@ def inventariar_nuvens(con: sqlite3.Connection, rc: Rclone, bases: dict[str, str
         con.executemany("INSERT OR REPLACE INTO remotos VALUES(?,?,?,?,?,?)",
                         [(nome, i["Path"], i.get("Size"), (i.get("Hashes") or {}).get("md5"),
                           (i.get("Hashes") or {}).get("sha1"), agora()) for i in itens])
+        # nuvem a nuvem: listar a próxima leva até 2 h, e a gravação aberta travava o índice para todos («database is
+        # locked» no zelador do it-campo, 24 a 26/12/2026)
+        con.commit()
         out[nome] = len(itens)
-    con.commit()
     # divergências: cópia 'ok' no índice que não aparece no inventário do remoto
     sumidas = []
     for c in con.execute("SELECT c.chave, c.destino, c.bytes, c.url FROM copias c WHERE c.status='ok'").fetchall():
@@ -1846,16 +1848,21 @@ def indexar_discos(con: sqlite3.Connection, maq: str | None = None) -> dict[str,
             out[nome] = {"erro": f"{pasta} ausente (disco desmontado?) — índice anterior mantido"}
             continue
         n = {"no_disco": 0, "no_pacote": 0}
+        # lê o disco (lento) para uma tabela temporária, que não trava o índice; a troca no fim é uma transação curta
+        con.execute("CREATE TEMP TABLE IF NOT EXISTS disco_lido AS SELECT * FROM externos WHERE 0")
         with con:
-            con.execute("DELETE FROM externos WHERE origem IN (?, ?)", (f"disco:{nome}", f"disco:{nome}:pacote"))
+            con.execute("DELETE FROM temp.disco_lido")
             lote: list[tuple] = []
             for linha in _manifestos_do_disco(pasta, d.get("marca", raiz.name), nome):
                 lote.append(linha)
                 n[linha[7]] += 1
                 if len(lote) >= 5000:
-                    con.executemany("INSERT OR REPLACE INTO externos VALUES(?,?,?,?,?,?,?,?)", lote)
+                    con.executemany("INSERT INTO temp.disco_lido VALUES(?,?,?,?,?,?,?,?)", lote)
                     lote.clear()
-            con.executemany("INSERT OR REPLACE INTO externos VALUES(?,?,?,?,?,?,?,?)", lote)
+            con.executemany("INSERT INTO temp.disco_lido VALUES(?,?,?,?,?,?,?,?)", lote)
+        with con:
+            con.execute("DELETE FROM externos WHERE origem IN (?, ?)", (f"disco:{nome}", f"disco:{nome}:pacote"))
+            con.execute("INSERT OR REPLACE INTO externos SELECT * FROM temp.disco_lido ORDER BY rowid")
         out[nome] = {"arquivos_com_origem": n["no_disco"], "membros_de_pacote": n["no_pacote"]}
     return out
 
@@ -2184,8 +2191,8 @@ def conferir(con: sqlite3.Connection, rc: Rclone, amostra: int = 20) -> list[dic
         else:
             con.execute("UPDATE copias SET conferido_em=? WHERE chave=? AND destino=?",
                         (agora(), r["chave"], r["destino"]))
+        con.commit()                        # antes da próxima consulta à nuvem, que não pode segurar a trava do índice
         res.append({"chave": r["chave"], "destino": r["destino"], "status": st, "detalhe": det})
-    con.commit()
     return res
 
 

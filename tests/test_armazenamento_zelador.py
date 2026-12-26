@@ -2400,3 +2400,43 @@ def test_limpeza_por_disco_cheio_passa_a_frente_da_fila():
     from compliance_agent.fluxo import grafo
     g = grafo.carregar()
     assert all(g.rotinas[f"zelador_{v}_se_precisar"].prioridade < 20 for v in ("vm1", "vm2", "vm3"))
+
+
+def test_operacao_lenta_nao_segura_a_trava_do_indice(amb, tmp_path, monkeypatch):
+    """24 a 26/12/2026: o zelador do it-campo caiu 3 vezes com «database is locked». O inventário apagava a foto de uma
+    nuvem e listava a seguinte (até 2 h) com a transação aberta; a conferência e a leitura do disco faziam igual."""
+    con = A.conectar()
+    outro = A.sqlite3.connect(str(A.caminho_indice()), timeout=0)
+
+    def grava(*_a, **_k):                       # outro processo escreve no meio da operação lenta
+        outro.execute("INSERT INTO journal(acao) VALUES('outro')")
+        outro.commit()
+
+    class Rc(A.Rclone):
+        def __init__(self):
+            self.orcamento = None
+
+        def listar(self, base, hash=True):
+            grava()
+            return [{"Path": "x", "Size": 1}]
+    monkeypatch.setitem(A.NUVENS, "remotos", {"hd": {"tipo": "local", "raiz": "hd:", "frio": "hd:frio"},
+                                              "gdrive": {"tipo": "drive", "raiz": "gdrive:", "frio": "gdrive:frio"}})
+    A.inventariar_nuvens(con, Rc())
+
+    for k in "ab":
+        con.execute("INSERT INTO unidades(chave, bytes) VALUES(?, 1)", (k,))
+        con.execute("INSERT INTO copias(chave, destino, url, status) VALUES(?, 'gdrive', 'x', 'ok')", (k,))
+    con.commit()
+    monkeypatch.setattr(A, "conferir_copia", lambda *a, **k: (grava(), ("ok", "md5", ""))[1])
+    assert len(A.conferir(con, Rc())) == 2
+
+    def manifestos(*_a):
+        for i in range(3):
+            grava()
+            yield ("disco:hd2", f"o{i}", f"hd2:{i}", None, None, 1, "", "no_disco")
+    (tmp_path / "d" / "_indice").mkdir(parents=True)
+    monkeypatch.setattr(A, "_manifestos_do_disco", manifestos)
+    monkeypatch.setitem(A.NUVENS, "discos_inteiros", [{"nome": "hd2", "raiz_local": str(tmp_path / "d"), "so_no": ["t"]}])
+    for _ in range(2):                          # refeito a cada ciclo, sem repetir linha
+        assert A.indexar_discos(con, maq="t")["hd2"]["arquivos_com_origem"] == 3
+    assert con.execute("SELECT COUNT(*) FROM externos WHERE origem='disco:hd2'").fetchone()[0] == 3
