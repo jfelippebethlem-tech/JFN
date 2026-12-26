@@ -32,6 +32,23 @@ def test_um_modelo_na_placa_por_vez_e_nenhum_parado():
     assert p.soltar(60) is True and p.nome is None and p.soltar() is False
 
 
+@pytest.mark.parametrize("custo,pausa,espera", [(0, 10, 90), (2, 10, 90), (51, 51, 168), (120, 120, 90)])
+def test_a_troca_cara_espera_mais(custo, pausa, espera):
+    """26/12/2026: 40 trocas de 51 s em 1 h (65% do tempo) reliam ~2 GB cada e paravam o disco do nó inteiro."""
+    agora = [0.0]
+
+    def carregar(n):
+        agora[0] += custo
+        return lambda ds: ["x"] * len(ds)
+    p = S.Placa(carregar, relogio=lambda: agora[0], dorme=lambda s: agora.__setitem__(0, agora[0] + 1))
+    p.ler("a", [b"1"])
+    assert (p.pausa(), p.espera_max()) == (pausa, espera)
+    antes = agora[0]
+    p.ler("b", [b"1"])
+    assert agora[0] - antes - custo == min(pausa, espera)                # e o pedido cabe no prazo de 300 s do cliente
+    assert min(pausa, espera) + custo < S.PRAZO_CLIENTE
+
+
 def test_cada_lote_devolve_a_memoria_mesmo_quando_falha(monkeypatch):
     vezes = []
     monkeypatch.setattr(S, "devolver_memoria", lambda: vezes.append(1))

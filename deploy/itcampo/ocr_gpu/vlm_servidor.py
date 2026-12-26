@@ -31,6 +31,9 @@ LADO_MAX = 2000
 # ou quando alguém já espera há ESPERA_MAX.
 ESPERA_MAX = 90    # segundos
 PAUSA = 10         # segundos
+# 26/12/2026, medido: com a memória apertada foram 40 trocas de 51 s em 1 h (65% do tempo), ~2 GB relidos em cada uma, e o disco
+# do nó inteiro parado. Os dois limites acima são o piso: esperar vale enquanto custar menos que a última troca.
+PRAZO_CLIENTE = 300    # segundos: o `timeout` do pedido em `ocr_recorte.LeitorVLM._pedir`
 LOTE = 16          # um a um a fila parou (24/12/2026): 3 s por recorte e todo documento esperando a vez; em lote, 0,8 s
 
 
@@ -57,7 +60,7 @@ class Placa:
 
     def __init__(self, carregar, relogio=time.monotonic, dorme=time.sleep):
         self._carregar, self._relogio, self._trava, self._dorme = carregar, relogio, threading.Lock(), dorme
-        self.nome, self._ler, self._uso = None, None, 0.0
+        self.nome, self._ler, self._uso, self._custo = None, None, 0.0, 0.0      # _custo: segundos da última troca
         self._fila: list[_Pedido] = []
         self._porta = threading.Lock()               # protege só a fila
         self.conta = {"lotes": 0, "imagens": 0, "pedidos": 0, "trocas": 0, "segundos": 0.0, "segundos_troca": 0.0}
@@ -75,16 +78,23 @@ class Placa:
             raise p.erro
         return p.textos
 
+    def pausa(self) -> float:
+        return max(PAUSA, self._custo)
+
+    def espera_max(self) -> float:
+        """Até 4 trocas de espera, com folga para a troca, o lote em curso e a resposta caberem no prazo do cliente."""
+        return max(ESPERA_MAX, min(4 * self._custo, PRAZO_CLIENTE - 2 * self._custo - 30))
+
     def _escolher(self) -> list[_Pedido]:
         """O próximo lote, ou [] se vale esperar mais um pouco antes de trocar de modelo."""
         with self._porta:
             velho, agora = self._fila[0], self._relogio()
             nome = velho.nome
-            if self.nome is not None and agora - velho.quando < ESPERA_MAX:
+            if self.nome is not None and agora - velho.quando < self.espera_max():
                 do_outro = sum(len(p.dados) for p in self._fila if p.nome != self.nome)
                 if any(p.nome == self.nome for p in self._fila):
                     nome = self.nome
-                elif do_outro < LOTE and agora - self._uso < PAUSA:
+                elif do_outro < LOTE and agora - self._uso < self.pausa():
                     return []
             lote, n = [], 0
             for p in [p for p in self._fila if p.nome == nome]:
@@ -103,6 +113,7 @@ class Placa:
             if self.nome != lote[0].nome:
                 self._soltar()
                 self._ler, self.nome = self._carregar(lote[0].nome), lote[0].nome
+                self._custo = self._relogio() - t0
                 self.conta["trocas"] += 1
                 self.conta["segundos_troca"] = round(self.conta["segundos_troca"] + self._relogio() - t0, 1)
             textos = self._ler([d for p in lote for d in p.dados])
