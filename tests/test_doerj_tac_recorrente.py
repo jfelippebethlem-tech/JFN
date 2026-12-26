@@ -206,3 +206,80 @@ def test_valor_citado_no_objeto_nao_vira_o_valor_do_termo():
         assert "30/04/2024" in t["objeto"] and t["objeto"].endswith("conforme processo de origem."), t["objeto"]
         assert (t["processo"], t["data_assinatura"]) == ("SEI-310001/001769/2024", "12/09/2024")
     assert extrair_tacs(base.format(""))[0]["valor"] == 314960.0            # sem rótulo, vale o citado
+
+
+# 26/12/2026: o termo pago por DUAS notas fiscais. O leitor ficava com o valor da primeira e o termo saía pela metade
+# (extratos reais, publicações 135506 e 134790).
+_LOCASEM = ("INSTRUMENTO: Termo de Ajuste de Contas nº 25/2024. PA R T E S : SECRETARIA DE ESTADO DE DESENVOLVIMENTO SO- CIAL E "
+            "DIREITOS HUMANOS e a empresa LOCASEM SERVIÇOS DE LIMPEZA MANUTENÇÃO E ALIMENTAÇÃO LTDA, inscrita no CNPJ/MF nº "
+            "28.165.513/0001/71. OBJETO: Aquisição de insumos (cesta básica). VA L O R : Nota Fiscal n° 0000755 (documento SEI ID "
+            "70027374), no valor de R$ 603.738,42 (seiscentos e três mil) e a Nota Fiscal nº 0000756 (documento SEI ID 70027377), no "
+            "valor de R$ 603.894,91 (seiscentos e três mil). DATA DE ASSINATURA: 18/07/2024. FUNDAMENTO LEGAL: Decreto 47.283. "
+            "PROCESSO Nº SEI-310001/000626/2024. Id: 2580986")
+_SAN_MARINO = ("Termo de Ajuste de Contas nº 27/2024.PA R T E S : SECRETARIA DE ESTADO DE DESENVOLVIMENTO SOCIAL E DIREITOS HUMANOS e a "
+               "empresa SAN MARINO COMÉRCIO E SER- VIÇOS LTDA, inscrita no CNPJ/MF nº 44.548.400/0001-01. OBJETO: Aquisição de insumos "
+               "(kit higiene). DATA DE ASSINATURA: 23/07/2024. VALOR : Nota Fiscal n° 000.000.055 (documento SEI ID 70252109), no valor "
+               "de R$ 390.000,00 (trezentos) e Nota Fis- cal n° 000.000.056 (documento SEI ID 70250932 ), no valor de R$ 395.700,00 "
+               "(trezentos). FUNDAMENTO LEGAL: Decreto. PROCESSO Nº SEI-310001/000627/2024. Id: 2581893")
+
+
+def _com_valor(campo: str) -> str:
+    return ("INSTRUMENTO: Termo de Ajuste de Contas nº 1/2024. PARTES: Fundação Saúde do Estado do Rio de Janeiro e a empresa ALFA LTDA. "
+            f"OBJETO: serviço. {campo} FUNDAMENTO: SEI-080002/000001/2024. DATA DA ASSINATURA: 01/07/2024. Id: 1")
+
+
+def _valor(campo: str):
+    (r,) = extrair_tacs(_com_valor(campo))
+    return r["valor"]
+
+
+def test_duas_notas_fiscais_somam():
+    assert extrair_tacs(_LOCASEM)[0]["valor"] == 1207633.33
+    assert extrair_tacs(_SAN_MARINO)[0]["valor"] == 785700.00
+
+
+def test_valor_unico_fica_como_estava():
+    assert _valor("VALOR: R$ 1.483.101,71 (um milhão).") == 1483101.71
+
+
+def test_total_seguido_das_notas_nao_soma_de_novo():
+    assert _valor("VALOR: R$ 300,00 (trezentos), sendo Nota Fiscal nº 1 no valor de R$ 100,00 e Nota Fiscal nº 2 no valor de R$ 200,00.") == 300.0
+
+
+def test_notas_seguidas_do_total_valem_o_total():
+    assert _valor("VALOR: Nota Fiscal nº 1 no valor de R$ 100,00 e Nota Fiscal nº 2 no valor de R$ 200,00, totalizando R$ 300,00.") == 300.0
+
+
+def test_glosa_e_retencao_nao_somam():
+    assert _valor("VALOR: R$ 1.000,00 (mil reais), já deduzida a glosa de R$ 50,00.") == 1000.0
+
+
+def test_total_declarado_no_fim_e_soma_dos_anteriores():
+    # publicação 228172 (real): exercício de 2022 + exercício de 2021 «perfazendo ao valor total de»
+    assert _valor("VALOR DOS SERVIÇOS: R$ 4.402,94 decorrentes do exercício 2022 (TAC) e o valor de R$ 2.357,04 decorrentes do exercício "
+                  "2021 (DEA), perfazendo ao valor total de R$ 6.759,98.") == 6759.98
+
+
+def test_valor_de_outro_ato_no_mesmo_campo_nao_soma():
+    # publicação 176070 (real): o PDF colou o fim de um registro de preços depois do valor do termo
+    assert _valor("VALOR TOTAL: R$ 12.029,90 (doze mil). trumento no DOERJ. VALOR TOTAL REGISTRADO R$ 2.070.000,00 (dois milhões).") == 12029.90
+
+
+def test_errata_vale_o_leia_se():
+    # publicações 201863 e 226104 (reais): saía o valor que a própria errata corrige
+    (r,) = extrair_tacs("Termo de Ajuste de Contas nº 011/2023 Onde Se Lê: \"..VALOR: Dá-se a este Termo de Ajuste o valor de R$ 541.660,80 "
+                        "(quinhentos)...\" Leia-Se: \".... VALOR: Dá-se a este Termo de Ajuste o valor de R$ 35.280,00 (trinta)...\" Processo nº "
+                        "SEI-310003/001096/2022. Id: 1")
+    assert r["valor"] == 35280.0
+    (r,) = extrair_tacs("Termo de Ajuste de Contas nº 001/2022. Onde se lê: VALOR: R$ 276.886,23 (duzentos). Leia-se: VALOR: 276.882,32 "
+                        "(duzentos). Id: 1")
+    assert r["valor"] == 276882.32
+
+
+def test_cifrao_repetido_e_acento_solto_do_pdf():
+    # publicações 48616, 112689 e 40206 (reais): o termo ficava sem valor; na 175799 valia a primeira nota do objeto
+    assert _valor("VALOR TOTAL: R$ R$ 1.394.457,46 (um milhão).") == 1394457.46
+    assert _valor("VALOR TOTAL: R$ Á 51.000,00 (cinquenta).") == 51000.0
+    assert _valor("VA - Á LOR TOTAL: R$ 777.939,70 (setecentos).") == 777939.70
+    assert _valor("Documento de Cobrança nº 13070, no valor de R$ 243.449,89, e nº 13083, no valor de R$ 243.603,02. VA LOR : Dá-se a este "
+                  "Termo de Ajuste o valor total de R$ R$ 487.052,91 (quatrocentos).") == 487052.91

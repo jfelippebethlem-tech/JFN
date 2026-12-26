@@ -63,15 +63,55 @@ _RE_DATA = re.compile(rf"DATA\s+D[AE]\s+{_rotulo('ASSINATURA')}\s*:?\s*((?:\d\s?
 _RE_CNPJ = re.compile(r"CNPJ[^\d]{0,12}((?:\d\s?){2}\.?\s?(?:\d\s?){3}\.?\s?(?:\d\s?){3}/\s?(?:\d\s?){4}-?\s?(?:\d\s?){2})", re.I)
 
 
+_RE_CIFRAO_SUJO = re.compile(r"R\s*\$\s*(?:R\s*\$|Á)\s*(?=\d)")      # «R$ R$ 1.394.457,46», «R$ Á 51.000,00»: o termo ficava sem valor
+_RE_VALOR_SUJO = re.compile(r"\bVA\s*-\s*Á\s*LOR\b")
+
+
 def normalizar(texto: str) -> str:
     t = re.sub(r"[\x00-\x08\x0b-\x1f]", " ", texto or "")   # fonte de PDF vaza bytes de controle no nome
     t = _RE_HIFEN_QUEBRA.sub("", t)
     t = _RE_ESPACADO.sub(lambda m: m.group(0).replace(" ", ""), t)
+    t = _RE_VALOR_SUJO.sub("VALOR", _RE_CIFRAO_SUJO.sub("R$ ", t))
     return re.sub(r"[ \t]+", " ", t)
 
 
 def _valor_br(s: str) -> float:
     return float(s.replace(".", "").replace(",", "."))
+
+
+_RE_REAIS = re.compile(r"R\s*\$\s*(\d[\d.]*,\d{2})(?!\d)")
+_RE_FIM_VALOR = re.compile(rf"\b(?:{_FUNDAMENTO}|DATA|PROCESSO|{_PARTES}|PRAZO|{_OBJETO})\b[^.:;$]{{0,45}}:|\bDATA\s+D[AE]\s|\bId:", re.I)
+_RE_NOTA = re.compile(r"\b(?:nota\s+fiscal|NF-?e?)\b", re.I)
+_RE_LEIA_SE = re.compile(r"\bleia\s*-?\s*se\b", re.I)
+
+
+def _valor_do_termo(seg: str) -> float | None:
+    """O valor do termo. 26/12/2026: valia o PRIMEIRO «R$» do campo, e o termo pago por duas notas fiscais saía pela metade (LOCASEM e
+    San Marino, confirmados pela ordem bancária). Com vários valores no campo: vale o total que a conta confirma; sem total, a soma, só
+    se cada valor vier da sua nota fiscal; fora disso fica o primeiro (glosa, saldo e outro ato colado pelo PDF não se somam)."""
+    if le := _RE_LEIA_SE.search(seg):                          # errata: o primeiro valor é justamente o que ela corrige
+        corrigido = _valor_do_termo(seg[le.end():])
+        if corrigido is not None:
+            return corrigido
+    v = _RE_VALOR_ROTULO.search(seg) or _RE_VALOR.search(seg)
+    if not v:
+        return None
+    lido = _valor_br(next(g for g in v.groups() if g))
+    fim = _RE_FIM_VALOR.search(seg, v.end())
+    campo = seg[v.start():fim.start() if fim else len(seg)]
+    ms = list(_RE_REAIS.finditer(campo))
+    vs = [_valor_br(m.group(1)) for m in ms]
+    if len(vs) < 2 or vs[0] != lido:
+        return lido
+    if len(vs) > 2:
+        if abs(vs[0] - sum(vs[1:])) < 0.01:
+            return lido
+        if (total := next((x for i, x in enumerate(vs) if i > 1 and abs(x - sum(vs[:i])) < 0.01), None)) is not None:
+            return total
+    antes = [0] + [m.end() for m in ms]
+    if all(_RE_NOTA.search(campo, antes[i], m.start()) for i, m in enumerate(ms)):
+        return round(sum(vs), 2)
+    return lido
 
 
 # o nome do ÓRGÃO também tem " e " ("Desenvolvimento Social e Direitos Humanos", "Águas e Esgotos"): cortar no primeiro
@@ -132,7 +172,6 @@ def extrair_tacs(texto: str) -> list[dict]:
         orgao, forn = _partes(seg)
         if not orgao and not m.group(1) and (fv := _RE_EM_FAVOR.search(seg)):
             forn = re.sub(r"\s+", " ", fv.group(1)).strip(" .,")
-        v = _RE_VALOR_ROTULO.search(seg) or _RE_VALOR.search(seg)
         pr = _RE_PROCESSO.search(seg)
         ob = _RE_OBJETO.search(seg)
         dt = _RE_DATA.search(seg)
@@ -144,7 +183,7 @@ def extrair_tacs(texto: str) -> list[dict]:
             "numero_tac": m.group(1),
             "orgao": orgao,
             "fornecedor": forn,
-            "valor": _valor_br(next(g for g in v.groups() if g)) if v else None,
+            "valor": _valor_do_termo(seg),
             "processo": "SEI-" + re.sub(r"\s", "", pr.group(1)) if pr else None,
             "objeto": re.sub(r"\s+", " ", ob.group(1)).strip()[:4000] if ob else None,
             "data_assinatura": re.sub(r"\s", "", dt.group(1)) if dt else None,
