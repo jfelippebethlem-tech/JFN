@@ -204,6 +204,7 @@ DETECTORES: dict[str, dict] = {
     "e10.tg_tac_aceleracao": {"ob_siafe": "fornecedor"},      # o TAC lê o veredito do credor na OB paga dele
     # o objeto É o pagamento por TAC, a quem for (inclusive entidade social): a OB vale pelo universo
     "tac.irregularidades": {"ob_siafe": "universo", "contrato_tcerj": "fornecedor"},
+    "tac.inss_socios": {"ob_siafe": "universo"},
     "e10.c_sede_fachada": {"ob_siafe": "fornecedor"},
     "e10.c_concentracao_nicho": {"contrato_tcerj": "fornecedor"},
     "e10.r052_pe_na_porta": {"contrato_tcerj": "fornecedor"},
