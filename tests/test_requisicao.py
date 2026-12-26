@@ -115,3 +115,44 @@ def test_lista_cortada_diz_o_total(con):
 def test_lista_inteira_nao_fala_em_corte(con):
     m = next(x for x in minutas(con) if x["orgao"] == "080002")
     assert "acesso restrito (2)" in markdown(m)
+
+
+@pytest.fixture()
+def con_pago(con):
+    con.executescript("""
+        CREATE TABLE ob_orcamentaria_siafe (processo TEXT, valor REAL, status TEXT);
+        CREATE TABLE contratos_siga (processo TEXT, unidade TEXT);
+    """)
+    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?)", [
+        ("SEI-080002/018782/2024", 1500.5, "Contabilizado"),
+        ("SEI-080002/011406/2024", 9000.0, "Anulado"),        # não é pagamento
+    ])
+    con.executemany("INSERT INTO contratos_siga VALUES (?,?)",
+                    [(f"SEI-260005/{i:06d}/2024", "FAETEC") for i in range(10)]
+                    + [(f"SEI-150016/{i:06d}/2024", "DETRAN" if i < 7 else "PRODERJ") for i in range(10)]
+                    + [(f"SEI-270007/{i:06d}/2024", "FUNESBOM - FUNDO ESPECIAL" if i < 6 else "SEDEC - Sec Est Def Civil")
+                       for i in range(10)]
+                    + [(f"SEI-999001/{i:06d}/2024", "FUNX - FUNDO SEM GESTOR") for i in range(10)])
+    con.executemany("INSERT INTO sei_sigilo (numero_sei, cadeado) VALUES (?,1)", [
+        ("SEI-260005/000001/2024",), ("SEI-150016/000001/2024",), ("SEI-270007/000001/2024",), ("SEI-999001/000001/2024",)])
+    con.commit()
+    return con
+
+
+def test_corte_guarda_o_que_mais_recebeu(con_pago):
+    m = next(x for x in minutas(con_pago, limite_por_orgao=1) if x["orgao"] == "080002")
+    assert m["restritos"][0]["numero"] == "SEI-080002/018782/2024"      # pela ordem do número sairia o 011406
+    assert m["pago"] == 1500.5                                          # OB anulada não soma
+    assert "| 1 | SEI-080002/018782/2024 | 1.500,50 |" in markdown(m)
+
+
+def test_sem_pagamento_localizado_sai_traco_e_nao_zero(con_pago):
+    m = next(x for x in minutas(con_pago) if x["orgao"] == "080002")
+    assert "| 2 | SEI-080002/011406/2024 | — |" in markdown(m)
+
+
+def test_nome_do_siga_so_quando_um_orgao_domina_e_fundo_vai_ao_gestor(con_pago):
+    m = {x["orgao"]: x["nome"] for x in minutas(con_pago)}
+    assert m["260005"] == "FAETEC"
+    assert m["150016"] == "Unidade 150016" and m["999001"] == "Unidade 999001"
+    assert "Bombeiros" in m["270007"]

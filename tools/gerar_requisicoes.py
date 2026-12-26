@@ -42,7 +42,7 @@ def main() -> int:
     tot_r = sum(m["n_restritos"] for m in lista)
     print(f"{len(lista)} órgão(s) · {tot_r} processo(s) com acesso restrito\n")
     for m in lista:
-        print(f"  {m['orgao']}  {m['nome'][:44]:46} restritos={m['n_restritos']:>3}")
+        print(f"  {m['orgao']}  {m['nome'][:44]:46} restritos={m['n_restritos']:>4}  pago=R$ {m['pago']:>18,.2f}")
     if a.resumo:
         print("\n(--resumo: nenhum arquivo gerado)")
         return 0

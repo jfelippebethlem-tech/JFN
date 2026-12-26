@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from collections import Counter, defaultdict
 from datetime import date
 
 from compliance_agent.reporting.intel_base import so_digitos
@@ -53,6 +54,19 @@ _NOMES_ORGAO = {
 }
 
 
+# Fundo não recebe ofício: conta pelo órgão que o gere (sigla no SIGA → nome da secretaria).
+_GESTOR_DO_FUNDO = {
+    "FUNESBOM": "Secretaria de Estado de Defesa Civil (Corpo de Bombeiros)",
+    "SEDEC": "Secretaria de Estado de Defesa Civil (Corpo de Bombeiros)",
+    "FES": "Secretaria de Estado de Saúde", "SES": "Secretaria de Estado de Saúde",
+    "FUNESPOM": "Secretaria de Estado de Polícia Militar", "SEPM": "Secretaria de Estado de Polícia Militar",
+    "FUNPERJ": "Procuradoria Geral do Estado", "PGE": "Procuradoria Geral do Estado",
+    "FAF": "Secretaria de Estado de Fazenda", "SEFAZ": "Secretaria de Estado de Fazenda",
+    "FACI": "Controladoria Geral do Estado", "CGE": "Controladoria Geral do Estado",
+    "RIOPREVIDÊNCIA": "Fundo Único de Previdência Social do Estado (Rioprevidência)",
+}
+
+
 def _orgao(numero_sei: str) -> str:
     d = so_digitos(numero_sei)
     return d[:6] if len(d) >= 6 else ""
@@ -63,8 +77,41 @@ def nome_orgao(codigo: str) -> str:
     return _NOMES_ORGAO.get(codigo, f"Unidade {codigo}")
 
 
+def nomes_do_siga(con: sqlite3.Connection, *, minimo: int = 10, parte: float = 0.9) -> dict[str, str]:
+    """{prefixo do processo: unidade}, só onde uma unidade responde por 90% dos contratos do prefixo no SIGA.
+
+    Abaixo disso o prefixo é partilhado (150016: DETRAN 73%, PRODERJ 20%) e o ofício sairia para o órgão errado.
+    Fundo conta pelo órgão que o gere (`_GESTOR_DO_FUNDO`); fundo sem gestor conhecido fica com o código."""
+    cont: dict[str, Counter] = defaultdict(Counter)
+    try:
+        for proc, unidade in con.execute("SELECT processo, unidade FROM contratos_siga WHERE COALESCE(unidade,'') <> ''"):
+            if len(so_digitos(proc)) >= 16:
+                nome = unidade.strip()
+                cont[_orgao(proc)][_GESTOR_DO_FUNDO.get(nome.split(" - ")[0].strip().upper(), nome)] += 1
+    except sqlite3.OperationalError:
+        return {}
+    out = {}
+    for cod, c in cont.items():
+        nome, n = c.most_common(1)[0]
+        if sum(c.values()) >= minimo and n / sum(c.values()) >= parte \
+                and ("FUNDO" not in nome.upper() or nome in _GESTOR_DO_FUNDO.values()):
+            out[cod] = nome
+    return out
+
+
+def _pagos(con: sqlite3.Connection, processos: list[str]) -> dict[str, float | None]:
+    """OB paga por processo; sem a tabela do SIAFE, vazio (não apurado, que não é zero)."""
+    from compliance_agent.llm.conferencia_risco import ob_paga_por_processo
+    try:
+        return ob_paga_por_processo(con, processos)
+    except sqlite3.OperationalError:
+        return {}
+
+
 def minutas(con: sqlite3.Connection, *, limite_por_orgao: int = 60) -> list[dict]:
-    """Uma minuta por órgão, com os processos restritos.
+    """Uma minuta por órgão, com os processos restritos, os que mais receberam primeiro.
+
+    Até 26/12/2026 a lista era cortada em 60 por ordem de número: dos 526 da Fundação Saúde saíam os 60 mais antigos.
 
     A fila de captura (`sei_fila_captura`) saiu daqui em 26/12/2026: são processos que a casa ainda não foi buscar,
     e a peça os declarava "não localizados na consulta pública"."""
@@ -86,13 +133,25 @@ def minutas(con: sqlite3.Connection, *, limite_por_orgao: int = 60) -> list[dict
     except sqlite3.OperationalError:
         logging.getLogger(__name__).debug("requisicao.py:94: exceção ignorada (era except-pass mudo)", exc_info=True)
 
+    pagos = _pagos(con, [p["numero"] for m in por_orgao.values() for p in m["restritos"]])
+    siga = nomes_do_siga(con)
     saida = []
     for m in por_orgao.values():
+        if m["orgao"] not in _NOMES_ORGAO:
+            m["nome"] = siga.get(m["orgao"], m["nome"])
+        for p in m["restritos"]:
+            p["pago"] = pagos.get(p["numero"])
+        m["restritos"].sort(key=lambda p: (-(p["pago"] or 0), p["numero"]))
+        m["pago"] = sum(p["pago"] or 0 for p in m["restritos"])
         m["n_restritos"] = len(m["restritos"])          # o total, antes do corte da lista
         m["restritos"] = m["restritos"][:limite_por_orgao]
         if m["n_restritos"]:
             saida.append(m)
-    return sorted(saida, key=lambda x: -x["n_restritos"])
+    return sorted(saida, key=lambda x: (-x["pago"], -x["n_restritos"]))
+
+
+def _brl(v: float) -> str:
+    return f"{v:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
 
 
 def _contagem(listados: int, total: int) -> str:
@@ -142,10 +201,10 @@ def markdown(minuta: dict, *, data: str | None = None) -> str:
     if minuta["restritos"]:
         L += ["---", "", f"## Anexo I — Processos com acesso restrito "
               f"{_contagem(len(minuta['restritos']), minuta['n_restritos'])}", "",
-              "| # | Processo | Documentos | Documentos restritos |", "|---:|---|---:|---:|"]
+              "| # | Processo | Pago em Ordem Bancária (R$) |", "|---:|---|---:|"]
         for i, p in enumerate(minuta["restritos"], 1):
-            L.append(f"| {i} | {p['numero']} | {p.get('n_docs') or '—'} | "
-                     f"{p.get('n_docs_restritos') or '—'} |")
-        L.append("")
+            L.append(f"| {i} | {p['numero']} | {_brl(p['pago']) if p.get('pago') else '—'} |")
+        L += ["", "Pagamentos conforme o SIAFE-Rio. O traço indica que não foi localizada Ordem Bancária paga com o "
+              "número do processo.", ""]
 
     return "\n".join(L)
