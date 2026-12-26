@@ -48,6 +48,7 @@ def lote(pg, esquema_tmp, porta):  # noqa: F811
     """Três originais lidos pelo E4, cada um com o seu `arquivar` na fila."""
     cap, nome = pg
     con = fila.conectar(DSN, esquema_tmp)
+    con.execute("DELETE FROM jobs")                                  # o esquema da fila é do módulo; o da captura, de cada teste
     con.execute("INSERT INTO liberacao(estagio) VALUES ('E7') ON CONFLICT DO NOTHING")
     pasta = porta / f"integra_{PROC.replace('/', '_')}"
     pasta.mkdir()
@@ -198,6 +199,20 @@ def test_sem_o_disco_montado_vai_pela_porta_unica(lote, porta, monkeypatch):
     finally:
         con.close()
     assert all(i.chave for i in itens) and list((porta / "tmp").iterdir()) == []
+
+
+@precisa_pg
+def test_a_copia_trazida_de_outro_no_serve_e_a_do_cache_da_porta_nao(pg, tmp_path, monkeypatch):  # noqa: F811
+    con, _ = pg
+    monkeypatch.setenv("JFN_NO", "itcampo")
+    cams = {n: tmp_path / n / "x.pdf" for n in ("jfn-frio", "binario_cache", "integra")}
+    for c in cams.values():
+        c.parent.mkdir()
+        c.write_bytes(b"x")
+    esperado = [("jfn-frio", None), ("binario_cache", cams["binario_cache"]), ("integra", cams["integra"])]
+    for n, devolve in esperado:
+        BO.registrar(con, "a" * 64, "itcampo", cams[n], "teste", 1)
+        assert P.original_daqui(con, "a" * 64, {}) == devolve
 
 
 def test_disco_desmontado_nao_grava_na_pasta_vazia(porta):

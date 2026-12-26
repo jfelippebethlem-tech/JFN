@@ -649,7 +649,7 @@ def test_posse_vencida_no_congelamento_e_retomada(con, esquema_tmp, recuperado):
         for _ in range(2):
             f = S.Filho.__new__(S.Filho)
             f.job = fila.reservar_lote(con, "teste", {"cpu_leve": 1}, 0.2, maximo=1)[0]
-            f.unidade, f.pasta = None, "/nao/existe"
+            f.unidade, f.pasta, f.fase = None, "/nao/existe", "rodar"
             sup.filhos.append(f)
         time.sleep(0.4)
         if recuperado:

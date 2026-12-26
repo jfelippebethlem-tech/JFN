@@ -257,15 +257,14 @@ def liberar(cap, con, itens: list[Item], copias: dict[str, str], ciclo: str, pul
 
 # ── os jobs ───────────────────────────────────────────────────────────
 def original_daqui(cap, sha: str, payload: dict) -> Path | None:
-    """O original que o índice diz estar neste nó (o sha é conferido na leitura do pacote); cópia de cache não é original."""
+    """O arquivo que o índice diz estar neste nó (o sha é conferido na leitura do pacote): o da captura ou, sem ele, o trazido de
+    outro nó (`binario_cache`). O do cache da porta não: ele veio de lá."""
     if payload.get("arquivo"):
         p = Path(payload["arquivo"])
         return p if p.is_absolute() and p.is_file() else None
     aqui = BO.no_atual()
-    for no, cam in BO.copias(cap, sha):
-        if no == aqui and "/jfn-frio/" not in cam and "/binario_cache/" not in cam and Path(cam).is_file():
-            return Path(cam)
-    return None
+    ha = [Path(cam) for no, cam in BO.copias(cap, sha) if no == aqui and "/jfn-frio/" not in cam and Path(cam).is_file()]
+    return min(ha, key=lambda p: "binario_cache" in p.parts, default=None)
 
 
 def lotes(itens: list[Item], max_bytes: int) -> list[list[Item]]:
