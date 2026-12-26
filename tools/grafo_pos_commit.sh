@@ -21,6 +21,7 @@ COMUM="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)"     # graphify-out v
 LOG=/tmp/jfn-grafo-pos-commit.log
 TRAVA=/tmp/jfn-grafo-pos-commit.lock
 PENDENTE=/tmp/jfn-grafo-pos-commit.pendente
+FEITO="$COMUM/graphify-out/.main_feito"      # sha do main que o grafo já reflete
 export PATH="$HOME/.npm-global/bin:$HOME/.local/bin:$PATH"
 exec 7>"$TRAVA"
 if ! flock -n 7; then : > "$PENDENTE"; exit 0; fi
@@ -28,8 +29,11 @@ exec >>"$LOG" 2>&1
 
 remoto() {   # graphify update no it-campo; 0 = feito
   local ref sha
-  ref="$(git -C "$RAIZ" symbolic-ref -q HEAD)" || { echo "HEAD destacado — sem ref para o it-campo buscar"; return 1; }
-  sha="$(git -C "$RAIZ" rev-parse HEAD)"
+  # 26/12/2026: ia o ramo de QUEM commitou; com 9 frentes o it-campo baixava o código e refazia o grafo a cada commit, na
+  # mesma trava do portão, e o grafo principal ficava com o conteúdo de um ramo. É só o main, e só quando ele andou.
+  ref=refs/heads/main
+  sha="$(git -C "$RAIZ" rev-parse "$ref")" || return 1
+  [ "$(cat "$FEITO" 2>/dev/null)" = "$sha" ] && { echo "grafo já é do main ${sha:0:8}"; return 0; }
   timeout 1800 ssh -o BatchMode=yes -o ConnectTimeout=10 it-campo 'wsl -d Ubuntu bash -s' <<EOF
 set -e
 export PATH=\$HOME/.local/bin:\$PATH
@@ -46,6 +50,7 @@ nice -n 10 graphify update \$D >/tmp/jfn-graphify-update.log 2>&1 \
 rsync -a \$D/graphify-out/ vm1-ts:$COMUM/graphify-out/
 echo "graphify no it-campo ok ($sha)"
 EOF
+  local rc=$?; [ $rc = 0 ] && echo "$sha" > "$FEITO"; return $rc
 }
 
 while :; do
