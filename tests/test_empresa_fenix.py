@@ -207,6 +207,28 @@ def test_manchete_soma_so_o_sustentado_e_conta_o_resto_por_motivo(tmp_path, monk
     assert d["fora_da_manchete"] == {"natureza_publica": {"n": 1, "valor": 7000.0}}
     assert d["n_pagou_so_antes"] == 0
     assert "indício" in d["ressalva"].lower() and "conferir" in d["ressalva"].lower()
+    assert d["concentracao"] == {"n_maiores": 1, "pct_maior": 100.0, "pct_maiores": 100.0}
+    assert "um só credor" in d["ressalva"]
+
+
+# COR-11 (26/12/2026, 49 rodadas): 3 credores respondiam por quase toda a soma da manchete e nem a rota nem o cartão diziam.
+def test_concentracao_da_soma_mede_o_maior_e_os_tres_maiores():
+    from compliance_agent.cruzamentos_intel import _concentracao_da_soma
+    assert _concentracao_da_soma([950.0, 20.0, 10.0, 10.0, 10.0, 0.0, None]) == {
+        "n_maiores": 3, "pct_maior": 95.0, "pct_maiores": 98.0}
+    # arredonda para BAIXO: com credor fora dos três maiores, nunca «100%»
+    assert _concentracao_da_soma([99_999.0, 1.0, 1.0, 1.0])["pct_maiores"] == 99.9
+    assert _concentracao_da_soma([10.0] * 10) == {"n_maiores": 3, "pct_maior": 10.0, "pct_maiores": 30.0}
+    assert _concentracao_da_soma([0.0, None]) is None      # sem soma não há concentração a medir (não é 0%)
+
+
+def test_ressalva_exibida_na_aba_diz_a_concentracao_so_quando_ha():
+    from compliance_agent.cruzamentos_intel import _concentracao_da_soma, _frase_concentracao
+    f = _frase_concentracao(_concentracao_da_soma([950.0, 20.0, 10.0, 10.0, 10.0]))
+    assert "o maior credor responde por 95,0%" in f and "os 3 maiores, por 98,0%" in f
+    assert "um só credor" in _frase_concentracao(_concentracao_da_soma([9000.0]))
+    assert _frase_concentracao(_concentracao_da_soma([10.0] * 10)) == ""   # soma espalhada: nada a avisar
+    assert _frase_concentracao(None) == ""
 
 
 def test_ob_devolvida_pelo_banco_nao_e_pago_apos_baixa(con_baixa):

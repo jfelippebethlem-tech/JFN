@@ -1960,6 +1960,28 @@ def _pagou_apos_baixa(con, cnpj: str, ultima_ob: str | None, iso: str) -> dict:
             "n_ob_apos_baixa": n - nj, "valor_fora_da_manchete": round(vj, 2)}
 
 
+def _concentracao_da_soma(valores) -> dict | None:
+    """COR-11: quanto da soma vem do maior credor e dos 3 maiores. Percentual arredondado para BAIXO (99,97% não vira
+    «100%» havendo outro credor). Sem valor positivo → None: não há concentração a medir."""
+    vs = sorted((round(v * 100) for v in valores if v and v > 0), reverse=True)     # em centavos: conta exata
+    total = sum(vs)
+    if not total:
+        return None
+    return {"n_maiores": len(vs[:3]), "pct_maior": vs[0] * 1000 // total / 10,
+            "pct_maiores": sum(vs[:3]) * 1000 // total / 10}
+
+
+def _frase_concentracao(c: dict | None) -> str:
+    """A concentração em uma frase, para a ressalva que a aba exibe. Os 3 maiores abaixo de 50% da soma → vazio."""
+    if not c or c["pct_maiores"] < 50:
+        return ""
+    if c["n_maiores"] == 1:
+        return " Concentração: a soma paga depois da baixa vem de um só credor."
+    maior, maiores = (f"{c[k]:.1f}".replace(".", ",") for k in ("pct_maior", "pct_maiores"))
+    return (f" Concentração: o maior credor responde por {maior}% da soma paga depois da baixa e os "
+            f"{c['n_maiores']} maiores, por {maiores}% — o total descreve poucos casos, não um padrão geral.")
+
+
 def empresa_fenix(db_path: str | None = None, limite: int | None = 120) -> dict:
     """Empresa FÊNIX: (a) BAIXADA/INAPTA na Receita que ainda recebeu do Estado (paga a empresa
     morta); ou (b) aberta ≤12 meses antes do 1º pagamento (nasceu já para faturar). Exclui
@@ -2047,6 +2069,7 @@ def empresa_fenix(db_path: str | None = None, limite: int | None = 120) -> dict:
                 f = fora.setdefault(a["fora_da_manchete"], {"n": 0, "valor": 0.0})
                 f["n"] += 1
                 f["valor"] = round(f["valor"] + (a.get("valor_fora_da_manchete") or 0.0), 2)
+        concentracao = _concentracao_da_soma(a.get("valor_apos_baixa") for a in achados)   # todos, antes do corte
         return {"ok": True, "achados": achados[:limite], "n": len(achados),
                 "n_defunta": sum(1 for a in achados if a["tipo"] == "defunta"),
                 "total_defunta": round(sum(a["total_recebido"] for a in achados
@@ -2057,6 +2080,7 @@ def empresa_fenix(db_path: str | None = None, limite: int | None = 120) -> dict:
                 # conta quem recebeu DEPOIS da baixa, fora de `fora_da_manchete`, e só ele vira manchete.
                 "n_defunta_confirmada": sum(1 for a in achados if a.get("pagou_apos_baixa")),
                 "total_apos_baixa": round(sum(a.get("valor_apos_baixa") or 0 for a in achados), 2),
+                "concentracao": concentracao,
                 "n_sem_data_baixa": sum(1 for a in achados
                                         if a["tipo"] == "defunta" and a.get("pagou_apos_baixa") is None),
                 "n_pagou_so_antes": sum(1 for a in achados if a.get("pagou_apos_baixa") is False
@@ -2083,7 +2107,7 @@ def empresa_fenix(db_path: str | None = None, limite: int | None = 120) -> dict:
                              "APÓS o pagamento: vale a data do ato (só OB posterior à baixa conta). Fora da conta, ditos à parte: sucessão "
                              "(incorporação, fusão, cisão), ente público, cartório, filial baixada de matriz ativa e "
                              "pagamento judicial (Encargos Gerais com processo da PGE). SPE e consórcio (novos por "
-                             "natureza) foram excluídos.")}
+                             "natureza) foram excluídos.") + _frase_concentracao(concentracao)}
     finally:
         con.close()
 
