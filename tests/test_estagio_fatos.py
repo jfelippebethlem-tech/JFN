@@ -367,6 +367,13 @@ def test_conferencia_aceita_planilha_lida_so_no_comeco_e_o_reuso_copia(pg, tmp_p
     assert con.execute("SELECT bool_and(sha LIKE '%%:inicio' AND texto_sha IS NULL) FROM docs_lidos").fetchone()[0]
 
 
+def test_interruptor_central_liga_as_telas_por_no(monkeypatch):
+    from compliance_agent.fluxo import interruptores as I
+    assert I.CHAVES["e8_telas_codigo"].env == F.ENV_TELAS
+    linha = {"chave": "e8_telas_codigo", "no": "vm1", "valor": "1", "por": "teste", "motivo": "m", "em": "2026-12-26"}
+    assert I.resolver("e8_telas_codigo", "vm1", [linha], {})[0] == "1" and I.resolver("e8_telas_codigo", "vm2", [linha], {})[0] == "0"
+
+
 def _sem_telas(monkeypatch, liga):
     monkeypatch.setenv(F.ENV_TELAS, "1" if liga else "0")
 
