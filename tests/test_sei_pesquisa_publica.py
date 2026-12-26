@@ -127,3 +127,21 @@ def test_manifesto_publico_diz_o_que_nao_tem_link(tmp_path):
     nav = PP.NavegadorPublico(sessao=object(), baixar=lambda u: b"%PDF-1.4 a", consultar_fn=lambda s, p: (PP.PUBLICO_COM_DOCS, arv))
     m = json.loads((nav.capturar("080002/000001/2026", {}, tmp_path) / "manifest.json").read_text())
     assert [d.get("restrito") for d in m["docs"]] == [True, None]
+
+
+def test_documento_que_nao_veio_leva_o_motivo(tmp_path):
+    """26/12/2026: 288 documentos de 165 processos dados por perdidos sem motivo; a pública abria o link e devolvia 0 byte."""
+    import json
+    arv = PP.ler_arvore(_pagina(*[_LINHA.format(c="Clara", doc=_LINK.format(n=n), tipo="Ordem") for n in ("111", "222", "333")],
+                                _LINHA.format(c="Clara", doc="SEI-080007/001406/2024", tipo="Administrativo")))
+    corpos = iter([b"%PDF-1.4 a", b"", OSError("rede caiu")])
+
+    def baixar(_u):
+        c = next(corpos)
+        if isinstance(c, Exception):
+            raise c
+        return c
+    nav = PP.NavegadorPublico(sessao=object(), baixar=baixar, consultar_fn=lambda s, p: (PP.PUBLICO_COM_DOCS, arv))
+    docs = json.loads((nav.capturar("080002/000001/2026", {}, tmp_path) / "manifest.json").read_text())["docs"]
+    assert [d.get("motivo") for d in docs[:3]] == [None, PP.VAZIO, "OSError: rede caiu"]
+    assert docs[3]["motivo"].startswith("não tentado")           # não conta como tentativa em `irrecuperaveis`

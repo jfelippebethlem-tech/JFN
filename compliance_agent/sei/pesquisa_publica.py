@@ -158,6 +158,7 @@ def consultar(sessao, processo: str) -> tuple[str, Arvore | None]:
 # ── a pesquisa pública como NAVEGADOR do E2/E3 (mesma interface do NavegadorSEI: arvore / capturar) ─────────────────
 VIA = "pesquisa_publica"
 VIA_CONFERENCIA = "conferencia_autenticidade"
+VAZIO = "a pesquisa pública abriu o link e devolveu 0 byte"      # HTTP 200 vazio; lido ao vivo em 360018/001916/2026, 26/12/2026
 
 
 def _doc_arvore(d: Documento, pares: dict[str, str] | None = None) -> dict:
@@ -239,14 +240,18 @@ class NavegadorPublico:
         for i, x in enumerate(docs):
             idd = x["id_documento"]
             ok, nome, v = False, "", None
+            # 26/12/2026: sem motivo escrito, 288 documentos de 165 processos foram dados por perdidos sem ninguém saber por quê
+            motivo = "não tentado: a pesquisa pública lista o documento sem link"
             if i in manter:
                 v = "delta_guardado"
             elif x["u"] or x.get("crc"):
                 via_doc = VIA if x["u"] else VIA_CONFERENCIA
+                motivo = VAZIO if x["u"] else "a Conferência de Autenticidade não confirmou o par"
                 try:
                     corpo = pegar(baixar, x["u"]) if x["u"] else self._original(processo, x)
                 except (OSError, RuntimeError, ValueError) as e:      # rede: o documento fica omitido (recaptura)
                     corpo, v = b"", f"falhou: {type(e).__name__}"
+                    motivo = f"{type(e).__name__}: {str(e)[:120]}"
                 if corpo:
                     nome = f"{i:03d}{'.pdf' if corpo[:4] == b'%PDF' else '.html'}"
                     (outdir / nome).unlink(missing_ok=True)      # cópia unida por hardlink: nunca regravar no lugar
@@ -256,7 +261,8 @@ class NavegadorPublico:
                 else:
                     falhas += 1
             manifest.append({"i": i, "arquivo": nome, "titulo": x["t"], "contexto": "", "url": x["u"],
-                             "id_documento": idd, "ok": ok, **({"via": v} if v else {}), **({"restrito": True} if x.get("restrito") else {})})
+                             "id_documento": idd, "ok": ok, **({} if ok or i in manter else {"motivo": motivo}),
+                             **({"via": v} if v else {}), **({"restrito": True} if x.get("restrito") else {})})
         donos_p.write_text(json.dumps(donos), encoding="utf-8")
         (outdir / "manifest.json").write_text(json.dumps({
             "processo": processo, "total_arvore": len(docs), "completo": falhas == 0 and processo not in self._parciais,
