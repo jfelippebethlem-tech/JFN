@@ -120,3 +120,14 @@ def test_hora_colada_na_data_nao_e_valor_e_valor_de_verdade_fica():
     assert valores("total 2026,12") == ["2026.12"] and valores("total 2026,12:54") == ["2026.12"]
     assert valores("em 21/05/2026,12 pago") == ["2026.12"] and valores("21/05/2026,45:10") == ["2026.45"]
     assert valores("21/05/2026 R$ 2.758,85") == ["2758.85"]
+
+
+@pytest.mark.parametrize("tolerante", [False, True])
+def test_valor_seguido_de_virgula_de_pontuacao_e_extraido(tolerante):
+    v = [n["norma"] for n in P.extrair("NF de R$ 99,10, emitida; R$ 1.234,56, e 10,50, 20,30", tolerante=tolerante) if n["tipo"] == "valor"]
+    assert v == ["99.10", "1234.56", "10.50", "20.30"]
+
+
+@pytest.mark.parametrize("texto", ["matriz 12,34,56", "1.234,56,78", "10,20.5", "em 21/05/2026,12:54", "09 jun 2026,19:53:18", "7,5, 8,", "0,00, pago"])
+def test_virgula_colada_a_digito_continua_fora(texto):
+    assert not [n for n in P.extrair(texto) if n["tipo"] == "valor"]
