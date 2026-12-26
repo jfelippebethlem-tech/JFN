@@ -358,6 +358,21 @@ def test_sem_cota_no_meio_nao_grava_laudo_e_retoma_sem_pagar_de_novo(pg, tmp_pat
     assert P.laudo_vigente(pg, PROC)["laudo"]["cobertura"]["fatias_validas"] == n
 
 
+@precisa_pg
+@pytest.mark.parametrize("ruins,invalidas,chamadas", [(1, 0, 2), (2, 1, 2)])
+def test_resposta_ilegivel_e_perguntada_mais_uma_vez(pg, tmp_path, monkeypatch, ruins, invalidas, chamadas):
+    """26/12/2026: 39 laudos vigentes com 46 partes sem resposta legível, declaradas não lidas e nunca perguntadas de novo."""
+    _acervo(tmp_path, monkeypatch, [("Atesto (1000002)", "Atesto que os serviços foram prestados no mês, conforme a medição. " * 5)])
+    bom, n = _Juiz(), []
+
+    def juiz(*a):
+        n.append(1)
+        r = bom(*a)
+        return P.Julgamento(texto="não consegui {", motor=r.motor) if len(n) <= ruins else r
+    P.periciar(pg, PROC, juiz, fatos=[], ob_paga=None, cnpj="11222333000181")
+    assert len(n) == chamadas and P.laudo_vigente(pg, PROC)["laudo"]["cobertura"]["fatias_invalidas"] == invalidas
+
+
 def test_sinais_do_e10_entram_como_contexto_nao_citavel(tmp_path, monkeypatch):
     p = _prep(tmp_path, monkeypatch)
     sinais = [{"detector": "e10.ob_paga_acima_liquidado", "resumo": "Achados a destacar: T07-DUPLICIDADE-COMP"}]

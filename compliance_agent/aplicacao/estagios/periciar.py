@@ -1998,6 +1998,9 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
         base["fatias_julgadas_agora"] += 1
         motor = r.motor
         c = interpretar(r.texto, p, f, ob_paga=ob_paga)
+        if c is None and pre is None and (r2 := juiz(sis, instr + regua, f.documentos)) is not None:
+            # 26/12/2026: 39 laudos vigentes fecharam com 46 partes sem resposta legível, e nada as perguntava de novo
+            r, motor, c = r2, r2.motor, interpretar(r2.texto, p, f, ob_paga=ob_paga)
         if c is None:
             invalidas.append(f)
             continue
