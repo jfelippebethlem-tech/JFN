@@ -177,3 +177,12 @@
    nota: 'Guerreiro, UPA Realengo, só os 5 primeiros dias: o contrato 439/2024 foi assinado em 14/11/2024 por um ano, e o termo começa em 09/11/2025. Parte dos dias sobrepostos, por proporção: R$ 78.263,89. Datas pelo extrato do Diário; falta ler os autos do contrato.'}
 - {regra: contrato_paralelo, processos: [080002/028472/2025, 080002/028938/2025], resultado: confirmado, em: 2026-12-26,
    nota: 'Guerreiro, UPAs Copacabana e Niterói, só os 3 primeiros dias: o contrato 364/2024 foi assinado em 07/10/2024 por 12 meses, e os termos começam em 04/10/2025. Parte dos dias sobrepostos, por proporção: R$ 100.414,21. Datas pelo extrato do Diário; falta ler os autos do contrato.'}
+- regra: contrato_paralelo
+  processos: ["080002/022064/2026"]
+  resultado: confirmado
+  em: 2026-12-26
+  nota: >-
+    4ID no HTO Baixada: o contrato emergencial 114/2025 (radiologia, lote 06, R$ 4.850.116,92, SEI-080002/012018/2024) valeu de 03/07/2025 a
+    03/07/2026 (doc 104415662), e a minuta retificada (doc 101136712, cláusula 2.2) veda a prorrogação e a recontratação da empresa. O termo cobre julho de
+    2026 inteiro: os primeiros dias com contrato em vigor e o resto depois do vencimento. A empresa seguiu na unidade por termo em agosto (025151/2026),
+    setembro (028718/2026) e outubro (033064/2026). O contrato assinado (doc 103633903) está sem texto: conferir se a cláusula 2.2 foi mantida.
