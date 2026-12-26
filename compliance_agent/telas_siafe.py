@@ -99,13 +99,13 @@ def _ler_tela(texto: str, t: Tela, titulo: str) -> None:
         t.fatos.append({"tipo": tipo, "valor": valor, "descricao": desc, "citacao": cit, "inicio": t.inicio + a,
                         "fim": t.inicio + a + len(cit)})
 
-    m = re.search(rf"(?:^|\n)(?P<ug>\d{{6}}) ?- [^\n]*\n(?:[^\n]*\n){{0,3}}?\s*(?P<n>{_DOC.format(t=t.tipo)})\s+(?P<d>{_DIA})", corpo[:1500])
+    m = re.search(rf"(?:^|\n)(?P<ug>(?:\d ?){{6}}) ?- [^\n]*\n(?:[^\n]*\n){{0,3}}?\s*(?P<n>{_DOC.format(t=t.tipo)})\s+(?P<d>{_DIA})", corpo[:1500])
     m = m or re.search(rf"\n(?P<ug>\d{{6}}) ?- [^\n]*?\s(?P<n>{_DOC.format(t=t.tipo)})\s+(?P<d>{_DIA})", corpo[:1500])
     if not m:
         return
-    num, de = m["n"], f"{nome} {m['n']}"
-    grava("numero", t.tipo.lower(), num, f"{titulo} nº {num}, UG {m['ug']}", m.start("ug"), m.end("n"))
-    t.campos["ug"] = m["ug"]
+    num, de, ug = m["n"], f"{nome} {m['n']}", m["ug"].replace(" ", "")
+    grava("numero", t.tipo.lower(), num, f"{titulo} nº {num}, UG {ug}", m.start("ug"), m.end("n"))
+    t.campos["ug"] = ug
 
     def data(campo: str, s: str, desc: str, a: int, b: int) -> None:
         if d := _dia(s, mes_na_frente):
@@ -117,7 +117,7 @@ def _ler_tela(texto: str, t: Tela, titulo: str) -> None:
     cab = corpo[ini:corte.start() if corte else ini + 900]
     ok_valor = False
     if t.tipo == "NL":
-        if v := re.search(rf"Valor Bruto\s+Valor L\S+quido\s+(?P<b>{_REAIS})\s+(?P<l>{_REAIS})", cab):
+        if v := re.search(rf"Valor Bruto\s+Valor L\S+quido\s+(?P<b>-?{_REAIS})\s+(?P<l>-?{_REAIS})", cab):
             grava("valor", "valor", v["b"], f"valor bruto da {de}", ini + v.start(), ini + v.end("b"))
             grava("liquido", "valor", v["l"], f"valor líquido da {de}", ini + v.start(), ini + v.end())
             ok_valor = True
@@ -170,10 +170,54 @@ def _ler_tela(texto: str, t: Tela, titulo: str) -> None:
            lambda r: re.sub(r"\s+", "", r["v"]))
     rotulo(r"\n(?P<r>Observa\S+[ \t]*\n)(?P<v>(?!Emitido|Registro|Impresso)[^\n]+(?:\n(?!Emitido/|Impresso por|Registro de Envio|SIAFE-Rio|Produtos\b)[^\n]+){0,8})",
            "observacao", "objeto", f"observação da {de}", lambda r: "")
+    rotulo(r"\n(?P<r>Emb\. Legal[ \t]*\n)(?P<v>[^\n]+(?:\n(?!Origem|Data Entrega|Local Entrega)[^\n]+){0,8})", "base_legal", "justificativa",
+           f"embasamento legal da {de}", lambda r: "")
     rotulo(r"(?P<r>DOCUMENTO ANULADO EM:?\s*)(?P<v>[^\n]+)", "anulado", "ato", f"anulação da {de}")
     rotulo(rf"\n(?P<r>Emitido/contabilizado por [^\n]+? em\s+)(?P<v>{_DIA})", "contabilizada", "data", f"emissão e contabilização da {de}",
            lambda r: _dia(r["v"], mes_na_frente))
     t.completa = ok_valor and "emissao" in t.campos
+    if t.completa:
+        _sobras(corpo, t)
+
+
+_RX_NUMERO = re.compile(rf"{_REAIS}|(?<![\d/]){_DIA}|(?<![A-Z\d])20\d\d[A-Z]{{2}}\d{{5}}(?!\d)")
+_RX_SECAO = re.compile(r"^(I ?t ?e ?n ?s|Cronograma|Saldo Dota\S+|Documentos Comprobat\S+|Reten\S+|Pagamentos|Detalhamento|Classifica\S+|Produtos|"
+                       r"Registro de Envio|Programa\S+ de Desembolso|Observa\S+|Identifica\S+)[ \t]*$")
+
+
+def _sobras(corpo: str, t: Tela) -> None:
+    """Tabelas da tela (itens, retenções, documentos comprobatórios, cronograma, saldo): cada linha com valor, data ou número de
+    documento que nenhum campo citou entra num bloco literal, com o nome da seção. Assim nada da tela se perde."""
+    coberto = [(f["inicio"] - t.inicio, f["fim"] - t.inicio) for f in t.fatos]
+    ja = {m[0] for a, b in coberto for m in _RX_NUMERO.finditer(corpo[a:b])}
+    secao, bloco, pos = "", None, 0
+
+    def fecha() -> None:
+        nonlocal bloco
+        if bloco and bloco[2]:
+            cit = corpo[bloco[0]:bloco[1]].strip()
+            a = corpo.index(cit, bloco[0])
+            t.fatos.append({"tipo": "valor" if re.search(_REAIS, cit) else "data" if re.search(_DIA, cit) else "objeto", "valor": "",
+                            "descricao": f"{bloco[3] or 'demais campos'} da {_NOME[t.tipo]} {t.campos['numero']}", "citacao": cit,
+                            "inicio": t.inicio + a, "fim": t.inicio + a + len(cit)})
+        bloco = None
+
+    for ln in corpo.splitlines(keepends=True):
+        a, pos = pos, pos + len(ln)
+        limpa = ln.strip()
+        nova = bool(_RX_SECAO.match(limpa))
+        # CPF, cópia apagada e quem imprimiu não entram em citação
+        if nova or "\0" in ln or "\f" in ln or re.search(r"(?<!\d)\d{11}(?!\d)|^Impresso por|SIAFE-Rio", limpa):
+            fecha()
+        if nova:
+            secao = re.sub(r"(?<=\w) (?=\w\b)", "", limpa) if limpa.startswith("I t") else limpa
+        if "\0" in ln or "\f" in ln or re.search(r"(?<!\d)\d{11}(?!\d)|^Impresso por|SIAFE-Rio", limpa) or len(limpa) > 280:
+            continue
+        if bloco and pos - bloco[0] > 290:
+            fecha()
+        falta = any(m[0] not in ja for m in _RX_NUMERO.finditer(ln))
+        bloco = [bloco[0], pos, bloco[2] or falta, secao] if bloco else [a, pos, falta, secao]
+    fecha()
 
 
 def _apagar_copias(texto: str) -> str:

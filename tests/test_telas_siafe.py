@@ -111,3 +111,35 @@ def test_pagina_escrita_varias_vezes_nao_mistura_duas_obs():
     texto = OB[:OB.index("Processo\nSEI")] + "\f" + pagina[:corte] + pagina
     ts = T.telas(texto)
     assert [(t.campos["numero"], t.campos.get("pd")) for t in ts] == [("2025OB00901", "2025PD01005"), ("2025OB00902", "2025PD01006")]
+
+
+def test_tabela_da_tela_entra_inteira_em_bloco_literal():
+    texto = OB.replace("Observação\n", "Retenções\nIRRF TERCEIROS\n1.543,54\nISS\n2025NE00669\n5.145,14\n15/12/2025\nObservação\n")
+    fs = [f for f in T.fatos(texto) if f["descricao"] == "Retenções da ordem bancária 2025OB00901"]
+    assert len(fs) == 1 and all(x in fs[0]["citacao"] for x in ("1.543,54", "5.145,14", "15/12/2025"))
+    assert all(texto[f["inicio"]:f["fim"]] == f["citacao"] and len(f["citacao"]) <= 300 for f in T.fatos(texto))
+
+
+def test_nl_que_reduz_e_ug_com_letras_espacadas():
+    nl = """Governo do Estado do Rio de Janeiro
+Nota de Liquidação
+Identificação
+Unidade Gestora
+Documento
+Emissão
+3 2 4 2 0 0 - F . F I C T I C I O
+2026NL00157
+19/03/26
+Valor Bruto
+Valor Líquido
+0,00
+-360,00
+Tipo de Alteração
+Documento Alterado
+Anulação
+2026NL00130
+Detalhamento
+SIAFE-Rio / SEFAZ-RJ
+"""
+    c, t = _campos(nl)
+    assert t.completa and (c["ug"], c["valor"], c["liquido"], c["alterada"]) == ("324200", "0,00", "-360,00", "2026NL00130")
