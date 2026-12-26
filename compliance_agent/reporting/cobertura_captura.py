@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -85,41 +86,42 @@ def _estado_do_acervo(base: Path) -> dict[str, int]:
     return fora
 
 
+def _resposta_do_sei() -> tuple[dict[str, str], str]:
+    """({16 dígitos: 'aberto' | 'restrito'}, início da janela) do que o SEI respondeu ao E2. Levanta se o PG não responde."""
+    from compliance_agent.evidencias import dsn_vigente
+    from compliance_agent.fluxo import schema
+    from tools.sei_inventario_captura import leitura_nativa
+    pg = schema.conectar_leitura(dsn_vigente())
+    try:
+        return leitura_nativa(pg), str(pg.execute("SELECT min(lida_em) FROM public.arvore_leitura").fetchone()[0] or "")
+    finally:
+        pg.close()
+
+
 def _restricao_por_unidade(caminho: Path, base: Path) -> dict[str, Any]:
-    """Quanto do que a casa TENTOU ler está fora do alcance por nível de acesso — e onde.
+    """Quanto do que a casa TENTOU ler o SEI recusou por nível de acesso — e em que unidade.
 
-    "Nunca tocado" e "tentado e barrado" são cegueiras diferentes, e só a segunda é um limite
-    INSTITUCIONAL: o processo existe, o itkava tem login, e mesmo assim a árvore não abre. O
-    registro de controle (`sei_restritos.json`, alimentado a cada leitura do sweep) confirma
-    RESTRITO só com duas leituras 0-doc de processo que EXISTE no cadastro.
+    "Nunca tocado" e "tentado e barrado" são cegueiras diferentes, e só a segunda é um limite INSTITUCIONAL.
 
-    Medido em 2026-08-04, e a restrição é da UNIDADE, não do processo:
-
-        040014 Fundo Único de Previdência ....  93% restrito  (52 de 56 tentados)
-        260006/080001/260007 Fundo Est. Saúde .  31%–58%
-        080002 Fundação Saúde ................  50%  (130 de 261)
-        270131 / 270003 / 270006 .............  1%–3%
-
-    Metade da Saúde está assim classificada, e a Fundação Saúde é justamente a entidade que paga
-    27% de tudo por TAC/indenização. Isso não é achado contra ninguém — é o tamanho do que a casa
-    NÃO pode afirmar hoje.
-
-    ATRIBUIÇÃO HONESTA, e a casa tem regra sobre isto: **nunca culpar acesso**. O número acima é a
-    classificação do REGISTRO DE CONTROLE (`sei_restritos`), que marca RESTRITO quando a árvore não
-    abre em duas leituras de um processo que existe no cadastro — inclusive depois de o sweep
-    tentar o caminho *cracked*. É evidência consistente de nível de acesso restrito do PROCESSO
-    (sigilo), não de falta de permissão da nossa conta: processos ostensivos das MESMAS unidades
-    abrem normalmente, e é isso que faz o percentual variar de 1% a 93% entre unidades. Confirmar
-    por amostra com o leitor canônico (`tools/sei_consultar`) antes de qualquer afirmação externa.
+    26/12/2026: só conta a recusa LITERAL do SEI ao E2 («Unidade atual não possui acesso…»), o mesmo critério de
+    `tools/sei_inventario_captura.marca_de_sigilo`. Até aqui valia o registro antigo (`data/sei_restritos.json`), que marcava
+    RESTRITO quando a árvore não abria em duas leituras: de 2.421 marcas confirmadas e recentes, 55 têm recusa do SEI, 253 têm
+    árvore lida e 2.113 não têm prova. Marca sem recusa não é acesso negado: sai em `a_reconferir`.
+    PG fora do ar = INDISPONÍVEL, nunca o número antigo no lugar.
     """
     fora: dict[str, Any] = {"disponivel": False}
-    reg_path = base.parent / "sei_restritos.json"
     try:
-        reg = json.loads(reg_path.read_text(encoding="utf-8"))
+        nativa, desde = _resposta_do_sei()
+    except Exception as exc:  # noqa: BLE001 — sem o PG não se afirma restrição nenhuma
+        return {**fora, "motivo": f"a leitura do SEI (E2) não respondeu: {type(exc).__name__}"}
+    if not nativa:
+        return fora
+    try:
+        reg = json.loads((base.parent / "sei_restritos.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return fora
-    if not isinstance(reg, dict) or not reg:
-        return fora
+        reg = {}
+    marcas = {re.sub(r"\D", "", str(e.get("numero") or "")) for e in (reg.values() if isinstance(reg, dict) else ())
+              if isinstance(e, dict) and e.get("status") in ("RESTRITO", "RESTRITO?")} - {""}
 
     nomes: dict[str, str] = {}
     valores: dict[str, float] = {}
@@ -153,15 +155,11 @@ def _restricao_por_unidade(caminho: Path, base: Path) -> dict[str, Any]:
 
     por: dict[str, dict[str, int]] = {}
     total = restritos = 0
-    for e in reg.values():
-        if not isinstance(e, dict):
-            continue
-        st = str(e.get("status") or "")
-        pre = str(e.get("prefixo") or "?")
-        d = por.setdefault(pre, {"lidos": 0, "restritos": 0})
+    for proc, resposta in nativa.items():
+        d = por.setdefault(proc[:6], {"lidos": 0, "restritos": 0})
         d["lidos"] += 1
         total += 1
-        if st in ("RESTRITO", "RESTRITO?"):
+        if resposta == "restrito":
             d["restritos"] += 1
             restritos += 1
     # PERCENTUAL SEM DINHEIRO ENGANA. Medido em 2026-08-04: a unidade que lidera a restrição
@@ -176,18 +174,13 @@ def _restricao_por_unidade(caminho: Path, base: Path) -> dict[str, Any]:
         for ug, d in por.items() if d["lidos"] >= 20 and d["restritos"]
     ]
     unidades.sort(key=lambda u: u["valor_sob_restricao"], reverse=True)
-    # A JANELA IMPORTA. O registro de controle começou em 2026-07-14; o progresso do sweep conhece
-    # 9.112 processos tentados no total. Dizer "dos processos que o sweep tentou ler" sobre 1.268
-    # sugeriria que essa é a experiência inteira da casa — não é, é a parte com veredito
-    # registrado. O campo declara o começo da janela para que o cartão possa dizê-lo.
-    desde = min((str(e.get("primeira") or "") for e in reg.values()
-                 if isinstance(e, dict) and e.get("primeira")), default="")
+    # A JANELA IMPORTA: a conta é do que o E2 leu desde `desde`, não da experiência inteira da casa.
     return {"disponivel": True, "processos_tentados": total, "restritos": restritos,
-            "desde": desde[:10],
+            "desde": desde[:10], "a_reconferir": len(marcas - set(nativa)),
             "pct": round(100 * restritos / total, 1) if total else None,
             "por_unidade": unidades[:8],
             "nota_valor": ("`valor_sob_restricao` é RATEIO PROPORCIONAL: o valor pago da unidade "
-                           "multiplicado pela fração de processos classificados como restritos. "
+                           "multiplicado pela fração de processos que o SEI recusou. "
                            "Supõe que o processo barrado vale a média da unidade, o que não se "
                            "sabe — serve para ordenar o ponto cego por relevância, nunca para "
                            "ser citado como quantia."),

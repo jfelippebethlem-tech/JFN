@@ -15,18 +15,31 @@ estão como RESTRITO/RESTRITO?, e a restrição é da UNIDADE, não do processo:
 
 Metade da Saúde está fora de alcance — e a Fundação Saúde é justamente a entidade que paga 27% de
 tudo por TAC/indenização (R$ 2,81 bi).
+
+26/12/2026: aqueles números eram do registro antigo, que não prova restrição (2.113 de 2.421 marcas sem recusa do SEI). A conta
+passou a ser a resposta do SEI ao E2; os testes abaixo valem para ela.
 """
 import json
 import sqlite3
 
+import pytest
+
 from compliance_agent.reporting import cobertura_captura as C
+
+RESPOSTA = {}
+
+
+@pytest.fixture(autouse=True)
+def _sei_ao_e2(monkeypatch):
+    RESPOSTA.clear()
+    monkeypatch.setattr(C, "_resposta_do_sei", lambda: (dict(RESPOSTA), "2026-11-26 00:00"))
 
 
 def _ambiente(tmp_path, registro, com_ob=True):
     (tmp_path / "data").mkdir(exist_ok=True)
     acervo = tmp_path / "data" / "sei_arquivo"
     acervo.mkdir()
-    (tmp_path / "data" / "sei_restritos.json").write_text(json.dumps(registro), encoding="utf-8")
+    RESPOSTA.update(registro)
     db = tmp_path / "data" / "c.db"
     con = sqlite3.connect(db)
     con.execute("CREATE TABLE ordens_bancarias (numero_sei TEXT, ug_nome TEXT, valor REAL, ug_codigo TEXT)")
@@ -43,12 +56,7 @@ def _ambiente(tmp_path, registro, com_ob=True):
 
 
 def _registro(n_restritos, n_ok, prefixo="040014"):
-    r = {}
-    for i in range(n_restritos):
-        r[f"r{i}"] = {"prefixo": prefixo, "status": "RESTRITO"}
-    for i in range(n_ok):
-        r[f"o{i}"] = {"prefixo": prefixo, "status": "OK"}
-    return r
+    return {f"{prefixo}{i:06d}2024": "restrito" if i < n_restritos else "aberto" for i in range(n_restritos + n_ok)}
 
 
 def test_a_restricao_e_medida_e_nomeada_por_unidade(tmp_path):
@@ -64,13 +72,24 @@ def test_a_restricao_e_medida_e_nomeada_por_unidade(tmp_path):
     assert round(u["valor_sob_restricao"]) == round(3_000.0 * 52 / 56)
 
 
-def test_RESTRITO_interrogacao_conta_como_fora_de_alcance(tmp_path):
-    """Uma leitura já é porta fechada para efeito de cobertura — o que a segunda decide é se a
-    marca vira definitiva para o sweep, não se a casa conseguiu ler."""
-    reg = _registro(0, 2)
-    reg["x"] = {"prefixo": "040014", "status": "RESTRITO?"}
-    db, acervo = _ambiente(tmp_path, reg)
-    assert C.medir(db=db, acervo=acervo)["restricao"]["restritos"] == 1
+def test_marca_antiga_sem_recusa_do_sei_e_a_reconferir_e_nao_restricao(tmp_path):
+    """26/12/2026: das 2.421 marcas que barravam pedido, 55 tinham a recusa do SEI e 253 já tinham árvore lida."""
+    db, acervo = _ambiente(tmp_path, {"0400140000012024": "aberto", "0400140000022024": "restrito"})
+    (tmp_path / "data" / "sei_restritos.json").write_text(json.dumps({
+        str(n): {"numero": f"SEI-040014/00000{n}/2024", "status": st} for n, st in
+        ((1, "RESTRITO"), (2, "RESTRITO"), (3, "RESTRITO"), (4, "RESTRITO?"), (5, "OK"))}), encoding="utf-8")
+    r = C.medir(db=db, acervo=acervo)["restricao"]
+    assert (r["processos_tentados"], r["restritos"], r["a_reconferir"]) == (2, 1, 2)
+
+
+def test_pg_fora_do_ar_nao_vira_numero_antigo(tmp_path, monkeypatch):
+    db, acervo = _ambiente(tmp_path, _registro(30, 5))
+
+    def cai():
+        raise ConnectionError("sem PG")
+    monkeypatch.setattr(C, "_resposta_do_sei", cai)
+    r = C.medir(db=db, acervo=acervo)["restricao"]
+    assert r["disponivel"] is False and "restritos" not in r and "ConnectionError" in r["motivo"]
 
 
 def test_unidade_com_poucos_processos_nao_entra_no_ranking(tmp_path):
@@ -106,16 +125,7 @@ def test_ordena_pela_RELEVANCIA_do_ponto_cego_nao_pelo_percentual():
     tmp = _P(tempfile.mkdtemp())
     (tmp / "data").mkdir()
     acervo = tmp / "data" / "sei_arquivo"; acervo.mkdir()
-    reg = {}
-    for i in range(52):
-        reg[f"a{i}"] = {"prefixo": "040014", "status": "RESTRITO"}
-    for i in range(4):
-        reg[f"b{i}"] = {"prefixo": "040014", "status": "OK"}
-    for i in range(130):
-        reg[f"c{i}"] = {"prefixo": "080002", "status": "RESTRITO"}
-    for i in range(131):
-        reg[f"d{i}"] = {"prefixo": "080002", "status": "OK"}
-    (tmp / "data" / "sei_restritos.json").write_text(json.dumps(reg), encoding="utf-8")
+    RESPOSTA.update(_registro(52, 4) | _registro(130, 131, "080002"))
     db = tmp / "data" / "c.db"
     con = _s.connect(db)
     con.execute("CREATE TABLE ordens_bancarias (numero_sei TEXT, ug_nome TEXT, valor REAL, ug_codigo TEXT)")

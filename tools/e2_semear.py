@@ -31,7 +31,6 @@ import json
 import math
 import sqlite3
 import sys
-from datetime import datetime
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -59,32 +58,10 @@ def filas_antigas(pasta: Path = RAIZ / "data") -> dict[str, set[str]]:
     return out
 
 
-DIAS_RECONFERIR_RESTRITO = 90        # a mesma janela do sei_sweep (_DIAS_RECONFERIR_RESTRITO): a marca expira
-
-
-def restritos_confirmados(pasta: Path = None, agora: datetime | None = None) -> set[str]:
-    """Processos com RESTRITO **confirmado** (duas leituras 0-doc de processo que existe) visto há menos de 90 dias, no
-    registro do sei_sweep (data/sei_restritos.json) — regra portada (26/11/2026: na religação 14 de ~30 árvores
-    semeadas eram restritas). `RESTRITO?` (uma leitura só) volta à fila; registro ilegível = nenhum excluído."""
-    from compliance_agent.dominio import processo_id as PI
-    agora = agora or datetime.now()
-    try:
-        reg = json.loads(((pasta or RAIZ / "data") / "sei_restritos.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return set()
-    out = set()
-    for e in reg.values() if isinstance(reg, dict) else []:
-        # marca herdada (`seed`) tem zero leituras: em 26/12/2026, 7 de 17 dessas abriram, com 1.573 peças; não barra o pedido
-        if not isinstance(e, dict) or e.get("status") != "RESTRITO" or int(e.get("n_leituras") or 0) < 2:
-            continue
-        try:
-            visto = datetime.fromisoformat(str(e.get("ultima") or "").replace(" ", "T"))
-        except ValueError:
-            continue
-        k = PI.chave_processo(str(e.get("numero") or ""))
-        if k and (agora - visto).days < DIAS_RECONFERIR_RESTRITO:
-            out.add(k)
-    return out
+# 26/12/2026: o registro antigo (data/sei_restritos.json) deixou de barrar o pedido. Ele marcava RESTRITO quando a árvore não abria
+# em duas leituras, e só a recusa do SEI prova restrição: das 2.421 marcas que barravam, 55 tinham recusa, 253 já tinham árvore
+# lida e 2.113 não tinham prova (907 com OB paga, R$ 3.985.966.975,54). O recusado de fato tem job `arvore:` em quarentena, e
+# `ja_tem` o deixa de fora.
 
 
 def ja_tem(con_pg, legado: bool = True) -> set[str]:
@@ -267,7 +244,7 @@ def _main_tac(a) -> int:
     con = fila.conectar()
     fonte = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True)
     try:
-        fora = ja_tem(con, legado=False) | restritos_confirmados()
+        fora = ja_tem(con, legado=False)
         if a.origens:
             alvos, origem, nome, alto = origens_sem_job(con, fora), "origem_da_pericia", "origem citada em laudo", 0.0
         else:
@@ -317,10 +294,9 @@ def main(argv: list[str] | None = None) -> int:
         familia = {f: pai for f, pai in familia_dos_urgentes(lentes_res).items() if pai in nativos}
         lentes_res = com_familia(lentes_res, familia)
         extras.update(extras_urgentes(lentes_res))
-        restritos = restritos_confirmados()
-        excluir = ja_tem(pg) | restritos
+        excluir = ja_tem(pg)
         escolhidos = selecionar(fonte, excluir, a.teto, extras, lentes_res,
-                                excluir_urgente=ja_tem(pg, legado=False) | restritos, familia=set(familia))
+                                excluir_urgente=ja_tem(pg, legado=False), familia=set(familia))
     finally:
         fonte.close()
         if pg is not None:
