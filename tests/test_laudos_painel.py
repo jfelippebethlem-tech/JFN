@@ -138,7 +138,7 @@ def test_valor_contestado_pela_conferencia_sai_marcado_na_ficha():
 
     class Con(_Con):
         def execute(self, sql, par=()):
-            if "l.laudo->'eixos'" in sql:
+            if "l.laudo->'eixos', c.resposta" in sql:
                 self.r = []
                 return self
             if "c.resposta" in sql:
@@ -161,7 +161,7 @@ def test_achado_derrubado_na_conferencia_sai_marcado_na_ficha():
 
     class Con(_Con):
         def execute(self, sql, par=()):
-            if "l.laudo->'eixos'" in sql:
+            if "l.laudo->'eixos', c.resposta" in sql:
                 self.r = []
                 return self
             if "c.resposta" in sql:
