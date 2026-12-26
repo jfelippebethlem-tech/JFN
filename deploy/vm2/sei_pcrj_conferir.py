@@ -26,7 +26,7 @@ from playwright.async_api import Error as PlaywrightError
 
 import sei_pcrj_criterio as C
 import sei_pcrj_sweep as S
-from ocr_integral import ocr_pdf
+from ocr_integral import INCOMPLETO, PRAZO_S, faltou_tempo, ocr_pdf
 
 PARES = Path.home() / "shared-brain" / "sei_pcrj_crc_pares.txt"
 CONFERIR = (f"{S.BASE}/sei/controlador_externo.php?acao=documento_conferir"
@@ -48,7 +48,7 @@ def _html_para_texto(html: str) -> str:
     return re.sub(r"[ \t\r\f\v]+", " ", re.sub(r"\n\s*\n+", "\n", t)).strip()
 
 
-def _pdf_para_texto(dados: bytes) -> str:
+def _pdf_para_texto(dados: bytes, prazo_s: float = PRAZO_S) -> str:
     with tempfile.NamedTemporaryFile(suffix=".pdf", delete=True) as f:
         f.write(dados)
         f.flush()
@@ -57,15 +57,15 @@ def _pdf_para_texto(dados: bytes) -> str:
         if len(texto) >= 40:
             return texto
         # sem camada de texto → OCR (tesseract já está na VM-2 pelo captcha)
-        return ocr_pdf(f.name) or texto
+        return ocr_pdf(f.name, prazo_s) or texto
 
 
-def extrair_texto(content_type: str, dados: bytes) -> str:
+def extrair_texto(content_type: str, dados: bytes, prazo_s: float = PRAZO_S) -> str:
     """HTML nativo do SEI → texto; PDF (anexo externo) → pdftotext. O erro da nota
     `integras-pcrj-tres-portas-uma-aberta` foi ler HTML como PDF: aqui o content-type manda."""
     ct = (content_type or "").lower()
     if "pdf" in ct or dados[:5] == b"%PDF-":
-        return _pdf_para_texto(dados)
+        return _pdf_para_texto(dados, prazo_s)
     if "html" in ct or b"<html" in dados[:2000].lower():
         return _html_para_texto(dados.decode("utf-8", "replace"))
     return ""
@@ -92,7 +92,7 @@ _PAR_NAO_CONFERE = ("nao confere", "nao encontrado", "invalid")
 
 
 async def conferir(page, verificador: str, crc: str, *, max_captchas: int = 8,
-                   max_sem_prova: int = C.MAX_SEM_PROVA, diag=None) -> dict:
+                   max_sem_prova: int = C.MAX_SEM_PROVA, diag=None, prazo_ocr=lambda: PRAZO_S, rodada_s: float = 0) -> dict:
     """Critério POSITIVO (sei_pcrj_criterio): 'download do documento' prova o par; a mensagem de par
     que não confere prova o contrário. Sem nenhum dos dois e sem a frase de captcha errado =
     INDETERMINADO: retenta com captcha novo e, esgotado, devolve 'indeterminado: …' (o par volta)."""
@@ -130,11 +130,12 @@ async def conferir(page, verificador: str, crc: str, *, max_captchas: int = 8,
         ct = resp.headers.get("content-type", "")
         cd = resp.headers.get("content-disposition", "")
         m = re.search(r'filename="?([^";]+)', cd)
-        texto = extrair_texto(ct, dados)
+        prazo = prazo_ocr()                       # o que resta da rodada: o processo é morto pouco depois dela, antes de gravar
+        texto = extrair_texto(ct, dados, prazo)
         if diag:
             diag(f"{verificador}/{crc}: {resp.status} {ct.split(';')[0]} {len(dados)} B → {len(texto)} chars")
         return {"arquivo": m.group(1) if m else None, "content_type": ct.split(";")[0],
-                "n_bytes": len(dados), "texto": texto, "assinantes": _assinantes(txt),
+                "n_bytes": len(dados), "texto": texto, "erro": INCOMPLETO if faltou_tempo(texto, prazo, rodada_s) else None, "assinantes": _assinantes(txt),
                 "captcha_tentativas": lido}
     return {"erro": "captcha não resolvido", "captcha_tentativas": max_captchas}
 
@@ -181,7 +182,8 @@ async def lote(maxn: int, segundos: int) -> dict:
             if time.time() - ini > segundos:
                 break
             try:
-                r = await asyncio.wait_for(conferir(pg, v, c, diag=lambda m: print("  " + m, flush=True)), 300)
+                r = await asyncio.wait_for(conferir(pg, v, c, diag=lambda m: print("  " + m, flush=True), rodada_s=segundos,
+                                                    prazo_ocr=lambda: max(0.0, ini + segundos - time.time())), 300)
             except (PlaywrightError, OSError, asyncio.TimeoutError, subprocess.SubprocessError) as e:  # um par não derruba o lote
                 r = {"erro": f"{type(e).__name__}: {str(e)[:150]}"}
             gravar(con, v, c, proc, r)

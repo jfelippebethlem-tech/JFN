@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 PRAZO_S = 3600          # por documento
+INCOMPLETO = "OCR parcial por falta de tempo"      # erro gravado: o documento volta à fila, depois dos nunca tentados
 
 
 def total_paginas(pdf: Path | str) -> int:
@@ -36,18 +37,25 @@ def _pagina(pdf: Path | str, n: int) -> str | None:
     return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else None
 
 
+def faltou_tempo(texto: str | None, prazo_s: float, rodada_s: float) -> bool:
+    """Leitura parcial que começou com menos de meia rodada: vale tentar de novo com mais tempo. Se já teve meia rodada ou mais, fica
+    como está (declarada PARCIAL), senão o documento gigante voltaria toda noite."""
+    return prazo_s < rodada_s / 2 and (texto or "").startswith("[OCR PARCIAL")
+
+
 def ocr_pdf(pdf: Path | str, prazo_s: float = PRAZO_S) -> str:
-    """'' quando nada foi lido; senão `[OCR N pág.]` ou `[OCR PARCIAL: lidas N de T páginas; faltam …]` e o texto."""
+    """'' quando nenhuma página tem texto; senão `[OCR N pág.]` ou `[OCR PARCIAL: lidas N de T páginas; faltam …]` e o texto."""
     total, fim = total_paginas(pdf), time.monotonic() + prazo_s
-    lidas, faltam = [], []
+    lidas, faltam, sem_tempo = [], [], False
     for n in range(1, total + 1):
-        t = _pagina(pdf, n) if time.monotonic() < fim else None
+        sem_tempo = sem_tempo or time.monotonic() >= fim
+        t = None if sem_tempo else _pagina(pdf, n)
         if t is None:
             faltam.append(n)
         else:
             lidas.append(t)
     texto = "\n".join(lidas).strip()
-    if len(texto) < 40:
+    if len(texto) < 40 and not sem_tempo:
         return ""
     cab = f"[OCR {total} pág.]" if not faltam else (
         f"[OCR PARCIAL: lidas {len(lidas)} de {total} páginas; faltam {', '.join(map(str, faltam[:20]))}{'…' if len(faltam) > 20 else ''}]")

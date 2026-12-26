@@ -2,6 +2,7 @@
 
     python -m tools.reavaliar_alertas_teto              # ensaio: consulta a folha (1 por vez), guarda as verbas e conta; não grava alerta
     python -m tools.reavaliar_alertas_teto --aplicar    # grava, com cópia dos alertas antes
+    python -m tools.reavaliar_alertas_teto --refazer    # régua mudou: refaz os já reavaliados com as verbas guardadas no alerta, sem consultar
 
 Retomável: as verbas lidas ficam em data/teto_reavaliacao/verbas.jsonl e não são pedidas de novo. Idempotente: alerta com
 `reavaliado_teto` nas evidências não volta. Só mexe em alerta «novo»: o que alguém já decidiu fica. Nada se apaga — o que cabe no teto vira
@@ -16,7 +17,7 @@ import re
 import sqlite3
 import time
 
-from compliance_agent.acima_do_teto import avaliar_com_contracheque, teto_da_competencia, texto_alerta
+from compliance_agent.acima_do_teto import avaliar_com_contracheque, meses_antes, teto_da_competencia, texto_alerta
 from compliance_agent.collectors.arquivos import dir_dados, gravar_atomico
 from compliance_agent.collectors.folha_estado import contracheque
 
@@ -24,19 +25,36 @@ PAUSA_S = 0.5
 FALHAS_SEGUIDAS = 5            # fonte fora do ar: para, em vez de rotular todo mundo «a conferir»
 
 
-def pendentes(con: sqlite3.Connection) -> list[dict]:
+_NOSSOS = ("Remuneração acima do teto — ", "Remuneração a conferir com o teto — ", "Remuneração dentro do teto em ")
+
+
+def _vizinhos(con: sqlite3.Connection, nome: str, matricula: str | None, comp: str) -> list[float]:
+    if not matricula:
+        return []
+    meses = meses_antes(comp)
+    return [r[0] for r in con.execute(
+        f"SELECT max(remuneracao_bruta) FROM registros_folha WHERE nome = ? AND matricula = ? AND fonte = 'gesperj_estado' "
+        f"AND competencia IN ({','.join('?' * len(meses))}) GROUP BY competencia", (nome, matricula, *meses))]
+
+
+def pendentes(con: sqlite3.Connection, refazer: bool = False) -> list[dict]:
     con.row_factory = sqlite3.Row
     out = []
-    for a in con.execute("SELECT * FROM alertas WHERE titulo LIKE 'Remuneração acima do teto — %' AND status = 'novo' ORDER BY id"):
+    filtro = ("(" + " OR ".join(f"titulo LIKE '{t}%'" for t in _NOSSOS) + ") AND status IN ('novo', 'descartado')" if refazer
+              else "titulo LIKE 'Remuneração acima do teto — %' AND status = 'novo'")
+    for a in con.execute(f"SELECT * FROM alertas WHERE {filtro} ORDER BY id").fetchall():
         ev = json.loads(a["evidencias"] or "{}")
         comp = re.search(r"em (\d{4}-\d{2})", a["descricao"] or "")
-        if ev.get("reavaliado_teto") or not comp:
+        if not comp or bool(ev.get("reavaliado_teto") and ev.get("contracheque")) != refazer:
+            continue
+        if a["status"] == "descartado" and not a["titulo"].startswith(_NOSSOS[2]):      # descartado por alguém, não por esta régua
             continue
         regs = con.execute("SELECT DISTINCT matricula, remuneracao_bruta FROM registros_folha WHERE nome = ? AND competencia = ? "
                            "AND fonte = 'gesperj_estado' AND abs(remuneracao_liquida - ?) < 0.01",
                            (ev.get("nome"), comp[1], ev.get("remuneracao") or 0)).fetchall()
-        unico = len(regs) == 1                               # homônimo com o mesmo líquido: não dá para saber de quem é
+        unico = len(regs) == 1                                # homônimo com o mesmo líquido: não dá para saber de quem é
         out.append({"alerta": dict(a), "ev": ev, "comp": comp[1], "matricula": regs[0][0] if unico else None,
+                    "vizinhos": _vizinhos(con, ev.get("nome"), regs[0][0] if unico else None, comp[1]),
                     "bruto": regs[0][1] if unico else ev.get("remuneracao_bruta")})
     return out
 
@@ -70,7 +88,7 @@ def consultar(itens: list[dict], arq, busca, pausa: float) -> dict[int, list | N
 def decidir(i: dict, folhas: list | None) -> dict:
     """As colunas novas do alerta."""
     ev, comp = i["ev"], i["comp"]
-    cls = avaliar_com_contracheque(i["bruto"] or ev.get("remuneracao") or 0, folhas, teto_da_competencia(comp))
+    cls = avaliar_com_contracheque(i["bruto"] or ev.get("remuneracao") or 0, folhas, teto_da_competencia(comp), i.get("vizinhos"))
     if folhas is None and not cls["acima"]:                   # sem as verbas não se descarta ninguém
         cls = {**cls, "status": "VERIFICAR", "acima": True}
     titulo, desc = texto_alerta(ev["nome"], ev.get("remuneracao") or 0, i["bruto"], comp, cls)
@@ -89,19 +107,23 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--banco", default=str(dir_dados() / "compliance.db"))
     ap.add_argument("--aplicar", action="store_true")
+    ap.add_argument("--refazer", action="store_true")
     a = ap.parse_args(argv)
     con = sqlite3.connect(a.banco if a.aplicar else f"file:{a.banco}?mode=ro", uri=not a.aplicar, timeout=120)
-    itens = pendentes(con)
+    itens = pendentes(con, a.refazer)
     pasta = dir_dados() / "teto_reavaliacao"
     try:
-        lidas = consultar(itens, pasta / "verbas.jsonl", contracheque, PAUSA_S)
+        lidas = ({i["alerta"]["id"]: i["ev"]["contracheque"] for i in itens} if a.refazer
+                 else consultar(itens, pasta / "verbas.jsonl", contracheque, PAUSA_S))
+        # a fonte não respondeu por quem tem matrícula: fica como está e a próxima passada tenta de novo
+        itens = [i for i in itens if lidas.get(i["alerta"]["id"]) or not i["matricula"]]
         novos = [(i, decidir(i, lidas.get(i["alerta"]["id"]))) for i in itens]
         if a.aplicar and novos:
             gravar_atomico(pasta / f"alertas_antes_{time.strftime('%Y%m%d-%H%M%S')}.json",
                            json.dumps([i["alerta"] for i in itens], ensure_ascii=False, default=str))
             with con:
                 con.executemany("UPDATE alertas SET titulo = :titulo, descricao = :descricao, status = :status, severidade = :severidade, "
-                                "evidencias = :evidencias WHERE id = :id AND status = 'novo'", [{**n, "id": i["alerta"]["id"]} for i, n in novos])
+                                "evidencias = :evidencias WHERE id = :id AND status IN ('novo', 'descartado')", [{**n, "id": i["alerta"]["id"]} for i, n in novos])
     finally:
         con.close()
     antes = collections.Counter((i["alerta"]["severidade"], i["alerta"]["status"]) for i in itens)

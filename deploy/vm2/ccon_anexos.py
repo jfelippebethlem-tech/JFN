@@ -28,7 +28,7 @@ from pathlib import Path
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import async_playwright
 
-from ocr_integral import ocr_pdf
+from ocr_integral import INCOMPLETO, PRAZO_S, faltou_tempo, ocr_pdf
 
 RAIZ = Path(__file__).resolve().parent
 DB = RAIZ / "data" / "ccon.db"
@@ -74,7 +74,7 @@ def contratos_dos_csv(csv_dir: Path = CSV_DIR) -> list[tuple[str, float, str]]:
     return sorted(((c, v, a) for c, (v, a) in vistos.items()), key=lambda x: (x[2], x[1]), reverse=True)
 
 
-def extrair_texto(path: Path) -> str:
+def extrair_texto(path: Path, prazo_s: float = PRAZO_S) -> str:
     """PDF → pdftotext; sem camada de texto → OCR de todas as páginas. Outros formatos → ''."""
     if path.suffix.lower() != ".pdf" and path.read_bytes()[:5] != b"%PDF-":
         return ""
@@ -83,7 +83,7 @@ def extrair_texto(path: Path) -> str:
     # camada de texto "de verdade" ou só um carimbo (extrato de 2 MB com 284 chars) → OCR
     if len(texto) >= 40 and (len(texto) >= 500 or path.stat().st_size < 300_000):
         return texto
-    return ocr_pdf(path) or texto
+    return ocr_pdf(path, prazo_s) or texto
 
 
 async def _resolver_desafio(page) -> bool:
@@ -150,7 +150,7 @@ async def _baixar(page, href: str, alvo: Path, tamanho: int | None) -> None:
 
 async def capturar_contrato(page, contrato: str, pasta: Path, *, diag=None) -> dict:
     """Abre a página do contrato, lê a lista de anexos (JSON da API interceptado) e baixa cada um
-    por clique em 'Download'. Retorna {anexos:[...]} ou {erro}."""
+    por clique em 'Download'. Retorna {anexos:[...], baixados:[(item, arquivo)]} ou {erro}; o texto é de `ler_textos`."""
     lista: list[dict] = []
 
     async def _resp(r):
@@ -208,20 +208,29 @@ async def capturar_contrato(page, contrato: str, pasta: Path, *, diag=None) -> d
                 except PlaywrightError:
                     pass
             await asyncio.sleep(2)   # ritmo: um anexo por vez, sem rajada
-        # FASE 2 — texto (pdftotext/OCR) com a rede já dispensada
-        for item, alvo in baixados:
-            try:
-                texto = await asyncio.to_thread(extrair_texto, alvo)
-                saida.append({**item, "arquivo": alvo.name, "n_bytes": alvo.stat().st_size, "texto": texto})
-                if diag:
-                    diag(f"  {contrato} anexo {item['id']} {item.get('tipoAnexoNome')} · {alvo.stat().st_size} B → {len(texto)} chars")
-            except (OSError, subprocess.SubprocessError) as e:
-                saida.append({**item, "arquivo": alvo.name, "n_bytes": alvo.stat().st_size, "texto": None, "erro": f"{type(e).__name__}: {str(e)[:120]}"})
-        # 5xx definitivo do servidor não devolve o contrato à fila (voltaria toda noite pelo mesmo erro)
-        com_erro = sum(1 for a in saida if a.get("erro") and not str(a["erro"]).startswith("HttpDefinitivo"))
-        return {"anexos": saida, "erro": f"{com_erro} anexo(s) com erro" if com_erro else None}
+        return {"anexos": saida, "baixados": baixados}
     finally:
         page.remove_listener("response", _resp)
+
+
+def ler_textos(contrato: str, r: dict, fim: float, rodada_s: float, *, diag=None) -> dict:
+    """FASE 2 — texto (pdftotext/OCR), fora do prazo de 600 s da captura e até `fim` (relógio `time.time()`). 26/12/2026: dentro dele, o
+    OCR de um anexo longo estourava o prazo e levava junto o texto dos já lidos."""
+    saida = r["anexos"]
+    for item, alvo in r.pop("baixados", []):
+        base = {**item, "arquivo": alvo.name, "n_bytes": alvo.stat().st_size}
+        prazo = max(0.0, fim - time.time())
+        try:
+            texto = extrair_texto(alvo, prazo)
+        except (OSError, subprocess.SubprocessError) as e:
+            saida.append({**base, "texto": None, "erro": f"{type(e).__name__}: {str(e)[:120]}"})
+            continue
+        saida.append({**base, "texto": texto, "erro": INCOMPLETO if faltou_tempo(texto, prazo, rodada_s) else None})
+        if diag:
+            diag(f"  {contrato} anexo {item['id']} {item.get('tipoAnexoNome')} · {base['n_bytes']} B → {len(texto)} chars")
+    # 5xx definitivo do servidor não devolve o contrato à fila (voltaria toda noite pelo mesmo erro)
+    com_erro = sum(1 for a in saida if a.get("erro") and not str(a["erro"]).startswith("HttpDefinitivo"))
+    return {"anexos": saida, "erro": r.get("erro") or (f"{com_erro} anexo(s) com erro" if com_erro else None)}
 
 
 def gravar(con: sqlite3.Connection, contrato: str, r: dict) -> None:
@@ -240,10 +249,13 @@ async def lote(maxn: int, segundos: int, so: str | None = None) -> dict:
     if so:
         fila = [(so, 0.0, "")]
     else:
-        feitos = {r[0] for r in con.execute("SELECT contrato FROM ccon_contrato WHERE erro IS NULL")}
-        fila = [c for c in contratos_dos_csv() if c[0] not in feitos][:maxn]
+        situacao = dict(con.execute("SELECT contrato, erro FROM ccon_contrato"))
+        pend = [c for c in contratos_dos_csv() if situacao.get(c[0], "nunca") is not None]
+        fila = sorted(pend, key=lambda c: c[0] in situacao)[:maxn]      # quem já falhou vai para depois dos nunca tentados
     print(f"{_now()} ccon: {len(fila)} contrato(s) na fila (teto {maxn}, {segundos}s)", flush=True)
     ini, ok, err, n_anexos = time.time(), 0, 0, 0
+    def diag(m):
+        print(m, flush=True)
     async with async_playwright() as p:
         b = await p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
         ctx = await b.new_context(accept_downloads=True)
@@ -253,8 +265,9 @@ async def lote(maxn: int, segundos: int, so: str | None = None) -> dict:
                 if time.time() - ini > segundos:
                     break
                 try:
-                    r = await asyncio.wait_for(capturar_contrato(page, contrato, RAIZ / "data" / "ccon" / contrato,
-                                                                 diag=lambda m: print(m, flush=True)), 600)
+                    r = await asyncio.wait_for(capturar_contrato(page, contrato, RAIZ / "data" / "ccon" / contrato, diag=diag), 600)
+                    if r.get("baixados") or r.get("anexos"):
+                        r = await asyncio.to_thread(ler_textos, contrato, r, ini + segundos, segundos, diag=diag)
                 except (PlaywrightError, OSError, asyncio.TimeoutError, sqlite3.Error) as e:
                     r = {"erro": f"{type(e).__name__}: {str(e)[:150]}"}
                 gravar(con, contrato, r)

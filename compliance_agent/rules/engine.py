@@ -34,7 +34,8 @@ from compliance_agent.database.models import (
     PublicacaoDOERJ, RegistroFolha,
 )
 from compliance_agent.collectors.arquivos import dir_dados, gravar_atomico
-from compliance_agent.acima_do_teto import TETO_CF_37_XI, avaliar_com_contracheque, classificar as classificar_teto, teto_da_competencia, texto_alerta
+from compliance_agent.acima_do_teto import (
+    TETO_CF_37_XI, avaliar_com_contracheque, classificar as classificar_teto, meses_antes, teto_da_competencia, texto_alerta)
 from compliance_agent.credor_institucional import institucional
 from compliance_agent.reporting.intel_base import moeda
 from compliance_agent.rules.alerta import LoteAlertas
@@ -264,7 +265,8 @@ class MotorCompliance:
                 adiados += 1
                 continue
             folhas = self._contracheque(reg)
-            cls = avaliar_com_contracheque(reg.remuneracao_bruta or reg.remuneracao_liquida, folhas, teto)
+            cls = avaliar_com_contracheque(reg.remuneracao_bruta or reg.remuneracao_liquida, folhas, teto,
+                                           self._meses_vizinhos(reg) if folhas else None)
             if not cls["acima"]:
                 conferidos.append(chave)
                 continue
@@ -289,6 +291,15 @@ class MotorCompliance:
         _gravar_conferidos(conferidos)
         if adiados:
             logger.warning("rules.engine: %d remunerações acima do teto sem consulta nesta rodada (tempo) — ficam para a próxima", adiados)
+
+    def _meses_vizinhos(self, reg: RegistroFolha) -> list[float]:
+        """Bruto da pessoa, no mesmo órgão, nos 4 meses anteriores (um valor por mês)."""
+        por_mes: dict[str, float] = {}
+        for comp, bruto in self.session.query(RegistroFolha.competencia, RegistroFolha.remuneracao_bruta).filter(
+                RegistroFolha.nome == reg.nome, RegistroFolha.orgao_nome == reg.orgao_nome,
+                RegistroFolha.competencia.in_(meses_antes(reg.competencia))):
+            por_mes[comp] = max(por_mes.get(comp, 0.0), bruto or 0.0)
+        return list(por_mes.values())
 
     def _contracheque(self, reg: RegistroFolha) -> list[dict] | None:
         if reg.fonte != "gesperj_estado":

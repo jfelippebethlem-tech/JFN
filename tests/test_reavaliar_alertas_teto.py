@@ -58,9 +58,30 @@ def test_ensaio_aplica_retoma_e_repete_sem_efeito(banco, monkeypatch, capsys):
 
 def test_sem_resposta_nao_descarta_e_fonte_fora_para(banco, monkeypatch):
     monkeypatch.setattr(R, "contracheque", lambda *a: None)
+    antes = _le(banco)
     R.main(["--banco", str(banco), "--aplicar"])
-    assert all(_le(banco)[i][1] == "novo" and "a conferir com o teto" in _le(banco)[i][0] for i in range(4))
+    assert _le(banco) == antes                                             # sem resposta não marca: a próxima passada consulta de novo
+    monkeypatch.setattr(R, "contracheque", lambda a, m, mat, nome: LISTA[int(mat) - 1]["folhas"])
+    R.main(["--banco", str(banco), "--aplicar"])
+    assert _le(banco)[0][1] == "descartado"
     monkeypatch.setattr(R, "FALHAS_SEGUIDAS", 1)
     itens = [{"alerta": {"id": 1}, "matricula": "1", "comp": "2026-12", "ev": {"nome": "S1"}}]
     with pytest.raises(SystemExit, match="não respondeu"):
         R.consultar(itens, banco.parent / "outra.jsonl", lambda *a: None, 0)
+
+
+def test_refazer_usa_as_verbas_guardadas_e_respeita_quem_ja_decidiu(banco, monkeypatch):
+    monkeypatch.setattr(R, "contracheque", lambda a, m, mat, nome: LISTA[int(mat) - 1]["folhas"])
+    R.main(["--banco", str(banco), "--aplicar"])
+    primeira = _le(banco)
+    monkeypatch.setattr(R, "contracheque", lambda *a: pytest.fail("não consulta de novo"))
+    c = sqlite3.connect(banco)
+    c.execute("UPDATE alertas SET status = 'descartado' WHERE id = 3")     # decisão de alguém sobre o «acima»
+    for comp in ("2026-11", "2026-10", "2026-09"):
+        c.execute("INSERT INTO registros_folha VALUES ('S2', ?, 'gesperj_estado', '3', ?, 1)", (comp, LISTA[2]["bruto"] / 10))
+    c.commit()
+    c.close()
+    R.main(["--banco", str(banco), "--refazer", "--aplicar"])
+    d = _le(banco)
+    assert d[0] == primeira[0] and d[3][1] == "descartado" and d[3][2] == primeira[3][2] and d[99][1] == "confirmado"
+    assert json.loads(d[2][2])["status_teto"] == "RRA_RETROATIVO_PROVAVEL"

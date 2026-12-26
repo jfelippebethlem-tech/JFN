@@ -63,7 +63,33 @@ def test_pagina_que_falha_sai_declarada_e_nao_leva_as_outras(vm2, tmp_path):
 
 def test_prazo_esgotado_nao_vira_leitura_completa(vm2):
     import ocr_integral
-    assert ocr_integral.ocr_pdf("a.pdf", prazo_s=-1) == ""
+    t = ocr_integral.ocr_pdf("a.pdf", prazo_s=-1)
+    assert t.startswith("[OCR PARCIAL: lidas 0 de 9 páginas")
+    assert ocr_integral.faltou_tempo(t, 10, 3000) and not ocr_integral.faltou_tempo(t, 2000, 3000)      # já teve meia rodada: não volta
+    assert not ocr_integral.faltou_tempo("[OCR 9 pág.] texto", 10, 3000)
+
+
+def test_anexo_sem_tempo_nao_leva_o_texto_dos_outros_e_volta_a_fila(vm2, tmp_path, monkeypatch):
+    import ccon_anexos as A
+    arqs = [tmp_path / "1.pdf", tmp_path / "2.pdf"]
+    for a in arqs:
+        a.write_bytes(b"%PDF-1.4")
+    relogio = iter([0.0, 5000.0])                      # o 1º tem a rodada toda; no 2º o tempo acabou
+    monkeypatch.setattr(A.time, "time", lambda: next(relogio))
+    r = A.ler_textos("c", {"anexos": [], "baixados": [({"id": 1}, arqs[0]), ({"id": 2}, arqs[1])]}, 3000.0, 3000.0)
+    assert r["anexos"][0]["texto"].startswith("[OCR 9 pág.]") and r["anexos"][0]["erro"] is None
+    assert r["anexos"][1]["erro"] == A.INCOMPLETO and r["erro"] == "1 anexo(s) com erro"
+
+
+def test_par_da_conferencia_sem_tempo_volta_depois_dos_nunca_tentados(vm2, tmp_path):
+    import sqlite3
+    import sei_pcrj_conferir as C
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE sei_pcrj_documento (verificador, crc, erro)")
+    con.executemany("INSERT INTO sei_pcrj_documento VALUES (?,?,?)", [("1", "A", C.INCOMPLETO), ("3", "C", None)])
+    arq = tmp_path / "p.tsv"
+    arq.write_text("1\tA\n2\tB\n3\tC\n", encoding="utf-8")
+    assert [p[0] for p in C._pares_pendentes(con, arq)] == ["2", "1"]
 
 
 def _pdf(n: int) -> bytes:

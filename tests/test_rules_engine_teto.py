@@ -142,3 +142,34 @@ def test_duas_folhas_que_cabem_cada_uma_ficam_a_conferir():
     assert r["status"] == "VERIFICAR" and "mais de uma folha" in r["motivo"]
     f[1] = {**f[1], "vantagens": {"Vencimentos Basicos, Proventos": 50000.0}}
     assert classificar_contracheque(f, 46366.19)["status"] == "INDICIO_SUPERSALARIO"
+
+
+def _c(vantagens, corte=0.0, anteriores=None):
+    from compliance_agent.acima_do_teto import classificar_contracheque
+    return classificar_contracheque([{"folha": "Mensal", "vantagens": vantagens, "descontos": {"Desconto Excedente": corte}}], 46366.19, anteriores)
+
+
+def test_excesso_nao_inclui_o_que_a_fonte_nao_detalha():
+    r = _c({"Férias": 18802.58, "Adicionais De Tempo De Serviço": 16293.28, "Outras Vantagens": 15455.4,
+            "Vencimentos Basicos, Proventos": 14550.62, "Gratificações/adicionais Inerentes Ao Cargo": 26118.15}, 8365.12)
+    assert r["status"] == "INDICIO_SUPERSALARIO" and r["excesso_sobre_teto"] == 2230.74 and "2.230,74" in r["motivo"]
+
+
+def test_abate_teto_lancado_como_vantagem_nao_e_ganho():
+    r = _c({"Férias": 10456.67, "Adicionais De Tempo De Serviço": 19914.01, "Abate Teto - Ec41/2003": 575.67, "Outras Vantagens": 15455.4,
+            "Vencimentos Basicos, Proventos": 11604.9, "Gratificações/adicionais Inerentes Ao Cargo": 24602.39}, 9755.11)
+    assert r["status"] == "VERIFICAR"
+
+
+def test_rotulo_que_absolve_tem_limite():
+    for v, corte in (({"Férias": 55793.96, "Vencimentos Basicos, Proventos": 41845.48}, 0), ({"Vencimentos Basicos, Proventos": 60000.0}, 15876.5),
+                     ({"Auxílios/ajuda De Custo": 67689.08, "Vencimentos Basicos, Proventos": 2000.0}, 0)):
+        assert _c(v, corte)["status"] == "VERIFICAR"
+    assert _c({"Férias": 13948.49, "Vencimentos Basicos, Proventos": 60000.0}, 18154.52)["status"] == "DENTRO_APOS_EXCLUSAO"      # auditor fiscal
+
+
+def test_mes_que_dobra_os_vizinhos_e_atrasado_provavel():
+    v = {"Vencimentos Basicos, Proventos": 200000.0}
+    assert _c(v, 0, [20000.0, 21000.0, 20500.0])["status"] == "RRA_RETROATIVO_PROVAVEL"
+    assert _c(v, 0, [20000.0])["status"] == "INDICIO_SUPERSALARIO"                       # um mês só não prova o padrão
+    assert _c(v, 0, [190000.0, 200000.0])["status"] == "INDICIO_SUPERSALARIO"            # todo mês acima: não é atrasado
