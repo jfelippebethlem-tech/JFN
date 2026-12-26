@@ -470,7 +470,7 @@ class MotorCompliance:
                 RegistroFolha.cpf.isnot(None),
                 RegistroFolha.cpf != "",
                 RegistroFolha.remuneracao_bruta > 0,
-                # pensão não é cargo: 3 em cada 4 dos 13.398 represados em 26/12/2026 eram pensionista com um emprego só
+                # pensão não é cargo: ao menos 8.913 dos 13.398 represados em 26/12/2026 eram pensão mais um emprego
                 RegistroFolha.orgao_nome.notlike("%PENSÕES%"),
             )
             .group_by(*_mesma_pessoa_na_folha())
