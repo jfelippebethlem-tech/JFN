@@ -6,7 +6,7 @@ ORIGEM (leitura dos autos, 26/12/2026):
     IRREGULAR, no valor total de R$ 1.014.311,70"; a única guia nos autos (143742849) devolve R$ 207,70;
   · Loterj, SEI-150013/001095/2024, adiantamento: nota de auditoria 128183151 — "saldo não comprovado de R$ 5.657,40",
     sem recolhimento, com tomada de contas aberta em outro processo;
-  · FUNRIO × DEGASE, SEI-310005/000164/2023: a própria entidade declara saldo a devolver de R$ 7.156.939,85 (139832242).
+  · FUNRIO × FIA, SEI-310005/000164/2023: a própria entidade declara saldo a devolver de R$ 7.156.939,85 (139832242).
 
 SINAL: valor em reais glosado, julgado irregular, não comprovado ou declarado «a devolver», menos as guias de devolução dos
 autos e do SIAFE (GD). Falta mais de R$ 1.000,00:
