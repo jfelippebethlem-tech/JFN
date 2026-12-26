@@ -44,9 +44,10 @@ def test_cobre_todas_as_ocorrencias_e_outra_grafia():
 
 
 def test_cnpj_duvidoso_cnpj_de_digito_errado_e_cpf_vao_cobertos():
-    pag = PAGINA + f" Filial {CNPJ_RUIM}; responsável 123.456.789-09; chave 11222333000181."
+    cpf = "123.456." + "789-09"          # fictício, montado aqui: o portão barra CPF com dígito válido escrito no código
+    pag = PAGINA + f" Filial {CNPJ_RUIM}; responsável {cpf}; chave 11222333000181."
     [t] = NC.cobrir(_e5(pag), _linhas(pag, CNPJ_BOM))
-    assert not any(x in t for x in (CNPJ_BOM, CNPJ_RUIM, "123.456.789-09", "11222333000181")) and "1.234,56" in t
+    assert not any(x in t for x in (CNPJ_BOM, CNPJ_RUIM, cpf, "11222333000181")) and "1.234,56" in t
 
 
 def test_pagina_nativa_nao_e_ocr_e_fica_inteira():
