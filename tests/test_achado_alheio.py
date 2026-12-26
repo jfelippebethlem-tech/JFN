@@ -102,3 +102,13 @@ def test_erro_do_pg_na_captura_nao_derruba_a_conferencia(monkeypatch):
     monkeypatch.setattr(E8, "abrir_fonte", cai)
     laudo = {"eixos": {"juridico": {"achados_reaproveitados": [{**CASO, "reaproveitado_de": DOC}]}}}
     assert C.copias_alheias(laudo, DESTINO) == frozenset()
+
+
+def test_valor_cortado_no_fim_da_descricao_casa_com_a_ob_da_origem(monkeypatch):
+    """«…A ficha registra OB de R$ 671» em 4 processos: a descrição foi cortada no meio do número e o valor é da origem."""
+    cortado = _achado("A ordem de serviço substitui a contratação. A ficha registra OB de R$ 493")
+    assert _copiar(monkeypatch, [cortado]) == []
+    assert _copiar(monkeypatch, [cortado], texto="valor de R$ 493.500,21 no termo") == [cortado["descricao"]]     # está no documento comum
+    ficam = [_achado("A ficha registra OB de R$ 541"), _achado("A ficha registra OB de R$ 1.541"), _achado("Multa de R$ 493 por dia."),
+             _achado("A ficha registra OB de R$ 49"), _achado("A ficha registra OB de R$ 1")]          # de ninguém · do destino · frase inteira · pedaço curto demais
+    assert _copiar(monkeypatch, ficam) == [a["descricao"] for a in ficam]

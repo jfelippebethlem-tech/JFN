@@ -18,11 +18,19 @@ from compliance_agent.vigencia import so_digitos
 
 _RX_VALOR = re.compile(r"R\$\s*(\d{1,3}(?:\.\d{3})+,\d\d|\d+,\d\d)")
 _RX_NUMERO = re.compile(r"\b20\d\d(?:NE|NL|OB|PD)\d{3,6}\b|\b\d{6}/\d{6}/20\d\d\b")
+_RX_CORTADO = re.compile(r"R\$\s*(\d{3}|\d{1,3}(?:\.\d{3})+)\.?\s*$")     # descrição cortada no meio do número: «OB de R$ 671»
 _RX_TAC = re.compile(r"\b(?:TACs?|Termo de Ajuste de Contas)\s*(?:n[ºo°.]*\s*)?(\d{1,5}/20\d\d)")
 
 
 def _valor(t: str) -> float:
     return round(float(t.replace(".", "").replace(",", ".")), 2)
+
+
+def _comeca_por(valores: set, pedaco: str) -> set:
+    """Os valores que, escritos em reais, continuam o número cortado («671» → 671.821,74). O inteiro exato não conta como corte."""
+    def escrito(v: float) -> str:
+        return f"{v:,.2f}".translate(str.maketrans(",.", ".,"))
+    return {v for v in valores if isinstance(v, float) and escrito(v).startswith((pedaco + ".", pedaco + ","))}
 
 
 def oficiais(fonte: sqlite3.Connection, processo: str) -> dict:
@@ -65,6 +73,9 @@ def alheios(a: dict, origem: dict, destino: dict, texto: str | None = None) -> l
     fora = [f"R$ {v}" for v in _RX_VALOR.findall(d) if _valor(v) in so_origem and v not in perto]
     fora += [n for n in _RX_NUMERO.findall(d) if n in so_origem and n not in perto]
     fora += [f"TAC {n}" for n in _RX_TAC.findall(d) if f"TAC {n}" in so_origem and n not in perto]
+    if (m := _RX_CORTADO.search(d)) and _comeca_por(so_origem, m[1]) and not _comeca_por(destino["valores"], m[1]) \
+            and not re.search(rf"(?<![\d.]){re.escape(m[1])}[.,]\d", perto):
+        fora.append(f"R$ {m[1]}…")
     return list(dict.fromkeys(fora))
 
 
@@ -82,7 +93,7 @@ class Conferente:
 
     def __call__(self, a: dict, origem: str) -> list[str]:
         d = str(a.get("descricao") or "")
-        if origem == self.processo or not any(rx.search(d) for rx in (_RX_VALOR, _RX_NUMERO, _RX_TAC)):
+        if origem == self.processo or not any(rx.search(d) for rx in (_RX_VALOR, _RX_NUMERO, _RX_TAC, _RX_CORTADO)):
             return []
         de, para = self._de(origem), self._de(self.processo)
         if not alheios(a, de, para, ""):                 # nada suspeito: o documento comum nem é aberto
