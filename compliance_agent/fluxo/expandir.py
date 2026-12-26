@@ -56,6 +56,10 @@ def _gerar(tipo: str, payload: dict) -> list[tuple[str, dict]]:
         rodada = str(payload.get("rodada") or "").strip()
         if ":" not in rodada:
             raise ErroPermanente(f"expandir:{tipo} sem rodada '<detector>:<escopo>': {rodada!r}")
+        if tipo == "conferir":
+            from compliance_agent.aplicacao.detectores import SO_SINAL
+            if rodada.split(":", 1)[0] in SO_SINAL:
+                return []
         con = _con_achados(payload)
         try:
             if tipo == "conferir":

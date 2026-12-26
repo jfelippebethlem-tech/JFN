@@ -73,6 +73,9 @@ MODULOS = {
     "e10.emergencia_esperou": "compliance_agent.aplicacao.detectores.emergencia_e_prazo:ESPEROU",
     "e10.prazo_edital": "compliance_agent.aplicacao.detectores.emergencia_e_prazo:PRAZO",
 }
+# 26/12/2026: grava o achado (página do processo, ficha da perícia, caso) e não pede perícia (E11) nem conferência por IA (E12).
+# Tirar o id daqui liga as duas para o que for novo dali em diante.
+SO_SINAL = frozenset({"e10.emergencia_recontratada", "e10.emergencia_esperou", "e10.prazo_edital"})
 
 
 @dataclass

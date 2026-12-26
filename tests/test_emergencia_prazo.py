@@ -34,7 +34,7 @@ def test_controle_positivo_carlos_chagas():
     e, = [x for x in r["esperou"] if x["sei_norm"] == "0800020103192024"]
     assert e["espera_minima_dias"] == 133 and len(e["termos"]) == 2
     p, = r["recontratada"]
-    assert (p["nivel"], p["anterior"], len(p["termos"])) == ("forte", "0800070219712023", 2)
+    assert (p["nivel"], p["anterior"], p["anterior_lei"], len(p["termos"])) == ("forte", "0800070219712023", "8.666/1993", 2)
 
 
 def test_controle_negativo_contrato_no_mesmo_ano_outra_empresa_e_outra_unidade():

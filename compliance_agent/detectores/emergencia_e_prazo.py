@@ -46,7 +46,9 @@ def texto(sinal: str, x: dict) -> str:
     if sinal == RECONTRATADA:
         return (f"{x['empresa']} foi contratada por emergência em {_br(x['contratado'])} ({reais(x['valor'])}) para o mesmo serviço e a mesma unidade "
                 f"da emergência de {_br(x['anterior_contratado'])} ({reais(x['anterior_valor'])}, processo {processo_sei(x['anterior']) or x['anterior']}). "
-                f"Valores contratados, não pagos. O art. 75, VIII, da Lei 14.133/2021 veda recontratar a empresa pela mesma emergência além de um ano (STF, ADI 6.890).")
+                "Valores contratados, não pagos. O art. 75, VIII, da Lei 14.133/2021 veda recontratar a empresa pela mesma emergência além de um ano (STF, ADI 6.890)."
+                + (" A anterior foi pelo art. 24, IV, da Lei 8.666/1993, que o inciso não cita: conferir nos autos se a emergência é a mesma."
+                   if x["anterior_lei"].startswith("8.666") else ""))
     if sinal == ESPEROU:
         n = len(x["termos"])
         pago = (f" Enquanto isso, {n} termo(s) de ajuste de contas de {reais(x['valor_termos'])} indenizaram o mesmo serviço na unidade." if n else

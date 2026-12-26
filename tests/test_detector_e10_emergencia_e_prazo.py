@@ -42,7 +42,7 @@ def test_recontratada_e_espera_viram_indicio():
     con = _com_processo(_emergencias(DOIS, [TERMO]))
     _, (d,) = _e10(E.RECONTRATADA, con)
     assert (d.estado, d.processo, d.valores["anterior"]) == ("INDICIO", "SEI-080002/010319/2024", "0800070219712023")
-    assert "não pagos" in d.observacao and {f.fonte for f in d.evidencias} == {"contratos_siga", "doerj_tac"}
+    assert "não pagos" in d.observacao and "Lei 8.666/1993, que o inciso não cita" in d.observacao and {f.fonte for f in d.evidencias} == {"contratos_siga", "doerj_tac"}
     _, (d,) = _e10(E.ESPEROU, con)
     assert d.estado == "INDICIO" and d.valores["espera_minima_dias"] == 133
 
@@ -100,3 +100,11 @@ def test_processo_com_lote_no_meio_e_gravado_nos_autos_de_base():
     assert T.gravar(_emergencias(lote), ca)["EMG-RECONTRATADA"] == 1
     (proc, motivo), = ca.execute("SELECT processo, motivo FROM achado_detector WHERE detector='EMG-RECONTRATADA'")
     assert proc == "SEI-080002/010448/2024" and "SEI-080007/017336/2023" in motivo
+
+
+def test_por_padrao_so_grava_o_sinal_sem_pedir_ia(monkeypatch):
+    from compliance_agent.aplicacao.detectores import SO_SINAL
+    from compliance_agent.fluxo import expandir as X
+    assert {E.RECONTRATADA.ID, E.ESPEROU.ID, E.PRAZO.ID} <= SO_SINAL
+    monkeypatch.setattr(X, "_con_achados", lambda _p: pytest.fail("não devia nem abrir o banco"))
+    assert X._gerar("conferir", {"rodada": f"{E.ESPEROU.ID}:todos"}) == []

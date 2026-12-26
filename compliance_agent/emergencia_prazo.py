@@ -19,6 +19,8 @@ Cuidados medidos em 26/12/2026:
   · Processo aberto como LICITAÇÃO e convertido em emergência conta espera que não houve (150001/002990/2025): só os autos dizem.
   · «manutenção» era aprendida dos termos como nome de unidade: 14 dos 24 fortes da 1ª versão não tinham unidade nenhuma.
   · 97% dos termos saem no Diário sem CNPJ: comparar só pelo CNPJ zerava `nao_acabou`. Vale também o nome da empresa.
+  · Nos 17 fortes o contrato anterior foi pela Lei 8.666/93: a letra do art. 75, VIII («já contratada com base neste inciso») não
+    os alcança. O que se aponta é a mesma emergência passando de um ano, e o texto do achado diz qual lei regia cada um.
   · Objeto que lista várias unidades não prova qual é a do lote: fica fora dos termos.
 
     python -m compliance_agent.emergencia_prazo
@@ -56,14 +58,14 @@ FORA = ("Cancelado", "Em Aprovação", "Aguard. Liberação", "Rejeitado")
 
 def emergenciais(con: sqlite3.Connection) -> list[dict]:
     """Contratos do SIGA cujo processo foi enquadrado como emergência no TCE-RJ, com a janela que tiveram de fato."""
-    enq = {s for s, e in con.execute("SELECT sei_norm, enquadramento_legal FROM compras_diretas_tcerj") if s and _RE_ENQ_EMERGENCIA.search(e or "")}
+    enq = {s: e for s, e in con.execute("SELECT sei_norm, enquadramento_legal FROM compras_diretas_tcerj") if s and _RE_ENQ_EMERGENCIA.search(e or "")}
     out, vistos = [], set()
     for sei, num, uni, forn, cnpj, obj, dia, valor, st, proc in con.execute(
             "SELECT sei_norm, contratacao, unidade, fornecedor, cnpj, objeto, data_contratacao, valor_contrato, status, processo FROM contratos_siga"):
         if sei in enq and st not in FORA and (sei, num) not in vistos and (d := TI._dia(dia)):
             vistos.add((sei, num))
             out.append({"sei_norm": sei, "contratacao": num, "unidade": uni, "empresa": forn, "cnpj": re.sub(r"\D", "", cnpj or ""),
-                        "objeto": obj or "", "contratado": d, "valor": float(valor or 0), "processo": proc or sei})
+                        "lei": "8.666/1993" if re.search(r"8\.?666", enq[sei]) else "14.133/2021", "objeto": obj or "", "contratado": d, "valor": float(valor or 0), "processo": proc or sei})
     janelas = janelas_contratuais(con, [c["contratacao"] for c in out]) if out else {}
     for c in out:
         c["fim"] = janelas.get(c["contratacao"], (None, None))[1]
@@ -165,7 +167,7 @@ def _recontratadas(cs: list[dict], ts: list[dict], lidos: list[dict]) -> list[di
             if iguais:
                 a = iguais[0]
                 extra |= {"anterior": a["sei_norm"], "anterior_contratado": str(a["contratado"]), "anterior_valor": a["valor"],
-                          "anterior_objeto": a["objeto"][:200]}
+                          "anterior_lei": a["lei"], "anterior_objeto": a["objeto"][:200]}
             else:
                 extra |= {"anterior": None, "anteriores_possiveis": [a["sei_norm"] for a in possiveis]}
             desde = (iguais or possiveis)[0]["contratado"]

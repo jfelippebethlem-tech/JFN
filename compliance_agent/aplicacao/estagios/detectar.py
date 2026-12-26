@@ -39,7 +39,7 @@ import sys
 import time
 from datetime import date, datetime
 
-from compliance_agent.aplicacao.detectores import MODULOS, carregar_detector, versao_execucao
+from compliance_agent.aplicacao.detectores import MODULOS, SO_SINAL, carregar_detector, versao_execucao
 from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, Estagio
 from compliance_agent.aplicacao.estagios import elegibilidade as E9
 from compliance_agent.dominio import identidade as ID
@@ -396,17 +396,18 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         src.close()
     novos = g["achados_novos"]
     procs = processos_vinculados(achados)
+    so_sinal = did in SO_SINAL
     # o evento suja o E11 do processo ligado a achado NOVO que ainda pede perícia (a_periciar) — além do `achados` do detector
     eventos = ([{"fonte": "detectar", "tipo": "achados", "chave": f"{did}:{escopo}"}]
                + [{"fonte": "detectar", "tipo": "achado_processo", "chave": p,
-                   "detalhe": {"detector": did, "escopo": escopo, "rodada": rodada}} for p in g["processos_novos"]]) if (
+                   "detalhe": {"detector": did, "escopo": escopo, "rodada": rodada}} for p in g["processos_novos"] if not so_sinal]) if (
         novos or g["voltaram"] or g["arquivados"]) else []        # só saiu ou voltou: refaz o caso, sem repagar a perícia
     return Resultado(efeito={"detector": did, "escopo": escopo, "exercicio": ex, "versao": versao, "rodada": rodada,
                              "esquema": esq, "achados": len(achados), "achados_novos": novos,
                              "resumo_novo": g["resumo_novo"], "arquivados": g["arquivados"], "segundos": round(time.monotonic() - t0, 1),
                              "com_processo": resumo["vinculo_processo"]["VINCULADO"],
                              "processo_indisponivel": resumo["vinculo_processo"]["INDISPONIVEL"],
-                             "processos_ligados": len(procs),
+                             "processos_ligados": len(procs), "sem_pericia_so_sinal": len(g["processos_novos"]) if so_sinal else 0,
                              "resumo": json.loads(json.dumps(resumo, default=str))},
                      eventos=eventos)
 

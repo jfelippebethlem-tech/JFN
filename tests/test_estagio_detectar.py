@@ -448,6 +448,17 @@ def test_achado_novo_so_volta_a_pericia_de_quem_falta_ler(pg):
 
 
 @precisa_pg
+def test_detector_so_sinal_grava_o_achado_e_nao_pede_pericia(pg, fonte_com_processo, monkeypatch):
+    con, e9, e10, _veredito = pg
+    did = "e10.ob_antes_da_liquidacao"
+    monkeypatch.setattr(D, "SO_SINAL", {did})
+    payload = {"detector": did, "fonte": str(fonte_com_processo), "dsn": DSN, "esquema": e10, "esquema_e9": e9}
+    res = D.ESTAGIO.handler(payload, _ctx(did))
+    assert res.efeito["achados"] == 1 and res.efeito["sem_pericia_so_sinal"] == 1
+    assert [e["tipo"] for e in res.eventos] == ["achados"]              # o caso (E14, sem IA) continua a ouvir
+
+
+@precisa_pg
 def test_mudar_o_modulo_sem_mudar_o_achado_nao_manda_periciar(pg, fonte_com_processo, monkeypatch):
     con, e9, e10, _veredito = pg
     did = "e10.ob_antes_da_liquidacao"
