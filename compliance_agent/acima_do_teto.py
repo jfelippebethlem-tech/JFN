@@ -129,6 +129,24 @@ def classificar_contracheque(folhas: list[dict], teto: float) -> dict:
             "base_teto": base, "nao_detalhado": genericas, "excesso_sobre_teto": round(base - teto, 2)}
 
 
+def avaliar_com_contracheque(bruto: float, folhas: list[dict] | None, teto: float) -> dict:
+    """A decisão do alerta. `folhas` None = a fonte oficial não respondeu: «a conferir», nunca teto estourado."""
+    if folhas is not None:
+        return classificar_contracheque(folhas, teto)
+    cls = classificar(bruto, None, teto)
+    cls["motivo"] = "a conferir, contracheque não consultado — " + cls["motivo"]
+    return cls
+
+
+def texto_alerta(nome: str, liquido: float, bruto: float | None, competencia: str, cls: dict) -> tuple[str, str]:
+    """(título, descrição) do alerta do teto."""
+    titulo = (f"Remuneração acima do teto — {nome}" if cls["status"] == "INDICIO_SUPERSALARIO"
+              else f"Remuneração a conferir com o teto — {nome}")
+    return titulo, (f"'{nome}' recebeu R$ {moeda(liquido)} líquidos (R$ {moeda(bruto)} brutos) em {competencia}; teto de referência "
+                    f"R$ {moeda(cls['teto'])}. {cls['status']}: {cls['motivo']} "
+                    "(verba indenizatória não entra no teto — CF art. 37 §11). Indício a conferir, não acusação.")
+
+
 def analisar(registros: list[dict], teto: float | None = None) -> dict:
     """registros: [{nome, orgao, cargo, vinculo, remuneracao_bruta, competencia, componentes?}]. Agrega + classifica.
     Sem `teto`, vale o da competência de cada registro; competência sem teto conferido é contada, não classificada."""

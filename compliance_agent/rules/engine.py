@@ -34,7 +34,7 @@ from compliance_agent.database.models import (
     PublicacaoDOERJ, RegistroFolha,
 )
 from compliance_agent.collectors.arquivos import dir_dados, gravar_atomico
-from compliance_agent.acima_do_teto import TETO_CF_37_XI, classificar as classificar_teto, classificar_contracheque, teto_da_competencia
+from compliance_agent.acima_do_teto import TETO_CF_37_XI, avaliar_com_contracheque, classificar as classificar_teto, teto_da_competencia, texto_alerta
 from compliance_agent.credor_institucional import institucional
 from compliance_agent.reporting.intel_base import moeda
 from compliance_agent.rules.alerta import LoteAlertas
@@ -255,8 +255,7 @@ class MotorCompliance:
         for reg in acima_teto:
             if not classificar_teto(reg.remuneracao_bruta or reg.remuneracao_liquida, None, teto).get("acima"):
                 continue
-            nomes = {True: f"Remuneração acima do teto — {reg.nome}", False: f"Remuneração a conferir com o teto — {reg.nome}"}
-            if any(self._lote.existe(t) for t in nomes.values()):
+            if any(self._lote.existe(f"Remuneração {t} teto — {reg.nome}") for t in ("acima do", "a conferir com o")):
                 continue
             chave = f"{competencia}|{reg.id}|{reg.remuneracao_liquida}"
             if chave in conferidos:                       # já visto dentro do teto
@@ -265,26 +264,17 @@ class MotorCompliance:
                 adiados += 1
                 continue
             folhas = self._contracheque(reg)
-            if folhas is None:
-                cls = classificar_teto(reg.remuneracao_bruta or reg.remuneracao_liquida, None, teto)
-                cls["motivo"] = "a conferir, contracheque não consultado — " + cls["motivo"]
-            else:
-                cls = classificar_contracheque(folhas, teto)
+            cls = avaliar_com_contracheque(reg.remuneracao_bruta or reg.remuneracao_liquida, folhas, teto)
             if not cls["acima"]:
                 conferidos.append(chave)
                 continue
-            indicio = cls["status"] == "INDICIO_SUPERSALARIO"
+            titulo, descricao = texto_alerta(reg.nome, reg.remuneracao_liquida, reg.remuneracao_bruta, competencia, cls)
             pessoa = self.session.query(Pessoa).filter_by(cpf=reg.cpf).first() if reg.cpf else None
             self._lote.criar(
                 tipo       = "enriquecimento",
                 severidade = "baixa" if cls["status"] == "RRA_RETROATIVO_PROVAVEL" else "média",
-                titulo     = nomes[indicio],
-                descricao  = (
-                    f"'{reg.nome}' recebeu R$ {moeda(reg.remuneracao_liquida)} líquidos "
-                    f"(R$ {moeda(reg.remuneracao_bruta)} brutos) em {competencia}; teto de referência "
-                    f"R$ {moeda(teto)}. {cls['status']}: {cls['motivo']} "
-                    "(verba indenizatória não entra no teto — CF art. 37 §11). Indício a conferir, não acusação."
-                ),
+                titulo     = titulo,
+                descricao  = descricao,
                 evidencias = {
                     "nome": reg.nome, "cpf": reg.cpf,
                     "remuneracao": reg.remuneracao_liquida,
