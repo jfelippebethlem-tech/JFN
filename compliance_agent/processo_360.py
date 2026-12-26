@@ -441,26 +441,40 @@ def _prova_no_titulo(docs: list[dict]) -> str | None:
     return next((str(d["titulo"]) for d in docs if _RX_TITULO_PROVA.search(str(d.get("titulo") or ""))), None)
 
 
+def _credores_pagos(numero: str, coluna: str) -> list[str]:
+    """`credor` ou `nome_credor` das OBs pagas do processo, sem repetição. Sem base ou sem OB → vazio."""
+    from compliance_agent.cruzamentos_intel import _ob_paga
+    n = re.sub(r"^SEI-", "", str(numero or "").strip())
+    if not n or not _DB.exists():
+        return []
+    try:
+        con = sqlite3.connect(f"file:{_DB}?mode=ro", uri=True)
+        try:
+            return [str(r[0] or "") for r in con.execute(
+                f"SELECT DISTINCT {coluna} FROM ob_orcamentaria_siafe WHERE processo = ? AND {_ob_paga(con)}",
+                (f"SEI-{n}",))]
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return []
+
+
 def _so_transferencia_publica(numero: str) -> bool:
     """Todas as OBs do processo foram a ente público (repasse fundo a fundo, a prefeitura)? Sem OB na base → False.
 
     Medido em 26/12/2026: 95 dos 443 processos que seguiam como "pagamento sem evidência de execução" eram repasse a
     fundo municipal de saúde ou a prefeitura — não há serviço contratado para medir ou atestar."""
-    from compliance_agent.cruzamentos_intel import _ob_paga
-    n = re.sub(r"^SEI-", "", str(numero or "").strip())
-    if not n or not _DB.exists():
-        return False
-    try:
-        con = sqlite3.connect(f"file:{_DB}?mode=ro", uri=True)
-        try:
-            credores = [str(r[0] or "") for r in con.execute(
-                f"SELECT DISTINCT credor FROM ob_orcamentaria_siafe WHERE processo = ? AND {_ob_paga(con)}",
-                (f"SEI-{n}",))]
-        finally:
-            con.close()
-    except sqlite3.Error:
-        return False
+    credores = _credores_pagos(numero, "credor")
     return bool(credores) and all(_e_ente_publico(c) for c in credores)
+
+
+def _so_repasse_a_escola(numero: str) -> bool:
+    """Todas as OBs pagas do processo foram a associação de apoio à escola (AAE)? Sem OB na base → False.
+
+    É repasse para a escola gastar: quem prova o uso é a prestação de contas da AAE, não o atesto de um fornecedor."""
+    from compliance_agent.entidades_gov import _APOIO_ESCOLA, _FORMA_EMPRESA
+    nomes = _credores_pagos(numero, "nome_credor")
+    return bool(nomes) and all(_APOIO_ESCOLA.search(x) and not _FORMA_EMPRESA.search(x) for x in nomes)
 
 
 # "doravante denominado CONTRATANTE" identifica o ÓRGÃO; a exigência de que CONTRATADA não
@@ -665,6 +679,10 @@ def avaliar_pasta(pasta: Path, *, com_llm: bool = False, teto_docs_llm: int | No
                                   "sentença): medição e atesto não se aplicam; a prova é a do fato que gerou a despesa "
                                   "(folha, relatório de viagem, guia, contrato da dívida ou decisão)")
                     ach["apoio"] = "natureza da despesa nos autos: " + ", ".join(nats)
+                elif _so_repasse_a_escola(numero):
+                    ach["gravidade"] = "media"
+                    ach["diz"] = ("repasse à associação de apoio à escola (todas as OBs do processo): não há fornecedor a "
+                                  "atestar aqui; falta localizar a prestação de contas da escola")
                 elif decl:
                     ach["gravidade"] = "media"
                     ach["diz"] = ("sem peça própria de execução (medição/atesto formal), mas há "

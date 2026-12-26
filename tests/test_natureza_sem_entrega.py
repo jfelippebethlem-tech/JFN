@@ -32,3 +32,22 @@ def test_despesa_sem_entrega_e_reconhecida(monkeypatch, texto, codigo):
 ])
 def test_na_duvida_a_cobranca_continua(monkeypatch, textos):
     assert _nats(monkeypatch, *textos) == []
+
+
+@pytest.mark.parametrize("credores,esperado", [
+    (["Aae Ce Santos Dias", "Associação de Apoio à Escola Rondonia"], True),
+    (["Aae Ce Santos Dias", "Nbc Empreendimentos Ltda"], False),       # um fornecedor no meio: cobra o atesto
+    (["Aae - Metalpartes Produtos E Servicos Ltda"], False),           # empresa com a sigla no nome
+    ([], False),
+])
+def test_repasse_a_escola_pede_prestacao_de_contas(monkeypatch, tmp_path, credores, esperado):
+    import sqlite3
+    db = tmp_path / "c.db"
+    con = sqlite3.connect(db)
+    con.execute("create table ob_orcamentaria_siafe (processo, nome_credor, numero_ob, data_emissao, data_emissao_iso, status, status_envio)")
+    con.executemany("insert into ob_orcamentaria_siafe values ('SEI-030001/000001/2024',?,'2024OB00001','02/01/2024','2024-01-02','Contabilizado','Processado e Pago')",
+                    [(c,) for c in credores])
+    con.commit()
+    con.close()
+    monkeypatch.setattr(processo_360, "_DB", db)
+    assert processo_360._so_repasse_a_escola("030001/000001/2024") is esperado
