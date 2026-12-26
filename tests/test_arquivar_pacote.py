@@ -18,7 +18,7 @@ from tests.test_estagio_texto import PROC, pdf_de, pg, rodar_e4  # noqa: F401 ‚Ä
 
 
 class Queda(BaseException):
-    """O processo morreu aqui (SIGKILL, energia): nenhum `except Exception` a segura."""
+    """O processo morreu aqui (SIGKILL, energia): nenhuma captura gen√©rica a segura."""
 
 
 @pytest.fixture()
