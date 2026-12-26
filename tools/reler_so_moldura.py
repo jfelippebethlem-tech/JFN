@@ -5,6 +5,8 @@
 26/12/2026: o rodapé «Proposta X (id) SEI … / pg. N» passa de 40 letras; a página virava «nativa» e nunca ia ao OCR. O e4-4
 conserta a leitura nova; a antiga só muda relida. Só pede o que ainda está na leitura velha, e só com o e4-4 já no ar.
 
+ATENÇÃO: pela fila, o texto novo reabre o E8 do processo, e o E8 lê pela ASSINATURA. Com a leitura sem cota, usar só o ensaio.
+
 A lista vem de `moldura_lista` (JSONL: [documento, sha256 do binário, páginas, [só moldura], [folha inteira com carimbo]]).
 Ordem: contrato, atesto e nota fiscal primeiro; dentro de cada grupo, a OB PAGA do SIAFE, do maior para o menor.
 
@@ -24,7 +26,7 @@ from pathlib import Path
 from tools.reler_texto_cortado import ob_paga, pedir
 
 _PRIMEIRO = re.compile(r"contrato|termo aditivo|\baditivo\b|atest|medi[çc][ãa]o|recebimento|nota\s+fiscal|\bnfs?-?e?\b|danfe|fatura", re.I)
-_NAO_E = re.compile(r"^\W*(?:guias?|comprovante|gps|darf|fgts)\b", re.I)      # «Guia de ISS … 38ª Medição» não é a medição
+_NAO_E = re.compile(r"^\W*(?:guias?|comprovante|gps|darf|fgts)\b|fotogr", re.I)      # «Guia de ISS … 38ª Medição» não é a medição
 
 SQL_DOCS = """
 SELECT t.processo, t.doc_id, t.entrada_sha, coalesce(d.titulo, '') FROM public.transformacao t
