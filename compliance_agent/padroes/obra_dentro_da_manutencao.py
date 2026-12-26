@@ -122,6 +122,7 @@ def universo(con) -> list[str]:
 
 def _nomes_pagos(con, obs: list[dict]) -> set[str]:
     raizes = {str(o["credor"])[:8] for o in obs if len(str(o.get("credor") or "")) == 14}
+    # ob-qualquer-status: só os nomes que a empresa já teve no SIAFE; não soma pagamento
     return {n for r in raizes for (n,) in con.execute(
         "SELECT DISTINCT nome_credor FROM ob_orcamentaria_siafe WHERE credor BETWEEN ? AND ?", (r + "0" * 6, r + "9" * 6)) if n}
 
