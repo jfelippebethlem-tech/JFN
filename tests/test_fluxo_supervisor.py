@@ -731,3 +731,14 @@ def test_job_que_passa_do_proprio_teto_diz_memoria_e_nao_sinal(monkeypatch, tmp_
         assert sup._colher()["falhou"] == 1
     assert ditos[0][1] == "memoria" and "passou do próprio teto de 1G" in ditos[0][0]
     assert ditos[1][1] == "erro" and ditos[1][0].startswith("rc=-15")
+
+
+@pytest.mark.parametrize("pct,esperado", [
+    ("50", {"gpu": 4, "navegador": 3, "disco": 1, "llm": 0}), ("1", {"gpu": 1, "navegador": 1, "disco": 1, "llm": 0}),
+    ("", {"gpu": 8, "navegador": 6, "disco": 1, "llm": 0}), ("100", {"gpu": 8, "navegador": 6, "disco": 1, "llm": 0}),
+    ("lixo", {"gpu": 8, "navegador": 6, "disco": 1, "llm": 0})])
+def test_vagas_na_porcentagem_do_dono(monkeypatch, pct, esperado):
+    """25/12/2026, dono usando o it-campo: «até 50% dele». Todo recurso que existe fica com ao menos 1 vaga."""
+    from compliance_agent.fluxo import supervisor as S
+    monkeypatch.setenv("JFN_VAGAS_PCT", pct)
+    assert S.vagas_do_no({"gpu": 8, "navegador": 6, "disco": 1, "llm": 0}) == esperado

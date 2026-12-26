@@ -18,7 +18,7 @@ def test_chaves_cobrem_os_setups_do_dono_e_cada_uma_tem_a_sua_variavel():
     assert {c: I.CHAVES[c].env for c in I.CHAVES} == {
         "sem_assinatura": "JFN_SEM_ASSINATURA", "opus_fora_pericia": "JFN_OPUS_FORA_PERICIA",
         "destino_reobtivel": "JFN_DESTINO_REOBTIVEL",
-        "faixa_assinatura_pct": "JFN_ASSINATURA_FAIXA_PCT", "vagas_claude": "JFN_CLAUDE_VAGAS",
+        "faixa_assinatura_pct": "JFN_ASSINATURA_FAIXA_PCT", "vagas_claude": "JFN_CLAUDE_VAGAS", "vagas_pct": "JFN_VAGAS_PCT",
         "orcamento_diario_livre": "JFN_CLAUDE_ORCAMENTO_LIVRE",
         "freio_pausado_ate": "JFN_ASSINATURA_FREIO_PAUSADO_ATE",
         "pericia_indice_processo": "JFN_PERICIA_INDICE",

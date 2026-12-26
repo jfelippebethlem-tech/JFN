@@ -306,6 +306,17 @@ def alvo_da_suspensao(filhos, rss: dict):
 VAGAS_CLAUDE = {"itcampo": 6, "vm2": 4, "vm1": 3}   # 4→2 em 28/11 (cota); 4/12 dono: «força máxima», assinatura até 85%
 
 
+def vagas_do_no(slots: dict[str, int]) -> dict[str, int]:
+    """As vagas do nó na porcentagem do interruptor `vagas_pct` (JFN_VAGAS_PCT); recurso que existe fica com ao menos 1."""
+    try:
+        pct = float(os.environ.get("JFN_VAGAS_PCT") or 100)
+    except ValueError:
+        pct = 100.0
+    if not 1 <= pct < 100:
+        return dict(slots)
+    return {r: max(1, int(n * pct / 100)) if n else 0 for r, n in slots.items()}
+
+
 @dataclass
 class Supervisor:
     no: str
@@ -651,7 +662,7 @@ class Supervisor:
             "now()) ON CONFLICT (no) DO UPDATE SET capacidades = EXCLUDED.capacidades, slots = EXCLUDED.slots, "
             "psi = EXCLUDED.psi, versao_codigo = EXCLUDED.versao_codigo, heartbeat_em = now()",
             (self.no, json.dumps({"isolamento": self.isolamento, "lider": self._lider}),
-             json.dumps({**self.slots, **fonte_coleta.capacidades(self.no)}),        # vagas + presença (o planejador lê)
+             json.dumps({**vagas_do_no(self.slots), **fonte_coleta.capacidades(self.no)}),        # vagas + presença (o planejador lê)
              json.dumps({**m.como_dict(), "estado": d.estado, "motivos": d.motivos, "livres": d.livres,
                          "adaptado": self._extra}),                                  # vagas extras da adaptação
              self.versao))
@@ -775,11 +786,15 @@ class Supervisor:
         r["leases_perdidos"] = self._renovar()
         m = self.medir()
         ocupados = self._ocupados()
-        d = governador.decidir(m, {r: n + self._extra.get(r, 0) for r, n in self.slots.items()}, ocupados,
+        vagas = vagas_do_no(self.slots)
+        limitado = vagas != self.slots                     # nó com % de vagas (dono usando a máquina): nada de vaga extra
+        if limitado:
+            self._extra = {}
+        d = governador.decidir(m, {r: n + self._extra.get(r, 0) for r, n in vagas.items()}, ocupados,
                                self._contido_seguidas)
         self._contido_seguidas = self._contido_seguidas + 1 if d.estado == "contido" else 0
         self._folga_seguidas = self._folga_seguidas + 1 if d.estado == "folga" else 0
-        pode = time.monotonic() - self._adaptado_em >= governador.ADAPTAR_A_CADA_S
+        pode = not limitado and time.monotonic() - self._adaptado_em >= governador.ADAPTAR_A_CADA_S
         extra = governador.adaptar(self._extra, self.slots, ocupados, d.estado, self._folga_seguidas, pode)
         if any(extra.get(k, 0) > self._extra.get(k, 0) for k in extra):
             self._adaptado_em = time.monotonic()

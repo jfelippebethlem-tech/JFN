@@ -67,6 +67,9 @@ CHAVES: dict[str, Chave] = {
                                   "data/claude_assinatura_teto_dono.json"),
     "vagas_claude": Chave("JFN_CLAUDE_VAGAS", "vagas", None,
                           "`claude` simultâneos no nó; sem valor = supervisor.VAGAS_CLAUDE"),
+    "vagas_pct": Chave("JFN_VAGAS_PCT", "pct", None,
+                       "% das vagas do nó em uso (dono 25/12: «trabalha o it campo até 50% dele», usando o PC); abaixo de 100 "
+                       "não há vaga extra por folga; sem valor = todas — supervisor.vagas_do_no"),
     "freio_pausado_ate": Chave("JFN_ASSINATURA_FREIO_PAUSADO_ATE", "ts", None,
                                "AAAA-MM-DDTHH:MM (BRT): até essa hora a trava de VELOCIDADE do ritmo não segura "
                                "(dono 11/12: medir 1 h com o proxy); faixa e teto seguem valendo; no máximo 6 h à frente "
