@@ -101,3 +101,5 @@
    nota: 'Abílio, HRZAN: a nota 167 é de abril (doc 131268581) e a 171 é de maio de 2026 (ofício do hospital, doc 133645172). O termo 2083/2026 e o SIAFE repetiram «abril» por engano (docs 137703089 e 138575113); nenhum outro termo cobre maio.'}
 - {regra: pago_sem_assinatura, processos: [080002/036029/2026], resultado: confirmado, em: 2026-12-25,
    nota: 'Mais Clean: OB 2026OB43907 emitida em 08/12/2026 (doc 148944954); o diretor só assinou o termo em 11/12/2026, às 16h06 (doc 147930963), depois de ter autorizado a despesa em 07/12 e o pagamento em 08/12 (docs 148322388 e 148395700).'}
+- {regra: pago_sem_assinatura, processos: [080002/015015/2026], resultado: confirmado, em: 2026-12-25,
+   nota: 'Quattuor, IETAP: OB 2026OB28584 emitida em 24/07/2026 (doc 137592394); o diretor só assinou o termo em 27/07/2026, às 12h50 (doc 137233894), depois de autorizar a despesa e o pagamento em 24/07 (docs 137369663 e 137418983). A cláusula quinta só dá efeitos «a partir da presente data».'}
