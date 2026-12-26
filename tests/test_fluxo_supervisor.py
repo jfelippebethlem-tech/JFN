@@ -667,8 +667,31 @@ def test_recarga_nao_espera_a_leitura_de_fatos():
     for inicio in (agora - 2 * S.LONGO_S, agora - 5 * S.LONGO_S):           # começou depois e antes do pedido
         sup.filhos = [NS(job=fatos, inicio=inicio)]
         assert sup._drenando() and sup.recarga_pronta()
-    sup.filhos = [NS(job=fatos, inicio=agora - 2 * S.LONGO_S), NS(job=pericia, inicio=agora - 2 * S.LONGO_S)]
+    sup.filhos = [NS(job=fatos, inicio=agora - 2 * S.LONGO_S)] + [NS(job=pericia, inicio=agora - 2 * S.LONGO_S)] * 2
     assert not sup.recarga_pronta()
+
+
+def test_recarga_nao_para_o_no_pela_ultima_pericia():
+    """26/12/2026: o it-campo ficou 28 min com 12 vagas do Claude e 1 perícia, começada depois do pedido. As partes lidas
+    ficam em `laudo_fatias`: sobrando até um quarto das vagas, passados LONGO_S, ela volta à fila e retoma dali."""
+    import time as _t
+    from types import SimpleNamespace as NS
+    sup = S.Supervisor.__new__(S.Supervisor)
+    agora = _t.monotonic()
+    pericia = NS(tipo="periciar", recursos=["llm"], payload={"estagio": "E11", "ritmo": "periciar"})
+    conferir = NS(tipo="conferir", recursos=["llm"], payload={"estagio": "E12", "ritmo": "conferir"})
+    sup.slots = {"llm": 12}
+    novo = agora - 60
+    sup._recarga_ate = agora - 2 * S.LONGO_S + S.RECARGA_MAX_S
+    sup.filhos = [NS(job=pericia, inicio=novo)] * 3
+    assert sup.recarga_pronta()
+    sup.filhos = [NS(job=pericia, inicio=novo)] * 4
+    assert not sup.recarga_pronta()                                         # ainda são muitas: espera
+    sup.filhos = [NS(job=conferir, inicio=novo)]
+    assert not sup.recarga_pronta()                                         # a conferência não guarda partes: espera
+    sup._recarga_ate = agora - S.LONGO_S / 2 + S.RECARGA_MAX_S
+    sup.filhos = [NS(job=pericia, inicio=novo)]
+    assert not sup.recarga_pronta()                                         # pedido recente: espera
 
 
 def test_recarga_espera_a_pericia_terminar():
@@ -680,7 +703,7 @@ def test_recarga_espera_a_pericia_terminar():
     sup._recarga_ate = agora - 3 * S.LONGO_S + S.RECARGA_MAX_S
     pericia = NS(tipo="periciar", recursos=["llm"], payload={"estagio": "E11", "ritmo": "periciar"})
     leitura = NS(tipo="confirmar_ocr", recursos=["cpu_leve"], payload={"estagio": "E6"})
-    sup.filhos = [NS(job=pericia, inicio=agora - 2 * S.LONGO_S)]
+    sup.filhos = [NS(job=pericia, inicio=agora - 2 * S.LONGO_S)] * 2
     assert sup._drenando() and not sup.recarga_pronta()
     sup.filhos = [NS(job=leitura, inicio=agora - 2 * S.LONGO_S)]
     assert sup.recarga_pronta()
