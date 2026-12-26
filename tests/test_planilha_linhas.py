@@ -187,3 +187,27 @@ def test_leitura_de_fatos_parada_no_meio_segue_na_crua(monkeypatch):
     assert E8.preparar_sem_repagar(None, "p", set(), set()).crua is False
     salvas.add("c3")
     assert E8.preparar_sem_repagar(None, "p", set(), set()).crua is True
+
+
+def test_planilha_dentro_de_pacote_sai_remontada_com_excel_e_pdf(tmp_path, monkeypatch):
+    """26/12/2026: planilha em ZIP saía sem remontar e sem marca (115 em 2 dias), calada."""
+    import pymupdf
+    from compliance_agent.sei import pacote as PC
+    derivado, doc = tmp_path / "derivado.pdf", pymupdf.open()
+    doc.new_page()                                          # página do Excel: vale o texto do E4
+    pg = doc.new_page()
+    for i, ls in enumerate(ITENS[:30]):
+        for j, c in enumerate(ls):
+            pg.insert_text((30 + 90 * j, 40 + 20 * i), c, fontsize=8)
+    doc.save(derivado)
+    doc.close()
+    monkeypatch.setattr(PC, "documento", lambda p: derivado)
+    excel = "=== PLANILHA.xlsx ===\n" + "\n".join(" | ".join(ls) for ls in ITENS)
+    ex = {"chars": 200_000, "texto_sha": "t", "pacote": "pacote-4", "paginas": [{"texto": excel}, {"texto": "coluna\nsolta"}]}
+    p = T.gravar_planilha(tmp_path / "x.zip", ex, tmp_path / "a.e4.json")
+    tab = T.ler_lateral(p)[0]
+    assert "=== PLANILHA.xlsx ===" in tab["texto"] and tab["contas"]["linhas"] == 2 * 19 == tab["contas"]["fecham"]
+    # página a mais ou a menos: não é resposta, e o documento continua na lista das que faltam
+    e4 = tmp_path / "b.e4.json"
+    assert T.gravar_planilha(tmp_path / "x.zip", ex | {"paginas": ex["paginas"][:1]}, e4) is None
+    assert not T._lateral_da_planilha(e4).exists() and not T.marca_nao_e_planilha(e4).exists()

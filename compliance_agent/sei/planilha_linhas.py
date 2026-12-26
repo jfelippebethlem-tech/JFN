@@ -23,7 +23,7 @@ PONTAS = 5
 PROVAS = 5                       # contas diferentes, sem «× 1», para dizer que a tabela é quantidade × preço
 _RX_NUM = re.compile(r"^(?:R\$)?\s*[-(]?\d[\d.]*(?:,\d+)?\)?\s*%?$")
 _RX_SEMPRE = re.compile(r"\b(sub)?total|valor global|cnpj|cpf|lote|raz[aã]o social|fornecedor|licitante|proponente|bdi"
-                        r"|vencedor|inabilit|desclassific|recusad|homologad", re.I)
+                        r"|vencedor|inabilit|desclassific|recusad|homologad|^=== ", re.I)
 _RX_VALOR = re.compile(r"\d[\d.]*,\d{2,4}(?!\d)")            # valor no meio da frase: «Valor Estimado: R$ 24.039,0000»
 
 
@@ -189,10 +189,15 @@ def de_office(paginas) -> list[list[list[str]]]:
     return [[[c.strip() for c in ln.split(" | ")] for ln in t.splitlines() if ln.strip()] for t in paginas]
 
 
-def remontar(pdf: Path) -> dict | None:
+def remontar(pdf: Path, textos: list[str] | None = None) -> dict | None:
+    """`textos` (pacote): o texto do E4 por página. A página que veio do Office já tem a linha inteira; a de PDF é remontada."""
     import pymupdf
     with pymupdf.open(pdf) as doc:
-        return montar([linhas(pg.get_text("words")) for pg in doc])
+        if textos is None:
+            return montar([linhas(pg.get_text("words")) for pg in doc])
+        if len(textos) != doc.page_count:
+            raise ValueError(f"o pacote tem {doc.page_count} páginas e o texto lido, {len(textos)}")
+        return montar([de_office([t])[0] if " | " in t else linhas(pg.get_text("words")) for pg, t in zip(doc, textos, strict=True)])
 
 
 _RX_PAG = re.compile(r"^(?:\[pág\. (\d+)\]$|pág\. (\d+): )", re.M)
