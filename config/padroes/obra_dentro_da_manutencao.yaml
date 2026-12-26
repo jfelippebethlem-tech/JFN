@@ -1,0 +1,18 @@
+id: obra_dentro_da_manutencao
+nome: Obra ou reforma paga como manutenção predial, dentro da verba variável da nota
+familia: aditivos_execucao_contratual
+origem:
+  processo: SEI-080002/010560/2026
+  caso: Gomes & Pinho no HEER e no Rio Imagem ("devido ao valor comprometer a verba mensal admissivel ... o orçamento foi dividido em medições"); também CWR no HEGV (024846/2026), JESBAN no HECC (015701/2026) e RC no HTO Baixada (010498/2024)
+norma:
+  - Lei 14.133/2021, art. 6º, XII e XIII (obra e serviço comum), art. 18 (planejamento), art. 23 (estimativa de preço) e art. 75, §1º (fracionamento)
+  - Decreto Estadual 47.283/2020, art. 4º (termo de ajuste de contas)
+sinal: >
+  Verba variável com BDI acima de 50% da nota (equipe + verba = total no próprio documento); orçamento "dividido em medições"; percentuais
+  mensais do mesmo serviço, que podem fechar 100%; folha de serviço com o local em "?????"; preço estimado que é o da própria contratada, com
+  outro nome do mesmo CNPJ. Forte = serviço fatiado + outro sinal; médio = fatiado sozinho, dois outros sinais ou verba a partir de 75%.
+explicacoes_inocentes:
+  - "O contrato previa verba variável alta para corretiva (contrato 390/2022: 56%) — por isso a verba entre 50% e 75% sozinha não é achado"
+  - "Reparo urgente de porte maior, medido em etapas porque a execução passou de um mês, com projeto e autorização nos autos"
+controle_positivo: SEI-080002/010560/2026 (cartas 130116837 e planilha 130559288) e SEI-080002/015701/2026 (livro 136302950, 45% + 45% + 10%)
+controle_negativo: "Planilha do contrato 390/2022, com verba de R$ 210.703,90 em R$ 379.008,50, sem nenhum outro sinal"

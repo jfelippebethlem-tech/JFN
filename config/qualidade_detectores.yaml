@@ -5373,6 +5373,34 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.obra_dentro_da_manutencao:
+    modulo: compliance_agent/padroes/obra_dentro_da_manutencao.py
+    simbolo: varrer
+    afirma: Obra ou reforma paga como manutenção predial, dentro da verba variável da nota
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/obra_dentro_da_manutencao.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_obra_dentro_da_manutencao.py::test_controle_positivo_verba_variavel_que_domina_a_nota
+    controle_negativo: tests/test_padrao_obra_dentro_da_manutencao.py::test_controle_negativo_contrato_regular_com_verba_de_56_por_cento
+    hipoteses_inocentes:
+    - hipotese: O contrato já previa verba variável alta para manutenção corretiva
+      excluida_por: null
+    - hipotese: Reparo urgente medido em etapas, com projeto e autorização nos autos
+      excluida_por: null
+    dominio: processos do SEI com texto no acervo cujo objeto é manutenção predial
+    fp_medida: null
+    estado: ativo
+    familia: aditivos_execucao_contratual
+    especificacao: config/padroes/obra_dentro_da_manutencao.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.obra_renovada_como_continuo:
     modulo: compliance_agent/padroes/obra_renovada_como_continuo.py
     simbolo: varrer
