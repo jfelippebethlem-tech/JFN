@@ -139,15 +139,16 @@ _COLS = ("numero_ob", "ug_emitente", "data_emissao", "nl", "credor", "nome_credo
 def obs_pagas(con, processos: list[str]) -> dict[str, list[dict]]:
     """OB pagas (filtro canônico `_ob_paga`) por processo SEI."""
     from compliance_agent.cruzamentos_intel import _ob_paga
+    from compliance_agent.ob_processo import grafias_gravadas
     out: dict[str, list[dict]] = {}
     paga = _ob_paga(con)
-    processos = sorted(set(processos))
+    de = grafias_gravadas(con, sorted(set(processos)))
+    processos = sorted(de)
     if len(processos) > 200:   # sem índice em `processo`: uma varredura só, filtrada em Python
-        alvo = set(processos)
         for r in con.execute(f"SELECT {', '.join(_COLS)} FROM ob_orcamentaria_siafe WHERE {paga}"):
-            if r[-1] in alvo:
+            if r[-1] in de:
                 o = dict(zip(_COLS, r))
-                out.setdefault(o["processo"], []).append(o)
+                out.setdefault(de[o["processo"]], []).append(o)
         return out
     for i in range(0, len(processos), 500):
         lote = processos[i:i + 500]
@@ -155,7 +156,7 @@ def obs_pagas(con, processos: list[str]) -> dict[str, list[dict]]:
              f"AND {paga}")
         for r in con.execute(q, lote):
             o = dict(zip(_COLS, r))
-            out.setdefault(o["processo"], []).append(o)
+            out.setdefault(de[o["processo"]], []).append(o)
     return out
 
 

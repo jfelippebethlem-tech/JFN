@@ -216,10 +216,12 @@ def _orgaos(fonte: sqlite3.Connection, processos: set[str]) -> dict[str, str]:
     """A unidade gestora que mais pagou no processo, pelo nome canônico."""
     from compliance_agent import ugs
     from compliance_agent.dominio.pagamento import ob_paga_sql
+    from compliance_agent.ob_processo import grafias_gravadas
     out = {}
     for p in processos:
-        r = fonte.execute(f"SELECT ug_emitente FROM ob_orcamentaria_siafe WHERE processo IN (?, ?) AND {ob_paga_sql(fonte)} "
-                          "GROUP BY 1 ORDER BY sum(valor) DESC LIMIT 1", (p, "SEI-" + p)).fetchone()
+        grafias = sorted({*grafias_gravadas(fonte, [p]), "SEI-" + p})
+        r = fonte.execute(f"SELECT ug_emitente FROM ob_orcamentaria_siafe WHERE processo IN ({','.join('?' * len(grafias))}) "
+                          f"AND {ob_paga_sql(fonte)} GROUP BY 1 ORDER BY sum(valor) DESC LIMIT 1", grafias).fetchone()
         if r:
             out[p] = ugs.nome_canonico(str(r[0]), fallback="") or f"UG {r[0]}"
     return out

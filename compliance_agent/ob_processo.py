@@ -72,6 +72,44 @@ def _chave_tolerante(p: str | None, pedidos) -> str | None:
     return None
 
 
+_tortas: dict[tuple, dict[str, list[str]]] = {}            # (arquivo, último rowid) → {chave: grafias fora do padrão}
+
+
+def _grafias_tortas(con: sqlite3.Connection) -> dict[str, list[str]]:
+    arq = next((r[2] for r in con.execute("PRAGMA database_list") if r[1] == "main"), "")
+    # ob-qualquer-status: aqui só se leem as grafias do número; quem consulta por elas aplica o filtro de OB paga
+    memo = (arq, con.execute("SELECT max(rowid) FROM ob_orcamentaria_siafe").fetchone()[0])
+    if arq and memo in _tortas:
+        return _tortas[memo]
+    d = "[0-9]"
+    mapa: dict[str, list[str]] = {}
+    # ob-qualquer-status: idem
+    for (p,) in con.execute("SELECT DISTINCT processo FROM ob_orcamentaria_siafe WHERE processo <> '' "
+                            f"AND processo NOT GLOB 'SEI-{d * 6}/{d * 6}/{d * 4}'"):
+        k = chave_processo(p)
+        if k:
+            mapa.setdefault(k, []).append(p)
+    if arq:
+        _tortas.clear()
+        _tortas[memo] = mapa
+    return mapa
+
+
+def grafias_gravadas(con: sqlite3.Connection, processos) -> dict[str, str]:
+    """{número como o SIAFE pode tê-lo gravado: processo pedido}, para consultar `processo IN (…)` pelo índice.
+
+    Medido em 26/12/2026: 19.908 dos 300.482 processos com OB paga só existem em grafia fora do padrão («SEI-040014/1296/2024»,
+    «SEI040161/639/2024»); a igualdade com «SEI-UUUUUU/NNNNNN/AAAA» os dava como sem pagamento (R$ 22,5 bi em 52.563 OBs)."""
+    from compliance_agent.dominio import processo_id as PI
+    tortas, out = _grafias_tortas(con), {}
+    for p in processos:
+        k = chave_processo(p)
+        for g in ([PI.legivel(p) or p, *tortas.get(k, [])] if k else []):
+            out.setdefault(g, p)
+        out[p] = p
+    return out
+
+
 def _canonico(chave: str) -> str:
     a, b, ano = chave.split("/")
     return f"SEI-{a}/{int(b):06d}/{ano}"

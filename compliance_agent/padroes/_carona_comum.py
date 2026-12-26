@@ -225,12 +225,14 @@ def ob_pagas(processos: set[str]) -> dict[str, dict]:
     """OB PAGA (SIAFE, `_ob_paga`) por processo, pela coluna `processo` — PISO: a ligação por NL/PD dos autos
     (tools/lex_execucao.mapa_obs_siafe, em correção por outra frente) pode achar mais. Uma varredura só."""
     from compliance_agent.cruzamentos_intel import _ob_paga
+    from compliance_agent.ob_processo import grafias_gravadas
     if not processos or not DB.exists():
         return {}
     canons = sorted({p for p in processos if re.fullmatch(r"SEI-\d{6}/\d{6}/20\d{2}", p)})
-    variantes = sorted({v for c in canons for v in (c, c[4:], "SEI " + c[4:])})
     con = con_ro()
     try:
+        de = grafias_gravadas(con, canons)
+        variantes = sorted(de)
         out: dict[str, dict] = {}
         # filtro no SQL (IN em C): o laço Python sobre 1,36 mi de linhas levava ~15 min na VM-1 carregada
         for k in range(0, len(variantes), 500):
@@ -239,11 +241,7 @@ def ob_pagas(processos: set[str]) -> dict[str, dict]:
                               f"FROM ob_orcamentaria_siafe WHERE {_ob_paga(con)} AND processo IN "
                               f"({','.join('?' * len(lote))})", lote)
             for proc, nob, val, dt, nome, cred, ug in cur:
-                m = re.search(r"(\d{6})\D{0,3}(\d{6})\D{0,3}(20\d{2})", proc or "")
-                if not m:
-                    continue
-                kk = f"SEI-{m.group(1)}/{m.group(2)}/{m.group(3)}"
-                o = out.setdefault(kk, {"total": 0.0, "obs": [], "piso": True,
+                o = out.setdefault(de[proc], {"total": 0.0, "obs": [], "piso": True,
                                         "fonte": "SIAFE ob_orcamentaria_siafe (_ob_paga), ligação pela coluna processo — piso"})
                 o["total"] = round(o["total"] + float(val or 0), 2)
                 o["obs"].append({"ob": nob, "valor": val, "data": dt, "credor": nome, "cnpj": cred, "ug": ug})

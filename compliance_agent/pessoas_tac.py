@@ -326,6 +326,7 @@ def atesto_depois(fonte: sqlite3.Connection, assinam: list[tuple]) -> list[dict]
     """Atesto assinado depois da ÚLTIMA ordem bancária à empresa: o dinheiro saiu antes de alguém declarar que o serviço foi prestado
     (Lei 4.320/1964, art. 63). Um item por documento; `outros_antes` = quantos já haviam assinado o MESMO papel antes do pagamento."""
     from compliance_agent.dominio.pagamento import ob_paga_sql
+    from compliance_agent.ob_processo import grafias_gravadas
     paga = ob_paga_sql(fonte)
     por: dict[tuple[str, str], dict[str, list]] = {}
     for proc, raiz, doc, nome, cargo, em, papel in assinam:
@@ -333,8 +334,10 @@ def atesto_depois(fonte: sqlite3.Connection, assinam: list[tuple]) -> list[dict]
             por.setdefault((proc, raiz), {}).setdefault(doc, []).append((em, nome, cargo))
     itens = []
     for (proc, raiz), docs in por.items():
+        grafias = sorted(grafias_gravadas(fonte, [f"SEI-{proc}"]))
         obs = fonte.execute("SELECT substr(data_emissao,7,4)||'-'||substr(data_emissao,4,2)||'-'||substr(data_emissao,1,2), numero_ob, valor, nome_credor "
-                            f"FROM ob_orcamentaria_siafe WHERE processo = ? AND substr(credor,1,8) = ? AND {paga}", (f"SEI-{proc}", raiz)).fetchall()
+                            f"FROM ob_orcamentaria_siafe WHERE processo IN ({','.join('?' * len(grafias))}) AND substr(credor,1,8) = ? AND {paga}",
+                            (*grafias, raiz)).fetchall()
         if not obs:                                      # sem a OB não se sabe: não é «em dia»
             continue
         ultima = max(obs)

@@ -448,15 +448,17 @@ def _prova_no_titulo(docs: list[dict]) -> str | None:
 def _credores_pagos(numero: str, coluna: str) -> list[str]:
     """`credor` ou `nome_credor` das OBs pagas do processo, sem repetição. Sem base ou sem OB → vazio."""
     from compliance_agent.cruzamentos_intel import _ob_paga
+    from compliance_agent.ob_processo import grafias_gravadas
     n = re.sub(r"^SEI-", "", str(numero or "").strip())
     if not n or not _DB.exists():
         return []
     try:
         con = sqlite3.connect(f"file:{_DB}?mode=ro", uri=True)
         try:
+            grafias = sorted(grafias_gravadas(con, [f"SEI-{n}"]))
             return [str(r[0] or "") for r in con.execute(
-                f"SELECT DISTINCT {coluna} FROM ob_orcamentaria_siafe WHERE processo = ? AND {_ob_paga(con)}",
-                (f"SEI-{n}",))]
+                f"SELECT DISTINCT {coluna} FROM ob_orcamentaria_siafe WHERE processo IN ({','.join('?' * len(grafias))}) "
+                f"AND {_ob_paga(con)}", grafias)]
         finally:
             con.close()
     except sqlite3.Error:

@@ -165,17 +165,10 @@ def ler_pendentes(con: sqlite3.Connection) -> list[dict]:
     return out
 
 
-def _grafias(chave: str) -> set[str]:
-    """Grafias do nº do processo que o SIAFE grava (com/sem 'SEI-', nº com/sem zeros, ano com 4/2 dígitos)."""
-    a, b, ano = chave.split("/")
-    return {f"{pre}{a}/{nb}/{y}" for pre in ("SEI-", "", "SEI ") for nb in (f"{int(b):06d}", str(int(b)))
-            for y in (ano, ano[2:])}
-
-
 def ob_paga_por_processo(con: sqlite3.Connection, processos: list[str]) -> dict[str, float | None]:
     """{processo: total pago (OB paga do SIAFE, menos devolução) | 0.0 sem OB | None chave ilegível}.
     Até 50 processos: `ob_processo.obs_por_processo` (sem a camada dos autos). Acima: as mesmas camadas
-    `processo_exato`/`processo_normalizado` pelo ÍNDICE de `processo` (as grafias de `_grafias`), com o mesmo
+    `processo_exato`/`processo_normalizado` pelo ÍNDICE de `processo` (as grafias de `ob_processo.grafias_gravadas`), com o mesmo
     predicado de OB paga e o mesmo desconto de devolução — a varredura de 1,3 mi de OB por lote não cabe na VM-1.
     As grafias irregulares de `ob_processo._chave_tolerante` ficam de fora no lote: o total é PISO."""
     from compliance_agent import ob_processo
@@ -186,7 +179,7 @@ def ob_paga_por_processo(con: sqlite3.Connection, processos: list[str]) -> dict[
         return {p: None if k is None else float((obs.get(k) or {}).get("total") or 0.0) for p, k in chaves.items()}
     from compliance_agent.cruzamentos_intel import _ob_paga
     sel, paga = ob_processo._select(con), _ob_paga(con)
-    grafias = sorted({g for k in validas for g in _grafias(k)})
+    grafias = sorted(ob_processo.grafias_gravadas(con, validas))
     achadas: dict[str, dict] = {k: {} for k in validas}
     for i in range(0, len(grafias), 900):
         lote = grafias[i:i + 900]

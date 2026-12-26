@@ -179,13 +179,16 @@ def ug_dos_processos(stems: list[str], db: Path | None = None) -> dict[str, str]
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)
     try:
         from compliance_agent.cruzamentos_intel import _ob_paga
+        from compliance_agent.ob_processo import grafias_gravadas
         paga = _ob_paga(con)                                 # OB paga: o filtro único da casa (catraca CNF-02)
-        chaves = sorted(de)
+        grafias = grafias_gravadas(con, sorted(de))
+        chaves = sorted(grafias)
         for i in range(0, len(chaves), 400):
             lote = chaves[i:i + 400]
             for proc, ug, n in con.execute("SELECT processo, ug_emitente, COUNT(*) FROM ob_orcamentaria_siafe WHERE processo IN "
                                            f"({','.join('?' * len(lote))}) AND {paga} GROUP BY 1, 2", lote):
-                cont.setdefault(de[proc], {})[str(ug)] = n
+                c = cont.setdefault(de[grafias[proc]], {})
+                c[str(ug)] = c.get(str(ug), 0) + n
     finally:
         con.close()
     return {s: max(c, key=c.get) for s, c in cont.items() if 2 * max(c.values()) > sum(c.values())}

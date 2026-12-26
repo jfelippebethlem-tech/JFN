@@ -167,17 +167,21 @@ def ligar_ob_siafe(achados: list[dict], db_path: Path = DB) -> dict:
     `ob_pago=None` (INDISPONÍVEL ≠ 0): o SIAFE do JFN não cobre todo o acervo e grafa o processo de
     formas irregulares em parte das OBs. Retorna a cobertura medida."""
     from compliance_agent.cruzamentos_intel import _ob_paga
+    from compliance_agent.ob_processo import grafias_gravadas
     procs = sorted({c["processo"] for a in achados for c in a.get("contratacoes", []) if c.get("processo")})
     pagos: dict[str, tuple[float, int]] = {}
     if procs:
         con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
         try:
-            for i in range(0, len(procs), 500):
-                lote = procs[i:i + 500]
+            de = grafias_gravadas(con, procs)
+            grafias = sorted(de)
+            for i in range(0, len(grafias), 500):
+                lote = grafias[i:i + 500]
                 q = (f"SELECT processo, SUM(valor), COUNT(*) FROM ob_orcamentaria_siafe "
                      f"WHERE {_ob_paga(con)} AND processo IN ({','.join('?' * len(lote))}) GROUP BY processo")
                 for p, v, n in con.execute(q, lote):
-                    pagos[p] = (round(float(v or 0), 2), int(n))
+                    v0, n0 = pagos.get(de[p], (0.0, 0))
+                    pagos[de[p]] = (round(v0 + float(v or 0), 2), n0 + int(n))
         except sqlite3.Error:
             pagos = {}
         finally:

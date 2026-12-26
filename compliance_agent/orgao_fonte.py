@@ -91,15 +91,17 @@ def ug_do_prefixo(numero: str, prefixos: dict) -> str | None:
 
 def ugs_dos_processos(con: sqlite3.Connection, numeros: list[str]) -> dict[str, Counter]:
     """{SEI-…: Counter(UG → nº de OB pagas do processo)} — só os processos que têm OB."""
+    from compliance_agent.ob_processo import grafias_gravadas
     out: dict[str, Counter] = defaultdict(Counter)
-    ns = sorted({n for n in numeros if n})
+    de = grafias_gravadas(con, sorted({n for n in numeros if n}))
+    ns = sorted(de)
     paga = _ob_paga(con)
     for i in range(0, len(ns), 400):
         lote = ns[i:i + 400]
         for proc, ug, n in con.execute("SELECT processo, ug_emitente, COUNT(*) FROM ob_orcamentaria_siafe WHERE processo IN "
                                        f"({','.join('?' * len(lote))}) AND {paga} GROUP BY 1, 2", lote):
             if ug:
-                out[proc][str(ug)] += n
+                out[de[proc]][str(ug)] += n
     return dict(out)
 
 
