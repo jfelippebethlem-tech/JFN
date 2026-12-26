@@ -57,6 +57,8 @@ def test_conta_aprovada_depois_sai_e_promessa_de_aprovacao_nao():
     "Serão glosadas pela concedente as despesas realizadas em data anterior ou posterior à vigência do Termo de Fomento",
     "foi identificada a comprovação de 65,52% do valor já repassado",
     "D.2. Despesas Não Comprovadas pela Entidade R$ 0,00",
+    # 030001/119900/2025: desconto na nota do fornecedor, nada a devolver
+    "o serviço de maneira não satisfatória, na unidade foi apurada glosa no valor de R$ 1.812,67, com base no Acordo de Níveis de Serviço",
     "transferirá o valor total de R$ 8.850.000,00 em uma única parcela",
 ])
 def test_controle_negativo_clausula_percentual_e_zero(texto):
@@ -67,3 +69,8 @@ def test_a_mesma_guia_repetida_conta_uma_vez():
     g = GUIA.format("207,70")
     assert guias(g + " " + g) == {"2026GD00068": 207.70}
     assert avaliar(_docs(RELATORIO, g, g), CAPTURA)["valor_devolvido"] == 207.70
+
+
+def test_glosa_com_valor_conta_quando_e_de_prestacao_de_contas():
+    t = "A análise da prestação de contas do Termo de Fomento resultou em glosa no valor de R$ 25.000,00"
+    assert contestacao(t)["conclusivo"] and contestacao(t)["valor"] == 25000.0

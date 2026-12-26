@@ -15,6 +15,7 @@ Falta até R$ 1.000,00: fraco.
 
 EXPLICAÇÕES INOCENTES AVALIADAS (regra no código):
   · cláusula do termo ou da lei que fala em glosa: não traz valor → fora;
+  · glosa descontada na nota de um fornecedor (nível de serviço, medição): nada a devolver → fora;
   · contas depois aprovadas, ou pendência dada por sanada, em documento posterior → fora;
   · devolução em outro processo (tomada de contas) ou por GRE que o SIAFE ainda não ligou à OB: não se descarta pelo
     texto; a prova diz a data da captura e pede a guia.
@@ -38,10 +39,14 @@ _V = r"R\$\s*(" + C.MOEDA + r")"
 _DECISAO = [re.compile(p, re.I) for p in (
     r"projeto\s+como\s+irregular,\s+no\s+valor\s+total\s+de\s+" + _V,
     r"ocorrido\s+glosas\s+no\s+(?:montante|valor)\s+(?:total\s+)?de\s+" + _V,
-    r"(?:valor|montante|total)\s+(?:total\s+)?(?:da\s+glosa|glosado)\s*(?:de|é\s+de|foi\s+de|:)?\s*" + _V,
-    r"glosa(?:s|r)?\s+(?:o\s+valor\s+|o\s+montante\s+|no\s+valor\s+|no\s+montante\s+)(?:total\s+)?de\s+" + _V,
     r"saldo\s+n[ãa]o\s+comprovado\s+de\s+" + _V,
     r"dano\s+ao\s+er[áa]rio\s+(?:apurado\s+)?(?:de|no\s+(?:valor|montante)\s+(?:total\s+)?de)\s+" + _V)]
+# «glosa de R$ X» sozinha é, quase sempre, desconto na nota do fornecedor: só conta perto de prestação de contas de parceria
+_GLOSA = [re.compile(p, re.I) for p in (
+    r"(?:valor|montante|total)\s+(?:total\s+)?(?:da\s+glosa|glosado)\s*(?:de|é\s+de|foi\s+de|:)?\s*" + _V,
+    r"glosa(?:s|r)?\s+(?:o\s+valor\s+|o\s+montante\s+|no\s+valor\s+|no\s+montante\s+)(?:total\s+)?de\s+" + _V)]
+_DE_CONTAS = re.compile(r"presta[çc][ãa]o\s+de\s+contas|termo\s+de\s+(?:fomento|colabora)|conv[êe]nio|adiantamento", re.I)
+_DE_NOTA = re.compile(r"n[íi]ve(?:l|is)\s+de\s+servi|liquida[çc]|nota\s+fiscal|\bnf\b|fatura|medi[çc][ãa]o|servi[çc]o\s+de\s+maneira", re.I)
 _PARCIAL = [re.compile(p, re.I) for p in (
     r"despesas\s+n[ãa]o\s+comprovadas\s+pela\s+entidade\s+" + _V,
     r"despesas\s+no\s+montante\s+de\s+" + _V + r"\s*(?:\([^)]{0,160}\))?,?\s*n[ãa]o\s+identificadas\s+ou\s+desacompanhadas")]
@@ -55,12 +60,17 @@ _TITULO = re.compile(r"relat[oó]rio|parecer|despacho|of[ií]cio|auditoria|prest
 _CONTAS = re.compile(r"adiantamento|presta[cç][aã]o de contas|tomada de contas|sindic", re.I)
 
 
+def _de_parceria(janela: str) -> bool:
+    return bool(_DE_CONTAS.search(janela)) and not _DE_NOTA.search(janela)
+
+
 def contestacao(texto: str) -> dict | None:
     """O maior valor que o órgão glosou, julgou irregular ou deu por não comprovado neste documento."""
     t, out = plano(texto), []
-    for conclusivo, rxs in ((True, _DECISAO), (False, _PARCIAL)):
+    for conclusivo, rxs in ((True, _DECISAO), (True, _GLOSA), (False, _PARCIAL)):
         out += [{"valor": v, "conclusivo": conclusivo, "trecho": C.trecho(t, m.start(), m.end(), 80)}
-                for rx in rxs for m in rx.finditer(t) if (v := C.num(m.group(1))) > 0]
+                for rx in rxs for m in rx.finditer(t) if (v := C.num(m.group(1))) > 0
+                and (rxs is not _GLOSA or _de_parceria(t[max(0, m.start() - 400):m.end() + 400]))]
     return max(out, key=lambda s: (s["conclusivo"], s["valor"]), default=None)
 
 
