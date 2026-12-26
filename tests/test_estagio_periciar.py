@@ -996,3 +996,38 @@ def test_refazer_julga_de_novo_o_que_a_conferencia_derrubou(pg, tmp_path, monkey
     assert r2["nova_versao"] and r2["versao"] == 2 and r2["chave"] != r1["chave"] and len(j.chamadas) == 2
     assert P.efeito_ok(P.conferir(pg, r2))
     assert P.periciar(pg, PROC, j, refazer=corte, **kw)["ja_periciado"] and len(j.chamadas) == 2   # o mesmo pedido não repaga
+
+
+@pytest.mark.parametrize("nega,texto", [
+    (True, "ausência de ordem bancária do pagamento"),
+    (True, "Não há OB nos autos."),
+    (True, "Não consta comprovante de pagamento nos autos"),
+    (True, "Serviço atestado sem comprovação do pagamento."),
+    (False, "Serviço prestado sem cobertura contratual e levado a pagamento por TAC"),
+    (False, "O CRF do FGTS venceu antes da OB; não há certificado que cubra a data do pagamento"),
+    (False, "Não há sinal de pagamento repetido"),
+    (False, "Sem pagamento em duplicidade, mas a NL cita outro contrato"),
+    (False, "Não há OB de R$ 40.254,03 na ficha"),
+    (False, "A despesa foi liquidada sem prévio empenho, com OB em 21/12/2026"),
+])
+def test_nega_ob_so_quando_a_negacao_recai_sobre_a_ob(nega, texto):
+    """26/12/2026: 770 achados de 474 laudos vigentes caíram como «nega OB»; dos 28 lidos, nenhum negava."""
+    assert bool(P.NEGA_OB.search(texto)) is nega
+
+
+def test_falta_declarada_pela_propria_peca_e_achado(tmp_path, monkeypatch):
+    p = _prep(tmp_path, monkeypatch)
+    d = p.originais["sei:1000001"]
+    d["texto"] += "\nNão foi possível verificar documento contendo o cumprimento do inciso I do art. 4º do Decreto nº 47.283/2020."
+    a = {"doc_id": "sei:1000001", "citacao": "Não foi possível verificar documento contendo o cumprimento do inciso I do art. 4º",
+         "descricao": "Não consta o documento exigido pelo decreto, segundo o próprio parecer", "grau": 1, "fundamento": "D47283 art. 4"}
+    r = P.validar_eixo("execucao", _eixo(grau=1, achados=[a]), p.originais, p.fatias[0].mapa, ob_paga=None)
+    assert len(r["achados"]) == 1 and not r["descartados"]
+
+
+def test_descricao_do_achado_guarda_a_conta_inteira(tmp_path, monkeypatch):
+    p = _prep(tmp_path, monkeypatch)
+    conta = "x" * 700 + " = R$ 12.154,00"
+    a = P.ancorar_achado({"doc_id": "sei:1000001", "citacao": "Autorizo o pagamento de R$ 10.000,00 à empresa", "descricao": conta, "grau": 1,
+                          "hipotese_inocente": conta, "discriminante": conta}, p.originais, p.fatias[0].mapa)
+    assert a["descricao"] == a["hipotese_inocente"] == a["discriminante"] == conta

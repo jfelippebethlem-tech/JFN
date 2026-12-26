@@ -42,7 +42,7 @@ from compliance_agent.fluxo.fila import Adiado, Resultado
 
 TIPO = "conferir"
 VERSAO = "e12-2"                                               # 2: julgamento do Opus ligado
-VERSAO_LAUDO = "e12-3"                                         # 3: laudo inteiro (antes cortado em 60 mil letras); o achado fica na e12-2
+VERSAO_LAUDO = "e12-4"                                         # 4: o achado de grau 1 volta com a prova; 3: laudo inteiro. O achado fica na e12-2
 PROMPT_VERSION = "e12-p3"                                    # 3: valor em risco à vista e contestado em campo próprio
 TAREFA = "conferencia_e12"
 ALVOS = ("achado", "laudo")
@@ -223,6 +223,7 @@ def chamar_opus(prompt: str, executor: str) -> tuple[str | None, str, str]:
 # ── julgamento ─────────────────────────────────────────────────────────────────────────────────────────────────
 _FORA_DO_ACHADO = {"doc_sha", "inicio", "fim", "pagina", "estado", "motivo"}      # endereço da citação: o código já a conferiu
 MAX_LETRAS = 60_000
+_PROVA = ("citacao", "forca_prova", "hipotese_inocente", "discriminante")      # o que deixa o conferente discordar do achado
 
 
 def _json(x) -> str:
@@ -232,7 +233,8 @@ def _json(x) -> str:
 def corpo_do_laudo(laudo: dict, ref: str) -> dict:
     """O laudo como o conferente o lê: a nota e a cobertura primeiro, TODO achado grave inteiro, o resto resumido. 25/12/2026: o JSON
     cru era cortado em 60 mil letras; em 10 de 23 laudos o corte levou achado grave, e em todos os cortados a nota global.
-    Passou de `MAX_LETRAS`, saem os de grau 1 (contados), nunca um grave."""
+    26/12/2026: o grau 1 volta a levar a prova; só com 300 letras de descrição, as rebaixas caíram de 26% para 1% (1 em 144).
+    Passou de `MAX_LETRAS`, sai do fim a prova dos de grau 1 sem valor, depois dos com valor, depois o achado (contados); nunca um grave."""
     graves, demais, reaproveitados = [], [], 0
     for nome, e in laudo["eixos"].items():
         for lista in ("achados", "achados_reaproveitados"):
@@ -242,16 +244,23 @@ def corpo_do_laudo(laudo: dict, ref: str) -> dict:
                                    **{k: v for k, v in a.items() if k not in _FORA_DO_ACHADO and v not in (None, "", [])}})
                 elif lista == "achados":
                     demais.append({"eixo": nome, "ponto": a.get("ponto"), "doc_id": a.get("doc_id"),
-                                   "descricao": str(a.get("descricao") or "")[:300],
-                                   **({"valor_em_risco": a["valor_em_risco"]} if a.get("valor_em_risco") else {})})
+                                   "descricao": a.get("descricao") or "",
+                                   **{k: a[k] for k in ("valor_em_risco", *_PROVA) if a.get(k)}})
                 else:
                     reaproveitados += 1
     corpo = {"processo": ref, **{k: laudo.get(k) for k in ("grau_global", "estado_global", "cobertura")},
              "eixos": {n: {k: e[k] for k in ("grau", "estado", "motivo", "pontos") if e.get(k) not in (None, "", [], {})}
                        for n, e in laudo["eixos"].items()},
              "achados_graves": graves, "demais_achados_resumidos": demais,
-             "nao_mostrados": {"achados_de_grau_1": reaproveitados, "tambem": "lacunas, diligências e pontos descartados do laudo"}}
+             "nao_mostrados": {"achados_de_grau_1": reaproveitados, "provas_de_grau_1": 0, "tambem": "lacunas, diligências e pontos descartados do laudo"}}
     sobra = len(_json(corpo)) - MAX_LETRAS
+    for a in sorted(reversed(demais), key=lambda a: "valor_em_risco" in a):
+        if sobra <= 0:
+            break
+        antes = len(_json(a))
+        a["descricao"] = a["descricao"][:300]
+        corpo["nao_mostrados"]["provas_de_grau_1"] += bool([a.pop(k) for k in _PROVA if k in a])
+        sobra -= antes - len(_json(a)) - 1                     # -1: o contador ganha dígitos
     while demais and sobra > 0:
         sobra -= len(_json(demais.pop())) + 2
         corpo["nao_mostrados"]["achados_de_grau_1"] += 1

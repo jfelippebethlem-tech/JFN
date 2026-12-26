@@ -350,3 +350,23 @@ def test_valor_em_risco_chega_ao_conferente_e_a_contestacao_volta():
     assert C.analisar_resposta(r)["veredito"] == "confirma"
     assert C.valores_contestados(r) == {("sei:7", 674319.07): "é de outro processo"}      # sem número ou sem motivo não vale
     assert C.valores_contestados("sem json") == {} == C.valores_contestados(None) == C.valores_contestados('{"veredito": "confirma"}')
+
+
+def test_achado_de_grau_1_chega_com_a_prova():
+    """26/12/2026: só com 300 letras da descrição, o conferente confirmava dizendo «não recebi os documentos»: 1 rebaixa em 144 laudos de grau 1,
+    contra 54 em 205 nos quatro dias anteriores, quando via citação, força da prova e hipótese inocente."""
+    l = _laudo_longo(2)
+    l["eixos"]["execucao"]["achados"][0].update(forca_prova="inferencia", hipotese_inocente="reforço do mesmo empenho", discriminante="ver a NE")
+    a = C.corpo_do_laudo(l, "p")["demais_achados_resumidos"][0]
+    assert a["citacao"] == "y" * 300 and a["descricao"] == "x" * 500
+    assert (a["forca_prova"], a["hipotese_inocente"], a["discriminante"]) == ("inferencia", "reforço do mesmo empenho", "ver a NE")
+
+
+def test_acima_do_limite_sai_antes_a_prova_de_quem_nao_tem_valor():
+    l = _laudo_longo(100)
+    l["eixos"]["execucao"]["achados"][99]["valor_em_risco"] = 10.0
+    d = C.corpo_do_laudo(l, "p")
+    demais = d["demais_achados_resumidos"]
+    assert len(demais) == 100 and len(C._json(d)) <= C.MAX_LETRAS                    # nenhum achado some enquanto houver prova a tirar
+    assert "citacao" in demais[0] and "citacao" in demais[99] and "citacao" not in demais[98]
+    assert d["nao_mostrados"]["provas_de_grau_1"] == sum("citacao" not in a for a in demais) > 0

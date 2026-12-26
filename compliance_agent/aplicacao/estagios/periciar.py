@@ -1062,14 +1062,24 @@ def prompt_final(sis: str, instr: str, documentos: list, token: str) -> tuple[st
 
 
 # ══ 3. validação da resposta (determinística) ═══════════════════════════════════════════════════════════════════
-# ex-`tools/lex_execucao._NEGA_OB` (medido 29/10/2026: 550 de 666 "ausência de OB" tinham OB contabilizada no SIAFE)
-NEGA_OB = re.compile(r"(aus[eê]ncia|sem|falta\w*|n[aã]o h[aá]|inexist[eê]ncia)\b"
-                     r"(?:(?!pr[oó]pria|vinculad|conforme|valor|reten[çc]|contrato)[^.;\"]){0,60}?"
-                     r"(ordem(ns)? banc|\bOBs?\b|pagamento)(?! de reten)", re.I)
+# ex-`tools/lex_execucao._NEGA_OB` (medido 29/10/2026: 550 de 666 "ausência de OB" tinham OB contabilizada no SIAFE). 26/12/2026: a
+# negação tem de recair SOBRE a OB; com 60 letras livres entre as duas, «pagamento sem contrato» e «CRF vencido na data do pagamento»
+# caíam como negação de OB (770 achados em 474 laudos vigentes; 28 lidos, nenhum negava). OB de valor certo ou de outro fato não é negação.
+NEGA_OB = re.compile(
+    r"\b(?:aus[eê]ncia|falta|inexist[eê]ncia|sem|n[aã]o (?:h[aá]|consta|existe))\s+"
+    r"(?:(?:d[eao]s?|as?|os?|qualquer|nenhuma?|ainda|nos autos|nesta fatia|c[oó]pia|comprova[cç][aã]o|comprovantes?|registros?|provas?|"
+    r"emiss[aã]o|juntada|respectivas?)\s+){0,6}"
+    r"(?:(?:ordem|ordens)\s+banc[aá]rias?|OBs?\b|pagamentos?(?=\s*(?:[.;)]|$|nos autos|no processo|ao (?:contratado|fornecedor|credor)|"
+    r"[aà] (?:contratada|empresa|credora))))"
+    r"(?!\s*(?:\([^)]*\)\s*)?(?:repetid|duplicad|em duplic|a maior|indevid|antecipad|a terceir|de reten|de R\$|d[eo] (?:IR|INSS|ISS)|"
+    r"(?:n?esse|n?este|com (?:esse|este)|desse|deste) valor|correspondente|pr[oó]pria|anterior|entre))", re.I)
 # ex-`tools/pericia_bombeiros_reconcilia`: risco apoiado só em AUSÊNCIA no trecho é lacuna (R1), não achado
 SO_AUSENCIA = re.compile(r"^\s*(aus[eê]ncia|inexist[eê]ncia|falta|n[aã]o\s+(consta|h[aá]|foi\s+(localizad|encontrad|"
                          r"juntad|apresentad|identificad))|sem\s+(o|a|os|as)?\s*(document|comprova|prova|registro))",
                          re.I)
+# …salvo quando é a própria PEÇA citada que declara a falta («não foi possível verificar o documento…»): aí há prova, não lacuna (26/12/2026)
+CITACAO_DECLARA_FALTA = re.compile(r"\b(n[aã]o|sem|aus[eê]ncia|ausentes?|falta(?:m|ndo|nte)?|pend[eê]ncias?|pendentes?|inexist\w+)\b", re.I)
+MAX_TEXTO_ACHADO = 1500        # descrição, hipótese e discriminante; em 400 letras, 40% das descrições ficavam sem o fim da conta (26/12/2026)
 
 
 def grau_valido(v) -> tuple[bool, int | None]:
@@ -1099,10 +1109,10 @@ def ancorar_achado(a: dict, originais: dict, mapa: dict) -> dict:
     doc_id = str(a.get("doc_id") or "")
     cit = M.desmascarar(str(a.get("citacao") or ""), mapa)
     base = {"doc_id": doc_id or "?", "citacao": cit[:1000],
-            "descricao": M.desmascarar(str(a.get("descricao") or ""), mapa)[:400],
+            "descricao": M.desmascarar(str(a.get("descricao") or ""), mapa)[:MAX_TEXTO_ACHADO],
             "fundamento": str(a.get("fundamento") or "")[:200], "ponto": str(a.get("ponto") or "")[:8],
-            "hipotese_inocente": M.desmascarar(str(a.get("hipotese_inocente") or ""), mapa)[:400],
-            "discriminante": M.desmascarar(str(a.get("discriminante") or ""), mapa)[:400],
+            "hipotese_inocente": M.desmascarar(str(a.get("hipotese_inocente") or ""), mapa)[:MAX_TEXTO_ACHADO],
+            "discriminante": M.desmascarar(str(a.get("discriminante") or ""), mapa)[:MAX_TEXTO_ACHADO],
             "forca_prova": _enum(a.get("forca_prova"), FORCAS_PROVA),
             "valor_em_risco": _valor(a.get("valor_em_risco")),
             "consequencia": _enum(a.get("consequencia"), CONSEQUENCIAS),
@@ -1146,7 +1156,8 @@ def validar_eixo(nome: str, bruto, originais: dict, mapa: dict, *, ob_paga: floa
         r = ancorar_achado(a, originais, mapa)
         if r["estado"] == E8.VERIFICADO and ob_paga and NEGA_OB.search(r["descricao"]):
             r = {**r, "estado": FALHA_CITACAO, "motivo": "nega OB/pagamento que o SIAFE registra como pago (R7)"}
-        if r["estado"] == E8.VERIFICADO and SO_AUSENCIA.search(r["descricao"]):
+        if r["estado"] == E8.VERIFICADO and SO_AUSENCIA.search(r["descricao"]) \
+                and not CITACAO_DECLARA_FALTA.search(r["citacao"]):
             lacunas.append(r["descricao"][:200])
             r = {**r, "estado": FALHA_CITACAO, "motivo": "achado só de ausência: é lacuna (R1)"}
         if r["estado"] == E8.VERIFICADO and r["grau"] == 2 and not r["fundamento"].strip():
