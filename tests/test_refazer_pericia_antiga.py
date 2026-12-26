@@ -24,7 +24,7 @@ def test_modelo_fraco(modelo, esperado):
 def test_so_tem_motivo_o_fraco_com_erro_concreto(con, esquema_tmp, monkeypatch):  # noqa: F811
     con.execute("CREATE TABLE laudos_v2(processo text, prompt_version text, estagio_versao text, modelo text, vigente boolean DEFAULT true, "
                 "cobertura jsonb DEFAULT '{\"docs_julgados\": 3}', laudo jsonb, criado_em timestamptz DEFAULT '2026-12-10')")
-    con.execute("CREATE TABLE conferencia_e12(ref text, em timestamptz, veredito text, motivo text, alvo text, estado text)")
+    con.execute("CREATE TABLE conferencia_e12(ref text, em timestamptz, veredito text, motivo text, alvo text, estado text, resposta text)")
     con.execute("CREATE TABLE transformacao(processo text, doc_id text, tipo text, saida_sha text, criada_em timestamptz)")
 
     def laudo(proc, modelo, ponto="C1", pv=P.PROMPT_VERSION):
