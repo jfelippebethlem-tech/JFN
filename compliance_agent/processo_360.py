@@ -74,7 +74,15 @@ _RX_ENTREGA_AFIRMADA = re.compile(
     r"atest\w+\s+que\s+(?:a|o)s?\s+[^.;]{0,90}?(?:recebid|entregu|prestad|executad)[oa]s?\b|"
     r"recebimento\s+(?:devidamente\s+)?atestad[oa]\b|"
     r"(?:notas?\s+fisca(?:l|is)|\bnf(?:-?e)?(?:\(?s\)?)?)[^.;]{0,60}?\b(?:devidamente\s+atestad[oa]s?|"
-    r"atestad[oa](?:s|\(s\))?\s+por\s+(?:dois|duas|0?2)\s+servidor)", re.I)
+    r"atestad[oa](?:s|\(s\))?\s+por\s+(?:dois|duas|0?2)\s+servidor|com\s+a\s+devida\s+atesta[çc][ãa]o|"
+    # Degase, Ceasa, Fundação Saúde e SES, medidas nos 259 que ainda seguiam críticos (58 deles).
+    r"atestad[oa]s?\s*(?:,\s*para\s+(?:fins\s+de\s+)?(?:liquida|pagamento)|pel[oa]s?\s+(?:servidor|fisca)|no\s+index))|"
+    r"atestado\s+de\s+recebimento\s+de\s+(?:materia|bens|servi|produto|equip)|"
+    r"atest(?:o|amos|ei|ou)\s+(?:a|as|o|os)\s+(?:presentes?\s+)?(?:notas?\s+fisca(?:l|is)|fornecimentos?)\b", re.I)
+# A lista de conferência da Fundação Saúde, com o SIM marcado. A pergunta sem resposta, ou com o NÃO, não prova nada.
+_RX_CONFERENCIA_ATESTADA = re.compile(
+    r"nota\s+fiscal\s+ou\s+documento\s+equivalente\s+est[áa]\s+devidamente\s+atestad[oa]\s+por\s+dois\s+"
+    r"servidor\w*\s*(?:p[úu]blicos?)?\s*[;:]?\s*sim\s*\(\s*x\s*\)", re.I)
 
 # O MODO VERBAL decide (família 19 do catálogo). Estes vizinhos denunciam norma, pergunta,
 # hipótese ou doutrina — nenhum afirma que a entrega ocorreu. Todos foram medidos no acervo:
@@ -103,6 +111,8 @@ def _declaracao_de_entrega(pasta, docs: list[dict]) -> dict | None:
             janela = re.sub(r"\s+", " ", texto[max(0, m.start() - 130):m.end() + 130]).strip()
             if not _RX_ENTREGA_NAO_AFIRMADA.search(janela):
                 return {"ref": str(d.get("titulo") or d.get("i") or "documento"), "trecho": janela[:220]}
+        if m := _RX_CONFERENCIA_ATESTADA.search(texto):
+            return {"ref": str(d.get("titulo") or d.get("i") or "documento"), "trecho": re.sub(r"\s+", " ", m[0])[:220]}
     return None
 
 
@@ -114,6 +124,20 @@ def _declaracao_de_entrega(pasta, docs: list[dict]) -> dict | None:
 # Empenho nos autos e nenhum termo de contrato** — dizer "falta formalização" ali é cobrar a forma
 # que a lei dispensa. O achado NÃO some (a substituição só vale nas hipóteses legais, e é isso que
 # o fiscal confere), mas passa a dizer o que se vê e cai de grau.
+# Despesa em que não há bem nem serviço a receber: pessoal e encargos (319x), juros (32xx), amortização (46xx),
+# empréstimo concedido (459066) e, dentro de 3390, pensão, diária, bolsa, auxílio, tributo e sentença.
+_RX_NATUREZA = re.compile(r"natureza(?: da despesa)?\s*:?\s*([34]\.?\d\.?\d\d\.?\d\d)\b", re.I)
+_RX_NATUREZA_SEM_ENTREGA = re.compile(
+    r"319\d{3}|32\d{4}|46\d{4}|459066|339147|3390(?:08|14|15|18|46|47|48|49|59|91)")
+
+
+def _natureza_sem_entrega(pasta: Path, docs: list[dict]) -> list[str]:
+    """As naturezas da despesa lidas nos autos, só quando TODAS são de despesa sem entrega. Uma única de bem ou
+    serviço (339030, 339039, 449052…), ou nenhuma lida, devolve vazio e a cobrança continua."""
+    vistas = {m[1].replace(".", "") for d in docs or [] for m in _RX_NATUREZA.finditer(_texto_de(pasta, d) or "")}
+    return sorted(vistas) if vistas and all(_RX_NATUREZA_SEM_ENTREGA.fullmatch(n) for n in vistas) else []
+
+
 def _instrumento_habil(docs: list[dict]) -> str | None:
     """Título da peça que a lei admite no lugar do termo de contrato. `None` se não houver."""
     for d in docs or []:
@@ -635,6 +659,12 @@ def avaliar_pasta(pasta: Path, *, com_llm: bool = False, teto_docs_llm: int | No
                     ach["gravidade"] = "baixa"
                     ach["diz"] = ("transferência só a ente público (todas as OBs do processo): não há entrega a "
                                   "atestar aqui; a prova da aplicação é a prestação de contas do ente que recebeu")
+                elif (nats := _natureza_sem_entrega(pasta, docs)):
+                    ach["gravidade"] = "baixa"
+                    ach["diz"] = ("despesa sem bem nem serviço a receber (pessoal, diária, tributo, dívida, auxílio ou "
+                                  "sentença): medição e atesto não se aplicam; a prova é a do fato que gerou a despesa "
+                                  "(folha, relatório de viagem, guia, contrato da dívida ou decisão)")
+                    ach["apoio"] = "natureza da despesa nos autos: " + ", ".join(nats)
                 elif decl:
                     ach["gravidade"] = "media"
                     ach["diz"] = ("sem peça própria de execução (medição/atesto formal), mas há "

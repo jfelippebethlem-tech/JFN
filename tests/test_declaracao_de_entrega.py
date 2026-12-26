@@ -46,9 +46,18 @@ AFIRMAM = [
     "pagamento das Notas Fiscais presentes no anexo (101747965), devidamente atestadas, em favor da empresa "
     "referente aos serviços prestados para a manutenção",
     "Programação de pagamento referente a(s) NF(s) 4125, atestado por dois servidores, conforme processo SEI",
+    # Degase, Ceasa e SES (26/12/2026, os 259 que ainda seguiam críticos)
+    "DIVISÃO FINANCEIRA / COAFI / DEGASE Nota Fiscal atestada pelos Servidores F. de Carvalho e R. dos Santos.",
+    "ATESTADO DE RECEBIMENTO DE MATERIAL Atestamos a nota fiscal Nº 1876 referente ao Licenciamento",
+    "a Nota Fiscal nº 1876, emitida pela referida empresa, com a devida atestação visando análise",
+    "Encaminho a Nota fiscal atestada, para liquidação de pagamento.",
+    "ATESTO O FORNECIMENTO E/OU PRESTAÇÃO DE SERVIÇOS CONSTANTES DO PRESENTE DOCUMENTO.",
 ]
 
 NAO_AFIRMAM = [
+    # instrução de como juntar papéis e atestado de habilitação: não dizem que a coisa chegou
+    "Nota Fiscal ou documento equivalente atestada pelos fiscais, Certidões Negativas conforme Contrato",
+    "Atestado de Capacidade Técnica emitido em favor da licitante",
     # atesto do ATO financeiro — 93% da primeira amostra, e não diz nada sobre a entrega
     "Em prosseguimento, face da análise precedida, ATESTO e CERTIFICO a regularidade da "
     "liquidação da despesa, em favor de Fundo Municipal de Saúde.",
@@ -129,3 +138,15 @@ def test_peca_de_execucao_no_titulo_e_reconhecida_e_a_que_nao_prova_nao():
     for t in ("Folha de Pagamento", "Guia de Recolhimento do FGTS", "Nota Patrimonial - Prestação de Contas",
               "Atestado de Capacidade Técnica", "Despacho de Encaminhamento de Processo 1", None):
         assert p([{"titulo": t}]) is None
+
+
+def test_lista_de_conferencia_so_prova_com_o_sim_marcado(monkeypatch):
+    """A Fundação Saúde responde à pergunta; em branco ou NÃO, a cobrança continua crítica."""
+    from compliance_agent import processo_360
+    monkeypatch.setattr(processo_360, "_texto_de", lambda pasta, d, teto=None: d["texto"])
+    pergunta = ("02 A primeira via da Nota Fiscal ou documento equivalente está devidamente atestada por dois "
+                "servidores público; ")
+    prova = lambda resposta: processo_360._declaracao_de_entrega(None, [{"titulo": "Lista", "texto": pergunta + resposta}])
+    assert prova("SIM ( X ) NÃO ( )")["ref"] == "Lista"
+    assert prova("SIM ( ) NÃO ( X )") is None
+    assert prova("SIM ( ) NÃO ( )") is None

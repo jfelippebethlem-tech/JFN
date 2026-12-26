@@ -88,7 +88,7 @@ def normalizar(manifest: dict) -> dict:
         titulo = str(d.get("titulo") or "")
         d["tipo_original"] = d.get("tipo")
         d["tipo"] = tipo_canonico(d.get("tipo"), titulo)
-        if not d.get("fase"):
+        if d.get("fase") in (None, "", "indefinida"):   # indefinida: a regra de título pode ter nascido depois da captura
             # usa o TIPO já resolvido quando o título é mudo: um Termo de Referência intitulado
             # "Formulário de solicitação de material ou serviço" ficava em fase `indefinida` e o
             # processo era acusado de não ter planejamento (SEI-080007/001365/2024, 2026-08-03).
