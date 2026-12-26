@@ -1,12 +1,19 @@
 # -*- coding: utf-8 -*-
 """Urgente do dono em toda a cadeia (4/12/2026): o job em fila de processo urgente fica 1 ponto à frente do seu
 estágio; o resto, o que já andou e o que o dono ajustou à mão ficam como estão. Esquema TEMPORÁRIO (tests/fluxo_pg)."""
+import pytest
+
 from compliance_agent.fluxo import fila
 from tests.fluxo_pg import DSN, con, esquema_tmp, precisa_pg  # noqa: F401 — fixtures
 from tools import priorizar_urgentes as PU
 
 pytestmark = precisa_pg
 BASE = {"arvore": 50, "periciar": 40}
+
+
+@pytest.fixture(autouse=True)
+def _nomes_no_lugar_de_numeros(monkeypatch):
+    monkeypatch.setattr(fila, "chave_para_pedir", lambda n: n)       # aqui o processo se chama «vig», não 080002/000001/2026
 
 
 def _pr(con, chave):

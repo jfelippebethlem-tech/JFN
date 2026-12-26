@@ -24,12 +24,16 @@ então `jobs` aqui nunca é a `public.jobs` do evidencias.py.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from dataclasses import dataclass, field
 from typing import Iterable, Mapping
 
+from compliance_agent.dominio.processo_id import chave_para_pedir
 from compliance_agent.evidencias import dsn_vigente
 from compliance_agent.fluxo.schema import ESQUEMA_PADRAO, validar_esquema
+
+log = logging.getLogger("jfn.fluxo.fila")
 
 ENV_ESQUEMA = "JFN_FLUXO_ESQUEMA"       # o supervisor repassa ao filho: handler e supervisor no MESMO esquema
 BACKOFF_BASE_S = 30.0
@@ -108,6 +112,14 @@ def enfileirar(con, tipo: str, chave: str, payload: Mapping | None = None, prior
     zerando as tentativas; job em fila ou reservado fica como está (quem chama decide o que fazer — ver
     planejador.propagar_eventos) e quarentena só sai por gente. `atraso_s` = debounce."""
     recursos = list(recursos) if recursos else ["cpu_leve"]
+    if tipo == "arvore":            # a porta por onde o número vai ao SEI; as etapas seguintes nascem dela
+        bruto = str((payload or {}).get("processo") or chave.partition(":")[2])
+        numero = chave_para_pedir(bruto)
+        if numero is None:
+            log.warning("pedido recusado: %r não é número de processo do SEI-RJ (origem %s)", bruto, correlation_id)
+            return None
+        # «080002/011492/3/2024» e «080002/011492-3/2024» eram dois pedidos do mesmo processo, fora da chave que a etapa seguinte procura
+        payload, chave = {**(payload or {}), "processo": numero}, f"arvore:{numero}" if chave == f"arvore:{bruto}" else chave
     conflito = ("DO UPDATE SET estado = 'fila', tentativas = 0, payload = EXCLUDED.payload, "
                 "disponivel_em = EXCLUDED.disponivel_em, erro_tipo = NULL, erro_resumo = NULL, efeito = NULL, "
                 "dono = NULL, prazo = NULL, concluido_em = NULL, correlation_id = EXCLUDED.correlation_id "

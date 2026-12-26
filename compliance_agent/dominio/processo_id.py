@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import datetime
 
 # Sufixo de desdobramento entre o sequencial e o ano.
 _SUF = r"(?P<suf>\s*-\s*\d{1,2}|\s*-?\s*[A-Z]|\s*/\s*[A-Z0-9](?=\s*/))?"
@@ -133,6 +134,15 @@ def chave_processo(texto) -> str | None:
         return pcrj
     p = analisar(texto)
     return p.canonica if p else None
+
+
+def chave_para_pedir(texto) -> str | None:
+    """A chave canônica se o número pode existir no SEI-RJ; `None` para número de papel (E-10/…, PGE/…), incompleto, do SEI.RIO ou de
+    ano impossível. 26/12/2026: 28 pedidos assim estavam no motor (15 com ano 2027 ou 2028, um de 1715, um de 2821)."""
+    k = chave_processo(texto)
+    if not k or k.startswith(PREFIXO_PCRJ):
+        return None
+    return k if 2000 <= int(k.rsplit("/", 1)[1][:4]) <= datetime.now().year else None
 
 
 def pasta(texto) -> str | None:
