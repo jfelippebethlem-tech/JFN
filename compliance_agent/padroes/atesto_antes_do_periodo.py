@@ -61,7 +61,9 @@ _P5 = re.compile(r"(?:servi[cç]os?|fornecimento|presta[cç][aã]o|repasse)[^.]{
                  r"\s*(?:de\s*|/\s*)?(\d{4})", re.I)
 _NAO_SERVICO = re.compile(r"vig[eê]ncia|garantia|aditivo|prorroga|contratual|validade|inscri[cç]", re.I)
 # «Competência Dezembro/2026», «período de JUNHO de 2026», «dezembro antecipado 2026» (24/12/2026: 13 de 55 reais escapavam)
-_P6 = re.compile(r"(?:compet[eê]ncia|per[ií]odo\s+de|nota fiscal\b[^.]{0,40}?referente\s+a)\s*:?\s*" + C.MES
+# «Mês de referência – Dezembro/2026» (27/12/2026, FAETEC × IATR, SEI-260005/011675/2026: atestado em 01/12, pago em 15/12)
+_P6 = re.compile(r"(?:compet[eê]ncia|per[ií]odo\s+de|m[eê]s\s+(?:de\s+)?refer[eê]ncia|nota fiscal\b[^.]{0,40}?referente\s+a)"
+                 r"\s*[:–-]?\s*" + C.MES
                  + r"\s*(?:antecipad[oa]\s*)?(?:de\s*|/\s*)?(20\d{2})", re.I)
 # Intervalo escrito sem a palavra «período»: «fevereiro/2024 (23/01/2024 a 22/02/2024)». Só serve para ENCERRAR o ciclo.
 _CICLO = re.compile(r"(\d{1,2}/\d{1,2}/\d{4})" + _A + r"(\d{1,2}/\d{1,2}/\d{4})", re.I)

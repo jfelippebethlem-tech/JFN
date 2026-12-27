@@ -261,3 +261,10 @@ def test_evento_cota_ou_area_so_cala_sem_declarar_executado():
     r = A.avaliar_evento(area, {})
     assert r and r["cota"] and A.classificar_evento(r, [])[0] == "medio"
     assert A.avaliar_evento(area.replace("foram executados de acordo", "serão pagos de acordo"), {}) is None
+
+
+def test_mes_de_referencia_e_lido_como_periodo():
+    # FAETEC, SEI-260005/011675/2026, sei:147852204: relatório de 01/12/2026 sobre dezembro inteiro
+    p = A.periodos("Objeto: locação de computadores. Mês de referência – Dezembro/2026 Nota Fiscal: 15.574 A Comissão verificou")
+    assert [x[1] for x in p] == [date(2026, 12, 31)]
+    assert A.periodos("Mês referência: Novembro de 2026 serviços prestados")[0][1] == date(2026, 11, 30)
