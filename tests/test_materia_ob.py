@@ -10,12 +10,12 @@ from compliance_agent import materia_ob as M
 @pytest.fixture
 def con():
     c = sqlite3.connect(":memory:")
-    c.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob TEXT, ug_emitente TEXT, data_emissao TEXT, status TEXT, status_envio TEXT, "
+    c.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob TEXT, ug_emitente TEXT, data_emissao TEXT, status TEXT, status_envio TEXT, ug_liquidante TEXT, "
               "credor TEXT, nome_credor TEXT, processo TEXT, nl TEXT, competencia TEXT, valor REAL, exercicio INT, tipo_regularizacao TEXT, data_emissao_iso TEXT)")
     c.execute("CREATE TABLE orgao_esfera (cnpj TEXT, natureza TEXT)")
     c.execute("INSERT INTO orgao_esfera VALUES ('11111111000111', '1244')")
     def ob(n, dia, credor, nome, v, status="Contabilizado", envio="Enviado", ex=2026):
-        c.execute("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        c.execute("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,NULL,?,?,?,?,?,?,?,?,?)",
                   (n, "180100", "", status, envio, credor, nome, "SEI-1", "NL1", "01/2026", v, ex, "", dia))
     ob("2026OB2", "2026-02-01", "22222222000122", "ALFA SERVICOS LTDA", 100.5)
     ob("2026OB1", "2026-01-01", "12345678900", "FULANO DE TAL", 10)
@@ -30,14 +30,17 @@ def test_so_ob_paga_do_ano_em_ordem(con):
     meta, pontos, linhas, _ = M.montar(con, 2026)
     n = meta["n"]
     assert n == 4 and meta["total"] == 122.5
-    assert len(pontos) == n * 14 and len(linhas) == n * 4
+    assert len(pontos) == n * 16 and len(linhas) == n * 4
     dia = array("H"); dia.frombytes(pontos[8 * n:10 * n])
     assert list(dia) == [0, 31, 31, 32]
     cat = [M.CATEGORIAS[k] for k in pontos[12 * n:13 * n]]
     assert cat == ["pessoa_fisica", "fornecedor", "ente_publico", "generico"]
     assert [x["nome"] for x in meta["maiores"]] == ["ALFA SERVICOS LTDA"]
     assert "FULANO" not in str(meta)
-    mun = list(pontos[13 * n:])
+    tipo = [meta["tipos"][k]["id"] for k in pontos[14 * n:15 * n]]
+    assert tipo == ["pessoa_fisica", "nao_identificado", "repasses", "pessoal"]      # sem prova: aparece como não identificado, com valor
+    assert sum(t["n"] for t in meta["tipos"]) == n and round(sum(t["total"] for t in meta["tipos"]), 2) == meta["total"]
+    mun = list(pontos[13 * n:14 * n])
     assert mun[0] == mun[1] == mun[3] == 255 and meta["municipios"][mun[2]]["nome"] == "Niterói"
     assert meta["municipios"][mun[2]]["total"] == 7
 

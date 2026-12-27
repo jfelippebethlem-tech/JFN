@@ -3,7 +3,8 @@
 `gerar` lê o SIAFE uma vez e grava quatro arquivos em `data/cache/materia/<ano>/`:
   • `pontos.bin` — colunas contíguas, little-endian, N = meta["n"], ordenadas por dia de emissão:
     valor f32[N] · credor u32[N] · dia u16[N] (0 = 1º de janeiro) · ug u16[N] · categoria u8[N] ·
-    município u8[N] (posição em meta["municipios"]; 255 = a OB não é repasse a município identificado);
+    município u8[N] (posição em meta["municipios"]; 255 = a OB não é repasse a município identificado) ·
+    tipo u8[N] (de contratação, posição em meta["tipos"]) · prova u8[N] (de onde o tipo saiu, posição em meta["provas"]);
   • `linhas.bin` — rowid u32[N] (fica no servidor: é o que liga o ponto tocado à OB);
   • `credores.json` — [doc, nome, categoria, total, n] por credor (fica no servidor: busca «siga o dinheiro»);
   • `meta.json` — versão, totais por categoria, órgãos e os maiores fornecedores.
@@ -20,11 +21,13 @@ from array import array
 from datetime import date
 from pathlib import Path
 
+from compliance_agent import tipo_gasto
 from compliance_agent import ugs as nomes_ug
 
 CATEGORIAS = ("fornecedor", "ente_publico", "unidade_do_estado", "generico", "pessoa_fisica", "outro")
 PASTA = Path(__file__).resolve().parent.parent / "data" / "cache" / "materia"
 N_MAIORES = 400
+FORMATO = 2                                        # muda quando `pontos.bin` ganha coluna: o navegador guarda o arquivo por versão
 
 
 def _digitos(v) -> str:
@@ -70,7 +73,7 @@ def montar(con: sqlite3.Connection, ano: int) -> tuple[dict, bytes, bytes, list]
     from compliance_agent.credor_generico import raizes_publicas
     paga = _ob_paga(con)
     linhas = con.execute(
-        f"SELECT rowid, data_emissao_iso, ug_emitente, credor, nome_credor, valor FROM ob_orcamentaria_siafe "
+        f"SELECT rowid, data_emissao_iso, ug_emitente, credor, nome_credor, valor, ug_liquidante, nl, processo FROM ob_orcamentaria_siafe "
         f"WHERE {paga} AND exercicio = ? AND data_emissao_iso BETWEEN ? AND ? AND valor > 0 ORDER BY data_emissao_iso, rowid",
         (ano, f"{ano}-01-01", f"{ano}-12-31")).fetchall()
     fora = raizes_publicas(con)
@@ -82,8 +85,10 @@ def montar(con: sqlite3.Connection, ano: int) -> tuple[dict, bytes, bytes, list]
     cats = [[0.0, 0] for _ in CATEGORIAS]
     muns, por_nome = _municipios()
     tot_mun = [[0.0, 0] for _ in muns]
-    val, cre, dia, ug, cat, mun = [], [], [], [], [], []
-    for _, iso, u, c, nome, v in linhas:
+    val, cre, dia, ug, cat, mun, tip, prv = [], [], [], [], [], [], [], []
+    de_que = tipo_gasto.Classificador(con, ano)
+    tot_tipo = [[0.0, 0] for _ in tipo_gasto.TIPOS]
+    for _, iso, u, c, nome, v, ul, nl, proc in linhas:
         c = (c or "").strip()
         ic = credores.get(c)
         if ic is None:
@@ -102,11 +107,16 @@ def montar(con: sqlite3.Connection, ano: int) -> tuple[dict, bytes, bytes, list]
         if im != 255:
             tot_mun[im][0] += v; tot_mun[im][1] += 1
         mun.append(im); val.append(v); cre.append(ic); dia.append(date.fromisoformat(iso).toordinal() - zero); ug.append(iu); cat.append(k)
+        it, ip = de_que.de(categoria=CATEGORIAS[k], credor=c, nome=nome, ug=u, ug_liquidante=ul, nl=nl, processo=proc)
+        tot_tipo[it][0] += v; tot_tipo[it][1] += 1
+        tip.append(it); prv.append(ip)
     maiores = sorted((i for i, x in enumerate(info) if x[2] == 0), key=lambda i: -info[i][3])[:N_MAIORES]
     meta = {
         "ano": ano, "n": len(linhas), "total": round(sum(val), 2), "credores": len(info),
         "de": linhas[0][1] if linhas else None, "ate": linhas[-1][1] if linhas else None,
         "categorias": [{"id": n, "total": round(t, 2), "n": q} for n, (t, q) in zip(CATEGORIAS, cats)],
+        "tipos": [{"id": i, "nome": n, "total": round(t, 2), "n": q} for (i, n), (t, q) in zip(tipo_gasto.TIPOS, tot_tipo)],
+        "provas": list(tipo_gasto.PROVAS),
         "orgaos": [{"ug": u, "nome": nomes_ug.nome_canonico(u, f"UG {u}"), "curto": nomes_ug.nome_curto(u), "total": round(tot_ug[i][0], 2), "n": tot_ug[i][1]}
                    for u, i in ugs.items()],
         "municipios": [{**m, "total": round(tot_mun[i][0], 2), "n": tot_mun[i][1]} for i, m in enumerate(muns)],
@@ -114,8 +124,8 @@ def montar(con: sqlite3.Connection, ano: int) -> tuple[dict, bytes, bytes, list]
         "fonte": "SIAFE-Rio · Ordem Bancária paga (regra _ob_paga)",
         "recorte": f"OB com valor, exercício {ano}, todos os credores",
     }
-    meta["versao"] = f"{ano}-{len(linhas)}-{max((x[0] for x in linhas), default=0)}-{round(meta['total'] * 100)}"
-    pontos = _bytes("f", val) + _bytes("I", cre) + _bytes("H", dia) + _bytes("H", ug) + _bytes("B", cat) + _bytes("B", mun)
+    meta["versao"] = f"{ano}-{len(linhas)}-{max((x[0] for x in linhas), default=0)}-{round(meta['total'] * 100)}-{FORMATO}"
+    pontos = _bytes("f", val) + _bytes("I", cre) + _bytes("H", dia) + _bytes("H", ug) + _bytes("B", cat) + _bytes("B", mun) + _bytes("B", tip) + _bytes("B", prv)
     return meta, pontos, _bytes("I", (x[0] for x in linhas)), [x[:5] for x in info]
 
 
