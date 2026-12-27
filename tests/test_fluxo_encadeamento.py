@@ -262,15 +262,16 @@ def test_semcota_dos_estagios_de_llm_e_adiado():
                for m in (conferir, fatos, periciar))
 
 
-def test_filho_adiado_sai_4_com_a_reabertura(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("no", [None, "vm2"])
+def test_filho_adiado_sai_4_com_a_reabertura(tmp_path, monkeypatch, capsys, no):
     reabre = datetime(2026, 11, 28, 22, 0, tzinfo=timezone.utc)
 
     def h(p, c):
-        raise fila.Adiado("ritmo contido", reabre)
+        raise fila.Adiado("ritmo contido", reabre, no=no)
     _estagio_falso(monkeypatch, handler=h)
     rc, out = _rodar_filho(tmp_path, "rodar")
     assert rc == executar.SAIDA_ADIADO == S.SAIDA_ADIADO
-    assert out == {"adiado": "Adiado: ritmo contido", "reabre_em": reabre.isoformat()}
+    assert out == {"adiado": "Adiado: ritmo contido", "reabre_em": reabre.isoformat(), "no": no}
     assert "Adiado: ritmo contido" in capsys.readouterr().err
 
 

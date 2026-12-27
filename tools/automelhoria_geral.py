@@ -1482,13 +1482,18 @@ def normas_dos_padroes(pasta: Path | None = None) -> set[str]:
 
 def achados_sem_padrao(linhas, cobertas: set[str], exemplos: int = 3, maximo: int = 30) -> list[dict]:
     """`linhas` = (processo, idx, resposta da fatia). Agrupa por (eixo, lei:artigo) o achado cuja chave NENHUM padrão
-    cita; ordena pelos graves e pela frequência. Puro."""
+    cita; ordena pelos graves e pela frequência. Puro.
+    Fora: o serviço pago por TAC (já é grave por regra do dono, 24/12/2026) e o empenho depois do serviço (tem o padrão
+    `despesa_sem_previo_empenho`). Os dois são achados pelo FATO, não pela norma, e escondiam as famílias sem padrão."""
+    from compliance_agent.aplicacao.estagios.periciar import empenho_tardio, fato_do_tac
     grupos: dict = {}
     for processo, idx, resp in linhas:
         for eixo, e in (resp or {}).items():
             if not isinstance(e, dict):
                 continue
             for a in e.get("achados") or []:
+                if a.get("regra") or fato_do_tac(a) or empenho_tardio(a):
+                    continue
                 novas = [k for k in chaves_fundamento(str(a.get("fundamento") or "")) if k not in cobertas]
                 if not novas:
                     continue

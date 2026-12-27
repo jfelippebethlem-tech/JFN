@@ -758,6 +758,21 @@ def test_achado_sem_padrao_sai_e_o_coberto_nao(tmp_path):
     assert g[0]["exemplos"][0]["processo"] == "P1"
 
 
+def test_achado_que_e_o_proprio_tac_nao_pede_padrao_novo():
+    """27/12/2026: o dono já decidiu que TAC é sempre grave. 3.676 achados desse mesmo fato encabeçavam a lista do
+    sensor (14133:95, 71 graves) e escondiam as famílias sem padrão de verdade."""
+    def a(desc, ponto="C3", **k):
+        return {"fundamento": "Lei 14.133/2021, art. 95", "grau": 2, "ponto": ponto, "descricao": desc, **k}
+    tac = a("Serviço prestado sem contrato e pago por termo de ajuste de contas.")
+    subiu = a("Execução em junho.", ponto="C9", regra="pagamento por TAC é sempre grave (dono, 24/12/2026)")
+    tarde = a("O empenho saiu em 03/09 para serviço de julho.", ponto="O2")
+    outro = a("Vinte dias de ensaio marcados para antes da assinatura do contrato.")
+    g = A.achados_sem_padrao([("P1", 0, {"contratacao": {"achados": [tac, subiu, tarde]}}),
+                              ("P2", 0, {"contratacao": {"achados": [outro]}})], set())
+    assert [(x["norma"], x["graves"], x["processos"]) for x in g] == [("14133:95", 1, 1)]
+    assert g[0]["exemplos"][0]["processo"] == "P2"
+
+
 def test_rotina_morta_e_presa_viram_itens_com_a_causa():
     """16/12/2026: painel_ob em quarentena desde 14/12 descartava todo evento e o juiz_fila (montante painel_ob) ficou
     adiado na fila desde 26/11 — o sensor_motor (24 h) não via nenhum dos dois."""
