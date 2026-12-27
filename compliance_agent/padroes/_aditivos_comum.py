@@ -20,10 +20,11 @@ import json
 import re
 import sqlite3
 import unicodedata
-from datetime import datetime
+from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
 
+from compliance_agent.dominio.data_assinatura import possivel as _assinatura_possivel
 from compliance_agent.dominio.processo_id import analisar
 from compliance_agent.padroes._comum import RAIZ, con_ro, credor_publico, ordenar, travar_ocr_ia
 from compliance_agent.padroes._comum import trecho as _trecho
@@ -397,8 +398,15 @@ def data_br(s: str) -> str | None:
 
 
 def data_assinatura_apos(texto: str, pos: int, alcance: int = 20000) -> str | None:
-    m = _RE_DATA_ASS.search(texto, pos, pos + alcance)
-    return data_br(m.group(1) or m.group(2)) if m else None
+    """1ª data de assinatura POSSÍVEL depois de `pos` (ano trocado pelo OCR não conta)."""
+    for m in _RE_DATA_ASS.finditer(texto, pos, pos + alcance):
+        iso = data_br(m.group(1) or m.group(2))
+        try:
+            if iso and _assinatura_possivel(date.fromisoformat(iso)):
+                return iso
+        except ValueError:      # 31/02: dia que não existe
+            continue
+    return None
 
 
 _RE_CONTRATO_ADITADO = re.compile(r"(?:aditivo\s+(?:ao|do)|quantitativa\s+do|altera[çc][ãa]o\s+\w+\s+do|aditado\s*[:,]?\s*)"

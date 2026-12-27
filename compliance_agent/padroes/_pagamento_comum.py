@@ -20,6 +20,7 @@ import unicodedata
 from datetime import date, datetime
 from pathlib import Path
 
+from compliance_agent.dominio.data_assinatura import possivel as _assinatura_possivel
 from compliance_agent.padroes._comum import RAIZ, con_ro, credor_publico, mascarar_cpf, ordenar, travar_ocr_ia  # noqa: F401  (C.mascarar_cpf nos detectores)
 from compliance_agent.padroes._comum import trecho as _trecho
 from compliance_agent.rotina_base import gravar_json
@@ -86,12 +87,13 @@ def data_ymd(a, m, d) -> date | None:
 
 def data_do_atesto(texto: str) -> date | None:
     """Data de um ato assinado no SEI: a última assinatura eletrônica (a comissão só completa o atesto quando o último
-    assina); sem ela, a data do fecho 'Rio de Janeiro, dd de mês de aaaa'."""
+    assina); sem ela, a data do fecho 'Rio de Janeiro, dd de mês de aaaa'. Data impossível (OCR) não conta."""
     t = re.sub(r"\s+", " ", texto or "")
-    ds = [d for d in (data_br(x) for x in _RE_ASS.findall(t)) if d]
+    ds = [d for d in (data_br(x) for x in _RE_ASS.findall(t)) if _assinatura_possivel(d)]
     if ds:
         return max(ds)
-    ds = [d for d in (data_ymd(m[3], mes_num(m[2]), m[1]) for m in _RE_DATA_LOCAL.finditer(t)) if d]
+    ds = [d for d in (data_ymd(m[3], mes_num(m[2]), m[1]) for m in _RE_DATA_LOCAL.finditer(t))
+          if _assinatura_possivel(d)]
     return max(ds) if ds else None
 
 

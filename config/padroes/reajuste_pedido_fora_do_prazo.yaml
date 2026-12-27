@@ -1,0 +1,21 @@
+id: reajuste_pedido_fora_do_prazo
+nome: Reajuste concedido com pedido feito depois do prazo do próprio contrato
+familia: aditivos_execucao_contratual
+origem:
+  processo: SEI-330018/001148/2022
+  caso: Contrato 030/2023 (SEIOP × Statled) — índice de novembro de 2024, pedido em novembro de 2025, reajuste de R$ 548.184,47
+norma:
+  - Cláusula de reajuste do contrato (prazo decadencial de N dias da publicação do índice)
+  - Código Civil, art. 211 (decadência convencional)
+  - Lei 8.666/1993, art. 40, XI, e art. 65, § 8º
+sinal: >
+  O contrato diz que o direito ao reajuste decai em N dias da publicação do índice; a apostila informa o período do
+  índice e os documentos do pedido; e o primeiro pedido, entre todos os processos do contrato, entrou no SEI mais de 30
+  dias depois do fim desse prazo. Medio — ninguém trata do prazo. Fraco — parecer, despacho ou nota técnica trata.
+explicacoes_inocentes:
+  - "Pedido anterior refeito — vale o primeiro, em qualquer processo do acervo"
+  - "Pedido em processo fora do acervo — nunca passa de medio"
+  - "Repactuação por convenção coletiva segue outra regra — fora"
+  - "Contrato assinado depois do índice — fora"
+controle_positivo: SEI-330018/001148/2022 (contrato 030/2023, 2ª periodicidade)
+controle_negativo: SEI-330001/000884/2024 (Hydra, pedido no prazo em outro processo); SEI-210001/019099/2024 (contrato posterior ao índice)

@@ -5535,6 +5535,37 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.reajuste_pedido_fora_do_prazo:
+    modulo: compliance_agent/padroes/reajuste_pedido_fora_do_prazo.py
+    simbolo: varrer
+    afirma: Reajuste concedido com pedido feito depois do prazo do próprio contrato
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - config/sei_numeracao_mensal.json
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/reajuste_pedido_fora_do_prazo.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_reajuste_pedido_fora_do_prazo.py::test_positivo_pedido_quase_um_ano_depois
+    controle_negativo: tests/test_padrao_reajuste_pedido_fora_do_prazo.py::test_negativo_pedido_no_prazo_em_outro_processo
+    hipoteses_inocentes:
+    - hipotese: O primeiro pedido está em processo fora do acervo
+      excluida_por: null
+    - hipotese: Pedido refeito — vale o primeiro entre todos os processos do contrato, por código
+      excluida_por: null
+    - hipotese: Contrato assinado depois do período do índice — fora, por código
+      excluida_por: null
+    dominio: "processos com apostila de reajuste por índice cujo contrato fixa prazo decadencial para o pedido"
+    fp_medida: null
+    estado: ativo
+    familia: aditivos_execucao_contratual
+    especificacao: config/padroes/reajuste_pedido_fora_do_prazo.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.mrosc_atesto_contra_relatorio:
     modulo: compliance_agent/padroes/mrosc_atesto_contra_relatorio.py
     simbolo: varrer

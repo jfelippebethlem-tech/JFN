@@ -90,3 +90,16 @@ def test_rotina_deploy_vm2_no_grafo_real_religada_na_o90():
     assert r.estagio == "E17" and r.nos == ["vm2"] and r.ativa and "Religada na O9.0" in r.nota
     assert r.evento and r.evento.depende == ["codigo_commit"] and "codigo_commit" in g.fontes
     assert r.comando[:3] == ["{py}", "-m", "tools.deploy_worker"]
+
+
+def test_registra_o_jfn_como_dono_do_navegador(tmp_path):
+    """Sem o registro, o `playwright install` de outro projeto apaga o chromium do SEI (VM-2, 27/12/2026)."""
+    pacote = tmp_path / "w/.venv/lib/python3.12/site-packages/playwright/driver/package"
+    pacote.mkdir(parents=True)
+    cache = tmp_path / "ms-playwright"
+    assert dw.registrar_navegador(tmp_path / "w", cache) is False and not cache.exists()   # nó sem navegador
+    cache.mkdir()
+    assert dw.registrar_navegador(tmp_path / "w", cache) is True
+    links = list((cache / ".links").iterdir())
+    assert [x.read_text() for x in links] == [str(pacote)] and len(links[0].name) == 40
+    assert dw.registrar_navegador(tmp_path / "w", cache) is False

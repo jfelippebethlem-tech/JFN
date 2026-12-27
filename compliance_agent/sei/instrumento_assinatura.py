@@ -31,6 +31,7 @@ import difflib
 import re
 from datetime import date
 
+from compliance_agent.dominio.data_assinatura import possivel as _assinatura_possivel
 from compliance_agent.sei import acervo_texto
 from compliance_agent.sei.acervo_texto import normalizar
 
@@ -195,9 +196,10 @@ def data_br(txt: str) -> date | None:
 
 
 def assinaturas(texto: str) -> list[dict]:
-    """Assinaturas eletrônicas do rodapé do SEI: [{nome, cargo, data, hora}] na ordem do texto."""
+    """Assinaturas eletrônicas do rodapé do SEI: [{nome, cargo, data, hora}] na ordem do texto.
+    Data impossível (OCR) sai vazia: a assinatura existe, o dia não se afirma."""
     return [{"nome": m.group(1).strip(), "cargo": (m.group(2) or "").strip(),
-             "data": m.group(3), "hora": (m.group(4) or "")}
+             "data": m.group(3) if _assinatura_possivel(data_br(m.group(3))) else "", "hora": (m.group(4) or "")}
             for m in _RE_ASSINATURA.finditer(texto or "")]
 
 

@@ -31,6 +31,7 @@ import re
 import unicodedata
 from pathlib import Path
 
+from compliance_agent.dominio.data_assinatura import possivel as _assinatura_possivel
 from compliance_agent.foto_medicao import foto_local as _foto_local
 
 REPO = Path(__file__).resolve().parents[1]
@@ -621,7 +622,7 @@ _RX_DATA_EXTENSO = re.compile(r"\b(\d{1,2})\s+de\s+([a-zç]+)\s+de\s+(\d{4})\b")
 def data_do_ato(texto: str) -> tuple[date, str] | None:
     """Data do atesto/parecer: a da assinatura eletrônica (mais tardia) ou, sem ela, a data por extenso."""
     ds = [(_d(*m.groups()), m.group(0)) for m in _RX_DATA_ASSINATURA.finditer(texto or "")]
-    ds = [x for x in ds if x[0]]
+    ds = [x for x in ds if _assinatura_possivel(x[0])]
     if ds:
         # a 1ª assinatura é o ATO; as seguintes (coordenador, ordenador) são ciência/aprovação posterior
         return min(ds)

@@ -78,6 +78,22 @@ def agendar_recarga(unit: str, sha: str) -> None:
                     "systemctl", "--user", "kill", "--kill-whom=main", "--signal=SIGUSR1", unit], check=True, capture_output=True, timeout=60)
 
 
+def registrar_navegador(raiz: Path, cache: Path | None = None) -> bool:
+    """O JFN aparece como dono do navegador do SEI em `ms-playwright/.links`; True se faltava.
+
+    27/12/2026: na VM-2 o registro não existia e o `playwright install` de outro projeto apagou o chromium do SEI (o
+    instalador remove toda versão sem dono registrado). Nome do arquivo = sha1 do caminho, como o Playwright grava."""
+    cache = cache or Path.home() / ".cache" / "ms-playwright"
+    falta = False
+    for pacote in raiz.glob(".venv/lib/python3*/site-packages/playwright/driver/package"):
+        dono = cache / ".links" / hashlib.sha1(str(pacote).encode()).hexdigest()
+        if cache.is_dir() and not dono.is_file():
+            dono.parent.mkdir(exist_ok=True)
+            dono.write_text(str(pacote))
+            falta = True
+    return falta
+
+
 def deploy(raiz: Path, unit: str | None, recarregar=agendar_recarga, sha: str | None = None) -> dict:
     """`sha` (religação O9.0): anda até ESTE commit (ff-only) e confere HEAD == sha — a janela fixa o SHA do main
     antes de começar, e commit novo na VM-1 durante a janela não muda o que as 3 máquinas rodam."""
@@ -115,6 +131,8 @@ def main(argv: list[str] | None = None) -> int:
         if a.sha and len(a.sha) != 40:
             raise RuntimeError(f"--sha tem de ser o SHA completo (40 hex): {a.sha!r}")
         r = deploy(RAIZ, None if a.sem_recarga else a.unit, sha=a.sha)
+        if registrar_navegador(RAIZ):
+            print("deploy_worker: navegador do SEI estava sem dono registrado — registrado")
     except (RuntimeError, subprocess.SubprocessError, OSError) as e:
         print(f"deploy_worker: FALHOU — {e}")
         return 1
