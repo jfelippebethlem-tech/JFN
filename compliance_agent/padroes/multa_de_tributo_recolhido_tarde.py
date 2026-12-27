@@ -82,11 +82,23 @@ def grau(itens: list[dict]) -> str:
     return "forte" if fora_de_parcelamento >= FORTE else "medio" if total >= MEDIO else "fraco"
 
 
-def com_ob(achados: list[dict], obs: dict[str, list[dict]]) -> None:
+def notas_com_ob(con, notas: set[tuple[str, str]]) -> set[tuple[str, str]]:
+    """(ug, nota) que chegou a ordem bancária. Aqui o «Pagamento Complementar» vale: a guia principal o quita junto. O filtro comum o
+    tira para não somar duas OB; nesta conta o valor vem da nota, uma vez só."""
+    from compliance_agent.cruzamentos_intel import _OB_PAGA, ENVIO_NAO_SAIU
+    nls, out = sorted({n for _, n in notas}), set()
+    for i in range(0, len(nls), 500):
+        lote = nls[i:i + 500]
+        out |= {(str(u), n) for u, n in con.execute(
+            f"SELECT DISTINCT ug_emitente, nl FROM ob_orcamentaria_siafe WHERE nl IN ({','.join('?' * len(lote))}) AND {_OB_PAGA} "
+            "AND COALESCE(status_envio,'') NOT IN ('Erro no Pagamento', ?)", [*lote, ENVIO_NAO_SAIU])}
+    return out & notas
+
+
+def com_ob(achados: list[dict], pagas: set[tuple[str, str]]) -> None:
     """`encargo_com_ob`: só as notas que chegaram a ordem bancária (nota refeita ou estornada fica fora); sem OB → None."""
     for a in achados:
-        nls = {o["nl"] for o in obs.get(a["processo"], [])}
-        pagos = [i["valor"] for i in a["liquidacoes"] if i["nl"] in nls]
+        pagos = [i["valor"] for i in a["liquidacoes"] if (a["ug"], i["nl"]) in pagas]
         a["encargo_com_ob"] = round(sum(pagos), 2) if pagos else None
 
 
@@ -155,7 +167,7 @@ def varrer(limite: int | None = None) -> dict:
     C.completar_com_ob(achados)
     con = C.con_ro()
     try:
-        com_ob(achados, C.obs_pagas(con, [a["processo"] for a in achados]))
+        com_ob(achados, notas_com_ob(con, {(a["ug"], i["nl"]) for a in achados for i in a["liquidacoes"]}))
     finally:
         con.close()
     return C.resultado(ID, len(por_processo), cob, achados, "data/sei_texto + data/sei_arquivo × SIAFE")
