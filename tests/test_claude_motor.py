@@ -158,6 +158,15 @@ def test_canario_ok_falha_e_religa():
     assert r["ok"] and "religado" in avisos[-1] and M.motivo_desligado() is None
 
 
+def test_pausa_do_dono_nao_reprova_o_canario(monkeypatch):
+    monkeypatch.setenv("JFN_SEM_ASSINATURA", "1")
+    avisos, duble = [], Duble("OK")
+    r = M.canario(executar=duble, avisar=avisos.append)
+    assert r["ok"] is None and "sem_assinatura" in r["motivo"] and avisos == []
+    monkeypatch.delenv("JFN_SEM_ASSINATURA")
+    assert M.motivo_desligado() is None          # religada a cota, o motor volta na hora
+
+
 def test_painel_resume_sem_conteudo():
     M.pensar("triagem_alertas", "p", executar=Duble(), espera=0)
     p = M.painel()

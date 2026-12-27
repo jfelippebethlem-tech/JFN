@@ -35,6 +35,7 @@ requirements mudar sem o lock ser regenerado.
 from __future__ import annotations
 
 import hashlib
+import os
 import pathlib
 import re
 import shutil
@@ -108,9 +109,9 @@ def _pos_processar(texto: str, restr: str) -> str:
 
 
 def gerar(upgrade: bool = False, dias: int = 0) -> None:
-    uv = shutil.which("uv")
+    uv = shutil.which("uv", path=f"{os.environ.get('PATH', '')}:{pathlib.Path.home()}/.local/bin")     # o serviço não tem ~/.local/bin no PATH
     if not uv:
-        sys.exit("uv não encontrado no PATH (https://docs.astral.sh/uv/)")
+        sys.exit("uv não encontrado no PATH nem em ~/.local/bin (https://docs.astral.sh/uv/)")
     with tempfile.TemporaryDirectory() as tmp:
         restr = pathlib.Path(tmp) / "torch_cpu.txt"
         restr.write_text("\n".join(TORCH_CPU) + "\n", encoding="utf-8")

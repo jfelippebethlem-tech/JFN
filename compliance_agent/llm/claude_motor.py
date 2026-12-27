@@ -627,7 +627,9 @@ def canario(*, executar=None, avisar=None) -> dict:
     Falha ⇒ `canario_ok=False` (o motor fica desligado) + aviso ao dono. Volta a funcionar ⇒ religa e avisa.
     """
     avisar = avisar or avisar_dono
-    em_limite = contingencia.motivo_bloqueio("canario")
+    from compliance_agent.llm.porta_assinatura import opus_fora
+    # 27/12/2026: a pausa mandada pelo dono (`sem_assinatura`) reprovava o canário, e o motor seguiria desligado depois de religado
+    em_limite = opus_fora("canario", MODELO_VOLUME) or contingencia.motivo_bloqueio("canario")
     if em_limite:
         # conta no limite não é assinatura quebrada: o canário NÃO reprova (reprovar desligava o motor até o
         # canário do dia seguinte, mesmo com a conta de volta em 2 h) — fica para depois da hora de volta
