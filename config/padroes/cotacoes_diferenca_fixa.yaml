@@ -1,0 +1,18 @@
+id: cotacoes_diferenca_fixa
+nome: Cotações do mesmo mapa com diferença fixa em reais
+familia: carona_adesao_contratacao_direta
+origem:
+  processo: SEI-080002/018022/2026
+  caso: LC Manutenção × Fundação Saúde (mapa 147349340) e Quattuor no CPRJ, SEI-080002/026142/2026 (mapa 146415960)
+norma:
+  - Lei 14.133/2021 art. 23 (preço compatível com o de mercado)
+  - Lei 14.133/2021 art. 155, X e XI (comportamento inidôneo e atos para frustrar a licitação)
+  - Lei 12.529/2011 art. 36, § 3º, I (combinação de preços entre concorrentes)
+sinal: >
+  Em um mesmo mapa de preços, duas colunas de preço unitário diferem pelo mesmo valor em reais em itens de preços diferentes,
+  por blocos. Forte: 8 ou mais itens e ao menos 80% com a diferença repetida. Médio: 6 ou mais itens e ao menos 60%.
+explicacoes_inocentes:
+  - "Planilha-modelo comum (a do edital), em que só uma parcela fixa muda por grupo de cargos"
+  - "A mesma empresa cotou em duas datas"
+controle_positivo: SEI-080002/026142/2026, mapa 146415960 — 8 de 9 itens com diferença repetida entre Cayres e DS Rio
+controle_negativo: SEI-080002/024798/2026, mapa 141743587 — 58 itens de alimentação, 2 repetidos por acaso

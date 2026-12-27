@@ -1,0 +1,133 @@
+# -*- coding: utf-8 -*-
+"""Duas cotações do mesmo mapa que diferem pelo MESMO valor em reais, item após item.
+
+ORIGEM (leitura de 27/12/2026, vault casos/fserj-manutencao-tres-cotacoes-espelhadas.md): manutenção predial da Fundação Saúde.
+VJV, Cayres e DS Rio, pedidas por e-mail em 05/11/2026, estão em 25 termos sem contrato. A DS Rio repete a Cayres com −7,29 nos
+engenheiros, +3,27 em oito cargos, −5,27 em quatro, −8,67 em três, +2,02 e −3,24 no plantão. A varredura de 25/12 procurava UM
+valor para a planilha inteira e não viu: a diferença muda por bloco.
+
+SINAL, por par de colunas de preço unitário do mesmo mapa (coluna = unitário seguido do total, com a mesma quantidade):
+item «repetido» = diferença em reais igual, no centavo, à de outro item de preço diferente.
+  · forte = 8 ou mais itens distintos e ao menos 80% repetidos;
+  · medio = 6 ou mais itens distintos e ao menos 60% repetidos.
+Fica fora: diferença zero (mesma cotação duas vezes é outro padrão), diferença abaixo de 10 centavos preço em reais redondos e
+planilha de medição de obra (070002/006565/2024: quantidade × preço único parecia diferença fixa).
+
+INOCENTES NÃO EXCLUÍDAS: planilha-modelo comum (a do edital), em que só uma parcela fixa muda por grupo (uniforme, transporte);
+a mesma empresa em duas datas. Mostra origem comum das planilhas, não quem copiou nem que a contratada soubesse.
+Norma: Lei 14.133/2021 arts. 23 e 155, X e XI; Lei 12.529/2011 art. 36, § 3º, I.
+"""
+from __future__ import annotations
+
+import re
+from collections import Counter
+
+from compliance_agent.padroes import _pagamento_comum as C
+
+ID = "cotacoes_diferenca_fixa"
+MIN_COLUNAS = 3
+MIN_ITENS = 6
+MIN_DIF = 0.10
+MAX_RAZAO = 4.0      # cotações do mesmo item não se afastam mais que isso; em planilha de medição a «coluna» é quantidade
+
+_TIT = re.compile(r"planilha|mapa|custo|pesquisa|cota[çc]", re.I)
+_CORTE = re.compile(r"(?:(?!R\$)[A-Za-zÀ-ú(]){3,}[^\d]*")
+_NUM = re.compile(r"(?<![\d.,/-])(?:\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,3}(?:,\d{3})+\.\d{2}|\d+[.,]\d+)(?![\d.,/-]|\s?%)")
+_MEDICAO = re.compile(r"medi[çc][ãa]o|per[ií]odo ?:|acumulad", re.I)
+_CNPJ = re.compile(r"(\d{2}\.?\d{3}\.?\d{3})/?(\d{4})-?(\d{2})(?!\d)")
+
+
+def _num(s: str) -> float:
+    """«7.392,60», «7,392.60», «141,20» e «141.2»."""
+    if "," in s and "." in s:
+        s = s.replace(".", "").replace(",", ".") if s.rindex(",") > s.rindex(".") else s.replace(",", "")
+    return float(s.replace(",", "."))
+
+
+def unitarios(numeros: list[float]) -> list[float]:
+    """Unitários da linha: pares (unitário, total) ligados pela mesma quantidade."""
+    melhor: list[float] = []
+    for i in range(min(4, len(numeros) - 1)):
+        if numeros[i] <= 0 or not 1.5 < (q := numeros[i + 1] / numeros[i]) < 5000:
+            continue
+        achados, j = [], i
+        while j + 1 < len(numeros):
+            if numeros[j] > 0 and abs(numeros[j] * q - numeros[j + 1]) <= 0.006 * q + 0.011:
+                achados.append(numeros[j])
+                j += 2
+            else:
+                j += 1
+        if len(achados) > len(melhor) and max(achados) <= MAX_RAZAO * min(achados):
+            melhor = achados
+    return melhor
+
+
+def matriz(texto: str) -> list[list[float]]:
+    """Linhas de item com o mesmo número de colunas (o mais frequente): linha com coluna vazia desalinha e sai."""
+    linhas = [u for parte in _CORTE.split(re.sub(r"\s+", " ", texto or ""))
+              if len(u := unitarios([_num(x) for x in _NUM.findall(parte)])) >= MIN_COLUNAS]
+    if not linhas:
+        return []
+    n = Counter(map(len, linhas)).most_common(1)[0][0]
+    return [u for u in linhas if len(u) == n]
+
+
+def comparar(linhas: list[list[float]]) -> dict | None:
+    """O par de colunas com mais itens de diferença repetida."""
+    melhor = None
+    for a in range(len(linhas[0]) if linhas else 0):
+        for b in range(a + 1, len(linhas[0])):
+            pares = {(x[a], x[b]) for x in linhas}
+            pares = {p for p in pares if not (p[0].is_integer() and p[1].is_integer())}
+            if len(pares) < MIN_ITENS:
+                continue
+            difs = Counter(round(y - x, 2) for x, y in pares)
+            rep = {d: n for d, n in difs.items() if n >= 2 and abs(d) >= MIN_DIF}
+            if melhor is None or sum(rep.values()) > melhor["repetidos"]:
+                melhor = {"colunas": (a + 1, b + 1), "itens": len(pares), "repetidos": sum(rep.values()),
+                          "diferencas": sorted(rep.items(), key=lambda t: (-t[1], t[0]))}
+    return melhor
+
+
+def graduar(itens: int, repetidos: int) -> str | None:
+    if itens >= 8 and repetidos >= 0.8 * itens:
+        return "forte"
+    return "medio" if itens >= MIN_ITENS and repetidos >= 0.6 * itens else None
+
+
+def _do_processo(pasta, man, sel) -> tuple[list[dict], dict]:
+    melhor, mapas = None, 0
+    for d in sel:
+        t = C.ler(pasta, man, d)
+        r = None if _MEDICAO.search(t[:1500]) else comparar(matriz(t))
+        if r is None:
+            continue
+        mapas += 1
+        if graduar(r["itens"], r["repetidos"]) and (melhor is None or r["repetidos"] > melhor["repetidos"]):
+            melhor = {**r, "doc": C.numero_doc(d), "cnpjs": sorted({"".join(m).replace(".", "") for m in _CNPJ.findall(t)})}
+    return ([{"processo": C.processo(pasta.name), **melhor}] if melhor else []), {"mapas_comparaveis": mapas}
+
+
+def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
+    brutos, cob, _ = C.varrer_acervo(_TIT, _do_processo, so, limite)
+    con = C.con_ro()
+    try:
+        obs = C.obs_pagas(con, [b["processo"] for b in brutos])
+    finally:
+        con.close()
+    achados, cob["sem_ob"] = [], 0
+    for b in brutos:
+        ob = obs.get(b["processo"], [])
+        cob["sem_ob"] += not ob
+        difs = "; ".join(f"R$ {d:+.2f} em {n}".replace(".", ",") for d, n in b["diferencas"][:6])
+        achados.append({
+            "processo": b["processo"], "grau": graduar(b["itens"], b["repetidos"]), "valor_pago_ob": C.pago(ob),
+            "credor": C.credores(ob), "itens": b["itens"], "itens_repetidos": b["repetidos"], "cnpjs_no_mapa": b["cnpjs"],
+            "prova": (f"mapa de preços {b['doc']}: as colunas de preço {b['colunas'][0]} e {b['colunas'][1]} diferem por valor fixo "
+                      f"em reais em {b['repetidos']} de {b['itens']} itens ({difs})"),
+            "porque": ("preços formados por empresas independentes não variam pelo mesmo valor em reais em itens de preço diferente: "
+                       "indica planilha de origem comum. Não prova quem copiou. Inocentes não excluídas: planilha-modelo do edital com "
+                       "uma parcela fixa por grupo; a mesma empresa em duas datas. Requerer as propostas originais com memória de "
+                       "cálculo, o arquivo eletrônico e a comparação sem essas colunas"),
+            "fonte": "mapa de preços nos autos (SEI) × OB do SIAFE"})
+    return C.resultado(ID, len(brutos), cob, achados, "data/sei_arquivo × SIAFE")

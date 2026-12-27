@@ -4948,6 +4948,34 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.cotacoes_diferenca_fixa:
+    modulo: compliance_agent/padroes/cotacoes_diferenca_fixa.py
+    simbolo: varrer
+    afirma: Duas cotações do mesmo mapa diferem pelo mesmo valor em reais, por blocos de itens
+    fonte:
+    - data/sei_arquivo (mapa de preços e planilha comparativa)
+    - compliance.db/ob_orcamentaria_siafe (credor e valor pago)
+    grava: data/padroes/cotacoes_diferenca_fixa.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_cotacoes_diferenca_fixa.py::test_positivo_diferenca_muda_por_bloco
+    controle_negativo: tests/test_padrao_cotacoes_diferenca_fixa.py::test_negativo_diferenca_proporcional_ao_salario
+    hipoteses_inocentes:
+    - hipotese: Planilha-modelo comum (a do edital), em que só uma parcela fixa muda por grupo de cargos
+      excluida_por: null
+    - hipotese: A mesma empresa cotou em duas datas
+      excluida_por: null
+    dominio: 'Mapa de preços com 3 ou mais colunas de unitário e total (compliance_agent/padroes/cotacoes_diferenca_fixa.py:varrer)'
+    fp_medida: null
+    estado: ativo
+    familia: carona_adesao_contratacao_direta
+    especificacao: config/padroes/cotacoes_diferenca_fixa.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.despesa_estranha_ao_objeto:
     modulo: compliance_agent/padroes/despesa_estranha_ao_objeto.py
     simbolo: varrer

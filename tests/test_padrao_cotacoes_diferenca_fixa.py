@@ -1,0 +1,80 @@
+# -*- coding: utf-8 -*-
+"""cotacoes_diferenca_fixa — Quattuor no CPRJ (SEI-080002/026142/2026, mapa 146415960) e Nutrivita (SEI-080002/024798/2026)."""
+import json
+
+from compliance_agent.padroes import cotacoes_diferenca_fixa as P
+
+# mapa 146415960: cobrado, RC, Solutions, Biollogus, VJV, Cayres, DS Rio, CV, estimativa
+CPRJ = ("Eng. Civil 0,25 220 136,58 R$ 7.511,90 R$ 120,02 R$ 6.601,10 R$ 107,61 R$ 5.918,55 R$ 154,59 R$ 8.502,45 R$ 195,36 R$ 10.744,80 R$ "
+        "202,48 R$ 11.136,40 R$ 195,19 R$ 10.735,45 R$ 26% 174,89 R$ 9.618,95 Engenheiro Eletricista 0,25 220 136,58 R$ 7.511,90 R$ 153,99 R$ "
+        "8.469,45 R$ 135,10 R$ 7.430,50 R$ 154,59 R$ 8.502,45 R$ 215,75 R$ 11.866,25 R$ 225,85 R$ 12.421,75 R$ 218,56 R$ 12.020,80 R$ 22% 183,97 "
+        "R$ 10.118,53 Encarregado 1 220 62,16 R$ 13.675,20 R$ 45,22 R$ 9.948,40 R$ 40,04 R$ 8.808,80 R$ 46,22 R$ 10.168,40 R$ 71,50 R$ 15.730,00 "
+        "R$ 76,76 R$ 16.887,20 R$ 80,03 R$ 17.606,60 R$ 30% 58,86 R$ 12.949,20 Mecânico de Refrigeração 1 220 36,36 R$ 7.999,20 R$ - R$ - R$ - "
+        "R$ 67,98 R$ 14.955,60 R$ 71,40 R$ 15.708,00 R$ 66,13 R$ 14.548,60 R$ 4% 68,50 R$ 15.070,73 Auxiliar de Manutenção 1 220 34,04 R$ 7.488,80 "
+        "R$ 30,70 R$ 6.754,00 R$ 35,70 R$ 7.854,00 R$ 37,16 R$ 8.175,20 R$ 51,36 R$ 11.299,20 R$ 58,28 R$ 12.821,60 R$ 61,55 R$ 13.541,00 R$ 28% "
+        "44,26 R$ 9.737,20 Eletricista Média Tensão Dia 2 180 49,27 R$ 17.737,20 R$ 43,95 R$ 15.822,00 R$ 36,30 R$ 13.068,00 R$ 44,99 R$ 16.196,40 "
+        "R$ 75,99 R$ 27.356,40 R$ 79,10 R$ 28.476,00 R$ 75,86 R$ 27.309,60 R$ 33% 60,43 R$ 21.753,00 Eletricista Média Tensão Noite 2 180 56,68 R$ "
+        "20.404,80 R$ 43,95 R$ 15.822,00 R$ 36,30 R$ 13.068,00 R$ 44,99 R$ 16.196,40 R$ 79,21 R$ 28.515,60 R$ 82,32 R$ 29.635,20 R$ 79,08 R$ "
+        "28.468,80 R$ 35% 62,04 R$ 22.332,60 Bombeiro Gasista Dia 2 180 49,27 R$ 17.737,20 R$ 36,35 R$ 13.086,00 R$ 32,47 R$ 11.689,20 R$ 40,15 R$ "
+        "14.454,00 R$ 66,04 R$ 23.774,40 R$ 67,24 R$ 24.206,40 R$ 69,26 R$ 24.933,60 R$ 33% 53,10 R$ 19.114,20 Bombeiro Gasista Noite 2 180 56,68 R$ "
+        "20.404,80 R$ 34,89 R$ 12.560,40 R$ 35,58 R$ 12.808,80 R$ 42,30 R$ 15.228,00 R$ 69,23 R$ 24.922,80 R$ 70,43 R$ 25.354,80 R$ 72,45 R$ "
+        "26.082,00 R$ 34% 55,77 R$ 20.075,40 Soma")
+
+
+def _mapa(colunas):
+    """Mapa sintético: cada linha com quantidade 10."""
+    return " ".join("Cargo alfa 10 " + " ".join(f"R$ {v:.2f} R$ {v * 10:.2f}" for v in c) for c in colunas) + " TOTAL"
+
+
+def test_positivo_diferenca_muda_por_bloco():
+    m = P.matriz(CPRJ)
+    assert len(m) == 8 and {len(x) for x in m} == {8}, "a linha sem as três cotações antigas sai, para não desalinhar"
+    r = P.comparar(m)
+    assert r["colunas"] == (6, 7) and (r["itens"], r["repetidos"]) == (8, 8)
+    assert dict(r["diferencas"]) == {-7.29: 2, 3.27: 2, -3.24: 2, 2.02: 2}
+    assert P.graduar(8, 8) == "forte" and P.graduar(7, 7) == "medio"
+
+
+def test_negativo_diferenca_proporcional_ao_salario():
+    base = [101.37, 57.41, 48.93, 66.13, 80.03, 39.45, 51.17, 72.45]
+    r = P.comparar(P.matriz(_mapa([(x, round(x * 1.07, 2), round(x * 0.93, 2)) for x in base])))
+    assert P.graduar(r["itens"], r["repetidos"]) is None
+
+
+def test_negativo_cotacoes_iguais_e_preco_redondo_nao_contam():
+    base = [101.37, 57.41, 48.93, 66.13, 80.03, 39.45, 51.17, 72.45]
+    r = P.comparar(P.matriz(_mapa([(x, x, round(x * 1.11, 2)) for x in base])))
+    assert P.graduar(r["itens"], r["repetidos"]) is None
+    assert P.comparar(P.matriz(_mapa([(x, x + 5, x + 10) for x in (10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0)]))) is None
+
+
+def test_negativo_planilha_de_medicao_quantidade_nao_e_preco():
+    # SEI-070002/006565/2024, medição 89369617: preço unitário único, quantidades contratada, do mês, acumulada e saldo
+    m = ("ARQUITETO MES 4,00 17.108,20 68.432,80 1,00 17.108,20 0,35 5.987,87 1,35 23.096,07 2,65 45.336,73 "
+         "TECNICO MES 4,00 8.040,40 32.161,60 1,00 8.040,40 0,35 2.814,14 1,35 10.854,54 2,65 21.307,06 "
+         "AJUDANTE H 704,00 48,42 34.087,68 176,00 8.521,92 61,60 2.982,67 237,60 11.504,59 466,40 22.583,09 FIM")
+    assert P.comparar(P.matriz(m)) is None
+
+
+def test_item_repetido_vale_uma_comparacao():
+    assert P.comparar(P.matriz(_mapa([(50.31, 53.42, 61.7)] * 15))) is None
+
+
+def test_numero_em_formato_americano_e_cpf():
+    assert [P._num(x) for x in ("7,392.60", "7.392,60", "141,20", "141.2")] == [7392.6, 7392.6, 141.2, 141.2]
+    assert P.matriz("CPF 075.657.467.62 e 12.345.678/0001-90") == []
+
+
+def test_varrer_leva_a_prova_e_a_ob(tmp_path, monkeypatch):
+    pasta = tmp_path / "080002_026142_2026"
+    (pasta / "texto").mkdir(parents=True)
+    (pasta / "texto" / "000_x.txt").write_text(CPRJ + " DS RIO CNPJ: 49.550.453/0001-80", encoding="utf-8")
+    (pasta / "manifest.json").write_text(json.dumps({"processo": "x", "docs": [
+        {"i": 0, "titulo": "Planilha de Custos (146415960)", "texto": "texto/000_x.txt"}]}), encoding="utf-8")
+    monkeypatch.setattr(P.C, "ACERVO", tmp_path)
+    monkeypatch.setattr(P.C, "con_ro", lambda: type("X", (), {"close": lambda s: None})())
+    ob = [{"numero_ob": "2026OB42539", "credor": "28747577000180", "nome_credor": "QUATTUOR", "valor": 218490.37}]
+    monkeypatch.setattr(P.C, "obs_pagas", lambda con, ps: {p: ob for p in ps})
+    a, = P.varrer()["achados"]
+    assert (a["processo"], a["grau"], a["valor_pago_ob"]) == ("SEI-080002/026142/2026", "forte", 218490.37)
+    assert "146415960" in a["prova"] and "8 de 8" in a["prova"] and a["cnpjs_no_mapa"] == ["49550453000180"]

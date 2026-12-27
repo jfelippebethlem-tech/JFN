@@ -225,6 +225,7 @@ DETECTORES: dict[str, dict] = {
     "padrao.cobrado_igual_a_propria_cotacao": {"ob_siafe": "execucao"},
     "padrao.consorcio_reparte_diferente": {"ob_siafe": "execucao"},
     "padrao.conta_glosada_sem_devolucao": {"ob_siafe": "execucao"},
+    "padrao.cotacoes_diferenca_fixa": {"ob_siafe": "execucao"},
     "padrao.despesa_estranha_ao_objeto": {"ob_siafe": "execucao"},
     "padrao.diario_gerado_antes_do_dia": {"ob_siafe": "execucao"},
     "padrao.empenho_depois_da_medicao": {"ob_siafe": "execucao"},
