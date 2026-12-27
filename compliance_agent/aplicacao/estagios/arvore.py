@@ -261,9 +261,11 @@ class NavegadorSEI:
                 if not arv and await SR.abrir_processo(pg, processo):
                     arv, via = await SR.arvore_do_fonte(pg), "fallback/arvore_do_fonte"
                     if not arv:
-                        via = f"{via}; tela: {await self._tela(pg)}"
-                aviso, controle = None, None
-                if not arv:
+                        tela = await self._tela(pg)
+                        arv = await SR.arvore_do_fonte(pg, 0)      # a árvore pode ter carregado depois da 1ª leitura
+                        via = via if arv else f"{via}; tela: {tela}"
+                aviso, controle = None if arv else self._sem_documento_visivel(via), None
+                if not arv and not aviso:
                     try:
                         aviso = SR.aviso_restrito(await pg.evaluate("()=>document.body?document.body.innerText:''"))
                     except PWError:
@@ -311,6 +313,14 @@ class NavegadorSEI:
             elif txt := " ".join(re.sub(r"(?s)<(script|style).*?</\1>|<[^>]+>", " ", html).split()):
                 out.append(txt[:120])
         return " | ".join(out)[:400] or "sem quadro legível"
+
+    @staticmethod
+    def _sem_documento_visivel(via: str) -> str | None:
+        """O SEI abriu o processo e montou a árvore, mas sem documento com link para a unidade logada: vale como restrito
+        (tenta a pesquisa pública e, se nem ela mostrar, fica fora de alcance). 27/12/2026: 18 processos, quase todos
+        folha do CBMERJ, gastavam 5 tentativas cada."""
+        m = re.search(r"tela: .*?(árvore com .*)", via, re.S)
+        return f"árvore sem documento visível à unidade: {m[1]}" if m else None
 
     @staticmethod
     async def _controle_positivo(SR, pg) -> bool:

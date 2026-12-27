@@ -142,6 +142,16 @@ def test_arvore_vazia_diz_o_que_a_tela_mostrava():
     assert asyncio.run(A.NavegadorSEI._tela(types.SimpleNamespace())) == "sem quadro legível"
 
 
+def test_arvore_montada_sem_documento_visivel_vale_como_restrito():
+    """27/12/2026: o SEI abria o processo sem nenhum documento com link e o estágio repetia 5 vezes como falha."""
+    from compliance_agent.aplicacao.estagios import arvore as A
+    aviso = A.NavegadorSEI._sem_documento_visivel
+    via = "fallback/arvore_do_fonte; tela: Producao | árvore com 1 PROCESSO | Processo aberto somente na unidade X"
+    assert aviso(via) == "árvore sem documento visível à unidade: árvore com 1 PROCESSO | Processo aberto somente na unidade X"
+    assert aviso("fallback/arvore_do_fonte; tela: sem quadro legível") is None      # página não carregou: tenta de novo
+    assert aviso("cracked") is None
+
+
 # ── S6 ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_exportado_corrompido_e_erro_e_nao_cai_no_manifesto(tmp_path):
     exp, arq = tmp_path / "exp", tmp_path / "arq"
