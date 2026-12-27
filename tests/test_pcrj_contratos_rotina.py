@@ -37,3 +37,18 @@ def test_lista_que_nao_se_renova_reprova(tmp_path):
     r = _rodar(_casa(tmp_path, 40))
     assert "contasrio_export.py" in (tmp_path / "chamadas.txt").read_text()
     assert r.returncode == 3 and "mais de 9 dias" in r.stdout and "concluído" not in r.stdout
+
+
+def test_erro_do_servidor_so_e_definitivo_na_segunda_vez(monkeypatch):
+    """27/12/2026: 62 de 66 anexos deram HTTP 500 numa noite e o contrato saía da fila para sempre."""
+    import sqlite3
+    monkeypatch.syspath_prepend(str(REPO / "deploy/vm2"))
+    import ccon_anexos as C
+    con = sqlite3.connect(":memory:")
+    con.executescript(C.DDL)
+    r = {"anexos": [{"id": 7, "erro": "HttpDefinitivo: fetch HTTP 500"}, {"id": 8, "erro": None}], "erro": None}
+    situacao = lambda: con.execute("SELECT erro FROM ccon_contrato WHERE contrato = '1'").fetchone()[0]
+    C.gravar(con, "1", r)
+    assert "1a tentativa" in situacao()          # erro preenchido = volta à fila
+    C.gravar(con, "1", r)
+    assert situacao() is None

@@ -234,6 +234,12 @@ def ler_textos(contrato: str, r: dict, fim: float, rodada_s: float, *, diag=None
 
 
 def gravar(con: sqlite3.Connection, contrato: str, r: dict) -> None:
+    # 27/12/2026: 62 de 66 anexos deram HTTP 500 numa noite e nenhum voltaria. O 1º erro do servidor devolve o contrato à
+    # fila; repetido em outra rodada, aí sim é definitivo.
+    antes = {x[0] for x in con.execute("SELECT anexo_id FROM ccon_anexo WHERE contrato = ? AND erro LIKE 'HttpDefinitivo%'", (contrato,))}
+    novos = sum(1 for a in r.get("anexos") or [] if str(a.get("erro") or "").startswith("HttpDefinitivo") and a["id"] not in antes)
+    if novos and not r.get("erro"):
+        r = {**r, "erro": f"{novos} anexo(s) com erro do servidor, 1a tentativa"}
     for a in r.get("anexos") or []:
         con.execute("INSERT OR REPLACE INTO ccon_anexo VALUES (?,?,?,?,?,?,?,?,?,?)",
                     (contrato, a["id"], a.get("tipoAnexoNome"), a.get("descricao"), a.get("arquivo"),
