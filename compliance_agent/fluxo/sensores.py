@@ -997,6 +997,17 @@ def _nos_desligados(c) -> dict:
     return {n: ultimo.get(n) for n in fora}
 
 
+def rotinas_desligadas(c) -> list[str]:
+    """Desligada na `fluxo.agenda` sem `bloqueio` (o motivo escrito) no config/fluxo.yaml, em estágio já liberado. 27/12/2026: a
+    pausa do it-campo foi desfeita sem religar três rotinas, e a que mede a saúde dele ficou 15 h parada sem aviso."""
+    from compliance_agent.fluxo import grafo
+    g = grafo.carregar()
+    devidas = {x["id"] for x in [*g.agenda_linhas(), *g.agenda_nativa()]}
+    return [f"{i} (desligada na agenda sem motivo no fluxo.yaml; último horário {d or 'nenhum'})" for i, d in c.execute(
+        "SELECT id, proximo::date::text FROM agenda WHERE NOT ativo AND payload->>'estagio' IN (SELECT estagio FROM liberacao) "
+        "ORDER BY id") if i in devidas]
+
+
 def rotinas_paradas(c) -> Leitura:
     """25/12/2026: `vm2_analise` ficou 11 dias se adiando sozinha sem ninguém ver (metade dos credores sem grafo). As que
     usam IA dependem da cota, que é decisão do dono: aparecem no rótulo e não contam. Também não conta a que só roda em
@@ -1014,6 +1025,7 @@ def rotinas_paradas(c) -> Leitura:
         ultimo = max((fora[n] for n in precisa if fora[n]), default=None)
         antes = bool(falhou_em and ultimo and falhou_em <= ultimo)
         espera_no.append(f"{i} ({'/'.join(precisa)}{'; já falhava antes de a máquina sair' if antes else ''})")
+    ruins += rotinas_desligadas(c)
     return Leitura("rotinas.paradas", float(len(ruins)), motivo="paradas: " + ", ".join(ruins[:10]) if ruins else "",
                    rotulos={"paradas": ruins, "esperando_cota": [x[0] for x in r if x[1]], "maquina_desligada": espera_no})
 

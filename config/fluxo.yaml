@@ -3263,6 +3263,7 @@ rotinas:
     estagio: E10
     descricao: Padrões de irregularidade — cada achado varrido no acervo inteiro (25 detectores, rodízio)
     comando: [bash, tools/padroes_no_itcampo.sh]
+    recursos: [remoto]
     timeout_s: 8100    # máx medido 5.400 s (1 de 19 batia no teto; frente A, 26/11) × 1,5
     efeito: {descricao: 'Padrões de irregularidade — cada achado varrido no acervo inteiro (25 detectores, rodízio): rodou até o fim sem traceback', so_rc: o
         derivado não declara arquivo de efeito no propagacao.yaml; declarar ao portar}

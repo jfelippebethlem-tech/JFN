@@ -278,3 +278,12 @@ def test_porta_das_rotinas_em_shell_olha_pressao_e_nao_carga():
     rc, motivo = G.porta(G.Medida(cpu_some=79, mem_disp_pct=50))
     assert rc == 75 and "cpu some 79.0" in motivo
     assert G.porta(G.Medida(cpu_some=5, mem_disp_pct=9))[0] == 75            # memória acabando
+
+
+def test_rotina_que_so_comanda_outra_maquina_nao_disputa_a_vaga_pesada():
+    from compliance_agent.fluxo import grafo
+    from compliance_agent.fluxo.supervisor import LIMITES
+    assert grafo.carregar().contrato_da_rotina("padroes")["recursos"] == ["remoto"]
+    assert set().union(*G.SLOTS_INICIAIS.values()) <= set(LIMITES)                          # toda vaga tem teto de memória
+    livres = G.decidir(G.Medida(cpu_some=50.0), G.SLOTS_INICIAIS["vm1"]).livres             # máquina sem folga
+    assert livres["remoto"] == 1 and livres["cpu_pesado"] == 0

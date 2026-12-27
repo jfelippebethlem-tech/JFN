@@ -51,6 +51,7 @@ MODULO_FILHO = "compliance_agent.fluxo.executar"
 LIMITES: dict[str, tuple[str, int, int]] = {
     "cpu_leve": ("1G", 50, 900), "cpu_pesado": ("3G", 30, 3600), "navegador": ("3G", 50, 3600),
     "gpu": ("6G", 50, 7200), "llm": ("1G", 20, 1800), "materializar": ("1G", 200, 600), "disco": ("1G", 20, 3600),
+    "remoto": ("3G", 30, 9000),       # 3G: sem a outra máquina, a rotina pode cair no cálculo local
 }
 LIMITE_CONFERIR = ("512M", 50, 120)
 # teto de memória do filho SEM systemd: RLIMIT_DATA (heap + mmap anônimo ≈ memória de fato). NÃO RLIMIT_AS: o Chromium

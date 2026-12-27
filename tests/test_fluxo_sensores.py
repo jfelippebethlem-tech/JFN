@@ -381,6 +381,19 @@ def test_rotina_ligada_que_nao_conclui_aparece(con):
 
 
 @precisa_pg
+def test_rotina_desligada_sem_motivo_escrito_aparece(con):
+    """CONTROLE POSITIVO 27/12/2026: itcampo_saude ficou desligada depois da pausa; vm2_sweeps tem `bloqueio` e fica fora."""
+    for rid, estagio in (("itcampo_saude", "E18"), ("vm2_sweeps", "E10"), ("saiu_do_yaml", "E18"), ("atualizar_itcampo", "E17")):
+        con.execute("INSERT INTO agenda(id, cron_expr, tipo_job, ativo, proximo, payload) VALUES (%s, '0 1 * * *', %s, false, now(), %s)",
+                    (rid, "l:" + rid, json.dumps({"estagio": estagio})))
+    con.execute("INSERT INTO liberacao(estagio) VALUES ('E18'), ('E10')")                # E17 ainda não liberado: desligada é o normal
+    r = S.rotinas_paradas(con)
+    assert [x.split(" (")[0] for x in r.rotulos["paradas"]] == ["itcampo_saude"] and r.valor == 1
+    con.execute("UPDATE agenda SET ativo = true WHERE id = 'itcampo_saude'")
+    assert S.rotinas_paradas(con).valor == 0
+
+
+@precisa_pg
 def test_estagio_observar_handler_e_efeito(con, esquema_tmp, monkeypatch):
     from compliance_agent.aplicacao.estagios import Contexto, estagio_de
     from compliance_agent.fluxo.fila import ENV_ESQUEMA, Resultado

@@ -28,7 +28,9 @@ from typing import Mapping
 # Slots iniciais da §3.4 (o O1.6/O1.10 ajusta). Recurso ausente vale 0 no nó. `disco` (E7/E17) não estava na
 # tabela: 1 por nó para o arquivamento e a manutenção não ficarem sem lugar.
 SLOTS_INICIAIS: dict[str, dict[str, int]] = {
-    "vm1": {"cpu_leve": 2, "cpu_pesado": 1, "llm": 3, "materializar": 1, "disco": 1},
+    # remoto (27/12/2026): rotina que daqui só comanda e espera outra máquina. `padroes` pedia a vaga única de cpu_pesado para
+    # trabalhar no it-campo e ficava horas atrás de 20 cálculos locais (MEDIDO 14h), segurando-a depois por até 2 h
+    "vm1": {"cpu_leve": 2, "cpu_pesado": 1, "llm": 3, "materializar": 1, "disco": 1, "remoto": 1},
     # disco vm2 1→2, itcampo 6→8 (15/12/2026, dono: «podemos aumentar vagas de envio pras vm2 e 3, bem como it campo»):
     # fila do E7 em 6.525 e crescendo; o envio é rede (HD2/Drive), não CPU.
     "vm2": {"cpu_leve": 2, "cpu_pesado": 1, "navegador": 1, "llm": 4, "disco": 2},
