@@ -119,6 +119,21 @@ def test_indice_vai_pela_conexao_dos_estagios_e_a_linha_orfa_some(tmp_path, monk
     assert sorted(pelo, key=lambda x: x[1]) == [(con_bo, "a.pdf"), (con_bo, "b.pdf"), (con_bo, "ja_apagada.pdf")]
 
 
+def test_disco_apertado_encurta_a_carencia_so_da_copia_trazida(tmp_path, monkeypatch):
+    """27/12/2026: 28 GB trazidos em 6 h e carência de 6 h = VM-2 em 95%. Apertado, a trazida sai antes; a própria, não."""
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    cache = tmp_path / "sei_cache"
+    trazida = _pdf(cache / "integra_x", "a.pdf", b"trazida", idade_h=48)             # chegou agora (ctime), captura antiga
+    propria = _pdf(cache / "integra_y", "b.pdf", b"propria", idade_h=1)
+    monkeypatch.setattr(BO, "esquecer", lambda *a: None)
+    monkeypatch.setattr(AD, "IDADE_TRAZIDA_APERTADO_S", 0)
+    kw = dict(aplicar=True, ate_pct=None, diario=tmp_path / "d.jsonl", trazida={str(trazida.resolve()): "s" * 64}, no="vm2")
+    AD.rodar(_Con([]), cache, pct=lambda _: 60.0, **kw)
+    assert trazida.exists()
+    AD.rodar(_Con([]), cache, pct=lambda _: 95.0, **kw)
+    assert not trazida.exists() and propria.exists()
+
+
 def test_copia_trazida_sem_registro_sai_so_com_o_mesmo_conteudo_do_original(tmp_path, monkeypatch):
     """16/12/2026 (medido): até ae6c6038 trazer um documento copiava a pasta INTEIRA da captura e só o pedido entrava
     no índice — 8.724 PDFs (10,8 GB) na VM-1 ficavam como «sem cópia». Sem registro local, sai a cópia cujo caminho,

@@ -32,6 +32,11 @@ DIARIO = RAIZ / "data" / "logs" / "alivio_disco.jsonl"
 # nada. O md5 fica guardado por caminho + tamanho + mtime; arquivo mudado é recalculado.
 MEMO = RAIZ / "data" / "alivio_md5.db"
 IDADE_MIN_S = 6 * 3600                     # captura em curso não é candidata
+# 27/12/2026: a VM-2 recebeu 28 GB de PDF trazido em 6 h e, com a carência de 6 h, o alívio não achava o que tirar: 95%
+# de disco e a máquina parada no freio. Cópia TRAZIDA tem o original em outro nó; com o disco apertado basta passar do
+# trabalho mais longo que a lê (3.660 s).
+IDADE_TRAZIDA_APERTADO_S = 4500
+DISCO_APERTADO_PCT = 75.0
 
 
 def disco_pct(alvo: Path = RAIZ) -> float:
@@ -141,6 +146,7 @@ def rodar(con, cache: Path, aplicar: bool, ate_pct: float | None, diario: Path =
             if not Path(cam).exists():
                 BO.esquecer(con_bo, sha, no, cam)
                 r["esquecidas"] += 1
+    carencia = min(IDADE_MIN_S, IDADE_TRAZIDA_APERTADO_S) if pct(cache) >= DISCO_APERTADO_PCT else IDADE_MIN_S
     diario.parent.mkdir(parents=True, exist_ok=True)
     with open(diario, "a", encoding="utf-8") as log:
         for mtime, tam, p in candidatos(cache):
@@ -158,7 +164,7 @@ def rodar(con, cache: Path, aplicar: bool, ate_pct: float | None, diario: Path =
                     r["trazidas_sem_registro"] += 1
             if sha is not None:                   # cópia trazida de outro nó: o original segue na origem (índice)
                 # a idade é a da CHEGADA a este disco (ctime): o rsync preserva o mtime da captura na origem
-                if time.time() - p.stat().st_ctime < IDADE_MIN_S:
+                if time.time() - p.stat().st_ctime < carencia:
                     continue
                 r["trazidas"] += 1
                 r["bytes"] += tam
