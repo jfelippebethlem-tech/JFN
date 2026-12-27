@@ -52,3 +52,15 @@ def test_icone_existe_para_todo_status(tmp_path, monkeypatch):
     fonte = inspect.getsource(SLO.main)
     for r in SLO.checar():
         assert f'"{r["status"]}":' in fonte, f"status {r['status']} sem ícone no relatório"
+
+
+def test_parada_declarada_sai_do_alarme_e_diz_por_que(tmp_path, monkeypatch):
+    """27/12/2026: nove rotinas substituídas ou paradas em 24/11 alarmavam há 33 dias na fila da automelhoria."""
+    import yaml
+    monkeypatch.setattr(SLO, "CFG", _cfg(tmp_path, [
+        {"nome": "velha", "arquivo": "data/nao_existe.log", "max_stale_h": 24, "parada": "substituída pelo estágio x"}]))
+    monkeypatch.setattr(SLO, "BASE", tmp_path)
+    assert SLO.checar()[0]["status"] == "parada"
+    from pathlib import Path
+    itens = yaml.safe_load((Path(__file__).parent.parent / "config/pipelines.yaml").read_text())["pipelines"]
+    assert all(len(str(i["parada"])) > 20 for i in itens if "parada" in i)      # sem motivo, não vale

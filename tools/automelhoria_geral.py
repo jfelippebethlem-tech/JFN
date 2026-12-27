@@ -55,6 +55,8 @@ CATRACAS = ["tests/test_catraca_excepts.py", "tests/test_divida_except_pass.py",
             "tests/test_regra_sensores.py", "tests/test_regra_juiz.py"]
 # unidades do desktop gráfico da VM que falham sem efeito sobre o JFN — não são problema da casa
 _SYSTEMD_RUIDO = {"xfce4-notifyd.service"}
+# escopo de UM job do motor (supervisor.py): a falha do job já é medida pela fila (sensor motor); reiniciar escopo não existe
+_ESCOPO_DO_MOTOR = re.compile(r"jfn-job-.+\.scope$")
 
 logger = logging.getLogger(__name__)
 
@@ -146,7 +148,7 @@ def sensor_systemd() -> list[dict]:
     unid = [ln.split()[0] for ln in r.stdout.splitlines() if ln.strip()]
     out = []
     for u in unid:
-        if u in _SYSTEMD_RUIDO:
+        if u in _SYSTEMD_RUIDO or _ESCOPO_DO_MOTOR.match(u):
             continue
         erro = _ultimo_erro(u)
         externa = next((a for chave, a in _CAUSA_EXTERNA.items() if chave in erro), "")

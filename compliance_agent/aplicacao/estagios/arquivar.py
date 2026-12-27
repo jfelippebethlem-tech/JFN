@@ -355,7 +355,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                 if dono != ctx.no and not destino.conferir(ja["chave"], ja["md5"]):
                     # 11/12/2026: a cópia do índice de `dono` aqui está velha — conferir daqui reprovava sem perda
                     raise Adiado(f"{processo} {doc_id}: cópia {ja['chave']} está no índice de {dono}, que aqui "
-                                 f"não confere — espera {dono} reservar")
+                                 f"não confere — espera {dono} reservar", no=dono)
                 ef = {"processo": processo, "doc_id": doc_id, "sha256": sha, "destino": destino.nome, **ja,
                       "ja_arquivado": True, "liberado_bytes": 0, "versao": VERSAO}
                 return Resultado(efeito=ef, eventos=[])
@@ -368,7 +368,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
             outro = no_do_original(con, processo, doc_id, sha, payload, ctx.no)
             if outro:
                 raise Adiado(f"{processo} {doc_id}: original {sha[:12]} está no nó {outro}, não em {ctx.no} — "
-                             f"espera o nó certo reservar")
+                             f"espera o nó certo reservar", no=outro)
             np_ = na_porta_pelo_indice(con, sha) if sha and not ja else None
             if np_:                                          # já saiu do disco pelo zelador, com cópia conferida
                 ef = {"processo": processo, "doc_id": doc_id, "sha256": sha, "ja_na_porta": True, "porta": np_,

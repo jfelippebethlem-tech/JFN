@@ -809,3 +809,14 @@ def test_elo_perdido_vira_item_e_fluxo_sadio_nao():
     itens = A.problemas_encadeamento(["1/1/2026"], ["2/2/2026"], [(42, 172.0, "with v as (select …")])
     assert [i["assinatura"] for i in itens] == ["motor:elo:sem_texto", "motor:elo:laudo_zerado", "motor:elo:consulta_longa"]
     assert "172 min" in itens[2]["titulo"] and "encadeamento" in A.SENSORES
+
+
+def test_escopo_de_job_do_motor_nao_e_servico_caido(monkeypatch):
+    """27/12/2026: 21 restos `jfn-job-*.scope` de 18/12 abriam 21 itens; serviço de verdade continua entrando."""
+    class _R:
+        stdout = ("jfn-job-3324887-1880715-rodar.scope loaded failed failed x\n"
+                  "jfn-tunel.service loaded failed failed y\n")
+        stderr, returncode = "", 0
+    monkeypatch.setattr(A.subprocess, "run", lambda *a, **k: _R())
+    monkeypatch.setattr(A, "_ultimo_erro", lambda u: "")
+    assert [p["assinatura"] for p in A.sensor_systemd()] == ["systemd:jfn-tunel.service"]

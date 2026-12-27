@@ -41,7 +41,7 @@ def um(con, job: fila.Job, no: str) -> str | None:
     except ErroPermanente as e:
         return fila.falhar(con, job.ficha, str(e), False, "permanente")
     except fila.Adiado as e:
-        return fila.adiar(con, job.ficha, f"{type(e).__name__}: {e}", e.reabre_em)
+        return fila.adiar(con, job.ficha, f"{type(e).__name__}: {e}", e.reabre_em, e.no)
     except Exception as e:                    # noqa: BLE001 — um documento não derruba a corrente: o erro vai ao job
         if isinstance(e, psycopg.OperationalError) and _conexao_caiu(e):
             return fila.adiar(con, job.ficha, f"infra: conexão com o PostgreSQL caiu ({str(e)[:160]})")

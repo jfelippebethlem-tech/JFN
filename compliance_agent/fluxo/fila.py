@@ -46,11 +46,12 @@ ADIADO_MIN_S, ADIADO_MAX_S = 30.0, 7 * 86400.0
 class Adiado(RuntimeError):
     """Espera CONHECIDA (ritmo da assinatura, porta fechada, teto): o job não falhou — volta à fila em `reabre_em`
     (datetime aware; None = ADIADO_PADRAO_S) sem gastar tentativa (fila.adiar). Herda de RuntimeError: quem já
-    capturava RuntimeError (CLI dos estágios) segue igual."""
+    capturava RuntimeError (CLI dos estágios) segue igual. `no`: a máquina que pode fazer o trabalho."""
 
-    def __init__(self, motivo: str = "", reabre_em=None):
+    def __init__(self, motivo: str = "", reabre_em=None, no: str | None = None):
         super().__init__(motivo)
         self.reabre_em = reabre_em
+        self.no = no
 
 
 def esquema_vigente() -> str:
@@ -444,10 +445,14 @@ def devolver_parada(con, ficha: int, motivo: str) -> str | None:
     return r[0] if r else None
 
 
-def adiar(con, ficha: int, motivo: str, reabre_em=None) -> str | None:
+def adiar(con, ficha: int, motivo: str, reabre_em=None, no: str | None = None) -> str | None:
     """Espera conhecida (`Adiado`): devolve à fila com `disponivel_em` = reabertura (entre 30 s e 7 dias; sem ela,
     15 min) e DEVOLVE a tentativa gasta na reserva — esperar o ritmo da assinatura não leva à quarentena.
+    `no`: passa a ser o nó preferido, também quando o contrato é reaplicado (payload.no_certo).
     None = recusado (ficha velha)."""
+    if no:
+        con.execute("UPDATE jobs SET no_preferido = %s, payload = coalesce(payload, '{}'::jsonb) || "
+                    f"jsonb_build_object('no_certo', %s::text) WHERE {_POSSE}", (no, no, ficha))
     r = con.execute(
         "UPDATE jobs SET estado = 'fila', tentativas = greatest(tentativas - 1, 0), prazo = NULL, dono = NULL, "
         "concluido_em = NULL, erro_tipo = 'adiado', erro_resumo = left(%s, 2000), "

@@ -53,6 +53,7 @@ pipelines:
 
   # ---- PIPELINE SEI (downstream do cron */30 sweep_sei.sh — vítimas da starvation de 07-07) ----
   - nome: sei-ocr-reserva
+    parada: "substituída pelo estágio ocr da esteira (config/fluxo.yaml, origem vm2_ocr_reserva)"
     arquivo: data/sei_ocr_reserva.log
     max_stale_h: 3
     grupo: sei
@@ -66,6 +67,7 @@ pipelines:
       VM-1: data/itcampo_ocr_cpu.log
 
   - nome: sei-depurar
+    parada: "parada de obras de 24/11/2026; lia as fichas do modelo antigo, hoje os fatos vêm da esteira"
     arquivo: data/sei_depurar.log
     max_stale_h: 12
     grupo: sei
@@ -73,6 +75,7 @@ pipelines:
     nota: ficha->tabela; roda em TODO ciclo completo do cron (e no lane bombeiros)
 
   - nome: sei-direcionamento
+    parada: "parada de obras de 24/11/2026; o direcionamento é medido pelo índice dos certames, por código"
     arquivo: data/sei_direc.log
     max_stale_h: 24
     grupo: sei
@@ -80,6 +83,7 @@ pipelines:
     nota: memória de direcionamento + LLM top-score (fim do ciclo do cron)
 
   - nome: lex-pesquisa-internet
+    parada: "parada de obras de 24/11/2026; usa IA e não foi portada para a esteira"
     arquivo: data/lex_pesquisa.log
     max_stale_h: 24
     grupo: sei
@@ -94,6 +98,7 @@ pipelines:
     nota: avaliação de execução contratual (fim do ciclo)
 
   - nome: pericia-aprendizado
+    parada: "parada de obras de 24/11/2026; usa IA e a regra nova sai da automelhoria com teste"
     arquivo: data/pericia_aprendizado.log
     max_stale_h: 24
     grupo: sei
@@ -101,6 +106,7 @@ pipelines:
     nota: loop de aprendizado progressivo da perícia (fim do ciclo)
 
   - nome: sei-integra-fila
+    parada: "substituída pelo estágio capturar da esteira (origem sei_integra_fila)"
     remediar: "PYTHONPATH=. .venv/bin/python tools/sei_integra_fila.py --max 4"
     arquivo: data/sei_integra_fila.log
     max_stale_h: 30
@@ -115,6 +121,7 @@ pipelines:
 
   # ---- LANE BOMBEIROS (FUNESBOM, supervisor contínuo dedicado) ----
   - nome: bombeiros-lane
+    parada: "substituída pelo estágio arvore da esteira (O9.0, 25/11/2026: 3.859 capturados, 0 faltando)"
     arquivo: data/bombeiros_supervisor.log
     max_stale_h: 6
     grupo: bombeiros
@@ -122,6 +129,7 @@ pipelines:
     nota: supervisor contínuo (lote ~1h + back-off 20min); 6h parado = morreu
 
   - nome: hermes-sono-rem
+    parada: "agendamento desligado; usa IA (dono, 26/12/2026: Yoda e Hermes não gastam cota)"
     arquivo: data/hermes_metacognicao_ultimo.json
     remediar: "systemctl --user start --no-block jfn-metacognicao.service"
     max_stale_h: 30
@@ -176,6 +184,7 @@ pipelines:
 
   # ---- SECOND BRAIN ----
   - nome: hermes-rag
+    parada: "parada de obras de 24/11/2026; a memória do Yoda é o jfn-brain, reindexado a cada 10 min"
     arquivo: data/rag/corpus_hash.txt
     max_stale_h: 30
     grupo: second-brain
@@ -226,6 +235,7 @@ pipelines:
     nota: benefícios/fachada 10:00 e 16:00 (cron)
 
   - nome: refresh-favorecido
+    rotina: refresh_favorecido_resumo
     arquivo: data/refresh_favres.log
     max_stale_h: 30
     grupo: enriquecimento

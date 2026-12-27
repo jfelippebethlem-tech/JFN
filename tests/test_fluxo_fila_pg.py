@@ -417,3 +417,23 @@ def test_prioridade_1_nao_passa_a_peca_burocratica(con):
     assert (r[f"texto:{p}|email|a"], r[f"ocr:{p}|email|a"], r[f"confirmar_ocr:{p}|email|a"]) == (60, 35, 35)
     assert r[f"fatos:{p}"] == 1
     assert r["texto:080002/000002/2026|email|a"] == 3                # a ordem vale para a prioridade 1
+
+
+def test_adiado_com_o_no_certo_muda_a_preferencia_e_sobrevive_ao_contrato(con):
+    """27/12/2026: 14.184 originais da VM-2 preferiam o it-campo, que reservava, não achava e devolvia a cada 15 min."""
+    from compliance_agent.fluxo import planejador as P
+    from compliance_agent.fluxo.grafo import carregar
+    g = carregar()
+    ek = next(k for k, e in g.estagios.items() if e.tipo == "arquivar")
+    c = g.contrato_do_estagio(ek)
+    fila.enfileirar(con, "arquivar", "arquivar:a", dict(g.payload_do_estagio(ek)), prioridade=c["prioridade"],
+                    recursos=c["recursos"], volta=c["volta"], no_preferido="itcampo")
+    j = fila.reservar(con, "itcampo", c["recursos"])
+    assert fila.adiar(con, j.ficha, "está no nó vm2", no="vm2") == "fila"
+    np = lambda: con.execute("SELECT no_preferido FROM jobs WHERE chave = 'arquivar:a'").fetchone()[0]  # noqa: E731
+    assert np() == "vm2"
+    P.reaplicar_contrato(con, g)
+    assert np() == "vm2" and P.reaplicar_contrato(con, g) == {}
+    con.execute("UPDATE jobs SET disponivel_em = now()")
+    j = fila.reservar(con, "vm2", c["recursos"])
+    assert fila.adiar(con, j.ficha, "outra espera") == "fila" and np() == "vm2"      # sem nó: não mexe

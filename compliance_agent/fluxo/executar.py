@@ -85,7 +85,7 @@ def _rodar(modo: str, e: dict, estagio, ctx: Contexto, saida: str) -> int:
         # o nome da classe vai ao stderr (SemCota dos estágios de LLM: o relatório do ensaio o reconhece)
         print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
         reabre = exc.reabre_em.isoformat() if hasattr(exc.reabre_em, "isoformat") else exc.reabre_em
-        Path(saida).write_text(json.dumps({"adiado": f"{type(exc).__name__}: {exc}", "reabre_em": reabre},
+        Path(saida).write_text(json.dumps({"adiado": f"{type(exc).__name__}: {exc}", "reabre_em": reabre, "no": exc.no},
                                           ensure_ascii=False, default=str), encoding="utf-8")
         return SAIDA_ADIADO
     Path(saida).write_text(json.dumps(out, ensure_ascii=False, default=str), encoding="utf-8")

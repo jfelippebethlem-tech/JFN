@@ -554,6 +554,9 @@ _CHAVES_DO_CONTRATO = ("nos", "timeout_s", "concorrencia", "ritmo", "montante", 
 
 
 LOTE_CONTRATO = 500
+# o nó que o estágio apontou (fila.adiar, `no`) vale mais que o preferido do contrato, enquanto estiver na lista `nos`
+_NO_CERTO = ("(CASE WHEN jsonb_exists(%(base)s::jsonb->'nos', payload->>'no_certo') THEN payload->>'no_certo' "
+             "ELSE %(np)s::text END)")
 
 
 def reaplicar_contrato(con, g) -> dict[str, int]:
@@ -571,11 +574,12 @@ def reaplicar_contrato(con, g) -> dict[str, int]:
                "np": c["no_preferido"], "chaves": list(_CHAVES_DO_CONTRATO), "base": json.dumps(base), "tipo": e.tipo}
         ids = [x for (x,) in con.execute(
             "SELECT id FROM jobs WHERE tipo = %(tipo)s AND estado = 'fila' AND (recursos IS DISTINCT FROM %(rec)s "
-            "OR prioridade > %(pr)s OR volta IS DISTINCT FROM %(volta)s::jsonb OR no_preferido IS DISTINCT FROM %(np)s "
+            "OR prioridade > %(pr)s OR volta IS DISTINCT FROM %(volta)s::jsonb OR no_preferido IS DISTINCT FROM " + _NO_CERTO +
+            " "
             "OR (payload - %(chaves)s::text[]) || %(base)s::jsonb IS DISTINCT FROM payload) ORDER BY id", par).fetchall()]
         n = sum(con.execute(
             "UPDATE jobs SET recursos = %(rec)s, prioridade = LEAST(prioridade, %(pr)s), volta = %(volta)s, "
-            "no_preferido = %(np)s, payload = (payload - %(chaves)s::text[]) || %(base)s::jsonb "
+            "no_preferido = " + _NO_CERTO + ", payload = (payload - %(chaves)s::text[]) || %(base)s::jsonb "
             "WHERE id = ANY(%(ids)s) AND estado = 'fila'", {**par, "ids": ids[i:i + LOTE_CONTRATO]}).rowcount
             for i in range(0, len(ids), LOTE_CONTRATO))
         if n:

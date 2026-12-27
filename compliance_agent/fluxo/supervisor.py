@@ -154,7 +154,8 @@ def montar_comando(fase: str, entrada: Path, saida: Path, limites: tuple[str, in
         # Wants+After do jfn-egress: fatia que (re)nasce com este escopo só o executa depois de a regra nftables ser
         # recarregada para o ID novo do cgroup (medido 24/11: sem isso, ms de janela com egress aberto). Onde a unit
         # não existe (it-campo), Wants/After de unit ausente não bloqueiam.
-        return ["systemd-run", "--user", "--scope", "--quiet", "--slice=jfn-coletor.slice",
+        # --collect: o escopo que termina em falha sai da lista do systemd (21 restos de 18/12 viravam «serviço caído»)
+        return ["systemd-run", "--user", "--scope", "--quiet", "--slice=jfn-coletor.slice", "--collect",
                 "-p", "Wants=jfn-egress.service", "-p", "After=jfn-egress.service",
                 "-p", f"MemoryMax={mem}", "-p", f"CPUWeight={peso}"] + ([f"--unit={unidade}"] if unidade else []) \
             + ["--"] + base
@@ -580,7 +581,7 @@ class Supervisor:
             elif rc == SAIDA_ADIADO:
                 d = dados or {}
                 self._contar(r, fila.adiar(self.con, f.job.ficha, d.get("adiado") or self._stderr(f),
-                                           d.get("reabre_em")), "adiado")
+                                           d.get("reabre_em"), d.get("no")), "adiado")
             elif rc == SAIDA_PERMANENTE:
                 self._contar(r, fila.falhar(self.con, f.job.ficha, (dados or {}).get("erro") or self._stderr(f),
                                             False, "permanente"), "falhou")

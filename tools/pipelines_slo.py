@@ -120,6 +120,10 @@ def checar() -> list[dict]:
         # 28/10/2026). Não é "ok" (seria mentira) nem "stale" (seria alarme que ele mandou calar).
         elif it.get("dispensado"):
             status = "dispensado"
+        # PARADA declarada (27/12/2026): rotina substituída por estágio da esteira ou parada desde 24/11, com o motivo.
+        # Nove delas alarmavam há 33 dias e escondiam as falhas de verdade.
+        elif it.get("parada"):
+            status = "parada"
         elif pausado:
             status = "pausado"
         elif idade is None:
@@ -175,7 +179,8 @@ def _incidente_vault(eventos: list[str]) -> None:
 def main() -> int:
     res = checar()
     ruins = [r for r in res if r["status"] in ("stale", "ausente")]
-    ico = {"ok": "✅", "pausado": "⏸", "stale": "🔴", "ausente": "⚠️", "sob_demanda": "🔎", "dispensado": "🔕"}
+    ico = {"ok": "✅", "pausado": "⏸", "stale": "🔴", "ausente": "⚠️", "sob_demanda": "🔎", "dispensado": "🔕",
+           "parada": "⏹"}
     for r in res:
         idade = "—" if r["idade_h"] is None else f"{r['idade_h']}h"
         print(f"{ico[r['status']]} {r['nome']:<22} [{r['grupo']}] idade={idade} slo={r['slo_h']}h")
