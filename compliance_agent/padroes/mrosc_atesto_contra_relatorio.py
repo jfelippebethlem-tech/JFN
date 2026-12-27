@@ -8,10 +8,13 @@ ORIGEM (perícia por agente, 18/11/2026):
   · Núcleo Social Bem Viver × SEIJES, SEI-280001/000624/2025: doc 102 (fiscalização) — "A OSC parceira desenvolveu as
     atividades realizadas atendendo o cumprimento das metas" × doc 104 (Relatório EXECUÇÃO OSC, logo adiante) — toda
     etapa "Iniciada – Em andamento", nenhuma concluída, no 11º mês.
+  · ECOS × SEDSODH, SEI-310001/002247/2025 (27/12/2026): a gestora aprova a parcela "cumprindo todas as metas e etapas
+    previstas" (141692183) e cita o relatório 141048339, que diz "não foi possível cumprir o cronograma" das duas casas.
 
 SINAL
   · forte: no MESMO documento, frase de atesto pleno (execução integral/satisfatória, metas cumpridas/atingidas) e
     frase que nega a execução (não foram implantados/iniciados/executados; não atingindo a meta);
+  · forte: o documento do atesto pleno CITA pelo número SEI outro relatório do processo, e o citado nega a execução;
   · medio: atesto pleno num relatório de fiscalização/monitoramento e, a até 4 documentos de distância, relatório de
     execução da OSC com quadro de etapas em que NENHUMA está concluída (só "não iniciada"/"em andamento").
 
@@ -45,12 +48,18 @@ _TITULO_OSC = re.compile(r"execu[cç][aã]o\s+(da\s+)?osc|relat[oó]rio\s+(de\s+
 _ATESTO = re.compile(
     r"atestamos a execucao integral|execucao integral e satisfatoria|"
     r"atendendo (o|ao) cumprimento das metas|(as )?metas (pactuadas |previstas |estabelecidas )?(foram )?"
-    r"(integralmente )?(cumpridas|atingidas|alcancadas)(?! parcialmente)|cumpriu (integralmente )?(as|todas as) metas")
+    r"(integralmente )?(cumpridas|atingidas|alcancadas)(?! parcialmente)|cumpriu (integralmente )?(as|todas as) metas|"
+    r"cumprindo (integralmente )?todas as metas")
 _PARCIAL = re.compile(r"parcialmente|com ressalva|em parte")
 _NEGA = re.compile(
     r"(polos|unidades|nucleos|atividades|servicos|turmas|oficinas|obras|equipamentos)[^.]{0,60}?"
     r"(ainda )?nao (foram|foi) (efetivamente )?(implantad|iniciad|executad|realizad|instalad|inaugurad)\w*|"
     r"nao houve (execucao|atendimento|inicio das atividades)|nao atingindo (o|a|os|as) (objetivo|meta)")
+# Só para o relatório que o próprio atesto cita: a negação pode ser do cronograma ou da implantação do objeto.
+_NEGA_CITADO = re.compile(
+    _NEGA.pattern + r"|nao foi possivel (cumprir o cronograma|(efetivar|concluir|realizar|iniciar) a "
+    r"(implantacao|implementacao|execucao)|implantar|inaugurar)")
+_CITADO = re.compile(r"(?<!\d)\d{8,9}(?!\d)")
 _STATUS = re.compile(r"(nao iniciad[ao]|em andamento|(?<!sera )(?<!serao )conclui?d[ao]s?(?! concomitante)|finalizad[ao])")
 
 
@@ -87,6 +96,13 @@ def atesto_pleno(texto: str) -> str | None:
     return C.trecho(t, a.start(), a.end(), 80) if a else None
 
 
+def negacao_citada(texto: str) -> str | None:
+    """Relatório citado pelo atesto que nega o cronograma ou a implantação do objeto."""
+    t = C.norm(plano(texto))
+    n = _NEGA_CITADO.search(t)
+    return C.trecho(t, n.start(), n.end(), 80) if n else None
+
+
 def quadro_sem_conclusao(texto: str) -> str | None:
     """Relatório da OSC cujo quadro de etapas não tem NENHUMA concluída (≥ 3 status lidos)."""
     t = C.norm(plano(texto))
@@ -103,6 +119,8 @@ def _processo(pasta, man, sel):
     cob = {"parcerias_avaliadas": 1}
     # o índice `i` vem como texto em parte dos manifestos ("12") — a vizinhança precisa dele inteiro
     textos = {int(d["i"]): (d, C.ler(pasta, man, d)) for d in sel if str(d.get("i", "")).strip().isdigit()}
+    por_id = {m[1]: i for i, (d, _) in textos.items()
+              if (m := re.search(r"\((\d{8,9})\)\s*$", str(d.get("titulo") or "")))}
     fortes, medios = [], []
     for i, (d, t) in sorted(textos.items()):
         r = avaliar_documento(t)
@@ -113,6 +131,12 @@ def _processo(pasta, man, sel):
             continue
         at = atesto_pleno(t)
         if not at:
+            continue
+        citados = [por_id[n] for n in dict.fromkeys(_CITADO.findall(t)) if por_id.get(n, i) != i]
+        nega = next(((j, q) for j in citados if (q := negacao_citada(textos[j][1]))), None)
+        if nega:
+            fortes.append(f"{C.numero_doc(d)} — \"{at}\" × {C.numero_doc(textos[nega[0]][0])} (citado por ele) — "
+                          f"\"{nega[1]}\"")
             continue
         for j in range(i - 4, i + 5):
             if j == i or j not in textos or not _TITULO_OSC.search(str(textos[j][0].get("titulo") or "")):
