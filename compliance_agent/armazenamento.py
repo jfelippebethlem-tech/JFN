@@ -45,6 +45,7 @@ import json
 import os
 import random
 import re
+import shlex
 import shutil
 import socket
 import sqlite3
@@ -296,6 +297,13 @@ def _no_hd_de_casa(nome: str) -> dict:
 
 
 _MIB = 1 << 20
+
+# lê o pacote pela entrada padrão e devolve um tar só com os membros das pastas pedidas; roda na VM, sem gravar nada lá
+_SO_OS_MEMBROS = ("import sys,tarfile,fnmatch\n"
+                  "e=tarfile.open(fileobj=sys.stdin.buffer,mode='r|');s=tarfile.open(fileobj=sys.stdout.buffer,mode='w|')\n"
+                  "for m in e:\n"
+                  "    if m.isfile() and any(fnmatch.fnmatchcase(m.name,p) for p in sys.argv[1:]): s.addfile(m,e.extractfile(m))\n"
+                  "s.close()")
 
 
 def custo_operacao(tipo: str, op: str, nbytes: int = 0, n_objetos: int = 0) -> dict[str, float]:
@@ -650,10 +658,15 @@ class Rclone:
         """Só os membros pedidos de um pacote .tar que mora no HD de outra máquina: o `tar` de lá lê o pacote no disco dele e
         manda um tar pequeno. 27/12/2026: cada documento lido fora do it-campo trazia o pacote inteiro (282 MB para usar
         369 KB) pelo Wi-Fi da casa do dono («Ta usando tudo da casa»). False = não deu; quem chama confere o md5 de cada um."""
-        lote = _no_hd_de_casa(nome_remoto(remoto) or "")
+        nome = nome_remoto(remoto) or ""
+        lote = _no_hd_de_casa(nome)
+        filtro = NUVENS["remotos"].get(nome, {}).get("filtro_na_vm") or {}
+        filtro = filtro if maquina() in filtro.get("so_no", []) else {}
         pastas = sorted({f"{n.rsplit('/', 1)[0]}/*" if "/" in n else n for n in nomes})
-        if not (remoto.endswith(".tar") and lote and 0 < len(pastas) <= 20):
+        if not (remoto.endswith(".tar") and (lote or filtro) and 0 < len(pastas) <= 20):
             return False
+        if not lote:
+            return self._membros_pela_vm(remoto, pastas, local, filtro)
         alvo = lote["raiz"].rstrip("\\") + "\\" + remoto.split(":", 1)[1].strip("/").replace("/", "\\")
         if any(re.search(r"[^\w./*\\: -]", x) for x in [alvo, *pastas]) or self._gate("baixar", remoto, 0)[1]:
             return False                                           # nome com aspas, cifrão ou curinga não vai para o shell de lá
@@ -665,6 +678,24 @@ class Rclone:
         except (OSError, subprocess.TimeoutExpired):
             return False
         return q.returncode == 0 and tarfile.is_tarfile(local)
+
+    def _membros_pela_vm(self, remoto: str, pastas: list[str], local: Path, filtro: dict) -> bool:
+        """O it-campo pede a uma VM que leia o pacote da nuvem e mande só os membros. 27/12/2026: quatro `confirmar_ocr`
+        passavam de 30 min baixando do Drive, pelo Wi-Fi da casa, o pacote inteiro; pela VM são 14 a 24 s."""
+        if any(re.search(r"[^\w./*: -]", x) for x in [remoto, *pastas]) or self._gate("baixar", remoto, 0)[1]:
+            return False
+        pedido = (f"set -o pipefail; {filtro['rclone']} cat {shlex.quote(remoto)} | python3 -I -c {shlex.quote(_SO_OS_MEMBROS)} "
+                  + " ".join(shlex.quote(x) for x in pastas))
+        for vm in filtro["ssh"]:
+            try:
+                with open(local, "wb") as f:
+                    q = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=30", vm, pedido], stdout=f,
+                                       stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=min(self.timeout, 900))
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            if q.returncode == 0 and tarfile.is_tarfile(local):
+                return True
+        return False
 
     def copiar(self, origem: str, destino: str, nbytes: int) -> tuple[bool, str]:
         """Remoto → remoto (passa por esta máquina): orça a leitura na origem e a escrita no destino."""

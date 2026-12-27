@@ -43,6 +43,7 @@
       "indice": "gdrive:indice",
       "repasse": {"ssh": "it-campo", "rclone": "/home/iterj/.local/bin/rclone", "de": "hd2"},
       "_repasse": "25/12/2026: o Google recusa («Sorry…», 429) o arquivo de 3 GB vindo do IP da nuvem Oracle em 6 dos 7 últimos dias; o MESMO arquivo, com a mesma credencial, subiu de primeira do it-campo (1.405 s, md5 conferido).",
+      "filtro_na_vm": {"ssh": ["vm3-ts", "vm2-ts"], "rclone": "~/.local/bin/rclone", "so_no": ["itcampo"]},
       "apagar_repetidos": true,
       "ancora_repetidos": "itcampo",
       "sem_lixeira_flags": ["--drive-use-trash=false"],

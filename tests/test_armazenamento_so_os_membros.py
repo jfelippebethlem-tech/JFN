@@ -53,3 +53,33 @@ def test_copia_do_hd_de_casa_tem_teto_de_banda(monkeypatch, no, alvo, limita):
     monkeypatch.setattr(A.subprocess, "run", lambda cmd, **k: vistos.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", ""))
     A.Rclone(orcamento=None)._executar(["copyto", alvo, "/x"])
     assert ("--bwlimit" in vistos[0]) is limita
+
+
+PACOTE = "gdrive:frio/vm2/JFN-worker/data/sei_cache__lote_a__b.tar"
+
+
+def test_no_itcampo_o_pacote_do_drive_passa_pela_vm(ssh, tmp_path, monkeypatch):
+    monkeypatch.setattr(A, "maquina", lambda: "itcampo")
+    assert A.Rclone(orcamento=None).baixar_membros(PACOTE, ["integra_1/000.pdf"], tmp_path / "u")
+    assert len(ssh) == 1 and ssh[0][-2] == "vm3-ts" and "pipefail" in ssh[0][-1] and ssh[0][-1].endswith("'integra_1/*'")
+
+
+def test_vm_que_falha_passa_a_vez(tmp_path, monkeypatch):
+    monkeypatch.setattr(A, "maquina", lambda: "itcampo")
+    vistos = []
+    monkeypatch.setattr(A.subprocess, "run", lambda cmd, **k: vistos.append(cmd[-2]) or subprocess.CompletedProcess(cmd, 1))
+    assert A.Rclone(orcamento=None).baixar_membros(PACOTE, ["a/1"], tmp_path / "u") is False and vistos == ["vm3-ts", "vm2-ts"]
+
+
+def test_o_filtro_da_vm_devolve_so_a_pasta_pedida(tmp_path):
+    import sys
+    b = io.BytesIO()
+    with tarfile.open(fileobj=b, mode="w") as t:
+        for n in ("integra_1/000.pdf", "integra_2/000.pdf", "integra_1/001.pdf"):
+            i = tarfile.TarInfo(n)
+            i.size = 3
+            t.addfile(i, io.BytesIO(b"pdf"))
+    r = subprocess.run([sys.executable, "-I", "-c", A._SO_OS_MEMBROS, "integra_1/*"], input=b.getvalue(), capture_output=True)
+    with tarfile.open(fileobj=io.BytesIO(r.stdout)) as t:
+        assert t.getnames() == ["integra_1/000.pdf", "integra_1/001.pdf"] and t.extractfile("integra_1/001.pdf").read() == b"pdf"
+    assert subprocess.run([sys.executable, "-I", "-c", A._SO_OS_MEMBROS, "x/*"], input=b.getvalue()[:700], capture_output=True).returncode
