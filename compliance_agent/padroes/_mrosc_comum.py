@@ -60,3 +60,34 @@ def tags_parceria(limite: int | None = None) -> list[str]:
     if not limite:
         gravar_json(_CACHE, {"pastas": len(ps), "tags": tags})
     return tags
+
+
+# Associação privada, fundação privada, organização social, OSCIP e afins (CONCLA/IBGE).
+_NATUREZA_ENTIDADE = ("3069", "3220", "3301", "3999")
+_TITULO_ENTIDADE = re.compile(
+    r"plano[ _]de[ _]trab|converj|colabora|fomento|presta[cç][aã]o[ _]de[ _]contas|\bosc\b|conv[eê]nio|"
+    r"acordo[ _]*de[ _]coop|parceria|metas|parcela", re.I)
+
+
+def tags_de_entidade() -> list[str]:
+    """Pastas do acervo com OB paga a entidade sem fins lucrativos e título com cara de repasse. Acha a parceria cujo
+    título não diz «termo de colaboração» (Oficina do Parque: «Acordo_de_Cooperacao_Tecnica»). Não entra em
+    `tags_parceria` porque os irmãos filtram de novo por `eh_parceria`."""
+    from compliance_agent.dominio.pagamento import ob_paga_sql
+    from compliance_agent.padroes import _pagamento_comum as C
+    from compliance_agent.padroes._comum import con_ro
+    con = con_ro()
+    try:
+        marcas = ",".join("?" * len(_NATUREZA_ENTIDADE))
+        osc = {b for b, in con.execute(
+            f"SELECT cnpj_basico FROM empresas_cadastro WHERE CAST(natureza_cod AS TEXT) IN ({marcas})", _NATUREZA_ENTIDADE)}
+        tags = set()
+        for credor, proc in con.execute(
+                f"SELECT DISTINCT credor, processo FROM ob_orcamentaria_siafe WHERE processo <> '' AND {ob_paga_sql(con)}"):
+            cnpj = re.sub(r"\D", "", credor or "")
+            if len(cnpj) == 14 and cnpj[:8] in osc and (m := re.search(r"(\d{6})/(\d{6})/(\d{4})", proc)):
+                tags.add("_".join(m.groups()))
+    finally:
+        con.close()
+    return sorted(p.name for p in C.pastas() if p.name in tags and (m := C.manifesto(p))
+                  and any(_TITULO_ENTIDADE.search(str(d.get("titulo") or "")) for d in C.docs(m)))

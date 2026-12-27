@@ -234,6 +234,7 @@ DETECTORES: dict[str, dict] = {
     "padrao.medicao_sem_verificacao_em_campo": {"ob_siafe": "execucao"},
     "padrao.mrosc_atesto_contra_relatorio": {"ob_siafe": "execucao"},
     "padrao.mrosc_execucao_igual_limiar": {"ob_siafe": "execucao"},
+    "padrao.parceria_parcela_sem_prova_de_execucao": {"ob_siafe": "execucao"},
     "padrao.nota_paga_em_dois_processos": {"ob_siafe": "execucao"},
     "padrao.local_medido_sem_foto_nem_diario": {"ob_siafe": "execucao"},
     "padrao.municipio_medido_fora_do_diario": {"ob_siafe": "execucao"},

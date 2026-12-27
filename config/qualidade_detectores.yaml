@@ -5505,6 +5505,36 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.parceria_parcela_sem_prova_de_execucao:
+    modulo: compliance_agent/padroes/parceria_parcela_sem_prova_de_execucao.py
+    simbolo: varrer
+    afirma: Terceira parcela da parceria paga sem a prova de execução que o termo exige
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/parceria_parcela_sem_prova_de_execucao.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_parceria_parcela_sem_prova_de_execucao.py::test_positivo_terceira_parcela_sem_nada
+    controle_negativo: tests/test_padrao_parceria_parcela_sem_prova_de_execucao.py::test_negativo_saldo_da_primeira_parcela
+    hipoteses_inocentes:
+    - hipotese: As contas correm em outro processo ou no CONVERJ
+      excluida_por: null
+    - hipotese: A OB é saldo da parcela anterior — somada a ela por código
+      excluida_por: null
+    - hipotese: A captura termina antes do pagamento — a parcela fica fora
+      excluida_por: null
+    dominio: 'Parceria cujo termo condiciona a terceira parcela a contas ou execução mínima, com três ou mais parcelas pagas e captura até o pagamento (compliance_agent/padroes/parceria_parcela_sem_prova_de_execucao.py:varrer)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/parceria_parcela_sem_prova_de_execucao.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.mrosc_atesto_contra_relatorio:
     modulo: compliance_agent/padroes/mrosc_atesto_contra_relatorio.py
     simbolo: varrer

@@ -1,0 +1,20 @@
+id: parceria_parcela_sem_prova_de_execucao
+nome: Terceira parcela da parceria paga sem a prova de execução que o termo exige
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-310001/003319/2025
+  caso: Grupo Conexão G × SEDSODH (Projeto Transperiferia) — terceira parcela de R$ 2.233.161,15 paga em 21/12/2026
+norma:
+  - Decreto estadual 44.879/2014, art. 15, § 4º (execução físico-financeira mínima antes da terceira parcela)
+  - Lei 13.019/2014, arts. 48 e 49 (condições para liberar as parcelas)
+sinal: >
+  O termo condiciona a terceira parcela à comprovação ou à prestação de contas do que já foi repassado; o SIAFE mostra
+  três ou mais parcelas pagas; e, entre um pagamento e o seguinte, nenhum documento traz percentual executado, contas,
+  extrato ou relação de pagamentos. Medio — nem relatório há na janela. Fraco — há relatório, sem nada sobre o gasto.
+explicacoes_inocentes:
+  - "As contas podem correr em outro processo ou no CONVERJ — nunca passa de medio"
+  - "'Saldo da primeira parcela' completa a parcela anterior — somado a ela por código"
+  - "Captura que termina antes do pagamento — a parcela fica fora"
+  - "Duas OB em até 10 dias são a mesma parcela"
+controle_positivo: SEI-310001/003319/2025 (terceira parcela sem relatório nem contas); SEI-310003/001643/2020 (setembro e dezembro de 2024 pagas juntas, sem relatório)
+controle_negativo: SEI-180001/004159/2025 (saldo da primeira parcela); SEI-310001/005613/2025 (contas de outubro apresentadas)
