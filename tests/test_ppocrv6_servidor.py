@@ -96,3 +96,48 @@ def test_grande_e_so_acima_do_a4():
         Image.new("L", tam).save(b, format="PNG")
         return b.getvalue()
     assert not S.grande(png((1654, 2339))) and S.grande(png((2900, 4000)))
+
+
+class _Decodificador:
+    letras = ["", "a", "b", "c"]
+
+    def decode(self, indice, conf, is_remove_duplicate):
+        assert is_remove_duplicate
+        saida = []
+        for linha, c in zip(indice, conf):
+            fica = [k for k, i in enumerate(linha) if i and (k == 0 or i != linha[k - 1])]
+            saida.append(("".join(self.letras[linha[k]] for k in fica), float(sum(c[k] for k in fica) / len(fica))))
+        return saida
+
+
+def test_reconhecedor_curto_le_igual_ao_original_em_qualquer_ordem_de_saida():
+    """27/12/2026: a placa devolve (índice, maior valor), não a tabela inteira; a leitura não pode mudar."""
+    import numpy as np
+    prob = np.random.default_rng(7).random((3, 40, 4), dtype="float32")
+    d, indice, conf = _Decodificador(), prob.argmax(-1).astype("int32"), prob.max(-1)
+    esperado = d.decode(prob.argmax(-1), prob.max(-1), True)
+    for saida in ([indice, conf], [conf, indice]):
+        textos, confs = S.decodificar_curto(d, saida)
+        assert (textos, confs) == ([t for t, _ in esperado], [c for _, c in esperado])
+
+
+def test_sem_o_modelo_baixado_ou_com_falha_na_copia_vale_o_original(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert S.preparar_reconhecedor() is None
+    m = tmp_path / ".paddlex/official_models/PP-OCRv6_medium_rec"
+    m.mkdir(parents=True)
+    (m / "inference.pdiparams").write_bytes(b"x")
+
+    class Falha:
+        exitcode = 1
+
+        def __init__(self, **_): pass
+        def start(self): pass
+        def join(self, _): pass
+        def kill(self): pass
+
+    monkeypatch.setattr(S.multiprocessing, "get_context", lambda _: type("C", (), {"Process": Falha}))
+    assert S.preparar_reconhecedor() is None and "segue o original" in capsys.readouterr().out
+    pronta = m.with_name(f"{m.name}_curto_{int((m / 'inference.pdiparams').stat().st_mtime)}")
+    pronta.mkdir()
+    assert S.preparar_reconhecedor() == str(pronta)

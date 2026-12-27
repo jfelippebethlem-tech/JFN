@@ -10,7 +10,9 @@ Roda no ambiente isolado ~/ocr-ppocrv6 (paddle com CUDA), fora do worker do JFN 
   POST /ler  (PNG)     → {"texto", "linhas": [{"texto","bbox","conf"}], "largura", "altura", "motor"}
 Escuta só em 127.0.0.1. `JFN_PPOCRV6_PROCESSOS` leitores (padrão 1), cada um com o seu motor na mesma placa. 23/12/2026,
 medido em 40 páginas, texto idêntico: 1 leitor 1,30 s/página, 2 leitores 0,77 (o pós-processamento prende 1 núcleo e a
-placa espera); 3 não cabem na placa de 8 GB. Uso: PYTHONPATH=~/JFN-worker python ppocrv6_servidor.py
+placa espera); 3 não cabem na placa de 8 GB. 27/12/2026: o leitor passou a usar a cópia do reconhecedor que devolve só
+o maior valor (`reconhecedor_curto`): 26 páginas idênticas em texto, caixa e confiança, 30% a 59% menos tempo.
+Uso: PYTHONPATH=~/JFN-worker python ppocrv6_servidor.py
 """
 from __future__ import annotations
 
@@ -130,11 +132,57 @@ def _falha(h, e: Exception, sair=os._exit) -> None:
         sair(1)
 
 
-def _carregar() -> None:
+def reconhecedor_curto(origem: str, destino: str) -> None:
+    """Grava em `destino` o reconhecedor com argmax e max no fim. O original devolve a probabilidade dos 18.710 símbolos
+    em cada posição da linha, e copiar isso da placa para achar o maior no processador levava ~30% da página."""
+    import shutil
+    import paddle
+    paddle.enable_static()
+    exe = paddle.static.Executor(paddle.CPUPlace())
+    prog, _, (prob,) = paddle.static.load_inference_model(f"{origem}/inference", exe)
+    with paddle.static.program_guard(prog):
+        saidas = [paddle.argmax(prob, axis=-1, dtype="int32"), paddle.max(prob, axis=-1)]
+        entrada = next(op for op in prog.global_block().ops if op.name() in ("pd_op.data", "pd_op.feed")).results()[0]
+        pronto = f"{destino}.novo{os.getpid()}"
+        os.makedirs(pronto)
+        paddle.static.save_inference_model(f"{pronto}/inference", [entrada], saidas, exe, program=prog)
+    shutil.copy(f"{origem}/inference.yml", pronto)
+    os.rename(pronto, destino)                     # só existe inteiro
+
+
+def preparar_reconhecedor() -> str | None:
+    """Pasta do reconhecedor curto, gerada uma vez em processo à parte (sem a placa). Sem ela, vale o original."""
+    origem = os.path.expanduser("~/.paddlex/official_models/PP-OCRv6_medium_rec")
+    if not os.path.exists(f"{origem}/inference.pdiparams"):
+        return None                                # 1ª subida da máquina: o paddleocr ainda vai baixar o modelo
+    destino = f"{origem}_curto_{int(os.path.getmtime(f'{origem}/inference.pdiparams'))}"
+    if not os.path.exists(destino):
+        p = multiprocessing.get_context("spawn").Process(target=reconhecedor_curto, args=(origem, destino))
+        p.start()
+        p.join(300)
+        if p.exitcode != 0:
+            p.kill()
+            print(f"[ppocrv6] reconhecedor curto não saiu (código {p.exitcode}): segue o original", flush=True)
+            return None
+    return destino
+
+
+def decodificar_curto(self, pred, return_word_box=False, **_):
+    """CTCLabelDecode.__call__ para a saída (índice, confiança) do reconhecedor curto."""
+    indice, conf = sorted(pred, key=lambda a: a.dtype.kind != "i")
+    linhas = self.decode(indice, conf, is_remove_duplicate=True)
+    return [t for t, _ in linhas], [c for _, c in linhas]
+
+
+def _carregar(curto: str | None = None) -> None:
     global _ler
     from paddleocr import PaddleOCR
+    if curto:
+        from paddlex.inference.models.text_recognition.processors import CTCLabelDecode
+        CTCLabelDecode.__call__ = decodificar_curto
     _ler = montar(PaddleOCR(text_detection_model_name="PP-OCRv6_medium_det",
-                            text_recognition_model_name="PP-OCRv6_medium_rec", use_doc_orientation_classify=False,
+                            text_recognition_model_name="PP-OCRv6_medium_rec",
+                            text_recognition_model_dir=curto, use_doc_orientation_classify=False,
                             use_doc_unwarping=False, use_textline_orientation=False,
                             device=os.environ.get("JFN_PPOCRV6_DEVICE", "gpu:0")))
 
@@ -155,6 +203,7 @@ def _pronto() -> bool:
 def main() -> None:
     nome = _motor_nome()
     leitores = ProcessPoolExecutor(PROCESSOS, mp_context=multiprocessing.get_context("spawn"), initializer=_carregar,
+                                   initargs=(preparar_reconhecedor(),),
                                    max_tasks_per_child=PAGINAS_POR_PROCESSO)
     if not leitores.submit(_pronto).result():      # só abre a porta com o motor carregado
         raise SystemExit("[ppocrv6] motor não carregou")
