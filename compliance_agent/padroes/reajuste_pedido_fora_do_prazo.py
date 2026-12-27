@@ -52,6 +52,8 @@ _CONTRATO = re.compile(r"contrato", re.I)
 _APOSTILA = re.compile(r"apostil", re.I)
 _NAO_ATO = re.compile(r"minuta|publica|extrato", re.I)
 _REAJUSTE = re.compile(r"reajust", re.I)
+# Papel que PAGA o reajuste anterior não é pedido do novo (Lytorânea, 330001/000973/2024: 40 anexos desses).
+_PAGAMENTO = re.compile(r"medi[cç]|\bmed\b|nota fiscal|\bnf\b|\biss\b|cronograma|\bcrono\b|publica|empenho|atesto", re.I)
 _ANALISE = re.compile(r"parecer|despacho|nota t[eé]cnica|manifesta|promo[cç][aã]o|of[ií]cio", re.I)
 _REPETE_CLAUSULA = re.compile(r"prazo decadencial.{0,700}?codigo civil")
 _TRATA = re.compile(r"(decad[ei]|decai|preclus)[^;]{0,200}reajust|reajust[^;]{0,200}(decad[ei]|decai|preclus)")
@@ -125,7 +127,7 @@ def _processo(pasta, man, sel):
         fecho = date(fim[0] + fim[1] // 12, fim[1] % 12 + 1, 1)
         pedidos = {n for _, a in grupo for n in a["pedidos"]}
         pedidos |= {n for n, (t, _) in textos.items()
-                    if _REAJUSTE.search(t) and not _APOSTILA.search(t) and (q := nao_antes_de(n)) and q >= fecho}
+                    if _REAJUSTE.search(t) and not _APOSTILA.search(t) and not _PAGAMENTO.search(t) and (q := nao_antes_de(n)) and q >= fecho}
         primeiro = min(pedidos)
         d, a = max(grupo, key=lambda g: g[1]["valor"] or 0)
         tratam = [d for n, (t, d) in textos.items() if n > primeiro and _ANALISE.search(t) and not _CONTRATO.search(t)

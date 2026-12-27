@@ -100,3 +100,9 @@ def test_negativo_contrato_posterior_ao_indice_e_atraso_dentro_da_folga():
     por_pouco = {**base, "contrato": "5/2022", "_pedido": 64522287, "_fim": (2023, 8)}      # 2 dias
     assert P.fora_do_prazo([dict(verona), por_pouco]) == []
     assert len(P.fora_do_prazo([{**verona, "contrato": "4/2023"}])) == 1
+
+
+def test_papel_que_paga_o_reajuste_anterior_nao_e_pedido(monkeypatch):
+    pagos = [("Anexo 8.1 - Nota Fiscal  17º Medição de Reajustamento (90000001)", ""),
+             ("Anexo 02.  MED. Reajuste 21ª (90000002)", ""), ("Anexo 2 - Publicação do Reajuste (90000003)", "")]
+    assert "118061397" in _roda(monkeypatch, BASE + pagos)[0]["prova"]
