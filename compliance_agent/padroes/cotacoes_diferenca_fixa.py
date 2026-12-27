@@ -116,16 +116,31 @@ def proporcional(linhas: list[list[float]]) -> dict | None:
     return melhor
 
 
+def escada(linhas: list[list[float]]) -> dict | None:
+    """Menor, meio e maior preço da linha sempre nos mesmos degraus (menor, +5%, +8%), mesmo com a ordem das empresas trocada
+    de uma meta para outra (SEI-300002/000486/2025). Só mapa de três propostas: a coluna «menor preço» repete uma delas."""
+    trios = sorted({t for x in linhas if len(t := tuple(sorted({round(v, 2) for v in x}))) == 3
+                    and t[0] >= 20 and not all(v.is_integer() for v in t)})
+    if len(trios) < MIN_ITENS:
+        return None
+    (a, b), _n = Counter((round(m / x, 3), round(y / x, 3)) for x, m, y in trios).most_common(1)[0]
+    if a < 1.01 or b - a < 0.01:
+        return None
+    n = sum(abs(m / x - a) <= 0.0006 + 0.01 / x and abs(y / x - b) <= 0.0006 + 0.01 / x for x, m, y in trios)
+    return {"itens": len(trios), "repetidos": n, "escada": (a, b)}
+
+
 def espelhadas(texto: str) -> dict | None:
-    """A melhor prova do mapa: diferença fixa em reais ou, se ela não gradua, proporção fixa. None = nada comparável."""
+    """A melhor prova do mapa: diferença fixa em reais ou, se ela não gradua, proporção fixa ou escada. None = nada comparável."""
     if _MEDICAO.search(texto[:1500]):
         return None
     m = matriz(texto)
     r = comparar(m)
     if r and graduar(r["itens"], r["repetidos"]):
         return r
-    f = None if _INDICE.search(texto) else proporcional(m)
-    return f if f and graduar(f["itens"], f["repetidos"]) else r
+    if _INDICE.search(texto):
+        return r
+    return next((f for f in (proporcional(m), escada(m)) if f and graduar(f["itens"], f["repetidos"])), r)
 
 
 def graduar(itens: int, repetidos: int) -> str | None:
@@ -157,7 +172,10 @@ def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
     for b in brutos:
         ob = obs.get(b["processo"], [])
         cob["sem_ob"] += not ob
-        if "fator" in b:
+        if "escada" in b:
+            como = ("as três propostas guardam sempre os mesmos degraus sobre a menor (" + " e ".join(
+                f"+{100 * (d - 1):.1f}%".replace(".", ",") for d in b["escada"]) + f") em {b['repetidos']} de {b['itens']} itens")
+        elif "fator" in b:
             como = f"pela mesma proporção (× {b['fator']:.4f})".replace(".", ",") + f" em {b['repetidos']} de {b['itens']} itens"
         else:
             difs = "; ".join(f"R$ {d:+.2f} em {n}".replace(".", ",") for d, n in b["diferencas"][:6])
@@ -165,7 +183,8 @@ def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
         achados.append({
             "processo": b["processo"], "grau": graduar(b["itens"], b["repetidos"]), "valor_pago_ob": C.pago(ob),
             "credor": C.credores(ob), "itens": b["itens"], "itens_repetidos": b["repetidos"], "cnpjs_no_mapa": b["cnpjs"],
-            "prova": f"mapa de preços {b['doc']}: as colunas de preço {b['colunas'][0]} e {b['colunas'][1]} diferem {como}",
+            "prova": f"mapa de preços {b['doc']}: " + (
+                como if "escada" in b else f"as colunas de preço {b['colunas'][0]} e {b['colunas'][1]} diferem {como}"),
             "porque": ("preços formados por empresas independentes não variam pelo mesmo valor nem pela mesma proporção em itens diversos: "
                        "indica planilha de origem comum. Não prova quem copiou. Inocentes não excluídas: planilha-modelo do edital com "
                        "uma parcela fixa por grupo; a mesma empresa em duas datas. Requerer as propostas originais com memória de "

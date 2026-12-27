@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """cotacoes_diferenca_fixa — Quattuor no CPRJ (SEI-080002/026142/2026, mapa 146415960) e Nutrivita (SEI-080002/024798/2026)."""
 import json
+import re
 
 from compliance_agent.padroes import cotacoes_diferenca_fixa as P
 
@@ -118,3 +119,42 @@ def test_hora_medica_de_valor_unico_nao_e_proporcao():
     # 080002/007164/2026: horas × R$ 137,00 contra horas × R$ 228,33: a proporção é do preço único, não da planilha
     horas = [120, 240, 360, 480, 600, 720, 840, 960]
     assert P.proporcional([[h * 137.0, h * 228.0] for h in horas]) is None
+
+
+# SEI-300002/000486/2025, mapa 127614237: menor, +5% e +8% em toda meta, mas a ordem das empresas muda entre metas
+_ESCADA = """MAPA ESTIMATIVO Coordenador Geral 9 R$ 9.001,23 R$ 81.011,07 R$ 9.451,29 R$ 85.061,61 R$ 9.721,33 R$ 87.491,97
+Gerente 9 R$ 7.989,63 R$ 71.906,67 R$ 8.389,11 R$ 75.501,99 R$ 8.628,80 R$ 77.659,20
+Supervisor 9 R$ 5.808,12 R$ 52.273,08 R$ 6.098,53 R$ 54.886,77 R$ 6.272,77 R$ 56.454,93
+Assistente 9 R$ 3.464,72 R$ 31.182,48 R$ 3.637,95 R$ 32.741,55 R$ 3.741,89 R$ 33.677,01
+Colchonetes 1000 78,80 R$ 78.800,00 85,10 R$ 85.100,00 R$ 82,74 R$ 82.740,00
+Halteres 600 73,76 R$ 44.256,00 79,66 R$ 47.796,00 R$ 77,45 R$ 46.470,00
+Bola de Pilates 600 99,28 R$ 59.568,00 107,22 R$ 64.332,00 R$ 104,24 R$ 62.544,00
+Banner 30 R$ 289,34 R$ 8.680,20 R$ 275,63 R$ 8.268,90 R$ 297,60 R$ 8.928,00
+Cartaz 30 R$ 101,87 R$ 3.056,10 R$ 97,02 R$ 2.910,60 R$ 104,78 R$ 3.143,40"""
+
+
+def test_escada_fixa_mesmo_com_a_ordem_das_empresas_trocada_entre_metas():
+    r = P.espelhadas(_ESCADA)
+    assert P.graduar(r["itens"], r["repetidos"]) == "forte"
+    assert [round(f, 2) for f in r["escada"]] == [1.05, 1.08]
+
+
+def test_tres_precos_sem_escada_nao_graduam():
+    solto = re.sub(r"9\.721,33 R\$ 87\.491,97", "9.980,10 R$ 89.820,90", _ESCADA)
+    solto = solto.replace("8.628,80 R$ 77.659,20", "9.100,40 R$ 81.903,60").replace("6.272,77 R$ 56.454,93", "7.015,31 R$ 63.137,79")
+    solto = solto.replace("85,10 R$ 85.100,00", "93,37 R$ 93.370,00").replace("107,22 R$ 64.332,00", "121,45 R$ 72.870,00")
+    r = P.espelhadas(solto)
+    assert r is None or P.graduar(r["itens"], r["repetidos"]) is None
+
+
+def test_escada_com_indice_declarado_pelo_orgao_fica_fora():
+    assert "escada" not in (P.espelhadas("VALORES CORRIGIDOS PELO IPCA " + _ESCADA) or {})
+
+
+def test_prova_da_escada_diz_os_dois_degraus(monkeypatch):
+    bruto = [{"processo": "SEI-300002/000486/2025", "itens": 9, "repetidos": 9, "escada": (1.05, 1.08), "doc": "127614237", "cnpjs": []}]
+    monkeypatch.setattr(P.C, "varrer_acervo", lambda *a: (bruto, {}, None))
+    monkeypatch.setattr(P.C, "obs_pagas", lambda con, ps: {})
+    monkeypatch.setattr(P.C, "con_ro", lambda: __import__("sqlite3").connect(":memory:"))
+    a, = P.varrer()["achados"]
+    assert a["grau"] == "forte" and "9 de 9 itens" in a["prova"] and "+5,0% e +8,0%" in a["prova"]
