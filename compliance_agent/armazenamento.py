@@ -637,6 +637,27 @@ class Rclone:
             return False, SEM_ARQUIVO
         return r.returncode == 0, (r.stderr or "")[-500:]
 
+    def baixar_membros(self, remoto: str, nomes: list[str], local: Path) -> bool:
+        """Só os membros pedidos de um pacote .tar que mora no HD de outra máquina: o `tar` de lá lê o pacote no disco dele e
+        manda um tar pequeno. 27/12/2026: cada documento lido fora do it-campo trazia o pacote inteiro (282 MB para usar
+        369 KB) pelo Wi-Fi da casa do dono («Ta usando tudo da casa»). False = não deu; quem chama confere o md5 de cada um."""
+        nome = nome_remoto(remoto)
+        lote = NUVENS["remotos"].get(nome or "", {}).get("hash_em_lote") or {}
+        pastas = sorted({f"{n.rsplit('/', 1)[0]}/*" if "/" in n else n for n in nomes})
+        if not (remoto.endswith(".tar") and lote.get("ssh") and maquina() not in lote.get("exceto_no", []) and 0 < len(pastas) <= 20):
+            return False
+        alvo = lote["raiz"].rstrip("\\") + "\\" + remoto.split(":", 1)[1].strip("/").replace("/", "\\")
+        if any(re.search(r"[^\w./*\\: -]", x) for x in [alvo, *pastas]) or self._gate("baixar", remoto, 0)[1]:
+            return False                                           # nome com aspas, cifrão ou curinga não vai para o shell de lá
+        pedido = "tar -cf - " + " ".join(f"--include '{x}'" for x in pastas) + f" '@{alvo}'"
+        try:
+            with open(local, "wb") as f:
+                q = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=30", lote["ssh"], pedido], stdout=f,
+                                   stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=self.timeout)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return q.returncode == 0 and tarfile.is_tarfile(local)
+
     def copiar(self, origem: str, destino: str, nbytes: int) -> tuple[bool, str]:
         """Remoto → remoto (passa por esta máquina): orça a leitura na origem e a escrita no destino."""
         no, mo = self._gate("baixar", origem, nbytes)
@@ -1533,13 +1554,14 @@ def _baixar_de(db: Path, onde_sql: str, args: tuple, alvo: Path, rc: Rclone, irm
                         pacote = m["tipo"] == "pacote"
                         aqui = _no_disco_local(url_) if pacote else None      # o md5 de cada membro basta: não relê 780 MB
                         baixado = aqui or Path(td) / "u"
-                        if aqui is None:
+                        vizinhos = (_irmaos_do_pacote(con, m, alvo) if irmaos is None else irmaos) if pacote else []
+                        so_eles = pacote and aqui is None and rc.baixar_membros(url_, [m["nome"], *(v["nome"] for v, _ in vizinhos)], baixado)
+                        if aqui is None and not so_eles:
                             ok, _ = rc.baixar(url_, baixado, nbytes=int(m["ubytes"] or 0))
                             if not ok or not baixado.exists() or hashes(baixado)[0] != m["umd5"]:
                                 continue
                         if pacote:
                             try:
-                                vizinhos = _irmaos_do_pacote(con, m, alvo) if irmaos is None else irmaos
                                 tirado = _tirar_do_pacote(baixado, m, vizinhos, alvo, Path(td))
                             except (tarfile.TarError, OSError):               # pacote ruim neste lugar: tenta a outra cópia
                                 continue
@@ -1656,15 +1678,19 @@ def obter_pasta(pasta: str | Path, rc: Rclone | None = None) -> list[Path]:
                 for url_ in _urls_da_unidade(con, chave, int(m0["ubytes"] or 0), rc):
                     with tempfile.TemporaryDirectory(dir=_tmp_base()) as td:
                         baixado = Path(td) / "u"
-                        ok, _ = rc.baixar(url_, baixado, nbytes=int(m0["ubytes"] or 0))
-                        if not ok or not baixado.exists() or hashes(baixado)[0] != m0["umd5"]:
-                            continue
+                        if not (m0["tipo"] == "pacote" and rc.baixar_membros(url_, [m["nome"] for _, m in faltam], baixado)):
+                            ok, _ = rc.baixar(url_, baixado, nbytes=int(m0["ubytes"] or 0))
+                            if not ok or not baixado.exists() or hashes(baixado)[0] != m0["umd5"]:
+                                continue
                         tf = tarfile.open(baixado) if m0["tipo"] == "pacote" else None   # aberto 1 vez
                         try:
                             for r, m in faltam:
                                 tmp_out = Path(td) / "membro"
                                 if tf is not None:
-                                    src = tf.extractfile(m["nome"])
+                                    try:
+                                        src = tf.extractfile(m["nome"])
+                                    except KeyError:
+                                        continue
                                     if src is None:
                                         continue
                                     with open(tmp_out, "wb") as f:
