@@ -445,7 +445,7 @@ def padroes_do_alvo(canons: set[str], cnpj: str) -> dict:
             continue
         pid = str(d.get("id") or arq.stem)
         out["lidos"].append({"id": pid, "gerado_em": str(d.get("gerado_em") or "")[:10],
-                             "n_achados": len(d.get("achados") or [])})
+                             "n_achados": d.get("fatos_distintos") or len(d.get("achados") or [])})
         for a in d.get("achados") or []:
             if not isinstance(a, dict):
                 continue

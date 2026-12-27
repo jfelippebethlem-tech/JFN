@@ -73,3 +73,17 @@ def test_outra_rodada_em_curso_no_itcampo_e_adiado_e_nao_sucesso(tmp_path):
     assert r.returncode == 75 and "padroes_ocupado" in r.stdout
     chamada = (Path(PV.RAIZ) / "tools/padroes_no_itcampo.sh").read_text(encoding="utf-8")
     assert chamada.index('[ "$RC" -eq 75 ]') < chamada.index("rodízio local\"")
+
+
+def test_repetido_e_marcado_sem_sair_da_lista():
+    from tools.padroes_varrer import marcar_repetidos
+    ne = "doc {} (Nota de Empenho Original - NE {}) — NE 2026NE01069: disponível R$ 3.094.200.525,75"
+    a = [{"processo": "SEI-080002/000001/2026", "credor": "X", "prova": ne.format(3, 140000001)},
+         {"processo": "SEI-080002/000002/2026", "credor": "X", "prova": ne.format(9, 140000002)},          # a mesma NE: repete
+         {"processo": "SEI-080002/000003/2026", "credor": "Y", "prova": ne.format(9, 140000002)},          # outro credor
+         {"processo": "SEI-080002/000004/2026", "credor": "X", "prova": "planilha doc 34: igual em 9 de 9 postos"},
+         {"processo": "SEI-080002/000005/2026", "credor": "X", "prova": "planilha doc 31: igual em 9 de 9 postos"},   # outro TAC
+         {"processo": "SEI-420001/000006/2026", "fato": "420001 62/2021 08/2024", "prova": "a"},
+         {"processo": "SEI-420001/000007/2026", "fato": "420001 62/2021 08/2024", "prova": "b"}]
+    assert marcar_repetidos(a) == 5 and len(a) == 7
+    assert [x.get("repete") for x in a] == [None, "SEI-080002/000001/2026", None, None, None, None, "SEI-420001/000006/2026"]

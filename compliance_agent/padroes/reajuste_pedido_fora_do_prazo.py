@@ -159,6 +159,7 @@ def fora_do_prazo(candidatos: list[dict]) -> list[dict]:
         if a["contrato"]:
             k = (_orgao(a["processo"]), a["contrato"], a["_fim"])
             primeiro[k] = min(a["_pedido"], primeiro.get(k, a["_pedido"]))
+    tratados = {f"{_orgao(a['processo'])} {a['contrato']} {a['_fim'][1]:02d}/{a['_fim'][0]}" for a in candidatos if a["_tratam"]}
     out = []
     for a in candidatos:
         fim, dias, doc, tratam = a.pop("_fim"), a.pop("_dias"), a.pop("_doc"), a.pop("_tratam")
@@ -172,22 +173,10 @@ def fora_do_prazo(candidatos: list[dict]) -> list[dict]:
                       f"{fim_prazo:%d/%m/%Y}"
                       + (f" · reajuste de R$ {C.fmt(a['valor_reajuste'])}" if a["valor_reajuste"] else "")
                       + (f" · o prazo é tratado em {tratam}" if tratam else ""))
-        a["_periodo"] = fim
-        out.append(a)
-    return _um_por_reajuste(out)
-
-
-def _um_por_reajuste(achados: list[dict]) -> list[dict]:
-    """O mesmo reajuste volta em cada processo que paga o contrato (62/2021: nove vezes). Fica um achado por órgão, contrato e
-    período, com os outros processos listados; se um deles trata do prazo, vale para todos."""
-    grupos: dict[tuple, list[dict]] = {}
-    for a in achados:
-        chave = (_orgao(a["processo"]), a["contrato"], a.pop("_periodo")) if a["contrato"] else (a["processo"], a.pop("_periodo"))
-        grupos.setdefault(chave, []).append(a)
-    out = []
-    for g in grupos.values():
-        a = min(g, key=lambda x: (x["grau"] != "fraco", -(x["valor_reajuste"] or 0), x["processo"]))
-        a["outros_processos"] = sorted({x["processo"] for x in g} - {a["processo"]})
+        if a["contrato"]:                       # o mesmo reajuste volta em cada processo que paga o contrato
+            a["fato"] = f"{_orgao(a['processo'])} {a['contrato']} {fim[1]:02d}/{fim[0]}"
+            if a["fato"] in tratados:           # o parecer que tratou do prazo num processo vale para os outros
+                a["grau"] = "fraco"
         out.append(a)
     return out
 

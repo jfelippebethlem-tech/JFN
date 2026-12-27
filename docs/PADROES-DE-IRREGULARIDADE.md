@@ -26,3 +26,6 @@ Rodar todos: `nice -n 19 .venv/bin/python -m tools.padroes_varrer [--id X]`.
 ## Regras
 Indício ≠ acusação; INDISPONÍVEL ≠ 0; valor pago só OB do SIAFE com `_ob_paga`; CPF mascarado; taxa alta =
 defeito de leitura até abrir os casos; ato vizinho do DOERJ e pasta contaminada não contam como prova do processo.
+
+## Contagem: achados × fatos distintos (27/12/2026)
+O mesmo termo ou empenho volta em cada processo que paga o contrato. Todos os achados ficam na lista, porque o parecer procura pelo número do processo; o repetido traz `repete` com o primeiro, e `fatos_distintos` é o número a citar. O detector que sabe identificar o fato (contrato e período, por exemplo) declara `fato` no achado; sem ele, `tools/padroes_varrer.marcar_repetidos` só junta a mesma prova, do mesmo credor, com nota de empenho, data de assinatura ou valor que a identifique.

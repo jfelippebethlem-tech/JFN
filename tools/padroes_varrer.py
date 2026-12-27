@@ -9,6 +9,7 @@ import importlib
 import json
 import os
 import pkgutil
+import re
 import subprocess
 import sys
 import time
@@ -50,11 +51,40 @@ def rodizio(orcamento_s: float, todos: list[str] | None = None) -> list[str]:
     return escolha
 
 
+_RX_ONDE = re.compile(r"doc \d+|sei:?\s?\d+|(?:SEI-?)?\d{6}/\d{6}/\d{4}|\b\d{7,9}\b", re.I)
+
+
+# o que distingue um ato do outro com a mesma frase: a nota de empenho, a data da assinatura ou um valor de R$ 10 mil para cima
+_RX_IDENTIDADE = re.compile(r"20\d\dNE\d+|assinado (?:em )?\d|R\$ ?\d{2,3}(?:\.\d{3})+,\d\d|R\$ ?\d(?:\.\d{3}){2,},\d\d")
+
+
+def marcar_repetidos(achados: list[dict]) -> int:
+    """Quantos fatos diferentes há nos achados. 27/12/2026: o mesmo termo ou empenho volta em cada processo que paga o contrato.
+    Nenhum achado sai da lista (o parecer procura pelo processo): o repetido ganha `repete` com o primeiro. O fato é o `fato` que
+    o detector declara ou, sem ele, a mesma prova, com o mesmo credor e órgão, desde que ela traga algo que identifique o ato;
+    frase-padrão igual em TACs diferentes (medido em `cobrado_igual_a_propria_cotacao`) não é o mesmo fato."""
+    vistos: dict[tuple, str] = {}
+    for n, a in enumerate(achados):
+        proc, prova = str(a.get("processo") or ""), _RX_ONDE.sub("#", str(a.get("prova") or ""))
+        if a.get("fato"):
+            chave = ("fato", a["fato"])
+        elif _RX_IDENTIDADE.search(prova):
+            chave = (proc.removeprefix("SEI-")[:6], str(a.get("credor") or ""), " ".join(prova.split()))
+        else:
+            chave = ("único", n)
+        if chave in vistos:
+            a["repete"] = vistos[chave]
+        else:
+            vistos[chave] = proc
+    return len(vistos)
+
+
 def rodar(id_: str, limite: int | None = None) -> dict:
     mod = importlib.import_module(f"compliance_agent.padroes.{id_}")
     t0 = time.time()
     r = mod.varrer(limite=limite)
     r["segundos"] = round(time.time() - t0, 1)
+    r["fatos_distintos"] = marcar_repetidos([a for a in r.get("achados") or [] if isinstance(a, dict)])
     SAIDA.mkdir(parents=True, exist_ok=True)
     tmp = SAIDA / f"{id_}.json.tmp"
     tmp.write_text(json.dumps(r, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
