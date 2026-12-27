@@ -296,6 +296,9 @@ _ERRO_SENHA_INCORRETA = {"ok": False, "erro": "senha_incorreta",
                          "detail": "SIAFE recusou usuário/senha ('Usuário e/ou senha incorretos'). Dono: conferir a "
                                    "senha no SIAFE e atualizar SIAFE_PASS (ou SIAFE1_PASS/SIAFE2_PASS) no .env."}
 _CREDENCIAL_RECUSADA = ("senha_incorreta", "senha_expirada")
+# Página de AVISO da SEFAZ no lugar do sistema (27/12/2026, 16h04 e 17h54): não tem campo de senha, e a régua antiga
+# («sumiu o campo de senha») a declarava login feito. É passageira — minutos depois o mesmo endereço entrou normal.
+_AVISO_SEFAZ = "nosso serviço de segurança da informação"
 
 # TRAVA ENTRE EXECUÇÕES (18/11/2026): o retry de dentro já não repete, mas o DIÁRIO das 05:00 voltava todo dia com a
 # mesma senha recusada — 16, 17 e 18/11, três logins errados seguidos. Recusa grava a IMPRESSÃO (HMAC com o
@@ -548,6 +551,8 @@ async def _login_bruto(pg, exercicio: int):
     if any(k in bl for k in ("token", "código de verificação", "autenticação de dois",
                              "autenticação multifator", "código de autenticação")):
         return {"ok": False, "erro": "mfa", "detail": "SIAFE pediu MFA e o código não foi resolvido a tempo."}
+    if not tem_workspace and _AVISO_SEFAZ in " ".join(bl.split()):
+        return {"ok": False, "erro": "aviso_sefaz", "url": pg.url, "detail": " ".join(body.split())[:300]}
     if tem_workspace or not tem_senha_login:
         return {"ok": True, "url": pg.url}
     try:
@@ -1223,7 +1228,7 @@ async def _login_e_navegar(pg, exercicio: int, tentativas: int = 3) -> dict:
         # ERRO INTERNO = sessão do usuário ainda presa no servidor. Medido em 25/10/2026: re-login 45–90 s
         # depois falha de novo; com 240 s entra. Repetir em 4 s só empilhava tentativas e gastava as três.
         interno = ultimo.get("erro") in ("erro_interno_siafe", "tela_login_sem_campo")
-        espera = _ESPERA_RELOGIN_ERRO_INTERNO_MS if interno else 4000
+        espera = _ESPERA_RELOGIN_ERRO_INTERNO_MS if interno or ultimo.get("erro") == "aviso_sefaz" else 4000
         if tentativa < max(1, tentativas) - 1:
             await pg.wait_for_timeout(espera)
             if interno:

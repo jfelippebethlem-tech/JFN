@@ -23,6 +23,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
+import socket
 import sqlite3
 import sys
 import time
@@ -124,6 +126,16 @@ def _log(m: str):
         logger.debug("não gravou no log %s: %s", _LOG, exc)
 
 
+def _vivo(pid) -> bool:
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except (PermissionError, TypeError, ValueError):      # existe e é de outro usuário, ou trava antiga sem pid
+        return True
+    return True
+
+
 def lock_status() -> dict:
     try:
         if not _LOCK.exists():
@@ -131,6 +143,8 @@ def lock_status() -> dict:
         d = json.loads(_LOCK.read_text())
         if time.time() - d.get("ts", 0) > LOCK_TTL:
             return {"locked": False, "stale": True, "quem": d.get("quem")}
+        if d.get("maquina") == socket.gethostname() and not _vivo(d.get("pid")):
+            return {"locked": False, "stale": True, "quem": d.get("quem")}      # o dono morreu sem soltar (27/12/2026)
         return {"locked": True, **d}
     except Exception:
         return {"locked": False}
@@ -142,7 +156,7 @@ def _acquire(quem: str) -> bool:
         return False
     try:
         _LOCK.parent.mkdir(parents=True, exist_ok=True)
-        _LOCK.write_text(json.dumps({"quem": quem, "ts": time.time(),
+        _LOCK.write_text(json.dumps({"quem": quem, "ts": time.time(), "pid": os.getpid(), "maquina": socket.gethostname(),
                                      "iso": datetime.now(timezone.utc).isoformat()}, ensure_ascii=False))
         return True
     except Exception:

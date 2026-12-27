@@ -132,3 +132,49 @@ def test_outro_erro_nao_limpa_cookies(monkeypatch):
     pg = _Pagina()
     asyncio.run(S._login_e_navegar(pg, 2022, tentativas=2))
     assert not getattr(pg, "limpezas", [])
+
+
+def test_aviso_da_sefaz_nao_e_login_feito(monkeypatch):
+    """27/12/2026: a página de aviso não tem campo de senha e virava `ok: True`; a coleta seguia sem sistema na tela."""
+    class _Aviso(_Pagina):
+        url = "https://siafe2.fazenda.rj.gov.br/Siafe/faces/login.jsp"
+        async def goto(self, *a, **k): pass
+        async def fill(self, *a, **k): pass
+        async def press(self, *a, **k): pass
+        async def click(self, *a, **k): pass
+        async def select_option(self, *a, **k): pass
+        async def wait_for_selector(self, *a, **k): pass
+        async def wait_for_load_state(self, *a, **k): pass
+        async def screenshot(self, *a, **k): pass
+        async def inner_text(self, _s): return "SECRETARIA DE FAZENDA\n nosso serviço de segurança da\n informação bloqueia acessos"
+        async def evaluate(self, js):
+            if "cbxExercicio" in js: return "2026"
+            if "itxSenhaAtual::content').value" in js: return 6
+            return False if "a.xyo" in js or "itxSenhaAtual" in js else None
+    monkeypatch.setenv("SIAFE_USER", "u"); monkeypatch.setenv("SIAFE_PASS", "p")
+    monkeypatch.setattr("compliance_agent.envfile.carregar_env", lambda: None)
+    r = asyncio.run(S._login(_Aviso(logado=False), 2026))
+    assert r["ok"] is False and r["erro"] == "aviso_sefaz" and "Fazenda".lower() in r["detail"].lower()
+
+
+def test_aviso_da_sefaz_espera_antes_de_repetir(monkeypatch):
+    async def _login(pg, ex):
+        return {"ok": False, "erro": "aviso_sefaz"}
+    monkeypatch.setattr(S, "_login", _login)
+    pg = _Pagina()
+    asyncio.run(S._login_e_navegar(pg, 2026, tentativas=2))
+    assert pg.esperas == [240_000] and not getattr(pg, "limpezas", [])
+
+
+def test_trava_de_processo_morto_nao_segura_a_fila(monkeypatch, tmp_path):
+    import json
+    import subprocess
+    import sys
+    from compliance_agent import siafe_runner as R
+    monkeypatch.setattr(R, "_LOCK", tmp_path / "siafe_lock.json")
+    assert R._acquire("vivo") and R.lock_status()["locked"] and not R._acquire("outro")
+    p = subprocess.Popen([sys.executable, "-c", ""]); p.wait()
+    R._LOCK.write_text(json.dumps({**json.loads(R._LOCK.read_text()), "pid": p.pid}))
+    assert not R.lock_status()["locked"] and R._acquire("outro")
+    R._LOCK.write_text(json.dumps({**json.loads(R._LOCK.read_text()), "pid": 1, "maquina": "outra"}))
+    assert R.lock_status()["locked"]                     # de outra máquina não dá para saber: vale o prazo
