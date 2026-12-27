@@ -23,6 +23,7 @@ Só LÊ o compliance.db (mode=ro, sem immutable: o banco é vivo) e o PG.
     python -m tools.e2_semear --tac      # processos de Termo de Ajuste de Contas publicados no DOERJ (25/12/2026)
     python -m tools.e2_semear --diretas  # processos de contratação direta grande do SIGA (26/12/2026)
     python -m tools.e2_semear --origens  # processos de origem que a perícia declarou «sem acervo capturado» (26/12/2026)
+    python -m tools.e2_semear --atualizar  # processo já lido e não encerrado, depois que a fila principal acaba (27/12/2026)
 """
 from __future__ import annotations
 
@@ -40,6 +41,9 @@ FILAS_ANTIGAS = ("sei_fila_dinheiro.json", "sei_fila_vinculo_ob.json", "bombeiro
 TETO = 40
 COTA_FAMILIA = 0.25                   # família dos urgentes: até 10 de 40 por lote (o resto segue para os vigentes)
 CORRELACAO = "e2_semear"
+ATUALIZACAO = "atualizacao_periodica"
+FILA_ACABOU = 200                     # pedidos de primeira leitura ainda na fila: acima disto a atualização espera
+DIAS_PARA_ATUALIZAR = 30
 TAC_ALTO = 500_000.0                  # TAC a partir daqui passa à frente da fila; os demais vão na prioridade do contrato
 PRIORIDADE_TAC = 44                   # fora da faixa que o priorizar_urgentes recalcula (contrato 50, até 5 degraus)
 
@@ -215,6 +219,46 @@ def origens_sem_job(con_pg, excluir: set[str]) -> list[tuple[str, float]]:
     return sorted(((k, float(len(v))) for k, v in laudos.items()), key=lambda x: (-x[1], x[0]))
 
 
+def abertos_a_atualizar(con_pg, teto: int, dias: int = DIAS_PARA_ATUALIZAR) -> list[str]:
+    """Processos já lidos que o SEI pode ter feito andar: sem «Termo de Encerramento de Processo» entre os 3 últimos
+    documentos, lidos há mais de `dias` e sem pedido em aberto. Primeiro os que têm laudo vigente, depois o mais antigo.
+    O processo que recebe OB nova volta na hora, pelo evento coleta/ob_nova; aqui entram aditivo, parecer e contas."""
+    return [r[0] for r in con_pg.execute("""
+        WITH u AS (SELECT DISTINCT ON (processo) processo, docs, lida_em FROM public.arvore_leitura
+                    WHERE n_docs > 0 ORDER BY processo, id DESC)
+        SELECT u.processo FROM u JOIN fluxo.jobs j ON j.chave = 'arvore:' || u.processo AND j.estado = 'feito'
+         WHERE u.lida_em < now() - make_interval(days => %s)
+           AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(u.docs) WITH ORDINALITY d(v, o)
+                            WHERE o > jsonb_array_length(u.docs) - 3 AND v->>'titulo' ILIKE 'termo de encerramento de processo%%')
+         ORDER BY NOT EXISTS (SELECT 1 FROM sombra.laudos_v2 l WHERE l.processo = u.processo AND l.vigente), u.lida_em, u.processo
+         LIMIT %s""", (dias, teto))]
+
+
+def _main_atualizar(a) -> int:
+    from compliance_agent.fluxo import fila
+    from compliance_agent.fluxo import grafo as G
+    con = fila.conectar()
+    try:
+        espera = con.execute("SELECT count(*) FROM fluxo.jobs WHERE tipo = 'arvore' AND estado = 'fila' "
+                             "AND correlation_id IS DISTINCT FROM %s", (ATUALIZACAO,)).fetchone()[0]
+        if espera > FILA_ACABOU and not a.ensaio:
+            print(f"e2_semear: atualização espera a fila principal ({espera} pedidos)")
+            return 0
+        alvos = abertos_a_atualizar(con, a.teto)
+        g = G.carregar()
+        c, base = g.contrato_do_estagio("E2"), g.payload_do_estagio("E2")
+        novos = 0 if a.ensaio else sum(
+            fila.enfileirar(con, "arvore", f"arvore:{p}", {**base, "processo": p, "origem": ATUALIZACAO}, prioridade=c["prioridade"],
+                            recursos=c["recursos"], volta=c["volta"], no_preferido=c["no_preferido"], correlation_id=ATUALIZACAO,
+                            reabrir=True) is not None for p in alvos)
+    finally:
+        con.close()
+    for p in alvos[: a.mostrar if a.ensaio else 0]:
+        print(f"  {p}")
+    print(f"e2_semear: semeados {novos} de {len(alvos)} (atualização de processo aberto{', ENSAIO' if a.ensaio else ''})")
+    return 0
+
+
 def semear_tac(con_fluxo, g, processos: list[tuple[str, float]], origem: str = "tac_doerj", alto: float = TAC_ALTO) -> int:
     """Enfileira `arvore:<processo>` dos TACs (ou das diretas); idempotente pela chave. Devolve quantos entraram."""
     from compliance_agent.fluxo import fila
@@ -271,7 +315,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tac", action="store_true", help="só os processos de TAC publicados no DOERJ, sem teto")
     ap.add_argument("--diretas", action="store_true", help="só as contratações diretas grandes do SIGA, sem teto")
     ap.add_argument("--origens", action="store_true", help="só as origens que a perícia declarou faltar, sem teto")
+    ap.add_argument("--atualizar", action="store_true", help="relê processo não encerrado, só depois que a fila principal acaba")
     a = ap.parse_args(argv)
+    if a.atualizar:
+        return _main_atualizar(a)
     if a.tac or a.diretas or a.origens:
         return _main_tac(a)
     from compliance_agent.aplicacao.estagios import arvore as A

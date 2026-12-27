@@ -367,6 +367,18 @@ rotinas:
     - {cron: '35 5 * * *'}
     origem: [novo-20261226-origens]
     efeito: {descricao: 'processos de origem na fila como arvore:<processo>', log_contem: 'e2_semear: semeados [0-9]+ de [0-9]+ \(origem'}
+  e2_semear_atualizar:
+    estagio: E2
+    descricao: 'Processo já lido e não encerrado volta à fila para ser atualizado, depois que a fila de primeira leitura acaba: antes os que têm laudo, depois os lidos há mais tempo'
+    comando: ['{py}', -m, tools.e2_semear, --atualizar, --teto, '200']
+    recursos: [cpu_leve]
+    nos: [vm1]
+    timeout_s: 900
+    nota: 'Dono, 27/12/2026: «muitos processos ainda serao atualizados e nao foram encerrados em definitivo. entao quando tudo terminar eles entram na fila pra serem atualizados, certo?». OB nova já reabre o processo na hora (coleta/ob_nova).'
+    agenda:
+    - {cron: '5 */4 * * *'}
+    origem: [novo-20261227-atualizar]
+    efeito: {descricao: 'processos abertos de volta à fila, ou a espera declarada', log_contem: 'e2_semear: (semeados [0-9]+ de [0-9]+ \(atualiza|atualização espera a fila principal)'}
   e1_eventos:
     estagio: E1
     descricao: 'E1 → estágios nativos (O9.0): emite coleta/ob_nova (OB emitida nova, por processo SEI-RJ), coleta/fonte_mudou (unidade do E9 cuja tabela mudou) e coleta/conferidos (veredito novo da triagem) a partir da coleta legada'

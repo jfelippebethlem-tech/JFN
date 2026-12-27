@@ -190,3 +190,37 @@ def test_origem_que_a_pericia_declarou_faltar_e_pedida():
             return iter([("SEI-080001/007247/2021", "a"), ("080001/007247/2021", "b"), ("SEI-080001/007247/2021", "a"),
                          ("SEI-150001/000060/2025", "a"), ("SEI-030029/000877/2024", "c"), (None, "d")])
     assert E.origens_sem_job(Pg(), {"030029/000877/2024"}) == [("080001/007247/2021", 2.0), ("150001/000060/2025", 1.0)]
+
+
+def test_processo_aberto_so_volta_depois_da_fila_principal(monkeypatch, capsys):
+    """Dono, 27/12/2026: «quando tudo terminar eles entram na fila pra serem atualizados, certo?»."""
+    from argparse import Namespace
+
+    from compliance_agent.fluxo import fila
+    from tools import e2_semear as E
+
+    class Pg:
+        def __init__(self, na_fila):
+            self.na_fila = na_fila
+
+        def execute(self, sql, args=()):
+            if "count(*)" in sql:
+                assert args == (E.ATUALIZACAO,)               # o próprio pedido de atualização não conta como fila principal
+                return self
+            assert "termo de encerramento de processo" in sql and "j.estado = 'feito'" in sql and args == (30, 2)
+            return iter([("080001/000001/2024",), ("080001/000002/2024",)])
+
+        def fetchone(self):
+            return (self.na_fila,)
+
+        def close(self): pass
+
+    pedidos = []
+    monkeypatch.setattr(fila, "enfileirar", lambda con, tipo, chave, payload, **k: pedidos.append((chave, k["reabrir"], k["correlation_id"])) or 1)
+    a = Namespace(teto=2, ensaio=False, mostrar=5)
+    monkeypatch.setattr(fila, "conectar", lambda: Pg(26_245))
+    assert E._main_atualizar(a) == 0 and not pedidos and "espera a fila principal (26245" in capsys.readouterr().out
+    monkeypatch.setattr(fila, "conectar", lambda: Pg(3))
+    assert E._main_atualizar(a) == 0
+    assert pedidos == [("arvore:080001/000001/2024", True, E.ATUALIZACAO), ("arvore:080001/000002/2024", True, E.ATUALIZACAO)]
+    assert "semeados 2 de 2 (atualiza" in capsys.readouterr().out
