@@ -82,6 +82,14 @@ def grau(itens: list[dict]) -> str:
     return "forte" if fora_de_parcelamento >= FORTE else "medio" if total >= MEDIO else "fraco"
 
 
+def com_ob(achados: list[dict], obs: dict[str, list[dict]]) -> None:
+    """`encargo_com_ob`: só as notas que chegaram a ordem bancária (nota refeita ou estornada fica fora); sem OB → None."""
+    for a in achados:
+        nls = {o["nl"] for o in obs.get(a["processo"], [])}
+        pagos = [i["valor"] for i in a["liquidacoes"] if i["nl"] in nls]
+        a["encargo_com_ob"] = round(sum(pagos), 2) if pagos else None
+
+
 def _da_esteira(limite: int | None):
     """(tag, 'doc N', texto) em data/sei_texto."""
     if not TEXTO.is_dir():
@@ -136,13 +144,18 @@ def varrer(limite: int | None = None) -> dict:
         total = round(sum(i["valor"] for i in itens), 2)
         achados.append({
             "processo": C.processo(tag), "grau": grau(itens), "ug": itens[0]["ug"], "valor_encargo": total, "n_liquidacoes": len(itens),
-            "liquidacoes": [i["nl"] for i in itens],
+            "liquidacoes": [{"nl": i["nl"], "valor": i["valor"], "doc": i["doc"]} for i in itens],
             "parcelamento_ou_decisao": any(i["parcelamento"] for i in itens),
             "prova": f"R$ {C.fmt(total)} de multa e juros: " + " | ".join(
                 f"{i['doc']} — {i['nl']}, R$ {C.fmt(i['valor'])}: \"{i['trecho']}\"" for i in itens[:3]),
             "porque": ("encargo por recolher tributo fora do prazo é gasto sem contrapartida; pede apuração de quem deu causa e "
                        "ressarcimento. Inocentes não excluídas: nota entregue tarde pela empresa (que então deve o encargo), glosa em "
-                       "discussão, falta de limite financeiro. O valor pago por OB inclui o principal: não usar como dano"),
+                       "discussão, falta de limite financeiro. Pago é `encargo_com_ob`; `valor_pago_ob` inclui o principal"),
             "fonte": "nota de liquidação ou programação de desembolso do SIAFE nos autos (data/sei_texto, data/sei_arquivo)"})
     C.completar_com_ob(achados)
+    con = C.con_ro()
+    try:
+        com_ob(achados, C.obs_pagas(con, [a["processo"] for a in achados]))
+    finally:
+        con.close()
     return C.resultado(ID, len(por_processo), cob, achados, "data/sei_texto + data/sei_arquivo × SIAFE")

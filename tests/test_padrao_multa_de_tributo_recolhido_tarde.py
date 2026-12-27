@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """multa_de_tributo_recolhido_tarde — Fundação Saúde (SEI-080002/024121/2026) × UERJ por estimativa (SEI-260007/004859/2026)."""
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -64,9 +65,18 @@ def test_varrer_le_as_duas_fontes(tmp_path, monkeypatch):
     monkeypatch.setattr(M.C, "grep_candidatos", lambda *a, **k: {})
     monkeypatch.setattr(M.C, "completar_com_ob", lambda a: None)
     monkeypatch.setattr(M.C, "travar_ocr_ia", lambda a: a)
+    monkeypatch.setattr(M.C, "con_ro", lambda: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(M.C, "obs_pagas", lambda con, ps: {"SEI-080002/024121/2026": [{"nl": "2026NL14567"}]})
     r = M.varrer()
     assert [(a["processo"], a["grau"], a["valor_encargo"]) for a in r["achados"]] == [("SEI-080002/024121/2026", "forte", 3426790.38)]
-    assert "sei:139961199" in r["achados"][0]["prova"]
+    assert "sei:139961199" in r["achados"][0]["prova"] and r["achados"][0]["encargo_com_ob"] == 3426790.38
+
+
+def test_nota_refeita_nao_entra_no_pago():
+    a = {"processo": "P", "liquidacoes": [{"nl": "2026NL01573", "valor": 13553.80}, {"nl": "2026NL01574", "valor": 13553.80}]}
+    b = {"processo": "Q", "liquidacoes": [{"nl": "2026NL00001", "valor": 5.0}]}
+    M.com_ob([a, b], {"P": [{"nl": "2026NL01574"}, {"nl": "2026NL01574"}]})
+    assert (a["encargo_com_ob"], b["encargo_com_ob"]) == (13553.80, None)
 
 
 def test_a_busca_acha_o_subitem_quebrado_em_duas_linhas():
