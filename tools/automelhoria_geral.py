@@ -1524,6 +1524,7 @@ def sensor_achados() -> list[dict]:
         con.close()
     grupos = achados_sem_padrao(linhas, normas_dos_padroes())
     sementes = json.loads(ACHADOS_SEMENTE.read_text(encoding="utf-8")) if ACHADOS_SEMENTE.exists() else []
+    sementes = [x for x in sementes if not x.get("conclusao")]      # lida nos autos e encerrada, com o motivo no arquivo
     ACHADOS_ARQ.write_text(json.dumps({"medido_em": datetime.now().isoformat(timespec="seconds"),
                                        "sementes": sementes, "grupos": grupos}, ensure_ascii=False, indent=1),
                            encoding="utf-8")

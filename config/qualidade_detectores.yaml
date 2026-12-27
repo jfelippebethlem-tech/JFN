@@ -5156,6 +5156,40 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.multa_de_tributo_recolhido_tarde:
+    modulo: compliance_agent/padroes/multa_de_tributo_recolhido_tarde.py
+    simbolo: varrer
+    afirma: Multa e juros por recolher tributo com atraso, liquidados com dinheiro público
+    fonte:
+    - data/sei_texto e data/sei_arquivo (nota de liquidação e programação de desembolso do SIAFE nos autos)
+    - compliance.db/ob_orcamentaria_siafe (credor e valor pago)
+    grava: data/padroes/multa_de_tributo_recolhido_tarde.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_multa_de_tributo_recolhido_tarde.py::test_positivo_fundacao_saude_mede_so_o_encargo
+    controle_negativo: tests/test_padrao_multa_de_tributo_recolhido_tarde.py::test_negativo_estimativa_e_fornecedor
+    hipoteses_inocentes:
+    - hipotese: Liquidação por estimativa ou de valor redondo, que é reserva e não encargo ocorrido
+      excluida_por: compliance_agent/padroes/multa_de_tributo_recolhido_tarde.py:somar
+    - hipotese: Juros de fatura pagos a fornecedor
+      excluida_por: compliance_agent/padroes/multa_de_tributo_recolhido_tarde.py:encargo
+    - hipotese: Parcelamento ou decisão judicial em discussão
+      excluida_por: compliance_agent/padroes/multa_de_tributo_recolhido_tarde.py:grau
+    - hipotese: Nota entregue tarde pela empresa, que então deve o encargo
+      excluida_por: null
+    - hipotese: Glosa em discussão ou falta de limite financeiro
+      excluida_por: null
+    dominio: 'Processo com nota de liquidação ou programação de desembolso no subitem 97 e credor que é o fisco ou o banco da guia (compliance_agent/padroes/multa_de_tributo_recolhido_tarde.py:encargo)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/multa_de_tributo_recolhido_tarde.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.nota_paga_em_dois_processos:
     modulo: compliance_agent/padroes/nota_paga_em_dois_processos.py
     simbolo: varrer

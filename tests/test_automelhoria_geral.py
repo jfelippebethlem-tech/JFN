@@ -773,6 +773,21 @@ def test_achado_que_e_o_proprio_tac_nao_pede_padrao_novo():
     assert g[0]["exemplos"][0]["processo"] == "P2"
 
 
+def test_semente_lida_e_encerrada_sai_da_fila(tmp_path, monkeypatch):
+    """27/12/2026: duas sementes já lidas nos autos (uma falsa, uma regular) voltaram à fila em 100 rodadas seguidas."""
+    from types import SimpleNamespace as N
+    from compliance_agent.fluxo import fila
+    con = N(execute=lambda *a: N(fetchall=lambda: []), close=lambda: None)
+    monkeypatch.setattr(fila, "conectar", lambda *a, **k: con)
+    monkeypatch.setattr(A, "_REPO", tmp_path)
+    monkeypatch.setattr(A, "ACHADOS_ARQ", tmp_path / "achados.json")
+    monkeypatch.setattr(A, "ACHADOS_SEMENTE", tmp_path / "semente.json")
+    monkeypatch.setattr(A, "normas_dos_padroes", lambda *a: set())
+    A.ACHADOS_SEMENTE.write_text(json.dumps([{"processo": "P1", "vicio": "x", "conclusao": "FALSO: há certidão"},
+                                             {"processo": "P2", "vicio": "y"}]), encoding="utf-8")
+    assert [i["assinatura"] for i in A.sensor_achados()] == ["detector:achado_semente:P2"]
+
+
 def test_rotina_morta_e_presa_viram_itens_com_a_causa():
     """16/12/2026: painel_ob em quarentena desde 14/12 descartava todo evento e o juiz_fila (montante painel_ob) ficou
     adiado na fila desde 26/11 — o sensor_motor (24 h) não via nenhum dos dois."""

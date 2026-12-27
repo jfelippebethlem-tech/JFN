@@ -1,0 +1,20 @@
+id: multa_de_tributo_recolhido_tarde
+nome: Multa e juros por recolher tributo com atraso, pagos com dinheiro público
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-080002/024121/2026
+  caso: Fundação Saúde, INSS retido de fornecedores (R$ 3.426.790,38 de multa e juros; 14 processos desde 2024)
+norma:
+  - Lei 8.212/1991 art. 31 (retenção de 11% e recolhimento até o dia 20 do mês seguinte ao da nota)
+  - Lei 9.430/1996 art. 61 (multa de até 20% e juros)
+  - Lei 14.133/2021 art. 121 (encargos do contrato)
+sinal: >
+  Nota de liquidação do SIAFE com o subitem 97 (multas, juros e demais encargos) e credor que é o fisco ou o banco da guia. Forte: R$
+  100.000,00 ou mais no processo, fora de parcelamento. Médio: de R$ 1.000,00 até isso, ou com parcelamento ou decisão judicial. Fraco:
+  menos de R$ 1.000,00.
+explicacoes_inocentes:
+  - "Nota entregue tarde pela empresa, que então deve o encargo"
+  - "Glosa em discussão ou falta de limite financeiro"
+  - "Liquidação por estimativa, que não é encargo ocorrido (excluída)"
+controle_positivo: SEI-080002/024121/2026 — nota de liquidação de R$ 3.426.790,38
+controle_negativo: SEI-260007/004859/2026 — UERJ, R$ 100.000,00 liquidados por estimativa
