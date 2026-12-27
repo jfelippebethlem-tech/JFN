@@ -1,0 +1,18 @@
+id: item_acima_de_todas_as_cotacoes
+nome: Item cobrado acima de todas as cotações da planilha do órgão
+familia: superfaturamento_sobrepreco
+origem:
+  processo: SEI-080002/027205/2026
+  caso: Nutrivita × Fundação Saúde, fórmula infantil (planilha 142413446)
+norma:
+  - Lei 14.133/2021 art. 23 (preço compatível com o de mercado)
+  - Lei 14.133/2021 art. 149 (indenização na nulidade)
+sinal: >
+  Na planilha comparativa do setor de preços, o unitário cobrado passa da maior cotação. Forte: excesso somado de R$ 10.000,00 ou
+  mais e algum item a 1,5 vez ou mais da maior cotação. Médio: excesso somado de R$ 1.000,00 ou mais.
+explicacoes_inocentes:
+  - "Especificação fornecida superior à cotada"
+  - "Preço global negociado, com compensação em outros itens"
+  - "Coluna trocada na digitação da planilha"
+controle_positivo: SEI-080002/027205/2026, planilha 142413446 — leite modificado a R$ 405,00 o litro contra R$ 150,00 na maior cotação
+controle_negativo: SEI-080002/024594/2026, planilha 143670383 — cotações multiplicadas pelo total, não pela quantidade

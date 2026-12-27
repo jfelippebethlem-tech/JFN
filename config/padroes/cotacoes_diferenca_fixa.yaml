@@ -13,6 +13,8 @@ sinal: >
   por blocos. Forte: 8 ou mais itens e ao menos 80% com a diferença repetida. Médio: 6 ou mais itens e ao menos 60%.
 explicacoes_inocentes:
   - "Planilha-modelo comum (a do edital), em que só uma parcela fixa muda por grupo de cargos"
+  - "Preço unitário já preenchido pelo órgão no anexo enviado às empresas (080007/001203/2023)"
+  - "Desconto linear sobre a tabela do termo de referência (080002/010092/2024)"
   - "A mesma empresa cotou em duas datas"
 controle_positivo: SEI-080002/026142/2026, mapa 146415960 — 8 de 9 itens com diferença repetida entre Cayres e DS Rio
 controle_negativo: SEI-080002/024798/2026, mapa 141743587 — 58 itens de alimentação, 2 repetidos por acaso

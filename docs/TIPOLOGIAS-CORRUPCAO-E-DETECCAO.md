@@ -44,7 +44,7 @@ Fontes: [TCU — Referencial (texto integral, CGU)](https://repositorio.cgu.gov.
 |---|---|---|:-:|---|
 | Especificação dirigida / marca | descrição casa com um só fabricante; exigência sem justificativa técnica (OCP R007) | edital, TR | ✅ | `p1_especificacao_dirigida` |
 | Orçamento de fachada | cotações do mesmo grupo, mesmas datas/formatos (R016) | SEI (mapa de preços), QSA | ✅ | `p2_cotacoes_combinadas`, `preco_de_fonte_unica_interessada`, `cobrado_igual_a_propria_cotacao`, `cotacoes_diferenca_fixa` |
-| Sobrepreço na estimativa | preço unitário × PNCP/painel de preços (R017) | PNCP, SIGA | ✅ | `p3_sobrepreco`, `verificar_precos_pncp` |
+| Sobrepreço na estimativa | preço unitário × PNCP/painel de preços (R017) | PNCP, SIGA | ✅ | `p3_sobrepreco`, `verificar_precos_pncp`, `item_acima_de_todas_as_cotacoes` |
 | Fracionamento | mesmo objeto em contratações distintas abaixo do limite (R002, R011, R055) | SIGA, SIAFE | ✅ | `p4_fracionamento` |
 | Emergência fabricada | emergência recorrente, por desídia, para o incumbente | SEI, SIGA | ✅ | `p5_emergencia_fabricada` |
 | Contratação direta indevida | dispensa/inexigibilidade sem os requisitos (R010, R013, R049) | SIGA, DOERJ | ✅ | `p6_direta_indevida`, `p7_direta_de_risco`, `inexigibilidade_bem_comum` |

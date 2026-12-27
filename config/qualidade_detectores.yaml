@@ -4965,6 +4965,10 @@ detectores:
     hipoteses_inocentes:
     - hipotese: Planilha-modelo comum (a do edital), em que só uma parcela fixa muda por grupo de cargos
       excluida_por: null
+    - hipotese: Preço unitário já preenchido pelo órgão no anexo enviado às empresas
+      excluida_por: null
+    - hipotese: Desconto linear sobre a tabela do termo de referência
+      excluida_por: null
     - hipotese: A mesma empresa cotou em duas datas
       excluida_por: null
     dominio: 'Mapa de preços com 3 ou mais colunas de unitário e total (compliance_agent/padroes/cotacoes_diferenca_fixa.py:varrer)'
@@ -5322,6 +5326,36 @@ detectores:
     fundido_em: iss_nao_retido
     familia: null
     especificacao: config/padroes/iss_declarado_retido_nao_retido.yaml (YAML INVÁLIDO na linha 28 — lido por regex)
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  padrao.item_acima_de_todas_as_cotacoes:
+    modulo: compliance_agent/padroes/item_acima_de_todas_as_cotacoes.py
+    simbolo: varrer
+    afirma: Item cobrado acima de todas as cotações da planilha do próprio órgão
+    fonte:
+    - data/sei_arquivo (planilha comparativa)
+    - compliance.db/ob_orcamentaria_siafe (credor e valor pago)
+    grava: data/padroes/item_acima_de_todas_as_cotacoes.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_item_acima_de_todas_as_cotacoes.py::test_positivo_formula_infantil_nutrivita
+    controle_negativo: tests/test_padrao_item_acima_de_todas_as_cotacoes.py::test_negativo_cotacao_multiplicada_pelo_total
+    hipoteses_inocentes:
+    - hipotese: Especificação fornecida superior à cotada
+      excluida_por: null
+    - hipotese: Preço global negociado, com compensação em outros itens
+      excluida_por: null
+    - hipotese: Coluna trocada na digitação da planilha
+      excluida_por: null
+    dominio: 'Planilha comparativa com coeficiente de variação e total da nota (compliance_agent/padroes/item_acima_de_todas_as_cotacoes.py:varrer)'
+    fp_medida: null
+    estado: ativo
+    familia: superfaturamento_sobrepreco
+    especificacao: config/padroes/item_acima_de_todas_as_cotacoes.yaml
     tier: 3
     tier_motivo: sem_medida
     fp_ic95: null

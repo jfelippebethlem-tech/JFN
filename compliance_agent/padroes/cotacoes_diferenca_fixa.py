@@ -10,11 +10,13 @@ SINAL, por par de colunas de preço unitário do mesmo mapa (coluna = unitário 
 item «repetido» = diferença em reais igual, no centavo, à de outro item de preço diferente.
   · forte = 8 ou mais itens distintos e ao menos 80% repetidos;
   · medio = 6 ou mais itens distintos e ao menos 60% repetidos.
-Fica fora: diferença zero (mesma cotação duas vezes é outro padrão), diferença abaixo de 10 centavos preço em reais redondos e
+Fica fora: diferença zero (mesma cotação duas vezes é outro padrão), diferença abaixo de 10 centavos, preço em reais redondos em
+qualquer dos lados (080002/016107/2026: valor-hora único contra propostas de R$ 120,00 e R$ 160,00; 4ID, 080002/018626/2026) e
 planilha de medição de obra (070002/006565/2024: quantidade × preço único parecia diferença fixa).
 
-INOCENTES NÃO EXCLUÍDAS: planilha-modelo comum (a do edital), em que só uma parcela fixa muda por grupo (uniforme, transporte);
-a mesma empresa em duas datas. Mostra origem comum das planilhas, não quem copiou nem que a contratada soubesse.
+INOCENTES NÃO EXCLUÍDAS: planilha-modelo comum ou preço unitário já preenchido pelo órgão no anexo (080007/001203/2023), em que só
+uma parcela fixa muda por grupo; desconto linear sobre a tabela do termo de referência (laboratórios, 080002/010092/2024); a mesma
+empresa em duas datas. Mostra origem comum das planilhas, não quem copiou nem que a contratada soubesse.
 Norma: Lei 14.133/2021 arts. 23 e 155, X e XI; Lei 12.529/2011 art. 36, § 3º, I.
 """
 from __future__ import annotations
@@ -77,8 +79,8 @@ def comparar(linhas: list[list[float]]) -> dict | None:
     melhor = None
     for a in range(len(linhas[0]) if linhas else 0):
         for b in range(a + 1, len(linhas[0])):
-            pares = {(x[a], x[b]) for x in linhas}
-            pares = {p for p in pares if not (p[0].is_integer() and p[1].is_integer())}
+            pares = {(round(x[a], 2), round(x[b], 2)) for x in linhas}
+            pares = {p for p in pares if not (p[0].is_integer() or p[1].is_integer())}
             if len(pares) < MIN_ITENS:
                 continue
             difs = Counter(round(y - x, 2) for x, y in pares)

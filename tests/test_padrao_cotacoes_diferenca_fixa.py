@@ -78,3 +78,11 @@ def test_varrer_leva_a_prova_e_a_ob(tmp_path, monkeypatch):
     a, = P.varrer()["achados"]
     assert (a["processo"], a["grau"], a["valor_pago_ob"]) == ("SEI-080002/026142/2026", "forte", 218490.37)
     assert "146415960" in a["prova"] and "8 de 8" in a["prova"] and a["cnpjs_no_mapa"] == ["49550453000180"]
+
+
+def test_negativo_preco_redondo_de_um_dos_lados():
+    # 4ID (SEI-080002/018626/2026): proposta em reais inteiros contra preço único quebrado
+    redondo = [120.0, 130.0, 140.0, 150.0, 160.0, 170.0, 180.0, 190.0]
+    m = P.matriz(_mapa([(x, round(x + 12.37, 2), round(x * 1.09, 2)) for x in redondo]))
+    r = P.comparar(m)
+    assert not r or P.graduar(r["itens"], r["repetidos"]) is None
