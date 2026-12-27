@@ -298,13 +298,14 @@ def _gravar_peca(pdf: "fitz.Document", paginas: list[int], fp: Path, titulo: str
     Re-renderizar o texto (`gravar_doc`) era o óbvio e custou 98% do tempo: 46 docs/663 págs em 522 s (16.643
     `insert_textbox`) contra 3,6 s copiando as páginas — e o disco ficou igual (71 × 78 MB), com as fotos preservadas
     (medido 20/11). Sem texto, sem imagem e sem desenho → False (vazio: o laço tenta pela árvore)."""
+    from compliance_agent.aplicacao.estagios.texto import contar_tracos
     tem_teor = False
     for p in paginas:
         pg = pdf[p]
         t = _RX_CARIMBO.sub("", pg.get_text("text")).strip()
         # texto próprio, imagem (scan/foto) ou texto DESENHADO (espelho do SIAFE vem em vetor: 2.431 traços e só o
         # carimbo como texto, medido 20/11 — o OCR do arquivador lê)
-        if len(t) >= 15 or pg.get_images() or len(pg.get_drawings()) >= 50:
+        if len(t) >= 15 or pg.get_images() or contar_tracos(pg) >= 50:
             tem_teor = True
             break
     if not tem_teor:

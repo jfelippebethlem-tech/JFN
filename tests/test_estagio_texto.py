@@ -623,3 +623,17 @@ def test_peca_de_prova_sai_marcada_da_expansao(pg):
             con.execute("INSERT INTO documentos(processo, doc_id, titulo, visto_em) VALUES (%s, %s, %s, 'x')", (PROC, d, t))
     marcas = {j["payload"]["doc_id"]: {"prova", "burocratica"} & set(j["payload"]) for j in T.jobs_da_aquisicao(con, "e3:p")}
     assert marcas == {"sei:1": {"prova"}, "sei:2": {"burocratica"}, "sei:3": set()}
+
+
+def test_contar_tracos_de_planta_pesada_nao_monta_os_desenhos(monkeypatch):
+    """27/12/2026: seis plantas de 330001/000568/2025 morriam no teto de 1 GB só para saber se havia 20 traços."""
+    fitz = pytest.importorskip("pymupdf")
+    with fitz.open() as doc:
+        leve, pesada = doc.new_page(), None
+        for i in range(30):
+            leve.draw_line((10, 10 + i), (200, 10 + i))
+        assert T.contar_tracos(leve) == len(leve.get_drawings()) == 30
+        monkeypatch.setattr(T, "TRACOS_DEMAIS", 20)
+        pesada = doc[0]
+        monkeypatch.setattr(type(pesada), "get_drawings", lambda *a, **k: pytest.fail("montou os desenhos"))
+        assert T.contar_tracos(pesada) == 30

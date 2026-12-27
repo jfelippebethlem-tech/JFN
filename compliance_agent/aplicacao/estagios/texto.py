@@ -374,6 +374,16 @@ def _fracao_imagem(pg) -> float:
     return min(1.0, sum(abs(fitz.Rect(im["bbox"]) & pg.rect) / area for im in pg.get_image_info()))
 
 
+TRACOS_DEMAIS = 5_000
+
+
+def contar_tracos(pg) -> int:
+    """Quantos traços vetoriais a página tem. `get_drawings` monta cada um em objetos: a planta de engenharia de uma página
+    (330001/000568/2025, 300 mil traços) passava de 1,2 GB e o job morria no teto; o registro de caixas gasta 140 MB."""
+    n = sum(1 for tipo, *_ in pg.get_bboxlog() if tipo in ("fill-path", "stroke-path"))
+    return n if n > TRACOS_DEMAIS else len(pg.get_drawings())
+
+
 def tem_tinta(pg) -> bool:
     """A página renderizada mostra alguma coisa (pixel mais escuro que cinza-claro). 23/12/2026 MEDIDO: de 160 documentos
     dados por «em branco» em 85 processos barrados, 145 tinham conteúdo — cronograma, relatório fotográfico, proposta."""
@@ -538,7 +548,7 @@ def extrair(pdf: Path) -> dict:
                 t = pg.get_text("text") or ""
                 fr = _fracao_imagem(pg)
                 # traços só onde decidem (pouco texto e sem imagem grande): get_drawings custa em página pesada
-                tr = len(pg.get_drawings()) if len(ocr_docs.texto_proprio(t)) < MIN_CHARS and fr < FRACAO_IMAGEM else 0
+                tr = contar_tracos(pg) if len(ocr_docs.texto_proprio(t)) < MIN_CHARS and fr < FRACAO_IMAGEM else 0
                 if embaralhado(t):              # o texto não vale: a página vai ao OCR como se fosse foto
                     paginas.append({"pagina": i + 1, "perfil": ESCANEADA, "chars": 0, "imagem": round(fr, 4), "tracos": tr,
                                     "texto": "", "embaralhado": len(t)})
