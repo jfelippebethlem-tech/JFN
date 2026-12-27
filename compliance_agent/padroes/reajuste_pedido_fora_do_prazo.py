@@ -142,17 +142,27 @@ def _processo(pasta, man, sel):
     return achados, {**cob, "com_a_clausula": 1}
 
 
+# O contrato de obra muda de prefixo no SEI quando a secretaria muda (Hydra: 330018 na obra, 330001 no pagamento).
+_OBRAS = {"170026", "330001", "330018", "490001"}
+
+
+def _orgao(processo: str) -> str:
+    """Número de contrato só identifica dentro do órgão: há um 002/2023 na SEGOV e outro na secretaria 510001."""
+    p = processo.removeprefix("SEI-")[:6]
+    return "obras" if p in _OBRAS else p
+
+
 def fora_do_prazo(candidatos: list[dict]) -> list[dict]:
     """Só quem pediu depois do prazo, contado o primeiro pedido do mesmo contrato e período em TODOS os processos."""
     primeiro: dict[tuple, int] = {}
     for a in candidatos:
         if a["contrato"]:
-            k = (a["contrato"], a["_fim"])
+            k = (_orgao(a["processo"]), a["contrato"], a["_fim"])
             primeiro[k] = min(a["_pedido"], primeiro.get(k, a["_pedido"]))
     out = []
     for a in candidatos:
         fim, dias, doc, tratam = a.pop("_fim"), a.pop("_dias"), a.pop("_doc"), a.pop("_tratam")
-        pedido = min(a.pop("_pedido"), primeiro.get((a["contrato"], fim), 10 ** 10))
+        pedido = min(a.pop("_pedido"), primeiro.get((_orgao(a["processo"]), a["contrato"], fim), 10 ** 10))
         dt, fim_prazo = nao_antes_de(pedido), ultimo_dia(fim, dias)
         if not dt or (dt - fim_prazo).days <= _FOLGA_DIAS or (a["contrato"] and int(a["contrato"][-4:]) > fim[0]):
             continue
@@ -162,6 +172,22 @@ def fora_do_prazo(candidatos: list[dict]) -> list[dict]:
                       f"{fim_prazo:%d/%m/%Y}"
                       + (f" · reajuste de R$ {C.fmt(a['valor_reajuste'])}" if a["valor_reajuste"] else "")
                       + (f" · o prazo é tratado em {tratam}" if tratam else ""))
+        a["_periodo"] = fim
+        out.append(a)
+    return _um_por_reajuste(out)
+
+
+def _um_por_reajuste(achados: list[dict]) -> list[dict]:
+    """O mesmo reajuste volta em cada processo que paga o contrato (62/2021: nove vezes). Fica um achado por órgão, contrato e
+    período, com os outros processos listados; se um deles trata do prazo, vale para todos."""
+    grupos: dict[tuple, list[dict]] = {}
+    for a in achados:
+        chave = (_orgao(a["processo"]), a["contrato"], a.pop("_periodo")) if a["contrato"] else (a["processo"], a.pop("_periodo"))
+        grupos.setdefault(chave, []).append(a)
+    out = []
+    for g in grupos.values():
+        a = min(g, key=lambda x: (x["grau"] != "fraco", -(x["valor_reajuste"] or 0), x["processo"]))
+        a["outros_processos"] = sorted({x["processo"] for x in g} - {a["processo"]})
         out.append(a)
     return out
 

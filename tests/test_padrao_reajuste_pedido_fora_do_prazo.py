@@ -106,3 +106,22 @@ def test_papel_que_paga_o_reajuste_anterior_nao_e_pedido(monkeypatch):
     pagos = [("Anexo 8.1 - Nota Fiscal  17º Medição de Reajustamento (90000001)", ""),
              ("Anexo 02.  MED. Reajuste 21ª (90000002)", ""), ("Anexo 2 - Publicação do Reajuste (90000003)", "")]
     assert "118061397" in _roda(monkeypatch, BASE + pagos)[0]["prova"]
+
+
+def test_o_mesmo_reajuste_em_varios_processos_conta_uma_vez(monkeypatch):
+    def soma(*tags, extra=()):
+        return P.fora_do_prazo([a for t in tags for a in _candidatos(monkeypatch, BASE + list(extra), t)])
+    r = soma("420001_003229_2026", "420001_004000_2026", "420001_005038_2026")
+    assert len(r) == 1 and r[0]["processo"].endswith("003229/2026") and len(r[0]["outros_processos"]) == 2 and "_periodo" not in r[0]
+    assert len(soma("420001_003229_2026", "510001_000068_2023")) == 2              # mesmo número em outro órgão é outro contrato
+    tratado = _candidatos(monkeypatch, BASE + [("Parecer 120900000", "a decadência do reajuste foi afastada")], "420001_009999_2026")
+    r = P.fora_do_prazo(_candidatos(monkeypatch, BASE, "420001_003229_2026") + tratado)
+    assert len(r) == 1 and r[0]["grau"] == "fraco"
+
+
+def test_contrato_de_mesmo_numero_em_outro_orgao_nao_empresta_o_pedido(monkeypatch):
+    """SEGOV 002/2023 (pedido 94184571) saía com o pedido do 002/2023 da secretaria 510001."""
+    segov = _candidatos(monkeypatch, BASE, "420001_003298_2026")
+    outro = _candidatos(monkeypatch, BASE + [("Carta Solicitação de Reajuste (90000000)", "sem data")], "510001_000068_2023")
+    r = P.fora_do_prazo(segov + outro)
+    assert [x["processo"] for x in r] == ["SEI-420001/003298/2026"] and "118061397" in r[0]["prova"]
