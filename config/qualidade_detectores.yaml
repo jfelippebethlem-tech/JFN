@@ -5386,13 +5386,22 @@ detectores:
     - hipotese: Coluna trocada na digitação da planilha
       excluida_por: null
     dominio: 'Planilha comparativa com coeficiente de variação e total da nota (compliance_agent/padroes/item_acima_de_todas_as_cotacoes.py:varrer)'
-    fp_medida: null
+    fp_medida:
+      data: '2026-12-27'
+      amostra: 'todos os 41 achados da rodada de 27/12 na réplica (censo), relidos linha a linha na planilha'
+      taxa: 'antes: 2 falsos em 41 (Conserv 016399/2024, preço cobrado antes da quantidade; Locasem 015639/2024, cotação sem total) → corrigido; depois: 0 em 39, na mesma amostra'
+      fonte_primaria: 'planilha comparativa do setor de preços (SEI), texto extraído'
+      onde: '~/vault/aprendizados/fp-medida-item-acima-cotacoes-2026-12-27.md'
+      n: 41
+      falsos: 2
+      estratificada: false
+      cobertura: null
     estado: ativo
     familia: superfaturamento_sobrepreco
     especificacao: config/padroes/item_acima_de_todas_as_cotacoes.yaml
-    tier: 3
-    tier_motivo: sem_medida
-    fp_ic95: null
+    tier: 2
+    tier_motivo: amostra_nao_estratificada; cobertura_desconhecida
+    fp_ic95: [0.0135, 0.1614]
     manchete_efetiva: false
   padrao.kit_acima_do_estimado_etp:
     modulo: compliance_agent/padroes/kit_acima_do_estimado_etp.py

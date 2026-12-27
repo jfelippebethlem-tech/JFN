@@ -28,17 +28,20 @@ from compliance_agent.padroes.cotacoes_diferenca_fixa import _CORTE, _NUM, _num
 ID = "item_acima_de_todas_as_cotacoes"
 MIN_COLUNAS = 3
 FORTE, MEDIO, RAZAO_FORTE = 10_000.0, 1_000.0, 1.5
+SOLTO_MAX = 3.0        # acima disso o número solto é total de tabela, não cotação
 
 _TIT = re.compile(r"planilha|mapa|custo|pesquisa|cota[çc]", re.I)
 _COMPARA = re.compile(r"coeficiente de varia", re.I)
 _QTD = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)\s*(?:R\$)?\s*$")
 _COBRADO = re.compile(r"total das? notas?|total faturado|total nf\b|\bNFS?(?:\.:?|:)? ?(?:N[.º°]* ?)?\d|total contratado", re.I)
+_PRECO_ANTES = re.compile(r"\d,\d{2}\s*(?:R\$)?\s*$")
 MAX_CHARS = 60_000      # acima disso é pacote de propostas e e-mails, não a planilha
 
 
 def colunas(parte: str) -> tuple[float, list[float]]:
     """(quantidade, unitários) da linha. A quantidade tem de estar escrita logo antes do 1º unitário: na limpeza (080002/024594/2026)
-    o órgão multiplicou a cotação pelo TOTAL, e sem essa trava a 1ª cotação passava pelo preço cobrado."""
+    o órgão multiplicou a cotação pelo TOTAL, e sem essa trava a 1ª cotação passava pelo preço cobrado. Preço logo antes da
+    quantidade é o cobrado, e o que vem depois é só cotação (080002/016399/2024): a linha sai. Cotação sem total maior que o cobrado (080002/015639/2024) conta como cotação."""
     achados = list(_NUM.finditer(parte))
     numeros = [_num(m.group()) for m in achados]
     for i in range(min(3, len(numeros) - 1)):
@@ -47,14 +50,19 @@ def colunas(parte: str) -> tuple[float, list[float]]:
             continue
         if abs(numeros[i] * q - numeros[i + 1]) > 0.006 * q + 0.011:
             continue
-        us, j = [], i
+        if _PRECO_ANTES.search(parte[:max(0, achados[i].start() - 40) + antes.start()]):
+            return 0.0, []
+        us, soltos, meio, j = [], [], [], i
         while j + 1 < len(numeros):
             if numeros[j] > 0 and abs(numeros[j] * q - numeros[j + 1]) <= 0.006 * q + 0.011:
                 us.append(numeros[j])
+                meio += soltos      # só vale o número solto ENTRE dois pares; depois do último é soma da tabela
+                soltos = []
                 j += 2
             else:
+                soltos.append(numeros[j])
                 j += 1
-        return q, us
+        return q, us + [v for v in meio if us[0] < v <= SOLTO_MAX * us[0]]
     return 0.0, []
 
 

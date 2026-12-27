@@ -51,3 +51,32 @@ def test_negativo_tabela_so_de_cotacoes():
 def test_negativo_pacote_de_propostas():
     t = "ITEM 2 90,50 R$ 181,00 R$ 11,50 R$ 23,00 R$ 12,50 R$ 25,00 R$ FIM" + RODAPE
     assert P.itens_acima(t)["acima"] and P.itens_acima(t + " x" * P.MAX_CHARS) is None
+
+
+def test_negativo_preco_cobrado_antes_da_quantidade():
+    # SEI-080002/016399/2024, planilha 84263198: cobrado 7.897,96; os três preços depois da quantidade são cotações
+    t = ("ENFERMEIRO GERAL 30H DIARISTA R$ 7.897,96 3 8.384,86 R$ 25.154,58 R$ 8.184,52 R$ 24.553,56 R$ 8.229,04 R$ 24.687,12 R$ FIM"
+         + RODAPE)
+    r = P.itens_acima(t)
+    assert r is None or not r["acima"]
+
+
+def test_negativo_cotacao_maior_sem_total():
+    # SEI-080002/015639/2024, planilha 82583818: a cotação de 19,64 está sem o total e passa do cobrado
+    t = "DESJEJUM 724 10,62 R$ 7.688,88 R$ 19,64 R$ 9,25 R$ 6.697,00 R$ 7,33 R$ 5.306,92 R$ FIM" + RODAPE
+    r = P.itens_acima(t)
+    assert r is None or not r["acima"]
+
+
+def test_positivo_total_da_tabela_no_fim_da_linha_nao_e_cotacao():
+    # SEI-080002/014585/2026, planilha 133447822: 87.487,56 é a soma da tabela
+    t = ("FORMULA INFANTIL 54 R$ 497,64 R$ 26.872,56 30,17 R$ R$ 1.629,18 15,00 R$ R$ 810,00 120,00 R$ R$ 6.480,00 R$ 87.487,56 R$ FIM"
+         + RODAPE)
+    assert P.itens_acima(t)["acima"] == [(54.0, 497.64, 120.0)]
+
+
+def test_positivo_somas_depois_do_ultimo_par_nao_sao_cotacao():
+    # SEI-080002/013930/2026, planilha 132665466: 16.759,07 em diante são as somas do posto
+    t = ("COPEIRO 4 R$ 6.982,95 R$ 27.931,79 6.268,37 R$ 25.073,48 R$ 6.240,66 R$ 24.962,64 R$ 5.596,33 R$ 22.385,32 R$ "
+         "R$ 16.759,07 R$ 15.044,09 R$ 14.977,58 R$ 13.431,19 R$ FIM" + RODAPE)
+    assert P.itens_acima(t)["acima"] == [(4.0, 6982.95, 6268.37)]
