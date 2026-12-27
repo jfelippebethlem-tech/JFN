@@ -7,7 +7,7 @@ set -u
 main() {
   local N=${1:-4}; shift || true
   B=~/JFN-worker; C=~/jfn-replica/codigo; R=~/jfn-replica/data
-  exec 8>~/jfn-replica/.padroes.lock; flock -n 8 || { echo '{"ev":"padroes_ocupado"}'; return 0; }
+  exec 8>~/jfn-replica/.padroes.lock; flock -n 8 || { echo '{"ev":"padroes_ocupado"}'; return 75; }   # nada foi varrido: adiado, não «ok»
   local head; head=$(git -C "$B" rev-parse HEAD)
   [ -e "$C/.git" ] || git -C "$B" worktree add -q --detach "$C" "$head" || return 1
   git -C "$C" checkout -q --detach "$head" || return 1
@@ -29,8 +29,8 @@ main() {
   touch ~/jfn-replica/.marco_padroes
   local t0=$(date +%s) rc ids_arg=""
   for i in "$@"; do ids_arg="$ids_arg --id $i"; done
-  cd "$C" && PYTHONPATH="$C" JFN_PADROES_MEM_MIN_GB=${JFN_PADROES_MEM_MIN_GB:-5} nice -n 15 ionice -c3 \
-      .venv/bin/python -m tools.padroes_varrer --paralelo "$N" $ids_arg
+  cd "$C" && PYTHONPATH="$C" JFN_PADROES_MEM_MIN_GB=${JFN_PADROES_MEM_MIN_GB:-5} timeout -k 60 5400 nice -n 15 ionice -c3 \
+      .venv/bin/python -m tools.padroes_varrer --paralelo "$N" --orcamento-s "${JFN_PADROES_ORCAMENTO_S:-3300}" $ids_arg
   rc=$?
   # devolve à VM-1 só o que esta rodada gravou (os caches _* ficam na réplica)
   cd "$R/padroes" || return 1

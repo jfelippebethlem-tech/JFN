@@ -25,19 +25,22 @@ def ids() -> list[str]:
     return sorted(m.name for m in pkgutil.iter_modules(pac.__path__) if not m.name.startswith("_"))
 
 
+def ultima(i: str) -> tuple[float, float]:
+    """(quando saiu, quantos segundos levou) da última rodada do detector; (0, 0) se nunca rodou."""
+    f = SAIDA / f"{i}.json"
+    if not f.exists():
+        return 0.0, 0.0
+    try:
+        seg = float(json.loads(f.read_text(encoding="utf-8")).get("segundos") or 0)
+    except (ValueError, OSError):
+        seg = 0.0
+    return f.stat().st_mtime, seg
+
+
 def rodizio(orcamento_s: float, todos: list[str] | None = None) -> list[str]:
     """Detectores desta rodada (19/11/2026: os 25 juntos levam ~5,2 h — não cabem numa tarefa do despachante): o de saída
     mais velha (ou nunca rodado) primeiro; entra enquanto a duração da última vez couber no que sobra. O primeiro entra
     sempre — senão um detector mais longo que o orçamento nunca rodaria."""
-    def ultima(i: str) -> tuple[float, float]:
-        f = SAIDA / f"{i}.json"
-        if not f.exists():
-            return 0.0, 0.0
-        try:
-            seg = float(json.loads(f.read_text(encoding="utf-8")).get("segundos") or 0)
-        except (ValueError, OSError):
-            seg = 0.0
-        return f.stat().st_mtime, seg
     est = {i: ultima(i) for i in (todos if todos is not None else ids())}
     escolha, resta = [], orcamento_s
     for i in sorted(est, key=lambda i: est[i][0]):
@@ -69,14 +72,25 @@ def mem_disponivel_gb() -> float:
     return 99.0
 
 
-def em_paralelo(lista: list[str], n: int, limite: int | None = None, mem_min_gb: float | None = None) -> int:
+def em_paralelo(lista: list[str], n: int, limite: int | None = None, mem_min_gb: float | None = None,
+                orcamento_s: float | None = None) -> int:
     """Cada detector num processo próprio, `n` de cada vez (19/11/2026: réplica no it-campo — 24 núcleos; os 25 em
     série levam ~5,2 h na VM-1). Só começa um detector com `mem_min_gb` disponíveis (o WSL é dividido com o OCR da
-    GPU e as sessões do SEI). Um detector que quebra não derruba os outros; o código de saída diz quantos falharam."""
+    GPU e as sessões do SEI). Um detector que quebra não derruba os outros; o código de saída diz quantos falharam.
+
+    Com `orcamento_s` (27/12/2026), o de saída mais velha vai primeiro e, passado o começo, só entra quem cabe no que
+    sobra. Em ordem alfabética, a rodada cortada pelo tempo deixou de «kit» em diante dois dias sem rodar."""
     mem_min = float(os.environ.get("JFN_PADROES_MEM_MIN_GB", "4")) if mem_min_gb is None else mem_min_gb
-    falhas = []
+    falhas, adiados = [], []
+    est = {i: ultima(i) for i in lista}
+    if orcamento_s:
+        lista = sorted(lista, key=lambda i: est[i][0])
+    primeiros, t0 = set(lista[:max(1, n)]), time.monotonic()
 
     def um(i: str) -> None:
+        if orcamento_s and i not in primeiros and est[i][1] > orcamento_s - (time.monotonic() - t0):
+            adiados.append(i)
+            return
         while mem_disponivel_gb() < mem_min:
             time.sleep(30)
         cmd = [sys.executable, "-m", "tools.padroes_varrer", "--id", i] + (["--limite", str(limite)] if limite else [])
@@ -89,6 +103,8 @@ def em_paralelo(lista: list[str], n: int, limite: int | None = None, mem_min_gb:
 
     with ThreadPoolExecutor(max(1, n)) as ex:
         list(ex.map(um, lista))
+    if adiados:
+        print(json.dumps({"ev": "adiados_por_tempo", "ids": adiados}, ensure_ascii=False), flush=True)
     return len(falhas)
 
 
@@ -99,9 +115,10 @@ def main(argv=None) -> int:
     ap.add_argument("--orcamento-s", type=float, help="rodízio: saída mais velha primeiro, até gastar o orçamento")
     ap.add_argument("--paralelo", type=int, default=1, help="N detectores ao mesmo tempo, um processo cada")
     a = ap.parse_args(argv)
-    lista = a.id or (rodizio(a.orcamento_s) if a.orcamento_s else ids())
-    if a.paralelo > 1 and len(lista) > 1:
-        return 1 if em_paralelo(lista, a.paralelo, a.limite) else 0
+    paralelo = a.paralelo > 1
+    lista = a.id or (rodizio(a.orcamento_s) if a.orcamento_s and not paralelo else ids())
+    if paralelo and len(lista) > 1:
+        return 1 if em_paralelo(lista, a.paralelo, a.limite, orcamento_s=a.orcamento_s) else 0
     for i in lista:
         r = rodar(i, a.limite)
         print(json.dumps({"id": i, "universo": r.get("universo"), "achados": len(r.get("achados") or []),

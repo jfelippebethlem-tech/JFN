@@ -41,3 +41,35 @@ def test_paralelo_roda_cada_id_num_processo_e_conta_falhas(monkeypatch):
     monkeypatch.setattr(PV, "mem_disponivel_gb", lambda: 99.0)
     assert PV.em_paralelo(["a", "b", "c"], 2) == 1
     assert sorted(chamados) == ["a", "b", "c"]
+
+
+def test_paralelo_com_prazo_comeca_pelo_mais_velho_e_adia_o_que_nao_cabe(tmp_path, monkeypatch, capsys):
+    """27/12/2026: em ordem alfabética, a rodada cortada pelo tempo deixou de «kit» em diante dois dias sem rodar."""
+    import subprocess as sp
+    monkeypatch.setattr(PV, "SAIDA", tmp_path)
+    _saida(tmp_path, "a", 10, 3000)
+    _saida(tmp_path, "b_longo", 900, 2500)
+    _saida(tmp_path, "kit", 50, 1000)
+    _saida(tmp_path, "z_longo", 5000, 500)     # mais velho: entra mesmo sem caber
+    chamados = []
+    monkeypatch.setattr(PV.subprocess, "run", lambda cmd, **kw: chamados.append(cmd[cmd.index("--id") + 1])
+                        or sp.CompletedProcess(cmd, 0, "{}", ""))
+    monkeypatch.setattr(PV, "mem_disponivel_gb", lambda: 99.0)
+    assert PV.em_paralelo(["a", "b_longo", "kit", "z_longo"], 1, orcamento_s=600) == 0
+    assert chamados == ["z_longo", "kit", "a"]
+    assert '"adiados_por_tempo", "ids": ["b_longo"]' in capsys.readouterr().out
+
+
+def test_outra_rodada_em_curso_no_itcampo_e_adiado_e_nao_sucesso(tmp_path):
+    """27/12/2026 03h50: «padroes_ocupado» saía com 0 e a rotina registrava sucesso sem ter varrido nada."""
+    import fcntl
+    import subprocess as sp
+    from pathlib import Path
+    remoto = Path(PV.RAIZ) / "deploy/itcampo/replica/padroes_remoto.sh"
+    (tmp_path / "jfn-replica").mkdir()
+    with open(tmp_path / "jfn-replica/.padroes.lock", "w") as trava:
+        fcntl.flock(trava, fcntl.LOCK_EX)
+        r = sp.run(["bash", str(remoto)], env={**os.environ, "HOME": str(tmp_path)}, capture_output=True, text=True, timeout=30)
+    assert r.returncode == 75 and "padroes_ocupado" in r.stdout
+    chamada = (Path(PV.RAIZ) / "tools/padroes_no_itcampo.sh").read_text(encoding="utf-8")
+    assert chamada.index('[ "$RC" -eq 75 ]') < chamada.index("rodízio local\"")

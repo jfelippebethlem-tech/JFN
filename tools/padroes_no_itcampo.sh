@@ -9,10 +9,17 @@ cd "$J" || exit 1
 S=(ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=60 it-campo 'wsl -d Ubuntu -- bash -s')
 echo "[$(date '+%F %T')] réplica → it-campo"
 # 24/12/2026: a varredura já levava 2.567 s de 2.700 e ganhou os processos da esteira (+20%): 4.800. A soma cabe nos 8.100 do job
-if timeout -k 60 2400 "${S[@]}" < deploy/itcampo/replica/replica_sync.sh \
-   && timeout -k 60 4800 "${S[@]}" -- "${JFN_PADROES_PARALELO:-4}" < deploy/itcampo/replica/padroes_remoto.sh; then
+timeout -k 60 2400 "${S[@]}" < deploy/itcampo/replica/replica_sync.sh \
+  && timeout -k 60 4800 "${S[@]}" -- "${JFN_PADROES_PARALELO:-4}" < deploy/itcampo/replica/padroes_remoto.sh
+RC=$?
+if [ "$RC" -eq 0 ]; then
   echo "[$(date '+%F %T')] it-campo ok"
   exit 0
+fi
+# 27/12/2026: 75 = outra rodada em curso lá; 124 = o tempo daqui acabou e a de lá segue e devolve sozinha. Não repetir aqui.
+if [ "$RC" -eq 75 ] || [ "$RC" -eq 124 ]; then
+  echo "[$(date '+%F %T')] rodada em curso no it-campo (rc=$RC) — adiado (a propagação tenta de novo)"
+  exit 75
 fi
 # O derivado está como "leve" na propagação (o trabalho é do it-campo); o rodízio local é pesado: só com a VM folgada.
 L=$(cut -d' ' -f1 /proc/loadavg)

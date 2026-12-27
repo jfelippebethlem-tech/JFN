@@ -18,6 +18,7 @@ Limites normativos: os do art. 86 em `limites_adesao`, os mesmos do X4.
 from __future__ import annotations
 
 import json
+import random
 import re
 import time
 from datetime import date
@@ -91,7 +92,7 @@ def _salvar_cache(c: dict) -> None:
 _LISTAS: dict[tuple[str, int], list | None] = {}
 # teto de tempo das consultas ao PNCP por varredura (o PNCP limita a taxa e oscila): o que passar do teto vira
 # "pncp_indisponivel" na cobertura — INDISPONÍVEL ≠ 0, e o cache em disco faz a próxima rodada continuar dali
-ORCAMENTO_PNCP_S = 3600
+ORCAMENTO_PNCP_S = 900      # 27/12/2026: era 3600; sozinho, levava quase a varredura inteira dos detectores
 _INICIO_PNCP: list[float] = []
 
 
@@ -291,7 +292,9 @@ def varrer(limite: int | None = None) -> dict:
             for cn in cnpjs_candidatos(ds, excl):
                 if f"{cn}|{int(ac[0])}|{ac[1]}" not in cache:
                     pares |= {(cn, int(ac[1])), (cn, int(ac[1]) + 1)}
-    for pa in sorted(pares):                       # em série: o PNCP limita a taxa (429)
+    fila = sorted(pares)
+    random.Random(date.today().toordinal()).shuffle(fila)   # a ordem muda por dia: o órgão que não responde não trava os demais
+    for pa in fila:                                # em série: o PNCP limita a taxa (429)
         lista_atas(*pa)
     achados: list[dict] = []
     for t, ds, tipo in base:
