@@ -236,6 +236,32 @@ def test_pagina_repetida_le_uma_vez_e_cache_por_motor(tmp_path):
     assert O.ocr_documento(pdf2, T.extrair(pdf2), g3, None, cache)["paginas"]["1"]["texto"] == "lida pelo outro motor"
 
 
+def test_cache_viaja_em_lote_e_nao_pagina_a_pagina(tmp_path, monkeypatch):
+    """27/12/2026: duas conexões de 7–9 s por página faziam o documento de 90 páginas levar 25 min com a placa parada."""
+    from types import SimpleNamespace
+    raiz = tmp_path / "sei_texto"
+    monkeypatch.setattr(T, "raiz_texto", lambda: raiz)
+    monkeypatch.setenv("JFN_NO", "itcampo")
+    monkeypatch.setenv("JFN_TEXTO_ESPELHO", "vm2-ts:JFN-worker/data/sei_texto")
+    pdf = _pdf_repetido(tmp_path / "l.pdf", [200, 150, 100, 50])
+    viagens, volta = [], {"rc": 23}
+
+    def _run(cmd, input=None, **k):
+        viagens.append((cmd[-2], cmd[-1], len(input.split())))
+        return SimpleNamespace(returncode=volta["rc"] if cmd[-1] == f"{raiz.resolve()}/" else 0, stderr="")
+    monkeypatch.setattr(T.subprocess, "run", _run)
+    cache, la, aqui = O.CacheImagem(raiz / O.PASTA_DEDUP), "vm2-ts:JFN-worker/data/sei_texto/", f"{raiz.resolve()}/"
+    r = O.ocr_documento(pdf, T.extrair(pdf), Falso("gpu", {n: f"texto {n}" for n in (1, 2, 3, 4)}), None, cache)
+    assert viagens == [(la, aqui, 4), (aqui, la, 4)] and not r["pendentes"]
+    # de novo: tudo neste disco, nenhuma conexão
+    O.ocr_documento(pdf, T.extrair(pdf), Falso("gpu"), None, cache)
+    assert len(viagens) == 2
+    # a VM-2 fora do ar não derruba a leitura: a página é lida aqui
+    volta["rc"] = 255
+    pdf2 = _pdf_repetido(tmp_path / "m.pdf", [30])
+    assert not O.ocr_documento(pdf2, T.extrair(pdf2), Falso("gpu", {1: "lido"}), None, cache)["pendentes"]
+
+
 def test_vazio_nao_entra_no_cache_e_registro_de_outra_imagem_nao_vale(tmp_path):
     pdf = _pdf_repetido(tmp_path / "v.pdf", [90])
     e4 = T.extrair(pdf)

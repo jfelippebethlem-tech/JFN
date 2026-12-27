@@ -61,6 +61,7 @@ import re
 import socket
 import sys
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -283,20 +284,27 @@ class CacheImagem:
         import hashlib
         return self.raiz / img_sha[:2] / f"{img_sha}.{hashlib.sha1(motor.encode('utf-8')).hexdigest()[:12]}.json"
 
+    def trazer(self, imagens: Iterable[str], motor: str) -> None:
+        """Busca na VM-2, de uma vez, as leituras que faltam neste disco. Falhou = relê a página, nunca erro."""
+        T.espelhar_varios([a for h in imagens if not (a := self._arq(h, motor)).exists()], trazer=True)
+
+    def levar(self, imagens: Iterable[str], motor: str) -> None:
+        T.espelhar_varios([a for h in imagens if (a := self._arq(h, motor)).exists()])
+
     def obter(self, img_sha: str, motor: str) -> tuple[Leitura, str] | None:
-        lat = T.ler_lateral(self._arq(img_sha, motor))
-        if lat is None:
+        try:
+            d = json.loads(self._arq(img_sha, motor).read_bytes())
+        except (OSError, ValueError):
             return None
-        d = lat[0]
         if d.get("img_sha") != img_sha or d.get("motor") != motor or not util(d.get("texto") or ""):
             return None
         return Leitura(d["texto"], d.get("linhas") or [], d.get("largura") or 0, d.get("altura") or 0), d.get("origem")
 
     def guardar(self, img_sha: str, motor: str, le: Leitura, origem: str) -> None:
         if util(le.texto) and not le.blocos_vazios:           # incompleta nunca é reusada
-            T.gravar_lateral(self._arq(img_sha, motor), {"img_sha": img_sha, "motor": motor, "texto": le.texto,
-                                                         "linhas": le.linhas, "largura": le.largura,
-                                                         "altura": le.altura, "origem": origem})
+            T.gravar_local(self._arq(img_sha, motor), {"img_sha": img_sha, "motor": motor, "texto": le.texto,
+                                                       "linhas": le.linhas, "largura": le.largura,
+                                                       "altura": le.altura, "origem": origem})
 
 
 def _ler_dedup(executor: "Executor", motor: str, pdf: Path, paginas: list[int], hashes: dict[int, str],
@@ -312,6 +320,8 @@ def _ler_dedup(executor: "Executor", motor: str, pdf: Path, paginas: list[int], 
             rep[h] = n
     lidas: dict[int, Leitura] = {}
     a_ler = []
+    if cache is not None:
+        cache.trazer(rep, motor)
     for h, n in rep.items():
         achado = cache.obter(h, motor) if cache is not None else None
         if achado is not None:
@@ -326,6 +336,7 @@ def _ler_dedup(executor: "Executor", motor: str, pdf: Path, paginas: list[int], 
             for n in a_ler:
                 if n in novas:
                     cache.guardar(hashes[n], motor, novas[n], f"{origem}#p{n}")
+            cache.levar([hashes[n] for n in a_ler], motor)
     for n, d in dedup.items():
         if "pagina" in d and d["pagina"] in lidas:
             lidas[n] = lidas[d["pagina"]]

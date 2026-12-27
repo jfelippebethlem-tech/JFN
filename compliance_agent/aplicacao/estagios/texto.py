@@ -217,14 +217,40 @@ def _espelho_texto(p: Path) -> tuple[str, str] | None:
     return host, f"{base.rstrip('/')}/{rel.as_posix()}"
 
 
-def gravar_lateral(p: Path, dados: dict) -> str:
-    """Grava atômico (tmp + rename) e devolve o sha256 do que ficou no disco. Fora da VM-2 (JFN_NO), espelha o lateral
-    nela — o estágio seguinte pode rodar lá; sem espelho conferido (rsync falhou) não conta (RuntimeError)."""
+def gravar_local(p: Path, dados: dict) -> str:
+    """Grava atômico (tmp + rename) neste disco e devolve o sha256 do que ficou."""
     p.parent.mkdir(parents=True, exist_ok=True)
     corpo = json.dumps(dados, ensure_ascii=False, sort_keys=True).encode("utf-8")
     tmp = p.with_name(p.name + f".tmp{os.getpid()}")
     tmp.write_bytes(corpo)
     os.replace(tmp, p)
+    return sha256_bytes(corpo)
+
+
+def espelhar_varios(arquivos: list[Path], trazer: bool = False) -> bool:
+    """Leva (ou traz) vários laterais numa conexão só. 27/12/2026: o OCR abria duas por página, a 7–9 s cada (90 páginas =
+    25 min, placa parada). True = foi e voltou; o que não existe lá fica faltando aqui, e quem pediu vê pelo arquivo."""
+    alvo = _espelho_texto(raiz_texto()) if arquivos and os.environ.get("JFN_NO") not in (None, NO_CANONICO) else None
+    if not alvo:
+        return False
+    raiz = raiz_texto().resolve()
+    lista = "".join(f"{p.resolve().relative_to(raiz).as_posix()}\n" for p in arquivos if p.resolve().is_relative_to(raiz))
+    if not lista:
+        return False
+    la, aqui = f"{alvo[0]}:{alvo[1].removesuffix('/.')}/", f"{raiz}/"
+    r = subprocess.run(["rsync", "--checksum", "--timeout=60", "--files-from=-", *((la, aqui) if trazer else (aqui, la))],
+                       input=lista, capture_output=True, text=True, timeout=600)
+    if r.returncode not in ((0, 23) if trazer else (0,)):          # 23 = parte da lista não existe lá
+        logger.warning("%s de %d lateral(is) falhou (rsync rc=%s): %s", "busca" if trazer else "cópia", len(arquivos),
+                    r.returncode, r.stderr[-200:])
+        return False
+    return True
+
+
+def gravar_lateral(p: Path, dados: dict) -> str:
+    """Grava aqui e, fora da VM-2 (JFN_NO), espelha o lateral nela — o estágio seguinte pode rodar lá; sem espelho
+    conferido (rsync falhou) não conta (RuntimeError)."""
+    sha = gravar_local(p, dados)
     alvo = _espelho_texto(p) if os.environ.get("JFN_NO") not in (None, NO_CANONICO) else None
     if alvo:
         r = subprocess.run(["rsync", "--checksum", "--mkpath", "--timeout=60", str(p), f"{alvo[0]}:{alvo[1]}"],
@@ -232,7 +258,7 @@ def gravar_lateral(p: Path, dados: dict) -> str:
         if r.returncode != 0:
             raise RuntimeError(f"lateral {p.name} não espelhado em {alvo[0]} (rsync rc={r.returncode}): "
                                f"{r.stderr[-200:]}")
-    return sha256_bytes(corpo)
+    return sha
 
 
 # 26/12/2026: texto parado sai da VM-2 para o HD2 em pacote por processo (`tools/zelador`). Antes de apagar, o zelador
