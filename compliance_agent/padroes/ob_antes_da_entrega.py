@@ -16,7 +16,7 @@ DESENHO da operação, não vício. Separado por código (`classificar`).
 SINAL: documento de LIQUIDAÇÃO (título: solicitação/formalização de liquidação, Nota de Liquidação) cujo texto diz
 "pro forma"/"proforma" ou "importação em andamento" + OB PAGA no SIAFE. Grau:
   · forte  = nenhum documento de recebimento nos autos (termo de recebimento, atestado de recebimento de material,
-             vistoria, termo de aceite) e sem carta de crédito;
+             vistoria, termo de aceite, desembaraço alfandegário) e sem carta de crédito;
   · medio  = sem recebimento mas COM carta de crédito (pagamento condicionado ao banco; entrega não comprovada), ou
              recebimento só DEPOIS da 1ª OB sem carta de crédito;
   · fora   = recebimento antes da 1ª OB (entregue antes de pagar) ou carta de crédito + recebimento posterior
@@ -34,7 +34,9 @@ ID = "ob_antes_da_entrega"
 
 TIT_LIQ = re.compile(r"liquida[cç][aã]o|\b\d{4}NL\d{5}\b|nota de liquida", re.I)
 TIT_RECEB = re.compile(r"termo de recebimento|recebimento (provis[oó]rio|definitivo)|atestado de recebimento|"
-                       r"\bARM\b|vistoria|termo de aceite|aceite definitivo", re.I)
+                       r"\bARM\b|vistoria|termo de aceite|aceite definitivo|"
+                       # a alfândega só libera carga que chegou (UERJ, SEI-260006/014649/2026: paga em 24/07, liberada em 27/07/2026)
+                       r"desembara[cç]o alfandeg|declara[cç][aã]o (?:[uú]nica )?de importa[cç]", re.I)
 TIT_CC = re.compile(r"carta de cr[eé]dito|letter of credit|FIN\s*700|MT\s?700|swift|documentary credit", re.I)
 TIT_ALVO = re.compile("|".join(x.pattern for x in (TIT_LIQ, TIT_RECEB, TIT_CC)), re.I)
 _RE_PROFORMA = re.compile(r"pr[oó][\s-]?forma|importa[cç][aã]o\s+em\s+andamento", re.I)

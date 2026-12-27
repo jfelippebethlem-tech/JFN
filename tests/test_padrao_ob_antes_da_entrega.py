@@ -44,3 +44,10 @@ def test_recebimento_declarado_no_corpo_da_manifestacao():
 def test_recibo_de_empenho_nao_e_recebimento_do_bem():
     assert not O._RE_RECEB_TXT.search("Atesto o Recebimento da Nota de Empenho nº 2023NE02832")
     assert O._TIT_NAO_ATO.search("Recibo de empenho ZODIAC (66819571)")
+
+
+def test_desembaraco_alfandegario_prova_a_chegada_e_o_empenho_dele_nao():
+    # UERJ, SEI-260006/014649/2026: paga em 24/07/2026, carga liberada em 27/07/2026 — recebida depois, não «nunca recebida»
+    assert O.TIT_RECEB.search("Documento Desembaraço Alfandegário (141639127)")
+    assert not O.TIT_RECEB.search("Nota de Empenho Original - NE 2596/26 AIRPHOENIX /Resol.Conj.1461/26/Desembaraço (134018688)")
+    assert O.classificar(date(2026, 7, 24), [{"data": date(2026, 7, 27)}], cc=False) == "medio"
