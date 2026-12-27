@@ -5147,6 +5147,40 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.nota_paga_em_dois_processos:
+    modulo: compliance_agent/padroes/nota_paga_em_dois_processos.py
+    simbolo: varrer
+    afirma: A mesma nota fiscal aparece paga, pelo mesmo valor e em datas diferentes, na prestação de contas de dois processos
+    fonte:
+    - data/sei_arquivo (relação de pagamentos da prestação de contas)
+    - compliance.db/ob_orcamentaria_siafe (credor e valor pago)
+    grava: data/padroes/nota_paga_em_dois_processos.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_nota_paga_em_dois_processos.py::test_positivo_nota_discriminada_num_processo_e_cheia_no_outro
+    controle_negativo: tests/test_padrao_nota_paga_em_dois_processos.py::test_negativo_parcelas_no_mesmo_processo
+    hipoteses_inocentes:
+    - hipotese: Parcelas da mesma nota no mesmo processo
+      excluida_por: compliance_agent/padroes/nota_paga_em_dois_processos.py:repetidas
+    - hipotese: A mesma relação de pagamentos juntada nos dois processos
+      excluida_por: compliance_agent/padroes/nota_paga_em_dois_processos.py:repetidas
+    - hipotese: Parcelas iguais da mesma nota em prestações de contas diferentes
+      excluida_por: null
+    - hipotese: Pagamento estornado ou devolvido e refeito
+      excluida_por: null
+    - hipotese: Erro de digitação do número da nota ou da data
+      excluida_por: null
+    dominio: 'Relação de pagamentos com CNPJ, data, número da nota e valor (compliance_agent/padroes/nota_paga_em_dois_processos.py:varrer)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/nota_paga_em_dois_processos.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.obra_iniciada_antes_do_empenho:
     modulo: compliance_agent/padroes/obra_iniciada_antes_do_empenho.py
     simbolo: varrer

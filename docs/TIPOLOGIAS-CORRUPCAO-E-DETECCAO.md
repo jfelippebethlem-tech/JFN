@@ -112,6 +112,7 @@ Fontes: [TCU — Referencial (texto integral, CGU)](https://repositorio.cgu.gov.
 | Quebra da ordem cronológica | credor pago fora da fila (art. 141, L14.133) | SIAFE | ✅ | `ordem_cronologica_siafe` |
 | Despesa de exercício anterior recorrente | DEA como rotina (despesa sem cobertura) | SIAFE | ✅ | `dea_recorrente` |
 | Pagamento duplicado | mesma competência paga duas vezes (exclui «Erro no Pagamento» reemitido) | SIAFE | ✅ | duplicidade por competência |
+| Mesma nota paga em duas prestações de contas | nota, CNPJ e valor iguais em dois processos, com datas diferentes | SEI (relação de pagamentos) | ✅ | `nota_paga_em_dois_processos` |
 | Pagamento a CNPJ diferente do contratado | cessão de crédito/sub-rogação não averbada | SIAFE × SIGA | ✅ | `coerencia_valores`, `x13_sub_rogacao` |
 | Retenções não feitas | ISS/INSS declarado retido e não retido | NF, SIAFE | ✅ | `detector_iss_retido`, `iss_declarado_retido_nao_retido` |
 | Carona abusiva | adesão acima do limite; aderente vedado | ARP, SIGA | ✅ | `x4_carona_abusiva`, padrões de carona |

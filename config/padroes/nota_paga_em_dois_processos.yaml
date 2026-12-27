@@ -1,0 +1,18 @@
+id: nota_paga_em_dois_processos
+nome: Mesma nota fiscal paga na prestação de contas de dois processos
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-300001/003854/2026
+  caso: ECOS × SEEL, Jogos Escolares (NF-e 402, R$ 139.600,00, também paga no SEI-300001/003616/2026)
+norma:
+  - Lei 13.019/2014 arts. 64 e 72, III (prestação de contas e nexo entre receita e despesa)
+  - Lei 4.320/1964 art. 63 (a despesa se comprova pelos documentos do credor)
+sinal: >
+  Na relação de pagamentos, a mesma nota do mesmo CNPJ soma o mesmo valor em dois processos, com datas diferentes. Forte: em um dos
+  lados a nota está discriminada em dois ou mais itens. Médio: uma linha só dos dois lados.
+explicacoes_inocentes:
+  - "Parcelas iguais da mesma nota em prestações de contas diferentes"
+  - "Pagamento estornado ou devolvido e refeito"
+  - "Erro de digitação do número da nota ou da data"
+controle_positivo: SEI-300001/003616/2026 e SEI-300001/003854/2026 — NF 402 em 21/08/2026 e 02/10/2026
+controle_negativo: SEI-300001/001837/2025 — NF 6966 em duas parcelas de R$ 44.000,00 no mesmo processo
