@@ -624,6 +624,7 @@ _LOGIN_HTML = """<!doctype html><html lang=pt-br><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name=color-scheme content=light><meta name=robots content="noindex,nofollow">
 <meta name=theme-color content="#F7FAFF">
+<link rel=icon href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2711%27 fill=%27none%27 stroke=%27%230a9cc0%27 stroke-width=%275%27/%3E%3C/svg%3E">
 <title>Acesso — Controle Externo</title>
 <script src=/static/login/v61.js></script>
 <link rel=preload href=/static/login/fonts/IBMPlexSans-Regular.woff2 as=font type=font/woff2 crossorigin>
