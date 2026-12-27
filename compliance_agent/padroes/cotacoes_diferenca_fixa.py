@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Duas cotações do mesmo mapa que diferem pelo MESMO valor em reais, item após item.
+"""Duas cotações do mesmo mapa que diferem pelo MESMO valor em reais, ou pela mesma proporção, item após item.
 
 ORIGEM (leitura de 27/12/2026, vault casos/fserj-manutencao-tres-cotacoes-espelhadas.md): manutenção predial da Fundação Saúde.
 VJV, Cayres e DS Rio, pedidas por e-mail em 05/11/2026, estão em 25 termos sem contrato. A DS Rio repete a Cayres com −7,29 nos
@@ -14,6 +14,12 @@ Fica fora: diferença zero (mesma cotação duas vezes é outro padrão), difere
 qualquer dos lados (080002/016107/2026: valor-hora único contra propostas de R$ 120,00 e R$ 160,00; 4ID, 080002/018626/2026) e
 planilha de medição de obra (070002/006565/2024: quantidade × preço único parecia diferença fixa).
 
+PROPORÇÃO (27/12/2026, vault casos/fserj-hospitais-2023-quatro-lotes-mais-clean-avelar-espelhadas.md): em 080007/021971/2023 a
+proposta da Bravo é a do Instituto Avelar × 1,08 nos oito cargos; em 080007/011116/2023 as três propostas são proporcionais nos 59.
+Mesmos graus, contando o item cujo preço bate com o fator, no centavo, e fator afastado de 1. Fica fora o mapa que declara
+correção por índice («ATUALIZADO IPCA»), BDI ou desconto: ali o próprio órgão multiplica a coluna. Preço em reais redondos também
+(080002/007164/2026: hora médica de valor único × quantidade de horas).
+
 INOCENTES NÃO EXCLUÍDAS: planilha-modelo comum ou preço unitário já preenchido pelo órgão no anexo (080007/001203/2023), em que só
 uma parcela fixa muda por grupo; desconto linear sobre a tabela do termo de referência (laboratórios, 080002/010092/2024); a mesma
 empresa em duas datas. Mostra origem comum das planilhas, não quem copiou nem que a contratada soubesse.
@@ -23,6 +29,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from statistics import median
 
 from compliance_agent.padroes import _pagamento_comum as C
 
@@ -36,6 +43,8 @@ _TIT = re.compile(r"planilha|mapa|custo|pesquisa|cota[çc]", re.I)
 _CORTE = re.compile(r"(?:(?!R\$)[A-Za-zÀ-ú(]){3,}[^\d]*")
 _NUM = re.compile(r"(?<![\d.,/-])(?:\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,3}(?:,\d{3})+\.\d{2}|\d+[.,]\d+)(?![\d.,/-]|\s?%)")
 _MEDICAO = re.compile(r"medi[çc][ãa]o|per[ií]odo ?:|acumulad", re.I)
+_INDICE = re.compile(r"\bIPCA\b|\bINPC\b|\bIGP-?M\b|\breajust|\bcorrigid|\batualizad[oa]s? (?:pel|monet)|\bBDI\b|\bEMOP\b|\bSINAPI\b"
+                     r"|ap[óo]s\s+(?:o\s+)?desconto|diferen[çc]a\s+unit[áa]ria", re.I)
 _CNPJ = re.compile(r"(\d{2}\.?\d{3}\.?\d{3})/?(\d{4})-?(\d{2})(?!\d)")
 
 
@@ -91,6 +100,34 @@ def comparar(linhas: list[list[float]]) -> dict | None:
     return melhor
 
 
+def proporcional(linhas: list[list[float]]) -> dict | None:
+    """O par de colunas com mais itens ligados por um único fator. Preço abaixo de R$ 20,00 não distingue o fator do arredondamento."""
+    melhor = None
+    for a in range(len(linhas[0]) if linhas else 0):
+        for b in range(a + 1, len(linhas[0])):
+            pares = sorted({(round(x[a], 2), round(x[b], 2)) for x in linhas
+                            if min(x[a], x[b]) >= 20 and not (x[a].is_integer() or x[b].is_integer())}, reverse=True)
+            if len(pares) < MIN_ITENS:
+                continue
+            fator = median(y / x for x, y in pares[:5])
+            n = sum(abs(x * fator - y) <= 0.0151 for x, y in pares)
+            if abs(fator - 1) >= 0.002 and (melhor is None or n > melhor["repetidos"]):
+                melhor = {"colunas": (a + 1, b + 1), "itens": len(pares), "repetidos": n, "fator": fator}
+    return melhor
+
+
+def espelhadas(texto: str) -> dict | None:
+    """A melhor prova do mapa: diferença fixa em reais ou, se ela não gradua, proporção fixa. None = nada comparável."""
+    if _MEDICAO.search(texto[:1500]):
+        return None
+    m = matriz(texto)
+    r = comparar(m)
+    if r and graduar(r["itens"], r["repetidos"]):
+        return r
+    f = None if _INDICE.search(texto) else proporcional(m)
+    return f if f and graduar(f["itens"], f["repetidos"]) else r
+
+
 def graduar(itens: int, repetidos: int) -> str | None:
     if itens >= 8 and repetidos >= 0.8 * itens:
         return "forte"
@@ -101,8 +138,7 @@ def _do_processo(pasta, man, sel) -> tuple[list[dict], dict]:
     melhor, mapas = None, 0
     for d in sel:
         t = C.ler(pasta, man, d)
-        r = None if _MEDICAO.search(t[:1500]) else comparar(matriz(t))
-        if r is None:
+        if (r := espelhadas(t)) is None:
             continue
         mapas += 1
         if graduar(r["itens"], r["repetidos"]) and (melhor is None or r["repetidos"] > melhor["repetidos"]):
@@ -121,13 +157,16 @@ def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
     for b in brutos:
         ob = obs.get(b["processo"], [])
         cob["sem_ob"] += not ob
-        difs = "; ".join(f"R$ {d:+.2f} em {n}".replace(".", ",") for d, n in b["diferencas"][:6])
+        if "fator" in b:
+            como = f"pela mesma proporção (× {b['fator']:.4f})".replace(".", ",") + f" em {b['repetidos']} de {b['itens']} itens"
+        else:
+            difs = "; ".join(f"R$ {d:+.2f} em {n}".replace(".", ",") for d, n in b["diferencas"][:6])
+            como = f"por valor fixo em reais em {b['repetidos']} de {b['itens']} itens ({difs})"
         achados.append({
             "processo": b["processo"], "grau": graduar(b["itens"], b["repetidos"]), "valor_pago_ob": C.pago(ob),
             "credor": C.credores(ob), "itens": b["itens"], "itens_repetidos": b["repetidos"], "cnpjs_no_mapa": b["cnpjs"],
-            "prova": (f"mapa de preços {b['doc']}: as colunas de preço {b['colunas'][0]} e {b['colunas'][1]} diferem por valor fixo "
-                      f"em reais em {b['repetidos']} de {b['itens']} itens ({difs})"),
-            "porque": ("preços formados por empresas independentes não variam pelo mesmo valor em reais em itens de preço diferente: "
+            "prova": f"mapa de preços {b['doc']}: as colunas de preço {b['colunas'][0]} e {b['colunas'][1]} diferem {como}",
+            "porque": ("preços formados por empresas independentes não variam pelo mesmo valor nem pela mesma proporção em itens diversos: "
                        "indica planilha de origem comum. Não prova quem copiou. Inocentes não excluídas: planilha-modelo do edital com "
                        "uma parcela fixa por grupo; a mesma empresa em duas datas. Requerer as propostas originais com memória de "
                        "cálculo, o arquivo eletrônico e a comparação sem essas colunas"),

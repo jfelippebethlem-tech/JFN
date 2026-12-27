@@ -22,6 +22,7 @@ import re
 from collections import Counter
 
 from compliance_agent.padroes import _pagamento_comum as C
+from compliance_agent.reporting.intel_base import moeda
 from compliance_agent.padroes.cotacoes_diferenca_fixa import _CORTE, _NUM, _num
 
 ID = "item_acima_de_todas_as_cotacoes"
@@ -89,7 +90,7 @@ def _do_processo(pasta, man, sel) -> tuple[list[dict], dict]:
 
 
 def _rs(v: float) -> str:
-    return "R$ " + f"{v:,.2f}".translate(str.maketrans(",.", ".,"))
+    return f"R$ {moeda(v)}"
 
 
 def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:

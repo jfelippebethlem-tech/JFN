@@ -86,3 +86,35 @@ def test_negativo_preco_redondo_de_um_dos_lados():
     m = P.matriz(_mapa([(x, round(x + 12.37, 2), round(x * 1.09, 2)) for x in redondo]))
     r = P.comparar(m)
     assert not r or P.graduar(r["itens"], r["repetidos"]) is None
+
+
+# HECC, dezembro de 2023 (SEI-080007/021971/2023, mapa 64853427): Eco Rio, Avelar e Bravo; a Bravo é a Avelar × 1,08 nos oito cargos
+_HECC = [(1, 14534.77, 13892.74, 15004.16), (8, 9606.59, 9175.65, 9909.70), (18, 9302.94, 8624.53, 9314.49),
+         (18, 11033.83, 10287.80, 11110.82), (6, 6555.50, 6258.09, 6758.74), (102, 6251.85, 6635.62, 7166.47),
+         (6, 4570.43, 4085.52, 4412.36), (6, 5322.02, 4732.48, 5111.08)]
+
+
+def test_proporcao_fixa_entre_duas_propostas_do_hecc():
+    r = P.proporcional([list(x[1:]) for x in _HECC])
+    assert (r["colunas"], r["itens"], r["repetidos"], round(r["fator"], 4)) == ((2, 3), 8, 8, 1.08)
+    assert P.graduar(r["itens"], r["repetidos"]) == "forte"
+
+
+def test_proporcao_fixa_nao_acende_em_precos_independentes():
+    r = P.proporcional([[a, b] for _, a, b, _c in _HECC])
+    assert r is None or P.graduar(r["itens"], r["repetidos"]) is None
+
+
+def test_coluna_corrigida_por_indice_pelo_orgao_nao_e_proposta_espelhada():
+    linhas = " ".join(f"ENFERMEIRO POSTO {'ABCDEFGH'[i]} R$ {a:.2f} R$ {a * 2:.2f} R$ {b:.2f} R$ {b * 2:.2f} R$ {c:.2f} R$ {c * 2:.2f}"
+                      for i, (_q, a, b, c) in enumerate(_HECC))
+    assert P.espelhadas(linhas)["fator"]
+    assert "fator" not in P.espelhadas("INSTITUTO X (ATUALIZADO IPCA) " + linhas)
+    for motivo in ("PREÇO COM BDI ", "VALOR UNITÁRIO APÓS DESCONTO ", "DIFERENÇA UNITÁRIA IDENTIFICADA "):
+        assert "fator" not in P.espelhadas(motivo + linhas)
+
+
+def test_hora_medica_de_valor_unico_nao_e_proporcao():
+    # 080002/007164/2026: horas × R$ 137,00 contra horas × R$ 228,33: a proporção é do preço único, não da planilha
+    horas = [120, 240, 360, 480, 600, 720, 840, 960]
+    assert P.proporcional([[h * 137.0, h * 228.0] for h in horas]) is None
