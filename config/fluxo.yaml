@@ -1219,6 +1219,19 @@ rotinas:
     timeout_s: 900
     efeito: {descricao: 'SEI Prefeitura: colheita de CRC: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}
+  pcrj_contratos:
+    estagio: E1
+    descricao: 'Prefeitura: lista de contratos e fiscais (semanal) e anexos dos contratos novos (diário)'
+    comando: [bash, deploy/vm2/pcrj_contratos.sh]
+    nos: [vm2]
+    timeout_s: 7200
+    recursos: [navegador]
+    nota: 'dono 27/12/2026: contratos e anexos da Prefeitura autorizados. Só leitura pública, sem captcha pago e sem a varredura do SEI municipal.
+      Parada desde 24/11/2026 com o run_sweep.sh; roda antes de `contasrio_ingest` (02:45, VM-1).'
+    agenda:
+    - {cron: '15 1 * * *'}
+    origem: [novo-20261227-pcrj-contratos]
+    efeito: {descricao: 'lista do ano em dia e anexos dos contratos novos baixados', log_contem: 'pcrj_contratos: concluído'}
   contasrio_ingest:
     estagio: E1
     descricao: 'Contas Rio: ingestão'
