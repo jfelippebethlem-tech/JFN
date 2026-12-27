@@ -426,7 +426,8 @@ def embaralhado(texto: str) -> bool:
     if len(q) < MIN_CHARS:
         return False
     ruins = [c for c in q if c == "\ufffd" or (ord(c) < 32 and c not in "\n\r\t\f\v") or 127 <= ord(c) < 160
-             or 0xE000 <= ord(c) <= 0xF8FF]
+             or 0xE000 <= ord(c) <= 0xF8FF
+             or 0x100 <= ord(c) <= 0x24F or 0x3E2 <= ord(c) <= 0x3EF]      # 27/12/2026: a fonte que troca letra por letra («ƉƌŽĐĞĚŝŵĞŶƚŽ ϭϮͬϮϬϮϱ»)
     if len(ruins) < EMBARALHADO_FRACAO * len(q) or (len(set(ruins)) < EMBARALHADO_DISTINTOS and len(ruins) < 0.3 * len(q)):
         return False
     # palavra de verdade tem 4 letras ou mais e um terço de vogais; o embaralhado quase não forma nenhuma

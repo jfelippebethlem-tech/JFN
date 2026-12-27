@@ -262,6 +262,10 @@ def test_pagina_com_letra_embaralhada_vai_ao_ocr_e_a_legivel_fica():
     assert T.embaralhado(lixo) and T.a_reler(lixo)
     assert T.embaralhado("7HUPR\x03GH\x035HIHUrQFLD\x1d\x15\x10\x13\x1c\x19\x14\x1a\x16 *HVWmR\x03GH\x035HFXUVRV\x03+XPDQRV" * 4)
     assert T.embaralhado("".join(chr(0xF020 + i % 60) for i in range(400)))
+    # 27/12/2026: troca letra por letra (080001/016954/2021 e a demonstração contábil de 350006/000006/2024)
+    assert T.embaralhado("Ϯ͘ϭ͘ϭ͘ K ƉƌŽĐĞĚŝŵĞŶƚŽ ƐĞƌĄ ĚŝǀƵůŐĂĚŽ ŶŽ WŽƌƚĂů ĚĂ dƌĂŶƐƉĂƌġŶĐŝĂ Ğ ŶŽ ŝĄƌŝŽ KĨŝĐŝĂů ")
+    assert T.embaralhado("ϭϮͬ ϮϬϮϱ ϭϮͬ ϮϬϮϰ >ƵĐƌŽ ŽƵ WƌĞũƵşǌŽ ůşƋƵŝĚŽ ϭϵ͘ ϰϲϵ͘ ϴϳϵ ϲ͘ ϲϵϯ͘ Ϯϲϯ ĞƉƌĞĐŝĂĕĆŽ Ğ ĂŵŽƌƚŝǌĂĕĆŽ")
+    assert not T.embaralhado("Razão social: Škoda Łódź Œuvre Győr Müller Įžuolas ŠKODA Žižkov, fornecedora de peças ao Estado do Rio. " * 3)
     assert not T.embaralhado("\uf060 Voltar\n\uf1da Histórico\n\uf062\nInício\nCatálogo de Itens\n\uf505\uf484\nDFD\nPCA\nGestão")
     assert not T.embaralhado("45936 ALG037827\n9225000000003295\nRTH7D33\n2022/2023\n" * 20)
     certidao = "MINISTÉRIO\x03DA\x03FAZENDA\nCERTIDÃO\x03POSITIVA\x03COM\x03EFEITOS\x03DE\x03NEGATIVA\x03DE\x03DÉBITOS" * 3
