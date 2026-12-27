@@ -20,6 +20,10 @@ Mesmos graus, contando o item cujo preço bate com o fator, no centavo, e fator 
 correção por índice («ATUALIZADO IPCA»), BDI ou desconto: ali o próprio órgão multiplica a coluna. Preço em reais redondos também
 (080002/007164/2026: hora médica de valor único × quantidade de horas).
 
+LEITURA (27/12/2026, vault casos/aedha-residencia-inclusiva-cotacao-de-2023-como-nova.md): 25 de 25 itens a +0,10 e −0,83 passaram sem
+aviso porque o título era «Material de Limpeza» e o mapa errava os totais de uma coluna. Título ampliado e `unitarios_do_trio`: no
+acervo (42.459 documentos), 3 mapas novos, todos dessa entidade.
+
 INOCENTES NÃO EXCLUÍDAS: planilha-modelo comum ou preço unitário já preenchido pelo órgão no anexo (080007/001203/2023), em que só
 uma parcela fixa muda por grupo; desconto linear sobre a tabela do termo de referência (laboratórios, 080002/010092/2024); a mesma
 empresa em duas datas. Mostra origem comum das planilhas, não quem copiou nem que a contratada soubesse.
@@ -39,7 +43,8 @@ MIN_ITENS = 6
 MIN_DIF = 0.10
 MAX_RAZAO = 4.0      # cotações do mesmo item não se afastam mais que isso; em planilha de medição a «coluna» é quantidade
 
-_TIT = re.compile(r"planilha|mapa|custo|pesquisa|cota[çc]", re.I)
+_TIT = re.compile(r"planilha|mapa|custo|pesquisa|cota[çc]|or[çc]amentos?\b|material (?:de|m[ée]dico)|medicament|higiene|g[êe]neros", re.I)
+_TRIO = re.compile(r"(?<![\d.,/])(\d{1,5}) R[S$] ?(\d[\d.]*,\d{2}) R[S$] ?(\d[\d.]*,\d{2})(?![\d,])")
 _CORTE = re.compile(r"(?:(?!R\$)[A-Za-zÀ-ú(]){3,}[^\d]*")
 _NUM = re.compile(r"(?<![\d.,/-])(?:\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,3}(?:,\d{3})+\.\d{2}|\d+[.,]\d+)(?![\d.,/-]|\s?%)")
 _MEDICAO = re.compile(r"medi[çc][ãa]o|per[ií]odo ?:|acumulad", re.I)
@@ -74,10 +79,21 @@ def unitarios(numeros: list[float]) -> list[float]:
     return melhor
 
 
+def unitarios_do_trio(parte: str) -> list[float]:
+    """Linha «quantidade R$ unitário R$ total» repetida por fornecedor. Aceita um total errado, desde que dois confiram: em
+    310001/002250/2025 (124072985) o mapa traz 80 × 16,83 = «183,20» e a linha inteira sumia por causa da coluna errada."""
+    trios = [(int(q), _num(u), _num(t)) for q, u, t in _TRIO.findall(parte)]
+    if len(trios) < MIN_COLUNAS or len({q for q, _u, _t in trios}) != 1:
+        return []
+    certos = sum(u > 0 and abs(q * u - t) <= 0.011 for q, u, t in trios)
+    us = [u for _q, u, _t in trios]
+    return us if certos >= 2 and min(us) > 0 and max(us) <= MAX_RAZAO * min(us) else []
+
+
 def matriz(texto: str) -> list[list[float]]:
     """Linhas de item com o mesmo número de colunas (o mais frequente): linha com coluna vazia desalinha e sai."""
     linhas = [u for parte in _CORTE.split(re.sub(r"\s+", " ", texto or ""))
-              if len(u := unitarios([_num(x) for x in _NUM.findall(parte)])) >= MIN_COLUNAS]
+              if len(u := max(unitarios([_num(x) for x in _NUM.findall(parte)]), unitarios_do_trio(parte), key=len)) >= MIN_COLUNAS]
     if not linhas:
         return []
     n = Counter(map(len, linhas)).most_common(1)[0][0]

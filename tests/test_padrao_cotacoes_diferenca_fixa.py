@@ -181,3 +181,23 @@ def test_laboratorio_multiplo_da_tabela_sus_fica_fraco():
 def test_proporcao_fora_de_laboratorio_mantem_o_grau():
     r = P.espelhadas(_mapa_sus((2.683, 2.656, 1.8156, 2.6965), "SERVIÇO DE APOIO"))
     assert not r.get("tabela_comum") and P.grau(r) == "forte"
+
+
+def test_total_errado_numa_coluna_nao_apaga_a_linha():
+    """310001/002250/2025, sei:124072985: 80 × 16,83 = «183,20» no próprio mapa. A coluna errada continua sendo cotação."""
+    base = [("AGUA SANITARIA", 80, 16.73), ("BOMBRIL PCT", 11, 3.73), ("CLORO LITRO", 38, 4.33), ("CONDICIONADOR", 4, 18.82),
+            ("CREME DENTAL", 5, 4.82), ("DESINFETANTE", 100, 15.76), ("DESODORANTE", 2, 9.82), ("DETERGENTE", 40, 4.59),
+            ("TALCO", 20, 8.82)]
+    br = lambda v: f"{v:.2f}".replace(".", ",")  # noqa: E731
+    texto = " ".join(f"{i} {n} {q} R$ {br(p)} RS {br(p * q)} {q} RS {br(p + .1)} R$ {br(p + 7)} {q} R$ {br(p - .83)} R$ {br((p - .83) * q)}"
+                     for i, (n, q, p) in enumerate(base, 1))
+    r = P.espelhadas(texto)
+    assert r and P.graduar(r["itens"], r["repetidos"]) == "forte"
+    # sem dois totais certos na linha não há prova de que as colunas são quantidade, unitário e total
+    ruim = " ".join(f"{i} {n} {q} R$ {br(p)} R$ 1,11 {q} R$ {br(p + .1)} R$ 2,22 {q} R$ {br(p - .83)} R$ 3,33" for i, (n, q, p) in enumerate(base, 1))
+    assert P.espelhadas(ruim) is None
+
+
+def test_titulo_do_anexo_sem_a_palavra_mapa():
+    for t in ("Material de Limpeza_merged_page-0001 (124072985)", "Orçamento ORCAMENTO MEDICAMENTOS MARÇO 2023 (124072571)"):
+        assert P._TIT.search(t)
