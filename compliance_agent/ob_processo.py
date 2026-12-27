@@ -295,6 +295,69 @@ def obs_por_processo(con: sqlite3.Connection, processos: list[str], *, autos: bo
     return out
 
 
+def pagos_por_empenho(con: sqlite3.Connection, processo: str) -> dict | None:
+    """O pagamento que saiu com o número de OUTRO processo: empenho emitido neste → liquidação (NL) → OB paga. O contrato fica num
+    processo e cada fatura abre o seu. 27/12/2026, dono: «os que tem processo com ob em outro lugar vc tem que buscar»; medido na
+    fila de leitura: dos 516 processos com empenho e sem OB, 427 tinham R$ 14,1 bilhões pagos assim.
+    Fica FORA do `total` de `obs_por_processo`: a mesma OB já conta no processo em que foi registrada. A NL de antes de 2024 quase
+    não está na base: None = nada ligado, não prova que não pagou."""
+    from compliance_agent.cruzamentos_intel import _ob_paga
+    k = chave_processo(processo)
+    if not k:
+        return None
+    gr = list(grafias_gravadas(con, [processo]))
+    try:
+        cols = ", ".join("o." + c.strip() if not c.strip().startswith("'") else c for c in _select(con).split(", "))
+        rows = con.execute(f"SELECT DISTINCT {cols}, e.numero FROM ne_siafe e JOIN nl_siafe n ON n.ne = e.numero AND n.ug_emitente = "
+                           "e.ug_emitente JOIN ob_orcamentaria_siafe o ON o.nl = n.numero AND o.ug_emitente = n.ug_emitente WHERE "
+                           f"{_ob_paga(con, 'o')} AND e.processo IN ({','.join('?' * len(gr))})", gr).fetchall()
+    except sqlite3.OperationalError:
+        return None
+    achadas, empenhos = {}, set()
+    for *r, ne in rows:
+        o = _linha(r)
+        if chave_processo(o["processo"]) != k:
+            achadas[(o["numero_ob"], o["ug_emitente"])] = {**o, "via": "empenho_deste_processo"}
+            empenhos.add(ne)
+    if not achadas:
+        return None
+    res, outros = _consolidar(achadas, _gds(con), {}), {}
+    for x in res["obs"]:
+        d = outros.setdefault(x["processo_siafe"] or "sem número de processo", {"n": 0, "total": 0.0})
+        d["n"], d["total"] = d["n"] + 1, round(d["total"] + x["valor_efetivo"], 2)
+    return {"n": res["n"], "total": res["total"], "empenhos": sorted(empenhos), "obs": res["obs"],
+            "processos": dict(sorted(outros.items(), key=lambda x: -x[1]["total"]))}
+
+
+def pagos_por_citacao(con: sqlite3.Connection, processo: str, citado_por: list[str]) -> dict | None:
+    """Vínculo PROVÁVEL, para o contrato sem empenho próprio na base: OB paga à empresa contratada em processo que CITA este
+    (a fatura junta o contrato). Mesma raiz de CNPJ do contrato; não é ligação contábil. Medido em 27/12/2026: 183 de 1.002
+    contratos, e só 4 dos 331 processos de fatura citavam mais de um deles."""
+    from compliance_agent.cruzamentos_intel import _ob_paga
+    d = re.sub(r"\D", "", processo or "")
+    if len(d) != 16 or not citado_por:
+        return None
+    raizes, n, total, outros = set(), 0, 0.0, {}
+    for t in ("contratos_siga", "contratos_tcerj"):
+        try:
+            raizes |= {re.sub(r"\D", "", c or "")[:8] for (c,) in con.execute(
+                f"SELECT DISTINCT cnpj FROM {t} WHERE sei_norm = ? AND length(cnpj) >= 14", (d,))}
+        except sqlite3.OperationalError:
+            continue
+    gr = list(grafias_gravadas(con, citado_por)) if raizes else []
+    for i in range(0, len(gr), 400):
+        q = gr[i:i + 400]
+        for p, m, v in con.execute(
+                f"SELECT processo, COUNT(*), SUM(valor) FROM ob_orcamentaria_siafe WHERE {_ob_paga(con)} AND processo IN "
+                f"({','.join('?' * len(q))}) AND substr(credor, 1, 8) IN ({','.join('?' * len(raizes))}) GROUP BY processo",
+                q + sorted(raizes)):
+            outros[p] = {"n": m, "total": round(float(v or 0), 2)}
+            n, total = n + m, total + float(v or 0)
+    if not n:
+        return None
+    return {"n": n, "total": round(total, 2), "processos": dict(sorted(outros.items(), key=lambda x: -x[1]["total"]))}
+
+
 def _camada_autos(con, k: str, achadas: dict, refs: dict, extra: dict, gd_autos: dict, sel: str, paga: str):
     esp = refs["espelhos"]
     ugs = {e["ug"] for e in esp if e.get("ug")} | {o["ug_emitente"] for o in achadas.values()}

@@ -1328,7 +1328,8 @@ def abrir_fonte(caminho: str | Path | None = None) -> sqlite3.Connection:
 
 
 def ob_paga_por_processo(fonte: sqlite3.Connection) -> dict[str, tuple[float, bool]]:
-    """chave do processo → (R$ de OB PAGA no SIAFE, tem OB paga emitida no período Couto). Régua canônica do pago."""
+    """chave do processo → (R$ de OB PAGA no SIAFE, tem OB paga emitida no período Couto). Régua canônica do pago.
+    Processo sem OB própria vale o que o EMPENHO dele pagou em outros processos (`ob_processo.pagos_por_empenho`)."""
     from compliance_agent.dominio.pagamento import ob_paga_sql
     from compliance_agent.governo_couto import INICIO
     from compliance_agent.ob_processo import chave_processo as cp
@@ -1340,7 +1341,21 @@ def ob_paga_por_processo(fonte: sqlite3.Connection) -> dict[str, tuple[float, bo
         if k:
             v0, c0 = out.get(k, (0.0, False))
             out[k] = (v0 + float(v or 0.0), c0 or bool(ult and ult >= INICIO))
-    return out
+    try:
+        outros = fonte.execute(
+            f"SELECT e.processo, SUM(o.valor), MAX({iso.replace('data_emissao', 'o.data_emissao')}) FROM ne_siafe e "
+            "JOIN nl_siafe n ON n.ne = e.numero AND n.ug_emitente = e.ug_emitente "
+            "JOIN ob_orcamentaria_siafe o ON o.nl = n.numero AND o.ug_emitente = n.ug_emitente "
+            f"WHERE {ob_paga_sql(fonte, 'o')} GROUP BY e.processo").fetchall()
+    except sqlite3.OperationalError:                      # base de teste sem empenho ou liquidação
+        outros = []
+    indiretos: dict[str, tuple[float, bool]] = {}
+    for proc, v, ult in outros:
+        k = cp(proc or "")
+        if k and k not in out:
+            v0, c0 = indiretos.get(k, (0.0, False))
+            indiretos[k] = (v0 + float(v or 0.0), c0 or bool(ult and ult >= INICIO))
+    return {**indiretos, **out}
 
 
 def pastas_por_chave() -> dict[str, str]:

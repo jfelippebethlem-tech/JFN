@@ -60,13 +60,28 @@ def obs(fonte: sqlite3.Connection, processo: str) -> dict:
     k = chave_processo(processo)
     d = obs_por_processo(fonte, [processo], autos=True, so_pagos=True).get(k) if k else None
     if d is None or d.get("total") is None:
-        return {"estado": "INDISPONIVEL", "motivo": "nenhuma OB paga ligada pelo nº do processo (não prova ausência)"}
+        r = {"estado": "INDISPONIVEL", "motivo": "nenhuma OB paga ligada pelo nº do processo (não prova ausência)"}
+        if p := pago_em_outros(fonte, processo):
+            r["pago_em_outros"] = p
+        return r
     itens = sorted(({"data": V.iso(o.get("data")), "valor": float(o.get("valor_efetivo") or 0), "nl": o.get("nl"),
                      "numero_ob": o.get("numero_ob"), "credor": o.get("credor"), "ug": o.get("ug")}
                     for o in d.get("obs") or [] if float(o.get("valor_efetivo") or 0) > 0),
                    key=lambda x: x["data"] or "", reverse=True)
     anotar_retencao(fonte, itens)
     return {"estado": "OK", "total": round(float(d["total"]), 2), "n": len(itens), "itens": itens[:MAX_OBS]}
+
+
+def pago_em_outros(fonte: sqlite3.Connection, processo: str) -> dict | None:
+    """Processo sem OB própria: o que saiu com o número de outro. Primeiro o vínculo contábil (empenho deste processo); sem ele, o
+    provável (empresa contratada paga em processo que cita este)."""
+    from compliance_agent.ob_processo import pagos_por_citacao, pagos_por_empenho
+    p, via = pagos_por_empenho(fonte, processo), "empenho"
+    if p is None:
+        fam = familia(fonte, processo)
+        p, via = pagos_por_citacao(fonte, processo, [x["processo"] for x in fam.get("citado_por") or []]), "citacao"
+    return p and {"via": via, "total": p["total"], "n": p["n"], "n_processos": len(p["processos"]),
+                  "empenhos": p.get("empenhos", [])[:10], "processos": dict(list(p["processos"].items())[:10])}
 
 
 def anotar_retencao(fonte: sqlite3.Connection, itens: list[dict]) -> None:
@@ -211,6 +226,12 @@ def bloco(f: dict | None) -> list[str]:
                f"{o['credor'] or '?'} | {o['ug'] or '?'}{_retencao(o)}" for o in ob["itens"]]
     else:
         ln.append(f"OB PAGAS (SIAFE): INDISPONÍVEL — {ob.get('motivo')}")
+        if fora := ob.get("pago_em_outros"):
+            ln.append((f"PAGO COM O NÚMERO DE OUTROS PROCESSOS (vínculo contábil: empenho deste processo → liquidação → OB; empenhos "
+                       f"{', '.join(fora['empenhos'])})" if fora["via"] == "empenho" else
+                       "PAGO À EMPRESA CONTRATADA EM PROCESSOS QUE CITAM ESTE (vínculo PROVÁVEL, a confirmar nos autos)")
+                      + f": {fora['n']} OB, total {_moeda(fora['total'])}, em {fora['n_processos']} processo(s); os maiores:")
+            ln += [f"- {p} | {x['n']} OB | {_moeda(x['total'])}" for p, x in fora["processos"].items()]
     for i in f.get("incorporadas") or []:
         ln.append(f"INCORPORAÇÃO: o SIGA registra {i['nome']} (CNPJ {i['cnpj']}) como incorporada pelo credor {i['credor']}"
                   + (f"; a Receita a dá como baixada por incorporação em {i['baixa']}. Desde essa data a incorporadora a sucede nos direitos "

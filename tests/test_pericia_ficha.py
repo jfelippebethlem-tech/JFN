@@ -107,3 +107,51 @@ def test_credor_sem_incorporacao_ou_sem_a_data_da_receita_nao_e_dado_como_explic
     assert PF.incorporadas(_fonte_incorporada(), {"22222222000122", "11111111000111", ""}) == []
     t = "\n".join(PF.bloco({"incorporadas": PF.incorporadas(_fonte_incorporada(baixa=False), {"00873894000124"})}))
     assert "a Receita não confirma a data" in t and "divergência de credor" not in t
+
+
+def _base_com_empenho(processo_ob="SEI-080002/000546/2026", ug_nl="296100"):
+    con = sqlite3.connect(":memory:")
+    con.executescript("""
+        CREATE TABLE ob_orcamentaria_siafe(numero_ob, ug_emitente, ug_liquidante, data_emissao, valor, credor, nl, pd, processo,
+            status, status_envio, gd, tipo_regularizacao);
+        CREATE TABLE ne_siafe(numero, ug_emitente, processo, valor);
+        CREATE TABLE nl_siafe(numero, ug_emitente, ne, valor, valor_retido, status);
+        CREATE TABLE contratos_siga(sei_norm, cnpj, fornecedor);
+        INSERT INTO ne_siafe VALUES ('2026NE00018', '296100', 'SEI-080002/000996/2024', 900);
+    """)
+    con.execute("INSERT INTO nl_siafe VALUES ('2026NL00001', ?, '2026NE00018', 100, 0, 'Contabilizado')", (ug_nl,))
+    con.execute("INSERT INTO ob_orcamentaria_siafe VALUES ('2026OB00001', '296100', '296100', '10/02/2026', 100, '11222333000144', "
+                "'2026NL00001', '', ?, 'Contabilizado', 'Processado e Pago', '', '')", (processo_ob,))
+    return con
+
+
+def test_ficha_acha_o_que_foi_pago_com_o_numero_de_outro_processo(monkeypatch, tmp_path):
+    # 27/12/2026, dono: «os que tem processo com ob em outro lugar vc tem que buscar»
+    monkeypatch.setattr(FC, "FAMILIA_DB", tmp_path / "nao.db")
+    ob = PF.obs(_base_com_empenho(), "SEI-080002/000996/2024")
+    assert ob["estado"] == "INDISPONIVEL"                               # não vira pago deste processo: a OB já conta no outro
+    assert ob["pago_em_outros"] == {"via": "empenho", "total": 100.0, "n": 1, "n_processos": 1, "empenhos": ["2026NE00018"],
+                                    "processos": {"SEI-080002/000546/2026": {"n": 1, "total": 100.0}}}
+    texto = "\n".join(PF.bloco({"obs": ob}))
+    assert "vínculo contábil" in texto and "SEI-080002/000546/2026 | 1 OB | R$ 100,00" in texto
+    assert "pago_em_outros" not in PF.obs(_base_com_empenho(ug_nl="180100"), "SEI-080002/000996/2024")   # mesmo número, outra UG
+
+
+def test_ficha_vinculo_provavel_so_com_a_empresa_do_contrato():
+    con = _base_com_empenho(ug_nl="180100")
+    con.executescript("""CREATE TABLE sei_familia(processo_norm, outro, direcao, n_docs, no_acervo);
+        INSERT INTO sei_familia VALUES ('0800020009962024', 'SEI-080002/000546/2026', 'citado_por', 3, 1);
+        INSERT INTO contratos_siga VALUES ('0800020009962024', '11222333000225', 'EMPRESA');""")
+    ob = PF.obs(con, "SEI-080002/000996/2024")
+    assert ob["pago_em_outros"]["via"] == "citacao" and ob["pago_em_outros"]["total"] == 100.0
+    assert "PROVÁVEL" in "\n".join(PF.bloco({"obs": ob}))
+    con.execute("UPDATE contratos_siga SET cnpj = '99888777000100'")
+    assert "pago_em_outros" not in PF.obs(con, "SEI-080002/000996/2024")
+
+
+def test_ordem_da_fila_vale_o_que_o_empenho_pagou_em_outro_processo():
+    from compliance_agent.aplicacao.estagios.fatos import ob_paga_por_processo
+    m = ob_paga_por_processo(_base_com_empenho())
+    assert {k: v[0] for k, v in m.items()} == {"080002/546/2026": 100.0, "080002/996/2024": 100.0}
+    proprio = _base_com_empenho(processo_ob="SEI-080002/000996/2024")
+    assert ob_paga_por_processo(proprio)["080002/996/2024"][0] == 100.0                                # nunca dobra
