@@ -8,6 +8,7 @@ decodifica): nenhum texto é copiado. Processo que a VM-1 arquivou fica como est
 `ocr_motor`, e o número dele que ainda não foi conferido rebaixa o achado (`padroes/_comum.travar_ocr_ia`).
 
     python -m tools.padroes_acervo_esteira --texto ~/JFN-worker/data/sei_texto --cache ~/JFN-worker/data/sei_cache \\
+        ~/jfn-replica/manifestos/vm2 ~/jfn-replica/manifestos/vm3 \\
         --arquivo ~/jfn-replica/data/sei_arquivo --lista ~/jfn-replica/.da_esteira
 """
 from __future__ import annotations
@@ -45,13 +46,23 @@ def laterais(pasta: Path) -> dict[str, Path]:
     return {n: k[2] for n, k in out.items()}
 
 
-def montar(tag: str, texto: Path, cache: Path, destino: Path) -> int | None:
-    """Nº de documentos com texto do processo na réplica; None = sem manifesto da captura neste nó."""
-    try:
-        man = json.loads((cache / f"integra_{tag}" / "manifest.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+def documentos(tag: str, caches: list[Path]) -> list[dict] | None:
+    """Documentos do manifesto mais completo entre os caches (a captura pode ter ficado noutra máquina); None = nenhum tem."""
+    achados = []
+    for c in caches:
+        try:
+            man = json.loads((c / f"integra_{tag}" / "manifest.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        achados.append(man if isinstance(man, list) else man.get("docs") or [])
+    return max(achados, key=len, default=None)
+
+
+def montar(tag: str, texto: Path, caches: list[Path], destino: Path) -> int | None:
+    """Nº de documentos com texto do processo na réplica; None = sem manifesto da captura em nenhum dos caches."""
+    docs = documentos(tag, caches)
+    if docs is None:
         return None
-    docs = man if isinstance(man, list) else man.get("docs") or []
     lat, processo, novos = laterais(texto / tag), tag.replace("_", "/"), []
     for d in docs:
         nums, alheio = re.findall(r"\d{6,}", str(d.get("titulo") or "")), numero_do_contexto(d.get("contexto"))
@@ -79,7 +90,7 @@ def montar(tag: str, texto: Path, cache: Path, destino: Path) -> int | None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     for x in ("texto", "cache", "arquivo", "lista"):
-        ap.add_argument(f"--{x}", type=Path, required=True)
+        ap.add_argument(f"--{x}", type=Path, required=True, nargs="+" if x == "cache" else None)
     a = ap.parse_args(argv)
     antes = set(a.lista.read_text(encoding="utf-8").split()) if a.lista.exists() else set()
     da_vm1 = {p.name for p in a.arquivo.iterdir()} - antes

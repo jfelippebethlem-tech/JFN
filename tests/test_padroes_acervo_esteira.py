@@ -70,9 +70,26 @@ def test_as_tres_familias_leem_o_processo_da_esteira(tmp_path, monkeypatch, caps
     assert E.main(args) == 0 and len(PG.docs(PG.manifesto(p))) == 3
 
 
+def test_manifesto_que_ficou_em_outra_maquina(tmp_path, capsys):
+    """27/12/2026: 1.894 processos (R$ 1,3 bi pagos) tinham o texto aqui e o manifesto só na VM-2: nenhum detector os via."""
+    args, _, arq = _mundo(tmp_path)
+    aqui, vm2 = tmp_path / "sei_cache", tmp_path / "manifestos" / "vm2"
+    vm2.mkdir(parents=True)
+    (aqui / f"integra_{TAG}").rename(vm2 / f"integra_{TAG}")
+    assert E.main(args) == 0 and json.loads(capsys.readouterr().out)["sem_manifesto"] == 1
+    args.insert(args.index(str(aqui)) + 1, str(vm2))
+    assert E.main(args) == 0 and json.loads(capsys.readouterr().out)["processos"] == 1
+    # captura velha e curta neste nó não esconde a completa da outra máquina
+    curto = aqui / f"integra_{TAG}"
+    curto.mkdir()
+    (curto / "manifest.json").write_text('{"docs": [{"i": 0, "titulo": "Termo Aditivo 1 (1000001)"}]}', encoding="utf-8")
+    assert E.main(args) == 0 and json.loads((arq / TAG / "manifest.json").read_text())["total_arvore"] == 5
+
+
 def test_replica_nao_apaga_o_que_e_da_esteira_e_o_remoto_monta_antes_de_varrer():
     sync, rem = ((RAIZ / "deploy/itcampo/replica" / x).read_text(encoding="utf-8") for x in ("replica_sync.sh", "padroes_remoto.sh"))
     assert "--exclude-from" in sync and ".da_esteira" in sync
+    assert rem.index("jfn-replica/manifestos/$no") < rem.index("-m tools.padroes_acervo_esteira")
     assert rem.index("tools.padroes_acervo_esteira") < rem.index("tools.padroes_varrer --paralelo")
     # sincronizar + varrer cabem no prazo do job
     chamada = (RAIZ / "tools/padroes_no_itcampo.sh").read_text(encoding="utf-8")

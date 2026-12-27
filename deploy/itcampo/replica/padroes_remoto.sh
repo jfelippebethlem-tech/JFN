@@ -16,9 +16,16 @@ main() {
   for x in compliance.db receita_estab.db sei_arquivo sei_cache pericia_agentes padroes; do
     [ -L "$C/data/$x" ] || { [ -e "$C/data/$x" ] && mv "$C/data/$x" "$C/data/$x.local-$(date +%s)"; ln -s "$R/$x" "$C/data/$x"; }
   done
+  # manifesto da captura feita noutro nó: o texto chega aqui, o manifesto não (27/12/2026: 1.894 processos fora da varredura)
+  for no in vm2 vm3; do
+    mkdir -p ~/jfn-replica/manifestos/$no
+    timeout 600 nice -n 15 rsync -az --prune-empty-dirs --rsync-path="nice -n 19 ionice -c3 rsync" --include='integra_*/' \
+        --include='integra_*/manifest.json' --exclude='*' "$no-ts:JFN-worker/data/sei_cache/" ~/jfn-replica/manifestos/$no/ \
+        || echo "{\"ev\":\"manifestos_falhou\",\"no\":\"$no\"}"
+  done
   # processo que só a esteira leu (texto do E4/E5 em ~/JFN-worker) entra na réplica por ligação física
   ( cd "$C" && PYTHONPATH="$C" nice -n 15 ionice -c3 .venv/bin/python -m tools.padroes_acervo_esteira --texto "$B/data/sei_texto" \
-      --cache "$B/data/sei_cache" --arquivo "$R/sei_arquivo" --lista ~/jfn-replica/.da_esteira ) || echo '{"ev":"acervo_esteira_falhou"}'
+      --cache "$B/data/sei_cache" ~/jfn-replica/manifestos/vm2 ~/jfn-replica/manifestos/vm3 --arquivo "$R/sei_arquivo" --lista ~/jfn-replica/.da_esteira ) || echo '{"ev":"acervo_esteira_falhou"}'
   touch ~/jfn-replica/.marco_padroes
   local t0=$(date +%s) rc ids_arg=""
   for i in "$@"; do ids_arg="$ids_arg --id $i"; done
