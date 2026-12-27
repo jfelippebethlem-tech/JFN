@@ -260,6 +260,8 @@ class NavegadorSEI:
                 # abrir_processo já encurta a pesquisa repetida e cai na pesquisa rápida
                 if not arv and await SR.abrir_processo(pg, processo):
                     arv, via = await SR.arvore_do_fonte(pg), "fallback/arvore_do_fonte"
+                    if not arv:
+                        via = f"{via}; tela: {await self._tela(pg)}"
                 aviso, controle = None, None
                 if not arv:
                     try:
@@ -291,6 +293,24 @@ class NavegadorSEI:
         rel = {PI.chave_processo(x["texto"]) for x in r["relacionados"]}
         return PaginaArvore(docs=docs, via=AH.VIA, relacionados=sorted(k for k in rel if k and k != processo),
                             restrito=r.get("restrito"))
+
+    @staticmethod
+    async def _tela(pg) -> str:
+        """O que o SEI mostrava quando a árvore saiu vazia: nós e documentos sem link de cada quadro, ou o texto da página.
+        27/12/2026: 18 processos (16 do órgão 270) foram à quarentena após 5 tentativas com «árvore vazia» e nenhuma pista."""
+        from playwright.async_api import Error as PWError
+        out = []
+        for fr in getattr(pg, "frames", []):
+            try:
+                html = await fr.content()
+            except PWError:
+                continue
+            nos = re.findall(r'new\s+infraArvoreNo\(\s*"(\w+)"', html)
+            if nos:
+                out.append("árvore com " + ", ".join(f"{nos.count(t)} {t}" for t in sorted(set(nos))))
+            elif txt := " ".join(re.sub(r"(?s)<(script|style).*?</\1>|<[^>]+>", " ", html).split()):
+                out.append(txt[:120])
+        return " | ".join(out)[:400] or "sem quadro legível"
 
     @staticmethod
     async def _controle_positivo(SR, pg) -> bool:

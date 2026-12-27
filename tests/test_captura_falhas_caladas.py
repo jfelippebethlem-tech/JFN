@@ -127,6 +127,21 @@ def test_navegador_roda_controle_positivo_quando_nada_abre(monkeypatch):
     assert asyncio.run(A.NavegadorSEI()._arvore(PROC)).controle_positivo is False
 
 
+def test_arvore_vazia_diz_o_que_a_tela_mostrava():
+    """27/12/2026: 18 quarentenas de «árvore vazia» sem pista do que o SEI respondeu."""
+    class _Quadro:
+        def __init__(self, html):
+            self.html = html
+
+        async def content(self):
+            return self.html
+    pg = types.SimpleNamespace(frames=[
+        _Quadro('<script>var a="new"</script><p>Processo aberto</p>'),
+        _Quadro('Nos[0] = new infraArvoreNo("PROCESSO","1",null); Nos[1] = new infraArvoreNo("DOCUMENTO","2","1",null);')])
+    assert asyncio.run(A.NavegadorSEI._tela(pg)) == "Processo aberto | árvore com 1 DOCUMENTO, 1 PROCESSO"
+    assert asyncio.run(A.NavegadorSEI._tela(types.SimpleNamespace())) == "sem quadro legível"
+
+
 # ── S6 ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_exportado_corrompido_e_erro_e_nao_cai_no_manifesto(tmp_path):
     exp, arq = tmp_path / "exp", tmp_path / "arq"
