@@ -1,0 +1,19 @@
+id: cobrado_igual_a_propria_cotacao
+nome: Empresa paga serve de referência do próprio preço
+familia: carona_adesao_contratacao_direta
+origem:
+  processo: SEI-080002/021371/2026
+  caso: Mais Clean × Fundação Saúde (planilha 140826708, despacho 141552265) e Eco Rio no HEC, SEI-080002/028181/2026 (planilha 144399376)
+norma:
+  - Lei 14.133/2021 art. 23 (preço compatível com o de mercado)
+  - Decreto estadual 48.816/2023 arts. 28 a 30 (pesquisa ampla e diversificada)
+sinal: >
+  Planilha comparativa com «PESQUISA DE PREÇOS … CNPJ» por coluna e o CNPJ do credor da OB entre as referências. Forte: 3 ou
+  mais postos, todos com o cobrado igual no centavo a uma cotação, e peça que afirma «valores distintos». Médio: ao menos
+  metade dos postos igual. Fraco: a empresa é referência, com valor diferente ou poucas linhas para comparar.
+explicacoes_inocentes:
+  - "Referência tirada de contrato anterior da empresa, com o mesmo preço vigente"
+  - "Frase «valores distintos» é padrão copiado, sem má-fé"
+  - "Cobrado abaixo das outras cotações: não há sobrepreço demonstrado"
+controle_positivo: SEI-080002/021371/2026, planilha 140826708 — 9 de 9 postos iguais
+controle_negativo: SEI-080002/016299/2026, planilha 135109591 — a mesma UPA em maio, cobrado abaixo das três cotações

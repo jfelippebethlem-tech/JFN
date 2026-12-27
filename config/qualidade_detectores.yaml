@@ -4859,6 +4859,36 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.cobrado_igual_a_propria_cotacao:
+    modulo: compliance_agent/padroes/cobrado_igual_a_propria_cotacao.py
+    simbolo: varrer
+    afirma: Empresa paga é referência do próprio preço, com o cobrado igual a uma das cotações
+    fonte:
+    - data/sei_arquivo (planilha comparativa de custos e despacho do setor de preços)
+    - compliance.db/ob_orcamentaria_siafe (CNPJ do credor)
+    grava: data/padroes/cobrado_igual_a_propria_cotacao.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_cobrado_igual_a_propria_cotacao.py::test_positivo_cobrado_e_a_propria_cotacao
+    controle_negativo: tests/test_padrao_cobrado_igual_a_propria_cotacao.py::test_negativo_cobrado_menor_que_as_cotacoes
+    hipoteses_inocentes:
+    - hipotese: Referência tirada de contrato anterior da empresa, com o mesmo preço vigente
+      excluida_por: null
+    - hipotese: Frase «valores distintos» é padrão copiado, sem má-fé
+      excluida_por: null
+    - hipotese: 'Cobrado abaixo das outras cotações: não há sobrepreço demonstrado'
+      excluida_por: null
+    dominio: 'Planilha comparativa com o CNPJ de cada referência e OB do processo (compliance_agent/padroes/cobrado_igual_a_propria_cotacao.py:varrer)'
+    fp_medida: null
+    estado: ativo
+    familia: carona_adesao_contratacao_direta
+    especificacao: config/padroes/cobrado_igual_a_propria_cotacao.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.compra_fora_do_siafe:
     modulo: compliance_agent/padroes/compra_fora_do_siafe.py
     simbolo: varrer

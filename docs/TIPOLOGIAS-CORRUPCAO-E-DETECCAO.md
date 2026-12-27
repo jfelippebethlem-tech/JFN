@@ -43,7 +43,7 @@ Fontes: [TCU — Referencial (texto integral, CGU)](https://repositorio.cgu.gov.
 | Tipologia | Sinal de alerta | Dado | JFN | Onde |
 |---|---|---|:-:|---|
 | Especificação dirigida / marca | descrição casa com um só fabricante; exigência sem justificativa técnica (OCP R007) | edital, TR | ✅ | `p1_especificacao_dirigida` |
-| Orçamento de fachada | cotações do mesmo grupo, mesmas datas/formatos (R016) | SEI (mapa de preços), QSA | ✅ | `p2_cotacoes_combinadas`, `preco_de_fonte_unica_interessada` |
+| Orçamento de fachada | cotações do mesmo grupo, mesmas datas/formatos (R016) | SEI (mapa de preços), QSA | ✅ | `p2_cotacoes_combinadas`, `preco_de_fonte_unica_interessada`, `cobrado_igual_a_propria_cotacao` |
 | Sobrepreço na estimativa | preço unitário × PNCP/painel de preços (R017) | PNCP, SIGA | ✅ | `p3_sobrepreco`, `verificar_precos_pncp` |
 | Fracionamento | mesmo objeto em contratações distintas abaixo do limite (R002, R011, R055) | SIGA, SIAFE | ✅ | `p4_fracionamento` |
 | Emergência fabricada | emergência recorrente, por desídia, para o incumbente | SEI, SIGA | ✅ | `p5_emergencia_fabricada` |
