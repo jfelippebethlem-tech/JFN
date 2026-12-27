@@ -3,8 +3,9 @@
 período.
 
 ORIGEM (perícias integrais 18/11/2026, INEA): Geo Ambiental (SEI-070002/005897/2024: R$ 41,48 mi → R$ 132,70 mi),
-Cobrape (004386/2024: 12 → 52 meses, NL "Natureza 449051 - Obras e Instalações"), RJL2 (023359/2024: Parecer
-287/2023/INEA/GERCON — "a hipótese, aparentemente, não é de serviço contínuo"), Hydra (026015/2024), Lytoranea
+Cobrape (004386/2024: 12 → 52 meses, NL "Natureza 449051 - Obras e Instalações"), RJL2 (023359/2024), Monitora
+Limpa Rio (018443/2023: Parecer 337/2023/INEA/GERCON, sei:63217718 — "a hipótese, aparentemente, não é de serviço contínuo";
+o gestor atestou a continuidade, sei:63550879, e a Manifestação 1025 aceitou, sei:63707567), Hydra (026015/2024), Lytoranea
 (006459/2024), Via Expressa/Sudeste (003457/2024: 6 meses prorrogados 11 vezes, 3,8× o valor original pago).
 
 POR QUE É VÍCIO. O art. 57, II, da Lei 8.666/93 (art. 106/107 da Lei 14.133/21) permite prorrogar por iguais períodos

@@ -41,7 +41,9 @@ ID = "atesto_antes_do_periodo"
 TIT_ATESTO = re.compile(
     r"atestad[oa] de realiza|atesto|relat[oó]rio (t[eé]cnico )?(de|da comiss[aã]o de) fiscaliza|"
     r"termo de recebimento|recebimento (provis[oó]rio|definitivo)", re.I)
-TIT_NF = re.compile(r"nota[\s_]+fiscal|\bnfs|nfse|danfse|\bNF\b|fatura", re.I)
+TIT_NF = re.compile(r"nota[\s_]+fiscal|\bnfs|nfse|danfse|\bNF-?e?\b|fatura", re.I)
+# o atesto que cita a nota só pelo número: «nota fiscal nº 90» × «Anexo NFe 90 FAETEC (149249949)» (SEI-260005/008712/2026)
+_RE_NUM_NF = re.compile(r"nota fiscal\s*(?:eletr[oô]nica\s*)?(?:n\s*[º°o.]*)?\s*:?\s*(\d{1,9})\b", re.I)
 TIT_ALVO = re.compile(TIT_ATESTO.pattern + "|" + TIT_NF.pattern, re.I)
 
 _CONCESSIONARIA = re.compile(
@@ -163,8 +165,11 @@ VALE_BENEFICIO = re.compile(r"vale[- ]?(refei|alimenta)|refei[cç][oõ]es|benef[
                             r"trivale|ticket|sodexo|pluxee|alelo", re.I)
 
 
-def avaliar_atesto(texto_atesto: str, nfs: dict[str, str]) -> dict | None:
-    """Um atesto + {id SEI: texto} das NFs que ele cita → pior antecipação, ou None."""
+def avaliar_atesto(texto_atesto: str, nfs: dict[str, str], pelo_numero: dict[str, str] | None = None) -> dict | None:
+    """Um atesto + {id SEI: texto} das NFs que ele cita → pior antecipação, ou None. `pelo_numero` = notas citadas só pelo
+    número: servem para INOCENTAR (mercadoria, período fechado), nunca para acusar. O número se repete entre meses e a
+    «COMPETENCIA: MARCO/2026» do modelo da NFS-e é o mês da nota, não o período do serviço (medido 27/12/2026: ~50 avisos
+    novos no acervo, ~30 de agência de publicidade)."""
     if _CONCESSIONARIA.search(texto_atesto[:4000]) or VALE_BENEFICIO.search(texto_atesto[:6000]) \
             or VALOR_FIXO.search(texto_atesto[:6000]):
         return None
@@ -173,12 +178,15 @@ def avaliar_atesto(texto_atesto: str, nfs: dict[str, str]) -> dict | None:
         return None
     cands = [(p, "o próprio atesto") for p in periodos(texto_atesto)]
     das_nfs, fechado, mercadoria = [], False, False
-    for idsei in dict.fromkeys(_RE_IDSEI.findall(texto_atesto)):
-        t = nfs.get(idsei)
+    for idsei, t in nfs.items():
         mercadoria = mercadoria or bool(t and _NOTA_MERCADORIA.search(t[:6000]))
         if t and not _CONCESSIONARIA.search(t[:4000]):
             das_nfs += [(p, f"NF ({idsei})") for p in periodos(t)]
             fechado = fechado or any(_ciclo_fechado(t, assinado, p[1]) for p, _ in cands)
+    for t in (pelo_numero or {}).values():
+        mercadoria = mercadoria or bool(t and _NOTA_MERCADORIA.search(t[:6000]))
+        ps = periodos(t) if t and not _CONCESSIONARIA.search(t[:4000]) else []
+        fechado = fechado or bool(ps) and all(p[1] <= assinado for p in ps)
     # A nota diz o período de verdade: se todas já tinham fechado, o mês do atesto é o do pagamento ou foi digitado errado
     if das_nfs and all(p[1] <= assinado for p, _ in das_nfs):
         fechado = True
@@ -353,7 +361,10 @@ def _pasta(pasta, man, sel):
     for d in atestos:
         ta = txt(d)
         citadas = {i: txt(nfs[i]) for i in dict.fromkeys(_RE_IDSEI.findall(ta)) if i in nfs}
-        r = avaliar_atesto(ta, citadas)
+        nums = {n.lstrip("0") for n in _RE_NUM_NF.findall(ta)} - {""}
+        pelo_numero = {i: txt(n) for i, n in nfs.items() if i not in citadas
+                       and nums & {x.lstrip("0") for x in re.findall(r"\d+", _RE_IDSEI.sub("", str(n.get("titulo") or "")))}}
+        r = avaliar_atesto(ta, citadas, pelo_numero)
         if r:
             out.append({**r, "doc": C.numero_doc(d), "titulo": str(d.get("titulo") or "")[:120]})
     return ([{"tag": pasta.name, "atestos": out}] if out else []), {"atestos_lidos": len(atestos)}

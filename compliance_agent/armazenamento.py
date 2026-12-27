@@ -288,6 +288,13 @@ def nome_remoto(remoto: str) -> str | None:
     return n if n in NUVENS.get("remotos", {}) else None
 
 
+def _no_hd_de_casa(nome: str) -> dict:
+    """O acesso por ssh ao HD do it-campo, para quem está fora dele ({} = não é o caso). A rede é o Wi-Fi da casa do dono:
+    27/12/2026, «Ta usando tudo da casa», teto de 50 Mb/s para tudo; `global.bwlimit` no rclone.conf não limita nada."""
+    lote = NUVENS["remotos"].get(nome, {}).get("hash_em_lote") or {}
+    return lote if lote.get("ssh") and maquina() not in lote.get("exceto_no", []) else {}
+
+
 _MIB = 1 << 20
 
 
@@ -515,6 +522,8 @@ class Rclone:
             # o geral ANTES do específico: no rclone vale a última ocorrência. Até 25/12/2026 o pedaço de 32M do geral
             # anulava o de 512M do envio (o Drive ainda recusou com 512M naquele dia: a causa da recusa é outra)
             cmd, *resto = self.args_do_remoto(args)
+            if any(_no_hd_de_casa(n) for n in map(nome_remoto, args) if n):
+                resto += ["--bwlimit", "1M"]
             return subprocess.run([self.binario, cmd, *self.extra, *resto], capture_output=True, text=True,
                                   timeout=timeout or self.timeout)
         except subprocess.TimeoutExpired as e:
@@ -641,10 +650,9 @@ class Rclone:
         """Só os membros pedidos de um pacote .tar que mora no HD de outra máquina: o `tar` de lá lê o pacote no disco dele e
         manda um tar pequeno. 27/12/2026: cada documento lido fora do it-campo trazia o pacote inteiro (282 MB para usar
         369 KB) pelo Wi-Fi da casa do dono («Ta usando tudo da casa»). False = não deu; quem chama confere o md5 de cada um."""
-        nome = nome_remoto(remoto)
-        lote = NUVENS["remotos"].get(nome or "", {}).get("hash_em_lote") or {}
+        lote = _no_hd_de_casa(nome_remoto(remoto) or "")
         pastas = sorted({f"{n.rsplit('/', 1)[0]}/*" if "/" in n else n for n in nomes})
-        if not (remoto.endswith(".tar") and lote.get("ssh") and maquina() not in lote.get("exceto_no", []) and 0 < len(pastas) <= 20):
+        if not (remoto.endswith(".tar") and lote and 0 < len(pastas) <= 20):
             return False
         alvo = lote["raiz"].rstrip("\\") + "\\" + remoto.split(":", 1)[1].strip("/").replace("/", "\\")
         if any(re.search(r"[^\w./*\\: -]", x) for x in [alvo, *pastas]) or self._gate("baixar", remoto, 0)[1]:

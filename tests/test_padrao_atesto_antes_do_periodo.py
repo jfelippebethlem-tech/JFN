@@ -268,3 +268,15 @@ def test_mes_de_referencia_e_lido_como_periodo():
     p = A.periodos("Objeto: locação de computadores. Mês de referência – Dezembro/2026 Nota Fiscal: 15.574 A Comissão verificou")
     assert [x[1] for x in p] == [date(2026, 12, 31)]
     assert A.periodos("Mês referência: Novembro de 2026 serviços prestados")[0][1] == date(2026, 11, 30)
+
+
+def test_nota_citada_so_pelo_numero_e_achada_no_processo(monkeypatch):
+    # FAETEC × 3Structure, SEI-260005/008712/2026: compra de equipamento atestada na entrega, com o mês escrito no atesto
+    from pathlib import Path
+    ata = ("Atestamos que os serviços do mês de Dezembro2026, nota fiscal nº 90 do Contrato nº 013/2026, foram entregues. "
+           "Documento assinado eletronicamente por Fulano, Técnico, em 17/12/2026, às 13:41, conforme horário oficial de Brasília")
+    nota = {"venda": "DANFE NATUREZA DA OPERAÇÃO Venda de Mercadoria N. 90", "servico": "NFS-e número 90 locação mensal"}
+    docs = [{"i": 5, "titulo": "Atestado de Realização de Serviços 149250526"}, {"i": 4, "titulo": "Anexo NFe 90 FAETEC (149249949)"}]
+    for tipo, achados in (("venda", 0), ("servico", 1)):
+        monkeypatch.setattr(A.C, "ler", lambda pasta, man, d, teto=None, t=tipo: ata if d["i"] == 5 else nota[t])
+        assert len(A._pasta(Path("260005_008712_2026"), {"docs": docs}, docs)[0]) == achados
