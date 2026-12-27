@@ -136,3 +136,25 @@ def test_schema_de_saida_conforme_spec():
         assert campo in d
     assert d["detector"] == "C7"
     assert d["status"] in STATUS_VALIDOS
+
+
+# ───────────────────────────── suspensão judicial da atividade (27/12/2026) ───────────────────
+
+_CPP = "CÓDIGO DE PROCESSO PENAL - ART. 319, VI - SUSPENSÃO DO EXERCÍCIO DE FUNÇÃO PÚBLICA OU DE ATIVIDADE"
+_INTERD = "Suspensão/Interdição das atividades sem prazo determinado"
+
+
+def test_atividade_suspensa_por_juiz_criminal_e_forte_sem_afirmar_vedacao():
+    """Caso-guia: apostila assinada em 17/09/2026 com entidade suspensa pelo STF desde 09/07/2026."""
+    s = {**_s(_INTERD, "2026-07-09"), "fundamentacao": _CPP}
+    res = C7SancionadaContratada().avaliar({**_P, "data_referencia": "2026-09-17", "sancoes": [s]})
+    assert res.score == ANCORAS["forte"] and res.valores["teste_objetivo"] == "nao_aferivel"
+    assert "ordem judicial" in res.evidencia[0]
+    antes = C7SancionadaContratada().avaliar({**_P, "data_referencia": "2026-07-08", "sancoes": [s]})
+    assert antes.status == "descartado"
+
+
+def test_interdicao_sem_ordem_criminal_continua_media():
+    s = {**_s(_INTERD, "2026-07-09"), "fundamentacao": "LEI 12846 - ART. 19, II"}
+    res = C7SancionadaContratada().avaliar({**_P, "data_referencia": "2026-09-17", "sancoes": [s]})
+    assert res.score == ANCORAS["medio"] and "NÃO impeditiva" in res.evidencia[0]

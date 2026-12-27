@@ -30,6 +30,7 @@ suspensão de outro órgão) é risco reputacional: 'medio', teste_objetivo='for
 Régua (âncoras no CÓDIGO):
   • sanção IMPEDITIVA vigente na data e que ALCANÇA o comprador ... 'critico' (1.0), teste_objetivo='violado'
   • sanção IMPEDITIVA vigente que NÃO alcança o comprador ......... 'medio' (0.6), teste_objetivo='fora_da_abrangencia'
+  • atividade suspensa por juiz criminal (CPP 319, VI)  'forte', teste_objetivo='nao_aferivel' (27/12/2026, CPASC)
   • sanção NÃO-impeditiva (multa etc.) vigente ... 'medio' (0.6)
   • sanções existem mas nenhuma vigente na data .. descartado (histórico ≠ vedação atual)
   • sem data de referência ou lista ausente ...... nao_avaliavel (INDISPONÍVEL ≠ 0)
@@ -59,6 +60,14 @@ def _eh_impeditiva(categoria: str) -> bool:
     if "interdição" in c or "interdicao" in c:
         return False
     return any(t in c for t in _IMPEDITIVAS)
+
+
+def _suspensao_judicial(sancao: dict) -> bool:
+    """Juiz criminal suspendeu a atividade econômica (CPP art. 319, VI). Não é a interdição sanitária/ambiental: a
+    entidade fica sem poder atuar. O alcance exato está na ordem, por isso nunca 'violado' só pelo cadastro."""
+    f = (sancao.get("fundamentacao") or "").lower()
+    c = (sancao.get("categoria") or "").lower()
+    return "interdi" in c and "processo penal" in f and "319" in f
 
 
 def montar_ctx_sancoes(con: sqlite3.Connection, cnpj: str) -> list[dict]:
@@ -176,6 +185,19 @@ class C7SancionadaContratada(Detector):
                 f"{s.get('cadastro')}: '{s.get('categoria')}' vigente em {data} "
                 f"({s.get('data_inicio')} → {s.get('data_fim') or 'sem prazo'}; "
                 f"órgão sancionador: {s.get('orgao') or '?'}) — Lei 14.133/2021 art. 156 §§4º-5º"
+                + nota_origem
+            )]
+            return res
+
+        judicial = [x for x in vigentes if _suspensao_judicial(x)]
+        if judicial:
+            s = judicial[0]
+            res.score = ancora("medio" if origem else "forte")
+            res.status = "confirmado"
+            res.valores["teste_objetivo"] = "nao_aferivel"
+            res.evidencia = [(
+                f"{s.get('cadastro')}: atividade suspensa por ordem judicial (CPP art. 319, VI) vigente em {data} "
+                f"(desde {s.get('data_inicio')}; {s.get('orgao') or '?'}) — ler a ordem para saber o que ela alcança"
                 + nota_origem
             )]
             return res
