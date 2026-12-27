@@ -120,7 +120,7 @@ def enfileirar(con, tipo: str, chave: str, payload: Mapping | None = None, prior
                reabrir: bool = False) -> int | None:
     """Põe o job na fila. Idempotente pela `chave`: já existindo, não cria outro e devolve None.
     `reabrir=True` (propagação: a fonte sujou de novo) devolve à fila um job JÁ TERMINADO em feito/falhou_efeito,
-    zerando as tentativas; job em fila ou reservado fica como está (quem chama decide o que fazer — ver
+    zerando as tentativas; job em fila ou reservado fica como está, salvo a prioridade ≤ 30, que passa à frente (quem chama decide o que fazer — ver
     planejador.propagar_eventos) e quarentena só sai por gente. `atraso_s` = debounce."""
     recursos = list(recursos) if recursos else ["cpu_leve"]
     if tipo == "arvore":            # a porta por onde o número vai ao SEI; as etapas seguintes nascem dela
@@ -133,7 +133,8 @@ def enfileirar(con, tipo: str, chave: str, payload: Mapping | None = None, prior
         payload, chave = {**(payload or {}), "processo": numero}, f"arvore:{numero}" if chave == f"arvore:{bruto}" else chave
     conflito = ("DO UPDATE SET estado = 'fila', tentativas = 0, payload = EXCLUDED.payload, "
                 "disponivel_em = EXCLUDED.disponivel_em, erro_tipo = NULL, erro_resumo = NULL, efeito = NULL, "
-                "dono = NULL, prazo = NULL, concluido_em = NULL, correlation_id = EXCLUDED.correlation_id "
+                "dono = NULL, prazo = NULL, concluido_em = NULL, correlation_id = EXCLUDED.correlation_id, "
+                "prioridade = LEAST(jobs.prioridade, EXCLUDED.prioridade) "
                 "WHERE jobs.estado IN ('feito', 'falhou_efeito')") if reabrir else "DO NOTHING"
     proc = (payload or {}).get("processo") if tipo in HERDA_DO_PROCESSO and prioridade > PASSADO_A_FRENTE else None
     if proc and (m := con.execute("SELECT prioridade FROM jobs WHERE chave = %s AND prioridade <= %s",
@@ -152,6 +153,11 @@ def enfileirar(con, tipo: str, chave: str, payload: Mapping | None = None, prior
         (tipo, chave, json.dumps(dict(payload or {})), prioridade, recursos,
          json.dumps(dict(volta)) if volta is not None else None, no_preferido, correlation_id, max_tentativas,
          float(atraso_s))).fetchone()
+    if r is None and prioridade <= PASSADO_A_FRENTE:
+        # 27/12/2026: pedir à frente um processo que JÁ esperava não fazia nada, e calado: 21 capturas pedidas com 1 ficaram em
+        # 44–50, atrás de 26 mil. SKIP LOCKED: quem está sendo reservado agora não precisa subir, e esperar por ele daria impasse
+        con.execute("UPDATE jobs SET prioridade = %s WHERE id IN (SELECT id FROM jobs WHERE chave = %s AND estado = 'fila' "
+                    "AND prioridade > %s FOR UPDATE SKIP LOCKED)", (prioridade, chave, prioridade))
     return r[0] if r else None
 
 

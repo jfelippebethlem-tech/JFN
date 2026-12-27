@@ -46,6 +46,24 @@ def test_idempotencia_por_chave(con):
     assert con.execute("SELECT count(*), max(payload->>'v') FROM jobs").fetchone() == (1, "1")
 
 
+def test_pedido_a_frente_vale_para_quem_ja_esperava_e_para_o_reaberto(con):
+    """27/12/2026: 21 capturas pedidas com prioridade 1 ficaram em 44–50, sem aviso, porque já estavam na fila."""
+    def pr(chave):
+        return con.execute("SELECT prioridade FROM jobs WHERE chave = %s", (chave,)).fetchone()[0]
+    fila.enfileirar(con, "eco", "eco:f", prioridade=50)
+    assert fila.enfileirar(con, "eco", "eco:f", prioridade=1, reabrir=True) is None and pr("eco:f") == 1
+    fila.enfileirar(con, "eco", "eco:f", prioridade=50, reabrir=True)
+    assert pr("eco:f") == 1                                           # o pedido automático não rebaixa
+    fila.enfileirar(con, "eco", "eco:g", prioridade=50)
+    fila.enfileirar(con, "eco", "eco:g", prioridade=46)
+    assert pr("eco:g") == 50                                          # só o passado à frente (≤ 30) mexe em quem espera
+    j = fila.reservar(con, "vm1", {"cpu_leve": 1})
+    assert j.chave == "eco:f" and fila.enfileirar(con, "eco", "eco:f", prioridade=0) is None and pr("eco:f") == 1
+    assert fila.concluir(con, j.ficha, OK) == "feito"
+    con.execute("UPDATE jobs SET prioridade = 50 WHERE chave = 'eco:f'")
+    assert fila.enfileirar(con, "eco", "eco:f", prioridade=1, reabrir=True) == j.id and pr("eco:f") == 1
+
+
 def test_tres_workers_mil_jobs_zero_duplicado_zero_perdido(con, esquema_tmp):
     with con.cursor() as cur:
         cur.executemany("INSERT INTO jobs(tipo, chave) VALUES ('x', %s)", [(f"x:{i}",) for i in range(1000)])
