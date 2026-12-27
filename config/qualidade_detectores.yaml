@@ -4972,13 +4972,22 @@ detectores:
     - hipotese: A mesma empresa cotou em duas datas
       excluida_por: null
     dominio: 'Mapa de preços com 3 ou mais colunas de unitário e total (compliance_agent/padroes/cotacoes_diferenca_fixa.py:varrer)'
-    fp_medida: null
+    fp_medida:
+      data: '2026-12-27'
+      amostra: 'os 43 achados da rodada de 27/12 na réplica; 19 são o mesmo jogo de cotações da manutenção (2 planilhas lidas) e os outros 24 lidos um a um'
+      taxa: '5 falsos em 43 (4 laboratórios: tabela SUS × multiplicador, agora «fraco»; Jesban 024585/2026: só par dia/noite) e 3 indeterminados (015637/2026, 010092/2024, 270057/000581/2022)'
+      fonte_primaria: 'mapa de preços nos autos (SEI), texto extraído'
+      onde: '~/vault/aprendizados/fp-medida-item-acima-cotacoes-2026-12-27.md'
+      n: 43
+      falsos: 5
+      estratificada: false
+      cobertura: null
     estado: ativo
     familia: carona_adesao_contratacao_direta
     especificacao: config/padroes/cotacoes_diferenca_fixa.yaml
-    tier: 3
-    tier_motivo: sem_medida
-    fp_ic95: null
+    tier: 2
+    tier_motivo: amostra_nao_estratificada; cobertura_desconhecida
+    fp_ic95: [0.0507, 0.2448]
     manchete_efetiva: false
   padrao.despesa_estranha_ao_objeto:
     modulo: compliance_agent/padroes/despesa_estranha_ao_objeto.py

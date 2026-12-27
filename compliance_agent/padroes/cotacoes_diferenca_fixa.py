@@ -45,6 +45,7 @@ _NUM = re.compile(r"(?<![\d.,/-])(?:\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,3}(?:,\d{3})+
 _MEDICAO = re.compile(r"medi[çc][ãa]o|per[ií]odo ?:|acumulad", re.I)
 _INDICE = re.compile(r"\bIPCA\b|\bINPC\b|\bIGP-?M\b|\breajust|\bcorrigid|\batualizad[oa]s? (?:pel|monet)|\bBDI\b|\bEMOP\b|\bSINAPI\b"
                      r"|ap[óo]s\s+(?:o\s+)?desconto|diferen[çc]a\s+unit[áa]ria", re.I)
+_LABORATORIO = re.compile(r"\blaborat[óo]rio", re.I)
 _CNPJ = re.compile(r"(\d{2}\.?\d{3}\.?\d{3})/?(\d{4})-?(\d{2})(?!\d)")
 
 
@@ -130,6 +131,19 @@ def escada(linhas: list[list[float]]) -> dict | None:
     return {"itens": len(trios), "repetidos": n, "escada": (a, b)}
 
 
+def tabela_comum(linhas: list[list[float]], coluna: int) -> bool:
+    """Outras 3 colunas ou mais também são múltiplos da `coluna`: laboratório cota tabela SUS × multiplicador (080002/026574/2026:
+    glicose 1,85 e hemograma 4,11 × 2,683), e a proporção entre as propostas vem da tabela, não de cópia."""
+    n = 0
+    for c in range(len(linhas[0])):
+        pares = [(x[coluna], x[c]) for x in linhas if min(x[coluna], x[c]) >= 5]
+        if c == coluna or len(pares) < MIN_ITENS:
+            continue
+        k = median(y / x for x, y in pares)
+        n += sum(abs(x * k - y) <= 0.03 + 0.002 * y for x, y in pares) >= 0.8 * len(pares)
+    return n >= 3
+
+
 def espelhadas(texto: str) -> dict | None:
     """A melhor prova do mapa: diferença fixa em reais ou, se ela não gradua, proporção fixa ou escada. None = nada comparável."""
     if _MEDICAO.search(texto[:1500]):
@@ -140,13 +154,20 @@ def espelhadas(texto: str) -> dict | None:
         return r
     if _INDICE.search(texto):
         return r
-    return next((f for f in (proporcional(m), escada(m)) if f and graduar(f["itens"], f["repetidos"])), r)
+    f = next((f for f in (proporcional(m), escada(m)) if f and graduar(f["itens"], f["repetidos"])), r)
+    if f and "fator" in f and _LABORATORIO.search(texto) and tabela_comum(m, f["colunas"][0] - 1):
+        f["tabela_comum"] = True
+    return f
 
 
 def graduar(itens: int, repetidos: int) -> str | None:
     if itens >= 8 and repetidos >= 0.8 * itens:
         return "forte"
     return "medio" if itens >= MIN_ITENS and repetidos >= 0.6 * itens else None
+
+
+def grau(r: dict) -> str | None:
+    return "fraco" if r.get("tabela_comum") else graduar(r["itens"], r["repetidos"])
 
 
 def _do_processo(pasta, man, sel) -> tuple[list[dict], dict]:
@@ -177,11 +198,13 @@ def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
                 f"+{100 * (d - 1):.1f}%".replace(".", ",") for d in b["escada"]) + f") em {b['repetidos']} de {b['itens']} itens")
         elif "fator" in b:
             como = f"pela mesma proporção (× {b['fator']:.4f})".replace(".", ",") + f" em {b['repetidos']} de {b['itens']} itens"
+            if b.get("tabela_comum"):
+                como += "; as demais cotações também são múltiplos fixos entre si, o que se explica por desconto sobre a tabela SUS"
         else:
             difs = "; ".join(f"R$ {d:+.2f} em {n}".replace(".", ",") for d, n in b["diferencas"][:6])
             como = f"por valor fixo em reais em {b['repetidos']} de {b['itens']} itens ({difs})"
         achados.append({
-            "processo": b["processo"], "grau": graduar(b["itens"], b["repetidos"]), "valor_pago_ob": C.pago(ob),
+            "processo": b["processo"], "grau": grau(b), "valor_pago_ob": C.pago(ob),
             "credor": C.credores(ob), "itens": b["itens"], "itens_repetidos": b["repetidos"], "cnpjs_no_mapa": b["cnpjs"],
             "prova": f"mapa de preços {b['doc']}: " + (
                 como if "escada" in b else f"as colunas de preço {b['colunas'][0]} e {b['colunas'][1]} diferem {como}"),

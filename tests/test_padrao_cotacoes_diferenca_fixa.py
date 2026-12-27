@@ -158,3 +158,26 @@ def test_prova_da_escada_diz_os_dois_degraus(monkeypatch):
     monkeypatch.setattr(P.C, "con_ro", lambda: __import__("sqlite3").connect(":memory:"))
     a, = P.varrer()["achados"]
     assert a["grau"] == "forte" and "9 de 9 itens" in a["prova"] and "+5,0% e +8,0%" in a["prova"]
+
+
+_SUS = (4.11, 1.85, 3.70, 15.24, 15.65, 12.54, 10.15, 8.96, 9.25, 13.35)
+
+
+def _mapa_sus(fatores, rodape):
+    linhas = []
+    for k, sus in enumerate(_SUS):
+        q = 37 + k
+        us = [round(sus * 10 * f, 2) for f in fatores]
+        linhas.append(f"EXAME CLINICO {q} " + " ".join(f"R$ {u:.2f} R$ {u * q:.2f}".replace(".", ",") for u in us))
+    return " ".join(linhas) + " FIM " + rodape
+
+
+def test_laboratorio_multiplo_da_tabela_sus_fica_fraco():
+    # SEI-080002/026574/2026, planilha 142287066: todas as cotações são tabela SUS × multiplicador
+    r = P.espelhadas(_mapa_sus((2.683, 2.656, 1.8156, 2.6965), "LABORATÓRIO PALMAR"))
+    assert r["tabela_comum"] and P.grau(r) == "fraco"
+
+
+def test_proporcao_fora_de_laboratorio_mantem_o_grau():
+    r = P.espelhadas(_mapa_sus((2.683, 2.656, 1.8156, 2.6965), "SERVIÇO DE APOIO"))
+    assert not r.get("tabela_comum") and P.grau(r) == "forte"
