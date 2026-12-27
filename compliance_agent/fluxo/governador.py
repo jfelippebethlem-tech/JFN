@@ -82,6 +82,9 @@ MEM_FULL_MATAR = 5.0
 # coisa (brain-index fora do motor, reclaim de cache): o governador para de reservar pesado, não mata.
 MEM_DISP_MATAR_PCT = 20.0
 DISCO_MIN_PCT = 10.0
+# 27/12/2026: a VM-2 (onde mora o PG) foi a 1,3% livre com o freio ligado: `texto` é cpu_leve, não era freado, e cada um
+# trazia a pasta inteira da captura. Abaixo disto só trabalha quem libera disco e quem não escreve arquivo.
+DISCO_CRITICO_PCT = 6.0
 # 16/12/2026 (medido no it-campo): 8 confirmar_ocr com 0,9–1,8 GB cada (~11 GB) deixavam 3 GB livres no WSL e 0,2 GB
 # no Windows com o PSI ainda em folga (o kernel recupera cache antes de a pressão aparecer) — o governador seguia
 # lançando pesado até a memória acabar. A admissão olha também a memória DISPONÍVEL: abaixo de MEM_DISP_PESADO_PCT não
@@ -328,7 +331,8 @@ def decidir(m: Medida, base: Mapping[str, int], ocupados: Mapping[str, int] | No
             livres[r] = 0
     if m.disco_livre_pct < DISCO_MIN_PCT:
         motivos.append(f"disco livre {m.disco_livre_pct:.0f}% < {DISCO_MIN_PCT:.0f}%")
-        for r in (PESADOS - libera_disco) & livres.keys():
+        fecha = PESADOS if m.disco_livre_pct >= DISCO_CRITICO_PCT else livres.keys() - SEM_CPU
+        for r in (fecha - libera_disco) & livres.keys():
             livres[r] = 0
     acao = None
     if m.mem_full > MEM_FULL_MATAR and m.mem_disp_pct and m.mem_disp_pct >= MEM_DISP_MATAR_PCT:

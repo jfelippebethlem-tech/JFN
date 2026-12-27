@@ -287,3 +287,10 @@ def test_rotina_que_so_comanda_outra_maquina_nao_disputa_a_vaga_pesada():
     assert set().union(*G.SLOTS_INICIAIS.values()) <= set(LIMITES)                          # toda vaga tem teto de memória
     livres = G.decidir(G.Medida(cpu_some=50.0), G.SLOTS_INICIAIS["vm1"]).livres             # máquina sem folga
     assert livres["remoto"] == 1 and livres["cpu_pesado"] == 0
+
+
+def test_disco_critico_so_deixa_quem_libera_disco():
+    """27/12/2026: VM-2 a 1,3% livre com `texto` (cpu_leve) trazendo pastas; a 8% o leve ainda entra."""
+    d = G.decidir(G.Medida(cpu_some=10, disco_livre_pct=4), BASE)
+    assert d.livres["cpu_leve"] == 0 and d.livres["disco"] == 1 and d.livres["llm"] == 3
+    assert G.decidir(G.Medida(cpu_some=10, disco_livre_pct=8), BASE).livres["cpu_leve"] == 2

@@ -112,7 +112,7 @@ def sha256_arquivo(p: Path) -> str:
     return h.hexdigest()
 
 
-def candidatos(cache: Path, agora: float | None = None):
+def candidatos(cache: Path, idade_s: float | None = None, agora: float | None = None):
     agora = agora or time.time()
     arqs = []
     # 16/12/2026: o HTML da captura (documento interno do SEI) também vinha com a pasta inteira — 16.256 (3,14 GB)
@@ -122,7 +122,7 @@ def candidatos(cache: Path, agora: float | None = None):
             st = p.stat()
         except OSError:
             continue
-        if p.is_symlink() or agora - st.st_mtime < IDADE_MIN_S:
+        if p.is_symlink() or agora - st.st_mtime < (IDADE_MIN_S if idade_s is None else idade_s):
             continue
         arqs.append((st.st_mtime, st.st_size, p))
     return sorted(arqs)                     # o mais antigo primeiro
@@ -149,7 +149,7 @@ def rodar(con, cache: Path, aplicar: bool, ate_pct: float | None, diario: Path =
     carencia = min(IDADE_MIN_S, IDADE_TRAZIDA_APERTADO_S) if pct(cache) >= DISCO_APERTADO_PCT else IDADE_MIN_S
     diario.parent.mkdir(parents=True, exist_ok=True)
     with open(diario, "a", encoding="utf-8") as log:
-        for mtime, tam, p in candidatos(cache):
+        for mtime, tam, p in candidatos(cache, carencia):
             if aplicar and ate_pct is not None and r["vistos"] % 200 == 0 and pct(cache) <= ate_pct:
                 break
             r["vistos"] += 1
@@ -164,7 +164,10 @@ def rodar(con, cache: Path, aplicar: bool, ate_pct: float | None, diario: Path =
                     r["trazidas_sem_registro"] += 1
             if sha is not None:                   # cópia trazida de outro nó: o original segue na origem (índice)
                 # a idade é a da CHEGADA a este disco (ctime): o rsync preserva o mtime da captura na origem
-                if time.time() - p.stat().st_ctime < carencia:
+                try:
+                    if time.time() - p.stat().st_ctime < carencia:
+                        continue
+                except FileNotFoundError:         # 27/12/2026: o arquivamento tirou o arquivo no meio e derrubava a rodada
                     continue
                 r["trazidas"] += 1
                 r["bytes"] += tam
@@ -172,9 +175,11 @@ def rodar(con, cache: Path, aplicar: bool, ate_pct: float | None, diario: Path =
                     log.write(json.dumps({"em": time.strftime("%Y-%m-%d %H:%M:%S"), "arquivo": str(p), "sha256": sha,
                                           "bytes": tam, "copia": "origem (binario_onde e3)"}, ensure_ascii=False) + "\n")
                     log.flush()
-                    p.unlink()
+                    p.unlink(missing_ok=True)
                     BO.esquecer(con_bo, sha, no, p.resolve())
                     r["apagados"] += 1
+                continue
+            if time.time() - mtime < IDADE_MIN_S:  # o que não é cópia trazida segue com a carência inteira
                 continue
             if tam not in tamanhos:
                 r["sem_copia"] += 1
@@ -193,7 +198,7 @@ def rodar(con, cache: Path, aplicar: bool, ate_pct: float | None, diario: Path =
                 log.write(json.dumps({"em": time.strftime("%Y-%m-%d %H:%M:%S"), "arquivo": str(p), "md5": md5,
                                       "bytes": tam, "copia": chave}, ensure_ascii=False) + "\n")
                 log.flush()
-                p.unlink()
+                p.unlink(missing_ok=True)
                 if memo is not None:
                     with memo:
                         memo.execute("DELETE FROM md5 WHERE caminho = ?", (str(p),))

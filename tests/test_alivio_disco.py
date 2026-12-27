@@ -130,8 +130,25 @@ def test_disco_apertado_encurta_a_carencia_so_da_copia_trazida(tmp_path, monkeyp
     kw = dict(aplicar=True, ate_pct=None, diario=tmp_path / "d.jsonl", trazida={str(trazida.resolve()): "s" * 64}, no="vm2")
     AD.rodar(_Con([]), cache, pct=lambda _: 60.0, **kw)
     assert trazida.exists()
-    AD.rodar(_Con([]), cache, pct=lambda _: 95.0, **kw)
-    assert not trazida.exists() and propria.exists()
+    r = AD.rodar(_Con([]), cache, pct=lambda _: 95.0, **kw)
+    assert not trazida.exists() and propria.exists() and r["sem_copia"] == 0          # a própria nem é examinada
+    recente = _pdf(cache / "integra_x", "c.pdf", b"baixada agora", idade_h=2)         # rclone/tar gravam a data da chegada
+    AD.rodar(_Con([]), cache, pct=lambda _: 95.0, **{**kw, "trazida": {str(recente.resolve()): "s" * 64}})
+    assert not recente.exists() and propria.exists()
+
+
+def test_arquivo_que_some_no_meio_nao_derruba_a_rodada(tmp_path, monkeypatch):
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    cache = tmp_path / "sei_cache"
+    some, fica = _pdf(cache / "integra_a", "a.pdf", b"some", idade_h=48), _pdf(cache / "integra_b", "b.pdf", b"sai", idade_h=30)
+    monkeypatch.setattr(BO, "esquecer", lambda *a: None)
+    monkeypatch.setattr(AD, "IDADE_MIN_S", 0)
+    lista = AD.candidatos(cache)
+    some.unlink()
+    monkeypatch.setattr(AD, "candidatos", lambda *a, **k: lista)
+    r = AD.rodar(_Con([]), cache, aplicar=True, ate_pct=None, diario=tmp_path / "d.jsonl", no="vm2",
+                 trazida={str(some.resolve()): "s" * 64, str(fica.resolve()): "f" * 64})
+    assert r["apagados"] == 1 and not fica.exists()
 
 
 def test_copia_trazida_sem_registro_sai_so_com_o_mesmo_conteudo_do_original(tmp_path, monkeypatch):
