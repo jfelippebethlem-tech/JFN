@@ -31,3 +31,17 @@ def test_adianta_so_fatos_e_nunca_atrasa(con):
     assert dict(con.execute("SELECT chave, prioridade FROM jobs").fetchall()) == {
         "fatos:A": 13, "fatos:URGENTE": 1, "fatos:FOLHA": 20, "periciar:A": 36}
     assert P.adiantar_fatos(con, {"A": 30e6}, lambda p: p) == 0
+
+
+@precisa_pg
+def test_o_texto_que_falta_sobe_junto(con):
+    fila.enfileirar(con, "fatos", "fatos:A", {"processo": "A"}, prioridade=13)
+    fila.enfileirar(con, "fatos", "fatos:B", {"processo": "B"}, prioridade=45)
+    for proc, n in (("A", 3), ("B", 2)):
+        for i in range(n):
+            fila.enfileirar(con, "texto", f"texto:{proc}:{i}", {"processo": proc}, prioridade=59)
+    fila.enfileirar(con, "arquivar", "arquivar:A", {"processo": "A"}, prioridade=59)
+    assert P.adiantar_o_que_falta(con) == 3
+    assert sorted(con.execute("SELECT chave, prioridade FROM jobs WHERE tipo <> 'fatos'").fetchall()) == [
+        ("arquivar:A", 59), ("texto:A:0", 28), ("texto:A:1", 28), ("texto:A:2", 28), ("texto:B:0", 59), ("texto:B:1", 59)]
+    assert P.adiantar_o_que_falta(con) == 0

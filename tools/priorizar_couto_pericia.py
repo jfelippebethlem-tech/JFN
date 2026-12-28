@@ -122,6 +122,27 @@ def adiantar_fatos(con, contratados, chave) -> int:
     return n
 
 
+FALTA_POUCO = ((20, 28), (100, 31), (500, 32))      # textos e páginas que faltam ao processo → prioridade do que falta
+_SQL_MONTANTE = """WITH f AS MATERIALIZED (SELECT DISTINCT payload->>'processo' AS p FROM jobs WHERE tipo = 'fatos' AND estado = 'fila'
+        AND prioridade <= %(topo)s),
+    g AS MATERIALIZED (SELECT f.p, count(*) n FROM f JOIN jobs j ON j.payload->>'processo' = f.p WHERE j.estado = 'fila'
+        AND j.tipo = ANY(%(tipos)s) GROUP BY 1 HAVING count(*) BETWEEN %(de)s AND %(ate)s),
+    l AS (SELECT j.id FROM g JOIN jobs j ON j.payload->>'processo' = g.p WHERE j.estado = 'fila' AND j.tipo = ANY(%(tipos)s)
+        AND j.prioridade > %(pr)s ORDER BY j.id FOR UPDATE OF j SKIP LOCKED)
+    UPDATE jobs SET prioridade = %(pr)s WHERE id IN (SELECT id FROM l)"""
+
+
+def adiantar_o_que_falta(con) -> int:
+    """28/12/2026: 154 leituras da frente voltaram da porta porque o texto delas estava no fim de 800 mil. O que falta ao processo
+    adiantado sobe junto, primeiro o de quem falta pouco; acima de 500 peças espera a vez."""
+    n, de = 0, 1
+    for ate, pr in FALTA_POUCO:
+        with con.transaction():
+            n += con.execute(_SQL_MONTANTE, {"topo": FAIXAS_FATOS[-1][1], "tipos": list(MONTANTE), "de": de, "ate": ate, "pr": pr}).rowcount
+        de = ate + 1
+    return n
+
+
 def reordenar(con, ids: list[int], base) -> int:
     """Grava a ordem de `ids`. Só mexe no que consegue travar AGORA, em ordem de id: quem está preso por outro processo fica
     para a próxima rodada. 26/12/2026: esperar pela trava dava impasse com a reserva e o `priorizar_urgentes` (15 rodadas perdidas)."""
@@ -154,6 +175,7 @@ def main(argv: list[str] | None = None) -> int:
         sinal = tac | {r[0] for r in con.execute(_SQL_INDICIO)}
         if a.aplicar:
             print(f"fatos: {adiantar_fatos(con, contratados, lambda p: _chave(p, inv))} com R$ 1 mi ou mais pago a contratado passam à frente")
+            print(f"texto e OCR: {adiantar_o_que_falta(con)} peças que faltam a esses processos passam à frente")
         for tipo in TIPOS + MONTANTE:
             so_da_pericia = tipo in MONTANTE
             rs = con.execute("SELECT id, payload->>'processo', disponivel_em FROM jobs j WHERE tipo = %s AND estado = 'fila' "
