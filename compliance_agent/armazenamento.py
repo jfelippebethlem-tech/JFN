@@ -232,6 +232,7 @@ CREATE TABLE IF NOT EXISTS membros(
 CREATE INDEX IF NOT EXISTS ix_membros_caminho ON membros(caminho);
 CREATE INDEX IF NOT EXISTS ix_membros_processo ON membros(processo);
 CREATE INDEX IF NOT EXISTS ix_membros_md5 ON membros(md5, bytes);
+CREATE INDEX IF NOT EXISTS ix_membros_chave ON membros(chave);
 CREATE TABLE IF NOT EXISTS copias(
   chave TEXT, destino TEXT, url TEXT, status TEXT, hash_tipo TEXT, hash TEXT, bytes INTEGER,
   enviado_em TEXT, conferido_em TEXT, ciclo_conferido TEXT, detalhe TEXT, PRIMARY KEY(chave, destino));

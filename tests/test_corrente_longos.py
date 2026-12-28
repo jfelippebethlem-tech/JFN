@@ -42,3 +42,15 @@ def test_estagio_leve_nao_abre_conexao_e_banco_fora_nao_derruba(monkeypatch):
 def test_so_o_estagio_longo_ganha_prazo_longo():
     assert set(C.LONGOS) <= set(C.TIPOS) and "texto" not in C.LONGOS
     assert min(C.LONGOS.values()) > C.PRESO_S > C.RENOVAR_S
+
+
+def test_corrente_oferece_todos_os_recursos_do_estagio(monkeypatch):
+    """28/12/2026: a conferência do OCR pede dois recursos; a corrente oferecia só o 1º e saía em 9 s com 25 mil prontos."""
+    pedidos = []
+    monkeypatch.setattr(C.fila, "conectar", lambda *a: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(C, "contido", lambda con, no: False)
+    monkeypatch.setattr(C.fila, "reservar_lote", lambda con, no, livres, *a, **k: pedidos.append(dict(livres)) or [])
+    for tipo in C.TIPOS:
+        C.trabalhar(tipo, "itcampo", time.time() + 5)
+        assert set(pedidos[-1]) == set(C.estagio_de(tipo).recursos) and min(pedidos[-1].values()) >= 1
+    assert len(C.estagio_de("confirmar_ocr").recursos) == 2

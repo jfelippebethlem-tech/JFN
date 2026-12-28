@@ -102,7 +102,7 @@ def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None
     """Laço de um trabalhador até `ate` (time.time). Fila vazia encerra. `pacote` = quantos `arquivar` saem juntos num tar
     (`estagios.arquivar_pacote`); `max_pacotes` encerra depois de tantos (ensaio)."""
     conta: dict[str, int] = {}
-    recurso = estagio_de(tipo).recursos[0]
+    recursos = estagio_de(tipo).recursos          # TODOS: a conferência do OCR pede dois e, só com o 1º, a reserva vinha vazia
     con = fila.conectar(dsn, esquema)
     try:
         while time.time() < ate:
@@ -113,7 +113,7 @@ def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None
                 time.sleep(esperar_s)
                 continue
             n = pacote or (LOTE_LONGO if tipo in LONGOS else fila.LOTE_MAX)
-            jobs = fila.reservar_lote(con, no, {recurso: n}, PRAZO_S, tipos=[tipo], liberacao=True, maximo=n)
+            jobs = fila.reservar_lote(con, no, dict.fromkeys(recursos, n), PRAZO_S, tipos=[tipo], liberacao=True, maximo=n)
             if not jobs:
                 break
             if pacote:
