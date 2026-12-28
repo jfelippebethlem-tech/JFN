@@ -49,7 +49,7 @@ _NUVENS = Path(__file__).resolve().parents[2] / "config" / "armazenamento_nuvens
 @dataclass(frozen=True)
 class Chave:
     env: str
-    tipo: str                       # bool | pct | vagas | remoto
+    tipo: str                       # bool | pct | vagas | remoto | tarefas
     padrao: str | None              # None = quem consome decide (arquivo, tabela por nó, principal da config)
     descricao: str
 
@@ -57,6 +57,9 @@ class Chave:
 CHAVES: dict[str, Chave] = {
     "sem_assinatura": Chave("JFN_SEM_ASSINATURA", "bool", "0",
                             "fluxo sem a assinatura do Claude (dono 2/12) — llm/porta_assinatura.sem_assinatura"),
+    "assinatura_so_para": Chave("JFN_ASSINATURA_SO_PARA", "tarefas", None,
+                                "com sem_assinatura=1, as únicas tarefas de IA que ainda usam a assinatura, separadas por vírgula "
+                                "(dono 28/12: a leitura de fatos sim, a perícia não); sem valor = nenhuma"),
     "opus_fora_pericia": Chave("JFN_OPUS_FORA_PERICIA", "bool", "0",
                                "Opus fora da perícia e da conferência (dono 30/11) — llm/porta_assinatura.opus_fora"),
     "destino_reobtivel": Chave("JFN_DESTINO_REOBTIVEL", "remoto", None,
@@ -231,6 +234,10 @@ def normalizar(chave: str, valor) -> str:
         if not v.isdigit() or not 1 <= int(v) <= 32:
             raise ValueError(f"{chave}: inteiro de 1 a 32 (veio {v!r})")
         return str(int(v))
+    if t == "tarefas":
+        if not re.fullmatch(r"[a-z0-9_]+(,[a-z0-9_]+)*", v):
+            raise ValueError(f"{chave}: nomes de tarefa separados por vírgula (veio {v!r})")
+        return v
     rem = _remotos()
     nomes = [n.strip() for n in v.split(",")]           # lista = ordem de preferência (o 1º com espaço leva)
     if not all(n in rem for n in nomes):

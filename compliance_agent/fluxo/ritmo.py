@@ -50,7 +50,7 @@ def ler(con) -> tuple[dict | None, float | None]:
 def motivo(con, tarefa: str) -> str | None:
     """Por que o job desta tarefa NÃO reserva agora (None = pode). Mesmas regras de `contingencia.motivo_bloqueio`
     para o ritmo semanal: contido segura tudo menos o canário; economia segura o que não é RESERVA_OPUS."""
-    if porta_assinatura.sem_assinatura():
+    if porta_assinatura.sem_assinatura(tarefa):
         return f"porta fechada: {porta_assinatura.MOTIVO_SEM_ASSINATURA}"
     try:
         m, idade = ler(con)
@@ -80,7 +80,7 @@ def motivo_local(tarefa: str) -> str | None:
     autorização do dono e a semana abaixo do teto. Os handlers de LLM (E8/E11) e o supervisor perguntam aqui — antes,
     o handler barrava pela contingência crua e a autorização do dono nunca chegava ao E8/E11 (passada r3, 25/11)."""
     from compliance_agent.llm import claude_motor
-    if porta_assinatura.sem_assinatura():
+    if porta_assinatura.sem_assinatura(tarefa):
         return f"porta fechada: {porta_assinatura.MOTIVO_SEM_ASSINATURA}"
     m = contingencia.motivo_bloqueio(tarefa)
     if m and contingencia.estado().get("origem") == "ritmo_semanal" and claude_motor.ritmo_liberado_pelo_dono():

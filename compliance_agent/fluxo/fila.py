@@ -202,7 +202,7 @@ def reservar_lote(con, no: str, recursos_livres: Mapping[str, int] | Iterable[st
         («barrado há muito») vale só para o global — com ela, 10 de 17 perícias saíram INCERTO sem texto, antes dos
         fatos do próprio processo, que esperavam vaga havia horas.
       · LIBERAÇÃO (`liberacao=True`, o supervisor sempre): job com `payload.estagio` só sai se o estágio estiver em
-        `liberacao` (O9.0: o planejador libera estágio por estágio; antes disso o job espera na fila, nada se perde);
+        `liberacao`, ou se o próprio TIPO estiver (28/12: `fatos` sem as outras rotinas de IA do E8) (O9.0: o planejador libera estágio por estágio; antes disso o job espera na fila, nada se perde);
       · RESTRITOS (`restritos` = recurso → tipos permitidos): o slot TRANSITÓRIO declarado no yaml (D1: navegador
         na VM-1) só serve aos tipos da lista — rotina nova não usa o slot.
     A reserva é serializada por advisory lock de transação (senão dois nós contariam o mesmo teto ao mesmo tempo).
@@ -264,7 +264,7 @@ _SQL_FILTROS = """    AND NOT (j.payload ? 'ritmo' AND j.payload->>'ritmo' = ANY
     AND NOT (j.payload ? 'processo' AND jsonb_typeof(j.payload->'montante') = 'array' AND EXISTS (
           SELECT 1 FROM jobs u WHERE u.estado = 'fila' AND u.payload->>'processo' = j.payload->>'processo'
              AND u.tipo IN (SELECT jsonb_array_elements_text(j.payload->'montante'))))
-    AND (NOT %(liberacao)s OR NOT (j.payload ? 'estagio') OR j.payload->>'estagio' = ANY(liberados.estagios))
+    AND (NOT %(liberacao)s OR NOT (j.payload ? 'estagio') OR j.payload->>'estagio' = ANY(liberados.estagios) OR j.tipo = ANY(liberados.estagios))
     AND (NOT (j.recursos && %(rec_restrito)s::text[]) OR j.tipo = ANY(%(tipos_permitidos)s::text[]))
 """
 _SQL_CONJUNTOS = """ocupadas AS (

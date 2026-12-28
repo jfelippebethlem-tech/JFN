@@ -182,6 +182,16 @@ def test_reserva_so_sai_estagio_liberado(con, base):
 
 
 @precisa_pg
+def test_tipo_liberado_sozinho_nao_solta_o_resto_do_estagio(con):
+    """28/12/2026: `fatos` liberado sem as outras rotinas de IA do E8."""
+    for tipo in ("fatos", "legado:sei_fichas_fila", "periciar"):
+        fila.enfileirar(con, tipo, f"{tipo}:1", {"estagio": "E11" if tipo == "periciar" else "E8"}, recursos=["llm"])
+    con.execute("INSERT INTO liberacao(estagio) VALUES ('fatos')")
+    assert fila.reservar(con, "vm1", {"llm": 3}, liberacao=True).tipo == "fatos"
+    assert fila.reservar(con, "vm1", {"llm": 3}, liberacao=True) is None
+
+
+@precisa_pg
 def test_slot_restrito_recusa_rotina_fora_da_lista(con):
     fila.enfileirar(con, "legado:nova", "legado:nova", {}, recursos=["navegador"])
     fila.enfileirar(con, "legado:sweep_sei", "legado:sweep_sei", {}, recursos=["navegador"], prioridade=200)

@@ -48,3 +48,19 @@ def test_o_freebuff_nao_volta_ao_codigo():
     if r.returncode not in (0, 1):
         pytest.skip("sem git nesta cópia")
     assert r.stdout.split() == []
+
+
+def test_so_a_tarefa_nomeada_passa_com_a_trava_geral_ligada(monkeypatch):
+    """28/12/2026, dono: «Pode fazer a leitura por ia dos fatos e segura a pericia»."""
+    from compliance_agent.fluxo import ritmo
+    monkeypatch.setenv(P.ENV_SEM_ASSINATURA, "1")
+    assert P.sem_assinatura("canario")                                         # sem exceção, nem o canário
+    monkeypatch.setenv(P.ENV_SO_PARA, "leitura_integral")
+    assert not P.sem_assinatura("leitura_integral") and not P.sem_assinatura("canario")
+    assert P.opus_fora("leitura_integral", "claude-haiku-5-5") is None
+    assert P.sem_assinatura() and P.sem_assinatura("leitura")                  # a trava geral segue; nome parecido não passa
+    for tarefa in ("pericia_integral", "conferencia_e12", "juiz_qualidade", "sei_ficha", "triagem", "lex_execucao"):
+        assert P.opus_fora(tarefa, CM.MODELO_VOLUME) and "porta fechada" in ritmo.motivo_local(tarefa)
+        assert CM.pensar(tarefa, "x", executar=_nunca) is None
+    monkeypatch.delenv(P.ENV_SEM_ASSINATURA)
+    assert not P.sem_assinatura("pericia_integral")                            # sem a trava geral a exceção não restringe

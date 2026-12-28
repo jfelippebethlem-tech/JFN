@@ -40,7 +40,8 @@ def test_chaves_cobrem_os_setups_do_dono_e_cada_uma_tem_a_sua_variavel():
         "e8_telas_codigo": "JFN_E8_TELAS_CODIGO", "e8_a_conferir_coberto": "JFN_E8_A_CONFERIR_COBERTO",
         "e8_planilha_inicio": "JFN_E8_PLANILHA_INICIO", "e8_planilha_remontada": "JFN_E8_PLANILHA_REMONTADA",
         "sei_arvore_http": "JFN_SEI_ARVORE_HTTP",
-        "sei_navegador_fixo": "JFN_SEI_NAVEGADOR_FIXO", "ocr_visao_assinatura": "JFN_OCR_VISAO_ASSINATURA"}
+        "sei_navegador_fixo": "JFN_SEI_NAVEGADOR_FIXO", "ocr_visao_assinatura": "JFN_OCR_VISAO_ASSINATURA",
+            "assinatura_so_para": "JFN_ASSINATURA_SO_PARA"}
 
 
 @pytest.mark.parametrize("chave,valor,esperado", [
@@ -251,3 +252,11 @@ def test_orcamento_diario_livre_solta_os_tetos_do_dia_e_desligado_e_como_sempre(
     assert O.teto_total() == O.teto_segundos() == O.teto_tarefa("conferencia_e12") == O.TETO_LIVRE
     monkeypatch.setenv(O.ENV_LIVRE, "0")
     assert O.teto_tarefa("conferencia_e12") == O.TETOS_TAREFA["conferencia_e12"]
+
+
+def test_assinatura_so_para_aceita_so_nomes_de_tarefa():
+    from compliance_agent.fluxo import interruptores as I
+    assert I.normalizar("assinatura_so_para", "leitura_integral") == "leitura_integral"
+    for ruim in ("", "a b", "leitura_integral,", "*"):
+        with pytest.raises(ValueError):
+            I.normalizar("assinatura_so_para", ruim)
