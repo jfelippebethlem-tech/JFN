@@ -2397,6 +2397,19 @@ rotinas:
     - {cron: 5 * * * *}
     origem: [novo-20261221-zelador-itcampo-hora]
     efeito: {descricao: 'Zelador do it-campo sempre que necessário: rodou até o fim sem traceback', so_rc: 'rc 0 + log sem traceback (o relatório do ciclo vai para ~/.zelador)'}
+  rede_por_casa:
+    estagio: E18
+    descricao: 'Limite de rede do motor conforme a casa onde o it-campo está: baixo na Nárnia e em casa desconhecida, alto na fibra da Vivo (28/12/2026)'
+    comando: ['{py}', -m, tools.rede_por_casa, --aplicar]
+    nos: [vm1]
+    timeout_s: 420
+    trava: data/locks/rede_por_casa.lock
+    recursos: [cpu_leve]
+    prioridade: 15                  # na Nárnia, cada minuto de rede solta derruba as TVs
+    agenda:
+    - {cron: '*/5 * * * *'}
+    origem: [novo-20261228-rede-por-casa]
+    efeito: {descricao: 'Limite de rede conferido com a casa atual', log_contem: 'rede_por_casa'}
   nuvens_para_hd2:
     estagio: E17
     descricao: 'Com o it-campo ligado, as nuvens se esvaziam no HD2: copia, confere o md5, espera cada máquina apontar para o HD2 e só então apaga (dono 28/12/2026). O insubstituível fica com uma cópia fora; os backups seguem no rodízio'
