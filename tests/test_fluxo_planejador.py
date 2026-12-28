@@ -290,6 +290,7 @@ def test_rotina_faminta_sobe_a_frente_da_fila_de_massa_e_roda_uma_vez(con):
     assert P.socorrer_famintos(con) == 0                                # e espaçado: a 2ª chamada logo depois não varre
 
 
+@precisa_pg
 def test_rotina_que_espera_horas_passa_a_frente_do_texto_pedido_com_urgencia(con):
     """25/12/2026 (medido na VM-1): em 42 a faminta seguia atrás dos textos urgentes (20 a 34) e das rotinas curtas (<= 30), que
     não acabam: sei_cpf esperava havia 20 h, conformidade 4 h. Passadas FOME_LONGA_S ela entra na regra da fila para quem
