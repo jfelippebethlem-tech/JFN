@@ -4,7 +4,7 @@ gratuito»). Dois modelos abertos de famílias diferentes da do leitor principal
   GET  /saude              → {"motores": {nome: versão}, "pronto": true, "conta": {lotes, imagens, pedidos, trocas, segundos, segundos_troca}}
   POST /ler?motor=<nome>   → {"textos", "motor"}      (corpo = {"imagens": [PNG em base64]}, até `LOTE`)
   POST /soltar             → devolve a memória da placa (o PP-OCRv6 chama antes de uma página gigante)
-Só um modelo na placa por vez, e nenhum depois de `OCIOSO` segundos parado: a placa tem 8 GB e o leitor principal vem
+Os dois modelos ficam na placa enquanto couberem com folga; sem folga, um por vez. Nenhum depois de `OCIOSO` segundos parado: a placa tem 8 GB e o leitor principal vem
 primeiro. Só 127.0.0.1. Uso: ~/ocr-vlm/.venv/bin/python vlm_servidor.py
 """
 from __future__ import annotations
@@ -33,6 +33,9 @@ ESPERA_MAX = 90    # segundos
 PAUSA = 10         # segundos
 # 26/12/2026, medido: com a memória apertada foram 40 trocas de 51 s em 1 h (65% do tempo), ~2 GB relidos em cada uma, e o disco
 # do nó inteiro parado. Os dois limites acima são o piso: esperar vale enquanto custar menos que a última troca.
+# 28/12/2026, medido: 10 trocas em 17 lotes, 119 de 213 s só relendo pesos (20 GB do disco em 6 min), com 3,4 GB livres na placa.
+FOLGA = 700 << 20      # bytes livres que sobram na placa depois de carregar o segundo modelo
+SOZINHO = 600          # segundos com um modelo só depois de faltar memória com os dois
 PRAZO_CLIENTE = 300    # segundos: o `timeout` do pedido em `ocr_recorte.LeitorVLM._pedir`
 LOTE = 16          # um a um a fila parou (24/12/2026): 3 s por recorte e todo documento esperando a vez; em lote, 0,8 s
 
@@ -54,13 +57,14 @@ class _Pedido:
 
 
 class Placa:
-    """Um modelo por vez, um LOTE por vez. 25/12/2026: cada documento entrava sozinho, com o lote meio vazio, e a vez trocava
+    """Um LOTE por vez; o segundo modelo só entra ao lado do primeiro se `cabe(nome)`. 25/12/2026: cada documento entrava sozinho, com o lote meio vazio, e a vez trocava
     de modelo (~2 s) a cada pedido. Agora os pedidos que esperam pelo MESMO modelo enchem o lote (até `LOTE`, o de sempre), e
     a troca só vem com lote cheio do outro, `PAUSA` sem pedido deste ou alguém à espera há `ESPERA_MAX`."""
 
-    def __init__(self, carregar, relogio=time.monotonic, dorme=time.sleep):
+    def __init__(self, carregar, relogio=time.monotonic, dorme=time.sleep, cabe=lambda nome: False):
         self._carregar, self._relogio, self._trava, self._dorme = carregar, relogio, threading.Lock(), dorme
         self.nome, self._ler, self._uso, self._custo = None, None, 0.0, 0.0      # _custo: segundos da última troca
+        self._cabe, self._vivos, self._sozinho_ate = cabe, {}, float("-inf")     # _vivos: {nome: ler} dos carregados
         self._fila: list[_Pedido] = []
         self._porta = threading.Lock()               # protege só a fila
         self.conta = {"lotes": 0, "imagens": 0, "pedidos": 0, "trocas": 0, "segundos": 0.0, "segundos_troca": 0.0}
@@ -90,7 +94,7 @@ class Placa:
         with self._porta:
             velho, agora = self._fila[0], self._relogio()
             nome = velho.nome
-            if self.nome is not None and agora - velho.quando < self.espera_max():
+            if self.nome is not None and nome not in self._vivos and agora - velho.quando < self.espera_max():
                 do_outro = sum(len(p.dados) for p in self._fila if p.nome != self.nome)
                 if any(p.nome == self.nome for p in self._fila):
                     nome = self.nome
@@ -110,13 +114,19 @@ class Placa:
             return False
         t0 = self._relogio()
         try:
-            if self.nome != lote[0].nome:
+            self._usar(lote[0].nome)
+            dados = [d for p in lote for d in p.dados]
+            try:
+                textos = self._ler(dados)
+            except Exception as e:                   # noqa: BLE001 — só a falta de memória com os dois carregados se refaz
+                if len(self._vivos) < 2 or not sem_memoria(e):
+                    raise
+                textos = None
+            if textos is None:                       # fora do except: a exceção segurava os tensores do lote que falhou
+                self._sozinho_ate = self._relogio() + SOZINHO
                 self._soltar()
-                self._ler, self.nome = self._carregar(lote[0].nome), lote[0].nome
-                self._custo = self._relogio() - t0
-                self.conta["trocas"] += 1
-                self.conta["segundos_troca"] = round(self.conta["segundos_troca"] + self._relogio() - t0, 1)
-            textos = self._ler([d for p in lote for d in p.dados])
+                self._usar(lote[0].nome)
+                textos = self._ler(dados)
             for p in lote:
                 p.textos, textos = textos[:len(p.dados)], textos[len(p.dados):]
         except Exception as e:                       # noqa: BLE001 — vai a quem pediu, que responde 500
@@ -134,8 +144,21 @@ class Placa:
             self.conta["pedidos"] += len(lote)
             self.conta["imagens"] += sum(len(p.dados) for p in lote)
             self.conta["segundos"] = round(self.conta["segundos"] + self._uso - t0, 1)
+            if len(self._vivos) > 1:
+                esvaziar_placa()                     # a sobra do lote volta ao leitor principal
             devolver_memoria()
         return True
+
+    def _usar(self, nome: str) -> None:
+        if nome not in self._vivos:
+            t0 = self._relogio()
+            if self._vivos and (t0 < self._sozinho_ate or not self._cabe(nome)):
+                self._soltar()
+            self._vivos[nome] = self._carregar(nome)
+            self._custo = self._relogio() - t0
+            self.conta["trocas"] += 1
+            self.conta["segundos_troca"] = round(self.conta["segundos_troca"] + self._custo, 1)
+        self.nome, self._ler = nome, self._vivos[nome]
 
     def soltar(self, ocioso: float = 0) -> bool:
         with self._trava:
@@ -146,6 +169,7 @@ class Placa:
 
     def _soltar(self) -> None:
         self.nome = self._ler = None
+        self._vivos.clear()
         gc.collect()
         esvaziar_placa()
 
@@ -158,6 +182,12 @@ def esvaziar_placa() -> None:
     import sys
     if (torch := sys.modules.get("torch")) is not None and torch.cuda.is_available():
         torch.cuda.empty_cache()
+
+
+def cabe_na_placa(nome: str, raiz: Path = RAIZ) -> bool:
+    import torch
+    livre, _ = torch.cuda.mem_get_info()
+    return livre >= sum(a.stat().st_size for a in (raiz / nome).resolve().glob("*.safetensors")) + FOLGA
 
 
 def devolver_memoria() -> None:
@@ -194,7 +224,7 @@ def carregar(nome: str, pasta: str | None = None):
 
 
 def main() -> None:
-    placa = Placa(carregar)
+    placa = Placa(carregar, cabe=cabe_na_placa)
 
     def vigia():
         while True:

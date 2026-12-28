@@ -32,6 +32,35 @@ def test_um_modelo_na_placa_por_vez_e_nenhum_parado():
     assert p.soltar(60) is True and p.nome is None and p.soltar() is False
 
 
+def test_os_dois_modelos_ficam_na_placa_quando_cabem():
+    """28/12/2026: 10 trocas em 17 lotes, 119 de 213 s relendo pesos, com a placa tendo lugar para os dois."""
+    cargas, agora = [], [0.0]
+    p = S.Placa(lambda n: cargas.append(n) or (lambda ds: [n] * len(ds)), relogio=lambda: agora[0],
+                dorme=lambda s: agora.__setitem__(0, agora[0] + 1), cabe=lambda n: True)
+    for n in "ababab":
+        assert p.ler(n, [b"1"]) == [n]
+    assert cargas == ["a", "b"] and p.conta["trocas"] == 2
+    assert agora[0] == S.PAUSA                                  # só a 1ª carga do outro espera; depois não há troca a evitar
+    assert p.soltar() is True and p._vivos == {} and p.nome is None
+
+
+def test_faltou_memoria_com_os_dois_refaz_com_um_so():
+    cargas, agora = [], [0.0]
+
+    def carregar(n):
+        cargas.append(n)
+
+        def ler(ds):
+            if len(p._vivos) > 1:
+                raise RuntimeError("CUDA out of memory")
+            return [n] * len(ds)
+        return ler
+    p = S.Placa(carregar, relogio=lambda: agora[0], dorme=lambda s: agora.__setitem__(0, agora[0] + 1), cabe=lambda n: True)
+    assert p.ler("a", [b"1"]) == ["a"] and p.ler("b", [b"1"]) == ["b"]
+    assert cargas == ["a", "b", "b"] and list(p._vivos) == ["b"]
+    assert p.ler("a", [b"1"]) == ["a"] and list(p._vivos) == ["a"]       # segue com um só por SOZINHO segundos
+
+
 @pytest.mark.parametrize("custo,pausa,espera", [(0, 10, 90), (2, 10, 90), (51, 51, 168), (120, 120, 90)])
 def test_a_troca_cara_espera_mais(custo, pausa, espera):
     """26/12/2026: 40 trocas de 51 s em 1 h (65% do tempo) reliam ~2 GB cada e paravam o disco do nó inteiro."""
