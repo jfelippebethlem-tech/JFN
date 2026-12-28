@@ -47,3 +47,25 @@ def test_parecer_de_contrato_diz_de_quem_se_trata(tmp_path, monkeypatch):
           "| **Fornecedor** | FIRMA Y LTDA (02385669000174) |\n| **Objeto** | APOIO LOGÍSTICO |\n\nDimensões: sobrepreco\n")
     c = cv.listar()["casos"][0]
     assert c["entidade"] == "FIRMA Y LTDA" and c["cnpjs"] == ["02.385.669/0001-74"] and c["resumo"] == "FUNDACAO X · APOIO LOGÍSTICO"
+
+
+def test_caso_traz_os_dias_em_que_o_processo_foi_pago(tmp_path, monkeypatch):
+    """28/12/2026: a data da OB liga o caso ao governo. OB não paga não conta; sem base é None, nunca lista vazia."""
+    import sqlite3
+    from compliance_agent import ob_processo
+    monkeypatch.setattr(cv, "VAULT_CASOS", tmp_path)
+    _nota(tmp_path, "a", "---\nstatus: aberto\n---\n# A\n\nSEI-070002/015404/2022\n")
+    monkeypatch.setattr(cv, "_DB", tmp_path / "nao-existe.db")
+    assert cv.listar()["casos"][0]["pagos_em"] is None
+    db = tmp_path / "c.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob, processo, data_emissao_iso, status, status_envio, valor)")
+    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?)", [
+        ("2026OB1", "SEI-070002/015404/2022", "2026-03-23", "Contabilizado", "Processado e Pago", 1),
+        ("2026OB2", "SEI-070002/015404/22", "2024-05-02", "Contabilizado", "Processado e Pago", 1),
+        ("2026OB3", "SEI-070002/015404/2022", "2025-01-01", "Contabilizado", "Erro no Pagamento", 1)])
+    con.commit()
+    con.close()
+    monkeypatch.setattr(cv, "_DB", db)
+    ob_processo._tortas.clear()
+    assert cv.listar()["casos"][0]["pagos_em"] == ["2024-05-02", "2026-03-23"]

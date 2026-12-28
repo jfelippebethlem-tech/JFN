@@ -106,6 +106,38 @@ def _pareceres(numeros: set[str]) -> dict[str, dict]:
         return {}                                    # 360 indisponível: o caso aparece sem o cruzamento
 
 
+_datas: dict[tuple, dict[str, set[str]]] = {}              # (último rowid da OB, processos) → datas; a lista é relida a cada visita
+
+
+def _datas_pagas(seis: set[str]) -> dict[str, set[str]] | None:
+    """Dias em que cada processo citado teve OB paga: é o que liga o caso a um governo ou período. None = base ausente."""
+    if not _DB.exists():
+        return None
+    from compliance_agent.dominio.pagamento import ob_paga_sql
+    from compliance_agent.ob_processo import grafias_gravadas
+    con = sqlite3.connect(f"file:{_DB}?mode=ro", uri=True, timeout=20)
+    try:
+        # ob-qualquer-status: só o último rowid, para saber se a base mudou
+        memo = (con.execute("SELECT max(rowid) FROM ob_orcamentaria_siafe").fetchone()[0], frozenset(seis))
+        if memo in _datas:
+            return _datas[memo]
+        grafias, out = grafias_gravadas(con, sorted(seis)), {}
+        lista = list(grafias)
+        for i in range(0, len(lista), 800):
+            parte = lista[i:i + 800]
+            for proc, dia in con.execute(
+                    f"SELECT DISTINCT processo, data_emissao_iso FROM ob_orcamentaria_siafe WHERE processo IN "
+                    f"({','.join('?' * len(parte))}) AND {ob_paga_sql(con)} AND data_emissao_iso <> ''", parte):
+                out.setdefault(grafias[proc], set()).add(dia[:10])
+    except sqlite3.OperationalError:                       # base sem a tabela de OB: sem data, nunca «não pagou»
+        return None
+    finally:
+        con.close()
+    _datas.clear()
+    _datas[memo] = out
+    return out
+
+
 def listar() -> dict:
     if not VAULT_CASOS.is_dir():
         return {"ok": False, "erro": f"pasta de casos indisponível: {VAULT_CASOS}"}
@@ -141,6 +173,9 @@ def listar() -> dict:
     par = _pareceres(todos_sei)
     for c in casos:
         c["pareceres"] = [{"numero": n, **par[n]} for n in c["sei"] if n in par]
+    datas = _datas_pagas(todos_sei)
+    for c in casos:
+        c["pagos_em"] = sorted({d for n in c["sei"] for d in datas.get(n, ())}) if datas is not None else None
     casos.sort(key=lambda c: (-c["nivel"], c["situacao"] != "aberto", -int(re.sub(r"\D", "", c["atualizado"])[:8] or 0)))
     cont = {}
     for c in casos:
