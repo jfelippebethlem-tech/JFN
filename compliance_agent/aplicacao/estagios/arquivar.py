@@ -107,7 +107,7 @@ class PortaUnica:
         """No índice deste nó e nas cópias dos índices dos outros (5/12/2026: a VM-2 arquivou e apagou, o it-campo
         conferia só no dele e o job voltava em laço — 134 `arquivar` com «copia_no_indice: false»)."""
         from compliance_agent import armazenamento as AR
-        for db in AR.bancos():
+        for db in AR.indices_para(chaves=[chave]):
             con = AR.conectar(db)
             try:
                 u = con.execute("SELECT md5, natureza FROM unidades WHERE chave = ?", (chave,)).fetchone()
@@ -208,7 +208,7 @@ def na_porta_legado(rel: str, bancos: list | None = None) -> dict | None:
     import sqlite3
     if bancos is None:
         from compliance_agent import armazenamento as AR
-        bancos = AR.bancos()
+        bancos = AR.indices_para([p for p in [AR.processo_de(rel)] if p])
     for db in bancos:
         con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)
         try:
@@ -245,7 +245,7 @@ def na_porta_pelo_indice(con, sha: str, bancos: list | None = None, md5: str | N
         return None
     if bancos is None:
         from compliance_agent import armazenamento as AR
-        bancos = AR.bancos()
+        bancos = AR.indices_para({p for p in map(AR.processo_de, caminhos) if p}, md5s=md5s)
     marcas, marcas5 = ",".join("?" * len(caminhos)), ",".join("?" * len(md5s))
     for db in bancos:
         c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)

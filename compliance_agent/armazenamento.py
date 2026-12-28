@@ -58,6 +58,8 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from compliance_agent import indice_central
+
 HOME = Path.home()
 REPO = Path(__file__).resolve().parent.parent
 
@@ -259,6 +261,8 @@ def conectar(db: Path | None = None) -> sqlite3.Connection:
     if "assinatura" not in cols:                       # índices criados antes de 21/11 15h
         con.execute("ALTER TABLE unidades ADD COLUMN assinatura TEXT")
     con.execute("CREATE INDEX IF NOT EXISTS ix_unidades_assinatura ON unidades(assinatura)")
+    if indice_central.ligado() and db.resolve() == caminho_indice().resolve():
+        indice_central.preparar(con)
     return con
 
 
@@ -1373,7 +1377,10 @@ def liberado_para_apagar(con: sqlite3.Connection, chave: str, ciclo: str) -> boo
     r = con.execute("SELECT natureza FROM unidades WHERE chave=?", (chave,)).fetchone()
     if not r or r["natureza"] not in POLITICA:
         return False
-    return vagas_satisfeitas(r["natureza"], copias_conferidas_no_ciclo(con, chave, ciclo))
+    pode = vagas_satisfeitas(r["natureza"], copias_conferidas_no_ciclo(con, chave, ciclo))
+    if pode:
+        indice_central.publicar_ja(con, maquina(), chave)
+    return pode
 
 
 def _liberado_pela_reserva(con: sqlite3.Connection, u: "Unidade", ciclo: str, reserva: str | None) -> bool:
@@ -1431,12 +1438,19 @@ def bancos() -> list[Path]:
     return [p for p in out if p.exists()]
 
 
+def indices_para(processos=(), chaves=(), md5s=()) -> list[Path]:
+    """Onde procurar: o índice local e, do banco central, o que as outras máquinas guardaram do que se pede. Sem o banco, as
+    cópias dos índices delas (que envelhecem: 28/12/2026, um dia e meio de atraso no it-campo)."""
+    central = indice_central.recorte(maquina(), processos, chaves, md5s)
+    return bancos() if central is None else [p for p in (caminho_indice(), central) if p.exists()]
+
+
 def onde(consulta: str) -> list[dict]:
     """Por caminho (exato ou trecho), processo (070002/021988/2025 ou 070002_021988_2025) ou CNPJ."""
     proc = processo_de(consulta)
     cnpj = cnpj_de(consulta) if not proc else None
     out = []
-    for db in bancos():
+    for db in (indices_para([proc]) if proc else bancos()):
         con = conectar(db)
         if proc:
             rows = con.execute("SELECT * FROM membros WHERE processo=? LIMIT 5000", (proc,)).fetchall()
@@ -1692,12 +1706,12 @@ def obter(caminho: str | Path, restaurar: bool = False, rc: Rclone | None = None
     for tentativa in (0, 1):
         if tentativa and not (rel and processo_de(rel) and indices_velhos() and sincronizar_indices(rc)):
             break
-        for db in bancos():
+        dbs = indices_para([proc]) if (proc := processo_de(rel) if rel else None) else bancos()
+        for db in dbs:
             if (r := _baixar_de(db, "m.caminho=?", (str(p),), alvo, rc, conhecidos=conhecidos)) is not None:
                 return r
-        proc = processo_de(rel) if rel else None
         if proc:   # pelo índice de processo (LIKE '%…' sozinho varre a tabela: 1,8 s por ausente no índice da VM-1)
-            for db in bancos():
+            for db in dbs:
                 if (r := _baixar_de(db, "m.processo = ? AND m.caminho LIKE ?", (proc, "%/" + rel), alvo, rc,
                                     conhecidos=conhecidos)) is not None:
                     return r
@@ -1713,7 +1727,7 @@ def guardados_do_processo(processo: str, sufixos: tuple[str, ...] = (".pdf", ".h
     23/12/2026: ~500 textos «não está no disco», todos em pacotes do zelador."""
     rc = rc or Rclone()
     base, lotes, vistos = cache_frio() / "conteudo", {}, set()
-    for db in bancos():
+    for db in indices_para([processo]):
         con = conectar(db)
         try:
             for m in con.execute("SELECT m.*, u.criado_em FROM membros m JOIN unidades u USING(chave) WHERE m.processo = ? "
@@ -1738,7 +1752,7 @@ def guardados_do_processo(processo: str, sufixos: tuple[str, ...] = (".pdf", ".h
 def quantos_guardados(processo: str) -> int:
     """Quantos arquivos do processo os índices conhecem agora: a procura já feita deixa de valer quando o número muda."""
     total = 0
-    for db in bancos():
+    for db in indices_para([processo]):
         con = conectar(db)
         try:
             total += con.execute("SELECT count(*) FROM membros WHERE processo = ?", (processo,)).fetchone()[0]
@@ -1760,7 +1774,7 @@ def obter_pasta(pasta: str | Path, rc: Rclone | None = None) -> list[Path]:
     pre = str(p).rstrip("/") + "/"
     base = cache_frio() / str(p).lstrip("/")
     achados: dict[str, Path] = {}
-    for db in bancos():
+    for db in indices_para([proc]):
         con = conectar(db)
         try:
             por_chave: dict[str, list] = {}

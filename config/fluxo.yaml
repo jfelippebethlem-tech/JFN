@@ -2138,6 +2138,32 @@ rotinas:
     prioridade: 25
     origem: [novo-20261228-texto-corrente-vm3]
     efeito: {descricao: 'Textos em corrente na VM-3: rodou até o fim', so_rc: 'rc 0 + JSON com quantos feitos, adiados e reprovados'}
+  ocr_corrente_itcampo:
+    estagio: E17
+    descricao: 'OCR (E5) em corrente no it-campo: 1 página levava 17 a 42 s para 1 a 2 s de placa, e ~50 Pythons avulsos enchiam a memória até o governador matar o próprio OCR (28/12/2026)'
+    comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, ocr, --no, itcampo, --minutos, '25', --paralelo, '4']
+    nos: [itcampo]
+    timeout_s: 9000                 # o documento de centenas de páginas que começou no fim da janela termina
+    trava: data/locks/ocr_corrente.lock
+    recursos: [cpu_leve]
+    agenda:
+    - {cron: '1-59/5 * * * *'}
+    prioridade: 20
+    origem: [novo-20261228-ocr-corrente]
+    efeito: {descricao: 'Corrente no it-campo: rodou até o fim', so_rc: 'rc 0 + JSON com quantos feitos, adiados e reprovados'}
+  confirmar_ocr_corrente_itcampo:
+    estagio: E17
+    descricao: 'Conferência dos números do OCR (E6) em corrente no it-campo: mesma conferência, sem abrir dois Python por documento (28/12/2026)'
+    comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, confirmar_ocr, --no, itcampo, --minutos, '25', --paralelo, '2']
+    nos: [itcampo]
+    timeout_s: 9000                 # o documento de centenas de páginas que começou no fim da janela termina
+    trava: data/locks/confirmar_ocr_corrente.lock
+    recursos: [cpu_leve]
+    agenda:
+    - {cron: '1-59/5 * * * *'}
+    prioridade: 20
+    origem: [novo-20261228-ocr-corrente]
+    efeito: {descricao: 'Corrente no it-campo: rodou até o fim', so_rc: 'rc 0 + JSON com quantos feitos, adiados e reprovados'}
   arquivar_corrente_itcampo:
     estagio: E17
     descricao: 'Cópia dos originais (E7) em corrente no it-campo: mesma conferência de md5 antes de apagar, sem abrir dois Python por arquivo (23/12/2026: 17 s por arquivo de 75 KB e 294 mil na fila)'
@@ -2397,6 +2423,62 @@ rotinas:
     - {cron: 5 * * * *}
     origem: [novo-20261221-zelador-itcampo-hora]
     efeito: {descricao: 'Zelador do it-campo sempre que necessário: rodou até o fim sem traceback', so_rc: 'rc 0 + log sem traceback (o relatório do ciclo vai para ~/.zelador)'}
+  indice_central_vm1:
+    estagio: E17
+    prioridade: 16                # o que uma máquina guardou e o banco não sabe «não existe» para as outras
+    descricao: 'Publica no índice único (PostgreSQL da VM-2) o que o índice de vm1 mudou (dono 28/12/2026: «o índice não pode ficar no it-campo»)'
+    comando: ['{py}', -m, compliance_agent.indice_central, publicar, --segundos, '240']
+    env: {JFN_MAQUINA: vm1, JFN_INDICE_CENTRAL: '1'}
+    nos: [vm1]
+    timeout_s: 900
+    trava: data/locks/indice_central.lock
+    recursos: [cpu_leve]
+    agenda:
+    - {cron: '0-59/5 * * * *'}
+    origem: [novo-20261228-indice-central]
+    efeito: {descricao: 'Índice publicado', log_contem: 'indice_central: '}
+  indice_central_vm2:
+    estagio: E17
+    prioridade: 16                # o que uma máquina guardou e o banco não sabe «não existe» para as outras
+    descricao: 'Publica no índice único (PostgreSQL da VM-2) o que o índice de vm2 mudou (dono 28/12/2026: «o índice não pode ficar no it-campo»)'
+    comando: ['{py}', -m, compliance_agent.indice_central, publicar, --segundos, '240']
+    env: {JFN_MAQUINA: vm2, JFN_INDICE_CENTRAL: '1'}
+    nos: [vm2]
+    timeout_s: 900
+    trava: data/locks/indice_central.lock
+    recursos: [cpu_leve]
+    agenda:
+    - {cron: '1-59/5 * * * *'}
+    origem: [novo-20261228-indice-central]
+    efeito: {descricao: 'Índice publicado', log_contem: 'indice_central: '}
+  indice_central_vm3:
+    estagio: E17
+    prioridade: 16                # o que uma máquina guardou e o banco não sabe «não existe» para as outras
+    descricao: 'Publica no índice único (PostgreSQL da VM-2) o que o índice de vm3 mudou (dono 28/12/2026: «o índice não pode ficar no it-campo»)'
+    comando: ['{py}', -m, compliance_agent.indice_central, publicar, --segundos, '240']
+    env: {JFN_MAQUINA: vm3, JFN_INDICE_CENTRAL: '1'}
+    nos: [vm3]
+    timeout_s: 900
+    trava: data/locks/indice_central.lock
+    recursos: [cpu_leve]
+    agenda:
+    - {cron: '2-59/5 * * * *'}
+    origem: [novo-20261228-indice-central]
+    efeito: {descricao: 'Índice publicado', log_contem: 'indice_central: '}
+  indice_central_itcampo:
+    estagio: E17
+    prioridade: 16                # o que uma máquina guardou e o banco não sabe «não existe» para as outras
+    descricao: 'Publica no índice único (PostgreSQL da VM-2) o que o índice de itcampo mudou (dono 28/12/2026: «o índice não pode ficar no it-campo»)'
+    comando: ['{py}', -m, compliance_agent.indice_central, publicar, --segundos, '240']
+    env: {JFN_MAQUINA: itcampo, JFN_INDICE_CENTRAL: '1'}
+    nos: [itcampo]
+    timeout_s: 900
+    trava: data/locks/indice_central.lock
+    recursos: [cpu_leve]
+    agenda:
+    - {cron: '3-59/5 * * * *'}
+    origem: [novo-20261228-indice-central]
+    efeito: {descricao: 'Índice publicado', log_contem: 'indice_central: '}
   rede_por_casa:
     estagio: E18
     descricao: 'Limite de rede do motor conforme a casa onde o it-campo está: baixo na Nárnia e em casa desconhecida, alto na fibra da Vivo (28/12/2026)'

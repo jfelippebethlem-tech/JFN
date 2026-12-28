@@ -18,15 +18,21 @@ import json
 import multiprocessing
 import os
 import sys
+import threading
 import time
+from contextlib import contextmanager
 
 from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, estagio_de
 from compliance_agent.fluxo import fila
 from compliance_agent.fluxo.executar import _conexao_caiu
 
-TIPOS = ("texto", "arquivar")   # só estágio leve, sem cota, sem teto por fonte e sem montante
+# sem cota, sem teto por fonte e sem montante. `ocr` (28/12/2026): documento de 1 página levava 17 a 42 s para 1 a 2 s de
+# placa, que ficava a 0% com 62 mil na fila; o resto era abrir dois Python por documento
+TIPOS = ("texto", "arquivar", "ocr", "confirmar_ocr")
 PRAZO_S = 600.0
 PRESO_S = 420.0
+LONGOS = {"ocr": 7200.0, "confirmar_ocr": 3600.0}     # documento de centenas de páginas não está preso
+LOTE_LONGO = 3                                        # quem espera atrás de um documento longo volta logo à fila dos outros
 RENOVAR_S = 60.0
 
 
@@ -50,6 +56,34 @@ def um(con, job: fila.Job, no: str) -> str | None:
     r = fila.Resultado(efeito=r.efeito, efeito_conferido=ok, eventos=r.eventos)
     motivo = None if ok else "efeito não conferido: " + json.dumps(r.efeito.get("conferencia"), ensure_ascii=False, default=str)
     return fila.concluir(con, job.ficha, r, motivo)
+
+
+@contextmanager
+def posse(fichas: list[int], tipo: str, dsn: str | None, esquema: str | None):
+    """Renova o lease do documento longo enquanto ele roda (o laço só renova entre um e outro). Conexão própria: a do laço está
+    ocupada. Banco fora: o lease vence e o job volta à fila, como em qualquer queda."""
+    if tipo not in LONGOS:
+        yield
+        return
+    fim = threading.Event()
+
+    def renovar() -> None:
+        while not fim.wait(RENOVAR_S):
+            try:
+                c = fila.conectar(dsn, esquema)
+                try:
+                    fila.heartbeats(c, fichas, PRAZO_S)
+                finally:
+                    c.close()
+            except Exception as e:                    # noqa: BLE001 — a próxima volta tenta de novo
+                print(f"corrente: lease não renovado: {type(e).__name__}: {str(e)[:120]}", file=sys.stderr)
+    t = threading.Thread(target=renovar, daemon=True)
+    t.start()
+    try:
+        yield
+    finally:
+        fim.set()
+        t.join(timeout=30)
 
 
 def contido(con, no: str) -> bool:
@@ -77,7 +111,7 @@ def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None
                 conta["espera"] = conta.get("espera", 0) + 1
                 time.sleep(esperar_s)
                 continue
-            n = pacote or fila.LOTE_MAX
+            n = pacote or (LOTE_LONGO if tipo in LONGOS else fila.LOTE_MAX)
             jobs = fila.reservar_lote(con, no, {recurso: n}, PRAZO_S, tipos=[tipo], liberacao=True, maximo=n)
             if not jobs:
                 break
@@ -96,7 +130,8 @@ def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None
                 else:
                     if sinal is not None:
                         sinal.value = time.time()
-                    estado = um(con, job, no) or "recusado"
+                    with posse([j.ficha for j in jobs[i:]], tipo, dsn, esquema):
+                        estado = um(con, job, no) or "recusado"
                 conta[estado] = conta.get(estado, 0) + 1
     finally:
         con.close()
@@ -131,7 +166,7 @@ def correr(tipo: str, no: str, minutos: float, paralelo: int, pacote: int = 0, m
         filhos.append((p, s))
     while any(p.is_alive() for p, _ in filhos):
         for p, s in filhos:
-            if p.is_alive() and time.time() - s.value > PRESO_S:
+            if p.is_alive() and time.time() - s.value > LONGOS.get(tipo, PRESO_S):
                 p.kill()
                 total["presos"] += 1
         time.sleep(1)
