@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import argparse
 import logging
+import subprocess
 import sys
 import time
 
+from compliance_agent.aplicacao.estagios import ErroPermanente
 from compliance_agent.aplicacao.estagios import binario_onde as BO
 from compliance_agent.aplicacao.estagios import ocr as O
 from compliance_agent.aplicacao.estagios import texto as T
@@ -39,7 +41,7 @@ def adiantar(con, no: str, quantos: int, segundos: float, relogio=time.monotonic
         try:
             O.localizar_pdf(con, processo, doc_id, sha, payload, no)
             conta["trazidos"] += 1
-        except Exception as e:                       # noqa: BLE001 — quem decide o destino do documento é o estágio
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError, ErroPermanente) as e:   # quem decide o destino é o estágio
             conta["falhas"] += 1
             logger.warning("%s %s: %s", processo, doc_id, str(e)[:200])
     return conta
