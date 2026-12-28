@@ -1477,13 +1477,13 @@ def _e_texto(p: Path) -> bool:
 INDICES_VELHOS_S = 6 * 3600
 
 
-def _indices_velhos() -> bool:
-    """Índices dos outros nós ausentes ou velhos E nenhuma tentativa de baixá-los nas últimas INDICES_VELHOS_S — a
+def indices_velhos(prazo: float = INDICES_VELHOS_S) -> bool:
+    """Índices dos outros nós ausentes ou velhos E nenhuma tentativa de baixá-los nos últimos `prazo` segundos — a
     marca é gravada ANTES de baixar: download que falha não vira um download por arquivo ausente (nem N workers
     baixando juntos)."""
     d = dir_indices_outros()
     dbs = list(d.glob("*.db")) if d.is_dir() else []
-    corte = time.time() - INDICES_VELHOS_S
+    corte = time.time() - prazo
     if dbs and len(dbs) >= 2 and min(x.stat().st_mtime for x in dbs) >= corte:
         return False
     marca = d / ".tentativa"
@@ -1657,7 +1657,7 @@ def obter(caminho: str | Path, restaurar: bool = False, rc: Rclone | None = None
     rel = _relativo_ao_repo(p)
     conhecidos: list[str] = []
     for tentativa in (0, 1):
-        if tentativa and not (rel and processo_de(rel) and _indices_velhos() and sincronizar_indices(rc)):
+        if tentativa and not (rel and processo_de(rel) and indices_velhos() and sincronizar_indices(rc)):
             break
         for db in bancos():
             if (r := _baixar_de(db, "m.caminho=?", (str(p),), alvo, rc, conhecidos=conhecidos)) is not None:

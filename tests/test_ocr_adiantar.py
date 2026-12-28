@@ -41,3 +41,20 @@ def test_para_no_prazo(monkeypatch):
     buscados = _preparar(monkeypatch)
     t = iter([0, 1, 2, 99, 100])
     assert OA.adiantar(Con(5), "itcampo", 5, 10, relogio=lambda: next(t))["trazidos"] == 2 == len(buscados)
+
+
+def test_indices_dos_outros_nos_sao_baixados_fora_da_vaga_da_placa(monkeypatch, tmp_path, capsys):
+    """28/12/2026: o trabalho de OCR baixava até 890 MB de índices com a vaga da placa na mão (12 min)."""
+    import os
+    import time
+    monkeypatch.setattr(OA.A, "dir_indices_outros", lambda: tmp_path)
+    for n in ("vm1", "vm2"):
+        (tmp_path / f"{n}.db").write_bytes(b"x")
+        os.utime(tmp_path / f"{n}.db", (time.time() - 5.5 * 3600,) * 2)
+    baixou = []
+    monkeypatch.setattr(OA.A, "sincronizar_indices", lambda rc=None: baixou.append(1) or {"vm1": "x"})
+    monkeypatch.setattr(OA.T, "conectar", lambda: type("C", (Con,), {"close": lambda self: None})(0))
+    assert not OA.A.indices_velhos()                       # para `obter` ainda valem
+    assert OA.main([]) == 0 and OA.main([]) == 0           # aqui já é hora, uma vez só
+    assert baixou == [1] and not OA.A.indices_velhos()
+    assert "ocr_adiantar: na_fila=0" in capsys.readouterr().out

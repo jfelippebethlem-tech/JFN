@@ -3,6 +3,8 @@
 27/12/2026, medido: em 6 de cada 10 amostras o trabalho de OCR segurava a vaga da placa esperando o `rsync` de outra
 máquina (documentos de 20 MB a 4 Mb/s), com a GPU a 39%. A busca é a mesma do estágio (`ocr.localizar_pdf`): o arquivo
 trazido entra no índice `binario_onde` e o trabalho o acha no disco. Falha aqui não gasta tentativa de ninguém.
+28/12/2026: também os índices do armazenamento das outras máquinas (até 890 MB) são baixados aqui, antes do prazo de `obter`: era
+o 1º trabalho a não achar um arquivo que os baixava, 12 min com a vaga da placa na mão.
 
 Uso: python -m compliance_agent.aplicacao.estagios.ocr_adiantar [--quantos 60] [--segundos 270]
 """
@@ -14,12 +16,15 @@ import subprocess
 import sys
 import time
 
+from compliance_agent import armazenamento as A
 from compliance_agent.aplicacao.estagios import ErroPermanente
 from compliance_agent.aplicacao.estagios import binario_onde as BO
 from compliance_agent.aplicacao.estagios import ocr as O
 from compliance_agent.aplicacao.estagios import texto as T
 
 logger = logging.getLogger(__name__)
+
+INDICES_ANTES_S = A.INDICES_VELHOS_S - 3600      # uma hora antes de `obter` achar que estão velhos
 
 # a ordem é a da reserva em `fluxo/fila.py`; item legado (`rel`, sem versão no PG) já mora no it-campo
 _SQL = """SELECT chave, payload FROM fluxo.jobs
@@ -52,6 +57,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--quantos", type=int, default=60)
     ap.add_argument("--segundos", type=float, default=270)
     a = ap.parse_args(argv)
+    if A.indices_velhos(INDICES_ANTES_S):
+        print(f"índices das outras máquinas: {A.sincronizar_indices()}")
     con = T.conectar()
     try:
         c = adiantar(con, BO.no_atual(), a.quantos, a.segundos)
