@@ -28,10 +28,10 @@ def ssh(monkeypatch):
     return pedidos
 
 
-def test_pede_so_a_pasta_do_processo(ssh, tmp_path):
+def test_pede_so_os_documentos(ssh, tmp_path):
     rc = A.Rclone(orcamento=None)
     assert rc.baixar_membros(URL, ["integra_1/000.pdf", "integra_1/001.pdf"], tmp_path / "u")
-    assert len(ssh) == 1 and ssh[0][-1].count("--include") == 1 and "'integra_1/*'" in ssh[0][-1]
+    assert len(ssh) == 1 and ssh[0][-1].count("--include") == 2 and "'integra_1/001.pdf'" in ssh[0][-1] and "/*'" not in ssh[0][-1]
     assert ssh[0][-1].endswith(r"'@F:\JFN-Frio\porta\frio\vm3\JFN-worker\data\sei_cache__lote_a__b.tar'")
 
 
@@ -61,7 +61,7 @@ PACOTE = "gdrive:frio/vm2/JFN-worker/data/sei_cache__lote_a__b.tar"
 def test_no_itcampo_o_pacote_do_drive_passa_pela_vm(ssh, tmp_path, monkeypatch):
     monkeypatch.setattr(A, "maquina", lambda: "itcampo")
     assert A.Rclone(orcamento=None).baixar_membros(PACOTE, ["integra_1/000.pdf"], tmp_path / "u")
-    assert len(ssh) == 1 and ssh[0][-2] == "vm3-ts" and "pipefail" in ssh[0][-1] and ssh[0][-1].endswith("'integra_1/*'")
+    assert len(ssh) == 1 and ssh[0][-2] == "vm3-ts" and "pipefail" in ssh[0][-1] and ssh[0][-1].endswith(" integra_1/000.pdf")
 
 
 def test_vm_que_falha_passa_a_vez(tmp_path, monkeypatch):
@@ -83,3 +83,18 @@ def test_o_filtro_da_vm_devolve_so_a_pasta_pedida(tmp_path):
     with tarfile.open(fileobj=io.BytesIO(r.stdout)) as t:
         assert t.getnames() == ["integra_1/000.pdf", "integra_1/001.pdf"] and t.extractfile("integra_1/001.pdf").read() == b"pdf"
     assert subprocess.run([sys.executable, "-I", "-c", A._SO_OS_MEMBROS, "x/*"], input=b.getvalue()[:700], capture_output=True).returncode
+
+
+def test_lista_que_nao_cabe_no_comando_pede_a_pasta(ssh, tmp_path):
+    assert A.Rclone(orcamento=None).baixar_membros(URL, [f"integra_1/{i:030d}.pdf" for i in range(400)], tmp_path / "u")
+    assert ssh[0][-1].count("--include") == 1 and "'integra_1/*'" in ssh[0][-1]
+
+
+def test_vizinho_pesado_so_vem_quando_pedido():
+    def v(nome, mb):
+        return ({"nome": nome, "bytes": int(mb * 1e6)}, nome)
+    leve = [v("a", 10), v("b", 13)]
+    assert A._vizinhos_leves(leve) == leve
+    assert [d for _, d in A._vizinhos_leves([v("gigante", 340), v("b", 13), v("a", 2)])] == ["a", "b"]
+    assert A._vizinhos_leves([v("gigante", 340)]) == []
+    assert len(A._vizinhos_leves([v(f"{i}", 0.3) for i in range(200)])) == A.VIZINHOS_N

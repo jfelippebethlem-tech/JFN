@@ -662,8 +662,10 @@ class Rclone:
         lote = _no_hd_de_casa(nome)
         filtro = NUVENS["remotos"].get(nome, {}).get("filtro_na_vm") or {}
         filtro = filtro if maquina() in filtro.get("so_no", []) else {}
-        pastas = sorted({f"{n.rsplit('/', 1)[0]}/*" if "/" in n else n for n in nomes})
-        if not (remoto.endswith(".tar") and (lote or filtro) and 0 < len(pastas) <= 20):
+        pastas = sorted(set(nomes))                       # nome a nome; a pasta inteira só quando a lista não cabe no comando
+        if len(pastas) > 20 and sum(map(len, pastas)) > 6000:
+            pastas = sorted({f"{n.rsplit('/', 1)[0]}/*" if "/" in n else n for n in nomes})
+        if not (remoto.endswith(".tar") and (lote or filtro) and pastas and len({n.rsplit("/", 1)[0] for n in pastas}) <= 20):
             return False
         if not lote:
             return self._membros_pela_vm(remoto, pastas, local, filtro)
@@ -1564,6 +1566,24 @@ def _irmaos_do_pacote(con: sqlite3.Connection, m, alvo: Path) -> list:
         (m["chave"], m["processo"], m["caminho"])) if x["caminho"].startswith(de) and x["caminho"] not in velhos]
 
 
+VIZINHOS_BYTES = 24_000_000
+VIZINHOS_N = 60
+
+
+def _vizinhos_leves(todos: list) -> list:
+    """Os vizinhos que vale trazer junto pela rede: todos, se a pasta é leve; senão os menores. O pesado vem quando alguém
+    o pedir. 27/12/2026: com a placa a 2%, três OCR passavam de 8 min recebendo 340 MB de vizinhos para ler um documento."""
+    if sum(int(v["bytes"] or 0) for v, _ in todos) <= VIZINHOS_BYTES:
+        return todos
+    leves, soma = [], 0
+    for v, destino in sorted(todos, key=lambda x: int(x[0]["bytes"] or 0))[:VIZINHOS_N]:
+        soma += int(v["bytes"] or 0)
+        if soma > VIZINHOS_BYTES:
+            break
+        leves.append((v, destino))
+    return leves
+
+
 @contextmanager
 def _um_por_pacote(chave: str):
     """Um download por pacote e por máquina. 22/12/2026: 20 jobs de texto do mesmo processo baixavam ao mesmo tempo o
@@ -1594,7 +1614,10 @@ def _baixar_de(db: Path, onde_sql: str, args: tuple, alvo: Path, rc: Rclone, irm
                         aqui = _no_disco_local(url_) if pacote else None      # o md5 de cada membro basta: não relê 780 MB
                         baixado = aqui or Path(td) / "u"
                         vizinhos = (_irmaos_do_pacote(con, m, alvo) if irmaos is None else irmaos) if pacote else []
-                        so_eles = pacote and aqui is None and rc.baixar_membros(url_, [m["nome"], *(v["nome"] for v, _ in vizinhos)], baixado)
+                        leves = _vizinhos_leves(vizinhos) if irmaos is None else vizinhos
+                        so_eles = pacote and aqui is None and rc.baixar_membros(url_, [m["nome"], *(v["nome"] for v, _ in leves)], baixado)
+                        if aqui or so_eles:              # baixou o pacote inteiro: os pesados já estão aqui, aproveita todos
+                            vizinhos = leves
                         if aqui is None and not so_eles:
                             ok, _ = rc.baixar(url_, baixado, nbytes=int(m["ubytes"] or 0))
                             if not ok or not baixado.exists() or hashes(baixado)[0] != m["umd5"]:
