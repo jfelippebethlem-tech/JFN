@@ -1314,6 +1314,48 @@ def sensor_motor() -> list[dict]:
     return problemas_motor(linhas)
 
 
+# RITMO (28/12/2026): nada falhava e o trabalho não andava — a placa parada com 60 mil documentos na fila, e o it-campo
+# procurando em índice velho. Os dois foram vistos pelo dono, não por sensor.
+OCR_FILA_MIN = 1000         # documentos prontos para ler (o que espera o arquivo chegar não conta)
+OCR_PAGINAS_MIN_H = 600     # a placa lê 1 página em 1 a 2 s; abaixo disto, com fila, ela está parada a maior parte do tempo
+INDICE_PARADO_H = 1.0       # a rotina publica a cada 5 min
+
+
+def problemas_ritmo(fila_ocr: int, paginas_h: float, vivas: set[str], indice_h: dict[str, float | None]) -> list[dict]:
+    """`indice_h` = horas desde a última publicação de cada máquina (None = nunca). Máquina desligada não é defeito. Puro."""
+    out = []
+    if "itcampo" in vivas and fila_ocr >= OCR_FILA_MIN and paginas_h < OCR_PAGINAS_MIN_H:
+        out.append(_p("ritmo", "ocr", "placa de vídeo parada com fila de OCR",
+                      f"{paginas_h:.0f} páginas por hora nas últimas 2 h, com {fila_ocr} documentos prontos na fila",
+                      acao_humana="ver no it-campo a memória (o governador fecha a placa abaixo de 15%), se a corrente "
+                                  "`ocr_corrente_itcampo` roda e se os trabalhos esperam arquivo (`ocr_adiantar`)"))
+    for no, h in sorted(indice_h.items()):
+        if no in vivas and (h is None or h > INDICE_PARADO_H):
+            out.append(_p("ritmo", f"indice:{no}", f"índice central sem notícia de {no}",
+                          "nunca publicou" if h is None else f"última publicação há {h:.1f} h",
+                          acao_humana=f"ler data/logs/fluxo/indice_central_{no}.log: o que ela guardar não existe para as outras"))
+    return out
+
+
+def sensor_ritmo() -> list[dict]:
+    sys.path.insert(0, str(_REPO))
+    from compliance_agent import indice_central
+    from compliance_agent.fluxo import fila
+    con = fila.conectar()
+    try:
+        n = con.execute("SELECT count(*) FROM jobs WHERE tipo = 'ocr' AND estado = 'fila' AND disponivel_em <= now()").fetchone()[0]
+        pag = con.execute("SELECT coalesce(sum((efeito->>'rasterizacoes_distintas')::int), 0) FROM jobs WHERE tipo = 'ocr' "
+                          "AND estado = 'feito' AND concluido_em > now() - interval '2 hours'").fetchone()[0]
+        vivas = {r[0] for r in con.execute("SELECT no FROM nos WHERE heartbeat_em > now() - interval '10 minutes'")}
+        feitas = dict(con.execute(
+            "SELECT tipo, extract(epoch FROM now() - max(concluido_em)) / 3600 FROM jobs WHERE tipo = ANY(%s) AND estado = 'feito' "
+            "GROUP BY tipo", ([f"legado:indice_central_{m}" for m in indice_central.MAQUINAS],)).fetchall())
+    finally:
+        con.close()
+    idade = {m: feitas.get(f"legado:indice_central_{m}") for m in indice_central.MAQUINAS}
+    return problemas_ritmo(n, float(pag) / 2, vivas, {m: None if h is None else float(h) for m, h in idade.items()})
+
+
 # ROTINA MORTA (16/12/2026): o `sensor_motor` só vê as últimas 24 h — o job AGRUPADO de uma rotina por evento que foi à
 # quarentena em 9/12 sumia da vista e todo evento novo era descartado («só por gente»): certeza, painel_ob,
 # vault_retratos e siafe_status_releitura mortas por dias, e o juiz_fila (montante painel_ob) adiado sem fim na fila.
@@ -1565,6 +1607,7 @@ _SENSORES = {"slo": (sensor_slo, "rotinas (SLO)"), "ci": (sensor_ci, "CI"),
                                                "recaptura, cache)"),
              "e18": (sensor_e18, "SLOs do E18 (fluxo.metricas)"),
              "motor": (sensor_motor, "falhas do próprio motor (fluxo.jobs)"),
+             "ritmo": (sensor_ritmo, "ritmo do OCR e do índice central (nada falha, mas não anda)"),
              "rotina_morta": (sensor_rotina_morta, "rotinas em quarentena sem cura ou presas na fila"),
              "encadeamento": (sensor_encadeamento, "elos perdidos entre etapas do fluxo"),
              "achados": (sensor_achados, "achados da perícia que ainda não viraram padrão"),

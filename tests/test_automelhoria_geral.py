@@ -878,3 +878,15 @@ def test_escopo_de_job_do_motor_nao_e_servico_caido(monkeypatch):
     monkeypatch.setattr(A.subprocess, "run", lambda *a, **k: _R())
     monkeypatch.setattr(A, "_ultimo_erro", lambda u: "")
     assert [p["assinatura"] for p in A.sensor_systemd()] == ["systemd:jfn-tunel.service"]
+
+
+def test_ritmo_avisa_placa_parada_e_indice_sem_noticia():
+    """28/12/2026: ~190 documentos por hora com 60 mil na fila, sem erro nenhum; e o índice velho no it-campo. O dono viu, o sensor não."""
+    nos = {"vm1", "vm2", "itcampo"}
+    em_dia = {"vm1": 0.1, "vm2": 0.1, "vm3": 0.1, "itcampo": 0.1}
+    ruim = A.problemas_ritmo(48959, 300, nos, {**em_dia, "itcampo": 3.0, "vm2": None, "vm3": 9.0})
+    assert [i["assinatura"] for i in ruim] == ["ritmo:ocr", "ritmo:indice:itcampo", "ritmo:indice:vm2"]   # vm3 desligada não conta
+    assert A.problemas_ritmo(48959, 2000, nos, em_dia) == []          # anda
+    assert A.problemas_ritmo(20, 0, nos, em_dia) == []                # sem fila
+    assert A.problemas_ritmo(48959, 0, {"vm1"}, em_dia) == []         # it-campo desligado
+    assert "ritmo" in A.SENSORES
