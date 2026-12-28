@@ -40,6 +40,7 @@ import importlib
 import inspect
 import json
 import os
+import sqlite3
 import sys
 import time
 from dataclasses import dataclass, field
@@ -427,6 +428,19 @@ def _iso(ts: float) -> str:
     return datetime.fromtimestamp(ts, timezone.utc).astimezone().isoformat(timespec="seconds")
 
 
+def em_dia(v: Visao, agora: float | None = None, raiz=None) -> dict | None:
+    """O meta da visão íntegra que ainda não chegou à METADE do prazo dela e é mais nova que o código em uso; senão None.
+    28/12/2026: a rotina refazia as 19 visões a cada 40 min (4 h de CPU por dia), inclusive as que valem 6 h."""
+    lido = ler(v.nome, raiz)
+    if lido is None:
+        return None
+    meta, reflog = lido[1], RAIZ / ".git" / "logs" / "HEAD"
+    gerado = float(meta.get("gerado_em_epoch") or 0)
+    codigo = reflog.stat().st_mtime if reflog.exists() else 0.0
+    idade = (time.time() if agora is None else agora) - gerado
+    return meta if 0 <= idade < v.slo_s / 2 and gerado > codigo else None
+
+
 # ── CLI ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="E15 materializar visões do painel (O7.1)")
@@ -434,6 +448,7 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("rodar")
     r.add_argument("--visao", action="append", choices=sorted(VISOES))
     r.add_argument("--todas", action="store_true")
+    r.add_argument("--se-precisar", action="store_true", help="pula a visão íntegra com menos da metade do prazo")
     sub.add_parser("estado")
     p = sub.add_parser("paridade")
     p.add_argument("--visao", action="append", choices=sorted(VISOES))
@@ -448,11 +463,22 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(res, ensure_ascii=False, indent=1))
         return 0 if all(x["ok"] for x in res) else 1
     rc = 0
+    if sum(n.startswith("lente_") for n in nomes) > 1:
+        importlib.import_module("compliance_agent.aplicacao.lentes_resumo").abrir_lote()
     for n in nomes:
+        meta = em_dia(VISOES[n]) if a.se_precisar else None
+        if meta:
+            print(f"materializar: {n} sha256 {meta['sha256'][:16]} conferido (em dia, gerada em {meta['gerado_em']})")
+            continue
         payload = {"visao": n}
         ctx = Contexto(no=os.environ.get("JFN_NO", "cli"), tipo=f"materializar:{n}", chave=f"materializar:{n}",
                        ficha=0, tentativa=1)
-        res = _handler(payload, ctx)
+        try:
+            res = _handler(payload, ctx)
+        except (RuntimeError, OSError, sqlite3.Error) as exc:    # uma visão que falha não segura as outras do mesmo passo
+            print(f"materializar: {n} FALHOU — {type(exc).__name__}: {exc}", file=sys.stderr)
+            rc = 1
+            continue
         ok = _efeito(payload, ctx, res)
         print(json.dumps(res.efeito, ensure_ascii=False, default=str))
         if ok:

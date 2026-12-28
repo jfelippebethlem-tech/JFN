@@ -127,6 +127,35 @@ def test_cli_rodar_imprime_linha_de_prova(monkeypatch, caches_isolados, capsys):
 
 
 # ── frescor (sensor E18) ────────────────────────────────────────────────────────────────────────────────────────────
+def test_se_precisar_pula_so_a_visao_em_dia_e_falha_nao_segura_as_outras(monkeypatch, caches_isolados, capsys, tmp_path):
+    """28/12/2026: a rotina refazia as 19 visões a cada 40 min, inclusive as que valem 6 h."""
+    monkeypatch.setattr(M, "RAIZ", tmp_path)                                 # sem .git: o código não envelhece a visão
+    v = M.VISOES["siafe_stats"]
+    corpo = b'{"ok": true, "total": 3}'
+    meta = M.gravar(v, corpo, json.loads(corpo), 0.1)
+    t = meta["gerado_em_epoch"]
+    assert M.em_dia(v, t + v.slo_s / 2 - 1) and M.em_dia(v, t + v.slo_s / 2 + 1) is None
+    log = tmp_path / ".git" / "logs" / "HEAD"
+    log.parent.mkdir(parents=True)
+    log.write_text("x")
+    import os
+    os.utime(log, (t + 5, t + 5))
+    assert M.em_dia(v, t + 10) is None                                       # código publicado depois da visão
+    os.utime(log, (t - 5, t - 5))
+    feitas = []
+
+    def calcular(x):
+        feitas.append(x.nome)
+        if x.nome == "conflito":
+            raise RuntimeError("HTTP 500")
+        return corpo, json.loads(corpo), 0.1
+    monkeypatch.setattr(M, "calcular", calcular)
+    assert M.main(["rodar", "--se-precisar", "--visao", "siafe_stats", "--visao", "conflito", "--visao", "compliance_painel"]) == 1
+    saida = capsys.readouterr()
+    assert feitas == ["conflito", "compliance_painel"] and "siafe_stats sha256" in saida.out and "em dia" in saida.out
+    assert "conflito FALHOU" in saida.err
+
+
 def test_frescor_fresca_atrasada_e_ausente():
     v = M.VISOES["siafe_stats"]
     M.gravar(v, b'{"ok": true, "total": 1}', {"ok": True, "total": 1}, 0.1)
@@ -244,7 +273,8 @@ def test_rotina_religada_na_o90_cobre_toda_visao_e_fontes_existem():
     g = grafo.carregar()
     r = g.rotinas["materializar_painel"]
     assert r.estagio == "E15" and r.ativa is True and "Religada na O9.0" in r.nota      # O9.0 (25/11/2026)
-    assert {p[p.index("--visao") + 1] for p in r.argvs()} == set(M.VISOES)
+    assert {p[i + 1] for p in r.argvs() for i, x in enumerate(p) if x == "--visao"} == set(M.VISOES)
+    assert all("--se-precisar" in p for p in r.argvs())
     for v in M.VISOES.values():
         assert set(v.fontes) <= set(g.fontes), (v.nome, set(v.fontes) - set(g.fontes))
     assert set(r.evento.depende) == {f for v in M.VISOES.values() for f in v.fontes}

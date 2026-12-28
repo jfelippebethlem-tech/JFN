@@ -737,13 +737,14 @@ def sinais_sweep(fonte: sqlite3.Connection) -> dict[str, Callable[[Item], bool]]
 
 
 def fila(fonte: sqlite3.Connection, lentes_res: dict, lente: str | None = None, extras: dict | None = None,
-         sinais: dict | None = None, fracao_couto: float | None = None) -> list[tuple[Item, dict]]:
+         sinais: dict | None = None, fracao_couto: float | None = None,
+         itens: dict[str, Item] | None = None) -> list[tuple[Item, dict]]:
     """[(item, explicar)] na ordem única. `lente` = só os itens que casam com ela (filtro); toda lente que casa soma o
     bônus (prioridade). `explicar` traz os componentes gravados com o job e o motivo da lente."""
     from compliance_agent.fluxo import lentes as L
     from compliance_agent.fluxo.prioridade import Sinais, explicar, ordenar
     sinais = sinais if sinais is not None else sinais_sweep(fonte)
-    itens = universo(fonte, extras)
+    itens = itens if itens is not None else universo(fonte, extras)
     if lente is not None:
         if lente not in lentes_res:
             raise ErroPermanente(f"lente desconhecida: {lente}")

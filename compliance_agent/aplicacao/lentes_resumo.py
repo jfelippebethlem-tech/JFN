@@ -201,10 +201,25 @@ def achados_no_recorte(con_ach: sqlite3.Connection, lente: L.Lente) -> dict:
             "detectores": lista}
 
 
+_LOTE: dict | None = None
+
+
+def abrir_lote() -> None:
+    """Várias lentes no MESMO processo (CLI do materializador): o universo e os sinais, iguais em todas, saem uma vez só.
+    28/12/2026: cada lente os remontava (180 s dos 423 s da lente de benefícios)."""
+    global _LOTE
+    _LOTE = {}
+
+
 def fila_topo(fonte: sqlite3.Connection, lentes_res: dict, nome: str, sinais: dict | None) -> list[dict]:
     """O topo da fila única com a lente (arvore.fila), cada item com os COMPONENTES da prioridade."""
     from compliance_agent.aplicacao.estagios import arvore as A
-    sel = A.fila(fonte, lentes_res, nome, extras={}, sinais=sinais)
+    itens = None
+    if _LOTE is not None and sinais is None:
+        if not _LOTE:
+            _LOTE.update(sinais=A.sinais_sweep(fonte), itens=A.universo(fonte, {}))
+        sinais, itens = _LOTE["sinais"], _LOTE["itens"]
+    sel = A.fila(fonte, lentes_res, nome, extras={}, sinais=sinais, itens=itens)
     out = []
     for it, e in sel[:TOPO]:
         s = e["sinais"]
