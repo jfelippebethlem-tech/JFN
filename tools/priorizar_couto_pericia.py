@@ -33,6 +33,8 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import unicodedata
+from collections import Counter
 from pathlib import Path
 
 from compliance_agent.aplicacao.estagios import fatos as E8
@@ -74,6 +76,52 @@ def chave_ordem(ob: float, couto: bool, fatias: float, sinal: bool) -> tuple:
     return (0 if couto else 1 if ob > 0 else 2, -ob / fatias)
 
 
+# 28/12/2026: os maiores valores da fila eram folha, dívida do Estado e repasse a prefeitura, sem contrato a fiscalizar; os 2,6 mil
+# processos com R$ 1 mi ou mais pago a empresa ou entidade somam 86% do que a fila pagou a elas. Consórcio tem código interno, não CNPJ.
+SEM_CONTRATO = re.compile(
+    r"\b(FOLHA|ENCARGOS|PRECATORIOS?|FUNDO|FUNDOS|PREFEITURA|MUNICIPIOS?|MUNICIPAL|SECRETARIA|MINISTERIO|TESOURO|TRIBUNAL|DRA|SUCADP|"
+    r"SUPCODP|PASEP|INSS|DEFENSORIA|ASSEMBLEIA|BOLSISTAS?|AUXILIO|PECUNIA|INSTITUTO ESTADUAL|FUNDACAO SAUDE|RECEITA FEDERAL|"
+    r"UNIAO FEDERAL|INSTITUTO NACIONAL DO SEGURO SOCIAL|DEPARTAMENTO|BANCO DO BRASIL|CAIXA ECONOMICA)\b"
+    r"|S\.C\.P|\bCONTRATO 12\.|^PROGRAMA |^UNIAO$")
+FAIXAS_FATOS = ((50e6, 12), (20e6, 13), (10e6, 14), (5e6, 15), (2e6, 16), (1e6, 17))   # R$ pago a quem se contrata → prioridade
+
+
+def tem_contrato_a_fiscalizar(nome: str | None) -> bool:
+    """O credor é alguém que o Estado contrata (empresa, entidade, consórcio)? Folha, dívida, órgão e prefeitura, não."""
+    n = "".join(x for x in unicodedata.normalize("NFD", (nome or "").upper()) if unicodedata.category(x) != "Mn").strip()
+    return bool(n) and not SEM_CONTRATO.search(n)
+
+
+def faixa_fatos(pago: float) -> int | None:
+    return next((p for piso, p in FAIXAS_FATOS if pago >= piso), None)
+
+
+def pago_a_contratados(fonte) -> Counter:
+    """Processo → R$ de OB paga nele mesmo a quem o Estado contrata (pessoa física fica fora)."""
+    from compliance_agent.dominio.pagamento import ob_paga_sql
+    out: Counter = Counter()
+    for proc, credor, nome, v in fonte.execute(f"SELECT processo, credor, max(nome_credor), sum(valor) FROM ob_orcamentaria_siafe "
+                                               f"WHERE {ob_paga_sql(fonte)} GROUP BY processo, credor"):
+        if len(_so_digitos(credor)) != 11 and tem_contrato_a_fiscalizar(nome):
+            out[chave_processo(proc or "") or _so_digitos(proc)] += float(v or 0)
+    return out
+
+
+def adiantar_fatos(con, contratados, chave) -> int:
+    """A leitura de fatos do processo com R$ 1 mi ou mais pago a contratado passa à frente; nunca atrasa nem toca no urgente do dono."""
+    alvo: dict[int, list[int]] = {}
+    for i, proc, prio in con.execute("SELECT id, payload->>'processo', prioridade FROM jobs WHERE tipo = 'fatos' AND estado = 'fila'"):
+        p = faixa_fatos(contratados.get(chave(proc), 0.0))
+        if p is not None and prio > p:
+            alvo.setdefault(p, []).append(i)
+    n = 0
+    for p, ids in alvo.items():
+        with con.transaction():
+            n += con.execute("UPDATE jobs SET prioridade = %s WHERE id IN (SELECT id FROM jobs WHERE id = ANY(%s) AND estado = 'fila' "
+                             "AND prioridade > %s ORDER BY id FOR UPDATE SKIP LOCKED)", (p, ids, p)).rowcount
+    return n
+
+
 def reordenar(con, ids: list[int], base) -> int:
     """Grava a ordem de `ids`. Só mexe no que consegue travar AGORA, em ordem de id: quem está preso por outro processo fica
     para a próxima rodada. 26/12/2026: esperar pela trava dava impasse com a reserva e o `priorizar_urgentes` (15 rodadas perdidas)."""
@@ -96,6 +144,7 @@ def main(argv: list[str] | None = None) -> int:
     f = E8.abrir_fonte(None)
     try:
         valores = E8.ob_paga_por_processo(f)
+        contratados = pago_a_contratados(f)
         tac = {_so_digitos(p) for (p,) in f.execute("SELECT DISTINCT processo FROM doerj_tac WHERE processo <> ''")}
     finally:
         f.close()
@@ -103,6 +152,8 @@ def main(argv: list[str] | None = None) -> int:
     con = conectar()
     try:
         sinal = tac | {r[0] for r in con.execute(_SQL_INDICIO)}
+        if a.aplicar:
+            print(f"fatos: {adiantar_fatos(con, contratados, lambda p: _chave(p, inv))} com R$ 1 mi ou mais pago a contratado passam à frente")
         for tipo in TIPOS + MONTANTE:
             so_da_pericia = tipo in MONTANTE
             rs = con.execute("SELECT id, payload->>'processo', disponivel_em FROM jobs j WHERE tipo = %s AND estado = 'fila' "
