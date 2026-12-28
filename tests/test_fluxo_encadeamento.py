@@ -452,6 +452,12 @@ def test_cota_fechada_pelo_dono_nao_e_atraso(con, real):
                 "('legado:site_dados', 'b', 'fila', '{cpu_leve}', now() - interval '1 hour')")
     s = P.saude(con)
     assert s["estado"] == "ATRASADO" and "site_dados" in s["motivos"][0] and "juiz_fila" not in s["motivos"][0], s
+    # a tarefa que o dono liberou com a trava geral ligada, se parar, é fila parada e não «pausa»
+    con.execute("INSERT INTO interruptores(chave, valor) VALUES ('assinatura_so_para', 'leitura_integral')")
+    con.execute("INSERT INTO jobs(tipo, chave, estado, recursos, payload, disponivel_em) VALUES "
+                "('fatos', 'c', 'fila', '{llm}', '{\"ritmo\": \"leitura_integral\"}', now() - interval '1 hour')")
+    s = P.saude(con)
+    assert s["cota_segura"] == ["legado:juiz_fila"] and "fatos" in s["motivos"][0], s
 
 
 @precisa_pg
