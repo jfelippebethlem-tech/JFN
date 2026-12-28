@@ -54,6 +54,7 @@ def nos_fora_com_copia(con, sha256: str, no_da_captura: str | None) -> list[str]
 
 
 ESPERA_NO_S = 3600
+ENTRE_VARREDURAS_S = 600
 JANELA_SEM_ALCANCE = 50_000
 _SQL_SEM_ALCANCE = """
 WITH na_fila AS MATERIALIZED (
@@ -109,6 +110,22 @@ def adiar_sem_alcance(fora: list[str], tipos: tuple[str, ...], con=None, captura
             con.close()
 
 
+def _vez_da_varredura(tipos: tuple[str, ...]) -> bool:
+    """No máximo uma varredura a cada 10 min por máquina (marca em arquivo: cada job é um processo). 28/12/2026: ~mil textos de
+    endereço desconhecido, no topo da fila, disparavam um a um os 11 s de banco sem afastar ninguém; a leitura da VM-3 caiu
+    de 140 para 5 por minuto."""
+    import tempfile
+    import time
+    m = Path(tempfile.gettempdir()) / f"jfn-sem-alcance-{os.getuid()}-{'-'.join(sorted(tipos))}"
+    try:
+        if time.time() - m.stat().st_mtime < ENTRE_VARREDURAS_S:
+            return False
+    except FileNotFoundError:
+        pass
+    m.touch()
+    return True
+
+
 def esperar_no(fora: list[str], tipos: tuple[str, ...], motivo: str) -> None:
     """Levanta `Adiado` por nó fora do ar, depois de afastar os outros jobs na mesma situação."""
     import psycopg
@@ -116,7 +133,8 @@ def esperar_no(fora: list[str], tipos: tuple[str, ...], motivo: str) -> None:
 
     from compliance_agent.fluxo.fila import Adiado
     try:
-        adiar_sem_alcance(fora, tipos)
+        if _vez_da_varredura(tipos):
+            adiar_sem_alcance(fora, tipos)
     except (psycopg.Error, RuntimeError) as e:            # a espera deste job não depende disso
         log.warning("não adiou os outros jobs sem alcance: %s: %s", type(e).__name__, str(e)[:200])
     raise Adiado(motivo, datetime.now(timezone.utc) + timedelta(seconds=ESPERA_NO_S))

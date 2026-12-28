@@ -2124,20 +2124,6 @@ rotinas:
     prioridade: 25                  # 60 (padrão) ficava atrás dos próprios textos, que ela lê mais depressa
     origem: [novo-20261223-texto-corrente]
     efeito: {descricao: 'Textos em corrente no it-campo: rodou até o fim', so_rc: 'rc 0 + JSON com quantos feitos, adiados e reprovados'}
-  texto_corrente_vm2:
-    estagio: E17
-    descricao: 'Textos (E4) em corrente na VM-2: com o it-campo desligado a leitura caiu para 100 por hora; 4 braços fizeram 140 a 210 por minuto e 8 saturaram o banco (28/12/2026)'
-    comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, texto, --no, vm2, --minutos, '13', --paralelo, '2']
-    env: {JFN_CORRENTE_SOB_CPU: '1'}
-    nos: [vm2]
-    timeout_s: 1500
-    trava: data/locks/texto_corrente.lock
-    recursos: [cpu_leve]
-    agenda:
-    - {cron: '*/5 * * * *'}
-    prioridade: 25
-    origem: [novo-20261228-texto-corrente-vm2]
-    efeito: {descricao: 'Textos em corrente na VM-2: rodou até o fim', so_rc: 'rc 0 + JSON com quantos feitos, adiados e reprovados'}
   texto_corrente_vm3:
     estagio: E17
     descricao: 'Textos (E4) em corrente na VM-3: com o it-campo desligado a leitura caiu para 100 por hora; 4 braços fizeram 140 a 210 por minuto e 8 saturaram o banco (28/12/2026)'
