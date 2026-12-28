@@ -81,7 +81,9 @@ _RE_EMISSAO = re.compile(r"(?:data\s+(?:e\s+hora\s+)?(?:de\s+|da\s+)?emiss[ãa]o
 # Concessionária pelo NOME do credor (o texto do atesto nem sempre diz "telefonia"): OI, Cooperativa de Eletrificação…
 CREDOR_CONCESSIONARIA = re.compile(r"\bOI S\.?A|TELEMAR|\bCLARO\b|TELEF[OÔ]NICA|\bVIVO\b|\bTIM S|EMBRATEL|LIGHT S|"
                                    r"\bENEL\b|AMPLA|\bCEG\b|NATURGY|CEDAE|[ÁA]GUAS D|COOPERATIVA DE ELETR|ENERGISA|"
-                                   r"IGU[AÁ]|CORREIOS|EMPRESA BRASILEIRA DE CORREIOS", re.I)
+                                   r"IGU[AÁ]|CORREIOS|EMPRESA BRASILEIRA DE CORREIOS|PROLAGOS|RIO\+ ?SANEAMENTO|"
+                                   # autarquia municipal de água (SAAE, SEI-360017/000181/2026): conta de consumo
+                                   r"\bSAAE\b|AUT[OÔ]N\w*\.? DE (?:CAPTA[CÇ][AÃ]O DE )?[AÁ]GUA|AUTARQ\S* ?\w*\.? ?DE [AÁ]GUA", re.I)
 _RE_IDSEI = re.compile(r"\((\d{7,10})\)")
 # Valor fixo do mês, sem prestação a medir dia a dia (medição de 24/12/2026: 10 lidos no original, 10 falsos)
 VALOR_FIXO = re.compile(r"bolsist|bolsas?\s+(?:de|dos|d[ao]s)\b|est[aá]gi[aá]ri|integra[cç][aã]o empresa|\bCIEE\b|folha de pagamento|"

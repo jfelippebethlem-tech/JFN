@@ -280,3 +280,17 @@ def test_nota_citada_so_pelo_numero_e_achada_no_processo(monkeypatch):
     for tipo, achados in (("venda", 0), ("servico", 1)):
         monkeypatch.setattr(A.C, "ler", lambda pasta, man, d, teto=None, t=tipo: ata if d["i"] == 5 else nota[t])
         assert len(A._pasta(Path("260005_008712_2026"), {"docs": docs}, docs)[0]) == achados
+
+
+def test_credor_e_o_fornecedor_e_nao_quem_recolhe_o_tributo():
+    faz, emp = {"credor": "1", "nome_credor": "MINISTÉRIO DA FAZENDA"}, {"credor": "2", "nome_credor": "MGS CLEAN LTDA"}
+    assert A.C.credor_nome([faz, emp]) == A.C.credor_nome([emp, faz]) == "MGS CLEAN LTDA"
+    assert A.C.credor_nome([faz]) == "MINISTÉRIO DA FAZENDA" and A.C.credor_nome([]) is None
+
+
+def test_autarquia_de_agua_e_conta_de_consumo_e_engenharia_nao():
+    for nome in ("Servico Autonomo De Agua E Esgoto", "Serv. Autonomo De Agua E Esgoto De Tres Rios", "RIO+ SANEAMENTO BL3 S.A",
+                 "SERVICO AUTONOMO DE CAPTACAO DE AGUA E TRATAMENTO DE ESGOTO - SAAE", "Autarq.munic.de Agua E Esg.de Cach.macacu"):
+        assert A.CREDOR_CONCESSIONARIA.search(nome), nome
+    for nome in ("Hydra Engenharia E Saneamento Ltda", "MPE ENGENHARIA E SERVICOS S/A", "Alpha 3 Engenharia E Saneamento Ltda"):
+        assert not A.CREDOR_CONCESSIONARIA.search(nome), nome

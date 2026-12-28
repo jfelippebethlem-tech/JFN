@@ -277,12 +277,17 @@ def docs_por_arquivo(man: dict) -> dict[str, dict]:
     return {str(d["texto"]).split("/")[-1]: d for d in docs(man)}
 
 
+# Quem recebe o tributo retido na nota não é o fornecedor. 27/12/2026: Casa Civil × MGS Clean (SEI-150001/014695/2024) saía
+# como «Ministério da Fazenda» em 13 dos 369 avisos de atesto, porque a OB da retenção vinha primeiro
+_RECOLHE_TRIBUTO = re.compile(r"MINIST[EÉ]RIO DA FAZENDA|RECEITA FEDERAL|SEGURO SOCIAL|^INSS\b|^PREFEITURA|^MUNIC[IÍ]PIO", re.I)
+
+
 def credor_nome(obs: list[dict]) -> str | None:
-    """Nome do credor das OB (o da primeira com nome); pessoa física sai omitida (`_comum.credor_publico`)."""
-    for o in obs:
-        if o.get("nome_credor"):
-            return credor_publico(o.get("credor"), o["nome_credor"])
-    return None
+    """Nome do credor das OB (o da primeira com nome; quem só recolhe tributo, apenas se não houver outro); pessoa física
+    sai omitida (`_comum.credor_publico`)."""
+    com_nome = [o for o in obs if o.get("nome_credor")]
+    o = next((o for o in com_nome if not _RECOLHE_TRIBUTO.search(o["nome_credor"].strip())), com_nome[0] if com_nome else None)
+    return credor_publico(o.get("credor"), o["nome_credor"]) if o else None
 
 
 def credores(obs: list[dict]) -> str:
