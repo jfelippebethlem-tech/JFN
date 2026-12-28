@@ -59,7 +59,7 @@ trap limpar EXIT
   done
   git --git-dir="$M" worktree prune 2>/dev/null
   if ! git --git-dir="$M" cat-file -e "$SHA^{commit}" 2>/dev/null; then
-    timeout 900 git --git-dir="$M" fetch -q --depth=1 "$ORIGEM" "$REF" >/tmp/portao-fetch-$RUN.log 2>&1 \
+    timeout -k 30 900 git --git-dir="$M" fetch -q --depth=1 "$ORIGEM" "$REF" >/tmp/portao-fetch-$RUN.log 2>&1 \
       || { echo "PORTAO_INFRA fetch de $SHA falhou: $(tail -2 /tmp/portao-fetch-$RUN.log | tr '\n' ' ')"; exit 90; }
     git --git-dir="$M" cat-file -e "$SHA^{commit}" 2>/dev/null || { echo "PORTAO_INFRA $REF não trouxe $SHA"; exit 90; }
   fi
