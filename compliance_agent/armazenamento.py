@@ -531,7 +531,7 @@ class Rclone:
             # anulava o de 512M do envio (o Drive ainda recusou com 512M naquele dia: a causa da recusa é outra)
             cmd, *resto = self.args_do_remoto(args)
             if any(_no_hd_de_casa(n) for n in map(nome_remoto, args) if n):
-                resto += ["--bwlimit", "1M"]
+                resto += ["--bwlimit", "2M"]        # o total por máquina é do `jfn-rede-entrada` de cada VM
             return subprocess.run([self.binario, cmd, *self.extra, *resto], capture_output=True, text=True,
                                   timeout=timeout or self.timeout)
         except subprocess.TimeoutExpired as e:
