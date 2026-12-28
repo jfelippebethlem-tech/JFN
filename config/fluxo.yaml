@@ -1244,6 +1244,19 @@ rotinas:
     - {cron: '15 1 * * *'}
     origem: [novo-20261227-pcrj-contratos]
     efeito: {descricao: 'lista do ano em dia e anexos dos contratos novos baixados', log_contem: 'pcrj_contratos: concluído'}
+  ocr_adiantar:
+    estagio: E17
+    descricao: 'OCR: traz para o it-campo o arquivo dos próximos documentos da fila antes de a vaga da placa ser ocupada'
+    comando: ['{py}', -m, compliance_agent.aplicacao.estagios.ocr_adiantar]
+    nos: [itcampo]
+    timeout_s: 1500
+    trava: data/locks/ocr_adiantar.lock
+    nota: '27/12/2026: em 6 de cada 10 amostras a vaga da placa esperava o rsync de outra máquina (GPU a 39%). O teto do Wi-Fi da casa
+      (jfn-rede) vale para esta cópia como para as outras.'
+    agenda:
+    - {cron: '*/5 * * * *'}
+    origem: [novo-20261227-ocr-adiantar]
+    efeito: {descricao: 'conferiu os próximos da fila e trouxe os que faltavam', log_contem: 'ocr_adiantar: na_fila='}
   contasrio_ingest:
     estagio: E1
     descricao: 'Contas Rio: ingestão'

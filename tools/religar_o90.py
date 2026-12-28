@@ -146,6 +146,7 @@ MOTIVO_ROTINA = {
                              "no E2 nativo — legado ligado; alimenta o semeador do E2 como fonte de nº",
     "sei_cpf": "regra única #62 (auditoria 27/11): o SEI como 3ª fonte do resolvedor de CPF não existe no E8 nativo "
                "(que lê fatos, não extrai CPF) — legado ligado até virar fato do E8",
+    "ocr_adiantar": "apoio do E5 nativo: só traz o arquivo dos próximos da fila; quem lê é o job `ocr`",
     "pcrj_sei_busca_termos": "SEI.RIO (Prefeitura): o E2 nativo só lê SEI-RJ (processo_do recusa outro formato)",
     "sei_busca_credor": "descoberta de nº de processo por CNPJ na PESQUISA do SEI (não captura); ATENÇÃO: a fila que "
                         "ela alimenta (sei_fila_captura) era lida pelo sweep_sei, que saiu — ver ressalva do backlog",
