@@ -45,7 +45,7 @@ rodar "como_usuario 'claude update >/dev/null 2>&1'" || erros+=("claude update")
 cc_depois=$(como_usuario "claude --version 2>/dev/null" | awk '{print $1}')
 RAIZ="$(cd "$(dirname "$0")/.." && pwd)"
 [ $SIM = 1 ] && modo="--ensaio" || modo="--aplicar"
-(cd "$RAIZ" && timeout 3000 "$RAIZ/.venv/bin/python" -m tools.atualizar_programas --no "$NO" $modo) || erros+=("programas de terceiros (data/programas_$NO.json)")
+(cd "$RAIZ" && timeout 4500 "$RAIZ/.venv/bin/python" -m tools.atualizar_programas --no "$NO" $modo) || erros+=("programas de terceiros (data/programas_$NO.json)")
 fi
 
 # 3) reinício só quando o kernel pede (nunca no it-campo: o kernel do WSL é do Windows)

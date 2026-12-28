@@ -22,15 +22,15 @@ if ! responde; then
   if [ "$MODO" = "--diario" ]; then nao_verificado manter "máquina fora do ar"; else nao_verificado criar "máquina fora do ar"; fi
 fi
 programas(){   # $1 = opções do atualizador
-  timeout 2400 ssh it-campo "wsl -d Ubuntu -- bash -lc 'cd ~/JFN-worker && .venv/bin/python -m tools.atualizar_programas --no itcampo $1'" </dev/null \
+  timeout 4500 ssh it-campo "wsl -d Ubuntu -- bash -lc 'cd ~/JFN-worker && .venv/bin/python -m tools.atualizar_programas --no itcampo $1'" </dev/null \
     || { rc=1; falhas="$falhas programas-wsl"; }
-  timeout 2400 .venv/bin/python -m tools.atualizar_programas --no itcampo-win $1 || { rc=1; falhas="$falhas programas-windows"; }
+  timeout 4500 .venv/bin/python -m tools.atualizar_programas --no itcampo-win $1 || { rc=1; falhas="$falhas programas-windows"; }
 }
 rc=0; falhas=""; wcc="não mexido"
 if [ "$MODO" = "--diario" ] && [ ! -f "$PEND" ]; then
   programas "--aplicar --seguranca"
 else
-  saida=$(timeout 3600 ssh it-campo "wsl -d Ubuntu -u root -- env JFN_USUARIO_NO=iterj bash -s itcampo $SIM" < tools/atualizar_no.sh 2>&1) \
+  saida=$(timeout 5400 ssh it-campo "wsl -d Ubuntu -u root -- env JFN_USUARIO_NO=iterj bash -s itcampo $SIM" < tools/atualizar_no.sh 2>&1) \
     || { rc=1; falhas="wsl"; }
   echo "$saida" | grep -v "^SIMULAR" | tail -3
   if [ -n "$SIM" ]; then

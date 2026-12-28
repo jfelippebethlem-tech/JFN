@@ -87,6 +87,15 @@ def rodar(cmd: list | str, timeout: int = 1800, **kw) -> str:
     return r.stdout
 
 
+def _ate_zerar_o_limite(e: Exception) -> float:
+    """O GitHub aceita 60 consultas sem senha por hora e por endereço, e diz no cabeçalho quando zera (28/12/2026: a
+    casa toda divide o mesmo endereço, e a rotina falhou por isso)."""
+    cab = getattr(e, "headers", None) or {}
+    if getattr(e, "code", 0) not in (403, 429) or cab.get("X-RateLimit-Remaining") != "0":
+        return 0
+    return min(max(float(cab.get("X-RateLimit-Reset") or 0) - time.time(), 0) + 5, 3700)
+
+
 def baixar(url: str, dados: dict | None = None):
     ultimo: Exception | None = None
     for espera in (0, 5, 20):
@@ -98,6 +107,8 @@ def baixar(url: str, dados: dict | None = None):
                 return json.loads(r.read().decode())
         except (OSError, ValueError) as e:
             ultimo = e
+            if falta := _ate_zerar_o_limite(e):
+                time.sleep(falta)
     raise RuntimeError(f"{url}: {ultimo}")
 
 

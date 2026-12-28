@@ -719,7 +719,7 @@ rotinas:
     - {cron: '30 4 * * 0'}
     origem: [dono-27-11-atualizacao-semanal]
     nos: [vm2]
-    timeout_s: 4200
+    timeout_s: 5700
     efeito: {descricao: 'linha de resultado da atualização (pendentes, restam, versão do Claude, reinício, erros)', log_contem: 'atualizar_no: '}
   beneficios_sociais_mensal:
     estagio: E1
@@ -762,7 +762,7 @@ rotinas:
     - {cron: '50 4 * * 0'}
     origem: [dono-27-11-atualizacao-semanal]
     nos: [vm1]
-    timeout_s: 9000
+    timeout_s: 12600
     efeito: {descricao: 'linha de resultado da atualização (pendentes, restam, versão do Claude, reinício, erros)', log_contem: 'atualizar_no: '}
   atualizar_ocr:
     estagio: E17
@@ -832,7 +832,7 @@ rotinas:
     - {cron: '10 5 * * 0'}
     origem: [dono-27-11-atualizacao-semanal]
     nos: [vm1]
-    timeout_s: 4200
+    timeout_s: 5700
     efeito: {descricao: 'linha de resultado da atualização (pendentes, restam, versão do Claude, reinício, erros)', log_contem: 'atualizar_no: '}
   atualizar_vm3:
     estagio: E17
@@ -842,7 +842,7 @@ rotinas:
     - {cron: '40 5 * * 0'}
     origem: [dono-25-12-programas-de-terceiros]
     nos: [vm3]
-    timeout_s: 4200
+    timeout_s: 5700
     efeito: {descricao: 'linha de resultado: o que mudou, o que voltou, o que só avisa e os erros', log_contem: 'atualizar_no: '}
   programas_seguranca_vm1:
     estagio: E17

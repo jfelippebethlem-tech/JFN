@@ -262,3 +262,27 @@ def test_servidor_mcp_sem_ferramenta_reprova(tmp_path):
     A.fumaca_mcp(f"python3 {s} '[1]'", 20)
     with pytest.raises(RuntimeError, match="sem ferramentas"):
         A.fumaca_mcp(f"python3 {s} '[]'", 20)
+
+
+def test_limite_do_github_espera_zerar_e_segue(monkeypatch):
+    import io
+    import urllib.error
+
+    sonos, respostas = [], [True, False]
+
+    def abrir(req, timeout):
+        if respostas.pop(0):
+            raise urllib.error.HTTPError(req.full_url, 403, "rate limit exceeded",
+                                         {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(A.time.time() + 600)}, None)
+        return io.BytesIO(b'[{"ok": 1}]')
+
+    monkeypatch.setattr(A.urllib.request, "urlopen", abrir)
+    monkeypatch.setattr(A.time, "sleep", sonos.append)
+    assert A.baixar("https://api.github.com/x") == [{"ok": 1}]
+    assert 590 < max(sonos) < 610
+
+
+def test_403_sem_limite_esgotado_nao_espera(monkeypatch):
+    import urllib.error
+
+    assert A._ate_zerar_o_limite(urllib.error.HTTPError("u", 403, "proibido", {}, None)) == 0
