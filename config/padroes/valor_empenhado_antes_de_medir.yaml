@@ -1,0 +1,16 @@
+id: valor_empenhado_antes_de_medir
+nome: Empenho no valor exato de medição que ainda não tinha acabado
+familia: aditivos_execucao_contratual
+origem:
+  processo: SEI-330003/000737/2026
+  caso: EMOP × Scalle — empenho de 20/02/2026, R$ 25.186.279,34; medição de 21 a 28/02/2026, R$ 25.186.248,54. Outros dois no mesmo dia
+norma:
+- Lei 4.320/1964, art. 63 (liquidação pelo serviço prestado)
+- Lei 14.133/2021, arts. 117 e 140 (fiscalização e recebimento)
+sinal: Nota de empenho dos autos, emitida entre 10 dias antes do início e 3 dias antes do fim do período medido, com o valor da medição
+  (diferença até 0,01%, teto de R$ 50,00). Só obra, período único e valor que o texto diz ser o da medição, da fatura ou da nota.
+explicacoes_inocentes:
+- Medição limitada de propósito ao saldo empenhado
+- Período do boletim escrito errado
+controle_positivo: SEI-330003/000737/2026
+controle_negativo: 'SEHIS, SEI-490001/001208/2026 (o empenho era do contrato inteiro); serviços de preço mensal fixo'

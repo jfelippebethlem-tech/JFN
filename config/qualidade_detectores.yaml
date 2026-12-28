@@ -5158,6 +5158,33 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.valor_empenhado_antes_de_medir:
+    modulo: compliance_agent/padroes/valor_empenhado_antes_de_medir.py
+    simbolo: varrer
+    afirma: Empenho no valor exato de medição que ainda não tinha acabado
+    fonte:
+    - data/sei_arquivo (medição, nota, atestado, nota de empenho)
+    grava: data/padroes/valor_empenhado_antes_de_medir.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_valor_empenhado_antes_de_medir.py::test_positivo_scalle
+    controle_negativo: tests/test_padrao_valor_empenhado_antes_de_medir.py::test_negativo_valor_do_contrato_nao_e_o_da_medicao
+    hipoteses_inocentes:
+    - hipotese: Medição limitada de propósito ao saldo empenhado
+      excluida_por: null
+    - hipotese: Período do boletim escrito errado
+      excluida_por: null
+    dominio: 'Medição de obra com período único de até 62 dias, valor de R$ 50.000,00 ou mais e nota de empenho legível nos autos (compliance_agent/padroes/valor_empenhado_antes_de_medir.py:medicoes)'
+    fp_medida: null
+    estado: ativo
+    familia: aditivos_execucao_contratual
+    especificacao: config/padroes/valor_empenhado_antes_de_medir.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.multa_de_tributo_recolhido_tarde:
     modulo: compliance_agent/padroes/multa_de_tributo_recolhido_tarde.py
     simbolo: varrer

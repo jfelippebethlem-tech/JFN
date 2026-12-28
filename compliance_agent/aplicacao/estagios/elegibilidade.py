@@ -230,6 +230,7 @@ DETECTORES: dict[str, dict] = {
     "padrao.despesa_estranha_ao_objeto": {"ob_siafe": "execucao"},
     "padrao.diario_gerado_antes_do_dia": {"ob_siafe": "execucao"},
     "padrao.empenho_depois_da_medicao": {"ob_siafe": "execucao"},
+    "padrao.valor_empenhado_antes_de_medir": {"ob_siafe": "execucao"},
     "padrao.gestor_recebe_da_osc": {"ob_siafe": "universo"},
     "padrao.medicao_sem_verificacao_em_campo": {"ob_siafe": "execucao"},
     "padrao.mrosc_atesto_contra_relatorio": {"ob_siafe": "execucao"},
