@@ -439,6 +439,22 @@ def test_ritmo_fechado_segura_na_reserva_e_nao_e_atrasado(con, real):
 
 
 @precisa_pg
+def test_cota_fechada_pelo_dono_nao_e_atraso(con, real):
+    """28/12/2026: 25 tarefas de IA paradas por ordem do dono faziam o painel dizer «Atrasado»."""
+    con.execute("INSERT INTO nos(no, slots, heartbeat_em) VALUES ('vm1', '{\"llm\": 1, \"cpu_leve\": 1}', now())")
+    con.execute("INSERT INTO jobs(tipo, chave, estado, recursos, disponivel_em) VALUES "
+                "('legado:juiz_fila', 'a', 'fila', '{llm}', now() - interval '1 hour')")
+    assert P.saude(con)["estado"] == "ATRASADO"                            # cota aberta: é fila parada
+    con.execute("INSERT INTO interruptores(chave, valor) VALUES ('sem_assinatura', '1')")
+    s = P.saude(con)
+    assert s["estado"] == "SAUDAVEL" and s["cota_segura"] == ["legado:juiz_fila"], s
+    con.execute("INSERT INTO jobs(tipo, chave, estado, recursos, disponivel_em) VALUES "
+                "('legado:site_dados', 'b', 'fila', '{cpu_leve}', now() - interval '1 hour')")
+    s = P.saude(con)
+    assert s["estado"] == "ATRASADO" and "site_dados" in s["motivos"][0] and "juiz_fila" not in s["motivos"][0], s
+
+
+@precisa_pg
 def test_recaptura_em_laco_e_citado_alem_da_profundidade(con, real):
     gp, ct = real.grafo_planejador(), real.contrato()
     for _ in range(5):                                   # a mesma tela de WAF 5×: 3 reaberturas, depois laço

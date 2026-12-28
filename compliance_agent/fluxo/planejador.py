@@ -451,13 +451,19 @@ def saude(con, nos_esperados: tuple[str, ...] = (), grafo: Mapping[str, list] | 
     rit = sorted(set(ritmo_bloqueado or ()))
     # 22/12/2026: a idade do job mais velho chamava de «parado» o estoque em andamento (380 mil textos, 69 mil por dia) e
     # escondia as rotinas que esperavam vaga. Parada = tipo que ninguém executa nem concluiu desde que começou a esperar.
+    # 28/12/2026: com a cota da assinatura fechada por ordem do dono (`sem_assinatura`), 25 tarefas de IA esperavam de propósito
+    # e escondiam as que de fato esperavam vaga. Vão em `cota_segura`.
+    fechada = con.execute("SELECT EXISTS (SELECT 1 FROM interruptores WHERE chave = 'sem_assinatura' AND no IS NULL AND valor = '1')"
+                          ).fetchone()[0]
     parados = con.execute(
-        _SQL_TIPOS_DA_FILA + ", e AS (SELECT t.tipo, d.disponivel_em AS desde FROM t CROSS JOIN LATERAL (SELECT disponivel_em "
+        _SQL_TIPOS_DA_FILA + ", e AS (SELECT t.tipo, d.disponivel_em AS desde, d.ia FROM t CROSS JOIN LATERAL (SELECT disponivel_em, 'llm' = ANY(recursos) AS ia "
         "FROM jobs WHERE estado = 'fila' AND tipo = t.tipo AND disponivel_em < now() - make_interval(secs => %s) AND NOT "
         "(payload ? 'ritmo' AND payload->>'ritmo' = ANY(%s)) ORDER BY disponivel_em LIMIT 1) d) "
-        "SELECT tipo, extract(epoch FROM now() - desde) FROM e WHERE NOT EXISTS (SELECT 1 FROM jobs f WHERE f.tipo = e.tipo "
+        "SELECT tipo, extract(epoch FROM now() - desde), ia FROM e WHERE NOT EXISTS (SELECT 1 FROM jobs f WHERE f.tipo = e.tipo "
         "AND f.estado = 'reservado') AND NOT EXISTS (SELECT 1 FROM jobs f WHERE f.tipo = e.tipo AND f.estado = 'feito' "
         "AND f.concluido_em > greatest(e.desde, now() - interval '6 hours')) ORDER BY 2 DESC", (FILA_ATRASADA_S, rit)).fetchall()
+    cota_segura = sorted(t for t, _, ia in parados if ia and fechada)
+    parados = [(t, s) for t, s, ia in parados if not (ia and fechada)]
     if parados:
         nomes = ", ".join(t.removeprefix("legado:") for t, _ in parados[:5]) + (f" e mais {len(parados) - 5}" if len(parados) > 5 else "")
         motivos.append(("ATRASADO", f"{len(parados)} tarefa(s) esperando vaga, a mais antiga há {_tempo(parados[0][1])}: {nomes}"))
@@ -494,7 +500,7 @@ def saude(con, nos_esperados: tuple[str, ...] = (), grafo: Mapping[str, list] | 
                                      "quarentena/cancelado, ou evento malformado)" + (f" — {quais}" if quais else "")))
     estado = max((m[0] for m in motivos), key=_ORDEM.index, default="SAUDAVEL")
     return {"estado": estado, "motivos": [f"{e}: {t}" for e, t in motivos], "jobs": contagem,
-            "nos_vivos": sorted(vivos), "ritmo_segura": segurados, "fora_de_alcance": fora}
+            "nos_vivos": sorted(vivos), "ritmo_segura": segurados, "cota_segura": cota_segura, "fora_de_alcance": fora}
 
 
 # 16/12/2026 (medido no PG): o texto (prioridade 58, sem nó fixo, 124 mil na fila) ocupava toda vaga de cpu_leve dos
