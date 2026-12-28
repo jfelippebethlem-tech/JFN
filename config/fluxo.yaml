@@ -2126,8 +2126,8 @@ rotinas:
     efeito: {descricao: 'Textos em corrente no it-campo: rodou até o fim', so_rc: 'rc 0 + JSON com quantos feitos, adiados e reprovados'}
   texto_corrente_vm2:
     estagio: E17
-    descricao: 'Textos (E4) em corrente na VM-2: com o it-campo desligado a leitura caiu para 100 por hora; o ensaio fez 60 em cerca de 1 minuto livre (28/12/2026)'
-    comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, texto, --no, vm2, --minutos, '13', --paralelo, '1']
+    descricao: 'Textos (E4) em corrente na VM-2: com o it-campo desligado a leitura caiu para 100 por hora; 4 braços fizeram 140 a 210 por minuto e 8 saturaram o banco (28/12/2026)'
+    comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, texto, --no, vm2, --minutos, '13', --paralelo, '2']
     env: {JFN_CORRENTE_SOB_CPU: '1'}
     nos: [vm2]
     timeout_s: 1500
@@ -2140,8 +2140,8 @@ rotinas:
     efeito: {descricao: 'Textos em corrente na VM-2: rodou até o fim', so_rc: 'rc 0 + JSON com quantos feitos, adiados e reprovados'}
   texto_corrente_vm3:
     estagio: E17
-    descricao: 'Textos (E4) em corrente na VM-3: com o it-campo desligado a leitura caiu para 100 por hora; o ensaio fez 60 em cerca de 1 minuto livre (28/12/2026)'
-    comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, texto, --no, vm3, --minutos, '13', --paralelo, '1']
+    descricao: 'Textos (E4) em corrente na VM-3: com o it-campo desligado a leitura caiu para 100 por hora; 4 braços fizeram 140 a 210 por minuto e 8 saturaram o banco (28/12/2026)'
+    comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, texto, --no, vm3, --minutos, '13', --paralelo, '4']
     env: {JFN_CORRENTE_SOB_CPU: '1'}
     nos: [vm3]
     timeout_s: 1500
