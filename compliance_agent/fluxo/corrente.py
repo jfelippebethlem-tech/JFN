@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import multiprocessing
+import os
 import sys
 import time
 
@@ -52,8 +53,13 @@ def um(con, job: fila.Job, no: str) -> str | None:
 
 
 def contido(con, no: str) -> bool:
-    r = con.execute("SELECT psi->>'estado' FROM nos WHERE no = %s", (no,)).fetchone()
-    return bool(r) and r[0] == "contido"
+    """`JFN_CORRENTE_SOB_CPU=1` (VMs, 28/12/2026): só CPU ocupada não a para, porque roda em prioridade mínima e usa a sobra;
+    memória e disco apertados param sempre. Na VM-3 o OCR segurava a CPU e a leitura passava dois terços do tempo esperando."""
+    r = con.execute("SELECT psi->>'estado', psi->'motivos' FROM nos WHERE no = %s", (no,)).fetchone()
+    if not r or r[0] != "contido":
+        return False
+    so_cpu = bool(r[1]) and all(str(m).startswith("cpu some") for m in r[1])
+    return not (so_cpu and os.environ.get("JFN_CORRENTE_SOB_CPU") == "1")
 
 
 def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None, esquema: str | None = None,
@@ -150,6 +156,8 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if a.pacote and a.tipo != "arquivar":
         ap.error("--pacote só vale para --tipo arquivar")
+    if os.environ.get("JFN_CORRENTE_SOB_CPU") == "1":
+        os.nice(15)                          # os filhos herdam
     t = correr(a.tipo, a.no, a.minutos, a.paralelo, a.pacote, a.max_pacotes)
     print(json.dumps(t, ensure_ascii=False))
     return 1 if t["quebrados"] == a.paralelo else 0
