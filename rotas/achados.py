@@ -37,11 +37,48 @@ def _janela(governo: str, de: str, ate: str):
     return R.janela(governo=governo or None, de=de or None, ate=ate or None)
 
 
+def _serie_meses():
+    """Pago a fornecedores mês a mês, pela MESMA régua do ranking de órgãos: a soma da linha do tempo bate com a da tela.
+    [mês, SIAFE, Transparência ou None]. O segundo valor só existe em 2019–2020, e já soma a Assembleia (SIAFE)."""
+    from compliance_agent import achados as A
+    con = _con()
+    try:
+        pub = A._publicos(con)
+        linhas = con.execute(f"SELECT substr(data_emissao_iso, 1, 7), credor, sum(valor) FROM ob_orcamentaria_siafe "
+                             f"WHERE {A._paga(con)} AND {A.CNPJ14} AND data_emissao_iso >= '2016-01-01' GROUP BY 1, 2").fetchall()
+        tfe = []
+        for ano in (2019, 2020):
+            de, ate = f"{ano}-01-01", f"{ano}-12-31"
+            tem = {r[0] for r in con.execute(f"SELECT DISTINCT ug_emitente FROM ob_orcamentaria_siafe WHERE {A._paga(con)} "
+                                             f"AND {A.CNPJ14} AND data_emissao_iso BETWEEN ? AND ?", (de, ate))}
+            tfe += [r[1:] for r in con.execute("SELECT ug_codigo, substr(data_emissao, 1, 7), favorecido_cpf, sum(valor) FROM ordens_bancarias "
+                                               "WHERE data_emissao BETWEEN ? AND ? GROUP BY 1, 2, 3", (de, ate))
+                    if r[0] not in tem and len(r[2] or "") == 14 and r[2].isdigit()]
+        fora = A.nao_fornecedores(con, {r[1] for r in linhas} | {r[1] for r in tfe})
+        siafe, portal = {}, {}
+        for destino, origem in ((siafe, linhas), (portal, tfe)):
+            for mes, c, v in origem:
+                if A._dig(c)[:8] not in pub and A._dig(c) not in fora:
+                    destino[mes] = destino.get(mes, 0) + (v or 0)
+        return {"meses": [[m, round(siafe.get(m, 0), 2), round(portal[m] + siafe.get(m, 0), 2) if m in portal else None]
+                          for m in sorted(set(siafe) | set(portal))]}
+    finally:
+        con.close()
+
+
 @router.get("/api/recorte/governos")
-def api_recorte_governos():
+def api_recorte_governos(meses: bool = False):
+    from datetime import date
+
+    from compliance_agent import achados as A
     from compliance_agent import recorte as R
+    hoje = date.today().isoformat()
+    if meses:
+        from rotas.investigacao import _cache_calc
+        return JSONResponse({"ok": True, **_cache_calc("recorte:meses:v1", _TTL, _serie_meses)})
     cfg = R._cfg()
     return JSONResponse({"ok": True, "governos": [{k: g[k] for k in ("id", "rotulo", "de", "ate", "nota")} for g in R.governos()],
+                         "cobertura": {g["id"]: A.cobertura_ob(*R.janela(governo=g["id"])) for g in R.governos() if g["de"] <= hoje},
                          "fontes": {k: {"rotulo": f["rotulo"], "completo_de": f["completo_de"], "parcial_de": f.get("parcial_de")}
                                     for k, f in cfg["fontes"].items()}})
 
@@ -58,9 +95,12 @@ def _ranking(de, ate):
             linhas = con.execute(
                 f"SELECT ug_emitente, credor, max(nome_credor), sum(valor) FROM ob_orcamentaria_siafe "
                 f"WHERE {paga} AND {A.CNPJ14} AND {w} GROUP BY ug_emitente, credor", a).fetchall()
+            if A.usa_transparencia(de, ate):                 # 2019–2020: o SIAFE da base só tem a Assembleia
+                com_siafe = {r[0] for r in linhas}
+                linhas += [r[:4] for r in A.pago_transparencia(con, de, ate) if r[0] not in com_siafe]
             fora = A.nao_fornecedores(con, [r[1] for r in linhas])
             for ug, c, nm, v in linhas:
-                if A._dig(c) in pub or A._dig(c) in fora:
+                if A._dig(c)[:8] in pub or A._dig(c) in fora:
                     continue
                 por_ug.setdefault(ug, []).append({"cnpj": A._dig(c), "nome": (nm or "").strip(), "valor": round(v or 0, 2)})
             out = []
@@ -80,7 +120,7 @@ def _ranking(de, ate):
 
 @router.get("/api/orgaos/ranking")
 def api_orgaos_ranking(governo: str = "", de: str = "", ate: str = ""):
-    from compliance_agent import recorte as R
+    from compliance_agent import achados as A
     from rotas.investigacao import _cache_calc
     try:
         jan = _janela(governo, de, ate)
@@ -88,15 +128,16 @@ def api_orgaos_ranking(governo: str = "", de: str = "", ate: str = ""):
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=400)
     if jan is None:
         return JSONResponse({"ok": True, "orgaos": [], "nota": "Esse governo ainda não começou."})
-    cob = R.cobertura("ob", *jan)
+    cob = A.cobertura_ob(*jan)
     if cob["estado"] == "INDISPONIVEL":
         return JSONResponse({"ok": True, "orgaos": [], "de": jan[0], "ate": jan[1], "cobertura": cob})
     try:
-        d = _cache_calc(f"orgaos_ranking:{jan[0]}:{jan[1]}:v1", _TTL, _ranking(*jan))
+        d = _cache_calc(f"orgaos_ranking:{jan[0]}:{jan[1]}:v3", _TTL, _ranking(*jan))
     except sqlite3.Error as exc:
         return JSONResponse({"ok": False, "erro": f"{type(exc).__name__}: {exc}"}, status_code=500)
     return JSONResponse({"ok": True, **d, "de": jan[0], "ate": jan[1], "governo": governo or None, "cobertura": cob,
-                         "fonte": "SIAFE-Rio · Ordem Bancária paga a fornecedores (CNPJ, sem entes públicos)"})
+                         "fonte": (A.FONTE_TFE + "; Assembleia: SIAFE-Rio" if A.usa_transparencia(*jan) else "SIAFE-Rio · Ordem Bancária paga")
+                         + " · só fornecedores (CNPJ, sem entes públicos)"})
 
 
 @router.get("/api/achados")
@@ -120,7 +161,7 @@ def api_achados(entidade: str = "orgao", id: str = "", governo: str = "", de: st
         finally:
             con.close()
     try:
-        chave = f"achados:{entidade}:{ident}:{governo}:{jan[0] if jan else ''}:{jan[1] if jan else ''}:v1"
+        chave = f"achados:{entidade}:{ident}:{governo}:{jan[0] if jan else ''}:{jan[1] if jan else ''}:v2"
         return JSONResponse({"ok": True, **_cache_calc(chave, _TTL, calcular)})
     except (sqlite3.Error, ValueError) as exc:
         return JSONResponse({"ok": False, "erro": f"{type(exc).__name__}: {exc}"}, status_code=500)

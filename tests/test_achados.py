@@ -370,3 +370,46 @@ def test_contratacoes_do_fornecedor_e_fora_da_cobertura(con):
     assert a["n"] == 2 and a["valor"] == 1500.0                  # o cancelado de R$ 9.999 fica fora
     z = [x for x in A.achados(con, "orgao", "100", de="2008-01-01", ate="2010-12-31", casos={})["achados"] if x["regra"] == "contratacoes"]
     assert len(z) == 1 and z[0]["estado"] == "INDISPONIVEL"
+
+
+def _tfe(con):
+    con.execute("CREATE TABLE ordens_bancarias (ug_codigo TEXT, favorecido_cpf TEXT, favorecido_nome TEXT, valor REAL, data_emissao TEXT)")
+    con.executemany("INSERT INTO ordens_bancarias VALUES (?,?,?,?,?)", [
+        ("200", "55555555000155", "ANTIGA LTDA", 700.0, "2019-05-10"), ("200", "66666666000166", "OUTRA LTDA", 300.0, "2020-02-10"),
+        ("200", "***.123.456-**", "PESSOA", 900.0, "2020-02-11"), ("200", "55555555000155", "ANTIGA LTDA", 5000.0, "2021-03-01")])
+
+
+def test_witzel_usa_a_transparencia_e_diz_que_e_parcial(con):
+    _tfe(con)
+    a = A.achados(con, "orgao", "200", governo="witzel", casos={})["achados"][0]
+    assert a["valor"] == 1000.0 and a["n"] == 2 and a["fonte"] == A.FONTE_TFE and a["estado"] == "PARCIAL"
+    assert "Portal da Transparência" in a["frase"]
+
+
+def test_transparencia_nunca_entra_em_janela_com_2021_nem_antes_de_2019(con):
+    _tfe(con)
+    assert not A.usa_transparencia("2020-08-28", "2026-03-22") and not A.usa_transparencia("2014-04-04", "2018-12-31")
+    assert not A.usa_transparencia(None, "2020-12-31")
+    assert A.pago_por_fornecedor(con, "200", "2020-01-01", "2021-12-31", transparencia=True) == []
+    assert A.pago_por_fornecedor(con, "200", "2019-01-01", "2020-08-27") == []       # regra que diz «não estava» segue só no SIAFE
+
+
+def test_nota_de_cobertura_por_governo_diz_o_que_falta():
+    from compliance_agent import recorte as R
+    nota = {g: A.cobertura_ob(*R.janela(governo=g)).get("nota", "") for g in ("pezao", "witzel", "castro", "couto")}
+    assert "Assembleia" in nota["pezao"] and "Transparência" in nota["witzel"] and "01/01/2021" in nota["castro"] and not nota["couto"]
+
+
+def test_ranking_e_linha_do_tempo_tiram_o_ente_publico_e_somam_igual(con, monkeypatch):
+    """28/12/2026: o ranking comparava o CNPJ inteiro com a lista de RAÍZES e nunca tirava o ente público."""
+    from rotas import achados as RA
+    _tfe(con)
+    class Aberta:                                    # a rota fecha a conexão; a base do teste vive na memória
+        def __getattr__(self, n): return getattr(con, n)
+        def close(self): pass
+    monkeypatch.setattr(RA, "_con", Aberta)
+    r = RA._ranking("2025-01-01", "2025-12-31")()["orgaos"]
+    assert [(o["ug"], o["pago_fornecedores"]) for o in r] == [("100", 1000.0)]                  # sem os 5.000 do município
+    meses = {m: (s, t) for m, s, t in RA._serie_meses()["meses"]}
+    assert sum(s for m, (s, _) in meses.items() if m[:4] == "2025") == 1000.0
+    assert meses["2019-05"] == (0, 700.0) and "2021-03" not in meses

@@ -118,7 +118,46 @@ def nao_fornecedores(con, cnpjs) -> set[str]:
     return {c for c in alvo if sabido.get(c)}
 
 
-def pago_por_fornecedor(con, ug: str, de, ate) -> list[dict]:
+ALERJ = "010100"
+
+
+def usa_transparencia(de, ate) -> bool:
+    """A janela cabe inteira em 2019–2020? Ali a base do SIAFE só tem a Assembleia e o Portal da Transparência (TFE) tem os
+    demais órgãos (28/12/2026, dono: «os filtros por governo não estão funcionando direito»: o Witzel mostrava 1 órgão).
+    Só nesse caso: em qualquer janela com 2021 em diante o SIAFE segue sendo a única fonte, e nada muda."""
+    return bool(de) and de >= "2019-01-01" and ate < "2021-01-01"
+
+
+def pago_transparencia(con, de, ate, ug: str | None = None) -> list[tuple]:
+    """(ug, cnpj, nome, valor, nº de OB) no Portal da Transparência, por órgão e credor. É PISO: em 2021 o portal trazia 80% do
+    que o SIAFE registrou, em 2022, 82%. Por isso serve para «quem recebeu mais», nunca para «não recebeu»."""
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'ordens_bancarias'").fetchone():
+        return []
+    linhas = con.execute("SELECT ug_codigo, favorecido_cpf, max(favorecido_nome), sum(valor), count(*) FROM ordens_bancarias "
+                         "WHERE data_emissao BETWEEN ? AND ? " + ("AND ug_codigo = ? " if ug else "") +
+                         "GROUP BY ug_codigo, favorecido_cpf", (de, ate, *([ug] if ug else []))).fetchall()
+    return [r for r in linhas if len(r[1] or "") == 14 and r[1].isdigit()]
+
+
+FONTE_TFE = "Portal da Transparência do Estado (TFE) · Ordem Bancária paga"
+NOTA_TFE = ("2019 e 2020 vêm do Portal da Transparência, que não traz tudo (em 2021 trazia 80% do pago no SIAFE); a Assembleia "
+            "vem do SIAFE")
+
+
+def cobertura_ob(de, ate) -> dict:
+    """`recorte.cobertura("ob")` com a nota dita para quem lê a tela: o que entra e o que falta naquela janela."""
+    cob = R.cobertura("ob", de, ate)
+    if cob["estado"] != "PARCIAL":
+        return cob
+    if usa_transparencia(de, ate):
+        return {**cob, "nota": f"Números parciais: {NOTA_TFE}."}
+    if ate < "2021-01-01":
+        return {**cob, "nota": "Só há pagamentos da Assembleia Legislativa, e de 2016 em diante. Os outros órgãos não estão na base "
+                               "nesse período."}
+    return {**cob, "nota": "O Estado inteiro entra de 01/01/2021 em diante; antes disso, só a Assembleia Legislativa."}
+
+
+def pago_por_fornecedor(con, ug: str, de, ate, transparencia: bool = False) -> list[dict]:
     """OB paga pela UG a fornecedores (CNPJ, não ente público), por credor, na janela. O órgão é a UG EMITENTE (quem
     gastou): medido 29/11, 35% do valor desde 2021 (R$ 151,61 bi) sai por UG pagadora diferente — só a 999900,
     pagadora centralizada, R$ 114 bi — e contar pela pagadora punha esse dinheiro num "órgão" sem nome."""
@@ -128,6 +167,8 @@ def pago_por_fornecedor(con, ug: str, de, ate) -> list[dict]:
     paga = _paga(con)
     linhas = con.execute(f"SELECT credor, max(nome_credor), sum(valor), count(*) FROM ob_orcamentaria_siafe "
                          f"WHERE {paga} AND {CNPJ14} AND ug_emitente = ? AND {w} GROUP BY credor", (ug, *a)).fetchall()
+    if transparencia and not linhas and usa_transparencia(de, ate):
+        linhas = [r[1:] for r in pago_transparencia(con, de, ate, ug)]
     fora = nao_fornecedores(con, [r[0] for r in linhas])
     for c, nm, v, k in linhas:
         if _dig(c)[:8] in pub or _dig(c) in fora:
@@ -164,11 +205,12 @@ def _base(regra, titulo, frase, natureza, valor, cob, fonte=FONTE_OB, **kw) -> d
 
 # ── regras do órgão ────────────────────────────────────────────────────────────────────────────────────────────
 def r_concentracao(con, ug, de, ate, governo, nome) -> list[dict]:
-    cob = R.cobertura("ob", de, ate)
+    cob = cobertura_ob(de, ate)
     if cob["estado"] == "INDISPONIVEL":
         return [_base("concentracao", "Concentração do dinheiro", f"Sem Ordem Bancária na base {_rotulo_recorte(governo, de, ate)}: "
                       f"não se mede para quem foi o dinheiro da {nome}.", "FATO", 0, cob)]
-    forn = pago_por_fornecedor(con, ug, de, ate)
+    forn = pago_por_fornecedor(con, ug, de, ate, transparencia=True)
+    fonte = FONTE_TFE if usa_transparencia(de, ate) and ug != ALERJ else FONTE_OB
     if not forn:                                # zero medido na cobertura que existe — dito, nunca calado
         return [_base("concentracao", "Metade do dinheiro", f"Nenhuma Ordem Bancária paga a fornecedor pela {nome} "
                       f"{_rotulo_recorte(governo, de, ate)} na base.", "FATO", 0, cob, k=0, n=0, maiores=[], gravidade=0)]
@@ -178,7 +220,7 @@ def r_concentracao(con, ug, de, ate, governo, nome) -> list[dict]:
     frase = (f"{rot[0].upper() + rot[1:]}, {k} de {len(forn)} fornecedores receberam metade "
              f"({_pct(100 * s / tot)}) dos {_bi(tot)} pagos pela {nome} a fornecedores"
              + (f": {nomes}{' e outros' if k > 3 else ''}." if nomes else "."))
-    return [_base("concentracao", "Metade do dinheiro", frase, "FATO", tot, cob, k=k, n=len(forn),
+    return [_base("concentracao", "Metade do dinheiro", frase, "FATO", tot, cob, fonte, k=k, n=len(forn),
                   maiores=forn[:max(k, 10)], gravidade=3 if k <= 3 else 2 if k <= 10 else 1)]
 
 

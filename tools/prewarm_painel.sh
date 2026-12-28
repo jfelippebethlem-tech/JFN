@@ -70,6 +70,12 @@ URLS=(
   "periodo/alertas"
   # 2026-12-23 (percurso do celular): telas novas que nunca entraram aqui — Comissão > 60 s, cidades 29 s, evolução 19 s.
   "orgaos/ranking"
+  # 28/12/2026 (dono: «os filtros por governo não estão funcionando direito»): Castro levava 32 s a frio
+  "orgaos/ranking?governo=castro"
+  "orgaos/ranking?governo=couto"
+  "orgaos/ranking?governo=witzel"
+  "orgaos/ranking?governo=pezao"
+  "recorte/governos?meses=1"
   "fornecedores/explorador"   # 2026-12-24: ~60 s a frio (OB inteira, sócios, sanções, SIGA, TAC e laudos)
   "orcamento_orgao"
   "comissao/orgaos"

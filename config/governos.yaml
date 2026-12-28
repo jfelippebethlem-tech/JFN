@@ -51,7 +51,7 @@ fontes:
     tabela: ob_orcamentaria_siafe
     completo_de: "2021-01-01"
     parcial_de: "2016-01-01"
-    nota_parcial: "2016–2020 só a parte do SIAFE antigo coletada (~R$ 0,6–0,7 bi/ano): não é o total pago."
+    nota_parcial: "de 2016 a 2020 a base do SIAFE só tem a Assembleia Legislativa: não é o total pago pelo Estado"
   contratos:
     rotulo: "Contratos (SIGA)"
     tabela: contratos_siga
