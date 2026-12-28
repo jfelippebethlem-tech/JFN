@@ -68,7 +68,7 @@ async def _get_pncp(endpoint: str, params: dict) -> Optional[dict]:
                 return []
             logger.warning("PNCP %s: HTTP %s", endpoint, r.status_code)
     except Exception as exc:
-        logger.warning("PNCP %s indisponível (None pode ser falso 'sem contrato'): %s", endpoint, exc)
+        logger.warning("PNCP %s indisponível (None pode ser falso 'sem contrato'): %s %s", endpoint, type(exc).__name__, exc)
     return None
 
 
@@ -76,6 +76,7 @@ async def _get_pncp(endpoint: str, params: dict) -> Optional[dict]:
 # respostas 429 tratadas como erro comum (2/4 s de sono e desistência na 3ª) — semestre com buraco.
 _TENTATIVAS_429 = 5
 _TETO_ESPERA_429 = 120.0
+_PRAZO = 30.0       # 28/12/2026: a página levava 18 a 22 s; a que passava de 30 s estourava igual nas três tentativas
 
 
 def _retry_after(r) -> Optional[float]:
@@ -102,7 +103,7 @@ async def _get_consulta(endpoint: str, params: dict,
       "limite" — HTTP 429: a fonte pediu para esperar; o `Retry-After` vai em `_info["retry_after"]`
     """
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(timeout=(_info or {}).get("prazo", _PRAZO)) as client:
             r = await client.get(f"{CONSULTA_BASE}{endpoint}", params=params,
                                  headers={"User-Agent": "JFN-Compliance/2.0"})
             if r.status_code == 200:
@@ -123,7 +124,7 @@ async def _get_consulta(endpoint: str, params: dict,
                            endpoint, r.status_code)
             return None, "http"
     except Exception as exc:
-        logger.warning("PNCP %s indisponível (None pode ser falso 'sem contrato'): %s", endpoint, exc)
+        logger.warning("PNCP %s indisponível (None pode ser falso 'sem contrato'): %s %s", endpoint, type(exc).__name__, exc)
         return None, "rede"
 
 
@@ -590,9 +591,9 @@ async def _consulta_retry(endpoint: str, params: dict, tentativas: int = 3) -> O
     O 429 tem trilho próprio: backoff exponencial (5·2^n s) ou o `Retry-After` se maior, com teto
     de `_TETO_ESPERA_429` por espera e até `_TENTATIVAS_429` tentativas.
     """
-    i = 0
+    i, prazo = 0, _PRAZO
     while True:
-        info: dict = {}
+        info: dict = {"prazo": prazo}
         j, motivo = await _get_consulta(endpoint, params, info)
         if j is not None:
             return j
@@ -603,6 +604,7 @@ async def _consulta_retry(endpoint: str, params: dict, tentativas: int = 3) -> O
             espera = min(max(5.0 * 2 ** i, info.get("retry_after") or 0.0), _TETO_ESPERA_429)
         else:
             espera = (20 if motivo == "rede" else 2) * (i + 1)
+            prazo += _PRAZO if motivo == "rede" else 0
         await asyncio.sleep(espera)
         i += 1
 

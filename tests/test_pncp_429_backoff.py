@@ -74,3 +74,20 @@ def test_retry_after_absurdo_tem_teto(monkeypatch, sem_sono):
         [_Resp(429, {"Retry-After": "86400"}), _Resp(200)]))
     asyncio.run(P._consulta_retry("/contratos", {}))
     assert sem_sono == [P._TETO_ESPERA_429]
+
+
+def test_estouro_de_prazo_tenta_de_novo_com_mais_tempo(monkeypatch):
+    """28/12/2026: 130 páginas perdidas numa rodada; o PNCP respondia em 18 a 22 s e o prazo era 30 s nas três tentativas."""
+    prazos = []
+
+    async def fake(endpoint, params, info=None):
+        prazos.append(info["prazo"])
+        return ({"data": [1]}, "ok") if info["prazo"] >= 90 else (None, "rede")
+
+    async def dorme(_s):
+        return None
+
+    monkeypatch.setattr(P, "_get_consulta", fake)
+    monkeypatch.setattr(P.asyncio, "sleep", dorme)
+    assert asyncio.run(P._consulta_retry("/x", {})) == {"data": [1]}
+    assert prazos == [30.0, 60.0, 90.0]
