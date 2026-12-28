@@ -43,6 +43,8 @@ _TETO = 1000
 _PLATO = 900            # a rolagem virtual perde linhas: 2025NL0 (~5.400) voltou com 974 sob o teto de 1.000 e o
                         # limiar antigo (975, o da OB) aceitou como completo (04/11/2026). Subdividir à toa custa
                         # tempo; não subdividir custa dado.
+_PLATO_CT = 95          # a tela de Contratos entrega no máximo 100 linhas por consulta: as 9 combinações UG/ano colhidas
+                        # até 27/12/2026 tinham exatamente 100 e foram dadas como completas sob o platô de 900.
 _COBERTURA_MIN = 0.95   # NL completa = cobre ≥95% das NL que as OBs pagas da UG/ano citam (controle positivo)
 
 _COMUM = {"numero": "numero", "ug emitente": "ug_emitente", "data emissao": "data_emissao", "doc. alt.": "doc_alt",
@@ -149,6 +151,7 @@ TIPOS["OBR"] = {
     "idx": ("CREATE INDEX IF NOT EXISTS ix_obr_pd ON ob_retencao_siafe(pd)",
             "CREATE INDEX IF NOT EXISTS ix_obr_processo ON ob_retencao_siafe(processo)")}
 TIPOS["CT"] = {
+    "plato": _PLATO_CT,
     "tela": "Contrato", "menu": "Contratos e Convênios", "tbl": "pt1:tblContrato",
     "re": re.compile(r"\b\d{8}\b"), "tabela": "contrato_siafe", "ano": None, "dinheiro": ("valor",),
     "prop_ug": "Cód. Contratante", "prop_numero": "Número Automático", "base": lambda ex: str(int(ex))[2:],
@@ -166,6 +169,11 @@ TIPOS["CT"] = {
     "idx": ("CREATE INDEX IF NOT EXISTS ix_ct_contratado ON contrato_siafe(contratado)",)}
 
 SEM_CONTROLE_POSITIVO = {"DEA"}
+
+
+def _plato(tipo: str) -> int:
+    """Quantas linhas numa consulta já significam «encostou no teto» — depende da tela."""
+    return TIPOS.get(tipo, {}).get("plato", _PLATO)
 
 
 def cobertura_bj_sequencia(exercicio: int, db=None) -> float | None:
@@ -203,7 +211,7 @@ def registrar_fatia(tipo: str, ug: str, exercicio: int, prefixo: str, linhas: in
     try:
         con.execute(_DDL_FATIA)
         con.execute("INSERT OR REPLACE INTO siafe_documento_fatia VALUES (?,?,?,?,?,?,?)",
-                    (tipo, str(ug), int(exercicio), prefixo, int(linhas), int(linhas >= _PLATO), time.strftime("%F %T")))
+                    (tipo, str(ug), int(exercicio), prefixo, int(linhas), int(linhas >= _plato(tipo)), time.strftime("%F %T")))
         con.commit()
     finally:
         con.close()
@@ -521,9 +529,9 @@ def fechar_cobertura(tipo: str, ug: str, exercicio: int, r: dict, db=None) -> bo
     return completo
 
 
-def _subdividir(prefixo: str, n: int, base_len: int) -> list[str]:
+def _subdividir(prefixo: str, n: int, base_len: int, plato: int = _PLATO) -> list[str]:
     """Fatia que encosta no teto vira 10 fatias filhas, até 3 dígitos após o tipo (mesma regra da OB)."""
-    if n >= _PLATO and len(prefixo) < base_len + 3:
+    if n >= plato and len(prefixo) < base_len + 3:
         return [f"{prefixo}{d}" for d in range(10)]
     return []
 
@@ -581,11 +589,11 @@ async def _colher_fatiado(pg, t: dict, exercicio: int, tipo: str, ate: str | Non
         if not _fatia_casa(linhas, pref, t["re"]):
             return {"ok": False, "etapa": "filtro_numero_nao_aplicou", "fatia": pref, "fatias": fatias,
                     "ingeridas": total}
-        filhas = _subdividir(pref, len(linhas), len(base))
+        filhas = _subdividir(pref, len(linhas), len(base), _plato(tipo))
         if filhas:
             work[:0] = filhas
             continue
-        if len(linhas) >= _PLATO:
+        if len(linhas) >= _plato(tipo):
             capadas.append(pref)               # profundidade máxima e ainda no teto: declarar, não esconder
         fatias[pref] = len(linhas)
         total += ingerir(exercicio, header, linhas, tipo=tipo).get("ingeridas", 0)
@@ -623,7 +631,7 @@ async def coletar_ug(ug: str, exercicio: int, tipo: str = "NE", ate: str | None 
                 if not f.get("ok"):
                     return {"ok": False, "etapa": "filtro", **f}
             header, linhas = ([], []) if a_partir else await _colher(pg, t["re"], tbl=_tbl(t))
-            if not a_partir and len(linhas) < _PLATO:
+            if not a_partir and len(linhas) < _plato(tipo):
                 r = ingerir(exercicio, header, linhas, tipo=tipo)
                 return {**r, "tipo": tipo, "ug": ug, "exercicio": exercicio, "colhidas": len(linhas),
                         "limite": lim, "capou": False}

@@ -29,3 +29,21 @@ def test_contrato(tmp_path):
     assert ingerir(2026, H_CT, [L_CT], db=db, tipo="CT")["ingeridas"] == 1
     r = sqlite3.connect(db).execute("SELECT ug_emitente, contratado, valor, qtd_aditivos FROM contrato_siafe").fetchone()
     assert r == ("261100", "48626534000154", 1234.56, "2")
+
+
+def test_contrato_com_100_linhas_e_teto_e_subdivide():
+    """27/12/2026: a tela de Contratos corta em 100 e as 9 combinações UG/ano foram dadas como completas."""
+    from compliance_agent import siafe_documento as D
+    assert D._subdividir("25", 100, 2, D._plato("CT")) == [f"25{d}" for d in range(10)]
+    assert D._subdividir("250", 40, 2, D._plato("CT")) == []
+    assert D._plato("NL") == D._PLATO and D._subdividir("2025NL0", 100, 6, D._plato("NL")) == []
+
+
+def test_fatia_de_contrato_no_teto_fica_registrada(tmp_path):
+    import sqlite3
+    from compliance_agent import siafe_documento as D
+    db = tmp_path / "x.db"
+    D.registrar_fatia("CT", "294200", 2025, "25042", 100, db=db)
+    D.registrar_fatia("NL", "294200", 2025, "2025NL0", 100, db=db)
+    con = sqlite3.connect(db)
+    assert dict(con.execute("SELECT tipo, no_teto FROM siafe_documento_fatia")) == {"CT": 1, "NL": 0}
