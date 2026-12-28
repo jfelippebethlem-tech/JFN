@@ -492,3 +492,47 @@ def test_o_que_o_itcampo_nao_mediu_e_dividido_entre_vm2_e_vm3(monkeypatch):
     v = _medir(monkeypatch, rodar, todos)
     assert v.estado == "aprovado" and len(fake.chamadas["vm3"]) == 2 == len(fake.chamadas["vm2"])
     assert sorted(t for n in ("vm2", "vm3") for lote in fake.chamadas[n] for t in lote) == todos
+
+
+def test_espelho_guarda_a_base_e_so_baixa_a_diferenca(tmp_path):
+    """28/12/2026: cada publicação baixava o retrato inteiro (197 MB) e o it-campo, com a rede cheia, não respondia a tempo.
+    Roda a etapa 1 do roteiro de verdade: o 2º commit tem de custar bem menos que o 1º, com a cópia de trabalho certa."""
+    import os
+    import shutil
+    import subprocess
+    from pathlib import Path
+    if not shutil.which("flock"):
+        import pytest
+        pytest.skip("sem flock")
+    corpo = (Path(__file__).resolve().parents[1] / "tools" / "portao_no.sh").read_text(encoding="utf-8")
+    etapa1 = corpo[:corpo.index("# ── 2. o venv da suíte")].replace("trap limpar EXIT", "")
+    amb = {**os.environ, "HOME": str(tmp_path), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
+           # repositório pequeno gravaria objetos soltos, e o repetido não ocuparia disco: em pacote, como no real, o download aparece
+           "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "transfer.unpackLimit", "GIT_CONFIG_VALUE_0": "1"}
+    for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):      # dentro do pre-push o git exporta estes
+        amb.pop(k, None)
+    orig = tmp_path / "origem"
+    orig.mkdir()
+
+    def git(*a):
+        return subprocess.run(["git", "-C", str(orig), *a], env=amb, check=True, capture_output=True, text=True).stdout.strip()
+    git("init", "-q")
+    (orig / "grande.bin").write_bytes(os.urandom(2_000_000))
+    pacotes = tmp_path / "JFN-portao.git" / "objects"
+    tamanhos = []
+    for n in (1, 2):
+        (orig / "a.txt").write_text(f"versão {n}")
+        git("add", ".")
+        git("commit", "-qm", f"c{n}")
+        sha = git("rev-parse", "HEAD")
+        git("update-ref", f"refs/portao/r{n}", sha)
+        cab = f"SHA={sha}\nREF=refs/portao/r{n}\nORIGEM=file://{orig}\nRUN=r{n}\nPAR=1\n"
+        r = subprocess.run(["bash", "-c", cab + etapa1], env=amb, capture_output=True, text=True, timeout=60)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert (tmp_path / "JFN-portao-run" / f"r{n}" / "w1" / "a.txt").read_text() == f"versão {n}"
+        # fim da rodada, como no `limpar` do roteiro: sem a cópia de trabalho, só a referência guardada serve de base
+        subprocess.run(["git", f"--git-dir={tmp_path / 'JFN-portao.git'}", "worktree", "remove", "--force",
+                        str(tmp_path / "JFN-portao-run" / f"r{n}" / "w1")], env=amb, check=True, capture_output=True)
+        tamanhos.append(sum(f.stat().st_size for f in pacotes.rglob("*") if f.is_file()))
+    assert tamanhos[1] - tamanhos[0] < 100_000 < tamanhos[0], tamanhos
