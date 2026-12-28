@@ -138,38 +138,54 @@ def _datas_pagas(seis: set[str]) -> dict[str, set[str]] | None:
     return out
 
 
+_lidos: dict[str, tuple[tuple, dict]] = {}                 # slug → (data e tamanho do arquivo, caso lido): só relê o que mudou
+
+
+def _caso(p: Path) -> dict:
+    """Um dossiê do vault, sem o que depende da base (parecer, dias pagos). Cópia: quem chama acrescenta campos."""
+    st = p.stat()
+    marca = (str(p), st.st_mtime_ns, st.st_size)
+    if _lidos.get(p.stem, (None,))[0] != marca:
+        _lidos[p.stem] = (marca, _ler_caso(p, p.read_text(encoding="utf-8")))
+    return dict(_lidos[p.stem][1])
+
+
+def _ler_caso(p: Path, texto: str) -> dict:
+    meta, corpo = _frontmatter(texto)
+    ordem, rot, grau_txt = _nivel(meta)
+    quadro = _quadro(corpo)
+    forn = re.sub(r"\s*\(\d{14}\)\s*$", "", quadro.get("fornecedor", ""))
+    resumo = _resumo(meta, corpo)
+    if quadro.get("objeto") and (not resumo or resumo.startswith(("Conclusão", "Dimensões"))):
+        resumo = " · ".join(x for x in (quadro.get("órgão"), quadro["objeto"]) if x)[:400]
+    crus = [f"{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}" for d in re.findall(r"\((\d{14})\)", quadro.get("fornecedor", ""))]
+    seis = sorted(set(_SEI.findall(texto)))
+    return {
+        "slug": p.stem, "titulo": _titulo(corpo, p.stem), "resumo": resumo,
+        "nivel": ordem, "nivel_rotulo": rot, "grau": grau_txt,
+        "status": meta.get("status", ""), "situacao": _situacao(meta.get("status", "")),
+        "entidade": meta.get("entidade") or meta.get("fornecedor") or forn or meta.get("orgao") or "",
+        "esfera": meta.get("esfera", ""),
+        "ug": meta.get("ug", "") if re.fullmatch(r"\d{6}", meta.get("ug", "")) else "",   # UG declarada no frontmatter
+        "atualizado": meta.get("atualizado") or meta.get("criado") or meta.get("aberto_em")
+        or meta.get("detectado_em") or "",
+        "tags": [t.strip() for t in meta.get("tags", "").strip("[]").split(",") if t.strip()],
+        "fonte": meta.get("fonte", ""), "sei": seis, "cnpjs": sorted({*_CNPJ.findall(texto), *crus})[:12],
+        "piso_siafe": "<!-- piso-siafe -->" in texto,
+    }
+
+
 def listar() -> dict:
     if not VAULT_CASOS.is_dir():
         return {"ok": False, "erro": f"pasta de casos indisponível: {VAULT_CASOS}"}
     casos, todos_sei = [], set()
     for p in sorted(VAULT_CASOS.glob("*.md")):
         try:
-            texto = p.read_text(encoding="utf-8")
+            c = _caso(p)
         except OSError:
             continue
-        meta, corpo = _frontmatter(texto)
-        ordem, rot, grau_txt = _nivel(meta)
-        quadro = _quadro(corpo)
-        forn = re.sub(r"\s*\(\d{14}\)\s*$", "", quadro.get("fornecedor", ""))
-        resumo = _resumo(meta, corpo)
-        if quadro.get("objeto") and (not resumo or resumo.startswith(("Conclusão", "Dimensões"))):
-            resumo = " · ".join(x for x in (quadro.get("órgão"), quadro["objeto"]) if x)[:400]
-        crus = [f"{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}" for d in re.findall(r"\((\d{14})\)", quadro.get("fornecedor", ""))]
-        seis = sorted(set(_SEI.findall(texto)))
-        todos_sei.update(seis)
-        casos.append({
-            "slug": p.stem, "titulo": _titulo(corpo, p.stem), "resumo": resumo,
-            "nivel": ordem, "nivel_rotulo": rot, "grau": grau_txt,
-            "status": meta.get("status", ""), "situacao": _situacao(meta.get("status", "")),
-            "entidade": meta.get("entidade") or meta.get("fornecedor") or forn or meta.get("orgao") or "",
-            "esfera": meta.get("esfera", ""),
-            "ug": meta.get("ug", "") if re.fullmatch(r"\d{6}", meta.get("ug", "")) else "",   # UG declarada no frontmatter
-            "atualizado": meta.get("atualizado") or meta.get("criado") or meta.get("aberto_em")
-            or meta.get("detectado_em") or "",
-            "tags": [t.strip() for t in meta.get("tags", "").strip("[]").split(",") if t.strip()],
-            "fonte": meta.get("fonte", ""), "sei": seis, "cnpjs": sorted({*_CNPJ.findall(texto), *crus})[:12],
-            "piso_siafe": "<!-- piso-siafe -->" in texto,
-        })
+        todos_sei.update(c["sei"])
+        casos.append(c)
     par = _pareceres(todos_sei)
     for c in casos:
         c["pareceres"] = [{"numero": n, **par[n]} for n in c["sei"] if n in par]

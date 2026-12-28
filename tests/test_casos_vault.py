@@ -69,3 +69,20 @@ def test_caso_traz_os_dias_em_que_o_processo_foi_pago(tmp_path, monkeypatch):
     monkeypatch.setattr(cv, "_DB", db)
     ob_processo._tortas.clear()
     assert cv.listar()["casos"][0]["pagos_em"] == ["2024-05-02", "2026-03-23"]
+
+
+def test_so_rele_o_caso_que_mudou_e_a_lista_nao_guarda_o_que_a_rota_acrescenta(tmp_path, monkeypatch):
+    """28/12/2026: reler 363 arquivos a cada visita custava mais de 1 s por pedido."""
+    monkeypatch.setattr(cv, "VAULT_CASOS", tmp_path)
+    monkeypatch.setattr(cv, "_DB", tmp_path / "nao-existe.db")
+    lidas, original = [], cv._ler_caso
+    monkeypatch.setattr(cv, "_ler_caso", lambda p, t: lidas.append(p.stem) or original(p, t))
+    _nota(tmp_path, "a", "---\nstatus: aberto\n---\n# A\n\num\n")
+    _nota(tmp_path, "b", "---\nstatus: aberto\n---\n# B\n\num\n")
+    cv.listar()["casos"][0]["orgao"] = "posto pela rota"
+    assert all("orgao" not in c for c in cv.listar()["casos"]) and sorted(lidas) == ["a", "b"]
+    _nota(tmp_path, "a", "---\nstatus: concluído\n---\n# A\n\ndois textos\n")
+    por = {c["slug"]: c for c in cv.listar()["casos"]}
+    assert lidas[2:] == ["a"] and por["a"]["situacao"] == "concluído"
+    (tmp_path / "b.md").unlink()
+    assert [c["slug"] for c in cv.listar()["casos"]] == ["a"]
