@@ -62,3 +62,11 @@ def test_rreo_acha_coluna_com_acento():
     con.execute("INSERT INTO siconfi_rreo VALUES (2026,4,'B','E','G','RREO-Anexo 01','','Até o Bimestre (c)','',"
                 "'RECEITAS (EXCETO INTRA-ORÇAMENTÁRIAS) (I)',70e9,'')")
     assert P._v(con, 2026, 4, "RREO-Anexo 01", "RECEITAS (EXCETO INTRA-ORÇAMENTÁRIAS)", "Até o Bimestre") == 70e9
+
+
+def test_prazo_da_pldo_tem_data_e_fundamento():
+    """28/12/2026: o painel mostrava «[NÃO CONFIRMADO na fonte primária]»; CE art. 210 §5º + ADCT art. 35 §2º II dão 15/04."""
+    from compliance_agent import comissao_pecas as C
+    linha = next(x for x in C.CALENDARIO if "PLDO entra" in x[1])
+    assert linha[0] == "até 15/04" and "ADCT" in linha[1]
+    assert not any(C.NC in x[1] for x in C.CALENDARIO)

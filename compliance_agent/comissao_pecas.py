@@ -24,7 +24,7 @@ NC = "[NÃO CONFIRMADO na fonte primária]"
 # ── catálogo (P1–P18) ── `gerador` = id da função abaixo; None = depende de fonte que ainda não temos.
 CATALOGO = [
     {"id": "P1", "titulo": "Parecer à PLDO (projeto e emendas)", "base": "CE-RJ art. 210 §§1º–2º; RI art. 26 §2º c; LRF art. 4º",
-     "prazo": f"Aprovação antes do recesso de 30/06 (CE art. 107 §2º); envio pelo Executivo {NC}", "gerador": None,
+     "prazo": "Envio pelo Executivo até 15/04 (CE art. 210 §5º; ADCT federal, art. 35 §2º II); aprovação antes do recesso de 30/06 (CE art. 107 §2º)", "gerador": None,
      "falta": "texto do projeto de LDO (anexos de metas e riscos fiscais)"},
     {"id": "P2", "titulo": "Parecer à PLOA (pareceres prévios por órgão e às emendas)", "base": "CE-RJ art. 210 §§1º–3º e §8º; RI art. 26 §2º c; LRF art. 5º",
      "prazo": "Envio na prática até 30/09 (cronograma Seplag); aprovação até 31/12 (fim da sessão legislativa)", "gerador": None,
@@ -64,11 +64,13 @@ CATALOGO = [
      "prazo": "Mensal", "gerador": None, "falta": "repasses financeiros aos Poderes por mês (MSC/SIAFE)"},
 ]
 
+# Prazo da PLDO, lido em 28/12/2026: a CE-RJ (art. 210 §5º) manda seguir a lei complementar do art. 165 §9º da CF, ainda não
+# editada; até lá vale o ADCT federal, art. 35 §2º II: oito meses e meio antes do fim do exercício, ou seja, 15/04.
 CALENDARIO = [
     ("30/01", "RGF do 3º quadrimestre e RREO do 6º bimestre", "P11, P12"),
     ("fim de fevereiro", "Audiência pública LRF do 3º quadrimestre", "P10"),
     ("1º/02 a ~1º/04", "Contas do Governador e do TCE-RJ: entrega em 60 dias da abertura", "P6, P7, P8"),
-    ("abril", f"PLDO entra {NC}; TCE tem 60 dias para o parecer prévio", "P1"),
+    ("até 15/04", "PLDO entra (CE art. 210 §5º; ADCT federal, art. 35 §2º II); TCE tem 60 dias para o parecer prévio das contas", "P1"),
     ("fim de maio", "Audiência LRF do 1º quadrimestre; RGF do 1º quadrimestre (30/05)", "P10, P11"),
     ("até 30/06", "LDO aprovada (CE art. 107 §2º)", "P1"),
     ("junho", "Parecer prévio do TCE às contas do Governador chega à ALERJ", "P6"),
