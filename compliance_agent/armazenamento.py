@@ -1229,7 +1229,8 @@ def assinatura_de(arquivos: list[Path], base: Path) -> str:
 def ja_na_nuvem(con: sqlite3.Connection, assinatura: str) -> bool:
     """Mesma pasta (mesma assinatura) já guardada com TODAS as cópias da política 'ok'."""
     for r in con.execute("SELECT chave, natureza FROM unidades WHERE assinatura=?", (assinatura,)).fetchall():
-        oks = {c["destino"] for c in con.execute("SELECT destino FROM copias WHERE chave=? AND status='ok'",
+        # 'movida' = saiu da nuvem para o HD2 (`nuvens_para_hd2`): a vaga dela está cumprida, não é para subir de novo
+        oks = {c["destino"] for c in con.execute("SELECT destino FROM copias WHERE chave=? AND status IN ('ok','movida')",
                                                  (r["chave"],))}
         if vagas_satisfeitas(r["natureza"], oks):
             return True

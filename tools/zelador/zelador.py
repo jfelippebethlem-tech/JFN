@@ -47,6 +47,7 @@ from pathlib import Path
 _AQUI = Path(__file__).resolve()
 sys.path.insert(0, str(_AQUI.parent.parent.parent))
 from compliance_agent import armazenamento as A  # noqa: E402
+from compliance_agent import nuvens_para_hd2 as N2  # noqa: E402
 from compliance_agent import pacote_disco as PD  # noqa: E402
 
 HOME = Path.home()
@@ -1181,6 +1182,8 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
         for nome in [n for n, v in A.NUVENS["remotos"].items() if v.get("apagar_repetidos")]:
             if (k := A.reapontar_repetidos(con, nome, ciclo=c.id)):
                 c.acoes.append(f"repetidos em {nome}: {k} cópia(s) do índice reapontada(s) para a igual que fica")
+    if aplicar and not c.falhas and any((m := adotar_do_hd2(con, c.rc, c.id)).values()):
+        c.acoes.append(f"nuvens → HD2: {m['adotadas']} cópia(s) lidas do HD2 daqui em diante, {m['movidas']} liberada(s) na nuvem")
     try:                                        # 16/12/2026 (dono: «indexa absolutamente tudo»): manifestos do disco
         for nome, r in A.indexar_discos(con).items():
             c.acoes.append(f"disco {nome} indexado: " + (r["erro"] if "erro" in r else
@@ -1246,6 +1249,13 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
     return rel
 
 
+def adotar_do_hd2(con, rc: A.Rclone, ciclo: str = "") -> dict:
+    """O que o it-campo levou das nuvens ao HD2 (28/12/2026) passa a ser lido de lá; o índice dele chega pela sincronização."""
+    if A.indices_velhos():
+        A.sincronizar_indices(rc)
+    return N2.adotar(con, ciclo)
+
+
 def refrescar_indice(rc: A.Rclone | None = None) -> str:
     """Cópia de FRESCOR do índice deste nó no hd2 (o 1º remoto de onde os outros nós baixam). 11/12/2026: só o ciclo
     completo exportava o índice; com o disco folgado o `--se-precisar` pulava todo dia, as cópias da VM-1 e da VM-2
@@ -1298,6 +1308,10 @@ def main(argv=None) -> int:
     if a.horas is not None:
         perfil = replace(perfil, horas_envio=a.horas)
     if a.se_precisar is not None and (pct := disco_pct(perfil.disco_alvo)) < a.se_precisar:
+        con, rc = A.conectar(), A.Rclone()
+        if a.aplicar and any(adotar_do_hd2(con, rc).values()):      # disco folgado também adota: sem isto a nuvem não esvazia
+            A.exportar_indice(con, rc)
+        con.close()
         print(json.dumps({"status": "ok", "pulado": f"disco {perfil.disco_alvo} em {pct:.1f}% < {a.se_precisar:.0f}%",
                           "indice_hd2": refrescar_indice()}))
         return 0
