@@ -208,7 +208,7 @@ _DDL_FATIA = """CREATE TABLE IF NOT EXISTS siafe_documento_fatia (
 def registrar_fatia(tipo: str, ug: str, exercicio: int, prefixo: str, linhas: int, db=None) -> None:
     """PROVA DE COMPLETUDE por fatia (19/11/2026): quantas linhas cada prefixo-folha devolveu e se encostou no
     platô. "Completo" sem esta trilha era afirmação; com ela, qualquer um confere que nenhuma folha bateu no teto."""
-    con = sqlite3.connect(db or _DB, timeout=60)
+    con = sqlite3.connect(db or _DB, timeout=300)
     try:
         con.execute(_DDL_FATIA)
         con.execute("INSERT OR REPLACE INTO siafe_documento_fatia VALUES (?,?,?,?,?,?,?)",
@@ -285,7 +285,7 @@ def ingerir(exercicio: int, header: list[str], linhas: list[list[str]], db=None,
             idx[col] = i
     if "numero" not in idx or ("ug_emitente" not in idx and not t.get("ug_fixa")):
         return {"ok": False, "erro": "cabecalho_sem_numero_ou_ug", "header": header}
-    con = sqlite3.connect(db or _DB, timeout=60)
+    con = sqlite3.connect(db or _DB, timeout=300)
     try:
         con.execute(t["ddl"])
         for q in t["idx"]:
@@ -519,7 +519,7 @@ def fechar_cobertura(tipo: str, ug: str, exercicio: int, r: dict, db=None) -> bo
         cob_ne = cobertura_ne_pela_nl(ug, exercicio, db=db)
         r["cobertura_ne_pela_nl"] = cob_ne
         if cob_ne is not None and cob_ne < _COBERTURA_MIN:
-            con = sqlite3.connect(db or _DB, timeout=60)
+            con = sqlite3.connect(db or _DB, timeout=300)
             try:
                 con.execute("UPDATE siafe_documento_cobertura SET completo=0, em=? WHERE tipo='NE' AND "
                             "ug_emitente=? AND exercicio=?", (time.strftime("%F %T"), str(ug), int(exercicio)))
