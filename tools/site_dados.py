@@ -199,7 +199,7 @@ def sistema() -> dict:
     return {"jobs_24h": _n(feitos, FONTE_MOTOR, "trabalhos concluídos e conferidos nas últimas 24 h"),
             "quarentena": _n(quar, FONTE_MOTOR, f"trabalhos que falharam e esperam conserto. À parte: {fora:,} processos que o SEI não libera ao nosso acesso".replace(",", ".")),
             "fila_ocr": _n(ocr, FONTE_MOTOR, "páginas/documentos na fila do OCR (GPU do it-campo)"),
-            "saude": _n(sd.get("estado"), FONTE_MOTOR, _ate_300(sd.get("motivos") or [])), "nos": nos,
+            "saude": _n(sd.get("estado"), FONTE_MOTOR, _ate_300(sd.get("motivos") or [])), "nos": nos, "cota_segura": len(sd.get("cota_segura") or []),
             "estagios": esteira, "estagios_recorte": "por estágio: feitos em 24 h, na fila (inclui reservado) e em "
             "quarentena; rotina legada conta no estágio declarado no fluxo.yaml"}
 
