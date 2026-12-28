@@ -33,7 +33,8 @@ def m(tmp_path, monkeypatch):
     monkeypatch.setattr(A, "caminho_indice", lambda: eu["db"])
     monkeypatch.setattr(A, "dir_indices_outros", lambda: outros)
     monkeypatch.setattr(A, "caminho_consumo", lambda: tmp_path / "consumo.json")
-    monkeypatch.setenv("JFN_MAQUINA", "teste")
+    monkeypatch.setenv("JFN_MAQUINA", "itcampo")
+    A.configurar()                           # outro teste do lote pode ter deixado a configuração de um nó sem o HD2
     rc = Nuvem(tmp_path / "nuvem")
     monkeypatch.setattr(N, "_disco", lambda rel: rc._p("hd2:" + rel))
     con, vm = A.conectar(), A.conectar(outros / "vm3.db")
@@ -70,6 +71,8 @@ def m(tmp_path, monkeypatch):
     yield m
     con.close()
     vm.close()
+    monkeypatch.undo()
+    A.configurar()
 
 
 def _la(m, u, d):
