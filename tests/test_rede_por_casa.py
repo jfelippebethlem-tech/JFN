@@ -37,7 +37,7 @@ def test_casa_desconhecida_usa_o_limite_baixo_e_falha_tenta_de_novo(m):
     assert R.main(["--aplicar"]) == 2 and not R.ESTADO.exists()
     m.vm_ok = True
     assert R.main(["--aplicar"]) == 0 and ("vm1", 2, 2) in m.vms
-    assert json.loads(R.ESTADO.read_text()) == {"casa": "desconhecida"}
+    assert json.loads(R.ESTADO.read_text())["casa"] == "desconhecida"
 
 
 def test_desligado_ou_sem_aplicar_nao_muda_nada(m):
@@ -53,3 +53,11 @@ def test_teto_do_linux_so_muda_se_estiver_diferente(monkeypatch, solto, tc, mexe
     monkeypatch.setattr(R.subprocess, "run", lambda c, **k: cmds.append(c[-1]) or subprocess.CompletedProcess(c, 0, tc, ""))
     assert R._linux(solto)
     assert cmds[1:] == ([] if mexe is None else ["wsl -d Ubuntu -u root -- /usr/local/sbin/jfn-rede" + mexe])
+
+
+def test_numeros_novos_na_mesma_casa_sao_aplicados(m, monkeypatch):
+    R.ESTADO.write_text(json.dumps({"casa": "felippe"}))                    # estado antigo, sem os números
+    assert R.main(["--aplicar"]) == 0 and ("vm1", 400, 400) in m.vms
+    m.vms.clear()
+    monkeypatch.setitem(R.PERFIS, "felippe", ({"vm1": (50, 50)}, 60, True))
+    assert R.main(["--aplicar"]) == 0 and m.vms == [("vm1", 50, 50)]

@@ -80,15 +80,17 @@ def main(argv=None) -> int:
         print(json.dumps({"rede_por_casa": "it-campo fora do ar; nada mudou"}, ensure_ascii=False))
         return 0
     casa = casa_de(m[1])
-    antes = json.loads(ESTADO.read_text())["casa"] if ESTADO.exists() else None
+    # os números vão junto: em 28/12/2026 o perfil da mesma casa mudou e a troca não foi aplicada
+    agora = {"casa": casa, "perfil": json.loads(json.dumps(PERFIS.get(casa, PERFIS["narnia"])))}
+    antes = json.loads(ESTADO.read_text()) if ESTADO.exists() else {}
     falhas: list[str] = []
-    if a.aplicar and casa != antes:
+    if a.aplicar and agora != antes:
         falhas = aplicar(casa)
         if not falhas:                       # com falha, a próxima rodada tenta de novo
-            ESTADO.write_text(json.dumps({"casa": casa}))
+            ESTADO.write_text(json.dumps(agora))
     if a.aplicar and not _linux(PERFIS.get(casa, PERFIS["narnia"])[2]):
         falhas = [*falhas, "linux do it-campo"]
-    print(json.dumps({"rede_por_casa": casa, "antes": antes, "falhas": falhas}, ensure_ascii=False))
+    print(json.dumps({"rede_por_casa": casa, "antes": antes.get("casa"), "falhas": falhas}, ensure_ascii=False))
     return 2 if falhas else 0
 
 
