@@ -43,8 +43,9 @@ _TETO = 1000
 _PLATO = 900            # a rolagem virtual perde linhas: 2025NL0 (~5.400) voltou com 974 sob o teto de 1.000 e o
                         # limiar antigo (975, o da OB) aceitou como completo (04/11/2026). Subdividir à toa custa
                         # tempo; não subdividir custa dado.
-_PLATO_CT = 95          # a tela de Contratos entrega no máximo 100 linhas por consulta: as 9 combinações UG/ano colhidas
-                        # até 27/12/2026 tinham exatamente 100 e foram dadas como completas sob o platô de 900.
+_PLATO_CT = 50          # a tela de Contratos entrega no máximo 100 linhas por consulta e a rolagem ainda perde algumas:
+                        # 294200/2025 voltou com 94 de 100 (28/12/2026) e passaria por completa sob 95. As 9
+                        # combinações UG/ano colhidas até 27/12 tinham exatamente 100, dadas como completas.
 _COBERTURA_MIN = 0.95   # NL completa = cobre ≥95% das NL que as OBs pagas da UG/ano citam (controle positivo)
 
 _COMUM = {"numero": "numero", "ug emitente": "ug_emitente", "data emissao": "data_emissao", "doc. alt.": "doc_alt",

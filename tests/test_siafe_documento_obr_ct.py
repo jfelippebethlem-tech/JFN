@@ -35,6 +35,7 @@ def test_contrato_com_100_linhas_e_teto_e_subdivide():
     """27/12/2026: a tela de Contratos corta em 100 e as 9 combinações UG/ano foram dadas como completas."""
     from compliance_agent import siafe_documento as D
     assert D._subdividir("25", 100, 2, D._plato("CT")) == [f"25{d}" for d in range(10)]
+    assert len(D._subdividir("250", 94, 2, D._plato("CT"))) == 10       # teto de 100 com 6 perdidas na rolagem
     assert D._subdividir("250", 40, 2, D._plato("CT")) == []
     assert D._plato("NL") == D._PLATO and D._subdividir("2025NL0", 100, 6, D._plato("NL")) == []
 
