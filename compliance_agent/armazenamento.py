@@ -1611,7 +1611,7 @@ def _baixar_de(db: Path, onde_sql: str, args: tuple, alvo: Path, rc: Rclone, irm
                 for url_ in _urls_da_unidade(con, m["chave"], int(m["ubytes"] or 0), rc):
                     with tempfile.TemporaryDirectory(dir=_tmp_base()) as td:
                         pacote = m["tipo"] == "pacote"
-                        aqui = _no_disco_local(url_) if pacote else None      # o md5 de cada membro basta: não relê 780 MB
+                        aqui = _no_disco_local(url_)          # no pacote, o md5 de cada membro basta: não relê 780 MB
                         baixado = aqui or Path(td) / "u"
                         vizinhos = (_irmaos_do_pacote(con, m, alvo) if irmaos is None else irmaos) if pacote else []
                         leves = _vizinhos_leves(vizinhos) if irmaos is None else vizinhos
@@ -1630,6 +1630,8 @@ def _baixar_de(db: Path, onde_sql: str, args: tuple, alvo: Path, rc: Rclone, irm
                             if tirado is None:
                                 continue
                             return tirado
+                        if aqui:                 # 28/12/2026: um `rclone` por PDF (~7 s) numa pasta de 600, com o HD na própria máquina
+                            shutil.copyfile(aqui, baixado := Path(td) / "u")
                         if hashes(baixado)[0] != m["md5"]:
                             continue
                         alvo.parent.mkdir(parents=True, exist_ok=True)

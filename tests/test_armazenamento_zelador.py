@@ -1977,6 +1977,22 @@ def test_pacote_no_disco_montado_e_lido_no_lugar(amb, monkeypatch):
     assert A.obter(pasta / "001.pdf", rc=nuvem).read_bytes() == corpos["001.pdf"]
 
 
+def test_avulso_no_disco_local_vem_sem_rclone_e_fica_la(amb, monkeypatch):
+    """28/12/2026: a procura por conteúdo abria um `rclone` por PDF (~7 s) numa pasta de 600, com o HD2 na própria máquina."""
+    tmp, raiz = amb
+    nuvem = NuvemFalsa(tmp / "nuvem")
+    pdf = raiz / "integra_070002_005877_2024" / "638.pdf"
+    pdf.parent.mkdir(parents=True)
+    pdf.write_bytes(b"%PDF avulso")
+    A.guardar(pdf, "sei_pdf", apagar_local=True, rc=nuvem, con=A.conectar())
+    monkeypatch.setattr(A, "_no_disco_local", lambda url: nuvem._p(url))
+    monkeypatch.setattr(nuvem, "baixar", lambda *a, **k: pytest.fail("não era para usar o rclone"))
+    achados = list(A.guardados_do_processo("070002/005877/2024", rc=nuvem))
+    assert [p.read_bytes() for p in achados] == [b"%PDF avulso"]
+    con = A.conectar()
+    assert all(nuvem._p(u).is_file() for (u,) in con.execute("SELECT url FROM copias"))      # o original continua no disco
+
+
 def test_disco_local_so_na_maquina_que_o_monta(tmp_path, monkeypatch):
     monkeypatch.setitem(A.NUVENS, "discos_inteiros", [{"nome": "hd2", "raiz_local": str(tmp_path), "so_no": ["itcampo"]}])
     (tmp_path / "porta" / "frio").mkdir(parents=True)
