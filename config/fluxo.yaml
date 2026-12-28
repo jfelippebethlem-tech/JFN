@@ -2026,7 +2026,7 @@ rotinas:
     nos: [vm2]
     timeout_s: 21600
     trava: data/locks/zelador.lock
-    recursos: [disco]
+    recursos: [cpu_leve]          # 28/12/2026: esperou 40 min atrás de um `arquivar` de 1,7 GB com o disco em 87%; a trava basta
     agenda:
     # 4/12/2026: era diário (03:45) — o `hd` do it-campo ficou inacessível às 08h15 UTC, o ciclo abortou inteiro e o
     # disco da VM-2 foi a 94% (governador pausou o E4 por < 10% livre) até o dia seguinte. De hora em hora: abaixo de
@@ -2392,7 +2392,7 @@ rotinas:
     nos: [vm3]
     timeout_s: 21600
     trava: data/locks/zelador.lock
-    recursos: [disco]
+    recursos: [cpu_leve]          # 28/12/2026: esperou 40 min atrás de um `arquivar` de 1,7 GB com o disco em 87%; a trava basta
     agenda:
     - {cron: 50 * * * *}
     origem: [novo-20261221-zelador-vm3-envia]
