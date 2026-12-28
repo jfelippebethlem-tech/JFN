@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """O limite de rede do motor acompanha a casa onde o it-campo está (28/12/2026).
 
-Na Nárnia o Wi-Fi satura em ~22 Mb/s de envio e derruba TVs e Falcon; na Felippe (fibra da Vivo) 52 Mb/s de envio não mudaram o
-tempo de resposta (22 ms antes e depois). O notebook muda de casa sem aviso, e as duas usam 192.168.68.x: quem diz a casa é o
+Na Nárnia o Wi-Fi satura em ~22 Mb/s de envio e derruba TVs e Falcon. Na Felippe (fibra da Vivo) o dono liberou: «aqui na felippe
+pode usar 100% da rede»; medido 99 Mb/s de envio com 34 ms de resposta (22 ms com a rede contida). O notebook muda de casa sem aviso, e as duas usam 192.168.68.x: quem diz a casa é o
 endereço físico do roteador. Casa desconhecida = o limite mais baixo.
 
     python -m tools.rede_por_casa [--aplicar]
@@ -19,9 +19,9 @@ from pathlib import Path
 
 ESTADO = Path(__file__).resolve().parents[1] / "data" / "rede_por_casa.json"
 ROTEADOR = {"482254": "narnia", "d4d6df": "felippe"}
-# casa → ({máquina: (recebe, manda) em Mb/s por VM}, teto de envio do Windows)
-PERFIS = {"narnia": ({"vm1": (2, 2), "vm2-ts": (7, 5), "vm3-ts": (3, 18)}, 13),
-          "felippe": ({"vm1": (40, 30), "vm2-ts": (40, 30), "vm3-ts": (40, 30)}, 90)}
+# casa → ({VM: (recebe, manda) em Mb/s}, teto de envio do Windows, o Linux do it-campo fica sem teto?)
+PERFIS = {"narnia": ({"vm1": (2, 2), "vm2-ts": (7, 5), "vm3-ts": (3, 18)}, 13, False),
+          "felippe": ({"vm1": (400, 400), "vm2-ts": (400, 400), "vm3-ts": (400, 400)}, 900, True)}
 _PS_ROTEADOR = ("$ProgressPreference='SilentlyContinue'; $g=(Get-NetRoute -DestinationPrefix 0.0.0.0/0 | sort RouteMetric | "
                 "? NextHop -like '192.168.*' | select -First 1).NextHop; "
                 "\"MAC=\" + (Get-NetNeighbor -IPAddress $g -AddressFamily IPv4 | select -First 1).LinkLayerAddress")
@@ -46,9 +46,23 @@ def _vm(maquina: str, recebe: int, manda: int) -> bool:
     return subprocess.run(cmd, capture_output=True, timeout=60).returncode == 0
 
 
+def _linux(solto: bool) -> bool:
+    """O teto do WSL volta sozinho quando o WSL reinicia: conferido a cada rodada, e só mexe se estiver diferente."""
+    r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "it-campo",
+                        "wsl -d Ubuntu -u root -- tc qdisc show dev eth0"], capture_output=True, text=True, errors="replace",
+                       timeout=60)
+    if r.returncode:
+        return False
+    if ("htb" not in r.stdout) == solto:
+        return True
+    return subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "it-campo",
+                           "wsl -d Ubuntu -u root -- /usr/local/sbin/jfn-rede" + (" solta" if solto else "")],
+                          capture_output=True, timeout=60).returncode == 0
+
+
 def aplicar(casa: str) -> list[str]:
     """Devolve o que falhou (vazio = tudo no lugar)."""
-    vms, teto = PERFIS.get(casa, PERFIS["narnia"])
+    vms, teto, _ = PERFIS.get(casa, PERFIS["narnia"])
     falhas = [m for m, (r, e) in vms.items() if not _vm(m, r, e)]
     r = _ps(f"Set-NetQosPolicy -Name jfn-teto-envio -ThrottleRateActionBitsPerSecond {teto * 1_000_000}; if($?){{'QOS-OK'}}")
     return falhas if "QOS-OK" in (r.stdout or "") else [*falhas, "it-campo"]
@@ -72,6 +86,8 @@ def main(argv=None) -> int:
         falhas = aplicar(casa)
         if not falhas:                       # com falha, a próxima rodada tenta de novo
             ESTADO.write_text(json.dumps({"casa": casa}))
+    if a.aplicar and not _linux(PERFIS.get(casa, PERFIS["narnia"])[2]):
+        falhas = [*falhas, "linux do it-campo"]
     print(json.dumps({"rede_por_casa": casa, "antes": antes, "falhas": falhas}, ensure_ascii=False))
     return 2 if falhas else 0
 

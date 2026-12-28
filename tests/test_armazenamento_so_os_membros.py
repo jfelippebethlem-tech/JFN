@@ -46,14 +46,16 @@ def test_na_maquina_do_disco_nao_usa_ssh(ssh, tmp_path, monkeypatch):
     assert A.Rclone(orcamento=None).baixar_membros(URL, ["a/1"], tmp_path / "u") is False and not ssh
 
 
-@pytest.mark.parametrize("no,alvo,limita", [("vm2", URL, True), ("vm2", "gdrive:frio/x.tar", False), ("itcampo", URL, False)])
-def test_copia_do_hd_de_casa_tem_teto_de_banda(monkeypatch, no, alvo, limita):
+@pytest.mark.parametrize("no,alvo,vigia", [("vm2", URL, True), ("vm2", "gdrive:frio/x.tar", False), ("itcampo", URL, False)])
+def test_copia_com_o_hd_de_casa_e_vigiada_e_o_teto_nao_e_dela(monkeypatch, no, alvo, vigia):
+    """28/12/2026: 2M fixos por cópia seguravam a rede também na casa em que o dono liberou 100%; o teto é de `rede_por_casa`."""
     monkeypatch.setattr(A, "maquina", lambda: no)
-    vistos = []
-    monkeypatch.setattr(A.subprocess, "run", lambda cmd, **k: vistos.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", ""))
-    monkeypatch.setattr(A.Rclone, "_copiar_vigiando", lambda self, cmd, *a: vistos.append(cmd))
+    comuns, vigiados = [], []
+    monkeypatch.setattr(A.subprocess, "run", lambda cmd, **k: comuns.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", ""))
+    monkeypatch.setattr(A.Rclone, "_copiar_vigiando", lambda self, cmd, *a: vigiados.append(cmd))
     A.Rclone(orcamento=None)._executar(["copyto", alvo, "/x"])
-    assert ("--bwlimit" in vistos[0]) is limita
+    assert (len(vigiados), len(comuns)) == ((1, 0) if vigia else (0, 1))
+    assert "--bwlimit" not in (vigiados + comuns)[0]
 
 
 PACOTE = "gdrive:frio/vm2/JFN-worker/data/sei_cache__lote_a__b.tar"

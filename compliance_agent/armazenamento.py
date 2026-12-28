@@ -291,7 +291,7 @@ def nome_remoto(remoto: str) -> str | None:
 
 def _no_hd_de_casa(nome: str) -> dict:
     """O acesso por ssh ao HD do it-campo, para quem está fora dele ({} = não é o caso). A rede é o Wi-Fi da casa do dono:
-    27/12/2026, «Ta usando tudo da casa», teto de 50 Mb/s para tudo; `global.bwlimit` no rclone.conf não limita nada."""
+    o teto é por máquina e por casa (`tools/rede_por_casa`); `global.bwlimit` no rclone.conf não limita nada."""
     lote = NUVENS["remotos"].get(nome, {}).get("hash_em_lote") or {}
     return lote if lote.get("ssh") and maquina() not in lote.get("exceto_no", []) else {}
 
@@ -532,10 +532,8 @@ class Rclone:
             # anulava o de 512M do envio (o Drive ainda recusou com 512M naquele dia: a causa da recusa é outra)
             cmd, *resto = self.args_do_remoto(args)
             casa = next((n for n in map(nome_remoto, args) if n and _no_hd_de_casa(n)), None)
-            if casa:
-                resto += ["--bwlimit", "2M"]        # o total por máquina é do `jfn-rede-entrada` de cada VM
-                if cmd in ("copyto", "copy"):
-                    return self._copiar_vigiando([self.binario, cmd, *self.extra, *resto], casa, timeout or self.timeout)
+            if casa and cmd in ("copyto", "copy"):      # o teto de rede é do `jfn-rede-entrada`, por casa (tools/rede_por_casa)
+                return self._copiar_vigiando([self.binario, cmd, *self.extra, *resto], casa, timeout or self.timeout)
             return subprocess.run([self.binario, cmd, *self.extra, *resto], capture_output=True, text=True,
                                   timeout=timeout or self.timeout)
         except subprocess.TimeoutExpired as e:
