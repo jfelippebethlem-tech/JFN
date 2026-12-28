@@ -531,8 +531,9 @@ def fechar_cobertura(tipo: str, ug: str, exercicio: int, r: dict, db=None) -> bo
 
 
 def _subdividir(prefixo: str, n: int, base_len: int, plato: int = _PLATO) -> list[str]:
-    """Fatia que encosta no teto vira 10 fatias filhas, até 3 dígitos após o tipo (mesma regra da OB)."""
-    if n >= plato and len(prefixo) < base_len + 3:
+    """Fatia que encosta no teto vira 10 fatias filhas, até 3 dígitos após o tipo (mesma regra da OB). No contrato
+    (8 dígitos, teto de 100 linhas) são 5: com 3, «25040» ainda cabia 1.000 números e parou no teto (28/12/2026)."""
+    if n >= plato and len(prefixo) < base_len + (5 if plato == _PLATO_CT else 3):
         return [f"{prefixo}{d}" for d in range(10)]
     return []
 

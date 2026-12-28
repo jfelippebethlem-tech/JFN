@@ -37,6 +37,8 @@ def test_contrato_com_100_linhas_e_teto_e_subdivide():
     assert D._subdividir("25", 100, 2, D._plato("CT")) == [f"25{d}" for d in range(10)]
     assert len(D._subdividir("250", 94, 2, D._plato("CT"))) == 10       # teto de 100 com 6 perdidas na rolagem
     assert D._subdividir("250", 40, 2, D._plato("CT")) == []
+    assert len(D._subdividir("25040", 63, 2, D._plato("CT"))) == 10     # 28/12/2026: parava aqui, no teto
+    assert D._subdividir("2504012", 60, 2, D._plato("CT")) == []        # 10 números possíveis: não há o que dividir
     assert D._plato("NL") == D._PLATO and D._subdividir("2025NL0", 100, 6, D._plato("NL")) == []
 
 
