@@ -161,7 +161,7 @@ def api_achados(entidade: str = "orgao", id: str = "", governo: str = "", de: st
         finally:
             con.close()
     try:
-        chave = f"achados:{entidade}:{ident}:{governo}:{jan[0] if jan else ''}:{jan[1] if jan else ''}:v2"
+        chave = f"achados:{entidade}:{ident}:{governo}:{jan[0] if jan else ''}:{jan[1] if jan else ''}:v3"
         return JSONResponse({"ok": True, **_cache_calc(chave, _TTL, calcular)})
     except (sqlite3.Error, ValueError) as exc:
         return JSONResponse({"ok": False, "erro": f"{type(exc).__name__}: {exc}"}, status_code=500)

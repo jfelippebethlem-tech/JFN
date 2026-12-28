@@ -231,13 +231,15 @@ def r_mudanca_governos(con, ug, nome) -> list[dict]:
         jan = R.janela(governo=g["id"])
         if jan is None:
             continue
-        cob = R.cobertura("ob", *jan)
+        cob = cobertura_ob(*jan)
         if cob["estado"] == "INDISPONIVEL":
             continue
-        forn = pago_por_fornecedor(con, ug, *jan)
+        forn = pago_por_fornecedor(con, ug, *jan, transparencia=True)
         tot = sum(f["valor"] for f in forn)
         atual = {"g": g, "jan": jan, "cob": cob, "forn": forn, "tot": tot}
-        if ant and forn and tot > 0:
+        # 28/12/2026: sem pagamento do órgão no governo anterior não há com o que comparar (dizia «não estava entre os 10»
+        # da Saúde no governo Witzel, quando a base só tinha a Assembleia)
+        if ant and ant["forn"] and forn and tot > 0:
             top = forn[0]
             antes = {f["cnpj"]: i for i, f in enumerate(ant["forn"][:10])}
             parte = top["valor"] / tot

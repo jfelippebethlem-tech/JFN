@@ -413,3 +413,16 @@ def test_ranking_e_linha_do_tempo_tiram_o_ente_publico_e_somam_igual(con, monkey
     meses = {m: (s, t) for m, s, t in RA._serie_meses()["meses"]}
     assert sum(s for m, (s, _) in meses.items() if m[:4] == "2025") == 1000.0
     assert meses["2019-05"] == (0, 700.0) and "2021-03" not in meses
+
+
+def test_novo_dominante_so_quando_ha_com_o_que_comparar(con):
+    """28/12/2026: dizia «no governo Witzel não estava entre os 10 maiores» de órgão sem um único pagamento daquele tempo na base."""
+    def novos():
+        return [a for a in A.r_mudanca_governos(con, "100", "ORG") if "GRANDE" in a["frase"]]
+    assert novos() == []                                                         # sem base anterior: nada a afirmar
+    _tfe(con)
+    con.execute("INSERT INTO ordens_bancarias VALUES ('100','77777777000177','VELHA LTDA',50.0,'2019-08-01')")
+    a = novos()
+    assert len(a) == 1 and "Witzel" in a[0]["frase"] and a[0]["estado"] == "PARCIAL"        # com base: afirma, e diz que é parcial
+    con.execute("INSERT INTO ordens_bancarias VALUES ('100','11111111000111','GRANDE LTDA',40.0,'2019-08-02')")
+    assert novos() == []                                                         # já recebia: não é novo
