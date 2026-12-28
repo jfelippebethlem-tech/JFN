@@ -166,6 +166,38 @@ def test_manifesto_vazio_nao_prende_o_documento(tmp_path):
     assert T._do_manifesto(tmp_path, "P", "sei:1") == []
 
 
+def test_procura_feita_so_vale_com_o_mesmo_indice_e_a_incompleta_vale_pouco(tmp_path, monkeypatch):
+    """28/12/2026: índice velho da VM-3 + marca de 12 h = 190 documentos guardados no HD2 em quarentena."""
+    from compliance_agent import armazenamento as ARM
+    n = {"v": 10}
+    monkeypatch.setattr(ARM, "quantos_guardados", lambda proc: n["v"])
+    monkeypatch.setenv("JFN_CACHE_FRIO", str(tmp_path))
+    reg, vezes = [], []
+    monkeypatch.setattr(BO, "registrar", lambda con, s, *a: reg.append(s))
+    f = tmp_path / "a.pdf"
+    sha = _pdf(f, b"%PDF a")
+    P, marca = "070002/021988/2025", tmp_path / "conteudo" / ".070002_021988_2025.visto"
+
+    def completa(proc):
+        vezes.append(1)
+        yield f
+
+    def incompleta(proc):
+        yield from completa(proc)
+        raise ARM.Indisponivel("1 não veio")
+    assert BO.do_processo(None, P, "0" * 64, completa) is None and marca.read_text() == "10 completa"
+    assert BO.do_processo(None, P, sha, completa) is None and len(vezes) == 1         # já procurado
+    n["v"] = 11                                                                      # o índice novo chegou
+    assert BO.do_processo(None, P, sha, completa) == f and len(vezes) == 2
+    n["v"] = 12
+    assert BO.do_processo(None, P, sha, incompleta) == f and marca.read_text() == "12 parcial"
+    assert BO.do_processo(None, P, sha, completa) is None and len(vezes) == 3
+    os.utime(marca, (0, time.time() - BO.PARCIAL_VALE_S - 1))
+    assert BO.do_processo(None, P, sha, completa) == f
+    marca.write_text("")                                                             # a marca antiga, vazia, não vale
+    assert BO.do_processo(None, P, sha, completa) == f
+
+
 @precisa_pg
 def test_do_processo_acha_pelo_conteudo_e_poe_no_indice(pg, tmp_path, monkeypatch):  # noqa: F811
     con, _ = pg

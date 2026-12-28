@@ -1995,6 +1995,20 @@ def test_avulso_no_disco_local_vem_sem_rclone_e_fica_la(amb, monkeypatch):
     assert all(nuvem._p(u).is_file() for (u,) in con.execute("SELECT url FROM copias"))      # o original continua no disco
 
 
+def test_procura_por_conteudo_avisa_o_que_nao_veio(amb, monkeypatch):
+    """28/12/2026: pacote que não baixou era engolido, e a procura contava como completa."""
+    tmp, raiz = amb
+    nuvem = NuvemFalsa(tmp / "nuvem")
+    pdf = raiz / "integra_070002_005878_2024" / "001.pdf"
+    pdf.parent.mkdir(parents=True)
+    pdf.write_bytes(b"%PDF fora")
+    A.guardar(pdf, "sei_pdf", apagar_local=True, rc=nuvem, con=A.conectar())
+    assert A.quantos_guardados("070002/005878/2024") == 1 and A.quantos_guardados("999999/000001/2025") == 0
+    monkeypatch.setattr(A, "_baixar_de", lambda *a, **k: None)
+    with pytest.raises(A.Indisponivel, match="1 arquivo"):
+        list(A.guardados_do_processo("070002/005878/2024", rc=nuvem))
+
+
 def test_disco_local_so_na_maquina_que_o_monta(tmp_path, monkeypatch):
     monkeypatch.setitem(A.NUVENS, "discos_inteiros", [{"nome": "hd2", "raiz_local": str(tmp_path), "so_no": ["itcampo"]}])
     (tmp_path / "porta" / "frio").mkdir(parents=True)

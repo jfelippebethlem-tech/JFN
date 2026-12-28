@@ -191,6 +191,20 @@ def do_arquivo(con, sha256: str, obter=None) -> Path | None:
 
 
 PROCURA_VALE_S = 12 * 3600.0
+PARCIAL_VALE_S = 1800.0
+
+
+def _procura_vale(marca: Path, processo: str) -> bool:
+    """A procura anterior ainda responde por este processo? 28/12/2026: o it-campo procurou com o índice da VM-3 de antes do
+    pacote e marcou «completa»; o índice novo chegou, e 190 documentos guardados no HD2 foram à quarentena mesmo assim."""
+    from compliance_agent import armazenamento as ARM
+    try:
+        idade, (conhecidos, _, estado) = time.time() - marca.stat().st_mtime, marca.read_text().partition(" ")
+    except OSError:
+        return False
+    if idade >= (PARCIAL_VALE_S if estado == "parcial" else PROCURA_VALE_S):
+        return False
+    return conhecidos == str(ARM.quantos_guardados(processo))
 
 
 def do_processo(con, processo: str, sha256: str, guardados=None) -> Path | None:
@@ -205,14 +219,14 @@ def do_processo(con, processo: str, sha256: str, guardados=None) -> Path | None:
     trava = ARM.cache_frio() / "conteudo" / f".{processo.replace('/', '_')}.trava"
     trava.parent.mkdir(parents=True, exist_ok=True)
     visto_em = trava.with_suffix(".visto")
-    if visto_em.exists() and time.time() - visto_em.stat().st_mtime < PROCURA_VALE_S:
+    if _procura_vale(visto_em, processo):
         return None
     with open(trava, "w") as f:
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise Adiado(f"{processo}: outro trabalho já procura nos pacotes deste processo") from None
-        achado = None
+        achado, conhecidos = None, ARM.quantos_guardados(processo)      # antes: índice que chegar no meio reabre a procura
         try:
             for p in (guardados or ARM.guardados_do_processo)(processo):
                 visto = sha256_arquivo(p)
@@ -220,7 +234,10 @@ def do_processo(con, processo: str, sha256: str, guardados=None) -> Path | None:
                 # 23/12/2026: parava no achado, e cada documento relia e regravava no índice todos os anteriores ao dele
                 if visto == sha256 and achado is None:
                     achado = p
-            visto_em.touch()
+            visto_em.write_text(f"{conhecidos} completa")
+        except ARM.Indisponivel as e:
+            log.warning("procura incompleta: %s", e)
+            visto_em.write_text(f"{conhecidos} parcial")
         except (OSError, RuntimeError, ValueError, LookupError) as e:
             log.warning("%s: a procura nos pacotes parou: %s: %s", processo, type(e).__name__, str(e)[:200])
         return achado

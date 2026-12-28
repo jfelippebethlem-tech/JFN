@@ -1730,6 +1730,21 @@ def guardados_do_processo(processo: str, sufixos: tuple[str, ...] = (".pdf", ".h
             (m, alvo), *irmaos = faltam
             _baixar_de(db, "m.chave = ? AND m.md5 = ?", (chave, m["md5"]), alvo, rc, irmaos)
         yield from (d for _, d in destinos if d.exists())
+    # 28/12/2026: com o HD2 desligado o pacote não vinha, a procura calava e valia como «completa, nada achado» por 12 h
+    if n := sum(not (base / f"{m['md5']}{Path(m['caminho']).suffix.lower()}").exists() for ms in lotes.values() for m in ms):
+        raise Indisponivel(f"{processo}: {n} arquivo(s) guardado(s) não vieram agora")
+
+
+def quantos_guardados(processo: str) -> int:
+    """Quantos arquivos do processo os índices conhecem agora: a procura já feita deixa de valer quando o número muda."""
+    total = 0
+    for db in bancos():
+        con = conectar(db)
+        try:
+            total += con.execute("SELECT count(*) FROM membros WHERE processo = ?", (processo,)).fetchone()[0]
+        finally:
+            con.close()
+    return total
 
 
 def obter_pasta(pasta: str | Path, rc: Rclone | None = None) -> list[Path]:
