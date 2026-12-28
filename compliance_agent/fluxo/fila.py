@@ -293,7 +293,12 @@ liberados AS (SELECT coalesce(array_agg(l.estagio), '{}') AS estagios FROM liber
 # 23/12/2026: 450 textos pedidos com prioridade 20 deixaram 20 rotinas da VM-1 (25) paradas por 75 min, entre elas a ponte que
 # leva o código aos nós e a ronda que acusaria o atraso. Rotina de manutenção que espera demais passa à frente de volume.
 ROTINA_ESPERA_S = 600
-_ROTINA_ESPEROU = (f"(c.tipo LIKE 'legado:%%' AND c.prioridade <= 30 AND c.disponivel_em < now() - interval '{ROTINA_ESPERA_S} s')")
+# 28/12/2026: a leitura e a conferência do OCR nunca zeram a fila (800 mil), e os elos que viram achado, sem IA e de segundos, não
+# rodavam desde 09/12 (10 detectores, 520 casos). Depois de 1 h eles passam à frente do volume, e atrás da rotina que esperou.
+ELOS_CURTOS = ("elegibilidade", "detectar", "caso")
+ELO_ESPERA_S = 3600
+_ROTINA_ESPEROU = (f"(CASE WHEN c.tipo LIKE 'legado:%%' AND c.prioridade <= 30 AND c.disponivel_em < now() - interval '{ROTINA_ESPERA_S} s' "
+                   f"THEN 2 WHEN c.tipo IN {ELOS_CURTOS} AND c.disponivel_em < now() - interval '{ELO_ESPERA_S} s' THEN 1 ELSE 0 END)")
 JANELA_VOLTA = 200                  # a volta é do contrato (tipo + nós): os primeiros do grupo já dizem se este nó está nela
 _SQL_DO_GRUPO = """    WHERE j.estado = 'fila' AND coalesce(j.no_preferido, '') = g.pref AND j.recursos = g.recursos AND j.tipo = g.tipo
     AND coalesce(j.payload->'nos', 'null'::jsonb) = g.nos AND j.disponivel_em <= now()

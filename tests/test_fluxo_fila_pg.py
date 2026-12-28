@@ -358,6 +358,17 @@ def test_rotina_que_espera_demais_passa_a_frente_do_volume(con):
     assert fila.reservar(con, "vm1", {"cpu_leve": 1}).chave == "legado:ponte:agenda:1"
 
 
+def test_elo_curto_que_espera_passa_a_frente_do_volume_e_atras_da_rotina(con):
+    """28/12/2026: `detectar` e `caso` não rodavam desde 09/12, atrás de um volume de leitura que nunca acaba."""
+    for i in range(3):
+        fila.enfileirar(con, "texto", f"texto:{i}", prioridade=20)
+    fila.enfileirar(con, "caso", "caso:1", prioridade=60)
+    fila.enfileirar(con, "legado:ponte", "legado:ponte:agenda:1", prioridade=25)
+    assert fila.reservar(con, "vm2", {"cpu_leve": 1}).chave == "texto:0"            # novo: respeita a prioridade
+    con.execute("UPDATE jobs SET disponivel_em = now() - interval '2 hours' WHERE tipo IN ('caso', 'texto', 'legado:ponte')")
+    assert [fila.reservar(con, "vm2", {"cpu_leve": 1}).chave for _ in range(3)] == ["legado:ponte:agenda:1", "caso:1", "texto:1"]
+
+
 def test_lote_leva_os_iguais_ate_as_vagas_e_nao_passa_na_frente_da_prioridade(con):
     _nos_vivos(con)
     for i in range(6):
