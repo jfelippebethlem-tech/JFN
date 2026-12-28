@@ -43,13 +43,13 @@ def _serie_meses():
     from compliance_agent import achados as A
     con = _con()
     try:
-        pub = A._publicos(con)
+        pub, paga = A._publicos(con), A._paga(con)
         linhas = con.execute(f"SELECT substr(data_emissao_iso, 1, 7), credor, sum(valor) FROM ob_orcamentaria_siafe "
-                             f"WHERE {A._paga(con)} AND {A.CNPJ14} AND data_emissao_iso >= '2016-01-01' GROUP BY 1, 2").fetchall()
+                             f"WHERE {paga} AND {A.CNPJ14} AND data_emissao_iso >= '2016-01-01' GROUP BY 1, 2").fetchall()
         tfe = []
         for ano in (2019, 2020):
             de, ate = f"{ano}-01-01", f"{ano}-12-31"
-            tem = {r[0] for r in con.execute(f"SELECT DISTINCT ug_emitente FROM ob_orcamentaria_siafe WHERE {A._paga(con)} "
+            tem = {r[0] for r in con.execute(f"SELECT DISTINCT ug_emitente FROM ob_orcamentaria_siafe WHERE {paga} "
                                              f"AND {A.CNPJ14} AND data_emissao_iso BETWEEN ? AND ?", (de, ate))}
             tfe += [r[1:] for r in con.execute("SELECT ug_codigo, substr(data_emissao, 1, 7), favorecido_cpf, sum(valor) FROM ordens_bancarias "
                                                "WHERE data_emissao BETWEEN ? AND ? GROUP BY 1, 2, 3", (de, ate))

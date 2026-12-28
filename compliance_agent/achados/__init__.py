@@ -244,7 +244,7 @@ def r_mudanca_governos(con, ug, nome) -> list[dict]:
             antes = {f["cnpj"]: i for i, f in enumerate(ant["forn"][:10])}
             parte = top["valor"] / tot
             if top["cnpj"] not in antes and parte >= 0.10:
-                cobs = cob if cob["estado"] != "COMPLETO" else ant["cob"]
+                cobs = ant["cob"] if cob["estado"] == "COMPLETO" or usa_transparencia(*ant["jan"]) else cob
                 out.append(_base("mudanca_governo", "Novo dominante",
                                  f"No governo {g['rotulo']}, {top['nome']} virou o maior fornecedor da {nome}: "
                                  f"{_bi(top['valor'])} ({_pct(100 * parte)} do pago a fornecedores). No governo "
