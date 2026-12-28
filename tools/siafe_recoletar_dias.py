@@ -158,6 +158,10 @@ async def recoletar(dias: list[str], exercicio: int, minutos: float | None = Non
         antes = _contar(d, exercicio)
         try:
             r = await M.coletar_por_data(exercicio, d)
+        except TimeoutError as exc:      # só a espera pela vaga única do SIAFE sobe assim (28/12/2026)
+            print(f"[{datetime.now():%F %T}] SIAFE em uso por outra coleta ({exc}): {len(dias) - len(out)} dia(s) ficam para a próxima "
+                  "passada", flush=True)
+            break
         except PWError as exc:      # 25/12/2026: a tela navegou no meio de um dia e a passada inteira caía com ele
             quedas += 1
             r = {"ok": False, "erro": "tela", "detail": str(exc)[:160]}
@@ -251,7 +255,11 @@ async def recoletar_tfe(dias: list[str], exercicio: int, prazo: float | None = N
         if batimento:
             batimento()
         antes = _faltas_tfe(exercicio, dia=d).get(d, 0)
-        r = await M.coletar_por_data(exercicio, d)
+        try:
+            r = await M.coletar_por_data(exercicio, d)
+        except TimeoutError as exc:
+            print(f"[{datetime.now():%F %T}] SIAFE em uso por outra coleta ({exc}): passada encerrada", flush=True)
+            break
         depois = _faltas_tfe(exercicio, dia=d).get(d, 0)
         out[d] = {k: r.get(k) for k in ("ok", "estouro", "ingeridas", "erro")} | {"falta_antes": antes,
                                                                                  "falta_depois": depois}

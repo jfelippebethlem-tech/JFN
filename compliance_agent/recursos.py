@@ -154,7 +154,9 @@ async def browser_lock_async(*, espera_max: float = 600.0, idade_max: float = 18
     """Versão ASSÍNCRONA (não bloqueia o event loop) — p/ o reader SEI, que roda no server async. `vagas` = N
     arquivos de trava da família (browser.lock, browser.lock.2 … .N): pega o primeiro livre."""
     base = _arquivo_lock(nome)
-    n = vagas if vagas is not None else vagas_navegador()
+    # O SIAFE aceita UMA sessão por IP: as vagas do motor (feitas para o SEI) não valem para ele. 28/12/2026: a coleta de
+    # contratos (vaga 1) e a de dias (vaga 2) logavam alternadas e veio o aviso da SEFAZ.
+    n = 1 if nome == "siafe" else vagas if vagas is not None else vagas_navegador()
     arqs = [base] + [base.with_name(f"{base.name}.{i}") for i in range(2, n + 1)]
     fim = time.monotonic() + espera_max
     while True:

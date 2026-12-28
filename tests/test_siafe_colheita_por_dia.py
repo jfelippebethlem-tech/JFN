@@ -320,3 +320,20 @@ def test_aviso_da_sefaz_encerra_a_passada_e_outra_falha_de_login_nao(monkeypatch
             return {"ok": False, "etapa": "login_nav", "ultimo": {"erro": erro}}
         monkeypatch.setattr(M, "coletar_por_data", coletar)
         assert len(asyncio.run(R.recoletar(dias, 2026))) == lidos
+
+
+def test_siafe_ocupado_encerra_a_passada_sem_derrubar_a_rotina(monkeypatch, tmp_path):
+    """28/12/2026: com uma vaga só, a espera de 15 min sobe TimeoutError; os dias ficam para a próxima passada."""
+    import asyncio
+    from tools import siafe_recoletar_dias as R
+    for nome, arq in (("VERIFICADOS", "v.json"), ("INCONCLUSIVOS", "i.json"), ("TFE_VERIFICADOS", "t.json")):
+        monkeypatch.setattr(R, nome, tmp_path / arq)
+    monkeypatch.setattr(R, "_contar", lambda *a, **k: 10)
+    monkeypatch.setattr(R, "_faltas_tfe", lambda *a, **k: {})
+
+    async def ocupado(_ano, _d):
+        raise TimeoutError("browser_lock_async: 1 vaga ocupada")
+    monkeypatch.setattr(M, "coletar_por_data", ocupado)
+    assert asyncio.run(R.recoletar(["10/03/2026", "09/03/2026"], 2026)) == {}
+    assert asyncio.run(R.recoletar_tfe(["10/03/2026"], 2026)) == {}
+    assert R.verificados() == {}

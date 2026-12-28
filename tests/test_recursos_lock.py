@@ -106,3 +106,20 @@ def test_vagas_deixam_n_navegadores_e_o_seguinte_espera(monkeypatch, tmp_path):
     assert recursos.vagas_navegador() == 3
     monkeypatch.delenv("JFN_NAVEGADOR_VAGAS")
     assert recursos.vagas_navegador() == 1
+
+
+def test_siafe_tem_uma_vaga_mesmo_com_o_motor_liberando_varias(monkeypatch, tmp_path):
+    """28/12/2026: JFN_NAVEGADOR_VAGAS=8 (feito para o SEI) abria 2 sessões do SIAFE no mesmo IP; veio o aviso da SEFAZ."""
+    import asyncio
+    monkeypatch.setattr(recursos, "_LOCK", tmp_path / "browser.lock")
+    monkeypatch.setenv("JFN_NAVEGADOR_VAGAS", "8")
+
+    async def segundo(nome):
+        async with recursos.browser_lock_async(nome=nome):
+            try:
+                async with recursos.browser_lock_async(nome=nome, espera_max=0, intervalo=0):
+                    return "entrou"
+            except TimeoutError:
+                return "esperou"
+    assert asyncio.run(segundo("siafe")) == "esperou"
+    assert asyncio.run(segundo(None)) == "entrou"           # o SEI segue com as vagas do motor
