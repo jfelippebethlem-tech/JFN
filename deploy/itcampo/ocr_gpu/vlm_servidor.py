@@ -118,7 +118,7 @@ class Placa:
             dados = [d for p in lote for d in p.dados]
             try:
                 textos = self._ler(dados)
-            except Exception as e:                   # noqa: BLE001 — só a falta de memória com os dois carregados se refaz
+            except RuntimeError as e:                # o OutOfMemoryError do torch; com os dois carregados, refaz com um só
                 if len(self._vivos) < 2 or not sem_memoria(e):
                     raise
                 textos = None
