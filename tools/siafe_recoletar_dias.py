@@ -186,6 +186,9 @@ async def recoletar(dias: list[str], exercicio: int, minutos: float | None = Non
             _ULT_INCONCLUSIVO[d] = n
         _salvar_inconclusivos()
         print(f"[{datetime.now():%F %T}] dia {d}: {out[d]}", flush=True)
+        if "aviso_sefaz" in (r.get("erro"), (r.get("ultimo") or {}).get("erro")):      # 28/12/2026: insistir dia a dia prolonga o aviso
+            print(f"[{datetime.now():%F %T}] aviso da SEFAZ no login: {len(dias) - len(out)} dia(s) ficam para a próxima passada", flush=True)
+            break
         if quedas >= 2:
             print(f"[{datetime.now():%F %T}] a tela caiu 2 vezes: {len(dias) - len(out)} dia(s) ficam para a próxima passada", flush=True)
             break
