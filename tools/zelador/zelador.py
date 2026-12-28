@@ -1105,8 +1105,16 @@ def inventario_falhou(con, inv: dict, fora=()) -> tuple[list[str], list[str]]:
     return falhas, avisos
 
 
+def foto_recente(con, horas: float) -> str | None:
+    """Quando foi a última foto completa das nuvens, se tem menos de `horas` (0 = refazer sempre)."""
+    if horas <= 0:
+        return None
+    q = con.execute("SELECT MAX(quando) FROM journal WHERE acao='foto_nuvens'").fetchone()[0]
+    return q if q and dt.datetime.fromisoformat(q) > dt.datetime.now() - dt.timedelta(hours=horas) else None
+
+
 def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rclone | None = None,
-          con=None, avisar_fn=avisar, ensaio_flag: Path | None = None) -> dict:
+          con=None, avisar_fn=avisar, ensaio_flag: Path | None = None, foto_h: float = 0) -> dict:
     ESTADO.mkdir(parents=True, exist_ok=True)
     flag = ensaio_flag or ESTADO / f"ensaio_ok-{perfil.nome}.json"
     if aplicar and not flag.exists():
@@ -1129,7 +1137,12 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
         coletar(c)
     if aplicar and not c.falhas:
         enviar(c)
-    if not c.falhas and perfil.nome == "vm1":
+    # 28/12/2026: a rotina de hora em hora refazia a foto das nuvens (~1 h, disputando o disco) para achar 0 candidatos.
+    # Sem envio nesta rodada e com foto de menos de `foto_h`, não há o que ela mude; com envio, é sempre refeita.
+    foto = None if c.enviados else foto_recente(con, foto_h)
+    if foto:
+        c.acoes.append(f"foto das nuvens de {foto} ainda vale (nada enviado nesta rodada)")
+    elif not c.falhas and perfil.nome == "vm1":
         try:
             A.importar_manifestos(con)
         except OSError as e:
@@ -1152,6 +1165,8 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
                 c.acoes.append(f"repetido não apagado em {nome}: {f}")
         for chave, dest in inv.get("copias_sumidas_ou_divergentes", [])[:20]:
             c.falhar(f"cópia sumida/divergente na nuvem: {dest} {chave}")
+        if not c.falhas:                            # foto com falha não vale para a hora seguinte
+            A.journal(con, "foto_nuvens", perfil.nome, "inventário das nuvens completo", c.id)
     if aplicar and not c.falhas and c.enviados[c.n_liberados:]:      # o marco já exportou o que ele liberou
         exp = A.exportar_indice(con, c.rc)      # o índice (com o que vai sair) em 2 provedores ANTES de apagar
         if not A.indice_exportado(exp):
@@ -1286,7 +1301,7 @@ def main(argv=None) -> int:
         print(json.dumps({"status": "ok", "pulado": f"disco {perfil.disco_alvo} em {pct:.1f}% < {a.se_precisar:.0f}%",
                           "indice_hd2": refrescar_indice()}))
         return 0
-    rel = rodar(perfil, aplicar=a.aplicar, teto_gb=a.teto_gb)
+    rel = rodar(perfil, aplicar=a.aplicar, teto_gb=a.teto_gb, foto_h=20 if a.se_precisar is not None else 0)
     print(json.dumps({k: v for k, v in rel.items() if k not in ("acoes", "lista_candidatos")},
                      ensure_ascii=False, indent=1))
     # 26/12/2026: com o disco em 82% e NENHUM arquivo ainda com a idade mínima, a rotina de hora em hora da VM-2 repetia 5 vezes e

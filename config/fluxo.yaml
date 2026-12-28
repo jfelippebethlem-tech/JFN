@@ -1766,9 +1766,9 @@ rotinas:
     timeout_s: 900
     nota: 'dono 19/12/2026: «priorizar os maiores gastos do periodo couto primeiro nas pericias». Reescreve só o
       disponivel_em dos jobs elegíveis de periciar/fatos (o contrato do estágio fica); jobs novos entram na ordem a cada passada.
-      19/12: também texto/OCR a montante das perícias e destrava fatos já servidos de texto — a cada 30 min (15 s, 110 MB)'
+      19/12: também texto/OCR a montante das perícias e destrava fatos já servidos de texto — a cada 3 h desde 28/12'
     agenda:
-    - {cron: '17,47 * * * *'}
+    - {cron: '17 */3 * * *'}   # 28/12/2026: ~5 min de disco da VM-1 por volta; fila de 60 mil OCR e 776 mil textos muda devagar (era a cada 30 min)
     nos: [vm1]
     efeito: {descricao: 'Perícia Couto primeiro: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}
@@ -3980,7 +3980,7 @@ rotinas:
     volta: {nos: [], nota: 'sem volta: lê o compliance.db da VM-1 e escreve a fila do PG'}
     nota: 'idempotente; reaplicar_contrato (yaml recarregado) devolve ao valor do contrato e a próxima rodada refaz. Desligar: tirar urgente: true da lente e rodar python -m tools.priorizar_urgentes --desfazer'
     agenda:
-    - {cron: '6,36 * * * *'}   # 24/12/2026: ~2 min por volta na VM-1 saturada (era */10)
+    - {cron: '36 * * * *'}   # 28/12/2026: ~4 min por volta com a VM-1 disputando disco (era 6,36; antes */10)
     origem: [dono-04-12-contratos-vigentes]
     efeito: {descricao: 'a linha final diz quantos jobs foram ajustados', log_contem: 'priorizar_urgentes: aplicado — '}
   graphify_retencao:

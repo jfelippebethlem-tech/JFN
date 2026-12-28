@@ -2466,3 +2466,31 @@ def test_disco_alto_sem_nada_na_idade_nao_e_falha_da_rotina(monkeypatch, status,
     monkeypatch.setattr(Z, "disco_pct", lambda alvo="/": 82.0)
     monkeypatch.setattr(Z, "rodar", lambda *a, **k: {"status": status, "candidatos": candidatos})
     assert Z.main(["--perfil", "vm2", "--aplicar", *(["--se-precisar", se_precisar] if se_precisar else [])]) == rc
+
+
+def test_foto_das_nuvens_uma_vez_por_dia_na_rotina_horaria(amb, monkeypatch):
+    """28/12/2026: de hora em hora a VM-1 refazia a foto das nuvens (~1 h de disco) para achar 0 candidatos."""
+    tmp, raiz = amb
+    con, nuvem, fotos = A.conectar(), NuvemFalsa(tmp / "nuvem"), []
+    monkeypatch.setattr(A, "inventariar_nuvens", lambda *a, **k: fotos.append(1) or {n: 0 for n in A.NUVENS["remotos"]})
+    monkeypatch.setattr(Z, "limpar_worktrees", lambda *a, **k: None)
+    monkeypatch.setattr(Z, "regeneraveis", lambda *a, **k: None)
+    vazia = tmp / "vazia"
+    vazia.mkdir()
+
+    def ciclo(pasta, horas):
+        p = Z.Perfil("vm1", raizes=[Z.Raiz(pasta, "quarentena", idade_dias=1)], aviso_disco_pct=101)
+        rel = Z.rodar(p, aplicar=True, rc=nuvem, con=con, avisar_fn=lambda t: True, ensaio_flag=flag, foto_h=horas)
+        assert rel["status"] == "ok", rel["falhas"]
+        return rel
+    flag = tmp / "ensaio_ok.json"
+    flag.write_text("{}")
+    ciclo(vazia, 20)
+    assert len(fotos) == 1                              # nenhuma foto ainda: tira
+    assert any("ainda vale" in a for a in ciclo(vazia, 20)["acoes"]) and len(fotos) == 1
+    ciclo(vazia, 0)
+    assert len(fotos) == 2                              # ciclo pedido à mão ou semanal: sempre refaz
+    assert ciclo(raiz, 20)["enviados"] == 2 and len(fotos) == 3      # houve envio: refaz antes de apagar
+    con.execute("UPDATE journal SET quando='2026-01-01T00:00:00' WHERE acao='foto_nuvens'")
+    ciclo(vazia, 20)
+    assert len(fotos) == 4                              # foto velha: refaz
