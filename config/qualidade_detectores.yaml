@@ -5049,7 +5049,7 @@ detectores:
   padrao.diario_de_obra_copiado:
     modulo: compliance_agent/padroes/diario_de_obra_copiado.py
     simbolo: varrer
-    afirma: Diário de obra de uma medição copiado de outra medição do mesmo processo
+    afirma: Diário de obra copiado de outra medição ou de um dia para o outro
     fonte:
     - data/sei_arquivo (texto integral do processo)
     grava: data/padroes/diario_de_obra_copiado.json (via tools/padroes_varrer.py)
@@ -5064,6 +5064,8 @@ detectores:
       excluida_por: null
     - hipotese: Período que atravessa duas medições juntado nas duas
       excluida_por: null
+    - hipotese: Equipe pequena repete por natureza
+      excluida_por: compliance_agent/padroes/diario_de_obra_copiado.py:dias_iguais
     dominio: null
     fp_medida: null
     estado: ativo

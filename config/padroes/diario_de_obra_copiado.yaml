@@ -1,5 +1,5 @@
 id: diario_de_obra_copiado
-nome: Diário de obra de uma medição copiado de outra medição do mesmo processo
+nome: Diário de obra copiado de outra medição ou de um dia para o outro
 familia: aditivos_execucao_contratual
 origem:
   processo: SEI-070002/026015/2024
@@ -12,8 +12,11 @@ sinal: >
   Dois diários do mesmo processo e mesmo local (título sem nº da medição), medições de número diferente, contenção de
   shingles ≥ 0,95 (forte) ou ≥ 0,85 (médio), ≥ 150 shingles; datas normalizadas (1/11/25 = 01/11/2025). Fora: mesmo
   nº SEI, mesmas assinaturas, formulário em branco, catálogo.
+  Ou, dentro do mesmo arquivo com 8 diários ou mais: equipe de 30 pessoas ou mais, com as mesmas funções e as mesmas atividades em
+  ≥ 90% dos dias (forte) ou ≥ 70% (médio). Origem: SEHIS × R2X, sei:89209247 (11 de 11) e sei:102471707 (22 de 22).
 explicacoes_inocentes:
   - "Obra parada — diário 'sem atividade' repetido (anotado)"
   - "Período que atravessa duas medições juntado nas duas"
+  - "Equipe pequena ou fixa repete por natureza (piso de 30 pessoas); serviço único e longo pode repetir a atividade"
 controle_positivo: SEI-070002/026015/2024 docs 381 × 397
 controle_negativo: "Diários de medições diferentes com atividades distintas; o mesmo diário juntado duas vezes (mesmo nº SEI/assinaturas)"

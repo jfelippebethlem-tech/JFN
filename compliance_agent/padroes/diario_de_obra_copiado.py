@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Diário de obra de uma medição COPIADO de outra medição do MESMO processo/contrato.
+"""Diário de obra COPIADO: de outra medição do mesmo processo, ou de um dia para o outro dentro do mesmo arquivo.
 
 ORIGEM (perícia integral 18/11/2026): INEA × Hydra, SEI-070002/026015/2024 — doc 397 "Diário de Obras - 17ª Medição
 (PETROPOLIS)" com 99% das linhas iguais ao doc 381 (16ª), datas "01/11/2025 ... 30/11/2025" do período ANTERIOR,
@@ -16,18 +16,24 @@ número diferente, com contenção de shingles ≥ 0,95 (forte) ou ≥ 0,85 (med
 mesmo número SEI, mesmas assinaturas eletrônicas (é o mesmo documento juntado duas vezes), formulário em branco,
 catálogo. Indício ≠ acusação: diário repetido pede o diário real, o RDO do sistema da fiscalização e a vistoria;
 não prova sozinho que o serviço não foi feito.
+DE UM DIA PARA O OUTRO (28/12/2026, SEHIS × R2X): em Miguel Pereira (sei:89209247) os 11 diários trazem as mesmas 176 pessoas por função
+e as mesmas atividades; em Teresópolis (sei:102471707), os 22, com 306. Sinal: ≥ 8 diários no arquivo, equipe de 30 pessoas ou mais e
+lista de funções E de atividades iguais em ≥ 90% dos dias (forte) ou ≥ 70% (médio). Medido em 32 arquivos com 5+ dias no acervo da VM-2: 4
+passam, todos da R2X. Equipe pequena fica fora: dois operários iguais em 20 de 22 dias (330001/000458/2026) é o normal.
 EXPLICAÇÕES INOCENTES: obra parada (diário "sem atividade" repetido — anotado se o corpo diz paralisação/chuva);
 diário de período que atravessa duas medições juntado nas duas (as datas iguais aparecem no achado).
 """
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 from compliance_agent.padroes import _aditivos_comum as C
 from compliance_agent.sei import reuso_documento_execucao as R
 
 ID = "diario_de_obra_copiado"
 LIMIAR_FORTE, LIMIAR_MEDIO, MIN_SHINGLES = 0.95, 0.85, 150
+DIAS_MIN, EQUIPE_MIN, IGUAIS_FORTE, IGUAIS_MEDIO = 8, 30, 0.90, 0.70
 _RE_TIT = re.compile(r"di[áa]rio\s+d[ea]\s+obras?|\bRDO\b|relat[óo]rio\s+di[áa]rio", re.I)
 _RE_NUM_MED = re.compile(r"(\d{1,3})\s*[ªaº°o]?\s*(?:medi[çc][ãa]o|med\b)", re.I)
 _RE_PARADA = re.compile(r"paralisa|sem\s+atividade|chuva|impratic[áa]vel", re.I)
@@ -71,13 +77,63 @@ def contencao(a: set, b: set) -> float:
     return len(a & b) / min(len(a), len(b)) if a and b else 0.0
 
 
+_RE_FOLHA = re.compile(r"(?=Relat[óo]rio n[°ºo] \d+ Data do relat[óo]rio)")
+_RE_FOLHA_DATA = re.compile(r"Data do relat[óo]rio (\d{2}/\d{2}/\d{4})")
+_RE_EQUIPE = re.compile(r"M[ãa]o de obra \((\d+)\)(.*?)(?:Equipamentos|Atividades)")
+_RE_ATIVIDADES = re.compile(r"Atividades \((\d+)\)(.*?)(?:Fotos|Coment|Ocorr|Aprovado|Assinatura|$)")
+_RE_ANDAMENTO = re.compile(r"\b(?:Iniciada|Em Andamento|Conclu[ií]da)\b")
+
+
+def dias_iguais(texto: str) -> dict | None:
+    """Num arquivo com vários diários, quantos dias repetem a mesma equipe (por função) e as mesmas atividades."""
+    dias = {}
+    for folha in _RE_FOLHA.split(" ".join((texto or "").split()))[1:]:
+        d, e, a = _RE_FOLHA_DATA.search(folha), _RE_EQUIPE.search(folha), _RE_ATIVIDADES.search(folha)
+        if d and e and a:                       # folha sem atividade lida não conta: ausência de texto não é repetição
+            dias.setdefault(d[1], (int(e[1]), " ".join(e[2].split()), " ".join(_RE_ANDAMENTO.sub(" ", a[2]).split())))
+    if len(dias) < DIAS_MIN:
+        return None
+    (pessoas, _, _), n = Counter(dias.values()).most_common(1)[0]
+    parte = n / len(dias)
+    if pessoas < EQUIPE_MIN or parte < IGUAIS_MEDIO:
+        return None
+    return {"dias": len(dias), "iguais": n, "pessoas": pessoas, "de": next(iter(dias)), "ate": next(reversed(dias)),
+            "grau": "forte" if parte >= IGUAIS_FORTE else "medio"}
+
+
+def _achado_dias(tag: str, p: dict, docs: list, cob: dict) -> dict | None:
+    melhor = None
+    for d in docs:
+        t = C.ler(d)
+        if not t.strip():
+            cob["diarios_sem_texto"] += 1
+            continue
+        r = dias_iguais(t)
+        if r and (melhor is None or r["iguais"] / r["dias"] > melhor[1]["iguais"] / melhor[1]["dias"]):
+            melhor = (d, r)
+    if not melhor:
+        return None
+    d, r = melhor
+    return C.achado(
+        C.chave_de_tag(tag), r["grau"],
+        prova=(f"doc {d['i']} ({d['titulo'][:70]}): {r['iguais']} de {r['dias']} diários, de {r['de']} a {r['ate']}, com as mesmas "
+               f"{r['pessoas']} pessoas por função e as mesmas atividades"),
+        porque=("Equipe grande e atividades sem nenhuma variação de um dia para o outro: indica diário preenchido por cópia. Pede o "
+                "registro original do aplicativo, a folha de ponto e o FGTS da obra; não prova sozinho serviço não executado."),
+        fonte=f"diários de obra ({p['fonte']})", dias_iguais=r["iguais"], dias=r["dias"], pessoas=r["pessoas"])
+
+
 def varrer(limite: int | None = None) -> dict:
     idx = C.indice(limite=limite)["processos"]
-    funil = {"processos": len(idx), "com_2_diarios": 0, "diarios_comparados": 0, "pares": 0, "achados": 0}
+    funil = {"processos": len(idx), "com_2_diarios": 0, "diarios_comparados": 0, "pares": 0, "dias_iguais": 0, "achados": 0}
     cob = {"diarios_sem_texto": 0, "diarios_curtos_ou_em_branco": 0}
     achados = []
     for tag, p in idx.items():
         docs = [d for d in p["docs"] if _RE_TIT.search(d["titulo"] or "") and not d.get("alheio")]
+        if repetido := _achado_dias(tag, p, docs, cob):
+            funil["dias_iguais"] += 1
+            funil["achados"] += 1
+            achados.append(repetido)
         if len(docs) < 2:
             continue
         funil["com_2_diarios"] += 1
