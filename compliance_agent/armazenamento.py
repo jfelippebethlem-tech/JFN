@@ -297,6 +297,7 @@ def _no_hd_de_casa(nome: str) -> dict:
 
 
 _MIB = 1 << 20
+VIGIA_S, VIGIA_VEZES = 60.0, 4      # 4 min fora seguidos: a marca do `no_fora` vale 2, então a queda foi medida mais de uma vez
 
 # lê o pacote pela entrada padrão e devolve um tar só com os membros das pastas pedidas; roda na VM, sem gravar nada lá
 _SO_OS_MEMBROS = ("import sys,tarfile,fnmatch\n"
@@ -530,14 +531,37 @@ class Rclone:
             # o geral ANTES do específico: no rclone vale a última ocorrência. Até 25/12/2026 o pedaço de 32M do geral
             # anulava o de 512M do envio (o Drive ainda recusou com 512M naquele dia: a causa da recusa é outra)
             cmd, *resto = self.args_do_remoto(args)
-            if any(_no_hd_de_casa(n) for n in map(nome_remoto, args) if n):
+            casa = next((n for n in map(nome_remoto, args) if n and _no_hd_de_casa(n)), None)
+            if casa:
                 resto += ["--bwlimit", "2M"]        # o total por máquina é do `jfn-rede-entrada` de cada VM
+                if cmd in ("copyto", "copy"):
+                    return self._copiar_vigiando([self.binario, cmd, *self.extra, *resto], casa, timeout or self.timeout)
             return subprocess.run([self.binario, cmd, *self.extra, *resto], capture_output=True, text=True,
                                   timeout=timeout or self.timeout)
         except subprocess.TimeoutExpired as e:
             return subprocess.CompletedProcess(e.cmd, 124, "", "timeout")
         except OSError as e:
             return subprocess.CompletedProcess([self.binario], 127, "", str(e))
+
+    def _copiar_vigiando(self, cmd: list[str], casa: str, timeout: float) -> subprocess.CompletedProcess:
+        """Cópia com o HD do it-campo que larga quando a máquina some. 28/12/2026: desligada no meio, o rclone esperou 86 min
+        num pacote só, e a limpeza da VM-3 (91% cheia) ficou presa atrás dele. O pacote segue para o próximo destino."""
+        fim, sumida = time.monotonic() + timeout, 0
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        while True:
+            try:
+                out, err = p.communicate(timeout=max(0.01, min(VIGIA_S, fim - time.monotonic())))
+                return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+            except subprocess.TimeoutExpired:
+                sumida = sumida + 1 if _dono_fora(casa) else 0
+                if sumida < VIGIA_VEZES and time.monotonic() < fim:
+                    continue
+                p.kill()
+                p.communicate()
+                motivo = "a máquina do disco saiu da rede no meio da cópia" if sumida >= VIGIA_VEZES else "timeout"
+                if sumida >= VIGIA_VEZES:
+                    self.quedas[casa] = (time.monotonic(), motivo)
+                return subprocess.CompletedProcess(cmd, 124, "", motivo)
 
     # pré-voo de cada chamada ------------------------------------------------------------------------------
     def _custo(self, nome: str, op: str, nbytes: int, n_objetos: int, amostra: bool) -> dict:
@@ -1126,9 +1150,12 @@ def enviar_unidade(con: sqlite3.Connection, rc: Rclone, u: Unidade, ciclo: str,
         if len(vaga) == 1:
             res[vaga[0]] = _enviar_a(con, rc, u, vaga[0], ciclo)
             continue
-        fora = getattr(rc, "desistidos", None)
+        fora, fora_do_ar = getattr(rc, "desistidos", None), []
         for d in vaga:
             if fora is not None and d in fora:   # inacessível no pré-voo ou 3 envios seguidos falhos: não insiste
+                continue
+            if _dono_fora(d):                    # HD de máquina desligada: vai direto ao próximo, sem gastar 3 envios
+                fora_do_ar.append(d)
                 continue
             if rc.pode_enviar(d, u.bytes, alvo=url(d, u.chave)) is not None:
                 continue
@@ -1145,7 +1172,7 @@ def enviar_unidade(con: sqlite3.Connection, rc: Rclone, u: Unidade, ciclo: str,
                                                     "da lista", ciclo)
         else:
             if not any(res.get(d) == "ok" for d in vaga):
-                motivos = "; ".join(f"{d}: " + ("fora neste ciclo" if fora is not None and d in fora else
+                motivos = "; ".join(f"{d}: " + ("máquina desligada" if d in fora_do_ar else "fora neste ciclo" if fora is not None and d in fora else
                                                 str(rc.pode_enviar(d, u.bytes, alvo=url(d, u.chave))))
                                     for d in vaga if d not in res)
                 journal(con, "recusado", u.chave, f"nenhum remoto da vaga {vaga} coube: {motivos}", ciclo)

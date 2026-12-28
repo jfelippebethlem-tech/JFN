@@ -51,6 +51,7 @@ def test_copia_do_hd_de_casa_tem_teto_de_banda(monkeypatch, no, alvo, limita):
     monkeypatch.setattr(A, "maquina", lambda: no)
     vistos = []
     monkeypatch.setattr(A.subprocess, "run", lambda cmd, **k: vistos.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", ""))
+    monkeypatch.setattr(A.Rclone, "_copiar_vigiando", lambda self, cmd, *a: vistos.append(cmd))
     A.Rclone(orcamento=None)._executar(["copyto", alvo, "/x"])
     assert ("--bwlimit" in vistos[0]) is limita
 
@@ -98,3 +99,34 @@ def test_vizinho_pesado_so_vem_quando_pedido():
     assert [d for _, d in A._vizinhos_leves([v("gigante", 340), v("b", 13), v("a", 2)])] == ["a", "b"]
     assert A._vizinhos_leves([v("gigante", 340)]) == []
     assert len(A._vizinhos_leves([v(f"{i}", 0.3) for i in range(200)])) == A.VIZINHOS_N
+
+
+@pytest.mark.parametrize("fora,rc_esperado", [(True, 124), (False, 0)])
+def test_copia_larga_quando_a_maquina_do_disco_some(monkeypatch, tmp_path, fora, rc_esperado):
+    """28/12/2026: it-campo desligado no meio; o rclone ficou 86 min pendurado e a VM-3 chegou a 91% de disco."""
+    monkeypatch.setattr(A, "maquina", lambda: "vm3")
+    monkeypatch.setattr(A, "VIGIA_S", 0.05)
+    monkeypatch.setattr(A, "_dono_fora", lambda d: fora)
+    falso = tmp_path / "rclone"
+    falso.write_text("#!/bin/sh\nexec sleep 1\n")
+    falso.chmod(0o755)
+    rc = A.Rclone(binario=str(falso), orcamento=None)
+    r = rc._run(["copyto", "/x.tar", URL])
+    assert r.returncode == rc_esperado and ("hd2" in rc.quedas) is fora
+    assert not fora or "saiu da rede" in r.stderr
+
+
+@pytest.mark.parametrize("fora,destino", [(True, "gdrive"), (False, "hd2")])
+def test_maquina_do_disco_desligada_vai_direto_ao_drive(monkeypatch, tmp_path, fora, destino):
+    """O desvio não gasta envio no disco desligado; ligado, o disco continua sendo o primeiro."""
+    monkeypatch.setattr(A, "maquina", lambda: "vm3")
+    monkeypatch.setattr(A, "POLITICA", {**A.POLITICA, "reobtivel": (("hd2", "gdrive"),)})
+    monkeypatch.setattr(A, "_dono_fora", lambda d: fora and d == "hd2")
+    monkeypatch.setattr(A, "registrar_unidade", lambda *a: None)
+    tentados = []
+    monkeypatch.setattr(A, "_enviar_a", lambda con, rc, u, d, ciclo: tentados.append(d) or "ok")
+    rc = A.Rclone(orcamento=None)
+    monkeypatch.setattr(rc, "pode_enviar", lambda *a, **k: None)
+    u = A.Unidade("vm3/x.tar", "/x", "pacote", "sei_cache", tmp_path / "x", [], 1, "m", "s")
+    assert u.natureza == "reobtivel"
+    assert A.enviar_unidade(None, rc, u, "c") == {destino: "ok"} and tentados == [destino]
