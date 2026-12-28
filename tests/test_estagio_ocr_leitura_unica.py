@@ -117,6 +117,11 @@ def test_e5_rasteriza_cada_pagina_uma_vez_e_o_resultado_nao_muda(tmp_path, conta
     assert depois == antes                                       # mesmas leituras, mesmos hashes, mesmo composto
     assert ras.resumo() == {"rasterizacoes": 3, "rasterizacoes_distintas": 3, "rasterizacoes_repetidas": 0,
                             "pdf_aberturas": 1}
+    # 28/12/2026: o E5 guarda menos (memória do it-campo); o que passa do teto é desenhado de novo e a leitura é a mesma
+    assert O.ORCAMENTO_RASTER_E5 < O.ORCAMENTO_RASTER
+    with O.rasterizacao_unica(orcamento=0) as sem_guardar:
+        assert rodar() == antes
+    assert sem_guardar.resumo()["rasterizacoes_repetidas"] > 0
 
 
 def test_e5_em_lotes_cada_pagina_rasterizada_uma_vez_com_o_orcamento_de_um_lote(tmp_path, conta, monkeypatch):

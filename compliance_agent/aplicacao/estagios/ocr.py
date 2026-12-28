@@ -89,6 +89,9 @@ ENV_RAIZES = "JFN_OCR_RAIZES"                # raízes extras onde procurar o PD
 PASTA_DEDUP = T.PASTA_DEDUP
 ORCAMENTO_RASTER = 1536 << 20                # bytes de páginas rasterizadas guardadas no job (120 págs A4 a 200 dpi
 #                                              ≈ 1,4 GB); acima, a página é renderizada de novo e CONTADA como repetida
+# 28/12/2026 (medido no it-campo): 2 trabalhos de OCR com 1,4 e 1,5 GB cada deixaram a memória a 10% e o governador fechou a
+# placa. Guardar 384 MB (~33 páginas A4) basta; da 34ª em diante a página é desenhada de novo na leitura (mesma imagem e hash)
+ORCAMENTO_RASTER_E5 = 384 << 20
 # rótulos de bloco do Surya que podem vir sem texto sem perda (figura, foto, logotipo, assinatura desenhada)
 # 24/12/2026: página gigante (planta, banner) estourava o MuPDF («Overly large image») ou o leitor de barras (65.535 pontos
 # por lado). Acima disto a resolução cai o quanto baste; A0 a 300 dpi (139 milhões) ainda passa inteiro.
@@ -934,7 +937,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                                        "detalhe": det}])
         principal, segundo = obter_executores(ctx.no)
         cache = CacheImagem((raiz or T.raiz_texto()) / PASTA_DEDUP)
-        with rasterizacao_unica() as ras:
+        with rasterizacao_unica(ORCAMENTO_RASTER_E5) as ras:
             ocr = ocr_documento(pdf, e4, principal, segundo, cache)
         rasterizacao = ras.resumo()
         cache_reusadas = ocr.pop("cache_reusadas")
