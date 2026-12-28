@@ -1101,7 +1101,7 @@ def inventario_falhou(con, inv: dict, fora=()) -> tuple[list[str], list[str]]:
         guarda = con.execute("SELECT 1 FROM copias WHERE destino=? AND status='ok' LIMIT 1", (nome,)).fetchone()
         (falhas if guarda and nome not in fora else avisos).append(f"inventário de {nome} falhou" + (
             "" if guarda and nome not in fora else " (destino desligado: conferido quando voltar)" if guarda else
-            " (nenhuma cópia guardada lá: não bloqueia)"))
+            " (nenhuma cópia guardada lá: não bloqueia)") + (f" [{m}]" if (m := (inv.get("motivos") or {}).get(nome)) else ""))
     return falhas, avisos
 
 

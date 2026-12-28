@@ -1182,6 +1182,8 @@ def test_inventario_que_falha_so_bloqueia_nuvem_que_guarda_copia(amb):
     assert Z.inventario_falhou(con, {com: "erro"}, {com})[0] == []             # desligado e visto pelo pré-voo: avisa, não aborta
     assert len(avisos) == 1 and avisos[0].startswith(f"inventário de {vazia} falhou")
     assert Z.inventario_falhou(con, {com: 3, vazia: 0}) == ([], [])
+    assert Z.inventario_falhou(con, {com: "erro", "motivos": {com: "rclone rc=1: caiu"}})[0] == [
+        f"inventário de {com} falhou [rclone rc=1: caiu]"]                     # 28/12/2026: a causa fica registrada
 
 
 def test_recuperacao_com_b2_esgotado_adia_a_listagem_e_nao_falha(amb):

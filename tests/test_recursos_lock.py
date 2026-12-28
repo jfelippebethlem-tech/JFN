@@ -123,3 +123,24 @@ def test_siafe_tem_uma_vaga_mesmo_com_o_motor_liberando_varias(monkeypatch, tmp_
                 return "esperou"
     assert asyncio.run(segundo("siafe")) == "esperou"
     assert asyncio.run(segundo(None)) == "entrou"           # o SEI segue com as vagas do motor
+
+
+def test_trava_do_siafe_nao_vence_com_a_coleta_viva(monkeypatch, tmp_path):
+    """28/12/2026: a coleta de dias levou 80 min; aos 30 a trava podia ser tomada e abrir 2ª sessão no mesmo IP."""
+    import asyncio
+    import time as t
+    monkeypatch.setattr(recursos, "_LOCK", tmp_path / "browser.lock")
+    monkeypatch.setattr(recursos, "_boot_time", lambda: 0.0)
+
+    async def entra(nome, idade, pid):
+        recursos._arquivo_lock(nome).write_text(f"{pid}:{t.time() - idade}")
+        try:
+            async with recursos.browser_lock_async(nome=nome, espera_max=0, intervalo=0, vagas=1):
+                return True
+        except TimeoutError:
+            return False
+    vivo, morto = os.getpid(), 2 ** 22 + 1
+    assert asyncio.run(entra("siafe", 80 * 60, vivo)) is False
+    assert asyncio.run(entra("siafe", 60, morto)) is True           # dono morto solta na hora
+    assert asyncio.run(entra("siafe", 7 * 3600, vivo)) is True      # processo pendurado não prende para sempre
+    assert asyncio.run(entra(None, 80 * 60, vivo)) is True          # o SEI segue em 30 min

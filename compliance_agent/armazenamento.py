@@ -919,14 +919,18 @@ class Rclone:
         return r.returncode == 0, (r.stderr or "")[-500:]
 
     def listar(self, base: str, hash: bool = True) -> list[dict] | None:
+        self.sem_resposta = ""
         nome, motivo = self._gate("listar", base)
         if motivo:
+            self.sem_resposta = motivo
             return None
         r = self._run(["lsjson", "-R", "--files-only", *(["--hash"] if hash else []), base], timeout=7200)
         try:
             itens = json.loads(r.stdout or "[]") if r.returncode == 0 else None
         except ValueError:
             itens = None
+        if itens is None:
+            self.sem_resposta = f"rclone rc={r.returncode}: {(r.stderr or 'listagem ilegível').strip()[-200:]}"
         self._registrar(nome, "listar", r, n_objetos=len(itens or []))
         return itens
 
@@ -1881,6 +1885,9 @@ def inventariar_nuvens(con: sqlite3.Connection, rc: Rclone, bases: dict[str, str
         itens = rc.listar(base, hash=NUVENS["remotos"].get(nome, {}).get("tipo") != "local")
         if itens is None or (not itens and _guarda_copia(con, nome)):    # vazio com cópias no índice = disco ou raiz fora
             out[nome] = "erro"
+            # 28/12/2026: a foto do HD2 caiu depois de 55 min e só ficou «falhou», sem a causa
+            out.setdefault("motivos", {})[nome] = (
+                getattr(rc, "sem_resposta", "") if itens is None else "a listagem veio vazia e o índice tem cópias lá")
             continue
         con.execute("DELETE FROM remotos WHERE remoto=?", (nome,))
         con.executemany("INSERT OR REPLACE INTO remotos VALUES(?,?,?,?,?,?)",

@@ -69,6 +69,15 @@ def _boot_time() -> float:
     return 0.0
 
 
+# O SIAFE aceita uma sessão por IP, e a coleta de um dia grande passa de 1 h: em 28/12/2026 a de dias levou 80 min, e aos
+# 30 a trava dela já podia ser tomada como órfã, com 2ª sessão no mesmo IP. Dono morto ou reinício soltam na hora.
+_IDADE_SIAFE = 6 * 3600.0
+
+
+def _idade_da_familia(nome: str | None, idade_max: float) -> float:
+    return max(idade_max, _IDADE_SIAFE) if nome == "siafe" else idade_max
+
+
 def _arquivo_lock(nome: str | None) -> Path:
     """`nome=None` → data/browser.lock (o mutex do SEI); `nome="siafe"` → data/browser_siafe.lock. Dois nomes = no
     máximo DOIS Chromiums na VM (2 vCPU): o SEI e o SIAFE não se bloqueiam, mas cada família serializa a sua —
@@ -126,6 +135,7 @@ def browser_lock(*, espera_max: float = 600.0, idade_max: float = 1800.0, interv
     `idade_max`: locks mais velhos que isso (ou de PID morto) são órfãos e são quebrados.
     Uso:  with browser_lock(): ... lança Chromium ..."""
     arq = _arquivo_lock(nome)
+    idade_max = _idade_da_familia(nome, idade_max)
     fim = time.monotonic() + espera_max
     while not _tentar_adquirir(idade_max, arq):
         if time.monotonic() >= fim:
@@ -154,6 +164,7 @@ async def browser_lock_async(*, espera_max: float = 600.0, idade_max: float = 18
     """Versão ASSÍNCRONA (não bloqueia o event loop) — p/ o reader SEI, que roda no server async. `vagas` = N
     arquivos de trava da família (browser.lock, browser.lock.2 … .N): pega o primeiro livre."""
     base = _arquivo_lock(nome)
+    idade_max = _idade_da_familia(nome, idade_max)
     # O SIAFE aceita UMA sessão por IP: as vagas do motor (feitas para o SEI) não valem para ele. 28/12/2026: a coleta de
     # contratos (vaga 1) e a de dias (vaga 2) logavam alternadas e veio o aviso da SEFAZ.
     n = 1 if nome == "siafe" else vagas if vagas is not None else vagas_navegador()
