@@ -242,6 +242,11 @@ def _do_doc(body: bytes) -> str:
         return out.read_text(encoding="utf-8", errors="ignore") if out.exists() else ""
 
 
+def com_senha(body: bytes) -> bool:
+    """Office cifrado: um OLE com o fluxo «EncryptedPackage» (nome em UTF-16). Sem a senha de quem emitiu, ninguém lê."""
+    return body[:4] == _OLE2 and "EncryptedPackage".encode("utf-16-le") in body
+
+
 def texto_de_office(body: bytes, content_type: str = "", maximo: int | None = None) -> str:
     """Texto de um anexo Office; '' se não for Office suportado (nunca levanta). `maximo` = teto de caracteres."""
     if not body:

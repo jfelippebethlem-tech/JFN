@@ -289,3 +289,25 @@ def test_embaralhada_na_extracao(tmp_path, monkeypatch):
     monkeypatch.setattr(T, "embaralhado", lambda t: "segunda" in t)
     ex = T.extrair(_grava(tmp_path, "d.pdf", _pdf("primeira página legível, com texto bastante para não ser foto", "segunda")))
     assert ex["escaneadas"] == [2] and ex["paginas"][1]["texto"] == "" and ex["paginas"][1]["embaralhado"] == 8
+
+
+@pytest.mark.skipif(not __import__("shutil").which("bsdtar"), reason="bsdtar ausente")
+def test_zip_cortado_no_fim_entrega_as_pecas_inteiras_e_diz_que_faltou(tmp_path):
+    """28/12/2026, SEI-270060/000212/2023: 20 MB de certidões sem o índice do fim caíam em «Office sem texto legível»."""
+    inteiro = _zip({f"CNDT/{k}.pdf": _pdf(f"Certidao numero {k}") for k in range(1, 5)})
+    fim = inteiro.index(b"PK\x01\x02")
+    for corte in (len(inteiro) - 30, fim - 200):               # sem o fecho do índice; sem índice e com a última peça cortada
+        ex = T.extrair(_grava(tmp_path, f"c{corte}.html", inteiro[:corte]))
+        t = "\n".join(p["texto"] for p in ex["paginas"])
+        assert ex["pacote"] and all(f"Certidao numero {k}" in t for k in (1, 2, 3))
+    assert "extração incompleta" in t
+    planilha = _zip({"[Content_Types].xml": "<x/>", "xl/workbook.xml": "<x/>"})
+    assert not P.eh_pacote(_grava(tmp_path, "p.html", planilha[:-30]))                          # planilha estragada segue no leitor dela
+
+
+def test_office_com_senha_diz_que_tem_senha(tmp_path):
+    cifrado = b"\xd0\xcf\x11\xe0" + b"\0" * 600 + "EncryptedPackage".encode("utf-16-le") + b"\0" * 600
+    with pytest.raises(T.ErroPermanente, match="com senha"):
+        T.extrair(_grava(tmp_path, "s.html", cifrado))
+    ex = T.extrair(_grava(tmp_path, "z.html", _zip({"medicao.xlsx": cifrado})))
+    assert "protegido por senha" in "\n".join(p["texto"] for p in ex["paginas"])

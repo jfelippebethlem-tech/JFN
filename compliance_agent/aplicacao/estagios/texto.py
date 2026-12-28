@@ -510,7 +510,9 @@ def _paginas_html(arq: Path) -> list[dict]:
     casa (`sei.office_texto`)."""
     corpo = arq.read_bytes()
     if corpo[:4] in (b"PK\x03\x04", b"\xd0\xcf\x11\xe0"):
-        from compliance_agent.sei.office_texto import texto_de_office
+        from compliance_agent.sei.office_texto import com_senha, texto_de_office
+        if com_senha(corpo):
+            raise ErroPermanente(f"{arq.name}: arquivo do Office com senha; só abre com a senha de quem o emitiu")
         t = texto_de_office(corpo, maximo=MAX_OFFICE)
         if not t.strip():        # nunca «página em branco»: foi assim que mais de 200 pacotes sumiram sem alarme
             raise ErroPermanente(f"{arq.name}: arquivo do Office de {len(corpo)} bytes sem texto legível"

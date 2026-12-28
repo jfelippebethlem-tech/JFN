@@ -57,7 +57,11 @@ def eh_pacote(arq: Path) -> bool:
             return False
         with zipfile.ZipFile(arq) as zf:
             nomes = set(zf.namelist())
-    except (OSError, zipfile.BadZipFile, ValueError):
+    except zipfile.BadZipFile:              # cortado no fim (28/12/2026, SEI-270060/000212/2023): sem índice, mas as peças estão lá
+        dados = arq.read_bytes()
+        nome = dados[30:30 + int.from_bytes(dados[26:28], "little")]
+        return bool(nome) and len(dados) > 30 + len(nome) and b"[Content_Types].xml" not in dados and nome != b"mimetype"
+    except (OSError, ValueError):
         return False
     return not ({"[Content_Types].xml", "mimetype"} & nomes)
 
@@ -234,6 +238,8 @@ def _peca(doc, nome: str, dados: bytes) -> str:
         return ""
     if ext in _OFFICE:
         from compliance_agent.sei import office_texto as OT
+        if OT.com_senha(dados):
+            return "protegido por senha"
         t = OT.texto_de_office(dados, maximo=MAX_OFFICE)
         imagens = _imagens_do_office(doc, dados)
         if not t and imagens:
@@ -335,7 +341,11 @@ def _folha(doc, nome: str, dados: bytes | None, motivo: str, fundo: int, conta: 
 def _montar(doc, corpo: bytes | Path, caminho: str, fundo: int, conta: dict) -> None:
     if (corpo[:4] if isinstance(corpo, bytes) else _cabeca(corpo)) in _OUTROS:
         return _montar_outro(doc, corpo, caminho, fundo, conta)
-    with zipfile.ZipFile(io.BytesIO(corpo) if isinstance(corpo, bytes) else corpo) as zf:
+    try:
+        aberto = zipfile.ZipFile(io.BytesIO(corpo) if isinstance(corpo, bytes) else corpo)
+    except zipfile.BadZipFile:              # sem o índice do fim: o bsdtar lê peça por peça e a cortada sai como «não lido»
+        return _montar_outro(doc, corpo, caminho, fundo, conta)
+    with aberto as zf:
         for m in _membros(zf):
             nome = caminho + _nome(m)
             conta["pecas"] += 1
