@@ -1247,7 +1247,8 @@ rotinas:
   ocr_adiantar:
     estagio: E17
     descricao: 'OCR: traz para o it-campo o arquivo dos próximos documentos da fila antes de a vaga da placa ser ocupada'
-    comando: ['{py}', -m, compliance_agent.aplicacao.estagios.ocr_adiantar]
+    comando: ['{py}', -m, compliance_agent.aplicacao.estagios.ocr_adiantar, --quantos, '400', --segundos, '840', --paralelo, '4']
+    prioridade: 18                # sem ela a placa fica sem documento
     nos: [itcampo]
     timeout_s: 1500
     trava: data/locks/ocr_adiantar.lock

@@ -899,11 +899,27 @@ def registrar(con, processo: str, doc_id: str, sha: str, ocr: dict, lateral: Pat
             "versao": VERSAO, "gravado": True}
 
 
+A_CAMINHO = "arquivo a caminho"
+A_CAMINHO_S = 1800          # se a busca antecipada não passar por ele até lá, o trabalho confere de novo
+
+
+def exigir_aqui(con, sha: str, payload: dict, no: str) -> None:
+    """A vaga da placa é de quem já tem o arquivo NESTA máquina: o resto volta à fila e `ocr_adiantar` traz. Só no it-campo, que
+    tem a rotina; item legado (`rel`) e o que a busca não achou (`buscar_na_vaga`) seguem o caminho completo."""
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    if no != "itcampo" or not sha or payload.get("rel") or payload.get("buscar_na_vaga"):
+        return
+    if BO.neste_no(con, sha, A.RAIZ) is None:
+        raise Adiado(f"{A_CAMINHO}: {sha[:12]} ainda não está nesta máquina",
+                     datetime.now(timezone.utc) + timedelta(seconds=A_CAMINHO_S))
+
+
 def _handler(payload: dict, ctx: Contexto) -> Resultado:
     processo, doc_id, sha = T.alvo_do(payload, ctx)
     raiz = Path(payload["raiz_texto"]) if payload.get("raiz_texto") else None
     con = T.conectar(payload.get("dsn"), payload.get("esquema"))
     try:
+        exigir_aqui(con, sha, payload, ctx.no)
         pdf = localizar_pdf(con, processo, doc_id, sha, payload, ctx.no)
         sha = sha or T.sha256_arquivo(pdf)                    # item legado: a versão é o arquivo achado
         e4 = e4_do(con, processo, doc_id, sha, pdf, raiz)

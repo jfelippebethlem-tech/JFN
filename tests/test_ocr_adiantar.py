@@ -7,14 +7,18 @@ from compliance_agent.aplicacao.estagios import ocr_adiantar as OA
 class Con:
     def __init__(self, n):
         self.linhas = [(f"ocr:p|sei:{i}|x", {"processo": "p", "doc_id": f"sei:{i}", "sha256": f"{i:064x}"}) for i in range(n)]
-        self.pedido = None
+        self.pedidos, self.voltas, self._r = [], [], []
 
     def execute(self, sql, par):
-        self.pedido = par
+        if sql.startswith("UPDATE"):
+            self.voltas.append(par[:2])
+        else:
+            self.pedidos.append(par)
+            self._r = [] if "> now()" in sql else self.linhas
         return self
 
     def fetchall(self):
-        return self.linhas
+        return self._r
 
 
 def _preparar(monkeypatch, aqui=(), quebra=()):
@@ -33,13 +37,15 @@ def test_busca_so_o_que_falta_e_segue_depois_da_falha(monkeypatch):
     buscados = _preparar(monkeypatch, aqui={0, 3}, quebra={1})
     con = Con(5)
     c = OA.adiantar(con, "itcampo", 5, 60)
-    assert buscados == ["sei:2", "sei:4"] and con.pedido == ("itcampo", 5)
+    assert buscados == ["sei:2", "sei:4"] and con.pedidos == [(OA.MARCA, "itcampo", 5), ("itcampo", 5)]
     assert c == {"na_fila": 5, "ja_aqui": 2, "trazidos": 2, "falhas": 1}
+    # o que veio volta já à fila; o que não veio volta marcado, e o estágio mostra o erro
+    assert [v[0] for v in con.voltas] == ["{}", '{"buscar_na_vaga": true}', "{}", "{}", "{}"]
 
 
 def test_para_no_prazo(monkeypatch):
     buscados = _preparar(monkeypatch)
-    t = iter([0, 1, 2, 99, 100])
+    t = iter([0, 0, 1, 2, 99, 100])
     assert OA.adiantar(Con(5), "itcampo", 5, 10, relogio=lambda: next(t))["trazidos"] == 2 == len(buscados)
 
 
@@ -58,3 +64,29 @@ def test_indices_dos_outros_nos_sao_baixados_fora_da_vaga_da_placa(monkeypatch, 
     assert OA.main([]) == 0 and OA.main([]) == 0           # aqui já é hora, uma vez só
     assert baixou == [1] and not OA.A.indices_velhos()
     assert "ocr_adiantar: na_fila=0" in capsys.readouterr().out
+
+
+def test_vaga_da_placa_so_para_quem_ja_tem_o_arquivo(monkeypatch):
+    """28/12/2026: a placa esperava pacotes de 1 GB da nuvem com 48.959 documentos da fila já na máquina."""
+    import pytest
+
+    from compliance_agent.fluxo.fila import Adiado
+    _preparar(monkeypatch, aqui={1})
+    aqui, longe = f"{1:064x}", f"{2:064x}"
+    OA.O.exigir_aqui(None, aqui, {}, "itcampo")
+    with pytest.raises(Adiado, match=OA.O.A_CAMINHO):
+        OA.O.exigir_aqui(None, longe, {}, "itcampo")
+    for payload, no in (({"rel": "x/1.pdf"}, "itcampo"), ({"buscar_na_vaga": True}, "itcampo"), ({}, "vm3")):
+        OA.O.exigir_aqui(None, longe, payload, no)
+
+
+def test_um_braco_por_processo_cada_um_com_a_sua_conexao(monkeypatch):
+    buscados = _preparar(monkeypatch)
+    con, abertas = Con(4), []
+    con.linhas[2][1]["processo"] = con.linhas[3][1]["processo"] = "q"
+
+    def abrir():
+        abertas.append(type("C", (Con,), {"close": lambda self: None})(0))
+        return abertas[-1]
+    c = OA.adiantar(con, "itcampo", 5, 60, abrir=abrir, paralelo=2)
+    assert c["trazidos"] == 4 and len(buscados) == 4 and len(abertas) == 2 and not con.voltas
