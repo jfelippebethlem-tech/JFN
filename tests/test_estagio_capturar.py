@@ -405,3 +405,39 @@ def test_processo_anexado_na_arvore_publica_nao_reprova_o_complemento(monkeypatc
     (out / "manifest.json").write_text(json.dumps({"docs": docs}))
     c = C.conferir(Con(), ef)
     assert not c["ok"] and c["faltas_recontadas"] == 1
+
+
+@precisa_pg
+def test_nome_por_posicao_cede_ao_numero_da_arvore_vigente(pg, monkeypatch, tmp_path):  # noqa: F811
+    """28/12/2026, SEI-150016/133668/2025: o e-mail lido sem número ficou `pos:178`; a árvore nova trouxe o número e a captura
+    reprovou para sempre por um documento que já tinha."""
+    con, nome = pg
+    docs = arvore_falsa(6)
+    com_numero = docs[4]["t"]
+    docs[4]["t"] = "E-mail Correção da NF"
+    nav = SEIFalso(docs)
+    monkeypatch.setattr(A, "obter_navegador", lambda: nav)
+    _e2(nav, nome, 1)
+    assert _e3(nome, 1, tmp_path)[1]
+    docs[4]["t"] = com_numero                                              # a árvore vigente passa a trazer o número…
+    _e2(nav, nome, 2)
+    docs[4]["t"] = "E-mail Correção da NF"                                 # …e a da captura segue sem ele
+    r, ok = _e3(nome, 2, tmp_path)
+    assert ok, r.efeito["conferencia"]
+    assert "sei:90000004" in {k for k, *_ in r.efeito["versoes"]} and r.efeito["omitidos"] == 0
+
+
+@precisa_pg
+def test_documento_que_a_via_nem_lista_e_declarado_omitido(pg, monkeypatch, tmp_path):  # noqa: F811
+    """28/12/2026: a árvore vigente (da pesquisa pública) tinha um anexo que a logada não mostra; nada era declarado e a
+    captura reprovava sem fim."""
+    con, nome = pg
+    nav = SEIFalso(arvore_falsa(6))
+    monkeypatch.setattr(A, "obter_navegador", lambda: nav)
+    _e2(nav, nome, 1)
+    nav.docs = nav.docs[:5]
+    r1, ok1 = _e3(nome, 1, tmp_path)
+    assert not ok1 and r1.efeito["omitidos"] == 1
+    _e3(nome, 2, tmp_path)
+    r3, ok3 = _e3(nome, 3, tmp_path)
+    assert ok3 and r3.efeito["conferencia"]["irrecuperaveis"] == 1 and r3.efeito["omitidos"] == 1

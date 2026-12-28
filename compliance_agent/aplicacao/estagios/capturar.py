@@ -72,6 +72,19 @@ def com_binario(con, processo: str) -> set[str]:
                                       f"v.hash_de = 'binario' AND NOT COALESCE({A._FORA}, false)", (processo,))}
 
 
+def nomes_vigentes(con, processo: str) -> dict[str, str]:
+    """{id_documento: doc_id} da árvore vigente. 28/12/2026: o e-mail que a primeira árvore leu sem o número SEI ficou guardado
+    como `pos:178`; a árvore nova traz o número, e a captura reprovava para sempre por um documento que já tinha."""
+    r = con.execute("SELECT docs FROM arvore_leitura WHERE processo = %s ORDER BY id DESC LIMIT 1", (processo,)).fetchone()
+    return {str(d["id_documento"]): d["doc_id"] for d in (r[0] if r else []) if d.get("id_documento")}
+
+
+def pelo_nome_vigente(doc_id: str, id_documento, nomes: dict[str, str]) -> str:
+    """O nome por posição (`pos:N`) cede ao número SEI que a árvore vigente dá ao mesmo id interno; o resto não muda."""
+    novo = nomes.get(str(id_documento or ""), "") if doc_id.startswith("pos:") else ""
+    return novo if novo.startswith("sei:") else doc_id
+
+
 def guardados_do_pg(con, processo: str) -> dict:
     """O que o PG já tem do processo, no formato de `captura_delta.exportar_guardados` (chars > 0 = tem versão).
     Título e id_documento: os de `documentos` (o E2 os regrava com a árvore VIVA) só se alguma versão foi capturada
@@ -83,8 +96,10 @@ def guardados_do_pg(con, processo: str) -> dict:
         f"v.doc_id = d.doc_id AND v.hash_de = 'binario' AND NOT COALESCE({A._FORA}, false) WHERE d.processo = %s "
         "GROUP BY d.doc_id, d.titulo, d.id_documento ORDER BY d.doc_id", (processo,)).fetchall()
     cap = A.identidade_capturada(con, processo)
-    docs = []
+    docs, nomes = [], nomes_vigentes(con, processo)
     for k, t, c, n, idd in linhas:
+        if pelo_nome_vigente(k, idd, nomes) != k:
+            continue                            # guardado com o nome antigo: volta a baixar, com o nome da árvore vigente
         if A.retificados([k], [{"titulo": t, "id_documento": idd}], cap):
             idd, t = sorted(cap[k])[0]          # nenhuma versão com a identidade viva: o plano vê "retificado"
         docs.append([k, t, max(int(c or 0), 1 if n else 0), idd])
@@ -119,7 +134,7 @@ def donos_por_sha(con, processo: str) -> dict[str, set[str]]:
 
 
 def apurar(outdir: Path, ja_tinha: set[str], restritos: set[str], conhecidos: dict[str, set[str]] | None = None,
-           desde: float = 0.0) -> dict:
+           desde: float = 0.0, nomes: dict[str, str] | None = None) -> dict:
     """Do manifesto da captura: versões novas (doc_id, i, arquivo, sha256, id_documento, título), omitidos e o resumo
     da conferência por marcador. `ja_tinha` = doc_id com versão ANTES desta captura (o delta os pulou de propósito).
     Arquivo que JÁ ESTAVA na pasta (mais velho que `desde`, ou trazido de `_retomada/`, que ganha data nova) e cujos bytes o PG conhece como de OUTRO documento
@@ -130,7 +145,8 @@ def apurar(outdir: Path, ja_tinha: set[str], restritos: set[str], conhecidos: di
     entradas = [e for e in (man.get("docs") or []) if isinstance(e, dict)]
     if not entradas:
         raise RuntimeError(f"captura sem manifesto/documentos em {outdir}")
-    ids = DI.ids_documentos([{"titulo": e.get("titulo", ""), "i": e.get("i")} for e in entradas])
+    ids = [pelo_nome_vigente(k, e.get("id_documento"), nomes or {}) for k, e in zip(
+        DI.ids_documentos([{"titulo": e.get("titulo", ""), "i": e.get("i")} for e in entradas]), entradas)]
     donos = _ler_json(outdir / DONOS)
     retomados = set((outdir / RETOMADOS).read_text(encoding="utf-8").split()) if (outdir / RETOMADOS).is_file() else set()
     versoes, omitidos, restr, sem_dono = [], [], [], []
@@ -166,7 +182,7 @@ def apurar(outdir: Path, ja_tinha: set[str], restritos: set[str], conhecidos: di
     pdf_omit = {o.get("i") for o in (lotes.get("omitidos") or [])}
     marcador["omitidos_pdf_recuperados_pelo_laco"] = sum(1 for v in versoes if v["i"] in pdf_omit)
     return {"versoes": versoes, "omitidos": omitidos, "restritos": restr, "sem_dono": sem_dono,
-            "n_arvore": len(ids), "completo_declarado": bool(man.get("completo")), "marcador": marcador,
+            "n_arvore": len(ids), "listados": ids, "completo_declarado": bool(man.get("completo")), "marcador": marcador,
             "delta": {k: (man.get("delta") or {}).get(k) for k in ("modo", "baixados", "mantidos", "removidos",
                                                                    "arvore_igual", "hash")}}
 
@@ -241,7 +257,9 @@ def conferir(con, efeito: dict) -> dict:
                    if not (outdir / arq).is_file() or sha256_arquivo(outdir / arq) != s]
     man = _ler_json(outdir / "manifest.json")
     entradas = [e for e in (man.get("docs") or []) if isinstance(e, dict)]
-    ids = DI.ids_documentos([{"titulo": e.get("titulo", ""), "i": e.get("i")} for e in entradas])
+    nomes = nomes_vigentes(con, proc)
+    ids = [pelo_nome_vigente(k, e.get("id_documento"), nomes) for k, e in zip(
+        DI.ids_documentos([{"titulo": e.get("titulo", ""), "i": e.get("i")} for e in entradas]), entradas)]
     tem = com_binario(con, proc)
     restr = restritos_da_arvore(con, proc)
     ident = A.identidade_capturada(con, proc)
@@ -388,7 +406,15 @@ def capturar(con, nav, processo: str, ctx: Contexto, raiz: Path, lente: list[str
         ja -= set(A.retificados([d["doc_id"] for d in vig[0]], vig[0], A.identidade_capturada(con, processo)))
     afastar_invalidos(con, processo, Path(raiz) / f"integra_{PI.pasta(processo)}")
     outdir = nav.capturar(processo, guardados_do_pg(con, processo), raiz)
-    ap = apurar(outdir, ja, restritos_da_arvore(con, processo), donos_por_sha(con, processo), t0)
+    nomes = nomes_vigentes(con, processo)
+    antigos = {k: pelo_nome_vigente(k, i, nomes) for k, v in A.identidade_capturada(con, processo).items() for i, _t in v}
+    donos = {s: ks | {antigos.get(k, k) for k in ks} for s, ks in donos_por_sha(con, processo).items()}
+    ap = apurar(outdir, ja, restritos_da_arvore(con, processo), donos, t0, nomes)
+    # 28/12/2026: documento da árvore vigente que esta via nem lista sumia sem registro e a captura reprovava para sempre
+    vistos = {x["doc_id"] for x in ap["versoes"] + ap["omitidos"]} | set(ap["restritos"]) | set(ap["listados"]) | ja
+    ap["omitidos"] += [{"doc_id": d["doc_id"], "titulo": d.get("titulo", ""), "motivo": "está na árvore vigente e a árvore lida "
+                        "nesta captura não o traz"} for d in (vig[0] if vig else [])
+                       if d["doc_id"] not in vistos and not d.get("restrito")]
     esp = espelhar(outdir, ctx.no)              # antes de gravar: versão no PG só com o arquivo onde o E4 lê
     ef = gravar(con, processo, ap, ctx, outdir, inicio, lente)
     if esp:
