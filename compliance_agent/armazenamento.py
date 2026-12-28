@@ -955,12 +955,13 @@ def _flags_sonda(nome: str | None) -> list[str]:
 
 
 def _flags_envio(nome: str | None) -> list[str]:
-    """Flags de envio por tipo de remoto. Drive: pedaço de 512 MB. Com o padrão (8 MB) o backup de 2,9 GB virava
+    """Flags de envio por tipo de remoto. Drive: pedaço de 256 MB. Com o padrão (8 MB) o backup de 2,9 GB virava
     ~360 PUTs e o Google respondia 429 «Sorry…» na finalização (o envio subia inteiro e o rclone recomeçava; 3
-    tentativas falharam em 10/12/2026). Com 512 MB: 6 PUTs, 1 min 48 s, sem 429 (medido 10/12/2026). Custa até
-    512 MB de RAM por transferência (uma por vez aqui)."""
+    tentativas falharam em 10/12/2026). Com 512 MB: 6 PUTs, 1 min 48 s, sem 429 (medido 10/12/2026). Mas o rclone
+    segura até 2 pedaços na RAM: com 512 MB chegava a 1.007 MB e morria no teto de 1 GB do job (28/12/2026, 4 vezes
+    num dia, sem backup). 256 MB = 13 PUTs e metade da memória."""
     if nome and NUVENS["remotos"].get(nome, {}).get("tipo") == "drive":
-        return ["--drive-chunk-size", "512M"]
+        return ["--drive-chunk-size", "256M"]
     return []
 
 
