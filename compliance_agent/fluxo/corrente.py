@@ -65,6 +65,7 @@ def posse(fichas: list[int], tipo: str, dsn: str | None, esquema: str | None):
     if tipo not in LONGOS:
         yield
         return
+    import psycopg
     fim = threading.Event()
 
     def renovar() -> None:
@@ -75,7 +76,7 @@ def posse(fichas: list[int], tipo: str, dsn: str | None, esquema: str | None):
                     fila.heartbeats(c, fichas, PRAZO_S)
                 finally:
                     c.close()
-            except Exception as e:                    # noqa: BLE001 — a próxima volta tenta de novo
+            except (psycopg.Error, OSError) as e:     # a próxima volta tenta de novo
                 print(f"corrente: lease não renovado: {type(e).__name__}: {str(e)[:120]}", file=sys.stderr)
     t = threading.Thread(target=renovar, daemon=True)
     t.start()

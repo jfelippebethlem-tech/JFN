@@ -123,13 +123,19 @@ def publicar(con: sqlite3.Connection, maquina: str, segundos: float = 240, pg=No
     return {"publicadas": n, "faltam": faltam}
 
 
+def _falhas() -> tuple:
+    """Banco, rede ou índice local fora; erro de programação sobe."""
+    import psycopg
+    return psycopg.Error, sqlite3.Error, OSError, RuntimeError      # RuntimeError: sem DSN na máquina
+
+
 def publicar_ja(con: sqlite3.Connection, maquina: str, chave: str) -> None:
     """Antes de o original sair do disco: o banco já sabe onde ele está. Banco fora não segura a limpeza (a rotina manda depois)."""
     if not ligado():
         return
     try:
         publicar(con, maquina, 30, so=[chave])
-    except Exception as e:  # noqa: BLE001 — a chave segue anotada
+    except _falhas() as e:  # a chave segue anotada
         log.warning("índice central: %s não publicada agora: %s: %s", chave, type(e).__name__, str(e)[:160])
 
 
@@ -148,7 +154,7 @@ def recorte(maquina: str, processos=(), chaves=(), md5s=(), pg=None) -> Path | N
                           "WHERE maquina <> %s AND (processo = ANY(%s) OR chave = ANY(%s) OR md5 = ANY(%s))", pedido).fetchall()
         unid = pg.execute("SELECT unidade, copias FROM guardado_unidades WHERE maquina <> %s AND chave = ANY(%s)",
                           (maquina, list({m[2] for m in memb}))).fetchall()
-    except Exception as e:  # noqa: BLE001 — sem banco, valem as cópias dos índices
+    except _falhas() as e:  # sem banco, valem as cópias dos índices
         log.warning("índice central fora: %s: %s", type(e).__name__, str(e)[:160])
         return None
     finally:
