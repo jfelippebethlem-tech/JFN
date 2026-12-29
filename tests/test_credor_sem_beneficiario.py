@@ -30,3 +30,23 @@ def test_montar_so_conta_ob_paga(monkeypatch):
         con.execute("INSERT INTO ob_orcamentaria_siafe VALUES ('406100','CG0006052','BOLSAS DE AUXÍLIOS',?,'2026-03-01',10,2026,?)", (processo, status))
     d = C.montar(con, lambda ps: {p: [("Despacho (1)", False, True)] for p in ps})
     assert [(a["processo"], a["valor"]) for a in d["indicios"]] == [("260006/000001/2026", 10)]
+
+
+def test_pede_ao_sei_so_o_que_ninguem_pediu_e_o_maior_na_frente(monkeypatch):
+    from compliance_agent.aplicacao.estagios import arvore as A
+    from compliance_agent.fluxo import fila as F
+    pag = {("406100", "260006/000001/2026"): 5_000.0, ("406100", "260006/000002/2026"): 900_000.0,
+           ("406100", "260006/000003/2026"): 700_000.0, ("406100", "sem processo"): 9e9}
+    monkeypatch.setattr(C, "pagamentos", lambda con: {k: {"valor": v} for k, v in pag.items()})
+
+    class _Pg:
+        autocommit, linhas = True, [("arvore:260006/000003/2026",)]
+        execute = lambda self, *a: self
+        fetchall = lambda self: self.linhas
+        close = lambda self: None
+    monkeypatch.setattr(A, "conectar", _Pg)
+    pedidos = []
+    monkeypatch.setattr(F, "enfileirar", lambda con, tipo, chave, payload, prioridade, **k: pedidos.append((chave, prioridade)) or 1)
+    assert C.pedir(object()) == 2
+    assert [c for c, _ in pedidos] == ["arvore:260006/000002/2026", "arvore:260006/000001/2026"]
+    assert pedidos[0][1] == 30 < pedidos[1][1]

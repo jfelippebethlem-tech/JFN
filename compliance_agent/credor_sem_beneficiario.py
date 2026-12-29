@@ -109,10 +109,45 @@ def montar(con=None, ler_pecas=pecas, desde: int = DESDE) -> dict:
                         "ou com anexo a conferir é INDISPONÍVEL, não é indício."}
 
 
+VALOR_NA_FRENTE = 100_000.0       # 29/12/2026: 1.661 dos 4.881 nunca pedidos somavam R$ 637,9 mi dos R$ 706,3 mi
+
+
+def pedir(con=None) -> int:
+    """Pede ao SEI os processos que ninguém pediu ainda, do maior valor ao menor. Devolve quantos entraram na fila."""
+    from compliance_agent.aplicacao.estagios import arvore as A
+    from compliance_agent.fluxo import fila as F
+    from compliance_agent.fluxo import grafo as G
+    fechar, con = con is None, con or abrir_banco()
+    try:
+        valor = Counter()
+        for (_ug, processo), d in pagamentos(con).items():
+            if n := _numero(processo):
+                valor[n] += d["valor"]
+    finally:
+        if fechar:
+            con.close()
+    pg = A.conectar()
+    try:
+        pg.execute("SET search_path TO fluxo")
+        ja = {c[7:] for c, in pg.execute("SELECT chave FROM jobs WHERE tipo = 'arvore' AND chave = ANY(%s)", ([f"arvore:{n}" for n in valor],)).fetchall()}
+        g, novos = G.carregar(), 0
+        k, base = g.contrato_do_estagio("E2"), g.payload_do_estagio("E2")
+        for n, v in valor.most_common():
+            if n not in ja:
+                novos += F.enfileirar(pg, "arvore", f"arvore:{n}", {**base, "processo": n, "origem": "credor_sem_beneficiario"},
+                                      prioridade=30 if v >= VALOR_NA_FRENTE else k["prioridade"], recursos=k["recursos"], volta=k["volta"],
+                                      no_preferido=k["no_preferido"], correlation_id="credor_sem_beneficiario") is not None
+        if not pg.autocommit:
+            pg.commit()
+        return novos
+    finally:
+        pg.close()
+
+
 def gravar() -> dict:
     d = montar()
     gravar_atomico(dir_dados() / "credor_sem_beneficiario.json", json.dumps(d, ensure_ascii=False))
-    return {"ok": bool(d["ugs"]), "ugs": len(d["ugs"]), "indicios": len(d["indicios"])}
+    return {"ok": bool(d["ugs"]), "ugs": len(d["ugs"]), "indicios": len(d["indicios"]), "processos_pedidos": pedir()}
 
 
 if __name__ == "__main__":
