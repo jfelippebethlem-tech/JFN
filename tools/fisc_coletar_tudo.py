@@ -20,7 +20,9 @@ fechado ainda muda: 2024 e 2025 seguiam sendo regravados na fonte em 28/12/2026)
 """
 import argparse
 import asyncio
+import sqlite3
 import sys
+import time
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -59,6 +61,20 @@ def _semestres(desde: int, ate: date):
     return janelas
 
 
+def _insistir(con, passo, vezes: int = 10, pausa_s: float = 60):
+    """Banco ocupado além da espera não derruba a rodada: 29/12/2026, 6 quedas assim, cada uma refazendo tudo desde 2019 (até 4h50).
+    Os passos retomam do que já gravaram."""
+    for n in range(vezes):
+        try:
+            return passo()
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e) or n == vezes - 1:
+                raise
+            con.rollback()
+            _log(f"  banco ocupado: espero {pausa_s:.0f} s e retomo ({n + 1}/{vezes - 1})")
+            time.sleep(pausa_s)
+
+
 def _gravavel(r: dict) -> bool:
     """Completo ou PARCIAL: o que veio é dado real (upsert). INDISPONÍVEL não grava nada."""
     return bool(r.get("verificado") or r.get("parcial"))
@@ -87,10 +103,10 @@ async def _pncp(con, desde: int):
     for di, df in _semestres(pncp_desde, hoje):
         rc = await pncp.coletar_contratos_pcrj(di, df)
         if _gravavel(rc):
-            total_c += gravar_contratos(con, rc["itens"])
+            total_c += _insistir(con, lambda itens=rc["itens"]: gravar_contratos(con, itens))
         rl = await pncp.coletar_contratacoes_municipio_rio(di, df)
         if _gravavel(rl):
-            total_l += gravar_licitacoes(con, rl["itens"])
+            total_l += _insistir(con, lambda itens=rl["itens"]: gravar_licitacoes(con, itens))
         incompletas += (not rc.get("verificado")) + (not rl.get("verificado"))
         _log(f"  PNCP {di[:6]}: +{len(rc.get('itens', []))} contratos{_rotulo(rc)}, "
              f"+{len(rl.get('itens', []))} licitações{_rotulo(rl)}")
@@ -104,7 +120,7 @@ async def _pncp(con, desde: int):
             rc = await pncp.coletar_contratos_pcrj(di, df, cnpj_orgao=cnpj)
             incompletas += not rc.get("verificado")
             if _gravavel(rc) and rc["itens"]:
-                total_c += gravar_contratos(con, rc["itens"])
+                total_c += _insistir(con, lambda itens=rc["itens"]: gravar_contratos(con, itens))
     # termos aditivos da Prefeitura (D11): sem esta fase o D11 municipal era cego — o feed nunca
     # atualiza o global e nenhum termo era coletado (2026-11-19). Resumível, só o que falta.
     rt = await pncp.coletar_termos_municipio(con, limite=600)
@@ -153,16 +169,16 @@ async def main():
                     sys.exit(2)
                 _log(f"[1/5] roster: refresh falhou ({r['motivo']}) — usando {n_roster} já no DB")
             for ano in anos:
-                res = coletor.coletar_ano(con, ano, pausa=args.pausa)
+                res = _insistir(con, lambda a=ano: coletor.coletar_ano(con, a, pausa=args.pausa))
                 _log(f"  emendas {ano}: {res}")
 
         if "pix" not in pular:
-            rpix = transferegov.coletar_planos_rj(con)
+            rpix = _insistir(con, lambda: transferegov.coletar_planos_rj(con))
             _log(f"[2/5] emendas PIX (Transferegov): {rpix}")
 
         if "favorecidos" not in pular:
             # 3h de teto: sobra folga p/ ContasRio+PNCP dentro do TimeoutStartSec=4h do systemd
-            rf = favorecidos.coletar_favorecidos(con, pausa=args.pausa, orcamento_s=3 * 3600)
+            rf = _insistir(con, lambda: favorecidos.coletar_favorecidos(con, pausa=args.pausa, orcamento_s=3 * 3600))
             _log(f"[3/5] favorecidos: {rf}")
 
         if "pcrj_csv" not in pular:
