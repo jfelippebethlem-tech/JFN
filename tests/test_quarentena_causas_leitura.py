@@ -73,3 +73,33 @@ def test_causa_de_mensagem_com_varias_linhas_e_a_excecao_e_nao_o_resto_dela():
     erro = ('Traceback (most recent call last):\n  File "a.py", line 1, in f\n    raise RuntimeError(x)\n'
             "RuntimeError: binário abc não está no disco; rsync falhou: rc=23\nrsync: [Receiver] write error: Broken pipe\n")
     assert causa_primeiro(erro).splitlines()[0].startswith("RuntimeError: binário abc")
+
+
+def test_word_so_com_papel_timbrado_le_o_cabecalho_pelo_pdf(monkeypatch):
+    """29/12/2026: o corpo vazio saía «sem texto legível», com o cabeçalho e o rodapé escritos."""
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    import pymupdf
+
+    from compliance_agent.sei import office_texto as O
+    monkeypatch.setattr(shutil, "which", lambda n: "/usr/bin/soffice" if n == "soffice" else None)
+    pedidos = []
+
+    def soffice(cmd, **_):
+        para, pasta = cmd[cmd.index("--convert-to") + 1], Path(cmd[cmd.index("--outdir") + 1])
+        pedidos.append(para)
+        if para == "pdf":
+            d = pymupdf.open()
+            d.new_page().insert_text((72, 40), "Universidade do Estado")
+            d.save(pasta / "in.pdf")
+        else:
+            (pasta / "in.txt").write_text(corpo, encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0)
+    monkeypatch.setattr(subprocess, "run", soffice)
+    corpo = "\ufeff\n"
+    assert "Universidade do Estado" in O._do_doc(b"x") and pedidos == ["txt:Text", "pdf"]
+    corpo = "Despacho"
+    pedidos.clear()
+    assert O._do_doc(b"x") == "Despacho" and pedidos == ["txt:Text"]

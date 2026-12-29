@@ -229,17 +229,26 @@ def _do_doc(body: bytes) -> str:
     with tempfile.TemporaryDirectory() as td:
         src = Path(td) / "in.doc"
         src.write_bytes(body)
-        try:
-            subprocess.run(
-                ["soffice", "--headless", "--norestore",
-                 f"-env:UserInstallation=file://{td}/prof",
-                 "--convert-to", "txt:Text", "--outdir", td, str(src)],
-                capture_output=True, timeout=120, check=False)
-        except (subprocess.TimeoutExpired, OSError) as exc:
-            logger.debug("office_texto: soffice falhou (%s)", str(exc)[:60])
+        def converte(para: str) -> Path | None:
+            try:
+                subprocess.run(["soffice", "--headless", "--norestore", f"-env:UserInstallation=file://{td}/prof",
+                                "--convert-to", para, "--outdir", td, str(src)], capture_output=True, timeout=120, check=False)
+            except (subprocess.TimeoutExpired, OSError) as exc:
+                logger.debug("office_texto: soffice falhou (%s)", str(exc)[:60])
+                return None
+            out = Path(td) / f"in.{para.split(':')[0]}"
+            return out if out.exists() else None
+        out = converte("txt:Text")
+        t = out.read_text(encoding="utf-8", errors="ignore") if out else ""
+        if t.strip("\ufeff \n\r\t\f"):
+            return t
+        # a conversão para texto deixa de fora cabeçalho e rodapé: papel timbrado sem corpo saía «sem texto» e ia à quarentena
+        # (29/12/2026, 260006/017063/2026); no PDF os dois aparecem
+        if not (out := converte("pdf")):
             return ""
-        out = Path(td) / "in.txt"
-        return out.read_text(encoding="utf-8", errors="ignore") if out.exists() else ""
+        import pymupdf
+        with pymupdf.open(out) as d:
+            return "\n".join(pg.get_text() for pg in d)
 
 
 def com_senha(body: bytes) -> bool:
