@@ -239,7 +239,10 @@ def carregar(nome: str, pasta: str | None = None):
                                        return_tensors="pt", padding=True).to("cuda")
         ent.pop("token_type_ids", None)
         with torch.no_grad():
-            s = modelo.generate(**ent, max_new_tokens=MAX_TOKENS, do_sample=False)
+            # 28/12/2026: o config do PaddleOCR-VL traz use_cache=false, e cada letra relia a imagem e o texto inteiros do lote.
+            # Com a memória, 213 → 55 ms por passo. O texto muda em ~1,6% dos recortes (hífen, espaço), mas o gabarito dá a mesma
+            # nota: 201 certos e 4 inventados em 220, antes e depois
+            s = modelo.generate(**ent, max_new_tokens=MAX_TOKENS, do_sample=False, use_cache=True)
         return [proc.decode(x[ent["input_ids"].shape[1]:], skip_special_tokens=True) for x in s]
     return ler
 
