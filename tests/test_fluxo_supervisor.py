@@ -896,3 +896,10 @@ def test_parada_devolve_tambem_os_documentos_da_corrente(con, esquema_tmp):
         sup.fechar()
     assert con.execute("SELECT count(*) FROM jobs WHERE estado = 'fila' AND tentativas = 0 AND erro_tipo = 'parada'").fetchone()[0] == 1
     assert con.execute("SELECT dono FROM jobs WHERE estado = 'reservado'").fetchall() == [("outro",)]
+
+
+def test_corrente_nao_segura_a_troca_de_codigo_e_o_backup_segura():
+    def job(tipo):
+        return fila.Job(1, tipo, tipo, 1, {"estagio": "E17", "timeout_s": 2460}, ["cpu_leve"], 1, 5)
+    assert S.recomeca_sem_perda(job("legado:ocr_corrente_itcampo"))
+    assert not S.recomeca_sem_perda(job("legado:backup_db"))

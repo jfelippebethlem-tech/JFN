@@ -108,6 +108,10 @@ DRENO_S = 180.0
 
 def recomeca_sem_perda(job: Job) -> bool:
     # 22/12/2026: a rotina `legado:` também traz `estagio` no payload (backup = E17) e morria 3 min depois de publicar
+    # 29/12/2026: a corrente fecha documento por documento e a parada devolve os que estavam na mão (`fila.devolver_do_no`);
+    # esperada como rotina, deixava o it-campo até 10 min com as vagas vazias a cada publicação
+    if job.tipo.startswith("legado:") and "_corrente_" in job.tipo:
+        return True
     return (bool((job.payload or {}).get("estagio")) and not job.tipo.startswith("legado:")
             and not gasta_cota(job))
 
