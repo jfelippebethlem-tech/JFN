@@ -525,6 +525,18 @@ rotinas:
     - {cron: '40 9 * * *'}
     origem: [novo-20261229-teto-orgaos]
     efeito: {descricao: data/teto_orgaos.json regravado depois do início, arquivo: data/teto_orgaos.json}
+  bolsas_cientificas:
+    estagio: E1
+    descricao: 'Bolsas científicas UERJ/UENF/UEZO em fontes públicas (CAPES, CNPq no Portal, DataUERJ, UENF, FAPERJ)'
+    comando: ['{py}', -m, compliance_agent.bolsas_cientificas]
+    nos: [vm1]
+    timeout_s: 3600
+    trava: data/locks/bolsas_cientificas.lock
+    recursos: [cpu_leve]
+    agenda:
+    - {cron: '20 3 8 * *'}   # mensal: a mais frequente (Portal da Transparência) publica por mês; sem dado novo não baixa de novo
+    origem: [novo-20261229-bolsas-cientificas]
+    efeito: {descricao: 'todas as fontes conferidas na origem, com a contagem das que trouxeram dado novo', log_contem: 'bolsas_cientificas: conferidas 5 de 5 fontes na origem; novas: [0-9]+'}
   sweep_sei:
     estagio: E2
     ativa: false

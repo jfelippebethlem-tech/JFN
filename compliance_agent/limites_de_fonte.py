@@ -35,6 +35,23 @@ class LimiteDeFonte:
 # Ordem: os que mais enganam primeiro (falham com aparência de sucesso).
 LIMITES: tuple[LimiteDeFonte, ...] = (
     LimiteDeFonte(
+        fonte="Bolsas científicas — CNPq por instituição e valor de iniciação científica não saem de fonte pública",
+        tipo="limite_de_dado",
+        o_que_acontece=(
+            "Medido em 2026-12-29: `dadosabertos.cnpq.br` derruba a conexão; `dados.gov.br` pede chave (401); o Portal da "
+            "Transparência (`despesas-favorecidos`) traz pessoa e valor do CNPq, sem instituição nem modalidade; a CAPES só cobre "
+            "pós-graduação; DataUERJ (último PDF: base 2022) e o relatório da UENF dão quantidade, não valor; "
+            "`www2.datauerj.uerj.br` não responde."),
+        caminho_alternativo=(
+            "`compliance_agent/bolsas_cientificas.py` junta o que existe. Para valor e nomes da iniciação: pedir a relação nos "
+            "processos de `bolsas_universidades` ou por acesso à informação à UERJ, à UENF e ao CNPq."),
+        medido_em="2026-12-29",
+        titulo="Bolsas: CNPq e valor da iniciação científica",
+        em_resumo=("Há quantidade de bolsas de iniciação científica (UERJ até 2022, cotas da UENF em 2024), mas nenhuma fonte "
+                   "pública diz quanto foi pago por universidade, nem separa o CNPq por universidade."),
+        o_que_fazer="Pedir por acesso à informação à UERJ, à UENF e ao CNPq o número e o valor pago por modalidade e ano.",
+    ),
+    LimiteDeFonte(
         fonte="Receita/QSA — NÃO há data de abertura da empresa, e `socios_receita` não serve de proxy",
         tipo="limite_de_dado",
         o_que_acontece=(
