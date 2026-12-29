@@ -67,3 +67,24 @@ def test_verificador_cobre_a_lacuna():
     assert R.dias_a_verificar((agora - timedelta(days=5, hours=6)).isoformat(), agora) == [1, 2, 3, 4, 5, 6]
     assert R.dias_a_verificar((agora - timedelta(days=40)).isoformat(), agora) == list(range(1, 11))  # teto
     assert R.dias_a_verificar(None, agora) == [1, 2]
+
+
+def test_sessao_ocupada_volta_a_fila_e_nao_vale_como_feita(monkeypatch, capsys):
+    """28/12/2026: a diária achou a sessão ocupada, saiu com rc 0 e valeu como feita; o dia ficou sem as OBs."""
+    import pytest
+
+    from compliance_agent import host_siafe
+    from compliance_agent.aplicacao.estagios.legado import RC_ADIADO
+    monkeypatch.setattr(host_siafe, "exigir_autorizacao", lambda: None)
+    monkeypatch.setattr(R.sys, "argv", ["siafe_runner", "diario"])
+
+    async def saida(_ano=None):
+        return desfecho
+    monkeypatch.setattr(R, "atualizar_diario", saida)
+    for erro in ("lock", "navegador_ocupado"):
+        desfecho = {"ok": False, "erro": erro}
+        with pytest.raises(SystemExit) as e:
+            R.main()
+        assert e.value.code == RC_ADIADO
+    for desfecho in ({"ok": True}, {"ok": False, "erro": "senha_incorreta"}):      # estas não entram de novo sozinhas
+        R.main()

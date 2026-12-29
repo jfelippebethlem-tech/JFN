@@ -420,6 +420,17 @@ async def coletar_ug(ug: str, exercicio: int | None = None) -> dict:
         _release()
 
 
+RC_ADIADO = 75                     # EX_TEMPFAIL (`legado.RC_ADIADO`): volta à fila sem gastar tentativa
+
+
+def imprimir_e_sair(r: dict) -> None:
+    """28/12/2026: a coleta diária achou a sessão ocupada, desistiu em 20 s com rc 0 e a rotina valeu como «feita»: o dia
+    ficou sem as OBs. Sessão ocupada é espera. As outras falhas seguem com o `retentar`, que avisa o dono antes do login."""
+    print(json.dumps(r, ensure_ascii=False, indent=1))
+    if r.get("erro") in ("lock", "navegador_ocupado"):
+        sys.exit(RC_ADIADO)
+
+
 def main():
     # SIAFE aceita UMA sessão por IP: logar de duas máquinas DERRUBA a sessão em curso.
     # A trava é código porque a restrição é invisível — um cron copiado para outra VM
@@ -430,10 +441,10 @@ def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "diario"
     if cmd == "diario":
         ano = int(sys.argv[2]) if len(sys.argv) > 2 else None
-        print(json.dumps(asyncio.run(atualizar_diario(ano)), ensure_ascii=False, indent=1))
+        imprimir_e_sair(asyncio.run(atualizar_diario(ano)))
     elif cmd == "retentar":
         ant = int(sys.argv[2]) if len(sys.argv) > 2 else 10
-        print(json.dumps(asyncio.run(retentar(ant)), ensure_ascii=False, indent=1))
+        print(json.dumps(asyncio.run(retentar(ant)), ensure_ascii=False, indent=1))      # não volta à fila: cada volta avisaria o dono de novo
     elif cmd == "ug":
         ug = sys.argv[2]; ano = int(sys.argv[3]) if len(sys.argv) > 3 else None
         print(json.dumps(asyncio.run(coletar_ug(ug, ano)), ensure_ascii=False, indent=1))
