@@ -14,6 +14,7 @@ processo é morto, o lease vence e o job volta à fila pelo caminho normal, onde
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import multiprocessing
 import os
@@ -21,6 +22,7 @@ import sys
 import threading
 import time
 from contextlib import contextmanager
+from pathlib import Path
 
 from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, estagio_de
 from compliance_agent.fluxo import fila
@@ -183,6 +185,20 @@ def correr(tipo: str, no: str, minutos: float, paralelo: int, pacote: int = 0, m
     return total
 
 
+def unica(tipo: str, no: str, pasta: Path | None = None):
+    """Trava de uma corrente por tipo e máquina; None se já há outra. A trava da rotina só vale para quem o motor lança: em
+    29/12/2026 duas correntes iniciadas à mão dobraram os leitores e encheram a memória do it-campo (12% livre, nenhum texto lá)."""
+    pasta = pasta or Path(__file__).resolve().parents[2] / "data" / "locks"
+    pasta.mkdir(parents=True, exist_ok=True)
+    f = open(pasta / f"corrente_unica_{tipo}_{no}.lock", "w")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        f.close()
+        return None
+    return f
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--tipo", choices=TIPOS, default="texto")
@@ -194,6 +210,10 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if a.pacote and a.tipo != "arquivar":
         ap.error("--pacote só vale para --tipo arquivar")
+    trava = unica(a.tipo, a.no)
+    if trava is None:
+        print(json.dumps({"recusada": f"já há corrente de {a.tipo} em {a.no}"}, ensure_ascii=False))
+        return 0
     if os.environ.get("JFN_CORRENTE_SOB_CPU") == "1":
         os.nice(15)                          # os filhos herdam
     t = correr(a.tipo, a.no, a.minutos, a.paralelo, a.pacote, a.max_pacotes)
