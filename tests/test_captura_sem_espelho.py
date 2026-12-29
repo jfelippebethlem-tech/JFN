@@ -70,3 +70,42 @@ def test_so_do_documento_traz_o_manifesto_e_so_os_arquivos_dele(monkeypatch, tmp
     assert T.trazer_captura(out, None, ("1/1/2026", doc)) is True
     assert chamadas[0][-2] == "vm2-ts:JFN-worker/data/sei_cache/integra_q/manifest.json"
     assert chamadas[1][-2] == "vm2-ts:JFN-worker/data/sei_cache/integra_q/" and chamadas[2] == ["001.pdf"]
+
+
+def _viagem(monkeypatch, tmp_path, pesados=()):
+    """rsync de mentira que respeita `--max-size` e a lista; devolve (pasta, viagens)."""
+    import json
+    monkeypatch.setenv("JFN_E3_ESPELHO", "vm2-ts:JFN-worker/data/sei_cache")
+    monkeypatch.setattr(BO, "no_atual", lambda: "itcampo")
+    docs = [{"titulo": f"Despacho (9000000{i})", "i": i, "arquivo": f"00{i}.pdf"} for i in range(5)]
+    viagens: list = []
+
+    def run(cmd, **k):
+        d = Path(cmd[-1])
+        d.mkdir(parents=True, exist_ok=True)
+        if cmd[-2].endswith("manifest.json"):
+            (d / "manifest.json").write_text(json.dumps({"docs": docs}))
+        else:
+            nomes = Path(next(a for a in cmd if a.startswith("--files-from=")).split("=", 1)[1]).read_text().split()
+            viagens.append(nomes)
+            for n in nomes:
+                if not (n in pesados and any(a.startswith("--max-size") for a in cmd)):
+                    (d / n).write_bytes(b"%PDF " + n.encode())
+        return type("R", (), {"returncode": 0, "stderr": ""})()
+    monkeypatch.setattr(T.subprocess, "run", run)
+    return tmp_path / "integra_v", viagens, [T.DI.ids_documentos([{"titulo": d["titulo"], "i": d["i"]}])[0] for d in docs]
+
+
+def test_os_proximos_da_arvore_vem_na_mesma_viagem(monkeypatch, tmp_path):
+    out, viagens, ids = _viagem(monkeypatch, tmp_path)
+    assert T.trazer_captura(out, None, ("1/1/2026", ids[1]), True) is True
+    assert viagens == [["001.pdf", "002.pdf", "003.pdf", "004.pdf"]]            # o anterior (000) já passou
+    viagens.clear()
+    assert T.trazer_captura(out, None, ("1/1/2026", ids[0]), True) is True
+    assert viagens == [["000.pdf"]]                                             # o que já está aqui não volta
+
+
+def test_pedido_pesado_vem_sozinho_sem_o_limite_dos_vizinhos(monkeypatch, tmp_path):
+    out, viagens, ids = _viagem(monkeypatch, tmp_path, pesados=("001.pdf",))
+    assert T.trazer_captura(out, None, ("1/1/2026", ids[1]), True) is True
+    assert viagens[-1] == ["001.pdf"] and (out / "001.pdf").is_file()

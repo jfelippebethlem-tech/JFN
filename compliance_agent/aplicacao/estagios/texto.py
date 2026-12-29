@@ -622,8 +622,23 @@ def _anotar(host: str, r) -> None:
 DE_OUTRO_NO = "__de_"
 
 
+# 29/12/2026: cada texto abria duas conexões para trazer UM arquivo, com o documento seguinte do mesmo processo logo atrás
+# (45% do tempo do E4 no it-campo; na VM-3 os 4 leitores ficavam só nisso). Os próximos da árvore vêm na mesma viagem.
+VIZINHOS_DA_VIAGEM = 30
+VIZINHO_LEVE = "3m"                # maior que isto só vem quando alguém pedir
+
+
+def _proximos(outdir: Path, doc_id_arquivos: list[str]) -> list[str]:
+    """Os arquivos que vêm depois do pedido na ordem da árvore e ainda não estão aqui."""
+    man = json.loads((outdir / "manifest.json").read_text(encoding="utf-8"))
+    nomes = [str(e.get("arquivo") or "") for e in man.get("docs") or [] if isinstance(e, dict)]
+    ini = max((i for i, n in enumerate(nomes) if n in doc_id_arquivos), default=len(nomes)) + 1
+    faltam = [n for n in nomes[ini:] if n and n not in doc_id_arquivos and not (outdir / n).is_file()]
+    return faltam[:VIZINHOS_DA_VIAGEM]
+
+
 def _rsync_de(host: str, base: str, outdir: Path, rsync_remoto: str | None = None,
-              so_do: tuple[str, str] | None = None) -> bool:
+              so_do: tuple[str, str] | None = None, vizinhos: bool = False) -> bool:
     """`so_do` = (processo, doc_id): traz o manifesto e só os arquivos desse documento. 16/12/2026: a pasta inteira
     (integra_330018_000547_2022: 955 arquivos, 1,4 GB, com --checksum dos dois lados) estourava os 900 s e o texto de
     UM documento ficava em laço de TimeoutExpired."""
@@ -645,16 +660,24 @@ def _rsync_de(host: str, base: str, outdir: Path, rsync_remoto: str | None = Non
         return False
     if not nomes:                                 # o manifesto não dá arquivo para o documento: o chamador decide
         return True
-    with tempfile.NamedTemporaryFile("w", suffix=".lista", encoding="utf-8") as f:
-        f.write("\n".join(nomes) + "\n")
-        f.flush()
-        r = subprocess.run(cmd + [f"--files-from={f.name}", origem, f"{outdir}/"], capture_output=True, text=True,
-                           timeout=900)
+
+    def trazer(lista: list[str], *extra: str):
+        with tempfile.NamedTemporaryFile("w", suffix=".lista", encoding="utf-8") as f:
+            f.write("\n".join(lista) + "\n")
+            f.flush()
+            return subprocess.run(cmd + [*extra, f"--files-from={f.name}", origem, f"{outdir}/"], capture_output=True,
+                                  text=True, timeout=900)
+    if vizinhos and (juntos := _proximos(outdir, nomes)):
+        r = trazer(nomes + juntos, f"--max-size={VIZINHO_LEVE}")
+        if r.returncode in (0, 23) and all((outdir / n).is_file() for n in nomes):      # 23: um vizinho já não está lá
+            return True
+    r = trazer(nomes)
     _anotar(host, r)
     return r.returncode == 0
 
 
-def trazer_captura(outdir: Path, origem: str | None = None, so_do: tuple[str, str] | None = None) -> bool:
+def trazer_captura(outdir: Path, origem: str | None = None, so_do: tuple[str, str] | None = None,
+                   vizinhos: bool = False) -> bool:
     """A pasta da captura não está neste nó: traz do NÓ QUE CAPTUROU (`origem` = `aquisicao.no`, quando ele guarda a
     captura sem espelho) e, se não der, da cópia canônica na VM-2 (JFN_E3_ESPELHO, a mesma do E3) — 26/11/2026: o E4
     tem a VM-1 de volta e o E5 prefere o it-campo, mas a captura morava só na VM-2 (§3.5). Nenhuma fonte serviu ⇒ False
@@ -662,13 +685,13 @@ def trazer_captura(outdir: Path, origem: str | None = None, so_do: tuple[str, st
     from compliance_agent.aplicacao.estagios import binario_onde as BO
     if origem and origem != BO.no_atual() and origem in ORIGENS_DA_CAPTURA and not BO.no_fora(origem):
         host, base, rs = ORIGENS_DA_CAPTURA[origem]
-        if _rsync_de(host, base, outdir, rs, so_do):
+        if _rsync_de(host, base, outdir, rs, so_do, vizinhos):
             return True
     destino = os.environ.get("JFN_E3_ESPELHO")
     if not destino:
         return False
     host, _, base = destino.partition(":")
-    return _rsync_de(host, base, outdir, so_do=so_do)
+    return _rsync_de(host, base, outdir, so_do=so_do, vizinhos=vizinhos)
 
 
 def _do_manifesto(outdir: Path, processo: str, doc_id: str) -> list[Path]:
@@ -732,8 +755,17 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
         # 27/11/2026: um manifesto ANTIGO neste nó (captura anterior, PDFs já no frio) não é a captura que gravou
         # esta versão — 46 jobs do E4 em quarentena por isso. Regra: o que decide é a VERSÃO estar no disco, não o
         # manifesto existir; não achou (ou achou outro sha) ⇒ traz a cópia canônica UMA vez e procura de novo.
-        if not any(p.is_file() and sha256_arquivo(p) == sha for p in candidatos) and trazer_captura(fora, r[1], (processo, doc_id)):
-            candidatos += _do_manifesto(fora, processo, doc_id)
+        def aqui(ps: list[Path]) -> bool:
+            return any(p.is_file() and sha256_arquivo(p) == sha for p in ps)
+        if not aqui(candidatos):
+            from compliance_agent.armazenamento import _um_por_pacote
+            with _um_por_pacote(str(fora)):         # um traz por processo; os outros esperam e já acham o deles
+                de_fora = _do_manifesto(fora, processo, doc_id) if (fora / "manifest.json").is_file() else []
+                if not aqui(de_fora):
+                    # o OCR pede documento avulso (o escaneado); o texto e o arquivo leem o processo inteiro, em ordem
+                    de_fora = (_do_manifesto(fora, processo, doc_id)
+                               if trazer_captura(fora, r[1], (processo, doc_id), "texto" in tipos) else [])
+            candidatos += de_fora
     # 21/12/2026: a árvore ganhou documento, a numeração andou (144.pdf → 149.pdf) e o arquivo do nome passou a ser OUTRO
     # documento. Desistir aqui prendeu 505 jobs cujo binário o índice por sha conhecia (505 de 505). O nome errado só
     # encerra se nem a nuvem nem o índice tiverem o sha.
