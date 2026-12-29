@@ -563,3 +563,10 @@ def test_textos_ja_lidos_filtrado_e_igual_ao_recorte_do_inteiro(pg):
     assert set(tudo) == {"t1", "t2"} and tudo["t1"]["sha"] == "a"
     assert F.textos_ja_lidos(con, so=["t1", "nao-existe"]) == {"t1": tudo["t1"]}
     assert F.textos_ja_lidos(con, so=[]) == {} == F.textos_ja_lidos(con, so=F.saidas_do_processo(None, "P"))
+
+
+def test_a_lista_de_lidos_so_vai_ao_banco_quando_e_usada(tmp_path, monkeypatch):
+    idas = []
+    lidos = F.SoSePrecisar(lambda: idas.append(1) or {"a", "b"})
+    assert F.preparar("888001/000001/2026", lidos, lidos).fora_da_porta == "sem acervo capturado" and not idas
+    assert "a" in lidos and "z" not in lidos and set(lidos) | {"c"} == {"a", "b", "c"} and lidos and len(idas) == 1

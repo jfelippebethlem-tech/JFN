@@ -61,6 +61,7 @@ CLI:
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -70,6 +71,7 @@ import sqlite3
 import sys
 import unicodedata
 from collections import Counter
+from collections.abc import Set
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -1127,9 +1129,30 @@ def preparar_sem_repagar(con, processo: str, ja_lidos: set[str], tabelas_lidas: 
 
 
 # ══ 5. o processo inteiro (handler) e a conferência (efeito) ═══════════════════════════════════════════════════
+class SoSePrecisar(Set):
+    """Conjunto que só vai ao banco no primeiro uso. 29/12/2026, medido no PG da VM-2: a lista de lidos (149 mil linhas) era
+    baixada 17 vezes por minuto, quase sempre por processo que a porta do E8 devolvia sem ler: 25% de um processador."""
+
+    def __init__(self, carregar):
+        self._carregar = carregar
+
+    @functools.cached_property
+    def _itens(self) -> set[str]:
+        return self._carregar()
+
+    def __contains__(self, x) -> bool:
+        return x in self._itens
+
+    def __iter__(self):
+        return iter(self._itens)
+
+    def __len__(self) -> int:
+        return len(self._itens)
+
+
 def ler_processo(con, processo: str, leitor: Leitor, via: str = "assinatura", con_cap=None) -> dict:
-    lidos = ja_lidos(con)
-    p = preparar_sem_repagar(con, processo, lidos, tabelas_lidas(con), con_cap=con_cap,
+    lidos = SoSePrecisar(lambda: ja_lidos(con))
+    p = preparar_sem_repagar(con, processo, lidos, SoSePrecisar(lambda: tabelas_lidas(con)), con_cap=con_cap,
                              textos_lidos=textos_ja_lidos(con, so=saidas_do_processo(con_cap, processo)))
     registrar_textos(con, p, lidos)
     base = {"processo": processo, "chave": p.chave, "versao": versao_chave(), "estagio_versao": VERSAO,
