@@ -739,7 +739,7 @@ class Rclone:
             self.orcamento.somar_uso(nd, nbytes)
         return r.returncode == 0, (r.stderr or "")[-500:]
 
-    def copiar_lote(self, origem: str, destino: str, itens: list[tuple[str, int]]) -> tuple[bool, str]:
+    def copiar_lote(self, origem: str, destino: str, itens: list[tuple[str, int]], extra: tuple[str, ...] = ()) -> tuple[bool, str]:
         """Remoto → remoto de MUITOS objetos num processo só (`copy --files-from`): o rclone resolve cada pasta
         do Drive uma vez (cópia avulsa = ~2 min por arquivo com o cliente OAuth compartilhado, medido 21/11).
         `itens` = [(caminho relativo à base, bytes)]. Orça a soma na origem e no destino. O rc não é prova: quem
@@ -765,7 +765,7 @@ class Rclone:
         try:
             # timeout pelo volume: o Drive com o cliente compartilhado fez ~1 MB/s em 21/11 (lote de 6,4 GB > 2 h)
             r = self._run(["copy", "--checksum", "--files-from-raw", f.name, "--transfers", "4", "--no-traverse",
-                           origem, destino], timeout=max(self.timeout, int(total / 300_000)))
+                           *extra, origem, destino], timeout=max(self.timeout, int(total / 300_000)))
         finally:
             Path(f.name).unlink(missing_ok=True)
         for nome, c in custos.items():
@@ -933,6 +933,29 @@ class Rclone:
         flags = [str(x) for x in (NUVENS["remotos"].get(nome_remoto(remoto) or "", {}).get("apagar_flags") or [])]
         r = self._run(["deletefile", *flags, *extra, remoto], timeout=600)
         self._registrar(nome, "apagar", r)
+        return r.returncode == 0, (r.stderr or "")[-500:]
+
+    def apagar_lote(self, base: str, rels: list[str], extra: tuple[str, ...] = ()) -> tuple[bool, str]:
+        """Apaga de `base` só os caminhos dados, num processo só (28/12/2026: um rclone por arquivo levaria dias em 57 mil). O que já
+        não existe é ignorado, então repetir um lote que caiu no meio é seguro. Lista vazia nunca chega ao rclone."""
+        rels = [r for r in rels if r and "\n" not in r]
+        nome = nome_remoto(base)
+        if not rels or nome is None:
+            return False, "nada a apagar: lista vazia ou remoto fora da config"
+        custo = {k: v * len(rels) for k, v in self._custo(nome, "apagar", 0, 0, False).items()}
+        if self.orcamento and (motivo := self.orcamento.recusa(nome, custo)):
+            return False, "RECUSADO pelo pré-voo (limite grátis): " + motivo
+        for r in rels:
+            self._esquecer_pasta(f"{base}/{r}")
+        flags = [str(x) for x in (NUVENS["remotos"][nome].get("apagar_flags") or [])]
+        with tempfile.NamedTemporaryFile("w", suffix=".lista", dir=_tmp_base(), delete=False) as f:
+            f.write("\n".join(rels) + "\n")
+        try:
+            r = self._run(["delete", "--files-from-raw", f.name, "--no-traverse", *flags, *extra, base])
+        finally:
+            Path(f.name).unlink(missing_ok=True)
+        if self.orcamento:
+            self.orcamento.registrar(nome, custo)
         return r.returncode == 0, (r.stderr or "")[-500:]
 
     def limpar_versoes(self, base: str) -> tuple[bool, str]:

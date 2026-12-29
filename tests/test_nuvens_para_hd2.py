@@ -2,9 +2,12 @@
 """28/12/2026, dono: «quando o it campo voltar, tem que esvaziar o drive e jogar tudo do sistema no hd2 também automaticamente»."""
 import os
 import sqlite3
+import subprocess
 import time
+from pathlib import Path
 
 import pytest
+import yaml
 
 from compliance_agent import armazenamento as A
 from compliance_agent import nuvens_para_hd2 as N
@@ -12,13 +15,25 @@ from tests.test_armazenamento_zelador import NuvemFalsa
 
 
 class Nuvem(NuvemFalsa):
-    def copiar_lote(self, origem, destino, itens):
+    lotes, estragar, sem = (), False, ()      # o que foi baixado; se a descida estraga; nuvens que a máquina não tem
+
+    def _run(self, args, timeout=None):
+        if args[0] == "listremotes":
+            return subprocess.CompletedProcess(args, 0, "".join(f"{n}:\n" for n in A.DESTINOS if n not in self.sem), "")
+        return super()._run(args, timeout)
+
+    def copiar_lote(self, origem, destino, itens, extra=()):
+        self.lotes = [*self.lotes, *((origem, rel) for rel, _ in itens)]
         for rel, _ in itens:
-            self.enviar(self._p(f"{origem}/{rel}"), f"{destino}/{rel}")
+            p = self._p(f"{destino}/{rel}")
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(self._p(f"{origem}/{rel}").read_bytes() + (b"X" if self.estragar else b""))
         return True, ""
 
-    def apagar(self, remoto, extra=()):
-        self._p(remoto).unlink()
+    def apagar_lote(self, base, rels, extra=()):
+        self.apagou = [*getattr(self, "apagou", []), list(rels)]
+        for rel in rels:
+            self._p(f"{base}/{rel}").unlink(missing_ok=True)
         return True, ""
 
 
@@ -114,19 +129,123 @@ def test_insubstituivel_guarda_uma_copia_fora_e_backup_nao_se_mexe(m):
 
 def test_copia_estragada_nao_conta_e_o_hd2_estragado_segura_a_nuvem(m):
     u, fim = m.guardar("a.pdf", "sei_pdf", ("gdrive",)), time.time() + 60
-    m.rc.corromper = {"hd2"}
-    assert N.copiar(m.con, m.rc, fim, "c")["copiados"] == 0
-    assert N.copiar(m.con, m.rc, fim, "c")["outro_no_lugar"] == 1                          # nunca grava por cima
-    m.rc._p(A.url("hd2", u.chave)).unlink()
-    m.rc.corromper = set()
+    m.rc.estragar = True
+    r = N.copiar(m.con, m.rc, fim, "c")
+    assert r["copiados"] == 0 and r["recusas"] and not _la(m, u, "hd2")
+    m.rc.estragar = False
+    no_hd2 = m.rc._p(A.url("hd2", u.chave))
+    no_hd2.parent.mkdir(parents=True, exist_ok=True)
+    no_hd2.write_bytes(b"outro")
+    assert N.copiar(m.con, m.rc, fim, "c")["outro_no_lugar"] == 1 and no_hd2.read_bytes() == b"outro"      # nunca grava por cima
+    no_hd2.unlink()
     assert N.copiar(m.con, m.rc, fim, "c")["copiados"] == 1
+    assert [p.name for p in no_hd2.parent.iterdir()] == [no_hd2.name]                       # nenhum pedaço fica
     m.na_vm()
     m.indices_novos()
-    m.rc._p(A.url("hd2", u.chave)).write_bytes(b"x")
+    no_hd2.write_bytes(b"x")
     r = N.apagar(m.con, m.rc, fim, "c")
     assert r["apagados"] == 0 and r["falhas"] and _la(m, u, "gdrive")
+
+
+def test_gravacao_estragada_no_hd2_nao_conta(m, monkeypatch):
+    u, fim = m.guardar("a.pdf", "sei_pdf", ("gdrive",)), time.time() + 60
+    monkeypatch.setattr(N.shutil, "copyfileobj", lambda de, para, n: para.write(b"x" * 3000))
+    assert N.copiar(m.con, m.rc, fim, "c")["copiados"] == 0 and not _la(m, u, "hd2") and _la(m, u, "gdrive")
+
+
+def test_o_grande_e_lido_uma_vez_so_no_hd2_e_o_md5_em_paralelo_e_o_mesmo(m, tmp_path, monkeypatch):
+    """28/12/2026: cada arquivo era lido 2 vezes no HD2 (rclone e nós), um pedido por vez: 3,5 GB em 48 min."""
+    monkeypatch.setattr(N, "PEQUENO", 1000)
+    monkeypatch.setattr(N, "BLOCO", 700)
+    for n in (0, 999, 1001, 5600, 5601, 12345):
+        p = tmp_path / "x.bin"
+        p.write_bytes(os.urandom(n))
+        assert N._md5(p) == A.hashes(p)[0]
+    lidos, de_verdade = [], N._md5
+    monkeypatch.setattr(N, "_md5", lambda p: lidos.append(p) or de_verdade(p))
+    m.guardar("a.pdf", "sei_pdf", ("gdrive",))
+    assert N.copiar(m.con, m.rc, time.time() + 60, "c")["copiados"] == 1
+    assert len([p for p in lidos if "/hd2/" in str(p)]) == 1
+
+
+def test_o_mesmo_arquivo_em_duas_nuvens_desce_uma_vez_e_nuvem_que_a_maquina_nao_tem_fica(m):
+    u, v = m.guardar("a.pdf", "sei_pdf", ("gdrive", "b2")), m.guardar("b.pdf", "sei_pdf", ("gdrive", "mega"))
+    m.rc.sem = ("mega",)
+    assert N.copiar(m.con, m.rc, time.time() + 60, "c")["copiados"] == 2
+    assert sorted(m.rc.lotes) == sorted(("gdrive:frio", x.chave) for x in (u, v))
+    m.na_vm()
+    assert m.status(u) == {"gdrive": "movida", "b2": "movida", "hd2": "ok"}
+    assert m.status(v) == {"gdrive": "movida", "mega": "ok", "hd2": "ok"}
+
+
+def test_apaga_em_lote(m):
+    us, fim = [m.guardar(f"{i}.pdf", "sei_pdf", ("gdrive",)) for i in range(5)], time.time() + 60
+    N.copiar(m.con, m.rc, fim, "c")
+    m.na_vm()
+    m.indices_novos()
+    assert N.apagar(m.con, m.rc, fim, "c")["apagados"] == 5
+    assert len(m.rc.apagou) == 1 and not any(_la(m, u, "gdrive") for u in us)
+
+
+def test_a_vm_adota_pelo_arquivo_pequeno_sem_esperar_o_indice_inteiro(m, tmp_path, monkeypatch):
+    """O índice do it-campo (2,6 GB) só era buscado de 6 em 6 h; a lista do que mudou vai à parte, a cada rodada."""
+    u, fim = m.guardar("a.pdf", "sei_pdf", ("gdrive",)), time.time() + 60
+    N.copiar(m.con, m.rc, fim, "c")
+    assert N.publicar_mudancas(m.con, m.rc) == "ok"
+    N._arquivo_mudancas().unlink()
+    assert not N.buscar_mudancas(m.rc)                                                      # no it-campo não há o que buscar
+    monkeypatch.setenv("JFN_MAQUINA", "vm3")
+    monkeypatch.setattr(A, "caminho_indice", lambda: tmp_path / "outros" / "vm3.db")
+    assert N.buscar_mudancas(m.rc)
+    assert N.adotar(m.vm) == {"adotadas": 1, "movidas": 1}
+    N.marcar_visto()
+    monkeypatch.setattr(m.rc, "baixar", lambda *a, **k: (True, ""))                         # a lista não mudou
+    assert not N.buscar_mudancas(m.rc)
+    assert m.status(u) == {"gdrive": "movida", "hd2": "ok"}
+
+
+@pytest.mark.skipif(not Path(A._binario_rclone()).exists(), reason="sem rclone")
+def test_apagar_lote_do_rclone_de_verdade_so_tira_os_da_lista(tmp_path, monkeypatch):
+    base = tmp_path / "nuvem" / "frio"
+    (base / "vm1").mkdir(parents=True)
+    nomes = ["vm1/a [1].pdf", "vm1/b*.pdf", "vm1/bc.pdf", "vm1/# c.pdf"]
+    for n in nomes:
+        (base / n).write_text(n)
+    monkeypatch.setenv("RCLONE_CONFIG_GDRIVE_TYPE", "alias")
+    monkeypatch.setenv("RCLONE_CONFIG_GDRIVE_REMOTE", str(tmp_path / "nuvem"))
+    monkeypatch.setenv("RCLONE_CONFIG", str(tmp_path / "vazio.conf"))
+    monkeypatch.setattr(A, "_tmp_base", lambda: str(tmp_path))
+    rc = A.Rclone(orcamento=None)
+    assert not rc.apagar_lote("gdrive:frio", [])[0] and len(list((base / "vm1").iterdir())) == 4
+    ok, err = rc.apagar_lote("gdrive:frio", ["vm1/a [1].pdf", "vm1/b*.pdf", "vm1/# c.pdf", "vm1/nao-existe.pdf"], N.RITMO)
+    assert ok, err
+    assert [p.name for p in (base / "vm1").iterdir()] == ["bc.pdf"]
+
+
+def test_a_rotina_volta_logo_que_termina():
+    """28/12/2026: de hora em hora, o horário que caía com a rodada viva era pulado, e ela trabalhava 45 min a cada 2 h."""
+    r = yaml.safe_load((Path(A.__file__).parents[1] / "config" / "fluxo.yaml").read_text())["rotinas"]["nuvens_para_hd2"]
+    assert r["agenda"] == [{"cron": "*/10 * * * *"}] and r["prioridade"] < 60
 
 
 def test_fora_do_itcampo_nao_roda(monkeypatch):
     monkeypatch.setattr(A, "maquina", lambda: "vm1")
     assert N.main(["--aplicar"]) == 2
+
+
+def test_vm_com_disco_folgado_exporta_o_indice_uma_vez_quando_o_itcampo_espera(m, tmp_path, monkeypatch):
+    """Sem isto a VM que não tem o que adotar não manda índice novo, e o it-campo não apaga nem o que é dele."""
+    from tools.zelador import zelador as Z
+    m.con.execute("INSERT INTO externos VALUES(?,?,?,?,?,?,?,?)", (N.ORIGEM, "gdrive:frio/itcampo/z.pdf", "hd2:frio/itcampo/z.pdf",
+                                                                 "md5", "0" * 32, 1, A.agora(), "copiado"))
+    N.publicar_mudancas(m.con, m.rc)
+    lista = N._arquivo_mudancas()
+    monkeypatch.setattr(m.rc, "baixar", lambda *a, **k: (lista.exists(), ""))
+    exportou = []
+    for alvo, nome, v in ((Z, "disco_pct", lambda _: 10.0), (Z, "refrescar_indice", lambda: "ok"), (A, "indices_velhos", lambda *a: False),
+                          (A, "Rclone", lambda: m.rc), (A, "maquina", lambda: "vm3"),
+                          (A, "exportar_indice", lambda *a: exportou.append(1) or {"gdrive": "ok"})):
+        monkeypatch.setattr(alvo, nome, v)
+    for _ in range(2):
+        assert Z.main(["--perfil", "vm3", "--aplicar", "--se-precisar", "60"]) == 0
+    assert exportou == [1]

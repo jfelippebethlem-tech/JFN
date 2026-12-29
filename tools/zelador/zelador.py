@@ -1182,6 +1182,8 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
         for nome in [n for n, v in A.NUVENS["remotos"].items() if v.get("apagar_repetidos")]:
             if (k := A.reapontar_repetidos(con, nome, ciclo=c.id)):
                 c.acoes.append(f"repetidos em {nome}: {k} cópia(s) do índice reapontada(s) para a igual que fica")
+    if aplicar and not c.falhas:
+        N2.buscar_mudancas(c.rc)                # o índice sai no fim do ciclo de qualquer jeito
     if aplicar and not c.falhas and any((m := adotar_do_hd2(con, c.rc, c.id)).values()):
         c.acoes.append(f"nuvens → HD2: {m['adotadas']} cópia(s) lidas do HD2 daqui em diante, {m['movidas']} liberada(s) na nuvem")
     try:                                        # 16/12/2026 (dono: «indexa absolutamente tudo»): manifestos do disco
@@ -1309,8 +1311,10 @@ def main(argv=None) -> int:
         perfil = replace(perfil, horas_envio=a.horas)
     if a.se_precisar is not None and (pct := disco_pct(perfil.disco_alvo)) < a.se_precisar:
         con, rc = A.conectar(), A.Rclone()
-        if a.aplicar and any(adotar_do_hd2(con, rc).values()):      # disco folgado também adota: sem isto a nuvem não esvazia
-            A.exportar_indice(con, rc)
+        esperam = a.aplicar and N2.buscar_mudancas(rc)
+        if a.aplicar and (any(adotar_do_hd2(con, rc).values()) or esperam):      # disco folgado também adota: sem isto a nuvem não esvazia
+            if A.exportar_indice(con, rc).get(A.NUVENS["principal"]) == "ok":
+                N2.marcar_visto()
         con.close()
         print(json.dumps({"status": "ok", "pulado": f"disco {perfil.disco_alvo} em {pct:.1f}% < {a.se_precisar:.0f}%",
                           "indice_hd2": refrescar_indice()}))

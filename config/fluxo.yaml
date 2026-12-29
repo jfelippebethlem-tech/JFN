@@ -2495,6 +2495,7 @@ rotinas:
     efeito: {descricao: 'Limite de rede conferido com a casa atual', log_contem: 'rede_por_casa'}
   nuvens_para_hd2:
     estagio: E17
+    prioridade: 18                # 28/12/2026: esperava 9 e 15 min atrás do `arquivar` a cada rodada
     descricao: 'Com o it-campo ligado, as nuvens se esvaziam no HD2: copia, confere o md5, espera cada máquina apontar para o HD2 e só então apaga (dono 28/12/2026). O insubstituível fica com uma cópia fora; os backups seguem no rodízio'
     comando: ['{py}', -m, compliance_agent.nuvens_para_hd2, --aplicar, --horas, '0.75']
     env: {JFN_MAQUINA: itcampo, JFN_DESTINO_REOBTIVEL: 'hd2,gdrive'}
@@ -2503,7 +2504,8 @@ rotinas:
     trava: data/locks/nuvens_para_hd2.lock
     recursos: [disco]
     agenda:
-    - {cron: 35 * * * *}
+    # de hora em hora, o horário que caía com a rodada anterior viva era pulado: 45 min de trabalho a cada 2 h
+    - {cron: '*/10 * * * *'}
     origem: [novo-20261228-nuvens-para-hd2]
     efeito: {descricao: 'Nuvens esvaziadas no HD2: rodou até o fim', so_rc: 'rc 0 + JSON com copiados, adotados e apagados'}
   zelador_vm3_se_precisar:

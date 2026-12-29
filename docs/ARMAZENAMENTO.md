@@ -109,6 +109,11 @@ navegador logado (`chrome-jfn`, `navegador-claude`, `siafe_profile`, `yt-login`)
 com as quatro máquinas completas; banco fora ⇒ valem as cópias abaixo, que `foto_medicao` e `nuvens_para_hd2` ainda usam.
 Máquina sem publicar há mais de 1 h ⇒ item na automelhoria (sensor `ritmo`).
 
+**Nuvens → HD2 (28/12/2026, `nuvens_para_hd2`, só no it-campo):** a cada 10 min, sem sobrepor, rodadas de 45 min. Baixa o lote no SSD, confere
+o md5, grava no HD2 e relê uma vez; o que mudou vai às VMs em `gdrive:indice/mudou_hd2.db` (pequeno), que o zelador de cada uma busca de
+hora em hora e adota; com o índice das três mais novo que a cópia, relê o HD2 e apaga da nuvem em lote. O HD2 é USB e disputado: ler com
+um pedido por vez dava 0,6 a 0,8 MB/s, e com oito, 5,3 a 7,7.
+
 Cada zelador sobe o seu índice a **duas** nuvens (`gdrive:indice/<maq>.db`, `b2:…/indice/<maq>.db`);
 `python -m compliance_agent.armazenamento sincronizar` traz os das outras máquinas para `~/.zelador/indices/`, e
 `onde`/`obter` consultam todos.
