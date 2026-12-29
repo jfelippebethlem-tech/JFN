@@ -102,3 +102,17 @@ def test_pagina_gigante_pede_a_memoria_sem_travar_com_o_lote_que_espera(tmp_path
         assert not solta.is_alive() and not lidos
     t.join(5)
     assert lidos == [["x"]] and placa.conta["lotes"] == 2
+
+
+def test_pagina_presa_e_reconhecida_e_a_que_termina_nao():
+    """29/12/2026: a placa parou de responder e os leitores ficaram 23 min «prontos», sem vigia que percebesse."""
+    agora = [0.0]
+    r = V.Relogio(relogio=lambda: agora[0])
+    with r.medir():
+        agora[0] = 100.0
+        with r.medir():
+            agora[0] = 230.0
+            assert not r.preso()
+        agora[0] = 241.0
+        assert r.preso()
+    assert not r.preso()

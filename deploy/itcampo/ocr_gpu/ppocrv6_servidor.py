@@ -209,8 +209,8 @@ def main() -> None:
     if not leitores.submit(_pronto).result():      # só abre a porta com o motor carregado
         raise SystemExit("[ppocrv6] motor não carregou")
 
-    from vez_da_placa import Vez                  # ao lado deste arquivo; o outro servidor usa a mesma
-    porta, vez, vagas = Porta(), Vez(), threading.BoundedSemaphore(PROCESSOS)
+    from vez_da_placa import Relogio, Vez         # ao lado deste arquivo; o outro servidor usa a mesma
+    porta, vez, vagas, em_curso = Porta(), Vez(), threading.BoundedSemaphore(PROCESSOS), Relogio()
     # 28/12/2026: a página só aparecia no banco quando o documento inteiro acabava, e o ritmo medido por lá enganou duas vezes
     conta, soma = {"paginas": 0, "segundos": 0.0, "desde": round(time.time())}, threading.Lock()
 
@@ -234,7 +234,8 @@ def main() -> None:
                     if gigante:
                         pedir_a_placa()
                     t0 = time.monotonic()
-                    out = leitores.submit(_ler_pagina, dados).result()
+                    with em_curso.medir():
+                        out = leitores.submit(_ler_pagina, dados).result()
                 with soma:
                     conta["paginas"] += 1
                     conta["segundos"] = round(conta["segundos"] + time.monotonic() - t0, 1)
@@ -248,6 +249,15 @@ def main() -> None:
         def log_message(self, *a):                                    # sem log por pedido
             pass
 
+    def vigiar() -> None:
+        while not em_curso.preso():
+            time.sleep(5)
+        print("[ppocrv6] página presa na placa: saio para o systemd religar", flush=True)
+        for p in list(leitores._processes.values()):      # filho preso na placa seguraria a memória dela depois da saída
+            p.kill()
+        os._exit(1)
+
+    threading.Thread(target=vigiar, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", PORTA), H).serve_forever()
 
 

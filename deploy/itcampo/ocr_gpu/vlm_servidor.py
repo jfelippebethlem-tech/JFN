@@ -42,6 +42,7 @@ PRAZO_CLIENTE = 300    # segundos: o `timeout` do pedido em `ocr_recorte.LeitorV
 TURNO = 10         # segundos: até aqui, lotes prontos seguem na mesma vez da placa (cada vez espera as páginas em curso)
 LOTE = 16          # um a um a fila parou (24/12/2026): 3 s por recorte e todo documento esperando a vez; em lote, 0,8 s
 LOTE_PRESO = 120       # segundos: lote normal leva até 15, com a carga do modelo até 60; preso, o processo sai e o systemd religa
+ESQUECIDO = PRAZO_CLIENTE + 120     # segundos sem ler nada, com pedido na fila
 LOTE_PX = 2_500_000   # pixels por passada. 28/12/2026: 16 recortes grandes (8 Mpx) faziam o GLM reservar 5,9 GB; com o leitor de
                       # páginas passava dos 8, a placa ia à memória do computador e um lote levava mais de 4 minutos, sem erro
 TETO_PLACA = 4_600 << 20     # teto duro deste servidor: passar dele vira «out of memory», que `_um_lote` trata, e não lentidão
@@ -107,7 +108,10 @@ class Placa:
                     return True
 
     def preso(self) -> bool:
-        return (t0 := self._em_curso) is not None and self._relogio() - t0 > LOTE_PRESO
+        """Lote parado, ou pedido esquecido na fila além do prazo de quem pediu (preso na vez ou ao devolver memória, 29/12/2026)."""
+        agora, fila = self._relogio(), list(self._fila)
+        return ((t0 := self._em_curso) is not None and agora - t0 > LOTE_PRESO) or \
+            (bool(fila) and agora - max(fila[0].quando, self._uso) > ESQUECIDO)
 
     def pausa(self) -> float:
         return max(PAUSA, self._custo)
@@ -330,7 +334,7 @@ def main() -> None:
     def vigiar() -> None:
         while not placa.preso():
             time.sleep(5)
-        print(f"[vlm] lote preso há mais de {LOTE_PRESO} s: saio para o systemd religar", flush=True)
+        print("[vlm] placa presa: saio para o systemd religar", flush=True)
         os._exit(1)
 
     threading.Thread(target=vigiar, daemon=True).start()

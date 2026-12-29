@@ -9,11 +9,37 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 FOLGA = 2.0            # 2 = no máximo um terço da placa para a conferência enquanto houver página
 DESCANSO_MAX = 60.0    # segundos: carregar um modelo pode levar 50 s, e o cliente dela espera 300
+PRESO = 240.0          # segundos: página comum leva 1 a 2; a primeira de um processo novo, com a carga do modelo, até 60
+
+
+class Relogio:
+    """O que está em curso e desde quando. 29/12/2026: a placa parou de responder às 8h25 e os dois servidores ficaram 23 min
+    «prontos» sem ler nada; a vigia que existia só contava o lote já iniciado, e o leitor de páginas não tinha nenhuma."""
+
+    def __init__(self, relogio=time.monotonic):
+        self._relogio, self._porta, self._em_curso, self._n = relogio, threading.Lock(), {}, 0
+
+    @contextlib.contextmanager
+    def medir(self):
+        with self._porta:
+            self._n += 1
+            n = self._n
+            self._em_curso[n] = self._relogio()
+        try:
+            yield
+        finally:
+            with self._porta:
+                self._em_curso.pop(n, None)
+
+    def preso(self, prazo: float = PRESO) -> bool:
+        with self._porta:
+            return any(self._relogio() - t0 > prazo for t0 in self._em_curso.values())
 
 
 class Vez:

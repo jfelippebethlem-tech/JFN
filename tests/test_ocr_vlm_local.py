@@ -51,6 +51,19 @@ def test_lote_preso_e_reconhecido_e_o_normal_nao():
     assert visto[0][0] is False and visto[0][2] is True and p.preso() is False
 
 
+def test_pedido_esquecido_na_fila_tambem_e_placa_presa():
+    """29/12/2026: preso fora do lote, o servidor passou 23 min «pronto» com pedidos na fila."""
+    agora = [0.0]
+    p = S.Placa(lambda n: lambda ds: ds, relogio=lambda: agora[0])
+    agora[0] = 5000.0
+    assert not p.preso()                                     # parado sem pedido é só ocioso
+    p._fila.append(S._Pedido("a", [b"1"], agora[0]))
+    agora[0] += S.ESQUECIDO
+    assert not p.preso()
+    agora[0] += 1
+    assert p.preso()
+
+
 def test_o_lote_e_dividido_por_pixels_sem_perder_nem_trocar_a_ordem():
     """28/12/2026: 16 recortes grandes de uma vez estouravam a placa e tudo parava por minutos."""
     assert S.partes([]) == [] and S.partes([10, 10], teto=100) == [(0, 2)]
