@@ -358,6 +358,105 @@ programas:
     fumaca: claude plugin list --json | python3 -c "import json,os,sys; p=[x for x in json.load(sys.stdin) if x['id']=='watch@claude-video']; sys.exit(not p or bool(p[0].get('errors')) or not os.path.isdir(p[0]['installPath']))"
     nos: {vm1: {}}
 
+  # ── o que o sistema atualiza por fora do apt (29/12/2026, dono: «entra TUDO») ──
+  - nome: snaps
+    origem: snap:todos
+    usa: Chromium logado, google-cloud-cli, agente da Oracle
+    politica: so_avisa
+    como: rotina
+    motivo: o snapd atualiza sozinho 4x/dia e sabe voltar; programa aberto espera fechar (no máximo 14 dias)
+    versao_cmd: snap list | awk 'NR>1{printf "%s %s, ",$1,$2}' | sed 's/, $//'
+    versao_re: .+
+    nos: {vm1: {}, vm2: {}, vm3: {}}
+  - nome: firmware
+    origem: fwupd:lvfs
+    usa: máquinas virtuais da Oracle
+    politica: so_avisa
+    como: manual
+    motivo: em 29/12/2026 o fwupd não achou aparelho atualizável; o firmware é do provedor
+    versao_cmd: fwupdmgr --version | grep -m1 -oE 'org.freedesktop.fwupd +[0-9.]+' | awk '{print $2}'
+    nos: {vm1: {}, vm2: {}, vm3: {}}
+  - nome: npm-do-sistema
+    origem: npm:@playwright/mcp
+    usa: pasta global do Node do sistema (/usr/lib/node_modules/@playwright)
+    politica: so_avisa
+    como: manual
+    motivo: instalado à parte do apt, no diretório do root; o MCP em uso é o do npx (item playwright-mcp)
+    versao_cmd: ls /usr/lib/node_modules/@playwright | tr '\n' ' '
+    versao_re: .+
+    nos: {vm1: {origem: 'apt:fora'}}
+  - nome: yarn
+    origem: npm:yarn
+    usa: sem uso registrado
+    politica: so_avisa
+    como: npm-windows
+    motivo: sem uso registrado; candidato a sair
+    nos: {itcampo-win: {}}
+  - nome: wal-g
+    origem: github:wal-g/wal-g
+    usa: cópia contínua do banco do motor
+    politica: so_avisa
+    como: manual
+    motivo: binário do root ligado ao backup do PostgreSQL; trocar só com restauração de prova
+    versao_cmd: /usr/local/bin/wal-g --version
+    nos: {vm2: {}}
+  - nome: huggingface-hub-usuario
+    origem: pypi:huggingface_hub
+    usa: comando hf (baixar modelos)
+    politica: so_avisa
+    como: manual
+    motivo: instalado com pip --user no Python do sistema, sem cópia para voltar
+    versao_cmd: python3 -c "from importlib.metadata import version as v; print(v('huggingface_hub'))"
+    nos: {vm1: {}}
+  - &venv
+    nome: kaggle
+    origem: pypi:kaggle
+    usa: bancadas no Kaggle (~/.venv-kaggle)
+    politica: so_avisa
+    como: manual
+    motivo: ambiente à parte, sem teste de fumaça
+    versao_cmd: ~/.venv-kaggle/bin/python -c "from importlib.metadata import version as v; print(v('kaggle'))"
+    nos: {vm1: {}}
+  - <<: *venv
+    nome: yt-dlp-venv-antigo
+    origem: pypi:yt-dlp
+    usa: cópia antiga em ~/.venv-ytdlp (quem vale é o item yt-dlp)
+    motivo: sem uso registrado; candidata a sair
+    versao_cmd: ~/.venv-ytdlp/bin/python -c "from importlib.metadata import version as v; print(v('yt-dlp'))"
+  - <<: *venv
+    nome: faster-whisper
+    origem: pypi:faster-whisper
+    usa: transcrição de áudio (~/stt-venv)
+    motivo: preso aos modelos baixados; atualizar só com áudio de prova
+    versao_cmd: ~/stt-venv/bin/python -c "from importlib.metadata import version as v; print(v('faster-whisper'))"
+  - nome: ambientes-python-de-projeto
+    origem: pip:varios
+    usa: ambientes de atena, atena-casa, likers-sync, tts, brain e das bancadas do it-campo
+    politica: so_avisa
+    como: manual
+    motivo: cada projeto trava as próprias bibliotecas; atualizar é no projeto, com os testes dele
+    versao_cmd: ls -d ~/*venv* ~/.*venv* ~/*/.venv 2>/dev/null | wc -l
+    versao_re: \d+
+    nos: {vm1: {}, vm2: {}, vm3: {}, itcampo: {}}
+  - nome: sdk-fones-rtl87x3e
+    origem: git:https://github.com/rtkconnectivity/RTL87x3E-Common-SDK
+    usa: só estudo dos fones
+    politica: fixo
+    como: manual
+    motivo: consulta; firmware dos fones é proibido pelo dono
+    versao_cmd: git -C ~/gamebuds-fw.psAq/sdk log -1 --format=%h
+    versao_re: \w+
+    nos: {vm1: {}}
+  - nome: imagens-docker
+    origem: docker:varias
+    usa: corvo-nfse (postgres, redis, seaweedfs, mailpit e as imagens montadas aqui)
+    politica: so_avisa
+    como: manual
+    motivo: serviço no ar com banco; só com cópia do banco e hora marcada pelo dono
+    versao_cmd: sudo -n docker images --format '{{.Repository}}:{{.Tag}}' | tr '\n' ' '
+    versao_re: .+
+    nos: {vm3: {}}
+
   # ── já cuidados por outra rotina nossa ──
   - nome: claude-code
     origem: npm:@anthropic-ai/claude-code
@@ -436,5 +535,8 @@ repos_do_dono:
   - {nome: sessoes, ramo: main, nos: {vm1: ~/sessoes, vm2: ~/sessoes}}
   - {nome: Bond, ramo: seguranca/p0-fixes, nos: {vm1: ~/likers-sync}}
   - {nome: edicao-de-videos, ramo: main, nos: {vm1: ~/edicao-de-videos, vm2: ~/edicao-de-videos}}
+  - {nome: atena-dev, ramo: main, nos: {vm2: ~/atena-dev}}
+  - {nome: atena-alexa, ramo: main, nos: {vm2: ~/atena-alexa}}
+  - {nome: gitnexus, ramo: main, nos: {vm2: ~/vault}}    # repositório nosso, apesar do nome da pasta
   - {nome: AIDEA, ramo: main, nos: {vm3: ~/AIDEA}}
   - {nome: AICOACH, ramo: main, nos: {vm3: ~/AICOACH}}

@@ -477,6 +477,22 @@ slos:
     runbook: 'catálogo §14: garantir_obs_iterj_mgs falhou todo dia por meses; a linha certa começa por `cd /home/ubuntu/JFN && `'
     remediar: 'corrigir a linha no crontab do nó (o rótulo `linhas` diz qual); simular com env -i HOME=… sh -c "<linha>"'
     origem: [novo-20261215-varredura-catalogo]
+  reinicio_pendente:
+    sensor: so.reinicio_pendente_dias
+    descricao: dias que o nó espera reinício (kernel ou libc novos instalados e não carregados)
+    unidade: dias
+    sentido: max
+    saudavel: 14
+    pior: DEGRADADO
+    janela_s: 7200
+    escopo: maquina
+    nos: [vm1, vm2, vm3]
+    dono: fluxo
+    severidade: media
+    fonte: /var/run/reboot-required + ~/.claude/.jfn_reinicio_pendente
+    runbook: 'conferir a saída de reiniciar_<nó> (adiado_sessao_em_uso, adiado_fora_da_janela); na VM-3 o dono marca a hora'
+    remediar: 'na VM-1/VM-2 fechar ou deixar ociosas as sessões do Claude para a rodada da madrugada; na VM-3 combinar a hora com o dono'
+    origem: [dono-29-12-atualizar-tudo]
   # ── dados, IA e custo (VM-1: compliance.db, llm_trace.db, conferencia_opus.db moram lá) ───────────────────────
   frescor_fontes:
     sensor: frescor.fontes_atrasadas

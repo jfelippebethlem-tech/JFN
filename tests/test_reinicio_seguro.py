@@ -8,10 +8,12 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "reinicio_seguro.sh"
 
 
-def _decide(tmp_path, hora, marca=True, conversa_ha_s=None):
+def _decide(tmp_path, hora, marca=True, conversa_ha_s=None, pendente_ha_dias=0, registro="true", args=()):
     m = tmp_path / "reboot-required"
     if marca:
         m.write_text("")
+        t0 = time.time() - pendente_ha_dias * 86400
+        os.utime(m, (t0, t0))
     proj = tmp_path / "projects" / "p"
     proj.mkdir(parents=True, exist_ok=True)
     if conversa_ha_s is not None:
@@ -19,8 +21,9 @@ def _decide(tmp_path, hora, marca=True, conversa_ha_s=None):
         f.write_text("{}")
         t = time.time() - conversa_ha_s
         os.utime(f, (t, t))
-    env = dict(os.environ, JFN_MARCA_REINICIO=str(m), JFN_HORA=hora, JFN_PROJETOS_CLAUDE=str(tmp_path / "projects"))
-    return subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, check=True).stdout.strip()
+    env = dict(os.environ, JFN_MARCA_REINICIO=str(m), JFN_HORA=hora, JFN_PROJETOS_CLAUDE=str(tmp_path / "projects"),
+               JFN_PENDENTE_DESDE=str(tmp_path / "desde"), JFN_BOOT=str(tmp_path / "boot"), JFN_REGISTRAR=registro)
+    return subprocess.run(["bash", str(SCRIPT), *args], env=env, capture_output=True, text=True, check=True).stdout.strip()
 
 
 def test_sem_marca_do_kernel_nao_reinicia(tmp_path):
@@ -38,3 +41,29 @@ def test_sessao_ativa_adia_mesmo_na_janela(tmp_path):
 
 def test_madrugada_sem_sessao_ativa_reinicia(tmp_path):
     assert _decide(tmp_path, "04", conversa_ha_s=7200) == "agendado_+2min"
+
+
+def test_pendente_ha_mais_de_14_dias_nao_adia_por_conversa_gravada(tmp_path):
+    assert _decide(tmp_path, "04", conversa_ha_s=60, pendente_ha_dias=15) == "agendado_+2min"
+
+
+def test_sessao_em_uso_ou_sem_retomada_nunca_cai(tmp_path):
+    assert _decide(tmp_path, "04", pendente_ha_dias=40, registro="false") == "adiado_sessao_em_uso"
+
+
+def test_desde_quando_nao_zera_quando_a_marca_e_regravada(tmp_path):
+    assert _decide(tmp_path, "12", pendente_ha_dias=20, args=("--marcar",)) == "pendente"
+    assert _decide(tmp_path, "04", conversa_ha_s=60, pendente_ha_dias=0) == "agendado_+2min"
+
+
+def test_janela_usa_a_hora_de_brasilia_mesmo_na_maquina_em_utc(tmp_path):
+    """27/12/2026: a VM-2 (UTC) rodou às 04h30 de Brasília, leu 07h e adiou."""
+    falso = tmp_path / "bin" / "date"
+    falso.parent.mkdir()
+    falso.write_text('#!/bin/sh\n[ "$1" = +%H ] && { [ "$TZ" = America/Sao_Paulo ] && echo 04 || echo 07; exit; }\nexec /bin/date "$@"\n')
+    falso.chmod(0o755)
+    (tmp_path / "m").write_text("")
+    env = {"PATH": f"{falso.parent}:/usr/bin:/bin", "HOME": str(tmp_path), "TZ": "UTC", "JFN_REGISTRAR": "true",
+           "JFN_MARCA_REINICIO": str(tmp_path / "m")}
+    r = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, check=True)
+    assert r.stdout.strip() == "agendado_+2min"
