@@ -1476,7 +1476,7 @@ rotinas:
     estagio: E1
     descricao: 'PNCP: processo e datas de cada compra do Estado e da Prefeitura do Rio; depois pede a leitura dos autos dos certames que temos no acervo'
     passos:
-    - ['{py}', -m, tools.pncp_datas_certame]
+    - ['{py}', -m, tools.pncp_datas_certame, --limite, '1500']     # 29/12: sem teto, com o PNCP lento, estourava as 2 h e nunca chegava ao pedido
     - ['{py}', -m, compliance_agent.editais.julgamento_sei, pedir]
     nota: 'F13, 25/12/2026: a coleta de datas existia sem rotina desde 6/12. 1 pedido por segundo; a primeira passada tem 2.620 compras.'
     timeout_s: 7200

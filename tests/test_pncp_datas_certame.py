@@ -89,3 +89,15 @@ def test_429_espera_e_pede_de_novo():
             return fila.pop(0)
     assert P.buscar("42498600000171-1-000081/2024", _Fila(), esperas.append) == (200, {"processo": "SEI-1"})
     assert esperas == [15.0, 30.0]
+
+
+def test_certame_sem_resultado_publicado_tambem_e_pedido_e_vai_na_frente():
+    """29/12/2026: 860 certames do Estado e da Prefeitura sem resultado no PNCP nunca eram pedidos."""
+    con = sqlite3.connect(":memory:")
+    con.execute(P.DDL)
+    con.execute("CREATE TABLE pncp_resultado (certame, orgao_cnpj, orgao_nome, unidade_nome, municipio)")
+    con.execute("INSERT INTO pncp_resultado VALUES ('42498600000171-1-000002/2024','42498600000171','ESTADO DO RIO DE JANEIRO','','')")
+    con.execute("CREATE TABLE certame_indice (certame, faixa)")
+    con.executemany("INSERT INTO certame_indice VALUES (?,?)", [("42498600000171-1-000900/2025", "INDETERMINADO"), ("00394502000144-1-000001/2025", "BAIXO")])
+    lista = P.pendentes(con)
+    assert lista[0] == "42498600000171-1-000900/2025" and "00394502000144-1-000001/2025" not in lista

@@ -57,7 +57,8 @@ def linha(certame: str, http: int, d: dict | None) -> tuple:
 
 def pendentes(con: sqlite3.Connection) -> list[str]:
     """Estado inteiro (Executivo, Assembleia, Tribunais, MP…) antes da Prefeitura do Rio: até 25/12/2026 só o CNPJ do Executivo entrava,
-    e nenhuma rotina rodava isto desde 6/12."""
+    e nenhuma rotina rodava isto desde 6/12. 29/12/2026: a lista saía só de `pncp_resultado`; os 860 certames SEM resultado publicado (os que o
+    índice deixa INDETERMINADO) nunca eram pedidos, e sem o processo os autos deles não eram lidos. Vão na frente: são os que não têm nada."""
     from compliance_agent.collectors.pncp_resultados import certames_das_esferas
     feitos = {r[0] for r in con.execute("SELECT certame FROM pncp_certame_datas WHERE estado IN ('ok', 'ausente')")}
     fabrica, con.row_factory = con.row_factory, sqlite3.Row
@@ -65,7 +66,11 @@ def pendentes(con: sqlite3.Connection) -> list[str]:
         por_esfera = [sorted(certames_das_esferas(con, {e}) or ()) for e in ("estado", "prefeitura")]
     finally:
         con.row_factory = fabrica
-    return [c for lista in por_esfera for c in lista if c not in feitos and partes(c)]
+    try:
+        sem_nota = [r[0] for r in con.execute("SELECT certame FROM certame_indice WHERE faixa = 'INDETERMINADO' ORDER BY certame")]
+    except sqlite3.OperationalError:            # base sem o índice ainda
+        sem_nota = []
+    return [c for c in dict.fromkeys([*sem_nota, *(c for lista in por_esfera for c in lista)]) if c not in feitos and partes(c)]
 
 
 def buscar(certame: str, sessao=requests, espera=time.sleep) -> tuple[int, dict | None]:
