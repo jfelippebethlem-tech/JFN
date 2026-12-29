@@ -20,12 +20,17 @@ JANELA_MIN = 15
 FILA_MIN = 1000
 # {tipo: feitos em 15 min abaixo dos quais, com fila, a produção parou}: cerca de um quarto do ritmo de 28/12/2026
 MINIMO = {"texto": 300, "ocr": 8, "confirmar_ocr": 10}
+# 29/12/2026: com documentos de 60 páginas o OCR dobrou de ritmo (4.300 páginas por hora) e o alarme abriu por «7 prontos».
+# Poucos documentos só é parada se também houver poucas páginas
+MINIMO_PAGINAS = {"ocr": 250, "confirmar_ocr": 100}
 SEM_CORRENTE_MIN = 12
 
 _SQL = """
 SELECT t.tipo,
   (SELECT count(*) FROM (SELECT 1 FROM jobs WHERE tipo = t.tipo AND estado = 'fila' AND disponivel_em <= now() LIMIT %(teto)s) x),
   (SELECT count(*) FROM jobs WHERE tipo = t.tipo AND estado = 'feito' AND concluido_em > now() - make_interval(mins => %(janela)s)),
+  (SELECT coalesce(sum((efeito->>'rasterizacoes_distintas')::int), 0) FROM jobs
+    WHERE tipo = t.tipo AND estado = 'feito' AND concluido_em > now() - make_interval(mins => %(janela)s)),
   EXISTS (SELECT 1 FROM jobs WHERE tipo = 'legado:' || t.tipo || '_corrente_itcampo' AND estado = 'reservado'),
   (SELECT extract(epoch FROM now() - max(concluido_em)) / 60 FROM jobs
     WHERE tipo = 'legado:' || t.tipo || '_corrente_itcampo' AND estado = 'feito'),
@@ -39,14 +44,15 @@ def avaliar(linhas: list[tuple], itcampo_vivo: bool) -> dict[str, str]:
     out = {}
     if not itcampo_vivo:
         return out
-    for tipo, prontos, feitos, rodando, fim_min, espera in linhas:
+    for tipo, prontos, feitos, paginas, rodando, fim_min, espera in linhas:
         if prontos < FILA_MIN:
             continue
         if not rodando and (fim_min is None or fim_min > SEM_CORRENTE_MIN):
             ha = "nunca rodou" if fim_min is None else f"parada há {fim_min:.0f} min"
             out[f"corrente:{tipo}"] = f"corrente de {tipo} {ha}, com fila" + (f"; espera: {espera[:100]}" if espera else "")
-        if feitos < MINIMO[tipo]:
-            out[f"ritmo:{tipo}"] = f"{tipo}: {feitos} prontos em {JANELA_MIN} min, com fila (mínimo {MINIMO[tipo]})"
+        if feitos < MINIMO[tipo] and paginas < MINIMO_PAGINAS.get(tipo, 1):
+            out[f"ritmo:{tipo}"] = (f"{tipo}: {feitos} prontos em {JANELA_MIN} min, com fila (mínimo {MINIMO[tipo]}"
+                                    + (f" ou {MINIMO_PAGINAS[tipo]} páginas; foram {paginas})" if tipo in MINIMO_PAGINAS else ")"))
     return out
 
 
