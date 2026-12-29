@@ -25,6 +25,7 @@ def test_fecha_de_uma_vez_so_o_que_o_indice_confirma_e_ninguem_tem(lote, monkeyp
     (p1, s1, _), (p2, s2, _), (p3, s3, _) = lote.arqs
     lote.pedir(p1, s1, "sei:a", arquivo=None)
     lote.pedir(p2, s2, "sei:b", arquivo=None)
+    lote.cap.execute("DELETE FROM binario_onde WHERE sha256 = %s", (s3,))     # o E4 registra a cópia daqui
     BO.registrar(lote.cap, s3, "vm2", "/home/ubuntu/x/3.pdf", "teste", 1)
     lote.pedir(p3, s3, "sei:c", arquivo=None, nos=["itcampo", "vm2"])     # outro nó ainda tem o original
     lote.pedir(p3, "f" * 64, "sei:d", arquivo=None)                       # conteúdo que o índice não conhece
