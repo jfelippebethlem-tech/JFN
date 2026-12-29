@@ -428,6 +428,7 @@ _DESFECHO_ITEM = {"Deserto": "DESERTA", "Fracassado": "FRACASSADA", "Anulado/Rev
 _SEM_DISPUTA = (MODALIDADE_DISPENSA, MODALIDADE_INEXIGIBILIDADE, MODALIDADE_CREDENCIAMENTO)
 _AUTOS = {"sem_processo": "o PNCP não informa processo SEI legível",
           "fora_do_acervo": "o processo não está no acervo",
+          "sem_peca_publica": "o processo está no acervo sem nenhuma peça marcada como pública",
           "processo_de_varios_certames": "o processo reúne mais de uma compra no PNCP, e a leitura não escolhe uma por palpite",
           "sem_texto": "peças no acervo ainda sem texto (fila de texto/OCR)",
           "aguardando_leitura": "peças com texto aguardando a leitura do julgamento",

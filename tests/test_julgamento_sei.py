@@ -90,14 +90,14 @@ def test_estado_dos_autos_diz_onde_o_certame_parou():
     con.execute("CREATE TABLE certame_julgamento (certame, processo_sei)")
     p = "SEI-080002/00000{}/2025"
     con.executemany("INSERT INTO pncp_certame_datas VALUES (?,?,'ok')", [
-        ("sem", None), ("fora", p.format(1)), ("cru", p.format(2)), ("lido", p.format(3)), ("d1", p.format(4)), ("d2", p.format(4))])
+        ("sem", None), ("fora", p.format(1)), ("cru", p.format(2)), ("lido", p.format(3)), ("d1", p.format(4)), ("d2", p.format(4)), ("nulo", p.format(5))])
     k = "080002/00000{}/2025"
-    pg = _PGAutos(documentos=[(k.format(2), 10), (k.format(3), 5), (k.format(4), 7)], transformacao=[(k.format(3), 5)],
+    pg = _PGAutos(documentos=[(k.format(2), 10), (k.format(3), 5), (k.format(4), 7), (k.format(5), 0)], transformacao=[(k.format(3), 5)],
                   julgamento_sei=[(k.format(3), J.VERSAO, False)])
     J.estado_dos_autos(con, pg)
     assert dict(con.execute("SELECT certame, estado FROM certame_autos")) == {
         "sem": "sem_processo", "fora": "fora_do_acervo", "cru": "sem_texto", "lido": "lido_sem_julgamento",
-        "d1": "processo_de_varios_certames", "d2": "processo_de_varios_certames"}
+        "d1": "processo_de_varios_certames", "d2": "processo_de_varios_certames", "nulo": "sem_peca_publica"}
 
 
 def test_numero_com_letra_ou_barra_dupla_tambem_acha_o_certame():

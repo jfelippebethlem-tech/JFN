@@ -146,8 +146,9 @@ def estado_dos_autos(con, pg) -> int:
     procs = {c: (a.canonica if (a := analisar(bruto)) else None)
              for c, bruto in con.execute("SELECT certame, processo FROM pncp_certame_datas WHERE estado = 'ok'")}
     lista = sorted({p for p in procs.values() if p})
-    pecas = dict(pg.execute("SELECT processo, count(DISTINCT doc_id) FROM documentos WHERE processo = ANY(%s) AND NOT restrito "
-                            "GROUP BY 1", (lista,)).fetchall())
+    # `restrito` NULO existe (270006/002397/2024, 209 peças): o processo está no acervo, só não há peça marcada como pública
+    pecas = dict(pg.execute("SELECT processo, count(DISTINCT doc_id) FILTER (WHERE NOT restrito) FROM documentos WHERE processo = "
+                            "ANY(%s) GROUP BY 1", (lista,)).fetchall())
     texto = dict(pg.execute("SELECT processo, count(DISTINCT doc_id) FROM transformacao WHERE processo = ANY(%s) AND tipo IN "
                             "('texto_nativo', 'ocr') GROUP BY 1", (lista,)).fetchall())
     lidos = {p: (v, bool(r)) for p, v, r in pg.execute(
@@ -156,8 +157,10 @@ def estado_dos_autos(con, pg) -> int:
     for c, p in procs.items():
         if not p:
             estado = "sem_processo"
-        elif not pecas.get(p):
+        elif p not in pecas:
             estado = "fora_do_acervo"
+        elif not pecas[p]:
+            estado = "sem_peca_publica"
         elif donos.get(p) != c:
             estado = "processo_de_varios_certames"
         elif not texto.get(p):
