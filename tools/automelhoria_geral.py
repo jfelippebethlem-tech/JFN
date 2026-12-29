@@ -762,11 +762,11 @@ def _esteira_itcampo() -> dict | None:
         con = fila.conectar()
         try:
             f, r, d = con.execute(
-                "SELECT count(*) FILTER (WHERE tipo = 'ocr' AND estado = 'fila' AND disponivel_em <= now()), "
-                "count(*) FILTER (WHERE dono = 'itcampo' AND estado = 'reservado'), "
-                "count(*) FILTER (WHERE dono = 'itcampo' AND estado = 'feito' "
-                "AND concluido_em > now() - interval '1 hour') FROM jobs "
-                "WHERE estado IN ('fila', 'reservado') OR concluido_em > now() - interval '1 hour'").fetchone()
+                # três contagens, cada uma no seu índice: juntas liam a fila inteira (133 s com 1,5 milhão na fila)
+                "SELECT (SELECT count(*) FROM jobs WHERE tipo = 'ocr' AND estado = 'fila' AND disponivel_em <= now()), "
+                "(SELECT count(*) FROM jobs WHERE dono = 'itcampo' AND estado = 'reservado'), "
+                "(SELECT count(*) FROM jobs WHERE dono = 'itcampo' AND estado = 'feito' "
+                "AND concluido_em > now() - interval '1 hour')").fetchone()
         finally:
             con.close()
     except (psycopg.Error, OSError, RuntimeError, KeyError):    # PG fora / sem DSN: o sensor está cego, não «tudo ok»

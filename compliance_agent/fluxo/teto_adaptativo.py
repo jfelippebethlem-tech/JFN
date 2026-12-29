@@ -69,7 +69,10 @@ def medir(con, janela_s: int = JANELA_S) -> dict:
         "AND concluido_em > now() - make_interval(secs => %s)", (list(TIPOS), janela_s)).fetchone()[0]
     falhas = [r[0] for r in con.execute(
         "SELECT erro_resumo FROM jobs WHERE tipo = ANY(%s) AND estado NOT IN ('feito', 'reservado') AND erro_resumo IS NOT NULL "
-        "AND coalesce(concluido_em, iniciado_em) > now() - make_interval(secs => %s)", (list(TIPOS), janela_s))]
+        "AND coalesce(concluido_em, iniciado_em) > now() - make_interval(secs => %s) "
+        # a mesma janela na expressão do índice `jobs_erro_quando_ix` (017): sem ela, lia a tabela inteira (86 s)
+        "AND coalesce(concluido_em, iniciado_em, criado_em) > now() - make_interval(secs => %s)",
+        (list(TIPOS), janela_s, janela_s))]
     erros = sum(1 for e in falhas if e_erro_de_conexao(e))
     return {"n": feitos + erros, "feitos": feitos, "erros": erros, "janela_s": janela_s}
 

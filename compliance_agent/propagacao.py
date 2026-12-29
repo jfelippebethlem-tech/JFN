@@ -1016,8 +1016,9 @@ def ponte_fluxo(cfg: dict | None = None, db: Path | None = None, con_fluxo=None)
 _APOSENTADO_S = 86400     # sem ciclo há mais de um dia = quem recalcula é a esteira (fluxo), não este despachante
 
 _SQL_ESTEIRA = """
-SELECT DISTINCT ON (tipo) substr(tipo, 8), estado, coalesce(concluido_em, iniciado_em), disponivel_em, erro_resumo, recursos
-FROM fluxo.jobs WHERE tipo = ANY(%s) ORDER BY tipo, criado_em DESC, id DESC"""
+SELECT substr(t.tipo, 8), j.estado, coalesce(j.concluido_em, j.iniciado_em), j.disponivel_em, j.erro_resumo, j.recursos
+FROM unnest(%s::text[]) t(tipo) CROSS JOIN LATERAL (
+    SELECT * FROM fluxo.jobs WHERE tipo = t.tipo ORDER BY criado_em DESC, id DESC LIMIT 1) j"""
 
 
 def _ler_esteira(ids: list[str]) -> dict[str, dict]:

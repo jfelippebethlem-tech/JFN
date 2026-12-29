@@ -569,16 +569,17 @@ def api_eval_lift():
 
 
 def _agenda_fluxo() -> list[dict]:
-    """Agenda do fluxo (PG) + o último job de cada tipo (DISTINCT ON numa varredura só: 1,2 s; o LATERAL por
-    linha levava 50 s sem índice em `tipo`)."""
+    """Agenda do fluxo (PG) + o último job de cada tipo (um por tipo pelo índice `jobs_tipo_criado_ix`;
+    a varredura única passou a 149 s com 3,3 milhões de jobs)."""
     from compliance_agent.fluxo import fila
     c = fila.conectar()
     try:
         ag = c.execute("SELECT id, cron_expr, proximo, tipo_job, ativo, dono, payload FROM fluxo.agenda "
                        "ORDER BY ativo DESC, proximo").fetchall()
         ult = {t: (e, q) for t, e, q in c.execute(
-            "SELECT DISTINCT ON (tipo) tipo, estado, criado_em FROM fluxo.jobs "
-            "WHERE tipo IN (SELECT tipo_job FROM fluxo.agenda) ORDER BY tipo, criado_em DESC").fetchall()}
+            "SELECT t.tipo_job, j.estado, j.criado_em FROM (SELECT DISTINCT tipo_job FROM fluxo.agenda) t "
+            "CROSS JOIN LATERAL (SELECT estado, criado_em FROM fluxo.jobs WHERE tipo = t.tipo_job "
+            "ORDER BY criado_em DESC, id DESC LIMIT 1) j").fetchall()}
     finally:
         c.close()
     out = []
