@@ -1,0 +1,88 @@
+# -*- coding: utf-8 -*-
+"""Pulso das filas: a cada 5 minutos compara o que espera com o que saiu, para pegar o que PARA sem dar erro.
+
+28/12/2026 (dono: «Por que todos os erros nao sao avisados de imediato a voce?»): a placa parou três vezes na mesma noite e nenhum
+trabalho falhou. O sensor de ritmo roda de 3 em 3 horas sobre a média de 2 horas, e a parada de minutos sumia na média.
+
+`data/pulso.json` guarda o que está aberto agora e desde quando; `data/pulso.log` ganha uma linha só quando algo abre ou fecha.
+
+    python -m tools.pulso
+"""
+from __future__ import annotations
+
+import json
+import sys
+from datetime import datetime
+from pathlib import Path
+
+DATA = Path(__file__).resolve().parents[1] / "data"
+JANELA_MIN = 15
+FILA_MIN = 1000
+# {tipo: feitos em 15 min abaixo dos quais, com fila, a produção parou}: cerca de um quarto do ritmo de 28/12/2026
+MINIMO = {"texto": 300, "ocr": 8, "confirmar_ocr": 10}
+SEM_CORRENTE_MIN = 12
+
+_SQL = """
+SELECT t.tipo,
+  (SELECT count(*) FROM (SELECT 1 FROM jobs WHERE tipo = t.tipo AND estado = 'fila' AND disponivel_em <= now() LIMIT %(teto)s) x),
+  (SELECT count(*) FROM jobs WHERE tipo = t.tipo AND estado = 'feito' AND concluido_em > now() - make_interval(mins => %(janela)s)),
+  EXISTS (SELECT 1 FROM jobs WHERE tipo = 'legado:' || t.tipo || '_corrente_itcampo' AND estado = 'reservado'),
+  (SELECT extract(epoch FROM now() - max(concluido_em)) / 60 FROM jobs
+    WHERE tipo = 'legado:' || t.tipo || '_corrente_itcampo' AND estado = 'feito'),
+  (SELECT erro_resumo FROM jobs WHERE tipo = 'legado:' || t.tipo || '_corrente_itcampo' AND estado = 'fila'
+    ORDER BY criado_em DESC LIMIT 1)
+FROM unnest(%(tipos)s::text[]) t(tipo)"""
+
+
+def avaliar(linhas: list[tuple], itcampo_vivo: bool) -> dict[str, str]:
+    """{chave: o que está errado}. Puro. Máquina desligada não é defeito; fila pequena também não."""
+    out = {}
+    if not itcampo_vivo:
+        return out
+    for tipo, prontos, feitos, rodando, fim_min, espera in linhas:
+        if prontos < FILA_MIN:
+            continue
+        if not rodando and (fim_min is None or fim_min > SEM_CORRENTE_MIN):
+            ha = "nunca rodou" if fim_min is None else f"parada há {fim_min:.0f} min"
+            out[f"corrente:{tipo}"] = f"corrente de {tipo} {ha}, com fila" + (f"; espera: {espera[:100]}" if espera else "")
+        if feitos < MINIMO[tipo]:
+            out[f"ritmo:{tipo}"] = f"{tipo}: {feitos} prontos em {JANELA_MIN} min, com fila (mínimo {MINIMO[tipo]})"
+    return out
+
+
+def mudancas(antes: dict, agora: dict[str, str], hora: str) -> tuple[dict, list[str]]:
+    """(estado novo, linhas do registro): só o que abriu ou fechou."""
+    novo = {k: {"desde": antes.get(k, {}).get("desde", hora), "que": v} for k, v in agora.items()}
+    abriu = [f"{hora} ABRIU {k} — {v}" for k, v in agora.items() if k not in antes]
+    fechou = [f"{hora} FECHOU {k} (aberto desde {v['desde']})" for k, v in antes.items() if k not in agora]
+    return novo, abriu + fechou
+
+
+def ler() -> dict:
+    try:
+        return json.loads((DATA / "pulso.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def main() -> int:
+    from compliance_agent.fluxo import fila
+    con = fila.conectar()
+    try:
+        vivo = con.execute("SELECT heartbeat_em > now() - interval '10 minutes' FROM nos WHERE no = 'itcampo'").fetchone()
+        linhas = con.execute(_SQL, {"teto": FILA_MIN, "janela": JANELA_MIN, "tipos": list(MINIMO)}).fetchall()
+    finally:
+        con.close()
+    novo, registro = mudancas(ler(), avaliar(linhas, bool(vivo and vivo[0])), f"{datetime.now():%F %T}")
+    tmp = DATA / "pulso.json.tmp"
+    tmp.write_text(json.dumps(novo, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(DATA / "pulso.json")
+    if registro:
+        with (DATA / "pulso.log").open("a", encoding="utf-8") as f:
+            f.write("\n".join(registro) + "\n")
+    print(json.dumps({"abertos": len(novo), "mudancas": registro}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -36,10 +36,15 @@ PAUSA = 10         # segundos
 # do nó inteiro parado. Os dois limites acima são o piso: esperar vale enquanto custar menos que a última troca.
 # 28/12/2026, medido: 10 trocas em 17 lotes, 119 de 213 s só relendo pesos (20 GB do disco em 6 min), com 3,4 GB livres na placa.
 FOLGA = 700 << 20      # bytes livres que sobram na placa depois de carregar o segundo modelo
+TRABALHO = 500 << 20   # o que uma passada de `LOTE_PX` pede além dos pesos
 SOZINHO = 600          # segundos com um modelo só depois de faltar memória com os dois
 PRAZO_CLIENTE = 300    # segundos: o `timeout` do pedido em `ocr_recorte.LeitorVLM._pedir`
 TURNO = 10         # segundos: até aqui, lotes prontos seguem na mesma vez da placa (cada vez espera as páginas em curso)
 LOTE = 16          # um a um a fila parou (24/12/2026): 3 s por recorte e todo documento esperando a vez; em lote, 0,8 s
+LOTE_PRESO = 120       # segundos: lote normal leva até 15, com a carga do modelo até 60; preso, o processo sai e o systemd religa
+LOTE_PX = 2_500_000   # pixels por passada. 28/12/2026: 16 recortes grandes (8 Mpx) faziam o GLM reservar 5,9 GB; com o leitor de
+                      # páginas passava dos 8, a placa ia à memória do computador e um lote levava mais de 4 minutos, sem erro
+TETO_PLACA = 4_600 << 20     # teto duro deste servidor: passar dele vira «out of memory», que `_um_lote` trata, e não lentidão
 
 
 def motores(raiz: Path = RAIZ) -> dict[str, str]:
@@ -71,6 +76,7 @@ class Placa:
         self._vez, self._quem = vez, threading.Lock()                            # a vez na placa; uma thread a pede
         self._fila: list[_Pedido] = []
         self._porta = threading.Lock()               # protege só a fila
+        self._em_curso: float | None = None          # quando começou o lote que está na placa
         self.conta = {"lotes": 0, "imagens": 0, "pedidos": 0, "trocas": 0, "segundos": 0.0, "segundos_troca": 0.0}
 
     def ler(self, nome: str, dados: list[bytes]) -> list[str]:
@@ -99,6 +105,9 @@ class Placa:
                 leu = True
                 if self._relogio() - t0 >= TURNO or not self._fila:
                     return True
+
+    def preso(self) -> bool:
+        return (t0 := self._em_curso) is not None and self._relogio() - t0 > LOTE_PRESO
 
     def pausa(self) -> float:
         return max(PAUSA, self._custo)
@@ -133,7 +142,7 @@ class Placa:
     def _um_lote(self) -> bool:
         if not (lote := self._escolher()):
             return False
-        t0 = self._relogio()
+        t0 = self._em_curso = self._relogio()
         try:
             self._usar(lote[0].nome)
             dados = [d for p in lote for d in p.dados]
@@ -160,7 +169,7 @@ class Placa:
                     except Exception as e1:          # noqa: BLE001
                         p.erro = e1
         finally:
-            self._uso = self._relogio()
+            self._uso, self._em_curso = self._relogio(), None
             self.conta["lotes"] += 1
             self.conta["pedidos"] += len(lote)
             self.conta["imagens"] += sum(len(p.dados) for p in lote)
@@ -208,7 +217,8 @@ def esvaziar_placa() -> None:
 def cabe_na_placa(nome: str, raiz: Path = RAIZ) -> bool:
     import torch
     livre, _ = torch.cuda.mem_get_info()
-    return livre >= sum(a.stat().st_size for a in (raiz / nome).resolve().glob("*.safetensors")) + FOLGA
+    peso = sum(a.stat().st_size for a in (raiz / nome).resolve().glob("*.safetensors"))
+    return livre >= peso + FOLGA and torch.cuda.memory_allocated() + peso + TRABALHO <= TETO_PLACA
 
 
 def devolver_memoria() -> None:
@@ -219,8 +229,20 @@ def devolver_memoria() -> None:
         trim(0)
 
 
+def partes(pixels: list[int], teto: int = LOTE_PX) -> list[tuple[int, int]]:
+    """Fatias [a, b) seguidas, cada uma até `teto` pixels; a imagem maior que o teto vai sozinha."""
+    out, a, soma = [], 0, 0
+    for i, n in enumerate(pixels):
+        if i > a and soma + n > teto:
+            out.append((a, i))
+            a, soma = i, 0
+        soma += n
+    return [*out, (a, len(pixels))] if pixels else []
+
+
 def carregar(nome: str, pasta: str | None = None):
     import torch
+    torch.cuda.set_per_process_memory_fraction(min(1.0, TETO_PLACA / torch.cuda.get_device_properties(0).total_memory))
     from PIL import Image
     from transformers import AutoModelForImageTextToText, AutoProcessor
     pasta = pasta or str((RAIZ / nome).resolve())
@@ -230,10 +252,21 @@ def carregar(nome: str, pasta: str | None = None):
     proc.tokenizer.padding_side = "left"          # em lote, o texto gerado começa no mesmo ponto para todos
 
     def ler(dados: list[bytes]) -> list[str]:
-        msgs = []
+        ims = []
         for d in dados:
             im = Image.open(io.BytesIO(d)).convert("RGB")
             im.thumbnail((LADO_MAX, LADO_MAX))
+            ims.append(im)
+        textos: list[str] = []
+        for a, b in partes([im.width * im.height for im in ims]):
+            textos += _passada(ims[a:b])
+        if len(ims) > 1 and sum(im.width * im.height for im in ims) > LOTE_PX:
+            esvaziar_placa()                         # a sobra das passadas grandes volta ao leitor de páginas
+        return textos
+
+    def _passada(ims: list) -> list[str]:
+        msgs = []
+        for im in ims:
             msgs.append([{"role": "user", "content": [{"type": "image", "image": im}, {"type": "text", "text": PEDIDO[nome]}]}])
         ent = proc.apply_chat_template(msgs, add_generation_prompt=True, tokenize=True, return_dict=True,
                                        return_tensors="pt", padding=True).to("cuda")
@@ -294,6 +327,13 @@ def main() -> None:
         def log_message(self, *a):
             pass
 
+    def vigiar() -> None:
+        while not placa.preso():
+            time.sleep(5)
+        print(f"[vlm] lote preso há mais de {LOTE_PRESO} s: saio para o systemd religar", flush=True)
+        os._exit(1)
+
+    threading.Thread(target=vigiar, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", PORTA), H).serve_forever()
 
 

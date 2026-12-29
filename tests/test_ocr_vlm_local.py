@@ -44,6 +44,20 @@ def test_os_dois_modelos_ficam_na_placa_quando_cabem():
     assert p.soltar() is True and p._vivos == {} and p.nome is None
 
 
+def test_lote_preso_e_reconhecido_e_o_normal_nao():
+    agora, visto = [0.0], []
+    p = S.Placa(lambda n: (lambda ds: visto.append((p.preso(), agora.__setitem__(0, 200.0), p.preso())) or ["x"] * len(ds)), relogio=lambda: agora[0])
+    assert p.preso() is False and p.ler("a", [b"1"]) == ["x"]
+    assert visto[0][0] is False and visto[0][2] is True and p.preso() is False
+
+
+def test_o_lote_e_dividido_por_pixels_sem_perder_nem_trocar_a_ordem():
+    """28/12/2026: 16 recortes grandes de uma vez estouravam a placa e tudo parava por minutos."""
+    assert S.partes([]) == [] and S.partes([10, 10], teto=100) == [(0, 2)]
+    assert S.partes([40, 40, 40, 300, 10], teto=100) == [(0, 2), (2, 3), (3, 4), (4, 5)]
+    assert S.partes([300], teto=100) == [(0, 1)]
+
+
 def test_faltou_memoria_com_os_dois_refaz_com_um_so():
     cargas, agora = [], [0.0]
 

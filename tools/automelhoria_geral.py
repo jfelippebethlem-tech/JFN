@@ -1353,7 +1353,10 @@ def sensor_ritmo() -> list[dict]:
     finally:
         con.close()
     idade = {m: feitas.get(f"legado:indice_central_{m}") for m in indice_central.MAQUINAS}
-    return problemas_ritmo(n, float(pag) / 2, vivas, {m: None if h is None else float(h) for m, h in idade.items()})
+    from tools import pulso
+    abertos = [_p("ritmo", k, v["que"], f"aberto desde {v['desde']} (pulso de 5 em 5 min)", acao_humana="ler data/pulso.log e o log da rotina parada")
+               for k, v in pulso.ler().items()]
+    return abertos + problemas_ritmo(n, float(pag) / 2, vivas, {m: None if h is None else float(h) for m, h in idade.items()})
 
 
 # ROTINA MORTA (16/12/2026): o `sensor_motor` só vê as últimas 24 h — o job AGRUPADO de uma rotina por evento que foi à
