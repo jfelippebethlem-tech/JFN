@@ -189,6 +189,7 @@ def _orgaos_do_nome(con, nome_norm: str) -> dict:
         d["tipos_folha"] = {r["tipo_folha"] for r in prefs if r["tipo_folha"]}
         comps = sorted({r["competencia"] for r in prefs})
         d["folha_desde"], d["folha_ate"] = comps[0], comps[-1]  # tenure aprox. (faixa na folha)
+        d["folha_meses"] = set(comps)
         if d["poder"]:
             d["poder"] = "Câmara + Prefeitura"
             d["orgao"] = f"{d['orgao']} | {pref_org}"
@@ -266,8 +267,9 @@ def analisar() -> dict:
             continue  # nome do alvo que é só sócio de fornecedor (não servidor) → outro relatório
 
         # ── FAIRNESS: janelas de VÍNCULO PÚBLICO e só benefício recebido DENTRO delas ──────────
-        # Câmara: do ingresso (data1) até hoje (está no quadro atual = ativo). Prefeitura: faixa de
-        # presença na folha (se sai antes da última folha, o vínculo terminou ali). Benefício fora de
+        # Câmara: do ingresso (data1) até hoje (está no quadro atual = ativo). Prefeitura: SÓ os meses
+        # em que o nome está na folha (29/12/2026: a faixa primeira→última contava o intervalo entre
+        # saída e readmissão, e os meses depois da última folha). Benefício fora de
         # toda janela = pessoa estava ENTRE empregos → NÃO é irregularidade (não flagra).
         janelas, vinculos = [], []
         iy = _ingresso_ym(info["ingresso"])
@@ -277,14 +279,12 @@ def analisar() -> dict:
             vinculos.append(f"Câmara: {info['ingresso'] or _comp_legivel(lo)}→atual")
         if info["folha_desde"]:
             pref_ativo = (not ultima_folha) or (info["folha_ate"] >= ultima_folha)
-            hi = ultima if pref_ativo else info["folha_ate"]
-            janelas.append((info["folha_desde"], hi))
             vinculos.append(f"Prefeitura: {_comp_legivel(info['folha_desde'])}→"
                             f"{'atual' if pref_ativo else _comp_legivel(info['folha_ate'])}")
         # filtra os meses de cada programa às janelas de vínculo
         prog_ok = {}
         for ben, meses in prog_meses.items():
-            dentro = {m for m in meses if any(lo <= m <= hi for lo, hi in janelas)}
+            dentro = {m for m in meses if m in info.get("folha_meses", ()) or any(lo <= m <= hi for lo, hi in janelas)}
             if dentro:
                 prog_ok[ben] = dentro
         if not prog_ok:              # recebeu só FORA de qualquer vínculo → não flagra (fairness)
@@ -447,6 +447,9 @@ def analisar() -> dict:
         "n_bf": sum(1 for x in registros if _tem(x, "Bolsa")),
         "n_ab": sum(1 for x in registros if _tem(x, "Brasil")),
         "n_ae": sum(1 for x in registros if _tem(x, "Emergencial")),
+        "n_gas": sum(1 for x in registros if _tem(x, "Gás")),
+        # a folha da Prefeitura e a relação da Câmara não publicam CPF: nenhum vínculo é confirmado por documento
+        "n_confirmados_cpf": 0, "n_sem_confirmacao_cpf": len(registros),
         "n_ainda": sum(1 for x in registros if x["ainda_recebe"]),
     }
 

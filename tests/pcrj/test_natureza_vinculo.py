@@ -109,3 +109,27 @@ def test_classificar_indeterminado_nao_vira_nao(con):
             "folha_desde": "202401", "tipos_folha": {"NORMAL"}}
     nat = pb._classificar_vinculo(con, "sicrano desconhecido", info)
     assert nat["eh_nomeado"] is None
+
+
+# ── benefício só conta no MESMO mês em que a pessoa está na folha da Prefeitura ──────
+def test_beneficio_fora_dos_meses_da_folha_nao_conta(tmp_path, monkeypatch):
+    from compliance_agent.pcrj import beneficio_pcrj, db as _db
+    monkeypatch.setattr(_db, "DB_PATH", tmp_path / "pcrj.db")
+    monkeypatch.setattr(_db, "BENEF_DB", tmp_path / "benef.db")
+    _db.inicializar()
+    c = _db.conectar()
+    c.execute("CREATE TABLE IF NOT EXISTS pcrj_folha_pref (nome_norm, nome, matricula, sigla_ua, orgao, tipo_folha, remun_bruta, competencia)")
+    for comp in ("202401", "202601"):                      # saiu e voltou: 2025 fica fora
+        c.execute("INSERT INTO pcrj_folha_pref (nome_norm, nome, matricula, sigla_ua, orgao, tipo_folha, competencia) "
+                  "VALUES ('FULANO', 'Fulano', '1', 'X', 'Órgão', 'NORMAL', ?)", (comp,))
+    c.commit()
+    c.close()
+    b = sqlite3.connect(tmp_path / "benef.db")
+    b.executescript(beneficio_pcrj._SCHEMA)
+    for comp in ("202401", "202506", "202603"):
+        b.execute("INSERT INTO pcrj_beneficio VALUES ('FULANO','Fulano','Bolsa Família','RIO DE JANEIRO','RJ','1','123456',?,'x')", (comp,))
+    b.commit()
+    b.close()
+    r = pb.analisar()
+    assert [(x["n_meses"], x["desde"], x["ate"]) for x in r["registros"]] == [(1, "jan/2024", "jan/2024")]
+    assert (r["n_confirmados_cpf"], r["n_sem_confirmacao_cpf"]) == (0, 1)
