@@ -684,6 +684,22 @@ def cron_sem_cd(texto: str) -> list[str]:
     return culpadas
 
 
+def g_reinicio(ctx: Ctx, marca: str = "/var/run/reboot-required", estado: str | None = None) -> list[Leitura]:
+    """Há quantos dias o nó espera reinício (kernel/libc novos parados no disco). 0 = nada pendente. Desde quando vem
+    de tools/reinicio_seguro.sh (a marca é regravada a cada pacote; sem a anotação, vale a data dela)."""
+    nome, m = "so.reinicio_pendente_dias", Path(marca)
+    if not m.exists():
+        return [Leitura(nome, 0.0)]
+    desde = m.stat().st_mtime
+    try:
+        boot, epoch = Path(estado or Path.home() / ".claude/.jfn_reinicio_pendente").read_text().split()
+        if boot == Path(ctx.proc, "sys/kernel/random/boot_id").read_text().strip():
+            desde = min(desde, float(epoch))
+    except (OSError, ValueError):
+        pass
+    return [Leitura(nome, round(max(0.0, ctx.agora.timestamp() - desde) / 86400, 2))]
+
+
 def g_cron(ctx: Ctx) -> list[Leitura]:
     if not shutil.which("crontab"):
         return [nao_mediu("cron.linhas_sem_cd", "crontab ausente neste nó")]
@@ -1387,6 +1403,7 @@ GRUPOS: dict[str, Grupo] = {
     "wal_pg": Grupo(g_wal_pg, ("wal.pg_arquivo_atraso_s",)),
     "pg_saude": Grupo(g_pg_saude, ("pg.snapshot_mais_velho_s", "pg.fluxo_jobs_mortas_pct")),
     "recarga": Grupo(g_recarga, ("fluxo.recarga_atraso_max_s",), intervalo_s=900),
+    "reinicio": Grupo(g_reinicio, ("so.reinicio_pendente_dias",), intervalo_s=3600),
     "cron": Grupo(g_cron, ("cron.linhas_sem_cd",), intervalo_s=3600),
     "frescor": Grupo(g_frescor, ("frescor.fontes_atrasadas",), intervalo_s=3600),
     "frescor_visoes": Grupo(g_frescor_visoes, ("visoes.atrasadas",)),

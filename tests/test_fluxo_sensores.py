@@ -440,3 +440,16 @@ def test_backup_lido_tambem_do_log_do_motor(tmp_path):
     txt = S.texto_dos_logs(tmp_path, "backup_compliance_cron.log", "backup_compliance")
     assert S.ultimo_backup_compliance(txt) == datetime(2026, 11, 26, 3, 50, 8)
     assert S.texto_dos_logs(tmp_path, "nao_existe.log", "nao_existe") is None
+
+
+def test_reinicio_pendente_conta_desde_a_primeira_vez_vista(tmp_path):
+    """29/12/2026: VM-1 e VM-2 ficaram 11 e 16 dias sem carregar o que já estava instalado, sem aviso."""
+    ctx = S.Ctx.__new__(S.Ctx)
+    ctx.proc, ctx.agora = str(tmp_path), datetime.now(timezone.utc)
+    marca = tmp_path / "reboot-required"
+    assert S.g_reinicio(ctx, str(marca))[0].valor == 0.0
+    marca.write_text("")
+    (tmp_path / "sys/kernel/random").mkdir(parents=True)
+    (tmp_path / "sys/kernel/random/boot_id").write_text("abc\n")
+    (tmp_path / "desde").write_text(f"abc {ctx.agora.timestamp() - 20 * 86400}\n")
+    assert S.g_reinicio(ctx, str(marca), str(tmp_path / "desde"))[0].valor == pytest.approx(20, abs=0.1)

@@ -860,6 +860,36 @@ rotinas:
     nos: [vm1]
     timeout_s: 5700
     efeito: {descricao: 'linha de resultado da atualização (pendentes, restam, versão do Claude, reinício, erros)', log_contem: 'atualizar_no: '}
+  reiniciar_vm1:
+    estagio: E17
+    descricao: 'Todo dia, em vm1: reinício pendente (kernel) — reinicia de madrugada; as sessões do Claude são registradas e reabertas (tools/reinicio_seguro.sh)'
+    comando: ['bash', tools/atualizar_no.sh, vm1, --so-reinicio]
+    agenda:
+    - {cron: '30 5 * * 1-6'}           # depois da cópia do banco (02h40, já terminou às 04h12) e longe da VM-2
+    origem: [dono-29-12-atualizar-tudo]
+    nos: [vm1]
+    timeout_s: 600
+    efeito: {descricao: 'linha de resultado com o estado do reinício', log_contem: 'atualizar_no: '}
+  reiniciar_vm2:
+    estagio: E17
+    descricao: 'Todo dia, em vm2: reinício pendente (kernel) — reinicia de madrugada; as sessões do Claude são registradas e reabertas (tools/reinicio_seguro.sh)'
+    comando: ['bash', tools/atualizar_no.sh, vm2, --so-reinicio]
+    agenda:
+    - {cron: '50 4 * * 1-6'}
+    origem: [dono-29-12-atualizar-tudo]
+    nos: [vm2]
+    timeout_s: 600
+    efeito: {descricao: 'linha de resultado com o estado do reinício', log_contem: 'atualizar_no: '}
+  reiniciar_vm3:
+    estagio: E17
+    descricao: 'Todo dia, em vm3: reinício pendente (kernel) — só anota: o dono marca a hora; sessão do Claude em uso nunca cai (tools/reinicio_seguro.sh)'
+    comando: ['bash', tools/atualizar_no.sh, vm3, --so-reinicio]
+    agenda:
+    - {cron: '50 3 * * 1-6'}
+    origem: [dono-29-12-atualizar-tudo]
+    nos: [vm3]
+    timeout_s: 600
+    efeito: {descricao: 'linha de resultado com o estado do reinício', log_contem: 'atualizar_no: '}
   atualizar_vm3:
     estagio: E17
     descricao: 'Atualização SEMANAL do VM-3: apt (menos docker, postgres e nginx, que servem Aidea, Coach e corvo-nfse), Claude Code e programas de terceiros; não reinicia (o dono marca a hora)'

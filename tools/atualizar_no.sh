@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Atualização SEMANAL de um nó (E17 manter; dono 27/11/2026: «uma vez por semana isso acontecesse sem eu precisar pedir»).
-# Roda NO nó. Uso: tools/atualizar_no.sh <vm1|vm2|vm3|itcampo> [--simular]
-#   1. apt: update + upgrade (não interativo, mantém config local); limpeza do que sobrou
+# Roda NO nó. Uso: tools/atualizar_no.sh <vm1|vm2|vm3|itcampo> [--simular | --so-reinicio]
+#   --so-reinicio (todo dia): não atualiza nada, só reinicia se estiver pendente e der (a semanal costuma acabar depois
+#   das 06h, fora da janela, e o reinício ficava sempre para o domingo seguinte)
+#   1. apt: update + upgrade --with-new-pkgs (entra kernel novo, que pede pacote novo; nada é removido; não interativo, mantém config local); limpeza do que sobrou
 #      (na VM-3, docker, postgres e nginx ficam: são os serviços da Aidea, do Coach e do corvo-nfse no ar)
 #   2. Claude Code (CLI) e os programas de terceiros de config/programas.yaml (graphify, gitnexus, plugins…), com teste e
 #      volta: tools/atualizar_programas.py
@@ -14,6 +16,7 @@
 set -u
 NO="${1:?nó: vm1|vm2|vm3|itcampo}"; MODO="${2:-}"
 SIM=0; [ "$MODO" = "--simular" ] && SIM=1
+SO_REINICIO=0; [ "$MODO" = "--so-reinicio" ] && SO_REINICIO=1
 export DEBIAN_FRONTEND=noninteractive
 if [ "$(id -u)" = "0" ]; then SU=""; else SU="sudo -n"; fi
 USUARIO="${JFN_USUARIO_NO:-$(logname 2>/dev/null || echo "${SUDO_USER:-$USER}")}"
@@ -28,10 +31,11 @@ if [ "$NO" = "vm3" ]; then
   printf 'Package: docker* containerd* runc postgresql* nginx* libnginx*\nPin: release *\nPin-Priority: -1\n' > "$prefs"; chmod 644 "$prefs"
   SEGURAR="-o Dir::Etc::Preferences=$prefs"
 fi
+if [ $SO_REINICIO = 0 ]; then
 $SU apt-get update -qq >/dev/null 2>&1 || erros+=("apt update")
 pend=$(apt list --upgradable 2>/dev/null | grep -vc "^Listing")
 if [ "$pend" -gt 0 ]; then
-  rodar "$SU apt-get $SEGURAR -y -qq -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef upgrade >/dev/null 2>&1" \
+  rodar "$SU apt-get $SEGURAR -y -qq -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef upgrade --with-new-pkgs >/dev/null 2>&1" \
     || erros+=("apt upgrade")
   rodar "$SU apt-get $SEGURAR -y -qq autoremove >/dev/null 2>&1" || true
 fi
@@ -39,7 +43,10 @@ restam=$(apt list --upgradable 2>/dev/null | grep -vc "^Listing")
 
 # 2) Claude Code (do usuário do nó). No it-campo o Claude Code é a instalação do WINDOWS (o `claude` do WSL é
 #    o atalho do npm do Windows): quem atualiza é tools/atualizar_itcampo.sh, do lado Windows.
-if [ "$NO" = "itcampo" ]; then cc_antes="windows"; cc_depois="windows"; else
+else pend=0; restam=0; fi
+
+if [ $SO_REINICIO = 1 ]; then cc_antes="-"; cc_depois="-"
+elif [ "$NO" = "itcampo" ]; then cc_antes="windows"; cc_depois="windows"; else
 cc_antes=$(como_usuario "claude --version 2>/dev/null" | awk '{print $1}')
 rodar "como_usuario 'claude update >/dev/null 2>&1'" || erros+=("claude update")
 cc_depois=$(como_usuario "claude --version 2>/dev/null" | awk '{print $1}')
@@ -49,11 +56,15 @@ RAIZ="$(cd "$(dirname "$0")/.." && pwd)"
 fi
 
 # 3) reinício só quando o kernel pede (nunca no it-campo: o kernel do WSL é do Windows)
+decidir(){ JFN_SIMULAR=$SIM JFN_PROJETOS_CLAUDE="$CASA_NO/.claude/projects" JFN_PENDENTE_DESDE="$CASA_NO/.claude/.jfn_reinicio_pendente" \
+  bash "$(dirname "$0")/reinicio_seguro.sh" "$@"; }
 reinicio="nao_precisa"
-if [ -f /var/run/reboot-required ]; then
-  if [ "$NO" = "itcampo" ]; then reinicio="pendente_windows"
-  elif [ "$NO" = "vm3" ]; then reinicio="pendente_dono"
-  else reinicio=$(JFN_PROJETOS_CLAUDE="$(como_usuario 'echo $HOME')/.claude/projects" bash "$(dirname "$0")/reinicio_seguro.sh"); fi
+if [ "$NO" = "itcampo" ]; then
+  [ -f /var/run/reboot-required ] && reinicio="pendente_windows"
+else
+  CASA_NO=$(como_usuario 'echo $HOME')
+  if [ "$NO" = "vm3" ]; then [ "$(decidir --marcar)" = "pendente" ] && reinicio="pendente_dono"
+  else reinicio=$(decidir); fi
 fi
 
 erros_json=$(printf '%s\n' "${erros[@]:-}" | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()], ensure_ascii=False))')
