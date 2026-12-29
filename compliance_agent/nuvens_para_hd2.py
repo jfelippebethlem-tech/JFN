@@ -79,7 +79,7 @@ def _md5(p: Path) -> str:
     """No HD2 (disco USB, lido ao mesmo tempo por outros trabalhos) um leitor só fazia 0,6 a 0,8 MB/s e oito pedidos seguidos juntos,
     5,3 a 7,7 (28/12/2026)."""
     m, n = hashlib.md5(), p.stat().st_size
-    with open(p, "rb") as f:
+    with A._vez_no_hd(p), open(p, "rb") as f:          # divide as vagas do disco com quem lê os pacotes
         if n <= PEQUENO:
             m.update(f.read())
             return m.hexdigest()
