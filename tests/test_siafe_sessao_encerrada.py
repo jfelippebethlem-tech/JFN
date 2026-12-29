@@ -157,13 +157,22 @@ def test_aviso_da_sefaz_nao_e_login_feito(monkeypatch):
     assert r["ok"] is False and r["erro"] == "aviso_sefaz" and "Fazenda".lower() in r["detail"].lower()
 
 
-def test_aviso_da_sefaz_espera_antes_de_repetir(monkeypatch):
-    async def _login(pg, ex):
+def test_aviso_da_sefaz_para_e_trava_as_outras_rotinas_por_uma_hora(monkeypatch, tmp_path):
+    monkeypatch.setattr(S, "_TRAVA_AVISO", tmp_path / "aviso.json")
+    monkeypatch.setattr("compliance_agent.envfile.carregar_env", lambda: None)
+    idas = []
+
+    async def _bruto(pg, ex):
+        idas.append(1)
         return {"ok": False, "erro": "aviso_sefaz"}
-    monkeypatch.setattr(S, "_login", _login)
+    monkeypatch.setattr(S, "_login_bruto", _bruto)
     pg = _Pagina()
-    asyncio.run(S._login_e_navegar(pg, 2026, tentativas=2))
-    assert pg.esperas == [240_000] and not getattr(pg, "limpezas", [])
+    asyncio.run(S._login_e_navegar(pg, 2026, tentativas=3))
+    assert len(idas) == 1 and pg.esperas == []                                   # não repete
+    r = asyncio.run(S._login(_Pagina(), 2026))                                   # outra rotina, minutos depois
+    assert r["erro"] == "aviso_sefaz" and r["nao_tentei"] and len(idas) == 1
+    desde = S._TRAVA_AVISO.stat().st_mtime
+    assert S._espera_do_aviso(desde + 3599) > 0 and S._espera_do_aviso(desde + 3601) == 0
 
 
 def test_trava_de_processo_morto_nao_segura_a_fila(monkeypatch, tmp_path):

@@ -368,6 +368,33 @@ def _liberar_senha() -> None:
     _TRAVA_SENHA.unlink(missing_ok=True)
 
 
+# AVISO DA SEFAZ (regra do dono: parar e esperar ≥ 1 h). 29/12/2026: não havia trava entre rotinas, e a repetição de dentro voltava
+# em 4 min, que só prolonga o aviso. Agora quem recebe carimba aqui e nenhum coletor abre o SIAFE por AVISO_HORAS.
+_TRAVA_AVISO = Path(__file__).resolve().parent.parent / "data" / "siafe_aviso_sefaz.json"
+_TRAVA_AVISO_PADRAO = _TRAVA_AVISO
+AVISO_HORAS = 1.0
+
+
+def _espera_do_aviso(agora: float | None = None) -> float:
+    """Segundos que faltam para poder entrar de novo; 0 = livre."""
+    if os.environ.get("PYTEST_CURRENT_TEST") and _TRAVA_AVISO == _TRAVA_AVISO_PADRAO:
+        return 0.0
+    try:
+        desde = _TRAVA_AVISO.stat().st_mtime
+    except OSError:
+        return 0.0
+    return max(0.0, desde + AVISO_HORAS * 3600 - (time.time() if agora is None else agora))
+
+
+def _registrar_aviso() -> None:
+    if os.environ.get("PYTEST_CURRENT_TEST") and _TRAVA_AVISO == _TRAVA_AVISO_PADRAO:
+        return
+    try:
+        _TRAVA_AVISO.write_text(json.dumps({"desde": time.strftime("%F %T")}), encoding="utf-8")
+    except OSError as exc:
+        logger.warning("aviso da SEFAZ não carimbado: %s", exc)
+
+
 async def _login(pg, exercicio: int):
     """Login com a trava entre execuções: senha já recusada (mesma impressão) não vai ao SIAFE; recusa nova grava a
     trava; login ok a libera. O resto é `_login_bruto` (que recarrega o ambiente de novo)."""
@@ -379,12 +406,17 @@ async def _login(pg, exercicio: int):
     _sis = "1" if ("www5" in LOGIN_URL or "SiafeRio" in LOGIN_URL) else "2"
     u = (os.environ.get(f"SIAFE{_sis}_USER") or os.environ.get("SIAFE_USER") or "").strip()
     p = (os.environ.get(f"SIAFE{_sis}_PASS") or os.environ.get("SIAFE_PASS") or "").strip()
+    if (falta := _espera_do_aviso()) > 0:
+        return {"ok": False, "erro": "aviso_sefaz", "nao_tentei": True,
+                "detail": f"Não tentei: o SIAFE mostrou o aviso da SEFAZ há menos de 1 h; livre em {falta / 60:.0f} min."}
     trava = _trava_ativa()
     if trava and u and p and _senha_bloqueada(u, p):
         return {**_ERRO_SENHA_INCORRETA, "nao_tentei": True,
                 "detail": "Não tentei: esta mesma senha já foi recusada pelo SIAFE (trava data/siafe_senha_recusada.json). "
                           "Dono: atualizar SIAFE_PASS no .env — a próxima coleta tenta sozinha com a senha nova."}
     r = await _login_bruto(pg, exercicio)
+    if isinstance(r, dict) and r.get("erro") == "aviso_sefaz":
+        _registrar_aviso()
     if trava and u and p:
         if isinstance(r, dict) and r.get("erro") in _CREDENCIAL_RECUSADA:
             _registrar_recusa(u, p)
@@ -1223,12 +1255,12 @@ async def _login_e_navegar(pg, exercicio: int, tentativas: int = 3) -> dict:
         except PWError as exc:
             ultimo = {"ok": False, "erro": f"{type(exc).__name__}: {str(exc)[:90]}"}
         erros.append(str(ultimo.get("erro") or "navegacao"))
-        if ultimo.get("erro") in _CREDENCIAL_RECUSADA:      # repetir senha recusada só aproxima o bloqueio da conta
+        if ultimo.get("erro") in (*_CREDENCIAL_RECUSADA, "aviso_sefaz"):      # repetir só aproxima o bloqueio da conta ou prolonga o aviso
             break
         # ERRO INTERNO = sessão do usuário ainda presa no servidor. Medido em 25/10/2026: re-login 45–90 s
         # depois falha de novo; com 240 s entra. Repetir em 4 s só empilhava tentativas e gastava as três.
         interno = ultimo.get("erro") in ("erro_interno_siafe", "tela_login_sem_campo")
-        espera = _ESPERA_RELOGIN_ERRO_INTERNO_MS if interno or ultimo.get("erro") == "aviso_sefaz" else 4000
+        espera = _ESPERA_RELOGIN_ERRO_INTERNO_MS if interno else 4000
         if tentativa < max(1, tentativas) - 1:
             await pg.wait_for_timeout(espera)
             if interno:

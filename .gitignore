@@ -253,6 +253,7 @@ data/fachada_controle_sintetico/
 
 # trava de senha SIAFE recusada (só HMAC, nunca versionar) — 18/11/2026
 data/siafe_senha_recusada.json
+data/siafe_aviso_sefaz.json
 
 # autoaprimoramento da perícia: ledger (auto.db), candidatos/ e relatórios gerados
 data/autoaprimoramento/
