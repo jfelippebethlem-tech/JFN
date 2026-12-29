@@ -110,6 +110,7 @@ pipelines:
     nota: fase 5 (OSINT dos top-score) — só roda se o ciclo do cron chega ao fim
 
   - nome: lex-execucao
+    rotina: lex_execucao_fila
     titulo: "Avaliação da execução dos contratos"
     resumo: "Avalia se o contrato foi cumprido, ao fim do ciclo de leitura dos processos."
     arquivo: data/lex_execucao.log

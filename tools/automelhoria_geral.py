@@ -1293,8 +1293,18 @@ def problemas_motor(linhas) -> list[dict]:
         fam, dica = next(((f, d) for rx, f, d in FAMILIAS_MOTOR if rx.search(amostra)),
                          ("sem família no catálogo", "investigar a causa-raiz e CATALOGAR a família nova"))
         out.append(_p("motor", f"{tipo}:{hashlib.sha1(causa.encode()).hexdigest()[:10]}",
-                      f"motor: {tipo} — {fam} ({len(itens)}× em 24 h)", f"causa: {causa}", acao_humana=dica))
+                      f"motor: {tipo} — {fam} ({len(itens)}× sem solução)", f"causa: {causa}", acao_humana=dica))
     return out
+
+
+def rotinas_declaradas() -> set[str]:
+    """Rotinas do config/fluxo.yaml. Falha de rotina que SAIU do yaml (renomeada, aposentada) não tem o que consertar."""
+    import yaml
+    return set((yaml.safe_load((_REPO / "config" / "fluxo.yaml").read_text(encoding="utf-8")) or {}).get("rotinas") or {})
+
+
+def aposentada(tipo: str, declaradas: set[str]) -> bool:
+    return tipo.startswith("legado:") and tipo.removeprefix("legado:") not in declaradas
 
 
 def sensor_motor() -> list[dict]:
@@ -1307,11 +1317,14 @@ def sensor_motor() -> list[dict]:
     try:
         linhas = con.execute(
             "SELECT tipo, estado, coalesce(erro_tipo, ''), coalesce(erro_resumo, '') FROM jobs "
-            "WHERE erro_resumo IS NOT NULL AND estado IN ('quarentena', 'falhou_efeito', 'fila') "
-            "AND coalesce(concluido_em, iniciado_em, criado_em) > now() - interval '24 hours'").fetchall()
+            # quarentena e falhou_efeito não saem sozinhos: sem janela. Com a de 24 h o item era dado por «curado» no dia
+            # seguinte com o trabalho ainda parado (29/12/2026). A janela vale só para a fila, que tenta de novo.
+            "WHERE erro_resumo IS NOT NULL AND (estado IN ('quarentena', 'falhou_efeito') OR (estado = 'fila' "
+            "AND coalesce(concluido_em, iniciado_em, criado_em) > now() - interval '24 hours'))").fetchall()
     finally:
         con.close()
-    return problemas_motor(linhas)
+    declaradas = rotinas_declaradas()
+    return problemas_motor([ln for ln in linhas if not aposentada(ln[0], declaradas)])
 
 
 # RITMO (28/12/2026): nada falhava e o trabalho não andava — a placa parada com 60 mil documentos na fila, e o it-campo
@@ -1355,7 +1368,7 @@ def sensor_ritmo() -> list[dict]:
     idade = {m: feitas.get(f"legado:indice_central_{m}") for m in indice_central.MAQUINAS}
     from tools import pulso
     abertos = [_p("ritmo", k, v["que"], f"aberto desde {v['desde']} (pulso de 5 em 5 min)", acao_humana="ler data/pulso.log e o log da rotina parada")
-               for k, v in pulso.ler().items()]
+               for k, v in pulso.ler().items() if not k.startswith(pulso.DE_OUTRO_SENSOR)]
     return abertos + problemas_ritmo(n, float(pag) / 2, vivas, {m: None if h is None else float(h) for m, h in idade.items()})
 
 
@@ -1427,6 +1440,7 @@ def sensor_rotina_morta() -> list[dict]:
         con.close()
     import yaml
     rotinas = (yaml.safe_load((_REPO / "config" / "fluxo.yaml").read_text(encoding="utf-8")) or {}).get("rotinas") or {}
+    quarentena = [q for q in quarentena if not aposentada(q[0], set(rotinas))]
     return problemas_rotina_morta([(t, float(h), e) for t, h, e in quarentena],
                                   [(t, float(h), m) for t, h, m in presas], rotinas_surdas(rotinas, vivas))
 
@@ -1655,6 +1669,38 @@ def dispensados_dono() -> set[str]:
     return dispensados_slo() | set(_DISPENSADOS_DONO)
 
 
+_SQL_RETIDAS = """
+SELECT DISTINCT substr(tipo, 8) FROM jobs
+WHERE estado = 'fila' AND tipo LIKE 'legado:%%' AND 'llm' = ANY(recursos) AND NOT coalesce(payload->>'ritmo' = ANY(
+      SELECT trim(x) FROM interruptores i, unnest(string_to_array(i.valor, ',')) x
+      WHERE i.chave = 'assinatura_so_para' AND i.no IS NULL), false)
+  AND EXISTS (SELECT 1 FROM interruptores WHERE chave = 'sem_assinatura' AND no IS NULL AND valor = '1')"""
+
+
+def slos_retidos(rotinas_retidas: set[str], cfg: list[dict]) -> set[str]:
+    """Rotina de IA segurada de propósito (cota fechada pelo dono) não está atrasada por defeito. Puro."""
+    return {f"slo:{c['nome']}" for c in cfg if (c.get("rotina") or c["nome"].replace("-", "_")) in rotinas_retidas}
+
+
+def retidos_por_cota() -> set[str]:
+    """PG fora = nada dispensado: o item fica aberto."""
+    sys.path.insert(0, str(_REPO))
+    try:
+        import psycopg
+        import yaml
+
+        from compliance_agent.fluxo import fila
+        con = fila.conectar()
+        try:
+            retidas = {r[0] for r in con.execute(_SQL_RETIDAS).fetchall()}
+        finally:
+            con.close()
+    except (ImportError, OSError, RuntimeError, psycopg.Error) as exc:
+        logger.warning("retidos por cota não medidos: %s", exc)
+        return set()
+    return slos_retidos(retidas, yaml.safe_load((_REPO / "config" / "pipelines.yaml").read_text())["pipelines"])
+
+
 def conciliar(problemas: list[dict], fila_path: Path = FILA, agora: float | None = None,
               dispensados: set[str] = frozenset()) -> dict:
     """`dispensados`: itens que saem da fila por decisão do dono — nem curados (seria falso) nem abertos."""
@@ -1676,6 +1722,8 @@ def conciliar(problemas: list[dict], fila_path: Path = FILA, agora: float | None
             fila[p["assinatura"]] = {**p, "status": "aberto", "primeiro": quando, "ultimo": quando, "rodadas": 1}
             novos.append(p["assinatura"])
             continue
+        if it["status"] == "dispensado":       # a dispensa acabou (cota reaberta, rotina religada) e o problema segue
+            it.update(status="aberto")
         if it["status"] == "curado":
             it.update(status="REINCIDIU", reincidiu_em=quando, acoes=[], escalado=False)
             reinc.append(p["assinatura"])
@@ -1821,7 +1869,7 @@ def main() -> int:
             print("🔁 Automelhoria — a fila ainda não foi medida (roda às 07:40; /melhorias agora mede já).")
         return 0
     problemas, medidos = sentir()
-    r = conciliar(problemas, dispensados=dispensados_dono())
+    r = conciliar(problemas, dispensados=dispensados_dono() | retidos_por_cota())
     rem = (remediar(r["fila"]) if a.remediar and not a.sem_remediar
            else {"feitos": [], "escalados": [], "adiados": []})
     avisados = [] if a.sem_aviso else avisar_escalados(r["fila"])

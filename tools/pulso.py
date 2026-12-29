@@ -10,6 +10,7 @@ trabalho falhou. O sensor de ritmo roda de 3 em 3 horas sobre a média de 2 hora
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from datetime import datetime
@@ -24,6 +25,16 @@ MINIMO = {"texto": 300, "ocr": 8, "confirmar_ocr": 10}
 # Poucos documentos só é parada se também houver poucas páginas
 MINIMO_PAGINAS = {"ocr": 250, "confirmar_ocr": 100}
 SEM_CORRENTE_MIN = 12
+TENTATIVAS_AVISO = 2          # rotina que falhou duas vezes já não é tropeço
+QUEDA_MIN = 60                # queda de serviço fica aberta por 1 h
+DE_OUTRO_SENSOR = ("falha:", "queda:")     # a fila da automelhoria já recebe estes pelos sensores motor e systemd-queda
+
+# Parado em quarentena ou sem o resultado esperado (sem janela: não sai sozinho) e rotina que segue errando.
+# Processo restrito (`fora_de_alcance`) é resultado do domínio, não erro.
+_SQL_FALHAS = """
+SELECT tipo, coalesce(erro_resumo, ''), estado FROM jobs
+WHERE (estado IN ('quarentena', 'falhou_efeito') AND coalesce(erro_resumo, '') NOT LIKE '[fora_de_alcance]%%')
+   OR (estado = 'fila' AND erro_tipo = 'erro' AND tipo LIKE 'legado:%%' AND tentativas >= %(tentativas)s)"""
 
 _SQL = """
 SELECT t.tipo,
@@ -56,6 +67,39 @@ def avaliar(linhas: list[tuple], itcampo_vivo: bool) -> dict[str, str]:
     return out
 
 
+def avaliar_falhas(linhas: list[tuple], declaradas: set[str]) -> dict[str, str]:
+    """{falha:<tipo>:<causa>: o que aconteceu}, um por (tipo, causa). Puro. A chave não leva a contagem: só abre e fecha."""
+    from tools.automelhoria_geral import _causa, aposentada
+    grupos: dict[tuple[str, str], list[str]] = {}
+    for tipo, erro, estado in linhas:
+        if not aposentada(tipo, declaradas):
+            grupos.setdefault((tipo, _causa(erro)), []).append(estado)
+    return {f"falha:{tipo}:{hashlib.sha1(causa.encode()).hexdigest()[:8]}": f"{tipo} ({estados[0]}, {len(estados)}×): {causa[:140]}"
+            for (tipo, causa), estados in grupos.items()}
+
+
+def avaliar_quedas(linhas: list[str], agora: datetime) -> dict[str, str]:
+    """Quedas de serviço registradas pelo OnFailure (data/falhas_systemd.jsonl) na última hora. Puro."""
+    out = {}
+    for ln in linhas:
+        try:
+            q = json.loads(ln)
+            idade = (agora - datetime.strptime(q["t"][:19], "%Y-%m-%d %H:%M:%S")).total_seconds()
+        except (ValueError, KeyError, TypeError):
+            continue
+        if idade <= QUEDA_MIN * 60:
+            out[f"queda:{q.get('unidade')}"] = f"{q.get('unidade')} caiu às {q['t'][11:16]}: {str(q.get('motivo') or '')[:120]}"
+    return out
+
+
+def _quedas() -> dict[str, str]:
+    try:
+        linhas = (DATA / "falhas_systemd.jsonl").read_text(encoding="utf-8", errors="replace").splitlines()
+    except FileNotFoundError:
+        return {}
+    return avaliar_quedas(linhas[-200:], datetime.now())
+
+
 def mudancas(antes: dict, agora: dict[str, str], hora: str) -> tuple[dict, list[str]]:
     """(estado novo, linhas do registro): só o que abriu ou fechou."""
     novo = {k: {"desde": antes.get(k, {}).get("desde", hora), "que": v} for k, v in agora.items()}
@@ -77,10 +121,13 @@ def main() -> int:
     try:
         vivo = con.execute("SELECT heartbeat_em > now() - interval '10 minutes' FROM nos WHERE no = 'itcampo'").fetchone()
         linhas = con.execute(_SQL, {"teto": FILA_MIN, "janela": JANELA_MIN, "tipos": list(MINIMO)}).fetchall()
+        falhas = con.execute(_SQL_FALHAS, {"tentativas": TENTATIVAS_AVISO}).fetchall()
     finally:
         con.close()
     from compliance_agent.collectors.folha_mes import sem_conferir
+    from tools.automelhoria_geral import rotinas_declaradas
     errado = avaliar(linhas, bool(vivo and vivo[0])) | {f"fonte:{k}": v for k, v in sem_conferir().items()}
+    errado |= avaliar_falhas(falhas, rotinas_declaradas()) | _quedas()
     novo, registro = mudancas(ler(), errado, f"{datetime.now():%F %T}")
     tmp = DATA / "pulso.json.tmp"
     tmp.write_text(json.dumps(novo, ensure_ascii=False, indent=1), encoding="utf-8")
