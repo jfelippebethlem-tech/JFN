@@ -1109,7 +1109,7 @@ rotinas:
     efeito: {descricao: 'Íntegra de contratos da Prefeitura: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o
         estágio (O3–O8); até lá: rc 0 + log sem traceback'}
   ocr_contratos_imagem:
-    estagio: E5
+    estagio: E3   # par da coleta dos contratos da Prefeitura; o E5 é só documento do SEI (catraca do test_religar_o90)
     nota: 'Religada em 28/12/2026. Fora desligada em 25/11 como substituída pelo E5 nativo, mas o E5 só lê documento do SEI: a tabela
       `contrato_integra` (contratos da Prefeitura no PNCP) ficou sem leitor e foi de 22 para 122 PDFs de imagem.'
     descricao: OCR de contratos em imagem (40 por rodada)

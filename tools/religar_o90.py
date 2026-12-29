@@ -152,6 +152,8 @@ MOTIVO_ROTINA = {
                         "ela alimenta (sei_fila_captura) era lida pelo sweep_sei, que saiu — ver ressalva do backlog",
     "sweep_integra_contratos_pcrj": "PNCP → PDF do contrato da Prefeitura (nº SEI.RIO): é coleta E1 de outra fonte "
                                     "(mapa O1.2), não captura SEI-RJ",
+    "ocr_contratos_imagem": "contratos da Prefeitura em imagem (PNCP, tabela contrato_integra), Tesseract local; religada em "
+                            "28/12/2026: o E5 nativo só lê documento do SEI",
     "obra_fase_sei": "fase da obra lida do acervo (produto próprio); o E8 nativo grava fatos, não fase de obra",
     "pcrj_leitura_campos": "leitura de campos da Prefeitura (SEI.RIO): fora do E8 nativo (SEI-RJ)",
     "fila_analise_sigilo": "fila de sigilo (ficha de processo restrito): produto que o E8 nativo não gera",

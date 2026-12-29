@@ -609,7 +609,7 @@ def test_pesado_roda_destacado_e_o_leve_anda_enquanto_isso(tmp_path, monkeypatch
     import fcntl
     import yaml
     cfg = {"fontes": {"f": {"nome": "Fonte", "sonda": {}}},
-           "derivados": {"pes": _der(["f"], peso="pesado", prioridade=1, comando=["sleep", "3"]),
+           "derivados": {"pes": _der(["f"], peso="pesado", prioridade=1, comando=["sleep", "8"]),
                          "dep": _der(["f", "pes"], prioridade=2),            # depende do pesado: espera
                          "lev": _der(["f"], prioridade=3)},                  # não depende: anda já
            "cerebro": []}
@@ -621,7 +621,7 @@ def test_pesado_roda_destacado_e_o_leve_anda_enquanto_isso(tmp_path, monkeypatch
     P.emitir(con, cfg, "f", "mudou")
     t0 = time.time()
     feitos = P.despachar(con, cfg, carga=lambda: (0.0,), memoria=lambda: 9999)
-    assert time.time() - t0 < 2.5                                          # o ciclo não esperou o pesado
+    assert time.time() - t0 < 7.5                                          # o ciclo não esperou o pesado (dorme 8 s; 2,5 s falhava com a máquina cheia)
     assert feitos[0]["id"] == "pes" and feitos[0]["destacado"] and feitos[0]["pid"]
     assert [x["id"] for x in feitos[1:]] == ["lev"]                        # controle: o leve andou
     assert con.execute("SELECT ultimo_estado FROM derivado WHERE id='pes'").fetchone()[0] == "rodando"
@@ -634,6 +634,10 @@ def test_pesado_roda_destacado_e_o_leve_anda_enquanto_isso(tmp_path, monkeypatch
     assert con.execute("SELECT adiado FROM derivado WHERE id='dep'").fetchone()[0] == "aguardando derivado de que depende"
     _esperar_fim(con, "pes")
     assert con.execute("SELECT ultimo_estado, pid FROM derivado WHERE id='pes'").fetchone() == ("ok", None)
+    # o filho marca «ok» e emite em seguida: espera a emissão com prazo (29/12/2026: falhava no portão carregado)
+    prazo = time.time() + 10
+    while not any(m.startswith("pes: recalculado") for m in P._motivos(con, "dep")) and time.time() < prazo:
+        time.sleep(0.05)
     assert "pes" not in P._sujos(con) and P._motivos(con, "dep")[0].startswith("pes: recalculado")   # o filho emitiu
     # e soltou o semáforo ao sair. O filho grava o fim no banco e SÓ DEPOIS sai (é a saída que solta o flock):
     # espera a CONDIÇÃO com prazo, em vez de supor que é instantâneo (26/11/2026: falhava no portão de vez em quando)
