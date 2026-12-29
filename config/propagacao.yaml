@@ -107,7 +107,7 @@ fontes:
     sonda: {sql: "SELECT MAX(rowid) FROM sei_leitura_dupla", unidade: "leitura(s) dupla(s)"}
   contratos_tcerj:
     nome: Contrato novo no TCE-RJ / PNCP / SIGA
-    sonda: {sql: "SELECT (SELECT MAX(rowid) FROM contratos_tcerj), (SELECT MAX(rowid) FROM siga_contratos), (SELECT MAX(rowid) FROM contrato_aditivo), (SELECT MAX(rowid) FROM pncp_resultado)",
+    sonda: {sql: "SELECT (SELECT MAX(rowid) FROM contratos_tcerj), (SELECT MAX(rowid) FROM siga_contratos), (SELECT COUNT(*) FROM contratos_siga), (SELECT MAX(rowid) FROM contrato_aditivo), (SELECT MAX(rowid) FROM pncp_resultado)",
             mudanca: "contratos, aditivos ou resultados novos na base"}
   tcerj_licitante:
     nome: Licitantes novos do TCE-RJ (vencedor e perdedor por certame municipal)

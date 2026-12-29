@@ -1195,6 +1195,19 @@ rotinas:
     nos: [vm1]
     efeito: {descricao: 'Lista suja do trabalho escravo (MTE): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para
         o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+  siga_dados_abertos:
+    estagio: E1
+    descricao: 'SIGA: o arquivo aberto com todos os contratos do Estado (131 mil), publicado todo dia pela SEPLAG'
+    comando: ['{py}', -m, compliance_agent.collectors.siga_contratos, --baixar, --ingerir, --conferir]
+    timeout_s: 1800
+    concorrencia: [por_fonte]
+    trava: data/locks/siga_dados_abertos.lock
+    agenda:
+    - {cron: 35 6 * * *}
+    origem: [novo-20261229-siga-dados-abertos]
+    recursos: [cpu_leve]
+    nos: [vm1]
+    efeito: {descricao: arquivo do dia baixado, arquivo: data/brutos/siga_contratos/CONTRATOS.CSV}
   siga_contratos:
     estagio: E1
     descricao: 'SIGA: contratos (TAC, detalhar)'
