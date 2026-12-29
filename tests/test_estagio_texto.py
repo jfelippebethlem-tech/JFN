@@ -132,8 +132,9 @@ def test_pdf_com_senha_e_permanente_na_primeira_tentativa(tmp_path):
     doc = pymupdf.open()
     doc.new_page().insert_text((72, 72), "Conta de energia")
     doc.save(tmp_path / "s.pdf", encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="x", owner_pw="y")
-    with pytest.raises(ErroPermanente, match="PDF com senha"):
+    with pytest.raises(ErroPermanente, match="PDF com senha") as erro:
         T.extrair(tmp_path / "s.pdf")
+    assert str(erro.value).startswith("[fora_de_alcance]")      # resultado do domínio, como o processo restrito
 
 
 def test_registro_e_rotina_inativa():

@@ -1160,6 +1160,8 @@ def sensor_e18() -> list[dict]:
 SILENCIADOS = DATA / "telegram_silenciado.jsonl"
 FALHAS_SYSTEMD = DATA / "falhas_systemd.jsonl"
 JANELA_AVISOS_S = 7 * 86400
+# 29/12/2026: aviso de SUCESSO calado não é pendência (54 «Zelador … — OK» e os «Hermes atualizado» viravam item todo dia)
+_RX_AVISO_DE_SUCESSO = re.compile(r"^\W*Zelador \S+ — OK \(|^✅ Hermes atualizado com sucesso")
 
 
 def _ler_jsonl(arq: Path) -> list[dict]:
@@ -1191,6 +1193,8 @@ def avaliar_avisos(linhas: list[dict], classes: dict, agora: float) -> list[dict
 
     por: dict[str, list[dict]] = {}
     for ln in linhas:
+        if _RX_AVISO_DE_SUCESSO.search(ln.get("inicio") or ""):
+            continue
         por.setdefault(classe_do_aviso(ln, classes) or "", []).append(ln)
     out = []
     for cid, lns in por.items():

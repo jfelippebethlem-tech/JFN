@@ -17,6 +17,9 @@ LOG=data/sweep_atas.log
 RUN="nice -n 10 ionice -c 3"
 exec 9>/tmp/sweep_atas_julgamento.lock
 flock -n 9 || { echo "$(date -Is) já rodando — pulo" >> "$LOG"; exit 75; }
+# o resumo da coleta vai também ao log da esteira, que é onde o efeito da rotina confere a rodada
+exec 3>&1; INI=$(( $(cat "$LOG" 2>/dev/null | wc -l) + 1 ))
+trap 'echo "sweep_atas: $(tail -n +"$INI" "$LOG" | grep -a "resumo atas" | tail -n 1)" >&3' EXIT
 {
   echo "═══ $(date -Is) sweep atas (limite $LIMITE) ═══"
   # 1) baixa atas novas do PNCP (só certames competitivos sem ata; OCR cap 8 pág)

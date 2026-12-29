@@ -20,18 +20,21 @@ def _rodar(tmp_path, passos):
     return r.returncode, r.stdout.splitlines()
 
 
+OK = "sweep_dados: fim — todos os passos sem falha"    # a linha que o efeito da rotina confere
+
+
 def test_passo_que_falha_derruba_a_rotina_e_a_nova_tentativa_refaz_so_ele(tmp_path):
     passos = 'passo "um" um 5 um.log true\npasso "dois" dois 1 dois.log sleep 5\npasso "três" tres 5 tres.log true'
     rc, linhas = _rodar(tmp_path, passos)
     assert rc == 1 and linhas[:3] == ["um rc=0", "dois rc=124", "três rc=0"] and "dois(rc=124)" in linhas[-1]
     rc, linhas = _rodar(tmp_path, passos.replace("sleep 5", "true"))
-    assert rc == 0 and linhas == ["um já feito — pulei", "dois rc=0", "três já feito — pulei", "fim"]
+    assert rc == 0 and linhas == ["um já feito — pulei", "dois rc=0", "três já feito — pulei", "fim", OK]
 
 
 def test_passo_pausado_nao_roda_nem_falha(tmp_path):
     (tmp_path / "data").mkdir()
     (tmp_path / "data" / ".pause_um").touch()
-    assert _rodar(tmp_path, 'passo "um" um 5 um.log false') == (0, ["um pausado — pulei", "fim"])
+    assert _rodar(tmp_path, 'passo "um" um 5 um.log false') == (0, ["um pausado — pulei", "fim", OK])
 
 
 def test_mesma_chave_com_conteudo_diferente_fica_e_a_rodada_seguinte_nao_duplica(tmp_path, monkeypatch):
@@ -63,7 +66,7 @@ def test_socio_sem_cpf_resolvido_volta_a_fila_depois_dos_novos():
 
 def test_passo_adiado_nao_conta_como_feito_nem_como_falha(tmp_path):
     """25/12/2026: a varredura de fachada pulava por carga com exit 0 e ganhava o carimbo de feita."""
-    assert _rodar(tmp_path, 'passo "um" um 5 um.log bash -c "exit 75"') == (0, ["um adiado — fica para a próxima rodada", "fim"])
+    assert _rodar(tmp_path, 'passo "um" um 5 um.log bash -c "exit 75"') == (0, ["um adiado — fica para a próxima rodada", "fim", OK])
     assert not (tmp_path / "data" / "sweep_dados_ok" / "um").exists()
 
 

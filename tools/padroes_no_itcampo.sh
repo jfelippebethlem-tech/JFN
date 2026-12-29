@@ -28,4 +28,5 @@ if awk -v l="$L" 'BEGIN{exit !(l > 7)}'; then
   exit 75
 fi
 echo "[$(date '+%F %T')] it-campo indisponível ou falhou — rodízio local"
-exec nice -n 15 .venv/bin/python -m tools.padroes_varrer --orcamento-s 2700
+nice -n 15 .venv/bin/python -m tools.padroes_varrer --orcamento-s 2700 || exit $?
+echo "padroes: rodízio local concluído"      # a linha que o efeito da rotina confere

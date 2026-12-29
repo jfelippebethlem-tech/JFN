@@ -121,3 +121,4 @@ passo "signatario x qsa" signatario_qsa 900 pcrj_signatario_qsa.log $PY -m tools
 # pesada em VM de 2 vCPU é o oposto do conserto.
 if [ -n "$FALHAS" ]; then say "fim com falha:$FALHAS"; echo "sweep_dados: falharam$FALHAS"; exit 1; fi
 say "fim"
+echo "sweep_dados: fim — todos os passos sem falha"

@@ -22,6 +22,7 @@ exec 9>data/.sweep_360.lock
 flock -n 9 || { say "outro sweep_360 em curso — adiado"; exit 75; }
 
 PRIO="nice -n 19 ionice -c3"
+. "$(dirname "$0")/lib/resumo_etapas.sh"; resumo_etapas sweep_360 "$LOG"
 
 # 1 PESADO POR VEZ (regra absoluta da casa — a VM tem 2 vCPU e já caiu 4×). O slot do juízo passou
 # de 4 processos para até 40 min de trabalho contínuo; sem esta guarda ele passaria a disputar CPU

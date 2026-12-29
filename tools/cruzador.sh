@@ -19,6 +19,7 @@ P=$($PY -m compliance_agent.fluxo.governador 2>&1); RC=$?   # 25/12/2026: a pres
 [ $RC -ne 0 ] && { say "máquina apertada ou sem medida ($P) — adia cruzador"; exit "$RC"; }
 PRIO="nice -n 10 ionice -c2 -n6"
 say "início — cruzando dados"
+. "$(dirname "$0")/lib/resumo_etapas.sh"; resumo_etapas cruzador "$LOG"
 # 1) OB ↔ SEI (processo ↔ pagamentos)
 $PRIO timeout 1200 $PY -m compliance_agent.correlacao_sei >> "$LOG" 2>&1; say "correlacao_sei rc=$?"
 # 1b) íntegras PNCP × extratos do D.O. Rio → contrato_doe_evento/contrato_doe_sinal (emergência no incumbente, direta, valor divergente)

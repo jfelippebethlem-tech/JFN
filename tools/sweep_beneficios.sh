@@ -11,6 +11,9 @@ PY=.venv/bin/python
 # O QUE FALTA, POR BENEFÍCIO (29/12/2026). A conta era por mês: o BPC sai antes, o mês contava como feito e o Bolsa Família
 # de 09 a 11/2026 nunca foi buscado. O Portal publica com 1 a 2 meses de atraso: download que falha é tentado no próximo disparo.
 ATE=$(date -d "$(date +%Y-%m-01) -1 day" +%Y%m)
+# a lista vem antes do laço: com a consulta quebrada o laço ficava vazio e a rodada saía «FIM» sem ter conferido nada
+PENDENTES=$($PY -m compliance_agent.pcrj.beneficio_pcrj pendentes 202004 "$ATE") || { echo "[sweep] não consegui listar os meses pendentes"; exit 1; }
+N=0; F=0
 while IFS=$'\t' read -r ym falta; do
   [ -z "$ym" ] && continue
   # não competir com a VM ocupada (sweeps SEI/SIAFE etc.)
@@ -20,7 +23,8 @@ while IFS=$'\t' read -r ym falta; do
     echo "[sweep] load alto, aguardo 120s"; sleep 120
   done
   echo "[sweep] === $ym: $falta ==="
-  $PY -m compliance_agent.pcrj.beneficio_pcrj "$ym" "$falta" < /dev/null
+  $PY -m compliance_agent.pcrj.beneficio_pcrj "$ym" "$falta" < /dev/null || F=$((F + 1))
+  N=$((N + 1))
   sleep 10
-done < <($PY -m compliance_agent.pcrj.beneficio_pcrj pendentes 202004 "$ATE")
-echo "[sweep] FIM"
+done <<<"$PENDENTES"
+echo "[sweep] FIM — $N mês(es) tentado(s), $F com falha"
