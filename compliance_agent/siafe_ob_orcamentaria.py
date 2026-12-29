@@ -753,6 +753,42 @@ async def tabela_pronta(pg) -> bool:
     return n2 == n1 and n2 > 0  # estável entre duas leituras
 
 
+_JS_RECADO = r"""(passar)=>{
+    if ((document.body.innerText||'').toLowerCase().includes('nosso serviço de segurança da informação')) return '';
+    const visto = e => e.getClientRects().length > 0;
+    if (/aberto em outra janela/i.test(document.body.innerText||'')) {
+        const sim = [...document.querySelectorAll('button,a,input,span,div,td')].filter(e => visto(e) && !e.children.length && (e.innerText||e.value||'').trim() === 'Sim')[0];
+        if (sim) { sim.click(); return 'Sim'; } }
+    const folhas = (raiz, r) => [...raiz.querySelectorAll('*')].filter(e => visto(e) && !e.children.length && r.test((e.innerText||e.value||e.textContent||'').trim()));
+    const campo = e => [...e.querySelectorAll('input:not([type=hidden]):not([type=button]),select,textarea')].some(visto);
+    for (const ok of folhas(document, /^(ok|fechar|ciente)$/i)) {
+        let c = ok; const prox = () => folhas(c, /^próxim[ao]$/i)[0];
+        const caixa = () => c.matches('[role=dialog],[role=alertdialog]') || prox();
+        while (c.parentElement && c.parentElement !== document.body && !caixa()) c = c.parentElement;
+        if (!caixa() || campo(c)) continue;
+        const el = passar ? prox() : ok;
+        if (!el) return '-';
+        el.click(); return (el.innerText||el.value||el.textContent||'').trim(); }
+    return '';}"""
+
+
+async def fechar_recado(pg, paginas: int = 40) -> int:
+    """Fecha o recado que cobre o menu, qualquer que seja o texto ou o número de páginas: OK; se continuar, «Próxima» e OK de
+    novo. 29/12/2026: o recado do Natal, com o OK apagado até a última página, matava toda navegação sem dizer por quê.
+    Caixa com campo de preencher (senha nova, filtro) não é recado: não se toca. «O Sistema está aberto em outra janela» leva Sim: o
+    SIAFE só deixa uma janela ativa por vez, com o mesmo login."""
+    n = 0
+    for i in range(2 * paginas):
+        feito = await pg.evaluate(_JS_RECADO, bool(i % 2))          # OK; se o recado continua, «Próxima»; e OK de novo
+        if not feito:
+            break
+        n += feito != "-"
+        await pg.wait_for_timeout(1500)
+    if n:
+        print(f"   [recado] {n} clique(s) para fechar o recado do SIAFE", flush=True)
+    return n
+
+
 async def _clicar_ate(pg, js_clique: str, rotulo: str, tentativas: int = 10, passo_ms: int = 3000) -> bool:
     """Clica até o item `rotulo` do menu seguinte aparecer. 25/12/2026: o clique dado logo depois do login se perdia (a tela
     já mostra o menu e ainda não responde), os passos seguintes não achavam nada e a passada morria em `login_nav` depois de
@@ -764,6 +800,7 @@ async def _clicar_ate(pg, js_clique: str, rotulo: str, tentativas: int = 10, pas
         try:
             if await pg.evaluate(ver, rotulo):
                 return True
+            await fechar_recado(pg)
             await pg.evaluate(js_clique)
         except PWError as exc:                    # a página trocou no meio do clique: é o menu andando
             logger.debug("menu do SIAFE em troca de página: %s", str(exc)[:80])
@@ -1043,6 +1080,9 @@ class Sessao:
         if ctx is None:
             return
         try:
+            if casa is not None:
+                with suppress(Exception):        # a janela que saiu de uso pergunta se volta: sem o Sim, o «Sair» não responde
+                    await fechar_recado(casa)
             await _encerrar(casa or await ctx.new_page(), ctx)
         finally:
             await pilha.aclose()

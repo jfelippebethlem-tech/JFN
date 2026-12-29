@@ -334,6 +334,7 @@ async def _ir_para(pg, tela: str, tentativas: int = 4, menu: str = "Execução O
 async def _ir_para_uma_vez(pg, tela: str, menu: str = "Execução Orçamentária", tbl: str = TBL) -> bool:
     """Execução (pt_np4) › Execução Orçamentária (pt_np3) › <tela> — pelo TEXTO (índice de menu não é
     identidade; ver siafe1-navegacao-e-cabecalho-vivo)."""
+    from compliance_agent.siafe_ob_orcamentaria import fechar_recado
     from tools.siafe_mapear import _JS_CLICAR, _JS_IDS, _clicar_id, _ev
     for padrao, alvo in ((r"pt_np4:\d+:pt_cni6::disclosureAnchor$", "Execução"),
                          (r"pt_np3:\d+:pt_cni4::disclosureAnchor$", menu)):
@@ -341,6 +342,8 @@ async def _ir_para_uma_vez(pg, tela: str, menu: str = "Execução Orçamentária
         if not el:
             return False
         await _clicar_id(pg, el[0]["id"])
+        if await fechar_recado(pg):               # o clique que o recado engoliu é dado de novo
+            await _clicar_id(pg, el[0]["id"])
     if not await _ev(pg, _JS_CLICAR, tela):
         return False
     for _ in range(60):

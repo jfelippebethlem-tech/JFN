@@ -15,6 +15,7 @@ pares (UG, ano) parados em contagem redonda.
 """
 from __future__ import annotations
 
+import pytest
 import inspect
 import re
 
@@ -91,6 +92,8 @@ class _Menu:
         self.surdos, self.cliques, self.aberto = surdos, 0, False
 
     async def evaluate(self, js, rotulo=None):
+        if js == M._JS_RECADO:
+            return ""
         if rotulo is not None:
             return self.aberto and rotulo == "execucao financeira"
         self.cliques += 1
@@ -112,3 +115,39 @@ def test_menu_que_nao_abre_diz_onde_parou():
     import asyncio
     r = asyncio.run(M._navegar(_Menu(surdos=999)))
     assert r == {"ok": False, "parou_em": "Execução"}
+
+
+def _recado(html, voltas=6):
+    """Roda o JS do robô numa página de verdade; devolve os botões apertados."""
+    pw = pytest.importorskip("playwright.sync_api")
+    with pw.sync_playwright() as p:
+        try:
+            b = p.chromium.launch()
+        except pw.Error:
+            pytest.skip("sem navegador nesta máquina")
+        pg = b.new_page()
+        pg.set_content(html)
+        feitos = [pg.evaluate(M._JS_RECADO, bool(i % 2)) for i in range(voltas)]
+        b.close()
+    return [f for f in feitos if f and f != "-"]
+
+
+def test_recado_fecha_com_ok_direto_ou_depois_das_paginas():
+    """29/12/2026, dono: «Ele pode mudar varias vezes esse recado, porque nao clica em ok direto?»"""
+    uma = '<div role=dialog id=d>Qualquer texto<button onclick="d.remove()">OK</button></div>'
+    tres = """<div role=dialog id=d>Recado<button id=p onclick="if(++window.n>=2){p.disabled=true;o.disabled=false}">Próxima</button>
+              <button id=o disabled onclick="d.remove()">OK</button></div><script>window.n=0</script>"""
+    assert _recado(uma) == ["OK"]
+    assert _recado(tres) == ["OK", "Próxima", "OK", "Próxima", "OK"]          # OK apagado não faz nada: passa a página e tenta de novo
+    assert _recado(tres.replace("role=dialog", "class=xyz")) == ["OK", "Próxima", "OK", "Próxima", "OK"]
+
+
+def test_caixa_com_campo_ou_pagina_sem_recado_nao_e_tocada():
+    assert _recado('<div role=dialog>Informe a nova senha<input type=password><button>OK</button></div>') == []
+    assert _recado('<button>OK</button><a>Execução</a>') == []
+    assert _recado(f'<div role=dialog>Contate {M._AVISO_SEFAZ}<button>OK</button></div>') == []      # o aviso de bloqueio não se fecha: espera
+
+
+def test_sistema_aberto_em_outra_janela_leva_sim():
+    caixa = "<div id=d><h1>O Sistema está aberto em outra janela.</h1><h1>Deseja acessá-lo nesta janela?</h1>"
+    assert _recado(caixa + "<a onclick='d.remove()'><span>Sim</span></a><a><span>Não</span></a></div>") == ["Sim"]
