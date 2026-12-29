@@ -34,7 +34,8 @@ def _p(con, nome, bruto, verbas=None, cargo="DESEMBARGADOR", fonte="tjrj_anexo8"
     ("JUIZ DE DIREITO DE 2ª ENTRÂNCIA", "", "Juízes"), ("PROCURADOR DE JUSTIÇA", "Membro ativo", "Procuradores de Justiça"),
     ("PROCURADOR DE ESTADO", "EFETIVO", "Procuradores do Estado"), ("Procurador do Ministério Público Especial", "", "Procuradores do MP de Contas"),
     ("TENENTE CORONEL PM", "", "Demais policiais militares e bombeiros"), ("CORONEL BM", "", "Coronéis da PM e dos Bombeiros"), ("SUBTENENTE PM", "", "Demais policiais militares e bombeiros"),
-    ("", "PENSÃO", "Pensionistas"), ("", "", "Cargo não informado"), ("TÉCNICO DO MINISTÉRIO PÚBLICO", "", "Técnicos")])
+    ("ASSESSORAMENTO A PROMOTORIA - CCA", "", "Chefia e assessoramento"), ("PROMOTOR DE JUSTICA SUBSTITUTO", "", "Promotores de Justiça"),
+    ("Analista Processual da Defensoria Pública", "", "Analistas"), ("", "PENSÃO", "Pensionistas"), ("", "", "Cargo não informado"), ("TÉCNICO DO MINISTÉRIO PÚBLICO", "", "Técnicos")])
 def test_classe_em_nome_comum(cargo, vinculo, esperado):
     assert T.classe(cargo, vinculo) == esperado
 
@@ -71,6 +72,8 @@ def test_homonimo_sem_matricula_nao_leva_a_verba_do_outro(con):
     _p(con, "MARIA", 60000.0, {"Subsídio": 60000.0}, cargo="JUIZ")
     _p(con, "MARIA", 70000.0, {"Auxílios": 70000.0}, cargo="DESEMBARGADOR")
     d = T.montar(con)
+    (p,) = d["ranking"]
+    assert (p["acima_meses"], p["dois_registros"]) == (1, True)
     assert d["serie"][-1]["sem_composicao"] == d["serie"][-1]["excedente"] and d["fontes"][0]["estado"] == "PARCIAL"
 
 

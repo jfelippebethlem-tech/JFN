@@ -32,9 +32,9 @@ _CLASSES = [(re.compile(p), n) for p, n in (
     (r"PENSIONISTA|PENSAO", "Pensionistas"),
     (r"DESEMBARGADOR", "Desembargadores"), (r"^JUI[ZS]", "Juízes"),
     (r"CONSELHEIRO", "Conselheiros do Tribunal de Contas"), (r"PROCURADOR DO MINISTERIO PUBLICO ESPECIAL", "Procuradores do MP de Contas"),
-    (r"PROCURADOR(A)? DE JUSTICA", "Procuradores de Justiça"), (r"PROMOTOR", "Promotores de Justiça"),
+    (r"PROCURADOR(A)? DE JUSTICA", "Procuradores de Justiça"), (r"^PROMOTOR(A)? DE JUSTICA", "Promotores de Justiça"),
     (r"PROCURADOR(A)? DO ESTADO|PROCURADOR(A)? DE ESTADO|PROCURADOR ASSISTENTE|PROCURADOR(A)? CHEFE", "Procuradores do Estado"),
-    (r"PROCURADOR", "Outros procuradores"), (r"DEFENSOR", "Defensores públicos"), (r"DELEGADO", "Delegados de polícia"),
+    (r"PROCURADOR", "Outros procuradores"), (r"^DEFENSOR(A)?\b", "Defensores públicos"), (r"DELEGADO", "Delegados de polícia"),
     (r"AUDITOR(A)? FISCAL|FISCAL DE RENDAS", "Auditores fiscais"), (r"AUDITOR(A)? DE CONTROLE EXTERNO|CONTROLE EXTERNO", "Servidores de controle externo"),
     (r"^CORONEL\b", "Coronéis da PM e dos Bombeiros"), (r"\b(PM|BM)\b", "Demais policiais militares e bombeiros"),
     (r"POLICIA|INSPETOR|PERITO|INVESTIGADOR", "Policiais civis e penais"), (r"PROFESSOR|DOCENTE", "Professores"),
@@ -100,7 +100,7 @@ def _somar(a: dict, bruto: float, exc: float, partes: dict, teto: float) -> None
 
 def _fechar(a: dict, meses: int = 1) -> dict:
     """`pessoas`, `acima` e `com_indicio` viram média por mês; os valores em reais ficam somados."""
-    out = {k: round(v, 2) if isinstance(v, float) else round(v / meses) for k, v in a.items() if k != "teto_dos_acima"}
+    out = {k: round(v, 2) if isinstance(v, float) else v if k == "meses" else round(v / meses) for k, v in a.items() if k != "teto_dos_acima"}
     out["pct_acima"] = round(100 * a["acima"] / a["pessoas"], 1) if a["pessoas"] else None
     out["pct_do_teto"] = round(100 * a["excedente"] / a["teto_dos_acima"], 1) if a["acima"] else None
     return out
@@ -137,8 +137,9 @@ def montar(con=None) -> dict:
                     if (n, m) in alvo:
                         hist[(n, m)][c] = hist[(n, m)].get(c, 0.0) + b
             janela, resumo = comps[-JANELA:], _vazio()
+            vistos_em = {}                                   # classe que a fonte só passou a publicar no meio da janela
             for c, ls in meses.items():
-                teto, tot = teto_da_competencia(c), _vazio()
+                teto, tot, visto = teto_da_competencia(c), _vazio(), {}
                 for n, m, cargo, vinc, unidade, bruto in ls:
                     exc = round(bruto - teto, 2)
                     partes = {}
@@ -147,10 +148,12 @@ def montar(con=None) -> dict:
                         viz = [hist[(n, m)][x] for x in meses_vizinhos(c) if x in hist[(n, m)]]
                         partes = repartir(bruto, teto, _folhas(*vd) if vd else None, viz)
                         p = pessoas.setdefault((fonte, n, m), {"nome": n, "orgao": orgao, "unidade": unidade, "cargo": cargo, "classe": "",
-                                                               "meses": len(hist[(n, m)]), "acima_meses": 0, "recebido": round(sum(hist[(n, m)].values()), 2),
+                                                               "meses": len(hist[(n, m)]), "acima_meses": 0, "dois_registros": False, "recebido": round(sum(hist[(n, m)].values()), 2),
                                                                "excedente": 0.0, "maior_mes": 0.0, "maior_mes_em": "", "de": c, "ate": c, **dict.fromkeys(PARTES, 0.0)})
                         p.update(cargo=cargo or p["cargo"], classe=classe(cargo, vinc), inativo=inativo(cargo, vinc), ate=c)
-                        p["acima_meses"] += 1
+                        p["dois_registros"] |= visto.get((n, m)) is not None     # mesmo nome duas vezes no mês: homônimo ou dois vínculos
+                        p["acima_meses"] += visto.setdefault((n, m), 0) == 0
+                        visto[(n, m)] = 1
                         p["excedente"] += exc
                         if bruto > p["maior_mes"]:
                             p["maior_mes"], p["maior_mes_em"] = round(bruto, 2), c
@@ -160,24 +163,27 @@ def montar(con=None) -> dict:
                     if c in janela:
                         alvos += [resumo, classes[(orgao, classe(cargo, vinc), inativo(cargo, vinc))]]
                         alvos += [por_orgao[(orgao, unidade)]] if fonte == "gesperj_estado" else []
+                        for a in alvos[2:]:
+                            vistos_em.setdefault(id(a), (a, set()))[1].add(c)
                     for a in alvos:
                         _somar(a, bruto, exc, partes, teto)
                 serie.append({"orgao": orgao, "mes": c, "teto": teto, **_fechar(tot)})
+            for a, ms in vistos_em.values():
+                a["meses"] = len(ms)
             f = conf.get(fonte) or {}
             fontes.append({"chave": fonte, "orgao": orgao, "meses": len(comps), "de": comps[0], "ate": comps[-1], "janela": [janela[0], janela[-1], len(janela)], "resumo": _fechar(resumo, len(janela)),
                            "conferido_em": f.get("conferido_em"), "publicado_ate": f.get("publicado_ate"),
                            "estado": "PARCIAL" if resumo["sem_composicao"] else "VERIFICADO"})
-        n = {f["orgao"]: f["janela"][2] for f in fontes if f["meses"]}
         rank = sorted(pessoas.values(), key=lambda p: -p["excedente"])
         # os primeiros de cada órgão também entram: senão o maior órgão ocupa a lista inteira
         escolhidos = {id(p): p for p in rank[:_RANKING]}
-        for o in n:
+        for o in {f["orgao"] for f in fontes}:
             escolhidos |= {id(p): p for p in [p for p in rank if p["orgao"] == o][:40]}
         for p in escolhidos.values():
             p.update({k: round(p[k], 2) for k in ("excedente", *PARTES)})
         return {"gerado_em": datetime.now().isoformat(timespec="seconds"), "fontes": fontes, "serie": serie,
-                "classes": [{"orgao": o, "classe": c, "inativo": i, **_fechar(a, n[o])} for (o, c, i), a in classes.items() if a["pessoas"] >= MINIMO_CLASSE * n[o]],
-                "unidades": [{"orgao": o, "unidade": u, **_fechar(a, n[o])} for (o, u), a in por_orgao.items() if a["pessoas"] >= MINIMO_CLASSE * n[o]],
+                "classes": [{"orgao": o, "classe": c, "inativo": i, **_fechar(a, a["meses"])} for (o, c, i), a in classes.items() if a["pessoas"] >= MINIMO_CLASSE * a["meses"]],
+                "unidades": [{"orgao": o, "unidade": u, **_fechar(a, a["meses"])} for (o, u), a in por_orgao.items() if a["pessoas"] >= MINIMO_CLASSE * a["meses"]],
                 "ranking": sorted(escolhidos.values(), key=lambda p: -p["excedente"]), "pessoas_acima": len(pessoas),
                 "mediana_excedente": round(statistics.median(p["excedente"] for p in pessoas.values()), 2) if pessoas else None}
     finally:
