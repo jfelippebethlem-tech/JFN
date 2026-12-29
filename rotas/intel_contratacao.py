@@ -130,8 +130,8 @@ def api_intel_sancionadas_municipio(limite: int = TETO_LISTA):
         d = _recortar(d, limite)
         d["explicacao"] = ("Contratação municipal do Rio de empresa sob sanção impeditiva vigente à "
                            "época da assinatura (vedação: Lei 14.133 art. 156 §1º). Competência de "
-                           "controle externo: TCM-RJ. `descartados_outra_esfera` = órgãos federais "
-                           "(ex.: Fiocruz) e estaduais excluídos por não serem do Município.")
+                           "controle externo: TCM-RJ. Órgãos federais (ex.: Fiocruz) e estaduais "
+                           "ficam de fora por não serem do Município.")
         return JSONResponse(d)
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)

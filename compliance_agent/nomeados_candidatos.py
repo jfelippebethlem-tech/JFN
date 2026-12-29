@@ -123,7 +123,7 @@ def carregar_candidatos(tse_dir: Path = TSE_DIR, con: sqlite3.Connection | None 
     for ano in ANOS_CSV:
         p = Path(tse_dir) / f"consulta_cand_{ano}_RJ.csv"
         if not p.exists():
-            cobertura[str(ano)] = {"fonte": "TSE consulta_cand", "estado": "INDISPONÍVEL — arquivo ausente"}
+            cobertura[str(ano)] = {"fonte": "TSE, consulta de candidaturas", "estado": "INDISPONÍVEL — arquivo ausente"}
             continue
         vistos, n, n_cpf = set(), 0, 0
         with open(p, encoding="latin-1", newline="") as f:
@@ -139,8 +139,8 @@ def carregar_candidatos(tse_dir: Path = TSE_DIR, con: sqlite3.Connection | None 
                     "ano": ano, "cargo": (r.get("DS_CARGO") or "").title(), "municipio": r.get("NM_UE") or "",
                     "partido": r.get("SG_PARTIDO") or "", "situacao": r.get("DS_SITUACAO_CANDIDATURA") or "",
                     "resultado": "" if (r.get("DS_SIT_TOT_TURNO") or "#NULO") == "#NULO" else r["DS_SIT_TOT_TURNO"],
-                    "cpf": cpf, "fonte": "TSE consulta_cand"})
-        cobertura[str(ano)] = {"fonte": "TSE consulta_cand (dados abertos)", "candidaturas": n,
+                    "cpf": cpf, "fonte": "TSE, consulta de candidaturas"})
+        cobertura[str(ano)] = {"fonte": "TSE, consulta de candidaturas (dados abertos)", "candidaturas": n,
                                "com_cpf": n_cpf, "estado": "ok" if n_cpf else "sem CPF publicado — só nome"}
     # anos sem o arquivo do TSE no cache (2018): prestação de contas, só nome — nunca verificável
     if con is not None:

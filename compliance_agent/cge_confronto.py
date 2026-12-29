@@ -226,7 +226,7 @@ def _rodar(log, entrada: Path, saida: Path) -> int:
         "rotulo_grau": ROTULO_GRAU,
         "metricas": m, "linhas": r["linhas"], "fontes_indisponiveis": r["fontes_indisponiveis"],
         "relatorios_no_acervo": rels, "relatorios_novos": novos, "historico": hist,
-        "ressalva": ("Avaliação interna de desempenho do JFN (recall contra a CGE). Não é peça acusatória. Valor "
+        "ressalva": ("Avaliação interna de desempenho do JFN (quanto do que a CGE achou o JFN também achou). Não é peça acusatória. Valor "
                      "contratado ≠ pago; pago = só OB Contabilizada. INDISPONÍVEL ≠ zero."),
         # AO VIVO: efeito = confronto MEDIDO (contratações casadas com as fontes do JFN), não só "rodou"
         "ultimo_efeito_iso": agora if m["todas"]["n"] and len(r["fontes_indisponiveis"]) < 8

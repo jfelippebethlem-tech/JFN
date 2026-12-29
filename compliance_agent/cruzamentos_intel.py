@@ -580,7 +580,7 @@ def ranking_fantasmas(db_path: str | None = None, limite: int = 50) -> dict:
                 "explicacao": ("Score 0-100 por 8 sinais objetivos (situação cadastral irregular, "
                                "capital incompatível, endereço-ninho, endereço residencial, aberta às "
                                "vésperas do contrato, sócio único + capital baixo, CNAE incompatível, "
-                               "sanção CEIS/CNEP). 'sem_cadastro' = Receita ainda não consultada — "
+                               "sanção CEIS/CNEP). Sem cadastro = Receita ainda não consultada — "
                                "não significa regular NEM fantasma."),
                 "ressalva": "Triagem determinística; indício ≠ acusação."}
     finally:
@@ -938,9 +938,8 @@ def aditivos_estouro(db_path: str | None = None, limite: int = 120,
                                "reequilíbrio (arts. 124 II-d, 134, 135), prorrogação e supressão não "
                                "entram. PENDENTE = há sinal mas a prova não fecha (termo não coletado, "
                                "percentual declarado no termo dentro do teto, base incompatível, excesso "
-                               "que a atualização do inicial explica). Também marca CHANGE ORDERS EM "
-                               "SÉRIE (≥3 aditivos, red-flag OCDE/Banco Mundial). Régua única: "
-                               "limites_aditivo.avaliar_contrato."),
+                               "que a atualização do inicial explica). Também marca aditivos em "
+                               "série (3 ou mais, sinal de alerta da OCDE e do Banco Mundial)."),
                 "ressalva": ("PENDENTE não é estouro: valor global − inicial NÃO é acréscimo (o global "
                              "do PNCP cobre o período e inclui reajuste e prorrogação). Base do "
                              "percentual = valor inicial publicado, não atualizado. Pagamento por "
@@ -1599,7 +1598,7 @@ def capital_incompativel(db_path: str | None = None, min_total: float = 1_000_00
                                "≥100× o próprio capital. Subcapitalização frente ao volume faturado é "
                                "indício de fachada/interposição — falta lastro econômico-financeiro para "
                                "executar contratos vultosos (Lei 14.133 art. 5º e 62-63)."),
-                "ressalva": ("O capital vem do dump da Receita de UM mês — pode ter havido aumento de "
+                "ressalva": ("O capital vem da base da Receita de UM mês — pode ter havido aumento de "
                              "capital posterior. Serviços intensivos em mão de obra têm capital baixo por "
                              "natureza. Confirmar o capital ATUAL e a capacidade econômica. Indício ≠ acusação.")}
     finally:
@@ -1636,7 +1635,7 @@ def corrida_dezembro(db_path: str | None = None, min_total: float = 2_000_000,
         achados.sort(key=lambda a: -a["total"])
         return {"ok": True, "achados": achados[:limite], "n": len(achados),
                 "explicacao": ("Fornecedor que recebeu a maior parte do ano em DEZEMBRO (valores só dos anos indicados). Concentração "
-                               "no fim do exercício é red-flag de 'corrida do empenho' — verba usada às "
+                               "no fim do exercício é sinal de alerta de 'corrida do empenho' — verba usada às "
                                "pressas antes de perder o orçamento, terreno fértil para dispensa e "
                                "direcionamento."),
                 "ressalva": ("Alguns objetos são sazonais (fim de ano) legitimamente — confirmar o "
@@ -2605,13 +2604,13 @@ def hub_compartilhado(chave: str = "endereco", min_cnpjs: int = 5,
                 "explicacao": ("Uma âncora física (endereço, telefone ou e-mail) usada por vários "
                                "CNPJs é a assinatura de 'ninho de fantasmas' — empresas de fachada "
                                "abertas em lote compartilham o mesmo contato. 'alto' = grupo coeso "
-                               "com dinheiro do Estado e maioria não-ativa. Guardas anti-FP rebaixam: "
+                               "com dinheiro do Estado e maioria não-ativa. Baixam a nota, por serem casos comuns: "
                                "massa legítima (contador, galeria/coworking), prédio de GOVERNO "
                                "(CNAE 84), matriz+filiais de uma só raiz de CNPJ e prédio comercial "
                                "multi-inquilino (setores econômicos diversos)."),
                 "ressalva": ("Indício ≠ acusação. Endereço/telefone/e-mail compartilhado é comum e "
                              "muitas vezes legítimo (contabilidade, condomínio comercial). Confirmar "
-                             "o vínculo real (QSA, execução) antes de citar. Dump da Receita = foto de "
+                             "o vínculo real (QSA, execução) antes de citar. A base da Receita é a foto de "
                              "um mês; INDISPONÍVEL (não ingerido) ≠ inexistente.")}
     finally:
         con.close()
@@ -2676,7 +2675,7 @@ def _beneficios_vinculo_resumo() -> dict:
                                              "cobertura_folha", "cobertura_benef")},
             "explicacao": ("Benefício social recebido NO MESMO MÊS em que a pessoa tinha vínculo "
                            "remunerado com a Prefeitura/Câmara do Rio — incompatibilidade de renda a "
-                           "apurar. Meses fora da janela de vínculo NÃO contam (fairness); homônimos "
+                           "apurar. Meses fora da janela de vínculo NÃO contam; homônimos "
                            "são eliminados por município+fragmento de CPF."),
             "ressalva": "Indício por competência (mês). Confirmar CPF completo antes de citar. "
                         "Indício ≠ acusação."}

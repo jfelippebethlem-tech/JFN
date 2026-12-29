@@ -134,7 +134,8 @@ def checar() -> list[dict]:
             status = "ok"
         out.append({"nome": it["nome"], "grupo": it.get("grupo", "-"), "status": status,
                     "idade_h": None if idade is None else round(idade, 1),
-                    "slo_h": it["max_stale_h"], "nota": it.get("nota", "")})
+                    "slo_h": it["max_stale_h"], "nota": it.get("nota", ""),
+                    "titulo": it.get("titulo") or it["nome"], "resumo": it.get("resumo", "")})
     return out
 
 

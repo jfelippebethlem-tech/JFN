@@ -42,7 +42,7 @@ _SEED = [
      "titulo": "Concentração ~R$ 321 mi do INEA (2021–2026) num único fornecedor de obras + "
                "recontratação de objeto inexecutado (Maxambomba 2022: pago R$ 398 mil de R$ 69,8 mi).",
      "valor": 321000000.0, "base_legal": "art. 11 / art. 10, VIII Lei 8.429/92 (a apurar direcionamento)",
-     "status": "indício de competição restrita", "fonte": "contratos_tcerj + siafe_ob (compliance.db)"},
+     "status": "indício de competição restrita", "fonte": "contratos do TCE-RJ e ordens bancárias do SIAFE"},
     {"id": "solazer-tce-esporte", "caso": "SOLAZER / Esporte RJ", "gravidade": "ALTA",
      "titulo": "TCE-RJ 107.485-1/2016 — Contrato de Gestão 002/2015, dano ~R$ 21 mi (núcleos fantasmas: "
                "5 de 31 ativos). Raphael Gonçalves presidia a SOLAZER.", "valor": 21000000.0,

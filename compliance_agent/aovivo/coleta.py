@@ -406,7 +406,7 @@ class Coletor:
                     break                                  # mais velho que 1 h: fora da janela do ao vivo
                 txt = e["texto"]
                 for i, g in enumerate(mm.groups(), 1):
-                    txt = txt.replace("{%d}" % i, g or "")
+                    txt = txt.replace("{%d}" % i, (e.get("nomes") or {}).get(g, g) or "")     # `nomes`: código → nome legível
                 if e.get("progresso"):
                     try:
                         a, b = (float(mm.group(i)) for i in e["progresso"])

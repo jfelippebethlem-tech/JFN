@@ -407,6 +407,24 @@ _SQL_TIPOS_DA_FILA = (
     "CROSS JOIN LATERAL (SELECT tipo FROM jobs WHERE estado = 'fila' AND tipo > t.tipo ORDER BY tipo LIMIT 1) x)")
 
 
+def nome_da_tarefa(tipo: str) -> str:
+    """Nome de tela de um tipo de job: o do estágio ou o começo da `descricao` da rotina (config/fluxo.yaml)."""
+    from compliance_agent.fluxo import grafo            # grafo importa o planejador
+    base, _, alvo = tipo.removeprefix("legado:").partition(":")
+    if base == "expandir" and alvo:
+        return f"Preparar a fila de {nome_da_tarefa(alvo)}"
+    try:
+        g = grafo.carregar_grafo_cache()
+    except (OSError, ValueError):                       # a saúde não cai por falta do nome
+        return base.replace("_", " ")
+    for e in g.estagios.values():
+        if e.tipo == base:
+            return e.nome
+    r = g.rotinas.get(base)
+    nome = re.split(r" [—–(]|[;:(,]|\. ", r.descricao)[0].strip() if r else ""
+    return nome if 8 <= len(nome) <= 80 and not re.match(r"E\d", nome) else base.replace("_", " ")
+
+
 def saude(con, nos_esperados: tuple[str, ...] = (), grafo: Mapping[str, list] | None = None,
           terminais: Mapping[str, str] | None = None, dividas: Mapping[str, str] | None = None,
           ritmo_bloqueado=None) -> dict:
@@ -468,17 +486,17 @@ def saude(con, nos_esperados: tuple[str, ...] = (), grafo: Mapping[str, list] | 
     cota_segura = sorted(t for t, _, ia in parados if ia and fechada)
     parados = [(t, s) for t, s, ia in parados if not (ia and fechada)]
     if parados:
-        nomes = ", ".join(t.removeprefix("legado:") for t, _ in parados[:5]) + (f" e mais {len(parados) - 5}" if len(parados) > 5 else "")
+        nomes = ", ".join(f"«{nome_da_tarefa(t)}»" for t, _ in parados[:5]) + (f" e mais {len(parados) - 5}" if len(parados) > 5 else "")
         motivos.append(("ATRASADO", f"{len(parados)} tarefa(s) esperando vaga, a mais antiga há {_tempo(parados[0][1])}: {nomes}"))
     segurados = dict(con.execute("SELECT payload->>'ritmo', count(*) FROM jobs WHERE estado = 'fila' AND payload ? "
                                  "'ritmo' AND payload->>'ritmo' = ANY(%s) GROUP BY 1", (rit,)).fetchall()) if rit else {}
     ag = con.execute("SELECT count(*) FROM agenda WHERE ativo AND proximo < now() - make_interval(secs => %s)",
                      (AGENDA_ATRASADA_S,)).fetchone()[0]
     if ag:
-        motivos.append(("ATRASADO", f"{ag} horário(s) da agenda vencido(s) sem virar job"))
+        motivos.append(("ATRASADO", f"{ag} horário(s) da agenda vencido(s) sem virar tarefa"))
     for no in nos_esperados:
         if no not in vivos:
-            motivos.append(("DEGRADADO", f"nó {no} sem heartbeat"))
+            motivos.append(("DEGRADADO", f"máquina {no} sem dar sinal"))
     contagem = dict(con.execute("SELECT estado, count(*) FROM jobs GROUP BY estado").fetchall())
     # 5/12/2026: `[fora_de_alcance]` (SEI RESTRITO sem rota pública) é resultado DECLARADO do domínio — lista do dono
     # para ofício (estagios.ForaDeAlcance) —, não falha: 544 deles faziam a saúde dizer DEGRADADO e escondiam a
@@ -487,9 +505,9 @@ def saude(con, nos_esperados: tuple[str, ...] = (), grafo: Mapping[str, list] | 
                        ).fetchone()[0]
     falha_q = (contagem.get("quarentena") or 0) - fora
     if falha_q:
-        motivos.append(("DEGRADADO", f"{falha_q} job(s) em quarentena (só sai por gente)"))
+        motivos.append(("DEGRADADO", f"{falha_q} tarefa(s) em quarentena (só sai por gente)"))
     if contagem.get("falhou_efeito"):
-        motivos.append(("DEGRADADO", f"{contagem['falhou_efeito']} job(s) em falhou_efeito (tentativas esgotadas)"))
+        motivos.append(("DEGRADADO", f"{contagem['falhou_efeito']} tarefa(s) que terminaram sem o resultado esperado (tentativas esgotadas)"))
     desc = con.execute("SELECT count(*) FROM eventos WHERE detalhe ? 'descartado' AND processado_em > now() - "
                        "interval '24 hours'").fetchone()[0]
     if desc:

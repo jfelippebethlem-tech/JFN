@@ -5,7 +5,8 @@
 # toda verde — frescor de OUTPUT é o sinal que pega starvation/lock/loop silencioso.
 #
 # Campos: nome · arquivo (sentinela; relativo a ~/JFN salvo se absoluto) · max_stale_h (SLO) ·
-# grupo · pausa (flag que legitima silêncio) · nota (contexto p/ quem debuga o alerta).
+# grupo · pausa (flag que legitima silêncio) · nota (contexto p/ quem debuga o alerta) ·
+# titulo e resumo (o que a tela mostra; nome e nota ficam nos detalhes técnicos).
 
 pipelines:
   # `remediar`: comando SEGURO que tools/automelhoria_geral.py executa sozinho (2x no máximo, 20 h de
@@ -13,6 +14,8 @@ pipelines:
   # é vista: medido no 1º teste ao vivo (24/10/2026), o remédio rodou e escreveu no log errado.
   # ---- BASE (dados-fonte, diários) ----
   - nome: siafe-documento-sweep
+    titulo: "Notas de empenho e de liquidação do SIAFE"
+    resumo: "Coleta, toda madrugada, as notas de empenho e de liquidação de duas unidades. O prazo olha a última coleta gravada, não o registro de execução. Não é refeita fora do horário para não disputar a sessão única do SIAFE."
     arquivo: data/siafe_documento_sweep.log
     consulta: "SELECT MAX(em) FROM siafe_documento_cobertura"
     max_stale_h: 50
@@ -22,6 +25,8 @@ pipelines:
       coleta registrada em siafe_documento_cobertura), não o log — mesma lição do siafe-runner. Sem `remediar`
       de propósito: re-rodar fora da janela disputaria a sessão única do SIAFE com o diário e o dreno.
   - nome: siafe-runner
+    titulo: "Coleta diária do SIAFE"
+    resumo: "Traz as Ordens Bancárias todo dia às 5h. O prazo olha a última OB coletada, porque a rotina pode rodar e não trazer nada."
     remediar: "PYTHONPATH=. .venv/bin/python -m compliance_agent.siafe_runner diario >> data/siafe_runner_cron.log 2>&1"
     arquivo: data/siafe_runner_cron.log
     consulta: "SELECT MAX(coletado_em) FROM ob_orcamentaria_siafe"
@@ -34,18 +39,24 @@ pipelines:
       no diário do vault — 19 e 20/07 com o mesmo número ao centavo.
 
   - nome: folha-orquestrador
+    titulo: "Folhas da Câmara e da Prefeitura"
+    resumo: "Coleta diária das folhas de pagamento, às 6h."
     arquivo: data/folha_orquestrador_cron.log
     max_stale_h: 30
     grupo: base
     nota: folhas Câmara/Prefeitura 06:00 (cron)
 
   - nome: manutencao-diaria
+    titulo: "Manutenção do banco de dados"
+    resumo: "Limpeza e atualização diária do banco, às 4h10."
     arquivo: data/manutencao_diaria_cron.log
     max_stale_h: 30
     grupo: base
     nota: wal_checkpoint + ANALYZE 04:10 (cron)
 
   - nome: backup-compliance
+    titulo: "Cópia de segurança do banco"
+    resumo: "Cópia diária, às 3h50."
     arquivo: data/backup_compliance_cron.log
     max_stale_h: 26
     grupo: base
@@ -53,6 +64,8 @@ pipelines:
 
   # ---- PIPELINE SEI (downstream do cron */30 sweep_sei.sh — vítimas da starvation de 07-07) ----
   - nome: sei-ocr-reserva
+    titulo: "Leitura de reserva das páginas escaneadas"
+    resumo: "Lia páginas escaneadas quando a placa de vídeo estava ocupada. Foi substituída pela etapa de leitura da esteira."
     parada: "substituída pelo estágio ocr da esteira (config/fluxo.yaml, origem vm2_ocr_reserva)"
     arquivo: data/sei_ocr_reserva.log
     max_stale_h: 3
@@ -67,6 +80,8 @@ pipelines:
       VM-1: data/itcampo_ocr_cpu.log
 
   - nome: sei-depurar
+    titulo: "Fichas dos processos em tabela"
+    resumo: "Passava as fichas antigas dos processos para tabelas. Parada desde 24/11/2026: hoje os fatos vêm da esteira."
     parada: "parada de obras de 24/11/2026; lia as fichas do modelo antigo, hoje os fatos vêm da esteira"
     arquivo: data/sei_depurar.log
     max_stale_h: 12
@@ -75,6 +90,8 @@ pipelines:
     nota: ficha->tabela; roda em TODO ciclo completo do cron (e no lane bombeiros)
 
   - nome: sei-direcionamento
+    titulo: "Leitura de direcionamento dos processos"
+    resumo: "Parada desde 24/11/2026: o direcionamento passou a ser medido pelo índice dos certames."
     parada: "parada de obras de 24/11/2026; o direcionamento é medido pelo índice dos certames, por código"
     arquivo: data/sei_direc.log
     max_stale_h: 24
@@ -83,6 +100,8 @@ pipelines:
     nota: memória de direcionamento + LLM top-score (fim do ciclo do cron)
 
   - nome: lex-pesquisa-internet
+    titulo: "Pesquisa na internet dos casos mais graves"
+    resumo: "Buscava informação pública sobre os casos de nota mais alta. Parada desde 24/11/2026."
     parada: "parada de obras de 24/11/2026; usa IA e não foi portada para a esteira"
     arquivo: data/lex_pesquisa.log
     max_stale_h: 24
@@ -91,6 +110,8 @@ pipelines:
     nota: fase 5 (OSINT dos top-score) — só roda se o ciclo do cron chega ao fim
 
   - nome: lex-execucao
+    titulo: "Avaliação da execução dos contratos"
+    resumo: "Avalia se o contrato foi cumprido, ao fim do ciclo de leitura dos processos."
     arquivo: data/lex_execucao.log
     max_stale_h: 24
     grupo: sei
@@ -98,6 +119,8 @@ pipelines:
     nota: avaliação de execução contratual (fim do ciclo)
 
   - nome: pericia-aprendizado
+    titulo: "Aprendizado da perícia"
+    resumo: "Parada desde 24/11/2026: a regra nova sai da automelhoria, com teste."
     parada: "parada de obras de 24/11/2026; usa IA e a regra nova sai da automelhoria com teste"
     arquivo: data/pericia_aprendizado.log
     max_stale_h: 24
@@ -106,6 +129,8 @@ pipelines:
     nota: loop de aprendizado progressivo da perícia (fim do ciclo)
 
   - nome: sei-integra-fila
+    titulo: "Íntegras de processos do SEI, à noite"
+    resumo: "Substituída pela etapa de captura da esteira."
     parada: "substituída pelo estágio capturar da esteira (origem sei_integra_fila)"
     remediar: "PYTHONPATH=. .venv/bin/python tools/sei_integra_fila.py --max 4"
     arquivo: data/sei_integra_fila.log
@@ -114,6 +139,8 @@ pipelines:
     nota: íntegras noturnas 04:00 + timer 03:30
 
   - nome: pericia-sweep
+    titulo: "Perícia diária"
+    resumo: "Rodada diária da perícia, às 6h30."
     arquivo: data/pericia_sweep_cron.log
     max_stale_h: 30
     grupo: sei
@@ -121,6 +148,8 @@ pipelines:
 
   # ---- LANE BOMBEIROS (FUNESBOM, supervisor contínuo dedicado) ----
   - nome: bombeiros-lane
+    titulo: "Processos do Corpo de Bombeiros"
+    resumo: "Captura dedicada aos processos dos Bombeiros. Concluída em 25/11/2026: 3.859 capturados, nenhum faltando."
     parada: "substituída pelo estágio arvore da esteira (O9.0, 25/11/2026: 3.859 capturados, 0 faltando)"
     arquivo: data/bombeiros_supervisor.log
     max_stale_h: 6
@@ -129,6 +158,8 @@ pipelines:
     nota: supervisor contínuo (lote ~1h + back-off 20min); 6h parado = morreu
 
   - nome: hermes-sono-rem
+    titulo: "Revisão noturna do assistente"
+    resumo: "Revisão diária da memória e do método do assistente. Desligada em 26/12/2026 para não gastar cota."
     parada: "agendamento desligado; usa IA (dono, 26/12/2026: Yoda e Hermes não gastam cota)"
     arquivo: data/hermes_metacognicao_ultimo.json
     remediar: "systemctl --user start --no-block jfn-metacognicao.service"
@@ -140,6 +171,8 @@ pipelines:
       fila de automelhoria (sensor `rem`).
 
   - nome: propagacao
+    titulo: "Recálculo automático"
+    resumo: "Confere as fontes a cada 5 minutos e recalcula o que depende delas. Uma hora de silêncio quer dizer que nada está sendo recalculado."
     remediar: "PYTHONPATH=. .venv/bin/python -m compliance_agent.propagacao ponte-fluxo"   # 26/11: o ciclo antigo (despachante) furava a liberação do motor
     arquivo: data/propagacao_cron.log
     rotina: propagacao_ponte        # no motor (O9.0) o ciclo virou a ponte; o log dela é data/logs/fluxo/propagacao_ponte.log
@@ -151,6 +184,8 @@ pipelines:
       silêncio de 1 h = despachante morto e TODO derivado volta a depender só do cron antigo.
 
   - nome: automelhoria-geral
+    titulo: "Automelhoria do sistema"
+    resumo: "Todo dia às 7h40 junta as falhas numa fila só: aberta, resolvida ou repetida."
     arquivo: data/automelhoria_geral.log
     max_stale_h: 30
     grupo: base
@@ -159,6 +194,8 @@ pipelines:
       única aberto → curado → REINCIDIU; o Yoda mostra com /melhorias. Escreve o log todo dia.
 
   - nome: yoda-autoauditoria
+    titulo: "Autoauditoria do assistente Yoda"
+    resumo: "Todo dia às 7h20 confere as falhas de conversa e se o conserto funcionou."
     remediar: "PYTHONPATH=. .venv/bin/python tools/yoda_autoauditoria.py >> data/yoda_autoauditoria.log 2>&1"
     arquivo: data/yoda_autoauditoria.log
     max_stale_h: 30
@@ -169,6 +206,8 @@ pipelines:
 
   # ---- POLIMONITOR ----
   - nome: likers-import
+    titulo: "Curtidores do Instagram"
+    resumo: "Vem de um computador à parte. O dono dispensou esta vigilância em 28/10/2026."
     dispensado: "dono, 28/10/2026: não vigiar a captura de curtidores do Instagram"
     acao_humana: "a captura de curtidores roda no desktop Windows (Hermes do desktop + Syncthing); o último comando de captura (01/09) saiu rc=1 e o likers.json não muda desde 13/08 — religar a captura lá"
     arquivo: /home/ubuntu/polimonitor/data/likers_import_cron.log
@@ -177,6 +216,8 @@ pipelines:
     nota: guard de mtime só escreve com dado novo; desktop offline = silêncio legítimo (por isso 72h)
 
   - nome: posts-index
+    titulo: "Índice de postagens"
+    resumo: "Refeito toda manhã, entre 4h40 e 9h40."
     arquivo: /home/ubuntu/polimonitor/data/posts_index_cron.log
     max_stale_h: 30
     grupo: polimonitor
@@ -184,6 +225,8 @@ pipelines:
 
   # ---- SECOND BRAIN ----
   - nome: hermes-rag
+    titulo: "Memória antiga do assistente"
+    resumo: "Parada desde 24/11/2026: foi substituída pela memória comum, atualizada a cada 10 minutos."
     parada: "parada de obras de 24/11/2026; a memória do Yoda é o jfn-brain, reindexado a cada 10 min"
     arquivo: data/rag/corpus_hash.txt
     max_stale_h: 30
@@ -193,6 +236,8 @@ pipelines:
 
   # ---- PCRJ (Prefeitura do Rio — coletas que alimentam a esfera do painel) ----
   - nome: pcrj-fisc-refresh
+    titulo: "Emendas, contratos e PNCP da Prefeitura"
+    resumo: "Atualização semanal, na segunda-feira. O prazo só conta rodada completa, mesmo sem emenda nova."
     remediar: "systemctl --user start --no-block jfn-fisc-refresh.service"
     arquivo: data/fisc_coletar_tudo.ok
     max_stale_h: 192
@@ -209,18 +254,24 @@ pipelines:
       exatamente a execução do timer.
 
   - nome: pcrj-comissionados
+    titulo: "Comissionados que foram candidatos (Prefeitura)"
+    resumo: "Coleta mensal que alimenta a lista de comissionados."
     arquivo: data/pcrj_comiss_mensal.log
     max_stale_h: 800
     grupo: pcrj
     nota: coleta mensal de comissionados×candidatos (pcrj_comissionado_candidato); alimenta a aba Comissionados
 
   - nome: pcrj-db-vivo
+    titulo: "Banco de dados da Prefeitura"
+    resumo: "Mostra se alguma coleta nominal da Prefeitura gravou dado nos últimos 8 dias."
     arquivo: data/pcrj.db
     max_stale_h: 192
     grupo: pcrj
     nota: mtime do banco pcrj.db — qualquer coleta nominal (câmara/cruzamento/TSE/D.O.) o toca; parado >8d = starvation
 
   - nome: pcrj-beneficios-base
+    titulo: "Benefícios sociais (Portal da Transparência)"
+    resumo: "Carga mensal. O portal publica com cerca de 2 meses de atraso; mais de 45 dias parado pede verificação."
     arquivo: data/pcrj_benef.db
     max_stale_h: 1080
     grupo: pcrj
@@ -228,6 +279,8 @@ pipelines:
 
   # ---- ENRIQUECIMENTO ----
   - nome: sweep-dados
+    titulo: "Benefícios e sinais de fachada"
+    resumo: "Consulta diária, às 10h e às 16h."
     arquivo: data/sweep_dados.log
     max_stale_h: 30
     grupo: enriquecimento
@@ -235,6 +288,8 @@ pipelines:
     nota: benefícios/fachada 10:00 e 16:00 (cron)
 
   - nome: refresh-favorecido
+    titulo: "Resumo por favorecido"
+    resumo: "Recalculado todo dia às 5h45."
     rotina: refresh_favorecido_resumo
     arquivo: data/refresh_favres.log
     max_stale_h: 30
@@ -247,6 +302,8 @@ pipelines:
   # fonte que envelhece calada, e foi exatamente assim que o SIAFE ficou 10 de 30 dias sem produzir
   # uma linha com o painel verde.
   - nome: tcerj-aberto
+    titulo: "Dados abertos do TCE-RJ"
+    resumo: "Contratos, compras diretas e penalidades. O prazo é de 30 dias porque o TCE publica em lotes. Esta fonte não tem jurisprudência: não achar acórdão aqui não é falha de coleta."
     arquivo: data/tcerj_aberto_cron.log
     consulta: "SELECT MAX(data_contratacao) FROM contratos_tcerj"
     max_stale_h: 720
@@ -261,6 +318,8 @@ pipelines:
       defeito de coleta.
 
   - nome: datajud-cnj
+    titulo: "Processos judiciais (DataJud/CNJ)"
+    resumo: "Consultado só quando se tem o número do processo. Traz dados gerais, sem nome de parte, CPF, CNPJ ou texto de decisão: não serve para procurar processo de um fornecedor."
     arquivo: data/datajud_cron.log
     max_stale_h: 720
     grupo: base
@@ -278,6 +337,8 @@ pipelines:
 
   # ---- REGRAS DE QUALIDADE (docs/REGRAS-DE-QUALIDADE.md) ----
   - nome: qualidade-sensores
+    titulo: "Conferência das regras de qualidade"
+    resumo: "Refeita a cada 3 horas. Parada, ninguém está conferindo o que o painel afirma."
     arquivo: data/qualidade_estado.json
     max_stale_h: 8
     grupo: qualidade
@@ -285,6 +346,8 @@ pipelines:
       fotografia dos sensores das regras de qualidade; regravada pelo sensor `qualidade` do laço de automelhoria
       (cron a cada 3 h). Parada = ninguém está conferindo o que o painel, o vault e o Yoda afirmam.
   - nome: qualidade-juiz
+    titulo: "Juiz de qualidade"
+    resumo: "Leitura diária por IA, com teto de 12 chamadas. O prazo mede a tentativa: sem cota, a rodada fica pendente."
     remediar: "PYTHONPATH=. .venv/bin/python -m compliance_agent.qualidade juiz >> data/qualidade_juiz.log 2>&1"
     arquivo: data/qualidade_juiz.json
     max_stale_h: 50

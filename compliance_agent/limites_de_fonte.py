@@ -26,6 +26,10 @@ class LimiteDeFonte:
     o_que_acontece: str
     caminho_alternativo: str
     medido_em: str
+    # o que a tela mostra, em português comum; os campos acima (com o código) ficam nos detalhes técnicos
+    titulo: str
+    em_resumo: str
+    o_que_fazer: str
 
 
 # Ordem: os que mais enganam primeiro (falham com aparência de sucesso).
@@ -49,6 +53,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "`socio_historico` (41 meses, com `saiu_entre` datado) — ela mede MUDANÇA de controle, "
             "que é outra pergunta, e está em `tools/troca_de_controle.py`."),
         medido_em="2026-08-26",
+        titulo="Receita: sem a data de abertura da empresa",
+        em_resumo=(
+            "A base de sócios mostra quem está hoje na empresa, não quem a fundou. Usar a entrada do sócio mais antigo como idade da empresa erra: marcou 330 de 1.330 empresas (24,8%), com Banco do Brasil e Light no topo."),
+        o_que_fazer=(
+            "A data de abertura está na base de Estabelecimentos da Receita, ainda não carregada. O que é confiável hoje é a mudança de sócios, mês a mês (41 meses)."),
     ),
     LimiteDeFonte(
         fonte="PNCP — `ordem_classificacao` NÃO diz quem venceu apesar de não ser o primeiro",
@@ -68,6 +77,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "`porte_fornecedor` (domínio oficial conferido na API), usado em "
             "`tools/porte_declarado_certame.py`."),
         medido_em="2026-08-23",
+        titulo="PNCP: a ordem de classificação não diz quem foi preterido",
+        em_resumo=(
+            "O mesmo fornecedor aparece em 1º, 2º e 3º no mesmo certame, porque a ordem é por item. Além disso, 45% das posições acima da 1ª são cadastro de reserva, que é legítimo."),
+        o_que_fazer=(
+            "A desclassificação do primeiro colocado está na ata da sessão, dentro do processo. O PNCP não publica essa ata."),
     ),
     LimiteDeFonte(
         fonte="SIAFE-Rio — OBs que a tela NÃO devolve mais (resíduo de coleta antiga)",
@@ -89,6 +103,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "dado de pagamento não é chamada de quem repara. Enquanto não se decide, quem lista "
             "credor deve filtrar `nome_credor GLOB '*[0-9],[0-9][0-9]'`."),
         medido_em="2026-08-10",
+        titulo="SIAFE: Ordens Bancárias que a tela deixou de mostrar",
+        em_resumo=(
+            "Coletar de novo só troca o que o SIAFE mostra hoje. Linhas antigas que ele deixou de listar ficam na base: 11 de 639 num caso medido, com valor zero e o nome do credor trocado por número."),
+        o_que_fazer=(
+            "Contar esse resto em vez de esperar zero. Não muda as somas, mas atrapalha a lista por credor. Apagar é decisão do dono."),
     ),
     LimiteDeFonte(
         fonte="PNCP — termos aditivos (`contrato_aditivo`), os campos que decidem o art. 125",
@@ -112,6 +131,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "art. 125. E `data_assinatura` habilita o aditivo precoce "
             "(`tools/screen_aditivo_precoce.py`), que não depende do valor."),
         medido_em="2026-08-10",
+        titulo="PNCP: termos aditivos sem valor",
+        em_resumo=(
+            "Em 1.770 termos, 82,8% vêm sem o valor acrescido e 59% repetem o objeto do contrato. Só 17,2% dos contratos com aditivo têm o termo coletado. Dá para afirmar estouro do limite legal em 3 de 64.746 contratos; o resto é indício."),
+        o_que_fazer=(
+            "O termo aditivo assinado, dentro do processo no SEI, é a única fonte para afirmar o percentual."),
     ),
     LimiteDeFonte(
         fonte="SIAFE-Rio 2 — tela de OB Orçamentária (a NOSSA fonte canônica de pagamento)",
@@ -129,8 +153,13 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "da tela), `--por-numero` (prefixo do Número, com subdivisão) e `--por-ug X "
             "--ug-grande` (UG + prefixo). Quem está truncado, e o comando de cada um, sai em "
             "`reporting.cobertura_siafe.medir()` e em `/api/siafe/truncamento`. Rodar só na "
-            "máquina autorizada (`host_siafe.exigir_autorizacao`), uma sessão por IP."),
+            "máquina autorizada a falar com o SIAFE, uma sessão por vez."),
         medido_em="2026-08-04",
+        titulo="SIAFE: a consulta para em 1.000 registros",
+        em_resumo=(
+            "A tela devolve no máximo 1.000 Ordens Bancárias, sem avisar. Em 04/08/2026, 23 de 642 pares de unidade e ano estavam cortados: R$ 8,46 bi no SIAFE contra R$ 19,26 bi no Portal da Transparência."),
+        o_que_fazer=(
+            "A coleta já divide a consulta para passar do limite. A lista «SIAFE cortado em mil registros» mostra o que ainda falta."),
     ),
     LimiteDeFonte(
         fonte="LexML (lexml.gov.br)",
@@ -144,6 +173,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "(`tools/tcu_indice_existencia`). `collectors.lexml_fetcher.status_lexml()` agora diz se a "
             "consulta ACONTECEU — use para emitir LACUNA."),
         medido_em="2026-07-30",
+        titulo="LexML: a busca de leis é bloqueada",
+        em_resumo=(
+            "O site responde com uma página de verificação de segurança no lugar do resultado. Parece «nada encontrado», mas a consulta nem aconteceu."),
+        o_que_fazer=(
+            "Usar a base própria de jurisprudência e o índice de acórdãos do TCU; sem elas, registrar que a consulta não foi feita."),
     ),
     LimiteDeFonte(
         fonte="TCU — acórdãos (contas.tcu.gov.br)",
@@ -153,6 +187,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "sucesso aparente, conteúdo de erro."),
         caminho_alternativo="`tools/tcu_indice_existencia` — já resolvido, 521.090 acórdãos indexados.",
         medido_em="2026-07-29",
+        titulo="TCU: a página de acórdãos é bloqueada",
+        em_resumo=(
+            "O site responde «Requisição rejeitada» como se fosse sucesso."),
+        o_que_fazer=(
+            "Resolvido com índice próprio: 521.090 acórdãos."),
     ),
     LimiteDeFonte(
         fonte="Folha do Estado (GESPERJ / rj.gov.br/remuneracao)",
@@ -187,6 +226,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "(2026-09 e 2020-01: 494.158 e 512.527 linhas, iguais ao total do mês, ~80 s). "
             "`collectors/folha_estado.particoes`/`ler` só aceitam o mês cuja soma dos órgãos é o total da API."),
         medido_em="2026-12-22",
+        titulo="Folha do Estado: a consulta grande vem repetida",
+        em_resumo=(
+            "A fonte só entrega inteira a consulta de até 1.000 linhas; acima disso repete linhas no lugar das que faltam. Por isso a base chegou a ter de 19% a 66% da folha e nenhum pensionista."),
+        o_que_fazer=(
+            "Resolvido em 22/12/2026: consultar órgão por órgão entrega tudo. O mês só é aceito quando a soma dos órgãos bate com o total da fonte."),
     ),
     LimiteDeFonte(
         fonte="Folha do TJRJ (Anexo VIII CNJ) e Câmara Municipal do Rio",
@@ -201,6 +245,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "Cruzamento por NOME com o contrato honesto de `pcrj/cruzamento` "
             "(`indicio_nome_unico` × `homonimo_ambiguo`) — nunca CPF presumido."),
         medido_em="2026-07-31",
+        titulo="Folhas do TJRJ e da Câmara do Rio: sem CPF",
+        em_resumo=(
+            "Nenhuma das duas publica CPF, nem mascarado (21.767 linhas do TJRJ e 2.286 da Câmara). Pelo nome, só 3,2% encontram correspondência."),
+        o_que_fazer=(
+            "Cruzar por nome e dizer que é por nome, separando nome único de homônimo. Nunca presumir o CPF."),
     ),
     LimiteDeFonte(
         fonte="Câmara Municipal do Rio — competência",
@@ -212,6 +261,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "ordenação — hoje só não quebra por sorte (uma string de 7 chars vence uma de 4)."),
         caminho_alternativo="Não há folha mensal publicada pela Câmara; é outra natureza de dado.",
         medido_em="2026-07-31",
+        titulo="Câmara do Rio: não há folha mensal",
+        em_resumo=(
+            "O que se publica é a relação de servidores por ano de ingresso, não o pagamento de cada mês."),
+        o_que_fazer=(
+            "Não há alternativa publicada: é outro tipo de dado."),
     ),
     LimiteDeFonte(
         fonte="PNCP — ata de sessão",
@@ -221,6 +275,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "certames e, quando aparece, em geral é MINUTA. Não é falha de coletor: é a fonte."),
         caminho_alternativo="Autos do SEI (a ata está no processo), quando o processo é capturável.",
         medido_em="2026-07-29",
+        titulo="PNCP: sem ata de sessão",
+        em_resumo=(
+            "O PNCP não tem esse tipo de documento. Alguma ata aparece em cerca de 8,7% dos certames, em geral só minuta."),
+        o_que_fazer=(
+            "A ata está no processo do SEI, quando ele pode ser capturado."),
     ),
     LimiteDeFonte(
         fonte="PNCP — propostas dos perdedores",
@@ -231,6 +290,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "não ausência de conluio."),
         caminho_alternativo="Autos do SEI: as propostas estão anexadas ao processo.",
         medido_em="2026-07-29",
+        titulo="PNCP: sem as propostas de quem perdeu",
+        em_resumo=(
+            "Só o vencedor é publicado. Sem as outras propostas não dá para medir proposta de cobertura; isso é falta de dado, não falta de conluio."),
+        o_que_fazer=(
+            "As propostas estão anexadas ao processo no SEI."),
     ),
     LimiteDeFonte(
         fonte="PNCP — preço por licitante",
@@ -238,6 +302,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
         o_que_acontece="A fonte traz o valor do CERTAME, não o lance de cada licitante (inviabiliza E.1).",
         caminho_alternativo="Ata/planilha nos autos.",
         medido_em="2026-07-29",
+        titulo="PNCP: sem o lance de cada licitante",
+        em_resumo=(
+            "A fonte traz o valor do certame, não o lance de cada um."),
+        o_que_fazer=(
+            "Ata ou planilha dentro do processo."),
     ),
     LimiteDeFonte(
         fonte="PNCP — consulta de contratos por FORNECEDOR",
@@ -254,6 +323,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "cliente — é o que `buscar_contratos_fornecedor` passou a fazer, devolvendo AMOSTRA da "
             "janela, nunca a lista completa. Ausência continua sendo INDISPONÍVEL, não zero."),
         medido_em="2026-08-09",
+        titulo="PNCP: não dá para buscar contrato por fornecedor",
+        em_resumo=(
+            "A consulta ignora o CNPJ pedido e devolve contrato de outra empresa, sem erro. Por isso não se pode afirmar que uma empresa não tem contrato no PNCP."),
+        o_que_fazer=(
+            "Consultar por órgão e separar o fornecedor depois. O resultado é amostra; ausência continua sendo indisponível, não zero."),
     ),
     LimiteDeFonte(
         fonte="TCE-RJ — valor_homologacao dos licitantes",
@@ -270,6 +344,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "múltiplo o valor é INDISPONÍVEL, nunca zero nem número impossível. O certame "
             "continua contando; só o valor sai."),
         medido_em="2026-08-09",
+        titulo="TCE-RJ: valores homologados impossíveis",
+        em_resumo=(
+            "Há valores de até R$ 990 bilhões. São 1,10% das 125.060 linhas, mas respondem por 87,4% da soma."),
+        o_que_fazer=(
+            "Acima de um múltiplo do valor estimado, o valor é tratado como indisponível. O certame continua contando."),
     ),
     LimiteDeFonte(
         fonte="TCE-RJ — jurisprudência",
@@ -279,6 +358,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "compras diretas e penalidades). O portal de jurisprudência é Angular."),
         caminho_alternativo="Scraping por Chrome CDP, quando valer o custo. A API aberta segue ótima p/ contratos.",
         medido_em="2026-07-29",
+        titulo="TCE-RJ: dados abertos sem jurisprudência",
+        em_resumo=(
+            "A fonte aberta tem contratos, compras diretas e penalidades, mas não acórdãos."),
+        o_que_fazer=(
+            "Consultar o portal de jurisprudência pelo navegador, quando compensar."),
     ),
     LimiteDeFonte(
         fonte="SINAPI (dados.gov.br)",
@@ -286,6 +370,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
         o_que_acontece="HTTP 401 — exige credencial.",
         caminho_alternativo="Tabela de referência local, quando houver.",
         medido_em="2026-07-29",
+        titulo="SINAPI: exige credencial",
+        em_resumo=(
+            "A fonte recusa a consulta sem credencial."),
+        o_que_fazer=(
+            "Tabela de referência local, quando houver."),
     ),
     LimiteDeFonte(
         fonte="EMOP",
@@ -293,6 +382,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
         o_que_acontece="Redireciona; exige sessão. `GET` simples não resolve.",
         caminho_alternativo="Scraping com sessão, se e quando compensar.",
         medido_em="2026-07-29",
+        titulo="EMOP: exige sessão",
+        em_resumo=(
+            "O site redireciona e pede uma sessão aberta."),
+        o_que_fazer=(
+            "Consulta pelo navegador, se compensar."),
     ),
     LimiteDeFonte(
         fonte="DataJud/CNJ",
@@ -306,6 +400,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "Usar quando o NÚMERO CNJ já é conhecido (veio do SEI, do TCE ou do D.O.), e para medir "
             "judicialização por órgão/classe."),
         medido_em="2026-07-27",
+        titulo="DataJud/CNJ: só dados gerais do processo",
+        em_resumo=(
+            "Traz número, classe, assunto, órgão e movimentos. Não traz nome de parte, CPF, CNPJ nem decisão (Portaria CNJ 160/2020): não serve para achar processo de um fornecedor."),
+        o_que_fazer=(
+            "Usar quando já se tem o número do processo, ou para medir quantas ações há por órgão."),
     ),
     LimiteDeFonte(
         fonte="Querido Diário",
@@ -313,6 +412,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
         o_que_acontece="Morreu em silêncio; a assinatura é HTTP 200 com `content-type: text/html`.",
         caminho_alternativo="D.O. do RJ pelo coletor próprio (`collectors/doerj.py`).",
         medido_em="2026-07-17",
+        titulo="Querido Diário: fora do ar",
+        em_resumo=(
+            "O serviço parou sem aviso e devolve uma página comum no lugar dos dados."),
+        o_que_fazer=(
+            "Coleta própria do Diário Oficial do Estado."),
     ),
     LimiteDeFonte(
         fonte="PNCP — itens do Estado do RJ SEM código de catálogo (CATMAT/CATSER/NCM)",
@@ -329,6 +433,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "a especificação; com o código, P3 compara o MESMO item. Até lá, desde 25/12/2026 o P3 usa só a "
             "régua do `comparador_precos` (mesma unidade, item equivalente): 791 certames comparáveis, 17 pontuam."),
         medido_em="2026-11-12",
+        titulo="PNCP: itens do Estado sem código de catálogo",
+        em_resumo=(
+            "O Estado usa catálogo próprio (SIGA), e o item chega ao PNCP sem código. Comparar só pela descrição mistura produtos diferentes: marcaria 70% dos itens."),
+        o_que_fazer=(
+            "Usar o código do SIGA ou o termo de referência. Até lá só se compara item equivalente na mesma unidade: 791 certames comparáveis, 17 com sinal."),
     ),
     LimiteDeFonte(
         fonte="Dotação ATUALIZADA por órgão — só o TFE dos dados abertos tem, e ele parou em 14/07/2025",
@@ -352,6 +461,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "inicial — extração ainda não feita. Até lá, `compliance_agent/orcamento_orgao.py` devolve "
             "INDISPONÍVEL — nunca a inicial."),
         medido_em="2026-11-14",
+        titulo="Dotação atualizada por órgão: publicação parada",
+        em_resumo=(
+            "A última publicação é de 14/07/2025: anos fechados até 2024, 2025 parado em julho e 2026 inexistente. O painel da CGE repete a dotação inicial no lugar da atualizada (R$ 97,26 bi contra R$ 113,56 bi em 2024)."),
+        o_que_fazer=(
+            "Coletar as telas de dotação do SIAFE ou reconstruir pelos decretos de crédito adicional. Até lá o painel mostra indisponível, nunca a dotação inicial."),
     ),
     LimiteDeFonte(
         fonte="Processo da OB do SIAFE — vazio em 2021–2023 na base (SIAFE 1 não trouxe o campo)",
@@ -377,6 +491,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "autos do processo do contrato (medido em 14/11/2026 nos 600 processos de contrato do acervo: 2 casos) "
             "— hoje irrelevante."),
         medido_em="2026-11-14",
+        titulo="SIAFE: Ordem Bancária sem número de processo (2021–2023)",
+        em_resumo=(
+            "O número do processo falta em quase todas as OBs de 2021 a 2023 (R$ 182,7 bi) e em cerca de 10% das de 2024 a 2026. Sem ele o pagamento não se liga ao contrato, e a perícia contábil fica indeterminada."),
+        o_que_fazer=(
+            "2021 e 2022 não têm mais fonte: o SIAFE antigo foi desligado em 10/11/2026. 2023 depende de a SEFAZ liberar o exercício."),
     ),
     LimiteDeFonte(
         fonte="Receita — caminhos oficiais do dump de CNPJ (dados abertos)",
@@ -389,6 +508,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "Espelho `dados-abertos-rf-cnpj.casadosdados.com.br` (200 em 15/12/2026). Conferir o mês do arquivo "
             "antes de ingerir: espelho atrasado não acusa."),
         medido_em="2026-12-15",
+        titulo="Receita: endereços oficiais da base de CNPJ fora do ar",
+        em_resumo=(
+            "Os três endereços oficiais usados deixaram de funcionar (medido em 15/12/2026)."),
+        o_que_fazer=(
+            "Usar cópia pública da base e conferir o mês do arquivo: cópia atrasada não avisa."),
     ),
     LimiteDeFonte(
         fonte="OpenCorporates / Aleph (OCCRP) / OpenSanctions — APIs de busca",
@@ -401,6 +525,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "Só com chave registrada (decisão do dono; nenhuma API paga sem prova de gratuidade, §4.1). "
             "Quadro societário brasileiro: QSA da Receita pelo espelho acima."),
         medido_em="2026-12-15",
+        titulo="Bases internacionais de empresas: exigem chave",
+        em_resumo=(
+            "OpenCorporates, Aleph e OpenSanctions recusam a consulta sem chave. Resposta vazia não é «não consta»: é indisponível."),
+        o_que_fazer=(
+            "Só com chave registrada, por decisão do dono. Para empresa brasileira, usar o quadro de sócios da Receita."),
     ),
     LimiteDeFonte(
         fonte="Registro Civil e nome da mãe — vínculo familiar individual",
@@ -414,6 +543,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "eixo de prevalência do sobrenome no recorte (memória `parentesco-prevalencia-decide-o-eixo`); "
             "nunca como afirmação."),
         medido_em="2026-12-15",
+        titulo="Parentesco: nenhuma base pública prova",
+        em_resumo=(
+            "O Registro Civil só publica totais por estado, e o nome da mãe não sai em base federal aberta. Sobrenome igual é só hipótese."),
+        o_que_fazer=(
+            "Parentesco só com prova no processo (declaração ou certidão); nunca como afirmação."),
     ),
     LimiteDeFonte(
         fonte="CCON da Prefeitura do Rio — anexo que o servidor não entrega",
@@ -424,6 +558,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "não ausência do documento."),
         caminho_alternativo="Mesmo contrato no PNCP (`contrato_integra`) ou pedido por LAI com o número do anexo.",
         medido_em="2026-12-28",
+        titulo="Contratos da Prefeitura: anexos que o servidor não entrega",
+        em_resumo=(
+            "195 anexos de 44 contratos dão erro ao baixar, embora apareçam na página. É recusa do servidor, não ausência do documento."),
+        o_que_fazer=(
+            "Procurar o contrato no PNCP ou pedir por LAI, com o número do anexo."),
     ),
     LimiteDeFonte(
         fonte="PNCP — contrato da Prefeitura do Rio com PDF corrompido",
@@ -433,6 +572,11 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "(de 6.763 a 769.570 trocas por arquivo): o PDF abre com páginas em branco. OCR não resolve."),
         caminho_alternativo="CCON do mesmo contrato (o 337 está lá, contrato 2515740); os outros sete, LAI ou republicação.",
         medido_em="2026-12-28",
+        titulo="PNCP: 8 contratos da Prefeitura com arquivo corrompido",
+        em_resumo=(
+            "Os contratos 333, 334, 335, 337, 341, 344, 347 e 348 de 2026 abrem com páginas em branco. Reconhecer a imagem não resolve."),
+        o_que_fazer=(
+            "O 337 está no sistema de contratos da Prefeitura. Os outros sete dependem de LAI ou de nova publicação."),
     ),
 )
 

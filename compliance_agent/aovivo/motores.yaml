@@ -233,9 +233,11 @@ motores:
     eventos:
       - regex: 'tarefa=(\w+) ok modelo=(\S+) ([\d.]+)s'
         texto: '{1}: respondeu ({2}, {3} s)'
+        nomes: &tarefas_ia {leitura_integral: Leitura integral, pericia_integral: Fechamento da perícia, pericia_execucao: Perícia da execução, conferencia_opus: Conferência do Opus, verificacao_opus: Verificação do Opus, extracao_sei: Extração de fatos do SEI, juiz_qualidade: Juiz de qualidade, autoaprimoramento: Autoaprimoramento, calibracao: Calibração, canario: Teste de saúde, triagem_alertas: Triagem de alertas, cerebro_consolidacao: Consolidação da memória, camada_subjetiva: Leitura subjetiva}
         tipo: dado
       - regex: 'tarefa=(\w+) erro (\w+):'
-        texto: '{1}: falhou ({2}) — a cascata respondeu sozinha'
+        texto: '{1}: falhou ({2}) — os outros modelos responderam sozinhos'
+        nomes: *tarefas_ia
         tipo: falha
       - regex: 'canário (OK|FALHOU)'
         texto: 'canário da assinatura: {1}'

@@ -60,7 +60,7 @@ def api_pcrj_comissionados_candidatos(limite: int = 5000):
                                   "Quando o TSE mostra candidatos DIFERENTES (CPF/título) com o mesmo nome, o item "
                                   "sai marcado como homônimo."),
                    "n_homonimo_visivel": sum(1 for p in out_pessoas if p.get("homonimo_provavel")),
-                   "ressalva": "Match por NOME (homônimo possível) — confirmar por CPF antes de citar. Não é achado."}
+                   "ressalva": "Coincidência só de NOME (homônimo possível) — confirmar por CPF antes de citar. Não é achado."}
             return out
         return JSONResponse(_cache_calc(ck, 600, _calc))
     except Exception as exc:  # noqa: BLE001
@@ -102,7 +102,7 @@ def api_pcrj_fantasmas(faixa: str = "", limite: int = 5000):
                               "da Prefeitura e da Câmara não publicam CPF e os sinais ligam as bases só "
                               "pelo NOME, então o teto é VERIFICAR (fila de diligência, não achado)."),
                "identidade": "INDETERMINADO — só o nome liga as bases (sem CPF na folha municipal)",
-               "ressalva": ("Indício ≠ acusação. `homonimo`=1 marca nome presente em ≥3 municípios "
+               "ressalva": ("Indício ≠ acusação. A coluna Homônimo marca nome presente em 3 ou mais municípios "
                             "(ambiguidade — confirmar por CPF/matrícula antes de qualquer citação).")}
         return JSONResponse(_cache_put(ck, out))
     except Exception as exc:  # noqa: BLE001
@@ -140,7 +140,7 @@ def api_pcrj_gastos_achados(limite_por_detector: int = 5000):
                               "contratos/licitações municipais (PNCP 2024+): fracionamento colado no "
                               "teto de dispensa, credor recém-aberto, sócio de credor na folha, rede "
                               "societária entre concorrentes e aditivo acima do art. 125."),
-               "ressalva": "Indício ≠ acusação; match por NOME vem sinalizado; só a apuração fecha."}
+               "ressalva": "Indício ≠ acusação; coincidência só de NOME vem sinalizada; só a apuração fecha."}
         return JSONResponse(_cache_put(ck, out))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)

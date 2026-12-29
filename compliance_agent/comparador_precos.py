@@ -873,7 +873,7 @@ def economia_vedada(db_path: str | None = None, min_orgaos: int = 3, min_amostra
             "ressalva": ("Vedação e sobrepreço vêm de fontes independentes; confirmar a vigência "
                          "e o alcance no cadastro-fonte (CGU) e o termo de referência antes de uso "
                          "externo. Item com unidade ambígua ou grupo heterogêneo fica INDETERMINADO e "
-                         "fora da conta (contado em 'indeterminados_vedados'). Quantidade homologada no "
+                         "fora da conta (contado à parte, na lista de indeterminados). Quantidade homologada no "
                          "PNCP, não OB paga. Suspensão (art. 87 III) tem divergência jurisprudencial. "
                          "Indício ≠ acusação.")}
 
