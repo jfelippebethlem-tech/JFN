@@ -486,8 +486,7 @@ rotinas:
     origem: [vm1-cron-compliance-agent-collectors-folha-orquestrador]
     nos: [vm1]
     timeout_s: 1200            # medido no sistema antigo: 713 s (cron 06:00 → mtime de folha_orquestrador_cron.log 06:11:53, 24/11; n=1); janela 1 da religação: 259 s (fluxo.jobs) — ×1,5 = 1.070 > 900 (O9.0)
-    efeito: {descricao: 'Folha de pagamento: orquestrador de coletas: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina
-        para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'a linha final diz quantas fontes conferiram e quais falharam', log_contem: 'folha_orquestrador: [0-9]+ de [0-9]+ fontes conferidas'}
   folha_estado_verbas:
     estagio: E1
     descricao: 'Composição do contracheque de quem passou do teto no Executivo do Estado (inclui UERJ, UENF e FAPERJ)'
@@ -3044,6 +3043,20 @@ rotinas:
     nos: [vm1]
     efeito: {descricao: 'Fiscalização: coletar tudo (incremental, semanal): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar
         a rotina para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+  resolver_cpf_socios:
+    estagio: E10
+    descricao: CPF de sócio mascarado resolvido por fontes oficiais (favorecidos, TSE, SEI, folha) e sócio que é servidor
+    comando: ['{py}', -m, tools.resolver_cpf_socios]
+    nos: [vm1]
+    timeout_s: 3600
+    trava: data/locks/resolver_cpf_socios.lock
+    recursos: [cpu_pesado]
+    nota: '29/12/2026: não tinha rotina (última resolução antes de dezembro) e a reingestão do QSA apaga o que estava resolvido'
+    evento: {depende: [socios_receita], debounce_s: 600, intervalo_min_s: 21600, agrupar: true}
+    agenda:
+    - {cron: '15 2 * * *'}
+    origem: [novo-20261229-socios]
+    efeito: {descricao: 'quantos sócios foram resolvidos', log_contem: 'FIM: resolvidos='}
   intel_cache:
     estagio: E10
     descricao: 'Inteligência diária: entes PNCP, fantasmas, preços, PNCP incremental/aditivos, cache, autoauditoria, retro, cadastro'
@@ -3052,9 +3065,10 @@ rotinas:
         c.execute(''PRAGMA busy_timeout=60000''); print(coletar_entes(c)); c.close()']
     - ['{py}', -m, compliance_agent.cruzamentos_intel, fantasmas]
     - ['{py}', -m, compliance_agent.collectors.pncp_resultados, --backfill-precos, '800']
+    # 29/12/2026: o cache vem antes do PNCP, que estourava o teto de 4 h e deixava conluio/comunidades sem recálculo
+    - ['{py}', -m, compliance_agent.cruzamentos_intel, cache]
     - ['{py}', -m, compliance_agent.collectors.pncp, --incremental]
     - ['{py}', -m, compliance_agent.collectors.pncp, --aditivos, '1500']
-    - ['{py}', -m, compliance_agent.cruzamentos_intel, cache]
     - ['{py}', -m, tools.autoauditoria, baseline]
     - ['{py}', -m, compliance_agent.retro_auditoria, registrar]
     - ['{py}', -m, tools.cadastro_enrich_sweep, '500']
@@ -3629,6 +3643,19 @@ rotinas:
       agrupar: true
     origem: [vm1-deriv-siafe-status-releitura]
     nos: [vm1]
+  siafe_gd:
+    estagio: E1
+    concorrencia: [siafe_sessao]
+    descricao: Guias de Devolução do SIAFE (2 UGs por dia), com prazo próprio
+    comando: ['{py}', -m, compliance_agent.siafe_agenda, gd, --esperar]
+    timeout_s: 4620                       # 45×60 + 1800 + 120
+    recursos: [cpu_pesado]
+    nota: '29/12/2026: a GD só rodava no fim do diário, depois do status; 7 dias sem guia nova. Pula se o diário já colheu hoje'
+    agenda:
+    - {cron: '40 11,16 * * *'}
+    origem: [novo-20261229-gd]
+    nos: [vm1]
+    efeito: {descricao: data/siafe_agenda_gd.json regravado depois do início, arquivo: data/siafe_agenda_gd.json}
   siafe_documentos_varredura:
     estagio: E1
     concorrencia: [siafe_sessao]   # siafe_agenda: nunca com o SIAFE ocupado (O2.2)

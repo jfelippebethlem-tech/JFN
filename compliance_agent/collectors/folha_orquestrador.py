@@ -138,13 +138,13 @@ def rodar() -> dict:
     for orgao, health, run in _FONTES:
         if not _no_ar(health):
             res[orgao] = {"no_ar": False, "acao": "pulado (fonte fora do ar)"}
-            continue
-        try:
-            res[orgao] = {"no_ar": True, **(run() or {})}
-        except Exception as e:  # noqa: BLE001
-            res[orgao] = {"no_ar": True, "erro": f"{type(e).__name__}: {str(e)[:100]}"}
-    for orgao, r in res.items():
-        folha_mes.conferencia(_CHAVE[orgao], r)
+        else:
+            try:
+                res[orgao] = {"no_ar": True, **(run() or {})}
+            except Exception as e:  # noqa: BLE001
+                res[orgao] = {"no_ar": True, "erro": f"{type(e).__name__}: {str(e)[:100]}"}
+        # a cada fonte, não no fim: o teto do job matava o run e nenhuma conferência ficava (o pulso não via nada)
+        folha_mes.conferencia(_CHAVE[orgao], res[orgao])
     # fora do ar, exceção ou coletor que disse ok=False é INDISPONÍVEL — o resumo não pode dizer "ok"
     falhas = sorted(o for o, r in res.items() if not r["no_ar"] or "erro" in r or r.get("ok") is False)
     out = {"ok": not falhas, "falhas": falhas, "fontes": res, "totais_na_base": _total_por_orgao()}
@@ -157,4 +157,8 @@ def rodar() -> dict:
 
 
 if __name__ == "__main__":
-    print(json.dumps(rodar(), ensure_ascii=False, indent=1))
+    saida = rodar()
+    print(json.dumps(saida, ensure_ascii=False, indent=1))
+    # rc 0 de propósito: fonte fora do ar não derruba as outras nem quem depende da folha. Quem avisa é o pulso (> 3 dias).
+    print(f"folha_orquestrador: {len(_FONTES) - len(saida['falhas'])} de {len(_FONTES)} fontes conferidas; "
+          f"falharam: {', '.join(saida['falhas']) or 'nenhuma'}")

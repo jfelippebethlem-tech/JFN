@@ -27,6 +27,7 @@ _REPO = Path(__file__).resolve().parents[1]
 JANELA_LIVRE = ("06:40", "22:40")
 FIM_DO_DIA = "23:15"
 TAREFAS = {
+    "gd": {"minutos": 45, "argv": ["-m", "compliance_agent.siafe_runner", "gd"]},
     "status": {"minutos": 80,
                "argv": ["-m", "compliance_agent.siafe_status_ob", "--exercicios", "2026,2025,2024",
                         "--max-dias", "14"]},

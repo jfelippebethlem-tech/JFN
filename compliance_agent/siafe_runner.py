@@ -28,7 +28,7 @@ import socket
 import sqlite3
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from compliance_agent.siafe_adf import numa_sessao
 
@@ -430,6 +430,36 @@ async def coletar_ug(ug: str, exercicio: int | None = None) -> dict:
 RC_ADIADO = 75                     # EX_TEMPFAIL (`legado.RC_ADIADO`): volta à fila sem gastar tentativa
 
 
+def gd_colhida_hoje(db=None) -> bool:
+    from compliance_agent import siafe_documento as D
+    try:
+        con = sqlite3.connect(f"file:{db or D._DB}?mode=ro", uri=True, timeout=30)
+        try:
+            ult = con.execute("SELECT MAX(coletado_em) FROM gd_siafe").fetchone()[0]
+        finally:
+            con.close()
+    except sqlite3.OperationalError:
+        return False
+    return str(ult or "")[:10] == f"{date.today():%Y-%m-%d}"
+
+
+async def passada_gd(ano: int, max_ugs: int = POS_MAX_UGS_GD, minutos: int = POS_MINUTOS, _gd=None, _hoje=gd_colhida_hoje) -> dict:
+    """Passada da GD com prazo próprio (rotina `siafe_gd`). 29/12/2026: a GD só rodava no fim do diário, depois do status,
+    que gastava o prazo inteiro — 7 dias sem uma guia nova, com o job «feito». Quem chama segura o lock do runner."""
+    if _hoje():
+        return {"ok": True, "pulado": "a GD de hoje já foi colhida"}
+    if _gd is None:
+        from compliance_agent import siafe_gd
+
+        async def _gd(a, n, ate):
+            return await siafe_gd.coletar_fila(a, max_ugs=n, ate=ate, batimento=refresh_lock)
+    r = await _gd(ano, max_ugs, datetime.fromtimestamp(time.time() + minutos * 60).strftime("%Y-%m-%dT%H:%M"))
+    tentadas = [u for u in r.get("ugs") or [] if "pulada" not in u]
+    if tentadas and not any(u.get("ok") for u in tentadas):
+        r = {**r, "ok": False, "erro": tentadas[0].get("erro") or tentadas[0].get("etapa")}
+    return r
+
+
 def imprimir_e_sair(r: dict) -> None:
     """28/12/2026: a coleta diária achou a sessão ocupada, desistiu em 20 s com rc 0 e a rotina valeu como «feita»: o dia
     ficou sem as OBs. Sessão ocupada é espera. As outras falhas seguem com o `retentar`, que avisa o dono antes do login."""
@@ -460,20 +490,26 @@ def main():
         data = sys.argv[2]; ano = int(sys.argv[3]) if len(sys.argv) > 3 else None
         print(json.dumps(asyncio.run(verificar_dia(data, ano)), ensure_ascii=False, indent=1))
     elif cmd in ("status", "gd"):
-        n = int(sys.argv[2]) if len(sys.argv) > 2 else (POS_MAX_DIAS if cmd == "status" else POS_MAX_UGS_GD)
-        ano = int(sys.argv[3]) if len(sys.argv) > 3 else _ano_corrente()
+        args, minutos = sys.argv[2:], POS_MINUTOS
+        if "--minutos" in args:
+            i = args.index("--minutos")
+            minutos = int(args[i + 1])
+            del args[i:i + 2]
+        n = int(args[0]) if args else (POS_MAX_DIAS if cmd == "status" else POS_MAX_UGS_GD)
+        ano = int(args[1]) if len(args) > 1 else _ano_corrente()
         if not _acquire(f"{cmd}:{ano}"):
-            print(json.dumps({"ok": False, "erro": "lock", "lock": lock_status()})); return
+            imprimir_e_sair({"ok": False, "erro": "lock", "lock": lock_status()}); return
         try:
             if cmd == "status":
                 from compliance_agent import siafe_status_ob
                 r = asyncio.run(siafe_status_ob.recoletar(ano, max_dias=n, batimento=refresh_lock))
             else:
-                from compliance_agent import siafe_gd
-                r = asyncio.run(siafe_gd.coletar_fila(ano, max_ugs=n, batimento=refresh_lock))
-            print(json.dumps(r, ensure_ascii=False, indent=1))
+                r = asyncio.run(passada_gd(ano, n, minutos))
+            imprimir_e_sair(r)
         finally:
             _release()
+        if cmd == "gd" and not r.get("ok"):
+            sys.exit(1)                # coleta que não trouxe nenhuma UG = job que falhou, não «feito»
     elif cmd == "sweep":
         sistema = sys.argv[2] if len(sys.argv) > 2 else "2"
         if not _acquire(f"sweep:{sistema}"):

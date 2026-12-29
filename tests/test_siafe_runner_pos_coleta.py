@@ -85,3 +85,29 @@ def test_gd_nao_tenta_login_com_a_sessao_que_acabou_de_cair(monkeypatch):
     monkeypatch.delenv("JFN_SIAFE_POS_DIARIO", raising=False)
     r = asyncio.run(R.pos_coleta(2026, _status=status, _gd=gd, _lacunas=_sem_lacuna))
     assert "sessão" in r["gd"]["pulado"]
+
+
+def test_passada_propria_da_gd_leva_prazo_e_falha_quando_nenhuma_ug_vem():
+    visto = []
+
+    async def gd(ano, n, ate):
+        visto.append((ano, n, ate))
+        return {"ok": True, "ugs": [{"ug": "1", "ok": False, "etapa": "login"}, {"ug": "2", "pulada": "prazo"}]}
+    r = asyncio.run(R.passada_gd(2026, 2, 45, _gd=gd, _hoje=lambda: False))
+    assert r["ok"] is False and r["erro"] == "login" and visto[0][:2] == (2026, 2) and len(visto[0][2]) == 16
+
+
+def test_passada_da_gd_nao_repete_o_que_o_diario_ja_colheu(tmp_path):
+    import sqlite3
+    db = tmp_path / "c.db"
+    with sqlite3.connect(db) as con:
+        con.execute("CREATE TABLE gd_siafe (coletado_em TEXT)")
+        con.execute("INSERT INTO gd_siafe VALUES ('2026-12-22 05:32:50')")
+    assert R.gd_colhida_hoje(db) is False
+    with sqlite3.connect(db) as con:
+        con.execute("INSERT INTO gd_siafe VALUES (datetime('now', 'localtime'))")
+    assert R.gd_colhida_hoje(db) is True
+
+    async def gd(*a):
+        raise AssertionError("não era para entrar no SIAFE")
+    assert asyncio.run(R.passada_gd(2026, _gd=gd, _hoje=lambda: True))["pulado"]

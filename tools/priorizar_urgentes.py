@@ -144,18 +144,23 @@ PESO_OCR = 3
 
 
 def quase_prontos(con) -> dict[int, list[str]]:
-    """{prioridade: processos} dos que têm `fatos` na fila, nada de árvore/captura pendente e pouca leitura faltando."""
+    """{prioridade: processos} dos que têm `fatos` na fila, nada de árvore/captura pendente e pouca leitura faltando.
+
+    29/12/2026 (medido): agrupar o 1 milhão de pendências da fila levava 62 s de banco por volta. Agora parte dos processos
+    com `fatos` e busca as pendências de cada um pelo índice, parando na primeira que já o tira de todas as faixas."""
     out: dict[int, list[str]] = {}
+    teto = CUSTO_POR_FAIXA[-1]
     for p, custo in con.execute(
-            "WITH alvo AS (SELECT DISTINCT payload->>'processo' AS p FROM jobs WHERE tipo = 'fatos' AND estado = 'fila'), "
-            "pend AS (SELECT payload->>'processo' AS p, count(*) FILTER (WHERE tipo IN ('texto', 'confirmar_ocr')) AS leve, "
-            "count(*) FILTER (WHERE tipo = 'ocr') AS ocr, count(*) FILTER (WHERE tipo IN ('arvore', 'capturar')) AS cap "
-            "FROM jobs WHERE estado IN ('fila', 'reservado') AND tipo IN ('texto', 'ocr', 'confirmar_ocr', 'arvore', "
-            "'capturar') GROUP BY 1) SELECT a.p, d.leve + %s * d.ocr FROM alvo a JOIN pend d USING (p) "
-            "WHERE d.cap = 0 AND d.leve + d.ocr > 0 ORDER BY 1", (PESO_OCR,)):
-        faixa = next((i for i, teto in enumerate(CUSTO_POR_FAIXA) if custo <= teto), None)
-        if faixa is not None:
-            out.setdefault(FAIXA_QUASE_PRONTO + faixa, []).append(p)
+            "WITH alvo AS MATERIALIZED (SELECT DISTINCT payload->>'processo' AS p FROM jobs WHERE tipo = 'fatos' AND estado = 'fila'), "
+            "res AS MATERIALIZED (SELECT payload->>'processo' AS p, tipo FROM jobs WHERE estado = 'reservado' AND tipo = ANY(%(t)s)) "
+            "SELECT a.p, d.custo FROM alvo a CROSS JOIN LATERAL (SELECT sum(CASE WHEN x.tipo = 'ocr' THEN %(peso)s ELSE 1 END) AS custo, "
+            "count(*) FILTER (WHERE x.tipo IN ('arvore', 'capturar')) AS cap FROM ("
+            "(SELECT j.tipo FROM jobs j WHERE j.estado = 'fila' AND j.payload->>'processo' = a.p AND j.tipo = ANY(%(t)s) "
+            "LIMIT %(lim)s) UNION ALL SELECT r.tipo FROM res r WHERE r.p = a.p LIMIT %(lim)s) x) d "
+            "WHERE d.cap = 0 AND d.custo <= %(teto)s ORDER BY 1",
+            {"t": list(_LEITURA), "peso": PESO_OCR, "teto": teto, "lim": teto + 1}):
+        faixa = next(i for i, t in enumerate(CUSTO_POR_FAIXA) if custo <= t)
+        out.setdefault(FAIXA_QUASE_PRONTO + faixa, []).append(p)
     return out
 
 
@@ -187,14 +192,18 @@ def acordar_leitura_completa(con) -> int:
     leitura terminou DEPOIS da reprovação, sem nada pendente, dormiam esse prazo. Voltam já; uma vez por mudança (a
     nova tentativa põe `iniciado_em` à frente da última leitura). Adiamento por cota ou ordem do dono (mais de 7 h)
     não é tocado."""
+    # 29/12/2026 (medido): juntar o 1 milhão de pendências para o NOT EXISTS levava 76 s; agora busca uma por processo que mudou
     return con.execute(
-        "WITH pend AS (SELECT DISTINCT payload->>'processo' AS p FROM jobs WHERE estado IN ('fila', 'reservado') AND tipo "
-        "IN ('texto', 'ocr', 'confirmar_ocr', 'arvore', 'capturar')), "
-        "mudou AS (SELECT payload->>'processo' AS p, max(concluido_em) AS q FROM jobs WHERE estado = 'feito' AND tipo IN "
+        "WITH res AS MATERIALIZED (SELECT DISTINCT payload->>'processo' AS p FROM jobs WHERE estado = 'reservado' "
+        "AND tipo = ANY(%(t)s)), "
+        "mudou AS MATERIALIZED (SELECT payload->>'processo' AS p, max(concluido_em) AS q FROM jobs WHERE estado = 'feito' AND tipo IN "
         "('texto', 'ocr', 'confirmar_ocr', 'capturar') AND concluido_em > now() - interval '8 hours' GROUP BY 1) "
         "UPDATE jobs j SET disponivel_em = now() FROM mudou m WHERE m.p = j.payload->>'processo' AND j.tipo = 'fatos' "
         "AND j.estado = 'fila' AND j.disponivel_em > now() AND j.disponivel_em < now() + interval '7 hours' "
-        "AND j.iniciado_em < m.q AND NOT EXISTS (SELECT 1 FROM pend WHERE pend.p = m.p)").rowcount
+        "AND j.iniciado_em < m.q AND NOT EXISTS (SELECT 1 FROM res WHERE res.p = m.p) "
+        # subconsulta com LIMIT 1 = busca por índice (com EXISTS o banco volta a ler a fila inteira)
+        "AND (SELECT true FROM jobs f WHERE f.estado = 'fila' AND f.payload->>'processo' = m.p AND f.tipo = ANY(%(t)s) "
+        "LIMIT 1) IS NULL", {"t": list(_LEITURA)}).rowcount
 
 
 _LEITURA = ("arvore", "capturar", "texto", "ocr", "confirmar_ocr")

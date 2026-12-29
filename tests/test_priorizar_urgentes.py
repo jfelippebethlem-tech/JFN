@@ -192,3 +192,18 @@ def test_quase_pronto_nao_rebaixa_quem_ja_esta_a_frente(con):
     assert PU.adiantar_quase_prontos(con) == 2
     assert [_pr(con, f"texto:{c}") for c in ("prova", "mao", "comum", "outra_faixa")] == [21, 3, 31, 31]
     assert PU.PRIORIDADE_PROVA < PU.FAIXA_QUASE_PRONTO
+
+
+def test_reservado_conta_no_quase_pronto_e_segura_o_fatos_estacionado(con):
+    """29/12/2026: as duas consultas passaram a buscar por processo; o job RESERVADO continua valendo como pendência."""
+    for p in ("le", "captura"):
+        fila.enfileirar(con, "fatos", f"fatos:{p}", {"processo": p}, prioridade=45, atraso_s=5 * 3600)
+        fila.enfileirar(con, "texto", f"texto:{p}", {"processo": p}, prioridade=60)
+    for chave in ("ocr:le", "capturar:captura"):
+        tipo, p = chave.split(":")
+        fila.enfileirar(con, tipo, chave, {"processo": p}, prioridade=55)
+    con.execute("UPDATE jobs SET estado = 'reservado' WHERE chave IN ('ocr:le', 'capturar:captura')")
+    assert PU.quase_prontos(con) == {31: ["le"]}                                    # 1 texto + 1 OCR (peso 3) = 4
+    con.execute("UPDATE jobs SET estado = 'feito', concluido_em = now() WHERE chave LIKE 'texto:%'")
+    con.execute("UPDATE jobs SET iniciado_em = now() - interval '1 hour' WHERE tipo = 'fatos'")
+    assert PU.acordar_leitura_completa(con) == 0
