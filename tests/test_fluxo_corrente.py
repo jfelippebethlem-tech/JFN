@@ -21,7 +21,7 @@ def test_corrente_conclui_confere_e_separa_o_que_falha(pg, esquema_tmp, tmp_path
     for n in range(14):                                                        # mais que um lote (12)
         pede(n, pdf_de(tmp_path / f"{n}.pdf", ["nativa"] * (n + 1)))
     ruim = tmp_path / "ruim.pdf"
-    ruim.write_bytes(b"%PDF-1.7 quebrado")
+    ruim.write_bytes(b"%PDF-1.7 quebrado\n%%EOF")      # com o fim: quebrado, e não cortado (o cortado pede a peça de novo)
     pede(90, ruim)
     pede(91, pdf_de(tmp_path / "outro.pdf", ["nativa"]), nos=["vm1"])          # de outro nó: não é meu
     r = C.trabalhar("texto", "itcampo", time.time() + 60, dsn=DSN, esquema=esquema_tmp, esperar_s=0.1)
