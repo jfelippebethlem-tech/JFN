@@ -50,7 +50,9 @@ def snapshot(origem: Path = ORIGEM, destino: Path = DESTINO, tabelas: tuple[str,
                 ausentes.append(t)
                 continue
             con.execute(r[0])
-            con.execute(f'INSERT INTO main."{t}" SELECT * FROM o."{t}"')
+            # coluna gerada (hidden 2 e 3) o próprio CREATE recalcula; inserir nela é erro
+            cols = ", ".join(f'"{c[1]}"' for c in con.execute(f'PRAGMA o.table_xinfo("{t}")') if c[6] == 0)
+            con.execute(f'INSERT INTO main."{t}" ({cols}) SELECT {cols} FROM o."{t}"')
             linhas[t], aqui = (con.execute(f'SELECT count(*) FROM {b}."{t}"').fetchone()[0] for b in ("o", "main"))
             if linhas[t] != aqui:
                 raise RuntimeError(f"{t}: {aqui} linhas copiadas de {linhas[t]}")

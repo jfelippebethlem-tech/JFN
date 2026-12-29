@@ -57,14 +57,14 @@ def test_snapshot_copia_so_as_tabelas_pedidas_com_as_linhas(tmp_path):
     vivo, copia = tmp_path / "vivo.db", tmp_path / "copia.db"
     con = sqlite3.connect(vivo)
     con.execute("PRAGMA journal_mode=WAL")
-    con.execute("CREATE TABLE a (id INTEGER PRIMARY KEY, valor REAL, nome TEXT)")
+    con.execute("CREATE TABLE a (id INTEGER PRIMARY KEY, valor REAL, nome TEXT, dobro REAL GENERATED ALWAYS AS (valor * 2) VIRTUAL)")
     con.execute("CREATE TABLE enorme (x)")
     con.executemany("INSERT INTO a(valor, nome) VALUES (?, ?)", [(1.5, "x"), (None, "y")])
     con.commit()
     r = S.snapshot(vivo, copia, ("a", "nao_existe"))
     assert r["linhas"] == {"a": 2} and r["ausentes"] == ["nao_existe"] and not list(tmp_path.glob("*.tmp"))
     c = sqlite3.connect(copia)
-    assert c.execute("SELECT * FROM a").fetchall() == [(1, 1.5, "x"), (2, None, "y")]
+    assert c.execute("SELECT * FROM a").fetchall() == [(1, 1.5, "x", 3.0), (2, None, "y", None)]
     assert [x[0] for x in c.execute("SELECT name FROM sqlite_master")] == ["a"]
     antes = copia.read_bytes()
     with pytest.raises(RuntimeError):                       # nada a copiar: a cópia boa fica
