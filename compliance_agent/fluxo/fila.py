@@ -495,6 +495,12 @@ def adiar(con, ficha: int, motivo: str, reabre_em=None, no: str | None = None) -
     return r[0] if r else None
 
 
+def subir_teto_memoria(con, ficha: int, teto: str) -> None:
+    """O job morreu no próprio teto de memória: a volta roda com este (lido por `supervisor.limites_do_job`)."""
+    con.execute("UPDATE jobs SET payload = coalesce(payload, '{}'::jsonb) || jsonb_build_object('teto_memoria', %s::text) "
+                f"WHERE {_POSSE}", (teto, ficha))
+
+
 MORTES_ESPERA_LONGA = 5
 
 

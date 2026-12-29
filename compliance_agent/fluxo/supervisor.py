@@ -142,9 +142,18 @@ def _bytes(txt: str) -> int:
     return int(float(txt[:-1]) * mult[txt[-1]]) if txt[-1] in mult else int(txt)
 
 
+TETO_MEMORIA_MAX = "4G"
+
+
+def teto_seguinte(mem: str) -> str:
+    """O dobro, até TETO_MEMORIA_MAX. 29/12/2026: dois `fatos` de processos grandes morreram 8 vezes em 24 h na VM-3 no mesmo
+    1 GB, com 8 GB livres, e cada volta relia pela assinatura a parte perdida."""
+    return f"{min(2 * _bytes(mem), _bytes(TETO_MEMORIA_MAX)) >> 20}M"
+
+
 def limites_do_job(recursos: list[str], payload: Mapping | None = None) -> tuple[str, int, int]:
     escolhidos = [LIMITES.get(r, LIMITES["cpu_leve"]) for r in (recursos or ["cpu_leve"])]
-    mem = max((m for m, _, _ in escolhidos), key=_bytes)
+    mem = max([m for m, _, _ in escolhidos] + [t for t in [(payload or {}).get("teto_memoria")] if t], key=_bytes)
     peso = min(p for _, p, _ in escolhidos)
     tempo = int((payload or {}).get("timeout_s") or max(t for _, _, t in escolhidos))
     return mem, peso, tempo
@@ -225,7 +234,14 @@ def passou_do_teto(unidade: str | None, rodar=None) -> bool:
                                       capture_output=True, text=True, timeout=15)
     except (OSError, subprocess.TimeoutExpired):
         return False
-    return (r.stdout or "").strip() == "oom-kill"
+    if (r.stdout or "").strip() == "oom-kill":
+        return True
+    try:                    # com --collect o escopo morto some na hora e o `show` responde «success»: o diário guarda
+        r = (rodar or subprocess.run)(["journalctl", "--user", "-o", "cat", "-n", "20", "--no-pager", "-u", f"{unidade}.scope"],
+                                      capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return "result 'oom-kill'" in (r.stdout or "")
 
 
 def matar_escopos_orfaos(rodar=subprocess.run) -> list[str]:
@@ -594,6 +610,8 @@ class Supervisor:
                                             False, "permanente"), "falhou")
             elif rc in SAIDAS_DE_SINAL and passou_do_teto(f.unidade):
                 teto = LIMITE_CONFERIR[0] if f.fase == "conferir" else limites_do_job(f.job.recursos, f.job.payload)[0]
+                if f.fase == "rodar":
+                    fila.subir_teto_memoria(self.con, f.job.ficha, teto_seguinte(teto))
                 self._contar(r, fila.falhar(self.con, f.job.ficha, f"sem memória: o job passou do próprio teto de {teto} "
                                             f"na fase {f.fase} {self._stderr(f)}", True, "memoria"), "falhou")
             else:

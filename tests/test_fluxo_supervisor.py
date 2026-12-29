@@ -813,6 +813,8 @@ def test_job_que_passa_do_proprio_teto_diz_memoria_e_nao_sinal(monkeypatch, tmp_
     """25/12/2026: `pessoas_tac_cruzar` morreu 11 vezes por passar de 1 GB e o motivo gravado era só «rc=-15»."""
     ditos = []
     monkeypatch.setattr(S.fila, "falhar", lambda con, ficha, erro, transitorio, tipo: ditos.append((erro, tipo)) or "fila")
+    tetos = []
+    monkeypatch.setattr(S.fila, "subir_teto_memoria", lambda con, ficha, teto: tetos.append(teto))
     monkeypatch.setattr(S, "matar_escopo", lambda *a, **k: True)
     for resultado in ("oom-kill\n", "success\n"):
         monkeypatch.setattr(S.subprocess, "run", lambda *a, _r=resultado, **k: S.subprocess.CompletedProcess(a, 0, _r, ""))
@@ -824,6 +826,7 @@ def test_job_que_passa_do_proprio_teto_diz_memoria_e_nao_sinal(monkeypatch, tmp_
         assert sup._colher()["falhou"] == 1
     assert ditos[0][1] == "memoria" and "passou do próprio teto de 1G" in ditos[0][0]
     assert ditos[1][1] == "erro" and ditos[1][0].startswith("rc=-15")
+    assert tetos == ["2048M"]                      # só a morte por memória aumenta o teto da volta
 
 
 @pytest.mark.parametrize("pct,esperado", [
@@ -854,3 +857,27 @@ def test_commit_que_o_supervisor_nao_carrega_nao_para_o_no(monkeypatch):
 
 def test_mudou_entre_le_o_git_e_versao_desconhecida_e_none():
     assert S._mudou_entre("HEAD", "HEAD") == [] and S._mudou_entre("0000000", "HEAD") is None
+
+
+def test_teto_de_memoria_dobra_ate_o_maximo_e_vale_na_volta():
+    assert [S.teto_seguinte(m) for m in ("1G", "2048M", "4G")] == ["2048M", "4096M", "4096M"]
+    assert S.limites_do_job(["cpu_leve"], {"teto_memoria": "2048M"})[0] == "2048M"
+    assert S.limites_do_job(["cpu_pesado"], {"teto_memoria": "2048M"})[0] == "3G"          # nunca abaixo do recurso
+
+
+@pytest.mark.parametrize("diario, esperado", [("Failed with result 'oom-kill'.", True), ("Consumed 1min CPU time.", False)])
+def test_escopo_ja_recolhido_e_reconhecido_pelo_diario(diario, esperado):
+    """29/12/2026: com --collect o `show` do escopo morto responde «success», e a morte por memória ia como «rc=-9»."""
+    from types import SimpleNamespace
+
+    def rodar(cmd, **_):
+        return SimpleNamespace(stdout="success\n" if cmd[0] == "systemctl" else diario)
+    assert S.passou_do_teto("jfn-job-1-2-rodar", rodar) is esperado
+
+
+@precisa_pg
+def test_subir_teto_grava_no_payload_sem_perder_o_resto(con, esquema_tmp):
+    fila.enfileirar(con, "eco", "eco:teto", {"processo": "P"})
+    job = fila.reservar_lote(con, "teste", {"cpu_leve": 1}, 60, maximo=1)[0]
+    fila.subir_teto_memoria(con, job.ficha, "2048M")
+    assert con.execute("SELECT payload FROM jobs WHERE chave = 'eco:teto'").fetchone()[0] == {"processo": "P", "teto_memoria": "2048M"}

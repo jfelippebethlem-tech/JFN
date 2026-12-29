@@ -43,8 +43,9 @@ SELECT t.tipo,
   (SELECT coalesce(sum((efeito->>'rasterizacoes_distintas')::int), 0) FROM jobs
     WHERE tipo = t.tipo AND estado = 'feito' AND concluido_em > now() - make_interval(mins => %(janela)s)),
   EXISTS (SELECT 1 FROM jobs WHERE tipo = 'legado:' || t.tipo || '_corrente_itcampo' AND estado = 'reservado'),
-  (SELECT extract(epoch FROM now() - max(concluido_em)) / 60 FROM jobs
-    WHERE tipo = 'legado:' || t.tipo || '_corrente_itcampo' AND estado = 'feito'),
+  -- devolvida pela parada do supervisor (toda publicação) conta desde a devolução, não desde a última rodada completa
+  (SELECT extract(epoch FROM now() - max(coalesce(concluido_em, disponivel_em))) / 60 FROM jobs
+    WHERE tipo = 'legado:' || t.tipo || '_corrente_itcampo' AND (estado = 'feito' OR (estado = 'fila' AND erro_tipo = 'parada'))),
   (SELECT erro_resumo FROM jobs WHERE tipo = 'legado:' || t.tipo || '_corrente_itcampo' AND estado = 'fila'
     ORDER BY criado_em DESC LIMIT 1)
 FROM unnest(%(tipos)s::text[]) t(tipo)"""
