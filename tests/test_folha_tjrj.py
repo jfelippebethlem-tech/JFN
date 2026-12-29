@@ -30,23 +30,19 @@ def test_titulos_da_planilha_nao_viram_servidor():
     assert [(r["nome"], r["cargo"], r["bruto"]) for r in regs] == [("FULANA DE TAL", "ANALISTA JUDICIARIO B-8", 36374.09)]
 
 
-def test_foto_por_mes(monkeypatch):
-    con = sqlite3.connect(":memory:")
-    con.execute("CREATE TABLE registros_folha (id INTEGER PRIMARY KEY, cpf, nome, orgao_codigo, orgao_nome, cargo, vinculo,"
-                " competencia, remuneracao_bruta, remuneracao_liquida, abonos, descontos, fonte, created_at)")
-
-    class _C:                                                                # ingerir fecha a conexão: não deixar
-        def __getattr__(self, k):
-            return (lambda: None) if k == "close" else getattr(con, k)
-    monkeypatch.setattr(T, "abrir_banco", lambda: _C())
-    r = T.parsear(HTML, "2026-05")[0]
-    assert T.ingerir([r]) == 1
-    assert T.ingerir([r]) == 0                                               # mesmo mês: não duplica
-    assert T.ingerir([{**r, "competencia": "2026-08"}]) == 1                 # outro mês: grava (antes: 0)
-    assert con.execute("SELECT count(*) FROM registros_folha").fetchone()[0] == 2
+CAB = ("<tr><td>Remuneração Paradigma</td><td>Vantagens Pessoais (2)</td><td>Subsídio, Diferença</td><td>Indenizações (3)</td>"
+       "<td>Vantagens Eventuais (4)</td><td>Gratificações (4A)</td><td>Total de Créditos (5)</td><td>Previdência Pública (6)</td>"
+       "<td>Imposto de Renda (7)</td><td>Descontos Diversos (8)</td><td>Retenção por Teto Constitucional (9)</td></tr>")
 
 
-# ── 9/12/2026: 2024-07 em ZIP Deflate64 (o `zipfile` não lê) parava a coleta inteira; e o HTML dele tem 10,4 GB ─────
+def test_guarda_a_composicao_do_contracheque():
+    linha = "<tr><td>FULANO DE TAL1</td><td>X</td><td>DESEMBARGADOR</td>" + "".join(
+        f"<td>{v}</td>" for v in ("99,00", "20.748,86", "41.845,49", "10.000,00", "0,00", "0,00", "72.594,35", "5.304,68", "9.859,59", "0,00", "1.000,00")) + "</tr>"
+    (r,) = T.linhas_da_folha(T.parsear(CAB + linha + linha, "2026-08"))          # nome repetido em outra faixa: uma linha só
+    assert r["bruto"] == 72594.35 == round(sum(r["verbas"].values()), 2)          # a remuneração paradigma não é pagamento
+    assert r["verbas_descontos"]["Desconto Excedente"] == 1000.0 and r["liquido"] == 56430.08
+
+
 def test_zip_deflate64_sai_pelo_7z(tmp_path):
     import shutil
     import subprocess
@@ -75,25 +71,16 @@ def test_linha_preenchida_ate_a_coluna_16384_e_cortada_em_pedacos():
 
 
 def test_mes_com_defeito_nao_para_os_outros(monkeypatch):
-    class _Con:
-        def execute(self, *a):
-            return []
-
-        def close(self):
-            pass
-    monkeypatch.setattr(T, "abrir_banco", lambda: _Con())
-    monkeypatch.setattr(T, "ANO_INICIAL", 2026)
-    monkeypatch.setattr(T, "date", type("D", (), {"today": staticmethod(lambda: __import__("datetime").date(2026, 3, 5))}))
-
-    def baixar(y, m, cli):
-        if m == 2:
-            raise NotImplementedError("That compression method is not supported")
-        return [{"nome": "X"}] if m == 1 else []
+    def baixar(ano, mes, cli):
+        if mes == 2:
+            raise RuntimeError("arquivo torto")
+        return [{"nome": "FULANA", "cargo": "JUIZ", "lotacao": "", "bruto": 1.0, "verbas": {}, "verbas_descontos": {}}] if mes == 1 else []
     monkeypatch.setattr(T, "baixar_mes", baixar)
-    monkeypatch.setattr(T, "ingerir", lambda regs: len(regs))
+    monkeypatch.setattr(T.folha_mes, "meses", lambda desde: ["2026-01", "2026-02", "2026-03"])
+    monkeypatch.setattr(T.folha_mes, "guardados", lambda *a: set())
+    monkeypatch.setattr(T.folha_mes, "gravar_mes", lambda f, o, c, regs, db: len(regs))
     r = T.coletar()
-    assert r["coletadas"] == ["2026-01:1"] and r["sem_publicacao"] == ["2026-03"] and not r["ok"]
-    assert r["falhas"][0].startswith("2026-02: NotImplementedError")
+    assert r["coletadas"] == ["2026-01:1"] and r["sem_publicacao"] == ["2026-03"] and r["falhas"][0].startswith("2026-02")
 
 
 def test_bruto_e_o_total_de_creditos_e_total_geral_nao_e_servidor():

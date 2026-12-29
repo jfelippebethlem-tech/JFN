@@ -24,9 +24,13 @@ def meses(desde: str, ate: date | None = None) -> list[str]:
     return [f"{k // 12}-{k % 12 + 1:02d}" for k in range(a * 12 + m - 1, ate.year * 12 + ate.month)]
 
 
-def guardados(fonte: str, db=None) -> set[str]:
+def guardados(fonte: str, db=None, com_verbas: bool = False) -> set[str]:
+    """Meses que já temos; `com_verbas`: só os que têm a composição do contracheque."""
     con = abrir_banco(db)
     try:
+        con.execute(_DDL)
+        if com_verbas:
+            return {c for (c,) in con.execute("SELECT DISTINCT competencia FROM folha_verbas WHERE fonte=?", (fonte,))}
         return {c for (c,) in con.execute("SELECT DISTINCT competencia FROM registros_folha WHERE fonte=?", (fonte,))}
     finally:
         con.close()
@@ -68,11 +72,12 @@ def gravar_mes(fonte: str, orgao: tuple[str, str], competencia: str, regs: list[
         con.close()
 
 
-def coletar_meses(fonte: str, orgao: tuple[str, str], publicados: list[str], baixar, max_meses: int, db=None) -> dict:
+def coletar_meses(fonte: str, orgao: tuple[str, str], publicados: list[str], baixar, max_meses: int, db=None, reler: int = 2,
+                  com_verbas: bool = False) -> dict:
     """`baixar(competencia)` devolve as linhas do mês, ou [] quando a fonte ainda não o publicou."""
     import httpx
     tem = guardados(fonte, db)
-    alvo = a_coletar(publicados, tem)
+    alvo = a_coletar(publicados, guardados(fonte, db, True) if com_verbas else tem, reler)
     res = {"coletadas": [], "sem_publicacao": [], "falhas": []}
     seguidas = 0
     for comp in alvo:

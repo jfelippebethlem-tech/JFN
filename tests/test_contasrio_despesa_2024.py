@@ -77,7 +77,8 @@ def test_data_do_contrato_e_a_da_exportacao(tmp_path):
 def test_contrato_em_imagem_tem_leitor_e_corrompido_nao_vira_ocr(tmp_path, monkeypatch):
     from compliance_agent.fluxo import grafo
     from tools import ocr_contratos_imagem as O
-    assert grafo.carregar().rotinas["ocr_contratos_imagem"].ativa
+    rotina = grafo.carregar().rotinas["ocr_contratos_imagem"]
+    assert rotina.ativa or "dono" in rotina.bloqueio            # 29/12/2026: contratos da Prefeitura pausados por ordem dele
     db = tmp_path / "c.db"
     con = sqlite3.connect(db)
     con.execute("CREATE TABLE contrato_integra (numero_controle_pncp, fornecedor_nome, url, valor_global, texto, n_chars, processos_sei, "

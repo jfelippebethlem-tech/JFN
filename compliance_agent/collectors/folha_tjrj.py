@@ -21,10 +21,10 @@ import tempfile
 import warnings
 import zipfile
 from collections.abc import Iterable, Iterator
-from datetime import date
 
 import httpx
 
+from compliance_agent.collectors import folha_mes
 from compliance_agent.collectors.arquivos import abrir_banco
 from compliance_agent.collectors.formato import valor_br
 
@@ -136,7 +136,7 @@ def _linhas(pedacos: Iterable[str]) -> Iterator[str]:
 def parsear(txt: str | Iterable[str], comp: str) -> list[dict]:
     """Linhas de servidor da tabela Anexo VIII (puro, sem rede). Aceita o texto ou os pedaços dele."""
     out: list[dict] = []
-    col_total = None
+    col_total, cab = None, []
     for row in _linhas([txt] if isinstance(txt, str) else txt):
         cs = _cells(row)
         # 9/12/2026: o bruto é a coluna «Total de Créditos (5)». O sub-cabeçalho dos RENDIMENTOS começa na 1ª coluna de
@@ -144,7 +144,7 @@ def parsear(txt: str | Iterable[str], comp: str) -> list[dict]:
         # Remuneração Paradigma, que é referência, não pagamento); fica só quando o cabeçalho não aparece.
         k = next((i for i, x in enumerate(cs) if x.lower().startswith("total de créditos")), None)
         if k is not None:
-            col_total = k + 3
+            col_total, cab = k + 3, cs
             continue
         # linha de servidor: nome (letras maiúsculas) + lotação + cargo + valores
         if len(cs) < 4 or not re.search(r"[A-ZÀ-Ú]{3,}", cs[0]) or "nome" in cs[0].lower():
@@ -158,79 +158,53 @@ def parsear(txt: str | Iterable[str], comp: str) -> list[dict]:
             bruto = max(((valor_br(x) or 0.0) for x in cs[3:] if "," in x), default=0.0)
         if not cargo and not lotacao and not bruto:      # título de seção da planilha («ANEXO VIII», «MAGISTRADOS»…)
             continue
-        out.append({"nome": nome, "lotacao": lotacao, "cargo": cargo, "competencia": comp,
-                    "bruto": bruto})
+        verbas, desc = _composicao(cab, cs) if col_total is not None else ({}, {})
+        out.append({"nome": nome, "lotacao": lotacao, "cargo": cargo, "competencia": comp, "bruto": bruto,
+                    "verbas": verbas, "verbas_descontos": desc})
     return out
 
 
-def ingerir(regs: list[dict]) -> int:
-    """Dedup em memória (1 leitura) + INSERT em lote (executemany) — evita 21k queries sob lock."""
-    if not regs:
-        return 0
-    con = abrir_banco()
-    con.execute("PRAGMA busy_timeout=60000")
-    try:
-        # 27/11/2026: a chave NÃO tinha o mês — quem já aparecera nunca era gravado nos meses seguintes (só os novos
-        # entravam, com o mês da 1ª aparição). Agora é foto por competência.
-        existentes = {(n, c, k) for n, c, k in con.execute(
-            "SELECT nome, cargo, competencia FROM registros_folha WHERE fonte=?", (_FONTE,))}
-        novos = [r for r in regs if (r["nome"], r["cargo"], r["competencia"]) not in existentes]
-        # dedup interno do lote (o Anexo VIII repete nome em várias faixas)
-        vistos: set = set()
-        linhas = []
-        for r in novos:
-            k = (r["nome"], r["cargo"], r["competencia"])
-            if k in vistos:
-                continue
-            vistos.add(k)
-            linhas.append(("", r["nome"], _ORGAO[0], _ORGAO[1], r["cargo"], r["lotacao"],
-                           r["competencia"], r["bruto"], _FONTE))
-        con.executemany(
-            "INSERT INTO registros_folha (cpf,nome,orgao_codigo,orgao_nome,cargo,vinculo,competencia,"
-            "remuneracao_bruta,remuneracao_liquida,abonos,descontos,fonte,created_at) "
-            "VALUES (?,?,?,?,?,?,?,?,0,0,0,?,datetime('now'))", linhas)
-        con.commit()
-        return len(linhas)
-    finally:
-        con.close()
+# começo do rótulo da coluna → nome que a régua do teto entende. «Vantagens Eventuais» mistura 13º, 1/3 de férias, hora extra e
+# atrasado: não absolve nem acusa. A «Remuneração Paradigma» é referência, não pagamento.
+_GANHOS = {"subsídio": "Subsídio, função de confiança ou cargo em comissão", "vantagens pessoais": "Vantagens pessoais",
+           "indenizações": "Auxílios e indenizações", "vantagens eventuais": "Outras vantagens", "gratificações": "Gratificações"}
+_DESCONTOS = {"previdência": "Previdência", "imposto de renda": "Imposto de renda", "descontos diversos": "Descontos diversos",
+              "retenção por teto": "Desconto Excedente"}
+
+
+def _composicao(cab: list[str], cs: list[str]) -> tuple[dict, dict]:
+    def ler(mapa: dict) -> dict:
+        achou = {rot: valor_br(cs[i + 3]) or 0.0 for i, c in enumerate(cab) for ini, rot in mapa.items()
+                 if c.casefold().startswith(ini) and i + 3 < len(cs)}
+        return {k: v for k, v in achou.items() if v}
+    return ler(_GANHOS), ler(_DESCONTOS)
+
+
+def linhas_da_folha(regs: list[dict]) -> list[dict]:
+    """No formato de `folha_mes.gravar_mes`. O Anexo VIII repete nome em várias faixas: fica uma linha por nome e cargo."""
+    unicas = {}
+    for r in regs:
+        desc = round(sum(r["verbas_descontos"].values()), 2)
+        unicas.setdefault((r["nome"], r["cargo"]), {
+            "nome": r["nome"], "matricula": "", "cargo": r["cargo"], "vinculo": r["lotacao"], "bruto": r["bruto"], "abonos": 0.0,
+            "descontos": desc, "liquido": round(r["bruto"] - desc, 2), "verbas": r["verbas"], "verbas_descontos": r["verbas_descontos"]})
+    return list(unicas.values())
 
 
 ANO_INICIAL = 2023          # o seletor do portal começa em 2023: antes disso a fonte não publica (INDISPONÍVEL)
 
 
 def coletar(max_meses: int = 6) -> dict:
-    """Folha por competência desde 2023-01 até o mês corrente (dono 27/11/2026: «desde 2020» — o TJRJ só publica a
-    partir de 2023). Coleta os meses que FALTAM no banco, do mais recente para trás, no máximo `max_meses` com
-    arquivo por execução (cada um ~37 MB). Mês sem publicação («Não existem dados») é declarado, nunca zero."""
-    hoje = date.today()
-    con = abrir_banco()
-    try:
-        tem = {c for (c,) in con.execute("SELECT DISTINCT competencia FROM registros_folha WHERE fonte=?", (_FONTE,))}
-    finally:
-        con.close()
-    alvo, y, m = [], hoje.year, hoje.month
-    while (y, m) >= (ANO_INICIAL, 1):
-        if f"{y}-{m:02d}" not in tem:
-            alvo.append((y, m))
-        y, m = (y - 1, 12) if m == 1 else (y, m - 1)
-    res = {"ok": True, "coletadas": [], "sem_publicacao": [], "falhas": [], "faltam": 0}
+    """Folha por competência desde 2023-01 até o mês corrente (dono 27/11/2026: «desde 2020» — o TJRJ só publica a partir de 2023), do
+    mais novo para trás, no máximo `max_meses` com arquivo por execução (cada um ~37 MB). Mês guardado sem a composição (antes de
+    29/12/2026) volta à fila. Mês sem publicação («Não existem dados») é declarado, nunca zero."""
     with httpx.Client(verify=False, timeout=180, headers=_H, follow_redirects=True) as cli:
-        for (y, m) in alvo:
-            if len(res["coletadas"]) >= max_meses:
-                break
+        def baixar(comp: str) -> list[dict]:
             try:
-                regs = baixar_mes(y, m, cli)
-            except (httpx.HTTPError, zipfile.BadZipFile, RuntimeError, OSError, NotImplementedError) as e:
-                # 9/12/2026: um mês com defeito parava a coleta inteira (2024-07 travou 18 meses por semanas)
-                res["falhas"].append(f"{y}-{m:02d}: {type(e).__name__}: {str(e)[:120]}")
-                continue
-            if regs:
-                res["coletadas"].append(f"{y}-{m:02d}:{ingerir(regs)}")
-            else:
-                res["sem_publicacao"].append(f"{y}-{m:02d}")
-    res["faltam"] = len(alvo) - len(res["coletadas"]) - len(res["sem_publicacao"])
-    res["ok"] = not res["falhas"]
-    return res
+                return linhas_da_folha(baixar_mes(int(comp[:4]), int(comp[5:7]), cli))
+            except (zipfile.BadZipFile, RuntimeError, OSError, NotImplementedError) as e:
+                raise ValueError(f"{type(e).__name__}: {e}") from e      # um mês com defeito não para a coleta
+        return folha_mes.coletar_meses(_FONTE, _ORGAO, folha_mes.meses(f"{ANO_INICIAL}-01"), baixar, max_meses, reler=0, com_verbas=True)
 
 
 def reconferir_bruto(competencias: list[str], baixar=None) -> dict:

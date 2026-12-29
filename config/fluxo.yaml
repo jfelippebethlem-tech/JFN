@@ -488,6 +488,32 @@ rotinas:
     timeout_s: 1200            # medido no sistema antigo: 713 s (cron 06:00 → mtime de folha_orquestrador_cron.log 06:11:53, 24/11; n=1); janela 1 da religação: 259 s (fluxo.jobs) — ×1,5 = 1.070 > 900 (O9.0)
     efeito: {descricao: 'Folha de pagamento: orquestrador de coletas: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina
         para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+  folha_estado_verbas:
+    estagio: E1
+    descricao: 'Composição do contracheque de quem passou do teto no Executivo do Estado (inclui UERJ, UENF e FAPERJ)'
+    comando: ['{py}', -m, compliance_agent.collectors.folha_estado_verbas]
+    concorrencia: [por_fonte]
+    nos: [vm1]
+    timeout_s: 3600
+    trava: data/locks/folha_estado_verbas.lock
+    recursos: [cpu_leve]
+    agenda:
+    - {cron: '30 7 * * *'}
+    origem: [novo-20261229-teto-orgaos]
+    efeito: {descricao: 'contracheques lidos e quantos faltam', log_contem: '"lidos"'}
+  teto_orgaos:
+    estagio: E17
+    descricao: 'Vencimentos acima do teto por órgão, classe e pessoa; bolsas e salários nas universidades'
+    comando: ['{py}', -m, compliance_agent.teto_orgaos]
+    nos: [vm1]
+    timeout_s: 1800
+    trava: data/locks/teto_orgaos.lock
+    recursos: [cpu_leve]
+    evento: {depende: [folha_orquestrador, folha_estado_verbas], debounce_s: 300, intervalo_min_s: 1800, agrupar: true}
+    agenda:
+    - {cron: '40 9 * * *'}
+    origem: [novo-20261229-teto-orgaos]
+    efeito: {descricao: data/teto_orgaos.json regravado depois do início, arquivo: data/teto_orgaos.json}
   sweep_sei:
     estagio: E2
     ativa: false

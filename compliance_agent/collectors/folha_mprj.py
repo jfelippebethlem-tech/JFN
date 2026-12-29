@@ -24,6 +24,7 @@ _VERBAS = {"remuneracaoCargoEfetivo": "Remuneração do cargo efetivo", "outrasV
 
 def _abrir(cli: httpx.Client) -> str:
     """Endereço das consultas; deixa o cliente com o acesso público que a página usa."""
+    cli.headers.pop("Authorization", None)
     m = re.search(r"portletInstance: JSON\.parse\('(\{.*?\})'\)", cli.get(_PAGINA).text)
     if not m:
         raise ValueError("a página do MPRJ mudou: não achei a configuração da consulta")
@@ -53,7 +54,11 @@ def coletar(max_meses: int = 12, desde: str = "2020-01") -> dict:
         def baixar(comp: str) -> list[dict]:
             regs, vazios = [], []
             for tipo in TIPOS:
-                r = cli.get(f"{base}{comp[5:7]}{comp[:4]}", params={"tipoFunc": tipo})
+                for _ in range(2):
+                    r = cli.get(f"{base}{comp[5:7]}{comp[:4]}", params={"tipoFunc": tipo})
+                    if r.status_code != 401:
+                        break
+                    _abrir(cli)                      # o acesso público vence em poucos minutos
                 r.raise_for_status()
                 novas = linhas(r.json(), tipo)
                 regs += novas
