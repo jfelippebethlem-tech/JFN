@@ -81,3 +81,13 @@ def test_transicao_paes_cavaliere_e_remuneracao_por_gestao(tmp_path):
     assert v["na_transicao"] and v["gestao"] == "Paes"
     assert abs(v["bruto_paes"] - (1000.5 + 100)) < 0.01 and abs(v["bruto_cav"] - (100 + 1000.5)) < 0.01
     assert v["lacunas"] == []            # a base só tem as competências inseridas neste teste
+
+
+def test_resumo_so_conta_e_guarda_o_resultado_de_2026():
+    p = {"nn": "FULANO DE TAL", "nome": "Fulano de Tal", "mats_nome": 1,
+         "cands": [{"ano": 2026, "cargo": "DEPUTADO ESTADUAL", "resultado": "SUPLENTE", "cidade": "RIO DE JANEIRO", "outra": 0}],
+         "vinculos": [{"cargo": "ASSESSOR I", "em_curso": True}]}
+    d = M.resumir([p], {"meses_base": ["202101", "202611"]}, set())
+    assert (d["pessoas"], d["candidatos_2026"], d["candidatos_2026_em_curso"]) == (1, 1, 1)
+    assert d["resultado_2026"] == {"DEPUTADO ESTADUAL · SUPLENTE": 1} and (d["confirmados_cpf"], d["sem_confirmacao_cpf"]) == (0, 1)
+    assert "FULANO" not in str(d).upper()

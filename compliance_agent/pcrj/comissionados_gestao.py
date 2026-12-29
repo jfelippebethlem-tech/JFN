@@ -13,13 +13,16 @@ Sem CPF → o casamento servidor × candidato é por nome (indício); a confian�
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import sqlite3
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 
+from compliance_agent.collectors.arquivos import dir_dados, gravar_atomico
 from compliance_agent.pcrj import db as _db
 from compliance_agent.pcrj.nomes import normalizar
 from compliance_agent.pcrj.formato import e as _e, comp as _comp, brl_rs as _brl
@@ -309,15 +312,12 @@ def _barra(k: int, maximo: int) -> str:
 
 
 def montar_ctx(db_path=None) -> dict:  # noqa: C901 — um relatório, lido de cima a baixo
-    from collections import Counter, defaultdict
+    from collections import defaultdict
     con = _db.conectar(db_path)
     try:
         ps, cob = pessoas(con)
         ultima = con.execute("SELECT MAX(competencia) FROM pcrj_folha_pref").fetchone()[0]
-        cont = Counter(w for (n,) in con.execute("SELECT DISTINCT nome_norm FROM pcrj_folha_pref WHERE competencia=?",
-                                                 (ultima,)) for w in set((n or "").split())
-                       if w.lower() not in _PARTICULAS)
-        freq_top = {w for w, _ in cont.most_common(200)}
+        freq_top = _freq_top(con, ultima)
         anos_tse = sorted({r[0] for r in con.execute("SELECT DISTINCT ano FROM tse_candidatura")})
     finally:
         con.close()
@@ -618,6 +618,55 @@ def montar_ctx(db_path=None) -> dict:  # noqa: C901 — um relatório, lido de c
     }
 
 
+def resumir(ps: list[dict], cob: dict, freq_top: set[str]) -> dict:
+    """Só contagens e cargos: quantos comissionados já foram candidatos, por eleição, com o resultado de 2026."""
+    conf, anos, res26, cargos26, cargos = Counter(), Counter(), Counter(), Counter(), Counter()
+    em_curso = em_curso26 = n26 = 0
+    for p in ps:
+        conf[_confianca(p["nn"], freq_top, p["cands"], p["mats_nome"])[0]] += 1
+        ativo = any(v["em_curso"] for v in p["vinculos"])
+        em_curso += ativo
+        meus = {v["cargo"] for v in p["vinculos"]}
+        cargos.update(meus)
+        anos.update({c["ano"] for c in p["cands"]})
+        c26 = [c for c in p["cands"] if c["ano"] == 2026]
+        if c26:
+            n26 += 1
+            em_curso26 += ativo
+            cargos26.update(meus)
+            res26.update(f"{c['cargo']} · {c['resultado'] or 'sem resultado publicado'}" for c in c26)
+    meses = cob.get("meses_base") or []
+    return {"gerado_em": datetime.now().isoformat(timespec="seconds"), "pessoas": len(ps), "em_curso": em_curso,
+            "folha_de": meses[0] if meses else None, "folha_ate": meses[-1] if meses else None,
+            "por_confianca": dict(conf), "candidaturas_por_ano": {str(a): n for a, n in sorted(anos.items())},
+            "candidatos_2026": n26, "candidatos_2026_em_curso": em_curso26, "resultado_2026": dict(res26.most_common()),
+            "cargos": dict(cargos.most_common()), "cargos_dos_candidatos_2026": dict(cargos26.most_common()),
+            "consultas": cob.get("consultas"), "consultas_feitas": cob.get("consultas_feitas"),
+            "matriculas_sem_cargo_no_portal": cob.get("sem_cargo_no_portal"),
+            "confirmados_cpf": 0, "sem_confirmacao_cpf": len(ps),
+            "fonte": "Folha e portal de remuneração da Prefeitura do Rio × candidaturas do TSE-RJ",
+            "ressalva": "Casamento só por nome: a folha da Prefeitura não publica CPF. Indício, não prova. Ter sido candidato não é irregularidade."}
+
+
+def _freq_top(con, ultima: str) -> set[str]:
+    """As 200 palavras de nome mais comuns da última folha: nome feito só delas é homônimo provável."""
+    cont = Counter(w for (n,) in con.execute("SELECT DISTINCT nome_norm FROM pcrj_folha_pref WHERE competencia=?",
+                                             (ultima,)) for w in set((n or "").split())
+                   if w.lower() not in _PARTICULAS)
+    return {w for w, _ in cont.most_common(200)}
+
+
+def gravar_resumo(db_path=None) -> dict:
+    con = _db.conectar(db_path)
+    try:
+        ps, cob = pessoas(con)
+        d = resumir(ps, cob, _freq_top(con, cob["meses_base"][-1]) if cob["meses_base"] else set())
+    finally:
+        con.close()
+    gravar_atomico(dir_dados() / "cache" / "comissionados_candidatos_resumo.json", json.dumps(d, ensure_ascii=False))
+    return {"ok": bool(ps), "pessoas": d["pessoas"], "candidatos_2026": d["candidatos_2026"]}
+
+
 async def gerar(db_path=None) -> dict:
     from pathlib import Path
 
@@ -637,3 +686,4 @@ if __name__ == "__main__":
         print(asyncio.run(gerar()))
     else:
         print(coletar())
+        print(gravar_resumo())
