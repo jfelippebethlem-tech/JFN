@@ -202,6 +202,7 @@ def test_seguram_nao_le_da_fila_os_jobs_com_processo(con):
     assert sorted(chaves) == ["b|", "c|", "d|Q"]
 
 
+@precisa_pg
 def test_dependente_nao_espera_montante_barrado_ha_muito(con, base):
     """u elegível mas parado (sem slot) há mais que ESPERA_MONTANTE_MAX_S: barrado por fora, d segue."""
     g = G.validar_dict(base)

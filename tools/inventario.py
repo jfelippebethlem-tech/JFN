@@ -51,6 +51,8 @@ def _pula_pasta(raiz: str, nome: str) -> bool:
 
 def merece_hash(p: Path) -> bool:
     suf = [s.lower() for s in p.suffixes]
+    if "/JFN-Frio/porta/" in str(p):       # 29/12/2026: relia pacotes de 780 MB no disco disputado; o md5 deles está no índice da porta
+        return False
     return bool(set(suf) & HASH_EXT) or ".bak" in p.name.lower()
 
 

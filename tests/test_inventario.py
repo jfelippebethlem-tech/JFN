@@ -159,3 +159,8 @@ def test_pasta_sem_mudanca_nao_e_relida_e_o_que_saiu_e_marcado(pg, tmp_path):  #
     shutil.rmtree(raiz / "c")
     r = varre()
     assert r["arquivos"] == 2 and r["sumidos"] == 2 and vivos() == {"1.pdf", "5.pdf", "3.pdf"}
+
+
+def test_pacote_da_porta_nao_e_relido_para_o_sha():
+    assert not INV.merece_hash(Path("/mnt/f/JFN-Frio/porta/frio/vm3/lote.tar"))
+    assert INV.merece_hash(Path("/mnt/f/backup/base.db"))
