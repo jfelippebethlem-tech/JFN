@@ -292,10 +292,12 @@ def test_binario_perdido_com_recaptura_pedida_volta_a_faltar_e_nao_vira_laco(pg,
     assert _e2(nome, 2)["faltantes"] == 0                                # o índice sabe onde está: pedido não vale
     sha = con.execute("SELECT sha256 FROM versoes WHERE processo = %s AND doc_id = 'sei:90000001'", (PROC,)).fetchone()[0]
     con.execute("DELETE FROM binario_onde WHERE sha256 = %s", (sha,))
+    con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, ocr, vista_em, hash_de) "      # 28/12/2026: o texto extraído
+                "VALUES (%s, 'sei:90000001', 'texto-extraido', 100, 'sei:e5', NULL, '2026-12-22', 'texto')", (PROC,))   # não é o original
     ef = _e2(nome, 3)
     assert ef["estado"] == A.DOC_NOVO and ef["faltantes"] == 1
     assert _e3(nome, 3, tmp_path)[1]
-    assert con.execute("SELECT count(*) FROM versoes WHERE processo = %s AND doc_id = 'sei:90000001'",
+    assert con.execute("SELECT count(*) FROM versoes WHERE processo = %s AND doc_id = 'sei:90000001' AND hash_de = 'binario'",
                        (PROC,)).fetchone()[0] == 1                       # o mesmo arquivo: nenhuma versão nova…
     assert _e2(nome, 4)["faltantes"] == 0                                # …e mesmo assim o pedido se cumpriu
 

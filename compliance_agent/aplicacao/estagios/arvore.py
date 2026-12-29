@@ -173,10 +173,13 @@ _INVALIDA = ("COALESCE(v.hash_de, '') = 'binario' AND (SELECT t.parametros->>'pe
 # ou binário PERDIDO com recaptura pedida (23/12/2026: 72 documentos de 10 processos capturados e sumidos de todas as
 # máquinas). Vale só enquanto o índice `binario_onde` não souber onde ele está: a captura nova registra o caminho e o
 # pedido se cumpre sozinho, mesmo que o arquivo baixado seja idêntico (mesmo sha256 = nenhuma versão nova)
+# 28/12/2026: olha o DOCUMENTO, não a versão. O texto extraído do original perdido contava como captura, a árvore respondia
+# «nada falta» e 18 pedidos feitos uma única vez nunca foram atendidos.
 MOTIVO_PERDIDO = "binário perdido"
 _RECAPTURA = ("EXISTS (SELECT 1 FROM recaptura_pedida r WHERE r.processo = v.processo AND r.doc_id = v.doc_id AND "
-              f"CASE WHEN r.motivo = '{MOTIVO_PERDIDO}' THEN COALESCE(v.hash_de, '') = 'binario' AND NOT EXISTS "
-              "(SELECT 1 FROM binario_onde b WHERE b.sha256 = v.sha256) ELSE COALESCE(v.origem, '') = 'sei_arquivo' END)")
+              f"CASE WHEN r.motivo = '{MOTIVO_PERDIDO}' THEN NOT EXISTS (SELECT 1 FROM versoes w JOIN binario_onde b ON "
+              "b.sha256 = w.sha256 WHERE w.processo = v.processo AND w.doc_id = v.doc_id AND w.hash_de = 'binario') "
+              "ELSE COALESCE(v.origem, '') = 'sei_arquivo' END)")
 # o que NÃO conta como captura: binário inválido OU (legado ou binário perdido) com recaptura pedida
 _FORA = f"(({_INVALIDA}) OR ({_RECAPTURA}))"
 
