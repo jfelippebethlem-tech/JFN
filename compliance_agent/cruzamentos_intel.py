@@ -2667,11 +2667,12 @@ def _beneficios_vinculo_resumo() -> dict:
     # fica por conta do client (paginar() incremental) — aqui o cache guarda TUDO.
     casos = [{k: x.get(k) for k in ("nome", "poder", "orgao", "cargo", "vinculo", "partido",
                                     "beneficios_str", "desde", "ate", "n_meses", "ainda_recebe",
-                                    "certeza", "situacao", "natureza")} for x in regs]
+                                    "certeza", "situacao", "natureza", "vinculos")} for x in regs]
     return {"ok": True, "n_casos": len(regs), "casos": casos,
             "resumo": {k: r.get(k) for k in ("n_alta", "n_media", "n_nomeados", "n_nao_nomeados",
                                              "n_vinculo_indet", "n_inativos", "n_bpc", "n_bf",
-                                             "n_ab", "n_ae", "n_ainda", "ultima",
+                                             "n_ab", "n_ae", "n_gas", "n_ainda", "ultima",
+                                             "n_confirmados_cpf", "n_sem_confirmacao_cpf",
                                              "cobertura_folha", "cobertura_benef")},
             "explicacao": ("Benefício social recebido NO MESMO MÊS em que a pessoa tinha vínculo "
                            "remunerado com a Prefeitura/Câmara do Rio — incompatibilidade de renda a "
