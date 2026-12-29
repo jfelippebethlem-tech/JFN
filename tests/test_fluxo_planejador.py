@@ -265,7 +265,7 @@ def test_saude_fora_de_alcance_e_lista_do_dono_nao_degrada(con):
     fila.enfileirar(con, "eco", "eco:falha")
     fila.falhar(con, fila.reservar(con, "vm2", ["cpu_leve"]).ficha, "x", transitorio=False)
     s = P.saude(con)
-    assert s["estado"] == "DEGRADADO" and any("1 job(s) em quarentena" in m for m in s["motivos"])
+    assert s["estado"] == "DEGRADADO" and any("1 tarefa(s) em quarentena" in m for m in s["motivos"])
 
 
 @precisa_pg

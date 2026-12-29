@@ -94,15 +94,29 @@ def ultimo_resultado() -> dict | None:
         return None
 
 
+_MOTIVO_LEGIVEL = {
+    "tela_login_sem_campo": "a tela de entrada do SIAFE abriu sem o campo de usuário",
+    "senha_expirada": "a senha do SIAFE venceu e o sistema exige uma NOVA senha",
+    "senha_incorreta": "o SIAFE recusou a senha", "login_falhou": "a entrada no SIAFE não se completou",
+    "mfa": "o SIAFE pediu o código de verificação e ele não chegou a tempo",
+    "mfa_sem_codigo": "o código de verificação do SIAFE não chegou", "mfa_codigo_rejeitado": "o SIAFE recusou o código de verificação",
+    "mfa_campo_nao_encontrado": "a tela do código de verificação não abriu", "aviso_sefaz": "o SIAFE mostrou um aviso da SEFAZ na entrada",
+    "exercicio_bloqueado": "o exercício está bloqueado no SIAFE", "exercicio_indisponivel": "o exercício não aparece no SIAFE",
+    "erro_interno_siafe": "erro interno do SIAFE", "navegador_ocupado": "o navegador estava ocupado com outra coleta",
+    "lock": "outra coleta do SIAFE estava em andamento", "max_tentativas": "as tentativas se esgotaram",
+}
+
+
 def detalhe_frescor(base: str) -> str:
     """Texto do LED de frescor do SIAFE: o `base` quando a última coleta foi bem, senão o MOTIVO."""
     u = ultimo_resultado()
     if not u or u.get("ok"):
         return base
-    quando = (u.get("iso") or "")[:16].replace("T", " ")
-    motivo = u.get("erro") or "falhou"
-    det = u.get("detail") or ""
-    return f"⛔ última coleta {quando} UTC falhou: {motivo}" + (f" — {det}" if det else "") + f" · {base}"
+    iso = u.get("iso") or ""
+    quando = f"de {iso[8:10]}/{iso[5:7]}, {iso[11:13]}h{iso[14:16]} (UTC), " if len(iso) >= 16 else ""
+    erro = u.get("erro") or ""                          # o `detail` (às vezes o corpo da página) fica só no arquivo do resultado
+    motivo = _MOTIVO_LEGIVEL.get(erro) or erro.replace("_", " ") or "sem motivo registrado"
+    return f"⛔ última coleta {quando}falhou: {motivo} · {base}"
 
 _LOG = _REPO / "data" / "siafe_runner.log"
 LOCK_TTL = 1800  # lock vence em 30min SEM heartbeat (recuperação de crash). Processos longos (sweep)

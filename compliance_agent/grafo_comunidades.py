@@ -292,8 +292,8 @@ def detectar_comunidades(db_path: str | None = None, min_tamanho: int = 4, top: 
             "escala": ("Score 0-100: conluio direto +30, sancionada +20, fantasma alto +20, "
                        "sócio-servidor +15, órgão dominante (≥60% do valor) +15. "
                        "🔴 ≥50 · 🟡 20-49 · 🟢 <20."),
-            "explicacao": ("Louvain agrupa quem está 'perto' por sociedade, disputas em comum "
-                           "e dinheiro dos mesmos órgãos. O cluster denso família-empresa-órgão "
+            "explicacao": ("O cálculo agrupa quem está 'perto' por sociedade, disputas em comum "
+                           "e dinheiro dos mesmos órgãos. O grupo denso família-empresa-órgão "
                            "é o desenho clássico do grupo econômico oculto atrás de licitações."),
             "ressalva": RESSALVA}
 

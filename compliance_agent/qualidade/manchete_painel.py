@@ -14,6 +14,7 @@ uma (tier e o que falta) — nunca vazio silencioso, nunca manchete não calibra
 """
 from __future__ import annotations
 
+import re
 from datetime import date
 from pathlib import Path
 
@@ -27,6 +28,33 @@ EXPLICA_TIER1 = ("Tier 1 = taxa de falso positivo medida em fonte primária, em 
                  f"{R.TIER1_N_MIN} decididos, ponto ≤ {R.TIER1_PONTO_MAX:.0%}, IC95 superior ≤ {R.TIER1_IC_MAX:.0%}, "
                  f"cobertura ≥ {R.TIER1_COBERTURA_MIN:.0%}, elegibilidade declarada e nenhum erro grave aberto "
                  "(régua O5.1, compliance_agent/qualidade/detectores.py)")
+
+
+_MOTIVO = {
+    "sem_medida": "erro ainda não medido", "medida_incompleta_ou_vencida": "medição de erro incompleta ou vencida",
+    "medida_sem_contagem_de_decididos": "medição sem a contagem de casos decididos", "cumpre_tier1": "cumpre todos os critérios",
+    "amostra_nao_estratificada": "amostra não estratificada", "sem_elegibilidade": "sem critério de elegibilidade",
+    "cobertura_desconhecida": "cobertura desconhecida", "erro_grave_conferido": "erro grave conferido",
+}
+_MOTIVO_NUM = (
+    (re.compile(r"^n=(\d+)<(\d+)$"), r"só \1 casos decididos, de \2 exigidos"),
+    (re.compile(r"^ponto=([\d.]+%)>(\d+%)$"), r"erro medido de \1, acima de \2"),
+    (re.compile(r"^ic95_sup=([\d.]+%)>(\d+%)$"), r"limite superior de erro \1, acima de \2"),
+    (re.compile(r"^cobertura=(\d+%)<(\d+%)$"), r"cobertura de \1, abaixo de \2"),
+    (re.compile(r"^fp_acima_de_50pct_comprovada \(Clopper-Pearson inf\. ([\d.]+%)\)$"), r"mais da metade dos alertas é falsa (ao menos \1)"),
+    (re.compile(r"^sem_n_minimo_estratificado \(n=(\d+)\)$"), r"amostra estratificada pequena demais (\1 casos)"),
+)
+
+
+def motivo_legivel(motivo: str) -> str:
+    """O `tier_motivo` do registro (código que testes e a calibração comparam) em português, só para a tela."""
+    saida = []
+    for p in str(motivo).split("; "):
+        t = _MOTIVO.get(p, p)
+        for rx, novo in _MOTIVO_NUM:
+            t = rx.sub(novo, t)
+        saida.append(re.sub(r"(\d)\.(\d+%)", r"\1,\2", t))
+    return "; ".join(saida)
 
 
 def _det(e: dict | None, hoje: date | None) -> dict:
@@ -51,8 +79,8 @@ def estado(hoje: date | None = None, inventario: Path | None = None) -> dict:
                                 "motivo": "medição do próprio sistema, lida agora na fonte — não é achado de detector"})
             continue
         d = _det(reg.get(det), hoje)
-        motivo = ("manchete calibrada (Tier 1)" if d["manchete_efetiva"] else
-                  f"detector {det} é Tier {d['tier'] if d['tier'] is not None else '—'} ({d['tier_motivo']}) — "
+        motivo = ("manchete calibrada (nível 1)" if d["manchete_efetiva"] else
+                  f"detector no nível {d['tier'] if d['tier'] is not None else '—'} de prova ({motivo_legivel(d['tier_motivo'])}) — "
                   "não é manchete; o dado segue na aba como fila de triagem")
         superficies.append({**base, **d, "liberada": d["manchete_efetiva"], "motivo": motivo})
     detectores = {k: {**_det(e, hoje), "afirma": e.get("afirma")} for k, e in reg.items() if e.get("manchete")}
@@ -60,11 +88,11 @@ def estado(hoje: date | None = None, inventario: Path | None = None) -> dict:
     efetivas = sorted(k for k, d in detectores.items() if d["manchete_efetiva"])
     gated = [s for s in superficies if s["detector"]]
     if efetivas:
-        explicacao = f"{len(efetivas)} detector(es) com manchete calibrada (Tier 1): {', '.join(efetivas)}."
+        explicacao = f"{len(efetivas)} detector(es) com manchete calibrada (nível 1): {', '.join(efetivas)}."
     else:
-        explicacao = (f"Nenhuma manchete calibrada: 0 de {len(reg)} detectores do registro estão no Tier 1 "
-                      f"(Tier 2: {por_tier['2']}, Tier 3: {por_tier['3']}). Os {len(detectores)} detectores que "
-                      f"pediam manchete e as {len(gated)} superfícies que exibiam número de detector ficam fora da "
+        explicacao = (f"Nenhuma manchete calibrada: 0 de {len(reg)} detectores do registro estão no nível 1 de prova "
+                      f"(nível 2: {por_tier['2']}, nível 3: {por_tier['3']}). Os {len(detectores)} detectores que "
+                      f"pediam manchete e as {len(gated)} telas que exibiam número de detector ficam fora da "
                       "capa até a calibração; os dados seguem nas abas como fila de triagem, não como achado.")
     return {"ok": True, "fonte": "config/qualidade_detectores.yaml (tier calculado hoje) × "
                                  "config/qualidade_inventario.yaml (superfícies)",

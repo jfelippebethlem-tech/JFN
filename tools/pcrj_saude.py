@@ -24,18 +24,18 @@ SAIDA = RAIZ / "data" / "pcrj_saude.json"
 
 # (nome, tabela, coluna de tempo, frescor máximo em horas para 🟢, ação se parado)
 ETAPAS_VM1 = [
-    ("catálogo SEI (enum → pcrj_processo)", "pcrj_processo", "coletado_em", 48, "VM-2: sei_pcrj_enum.py (passo 4e); VM-1: cron 02:35 pcrj_sei_ingest"),
-    ("busca livre (pcrj_sei_busca)", "pcrj_sei_busca", "capturado_em", 72, "VM-2: sei_pcrj_busca.py (passo 4d) — termos em shared-brain/sei_pcrj_busca_termos.txt"),
-    ("árvore SEI (pcrj_sei_arvore)", "pcrj_sei_arvore", None, None, "VM-2: sweep (run_sweep.sh) → ingerir_arvore"),
-    ("assinaturas SEI (pcrj_sei_assinatura)", "pcrj_sei_assinatura", None, None, "idem árvore; nomes via resolver_assinantes"),
-    ("contratos ContasRio (contasrio_contrato)", "contasrio_contrato", "coletado_em", 24 * 8, "VM-2: contasrio_export.py (passo 4a, semanal); VM-1: cron 02:45 contasrio_ingest"),
-    ("fiscais ContasRio (contasrio_fiscal)", "contasrio_fiscal", "coletado_em", 24 * 8, "idem, --vista fiscais"),
-    ("íntegras CCON (pcrj_processo_doc ccon_*)", "pcrj_processo_doc", "coletado_em", 48, "VM-2: ccon_anexos.py (passo 4c); shared-brain/ccon.db → contasrio_ingest"),
-    ("conferência CRC (pcrj_processo_doc sei_conferencia)", "pcrj_processo_doc", "coletado_em", 24 * 8, "VM-1: pcrj_sei_crc_harvest (seg 08:30) → VM-2 sei_pcrj_conferir.py (passo 4b)"),
-    ("leitura estruturada (pcrj_doc_campos)", "pcrj_doc_campos", "lido_em", 48, "VM-1: cron 02:55 compliance_agent.pcrj.leitura_campos"),
-    ("emergência à incumbente (pcrj_emergencia_sinal)", "pcrj_emergencia_sinal", "gerado_em", 48, "VM-1: cron 03:05 tools.pcrj_emergencia_incumbente"),
-    ("OCP R052 compra-teste (pcrj_ocp_sinal)", "pcrj_ocp_sinal", "gerado_em", 48, "VM-1: cron 03:10 tools.pcrj_ocp_redflags"),
-    ("requerimentos LAI (data/lai.db)", None, None, None, "aba Prefeitura › LAI ou POST /api/lai/gerar"),
+    ("Catálogo de processos do SEI da Prefeitura", "pcrj_processo", "coletado_em", 48, "VM-2: sei_pcrj_enum.py (passo 4e); VM-1: cron 02:35 pcrj_sei_ingest"),
+    ("Busca livre no SEI da Prefeitura", "pcrj_sei_busca", "capturado_em", 72, "VM-2: sei_pcrj_busca.py (passo 4d) — termos em shared-brain/sei_pcrj_busca_termos.txt"),
+    ("Lista de documentos de cada processo", "pcrj_sei_arvore", None, None, "VM-2: sweep (run_sweep.sh) → ingerir_arvore"),
+    ("Assinaturas dos documentos", "pcrj_sei_assinatura", None, None, "idem árvore; nomes via resolver_assinantes"),
+    ("Contratos do ContasRio", "contasrio_contrato", "coletado_em", 24 * 8, "VM-2: contasrio_export.py (passo 4a, semanal); VM-1: cron 02:45 contasrio_ingest"),
+    ("Fiscais de contrato do ContasRio", "contasrio_fiscal", "coletado_em", 24 * 8, "idem, --vista fiscais"),
+    ("Íntegras dos contratos (CCON)", "pcrj_processo_doc", "coletado_em", 48, "VM-2: ccon_anexos.py (passo 4c); shared-brain/ccon.db → contasrio_ingest"),
+    ("Conferência de autenticidade dos documentos", "pcrj_processo_doc", "coletado_em", 24 * 8, "VM-1: pcrj_sei_crc_harvest (seg 08:30) → VM-2 sei_pcrj_conferir.py (passo 4b)"),
+    ("Leitura dos campos dos documentos", "pcrj_doc_campos", "lido_em", 48, "VM-1: cron 02:55 compliance_agent.pcrj.leitura_campos"),
+    ("Emergência para quem já era contratado", "pcrj_emergencia_sinal", "gerado_em", 48, "VM-1: cron 03:05 tools.pcrj_emergencia_incumbente"),
+    ("Compra-teste: compra pequena seguida de compra grande", "pcrj_ocp_sinal", "gerado_em", 48, "VM-1: cron 03:10 tools.pcrj_ocp_redflags"),
+    ("Pedidos de acesso à informação (LAI)", None, None, None, "aba Prefeitura › LAI ou POST /api/lai/gerar"),
 ]
 LOGS = [
     ("ingest SEI (VM-1)", RAIZ / "data" / "pcrj_sei_ingest.log"),
@@ -89,7 +89,7 @@ def _veredito(n: int, ultimo: str | None, max_h: int | None) -> tuple[str, str]:
     idade = (datetime.now() - t).total_seconds() / 3600
     if idade <= max_h:
         return "🟢", f"há {idade:.0f} h"
-    return ("🟡" if idade <= 2 * max_h else "🔴"), f"parado há {idade / 24:.1f} dias"
+    return ("🟡" if idade <= 2 * max_h else "🔴"), f"parado há {idade / 24:.1f} dias".replace(".", ",")
 
 
 def _log(caminho: Path) -> dict:
@@ -145,9 +145,9 @@ def laudo(db_path=None) -> dict:
                     etapas.append({"etapa": nome, "n": 0, "ultimo": None, "grau": "🟡", "leitura": str(e)[:80], "acao": acao})
                 continue
             filtro = ""
-            if "ccon_*" in nome:
+            if "(CCON)" in nome:
                 filtro = "WHERE tipo LIKE 'ccon_%'"
-            elif "sei_conferencia" in nome:
+            elif nome.startswith("Conferência de autenticidade"):
                 filtro = "WHERE tipo='sei_conferencia'"
             elif tabela == "pcrj_processo":
                 filtro = "WHERE sistema='SEI.RIO'"
@@ -155,7 +155,7 @@ def laudo(db_path=None) -> dict:
             grau, leitura = _veredito(t["n"], t["ultimo"], max_h)
             if tabela == "pcrj_sei_busca" and grau != "🔴" and _busca_completa(con):
                 grau, leitura = "🟢", f"completa (todos os termos buscados; {leitura})"
-            etapas.append({"etapa": nome, "n": t["n"], "ultimo": t["ultimo"], "grau": grau, "leitura": leitura, "acao": acao})
+            etapas.append({"etapa": nome, "tabela": tabela, "n": t["n"], "ultimo": t["ultimo"], "grau": grau, "leitura": leitura, "acao": acao})
         extras = {}
         for k, sql in (("processos_com_arvore", "SELECT count(DISTINCT numero) FROM pcrj_sei_arvore"),
                        ("processos_catalogo", "SELECT count(*) FROM pcrj_processo WHERE sistema='SEI.RIO'"),
@@ -179,7 +179,7 @@ def md(l: dict) -> str:
     L = [f"# Saúde dos pipelines PCRJ — {l['gerado_em']} · geral {l['grau_geral']}", "",
          "| etapa | registros | último | estado | ação se parado |", "|---|---:|---|---|---|"]
     for e in l["etapas"]:
-        L.append(f"| {e['etapa']} | {e['n']:,} | {e['ultimo'] or '—'} | {e['grau']} {e['leitura']} | {e['acao']} |".replace(",", "."))
+        L.append(f"| {e['etapa']}{' (' + e['tabela'] + ')' if e.get('tabela') else ''} | {e['n']:,} | {e['ultimo'] or '—'} | {e['grau']} {e['leitura']} | {e['acao']} |".replace(",", "."))
     L += ["", "| shared-brain | MB | idade (h) | |", "|---|---:|---:|---|"]
     for s in l["shared_brain"]:
         L.append(f"| {s['arquivo']} | {s['mb']} | {s['idade_h'] if s['idade_h'] is not None else '—'} | {s['grau']} |")

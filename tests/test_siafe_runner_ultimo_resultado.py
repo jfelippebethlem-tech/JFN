@@ -15,7 +15,14 @@ def test_falha_vira_motivo_no_led(tmp_path, monkeypatch):
                      "detail": "SIAFE exige NOVA senha na tela de login."})
     d = R.detalhe_frescor("coletor diário 05:00")
     assert d.startswith("⛔")
-    assert "senha_expirada" in d and "NOVA senha" in d and "coletor diário 05:00" in d
+    assert "venceu" in d and "NOVA senha" in d and "coletor diário 05:00" in d and "senha_expirada" not in d
+
+
+def test_corpo_da_pagina_nao_vai_para_a_tela(tmp_path, monkeypatch):
+    monkeypatch.setattr(R, "ULTIMO", tmp_path / "ultimo.json")
+    R.gravar_ultimo({"ok": False, "erro": "tela_login_sem_campo", "detail": "<link | rel='icon' | href='/Siafe/favicon.ico'>"})
+    d = R.detalhe_frescor("base")
+    assert "sem o campo de usuário" in d and "<link" not in d and "tela_login" not in d
 
 
 def test_sucesso_mantem_o_detalhe_base(tmp_path, monkeypatch):

@@ -52,7 +52,7 @@ def laudos(ro: sqlite3.Connection) -> dict:
             g["esperados_confirmar"] += c["p_confirma"]
         if estado_do_laudo(modelo, nota)[0] == "VERIFICADO" and nivel != acfg.NIVEL_FONTE:
             escapou.append(ns)
-    nomes = {-1: "regra determinística (sem laudo de modelo)", 0: "modelo de volume", 1: "Opus sobre o resumo", 2: "fonte primária"}
+    nomes = {-1: "regra fixa em código (sem laudo de IA)", 0: "IA de leitura em massa", 1: "Opus, sobre o resumo", 2: "fonte primária"}
     return {"calibracao": "carregada" if cal else "INDISPONIVEL",
             "por_nivel": [{"nivel_prova": n, "quem": nomes.get(n, str(n)), **{k: (round(v, 1) if isinstance(v, float) else v)
                            for k, v in g.items()}} for n, g in sorted(por.items())],
@@ -200,7 +200,7 @@ def painel(cz: sqlite3.Connection, g: dict | None = None, agora: float | None = 
             "id": f["fato_id"], "rotulo": f["rotulo"], "valor": f["valor"], "valor_fmt": fatos.formatar(f["valor"], f["unidade"]),
             "unidade": f["unidade"], "estado": f["estado"], "nivel_prova": f["nivel_prova"], "natureza": f["natureza"],
             "base": f["base"], "confianca": f["confianca"],
-            "confianca_texto": f["confianca_texto"] or ("determinístico: consulta reproduzível sobre a fonte (hash da fonte registrado)"),
+            "confianca_texto": f["confianca_texto"] or ("conta feita por código, repetível sobre a fonte registrada"),
             "proveniencia": {"fonte": f["fonte"], "consulta": f["consulta"], "data_ref": f["data_ref"],
                              "hash_fonte": f["hash_fonte_confirmado"] or f["hash_fonte"], "produtor": f["produtor"]},
             "no": f["no"], "frescor": {"estado": fresc, "confirmado_ha_s": round(agora - f["confirmado_em"]),

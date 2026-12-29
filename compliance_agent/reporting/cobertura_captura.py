@@ -228,7 +228,7 @@ def medir(*, db: str | Path | None = None, acervo: Path | None = None) -> dict[s
         "valor_pago_universo": pago,
         "pct_arquivado": round(100 * arquivados / universo, 1) if universo else None,
         "pct_utilizavel": round(100 * estado["integro"] / universo, 1) if universo else None,
-        "nota": ("Sobre 'nunca tocados' a casa não afirma NADA — não é ausência de irregularidade, "
-                 "é ausência de leitura. Os parciais e sem teor voltam à fila do sweep pelo "
-                 "critério do `captura_integra` (ver tools/sei_sweep._arquivo_incompleto)."),
+        "nota": ("Sobre os processos nunca lidos o JFN não afirma NADA — não é ausência de irregularidade, "
+                 "é ausência de leitura. Os parciais e sem teor voltam à fila de "
+                 "captura."),
     }

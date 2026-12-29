@@ -384,10 +384,9 @@ def medir(*, db: str | Path | None = None) -> dict[str, Any]:
         "obs_ausentes_por_numero": sum(p["ausentes"] for p in parciais),
         "parciais": parciais,
         "nota": ("O que prova o truncamento é a contagem parar em exatamente "
-                 f"{TETO_CONSULTA}, não a diferença para o espelho TFE — os dois universos não são "
-                 "idênticos e há pares com mais valor no SIAFE que no espelho. A diferença serve "
-                 "só para dimensionar o que falta recoletar. Recoleta pelo caminho que fura o "
-                 "teto (`--ug-grande`), que subdivide por prefixo de Número — e só na máquina "
-                 "autorizada a falar com o SIAFE (`host_siafe.exigir_autorizacao`), uma sessão "
-                 "por IP."),
+                 f"{TETO_CONSULTA}, não a diferença para o Portal da Transparência — os dois universos não são "
+                 "idênticos e há pares com mais valor no SIAFE que no portal. A diferença serve "
+                 "só para dimensionar o que falta coletar de novo. A nova coleta divide a consulta pelo "
+                 "começo do número da OB, para não bater no teto, e roda só na máquina autorizada a falar "
+                 "com o SIAFE, uma sessão por vez."),
     }

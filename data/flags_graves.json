@@ -43,7 +43,7 @@
   "valor": 321000000.0,
   "base_legal": "art. 11 / art. 10, VIII Lei 8.429/92 (a apurar direcionamento)",
   "status": "indício de competição restrita",
-  "fonte": "contratos_tcerj + siafe_ob (compliance.db)",
+  "fonte": "contratos do TCE-RJ e ordens bancárias do SIAFE",
   "primeira": "2026-07-14 17:34",
   "ultima": "2026-07-14 17:34"
  },

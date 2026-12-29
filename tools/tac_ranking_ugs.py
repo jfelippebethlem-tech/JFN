@@ -129,12 +129,12 @@ def medir(db: str | Path | None = None, *, min_valor: float = MIN_VALOR) -> dict
         "unidades": linhas,
         "mediana_pct": mediana,
         "ugs_fora_do_siafe": fora,
-        "nota": ("Valor = OB paga do SIAFE (régua _ob_paga) a credor terceiro (CNPJ/CPF — fora repasse entre "
+        "nota": ("Valor = Ordem Bancária paga no SIAFE a credor terceiro (CNPJ/CPF — fora repasse entre "
                  "unidades, folha e precatório); a observação, onde o marcador de TAC vive, é lida "
-                 "da mesma OB no espelho TFE (número + UG) — OB sem par no espelho conta como sem observação. "
-                 "O SIAFE da casa cobre 2021+: 2019–2020 ficam fora; `cobertura_siafe` de cada unidade lista "
-                 "os exercícios PARCIAIS/INDISPONÍVEIS e `ugs_fora_do_siafe` as unidades nunca lidas "
-                 "(INDISPONÍVEL ≠ 0%). A régua é COMPARATIVA: um percentual sozinho não sustenta afirmação — "
+                 "da mesma OB no Portal da Transparência (número + unidade); OB sem par no portal conta como sem observação. "
+                 "A base do SIAFE começa em 2021: 2019–2020 ficam fora. A coluna Cobertura SIAFE mostra os anos incompletos "
+                 "ou indisponíveis de cada unidade; as unidades nunca lidas ficam fora da lista (indisponível não é 0%). "
+                 "O percentual serve para comparar: sozinho não sustenta afirmação; "
                  "o que informa é a distância para as outras unidades, sobretudo para as do mesmo setor."),
     }
 

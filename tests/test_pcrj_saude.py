@@ -22,7 +22,7 @@ def test_laudo_em_base_vazia_nao_quebra_e_marca_vermelho(tmp_path):
     c.commit(); c.close()
     l = laudo(db)
     por = {e["etapa"]: e for e in l["etapas"]}
-    assert por["catálogo SEI (enum → pcrj_processo)"]["grau"] == "🟢" and por["catálogo SEI (enum → pcrj_processo)"]["n"] == 1
-    assert por["contratos ContasRio (contasrio_contrato)"]["grau"] == "🔴" and l["grau_geral"] == "🔴"
+    assert por["Catálogo de processos do SEI da Prefeitura"]["grau"] == "🟢" and por["Catálogo de processos do SEI da Prefeitura"]["n"] == 1
+    assert por["Contratos do ContasRio"]["grau"] == "🔴" and l["grau_geral"] == "🔴"
     texto = md(l)
     assert "| etapa |" in texto and "contasrio_contrato" in texto and "ação se parado" in texto

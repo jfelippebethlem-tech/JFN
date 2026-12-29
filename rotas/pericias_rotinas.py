@@ -27,12 +27,12 @@ router = APIRouter()
 _RAIZ = Path(__file__).resolve().parents[1]
 # detectores com cron próprio e o horário (para dizer "ainda não rodou" em vez de "zero achados")
 DETECTORES_AGENDADOS = {
-    "P7": "domingo 06:20 — p7_direta_de_risco (contratação direta de risco, painel de NE da CGE)",
-    "EST-VALOR-EXCEDIDO": "domingo 06:50 — est_valor_contratual (OB acima do valor contratado)",
-    "EST-ADITIVO-TETO": "domingo 06:50 — est_valor_contratual (aditivo acima do teto legal)",
-    "EMG-RECONTRATADA": "domingo 07:35 — emergencia_e_prazo (mesma empresa recontratada por emergência)",
-    "EMG-ESPEROU": "domingo 07:35 — emergencia_e_prazo (contrato emergencial 90 dias ou mais depois do ano de abertura)",
-    "EDITAL-PRAZO": "domingo 07:35 — emergencia_e_prazo (edital com menos dias úteis do que a lei pede)",
+    "P7": "domingo, 06h20: contratação direta de risco (painel de empenhos da CGE)",
+    "EST-VALOR-EXCEDIDO": "domingo, 06h50: pagamento acima do valor contratado",
+    "EST-ADITIVO-TETO": "domingo, 06h50: aditivo acima do teto legal",
+    "EMG-RECONTRATADA": "domingo, 07h35: mesma empresa recontratada por emergência",
+    "EMG-ESPEROU": "domingo, 07h35: contrato emergencial 90 dias ou mais depois do ano de abertura",
+    "EDITAL-PRAZO": "domingo, 07h35: edital com menos dias úteis do que a lei pede",
 }
 
 

@@ -1548,7 +1548,7 @@ def _api_fontes_frescor_legado():
         try:
             from compliance_agent.siafe_runner import detalhe_frescor as _siafe_detalhe
             _add("SIAFE · OB orçamentária (coleta)", "SELECT MAX(coletado_em) FROM ob_orcamentaria_siafe", con,
-                 detalhe=_siafe_detalhe("coletor diário 05:00 (MFA mensal)"))
+                 detalhe=_siafe_detalhe("coleta diária às 5h (código de verificação uma vez por mês)"))
             _add("SIAFE · OB orçamentária (dado)",
                  "SELECT MAX(substr(data_emissao,7,4)||'-'||substr(data_emissao,4,2)||'-'||substr(data_emissao,1,2)) "
                  "FROM ob_orcamentaria_siafe WHERE exercicio=(SELECT MAX(exercicio) FROM ob_orcamentaria_siafe)", con,

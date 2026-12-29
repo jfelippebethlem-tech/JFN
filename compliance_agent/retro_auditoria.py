@@ -158,7 +158,7 @@ def medir(db_path: str | None = None, limite_exemplos: int = 30) -> dict:
         exemplos.sort(key=lambda e: (-bool(e["sancao_depois"]), -e["pago_depois"]))
         return {"ok": True, "por_sinal": por_sinal, "exemplos": exemplos,
                 "janela": {"sinal_mais_antigo_dias": idade[0], "mais_novo_dias": idade[1]},
-                "explicacao": ("Hindsight por detector: quantas empresas sinalizadas entraram em "
+                "explicacao": ("Olhando para trás, por detector: quantas empresas sinalizadas entraram em "
                                "sanção DEPOIS do 1º alerta (corroboração independente) e quanto o "
                                "Estado ainda pagou/adjudicou após o alerta (custo da inação)."),
                 "ressalva": RESSALVA}
@@ -261,7 +261,7 @@ def avaliar_lift(db_path: str | None = None) -> dict:
                 # Revisão cética de 13/11/2026 (D8): o detector usa sanção como insumo, então "concentra
                 # sancionados" por construção (o radar mostrava 16,68×). Fora do cálculo: só o tamanho, à parte.
                 circulares.append({"detector": nome, "n": len(cnpjs),
-                                   "motivo": "usa sanção como insumo — o lift contra sanção seria circular "
+                                   "motivo": "usa sanção como insumo — comparar com sanção provaria a si mesmo "
                                              "e não foi calculado"})
                 continue
             marc = len(cnpjs & sanc)
@@ -277,13 +277,13 @@ def avaliar_lift(db_path: str | None = None) -> dict:
                 "circulares": circulares,
                 "explicacao": ("Gabarito = fornecedores com sanção impeditiva no CEIS/CNEP, de qualquer época "
                                "e de qualquer ente (não mede irregularidade nem sanção vigente à época do ato). "
-                               "Para cada detector, o LIFT é a razão entre a taxa de sancionados no que ele "
-                               "marca e a taxa-base do universo: lift>1 = marca mais sancionados que a base; "
-                               "~1 = ruído; <1 = anti-sinal. Detectores que usam sanção como insumo ficam "
-                               "fora do cálculo (seriam circulares) e aparecem à parte, sem lift."),
+                               "Para cada detector, o ganho é a taxa de sancionados entre os que ele "
+                               "marca dividida pela taxa de todo o universo: acima de 1 = marca mais sancionados que o acaso; "
+                               "perto de 1 = não ajuda; abaixo de 1 = aponta para o lado errado. Detectores que já usam sanção na conta ficam "
+                               "fora do cálculo (provariam a si mesmos) e aparecem à parte, sem ganho."),
                 "ressalva": ("Sanção é uma prova PARCIAL (nem toda fraude vira sanção; sanção pode "
-                             "ter causa alheia ao sinal). n pequeno = lift instável. É calibração "
-                             "relativa entre detectores, não veredito sobre empresa. Indício ≠ acusação.")}
+                             "ter causa alheia ao sinal). Com poucos casos o ganho varia muito. É comparação "
+                             "entre detectores, não veredito sobre empresa. Indício ≠ acusação.")}
     finally:
         con.close()
 
