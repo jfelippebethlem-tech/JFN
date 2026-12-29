@@ -757,6 +757,13 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
         # manifesto existir; não achou (ou achou outro sha) ⇒ traz a cópia canônica UMA vez e procura de novo.
         def aqui(ps: list[Path]) -> bool:
             return any(p.is_file() and sha256_arquivo(p) == sha for p in ps)
+        # 29/12/2026: com o manifesto já aqui e o PDF já guardado, cada documento ainda fazia uma viagem de rede ao nó que
+        # capturou, sempre sem achar nada (17% do tempo do E4). Primeiro o pacote conhecido; o sha256 decide, como sempre.
+        if not aqui(candidatos) and (fora / "manifest.json").is_file():
+            for p in (ps := _do_manifesto(fora, processo, doc_id)):
+                if not aqui(ps) and (nuvem := BO.da_nuvem(p, sha)) is not None:
+                    BO.registrar(con, sha, BO.no_atual(), nuvem.resolve(), "nuvem", nuvem.stat().st_size)
+                    return nuvem
         if not aqui(candidatos):
             from compliance_agent.armazenamento import _um_por_pacote
             with _um_por_pacote(str(fora)):         # um traz por processo; os outros esperam e já acham o deles

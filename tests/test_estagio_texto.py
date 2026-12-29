@@ -353,6 +353,24 @@ def test_manifesto_antigo_no_no_nao_impede_trazer_a_captura_nova(pg, tmp_path, m
     assert b"desta maquina" in (out / "000.pdf").read_bytes(), "o 000.pdf daqui é outro documento e não é sobrescrito"
 
 
+@precisa_pg
+def test_pdf_no_pacote_conhecido_vem_sem_viagem_de_rede(pg, tmp_path, monkeypatch):
+    """29/12/2026: com o manifesto já aqui, cada documento guardado ainda chamava o nó que capturou (17% do tempo do E4)."""
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    con, _ = pg
+    out, fora = tmp_path / "integra_z", tmp_path / f"integra_z{T.DE_OUTRO_NO}espelho"
+    fora.mkdir()
+    (fora / "manifest.json").write_text(json.dumps({"docs": [{"i": 0, "arquivo": "000.pdf", "titulo": "Despacho 90000009"}]}))
+    frio = pdf_de(tmp_path / "frio.pdf", ["nativa"])
+    sha = T.sha256_arquivo(frio)
+    con.execute("INSERT INTO aquisicao(id, fonte, detalhe) VALUES ('e3:z', 'sei:e3', %s)", (json.dumps({"outdir": str(out)}),))
+    con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de, aquisicao_id) VALUES "
+                "(%s, 'sei:90000009', %s, 0, 'sei:e3', 'x', 'binario', 'e3:z')", (PROC, sha))
+    monkeypatch.setattr(T, "trazer_captura", lambda *a, **k: pytest.fail("foi à rede"))
+    monkeypatch.setattr(BO, "da_nuvem", lambda p, s, obter=None: frio if Path(p) == fora / "000.pdf" else None)
+    assert T.localizar_binario(con, PROC, "sei:90000009", sha) == frio
+
+
 def test_captura_ausente_no_no_e_trazida_da_vm2(tmp_path, monkeypatch):
     """26/11/2026: o E4 tem a VM-1 de volta e o E5 prefere o it-campo, mas a captura canônica mora na VM-2; fora dela a
     pasta faltava («manifest.json ausente»). Pasta ausente no nó ⇒ traz da VM-2 (rsync --checksum) e segue; o sha256
