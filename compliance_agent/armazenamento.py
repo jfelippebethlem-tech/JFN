@@ -41,6 +41,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import hashlib
+import io
 import json
 import os
 import random
@@ -1590,11 +1591,53 @@ def _no_disco_local(url: str) -> Path | None:
     return None
 
 
-def _tirar_do_pacote(tar: Path, pedido, irmaos: list, alvo: Path, td: Path) -> Path | None:
+def _posicoes_do_pacote(tar: Path) -> dict[str, list[int]]:
+    """{membro: [posição, tamanho]} de um pacote que mora nesta máquina, guardado em ~/.zelador. 29/12/2026: 58% do tempo do
+    leitor de texto era reler o índice inteiro do pacote no HD2 (um cabeçalho por membro) para tirar UM documento. O pacote não
+    muda; se mudar, o tamanho ou a hora mudam a chave, e o md5 do membro é conferido de todo jeito. Comprimido: {} (não se salta)."""
+    st = tar.stat()
+    guarda = HOME / ".zelador" / "posicoes-pacote" / (hashlib.md5(f"{tar}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest() + ".json")
+    try:
+        return json.loads(guarda.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    try:
+        with tarfile.open(tar, "r:") as tf:
+            pos = {m.name: [m.offset_data, m.size] for m in tf if m.isreg() and not m.issparse()}
+    except tarfile.ReadError:
+        pos = {}
+    guarda.parent.mkdir(parents=True, exist_ok=True)
+    tmp = guarda.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(pos, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(guarda)
+    return pos
+
+
+class _PorPosicao:
+    """O que `_tirar_do_pacote` usa de um TarFile, saltando direto ao membro."""
+
+    def __init__(self, tar: Path, pos: dict[str, list[int]]):
+        self._tar, self._pos = tar, pos
+
+    def __enter__(self):
+        self._f = open(self._tar, "rb")
+        return self
+
+    def __exit__(self, *_):
+        self._f.close()
+
+    def extractfile(self, nome: str):
+        ini, tam = self._pos[nome]
+        self._f.seek(ini)
+        return io.BytesIO(self._f.read(tam))
+
+
+def _tirar_do_pacote(tar: Path, pedido, irmaos: list, alvo: Path, td: Path, mora_aqui: bool = False) -> Path | None:
     """Tira o membro pedido e, na mesma leitura, os do MESMO processo que ainda não estão no cache. 21/12/2026: cada PDF
     baixava o pacote inteiro (780 MB) e jogava fora os vizinhos que o próximo job ia pedir. Cada um só entra com o md5."""
     achado = None
-    with tarfile.open(tar) as tf:
+    pos = _posicoes_do_pacote(tar) if mora_aqui else {}
+    with _PorPosicao(tar, pos) if pedido["nome"] in pos else tarfile.open(tar) as tf:
         for m, destino in [(pedido, alvo), *irmaos]:
             if destino.exists():              # outro job o pôs no cache durante este download: serve (não baixa de novo)
                 achado = alvo if m is pedido else achado
@@ -1696,7 +1739,7 @@ def _baixar_de(db: Path, onde_sql: str, args: tuple, alvo: Path, rc: Rclone, irm
                                 continue
                         if pacote:
                             try:
-                                tirado = _tirar_do_pacote(baixado, m, vizinhos, alvo, Path(td))
+                                tirado = _tirar_do_pacote(baixado, m, vizinhos, alvo, Path(td), aqui is not None)
                             except (tarfile.TarError, OSError):               # pacote ruim neste lugar: tenta a outra cópia
                                 continue
                             if tirado is None:

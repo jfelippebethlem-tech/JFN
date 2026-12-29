@@ -2143,6 +2143,27 @@ def test_pedido_que_chegou_ao_cache_durante_o_download_serve(tmp_path):
     assert A._tirar_do_pacote(tar, {"nome": "a.pdf", "md5": A.hashes(alvo)[0]}, [], alvo, tmp_path) == alvo
 
 
+def test_pacote_desta_maquina_e_lido_por_posicao_sem_reler_o_indice(tmp_path, monkeypatch):
+    """29/12/2026: 58% do tempo do leitor de texto era percorrer o índice do pacote no HD2 para tirar um documento."""
+    import tarfile
+    monkeypatch.setattr(A, "HOME", tmp_path / "casa")
+    (tmp_path / "o").mkdir()
+    corpos = {f"p/{'nome comprido ' * 12}{i}.pdf": bytes([65 + i]) * (700 + i) for i in range(4)}      # nome > 100: cabeçalho estendido
+    tar = tmp_path / "p.tar"
+    with tarfile.open(tar, "w") as tf:
+        for n, c in corpos.items():
+            (f := tmp_path / "o" / "x").write_bytes(c)
+            tf.add(f, arcname=n)
+    membros = [{"nome": n, "md5": A.hashlib.md5(c).hexdigest()} for n, c in corpos.items()]
+    destinos = [tmp_path / "cache" / f"{i}.pdf" for i in range(4)]
+    assert A._tirar_do_pacote(tar, membros[2], [(membros[3], destinos[3])], destinos[2], tmp_path, True) == destinos[2]
+    monkeypatch.setattr(A.tarfile, "open", lambda *a, **k: pytest.fail("releu o índice do pacote"))
+    assert A._tirar_do_pacote(tar, membros[0], [], destinos[0], tmp_path, True) == destinos[0]
+    assert [d.read_bytes() for d in (destinos[0], destinos[2], destinos[3])] == [list(corpos.values())[i] for i in (0, 2, 3)]
+    assert A._tirar_do_pacote(tar, {**membros[1], "md5": "0" * 32}, [], destinos[1], tmp_path, True) is None      # md5 é quem decide
+    assert not destinos[1].exists()
+
+
 def test_snapshot_nao_recomeca_quando_outro_processo_grava(tmp_path, monkeypatch):
     """23/12/2026: o backup do compliance.db recomeçava do zero a cada gravação alheia e estourava o prazo de 3 h."""
     import gzip
