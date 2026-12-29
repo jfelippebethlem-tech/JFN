@@ -128,6 +128,7 @@ DETECTORES: dict[str, dict] = {
     "couto.D17": {"compra_direta_tcerj": "fornecedor", "janela": (date(2026, 1, 1), None)},
     "couto.D18": {"ob_siafe": "fornecedor", "janela": GESTAO},
     "couto.D20": {"ob_siafe": "universo", "janela": GESTAO},
+    "credor_sem_beneficiario": {"ob_siafe": "universo"},   # credor genérico não é fornecedor
     "dea_recorrente": {"ne_siafe": "universo"},
     "det.C9TacFornecedor": {"ob_tfe": "fornecedor"},
     "det.P4Fracionamento": {"compra_direta_tcerj": "dispensa_valor", "ob_tfe": "soma_art75"},
