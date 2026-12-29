@@ -252,8 +252,19 @@ CREATE TABLE IF NOT EXISTS ciclos(
 """
 
 
+def _abrir_copia(db: Path) -> sqlite3.Connection:
+    """A cópia do índice de outra máquina: só leitura e sem `-wal`/`-shm`. 29/12/2026: aberta para escrita, o diário da versão
+    antiga foi aplicado sobre o arquivo recém-baixado e as três cópias da VM-3 ficaram «malformed». A troca é por
+    renomeação: quem já abriu segue lendo o arquivo antigo inteiro."""
+    con = sqlite3.connect(f"{db.resolve().as_uri()}?immutable=1", uri=True)
+    con.row_factory = sqlite3.Row
+    return con
+
+
 def conectar(db: Path | None = None) -> sqlite3.Connection:
     db = Path(db or caminho_indice())
+    if db.exists() and db.resolve().parent == dir_indices_outros().resolve() and db.resolve() != caminho_indice().resolve():
+        return _abrir_copia(db)
     db.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(str(db), timeout=60)
     con.row_factory = sqlite3.Row
@@ -1292,13 +1303,7 @@ PARTIAL_VELHO_S = 6 * 3600
 def indices_alheios() -> list[sqlite3.Connection]:
     """Os índices das outras máquinas já sincronizados, só para leitura."""
     proprio = caminho_indice().resolve()
-    out = []
-    for db in bancos():
-        if db.resolve() != proprio:
-            c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-            c.row_factory = sqlite3.Row
-            out.append(c)
-    return out
+    return [_abrir_copia(db) for db in bancos() if db.resolve() != proprio]
 
 
 _COLS_UNIDADE = ("chave", "maquina", "origem", "tipo", "classe", "natureza", "processo", "cnpj", "bytes", "md5", "sha1",
@@ -1311,14 +1316,26 @@ def conteudo_guardado(con: sqlite3.Connection, md5: str, nbytes: int, natureza: 
     if not md5 or nbytes <= 0:
         return None
     for c in (con, *alheios):
-        for m in c.execute("SELECT chave, nome FROM membros WHERE md5=? AND bytes=?", (md5, nbytes)).fetchall():
-            u = c.execute("SELECT * FROM unidades WHERE chave=?", (m["chave"],)).fetchone()
-            if u is None or u["natureza"] != natureza:
-                continue
-            cps = c.execute("SELECT * FROM copias WHERE chave=? AND status='ok'", (m["chave"],)).fetchall()
-            if vagas_satisfeitas(natureza, {x["destino"] for x in cps}):
-                return {"unidade": {k: u[k] for k in u.keys()}, "copias": [tuple(x) for x in cps],
-                        "nome": m["nome"], "local": c is con}
+        try:
+            achado = _guardado_em(c, md5, nbytes, natureza)
+        except sqlite3.DatabaseError as e:
+            if c is con:
+                raise
+            print(f"aviso: índice de outra máquina ilegível ({e}); sem ele, o arquivo é guardado de novo", flush=True)
+            continue
+        if achado:
+            return {**achado, "local": c is con}
+    return None
+
+
+def _guardado_em(c: sqlite3.Connection, md5: str, nbytes: int, natureza: str) -> dict | None:
+    for m in c.execute("SELECT chave, nome FROM membros WHERE md5=? AND bytes=?", (md5, nbytes)).fetchall():
+        u = c.execute("SELECT * FROM unidades WHERE chave=?", (m["chave"],)).fetchone()
+        if u is None or u["natureza"] != natureza:
+            continue
+        cps = c.execute("SELECT * FROM copias WHERE chave=? AND status='ok'", (m["chave"],)).fetchall()
+        if vagas_satisfeitas(natureza, {x["destino"] for x in cps}):
+            return {"unidade": {k: u[k] for k in u.keys()}, "copias": [tuple(x) for x in cps], "nome": m["nome"]}
     return None
 
 
@@ -2385,6 +2402,23 @@ def indice_exportado(out: dict[str, str]) -> bool:
     return vagas_satisfeitas("insubstituivel", {d for d, s in out.items() if s == "ok"})
 
 
+def _copia_integra(p: Path) -> bool:
+    """Tira o diário que sobrou da versão anterior e confere a cópia nova; estragada, ela sai (a fonte continua na nuvem)."""
+    for aux in ("-wal", "-shm"):
+        Path(f"{p}{aux}").unlink(missing_ok=True)
+    try:
+        con = _abrir_copia(p)
+        try:
+            bom = con.execute("PRAGMA quick_check(1)").fetchone()[0] == "ok"
+        finally:
+            con.close()
+    except sqlite3.DatabaseError:
+        bom = False
+    if not bom:
+        p.unlink(missing_ok=True)
+    return bom
+
+
 def sincronizar_indices(rc: Rclone | None = None) -> dict[str, str]:
     """Baixa os índices das outras máquinas. O principal vem primeiro: é o único que recebe TODA exportação; a 2ª cópia muda de
     provedor e envelhece (25/12/2026: VM-2 e VM-3 usavam o índice da VM-1 de 21/12, do HD2, com o de hoje no Drive).
@@ -2401,9 +2435,11 @@ def sincronizar_indices(rc: Rclone | None = None) -> dict[str, str]:
     for maq in ("vm1", "vm2", "vm3", "itcampo"):
         if maq == maquina():
             continue
+        alvo = d / f"{maq}.db"
         for base in bases:
-            ok, _ = rc.baixar(f"{base}/{maq}.db", d / f"{maq}.db")
-            if ok:
+            antes = alvo.stat().st_mtime_ns if alvo.exists() else 0
+            ok, _ = rc.baixar(f"{base}/{maq}.db", alvo)
+            if ok and (alvo.stat().st_mtime_ns == antes or _copia_integra(alvo)):     # sem mudança, já foi conferida
                 out[maq] = base
                 break
         else:

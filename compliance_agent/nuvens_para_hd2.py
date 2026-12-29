@@ -48,6 +48,8 @@ def _disco(rel: str) -> Path:
 
 
 def _abrir(db: Path) -> sqlite3.Connection:
+    if Path(db).resolve().parent == A.dir_indices_outros().resolve():
+        return A.conectar(db)                 # cópia do índice de outra máquina: sem diário ao lado (29/12/2026)
     c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=60)
     c.row_factory = sqlite3.Row
     return c
