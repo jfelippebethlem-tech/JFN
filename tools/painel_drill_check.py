@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import time
 
 # As abas que hoje têm métrica clicável. Lista explícita de propósito: varrer todas as abas do
 # painel a cada rodada custa minutos numa VM de 2 vCPU, e o que interessa é o que foi convertido.
@@ -110,6 +111,19 @@ def _medir(pg, aba: str, nome: str, espera_ms: int):
     return visto
 
 
+TETO_S = 510          # `sweep_dados` mata em 600 s: sair antes, dizendo o que ficou sem medir
+
+
+def veredito(r: dict) -> int:
+    """0 = tudo confere; 1 = número que diverge ou erro de página; 75 = só faltou medir (a esteira tenta na próxima rodada).
+
+    29/12/2026: cartão redesenhado antes do clique, com a VM cheia, contava como divergência; `sweep_dados` repetia até 5 vezes
+    por dia e acabava na quarentena sem que número nenhum estivesse errado."""
+    if r["erros_de_pagina"] or any(not d.get("erro") for d in r["divergencias"]):
+        return 1
+    return 75 if r["divergencias"] or r.get("abas_sem_medir") else 0
+
+
 def checar(abas=ABAS, espera_ms: int = 9000) -> dict:
     from playwright.sync_api import sync_playwright
 
@@ -118,7 +132,7 @@ def checar(abas=ABAS, espera_ms: int = 9000) -> dict:
 
     achados: list[dict] = []
     erros: list[str] = []
-    total = 0
+    total, inicio, sem_medir = 0, time.monotonic(), []
     with browser_lock(espera_max=300), sync_playwright() as pw:
         b = pw.chromium.launch(headless=True, args=["--no-sandbox"])
         # prefers-reduced-motion: o painel para os canvas/vídeo (`_redMotion`) — sem isso o drill rendia
@@ -137,6 +151,9 @@ def checar(abas=ABAS, espera_ms: int = 9000) -> dict:
         pg.wait_for_timeout(2500)
 
         for aba in abas:
+            if time.monotonic() - inicio > TETO_S:
+                sem_medir.append(aba)
+                continue
             falha = _abrir_aba(pg, aba, espera_ms)
             if falha:
                 erros.append(falha)
@@ -166,13 +183,15 @@ def checar(abas=ABAS, espera_ms: int = 9000) -> dict:
                                 " if (b) b.remove();}")
                     pg.wait_for_timeout(1500)
                     visto = _abrir_e_contar(pg, nome)
-                if visto != esperado:
+                if isinstance(visto, dict):
+                    achados.append({"aba": aba, "metrica": nome, "kpi": valor, "gaveta": None, "erro": visto["_erro_clique"]})
+                elif visto != esperado:
                     achados.append({"aba": aba, "metrica": nome,
                                     "kpi": esperado, "gaveta": visto})
                 pg.evaluate("() => {const b=document.getElementById('drill-box');"
                             " if (b) b.remove();}")
         b.close()
-    return {"metricas_clicadas": total, "divergencias": achados, "erros_de_pagina": erros}
+    return {"metricas_clicadas": total, "divergencias": achados, "erros_de_pagina": erros, "abas_sem_medir": sem_medir}
 
 
 def main() -> int:
@@ -186,9 +205,11 @@ def main() -> int:
         print(f"  ✗ {d['aba']}/{d['metrica']}: KPI diz {d['kpi']}, a gaveta mostra {d['gaveta']}{extra}")
     for e in r["erros_de_pagina"]:
         print(f"  ✗ {e[:140]}")
-    ok = not r["divergencias"] and not r["erros_de_pagina"]
-    print("OK — toda métrica mostra o que promete." if ok else "FALHOU")
-    return 0 if ok else 1
+    if r["abas_sem_medir"]:
+        print(f"  sem tempo de medir: {', '.join(r['abas_sem_medir'])}")
+    rc = veredito(r)
+    print({0: "OK — toda métrica mostra o que promete.", 1: "FALHOU", 75: "NÃO MEDIDO — cartão ou aba que não deu para conferir agora"}[rc])
+    return rc
 
 
 if __name__ == "__main__":
