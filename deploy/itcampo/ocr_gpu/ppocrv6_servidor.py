@@ -6,7 +6,7 @@ Roda no ambiente isolado ~/ocr-ppocrv6 (paddle com CUDA), fora do worker do JFN 
 (`aplicacao/estagios/ocr.ExecutorPPOCRv6`) é só o cliente, como o do Surya é do vLLM. Montagem do texto = a da bancada
 (`tools.sei_ocr_reserva._linhas` + `corrigir`), para o motor de produção ser exatamente o medido.
 
-  GET  /saude          → {"motor": "...", "pronto": true}
+  GET  /saude          → {"motor": "...", "pronto": true, "conta": {paginas, segundos (de leitura), desde (epoch)}}
   POST /ler  (PNG)     → {"texto", "linhas": [{"texto","bbox","conf"}], "largura", "altura", "motor"}
 Escuta só em 127.0.0.1. `JFN_PPOCRV6_PROCESSOS` leitores (padrão 1), cada um com o seu motor na mesma placa. 23/12/2026,
 medido em 40 páginas, texto idêntico: 1 leitor 1,30 s/página, 2 leitores 0,77 (o pós-processamento prende 1 núcleo e a
@@ -21,6 +21,7 @@ import json
 import multiprocessing
 import os
 import threading
+import time
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -210,6 +211,8 @@ def main() -> None:
 
     from vez_da_placa import Vez                  # ao lado deste arquivo; o outro servidor usa a mesma
     porta, vez, vagas = Porta(), Vez(), threading.BoundedSemaphore(PROCESSOS)
+    # 28/12/2026: a página só aparecia no banco quando o documento inteiro acabava, e o ritmo medido por lá enganou duas vezes
+    conta, soma = {"paginas": 0, "segundos": 0.0, "desde": round(time.time())}, threading.Lock()
 
     class H(BaseHTTPRequestHandler):
         def _json(self, cod: int, obj: dict) -> None:
@@ -218,7 +221,7 @@ def main() -> None:
             self.send_header("Content-Length", str(len(corpo))); self.end_headers(); self.wfile.write(corpo)
 
         def do_GET(self):
-            self._json(200, {"motor": nome, "pronto": True}) if self.path == "/saude" else self._json(404, {})
+            self._json(200, {"motor": nome, "pronto": True, "conta": conta}) if self.path == "/saude" else self._json(404, {})
 
         def do_POST(self):
             if self.path != "/ler":
@@ -230,7 +233,11 @@ def main() -> None:
                 with porta.passar(gigante), vagas, vez.pagina():      # a vaga antes da vez: quem só espera leitor não a segura
                     if gigante:
                         pedir_a_placa()
+                    t0 = time.monotonic()
                     out = leitores.submit(_ler_pagina, dados).result()
+                with soma:
+                    conta["paginas"] += 1
+                    conta["segundos"] = round(conta["segundos"] + time.monotonic() - t0, 1)
                 self._json(200, {**out, "motor": nome})
             except BrokenProcessPool as e:                            # leitor morto (memória): religa tudo
                 _falha(self, e)
