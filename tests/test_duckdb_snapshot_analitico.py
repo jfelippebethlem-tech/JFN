@@ -50,3 +50,38 @@ def test_duckdb_na_copia_nao_solta_os_locks_do_banco_vivo(tmp_path):
         assert not locks(ino), "controle: consultar o VIVO solta os locks (é por isso que existe a cópia)"
     finally:
         guarda_wal.soltar()
+
+
+def test_snapshot_copia_so_as_tabelas_pedidas_com_as_linhas(tmp_path):
+    from tools import snapshot_analitico as S
+    vivo, copia = tmp_path / "vivo.db", tmp_path / "copia.db"
+    con = sqlite3.connect(vivo)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("CREATE TABLE a (id INTEGER PRIMARY KEY, valor REAL, nome TEXT)")
+    con.execute("CREATE TABLE enorme (x)")
+    con.executemany("INSERT INTO a(valor, nome) VALUES (?, ?)", [(1.5, "x"), (None, "y")])
+    con.commit()
+    r = S.snapshot(vivo, copia, ("a", "nao_existe"))
+    assert r["linhas"] == {"a": 2} and r["ausentes"] == ["nao_existe"] and not list(tmp_path.glob("*.tmp"))
+    c = sqlite3.connect(copia)
+    assert c.execute("SELECT * FROM a").fetchall() == [(1, 1.5, "x"), (2, None, "y")]
+    assert [x[0] for x in c.execute("SELECT name FROM sqlite_master")] == ["a"]
+    antes = copia.read_bytes()
+    with pytest.raises(RuntimeError):                       # nada a copiar: a cópia boa fica
+        S.snapshot(vivo, copia, ("nao_existe",))
+    assert copia.read_bytes() == antes
+    con.close()
+
+
+def test_toda_tabela_lida_pelo_duckdb_esta_na_copia():
+    """Tabela nova lida como `db.<tabela>` tem de entrar em TABELAS, senão a consulta falha na cópia reduzida."""
+    import re
+
+    from tools.snapshot_analitico import TABELAS
+    raiz, lidas = Path(__file__).resolve().parents[1], set()
+    for pasta in ("compliance_agent", "rotas", "tools"):
+        for arq in (raiz / pasta).rglob("*.py"):
+            txt = arq.read_text(encoding="utf-8", errors="replace")
+            if "duckdb_util" in txt:
+                lidas |= set(re.findall(r"\b(?:FROM|JOIN)\s+db\.([a-z_0-9]+)", txt))
+    assert "ordens_bancarias" in lidas and lidas <= set(TABELAS), lidas - set(TABELAS)
