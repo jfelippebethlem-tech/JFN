@@ -60,8 +60,9 @@ def test_por_orgao_classe_e_pessoa(con):
     ult = d["serie"][-1]
     assert (ult["pessoas"], ult["acima"], ult["pct_acima"], ult["com_indicio"]) == (5, 1, 20.0, 1)
     (c,) = d["classes"]
-    assert (c["classe"], c["acima"], c["pct_do_teto"]) == ("Desembargadores", 1, 35.0)
-    (p,) = d["ranking"]
+    assert (c["classe"], c["pessoas"], c["acima"], c["pct_do_teto"]) == ("Desembargadores", 5, 1, 35.0) == ("Desembargadores", *(
+        d["fontes"][0]["resumo"][k] for k in ("pessoas", "acima", "pct_do_teto")))          # média por mês, valor somado
+    p = next(x for x in d["ranking"] if x["nome"] == "ANA")
     assert (p["nome"], p["acima_meses"], p["excedente"]) == ("ANA", 2, round(2 * (62594.35 - TETO), 2))
     assert {f["orgao"]: f["estado"] for f in d["fontes"]}["Ministério Público"] == "INDISPONIVEL"      # sem folha não é zero
 

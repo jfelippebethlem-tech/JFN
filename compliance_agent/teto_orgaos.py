@@ -25,6 +25,7 @@ ORGAOS = {"tjrj_anexo8": "Tribunal de Justiça", "mprj_cnmp115": "Ministério P�
 PARTES = ("fora_do_limite", "a_conferir", "indicio", "sem_composicao")
 _PARTE = {"DENTRO_APOS_EXCLUSAO": "fora_do_limite", "VERIFICAR": "a_conferir", "RRA_RETROATIVO_PROVAVEL": "a_conferir",
           "INDICIO_SUPERSALARIO": "indicio"}
+JANELA = 12                # órgão, classe e unidade: média dos 12 últimos meses publicados. Um mês só engana: dezembro traz o 13º
 MINIMO_CLASSE = 5          # classe com menos gente que isto não vira porcentagem
 _RANKING = 200
 _CLASSES = [(re.compile(p), n) for p, n in (
@@ -82,25 +83,26 @@ def repartir(bruto: float, teto: float, folhas: list[dict] | None, vizinhos: lis
 
 
 def _vazio() -> dict:
-    return {"pessoas": 0, "acima": 0, "excedente": 0.0, "pago": 0.0, "com_indicio": 0, **dict.fromkeys(PARTES, 0.0)}
+    return {"pessoas": 0, "acima": 0, "excedente": 0.0, "pago": 0.0, "com_indicio": 0, "teto_dos_acima": 0.0, **dict.fromkeys(PARTES, 0.0)}
 
 
-def _somar(a: dict, bruto: float, exc: float, partes: dict) -> None:
+def _somar(a: dict, bruto: float, exc: float, partes: dict, teto: float) -> None:
     a["pessoas"] += 1
     a["pago"] += bruto
     if exc > 0:
         a["acima"] += 1
         a["excedente"] += exc
+        a["teto_dos_acima"] += teto
         a["com_indicio"] += "indicio" in partes
         for k, v in partes.items():
             a[k] += v
 
 
-def _fechar(a: dict, teto: float | None = None) -> dict:
-    out = {k: round(v, 2) if isinstance(v, float) else v for k, v in a.items()}
+def _fechar(a: dict, meses: int = 1) -> dict:
+    """`pessoas`, `acima` e `com_indicio` viram média por mês; os valores em reais ficam somados."""
+    out = {k: round(v, 2) if isinstance(v, float) else round(v / meses) for k, v in a.items() if k != "teto_dos_acima"}
     out["pct_acima"] = round(100 * a["acima"] / a["pessoas"], 1) if a["pessoas"] else None
-    if teto:
-        out["pct_do_teto"] = round(100 * a["excedente"] / a["acima"] / teto, 1) if a["acima"] else None
+    out["pct_do_teto"] = round(100 * a["excedente"] / a["teto_dos_acima"], 1) if a["acima"] else None
     return out
 
 
@@ -134,7 +136,7 @@ def montar(con=None) -> dict:
                 for n, m, *_, b in ls:
                     if (n, m) in alvo:
                         hist[(n, m)][c] = hist[(n, m)].get(c, 0.0) + b
-            ultimo = comps[-1]
+            janela, resumo = comps[-JANELA:], _vazio()
             for c, ls in meses.items():
                 teto, tot = teto_da_competencia(c), _vazio()
                 for n, m, cargo, vinc, unidade, bruto in ls:
@@ -154,27 +156,28 @@ def montar(con=None) -> dict:
                             p["maior_mes"], p["maior_mes_em"] = round(bruto, 2), c
                         for k, v in partes.items():
                             p[k] += v
-                    _somar(tot, bruto, exc, partes)
-                    if c == ultimo:
-                        _somar(classes[(orgao, classe(cargo, vinc), inativo(cargo, vinc))], bruto, exc, partes)
-                        if fonte == "gesperj_estado":
-                            _somar(por_orgao[(orgao, unidade)], bruto, exc, partes)
-                serie.append({"orgao": orgao, "mes": c, "teto": teto, **_fechar(tot, teto)})
+                    alvos = [tot]
+                    if c in janela:
+                        alvos += [resumo, classes[(orgao, classe(cargo, vinc), inativo(cargo, vinc))]]
+                        alvos += [por_orgao[(orgao, unidade)]] if fonte == "gesperj_estado" else []
+                    for a in alvos:
+                        _somar(a, bruto, exc, partes, teto)
+                serie.append({"orgao": orgao, "mes": c, "teto": teto, **_fechar(tot)})
             f = conf.get(fonte) or {}
-            fontes.append({"chave": fonte, "orgao": orgao, "meses": len(comps), "de": comps[0], "ate": ultimo,
+            fontes.append({"chave": fonte, "orgao": orgao, "meses": len(comps), "de": comps[0], "ate": comps[-1], "janela": [janela[0], janela[-1], len(janela)], "resumo": _fechar(resumo, len(janela)),
                            "conferido_em": f.get("conferido_em"), "publicado_ate": f.get("publicado_ate"),
-                           "estado": "PARCIAL" if serie[-1]["sem_composicao"] else "VERIFICADO"})
-        teto = {f["orgao"]: teto_da_competencia(f["ate"]) for f in fontes if f["meses"]}
+                           "estado": "PARCIAL" if resumo["sem_composicao"] else "VERIFICADO"})
+        n = {f["orgao"]: f["janela"][2] for f in fontes if f["meses"]}
         rank = sorted(pessoas.values(), key=lambda p: -p["excedente"])
         # os primeiros de cada órgão também entram: senão o maior órgão ocupa a lista inteira
         escolhidos = {id(p): p for p in rank[:_RANKING]}
-        for o in teto:
+        for o in n:
             escolhidos |= {id(p): p for p in [p for p in rank if p["orgao"] == o][:40]}
         for p in escolhidos.values():
             p.update({k: round(p[k], 2) for k in ("excedente", *PARTES)})
         return {"gerado_em": datetime.now().isoformat(timespec="seconds"), "fontes": fontes, "serie": serie,
-                "classes": [{"orgao": o, "classe": c, "inativo": i, **_fechar(a, teto[o])} for (o, c, i), a in classes.items() if a["pessoas"] >= MINIMO_CLASSE],
-                "unidades": [{"orgao": o, "unidade": u, **_fechar(a, teto[o])} for (o, u), a in por_orgao.items() if a["pessoas"] >= MINIMO_CLASSE],
+                "classes": [{"orgao": o, "classe": c, "inativo": i, **_fechar(a, n[o])} for (o, c, i), a in classes.items() if a["pessoas"] >= MINIMO_CLASSE * n[o]],
+                "unidades": [{"orgao": o, "unidade": u, **_fechar(a, n[o])} for (o, u), a in por_orgao.items() if a["pessoas"] >= MINIMO_CLASSE * n[o]],
                 "ranking": sorted(escolhidos.values(), key=lambda p: -p["excedente"]), "pessoas_acima": len(pessoas),
                 "mediana_excedente": round(statistics.median(p["excedente"] for p in pessoas.values()), 2) if pessoas else None}
     finally:
