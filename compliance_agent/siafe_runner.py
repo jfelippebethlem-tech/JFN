@@ -427,7 +427,8 @@ def imprimir_e_sair(r: dict) -> None:
     """28/12/2026: a coleta diária achou a sessão ocupada, desistiu em 20 s com rc 0 e a rotina valeu como «feita»: o dia
     ficou sem as OBs. Sessão ocupada é espera. As outras falhas seguem com o `retentar`, que avisa o dono antes do login."""
     print(json.dumps(r, ensure_ascii=False, indent=1))
-    if r.get("erro") in ("lock", "navegador_ocupado"):
+    dentro_do_aviso = r.get("erro") == "aviso_sefaz" and r.get("nao_tentei")       # 1 h sem entrar: espera, não falha
+    if r.get("erro") in ("lock", "navegador_ocupado") or dentro_do_aviso:
         sys.exit(RC_ADIADO)
 
 

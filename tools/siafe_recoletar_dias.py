@@ -145,6 +145,9 @@ def proximos(maximo: int, exercicio: int | None = None, db: Path = DB) -> tuple[
     return exercicio or corrente, []
 
 
+ESPERA_SESSAO_CAIDA_S = 900.0
+
+
 async def recoletar(dias: list[str], exercicio: int, minutos: float | None = None) -> dict:
     """`minutos`: depois disso não COMEÇA outro dia (um dia cheio leva ~10 min; o que está em curso termina)."""
     from playwright.async_api import Error as PWError
@@ -196,6 +199,10 @@ async def recoletar(dias: list[str], exercicio: int, minutos: float | None = Non
         if quedas >= 2:
             print(f"[{datetime.now():%F %T}] a tela caiu 2 vezes: {len(dias) - len(out)} dia(s) ficam para a próxima passada", flush=True)
             break
+        # 29/12/2026: a sessão que caiu continua aberta no servidor; entrar de novo em seguida trouxe o aviso da SEFAZ e fechou a
+        # porta por 1 h justo para a coleta diária.
+        if r.get("erro") == "tela" and d != dias[-1]:
+            await asyncio.sleep(ESPERA_SESSAO_CAIDA_S)
     return out
 
 

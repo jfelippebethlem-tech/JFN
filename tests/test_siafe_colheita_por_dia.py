@@ -255,13 +255,21 @@ def test_dia_que_cai_nao_leva_a_passada_e_duas_quedas_param(monkeypatch, tmp_pat
     monkeypatch.setattr(R, "_salvar_inconclusivos", lambda: None)
     monkeypatch.setattr(R, "_contar", lambda *a, **k: 5)
 
+    chamadas: list = []
+
+    async def esperar(s):
+        chamadas.append(s)
+    monkeypatch.setattr(R.asyncio, "sleep", esperar)
+
     async def coletar(_ano, d):
+        chamadas.append(d)
         if d in ("10/03/2026", "08/03/2026"):
             raise PWError("Execution context was destroyed")
         return {"ok": True, "colhidas": 5, "declaradas": 5, "ingeridas": 5}
     monkeypatch.setattr(M, "coletar_por_data", coletar)
     r = asyncio.run(R.recoletar(["10/03/2026", "09/03/2026", "08/03/2026", "07/03/2026"], 2026))
     assert [x["ok"] for x in r.values()] == [False, True, False] and list(R.verificados()) == ["09/03/2026"]
+    assert chamadas == ["10/03/2026", R.ESPERA_SESSAO_CAIDA_S, "09/03/2026", "08/03/2026"], "não entra de novo logo após a queda"
 
 
 def test_rotina_so_de_cpu_nao_fica_no_estagio_da_ia():

@@ -81,10 +81,10 @@ def test_sessao_ocupada_volta_a_fila_e_nao_vale_como_feita(monkeypatch, capsys):
     async def saida(_ano=None):
         return desfecho
     monkeypatch.setattr(R, "atualizar_diario", saida)
-    for erro in ("lock", "navegador_ocupado"):
-        desfecho = {"ok": False, "erro": erro}
+    for desfecho in ({"ok": False, "erro": "lock"}, {"ok": False, "erro": "navegador_ocupado"},
+                     {"ok": False, "erro": "aviso_sefaz", "nao_tentei": True}):
         with pytest.raises(SystemExit) as e:
             R.main()
         assert e.value.code == RC_ADIADO
-    for desfecho in ({"ok": True}, {"ok": False, "erro": "senha_incorreta"}):      # estas não entram de novo sozinhas
+    for desfecho in ({"ok": True}, {"ok": False, "erro": "senha_incorreta", "nao_tentei": True}, {"ok": False, "erro": "aviso_sefaz"}):      # estas não entram de novo sozinhas
         R.main()
