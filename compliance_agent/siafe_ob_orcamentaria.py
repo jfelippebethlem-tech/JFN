@@ -777,9 +777,10 @@ async def fechar_recado(pg, paginas: int = 40) -> int:
     novo. 29/12/2026: o recado do Natal, com o OK apagado até a última página, matava toda navegação sem dizer por quê.
     Caixa com campo de preencher (senha nova, filtro) não é recado: não se toca. «O Sistema está aberto em outra janela» leva Sim: o
     SIAFE só deixa uma janela ativa por vez, com o mesmo login."""
+    from tools.siafe_mapear import _ev                              # aguenta a navegação que o próprio clique dispara
     n = 0
     for i in range(2 * paginas):
-        feito = await pg.evaluate(_JS_RECADO, bool(i % 2))          # OK; se o recado continua, «Próxima»; e OK de novo
+        feito = await _ev(pg, _JS_RECADO, bool(i % 2))              # OK; se o recado continua, «Próxima»; e OK de novo
         if not feito:
             break
         n += feito != "-"

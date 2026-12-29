@@ -151,3 +151,24 @@ def test_caixa_com_campo_ou_pagina_sem_recado_nao_e_tocada():
 def test_sistema_aberto_em_outra_janela_leva_sim():
     caixa = "<div id=d><h1>O Sistema está aberto em outra janela.</h1><h1>Deseja acessá-lo nesta janela?</h1>"
     assert _recado(caixa + "<a onclick='d.remove()'><span>Sim</span></a><a><span>Não</span></a></div>") == ["Sim"]
+
+
+def test_recado_aguenta_a_navegacao_que_o_clique_dispara():
+    """29/12/2026 14h20: o OK recarregou a página, a leitura seguinte deu «Execution context was destroyed» e a UG se perdeu."""
+    import asyncio
+    from playwright.async_api import Error as PWError
+    from compliance_agent.siafe_ob_orcamentaria import fechar_recado
+
+    class Pg:
+        respostas = ["OK", PWError("Execution context was destroyed, most likely because of a navigation"), None]
+
+        async def evaluate(self, js, arg=None):
+            r = self.respostas.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+
+        async def wait_for_timeout(self, ms):
+            pass
+
+    assert asyncio.run(fechar_recado(Pg())) == 1
