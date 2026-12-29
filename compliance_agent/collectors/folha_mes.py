@@ -42,6 +42,9 @@ def a_coletar(publicados: list[str], tem: set[str], reler: int = 2) -> list[str]
     return [c for c in sorted(publicados, reverse=True) if c not in tem or c in de_novo]
 
 
+ESPERA_BANCO = 300        # s; a troca de um mês do TJRJ segura o banco por mais de 60 s e derrubou a coleta vizinha (29/12/2026)
+
+
 def gravar_mes(fonte: str, orgao: tuple[str, str], competencia: str, regs: list[dict], db=None) -> int:
     """Troca o mês inteiro numa transação. Vir com menos da metade do que já havia é leitura quebrada: recusa e mantém o que tem.
 
@@ -49,7 +52,7 @@ def gravar_mes(fonte: str, orgao: tuple[str, str], competencia: str, regs: list[
     if not regs:
         raise ValueError(f"{fonte} {competencia}: nenhuma linha")
     limite = (teto_da_competencia(competencia) or 0) * SUBTETO
-    con = abrir_banco(db)
+    con = abrir_banco(db, timeout=ESPERA_BANCO)
     try:
         con.execute(_DDL)
         con.execute("CREATE INDEX IF NOT EXISTS ix_folha_verbas ON folha_verbas(fonte, competencia)")

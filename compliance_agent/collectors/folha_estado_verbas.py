@@ -27,7 +27,7 @@ def faltam(con, competencia: str) -> list[tuple[str, str]]:
 
 def coletar(max_segundos: float = 3000, ler=contracheque) -> dict:
     ate, res = time.monotonic() + max_segundos, {"ok": True, "lidos": 0, "sem_resposta": 0, "faltam": 0}
-    con = abrir_banco()
+    con = abrir_banco(timeout=folha_mes.ESPERA_BANCO)
     try:
         con.execute(folha_mes._DDL)
         con.execute("CREATE INDEX IF NOT EXISTS ix_folha_verbas ON folha_verbas(fonte, competencia)")

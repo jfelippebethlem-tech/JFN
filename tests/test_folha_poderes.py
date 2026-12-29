@@ -137,3 +137,22 @@ def test_em_dia_com_a_fonte_nao_e_atraso_e_fonte_muda_avisa(db):
     assert por["mprj_cnmp115"]["estado"] == "critico"                      # a fonte andou e nós não
     assert set(F.sem_conferir(agora=hoje.replace(tzinfo=None))) == {"tcerj_folha"}
     assert set(F.sem_conferir(agora=hoje.replace(tzinfo=None) + timedelta(days=4))) == {"tcerj_folha", "mprj_cnmp115"}
+
+
+def test_coleta_vizinha_espera_a_troca_de_um_mes(tmp_path, monkeypatch):
+    """29/12/2026: o Executivo morreu com «database is locked» enquanto o TJRJ trocava um mês inteiro."""
+    from compliance_agent.collectors import folha_estado_verbas, folha_mes
+    esperas = []
+
+    def abrir(db=None, timeout=60):
+        esperas.append(timeout)
+        raise RuntimeError("basta saber quanto espera")
+
+    monkeypatch.setattr(folha_mes, "abrir_banco", abrir)
+    monkeypatch.setattr(folha_estado_verbas, "abrir_banco", abrir)
+    for chamada in (lambda: folha_estado_verbas.coletar(1), lambda: folha_mes.gravar_mes("f", ("1", "o"), "2026-01", [{}])):
+        try:
+            chamada()
+        except RuntimeError:
+            pass
+    assert len(esperas) == 2 and min(esperas) >= 300
