@@ -274,6 +274,7 @@ relatorios:
 
 dados_painel:
   data/governo_couto_suspeitas.json: {gerador: compliance_agent/governo_couto_regras.py, rota: /api/governo_couto}
+  data/bolsas_cientificas.json: {gerador: compliance_agent/bolsas_cientificas.py, rota: /api/universidades/bolsas}
   data/teto_orgaos.json: {gerador: compliance_agent/teto_orgaos.py, rota: /api/teto}
   data/bolsas_universidades.json: {gerador: compliance_agent/bolsas_universidades.py, rota: /api/universidades/bolsas}
   data/pericia_contabil_resumo.json: {gerador: compliance_agent/pericia_contabil_rotina.py, rota: /api/pericia_contabil}

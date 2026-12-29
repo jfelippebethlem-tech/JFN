@@ -262,6 +262,29 @@ fontes:
       pago: {tipo: real, critico: true}
     observacao: posicao é MM/AAAA (texto) — o sensor de atualidade não lê esse formato e declara INDISPONÍVEL pelo estado
 
+  bolsas_cientificas:
+    nome: Bolsas científicas em fontes públicas (CAPES, CNPq no Portal da Transparência, DataUERJ, UENF, FAPERJ)
+    natureza: externa
+    dono: frente universidades
+    coletor: compliance_agent.bolsas_cientificas
+    frequencia: mensal
+    estado: PARCIAL
+    motivo_estado: >-
+      CNPq por instituição e modalidade indisponível (portal de dados abertos derruba a conexão); DataUERJ mais recente é de 2022;
+      UENF só traz cotas; FAPERJ não totaliza por instituição; valor pago de iniciação científica não é publicado
+    tabela: bolsas_cientificas
+    coluna_frescor: coletado_em
+    slo_frescor_h: 888
+    chave_natural: [fonte, instituicao, ano, modalidade, financiador]
+    campos:
+      fonte: {tipo: texto, obrigatorio: true, critico: true}
+      instituicao: {tipo: texto, obrigatorio: true, critico: true, dominio: [UERJ, UENF, UEZO]}
+      ano: {tipo: ano, obrigatorio: true}
+      modalidade: {tipo: texto, obrigatorio: true, critico: true}
+      financiador: {tipo: texto, obrigatorio: true}
+      quantidade: {tipo: inteiro, critico: true, minimo: 0}
+      valor_pago: {tipo: real, minimo: 0}
+
   # ─── TCE-RJ dados abertos ─────────────────────────────────────────────────────────────────────────────
   contratos_tcerj:
     nome: Contratos do Estado (TCE-RJ dados abertos, contratos_estado)
