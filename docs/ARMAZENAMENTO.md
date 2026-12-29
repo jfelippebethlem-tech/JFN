@@ -103,6 +103,12 @@ navegador logado (`chrome-jfn`, `navegador-claude`, `siafe_profile`, `yt-login`)
 * `journal` — toda ação (enviar, apagar, falha) gravada ANTES de acontecer.
 * `ciclos` — cada rodada do zelador, com o resumo.
 
+**Índice central (28/12/2026):** cada máquina publica o que mudou no índice dela em `guardado_unidades` e `guardado_membros`
+(PostgreSQL da VM-2) a cada 5 min (`indice_central_<maq>`), e antes de apagar um original. `onde`, `obter`,
+`guardados_do_processo` e o `arquivar` consultam o central (`compliance_agent/indice_central.py`, `JFN_INDICE_CENTRAL=1`). Ele só vale
+com as quatro máquinas completas; banco fora ⇒ valem as cópias abaixo, que `foto_medicao` e `nuvens_para_hd2` ainda usam.
+Máquina sem publicar há mais de 1 h ⇒ item na automelhoria (sensor `ritmo`).
+
 Cada zelador sobe o seu índice a **duas** nuvens (`gdrive:indice/<maq>.db`, `b2:…/indice/<maq>.db`);
 `python -m compliance_agent.armazenamento sincronizar` traz os das outras máquinas para `~/.zelador/indices/`, e
 `onde`/`obter` consultam todos.
