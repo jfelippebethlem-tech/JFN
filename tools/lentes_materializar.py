@@ -91,7 +91,7 @@ def materializar(limite: int = 50) -> dict:
     return {"gerado_em": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "limite": limite, "lentes": lentes,
             # bloco NOVO e aditivo: quem já lê `lentes` não muda de comportamento
             "pcrj": _materializar_pcrj(limite),
-            "aviso": "Indícios para apuração interna — cada lente ORDENA fila, nenhuma acusa."}
+            "aviso": "São indícios para apuração interna. A ordem da lista indica por onde começar; não é acusação."}
 
 
 def _materializar_pcrj(limite: int) -> dict:
