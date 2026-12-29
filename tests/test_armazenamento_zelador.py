@@ -48,7 +48,7 @@ class NuvemFalsa(A.Rclone):
                 return d
         return "indice"
 
-    def enviar(self, local, remoto, substitui=0):
+    def enviar(self, local, remoto, substitui=0, sem_comparar=False):
         d = self._dest(remoto)
         if d in self.fora:
             return False, "caiu"
@@ -2275,12 +2275,13 @@ def test_indice_vai_ao_segundo_lugar_quando_o_do_disco_esta_em_uso(amb, monkeypa
     tmp, _ = amb
     nuvem, con = NuvemFalsa(tmp / "nuvem"), A.conectar()
     monkeypatch.setitem(A.NUVENS["remotos"]["b2"], "tipo", "local")
-    enviar, presos = nuvem.enviar, {f"{A.INDICE_REMOTO['b2']}/teste.db"}
-    monkeypatch.setattr(nuvem, "enviar", lambda loc, rem, substitui=0:
-                        (False, "permission denied") if rem in presos else enviar(loc, rem, substitui))
+    enviar, presos, comparou = nuvem.enviar, {f"{A.INDICE_REMOTO['b2']}/teste.db"}, []
+    monkeypatch.setattr(nuvem, "enviar", lambda loc, rem, substitui=0, sem_comparar=False: comparou.append(not sem_comparar) or (
+                        (False, "permission denied") if rem in presos else enviar(loc, rem, substitui)))
     out = A.exportar_indice(con, nuvem)
     assert out["b2"] == "ok" and A.indice_exportado(out)
     assert nuvem._p(f"{A.INDICE_REMOTO['b2']}/teste.reserva.db").exists()
+    assert comparou[-2:] == [False, False]                               # no disco, quem confere é o hash depois, não a releitura antes
     presos.add(f"{A.INDICE_REMOTO['b2']}/teste.reserva.db")
     nuvem._p(f"{A.INDICE_REMOTO['b2']}/teste.reserva.db").unlink()
     assert A.exportar_indice(con, nuvem)["b2"].startswith("falhou")

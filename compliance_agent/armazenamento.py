@@ -656,13 +656,16 @@ class Rclone:
             return None
         return {"usado": float(d.get("bytes", 0)), "objetos": int(d.get("count", 0)), "como": "size"}
 
-    def enviar(self, local: Path, remoto: str, substitui: int = 0) -> tuple[bool, str]:
+    def enviar(self, local: Path, remoto: str, substitui: int = 0, sem_comparar: bool = False) -> tuple[bool, str]:
+        """`sem_comparar`: só para quem confere o hash do destino logo depois. Em disco local o `--checksum` relê a cópia antiga
+        inteira antes de gravar e a nova depois (28/12/2026: 2,6 GB do índice a 1,4 MB/s no HD2 ocupado seguraram o zelador 20 min)."""
         n = Path(local).stat().st_size
         nome, motivo = self._gate("enviar", remoto, n, substitui=substitui)
         if motivo:
             return False, motivo
         self._esquecer_pasta(remoto)
-        r = self._run(["copyto", "--checksum", *_flags_envio(nome), str(local), remoto])
+        compara = ["--ignore-times", "--ignore-checksum"] if sem_comparar else ["--checksum"]
+        r = self._run(["copyto", *compara, *_flags_envio(nome), str(local), remoto])
         self._registrar(nome, "enviar", r, n)
         if r.returncode == 0 and nome and self.orcamento:
             self.orcamento.somar_uso(nome, n - substitui)
@@ -2310,11 +2313,11 @@ def exportar_indice(con: sqlite3.Connection, rc: Rclone, maq: str | None = None)
                 # 25/12/2026: no disco externo a troca do índice em uso por outra máquina dá «permission denied» e a gravação
                 # de 2 GB às vezes dá «cannot allocate memory»; sem a 2ª cópia, 11 dos 19 ciclos do it-campo abortaram sem liberar o
                 # que já estava guardado. O segundo lugar nunca é lido por ninguém: a troca lá não disputa com leitor.
-                lugares = [u]
-                if (NUVENS["remotos"].get(d) or {}).get("tipo") == "local":
+                lugares, em_disco = [u], (NUVENS["remotos"].get(d) or {}).get("tipo") == "local"
+                if em_disco:
                     lugares.append(f"{INDICE_REMOTO[d]}/{maq}.reserva.db")
                 for u in lugares:
-                    ok, err = rc.enviar(snap, u)
+                    ok, err = rc.enviar(snap, u, sem_comparar=True) if em_disco else rc.enviar(snap, u)
                     if not ok and err.startswith("RECUSADO"):
                         break
                     bom = conferir_copia(rc, d, "", snap.stat().st_size, md5, sha1, remoto=u)[0] == "ok"
