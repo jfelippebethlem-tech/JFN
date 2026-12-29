@@ -438,6 +438,20 @@ def _numeros(linhas: list[list[str]], regex) -> set[str]:
     return {m.group(0) for r in linhas if (m := regex.search(" ".join(r[:2])))}
 
 
+def ja_na_base(tipo: str, ug: str, exercicio: int, db=None) -> int:
+    """Documentos da (UG, exercício) já gravados. Tela vazia com documento na base é leitura que falhou, não ausência."""
+    con = sqlite3.connect(db or _DB, timeout=60)
+    try:
+        return con.execute(f"SELECT COUNT(*) FROM {TIPOS[tipo]['tabela']} WHERE ug_emitente=? AND exercicio=?",
+                           (str(ug), int(exercicio))).fetchone()[0]
+    except sqlite3.OperationalError as e:
+        if "no such" in str(e):              # tabela ainda não criada, ou lista única do Estado (sem coluna de UG)
+            return 0
+        raise
+    finally:
+        con.close()
+
+
 def nao_voltaram(vistos, achados: set[str], feitas: set[str]) -> list[str]:
     """Números vistos na leitura geral que nenhuma fatia trouxe (fora os das fatias já colhidas numa passada anterior).
     28/12/2026: 216500/2025 mostrou o teto de 100 linhas, as fatias voltaram vazias e saiu «ok, 0 contratos»."""
@@ -646,12 +660,16 @@ async def coletar_ug(ug: str, exercicio: int, tipo: str = "NE", ate: str | None 
                 return {"ok": False, "etapa": "login", "erro": lg.get("erro")}
             if not await _ir_para(pg, t["tela"], menu=t.get("menu", "Execução Orçamentária"), tbl=_tbl(t)):
                 return {"ok": False, "etapa": "navegacao"}
+            if not await S.limpar_filtro(pg, _tbl(t)):
+                return {"ok": False, "etapa": "filtro_antigo"}
             lim = await _remover_limite(pg, tbl=_tbl(t))
             if not t.get("ug_fixa"):            # lista única do Estado (BJ) não tem coluna de UG
                 f = await _filtrar_ug(pg, ug, tbl=_tbl(t), rotulo=t.get("prop_ug", "UG Emi"))
                 if not f.get("ok"):
                     return {"ok": False, "etapa": "filtro", **f}
             header, linhas = ([], []) if a_partir else await _colher(pg, t["re"], tbl=_tbl(t))
+            if not a_partir and not linhas and (n := ja_na_base(tipo, ug, exercicio)):
+                return {"ok": False, "etapa": "vazia_com_base", "erro": f"a tela veio vazia e a base tem {n}"}
             if not a_partir and len(linhas) < _plato(tipo):
                 r = ingerir(exercicio, header, linhas, tipo=tipo)
                 return {**r, "tipo": tipo, "ug": ug, "exercicio": exercicio, "colhidas": len(linhas),

@@ -146,3 +146,73 @@ def test_aninhar_usa_a_sessao_de_fora(sis):
         await _coleta()
     _rodar(corpo)
     assert sis.logins == [2026]
+
+
+class TelaComFiltro:
+    """A tela reaberta na sessão única: `linhas` de filtro; «Limpar» só funciona se `limpa`."""
+
+    def __init__(self, linhas, limpa=True):
+        self.linhas, self.limpa, self.cliques = linhas, limpa, []
+
+    def locator(self, sel):
+        n = int(sel.split("table_rtfFilter:")[1].split(":")[0])
+
+        class L:
+            async def count(_):
+                return int(n < self.linhas)
+        return L()
+
+    async def wait_for_timeout(self, _):
+        pass
+
+
+@pytest.mark.parametrize("linhas,limpa,ok,cliques", [(1, True, True, 0), (2, True, True, 1), (2, False, False, 3)])
+def test_segunda_linha_do_filtro_da_consulta_anterior_e_limpa(monkeypatch, linhas, limpa, ok, cliques):
+    """29/12/2026: a 180100 saiu por fatias e as 6 UGs seguintes voltaram vazias, dadas como completas."""
+    pg = TelaComFiltro(linhas, limpa)
+
+    async def clicar(_, alvo):
+        pg.cliques.append(alvo)
+        if pg.limpa:
+            pg.linhas = 1
+        return True
+
+    class Adf:
+        def __init__(self, _):
+            pass
+
+        async def wait(self):
+            pass
+    monkeypatch.setattr(S, "_click_real", clicar)
+    monkeypatch.setattr("compliance_agent.siafe_adf.AdfSync", Adf)
+    assert asyncio.run(S.limpar_filtro(pg, "pt1:tblContrato")) is ok
+    assert pg.cliques == ["pt1:tblContrato:btnClearFilter"] * cliques
+
+
+def test_tela_vazia_com_documento_na_base_nao_vale(monkeypatch, tmp_path):
+    import sqlite3
+
+    from compliance_agent import siafe_documento as D
+    db = tmp_path / "b.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE contrato_siafe (numero, ug_emitente, exercicio)")
+    con.execute("INSERT INTO contrato_siafe VALUES ('26000001', '266500', 2026)")
+    con.commit()
+    con.close()
+    monkeypatch.setattr(D, "_DB", db)
+
+    @asynccontextmanager
+    async def nav(*_):
+        yield None, None
+
+    async def sim(*_, **__):
+        return {"ok": True}
+
+    async def vazia(*_, **__):
+        return ["Número"], []
+    for alvo, nome, f in ((S, "navegador", nav), (S, "_login", sim), (S, "limpar_filtro", sim), (S, "_encerrar", sim), (D, "_ir_para", sim),
+                          (D, "_remover_limite", sim), (D, "_filtrar_ug", sim), (D, "_colher", vazia)):
+        monkeypatch.setattr(alvo, nome, f)
+    r = asyncio.run(D.coletar_ug("266500", 2026, "CT"))
+    assert r["ok"] is False and r["etapa"] == "vazia_com_base"
+    assert D.ja_na_base("CT", "999999", 2026) == 0 and D.ja_na_base("NE", "266500", 2026) == 0      # sem registro, ou sem a tabela

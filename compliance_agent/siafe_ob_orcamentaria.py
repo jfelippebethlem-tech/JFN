@@ -1241,6 +1241,26 @@ async def _click_real(pg, elem_id) -> bool:
     return False
 
 
+async def limpar_filtro(pg, tbl: str = "pt1:tblOBOrcamentaria") -> bool:
+    """Tela aberta sem filtro de outra consulta. Na sessão única o SIAFE guarda as linhas do filtro: em 29/12/2026 a UG 180100
+    saiu por fatias (2ª linha, «Número começa com») e as 6 UGs seguintes voltaram vazias, dadas como completas. False = a 2ª
+    linha continua lá, e nada do que a tela mostrar vale."""
+    from compliance_agent.siafe_adf import AdfSync
+    adf = AdfSync(pg)
+    linha = lambda n: pg.locator(f'[id="{tbl}:table_rtfFilter:{n}:cbx_col_sel_rtfFilter::content"]')
+    if await linha(0).count() == 0:
+        await _click_real(pg, f"{tbl}:sdtFilter::disAcr"); await adf.wait()
+    if await linha(1).count() == 0:
+        return True
+    for _ in range(3):
+        await _click_real(pg, f"{tbl}:btnClearFilter"); await adf.wait()
+        for _ in range(5):
+            if await linha(1).count() == 0:
+                return True
+            await pg.wait_for_timeout(2000)
+    return False
+
+
 async def _filtrar(pg, prop, op, valor) -> dict:
     """Filtro: fecha popups → disclosure (mouse real) → Propriedade/Operador (select) →
     Valor (keyboard.type+Enter), esperando o sync do ADF a cada passo. Receita validada."""
@@ -1396,7 +1416,7 @@ async def _login_e_navegar(pg, exercicio: int, tentativas: int = 3) -> dict:
         try:
             ultimo = await _login(pg, exercicio)
             nav = await _navegar(pg) if ultimo.get("ok") else {}
-            if nav.get("ok"):
+            if nav.get("ok") and await limpar_filtro(pg):
                 return {"ok": True, "tentativas": tentativa + 1, "erros_anteriores": erros}
             if nav.get("parou_em"):
                 ultimo = {**ultimo, "parou_em": nav["parou_em"]}
@@ -1778,6 +1798,8 @@ async def coletar_por_ug(exercicio=2026, ug="133100", headless=True, maxn=20000)
             if not (await _navegar(pg)).get("ok"):
                 return {"ok": False, "etapa": "navegacao"}
             adf = AdfSync(pg); await adf.boot()
+            if not await limpar_filtro(pg):
+                return {"ok": False, "etapa": "filtro_antigo"}
             fr = await _filtrar_ug(pg, ug)
             if not fr.get("ok"):
                 return {"ok": False, "etapa": "filtro", **fr}
