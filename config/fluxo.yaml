@@ -3061,6 +3061,7 @@ rotinas:
     - ['{py}', -m, tools.empresas_dump_sweep]
     recursos: [cpu_pesado]
     timeout_s: 14400
+    retomar_passos_min: 720     # 29/12/2026: estourou no 8º de 10 passos e a volta refazia 3 h 30
     concorrencia: [pncp]
     nota: E1+E10+E15 no inventário; partir por estágio na O3/O5 (cada passo vira o seu job)
     agenda:
@@ -3089,6 +3090,7 @@ rotinas:
     - ['{py}', -m, compliance_agent.pcrj.comissionados_gestao]
     recursos: [cpu_pesado]
     timeout_s: 14400
+    retomar_passos_min: 720
     agenda:
     - {cron: 40 6 * * *}
     origem: [vm1-timer-jfn-pcrj-intel]
@@ -3102,6 +3104,7 @@ rotinas:
     - ['{py}', -m, compliance_agent.collectors.pncp_resultados, --atas, '400']
     - ['{py}', -m, compliance_agent.collectors.compras_itens, --limite, '4000']
     timeout_s: 14400
+    retomar_passos_min: 720
     concorrencia: [pncp]
     nota: timer era 04:40 UTC = 01:40 em Brasília
     agenda:

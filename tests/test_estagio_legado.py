@@ -228,7 +228,7 @@ def test_rc_75_e_adiado_sem_gastar_tentativa(raiz, monkeypatch):
 
 def _tres_passos(raiz, monkeypatch, **extra):
     """O 2º passo falha enquanto não existir o arquivo `libera`; cada passo escreve uma letra em `feito`."""
-    p = [[PY, "-c", "open('feito','a').write('a'); print('ok')"],
+    p = [[PY, "-c", "open('feito','a').write('a'); print('ok-a')"],
          [PY, "-c", "import os,sys; sys.exit(0 if os.path.exists('libera') else 1)"],
          [PY, "-c", "open('feito','a').write('c'); print('ok')"]]
     _grafo(raiz, monkeypatch, tres=dict(passos=p, parar_no_erro=True, **extra))
@@ -240,7 +240,9 @@ def test_nova_tentativa_retoma_do_passo_que_faltou(raiz, monkeypatch):
     with pytest.raises(L.FalhaTransitoria):
         _rodar("tres")
     (raiz / "libera").touch()
-    _, ok = _rodar("tres")
+    r, ok = _rodar("tres")
+    trecho = (raiz / r.efeito["log"]).read_bytes()[r.efeito["log_de"]:r.efeito["log_ate"]]
+    assert b"ok-a" in trecho                                      # a prova do passo aproveitado segue na conferência
     assert ok and (raiz / "feito").read_text() == "ac"            # o 1º passo não se repetiu
     _rodar("tres")
     assert (raiz / "feito").read_text() == "acac"                 # terminou: a rodada seguinte faz tudo

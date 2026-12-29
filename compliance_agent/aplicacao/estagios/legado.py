@@ -155,19 +155,26 @@ class _Passos:
     def __init__(self, rid: str, chave: str, minutos: int):
         self.arq, self.minutos = RAIZ / PASTA_LOG / f"{rid}.passos.json", minutos
         self.dono = {"chave": chave, "codigo": _versao_do_codigo() if minutos else ""}
-        self.feitos: dict[str, float] = {}
+        self.feitos: dict[str, list] = {}                    # passo → [quando, início e fim da saída dele no log]
         if minutos and self.dono["codigo"]:
             with contextlib.suppress(OSError, ValueError):
                 d = json.loads(self.arq.read_text(encoding="utf-8"))
                 if d.get("dono") == self.dono:
-                    self.feitos = {k: v for k, v in d["feitos"].items() if time.time() - v < minutos * 60}
+                    self.feitos = {k: v for k, v in d["feitos"].items() if isinstance(v, list) and time.time() - v[0] < minutos * 60}
 
     def feito(self, argv: list[str]) -> bool:
         return " ".join(argv) in self.feitos
 
-    def anotar(self, argv: list[str]) -> None:
+    def saida(self, argv: list[str], log: Path) -> bytes:
+        """O que o passo escreveu quando terminou: a conferência do efeito só lê o trecho desta tentativa."""
+        _, de, ate = self.feitos[" ".join(argv)]
+        with log.open("rb") as f:
+            f.seek(max(de, ate - 1_000_000))
+            return f.read(ate - f.tell()) if log.stat().st_size >= ate else b""
+
+    def anotar(self, argv: list[str], de: int, ate: int) -> None:
         if self.minutos:
-            self.feitos[" ".join(argv)] = time.time()
+            self.feitos[" ".join(argv)] = [time.time(), de, ate]
             self.arq.write_text(json.dumps({"dono": self.dono, "feitos": self.feitos}), encoding="utf-8")
 
     def encerrar(self) -> None:
@@ -218,15 +225,16 @@ def handler(payload: dict, ctx: Contexto) -> Resultado:
             passos = _Passos(rid, ctx.chave, r.retomar_passos_min)
             for argv in argvs:
                 if passos.feito(argv):
-                    log.write(f"-- {' '.join(argv)} (já feito nesta rodada)\n".encode())
+                    log.write(f"-- {' '.join(argv)} (já feito nesta rodada)\n".encode() + passos.saida(argv, RAIZ / log_rel))
                     continue
                 restante = teto - (time.time() - inicio)
                 log.write(f"-- {' '.join(argv)}\n".encode())
                 log.flush()
+                do_passo = log.tell()
                 rc = _rodar_passo(argv, env, log, restante) if restante > 0 else 124
                 rcs.append(rc)
                 if rc == 0:
-                    passos.anotar(argv)
+                    passos.anotar(argv, do_passo, (RAIZ / log_rel).stat().st_size)
                 if rc != 0 and (r.parar_no_erro or rc == 124):
                     break
             log.flush()
