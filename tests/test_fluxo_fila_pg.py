@@ -174,6 +174,18 @@ def test_sem_efeito_conferido_volta_com_backoff_e_esgotado_e_falhou_efeito(con):
     assert con.execute("SELECT count(*) FROM eventos").fetchone()[0] == 0
 
 
+def test_rotina_sem_o_resultado_repete_uma_vez_e_estagio_segue_com_o_limite_dele(con):
+    """29/12/2026: reprovar o efeito refazia a rotina inteira 5 vezes (fonte, sessão, envio)."""
+    r = Resultado(efeito={}, efeito_conferido=False, eventos=[])
+    for tipo, esperado in (("legado:coleta", ["fila", "falhou_efeito"]), ("eco", ["fila"] * 4 + ["falhou_efeito"])):
+        fila.enfileirar(con, tipo, f"{tipo}:r", max_tentativas=5)
+        saiu = []
+        while not saiu or saiu[-1] == "fila":
+            con.execute("UPDATE jobs SET disponivel_em = now()")
+            saiu.append(fila.concluir(con, fila.reservar(con, "vm2", ["cpu_leve"]).ficha, r))
+        assert saiu == esperado, tipo
+
+
 def test_quarentena_grava_concluido_em(con):
     """1.3: a quarentena tem concluido_em (a saúde conta toda quarentena aberta)."""
     fila.enfileirar(con, "eco", "eco:q1")

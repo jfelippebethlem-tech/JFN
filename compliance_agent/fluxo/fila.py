@@ -412,12 +412,15 @@ def concluir(con, ficha: int, resultado: Resultado, motivo: str | None = None) -
     (a tentativa já foi gasta na reserva) e, esgotadas as tentativas, fica em 'falhou_efeito' — o estágio que conta
     com "o job volta" (E3 com omitido, E5 com página pendente) volta de fato. `motivo` (a conferência que reprovou)
     vai ao `erro_resumo`. Os eventos só são gravados no 'feito', na mesma transação. Devolve 'feito' / 'fila' /
-    'falhou_efeito'; None = ficha velha/lease vencido: recusado, nada é gravado."""
+    'falhou_efeito'; None = ficha velha/lease vencido: recusado, nada é gravado.
+    29/12/2026: ROTINA (`legado:`) que terminou sem o resultado repete UMA vez, não 5: ela roda inteira de novo (consulta a
+    fonte, abre sessão, envia), e a segunda falha já avisa no pulso."""
     ok = bool(resultado.efeito_conferido)
-    volta = "NOT %(ok)s AND tentativas < max_tentativas"
+    resta = "tentativas < CASE WHEN tipo LIKE 'legado:%%' THEN least(2, max_tentativas) ELSE max_tentativas END"
+    volta = f"NOT %(ok)s AND {resta}"
     with con.transaction():
         r = con.execute(
-            "UPDATE jobs SET estado = CASE WHEN %(ok)s THEN 'feito' WHEN tentativas < max_tentativas THEN 'fila' "
+            f"UPDATE jobs SET estado = CASE WHEN %(ok)s THEN 'feito' WHEN {resta} THEN 'fila' "
             "ELSE 'falhou_efeito' END, efeito = %(efeito)s, prazo = NULL, "
             f"concluido_em = CASE WHEN {volta} THEN NULL ELSE now() END, "
             f"disponivel_em = CASE WHEN {volta} THEN now() + make_interval(secs => least(%(teto)s, %(base)s * "
