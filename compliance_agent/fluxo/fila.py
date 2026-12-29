@@ -432,6 +432,18 @@ def concluir(con, ficha: int, resultado: Resultado, motivo: str | None = None) -
     return r[0]
 
 
+def concluir_muitos(con, efeitos: list[tuple[int, dict]]) -> set[int]:
+    """`concluir` de um lote já CONFERIDO e sem eventos, numa ida ao banco. Devolve as fichas aceitas; ficha velha ou lease vencido
+    fica de fora, como lá."""
+    if not efeitos:
+        return set()
+    return {r[0] for r in con.execute(
+        "UPDATE jobs j SET estado = 'feito', efeito = v.efeito::jsonb, prazo = NULL, concluido_em = now(), erro_tipo = NULL, "
+        "erro_resumo = NULL FROM unnest(%s::bigint[], %s::text[]) AS v(ficha, efeito) "
+        "WHERE j.ficha = v.ficha AND j.estado = 'reservado' AND j.prazo >= now() RETURNING j.ficha",
+        ([f for f, _ in efeitos], [json.dumps(e, default=str) for _, e in efeitos]))}
+
+
 def falhar(con, ficha: int, erro: str, transitorio: bool = True, erro_tipo: str = "erro") -> str | None:
     """Devolve à fila com backoff exponencial (transitório e com tentativas sobrando) ou manda à quarentena
     (dead-letter). None = recusado (ficha velha)."""

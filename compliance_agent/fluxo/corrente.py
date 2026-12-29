@@ -36,6 +36,7 @@ PRAZO_S = 600.0
 PRESO_S = 420.0
 LONGOS = {"ocr": 7200.0, "confirmar_ocr": 3600.0}     # documento de centenas de páginas não está preso
 LOTE_LONGO = 3                                        # quem espera atrás de um documento longo volta logo à fila dos outros
+LOTE_ARQUIVAR = 100                                   # a maioria já está guardada e fecha de uma vez (`arquivar_guardados`)
 RENOVAR_S = 60.0
 ALEM_DO_FIM_S = 2700.0     # até quando os outros trabalhadores seguem enquanto um termina o documento longo
 
@@ -149,7 +150,7 @@ def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None
                 conta["espera"] = conta.get("espera", 0) + 1
                 time.sleep(esperar_s)
                 continue
-            n = pacote or (LOTE_LONGO if tipo in LONGOS else fila.LOTE_MAX) if no_prazo else 1
+            n = pacote or (LOTE_LONGO if tipo in LONGOS else LOTE_ARQUIVAR if tipo == "arquivar" else fila.LOTE_MAX) if no_prazo else 1
             jobs = fila.reservar_lote(con, no, dict.fromkeys(recursos, n), PRAZO_S, tipos=[tipo], liberacao=True, maximo=n)
             if not jobs:
                 break
@@ -159,6 +160,11 @@ def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None
                 if max_pacotes and conta.get("pacotes", 0) >= max_pacotes:
                     break
                 continue
+            if tipo == "arquivar":
+                from compliance_agent.aplicacao.estagios import arquivar_guardados
+                feitos, jobs = arquivar_guardados.fechar(con, jobs, no)
+                if feitos:
+                    conta["feito"] = conta.get("feito", 0) + feitos
             renovado, minhas = time.monotonic(), {j.ficha for j in jobs}
             for i, job in enumerate(jobs):
                 if time.monotonic() - renovado > RENOVAR_S:

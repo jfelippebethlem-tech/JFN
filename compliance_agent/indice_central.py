@@ -163,8 +163,11 @@ def recorte(maquina: str, processos=(), chaves=(), md5s=(), pg=None) -> Path | N
     base = A.cache_frio() / "central"
     base.mkdir(parents=True, exist_ok=True)
     for velho in base.glob("*.db"):
-        if time.time() - velho.stat().st_mtime > 3600:
-            velho.unlink(missing_ok=True)
+        try:
+            if time.time() - velho.stat().st_mtime > 3600:
+                velho.unlink(missing_ok=True)
+        except FileNotFoundError:           # outro trabalhador o tirou entre a listagem e a consulta (29/12/2026)
+            continue
     fd, nome = tempfile.mkstemp(suffix=".db", dir=base)
     os.close(fd)
     con = sqlite3.connect(nome)
