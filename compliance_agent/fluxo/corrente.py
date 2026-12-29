@@ -38,9 +38,24 @@ LOTE_LONGO = 3                                        # quem espera atrás de um
 RENOVAR_S = 60.0
 
 
-def um(con, job: fila.Job, no: str) -> str | None:
-    """Roda, confere e conclui UM job, com os mesmos desfechos do supervisor (`_colher`)."""
+def um(con, job: fila.Job, no: str, dsn: str | None = None, esquema: str | None = None) -> str | None:
+    """Roda, confere e conclui UM job, com os mesmos desfechos do supervisor (`_colher`).
+
+    A conexão pode ter caído enquanto o documento longo rodava: o desfecho é gravado numa nova. 29/12/2026: gravava na morta, o
+    trabalhador quebrava e a rodada inteira contava como falha, com até 67 documentos feitos."""
     import psycopg
+
+    def gravar(operacao, *a):
+        try:
+            return operacao(con, *a)
+        except psycopg.OperationalError as e:
+            if not _conexao_caiu(e) and not con.closed:
+                raise
+        nova = fila.conectar(dsn, esquema)
+        try:
+            return operacao(nova, *a)           # a ficha impede gravar duas vezes
+        finally:
+            nova.close()
     estagio = estagio_de(job.tipo)
     ctx = Contexto(no=no, tipo=job.tipo, chave=job.chave, ficha=job.ficha, tentativa=job.tentativas,
                    correlation_id=job.correlation_id)
@@ -48,16 +63,16 @@ def um(con, job: fila.Job, no: str) -> str | None:
         r = estagio.handler(job.payload or {}, ctx)
         ok = bool(estagio.efeito(job.payload or {}, ctx, r))
     except ErroPermanente as e:
-        return fila.falhar(con, job.ficha, str(e), False, "permanente")
+        return gravar(fila.falhar, job.ficha, str(e), False, "permanente")
     except fila.Adiado as e:
-        return fila.adiar(con, job.ficha, f"{type(e).__name__}: {e}", e.reabre_em, e.no)
+        return gravar(fila.adiar, job.ficha, f"{type(e).__name__}: {e}", e.reabre_em, e.no)
     except Exception as e:                    # noqa: BLE001 — um documento não derruba a corrente: o erro vai ao job
         if isinstance(e, psycopg.OperationalError) and _conexao_caiu(e):
-            return fila.adiar(con, job.ficha, f"infra: conexão com o PostgreSQL caiu ({str(e)[:160]})")
-        return fila.falhar(con, job.ficha, f"{type(e).__name__}: {e}", True, "erro")
+            return gravar(fila.adiar, job.ficha, f"infra: conexão com o PostgreSQL caiu ({str(e)[:160]})")
+        return gravar(fila.falhar, job.ficha, f"{type(e).__name__}: {e}", True, "erro")
     r = fila.Resultado(efeito=r.efeito, efeito_conferido=ok, eventos=r.eventos)
     motivo = None if ok else "efeito não conferido: " + json.dumps(r.efeito.get("conferencia"), ensure_ascii=False, default=str)
-    return fila.concluir(con, job.ficha, r, motivo)
+    return gravar(fila.concluir, job.ficha, r, motivo)
 
 
 @contextmanager
@@ -87,6 +102,17 @@ def posse(fichas: list[int], tipo: str, dsn: str | None, esquema: str | None):
     finally:
         fim.set()
         t.join(timeout=30)
+
+
+def _viva(con, dsn: str | None, esquema: str | None):
+    """A mesma conexão, ou outra se ela caiu: sem isto o documento seguinte do lote quebrava o trabalhador."""
+    import psycopg
+    try:
+        con.execute("SELECT 1")
+        return con
+    except psycopg.OperationalError:
+        con.close()
+        return fila.conectar(dsn, esquema)
 
 
 def contido(con, no: str) -> bool:
@@ -134,7 +160,8 @@ def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None
                     if sinal is not None:
                         sinal.value = time.time()
                     with posse([j.ficha for j in jobs[i:]], tipo, dsn, esquema):
-                        estado = um(con, job, no) or "recusado"
+                        estado = um(con, job, no, dsn, esquema) or "recusado"
+                    con = _viva(con, dsn, esquema)
                 conta[estado] = conta.get(estado, 0) + 1
     finally:
         con.close()

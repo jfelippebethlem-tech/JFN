@@ -39,3 +39,33 @@ def test_no_contido_espera_sem_reservar(esquema_tmp):  # noqa: F811
     fila.enfileirar(con, "texto", "texto:x|y|z", {}, recursos=["cpu_leve"])
     r = C.trabalhar("texto", "itcampo", time.time() + 0.5, dsn=DSN, esquema=esquema_tmp, esperar_s=0.1)
     assert set(r) == {"espera"} and fila.estado_de(con, "texto:x|y|z") == "fila"
+
+
+@precisa_pg
+def test_conexao_que_cai_no_documento_nao_derruba_o_trabalhador(esquema_tmp, monkeypatch):  # noqa: F811
+    """29/12/2026: a conexão muda caía no documento longo; o desfecho ia para ela e a rodada inteira contava como falha."""
+    from types import SimpleNamespace
+    con = fila.conectar(DSN, esquema_tmp)
+    con.execute("INSERT INTO liberacao(estagio) VALUES ('E4') ON CONFLICT DO NOTHING")
+    con.execute("DELETE FROM jobs"); con.execute("DELETE FROM nos")         # o esquema é do módulo
+    for n in range(3):
+        fila.enfileirar(con, "texto", f"texto:q{n}|y|z", {"estagio": "E4"}, recursos=["cpu_leve"])
+    idas = []
+
+    def handler(payload, ctx):
+        idas.append(ctx.chave)
+        if len(idas) == 1:                      # derruba a sessão do laço enquanto o documento «roda»
+            con.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE "
+                        "pid = ANY(%s)", (pids,))
+        return fila.Resultado(efeito={}, efeito_conferido=True, eventos=[])
+    pids, abre = [], fila.conectar
+
+    def conectar(*a, **k):
+        c = abre(*a, **k)
+        pids.append(c.info.backend_pid)
+        return c
+    monkeypatch.setattr(C.fila, "conectar", conectar)
+    real = C.estagio_de("texto")
+    monkeypatch.setattr(C, "estagio_de", lambda t: SimpleNamespace(handler=handler, efeito=lambda p, c, r: True, recursos=real.recursos))
+    r = C.trabalhar("texto", "itcampo", time.time() + 60, dsn=DSN, esquema=esquema_tmp, esperar_s=0.1)
+    assert r == {"feito": 3} and len(idas) == 3 and len(pids) >= 2
