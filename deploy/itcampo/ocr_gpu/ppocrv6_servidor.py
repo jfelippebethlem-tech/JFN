@@ -20,6 +20,7 @@ import contextlib
 import json
 import multiprocessing
 import os
+import queue
 import threading
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -33,6 +34,7 @@ PORTA = int(os.environ.get("JFN_PPOCRV6_PORTA", "8792"))
 DPI = int(os.environ.get("JFN_OCR_DPI", "200"))
 PROCESSOS = max(1, int(os.environ.get("JFN_PPOCRV6_PROCESSOS", "1")))
 PAGINAS_POR_PROCESSO = 3000     # o paddle vaza ~0,2 GB/h (18/12/2026): o leitor é trocado sem parar o servidor
+MB_POR_LEITOR = int(os.environ.get("JFN_PPOCRV6_MB_LEITOR", "1900"))     # passou disso, só ele é trocado
 PIXELS_JUNTOS = 4_200_000       # A4 a 200 dpi (3,9 Mpx) pede 2,5 GB da placa; a de 4000 px pede 6,4 GB: essa lê sozinha
 _ler = None                     # motor do processo leitor
 
@@ -175,6 +177,58 @@ def decodificar_curto(self, pred, return_word_box=False, **_):
     return [t for t, _ in linhas], [c for _, c in linhas]
 
 
+def devolver_memoria() -> int:
+    """Devolve ao sistema o que a página já não usa e diz quantos MB o processo ainda ocupa. 29/12/2026: a memória de uma página
+    grande nunca voltava; os dois leitores encheram o teto de 5 GB do serviço, sobraram 185 MB para as bibliotecas, e elas
+    eram relidas do SSD sem parar (500 MB/s, com as outras tarefas do it-campo metade do tempo à espera do disco)."""
+    import ctypes
+    import gc
+    gc.collect()
+    ctypes.CDLL("libc.so.6").malloc_trim(0)
+    with open("/proc/self/status") as f:
+        return next(int(ln.split()[1]) for ln in f if ln.startswith("RssAnon")) // 1024
+
+
+class Leitores:
+    """Um processo por vaga. Quem passa de MB_POR_LEITOR ou de PAGINAS_POR_PROCESSO é trocado sozinho; o outro segue lendo."""
+
+    def __init__(self, n: int, novo):
+        self._novo, self._livres, self.vivos = novo, queue.Queue(), []
+        for _ in range(n):
+            self._abrir()
+
+    def _abrir(self) -> None:
+        ex = self._novo()
+        if not ex.submit(_pronto).result():
+            raise RuntimeError("motor não carregou")
+        self.vivos.append(ex)
+        self._livres.put([ex, 0])
+
+    @contextlib.contextmanager
+    def vaga(self):
+        """O leitor da vez. A troca acontece depois da saída, em segundo plano: quem pediu a página não espera por ela."""
+        eu = self._livres.get()
+        eu.append(0)                               # MB depois da página
+        try:
+            yield eu
+        finally:
+            ex, paginas, mb = eu
+            if mb > MB_POR_LEITOR or paginas + 1 >= PAGINAS_POR_PROCESSO:
+                print(f"[ppocrv6] leitor com {mb} MB e {paginas + 1} páginas: trocado", flush=True)
+                threading.Thread(target=self._trocar, args=(ex,), daemon=True).start()
+            else:
+                self._livres.put([ex, paginas + 1])
+
+    def _trocar(self, ex) -> None:
+        try:
+            ex.shutdown(wait=True)
+            self.vivos.remove(ex)
+            self._abrir()
+        except Exception as e:                     # sem leitor novo a vaga sumiria em silêncio: o systemd religa tudo
+            print(f"[ppocrv6] leitor novo não abriu ({type(e).__name__}: {e}): saindo para o systemd religar", flush=True)
+            os._exit(1)
+
+
 def _carregar(curto: str | None = None) -> None:
     global _ler
     from paddleocr import PaddleOCR
@@ -194,7 +248,9 @@ def _ler_pagina(dados: bytes) -> dict:
     if PROCESSOS > 1:                              # o paddle guarda a memória que usou; o outro leitor precisa dela
         import paddle
         paddle.device.cuda.empty_cache()
-    return {"texto": out["texto"], "linhas": reescalar(out["linhas"], fator), "largura": int(larg), "altura": int(alt)}
+    del img
+    return {"texto": out["texto"], "linhas": reescalar(out["linhas"], fator), "largura": int(larg), "altura": int(alt),
+            "mb": devolver_memoria()}
 
 
 def _pronto() -> bool:
@@ -203,14 +259,12 @@ def _pronto() -> bool:
 
 def main() -> None:
     nome = _motor_nome()
-    leitores = ProcessPoolExecutor(PROCESSOS, mp_context=multiprocessing.get_context("spawn"), initializer=_carregar,
-                                   initargs=(preparar_reconhecedor(),),
-                                   max_tasks_per_child=PAGINAS_POR_PROCESSO)
-    if not leitores.submit(_pronto).result():      # só abre a porta com o motor carregado
-        raise SystemExit("[ppocrv6] motor não carregou")
+    curto = preparar_reconhecedor()
+    leitores = Leitores(PROCESSOS, lambda: ProcessPoolExecutor(                  # só abre a porta com os motores carregados
+        1, mp_context=multiprocessing.get_context("spawn"), initializer=_carregar, initargs=(curto,)))
 
     from vez_da_placa import Relogio, Vez         # ao lado deste arquivo; o outro servidor usa a mesma
-    porta, vez, vagas, em_curso = Porta(), Vez(), threading.BoundedSemaphore(PROCESSOS), Relogio()
+    porta, vez, em_curso = Porta(), Vez(), Relogio()
     # 28/12/2026: a página só aparecia no banco quando o documento inteiro acabava, e o ritmo medido por lá enganou duas vezes
     conta, soma = {"paginas": 0, "segundos": 0.0, "desde": round(time.time())}, threading.Lock()
 
@@ -230,12 +284,13 @@ def main() -> None:
             try:
                 dados = self.rfile.read(n)
                 gigante = grande(dados)
-                with porta.passar(gigante), vagas, vez.pagina():      # a vaga antes da vez: quem só espera leitor não a segura
+                with porta.passar(gigante), leitores.vaga() as eu, vez.pagina():      # a vaga antes da vez: quem só espera leitor não a segura
                     if gigante:
                         pedir_a_placa()
                     t0 = time.monotonic()
                     with em_curso.medir():
-                        out = leitores.submit(_ler_pagina, dados).result()
+                        out = eu[0].submit(_ler_pagina, dados).result()
+                    eu[2] = out.pop("mb")
                 with soma:
                     conta["paginas"] += 1
                     conta["segundos"] = round(conta["segundos"] + time.monotonic() - t0, 1)
@@ -253,7 +308,7 @@ def main() -> None:
         while not em_curso.preso():
             time.sleep(5)
         print("[ppocrv6] página presa na placa: saio para o systemd religar", flush=True)
-        for p in list(leitores._processes.values()):      # filho preso na placa seguraria a memória dela depois da saída
+        for p in [p for ex in leitores.vivos for p in ex._processes.values()]:      # filho preso seguraria a memória da placa
             p.kill()
         os._exit(1)
 

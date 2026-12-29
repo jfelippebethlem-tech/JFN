@@ -74,6 +74,8 @@ echo "ext4|$(dmesg 2>/dev/null | grep -ciE 'EXT4-fs (error|critical)|I/O error')
 find /home/iterj -xdev -maxdepth 4 \( -name '*.db' -o -name '*.sqlite' \) -size +1k -not -path '*/.pki/*' 2>/dev/null |
 while read -r db; do
   r=$(timeout 1500 python3 -c "import sqlite3,sys;c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True);print(c.execute('pragma quick_check').fetchone()[0])" "$db" 2>&1 | tail -1 | tr '|\n' '  ')
+  [ -e "$db" ] || continue      # 29/12/2026: 120 «falhas» eram cópias temporárias que o dono apagou durante a passada
+  case "$r" in *"database is locked"*) continue;; esac      # em uso (perfil do navegador), não estragado
   echo "db|$db|$r"
 done
 for g in /home/iterj/*/.git; do
@@ -131,9 +133,13 @@ f=$(journalctl -k --no-pager --since '-60 min' 2>/dev/null | grep -c 'page alloc
 o=0; for k in 1 2 3 4 5 6 7 8; do t=/home/iterj/.cache/jfn-sei-fixo/vaga$k.lock; [ -e $t ] && flock -n $t true &&
   o=$((o + $(curl -s -m 3 http://127.0.0.1:950$k/json/list | grep -c '"url": "https://sei.rj.gov.br'))); done
 p=$(sed -n 's/^full .*avg300=\([0-9.]*\).*/\1/p' /proc/pressure/memory)
-echo "{\"falhas_1h\": $f, \"abas_orfas\": $o, \"pressao\": ${p:-0}, \"reserva_kb\": $(cat /proc/sys/vm/min_free_kbytes)}"
+d=$(sed -n 's/^full .*avg300=\([0-9.]*\).*/\1/p' /proc/pressure/io)
+c=""; for g in $(find /sys/fs/cgroup/user.slice -maxdepth 5 -type d -name 'jfn-*.service'); do m=$(cat $g/memory.max); [ "$m" = max ] && continue
+  a=$(awk '$1=="anon"{print $2}' $g/memory.stat); [ $((a * 100 / m)) -ge 92 ] && c="$c $(basename $g .service)"; done
+echo "{\"falhas_1h\": $f, \"abas_orfas\": $o, \"pressao\": ${p:-0}, \"reserva_kb\": $(cat /proc/sys/vm/min_free_kbytes), \"espera_disco\": ${d:-0}, \"no_teto\": \"${c# }\"}"
 """
 MEMORIA_FALHAS_MAX, MEMORIA_PRESSAO_MAX, ABAS_ORFAS_MAX, RESERVA_MIN_KB = 2, 10.0, 3, 786432
+ESPERA_DISCO_MAX = 40.0        # % dos últimos 5 min com TODAS as tarefas paradas à espera do disco
 
 
 def sondar_memoria_wsl() -> dict | None:
@@ -253,6 +259,11 @@ def avaliar(est: dict | None, agora: float | None = None) -> list[dict]:
                     f"pressão {m['pressao']:.0f}%, reserva {m['reserva_kb']} kB — claude.exe, ssh e rclone caem",
                     "acao_humana": "aplicar deploy/itcampo/90-jfn-memoria.conf (sysctl) e ver quem ocupa a memória: "
                                    "navegador do SEI (unidades jfn-sei-fixo-*) ou OCR"})
+    if m.get("espera_disco", 0) > ESPERA_DISCO_MAX or m.get("no_teto"):
+        out.append({"chave": "disco_disputado", "titulo": f"it-campo: {m.get('espera_disco', 0):.0f}% do tempo com tudo parado à espera do "
+                    "disco" + (f"; serviço no teto de memória relendo as bibliotecas do SSD: {m['no_teto']}" if m.get("no_teto") else ""),
+                    "acao_humana": "serviço no teto: reiniciar a unidade e achar o vazamento; sem serviço no teto: medir quem lê "
+                                   "(/proc/<pid>/io) antes de aumentar trabalhadores"})
     if m.get("abas_orfas", 0) > ABAS_ORFAS_MAX:
         out.append({"chave": "abas_orfas", "titulo": f"{m['abas_orfas']} abas do SEI abertas em vagas livres do it-campo",
                     "acao_humana": "job morto deixou a aba: sei_reader._fechar_abas_orfas devia fechá-la na troca da vaga"})

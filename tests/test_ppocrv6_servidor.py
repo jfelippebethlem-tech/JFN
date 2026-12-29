@@ -141,3 +141,37 @@ def test_sem_o_modelo_baixado_ou_com_falha_na_copia_vale_o_original(tmp_path, mo
     pronta = m.with_name(f"{m.name}_curto_{int((m / 'inference.pdiparams').stat().st_mtime)}")
     pronta.mkdir()
     assert S.preparar_reconhecedor() == str(pronta)
+
+
+def test_so_o_leitor_que_passou_do_limite_de_memoria_e_trocado(monkeypatch):
+    """29/12/2026: os dois leitores encheram o teto do serviço e as bibliotecas eram relidas do SSD a 500 MB/s."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    monkeypatch.setattr(S, "_pronto", lambda: True)
+    feitos = []
+
+    def novo():
+        feitos.append(ThreadPoolExecutor(1))
+        return feitos[-1]
+    ls = S.Leitores(2, novo)
+    a, b = feitos
+    with ls.vaga() as eu:
+        eu[2] = S.MB_POR_LEITOR + 1                 # o primeiro inchou
+    with ls.vaga() as eu:
+        assert eu[0] is b
+        eu[2] = 900
+    for _ in range(100):
+        if len(feitos) == 3 and len(ls.vivos) == 2:
+            break
+        time.sleep(0.02)
+    assert a not in ls.vivos and b in ls.vivos and len(feitos) == 3
+    with ls.vaga() as x, ls.vaga() as y:            # as duas vagas continuam existindo
+        assert {id(x[0]), id(y[0])} == {id(b), id(feitos[2])}
+
+
+def test_memoria_devolvida_depois_da_pagina():
+    antes = S.devolver_memoria()
+    peso = [bytes(1000) for _ in range(200_000)]
+    assert S.devolver_memoria() > antes + 100
+    del peso
+    assert S.devolver_memoria() < antes + 60

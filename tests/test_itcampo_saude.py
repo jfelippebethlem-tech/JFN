@@ -120,3 +120,10 @@ def test_windows_sem_memoria_vira_problema():
     assert "memoria_windows" in chaves({**BOM, "ram_livre_gb": 0.8, "paginacao_gb": 35.5})
     assert "memoria_windows" in chaves({**BOM, "ram_livre_gb": 5.0, "paginacao_gb": 35.5})
     assert chaves({**BOM, "ram_livre_gb": 5.0, "paginacao_gb": 9.0}) == set()
+
+
+def test_servico_no_teto_ou_disco_disputado_abre_item():         # 29/12/2026: leitor de OCR a 500 MB/s no SSD, sem aviso
+    bom = {"falhas_1h": 0, "abas_orfas": 0, "pressao": 1.2, "reserva_kb": 786432, "espera_disco": 12.0, "no_teto": ""}
+    assert "disco_disputado" not in chaves({**BOM, "memoria_wsl": bom})
+    assert "disco_disputado" in chaves({**BOM, "memoria_wsl": {**bom, "no_teto": "jfn-ppocrv6"}})
+    assert "disco_disputado" in chaves({**BOM, "memoria_wsl": {**bom, "espera_disco": 48.0}})
