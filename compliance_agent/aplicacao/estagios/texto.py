@@ -148,6 +148,7 @@ def gravar_planilha(pdf: Path, ex: dict, lateral_e4: Path) -> Path | None:
     """24/12/2026: a planilha grande remontada linha a linha (`sei/planilha_linhas.py`), num lateral ao lado do E4. O texto do
     E4 não muda; PDF que o remontador não abre fica só com ele, avisado no log. O que o remontador leu e não é tabela fica
     marcado (`marca_nao_e_planilha`): sem isso voltava à lista das que faltam em toda rodada (25/12/2026)."""
+    from pymupdf.mupdf import FzErrorBase
     from compliance_agent.sei import pacote as PC
     from compliance_agent.sei import planilha_linhas as PL
     if ex.get("chars", 0) < PL.MIN_CHARS or ex.get("invalido"):
@@ -156,8 +157,8 @@ def gravar_planilha(pdf: Path, ex: dict, lateral_e4: Path) -> Path | None:
         # Excel e Word: o extrator de Office já deu a linha inteira, células por « | ». Pacote (26/12/2026: saía daqui calado, sem
         # planilha e sem marca, 115 em 2 dias): o PDF derivado, o mesmo que o E4 leu, com Excel e PDF em páginas diferentes
         tab = PL.remontar(PC.documento(pdf), [p["texto"] for p in ex.get("paginas") or []]) if ex.get("pacote") else \
-            PL.remontar(pdf) if _eh_pdf(pdf) else PL.montar(PL.de_office(p["texto"] for p in ex.get("paginas") or []))
-    except (RuntimeError, ValueError) as e:
+            PL.remontar(PC.documento(pdf)) if _eh_pdf(pdf) else PL.montar(PL.de_office(p["texto"] for p in ex.get("paginas") or []))
+    except (OSError, RuntimeError, ValueError, IndexError, FzErrorBase) as e:   # 29/12/2026: folha danificada derrubava o texto já lido
         logging.getLogger(__name__).warning("%s: planilha não remontada (%s: %s)", pdf.name, type(e).__name__, str(e)[:120])
         return None
     if tab is None:

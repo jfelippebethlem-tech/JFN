@@ -93,6 +93,7 @@ def test_lateral_da_planilha_fica_ao_lado_do_e4(tmp_path, monkeypatch):
     e4 = tmp_path / "080001_000001_2026" / "sei_1.abc.e4.json"
     monkeypatch.setattr(T, "_eh_pdf", lambda p: True)
     monkeypatch.setattr(PL, "remontar", lambda p: PL.montar([ITENS]))
+    (tmp_path / "x.pdf").write_bytes(b"x")
     ex = {"chars": 200_000, "texto_sha": "t1"}
     assert T.gravar_planilha(tmp_path / "x.pdf", ex | {"chars": 10}, e4) is None
     assert T.gravar_planilha(tmp_path / "x.pdf", ex, e4).name == "sei_1.abc.tab.json"
@@ -112,6 +113,7 @@ def test_o_que_nao_e_planilha_fica_marcado_e_nao_volta_a_lista(tmp_path, monkeyp
     monkeypatch.setattr(T, "_eh_pdf", lambda p: True)
     ex = {"chars": 200_000, "texto_sha": "t1"}
     monkeypatch.setattr(PL, "remontar", lambda p: int("x"))            # o remontador quebrou: não é resposta, volta
+    (tmp_path / "x.pdf").write_bytes(b"x")
     assert T.gravar_planilha(tmp_path / "x.pdf", ex, e4) is None and len(RP.alvos(con)) == 1
     monkeypatch.setattr(PL, "remontar", lambda p: None)
     assert T.gravar_planilha(tmp_path / "x.pdf", ex, e4) is None and RP.alvos(con) == []
@@ -211,3 +213,22 @@ def test_planilha_dentro_de_pacote_sai_remontada_com_excel_e_pdf(tmp_path, monke
     e4 = tmp_path / "b.e4.json"
     assert T.gravar_planilha(tmp_path / "x.zip", ex | {"paginas": ex["paginas"][:1]}, e4) is None
     assert not T._lateral_da_planilha(e4).exists() and not T.marca_nao_e_planilha(e4).exists()
+
+
+def test_planilha_abre_a_mesma_revisao_que_o_texto_e_folha_danificada_nao_derruba(tmp_path, monkeypatch):
+    """29/12/2026: o texto saía da revisão boa do PDF e a planilha reabria o arquivo cru, com folha danificada: trabalho perdido."""
+    from pymupdf.mupdf import FzErrorFormat
+    from compliance_agent.aplicacao.estagios import texto as T
+    from compliance_agent.sei import pacote as PC
+    from compliance_agent.sei import planilha_linhas as PL
+    cru, boa = tmp_path / "x.pdf", tmp_path / "boa.pdf"
+    cru.write_bytes(b"%PDF-1.7")
+    monkeypatch.setattr(PC, "documento", lambda p: boa)
+    abertos = []
+
+    def remontar(p, *a):
+        abertos.append(p)
+        raise FzErrorFormat("cycle in page tree")
+    monkeypatch.setattr(PL, "remontar", remontar)
+    ex = {"chars": 200_000, "texto_sha": "t", "paginas": [{"texto": "a"}]}
+    assert T.gravar_planilha(cru, ex, tmp_path / "a.e4.json") is None and abertos == [boa]
