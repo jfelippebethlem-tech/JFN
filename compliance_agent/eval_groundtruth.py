@@ -48,10 +48,10 @@ def avaliar() -> dict:
         # 1) métricas por UG (DuckDB): total pago, captura (top share), score médio de anomalia, taxa de redflag
         ugs = con.execute("""
             WITH forn AS (
-                SELECT ug_codigo, ANY_VALUE(ug_nome) ug_nome, favorecido_cpf, SUM(valor) tot
+                SELECT ug_codigo, MAX(ug_nome) ug_nome, favorecido_cpf, SUM(valor) tot
                 FROM db.ordens_bancarias WHERE valor>0 GROUP BY ug_codigo, favorecido_cpf
             ), cap AS (
-                SELECT ug_codigo, ANY_VALUE(ug_nome) ug_nome, SUM(tot) total, MAX(tot) topv, COUNT(*) nf
+                SELECT ug_codigo, MAX(ug_nome) ug_nome, SUM(tot) total, MAX(tot) topv, COUNT(*) nf
                 FROM forn GROUP BY ug_codigo
             ), sc AS (
                 SELECT o.ug_codigo, AVG(a.score) score_medio, COUNT(*) n_ob,
@@ -68,7 +68,7 @@ def avaliar() -> dict:
         # 2) órgãos punidos pelo TCE-RJ
         punidos = con.execute("""
             SELECT orgao, COUNT(*) n_pen, SUM(valor) val_pen
-            FROM db.penalidades_tcerj WHERE orgao IS NOT NULL AND orgao!='' GROUP BY orgao
+            FROM db.penalidades_tcerj WHERE orgao IS NOT NULL AND orgao!='' GROUP BY orgao ORDER BY orgao
         """).fetchall()
     finally:
         con.close()
@@ -110,7 +110,7 @@ def avaliar() -> dict:
             resultado["auc_erro"] = str(exc)[:120]
 
     # 4) ranking: UGs de maior risco pelo motor, marcando quais o TCE puniu (precisão no topo)
-    top = sorted(rows, key=lambda r: (r["score_medio"], r["top_share"]), reverse=True)[:20]
+    top = sorted(rows, key=lambda r: (-r["score_medio"], -r["top_share"], r["ug"]))[:20]
     resultado["top20_por_score"] = [{"ug": r["ug"], "ug_nome": r["ug_nome"], "score_medio": r["score_medio"],
                                      "top_share": r["top_share"], "punido_tce": bool(r["punido"])} for r in top]
     resultado["precisao_top20"] = round(sum(r["punido"] for r in top) / len(top), 2) if top else 0

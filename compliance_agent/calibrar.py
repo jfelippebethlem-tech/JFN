@@ -56,21 +56,21 @@ def fila_investigacao(top: int = 50, por_ug: bool = False) -> list[dict]:
     try:
         base = """
             SELECT o.numero_ob, o.ug_codigo, o.ug_nome, o.favorecido_nome, o.favorecido_cpf,
-                   o.valor, o.data_emissao, a.score, a.top_features
+                   o.valor, o.data_emissao, a.score, a.top_features, a.ob_id
             FROM db.ob_anomaly a JOIN db.ordens_bancarias o ON o.id=a.ob_id
         """
         if por_ug:
             # top 3 por UG, depois os melhores globais até `top` (cobertura entre órgãos)
             q = f"""
                 WITH ranked AS (
-                    SELECT *, row_number() OVER (PARTITION BY ug_codigo ORDER BY score DESC) rk
+                    SELECT *, row_number() OVER (PARTITION BY ug_codigo ORDER BY score DESC, valor DESC, ob_id) rk
                     FROM ({base})
                 )
-                SELECT * FROM ranked WHERE rk<=3 ORDER BY score DESC LIMIT ?
+                SELECT * FROM ranked WHERE rk<=3 ORDER BY score DESC, valor DESC, ob_id LIMIT ?
             """
             rows = con.execute(q, [top]).fetchall()
         else:
-            rows = con.execute(base + " ORDER BY a.score DESC LIMIT ?", [top]).fetchall()
+            rows = con.execute(base + " ORDER BY a.score DESC, o.valor DESC, a.ob_id LIMIT ?", [top]).fetchall()
         cols = ["numero_ob", "ug", "ug_nome", "fornecedor", "cnpj", "valor", "data", "score", "top_features"]
         out = []
         for r in rows:
@@ -92,17 +92,18 @@ def fila_relativa_ug(top: int = 50, min_ob_ug: int = 30) -> list[dict]:
     que a eval revelou (score global dominado por UGs pequenas). Só UGs com >= min_ob_ug OBs (base estatística)."""
     con = conectar()
     try:
+        # empate (centenas de OB no topo de cada órgão): a de maior valor primeiro. Sem isso a fila mudava a cada consulta
         rows = con.execute("""
             WITH base AS (
                 SELECT o.numero_ob, o.ug_codigo, o.ug_nome, o.favorecido_nome, o.favorecido_cpf,
-                       o.valor, o.data_emissao, a.score,
+                       o.valor, o.data_emissao, a.score, a.ob_id,
                        COUNT(*) OVER (PARTITION BY o.ug_codigo) n_ug,
                        percent_rank() OVER (PARTITION BY o.ug_codigo ORDER BY a.score) pr_ug
                 FROM db.ob_anomaly a JOIN db.ordens_bancarias o ON o.id=a.ob_id
             )
             SELECT numero_ob, ug_codigo, ug_nome, favorecido_nome, favorecido_cpf, valor, data_emissao,
                    score, pr_ug
-            FROM base WHERE n_ug >= ? ORDER BY pr_ug DESC, score DESC LIMIT ?
+            FROM base WHERE n_ug >= ? ORDER BY pr_ug DESC, score DESC, valor DESC, ob_id LIMIT ?
         """, [min_ob_ug, top]).fetchall()
         cols = ["numero_ob", "ug", "ug_nome", "fornecedor", "cnpj", "valor", "data", "score", "percentil_ug"]
         out = []
