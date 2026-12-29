@@ -55,6 +55,12 @@ def test_valor_divergente_entre_fontes():
     assert x["sinal"] == "valor_divergente" and "30%" in x["detalhe"]
 
 
+def test_divergencia_de_casa_decimal_e_dita_como_digitacao():
+    for valor, vezes in ((1_000.0, "1000 vezes"), (10_000_000.0, "10 vezes")):
+        (x,) = sinais_do_contrato(_C, [_ev(valor=valor)], [])
+        assert vezes in x["detalhe"] and "digitação" in x["detalhe"] and "%" not in x["detalhe"]
+
+
 def test_casa_fornecedor_ignora_juridico_e_acentos():
     assert casa_fornecedor("AGILE CORP SERVICOS ESPECIALIZADOS LTDA", "MRJ e AGILE CORP SERVIÇOS LTDA") is True
     assert casa_fornecedor("AGILE CORP SERVICOS LTDA", "MRJ e VR BENEFÍCIOS E SERVIÇOS") is False

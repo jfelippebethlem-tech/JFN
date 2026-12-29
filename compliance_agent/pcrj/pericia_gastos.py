@@ -503,7 +503,7 @@ def d10_rede_concorrentes(con) -> list[dict]:
             + f" ({r['nomes']}) contratados pelo mesmo órgão "
             f"({r['orgao_nome'] or r['orgao_cnpj']}) em {r['ano']} — padrão compatível com "
             f"concorrência fictícia (checar se disputaram os mesmos certames)."
-            + ("" if forte else " Match por NOME normalizado — homônimo possível.")
+            + ("" if forte else " Identificado só pelo nome: pode ser homônimo.")
             + " (fontes: PNCP + QSA Receita local)",
             {"subtipo": "rede_socios", "socio": r["nome_socio"], "ano": r["ano"],
              "orgao_cnpj": r["orgao_cnpj"], "esfera": ESFERA_DA_PERICIA,

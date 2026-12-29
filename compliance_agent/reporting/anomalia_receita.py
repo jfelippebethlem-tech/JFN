@@ -69,7 +69,10 @@ _NATUREZA_3 = {
     "3220": "Organização religiosa",
     "3301": "Organização social (OS)",
     "3999": "Associação privada",
-    "3085": "Entidade de mediação e arbitragem",
+    "3085": "Condomínio edilício",
+    "3115": "Entidade de mediação e arbitragem",
+    "3131": "Entidade sindical",
+    "3271": "Órgão de direção local de partido político",
 }
 
 

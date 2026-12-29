@@ -79,6 +79,13 @@ def casa_fornecedor(fornecedor_nome: str, partes: str | None) -> bool | None:
     return all(t in alvo.split() for t in toks)
 
 
+def casa_decimal(a: float, b: float) -> int | None:
+    """10, 100 ou 1.000 quando um valor é exatamente esse múltiplo do outro. 29/12/2026: o extrato do D.O. trouxe 3.600,00 de um
+    patrocínio de 3.600.000,00 (o empenho confirma o PNCP); «100%» não dizia que era digitação."""
+    menor, maior = sorted((a, b))
+    return next((f for f in (10, 100, 1000) if menor > 0 and abs(maior - menor * f) < 0.005 * f), None)
+
+
 def sinais_do_contrato(contrato: dict, eventos: list[dict], historico: list[dict]) -> list[dict]:
     """Sinais POSITIVOS de um contrato a partir dos seus eventos no D.O.
 
@@ -132,7 +139,9 @@ def sinais_do_contrato(contrato: dict, eventos: list[dict], historico: list[dict
         desvio = abs(e["valor"] - base) / base
         if desvio > TOLERANCIA_VALOR:
             out.append({"sinal": "valor_divergente", "grau": "🟡",
-                        "detalhe": f"extrato no D.O. {moeda(e['valor'])} × PNCP {moeda(base)} ({100 * desvio:.0f}%)",
+                        "detalhe": f"extrato no D.O. {moeda(e['valor'])} × PNCP {moeda(base)} (" + (
+                            f"{fator} vezes: erro de digitação em um dos dois, conferir no contrato ou no empenho"
+                            if (fator := casa_decimal(e["valor"], base)) else f"{100 * desvio:.0f}%") + ")",
                         "evidencia": {"id_materia": e.get("id_materia"), "doe": e["valor"], "pncp": base}})
     return out
 
