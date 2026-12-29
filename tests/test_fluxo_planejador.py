@@ -302,3 +302,18 @@ def test_rotina_que_espera_horas_passa_a_frente_do_texto_pedido_com_urgencia(con
     pri = dict(con.execute("SELECT chave, prioridade FROM jobs").fetchall())
     assert pri == {"longa": P.PRIORIDADE_FOME_LONGA, "ja_em_42": P.PRIORIDADE_FOME_LONGA, "curta": P.PRIORIDADE_FOME, "urgente": 20}
     assert [fila.reservar(con, "vm1", {"cpu_leve": 1}).chave for _ in range(4)][2:] == ["urgente", "curta"]
+
+
+@precisa_pg
+def test_reaplicar_contrato_nao_apaga_a_restricao_do_proprio_trabalho(con):  # noqa: F811
+    """29/12/2026: o Word que só a VM-1 lê voltava ao it-campo porque a publicação repunha os nós do contrato."""
+    from compliance_agent.fluxo import grafo as G
+    g = G.carregar()
+    ek = next(k for k, e in g.estagios.items() if e.tipo == "texto")
+    base = g.payload_do_estagio(ek)
+    fila.enfileirar(con, "texto", "texto:so", {**base, "nos": ["vm1"], "so_nos": ["vm1"]})
+    fila.enfileirar(con, "texto", "texto:livre", {**base, "nos": ["vm2"]})
+    P.reaplicar_contrato(con, g)
+    nos = dict(con.execute("SELECT chave, payload->'nos' FROM jobs").fetchall())
+    assert nos == {"texto:so": ["vm1"], "texto:livre": g.contrato_do_estagio(ek)["nos"]}
+    assert P.reaplicar_contrato(con, g) == {}

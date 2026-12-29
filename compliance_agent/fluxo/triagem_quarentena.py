@@ -33,6 +33,14 @@ Só as classes que lá se mostraram MECÂNICAS viram regra; o resto continua «s
                      nenhum ⇒ cancelado com esse motivo; a ficha o declara indisponível (`fatos.acervo_do_estagio`)
   R11 word_antigo    .doc que só o LibreOffice lê, numa máquina que não o tem ⇒ volta à fila só para a VM-1 (mesmo teto)
 
+  R12 leitor_novo    texto/confirmar_ocr que falhou por defeito do LEITOR já consertado (PDF com índice de páginas quebrado
+                     ou cortado, RTF, ZIP cortado, CSV que estourava o tempo, lateral que já chegou, correção repetida
+                     na folha) ⇒ volta UMA vez por versão `LEITOR` (mudou o leitor, mudar a data). Word antigo vai só à VM-1
+  R13 com_senha      arquivo com senha gravado antes de o código o declarar ⇒ ganha a marca [fora_de_alcance] (segue na
+                     quarentena, na lista do dono)
+  R14 recaptura_logada  original que veio pela via logada, perdido, com o pedido dado por atendido pela cópia pública ⇒
+                     reabre a árvore UMA vez
+
   (à parte)          processo que a pesquisa pública NÃO ENCONTRA: `reconsultar_publica`, uma vez por noite e com teto, chamada
                      pela rotina `crc_pares_sei_rj` (tools/sei_rj_crc_pares --reconsultar)
 
@@ -57,7 +65,12 @@ MAX_REABERTURAS = 2
 # para sempre, com a causa já consertada (22/12/2026).
 JANELA_REABERTURAS_D = 5
 CONFERENCIA_ESPERA_S = 6 * 3600
-_TIPOS_CONFERENCIA = ("texto", "ocr", "capturar", "arvore")
+_TIPOS_CONFERENCIA = ("texto", "ocr", "capturar", "arvore", "arquivar")
+LEITOR = "2026-12-29"
+_TIPOS_LEITOR = ("texto", "confirmar_ocr", "capturar")
+_RX_RELER = re.compile(r"não abre como documento|Invalid number of pages|cycle in page tree|sem texto legível"
+                       r"|sem lateral do E5|correção ambígua|\Arc=124\s*\Z|fila de login: \d+ s sem vez")
+_RX_SENHA = re.compile(r"com senha; só abre com a senha")
 ESPERA_S = 3600
 _RX_TRAVA = re.compile(r"trava \S+ ocupada \(a rotina já roda fora deste job\)")
 _RX_TRANSITORIO = re.compile(
@@ -76,7 +89,10 @@ _RX_TRANSITORIO = re.compile(
     # 22/12: a consulta pública do SEI devolveu página vazia no lugar do JSON da árvore (28 presos)
     r"|JSONDecodeError: Expecting value: line 1 column 1 \(char 0\)"
     # 23/12: navegador sem rede no it-campo e disco cheio por minutos (o alívio de disco já libera)
-    r"|ERR_SOCKET_NOT_CONNECTED|No space left on device")
+    r"|ERR_SOCKET_NOT_CONNECTED|No space left on device"
+    # 29/12/2026: índice do armazenamento ocupado além dos 60 s de espera; e o recorte temporário do índice central apagado
+    # por outro trabalhador no meio da listagem (consertado no mesmo dia)
+    r"|database is locked|jfn-frio/central/tmp\w+\.db")
 # 25/12/2026: «nenhuma cópia com o sha certo» é o mesmo arquivo perdido, dito pela conferência do OCR
 _RX_VERSAO = re.compile(r"não é a versão|não está no disco \(procurei|nenhuma cópia com o sha certo")
 # 23/12/2026: 37 textos de arquivo que NÃO existe mais na origem (rc=23) voltavam à fila como «queda de rede»
@@ -89,6 +105,8 @@ def classificar(tipo: str, chave: str, erro: str, reaberturas: int, feito_depois
                  binario_achado: bool = False, estado: str = "quarentena", ultima: bool = False) -> str | None:
     """A regra que vale para o job, ou None (fica para gente). Puro."""
     erro = erro or ""
+    if estado == "quarentena" and _RX_SENHA.search(erro) and "[fora_de_alcance]" not in erro:
+        return "R13_com_senha"
     if estado == "falhou_efeito":
         return "R5_conferencia" if tipo in _TIPOS_CONFERENCIA and reaberturas < MAX_REABERTURAS else None
     if binario_achado and _RX_VERSAO.search(erro) and reaberturas < MAX_REABERTURAS:
@@ -152,7 +170,11 @@ def _achados(con, linhas) -> set[str]:
     shas = sorted({x[6] for x in linhas if x[6] and _RX_VERSAO.search(x[3])})
     if not shas or con.execute("SELECT to_regclass('public.binario_onde')").fetchone()[0] is None:
         return set()
-    return {x[0] for x in con.execute("SELECT DISTINCT sha256 FROM public.binario_onde WHERE sha256 = ANY(%s)", (shas,))}
+    achados = {x[0] for x in con.execute("SELECT DISTINCT sha256 FROM public.binario_onde WHERE sha256 = ANY(%s)", (shas,))}
+    # o que o E7 arquivou também se sabe onde está; a R6 o pula (tem arquivamento), e sem isto ele ficava preso
+    if con.execute("SELECT to_regclass('public.arquivamento')").fetchone()[0]:
+        achados |= {x[0] for x in con.execute("SELECT DISTINCT sha256 FROM public.arquivamento WHERE sha256 = ANY(%s)", (shas,))}
+    return achados
 
 
 _SQL_PERDIDOS = """
@@ -189,6 +211,52 @@ def pedir_recapturas(con, linhas, reabrir_arvore, esquema: str = "public") -> in
 
 
 _TIPOS_DA_VERSAO = ("texto", "ocr", "confirmar_ocr", "arquivar")
+_SQL_LOGADA_PERDIDA = """
+SELECT x.id, x.processo FROM unnest(%(i)s::bigint[], %(p)s::text[], %(d)s::text[]) x(id, processo, doc_id)
+JOIN jobs j ON j.id = x.id AND NOT jsonb_exists(j.payload, 'recaptura_logada')
+JOIN {e}.recaptura_pedida r ON r.processo = x.processo AND r.doc_id = x.doc_id AND r.motivo = %(motivo)s
+WHERE EXISTS (SELECT 1 FROM {e}.versoes v WHERE v.processo = x.processo AND v.doc_id = x.doc_id AND v.hash_de = 'binario'
+              AND v.id_documento NOT LIKE 'p%%')
+  AND NOT EXISTS (SELECT 1 FROM {e}.versoes v JOIN {e}.binario_onde b ON b.sha256 = v.sha256 WHERE v.processo = x.processo
+                  AND v.doc_id = x.doc_id AND v.hash_de = 'binario' AND v.id_documento NOT LIKE 'p%%')"""
+
+
+def recapturar_logada(con, linhas, reabrir_arvore, esquema: str = "public") -> int:
+    """R14: o pedido de recaptura já existe (a R6 não o repete) e a árvore o deu por atendido com a cópia pública. Reabre a
+    árvore uma vez por trabalho. Devolve quantos documentos."""
+    from compliance_agent.aplicacao.estagios.arvore import MOTIVO_PERDIDO
+    alvo = [(x[0], *x[2].split(":", 1)[1].split("|")[:2]) for x in linhas
+            if x[1] in _TIPOS_DA_VERSAO and x[2].count("|") == 2 and _RX_VERSAO.search(x[3])]
+    if not alvo or not all(con.execute("SELECT to_regclass(%s)", (f"{esquema}.{t}",)).fetchone()[0]
+                           for t in ("recaptura_pedida", "versoes", "binario_onde")):
+        return 0
+    i, p, d = (list(z) for z in zip(*alvo))
+    presos = con.execute(_SQL_LOGADA_PERDIDA.format(e=esquema), {"i": i, "p": p, "d": d, "motivo": MOTIVO_PERDIDO}).fetchall()
+    with con.transaction():
+        for proc in sorted({x[1] for x in presos}):
+            reabrir_arvore(con, proc)
+        con.execute("UPDATE jobs SET payload = payload || '{\"recaptura_logada\": true}'::jsonb WHERE id = ANY(%s)",
+                    ([x[0] for x in presos],))
+    return len(presos)
+
+
+def _rotina_fora_do_yaml(linhas) -> set[int]:
+    """R1: disparo que morreu com «não está no config/fluxo.yaml» (o nó ainda tinha o yaml velho, ou a rotina saiu) — já
+    rodou depois, ou a rotina não existe mais. Sem isto `_RX_NUNCA` o prendia para sempre."""
+    alvo = [x for x in linhas if ":agenda:" in x[2] and "não está no config/fluxo.yaml" in x[3]]
+    if not alvo:
+        return set()
+    from compliance_agent.fluxo import grafo as G
+    rotinas = G.carregar().rotinas
+    return {x[0] for x in alvo if x[5] or x[1].split(":", 1)[-1] not in rotinas}
+
+
+def _para_reler(con, linhas) -> set[int]:
+    """R12: os presos por erro de leitura que ainda não voltaram com o leitor atual."""
+    ids = [x[0] for x in linhas if x[1] in _TIPOS_LEITOR and x[7] == "quarentena" and "[fora_de_alcance]" not in x[3]
+           and _RX_RELER.search(x[3])]
+    return {r[0] for r in con.execute("SELECT id FROM jobs WHERE id = ANY(%s) AND coalesce(payload->>'leitor', '') <> %s",
+                                      (ids, LEITOR))} if ids else set()
 _SQL_SUPERADAS = """
 SELECT x.id FROM unnest(%(i)s::bigint[], %(p)s::text[], %(d)s::text[], %(s)s::text[]) x(id, processo, doc_id, sha)
 CROSS JOIN LATERAL (SELECT left(v.sha256, 16) AS sha FROM {e}.versoes v WHERE v.processo = x.processo AND v.doc_id = x.doc_id
@@ -238,7 +306,7 @@ ORDER BY x.processo, x.doc_id, (v.id_documento LIKE 'p%%'), v.vista_em DESC, v.s
 def ler_outra_copia(con, linhas, pedir, esquema: str = "public") -> int:
     """R9: manda ler a cópia guardada do documento cuja cópia pedida se perdeu. Devolve quantas pediu."""
     alvo = [(*x[2].split(":", 1)[1].split("|")[:2], x[6]) for x in linhas
-            if x[1] == "texto" and x[7] == "quarentena" and x[6] and x[2].count("|") == 2 and _RX_VERSAO.search(x[3])]
+            if x[1] in _TIPOS_DA_VERSAO and x[7] == "quarentena" and x[6] and x[2].count("|") == 2 and _RX_VERSAO.search(x[3])]
     if not alvo or not all(con.execute("SELECT to_regclass(%s)", (f"{esquema}.{t}",)).fetchone()[0]
                            for t in ("versoes", "binario_onde", "arquivamento")):
         return 0
@@ -375,8 +443,14 @@ def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:
     superadas = _superadas(con, linhas)
     sem_anexo = _sem_anexo(con, linhas) - superadas
     ultimos = _ultimos_disparos(con, linhas)
+    reler = _para_reler(con, linhas)
+    fora = _rotina_fora_do_yaml(linhas)
+    erros = {x[0]: x[3] for x in linhas}
     for jid, tipo, chave, erro, n, depois, sha, estado in linhas:
         r = ("R7_versao_superada" if jid in superadas else "R10_sem_anexo" if jid in sem_anexo
+             # o Word antigo dentro do teto segue na R11; a R12 só devolve o que já o gastou (a publicação apagava a restrição)
+             else "R12_leitor_novo" if jid in reler and not (SO_NA_VM1 in erro and n < MAX_REABERTURAS)
+             else "R1_superado" if jid in fora
              else classificar(tipo, chave, erro, n, depois, sha in achados, estado, jid in ultimos))
         if r:
             regras[jid] = (r, tipo, chave)
@@ -385,19 +459,28 @@ def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:
         por["R6_binario_perdido"] = n
     if aplicar and (n := ler_outra_copia(con, [x for x in linhas if x[0] not in superadas], _pedir_leitura)):
         por["R9_outra_copia"] = n
+    if aplicar and (n := recapturar_logada(con, [x for x in linhas if x[0] not in superadas | sem_anexo], _reabrir_arvore)):
+        por["R14_recaptura_logada"] = n
     from compliance_agent.aplicacao.estagios.capturar import SEM_ANEXO
     if aplicar and regras:
         with con.transaction():
             for jid, (r, _, _) in regras.items():
                 nota = json.dumps({"regra": r})
-                if r in ("R3_transitorio", "R4_binario_achado", "R5_conferencia", "R8_rotina_unica", "R11_word_antigo"):
+                extra = {"leitor": LEITOR} if r == "R12_leitor_novo" else {}
+                if r == "R11_word_antigo" or (r == "R12_leitor_novo" and SO_NA_VM1 in erros[jid]):
+                    extra |= {"nos": ["vm1"], "so_nos": ["vm1"]}
+                if r == "R13_com_senha":
+                    con.execute("UPDATE jobs SET erro_resumo = '[fora_de_alcance] ' || erro_resumo "
+                                "WHERE id = %s AND estado = 'quarentena'", (jid,))
+                elif r in ("R3_transitorio", "R4_binario_achado", "R5_conferencia", "R8_rotina_unica", "R11_word_antigo",
+                           "R12_leitor_novo"):
                     con.execute(
                         "UPDATE jobs SET estado = 'fila', tentativas = 0, dono = NULL, prazo = NULL, concluido_em = NULL, "
                         "disponivel_em = now(), erro_tipo = 'reaberto', "
                         "payload = jsonb_set(payload || %s::jsonb, '{triagem}', jsonb_build_object('n', "
                         "%s::int, 'ultima', %s::jsonb, 'em', now()::text)), "
                         "erro_resumo = 'triagem_quarentena ' || %s || ': ' || left(coalesce(erro_resumo, ''), 300) "
-                        "WHERE id = %s AND estado IN ('quarentena', 'falhou_efeito')", (json.dumps({"nos": ["vm1"]} if r == "R11_word_antigo" else {}), vezes[jid] + 1, nota, r, jid))
+                        "WHERE id = %s AND estado IN ('quarentena', 'falhou_efeito')", (json.dumps(extra), vezes[jid] + 1, nota, r, jid))
                 else:
                     con.execute(
                         "UPDATE jobs SET estado = 'cancelado', erro_resumo = 'triagem_quarentena ' || %s || ': ' || "
@@ -417,7 +500,7 @@ def remediar(_mundo=None, aplicar: bool = True) -> dict:
         con.close()
     return {"acao": "curado" if r["total"] else "nada",
             "motivo": f"{r['total']} job(s) da quarentena triado(s) {r['por_regra']}" if r["total"]
-            else "nenhum job da quarentena casa com R1–R11 (o resto é só por gente)"}
+            else "nenhum job da quarentena casa com R1–R14 (o resto é só por gente)"}
 
 
 def main(argv: list[str] | None = None) -> int:

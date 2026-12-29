@@ -78,7 +78,10 @@ def causa_primeiro(texto: str, teto: int = 1500) -> str:
     fim = texto[-teto:]
     if "Traceback (most recent call last)" not in texto:
         return fim
-    causa = next((x for x in reversed(texto.splitlines()) if re.match(r"[A-Za-z_][\w.]*(:|$)", x)), "")
+    linhas = texto.splitlines()
+    # depois do último quadro do rastro: a mensagem de várias linhas terminava em «rsync: … Broken pipe», lido como causa
+    quadro = max((i for i, x in enumerate(linhas) if x.startswith('  File "')), default=-1)
+    causa = next((x for x in linhas[quadro + 1:] if re.match(r"[A-Za-z_][\w.]*(:|$)", x)), "")
     return f"{causa[:400]}\n{fim}" if causa else fim
 
 

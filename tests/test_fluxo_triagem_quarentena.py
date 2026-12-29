@@ -314,3 +314,61 @@ def test_triar_aplica_r10_com_o_motivo_e_r11_com_a_maquina(con, monkeypatch):  #
     a, b = con.execute("SELECT estado, erro_resumo, payload FROM jobs ORDER BY chave").fetchall()
     assert a[0] == "cancelado" and SEM_ANEXO in a[1]
     assert b[0] == "fila" and b[2]["nos"] == ["vm1"]
+
+
+def test_r13_arquivo_com_senha_antigo_ganha_a_marca_uma_vez():
+    e = "011.pdf: PDF com senha; só abre com a senha de quem o emitiu"
+    assert classificar("texto", "texto:P|a|b", e, 0, False) == "R13_com_senha"
+    assert classificar("texto", "texto:P|a|b", "[fora_de_alcance] " + e, 0, False) is None
+    assert classificar("texto", "texto:P|a|b", "011.pdf: não abre como documento", 0, False) is None
+
+
+def test_disparo_de_rotina_que_saiu_do_yaml_ou_ja_rodou_depois_e_encerrado():
+    erro = "rotina 'x' não está no config/fluxo.yaml"
+    linha = lambda i, tipo, depois: (i, tipo, f"{tipo}:agenda:x", erro, 0, depois, None, "quarentena")  # noqa: E731
+    assert TQ._rotina_fora_do_yaml([linha(1, "legado:rotina_que_nao_existe", False), linha(2, "legado:ocr_adiantar", True),
+                                    linha(3, "legado:ocr_adiantar", False)]) == {1, 2}
+
+
+@precisa_pg
+def test_r12_volta_uma_vez_por_leitor_e_o_word_vai_so_a_vm1(con):  # noqa: F811
+    from compliance_agent.aplicacao.estagios.texto import SO_NA_VM1
+    from compliance_agent.fluxo import fila
+    casos = {"a": "FzErrorFormat: code=7: cycle in page tree", "b": f"x.html: sem texto legível — {SO_NA_VM1}",
+             "c": "KeyError: 'docs'", "d": "011.pdf: PDF com senha; só abre com a senha de quem o emitiu"}
+    for k, e in casos.items():
+        fila.enfileirar(con, "texto", f"texto:P|{k}|1", {"nos": ["itcampo"]})
+        con.execute("UPDATE jobs SET estado = 'quarentena', erro_resumo = %s, concluido_em = now() - interval '1 day', "
+                    "payload = payload || %s::jsonb WHERE chave = %s",
+                    (e, json.dumps({"triagem": {"n": MAX_REABERTURAS, "em": "2999-01-01"}}), f"texto:P|{k}|1"))
+    assert TQ.triar(con, aplicar=True)["por_regra"] == {"R12_leitor_novo": 2, "R13_com_senha": 1}
+    a, b, c, d = con.execute("SELECT estado, erro_resumo, payload FROM jobs ORDER BY chave").fetchall()
+    assert a[0] == "fila" and a[2]["leitor"] == TQ.LEITOR and "so_nos" not in a[2]
+    assert b[0] == "fila" and b[2]["nos"] == b[2]["so_nos"] == ["vm1"]
+    assert c[0] == "quarentena" and d[0] == "quarentena" and d[1].startswith("[fora_de_alcance] ")
+    con.execute("UPDATE jobs SET estado = 'quarentena', erro_resumo = %s, concluido_em = now() - interval '1 day' "
+                "WHERE chave = 'texto:P|a|1'", (casos["a"],))
+    assert "R12_leitor_novo" not in TQ.triar(con, aplicar=True)["por_regra"]          # sem laço
+
+
+@precisa_pg
+def test_r14_reabre_a_arvore_uma_vez_quando_so_a_publica_atendeu(pg):  # noqa: F811
+    con, nome = pg
+    con.execute(f"SET search_path TO {nome}, public")
+    for doc, sha, idd in (("a", "1", "77"), ("a", "2", "p1"), ("b", "3", "88"), ("b", "4", "88")):
+        con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de, id_documento) VALUES "
+                    "('P', %s, %s, 0, 'sei:e3', '2026-12-01', 'binario', %s)", (f"sei:{doc}", sha * 64, idd))
+    for s in "24":                                  # «a»: só a pública guardada · «b»: outra cópia da logada guardada
+        con.execute("INSERT INTO binario_onde(sha256, no, caminho, fonte) VALUES (%s, 'vm2', %s, 'e3')", (s * 64, f"/{s}"))
+    for doc in "ab":
+        con.execute("INSERT INTO recaptura_pedida(processo, doc_id, motivo) VALUES ('P', %s, 'binário perdido')", (f"sei:{doc}",))
+    con.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS payload jsonb NOT NULL DEFAULT '{}'")   # a fila do apoio é mínima
+    linhas = []
+    for doc, s in (("a", "1"), ("b", "3")):
+        ch = f"arquivar:P|sei:{doc}|{s * 16}"
+        jid = con.execute("INSERT INTO jobs(tipo, chave, estado, criado_em) VALUES ('arquivar', %s, 'quarentena', now()) "
+                          "RETURNING id", (ch,)).fetchone()[0]
+        linhas.append((jid, "arquivar", ch, "1.pdf não é a versão 11 (sha256 diferente)", 0, False, s * 64, "quarentena"))
+    reabertas = []
+    assert TQ.recapturar_logada(con, linhas, lambda c, p: reabertas.append(p), nome) == 1 and reabertas == ["P"]
+    assert TQ.recapturar_logada(con, linhas, lambda c, p: reabertas.append(p), nome) == 0 and reabertas == ["P"]

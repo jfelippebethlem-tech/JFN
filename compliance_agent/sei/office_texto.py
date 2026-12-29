@@ -272,6 +272,8 @@ def texto_de_office(body: bytes, content_type: str = "", maximo: int | None = No
             tentativas = [_do_doc, _do_xls]
         else:
             tentativas = [_do_xls, _do_doc]
+    elif body.startswith(b"{\\rtf"):       # RTF salvo como .html/.pdf (29/12/2026): só o LibreOffice (_do_doc) lê
+        tentativas = [_do_doc]
     else:
         return ""
     if body[:4] == _ZIP and tentativas[0] is not _do_xlsb and not _zip_abre(body):

@@ -661,15 +661,32 @@ def corrigivel(e5: dict) -> bool:
     return bool(e5.get("nativo")) and T.QUEBRA.join(_recompor(e5)) == e5.get("texto_composto")
 
 
+def _onde_na_linha(pg: dict, x: dict) -> int:
+    """Posição de `de` no texto da página pela LINHA (bbox) em que a prova o leu, quando ele se repete na folha (valor de
+    tabela). Só vale se as linhas, na ordem, compõem o texto inteiro; senão -1."""
+    texto, pos, achado = pg["texto"], 0, []
+    if "".join(texto.split()) != "".join("".join(ln["texto"].split()) for ln in pg["linhas"]):
+        return -1
+    for ln in pg["linhas"]:
+        i = texto.find(ln["texto"], pos)
+        if i < 0:
+            return -1
+        if [float(v) for v in ln.get("bbox") or []] == x["bbox"] and ln["texto"].count(x["de"]) == 1:
+            achado.append(i + ln["texto"].index(x["de"]))
+        pos = i + len(ln["texto"])
+    return achado[0] if len(achado) == 1 else -1
+
+
 def corrigir(e5: dict, correcoes: list[dict]) -> dict:
     """O lateral do E5 com os erros PROVADOS trocados (`ocr_recorte.correcoes`), em cópia. O que o OCR leu não se perde:
     vai em `correcoes` (de → para, com as leituras) e em `texto_sha_original`. Só mexe em página lida por OCR."""
     novo = json.loads(json.dumps(e5))
     for x in correcoes:
         pg = novo["paginas"][str(x["pagina"])]
-        if pg["texto"].count(x["de"]) != 1:
+        i = pg["texto"].find(x["de"]) if pg["texto"].count(x["de"]) == 1 else _onde_na_linha(pg, x)
+        if i < 0:
             raise ValueError(f"correção ambígua na página {x['pagina']}: {x['de']!r}")
-        pg["texto"] = pg["texto"].replace(x["de"], x["para"])
+        pg["texto"] = pg["texto"][:i] + x["para"] + pg["texto"][i + len(x["de"]):]
         for ln in pg["linhas"]:
             if [float(v) for v in ln.get("bbox") or []] == x["bbox"]:
                 ln["texto"] = ln["texto"].replace(x["de"], x["para"])
