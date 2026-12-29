@@ -6,7 +6,7 @@
 set -u
 LOG=/home/ubuntu/JFN/data/prewarm_painel.log
 exec 9>/tmp/prewarm_painel.lock
-flock -n 9 || exit 0
+flock -n 9 || exit 75   # outra rodada em curso = adiado, não «feito»
 BASE="http://127.0.0.1:8000/api"
 # 24/11/2026 (O7.1): as 10 rotas de maior p95 (conflito, acervo/estatisticas, certames/lista ×2, fontes/frescor,
 # coendereco/clusters, siafe/stats, pncp/conluio?esfera=estado, compliance/painel, compliance/graph) SAÍRAM daqui:
@@ -101,6 +101,7 @@ PY
 if [ "${1:-}" = "--listar" ]; then printf '%s\n' "${URLS[@]}"; rotas_do_painel; exit; fi
 mapfile -t DO_PAINEL < <(rotas_do_painel)
 [ "${#DO_PAINEL[@]}" -gt 0 ] || echo "── $(date -Is) SEM o inventário do painel ($INVENTARIO)" >> "$LOG"
+INI=$(( $(cat "$LOG" 2>/dev/null | wc -l) + 1 ))
 {
   echo "── $(date -Is) prewarm"
   for u in "${URLS[@]}" "${DO_PAINEL[@]}"; do
@@ -109,5 +110,7 @@ mapfile -t DO_PAINEL < <(rotas_do_painel)
     echo "  $t $u"
   done
 } >> "$LOG" 2>&1
+RODADA=$(tail -n +"$INI" "$LOG" | grep '^  [0-9]')
+echo "prewarm_painel: $(grep -c '^  200 ' <<<"$RODADA") de $(grep -c . <<<"$RODADA") rotas responderam 200"
 # trava o log em ~2000 linhas (sem logrotate dedicado)
 tail -n 2000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"

@@ -551,8 +551,7 @@ rotinas:
     origem: [vm1-cron-sweep-dados-sh, vm1-cron-sweep-dados-sh-2]
     recursos: [navegador]
     nos: [vm1]
-    efeito: {descricao: 'Sweep de dados (cruzamentos diários): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para
-        o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'todos os passos do grupo sem falha', log_contem: 'sweep_dados: fim — todos os passos sem falha'}
   cruzador:
     estagio: E10
     descricao: Cruzador noturno
@@ -564,8 +563,7 @@ rotinas:
     nos: [vm1]
     timeout_s: 9300   # 25/12/2026: os passos somam 9.000 s com as irregularidades de TAC e as rescisões do Diário
     nota: '11/12/2026: teto 900 → 6300 s (soma dos timeouts dos passos; em 7/12 o job era morto aos 15 min antes do fim). Carga alta → rc 75 (adiado, volta à fila sem gastar tentativa) em vez de rc 0 calado'
-    efeito: {descricao: 'Cruzador noturno: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio (O3–O8);
-        até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'todas as etapas do cruzamento sem falha nem estouro de tempo ignorado', log_contem: 'cruzador: fim — [1-9]\d* etapa\(s\) ok, \d+ no teto de tempo, 0 com falha'}
   snapshot_analitico:
     estagio: E10
     descricao: Cópia analítica do compliance.db para o DuckDB (backup do SQLite em lotes, sem travar escritores)
@@ -586,8 +584,7 @@ rotinas:
     origem: [vm1-cron-sweep-sede-sh]
     nos: [vm1]
     timeout_s: 900
-    efeito: {descricao: 'Sweep de sede (endereço × fornecedor): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para
-        o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'CNPJs avaliados, ou fila vazia', log_contem: '\[sede_real\] 0 CNPJ\(s\) na fila|\[sede_real\] CONCLUÍDO \S+ [1-9]\d* avaliado'}
   refresh_favorecido_resumo:
     estagio: E15
     descricao: Resumo por favorecido (tabela materializada)
@@ -598,8 +595,7 @@ rotinas:
     - {cron: 45 5 * * *}
     origem: [vm1-cron-refresh-favorecido-resumo-sh]
     timeout_s: 900
-    efeito: {descricao: 'Resumo por favorecido (tabela materializada): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina
-        para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'resumo de favorecidos regravado com linhas', log_contem: '''ok'': True, ''linhas'': [1-9]'}
   socios_dump_refresh:
     estagio: E1
     descricao: Dump de sócios (Receita) mensal
@@ -610,8 +606,7 @@ rotinas:
     - {cron: 0 6 5 * *}
     origem: [vm1-cron-socios-dump-refresh-sh]
     nos: [vm1]
-    efeito: {descricao: 'Dump de sócios (Receita) mensal: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
-        (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'a base de sócios saiu com milhões de linhas e o roteiro terminou', log_contem: '(?s)linhas=[1-9]\d{6,}.*socios_dump_refresh FIM'}
   backup_compliance:
     estagio: E17
     descricao: 'Backup DIÁRIO do compliance.db pela porta única (Drive + 2ª cópia grátis, hash conferido; retenção: no Drive as 7 mais novas e tudo até 30 dias, o que passa vai ao HD2 com hash conferido; 2 em cada outro remoto — armazenamento podar)'
@@ -676,8 +671,7 @@ rotinas:
     origem: [vm1-cron-garantir-obs-iterj-mgs-py]
     nos: [vm1]
     timeout_s: 900
-    efeito: {descricao: 'Garantir observações ITERJ/MGS: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
-        (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'conferência das OBs do ITERJ devolveu a contagem', log_contem: '\{"ok": true, "acao": "\w+", "n": [1-9]'}
   pericia_sweep:
     estagio: E11
     descricao: Sweep da perícia (min 3 observações)
@@ -687,8 +681,7 @@ rotinas:
     origem: [vm1-cron-compliance-agent-pericia-sweep]
     nos: [vm1]
     timeout_s: 14400           # 12 dias: máx 919 s com a VM-1 livre; em 26/12, carga 11, fez 2.200 de 30.879 em 900 s e recomeçou do zero 4 vezes
-    efeito: {descricao: 'Sweep da perícia (min 3 observações): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para
-        o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'pares periciados', log_contem: '\{"periciados": [1-9]\d*, "de": [1-9]'}
   obra_fase_sei:
     estagio: E8
     descricao: Fase da obra lida do SEI
@@ -700,8 +693,7 @@ rotinas:
     recursos: [llm]
     nos: [vm1]
     timeout_s: 900
-    efeito: {descricao: 'Fase da obra lida do SEI: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio (O3–O8);
-        até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'obras conferidas com ficha do SEI', log_contem: '\[obra_fase\] [1-9]\d* obras-cnpj · [1-9]\d* com ficha SEI'}
   sei_integra_fila:
     estagio: E3
     ativa: false
@@ -1004,8 +996,7 @@ rotinas:
     recursos: [cpu_pesado]
     nos: [vm1]
     timeout_s: 900
-    efeito: {descricao: 'Atas de julgamento (400 por rodada): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para
-        o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'resumo da coleta de atas desta rodada', log_contem: 'sweep_atas: .*resumo atas: \{''certames'': \d+'}
   prewarm_painel:
     estagio: E15
     descricao: Pré-aquecimento do cache do painel
@@ -1017,8 +1008,7 @@ rotinas:
     - {cron: '16,46 * * * *'}
     origem: [vm1-cron-prewarm-painel-sh, vm1-cron-prewarm-painel-sh-2]
     timeout_s: 900
-    efeito: {descricao: 'Pré-aquecimento do cache do painel: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o
-        estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'ao menos uma rota do painel respondeu 200', log_contem: 'prewarm_painel: [1-9]\d* de \d+ rotas responderam 200'}
   remediar_painel_shm:
     estagio: E18
     descricao: 'remédio painel_shm (absorve tools/guardiao_db_malformed.sh): 4 rotas com "malformed" e compliance.db ÍNTEGRO ⇒ restart do jfn.service UMA vez; corrompido ⇒ NUNCA reinicia'
@@ -1096,8 +1086,7 @@ rotinas:
     recursos: [cpu_pesado]
     nos: [vm1]
     timeout_s: 2700   # 29/11: o script declara até 40 min de juízo; 900 s matava toda rodada (5 tentativas × 15 min de cpu_pesado travando o E10)
-    efeito: {descricao: 'Sweep 360 (processo completo): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
-        (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'avaliação e ranking sem falha (teto de tempo é fatia, não falha)', log_contem: 'sweep_360: fim — [1-9]\d* etapa\(s\) ok, \d+ no teto de tempo, 0 com falha'}
   sweep_avaliacao_total:
     estagio: E10
     descricao: Avaliação total (inclui o motor antigo de fracionamento, analisar.py)
@@ -1108,8 +1097,7 @@ rotinas:
     origem: [vm1-cron-sweep-avaliacao-total-sh]
     nos: [vm1]
     timeout_s: 7000   # 25/12/2026: 900 s matavam toda rodada nos passos 1–2 (só 1 de 10 chegou aos órgãos em dezembro)
-    efeito: {descricao: 'Avaliação total (inclui o motor antigo de fracionamento, analisar.py): rodou até o fim sem traceback', so_rc: 'efeito próprio a
-        declarar ao portar a rotina para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'varreduras sem falha (teto de tempo é fatia, não falha)', log_contem: 'sweep_avaliacao: fim — [1-9]\d* etapa\(s\) ok, \d+ no teto de tempo, 0 com falha'}
   tcerj_aberto:
     estagio: E1
     descricao: TCE-RJ dados abertos (ingestão semanal)
@@ -1121,8 +1109,7 @@ rotinas:
     - {cron: 30 3 * * 6}
     origem: [vm1-cron-compliance-agent-collectors-tcerj-aberto]
     nos: [vm1]
-    efeito: {descricao: 'TCE-RJ dados abertos (ingestão semanal): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para
-        o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'as três bases do TCE-RJ vieram com registros', log_contem: '"contratos": [1-9]\d*,\s+"compras_diretas": [1-9]\d*,\s+"penalidades": [1-9]'}
   varredura_sei_lane:
     estagio: E2
     ativa: false
@@ -1211,8 +1198,7 @@ rotinas:
     origem: [vm1-cron-compliance-agent-collectors-doerj, vm1-cron-compliance-agent-collectors-doerj-2]
     recursos: [navegador]
     nos: [vm1]
-    efeito: {descricao: 'DOERJ: Diário Oficial do Estado (ontem de manhã, hoje ao meio-dia): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar
-        ao portar a rotina para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'o Diário do dia foi consultado e a contagem de publicações saiu (erro da fonte sai rc 1)', log_contem: 'DOERJ \d{4}-\d{2}-\d{2}: \d+ publicações'}
   doerj_agentes:
     estagio: E1
     descricao: 'DOERJ: gestores e fiscais de contrato designados (pessoa, papel, processo SEI) — dono 5/12/2026'
@@ -1223,8 +1209,7 @@ rotinas:
     - cron: 30 13 * * *
     recursos: [cpu_leve]
     nos: [vm1]
-    efeito: {descricao: 'tabela doerj_agentes_contrato regravada a partir de publicacoes_doerj: rodou até o fim sem traceback',
-      so_rc: 'rc 0 + log sem traceback (derivado idempotente: INSERT OR REPLACE)'}
+    efeito: {descricao: 'linhas e processos extraídos do acervo do Diário', log_contem: '\{"linhas": [1-9]\d*, "processos": [1-9]'}
   lista_suja_mte:
     estagio: E1
     descricao: Lista suja do trabalho escravo (MTE)
@@ -1234,8 +1219,7 @@ rotinas:
     - {cron: 0 7 * * 1}
     origem: [vm1-cron-tools-lista-suja-mte]
     nos: [vm1]
-    efeito: {descricao: 'Lista suja do trabalho escravo (MTE): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para
-        o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'a lista suja veio com empregadores', log_contem: '\[lista-suja\] [1-9]\d* empregadores'}
   tse_doacoes:
     estagio: E1
     descricao: 'TSE: receitas de campanha da última eleição (RJ e presidente), regravadas enquanto as contas são retificadas'
@@ -1297,8 +1281,7 @@ rotinas:
     origem: [vm1-cron-tools-siga-contratos]
     recursos: [cpu_pesado]
     nos: [vm1]
-    efeito: {descricao: 'SIGA: contratos (TAC, detalhar): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
-        (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'CNPJs consultados devolveram contratos', log_contem: '\[siga\] [1-9]\d* CNPJs → [1-9]\d* contratos'}
   fserj_site_docs:
     estagio: E1
     descricao: 'FSERJ: documentos do site'
@@ -1308,8 +1291,7 @@ rotinas:
     - {cron: 40 7 * * 1}
     origem: [vm1-cron-tools-fserj-site-docs]
     nos: [vm1]
-    efeito: {descricao: 'FSERJ: documentos do site: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
-        (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'o site da FSERJ devolveu PDFs', log_contem: '\[fserj-site\] [1-9]\d* PDFs indexados'}
   siga_pca:
     estagio: E1
     descricao: 'SIGA: plano de contratações anual'
@@ -1319,8 +1301,7 @@ rotinas:
     - {cron: 50 7 * * 1}
     origem: [vm1-cron-tools-siga-pca]
     nos: [vm1]
-    efeito: {descricao: 'SIGA: plano de contratações anual: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o
-        estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'o PCA veio com itens', log_contem: '\[pca\] [1-9]\d* itens'}
   siga_sancoes:
     estagio: E1
     descricao: 'SIGA: sanções'
@@ -1330,8 +1311,7 @@ rotinas:
     - {cron: 10 8 * * 1}
     origem: [vm1-cron-tools-siga-sancoes]
     nos: [vm1]
-    efeito: {descricao: 'SIGA: sanções: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio (O3–O8); até
-        lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'a base de sanções veio preenchida', log_contem: '\[siga-sancoes\] [1-9]\d* sanções'}
   noticias_orgaos:
     estagio: E1
     descricao: Notícias dos órgãos (fonte EFÊMERA)
@@ -1342,8 +1322,7 @@ rotinas:
     - {cron: 15 6 * * *}
     origem: [vm1-cron-tools-noticias-orgaos]
     nos: [vm1]
-    efeito: {descricao: 'Notícias dos órgãos (fonte EFÊMERA): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para
-        o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'notícias lidas (0 novas vale, 0 lidas não)', log_contem: '\[imprensa\] [1-9]\d* notícias lidas'}
   pcrj_sei_crc_harvest:
     ativa: false
     bloqueio: 'dono 29/12/2026: «contratos da prefeitura do rio saem de todas as filas por enquanto. vamos depurar todo o estado primeiro»'
@@ -1475,8 +1454,7 @@ rotinas:
     - {cron: 40 4 * * *}
     origem: [vm1-cron-tools-sei-rj-catalogo]
     nos: [vm1]
-    efeito: {descricao: 'Catálogo da pesquisa pública do SEI-RJ: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para
-        o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'os tipos de processo foram varridos', log_contem: '\{"tipos": [1-9]\d*, "coletados": \d+'}
   acervo_regras_e_familia:
     estagio: E10
     descricao: 'Acervo: regras E e família'
@@ -1486,8 +1464,7 @@ rotinas:
     origem: [vm1-cron-tools-acervo-regras-e-familia]
     nos: [vm1]
     timeout_s: 13200           # medido no sistema antigo: p50 742 s, p95 8.762 s, máx 10.611 s (n=59, duração que o próprio job imprime em data/acervo_regras_e_familia.log; crescente: últimas 4 ≥ 8.240 s) — ×1,5 = 13.142 > 900 (O9.0)
-    efeito: {descricao: 'Acervo: regras E e família: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
-        (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'processos lidos pelas regras', log_contem: '[1-9]\d* processos · \d+ com regra acesa'}
   sweep_beneficios:
     estagio: E10
     descricao: Sweep de benefícios (coleta + cruzamento)
@@ -1500,8 +1477,7 @@ rotinas:
     origem: [vm1-cron-sweep-beneficios-sh]
     recursos: [cpu_pesado]
     nos: [vm1]
-    efeito: {descricao: 'Sweep de benefícios (coleta + cruzamento): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina
-        para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'nenhum mês pendente terminou em falha', log_contem: '\[sweep\] FIM — \d+ mês\(es\) tentado\(s\), 0 com falha'}
   yoda_autoauditoria:
     estagio: E18
     descricao: Autoauditoria do Yoda (sem aviso)
@@ -1544,8 +1520,7 @@ rotinas:
     - {cron: 20 18 * * *}
     origem: [vm1-cron-resolver-duplicidade-nf-py]
     nos: [vm1]
-    efeito: {descricao: 'Resolver duplicidade de NF (sem LLM): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para
-        o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'pares e competências julgados', log_contem: '\{"pares": [1-9]\d*, "competencias": [1-9]'}
   dadosabertos_rj:
     estagio: E1
     descricao: Dados abertos RJ + painéis da CGE
@@ -1557,8 +1532,7 @@ rotinas:
     - {cron: 40 5 * * 1}
     origem: [vm1-cron-coletar-dadosabertos-rj-py]
     nos: [vm1]
-    efeito: {descricao: 'Dados abertos RJ + painéis da CGE: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o
-        estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'conjuntos conferidos no portal e painel da CGE com linhas', log_contem: '(?s)\A(?=.*?"(?:baixados|inalterados)": [1-9]).*?"tabela": "cge_\w+", "linhas": [1-9]'}
   sei_busca_credor:
     estagio: E2
     descricao: 'SEI: busca por credor (até 20 min por hora)'
@@ -1571,8 +1545,7 @@ rotinas:
     origem: [vm1-cron-sei-busca-credor-py]
     recursos: [navegador]
     nos: [vm1]
-    efeito: {descricao: 'SEI: busca por credor: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
-        (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'ao menos uma busca teve resposta, ou não havia chave pendente', log_contem: '(?m)\] 0 chave\(s\) pendentes|^  \d+ UG \d+ \d{4}: (?:com_resultado\w*|sem_resultado|sem_prefixo_ug|adiado_carga) ·'}
   editais_corpus:
     estagio: E1
     descricao: 'Editais do RJ com disputa que faltam ler (PNCP): texto, cláusulas e índice de direcionamento, por código e sem IA, do maior valor para o menor'
@@ -1671,8 +1644,7 @@ rotinas:
     origem: [vm1-cron-coletar-siconfi-rj-py]
     recursos: [cpu_pesado]
     nos: [vm1]
-    efeito: {descricao: 'SICONFI RJ + peças da comissão de orçamento: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina
-        para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'o SICONFI respondeu e houve linha gravada', log_contem: '"chamadas": [1-9]\d*, "gravados": [1-9]'}
   detector_p7_direta_de_risco:
     estagio: E10
     descricao: Detector P7 (direta de risco)
@@ -1682,8 +1654,7 @@ rotinas:
     - {cron: 20 6 * * 0}
     origem: [vm1-cron-compliance-agent-detectores-p7-direta-de-risco]
     nos: [vm1]
-    efeito: {descricao: 'Detector P7 (direta de risco): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
-        (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'o detector gravou disparos', log_contem: '\{"gravados": [1-9]\d*, "deixaram_de_disparar"'}
   detector_emergencia_e_prazo:
     estagio: E10
     descricao: Emergência recontratada, emergência que esperou 90 dias e edital com prazo abaixo da lei
@@ -1703,8 +1674,7 @@ rotinas:
     - {cron: 50 6 * * 0}
     origem: [vm1-cron-compliance-agent-detectores-est-valor-contratual]
     nos: [vm1]
-    efeito: {descricao: 'Detector EST valor contratual: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
-        (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'o detector gravou disparos', log_contem: '\{"gravados": [1-9]\d*, "deixaram_de_disparar"'}
   claude_motor_canario:
     estagio: E18
     descricao: Canário do motor Claude
@@ -1715,8 +1685,7 @@ rotinas:
     recursos: [llm]
     nos: [vm1]
     timeout_s: 900
-    efeito: {descricao: 'Canário do motor Claude: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio (O3–O8);
-        até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'o motor respondeu ao canário', log_contem: '\{"ok": true, "motivo"|"motivo": "[^"]*\(interruptor \w+\)"'}
   triagem_opus:
     estagio: E12
     descricao: 'Triagem de alertas: verificação do Opus (madrugada)'
@@ -1752,8 +1721,7 @@ rotinas:
     - {cron: 30 12 * * *}
     origem: [vm1-cron-tools-verificar-precos-pncp]
     nos: [vm1]
-    efeito: {descricao: 'Verificar preços PNCP: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio (O3–O8);
-        até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'havia achado a conferir e a conferência devolveu a contagem', log_contem: '(?s)conferindo até \d+ de [1-9]\d*.*''certames'': \d+'}
   sei_integra_vm2_precalcular:
     estagio: E3
     ativa: false
@@ -1820,8 +1788,7 @@ rotinas:
     - {cron: 30 7 * * 2}
     origem: [vm1-cron-pulos-do-gato-semanal-py]
     nos: [vm1]
-    efeito: {descricao: 'Pulos do gato (semanal, comissão de orçamento): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina
-        para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'detectores rodados e painel gravado com o manual lido', log_contem: 'pulos_do_gato\.json · manual lido: True'}
   vinculo_ob_modelo:
     estagio: E9
     descricao: 'Vínculo OB↔contrato: leitura pelo modelo'
@@ -1834,8 +1801,7 @@ rotinas:
     origem: [vm1-cron-compliance-agent-vinculo-ob-contrato-modelo]
     recursos: [llm, cpu_pesado]
     nos: [vm1]
-    efeito: {descricao: 'Vínculo OB↔contrato: leitura pelo modelo: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina
-        para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'contagem gravada pelo modelo, ou nada novo', log_contem: 'gravadas \d+|nada novo para o modelo'}
   fila_analise_sigilo:
     estagio: E8
     descricao: 'Fila de análise SEI: sigilo'
@@ -1869,8 +1835,7 @@ rotinas:
     - {cron: '20 1,6,13 * * *'}
     origem: [vm1-cron-tools-fachada-validar-site]
     nos: [vm1]
-    efeito: {descricao: 'Validar site de fachada (400 por rodada): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina
-        para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'contagem de sites visitados (parada por carga sem visita sai como adiada)', log_contem: '\[site\] visitados \d+ em'}
   sei_arquivo_frio:
     estagio: E7
     ativa: false
@@ -1911,8 +1876,7 @@ rotinas:
     agenda:
     - {cron: '17 */3 * * *'}   # 28/12/2026: ~5 min de disco da VM-1 por volta; fila de 60 mil OCR e 776 mil textos muda devagar (era a cada 30 min)
     nos: [vm1]
-    efeito: {descricao: 'Perícia Couto primeiro: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
-        (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'a reordenação chegou ao último passo', log_contem: '(?m)^fatos esperando texto já servido: \d+ voltam'}
   refazer_pericia_antiga:
     estagio: E18
     ativa: false
@@ -2027,8 +1991,7 @@ rotinas:
     - {cron: 15 0 * * *}
     origem: [vm1-cron-compliance-agent-cerebro-consolidacao-noite]
     nos: [vm1]
-    efeito: {descricao: 'Consolidação noturna do cérebro: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
-        (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'a colheita leu o cérebro (indisponível não vale)', log_contem: '\{"quando": "[^"]+", "colher": \{(?!"erro")'}
   automelhoria_executor:
     estagio: E18
     descricao: Executor da automelhoria (2 por noite)
@@ -2070,7 +2033,7 @@ rotinas:
     agenda:
     - {cron: '*/30 * * * *'}
     origem: [novo-20261216-artefatos-navegador]
-    efeito: {descricao: 'linha JSON com pastas/apagadas/tmp_livre_pct', so_rc: 'rc 0 + log sem traceback'}
+    efeito: {descricao: 'pastas contadas e limpeza aplicada', log_contem: '\{"pastas": \d+, "apagadas": \d+, .*"aplicar": true\}'}
   artefatos_navegador_vm2:
     estagio: E17
     descricao: 'Pastas playwright-artifacts-* órfãs do /tmp (vm2): sai a que tem mais de 60 min e nenhum processo usa'
@@ -2083,7 +2046,7 @@ rotinas:
     agenda:
     - {cron: '10,40 * * * *'}
     origem: [novo-20261216-artefatos-navegador]
-    efeito: {descricao: 'linha JSON com pastas/apagadas/tmp_livre_pct', so_rc: 'rc 0 + log sem traceback'}
+    efeito: {descricao: 'pastas contadas e limpeza aplicada', log_contem: '\{"pastas": \d+, "apagadas": \d+, .*"aplicar": true\}'}
   artefatos_navegador_vm3:
     estagio: E17
     descricao: 'Pastas playwright-artifacts-* órfãs do /tmp (vm3): sai a que tem mais de 60 min e nenhum processo usa'
@@ -2096,7 +2059,7 @@ rotinas:
     agenda:
     - {cron: '20,50 * * * *'}
     origem: [novo-20261216-artefatos-navegador]
-    efeito: {descricao: 'linha JSON com pastas/apagadas/tmp_livre_pct', so_rc: 'rc 0 + log sem traceback'}
+    efeito: {descricao: 'pastas contadas e limpeza aplicada', log_contem: '\{"pastas": \d+, "apagadas": \d+, .*"aplicar": true\}'}
   repetidos_nuvem_vm1:
     estagio: E17
     descricao: 'Repetições no remoto (Drive): apaga a cópia idêntica que nenhum índice referencia, até 200 por rodada'
@@ -2111,7 +2074,7 @@ rotinas:
     agenda:
     - {cron: 15 13 * * *}
     origem: [novo-20261216-repetidos-nuvem]
-    efeito: {descricao: 'Repetições no remoto: rodou até o fim sem traceback', so_rc: 'linha JSON por remoto com apagados/falhas; rc 2 se alguma exclusão falhou'}
+    efeito: {descricao: 'repetidos da nuvem conferidos sem falha', log_contem: '"repetidos": \d+, .*"falhas": \[\]'}
   zelador_vm1_aplicar:
     estagio: E17
     descricao: 'Zelador da VM-1: aplicar (1º domingo do mês)'
@@ -2250,7 +2213,7 @@ rotinas:
     # (15/12/2026, dono: VMs abaixo de 60%).
     - {cron: 30 * * * *}
     origem: [novo-20261212-alivio-disco]
-    efeito: {descricao: 'Alívio de disco (vm2): rodou até o fim', so_rc: 'rc 0 + JSON com disco antes/depois e apagados (diário em data/logs/alivio_disco.jsonl)'}
+    efeito: {descricao: 'ocupação do disco medida', log_contem: '\{"disco_pct(?:_antes)?": \d'}
   # a cada 5 min, não 15: a rodada de 13 min acaba aos 15-16, o horário seguinte caía com ela aberta e era pulado (metade perdida)
   texto_corrente_itcampo:
     estagio: E17
@@ -2264,7 +2227,7 @@ rotinas:
     - {cron: '*/5 * * * *'}
     prioridade: 25                  # 60 (padrão) ficava atrás dos próprios textos, que ela lê mais depressa
     origem: [novo-20261223-texto-corrente]
-    efeito: {descricao: 'Textos em corrente no it-campo: rodou até o fim', so_rc: 'rc 0 + JSON com quantos feitos, adiados e reprovados'}
+    efeito: {descricao: 'a corrente fez ao menos um item, ou a fila estava vazia, ou já havia outra (só falha não vale)', log_contem: '(?m)"feito": [1-9]|"espera": [1-9]|^\{"presos": \d+, "quebrados": \d+\}|^\{"recusada"'}
   texto_corrente_vm3:
     estagio: E17
     descricao: 'Textos (E4) em corrente na VM-3: com o it-campo desligado a leitura caiu para 100 por hora; 4 braços fizeram 140 a 210 por minuto e 8 saturaram o banco (28/12/2026)'
@@ -2278,7 +2241,7 @@ rotinas:
     - {cron: '*/5 * * * *'}
     prioridade: 25
     origem: [novo-20261228-texto-corrente-vm3]
-    efeito: {descricao: 'Textos em corrente na VM-3: rodou até o fim', so_rc: 'rc 0 + JSON com quantos feitos, adiados e reprovados'}
+    efeito: {descricao: 'a corrente fez ao menos um item, ou a fila estava vazia, ou já havia outra (só falha não vale)', log_contem: '(?m)"feito": [1-9]|"espera": [1-9]|^\{"presos": \d+, "quebrados": \d+\}|^\{"recusada"'}
   ocr_corrente_itcampo:
     estagio: E17
     descricao: 'OCR (E5) em corrente no it-campo: 1 página levava 17 a 42 s para 1 a 2 s de placa, e ~50 Pythons avulsos enchiam a memória até o governador matar o próprio OCR (28/12/2026)'
@@ -2291,7 +2254,7 @@ rotinas:
     - {cron: '1-59/5 * * * *'}
     prioridade: 20
     origem: [novo-20261228-ocr-corrente]
-    efeito: {descricao: 'Corrente no it-campo: rodou até o fim', so_rc: 'rc 0 + JSON com quantos feitos, adiados e reprovados'}
+    efeito: {descricao: 'a corrente fez ao menos um item, ou a fila estava vazia, ou já havia outra (só falha não vale)', log_contem: '(?m)"feito": [1-9]|"espera": [1-9]|^\{"presos": \d+, "quebrados": \d+\}|^\{"recusada"'}
   confirmar_ocr_corrente_itcampo:
     estagio: E17
     descricao: 'Conferência dos números do OCR (E6) em corrente no it-campo: mesma conferência, sem abrir dois Python por documento (28/12/2026)'
@@ -2304,7 +2267,7 @@ rotinas:
     - {cron: '1-59/5 * * * *'}
     prioridade: 20
     origem: [novo-20261228-ocr-corrente]
-    efeito: {descricao: 'Corrente no it-campo: rodou até o fim', so_rc: 'rc 0 + JSON com quantos feitos, adiados e reprovados'}
+    efeito: {descricao: 'a corrente fez ao menos um item, ou a fila estava vazia, ou já havia outra (só falha não vale)', log_contem: '(?m)"feito": [1-9]|"espera": [1-9]|^\{"presos": \d+, "quebrados": \d+\}|^\{"recusada"'}
   arquivar_corrente_itcampo:
     estagio: E17
     descricao: 'Cópia dos originais (E7) em corrente no it-campo: mesma conferência de md5 antes de apagar, sem abrir dois Python por arquivo (23/12/2026: 17 s por arquivo de 75 KB e 294 mil na fila)'
@@ -2317,7 +2280,7 @@ rotinas:
     - {cron: '2-59/5 * * * *'}
     prioridade: 25
     origem: [novo-20261223-arquivar-corrente]
-    efeito: {descricao: 'Cópias em corrente no it-campo: rodou até o fim', so_rc: 'rc 0 + JSON com quantos feitos, adiados e reprovados'}
+    efeito: {descricao: 'a corrente fez ao menos um item, ou a fila estava vazia, ou já havia outra (só falha não vale)', log_contem: '(?m)"feito": [1-9]|"espera": [1-9]|^\{"presos": \d+, "quebrados": \d+\}|^\{"recusada"'}
   capturas_incompletas:
     estagio: E17
     descricao: 'Captura «feita» com documento sem PDF e sem motivo: pede de novo, sem esperar a perícia (24/12/2026: 131 processos, 4.173 documentos)'
@@ -2329,7 +2292,7 @@ rotinas:
     agenda:
     - {cron: '10 5 * * *'}
     origem: [novo-20261224-capturas-incompletas]
-    efeito: {descricao: 'Capturas incompletas pedidas de novo', so_rc: 'rc 0 + JSON com processos, documentos e reabertos'}
+    efeito: {descricao: 'processos com captura incompleta conferidos', log_contem: '\{"ok": true, "processos": \d+, "documentos": \d+, "reabertos": \d+'}
   backup_cerebro_pg:
     estagio: E17
     descricao: 'Cópia diária cifrada do banco do segundo cérebro (24/12/2026: só existia na VM-2)'
@@ -2437,7 +2400,7 @@ rotinas:
     agenda:
     - {cron: '40 4 * * *'}
     origem: [novo-20261223-versoes-trocadas]
-    efeito: {descricao: 'Versões trocadas separadas e recaptura pedida', so_rc: 'rc 0 + JSON com ligações, processos e árvores reabertas'}
+    efeito: {descricao: 'ligações e textos trocados conferidos e executados', log_contem: '\{"ligacoes": \d+, "processos": \d+, "executado": true'}
   pessoas_tac_alvos:
     estagio: E17
     descricao: 'Termos de ajuste pagos, com empresa e mês do serviço: a lista de processos em que se procura agente público trabalhando pela contratada (24/12/2026)'
@@ -2524,7 +2487,7 @@ rotinas:
     agenda:
     - {cron: '25 5 * * *'}
     origem: [novo-20261223-indice-binarios]
-    efeito: {descricao: 'Índice dos binários (vm2): varredura até o fim', so_rc: 'rc 0 + contagem de arquivos, trocados e registrados'}
+    efeito: {descricao: 'arquivos indexados sem erro', log_contem: 'indice_binarios \w+: \{''arquivos'': [1-9]\d*, .*''erros'': 0\}'}
   indice_binarios_itcampo:
     estagio: E17
     descricao: 'Índice de onde está cada binário (itcampo): registra arquivo novo e corrige o que mudou de conteúdo no mesmo caminho (23/12/2026: na VM-3, 8.874 linhas erradas e 10.055 arquivos fora do índice — «não está no disco» falso)'
@@ -2536,7 +2499,7 @@ rotinas:
     agenda:
     - {cron: '25 6 * * *'}
     origem: [novo-20261223-indice-binarios]
-    efeito: {descricao: 'Índice dos binários (itcampo): varredura até o fim', so_rc: 'rc 0 + contagem de arquivos, trocados e registrados'}
+    efeito: {descricao: 'arquivos indexados sem erro', log_contem: 'indice_binarios \w+: \{''arquivos'': [1-9]\d*, .*''erros'': 0\}'}
   indice_binarios_vm3:
     estagio: E17
     descricao: 'Índice de onde está cada binário (vm3): registra arquivo novo e corrige o que mudou de conteúdo no mesmo caminho (23/12/2026: na VM-3, 8.874 linhas erradas e 10.055 arquivos fora do índice — «não está no disco» falso)'
@@ -2548,7 +2511,7 @@ rotinas:
     agenda:
     - {cron: '25 7 * * *'}
     origem: [novo-20261223-indice-binarios]
-    efeito: {descricao: 'Índice dos binários (vm3): varredura até o fim', so_rc: 'rc 0 + contagem de arquivos, trocados e registrados'}
+    efeito: {descricao: 'arquivos indexados sem erro', log_contem: 'indice_binarios \w+: \{''arquivos'': [1-9]\d*, .*''erros'': 0\}'}
   zelador_itcampo_se_precisar:
     estagio: E17
     descricao: 'Zelador do it-campo sempre que necessário: de hora em hora com o C: ≥ 40%; leva ao HD2 os PDFs parados há 2 dias (dono 22/12/2026: o disco dele é pessoal, o JFN usa o mínimo)'
@@ -2660,7 +2623,7 @@ rotinas:
     # de hora em hora, o horário que caía com a rodada anterior viva era pulado: 45 min de trabalho a cada 2 h
     - {cron: '*/10 * * * *'}
     origem: [novo-20261228-nuvens-para-hd2]
-    efeito: {descricao: 'Nuvens esvaziadas no HD2: rodou até o fim', so_rc: 'rc 0 + JSON com copiados, adotados e apagados'}
+    efeito: {descricao: 'a passada terminou com a contagem do que copiou', log_contem: '\{"adotar": \{.*"copiar": \{"copiados": \d+'}
   zelador_vm3_se_precisar:
     estagio: E17
     prioridade: 18                # 25/12/2026: em 42 a limpeza da VM-2 esperava atrás de 60 mil jobs com o disco em 87%
@@ -2688,7 +2651,7 @@ rotinas:
     # E7 (VM-2/it-campo), cuja cópia de lá a `limpar_copias_vm3` apaga. rc 2 enquanto o disco seguir no limiar — falha visível, não «feito».
     - {cron: 20 * * * *}
     origem: [novo-20261212-zelador-vm3]
-    efeito: {descricao: 'Zelador da VM-3: disco medido e abaixo de 80% (ou limpo até lá)', so_rc: 'rc 0 + JSON com disco antes/depois; rc 2 = segue no limiar; rc 75 = VM-3 inacessível'}
+    efeito: {descricao: 'disco da VM-3 medido', log_contem: '\{"disco_pct_antes": \d'}
   alivio_disco_vm1:
     estagio: E17
     descricao: 'Alívio de disco (vm1): apaga do cache de captura o PDF com cópia conferida no arquivo frio; só age com o disco ≥ 80% (dono 12/12/2026: «nada é pra ficar sem storage»)'
@@ -2704,7 +2667,7 @@ rotinas:
     # (15/12/2026, dono: VMs abaixo de 60%).
     - {cron: 30 * * * *}
     origem: [novo-20261212-alivio-disco]
-    efeito: {descricao: 'Alívio de disco (vm1): rodou até o fim', so_rc: 'rc 0 + JSON com disco antes/depois e apagados (diário em data/logs/alivio_disco.jsonl)'}
+    efeito: {descricao: 'ocupação do disco medida', log_contem: '\{"disco_pct(?:_antes)?": \d'}
   alivio_disco_vm3:
     estagio: E17
     descricao: 'Alívio de disco (vm3): apaga do cache de captura o PDF com cópia conferida no arquivo frio; só age com o disco ≥ 60% (dono 12/12/2026: «nada é pra ficar sem storage»; VMs abaixo de 60%)'
@@ -2719,7 +2682,7 @@ rotinas:
     # vence a reposição de ~22 GB por dia.
     - {cron: 35 * * * *}
     origem: [novo-20261222-alivio-disco-vm3]
-    efeito: {descricao: 'Alívio de disco (vm3): rodou até o fim', so_rc: 'rc 0 + JSON com disco antes/depois e apagados (diário em data/logs/alivio_disco.jsonl)'}
+    efeito: {descricao: 'ocupação do disco medida', log_contem: '\{"disco_pct(?:_antes)?": \d'}
   repetidos_cache_vm3:
     estagio: E17
     descricao: 'PDF idêntico guardado em mais de uma pasta de captura (vm3) vira um conteúdo só, com todos os caminhos valendo (hardlink; sha256 do arquivo inteiro). Dono 22/12/2026: «porque vc esta guardando arquivos e documentos repetidos?»'
@@ -2732,7 +2695,7 @@ rotinas:
     # 22/12/2026: 31.929 PDFs repetidos no it-campo (74,8 GB) e 8.730 na VM-3 (23,3 GB): o mesmo anexo entra em vários processos.
     - {cron: 20 5 * * *}
     origem: [novo-20261222-repetidos-cache]
-    efeito: {descricao: 'Repetidos do cache (vm3): rodou até o fim', so_rc: 'rc 0 + JSON com grupos, juntados e GB liberados'}
+    efeito: {descricao: 'grupos repetidos conferidos sem falha', log_contem: 'hd2_repetidos: \{"grupos": \d+, .*"falhas": 0\}'}
   repetidos_cache_itcampo:
     estagio: E17
     descricao: 'PDF idêntico guardado em mais de uma pasta de captura (itcampo) vira um conteúdo só, com todos os caminhos valendo (hardlink; sha256 do arquivo inteiro). Dono 22/12/2026: «porque vc esta guardando arquivos e documentos repetidos?»'
@@ -2745,7 +2708,7 @@ rotinas:
     # 22/12/2026: 31.929 PDFs repetidos no it-campo (74,8 GB) e 8.730 na VM-3 (23,3 GB): o mesmo anexo entra em vários processos.
     - {cron: 20 6 * * *}
     origem: [novo-20261222-repetidos-cache]
-    efeito: {descricao: 'Repetidos do cache (itcampo): rodou até o fim', so_rc: 'rc 0 + JSON com grupos, juntados e GB liberados'}
+    efeito: {descricao: 'grupos repetidos conferidos sem falha', log_contem: 'hd2_repetidos: \{"grupos": \d+, .*"falhas": 0\}'}
   alivio_disco_itcampo:
     estagio: E17
     descricao: 'Alívio de disco (itcampo): apaga do cache de captura o PDF com cópia conferida no arquivo frio; só age com o disco ≥ 80% (dono 12/12/2026: «nada é pra ficar sem storage»)'
@@ -2760,7 +2723,7 @@ rotinas:
     # outro nó já tinha arquivado no HD2. De hora em hora, 15 min antes do zelador: abaixo de 80% sai sem agir.
     - {cron: 30 * * * *}
     origem: [novo-20261212-alivio-disco]
-    efeito: {descricao: 'Alívio de disco (itcampo): rodou até o fim', so_rc: 'rc 0 + JSON com disco antes/depois e apagados (diário em data/logs/alivio_disco.jsonl)'}
+    efeito: {descricao: 'ocupação do disco medida', log_contem: '\{"disco_pct(?:_antes)?": \d'}
   zelador_itcampo_aplicar:
     estagio: E17
     descricao: 'Zelador do it-campo: diário — o re-obtível do JFN sai do C: (vhdx do WSL) para o HD externo (dono 2/12/2026; desde 5/12 o HD2, F:/JFN-Frio)'
@@ -2786,7 +2749,7 @@ rotinas:
     agenda:
     - {cron: '0 2 * * *'}
     origem: [novo-20261129-inventario]
-    efeito: {descricao: 'inventário do nó vm1 gravado: linhas com visto_em de hoje em inventario_arquivo', so_rc: 'rc 0 + log sem traceback'}
+    efeito: {descricao: 'a varredura do inventário contou arquivos', log_contem: 'inventario [\w-]+: \{''arquivos'': [1-9]'}
   inventario_vm2:
     estagio: E17
     descricao: 'Inventário de todo arquivo do nó vm2 (tabela inventario_arquivo; busca única do `armazenamento onde`)'
@@ -2798,7 +2761,7 @@ rotinas:
     agenda:
     - {cron: '0 2 * * *'}
     origem: [novo-20261129-inventario]
-    efeito: {descricao: 'inventário do nó vm2 gravado: linhas com visto_em de hoje em inventario_arquivo', so_rc: 'rc 0 + log sem traceback'}
+    efeito: {descricao: 'a varredura do inventário contou arquivos', log_contem: 'inventario [\w-]+: \{''arquivos'': [1-9]'}
   inventario_itcampo:
     estagio: E17
     descricao: 'Inventário de todo arquivo do nó itcampo (tabela inventario_arquivo; busca única do `armazenamento onde`)'
@@ -2810,7 +2773,7 @@ rotinas:
     agenda:
     - {cron: '0 2 * * *'}
     origem: [novo-20261129-inventario]
-    efeito: {descricao: 'inventário do nó itcampo gravado: linhas com visto_em de hoje em inventario_arquivo', so_rc: 'rc 0 + log sem traceback'}
+    efeito: {descricao: 'a varredura do inventário contou arquivos', log_contem: 'inventario [\w-]+: \{''arquivos'': [1-9]'}
   inventario_vm3:
     estagio: E17
     descricao: 'Inventário de todo arquivo do nó vm3 (tabela inventario_arquivo; busca única do `armazenamento onde`)'
@@ -2822,7 +2785,7 @@ rotinas:
     agenda:
     - {cron: '0 2 * * *'}
     origem: [novo-20261215-inventario-vm3]
-    efeito: {descricao: 'inventário do nó vm3 gravado: linhas com visto_em de hoje em inventario_arquivo', so_rc: 'rc 0 + log sem traceback'}
+    efeito: {descricao: 'a varredura do inventário contou arquivos', log_contem: 'inventario [\w-]+: \{''arquivos'': [1-9]'}
   inventario_itcampo_hd:
     estagio: E17
     descricao: 'Inventário de todo arquivo do nó itcampo-hd (tabela inventario_arquivo; busca única do `armazenamento onde`)'
@@ -2836,7 +2799,7 @@ rotinas:
     # passou a receber o excedente de todas as VMs e a captura do it-campo; o sha só é recalculado no que mudou
     - {cron: '0 4 * * *'}
     origem: [novo-20261129-inventario]
-    efeito: {descricao: 'inventário do nó itcampo-hd gravado: linhas com visto_em de hoje em inventario_arquivo', so_rc: 'rc 0 + log sem traceback'}
+    efeito: {descricao: 'a varredura do inventário contou arquivos', log_contem: 'inventario [\w-]+: \{''arquivos'': [1-9]'}
   inventario_nota:
     estagio: E17
     descricao: 'Resumo «onde está tudo» regenerado no vault (~/vault/indices/ONDE-ESTA-TUDO.md; o jfn-brain indexa)'
@@ -2850,7 +2813,7 @@ rotinas:
     # semanal → diário (15/12/2026), depois das varreduras da madrugada: o jfn-brain reindexa a nota em 10 min
     - {cron: '0 9 * * *'}
     origem: [novo-20261129-inventario]
-    efeito: {descricao: 'nota do vault regenerada', so_rc: 'rc 0 + log sem traceback'}
+    efeito: {descricao: 'ativos contados e distribuídos', log_contem: '(?s)ativos: [1-9]\d* registrados.*trava do cérebro: '}
   mediafire_sessao:
     estagio: E17
     descricao: Renovar a sessão do MediaFire (conta grátis expira parada)
@@ -3053,8 +3016,7 @@ rotinas:
     origem: [vm1-timer-jfn-fisc-refresh]
     recursos: [cpu_leve]      # 22/12/2026 MEDIDO: 48 s de CPU em 4h52 (espera rede); a escrita tem trava própria (coleta_lock)
     nos: [vm1]
-    efeito: {descricao: 'Fiscalização: coletar tudo (incremental, semanal): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar
-        a rotina para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'sentinela de fim de rodada regravada (só sai quando a coleta chega ao fim)', arquivo: data/fisc_coletar_tudo.ok}
   resolver_cpf_socios:
     estagio: E10
     descricao: CPF de sócio mascarado resolvido por fontes oficiais (favorecidos, TSE, SEI, folha) e sócio que é servidor
@@ -3093,8 +3055,7 @@ rotinas:
     - {cron: 10 7 * * *}
     origem: [vm1-timer-jfn-intel-cache]
     nos: [vm1]
-    efeito: {descricao: 'Inteligência diária: entes PNCP, fantasmas, preços, PNCP incremental/aditivos, cache, autoauditoria, retro, cadastro: rodou até
-        o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'o PNCP devolveu contratos e o último passo concluiu', log_contem: '(?s)\{"contratos": [1-9]\d*, "entes": [1-9].*\[empcad\] CONCLUÍDO'}
   nucleo_ciclo:
     estagio: E11
     descricao: Núcleo da perícia (ciclo diário)
@@ -3104,8 +3065,7 @@ rotinas:
     origem: [vm1-timer-jfn-nucleo-ciclo]
     nos: [vm1]
     timeout_s: 900
-    efeito: {descricao: 'Núcleo da perícia (ciclo diário): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
-        (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'memória pericial lida e ciclo fechado', log_contem: '(?s)"total_pericias": [1-9]\d*.*"precisao_indicadores"'}
   pcrj_intel:
     estagio: E10
     descricao: 'Inteligência PCRJ: fantasma servidor, comissionados×candidatos, nominal, TSE, gestão'
@@ -3121,8 +3081,7 @@ rotinas:
     - {cron: 40 6 * * *}
     origem: [vm1-timer-jfn-pcrj-intel]
     nos: [vm1]
-    efeito: {descricao: 'Inteligência PCRJ: fantasma servidor, comissionados×candidatos, nominal, TSE, gestão: rodou até o fim sem traceback', so_rc: 'efeito
-        próprio a declarar ao portar a rotina para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'servidores avaliados, candidaturas casadas e consultas contadas', log_contem: '(?s)"avaliados": [1-9]\d*.*''candidaturas'': [1-9]\d*.*''consultas'': \d+, ''falhas'': \d+'}
   pncp_resultados:
     estagio: E1
     descricao: 'PNCP: resultados incrementais + atas + especificação dos itens no Compras.gov (semanal)'
@@ -3138,8 +3097,7 @@ rotinas:
     origem: [vm1-timer-jfn-pncp-resultados]
     recursos: [cpu_pesado]
     nos: [vm1]
-    efeito: {descricao: 'PNCP: resultados incrementais + atas (semanal): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina
-        para o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'certames com resultado e itens do Compras.gov conferidos', log_contem: '(?s)"meses": \d+, "certames": [1-9]\d*, "itens_com_resultado": [1-9].*"pedidas": \d+'}
   ronda:
     estagio: E18
     descricao: Ronda (10 em 10 min)
@@ -3150,8 +3108,7 @@ rotinas:
     agenda:
     - {cron: '*/10 * * * *'}
     origem: [vm1-timer-jfn-ronda]
-    efeito: {descricao: 'Ronda (10 em 10 min): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio (O3–O8);
-        até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'a ronda leu serviço, API e alertas', log_contem: 'serviço=\w+ api=\w+ alertas=\d+'}
   sancoes_ceis_cnep:
     estagio: E1
     descricao: Sanções CEIS/CNEP (semanal)
@@ -3161,8 +3118,7 @@ rotinas:
     origem: [vm1-timer-jfn-sancoes]
     nos: [vm1]
     timeout_s: 900
-    efeito: {descricao: 'Sanções CEIS/CNEP (semanal): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
-        (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'CEIS e CNEP baixados e gravados', log_contem: '(?s)CEIS \d{8}: [1-9]\d* sanções.*CNEP \d{8}: [1-9].*sancoes_federais: [1-9]\d* registros gravados'}
   sweep_sei_noturno:
     estagio: E2
     ativa: false
@@ -3412,8 +3368,7 @@ rotinas:
     comando: ['{py}', -m, compliance_agent.vinculo_ob_contrato, regra, --gravar, --cache, data/vinculo_ob_modelo_cache.json]
     timeout_s: 5400    # máx medido 3.601 s (2 de 65 batiam no teto de 3.600; frente A, 26/11) × 1,5
     recursos: [cpu_pesado]
-    efeito: {descricao: 'Vínculo OB↔contrato (regra determinística): rodou até o fim sem traceback', so_rc: o derivado não declara arquivo de efeito no
-        propagacao.yaml; declarar ao portar}
+    efeito: {descricao: 'vínculos OB–contrato gravados', log_contem: 'gravadas [1-9]\d*\s+reconferir'}
     prioridade: 50
     evento:
       depende: [sei_lote, sei_arquivado, contratos_tcerj, regra_vinculo]
@@ -3443,8 +3398,7 @@ rotinas:
     comando: ['{py}', -m, tools.emendas_pericia, --sem-pdf, --sem-colegiado]
     timeout_s: 3600
     recursos: [cpu_pesado]
-    efeito: {descricao: 'Perícia das emendas (D1–D6) — regrava os alertas emendas_*: rodou até o fim sem traceback', so_rc: o derivado não declara arquivo
-        de efeito no propagacao.yaml; declarar ao portar}
+    efeito: {descricao: 'achados calculados e planilha salva', log_contem: '(?s)achados: [1-9]\d*.*saída: \S+\.xlsx'}
     prioridade: 65
     evento:
       depende: [sancoes, emendas_base, regra_emendas]
@@ -3598,8 +3552,7 @@ rotinas:
     comando: [bash, tools/padroes_no_itcampo.sh]
     recursos: [remoto]
     timeout_s: 8100    # máx medido 5.400 s (1 de 19 batia no teto; frente A, 26/11) × 1,5
-    efeito: {descricao: 'Padrões de irregularidade — cada achado varrido no acervo inteiro (25 detectores, rodízio): rodou até o fim sem traceback', so_rc: o
-        derivado não declara arquivo de efeito no propagacao.yaml; declarar ao portar}
+    efeito: {descricao: 'a varredura de padrões chegou ao fim com rc 0', log_contem: '\{"ev": ?"padroes_fim", ?"rc": ?0|padroes: rodízio local concluído'}
     prioridade: 75
     evento:
       depende: [sei_arquivado, sei_lote, siafe_ob, regra_padroes]
@@ -3614,8 +3567,7 @@ rotinas:
     comando: ['{py}', -m, compliance_agent.autoaprimoramento, ciclo]
     timeout_s: 1300            # medido no sistema antigo: p50 576 s, p95/máx 833 s (n=4, propagacao.db execucao 19–22/11) — ×1,5 = 1.250 > 900 (O9.0)
     recursos: [cpu_pesado]
-    efeito: {descricao: 'Ciclo da automelhoria da perícia (lição → portão → sombra → campeão), 1×/dia: rodou até o fim sem traceback', so_rc: o derivado
-        não declara arquivo de efeito no propagacao.yaml; declarar ao portar}
+    efeito: {descricao: 'ciclo fechado com relatório', log_contem: 'ciclo ok — relatório em '}
     env: {JFN_AUTOAPRIMORAMENTO: '1'}
     prioridade: 80
     evento:
@@ -3735,8 +3687,7 @@ rotinas:
     comando: ['{py}', -m, compliance_agent.territorio.cli, --incremental]
     timeout_s: 1800
     recursos: [cpu_pesado]
-    efeito: {descricao: 'Mapa por município / AP (territorio.db): rodou até o fim sem traceback', so_rc: o derivado não declara arquivo de efeito no propagacao.yaml;
-        declarar ao portar}
+    efeito: {descricao: 'OBs agregadas por território, ou outra execução em curso', log_contem: '(?s)\[repasses\] [1-9]\d* OBs.*\[territorio\] fim em|outra execução em curso \(territorio\.lock\)'}
     nota: trava_externa data/territorio.lock é segurada pela própria tarefa
     prioridade: 40   # 2/12: era 65 — painel (E15) parado atrás das rotinas legadas 45 na única vaga pesada da VM-1
     evento:
@@ -3886,8 +3837,7 @@ rotinas:
     descricao: Casos e estado do sistema no vault (blocos cerebro:dados)
     comando: ['{py}', tools/cerebro_sync.py]
     timeout_s: 900
-    efeito: {descricao: 'Casos e estado do sistema no vault (blocos cerebro:dados): rodou até o fim sem traceback', so_rc: o derivado não declara arquivo
-        de efeito no propagacao.yaml; declarar ao portar}
+    efeito: {descricao: 'blocos de caso escritos no vault', log_contem: 'ok: painel \+ [1-9]\d* blocos de caso'}
     prioridade: 80
     evento:
       depende: [siafe_ob, siafe_status, pericia_contabil]
@@ -3944,8 +3894,7 @@ rotinas:
     comando: ['{py}', -m, tools.vault_entidades]
     timeout_s: 14400
     recursos: [cpu_pesado]
-    efeito: {descricao: 'Fichas de entidade no vault: rodou até o fim sem traceback', so_rc: o derivado não declara arquivo
-        de efeito no propagacao.yaml; as fichas ficam em ~/vault/entidades}
+    efeito: {descricao: 'fichas escritas ou conferidas, sem erro', log_contem: '(?m)^fichas: (?=.*?[1-9]\d* (?:fornecedor|sem mudança|já de hoje)).*; 0 erro\(s\)'}
     prioridade: 85
     evento:
       depende: [vault_casos, siafe_ob, cerebro_ponte]
@@ -4154,8 +4103,7 @@ rotinas:
     comando: ['{py}', -m, tools.sei_compactar, --limite, '40']
     timeout_s: 3300
     recursos: [disco]          # 2/12: manutenção que LIBERA disco — com cpu_pesado ficava presa pelo próprio disco cheio
-    efeito: {descricao: 'Compactação das páginas escaneadas do arquivo SEI (WebP cinza local + original no it-campo): rodou até o fim sem traceback', so_rc: o
-        derivado não declara arquivo de efeito no propagacao.yaml; declarar ao portar}
+    efeito: {descricao: 'pastas e páginas contadas', log_contem: '\{"pastas": \d+, "paginas": \d+'}
     trava: data/locks/sei_compactar.lock
     prioridade: 85
     evento:

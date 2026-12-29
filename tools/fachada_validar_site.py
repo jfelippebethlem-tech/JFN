@@ -52,6 +52,7 @@ def main() -> int:
         m = rf.execute("SELECT razao_social FROM empresas WHERE cnpj_basico=?", (c[:8],)).fetchone()
         info[c] = (e[0], f"{e[1] or ''} {e[2] or ''}".strip(), (m or [""])[0] or "")
     t0, feitos, cont = time.time(), 0, collections.Counter()
+    parou_por_carga = False
     for c in credores:
         if c not in info:
             continue
@@ -63,12 +64,13 @@ def main() -> int:
             break
         if os.getloadavg()[0] > a.load_teto:
             print(f"[site] load {os.getloadavg()[0]:.1f} > {a.load_teto} — parando (retomável)")
+            parou_por_carga = True
             break
         r = checar_site(dom, c, razao, logradouro)
         cont[r["estado"]] += 1
         feitos += 1
     print(f"[site] visitados {feitos} em {time.time() - t0:.0f}s: {dict(cont)}")
-    return 0
+    return 75 if parou_por_carga and not feitos else 0      # 75 = adiado: nada visitado não é «feito»
 
 
 if __name__ == "__main__":
