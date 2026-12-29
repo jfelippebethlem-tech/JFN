@@ -2167,9 +2167,9 @@ rotinas:
   arquivar_corrente_itcampo:
     estagio: E17
     descricao: 'Cópia dos originais (E7) em corrente no it-campo: mesma conferência de md5 antes de apagar, sem abrir dois Python por arquivo (23/12/2026: 17 s por arquivo de 75 KB e 294 mil na fila)'
-    comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, arquivar, --no, itcampo, --minutos, '13', --paralelo, '3']
+    comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, arquivar, --no, itcampo, --minutos, '25', --paralelo, '6']   # 29/12/2026: 563 mil na fila, 5,2 mil por hora com 3; metade do tempo é espera do banco
     nos: [itcampo]
-    timeout_s: 1500
+    timeout_s: 2400
     trava: data/locks/arquivar_corrente.lock
     recursos: [disco]
     agenda:
