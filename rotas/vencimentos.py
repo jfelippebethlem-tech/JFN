@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Vencimentos acima do teto e bolsas × salários nas universidades (29/12/2026). Só lê o que a rotina `teto_orgaos` gravou."""
+"""Vencimentos acima do teto, bolsas × salários nas universidades e pago sem dizer quem recebeu (29/12/2026). Só lê o que as rotinas gravaram."""
 from __future__ import annotations
 
 import json
@@ -29,3 +29,18 @@ def api_teto():
 def api_universidades_bolsas():
     """Bolsas, auxílios e salários pagos por UERJ, UENF e FAPERJ, por ano e programa, e os processos onde pedir a relação de nomes."""
     return _ler("bolsas_universidades.json")
+
+
+@router.get("/api/credor_sem_beneficiario")
+def api_credor_sem_beneficiario():
+    """Pago a credor genérico sem peça que mostre quem recebeu: situação por unidade gestora e a lista dos indícios. Os rótulos das
+    contas pagas não saem daqui (só quantas são): a tela não mostra nome."""
+    r = _ler("credor_sem_beneficiario.json")
+    if r.status_code != 200:
+        return r
+    from compliance_agent import ugs
+    d, nomes = json.loads(r.body), ugs.carregar()
+    d["ugs"] = {ug: {**u, "nome": nomes.get(ug)} for ug, u in d["ugs"].items()}
+    d["indicios"] = [{**{k: v for k, v in a.items() if k != "credores"}, "nome": nomes.get(a["ug"]), "n_contas": len(a["credores"])}
+                     for a in d["indicios"]]
+    return JSONResponse(d)

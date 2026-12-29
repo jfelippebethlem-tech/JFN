@@ -14,20 +14,29 @@ import sqlite3
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from compliance_agent.collectors.arquivos import dir_dados
+
 from rotas.investigacao import _cache_calc, _cache_get, _cache_put, _ro, logger
 
 router = APIRouter()
 
 
 @router.get("/api/pcrj/comissionados_candidatos")
-def api_pcrj_comissionados_candidatos(limite: int = 5000):
+def api_pcrj_comissionados_candidatos(limite: int = 5000, resumo: bool = False):
     """Comissionados da PREFEITURA do Rio que foram CANDIDATOS (TSE) — tabela
     pcrj_comissionado_candidato (data/pcrj.db, coletor pcrj/comissionados_candidatos).
     Agregado por PESSOA (nome_norm): 1 entrada por pessoa com a lista de postos
     (nomeações) e candidaturas no histórico — a tabela tem 1 linha por (pessoa, órgão,
     cargo, admissão), e a variação textual de orgao_pcrj entre coletas mensais duplicava
     o mesmo vínculo em várias linhas (achado 2026-07-21); `limite` agora é por PESSOA,
-    não por linha bruta. Padrão de agrupamento espelha pericia.py::_tabela_comissionados_cand."""
+    não por linha bruta. Padrão de agrupamento espelha pericia.py::_tabela_comissionados_cand.
+    `resumo=1`: só as contagens gravadas por comissionados_gestao.gravar_resumo, sem nomes."""
+    if resumo:
+        try:
+            d = json.loads((dir_dados() / "cache" / "comissionados_candidatos_resumo.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            return JSONResponse({"ok": False, "erro": f"ainda não calculado ({type(e).__name__})"}, status_code=503)
+        return JSONResponse({"ok": True, **d})
     try:
         lim = max(1, min(int(limite or 5000), 5000))
         ck = f"pcrj:comis_cand:v3:{lim}"  # v3: identidade (homônimo visível no TSE/folha)
@@ -182,18 +191,38 @@ def api_pcrj_aditivos():
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
 
+def _tipo_vinculo(natureza: str) -> str:
+    """Natureza do vínculo (pode vir «Câmara: X | Pref.: Y») → um dos cinco grupos da tela; vale o primeiro que aparecer na ordem."""
+    for marca, grupo in (("NOMEADO", "nomeado"), ("EFETIVO", "efetivo"), ("REQUISITADO", "efetivo"), ("EST", "estagio"), ("APOSENT", "aposentado")):
+        if marca in (natureza or ""):
+            return grupo
+    return "nao_informado"
+
+
+def _beneficios_contagens(d: dict) -> dict:
+    casos, por = d.get("casos") or [], {}
+    for c in casos:
+        g = por.setdefault(_tipo_vinculo(c.get("natureza")), {"ALTA": 0, "MÉDIA": 0})
+        g[c.get("certeza")] = g.get(c.get("certeza"), 0) + 1
+    r = d.get("resumo") or {}
+    return {"ok": True, "gerado_em": d.get("gerado_em"), "pessoas": len(casos), "por_vinculo": por, "resumo": r,
+            # cache anterior ao ajuste de 29/12/2026 não traz a confirmação por CPF e ainda conta mês fora da folha
+            "calculo_antigo": r.get("n_confirmados_cpf") is None, "ressalva": d.get("ressalva"),
+            "fonte": "Folha da Prefeitura e relação da Câmara do Rio × benefícios sociais do Portal da Transparência federal"}
+
+
 @router.get("/api/pcrj/beneficios_vinculo")
-def api_pcrj_beneficios_vinculo():
+def api_pcrj_beneficios_vinculo(resumo: bool = False):
     """Comissionados/servidores municipais × benefício social (Bolsa Família etc.) DURANTE o vínculo
     (fairness: só o mês dentro da janela de vínculo conta). Lê o cache materializado — a perícia
-    cruza 7,3 mi de registros e NUNCA roda no request."""
+    cruza 7,3 mi de registros e NUNCA roda no request. `resumo=1`: só contagens, sem nomes."""
     try:
         from compliance_agent.cruzamentos_intel import ler_cache_intel
         d = ler_cache_intel("beneficios_vinculo")
         if not d:
             return JSONResponse({"ok": False, "erro": "cache ainda não gerado — "
                                  "rodar: python -m compliance_agent.cruzamentos_intel cache"})
-        return JSONResponse(d)
+        return JSONResponse(_beneficios_contagens(d) if resumo else d)
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)
 
