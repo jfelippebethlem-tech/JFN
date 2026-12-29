@@ -54,11 +54,11 @@ def coletar(max_meses: int = 12, desde: str = "2020-01") -> dict:
         def baixar(comp: str) -> list[dict]:
             regs, vazios = [], []
             for tipo in TIPOS:
-                for _ in range(2):
+                for _ in range(5):                   # 29/12/2026: com a máquina carregada, a 2ª resposta também passava dos 30 s
                     r = cli.get(f"{base}{comp[5:7]}{comp[:4]}", params={"tipoFunc": tipo})
                     if r.status_code != 401:
                         break
-                    _abrir(cli)                      # o acesso público vence em poucos minutos
+                    _abrir(cli)                      # o acesso público vence em 30 segundos
                 r.raise_for_status()
                 novas = linhas(r.json(), tipo)
                 regs += novas
