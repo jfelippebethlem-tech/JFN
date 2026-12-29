@@ -44,6 +44,15 @@ def _python() -> Path:
     return Path(os.environ.get("JFN_FALA_PY") or Path.home() / "fwvenv" / "bin" / "python")
 
 
+def _com_memoria() -> list[str]:
+    """O modelo tem 3 GB e o trabalho da esteira, 1 GB de teto: ele trocava memória com o disco por minutos, com a placa presa e
+    a 0% (29/12/2026, 19h56). Escopo próprio, no mesmo PID (`--scope` faz exec): quem pediu morreu, ele sai junto."""
+    from compliance_agent.fluxo.supervisor import systemd_disponivel
+    if not systemd_disponivel():
+        return []
+    return ["systemd-run", "--user", "--scope", "--quiet", "--collect", "-p", "MemoryMax=4G", "-p", "MemorySwapMax=0"]
+
+
 def disponivel() -> bool:
     return _python().is_file()
 
@@ -83,7 +92,7 @@ def transcrever(arq: Path, duracao: float) -> list[tuple[float, str]] | None:
         with _placa_livre(), tempfile.TemporaryFile("w+", errors="replace") as saida, \
                 tempfile.TemporaryFile("w+", errors="replace") as erros:
             try:
-                p = subprocess.Popen([str(_python()), "-c", _FILHO, str(arq), MODELO], stdout=saida, stderr=erros, env=env)
+                p = subprocess.Popen([*_com_memoria(), str(_python()), "-c", _FILHO, str(arq), MODELO], stdout=saida, stderr=erros, env=env)
             except OSError as e:
                 print(f"fala: {arq.name}: {type(e).__name__}", file=sys.stderr)
                 return None

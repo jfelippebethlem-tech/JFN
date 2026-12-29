@@ -86,3 +86,14 @@ def test_copia_longa_do_hd_da_sinal_de_vida(monkeypatch):
     monkeypatch.setattr(ARM, "_dono_fora", lambda casa: False)
     r = ARM.Rclone._copiar_vigiando(None, [sys.executable, "-c", "import time; time.sleep(0.5)"], "hd2", 30)
     assert r.returncode == 0 and len(pulsos) >= 2
+
+
+def test_transcritor_roda_com_memoria_propria_e_sem_usar_o_disco_como_memoria(monkeypatch):
+    """29/12/2026: o teto de 1 GB do trabalho valia para o modelo de 3 GB, e a placa ficava presa a 0% por minutos."""
+    from compliance_agent.fluxo import supervisor
+    from compliance_agent.sei import fala
+    monkeypatch.setattr(supervisor, "systemd_disponivel", lambda: True)
+    cmd = fala._com_memoria()
+    assert cmd[:3] == ["systemd-run", "--user", "--scope"] and "MemoryMax=4G" in cmd and "MemorySwapMax=0" in cmd
+    monkeypatch.setattr(supervisor, "systemd_disponivel", lambda: False)
+    assert fala._com_memoria() == []
