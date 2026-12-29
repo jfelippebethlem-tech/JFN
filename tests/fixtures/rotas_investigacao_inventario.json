@@ -835,7 +835,7 @@
    ],
    "path": "/api/pcrj/comissionados_candidatos",
    "nome": "api_pcrj_comissionados_candidatos",
-   "assinatura": "(limite: 'int' = 5000)",
+   "assinatura": "(limite: 'int' = 5000, resumo: 'bool' = False)",
    "modulo": "rotas.pcrj"
   },
   {
@@ -871,7 +871,7 @@
    ],
    "path": "/api/pcrj/beneficios_vinculo",
    "nome": "api_pcrj_beneficios_vinculo",
-   "assinatura": "()",
+   "assinatura": "(resumo: 'bool' = False)",
    "modulo": "rotas.pcrj"
   },
   {
