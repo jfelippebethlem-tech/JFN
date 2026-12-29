@@ -237,6 +237,48 @@ def test_sem_familia_com_dado_e_indeterminado_e_nao_risco_baixo(db):
     assert "INDETERMINADA" in _template(nc, r)["paragrafo"]
 
 
+@pytest.mark.parametrize("situacao,mod,itens,nomes,cod", [
+    ("Divulgada no PNCP", 6, (2, 0, 0), ["Deserto", "Deserto"], "DESERTA"),
+    ("Divulgada no PNCP", 6, (1, 0, 0), ["Fracassado"], "FRACASSADA"),
+    ("Divulgada no PNCP", 6, (2, 0, 0), ["Deserto", "Fracassado"], "SEM_VENCEDOR"),
+    ("Divulgada no PNCP", 6, (20, 0, 0), ["Deserto"], "SEM_VENCEDOR"),       # só 1 item guardado: não diz «deserta»
+    ("Revogada", 6, (1, 0, 1), ["Em andamento"], "REVOGADA_OU_ANULADA"),
+    ("Suspensa", 6, (1, 0, 1), ["Em andamento"], "SUSPENSA"),
+    ("Divulgada no PNCP", 8, (1, 0, 1), ["Em andamento"], "SEM_DISPUTA"),
+    ("Divulgada no PNCP", 6, (1, 0, 1), ["Em andamento"], "EM_ANDAMENTO"),
+])
+def test_indeterminado_guarda_o_motivo_provado(db, situacao, mod, itens, nomes, cod):
+    p, con = db
+    nc = "42498600000171-1-000009/2025"
+    con.execute("CREATE TABLE pncp_certame_datas (certame, estado, situacao, modalidade_id, modalidade, coletado_em)")
+    con.execute("CREATE TABLE pncp_certame_itens (certame, n_itens, n_com_resultado, n_em_andamento, lido_em)")
+    con.execute("CREATE TABLE certame_autos (certame, estado, processo, pecas, com_texto)")
+    con.execute("INSERT INTO pncp_certame_datas VALUES (?,'ok',?,?,'Dispensa','2026-12-20T01:00')", (nc, situacao, mod))
+    con.execute("INSERT INTO pncp_certame_itens VALUES (?,?,?,?,'2026-12-25 09:00')", (nc, *itens))
+    con.execute("INSERT INTO certame_autos VALUES (?,'sem_texto','080002/000001/2025',10,0)", (nc,))
+    con.execute("INSERT INTO edital_documento (numero_controle_pncp, itens_json) VALUES (?,?)",
+                (nc, json.dumps([{"situacaoCompraItemNome": x} for x in nomes])))
+    con.commit()
+    r = calcular_e_persistir(nc, p)
+    assert (r["faixa"], r["motivo"]) == ("INDETERMINADO", cod)
+    assert "0 de 10 peças com texto" in r["motivo_texto"] and "PNCP, 2026-12-2" in r["motivo_texto"]
+    assert con.execute("SELECT motivo, motivo_texto FROM certame_indice").fetchall() == [(cod, r["motivo_texto"])]
+
+
+def test_tabela_antiga_ganha_o_motivo_e_julgamento_entra_no_universo(tmp_path):
+    from compliance_agent.editais import indice_certame as I
+    p = tmp_path / "velho.db"
+    con = sqlite3.connect(p)
+    con.execute("CREATE TABLE certame_indice (certame TEXT PRIMARY KEY, score REAL, prioridade REAL, faixa TEXT, confianca REAL, "
+                "familias_json TEXT, drivers_json TEXT, gerado_em TEXT)")
+    init_schema(con)
+    con.execute("INSERT INTO certame_julgamento (certame, inabilitados) VALUES ('42498600000171-1-000007/2025', 1)")
+    con.commit()
+    assert I._certames_com_contexto(p) == ["42498600000171-1-000007/2025"]
+    I.garantir_tabela(con)
+    assert {"motivo", "motivo_texto"} <= {r[1] for r in con.execute("PRAGMA table_info(certame_indice)")}
+
+
 def test_reindexacao_geral_so_do_escopo_e_sem_abrir_caso(db, capsys):
     from compliance_agent.editais import indice_certame as I
     p, con = db

@@ -422,6 +422,62 @@ def matriz_sv(faixa: str, confianca: float, n_drivers: int) -> dict:
             "acao": acao, "regua": REGUA_SV}
 
 
+# ── por que está INDETERMINADO (29/12/2026: 1.637 certames saíam como vazio mudo) ──
+_DESFECHO_ITEM = {"Deserto": "DESERTA", "Fracassado": "FRACASSADA", "Anulado/Revogado/Cancelado": "REVOGADA_OU_ANULADA",
+                  "Homologado": "HOMOLOGADA_SEM_FORNECEDOR"}
+_SEM_DISPUTA = (MODALIDADE_DISPENSA, MODALIDADE_INEXIGIBILIDADE, MODALIDADE_CREDENCIAMENTO)
+_AUTOS = {"sem_processo": "o PNCP não informa processo SEI legível",
+          "fora_do_acervo": "o processo não está no acervo",
+          "sem_peca_publica": "o processo está no acervo sem nenhuma peça marcada como pública",
+          "processo_de_varios_certames": "o processo reúne mais de uma compra no PNCP, e a leitura não escolhe uma por palpite",
+          "sem_texto": "peças no acervo ainda sem texto (fila de texto/OCR)",
+          "aguardando_leitura": "peças com texto aguardando a leitura do julgamento",
+          "lido_sem_julgamento": "peças lidas sem tela do SIGA nem ata que diga quem caiu"}
+
+
+def motivo_indeterminado(conn: sqlite3.Connection, certame: str) -> tuple[str, str]:
+    """(código, frase) do que o PNCP e o acervo PROVAM sobre um certame sem família apurável. Não pontua nem conclui nada."""
+    d = consultar(conn, "SELECT estado, situacao, modalidade_id, modalidade, coletado_em FROM pncp_certame_datas "
+                        "WHERE certame=?", (certame,))
+    estado, situacao, mod, mod_nome, visto = d[0] if d else (None,) * 5
+    i = consultar(conn, "SELECT n_itens, n_com_resultado, n_em_andamento, lido_em FROM pncp_certame_itens WHERE certame=?",
+                  (certame,))
+    n, com, andamento, lido = i[0] if i else (None,) * 4
+    quando = lido or visto                  # o que vem dos itens; a situação e o cadastro têm a data deles (`visto`)
+
+    if estado == "ausente":
+        cod, frase, quando = "REMOVIDA_DO_PNCP", "a compra não existe mais no PNCP", visto
+    elif (situacao or "").startswith(("Revogad", "Anulad")):
+        cod, frase, quando = "REVOGADA_OU_ANULADA", f"compra {situacao.lower()}", visto
+    elif n == 0:
+        cod, frase = "SEM_ITENS", "compra publicada sem itens"
+    elif n and not com and not andamento:
+        e = consultar(conn, "SELECT itens_json FROM edital_documento WHERE numero_controle_pncp=?", (certame,))
+        itens = json.loads(e[0][0] or "[]") if e else []
+        nomes = {x.get("situacaoCompraItemNome") for x in itens} if len(itens) == n else set()
+        cod = _DESFECHO_ITEM.get(next(iter(nomes)), "SEM_VENCEDOR") if len(nomes) == 1 else "SEM_VENCEDOR"
+        rotulo = " e ".join(sorted(x.lower() for x in nomes if x)) or "encerrado(s)"
+        frase = f"{n} item(ns) {rotulo}, nenhum com vencedor publicado"
+    elif situacao == "Suspensa":
+        cod, frase, quando = "SUSPENSA", "compra suspensa", visto
+    elif mod in _SEM_DISPUTA:
+        cod, frase = "SEM_DISPUTA", f"contratação direta ({mod_nome}) sem vencedor publicado"
+    elif andamento:
+        cod, frase = "EM_ANDAMENTO", f"{andamento} de {n} item(ns) em andamento"
+    elif com:
+        cod, frase = "RESULTADO_NAO_COLETADO", f"{com} item(ns) com resultado que a base ainda não gravou"
+    else:
+        cod, frase = "NAO_LIDA", "itens da compra ainda não lidos no PNCP"
+    frase = f"{frase[0].upper()}{frase[1:]}" + (f" (PNCP, {str(quando)[:10]})." if quando else ".")
+
+    a = consultar(conn, "SELECT estado, processo, pecas, com_texto FROM certame_autos WHERE certame=?", (certame,))
+    if a:
+        estado_autos, processo, pecas, com_texto = a[0]
+        frase += f" Autos{' ' + processo if processo else ''}: {_AUTOS.get(estado_autos, estado_autos)}"
+        frase += f" ({com_texto} de {pecas} peças com texto)." if pecas else "."
+    return cod, frase
+
+
 def calcular(certame: str, db_path=None) -> dict:
     """Calcula o Índice de Direcionamento do certame (leitura; não persiste).
     Devolve {certame, score 0-100, prioridade, faixa, confianca, familias, drivers, matriz_sv,
@@ -438,6 +494,7 @@ def calcular(certame: str, db_path=None) -> dict:
             "execucao": _f_execucao(conn, certame, ctx),
             "certame_ata": _f_certame_ata(conn, certame),
         }
+        motivo = (None, None) if any(d["apuravel"] for d in familias.values()) else motivo_indeterminado(conn, certame)
     finally:
         conn.close()
 
@@ -464,6 +521,8 @@ def calcular(certame: str, db_path=None) -> dict:
         "score": score,
         "prioridade": round(score * math.log1p(ctx["valor_total"]), 2),
         "faixa": faixa,
+        "motivo": motivo[0],
+        "motivo_texto": motivo[1],
         "confianca": confianca,
         "valor_total": round(ctx["valor_total"], 2),
         "familias": familias,
@@ -479,6 +538,10 @@ def calcular(certame: str, db_path=None) -> dict:
 def garantir_tabela(conn: sqlite3.Connection) -> None:
     """Cria `certame_indice` (aditivo, idempotente — padrão editais/db.py)."""
     conn.execute(DDL_CERTAME_INDICE)
+    colunas = {r[1] for r in conn.execute("PRAGMA table_info(certame_indice)")}
+    for c in ("motivo", "motivo_texto"):
+        if c not in colunas:
+            conn.execute(f"ALTER TABLE certame_indice ADD COLUMN {c} TEXT")
 
 
 # Espelho do schema REAL de `caso` no compliance.db (PRAGMA verificado em 2026-07-19);
@@ -549,10 +612,10 @@ def calcular_e_persistir(certame: str, db_path=None, gravar_caso: bool = True) -
         garantir_tabela(conn)
         conn.execute(
             "INSERT OR REPLACE INTO certame_indice (certame, score, prioridade, faixa, confianca, "
-            "familias_json, drivers_json, gerado_em) VALUES (?,?,?,?,?,?,?,datetime('now'))",
+            "familias_json, drivers_json, motivo, motivo_texto, gerado_em) VALUES (?,?,?,?,?,?,?,?,?,datetime('now'))",
             (r["certame"], r["score"], r["prioridade"], r["faixa"], r["confianca"],
              json.dumps(r["familias"], ensure_ascii=False),
-             json.dumps(r["drivers"], ensure_ascii=False)))
+             json.dumps(r["drivers"], ensure_ascii=False), r["motivo"], r["motivo_texto"]))
         conn.commit()
     finally:
         conn.close()
@@ -572,6 +635,7 @@ def _certames_com_contexto(db_path=None) -> list[str]:
                     "SELECT DISTINCT certame FROM proposta_item",
                     "SELECT DISTINCT numero_controle_pncp FROM clausula_veredito "
                     "WHERE numero_controle_pncp IS NOT NULL",
+                    "SELECT certame FROM certame_julgamento",   # julgamento novo dos autos entra mesmo sem edital
                     "SELECT certame FROM certame_indice"):
             out.update(r[0] for r in consultar(conn, sql) if r[0])
         return sorted(c for c in out if esfera_orgao.no_rj(esfera_orgao.cnpj_do_controle_pncp(c)))

@@ -1655,7 +1655,7 @@ rotinas:
     recursos: [cpu_leve]
     nos: [vm1]
     agenda:
-    - {cron: '30 5 * * 0'}
+    - {cron: '10 6 * * *'}   # 29/12: diário (05h30 é a hora do reinício da VM-1), depois do julgamento_ler (03:40): texto novo lido entra no índice no mesmo dia
     origem: [novo-20261225-indice-certame]
     efeito: {descricao: 'certames recalculados por faixa', log_contem: 'indice_certame: '}
   siconfi_rj:

@@ -459,13 +459,15 @@ def _indice_certame_payload(certame: str, db_path=None) -> dict:
                                "familias": (_json.loads(row["familias_json"])
                                             if row["familias_json"] else {}),
                                "drivers": drivers,
+                               "motivo": row["motivo"] if "motivo" in row.keys() else None,
+                               "motivo_texto": row["motivo_texto"] if "motivo_texto" in row.keys() else None,
                                "matriz_sv": matriz_sv(row["faixa"], row["confianca"] or 0.0,
                                                        len(drivers))},
                     "narrativa": narrativa}
     r = calcular(certame, db_path)
     return {"ok": True, "certame": certame, "fonte": "calculado",
             "indice": {k: r[k] for k in ("score", "prioridade", "faixa", "confianca",
-                                         "familias", "drivers", "matriz_sv")},
+                                         "familias", "drivers", "matriz_sv", "motivo", "motivo_texto")},
             "narrativa": narrativa, "nota": r["_nota"]}
 
 

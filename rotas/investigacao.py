@@ -1036,7 +1036,10 @@ def _api_certames_lista_legado(esfera: str = "prefeitura", limite: int = 600, q:
         # (`pncp_certame_datas`); anulado e revogado continuam na lista, sem valor
         tem_sit = bool(con.execute("SELECT 1 FROM sqlite_master WHERE name='pncp_certame_datas'").fetchone())
         sit = "(SELECT d.situacao FROM pncp_certame_datas d WHERE d.certame = ed.numero_controle_pncp)" if tem_sit else "NULL"
-        sql = (f"SELECT ed.numero_controle_pncp nc, ed.ano, ed.objeto, ed.valor_estimado, {sit} situacao, "
+        # a coluna nasce no primeiro recálculo depois de 29/12/2026
+        tem_motivo = any(x[1] == "motivo_texto" for x in con.execute("PRAGMA table_info(certame_indice)"))
+        motivo = "ci.motivo_texto" if tem_motivo else "NULL"
+        sql = (f"SELECT ed.numero_controle_pncp nc, ed.ano, ed.objeto, ed.valor_estimado, {sit} situacao, {motivo} motivo_texto, "
                "ci.score, ci.faixa, ci.confianca, ci.prioridade, ci.familias_json "
                "FROM edital_documento ed LEFT JOIN certame_indice ci "
                "ON ci.certame = ed.numero_controle_pncp WHERE 1=1")
@@ -1074,7 +1077,7 @@ def _api_certames_lista_legado(esfera: str = "prefeitura", limite: int = 600, q:
                       "situacao": r["situacao"], "analisado": analisado,
                       "score": r["score"] if analisado else None,
                       "faixa": r["faixa"] if analisado else None,
-                      "confianca": r["confianca"], "temas": temas})
+                      "confianca": r["confianca"], "temas": temas, "motivo_texto": r["motivo_texto"]})
     return JSONResponse(content={
         "ok": True, "itens": itens, "esfera": esfera,
         "resumo": {"total": total[0], "analisados": total[1] or 0},
