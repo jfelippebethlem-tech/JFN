@@ -156,6 +156,8 @@ TIPOS["CT"] = {
     "tela": "Contrato", "menu": "Contratos e Convênios", "tbl": "pt1:tblContrato",
     "re": re.compile(r"\b\d{8}\b"), "tabela": "contrato_siafe", "ano": None, "dinheiro": ("valor",),
     "prop_ug": "Cód. Contratante", "prop_numero": "Número Automático", "base": lambda ex: str(int(ex))[2:],
+    # a tela do exercício lista também o contrato antigo ainda vigente (em 2024 havia números 22 e 23): fatia por ano, até 2016
+    "inicio": lambda ex: [f"{a % 100:02d}" for a in range(int(ex), 2015, -1)],
     "cols": {"numero automatico": "numero", "numero da licitacao": "numero_licitacao",
              "numero original": "numero_original", "natureza": "natureza", "objeto": "objeto",
              "cod. contratante": "ug_emitente", "nome contratante": "nome_contratante",
@@ -429,6 +431,16 @@ async def _colher(pg, regex, maxn: int = 20000, tbl: str = TBL) -> tuple[list[st
     return header, linhas
 
 
+def _numeros(linhas: list[list[str]], regex) -> set[str]:
+    return {m.group(0) for r in linhas if (m := regex.search(" ".join(r[:2])))}
+
+
+def nao_voltaram(vistos, achados: set[str], feitas: set[str]) -> list[str]:
+    """Números vistos na leitura geral que nenhuma fatia trouxe (fora os das fatias já colhidas numa passada anterior).
+    28/12/2026: 216500/2025 mostrou o teto de 100 linhas, as fatias voltaram vazias e saiu «ok, 0 contratos»."""
+    return sorted(n for n in vistos if n not in achados and not any(n.startswith(p) for p in feitas))
+
+
 def _fatia_casa(linhas: list[list[str]], prefixo: str, regex) -> bool:
     """As linhas de uma fatia têm de começar com o prefixo filtrado — senão o filtro de Número não aplicou e a
     página veio sem filtro. Vazio é aceitável (fim da série de números)."""
@@ -562,8 +574,9 @@ def _passou(ate: str | None) -> bool:
 
 
 async def _colher_fatiado(pg, t: dict, exercicio: int, tipo: str, ate: str | None = None,
-                          ug_ckpt: str = "", a_partir: str | None = None) -> dict:
-    """Linha 1 do filtro = Número começa com <prefixo>; fatia capada subdivide. Ingesta fatia a fatia."""
+                          ug_ckpt: str = "", a_partir: str | None = None, vistos: frozenset = frozenset()) -> dict:
+    """Linha 1 do filtro = Número começa com <prefixo>; fatia capada subdivide. Ingesta fatia a fatia. `vistos` = números que a
+    leitura sem fatiar já mostrou: todos têm de voltar nas fatias, senão alguma veio vazia sem erro e o resultado não vale."""
     from compliance_agent import siafe_ob_orcamentaria as S
     from compliance_agent.siafe_adf import AdfSync
     adf = AdfSync(pg)
@@ -576,7 +589,9 @@ async def _colher_fatiado(pg, t: dict, exercicio: int, tipo: str, ate: str | Non
     base = t["base"](exercicio) if t.get("base") else f"{exercicio}{tipo}"
     ckp = _REPO / "data" / "sei_cache" / f"siafe_doc_{tipo}_{ug_ckpt}_{exercicio}.json"
     feitas = set(json.loads(ckp.read_text())) if ckp.exists() else set()
-    inicio = prefixos_incrementais(base, a_partir) if a_partir else [f"{base}{d}" for d in range(10)]
+    inicio = (prefixos_incrementais(base, a_partir) if a_partir else
+              t["inicio"](exercicio) if t.get("inicio") else [f"{base}{d}" for d in range(10)])
+    achados: set[str] = set()
     work, fatias, total, capadas = inicio, {}, 0, []
     while work:
         if _passou(ate):               # para ENTRE fatias e sai pelo `finally` com logout: nunca no meio
@@ -598,6 +613,7 @@ async def _colher_fatiado(pg, t: dict, exercicio: int, tipo: str, ate: str | Non
         if len(linhas) >= _plato(tipo):
             capadas.append(pref)               # profundidade máxima e ainda no teto: declarar, não esconder
         fatias[pref] = len(linhas)
+        achados |= _numeros(linhas, t["re"])
         total += ingerir(exercicio, header, linhas, tipo=tipo).get("ingeridas", 0)
         if ug_ckpt:
             registrar_fatia(tipo, ug_ckpt, exercicio, pref, len(linhas))
@@ -605,6 +621,9 @@ async def _colher_fatiado(pg, t: dict, exercicio: int, tipo: str, ate: str | Non
             feitas.add(pref)
             ckp.parent.mkdir(parents=True, exist_ok=True)
             ckp.write_text(json.dumps(sorted(feitas)))
+    if sumiram := nao_voltaram(vistos, achados, feitas):
+        return {"ok": False, "etapa": "fatias_incompletas", "faltam": len(sumiram), "exemplos": sumiram[:5], "fatias": fatias,
+                "ingeridas": total}
     ckp.unlink(missing_ok=True)        # UG fechou: a próxima passada começa limpa
     return {"ok": True, "fatias": fatias, "ingeridas": total, "capadas": capadas, "retomadas": len(feitas)}
 
@@ -638,7 +657,8 @@ async def coletar_ug(ug: str, exercicio: int, tipo: str = "NE", ate: str | None 
                 return {**r, "tipo": tipo, "ug": ug, "exercicio": exercicio, "colhidas": len(linhas),
                         "limite": lim, "capou": False}
             # TETO DO SERVIDOR: desmarcar o limite não basta (166100/2025 parou em 1.000 de novo). Fatiar.
-            fat = await _colher_fatiado(pg, t, exercicio, tipo, ate, ug_ckpt=ug, a_partir=a_partir)
+            fat = await _colher_fatiado(pg, t, exercicio, tipo, ate, ug_ckpt=ug, a_partir=a_partir,
+                                         vistos=frozenset(_numeros(linhas, t["re"])))
         finally:
             await S._encerrar(pg, ctx)
     return {**fat, "tipo": tipo, "ug": ug, "exercicio": exercicio, "limite": lim, "fatiado": True,

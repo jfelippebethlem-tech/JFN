@@ -50,3 +50,17 @@ def test_fatia_de_contrato_no_teto_fica_registrada(tmp_path):
     D.registrar_fatia("NL", "294200", 2025, "2025NL0", 100, db=db)
     con = sqlite3.connect(db)
     assert dict(con.execute("SELECT tipo, no_teto FROM siafe_documento_fatia")) == {"CT": 1, "NL": 0}
+
+
+def test_contrato_antigo_ainda_vigente_entra_nas_fatias():
+    """28/12/2026: fatiando só os números do próprio ano, a UG grande perdia os contratos dos anos anteriores."""
+    from compliance_agent import siafe_documento as D
+    ini = D.TIPOS["CT"]["inicio"](2025)
+    assert ini[:3] == ["25", "24", "23"] and ini[-1] == "16"
+    assert D._subdividir("24", 60, 2, D._PLATO_CT)[0] == "240"
+
+
+def test_numero_visto_que_nenhuma_fatia_trouxe_reprova_a_ug():
+    from compliance_agent import siafe_documento as D
+    assert D.nao_voltaram({"24000001", "25000002"}, set(), set()) == ["24000001", "25000002"]
+    assert D.nao_voltaram({"24000001", "25000002"}, {"25000002"}, {"240"}) == []
