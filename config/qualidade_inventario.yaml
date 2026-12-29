@@ -276,6 +276,8 @@ dados_painel:
   data/governo_couto_suspeitas.json: {gerador: compliance_agent/governo_couto_regras.py, rota: /api/governo_couto}
   data/teto_orgaos.json: {gerador: compliance_agent/teto_orgaos.py, rota: /api/teto}
   data/bolsas_universidades.json: {gerador: compliance_agent/bolsas_universidades.py, rota: /api/universidades/bolsas}
+  data/credor_sem_beneficiario.json: {gerador: compliance_agent/credor_sem_beneficiario.py, rota: /api/credor_sem_beneficiario}
+  data/cache/comissionados_candidatos_resumo.json: {gerador: compliance_agent/pcrj/comissionados_gestao.py, rota: /api/pcrj/comissionados_candidatos}
   data/pericia_contabil_resumo.json: {gerador: compliance_agent/pericia_contabil_rotina.py, rota: /api/pericia_contabil}
   data/cge_confronto.json: {gerador: compliance_agent/cge_confronto.py, rota: /api/cge_confronto}
   data/lentes_estado.json: {gerador: tools/lentes_materializar.py, rota: /api/lentes}
@@ -646,6 +648,7 @@ rotas:
   "/api/pncp/conluio": {classe: afirma, afirma: "Conluio a partir dos RESULTADOS estruturados do PNCP (vencedor homologado por item): CAPTURA (1 fornecedor domina o órgão) e RODÍZIO DE VENCEDORES (poucos se re…", fonte: "compliance_agent.collectors.pncp_resultados; compliance.db"}
   "/api/pessoa/ficha": {classe: afirma, afirma: "Ficha de pessoa: junta pelo nome os registros INTEIROS das abas Poder, Sócio na folha, Sócio oculto e Agente público, com o selo de identidade e o CPF mascarado de cada fonte; fonte que falha = INDISPONÍVEL.", fonte: "rotas.pessoa (caches das abas)"}
   "/api/teto": {classe: afirma, afirma: "Quem recebeu acima do teto do STF por órgão, classe e pessoa; o excedente repartido em fora do limite por lei, a conferir, indício e sem composição (INDISPONÍVEL).", fonte: "compliance_agent.teto_orgaos; registros_folha; folha_verbas"}
+  "/api/credor_sem_beneficiario": {classe: afirma, afirma: "Pago a credor genérico: processos em que nenhuma peça lida mostra quem recebeu (indício) e os ainda não lidos (INDISPONÍVEL), por unidade gestora.", fonte: "compliance_agent.credor_sem_beneficiario; ob_orcamentaria_siafe; árvore dos processos do SEI-RJ"}
   "/api/universidades/bolsas": {classe: afirma, afirma: "Bolsas, auxílios e salários pagos por UERJ, UENF e FAPERJ, por ano e programa (OB paga a credor genérico); quem recebeu e por quanto tempo = INDISPONÍVEL.", fonte: "compliance_agent.bolsas_universidades; ob_orcamentaria_siafe"}
   "/api/ug/ficha": {classe: afirma, afirma: "Ficha de UG: OB paga do SIAFE por exercício (a terceiros, régua do catálogo de UGs; código interno à parte), janela da base, todos os credores (CPF mascarado) e as perícias da UG; sem OB = INDISPONÍVEL.", fonte: "rotas.ug; ob_orcamentaria_siafe; pericia_fornecedor"}
   "/api/pago": {classe: afirma, afirma: "Quanto um órgão pagou e/ou quanto uma empresa recebeu no ano: OB paga do SIAFE a terceiros (régua _ob_paga), com os 15 maiores órgãos e credores, CPF mascarado; sem OB = INDISPONÍVEL, órgão não achado = 404.", fonte: "rotas.ug; ob_orcamentaria_siafe"}
