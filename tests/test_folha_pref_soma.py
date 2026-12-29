@@ -72,3 +72,35 @@ def test_bpc_no_banco_nao_esconde_o_bolsa_familia_que_falta(tmp_path, monkeypatc
     monkeypatch.setattr(B, "_filtrar_zip", lambda p, b, alvo, ym: [("A", "A", b, "RIO", "RJ", "1", "1", ym)])
     B.coletar("202609")
     assert sorted(con.execute("SELECT beneficio FROM pcrj_beneficio")) == [("BPC",), ("Bolsa Família",)]   # o BPC falhou e ficou
+
+
+def test_reler_o_mes_atualiza_no_lugar(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+
+    base, corpo = tmp_path / "p.db", []
+    con = sqlite3.connect(base)
+    con.executescript(F._SCHEMA)
+    con.executemany("INSERT INTO pcrj_folha_pref (nome_norm,nome,matricula,sigla_ua,tipo_folha,remun_bruta,competencia) VALUES (?,?,?,?,?,?,?)",
+                    [("A", "A", "1", "X", "NORMAL", "10,00", "202611"), ("SAIU", "SAIU", "9", "X", "NORMAL", "5,00", "202611"),
+                     ("A", "A", "1", "X", "NORMAL", "7,00", "202610")])
+    con.commit()
+
+    class Resposta:
+        def raise_for_status(self):
+            pass
+
+        def iter_bytes(self, n):
+            yield corpo[-1].encode("latin-1")
+
+    @contextmanager
+    def stream(*a, **k):
+        yield Resposta()
+
+    monkeypatch.setattr(F.httpx, "stream", stream)
+    monkeypatch.setattr(F._db, "inicializar", lambda *a: None)
+    monkeypatch.setattr(F._db, "conectar", lambda *a: sqlite3.connect(base))
+    corpo.append("NOME;MATRICULA;SIGLA_UA;TIPO_FOLHA;REMUNERACAO;DESC EXCEDENTE TETO\nA;1;X;NORMAL;10,00;2,00\nA;1;X;FERIAS;4,00;0\nB;2;X;NORMAL;1,00;0\n")
+    assert F.coletar("202611")["servidores"] == 2
+    assert con.execute("SELECT matricula, remun_bruta, desc_teto FROM pcrj_folha_pref WHERE competencia='202611' ORDER BY 1").fetchall() \
+        == [("1", "14,00", 2.0), ("2", "1,00", 0.0)]
+    assert con.execute("SELECT remun_bruta, desc_teto FROM pcrj_folha_pref WHERE competencia='202610'").fetchall() == [("7,00", None)]

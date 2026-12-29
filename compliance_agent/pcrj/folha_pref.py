@@ -117,12 +117,17 @@ def coletar(ym: str = "202605") -> dict:
         linhas = juntar(csv.reader(buf, delimiter=";"))
         if not linhas:
             raise ValueError("csv vazio")
-        con.execute("DELETE FROM pcrj_folha_pref WHERE competencia=?", (ym,))
+        # Atualiza no lugar e na ordem da chave: apagar e regravar o mês mexia em três índices espalhados por 5 GB e passava de
+        # 12 min por mês. O nome fica de fora do UPDATE (é indexado, e a mesma matrícula no mesmo mês é a mesma pessoa).
+        con.execute("PRAGMA cache_size=-262144")
         con.executemany(
             "INSERT INTO pcrj_folha_pref (nome_norm,nome,matricula,sigla_ua,orgao,tipo_folha,remun_bruta,competencia,"
-            "coletado_em,desc_teto,folhas) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "coletado_em,desc_teto,folhas) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(matricula,sigla_ua,competencia) DO UPDATE SET "
+            "orgao=excluded.orgao, tipo_folha=excluded.tipo_folha, remun_bruta=excluded.remun_bruta, "
+            "coletado_em=excluded.coletado_em, desc_teto=excluded.desc_teto, folhas=excluded.folhas",
             [(normalizar(x["nome"]), x["nome"], m, ua, decodificar(ua), x["tipo"], _ptbr(x["bruto"]), ym, agora, x["desc_teto"], x["folhas"])
-             for (m, ua), x in linhas.items()])
+             for (m, ua), x in sorted(linhas.items())])
+        con.execute("DELETE FROM pcrj_folha_pref WHERE competencia=? AND coletado_em<>?", (ym, agora))      # saiu do arquivo
         con.commit()
     except Exception as e:  # noqa: BLE001
         con.close()
