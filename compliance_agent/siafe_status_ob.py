@@ -23,6 +23,7 @@ fora da janela do diário, para no 1º login que falha — repetir login só som
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import sqlite3
 import time
@@ -216,12 +217,12 @@ def _falha_de_login(r: dict) -> bool:
 
 
 async def _recoletar_dias(dias: list[dict], prazo: float | None = None, db=None, _coletar_dia=None,
-                          _relogio=time.time, batimento=None) -> dict:
+                          _relogio=time.time, batimento=None, _dormir=asyncio.sleep) -> dict:
     from playwright.async_api import Error as PWError
     if _coletar_dia is None:
         from compliance_agent import siafe_ob_orcamentaria as M
         _coletar_dia = M.coletar_por_data
-    from tools.siafe_recoletar_dias import marcar_se_provado
+    from tools.siafe_recoletar_dias import ESPERA_SESSAO_CAIDA_S, marcar_se_provado
     feitos, parou, sem_acesso = [], None, set()
     leu, nav = set(), Counter()          # exercícios lidos nesta passada; `login_nav` seguidos em cada um
     for d in dias:
@@ -239,12 +240,14 @@ async def _recoletar_dias(dias: list[dict], prazo: float | None = None, db=None,
             antes = _foto(con, ex, d["data"], todas=cons)
         finally:
             con.close()
+        caiu = False
         try:
             r = await _coletar_dia(ex, d["data"])
         except TimeoutError as e:       # browser ocupado por outra coleta: o dia volta na próxima passada
             r = {"ok": False, "erro": "navegador_ocupado", "detail": str(e)[:120]}
         except (PWError, OSError, RuntimeError, ValueError, KeyError, sqlite3.OperationalError) as e:  # tela que não abriu ou banco ocupado num dia não derruba os outros (fica registrado)
             r = {"ok": False, "erro": f"tela:{type(e).__name__}", "detail": str(e)[:200]}
+            caiu = isinstance(e, PWError)
         if not r.get("ok"):
             feitos.append({"data": d["data"], "exercicio": ex, "ok": False, "erro": r.get("erro") or r.get("etapa")})
             # 'login_nav' = entrou e não chegou à tela DAQUELE exercício. Em 18/12/2026 um dia de 2024 no topo da fila parou
@@ -261,6 +264,13 @@ async def _recoletar_dias(dias: list[dict], prazo: float | None = None, db=None,
             if _falha_de_login(r) or r.get("erro") == "navegador_ocupado":
                 parou = feitos[-1]["erro"]
                 break
+            # 29/12/2026: a tela caiu num dia e os logins dos dois seguintes, e o da GD, falharam: a sessão que caiu segue aberta
+            # no servidor. Espera-se que ela vença; sem tempo para isso, a passada para aqui.
+            if caiu and d is not dias[-1]:
+                if prazo is not None and _relogio() + ESPERA_SESSAO_CAIDA_S >= prazo:
+                    feitos.append({"data": dias[len(feitos)]["data"], "exercicio": ex, "pulado": "prazo"})
+                    break
+                await _dormir(ESPERA_SESSAO_CAIDA_S)
             continue                     # sem registro: falha não conta como "sem mudança"
         leu.add(ex)
         nav[ex] = 0
@@ -299,7 +309,6 @@ def rodar(exercicios=(2026, 2025, 2024), minutos: int = 80, max_dias: int = 12, 
           _recoletar=None) -> dict:
     """Uma passada com orçamento: lock do runner (o mesmo do diário/dreno), fora da janela do diário, fila de
     vários exercícios. Grava o resultado em `ESTADO` sempre (é o efeito que o despachante confere)."""
-    import asyncio
     import json
     agora = agora or datetime.now()
     res: dict

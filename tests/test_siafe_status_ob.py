@@ -266,3 +266,27 @@ def test_clique_perdido_num_dia_nao_tira_o_exercicio_que_acabou_de_abrir(tmp_pat
     falham |= {"04/09/2026"}                                  # duas seguidas: aí o exercício saiu do ar
     r = asyncio.run(S._recoletar_dias(dias, db=db, _coletar_dia=coletar))
     assert r["relidos"] == 2 and [x["data"] for x in r["dias"] if x.get("pulado")] == ["05/09/2026", "06/09/2026", "07/09/2026"]
+
+
+def test_tela_que_caiu_espera_a_sessao_vencer_ou_deixa_para_a_proxima(tmp_path):
+    """29/12/2026: a tela caiu em 11/12 e os logins dos dois dias seguintes, e o da GD, falharam com a sessão velha aberta."""
+    from playwright.async_api import TimeoutError as PWTimeout
+
+    from tools.siafe_recoletar_dias import ESPERA_SESSAO_CAIDA_S
+    db, esperas, vistos = tmp_path / "c.db", [], []
+    _base(db)
+    dias = [{"data": "11/12/2026", "exercicio": 2026}, {"data": "24/11/2026", "exercicio": 2026}]
+
+    async def cai(ex, dia):
+        vistos.append(dia)
+        if len(vistos) == 1:
+            raise PWTimeout("Timeout 30000ms")
+        return {"ok": True}
+
+    async def dormir(s):
+        esperas.append(s)
+    r = asyncio.run(S._recoletar_dias(dias, db=db, _coletar_dia=cai, _dormir=dormir))
+    assert esperas == [ESPERA_SESSAO_CAIDA_S] and len(vistos) == 2 and r["dias"][1]["ok"]
+    vistos.clear(); esperas.clear()                  # sem tempo para esperar: não tenta outro login
+    r = asyncio.run(S._recoletar_dias(dias, prazo=500.0, db=db, _coletar_dia=cai, _dormir=dormir, _relogio=lambda: 100.0))
+    assert len(vistos) == 1 and not esperas and r["dias"][-1] == {"data": "24/11/2026", "exercicio": 2026, "pulado": "prazo"}

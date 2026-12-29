@@ -74,3 +74,14 @@ def test_pos_coleta_desligavel_e_erro_de_uma_etapa_nao_derruba_a_outra(monkeypat
     r = asyncio.run(R.pos_coleta(2026, _status=quebra, _gd=gd, _lacunas=_sem_lacuna))
     assert r["status"]["ok"] is False and "TimeoutError" in r["status"]["erro"]
     assert r["gd"] == {"ok": True, "ugs": []}
+
+
+def test_gd_nao_tenta_login_com_a_sessao_que_acabou_de_cair(monkeypatch):
+    async def status(*a):
+        return {"ok": True, "dias": [{"ok": True}, {"ok": False, "erro": "tela:TimeoutError"}, {"pulado": "prazo"}]}
+
+    async def gd(*a):
+        raise AssertionError("não devia entrar")
+    monkeypatch.delenv("JFN_SIAFE_POS_DIARIO", raising=False)
+    r = asyncio.run(R.pos_coleta(2026, _status=status, _gd=gd, _lacunas=_sem_lacuna))
+    assert "sessão" in r["gd"]["pulado"]

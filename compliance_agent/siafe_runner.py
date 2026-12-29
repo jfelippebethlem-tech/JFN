@@ -333,6 +333,11 @@ async def pos_coleta(ano: int, minutos: int = POS_MINUTOS, _status=None, _gd=Non
                         ("status", lambda: _status(ano, POS_MAX_DIAS, prazo)),
                         ("gd", lambda: _gd(ano, POS_MAX_UGS_GD, ate))):
         refresh_lock()
+        # 29/12/2026: a sessão que caiu no status ainda prende o acesso; a GD em seguida só somava login recusado
+        ultimo = next((x for x in reversed((saida.get("status") or {}).get("dias") or []) if "pulado" not in x), {})
+        if nome == "gd" and str(ultimo.get("erro") or "").startswith(("tela:TimeoutError", "tela:Error", "login")):
+            saida[nome] = {"ok": True, "pulado": "sessão do SIAFE caiu no status: fica para a próxima passada"}
+            continue
         try:
             saida[nome] = await etapa()
         except (TimeoutError, OSError, ValueError, sqlite3.Error, PwError) as e:
