@@ -377,6 +377,16 @@ def _liberar_senha() -> None:
 _TRAVA_AVISO = Path(__file__).resolve().parent.parent / "data" / "siafe_aviso_sefaz.json"
 _TRAVA_AVISO_PADRAO = _TRAVA_AVISO
 AVISO_HORAS = 1.0
+# 29/12/2026: aviso às 13h03, 19h20 e 20h35, o último no primeiro login depois de 75 min parado. Aviso que volta em menos de
+# AVISO_REPETE_H dobra a espera, até AVISO_TETO_H.
+AVISO_REPETE_H, AVISO_TETO_H = 12.0, 8.0
+
+
+def _horas_do_aviso() -> float:
+    try:
+        return max(AVISO_HORAS, min(AVISO_TETO_H, float(json.loads(_TRAVA_AVISO.read_text(encoding="utf-8"))["horas"])))
+    except (OSError, ValueError, KeyError, TypeError):
+        return AVISO_HORAS
 
 
 def _espera_do_aviso(agora: float | None = None) -> float:
@@ -387,14 +397,16 @@ def _espera_do_aviso(agora: float | None = None) -> float:
         desde = _TRAVA_AVISO.stat().st_mtime
     except OSError:
         return 0.0
-    return max(0.0, desde + AVISO_HORAS * 3600 - (time.time() if agora is None else agora))
+    return max(0.0, desde + _horas_do_aviso() * 3600 - (time.time() if agora is None else agora))
 
 
 def _registrar_aviso() -> None:
     if os.environ.get("PYTEST_CURRENT_TEST") and _TRAVA_AVISO == _TRAVA_AVISO_PADRAO:
         return
     try:
-        _TRAVA_AVISO.write_text(json.dumps({"desde": time.strftime("%F %T")}), encoding="utf-8")
+        repetido = _TRAVA_AVISO.exists() and time.time() - _TRAVA_AVISO.stat().st_mtime < AVISO_REPETE_H * 3600
+        horas = min(AVISO_TETO_H, 2 * _horas_do_aviso()) if repetido else AVISO_HORAS
+        _TRAVA_AVISO.write_text(json.dumps({"desde": time.strftime("%F %T"), "horas": horas}), encoding="utf-8")
     except OSError as exc:
         logger.warning("aviso da SEFAZ não carimbado: %s", exc)
 
@@ -444,7 +456,7 @@ async def _login(pg, exercicio: int):
     p = (os.environ.get(f"SIAFE{_sis}_PASS") or os.environ.get("SIAFE_PASS") or "").strip()
     if (falta := _espera_do_aviso()) > 0:
         return {"ok": False, "erro": "aviso_sefaz", "nao_tentei": True,
-                "detail": f"Não tentei: o SIAFE mostrou o aviso da SEFAZ há menos de 1 h; livre em {falta / 60:.0f} min."}
+                "detail": f"Não tentei: o SIAFE mostrou o aviso da SEFAZ há pouco; livre em {falta / 60:.0f} min."}
     trava = _trava_ativa()
     if trava and u and p and _senha_bloqueada(u, p):
         return {**_ERRO_SENHA_INCORRETA, "nao_tentei": True,

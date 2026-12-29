@@ -175,6 +175,24 @@ def test_aviso_da_sefaz_para_e_trava_as_outras_rotinas_por_uma_hora(monkeypatch,
     assert S._espera_do_aviso(desde + 3599) > 0 and S._espera_do_aviso(desde + 3601) == 0
 
 
+def test_aviso_que_volta_no_mesmo_dia_dobra_a_espera_ate_o_teto(monkeypatch, tmp_path):
+    import os
+    import time
+    f = tmp_path / "aviso.json"
+    monkeypatch.setattr(S, "_TRAVA_AVISO", f)
+    horas = []
+    for _ in range(5):
+        S._registrar_aviso()
+        horas.append(round(S._espera_do_aviso() / 3600))
+    assert horas == [1, 2, 4, 8, 8]
+    ontem = time.time() - 13 * 3600
+    os.utime(f, (ontem, ontem))
+    S._registrar_aviso()
+    assert round(S._espera_do_aviso() / 3600) == 1                               # aviso isolado volta a 1 h
+    f.write_text("estragado")
+    assert round(S._espera_do_aviso() / 3600) == 1
+
+
 def test_login_que_falhou_segura_o_seguinte_por_4_minutos_e_o_que_entrou_libera(monkeypatch, tmp_path):
     monkeypatch.setattr(S, "_CARIMBO_FALHA", tmp_path / "falhou.json")
     monkeypatch.setattr("compliance_agent.envfile.carregar_env", lambda: None)
