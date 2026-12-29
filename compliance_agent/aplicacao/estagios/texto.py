@@ -49,7 +49,7 @@ import sys
 import time
 from pathlib import Path
 
-from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, Estagio
+from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, Estagio, ForaDeAlcance
 from compliance_agent.aplicacao.estagios import arvore as A
 from compliance_agent.dominio import documento_id as DI
 from compliance_agent.dominio import processo_id as PI
@@ -512,7 +512,7 @@ def _paginas_html(arq: Path) -> list[dict]:
     if corpo[:4] in (b"PK\x03\x04", b"\xd0\xcf\x11\xe0"):
         from compliance_agent.sei.office_texto import com_senha, texto_de_office
         if com_senha(corpo):
-            raise ErroPermanente(f"{arq.name}: arquivo do Office com senha; só abre com a senha de quem o emitiu")
+            raise ForaDeAlcance(f"{arq.name}: arquivo do Office com senha; só abre com a senha de quem o emitiu")
         t = texto_de_office(corpo, maximo=MAX_OFFICE)
         if not t.strip():        # nunca «página em branco»: foi assim que mais de 200 pacotes sumiram sem alarme
             raise ErroPermanente(f"{arq.name}: arquivo do Office de {len(corpo)} bytes sem texto legível"
@@ -570,7 +570,7 @@ def extrair(pdf: Path) -> dict:
         paginas = []
         with doc:
             if doc.needs_pass:        # tentar 5 vezes não abre: 7 contas da Light e da Claro (25/12/2026)
-                raise ErroPermanente(f"{pdf.name}: PDF com senha; só abre com a senha de quem o emitiu")
+                raise ForaDeAlcance(f"{pdf.name}: PDF com senha; só abre com a senha de quem o emitiu")
             for i in range(doc.page_count):
                 pg = doc.load_page(i)
                 t = pg.get_text("text") or ""
