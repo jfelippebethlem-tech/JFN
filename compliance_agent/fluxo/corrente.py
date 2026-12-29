@@ -18,6 +18,7 @@ import fcntl
 import json
 import multiprocessing
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -39,6 +40,28 @@ LOTE_LONGO = 3                                        # quem espera atrás de um
 LOTE_ARQUIVAR = 100                                   # a maioria já está guardada e fecha de uma vez (`arquivar_guardados`)
 RENOVAR_S = 60.0
 ALEM_DO_FIM_S = 2700.0     # até quando os outros trabalhadores seguem enquanto um termina o documento longo
+
+
+class Codigo:
+    """O código da árvore mudou desde que este trabalhador abriu? 29/12/2026: correntes de até 3 h seguiam com o leitor antigo
+    na memória depois da publicação, e o PDF que o novo lê voltou à quarentena."""
+
+    def __init__(self, cada_s: float = 60.0):
+        self.cada_s, self.visto, self.inicial = cada_s, time.time(), self.atual()
+
+    @staticmethod
+    def atual() -> str | None:
+        try:
+            r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return r.stdout.strip() or None
+
+    def mudou(self) -> bool:
+        if self.inicial is None or time.time() - self.visto < self.cada_s:
+            return False
+        self.visto = time.time()
+        return self.atual() not in (None, self.inicial)
 
 
 def _colega_no_longo(turma, eu: int, ate: float) -> bool:
@@ -141,11 +164,14 @@ def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None
     (`estagios.arquivar_pacote`); `max_pacotes` encerra depois de tantos (ensaio)."""
     conta: dict[str, int] = {}
     recursos = estagio_de(tipo).recursos          # TODOS: a conferência do OCR pede dois e, só com o 1º, a reserva vinha vazia
-    con = fila.conectar(dsn, esquema)
+    con, codigo = fila.conectar(dsn, esquema), Codigo()
     try:
         while (no_prazo := time.time() < ate) or _colega_no_longo(turma, eu, ate):
             if sinal is not None:
                 sinal.value = time.time()
+            if codigo.mudou():
+                conta["codigo_novo"] = 1
+                break
             if contido(con, no):
                 conta["espera"] = conta.get("espera", 0) + 1
                 time.sleep(esperar_s)

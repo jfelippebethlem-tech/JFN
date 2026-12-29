@@ -33,6 +33,24 @@ def test_corrente_conclui_confere_e_separa_o_que_falha(pg, esquema_tmp, tmp_path
 
 
 @precisa_pg
+def test_codigo_novo_encerra_antes_do_proximo_documento(esquema_tmp, monkeypatch):  # noqa: F811
+    con = fila.conectar(DSN, esquema_tmp)
+    con.execute("INSERT INTO liberacao(estagio) VALUES ('E4') ON CONFLICT DO NOTHING")
+    fila.enfileirar(con, "texto", "texto:novo|y|z", {"estagio": "E4"}, recursos=["cpu_leve"])
+    monkeypatch.setattr(C.Codigo, "mudou", lambda self: True)
+    assert C.trabalhar("texto", "vm9", time.time() + 5, dsn=DSN, esquema=esquema_tmp) == {"codigo_novo": 1}
+    assert fila.estado_de(con, "texto:novo|y|z") == "fila"
+    con.execute("DELETE FROM jobs WHERE chave = 'texto:novo|y|z'")
+
+
+def test_codigo_so_conta_como_mudado_com_outra_versao_conhecida(monkeypatch):
+    versoes = iter(["a", "a", None, "b"])
+    monkeypatch.setattr(C.Codigo, "atual", staticmethod(lambda: next(versoes)))
+    c = C.Codigo(cada_s=0)
+    assert [c.mudou(), c.mudou(), c.mudou()] == [False, False, True]
+
+
+@precisa_pg
 def test_no_contido_espera_sem_reservar(esquema_tmp):  # noqa: F811
     con = fila.conectar(DSN, esquema_tmp)
     con.execute("INSERT INTO nos(no, psi, heartbeat_em) VALUES ('itcampo', '{\"estado\": \"contido\"}', now())")
