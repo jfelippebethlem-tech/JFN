@@ -211,7 +211,7 @@ def api_pcrj_doe_concentracao(min_atas: int = 2, min_valor: float = 100_000.0):
         out = concentracao_vencedor(min_atas=int(min_atas), min_valor=float(min_valor))
         out["explicacao"] = ("Vencedor recorrente de atas de registro de preços no D.O. do "
                              "Município (fonte OCR). Cobertura = matérias já colhidas pelo doweb; "
-                             "INDISPONÍVEL ≠ 0 — a cobertura cresce com o harvest do Diário.")
+                             "INDISPONÍVEL ≠ 0 — a cobertura cresce com a coleta do Diário Oficial.")
         return JSONResponse(_cache_put(ck, out))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "erro": str(exc)}, status_code=500)

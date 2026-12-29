@@ -1051,7 +1051,7 @@ def _api_certames_lista_legado(esfera: str = "prefeitura", limite: int = 600, q:
         "ok": True, "itens": itens, "esfera": esfera,
         "resumo": {"total": total[0], "analisados": total[1] or 0},
         "ressalva": "Índice determinístico e auditável (indício ≠ acusação). Certame sem família "
-                    "analisável = INDISPONÍVEL, não zero; a cobertura cresce com o enxame."})
+                    "analisável = INDISPONÍVEL, não zero; a cobertura cresce à medida que os editais são lidos."})
 
 
 @router.get("/api/pncp/conluio")

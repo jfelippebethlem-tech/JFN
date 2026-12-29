@@ -184,7 +184,7 @@ def render_processo_ctx(out: dict) -> dict:
                 f"{len(cob.get('detectores_rodados') or [])} rodadas) — não é ausência de "
                 f"irregularidade, é ausência de dado:</p><ul>{itens}</ul>"
                 + (f"<p class='nota'>… e mais {len(na) - 12}.</p>" if len(na) > 12 else ""))
-    hon += (f"<p class='nota'>Cobertura: captura íntegra = <b>{cob.get('captura_integra')}</b> · "
+    hon += (f"<p class='nota'>Cobertura: captura íntegra = <b>{ {True: 'sim', False: 'não'}.get(cob.get('captura_integra'), 'INDISPONÍVEL') }</b> · "
             f"{len(cob.get('detectores_rodados') or [])} régua(s) rodada(s) · "
             f"{len(na)} sem condição de avaliar · motores com falha: "
             f"{_h.escape('; '.join(cob.get('indisponiveis') or []) or 'nenhum')[:400]}. "

@@ -88,7 +88,7 @@ def _secao_unidades(un: dict, top_n: int = 25) -> dict:
     if not un.get("n_unidades"):
         return {"titulo": "Ranking por unidade/secretaria",
                 "html": "<p>Sem unidade com certames indexados suficientes — INDISPONÍVEL ≠ 0 "
-                        "(a cobertura por unidade cresce com o avanço do PNCP/enxame).</p>"}
+                        "(a cobertura por unidade cresce com a coleta do PNCP e a leitura dos editais).</p>"}
     linhas = ["<p>Granularidade por unidade (o CNPJ guarda-chuva do Estado/Município esconde a "
               f"secretaria real). {un['n_unidades']} unidades; mediana dos pares {un['mediana_pares']}.</p>",
               "<table class='tabela'><tr><th>#</th><th>Unidade</th><th>Certames</th>"
