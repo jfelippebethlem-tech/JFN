@@ -17,6 +17,19 @@ Fontes: docs/APRENDIZADOS-SESSAO-2026-06-07.md (matriz de abordagens SIAFE).
 """
 from __future__ import annotations
 
+import functools
+
+
+def numa_sessao(f):
+    """A passada inteira num login só (`siafe_ob_orcamentaria.sessao_unica`): cada coleta abre a sua janela."""
+    @functools.wraps(f)
+    async def dentro(*a, **k):
+        from compliance_agent import siafe_ob_orcamentaria as M
+        async with M.sessao_unica():
+            return await f(*a, **k)
+    return dentro
+
+
 # JS que retorna True só quando o ADF terminou o PPR e está sincronizado com o servidor.
 SYNC_JS = (
     "() => (typeof AdfPage !== 'undefined' "

@@ -16,6 +16,7 @@ import re
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
+from compliance_agent.siafe_adf import numa_sessao
 
 _REPO = Path(__file__).resolve().parents[1]
 _DB = _REPO / "data" / "compliance.db"
@@ -72,6 +73,7 @@ def fila_gd(exercicio: int, db=None, max_ugs: int = 2, agora: datetime | None = 
     return [u for u in ugs if not (cob.get(u, (0, ""))[0] and cob[u][1] >= limite)][:max_ugs]
 
 
+@numa_sessao
 async def coletar_fila(exercicio: int, max_ugs: int = 2, ate: str | None = None, db=None,
                        _coletar=None, _fila=None, batimento=None) -> dict:
     """Uma passada da fila da GD NO PROCESSO CHAMADOR (quem chama já segura o lock do `siafe_runner`; o

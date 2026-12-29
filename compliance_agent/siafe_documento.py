@@ -633,13 +633,10 @@ async def coletar_ug(ug: str, exercicio: int, tipo: str = "NE", ate: str | None 
     """Uma UG inteira; com `a_partir` (último número já colhido de uma UG completa) só os números acima —
     a passada INCREMENTAL do exercício corrente, que não relê o que não muda."""
     t = TIPOS[tipo]
-    from playwright.async_api import async_playwright
     from compliance_agent import siafe_ob_orcamentaria as S
-    from compliance_agent.recursos import browser_lock_async
     # o MESMO lock de navegador do coletor da OB e do dreno: o lock do siafe_runner sozinho não os segura,
     # e duas sessões na mesma conta derrubam uma à outra (sessão única por IP).
-    async with browser_lock_async(nome="siafe", espera_max=900), async_playwright() as pw:
-        ctx, pg = await S._novo_browser(pw, headless=True)
+    async with S.navegador() as (ctx, pg):
         try:
             lg = await S._login(pg, exercicio)
             if not lg.get("ok"):

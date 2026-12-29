@@ -30,6 +30,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from compliance_agent.siafe_adf import numa_sessao
 
 _REPO = Path(__file__).resolve().parent.parent
 _LOCK = _REPO / "data" / "sei_cache" / "siafe_lock.json"
@@ -199,6 +200,7 @@ def refresh_lock(quem: str | None = None) -> None:
         logger.warning("heartbeat do lock não atualizado (lock pode parecer órfão e ser roubado): %s", exc)
 
 
+@numa_sessao
 async def atualizar_diario(exercicio: int | None = None, maxn: int = 1000) -> dict:
     """Coleta incremental: pega as OBs mais novas da aba (sem filtro) do ano corrente e ingere.
     Mantém a base fresca sem sweep. Idempotente (PK numero_ob)."""

@@ -30,6 +30,7 @@ import time
 from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from compliance_agent.siafe_adf import numa_sessao
 
 _REPO = Path(__file__).resolve().parents[1]
 _DB = _REPO / "data" / "compliance.db"
@@ -216,6 +217,7 @@ def _falha_de_login(r: dict) -> bool:
     return any(k in txt for k in ("login", "mfa", "senha", "credencial"))
 
 
+@numa_sessao
 async def _recoletar_dias(dias: list[dict], prazo: float | None = None, db=None, _coletar_dia=None,
                           _relogio=time.time, batimento=None, _dormir=asyncio.sleep) -> dict:
     from playwright.async_api import Error as PWError

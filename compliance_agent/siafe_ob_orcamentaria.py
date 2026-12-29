@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from contextlib import asynccontextmanager, suppress
+from contextvars import ContextVar
 
 from compliance_agent.database.datas_iso import coluna_gerada
 from compliance_agent.recursos import browser_lock_async
@@ -280,6 +282,8 @@ async def _encerrar(pg, b):
     depois, caía na sessão órfã — NullPointerException no RootMenuParser em 217200/2022 e 254100/2020,
     exercícios que logam normalmente. Logout é melhor-esforço: falhar nele não pode impedir o fechamento."""
     from playwright.async_api import Error as PWError
+    if (s := _SESSAO.get()) is not None and b is s.ctx:
+        return await s.devolver(pg)
     try:
         if await _logado(pg):
             await _logout(pg)
@@ -399,6 +403,8 @@ async def _login(pg, exercicio: int):
     """Login com a trava entre execuções: senha já recusada (mesma impressão) não vai ao SIAFE; recusa nova grava a
     trava; login ok a libera. O resto é `_login_bruto` (que recarrega o ambiente de novo)."""
     from compliance_agent.envfile import carregar_env
+    if (s := _SESSAO.get()) is not None and await s.abrir_janela(pg, exercicio):
+        return {"ok": True, "url": pg.url, "mesma_sessao": True}
     try:
         carregar_env()
     except (OSError, ValueError) as exc:
@@ -417,6 +423,8 @@ async def _login(pg, exercicio: int):
     r = await _login_bruto(pg, exercicio)
     if isinstance(r, dict) and r.get("erro") == "aviso_sefaz":
         _registrar_aviso()
+    if s is not None and isinstance(r, dict) and r.get("ok"):
+        s.entrou(pg, exercicio)
     if trava and u and p:
         if isinstance(r, dict) and r.get("erro") in _CREDENCIAL_RECUSADA:
             _registrar_recusa(u, p)
@@ -972,14 +980,115 @@ async def _novo_browser(pw, headless=True):
     return ctx, pg
 
 
+class Sessao:
+    """UM login para várias coletas. 29/12/2026, dono: «numa mesma sessao do siafe vc pode abrir varias janelas e operar nelas sem
+    necessidade de varios logins». Cada dia entrava e saía (47 logins em 28/12 só na releitura), e o SIAFE respondia com o aviso da
+    SEFAZ. A janela que fez o login fica aberta e segura a sessão; cada coleta seguinte abre a sua. Outro exercício sai e entra."""
+
+    def __init__(self):
+        self.ctx = self.casa = self.exercicio = self._url = self._pilha = None
+        self.logins = self.janelas = 0
+
+    async def navegador(self, headless: bool):
+        from contextlib import AsyncExitStack
+
+        from playwright.async_api import async_playwright
+        if self.ctx is not None:
+            return self.ctx, await self.ctx.new_page()
+        async with AsyncExitStack() as pilha:
+            await pilha.enter_async_context(browser_lock_async(nome="siafe", espera_max=900))
+            pw = await pilha.enter_async_context(async_playwright())
+            self.ctx, pg = await _novo_browser(pw, headless)
+            self._pilha = pilha.pop_all()
+        return self.ctx, pg
+
+    def entrou(self, pg, exercicio: int) -> None:
+        self.casa, self.exercicio, self._url = pg, int(exercicio), pg.url.split("?")[0]
+        self.logins += 1
+
+    async def abrir_janela(self, pg, exercicio: int, espera_s: int = 40) -> bool:
+        """A janela `pg` abre já logada? Não: quem chama faz o login normal."""
+        from playwright.async_api import Error as PWError
+        if self.casa is None:
+            return False
+        try:
+            if int(exercicio) != self.exercicio:
+                if await _logado(self.casa):
+                    await _logout(self.casa)
+                self.casa = None
+                return False
+            await pg.goto(self._url, wait_until="domcontentloaded", timeout=60_000)
+            for _ in range(espera_s // 2):
+                await pg.wait_for_timeout(2000)
+                if await _logado(pg):
+                    self.janelas += 1
+                    return True
+                if "login" in (pg.url or "").lower():
+                    break
+        except PWError as exc:
+            logger.warning("SIAFE: a janela nova não abriu na mesma sessão: %s", str(exc)[:160])
+        print("   [sessao] a janela nova não abriu logada: login de novo", flush=True)
+        self.casa = None
+        return False
+
+    async def devolver(self, pg) -> None:
+        from playwright.async_api import Error as PWError
+        if pg is not self.casa:
+            with suppress(PWError):              # janela que já caiu
+                await pg.close()
+
+    async def fechar(self) -> None:
+        ctx, casa, pilha = self.ctx, self.casa, self._pilha
+        self.ctx = self.casa = self._pilha = None
+        if ctx is None:
+            return
+        try:
+            await _encerrar(casa or await ctx.new_page(), ctx)
+        finally:
+            await pilha.aclose()
+
+
+_SESSAO: ContextVar[Sessao | None] = ContextVar("siafe_sessao", default=None)
+
+
+@asynccontextmanager
+async def sessao_unica():
+    """Dentro deste bloco, toda coleta usa o mesmo login. Aninhar é seguro: vale a sessão de fora."""
+    if (fora := _SESSAO.get()) is not None:
+        yield fora
+        return
+    s = Sessao()
+    ficha = _SESSAO.set(s)
+    try:
+        yield s
+    finally:
+        _SESSAO.reset(ficha)
+        await s.fechar()
+        if s.logins:
+            print(f"   [sessao] {s.logins} login(s) para {s.logins + s.janelas} coleta(s)", flush=True)
+
+
+@asynccontextmanager
+async def navegador(headless: bool = True):
+    """(contexto, página) do SIAFE; quem usa chama `_encerrar` ao terminar. Coleta que estoura fecha a sessão única inteira."""
+    if (s := _SESSAO.get()) is None:
+        from playwright.async_api import async_playwright
+        async with browser_lock_async(nome="siafe", espera_max=900), async_playwright() as pw:
+            yield await _novo_browser(pw, headless)
+        return
+    try:
+        yield await s.navegador(headless)
+    except BaseException:
+        await s.fechar()
+        raise
+
+
 async def coletar(exercicio=2025, maxn=300, headless=True, vistos=None, linhas=None) -> dict:
     """Uma passada: login → navega → colhe. Acumula em `vistos`/`linhas` (para retomar entre tentativas)."""
-    from playwright.async_api import async_playwright
     vistos = vistos if vistos is not None else set()
     linhas = linhas if linhas is not None else []
     save_cb = lambda h, ls: _ckpt_save(exercicio, h, ls)
-    async with browser_lock_async(nome="siafe", espera_max=900), async_playwright() as pw:
-        b, pg = await _novo_browser(pw, headless)
+    async with navegador(headless) as (b, pg):
         _t0 = time.time()
         _log = lambda m: print(f"[{time.time()-_t0:5.1f}s] {m}", flush=True)
         try:
@@ -1135,13 +1244,11 @@ def _ckpt_marca(ex, pref) -> None:
 async def _sweep_sessao(exercicio, prefixos, maxn, headless, _log) -> dict:
     """UMA sessão SIAFE: login+nav, aplica cada prefixo PENDENTE, INGERE por prefixo (persiste) e
     marca o checkpoint. Para na 1ª falha (sessão ~1h caiu) p/ o chamador relogar e continuar."""
-    from playwright.async_api import async_playwright
     from compliance_agent.siafe_adf import AdfSync
     pend = [p for p in prefixos if p not in _ckpt_prefixos(exercicio)]
     if not pend:
         return {"ok": True, "pendentes": []}
-    async with browser_lock_async(nome="siafe", espera_max=900), async_playwright() as pw:
-        b, pg = await _novo_browser(pw, headless)
+    async with navegador(headless) as (b, pg):
         try:
             lg = await _login(pg, exercicio); _log(f"login: {lg.get('ok')}")
             if not lg.get("ok"):
@@ -1410,12 +1517,10 @@ def _divide_curta(prefixo: str, exercicio: int) -> bool:
 async def coletar_por_ug_grande(exercicio=2026, ug="180100", headless=True, prefixos=None, maxn=20000) -> dict:
     """UG GRANDE (>1000/ano): combina UG Emitente (linha 0) + Número 'começa com' <prefixo> (linha 1),
     iterando prefixos {ano}OB0..9 (sub-divide se uma fatia ainda bater ~1000). Fura o teto p/ UGs grandes."""
-    from playwright.async_api import async_playwright
     from compliance_agent.siafe_adf import AdfSync
     if not prefixos:
         prefixos = [f"{exercicio}OB{d}" for d in range(10)]
-    async with browser_lock_async(nome="siafe", espera_max=900), async_playwright() as pw:
-        b, pg = await _novo_browser(pw, headless)
+    async with navegador(headless) as (b, pg):
         try:
             pronto = await _login_e_navegar(pg, exercicio)   # retry: o prólogo é intermitente
             if not pronto.get("ok"):
@@ -1543,10 +1648,8 @@ async def coletar_por_data(exercicio=2026, data="", headless=True, maxn=20000) -
     Se o dia tiver >1000 OBs (cap), subdivide por Número 'começa com' prefixo (Data na linha 0 + Número
     na linha 1). Detecta o estouro (algum dia com >1000) E coleta o dia completo. Idempotente.
     ⚠️ Formato do campo de data (in_date) a validar ao vivo — assume DD/MM/AAAA. Ver doc §verificador-dia."""
-    from playwright.async_api import async_playwright
     from compliance_agent.siafe_adf import AdfSync
-    async with browser_lock_async(nome="siafe", espera_max=900), async_playwright() as pw:
-        b, pg = await _novo_browser(pw, headless)
+    async with navegador(headless) as (b, pg):
         try:
             pronto = await _login_e_navegar(pg, exercicio)   # retry: o prólogo é intermitente
             if not pronto.get("ok"):
@@ -1625,10 +1728,8 @@ async def coletar_por_data(exercicio=2026, data="", headless=True, maxn=20000) -
 async def coletar_por_ug(exercicio=2026, ug="133100", headless=True, maxn=20000) -> dict:
     """Coleta TODAS as OBs de uma UG num exercício (fura o teto de 1000 filtrando por UG Emitente).
     Login → nav → filtra UG → colhe (scroll) → ingere. Ver docs/SIAFE-RIO2-GUIA-AUTOMACAO.md §8b."""
-    from playwright.async_api import async_playwright
     from compliance_agent.siafe_adf import AdfSync
-    async with browser_lock_async(nome="siafe", espera_max=900), async_playwright() as pw:
-        b, pg = await _novo_browser(pw, headless)
+    async with navegador(headless) as (b, pg):
         try:
             lg = await _login(pg, exercicio)
             if not lg.get("ok"):

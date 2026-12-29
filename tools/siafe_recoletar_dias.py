@@ -25,6 +25,7 @@ from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 from statistics import median
+from compliance_agent.siafe_adf import numa_sessao
 
 _REPO = Path(__file__).resolve().parent.parent
 DB = _REPO / "data" / "compliance.db"
@@ -148,6 +149,7 @@ def proximos(maximo: int, exercicio: int | None = None, db: Path = DB) -> tuple[
 ESPERA_SESSAO_CAIDA_S = 900.0
 
 
+@numa_sessao
 async def recoletar(dias: list[str], exercicio: int, minutos: float | None = None) -> dict:
     """`minutos`: depois disso não COMEÇA outro dia (um dia cheio leva ~10 min; o que está em curso termina)."""
     from playwright.async_api import Error as PWError
@@ -249,6 +251,7 @@ def lacunas_tfe(exercicio: int | None = None, db: Path = DB, minimo: int = MIN_L
     return sorted(out, key=lambda x: -x[1])
 
 
+@numa_sessao
 async def recoletar_tfe(dias: list[str], exercicio: int, prazo: float | None = None, batimento=None,
                         _relogio=time.time) -> dict:
     """`prazo` (epoch) é conferido ENTRE dias; `batimento` renova o lock do runner. Login que falha para a passada:
