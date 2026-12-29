@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import functools
 import json
 import os
 import re
@@ -96,9 +97,54 @@ def conectar(dsn: str | None = None, esquema: str | None = None):
     dsn = dsn or EV.dsn_vigente()
     if not dsn:
         raise RuntimeError("sem DSN do PostgreSQL (JFN_EVIDENCIAS_DSN)")
-    con = psycopg.connect(dsn, autocommit=True)
-    con.execute(f'SET search_path TO "{esquema_vigente(esquema)}"')
+    caminho = f'SET search_path TO "{esquema_vigente(esquema)}"'
+    if _reserva is None:
+        con = psycopg.connect(dsn, autocommit=True)
+        con.execute(caminho)
+        return con
+    livres = _reserva.setdefault(dsn, [])
+    while livres:
+        con = livres.pop()
+        try:                                  # uma ida só: prova que está viva, solta trava esquecida e repõe o esquema
+            con.execute("SELECT pg_advisory_unlock_all(); " + caminho)
+            return con
+        except psycopg.Error:
+            con.fechar()
+    con = _devolvivel().connect(dsn, autocommit=True)
+    con.livres = livres
+    con.execute(caminho)
     return con
+
+
+# 28/12/2026: na corrente do texto, abrir 2 conexões por documento levava 27% do tempo (0,3 s cada, do it-campo à VM-1)
+_reserva: dict[str, list] | None = None
+RESERVA_MAX = 4
+
+
+def reaproveitar_conexoes() -> None:
+    """Neste processo, `close()` guarda a conexão para a próxima `conectar()`. Só para quem atende muitos trabalhos seguidos."""
+    global _reserva
+    _reserva = {} if _reserva is None else _reserva
+
+
+@functools.cache
+def _devolvivel():
+    import psycopg
+    from psycopg.pq import TransactionStatus
+
+    class Devolvivel(psycopg.Connection):
+        livres: list | None = None
+
+        def close(self) -> None:
+            limpa = not self.closed and self.autocommit and self.info.transaction_status == TransactionStatus.IDLE
+            if limpa and self.livres is not None and self not in self.livres and len(self.livres) < RESERVA_MAX:
+                self.livres.append(self)
+            elif self.livres is None or self not in self.livres:
+                super().close()
+
+        def fechar(self) -> None:
+            super().close()
+    return Devolvivel
 
 
 def aplicar_schema(dsn: str, esquema: str | None = None) -> None:

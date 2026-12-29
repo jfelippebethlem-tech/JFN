@@ -153,6 +153,8 @@ def _em_pacote(con, jobs: list[fila.Job], no: str, sinal) -> dict:
 
 
 def _filho(tipo: str, no: str, ate: float, sinal, saida, pacote: int, max_pacotes: int) -> None:
+    from compliance_agent.aplicacao.estagios.arvore import reaproveitar_conexoes
+    reaproveitar_conexoes()
     saida.put(trabalhar(tipo, no, ate, sinal, pacote=pacote, max_pacotes=max_pacotes))
 
 
