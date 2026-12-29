@@ -15,7 +15,7 @@ laco() {
     (                                        # subshell: o ambiente é relido a cada volta; os filhos não herdam a trava
       set -a; . deploy/fluxo/producao.env || exit 3
       [ -f ~/.config/jfn/visao.env ] && . ~/.config/jfn/visao.env
-      set +a; unset JFN_ASSINATURA_ESCOPO
+      set +a; unset JFN_ASSINATURA_ESCOPO DISPLAY WAYLAND_DISPLAY   # com a tela do Windows, navegador sem janela trava (29/12/2026)
       PYTHONPATH=. exec .venv/bin/python -m compliance_agent.fluxo supervisor --no itcampo
     ) 9>&- </dev/null >>"$L" 2>&1
     rc=$?; echo "$(date '+%F %T') laco: supervisor saiu (codigo $rc), religo em 3 s" >>"$L"

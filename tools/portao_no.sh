@@ -104,6 +104,10 @@ rc=$?
 # suite da VM-2 que os cobriria cedeu a vez 1.005 vezes: teste quebrado passava. O banco nasce vazio na pasta da rodada,
 # atende só em 127.0.0.1 e morre com ela — NUNCA a produção (29/11: um teste com o DSN real mexeu na fila).
 unset JFN_EVIDENCIAS_DSN
+# Tela do Windows (WSLg): com DISPLAY apontando para ela, o Chromium sem janela abre e trava para sempre ao criar a página. Um arquivo
+# de teste com navegador comia o TETO e levava os 90 a 166 do lote para a VM do banco em toda publicação (medido em 29/12/2026: com a
+# variável, >22 s; sem ela, 0,7 s).
+unset DISPLAY WAYLAND_DISPLAY
 PGP=$("$VENV/bin/python" -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
 PGB=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)
 if [ -n "$PGB" ] && "$PGB/initdb" -D "$BASE_RUN/pg" -U jfn_teste -A trust -E UTF8 --locale=C.UTF-8 -N >"$BASE_RUN/pg.log" 2>&1 \
