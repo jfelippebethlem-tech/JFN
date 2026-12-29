@@ -174,6 +174,7 @@ async def recoletar(dias: list[str], exercicio: int, minutos: float | None = Non
             "antes": antes, "depois": _contar(d, exercicio)}
         if not r.get("ok"):         # login, menu ou filtro: o motivo volta em `etapa`/`ultimo`, não em `erro`
             out[d] |= {k: r[k] for k in ("etapa", "tentativas", "ultimo", "erros") if r.get(k)}
+        quedas += r.get("etapa") == "login_nav"      # 29/12/2026: três logins por dia, dia após dia, trouxeram o aviso da SEFAZ
         # VERIFICADO SÓ COM PROVA: subdividiu (estouro) OU a colheita viu ao menos o que a base já tem.
         # Medido em 24/10/2026 no 17/03: colheu 879 com 998 na base — a rolagem parou antes do fim; marcar
         # como verificado seria declarar cura sem efeito. Fica inconclusivo, o sensor insiste e escala.
@@ -199,7 +200,7 @@ async def recoletar(dias: list[str], exercicio: int, minutos: float | None = Non
             print(f"[{datetime.now():%F %T}] aviso da SEFAZ no login: {len(dias) - len(out)} dia(s) ficam para a próxima passada", flush=True)
             break
         if quedas >= 2:
-            print(f"[{datetime.now():%F %T}] a tela caiu 2 vezes: {len(dias) - len(out)} dia(s) ficam para a próxima passada", flush=True)
+            print(f"[{datetime.now():%F %T}] a tela ou o login caiu 2 vezes: {len(dias) - len(out)} dia(s) ficam para a próxima passada", flush=True)
             break
         # 29/12/2026: a sessão que caiu continua aberta no servidor; entrar de novo em seguida trouxe o aviso da SEFAZ e fechou a
         # porta por 1 h justo para a coleta diária.

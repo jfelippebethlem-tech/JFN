@@ -399,6 +399,36 @@ def _registrar_aviso() -> None:
         logger.warning("aviso da SEFAZ não carimbado: %s", exc)
 
 
+# LOGIN QUE FALHOU (29/12/2026, 19h12 a 19h20): a senha voltava 4 s depois, e o dia seguinte da fila entrava em seguida, com a
+# sessão anterior ainda presa no servidor: erro interno e, no quinto login, o aviso da SEFAZ. O carimbo vale para toda rotina.
+_CARIMBO_FALHA = _TRAVA_AVISO.with_name("siafe_login_falhou.json")
+_CARIMBO_FALHA_PADRAO = _CARIMBO_FALHA
+ESPERA_LOGIN_FALHOU_S = 240.0
+
+
+def _espera_da_falha(agora: float | None = None) -> float:
+    """Segundos até poder mandar a senha de novo depois de um login que falhou; 0 = livre."""
+    if os.environ.get("PYTEST_CURRENT_TEST") and _CARIMBO_FALHA == _CARIMBO_FALHA_PADRAO:
+        return 0.0
+    try:
+        desde = _CARIMBO_FALHA.stat().st_mtime
+    except OSError:
+        return 0.0
+    return min(ESPERA_LOGIN_FALHOU_S, max(0.0, desde + ESPERA_LOGIN_FALHOU_S - (time.time() if agora is None else agora)))
+
+
+def _carimbar_login(ok: bool) -> None:
+    if os.environ.get("PYTEST_CURRENT_TEST") and _CARIMBO_FALHA == _CARIMBO_FALHA_PADRAO:
+        return
+    try:
+        if ok:
+            _CARIMBO_FALHA.unlink(missing_ok=True)
+        else:
+            _CARIMBO_FALHA.write_text(json.dumps({"em": time.strftime("%F %T")}), encoding="utf-8")
+    except OSError as exc:
+        logger.warning("login do SIAFE não carimbado: %s", exc)
+
+
 async def _login(pg, exercicio: int):
     """Login com a trava entre execuções: senha já recusada (mesma impressão) não vai ao SIAFE; recusa nova grava a
     trava; login ok a libera. O resto é `_login_bruto` (que recarrega o ambiente de novo)."""
@@ -420,7 +450,15 @@ async def _login(pg, exercicio: int):
         return {**_ERRO_SENHA_INCORRETA, "nao_tentei": True,
                 "detail": "Não tentei: esta mesma senha já foi recusada pelo SIAFE (trava data/siafe_senha_recusada.json). "
                           "Dono: atualizar SIAFE_PASS no .env — a próxima coleta tenta sozinha com a senha nova."}
-    r = await _login_bruto(pg, exercicio)
+    if (falta := _espera_da_falha()) > 0:
+        print(f"   [login] o anterior falhou: espero {falta:.0f} s para a sessão dele vencer", flush=True)
+        await pg.wait_for_timeout(falta * 1000)
+    entrou = False
+    try:
+        r = await _login_bruto(pg, exercicio)
+        entrou = isinstance(r, dict) and bool(r.get("ok"))
+    finally:                                     # a queda no meio do login (exceção) também deixa a sessão presa
+        _carimbar_login(entrou)
     if isinstance(r, dict) and r.get("erro") == "aviso_sefaz":
         _registrar_aviso()
     if s is not None and isinstance(r, dict) and r.get("ok"):

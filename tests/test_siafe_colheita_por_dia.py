@@ -315,7 +315,7 @@ def test_dia_que_nao_entrou_no_sistema_diz_o_motivo(monkeypatch, tmp_path):
     assert R.verificados() == {}
 
 
-def test_aviso_da_sefaz_encerra_a_passada_e_outra_falha_de_login_nao(monkeypatch, tmp_path):
+def test_aviso_da_sefaz_encerra_a_passada_e_outra_falha_de_login_so_na_segunda(monkeypatch, tmp_path):
     """28/12/2026: a passada seguia para o dia seguinte com o aviso da SEFAZ na tela de entrada."""
     import asyncio
     from tools import siafe_recoletar_dias as R
@@ -323,7 +323,7 @@ def test_aviso_da_sefaz_encerra_a_passada_e_outra_falha_de_login_nao(monkeypatch
     monkeypatch.setattr(R, "INCONCLUSIVOS", tmp_path / "i.json")
     monkeypatch.setattr(R, "_contar", lambda *a, **k: 10)
     dias = ["10/03/2026", "09/03/2026", "08/03/2026"]
-    for erro, lidos in (("aviso_sefaz", 1), ("login_falhou", 3)):
+    for erro, lidos in (("aviso_sefaz", 1), ("login_falhou", 2)):
         async def coletar(_ano, _d, erro=erro):
             return {"ok": False, "etapa": "login_nav", "ultimo": {"erro": erro}}
         monkeypatch.setattr(M, "coletar_por_data", coletar)

@@ -175,6 +175,29 @@ def test_aviso_da_sefaz_para_e_trava_as_outras_rotinas_por_uma_hora(monkeypatch,
     assert S._espera_do_aviso(desde + 3599) > 0 and S._espera_do_aviso(desde + 3601) == 0
 
 
+def test_login_que_falhou_segura_o_seguinte_por_4_minutos_e_o_que_entrou_libera(monkeypatch, tmp_path):
+    monkeypatch.setattr(S, "_CARIMBO_FALHA", tmp_path / "falhou.json")
+    monkeypatch.setattr("compliance_agent.envfile.carregar_env", lambda: None)
+    respostas = [PWError("caiu no meio"), {"ok": False, "erro": "login_falhou"}, {"ok": True}, {"ok": True}]
+
+    async def _bruto(pg, ex):
+        r = respostas.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+    monkeypatch.setattr(S, "_login_bruto", _bruto)
+    esperas = []
+    for i in range(4):                                                           # cada volta é outra rotina
+        pg = _Pagina()
+        try:
+            asyncio.run(S._login(pg, 2026))
+        except PWError:
+            assert i == 0
+        esperas.append(sum(pg.esperas))
+    assert esperas[0] == 0 and esperas[3] == 0
+    assert all(230_000 < e <= 240_000 for e in esperas[1:3])
+
+
 def test_trava_de_processo_morto_nao_segura_a_fila(monkeypatch, tmp_path):
     import json
     import subprocess
