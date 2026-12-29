@@ -18,10 +18,12 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime as dt
+import json
 import os
 import stat
 import sys
 import time
+import zlib
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -52,7 +54,58 @@ def merece_hash(p: Path) -> bool:
     return bool(set(suf) & HASH_EXT) or ".bak" in p.name.lower()
 
 
-def varrer(con, no: str, raizes: list[Path], log=print, hash_=None, reabrir=None) -> dict:
+class Pastas:
+    """Pula a pasta cuja data não mudou. 29/12/2026: o HD2 tem 775 mil arquivos em 24 mil pastas; perguntar por arquivo passava das 4 h
+    todo dia, a varredura era morta e recomeçava do zero, com o disco 100% ocupado e as filas à espera dele. A data da pasta
+    muda quando entra ou sai arquivo; o que foi regravado no lugar aparece na releitura inteira, a cada 5 a 9 dias por pasta."""
+
+    def __init__(self, arq: Path):
+        self.arq, self.prontas, self.visitadas, self.vistas = arq, {}, set(), set()
+        with contextlib.suppress(OSError, ValueError):
+            self.mapa = json.loads(arq.read_text(encoding="utf-8"))
+            return
+        self.mapa = {}
+
+    def andar(self, raiz: Path):
+        pilha = [str(raiz)]
+        while pilha:
+            d = pilha.pop()
+            try:
+                mt = os.stat(d).st_mtime_ns
+                self.vistas.add(d)
+                ant = self.mapa.get(d)
+                if ant and ant[0] == mt and time.time() - ant[1] < (5 + zlib.crc32(d.encode()) % 5) * 86400:
+                    dirs = ant[2]
+                else:
+                    with os.scandir(d) as it:
+                        itens = [(e.name, e.is_dir(follow_symlinks=False)) for e in it]
+                    dirs = [n for n, pasta in itens if pasta and not _pula_pasta(d, n)]
+                    yield d, [], [n for n, pasta in itens if not pasta]
+                    self.prontas[d] = [mt, int(time.time()), dirs]
+            except OSError:
+                self.vistas.update(x for x in self.mapa if x == d or x.startswith(d + "/"))      # não respondeu não é sumiu
+                continue
+            pilha += [f"{d.rstrip('/')}/{n}" for n in dirs]
+
+    def gravar(self) -> None:
+        """Só depois de os arquivos dessas pastas estarem no banco: a varredura morta no meio continua daqui."""
+        self.mapa.update(self.prontas)
+        self.visitadas |= self.prontas.keys()
+        self.prontas = {}
+        self.arq.parent.mkdir(parents=True, exist_ok=True)
+        (tmp := self.arq.with_suffix(".novo")).write_text(json.dumps(self.mapa, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(self.arq)
+
+    def fechar(self) -> list[str]:
+        """Pastas cujo conteúdo esta varredura sabe por inteiro: as relidas e as que deixaram de existir."""
+        fora = self.mapa.keys() - self.vistas
+        for d in fora:
+            del self.mapa[d]
+        self.gravar()
+        return sorted(self.visitadas | fora)
+
+
+def varrer(con, no: str, raizes: list[Path], log=print, hash_=None, reabrir=None, pastas: Pastas | None = None) -> dict:
     """Upsert de cada arquivo das raízes; sha só do que mudou (tamanho/data); o não visto ganha `sumido_em`.
 
     Memória limitada (9/12/2026): carregava o inventário INTEIRO do nó num dicionário antes de olhar o disco — com os
@@ -118,7 +171,7 @@ def varrer(con, no: str, raizes: list[Path], log=print, hash_=None, reabrir=None
     # 25/12/2026: o HD2 tem 744 mil arquivos e cada consulta espera a ponte do Windows; uma por vez, a varredura passava
     # das 4 h e era morta. Medido no HD2 em uso, em blocos nunca lidos: 5,6 e 9,1 ms uma a uma; 1,7 e 4,1 ms com 8.
     with ThreadPoolExecutor(LEITORES) as leitores:
-        for d, dirs, nomes in (x for raiz in raizes for x in os.walk(raiz)):
+        for d, dirs, nomes in (x for raiz in raizes for x in (pastas.andar(raiz) if pastas else os.walk(raiz))):
             dirs[:] = [x for x in dirs if not _pula_pasta(d, x)]
             caminhos = [Path(d) / nome for nome in nomes]
             for p, st in zip(caminhos, leitores.map(ver, caminhos)):
@@ -133,9 +186,17 @@ def varrer(con, no: str, raizes: list[Path], log=print, hash_=None, reabrir=None
                 pend.append((p, st))
                 if len(pend) >= LOTE:
                     gravar()
+                    if pastas:
+                        pastas.gravar()
                     log(f"  {no}: {r['arquivos']} arquivos ({time.time() - t0:.0f}s)")
     gravar()
-    for x in raizes:
+    if pastas:
+        r["pastas"], relidas = len(pastas.vistas), pastas.fechar()
+        r["relidas"] = len(relidas)
+        r["sumidos"] += con.execute(
+            "UPDATE inventario_arquivo SET sumido_em = now() WHERE no = %s AND sumido_em IS NULL AND visto_em < %s "
+            "AND regexp_replace(caminho, '/[^/]*$', '') = ANY(%s)", (no, inicio, relidas)).rowcount
+    for x in [] if pastas else raizes:
         pre = str(x).rstrip("/") + "/"
         cur = con.execute("UPDATE inventario_arquivo SET sumido_em = now() WHERE no = %s AND sumido_em IS NULL "
                           "AND visto_em < %s AND left(caminho, %s) = %s", (no, inicio, len(pre), pre))
@@ -220,6 +281,7 @@ def main(argv: list[str] | None = None) -> int:
     v = sub.add_parser("varrer")
     v.add_argument("--no", required=True, help="vm1 | vm2 | vm3 | itcampo | itcampo-hd")
     v.add_argument("--raiz", action="append", required=True)
+    v.add_argument("--so-pastas-mudadas", action="store_true", help="disco de agulha: pula a pasta cuja data não mudou")
     b = sub.add_parser("buscar")
     b.add_argument("termo")
     sub.add_parser("nota")
@@ -230,7 +292,9 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "varrer":
             print(f"inventario {a.no}:", varrer(con, a.no, [Path(os.path.expanduser(x)) for x in a.raiz],
                                                  log=lambda *x: print(*x, flush=True),    # sem isto o log parece parado
-                                                 reabrir=lambda: E8._conectar_captura({})))
+                                                 reabrir=lambda: E8._conectar_captura({}),
+                                                 pastas=Pastas(Path.home() / ".zelador" / f"inventario-{a.no}.json")
+                                                 if a.so_pastas_mudadas else None))
         elif a.cmd == "buscar":
             for x in buscar(con, a.termo):
                 print(f"{x['no']:<11} {x['bytes']:>14,} {x['mtime'][:10]} {x['caminho']}"

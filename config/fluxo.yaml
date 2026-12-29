@@ -2816,7 +2816,7 @@ rotinas:
     estagio: E17
     descricao: 'Inventário de todo arquivo do nó itcampo-hd (tabela inventario_arquivo; busca única do `armazenamento onde`)'
     # 29/11/2026, dono: «faça índices de tudo pra não se perder» — backups só locais não estavam em índice nenhum
-    comando: ['{py}', -m, tools.inventario, varrer, --no, itcampo-hd, --raiz, '/mnt/f']
+    comando: ['{py}', -m, tools.inventario, varrer, --no, itcampo-hd, --raiz, '/mnt/f', --so-pastas-mudadas]
     nos: [itcampo]
     timeout_s: 14400
     recursos: [disco]

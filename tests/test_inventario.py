@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """Inventário de todo arquivo de cada nó (captura_007; dono 29/11/2026: «faça índices de tudo pra não se perder»).
 Medido: três cópias antigas da fila de conferência na VM-1 guardavam 428 entradas dadas por perdidas — e nada dizia."""
+from pathlib import Path
+
 from tools import inventario as INV
 from tests.fluxo_pg import precisa_pg
 from tests.test_estagio_arvore import pg  # noqa: F401 — esquema temporário da captura
@@ -133,3 +135,27 @@ def test_conexao_perdida_durante_o_sha_reabre_e_grava_o_lote(pg, tmp_path):  # n
     c = nova()
     with pytest.raises(psycopg.OperationalError):           # sem como reabrir, o erro aparece
         INV.varrer(c, "vm2", [tmp_path], log=lambda *_: None, hash_=cai(c))
+
+
+@precisa_pg
+def test_pasta_sem_mudanca_nao_e_relida_e_o_que_saiu_e_marcado(pg, tmp_path):  # noqa: F811
+    """29/12/2026: o inventário do HD2 perguntava por 775 mil arquivos todo dia e morria no limite de 4 h."""
+    import shutil
+    con, _ = pg
+    raiz, est = tmp_path / "hd", tmp_path / "estado.json"
+    for n in ("a/x/1.pdf", "a/x/2.pdf", "b/3.pdf", "c/4.pdf"):
+        (raiz / n).parent.mkdir(parents=True, exist_ok=True)
+        (raiz / n).write_bytes(b"%PDF")
+
+    def varre():
+        return INV.varrer(con, "hd", [raiz], log=lambda *_: None, pastas=INV.Pastas(est))
+    vivos = lambda: {Path(c).name for c, in con.execute(  # noqa: E731
+        "SELECT caminho FROM inventario_arquivo WHERE no='hd' AND sumido_em IS NULL")}
+    assert varre()["arquivos"] == 4 and vivos() == {"1.pdf", "2.pdf", "3.pdf", "4.pdf"}
+    r = varre()
+    assert (r["arquivos"], r["relidas"], r["sumidos"], r["pastas"]) == (0, 0, 0, 5) and len(vivos()) == 4
+    (raiz / "a/x/2.pdf").unlink()                       # sai um arquivo de uma pasta funda, entra outro, some uma pasta
+    (raiz / "a/x/5.pdf").write_bytes(b"%PDF")
+    shutil.rmtree(raiz / "c")
+    r = varre()
+    assert r["arquivos"] == 2 and r["sumidos"] == 2 and vivos() == {"1.pdf", "5.pdf", "3.pdf"}
