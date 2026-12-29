@@ -253,3 +253,33 @@ def test_e4_reprocessar_com_versao_nova_grava_linha_nova_e_efeito_ok(pg, tmp_pat
     r, ok, _, _ = rodar_e4(nome, tmp_path, pdf, ficha=3)                  # mesma versão: idempotente
     assert ok and con.execute("SELECT count(*) FROM transformacao WHERE tipo = %s",
                               (T.TIPO_TRANSFORMACAO,)).fetchone()[0] == 2
+
+
+def test_pagina_vai_ao_leitor_sem_perder_pixel_e_o_lote_cabe_na_guarda(monkeypatch):
+    """29/12/2026: a página ia em PNG (144 ms) entre dois programas da mesma máquina; em BMP são os mesmos pixels em 19 ms."""
+    import io
+    import urllib.request
+
+    import numpy as np
+    from PIL import Image
+    img = np.random.default_rng(1).integers(0, 255, (301, 203, 3), dtype=np.uint8)
+    visto = {}
+
+    class Resposta(io.BytesIO):
+        pass
+
+    def abrir(req, timeout=None):
+        visto["img"] = np.asarray(Image.open(io.BytesIO(req.data)).convert("RGB"))
+        return Resposta(b'{"texto": "ok"}')
+    monkeypatch.setattr(urllib.request, "urlopen", abrir)
+    classe = next(c for c in vars(O).values() if isinstance(c, type) and "PPOCR" in c.__name__.upper())
+    assert classe("http://x").ler_img(img).texto == "ok" and np.array_equal(visto["img"], img)
+    a4 = 1654 * 2339 * 3
+    assert O.MAX_PAGINAS * a4 <= O.ORCAMENTO_RASTER_E5
+
+
+def test_imagem_de_uso_unico_nao_ocupa_a_guarda(tmp_path):
+    pdf = _pdf_repetido(tmp_path / "g.pdf", [200])
+    with O.rasterizacao_unica() as ras:
+        ras.imagem(pdf, 1, cinza=True, guardar=False)
+        assert ras._bytes == 0 and ras.imagem(pdf, 1) is ras.imagem(pdf, 1)

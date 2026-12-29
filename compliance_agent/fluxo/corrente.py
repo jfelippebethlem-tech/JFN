@@ -27,6 +27,7 @@ from pathlib import Path
 from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, estagio_de
 from compliance_agent.fluxo import fila
 from compliance_agent.fluxo.executar import _conexao_caiu
+from compliance_agent.sei.ocr_docs import liberar_memoria_pdf
 
 # sem cota, sem teto por fonte e sem montante. `ocr` (28/12/2026): documento de 1 página levava 17 a 42 s para 1 a 2 s de
 # placa, que ficava a 0% com 62 mil na fila; o resto era abrir dois Python por documento
@@ -162,6 +163,8 @@ def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None
                     with posse([j.ficha for j in jobs[i:]], tipo, dsn, esquema):
                         estado = um(con, job, no, dsn, esquema) or "recusado"
                     con = _viva(con, dsn, esquema)
+                    if tipo in LONGOS:
+                        liberar_memoria_pdf()
                 conta[estado] = conta.get(estado, 0) + 1
     finally:
         con.close()
@@ -181,9 +184,18 @@ def _em_pacote(con, jobs: list[fila.Job], no: str, sinal) -> dict:
     return P.atender(con, jobs, no, lambda job: um(con, job, no), pulso)
 
 
+def devolver_memoria() -> None:
+    """Bloco acima de 1 MB (imagem de página) volta ao sistema assim que é solto. 29/12/2026, it-campo: a glibc sobe esse limite
+    sozinha até 32 MB, e cada trabalhador do OCR segurava um bloco de 700 a 940 MB de imagens já soltas."""
+    import ctypes
+    if ajusta := getattr(ctypes.CDLL(None), "mallopt", None):        # só a glibc tem
+        ajusta(-3, 1 << 20)                                          # M_MMAP_THRESHOLD
+
+
 def _filho(tipo: str, no: str, ate: float, sinal, saida, pacote: int, max_pacotes: int) -> None:
     from compliance_agent.aplicacao.estagios.arvore import reaproveitar_conexoes
     reaproveitar_conexoes()
+    devolver_memoria()
     saida.put(trabalhar(tipo, no, ate, sinal, pacote=pacote, max_pacotes=max_pacotes))
 
 

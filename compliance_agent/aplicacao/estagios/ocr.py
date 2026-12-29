@@ -78,7 +78,7 @@ VERSAO = "e5-3"                              # e5-2 (O3.6): img_sha por página 
 ORIGEM = "sei:e5"
 TIPO_TRANSFORMACAO = "ocr"
 DPI = 200                                    # = tools/sei_ocr_reserva.DPI e o worker da GPU (200 dpi)
-MAX_PAGINAS = 120                            # páginas por LOTE do E5 (= MAX_PAG do worker da GPU e da reserva); o
+MAX_PAGINAS = 20                             # páginas por LOTE do E5 (até o MAX_PAG do worker da GPU, 120); o
 #                                              documento maior é lido inteiro, um lote por vez (achado 1.10)
 TEXTO, VAZIA_CONFERIDA, VAZIA_PENDENTE = "texto", "vazia_conferida", "vazia_pendente"
 ENV_EXECUTOR = "JFN_OCR_EXECUTOR"            # ppocrv6 | gpu | cpu | tesseract (força; padrão = pelo nó)
@@ -90,8 +90,9 @@ PASTA_DEDUP = T.PASTA_DEDUP
 ORCAMENTO_RASTER = 1536 << 20                # bytes de páginas rasterizadas guardadas no job (120 págs A4 a 200 dpi
 #                                              ≈ 1,4 GB); acima, a página é renderizada de novo e CONTADA como repetida
 # 28/12/2026 (medido no it-campo): 2 trabalhos de OCR com 1,4 e 1,5 GB cada deixaram a memória a 10% e o governador fechou a
-# placa. Guardar 384 MB (~33 páginas A4) basta; da 34ª em diante a página é desenhada de novo na leitura (mesma imagem e hash)
-ORCAMENTO_RASTER_E5 = 384 << 20
+# placa. 29/12/2026: com 384 MB e lote de 120, 45% das páginas eram desenhadas duas vezes e 9 GB do it-campo estavam no disco de
+# troca, com a placa parada 56% do tempo. Lote de 20 (`MAX_PAGINAS`) cabe em 256 MB: cada página é desenhada uma vez só
+ORCAMENTO_RASTER_E5 = 256 << 20
 # rótulos de bloco do Surya que podem vir sem texto sem perda (figura, foto, logotipo, assinatura desenhada)
 # 24/12/2026: página gigante (planta, banner) estourava o MuPDF («Overly large image») ou o leitor de barras (65.535 pontos
 # por lado). Acima disto a resolução cai o quanto baste; A0 a 300 dpi (139 milhões) ainda passa inteiro.
@@ -165,8 +166,8 @@ class Rasterizacao:
     def paginas(self, pdf: Path) -> int:
         return self._doc(pdf)[0].page_count
 
-    def imagem(self, pdf: Path, n: int, dpi: int = DPI, cinza: bool = False):
-        """ndarray da página `n` (1-based): RGB (h, w, 3) ou cinza (h, w)."""
+    def imagem(self, pdf: Path, n: int, dpi: int = DPI, cinza: bool = False, guardar: bool = True):
+        """ndarray da página `n` (1-based): RGB (h, w, 3) ou cinza (h, w). `guardar=False`: quem a usa uma vez só."""
         import pymupdf as fitz
         import numpy as np
         doc, sha = self._doc(pdf)
@@ -184,7 +185,7 @@ class Rasterizacao:
                 np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)[:, :, :3])
         self.contagem[k] = self.contagem.get(k, 0) + 1
         img.setflags(write=False)
-        if self._bytes + img.nbytes <= self.orcamento:
+        if guardar and self._bytes + img.nbytes <= self.orcamento:
             self._imgs[k] = img
             self._bytes += img.nbytes
         return img
@@ -231,11 +232,10 @@ def soltar_paginas() -> None:
     """Larga as páginas guardadas e devolve a memória ao sistema antes de uma espera longa (a IA leva minutos).
     23/12/2026, it-campo: conferências paradas à espera da resposta seguravam 800–930 MB cada e, com a memória a 10%,
     o governador fechava a placa. Página pedida de novo é renderizada outra vez, contada em `repetidas`."""
-    import ctypes
+    from compliance_agent.sei.ocr_docs import liberar_memoria_pdf
     if _RASTER is not None:
         _RASTER.soltar_imagens()
-    if trim := getattr(ctypes.CDLL(None), "malloc_trim", None):      # só a glibc tem
-        trim(0)
+    liberar_memoria_pdf()                    # também o que o MuPDF guardou (até 256 MB por processo)
 
 
 def _imagens(pdf: Path, paginas: list[int]):
@@ -505,8 +505,8 @@ class ExecutorPPOCRv6:
 
         from PIL import Image
         buf = io.BytesIO()
-        Image.fromarray(img).save(buf, format="PNG")
-        req = urllib.request.Request(f"{self.url}/ler", data=buf.getvalue(), headers={"Content-Type": "image/png"})
+        Image.fromarray(img).save(buf, format="BMP")       # mesmos pixels sem comprimir: 19 ms por página, eram 144 (PNG)
+        req = urllib.request.Request(f"{self.url}/ler", data=buf.getvalue(), headers={"Content-Type": "image/bmp"})
         try:
             with urllib.request.urlopen(req, timeout=300) as r:
                 d = json.loads(r.read().decode())
@@ -698,7 +698,7 @@ def ocr_documento(pdf: Path, e4: dict, principal: Executor, segundo: Executor | 
     dedup: dict[int, dict] = {}
     for i in range(0, len(todas), MAX_PAGINAS):
         if i and _RASTER is not None:
-            _RASTER.soltar_imagens()
+            soltar_paginas()
         p, h, d = _ocr_lote(pdf, todas[i:i + MAX_PAGINAS], principal, m1, segundo, cache)
         pags.update(p)
         hashes.update(h)
