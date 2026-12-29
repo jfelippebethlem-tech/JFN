@@ -185,7 +185,7 @@ def test_saude_saudavel_degradado_atrasado_bloqueado(con):
     fila.enfileirar(con, "eco", "eco:velho")
     con.execute("UPDATE jobs SET disponivel_em = now() - interval '1 hour' WHERE chave = 'eco:velho'")
     s = P.saude(con)
-    assert s["estado"] == "ATRASADO" and any("a mais antiga há 60 min: eco" in m for m in s["motivos"])
+    assert s["estado"] == "ATRASADO" and any("a mais antiga há 60 min: «eco»" in m for m in s["motivos"])
     fila.enfileirar(con, "eco", "eco:feito")                             # alguém do tipo anda: é estoque, não fila parada
     con.execute("UPDATE jobs SET estado = 'feito', concluido_em = now() WHERE chave = 'eco:feito'")
     assert P.saude(con)["estado"] == "DEGRADADO"
