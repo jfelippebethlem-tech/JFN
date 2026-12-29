@@ -267,6 +267,9 @@ _SQL_FILTROS = """    AND NOT (j.payload ? 'ritmo' AND j.payload->>'ritmo' = ANY
     AND (NOT %(liberacao)s OR NOT (j.payload ? 'estagio') OR j.payload->>'estagio' = ANY(liberados.estagios) OR j.tipo = ANY(liberados.estagios))
     AND (NOT (j.recursos && %(rec_restrito)s::text[]) OR j.tipo = ANY(%(tipos_permitidos)s::text[]))
 """
+# 29/12/2026 (medido: fila de 1,5 milhão): `seguram` lia os ~9.300 jobs em fila há menos de 30 min a cada reserva, 50 dos 58 ms
+# dela, sob a trava global. Da fila só valem os SEM processo (os globais): o montante do mesmo processo o EXISTS de
+# _SQL_FILTROS já barra, em qualquer idade. O OFFSET 0 leva a busca pelo índice de processo (~500 linhas), não pelo de data.
 _SQL_CONJUNTOS = """ocupadas AS (
   SELECT t.tag, count(*) AS n FROM jobs r, jsonb_array_elements_text(r.payload->'concorrencia') t(tag)
   WHERE r.estado = 'reservado' AND jsonb_typeof(r.payload->'concorrencia') = 'array' GROUP BY t.tag),
@@ -274,9 +277,12 @@ cheias AS (
   SELECT coalesce(array_agg(tag), '{}') AS tags FROM ocupadas
   WHERE n >= coalesce((%(tetos)s::jsonb ->> split_part(tag, ':', 1))::int, 2147483647)),
 seguram AS (
-  SELECT coalesce(array_agg(DISTINCT u.tipo || '|' || coalesce(u.payload->>'processo', '')), '{}') AS chaves FROM jobs u
-  WHERE u.estado = 'reservado'
-     OR (u.estado = 'fila' AND u.disponivel_em <= now() AND u.disponivel_em > now() - make_interval(secs => %(espera)s))),
+  SELECT coalesce(array_agg(DISTINCT s.chave), '{}') AS chaves FROM (
+    SELECT u.tipo || '|' || coalesce(u.payload->>'processo', '') AS chave FROM jobs u WHERE u.estado = 'reservado'
+    UNION ALL
+    SELECT u.tipo || '|' FROM (SELECT tipo, disponivel_em FROM jobs WHERE estado = 'fila'
+        AND (payload->>'processo' IS NULL OR payload->>'processo' = '') OFFSET 0) u
+    WHERE u.disponivel_em <= now() AND u.disponivel_em > now() - make_interval(secs => %(espera)s)) s),
 vivos AS (
   SELECT coalesce(array_agg(x.no), '{}') AS nos FROM nos x
   WHERE x.heartbeat_em > now() - make_interval(secs => %(sem_hb)s)),

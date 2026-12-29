@@ -190,6 +190,18 @@ def test_montante_do_mesmo_processo_segura_em_qualquer_idade(con, base):
 
 
 @precisa_pg
+def test_seguram_nao_le_da_fila_os_jobs_com_processo(con):
+    """29/12/2026: a CTE lia ~9.300 jobs recentes por reserva (50 de 58 ms). Da fila só importam os globais; o mesmo processo é do EXISTS."""
+    fila.enfileirar(con, "a", "a:1", {"processo": "P"})
+    fila.enfileirar(con, "b", "b:1", {})
+    fila.enfileirar(con, "c", "c:1", {"processo": ""})
+    fila.enfileirar(con, "d", "d:1", {"processo": "Q"}, recursos=["gpu"])
+    assert fila.reservar(con, "vm1", {"gpu": 1}).chave == "d:1"
+    chaves = con.execute("WITH " + fila._SQL_CONJUNTOS + "fim AS (SELECT 1) SELECT chaves FROM seguram",
+                         {"tetos": "{}", "espera": 1800, "sem_hb": 300}).fetchone()[0]
+    assert sorted(chaves) == ["b|", "c|", "d|Q"]
+
+
 def test_dependente_nao_espera_montante_barrado_ha_muito(con, base):
     """u elegível mas parado (sem slot) há mais que ESPERA_MONTANTE_MAX_S: barrado por fora, d segue."""
     g = G.validar_dict(base)
