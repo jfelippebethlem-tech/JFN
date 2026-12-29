@@ -1,9 +1,10 @@
 """TAC PAGO: quanto cada empresa recebeu por Termo de Ajuste de Contas (indenização, sem contrato), do Diário Oficial à OB (23/12/2026).
 
 O extrato no Diário Oficial (`doerj_tac`) quase nunca traz CNPJ, e o valor publicado é promessa. O número do processo liga o extrato à
-Ordem Bancária do SIAFE, que diz quem recebeu e quanto. Só conta o processo em que o pago BATE com o publicado (de 85%, porque há
+Ordem Bancária do SIAFE, que diz quem recebeu e quanto. Só conta o processo em que o pago BATE com o publicado (de 78%, porque há
 retenção de tributo, a 102%): processo com valores diferentes pode misturar contrato regular e fica de fora, contado à parte.
-Medido em 23/12: 7.273 de 8.472 batem.
+O piso era 85% e cortava quem cede mão de obra (INSS 11% + ISS 5% + IR até 4,8% = 20,8%): 1.149 processos, R$ 787,9 milhões; a Agile
+aparecia com zero. Abaixo de 78% quase não há processo. Medido em 29/12: 9.101 de 9.163 batem.
 
 Até 2023 a OB não traz o número do processo, e os TACs daqueles anos sumiam da conta (um deles de R$ 41,6 milhões). Para essas OBs o
 elo é empresa + valor ao centavo + data (`_por_valor`): o valor publicado inteiro ou menos uma retenção usual, uma única OB possível.
@@ -17,8 +18,9 @@ import unicodedata
 from collections import Counter, defaultdict
 from datetime import date
 
-MINIMO, MAXIMO = 0.85, 1.02
-RETIDO = (1.0, 0.985, 0.952, 0.95, 0.89)      # inteiro; menos 1,5%, 4,8%, 5% e 11% de retenção na fonte
+MINIMO, MAXIMO = 0.78, 1.02
+# inteiro; menos 1,5%, 4,8%, 5% e 11%; INSS 11% + IR 1,2%, + IR 4,8%, + ISS 5% + IR 1,2%, + ISS 5% + IR 4,8%
+RETIDO = (1.0, 0.985, 0.952, 0.95, 0.89, 0.878, 0.842, 0.828, 0.792)
 DIAS = (-15, 120)                             # da publicação à OB
 _VAZIAS = {"LTDA", "EIRELI", "EPP", "SERVICOS", "COMERCIO", "EMPRESA"}
 

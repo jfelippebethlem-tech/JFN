@@ -298,6 +298,12 @@ async def montar_ctx_completo(alvo: str) -> dict:
         except sqlite3.Error as exc:
             logger.warning("curva ABC indisponível p/ %s: %s", cnpj, exc)
         try:
+            from compliance_agent.lex_conflito import tacs_do_fornecedor
+            nome = (d.get("cadastro") or {}).get("razao_social")
+            novas.append(_cap.secao_tac(con, cnpj, await asyncio.to_thread(tacs_do_fornecedor, cnpj, nome)))
+        except sqlite3.Error as exc:
+            logger.warning("histórico de TAC indisponível p/ %s: %s", cnpj, exc)
+        try:
             novas.append(_laudo.secao_linha_do_tempo(con, cnpj, d.get("cadastro") or {}))
         except sqlite3.Error as exc:
             logger.warning("linha do tempo indisponível p/ %s: %s", cnpj, exc)

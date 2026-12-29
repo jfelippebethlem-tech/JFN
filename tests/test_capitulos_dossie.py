@@ -123,3 +123,22 @@ def test_nomeacoes_orgao_none_sem_match(tmp_path):
               "cand_cargo TEXT)")
     c.commit(); c.close()
     assert cap.secao_nomeacoes_orgao("Órgão Inexistente XPTO", pcrj_db_path=str(db)) is None
+
+
+def test_secao_tac_separa_reconhecido_de_pago(monkeypatch):
+    from compliance_agent import reincidencia
+    t = lambda proc, v, data, n="1": {"data": data, "numero": n, "orgao": "FUNDAÇÃO SAÚDE", "valor": v, "processo": proc}
+    tacs = [t("SEI-080002/000001/2025", 1000.0, "2025-02-01"), t("SEI-080002/000001/2025", 900.0, "2025-01-10", "2"),   # republicação
+            t("SEI-080002/000002/2025", 500.0, "2025-03-01"), t("SEI-080002/000003/2025", 700.0, "2025-04-01"),
+            t("SEI-080002/000004/2026", 300.0, "2026-04-01")]
+    from compliance_agent.dominio.processo_id import chave_processo as k
+    monkeypatch.setattr(reincidencia, "credores", lambda c, ps: {
+        k("SEI-080002/000001/2025"): {"cnpj": CNPJ, "nome": "X", "pago": 950.0},
+        k("SEI-080002/000002/2025"): {"cnpj": CNPJ, "nome": "X", "pago": 5000.0},          # mistura outra despesa
+        k("SEI-080002/000003/2025"): {"cnpj": "11111111000111", "nome": "Y", "pago": 700.0}})
+    h = cap.secao_tac(None, CNPJ, tacs)["html"]
+    assert "<b>4</b> termo(s)" in h and "<b>R$ 2.500,00</b>" in h                    # 1000 + 500 + 700 + 300
+    assert "Em <b>1</b> deles" in h and "<b>R$ 950,00</b>" in h
+    assert "10/01/2025" in h and "INDISPONÍVEL" in h and "outro credor" in h
+    assert termos_proibidos(h) == []
+    assert cap.secao_tac(None, CNPJ, []) is None

@@ -193,6 +193,53 @@ def secao_suspeitas(con: sqlite3.Connection, cnpj: str, d: dict) -> dict | None:
                      + "".join(f"<li>{i}</li>" for i in itens) + "</ul>")}
 
 
+def secao_tac(con: sqlite3.Connection, cnpj: str, tacs: list[dict]) -> dict | None:
+    """Histórico de Termos de Ajuste de Contas da empresa (`lex_conflito.tacs_do_fornecedor`): publicado no Diário Oficial × pago por
+    ordem bancária no mesmo processo. Republicação do processo conta uma vez, pelo maior valor."""
+    from compliance_agent.dominio import processo_id as PID
+    from compliance_agent.reincidencia import credores
+    from compliance_agent.tac_pago import MAXIMO, MINIMO
+    unicos: dict = {}
+    for t in tacs:
+        k = (PID.chave_processo(t["processo"]) if t["processo"] else None) or (t["numero"], t["orgao"], t["valor"], t["data"])
+        u = unicos.get(k, t)
+        unicos[k] = {**max(u, t, key=lambda x: x["valor"] or 0), "data": min(u["data"], t["data"])}
+    if not unicos:
+        return None
+    pagos = credores(con, {k for k in unicos if isinstance(k, str)})
+    anos: dict[str, list] = {}
+    linhas, total_pago, n_pago = [], 0.0, 0
+    for k, t in sorted(unicos.items(), key=lambda x: x[1]["data"], reverse=True):
+        c, v = pagos.get(k) if isinstance(k, str) else None, t["valor"] or 0
+        if not c:
+            pago = "INDISPONÍVEL: nenhuma ordem bancária paga achada por este processo"
+        elif c["cnpj"][:8] != cnpj[:8]:
+            pago = "a conferir: a maior parte do pago neste processo foi a outro credor"
+        elif v and not MINIMO <= c["pago"] / v <= MAXIMO:
+            pago = f"R$ {moeda(c['pago'])} no processo, valor diferente do termo: pode incluir outra despesa e não entra na soma"
+        elif not v:
+            pago = f"R$ {moeda(c['pago'])} no processo; termo sem valor lido, fora da soma"
+        else:
+            pago, total_pago, n_pago = f"R$ {moeda(c['pago'])}", total_pago + c["pago"], n_pago + 1
+        a = anos.setdefault(t["data"][:4], [0, 0.0])
+        a[0] += 1
+        a[1] += v
+        linhas.append(f"<tr><td>{_esc('/'.join(reversed(t['data'][:10].split('-'))))}</td><td>{_esc(t['orgao']) or 'não lido'}</td>"
+                      f"<td>{_esc(t['processo']) or 'não publicado'}</td><td class='num'>{'R$ ' + moeda(v) if v else 'não lido'}</td><td>{pago}</td></tr>")
+    por_ano = "".join(f"<tr><td>{a}</td><td class='num'>{n}</td><td class='num'>R$ {moeda(v)}</td></tr>" for a, (n, v) in sorted(anos.items()))
+    soma = sum(t["valor"] or 0 for t in unicos.values())
+    return {"titulo": "Pagamentos sem contrato (Termos de Ajuste de Contas)",
+            "html": (f"<p>O Diário Oficial do Estado publicou <b>{len(unicos)}</b> termo(s) em favor desta empresa, somando <b>R$ {moeda(soma)}</b> "
+                     f"reconhecidos. Em <b>{n_pago}</b> deles a ordem bancária paga no mesmo processo confere com o valor do termo: "
+                     f"<b>R$ {moeda(total_pago)}</b>. Valor reconhecido não é valor pago.</p>"
+                     "<p>O termo indeniza serviço prestado sem contrato vigente (Decreto estadual 47.283/2020) e exige apurar quem deu causa à falta. "
+                     "Repetição mês a mês indica serviço contínuo sem licitação: conferir nos autos a justificativa e a apuração. É indício, não acusação.</p>"
+                     f"<table><thead><tr><th>Ano</th><th>Termos</th><th>Reconhecido</th></tr></thead><tbody>{por_ano}</tbody></table>"
+                     "<table><thead><tr><th>Publicação</th><th>Órgão</th><th>Processo</th><th>Reconhecido</th><th>Pago por ordem bancária</th></tr></thead>"
+                     f"<tbody>{''.join(linhas)}</tbody></table><p>Fontes: Diário Oficial do Estado (extratos) e SIAFE-Rio (ordens bancárias pagas). "
+                     "O extrato raramente traz CNPJ; a ligação com a empresa é pelo nome e pelas grafias já confirmadas.</p>")}
+
+
 def secao_reincidencia(r: dict) -> dict | None:
     """O mesmo ponto de controle em vários processos desta empresa, acima do acaso (`reincidencia.do_fornecedor`)."""
     from compliance_agent.laudos_painel import CONTRA

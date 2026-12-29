@@ -112,3 +112,12 @@ def test_cadeia_e_mes_apos_mes_na_mesma_unidade():
     assert "6 meses seguidos (01/2026 a 06/2026)" in dolo["texto"] and r["itens"][0]["cadeia"]["meses"] == 6
     t = Q.filtrar({"itens": r["itens"], "padroes": [], "cadeias": [x]}, processo="080002/000009/2026")
     assert t["cadeias"] == []
+
+
+def test_retencao_de_quem_cede_mao_de_obra_conta_como_pago(monkeypatch):
+    """29/12/2026: INSS 11% + ISS 5% + IR 4,8% deixam 79,2% do termo; o piso de 85% apagava a Agile inteira (R$ 128,9 milhões)."""
+    f = _fonte(monkeypatch)
+    f.execute("UPDATE ob_orcamentaria_siafe SET valor = 79.2 WHERE valor = 90.0")
+    assert T.por_empresa(f)["batem"] == 2
+    f.execute("UPDATE ob_orcamentaria_siafe SET valor = 70.0 WHERE valor = 79.2")
+    assert T.por_empresa(f)["batem"] == 1
