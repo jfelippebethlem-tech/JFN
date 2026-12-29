@@ -120,5 +120,7 @@ def acompanhar(processos: list[dict]) -> int:
 def gravar() -> dict:
     d = montar()
     pedidos = acompanhar(d["processos"])
+    from compliance_agent import auxilios_uerj
+    d["auxilios"] = auxilios_uerj.montar()
     gravar_atomico(dir_dados() / "bolsas_universidades.json", json.dumps(d, ensure_ascii=False))
     return {"ok": bool(d["serie"]), "programas": len(d["programas"]), "processos_pedidos": pedidos}
