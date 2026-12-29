@@ -10,12 +10,13 @@ Etapas (pule com --pular emendas,pix,favorecidos,pcrj_csv,pncp):
   1. roster Câmara + emendas <desde>..ano-atual (recortes RJ)
   2. planos das emendas PIX (Transferegov, UF=RJ)
   3. favorecidos finais das emendas
-  4. ContasRio: despesa por credor + contratos <desde>..2023 (limite da fonte)
+  4. ContasRio: despesa por credor <desde>..hoje + contratos <desde>..2023 (limite da fonte)
   5. PNCP: contratos + licitações municipais, por semestre, 2023→hoje
 
 --incremental (p/ timer semanal): só o ano corrente nas emendas (reseta o
 checkpoint do ano p/ pegar emendas novas), PIX completo (barato), favorecidos
-pendentes, PNCP só o semestre corrente; pula ContasRio (fonte para em 2023).
+pendentes, PNCP só o semestre corrente; ContasRio só a despesa de 2024 em diante (o arquivo de ano
+fechado ainda muda: 2024 e 2025 seguiam sendo regravados na fonte em 28/12/2026).
 """
 import argparse
 import asyncio
@@ -37,7 +38,7 @@ from compliance_agent.pcrj import contasrio, gastos_db  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pcrj_gastos_coletar import gravar_contratos, gravar_licitacoes  # noqa: E402
 
-CONTASRIO_ULTIMO_ANO = 2023   # a fonte de dados abertos da CGM cobre até 2023
+CONTASRIO_ULTIMO_ANO = 2023   # contratos: o arquivo aberto anual para em 2023 (depois: `contasrio_ingest` e PNCP)
 PRIMEIRO_ANO_EMENDAS = 2019
 
 
@@ -128,7 +129,6 @@ async def main():
         # emenda antiga continua sendo paga (restos a pagar): todos os anos da base são relidos, não só o corrente
         # — 2019 a 2025 estavam congelados em 10/07/2026
         anos = list(range(PRIMEIRO_ANO_EMENDAS, ano_atual + 1))
-        pular.add("pcrj_csv")            # fonte CGM para em 2023 — nada novo p/ puxar
         coletor._ckpt_save({})           # reanda cada ano do zero (upsert só atualiza/insere)
     else:
         anos = list(range(args.desde, ano_atual + 1))
@@ -166,9 +166,12 @@ async def main():
             _log(f"[3/5] favorecidos: {rf}")
 
         if "pcrj_csv" not in pular:
-            anos_csv = [a for a in anos if a <= CONTASRIO_ULTIMO_ANO]
-            rc = contasrio.coletar_exercicios(con, anos_csv, familias=("Empenhos", "Contratos"))
-            _log(f"[4/5] ContasRio: {rc.get('resultado', rc)}")
+            anos_desp = [a for a in anos if not args.incremental or a >= contasrio.PRIMEIRO_ANO_EMP]
+            rc = contasrio.coletar_exercicios(con, anos_desp, familias=("Empenhos",))
+            _log(f"[4/5] ContasRio, despesa: {rc.get('resultado', rc)}")
+            if not args.incremental:
+                rc = contasrio.coletar_exercicios(con, [a for a in anos if a <= CONTASRIO_ULTIMO_ANO], familias=("Contratos",))
+                _log(f"[4/5] ContasRio, contratos: {rc.get('resultado', rc)}")
 
         if "pncp" not in pular:
             _log("[5/5] PNCP municipal por semestre…")

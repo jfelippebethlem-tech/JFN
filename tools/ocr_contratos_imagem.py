@@ -35,6 +35,12 @@ DB = str(dir_dados() / "compliance.db")
 from tools.sweep_integra_contratos_pcrj import MIN_CHARS_TEXTO  # noqa: E402
 
 
+def corrompido(blob: bytes) -> bool:
+    """O órgão publicou o PDF depois de passá-lo por um conversor de texto: cada byte fora do UTF-8 virou «\ufffd» e as páginas não
+    abrem em leitor nenhum. Medido em 28/12/2026 no contrato 2026/337: 320.035 trocas. Num PDF são a sequência não aparece."""
+    return blob.count(b"\xef\xbf\xbd") > 100
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--limite", type=int, default=5)
@@ -53,7 +59,8 @@ def main() -> None:
             """SELECT numero_controle_pncp, fornecedor_nome, url
                FROM contrato_integra
                WHERE estado = 'PDF_IMAGEM' AND url IS NOT NULL
-                 AND (fonte_texto IS NULL OR fonte_texto <> 'ocr')
+                 -- 'ocr' com quase nada escrito é leitura de antes de 28/12/2026, que não distinguia arquivo estragado: relê uma vez
+                 AND (fonte_texto IS NULL OR (fonte_texto = 'ocr' AND n_chars < 50))
                ORDER BY CAST(valor_global AS REAL) DESC
                LIMIT ?""", [a.limite]).fetchall()
         logger.info("%d PDF(s) de imagem nesta passada", len(alvos))
@@ -69,6 +76,12 @@ def main() -> None:
             except (requests.RequestException, rede_segura.RedeBloqueada) as exc:
                 logger.warning("  %s: download falhou: %s", numero, exc)
                 continue
+            if corrompido(blob):
+                con.execute("UPDATE contrato_integra SET fonte_texto = 'arquivo_corrompido', coletado_em = ? WHERE numero_controle_pncp = ?",
+                            [datetime.now(timezone.utc).isoformat(), numero])
+                con.commit()
+                logger.warning("  %s: o arquivo publicado no PNCP está corrompido; OCR não resolve", numero)
+                continue
             texto = _ocr_pdf(blob, max_paginas=a.paginas)
             seis = processos_sei_no_texto(texto)
             # estado só muda se o OCR de fato produziu texto — senão continua PDF_IMAGEM,
@@ -77,9 +90,9 @@ def main() -> None:
             con.execute(
                 """UPDATE contrato_integra
                    SET texto = ?, n_chars = ?, processos_sei = ?, estado = ?,
-                       fonte_texto = 'ocr', coletado_em = ?
+                       fonte_texto = ?, coletado_em = ?
                    WHERE numero_controle_pncp = ?""",
-                [texto, len(texto), json.dumps(seis), estado,
+                [texto, len(texto), json.dumps(seis), estado, "ocr" if len(texto.strip()) >= 50 else "ocr_vazio",
                  datetime.now(timezone.utc).isoformat(), numero])
             con.commit()
             if estado == "TEXTO_OK":

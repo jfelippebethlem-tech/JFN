@@ -1110,9 +1110,8 @@ rotinas:
         estágio (O3–O8); até lá: rc 0 + log sem traceback'}
   ocr_contratos_imagem:
     estagio: E5
-    ativa: false
-    substituida_por: E5
-    bloqueio: 'O9.0 (25/11/2026): substituída pelo nativo E5 ocr (O3.4, 13c3935e): filas JSON migradas, replay de 30 d com 219.032 itens e 0 perdido; volta = CPU na VM-2. volta ao legado: tools/religar_o90.py --desfazer'
+    nota: 'Religada em 28/12/2026. Fora desligada em 25/11 como substituída pelo E5 nativo, mas o E5 só lê documento do SEI: a tabela
+      `contrato_integra` (contratos da Prefeitura no PNCP) ficou sem leitor e foi de 22 para 122 PDFs de imagem.'
     descricao: OCR de contratos em imagem (40 por rodada)
     comando: ['{py}', tools/ocr_contratos_imagem.py, --limite, '40', --segundos, '3000']
     recursos: [cpu_pesado]

@@ -553,7 +553,7 @@ fontes:
     coletor: compliance_agent.pcrj.contasrio
     frequencia: mensal
     estado: PARADA
-    motivo_estado: última coleta 10/07/2026 (medido no snapshot); causa não diagnosticada nesta frente
+    motivo_estado: última coleta 10/07/2026; o coletor só conhecia os arquivos até 2023. Desde 28/12/2026 lê também Open_Data_EMP (2024+), na rotina semanal fisc_refresh
     tabela: pcrj_despesa
     coluna_frescor: coletado_em
     slo_frescor_h: 960

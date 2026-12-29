@@ -415,6 +415,25 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "nunca como afirmação."),
         medido_em="2026-12-15",
     ),
+    LimiteDeFonte(
+        fonte="CCON da Prefeitura do Rio — anexo que o servidor não entrega",
+        tipo="limite_de_dado",
+        o_que_acontece=(
+            "195 anexos de 44 contratos respondem **HTTP 500** com corpo vazio, enquanto os outros anexos do mesmo contrato baixam "
+            "(refeito em 28/12/2026 nos contratos 2403818 e 2508478). A página lista nome e tamanho do arquivo. É recusa do servidor, "
+            "não ausência do documento."),
+        caminho_alternativo="Mesmo contrato no PNCP (`contrato_integra`) ou pedido por LAI com o número do anexo.",
+        medido_em="2026-12-28",
+    ),
+    LimiteDeFonte(
+        fonte="PNCP — contrato da Prefeitura do Rio com PDF corrompido",
+        tipo="limite_de_dado",
+        o_que_acontece=(
+            "8 contratos de 2026 (nº 333, 334, 335, 337, 341, 344, 347 e 348) foram publicados com os bytes trocados por «\\ufffd» "
+            "(de 6.763 a 769.570 trocas por arquivo): o PDF abre com páginas em branco. OCR não resolve."),
+        caminho_alternativo="CCON do mesmo contrato (o 337 está lá, contrato 2515740); os outros sete, LAI ou republicação.",
+        medido_em="2026-12-28",
+    ),
 )
 
 

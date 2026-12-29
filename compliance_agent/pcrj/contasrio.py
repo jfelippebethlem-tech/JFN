@@ -7,11 +7,12 @@ Os dados abertos reais vivem no ASP legado:
   https://riotransparente.rio.rj.gov.br/web/index.asp?cmd=dadosAbertos
   → arquivos https://riotransparente.rio.rj.gov.br/arquivos/Open_Data_<Família>_<ANO>.csv
 Famílias: Empenhos (favorecido + emp/liq/pago + modalidade + fundamentação),
-Doc_Pago, Desp, Contratos, Favorecidos, Rec — **2008 a 2023 apenas**.
+Doc_Pago, Desp, Contratos, Favorecidos, Rec — **2008 a 2023**. Encoding latin-1; separador ';'; valores pt-BR.
 
-LIMITAÇÃO HONESTA: 2024+ não há arquivo aberto de despesa por credor
-(INDISPONÍVEL ≠ 0); a cobertura recente vem dos empenhos publicados no PNCP
-(pcrj_contratos, tipo "Empenho"). Encoding latin-1; separador ';'; valores pt-BR.
+2024 EM DIANTE (achado em 28/12/2026): a família mudou de nome e de página. Está em contasrio.rio.rj.gov.br/ContasRio/#!Dados Abertos,
+com os arquivos no mesmo servidor: Open_Data_EMP_<ANO>.csv (empenho a empenho, com credor, processo e pago), LIQ, RPN e RPP; UTF-8 e
+outras colunas. Até aqui este módulo dizia «sem arquivo aberto» porque só lia a página antiga. Conferido na fonte: a soma do EMP de 2025
+e de 2026 bate ao centavo com a do Open_Data_Desp do mesmo ano nas três fases.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ import re
 from pathlib import Path
 
 import httpx
+import requests
 
 from compliance_agent.adaptadores import rede_segura
 
@@ -27,6 +29,7 @@ from compliance_agent.emendas.coletor import parse_brl
 
 BASE = "https://riotransparente.rio.rj.gov.br"
 _PAG_DADOS_ABERTOS = f"{BASE}/web/index.asp?cmd=dadosAbertos"
+PRIMEIRO_ANO_EMP = 2024      # daqui em diante a despesa por credor sai como Open_Data_EMP_<ANO>.csv
 _UA = {"User-Agent": "Mozilla/5.0 (X11; Linux aarch64) JFN-fiscalizacao/1.0"}
 _TIMEOUT = 120
 
@@ -75,6 +78,24 @@ def _e_credor_externo(row: dict) -> bool:
     return (row.get("Tipo de favorecido") or "").strip().upper() in _TIPOS_EXTERNOS
 
 
+_TIPO_EMP = {"PJ": "PESSOA JURIDICA", "PF": "PESSOA FISICA"}
+
+
+def _do_emp(row: dict) -> dict:
+    """Linha do Open_Data_EMP (2024+) com os nomes de coluna do Open_Data_Empenhos. Lá o valor vem partido entre líquido e retido, e o
+    que está «a pagar» já foi liquidado: pago = líquido + retido; liquidado = pago + a pagar."""
+    v = {k: parse_brl(row.get(k)) for k in ("Valor_Liquido_Pago", "Valor_Retido_Pago", "Valor_Liquido_Liquidado_a_Pagar",
+                                            "Valor_Retido_Liquidado_a_Pagar")}
+    pago = v["Valor_Liquido_Pago"] + v["Valor_Retido_Pago"]
+    tipo = (row.get("Tipo_Favorecido") or "").strip()
+    return {"Exercício do empenho": row.get("Exercicio"), "Descrição do órgão executor": row.get("Descricao_Orgao_Unidade_Gestora"),
+            "Tipo de favorecido": _TIPO_EMP.get(tipo, tipo), "Código do favorecido": row.get("Codigo_Favorecido"),
+            "Favorecido": row.get("Descricao_Favorecido"), "Natureza da despesa": row.get("Codigo_Natureza_Despesa"),
+            "Fonte de recursos": row.get("Codigo_Fonte_Recurso"), "Valor empenhado": parse_brl(row.get("Valor_Atualizado")),
+            "Valor pago": pago,
+            "Valor liquidado": pago + v["Valor_Liquido_Liquidado_a_Pagar"] + v["Valor_Retido_Liquidado_a_Pagar"]}
+
+
 def _normaliza_doc(row: dict) -> str:
     """O arquivo TIRA zeros à esquerda do documento → repõe (CNPJ 14, CPF 11)
     e mascara CPF (LGPD)."""
@@ -88,14 +109,14 @@ def _normaliza_doc(row: dict) -> str:
 
 
 def carregar_empenhos_csv(con, caminho: Path | str, arquivo_origem: str) -> int:
-    """Agrega Open_Data_Empenhos por (exercício, órgão, credor, natureza, fonte)
+    """Agrega Open_Data_Empenhos (até 2023) ou Open_Data_EMP (2024+) por (exercício, órgão, credor, natureza, fonte)
     e faz upsert em pcrj_despesa. Retorna nº de linhas agregadas gravadas.
 
     POR QUE agregar: a tabela pcrj_despesa é a lente credor×órgão da perícia;
     o grão empenho-a-empenho (datas, modalidade, fundamentação) fica no arquivo
     em data/contasrio/ para drill-down sob demanda (camada 2).
     """
-    ag: dict[tuple, list[float]] = {}
+    ag: dict[tuple, list] = {}
     # o arquivo da CGM é latin-1; amostras/testes podem estar em utf-8 —
     # utf-8 estrito primeiro (falha rápido no latin-1 real), depois latin-1
     with open(caminho, "rb") as fb:
@@ -107,23 +128,31 @@ def carregar_empenhos_csv(con, caminho: Path | str, arquivo_origem: str) -> int:
         enc = "latin-1"
     with open(caminho, encoding=enc, newline="") as fh:
         rd = csv.DictReader(fh, delimiter=";")
+        rd.fieldnames = [c.strip() for c in rd.fieldnames or []]
+        novo = "Codigo_Favorecido" in rd.fieldnames
         for row in rd:
+            if novo:
+                row = _do_emp(row)
             if not _e_credor_externo(row):
                 continue
             chave = (
                 int((row.get("Exercício do empenho") or "0").strip() or 0),
                 (row.get("Descrição do órgão executor") or "").strip(),
                 _normaliza_doc(row),
-                (row.get("Favorecido") or "").strip(),
                 (row.get("Natureza da despesa") or "").strip(),
                 (row.get("Fonte de recursos") or "").strip(),
             )
-            v = ag.setdefault(chave, [0.0, 0.0, 0.0])
+            # o nome fica FORA da chave: a tabela não o tem na sua, e duas grafias do mesmo documento se sobrescreviam (2023: R$ 23.534,43)
+            v = ag.setdefault(chave, [0.0, 0.0, 0.0, (row.get("Favorecido") or "").strip()])
             v[0] += parse_brl(row.get("Valor empenhado"))
             v[1] += parse_brl(row.get("Valor liquidado"))
             v[2] += parse_brl(row.get("Valor pago"))
+    if not ag:
+        raise ValueError(f"{arquivo_origem}: nenhum credor lido (formato mudou?); a base fica como estava")
     n = 0
-    for (exercicio, orgao, doc, nome, natureza, fonte), (emp, liq, pago) in ag.items():
+    # o arquivo é a foto do ano: linha que saiu dele (credor ou fonte corrigidos) não pode continuar somando
+    con.execute("UPDATE pcrj_despesa SET empenhado=0, liquidado=0, pago=0 WHERE arquivo_origem=?", (arquivo_origem,))
+    for (exercicio, orgao, doc, natureza, fonte), (emp, liq, pago, nome) in ag.items():
         con.execute(
             """INSERT INTO pcrj_despesa
                  (exercicio, orgao, credor_documento, credor_nome, natureza,
@@ -139,14 +168,14 @@ def carregar_empenhos_csv(con, caminho: Path | str, arquivo_origem: str) -> int:
     return n
 
 
-# ── Família `Desp`: a única com 2024+ ───────────────────────────────────────────────────────
+# ── Família `Desp`: por dotação, 2024+ ─────────────────────────────────────────────────────────
 # Medido em 2026-09-02: `Empenhos`, `Favorecidos`, `Contratos` e `Doc_Pago` param em 2023 (404
-# para 2024+). `Desp` responde 200 para 2024, 2025 e 2026 — e NÃO está listada na página de
+# para 2024+; o por credor segue em `EMP`, ver o topo). `Desp` responde 200 para 2024, 2025 e 2026 — e NÃO está listada na página de
 # dados abertos para esses anos; só se acha testando o padrão de URL.
 #
 # LIMITE que decide o que dá para perguntar: `Desp` NÃO tem credor. É despesa agregada por
 # dotação (órgão, unidade, função, natureza, fonte). Serve para execução por ÓRGÃO/natureza;
-# NÃO serve para o elo contrato×execução por credor — esse morre em 2023 com `Empenhos`.
+# NÃO serve para o elo contrato×execução por credor — esse vem de `Empenhos` (até 2023) e `EMP` (2024+).
 #
 # Traz as três fases separadas (Empenhada / Liquidada / Paga), então a distinção que importa
 # — empenho ≠ liquidação ≠ pagamento — está preservada no dado, não colapsada num "valor".
@@ -305,8 +334,17 @@ def coletar_exercicios(con, anos: list[int], familias: tuple[str, ...] = ("Empen
         carregar = _FAMILIAS[fam]
         for ano in anos:
             chave = f"{fam}_{ano}"
+            if fam == "Empenhos" and ano >= PRIMEIRO_ANO_EMP:
+                nome = f"Open_Data_EMP_{ano}.csv"
+                try:
+                    baixar(f"{BASE}/arquivos/{nome}", DIR_ARQUIVOS / nome)
+                except (requests.RequestException, OSError) as e:      # ano recém-virado: o arquivo ainda não saiu
+                    resultado[chave] = f"INDISPONÍVEL ({type(e).__name__}: {str(e)[:120]})"
+                    continue
+                resultado[chave] = carregar(con, DIR_ARQUIVOS / nome, nome)
+                continue
             if ano not in disp:
-                resultado[chave] = "INDISPONÍVEL (sem arquivo aberto — fonte cobre 2008–2023)"
+                resultado[chave] = "INDISPONÍVEL (sem arquivo aberto desta família)"
                 continue
             destino = DIR_ARQUIVOS / f"Open_Data_{fam}_{ano}.csv"
             baixar(disp[ano]["url"], destino)

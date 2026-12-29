@@ -14,7 +14,7 @@ def _casa(tmp_path: Path, dias: int) -> Path:
     py = tmp_path / ".venv/bin/python"
     py.write_text('#!/bin/bash\necho "$@" >> chamadas.txt\n')
     py.chmod(0o755)
-    for ano in (date.today().year, date.today().year - 1):
+    for ano in range(date.today().year - 4, date.today().year + 1):
         for nome in ("contratos", "fiscais"):
             f = tmp_path / f"data/contasrio/{nome}_{ano}.csv"
             f.write_text("x")
@@ -37,6 +37,14 @@ def test_lista_que_nao_se_renova_reprova(tmp_path):
     r = _rodar(_casa(tmp_path, 40))
     assert "contasrio_export.py" in (tmp_path / "chamadas.txt").read_text()
     assert r.returncode == 3 and "mais de 9 dias" in r.stdout and "concluído" not in r.stdout
+
+
+def test_lista_de_ano_anterior_tambem_e_relida(tmp_path):
+    """28/12/2026: a de 2025 estava em 13/09, e o «pago» de 1.982 contratos, congelado."""
+    casa, ano = _casa(tmp_path, 1), date.today().year - 1
+    os.utime(casa / f"data/contasrio/contratos_{ano}.csv", (time.time() - 60 * 86400,) * 2)
+    _rodar(casa)
+    assert f"contasrio_export.py --anos {ano}\n" in (tmp_path / "chamadas.txt").read_text()
 
 
 def test_erro_do_servidor_so_e_definitivo_na_segunda_vez(monkeypatch):

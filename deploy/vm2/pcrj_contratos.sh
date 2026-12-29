@@ -19,6 +19,10 @@ for a in $ANOS; do
   velha contratos "$a" 6 && nice -n 15 timeout -k 30 900 $PY contasrio_export.py --anos "$a"
   velha fiscais "$a" 6 && nice -n 15 timeout -k 30 900 $PY contasrio_export.py --vista fiscais --anos "$a"
 done
+# contrato de ano anterior segue recebendo: sem reler a lista, o «pago» dele congela (28/12/2026: 2022 a 2025 estavam em 13/09)
+for a in $((ANO - 1)) $((ANO - 2)) $((ANO - 3)) $((ANO - 4)); do
+  velha contratos "$a" 30 && nice -n 15 timeout -k 30 900 $PY contasrio_export.py --anos "$a"
+done
 nice -n 15 timeout -k 30 3300 $PY ccon_anexos.py --max 150 --segundos 3000 || exit $?
 for a in $ANOS; do
   # ano recém-virado: a lista nova pode ainda não existir no portal; a do ano anterior tem de estar em dia

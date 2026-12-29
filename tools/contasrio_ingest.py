@@ -21,6 +21,7 @@ import csv
 import re
 import sqlite3
 import unicodedata
+from datetime import datetime
 from pathlib import Path
 
 from compliance_agent.pcrj import db as pcrj_db
@@ -82,6 +83,12 @@ def parse_linha(r: list[str]) -> dict | None:
     return d
 
 
+def _exportado_em(arq: Path) -> str:
+    """A data do dado é a da exportação. Até 28/12/2026 gravava-se a hora da ingestão: a lista de 2025, exportada em 13/09, aparecia
+    como «coletada hoje» toda madrugada."""
+    return datetime.fromtimestamp(arq.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S")
+
+
 def ingerir_contratos(csv_dir: Path | None = None, db_path=None) -> dict:
     csv_dir = Path(csv_dir or CSV_DIR)
     arqs = sorted(csv_dir.glob("contratos_*.csv"))
@@ -104,11 +111,11 @@ def ingerir_contratos(csv_dir: Path | None = None, db_path=None) -> dict:
                     "tipo_instrumento, ano, numero_instrumento, data_publicacao, objeto, situacao, vigencia_ini, "
                     "vigencia_fim, processo, forma_contratacao, valor_atualizado, total_empenhado, saldo_executar, "
                     "total_liquidado, total_pago, url_ccon, coletado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,"
-                    "datetime('now','localtime'))",
+                    "?)",
                     tuple(d[k] for k in ("contrato", "favorecido_doc", "favorecido_nome", "orgao", "ug", "tipo_instrumento",
                                          "ano", "numero_instrumento", "data_publicacao", "objeto", "situacao", "vigencia_ini",
                                          "vigencia_fim", "processo", "forma_contratacao", "valor_atualizado", "total_empenhado",
-                                         "saldo_executar", "total_liquidado", "total_pago", "url_ccon")))
+                                         "saldo_executar", "total_liquidado", "total_pago", "url_ccon")) + (_exportado_em(arq),))
                 n += 1
         con.commit()
         total = con.execute("SELECT count(*) FROM contasrio_contrato").fetchone()[0]
@@ -164,9 +171,9 @@ def ingerir_fiscais(csv_dir: Path | None = None, db_path=None) -> dict:
                     continue
                 con.execute(
                     "INSERT OR REPLACE INTO contasrio_fiscal (contrato, fiscal_nome, fiscal_doc, ano, processo, favorecido_doc, "
-                    "favorecido_nome, orgao, forma_contratacao, coletado_em) VALUES (?,?,?,?,?,?,?,?,?,datetime('now','localtime'))",
+                    "favorecido_nome, orgao, forma_contratacao, coletado_em) VALUES (?,?,?,?,?,?,?,?,?,?)",
                     (d["contrato"], d["fiscal_nome"], d["fiscal_doc"], d["ano"], d["processo"], d["favorecido_doc"],
-                     d["favorecido_nome"], d["orgao"], d["forma_contratacao"]))
+                     d["favorecido_nome"], d["orgao"], d["forma_contratacao"], _exportado_em(arq)))
                 n += 1
         con.commit()
         total = con.execute("SELECT count(*) FROM contasrio_fiscal").fetchone()[0]
