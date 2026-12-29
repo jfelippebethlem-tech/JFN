@@ -175,3 +175,20 @@ def test_memoria_devolvida_depois_da_pagina():
     assert S.devolver_memoria() > antes + 100
     del peso
     assert S.devolver_memoria() < antes + 60
+
+
+def test_leitor_da_o_mesmo_resultado_com_a_pagina_ja_reduzida(monkeypatch):
+    """29/12/2026: a gigante é reduzida antes de reservar a placa; o motor tem de receber os mesmos pixels e a mesma escala."""
+    np, Image = pytest.importorskip("numpy"), pytest.importorskip("PIL.Image")
+    import io
+    vistos = []
+    monkeypatch.setattr(S, "_ler", lambda img: vistos.append(img) or {"texto": "t", "linhas": [
+        {"texto": "t", "bbox": [1.0, 2.0, 3.0, 4.0], "conf": 0.9}]})
+    monkeypatch.setattr(S, "PROCESSOS", 1)
+    monkeypatch.setattr(S, "devolver_memoria", lambda: 0)
+    b = io.BytesIO()
+    Image.effect_noise((5000, 3000), 60).convert("RGB").save(b, "BMP")
+    dados = b.getvalue()
+    assert S.grande(dados)
+    assert S._ler_pagina(dados) == S._ler_pagina(S.abrir(dados))
+    assert np.array_equal(*vistos)

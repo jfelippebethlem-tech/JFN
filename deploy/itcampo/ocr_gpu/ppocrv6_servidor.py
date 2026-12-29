@@ -6,7 +6,8 @@ Roda no ambiente isolado ~/ocr-ppocrv6 (paddle com CUDA), fora do worker do JFN 
 (`aplicacao/estagios/ocr.ExecutorPPOCRv6`) é só o cliente, como o do Surya é do vLLM. Montagem do texto = a da bancada
 (`tools.sei_ocr_reserva._linhas` + `corrigir`), para o motor de produção ser exatamente o medido.
 
-  GET  /saude          → {"motor": "...", "pronto": true, "conta": {paginas, segundos (de leitura), desde (epoch)}}
+  GET  /saude          → {"motor": "...", "pronto": true, "conta": {paginas, segundos (de leitura), desde (epoch),
+                          gigantes, segundos_gigantes, espera (segundos à espera de leitor ou da placa)}}
   POST /ler  (PNG)     → {"texto", "linhas": [{"texto","bbox","conf"}], "largura", "altura", "motor"}
 Escuta só em 127.0.0.1. `JFN_PPOCRV6_PROCESSOS` leitores (padrão 1), cada um com o seu motor na mesma placa. 23/12/2026,
 medido em 40 páginas, texto idêntico: 1 leitor 1,30 s/página, 2 leitores 0,77 (o pós-processamento prende 1 núcleo e a
@@ -242,8 +243,8 @@ def _carregar(curto: str | None = None) -> None:
                             device=os.environ.get("JFN_PPOCRV6_DEVICE", "gpu:0")))
 
 
-def _ler_pagina(dados: bytes) -> dict:
-    img, fator, (larg, alt) = abrir(dados)
+def _ler_pagina(dados) -> dict:
+    img, fator, (larg, alt) = abrir(dados) if isinstance(dados, bytes) else dados
     out = _ler(img)
     if PROCESSOS > 1:                              # o paddle guarda a memória que usou; o outro leitor precisa dela
         import paddle
@@ -266,7 +267,9 @@ def main() -> None:
     from vez_da_placa import Relogio, Vez         # ao lado deste arquivo; o outro servidor usa a mesma
     porta, vez, em_curso = Porta(), Vez(), Relogio()
     # 28/12/2026: a página só aparecia no banco quando o documento inteiro acabava, e o ritmo medido por lá enganou duas vezes
-    conta, soma = {"paginas": 0, "segundos": 0.0, "desde": round(time.time())}, threading.Lock()
+    conta, soma = {"paginas": 0, "segundos": 0.0, "desde": round(time.time()),
+                    "gigantes": 0, "segundos_gigantes": 0.0, "espera": 0.0}, threading.Lock()
+    uma_por_vez = threading.Lock()                 # reduzir a página de 67 Mpx pede ~400 MB
 
     class H(BaseHTTPRequestHandler):
         def _json(self, cod: int, obj: dict) -> None:
@@ -284,6 +287,10 @@ def main() -> None:
             try:
                 dados = self.rfile.read(n)
                 gigante = grande(dados)
+                if gigante:                        # 29/12/2026: 201 MB iam ao leitor e eram reduzidos com a placa já reservada
+                    with uma_por_vez:
+                        dados = abrir(dados)
+                chegou = time.monotonic()
                 with porta.passar(gigante), leitores.vaga() as eu, vez.pagina():      # a vaga antes da vez: quem só espera leitor não a segura
                     if gigante:
                         pedir_a_placa()
@@ -292,8 +299,13 @@ def main() -> None:
                         out = eu[0].submit(_ler_pagina, dados).result()
                     eu[2] = out.pop("mb")
                 with soma:
+                    leu = time.monotonic() - t0
                     conta["paginas"] += 1
-                    conta["segundos"] = round(conta["segundos"] + time.monotonic() - t0, 1)
+                    conta["segundos"] = round(conta["segundos"] + leu, 1)
+                    conta["espera"] = round(conta["espera"] + t0 - chegou, 1)
+                    if gigante:
+                        conta["gigantes"] += 1
+                        conta["segundos_gigantes"] = round(conta["segundos_gigantes"] + leu, 1)
                 self._json(200, {**out, "motor": nome})
             except BrokenProcessPool as e:                            # leitor morto (memória): religa tudo
                 _falha(self, e)
