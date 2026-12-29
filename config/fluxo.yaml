@@ -2432,7 +2432,7 @@ rotinas:
     nos: [vm1]
     timeout_s: 120
     trava: data/locks/pulso.lock
-    recursos: [cpu_leve]
+    recursos: [materializar]      # segue aberta com a máquina contida: na estreia (28/12/2026) esperou 6 min com a VM-1 em carga 19
     agenda:
     - {cron: '2-59/5 * * * *'}
     origem: [novo-20261228-pulso-filas]
