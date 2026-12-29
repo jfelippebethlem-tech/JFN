@@ -133,7 +133,7 @@ def _calc_siafe_stats():
             finally:
                 con2.close()
             if n_esp:
-                cob = {"pct_do_espelho": round(100.0 * tot[0] / n_esp, 1),
+                cob = {"pct_do_espelho": round(100.0 * tot[0] / n_esp, 1) if tot[0] <= n_esp else None,
                        "obs_espelho_total": n_esp,
                        "nota": ("A fonte canônica é a que tem status e campos ricos, mas está "
                                 "parcialmente coletada — todo total daqui é PISO. O espelho TFE é "

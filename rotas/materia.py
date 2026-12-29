@@ -86,7 +86,7 @@ def api_materia_recebido(cnpj: str):
         r = M.recebido(con, cnpj[:20])
     finally:
         con.close()
-    return JSONResponse(r, status_code=200 if r["ok"] else 404)
+    return JSONResponse(r)      # CNPJ sem OB paga é resposta, não página inexistente: a tela lê `ok` e `erro`
 
 
 @router.get("/api/materia/credor")

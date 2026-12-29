@@ -174,6 +174,8 @@ async def main() -> None:
             logger.info("  %s  %-26s %8d chars  SEI=%s",
                         numero, (fornecedor or "")[:26], n, seis or "—")
         con.commit()
+        from compliance_agent.pcrj import valor_do_contrato
+        logger.info("valores do PNCP trocados pelo do contrato assinado: %d", valor_do_contrato.ler_e_aplicar(con))
         total = con.execute("SELECT count(*) FROM contrato_integra").fetchone()[0]
         # o placar diz o que FOI LIDO, não o que foi baixado: PDF de imagem não é captura
         por_estado = dict(con.execute(

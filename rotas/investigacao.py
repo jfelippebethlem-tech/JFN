@@ -1004,7 +1004,11 @@ def _api_certames_lista_legado(esfera: str = "prefeitura", limite: int = 600, q:
         onde_esfera = ("(substr(ed.orgao_cnpj,1,8) = ?" + (
             " OR ed.orgao_cnpj IN (SELECT cnpj FROM orgao_esfera WHERE esfera = ?))" if tem_mapa else ")"))
         par_esfera = [raiz_cnpj] + ([esfera_regua] if tem_mapa else [])
-        sql = ("SELECT ed.numero_controle_pncp nc, ed.ano, ed.objeto, ed.valor_estimado, "
+        # 29/12/2026: dispensa ANULADA com R$ 347 bi digitados somava R$ 354 bi na lista da Prefeitura. A situação vem do PNCP
+        # (`pncp_certame_datas`); anulado e revogado continuam na lista, sem valor
+        tem_sit = bool(con.execute("SELECT 1 FROM sqlite_master WHERE name='pncp_certame_datas'").fetchone())
+        sit = "(SELECT d.situacao FROM pncp_certame_datas d WHERE d.certame = ed.numero_controle_pncp)" if tem_sit else "NULL"
+        sql = (f"SELECT ed.numero_controle_pncp nc, ed.ano, ed.objeto, ed.valor_estimado, {sit} situacao, "
                "ci.score, ci.faixa, ci.confianca, ci.prioridade, ci.familias_json "
                "FROM edital_documento ed LEFT JOIN certame_indice ci "
                "ON ci.certame = ed.numero_controle_pncp WHERE 1=1")
@@ -1038,7 +1042,8 @@ def _api_certames_lista_legado(esfera: str = "prefeitura", limite: int = 600, q:
             except (ValueError, TypeError) as e:
                 logger.debug("temas por família não somaram (%s) — seção fica vazia, não zerada", e)
         itens.append({"nc": r["nc"], "ano": r["ano"], "objeto": r["objeto"],
-                      "valor_estimado": r["valor_estimado"], "analisado": analisado,
+                      "valor_estimado": None if (r["situacao"] or "").startswith(("Anulad", "Revogad")) else r["valor_estimado"],
+                      "situacao": r["situacao"], "analisado": analisado,
                       "score": r["score"] if analisado else None,
                       "faixa": r["faixa"] if analisado else None,
                       "confianca": r["confianca"], "temas": temas})

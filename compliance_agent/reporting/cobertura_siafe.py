@@ -371,7 +371,8 @@ def medir(*, db: str | Path | None = None) -> dict[str, Any]:
         "ok": True, "indisponivel": False,
         "teto_consulta": TETO_CONSULTA,
         "obs_siafe_total": n_siafe, "obs_espelho_total": n_esp,
-        "pct_do_espelho": round(100.0 * n_siafe / n_esp, 1) if n_esp else None,
+        # passou de 100: o SIAFE já tem mais OBs que o espelho, e «118,1%» não é cobertura (29/12/2026)
+        "pct_do_espelho": round(100.0 * n_siafe / n_esp, 1) if n_esp and n_siafe <= n_esp else None,
         "pares_avaliados": len(pares),
         "pares_truncados": len(truncados),
         "obs_faltando_ao_menos": sum(t["obs_faltando_ao_menos"] for t in truncados),

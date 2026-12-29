@@ -99,6 +99,8 @@ def main() -> None:
                 ok += 1
             logger.info("  %s  %-26s %7d chars  %-11s SEI=%s",
                         numero, (fornecedor or "")[:26], len(texto), estado, seis or "—")
+        from compliance_agent.pcrj import valor_do_contrato
+        valor_do_contrato.ler_e_aplicar(con)
         por = dict(con.execute(
             "SELECT estado, count(*) FROM contrato_integra GROUP BY 1").fetchall())
         logger.info("\npassada: %d recuperado(s) pelo OCR · acervo: %s", ok, por)

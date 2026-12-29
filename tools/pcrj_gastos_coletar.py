@@ -34,6 +34,8 @@ def gravar_contratos(con, itens: list[dict]) -> int:
             f"VALUES ({','.join(':' + c for c in cols)}) "
             f"ON CONFLICT(numero_controle_pncp) DO UPDATE SET {sets}", it)
         n += 1
+    from compliance_agent.pcrj import valor_do_contrato
+    valor_do_contrato.aplicar(con)      # o PNCP devolve o valor digitado errado; vale o do contrato assinado
     con.commit()
     return n
 
