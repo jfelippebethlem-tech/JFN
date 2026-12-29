@@ -126,7 +126,8 @@ def test_endpoint_le_persistido_recente(db):
     ind = out["indice"]
     assert ind["score"] == r["score"] and ind["faixa"] == "EXTREMO"
     assert set(ind) == {"score", "prioridade", "faixa", "confianca",
-                        "familias", "drivers", "matriz_sv"}
+                        "familias", "drivers", "matriz_sv", "motivo", "motivo_texto"}
+    assert ind["motivo"] is None                 # só o INDETERMINADO traz motivo
     assert ind["matriz_sv"]["severidade"] == 5
     assert out["narrativa"] is None  # sem narrativa_json persistida
 
