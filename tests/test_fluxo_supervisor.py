@@ -666,6 +666,16 @@ def test_posse_vencida_no_congelamento_e_retomada(con, esquema_tmp, recuperado):
         sup.fechar()
 
 
+def test_recarga_deixa_a_corrente_entrar():
+    """28/12/2026: a corrente do OCR (prazo de 2 h 30) era adiada durante toda a recarga, e a placa parava. Ela fecha documento
+    por documento; a rotina que recomeça do zero (backup) continua esperando."""
+    def job(tipo):
+        return fila.Job(1, tipo, "x:1", 1, {"timeout_s": 9000, "estagio": "E17"}, ["cpu_leve"], 1, 5, None, None)
+    assert not S.custa_horas(job("legado:ocr_corrente_itcampo"))
+    assert not S.custa_horas(job("legado:confirmar_ocr_corrente_itcampo"))
+    assert S.custa_horas(job("legado:backup_compliance"))
+
+
 def test_recarga_espera_a_conferencia_que_esta_no_fim():
     import time as _t
     from types import SimpleNamespace as NS
