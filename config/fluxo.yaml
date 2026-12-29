@@ -509,7 +509,7 @@ rotinas:
     timeout_s: 1800
     trava: data/locks/teto_orgaos.lock
     recursos: [cpu_leve]
-    evento: {depende: [folha_orquestrador, folha_estado_verbas], debounce_s: 300, intervalo_min_s: 1800, agrupar: true}
+    evento: {depende: [folha_orquestrador, folha_estado_verbas, folha_pcrj_mensal], debounce_s: 300, intervalo_min_s: 1800, agrupar: true}
     agenda:
     - {cron: '40 9 * * *'}
     origem: [novo-20261229-teto-orgaos]
