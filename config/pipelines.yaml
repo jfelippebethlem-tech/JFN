@@ -369,6 +369,168 @@ pipelines:
     consulta: "SELECT coletado_em FROM pcrj_folha_pref ORDER BY rowid DESC LIMIT 1"
     max_stale_h: 1080
     grupo: base
+  - nome: tcerj-licitantes
+    titulo: "Licitantes dos certames municipais (TCE-RJ)"
+    resumo: "Coleta mensal dos três últimos exercícios."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(coletado_em) FROM tcerj_licitante"
+    max_stale_h: 960
+    grupo: base
+  - nome: pcrj-gabinetes
+    titulo: "Gabinetes da Câmara do Rio"
+    resumo: "Planilha que liga o número do gabinete ao vereador, relida todo mês."
+    arquivo: data/pcrj.db
+    db: data/pcrj.db
+    consulta: "SELECT MAX(coletado_em) FROM pcrj_gabinetes"
+    max_stale_h: 1080
+    grupo: base
+  - nome: siafe-guias-devolucao
+    titulo: "Guias de devolução do SIAFE"
+    resumo: "Lidas depois da coleta diária, poucas unidades por vez."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(coletado_em) FROM gd_siafe"
+    max_stale_h: 72
+    grupo: base
+  - nome: siafe-status-ob
+    titulo: "Situação bancária das Ordens Bancárias"
+    resumo: "Releitura do status de envio ao banco."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(recoletado_em) FROM ob_status_recoleta"
+    max_stale_h: 72
+    grupo: base
+  - nome: siafe-bloqueio-judicial
+    titulo: "Bloqueios judiciais (SIAFE)"
+    resumo: "Lista única do Estado, relida uma vez por dia."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(em) FROM siafe_documento_cobertura WHERE tipo='BJ'"
+    max_stale_h: 72
+    grupo: base
+  - nome: siafe-retencoes
+    titulo: "Ordens Bancárias de retenção (SIAFE)"
+    resumo: "Última unidade lida pela varredura de documentos."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(em) FROM siafe_documento_cobertura WHERE tipo='OBR'"
+    max_stale_h: 192
+    grupo: base
+  - nome: siafe-liquidacoes
+    titulo: "Notas de liquidação do SIAFE"
+    resumo: "Última nota coletada."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(coletado_em) FROM nl_siafe"
+    max_stale_h: 192
+    grupo: base
+  - nome: atas-julgamento
+    titulo: "Atas de julgamento (PNCP)"
+    resumo: "Último certame examinado; nem todo exame acha ata."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(examinado_em) FROM ata_exame"
+    max_stale_h: 72
+    grupo: base
+  - nome: doerj
+    titulo: "Diário Oficial do Estado"
+    resumo: "Data da edição mais recente guardada."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(data_publicacao) FROM publicacoes_doerj"
+    max_stale_h: 120
+    grupo: base
+  - nome: pncp-resultados
+    titulo: "Vencedores dos certames (PNCP)"
+    resumo: "Coleta semanal."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(coletado_em) FROM pncp_resultado"
+    max_stale_h: 216
+    grupo: base
+  - nome: pncp-itens
+    titulo: "Especificação dos itens homologados"
+    resumo: "Coleta semanal no Compras.gov.br."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(coletado_em) FROM pncp_item_detalhe"
+    max_stale_h: 216
+    grupo: base
+  - nome: pncp-aditivos
+    titulo: "Aditivos de contratos (PNCP)"
+    resumo: "Coleta dos aditivos."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(coletado_em) FROM contrato_aditivo"
+    max_stale_h: 192
+    grupo: base
+  - nome: tcerj-compras-diretas
+    titulo: "Compras diretas (TCE-RJ)"
+    resumo: "Coleta semanal."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(ingerido_em) FROM compras_diretas_tcerj"
+    max_stale_h: 192
+    grupo: base
+  - nome: tcerj-penalidades
+    titulo: "Penalidades (TCE-RJ)"
+    resumo: "Coleta semanal."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(ingerido_em) FROM penalidades_tcerj"
+    max_stale_h: 192
+    grupo: base
+  - nome: siga-sancoes
+    titulo: "Sanções do SIGA"
+    resumo: "Coleta semanal."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(visto_em) FROM siga_sancoes"
+    max_stale_h: 192
+    grupo: base
+  - nome: siga-pca
+    titulo: "Plano anual de contratações (SIGA)"
+    resumo: "Coleta semanal."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(visto_em) FROM siga_pca_itens"
+    max_stale_h: 192
+    grupo: base
+  - nome: noticias-orgaos
+    titulo: "Notícias dos órgãos"
+    resumo: "Coleta diária."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(visto_em) FROM noticias_orgaos"
+    max_stale_h: 48
+    grupo: base
+  - nome: folha-estado
+    titulo: "Folha: Executivo estadual"
+    resumo: "Idade do mês mais recente publicado, contada do dia 1º dele."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(competencia)||'-01' FROM registros_folha WHERE fonte='gesperj_estado'"
+    max_stale_h: 2400
+    grupo: base
+  - nome: folha-tjrj
+    titulo: "Folha: Tribunal de Justiça"
+    resumo: "Idade do mês mais recente publicado, contada do dia 1º dele."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(competencia)||'-01' FROM registros_folha WHERE fonte='tjrj_anexo8'"
+    max_stale_h: 2400
+    grupo: base
+  - nome: folha-mprj
+    titulo: "Folha: Ministério Público"
+    resumo: "Idade do mês mais recente publicado, contada do dia 1º dele."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(competencia)||'-01' FROM registros_folha WHERE fonte='mprj_cnmp115'"
+    max_stale_h: 2400
+    grupo: base
+  - nome: folha-tcerj
+    titulo: "Folha: Tribunal de Contas"
+    resumo: "Idade do mês mais recente publicado, contada do dia 1º dele."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(competencia)||'-01' FROM registros_folha WHERE fonte='tcerj_folha'"
+    max_stale_h: 2400
+    grupo: base
+  - nome: folha-alerj
+    titulo: "Folha: Assembleia Legislativa"
+    resumo: "Idade do mês mais recente publicado, contada do dia 1º dele."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(competencia)||'-01' FROM registros_folha WHERE fonte='alerj_portal'"
+    max_stale_h: 2400
+    grupo: base
+  - nome: folha-dprj
+    titulo: "Folha: Defensoria Pública"
+    resumo: "Idade do mês mais recente publicado, contada do dia 1º dele. O site da Defensoria respondia erro 500 em 29/12/2026."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(competencia)||'-01' FROM registros_folha WHERE fonte='dprj_transparencia'"
+    max_stale_h: 2400
+    grupo: base
   - nome: tcerj-aberto
     titulo: "Dados abertos do TCE-RJ"
     resumo: "Contratos, compras diretas e penalidades. O prazo é de 30 dias porque o TCE publica em lotes. Esta fonte não tem jurisprudência: não achar acórdão aqui não é falha de coleta."
