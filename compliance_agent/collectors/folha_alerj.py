@@ -81,6 +81,10 @@ def ler_csv(texto: str, competencia: str) -> list[dict]:
             raise ValueError(f"pedi {competencia} e veio {x['Competência']}")
         verbas, desc = ({rot: abs(valor_br(x[k]) or 0.0) for k, rot in m.items() if valor_br(x[k])} for m in (_GANHOS, _DESCONTOS))
         liquido = valor_br(x["Rendimento líquido"]) or 0.0
+        corte = desc.get("Desconto Excedente", 0.0)
+        sobra = liquido + verbas.get("Auxílios e indenizações", 0.0) - sum(verbas.values()) + sum(desc.values())
+        if corte and abs(sobra - 2 * corte) <= 0.05:          # 05/2025: devolução do redutor, publicada sem o sinal
+            verbas["Outras vantagens"] = desc.pop("Desconto Excedente")
         bruto, descontos = round(sum(verbas.values()), 2), round(sum(desc.values()), 2)
         liquido = round(liquido + verbas.get("Auxílios e indenizações", 0.0), 2)
         erradas += abs(bruto - descontos - liquido) > 0.05

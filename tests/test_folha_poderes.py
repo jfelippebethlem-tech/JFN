@@ -117,6 +117,12 @@ def test_alerj_confere_o_liquido():
         A.ler_csv(CAB + linha.format("5.000,00"), "2023-11")
 
 
+def test_alerj_redutor_devolvido_vem_sem_sinal():
+    linha = "05/2025;FULANO;ANALISTA;;;0,00;0,00;2.093,57;5.486,34;0,00;0,00;0,00;2.442,49;;0,00;0,00;1.175,74;0,00;8.846,66\n"
+    (r,) = A.ler_csv(CAB + linha, "2025-05")
+    assert r["bruto"] == 10022.4 and r["verbas"]["Outras vantagens"] == 2442.49 and "Desconto Excedente" not in r["verbas_descontos"]
+
+
 def test_em_dia_com_a_fonte_nao_e_atraso_e_fonte_muda_avisa(db):
     hoje = datetime(2026, 12, 29, 9, 0).astimezone()
     F.gravar_mes("mprj_cnmp115", ORGAO, "2026-10", [REG], db)
