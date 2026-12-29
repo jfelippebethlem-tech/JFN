@@ -1208,6 +1208,30 @@ rotinas:
     recursos: [cpu_leve]
     nos: [vm1]
     efeito: {descricao: a base recebeu as receitas do ano, log_contem: '"receitas": [0-9]+'}
+  tcerj_licitantes:
+    estagio: E1
+    descricao: 'TCE-RJ: licitantes vencedores e perdedores dos certames municipais (três exercícios, regravados)'
+    comando: ['{py}', -m, compliance_agent.collectors.tcerj_licitantes]
+    timeout_s: 7200
+    concorrencia: [tcerj]
+    agenda:
+    - {cron: 10 2 5 * *}
+    origem: [novo-20261229-tcerj-licitantes]
+    recursos: [cpu_leve]
+    nos: [vm1]
+    efeito: {descricao: a coleta gravou linhas e terminou inteira, log_contem: 'total: [1-9][0-9]*'}
+  pcrj_gabinetes:
+    estagio: E1
+    descricao: 'Câmara do Rio: número do gabinete → vereador (planilha da transparência)'
+    comando: ['{py}', -m, compliance_agent.pcrj.camara_gabinetes]
+    timeout_s: 600
+    concorrencia: [por_fonte]
+    agenda:
+    - {cron: 20 12 4 * *}
+    origem: [novo-20261229-pcrj-gabinetes]
+    recursos: [cpu_leve]
+    nos: [vm1]
+    efeito: {descricao: gabinetes mapeados, log_contem: 'gabinetes_mapeados.: [1-9]'}
   siga_dados_abertos:
     estagio: E1
     descricao: 'SIGA: o arquivo aberto com todos os contratos do Estado (131 mil), publicado todo dia pela SEPLAG'

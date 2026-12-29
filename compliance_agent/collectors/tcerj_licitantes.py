@@ -338,11 +338,12 @@ def ranking_por_ente(con: sqlite3.Connection, *, ano: int | None = None,
 
 def main(argv: list[str] | None = None) -> int:
     import argparse
+    from datetime import date
 
     from compliance_agent.emendas.db import _DB_PADRAO
 
     ap = argparse.ArgumentParser(description="Coleta licitantes municipais (TCE-RJ dados abertos)")
-    ap.add_argument("--ano", type=int, required=True)
+    ap.add_argument("--ano", type=int, help="sem ele: o exercício corrente e os dois anteriores")
     ap.add_argument("--municipio")
     ap.add_argument("--limite", type=int)
     ap.add_argument("--db", default=str(_DB_PADRAO))
@@ -351,16 +352,17 @@ def main(argv: list[str] | None = None) -> int:
     con = sqlite3.connect(a.db, timeout=60)
     total, falhas = 0, []
     try:
-        for tipo in ("vencedor", "perdedor"):
-            linhas: list[dict] = []
-            try:
-                for x in coletar(tipo, ano=a.ano, municipio=a.municipio, limite_total=a.limite):
-                    linhas.append(x)
-            except ColetaIncompleta as exc:       # o que veio é gravado; o comando termina em erro
-                falhas.append(f"{tipo}: {exc}")
-            n = gravar(con, linhas)
-            print(f"  {tipo}: {n} linhas")
-            total += n
+        for ano in [a.ano] if a.ano else range(date.today().year - 2, date.today().year + 1):
+            for tipo in ("vencedor", "perdedor"):
+                linhas: list[dict] = []
+                try:
+                    for x in coletar(tipo, ano=ano, municipio=a.municipio, limite_total=a.limite):
+                        linhas.append(x)
+                except ColetaIncompleta as exc:   # o que veio é gravado; o comando termina em erro
+                    falhas.append(f"{tipo} {ano}: {exc}")
+                n = gravar(con, linhas)
+                print(f"  {tipo} {ano}: {n} linhas")
+                total += n
     finally:
         con.close()
     print(f"total: {total}")

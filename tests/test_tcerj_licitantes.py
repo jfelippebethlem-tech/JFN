@@ -119,7 +119,7 @@ def test_pagina_que_falha_no_meio_grava_o_que_veio_e_termina_em_erro(tmp_path, m
     monkeypatch.setattr("compliance_agent.collectors.tcerj_licitantes._buscar_http", buscar)
     db = tmp_path / "t.db"
     assert main(["--ano", "2024", "--db", str(db)]) == 1
-    assert "INCOMPLETA — perdedor: página inicio=1000" in capsys.readouterr().out
+    assert "INCOMPLETA — perdedor 2024: página inicio=1000" in capsys.readouterr().out
     assert sqlite3.connect(db).execute("SELECT COUNT(*) FROM tcerj_licitante").fetchone()[0] == 2000
 
 

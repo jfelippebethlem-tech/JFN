@@ -68,6 +68,8 @@ def coletar(db_path=None, url: str = _URL) -> dict:
                 (gab, rotulo, normalizar(vereador_efetivo), titular, suplente, agora),
             )
             n += 1
+        if not n:   # planilha trocada ou página de erro: sem isto a rotina saía com sucesso e o mapa envelhecia
+            raise RuntimeError("nenhum gabinete lido da planilha da Câmara — layout mudou?")
         con.commit()
     finally:
         con.close()
