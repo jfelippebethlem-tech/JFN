@@ -1,0 +1,53 @@
+# coletores.yaml — todo módulo de compliance_agent/collectors/ diz QUEM o roda e COMO se mede a idade do dado, ou
+# por que não roda. Catraca: tests/test_catraca_coletor_sem_rotina.py (dono, 29/12/2026: «precisa ser tudo automatizado»).
+#   rotina      id em config/fluxo.yaml (ativa). `via` = arquivos entre o comando da rotina e o coletor.
+#   medicao     nomes em config/pipelines.yaml com `consulta` (data do DADO); sem isso, `sem_medicao` com o motivo.
+#   situacao    sem rotina: biblioteca | sob_demanda (ambas exigem chamador) | substituida | sem_uso — com `motivo`.
+coletores:
+  atas_julgamento: {rotina: sweep_atas_julgamento, via: [tools/sweep_atas_julgamento.sh], medicao: [atas-julgamento]}
+  beneficios_sociais:
+    rotina: sweep_dados
+    via: [tools/sweep_dados.sh, tools/beneficios_sweep.py]
+    sem_medicao: consulta por CPF dos sócios a cada rodada; a carga em massa mensal é medida em beneficio-*
+  compras_itens: {rotina: pncp_resultados, medicao: [pncp-itens]}
+  doerj: {rotina: doerj, medicao: [doerj]}
+  folha_alerj: {rotina: folha_orquestrador, via: [compliance_agent/collectors/folha_orquestrador.py], medicao: [folha-alerj]}
+  folha_dprj: {rotina: folha_orquestrador, via: [compliance_agent/collectors/folha_orquestrador.py], medicao: [folha-dprj]}
+  folha_mprj: {rotina: folha_orquestrador, via: [compliance_agent/collectors/folha_orquestrador.py], medicao: [folha-mprj]}
+  folha_tcerj: {rotina: folha_orquestrador, via: [compliance_agent/collectors/folha_orquestrador.py], medicao: [folha-tcerj]}
+  folha_tjrj: {rotina: folha_orquestrador, via: [compliance_agent/collectors/folha_orquestrador.py], medicao: [folha-tjrj]}
+  folha_estado: {rotina: folha_orquestrador, via: [compliance_agent/collectors/folha_orquestrador.py], medicao: [folha-estado]}
+  folha_estado_verbas:
+    rotina: folha_estado_verbas
+    sem_medicao: completa verbas da folha do Executivo, cuja idade é medida em folha-estado
+  folha_orquestrador: {rotina: folha_orquestrador, medicao: [folha-orquestrador]}
+  pncp: {rotina: intel_cache, medicao: [pncp-aditivos]}
+  pncp_resultados: {rotina: pncp_resultados, medicao: [pncp-resultados]}
+  siga_contratos: {rotina: siga_dados_abertos, medicao: [siga-contratos]}
+  tcerj_aberto: {rotina: tcerj_aberto, medicao: [tcerj-aberto, tcerj-compras-diretas, tcerj-penalidades]}
+  tcerj_licitantes: {rotina: tcerj_licitantes, medicao: [tcerj-licitantes]}
+  tse: {rotina: tse_doacoes, medicao: [tse-doacoes]}
+
+  arquivos: {situacao: biblioteca, motivo: utilitários de arquivo dos coletores}
+  formato: {situacao: biblioteca, motivo: conversão de número e data dos coletores}
+  pdf_isolado: {situacao: biblioteca, motivo: leitura de PDF em processo separado}
+  folha_mes: {situacao: biblioteca, motivo: conferência de competência usada pelos coletores de folha}
+  portal_transparencia: {situacao: biblioteca, motivo: cliente HTTP do Portal da Transparência, sem coleta própria}
+  sei_cdp: {situacao: biblioteca, motivo: navegação do SEI usada pelas etapas da esteira}
+  sei_portal: {situacao: biblioteca, motivo: acesso ao SEI usado sob pedido; a captura corre pelas etapas E2 e E3}
+  terceirizados: {situacao: biblioteca, motivo: não coleta; cruza o que já está em registros_folha}
+  ceis: {situacao: sob_demanda, motivo: consulta por empresa; a carga semanal é tools/ingerir_ceis_cnep.py (sancoes_ceis_cnep)}
+  cnpj: {situacao: sob_demanda, motivo: consulta cadastral de um CNPJ; a base em massa é o arquivo mensal da Receita}
+  caged: {situacao: sob_demanda, motivo: só o agente e o agendador antigos o chamam, sem rotina; não mantém tabela própria}
+  dados_abertos_rj: {situacao: sob_demanda, motivo: consulta CKAN pelo assistente; a carga é tools/coletar_dadosabertos_rj.py}
+  lexml_fetcher: {situacao: sob_demanda, motivo: busca de norma quando alguém pergunta}
+  precos: {situacao: sob_demanda, motivo: preço de referência por item no parecer de contrato; o cache está vazio}
+  querido_diario: {situacao: sob_demanda, motivo: busca em diários municipais por nome, na pesquisa de um caso}
+  tce: {situacao: sob_demanda, motivo: busca de jurisprudência só pelo agente antigo; decisoes_tce está vazia (29/12/2026)}
+  transparency: {situacao: sob_demanda, motivo: só o agente antigo o chama; o pagamento vem do SIAFE direto}
+  web_research: {situacao: sob_demanda, motivo: pesquisa na internet de um caso específico}
+  siafe_ob: {situacao: substituida, motivo: a coleta diária é compliance_agent.siafe_runner (siafe_ob_orcamentaria)}
+  tfe_ob: {situacao: substituida, motivo: espelho TFE retirado; o pagamento vem do SIAFE direto e o timer está desligado}
+  tfe_aberto: {situacao: substituida, motivo: fonte CKAN parada na origem em 12/2024 e timer desligado}
+  alerj_transparencia: {situacao: sem_uso, motivo: nenhum chamador de produção; só testes}
+  datajud: {situacao: sem_uso, motivo: nenhum chamador de produção; a API só responde por número de processo já conhecido}
