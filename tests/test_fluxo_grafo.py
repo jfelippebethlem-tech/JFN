@@ -110,7 +110,7 @@ def test_quem_le_o_resultado_de_outra_rotina_acorda_com_ela(real):
     assert {"pessoas_tac_cruzar", "assina_pela_empresa_cruzar"} <= acorda("folha_orquestrador")
     for no in ("vm2", "itcampo"):
         assert "assina_pela_empresa_cruzar" in acorda(f"assina_pela_empresa_ler_{no}")
-    assert acorda("socios_receita") == {"painel_sancoes", "governo_couto_regras", "pessoas_tac_cruzar"}
+    assert acorda("socios_receita") == {"painel_sancoes", "governo_couto_regras", "pessoas_tac_cruzar", "resolver_cpf_socios"}
     assert acorda("ug_canonico") == {"vault_retratos", "materializar_painel"}
 
 

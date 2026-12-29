@@ -91,6 +91,6 @@ async def coletar_fila(exercicio: int, max_ugs: int = 2, ate: str | None = None,
             batimento()
         r = await coletar(ug, exercicio, "GD", ate)
         completo = D.fechar_cobertura("GD", ug, exercicio, r, db=db)
-        feitas.append({"ug": ug, "ok": r.get("ok"), "ingeridas": r.get("ingeridas"), "etapa": r.get("etapa"),
+        feitas.append({"ug": ug, "ok": r.get("ok"), "ingeridas": r.get("ingeridas"), "etapa": r.get("etapa"), "erro": r.get("erro"),
                        "cobertura_pela_ob": r.get("cobertura_pela_ob"), "completo": completo})
     return {"ok": True, "exercicio": exercicio, "ugs": feitas}
