@@ -41,6 +41,10 @@ def db(tmp_path):
     for i in range(40):
         con.execute("insert into ob_orcamentaria_siafe values (?,'010100','01/01/2016','1.229,60',0.0,2016)",
                     (f"2016OB{i:05d}",))
+    # par TORTO de ano que o SIAFE atual ainda oferece
+    for i in range(60):
+        con.execute("insert into ob_orcamentaria_siafe values (?,'010100','01/01/2025','2.100,10',0.0,2025)",
+                    (f"2025OB{i:05d}",))
     # par SÃO: nome de credor é nome
     for i in range(60):
         con.execute("insert into ordens_bancarias values ('220100',?,'01/01/2024',100.0)",
@@ -72,6 +76,9 @@ def test_par_sao_nao_e_marcado(db):
     assert ("220100", "2024") not in _por_estado(db)
 
 
-def test_traz_o_comando_de_recoleta(db):
-    p = _por_estado(db)[("010100", "2019")]
-    assert "--por-ug 010100" in p["recoletar"] and "--exercicio 2019" in p["recoletar"]
+def test_traz_o_comando_de_recoleta_so_onde_ha_fonte(db):
+    """O SIAFE 1 saiu do ar em 10/11/2026 e o SIAFE 2 começa em 2023: mandar recoletar 2019 é pedir o que não existe."""
+    pares = _por_estado(db)
+    com, sem = pares[("010100", "2025")], pares[("010100", "2019")]
+    assert "--por-ug 010100" in com["recoletar"] and "--exercicio 2025" in com["recoletar"]
+    assert "recoletar" not in sem and sem["fonte"].startswith("Sem fonte") and sem["estado"] == "deslocado"
