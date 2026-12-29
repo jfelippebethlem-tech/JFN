@@ -27,6 +27,7 @@ import os
 import re
 import sqlite3
 
+from compliance_agent.collectors.arquivos import abrir_banco
 from compliance_agent.reporting.intel_base import SQL_FAVORECIDO_PJ  # noqa: E402
 import unicodedata
 from datetime import datetime
@@ -178,6 +179,53 @@ async def ingerir(cnpjs: list[str], delay: float = 0.5) -> dict:
     con.close()
     return {"ok": True, "consultados": len(pendentes), "sucesso": ok, "falha": falha, "socios_gravados": n_socios,
             "erros": erros[:10]}
+
+
+_SAIU = "Saiu do quadro"
+
+
+def acompanhar_receita(db=None) -> dict:
+    """Põe `socios_fornecedor` em dia com a foto mensal da Receita (`socios_receita`), para as empresas pagas pelo Estado.
+
+    Entra quem entrou; quem saiu fica, com a qualificação dizendo que saiu (o vínculo antigo interessa à apuração); o CPF já
+    resolvido é preservado. Até 29/12/2026 nada ligava as duas: 98% da tabela que 24 módulos leem era de junho."""
+    con = abrir_banco(db, timeout=300)
+    try:
+        mes = con.execute("SELECT max(fonte_mes) FROM socios_receita").fetchone()[0]
+        foto: dict[str, dict] = {}
+        for raiz, nome, doc, qual in con.execute("SELECT cnpj_basico, nome_socio, doc_socio, qualificacao_txt FROM socios_receita"):
+            if chave := _norm_nome(nome):
+                foto.setdefault(raiz, {})[chave] = (nome, doc or "", qual or "")
+        empresas = {c: r or "" for c, r in con.execute(
+            "SELECT favorecido_cpf, favorecido_nome FROM favorecido_resumo WHERE length(favorecido_cpf)=14")}
+        ja: dict[str, dict] = {}
+        for c, rz, nn, doc, qual in con.execute("SELECT cnpj, razao, socio_nome_norm, socio_doc, qualificacao FROM socios_fornecedor"):
+            ja.setdefault(c, {})[nn] = (doc or "", qual or "")
+            empresas[c] = rz or empresas.get(c, "")
+        agora = datetime.now().isoformat(timespec="seconds")
+        poe, saiu, sentinela, novos = [], [], [], 0
+        for cnpj, razao in empresas.items():
+            quadro = foto.get(cnpj[:8])
+            if not quadro:
+                continue                                    # fora da foto: não prova que o quadro mudou
+            tem, docs = ja.get(cnpj, {}), {d for _, d, _ in quadro.values() if d}
+            if "" in tem:
+                sentinela.append((cnpj,))
+            for nn, (nome, doc, qual) in quadro.items():
+                novos += nn not in tem
+                poe.append((cnpj, razao, nome, nn, doc, qual, agora))
+            saiu += [(f"{_SAIU} (Receita {mes}); era {qual}", cnpj, nn) for nn, (doc, qual) in tem.items()
+                     if nn and nn not in quadro and doc not in docs and not qual.startswith(_SAIU)]
+        with con:
+            con.executemany("DELETE FROM socios_fornecedor WHERE cnpj=? AND socio_nome_norm=''", sentinela)
+            con.executemany(
+                "INSERT INTO socios_fornecedor (cnpj, razao, socio_nome, socio_nome_norm, socio_doc, qualificacao, ingerido_em) "
+                "VALUES (?,?,?,?,?,?,?) ON CONFLICT(cnpj, socio_nome_norm) DO UPDATE SET qualificacao=excluded.qualificacao, "
+                "ingerido_em=excluded.ingerido_em, socio_doc=coalesce(nullif(excluded.socio_doc,''), socio_doc)", poe)
+            con.executemany("UPDATE socios_fornecedor SET qualificacao=? WHERE cnpj=? AND socio_nome_norm=?", saiu)
+        return {"mes": mes, "empresas": len({p[0] for p in poe}), "socios_novos": novos, "sairam": len(saiu)}
+    finally:
+        con.close()
 
 
 def rede_por_socio(cnpj: str) -> dict:

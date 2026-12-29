@@ -169,7 +169,7 @@ def _socios_alvo(con, fora: dict | None = None) -> list[dict]:
     fora = fora if fora is not None else {}
     q = ("SELECT s.socio_nome, s.socio_doc, s.cnpj, s.qualificacao, s.cpf_resolvido, "
          "f.favorecido_nome, f.total_pago, f.n_obs FROM socios_fornecedor s "
-         "JOIN favorecido_resumo f ON f.favorecido_cpf=s.cnpj WHERE f.total_pago>0 AND s.socio_nome<>''")
+         "JOIN favorecido_resumo f ON f.favorecido_cpf=s.cnpj WHERE f.total_pago>0 AND s.socio_nome<>'' AND coalesce(s.qualificacao,'') NOT LIKE 'Saiu do quadro%'")
     for r in con.execute(q):
         emp = r["favorecido_nome"] or ""
         en = ip.normalizar_nome(emp)

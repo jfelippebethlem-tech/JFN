@@ -327,8 +327,8 @@ pipelines:
     titulo: "Sócios das empresas (Receita Federal)"
     resumo: "Quadro de sócios, do arquivo mensal da Receita."
     arquivo: data/compliance.db
-    consulta: "SELECT MAX(ingerido_em) FROM socios_fornecedor"
-    max_stale_h: 1440
+    consulta: "SELECT MAX(fonte_mes)||'-01' FROM socios_receita"
+    max_stale_h: 1800
     grupo: base
   - nome: emendas-pix
     titulo: "Emendas Pix (Transferegov)"

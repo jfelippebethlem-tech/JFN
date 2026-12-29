@@ -1662,7 +1662,7 @@ def socio_oculto(db_path: str | None = None, min_empresas: int = 3, limite: int 
         FROM socios_fornecedor s JOIN favorecido_resumo f ON f.favorecido_cpf=s.cnpj
         WHERE s.socio_nome<>'' AND f.total_pago>0
           AND (lower(s.qualificacao) LIKE '%administrador%' OR s.qualificacao LIKE '%Sócio%' OR lower(s.qualificacao) LIKE '%titular%')
-          AND s.qualificacao NOT LIKE '%Conselh%'""").fetchall()
+          AND s.qualificacao NOT LIKE '%Conselh%' AND s.qualificacao NOT LIKE 'Saiu do quadro%'""").fetchall()
     finally:
         con.close()
     pessoas: dict = defaultdict(dict)          # (nome_norm, doc) -> {cnpj: (empresa, total)}

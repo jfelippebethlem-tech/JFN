@@ -5,8 +5,8 @@
 
 POR QUÊ (vs `enriquecer_socios_ob` que usa BrasilAPI por-CNPJ): o dump é a FONTE MAIS COMPLETA e oficial do
 QSA, inclui DIRETORES/PRESIDENTES de associações (qualif. 16/10/05/49...) — que aqui NÃO são descartados. A
-tabela `socios_fornecedor` (API) continua intacta (rede/grafo já a consomem); esta nova `socios_receita`
-é a fonte preferencial do dump e habilita a REDE (pessoas ligando ≥2 fornecedores nossos).
+tabela `socios_fornecedor` (que rede, grafo e conflito consomem) acompanha esta foto ao fim da carga (`acompanhar_receita`);
+`socios_receita` é a fonte preferencial do dump e habilita a REDE (pessoas ligando ≥2 fornecedores nossos).
 
 Formato Socios CSV (`;`-delim, latin1, SEM header):
   col1=CNPJ_BÁSICO(8) col2=ident(1=PJ,2=PF,3=estrang) col3=NOME col4=CPF_CNPJ_SÓCIO(PF mascarado ***NNNNNN**)
@@ -27,9 +27,11 @@ import subprocess
 import time
 from pathlib import Path
 
+from compliance_agent.collectors.arquivos import gravar_atomico
 from compliance_agent.cruzamentos_intel import _ob_paga
 from compliance_agent.osint.historico_societario import _com_espera, normalizar_doc_socio
 from compliance_agent.osint.historico_societario import nome_norm as _norm
+from compliance_agent.rede_societaria import acompanhar_receita
 from tools.receita_dump import conectar, zip_ok
 
 _REPO = Path(__file__).resolve().parent.parent
@@ -58,6 +60,63 @@ def _carregar_qualif() -> dict[str, str]:
         except Exception as exc:  # tabela auxiliar ilegível: o mapa sai sem ela, mas fica o rastro
             print(f"[socios_dump_sweep] tabela auxiliar ilegível: {str(exc)[:120]}", file=sys.stderr)
     return m
+
+
+# De onde sai «empresa nossa»: quem recebeu do Estado, tem contrato ou venceu certame.
+_FONTES_DE_RAIZ = (("favorecido_resumo", "favorecido_cpf"), ("contratos_siga", "cnpj"), ("contratos_tcerj", "cnpj"),
+                   ("contrato_siafe", "contratado"), ("pncp_resultado", "fornecedor_cnpj"), ("socios_fornecedor", "cnpj"))
+
+
+def atualizar_raizes(con: sqlite3.Connection) -> set[str]:
+    """Soma à lista as empresas que apareceram desde a última carga e devolve as novas. Até 29/12/2026 a lista era um arquivo
+    de 29/07 que nenhum código gerava: 1.206 empresas pagas pelo Estado nunca entraram no quadro de sócios."""
+    velhas = _carregar_raizes() if _RAIZES.exists() else set()
+    novas: set[str] = set()
+    for tabela, coluna in _FONTES_DE_RAIZ:
+        try:
+            for (v,) in con.execute(f"SELECT DISTINCT {coluna} FROM {tabela}"):
+                d = "".join(ch for ch in str(v or "") if ch.isdigit())
+                if len(d) == 14:
+                    novas.add(d[:8])
+        except sqlite3.OperationalError as exc:
+            print(f"[raizes] {tabela}: {str(exc)[:80]}", file=sys.stderr)
+    novas -= velhas
+    if novas:
+        gravar_atomico(_RAIZES, "\n".join(sorted(velhas | novas)) + "\n")
+    print(f"[raizes] {len(velhas):,} na lista, {len(novas):,} novas", flush=True)
+    return novas
+
+
+def completar(mes: str) -> int:
+    """Traz do arquivo completo guardado (`socios_full.csv.zst`, do mesmo mês) os sócios das empresas que não estão na foto."""
+    con = conectar(_DB)
+    try:
+        atualizar_raizes(con)
+        foto = {r[0] for r in con.execute("SELECT DISTINCT fonte_mes FROM socios_receita")}
+        if foto != {mes}:
+            raise SystemExit(f"[completar] a foto é de {sorted(foto)}, não de {mes}")
+        faltam = _carregar_raizes() - {r[0] for r in con.execute("SELECT DISTINCT cnpj_basico FROM socios_receita")}
+        qualif = _carregar_qualif() | dict(con.execute(
+            "SELECT DISTINCT qualificacao_cod, qualificacao_txt FROM socios_receita WHERE qualificacao_txt<>''"))
+        linhas = []
+        with subprocess.Popen(["zstdcat", str(_DUMP / "socios_full.csv.zst")], stdout=subprocess.PIPE, bufsize=1 << 20) as proc:
+            for raw in proc.stdout:
+                if raw[1:9].decode("latin1") in faltam:
+                    c = [x.strip('"') for x in raw.decode("latin1").rstrip("\r\n").split(";")]
+                    cod = c[4].zfill(2) if c[4] else ""
+                    linhas.append((c[0], c[1], c[2], _norm(c[2]), normalizar_doc_socio(c[1], c[3]), cod, qualif.get(cod, ""), "", "", mes))
+        if proc.returncode:
+            raise SystemExit("[completar] o arquivo completo não pôde ser lido até o fim: nada gravado")
+
+        def gravar():
+            with con:
+                con.executemany(f"INSERT OR IGNORE INTO socios_receita ({_COLS}) VALUES (?,?,?,?,?,?,?,?,?,?)", linhas)
+        _com_espera(gravar, rotulo="completar socios_receita")
+        print(f"[completar] {len(faltam):,} empresas fora da foto, {len({x[0] for x in linhas}):,} com sócio, "
+              f"{len(linhas):,} linhas", flush=True)
+        return len(linhas)
+    finally:
+        con.close()
 
 
 def _carregar_raizes() -> set[str]:
@@ -101,9 +160,10 @@ def _guarda_recursos() -> None:
 
 def indexar(mes: str) -> None:
     """Reconstrói `socios_receita` com a foto do mês `mes` (o mês que foi de fato baixado)."""
+    con = conectar(_DB)
+    atualizar_raizes(con)
     raizes = _carregar_raizes()
     qualif = _carregar_qualif()
-    con = conectar(_DB)
     con.execute(_DDL)
     for ddl in _IDX:
         con.execute(ddl)
@@ -272,6 +332,7 @@ def materializar_rede(con: sqlite3.Connection | None = None) -> None:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--rede", action="store_true", help="só (re)materializa o cruzamento")
+    ap.add_argument("--completar", action="store_true", help="só as empresas que faltam na foto, do arquivo completo guardado")
     ap.add_argument("--mes", help="AAAA-MM do dump baixado (obrigatório ao indexar; o refresh repassa)")
     args = ap.parse_args()
     os.nice(10)
@@ -280,5 +341,6 @@ if __name__ == "__main__":
     else:
         if not args.mes:
             ap.error("--mes é obrigatório ao indexar (o mês que foi de fato baixado)")
-        indexar(args.mes)
+        completar(args.mes) if args.completar else indexar(args.mes)
         materializar_rede()
+        print("[socios_fornecedor]", acompanhar_receita(_DB), flush=True)
