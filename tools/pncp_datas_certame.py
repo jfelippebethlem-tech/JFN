@@ -9,7 +9,7 @@ Grava em `pncp_certame_datas` (compliance.db). Retomável: compra já gravada co
 'erro' é retentada na próxima rodada. 204/404/410 do PNCP = 'ausente' (410 = publicação excluída no PNCP, medido 06/12/2026 nos 51 que sobraram) (fato da fonte, não falha). 5xx/rede = 'erro'
 (INDISPONÍVEL ≠ «sem data»). Ritmo: 1 requisição por segundo (API pública, sem login).
 
-    python -m tools.pncp_datas_certame [--limite N] [--ensaio]
+    python -m tools.pncp_datas_certame [--limite N] [--minutos N] [--so-estado] [--ensaio]
 """
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ DB = RAIZ / "data" / "compliance.db"
 URL = "https://pncp.gov.br/api/consulta/v1/orgaos/{cnpj}/compras/{ano}/{seq}"
 INTERVALO_S = 1.0
 TENTATIVAS_429 = 4
+CNPJ_PREFEITURA = "42498733000148"
 ID = re.compile(r"^(\d{14})-\d+-(\d+)/(\d{4})$")
 
 DDL = """CREATE TABLE IF NOT EXISTS pncp_certame_datas (
@@ -55,7 +56,7 @@ def linha(certame: str, http: int, d: dict | None) -> tuple:
             amp.get("nome") or amp.get("descricao"), agora)
 
 
-def pendentes(con: sqlite3.Connection) -> list[str]:
+def pendentes(con: sqlite3.Connection, so_estado: bool = False) -> list[str]:
     """Estado inteiro (Executivo, Assembleia, Tribunais, MP…) antes da Prefeitura do Rio: até 25/12/2026 só o CNPJ do Executivo entrava,
     e nenhuma rotina rodava isto desde 6/12. 29/12/2026: a lista saía só de `pncp_resultado`; os 860 certames SEM resultado publicado (os que o
     índice deixa INDETERMINADO) nunca eram pedidos, e sem o processo os autos deles não eram lidos. Vão na frente: são os que não têm nada."""
@@ -70,6 +71,9 @@ def pendentes(con: sqlite3.Connection) -> list[str]:
         sem_nota = [r[0] for r in con.execute("SELECT certame FROM certame_indice WHERE faixa = 'INDETERMINADO' ORDER BY certame")]
     except sqlite3.OperationalError:            # base sem o índice ainda
         sem_nota = []
+    if so_estado:                               # dono, 29/12/2026: contratos da Prefeitura do Rio fora de todas as filas por enquanto
+        da_prefeitura = {CNPJ_PREFEITURA, *(c[:14] for c in por_esfera.pop())}
+        sem_nota = [c for c in sem_nota if c[:14] not in da_prefeitura]
     return [c for c in dict.fromkeys([*sem_nota, *(c for lista in por_esfera for c in lista)]) if c not in feitos and partes(c)]
 
 
@@ -111,11 +115,13 @@ def gravar(con, ln: tuple, tentativas: int = 6, espera=time.sleep) -> bool:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--limite", type=int, default=0)
+    ap.add_argument("--minutos", type=float, default=0, help="depois disso não pede outra compra (o PNCP lento gastava a rotina inteira)")
+    ap.add_argument("--so-estado", action="store_true", help="deixa os certames da Prefeitura do Rio para depois")
     ap.add_argument("--ensaio", action="store_true", help="só conta o que falta")
     a = ap.parse_args(argv)
     con = sqlite3.connect(DB, timeout=60)
     con.execute(DDL)
-    fila = pendentes(con)
+    fila = pendentes(con, a.so_estado)
     if a.limite:
         fila = fila[:a.limite]
     if a.ensaio:
@@ -123,7 +129,11 @@ def main(argv=None) -> int:
         return 0
     cont = {"ok": 0, "ausente": 0, "erro": 0}
     erros_seguidos = 0
+    inicio = time.monotonic()
     for c in fila:
+        if a.minutos and time.monotonic() - inicio >= a.minutos * 60:
+            cont["parou"] = f"{a.minutos:g} min gastos: o resto fica para a próxima rodada"
+            break
         http, d = buscar(c)
         ln = linha(c, http, d)
         if not gravar(con, ln):     # commit por linha (5/12: commit a cada 50 segurava a trava ~50 s)

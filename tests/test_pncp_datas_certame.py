@@ -54,6 +54,25 @@ def test_pendentes_retenta_erro_e_pula_feito():
     con.execute("INSERT INTO pncp_certame_datas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 P.linha("42498600000171-1-000002/2024", 503, None))
     assert P.pendentes(con) == ["28538734000148-1-000003/2024", "42498600000171-1-000002/2024", "42498733000148-1-000005/2024"]
+    con.execute("CREATE TABLE certame_indice (certame, faixa)")
+    con.executemany("INSERT INTO certame_indice VALUES (?, 'INDETERMINADO')", [(f"{prefeitura}-1-000008/2024",), (f"{estado}-1-000009/2024",)])
+    assert P.pendentes(con, so_estado=True) == ["42498600000171-1-000009/2024", "28538734000148-1-000003/2024", "42498600000171-1-000002/2024"]
+
+
+def test_prazo_gasto_para_e_deixa_o_resto(monkeypatch, tmp_path, capsys):
+    """29/12/2026: com o PNCP lento a coleta gastava as 2 h da rotina e o passo seguinte nunca rodava."""
+    monkeypatch.setattr(P, "DB", tmp_path / "b.db")
+    monkeypatch.setattr(P, "pendentes", lambda con, so: [f"42498600000171-1-{n:06d}/2024" for n in range(1, 6)])
+    relogio = [0.0]
+    monkeypatch.setattr(P.time, "monotonic", lambda: relogio[0])
+    monkeypatch.setattr(P.time, "sleep", lambda s: None)
+
+    def lento(c):
+        relogio[0] += 40
+        return 200, {"processo": "p"}
+    monkeypatch.setattr(P, "buscar", lento)
+    assert P.main(["--minutos", "1"]) == 0
+    assert '"ok": 2' in capsys.readouterr().out
 
 
 def test_gravar_espera_trava_do_banco_e_nao_derruba_a_coleta():
