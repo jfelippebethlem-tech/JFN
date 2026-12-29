@@ -47,8 +47,16 @@ def test_pendente_ha_mais_de_14_dias_nao_adia_por_conversa_gravada(tmp_path):
     assert _decide(tmp_path, "04", conversa_ha_s=60, pendente_ha_dias=15) == "agendado_+2min"
 
 
-def test_sessao_em_uso_ou_sem_retomada_nunca_cai(tmp_path):
+def test_sessao_que_nao_da_para_reabrir_adia_sempre(tmp_path):
     assert _decide(tmp_path, "04", pendente_ha_dias=40, registro="false") == "adiado_sessao_em_uso"
+
+
+def test_sessao_ocupada_so_e_registrada_a_forca_depois_de_14_dias(tmp_path):
+    ocupada = f"bash {tmp_path}/r.sh"
+    (tmp_path / "r.sh").write_text('case "$*" in *--mesmo-ocupadas*) exit 0;; esac; exit 1\n')
+    assert _decide(tmp_path, "04", pendente_ha_dias=2, registro=ocupada) == "adiado_sessao_em_uso"
+    (tmp_path / "desde").unlink()
+    assert _decide(tmp_path, "04", pendente_ha_dias=15, registro=ocupada) == "agendado_+2min"
 
 
 def test_desde_quando_nao_zera_quando_a_marca_e_regravada(tmp_path):

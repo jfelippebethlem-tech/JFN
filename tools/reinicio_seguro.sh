@@ -5,8 +5,9 @@
 # VM-1 com as sessões do Claude Code do dono abertas. Reinício só na madrugada (03h–05h59, hora de BRASÍLIA: a VM-2
 # está em UTC e a janela pela hora local nunca abria para a rotina das 04h30) e sem sessão ativa (conversa gravada nos
 # últimos 30 min). Pendente há mais de 14 dias (29/12/2026: a VM-1 sempre tem conversa gravada, inclusive as do motor),
-# a conversa gravada deixa de adiar: vale o registro das sessões, que só passa com todas as interativas ociosas e
-# retomáveis — elas são reabertas depois do boot (tools/claude_atualizar_sessoes.sh). Sessão em uso nunca cai.
+# nem conversa nem sessão ocupada adiam mais (a de trabalho contínuo nunca fica ociosa; dono, 29/12: «essa sessao tem q
+# reiniciar dps da vm reiniciar e vc continuar trabalhando» e «tem q ser automatico nas proximas vezes»): todas são
+# registradas e reabertas depois do boot (tools/claude_atualizar_sessoes.sh). Só a que não dá para reabrir (fora do tmux) adia.
 # Uso: reinicio_seguro.sh [--marcar]   (--marcar só anota desde quando está pendente)
 MARCA="${JFN_MARCA_REINICIO:-/var/run/reboot-required}"
 HORA="${JFN_HORA:-$(TZ=America/Sao_Paulo date +%H)}"
@@ -39,8 +40,9 @@ fi
 
 h=$((10#$HORA))
 if [ $h -lt 3 ] || [ $h -ge 6 ]; then echo adiado_fora_da_janela; exit 0; fi
-if [ $(( $(date +%s) - desde )) -lt $(( ${JFN_ADIAR_MAX_DIAS:-14} * 86400 )) ] &&
-   [ -d "$PROJETOS" ] && [ -n "$(find "$PROJETOS" -name '*.jsonl' -mmin -30 -print -quit 2>/dev/null)" ]; then
+if [ $(( $(date +%s) - desde )) -ge $(( ${JFN_ADIAR_MAX_DIAS:-14} * 86400 )) ]; then
+  REGISTRAR="$REGISTRAR --mesmo-ocupadas"     # esperou o bastante: a sessão ocupada também é registrada e reaberta
+elif [ -d "$PROJETOS" ] && [ -n "$(find "$PROJETOS" -name '*.jsonl' -mmin -30 -print -quit 2>/dev/null)" ]; then
   echo adiado_sessao_ativa; exit 0
 fi
 $REGISTRAR >&2 || { echo adiado_sessao_em_uso; exit 0; }
