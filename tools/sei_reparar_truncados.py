@@ -107,10 +107,10 @@ _JANELA_CAP = (19_800, 20_005)
 medição de 2026-08-01, mantido para comparar rodada com rodada)."""
 
 
-def tags_no_cap() -> list[str]:
+def tags_no_cap(so: set[str] | None = None) -> list[str]:
     """Processos com ao menos um documento parado na janela do cap — medidos AGORA, no acervo.
 
-    Ordena pelo número de documentos cortados: quem perdeu mais texto volta primeiro.
+    Ordena pelo número de documentos cortados: quem perdeu mais texto volta primeiro. `so`: olhar só estes processos.
     """
     from compliance_agent.sei import acervo_texto, manifesto_norm
     base = RAIZ / "data" / "sei_arquivo"
@@ -119,7 +119,7 @@ def tags_no_cap() -> list[str]:
     contagem: dict[str, int] = {}
     for pasta in sorted(base.iterdir()):
         mf = pasta / "manifest.json"
-        if not pasta.is_dir() or not mf.exists():
+        if (so is not None and pasta.name not in so) or not pasta.is_dir() or not mf.exists():
             continue
         try:
             man = manifesto_norm.normalizar(json.loads(mf.read_text(encoding="utf-8")))
@@ -127,6 +127,12 @@ def tags_no_cap() -> list[str]:
             continue
         n = 0
         for d in man.get("docs") or []:
+            try:                          # o tamanho do arquivo já descarta quase todos, sem abrir (UTF-8: 1 a 4 bytes por letra)
+                peso = (pasta / str(d.get("texto") or "")).stat().st_size
+                if not _JANELA_CAP[0] <= peso <= 4 * _JANELA_CAP[1] + 4096:
+                    continue
+            except OSError:
+                pass                      # guardado compactado: quem lê é o acervo_texto
             tam = len(acervo_texto.ler(pasta, d) or "")
             if _JANELA_CAP[0] <= tam <= _JANELA_CAP[1]:
                 n += 1
@@ -155,7 +161,9 @@ def reparar_cap(aplicar: bool = False, max_n: int = 40, tags: list[str] | None =
     # SEI-030001/111011/2025, segundo da fila do fiscal, cujo contrato para em 20.000 exatamente
     # onde ficam a assinatura e a data. Refilar à mão (mover cache + zerar progresso) é a mesma
     # operação com risco de errar; aqui ela é a rotina testada.
-    tags = list(tags) if tags else tags_no_cap()
+    # 29/12/2026: lia os 632 mil textos (até 30 min) para depois descartar quem não tem cache; 41 rodadas acharam zero.
+    com_cache = {f.name.removeprefix("cdp_SEI_").split(".json")[0] for f in CACHE.glob("cdp_SEI_*.json*")}
+    tags = list(tags) if tags else tags_no_cap(com_cache)
     alvos = []
     for t in tags:
         for cand in (CACHE / f"cdp_SEI_{t}.json", CACHE / f"cdp_SEI_{t}.json.zst"):

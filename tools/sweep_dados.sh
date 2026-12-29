@@ -57,7 +57,8 @@ passo "reparar vazios" reparar_vazios 900 reparar_vazios.log $PY -m tools.sei_re
 # ninguém audita: foi assim que a MESMA linha ficou duplicada, refilando 80 processos por dia com
 # duas escritas concorrentes no progresso do sweep. Aqui herda a guarda de carga e a flag de pausa.
 # Pausa: data/.pause_recaptura_cap.
-passo "recaptura cap" recaptura_cap 1800 reparar_cap21k.log $PY -m tools.sei_reparar_truncados --cap --aplicar --max 40
+# 29/12/2026: 41 rodadas seguidas acharam zero lendo o acervo inteiro (até 30 min de disco): uma vez por semana.
+VALE_MIN=10080 passo "recaptura cap" recaptura_cap 1800 reparar_cap21k.log $PY -m tools.sei_reparar_truncados --cap --aplicar --max 40
 # RANKING DE TAC POR UNIDADE — pagamento fora de contrato regular, com régua COMPARATIVA (a
 # mediana das 56 unidades acima de R$ 300 mi é 0,3%; a Fundação Saúde está em 27,0%). Uma passada
 # sobre 1,16 milhão de OBs aplicando a regex canônica do `detector_tac` (não se reescreve a
