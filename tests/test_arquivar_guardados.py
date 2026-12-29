@@ -19,7 +19,7 @@ def _reservar(con):
 
 @precisa_pg
 def test_fecha_de_uma_vez_so_o_que_o_indice_confirma_e_ninguem_tem(lote, monkeypatch):  # noqa: F811
-    for p, sha, _ in lote.arqs:
+    for p, sha, _ in lote.arqs[:2]:                                     # o 3º, para o índice, só está na VM-2
         BO.registrar(lote.cap, sha, "itcampo", p, "teste", 1)
     lote.rodar()                                                        # os três vão ao pacote e saem do disco
     (p1, s1, _), (p2, s2, _), (p3, s3, _) = lote.arqs
