@@ -7,7 +7,7 @@ Roda no ambiente isolado ~/ocr-ppocrv6 (paddle com CUDA), fora do worker do JFN 
 (`tools.sei_ocr_reserva._linhas` + `corrigir`), para o motor de produção ser exatamente o medido.
 
   GET  /saude          → {"motor": "...", "pronto": true, "conta": {paginas, segundos (de leitura), desde (epoch),
-                          gigantes, segundos_gigantes, espera (segundos à espera de leitor ou da placa)}}
+                          gigantes, tomou_placa, segundos_gigantes, espera (segundos à espera de leitor ou da placa)}}
   POST /ler  (PNG)     → {"texto", "linhas": [{"texto","bbox","conf"}], "largura", "altura", "motor"}
 Escuta só em 127.0.0.1. `JFN_PPOCRV6_PROCESSOS` leitores (padrão 1), cada um com o seu motor na mesma placa. 23/12/2026,
 medido em 40 páginas, texto idêntico: 1 leitor 1,30 s/página, 2 leitores 0,77 (o pós-processamento prende 1 núcleo e a
@@ -74,6 +74,25 @@ def pedir_a_placa(url: str = os.environ.get("JFN_OCR_VLM_URL", "http://127.0.0.1
     import urllib.request
     with contextlib.suppress(OSError):
         urllib.request.urlopen(urllib.request.Request(f"{url}/soltar", data=b""), timeout=60).close()
+
+
+def livre_na_placa() -> int | None:
+    """MB livres na placa; None se não dá para saber."""
+    import shutil
+    import subprocess
+    exe = shutil.which("nvidia-smi") or "/usr/lib/wsl/lib/nvidia-smi"
+    try:
+        r = subprocess.run([exe, "--query-gpu=memory.free", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10)
+        return int(r.stdout.split()[0])
+    except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
+        return None
+
+
+def cabe_ao_lado(pixels: int, livre: int | None) -> bool:
+    """29/12/2026, medido: 69 de 286 páginas passavam de `PIXELS_JUNTOS` (folha ofício a 200 dpi tem 4,8 Mpx) e cada uma derrubava os
+    modelos da conferência, que gastava 111 de 199 s recarregando. Reta entre os dois pontos conhecidos (3,9 Mpx = 2,5 GB;
+    11,3 Mpx = 6,4 GB) mais 600 MB; sem saber quanto há livre, não cabe."""
+    return livre is not None and livre >= 450 + pixels / 1e6 * 530 + 600
 
 
 def _motor_nome() -> str:
@@ -268,7 +287,7 @@ def main() -> None:
     porta, vez, em_curso = Porta(), Vez(), Relogio()
     # 28/12/2026: a página só aparecia no banco quando o documento inteiro acabava, e o ritmo medido por lá enganou duas vezes
     conta, soma = {"paginas": 0, "segundos": 0.0, "desde": round(time.time()),
-                    "gigantes": 0, "segundos_gigantes": 0.0, "espera": 0.0}, threading.Lock()
+                    "gigantes": 0, "tomou_placa": 0, "segundos_gigantes": 0.0, "espera": 0.0}, threading.Lock()
     uma_por_vez = threading.Lock()                 # reduzir a página de 67 Mpx pede ~400 MB
 
     class H(BaseHTTPRequestHandler):
@@ -292,7 +311,8 @@ def main() -> None:
                         dados = abrir(dados)
                 chegou = time.monotonic()
                 with porta.passar(gigante), leitores.vaga() as eu, vez.pagina():      # a vaga antes da vez: quem só espera leitor não a segura
-                    if gigante:
+                    toma = gigante and not cabe_ao_lado(dados[0].shape[0] * dados[0].shape[1], livre_na_placa())
+                    if toma:
                         pedir_a_placa()
                     t0 = time.monotonic()
                     with em_curso.medir():
@@ -305,6 +325,7 @@ def main() -> None:
                     conta["espera"] = round(conta["espera"] + t0 - chegou, 1)
                     if gigante:
                         conta["gigantes"] += 1
+                        conta["tomou_placa"] += toma
                         conta["segundos_gigantes"] = round(conta["segundos_gigantes"] + leu, 1)
                 self._json(200, {**out, "motor": nome})
             except BrokenProcessPool as e:                            # leitor morto (memória): religa tudo

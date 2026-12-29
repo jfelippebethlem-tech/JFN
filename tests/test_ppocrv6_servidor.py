@@ -192,3 +192,19 @@ def test_leitor_da_o_mesmo_resultado_com_a_pagina_ja_reduzida(monkeypatch):
     assert S.grande(dados)
     assert S._ler_pagina(dados) == S._ler_pagina(S.abrir(dados))
     assert np.array_equal(*vistos)
+
+
+def test_pagina_grande_so_toma_a_placa_se_nao_couber_ao_lado():
+    """29/12/2026: folha ofício (4,8 Mpx) derrubava os modelos da conferência a cada página."""
+    oficio, a3 = 1700 * 2806, 4000 * 2828
+    assert S.cabe_ao_lado(oficio, 4000) and not S.cabe_ao_lado(oficio, 3000)
+    assert not S.cabe_ao_lado(a3, 4000) and S.cabe_ao_lado(a3, 7500)
+    assert not S.cabe_ao_lado(oficio, None)                        # sem medida, vale o cuidado antigo
+
+
+def test_placa_livre_sem_medida_nao_vira_zero(monkeypatch):
+    import subprocess
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 9, "", "falhou"))
+    assert S.livre_na_placa() is None
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "5012\n", ""))
+    assert S.livre_na_placa() == 5012
