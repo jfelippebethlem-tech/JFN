@@ -7,21 +7,30 @@ uma vez cada, para quem tem. Trecho que o próprio modelo diz não ser fala fica
 """
 from __future__ import annotations
 
+import contextlib
 import fcntl
+import importlib.util
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 PENDENTE = "a fala não foi transcrita"
 MODELO = "large-v3"
 NAO_FALA_MAX = 0.6
 NO_COM_TRANSCRITOR = "itcampo"
+ESPERA_S = 5.0
+_VEZ = Path(__file__).resolve().parents[2] / "deploy" / "itcampo" / "ocr_gpu" / "vez_da_placa.py"
+
+# quem chama com limite de tempo por documento (a corrente) põe aqui o seu sinal de vida; a espera e a leitura o repetem
+PULSO = None
 
 _FILHO = r"""
-import json, subprocess, sys
+import ctypes, json, subprocess, sys
+ctypes.CDLL(None).prctl(1, 9)     # quem pediu morreu: sai junto. Órfão, ele segurava 3 GB da placa e o seguinte abria outro
 import numpy as np
 from faster_whisper import WhisperModel
 som = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", sys.argv[1], "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le",
@@ -44,6 +53,24 @@ def filtrar(trechos: list) -> list[tuple[float, str]]:
     return [(float(t), txt) for t, nao_fala, txt in trechos if txt and nao_fala < NAO_FALA_MAX]
 
 
+def _pulsar() -> None:
+    if PULSO is not None:
+        PULSO()
+
+
+@contextlib.contextmanager
+def _placa_livre():
+    """A vez exclusiva dos leitores do OCR, com a memória da conferência devolvida. 29/12/2026: o modelo entrava com os dois
+    carregados (7,6 de 8 GB); um vídeo de 1 min passava de 5 min e ia à quarentena. Com a placa livre, 62 s."""
+    from compliance_agent.aplicacao.estagios.ocr_recorte import soltar_vlm
+    spec = importlib.util.spec_from_file_location("vez_da_placa", _VEZ)
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    with modulo.Vez().lote():
+        soltar_vlm()
+        yield
+
+
 def transcrever(arq: Path, duracao: float) -> list[tuple[float, str]] | None:
     """[(segundo, frase)]; [] = tem som e ninguém fala; None = não deu para transcrever aqui (sem transcritor, ou ele falhou)."""
     if not disponivel():
@@ -52,16 +79,36 @@ def transcrever(arq: Path, duracao: float) -> list[tuple[float, str]] | None:
     env = {**os.environ, "LD_LIBRARY_PATH": ":".join([*libs, "/usr/lib/wsl/lib"])}
     env.pop("PYTHONPATH", None)
     with open(Path(tempfile.gettempdir()) / "jfn_fala.lock", "w") as trava:
-        fcntl.flock(trava, fcntl.LOCK_EX)               # um modelo por vez na placa, que é do OCR
-        try:
-            r = subprocess.run([str(_python()), "-c", _FILHO, str(arq), MODELO], capture_output=True, text=True, errors="replace",
-                               env=env, timeout=300 + duracao / 4)
-        except (OSError, subprocess.SubprocessError) as e:
-            print(f"fala: {arq.name}: {type(e).__name__}", file=sys.stderr)
-            return None
-    linha = next((x for x in r.stdout.splitlines() if x.startswith("FALA")), None)
-    if r.returncode or linha is None:
-        print(f"fala: {arq.name}: rc {r.returncode} {r.stderr.strip()[-300:]}", file=sys.stderr)
+        while True:                                     # um modelo por vez na placa, que é do OCR
+            _pulsar()
+            try:
+                fcntl.flock(trava, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                time.sleep(ESPERA_S)
+        with _placa_livre(), tempfile.TemporaryFile("w+", errors="replace") as saida, \
+                tempfile.TemporaryFile("w+", errors="replace") as erros:
+            try:
+                p = subprocess.Popen([str(_python()), "-c", _FILHO, str(arq), MODELO], stdout=saida, stderr=erros, env=env)
+            except OSError as e:
+                print(f"fala: {arq.name}: {type(e).__name__}", file=sys.stderr)
+                return None
+            fim = time.monotonic() + 300 + duracao / 4
+            while p.poll() is None and time.monotonic() < fim:
+                _pulsar()
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    p.wait(timeout=ESPERA_S)
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+                print(f"fala: {arq.name}: passou do tempo", file=sys.stderr)
+                return None
+            saida.seek(0)
+            erros.seek(0)
+            texto, erro = saida.read(), erros.read()
+    linha = next((x for x in texto.splitlines() if x.startswith("FALA")), None)
+    if p.returncode or linha is None:
+        print(f"fala: {arq.name}: rc {p.returncode} {erro.strip()[-300:]}", file=sys.stderr)
         return None
     return filtrar(json.loads(linha[4:]))
 

@@ -17,3 +17,58 @@ def test_reabre_uma_vez_e_so_o_que_ficou_pendente(con):  # noqa: F811
     assert r == ("fila", ["itcampo"], "P", "itcampo")
     con.execute("UPDATE jobs SET estado = 'feito', concluido_em = now() WHERE chave = 'texto:a'")     # não deu nem lá: fica dito
     assert F.reabrir(con) == 0
+
+
+def _transcritor(monkeypatch, tmp_path, corpo):
+    """Um transcritor de mentira: o «python» dele é um script que ignora o programa recebido."""
+    import contextlib
+    py = tmp_path / "bin" / "python"
+    py.parent.mkdir()
+    py.write_text("#!/bin/sh\n" + corpo)
+    py.chmod(0o755)
+    monkeypatch.setenv("JFN_FALA_PY", str(py))
+    monkeypatch.setattr(F, "ESPERA_S", 0.1)
+    monkeypatch.setattr(F.tempfile, "gettempdir", lambda: str(tmp_path))
+    vez = []
+
+    @contextlib.contextmanager
+    def placa():
+        vez.append("entrou")
+        yield
+        vez.append("saiu")
+    monkeypatch.setattr(F, "_placa_livre", placa)
+    return vez
+
+
+def test_transcreve_com_a_vez_da_placa_e_da_sinal_de_vida(monkeypatch, tmp_path):
+    vez = _transcritor(monkeypatch, tmp_path, "sleep 0.5; echo 'FALA[[1.0, 0.1, \"bom dia\"], [2.0, 0.9, \"inventado\"]]'\n")
+    pulsos = []
+    monkeypatch.setattr(F, "PULSO", lambda: pulsos.append(1))
+    assert F.transcrever(tmp_path / "v.mp4", 4) == [(1.0, "bom dia")]
+    assert vez == ["entrou", "saiu"] and len(pulsos) >= 3
+
+
+def test_transcritor_que_falha_devolve_a_vez_e_nao_inventa(monkeypatch, tmp_path):
+    vez = _transcritor(monkeypatch, tmp_path, "echo quebrou >&2; exit 3\n")
+    assert F.transcrever(tmp_path / "v.mp4", 4) is None and vez == ["entrou", "saiu"]
+
+
+def test_a_vez_e_a_mesma_dos_leitores_do_ocr(monkeypatch, tmp_path):
+    """O caminho do módulo da vez existe, e a memória da conferência é devolvida já dentro dela."""
+    import fcntl
+
+    from compliance_agent.aplicacao.estagios import ocr_recorte
+    monkeypatch.setattr(F.tempfile, "gettempdir", lambda: str(tmp_path))
+    livre = []
+
+    def soltar():
+        with (tmp_path / "jfn-placa.trava").open("a") as t:
+            try:
+                fcntl.flock(t, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                livre.append(True)
+            except BlockingIOError:
+                livre.append(False)
+    monkeypatch.setattr(ocr_recorte, "soltar_vlm", soltar)
+    with F._placa_livre():
+        pass
+    assert livre == [False]
