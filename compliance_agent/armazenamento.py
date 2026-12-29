@@ -1654,8 +1654,10 @@ def _tirar_do_pacote(tar: Path, pedido, irmaos: list, alvo: Path, td: Path, mora
     baixava o pacote inteiro (780 MB) e jogava fora os vizinhos que o próximo job ia pedir. Cada um só entra com o md5."""
     achado = None
     pos = _posicoes_do_pacote(tar) if mora_aqui else {}
+    # na ordem em que estão no disco: o HD2 é de agulha e, fora de ordem, entregava 10 MB/s a 100% de ocupação (29/12/2026)
+    membros = sorted([(pedido, alvo), *irmaos], key=lambda x: pos.get(x[0]["nome"], [0])[0])
     with _PorPosicao(tar, pos) if pedido["nome"] in pos else tarfile.open(tar) as tf:
-        for m, destino in [(pedido, alvo), *irmaos]:
+        for m, destino in membros:
             if destino.exists():              # outro job o pôs no cache durante este download: serve (não baixa de novo)
                 achado = alvo if m is pedido else achado
                 continue
@@ -1728,6 +1730,31 @@ def _um_por_pacote(chave: str):
         yield
 
 
+LEITORES_DO_HD = 3
+
+
+@contextmanager
+def _vez_no_hd(aqui: Path | None):
+    """No máximo LEITORES_DO_HD lendo o HD desta máquina ao mesmo tempo. 29/12/2026: 20 leitores em pacotes diferentes faziam a
+    agulha pular (fila de 22 pedidos), e o processador do it-campo ficava 60% parado à espera."""
+    import fcntl
+    if aqui is None:
+        yield
+        return
+    d = HOME / ".zelador" / "vez-no-hd"
+    d.mkdir(parents=True, exist_ok=True)
+    while True:
+        for i in range(LEITORES_DO_HD):
+            with open(d / f"{i}.lock", "w") as f:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue
+                yield
+                return
+        time.sleep(0.1)
+
+
 def _baixar_de(db: Path, onde_sql: str, args: tuple, alvo: Path, rc: Rclone, irmaos: list | None = None,
                conhecidos: list | None = None) -> Path | None:
     con = conectar(db)
@@ -1756,14 +1783,16 @@ def _baixar_de(db: Path, onde_sql: str, args: tuple, alvo: Path, rc: Rclone, irm
                                 continue
                         if pacote:
                             try:
-                                tirado = _tirar_do_pacote(baixado, m, vizinhos, alvo, Path(td), aqui is not None)
+                                with _vez_no_hd(aqui):
+                                    tirado = _tirar_do_pacote(baixado, m, vizinhos, alvo, Path(td), aqui is not None)
                             except (tarfile.TarError, OSError):               # pacote ruim neste lugar: tenta a outra cópia
                                 continue
                             if tirado is None:
                                 continue
                             return tirado
                         if aqui:                 # 28/12/2026: um `rclone` por PDF (~7 s) numa pasta de 600, com o HD na própria máquina
-                            shutil.copyfile(aqui, baixado := Path(td) / "u")
+                            with _vez_no_hd(aqui):
+                                shutil.copyfile(aqui, baixado := Path(td) / "u")
                         if hashes(baixado)[0] != m["md5"]:
                             continue
                         alvo.parent.mkdir(parents=True, exist_ok=True)
