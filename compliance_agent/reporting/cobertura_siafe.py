@@ -358,7 +358,7 @@ def medir(*, db: str | Path | None = None) -> dict[str, Any]:
 
     for p in parciais:                 # comando que a fonte não atende não vai à tela como pendência
         if int(p["exercicio"]) < PRIMEIRO_ANO_SIAFE2:
-            p["fonte"] = f"Sem fonte: o SIAFE atual começa em {PRIMEIRO_ANO_SIAFE2}"
+            p["fonte"] = f"Sem fonte antes de {PRIMEIRO_ANO_SIAFE2}"
             p.pop("recoletar", None)
         else:
             p["fonte"] = "Dá para coletar"
