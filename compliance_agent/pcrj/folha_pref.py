@@ -127,7 +127,7 @@ def coletar(ym: str = "202605") -> dict:
             "coletado_em=excluded.coletado_em, desc_teto=excluded.desc_teto, folhas=excluded.folhas",
             [(normalizar(x["nome"]), x["nome"], m, ua, decodificar(ua), x["tipo"], _ptbr(x["bruto"]), ym, agora, x["desc_teto"], x["folhas"])
              for (m, ua), x in sorted(linhas.items())])
-        con.execute("DELETE FROM pcrj_folha_pref WHERE competencia=? AND coletado_em<>?", (ym, agora))      # saiu do arquivo
+        con.execute("DELETE FROM pcrj_folha_pref WHERE competencia=? AND coletado_em IS NOT ?", (ym, agora))      # saiu do arquivo
         con.commit()
     except Exception as e:  # noqa: BLE001
         con.close()
