@@ -208,7 +208,7 @@ def do_processo(ts: list[dict], pagos: dict[str, list[dict]]) -> list[dict]:
         if pago > pub * FOLGA + 1 and citados and meses - citados:
             # a ordem pode citar o processo do mês vizinho (Betel: o termo de dez/2024 está no 2479, a OB cita o 2020): há termo, só trocou o número
             fora = [o for o in obs if o["mes"] and o["mes"] not in citados and not any(
-                t["processo"] != k and (o["mes"] in _meses_citados(t["objeto"]) or t["periodo"] and t["periodo"][0] <= o["mes"] <= t["periodo"][1]) and 0.80 <= o["valor"] / t["valor"] <= FOLGA
+                t["processo"] != k and (o["mes"] in _meses_citados(t["objeto"]) or t["periodo"] and t["periodo"][0] <= o["mes"] <= t["periodo"][1]) and TP.MINIMO <= o["valor"] / t["valor"] <= FOLGA
                 for t in da_mesma[g[0]["chave"]])]
             if fora:
                 out.append(_achado("meses_sem_termo", g, sum(o["valor"] for o in fora),
@@ -216,7 +216,7 @@ def do_processo(ts: list[dict], pagos: dict[str, list[dict]]) -> list[dict]:
                                    "Procurar no processo o termo desses meses: a publicação pode reunir vários ou não ter sido lida.", fora))
         if len(g) == 1:                      # com vários termos não se sabe qual ordem é de qual
             t, prim = g[0], obs[0]["dia"]
-            casa = 0.80 <= pago / pub <= FOLGA
+            casa = TP.MINIMO <= pago / pub <= FOLGA
             if casa and t["assinado"] and prim and prim < t["assinado"] and (t["assinado"] - prim).days < 730:
                 out.append(_achado("pago_sem_assinatura", g, pago, f"Pago em {prim:%d/%m/%Y}; o termo só foi assinado em {t['assinado']:%d/%m/%Y}.",
                                    "Conferir no SEI a data da assinatura eletrônica: o Diário pode trazer a data errada.", obs))
