@@ -54,3 +54,41 @@ def test_corrente_oferece_todos_os_recursos_do_estagio(monkeypatch):
         C.trabalhar(tipo, "itcampo", time.time() + 5)
         assert set(pedidos[-1]) == set(C.estagio_de(tipo).recursos) and min(pedidos[-1].values()) >= 1
     assert len(C.estagio_de("confirmar_ocr").recursos) == 2
+
+
+def test_colega_segue_so_enquanto_o_documento_longo_comecou_antes_do_fim(monkeypatch):
+    """29/12/2026: três dos quatro trabalhadores da conferência ficaram 24 min parados à espera de um PDF, com 25 mil na fila."""
+    from compliance_agent.fluxo import corrente as C
+    agora = [1000.0]
+    monkeypatch.setattr(C.time, "time", lambda: agora[0])
+    ate = 900.0
+    assert C._colega_no_longo([0.0, 800.0], 0, ate)                  # o colega ainda está no longo
+    assert not C._colega_no_longo([0.0, 800.0], 1, ate)              # o próprio documento não conta
+    assert not C._colega_no_longo([0.0, 950.0], 0, ate)              # começou depois do fim: não estende
+    assert not C._colega_no_longo([0.0, 0.0], 0, ate) and not C._colega_no_longo(None, 0, ate)
+    agora[0] = ate + C.ALEM_DO_FIM_S
+    assert not C._colega_no_longo([0.0, 800.0], 0, ate)              # e tem limite
+
+
+def test_depois_do_fim_reserva_um_por_vez_e_para_quando_o_longo_acaba(monkeypatch):
+    import multiprocessing
+    from types import SimpleNamespace as N
+
+    from compliance_agent.fluxo import corrente as C
+    turma, pedidos, feitos = multiprocessing.get_context("spawn").Array("d", 2), [], []
+    turma[1] = 50.0                                                  # o colega começou antes do fim
+    monkeypatch.setattr(C.fila, "conectar", lambda *a, **k: N(close=lambda: None, execute=lambda *a: None))
+    monkeypatch.setattr(C, "contido", lambda *a: False)
+    monkeypatch.setattr(C, "_viva", lambda con, *a: con)
+    monkeypatch.setattr(C.fila, "reservar_lote", lambda *a, **k: pedidos.append(k["maximo"]) or [N(ficha=len(pedidos))])
+
+    def um(con, job, *a):
+        assert turma[0] > 0                                          # os colegas veem este documento em curso
+        feitos.append(job.ficha)
+        if len(feitos) == 3:
+            turma[1] = 0.0                                           # o longo terminou
+        return "feito"
+    monkeypatch.setattr(C, "um", um)
+    monkeypatch.setattr(C, "posse", lambda *a: __import__("contextlib").nullcontext())
+    assert C.trabalhar("confirmar_ocr", "itcampo", C.time.time() - 60, turma=turma, eu=0) == {"feito": 3}
+    assert pedidos == [1, 1, 1] and turma[0] == 0.0

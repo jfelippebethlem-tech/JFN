@@ -37,6 +37,14 @@ PRESO_S = 420.0
 LONGOS = {"ocr": 7200.0, "confirmar_ocr": 3600.0}     # documento de centenas de páginas não está preso
 LOTE_LONGO = 3                                        # quem espera atrás de um documento longo volta logo à fila dos outros
 RENOVAR_S = 60.0
+ALEM_DO_FIM_S = 2700.0     # até quando os outros trabalhadores seguem enquanto um termina o documento longo
+
+
+def _colega_no_longo(turma, eu: int, ate: float) -> bool:
+    """Outro trabalhador ainda está num documento que começou antes do fim da rodada. 29/12/2026: a rodada seguinte só abre
+    quando o último acaba, e três dos quatro da conferência ficaram 24 min parados à espera de um PDF, com 25 mil na fila. O
+    documento pego depois do fim não segura ninguém: a corrente não se estende sozinha."""
+    return turma is not None and time.time() < ate + ALEM_DO_FIM_S and any(0 < t < ate for i, t in enumerate(turma) if i != eu)
 
 
 def um(con, job: fila.Job, no: str, dsn: str | None = None, esquema: str | None = None) -> str | None:
@@ -127,21 +135,21 @@ def contido(con, no: str) -> bool:
 
 
 def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None, esquema: str | None = None,
-              esperar_s: float = 15.0, pacote: int = 0, max_pacotes: int = 0) -> dict:
+              esperar_s: float = 15.0, pacote: int = 0, max_pacotes: int = 0, turma=None, eu: int = 0) -> dict:
     """Laço de um trabalhador até `ate` (time.time). Fila vazia encerra. `pacote` = quantos `arquivar` saem juntos num tar
     (`estagios.arquivar_pacote`); `max_pacotes` encerra depois de tantos (ensaio)."""
     conta: dict[str, int] = {}
     recursos = estagio_de(tipo).recursos          # TODOS: a conferência do OCR pede dois e, só com o 1º, a reserva vinha vazia
     con = fila.conectar(dsn, esquema)
     try:
-        while time.time() < ate:
+        while (no_prazo := time.time() < ate) or _colega_no_longo(turma, eu, ate):
             if sinal is not None:
                 sinal.value = time.time()
             if contido(con, no):
                 conta["espera"] = conta.get("espera", 0) + 1
                 time.sleep(esperar_s)
                 continue
-            n = pacote or (LOTE_LONGO if tipo in LONGOS else fila.LOTE_MAX)
+            n = pacote or (LOTE_LONGO if tipo in LONGOS else fila.LOTE_MAX) if no_prazo else 1
             jobs = fila.reservar_lote(con, no, dict.fromkeys(recursos, n), PRAZO_S, tipos=[tipo], liberacao=True, maximo=n)
             if not jobs:
                 break
@@ -160,8 +168,12 @@ def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None
                 else:
                     if sinal is not None:
                         sinal.value = time.time()
+                    if turma is not None:
+                        turma[eu] = time.time()
                     with posse([j.ficha for j in jobs[i:]], tipo, dsn, esquema):
                         estado = um(con, job, no, dsn, esquema) or "recusado"
+                    if turma is not None:
+                        turma[eu] = 0.0
                     con = _viva(con, dsn, esquema)
                     if tipo in LONGOS:
                         liberar_memoria_pdf()
@@ -192,26 +204,29 @@ def devolver_memoria() -> None:
         ajusta(-3, 1 << 20)                                          # M_MMAP_THRESHOLD
 
 
-def _filho(tipo: str, no: str, ate: float, sinal, saida, pacote: int, max_pacotes: int) -> None:
+def _filho(tipo: str, no: str, ate: float, sinal, saida, pacote: int, max_pacotes: int, turma=None,
+           eu: int = 0) -> None:
     from compliance_agent.aplicacao.estagios.arvore import reaproveitar_conexoes
     reaproveitar_conexoes()
     devolver_memoria()
-    saida.put(trabalhar(tipo, no, ate, sinal, pacote=pacote, max_pacotes=max_pacotes))
+    saida.put(trabalhar(tipo, no, ate, sinal, pacote=pacote, max_pacotes=max_pacotes, turma=turma, eu=eu))
 
 
 def correr(tipo: str, no: str, minutos: float, paralelo: int, pacote: int = 0, max_pacotes: int = 0) -> dict:
     ctx = multiprocessing.get_context("spawn")
     ate, saida, total = time.time() + minutos * 60, ctx.Queue(), {"presos": 0, "quebrados": 0}
-    filhos = []
-    for _ in range(paralelo):
+    filhos, turma = [], ctx.Array("d", paralelo) if tipo in LONGOS else None
+    for eu in range(paralelo):
         s = ctx.Value("d", time.time())
-        p = ctx.Process(target=_filho, args=(tipo, no, ate, s, saida, pacote, max_pacotes), daemon=True)
+        p = ctx.Process(target=_filho, args=(tipo, no, ate, s, saida, pacote, max_pacotes, turma, eu), daemon=True)
         p.start()
         filhos.append((p, s))
     while any(p.is_alive() for p, _ in filhos):
         for p, s in filhos:
             if p.is_alive() and time.time() - s.value > LONGOS.get(tipo, PRESO_S):
                 p.kill()
+                if turma is not None:          # morto no meio do documento: os outros não o esperam
+                    turma[filhos.index((p, s))] = 0.0
                 total["presos"] += 1
         time.sleep(1)
     for p, _ in filhos:
