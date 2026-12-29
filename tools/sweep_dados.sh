@@ -63,13 +63,15 @@ passo "recaptura cap" recaptura_cap 1800 reparar_cap21k.log $PY -m tools.sei_rep
 # sobre 1,16 milhão de OBs aplicando a regex canônica do `detector_tac` (não se reescreve a
 # definição em SQL) e grava JSON — a rota /api/tac/ranking só LÊ o arquivo, para o cálculo nunca
 # cair dentro do request. Pausa: data/.pause_tac_ranking.
-passo "tac ranking" tac_ranking 600 tac_ranking.log $PY tools/tac_ranking_ugs.py
+# 29/12/2026: com a VM-1 cheia, este passo, a sentinela e o osint passavam do teto (600/300/600 s) e a rotina ia à quarentena.
+# Teto pelo pior caso e uma vez por dia (o carimbo vale 20 h), em vez de duas.
+VALE_MIN=1200 passo "tac ranking" tac_ranking 1200 tac_ranking.log $PY tools/tac_ranking_ugs.py
 # SENTINELA DE INTEGRIDADE — vigia a QUALIDADE do que os pipelines produzem (texto cortado em 20k,
 # `anexo_bytes` serializado, leitura devolvendo 0 documentos por corrida), não o prazo, que é do
 # `pipelines_slo`. Existia, era testada e NÃO ESTAVA EM LUGAR NENHUM: nem cron, nem sweep, nem
 # rota — a família 8 do catálogo pela quarta vez. Barata (só lê), e por isso roda toda passada.
 # Pausa: data/.pause_sentinela.
-passo "sentinela" sentinela 300 sentinela_integridade.log $PY -m tools.sentinela_integridade --alerta
+VALE_MIN=1200 passo "sentinela" sentinela 900 sentinela_integridade.log $PY -m tools.sentinela_integridade --alerta
 # GRAFO DE VÍNCULOS DOS CREDORES — `pessoas` e `relacionamentos` estavam desenhadas no schema e
 # com ZERO linhas: `salvar_grafo` existia, era testada e não tinha caller. O universo vem do SIAFE
 # (`status='Contabilizado'`, OB anulada não é pagamento), do maior valor pago para o menor, e a
@@ -97,7 +99,7 @@ passo "drill check" drill_check 600 painel_drill_check.log $PY -m tools.painel_d
 # OSINT x PROCESSOS — o sinal sobre a empresa so vira achado quando aponta para AUTOS concretos.
 # Roda DEPOIS do agente_publico_reverso, porque le a fila curada que ele grava.
 # Pausa: data/.pause_osint_processos.
-passo "osint x processos" osint_processos 600 osint_x_processos.log $PY -m tools.osint_x_processos
+VALE_MIN=1200 passo "osint x processos" osint_processos 1800 osint_x_processos.log $PY -m tools.osint_x_processos
 # ELOS OCULTOS — duas empresas que disputam o mesmo dinheiro publico atendendo pelo mesmo telefone
 # ou e-mail. Roda DEPOIS do grafo_persistir, que e quem alimenta as arestas de contato.
 # Pausa: data/.pause_elos_ocultos.
