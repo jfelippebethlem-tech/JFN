@@ -64,7 +64,7 @@ def coletar_planos_rj(con, pausa: float = 0.5) -> dict:
                     con.execute(
                         f"INSERT INTO emendas_pix_planos ({','.join(cols)}) "
                         f"VALUES ({','.join(':' + c for c in cols)}) "
-                        f"ON CONFLICT(id_plano) DO UPDATE SET {sets}", row)
+                        f"ON CONFLICT(id_plano) DO UPDATE SET {sets},coletado_em=datetime('now')", row)
                     total += 1
                 con.commit()
                 offset += _LOTE

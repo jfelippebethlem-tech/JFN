@@ -1195,6 +1195,19 @@ rotinas:
     nos: [vm1]
     efeito: {descricao: 'Lista suja do trabalho escravo (MTE): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para
         o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+  tse_doacoes:
+    estagio: E1
+    descricao: 'TSE: receitas de campanha da última eleição (RJ e presidente), regravadas enquanto as contas são retificadas'
+    comando: ['{py}', -m, compliance_agent.collectors.tse]
+    timeout_s: 1800
+    concorrencia: [por_fonte]
+    trava: data/locks/tse_doacoes.lock
+    agenda:
+    - {cron: 20 4 * * 0}
+    origem: [novo-20261229-tse-doacoes]
+    recursos: [cpu_leve]
+    nos: [vm1]
+    efeito: {descricao: a base recebeu as receitas do ano, log_contem: '"receitas": [0-9]+'}
   siga_dados_abertos:
     estagio: E1
     descricao: 'SIGA: o arquivo aberto com todos os contratos do Estado (131 mil), publicado todo dia pela SEPLAG'

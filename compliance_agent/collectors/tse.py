@@ -5,17 +5,19 @@ Downloads candidacy financial disclosure data from TSE's open data portal
 and cross-references donors with public contracts to detect quid pro quo patterns.
 """
 
+import asyncio
 import csv
 import io
 import json
 import logging
 import zipfile
 from datetime import datetime, date
+from pathlib import Path
 from typing import Optional
 
 import httpx
 
-from compliance_agent.collectors.arquivos import dir_dados, gravar_atomico
+from compliance_agent.collectors.arquivos import abrir_banco
 from compliance_agent.collectors.formato import valor_br
 from compliance_agent.database.models import (
     Alerta, Contrato, DoacaoEleitoral, Empresa,
@@ -23,8 +25,6 @@ from compliance_agent.database.models import (
 from compliance_agent.reporting.intel_base import moeda
 
 logger = logging.getLogger(__name__)
-
-TSE_CACHE_DIR = dir_dados() / "tse_cache"
 
 # TSE open data URL pattern for candidate financial disclosures
 TSE_URL_PATTERN = (
@@ -52,151 +52,92 @@ def _parse_date(value: str) -> Optional[date]:
     return None
 
 
-def _get_column(row: dict, *candidates: str) -> str:
-    """Return the first matching column value from a CSV row."""
-    for col in candidates:
-        val = row.get(col, "")
-        if val:
-            return val.strip()
-    return ""
+class _ArquivoRemoto(io.RawIOBase):
+    """Lê do TSE só os trechos pedidos: o zip nacional tem 400-500 MB e o CSV do RJ, uns 3 MB dentro dele."""
 
+    def __init__(self, url: str, cli: httpx.Client):
+        self.url, self.cli, self.pos = url, cli, 0
+        r = cli.head(url)
+        r.raise_for_status()
+        self.tam = int(r.headers["content-length"])
 
-async def baixar_doacoes_ano(ano: int, session, uf: str = "RJ") -> int:
-    """
-    Download and index electoral donation records for a given year and state.
+    def seekable(self):
+        return True
 
-    Downloads the TSE ZIP file, parses the CSV inside (latin-1 encoding),
-    filters by state (uf), and inserts new DoacaoEleitoral records into the DB.
+    def readable(self):
+        return True
 
-    Args:
-        ano:     Election year (e.g. 2018, 2020, 2022, 2024).
-        session: SQLAlchemy session.
-        uf:      State abbreviation to filter (default "RJ").
+    def tell(self):
+        return self.pos
 
-    Returns:
-        Number of new records inserted.
-    """
-    TSE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    def seek(self, desloc, de=0):
+        self.pos = desloc + {0: 0, 1: self.pos, 2: self.tam}[de]
+        return self.pos
 
-    url = TSE_URL_PATTERN.format(ano=ano)
-    zip_path = TSE_CACHE_DIR / f"prestacao_contas_{ano}.zip"
-
-    # Download ZIP if not already cached
-    if not zip_path.exists():
-        logger.info(f"Baixando doações TSE {ano}: {url}")
-        try:
-            async with httpx.AsyncClient(timeout=120, follow_redirects=True) as client:
-                resp = await client.get(url)
-                resp.raise_for_status()
-                gravar_atomico(zip_path, resp.content)
-                logger.info(f"ZIP salvo em {zip_path} ({len(resp.content):,} bytes)")
-        except httpx.HTTPError as exc:
-            logger.error(f"Erro ao baixar TSE {ano}: {exc}")
+    def readinto(self, b):
+        if self.pos >= self.tam:
             return 0
-        except Exception as exc:
-            logger.error(f"Erro inesperado baixar TSE {ano}: {exc}")
-            return 0
+        r = self.cli.get(self.url, headers={"Range": f"bytes={self.pos}-{min(self.pos + len(b), self.tam) - 1}"})
+        if r.status_code != 206:
+            raise OSError(f"o TSE não devolveu o trecho pedido (HTTP {r.status_code})")
+        b[:len(r.content)] = r.content
+        self.pos += len(r.content)
+        return len(r.content)
+
+
+def _receitas(zf: zipfile.ZipFile, ano: int, uf: str):
+    """Uma tupla por linha do arquivo de receitas do estado, mais as de candidato a presidente (arquivo BR).
+
+    A mesma receita (SQ_RECEITA) vem em várias linhas quando tem vários itens, cada um com seu valor: todas somam."""
+    nomes = {Path(n).name.lower(): n for n in zf.namelist()}
+    for sufixo in (uf, "BR"):
+        nome = nomes.get(f"receitas_candidatos_{ano}_{sufixo}.csv".lower())
+        if nome is None:
+            if sufixo == "BR":
+                continue                                    # eleição municipal não tem candidato a presidente
+            raise ValueError(f"TSE {ano}: o zip não traz as receitas de {uf}")
+        with zf.open(nome) as f:
+            for r in csv.DictReader(io.TextIOWrapper(f, encoding="latin-1", newline=""), delimiter=";"):
+                cargo = (r.get("DS_CARGO") or "").strip()
+                if sufixo == "BR" and "PRESIDENTE" not in cargo.upper():
+                    continue
+                doc = _normalize_cpf_cnpj(r.get("NR_CPF_CNPJ_DOADOR") or "")
+                nome_doador = next((v for c in ("NM_DOADOR", "NM_DOADOR_RFB")
+                                    if (v := (r.get(c) or "").strip()) and not v.startswith("#NULO")), None)
+                data = _parse_date(r.get("DT_RECEITA") or "")
+                yield (doc if len(doc) in (11, 14) else None, (nome_doador or "")[:300] or None,
+                       (r.get("NM_CANDIDATO") or "").strip()[:300], cargo[:100], (r.get("SG_PARTIDO") or "").strip()[:20],
+                       uf.upper(), valor_br(r.get("VR_RECEITA") or "") or 0.0, data and data.isoformat(), ano)
+
+
+def importar_receitas(ano: int, uf: str = "RJ", db=None, abrir=None) -> dict:
+    """Troca o ano inteiro de `doacoes_eleitorais` pelo que o TSE publica hoje. Leitura com menos da metade do que já havia é
+    recusada. Até 29/12/2026 a 2ª doação do mesmo doador ao mesmo candidato era descartada (2024: R$ 352 mi de R$ 518 mi)."""
+    if abrir is None:
+        with httpx.Client(timeout=180, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0"}) as cli:
+            remoto = io.BufferedReader(_ArquivoRemoto(TSE_URL_PATTERN.format(ano=ano), cli), 1 << 20)
+            with zipfile.ZipFile(remoto) as zf:
+                linhas = list(_receitas(zf, ano, uf))
     else:
-        logger.info(f"Usando cache TSE {ano}: {zip_path}")
-
-    # Parse CSV inside ZIP
-    count = 0
-    batch: list[DoacaoEleitoral] = []
-    BATCH_SIZE = 500
-
+        with zipfile.ZipFile(abrir) as zf:
+            linhas = list(_receitas(zf, ano, uf))
+    con = abrir_banco(db, timeout=300)
     try:
-        with zipfile.ZipFile(str(zip_path), "r") as zf:
-            # Find CSV files inside the ZIP
-            csv_names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
-            if not csv_names:
-                logger.warning(f"Nenhum CSV no ZIP {zip_path}")
-                return 0
+        antes = con.execute("SELECT count(*) FROM doacoes_eleitorais WHERE ano_eleicao=? AND uf=?", (ano, uf.upper())).fetchone()[0]
+        if not linhas or len(linhas) < antes / 2:
+            raise ValueError(f"TSE {ano}: vieram {len(linhas)} receitas e já havia {antes}")
+        with con:
+            con.execute("DELETE FROM doacoes_eleitorais WHERE ano_eleicao=? AND uf=?", (ano, uf.upper()))
+            con.executemany("INSERT INTO doacoes_eleitorais (cpf_cnpj_doador,nome_doador,nome_candidato,cargo_candidato,partido,uf,"
+                            "valor,data_doacao,ano_eleicao,created_at) VALUES (?,?,?,?,?,?,?,?,?,datetime('now'))", linhas)
+    finally:
+        con.close()
+    return {"ano": ano, "antes": antes, "receitas": len(linhas), "valor": round(sum(x[6] for x in linhas), 2)}
 
-            for csv_name in csv_names:
-                logger.info(f"Processando {csv_name}")
-                with zf.open(csv_name) as raw_file:
-                    # TSE files use latin-1 (ISO-8859-1) encoding
-                    text_file = io.TextIOWrapper(raw_file, encoding="latin-1", errors="replace")
-                    reader = csv.DictReader(text_file, delimiter=";")
 
-                    for row in reader:
-                        # Determine which UF column is present
-                        uf_val = _get_column(row, "SG_UF", "SG_UF_CANDIDATO")
-                        cargo = _get_column(row, "DS_CARGO", "DS_CARGO_CANDIDATO")
-                        # Mantém: candidatos do RJ (governador/senador/dep federal e estadual/prefeito/vereador)
-                        # E presidência (cargo nacional, UF=BR) — o cruzamento de conflito depois restringe a
-                        # fornecedores RJ de qualquer forma. (instrução do dono 2026-06-08)
-                        _eh_presidente = "PRESIDENTE" in cargo.upper()
-                        if uf_val.upper() != uf.upper() and not _eh_presidente:
-                            continue
-
-                        # Extract fields with fallback column names
-                        cpf_cnpj = _normalize_cpf_cnpj(
-                            _get_column(row, "CPF_CNPJ_DOADOR", "NR_CPF_CNPJ_DOADOR")
-                        )
-                        nome_doador = _get_column(row, "NM_DOADOR", "NM_DOADOR_RFB")
-                        nome_candidato = _get_column(row, "NM_CANDIDATO")
-                        partido = _get_column(row, "SG_PARTIDO")
-                        valor_str = _get_column(row, "VR_RECEITA", "VR_VALOR")
-                        data_str = _get_column(row, "DT_RECEITA", "DT_DATA")
-
-                        valor = valor_br(valor_str) or 0.0
-                        data_doacao = _parse_date(data_str)
-
-                        # Skip if doador has no identifier
-                        if not cpf_cnpj and not nome_doador:
-                            continue
-
-                        # Check for duplicate (same doador + candidato + valor + ano)
-                        existe = (
-                            session.query(DoacaoEleitoral)
-                            .filter_by(
-                                cpf_cnpj_doador=cpf_cnpj or None,
-                                nome_doador=nome_doador[:300] if nome_doador else None,
-                                nome_candidato=nome_candidato[:300] if nome_candidato else None,
-                                ano_eleicao=ano,
-                            )
-                            .first()
-                        )
-                        if existe:
-                            continue
-
-                        doacao = DoacaoEleitoral(
-                            cpf_cnpj_doador=cpf_cnpj or None,
-                            nome_doador=nome_doador[:300] if nome_doador else None,
-                            nome_candidato=nome_candidato[:300] if nome_candidato else None,
-                            cargo_candidato=cargo[:100] if cargo else None,
-                            partido=partido[:20] if partido else None,
-                            uf=uf.upper(),
-                            valor=valor,
-                            data_doacao=data_doacao,
-                            ano_eleicao=ano,
-                        )
-                        batch.append(doacao)
-                        count += 1
-
-                        if len(batch) >= BATCH_SIZE:
-                            session.add_all(batch)
-                            session.commit()
-                            batch = []
-                            logger.info(f"  {count} registros inseridos...")
-
-        if batch:
-            session.add_all(batch)
-            session.commit()
-
-        logger.info(f"TSE {ano} {uf}: {count} doações importadas.")
-        return count
-
-    except zipfile.BadZipFile:
-        logger.error(f"Arquivo ZIP inválido: {zip_path}")
-        # Remove corrupted cache so it gets re-downloaded next time
-        zip_path.unlink(missing_ok=True)
-        return 0
-    except Exception as exc:
-        logger.error(f"Erro ao processar TSE {ano}: {exc}")
-        session.rollback()
-        return 0
+async def baixar_doacoes_ano(ano: int, session=None, uf: str = "RJ") -> int:
+    """Porta antiga (rota da API): devolve quantas receitas ficaram na base."""
+    return (await asyncio.to_thread(importar_receitas, ano, uf))["receitas"]
 
 
 def cruzar_doacoes_contratos(session) -> list[dict]:
@@ -301,3 +242,15 @@ def cruzar_doacoes_contratos(session) -> list[dict]:
         session.rollback()
 
     return novos_alertas
+
+
+if __name__ == "__main__":
+    import sys
+    if sys.argv[1:]:
+        anos = [int(a) for a in sys.argv[1:]]
+    else:                                                   # a última eleição que já tem prestação de contas no ar
+        ultimo = date.today().year - date.today().year % 2
+        anos = [next(a for a in (ultimo, ultimo - 2)
+                     if httpx.head(TSE_URL_PATTERN.format(ano=a), timeout=60).status_code == 200)]
+    for a in anos:
+        print(json.dumps(importar_receitas(a), ensure_ascii=False), flush=True)

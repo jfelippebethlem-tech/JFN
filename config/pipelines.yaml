@@ -301,6 +301,74 @@ pipelines:
   # TCE-RJ e DataJud tinham ZERO — nem SLO, nem health check, nem entrada aqui. Fonte sem vigia é
   # fonte que envelhece calada, e foi exatamente assim que o SIAFE ficou 10 de 30 dias sem produzir
   # uma linha com o painel verde.
+  # 29/12/2026 (dono: «todos os dados das fontes precisam ser verificados pra nao ficarem vencidos»): idade pelo DADO gravado.
+  - nome: tse-doacoes
+    titulo: "Doações eleitorais (TSE)"
+    resumo: "Receitas de campanha da última eleição, regravadas toda semana. Ficou de junho a dezembro de 2026 sem rotina."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(created_at) FROM doacoes_eleitorais"
+    max_stale_h: 240
+    grupo: base
+  - nome: siga-contratos
+    titulo: "Contratos do SIGA (arquivo aberto)"
+    resumo: "Todos os contratos do Estado, publicados todo dia. Ficou 30 dias parado porque o coletor não tinha rotina."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(ingerido_em) FROM contratos_siga"
+    max_stale_h: 72
+    grupo: base
+  - nome: sancoes-federais
+    titulo: "Sanções federais (CEIS e CNEP)"
+    resumo: "Empresas punidas, pela data da publicação mais recente. A coleta é semanal."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(data_publicacao) FROM sancoes_federais WHERE data_publicacao<=date('now')"
+    max_stale_h: 504
+    grupo: base
+  - nome: socios-receita
+    titulo: "Sócios das empresas (Receita Federal)"
+    resumo: "Quadro de sócios, do arquivo mensal da Receita."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(ingerido_em) FROM socios_fornecedor"
+    max_stale_h: 1440
+    grupo: base
+  - nome: emendas-pix
+    titulo: "Emendas Pix (Transferegov)"
+    resumo: "Planos de ação das transferências especiais para o Rio."
+    arquivo: data/compliance.db
+    consulta: "SELECT MAX(coletado_em) FROM emendas_pix_planos"
+    max_stale_h: 336
+    grupo: base
+  - nome: beneficio-bolsa-familia
+    titulo: "Bolsa Família (Portal da Transparência)"
+    resumo: "Pagamentos do mês, usados no cruzamento com servidores. O governo publica com um a dois meses de atraso."
+    arquivo: data/pcrj_benef.db
+    db: data/pcrj_benef.db
+    consulta: "SELECT MAX(coletado_em) FROM pcrj_beneficio_coleta WHERE beneficio='Bolsa Família'"
+    max_stale_h: 1440
+    grupo: base
+  - nome: beneficio-bpc
+    titulo: "BPC (Portal da Transparência)"
+    resumo: "Pagamentos do mês, usados no cruzamento com servidores. O governo publica com um a dois meses de atraso."
+    arquivo: data/pcrj_benef.db
+    db: data/pcrj_benef.db
+    consulta: "SELECT MAX(coletado_em) FROM pcrj_beneficio_coleta WHERE beneficio='BPC'"
+    max_stale_h: 1440
+    grupo: base
+  - nome: beneficio-gas-do-povo
+    titulo: "Gás do Povo (Portal da Transparência)"
+    resumo: "Pagamentos do mês, usados no cruzamento com servidores. O governo publica com um a dois meses de atraso."
+    arquivo: data/pcrj_benef.db
+    db: data/pcrj_benef.db
+    consulta: "SELECT MAX(coletado_em) FROM pcrj_beneficio_coleta WHERE beneficio='Gás do Povo'"
+    max_stale_h: 1440
+    grupo: base
+  - nome: folha-prefeitura
+    titulo: "Folha da Prefeitura do Rio"
+    resumo: "Folha mensal completa, gravada pela última vez."
+    arquivo: data/pcrj.db
+    db: data/pcrj.db
+    consulta: "SELECT coletado_em FROM pcrj_folha_pref ORDER BY rowid DESC LIMIT 1"
+    max_stale_h: 1080
+    grupo: base
   - nome: tcerj-aberto
     titulo: "Dados abertos do TCE-RJ"
     resumo: "Contratos, compras diretas e penalidades. O prazo é de 30 dias porque o TCE publica em lotes. Esta fonte não tem jurisprudência: não achar acórdão aqui não é falha de coleta."
