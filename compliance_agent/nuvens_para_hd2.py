@@ -54,7 +54,8 @@ def _abrir(db: Path) -> sqlite3.Connection:
 
 
 def pendentes() -> list[dict]:
-    """O que ainda está em nuvem e não está no HD2, sem repetir endereço; o maior primeiro, que é o que abre espaço."""
+    """O que ainda está em nuvem, sem repetir endereço; o maior primeiro, que é o que abre espaço. Entra também o que já tem cópia no
+    HD2 no mesmo caminho (8,5 GB em 28/12/2026): só falta conferir e soltar a da nuvem."""
     marcas = ",".join("?" * len(FICAM))
     achados: dict[str, dict] = {}
     for db in A.bancos():
@@ -63,7 +64,7 @@ def pendentes() -> list[dict]:
             for r in c.execute(
                     "SELECT k.url, k.destino, u.md5, u.bytes FROM copias k JOIN unidades u USING(chave) WHERE k.status='ok' "
                     f"AND u.md5 IS NOT NULL AND u.classe NOT IN ({marcas}) AND NOT EXISTS (SELECT 1 FROM copias h WHERE "
-                    "h.chave=k.chave AND h.destino='hd2' AND h.status='ok')", FICAM):
+                    "h.chave=k.chave AND h.destino='hd2' AND h.status='ok' AND h.url<>'hd2:' || substr(k.url, instr(k.url, ':') + 1))", FICAM):
                 frio = A.DESTINOS.get(r["destino"], "").rstrip("/") + "/"
                 if r["destino"] in _nuvens() and frio != "/" and (r["url"] or "").startswith(frio):
                     achados[r["url"]] = {**dict(r), "rel": r["url"][len(frio):], "base": frio.rstrip("/")}

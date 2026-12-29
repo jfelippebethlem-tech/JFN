@@ -178,6 +178,12 @@ def test_o_mesmo_arquivo_em_duas_nuvens_desce_uma_vez_e_nuvem_que_a_maquina_nao_
     assert m.status(v) == {"gdrive": "movida", "mega": "ok", "hd2": "ok"}
 
 
+def test_o_que_ja_estava_nos_dois_lugares_tambem_sai_da_nuvem_sem_baixar(m):
+    u = m.guardar("a.pdf", "sei_pdf", ("gdrive", "hd2"))
+    assert N.copiar(m.con, m.rc, time.time() + 60, "c")["copiados"] == 1 and not m.rc.lotes
+    assert m.na_vm()["movidas"] == 1 and m.status(u) == {"gdrive": "movida", "hd2": "ok"}
+
+
 def test_apaga_em_lote(m):
     us, fim = [m.guardar(f"{i}.pdf", "sei_pdf", ("gdrive",)) for i in range(5)], time.time() + 60
     N.copiar(m.con, m.rc, fim, "c")
