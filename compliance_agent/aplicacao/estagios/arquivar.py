@@ -316,11 +316,20 @@ def ja_guardado_sem_original(con, processo: str, doc_id: str, sha: str, payload:
     pacote para o cache o PDF e todos os vizinhos do processo, só para recusá-los («é cópia do cache») e fechar assim mesmo."""
     if not sha or payload.get("rel") or payload.get("arquivo") or registro(con, processo, doc_id, sha, destino) is not None:
         return None
-    if any(Path(cam).is_file() for _, cam in BO.copias(con, sha)) or (BO.cache_local(A.RAIZ) / f"{sha}.pdf").is_file():
+    # 29/12/2026: a cópia do cache da porta não é o original; contada como tal, metade dos já guardados seguia pelo caminho longo
+    if any("/jfn-frio/" not in str(cam) and Path(cam).is_file() for _, cam in BO.copias(con, sha)) \
+            or (BO.cache_local(A.RAIZ) / f"{sha}.pdf").is_file():
         return None
     if no_do_original(con, processo, doc_id, sha, payload, no):
         return None
-    return na_porta_pelo_indice(con, sha)
+    porta = na_porta_pelo_indice(con, sha)
+    return None if porta and original_de_volta(porta, sha) else porta
+
+
+def original_de_volta(porta: dict, sha: str) -> bool:
+    """O mesmo conteúdo ainda no lugar de onde foi guardado, sem registro no índice por sha: há o que apagar."""
+    p = Path(porta["caminho"])
+    return "/jfn-frio/" not in str(p) and p.is_file() and T.sha256_arquivo(p) == sha
 
 
 def _handler(payload: dict, ctx: Contexto) -> Resultado:

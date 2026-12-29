@@ -5,6 +5,7 @@ import time
 import pytest
 
 from compliance_agent import armazenamento as AR
+from compliance_agent.aplicacao.estagios import arquivar as E7
 from compliance_agent.aplicacao.estagios import arquivar_guardados as G
 from compliance_agent.aplicacao.estagios import binario_onde as BO
 from compliance_agent.fluxo import fila
@@ -68,3 +69,25 @@ def test_corrente_usa_o_lote(lote):  # noqa: F811
     r = C.trabalhar("arquivar", "itcampo", time.time() + 60, dsn=DSN, esquema=lote.con.execute("SELECT current_schema()").fetchone()[0], esperar_s=0.1)
     assert r == {"feito": 1}
     assert lote.con.execute("SELECT efeito->>'em_lote' FROM jobs WHERE payload->>'doc_id' = 'sei:a'").fetchone()[0] == "true"
+
+
+@precisa_pg
+def test_so_a_copia_do_cache_nao_conta_como_original(lote, porta):  # noqa: F811
+    """29/12/2026: metade dos já guardados tinha só a cópia do cache no disco e ia pelo caminho longo, um a um."""
+    p, sha, _ = lote.arqs[0]
+    conteudo = p.read_bytes()
+    BO.registrar(lote.cap, sha, "itcampo", p, "teste", 1)
+    lote.rodar()
+    cache = porta / "jfn-frio" / "tmp" / "001.pdf"
+    cache.parent.mkdir(parents=True)
+    cache.write_bytes(conteudo)
+    lote.cap.execute("DELETE FROM binario_onde WHERE sha256 = %s", (sha,))
+    BO.registrar(lote.cap, sha, "itcampo", cache, "nuvem", 1)
+    lote.pedir(p, sha, "sei:a", arquivo=None)
+    jobs = _reservar(lote.con)
+    args = (lote.cap, PROC, "sei:a", sha, jobs[0].payload, "itcampo", "porta_unica")
+    p.write_bytes(conteudo)                                  # o original voltou sem registro: o E7 tem o que apagar
+    assert G.fechar(lote.con, jobs, "itcampo") == (0, jobs) and E7.ja_guardado_sem_original(*args) is None
+    p.unlink()
+    assert E7.ja_guardado_sem_original(*args)["caminho"] == str(p)
+    assert G.fechar(lote.con, jobs, "itcampo") == (1, [])

@@ -42,6 +42,12 @@ def _na_porta(caminhos: set[str], md5s: set[str], bancos: list) -> tuple[dict, d
     return por_caminho, por_md5
 
 
+def _md5_do_cache(copias: dict, sha: str) -> set[str]:
+    """O md5 da primeira cópia do cache que confere pelo sha (como `arquivar.copia_no_cache`): não é o original, diz o conteúdo."""
+    return next(({E7.md5_arquivo(Path(c))} for _, c in copias[sha] if "/jfn-frio/" in c and "/jfn-frio/conteudo/" not in c
+                 and Path(c).is_file() and T.sha256_arquivo(Path(c)) == sha), set())
+
+
 def _candidatos(jobs: list[fila.Job], no: str) -> dict[int, tuple[str, str, str]]:
     out = {}
     for j in jobs:
@@ -84,7 +90,8 @@ def fechar(fila_con, jobs: list[fila.Job], no: str) -> tuple[int, list[fila.Job]
 
     def sem_original(ficha: int) -> bool:
         s = alvos[ficha][2]
-        if any(Path(cam).is_file() for _, cam in copias[s]) or (BO.cache_local(A.RAIZ) / f"{s}.pdf").is_file():
+        if any("/jfn-frio/" not in cam and Path(cam).is_file() for _, cam in copias[s]) \
+                or (BO.cache_local(A.RAIZ) / f"{s}.pdf").is_file():
             return False
         outros = {n for n in payloads[ficha].get("nos") or [] if n != no}
         onde = {n for n, cam in copias[s] if "/jfn-frio/" not in cam}
@@ -95,7 +102,8 @@ def fechar(fila_con, jobs: list[fila.Job], no: str) -> tuple[int, list[fila.Job]
     if not livres:
         return 0, jobs
     caminhos = {f: {c for _, c in copias[alvos[f][2]] if "/jfn-frio/" not in c} for f in livres}
-    md5s = {f: {Path(c).stem for _, c in copias[alvos[f][2]] if "/jfn-frio/conteudo/" in c} for f in livres}
+    md5s = {f: {Path(c).stem for _, c in copias[alvos[f][2]] if "/jfn-frio/conteudo/" in c} | _md5_do_cache(copias, alvos[f][2])
+            for f in livres}
     todos_c, todos_m = set().union(*caminhos.values()), set().union(*md5s.values())
     bancos = AR.indices_para({p for p in map(AR.processo_de, todos_c) if p}, md5s=todos_m)
     por_caminho, por_md5 = _na_porta(todos_c, todos_m, bancos)
@@ -103,7 +111,7 @@ def fechar(fila_con, jobs: list[fila.Job], no: str) -> tuple[int, list[fila.Job]
     for f in livres:
         porta = next((por_caminho[c] for c in sorted(caminhos[f]) if c in por_caminho),
                      None) or next((por_md5[m] for m in sorted(md5s[f]) if m in por_md5), None)
-        if porta is None or not sem_original(f):                 # olhado de novo na hora de fechar
+        if porta is None or not sem_original(f) or E7.original_de_volta(porta, alvos[f][2]):     # olhado de novo na hora de fechar
             continue
         processo, doc_id, sha = alvos[f]
         prontos.append((f, {"processo": processo, "doc_id": doc_id, "sha256": sha, "ja_na_porta": True, "porta": porta,
