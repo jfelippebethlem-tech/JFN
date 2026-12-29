@@ -77,3 +77,19 @@ def test_nao_rele_o_ja_lido_mas_rele_quando_chega_a_peca_que_faltava(esquema_tmp
                 "('a', 'sei:999999999', (now() + interval '1 minute')::text)")
     assert L.ja_lidos(con) == {"a"}
     con.close()
+
+
+_CHAT = ("13/06/2025 10:00:00 - Sistema : Proponente ALFA LTDA Inabilitado para o(s) Lote(s) 1 . Justificativa: a pedido da empresa. "
+         "13/06/2025 11:00:00 - Sistema : Proponente BETA LTDA Inabilitado para o(s) Lote(s) 1 . Justificativa: {motivo}. ")
+
+
+def test_retirada_em_sequencia_chega_ao_quadro_da_leitura():
+    peca = {"doc_id": "sei:1", "titulo": "Histórico do Chat", "texto": _CHAT.format(motivo="declínio do licitante")}
+    quadro, _ = L.montar([peca])
+    assert any("RETIRADA EM SEQUÊNCIA" in x and "ALFA LTDA" in x and "BETA LTDA" in x for x in quadro)
+
+
+def test_uma_desistencia_e_uma_reprovacao_nao_entram_no_quadro():
+    peca = {"doc_id": "sei:1", "titulo": "Histórico do Chat", "texto": _CHAT.format(motivo="proposta reprovada pela área técnica")}
+    quadro, _ = L.montar([peca])
+    assert not any("RETIRADA" in x for x in quadro)

@@ -27,6 +27,7 @@ from datetime import datetime
 from pathlib import Path
 
 from compliance_agent.adaptadores.llm import prompt_seguro as PS
+from compliance_agent import retirada_propostas as RP
 from compliance_agent.editais import sessao_siga as SS
 
 SAIDA = Path(__file__).resolve().parents[1] / "data" / "leitura_certame"
@@ -101,9 +102,17 @@ def _caber(texto: str) -> str:
     return t[:4000] + "\n[… só os trechos sobre a disputa …]\n" + _trechos(t[4000:], _RX_QUEDA, TETO_PECA - 4000, 500, 900)
 
 
+def linhas_de_retirada(textos: list[str]) -> list[str]:
+    """Propostas que saíram em sequência, em frases. Fila de leitura, não indício (ver `retirada_propostas`)."""
+    return [f"- RETIRADA EM SEQUÊNCIA (conferir motivo; não é indício) no lote {x['lote']}, de {x['de']} a {x['ate']}: "
+            f"pediram para sair: {'; '.join(x['pediu'])}; calaram: {'; '.join(x['calou']) or 'nenhuma'}; "
+            f"venceu: {x['vencedor'] or 'não consta'}." for x in RP.em_sequencia("\n".join(textos))]
+
+
 def montar(pecas: list[dict]) -> tuple[list[str], list[PS.Documento]]:
     """[{doc_id, titulo, texto, ocr_pendente}] → (quadro, documentos escolhidos). As telas do SIGA já estão no quadro."""
     quadro = SS.bloco([(p["doc_id"], p["titulo"], p["texto"]) for p in pecas])
+    quadro += linhas_de_retirada([p["texto"] for p in pecas])
     cand = []
     for i, p in enumerate(pecas):
         t = p["titulo"]
@@ -314,7 +323,11 @@ def rodar_fila(teto: int, seco: bool) -> int:
     con.autocommit = True
     try:
         con.execute(DDL)
-        todos = alvos(telas_do_acervo(con))
+        telas = telas_do_acervo(con)
+        todos = alvos(telas)
+        for p, docs in sorted(telas.items()):                 # de graça: só lista, não manda nada a modelo
+            for linha in linhas_de_retirada([t for _, t in docs]):
+                print(f"{p} {linha}")
         prontos = ja_lidos(con)
         faltam = [(d, p) for d, p in todos if p not in prontos]
         print(f"certames com mais barato eliminado: {len(todos)}; por ler: {len(faltam)}")
