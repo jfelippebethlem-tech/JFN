@@ -10,8 +10,8 @@ vínculo confirmado.
 
 O que muda:
 - Candidatos vêm da FONTE PRIMÁRIA — `consulta_cand_{ano}_RJ.csv` do TSE (dados abertos, em
-  `data/tse_cache/`), que traz o CPF do candidato (exceto 2024, que o TSE publicou sem CPF). 2018 não tem o
-  arquivo no cache: entra pela prestação de contas (`doacoes_eleitorais`), só com nome.
+  `data/tse_cache/`), que traz o CPF do candidato (exceto 2024, que o TSE publicou sem CPF). Ano sem o
+  arquivo no cache entra pela prestação de contas (`doacoes_eleitorais`), só com nome.
 - Segundo atributo: a folha do Estado publica o CPF mascarado com 6 dígitos centrais (`XX123456XXX`). Se os
   6 dígitos batem com o CPF do TSE → VERIFICADO. Se o TSE tem CPF e NENHUM bate → homônimo comprovado, a
   candidatura sai (e é contada em `homonimos_descartados`). Sem CPF de um dos lados → PENDENTE, rotulado
@@ -35,7 +35,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parents[1]
 DB = RAIZ / "data" / "compliance.db"
 TSE_DIR = RAIZ / "data" / "tse_cache"
-ANOS_CSV = (2016, 2020, 2022, 2024, 2026)
+ANOS_CSV = (2016, 2018, 2020, 2022, 2024, 2026)
 
 # Fonte da folha → esfera e rótulo. Fonte desconhecida NÃO vira estadual por omissão: vira "indefinida".
 ESFERA_FONTE = {
@@ -153,11 +153,11 @@ def carregar_candidatos(tse_dir: Path = TSE_DIR, con: sqlite3.Connection | None 
                 cands.setdefault(normalizar(r.get("NM_CANDIDATO", "")), []).append({
                     "ano": ano, "cargo": (r.get("DS_CARGO") or "").title(), "municipio": r.get("NM_UE") or "",
                     "partido": r.get("SG_PARTIDO") or "", "situacao": r.get("DS_SITUACAO_CANDIDATURA") or "",
-                    "resultado": "" if (r.get("DS_SIT_TOT_TURNO") or "#NULO") == "#NULO" else r["DS_SIT_TOT_TURNO"],
+                    "resultado": "" if (r.get("DS_SIT_TOT_TURNO") or "#NULO").startswith("#NULO") else r["DS_SIT_TOT_TURNO"],
                     "cpf": cpf, "fonte": "TSE, consulta de candidaturas"})
         cobertura[str(ano)] = {"fonte": "TSE, consulta de candidaturas (dados abertos)", "candidaturas": n,
                                "com_cpf": n_cpf, "estado": "ok" if n_cpf else "sem CPF publicado — só nome"}
-    # anos sem o arquivo do TSE no cache (2018): prestação de contas, só nome — nunca verificável
+    # anos sem o arquivo do TSE no cache: prestação de contas, só nome — nunca verificável
     if con is not None:
         anos_csv = {int(a) for a, c in cobertura.items() if c.get("estado") != "INDISPONÍVEL — arquivo ausente"}
         try:

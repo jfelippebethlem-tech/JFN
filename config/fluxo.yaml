@@ -3020,7 +3020,7 @@ rotinas:
     - ['{py}', -m, compliance_agent.pcrj.fantasma_servidor]
     - ['{py}', -c, from compliance_agent.pcrj.comissionados_candidatos import coletar_mensal; print(coletar_mensal(budget_s=6000))]
     - ['{py}', tools/consulta_nominal_alta.py, --limite, '200']
-    - ['{py}', -c, 'from compliance_agent.pcrj.tse_candidatos import coletar; print(coletar(anos=[2026, 2024, 2022]))']
+    - ['{py}', -c, 'from compliance_agent.pcrj.tse_candidatos import coletar; print(coletar(anos=[2026, 2024, 2022, 2018]))']
     - ['{py}', -m, compliance_agent.pcrj.comissionados_gestao]
     recursos: [cpu_pesado]
     timeout_s: 14400

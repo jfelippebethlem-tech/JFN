@@ -21,12 +21,15 @@ from __future__ import annotations
 import csv
 import io
 import sqlite3
+import time
 import zipfile
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 
 import requests
 import urllib3
 
+from compliance_agent.collectors.arquivos import gravar_atomico
 from compliance_agent.pcrj import db as _db
 from compliance_agent.pcrj.nomes import normalizar
 from compliance_agent.pcrj.origem import uf_do_titulo
@@ -80,13 +83,38 @@ def _nomes_servidores(con, *, com_prefeitura: bool = True) -> set[str]:
     return alvos
 
 
+def _vencido(ano: int, cache) -> bool:
+    """O TSE regera o arquivo (o de 29/09/2026 não tinha o resultado da eleição): cópia de mais de 7 dias confere a data de lá."""
+    feito = cache.stat().st_mtime
+    if time.time() - feito < 7 * 86400:
+        return False
+    try:
+        r = requests.head(_URL.format(ano=ano), verify=False, timeout=60)
+        r.raise_for_status()
+        return parsedate_to_datetime(r.headers["Last-Modified"]).timestamp() > feito
+    except (requests.RequestException, KeyError, ValueError, TypeError) as exc:
+        print(f"  [{ano}] não deu para conferir a data no TSE ({exc}); segue a cópia local", flush=True)
+        return False
+
+
+def _com_cpf(bruto: bytes) -> int:
+    linhas = csv.DictReader(io.StringIO(bruto.decode("latin-1")), delimiter=";")
+    return sum(1 for r in linhas if len(c := (r.get("NR_CPF_CANDIDATO") or "").strip()) == 11 and c.isdigit())
+
+
+def _pior(novo: bytes, velho: bytes) -> bool:
+    """O arquivo novo perdeu linhas ou o CPF (como o de 2024): a cópia local continua valendo."""
+    return novo.count(b"\n") < 0.9 * velho.count(b"\n") or _com_cpf(novo) < 0.9 * _com_cpf(velho)
+
+
 def _csv_do_ano(ano: int, uf_arquivo: str = "RJ") -> bytes | None:
-    """Bytes do CSV do estado: cache local primeiro; senão baixa o zip do TSE e guarda no cache."""
+    """Bytes do CSV do estado: a cópia local, renovada quando o TSE publica outra; sem cópia, baixa e guarda."""
     from compliance_agent.pcrj.comissionados_candidatos import _cache_path
     cache = _cache_path(ano) if uf_arquivo == "RJ" else None
-    if cache is not None and cache.exists():
+    local = cache.read_bytes() if cache is not None and cache.exists() else None
+    if local is not None and not _vencido(ano, cache):
         print(f"  [{ano}] usando CACHE local ({cache.name})", flush=True)
-        return cache.read_bytes()
+        return local
     try:
         r = requests.get(_URL.format(ano=ano), verify=False, timeout=300)
         r.raise_for_status()
@@ -95,14 +123,16 @@ def _csv_do_ano(ano: int, uf_arquivo: str = "RJ") -> bytes | None:
             alvo_csv = next((nm for nm in z.namelist() if nm.lower().endswith(suf)), None)
             if not alvo_csv:
                 print(f"  [{ano}] sem CSV _{uf_arquivo}", flush=True)
-                return None
+                return local
             bruto = z.read(alvo_csv)
     except (requests.RequestException, zipfile.BadZipFile) as exc:
-        print(f"  [{ano}] ERRO download: {exc} — sem cache local", flush=True)
-        return None
+        print(f"  [{ano}] ERRO download: {exc} — {'segue a cópia' if local else 'sem cache'} local", flush=True)
+        return local
+    if local is not None and _pior(bruto, local):
+        print(f"  [{ano}] o arquivo novo do TSE veio com menos linhas ou menos CPF: mantida a cópia local", flush=True)
+        return local
     if cache is not None:
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_bytes(bruto)
+        gravar_atomico(cache, bruto)
     return bruto
 
 
@@ -161,11 +191,14 @@ def _processar_ano(ano: int, alvos: set[str], con, uf_arquivo: str = "RJ") -> in
                 ano_ele = ano
             uf_alist = uf_do_titulo(cell(row, c_titulo))
             con.execute(
-                """INSERT OR IGNORE INTO tse_candidatura
+                """INSERT INTO tse_candidatura
                    (nome_norm,nome_tse,nome_urna,ano,cargo,municipio,uf,partido,
                     situacao,outra_cidade,uf_nascimento,resultado,eleito,
                     municipio_nascimento,uf_alistamento,coletado_em)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT DO UPDATE SET situacao=excluded.situacao, resultado=excluded.resultado,
+                     eleito=excluded.eleito, coletado_em=excluded.coletado_em
+                   WHERE excluded.resultado NOT IN ('', '2º TURNO') AND excluded.resultado IS NOT resultado""",
                 (nn, cell(row, c_nome).strip(), cell(row, c_urna).strip(),
                  ano_ele, cell(row, c_cargo).strip(), munic, cell(row, c_uf).strip(),
                  cell(row, c_part).strip(), _limpo(cell(row, c_sit)),
