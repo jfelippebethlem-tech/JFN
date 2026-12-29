@@ -149,7 +149,7 @@ def ingerir(zip_glob: str, db_path: str, raizes_path: str | None = None) -> dict
     """
     raizes = _carregar_raizes(raizes_path)
     arquivos = sorted(glob.glob(zip_glob))
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_path, timeout=60)
     _criar_schema(conn)
     sql = (f"INSERT OR REPLACE INTO estabelecimentos ({', '.join(_COLUNAS)}) "
            f"VALUES ({', '.join('?' * len(_COLUNAS))})")

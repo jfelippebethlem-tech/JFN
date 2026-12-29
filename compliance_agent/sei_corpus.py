@@ -14,7 +14,7 @@ _DB = Path(__file__).resolve().parent.parent / "data" / "compliance.db"
 
 
 def _con() -> sqlite3.Connection:
-    con = sqlite3.connect(str(_DB))
+    con = sqlite3.connect(str(_DB), timeout=60)
     con.execute(
         "CREATE VIRTUAL TABLE IF NOT EXISTS corpus_editais "
         "USING fts5(ref UNINDEXED, objeto, texto, meta UNINDEXED)")

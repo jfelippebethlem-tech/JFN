@@ -404,7 +404,7 @@ if __name__ == "__main__":  # pragma: no cover
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
     if cmd == "indexar":
         DB_PADRAO.parent.mkdir(parents=True, exist_ok=True)
-        con = sqlite3.connect(DB_PADRAO)
+        con = sqlite3.connect(DB_PADRAO, timeout=60)
         print("súmulas:", indexar_sumulas(con))
         lim = int(sys.argv[2]) if len(sys.argv) > 2 else None
         print("acórdãos:", indexar_selecionada(con, limite=lim))

@@ -108,7 +108,7 @@ async def processar_lote(db_path: str | Path | None = None, limite: int = 800, *
 
     `beneficio_fn(cpf)->dict` (async) e os índices são injetáveis (testes sem rede/SQL); ausentes → reais."""
     p = Path(db_path or _DB)
-    con = sqlite3.connect(p)
+    con = sqlite3.connect(p, timeout=60)      # 29/12/2026: 5 s (padrão) não cobriam a gravação dos vizinhos e a rotina morria
     try:
         ensure_schema(con)
         pend = _pendentes(con, limite)

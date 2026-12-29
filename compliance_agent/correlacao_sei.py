@@ -38,7 +38,7 @@ def correlacionar() -> dict:
     """Preenche `ordens_bancarias.numero_sei`/`numero_processo` a partir do SIAFE (prepondera). Retorna stats."""
     if not _DB.exists():
         return {"ok": False, "erro": "compliance.db ausente"}
-    con = sqlite3.connect(str(_DB))
+    con = sqlite3.connect(str(_DB), timeout=60)
     try:
         tem = con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='ob_orcamentaria_siafe'").fetchone()
         if not tem:
@@ -167,7 +167,7 @@ def processo_de_ob(numero_ob: str) -> str:
     """O processo SEI de uma OB (ou '')."""
     if not _DB.exists():
         return ""
-    con = sqlite3.connect(_DB)
+    con = sqlite3.connect(_DB, timeout=60)
     try:
         r = con.execute("SELECT numero_sei FROM ordens_bancarias WHERE numero_ob=? AND numero_sei IS NOT NULL AND numero_sei!='' LIMIT 1",
                         (_norm_ob(numero_ob),)).fetchone()
@@ -184,7 +184,7 @@ def processos_de_fornecedor(cnpj: str, limite: int = 200) -> list[dict]:
     if not _DB.exists():
         return []
     cnpj = re.sub(r"\D", "", cnpj or "")
-    con = sqlite3.connect(_DB); con.row_factory = sqlite3.Row
+    con = sqlite3.connect(_DB, timeout=60); con.row_factory = sqlite3.Row
     try:
         por_proc: dict[str, dict] = {}
         for sql, params in (
@@ -249,7 +249,7 @@ def execucao_de_fornecedor(cnpj: str, limite: int = 200) -> list[dict]:
         return []
     from tools.lex_execucao import _chave_processo
     cnpj = re.sub(r"\D", "", cnpj or "")
-    con = sqlite3.connect(_DB); con.row_factory = sqlite3.Row
+    con = sqlite3.connect(_DB, timeout=60); con.row_factory = sqlite3.Row
     try:
         por: dict[str, dict] = {}
         for r in con.execute(f"SELECT processo, COUNT(*) n, SUM(valor) v FROM ob_orcamentaria_siafe "

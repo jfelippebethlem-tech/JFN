@@ -38,7 +38,7 @@ from compliance_agent.cpf_cnpj import digitos as _digitos
 def ingerir(pares, fonte: str, db_path: str | Path | None = None) -> dict:
     """pares: iterável de dicts {nome, cpf[, doc_mascarado]}. Grava os válidos/confirmados em sei_cpf.
     Retorna {recebidos, gravados, rejeitados_dv, rejeitados_homonimo}."""
-    con = sqlite3.connect(Path(db_path or _DB))
+    con = sqlite3.connect(Path(db_path or _DB), timeout=60)
     try:
         con.execute(
             """CREATE TABLE IF NOT EXISTS sei_cpf (cpf TEXT NOT NULL, nome TEXT, nome_norm TEXT, middle6 TEXT,

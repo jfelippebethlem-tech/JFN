@@ -137,7 +137,7 @@ def ingest_obs(rows, ano):
     db = Path(os.environ.get("JFN_DATA_DIR", _REPO / "data")) / "compliance.db"
     if not db.exists():
         return 0
-    con = sqlite3.connect(str(db))
+    con = sqlite3.connect(str(db), timeout=60)
     n = 0
     for r in rows:
         num = (r.get("numero") or "").strip()

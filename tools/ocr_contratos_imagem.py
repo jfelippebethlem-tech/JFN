@@ -49,7 +49,7 @@ def main() -> None:
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-    con = sqlite3.connect(DB)
+    con = sqlite3.connect(DB, timeout=60)
     try:
         con.execute("ALTER TABLE contrato_integra ADD COLUMN fonte_texto VARCHAR")
     except sqlite3.OperationalError:

@@ -153,7 +153,7 @@ async def main() -> None:
     # coluna, antes de qualquer cast. A tipagem dinâmica do sqlite3 lê sem tropeçar — e ainda
     # suporta o INSERT OR REPLACE que o scanner não implementa. A origem do deslocamento é
     # dívida separada, não corrigida aqui.
-    con = sqlite3.connect(DB)
+    con = sqlite3.connect(DB, timeout=60)
     try:
         con.execute(DDL)
         alvos = _pendentes(con, a.limite)

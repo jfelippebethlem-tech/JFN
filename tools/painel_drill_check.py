@@ -85,6 +85,31 @@ def _abrir_e_contar(pg, nome: str, estaveis: int = 2, tentativas: int = 12) -> i
     return anterior
 
 
+def _abrir_aba(pg, aba: str, espera_ms: int) -> str | None:
+    """Vai à aba e dispara o preparo dela. Devolve o motivo quando o preparo não aceita clique."""
+    from playwright.sync_api import Error as _PWError
+
+    pg.evaluate("id => ir(id)", aba)
+    pg.wait_for_timeout(3000)
+    prep = PREPARO.get(aba)
+    if prep and pg.query_selector(prep):
+        try:
+            pg.click(prep, timeout=8000, force=True)
+        except _PWError as e:
+            return f"preparo de {aba} não clicável: {type(e).__name__}"
+        pg.wait_for_timeout(espera_ms)
+    return None
+
+
+def _medir(pg, aba: str, nome: str, espera_ms: int):
+    """Abre a métrica; se o cartão sumiu antes do clique, volta à aba e tenta uma vez. 29/12/2026: com a VM cheia a aba se
+    redesenhava entre a leitura e o clique, a métrica era acusada e a rotina `sweep_dados` inteira repetia (4 rodadas em 28/12)."""
+    visto = _abrir_e_contar(pg, nome)
+    if isinstance(visto, dict) and _abrir_aba(pg, aba, espera_ms) is None:
+        visto = _abrir_e_contar(pg, nome)
+    return visto
+
+
 def checar(abas=ABAS, espera_ms: int = 9000) -> dict:
     from playwright.sync_api import sync_playwright
 
@@ -112,18 +137,10 @@ def checar(abas=ABAS, espera_ms: int = 9000) -> dict:
         pg.wait_for_timeout(2500)
 
         for aba in abas:
-            pg.evaluate("id => ir(id)", aba)
-            pg.wait_for_timeout(3000)
-            prep = PREPARO.get(aba)
-            if prep and pg.query_selector(prep):
-                from playwright.sync_api import Error as _PWError
-
-                try:
-                    pg.click(prep, timeout=8000, force=True)
-                except _PWError as e:
-                    erros.append(f"preparo de {aba} não clicável: {type(e).__name__}")
-                    continue
-                pg.wait_for_timeout(espera_ms)
+            falha = _abrir_aba(pg, aba, espera_ms)
+            if falha:
+                erros.append(falha)
+                continue
             nomes = pg.evaluate(
                 "() => Array.from(document.querySelectorAll('[data-drill]'))"
                 ".map(x => x.dataset.drill)")
@@ -134,7 +151,7 @@ def checar(abas=ABAS, espera_ms: int = 9000) -> dict:
                     "return k && k.querySelector('.v') ? k.querySelector('.v').innerText : null;}",
                     nome)
                 esperado = _num(valor or "")
-                visto = _abrir_e_contar(pg, nome)
+                visto = _medir(pg, aba, nome, espera_ms)
                 if isinstance(visto, dict):
                     achados.append({"aba": aba, "metrica": nome, "kpi": valor,
                                     "gaveta": None, "erro": visto["_erro_clique"]})

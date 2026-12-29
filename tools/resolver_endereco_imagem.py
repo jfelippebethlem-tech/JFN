@@ -59,7 +59,7 @@ def main() -> int:
     a = ap.parse_args()
     load_dotenv(str(_REPO / ".env"))
 
-    con = sqlite3.connect(str(_DB))
+    con = sqlite3.connect(str(_DB), timeout=60)
     _garante_colunas(con)
     alvos = _gap(con, a.ug or None, a.limite)
     ts = datetime.now().isoformat(timespec="seconds")

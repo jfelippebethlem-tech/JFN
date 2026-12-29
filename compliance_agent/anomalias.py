@@ -108,7 +108,7 @@ def _chaves(df: pd.DataFrame, ids) -> list[tuple]:
 
 
 def _con():
-    return sqlite3.connect(_DB)
+    return sqlite3.connect(_DB, timeout=60)
 
 
 def _ddl(con):

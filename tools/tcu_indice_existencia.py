@@ -98,7 +98,7 @@ _maior_campo_possivel()
 
 
 def _conectar() -> sqlite3.Connection:
-    con = sqlite3.connect(_DB)
+    con = sqlite3.connect(_DB, timeout=60)
     con.execute("PRAGMA journal_mode=WAL")
     con.execute(_DDL)
     con.execute(_DDL_CTRL)

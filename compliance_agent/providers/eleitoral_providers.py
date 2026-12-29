@@ -52,7 +52,7 @@ _COLMAP = {
 
 def _conn() -> sqlite3.Connection:
     _DB.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(str(_DB))
+    db = sqlite3.connect(str(_DB), timeout=60)
     db.execute(
         "CREATE TABLE IF NOT EXISTS doacao_tse ("
         "ano INT, uf TEXT, doador_nome TEXT, doador_doc TEXT, "

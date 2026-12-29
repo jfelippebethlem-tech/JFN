@@ -23,7 +23,7 @@ _TIPOS = {"cnpj", "ug", "nome", "objeto"}
 
 
 def _con() -> sqlite3.Connection:
-    con = sqlite3.connect(str(_DB))
+    con = sqlite3.connect(str(_DB), timeout=60)
     con.executescript(
         """
         CREATE TABLE IF NOT EXISTS radar_watch (
