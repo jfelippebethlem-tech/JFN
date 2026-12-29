@@ -221,7 +221,7 @@ def secao_tac(con: sqlite3.Connection, cnpj: str, tacs: list[dict]) -> dict | No
             pago = f"R$ {moeda(c['pago'])} no processo; termo sem valor lido, fora da soma"
         else:
             pago, total_pago, n_pago = f"R$ {moeda(c['pago'])}", total_pago + c["pago"], n_pago + 1
-        a = anos.setdefault(t["data"][:4], [0, 0.0])
+        a = anos.setdefault(t["data"].split("-")[0], [0, 0.0])
         a[0] += 1
         a[1] += v
         linhas.append(f"<tr><td>{_esc('/'.join(reversed(t['data'][:10].split('-'))))}</td><td>{_esc(t['orgao']) or 'não lido'}</td>"
