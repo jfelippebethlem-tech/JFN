@@ -125,3 +125,22 @@ def test_buraco_no_fim_do_ano_nao_escapa_da_amostra(tmp_path):
     assert por[("180100", "2023")]["pct_ausente"] == 70.0
     e = C.estado_do_par("180100", "2023", db=p)
     assert e["estado"] == "parcial" and e["ausentes"] == 700
+
+
+def test_ano_que_o_siafe_nao_oferece_nao_vira_pendencia(tmp_path):
+    """29/12/2026: 194 das 195 linhas do painel eram de 2019–2020, com comando de coleta que a fonte não atende."""
+    import sqlite3
+    from compliance_agent.reporting import cobertura_siafe as C
+    p = tmp_path / "c.db"
+    con = sqlite3.connect(p)
+    con.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob TEXT, ug_emitente TEXT, data_emissao TEXT, valor REAL)")
+    con.execute("CREATE TABLE ordens_bancarias (numero_ob TEXT, ug_codigo TEXT, data_emissao TEXT, valor REAL)")
+    for ano in (2019, 2025):
+        con.executemany("INSERT INTO ordens_bancarias VALUES (?,?,?,?)",
+                        [(f"{ano}OB{i:05d}", "180100", f"{ano}-06-01", 1.0) for i in range(80)])
+    con.commit()
+    con.close()
+    r = C.medir(db=str(p))
+    por = {x["exercicio"]: x for x in r["parciais"]}
+    assert "recoletar" not in por["2019"] and por["2019"]["fonte"].startswith("Sem fonte")
+    assert "--ug-grande" in por["2025"]["recoletar"] and r["pares_recoletaveis"] == 1 and r["pares_parciais"] == 2

@@ -41,6 +41,7 @@ _REPO = Path(__file__).resolve().parent.parent.parent
 _DB = _REPO / "data" / "compliance.db"
 
 TETO_CONSULTA = 1000
+PRIMEIRO_ANO_SIAFE2 = 2023          # o SIAFE 1 saiu do ar em 10/11/2026 (`limites_de_fonte`, `tools/siafe_recoletar_dias`)
 """Teto de registros por consulta da tela de OB Orçamentária (SIAFE-Rio 2). Um par (UG, ano) que
 para exatamente nele foi truncado — ver docs/SIAFE-RIO2-GUIA-AUTOMACAO.md §5."""
 
@@ -355,6 +356,13 @@ def medir(*, db: str | Path | None = None) -> dict[str, Any]:
     parciais = _parciais_por_numero_de_ob(caminho, {(str(u), str(a)) for u, a, _, _ in pares
                                                     if _ == TETO_CONSULTA})
 
+    for p in parciais:                 # comando que a fonte não atende não vai à tela como pendência
+        if int(p["exercicio"]) < PRIMEIRO_ANO_SIAFE2:
+            p["fonte"] = f"Sem fonte: o SIAFE atual começa em {PRIMEIRO_ANO_SIAFE2}"
+            p.pop("recoletar", None)
+        else:
+            p["fonte"] = "Dá para coletar"
+
     # O NÚMERO DE MANCHETE. Contar pares diz quantas frentes faltam; esta razão diz o TAMANHO do
     # que falta, e é ela que o leitor precisa ver antes de usar qualquer total do SIAFE.
     con2 = sqlite3.connect(f"file:{caminho}?mode=ro", uri=True)
@@ -369,24 +377,24 @@ def medir(*, db: str | Path | None = None) -> dict[str, Any]:
 
     return {
         "ok": True, "indisponivel": False,
-        "teto_consulta": TETO_CONSULTA,
+        # SEGUNDO detector: coleta interrompida NÃO para num número redondo. Ver `_parciais…`. Vem primeiro (29/12/2026): a
+        # tela mostrava «faltando ao menos: 0», que é só do teto, com 225 mil ordens ausentes logo abaixo
+        "pares_parciais": len(parciais),
+        "obs_ausentes_por_numero": sum(p["ausentes"] for p in parciais),
+        "pares_recoletaveis": sum(1 for p in parciais if "recoletar" in p),
         "obs_siafe_total": n_siafe, "obs_espelho_total": n_esp,
         # passou de 100: o SIAFE já tem mais OBs que o espelho, e «118,1%» não é cobertura (29/12/2026)
         "pct_do_espelho": round(100.0 * n_siafe / n_esp, 1) if n_esp and n_siafe <= n_esp else None,
         "pares_avaliados": len(pares),
         "pares_truncados": len(truncados),
+        "teto_consulta": TETO_CONSULTA,
         "obs_faltando_ao_menos": sum(t["obs_faltando_ao_menos"] for t in truncados),
         "valor_siafe_nos_truncados": round(sum(t["valor_siafe"] for t in truncados), 2),
         "valor_espelho_nos_truncados": round(sum(t["valor_espelho_tfe"] for t in truncados), 2),
         "truncados": truncados,
-        # SEGUNDO detector: coleta interrompida NÃO para num número redondo. Ver `_parciais…`.
-        "pares_parciais": len(parciais),
-        "obs_ausentes_por_numero": sum(p["ausentes"] for p in parciais),
         "parciais": parciais,
-        "nota": ("O que prova o truncamento é a contagem parar em exatamente "
-                 f"{TETO_CONSULTA}, não a diferença para o Portal da Transparência — os dois universos não são "
-                 "idênticos e há pares com mais valor no SIAFE que no portal. A diferença serve "
-                 "só para dimensionar o que falta coletar de novo. A nova coleta divide a consulta pelo "
-                 "começo do número da OB, para não bater no teto, e roda só na máquina autorizada a falar "
-                 "com o SIAFE, uma sessão por vez."),
+        "nota": ("A comparação é pelo número da Ordem Bancária: o que o Portal da Transparência publica e a nossa coleta do "
+                 f"SIAFE não tem. O SIAFE atual só oferece de {PRIMEIRO_ANO_SIAFE2} em diante: antes disso, a falta é da fonte, "
+                 "e o total pelo SIAFE é incompleto. O portal serve para dizer o que falta, não para dar o valor. "
+                 f"«Consultas cortadas» são as que pararam em exatamente {TETO_CONSULTA} registros, o limite por consulta."),
     }
