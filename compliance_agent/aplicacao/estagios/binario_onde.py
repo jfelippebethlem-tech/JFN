@@ -192,6 +192,25 @@ def do_arquivo(con, sha256: str, obter=None) -> Path | None:
     return None
 
 
+def guardado_fora_de_alcance(con, sha256: str) -> str | None:
+    """Onde o índice diz que o original arquivado está, quando ele existe e só não veio agora. 29/12/2026: na mudança do
+    Drive para o HD2 (e quando o Google limita as descargas) o arquivo guardado virava «não está no disco» e ia à quarentena.
+    Cópia dada como «sumida» não conta: essa é perda e tem de aparecer."""
+    from compliance_agent import armazenamento as ARM
+    linhas = con.execute("SELECT chave, em > now() - interval '1 day' FROM arquivamento WHERE sha256 = %s AND apagado "
+                         "AND chave IS NOT NULL", (sha256,)).fetchall()
+    for chave, _ in linhas:
+        for db in ARM.bancos():
+            c = ARM.conectar(db)
+            try:
+                r = c.execute("SELECT destino FROM copias WHERE chave = ? AND status = 'ok' LIMIT 1", (chave,)).fetchone()
+            finally:
+                c.close()
+            if r:
+                return f"{r[0]}:{chave}"
+    return next((f"{chave} (índice ainda sem a cópia de hoje)" for chave, novo in linhas if novo), None)
+
+
 PROCURA_VALE_S = 12 * 3600.0
 PARCIAL_VALE_S = 1800.0
 

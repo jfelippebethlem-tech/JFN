@@ -262,3 +262,29 @@ def test_so_esquece_a_copia_de_outro_no_quando_ele_diz_que_nao_existe(pg, tmp_pa
     assert BO.buscar(con, sha, tmp_path, rodar, nada) is None and BO.copias(con, sha)       # rede fora: a linha fica
     resposta.update(rc=23, err='rsync: [sender] link_stat "/home/ubuntu/x/329.pdf" failed: No such file or directory (2)')
     assert BO.buscar(con, sha, tmp_path, rodar, nada) is None and BO.copias(con, sha) == []
+
+
+def test_original_guardado_que_nao_veio_agora_e_espera_e_o_sumido_nao(tmp_path, monkeypatch):
+    """29/12/2026: arquivo a caminho do HD2 virava «não está no disco» e ia à quarentena com a cópia certa no índice."""
+    from compliance_agent import armazenamento as ARM
+    db = tmp_path / "indice.db"
+    c = ARM.conectar(db)
+    for chave, status in (("n/guardado.pdf", "ok"), ("n/perdido.pdf", "sumida")):
+        c.execute("INSERT INTO copias(chave, destino, status) VALUES (?, 'gdrive', ?)", (chave, status))
+    c.commit()
+    c.close()
+    monkeypatch.setattr(ARM, "bancos", lambda: [db])
+
+    class Con:
+        def __init__(self, *linhas):
+            self.linhas = linhas
+
+        def execute(self, *a):
+            return self
+
+        def fetchall(self):
+            return list(self.linhas)
+    assert BO.guardado_fora_de_alcance(Con(("n/guardado.pdf", False)), "a" * 64) == "gdrive:n/guardado.pdf"
+    assert BO.guardado_fora_de_alcance(Con(("n/perdido.pdf", False)), "a" * 64) is None       # perda tem de aparecer
+    assert BO.guardado_fora_de_alcance(Con(), "a" * 64) is None
+    assert "ainda sem" in BO.guardado_fora_de_alcance(Con(("n/novo.pdf", True)), "a" * 64)    # arquivado hoje

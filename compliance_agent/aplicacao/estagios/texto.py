@@ -47,6 +47,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, Estagio, ForaDeAlcance
@@ -823,6 +824,9 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
     achado = achado or BO.do_processo(con, processo, sha)
     if achado is not None:
         return achado
+    if con is not None and (guardado := BO.guardado_fora_de_alcance(con, sha)) is not None:
+        raise Adiado(f"{processo} {doc_id}: binário {sha[:12]} guardado em {guardado}, não veio agora — tento de novo",
+                     datetime.now(timezone.utc) + timedelta(hours=1))
     if trocado is not None:
         raise ErroPermanente(f"{processo} {doc_id}: {trocado.name} não é a versão {sha[:12]} (sha256 diferente)")
     raise RuntimeError(f"{processo} {doc_id}: binário {sha[:12]} não está no disco (procurei {len(candidatos)}) "
