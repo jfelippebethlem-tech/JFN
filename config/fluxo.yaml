@@ -501,6 +501,18 @@ rotinas:
     - {cron: '30 7 * * *'}
     origem: [novo-20261229-teto-orgaos]
     efeito: {descricao: 'contracheques lidos e quantos faltam', log_contem: '"lidos"'}
+  credor_sem_beneficiario:
+    estagio: E10
+    descricao: 'Pago a credor genérico (bolsistas, pessoas físicas, contas de setor) sem peça lida que mostre quem recebeu — indício'
+    comando: ['{py}', -m, compliance_agent.credor_sem_beneficiario]
+    nos: [vm1]
+    timeout_s: 1800
+    trava: data/locks/credor_sem_beneficiario.lock
+    recursos: [cpu_leve]
+    agenda:
+    - {cron: '50 9 * * *'}
+    origem: [novo-20261229-credor-sem-beneficiario]
+    efeito: {descricao: data/credor_sem_beneficiario.json regravado depois do início, arquivo: data/credor_sem_beneficiario.json}
   teto_orgaos:
     estagio: E17
     descricao: 'Vencimentos acima do teto por órgão, classe e pessoa; bolsas e salários nas universidades'

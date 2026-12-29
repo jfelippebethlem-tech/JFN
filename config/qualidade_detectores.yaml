@@ -4748,6 +4748,32 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  credor_sem_beneficiario:
+    modulo: compliance_agent/credor_sem_beneficiario.py
+    simbolo: montar
+    afirma: Pago a credor genérico e nenhuma peça lida do processo mostra quem recebeu (indício)
+    fonte:
+    - ob_orcamentaria_siafe (_ob_paga)
+    - public.documentos (peças do processo no SEI)
+    grava: data/credor_sem_beneficiario.json
+    consome: []
+    manchete: false
+    controle_positivo: tests/test_credor_sem_beneficiario.py::test_so_e_indicio_com_o_processo_lido_inteiro_e_sem_relacao
+    controle_negativo: tests/test_credor_sem_beneficiario.py::test_credor_generico_positivo_e_negativo
+    hipoteses_inocentes:
+    - hipotese: a relação está numa peça de título que não se reconhece ou num anexo
+      excluida_por: null
+    - hipotese: a relação está fora dos autos, em sistema próprio do órgão
+      excluida_por: null
+    - hipotese: descentralização a setor do próprio órgão com prestação de contas em outro processo
+      excluida_por: null
+    dominio: UGs do Estado com OB no SIAFE a credor genérico (2025+)
+    fp_medida: null
+    estado: ativo
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.beneficio_para_conta_do_orgao:
     modulo: compliance_agent/padroes/beneficio_para_conta_do_orgao.py
     simbolo: varrer

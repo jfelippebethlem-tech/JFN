@@ -1,0 +1,32 @@
+import sqlite3
+
+from compliance_agent import credor_sem_beneficiario as C
+
+
+def test_credor_generico_positivo_e_negativo():
+    assert C.eh_generico("266500", "CG0004663", "BOLSISTAS")
+    assert C.eh_generico("404340", "CG0014099", "237 6897 -175-9-DA HUPE - Departamento de Administração")
+    assert C.eh_generico("170100", "170100", "Secretaria de Esporte")
+    assert not C.eh_generico("010100", "CG0004700", "FOLHA DE PAGAMENTOS")          # salário tem contracheque
+    assert not C.eh_generico("404340", "CG0013039", "STRATTNER B.V.")               # empresa estrangeira tem nome
+    assert not C.eh_generico("404340", "12345678000199", "Empresa de Bolsas Ltda")  # CNPJ é quem recebeu
+
+
+def test_so_e_indicio_com_o_processo_lido_inteiro_e_sem_relacao():
+    lido = [("Despacho (1)", False, True), ("Nota de Empenho (2)", False, True)]
+    assert C.classificar(lido) == "indício"
+    assert C.classificar(lido + [("Relação de Pagamentos (3)", False, True)]) == "identificado"
+    assert C.classificar(lido + [("Folha (3)", True, False)]) == "peça fechada"
+    assert C.classificar(lido + [("Ofício (3)", False, False)]) == "peça sem texto"
+    assert C.classificar(lido + [("Anexo Bolsa Auxílio (3)", False, True)]) == "anexo a conferir"
+    assert C.classificar([]) == "não lido"
+
+
+def test_montar_so_conta_ob_paga(monkeypatch):
+    con = sqlite3.connect(":memory:")
+    monkeypatch.setattr(C, "ob_paga_sql", lambda _: "status='Contabilizado'")
+    con.execute("CREATE TABLE ob_orcamentaria_siafe (ug_emitente, credor, nome_credor, processo, data_emissao_iso, valor, exercicio, status)")
+    for processo, status in (("SEI-260006/000001/2026", "Contabilizado"), ("SEI-260006/000002/2026", "Anulado")):
+        con.execute("INSERT INTO ob_orcamentaria_siafe VALUES ('406100','CG0006052','BOLSAS DE AUXÍLIOS',?,'2026-03-01',10,2026,?)", (processo, status))
+    d = C.montar(con, lambda ps: {p: [("Despacho (1)", False, True)] for p in ps})
+    assert [(a["processo"], a["valor"]) for a in d["indicios"]] == [("260006/000001/2026", 10)]
