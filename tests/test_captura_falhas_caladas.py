@@ -445,3 +445,21 @@ def test_arvore_do_fonte_espera_o_frame_da_arvore_aparecer(monkeypatch):
     class _Vazia:
         frames = []
     assert asyncio.run(SR.arvore_do_fonte(_Vazia(), espera_s=0)) == []
+
+
+@precisa_pg
+def test_original_da_logada_perdido_nao_se_cumpre_com_a_copia_publica(pg, monkeypatch, tmp_path):  # noqa: F811
+    """29/12/2026, 070002/009772/2024: capturado pela pública e pela logada no mesmo dia; o PDF da logada se perdeu e a
+    cópia pública guardada dava a recaptura por atendida — 20 trabalhos presos."""
+    con, nome = pg
+    monkeypatch.setattr(A, "obter_navegador", lambda: SEIFalso(arvore_falsa(4)))
+    assert _e2(nome, 1)["estado"] == A.DOC_NOVO and _e3(nome, 1, tmp_path)[1]
+    sha, idd = con.execute("SELECT sha256, id_documento FROM versoes WHERE processo = %s AND doc_id = 'sei:90000001'",
+                           (PROC,)).fetchone()
+    assert idd and not idd.startswith("p")
+    con.execute("INSERT INTO recaptura_pedida(processo, doc_id, motivo) VALUES (%s, 'sei:90000001', 'binário perdido')", (PROC,))
+    con.execute("DELETE FROM binario_onde WHERE sha256 = %s", (sha,))
+    con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de, id_documento) VALUES "
+                "(%s, 'sei:90000001', 'publica', 0, 'sei:e3', '2026-12-01', 'binario', 'p90000001')", (PROC,))
+    con.execute("INSERT INTO binario_onde(sha256, no, caminho, fonte) VALUES ('publica', 'vm2', '/x', 'e3')")
+    assert _e2(nome, 2)["faltantes"] == 1

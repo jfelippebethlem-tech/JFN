@@ -178,7 +178,11 @@ _INVALIDA = ("COALESCE(v.hash_de, '') = 'binario' AND (SELECT t.parametros->>'pe
 MOTIVO_PERDIDO = "binário perdido"
 _RECAPTURA = ("EXISTS (SELECT 1 FROM recaptura_pedida r WHERE r.processo = v.processo AND r.doc_id = v.doc_id AND "
               f"CASE WHEN r.motivo = '{MOTIVO_PERDIDO}' THEN NOT EXISTS (SELECT 1 FROM versoes w JOIN binario_onde b ON "
-              "b.sha256 = w.sha256 WHERE w.processo = v.processo AND w.doc_id = v.doc_id AND w.hash_de = 'binario') "
+              "b.sha256 = w.sha256 WHERE w.processo = v.processo AND w.doc_id = v.doc_id AND w.hash_de = 'binario' "
+              # 29/12/2026: documento que a via logada entregou só se cumpre com cópia da logada («p<nº>» é a pública):
+              # a cópia pública guardada dava o pedido por atendido e o PDF perdido nunca era baixado de novo
+              "AND (COALESCE(w.id_documento, '') NOT LIKE 'p%%' OR NOT EXISTS (SELECT 1 FROM versoes l WHERE "
+              "l.processo = v.processo AND l.doc_id = v.doc_id AND l.hash_de = 'binario' AND l.id_documento NOT LIKE 'p%%'))) "
               "ELSE COALESCE(v.origem, '') = 'sei_arquivo' END)")
 # o que NÃO conta como captura: binário inválido OU (legado ou binário perdido) com recaptura pedida
 _FORA = f"(({_INVALIDA}) OR ({_RECAPTURA}))"

@@ -556,6 +556,11 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
             ef = capturar(con, nav, processo, ctx, raiz, A._lente(payload))
         except A.FicouRestrito as e:
             _reler_arvore(processo, e)
+        except TimeoutError as e:
+            if "fila de login" not in str(e):
+                raise
+            from compliance_agent.fluxo import fila       # espera pela vez é espera conhecida: não gasta tentativa
+            raise fila.Adiado(f"{processo}: {e}") from e
         comp = None
         if not publica and os.environ.get("JFN_E3_COMPLEMENTO_PUBLICO", "1") != "0":
             comp = complemento_publico(con, processo, ctx, raiz, A._lente(payload), ef.get("aquisicao_id"))

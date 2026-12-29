@@ -582,6 +582,9 @@ _CHAVES_DO_CONTRATO = ("nos", "timeout_s", "concorrencia", "ritmo", "montante", 
 
 LOTE_CONTRATO = 500
 # o nó que o estágio apontou (fila.adiar, `no`) vale mais que o preferido do contrato, enquanto estiver na lista `nos`
+# restrição do PRÓPRIO trabalho (`payload.so_nos`, ex.: só a VM-1 tem o LibreOffice) vale sobre os nós do contrato:
+# 29/12/2026, a publicação apagava a restrição e o trabalho voltava a cair na máquina que não o lê
+_SO_NOS = "(CASE WHEN jsonb_exists(payload, 'so_nos') THEN jsonb_build_object('nos', payload->'so_nos') ELSE '{}'::jsonb END)"
 _NO_CERTO = ("(CASE WHEN jsonb_exists(%(base)s::jsonb->'nos', payload->>'no_certo') THEN payload->>'no_certo' "
              "ELSE %(np)s::text END)")
 
@@ -603,10 +606,11 @@ def reaplicar_contrato(con, g) -> dict[str, int]:
             "SELECT id FROM jobs WHERE tipo = %(tipo)s AND estado = 'fila' AND (recursos IS DISTINCT FROM %(rec)s "
             "OR prioridade > %(pr)s OR volta IS DISTINCT FROM %(volta)s::jsonb OR no_preferido IS DISTINCT FROM " + _NO_CERTO +
             " "
-            "OR (payload - %(chaves)s::text[]) || %(base)s::jsonb IS DISTINCT FROM payload) ORDER BY id", par).fetchall()]
+            "OR (payload - %(chaves)s::text[]) || %(base)s::jsonb || " + _SO_NOS + " IS DISTINCT FROM payload) ORDER BY id",
+            par).fetchall()]
         n = sum(con.execute(
             "UPDATE jobs SET recursos = %(rec)s, prioridade = LEAST(prioridade, %(pr)s), volta = %(volta)s, "
-            "no_preferido = " + _NO_CERTO + ", payload = (payload - %(chaves)s::text[]) || %(base)s::jsonb "
+            "no_preferido = " + _NO_CERTO + ", payload = (payload - %(chaves)s::text[]) || %(base)s::jsonb || " + _SO_NOS + " "
             "WHERE id = ANY(%(ids)s) AND estado = 'fila'", {**par, "ids": ids[i:i + LOTE_CONTRATO]}).rowcount
             for i in range(0, len(ids), LOTE_CONTRATO))
         if n:
