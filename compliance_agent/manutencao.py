@@ -62,6 +62,9 @@ _WAL_TETO = 64 * 1024 * 1024
 _MODO_CHECKPOINT = "TRUNCATE"   # trocado só pelo teste, para simular o `busy` que o cron via
 
 
+ESPERA_CHECKPOINT_MS = 3000
+
+
 def checkpoint_wal(db: str = _DB, teto_wal: int = _WAL_TETO, timeout: float = 60,
                    tentativas: int = 20, intervalo_s: float = 3.0) -> dict:
     """Devolve o WAL ao banco e trunca o arquivo .db-wal (maior ganho de disco).
@@ -79,6 +82,10 @@ def checkpoint_wal(db: str = _DB, teto_wal: int = _WAL_TETO, timeout: float = 60
         # garante WAL e checkpoint completo
         con.execute("PRAGMA journal_mode=WAL")
         con.execute(f"PRAGMA journal_size_limit={int(teto_wal)}")
+        # TRUNCATE e RESTART seguram a gravação enquanto copiam e enquanto esperam os leitores: 120 s medidos em 29/12/2026, e a
+        # coleta semanal caía com «database is locked». A cópia grossa vai antes (PASSIVE não trava ninguém) e a espera é curta.
+        con.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+        con.execute(f"PRAGMA busy_timeout={ESPERA_CHECKPOINT_MS}")
         res = con.execute(f"PRAGMA wal_checkpoint({_MODO_CHECKPOINT})").fetchone()
         con.commit()
         # O reinício do log é UMA tentativa de trava, sem busy handler (walRestartLog): basta um leitor

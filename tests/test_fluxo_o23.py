@@ -317,3 +317,31 @@ def test_catraca_ninguem_poda_fluxo_eventos_fora_do_arquivamento():
                              cwd=G.RAIZ, capture_output=True, text=True).stdout.splitlines()
     fora = [a for a in achados if not a.startswith(("tests/", "deploy/vm2/postgres/fluxo_002.sql"))]
     assert fora == []
+
+
+def test_checkpoint_com_leitor_aberto_nao_segura_a_gravacao(tmp_path, monkeypatch):
+    """29/12/2026: com leitor no WAL, a manutenção prendia o banco por 60 s a cada tentativa."""
+    import sqlite3
+    import threading
+    import time
+
+    from compliance_agent import manutencao as M
+    monkeypatch.setattr(M, "ESPERA_CHECKPOINT_MS", 300)
+    db = str(tmp_path / "x.db")
+    c = sqlite3.connect(db, isolation_level=None)
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("CREATE TABLE t(x)")
+    c.execute("INSERT INTO t VALUES (1)")
+    leitor = sqlite3.connect(db, isolation_level=None)
+    leitor.execute("BEGIN")
+    leitor.execute("SELECT * FROM t").fetchall()
+    c.execute("INSERT INTO t VALUES (2)")
+    t = threading.Thread(target=M.checkpoint_wal, kwargs={"db": db, "teto_wal": 0, "tentativas": 2, "intervalo_s": 0.1})
+    t0 = time.monotonic()
+    t.start()
+    escritor = sqlite3.connect(db, timeout=5, isolation_level=None)
+    escritor.execute("INSERT INTO t VALUES (3)")
+    t.join(20)
+    assert not t.is_alive() and time.monotonic() - t0 < 5
+    leitor.close()
+    assert escritor.execute("SELECT count(*) FROM t").fetchone()[0] == 3
