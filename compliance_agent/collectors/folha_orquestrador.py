@@ -9,8 +9,8 @@ backend MPRJ=404). Em vez de coletar à mão quando voltam, este orquestrador:
   3. é idempotente (re-rodar não duplica) e agendável no cron → as folhas vão sendo
      coletadas automaticamente conforme as fontes retornam.
 
-Coletores registrados: DPRJ (arquivos diretos), MPRJ (API CNMP115). Outros (TJRJ/TCE/
-UERJ/UENF) entram aqui quando seus coletores forem construídos.
+Coletores registrados em `_FONTES`: Defensoria, MPRJ, TCE, ALERJ, Câmara, TJRJ e Executivo do Estado (que já traz UERJ, UENF e FAPERJ).
+Até onde cada FONTE publicou fica em `data/folha_fontes.json` (`folha_mes.conferencia`); fonte muda vira aviso no pulso.
 Uso: python -m compliance_agent.collectors.folha_orquestrador
 """
 from __future__ import annotations
@@ -20,6 +20,7 @@ import time
 
 import httpx
 
+from compliance_agent.collectors import folha_mes
 from compliance_agent.collectors.arquivos import abrir_banco, caminho_db, dir_dados
 
 _LOG = dir_dados() / "folha_orquestrador.log"
@@ -47,6 +48,16 @@ def _coletor_dprj() -> dict:
 def _coletor_mprj() -> dict:
     from compliance_agent.collectors import folha_mprj
     return folha_mprj.coletar()
+
+
+def _coletor_tce() -> dict:
+    from compliance_agent.collectors import folha_tcerj
+    return folha_tcerj.coletar()
+
+
+def _coletor_alerj() -> dict:
+    from compliance_agent.collectors import folha_alerj
+    return folha_alerj.coletar()
 
 
 def _coletor_tjrj() -> dict:
@@ -81,11 +92,17 @@ def _coletor_camara() -> dict:
 # (órgão, URL de health-check, função de coleta)
 _FONTES = [
     ("DPRJ", "https://transparencia.rj.def.br/gastos-com-pessoal/relatorio-mensal-de-remuneracao", _coletor_dprj),
-    ("MPRJ", "https://api-transparencia.mprj.mp.br:8280/cnmp115/1.0.0/anos", _coletor_mprj),
+    ("MPRJ", "https://transparencia.mprj.mp.br/contracheque", _coletor_mprj),
+    ("TCE_RJ", "https://tcerjtransparencia.admrh.inf.br/rhsysportaltransp/", _coletor_tce),
+    ("ALERJ", "https://transparencia.alerj.rj.gov.br/servidores", _coletor_alerj),
     ("CAMARA_RJ", "https://transparencia.camara.rj.gov.br/", _coletor_camara),
     ("TJRJ", "https://www3.tjrj.jus.br/portalservidor/PortalCorpDetalheFolha.aspx", _coletor_tjrj),
     ("EXEC_ESTADO", "https://www.rj.gov.br/remuneracao/api/rest/remuneracoes/cargos", _coletor_estado),
 ]
+
+# órgão → `fonte` em registros_folha
+_CHAVE = {"DPRJ": "dprj_transparencia", "MPRJ": "mprj_cnmp115", "TCE_RJ": "tcerj_folha", "ALERJ": "alerj_portal",
+          "CAMARA_RJ": "camara_csv", "TJRJ": "tjrj_anexo8", "EXEC_ESTADO": "gesperj_estado"}
 
 # ── MAPA DE FONTES RECONHECIDAS (2026-07-16) — coletores a construir (entram em _FONTES) ──
 # Reconhecimento (health-check ao vivo + pedido do dono). Cada um é um coletor próprio:
@@ -94,10 +111,6 @@ _FONTES_MAPEADAS = {
     "EXEC_ESTADO": {"url": "https://www.rj.gov.br/remuneracao/", "acesso": "SPA/GESPERJ (XHR backend)", "status": "200"},
     # TJRJ: ASPX com ViewState — POST no PortalCorpDetalheFolha.aspx (form + __VIEWSTATE).
     "TJRJ": {"url": "https://www3.tjrj.jus.br/portalservidor/PortalCorpDetalheFolha.aspx", "acesso": "ASPX ViewState", "status": "200"},
-    # MPRJ: API WSO2 CNMP115 (coletor existe em folha_mprj) — backend voltou a 401 (auth), reendpoint de dados instável.
-    "MPRJ_API": {"url": "https://api-transparencia.mprj.mp.br:8280/cnmp115/1.0.0", "acesso": "OAuth client_credentials", "status": "401"},
-    # TCE-RJ: portal da transparência (consulta remuneração de conselheiros/servidores).
-    "TCE_RJ": {"url": "https://www.tcerj.tc.br/portalnovo/pagina/portal-da-transparencia-tce-rj", "acesso": "portal (verificar export)", "status": "200"},
     # Câmara Municipal do RJ: portal transparência (memória: CSV por ANOINGRESSO no módulo PCRJ).
     "CAMARA_RJ": {"url": "https://transparencia.camara.rj.gov.br/", "acesso": "CSV/portal", "status": "200"},
     # Prefeitura do RJ (PCRJ): contracheque JSF (não é REST) — usar contrachequedoc/ArquivoTC já mapeado no módulo PCRJ.
@@ -130,6 +143,8 @@ def rodar() -> dict:
             res[orgao] = {"no_ar": True, **(run() or {})}
         except Exception as e:  # noqa: BLE001
             res[orgao] = {"no_ar": True, "erro": f"{type(e).__name__}: {str(e)[:100]}"}
+    for orgao, r in res.items():
+        folha_mes.conferencia(_CHAVE[orgao], r)
     # fora do ar, exceção ou coletor que disse ok=False é INDISPONÍVEL — o resumo não pode dizer "ok"
     falhas = sorted(o for o, r in res.items() if not r["no_ar"] or "erro" in r or r.get("ok") is False)
     out = {"ok": not falhas, "falhas": falhas, "fontes": res, "totais_na_base": _total_por_orgao()}

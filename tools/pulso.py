@@ -79,7 +79,9 @@ def main() -> int:
         linhas = con.execute(_SQL, {"teto": FILA_MIN, "janela": JANELA_MIN, "tipos": list(MINIMO)}).fetchall()
     finally:
         con.close()
-    novo, registro = mudancas(ler(), avaliar(linhas, bool(vivo and vivo[0])), f"{datetime.now():%F %T}")
+    from compliance_agent.collectors.folha_mes import sem_conferir
+    errado = avaliar(linhas, bool(vivo and vivo[0])) | {f"fonte:{k}": v for k, v in sem_conferir().items()}
+    novo, registro = mudancas(ler(), errado, f"{datetime.now():%F %T}")
     tmp = DATA / "pulso.json.tmp"
     tmp.write_text(json.dumps(novo, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(DATA / "pulso.json")

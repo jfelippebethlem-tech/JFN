@@ -967,6 +967,8 @@ rotinas:
     origem: [vm1-cron-guardiao-db-malformed-sh]
     efeito: {descricao: 'a linha final do remédio diz nada a fazer ou curado (corrompido, escalar e falha saem com rc 1)', log_contem: 'remedio painel_shm: (nada|curado) — '}
   pcrj_doweb:
+    ativa: false
+    bloqueio: 'dono 29/12/2026: «contratos da prefeitura do rio saem de todas as filas por enquanto. vamos depurar todo o estado primeiro»'
     estagio: E1
     descricao: 'DOWEB Prefeitura: contratações'
     comando: ['{py}', -m, compliance_agent.pcrj.doweb, --contratacao, --ano-min, '2024', --paginas, '10']
@@ -979,6 +981,8 @@ rotinas:
     efeito: {descricao: 'DOWEB Prefeitura: contratações: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}
   pcrj_sei_ingest:
+    ativa: false
+    bloqueio: 'dono 29/12/2026: «contratos da prefeitura do rio saem de todas as filas por enquanto. vamos depurar todo o estado primeiro»'
     estagio: E1
     descricao: 'SEI Prefeitura: ingestão'
     comando: ['{py}', -m, tools.pcrj_sei_ingest]
@@ -1098,6 +1102,8 @@ rotinas:
     efeito: {descricao: 'Arquivar íntegras (lane de 3 h): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}
   sweep_integra_contratos_pcrj:
+    ativa: false
+    bloqueio: 'dono 29/12/2026: «contratos da prefeitura do rio saem de todas as filas por enquanto. vamos depurar todo o estado primeiro»'
     estagio: E3
     descricao: Íntegra de contratos da Prefeitura
     comando: ['{py}', tools/sweep_integra_contratos_pcrj.py, --limite, '80', --segundos, '1500']
@@ -1109,6 +1115,8 @@ rotinas:
     efeito: {descricao: 'Íntegra de contratos da Prefeitura: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o
         estágio (O3–O8); até lá: rc 0 + log sem traceback'}
   ocr_contratos_imagem:
+    ativa: false
+    bloqueio: 'dono 29/12/2026: «contratos da prefeitura do rio saem de todas as filas por enquanto. vamos depurar todo o estado primeiro»'
     estagio: E3   # par da coleta dos contratos da Prefeitura; o E5 é só documento do SEI (catraca do test_religar_o90)
     nota: 'Religada em 28/12/2026. Fora desligada em 25/11 como substituída pelo E5 nativo, mas o E5 só lê documento do SEI: a tabela
       `contrato_integra` (contratos da Prefeitura no PNCP) ficou sem leitor e foi de 22 para 122 PDFs de imagem.'
@@ -1220,6 +1228,8 @@ rotinas:
     efeito: {descricao: 'Notícias dos órgãos (fonte EFÊMERA): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para
         o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
   pcrj_sei_crc_harvest:
+    ativa: false
+    bloqueio: 'dono 29/12/2026: «contratos da prefeitura do rio saem de todas as filas por enquanto. vamos depurar todo o estado primeiro»'
     estagio: E1
     descricao: 'SEI Prefeitura: colheita de CRC'
     comando: ['{py}', -m, tools.pcrj_sei_crc_harvest, --anos, '2026', '2025', --max-paginas, '80']
@@ -1231,6 +1241,8 @@ rotinas:
     efeito: {descricao: 'SEI Prefeitura: colheita de CRC: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}
   pcrj_contratos:
+    ativa: false
+    bloqueio: 'dono 29/12/2026: «contratos da prefeitura do rio saem de todas as filas por enquanto. vamos depurar todo o estado primeiro»'
     estagio: E1
     descricao: 'Prefeitura: lista de contratos e fiscais (semanal) e anexos dos contratos novos (diário)'
     comando: [bash, deploy/vm2/pcrj_contratos.sh]
@@ -1258,6 +1270,8 @@ rotinas:
     origem: [novo-20261227-ocr-adiantar]
     efeito: {descricao: 'conferiu os próximos da fila e trouxe os que faltavam', log_contem: 'ocr_adiantar: na_fila='}
   contasrio_ingest:
+    ativa: false
+    bloqueio: 'dono 29/12/2026: «contratos da prefeitura do rio saem de todas as filas por enquanto. vamos depurar todo o estado primeiro»'
     estagio: E1
     descricao: 'Contas Rio: ingestão'
     comando: ['{py}', -m, tools.contasrio_ingest]
@@ -1269,6 +1283,8 @@ rotinas:
     efeito: {descricao: 'Contas Rio: ingestão: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio (O3–O8);
         até lá: rc 0 + log sem traceback'}
   pcrj_saude:
+    ativa: false
+    bloqueio: 'dono 29/12/2026: «contratos da prefeitura do rio saem de todas as filas por enquanto. vamos depurar todo o estado primeiro»'
     estagio: E10
     descricao: 'Prefeitura: saúde (alertas)'
     comando: ['{py}', -m, tools.pcrj_saude, --json, --alertar]
@@ -1280,6 +1296,8 @@ rotinas:
     efeito: {descricao: 'Prefeitura: saúde (alertas): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}
   pcrj_leitura_campos:
+    ativa: false
+    bloqueio: 'dono 29/12/2026: «contratos da prefeitura do rio saem de todas as filas por enquanto. vamos depurar todo o estado primeiro»'
     estagio: E8
     descricao: 'Prefeitura: leitura de campos'
     comando: ['{py}', -m, compliance_agent.pcrj.leitura_campos]
@@ -1291,6 +1309,8 @@ rotinas:
     efeito: {descricao: 'Prefeitura: leitura de campos: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}
   pcrj_sei_busca_termos:
+    ativa: false
+    bloqueio: 'dono 29/12/2026: «contratos da prefeitura do rio saem de todas as filas por enquanto. vamos depurar todo o estado primeiro»'
     estagio: E2
     descricao: 'SEI Prefeitura: busca de termos'
     comando: ['{py}', -m, tools.pcrj_sei_busca_termos]
@@ -1303,6 +1323,8 @@ rotinas:
     efeito: {descricao: 'SEI Prefeitura: busca de termos: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}
   pcrj_emergencia_incumbente:
+    ativa: false
+    bloqueio: 'dono 29/12/2026: «contratos da prefeitura do rio saem de todas as filas por enquanto. vamos depurar todo o estado primeiro»'
     estagio: E10
     descricao: 'Prefeitura: emergência do incumbente'
     comando: ['{py}', -m, tools.pcrj_emergencia_incumbente]
@@ -1314,6 +1336,8 @@ rotinas:
     efeito: {descricao: 'Prefeitura: emergência do incumbente: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para
         o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
   pcrj_ocp_redflags:
+    ativa: false
+    bloqueio: 'dono 29/12/2026: «contratos da prefeitura do rio saem de todas as filas por enquanto. vamos depurar todo o estado primeiro»'
     estagio: E10
     descricao: 'Prefeitura: red flags OCP'
     comando: ['{py}', -m, tools.pcrj_ocp_redflags]
@@ -3298,6 +3322,8 @@ rotinas:
     origem: [vm1-deriv-pericia-emendas]
     nos: [vm1]
   pericia_pcrj:
+    ativa: false
+    bloqueio: 'dono 29/12/2026: «contratos da prefeitura do rio saem de todas as filas por enquanto. vamos depurar todo o estado primeiro»'
     estagio: E10    # 25/12/2026: só CPU; em E11, parava junto com a cota da IA
     descricao: Perícia de gastos da Prefeitura (D7–D12) — regrava os alertas pcrj_*
     comando: ['{py}', -m, tools.pcrj_pericia_gastos, --sem-pdf, --sem-colegiado]

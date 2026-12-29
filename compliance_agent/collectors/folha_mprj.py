@@ -1,146 +1,68 @@
 # -*- coding: utf-8 -*-
-"""
-folha_mprj — coletor da FOLHA do Ministério Público do RJ (MPRJ) via API CNMP115.
+"""Folha do Ministério Público do RJ (Resolução CNMP 115): membros e servidores, ativos e inativos, e pensionistas, por mês.
 
-Reverse-engineering (2026-06-07): o portal (Liferay) proxeia para uma API REST WSO2:
-  Gateway:  https://api-transparencia.mprj.mp.br:8280/cnmp115/1.0.0
-  OAuth:    POST https://api-transparencia.mprj.mp.br:8280/token  (Basic <client>, client_credentials)
-  Endpoints (achados no JS da página): /anos, /meses, /servidores/
-Padrão CNMP Resolução 115 (remuneração de membros/servidores).
-
-STATUS (reverendo 2026-07-16): token OK; `/anos` OK; `/meses/{ano}` OK (retorna ano_mes="MMAAAA",
-ex. "062025"). Config da página traz **tipoFunc="MATIV"** (Membros ATIVos; servidores usa outro tipo).
-MAS o endpoint de DADOS `/servidores/...` devolve 404 em TODO formato testado (ano/mes, MMAAAA, com/sem
-tipoFunc, com/sem paginação, GET e POST). A montagem exata da URL está no main.js do tema (Liferay,
-não-fetchável).
-
-TENTATIVA 2026-07-17 (Playwright headless): a página tem BANNER DE COOKIES bloqueando + os dropdowns
-de ano/mês só renderizam via JS após aceitar; o clique automatizado em 'pesquisar' deu timeout e NENHUM
-XHR a /servidores foi disparado. Precisa de uma sessão de browser INTERATIVA (real ou com scripting
-cuidadoso do consent+dropdowns+submit) para capturar a chamada. Fica como PRÓXIMO PASSO dedicado —
-TJRJ e Câmara já cobrem o cruzamento nomeados×candidatos enquanto isso.
-"""
+29/12/2026: «404 em todo formato» era erro nosso, não da fonte. O portal junta mês e ano sem barra (`/servidores/102026?tipoFunc=MATIV`);
+tentávamos `/2026/10`. O endereço, o tipo e o acesso público são lidos da própria página, então troca de senha do portal não nos para.
+A fonte publica desde 2012; coletamos desde 2020 (dono 27/11/2026: «desde 2020»). Não traz CPF: cruzamento por nome é pista."""
 from __future__ import annotations
 
+import json
+import re
 
 import httpx
 
-from compliance_agent.collectors.arquivos import abrir_banco
-from compliance_agent.collectors.formato import valor_br_ou_ponto
+from compliance_agent.collectors.folha_mes import coletar_meses, meses
 
-_GW = "https://api-transparencia.mprj.mp.br:8280"
-_BASE = f"{_GW}/cnmp115/1.0.0"
-_BASIC = "cERmaFZtNUpOS1VfSjFCcUNSak1IMGN6dGpVYTpwb2dVS2Fta2kzZjN3UXZWWjJXdmtpSXRYazhh"
+_PAGINA = "https://transparencia.mprj.mp.br/contracheque/remuneracao-de-todos-os-membros-ativos"
 _FONTE = "mprj_cnmp115"
 _ORGAO = ("MPRJ", "Ministério Público do Estado do RJ")
-
-# nomes de campo prováveis no JSON CNMP (ajustar após 1º fetch real)
-_MAP = {
-    "cpf": ("cpf", "cpfDescaracterizado", "cpf_mascarado"),
-    "nome": ("nome", "servidor", "nomeServidor"),
-    "cargo": ("cargo", "cargoEfetivo", "denominacaoCargo"),
-    "vinculo": ("situacao", "tipoVinculo", "vinculo", "categoria"),
-    "bruto": ("remuneracaoBruta", "totalGanhos", "remuneracao", "totalRemuneracao", "ganhoBruto"),
-    "liquido": ("remuneracaoLiquida", "valorLiquido", "liquido", "ganhoLiquido"),
-    "descontos": ("totalDescontos", "descontos", "totalDeducoes"),
-}
+TIPOS = {"MATIV": "Membro ativo", "SATIV": "Servidor ativo", "MINAT": "Membro inativo", "SINAT": "Servidor inativo", "PENSI": "Pensionista"}
+_VERBAS = {"remuneracaoCargoEfetivo": "Remuneração do cargo efetivo", "outrasVerbasRemuneratorias": "Outras verbas remuneratórias",
+           "cargoEmComissao": "Função de confiança ou cargo em comissão", "gratificacaoNatalina": "13 salário", "ferias": "Férias (1/3)",
+           "abonoDePermanencia": "Abonos e complementos", "indenizacoes": "Auxílios e indenizações", "retroativos": "Outras vantagens"}
 
 
-def _g(rec: dict, chaves) -> object:
-    for k in chaves:
-        if k in rec and rec[k] not in (None, ""):
-            return rec[k]
-    return None
-
-
-def _num(v) -> float:
-    # célula ilegível grava 0.0 — comportamento histórico, não régua: ver docs/untangle/collectors.md
-    return valor_br_ou_ponto(v) or 0.0
-
-
-def get_token() -> str:
-    r = httpx.post(f"{_GW}/token", headers={"Authorization": f"Basic {_BASIC}"},
-                   data={"grant_type": "client_credentials"}, verify=False, timeout=25)
+def _abrir(cli: httpx.Client) -> str:
+    """Endereço das consultas; deixa o cliente com o acesso público que a página usa."""
+    m = re.search(r"portletInstance: JSON\.parse\('(\{.*?\})'\)", cli.get(_PAGINA).text)
+    if not m:
+        raise ValueError("a página do MPRJ mudou: não achei a configuração da consulta")
+    cfg = json.loads(m.group(1))
+    basico = cfg["tokenBasic"].removeprefix("Basic ").strip()
+    r = cli.post(cfg["endpointToken"], headers={"Authorization": f"Basic {basico}"}, data={"grant_type": "client_credentials"})
     r.raise_for_status()
-    return r.json()["access_token"]
+    cli.headers["Authorization"] = "Bearer " + r.json()["access_token"]
+    return cfg["endpoint"]
 
 
-def _try_paths(tok: str, ano: int, mes: int) -> list[dict] | None:
-    """Tenta os formatos de path conhecidos do /servidores até um responder JSON-lista."""
-    h = {"Authorization": f"Bearer {tok}"}
-    for path in (f"/servidores/{ano}/{mes}", f"/servidores/{ano}/{mes:02d}",
-                 f"/servidores/{ano}/{mes}/1/1000", f"/servidores/?ano={ano}&mes={mes}"):
-        try:
-            r = httpx.get(_BASE + path, headers=h, verify=False, timeout=40)
-            if r.status_code == 200 and r.text.strip().startswith(("[", "{")):
-                j = r.json()
-                return j if isinstance(j, list) else j.get("dados") or j.get("servidores") or j.get("content") or []
-        except Exception:
-            continue
-    return None
+def linhas(dados: dict, tipo: str) -> list[dict]:
+    recs = dados.get("servidores") or []
+    if len(recs) != int(dados.get("total_de_registros") or 0):
+        raise ValueError(f"{tipo}: vieram {len(recs)} de {dados.get('total_de_registros')}")
+    return [{"nome": str(r["nome"]).strip(), "matricula": str(r.get("matricula") or ""), "cargo": str(r.get("cargo") or "").strip(),
+             "vinculo": TIPOS[tipo], "bruto": float(r["totalBruto"] or 0), "liquido": float(r["liquido"] or 0),
+             "abonos": float(r.get("abonoDePermanencia") or 0), "descontos": float(r.get("descontos") or 0),
+             "verbas": {rot: float(r.get(k) or 0) for k, rot in _VERBAS.items() if r.get(k)},
+             "verbas_descontos": {"Desconto Excedente": float(r.get("teto") or 0)}} for r in recs]
 
 
-def parse(records: list[dict], ano: int, mes: int) -> list[dict]:
-    out = []
-    comp = f"{ano}-{mes:02d}"
-    for rec in records or []:
-        nome = _g(rec, _MAP["nome"])
-        if not nome:
-            continue
-        out.append({
-            "cpf": str(_g(rec, _MAP["cpf"]) or "").strip(), "nome": str(nome).strip(),
-            "orgao_codigo": _ORGAO[0], "orgao_nome": _ORGAO[1],
-            "cargo": str(_g(rec, _MAP["cargo"]) or "").strip(),
-            "vinculo": str(_g(rec, _MAP["vinculo"]) or "").strip(),
-            "competencia": comp,
-            "remuneracao_bruta": _num(_g(rec, _MAP["bruto"])),
-            "remuneracao_liquida": _num(_g(rec, _MAP["liquido"])),
-            "abonos": 0.0, "descontos": _num(_g(rec, _MAP["descontos"])),
-            "fonte": _FONTE,
-        })
-    return out
+def coletar(max_meses: int = 12, desde: str = "2020-01") -> dict:
+    with httpx.Client(verify=False, timeout=90, headers={"User-Agent": "Mozilla/5.0"}, follow_redirects=True) as cli:
+        base = _abrir(cli)
 
-
-def ingerir(regs: list[dict]) -> dict:
-    if not regs:
-        return {"inseridas": 0}
-    con = abrir_banco()
-    try:
-        ins = 0
-        for r in regs:
-            if con.execute("SELECT 1 FROM registros_folha WHERE fonte=? AND competencia=? AND cpf=? AND nome=?",
-                           (r["fonte"], r["competencia"], r["cpf"], r["nome"])).fetchone():
-                continue
-            con.execute("""INSERT INTO registros_folha
-                (cpf,nome,orgao_codigo,orgao_nome,cargo,vinculo,competencia,
-                 remuneracao_bruta,remuneracao_liquida,abonos,descontos,fonte,created_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))""",
-                (r["cpf"], r["nome"], r["orgao_codigo"], r["orgao_nome"], r["cargo"], r["vinculo"],
-                 r["competencia"], r["remuneracao_bruta"], r["remuneracao_liquida"], r["abonos"],
-                 r["descontos"], r["fonte"]))
-            ins += 1
-        con.commit()
-        return {"inseridas": ins}
-    finally:
-        con.close()
-
-
-def coletar(anos=range(2023, 2027), meses=range(1, 13)) -> dict:
-    tok = get_token()
-    tot = 0; ok_comps = []
-    for ano in anos:
-        for mes in meses:
-            recs = _try_paths(tok, ano, mes)
-            if recs is None:
-                continue
-            regs = parse(recs, ano, mes)
-            res = ingerir(regs)
-            tot += res["inseridas"]; ok_comps.append(f"{ano}-{mes:02d}")
-            print(f"  {ano}-{mes:02d}: {len(regs)} regs, +{res['inseridas']}", flush=True)
-    return {"ok": bool(ok_comps), "inseridas": tot, "competencias": ok_comps,
-            "nota": "" if ok_comps else "Nenhuma competência respondeu — backend CNMP115 provavelmente fora do ar (404/transport)."}
+        def baixar(comp: str) -> list[dict]:
+            regs, vazios = [], []
+            for tipo in TIPOS:
+                r = cli.get(f"{base}{comp[5:7]}{comp[:4]}", params={"tipoFunc": tipo})
+                r.raise_for_status()
+                novas = linhas(r.json(), tipo)
+                regs += novas
+                vazios += [] if novas else [tipo]
+            if regs and vazios:
+                raise ValueError(f"publicado só em parte (sem {', '.join(vazios)})")
+            return regs
+        return coletar_meses(_FONTE, _ORGAO, meses(desde), baixar, max_meses)
 
 
 if __name__ == "__main__":
-    import json
     print(json.dumps(coletar(), ensure_ascii=False, indent=1))

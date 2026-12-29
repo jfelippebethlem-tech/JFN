@@ -1589,7 +1589,8 @@ def _api_fontes_frescor_legado():
             # folhas: uma linha por FONTE, com esfera (a Câmara do Rio é municipal) e estado próprio — o MAX da
             # tabela inteira encobria Defensoria e TJRJ parados atrás do GESPERJ (20/11/2026)
             from compliance_agent.nomeados_candidatos import frescor_folhas as _frescor_folhas
-            folhas = _frescor_folhas(con)
+            from compliance_agent.collectors.folha_mes import ler_conferencia
+            folhas = _frescor_folhas(con, conferencia=ler_conferencia())
         finally:
             con.close()
         try:

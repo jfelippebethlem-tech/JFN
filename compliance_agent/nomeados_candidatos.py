@@ -42,6 +42,9 @@ ESFERA_FONTE = {
     "gesperj_estado": ("estado", "Executivo estadual (GESPERJ)"),
     "dprj_transparencia": ("estado", "Defensoria Pública do Estado do RJ"),
     "tjrj_anexo8": ("estado", "Tribunal de Justiça do Estado do RJ"),
+    "mprj_cnmp115": ("estado", "Ministério Público do Estado do RJ"),
+    "tcerj_folha": ("estado", "Tribunal de Contas do Estado do RJ"),
+    "alerj_portal": ("estado", "Assembleia Legislativa do Estado do RJ"),
     "camara_csv": ("municipal", "Câmara Municipal do Rio de Janeiro"),
 }
 
@@ -51,13 +54,15 @@ def estado_folha(idade) -> str:
     return "critico" if idade is None or idade > 75 else "atencao" if idade > 45 else "ok"
 
 
-def frescor_folhas(con, agora=None) -> list[dict]:
+def frescor_folhas(con, agora=None, conferencia: dict | None = None) -> list[dict]:
     """Frescor de CADA fonte de folha, com a esfera de cada uma — para /api/fontes/frescor.
 
     Havia uma linha só, "Folhas (Estado)" = MAX(competencia) da tabela inteira: punha a Câmara MUNICIPAL do
     Rio sob o rótulo do Estado e deixava a fonte mais nova (GESPERJ) encobrir as paradas (Defensoria em 2025-10,
     TJRJ em 2026-05 — medido em 20/11/2026). Folha é mensal: ok até 45 dias da competência, atenção até 75,
     crítico depois. Lista anual (Câmara: competência "2026") não tem mês — vale a data da última CARGA.
+    `conferencia` (`collectors.folha_mes.ler_conferencia`): quando a fonte foi conferida há até 3 dias e o que temos é o último mês
+    que ELA publicou, está em dia, e o texto diz isso; fonte conhecida que nunca entrou na base aparece como crítica (29/12/2026).
     Tabela ausente → uma linha INDISPONÍVEL (ultimo None), nunca lista vazia."""
     from datetime import datetime as _dt
     agora = agora or _dt.now().astimezone()
@@ -67,6 +72,8 @@ def frescor_folhas(con, agora=None) -> list[dict]:
         return [{"chave": "", "fonte": "Folhas", "esfera": "indefinida", "ultimo": None, "idade_dias": None,
                  "estado": "critico", "detalhe": f"erro: {exc}"}]
     out = []
+    conferencia = conferencia or {}
+    linhas += [(f, None, None) for f in conferencia if f in ESFERA_FONTE and f not in {r[0] for r in linhas}]
     for fonte, comp, carga in sorted(linhas, key=lambda r: str(r[0] or "")):
         esf, rot = ESFERA_FONTE.get(fonte, ("indefinida", fonte or "fonte desconhecida"))
         comp = str(comp or "")
@@ -82,6 +89,14 @@ def frescor_folhas(con, agora=None) -> list[dict]:
         except (TypeError, ValueError):
             pass
         estado = estado_folha(idade)
+        if c := conferencia.get(fonte):
+            bom = c.get("conferido_em")
+            if not bom or (agora - _dt.fromisoformat(bom).replace(tzinfo=agora.tzinfo)).days > 3:
+                estado = "critico"
+                detalhe += f"; a fonte não responde como devia desde {bom[:10] if bom else 'a primeira tentativa'}"
+            elif comp and comp >= str(c.get("publicado_ate") or comp):
+                estado = "ok" if idade is not None and idade <= 135 else "atencao"
+                detalhe += f"; é o último que a fonte publicou (conferido em {bom[:10]})"
         out.append({"chave": fonte or "", "fonte": f"Folha · {rot}", "esfera": esf, "ultimo": ultimo,
                     "idade_dias": idade, "estado": estado, "detalhe": detalhe})
     return out
