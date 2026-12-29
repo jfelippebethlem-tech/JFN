@@ -140,6 +140,40 @@ def ler(pg) -> dict[str, int]:
     return n
 
 
+def estado_dos_autos(con, pg) -> int:
+    """Grava em `certame_autos` até onde os autos de cada compra chegaram: é o que explica um INDETERMINADO no índice."""
+    donos = processo_para_certame(con)
+    procs = {c: (a.canonica if (a := analisar(bruto)) else None)
+             for c, bruto in con.execute("SELECT certame, processo FROM pncp_certame_datas WHERE estado = 'ok'")}
+    lista = sorted({p for p in procs.values() if p})
+    pecas = dict(pg.execute("SELECT processo, count(DISTINCT doc_id) FROM documentos WHERE processo = ANY(%s) AND NOT restrito "
+                            "GROUP BY 1", (lista,)).fetchall())
+    texto = dict(pg.execute("SELECT processo, count(DISTINCT doc_id) FROM transformacao WHERE processo = ANY(%s) AND tipo IN "
+                            "('texto_nativo', 'ocr') GROUP BY 1", (lista,)).fetchall())
+    lidos = {p: (v, bool(r)) for p, v, r in pg.execute(
+        "SELECT processo, versao, resultado IS NOT NULL FROM julgamento_sei WHERE processo = ANY(%s)", (lista,)).fetchall()}
+    linhas = []
+    for c, p in procs.items():
+        if not p:
+            estado = "sem_processo"
+        elif not pecas.get(p):
+            estado = "fora_do_acervo"
+        elif donos.get(p) != c:
+            estado = "processo_de_varios_certames"
+        elif not texto.get(p):
+            estado = "sem_texto"
+        elif lidos.get(p, (None, False))[0] != VERSAO:
+            estado = "aguardando_leitura"
+        else:
+            estado = "julgamento_lido" if lidos[p][1] else "lido_sem_julgamento"
+        linhas.append((c, estado, p, pecas.get(p), min(texto.get(p, 0), pecas.get(p, 0))))
+    con.execute("CREATE TABLE IF NOT EXISTS certame_autos (certame TEXT PRIMARY KEY, estado TEXT, processo TEXT, pecas INTEGER, "
+                "com_texto INTEGER)")
+    con.execute("DELETE FROM certame_autos")
+    con.executemany("INSERT INTO certame_autos VALUES (?,?,?,?,?)", linhas)
+    return len(linhas)
+
+
 def ligar(con, pg) -> dict[str, int]:
     from compliance_agent.editais.db import init_schema, salvar_julgamento
     init_schema(con)
@@ -151,6 +185,7 @@ def ligar(con, pg) -> dict[str, int]:
         elif con.execute("DELETE FROM certame_julgamento WHERE certame = ? AND processo_sei LIKE ?", (c, f"%{p}%")).rowcount:
             n["retirados"] += 1
             print(f"retirado {c} ({p}): a leitura nova não confirma julgamento nos autos")
+    estado_dos_autos(con, pg)
     con.commit()
     print("julgamento_sei: ligados · " + " · ".join(f"{k} {v}" for k, v in n.items()))
     return n

@@ -4777,6 +4777,7 @@
     h += `<div style="display:flex;gap:12px;align-items:center"><div style="font-weight:800;font-size:28px;color:${cor}">${ix.confianca > 0 ? (ix.score || 0).toFixed(0) : "—"}</div>
       <div style="min-width:0"><div style="font-weight:800;font-size:15px;line-height:1.2">${esc(certame)}</div>
       <div class="dim">faixa <b>${esc(ix.faixa || "—")}</b> · confiança ${((ix.confianca || 0) * 100).toFixed(0)}% (${Object.values(fam).filter((f) => f.apuravel).length}/7 famílias apuráveis)</div></div></div>`;
+    if (ix.motivo_texto) h += `<div style="height:12px"></div>` + card(`<div class="kv"><span class="k">Por que está indeterminado</span></div><div class="muted" style="font-size:13px">${esc(ix.motivo_texto)}</div>`);
     if (sv.nivel) h += `<div style="height:12px"></div>` + card(`<div class="kv"><span class="k">Matriz S×V</span><b>${esc(sv.nivel)} (${sv.severidade}×${sv.verossimilhanca}=${sv.produto})</b></div><div class="kv"><span class="k">Ação recomendada</span><b class="right" style="max-width:64%">${esc(sv.acao || "")}</b></div><div class="dim" style="margin-top:4px">${esc(sv.regua || "")}</div>`);
     h += `<div style="height:12px"></div>` + sec("As 7 famílias") + `<div class="grid">` + Object.entries(_CERT_FAM).map(([k, [ic, lbl]]) => {
       const f = fam[k] || {};
@@ -14814,7 +14815,7 @@
         `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
       <div style="min-width:0"><div style="font-weight:650;font-size:13.5px">${esc(corta(c.objeto || "—", 140))}</div>
       <div class="muted" style="font-size:12.5px;margin-top:3px">${esc(c.nc)} · ${c.ano || ""}${c.valor_estimado ? " · estimado " + fmtRc(c.valor_estimado) : ""}</div>
-      ${temas ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${temas}</div>` : ""}</div>
+      ${temas ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${temas}</div>` : ""}${!c.analisado && c.motivo_texto ? `<div class="dim" style="margin-top:4px">${esc(c.motivo_texto)}</div>` : ""}</div>
       <div class="right" style="text-align:right">${c.analisado ? `<div class="num" style="font-weight:800;font-size:19px;color:${cor}">${c.score.toFixed(0)}</div><div class="dim">${esc(c.faixa || "")} · conf. ${((c.confianca || 0) * 100).toFixed(0)}%</div>` : `<span class="tag" title="nenhuma das 7 famílias era analisável ainda — INDISPONÍVEL, não zero">sem análise</span>`}</div></div>`,
         c.faixa === "EXTREMO" || c.faixa === "ALTO" ? "hl" : ""
       );

@@ -473,6 +473,8 @@ def _bloco_indice_certame(row) -> str:
               f"Índice de Direcionamento <b>{score:.1f}/100 — faixa {_esc(faixa)}</b> "
               f"(confiança {confianca:.2f} = famílias apuráveis / {len(familias) or 7}; "
               f"família INDISPONÍVEL não pontua nem zera).</p>"]
+    if "motivo_texto" in row.keys() and row["motivo_texto"]:
+        partes.append(f"<p class='nota'>Por que está indeterminado: {_esc(row['motivo_texto'])}</p>")
 
     linhas = []
     for fam, d in familias.items():

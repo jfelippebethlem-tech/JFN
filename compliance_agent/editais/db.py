@@ -33,7 +33,7 @@ def consultar(con: sqlite3.Connection, sql: str, params: tuple = ()) -> list:
 # Índice de Direcionamento de Certame (Task 4.3 — indice_certame.py); faixas BAIXO/MEDIO/ALTO/EXTREMO
 DDL_CERTAME_INDICE = """CREATE TABLE IF NOT EXISTS certame_indice (
     certame TEXT PRIMARY KEY, score REAL, prioridade REAL, faixa TEXT,
-    confianca REAL, familias_json TEXT, drivers_json TEXT,
+    confianca REAL, familias_json TEXT, drivers_json TEXT, motivo TEXT, motivo_texto TEXT,
     gerado_em TEXT DEFAULT (datetime('now')))"""
 
 # Resultado da sessão de julgamento (coletor_ata._extrair_resultado) — antes era EFÊMERO (vivia só
