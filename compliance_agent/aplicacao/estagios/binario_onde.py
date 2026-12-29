@@ -17,6 +17,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from compliance_agent.sinal_de_vida import pulsar
+
 log = logging.getLogger(__name__)
 
 # como ESTE nó alcança os outros por ssh (o it-campo não serve arquivo do WSL por ssh: o que só ele tem roda nele)
@@ -229,6 +231,7 @@ def do_processo(con, processo: str, sha256: str, guardados=None) -> Path | None:
         achado, conhecidos = None, ARM.quantos_guardados(processo)      # antes: índice que chegar no meio reabre a procura
         try:
             for p in (guardados or ARM.guardados_do_processo)(processo):
+                pulsar()
                 visto = sha256_arquivo(p)
                 registrar(con, visto, no_atual(), p, "nuvem", p.stat().st_size)
                 # 23/12/2026: parava no achado, e cada documento relia e regravava no índice todos os anteriores ao dele

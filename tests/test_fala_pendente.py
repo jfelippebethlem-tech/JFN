@@ -1,6 +1,7 @@
 """Vídeo lido em máquina sem transcritor volta uma vez, só para o it-campo."""
 import json
 
+from compliance_agent import sinal_de_vida
 from compliance_agent.fluxo import fila
 from compliance_agent.sei import fala as F
 from tests.fluxo_pg import con, esquema_tmp, precisa_pg  # noqa: F401 — fixtures
@@ -43,7 +44,7 @@ def _transcritor(monkeypatch, tmp_path, corpo):
 def test_transcreve_com_a_vez_da_placa_e_da_sinal_de_vida(monkeypatch, tmp_path):
     vez = _transcritor(monkeypatch, tmp_path, "sleep 0.5; echo 'FALA[[1.0, 0.1, \"bom dia\"], [2.0, 0.9, \"inventado\"]]'\n")
     pulsos = []
-    monkeypatch.setattr(F, "PULSO", lambda: pulsos.append(1))
+    monkeypatch.setattr(sinal_de_vida, "PULSO", lambda: pulsos.append(1))
     assert F.transcrever(tmp_path / "v.mp4", 4) == [(1.0, "bom dia")]
     assert vez == ["entrou", "saiu"] and len(pulsos) >= 3
 
@@ -72,3 +73,16 @@ def test_a_vez_e_a_mesma_dos_leitores_do_ocr(monkeypatch, tmp_path):
     with F._placa_livre():
         pass
     assert livre == [False]
+
+
+def test_copia_longa_do_hd_da_sinal_de_vida(monkeypatch):
+    """29/12/2026: buscar os pacotes de um processo com 3.368 arquivos passa de 7 min, e o trabalhador era morto baixando."""
+    import sys
+
+    from compliance_agent import armazenamento as ARM
+    pulsos = []
+    monkeypatch.setattr(sinal_de_vida, "PULSO", lambda: pulsos.append(1))
+    monkeypatch.setattr(ARM, "VIGIA_S", 0.1)
+    monkeypatch.setattr(ARM, "_dono_fora", lambda casa: False)
+    r = ARM.Rclone._copiar_vigiando(None, [sys.executable, "-c", "import time; time.sleep(0.5)"], "hd2", 30)
+    assert r.returncode == 0 and len(pulsos) >= 2

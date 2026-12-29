@@ -477,6 +477,15 @@ def devolver_parada(con, ficha: int, motivo: str) -> str | None:
     return r[0] if r else None
 
 
+def devolver_do_no(con, no: str, motivo: str) -> int:
+    """O supervisor deste nó parou e matou TODOS os filhos: o que as correntes tinham reservado volta já, sem gastar tentativa.
+    29/12/2026: só o job da corrente voltava; os documentos dela esperavam o lease vencer e perdiam uma a cada publicação."""
+    return con.execute(
+        "UPDATE jobs SET estado = 'fila', tentativas = greatest(tentativas - 1, 0), prazo = NULL, dono = NULL, "
+        "erro_tipo = 'parada', erro_resumo = left(%s, 2000), disponivel_em = now() WHERE estado = 'reservado' AND dono = %s",
+        (motivo, no)).rowcount
+
+
 def adiar(con, ficha: int, motivo: str, reabre_em=None, no: str | None = None) -> str | None:
     """Espera conhecida (`Adiado`): devolve à fila com `disponivel_em` = reabertura (entre 30 s e 7 dias; sem ela,
     15 min) e DEVOLVE a tentativa gasta na reserva — esperar o ritmo da assinatura não leva à quarentena.

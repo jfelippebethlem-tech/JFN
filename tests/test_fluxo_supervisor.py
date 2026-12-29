@@ -881,3 +881,18 @@ def test_subir_teto_grava_no_payload_sem_perder_o_resto(con, esquema_tmp):
     job = fila.reservar_lote(con, "teste", {"cpu_leve": 1}, 60, maximo=1)[0]
     fila.subir_teto_memoria(con, job.ficha, "2048M")
     assert con.execute("SELECT payload FROM jobs WHERE chave = 'eco:teto'").fetchone()[0] == {"processo": "P", "teto_memoria": "2048M"}
+
+
+@precisa_pg
+def test_parada_devolve_tambem_os_documentos_da_corrente(con, esquema_tmp):
+    """29/12/2026: cada publicação gastava uma tentativa dos documentos que as correntes tinham na mão."""
+    for n in ("meu", "vizinho"):
+        fila.enfileirar(con, "eco", f"eco:{n}")
+    assert fila.reservar_lote(con, "teste", {"cpu_leve": 1}, 60, maximo=1) and fila.reservar_lote(con, "outro", {"cpu_leve": 1}, 60, maximo=1)
+    sup = _sup(esquema_tmp)
+    try:
+        sup.encerrar_filhos()
+    finally:
+        sup.fechar()
+    assert con.execute("SELECT count(*) FROM jobs WHERE estado = 'fila' AND tentativas = 0 AND erro_tipo = 'parada'").fetchone()[0] == 1
+    assert con.execute("SELECT dono FROM jobs WHERE estado = 'reservado'").fetchall() == [("outro",)]

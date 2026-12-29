@@ -89,10 +89,10 @@ def test_conexao_que_cai_no_documento_nao_derruba_o_trabalhador(esquema_tmp, mon
     assert r == {"feito": 3} and len(idas) == 3 and len(pids) >= 2
 
 
-def test_pulso_da_fala_da_sinal_e_renova_o_lease(monkeypatch):
+def test_pulso_da_sinal_e_renova_o_lease(monkeypatch):
     from types import SimpleNamespace
     renovou, sinal = [], SimpleNamespace(value=0.0)
     monkeypatch.setattr(C, "RENOVAR_S", -1.0)
     monkeypatch.setattr(C.fila, "heartbeats", lambda con, fichas, prazo: renovou.append((fichas, prazo)))
-    C._pulso_da_fala(None, sinal, [7, 8])()
+    C._pulso(None, sinal, [7, 8])()
     assert sinal.value > 0 and renovou == [([7, 8], C.PRAZO_S)]

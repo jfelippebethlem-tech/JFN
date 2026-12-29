@@ -60,6 +60,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from compliance_agent import indice_central
+from compliance_agent.sinal_de_vida import pulsar
 
 HOME = Path.home()
 REPO = Path(__file__).resolve().parent.parent
@@ -570,6 +571,7 @@ class Rclone:
             except subprocess.TimeoutExpired:
                 sumida = sumida + 1 if _dono_fora(casa) else 0
                 if sumida < VIGIA_VEZES and time.monotonic() < fim:
+                    pulsar()
                     continue
                 p.kill()
                 p.communicate()

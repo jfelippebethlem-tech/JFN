@@ -970,6 +970,7 @@ class Supervisor:
             fila.devolver_parada(self.con, f.job.ficha, motivo)
             self._encerrar(f)
             n += 1
+        fila.devolver_do_no(self.con, self.no, motivo)
         return n
 
     def rodar(self) -> None:

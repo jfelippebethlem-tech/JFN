@@ -25,10 +25,10 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from compliance_agent import sinal_de_vida
 from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, estagio_de
 from compliance_agent.fluxo import fila
 from compliance_agent.fluxo.executar import _conexao_caiu
-from compliance_agent.sei import fala
 from compliance_agent.sei.ocr_docs import liberar_memoria_pdf
 
 # sem cota, sem teto por fonte e sem montante. `ocr` (28/12/2026): documento de 1 página levava 17 a 42 s para 1 a 2 s de
@@ -65,9 +65,8 @@ class Codigo:
         return self.atual() not in (None, self.inicial)
 
 
-def _pulso_da_fala(con, sinal, fichas: list[int]):
-    """Transcrever vídeo leva minutos: enquanto espera e lê, dá sinal de vida e renova o lease (sem isso, morte aos 7 min e cinco
-    voltas até a quarentena, 29/12/2026)."""
+def _pulso(con, sinal, fichas: list[int]):
+    """O que `sinal_de_vida.pulsar()` faz aqui: diz que o trabalhador não está preso e renova o lease."""
     renovado = [time.monotonic()]
 
     def pulso() -> None:
@@ -217,7 +216,7 @@ def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None
                         sinal.value = time.time()
                     if turma is not None:
                         turma[eu] = time.time()
-                    fala.PULSO = _pulso_da_fala(con, sinal, [j.ficha for j in jobs[i:]])
+                    sinal_de_vida.PULSO = _pulso(con, sinal, [j.ficha for j in jobs[i:]])
                     with posse([j.ficha for j in jobs[i:]], tipo, dsn, esquema):
                         estado = um(con, job, no, dsn, esquema) or "recusado"
                     if turma is not None:
@@ -227,7 +226,7 @@ def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None
                         liberar_memoria_pdf()
                 conta[estado] = conta.get(estado, 0) + 1
     finally:
-        fala.PULSO = None
+        sinal_de_vida.PULSO = None
         con.close()
     return conta
 

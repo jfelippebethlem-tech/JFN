@@ -18,15 +18,14 @@ import tempfile
 import time
 from pathlib import Path
 
+from compliance_agent.sinal_de_vida import pulsar
+
 PENDENTE = "a fala não foi transcrita"
 MODELO = "large-v3"
 NAO_FALA_MAX = 0.6
 NO_COM_TRANSCRITOR = "itcampo"
 ESPERA_S = 5.0
 _VEZ = Path(__file__).resolve().parents[2] / "deploy" / "itcampo" / "ocr_gpu" / "vez_da_placa.py"
-
-# quem chama com limite de tempo por documento (a corrente) põe aqui o seu sinal de vida; a espera e a leitura o repetem
-PULSO = None
 
 _FILHO = r"""
 import ctypes, json, subprocess, sys
@@ -53,11 +52,6 @@ def filtrar(trechos: list) -> list[tuple[float, str]]:
     return [(float(t), txt) for t, nao_fala, txt in trechos if txt and nao_fala < NAO_FALA_MAX]
 
 
-def _pulsar() -> None:
-    if PULSO is not None:
-        PULSO()
-
-
 @contextlib.contextmanager
 def _placa_livre():
     """A vez exclusiva dos leitores do OCR, com a memória da conferência devolvida. 29/12/2026: o modelo entrava com os dois
@@ -80,7 +74,7 @@ def transcrever(arq: Path, duracao: float) -> list[tuple[float, str]] | None:
     env.pop("PYTHONPATH", None)
     with open(Path(tempfile.gettempdir()) / "jfn_fala.lock", "w") as trava:
         while True:                                     # um modelo por vez na placa, que é do OCR
-            _pulsar()
+            pulsar()
             try:
                 fcntl.flock(trava, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
@@ -95,7 +89,7 @@ def transcrever(arq: Path, duracao: float) -> list[tuple[float, str]] | None:
                 return None
             fim = time.monotonic() + 300 + duracao / 4
             while p.poll() is None and time.monotonic() < fim:
-                _pulsar()
+                pulsar()
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     p.wait(timeout=ESPERA_S)
             if p.poll() is None:
