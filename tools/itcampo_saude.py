@@ -71,13 +71,13 @@ Get-Volume | Where-Object { $_.DriveLetter -and $_.FileSystem -eq "NTFS" } | For
 
 _INTEGRIDADE_WSL = r"""
 echo "ext4|$(dmesg 2>/dev/null | grep -ciE 'EXT4-fs (error|critical)|I/O error')"
-find /home/iterj -xdev -maxdepth 4 \( -name '*.db' -o -name '*.sqlite' \) -size +1k -not -path '*/.pki/*' 2>/dev/null |
-while read -r db; do
+confere() { while read -r db; do
   r=$(timeout 1500 python3 -c "import sqlite3,sys;c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True);print(c.execute('pragma quick_check').fetchone()[0])" "$db" 2>&1 | tail -1 | tr '|\n' '  ')
   [ -e "$db" ] || continue      # 29/12/2026: 120 «falhas» eram cópias temporárias que o dono apagou durante a passada
   case "$r" in *"database is locked"*) continue;; esac      # em uso (perfil do navegador), não estragado
   echo "db|$db|$r"
-done
+done; }
+find /home/iterj -xdev -maxdepth 4 \( -name '*.db' -o -name '*.sqlite' \) -size +1k -not -path '*/.pki/*' 2>/dev/null | confere
 for g in /home/iterj/*/.git; do
   d=${g%/.git}; m=$(git -C "$d" fsck --no-dangling 2>&1 | grep -E '^(error|fatal|missing|broken)' | head -3 | tr '|\n' '  ')
   echo "git|$d|${m:-ok}"
@@ -205,6 +205,32 @@ def verificar_integridade() -> dict:
             **r}
 
 
+def script_reconferir(caminhos: list[str]) -> str:
+    """A mesma conferência da passada, só nos bancos que falharam; a última linha prova que o script rodou inteiro."""
+    funcao = _INTEGRIDADE_WSL[_INTEGRIDADE_WSL.index("confere() {"):_INTEGRIDADE_WSL.index("done; }") + len("done; }")]
+    return f"{funcao}\nconfere <<'JFN_FIM'\n" + "\n".join(caminhos) + "\nJFN_FIM\necho 'reconferido|fim'\n"
+
+
+def falhas_que_seguem(falhas: list[str], saida: str) -> list[str] | None:
+    """Falhas depois de reconferir: banco que sumiu, voltou a ler ou está só em uso sai. None = não mediu. Puro."""
+    if "reconferido|fim" not in saida:
+        return None
+    return [f for f in falhas if not f.startswith("db ")] + ler_integridade(saida)["falhas"]
+
+
+def reconferir(falhas: list[str]) -> list[str] | None:
+    """Sem isto a falha ficava até o próximo boot (29/12/2026: 114 itens de arquivos temporários já apagados)."""
+    caminhos = [f[3:].split(": ", 1)[0] for f in falhas if f.startswith("db ")]
+    if not caminhos:
+        return None
+    try:
+        saida = _ssh("wsl -d Ubuntu -u iterj -- bash -s", script_reconferir(caminhos), prazo=1800).stdout
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"[itcampo_saude] reconferência sem resposta ({type(e).__name__})", file=sys.stderr)
+        return None
+    return falhas_que_seguem(falhas, saida)
+
+
 TENTATIVAS_MAX = 3            # verificação que não mediu tenta de novo nas passadas seguintes, até 3 por boot
 
 
@@ -314,6 +340,10 @@ def main() -> int:
         tent = (integ or {}).get("tentativas", 0) + 1 if (integ or {}).get("boot") == est.get("boot") else 1
         est["integridade"] = {"boot": est["boot"], "queda_nao_limpa": est.get("queda_nao_limpa"),
                               "tentativas": tent, **verificar_integridade()}
+    elif est.get("ok") and integ and integ.get("ok") and integ.get("falhas"):
+        seguem = reconferir(integ["falhas"])
+        if seguem is not None:
+            integ["falhas"] = seguem
     est["wsl_mudo"] = ant.get("wsl_mudo", 0) + 1 if est.get("gpu_wsl") == "sem_resposta" else 0
     est["wsl_remedio"] = ant.get("wsl_remedio") if est["wsl_mudo"] else None
     if deve_religar_wsl(est["wsl_mudo"], est["wsl_remedio"], time.time()):
