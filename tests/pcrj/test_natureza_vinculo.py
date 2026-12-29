@@ -133,3 +133,4 @@ def test_beneficio_fora_dos_meses_da_folha_nao_conta(tmp_path, monkeypatch):
     r = pb.analisar()
     assert [(x["n_meses"], x["desde"], x["ate"]) for x in r["registros"]] == [(1, "jan/2024", "jan/2024")]
     assert (r["n_confirmados_cpf"], r["n_sem_confirmacao_cpf"]) == (0, 1)
+    assert r["cobertura_folha"] == "jan/2024→jan/2024; jan/2026→jan/2026"

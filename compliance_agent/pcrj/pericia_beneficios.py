@@ -382,6 +382,8 @@ def analisar() -> dict:
         fantasmas.extend([{**s, "titular_atual": g["titular"] or "", "suplente": g["suplente"] or "",
                            "gabinete": f"Gabinete {g['gabinete_num']}"} for s in sobreviventes])
 
+    # antes de fechar: lida depois do close, a cobertura da folha saía sempre «—»
+    fol = [r[0] for r in p.execute("SELECT DISTINCT competencia FROM pcrj_folha_pref ORDER BY 1")] if ultima_folha else []
     b.close(); p.close()
     _ordem = {"ALTA": 0, "MÉDIA": 1}
     registros.sort(key=lambda x: (_ordem.get(x["certeza"], 9), not x["ainda_recebe"],
@@ -409,10 +411,6 @@ def analisar() -> dict:
         return any(sub in pr["ben"] for pr in reg["programas"])
 
     # cobertura real das fontes (para a nota de janelas temporais do relatório)
-    try:
-        fol = [r[0] for r in p.execute("SELECT DISTINCT competencia FROM pcrj_folha_pref ORDER BY 1")]
-    except Exception:
-        fol = []
     def _faixas(ms):
         out, ini, ant = [], None, None
         for m in ms:
