@@ -65,6 +65,8 @@ CREATE TABLE IF NOT EXISTS pcrj_beneficio (
     PRIMARY KEY (nome_norm, beneficio, cpf_frag, municipio, competencia)
 );
 CREATE INDEX IF NOT EXISTS ix_benef_nome ON pcrj_beneficio(nome_norm);
+CREATE TABLE IF NOT EXISTS pcrj_beneficio_coleta (beneficio TEXT, competencia TEXT, linhas INTEGER, coletado_em TEXT,
+    PRIMARY KEY (beneficio, competencia));
 """
 
 
@@ -179,7 +181,32 @@ def _alvo_nomeados() -> dict[str, str]:
     return alvo
 
 
-def coletar(ym: str = "202605") -> dict:
+def pendentes(desde: str, ate: str, hoje: str | None = None) -> dict[str, list[str]]:
+    """{mês: [benefícios vigentes que faltam]}, do mês mais novo para trás.
+
+    A conta é por BENEFÍCIO: olhar só o mês deixou 09, 10 e 11/2026 sem Bolsa Família, porque o BPC sai antes e o mês parecia
+    pronto. Arquivo publicado sem ninguém nosso (zero linha) é tentado de novo depois de 7 dias."""
+    hoje = hoje or datetime.now().isoformat()
+    tem: set[tuple] = set()
+    if Path(BENEF_DB).exists():
+        con = sqlite3.connect(str(BENEF_DB), timeout=60)
+        con.executescript(_SCHEMA)
+        tem = set(con.execute("SELECT DISTINCT beneficio, competencia FROM pcrj_beneficio"))
+        tem |= {(b, c) for b, c, em in con.execute("SELECT beneficio, competencia, coletado_em FROM pcrj_beneficio_coleta")
+                if (datetime.fromisoformat(hoje[:19]) - datetime.fromisoformat(em)).days < 7}
+        con.close()
+    out: dict[str, list[str]] = {}
+    y, m = int(ate[:4]), int(ate[4:])
+    while f"{y}{m:02d}" >= desde:
+        ym = f"{y}{m:02d}"
+        if falta := [s["nome"] for s in _BENEFICIOS if s["de"] <= ym <= s["ate"] and (s["nome"], ym) not in tem]:
+            out[ym] = falta
+        y, m = (y - 1, 12) if m == 1 else (y, m - 1)
+    return out
+
+
+def coletar(ym: str = "202605", so: list[str] | None = None) -> dict:
+    """`so`: apenas estes benefícios. Sem ele, todos os vigentes no mês."""
     alvo = _alvo_nomeados()
 
     _TMP.mkdir(parents=True, exist_ok=True)
@@ -187,7 +214,7 @@ def coletar(ym: str = "202605") -> dict:
     resumo: dict = {"competencia": ym, "por_beneficio": {}}
     for spec in _BENEFICIOS:
         beneficio = spec["nome"]
-        if not (spec["de"] <= ym <= spec["ate"]):
+        if not (spec["de"] <= ym <= spec["ate"]) or (so and beneficio not in so):
             continue  # programa não vigente nesta competência
         dest = _TMP / f"benef_{beneficio.split()[0].lower()}_{ym}.zip"
         print(f"[benef] baixando {beneficio} {ym}…", flush=True)
@@ -206,7 +233,7 @@ def coletar(ym: str = "202605") -> dict:
 
     # NENHUM download funcionou → não toca no banco. O DELETE abaixo apagava a competência que já
     # estava gravada, e o sweep (que pula meses pela contagem) a tratava como nunca coletada.
-    baixados = [v for v in resumo["por_beneficio"].values() if v != "download falhou"]
+    baixados = [b for b, v in resumo["por_beneficio"].items() if v != "download falhou"]
     if not baixados:
         resumo["gravado"] = False
         return resumo
@@ -217,8 +244,11 @@ def coletar(ym: str = "202605") -> dict:
     con.executescript(_SCHEMA)
     # ACUMULA por competência — o dono quer a SÉRIE ("recebia DURANTE a nomeação? de quando a
     # quando?"), então cada mês coletado soma ao banco. Re-rodar o mesmo mês é idempotente:
-    # limpa e regrava só aquela competência (o DROP antigo full-refresh matava o histórico).
-    con.execute("DELETE FROM pcrj_beneficio WHERE competencia=?", (ym,))
+    # limpa e regrava só aquela competência (o DROP antigo full-refresh matava o histórico), e nela só o benefício que
+    # baixou agora: com um download falho no meio, o que já estava gravado do outro benefício ia embora junto.
+    con.executemany("DELETE FROM pcrj_beneficio WHERE competencia=? AND beneficio=?", [(ym, b) for b in baixados])
+    con.executemany("INSERT OR REPLACE INTO pcrj_beneficio_coleta VALUES (?,?,?,?)",
+                    [(b, ym, resumo["por_beneficio"][b], agora) for b in baixados])
     con.executemany(
         "INSERT OR IGNORE INTO pcrj_beneficio "
         "(nome_norm, nome, beneficio, municipio, uf, valor, cpf_frag, competencia, coletado_em) "
@@ -249,5 +279,9 @@ def coletar(ym: str = "202605") -> dict:
 if __name__ == "__main__":
     import json
     import sys
-    print(json.dumps(coletar(sys.argv[1] if len(sys.argv) > 1 else "202605"),
-                     ensure_ascii=False, indent=1))
+    if sys.argv[1:2] == ["pendentes"]:                  # uma linha por mês: AAAAMM<TAB>benefício,benefício
+        for mes, falta in pendentes(sys.argv[2], sys.argv[3]).items():
+            print(mes, ",".join(falta), sep="\t")
+    else:
+        print(json.dumps(coletar(sys.argv[1] if len(sys.argv) > 1 else "202605", sys.argv[2].split(",") if len(sys.argv) > 2 else None),
+                         ensure_ascii=False, indent=1))

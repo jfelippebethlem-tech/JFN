@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from datetime import datetime, timezone
 
 import httpx
@@ -40,6 +41,8 @@ CREATE TABLE IF NOT EXISTS pcrj_folha_pref (
     remun_bruta TEXT,
     competencia TEXT NOT NULL,  -- AAAAMM
     coletado_em TEXT,
+    desc_teto   REAL,           -- «descontos excedente de teto» que a própria folha cortou
+    folhas      TEXT,           -- [[tipo, bruto, corte], …] quando a pessoa tem mais de uma folha no mês
     PRIMARY KEY (matricula, sigla_ua, competencia)
 );
 CREATE INDEX IF NOT EXISTS ix_folha_nome ON pcrj_folha_pref(nome_norm);
@@ -55,17 +58,54 @@ def eh_ativo(tipo_folha: str | None) -> bool:
     return not any(k in t for k in _INATIVO)
 
 
+def _valor(s: str) -> float:
+    return float((s or "").strip().replace(".", "").replace(",", ".") or 0)
+
+
+def _ptbr(v: float) -> str:
+    return f"{v:.2f}".replace(".", ",")
+
+
+def juntar(linhas) -> dict[tuple, dict]:
+    """Uma entrada por (matrícula, unidade), com a SOMA de todas as folhas do mês: normal, férias, 13º, suplemento.
+
+    Até 29/12/2026 só a primeira linha ficava (INSERT OR IGNORE): em 10/2026 sumiam R$ 358.765.829,16 de R$ 1.538.022.125,16.
+    `folhas` guarda [tipo, bruto, corte do teto] quando há mais de uma; o tipo que vale para a pessoa é o da folha normal."""
+    cab = [c.strip().upper() for c in next(linhas, None) or []]
+    if not cab:
+        return {}
+    corte = next((i for i, c in enumerate(cab) if "EXCEDENTE" in c), None)
+    out: dict[tuple, dict] = {}
+    for r in linhas:
+        if len(r) < 5:
+            continue
+        x = out.setdefault((r[1].strip(), r[2].strip()), {"nome": r[0].strip(), "partes": []})
+        x["partes"].append((r[3].strip(), _valor(r[4]), _valor(r[corte]) if corte is not None and corte < len(r) else 0.0))
+    for x in out.values():
+        ps = x.pop("partes")
+        x["tipo"] = max(ps, key=lambda p: ("NORMAL" in p[0].upper(), p[1]))[0]
+        x["bruto"], x["desc_teto"] = round(sum(p[1] for p in ps), 2), round(sum(p[2] for p in ps), 2)
+        x["folhas"] = json.dumps(ps, ensure_ascii=False) if len(ps) > 1 else None
+    return out
+
+
+def _colunas_novas(con) -> None:
+    tem = {r[1] for r in con.execute("PRAGMA table_info(pcrj_folha_pref)")}
+    for c, t in (("desc_teto", "REAL"), ("folhas", "TEXT")):     # desc_teto nulo = mês lido antes da correção de 29/12/2026
+        if c not in tem:
+            con.execute(f"ALTER TABLE pcrj_folha_pref ADD COLUMN {c} {t}")
+
+
 def coletar(ym: str = "202605") -> dict:
     _db.inicializar()
     con = _db.conectar()
     con.execute("PRAGMA busy_timeout=180000")  # cede ao cron mensal que também escreve no pcrj.db
     con.executescript(_SCHEMA)
+    _colunas_novas(con)
     agora = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
     url = _URL.format(ym=ym)
     print(f"[folha] baixando {url}", flush=True)
-    linhas = 0
-    con.execute("DELETE FROM pcrj_folha_pref WHERE competencia=?", (ym,))
     try:
         with httpx.stream("GET", url, follow_redirects=True, timeout=180,
                           headers={"User-Agent": _UA}, verify=False) as r:
@@ -73,38 +113,22 @@ def coletar(ym: str = "202605") -> dict:
             buf = io.StringIO()
             for chunk in r.iter_bytes(1 << 20):
                 buf.write(chunk.decode("latin-1", "replace"))
-            buf.seek(0)
-            rd = csv.reader(buf, delimiter=";")
-            header = next(rd, None)
-            if not header:
-                con.close()
-                return {"competencia": ym, "erro": "csv vazio"}
-            lote = []
-            for row in rd:
-                if len(row) < 4:
-                    continue
-                nome = (row[0] or "").strip()
-                sigla = (row[2] or "").strip()
-                lote.append((normalizar(nome), nome, (row[1] or "").strip(), sigla,
-                             decodificar(sigla), (row[3] or "").strip(),
-                             (row[4] or "").strip() if len(row) > 4 else "", ym, agora))
-                if len(lote) >= 5000:
-                    con.executemany(
-                        "INSERT OR IGNORE INTO pcrj_folha_pref (nome_norm,nome,matricula,sigla_ua,"
-                        "orgao,tipo_folha,remun_bruta,competencia,coletado_em) VALUES (?,?,?,?,?,?,?,?,?)",
-                        lote)
-                    linhas += len(lote); lote = []
-            if lote:
-                con.executemany(
-                    "INSERT OR IGNORE INTO pcrj_folha_pref (nome_norm,nome,matricula,sigla_ua,"
-                    "orgao,tipo_folha,remun_bruta,competencia,coletado_em) VALUES (?,?,?,?,?,?,?,?,?)",
-                    lote)
-                linhas += len(lote)
+        buf.seek(0)
+        linhas = juntar(csv.reader(buf, delimiter=";"))
+        if not linhas:
+            raise ValueError("csv vazio")
+        con.execute("DELETE FROM pcrj_folha_pref WHERE competencia=?", (ym,))
+        con.executemany(
+            "INSERT INTO pcrj_folha_pref (nome_norm,nome,matricula,sigla_ua,orgao,tipo_folha,remun_bruta,competencia,"
+            "coletado_em,desc_teto,folhas) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            [(normalizar(x["nome"]), x["nome"], m, ua, decodificar(ua), x["tipo"], _ptbr(x["bruto"]), ym, agora, x["desc_teto"], x["folhas"])
+             for (m, ua), x in linhas.items()])
         con.commit()
     except Exception as e:  # noqa: BLE001
         con.close()
         print(f"[folha] {ym} FALHOU: {e}", flush=True)
         return {"competencia": ym, "erro": str(e)}
+    linhas = len(linhas)
     n_org = con.execute("SELECT COUNT(DISTINCT orgao) FROM pcrj_folha_pref WHERE competencia=?",
                         (ym,)).fetchone()[0]
     con.close()
@@ -113,6 +137,5 @@ def coletar(ym: str = "202605") -> dict:
 
 
 if __name__ == "__main__":
-    import json
     import sys
     print(json.dumps(coletar(sys.argv[1] if len(sys.argv) > 1 else "202605"), ensure_ascii=False))

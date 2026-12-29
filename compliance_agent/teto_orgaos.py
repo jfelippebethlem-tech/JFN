@@ -13,7 +13,7 @@ import json
 import re
 import statistics
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 
 from compliance_agent.acima_do_teto import classificar_contracheque, meses_vizinhos, teto_da_competencia
@@ -21,7 +21,7 @@ from compliance_agent.collectors.arquivos import abrir_banco, dir_dados, gravar_
 from compliance_agent.collectors.folha_mes import ler_conferencia
 
 ORGAOS = {"tjrj_anexo8": "Tribunal de Justiça", "mprj_cnmp115": "Ministério Público", "tcerj_folha": "Tribunal de Contas",
-          "alerj_portal": "Assembleia Legislativa", "dprj_transparencia": "Defensoria Pública", "gesperj_estado": "Executivo do Estado"}
+          "alerj_portal": "Assembleia Legislativa", "dprj_transparencia": "Defensoria Pública", "gesperj_estado": "Executivo do Estado", "pcrj_folha": "Prefeitura do Rio"}
 PARTES = ("fora_do_limite", "a_conferir", "indicio", "sem_composicao")
 _PARTE = {"DENTRO_APOS_EXCLUSAO": "fora_do_limite", "VERIFICAR": "a_conferir", "RRA_RETROATIVO_PROVAVEL": "a_conferir",
           "INDICIO_SUPERSALARIO": "indicio"}
@@ -86,8 +86,8 @@ def _vazio() -> dict:
     return {"pessoas": 0, "acima": 0, "excedente": 0.0, "pago": 0.0, "com_indicio": 0, "teto_dos_acima": 0.0, **dict.fromkeys(PARTES, 0.0)}
 
 
-def _somar(a: dict, bruto: float, exc: float, partes: dict, teto: float) -> None:
-    a["pessoas"] += 1
+def _somar(a: dict, bruto: float, exc: float, partes: dict, teto: float, n: int = 1) -> None:
+    a["pessoas"] += n
     a["pago"] += bruto
     if exc > 0:
         a["acima"] += 1
@@ -106,6 +106,56 @@ def _fechar(a: dict, meses: int = 1) -> dict:
     return out
 
 
+def _abrir_prefeitura():
+    """A folha da Prefeitura mora no banco do município (15 milhões de linhas)."""
+    from compliance_agent.pcrj import db
+    p = dir_dados() / db.DB_PATH.name
+    return db.abrir_leitura(p) if p.exists() else None
+
+
+def _competencias(con, pref, fonte: str) -> list[str]:
+    if fonte != "pcrj_folha":
+        return [c for (c,) in con.execute("SELECT DISTINCT competencia FROM registros_folha WHERE fonte=? ORDER BY 1", (fonte,))]
+    if pref is None:
+        return []
+    # só mês lido com todas as folhas da pessoa: antes de 29/12/2026 ficava a primeira, e o total saía a menor
+    meses = [c for (c,) in pref.execute("SELECT DISTINCT competencia FROM pcrj_folha_pref ORDER BY 1")]
+    return [f"{c[:4]}-{c[4:]}" for c in meses
+            if pref.execute("SELECT desc_teto FROM pcrj_folha_pref WHERE competencia=? LIMIT 1", (c,)).fetchone()[0] is not None]
+
+
+def _verba_prefeitura(tipo: str) -> tuple[str, str]:
+    """(folha, verba) no vocabulário de `classificar_contracheque`. A folha normal não abre as verbas, então nada aqui vira indício."""
+    t = _limpo(tipo)
+    if re.search(r"13|DECIMO", t):
+        return "13º salário", "13º salário"
+    return tipo, "Férias" if "FERIAS" in t else "Outras vantagens"
+
+
+def _composicao_prefeitura(tipo: str, bruto: float, corte: float, folhas: str | None) -> list[dict]:
+    out = []
+    for t, b, c in json.loads(folhas) if folhas else [(tipo, bruto, corte)]:
+        folha, verba = _verba_prefeitura(t)
+        out.append({"folha": folha, "vantagens": {verba: b}, "descontos": {"Desconto Excedente": c}})
+    return out
+
+
+def _mes_prefeitura(pref, comp: str, verbas: dict) -> list[tuple]:
+    pessoas: dict[tuple, list] = {}
+    for nome, mat, orgao, tipo, bruto, corte, folhas in pref.execute(
+            "SELECT nome_norm, matricula, orgao, tipo_folha, CAST(replace(remun_bruta,',','.') AS REAL), desc_teto, folhas "
+            "FROM pcrj_folha_pref WHERE competencia=?", (comp.replace("-", ""),)):
+        if bruto > 0:
+            pessoas.setdefault((nome, mat), []).append((bruto, orgao or "", tipo or "", corte, folhas))
+    out = []
+    for (nome, mat), ls in pessoas.items():
+        total, maior = round(sum(x[0] for x in ls), 2), max(ls)
+        out.append((nome, mat, "", "Inativo" if re.search(r"PREV|APA|- AP|PENS|APOSENT", _limpo(maior[2])) else "", maior[1], total))
+        if total > teto_da_competencia(comp):
+            verbas[(comp, nome, mat)] = [f for b, _, t, c, fs in ls for f in _composicao_prefeitura(t, b, c or 0.0, fs)]
+    return out
+
+
 def _mes(con, fonte: str, comp: str) -> list[tuple]:
     """Uma linha por pessoa no mês: no Executivo e na Defensoria a mesma pessoa vem em mais de uma folha."""
     return con.execute(
@@ -114,39 +164,68 @@ def _mes(con, fonte: str, comp: str) -> list[tuple]:
         "CASE WHEN coalesce(matricula,'')='' THEN cargo||vinculo||coalesce(cpf,'') END", (fonte, comp)).fetchall()
 
 
+def _separar(linhas: list[tuple], teto: float) -> tuple[list[tuple], Counter, Counter]:
+    """(quem passou do teto, um a um; os demais só contados e somados por cargo, vínculo e unidade). Guardar todo mundo de todos os
+    meses em memória não cabe na VM: são 15 milhões de linhas só na Prefeitura."""
+    acima, quantos, soma = [], Counter(), Counter()
+    for r in linhas:
+        if r[5] > teto:
+            acima.append(r)
+        else:
+            quantos[r[2:5]] += 1
+            soma[r[2:5]] += r[5]
+    return acima, quantos, soma
+
+
+def _historico(con, pref, fonte: str, comps: list[str], alvo: set[tuple]) -> dict[tuple, dict]:
+    """{(nome, matrícula): {mês: bruto}} de quem passou do teto em algum mês, inclusive nos meses em que não passou."""
+    hist: dict[tuple, dict] = defaultdict(dict)
+    if not alvo:
+        return hist
+    if fonte == "pcrj_folha":
+        cons = ((f"{c[:4]}-{c[4:]}", n, m, b) for (nome, mat) in alvo for c, n, m, b in pref.execute(
+            "SELECT competencia, nome_norm, matricula, CAST(replace(remun_bruta,',','.') AS REAL) FROM pcrj_folha_pref "
+            "WHERE nome_norm=? AND matricula=?", (nome, mat)))
+    else:
+        cons = con.execute("SELECT competencia, nome, coalesce(matricula,''), remuneracao_bruta FROM registros_folha "
+                           "WHERE fonte=? AND remuneracao_bruta>0", (fonte,))
+    validos = set(comps)
+    for c, n, m, b in cons:
+        if c in validos and (n, m) in alvo:
+            hist[(n, m)][c] = hist[(n, m)].get(c, 0.0) + b
+    return hist
+
+
 def montar(con=None) -> dict:
     fechar, con = con is None, con or abrir_banco()
+    pref = _abrir_prefeitura()
     try:
         conf, fontes, serie, classes = ler_conferencia(), [], [], defaultdict(_vazio)
         pessoas: dict[tuple, dict] = {}
         por_orgao: dict[tuple, dict] = defaultdict(_vazio)
         for fonte, orgao in ORGAOS.items():
-            comps = [c for (c,) in con.execute("SELECT DISTINCT competencia FROM registros_folha WHERE fonte=? ORDER BY 1", (fonte,))
-                     if teto_da_competencia(c)]
+            comps = [c for c in _competencias(con, pref, fonte) if teto_da_competencia(c)]
             if not comps:
                 fontes.append({"chave": fonte, "orgao": orgao, "meses": 0, "estado": "INDISPONIVEL", "conferido_em": None})
                 continue
             verbas = {}
             for comp, nome, mat, v, d in con.execute("SELECT competencia, nome, matricula, verbas, descontos FROM folha_verbas WHERE fonte=?", (fonte,)):
                 verbas[(comp, nome, mat)] = None if (comp, nome, mat) in verbas else (v, d)     # homônimo sem matrícula: não se sabe de quem é
-            meses = {c: _mes(con, fonte, c) for c in comps}
-            alvo = {(n, m) for c, ls in meses.items() for n, m, *_, b in ls if b > teto_da_competencia(c)}
-            hist = defaultdict(dict)
-            for c, ls in meses.items():
-                for n, m, *_, b in ls:
-                    if (n, m) in alvo:
-                        hist[(n, m)][c] = hist[(n, m)].get(c, 0.0) + b
+            meses = {c: _separar(_mes(con, fonte, c) if fonte != "pcrj_folha" else _mes_prefeitura(pref, c, verbas), teto_da_competencia(c))
+                     for c in comps}
+            hist = _historico(con, pref, fonte, comps, {(n, m) for acima, *_ in meses.values() for n, m, *_ in acima})
             janela, resumo = comps[-JANELA:], _vazio()
             vistos_em = {}                                   # classe que a fonte só passou a publicar no meio da janela
-            for c, ls in meses.items():
+            for c, (acima, quantos, soma) in meses.items():
                 teto, tot, visto = teto_da_competencia(c), _vazio(), {}
-                for n, m, cargo, vinc, unidade, bruto in ls:
-                    exc = round(bruto - teto, 2)
+                gente = [(*r, 1) for r in acima] + [("", "", *k, soma[k], q) for k, q in quantos.items()]
+                for n, m, cargo, vinc, unidade, bruto, quantas in gente:
+                    exc = round(bruto - teto, 2) if n else 0.0          # sem nome: grupo inteiro abaixo do teto
                     partes = {}
                     if exc > 0:
                         vd = verbas.get((c, n, m))
                         viz = [hist[(n, m)][x] for x in meses_vizinhos(c) if x in hist[(n, m)]]
-                        partes = repartir(bruto, teto, _folhas(*vd) if vd else None, viz)
+                        partes = repartir(bruto, teto, vd if isinstance(vd, list) else _folhas(*vd) if vd else None, viz)
                         p = pessoas.setdefault((fonte, n, m), {"nome": n, "orgao": orgao, "unidade": unidade, "cargo": cargo, "classe": "",
                                                                "meses": len(hist[(n, m)]), "acima_meses": 0, "dois_registros": False, "recebido": round(sum(hist[(n, m)].values()), 2),
                                                                "excedente": 0.0, "maior_mes": 0.0, "maior_mes_em": "", "de": c, "ate": c, **dict.fromkeys(PARTES, 0.0)})
@@ -162,11 +241,11 @@ def montar(con=None) -> dict:
                     alvos = [tot]
                     if c in janela:
                         alvos += [resumo, classes[(orgao, classe(cargo, vinc), inativo(cargo, vinc))]]
-                        alvos += [por_orgao[(orgao, unidade)]] if fonte == "gesperj_estado" else []
+                        alvos += [por_orgao[(orgao, unidade)]] if fonte in ("gesperj_estado", "pcrj_folha") else []
                         for a in alvos[2:]:
                             vistos_em.setdefault(id(a), (a, set()))[1].add(c)
                     for a in alvos:
-                        _somar(a, bruto, exc, partes, teto)
+                        _somar(a, bruto, exc, partes, teto, quantas)
                 serie.append({"orgao": orgao, "mes": c, "teto": teto, **_fechar(tot)})
             for a, ms in vistos_em.values():
                 a["meses"] = len(ms)
@@ -187,6 +266,8 @@ def montar(con=None) -> dict:
                 "ranking": sorted(escolhidos.values(), key=lambda p: -p["excedente"]), "pessoas_acima": len(pessoas),
                 "mediana_excedente": round(statistics.median(p["excedente"] for p in pessoas.values()), 2) if pessoas else None}
     finally:
+        if pref is not None:
+            pref.close()
         if fechar:
             con.close()
 

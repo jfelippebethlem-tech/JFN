@@ -39,8 +39,12 @@ def main(argv=None) -> int:
         tem = {r[0] for r in con.execute("SELECT DISTINCT competencia FROM pcrj_folha_pref")}
     except sqlite3.OperationalError:          # tabela ainda não existe: tudo falta
         tem = set()
+    try:                                      # mês lido antes de 29/12/2026 só tinha a primeira folha de cada pessoa
+        parciais = {c for c in tem if con.execute("SELECT 1 FROM pcrj_folha_pref WHERE competencia=? AND desc_teto IS NULL LIMIT 1", (c,)).fetchone()}
+    except sqlite3.OperationalError:
+        parciais = tem
     con.close()
-    faltam = [c for c in alvo if c not in tem]
+    faltam = [c for c in alvo if c not in tem] + sorted(parciais, reverse=True)
     recoleta = sorted(tem)[-2:]
     res = {"coletadas": [], "indisponiveis": [], "erros": []}
     for c in faltam + [c for c in recoleta if c not in faltam]:

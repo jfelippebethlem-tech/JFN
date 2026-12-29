@@ -7,39 +7,20 @@
 set -u
 cd /home/ubuntu/JFN || exit 1
 PY=.venv/bin/python
-DB=data/pcrj_benef.db
 
-# MESES CALCULADOS PELA DATA (2026-10-12). A lista era fixa e terminava em 202604: nenhum mês novo
-# entrava, e o pcrj_benef.db parou em 202605 (rodado à mão). Do mês passado até 2023-01; o Portal
-# publica com ~2 meses de atraso, então os meses mais novos falham no download e são tentados de
-# novo no próximo disparo (coletar() não apaga nada quando nenhum download funciona).
-MESES=$($PY -c "
-from datetime import date
-y, m = date.today().year, date.today().month
-out = []
-while (y, m) >= (2023, 1):
-    m -= 1
-    if m == 0: y, m = y - 1, 12
-    if (y, m) >= (2023, 1): out.append(f'{y}{m:02d}')
-print(' '.join(out))")
-for ym in $MESES; do
-  ja=$($PY - <<EOF
-import sqlite3
-try:
-    con=sqlite3.connect("file:$DB?mode=ro",uri=True)
-    print(con.execute("select count(*) from pcrj_beneficio where competencia='$ym'").fetchone()[0])
-except Exception: print(0)
-EOF
-)
-  if [ "${ja:-0}" -gt 0 ]; then echo "[sweep] $ym já coletado ($ja linhas) — pulo"; continue; fi
+# O QUE FALTA, POR BENEFÍCIO (29/12/2026). A conta era por mês: o BPC sai antes, o mês contava como feito e o Bolsa Família
+# de 09 a 11/2026 nunca foi buscado. O Portal publica com 1 a 2 meses de atraso: download que falha é tentado no próximo disparo.
+ATE=$(date -d "$(date +%Y-%m-01) -1 day" +%Y%m)
+while IFS=$'\t' read -r ym falta; do
+  [ -z "$ym" ] && continue
   # não competir com a VM ocupada (sweeps SEI/SIAFE etc.)
   esperas=0
   while [ "$(awk '{print ($1>1.8)}' /proc/loadavg)" = "1" ]; do
     esperas=$((esperas + 1)); [ "$esperas" -gt 15 ] && { echo "[sweep] load alto há 30 min — encerro, próximo disparo retoma"; exit 75; }
     echo "[sweep] load alto, aguardo 120s"; sleep 120
   done
-  echo "[sweep] === $ym ==="
-  $PY -m compliance_agent.pcrj.beneficio_pcrj "$ym"
+  echo "[sweep] === $ym: $falta ==="
+  $PY -m compliance_agent.pcrj.beneficio_pcrj "$ym" "$falta" < /dev/null
   sleep 10
-done
+done < <($PY -m compliance_agent.pcrj.beneficio_pcrj pendentes 202004 "$ATE")
 echo "[sweep] FIM"
