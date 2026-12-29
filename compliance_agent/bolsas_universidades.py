@@ -74,6 +74,12 @@ def _numero(processo: str) -> str | None:
     return f"{m[1]}/{m[2]}/{m[3] if len(m[3]) == 4 else '20' + m[3]}" if m else None
 
 
+def eh_relacao(titulo: str) -> bool:
+    """Título de peça que traz quem recebeu: relação de pagamentos, lista bancária (LB) do SIAFE, folha ou planilha de bolsistas."""
+    t = re.sub(r"\(\d+\)", "", titulo or "").strip().upper()
+    return bool(re.match(r"RELA[ÇC][ÃA]O(?! DE DOC)|LISTA|FOLHA(?! DE ROSTO)|PLANILHA", t) or re.search(r"OBLISTA|BOLSISTA|\d{4}LB\d", t))
+
+
 def acompanhar(processos: list[dict]) -> int:
     """Diz de cada processo se já foi lido, se o SEI o devolve como restrito ou se está na fila; pede os que nunca foram pedidos."""
     from compliance_agent.aplicacao.estagios import arvore as A
@@ -92,6 +98,10 @@ def acompanhar(processos: list[dict]) -> int:
                                                ([f"arvore:{n}" for n in por],)).fetchall():
             por[chave[7:]]["situacao"] = ("restrito no SEI" if "RESTRITO" in (erro or "") else "árvore lida" if estado == "feito"
                                           else "não lido: falhou" if estado == "quarentena" else "na fila de leitura")
+        for n, titulo, fechado in con.execute("SELECT processo, titulo, restrito FROM public.documentos WHERE processo = ANY(%s)", (list(por),)).fetchall():
+            if eh_relacao(titulo):                             # a peça existe; o que muda é se dá para abrir
+                k = "relacoes_fechadas" if fechado else "relacoes_abertas"
+                por[n][k] = por[n].get(k, 0) + 1
         g, novos = G.carregar(), 0
         k, base = g.contrato_do_estagio("E2"), g.payload_do_estagio("E2")
         for n, p in por.items():
