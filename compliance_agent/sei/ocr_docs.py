@@ -357,9 +357,11 @@ _FRACAO_IMAGEM_PAGINA = 0.35
 # SEI SEI-080002/031709/2025 / pg. 2191». Passava de 40 letras, era «nativa» e ninguém lia a folha. O mesmo vale para o
 # envelope da DocuSign e para o cabeçalho do navegador na nota fiscal impressa como figura.
 _RX_MOLDURA = re.compile(
-    r"[^\n]*\bSEI\s+(?:SEI-?)?\s*(?:E-)?\d[\d/.]{8,}(?:[ \t]*/)?(?:[ \t]*p(?:g\.?)?[ \t]*\d*)?[ \t]*(?=\n|\Z)"
-    r"|[^\n]*\bEnvelope ID:[ \t]*[0-9A-F-]{30,}|^[ \t]*\d\d/\d\d/\d{2,4},? \d\d:\d\d\b[^\n]*|^[ \t]*https?://[^\n]*|^[ \t]*\d+/\d+[ \t]*$",
+    r"^[^\n]*\bSEI\s+(?:SEI-?)?\s*(?:E-)?\d[\d/.]{8,}(?:[ \t]*/)?(?:[ \t]*p(?:g\.?)?[ \t]*\d*)?[ \t]*(?=\n|\Z)"
+    r"|^[^\n]*\bEnvelope ID:[ \t]*[0-9A-F-]{30,}|^[ \t]*\d\d/\d\d/\d{2,4},? \d\d:\d\d\b[^\n]*|^[ \t]*https?://[^\n]*|^[ \t]*\d+/\d+[ \t]*$",
     re.M | re.I)
+# ↑ as duas primeiras presas ao começo da linha (29/12/2026): soltas, cada posição relia a linha inteira, e um CSV de 38 MB
+#   levava 1 s por página só aqui (texto morto por tempo, rc=124)
 FRACAO_FOLHA, MAX_CARIMBO = 0.9, 220         # figura na folha inteira com poucas letras por cima: atesto, assinatura, etiqueta
 
 

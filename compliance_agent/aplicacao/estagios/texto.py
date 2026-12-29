@@ -509,14 +509,14 @@ def _paginas_html(arq: Path) -> list[dict]:
     documento do Office com extensão .html (o de 4,6 MB era um .xlsx): pelos bytes, esses vão ao extrator de Office da
     casa (`sei.office_texto`)."""
     corpo = arq.read_bytes()
-    if corpo[:4] in (b"PK\x03\x04", b"\xd0\xcf\x11\xe0"):
+    if corpo[:4] in (b"PK\x03\x04", b"\xd0\xcf\x11\xe0") or corpo.startswith(b"{\\rtf"):
         from compliance_agent.sei.office_texto import com_senha, texto_de_office
         if com_senha(corpo):
             raise ForaDeAlcance(f"{arq.name}: arquivo do Office com senha; só abre com a senha de quem o emitiu")
         t = texto_de_office(corpo, maximo=MAX_OFFICE)
         if not t.strip():        # nunca «página em branco»: foi assim que mais de 200 pacotes sumiram sem alarme
             raise ErroPermanente(f"{arq.name}: arquivo do Office de {len(corpo)} bytes sem texto legível"
-                                 + (f" — {SO_NA_VM1}" if _eh_ole(arq) and not shutil.which("soffice") else ""))
+                                 + (f" — {SO_NA_VM1}" if _so_office(arq) and not shutil.which("soffice") else ""))
         return [{"pagina": 1, "perfil": perfil_pagina(t, 0.0, 0), "chars": len(t.strip()), "imagem": 0.0, "tracos": 0,
                  "texto": t}]
     import lxml.html
@@ -534,6 +534,20 @@ def _eh_ole(arq: Path) -> bool:
     """.doc/.xls antigo: o PyMuPDF não o lê e o dava por nativo sem texto (23/12/2026: 16 peças)."""
     with open(arq, "rb") as f:
         return f.read(4) == b"\xd0\xcf\x11\xe0"
+
+
+def _so_office(arq: Path) -> bool:
+    """.doc/.xls antigo ou RTF: quem lê é o extrator de Office, não o PyMuPDF."""
+    with open(arq, "rb") as f:
+        return f.read(5) == b"{\\rtf" or _eh_ole(arq)
+
+
+def _cortado(arq: Path) -> bool:
+    """PDF sem o marcador de fim: a transferência parou no meio."""
+    with open(arq, "rb") as f:
+        cabeca = f.read(5)
+        f.seek(max(0, arq.stat().st_size - 4096))
+        return cabeca == b"%PDF-" and b"%%EOF" not in f.read()
 
 
 def _eh_imagem(arq: Path) -> bool:
@@ -559,15 +573,23 @@ def extrair(pdf: Path) -> dict:
     import pymupdf as fitz
     from compliance_agent.sei import pacote as PC
     aberto = PC.documento(pdf)              # pacote ZIP: o PDF derivado, com todas as peças; senão, o próprio arquivo
-    if aberto == pdf and (_eh_ole(pdf) or (pdf.suffix.lower() in (".html", ".htm") and pdf.stat().st_size > HTML_GRANDE_BYTES
+    cortado = ""
+    if aberto == pdf and (_so_office(pdf) or (pdf.suffix.lower() in (".html", ".htm") and pdf.stat().st_size > HTML_GRANDE_BYTES
                                              and not _eh_imagem(pdf))):
         paginas = _paginas_html(pdf)
     else:
+        paginas = []
         try:
             doc = fitz.open(aberto)
-        except (RuntimeError, ValueError) as e:
-            raise ErroPermanente(f"{pdf.name}: não abre como documento ({type(e).__name__}: {str(e)[:120]})") from e
-        paginas = []
+            if not doc.needs_pass:
+                PC.folhas(doc)
+        except (RuntimeError, ValueError, IndexError, fitz.mupdf.FzErrorBase) as e:
+            if not _cortado(pdf):
+                raise ErroPermanente(f"{pdf.name}: não abre como documento ({type(e).__name__}: {str(e)[:120]})") from e
+            # versão inválida ⇒ a árvore pede a peça de novo ao SEI, em vez de o trabalho morrer na quarentena
+            cortado = "PDF cortado na transferência (sem o marcador de fim): pedir a peça de novo"
+            doc = fitz.open()
+            paginas = [{"pagina": 1, "perfil": BRANCA, "chars": 0, "imagem": 0.0, "tracos": 0, "texto": ""}]
         with doc:
             if doc.needs_pass:        # tentar 5 vezes não abre: 7 contas da Light e da Claro (25/12/2026)
                 raise ForaDeAlcance(f"{pdf.name}: PDF com senha; só abre com a senha de quem o emitiu")
@@ -588,8 +610,8 @@ def extrair(pdf: Path) -> dict:
                 paginas.append({"pagina": i + 1, "perfil": perfil, "chars": len(t.strip()),
                                 "imagem": round(fr, 4), "tracos": tr, "texto": t})
     composto = QUEBRA.join(p["texto"] for p in paginas)
-    motivo = invalido(composto, _eh_pdf(pdf)) or ("página do firewall do SEI no lugar do documento" if _desafio(pdf) else "")
-    return {**({"pacote": PC.VERSAO} if aberto != pdf else {}),
+    motivo = cortado or invalido(composto, _eh_pdf(pdf)) or ("página do firewall do SEI no lugar do documento" if _desafio(pdf) else "")
+    return {**({} if aberto == pdf else {"revisao_anterior": True} if PC.REVISAO in aberto.name else {"pacote": PC.VERSAO}),
             "paginas": paginas, "perfil": perfil_documento(paginas, motivo), "invalido": motivo,
             "texto_sha": sha256_texto(composto), "chars": len(composto.strip()),
             "escaneadas": [p["pagina"] for p in paginas if p["perfil"] == ESCANEADA]}

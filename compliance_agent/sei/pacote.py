@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 VERSAO = "pacote-4"            # subir SEMPRE que a leitura mudar: o derivado fica guardado com ela no nome
 GUARDA_DIAS = 7
+REVISAO = "-rev-"               # no nome do derivado que é só a revisão anterior de um PDF quebrado
 MAX_PECAS = 600
 MAX_PECA = 200 * 1024 * 1024
 MAX_TOTAL = 800 * 1024 * 1024
@@ -394,11 +395,52 @@ def _faxina(pasta: Path, dias: int = GUARDA_DIAS) -> int:
     return n
 
 
+def folhas(d) -> None:
+    """Acha CADA folha no índice do PDF: «cycle in page tree» só aparece na folha atingida, não ao abrir nem na última."""
+    if not d.page_count:
+        raise ValueError("PDF sem folha")
+    for i in range(d.page_count if d.is_pdf else 0):    # page_xref em foto aberta como documento derruba o processo
+        d.page_xref(i)
+
+
+def _abre(**onde) -> bool:
+    import pymupdf as fitz
+    try:
+        with fitz.open(**onde) as d:
+            if d.needs_pass:
+                return True                 # com senha: quem lê é que o declara
+            folhas(d)
+        return True
+    except (RuntimeError, ValueError, IndexError, fitz.mupdf.FzErrorBase):
+        return False
+
+
+def _revisao_que_abre(arq: Path) -> Path:
+    """PDF cuja última gravação (assinatura, carimbo) quebrou o índice de páginas → a revisão anterior, que está inteira
+    dentro do próprio arquivo (29/12/2026, SEI-270006/007833/2026: «cycle in page tree»; a anterior abre as 263 folhas).
+    Só vale revisão com mais da metade do arquivo. Sem nenhuma que abra, devolve o próprio."""
+    if _cabeca(arq) != b"%PDF" or _abre(filename=arq):
+        return arq
+    dados = arq.read_bytes()
+    for fim in reversed([m.end() for m in re.finditer(rb"%%EOF", dados)]):
+        if fim < len(dados) / 2:
+            break
+        corpo = dados[:fim] + b"\n"
+        if _abre(stream=corpo, filetype="pdf"):
+            from compliance_agent.aplicacao.estagios import arvore as A
+            from compliance_agent.aplicacao.estagios.binario_onde import sha256_arquivo
+            destino = Path(A.RAIZ) / "data" / "binario_cache" / f"{VERSAO}{REVISAO}{sha256_arquivo(arq)[:32]}.pdf"
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            destino.write_bytes(corpo)
+            return destino
+    return arq
+
+
 def documento(arq: Path) -> Path:
     """O caminho a ABRIR: o próprio arquivo ou, se ele é pacote ou Office grande, o PDF derivado (feito uma vez por máquina)."""
     arq = Path(arq)
     if not precisa_derivar(arq):
-        return arq
+        return _revisao_que_abre(arq)
     import pymupdf as fitz
     from compliance_agent.aplicacao.estagios import arvore as A
     from compliance_agent.aplicacao.estagios.binario_onde import sha256_arquivo
