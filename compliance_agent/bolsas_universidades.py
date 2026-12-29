@@ -49,7 +49,7 @@ def montar(con=None) -> dict:
             d = prog[(ORGAOS[ug], g, nome)]
             d[ano] = d.get(ano, 0.0) + valor
             if g != SALARIO and processo:
-                p = proc[(ORGAOS[ug], processo)]
+                p = proc[(ORGAOS[ug], f"SEI-{n_sei}" if (n_sei := _numero(processo)) else processo)]     # «/24» e «/2024» são o mesmo
                 p[0] += valor
                 p[1] += n
                 p[2].add(nome)
@@ -69,7 +69,46 @@ def montar(con=None) -> dict:
             con.close()
 
 
+def _numero(processo: str) -> str | None:
+    m = re.fullmatch(r"(?:SEI-?)?(\d{6})/(\d{6})/(\d{2}|\d{4})", (processo or "").strip())
+    return f"{m[1]}/{m[2]}/{m[3] if len(m[3]) == 4 else '20' + m[3]}" if m else None
+
+
+def acompanhar(processos: list[dict]) -> int:
+    """Diz de cada processo se já foi lido, se o SEI o devolve como restrito ou se está na fila; pede os que nunca foram pedidos."""
+    from compliance_agent.aplicacao.estagios import arvore as A
+    from compliance_agent.fluxo import fila as F
+    from compliance_agent.fluxo import grafo as G
+    por = {}
+    for p in processos:
+        if n := _numero(p["processo"]):
+            por[n] = p
+        else:
+            p["situacao"] = "número antigo, fora do SEI"
+    con = A.conectar()
+    try:
+        con.execute("SET search_path TO fluxo")
+        for chave, estado, erro in con.execute("SELECT chave, estado, erro_resumo FROM jobs WHERE tipo='arvore' AND chave = ANY(%s)",
+                                               ([f"arvore:{n}" for n in por],)).fetchall():
+            por[chave[7:]]["situacao"] = ("restrito no SEI" if "RESTRITO" in (erro or "") else "árvore lida" if estado == "feito"
+                                          else "não lido: falhou" if estado == "quarentena" else "na fila de leitura")
+        g, novos = G.carregar(), 0
+        k, base = g.contrato_do_estagio("E2"), g.payload_do_estagio("E2")
+        for n, p in por.items():
+            if "situacao" not in p:
+                p["situacao"] = "na fila de leitura"
+                novos += F.enfileirar(con, "arvore", f"arvore:{n}", {**base, "processo": n, "origem": "bolsas_universidades"}, prioridade=30,
+                                      recursos=k["recursos"], volta=k["volta"], no_preferido=k["no_preferido"],
+                                      correlation_id="bolsas_universidades") is not None
+        if not con.autocommit:
+            con.commit()
+        return novos
+    finally:
+        con.close()
+
+
 def gravar() -> dict:
     d = montar()
+    pedidos = acompanhar(d["processos"])
     gravar_atomico(dir_dados() / "bolsas_universidades.json", json.dumps(d, ensure_ascii=False))
-    return {"ok": bool(d["serie"]), "programas": len(d["programas"])}
+    return {"ok": bool(d["serie"]), "programas": len(d["programas"]), "processos_pedidos": pedidos}

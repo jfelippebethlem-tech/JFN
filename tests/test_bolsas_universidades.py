@@ -7,3 +7,8 @@ def test_cada_credor_generico_no_seu_grupo():
              "PAPIC - Auxílio ao Pesquisador": B.BOLSA, "AUXILIO ALIMENTAÇÃO": B.SERVIDOR, "BOLSA PROUENF": B.BOLSA,
              "3º Vara Cível - Cabo Frio": None, "Bruker Switzerland AG": None}
     assert {k: B.grupo(k) for k in casos} == casos
+
+
+def test_numero_do_processo_com_ano_curto():
+    assert B._numero("SEI-260003/000987/24") == B._numero("260003/000987/2024") == "260003/000987/2024"
+    assert B._numero("E-26/2024") is None
