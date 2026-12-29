@@ -208,7 +208,8 @@ def main() -> None:
     if not leitores.submit(_pronto).result():      # só abre a porta com o motor carregado
         raise SystemExit("[ppocrv6] motor não carregou")
 
-    porta = Porta()
+    from vez_da_placa import Vez                  # ao lado deste arquivo; o outro servidor usa a mesma
+    porta, vez, vagas = Porta(), Vez(), threading.BoundedSemaphore(PROCESSOS)
 
     class H(BaseHTTPRequestHandler):
         def _json(self, cod: int, obj: dict) -> None:
@@ -226,7 +227,7 @@ def main() -> None:
             try:
                 dados = self.rfile.read(n)
                 gigante = grande(dados)
-                with porta.passar(gigante):
+                with porta.passar(gigante), vagas, vez.pagina():      # a vaga antes da vez: quem só espera leitor não a segura
                     if gigante:
                         pedir_a_placa()
                     out = leitores.submit(_ler_pagina, dados).result()

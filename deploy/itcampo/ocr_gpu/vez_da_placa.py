@@ -1,0 +1,54 @@
+"""A vez na placa de vídeo entre os dois servidores do OCR (o leitor de páginas e a conferência de recortes). Só biblioteca padrão:
+cada servidor roda no seu ambiente. 28/12/2026, medido no it-campo com a produção parada: o leitor sozinho lê 6.264 a 6.750 páginas
+por hora; com a conferência junto, 1.824, e o lote dela vai de 7 s a 34 s. Os dois modelos cabem parados nos 8 GB, não trabalhando.
+
+Página entra com páginas; o lote da conferência entra só. Com páginas à espera, ela descansa `FOLGA` vezes o que acabou de usar.
+"""
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import tempfile
+import time
+from pathlib import Path
+
+FOLGA = 2.0            # 2 = no máximo um terço da placa para a conferência enquanto houver página
+DESCANSO_MAX = 60.0    # segundos: carregar um modelo pode levar 50 s, e o cliente dela espera 300
+
+
+class Vez:
+    def __init__(self, pasta: str | None = None, relogio=time.monotonic, dorme=time.sleep):
+        base = Path(pasta or tempfile.gettempdir())
+        self._porta, self._trava = base / "jfn-placa.porta", base / "jfn-placa.trava"
+        self._relogio, self._dorme, self._volta = relogio, dorme, float("-inf")
+
+    @contextlib.contextmanager
+    def pagina(self):
+        with self._porta.open("a") as porta, self._trava.open("a") as trava:
+            fcntl.flock(porta, fcntl.LOCK_SH)
+            fcntl.flock(trava, fcntl.LOCK_SH)
+            fcntl.flock(porta, fcntl.LOCK_UN)
+            yield
+
+    @contextlib.contextmanager
+    def lote(self):
+        """A porta barra página nova enquanto as que já estão na placa terminam. Uma thread por vez (quem chama garante)."""
+        with self._porta.open("a") as porta, self._trava.open("a") as trava:
+            while self._relogio() < self._volta and not _livre(trava):
+                self._dorme(0.1)
+            fcntl.flock(porta, fcntl.LOCK_EX)
+            fcntl.flock(trava, fcntl.LOCK_EX)
+            t0 = self._relogio()
+            try:
+                yield
+            finally:
+                fim = self._relogio()
+                self._volta = fim + min(FOLGA * (fim - t0), DESCANSO_MAX)
+
+
+def _livre(trava) -> bool:
+    try:
+        fcntl.flock(trava, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
+        return False

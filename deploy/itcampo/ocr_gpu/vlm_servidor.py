@@ -10,6 +10,7 @@ primeiro. Só 127.0.0.1. Uso: ~/ocr-vlm/.venv/bin/python vlm_servidor.py
 from __future__ import annotations
 
 import base64
+import contextlib
 import gc
 import io
 import json
@@ -37,6 +38,7 @@ PAUSA = 10         # segundos
 FOLGA = 700 << 20      # bytes livres que sobram na placa depois de carregar o segundo modelo
 SOZINHO = 600          # segundos com um modelo só depois de faltar memória com os dois
 PRAZO_CLIENTE = 300    # segundos: o `timeout` do pedido em `ocr_recorte.LeitorVLM._pedir`
+TURNO = 10         # segundos: até aqui, lotes prontos seguem na mesma vez da placa (cada vez espera as páginas em curso)
 LOTE = 16          # um a um a fila parou (24/12/2026): 3 s por recorte e todo documento esperando a vez; em lote, 0,8 s
 
 
@@ -61,10 +63,12 @@ class Placa:
     de modelo (~2 s) a cada pedido. Agora os pedidos que esperam pelo MESMO modelo enchem o lote (até `LOTE`, o de sempre), e
     a troca só vem com lote cheio do outro, `PAUSA` sem pedido deste ou alguém à espera há `ESPERA_MAX`."""
 
-    def __init__(self, carregar, relogio=time.monotonic, dorme=time.sleep, cabe=lambda nome: False):
+    def __init__(self, carregar, relogio=time.monotonic, dorme=time.sleep, cabe=lambda nome: False,
+                 vez=contextlib.nullcontext):
         self._carregar, self._relogio, self._trava, self._dorme = carregar, relogio, threading.Lock(), dorme
         self.nome, self._ler, self._uso, self._custo = None, None, 0.0, 0.0      # _custo: segundos da última troca
         self._cabe, self._vivos, self._sozinho_ate = cabe, {}, float("-inf")     # _vivos: {nome: ler} dos carregados
+        self._vez, self._quem = vez, threading.Lock()                            # a vez na placa; uma thread a pede
         self._fila: list[_Pedido] = []
         self._porta = threading.Lock()               # protege só a fila
         self.conta = {"lotes": 0, "imagens": 0, "pedidos": 0, "trocas": 0, "segundos": 0.0, "segundos_troca": 0.0}
@@ -74,13 +78,27 @@ class Placa:
         with self._porta:
             self._fila.append(p)
         while not p.pronto:                          # quem pega a trava lê o lote de todos; os outros acham o seu pronto
-            with self._trava:
-                leu = p.pronto or self._um_lote()
+            with self._quem:
+                leu = p.pronto or self._turno()
             if not leu:
                 self._dorme(0.2)
         if p.erro is not None:
             raise p.erro
         return p.textos
+
+    def _turno(self) -> bool:
+        """Pede a vez só com lote a ler, e SEM a trava na mão: a página gigante chama `soltar` com a vez dela (28/12/2026)."""
+        if not self._escolher(tirar=False):
+            return False
+        with self._vez():
+            t0, leu = self._relogio(), False
+            while True:
+                with self._trava:
+                    if not self._um_lote():
+                        return leu
+                leu = True
+                if self._relogio() - t0 >= TURNO or not self._fila:
+                    return True
 
     def pausa(self) -> float:
         return max(PAUSA, self._custo)
@@ -89,9 +107,11 @@ class Placa:
         """Até 4 trocas de espera, com folga para a troca, o lote em curso e a resposta caberem no prazo do cliente."""
         return max(ESPERA_MAX, min(4 * self._custo, PRAZO_CLIENTE - 2 * self._custo - 30))
 
-    def _escolher(self) -> list[_Pedido]:
-        """O próximo lote, ou [] se vale esperar mais um pouco antes de trocar de modelo."""
+    def _escolher(self, tirar: bool = True) -> list[_Pedido]:
+        """O próximo lote, ou [] se vale esperar mais um pouco antes de trocar de modelo. `tirar=False` só pergunta."""
         with self._porta:
+            if not self._fila:
+                return []
             velho, agora = self._fila[0], self._relogio()
             nome = velho.nome
             if self.nome is not None and nome not in self._vivos and agora - velho.quando < self.espera_max():
@@ -106,7 +126,8 @@ class Placa:
                     continue
                 lote.append(p)
                 n += len(p.dados)
-            self._fila = [p for p in self._fila if p not in lote]
+            if tirar:
+                self._fila = [p for p in self._fila if p not in lote]
         return lote
 
     def _um_lote(self) -> bool:
@@ -224,7 +245,8 @@ def carregar(nome: str, pasta: str | None = None):
 
 
 def main() -> None:
-    placa = Placa(carregar, cabe=cabe_na_placa)
+    from vez_da_placa import Vez                  # ao lado deste arquivo; o leitor de páginas usa a mesma
+    placa = Placa(carregar, cabe=cabe_na_placa, vez=Vez().lote)
 
     def vigia():
         while True:
