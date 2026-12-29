@@ -799,6 +799,7 @@ async def pagina_controle():
 # ─────────────────────────────────────────────────────────────────────────────
 import threading as _threading
 import time as _time
+import types as _tipos
 
 _cache: dict = {}
 # O cache vivia só na memória: cada restart do jfn zerava tudo e o prewarm pagava ~10 min de CPU a load 5
@@ -855,10 +856,35 @@ _CACHE_CODIGO = {"comp:": ("comparador_precos", "equivalencia_item", "preco_norm
                  "forn:": ("explorador_fornecedores", "tac_pago")}
 
 
+# 29/12/2026: só as três famílias acima caíam com o conserto; as outras 40 rotas seguiam até 30 min (ou mais, pelo valor vencido)
+# com o número do código velho. Agora `_cache_calc` anota de que arquivos do motor o cálculo sai. A lista fica para o que o
+# cálculo importa por dentro e a função não mostra.
+_CACHE_FONTES: dict[str, frozenset] = {}
+_CELULA_VAZIA = _tipos.CellType()
+
+
+def _fontes_do_calculo(f, fundo: int = 3) -> frozenset:
+    """Arquivos de `compliance_agent` que a função usa diretamente, passando pelas ajudantes de `rotas/`."""
+    base, achados = Path(__file__).resolve().parents[1], set()
+
+    def olhar(x, resta: int) -> None:
+        x = getattr(x, "func", x)                                   # functools.partial
+        nome = getattr(x, "__name__" if isinstance(x, _tipos.ModuleType) else "__module__", None) or ""
+        if nome.startswith("compliance_agent."):
+            achados.add(base / (nome.replace(".", "/") + ".py"))
+        elif isinstance(x, _tipos.FunctionType) and resta:
+            presos = [c.cell_contents for c in x.__closure__ or () if c != _CELULA_VAZIA]
+            for y in [*presos, *(x.__globals__.get(n) for n in x.__code__.co_names)]:
+                if isinstance(y, (_tipos.ModuleType, _tipos.FunctionType)) or hasattr(y, "func"):
+                    olhar(y, resta - 1)
+    olhar(f, fundo)
+    return frozenset(a for a in achados if a.exists())
+
+
 def _codigo_mudou_em(chave: str) -> float:
     base = Path(__file__).resolve().parents[1] / "compliance_agent"
-    return max((a.stat().st_mtime for p, mods in _CACHE_CODIGO.items() if chave.startswith(p)
-                for a in (base / f"{m}.py" for m in mods) if a.exists()), default=0.0)
+    lista = {base / f"{m}.py" for p, mods in _CACHE_CODIGO.items() if chave.startswith(p) for m in mods}
+    return max((a.stat().st_mtime for a in lista | _CACHE_FONTES.get(chave, frozenset()) if a.exists()), default=0.0)
 
 
 def _cache_invalidado_em(chave: str) -> float:
@@ -910,6 +936,8 @@ def _cache_calc(chave: str, ttl: int, calcular):
     iguais em paralelo: em 24/09/2026 eram 25 threads refazendo `fornecedor_dependente` ao mesmo tempo, carga 29 em
     2 vCPU e o painel inteiro sem responder por mais de 120 s. Quem chega durante o cálculo espera o resultado.
     Só para rota SÍNCRONA (roda no pool de threads) — em `async def` a trava bloquearia o event loop."""
+    if chave not in _CACHE_FONTES:
+        _CACHE_FONTES[chave] = _fontes_do_calculo(calcular)
     if d := _cache_get(chave, ttl):
         return d
     with _cache_travas_mestra:

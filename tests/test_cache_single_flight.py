@@ -91,3 +91,26 @@ def test_registro_de_acesso_nao_espera_o_disco(monkeypatch, tmp_path):
     assert time.monotonic() - t0 < 1
     solta.set()
     assert [r["ts"] for r in OT.etapas_de("c1")] == [f"{i:03d}" for i in range(50)]
+
+
+def test_o_cache_descobre_sozinho_o_codigo_que_gerou_a_resposta(monkeypatch):
+    """29/12/2026: só 3 famílias de rota estavam na lista; o quadro do SIAFE seguiu com o formato antigo depois da entrega."""
+    from compliance_agent import cruzamentos_intel
+    from compliance_agent.reporting import cobertura_siafe
+    from rotas import investigacao as inv
+
+    def nomes(f):
+        return {a.name for a in inv._fontes_do_calculo(f)}
+    empresa_fenix = cruzamentos_intel.empresa_fenix
+    assert nomes(cobertura_siafe.medir) == {"cobertura_siafe.py"}                                   # a própria função
+    assert "cruzamentos_intel.py" in nomes(lambda: inv._noutro_processo(empresa_fenix, limite=5))    # presa no lambda
+    assert "cobertura_siafe.py" in nomes(lambda: cobertura_siafe.medir())                            # pelo módulo
+    assert nomes(lambda: {"ok": True}) == set()
+    arq = next(iter(inv._fontes_do_calculo(cobertura_siafe.medir)))
+    mudou, chave = arq.stat().st_mtime, "siafe_truncamento:prova"
+    monkeypatch.setattr(inv, "_cache_put", lambda k, v: v)
+    monkeypatch.setitem(inv._CACHE_FONTES, chave, frozenset({arq}))
+    monkeypatch.setitem(inv._cache, chave, (mudou - 1, {"velho": True}))
+    assert inv._cache_calc(chave, 10**12, lambda: {"novo": True}) == {"novo": True}
+    monkeypatch.setitem(inv._cache, chave, (mudou + 1, {"velho": True}))
+    assert inv._cache_calc(chave, 10**12, lambda: {"novo": True}) == {"velho": True}
