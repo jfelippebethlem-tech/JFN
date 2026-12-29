@@ -104,6 +104,26 @@ def test_pagina_gigante_pede_a_memoria_sem_travar_com_o_lote_que_espera(tmp_path
     assert lidos == [["x"]] and placa.conta["lotes"] == 2
 
 
+def test_pesos_saem_do_disco_antes_da_vez_e_so_quando_o_modelo_nao_esta_na_placa(tmp_path):
+    """29/12/2026: 276 dos 487 s da conferência eram leitura do SSD com a placa reservada e as páginas esperando."""
+    import contextlib
+    S, passos = _modulo("vlm_servidor"), []
+
+    @contextlib.contextmanager
+    def vez():
+        passos.append("vez")
+        yield
+    placa = S.Placa(lambda nome: passos.append("carrega") or (lambda dados: ["x"] * len(dados)), vez=vez,
+                    aquecer=lambda nome: passos.append(f"disco {nome}"))
+    placa.ler("glm-ocr", [b"1"])
+    placa.ler("glm-ocr", [b"2"])
+    assert passos == ["disco glm-ocr", "vez", "carrega", "vez"]
+    (tmp_path / "glm-ocr").mkdir()
+    (tmp_path / "glm-ocr" / "model.safetensors").write_bytes(b"x" * 100)
+    S.aquecer("glm-ocr", tmp_path)
+    S.aquecer("ausente", tmp_path)                             # sem o modelo, quem reclama é a carga
+
+
 def test_pagina_presa_e_reconhecida_e_a_que_termina_nao():
     """29/12/2026: a placa parou de responder e os leitores ficaram 23 min «prontos», sem vigia que percebesse."""
     agora = [0.0]

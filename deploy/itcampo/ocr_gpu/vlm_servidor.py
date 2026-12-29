@@ -70,11 +70,12 @@ class Placa:
     a troca só vem com lote cheio do outro, `PAUSA` sem pedido deste ou alguém à espera há `ESPERA_MAX`."""
 
     def __init__(self, carregar, relogio=time.monotonic, dorme=time.sleep, cabe=lambda nome: False,
-                 vez=contextlib.nullcontext):
+                 vez=contextlib.nullcontext, aquecer=lambda nome: None):
         self._carregar, self._relogio, self._trava, self._dorme = carregar, relogio, threading.Lock(), dorme
         self.nome, self._ler, self._uso, self._custo = None, None, 0.0, 0.0      # _custo: segundos da última troca
         self._cabe, self._vivos, self._sozinho_ate = cabe, {}, float("-inf")     # _vivos: {nome: ler} dos carregados
         self._vez, self._quem = vez, threading.Lock()                            # a vez na placa; uma thread a pede
+        self._aquecer = aquecer                                                  # traz os pesos do disco, sem a placa
         self._fila: list[_Pedido] = []
         self._porta = threading.Lock()               # protege só a fila
         self._em_curso: float | None = None          # quando começou o lote que está na placa
@@ -95,8 +96,10 @@ class Placa:
 
     def _turno(self) -> bool:
         """Pede a vez só com lote a ler, e SEM a trava na mão: a página gigante chama `soltar` com a vez dela (28/12/2026)."""
-        if not self._escolher(tirar=False):
+        if not (lote := self._escolher(tirar=False)):
             return False
+        if lote[0].nome not in self._vivos:
+            self._aquecer(lote[0].nome)
         with self._vez():
             t0, leu = self._relogio(), False
             while True:
@@ -225,6 +228,16 @@ def cabe_na_placa(nome: str, raiz: Path = RAIZ) -> bool:
     return livre >= peso + FOLGA and torch.cuda.memory_allocated() + peso + TRABALHO <= TETO_PLACA
 
 
+def aquecer(nome: str, raiz: Path = RAIZ) -> None:
+    """Lê os pesos para o cache do sistema ANTES de pedir a vez. 29/12/2026, medido: 38 trocas de 7 s (276 dos 487 s deste
+    servidor) eram leitura do SSD com a placa reservada e o leitor de páginas parado; com o arquivo no cache, 2 s."""
+    with contextlib.suppress(OSError):
+        for a in (raiz / nome).resolve().glob("*.safetensors"):
+            with a.open("rb", buffering=0) as f:
+                while f.read(8 << 20):
+                    pass
+
+
 def devolver_memoria() -> None:
     """25/12/2026: cada pedido vem numa thread nova, e o glibc guardava em 125 arenas o que os pesos e as imagens já tinham
     largado: 4,9 dos 6 GB do teto, e a máquina sem memória fechava as vagas do OCR. (Mesmo caso do trabalhador, 19/11.)"""
@@ -286,7 +299,7 @@ def carregar(nome: str, pasta: str | None = None):
 
 def main() -> None:
     from vez_da_placa import Vez                  # ao lado deste arquivo; o leitor de páginas usa a mesma
-    placa = Placa(carregar, cabe=cabe_na_placa, vez=Vez().lote)
+    placa = Placa(carregar, cabe=cabe_na_placa, vez=Vez().lote, aquecer=aquecer)
 
     def vigia():
         while True:
