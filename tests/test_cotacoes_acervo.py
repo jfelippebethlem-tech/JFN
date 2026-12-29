@@ -356,3 +356,16 @@ def test_companhia_aberta_nao_entra_no_cruzamento_de_socios(tmp_path):
     con.execute("update empresas set natureza_cod='2046' where cnpj_basico=?", (QUAT[:8],)); con.commit(); con.close()
     _socios(tmp_path / "s.db", (QUAT[:8], "***123456**", "ANA", "20121010"), (JESB[:8], "***123456**", "ANA", "20121010"))
     assert _p2(C.montar_cotacoes(*_par(tmp_path))).status != "confirmado"
+
+
+def test_filial_de_companhia_aberta_fora_da_base_local_tambem_nao_cruza_socios(tmp_path):
+    """300002/000786/2023: a filial 47.960.950/1088-36 (Magazine Luiza) é de outro estado e não está na base de estabelecimentos do RJ."""
+    _receita(tmp_path / "r.db")
+    con = sqlite3.connect(tmp_path / "r.db")
+    con.execute("update empresas set natureza_cod='2046' where cnpj_basico=?", (QUAT[:8],))
+    con.execute("delete from estabelecimentos where cnpj=?", (QUAT,)); con.commit(); con.close()
+    _socios(tmp_path / "s.db", (QUAT[:8], "***123456**", "ANA", "20121010"), (JESB[:8], "***123456**", "ANA", "20121010"))
+    docs = [_doc("Caderno de cotações", QUAT, JESB)]
+    docs[0]["texto"] = "".join(f"EMPRESA {n}\nCNPJ: {c}\nR$ 1.000,00\n" for n, c in enumerate((QUAT, JESB)))
+    cot = C.montar_cotacoes(docs, tmp_path / "r.db", tmp_path / "s.db")
+    assert {c["cnpj"] for c in cot} == {QUAT, JESB} and [c["cnpj"] for c in cot if c.get("socios")] == [JESB]

@@ -140,7 +140,7 @@ def _cadastro(con: sqlite3.Connection, cnpj: str) -> dict | None:
     tel, email, end, compl, nat, razao = r
     tel = "" if _TEL_FALSO.fullmatch(tel or "") else tel
     contador = email if email and _EMAIL_CONTADOR.search(email) else ""
-    return {"publico": str(nat or "").startswith("1"), "razao": razao or "", "aberta": str(nat or "") == "2046",
+    return {"publico": str(nat or "").startswith("1"), "razao": razao or "",
             # cadastro feito pelo CONTADOR (e-mail dele): o telefone também é do escritório — FORTALEZA AMBIENTAL ×
             # ÁGUAS DE PÁDUA "dividiam" o telefone da cmmcontabilidade. Vira contador (fraco), não telefone comum.
             "contato": {"telefone": "" if contador else (tel or ""), "email": "" if contador else (email or ""),
@@ -233,7 +233,10 @@ def montar_cotacoes(docs: list[dict], receita: Path | None = None, socios: Path 
                     if v and _uso(con, coluna, v) > TETO_USO_CONTATO:
                         fonte[k], c["contador"] = "", c["contador"] or v
             c["linhas_mapa"] = linhas.get(c["cnpj"], [])
-        _socios([c for c in cotantes.values() if not (cadastro(c["cnpj"]) or {}).get("aberta")], socios or _COMPLIANCE)
+        # pela RAIZ: a filial de outro estado não está em `estabelecimentos` (Magazine Luiza /1088-36, 300002/000786/2023)
+        _socios([c for c in cotantes.values() if not con.execute(
+            "SELECT 1 FROM empresas WHERE cnpj_basico = ? AND natureza_cod = '2046'", (c["cnpj"][:8],)).fetchone()],
+            socios or _COMPLIANCE)
         saida, vistas = list(cotantes.values()), sorted((r, n, v, c) for c, ls in linhas.items() for r, n, v in ls)
         for (r1, n1, v1, a), (r2, n2, v2, b) in zip(vistas, vistas[1:]):
             if (r1 == r2 and a != b and a[:8] == b[:8] and n2 - n1 == 1 and max(v1, v2) <= 2 * min(v1, v2)
