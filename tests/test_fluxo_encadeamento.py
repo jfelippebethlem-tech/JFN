@@ -457,7 +457,7 @@ def test_cota_fechada_pelo_dono_nao_e_atraso(con, real):
     con.execute("INSERT INTO jobs(tipo, chave, estado, recursos, payload, disponivel_em) VALUES "
                 "('fatos', 'c', 'fila', '{llm}', '{\"ritmo\": \"leitura_integral\"}', now() - interval '1 hour')")
     s = P.saude(con)
-    assert s["cota_segura"] == ["legado:juiz_fila"] and "fatos" in s["motivos"][0], s
+    assert s["cota_segura"] == ["legado:juiz_fila"] and "Fatos do processo" in s["motivos"][0], s
 
 
 @precisa_pg
