@@ -265,6 +265,14 @@ WHERE a.sha <> x.sha AND EXISTS (SELECT 1 FROM jobs j WHERE j.tipo = 'texto' AND
       AND j.chave = 'texto:' || x.processo || '|' || x.doc_id || '|' || a.sha)"""
 
 
+def _titulo(t: str) -> str:
+    """O título sem o número «(131247590)». Igual em dois documentos = o mesmo papel juntado duas vezes, não conteúdo trocado
+    (`tools.versoes_trocadas`: 3.183 casos); sem isto a cópia boa de um anexo de 260001/000012/2026 ficou sem leitura
+    (30/12/2026). Documento feito no SEI traz o número sem parênteses e segue diferente; sem título, vale o doc_id."""
+    return (f"lower(coalesce(nullif(regexp_replace(coalesce({t}.titulo, ''), '[[:space:]]*[(][0-9]{{{{6,}}}}[)][[:space:]]*$', ''), ''), "
+            f"{t}.doc_id))")
+
+
 # 23/12/2026: 40 documentos baixados duas vezes no mesmo dia, a 2ª cópia perdida e a 1ª localizada e lida (40/40 conferidas pelo
 #   título). A árvore via a 1ª e respondia «nada falta»; o trabalho da 2ª ficava preso para sempre. Exige o mesmo id_documento
 #   (entre a pesquisa pública, que usa «p<nº SEI>», e a via logada ele sempre difere: aí vale o doc_id) e que o arquivo não esteja ligado a outro documento do processo (conteúdo trocado).
@@ -277,7 +285,8 @@ WHERE NOT EXISTS (SELECT 1 FROM {e}.binario_onde b WHERE b.sha256 = eu.sha256)
               AND v.sha256 <> eu.sha256
               AND (v.id_documento = eu.id_documento OR (v.id_documento LIKE 'p%%') <> (eu.id_documento LIKE 'p%%'))
               AND EXISTS (SELECT 1 FROM {e}.binario_onde b WHERE b.sha256 = v.sha256)
-              AND NOT EXISTS (SELECT 1 FROM {e}.versoes o WHERE o.processo = v.processo AND o.sha256 = v.sha256 AND o.doc_id <> v.doc_id)
+              AND NOT EXISTS (SELECT 1 FROM {e}.versoes o WHERE o.processo = v.processo AND o.sha256 = v.sha256 AND o.doc_id <> v.doc_id
+                  AND """ + _titulo("o") + " <> """ + _titulo("v") + """)
               AND EXISTS (SELECT 1 FROM jobs j WHERE j.estado = 'feito'
                           AND j.chave = 'texto:' || x.processo || '|' || x.doc_id || '|' || left(v.sha256, 16)))"""
 
@@ -294,7 +303,8 @@ JOIN {e}.versoes v ON v.processo = x.processo AND v.doc_id = x.doc_id AND v.hash
 WHERE NOT EXISTS (SELECT 1 FROM {e}.binario_onde b WHERE b.sha256 = eu.sha256)
   AND NOT EXISTS (SELECT 1 FROM {e}.arquivamento a WHERE a.sha256 = eu.sha256)
   AND EXISTS (SELECT 1 FROM {e}.binario_onde b WHERE b.sha256 = v.sha256)
-  AND NOT EXISTS (SELECT 1 FROM {e}.versoes o WHERE o.processo = v.processo AND o.sha256 = v.sha256 AND o.doc_id <> v.doc_id)
+  AND NOT EXISTS (SELECT 1 FROM {e}.versoes o WHERE o.processo = v.processo AND o.sha256 = v.sha256 AND o.doc_id <> v.doc_id
+                  AND """ + _titulo("o") + " <> """ + _titulo("v") + """)
   AND NOT EXISTS (SELECT 1 FROM {e}.versoes w JOIN jobs j ON j.tipo = 'texto' AND j.chave = 'texto:' || w.processo || '|' ||
                   w.doc_id || '|' || left(w.sha256, 16) WHERE w.processo = x.processo AND w.doc_id = x.doc_id
                   AND w.hash_de = 'binario' AND w.sha256 <> x.sha AND j.estado IN ('fila', 'reservado', 'feito'))

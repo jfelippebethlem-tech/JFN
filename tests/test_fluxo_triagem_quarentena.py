@@ -372,3 +372,27 @@ def test_r14_reabre_a_arvore_uma_vez_quando_so_a_publica_atendeu(pg):  # noqa: F
     reabertas = []
     assert TQ.recapturar_logada(con, linhas, lambda c, p: reabertas.append(p), nome) == 1 and reabertas == ["P"]
     assert TQ.recapturar_logada(con, linhas, lambda c, p: reabertas.append(p), nome) == 0 and reabertas == ["P"]
+
+
+@precisa_pg
+def test_r9_o_mesmo_papel_juntado_duas_vezes_e_lido(pg):  # noqa: F811
+    """30/12/2026: a cópia boa estava guardada, mas ligada a dois anexos de mesmo título, e ninguém mandava ler."""
+    con, nome = pg
+    con.execute(f"SET search_path TO {nome}, public")
+    # (título do documento preso, título do outro que tem os mesmos bytes): só o primeiro par é o mesmo papel
+    pares = {"a": ("Anexo Ordens Bancárias (131247590)", "Anexo ordens bancárias (131170051)"),
+             "b": ("Anexo Ordens Bancárias (131247591)", "Anexo Comprovantes (131170052)"),
+             "c": ("Despacho 131247592", "Despacho 131170053"), "d": (None, None)}
+    linhas = []
+    for i, (k, (meu, outro)) in enumerate(pares.items()):
+        perdida, boa = k * 64, str(i) * 64
+        for doc, sha, idd, tit in ((k, perdida, "p1", meu), (k, boa, "77", meu), (f"z{k}", boa, "9", outro)):
+            con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de, id_documento, titulo) VALUES "
+                        "('P', %s, %s, 0, 'sei:e3', '2026-12-01', 'binario', %s, %s)", (f"sei:{doc}", sha, idd, tit))
+        con.execute("INSERT INTO binario_onde(sha256, no, caminho, fonte) VALUES (%s, 'vm2', %s, 'e3')", (boa, f"/{i}"))
+        linhas.append((i, "texto", f"texto:P|sei:{k}|{perdida[:16]}", "binário aaaa não está no disco (procurei 2)", 0, False,
+                       perdida, "quarentena"))
+    pedidos = []
+    assert TQ.ler_outra_copia(con, linhas, lambda c, *x: pedidos.append(x), nome) == 1 and pedidos == [("P", "sei:a", "0" * 64)]
+    con.execute("INSERT INTO jobs(tipo, chave, estado, criado_em) VALUES ('texto', %s, 'feito', now())", (f"texto:P|sei:a|{'0' * 16}",))
+    assert TQ._superadas(con, linhas, nome) == {0}
