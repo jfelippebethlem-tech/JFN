@@ -290,3 +290,23 @@ def test_tela_que_caiu_espera_a_sessao_vencer_ou_deixa_para_a_proxima(tmp_path):
     vistos.clear(); esperas.clear()                  # sem tempo para esperar: não tenta outro login
     r = asyncio.run(S._recoletar_dias(dias, prazo=500.0, db=db, _coletar_dia=cai, _dormir=dormir, _relogio=lambda: 100.0))
     assert len(vistos) == 1 and not esperas and r["dias"][-1] == {"data": "24/11/2026", "exercicio": 2026, "pulado": "prazo"}
+
+
+def test_exercicio_antigo_so_uma_passada_por_dia(tmp_path, monkeypatch):
+    """30/12/2026: ir a 2024 e voltar a 2026 custava dois logins por passada, de 30 em 30 min."""
+    from compliance_agent import siafe_runner as R
+    monkeypatch.setattr(S, "ESTADO", tmp_path / "estado.json")
+    monkeypatch.setattr(R, "_acquire", lambda *_a, **_k: True)
+    monkeypatch.setattr(R, "_release", lambda *_a, **_k: None)
+    pedidos = []
+    monkeypatch.setattr(S, "fila_varios", lambda exs, **_k: pedidos.append(list(exs)) or [{"exercicio": e, "data": "x"} for e in exs])
+
+    def corre(pula_antigo):
+        async def _c(dias, **_k):
+            return {"ok": True, "dias": [{**d, **({"pulado": "prazo"} if pula_antigo and d["exercicio"] != 2026 else {"ok": True})} for d in dias]}
+        return _c
+    S.rodar(agora=datetime(2026, 12, 30, 9, 0), _recoletar=corre(True))      # não chegou ao antigo: a vez não foi gasta
+    S.rodar(agora=datetime(2026, 12, 30, 10, 0), _recoletar=corre(False))
+    S.rodar(agora=datetime(2026, 12, 30, 11, 0), _recoletar=corre(False))    # já foi hoje: só o corrente
+    S.rodar(agora=datetime(2026, 12, 31, 9, 0), _recoletar=corre(False))
+    assert pedidos == [[2026, 2025, 2024], [2026, 2025, 2024], [2026], [2026, 2025, 2024]]

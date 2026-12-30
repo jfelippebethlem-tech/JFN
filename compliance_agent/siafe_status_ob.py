@@ -311,12 +311,25 @@ def prazo_fora_da_janela(agora: datetime, minutos: int, janela=JANELA_DIARIO) ->
     return min(fim, ini)
 
 
+def _antigos_ja_foram() -> str:
+    """Dia (ISO) da última passada que foi a exercício que não o corrente; vazio = nunca. 30/12/2026: a passada é de 30 em 30 min,
+    e ir a 2024 e voltar a 2026 custava dois logins por vez, com teto de seis por dia."""
+    import json
+    try:
+        return str(json.loads(ESTADO.read_text(encoding="utf-8")).get("antigos_em") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def rodar(exercicios=(2026, 2025, 2024), minutos: int = 80, max_dias: int = 12, agora: datetime | None = None,
           _recoletar=None) -> dict:
     """Uma passada com orçamento: lock do runner (o mesmo do diário/dreno), fora da janela do diário, fila de
     vários exercícios. Grava o resultado em `ESTADO` sempre (é o efeito que o despachante confere)."""
     import json
     agora = agora or datetime.now()
+    hoje, antigos_em = agora.date().isoformat(), _antigos_ja_foram()
+    if antigos_em == hoje:
+        exercicios = [ex for ex in exercicios if int(ex) == agora.year]
     res: dict
     if _na_janela(agora):
         res = {"ok": True, "pulado": f"janela do diário {JANELA_DIARIO[0]}–{JANELA_DIARIO[1]}"}
@@ -331,9 +344,11 @@ def rodar(exercicios=(2026, 2025, 2024), minutos: int = 80, max_dias: int = 12, 
                 corre = _recoletar or _recoletar_dias
                 res = asyncio.run(corre(dias, prazo=fim.timestamp(), batimento=R.refresh_lock))
                 res["prazo"] = fim.isoformat(timespec="minutes")
+                if any(int(d.get("exercicio") or agora.year) != agora.year and "pulado" not in d for d in res.get("dias") or []):
+                    antigos_em = hoje
             finally:
                 R._release()
-    res["em"] = datetime.now().isoformat(timespec="seconds")
+    res["em"], res["antigos_em"] = datetime.now().isoformat(timespec="seconds"), antigos_em
     ESTADO.write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     return res
 
