@@ -24,6 +24,7 @@ import re
 from pathlib import Path
 from typing import Protocol
 
+from compliance_agent import sinal_de_vida
 from compliance_agent.aplicacao.estagios import ocr as O
 from compliance_agent.sei import ocr_ia_prova as P
 
@@ -640,6 +641,7 @@ class LeitorVLM:
         from PIL import Image
         ordem = sorted(recortes, key=lambda s: recortes[s].size)
         for k in range(0, len(ordem), VLM_LOTE):
+            sinal_de_vida.pulsar()
             shas, pngs = ordem[k:k + VLM_LOTE], []
             for sha in shas:
                 buf = io.BytesIO()

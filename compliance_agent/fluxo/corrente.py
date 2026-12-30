@@ -43,7 +43,7 @@ PRESO_DO_TIPO = {**LONGOS, "texto": 1860.0}
 LOTE_LONGO = 3                                        # quem espera atrás de um documento longo volta logo à fila dos outros
 LOTE_ARQUIVAR = 100                                   # a maioria já está guardada e fecha de uma vez (`arquivar_guardados`)
 RENOVAR_S = 60.0
-ALEM_DO_FIM_S = 2700.0     # até quando os outros trabalhadores seguem enquanto um termina o documento longo
+ALEM_DO_FIM_S = 9000.0     # até quando os outros trabalhadores seguem enquanto um termina o documento longo
 LONGO_S = 180.0            # documento pego depois do fim da rodada só conta como longo a partir daqui
 
 

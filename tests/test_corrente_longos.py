@@ -104,3 +104,32 @@ def test_depois_do_fim_reserva_um_por_vez_e_para_quando_o_longo_acaba(monkeypatc
     monkeypatch.setattr(C, "posse", lambda *a: __import__("contextlib").nullcontext())
     assert C.trabalhar("confirmar_ocr", "itcampo", C.time.time() - 60, turma=turma, eu=0) == {"feito": 3}
     assert pedidos == [1, 1, 1] and turma[0] == 0.0
+
+
+def test_ocr_avisa_que_esta_andando_a_cada_pagina_e_a_cada_lote(monkeypatch, tmp_path):
+    """30/12/2026: 1.102 páginas com 6.192 números foram mortas aos 60 min em pleno trabalho, sem nenhum sinal, e recomeçaram do zero."""
+    import contextlib
+
+    import numpy as np
+    import pymupdf
+
+    from compliance_agent import sinal_de_vida as V
+    from compliance_agent.aplicacao.estagios import ocr as O
+    from compliance_agent.aplicacao.estagios import ocr_recorte as R
+    pulsos = []
+    monkeypatch.setattr(V, "PULSO", lambda: pulsos.append(1))
+    pdf = tmp_path / "a.pdf"
+    with pymupdf.open() as d:
+        for _ in range(3):
+            d.new_page(width=80, height=80)
+        d.save(pdf)
+    assert len(list(O._imagens(pdf, [1, 2, 3]))) == 3 and len(pulsos) == 3
+    pulsos.clear()
+    with O.rasterizacao_unica(1 << 20):
+        assert len(list(O._imagens(pdf, [1, 2, 3]))) == 3 and len(pulsos) == 3
+    pulsos.clear()
+    monkeypatch.setattr(R, "vez_na_placa", contextlib.nullcontext)
+    leitor = R.LeitorVLM.__new__(R.LeitorVLM)
+    monkeypatch.setattr(leitor, "_pedir", lambda pngs: ["x"] * len(pngs))
+    recortes = {str(i): np.zeros((4, 4, 3), dtype=np.uint8) for i in range(R.VLM_LOTE + 1)}
+    assert len(list(leitor.ler_folha(recortes))) == 2 and len(pulsos) == 2

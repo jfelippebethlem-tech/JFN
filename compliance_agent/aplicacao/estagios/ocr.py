@@ -67,6 +67,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Protocol
 
+from compliance_agent import sinal_de_vida
 from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, Estagio
 from compliance_agent.aplicacao.estagios import arvore as A
 from compliance_agent.armazenamento import HD_EXTERNO
@@ -170,6 +171,7 @@ class Rasterizacao:
         """ndarray da página `n` (1-based): RGB (h, w, 3) ou cinza (h, w). `guardar=False`: quem a usa uma vez só."""
         import pymupdf as fitz
         import numpy as np
+        sinal_de_vida.pulsar()                             # toda leitura do job passa aqui, página a página
         doc, sha = self._doc(pdf)
         k = (sha, n, dpi, "cinza" if cinza else "rgb")
         if k in self._imgs:
@@ -257,6 +259,7 @@ def _imagens(pdf: Path, paginas: list[int]):
         for n in paginas:
             if not 1 <= n <= doc.page_count:
                 raise ErroPermanente(f"{pdf.name}: página {n} fora do documento")
+            sinal_de_vida.pulsar()
             pg = doc.load_page(n - 1)
             pix = pg.get_pixmap(dpi=dpi_da_pagina(pg, DPI))
             img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)[:, :, :3]

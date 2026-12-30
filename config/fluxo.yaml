@@ -2296,7 +2296,7 @@ rotinas:
     descricao: 'OCR (E5) em corrente no it-campo: 1 página levava 17 a 42 s para 1 a 2 s de placa, e ~50 Pythons avulsos enchiam a memória até o governador matar o próprio OCR (28/12/2026)'
     comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, ocr, --no, itcampo, --minutos, '25', --paralelo, '4']
     nos: [itcampo]
-    timeout_s: 9000                 # o documento de centenas de páginas que começou no fim da janela termina
+    timeout_s: 21600                # 30/12/2026: 1.102 páginas com 6.192 números passam de 1 h e eram mortas e recomeçadas
     trava: data/locks/ocr_corrente.lock
     recursos: [cpu_leve]
     agenda:
@@ -2309,7 +2309,7 @@ rotinas:
     descricao: 'Conferência dos números do OCR (E6) em corrente no it-campo: mesma conferência, sem abrir dois Python por documento (28/12/2026)'
     comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, confirmar_ocr, --no, itcampo, --minutos, '25', --paralelo, '4']   # 28/12/2026: com 2, trocava de modelo a cada documento (metade do tempo da placa); com mais, 57 em 5 min contra 5 a 10
     nos: [itcampo]
-    timeout_s: 9000                 # o documento de centenas de páginas que começou no fim da janela termina
+    timeout_s: 21600                # 30/12/2026: 1.102 páginas com 6.192 números passam de 1 h e eram mortas e recomeçadas
     trava: data/locks/confirmar_ocr_corrente.lock
     recursos: [cpu_leve]
     agenda:
