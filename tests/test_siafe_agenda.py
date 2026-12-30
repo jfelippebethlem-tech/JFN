@@ -101,3 +101,12 @@ def test_pular_no_fluxo_e_adiar_nao_concluir(monkeypatch):
     assert e.value.code == RC_ADIADO
     monkeypatch.setattr(A.sys, "argv", ["siafe_agenda", "status"])      # fora do fluxo: pular não é erro
     A.main()
+
+
+def test_aviso_da_sefaz_e_espera_nao_falha(tmp_path, monkeypatch):
+    from compliance_agent import siafe_ob_orcamentaria as S
+    arq = tmp_path / "aviso.json"
+    arq.write_text('{"horas": 8}')
+    monkeypatch.setattr(S, "_TRAVA_AVISO", arq)
+    minutos, motivo = A.decidir("status", datetime(2026, 12, 29, 14, 0), _logou=lambda _: True)
+    assert minutos == 0 and "aviso da SEFAZ" in motivo

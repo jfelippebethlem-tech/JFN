@@ -65,6 +65,9 @@ def _diario_logou_hoje(agora: datetime) -> bool:
 def _siafe_ocupado() -> str | None:
     from compliance_agent import siafe_runner as R
     from compliance_agent.recursos import _arquivo_lock, _lock_obsoleto
+    from compliance_agent.siafe_ob_orcamentaria import _espera_do_aviso
+    if (falta := _espera_do_aviso()) > 0:      # 29/12/2026: o coletor saía com rc 2 («não tentei») e a espera contava como falha
+        return f"aviso da SEFAZ: livre em {falta / 60:.0f} min"
     st = R.lock_status()
     if st.get("locked"):
         return f"lock do runner: {st.get('quem')}"
