@@ -33,7 +33,9 @@ DE_OUTRO_SENSOR = ("falha:", "queda:")     # a fila da automelhoria já recebe e
 # Processo restrito (`fora_de_alcance`) é resultado do domínio, não erro.
 _SQL_FALHAS = """
 SELECT tipo, coalesce(erro_resumo, ''), estado FROM jobs
-WHERE (estado IN ('quarentena', 'falhou_efeito') AND coalesce(erro_resumo, '') NOT LIKE '[fora_de_alcance]%%')
+WHERE (estado IN ('quarentena', 'falhou_efeito') AND coalesce(erro_resumo, '') NOT LIKE '[fora_de_alcance]%%'
+       -- original sumido: a triagem do minuto 50 pede a recaptura do que está parado há mais de 1 h; só avisa se ela não resolver
+       AND NOT (coalesce(erro_resumo, '') LIKE '%%não está no disco (procurei%%' AND concluido_em > now() - interval '130 minutes'))
    OR (estado = 'fila' AND erro_tipo = 'erro' AND tipo LIKE 'legado:%%' AND tentativas >= %(tentativas)s)"""
 
 _SQL = """

@@ -1,5 +1,6 @@
 """28/12/2026: a placa parou três vezes na mesma noite sem nenhum erro, e o aviso só viria horas depois."""
 from tools import pulso as P
+from tests.fluxo_pg import DSN, esquema_tmp, precisa_pg  # noqa: F401 — fixture
 
 
 def test_acusa_a_corrente_parada_e_o_ritmo_baixo():
@@ -25,3 +26,23 @@ def test_poucos_documentos_longos_nao_e_parada():
     assert P.avaliar([("ocr", 1000, 7, 900, True, 1.0, None)], True) == {}
     r = P.avaliar([("ocr", 1000, 7, 90, True, 1.0, None)], True)
     assert list(r) == ["ritmo:ocr"] and "90)" in r["ritmo:ocr"]
+
+
+SUMIU = ("RuntimeError: 1/2/2025 sei:9: binário a9 não está no disco (procurei 0) nem no índice; rsync falhou: vm2-ts rc=23 nc error (code 23)\n"
+         "rsync: [Receiver] write error: Broken pipe (32) | vm3-ts rc=23 nc error\nrsync: [Receiver] write error: Broken pipe (32)")
+
+
+def test_original_sumido_mostra_a_causa_e_nao_o_eco_da_copia():
+    (v,) = P.avaliar_falhas([("texto", SUMIU, "quarentena")], {"texto"}).values()
+    assert "não está no disco" in v and "Broken pipe" not in v
+
+
+@precisa_pg
+def test_original_sumido_so_avisa_se_a_triagem_nao_resolver(esquema_tmp):  # noqa: F811
+    from compliance_agent.fluxo import fila
+    with fila.conectar(DSN, esquema_tmp) as con:
+        for chave, erro, idade in (("novo", SUMIU, 5), ("velho", SUMIU, 140), ("outro", "ValueError: x", 5)):
+            con.execute("INSERT INTO jobs (tipo, chave, estado, erro_resumo, concluido_em) "
+                        "VALUES ('texto', %s, 'quarentena', %s, now() - make_interval(mins => %s))", (chave, erro, idade))
+        erros = [e for _, e, _ in con.execute(P._SQL_FALHAS, {"tentativas": 3}).fetchall()]
+    assert sorted(erros) == sorted([SUMIU, "ValueError: x"])

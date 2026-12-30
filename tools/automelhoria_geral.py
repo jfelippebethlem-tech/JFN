@@ -1276,6 +1276,8 @@ _RX_VARIAVEL = re.compile(r"(/[\w./-]+|0x[0-9a-f]+|\b[0-9a-f]{12,}\b|\d+)", re.I
 def _causa(erro: str) -> str:
     linhas = [ln.strip() for ln in (erro or "").splitlines()
               if ln.strip() and "Warning" not in ln and "warnings.warn" not in ln]
+    if len(linhas) > 1 and linhas[-1].startswith("rsync: [Receiver] write error: Broken pipe"):
+        linhas = [ln for ln in linhas if not ln.startswith("rsync:")] or linhas      # eco da cópia: a causa vem antes dele
     return _RX_VARIAVEL.sub("#", linhas[-1] if linhas else "?")[:160]
 
 
