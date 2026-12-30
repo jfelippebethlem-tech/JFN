@@ -213,6 +213,11 @@ REGRAS: tuple[Regra, ...] = (
     Regra("subcontratacao_total", "Subcontratação integral permitida",
           _r(r"(?:permitid|admitid|autorizad)\w*[^.;]{0,30}subcontrata[çc][ãa]o (?:total|integral)|subcontrata[çc][ãa]o (?:total|integral)[^.;]{0,40}(?:permitid|admitid)"),
           (Julgado("774/2007-Plenário", "2007-05-02"), Julgado("1334/2024-Plenário", "2024-07-03")), na_frase=_r(r"vedad|n[ãa]o |nem ")),
+    Regra("cooperativa_barrada_pela_assinatura", "Cooperativa barrada porque «todos os cooperados» teriam de assinar",      # quem assina é a diretoria
+          _r(r"cooperativ[^;]{0,420}(?:assinatura|anu[êe]ncia)[^.;]{0,60}de todos os cooperados"),
+          (Julgado("22/2003-Plenário", "2003-01-22"), Julgado("2463/2019-Primeira Câmara", "2019-03-19"),
+           Julgado("Lei 14.133/2021, art. 9º, I", "2021-04-01", "14.133")),
+          na_frase=_r(r"subordina|m[ãa]o.de.obra")),                        # aí vale a Súmula TCU 281
     Regra("pregao_presencial", "Licitação presencial sem motivo no texto",
           _r(r"(?:na|sob a|adotada a) modalidade (?:de )?(?:preg[ãa]o|concorr[êe]ncia),? (?:na forma |sob a forma |em sua forma )?presencial|"
              r"(?:licita[çc][ãa]o|certame|preg[ãa]o|concorr[êe]ncia|sess[ãa]o p[úu]blica) (?:ser[áa] )(?:realizad[oa] )?(?:n[ao]|de|sob a|em) forma presencial"),

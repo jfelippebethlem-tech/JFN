@@ -48,6 +48,9 @@ CASOS = {
     "multa_acima_do_teto": (
         "Na inexecução total, será devida multa compensatória no valor de 50% (cinquenta por cento) do valor do Contrato.",
         "Na inexecução total, multa compensatória de 30% do valor do Contrato; atraso, multa moratória de 0,33% sobre o valor total do contrato."),
+    "cooperativa_barrada_pela_assinatura": (
+        "Não será permitida a participação de Cooperativas, uma vez que os aditivos necessitariam, obrigatoriamente, da assinatura, e da consequente anuência de todos os cooperados.",
+        "Não será permitida a participação de cooperativas, porque o serviço exige subordinação jurídica, pessoalidade e habitualidade."),
     "firma_reconhecida": (
         "Habilitação: procuração com firma reconhecida.", "Habilitação: a firma reconhecida só será pedida se houver dúvida sobre a assinatura."),
     "firma_no_modelo_de_declaracao": (
