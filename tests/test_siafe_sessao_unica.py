@@ -243,3 +243,18 @@ def test_tela_vazia_com_documento_na_base_nao_vale(monkeypatch, tmp_path):
     r = asyncio.run(D.coletar_ug("266500", 2026, "CT"))
     assert r["ok"] is False and r["etapa"] == "vazia_com_base"
     assert D.ja_na_base("CT", "999999", 2026) == 0 and D.ja_na_base("NE", "266500", 2026) == 0      # sem registro, ou sem a tabela
+
+
+def test_vigia_de_orfaos_poupa_a_janela_permanente(monkeypatch):
+    import subprocess
+
+    from tools import vm_guard as G
+    p = subprocess.Popen(["python3", "-c", "import time; time.sleep(30)", "ms-playwright/chromium-1228/chrome", f"--user-data-dir={S._PROFILE}"])
+    q = subprocess.Popen(["python3", "-c", "import time; time.sleep(30)", "ms-playwright/chromium-1228/chrome", "--user-data-dir=/x/avulso"])
+    try:
+        monkeypatch.setattr(G, "_ppid", lambda _pid: 1)
+        pids = G._meus_chromium_pids()
+        assert q.pid in pids and p.pid not in pids
+    finally:
+        p.kill()
+        q.kill()

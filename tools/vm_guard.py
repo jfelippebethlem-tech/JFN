@@ -38,6 +38,7 @@ PRESERVE = "chrome-jfn"   # o chromium persistente do ecossistema (porta 9222) �
 # navegador FIXO das sessões do it-campo (tools/itcampo_sei_paralelo.comando_navegador): fica aberto e logado entre
 # processos e é reaproveitado pela sessão que reabre na mesma porta — órfão por um instante não é lixo
 PRESERVE_FIXO = "navegador-fixo"
+PRESERVE_SIAFE = "data/siafe_profile"   # janela permanente do SIAFE (jfn-siafe-janela): matá-la custa um login
 
 
 def _meminfo_available_gb() -> float:
@@ -86,7 +87,7 @@ def _meus_chromium_pids(somente_orfaos: bool = True) -> list[int]:
         try:
             pid = int(line)
             cmd = open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode("utf-8", "ignore")
-            if PRESERVE in cmd or PRESERVE_FIXO in cmd:
+            if any(p in cmd for p in (PRESERVE, PRESERVE_FIXO, PRESERVE_SIAFE)):
                 continue
             if somente_orfaos and _ppid(pid) != 1:
                 continue  # pai vivo → browser em uso, NÃO matar

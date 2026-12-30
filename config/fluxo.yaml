@@ -469,7 +469,7 @@ rotinas:
     - {cron: '8-59/20 * * * *'}      # a sessão vence com 30 min parada
     origem: [novo-20261230-janela-permanente]
     nos: [vm1]
-    efeito: {descricao: a janela responde e diz se a sessão está viva, so_rc: 'não grava dado; o estado sai no log'}
+    efeito: {descricao: a janela responde e diz se a sessão está viva, log_contem: '"estado": "'}
   siafe_documento_sweep:
     estagio: E1
     descricao: 'SIAFE: varredura de documentos (NE/NL) por exercício'
