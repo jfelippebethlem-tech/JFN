@@ -96,3 +96,25 @@ def test_pulso_da_sinal_e_renova_o_lease(monkeypatch):
     monkeypatch.setattr(C.fila, "heartbeats", lambda con, fichas, prazo: renovou.append((fichas, prazo)))
     C._pulso(None, sinal, [7, 8])()
     assert sinal.value > 0 and renovou == [([7, 8], C.PRAZO_S)]
+
+
+def test_quem_sai_por_codigo_novo_e_reposto_enquanto_o_colega_termina(monkeypatch):
+    """30/12/2026: três publicações na mesma noite; a cada uma, a placa ficava parada até o documento longo do colega acabar."""
+    import multiprocessing
+    fork = multiprocessing.get_context("fork")
+    vidas = fork.Value("i", 0)
+
+    def trabalhar(tipo, no, ate, sinal=None, turma=None, eu=0, **_):
+        with vidas.get_lock():
+            vidas.value += 1
+            vez = vidas.value
+        if eu == 0 and vez <= 2:
+            return {"feito": 1, "codigo_novo": 1}
+        time.sleep(0.3)
+        return {"feito": 1}
+    monkeypatch.setattr(C, "trabalhar", trabalhar)
+    monkeypatch.setattr(C.multiprocessing, "get_context", lambda *_: fork)
+    t = C.correr("ocr", "vm9", 1, 2)
+    assert t["feito"] == 3 and t["codigo_novo"] == t["repostos"] == 1 and t["quebrados"] == 0
+    vidas.value = 0
+    assert "repostos" not in C.correr("ocr", "vm9", -1, 2)               # fim da rodada, ninguém no longo: não estica

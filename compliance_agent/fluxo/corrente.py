@@ -263,27 +263,44 @@ def _filho(tipo: str, no: str, ate: float, sinal, saida, pacote: int, max_pacote
 def correr(tipo: str, no: str, minutos: float, paralelo: int, pacote: int = 0, max_pacotes: int = 0) -> dict:
     ctx = multiprocessing.get_context("spawn")
     ate, saida, total = time.time() + minutos * 60, ctx.Queue(), {"presos": 0, "quebrados": 0}
-    filhos, turma = [], ctx.Array("d", paralelo) if tipo in LONGOS else None
-    for eu in range(paralelo):
+    turma = ctx.Array("d", paralelo) if tipo in LONGOS else None
+
+    def abrir(eu: int):
         s = ctx.Value("d", time.time())
         p = ctx.Process(target=_filho, args=(tipo, no, ate, s, saida, pacote, max_pacotes, turma, eu), daemon=True)
         p.start()
-        filhos.append((p, s))
-    while any(p.is_alive() for p, _ in filhos):
-        for p, s in filhos:
-            if p.is_alive() and time.time() - s.value > PRESO_DO_TIPO.get(tipo, PRESO_S):
-                p.kill()
-                if turma is not None:          # morto no meio do documento: os outros não o esperam
-                    turma[filhos.index((p, s))] = 0.0
-                total["presos"] += 1
-        time.sleep(1)
-    for p, _ in filhos:
-        p.join()
-        if p.exitcode == 0:
-            for k, n in saida.get(timeout=30).items():
+        return p, s
+    filhos = [abrir(eu) for eu in range(paralelo)]
+    while any(f is not None for f in filhos):
+        for eu, f in enumerate(filhos):
+            if f is None:
+                continue
+            p, s = f
+            if p.is_alive():
+                if time.time() - s.value > PRESO_DO_TIPO.get(tipo, PRESO_S):
+                    p.kill()
+                    if turma is not None:          # morto no meio do documento: os outros não o esperam
+                        turma[eu] = 0.0
+                    total["presos"] += 1
+                    p.join()
+                    total["quebrados"] += 1
+                    filhos[eu] = None
+                continue
+            p.join()
+            filhos[eu] = None
+            if p.exitcode != 0:
+                total["quebrados"] += 1
+                continue
+            conta = saida.get(timeout=30)          # de quem for: a soma é da rodada, e só quem saiu bem escreve
+            for k, n in conta.items():
                 total[k] = total.get(k, 0) + n
-        else:
-            total["quebrados"] += 1
+            # 30/12/2026: cada publicação esvaziava a rodada até o documento longo do colega acabar (58 min, placa parada). O
+            # substituto é um Python novo: já nasce com o código publicado.
+            if total.get("codigo_novo", 0) > total.get("repostos", 0) and (
+                    time.time() < ate or _colega_no_longo(turma, eu, ate)):
+                total["repostos"] = total.get("repostos", 0) + 1
+                filhos[eu] = abrir(eu)
+        time.sleep(1)
     return total
 
 
