@@ -3057,7 +3057,7 @@ rotinas:
   fisc_refresh:
     estagio: E1
     descricao: 'Fiscalização: coletar tudo (incremental, semanal)'
-    comando: ['{py}', tools/fisc_coletar_tudo.py, --incremental, --pausa, '1.0']
+    comando: ['{py}', tools/fisc_coletar_tudo.py, --incremental, --pausa, '1.0', --sem-prefeitura]   # dono 29/12/2026: «contratos da prefeitura do rio saem de todas as filas por enquanto»
     timeout_s: 26000           # medido no sistema antigo: 17.187 s (n=1, journal VM-1 jfn-fisc-refresh.service; o timer tinha teto 28.800) — ×1,5 = 25.781 > 21.600 (O9.0)
     agenda:
     - {cron: 30 0 * * 1}

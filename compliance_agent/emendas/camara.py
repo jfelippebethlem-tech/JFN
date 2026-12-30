@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """Roster de deputados federais do RJ (API Dados Abertos da Câmara, sem chave).
 
-POR QUE 2 legislaturas: emendas 2019–2026 = legislaturas 56 e 57; ex-deputados
+POR QUE da 56 até a corrente: as emendas da base começam em 2019 (56ª); ex-deputados
 autores de emendas antigas precisam constar para o recorte AUTOR_RJ funcionar.
 """
 from __future__ import annotations
 
 import time
 import unicodedata
+from datetime import date
 
 import httpx
 
@@ -42,8 +43,16 @@ def norm_nome(s: str) -> str:
     return " ".join(s.upper().split())
 
 
-def listar_deputados_rj(legislaturas: tuple[int, ...] = (56, 57)) -> dict:
+def legislaturas_desde_2019(hoje: date | None = None) -> tuple[int, ...]:
+    """Da 56ª à corrente. Cada uma dura 4 anos e começa em 1º de fevereiro (56ª: 2019)."""
+    hoje = hoje or date.today()
+    ano = hoje.year - (hoje.month < 2)
+    return tuple(range(56, 57 + (ano - 2019) // 4))
+
+
+def listar_deputados_rj(legislaturas: tuple[int, ...] | None = None) -> dict:
     """{"verificado", "deputados", "motivo"} — INDISPONÍVEL ≠ 0."""
+    legislaturas = legislaturas or legislaturas_desde_2019()
     deputados: dict[int, dict] = {}
     try:
         with httpx.Client(timeout=_TIMEOUT, headers=_HEADERS) as cli:
@@ -80,7 +89,8 @@ def gravar_roster(con, deputados: list[dict]) -> int:
             """INSERT INTO deputados_federais_rj (id_camara, nome, nome_norm, partido, legislaturas)
                VALUES (?,?,?,?,?)
                ON CONFLICT(id_camara) DO UPDATE SET nome=excluded.nome, nome_norm=excluded.nome_norm,
-                 partido=excluded.partido, legislaturas=excluded.legislaturas""",
+                 partido=excluded.partido, legislaturas=excluded.legislaturas,
+                 coletado_em=datetime('now')""",
             (d["id"], d["nome"], norm_nome(d["nome"]), d.get("siglaPartido"),
              ",".join(map(str, v["legs"]))))
     con.commit()
