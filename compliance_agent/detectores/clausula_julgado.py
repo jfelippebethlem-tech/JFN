@@ -19,14 +19,14 @@ from pathlib import Path
 from compliance_agent.detectores.base import ResultadoDetector
 from compliance_agent.detectores.emergencia_e_prazo import _br, processo_sei
 from compliance_agent.editais import clausula_julgado as K
+from compliance_agent.esfera_orgao import RAIZ_ESTADO_RJ
 from compliance_agent.reporting.intel_base import reais
 
 DETECTOR = ESCOPO = "CLAUSULA-JULGADO"
-CNPJ_ESTADO = "42498600"
 INOCENTE = ("Motivo da exigência escrito no processo e fora do edital publicado, cláusula corrigida por errata, ou objeto que a justifica: "
             "ler o estudo técnico e os esclarecimentos nos autos.")
 # cláusula de minuta padrão ou que o julgado só condena sem motivo nos autos: sinal fraco, nunca destaque
-FRACAS = {"consorcio_vedado", "firma_no_modelo_de_declaracao", "tres_anos_em_terceirizacao", "escritorio_no_local"}
+FRACAS = {"consorcio_vedado", "firma_no_modelo_de_declaracao", "tres_anos_em_terceirizacao", "escritorio_no_local", "carona_sem_justificativa"}
 
 
 def versao() -> str:
@@ -46,7 +46,7 @@ def ler(con: sqlite3.Connection, ca: sqlite3.Connection, minutos: float = 60) ->
     datas = dict(con.execute("SELECT certame, substr(data_publicacao, 1, 10) FROM pncp_certame_datas WHERE data_publicacao IS NOT NULL"))
     fila = [(c, t) for c, t in con.execute(
         "SELECT numero_controle_pncp, length(texto) FROM edital_documento WHERE orgao_cnpj LIKE ? AND length(texto) > 2000 "
-        "ORDER BY valor_estimado DESC", (CNPJ_ESTADO + "%",)) if feitos.get(c) != (v, t, datas.get(c))]
+        "ORDER BY valor_estimado DESC", (RAIZ_ESTADO_RJ + "%",)) if feitos.get(c) != (v, t, datas.get(c))]
     for c, t in fila:
         if time.time() > fim:
             break
@@ -74,7 +74,7 @@ def resultados(con: sqlite3.Connection, ca: sqlite3.Connection) -> list[tuple[st
     from compliance_agent.collectors.pncp_resultados import certames_municipais_sob_o_estado
     info = {c: (p, u, o, v) for c, p, u, o, v in con.execute(
         "SELECT e.numero_controle_pncp, d.processo, d.unidade, e.objeto, e.valor_estimado FROM edital_documento e "
-        "LEFT JOIN pncp_certame_datas d ON d.certame = e.numero_controle_pncp WHERE e.orgao_cnpj LIKE ?", (CNPJ_ESTADO + "%",))}
+        "LEFT JOIN pncp_certame_datas d ON d.certame = e.numero_controle_pncp WHERE e.orgao_cnpj LIKE ?", (RAIZ_ESTADO_RJ + "%",))}
     por: dict[tuple[str, str], list[dict]] = {}
     municipais = certames_municipais_sob_o_estado(con)
     for c, bruto in ca.execute("SELECT certame, achados FROM clausula_julgado_leitura WHERE versao = ? AND prefeitura = 0", (versao(),)):

@@ -625,11 +625,13 @@ def certames_municipais_sob_o_estado(con) -> dict[str, str]:
     das quais 264 da Prefeitura e da Câmara do Rio). Quem filtra edital só pela raiz do CNPJ as conta como do Estado."""
     if not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'pncp_certame_datas'").fetchone():
         return {}
-    esfera = {}
-    for (u,) in con.execute("SELECT DISTINCT unidade FROM pncp_certame_datas WHERE certame LIKE '42498600%' AND unidade IS NOT NULL"):
-        esfera[u] = classificar_esfera({"orgao_cnpj": "42498600000171", "unidade_nome": u}, {})
-    return {c: esfera[u] for c, u in con.execute("SELECT certame, unidade FROM pncp_certame_datas WHERE certame LIKE '42498600%' "
-                                                 "AND unidade IS NOT NULL") if esfera[u] in ("prefeitura", "municipios")}
+    from compliance_agent.collectors.pncp import CNPJ_ESTADO_RJ
+    from compliance_agent.esfera_orgao import RAIZ_ESTADO_RJ
+    esfera, do_cnpj = {}, (RAIZ_ESTADO_RJ + "%",)
+    for (u,) in con.execute("SELECT DISTINCT unidade FROM pncp_certame_datas WHERE certame LIKE ? AND unidade IS NOT NULL", do_cnpj):
+        esfera[u] = classificar_esfera({"orgao_cnpj": CNPJ_ESTADO_RJ, "unidade_nome": u}, {})
+    return {c: esfera[u] for c, u in con.execute("SELECT certame, unidade FROM pncp_certame_datas WHERE certame LIKE ? "
+                                                 "AND unidade IS NOT NULL", do_cnpj) if esfera[u] in ("prefeitura", "municipios")}
 
 
 def certames_da_esfera(con, esfera: str | None) -> set | None:

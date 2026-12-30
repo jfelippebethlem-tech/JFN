@@ -85,6 +85,33 @@ CASOS = {
     "idoneidade_financeira": ("Habilitação: atestado de idoneidade financeira.", "Habilitação: balanço patrimonial."),
     "retencao_por_irregularidade_fiscal": (
         "O pagamento ficará suspenso até a prova de regularidade fiscal.", "O pagamento não será retido por falta de regularidade fiscal."),
+    "carona_sem_justificativa": (
+        "Órgãos não participantes poderão aderir à ata.", "Órgãos não participantes poderão aderir à ata, com a justificativa do estudo técnico."),
+    "certidao_do_contador": (
+        "Habilitação: certidão de regularidade profissional do contador.", "Habilitação: balanço assinado por contador."),
+    "debito_trabalhista_do_socio": (
+        "Habilitação: CNDT da empresa e de seu sócio majoritário.", "Habilitação: CNDT da empresa."),
+    "infracao_trabalhista": (
+        "Habilitação: certidão negativa de infrações trabalhistas.", "Habilitação: certidão negativa de débitos trabalhistas."),
+    "registro_cadastral_obrigatorio": (
+        "Habilitação: apresentar certificado de registro cadastral.", "Habilitação: documentos, que o certificado de registro cadastral poderá substituir."),
+    "qualidade_de_software": ("Habilitação técnica: certificado CMMI nível 3.", "A contratada seguirá práticas do CMMI."),
+    "visita_coletiva": (
+        "Os licitantes farão visita técnica coletiva no dia 10.", "Os licitantes agendarão a visita técnica em qualquer dia útil."),
+    "distancia_da_oficina": (
+        "Manutenção de veículos. A oficina ficará a uma distância máxima de 20 km.",
+        "Manutenção de veículos. A oficina ficará a uma distância máxima de 20 km, tendo em vista o custo do deslocamento."),
+    "so_vinculo_empregaticio": (
+        "Qualificação técnica: comprovar vínculo empregatício do engenheiro.",
+        "Qualificação técnica: comprovar vínculo empregatício do engenheiro. Vale também contrato de prestação de serviço."),
+    "indice_contabil_fora_do_usual": (
+        "Habilitação: índice de liquidez geral igual ou superior a 1,5.", "Habilitação: índice de liquidez geral igual ou superior a 1,0."),
+    "assistencia_tecnica_local": (
+        "Habilitação: declarar que possui assistência técnica no Rio de Janeiro.", "A contratada deve possuir assistência técnica no Rio de Janeiro."),
+    "mais_de_um_conselho": (
+        "Habilitação: registro da empresa no CREA e no CRA.", "Habilitação: registro da empresa no CREA ou no CAU."),
+    "visto_no_conselho_local": (
+        "Habilitação: registro no CREA, com visto do CREA-RJ.", "Habilitação: registro no CREA; o visto do CREA-RJ é para a assinatura do contrato."),
 }
 
 
@@ -156,3 +183,18 @@ def test_cada_julgado_confere_na_base_oficial():
         datas = {d for (d,) in con.execute("SELECT data_sessao FROM tcu_acordao_existencia WHERE numero = ? AND ano = ? AND colegiado LIKE 'Plen%'",
                                            (numero, ano))}
         assert "/".join(reversed(j.data.split("-"))) in datas, (j, datas)
+
+
+@pytest.mark.parametrize("regra, trecho", [
+    ("visto_no_conselho_local", "Habilitação: sediado em outro Estado, será necessário o visto do CREA-RJ/CAU-RJ apenas no momento da contratação."),
+    ("visto_no_conselho_local", "Habilitação: registro no CREA, apresentando o Visto do Conselho Regional respectivo, conforme áreas prevista no Contrato."),
+    ("visto_no_conselho_local", "Habilitação: registro no CREA (visto no CREA-RJ na contratação, se sediado em outro estado)."),
+    ("infracao_trabalhista", "Habilitação: os interessados poderão optar por apresentar a certidão negativa de ilícitos trabalhistas em vez da declaração."),
+    ("qualidade_de_software", "Qualificação técnica: quantitativos pelo consumo médio mensal (CMM)."),
+    ("visita_coletiva", "O licitante levará o Atestado de Visita Técnica, para assinatura conjunta com o servidor."),
+    ("so_vinculo_empregaticio", "Licitante: apresentará, no início dos serviços, a relação nominal e a comprovação do vínculo empregatício."),
+    ("certidao_do_contador", "Habilitação: croquis e boletim de perfuração de tirantes ou DHP's, caso aplicável."),
+    ("distancia_da_oficina", "Manutenção de veículos. Oficina de canteiro. Transporte para uma distância de 101 a 250km."),
+])
+def test_trechos_reais_da_terceira_leva_que_nao_acusam(regra, trecho):
+    assert regra not in {a["regra"] for a in K.cruzar(trecho, ano=2027)}
