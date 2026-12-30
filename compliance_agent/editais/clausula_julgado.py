@@ -35,6 +35,7 @@ class Regra:
     objeto: re.Pattern | None = None                        # o julgado só trata deste objeto: tem de aparecer no edital
     desmente: re.Pattern | None = None                      # outro ponto do edital diz o contrário: sai marcado, não some
     na_frase: re.Pattern | None = None                      # salva só se estiver na MESMA frase (negação, fase do contrato)
+    raro: int = 0                                           # só acusa se o grupo «tema» aparece no máximo N vezes no edital inteiro
 
 
 def _r(s: str) -> re.Pattern:
@@ -218,6 +219,15 @@ REGRAS: tuple[Regra, ...] = (
           (Julgado("22/2003-Plenário", "2003-01-22"), Julgado("2463/2019-Primeira Câmara", "2019-03-19"),
            Julgado("Lei 14.133/2021, art. 9º, I", "2021-04-01", "14.133")),
           na_frase=_r(r"subordina|m[ãa]o.de.obra")),                        # aí vale a Súmula TCU 281
+    Regra("atestado_de_outro_objeto", "Atestado de serviço que não é o contratado",      # sobra de outro edital: quem cumpre não é do ramo
+          _r(r"atestad[^;]{0,420}?(?:presta|execu[çc]|executad|executou|fornec|instala[çc]|manuten|aptid|experi[êe]ncia|loca[çc])[^;]{0,120}?"
+             r"(?P<tema>ar[- ]condicionado|climatiza[çc][ãa]o|elevadores|brigadistas|vigil[âa]ncia (?:patrimonial|armada|desarmada)|"
+             r"limpeza (?:predial|hospitalar|urbana)|f[óo]rmulas l[áa]cteas|refei[çc][õo]es|alimenta[çc][ãa]o (?:hospitalar|escolar|preparada)|"
+             r"loca[çc][ãa]o de (?:ve[íi]culos|impressoras)|medicamentos|pavimenta[çc][ãa]o|jardinagem|lavanderia|dedetiza[çc][ãa]o|controle de pragas|"
+             r"uniformes|gases medicinais|g[êe]neros aliment[íi]cios|servi[çc]os gr[áa]ficos|telefonia|teleatendimento|topografia|"
+             r"impermeabiliza[çc][ãa]o|passagens a[ée]reas|publicidade|an[áa]lises cl[íi]nicas|f[áa]brica de software)"),
+          (Julgado("Lei 14.133/2021, art. 67, II", "2021-04-01", "14.133"),
+           Julgado("Lei 13.303/2016, art. 58, II", "2016-06-30", "13.303")), raro=4),
     Regra("pregao_presencial", "Licitação presencial sem motivo no texto",
           _r(r"(?:na|sob a|adotada a) modalidade (?:de )?(?:preg[ãa]o|concorr[êe]ncia),? (?:na forma |sob a forma |em sua forma )?presencial|"
              r"(?:licita[çc][ãa]o|certame|preg[ãa]o|concorr[êe]ncia|sess[ãa]o p[úu]blica) (?:ser[áa] )(?:realizad[oa] )?(?:n[ao]|de|sob a|em) forma presencial"),
@@ -472,6 +482,13 @@ def _avaliar(r: Regra, frases: list[str], i: int) -> str:
     return ""
 
 
+def _tema_do_edital(tema: str, texto: str, maximo: int) -> bool:
+    """O tema pedido no atestado é assunto do próprio edital? Repetido, ou citado como o que se contrata, é."""
+    raiz = re.escape(tema.rstrip("s"))
+    return (len(re.findall(raiz, texto, F)) > maximo
+            or bool(re.search(r"(?:contrata[çc][ãa]o (?:de|para)|aquisi[çc][ãa]o de|registro de pre[çc]os)[^.;]{0,120}" + raiz, texto, F)))
+
+
 _VISTAS: dict[int, tuple[str, ...]] = {}
 
 
@@ -500,6 +517,8 @@ def cruzar(texto: str, *, data: str | None = None, ano: int | None = None, desca
             m = r.exige.search(f)
             trecho = f[max(0, m.start() - 350):m.end() + 550].strip()
             filtro = "texto" if no_texto else _avaliar(r, frases, i)
+            if not filtro and r.raro and _tema_do_edital(m["tema"], u, r.raro):
+                filtro = "tema"
             if not filtro:
                 out.append({"regra": r.id, "titulo": r.titulo, "trecho": trecho, "lei": lei,
                             "contraditorio": bool(r.desmente and r.desmente.search(u)), **tempo})

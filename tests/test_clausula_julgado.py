@@ -51,6 +51,9 @@ CASOS = {
     "cooperativa_barrada_pela_assinatura": (
         "Não será permitida a participação de Cooperativas, uma vez que os aditivos necessitariam, obrigatoriamente, da assinatura, e da consequente anuência de todos os cooperados.",
         "Não será permitida a participação de cooperativas, porque o serviço exige subordinação jurídica, pessoalidade e habitualidade."),
+    "atestado_de_outro_objeto": (
+        "Contratação de cortina de boca de cena. Habilitação: atestado de instalação de sistema de ar-condicionado em bem tombado.",
+        "Contratação de empresa para instalação de ar-condicionado. Habilitação: atestado de instalação de sistema de ar-condicionado."),
     "firma_reconhecida": (
         "Habilitação: procuração com firma reconhecida.", "Habilitação: a firma reconhecida só será pedida se houver dúvida sobre a assinatura."),
     "firma_no_modelo_de_declaracao": (
@@ -267,6 +270,8 @@ _LEI_LIDA_NO_PLANALTO = {                   # texto conferido em 30/12/2026; san
     "Lei 14.133/2021, art. 15, § 1º",       # «acréscimo de 10% a 30% sobre o valor exigido de licitante individual»
     "Lei 14.133/2021, art. 9º, I",          # «a) comprometam, restrinjam ou frustrem o caráter competitivo do processo licitatório»
     "Lei 14.133/2021, art. 156, § 3º",      # «nem superior a 30% (trinta por cento) do valor do contrato»
+    "Lei 14.133/2021, art. 67, II",         # «capacidade operacional na execução de serviços similares» (texto da Câmara dos Deputados)
+    "Lei 13.303/2016, art. 58, II",         # «restrita a parcelas do objeto técnica ou economicamente relevantes» (idem; sanção em 30/6/2016)
 }
 
 
@@ -367,3 +372,12 @@ def test_edital_da_prefeitura_sem_timbre_e_edital_do_estado_com_timbre():
 def test_monitores_iguais_entre_si_nao_e_marca_do_computador():
     t = "Deverão ser entregues 02 (duas) unidades de monitores, do mesmo modelo, do mesmo fabricante, para cada computador;"
     assert not [a for a in K.cruzar(t, data="2026-05-01") if "periferico_do_mesmo_fabricante" in a.values()]
+
+
+def test_atestado_de_outro_objeto_na_estatal_e_tema_repetido():
+    """CEASA 001262/2026 pede brigadista para dedetizar e segue a Lei 13.303; tema que o edital repete é assunto dele."""
+    pede = "Habilitação: atestado que comprove ter executado serviços por meio de equipe de brigadistas particulares. "
+    lei = "Este edital segue a Lei 13.303/2016. "
+    tem = [any(a["regra"] == "atestado_de_outro_objeto" for a in K.cruzar(t, ano=2026))
+           for t in (lei + "Serviço de controle de vetores. " + pede, lei + pede + "Os brigadistas usarão uniforme. " * 5)]
+    assert tem == [True, False]
