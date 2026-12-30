@@ -375,6 +375,28 @@ def test_r14_reabre_a_arvore_uma_vez_quando_so_a_publica_atendeu(pg):  # noqa: F
 
 
 @precisa_pg
+def test_r15_rele_uma_vez_o_que_a_regra_anterior_descartou(pg):  # noqa: F811
+    con, nome = pg
+    con.execute(f"SET search_path TO {nome}, public")
+    con.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS payload jsonb NOT NULL DEFAULT '{}'")
+    for col in ("tentativas int", "dono text", "prazo timestamptz", "concluido_em timestamptz", "disponivel_em timestamptz", "erro_tipo text"):
+        con.execute(f"ALTER TABLE jobs ADD COLUMN IF NOT EXISTS {col}")
+    # a: descartado e guardado · b: descartado, arquivo perdido · c: já relido e válido · d: nunca foi inválido
+    for doc, s, perfis, guardado in (("a", "1", ["invalida"], 1), ("b", "2", ["invalida"], 0), ("c", "3", ["invalida", "nativa"], 1),
+                                     ("d", "4", ["nativa"], 1)):
+        for i, perfil in enumerate(perfis):
+            con.execute("INSERT INTO transformacao(processo, doc_id, tipo, entrada_sha, saida_sha, parametros) VALUES "
+                        "('P', %s, 'texto_nativo', %s, %s, jsonb_build_object('perfil', %s::text))", (doc, s * 64, f"t{i}", perfil))
+        if guardado:
+            con.execute("INSERT INTO binario_onde(sha256, no, caminho, fonte) VALUES (%s, 'vm2', %s, 'e3')", (s * 64, f"/{s}"))
+        con.execute("INSERT INTO jobs(tipo, chave, estado, criado_em) VALUES ('texto', %s, 'feito', now())", (f"texto:P|{doc}|{s * 16}",))
+    assert TQ.reler_invalidos(con, nome) == 1
+    assert con.execute("SELECT chave FROM jobs WHERE estado = 'fila'").fetchall() == [(f"texto:P|a|{'1' * 16}",)]
+    con.execute("UPDATE jobs SET estado = 'feito'")
+    assert TQ.reler_invalidos(con, nome) == 0                                          # sem laço
+
+
+@precisa_pg
 def test_r9_o_mesmo_papel_juntado_duas_vezes_e_lido(pg):  # noqa: F811
     """30/12/2026: a cópia boa estava guardada, mas ligada a dois anexos de mesmo título, e ninguém mandava ler."""
     con, nome = pg

@@ -656,3 +656,19 @@ def test_contar_tracos_de_planta_pesada_nao_monta_os_desenhos(monkeypatch):
         pesada = doc[0]
         monkeypatch.setattr(type(pesada), "get_drawings", lambda *a, **k: pytest.fail("montou os desenhos"))
         assert T.contar_tracos(pesada) == 30
+
+
+def test_zip_juntado_que_cita_o_menu_do_sei_e_documento(tmp_path, monkeypatch):
+    """30/12/2026, 180001/002393/2026: o currículo de 260 folhas num ZIP foi descartado como «tela do SEI»."""
+    import zipfile
+
+    from compliance_agent.aplicacao.estagios import arvore as A
+    monkeypatch.setattr(A, "RAIZ", tmp_path)
+    arq = tmp_path / "013.html"
+    with zipfile.ZipFile(arq, "w") as z:
+        z.writestr("curriculo.txt", "Atividades: controle de processos; base de conhecimento; blocos de assinatura")
+    ex = T.extrair(arq)
+    assert ex["perfil"] != T.INVALIDA and "curriculo.txt" in ex["paginas"][0]["texto"]
+    tela = tmp_path / "014.html"
+    tela.write_text("<html><body>Controle de Processos<br>Iniciar Processo<br>Base de Conhecimento</body></html>")
+    assert T.extrair(tela)["perfil"] == T.INVALIDA

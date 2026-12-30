@@ -473,6 +473,10 @@ def embaralhado(texto: str) -> bool:
     return reais < (0.25 if len(ruins) > 0.1 * len(q) else 0.1) * len(q)
 
 
+# Mudou `invalido` ou `_juntado`? Mudar a data: a triagem (R15) relê sozinha, uma vez, tudo que a regra anterior descartou.
+REGRA_INVALIDO = "2026-12-30"
+
+
 def invalido(texto: str, eh_pdf: bool = False) -> str:
     """Motivo se o texto é tela de WAF ou menu do SEI (não é conteúdo de documento); '' se não. PDF juntado ao processo
     é documento mesmo quando é o print de um «página não encontrada» ou de uma tela do SEI (o servidor o juntou): nele
@@ -564,6 +568,15 @@ def _eh_pdf(arq: Path) -> bool:
         return b"%PDF-" in f.read(1024)
 
 
+def _juntado(arq: Path) -> bool:
+    """Arquivo que alguém juntou (PDF, ZIP, Office, foto, vídeo), e não página que o SEI desenha: tela de menu ou de erro só
+    chega como página. 30/12/2026, 180001/002393/2026: um ZIP de 20 MB, 260 folhas lidas, descartado como «tela do SEI»."""
+    from compliance_agent.sei import pacote as PC
+    with open(arq, "rb") as f:
+        zipado = f.read(2) == b"PK"
+    return zipado or _eh_pdf(arq) or _so_office(arq) or _eh_imagem(arq) or PC.precisa_derivar(arq)
+
+
 def _desafio(arq: Path) -> bool:
     """O arquivo guardado é a página do firewall do SEI? «Inválida»: a árvore volta a pedir a peça certa."""
     from compliance_agent.sei.pesquisa_publica import eh_desafio
@@ -612,7 +625,7 @@ def extrair(pdf: Path) -> dict:
                 paginas.append({"pagina": i + 1, "perfil": perfil, "chars": len(t.strip()),
                                 "imagem": round(fr, 4), "tracos": tr, "texto": t})
     composto = QUEBRA.join(p["texto"] for p in paginas)
-    motivo = cortado or invalido(composto, _eh_pdf(pdf)) or ("página do firewall do SEI no lugar do documento" if _desafio(pdf) else "")
+    motivo = cortado or invalido(composto, _juntado(pdf)) or ("página do firewall do SEI no lugar do documento" if _desafio(pdf) else "")
     return {**({} if aberto == pdf else {"revisao_anterior": True} if PC.REVISAO in aberto.name else {"pacote": PC.VERSAO}),
             "paginas": paginas, "perfil": perfil_documento(paginas, motivo), "invalido": motivo,
             "texto_sha": sha256_texto(composto), "chars": len(composto.strip()),

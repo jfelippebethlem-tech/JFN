@@ -41,6 +41,9 @@ Só as classes que lá se mostraram MECÂNICAS viram regra; o resto continua «s
   R14 recaptura_logada  original que veio pela via logada, perdido, com o pedido dado por atendido pela cópia pública ⇒
                      reabre a árvore UMA vez
 
+  R15 regra_nova     leitura FEITA que a regra anterior de «inválido» descartou ⇒ relida UMA vez por `texto.REGRA_INVALIDO`. 30/12/2026:
+                     a regra foi corrigida em 23/12 e os documentos reprovados por ela (propostas de 54 e 166 folhas) seguiam fora
+
   (à parte)          processo que a pesquisa pública NÃO ENCONTRA: `reconsultar_publica`, uma vez por noite e com teto, chamada
                      pela rotina `crc_pares_sei_rj` (tools/sei_rj_crc_pares --reconsultar)
 
@@ -238,6 +241,26 @@ def recapturar_logada(con, linhas, reabrir_arvore, esquema: str = "public") -> i
         con.execute("UPDATE jobs SET payload = payload || '{\"recaptura_logada\": true}'::jsonb WHERE id = ANY(%s)",
                     ([x[0] for x in presos],))
     return len(presos)
+
+
+_SQL_INVALIDO_ANTIGO = """
+UPDATE jobs j SET estado = 'fila', tentativas = 0, dono = NULL, prazo = NULL, concluido_em = NULL, disponivel_em = now(),
+       erro_tipo = 'reaberto', payload = j.payload || jsonb_build_object('regra_invalido', %(regra)s::text)
+FROM {e}.transformacao t
+WHERE t.tipo = 'texto_nativo' AND t.parametros->>'perfil' = 'invalida' AND j.tipo = 'texto' AND j.estado = 'feito'
+  AND j.chave = 'texto:' || t.processo || '|' || t.doc_id || '|' || left(t.entrada_sha, 16)
+  AND coalesce(j.payload->>'regra_invalido', '') <> %(regra)s
+  AND EXISTS (SELECT 1 FROM {e}.binario_onde b WHERE b.sha256 = t.entrada_sha)
+  AND NOT EXISTS (SELECT 1 FROM {e}.transformacao n WHERE n.processo = t.processo AND n.doc_id = t.doc_id AND n.tipo = t.tipo
+                  AND n.entrada_sha = t.entrada_sha AND n.id > t.id)"""
+
+
+def reler_invalidos(con, esquema: str = "public") -> int:
+    """R15: devolve à fila a leitura que a regra anterior descartou. Só o que está guardado; uma vez por versão da regra."""
+    from compliance_agent.aplicacao.estagios.texto import REGRA_INVALIDO
+    if not all(con.execute("SELECT to_regclass(%s)", (f"{esquema}.{t}",)).fetchone()[0] for t in ("transformacao", "binario_onde")):
+        return 0
+    return con.execute(_SQL_INVALIDO_ANTIGO.format(e=esquema), {"regra": REGRA_INVALIDO}).rowcount
 
 
 def _rotina_fora_do_yaml(linhas) -> set[int]:
@@ -471,6 +494,8 @@ def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:
         por["R9_outra_copia"] = n
     if aplicar and (n := recapturar_logada(con, [x for x in linhas if x[0] not in superadas | sem_anexo], _reabrir_arvore)):
         por["R14_recaptura_logada"] = n
+    if aplicar and (n := reler_invalidos(con)):
+        por["R15_regra_nova"] = n
     from compliance_agent.aplicacao.estagios.capturar import SEM_ANEXO
     if aplicar and regras:
         with con.transaction():
@@ -510,7 +535,7 @@ def remediar(_mundo=None, aplicar: bool = True) -> dict:
         con.close()
     return {"acao": "curado" if r["total"] else "nada",
             "motivo": f"{r['total']} job(s) da quarentena triado(s) {r['por_regra']}" if r["total"]
-            else "nenhum job da quarentena casa com R1–R14 (o resto é só por gente)"}
+            else "nenhum job da quarentena casa com R1–R15 (o resto é só por gente)"}
 
 
 def main(argv: list[str] | None = None) -> int:
