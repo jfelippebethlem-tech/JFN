@@ -92,6 +92,12 @@ CASOS = {
     "periferico_do_mesmo_fabricante": (
         "Dois monitores LED 23,8 polegadas do mesmo fabricante do computador, teclado USB.",
         "O teclado deverá ser da mesma marca do fabricante do computador, ou de outra marca desde que faça parte do portfólio."),
+    "indices_em_cada_exercicio": (
+        "Habilitação: liquidez superior a 1. Os indicadores fixados acima deverão ser atingidos em cada um dos dois últimos exercícios sociais, sob pena de inabilitação.",
+        "Habilitação: balanço dos dois últimos exercícios sociais, com índices de liquidez iguais ou superiores a 1 no último exercício."),
+    "certificado_so_acreditado_no_inmetro": (
+        "Armário: apresentar certificado de conformidade com a ABNT NBR 13.961 emitido por certificadora acreditada pelo INMETRO.",
+        "Armário: apresentar certificado de conformidade com a ABNT NBR 13.961 emitido por certificadora acreditada pelo INMETRO ou equivalente."),
     "escritorio_no_local": (
         "Habilitação: a licitante deve possuir escritório no município.", "A contratada deve possuir escritório no município."),
     "tempo_de_experiencia_do_profissional": (

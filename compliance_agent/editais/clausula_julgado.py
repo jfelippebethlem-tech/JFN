@@ -290,6 +290,13 @@ REGRAS: tuple[Regra, ...] = (
           (Julgado("1987/2014-Plenário", "2014-07-30"), Julgado("2922/2017-Segunda Câmara", "2017-03-28")),
           ressalva=_r(r"ou (?:de )?outra marca|em regime de OEM|ou (?:por ele )?homologad|ou similar|ou equivalente"),
           na_frase=_r(r"mesmo modelo")),                         # dois monitores iguais entre si (001363/2025)
+    Regra("indices_em_cada_exercicio", "Índices contábeis exigidos em cada um dos dois últimos exercícios",
+          _r(r"(?:[íi]ndices?|indicadores)[^;]{0,220}?em (?:cada um d[oe]s?|ambos os|todos os) (?:(?:2|dois) (?:\(dois\) )?)?(?:[úu]ltimos )?exerc[íi]cios"),
+          (Julgado("2418/2026-Plenário", "2026-09-09", "14.133"),), contexto=_r(r"liquidez|solv[êe]ncia|inabilita|habilita")),
+    Regra("certificado_so_acreditado_no_inmetro", "Móvel de escritório: certificado aceito só de quem é acreditado pelo Inmetro",
+          _r(r"(?:certificad|certifica[çc][ãa]o)[^;]{0,200}NBR ?13\.?96[1267][^;]{0,160}?acreditad[oa]s?[^.;]{0,20}inmetro"),       # certificação voluntária
+          (Julgado("337/2021-Plenário", "2021-02-24"),),
+          ressalva=_r(r"equivalente|reconhecimento m[úu]tuo|reconhecid[oa]s? internacional|\bILAC\b|\bIAF\b|outro meio de prova|ou relat[óo]rio de ensaio")),
     Regra("assistencia_tecnica_local", "Assistência técnica no local, na habilitação",
           _r(r"(?:possu\w+|disp\w+|comprova\w*|declara\w*)[^.;]{0,80}assist[êe]ncia t[ée]cnica[^.;]{0,80}(?:no munic[íi]pio|na cidade|no estado do rio|no rio de janeiro|regi[ãa]o metropolitana)"),
           (Julgado("1001/2026-Plenário", "2026-04-22"),), na_frase=_FASE, contexto=_r(r"habilita|licitante|proponente")),
