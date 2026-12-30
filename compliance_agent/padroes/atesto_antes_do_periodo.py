@@ -148,7 +148,7 @@ def periodos(texto: str) -> list[tuple[date | None, date, str]]:
 
 # «serviços dos meses de novembro e dezembro, notas fiscais, nº 570», «mês de Dezembro/26»: sem o ano de quatro dígitos nada era lido.
 # 30/12/2026, CEASA × Akron (SEI-020004/000083/2026, atesto de 03/12, OB de 11/12). Num nó: 624 atestos assim, 87 antes do fim do mês.
-_MES_SEM_ANO = re.compile(r"(?:servi[cç]os?|fornecimento|presta[cç][aã]o)[^.]{0,60}?m[eê]s(?:es)?\s+de\s+(?:" + C.MES + r"\s*(?:,|\be\b)\s*)*"
+_MES_SEM_ANO = re.compile(r"(?:servi[cç]os?|presta[cç][aã]o)[^.]{0,60}?m[eê]s(?:es)?\s+de\s+(?:" + C.MES + r"\s*(?:,|\be\b)\s*)*"
                           + C.MES + r"(?!\s*(?:de\s*|/\s*|a\s+|antecipad[oa]\W*)*(?:20\d{2}|" + C.MES + r"))(?:\s*/\s*(\d{2})\b(?!/))?", re.I)
 
 

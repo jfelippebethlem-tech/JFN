@@ -317,6 +317,10 @@ def test_mes_sem_ano_controles_negativos():
                       ("do mês de outubro, nota fiscal nº 10", "22/07/2026"),            # mês digitado errado
                       ("nos meses de maio a dezembro/2023, nota fiscal nº 7", "16/12/2024")):   # o ano está escrito
         assert A.avaliar_atesto(_sem_ano(corpo, em), {}) is None, corpo
+    # produto entregue é mês cumprido; período por dias já encerrado vale mais que o nome do mês (SEAP, SEI-210108/000097/2023)
+    fim = " foram executados. Documento assinado eletronicamente por Fulano, Fiscal, em {}, às 10:05, conforme horário oficial de Brasília"
+    assert A.avaliar_atesto("Atestamos o fornecimento de certificado digital, realizado no mês de março," + fim.format("27/03/2024"), {}) is None
+    assert A.avaliar_atesto("Atestamos os serviços do mês de DEZEMBRO de 01/12/2023 à 16/12/2023," + fim.format("21/12/2023"), {}) is None
 
 
 def test_nota_que_ja_fechou_o_periodo_inocenta_o_mes_sem_ano():
