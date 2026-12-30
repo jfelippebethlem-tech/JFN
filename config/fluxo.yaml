@@ -631,6 +631,19 @@ rotinas:
     nos: [itcampo]
     nota: 29/12/2026 — a base estava no retrato de maio e nenhuma rotina a renovava
     efeito: {descricao: 'base renovada ou já no mês mais novo', log_contem: '"status": "(renovada|em_dia)"'}
+  tcu_jurisprudencia:
+    estagio: E1
+    descricao: 'TCU: súmulas, jurisprudência selecionada e lista de acórdãos existentes (ano corrente e anterior); é por ela que se confere se um acórdão citado existe'
+    passos:
+    - ['{py}', -m, compliance_agent.knowledge.tcu_juris_index, indexar]
+    - ['{py}', -m, tools.tcu_indice_existencia, --recentes]
+    timeout_s: 3600
+    agenda:
+    - {cron: '40 4 * * 0'}
+    origem: [dono-29-12-dados-vencidos]
+    nos: [vm1]
+    nota: 29/12/2026 — parada desde 29/07; nenhum acórdão de agosto em diante era reconhecido
+    efeito: {descricao: 'súmulas, acórdãos e o ano corrente gravados', log_contem: '(?s)acórdãos: [1-9]\d{3,}.*gravadas'}
   backup_compliance:
     estagio: E17
     descricao: 'Backup DIÁRIO do compliance.db pela porta única (Drive + 2ª cópia grátis, hash conferido; retenção: no Drive as 7 mais novas e tudo até 30 dias, o que passa vai ao HD2 com hash conferido; 2 em cada outro remoto — armazenamento podar)'

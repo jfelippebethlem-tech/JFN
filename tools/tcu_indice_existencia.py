@@ -183,7 +183,7 @@ def _ingerir_ano_uma_vez(ano: int, con: sqlite3.Connection, *, forcar: bool = Fa
         pos = {c.strip().upper(): i for i, c in enumerate(cab)}
 
         buf, sql = [], (
-            "INSERT OR IGNORE INTO tcu_acordao_existencia"
+            f"INSERT OR {'REPLACE' if forcar else 'IGNORE'} INTO tcu_acordao_existencia"   # a situação do acórdão muda depois
             "(key,numero,ano,colegiado,tipo,titulo,ata,data_sessao,relator,situacao,processo)"
             " VALUES(?,?,?,?,?,?,?,?,?,?,?)")
         def g_de(linha):
@@ -311,7 +311,10 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover
     ap.add_argument("--conferir", help="citação, ex.: '3.243/2020-Plenário'")
     ap.add_argument("--cobertura", action="store_true")
     ap.add_argument("--forcar", action="store_true")
+    ap.add_argument("--recentes", action="store_true", help="refaz o ano corrente e o anterior (rotina semanal)")
     a = ap.parse_args(argv)
+    if a.recentes:
+        a.anos, a.forcar = f"{time.localtime().tm_year - 1}-{time.localtime().tm_year}", True
     os.nice(10)
     con = _conectar()
     try:
