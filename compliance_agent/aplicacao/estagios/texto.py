@@ -910,7 +910,8 @@ def registrar(con, processo: str, doc_id: str, sha: str, ex: dict, lateral: Path
     params = {"perfil": ex["perfil"], "paginas": [[p["pagina"], p["perfil"], p["chars"]] for p in ex["paginas"]],
               "lateral": rel, "lateral_sha": lateral_sha, "min_chars": MIN_CHARS, "fracao_imagem": FRACAO_IMAGEM,
               "min_tracos": MIN_TRACOS_VETOR,
-              "invalido": ex["invalido"] or None, "versao": VERSAO, "job": ctx.chave, "ficha": ctx.ficha}
+              "invalido": ex["invalido"] or None, "versao": VERSAO, "job": ctx.chave, "ficha": ctx.ficha,
+              "regra_invalido": REGRA_INVALIDO}
     com_texto = ex["chars"] > 0 and ex["perfil"] != INVALIDA
     with con.transaction():
         con.execute(_INS_TR_VERSAO, (processo, doc_id, TIPO_TRANSFORMACAO, sha, ex["texto_sha"], MOTOR, vm,

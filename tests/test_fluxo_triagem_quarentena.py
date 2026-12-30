@@ -392,8 +392,13 @@ def test_r15_rele_uma_vez_o_que_a_regra_anterior_descartou(pg):  # noqa: F811
         con.execute("INSERT INTO jobs(tipo, chave, estado, criado_em) VALUES ('texto', %s, 'feito', now())", (f"texto:P|{doc}|{s * 16}",))
     assert TQ.reler_invalidos(con, nome) == 1
     assert con.execute("SELECT chave FROM jobs WHERE estado = 'fila'").fetchall() == [(f"texto:P|a|{'1' * 16}",)]
+    # 30/12/2026, 180001/002393/2026: quem releu ainda estava com o código antigo, e o pedido já valia como «relido pela regra nova»
     con.execute("UPDATE jobs SET estado = 'feito'")
-    assert TQ.reler_invalidos(con, nome) == 0                                          # sem laço
+    assert TQ.reler_invalidos(con, nome) == 1
+    from compliance_agent.aplicacao.estagios.texto import REGRA_INVALIDO
+    con.execute("UPDATE jobs SET estado = 'feito'")
+    con.execute("UPDATE transformacao SET parametros = parametros || jsonb_build_object('regra_invalido', %s::text) WHERE doc_id = 'a'", (REGRA_INVALIDO,))
+    assert TQ.reler_invalidos(con, nome) == 0                                          # leu com a regra nova e continuou inválido: sem laço
 
 
 @precisa_pg

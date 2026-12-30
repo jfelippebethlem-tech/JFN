@@ -245,18 +245,19 @@ def recapturar_logada(con, linhas, reabrir_arvore, esquema: str = "public") -> i
 
 _SQL_INVALIDO_ANTIGO = """
 UPDATE jobs j SET estado = 'fila', tentativas = 0, dono = NULL, prazo = NULL, concluido_em = NULL, disponivel_em = now(),
-       erro_tipo = 'reaberto', payload = j.payload || jsonb_build_object('regra_invalido', %(regra)s::text)
+       erro_tipo = 'reaberto'
 FROM {e}.transformacao t
 WHERE t.tipo = 'texto_nativo' AND t.parametros->>'perfil' = 'invalida' AND j.tipo = 'texto' AND j.estado = 'feito'
   AND j.chave = 'texto:' || t.processo || '|' || t.doc_id || '|' || left(t.entrada_sha, 16)
-  AND coalesce(j.payload->>'regra_invalido', '') <> %(regra)s
+  AND coalesce(t.parametros->>'regra_invalido', '') <> %(regra)s
   AND EXISTS (SELECT 1 FROM {e}.binario_onde b WHERE b.sha256 = t.entrada_sha)
   AND NOT EXISTS (SELECT 1 FROM {e}.transformacao n WHERE n.processo = t.processo AND n.doc_id = t.doc_id AND n.tipo = t.tipo
                   AND n.entrada_sha = t.entrada_sha AND n.id > t.id)"""
 
 
 def reler_invalidos(con, esquema: str = "public") -> int:
-    """R15: devolve à fila a leitura que a regra anterior descartou. Só o que está guardado; uma vez por versão da regra."""
+    """R15: devolve à fila a leitura que a regra anterior descartou. Só o que está guardado. Quem lê carimba a
+    regra que usou: o nó que ainda não recebeu o código novo não encerra o assunto."""
     from compliance_agent.aplicacao.estagios.texto import REGRA_INVALIDO
     if not all(con.execute("SELECT to_regclass(%s)", (f"{esquema}.{t}",)).fetchone()[0] for t in ("transformacao", "binario_onde")):
         return 0
