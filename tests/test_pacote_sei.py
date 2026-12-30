@@ -311,3 +311,30 @@ def test_office_com_senha_diz_que_tem_senha(tmp_path):
         T.extrair(_grava(tmp_path, "s.html", cifrado))
     ex = T.extrair(_grava(tmp_path, "z.html", _zip({"medicao.xlsx": cifrado})))
     assert "protegido por senha" in "\n".join(p["texto"] for p in ex["paginas"])
+
+
+def test_pdf_sem_o_fim_e_lido_com_as_folhas_que_vieram(tmp_path, monkeypatch):
+    """30/12/2026, 080002/007867/2025: o SEI entrega o PDF cortado, sempre igual; o índice não veio, as folhas sim."""
+    import pymupdf as fitz
+
+    from compliance_agent.aplicacao.estagios import arvore as A
+    from compliance_agent.aplicacao.estagios import texto as T
+    from compliance_agent.sei import pacote as PC
+    monkeypatch.setattr(A, "RAIZ", tmp_path)
+    d = fitz.open()
+    for i in range(5):
+        d.new_page().insert_text((50, 80), f"Folha {i + 1}: nota fiscal de R$ {i + 1}.234,56 atestada pela comissão do contrato")
+    inteiro = d.tobytes()
+    corte = inteiro.rfind(b"xref", 0, inteiro.rfind(b"startxref"))
+    arq = tmp_path / "013.pdf"
+    pedaco = inteiro[:corte].replace(b"/Type/Catalog", b"/Tirado/Indic").replace(b"/Type/Pages", b"/Tirado/Lista")
+    assert pedaco != inteiro[:corte]                                      # no arquivo real o índice estava no trecho que não veio
+    arq.write_bytes(pedaco)
+    aberto = PC.documento(arq)
+    assert aberto != arq and arq.read_bytes() == pedaco, "o original é a prova: não muda"
+    ex = T.extrair(arq)
+    assert ex["perfil"] != T.INVALIDA and len(ex["paginas"]) == 6
+    assert "R$ 5.234,56" in ex["paginas"][4]["texto"] and "CORTADO NA ORIGEM" in ex["paginas"][5]["texto"]
+    assert PC.documento(arq) == aberto                                    # feito uma vez
+    arq.write_bytes(b"%PDF-1.4\n1 0 obj\n<</Type/Catalog")               # nenhuma folha: segue inválido
+    assert PC.documento(arq) == arq and T.extrair(arq)["perfil"] == T.INVALIDA

@@ -433,7 +433,49 @@ def _revisao_que_abre(arq: Path) -> Path:
             destino.parent.mkdir(parents=True, exist_ok=True)
             destino.write_bytes(corpo)
             return destino
-    return arq
+    return _sem_o_fim(arq, dados)
+
+
+_RX_OBJETO = re.compile(rb"(?<!\d)(\d+) 0 obj\b(.*?)endobj", re.S)
+_RX_PAGINA = re.compile(rb"/Type\s*/Page(?![A-Za-z])")
+
+
+def _sem_o_fim(arq: Path, dados: bytes) -> Path:
+    """PDF que o próprio SEI entrega cortado: o índice, que mora no fim, não veio, mas as folhas estão lá. 30/12/2026: três
+    anexos baixados de novo a cada captura, byte a byte iguais (1.219 e 56 folhas dentro). O índice é refeito com as folhas
+    inteiras, na ordem do arquivo, e a última folha diz que falta o resto. Sem folha inteira, devolve o próprio."""
+    if b"%%EOF" in dados[-4096:]:
+        return arq
+    import pymupdf as fitz
+    from compliance_agent.aplicacao.estagios import arvore as A
+    from compliance_agent.aplicacao.estagios.binario_onde import sha256_arquivo
+    destino = Path(A.RAIZ) / "data" / "binario_cache" / f"{VERSAO}{REVISAO}{sha256_arquivo(arq)[:32]}.pdf"
+    if destino.is_file() and destino.stat().st_size:
+        os.utime(destino)
+        return destino
+    objetos = [(int(m[1]), m[2]) for m in _RX_OBJETO.finditer(dados)]
+    paginas = list(dict.fromkeys(n for n, corpo in objetos if _RX_PAGINA.search(corpo[:4000])))
+    if not paginas:
+        return arq
+    n = max(int(x) for x in re.findall(rb"(?<!\d)(\d{1,7}) 0 obj\b", dados)) + 1
+    corpo = dados + (b"\nendstream\nendobj\n%d 0 obj\n<</Type/Pages/Count %d/Kids[%s]>>\nendobj\n%d 0 obj\n<</Type/Catalog/Pages "
+                     b"%d 0 R>>\nendobj\ntrailer\n<</Size %d/Root %d 0 R>>\nstartxref\n0\n%%%%EOF\n") % (
+        n, len(paginas), b" ".join(b"%d 0 R" % x for x in paginas), n + 1, n, n + 2, n + 1)
+    if not _abre(stream=corpo, filetype="pdf"):
+        return arq
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    with fitz.open(stream=corpo, filetype="pdf") as d:
+        _pagina_de_texto(d, ["=== ARQUIVO CORTADO NA ORIGEM ===",
+                             f"O SEI entrega este PDF sem o fim ({len(dados)} bytes). Folhas recuperadas: {len(paginas)}.",
+                             "O que vinha depois não está no arquivo: INDISPONÍVEL, não ausência."])
+        fd, tmp = tempfile.mkstemp(dir=destino.parent, suffix=".tmp")
+        os.close(fd)
+        try:
+            d.save(tmp, garbage=1, deflate=True)
+            os.replace(tmp, destino)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+    return destino
 
 
 def documento(arq: Path) -> Path:

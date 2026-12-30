@@ -309,10 +309,24 @@ SEM_ANEXO = "o órgão registrou o documento no SEI sem subir o arquivo («Docum
 _SQL_SEM_ANEXO = "(o->>'motivo' LIKE '%%não contém anexo%%' OR o->>'motivo' LIKE '%%(27 car. no frame, 0 links)%%')"
 
 
+# 30/12/2026: PDF que o SEI entrega sem o fim e do qual nenhuma folha se salva (`pacote._sem_o_fim`). Cada captura o traz igual,
+# sem versão nova e sem omitido: sem contar as capturas feitas DEPOIS da leitura que o deu por cortado, ela reprovava para sempre.
+CORTADO = "o SEI entrega o arquivo cortado, sem o fim, e nenhuma folha se salva"
+_SQL_CORTADOS = """
+SELECT t.doc_id, count(DISTINCT a.id) FROM (
+  SELECT DISTINCT ON (doc_id) doc_id, criada_em, parametros->>'invalido' AS invalido FROM {e}transformacao
+  WHERE processo = %s AND doc_id = ANY(%s) AND tipo = 'texto_nativo' ORDER BY doc_id, criada_em DESC, id DESC) t
+JOIN {e}aquisicao a ON a.fonte = %s AND a.detalhe->>'processo' = %s AND a.concluida_em > t.criada_em
+WHERE t.invalido LIKE 'PDF cortado%%' GROUP BY 1"""
+
+
 def motivos_irrecuperaveis(con, processo: str, faltando: set[str], esquema: str | None = None) -> dict[str, str]:
     """{doc_id: motivo} do que não há como obter: o SEI disse que não tem arquivo, ou faltou nas 3 tentativas de verdade."""
     if not faltando:
         return {}
+    cortados = {k: f"{CORTADO} ({n} capturas depois da leitura)" for k, n in con.execute(
+        _SQL_CORTADOS.format(e=f"{esquema}." if esquema else ""), (processo, sorted(faltando), FONTE, processo)).fetchall()
+        if n >= TENTATIVAS_IRRECUPERAVEL}
     linhas = con.execute(
         "SELECT o->>'doc_id', count(DISTINCT a.id), bool_or(" + _SQL_SEM_ANEXO + "), "
         "(array_agg(o->>'motivo' ORDER BY a.id DESC))[1] FROM " + (f"{esquema}." if esquema else "") + "aquisicao a, "
@@ -320,7 +334,7 @@ def motivos_irrecuperaveis(con, processo: str, faltando: set[str], esquema: str 
         "WHERE a.fonte = %s AND a.detalhe->>'processo' = %s AND o->>'doc_id' = ANY(%s) "
         "AND coalesce(o->>'motivo', '') NOT LIKE 'não tentado%%' GROUP BY 1",
         (FONTE, processo, sorted(faltando))).fetchall()
-    return {k: SEM_ANEXO if vazio else f"não obtido em {n} tentativas: {str(m)[:160]}"
+    return cortados | {k: SEM_ANEXO if vazio else f"não obtido em {n} tentativas: {str(m)[:160]}"
             for k, n, vazio, m in linhas if vazio or n >= TENTATIVAS_IRRECUPERAVEL}
 
 

@@ -572,7 +572,7 @@ def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) 
             {"doc_id": "*", "motivo": "sem aquisição do E3 para o processo"}])
     # A mesma regra do dono (29/11) para o que o SEI não tem como entregar: anexo que o órgão nunca subiu e documento que
     # falhou em 3 tentativas. Até 24/12/2026 um só deles segurava o processo inteiro fora da perícia, para sempre.
-    from compliance_agent.aplicacao.estagios.capturar import SEM_ANEXO, motivos_irrecuperaveis
+    from compliance_agent.aplicacao.estagios.capturar import CORTADO, SEM_ANEXO, motivos_irrecuperaveis
     com_binario = {r[0] for r in con_cap.execute(
         "SELECT DISTINCT doc_id FROM versoes WHERE processo = %s AND hash_de = 'binario'", (processo,))}
     nunca = motivos_irrecuperaveis(con_cap, processo, {d for d, _p, _t in docs} - com_binario)
@@ -581,7 +581,8 @@ def acervo_do_estagio(con_cap, processo: str, textos_lidos: dict | None = None) 
     lidos = {r[0] for r in con_cap.execute(
         "SELECT DISTINCT doc_id FROM transformacao WHERE processo = %s AND tipo IN (%s, 'ocr') "
         "AND coalesce(parametros->>'perfil', '') <> %s", (processo, T.TIPO_TRANSFORMACAO, T.INVALIDA))}
-    nunca |= {d: m for d, m in motivos_irrecuperaveis(con_cap, processo, com_binario - lidos).items() if m == SEM_ANEXO}
+    nunca |= {d: m for d, m in motivos_irrecuperaveis(con_cap, processo, com_binario - lidos).items()
+              if m == SEM_ANEXO or m.startswith(CORTADO)}
     inob += [{"doc_id": d, "titulo": t, "motivo": f"{nunca[d]} — INDISPONÍVEL, não ausência do ato"}
              for d, _p, t in docs if d in nunca]
     docs = [x for x in docs if x[0] not in nunca]

@@ -366,6 +366,24 @@ def test_sei_diz_que_nao_ha_anexo_fecha_na_primeira(pg, monkeypatch, tmp_path): 
 
 
 @precisa_pg
+def test_pdf_cortado_na_origem_para_de_ser_pedido_na_terceira_captura_igual(pg, monkeypatch, tmp_path):  # noqa: F811
+    """30/12/2026: três PDFs que o SEI entrega sem o fim; cada captura trazia os mesmos bytes e reprovava."""
+    con, nome = pg
+    nav = SEIFalso(arvore_falsa(6))
+    monkeypatch.setattr(A, "obter_navegador", lambda: nav)
+    _e2(nav, nome, 1)
+    _r, ok = _e3(nome, 1, tmp_path)
+    assert ok
+    proc, doc, sha = con.execute("SELECT processo, doc_id, sha256 FROM versoes ORDER BY doc_id LIMIT 1").fetchone()
+    con.execute("INSERT INTO transformacao(processo, doc_id, tipo, entrada_sha, saida_sha, parametros) VALUES (%s, %s, 'texto_nativo', %s, 'x', "
+                "'{\"perfil\": \"invalida\", \"invalido\": \"PDF cortado na transferência (sem o marcador de fim)\"}')", (proc, doc, sha))
+    assert C.motivos_irrecuperaveis(con, proc, {doc}) == {}
+    fechou = [_e3(nome, f, tmp_path)[1] for f in (2, 3, 4)]
+    assert fechou == [False, False, True]
+    assert C.motivos_irrecuperaveis(con, proc, {doc})[doc].startswith(C.CORTADO)
+
+
+@precisa_pg
 def test_janela_esgotada_nao_conta_como_tentativa(pg, monkeypatch, tmp_path):  # noqa: F811
     con, nome = pg
     nav = SEIFalso(arvore_falsa(6), sem_texto={4: "não tentado: janela da captura esgotada — a próxima passada retoma"})
