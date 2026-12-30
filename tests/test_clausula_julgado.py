@@ -222,3 +222,9 @@ def test_cada_julgado_confere_na_base_oficial():
 ])
 def test_trechos_reais_da_terceira_leva_que_nao_acusam(regra, trecho):
     assert regra not in {a["regra"] for a in K.cruzar(trecho, ano=2027)}
+
+
+def test_o_cabecalho_da_lista_diz_a_fase():
+    lista = " 11.3.1.1. Alvará de Funcionamento válido no município; 11.3.1.2. Licença Sanitária."
+    assert not _ids("11. Habilitação dos licitantes. 11.3.1. A licitante que se sagrar vencedora deverá apresentar para fins de assinatura de contrato:" + lista)
+    assert "alvara_na_habilitacao" in _ids("11.3. Para fins de contratação, a vencedora assina a ata. 11.3.1. Documentos de habilitação:" + lista)

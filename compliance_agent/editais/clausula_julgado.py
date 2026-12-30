@@ -319,6 +319,10 @@ def no_tempo(julgados: tuple[Julgado, ...], *, data: str | None = None, ano: int
 
 _NA_PROPOSTA = _r(r"(?:data|momento)[^.;]{0,40}(?:entrega|apresenta|abertura)[^.;]{0,30}(?:propost|sess)|para (?:fins de )?habilita")
 
+# o cabeçalho da lista diz a fase; vale o último que aparece antes da frase (001328/2026: alvará «para fins de assinatura de contrato»)
+_CABECALHO = _r(r"(?P<contrato>para fins de (?:contrata[çc][ãa]o|assinatura)|(?:sagrar|declarad[ao])[^.;:]{0,20}vencedor|no ato da (?:contrata|assinatura)|"
+                r"obriga[çc][õo]es d[ao] contratad)|habilita|qualifica[çc]")
+
 
 def _avaliar(r: Regra, frases: list[str], i: int) -> str:
     """"" = acusa; senão, o filtro que salvou a frase (serve para conferir, hipótese por hipótese, o que foi descartado)."""
@@ -327,6 +331,9 @@ def _avaliar(r: Regra, frases: list[str], i: int) -> str:
         return "relato"
     if r.contexto and not r.contexto.search(" ".join(frases[max(0, i - 8):i + 1])[-max(1500, len(f)):]):
         return "contexto"
+    cabecalhos = list(_CABECALHO.finditer(" ".join(frases[max(0, i - 5):i])))
+    if r.contexto and cabecalhos and cabecalhos[-1]["contrato"] and not _HABILITACAO.search(f):
+        return "fase"
     if r.na_frase and r.na_frase.search(_FASE.sub("", f) if _NA_PROPOSTA.search(f) else f):
         return "frase"
     if r.ressalva and not r.ressalva_no_texto and r.ressalva.search(" ".join(frases[max(0, i - 1):i + 3])[:max(1500, len(f))]):

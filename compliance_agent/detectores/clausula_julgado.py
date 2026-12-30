@@ -26,7 +26,8 @@ DETECTOR = ESCOPO = "CLAUSULA-JULGADO"
 INOCENTE = ("Motivo da exigência escrito no processo e fora do edital publicado, cláusula corrigida por errata, ou objeto que a justifica: "
             "ler o estudo técnico e os esclarecimentos nos autos.")
 # cláusula de minuta padrão ou que o julgado só condena sem motivo nos autos: sinal fraco, nunca destaque
-FRACAS = {"consorcio_vedado", "firma_no_modelo_de_declaracao", "tres_anos_em_terceirizacao", "escritorio_no_local", "carona_sem_justificativa"}
+FRACAS = {"consorcio_vedado", "firma_no_modelo_de_declaracao", "tres_anos_em_terceirizacao", "escritorio_no_local", "carona_sem_justificativa",
+          "alvara_na_habilitacao"}
 
 
 def versao() -> str:

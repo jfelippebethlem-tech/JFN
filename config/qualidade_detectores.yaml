@@ -1381,11 +1381,12 @@ detectores:
   det.ClausulaJulgado:
     modulo: compliance_agent/detectores/clausula_julgado.py
     simbolo: resultados
-    afirma: Cláusula de edital do Estado contrária a julgado do TCU cuja sessão é anterior à publicação do edital
+    afirma: Cláusula de edital do Estado contrária a julgado do TCU ou súmula do TCE-RJ cuja sessão é anterior à publicação do edital
     fonte:
     - edital_documento
     - pncp_certame_datas
     - tcu_juris.db (tcu_acordao_existencia, tcu_sumula)
+    - compliance_agent/knowledge/sumulas_tcerj.json
     grava: achados.db (achado_detector e clausula_julgado_leitura), via python -m compliance_agent.detectores.clausula_julgado --gravar
     consome:
     - página do processo (compliance_agent/acervo.py)
