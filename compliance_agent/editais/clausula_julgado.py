@@ -367,9 +367,15 @@ def lei_do_edital(texto: str) -> str:
     return k if n[k] and list(n.values()).count(n[k]) == 1 else ""
 
 
+_DO_MUNICIPIO = _r(r"Prefeitura da Cidade do Rio de Janeiro|Decreto Rio\b|\bCODESP\b|\bRGCAF\b|\bFINCON\b|"
+                   r"(?:Controladoria|Procuradoria)[- ]Geral do Munic[íi]pio|Tribunal de Contas do Munic[íi]pio|Di[áa]rio Oficial do Munic[íi]pio")
+_DO_ESTADO = _r(r"\bSIGA\b|compras\.rj\.gov|SEI-\d{6}|Procuradoria[- ]Geral do Estado|Tribunal de Contas do Estado|Di[áa]rio Oficial do Estado")
+
+
 def da_prefeitura(texto: str) -> bool:
-    """47 dos 4.387 editais publicados com o CNPJ do Estado são da Prefeitura do Rio (30/12/2026): o timbre se repete a cada página."""
-    return len(re.findall(r"PREFEITURA DA CIDADE DO RIO DE JANEIRO|Prefeitura da Cidade do Rio de Janeiro", texto or "")) >= 3
+    """Edital da Prefeitura do Rio publicado com o CNPJ do Estado: 47 de 3.928 (30/12/2026). Só o timbre perdia 21 e tirava 2 do Estado."""
+    municipio = len(_DO_MUNICIPIO.findall(texto or ""))
+    return municipio >= 3 and municipio > len(_DO_ESTADO.findall(texto))
 
 
 def no_tempo(julgados: tuple[Julgado, ...], *, data: str | None = None, ano: int | None = None, lei: str = "") -> dict:

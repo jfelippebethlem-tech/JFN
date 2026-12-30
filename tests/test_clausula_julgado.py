@@ -310,3 +310,9 @@ def test_licenca_ambiental_na_habilitacao_dois_lados():
              ini + "7.4.2 Apresentar licença ambiental, conforme Decreto Estadual nº 44.820.")                                           # 002095/2025
     tem = [any(a["regra"] == "licenca_ambiental_na_habilitacao" for a in cruzar(t, ano=2025)) for t in (acusa, *salva)]
     assert tem == [True, False, False]
+
+
+def test_edital_da_prefeitura_sem_timbre_e_edital_do_estado_com_timbre():
+    """003667/2026 (Prefeitura) não traz o timbre no texto; 001015/2026 (Estado) cita a Prefeitura e o SIGA."""
+    assert K.da_prefeitura("Conforme o RGCAF e o CODESP. Decreto Rio nº 23.445/2003. Controladoria Geral do Município.")
+    assert not K.da_prefeitura("Prefeitura da Cidade do Rio de Janeiro. " * 3 + "Pregão no SIGA. SEI-080002/002365/2025. " * 3)
