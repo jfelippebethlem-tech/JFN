@@ -430,3 +430,15 @@ def test_somatorio_vedado_le_somatoria_e_acervos():
               "Fica vedado o somatório de acervos técnicos individualizados para compor números de paradas."):
         assert [a for a in K.cruzar(t, ano=2026) if a["regra"] == "somatorio_vedado"], t
     assert not [a for a in K.cruzar("Será admitido o somatório de atestados.", ano=2026) if a["regra"] == "somatorio_vedado"]
+
+
+def test_clausula_so_no_estudo_de_outra_licitacao_sai_marcada():
+    """000213/2026: o estudo do Programa Sentinela cobre 7 licitações; a cadeira não é do pregão das câmeras."""
+    from compliance_agent.editais.clausula_julgado import _fora_do_edital
+    capa = "Edital de câmeras. Termo de Referência 122909351 SEI SEI-150001/008423/2025 / pg. 1 "
+    cadeira = "Certificado de conformidade emitido por organismo acreditado pelo INMETRO."
+    no_estudo = capa + cadeira + " Estudo Técnico Preliminar 102208790 SEI SEI-150001/006440/2025 / pg. 136 "
+    assert _fora_do_edital(no_estudo, cadeira)
+    assert _fora_do_edital(capa + cadeira + " Estudo Técnico Preliminar 102208790 SEI SEI-150001/008423/2025 / pg. 9 ", cadeira)
+    assert not _fora_do_edital(no_estudo + cadeira + " Termo de Referência 122909351 SEI SEI-150001/008423/2025 / pg. 40 ", cadeira)
+    assert not _fora_do_edital("Edital sem rodapé. " + cadeira, cadeira)

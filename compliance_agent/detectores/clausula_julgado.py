@@ -69,12 +69,13 @@ def ler(con: sqlite3.Connection, ca: sqlite3.Connection, minutos: float = 60) ->
 def texto(x: dict) -> str:
     j, trecho = x["julgado"], re.sub(r"\s+", " ", x["trecho"])[:280]
     return (f"{x['titulo']} ({j['citacao']}, {_br(j['data'])})" + (", e outro ponto do edital diz o contrário" if x["contraditorio"] else "")
+            + (", mas só no estudo preliminar ou em peça de outro processo" if x.get("fora_do_edital") else "")
             + f": «{trecho}».")
 
 
 def _fraca(x: dict) -> bool:
-    """Regra que pede leitura do processo, ou cláusula que outro ponto do mesmo edital desmente."""
-    return x["regra"] in FRACAS or bool(x.get("contraditorio"))
+    """Regra que pede leitura do processo, cláusula que outro ponto do edital desmente ou que só está em anexo de outra peça."""
+    return x["regra"] in FRACAS or bool(x.get("contraditorio") or x.get("fora_do_edital"))
 
 
 def _fonte(citacao: str) -> str:

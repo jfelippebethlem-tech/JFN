@@ -535,6 +535,26 @@ def _acionadas(frase: str) -> tuple[str, ...]:
     return _VISTAS[h]
 
 
+_RODAPE = re.compile(r"([^/]{0,60}?)\(?\d{8,9}\)? SEI SEI-([\d/]+) / pg\. ?\d+")
+
+
+def _fora_do_edital(u: str, frase: str) -> bool:
+    """A frase só aparece no estudo preliminar ou em peça de outro processo? O rodapé do SEI vem DEPOIS do texto da página.
+
+    O estudo do Programa Sentinela cobre 7 licitações, e a cadeira de uma virou achado no pregão das câmeras (000213/2026).
+    """
+    primeiro = _RODAPE.search(u)
+    if not primeiro:
+        return False
+    achou, p = False, u.find(frase)
+    while p >= 0:
+        r = _RODAPE.search(u, p)
+        if not r or (r[2] == primeiro[2] and not re.search(r"estudo t[ée]cnico preliminar", r[1], F)):
+            return False
+        achou, p = True, u.find(frase, p + 1)
+    return achou
+
+
 def cruzar(texto: str, *, data: str | None = None, ano: int | None = None, descartes: list | None = None) -> list[dict]:
     """Uma linha por regra que o texto contraria, com o trecho e o teste de data. `descartes` recebe (regra, filtro, trecho)."""
     u = re.sub(r"\s+", " ", texto or "")
@@ -547,6 +567,7 @@ def cruzar(texto: str, *, data: str | None = None, ano: int | None = None, desca
         if tempo["quando"] == "sem_julgado_da_lei" or r.id not in onde or (r.objeto and not r.objeto.search(u)):
             continue
         no_texto = bool(r.ressalva_no_texto and r.ressalva and r.ressalva.search(u))
+        reserva = None
         for i in onde[r.id]:
             f = frases[i]
             m = r.exige.search(f)
@@ -555,9 +576,17 @@ def cruzar(texto: str, *, data: str | None = None, ano: int | None = None, desca
             if not filtro and r.raro and _tema_do_edital(m["tema"], u, r.raro):
                 filtro = "tema"
             if not filtro:
-                out.append({"regra": r.id, "titulo": r.titulo, "trecho": trecho, "lei": lei,
-                            "contraditorio": bool(r.desmente and r.desmente.search(u)), **tempo})
-                break
+                fora = _fora_do_edital(u, f)
+                achado = {"regra": r.id, "titulo": r.titulo, "trecho": trecho, "lei": lei, "fora_do_edital": fora,
+                          "contraditorio": bool(r.desmente and r.desmente.search(u)), **tempo}
+                if not fora:                     # a cláusula do próprio edital vale mais que a do anexo achada antes
+                    reserva = None
+                    out.append(achado)
+                    break
+                reserva = reserva or achado
+                continue
             if descartes is not None:
                 descartes.append((r.id, filtro, trecho))
+        if reserva:
+            out.append(reserva)
     return out
