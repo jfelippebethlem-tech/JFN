@@ -111,6 +111,22 @@ CASOS = {
         "Habilitação: declarar que possui assistência técnica no Rio de Janeiro.", "A contratada deve possuir assistência técnica no Rio de Janeiro."),
     "mais_de_um_conselho": (
         "Habilitação: registro da empresa no CREA e no CRA.", "Habilitação: registro da empresa no CREA ou no CAU."),
+    "irpj_csll_no_bdi": (
+        "Composição do BDI: IRPJ 1,20 %, CSLL 1,08 %.", "Composição do BDI: ISS 5,00 %. Retenção na fonte de IRPJ 1,20 %."),
+    "inexequivel_sem_ouvir": (
+        "Lei 14.133/2021. Será desclassificada a proposta com valor inferior a 75% do orçado.",
+        "Lei 14.133/2021. Será desclassificada a proposta com valor inferior a 75% do orçado, se o licitante não demonstrar a exequibilidade."),
+    "administracao_contratada": (
+        "A contratada receberá taxa de administração de 10% sobre o custo dos serviços.",
+        "Vale-alimentação: taxa de administração sobre a despesa com cartão."),
+    "pagamento_antecipado_sem_garantia": (
+        "O pagamento será antecipado em 30%.", "O pagamento será antecipado em 30%, contra seguro-garantia de igual valor."),
+    "preco_irreajustavel_em_continuado": (
+        "Serviço contínuo de limpeza. Os preços são fixos e irreajustáveis.",
+        "Serviço contínuo de limpeza. Os preços são fixos e irreajustáveis por doze meses. Depois há reajuste pelo IPCA."),
+    "indicacao_de_terceirizado": (
+        "Mão de obra terceirizada. A empresa contratará os empregados indicados pela Secretaria.",
+        "Mão de obra terceirizada. A empresa alocará os empregados no local indicado pela Secretaria."),
     "alvara_na_habilitacao": (
         "Habilitação: alvará de localização e funcionamento.", "Habilitação: alvará de funcionamento da vigilância sanitária."),
     "copia_autenticada_em_cartorio": (
@@ -228,3 +244,14 @@ def test_o_cabecalho_da_lista_diz_a_fase():
     lista = " 11.3.1.1. Alvará de Funcionamento válido no município; 11.3.1.2. Licença Sanitária."
     assert not _ids("11. Habilitação dos licitantes. 11.3.1. A licitante que se sagrar vencedora deverá apresentar para fins de assinatura de contrato:" + lista)
     assert "alvara_na_habilitacao" in _ids("11.3. Para fins de contratação, a vencedora assina a ata. 11.3.1. Documentos de habilitação:" + lista)
+
+
+def test_pagamento_antecipado_e_proposta_barata_ignoram_o_que_nao_e_clausula():
+    """Trechos reais de 30/12/2026: verba do empregado, modelo de mercado, título solto e nota técnica abaixo do mínimo."""
+    for frase in ("O pagamento antecipado das verbas aos empregados é condição para o início dos deslocamentos.",
+                  "Entre os modelos praticados pelo mercado destaca-se o pagamento anual antecipado da apólice.",
+                  "46 antecipação de pagamento."):
+        assert "pagamento_antecipado_sem_garantia" not in _ids(frase), frase
+    assert "inexequivel_sem_ouvir" not in _ids(
+        "Lei 14.133/2021. Serão desclassificadas as licitantes cuja Nota Técnica for inferior a 70 pontos, "
+        "bem como as que obtiverem pontuação inferior a 50% do máximo.")
