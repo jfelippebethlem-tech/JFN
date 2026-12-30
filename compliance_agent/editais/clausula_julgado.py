@@ -1,0 +1,283 @@
+# -*- coding: utf-8 -*-
+"""Cláusula de edital × julgado do TCU/TCE-RJ, por código e com teste de data (dono, 30/12/2026).
+
+Cada regra diz: o que a cláusula exige, o que a salva (alternativa, justificativa, fase de contratação), qual julgado a contraria e
+desde quando. A frase é a unidade; a ressalva vale na frase e na vizinhança ou, quando `ressalva_no_texto`, no edital inteiro.
+Resultado é indício para ler, nunca acusação. Não cobre o que o E7 já mede (tetos de capital, atestado, garantia, marca).
+
+Fora de propósito: licença ambiental (247/2009 e 1010/2015, ambos do Plenário, divergem) e garantia de proposta antecipada (447/2018
+proibia pela Lei 8.666; 1128/2026 aceita pela 14.133).
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+F = re.IGNORECASE
+
+
+@dataclass(frozen=True)
+class Julgado:
+    citacao: str                 # "1955/2014-Plenário" | "Súmula TCU 283" | "Súmula TCE-RJ 1"
+    data: str                    # ISO da sessão
+    lei: str = ""                # "14.133" quando o julgado só vale para editais dessa lei
+
+
+@dataclass(frozen=True)
+class Regra:
+    id: str
+    titulo: str
+    exige: re.Pattern
+    julgados: tuple[Julgado, ...]
+    ressalva: re.Pattern | None = None
+    ressalva_no_texto: bool = False
+    contexto: re.Pattern | None = field(default=None)       # precisa aparecer na frase ou logo antes
+    objeto: re.Pattern | None = None                        # o julgado só trata deste objeto: tem de aparecer no edital
+    desmente: re.Pattern | None = None                      # outro ponto do edital diz o contrário: sai marcado, não some
+    na_frase: re.Pattern | None = None                      # salva só se estiver na MESMA frase (negação, fase do contrato)
+
+
+def _r(s: str) -> re.Pattern:
+    return re.compile(s, F)
+
+
+_HABILITACAO = _r(r"habilita|qualifica[çc][ãa]o|licitante|proponente|documenta[çc][ãa]o exigida|entrega da proposta")
+_DEPOIS = r"vencedor|adjudicat[áa]ri|contratad[ao]\b|assinatura do contrato|execu[çc][ãa]o do contrato|fiscaliza[çc][ãa]o do contrato"
+_CONSELHO = r"(?:\b(?:CREA|CAU|CRA|CRM|CRN|COREN|CRQ|CRC|CFT)\b|conselho (?:regional|profissional|de classe)|entidade profissional)"
+_DECLARA = (r"declara[çc][ãa]o[^.;]{0,160}(?:conhec|vistoria|visita)|independentemente de vistoria|"
+            r"(?:visita|vistoria)[^.;]{0,80}(?:facultativ|n[ãa]o (?:[ée]|ser[áa]) obrigat|dispens|opcional)|"
+            r"(?:facult|opt)\w*[^.;]{0,60}(?:visita|vistoria)|n[ãa]o realiza[^.;]{0,30}(?:visita|vistoria)[^.;]{0,120}declara")
+
+_FASE = _r(_DEPOIS)
+# a frase relata o que outro documento diz (pedido de esclarecimento, impugnação, estudo): não é a cláusula
+_ALHEIO = _r(r"entendemos que|est[áa] correto o (?:nosso )?entendimento|impugnante|questiona(?:mento|-se)|coloca a (?:visita|vistoria)|"
+             r"ac[óo]rd[ãa]o (?:n[º°.]? ?)?\d|s[úu]mula (?:n[º°.]? ?)?\d|jurisprud")
+
+REGRAS: tuple[Regra, ...] = (
+    Regra("visita_obrigatoria", "Visita técnica obrigatória sem declaração no lugar",
+          _r(r"(?:visita|vistoria)[^.;]{0,90}(?:obrigat[óo]ri|condi[çc][ãa]o (?:de|para)[^.;]{0,20}(?:participa|habilita)|"
+             r"sob pena de (?:inabilita|desclassifica))"),
+          (Julgado("1955/2014-Plenário", "2014-07-23"), Julgado("2126/2016-Plenário", "2016-08-17"),
+           Julgado("138/2024-Plenário", "2024-02-07")),
+          ressalva=_r(_DECLARA),
+          na_frase=_r(r"imposs[íi]vel|invi[áa]vel|impresso|n[ãa]o (?:\w+ ){0,2}(?:obrigat|consubstancia|constitu|condi)|facultativ|agendamento|cinto de seguran|EPI\b|conv[êe]nio|ativa[çc][ãa]o|"
+                      r"laudo de vistoria|vistoria (?:final|cautelar|veicular|do im[óo]vel)|" + _DEPOIS),
+          contexto=_r(r"licita|participa|propost|interessad|concorrente"),
+          desmente=_r(r"(?:visita|vistoria)[^.;]{0,80}(?:facultativ|n[ãa]o (?:[ée]|ser[áa]) obrigat|opcional)")),
+    Regra("visita_pelo_responsavel_tecnico", "Visita só pelo responsável técnico",
+          _r(r"(?:visita|vistoria)[^.;]{0,120}(?:realizad|efetuad|feit|execut)\w*[^.;]{0,30}(?:pelo|por)[^.;]{0,25}respons[áa]vel t[ée]cnico"),
+          (Julgado("2543/2011-Plenário", "2011-09-21"), Julgado("2835/2016-Plenário", "2016-11-09")),
+          ressalva=_r(r"facultativ"),
+          na_frase=_r(r"ou (?:outro|qualquer|preposto|representante|por)|preferencialmente|" + _DEPOIS), contexto=_HABILITACAO),
+    Regra("quadro_permanente_na_proposta", "Profissional no quadro permanente já na proposta",
+          _r(r"(?:possu\w+|disp\w+)[^.;]{0,40}quadro permanente[^.;]{0,60}(?:data|momento)[^.;]{0,50}(?:propost|licita[çc][ãa]o|abertura|habilita|sess[ãa]o)|"
+             r"(?:data|momento) (?:d[ae]|prevista)[^.;]{0,50}(?:propost|licita[çc][ãa]o|abertura|habilita|sess[ãa]o)[^.;]{0,60}(?:possu|disp)\w*[^.;]{0,40}quadro permanente"),
+          (Julgado("3043/2009-Plenário", "2009-12-09"), Julgado("1084/2015-Plenário", "2015-05-06")),
+          ressalva=_r(r"liame|outros (?:instrumentos|documentos|meios)|contrato de presta[çc][ãa]o de servi[çc]o|contrata[çc][ãa]o futura|"
+                      r"independentemente de v[íi]nculo|declara[çc][ãa]o de (?:disponib|compromisso)"),
+          desmente=_r(r"(?:quadro permanente|v[íi]nculo)[^§]{0,900}(?:liame|contrato de presta[çc][ãa]o de servi[çc]o|contrata[çc][ãa]o futura|"
+                      r"declara[çc][ãa]o de (?:disponib|compromisso))|independentemente de v[íi]nculo")),
+    Regra("certidao_de_protesto", "Certidão de protesto na habilitação",
+          _r(r"certid[ãa]o\w*[^.;]{0,70}protesto"), (Julgado("1446/2015-Plenário", "2015-06-10"),), contexto=_HABILITACAO),
+    Regra("quitacao_no_conselho", "Quitação de anuidade no conselho profissional",
+          _r(r"quita[çc][ãa]o[^.;]{0,70}(?:anuidade|" + _CONSELHO + r")|" + _CONSELHO + r"[^.;]{0,60}(?:prova|certid[ãa]o|comprova\w+) de quita[çc][ãa]o"),
+          (Julgado("890/2007-Plenário", "2007-05-16"), Julgado("505/2021-Plenário", "2021-03-10"),
+           Julgado("1064/2026-Plenário", "2026-04-29", "14.133")),
+          na_frase=_FASE, contexto=_HABILITACAO),
+    Regra("quitacao_fiscal", "Certidão de quitação fiscal, em vez de regularidade",
+          _r(r"(?:certid[ãa]o|prova|comprovante) (?:negativa )?de quita[çc][ãa]o[^.;]{0,50}(?:tribut|fisca|fazend|federa|estadua|municipa|FGTS|INSS)"),
+          (Julgado("Súmula TCU 283", "2013-06-26"),), na_frase=_r(_DEPOIS + r"|positiva com efeito"), contexto=_HABILITACAO),
+    Regra("cadastro_previo", "Cadastro prévio (SICAF/SIGA) para habilitar",
+          _r(r"(?:somente|apenas|s[óo]) poder[ãa]o participar[^.;]{0,140}(?:SICAF|cadastro de fornecedores)[^.;]{0,60}|"
+             r"(?:inscri[çc][ãa]o|cadastr\w+)[^.;]{0,40}SICAF[^.;]{0,60}(?:condi[çc][ãa]o|obrigat[óo]ri|sob pena)"),
+          (Julgado("Súmula TCU 274", "2012-05-30"),), na_frase=_r(r"n[ãa]o (?:constitui|ser[áa]|tenha|implica)|ou n[ãa]o|credenciament|" + _DEPOIS)),
+    Regra("certificacao_iso", "Certificação ISO ou PBQP-H como habilitação",
+          _r(r"(?:certifica\w+|certificado)[^.;]{0,60}(?:ISO ?(?:9001|14001|45001|27001|\d{4,5})|PBQP)"),
+          (Julgado("1094/2004-Plenário", "2004-08-04"),),
+          na_frase=_r(_DEPOIS + r"|produto|equipament|laborat[óo]rio|fabrica|pontua|ou equivalente|ou similar|material"),
+          contexto=_r(r"habilita|qualifica[çc][ãa]o t[ée]cnica")),
+    Regra("vinculo_com_fabricante", "Carta, credenciamento ou parceria do fabricante na habilitação",
+          _r(r"(?:carta|declara[çc][ãa]o|credenciad\w*|autorizad\w*|parceir\w*)[^.;]{0,60}(?:do|pelo|junto ao|da) (?:pr[óo]prio )?fabricante"),
+          (Julgado("2938/2010-Plenário", "2010-11-03"), Julgado("920/2022-Plenário", "2022-04-27"),
+           Julgado("3023/2026-Plenário", "2026-11-04")),
+          na_frase=_r(_DEPOIS + r"|garantia|assist[êe]ncia|manual|cat[áa]logo|n[ãa]o ser[áa]|dispens|calibra|entrega|evitar|site do|integrad|cooperativ|rela[çc][ãa]o das empresas|exclusiv|de que (?:a solu|o produto|o equip|todo)|n[ãa]o autorizad|concorr[êe]ncia|reitera|pneus|amostra|m[ãa]o de obra"),
+          contexto=_r(r"habilita|licitante|participante|proponente")),
+    Regra("firma_reconhecida", "Firma reconhecida em cartório",
+          _r(r"firma[s]? (?:devidamente )?reconhecida|reconhecimento de firma"),
+          (Julgado("604/2015-Plenário", "2015-03-25"), Julgado("4061/2020-Plenário", "2020-12-08")),
+          ressalva=_r(r"d[úu]vida"), na_frase=_r(r"dispens|n[ãa]o (?:ser[áa]|h[áa]|[ée])|sem (?:a )?necessidade|desnecess|vedad|assinad[ao] digital|conferindo|representante\(?s?\)? legal|" + _DEPOIS), contexto=_HABILITACAO),
+    Regra("firma_no_modelo_de_declaracao", "Modelo de declaração do edital pede firma reconhecida",
+          _r(r"firmas? reconhecidas?\)? ?(?:CARIMBO|CNPJ)|assinatura[^.;]{0,60}representante[^.;]{0,30}firmas? reconhecidas?"),
+          (Julgado("604/2015-Plenário", "2015-03-25"), Julgado("4061/2020-Plenário", "2020-12-08")),
+          ressalva=_r(r"firma[^§]{0,300}(?:somente|apenas|s[óo])[^§]{0,60}d[úu]vida|(?:dispens\w*|desnecess\w*|n[ãa]o ser[áa] exigid\w*)[^.;]{0,40}(?:reconhecimento de )?firma"),
+          ressalva_no_texto=True),
+    Regra("recuperacao_judicial", "Exclusão de empresa em recuperação judicial",
+          _r(r"(?:vedad\w*|n[ãa]o poder[ãa]o|impedid\w*|n[ãa]o ser[áa] (?:admitid|permitid))[^.;]{0,260}recupera[çc][ãa]o (?:judicial|extrajudicial)"),
+          (Julgado("1201/2020-Plenário", "2020-05-13"), Julgado("1697/2023-Plenário", "2023-08-16")),
+          ressalva=_r(r"plano|homologad|acolhid|salvo|exceto|ressalvad|aptid|apta|capacidade econ|n[ãa]o ser[áa] causa"), contexto=_HABILITACAO),
+    Regra("propriedade_de_equipamento", "Propriedade ou localização prévia de equipamento ou usina",
+          _r(r"(?:comprova\w*|prova|declara[çc][ãa]o|possuir)[^.;]{0,60}(?:propriedade[^.;]{0,50}(?:equipament|m[áa]quina|ve[íi]culo|usina)|usina (?:de asfalto|pr[óo]pria))"),
+          (Julgado("608/2008-Plenário", "2008-04-09"), Julgado("3056/2013-Plenário", "2013-11-13"),
+           Julgado("1278/2023-Plenário", "2023-06-21")),
+          ressalva=_r(r"disponibilidade|compromisso|loca[çc][ãa]o|alugu|ou posse"), na_frase=_FASE, contexto=_HABILITACAO),
+    Regra("consorcio_vedado", "Consórcio vedado sem justificativa no texto publicado (procurar no processo)",
+          _r(r"(?:vedad\w*|n[ãa]o ser[áa] (?:permitid|admitid)\w*|n[ãa]o poder[ãa]o participar)[^.;]{0,120}cons[óo]rcio"),
+          (Julgado("2831/2012-Plenário", "2012-10-17"), Julgado("25/2026-Plenário", "2026-01-21", "14.133")),
+          ressalva=_r(r"cons[óo]rcio[^§]{0,900}(?:justifica|motiv|tendo em vista|uma vez que|em raz[ãa]o|considerando|complexidade|vulto)|"
+                      r"(?:justifica|motiv)\w*[^§]{0,400}cons[óo]rcio"), ressalva_no_texto=True,
+          na_frase=_r(r"mais de um|isoladamente|mesm[ao] (?:item|lote|licita)|cooperativa")),
+    Regra("atestado_da_empresa_no_crea", "Atestado da empresa registrado no CREA",
+          _r(r"atestad\w*[^.;]{0,60}(?:em nome d[ao] (?:licitante|empresa|proponente)|capacidade t[ée]cnic[ao][- ]operacional)[^.;]{0,160}(?:registrad|averbad|acervad)\w*[^.;]{0,40}(?:CREA|CAU)"),
+          (Julgado("1674/2018-Plenário", "2018-07-25"), Julgado("1542/2021-Plenário", "2021-06-30"),
+           Julgado("470/2022-Plenário", "2022-03-09")),
+          na_frase=_r(r"profissiona|respons[áa]ve(?:l|is) t[ée]cnic|\bCAO\b|acervo operacional|pontua")),
+    Regra("registro_no_cra", "Registro no Conselho de Administração",
+          _r(r"(?:registr|inscri)\w*[^.;]{0,70}(?:Conselho Regional de Administra[çc][ãa]o|\bCRA\b)"),
+          (Julgado("2475/2007-Plenário", "2007-11-21"), Julgado("284/2025-Plenário", "2025-02-12", "14.133")),
+          na_frase=_r(_DEPOIS + r"|n[ãa]o ser[áa] exig|administrador (?:respons|com)|profissional com|m[ée]dic"), contexto=_HABILITACAO,
+          objeto=_r(r"dedica[çc][ãa]o exclusiva de m[ãa]o de obra|vigil[âa]ncia (?:patrimonial|armada|desarmada)|postos? de (?:trabalho|servi[çc]o)")),
+    Regra("numero_minimo_de_atestados", "Número mínimo de atestados",
+          _r(r"(?:no m[íi]nimo|pelo menos|m[íi]nimo de) (?:0?[2-9]|dois|duas|tr[êe]s|quatro|cinco)\b(?: ?\([^)]{1,12}\))?[^.;]{0,25}atestado"),
+          (Julgado("2462/2007-Plenário", "2007-11-21"), Julgado("825/2019-Plenário", "2019-04-10"),
+           Julgado("924/2022-Plenário", "2022-04-27")), ressalva=_r(r"justifica|motiva"), na_frase=_r(r"pontua|pontos")),
+    Regra("indice_de_rentabilidade", "Índice de rentabilidade ou lucratividade exigido",
+          _r(r"(?:rentabilidade|lucratividade)[^.;]{0,50}(?:maior|superior|igual|m[íi]nim|≥|>)[^.;]{0,20}\d"),
+          (Julgado("Súmula TCU 289", "2016-02-24"),), contexto=_r(r"habilita|qualifica[çc][ãa]o|[íi]ndice")),
+    Regra("cota_de_aprendizes", "Cota de aprendizes na habilitação",
+          _r(r"(?:cota|reserva|cumpr\w*|comprova\w*)[^.;]{0,80}aprendiz"),
+          (Julgado("1802/2026-Plenário", "2026-07-08", "14.133"),), 
+          na_frase=_r(_DEPOIS + r"|n[ãa]o empreg|menor de|a partir de (?:14|quatorze)|anexo [xvil]+\b|modelo de|declara|ciente|quando (?:aplic|legal)"),
+          contexto=_r(r"habilita")),
+    # ── segunda leva (30/12/2026) ──
+    Regra("somatorio_vedado", "Proibido somar atestados",
+          _r(r"(?:vedad\w*|n[ãa]o (?:ser[áa]|ser[ãa]o|se) (?:\w+ )?(?:admit|permit|aceit)\w*|proibid\w*)[^.;]{0,60}(?:somat[óo]rio|soma)\b[^.;]{0,60}atestado|"
+             r"atestado[^.;]{0,80}(?:vedad\w*|n[ãa]o (?:ser[áa]|se) (?:admit|permit|aceit)\w*)[^.;]{0,30}(?:somat[óo]rio|soma)\b"),
+          (Julgado("1865/2012-Plenário", "2012-07-18"), Julgado("1153/2024-Plenário", "2024-06-12"), Julgado("1466/2025-Plenário", "2025-07-02")),
+          ressalva=_r(r"justifica|complexidade|tendo em vista|uma vez que")),
+    Regra("atestado_com_nota_fiscal", "Atestado só com nota fiscal ou contrato junto",
+          _r(r"atestad[^.;]{0,30}(?:capacidade|t[ée]cnic|aptid)[^.;]{0,120}(?:acompanhad\w*|juntamente|anexad\w*)[^.;]{0,60}(?:notas? fisca|contrato)"),
+          (Julgado("944/2013-Plenário", "2013-04-17"), Julgado("1385/2016-Plenário", "2016-06-01"), Julgado("2435/2021-Plenário", "2021-10-06")),
+          na_frase=_r(r"dilig[êe]ncia|poder(?:[áa]|[ãa]o)\b|pagamento|cobran[çc]a|se (?:solicitad|necess)|quando solicitad|caso|" + _DEPOIS)),
+    Regra("capital_integralizado", "Capital social integralizado",
+          _r(r"capital (?:social )?(?:m[íi]nimo )?(?:devidamente )?(?:registrado e )?integralizado"),
+          (Julgado("170/2007-Plenário", "2007-02-14"), Julgado("1101/2020-Plenário", "2020-05-06"), Julgado("610/2025-Plenário", "2025-03-19", "14.133")),
+          na_frase=_r(r"garantia|seguradora|banco|institui[çc][ãa]o financeira|" + _DEPOIS), contexto=_HABILITACAO),
+    Regra("atestado_com_limite_de_tempo", "Atestado só dos últimos anos (estatal)",
+          _r(r"atestad\w*[^.;]{0,160}(?:[úu]ltimos \S+ (?:\([^)]*\) )?(?:anos|meses)|emitid\w* h[áa] (?:no m[áa]ximo|menos))"),
+          (Julgado("2032/2020-Plenário", "2020-08-05", "13.303"),), ressalva=_r(r"justifica|motiva"), na_frase=_r(r"pontua|pontos")),
+    Regra("escritorio_no_local", "Escritório ou sede na cidade, na habilitação",
+          _r(r"(?:possu\w+|comprova\w*|dispor|disp[õo]e)[^.;]{0,60}(?:sede|filial|escrit[óo]rio|estrutura f[íi]sica)[^.;]{0,60}(?:munic[íi]pio|cidade|estado do rio|regi[ãa]o metropolitana|raio de)"),
+          (Julgado("769/2013-Plenário", "2013-04-03"),), ressalva=_r(r"justifica|motiva|tendo em vista"),
+          na_frase=_r(r"instalar|dispor[áa]|em rela[çc][ãa]o [àa] filial|certid[ãa]o|recibo|nos casos|caso |foro|" + _DEPOIS), contexto=_r(r"habilita|licitante|proponente")),
+    Regra("tempo_de_experiencia_do_profissional", "Tempo mínimo de experiência do profissional, na habilitação",
+          _r(r"(?:profissional|respons[áa]vel t[ée]cnico|engenheiro|arquiteto)[^.;]{0,120}(?:no m[íi]nimo|m[íi]nim[ao] de|pelo menos)[^.;]{0,20}anos[^.;]{0,30}(?:experi[êe]ncia|atua[çc][ãa]o|exerc[íi]cio)|"
+             r"(?:profissional|respons[áa]vel t[ée]cnico|engenheiro|arquiteto)[^.;]{0,120}experi[êe]ncia (?:m[íi]nima|comprovada)[^.;]{0,30}anos"),
+          (Julgado("727/2012-Plenário", "2012-03-28"), Julgado("134/2017-Plenário", "2017-02-01")),
+          na_frase=_r(r"pontua|pontos|" + _DEPOIS), contexto=_r(r"habilita|qualifica[çc][ãa]o t[ée]cnic")),
+    Regra("tempo_de_registro_no_conselho", "Tempo mínimo de registro da empresa no conselho",
+          _r(r"registr\w*[^.;]{0,60}" + _CONSELHO + r"[^.;]{0,60}(?:h[áa] (?:mais de|no m[íi]nimo|pelo menos)|no m[íi]nimo|m[íi]nimo de)[^.;]{0,20}(?:anos|meses)"),
+          (Julgado("469/2026-Plenário", "2026-03-04", "14.133"),), na_frase=_r(r"forma[çc][ãa]o|profissional|engenheiro civil|" + _DEPOIS), contexto=_HABILITACAO),
+    Regra("tres_anos_em_terceirizacao", "Três anos de experiência em postos de trabalho sem justificar",
+          _r(r"(?:atestad|experi[êe]ncia|comprova)\w*[^.;]{0,160}(?:m[íi]nimo de|m[íi]nim[ao]|n[ãa]o inferior a|pelo menos)[^.;]{0,20}(?:0?3|tr[êe]s) ?(?:\([^)]*\) )?anos"),
+          (Julgado("2585/2024-Plenário", "2024-12-04"),), ressalva=_r(r"justifica|motiva"), na_frase=_r(r"profissional|pontua|menor pre[çc]o|" + _DEPOIS),
+          contexto=_r(r"postos? de trabalho|terceiriza|m[ãa]o de obra")),
+    Regra("pat_na_habilitacao", "Inscrição no Programa de Alimentação do Trabalhador na habilitação",
+          _r(r"(?:inscri[çc][ãa]o|registro|cadastr\w*|comprova\w*)[^.;]{0,60}(?:Programa de Alimenta[çc][ãa]o do Trabalhador|\bPAT\b)"),
+          (Julgado("1699/2007-Plenário", "2007-08-22"),), na_frase=_FASE, contexto=_r(r"habilita|qualifica[çc][ãa]o")),
+    Regra("taxa_negativa_vedada", "Taxa de administração negativa vedada (frota)",
+          _r(r"(?:vedad\w*|n[ãa]o (?:ser[áa]|ser[ãa]o) (?:admitid|aceit|permitid)\w*)[^.;]{0,80}tax\w*[^.;]{0,40}negativ|taxa[^.;]{0,60}n[ãa]o poder[áa] ser negativa"),
+          (Julgado("1992/2025-Plenário", "2025-08-27", "14.133"),), na_frase=_r(r"aliment|refei"), contexto=_r(r"frota|ve[íi]culo|combust|manuten")),
+    Regra("amostra_de_todos", "Amostra de todos os licitantes ou junto com a proposta",
+          _r(r"(?:todos os licitantes|cada licitante|as licitantes dever[ãa]o)[^.;]{0,80}amostra|amostra\w*[^.;]{0,60}(?:juntamente|junto) com a (?:sua )?proposta"),
+          (Julgado("808/2003-Plenário", "2003-07-02"), Julgado("2933/2016-Plenário", "2016-11-16"), Julgado("2640/2019-Plenário", "2019-10-30")),
+          na_frase=_r(r"mesmo prazo|inspe[çc]|igualdade|convocad|primeir[oa]|provisoriamente|n[ãa]o ser|acompanhar|" + _DEPOIS)),
+    Regra("subcontratacao_total", "Subcontratação integral permitida",
+          _r(r"(?:permitid|admitid|autorizad)\w*[^.;]{0,30}subcontrata[çc][ãa]o (?:total|integral)|subcontrata[çc][ãa]o (?:total|integral)[^.;]{0,40}(?:permitid|admitid)"),
+          (Julgado("774/2007-Plenário", "2007-05-02"), Julgado("1334/2024-Plenário", "2024-07-03")), na_frase=_r(r"vedad|n[ãa]o |nem ")),
+    Regra("pregao_presencial", "Licitação presencial sem motivo no texto",
+          _r(r"(?:na|sob a|adotada a) modalidade (?:de )?(?:preg[ãa]o|concorr[êe]ncia),? (?:na forma |sob a forma |em sua forma )?presencial|"
+             r"(?:licita[çc][ãa]o|certame|preg[ãa]o|concorr[êe]ncia|sess[ãa]o p[úu]blica) (?:ser[áa] )(?:realizad[oa] )?(?:n[ao]|de|sob a|em) forma presencial"),
+          (Julgado("2118/2024-Plenário", "2024-10-09", "14.133"),),
+          ressalva=_r(r"presencial[^§]{0,900}(?:justifica|motiv|inviab|desvantag)|(?:justifica|motiv)\w*[^§]{0,400}presencial|(?:modalidade )?preg[ãa]o,? (?:na forma |em sua forma )?eletr[ôo]nic"),
+          ressalva_no_texto=True, na_frase=_r(r"decreto|ata de registro|\bou\b")),
+    Regra("idoneidade_financeira", "Declaração de idoneidade financeira ou bancária",
+          _r(r"(?:declara[çc][ãa]o|atestado|carta)[^.;]{0,40}idoneidade (?:financeira|banc[áa]ria)"),
+          (Julgado("2179/2011-Plenário", "2011-08-17"),), na_frase=_FASE, contexto=_HABILITACAO),
+    Regra("retencao_por_irregularidade_fiscal", "Pagamento retido por falta de regularidade fiscal",
+          _r(r"pagamento\w*[^.;]{0,80}(?:retid|suspens|sustad|bloquead)\w*[^.;]{0,120}regularidade (?:fiscal|previdenci|perante|junto|com)"),
+          (Julgado("964/2012-Plenário", "2012-04-25"),), na_frase=_r(r"n[ãa]o (?:ser|haver|poder)|vedad|trabalhista|m[ãa]o de obra")),
+)
+_FRASE = re.compile(r"(?<=[.;:])\s+(?=[A-ZÀ-Ú0-9(–•-])")
+
+
+def ano_do_edital(numero_controle: str) -> int | None:
+    m = re.search(r"/(20\d{2})$", numero_controle or "")
+    return int(m.group(1)) if m else None
+
+
+def lei_do_edital(texto: str) -> str:
+    """Lei mais citada: é a que rege. Empate ou nenhuma = "" (a verificar)."""
+    n = {k: len(re.findall(rx, texto)) for k, rx in (("14.133", r"14\.?133"), ("8.666", r"8\.?666"), ("13.303", r"13\.?303"))}
+    k = max(n, key=n.get)
+    return k if n[k] and list(n.values()).count(n[k]) == 1 else ""
+
+
+def da_prefeitura(texto: str) -> bool:
+    """47 dos 4.387 editais publicados com o CNPJ do Estado são da Prefeitura do Rio (30/12/2026): o timbre se repete a cada página."""
+    return len(re.findall(r"PREFEITURA DA CIDADE DO RIO DE JANEIRO|Prefeitura da Cidade do Rio de Janeiro", texto or "")) >= 3
+
+
+def no_tempo(julgados: tuple[Julgado, ...], *, data: str | None = None, ano: int | None = None, lei: str = "") -> dict:
+    """A orientação já existia quando a cláusula foi escrita? Vale o julgado aplicável MAIS ANTIGO; sem dia, compara o ano."""
+    uteis = sorted((j for j in julgados if not (j.lei and lei and j.lei != lei)), key=lambda j: j.data)
+    if not uteis:
+        return {"quando": "sem_julgado_da_lei", "julgado": None}
+    antes = [j for j in uteis if (j.data <= data if data else ano is not None and int(j.data[:4]) < ano)]
+    if antes:
+        return {"quando": "posterior_ao_julgado", "julgado": antes[0]}
+    if not data and ano is None:
+        return {"quando": "sem_data", "julgado": uteis[0]}
+    if not data and int(uteis[0].data[:4]) == ano:
+        return {"quando": "mesmo_ano", "julgado": uteis[0]}
+    return {"quando": "anterior_ao_julgado", "julgado": uteis[0]}        # LINDB, art. 24: vale a orientação da época
+
+
+_NA_PROPOSTA = _r(r"(?:data|momento)[^.;]{0,40}(?:entrega|apresenta|abertura)[^.;]{0,30}(?:propost|sess)|para (?:fins de )?habilita")
+
+
+def _avaliar(r: Regra, frases: list[str], i: int) -> str:
+    """"" = acusa; senão, o filtro que salvou a frase (serve para conferir, hipótese por hipótese, o que foi descartado)."""
+    f = frases[i]
+    if _ALHEIO.search(f):
+        return "relato"
+    if r.contexto and not r.contexto.search(" ".join(frases[max(0, i - 8):i + 1])[-max(1500, len(f)):]):
+        return "contexto"
+    if r.na_frase and r.na_frase.search(_FASE.sub("", f) if _NA_PROPOSTA.search(f) else f):
+        return "frase"
+    if r.ressalva and not r.ressalva_no_texto and r.ressalva.search(" ".join(frases[max(0, i - 1):i + 3])[:max(1500, len(f))]):
+        return "ressalva"
+    return ""
+
+
+def cruzar(texto: str, *, data: str | None = None, ano: int | None = None, descartes: list | None = None) -> list[dict]:
+    """Uma linha por regra que o texto contraria, com o trecho e o teste de data. `descartes` recebe (regra, filtro, trecho)."""
+    u = re.sub(r"\s+", " ", texto or "")
+    lei, frases, out = lei_do_edital(u), _FRASE.split(u), []
+    for r in REGRAS:
+        tempo = no_tempo(r.julgados, data=data, ano=ano, lei=lei)
+        if tempo["quando"] == "sem_julgado_da_lei" or not r.exige.search(u) or (r.objeto and not r.objeto.search(u)):
+            continue
+        no_texto = bool(r.ressalva_no_texto and r.ressalva and r.ressalva.search(u))
+        for i, f in enumerate(frases):
+            m = r.exige.search(f)
+            if not m:
+                continue
+            trecho = f[max(0, m.start() - 350):m.end() + 550].strip()
+            filtro = "texto" if no_texto else _avaliar(r, frases, i)
+            if not filtro:
+                out.append({"regra": r.id, "titulo": r.titulo, "trecho": trecho, "lei": lei,
+                            "contraditorio": bool(r.desmente and r.desmente.search(u)), **tempo})
+                break
+            if descartes is not None:
+                descartes.append((r.id, filtro, trecho))
+    return out

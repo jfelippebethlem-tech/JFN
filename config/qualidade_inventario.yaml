@@ -299,7 +299,7 @@ dados_painel:
   data/cache/radar_risco.json: {gerador: compliance_agent/cruzamentos_intel.py, rota: /api/intel/radar}
   data/territorio.db: {gerador: compliance_agent/territorio/cli.py, rota: /api/territorio/estado}
   data/achados.db: {gerador: compliance_agent/varredura_orgaos.py, rota: /api/detectores_achados,
-                    nota: "cria achado_detector; os detectores P7/EST/X7/EMG/EDITAL-PRAZO gravam com --gravar"}
+                    nota: "cria achado_detector; os detectores P7/EST/X7/EMG/EDITAL-PRAZO/CLAUSULA-JULGADO gravam com --gravar"}
 
 yoda:
   capacidades: {registro: capabilities.yaml}

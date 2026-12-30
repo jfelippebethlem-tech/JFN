@@ -1714,6 +1714,17 @@ rotinas:
     recursos: [cpu_pesado]
     nos: [vm1]
     efeito: {descricao: 'os três sinais foram gravados em achados.db (achado_detector), com a contagem de cada um', log_contem: 'emergencia_e_prazo: gravados \{"EMG-RECONTRATADA": [0-9]+, "EMG-ESPEROU": [0-9]+, "EDITAL-PRAZO": [0-9]+\}'}
+  detector_clausula_julgado:
+    estagio: E10
+    descricao: Cláusula de edital do Estado contrária a julgado do TCU que já existia na publicação (33 regras por código, sem IA)
+    comando: ['{py}', -m, compliance_agent.detectores.clausula_julgado, --gravar, --minutos, '60']
+    nota: 'dono 30/12/2026: «vamos criar o maximo de deterministicas». Relê só edital novo ou quando a regra muda; a primeira passada tem 4.387 editais.'
+    timeout_s: 5400
+    agenda:
+    - {cron: 10 4 * * *}
+    recursos: [cpu_pesado]
+    nos: [vm1]
+    efeito: {descricao: 'a leitura e a contagem de processos foram gravadas em achados.db (achado_detector)', log_contem: 'clausula_julgado: gravados \{"lidos": [0-9]+.*"processos": [1-9][0-9]*'}
   detector_est_valor_contratual:
     estagio: E10
     descricao: Detector EST valor contratual

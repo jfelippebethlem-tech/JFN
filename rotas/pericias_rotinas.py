@@ -33,6 +33,7 @@ DETECTORES_AGENDADOS = {
     "EMG-RECONTRATADA": "domingo, 07h35: mesma empresa recontratada por emergência",
     "EMG-ESPEROU": "domingo, 07h35: contrato emergencial 90 dias ou mais depois do ano de abertura",
     "EDITAL-PRAZO": "domingo, 07h35: edital com menos dias úteis do que a lei pede",
+    "CLAUSULA-JULGADO": "todo dia, 04h10: cláusula de edital do Estado contrária a julgado do TCU anterior a ela",
 }
 
 

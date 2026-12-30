@@ -1,0 +1,46 @@
+# -*- coding: utf-8 -*-
+"""Gravação da cláusula × julgado: só a posterior ao julgado vira achado, a Prefeitura fica fora e a releitura é só do que mudou."""
+from __future__ import annotations
+
+import json
+import sqlite3
+
+from compliance_agent import varredura_orgaos as VO
+from compliance_agent.detectores import clausula_julgado as D
+
+LEI = " Lei 14.133/2021. " + "Condições gerais do edital. " * 90
+VISITA = "Da licitação. A vistoria do local é obrigatória para os licitantes."
+P = "42498600000171-1-"
+
+
+def _bases(tmp_path):
+    con = sqlite3.connect(tmp_path / "c.db")
+    con.execute("CREATE TABLE edital_documento (numero_controle_pncp TEXT, orgao_cnpj TEXT, objeto TEXT, valor_estimado REAL, texto TEXT)")
+    con.execute("CREATE TABLE pncp_certame_datas (certame TEXT, processo TEXT, unidade TEXT, data_publicacao TEXT)")
+    linhas = {"000001/2026": VISITA, "000002/2026": "Da licitação. A vistoria não é obrigatória.",
+              "000003/2026": "Habilitação: comprovação da cota de aprendizes.", "000004/2026": "Habilitação: comprovação da cota de aprendizes.",
+              "000005/2026": "PREFEITURA DA CIDADE DO RIO DE JANEIRO " * 3 + VISITA}
+    for i, (n, t) in enumerate(linhas.items(), 1):
+        con.execute("INSERT INTO edital_documento VALUES (?, '42498600000171', 'obj', 1000, ?)", (P + n, t + LEI))
+        con.execute("INSERT INTO pncp_certame_datas VALUES (?, ?, 'UERJ', ?)", (P + n, f"SEI-260007/00000{i}/2026", "2026-05-02" if i != 4 else "2026-08-01"))
+    con.commit()
+    return con, VO.abrir_achados(str(tmp_path / "a.db"))
+
+
+def test_so_a_clausula_posterior_ao_julgado_vira_achado(tmp_path):
+    con, ca = _bases(tmp_path)
+    n = D.gravar(con, ca)
+    assert (n["lidos"], n["faltam"], n["processos"], n["destaque"]) == (5, 0, 2, 2)
+    linhas = {p: (json.loads(v)["regras"], m) for p, v, m in ca.execute("SELECT processo, valores, motivo FROM achado_detector")}
+    assert set(linhas) == {"SEI-260007/000001/2026", "SEI-260007/000004/2026"}          # aprendizes: julgado de 08/07/2026
+    assert linhas["SEI-260007/000001/2026"][0] == ["visita_obrigatoria"] and "23/07/2014" in linhas["SEI-260007/000001/2026"][1]
+
+
+def test_rele_so_o_que_mudou_e_rebaixa_o_que_caiu(tmp_path):
+    con, ca = _bases(tmp_path)
+    D.gravar(con, ca)
+    assert D.gravar(con, ca)["lidos"] == 0
+    con.execute("UPDATE edital_documento SET texto = ? WHERE numero_controle_pncp = ?", ("Errata: visita facultativa." + LEI, P + "000001/2026"))
+    n = D.gravar(con, ca)
+    assert (n["lidos"], n["cairam"], n["processos"]) == (1, 1, 1)
+    assert ca.execute("SELECT status FROM achado_detector WHERE processo = 'SEI-260007/000001/2026'").fetchone()[0] == "descartado"

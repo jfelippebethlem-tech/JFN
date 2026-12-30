@@ -1,0 +1,158 @@
+# -*- coding: utf-8 -*-
+"""Cláusula × julgado (30/12/2026): cada regra tem um texto que acusa e um que não acusa; cada julgado confere na base do TCU."""
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from compliance_agent.editais import clausula_julgado as K
+
+LEI = " Este edital segue a Lei 14.133/2021."
+CASOS = {
+    "visita_obrigatoria": (
+        "Da licitação. A vistoria do local é obrigatória para os licitantes.",
+        "Da licitação. A vistoria não é obrigatória. O licitante pode apresentar declaração de que conhece o local."),
+    "visita_pelo_responsavel_tecnico": (
+        "Habilitação do licitante. A visita deverá ser realizada pelo responsável técnico da empresa.",
+        "Habilitação do licitante. A visita deverá ser realizada pelo responsável técnico ou outro preposto."),
+    "quadro_permanente_na_proposta": (
+        "A licitante deverá possuir em seu quadro permanente, na data prevista para entrega da proposta, engenheiro civil.",
+        "A licitante deverá possuir em seu quadro permanente, na data da proposta, engenheiro. O vínculo se prova por outros instrumentos."),
+    "certidao_de_protesto": ("Habilitação: certidão negativa de protesto de títulos.", "Habilitação: certidão negativa de falência."),
+    "quitacao_no_conselho": (
+        "Qualificação técnica: certidão de registro e quitação da licitante no CREA.",
+        "A contratada apresentará quitação da ART no CREA durante a execução do contrato."),
+    "quitacao_fiscal": (
+        "Habilitação fiscal: certidão de quitação de tributos federais.", "Habilitação fiscal: certidão de regularidade com a Fazenda Federal."),
+    "cadastro_previo": (
+        "Somente poderão participar empresas inscritas no SICAF como cadastradas.",
+        "A inscrição no SICAF não constitui condição de participação, nem é obrigatória."),
+    "certificacao_iso": (
+        "Qualificação técnica: certificado ISO 9001 da licitante.", "Qualificação técnica: atestado. O produto terá certificado ISO 9001."),
+    "vinculo_com_fabricante": (
+        "Habilitação: o licitante apresentará carta de credenciamento emitida pelo fabricante.",
+        "O licitante vencedor apresentará carta de credenciamento emitida pelo fabricante."),
+    "firma_reconhecida": (
+        "Habilitação: procuração com firma reconhecida.", "Habilitação: a firma reconhecida só será pedida se houver dúvida sobre a assinatura."),
+    "firma_no_modelo_de_declaracao": (
+        "ENTIDADE (nome da entidade com assinatura do seu representante legal com firmas reconhecidas) CARIMBO DA PESSOA JURÍDICA",
+        "ENTIDADE (nome da entidade com assinatura do seu representante legal) CARIMBO DA PESSOA JURÍDICA"),
+    "recuperacao_judicial": (
+        "Não poderão participar licitantes em recuperação judicial.",
+        "Não poderão participar licitantes em recuperação judicial, salvo com plano homologado."),
+    "propriedade_de_equipamento": (
+        "Habilitação: comprovação de propriedade dos equipamentos.", "Habilitação: declaração de disponibilidade dos equipamentos."),
+    "consorcio_vedado": (
+        "Não será permitida a participação de consórcio.",
+        "Não será permitida a participação de consórcio, tendo em vista a baixa complexidade do objeto."),
+    "atestado_da_empresa_no_crea": (
+        "Atestado em nome da licitante, devidamente registrado no CREA.", "Atestado do profissional, devidamente registrado no CREA."),
+    "registro_no_cra": (
+        "Vigilância armada. Habilitação: registro da licitante no Conselho Regional de Administração.",
+        "Consultoria. Habilitação: registro da licitante no Conselho Regional de Administração."),
+    "numero_minimo_de_atestados": ("Apresentar no mínimo 2 (dois) atestados de capacidade.", "Apresentar um ou mais atestados de capacidade."),
+    "indice_de_rentabilidade": (
+        "Qualificação econômica: índice de rentabilidade maior ou igual a 1,0.",
+        "Qualificação econômica: o índice de rentabilidade ajuda a comparar empresas."),
+    "cota_de_aprendizes": (
+        "Habilitação: comprovação da cota de aprendizes.", "Habilitação: declaração de que não emprega menor, salvo na condição de aprendiz."),
+    "somatorio_vedado": ("Não será admitido o somatório de atestados.", "Será admitido o somatório de atestados."),
+    "atestado_com_nota_fiscal": (
+        "Os atestados de capacidade técnica deverão vir acompanhados das notas fiscais.", "Em diligência, os atestados de capacidade técnica poderão ser acompanhados das notas fiscais."),
+    "capital_integralizado": ("Habilitação: capital social integralizado de 10%.", "Habilitação: capital social mínimo de 10%."),
+    "atestado_com_limite_de_tempo": (
+        "Atestado de serviço prestado nos últimos 3 (três) anos. Lei 13.303, Lei 13.303.", "Atestado de serviço prestado a qualquer tempo. Lei 13.303, Lei 13.303."),
+    "escritorio_no_local": (
+        "Habilitação: a licitante deve possuir escritório no município.", "A contratada deve possuir escritório no município."),
+    "tempo_de_experiencia_do_profissional": (
+        "Qualificação técnica: engenheiro com no mínimo 5 anos de experiência.", "Qualificação técnica: engenheiro com atestado de serviço semelhante."),
+    "tempo_de_registro_no_conselho": (
+        "Habilitação: registro no CREA há mais de 2 anos.", "Habilitação: registro no CREA em vigor."),
+    "tres_anos_em_terceirizacao": (
+        "Postos de trabalho. Comprovar experiência mínima de 3 (três) anos.",
+        "Postos de trabalho. Comprovar experiência mínima de 3 (três) anos. A justificativa está no estudo técnico."),
+    "pat_na_habilitacao": (
+        "Habilitação: comprovante de inscrição no PAT.", "Habilitação: atestado. A contratada fará a inscrição no PAT."),
+    "taxa_negativa_vedada": (
+        "Gestão de frota. Não será admitida taxa de administração negativa.", "Gestão de frota. Será admitida taxa de administração negativa."),
+    "amostra_de_todos": (
+        "A amostra será entregue juntamente com a proposta.", "O licitante classificado em primeiro lugar entregará a amostra."),
+    "subcontratacao_total": ("É permitida a subcontratação total do objeto.", "Não é permitida a subcontratação total do objeto."),
+    "pregao_presencial": (
+        "Licitação na modalidade pregão presencial.", "Licitação na modalidade pregão presencial. Justificativa: a forma eletrônica é inviável."),
+    "idoneidade_financeira": ("Habilitação: atestado de idoneidade financeira.", "Habilitação: balanço patrimonial."),
+    "retencao_por_irregularidade_fiscal": (
+        "O pagamento ficará suspenso até a prova de regularidade fiscal.", "O pagamento não será retido por falta de regularidade fiscal."),
+}
+
+
+def _ids(texto):
+    return [a["regra"] for a in K.cruzar(texto + LEI, ano=2027)]
+
+
+def test_toda_regra_tem_caso():
+    assert {r.id for r in K.REGRAS} == set(CASOS) and len(K.REGRAS) == len(CASOS)
+
+
+@pytest.mark.parametrize("regra", list(CASOS))
+def test_regra_acusa_e_nao_acusa(regra):
+    acusa, livre = CASOS[regra]
+    assert regra in _ids(acusa)
+    assert regra not in _ids(livre)
+
+
+def test_casos_lidos_no_acervo():
+    """Trechos reais de 2025 e 2026 que a primeira versão perdeu ou acusou à toa."""
+    assert "quadro_permanente_na_proposta" in _ids("O profissional que na data da licitação a empresa LICITANTE deva possuir em seu quadro permanente.")
+    assert "quadro_permanente_na_proposta" in _ids("Possuir em seu quadro permanente, na data prevista para entrega da Proposta Técnica, jornalista. " + "X. " * 400
+                                                   + "O contrato de prestação de serviço será assinado em dez dias.")
+    assert "quitacao_no_conselho" in _ids("A empresa contratada deverá apresentar, na data prevista para a entrega da proposta, certidão de registro e quitação no CRN.")
+    assert "visita_obrigatoria" not in _ids("As licitantes poderão realizar vistoria, de forma não obrigatória, para auxiliar a proposta.")
+    assert "atestado_com_nota_fiscal" not in _ids("Documentos anexados no processo de pagamento, devidamente atestado e juntamente com os exigidos no contrato.")
+    assert "consorcio_vedado" not in _ids("As consorciadas não poderão participar da licitação isoladamente, nem por mais de um consórcio.")
+    r = K.cruzar("A visita ao local é condição básica obrigatória para os licitantes. " + "X. " * 90 + "A visita não é obrigatória, só recomendada." + LEI, ano=2026)
+    assert [a["contraditorio"] for a in r if a["regra"] == "visita_obrigatoria"] == [True]
+
+
+def test_edital_da_prefeitura_com_cnpj_do_estado():
+    timbre = "PREFEITURA DA CIDADE DO RIO DE JANEIRO Secretaria Municipal de Conservação "
+    assert K.da_prefeitura(timbre * 3) and not K.da_prefeitura("Certidão da Prefeitura da Cidade do Rio de Janeiro. Estado do Rio de Janeiro.")
+
+
+def test_tempo_vale_o_julgado_aplicavel_mais_antigo():
+    js = (K.Julgado("890/2007-Plenário", "2007-05-16"), K.Julgado("1064/2026-Plenário", "2026-04-29", "14.133"))
+    def q(**k):
+        r = K.no_tempo(js, **k)
+        return r["quando"], r["julgado"] and r["julgado"].citacao
+    assert q(ano=2025) == ("posterior_ao_julgado", "890/2007-Plenário")
+    assert q(data="2007-05-15") == ("anterior_ao_julgado", "890/2007-Plenário")
+    assert q(ano=2006) == ("anterior_ao_julgado", "890/2007-Plenário")
+    assert q(ano=2007)[0] == "mesmo_ano"
+    assert q()[0] == "sem_data"
+    so_nova = js[1:]
+    assert K.no_tempo(so_nova, ano=2027, lei="8.666") == {"quando": "sem_julgado_da_lei", "julgado": None}
+    assert K.no_tempo(so_nova, data="2026-01-10", lei="14.133")["quando"] == "anterior_ao_julgado"
+
+
+def test_ano_e_lei_saem_do_edital():
+    assert K.ano_do_edital("42498600000171-1-001262/2026") == 2026 and K.ano_do_edital("") is None
+    assert K.lei_do_edital("Lei 13.303/2016 e 13.303, cita a 14.133") == "13.303" and K.lei_do_edital("sem lei") == ""
+
+
+def test_cada_julgado_confere_na_base_oficial():
+    base = Path(__file__).resolve().parent.parent / "data" / "tcu_juris.db"
+    if not base.exists():
+        base = Path.home() / "JFN" / "data" / "tcu_juris.db"
+    if not base.exists():
+        pytest.skip("tcu_juris.db só existe na VM-1")
+    con = sqlite3.connect(f"file:{base}?mode=ro", uri=True)
+    for j in {j for r in K.REGRAS for j in r.julgados}:
+        if j.citacao.startswith("Súmula TCU"):
+            assert con.execute("SELECT 1 FROM tcu_sumula WHERE numero = ? AND vigente = 'true'", (j.citacao.split()[-1],)).fetchone(), j
+            continue
+        numero, ano = j.citacao.split("-")[0].split("/")
+        datas = {d for (d,) in con.execute("SELECT data_sessao FROM tcu_acordao_existencia WHERE numero = ? AND ano = ? AND colegiado LIKE 'Plen%'",
+                                           (numero, ano))}
+        assert "/".join(reversed(j.data.split("-"))) in datas, (j, datas)

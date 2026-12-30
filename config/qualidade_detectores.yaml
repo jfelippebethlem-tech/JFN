@@ -1378,6 +1378,37 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  det.ClausulaJulgado:
+    modulo: compliance_agent/detectores/clausula_julgado.py
+    simbolo: resultados
+    afirma: Cláusula de edital do Estado contrária a julgado do TCU cuja sessão é anterior à publicação do edital
+    fonte:
+    - edital_documento
+    - pncp_certame_datas
+    - tcu_juris.db (tcu_acordao_existencia, tcu_sumula)
+    grava: achados.db (achado_detector e clausula_julgado_leitura), via python -m compliance_agent.detectores.clausula_julgado --gravar
+    consome:
+    - página do processo (compliance_agent/acervo.py)
+    - rotas/pericias_rotinas.py (/api/detectores_achados)
+    manchete: false
+    controle_positivo: tests/test_clausula_julgado.py::test_regra_acusa_e_nao_acusa
+    controle_negativo: tests/test_clausula_julgado.py::test_casos_lidos_no_acervo
+    hipoteses_inocentes:
+    - hipotese: cláusula escrita antes do julgado (LINDB, art. 24)
+      excluida_por: compliance_agent/editais/clausula_julgado.py:no_tempo
+    - hipotese: ressalva na mesma frase, na vizinhança ou no edital
+      excluida_por: compliance_agent/editais/clausula_julgado.py:_avaliar
+    - hipotese: edital da Prefeitura publicado com o CNPJ do Estado
+      excluida_por: compliance_agent/editais/clausula_julgado.py:da_prefeitura
+    - hipotese: motivo da exigência escrito nos autos e fora do edital publicado
+      excluida_por: null
+    dominio: editais do Estado no PNCP com texto
+    fp_medida: null
+    estado: ativo
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   det.E8DesertoDirigido:
     modulo: compliance_agent/detectores/e8_deserto_dirigido.py
     simbolo: E8DesertoDirigido

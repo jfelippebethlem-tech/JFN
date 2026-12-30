@@ -560,6 +560,7 @@ def test_guarda_local_dos_handlers_de_llm_cede_so_no_escopo(monkeypatch):
 def test_um_job_da_assinatura_por_no(con, esquema_tmp, tmp_path):
     """r3: 3 jobs de LLM no mesmo nó brigavam pela trava do claude_motor (um claude por máquina), adiavam e reliam."""
     sup = _sup(esquema_tmp)
+    sup.vagas_claude = 1                        # a regra vale para o teto do nó, e a VM-1 passou a ter 3 vagas
     try:
         sup.ritmos = {"leitura_integral", "pericia_integral"}
         assert sup._bloqueio_da_reserva([]) == []

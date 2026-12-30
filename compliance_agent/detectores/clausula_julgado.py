@@ -1,0 +1,136 @@
+# -*- coding: utf-8 -*-
+"""Cláusula do edital contra julgado do TCU, por código e com data: gravação para a página do processo e o painel.
+
+As regras moram em `editais/clausula_julgado.py`; aqui se lê o edital do Estado, se compara o dia da publicação no PNCP com o dia da
+sessão do julgado e se grava em achados.db (`achado_detector`). Relê só edital novo, texto trocado ou regra mudada.
+
+    python -m compliance_agent.detectores.clausula_julgado --gravar
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sqlite3
+import time
+from collections import Counter
+from pathlib import Path
+
+from compliance_agent.detectores.base import ResultadoDetector
+from compliance_agent.detectores.emergencia_e_prazo import _br, processo_sei
+from compliance_agent.editais import clausula_julgado as K
+from compliance_agent.reporting.intel_base import reais
+
+DETECTOR = ESCOPO = "CLAUSULA-JULGADO"
+CNPJ_ESTADO = "42498600"
+INOCENTE = ("Motivo da exigência escrito no processo e fora do edital publicado, cláusula corrigida por errata, ou objeto que a justifica: "
+            "ler o estudo técnico e os esclarecimentos nos autos.")
+# cláusula de minuta padrão ou que o julgado só condena sem motivo nos autos: sinal fraco, nunca destaque
+FRACAS = {"consorcio_vedado", "firma_no_modelo_de_declaracao", "tres_anos_em_terceirizacao", "escritorio_no_local"}
+
+
+def versao() -> str:
+    return hashlib.sha256(Path(K.__file__).read_bytes()).hexdigest()[:12]
+
+
+def _schema(ca: sqlite3.Connection) -> None:
+    ca.execute("CREATE TABLE IF NOT EXISTS clausula_julgado_leitura (certame TEXT PRIMARY KEY, versao TEXT, tamanho INTEGER, data TEXT, "
+               "prefeitura INTEGER, achados TEXT, lido_em TEXT)")
+
+
+def ler(con: sqlite3.Connection, ca: sqlite3.Connection, minutos: float = 60) -> dict[str, int]:
+    """Lê os editais que faltam, do maior valor para o menor; grava um a um, e a parada retoma de onde ficou."""
+    _schema(ca)
+    v, fim, n = versao(), time.time() + minutos * 60, Counter()
+    feitos = {c: (ver, t, d) for c, ver, t, d in ca.execute("SELECT certame, versao, tamanho, data FROM clausula_julgado_leitura")}
+    datas = dict(con.execute("SELECT certame, substr(data_publicacao, 1, 10) FROM pncp_certame_datas WHERE data_publicacao IS NOT NULL"))
+    fila = [(c, t) for c, t in con.execute(
+        "SELECT numero_controle_pncp, length(texto) FROM edital_documento WHERE orgao_cnpj LIKE ? AND length(texto) > 2000 "
+        "ORDER BY valor_estimado DESC", (CNPJ_ESTADO + "%",)) if feitos.get(c) != (v, t, datas.get(c))]
+    for c, t in fila:
+        if time.time() > fim:
+            break
+        texto = con.execute("SELECT texto FROM edital_documento WHERE numero_controle_pncp = ?", (c,)).fetchone()[0]
+        pref = K.da_prefeitura(texto)
+        achados = [] if pref else K.cruzar(texto, data=datas.get(c), ano=K.ano_do_edital(c))
+        for a in achados:
+            a["julgado"] = {"citacao": a["julgado"].citacao, "data": a["julgado"].data}
+        ca.execute("INSERT OR REPLACE INTO clausula_julgado_leitura VALUES (?,?,?,?,?,?,datetime('now'))",
+                   (c, v, t, datas.get(c), int(pref), json.dumps(achados, ensure_ascii=False)))
+        ca.commit()
+        n["lidos"] += 1
+    n["faltam"] = len(fila) - n["lidos"]
+    return dict(n)
+
+
+def texto(x: dict) -> str:
+    j, trecho = x["julgado"], re.sub(r"\s+", " ", x["trecho"])[:280]
+    return (f"{x['titulo']} ({j['citacao']}, {_br(j['data'])})" + (", e outro ponto do edital diz o contrário" if x["contraditorio"] else "")
+            + f": «{trecho}».")
+
+
+def resultados(con: sqlite3.Connection, ca: sqlite3.Connection) -> list[tuple[str, ResultadoDetector]]:
+    """(unidade, resultado), um por processo. Cláusula ANTERIOR ao julgado não é achado: vale a orientação da época (LINDB, art. 24)."""
+    info = {c: (p, u, o, v) for c, p, u, o, v in con.execute(
+        "SELECT e.numero_controle_pncp, d.processo, d.unidade, e.objeto, e.valor_estimado FROM edital_documento e "
+        "LEFT JOIN pncp_certame_datas d ON d.certame = e.numero_controle_pncp WHERE e.orgao_cnpj LIKE ?", (CNPJ_ESTADO + "%",))}
+    por: dict[tuple[str, str], list[dict]] = {}
+    for c, bruto in ca.execute("SELECT certame, achados FROM clausula_julgado_leitura WHERE versao = ? AND prefeitura = 0", (versao(),)):
+        proc, uni, objeto, valor = info.get(c, (None, None, None, None))
+        for a in json.loads(bruto):
+            if a["quando"] == "posterior_ao_julgado":
+                por.setdefault((str(uni or "?"), processo_sei(proc) or str(proc or c)), []).append({**a, "certame": c, "objeto": objeto, "valor": valor})
+    out = []
+    for (uni, proc), g in por.items():
+        g.sort(key=lambda x: x["regra"] in FRACAS)
+        g = list({x["regra"]: x for x in reversed(g)}.values())[::-1]                  # o mesmo processo pode ter dois avisos
+        fortes = [x for x in g if x["regra"] not in FRACAS]
+        r = ResultadoDetector(DETECTOR, proc, score=min(0.6, 0.5 + 0.05 * (len(fortes) - 1)) if fortes else 0.3, status="confirmado",
+                              explicacao_inocente=INOCENTE, motivo_refutacao=" ".join(texto(x) for x in g[:5])
+                              + (f" Estimado: {reais(g[0]['valor'])}." if g[0]["valor"] else ""))
+        r.valores = {"n": len(g), "valor": g[0]["valor"], "destaque": bool(fortes), "regras": [x["regra"] for x in g],
+                     "certame": g[0]["certame"], "objeto": (g[0]["objeto"] or "")[:200], "lei": g[0]["lei"]}
+        for x in g:
+            r.add_evidencia(f"Edital no PNCP, certame {x['certame']}", x["trecho"][:700])
+            r.add_evidencia(f"TCU, {x['julgado']['citacao']}", f"sessão de {_br(x['julgado']['data'])}")
+        out.append((uni, r))
+    return out
+
+
+def gravar(con: sqlite3.Connection, ca: sqlite3.Connection, minutos: float = 60) -> dict[str, int]:
+    from compliance_agent.varredura_orgaos import _persistir, rebaixar_os_que_cairam
+    n = ler(con, ca, minutos)
+    rs = resultados(con, ca)
+    for uni, r in rs:
+        _persistir(ca, uni, ESCOPO, [r])
+    if rs and not n["faltam"]:                                                         # só a passada inteira diz o que caiu
+        n["cairam"] = rebaixar_os_que_cairam(ca, DETECTOR, ESCOPO, {(uni, r.processo) for uni, r in rs})
+    ca.commit()
+    return {"lidos": 0, **n, "processos": len(rs), "destaque": sum(r.valores["destaque"] for _, r in rs)}
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    from compliance_agent import emergencia_prazo
+    from compliance_agent.varredura_orgaos import abrir_achados
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--db", default=str(emergencia_prazo.DB))
+    ap.add_argument("--minutos", type=float, default=60)
+    ap.add_argument("--gravar", action="store_true", help="persiste em achados.db (achado_detector)")
+    a = ap.parse_args(argv)
+    con, ca = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True, timeout=30), abrir_achados()
+    try:
+        if a.gravar:
+            print("clausula_julgado: gravados " + json.dumps(gravar(con, ca, a.minutos), ensure_ascii=False))
+        else:
+            _schema(ca)
+            print(json.dumps(Counter(x for _, r in resultados(con, ca) for x in r.valores["regras"]), ensure_ascii=False))
+    finally:
+        con.close()
+        ca.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
