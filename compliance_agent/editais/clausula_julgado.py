@@ -243,7 +243,9 @@ REGRAS: tuple[Regra, ...] = (
           _r(r"garantia(?! (?:de proposta|adicional|complementar))[^.;%]{0,160}?(?<![\d,.])(?:1[1-9]|[2-9]\d)(?:,0+)? ?% ?(?:\([^)]{3,40}\) ?)?[^.;%]{0,20}d[oe] valor[^.;%]{0,30}contrat"),
           (Julgado("1513/2026-Plenário", "2026-06-10", "14.133"), Julgado("Lei 14.133/2021, art. 98", "2021-04-01", "14.133")),
           na_frase=_r(r"subcontrat|grande vulto|art(?:igo|\.)? ?(?:99|145)|antecipa|inexequ|multa|poder[áa] ser elevad|retomada|acr[ée]scim|supress|al[ée]m da garantia|"
-                      r"garantia[^.;]{0,30}(?:adicional|complementar)")),               # a do pagamento antecipado: Theatro, pianos (004495/2026)
+                      r"garantia[^.;]{0,30}(?:adicional|complementar)"),                # a do pagamento antecipado: Theatro, pianos (004495/2026)
+          # Santa Cabrini 000452/2025: o TR pede 50% e a minuta do contrato, 2%
+          desmente=_r(r"garantia de execu[çc][ãa]o[^.;%]{0,140}[^\d,.%](?:[1-9]|10)(?:,\d+)? ?% ?(?:\([^)]{3,40}\) ?)?[^.;%]{0,20}(?:valor|contrat)")),
     Regra("pregao_presencial", "Licitação presencial sem motivo no texto",
           _r(r"(?:na|sob a|adotada a) modalidade (?:de )?(?:preg[ãa]o|concorr[êe]ncia),? (?:na forma |sob a forma |em sua forma )?presencial|"
              r"(?:licita[çc][ãa]o|certame|preg[ãa]o|concorr[êe]ncia|sess[ãa]o p[úu]blica) (?:ser[áa] )(?:realizad[oa] )?(?:n[ao]|de|sob a|em) forma presencial"),

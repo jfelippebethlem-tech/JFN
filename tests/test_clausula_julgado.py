@@ -408,3 +408,11 @@ def test_garantia_acima_do_teto_poupa_antecipacao_grande_vulto_e_subcontratacao(
               "Em grande vulto, o percentual de garantia poderá chegar a 30% do valor inicial do contrato.",
               "Da garantia: é permitida a subcontratação parcial, até o limite de 50% (cinquenta por cento) do valor total do Contrato."):
         assert not [a for a in K.cruzar(t, ano=2026) if a["regra"] == "garantia_acima_do_teto"], t
+
+
+def test_garantia_de_50_no_tr_e_2_na_minuta_sai_como_contradicao():
+    """Santa Cabrini, SEI-210002/001766/2024."""
+    tr = "O vencedor comprovará a prestação de garantia no valor correspondente a 50% (cinquenta por cento) do valor total do contrato. "
+    minuta = "10.1 O Contrato conta com garantia de execução, nos moldes do artigo 96 da Lei nº 14.133/2021, correspondente a 2% (dois por cento) de seu valor anual."
+    sai = [next(a for a in K.cruzar(t, ano=2026) if a["regra"] == "garantia_acima_do_teto")["contraditorio"] for t in (tr, tr + minuta)]
+    assert sai == [False, True]
