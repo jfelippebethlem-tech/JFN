@@ -257,8 +257,14 @@ REGRAS: tuple[Regra, ...] = (
              r"endividamento[^.;]{0,100}(?:inferior|menor|m[áa]xim\w*|igual|≤|<)[^.;\d]{0,25}0[,.][1-4]\d?\b"),
           (Julgado("268/2003-Plenário", "2003-03-26"), Julgado("2552/2026-Plenário", "2026-09-16", "14.133")),
           ressalva=_r(r"justifica|motiva"), contexto=_r(r"habilita|qualifica[çc][ãa]o|licitante|[íi]ndice")),
+    Regra("garantia_de_proposta_depois_dos_lances", "Garantia de proposta pedida só depois dos lances, contra a orientação da PGE-RJ",
+          # a PGE mandou excluir a cláusula enquanto o SIGA não receber a garantia junto com a proposta (Ofício Circular PGE/PG15 01/2026)
+          _r(r"garantia d[ea] proposta[^§]{0,400}(?:ap[óo]s|depois d)[^.;]{0,40}(?:encerramento|fim|t[ée]rmino|fase|etapa)[^.;]{0,30}lances|"
+             r"(?:ap[óo]s|depois d)[^.;]{0,40}(?:encerramento|fim|t[ée]rmino|fase|etapa)[^.;]{0,30}lances[^.;]{0,200}garantia d[ea] proposta"),
+          (Julgado("PGE-RJ, Visto ao Parecer 317/2025/SEIOP", "2025-12-29", "14.133"),),
+          objeto=_r(r"\bSIGA\b|compras\.rj\.gov\.br")),
     Regra("galpao_pronto_na_habilitacao", "Licença ou seguro do local de execução já na habilitação",
-          # FSERJ, PE 047/26 (R$ 39 milhões): empatada no menor preço, a 1ª colocada caiu por não ter o galpão antes do contrato
+          # FSERJ, PE 047/26: a de menor lance (R$ 39.000.000,00) caiu por não ter o galpão antes do contrato; venceu a de R$ 39.998.000,00
           _r(r"(?:sede|filial|galp[ãa]o|dep[óo]sito|im[óo]vel|local)[^.;]{0,60}onde ser[ãa]o? (?:executad|prestad|realizad)[^.;]{0,220}licitante[^.;]{0,20}dever[áa] apresentar|"
              r"seguro d[eo] (?:galp[ãa]o|dep[óo]sito|armaz[ée]m)[^.;]{0,20}onde ser[ãa]o? (?:executad|prestad|realizad)"),
           (Julgado("Súmula TCU 272", "2012-05-02"), Julgado("165/2009-Plenário", "2009-02-11")),

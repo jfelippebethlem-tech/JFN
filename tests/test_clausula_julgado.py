@@ -69,6 +69,9 @@ CASOS = {
     "capital_integralizado": ("Habilitação: capital social integralizado de 10%.", "Habilitação: capital social mínimo de 10%."),
     "atestado_com_limite_de_tempo": (
         "Atestado de serviço prestado nos últimos 3 (três) anos. Lei 13.303, Lei 13.303.", "Atestado de serviço prestado a qualquer tempo. Lei 13.303, Lei 13.303."),
+    "garantia_de_proposta_depois_dos_lances": (
+        "Lei 14.133. Pregão no SIGA. Será exigida de todas as licitantes, após o encerramento da fase de lances, a prestação de garantia de proposta de 1%.",
+        "Lei 14.133. Pregão no SIGA. A garantia de proposta será apresentada com a proposta. Após o encerramento da fase de lances, haverá negociação."),
     "galpao_pronto_na_habilitacao": (
         "Em relação à sede ou filial da licitante onde serão executadas as atividades de logística, em virtude do pronto início dos serviços após a "
         "assinatura do contrato, o licitante deverá apresentar a seguinte documentação: licença sanitária.",
@@ -233,6 +236,8 @@ def test_cada_julgado_confere_na_base_oficial():
     for j in {j for r in K.REGRAS for j in r.julgados}:
         if j.citacao.startswith("Súmula TCE-RJ"):
             continue        # conferida em test_sumulas_do_tce_rj
+        if j.citacao.startswith("PGE-RJ"):
+            continue        # orientação da PGE: texto e data lidos em SEI-080002/002365/2025 (docs. 137107649 e 138085588)
         if j.citacao.startswith("Súmula TCU"):
             assert con.execute("SELECT 1 FROM tcu_sumula WHERE numero = ? AND vigente = 'true'", (j.citacao.split()[-1],)).fetchone(), j
             continue
