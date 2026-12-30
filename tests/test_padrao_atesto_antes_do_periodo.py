@@ -294,3 +294,31 @@ def test_autarquia_de_agua_e_conta_de_consumo_e_engenharia_nao():
         assert A.CREDOR_CONCESSIONARIA.search(nome), nome
     for nome in ("Hydra Engenharia E Saneamento Ltda", "MPE ENGENHARIA E SERVICOS S/A", "Alpha 3 Engenharia E Saneamento Ltda"):
         assert not A.CREDOR_CONCESSIONARIA.search(nome), nome
+
+
+# ── mês escrito sem ano (30/12/2026) ──────────────────────────────────────────
+def _sem_ano(corpo, assinado):
+    return (f"ATESTADO DE REALIZAÇÃO DOS SERVIÇOS Atestamos que os serviços {corpo} referente ao Contrato nº 009/2020 firmado entre a "
+            f"CEASA-RJ e a empresa AKRON Controle Profissional de Pragas LTDA - ME, foram executados. Documento assinado eletronicamente por "
+            f"Fulano de Tal, Chefe de Divisão, em {assinado}, às 10:05, conforme horário oficial de Brasília")
+
+
+def test_mes_sem_ano_ceasa_dezembro_atestado_no_dia_3():
+    """SEI-020004/000083/2026, atesto 148004073; a nota 570 é de 01/12/2026 e a OB, de 11/12."""
+    r = A.avaliar_atesto(_sem_ano("dos meses de novembro e dezembro, notas fiscais , nº 570", "03/12/2026"), {})
+    assert (r["fim"].isoformat(), r["folga"], r["so_o_mes"]) == ("2026-12-31", 28, True)
+    r = A.avaliar_atesto(_sem_ano("do mês de Dezembro/26, nota fiscal nº 072.258", "02/12/2026"), {})
+    assert r["folga"] == 29
+
+
+def test_mes_sem_ano_controles_negativos():
+    for corpo, em in (("do mês de julho, nota fiscal nº 350", "26/08/2026"),            # atestado depois do mês
+                      ("do mês de dezembro, nota fiscal nº 9", "05/01/2027"),            # dezembro do ano anterior
+                      ("do mês de outubro, nota fiscal nº 10", "22/07/2026"),            # mês digitado errado
+                      ("nos meses de maio a dezembro/2023, nota fiscal nº 7", "16/12/2024")):   # o ano está escrito
+        assert A.avaliar_atesto(_sem_ano(corpo, em), {}) is None, corpo
+
+
+def test_nota_que_ja_fechou_o_periodo_inocenta_o_mes_sem_ano():
+    nota = "NFS-e nº 38937 Descrição do Serviço: período de 21/10/2026 a 20/11/2026"
+    assert A.avaliar_atesto(_sem_ano("do mês de novembro, nota fiscal nº 38937", "25/11/2026"), {"145731626": nota}) is None

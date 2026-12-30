@@ -146,6 +146,24 @@ def periodos(texto: str) -> list[tuple[date | None, date, str]]:
     return [p for p in out if 2000 < p[1].year < 2100]
 
 
+# «serviços dos meses de novembro e dezembro, notas fiscais, nº 570», «mês de Dezembro/26»: sem o ano de quatro dígitos nada era lido.
+# 30/12/2026, CEASA × Akron (SEI-020004/000083/2026, atesto de 03/12, OB de 11/12). Num nó: 624 atestos assim, 87 antes do fim do mês.
+_MES_SEM_ANO = re.compile(r"(?:servi[cç]os?|fornecimento|presta[cç][aã]o)[^.]{0,60}?m[eê]s(?:es)?\s+de\s+(?:" + C.MES + r"\s*(?:,|\be\b)\s*)*"
+                          + C.MES + r"(?!\s*(?:de\s*|/\s*|a\s+|antecipad[oa]\W*)*(?:20\d{2}|" + C.MES + r"))(?:\s*/\s*(\d{2})\b(?!/))?", re.I)
+
+
+def mes_sem_ano(texto: str, assinado: date) -> list[tuple[date, date, str]]:
+    """O mês escrito sem ano, no ano mais perto da assinatura. A mais de 31 dias dela é mês digitado errado: não se lê."""
+    t = re.sub(r"\s+", " ", texto or "")
+    m = _MES_SEM_ANO.search(t)
+    if not m or _NAO_SERVICO.search(t[max(0, m.start() - 70):m.start() + 28]):
+        return []
+    mf = [C.mes_num(x) for x in re.findall(C.MES, m[0], re.I)][-1]
+    anos = [2000 + int(m.groups()[-1])] if m.groups()[-1] else [assinado.year - 1, assinado.year, assinado.year + 1]
+    fim = min((date(a, mf, calendar.monthrange(a, mf)[1]) for a in anos), key=lambda d: abs((d - assinado).days))
+    return [(fim.replace(day=1), fim, m[0])] if abs((fim - assinado).days) <= 31 else []
+
+
 def so_o_mes(trecho: str) -> bool:
     """O período saiu só do NOME do mês («serviços do mês de julho/2026»), sem dia de início e fim."""
     return not re.search(r"\d{1,2}\s*(?:/|de\s|a\s|à\s|at)", re.sub(r"20\d{2}", "", trecho), re.I)
@@ -178,7 +196,7 @@ def avaliar_atesto(texto_atesto: str, nfs: dict[str, str], pelo_numero: dict[str
     assinado = C.data_do_atesto(texto_atesto)
     if not assinado:
         return None
-    cands = [(p, "o próprio atesto") for p in periodos(texto_atesto)]
+    cands = [(p, "o próprio atesto") for p in periodos(texto_atesto) or mes_sem_ano(texto_atesto, assinado)]
     das_nfs, fechado, mercadoria = [], False, False
     for idsei, t in nfs.items():
         mercadoria = mercadoria or bool(t and _NOTA_MERCADORIA.search(t[:6000]))
