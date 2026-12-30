@@ -115,19 +115,8 @@ async def get_agent():
             default_exercicio=os.environ.get("SIAFE_EXERCICIO") or None,
         )
         await _agent.start()
-        # Login SIAFE best-effort em TODO launch fresco (boot OU relaunch após idle-reap) — gov-network only,
-        # silencioso fora da rede; o SEI faz seu próprio login por operação. Mantém o boot e o relaunch idênticos.
-        try:
-            res = await _agent._tool_login_siafe(
-                username=_agent._siafe_username, password=_agent._siafe_password,
-                cliente=_agent._siafe_cliente, exercicio=_agent._siafe_exercicio,
-            )
-            if res.get("success"):
-                print(f"[SIAFE] Login OK — {res.get('url', '')}")
-            else:
-                print("[SIAFE] Login não realizado (fora da rede do governo) — compliance funciona normalmente")
-        except Exception as e:  # noqa: BLE001 — login é best-effort; browser sobe mesmo sem ele
-            print(f"[SIAFE] Browser sem login ({e.__class__.__name__}) — compliance funciona normalmente")
+        # Sem login aqui. Até 30/12/2026 todo launch entrava no SIAFE com a conta das coletas, fora da sessão única delas: 50
+        # vezes em 29 h, uma por publicação, e cada aviso da SEFAZ medido veio 3 a 7 min depois de um reinício deste servidor.
     return _agent
 
 
@@ -175,7 +164,7 @@ async def lifespan(app: FastAPI):
     # Conexão GUARDIÃ do WAL-index. Medido em 31/07/26: em janela ociosa este processo chegava a
     # ZERO conexões abertas, outro processo fechava por último e o SQLite desvinculava -wal/-shm;
     # daí em diante o painel devolvia "database disk image is malformed" com o ARQUIVO íntegro,
-    # 7-14x por dia, e a cura era reiniciar o serviço (derrubando browser e login SIAFE junto).
+    # 7-14x por dia, e a cura era reiniciar o serviço (derrubando o browser junto).
     from compliance_agent.database.guarda_wal import segurar as _segurar_wal
     _ok_wal = _segurar_wal(Path(__file__).parent / "data" / "compliance.db")
     print(f"[guarda-wal] conexão guardiã {'ATIVA' if _ok_wal else 'AUSENTE'} — "
@@ -205,12 +194,8 @@ async def lifespan(app: FastAPI):
     except Exception as _e:  # noqa: BLE001
         print(f"[promessas] não consegui retomar ({type(_e).__name__}: {_e}) — nada foi perdido do disco")
 
-    # Tenta login no SIAFE — falha silenciosa se fora da rede do governo
-    print("\n[Servidor] Iniciando... (login SIAFE só funciona na rede do governo)")
-    try:
-        await get_agent()  # lança o browser + login SIAFE best-effort (lógica única em get_agent)
-    except Exception as e:
-        print(f"[SIAFE] Browser não iniciado ({e.__class__.__name__}) — sistema de compliance funciona normalmente")
+    # O navegador só abre quando alguém o pede (`get_agent`): o boot não toca o SIAFE.
+    print("\n[Servidor] Iniciando...")
 
     # WARMUP do motor de relatório (contorna o "cold start": 1º relatório após boot levava ~78s por DNS/TLS
     # frios às fontes externas). Aquece em background ~6s após subir, sem atrasar o startup nem o usuário.

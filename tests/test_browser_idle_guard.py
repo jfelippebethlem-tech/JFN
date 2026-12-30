@@ -17,6 +17,8 @@ import pytest
 
 import server
 
+_get_agent_original = server.get_agent          # o conftest troca o do módulo
+
 
 class _FakeAgent:
     def __init__(self) -> None:
@@ -104,3 +106,35 @@ def test_guard_desligado_quando_idle_min_zero():
         assert fake.stopped is False
         assert server._agent is fake
     asyncio.run(cenario())
+
+
+def test_servidor_nao_entra_no_siafe_sozinho(monkeypatch):
+    """30/12/2026: cada publicação reiniciava o servidor, que entrava no SIAFE por conta própria; o aviso da SEFAZ vinha em 3 a 7 min."""
+    import inspect
+
+    import siafe_agent.agent as A
+    entrou = []
+
+    class Agente:
+        def __init__(self, **_):
+            pass
+
+        async def start(self):
+            pass
+
+        async def _tool_login_siafe(self, **_):
+            entrou.append(1)
+            return {"success": False}
+    monkeypatch.setattr(A, "SIAFEAgent", Agente)
+    monkeypatch.setattr(server, "_args", None, raising=False)       # só existe com o servidor lançado pela linha de comando
+    server._agent = None
+    assert isinstance(asyncio.run(_get_agent_original()), Agente) and not entrou
+    assert "get_agent()" not in inspect.getsource(server.lifespan)
+
+
+def test_login_do_navegador_respeita_o_aviso_da_sefaz(monkeypatch):
+    from compliance_agent import siafe_ob_orcamentaria as S
+    from siafe_agent.browser.siafe_browser import SIAFEBrowser
+    monkeypatch.setattr(S, "_espera_do_aviso", lambda *_: 1800.0)
+    r = asyncio.run(SIAFEBrowser.login(object(), "u", "s"))         # sem página: se tentasse abrir, quebrava
+    assert r["success"] is False and "30 min" in r["message"]

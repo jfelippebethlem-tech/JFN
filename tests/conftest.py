@@ -174,8 +174,8 @@ def pytest_runtest_makereport(item, call):
 
 @pytest.fixture(scope="module")
 def servidor_sem_boot_externo():
-    """Para teste que abre `with TestClient(app)`: o ciclo de vida do `server` sobe o agente SIAFE
-    (navegador + LOGIN real com as credenciais do `.env`) e aquece o relatório consultando Receita/PNCP.
+    """Para teste que abre `with TestClient(app)`: o ciclo de vida do `server` subia o agente SIAFE
+    (navegador + LOGIN real com as credenciais do `.env`; fora do boot desde 30/12/2026) e aquece o relatório consultando Receita/PNCP.
     Teste não faz login no SIAFE (sessão única por IP: disputa a sessão do coletor) nem bate em site."""
     import server
     from compliance_agent.reporting import inteligencia

@@ -425,6 +425,7 @@ rotinas:
     comando: ['{py}', -m, compliance_agent.siafe_runner, diario]
     concorrencia: [siafe_sessao]
     timeout_s: 7200
+    prioridade: 5                   # 30/12/2026: a vaga de navegador é uma só e a diária começava de 37 min a 3 h atrasada
     agenda:
     - {cron: 0 5 * * *}
     origem: [vm1-cron-compliance-agent-siafe-runner-diario]
@@ -452,7 +453,7 @@ rotinas:
     concorrencia: [siafe_sessao]
     timeout_s: 5400
     agenda:
-    - {cron: 50 */2 * * *}
+    - {cron: '50 0,2,6-22/2 * * *'}      # sem a das 4h50: tomaria o navegador da diária das 5h
     origem: [vm1-cron-siafe-drenar-capados-sh]
     recursos: [navegador]
     nos: [vm1]
@@ -1589,7 +1590,7 @@ rotinas:
     timeout_s: 3300
     concorrencia: [sei_rj_ip]
     agenda:
-    - {cron: 45 * * * *}
+    - {cron: '45 0-3,5-23 * * *'}        # sem a das 4h45: tomaria o navegador da diária das 5h
     origem: [vm1-cron-sei-busca-credor-py]
     recursos: [navegador]
     nos: [vm1]
