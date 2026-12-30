@@ -80,6 +80,14 @@ CASOS = {
         "Em relação à sede ou filial da licitante onde serão executadas as atividades de logística, em virtude do pronto início dos serviços após a "
         "assinatura do contrato, o licitante deverá apresentar a seguinte documentação: licença sanitária.",
         "Habilitação do licitante. A contratada deverá apresentar o seguro do galpão onde serão executados os serviços."),
+    "consorcio_registrado_em_cartorio": (
+        "As empresas consorciadas apresentarão compromisso público ou particular de constituição do consórcio, subscrito por todas, registrado em "
+        "cartório com data anterior a abertura da sessão pública.",
+        "O licitante vencedor promoverá, antes da celebração do contrato, a constituição e o registro do consórcio, nos termos do compromisso de "
+        "consórcio, registrado em cartório."),
+    "periferico_do_mesmo_fabricante": (
+        "Dois monitores LED 23,8 polegadas do mesmo fabricante do computador, teclado USB.",
+        "O teclado deverá ser da mesma marca do fabricante do computador, ou de outra marca desde que faça parte do portfólio."),
     "escritorio_no_local": (
         "Habilitação: a licitante deve possuir escritório no município.", "A contratada deve possuir escritório no município."),
     "tempo_de_experiencia_do_profissional": (
@@ -320,3 +328,8 @@ def test_edital_da_prefeitura_sem_timbre_e_edital_do_estado_com_timbre():
     """003667/2026 (Prefeitura) não traz o timbre no texto; 001015/2026 (Estado) cita a Prefeitura e o SIGA."""
     assert K.da_prefeitura("Conforme o RGCAF e o CODESP. Decreto Rio nº 23.445/2003. Controladoria Geral do Município.")
     assert not K.da_prefeitura("Prefeitura da Cidade do Rio de Janeiro. " * 3 + "Pregão no SIGA. SEI-080002/002365/2025. " * 3)
+
+
+def test_monitores_iguais_entre_si_nao_e_marca_do_computador():
+    t = "Deverão ser entregues 02 (duas) unidades de monitores, do mesmo modelo, do mesmo fabricante, para cada computador;"
+    assert not [a for a in K.cruzar(t, data="2026-05-01") if "periferico_do_mesmo_fabricante" in a.values()]
