@@ -63,6 +63,26 @@ def ingerir_folha(itens: list[dict], mes_ano: str, db_path=None) -> int:
         con.close()
 
 
+def espelhar_alerj(db_path=None) -> int:
+    """Refaz `alerj_folha` com o último mês que o portal da ALERJ publicou (já em `registros_folha`). Mês sem gente não troca.
+
+    30/12/2026: a tabela era de um PDF de maio, carregado à mão, e os cruzamentos seguiam lendo maio com novembro na base."""
+    con = _con(db_path, ro=False)
+    try:
+        con.execute(_DDL)
+        linhas = con.execute("SELECT nome, cargo, competencia FROM registros_folha WHERE fonte='alerj_portal' AND competencia="
+                             "(SELECT max(competencia) FROM registros_folha WHERE fonte='alerj_portal')").fetchall()
+        novas = {_norm(n): (n, _norm(n), c, m) for n, c, m in linhas if len(_norm(n).split()) >= 2}
+        if novas:
+            with con:
+                con.execute("DELETE FROM alerj_folha")
+                con.executemany("INSERT INTO alerj_folha (nome,nome_norm,cargo,mes_ano,ingerido_em) "
+                                "VALUES (?,?,?,?,datetime('now','localtime'))", novas.values())
+        return len(novas)
+    finally:
+        con.close()
+
+
 def classificar_legalidade(ac: dict) -> dict:
     """Classifica a legalidade do acúmulo (CF art. 37, XVI/XVII). Nem todo acúmulo é ilícito — pode ser legal por
     cargo comissionado c/ afastamento, aposentadoria, cessão, ou por ser período distinto (não simultâneo)."""
@@ -95,7 +115,7 @@ def cruzar(db_path=None, limite: int = 200) -> dict:
             estado = {}
             for nome, orgao, cargo, comp, rem, vinc in con.execute(
                     "SELECT nome, orgao_nome, cargo, competencia, remuneracao_bruta, vinculo FROM registros_folha "
-                    "WHERE nome IS NOT NULL AND nome<>''"):
+                    "WHERE nome IS NOT NULL AND nome<>'' AND coalesce(fonte,'')<>'alerj_portal'"):   # a ALERJ não é a outra folha
                 nn = _norm(nome)
                 if nn not in estado or (rem or 0) > (estado[nn].get("rem") or 0):
                     estado[nn] = {"orgao": orgao, "cargo": cargo, "competencia": comp, "rem": rem or 0, "vinculo": vinc}

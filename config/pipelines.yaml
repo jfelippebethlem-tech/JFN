@@ -303,6 +303,22 @@ pipelines:
   # fonte que envelhece calada, e foi exatamente assim que o SIAFE ficou 10 de 30 dias sem produzir
   # uma linha com o painel verde.
   # 29/12/2026 (dono: «todos os dados das fontes precisam ser verificados pra nao ficarem vencidos»): idade pelo DADO gravado.
+  - nome: receita-estabelecimentos
+    titulo: "Receita: endereço e situação das empresas"
+    resumo: "Idade do retrato da Receita, contada do dia 1º do mês dele. Ficou de maio a dezembro de 2026 sem rotina."
+    arquivo: data/receita_estab.db
+    db: data/receita_estab.db
+    consulta: "SELECT MAX(mes)||'-01' FROM carga"
+    max_stale_h: 1440
+    grupo: base
+  - nome: tcu-jurisprudencia
+    titulo: "Tribunal de Contas da União: súmulas e acórdãos"
+    resumo: "Confere se um acórdão citado existe. Renovada todo domingo; ficou de julho a dezembro de 2026 sem rotina."
+    arquivo: data/tcu_juris.db
+    db: data/tcu_juris.db
+    consulta: "SELECT MAX(ingerido_em) FROM tcu_existencia_cobertura"
+    max_stale_h: 240
+    grupo: base
   - nome: tse-doacoes
     titulo: "Doações eleitorais (TSE)"
     resumo: "Receitas de campanha da última eleição, regravadas toda semana. Ficou de junho a dezembro de 2026 sem rotina."

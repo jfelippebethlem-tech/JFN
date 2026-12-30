@@ -30,7 +30,7 @@ def _monta(tmp_path):
     con.close()
     lista = pasta / "raizes.txt"
     lista.write_text("22222222\n")
-    return E.montar(pasta, atual, pasta / "novo.db", lista), pasta / "novo.db"
+    return E.montar(pasta, atual, pasta / "novo.db", lista, "2026-12"), pasta / "novo.db"
 
 
 def test_base_nova_tem_rj_os_nossos_de_fora_o_cnpj_com_letras_e_os_nomes_da_antiga(tmp_path):
@@ -40,6 +40,7 @@ def test_base_nova_tem_rj_os_nossos_de_fora_o_cnpj_com_letras_e_os_nomes_da_anti
     assert con.execute("SELECT razao_social FROM empresas").fetchall() == [("EMPRESA A",)]
     assert con.execute("SELECT count(*) FROM sqlite_master WHERE name = 'ix_emp_razao'").fetchone()[0] == 1
     assert con.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    assert con.execute("SELECT mes FROM carga").fetchall() == [("2026-12",)]
     assert r["antes"] == 1 and r["agora"] == 3 and r["arquivos"] == 10 and E.reprovar(r) is None
 
 

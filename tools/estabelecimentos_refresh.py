@@ -71,7 +71,7 @@ def baixar(nome: str, mes: str, pasta: Path) -> str | None:
     return None
 
 
-def montar(pasta: Path, atual: Path, novo: Path, lista: Path) -> dict:
+def montar(pasta: Path, atual: Path, novo: Path, lista: Path, mes: str = "") -> dict:
     """Base nova completa: estabelecimentos do retrato e a tabela `empresas` da base atual."""
     r = I.ingerir(str(pasta / "Estabelecimentos*.zip"), str(novo), str(lista))
     con = sqlite3.connect(novo)
@@ -82,6 +82,8 @@ def montar(pasta: Path, atual: Path, novo: Path, lista: Path) -> dict:
             con.execute("INSERT INTO empresas SELECT * FROM velha.empresas")
         for (sql,) in con.execute("SELECT sql FROM velha.sqlite_master WHERE type='index' AND tbl_name='empresas' AND sql IS NOT NULL").fetchall():
             con.execute(sql)
+        con.execute("CREATE TABLE carga (mes TEXT, em TEXT)")          # a idade da base se lê dela mesma (config/pipelines.yaml)
+        con.execute("INSERT INTO carga VALUES (?, datetime('now','localtime'))", (mes,))
         con.commit()
         r["antes"] = con.execute("SELECT count(*) FROM velha.estabelecimentos").fetchone()[0]
         r["agora"] = con.execute("SELECT count(*) FROM estabelecimentos").fetchone()[0]
@@ -133,7 +135,7 @@ def main() -> int:
     novo = pasta / "novo.db"
     for f in pasta.glob("novo.db*"):
         f.unlink()
-    r = montar(pasta, REPLICA / "receita_estab.db", novo, pasta / "raizes.txt")
+    r = montar(pasta, REPLICA / "receita_estab.db", novo, pasta / "raizes.txt", mes)
     if motivo := reprovar(r):
         return sair(1, "reprovado", mes=mes, motivo=motivo, **r)
     print(f"montada: {r}", flush=True)

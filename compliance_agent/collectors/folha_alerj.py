@@ -14,6 +14,7 @@ import time
 
 import httpx
 
+from compliance_agent.acumulo_cargos import espelhar_alerj
 from compliance_agent.collectors.folha_mes import coletar_meses
 from compliance_agent.collectors.formato import valor_br
 
@@ -99,7 +100,8 @@ def ler_csv(texto: str, competencia: str) -> list[dict]:
 def coletar(max_meses: int = 6) -> dict:
     with httpx.Client(timeout=90, headers={"User-Agent": "Mozilla/5.0"}, follow_redirects=True) as cli:
         p = _Portal(cli)
-        return coletar_meses(_FONTE, _ORGAO, p.meses(), lambda comp: ler_csv(p.csv(comp), comp), max_meses)
+        r = coletar_meses(_FONTE, _ORGAO, p.meses(), lambda comp: ler_csv(p.csv(comp), comp), max_meses)
+    return {**r, "espelho_cruzamentos": espelhar_alerj()}
 
 
 if __name__ == "__main__":
