@@ -463,3 +463,8 @@ def test_original_da_logada_perdido_nao_se_cumpre_com_a_copia_publica(pg, monkey
                 "(%s, 'sei:90000001', 'publica', 0, 'sei:e3', '2026-12-01', 'binario', 'p90000001')", (PROC,))
     con.execute("INSERT INTO binario_onde(sha256, no, caminho, fonte) VALUES ('publica', 'vm2', '/x', 'e3')")
     assert _e2(nome, 2)["faltantes"] == 1
+    # 30/12/2026, 330001/000414/2024: o processo passou a vir só pela pública; a cópia baixada DEPOIS do pedido o atende
+    con.execute("INSERT INTO aquisicao(id, fonte, no, ferramenta, versao_codigo, iniciada_em, concluida_em, detalhe) VALUES "
+                "('depois', 'sei', 'vm2', 't', 't', now(), now() + interval '1 minute', '{}')")
+    con.execute("UPDATE versoes SET aquisicao_id = 'depois' WHERE sha256 = 'publica'")
+    assert _e2(nome, 3)["faltantes"] == 0

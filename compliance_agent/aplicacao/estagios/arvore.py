@@ -182,7 +182,9 @@ _RECAPTURA = ("EXISTS (SELECT 1 FROM recaptura_pedida r WHERE r.processo = v.pro
               # 29/12/2026: documento que a via logada entregou só se cumpre com cópia da logada («p<nº>» é a pública):
               # a cópia pública guardada dava o pedido por atendido e o PDF perdido nunca era baixado de novo
               "AND (COALESCE(w.id_documento, '') NOT LIKE 'p%%' OR NOT EXISTS (SELECT 1 FROM versoes l WHERE "
-              "l.processo = v.processo AND l.doc_id = v.doc_id AND l.hash_de = 'binario' AND l.id_documento NOT LIKE 'p%%'))) "
+              "l.processo = v.processo AND l.doc_id = v.doc_id AND l.hash_de = 'binario' AND l.id_documento NOT LIKE 'p%%') "
+              # 30/12/2026: baixada DEPOIS do pedido, atende: o processo hoje só vem pela pública (330001/000414/2024, 5 voltas)
+              "OR EXISTS (SELECT 1 FROM aquisicao q WHERE q.id = w.aquisicao_id AND q.concluida_em > r.pedida_em))) "
               "ELSE COALESCE(v.origem, '') = 'sei_arquivo' END)")
 # o que NÃO conta como captura: binário inválido OU (legado ou binário perdido) com recaptura pedida
 _FORA = f"(({_INVALIDA}) OR ({_RECAPTURA}))"
