@@ -385,6 +385,9 @@ _CABECALHO = _r(r"(?P<contrato>para fins de (?:contrata[çc][ãa]o|assinatura)|(
 def _avaliar(r: Regra, frases: list[str], i: int) -> str:
     """"" = acusa; senão, o filtro que salvou a frase (serve para conferir, hipótese por hipótese, o que foi descartado)."""
     f = frases[i]
+    m = r.exige.search(f)
+    if m and len(f) > 1500:                      # «frase» de páginas inteiras: só a vizinhança conta (AgeRio 003152/2026)
+        f = f[max(0, m.start() - 600):m.end() + 600]
     if _ALHEIO.search(f):
         return "relato"
     if r.contexto and not r.contexto.search(" ".join(frases[max(0, i - 8):i + 1])[-max(1500, len(f)):]):

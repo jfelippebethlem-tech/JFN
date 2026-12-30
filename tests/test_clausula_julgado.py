@@ -280,3 +280,14 @@ def test_pagamento_condicionado_a_regularidade_fiscal_e_a_contradicao():
     achado = {x["regra"]: x for x in K.cruzar(clausula + normal, ano=2025)}["retencao_por_irregularidade_fiscal"]
     assert achado["contraditorio"]
     assert "retencao_por_irregularidade_fiscal" not in _ids(normal)
+
+
+def test_paragrafo_de_paginas_so_a_vizinhanca_conta():
+    """AgeRio 003152/2026: o item cita súmula e exercício muito adiante, na mesma «frase», e a cláusula sumia."""
+    from compliance_agent.editais.clausula_julgado import cruzar
+    clausula = "Habilitação técnica do licitante: comprovação de 12 meses de consultoria, nos últimos 5 (cinco) anos, mediante atestado"
+    enche = ", item de texto corrido sem pontuação que feche a frase" * 40
+    longe = f"{clausula}{enche}, conforme a Súmula 263 do TCU e o balanço do exercício"
+    perto = f"{clausula}, conforme a Súmula 263 do TCU{enche}"
+    ids = [{a["regra"] for a in cruzar(t, ano=2026)} for t in (longe, perto)]
+    assert "atestado_com_limite_de_tempo" in ids[0] and "atestado_com_limite_de_tempo" not in ids[1]
