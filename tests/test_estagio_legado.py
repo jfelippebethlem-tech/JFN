@@ -261,3 +261,24 @@ def test_passo_se_repete_quando_nao_da_para_aproveitar(raiz, monkeypatch, muda):
         monkeypatch.setattr(L.time, "time", lambda: agora() + 3700)
     _rodar("tres")
     assert (raiz / "feito").read_text() == "aac"
+
+
+def test_cada_rodada_anota_tempo_e_disco_mesmo_quando_falha(raiz, monkeypatch):
+    _grafo(raiz, monkeypatch, ok=dict(comando=[PY, "-c", "print('ok')"]),
+           quebra=dict(comando=[PY, "-c", "import sys; sys.exit(3)"]))
+    _rodar("ok")
+    with pytest.raises(Exception):
+        _rodar("quebra")
+    linhas = [json.loads(x) for x in (raiz / "data/logs/fluxo/consumo_rotinas.jsonl").read_text().splitlines()]
+    assert [(x["rotina"], x["rcs"], x["no"]) for x in linhas] == [("ok", [0], "vm1"), ("quebra", [3], "vm1")]
+    assert all(x["lidos_mb"] >= 0 and x["s"] >= 0 and x["teto_s"] == 30 for x in linhas)
+
+
+def test_resumo_do_consumo_ordena_por_leitura_e_aponta_quem_chega_perto_do_teto():
+    from tools.consumo_rotinas import resumo
+    x = dict(em=1, no="vm1", rcs=[0], gravados_mb=0, cpu_s=1)
+    r = resumo([{**x, "rotina": "leve", "s": 10, "teto_s": 100, "lidos_mb": 5},
+                {**x, "rotina": "cara", "s": 80, "teto_s": 100, "lidos_mb": 4000},
+                {**x, "rotina": "cara", "s": 100, "teto_s": 100, "lidos_mb": 2000, "rcs": [124]}], 2)
+    assert [y["rotina"] for y in r] == ["cara", "leve"]
+    assert r[0]["gb_dia"] == 3.0 and r[0]["uso_do_teto"] == 1.0 and r[0]["estouros"] == 1

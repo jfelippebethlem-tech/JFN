@@ -25,6 +25,7 @@ import importlib.util
 import json
 import os
 import re
+import resource
 import signal
 import subprocess
 import sys
@@ -143,6 +144,21 @@ def _rodar_passo(argv: list[str], env: dict, log, teto_s: float) -> int:
         return 124
 
 
+CONSUMO = "consumo_rotinas.jsonl"
+
+
+def anotar_consumo(rid: str, no: str, antes, inicio: float, teto: float, rcs: list[int]) -> None:
+    """Tempo e disco de cada rodada (rusage dos filhos já encerrados; blocos de 512 bytes). 29/12/2026: rotinas estouravam o
+    tempo ao acaso na VM-1 e ninguém sabia quem ocupava o disco. Quem lê: `tools/consumo_rotinas.py`. Falhar aqui não derruba."""
+    d = resource.getrusage(resource.RUSAGE_CHILDREN)
+    linha = {"em": int(inicio), "rotina": rid, "no": no, "s": round(time.time() - inicio, 1), "teto_s": round(teto), "rcs": rcs,
+             "lidos_mb": round((d.ru_inblock - antes.ru_inblock) * 512 / 1e6, 1),
+             "gravados_mb": round((d.ru_oublock - antes.ru_oublock) * 512 / 1e6, 1),
+             "cpu_s": round(d.ru_utime + d.ru_stime - antes.ru_utime - antes.ru_stime, 1)}
+    with contextlib.suppress(OSError), (RAIZ / PASTA_LOG / CONSUMO).open("a", encoding="utf-8") as f:
+        f.write(json.dumps(linha, ensure_ascii=False) + "\n")
+
+
 def _versao_do_codigo() -> str:
     r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=RAIZ, capture_output=True, text=True, timeout=20)
     return r.stdout.strip()
@@ -216,7 +232,7 @@ def handler(payload: dict, ctx: Contexto) -> Resultado:
         env = montar_env(r)
         if payload.get("desde"):                         # religação (O9.0): E1 recupera a lacuna desde a parada
             env[ENV_DESDE] = str(payload["desde"])
-        inicio = time.time()
+        inicio, antes = time.time(), resource.getrusage(resource.RUSAGE_CHILDREN)
         rcs: list[int] = []
         with (RAIZ / log_rel).open("ab") as log:
             log.write(f"\n== {agora:%Y-%m-%d %H:%M:%S} job {ctx.chave} ficha {ctx.ficha} no {ctx.no}\n".encode())
@@ -240,6 +256,7 @@ def handler(payload: dict, ctx: Contexto) -> Resultado:
             log.flush()
             ate = log.tell()
         fim = time.time()
+        anotar_consumo(rid, ctx.no, antes, inicio, teto, rcs)
     ruins = [rc for rc in rcs if rc != 0]
     if ruins and set(ruins) == {RC_ADIADO}:
         # 29/11/2026: 75 = EX_TEMPFAIL, a rotina declarou espera conhecida («adiado»: nó fora, VM em carga). Contado
