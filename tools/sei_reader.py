@@ -479,6 +479,17 @@ def credencial_recusada(alerta: str) -> bool:
     return bool(_RX_CREDENCIAL_RECUSADA.search(alerta or ""))
 
 
+# Confere e envia no MESMO passo: entre preencher e clicar a página que ainda carregava podia limpar a senha ou trocar o
+# órgão. Devolve só se cada campo confere, nunca o valor. A página troca o campo da senha por DOIS: o visível, mascarado
+# com «●» na troca de foco, e o escondido (`name="pwdSenha"`), que é o enviado: só este decide.
+_ENVIAR_LOGIN = r"""([u,p,org])=>{const q=s=>document.querySelector(s), o=q('#selOrgao')||q('select'), us=q('input[name="txtUsuario"]');
+  const vi=q('#pwdSenha'), ps=[...document.querySelectorAll('input[name="pwdSenha"]')];
+  const e={usuario:!!us&&us.value===u, senha:ps.length>0&&ps.every(x=>x.value===p), visivel:!vi?'ausente':vi.value===p?'igual':'outro com '+vi.value.length, orgao:!o||(!!org&&o.value===org),
+           pagina_pronta:document.readyState==='complete', enviou:false};
+  const b=[...document.querySelectorAll('button,input[type=submit],a')].find(x=>/acessar|entrar|logar/i.test((x.value||x.innerText||'').trim()));
+  if(e.usuario&&e.senha&&e.orgao&&b){e.enviou=true;b.click();} return e;}"""
+
+
 async def _login(pg, tentativas, orgao, alertas: list[str]) -> bool:
     global ULTIMA_FALHA_LOGIN, CREDENCIAL_RECUSADA
     for _ in range(tentativas):
@@ -486,6 +497,11 @@ async def _login(pg, tentativas, orgao, alertas: list[str]) -> bool:
         if not await _goto_retry(pg, URL, 3):
             ULTIMA_FALHA_LOGIN = f"navegação ao login falhou: {_ULTIMO_ERRO_GOTO or 'sem resposta'}"
             continue
+        if hasattr(pg, "wait_for_load_state"):
+            try:
+                await pg.wait_for_load_state("load", timeout=15000)
+            except PWError as exc:
+                logger.debug("login do SEI sem o evento load em 15 s: %s", exc)
         form = await pg.evaluate(r"""()=>{const q=s=>document.querySelector(s);const o=q('#selOrgao')||q('select');
           return {user:!!q('input[name="txtUsuario"]'),pwd:!!q('#pwdSenha'),opts:o?[...o.options].map(x=>({v:x.value,t:(x.text||'').trim()})):[]};}""")
         if not form["user"] or not form["pwd"]:
@@ -498,7 +514,11 @@ async def _login(pg, tentativas, orgao, alertas: list[str]) -> bool:
         valor = escolher_orgao(form["opts"], orgao)
         if valor:
             await pg.select_option('#selOrgao', value=valor)
-        await pg.evaluate(r"""()=>{const b=[...document.querySelectorAll('button,input[type=submit],a')].find(e=>/acessar|entrar|logar/i.test((e.value||e.innerText||'').trim()));if(b)b.click();}""")
+        # 29/12/2026: recusa isolada de «senha inválida» com a senha certa (30 leituras em 8 dias, centenas entrando no meio)
+        estado = await pg.evaluate(_ENVIAR_LOGIN, [U, P, valor])
+        if estado and not estado["enviou"]:
+            ULTIMA_FALHA_LOGIN = f"formulário de login mudou antes do envio, nada enviado: {estado}"
+            await pg.wait_for_timeout(1500); continue
         await _ate(pg, lambda: _sair_do_login(pg), 6000)
         if "login.php" not in pg.url:
             return True
@@ -506,7 +526,7 @@ async def _login(pg, tentativas, orgao, alertas: list[str]) -> bool:
         if credencial_recusada(alerta):
             CREDENCIAL_RECUSADA = True
             ULTIMA_FALHA_LOGIN = (f"credencial recusada pelo SEI (alert: {alerta[:160]!r}) — conferir SEI_USER/SEI_PASS "
-                                  f"do nó; não repito a senha recusada")
+                                  f"do nó; não repito a senha recusada; campos no envio: {estado}")
             return False
         ULTIMA_FALHA_LOGIN = (f"continuou no login depois de enviar: "
                               f"{('alert=' + repr(alerta[:160]) + ' ') if alerta else ''}{await _descrever_pagina(pg)}")

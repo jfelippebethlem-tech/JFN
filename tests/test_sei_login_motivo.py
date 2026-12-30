@@ -31,6 +31,8 @@ class _PgLoginRecusado:
     async def evaluate(self, js, *a):
         if "txtUsuario" in js and "opts" in js:
             return {"user": True, "pwd": True, "opts": [{"v": "31", "t": "ITERJ"}]}
+        if js == SR._ENVIAR_LOGIN:
+            return {"usuario": True, "senha": True, "orgao": True, "pagina_pronta": True, "enviou": True}
         if "innerText" in js:
             return "Usuário ou senha inválida."
         return None
@@ -117,3 +119,45 @@ def test_credencial_recusada_reconhece_os_textos_do_sip():
         assert SR.credencial_recusada(t), t
     for t in ("", "Escolha um Órgão.", "Informe a Senha."):
         assert not SR.credencial_recusada(t), t
+
+
+FORMULARIO = """<form onsubmit="document.title='enviou';return false"><input name="txtUsuario"><input type="password" id="pwdSenha" name="pwdSenha">
+<select id="selOrgao"><option value="">-</option><option value="31">ITERJ</option></select><button>ACESSAR</button></form>"""
+
+# como a página real fica: o visível perde o nome e mostra «●»; o escondido leva a senha
+MASCARADO = """const v=document.querySelector('#pwdSenha'), h=v.cloneNode(); h.type='hidden'; h.id=''; h.value='s';
+v.removeAttribute('name'); v.type='text'; v.value='●'; v.after(h);"""
+
+
+def test_formulario_que_a_pagina_mudou_nao_e_enviado():
+    """29/12/2026: «senha inválida» com a senha certa. Num navegador de verdade: campo limpo ou órgão trocado não sai."""
+    from playwright.async_api import async_playwright
+
+    async def rodar():
+        async with async_playwright() as pw:
+            nav = await pw.chromium.launch(args=["--no-sandbox"])
+            pg = await nav.new_page()
+            saida = []
+            for estrago in ("", MASCARADO, "document.querySelector('#pwdSenha').value=''", "document.querySelector('#selOrgao').value=''"):
+                await pg.set_content(FORMULARIO)
+                await pg.fill('input[name="txtUsuario"]', "u")
+                await pg.fill("#pwdSenha", "s")
+                await pg.select_option("#selOrgao", value="31")
+                if estrago:
+                    await pg.evaluate(estrago)
+                e = await pg.evaluate(SR._ENVIAR_LOGIN, ["u", "s", "31"])
+                saida.append((e["enviou"], await pg.title() == "enviou"))
+            await nav.close()
+            return saida
+    assert asyncio.run(rodar()) == [(True, True), (True, True), (False, False), (False, False)]
+
+
+def test_mudanca_antes_do_envio_vira_motivo_sem_queimar_tentativa_de_senha():
+    class Pg(_PgAlertCredencial):
+        async def evaluate(self, js, *a):
+            if js == SR._ENVIAR_LOGIN:
+                return {"usuario": True, "senha": False, "orgao": True, "pagina_pronta": False, "enviou": False}
+            return await super().evaluate(js, *a)
+    pg = Pg()
+    assert asyncio.run(SR.login(pg, tentativas=2)) is False
+    assert pg.envios == 0 and SR.CREDENCIAL_RECUSADA is False and "nada enviado" in SR.ULTIMA_FALHA_LOGIN
