@@ -36,6 +36,12 @@ CASOS = {
     "vinculo_com_fabricante": (
         "Habilitação: o licitante apresentará carta de credenciamento emitida pelo fabricante.",
         "O licitante vencedor apresentará carta de credenciamento emitida pelo fabricante."),
+    "revenda_autorizada_da_marca": (
+        "O licitante provisoriamente classificado em primeiro lugar deverá apresentar, na fase de habilitação, declaração emitida pela Microsoft que ateste que a empresa é revenda autorizada Microsoft.",
+        "O licitante vencedor comprovará, na assinatura do contrato, que é revenda autorizada Microsoft."),
+    "impugnacao_ate_o_expediente": (
+        "A impugnação poderá ser realizada por forma eletrônica, até às 16 h, através do e-mail funcional.",
+        "A impugnação poderá ser realizada por forma eletrônica, até às 23h59, através do e-mail funcional."),
     "firma_reconhecida": (
         "Habilitação: procuração com firma reconhecida.", "Habilitação: a firma reconhecida só será pedida se houver dúvida sobre a assinatura."),
     "firma_no_modelo_de_declaracao": (

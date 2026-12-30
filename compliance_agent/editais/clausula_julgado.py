@@ -102,6 +102,11 @@ REGRAS: tuple[Regra, ...] = (
            Julgado("3023/2026-Plenário", "2026-11-04"), Julgado("Súmula TCE-RJ 21", "2024-05-08")),
           na_frase=_r(_DEPOIS + r"|garantia|assist[êe]ncia|manual|cat[áa]logo|n[ãa]o ser[áa]|dispens|calibra|entrega|evitar|site do|integrad|cooperativ|rela[çc][ãa]o das empresas|exclusiv|de que (?:a solu|o produto|o equip|todo)|n[ãa]o autorizad|concorr[êe]ncia|reitera|pneus|amostra|m[ãa]o de obra"),
           contexto=_r(r"habilita|licitante|participante|proponente")),
+    Regra("revenda_autorizada_da_marca", "Só revenda autorizada ou parceira da marca participa ou se habilita",
+          _r(r"(?:somente|apenas|s[óo])[^.;]{0,20}revend\w+ (?:autorizad|credenciad)\w*[^.;]{0,80}participar|"
+             r"(?:licitante|proponente|habilita[çc][ãa]o|junto com a proposta)[^.;]{0,200}(?:revend\w+ (?:autorizad|credenciad|oficia)|(?:microsoft|autodesk|adobe|oracle|cisco|dell) partner)\w*"),
+          (Julgado("920/2022-Plenário", "2022-04-27"), Julgado("3023/2026-Plenário", "2026-11-04")),
+          na_frase=_r(r"n[ãa]o (?:ser[áa]|[ée]|h[áa])|vedad|vencedor|adjudicat[áa]ri|assinatura do contrato|garantia|assist[êe]ncia|ve[íi]culo|pneu|quando couber|se for o caso|ampla participa")),
     Regra("firma_reconhecida", "Firma reconhecida em cartório",
           _r(r"firma[s]? (?:devidamente )?reconhecida|reconhecimento de firma"),
           (Julgado("604/2015-Plenário", "2015-03-25"), Julgado("4061/2020-Plenário", "2020-12-08"), Julgado("Súmula TCE-RJ 11", "2023-01-25")),
@@ -364,6 +369,10 @@ REGRAS: tuple[Regra, ...] = (
     Regra("atestado_acima_da_metade", "Atestado com quantidade acima de 50% do licitado",
           _r(r"atestad[^.;]{0,220}(?:m[íi]nim\w*|pelo menos|equivalente a|correspondente a|superior a|igual ou superior a)[^.;\d]{0,30}(?:5[1-9]|[6-9]\d|100) ?%"),
           (Julgado("Súmula TCE-RJ 13", "2023-01-30"),), ressalva=_r(r"justifica|motiva"), na_frase=_r(r"limitad|m[áa]xim|n[ãa]o (?:poder|ser)|pontua|" + _DEPOIS)),
+    Regra("impugnacao_ate_o_expediente", "Impugnação eletrônica só até o fim do expediente",
+          _r(r"impugna[çc][^.;]{0,260}(?:at[ée] (?:[àa]s )?|das \d{1,2} ?(?:h|:00|horas)?\w* [àa]s )1[2-8] ?(?:h\b|hs\b|:\d\d|horas)"),
+          (Julgado("969/2022-Plenário", "2022-05-04"),), contexto=_r(r"e-?mail|eletr[ôo]nic|sistema|internet"),
+          na_frase=_r(r"responder|decidir|resposta|presencial|protocolo geral|sess[ãa]o p[úu]blica (?:ser[áa]|ocorr)")),
     Regra("impugnacao_so_presencial", "Impugnação ou recurso só em papel",
           _r(r"(?:impugna[çc]|esclareciment|recurso)[^.;]{0,160}(?:somente|apenas|exclusivamente|unicamente)[^.;]{0,80}(?:protocol|pessoalmente|presencial|por escrito|endere[çc]o)|"
              r"n[ãa]o ser[ãa]o? (?:aceit|admitid|conhecid)\w*[^.;]{0,80}(?:impugna|esclareciment|recurso)[^.;]{0,80}(?:e-?mail|correio eletr[ôo]nico|fax|fac-s[íi]mile)"),
