@@ -65,8 +65,9 @@ def test_correcao_repetida_na_folha_usa_a_linha_da_prova():
     e5 = {"nativo": {"1": ""}, "paginas": {"1": {**pg, "estado": O.TEXTO}}, "texto_sha": "s"}
     x = {"pagina": 1, "de": "5,80", "para": "6,80", "bbox": [0.0, 2.0, 1.0, 3.0]}
     assert O.corrigir(e5, [x])["paginas"]["1"]["texto"] == "item 5,80\ntotal 6,80"
-    with pytest.raises(ValueError, match="ambígua"):
-        O.corrigir(e5, [{**x, "bbox": [9.0, 9.0, 9.0, 9.0]}])
+    sem_lugar = {**x, "bbox": [9.0, 9.0, 9.0, 9.0]}
+    assert O.corrigir(e5, [sem_lugar]) is e5                    # não se acha qual é: o documento segue, o número fica a conferir
+    assert O.corrigir(e5, [sem_lugar, x])["correcoes"] == [x]   # e não leva junto a que se acha
 
 
 def test_causa_de_mensagem_com_varias_linhas_e_a_excecao_e_nao_o_resto_dela():

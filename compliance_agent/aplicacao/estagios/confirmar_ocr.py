@@ -422,8 +422,9 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         antigo = e5["texto_sha"]
         if (faltam := _faltam(dec)) and O.corrigivel(e5):
             pdf = O.localizar_pdf(con, processo, doc_id, sha, payload, no=no)
-            if cor := fx.correcoes(pdf, e5, rec, faltam):
-                e5 = O.corrigir(e5, cor)
+            if (novo := O.corrigir(e5, fx.correcoes(pdf, e5, rec, faltam))) is not e5:
+                cor = novo["correcoes"][len(e5.get("correcoes") or []):]
+                e5 = novo
                 caminho_e5 = T.caminho_lateral(processo, doc_id, sha, "e5", raiz)
                 O.registrar(con, processo, doc_id, sha, e5, caminho_e5, T.gravar_lateral(caminho_e5, e5), ctx)
                 rec = [*rec, *R.recortes_das_correcoes(cor)]

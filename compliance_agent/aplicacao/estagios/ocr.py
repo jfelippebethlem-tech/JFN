@@ -679,21 +679,28 @@ def _onde_na_linha(pg: dict, x: dict) -> int:
 
 def corrigir(e5: dict, correcoes: list[dict]) -> dict:
     """O lateral do E5 com os erros PROVADOS trocados (`ocr_recorte.correcoes`), em cópia. O que o OCR leu não se perde:
-    vai em `correcoes` (de → para, com as leituras) e em `texto_sha_original`. Só mexe em página lida por OCR."""
-    novo = json.loads(json.dumps(e5))
+    vai em `correcoes` (de → para, com as leituras) e em `texto_sha_original`. Só mexe em página lida por OCR.
+
+    A que não se localiza (o valor repetido na folha) fica de fora e o número segue «a conferir»: 29/12/2026, um «5,80»
+    repetido derrubava a conferência do documento inteiro, em toda tentativa. Nenhuma localizada: devolve o próprio `e5`."""
+    novo, feitas = json.loads(json.dumps(e5)), []
     for x in correcoes:
         pg = novo["paginas"][str(x["pagina"])]
         i = pg["texto"].find(x["de"]) if pg["texto"].count(x["de"]) == 1 else _onde_na_linha(pg, x)
         if i < 0:
-            raise ValueError(f"correção ambígua na página {x['pagina']}: {x['de']!r}")
+            print(f"correção ambígua na página {x['pagina']}: {x['de']!r} segue a conferir", file=sys.stderr)
+            continue
+        feitas.append(x)
         pg["texto"] = pg["texto"][:i] + x["para"] + pg["texto"][i + len(x["de"]):]
         for ln in pg["linhas"]:
             if [float(v) for v in ln.get("bbox") or []] == x["bbox"]:
                 ln["texto"] = ln["texto"].replace(x["de"], x["para"])
+    if not feitas:
+        return e5
     compostas = _recompor(novo)
     composto = T.QUEBRA.join(compostas)
     novo.update(compostas=compostas, texto_composto=composto, texto_sha=T.sha256_texto(composto),
-                chars=len(composto.strip()), correcoes=[*(e5.get("correcoes") or []), *correcoes],
+                chars=len(composto.strip()), correcoes=[*(e5.get("correcoes") or []), *feitas],
                 texto_sha_original=e5.get("texto_sha_original") or e5["texto_sha"])
     return novo
 
