@@ -299,7 +299,7 @@ REGRAS: tuple[Regra, ...] = (
     Regra("licenca_ambiental_na_habilitacao", "Licença ambiental já na habilitação, e não só do vencedor",
           _r(r"(?:apresent|comprov|possu|dever|exig)\w*[^.;]{0,120}licen[çc]a (?:ambiental|de opera[çc][ãa]o)"),
           (Julgado("6306/2021-Segunda Câmara", "2021-04-20"),), contexto=_r(r"habilita|qualifica[çc][ãa]o t[ée]cnica|aptid[ãa]o t[ée]cnic|licitante|proponente"),
-          na_frase=_r(r"inexigibilidade|condicionantes|declara[çc][ãa]o de (?:disponib|que)|obras?\b|relat[óo]rio|medi[çc][ãa]o|manifesto|providenciar|obter|\bLP\b|\bLI\b|" + _DEPOIS)),
+          na_frase=_r(r"inexigibilidade|condicionantes|\bcaso haja|conforme (?:[oa] )?(?:lei|decreto|resolu[çc][ãa]o)|declara[çc][ãa]o de (?:disponib|que)|obras?\b|relat[óo]rio|medi[çc][ãa]o|manifesto|providenciar|obter|\bLP\b|\bLI\b|" + _DEPOIS)),
     Regra("credenciamento_nos_bombeiros", "Credenciamento nos bombeiros na habilitação, sem motivo no texto",
           _r(r"(?:certificad|registr|cadastr|credenciad)\w*[^.;]{0,60}corpo de bombeiros"),
           (Julgado("818/2025-Segunda Câmara", "2025-02-11", "14.133"),), contexto=_r(r"habilita[çc][ãa]o t[ée]cnica|qualifica[çc][ãa]o|licitante"),

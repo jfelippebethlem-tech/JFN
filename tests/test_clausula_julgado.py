@@ -291,3 +291,13 @@ def test_paragrafo_de_paginas_so_a_vizinhanca_conta():
     perto = f"{clausula}, conforme a Súmula 263 do TCU{enche}"
     ids = [{a["regra"] for a in cruzar(t, ano=2026)} for t in (longe, perto)]
     assert "atestado_com_limite_de_tempo" in ids[0] and "atestado_com_limite_de_tempo" not in ids[1]
+
+
+def test_licenca_ambiental_na_habilitacao_dois_lados():
+    from compliance_agent.editais.clausula_julgado import cruzar
+    ini = "4.4. A aptidão técnico-operacional do licitante será demonstrada por atestado. "
+    acusa = ini + "4.5. A empresa deverá comprovar possuir Licença Ambiental de Operação para fabricação de artefatos de cimento."      # DER 001753/2025
+    salva = (ini + "Caso haja armazenamento temporário de resíduos, apresentar a licença de operação ambiental do local.",               # UERJ 001672/2025
+             ini + "7.4.2 Apresentar licença ambiental, conforme Decreto Estadual nº 44.820.")                                           # 002095/2025
+    tem = [any(a["regra"] == "licenca_ambiental_na_habilitacao" for a in cruzar(t, ano=2025)) for t in (acusa, *salva)]
+    assert tem == [True, False, False]
