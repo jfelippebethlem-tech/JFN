@@ -951,10 +951,14 @@ async def _navegar(pg) -> dict:
     # detector de LOAD CONCLUÍDO: espera a tabela ficar pronta (linhas + sem spinner + contagem estável)
     pronta = False
     if achou:
-        for _ in range(30):  # até ~70s
+        for i in range(30):  # até ~70s
             if await tabela_pronta(pg):
                 pronta = True
                 break
+            # 30/12/2026: o dia subdividido acaba na fatia «2026OB9», vazia; o SIAFE guarda o filtro, a grade da coleta seguinte abria sem
+            # linhas, e a limpeza só vinha depois de «pronta»: três tentativas perdidas na mesma sessão, e por fim outro login.
+            if i in (4, 15) and not await _glasspane_ativo(pg) and await _contar_linhas(pg) == 0:
+                await limpar_filtro(pg)
             await pg.wait_for_timeout(2000)
     await _shot(pg, "5_tabela_final")
     n_ini = await _contar_linhas(pg) if achou else 0

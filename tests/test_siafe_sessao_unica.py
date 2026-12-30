@@ -258,3 +258,48 @@ def test_vigia_de_orfaos_poupa_a_janela_permanente(monkeypatch):
     finally:
         p.kill()
         q.kill()
+
+
+def test_grade_vazia_pelo_filtro_guardado_e_limpa_antes_de_desistir(monkeypatch):
+    """30/12/2026: a fatia «2026OB9», vazia, ficava guardada, e a coleta seguinte da mesma sessão falhava três vezes na navegação."""
+    import asyncio
+
+    from compliance_agent import siafe_ob_orcamentaria as M
+    tela = {"filtrada": True, "limpezas": 0, "carregando": False}
+
+    class Pg:
+        async def evaluate(self, *_a):
+            return True
+
+        async def wait_for_timeout(self, _ms):
+            return None
+
+    async def sim(*_a, **_k):
+        return True
+
+    async def pronta(_pg):
+        return not tela["filtrada"]
+
+    async def linhas(_pg):
+        return 0 if tela["filtrada"] else 50
+
+    async def carregando(_pg):
+        return tela["carregando"]
+
+    async def limpar(_pg, *_a):
+        tela["limpezas"] += 1
+        tela["filtrada"] = False
+        return True
+
+    async def nada(*_a, **_k):
+        return None
+    for nome, f in (("_clicar_ate", sim), ("tabela_pronta", pronta), ("_contar_linhas", linhas), ("_glasspane_ativo", carregando),
+                    ("limpar_filtro", limpar), ("_shot", nada)):
+        monkeypatch.setattr(M, nome, f)
+    monkeypatch.setattr(Pg, "evaluate", lambda self, js, *_a: _lista(js))
+
+    async def _lista(js):
+        return [] if "filter(t=>t.length>2" in js else True
+    assert asyncio.run(M._navegar(Pg()))["ok"] is True and tela["limpezas"] == 1
+    tela.update(filtrada=True, limpezas=0, carregando=True)              # ainda carregando: não se mexe no filtro
+    assert asyncio.run(M._navegar(Pg()))["ok"] is False and tela["limpezas"] == 0
