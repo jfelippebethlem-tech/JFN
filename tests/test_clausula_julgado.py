@@ -286,7 +286,7 @@ def test_paragrafo_de_paginas_so_a_vizinhanca_conta():
     """AgeRio 003152/2026: o item cita súmula e exercício muito adiante, na mesma «frase», e a cláusula sumia."""
     from compliance_agent.editais.clausula_julgado import cruzar
     clausula = "Habilitação técnica do licitante: comprovação de 12 meses de consultoria, nos últimos 5 (cinco) anos, mediante atestado"
-    enche = ", item de texto corrido sem pontuação que feche a frase" * 40
+    enche = ", item de texto corrido que nunca termina" * 60
     longe = f"{clausula}{enche}, conforme a Súmula 263 do TCU e o balanço do exercício"
     perto = f"{clausula}, conforme a Súmula 263 do TCU{enche}"
     ids = [{a["regra"] for a in cruzar(t, ano=2026)} for t in (longe, perto)]
