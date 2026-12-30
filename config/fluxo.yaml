@@ -880,7 +880,7 @@ rotinas:
     descricao: 'Todo dia, em vm1: reinício pendente (kernel) — reinicia de madrugada; as sessões do Claude são registradas e reabertas (tools/reinicio_seguro.sh)'
     comando: ['bash', tools/atualizar_no.sh, vm1, --so-reinicio]
     agenda:
-    - {cron: '30 5 * * 1-6'}           # depois da cópia do banco (02h40, já terminou às 04h12) e longe da VM-2
+    - {cron: '30 3,4,5 * * 1-6'}       # 3 tentativas: a que cair em cima do SIAFE ou da cópia do banco adia
     origem: [dono-29-12-atualizar-tudo]
     nos: [vm1]
     timeout_s: 600

@@ -75,6 +75,19 @@ def test_registra_antes_e_reabre_so_depois_do_boot(maquina):
     assert not reg.exists()
 
 
+def test_sessao_reaberta_acha_os_programas_do_usuario_e_a_pergunta_de_confianca_nao_e_respondida(maquina):
+    """29/12/2026: reaberta pelo motor, a sessão não achava `uv` nem `gitnexus` e parou em «Trust this folder?»."""
+    casa, rodar = maquina
+    assert rodar("--registrar").returncode == 0
+    falso = casa / "bin/tmux" if (casa / "bin/tmux").exists() else next(casa.rglob("tmux"))
+    falso.write_text(falso.read_text().replace("esac\n", '  capture-pane) echo " Trust this folder?" ;;\nesac\n')
+                     if "capture-pane" not in falso.read_text() else falso.read_text())
+    r = rodar("--retomar", boot="depois")
+    log = (casa / "tmux.log").read_text()
+    assert f"env PATH='{casa}/.local/bin:{casa}/.npm-global/bin:" in log
+    assert "send-keys" not in log and "pergunta_de_confianca_na_tela" in r.stdout
+
+
 def test_sessao_em_uso_recusa_o_registro(maquina):
     casa, rodar = maquina
     (casa / "atividade").write_text("9999999999")

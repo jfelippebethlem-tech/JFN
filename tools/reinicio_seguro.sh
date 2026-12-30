@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Decide se o nó pode reiniciar AGORA. Imprime: nao_precisa | agendado_+2min | adiado_fora_da_janela |
-# adiado_sessao_ativa | adiado_sessao_em_uso
+# adiado_coleta_ou_copia | adiado_sessao_ativa | adiado_sessao_em_uso
 # 13/12/2026: a agenda ficou 8 h travada; ao destravar, a atualização de domingo 04h30 rodou às 07h27 e reiniciou a
 # VM-1 com as sessões do Claude Code do dono abertas. Reinício só na madrugada (03h–05h59, hora de BRASÍLIA: a VM-2
 # está em UTC e a janela pela hora local nunca abria para a rotina das 04h30) e sem sessão ativa (conversa gravada nos
@@ -40,6 +40,11 @@ fi
 
 h=$((10#$HORA))
 if [ $h -lt 3 ] || [ $h -ge 6 ]; then echo adiado_fora_da_janela; exit 0; fi
+# 29/12/2026: às 5h30 a coleta das 5h do SIAFE estaria no meio (sessão presa no servidor traz o aviso da SEFAZ), e a cópia do
+# banco já terminou às 6h20. A rotina tenta 3 vezes na madrugada; aqui só não corta quem está trabalhando.
+if pgrep -f -- "${JFN_NAO_CORTAR:-siafe_(runner|ob_orcamentaria|drenar|documento|recoletar|gd|contrato)|backup_compliance[.]sh}" >/dev/null; then
+  echo adiado_coleta_ou_copia; exit 0
+fi
 if [ $(( $(date +%s) - desde )) -ge $(( ${JFN_ADIAR_MAX_DIAS:-14} * 86400 )) ]; then
   REGISTRAR="$REGISTRAR --mesmo-ocupadas"     # esperou o bastante: a sessão ocupada também é registrada e reaberta
 elif [ -d "$PROJETOS" ] && [ -n "$(find "$PROJETOS" -name '*.jsonl' -mmin -30 -print -quit 2>/dev/null)" ]; then

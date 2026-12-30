@@ -80,7 +80,9 @@ boot_id(){ echo "${JFN_BOOT_ID:-$(cat /proc/sys/kernel/random/boot_id)}"; }
 retomar(){
   [ -f "$REGISTRO" ] || return 0
   local id nome cwd flags n=0 claude scope=()
-  claude=$(command -v claude || echo "$HOME/.npm-global/bin/claude")
+  # o motor parte do systemd sem os caminhos do usuário: a sessão reaberta não achava `uv` nem `gitnexus` (29/12/2026)
+  local caminho="$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"
+  claude=$(PATH="$caminho" command -v claude || echo "$HOME/.npm-global/bin/claude")
   # o servidor tmux nasce num escopo próprio: dentro do escopo do job do motor ele morreria junto com o job
   if ! tmux list-sessions >/dev/null 2>&1 && command -v systemd-run >/dev/null; then scope=(systemd-run --user --scope --quiet); fi
   while IFS=$'\t' read -r id nome cwd flags; do
@@ -89,9 +91,13 @@ retomar(){
     if [ $SIM = 0 ]; then
       tmux has-session -t "=$nome" 2>/dev/null && nome="$nome-retomada-${id:0:4}"
       [ -d "$cwd" ] || cwd="$HOME"
-      "${scope[@]}" tmux new-session -d -s "$nome" -c "$cwd" "$claude --resume $id $flags" || continue
+      "${scope[@]}" tmux new-session -d -s "$nome" -c "$cwd" "env PATH='$caminho' $claude --resume $id $flags" || continue
       scope=()
       sleep "${JFN_ESPERA_RETOMADA:-25}"
+      # a pergunta de confiança na pasta é do dono: escrever por cima escolheria «No, exit» e fecharia a sessão
+      if tmux capture-pane -p -t "=$nome:" 2>/dev/null | grep -q "Trust this folder"; then
+        esperando+=("sessao:${id:0:8}:pergunta_de_confianca_na_tela"); continue
+      fi
       tmux send-keys -t "=$nome:" "$AVISO" Enter
     fi
     n=$((n+1))
@@ -106,7 +112,7 @@ if d["boot_id"]!=sys.argv[2] and ligado-d["em"]<1800:
 }
 case "$MODO" in
   registrar) registrar; exit $? ;;
-  retomar) retomar; echo "claude_sessoes: {\"no\": \"$(hostname)\", \"modo\": \"retomar\", \"simular\": $SIM, \"acoes\": $(j "${acoes[@]:-}")}"; exit 0 ;;
+  retomar) retomar; echo "claude_sessoes: {\"no\": \"$(hostname)\", \"modo\": \"retomar\", \"simular\": $SIM, \"acoes\": $(j "${acoes[@]:-}"), \"esperando\": $(j "${esperando[@]:-}")}"; exit 0 ;;
 esac
 retomar
 # o EXECUTÁVEL também tem de estar no último (na VM-2 a instalação é por npm e não se atualiza sozinha): a cada 6 h
