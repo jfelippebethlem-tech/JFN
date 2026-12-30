@@ -228,6 +228,10 @@ REGRAS: tuple[Regra, ...] = (
              r"impermeabiliza[çc][ãa]o|passagens a[ée]reas|publicidade|an[áa]lises cl[íi]nicas|f[áa]brica de software)"),
           (Julgado("Lei 14.133/2021, art. 67, II", "2021-04-01", "14.133"),
            Julgado("Lei 13.303/2016, art. 58, II", "2016-06-30", "13.303")), raro=4),
+    Regra("licenca_de_medicamento_em_outra_compra", "Licença sanitária de medicamentos para comprar outra coisa",   # refrator ocular, SES PE 038/26
+          _r(r"(?:licen[çc]a|alvar[áa])[^;]{0,260}?(?:comercializa|distribui)[^;]{0,60}?de (?P<tema>medicamentos)"
+             r"(?!\s*(?:/|,|e/ou|e|ou)\s*(?:insumos|produtos|correlatos|materia|saneantes|cosm))"),
+          (Julgado("Lei 14.133/2021, art. 9º, I", "2021-04-01", "14.133"),), raro=12),
     Regra("pregao_presencial", "Licitação presencial sem motivo no texto",
           _r(r"(?:na|sob a|adotada a) modalidade (?:de )?(?:preg[ãa]o|concorr[êe]ncia),? (?:na forma |sob a forma |em sua forma )?presencial|"
              r"(?:licita[çc][ãa]o|certame|preg[ãa]o|concorr[êe]ncia|sess[ãa]o p[úu]blica) (?:ser[áa] )(?:realizad[oa] )?(?:n[ao]|de|sob a|em) forma presencial"),

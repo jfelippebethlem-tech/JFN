@@ -54,6 +54,9 @@ CASOS = {
     "atestado_de_outro_objeto": (
         "Contratação de cortina de boca de cena. Habilitação: atestado de instalação de sistema de ar-condicionado em bem tombado.",
         "Contratação de empresa para instalação de ar-condicionado. Habilitação: atestado de instalação de sistema de ar-condicionado."),
+    "licenca_de_medicamento_em_outra_compra": (
+        "Aquisição de cadeira oftalmológica. Habilitação: Alvará Sanitário para a atividade de distribuição ou comercialização de medicamentos.",
+        "Aquisição de medicamentos. Habilitação: Alvará Sanitário para a atividade de distribuição ou comercialização de medicamentos."),
     "firma_reconhecida": (
         "Habilitação: procuração com firma reconhecida.", "Habilitação: a firma reconhecida só será pedida se houver dúvida sobre a assinatura."),
     "firma_no_modelo_de_declaracao": (
@@ -381,3 +384,12 @@ def test_atestado_de_outro_objeto_na_estatal_e_tema_repetido():
     tem = [any(a["regra"] == "atestado_de_outro_objeto" for a in K.cruzar(t, ano=2026))
            for t in (lei + "Serviço de controle de vetores. " + pede, lei + pede + "Os brigadistas usarão uniforme. " * 5)]
     assert tem == [True, False]
+
+
+def test_licenca_de_medicamento_poupa_quem_compra_medicamento_ou_aceita_insumos():
+    """Bombeiros 000425/2025 chama de «saneantes» uma lista de MEDICAMENTO USO HUMANO; a SES escreve «medicamentos/insumos» para fralda."""
+    pede = "Habilitação: Alvará Sanitário para produção, armazenamento, distribuição ou comercialização de medicamentos"
+    tem = [any(a["regra"] == "licenca_de_medicamento_em_outra_compra" for a in K.cruzar(t, ano=2026))
+           for t in ("Insumos de esterilização. " + pede + ".", "Aquisição de fraldas. " + pede + "/insumos.",
+                     "Aquisição de saneantes. " + "Item: MEDICAMENTO USO HUMANO, solução. " * 13 + pede + ".")]
+    assert tem == [True, False, False]
