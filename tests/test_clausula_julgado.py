@@ -42,6 +42,12 @@ CASOS = {
     "impugnacao_ate_o_expediente": (
         "A impugnação poderá ser realizada por forma eletrônica, até às 16 h, através do e-mail funcional.",
         "A impugnação poderá ser realizada por forma eletrônica, até às 23h59, através do e-mail funcional."),
+    "atestado_so_de_orgao_publico": (
+        "Habilitação: no mínimo 1 (um) atestado de capacidade técnica, fornecido por pessoa jurídica de direito público, para a qual já tenha prestado serviços.",
+        "Habilitação: no mínimo 1 (um) atestado de capacidade técnica, fornecido por pessoa jurídica de direito público ou privado."),
+    "multa_acima_do_teto": (
+        "Na inexecução total, será devida multa compensatória no valor de 50% (cinquenta por cento) do valor do Contrato.",
+        "Na inexecução total, multa compensatória de 30% do valor do Contrato; atraso, multa moratória de 0,33% sobre o valor total do contrato."),
     "firma_reconhecida": (
         "Habilitação: procuração com firma reconhecida.", "Habilitação: a firma reconhecida só será pedida se houver dúvida sobre a assinatura."),
     "firma_no_modelo_de_declaracao": (
@@ -254,6 +260,13 @@ def test_sumulas_do_tce_rj_conferem_com_o_portal_do_tribunal():
     assert len(citadas) >= 10 and all(oficiais[j.citacao] == j.data for j in citadas)
 
 
+_LEI_LIDA_NO_PLANALTO = {                   # texto conferido em 30/12/2026; sancionada em 1º/4/2021
+    "Lei 14.133/2021, art. 15, § 1º",       # «acréscimo de 10% a 30% sobre o valor exigido de licitante individual»
+    "Lei 14.133/2021, art. 9º, I",          # «a) comprometam, restrinjam ou frustrem o caráter competitivo do processo licitatório»
+    "Lei 14.133/2021, art. 156, § 3º",      # «nem superior a 30% (trinta por cento) do valor do contrato»
+}
+
+
 def test_cada_julgado_confere_na_base_oficial():
     base = Path(__file__).resolve().parent.parent / "data" / "tcu_juris.db"
     if not base.exists():
@@ -264,8 +277,8 @@ def test_cada_julgado_confere_na_base_oficial():
     for j in {j for r in K.REGRAS for j in r.julgados}:
         if j.citacao.startswith("Súmula TCE-RJ"):
             continue        # conferida em test_sumulas_do_tce_rj
-        if j.citacao == "Lei 14.133/2021, art. 15, § 1º":
-            continue        # «acréscimo de 10% a 30% sobre o valor exigido de licitante individual»; sancionada em 1º/4/2021
+        if j.citacao in _LEI_LIDA_NO_PLANALTO:
+            continue
         if j.citacao.startswith("PGE-RJ"):
             continue        # orientação da PGE: texto e data lidos em SEI-080002/002365/2025 (docs. 137107649 e 138085588)
         if j.citacao.startswith("Súmula TCU"):

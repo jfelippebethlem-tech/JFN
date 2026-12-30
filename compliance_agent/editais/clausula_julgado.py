@@ -170,6 +170,11 @@ REGRAS: tuple[Regra, ...] = (
           _r(r"atestad[^.;]{0,30}(?:capacidade|t[ée]cnic|aptid)[^.;]{0,120}(?:acompanhad\w*|juntamente|anexad\w*)[^.;]{0,60}(?:notas? fisca|contrato)"),
           (Julgado("944/2013-Plenário", "2013-04-17"), Julgado("1385/2016-Plenário", "2016-06-01"), Julgado("2435/2021-Plenário", "2021-10-06")),
           na_frase=_r(r"dilig[êe]ncia|poder(?:[áa]|[ãa]o)\b|pagamento|cobran[çc]a|se (?:solicitad|necess)|quando solicitad|caso|" + _DEPOIS)),
+    Regra("atestado_so_de_orgao_publico", "Atestado aceito só se vier de órgão público",
+          _r(r"atestad[^.;]{0,120}(?:emitid|fornecid|expedid|firmad)\w*[^.;]{0,30}(?:pessoas? jur[íi]dicas? de direito p[úu]blico|[óo]rg[ãa]os? p[úu]blicos?)\b"
+             r"(?!,? (?:ou|e|e/ou)\b)(?! (?:edital|minuta|termo|estudo|contrato|anexo|aviso) )"),      # o rodapé da página corta «público ou privado»
+          (Julgado("Lei 14.133/2021, art. 9º, I", "2021-04-01", "14.133"),),     # sem enunciado do TCU na base: vale a vedação geral de restringir
+          na_frase=_r(r"privad|particular|conforme atestad|comprovam a excel|inexigib"), contexto=_HABILITACAO),
     Regra("capital_integralizado", "Capital social integralizado",
           _r(r"capital (?:social )?(?:m[íi]nimo )?(?:devidamente )?(?:registrado e )?integralizado"),
           (Julgado("170/2007-Plenário", "2007-02-14"), Julgado("1101/2020-Plenário", "2020-05-06"), Julgado("610/2025-Plenário", "2025-03-19", "14.133")),
@@ -310,6 +315,11 @@ REGRAS: tuple[Regra, ...] = (
           (Julgado("2769/2014-Plenário", "2014-10-15"), Julgado("1463/2024-Plenário", "2024-07-24"), Julgado("788/2026-Plenário", "2026-04-01", "14.133")),
           na_frase=_r(r"\bou\b|respectiv|conforme o caso|profissiona(?:l|is) (?:de|com)|" + _DEPOIS), contexto=_HABILITACAO),
     # ── quarta leva: orçamento, preço e minuta de contrato (30/12/2026) ──
+    Regra("multa_acima_do_teto", "Multa acima de 30% do valor do contrato",
+          _r(r"multa[^.;]{0,140}?(?<![\d,.])(?:3[1-9]|[4-9]\d|100)(?:,\d+)? ?%[^.;]{0,60}?(?:do|sobre o) valor (?:total |global |anual |atualizado )*(?:do|da|deste) (?:contrat|ajuste|instrumento)"),
+          (Julgado("Lei 14.133/2021, art. 156, § 3º", "2021-04-01", "14.133"),),
+          na_frase=_r(r"parcela|FGTS|rescis[óo]ria|empregad"),
+          desmente=_r(r"multa[^.;]{0,200}30 ?%[^.;]{0,60}valor")),
     Regra("irpj_csll_no_bdi", "IRPJ ou CSLL dentro do BDI ou da planilha",
           _r(r"\b(?:IRPJ|CSLL|imposto de renda (?:da )?pessoa jur[íi]dica)\b[^.;%]{0,40}\d{1,2}[,.]\d{1,4} ?%"),
           (Julgado("38/2018-Plenário", "2018-01-17"),),
