@@ -1,0 +1,61 @@
+"""29/12/2026: o C: do it-campo encheu com espaço vazio preso no arquivo do Linux (dono: «tem que ser automatizado tambem»)."""
+import fcntl
+from pathlib import Path
+
+import yaml
+
+from tools import compactar_itcampo as C
+
+CHEIO = {"c_pct": 92.9, "c_livre_gb": 67.7, "arquivo_gb": 659.0, "folga_gb": 255.0}
+RAIZ = Path(__file__).resolve().parents[1]
+
+
+def test_so_compacta_cheio_com_folga_e_uma_vez_por_dia():
+    agora = 1_000_000.0
+    assert C.decidir(CHEIO, 0, agora) is None
+    assert "79.0%" in C.decidir({**CHEIO, "c_pct": 79.0}, 0, agora)
+    assert "a devolver" in C.decidir({**CHEIO, "folga_gb": 20.0}, 0, agora)
+    assert "há menos de" in C.decidir(CHEIO, agora - 3600, agora)
+
+
+def test_rotina_em_curso_adia_e_livre_segura_as_tres(tmp_path):
+    with (tmp_path / "padroes.lock").open("a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        with C.segurar_rotinas(tmp_path) as livre:
+            assert livre is False
+    with C.segurar_rotinas(tmp_path) as livre:
+        assert livre is True
+        with C.segurar_rotinas(tmp_path) as outra:
+            assert outra is False
+
+
+def test_travas_sao_as_que_o_motor_usa():
+    rotinas = yaml.safe_load((RAIZ / "config/fluxo.yaml").read_text(encoding="utf-8"))["rotinas"]
+    for r in C.TRAVAS:
+        assert rotinas[r].get("trava") in (None, f"data/locks/{r}.lock")
+
+
+def test_fim_de_rodada_antiga_nao_vale():
+    log = "[2026-12-28 03:16:44] FIM\n[2026-12-29 22:30:00] INICIO vhdx=613.8 GB"
+    assert not C.rodada_fechou(log, "2026-12-29 22:29:58")
+    assert C.rodada_fechou(log + "\n[2026-12-29 22:50:00] FIM", "2026-12-29 22:29:58")
+
+
+def test_medida_que_falta_e_indisponivel(monkeypatch):
+    class R:
+        stdout, returncode = "", 255
+    monkeypatch.setattr(C.I, "_ps", lambda *a, **k: R)
+    monkeypatch.setattr(C.I, "_ssh", lambda *a, **k: R)
+    assert C.medir() is None
+
+
+def test_conexao_que_estoura_no_meio_nao_encerra_a_espera(monkeypatch):
+    respostas = iter(["2026-12-29 22:30:00", "disparou", None, "[2026-12-29 22:50:00] FIM"])
+
+    def ps(_script, prazo):
+        r = next(respostas)
+        if r is None:
+            raise C.subprocess.TimeoutExpired("ssh", prazo)
+        return type("R", (), {"stdout": r, "returncode": 0})
+    monkeypatch.setattr(C.I, "_ps", ps)
+    assert C.compactar(dormir=lambda _: None) is True

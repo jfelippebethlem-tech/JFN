@@ -75,6 +75,19 @@ json.dump({"boot_id":sys.argv[1],"em":time.time(),"sessoes":s},open(sys.argv[2],
 }
 boot_id(){ echo "${JFN_BOOT_ID:-$(cat /proc/sys/kernel/random/boot_id)}"; }
 
+# Pergunta «Trust this folder?». Dono, 29/12/2026: «1 sim», para responder «sim» SÓ na pasta pessoal; em qualquer outra a
+# pergunta fica na tela para ele. Só dá Enter depois de ver o cursor no «Yes». Sai com 1 se a pergunta continua aberta.
+confiar_na_pessoal(){
+  local alvo="=$1:" tela
+  tela=$(tmux capture-pane -p -t "$alvo" 2>/dev/null)
+  grep -q "Trust this folder" <<< "$tela" || return 0
+  [ "$(readlink -f "$2")" = "$(readlink -f "$HOME")" ] || return 1
+  grep -q "❯ *Yes, I trust" <<< "$tela" || { tmux send-keys -t "$alvo" Down; sleep 1; }
+  tmux capture-pane -p -t "$alvo" 2>/dev/null | grep -q "❯ *Yes, I trust" || return 1
+  tmux send-keys -t "$alvo" Enter; sleep "${JFN_ESPERA_CONFIANCA:-20}"
+  ! tmux capture-pane -p -t "$alvo" 2>/dev/null | grep -q "Trust this folder"
+}
+
 # depois do boot: reabre o que foi registrado. Registro feito mais de 30 min antes deste boot é velho (reinício
 # cancelado e máquina reiniciada dias depois) e não reabre nada.
 retomar(){
@@ -94,8 +107,7 @@ retomar(){
       "${scope[@]}" tmux new-session -d -s "$nome" -c "$cwd" "env PATH='$caminho' $claude --resume $id $flags" || continue
       scope=()
       sleep "${JFN_ESPERA_RETOMADA:-25}"
-      # a pergunta de confiança na pasta é do dono: escrever por cima escolheria «No, exit» e fecharia a sessão
-      if tmux capture-pane -p -t "=$nome:" 2>/dev/null | grep -q "Trust this folder"; then
+      if ! confiar_na_pessoal "$nome" "$cwd"; then
         esperando+=("sessao:${id:0:8}:pergunta_de_confianca_na_tela"); continue
       fi
       tmux send-keys -t "=$nome:" "$AVISO" Enter

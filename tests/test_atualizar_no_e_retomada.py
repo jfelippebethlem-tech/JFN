@@ -53,7 +53,7 @@ esac
     (tmp_path / "atividade").write_text("0")
 
     def rodar(*args, boot="antes"):
-        env = {"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(tmp_path), "JFN_BOOT_ID": boot, "JFN_ESPERA_RETOMADA": "0"}
+        env = {"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(tmp_path), "JFN_BOOT_ID": boot, "JFN_ESPERA_RETOMADA": "0", "JFN_ESPERA_CONFIANCA": "0"}
         return subprocess.run(["bash", str(TOOLS / "claude_atualizar_sessoes.sh"), *args], env=env,
                               capture_output=True, text=True)
 
@@ -75,10 +75,13 @@ def test_registra_antes_e_reabre_so_depois_do_boot(maquina):
     assert not reg.exists()
 
 
-def test_sessao_reaberta_acha_os_programas_do_usuario_e_a_pergunta_de_confianca_nao_e_respondida(maquina):
+def test_sessao_reaberta_acha_os_programas_do_usuario_e_a_pergunta_fora_da_pasta_pessoal_espera_o_dono(maquina):
     """29/12/2026: reaberta pelo motor, a sessão não achava `uv` nem `gitnexus` e parou em «Trust this folder?»."""
     casa, rodar = maquina
     assert rodar("--registrar").returncode == 0
+    reg = casa / ".claude/.jfn_sessoes_reinicio.json"
+    (casa / "projeto").mkdir()
+    reg.write_text(reg.read_text().replace(f'"cwd": "{casa}"', f'"cwd": "{casa}/projeto"'))
     falso = casa / "bin/tmux" if (casa / "bin/tmux").exists() else next(casa.rglob("tmux"))
     falso.write_text(falso.read_text().replace("esac\n", '  capture-pane) echo " Trust this folder?" ;;\nesac\n')
                      if "capture-pane" not in falso.read_text() else falso.read_text())
@@ -86,6 +89,19 @@ def test_sessao_reaberta_acha_os_programas_do_usuario_e_a_pergunta_de_confianca_
     log = (casa / "tmux.log").read_text()
     assert f"env PATH='{casa}/.local/bin:{casa}/.npm-global/bin:" in log
     assert "send-keys" not in log and "pergunta_de_confianca_na_tela" in r.stdout
+
+
+def test_pergunta_de_confianca_na_pasta_pessoal_e_respondida_so_com_o_cursor_no_sim(maquina):
+    """Dono, 29/12/2026: «1 sim». A tela falsa só mostra o cursor no «Yes» depois do Down e some depois do Enter."""
+    casa, rodar = maquina
+    assert rodar("--registrar").returncode == 0
+    falso = casa / "bin/tmux" if (casa / "bin/tmux").exists() else next(casa.rglob("tmux"))
+    tela = ('  capture-pane) if grep -q " Enter" "$HOME/tmux.log"; then echo pronto; elif grep -q " Down" "$HOME/tmux.log"; then '
+            'echo " Trust this folder?"; echo " ❯ Yes, I trust this folder"; else echo " Trust this folder?"; echo " ❯ No, exit"; fi ;;\nesac\n')
+    falso.write_text(falso.read_text().replace("esac\n", tela))
+    r = rodar("--retomar", boot="depois")
+    teclas = [x for x in (casa / "tmux.log").read_text().splitlines() if "send-keys" in x]
+    assert teclas[0].endswith("Down") and teclas[1].endswith("Enter") and "pergunta_de_confianca" not in r.stdout
 
 
 def test_sessao_em_uso_recusa_o_registro(maquina):
