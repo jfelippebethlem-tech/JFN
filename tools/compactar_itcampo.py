@@ -8,7 +8,8 @@ deploy/itcampo/compactar/); este programa decide a hora, dispara e confere o res
 
     python -m tools.compactar_itcampo [--aplicar]
 
-Sai 0 = compactou ou não precisa; 75 = adiado (rotina que lê a réplica em curso, ou it-campo mudo); 1 = não deu resultado."""
+Sai 0 = compactou, não precisa ou it-campo fora (INDISPONIVEL); 75 = adiado (rotina que lê a réplica em curso); 1 = não deu
+resultado."""
 from __future__ import annotations
 
 import argparse
@@ -113,7 +114,7 @@ def main() -> int:
         return rc
     antes = medir()
     if antes is None:
-        return sair(75, "INDISPONIVEL")
+        return sair(0, "INDISPONIVEL")          # quem avisa de máquina fora é o `itcampo_saude`; a próxima hora mede de novo
     try:
         estado = json.loads(ESTADO.read_text(encoding="utf-8"))
     except (OSError, ValueError):

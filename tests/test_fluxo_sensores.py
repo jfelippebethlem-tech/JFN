@@ -328,7 +328,8 @@ def test_rotinas_que_dependem_do_itcampo_por_ssh_estao_declaradas():
     achadas = {n for n, r in rotinas.items() if r.get("ativa", True) and "itcampo" not in r["nos"]
                and re.search(r"it-?campo", n + str([r.get("comando"), r.get("passos")]))}
     # todas concluem com a máquina fora (as duas de atualização dizem «não verificado»): paradas, são defeito. Nova aqui: conferir isso
-    assert achadas == {"itcampo_saude", "indeterminados", "padroes", "atualizar_itcampo", "programas_seguranca_itcampo"}
+    assert achadas == {"itcampo_saude", "indeterminados", "padroes", "atualizar_itcampo", "programas_seguranca_itcampo",
+                       "compactar_itcampo"}
 
 
 @precisa_pg

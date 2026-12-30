@@ -37,6 +37,9 @@ TIPOS = ("texto", "arquivar", "ocr", "confirmar_ocr")
 PRAZO_S = 600.0
 PRESO_S = 420.0
 LONGOS = {"ocr": 7200.0, "confirmar_ocr": 3600.0}     # documento de centenas de páginas não está preso
+# 29/12/2026: com a máquina cheia, um catálogo de 197 páginas passava de 7 min, era morto e recomeçava, cinco vezes, até a
+# quarentena. O limite do texto é o do próprio estágio (`timeout_s` do E4).
+PRESO_DO_TIPO = {**LONGOS, "texto": 1860.0}
 LOTE_LONGO = 3                                        # quem espera atrás de um documento longo volta logo à fila dos outros
 LOTE_ARQUIVAR = 100                                   # a maioria já está guardada e fecha de uma vez (`arquivar_guardados`)
 RENOVAR_S = 60.0
@@ -123,12 +126,9 @@ def um(con, job: fila.Job, no: str, dsn: str | None = None, esquema: str | None 
 
 
 @contextmanager
-def posse(fichas: list[int], tipo: str, dsn: str | None, esquema: str | None):
+def posse(fichas: list[int], dsn: str | None, esquema: str | None):
     """Renova o lease do documento longo enquanto ele roda (o laço só renova entre um e outro). Conexão própria: a do laço está
     ocupada. Banco fora: o lease vence e o job volta à fila, como em qualquer queda."""
-    if tipo not in LONGOS:
-        yield
-        return
     import psycopg
     fim = threading.Event()
 
@@ -217,7 +217,7 @@ def trabalhar(tipo: str, no: str, ate: float, sinal=None, dsn: str | None = None
                     if turma is not None:
                         turma[eu] = time.time()
                     sinal_de_vida.PULSO = _pulso(con, sinal, [j.ficha for j in jobs[i:]])
-                    with posse([j.ficha for j in jobs[i:]], tipo, dsn, esquema):
+                    with posse([j.ficha for j in jobs[i:]], dsn, esquema):
                         estado = um(con, job, no, dsn, esquema) or "recusado"
                     if turma is not None:
                         turma[eu] = 0.0
@@ -271,7 +271,7 @@ def correr(tipo: str, no: str, minutos: float, paralelo: int, pacote: int = 0, m
         filhos.append((p, s))
     while any(p.is_alive() for p, _ in filhos):
         for p, s in filhos:
-            if p.is_alive() and time.time() - s.value > LONGOS.get(tipo, PRESO_S):
+            if p.is_alive() and time.time() - s.value > PRESO_DO_TIPO.get(tipo, PRESO_S):
                 p.kill()
                 if turma is not None:          # morto no meio do documento: os outros não o esperam
                     turma[filhos.index((p, s))] = 0.0

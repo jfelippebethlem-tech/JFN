@@ -48,6 +48,8 @@ def test_medida_que_falta_e_indisponivel(monkeypatch):
     monkeypatch.setattr(C.I, "_ps", lambda *a, **k: R)
     monkeypatch.setattr(C.I, "_ssh", lambda *a, **k: R)
     assert C.medir() is None
+    monkeypatch.setattr("sys.argv", ["compactar_itcampo", "--aplicar"])
+    assert C.main() == 0                       # máquina fora conclui sem acumular; quem avisa é o itcampo_saude
 
 
 def test_conexao_que_estoura_no_meio_nao_encerra_a_espera(monkeypatch):

@@ -21,7 +21,7 @@ def _fila_falsa(monkeypatch, cai=False):
 
 def test_documento_longo_renova_a_posse_dele_e_dos_que_esperam(monkeypatch):
     vistos = _fila_falsa(monkeypatch)
-    with C.posse([7, 8], "ocr", None, None):
+    with C.posse([7, 8], None, None):
         time.sleep(0.15)
     n = len(vistos)
     assert n >= 2 and vistos[0] == [7, 8]
@@ -29,19 +29,27 @@ def test_documento_longo_renova_a_posse_dele_e_dos_que_esperam(monkeypatch):
     assert len(vistos) == n                                     # terminou: para de renovar
 
 
-def test_estagio_leve_nao_abre_conexao_e_banco_fora_nao_derruba(monkeypatch):
+def test_documento_curto_nao_abre_conexao_e_banco_fora_nao_derruba(monkeypatch):
     vistos = _fila_falsa(monkeypatch)
-    with C.posse([7], "texto", None, None):
+    monkeypatch.setattr(C, "RENOVAR_S", 60.0)
+    with C.posse([7], None, None):
         time.sleep(0.06)
     assert not vistos
     _fila_falsa(monkeypatch, cai=True)
-    with C.posse([7], "ocr", None, None):
+    with C.posse([7], None, None):
         time.sleep(0.06)
 
 
 def test_so_o_estagio_longo_ganha_prazo_longo():
     assert set(C.LONGOS) <= set(C.TIPOS) and "texto" not in C.LONGOS
     assert min(C.LONGOS.values()) > C.PRESO_S > C.RENOVAR_S
+
+
+def test_texto_longo_so_e_dado_por_preso_no_prazo_do_proprio_estagio():
+    """29/12/2026: catálogo de 197 páginas morto aos 7 min, cinco vezes, com o E4 permitindo 31."""
+    from compliance_agent.aplicacao.estagios import estagio_de
+    assert C.PRESO_DO_TIPO["texto"] == 1860.0 and set(C.LONGOS) < set(C.PRESO_DO_TIPO)
+    assert estagio_de("texto") is not None
 
 
 def test_corrente_oferece_todos_os_recursos_do_estagio(monkeypatch):
