@@ -725,7 +725,7 @@ SUMULAS: dict[str, dict] = {
                   "texto": ("A obrigatoriedade de visita técnica como requisito de habilitação é cláusula "
                             "potencialmente restritiva à competitividade, substituível por declaração formal de "
                             "pleno conhecimento das condições; a manutenção da exigência deve ser justificada."),
-                  "verificado": True, "obs": "texto primário (tce.rj.gov.br); DATA de aprovação não confirmada"},
+                  "verificado": True, "obs": "aprovada em 19/06/2018, sessão 36/2018 (portal de súmulas do TCE-RJ, conferido em 30/12/2026)"},
     "TCE-RJ 10": {"orgao": "TCE-RJ", "numero": "Súmula nº 10", "tema": "Qualificação técnico-profissional",
                   "texto": ("Não deve ser exigido vínculo empregatício preexistente entre o profissional e a "
                             "licitante para comprovação de qualificação técnico-profissional; o edital deve admitir "

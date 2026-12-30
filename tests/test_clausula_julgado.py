@@ -2,6 +2,7 @@
 """Cláusula × julgado (30/12/2026): cada regra tem um texto que acusa e um que não acusa; cada julgado confere na base do TCU."""
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 
@@ -110,6 +111,19 @@ CASOS = {
         "Habilitação: declarar que possui assistência técnica no Rio de Janeiro.", "A contratada deve possuir assistência técnica no Rio de Janeiro."),
     "mais_de_um_conselho": (
         "Habilitação: registro da empresa no CREA e no CRA.", "Habilitação: registro da empresa no CREA ou no CAU."),
+    "alvara_na_habilitacao": (
+        "Habilitação: alvará de localização e funcionamento.", "Habilitação: alvará de funcionamento da vigilância sanitária."),
+    "copia_autenticada_em_cartorio": (
+        "Habilitação: cópia dos documentos, autenticada em cartório.", "Habilitação: cópia autenticada em cartório ou por servidor da comissão."),
+    "atestado_acima_da_metade": (
+        "Atestado de fornecimento de no mínimo 60% do quantitativo.", "Atestado de fornecimento de no mínimo 50% do quantitativo."),
+    "impugnacao_so_presencial": (
+        "A impugnação será recebida somente no protocolo da sede.", "A impugnação será recebida somente no protocolo da sede ou por e-mail."),
+    "cadastro_para_baixar_edital": (
+        "A retirada do edital será feita mediante cadastro da empresa.", "A retirada do edital não depende de cadastro."),
+    "suspensao_alem_do_ente": (
+        "Não participam da licitação: empresas suspensas por qualquer órgão da Administração Pública.",
+        "Fica fora da licitação a empresa suspensa por qualquer órgão do Estado do Rio de Janeiro."),
     "visto_no_conselho_local": (
         "Habilitação: registro no CREA, com visto do CREA-RJ.", "Habilitação: registro no CREA; o visto do CREA-RJ é para a assinatura do contrato."),
 }
@@ -168,6 +182,13 @@ def test_ano_e_lei_saem_do_edital():
     assert K.lei_do_edital("Lei 13.303/2016 e 13.303, cita a 14.133") == "13.303" and K.lei_do_edital("sem lei") == ""
 
 
+def test_sumulas_do_tce_rj_conferem_com_o_portal_do_tribunal():
+    base = Path(K.__file__).resolve().parent.parent / "knowledge" / "sumulas_tcerj.json"
+    oficiais = {f"Súmula TCE-RJ {s['numero']}": s["sessao"] for s in json.loads(base.read_text(encoding="utf-8"))["sumulas"] if not s["cancelada"]}
+    citadas = {j for r in K.REGRAS for j in r.julgados if "TCE-RJ" in j.citacao}
+    assert len(citadas) >= 10 and all(oficiais[j.citacao] == j.data for j in citadas)
+
+
 def test_cada_julgado_confere_na_base_oficial():
     base = Path(__file__).resolve().parent.parent / "data" / "tcu_juris.db"
     if not base.exists():
@@ -176,6 +197,8 @@ def test_cada_julgado_confere_na_base_oficial():
         pytest.skip("tcu_juris.db só existe na VM-1")
     con = sqlite3.connect(f"file:{base}?mode=ro", uri=True)
     for j in {j for r in K.REGRAS for j in r.julgados}:
+        if j.citacao.startswith("Súmula TCE-RJ"):
+            continue        # conferida em test_sumulas_do_tce_rj
         if j.citacao.startswith("Súmula TCU"):
             assert con.execute("SELECT 1 FROM tcu_sumula WHERE numero = ? AND vigente = 'true'", (j.citacao.split()[-1],)).fetchone(), j
             continue
@@ -189,6 +212,7 @@ def test_cada_julgado_confere_na_base_oficial():
     ("visto_no_conselho_local", "Habilitação: sediado em outro Estado, será necessário o visto do CREA-RJ/CAU-RJ apenas no momento da contratação."),
     ("visto_no_conselho_local", "Habilitação: registro no CREA, apresentando o Visto do Conselho Regional respectivo, conforme áreas prevista no Contrato."),
     ("visto_no_conselho_local", "Habilitação: registro no CREA (visto no CREA-RJ na contratação, se sediado em outro estado)."),
+    ("suspensao_alem_do_ente", "Licitação de testes: a suspensão dos testes por qualquer motivo, e por qualquer órgão, será notificada."),
     ("infracao_trabalhista", "Habilitação: os interessados poderão optar por apresentar a certidão negativa de ilícitos trabalhistas em vez da declaração."),
     ("qualidade_de_software", "Qualificação técnica: quantitativos pelo consumo médio mensal (CMM)."),
     ("visita_coletiva", "O licitante levará o Atestado de Visita Técnica, para assinatura conjunta com o servidor."),
