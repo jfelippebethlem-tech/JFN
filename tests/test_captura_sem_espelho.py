@@ -109,3 +109,12 @@ def test_pedido_pesado_vem_sozinho_sem_o_limite_dos_vizinhos(monkeypatch, tmp_pa
     out, viagens, ids = _viagem(monkeypatch, tmp_path, pesados=("001.pdf",))
     assert T.trazer_captura(out, None, ("1/1/2026", ids[1]), True) is True
     assert viagens[-1] == ["001.pdf"] and (out / "001.pdf").is_file()
+
+
+def test_na_propria_vm2_nao_pede_a_ela_mesma_pela_rede(monkeypatch, tmp_path):
+    """29/12/2026: o nome não resolvia lá dentro, a triagem lia «rede» e a peça sumida nunca era recapturada."""
+    monkeypatch.setenv("JFN_E3_ESPELHO", "vm2-ts:JFN-worker/data/sei_cache")
+    monkeypatch.setattr(BO, "no_atual", lambda: "vm2")
+    ch: list = []
+    monkeypatch.setattr(T.subprocess, "run", _rsync_falso({"vm2-ts:"}, ch))
+    assert T.trazer_captura(tmp_path / "integra_z", "vm2") is False and not ch

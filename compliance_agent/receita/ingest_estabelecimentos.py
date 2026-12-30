@@ -39,6 +39,8 @@ LAYOUT = [
     "correio_eletronico", "situacao_especial", "data_situacao_especial",
 ]
 
+_UF = LAYOUT.index("uf")
+
 # Código RFB → texto (chave sem zeros à esquerda; código desconhecido fica cru).
 _SITUACAO = {"1": "NULA", "2": "ATIVA", "3": "SUSPENSA", "4": "INAPTA", "8": "BAIXADA"}
 
@@ -78,7 +80,8 @@ def parse_linha(campos: list[str]) -> dict | None:
     if len(campos) < len(LAYOUT):
         return None
     r = dict(zip(LAYOUT, campos))
-    cnpj = _so_digitos(r["cnpj_basico"] + r["cnpj_ordem"] + r["cnpj_dv"])
+    # desde julho/2026 o CNPJ novo pode ter letras: guardar só os dígitos descartava a empresa sem aviso
+    cnpj = "".join(c for c in r["cnpj_basico"] + r["cnpj_ordem"] + r["cnpj_dv"] if c.isalnum()).upper()
     if len(cnpj) != 14:
         return None
     situacao = r["situacao_cadastral"].strip()
@@ -173,8 +176,11 @@ def ingerir(zip_glob: str, db_path: str, raizes_path: str | None = None) -> dict
                         if lidas % _PROGRESSO_A_CADA == 0:
                             print(f"[ingest] {lidas:,} lidas / "
                                   f"{ingeridas:,} ingeridas ({zpath})", flush=True)
+                        # o filtro vem antes da normalização: 9 em cada 10 linhas do país são de fora do recorte
+                        if len(campos) < len(LAYOUT) or not deve_ingerir({"uf": campos[_UF], "cnpj_basico": campos[0]}, raizes):
+                            continue
                         row = parse_linha(campos)
-                        if row is None or not deve_ingerir(row, raizes):
+                        if row is None:
                             continue
                         lote.append(tuple(row[c] for c in _COLUNAS))
                         ingeridas += 1

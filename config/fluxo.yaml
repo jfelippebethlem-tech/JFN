@@ -596,7 +596,7 @@ rotinas:
     origem: [vm1-cron-sweep-sede-sh]
     nos: [vm1]
     timeout_s: 900
-    efeito: {descricao: 'CNPJs avaliados, ou fila vazia', log_contem: '\[sede_real\] 0 CNPJ\(s\) na fila|\[sede_real\] CONCLUÍDO \S+ [1-9]\d* avaliado'}
+    efeito: {descricao: 'CNPJs avaliados, ou fila vazia', log_contem: '\[sede_real\] 0 CNPJ\(s\) na fila|\[sede_real\] CONCLUÍDO \S+ [1-9]\d* avaliado|fora da base'}   # quem falta na base chega com estabelecimentos_refresh
   refresh_favorecido_resumo:
     estagio: E15
     descricao: Resumo por favorecido (tabela materializada)
@@ -619,6 +619,18 @@ rotinas:
     origem: [vm1-cron-socios-dump-refresh-sh]
     nos: [vm1]
     efeito: {descricao: 'a base de sócios saiu com milhões de linhas e o roteiro terminou', log_contem: '(?s)linhas=[1-9]\d{6,}.*socios_dump_refresh FIM'}
+  estabelecimentos_refresh:
+    estagio: E1
+    descricao: 'Receita: endereço, telefone, e-mail e situação das empresas do RJ e dos nossos fornecedores; monta no it-campo e entrega a base pronta à VM-1'
+    comando: ['{py}', -m, tools.estabelecimentos_refresh]
+    concorrencia: [receita_cadastro]
+    timeout_s: 21600
+    agenda:
+    - {cron: '20 0 3,13,23 * *'}      # a Receita publica 1 vez por mês, sem dia certo; mês já carregado sai em segundos
+    origem: [dono-29-12-dados-vencidos]
+    nos: [itcampo]
+    nota: 29/12/2026 — a base estava no retrato de maio e nenhuma rotina a renovava
+    efeito: {descricao: 'base renovada ou já no mês mais novo', log_contem: '"status": "(renovada|em_dia)"'}
   backup_compliance:
     estagio: E17
     descricao: 'Backup DIÁRIO do compliance.db pela porta única (Drive + 2ª cópia grátis, hash conferido; retenção: no Drive as 7 mais novas e tudo até 30 dias, o que passa vai ao HD2 com hash conferido; 2 em cada outro remoto — armazenamento podar)'

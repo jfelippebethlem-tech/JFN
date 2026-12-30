@@ -717,6 +717,9 @@ def trazer_captura(outdir: Path, origem: str | None = None, so_do: tuple[str, st
     if not destino:
         return False
     host, _, base = destino.partition(":")
+    if host == BO.SSH_DO_NO.get(BO.no_atual()):
+        # 29/12/2026: a VM-2 pedia a ela mesma pela rede, o nome não resolvia e a triagem lia «rede» em vez de «sumiu, recapturar»
+        return False
     return _rsync_de(host, base, outdir, so_do=so_do, vizinhos=vizinhos)
 
 
