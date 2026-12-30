@@ -365,9 +365,25 @@ _RX_MOLDURA = re.compile(
 FRACAO_FOLHA, MAX_CARIMBO = 0.9, 220         # figura na folha inteira com poucas letras por cima: atesto, assinatura, etiqueta
 
 
+# 30/12/2026 MEDIDO em 143.661 documentos: a chancela eletrônica do CREA (227 a 238 letras), da junta comercial, do cartório e do
+# registro civil passava do teto de 220, e a folha digitalizada por baixo era «nativa»: ninguém lia o atestado de capacidade
+# técnica nem o contrato social. Cada trecho tem começo e fim próprios e tamanho limitado: texto de verdade fica.
+_RX_CARIMBO = re.compile(
+    r"Documento assinado digitalmente\. Verificação em: https?://docflow\.crea-[^\n]*"
+    r"|^Este documento foi assinado digitalmente por [^\n]{3,90}$"
+    r"|Junta Comercial do Estado[^\n]{0,40}\n(?:(?!Junta Comercial)[\s\S]){0,500}?CERTIFICO O ARQUIVAMENTO"
+    r"(?:(?!Junta Comercial)[\s\S]){0,600}?Pag\. ?\d+/\d+"
+    r"|(?:Junta Comercial[^\n]{0,60}\s+(?:Distrito Federal\s+)?)?Certifico (?:o )?registro sob o nº(?:(?!Certifico )[\s\S]){0,900}?"
+    r"(?:p[áa]g\. ?\d+/\d+|jucesponline\.sp\.gov\.br\.?)"
+    r"|O presente documento digital foi conferido com o original[\s\S]{0,800}?Provimento nº 100/2020 CNJ[^\n]*"
+    r"|Este documento foi registrado e assinado digitalmente pelo Registro Civil[\s\S]{0,330}?fl\.: ?\d+/\d+"
+    r"|Documento Autenticado Digital\w+ de acordo com os artigos[\s\S]{0,900}?\bTJPB\b",
+    re.M)
+
+
 def texto_proprio(texto: str) -> str:
-    """O texto que é da folha: sem o rodapé do SEI, o envelope da DocuSign e o cabeçalho do navegador."""
-    return _RX_MOLDURA.sub("", texto or "").strip()
+    """O texto que é da folha: sem o rodapé do SEI, o envelope da DocuSign, o cabeçalho do navegador e a chancela eletrônica."""
+    return _RX_MOLDURA.sub("", _RX_CARIMBO.sub("", texto or "")).strip()
 
 
 def paginas_escaneadas(dados: bytes) -> list[int]:

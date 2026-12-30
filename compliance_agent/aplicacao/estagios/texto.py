@@ -59,9 +59,10 @@ from compliance_agent.sei import ocr_docs
 
 logger = logging.getLogger(__name__)
 
-VERSAO = "e4-4"                     # 2 (4/12/2026): texto vetorial (sem camada de texto) vai ao OCR, não é «branca»
+VERSAO = "e4-5"                     # 2 (4/12/2026): texto vetorial (sem camada de texto) vai ao OCR, não é «branca»
 #                                     3 (23/12/2026): «branca» só com a página renderizada sem tinta; imagem em pedaços soma
 #                                     4 (26/12/2026): rodapé do SEI sobre folha digitalizada não é o texto dela
+#                                     5 (30/12/2026): nem a chancela do CREA, da junta comercial ou do cartório
 ORIGEM = "sei:e4"
 TIPO_TRANSFORMACAO = "texto_nativo"
 MOTOR = "pymupdf"

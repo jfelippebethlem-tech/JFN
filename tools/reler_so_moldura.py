@@ -10,6 +10,7 @@ ATENÇÃO: pela fila, o texto novo reabre o E8 do processo, e o E8 lê pela ASSI
 A lista vem de `moldura_lista` (JSONL: [documento, sha256 do binário, páginas, [só moldura], [folha inteira com carimbo]]).
 Ordem: contrato, atesto e nota fiscal primeiro; dentro de cada grupo, a OB PAGA do SIAFE, do maior para o menor.
 
+    python -m tools.reler_so_moldura --varrer data/sei_texto > lista.jsonl  # em cada nó: acha as folhas nos laterais do E4
     python -m tools.reler_so_moldura lista.jsonl --csv /tmp/lista.csv      # só mostra
     python -m tools.reler_so_moldura lista.jsonl --executar --limite 200   # no máximo 200 documentos
     (com --sem-reler-fatos o texto novo não reabre o E8, que lê pela assinatura; a marca fica em eventos.detalhe.encerrado)
@@ -34,9 +35,24 @@ SELECT t.processo, t.doc_id, t.entrada_sha, coalesce(d.titulo, '') FROM public.t
 LEFT JOIN public.documentos d ON d.processo = t.processo AND d.doc_id = t.doc_id
 WHERE t.tipo = 'texto_nativo' AND t.entrada_sha = ANY(%s) AND NOT EXISTS (SELECT 1 FROM public.transformacao n
   WHERE n.tipo = 'texto_nativo' AND n.processo = t.processo AND n.doc_id = t.doc_id AND n.entrada_sha = t.entrada_sha
-    AND (n.id > t.id OR coalesce(n.parametros->>'versao', 'e4-1') NOT IN ('e4-1', 'e4-2', 'e4-3')))"""
+    AND (n.id > t.id OR coalesce(n.parametros->>'versao', 'e4-1') NOT IN ('e4-1', 'e4-2', 'e4-3', 'e4-4')))"""
 
 SQL_NO_AR = "SELECT 1 FROM public.transformacao WHERE tipo = 'texto_nativo' AND parametros->>'versao' = %s AND id > (SELECT max(id) - 200000 FROM public.transformacao) LIMIT 1"
+
+
+def varrer(raiz: str):
+    """Linhas da lista: o que o lateral deu por «nativa» e a regra de hoje chama de folha digitalizada."""
+    from compliance_agent.aplicacao.estagios import texto as T
+    for f in Path(raiz).glob("*/*.e4.json"):
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print(f"{f}: {exc}", file=sys.stderr)
+            continue
+        folhas = [p["pagina"] for p in d.get("paginas") or [] if p["perfil"] == T.NATIVA
+                  and T.perfil_pagina(p["texto"], p["imagem"], p["tracos"]) == T.ESCANEADA]
+        if folhas and d.get("entrada_sha"):
+            yield [d["doc_id"], d["entrada_sha"], len(d["paginas"]), [], folhas]
 
 
 def carregar(arquivo: str) -> dict[str, int]:
@@ -58,7 +74,8 @@ def ordenar(docs, folhas: dict[str, int], paga: dict[str, float]) -> list[dict]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("lista")
+    ap.add_argument("lista", nargs="?")
+    ap.add_argument("--varrer", metavar="RAIZ", help="escreve a lista na saída, a partir dos laterais do E4 deste nó")
     ap.add_argument("--executar", action="store_true")
     ap.add_argument("--sem-reler-fatos", action="store_true",
                     help="grava o texto novo sem reabrir o E8; o documento fica marcado para reler quando houver ordem")
@@ -66,6 +83,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--csv", help="grava a lista inteira neste arquivo")
     ap.add_argument("--db", default=os.environ.get("JFN_DB", "data/compliance.db"))
     a = ap.parse_args(argv)
+    if a.varrer:
+        for linha in varrer(a.varrer):
+            print(json.dumps(linha, ensure_ascii=False))
+        return 0
+    if not a.lista:
+        ap.error("informe a lista ou --varrer RAIZ")
     from compliance_agent.aplicacao.estagios import texto as T
     from compliance_agent.fluxo import fila
     from compliance_agent.fluxo import grafo as G
