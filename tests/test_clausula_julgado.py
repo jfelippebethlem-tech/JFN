@@ -69,6 +69,10 @@ CASOS = {
     "capital_integralizado": ("Habilitação: capital social integralizado de 10%.", "Habilitação: capital social mínimo de 10%."),
     "atestado_com_limite_de_tempo": (
         "Atestado de serviço prestado nos últimos 3 (três) anos. Lei 13.303, Lei 13.303.", "Atestado de serviço prestado a qualquer tempo. Lei 13.303, Lei 13.303."),
+    "galpao_pronto_na_habilitacao": (
+        "Em relação à sede ou filial da licitante onde serão executadas as atividades de logística, em virtude do pronto início dos serviços após a "
+        "assinatura do contrato, o licitante deverá apresentar a seguinte documentação: licença sanitária.",
+        "Habilitação do licitante. A contratada deverá apresentar o seguro do galpão onde serão executados os serviços."),
     "escritorio_no_local": (
         "Habilitação: a licitante deve possuir escritório no município.", "A contratada deve possuir escritório no município."),
     "tempo_de_experiencia_do_profissional": (

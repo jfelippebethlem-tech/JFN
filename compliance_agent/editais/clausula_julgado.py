@@ -257,6 +257,12 @@ REGRAS: tuple[Regra, ...] = (
              r"endividamento[^.;]{0,100}(?:inferior|menor|m[áa]xim\w*|igual|≤|<)[^.;\d]{0,25}0[,.][1-4]\d?\b"),
           (Julgado("268/2003-Plenário", "2003-03-26"), Julgado("2552/2026-Plenário", "2026-09-16", "14.133")),
           ressalva=_r(r"justifica|motiva"), contexto=_r(r"habilita|qualifica[çc][ãa]o|licitante|[íi]ndice")),
+    Regra("galpao_pronto_na_habilitacao", "Licença ou seguro do local de execução já na habilitação",
+          # FSERJ, PE 047/26 (R$ 39 milhões): empatada no menor preço, a 1ª colocada caiu por não ter o galpão antes do contrato
+          _r(r"(?:sede|filial|galp[ãa]o|dep[óo]sito|im[óo]vel|local)[^.;]{0,60}onde ser[ãa]o? (?:executad|prestad|realizad)[^.;]{0,220}licitante[^.;]{0,20}dever[áa] apresentar|"
+             r"seguro d[eo] (?:galp[ãa]o|dep[óo]sito|armaz[ée]m)[^.;]{0,20}onde ser[ãa]o? (?:executad|prestad|realizad)"),
+          (Julgado("Súmula TCU 272", "2012-05-02"), Julgado("165/2009-Plenário", "2009-02-11")),
+          na_frase=_r(r"contratad[ao] (?:dever|apresentar)|vencedor|adjudicat[áa]ri"), contexto=_r(r"habilita|licitante|proponente")),
     Regra("assistencia_tecnica_local", "Assistência técnica no local, na habilitação",
           _r(r"(?:possu\w+|disp\w+|comprova\w*|declara\w*)[^.;]{0,80}assist[êe]ncia t[ée]cnica[^.;]{0,80}(?:no munic[íi]pio|na cidade|no estado do rio|no rio de janeiro|regi[ãa]o metropolitana)"),
           (Julgado("1001/2026-Plenário", "2026-04-22"),), na_frase=_FASE, contexto=_r(r"habilita|licitante|proponente")),
