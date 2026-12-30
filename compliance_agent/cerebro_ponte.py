@@ -234,7 +234,7 @@ def _nota_laudo(laudo: dict, conf: dict, mtime: float) -> str:
     ugs = Counter(_digitos(o.get("ug")) for o in pago.get("obs") or [] if isinstance(o, dict) and _digitos(o.get("ug")))
     ug = next((u for u, n in ugs.most_common(1) if 2 * n > sum(ugs.values())), None)     # maioria estrita das OB, ou nenhuma
     nomes = cores_orgaos.nomes_ug()
-    if ug is None:      # 9/12/2026: sem maioria nas OB, vale a UG que a nota já declara (o aplicar_vault a resolveu na
+    if ug not in nomes: # 9/12/2026: sem maioria (ou UG que não existe) nas OB, vale a UG que a nota já declara (o aplicar_vault a resolveu na
         atual = VAULT / "jfn" / "pericias-agente" / f"{tag}.md"   # fonte); sem isto a nota oscilava a cada rodada
         m = re.search(r'^ug: *(.*)$', atual.read_text(encoding="utf-8")[:1500], re.M) if atual.exists() else None
         ug = cores_orgaos._ug_valida(m.group(1), nomes) if m else None

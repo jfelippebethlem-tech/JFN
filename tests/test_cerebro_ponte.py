@@ -156,3 +156,7 @@ def test_nota_sem_ug_pelas_ob_mantem_a_ug_que_ja_declara(tmp_path, monkeypatch):
                        encoding="utf-8")
     de_novo = ponte._nota_laudo(sem_ob, conf, 0)
     assert 'ug: "180100"' in de_novo and "orgao/indeterminado" not in de_novo
+    # 30/12/2026: o laudo traz «044100/226300» (duas UG no mesmo campo), que não é UG nenhuma: também não apaga a declarada
+    dupla = {**LAUDO, "pago_ob": {"obs": [{"numero_ob": "2026OB1", "ug": "044100/226300", "valor": 1.0}]}}
+    de_dupla = ponte._nota_laudo(dupla, conf, 0)
+    assert 'ug: "180100"' in de_dupla and "orgao/indeterminado" not in de_dupla
