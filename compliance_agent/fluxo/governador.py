@@ -191,15 +191,22 @@ def _vhdx(padrao: str) -> list[str]:
     return visto
 
 
+PISO_HOSPEDEIRO = 15 * 10**9       # abaixo disto no C:, a folga de dentro do vhdx não conta
+
+
 def disco_real(disco: str = "/", hospedeiro: str = "/mnt/c", vhdx: str = VHDX_WSL) -> tuple[int, int]:
     """(livre, total) que o nó consegue MESMO gravar. No WSL: o menor entre o livre do ext4 e o livre do C: mais a folga
-    que o vhdx já tem por dentro. Fora do WSL (sem um único vhdx visível), o do próprio disco."""
+    que o vhdx já tem por dentro. Fora do WSL (sem um único vhdx visível), o do próprio disco.
+
+    30/12/2026: a folga nem sempre serve. Com 189 GB vazios por dentro, o vhdx cresceu 74 GB enquanto os dados cresciam
+    54, e o C: foi a 97%. Perto do fim vale só o que o C: tem, para o nó parar antes de o WSL cair."""
     u = shutil.disk_usage(disco)
     arquivos = _vhdx(vhdx)
     if len(arquivos) != 1:
         return u.free, u.total
     folga = max(0, os.stat(arquivos[0]).st_size - u.used)
-    return min(u.free, shutil.disk_usage(hospedeiro).free + folga), u.total
+    c_livre = shutil.disk_usage(hospedeiro).free
+    return min(u.free, c_livre + (folga if c_livre >= PISO_HOSPEDEIRO else 0)), u.total
 
 
 def medir(proc: str = "/proc", disco: str = "/", cgroup: str | None = None) -> Medida:

@@ -213,7 +213,7 @@ def test_disco_real_no_wsl_conta_o_c_e_a_folga_do_vhdx(tmp_path, monkeypatch):
     assert G.disco_real(vhdx=str(v)) == (420 * gb, 1000 * gb)          # fora do WSL: o próprio disco
     with v.open("wb") as f:
         f.truncate(586 * gb)
-    assert G.disco_real(vhdx=str(v)) == (6 * gb, 1000 * gb)            # o caso de 21/12: 0 no C: + 6 de folga interna
+    assert G.disco_real(vhdx=str(v)) == (0, 1000 * gb)                 # o caso de 21/12: 0 no C:, e a folga interna não salva
     discos["/mnt/c"] = N(free=900 * gb)
     assert G.disco_real(vhdx=str(v))[0] == 420 * gb                    # C: folgado: manda o ext4
 
