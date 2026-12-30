@@ -115,6 +115,13 @@ REGRAS: tuple[Regra, ...] = (
           _r(r"(?:vedad\w*|n[ãa]o poder[ãa]o|impedid\w*|n[ãa]o ser[áa] (?:admitid|permitid))[^.;]{0,260}recupera[çc][ãa]o (?:judicial|extrajudicial)"),
           (Julgado("1201/2020-Plenário", "2020-05-13"), Julgado("1697/2023-Plenário", "2023-08-16"), Julgado("Súmula TCE-RJ 12", "2023-02-01")),
           ressalva=_r(r"plano|homologad|acolhid|salvo|exceto|ressalvad|aptid|apta|capacidade econ|n[ãa]o ser[áa] causa"), contexto=_HABILITACAO),
+    # o art. 69, II, da Lei 14.133 só fala em falência; a falha é o edital não dizer o que acontece com quem tem plano aprovado
+    Regra("certidao_negativa_de_recuperacao", "Certidão negativa de recuperação judicial, sem dizer que plano homologado basta",
+          _r(r"(?:certid|negativ)[^.;]{0,160}recupera[çc][ãa]o (?:judicial|extrajudicial)"),
+          (Julgado("2265/2020-Plenário", "2020-08-26"), Julgado("1697/2023-Plenário", "2023-08-16"), Julgado("Súmula TCE-RJ 12", "2023-02-01")),
+          ressalva=_r(r"n[ãa]o ser[áa] causa|recupera[çc][ãa]o (?:judicial|extra)[^§]{0,700}(?:\bplano\b|homologad|acolhid|aptid|\bapta\b|capacidade econ|"
+                      r"n[ãa]o (?:implica|acarreta|impede|importa|impedir))|(?:\bplano\b|aptid|\bapta\b)[^§]{0,300}recupera[çc][ãa]o (?:judicial|extra)"),
+          ressalva_no_texto=True),
     Regra("propriedade_de_equipamento", "Propriedade ou localização prévia de equipamento ou usina",
           _r(r"(?:comprova\w*|prova|declara[çc][ãa]o|possuir)[^.;]{0,60}(?:propriedade[^.;]{0,50}(?:equipament|m[áa]quina|ve[íi]culo|usina)|usina (?:de asfalto|pr[óo]pria))"),
           (Julgado("608/2008-Plenário", "2008-04-09"), Julgado("3056/2013-Plenário", "2013-11-13"),

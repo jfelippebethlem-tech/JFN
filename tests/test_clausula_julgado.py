@@ -43,6 +43,9 @@ CASOS = {
     "recuperacao_judicial": (
         "Não poderão participar licitantes em recuperação judicial.",
         "Não poderão participar licitantes em recuperação judicial, salvo com plano homologado."),
+    "certidao_negativa_de_recuperacao": (
+        "Certidões negativas de falência e de recuperação judicial expedidas pelos distribuidores da sede.",
+        "Certidões negativas de falência e de recuperação judicial. A empresa em recuperação judicial apresentará o plano homologado."),
     "propriedade_de_equipamento": (
         "Habilitação: comprovação de propriedade dos equipamentos.", "Habilitação: declaração de disponibilidade dos equipamentos."),
     "consorcio_vedado": (
