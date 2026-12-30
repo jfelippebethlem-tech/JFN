@@ -215,6 +215,29 @@ def test_releitura_de_status_vale_como_conferencia_so_com_prova(monkeypatch, tmp
     assert set(R.verificados()) == {"01/10/2026", "02/10/2026"}
 
 
+def test_dia_em_curso_e_colhido_mas_nao_sai_conferido(monkeypatch, tmp_path):
+    """30/12/2026: o próprio dia 30 saiu «conferido» às 18h32, e o que foi pago depois não seria mais buscado."""
+    import asyncio
+    from datetime import timedelta
+
+    from tools import siafe_recoletar_dias as R
+    monkeypatch.setattr(R, "VERIFICADOS", tmp_path / "v.json")
+    monkeypatch.setattr(R, "INCONCLUSIVOS", tmp_path / "i.json")
+    monkeypatch.setattr(R, "_ULT_INCONCLUSIVO", {})
+    monkeypatch.setattr(R, "_contar", lambda d, a: 5)
+    agora = R.datetime.now()
+    hoje, ontem = (f"{d:%d/%m/%Y}" for d in (agora, agora - timedelta(days=1)))
+    r = {"ok": True, "estouro": True, "ingeridas": 5, "colhidas": 5, "declaradas": 5}
+
+    async def coletar(a, d):
+        return r
+    monkeypatch.setattr(M, "coletar_por_data", coletar)
+    assert set(asyncio.run(R.recoletar([hoje, ontem], agora.year))) == {hoje, ontem}
+    assert set(R.verificados()) == {ontem}
+    assert not R.marcar_se_provado(hoje, r)
+    assert R._ULT_INCONCLUSIVO == {}
+
+
 def test_releitura_segue_para_o_ano_anterior_e_respeita_o_tempo(monkeypatch, tmp_path):
     import asyncio
     from tools import siafe_recoletar_dias as R
@@ -234,7 +257,8 @@ def test_releitura_segue_para_o_ano_anterior_e_respeita_o_tempo(monkeypatch, tmp
         hora[0] += 20 * 60
         return {"ok": True, "ingeridas": 5, "colhidas": 5, "declaradas": 5}
     monkeypatch.setattr(M, "coletar_por_data", coletar)
-    assert list(asyncio.run(R.recoletar(["10/03", "09/03", "08/03"], ano, minutos=35))) == ["10/03", "09/03"]
+    dias = [f"{d}/03/{ano - 1}" for d in ("10", "09", "08")]
+    assert list(asyncio.run(R.recoletar(dias, ano - 1, minutos=35))) == dias[:2]
 
 
 def test_fatia_que_fecha_com_a_primeira_colheita_nao_reprova_o_dia():

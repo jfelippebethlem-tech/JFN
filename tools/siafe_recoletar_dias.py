@@ -125,6 +125,8 @@ def _data(d: str) -> datetime:
 def marcar_se_provado(dia: str, r: dict, base: int | None = None) -> bool:
     """Dia conferido por outra rotina (releitura de status): só com a colheita igual ao total que a tela declara, ou com o dia
     subdividido até o fim (`estouro` com ok)."""
+    if _data(dia).date() >= datetime.now().date():      # 30/12/2026: o dia em curso saía «conferido» às 18h32 e não voltava à fila
+        return False
     if not r.get("ok") or not (r.get("estouro") or (r.get("declaradas") and r.get("colhidas") == r["declaradas"])):
         return False
     ok = verificados()
@@ -185,14 +187,15 @@ async def recoletar(dias: list[str], exercicio: int, minutos: float | None = Non
         n = r.get("ingeridas") or 0
         estavel = bool(r.get("ok")) and n < 980 and _ULT_INCONCLUSIVO.get(d) == n
         provado = bool(r.get("declaradas")) and r.get("colhidas") == r["declaradas"]
-        if r.get("ok") and (r.get("estouro") or n >= antes or provado or estavel):
+        em_curso = _data(d).date() >= datetime.now().date()         # o dia ainda não acabou: colhe, mas não dá por conferido
+        if r.get("ok") and not em_curso and (r.get("estouro") or n >= antes or provado or estavel):
             ok[d] = {"quando": datetime.now().isoformat(timespec="seconds"), "estouro": r.get("estouro"),
                      "ingeridas": n, "base": antes, "regra": REGRA, "base_depois": _contar(d, exercicio),
                      "nota": "colheita estável em 2 rodadas; a base tem OBs de outras coletas" if estavel and n < antes
                      else ""}
             VERIFICADOS.write_text(json.dumps(ok, ensure_ascii=False, indent=1), encoding="utf-8")
             _ULT_INCONCLUSIVO.pop(d, None)
-        elif r.get("ok"):
+        elif r.get("ok") and not em_curso:
             _ULT_INCONCLUSIVO[d] = n
         _salvar_inconclusivos()
         print(f"[{datetime.now():%F %T}] dia {d}: {out[d]}", flush=True)
