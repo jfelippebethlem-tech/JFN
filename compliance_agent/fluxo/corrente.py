@@ -44,6 +44,7 @@ LOTE_LONGO = 3                                        # quem espera atrás de um
 LOTE_ARQUIVAR = 100                                   # a maioria já está guardada e fecha de uma vez (`arquivar_guardados`)
 RENOVAR_S = 60.0
 ALEM_DO_FIM_S = 2700.0     # até quando os outros trabalhadores seguem enquanto um termina o documento longo
+LONGO_S = 180.0            # documento pego depois do fim da rodada só conta como longo a partir daqui
 
 
 class Codigo:
@@ -82,10 +83,13 @@ def _pulso(con, sinal, fichas: list[int]):
 
 
 def _colega_no_longo(turma, eu: int, ate: float) -> bool:
-    """Outro trabalhador ainda está num documento que começou antes do fim da rodada. 29/12/2026: a rodada seguinte só abre
-    quando o último acaba, e três dos quatro da conferência ficaram 24 min parados à espera de um PDF, com 25 mil na fila. O
-    documento pego depois do fim não segura ninguém: a corrente não se estende sozinha."""
-    return turma is not None and time.time() < ate + ALEM_DO_FIM_S and any(0 < t < ate for i, t in enumerate(turma) if i != eu)
+    """Outro trabalhador ainda está num documento que começou antes do fim da rodada, ou num pego depois que já se mostrou
+    longo. 29/12/2026: a rodada seguinte só abre quando o último acaba, e três dos quatro da conferência ficaram 24 min parados à
+    espera de um PDF, com 25 mil na fila; em 30/12 repetiu-se com um pego 4 min depois do fim. O documento curto pego depois do
+    fim não segura ninguém: a corrente não se estende sozinha."""
+    agora = time.time()
+    return turma is not None and agora < ate + ALEM_DO_FIM_S and any(
+        t > 0 and (t < ate or agora - t > LONGO_S) for i, t in enumerate(turma) if i != eu)
 
 
 def um(con, job: fila.Job, no: str, dsn: str | None = None, esquema: str | None = None) -> str | None:

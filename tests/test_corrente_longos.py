@@ -74,8 +74,12 @@ def test_colega_segue_so_enquanto_o_documento_longo_comecou_antes_do_fim(monkeyp
     assert not C._colega_no_longo([0.0, 800.0], 1, ate)              # o próprio documento não conta
     assert not C._colega_no_longo([0.0, 950.0], 0, ate)              # começou depois do fim: não estende
     assert not C._colega_no_longo([0.0, 0.0], 0, ate) and not C._colega_no_longo(None, 0, ate)
+    # 30/12/2026: pego 4 min depois do fim, levou mais de 45 min e deixou três vagas da conferência paradas com 26 mil na fila
+    agora[0] = 950.0 + C.LONGO_S + 1
+    assert C._colega_no_longo([0.0, 950.0], 0, ate)                  # virou documento longo: os outros seguem
+    assert not C._colega_no_longo([0.0, 950.0], 1, ate)
     agora[0] = ate + C.ALEM_DO_FIM_S
-    assert not C._colega_no_longo([0.0, 800.0], 0, ate)              # e tem limite
+    assert not C._colega_no_longo([0.0, 950.0], 0, ate)              # e tem limite
 
 
 def test_depois_do_fim_reserva_um_por_vez_e_para_quando_o_longo_acaba(monkeypatch):
