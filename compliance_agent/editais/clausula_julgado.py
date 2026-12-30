@@ -203,9 +203,10 @@ REGRAS: tuple[Regra, ...] = (
     Regra("idoneidade_financeira", "Declaração de idoneidade financeira ou bancária",
           _r(r"(?:declara[çc][ãa]o|atestado|carta)[^.;]{0,40}idoneidade (?:financeira|banc[áa]ria)"),
           (Julgado("2179/2011-Plenário", "2011-08-17"),), na_frase=_FASE, contexto=_HABILITACAO),
-    Regra("retencao_por_irregularidade_fiscal", "Pagamento retido por falta de regularidade fiscal",
-          _r(r"pagamento\w*[^.;]{0,80}(?:retid|suspens|sustad|bloquead)\w*[^.;]{0,120}regularidade (?:fiscal|previdenci|perante|junto|com)"),
-          (Julgado("964/2012-Plenário", "2012-04-25"),), na_frase=_r(r"n[ãa]o (?:ser|haver|poder)|vedad|trabalhista|m[ãa]o de obra")),
+    Regra("retencao_por_irregularidade_fiscal", "Pagamento retido ou condicionado à regularidade fiscal",
+          _r(r"pagamento\w*[^.;]{0,80}(?:retid|suspens|sustad|bloquead|sobrestad|condicionad)\w*[^.;]{0,160}regularidade (?:fiscal|previdenci|perante|junto|com)"),
+          (Julgado("964/2012-Plenário", "2012-04-25"),), na_frase=_r(r"n[ãa]o (?:ser|haver|poder|ficar)|vedad|trabalhista|m[ãa]o de obra"),
+          desmente=_r(r"pagamentos? ser[ãa]o (?:realizad|efetuad)\w* normalmente|(?:n[ãa]o|vedad)[^.;]{0,40}reten[çc][ãa]o d[eo] pagamento")),
     # ── terceira leva (30/12/2026) ──
     Regra("carona_sem_justificativa", "Adesão à ata por quem não participou, sem justificativa no texto publicado (procurar no processo)",
           _r(r"(?:n[ãa]o participante|car+ona)[^.;]{0,160}(?:poder[ãa]o|poder[áa]|permitid|admitid)\w*|(?:permitid|admitid|poder[áa])\w*[^.;]{0,100}ades[ãa]o"),

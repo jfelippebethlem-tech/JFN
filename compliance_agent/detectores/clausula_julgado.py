@@ -70,6 +70,15 @@ def texto(x: dict) -> str:
             + f": «{trecho}».")
 
 
+def _fraca(x: dict) -> bool:
+    """Regra que pede leitura do processo, ou cláusula que outro ponto do mesmo edital desmente."""
+    return x["regra"] in FRACAS or bool(x.get("contraditorio"))
+
+
+def _fonte(citacao: str) -> str:
+    return citacao if "TCE-RJ" in citacao or "TCU" in citacao else f"TCU, Acórdão {citacao}"
+
+
 def resultados(con: sqlite3.Connection, ca: sqlite3.Connection) -> list[tuple[str, ResultadoDetector]]:
     """(unidade, resultado), um por processo. Cláusula ANTERIOR ao julgado não é achado: vale a orientação da época (LINDB, art. 24)."""
     from compliance_agent.collectors.pncp_resultados import certames_municipais_sob_o_estado
@@ -85,9 +94,9 @@ def resultados(con: sqlite3.Connection, ca: sqlite3.Connection) -> list[tuple[st
                 por.setdefault((str(uni or "?"), processo_sei(proc) or str(proc or c)), []).append({**a, "certame": c, "objeto": objeto, "valor": valor})
     out = []
     for (uni, proc), g in por.items():
-        g.sort(key=lambda x: x["regra"] in FRACAS)
+        g.sort(key=_fraca)
         g = list({x["regra"]: x for x in reversed(g)}.values())[::-1]                  # o mesmo processo pode ter dois avisos
-        fortes = [x for x in g if x["regra"] not in FRACAS]
+        fortes = [x for x in g if not _fraca(x)]
         r = ResultadoDetector(DETECTOR, proc, score=min(0.6, 0.5 + 0.05 * (len(fortes) - 1)) if fortes else 0.3, status="confirmado",
                               explicacao_inocente=INOCENTE, motivo_refutacao=" ".join(texto(x) for x in g[:5])
                               + (f" Estimado: {reais(g[0]['valor'])}." if g[0]["valor"] else ""))
@@ -95,7 +104,7 @@ def resultados(con: sqlite3.Connection, ca: sqlite3.Connection) -> list[tuple[st
                      "certame": g[0]["certame"], "objeto": (g[0]["objeto"] or "")[:200], "lei": g[0]["lei"]}
         for x in g:
             r.add_evidencia(f"Edital no PNCP, certame {x['certame']}", x["trecho"][:700])
-            r.add_evidencia(f"TCU, {x['julgado']['citacao']}", f"sessão de {_br(x['julgado']['data'])}")
+            r.add_evidencia(_fonte(x["julgado"]["citacao"]), f"sessão de {_br(x['julgado']['data'])}")
         out.append((uni, r))
     return out
 

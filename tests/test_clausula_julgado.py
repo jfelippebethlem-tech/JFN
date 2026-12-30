@@ -255,3 +255,14 @@ def test_pagamento_antecipado_e_proposta_barata_ignoram_o_que_nao_e_clausula():
     assert "inexequivel_sem_ouvir" not in _ids(
         "Lei 14.133/2021. Serão desclassificadas as licitantes cuja Nota Técnica for inferior a 70 pontos, "
         "bem como as que obtiverem pontuação inferior a 50% do máximo.")
+
+
+def test_pagamento_condicionado_a_regularidade_fiscal_e_a_contradicao():
+    """Trecho real (103 editais em 30/12/2026): a regra só procurava «retido» e «suspenso», e dava zero falso."""
+    clausula = "14.2 O pagamento fica condicionado que o proponente atenda todas as condições de habilitação no que diz respeito à regularidade Fiscal. "
+    normal = "Havendo a efetiva execução do objeto, os pagamentos serão realizados normalmente, até que se decida pela rescisão."
+    achado = {x["regra"]: x for x in K.cruzar(clausula, ano=2025)}["retencao_por_irregularidade_fiscal"]
+    assert not achado["contraditorio"]
+    achado = {x["regra"]: x for x in K.cruzar(clausula + normal, ano=2025)}["retencao_por_irregularidade_fiscal"]
+    assert achado["contraditorio"]
+    assert "retencao_por_irregularidade_fiscal" not in _ids(normal)

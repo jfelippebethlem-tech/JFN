@@ -48,3 +48,21 @@ def test_rele_so_o_que_mudou_e_rebaixa_o_que_caiu(tmp_path):
     n = D.gravar(con, ca)
     assert (n["lidos"], n["cairam"], n["processos"]) == (1, 1, 1)
     assert ca.execute("SELECT status FROM achado_detector WHERE processo = 'SEI-260007/000001/2026'").fetchone()[0] == "descartado"
+
+
+def test_a_fonte_diz_o_tribunal_certo():
+    assert D._fonte("Súmula TCE-RJ 1") == "Súmula TCE-RJ 1"
+    assert D._fonte("Súmula TCU 283") == "Súmula TCU 283"
+    assert D._fonte("964/2012-Plenário") == "TCU, Acórdão 964/2012-Plenário"
+
+
+def test_clausula_que_o_proprio_edital_desmente_nao_e_destaque(tmp_path):
+    con, ca = _bases(tmp_path)
+    retem = "O pagamento fica condicionado à regularidade fiscal da contratada."
+    normal = " Havendo a execução do objeto, os pagamentos serão realizados normalmente."
+    con.execute("UPDATE edital_documento SET texto = ? WHERE numero_controle_pncp = ?", (retem + LEI, P + "000001/2026"))
+    con.execute("UPDATE edital_documento SET texto = ? WHERE numero_controle_pncp = ?", (retem + normal + LEI, P + "000002/2026"))
+    D.gravar(con, ca)
+    destaque = {p: json.loads(v)["destaque"] for p, v in ca.execute("SELECT processo, valores FROM achado_detector")}
+    assert destaque["SEI-260007/000001/2026"] is True
+    assert destaque["SEI-260007/000002/2026"] is False
