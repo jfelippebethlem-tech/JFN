@@ -62,10 +62,12 @@ table inet jfn_egress {
 	#          «dial tcp 127.0.0.1:5244: connect: connection refused»
 	#   18740-18779 = proxy_cache do motor Claude (compliance_agent/llm/proxy_cache.py, um por processo de job):
 	#          sem ele o CLI da perícia levava reject e gravava os documentos no cache (12/12/2026)
+	#   9444 = janela permanente do SIAFE (siafe_ob_orcamentaria.PORTA_JANELA, 30/12/2026): sem ela toda rotina
+	#          dizia «a janela permanente não respondeu em 30 s» com a janela viva; fora da fatia ligava em 0,2 s
 	set loopback_tcp {
 		type inet_service
 		flags interval
-		elements = { 5432, 8000, 5244, 9222, 9333, 18740-18779 }
+		elements = { 5432, 8000, 5244, 9222, 9333, 9444, 18740-18779 }
 	}
 
 	chain saida {

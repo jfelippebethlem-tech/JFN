@@ -1140,11 +1140,12 @@ async def _janela_permanente(pw):
             nav = await pw.chromium.connect_over_cdp(f"http://127.0.0.1:{PORTA_JANELA}", timeout=15_000)
             ctx = nav.contexts[0]
             return ctx, (ctx.pages[0] if ctx.pages else await ctx.new_page())
-        except PWError:
+        except PWError as exc:
+            causa = str(exc).splitlines()[0][:160]
             if i == 0:
                 await asyncio.to_thread(_abrir_chromium, pw.chromium.executable_path)
             await asyncio.sleep(1)
-    raise TimeoutError("a janela permanente do SIAFE não respondeu em 30 s")
+    raise TimeoutError(f"a janela permanente do SIAFE não respondeu em 30 s: {causa}")
 
 
 class Sessao:
