@@ -290,7 +290,7 @@ def coletar_mensal(anos: list[int] | None = None,
 
     sessoes = [Sessao(pausa=pausa) for _ in range(workers)]
     agora = datetime.now(timezone.utc).isoformat()
-    total_reg = 0
+    total_reg = abertas = 0
     t0 = time.monotonic()
     for (mes, ano) in todas:
         if budget_s and time.monotonic() - t0 > budget_s:
@@ -301,7 +301,10 @@ def coletar_mensal(anos: list[int] | None = None,
             i, (nn, info) = i_item
             sess = sessoes[i % workers]
             achados = {}
-            for row in sess.consultar_nome(info["nome"], mm, aa) or []:
+            consulta = sess.consultar_nome(info["nome"], mm, aa)
+            if consulta is None:                 # a fonte não respondeu: não é «não encontrado»
+                return nn, info, None
+            for row in consulta:
                 if normalizar(row.get("nome", "")) != nn:
                     continue
                 if not _cargo_comissionado(row.get("cargo", "")):
@@ -315,8 +318,12 @@ def coletar_mensal(anos: list[int] | None = None,
         # FASE 1 (lenta, HTTP): coleta TUDO sem tocar no DB (não segura lock durante os ~13 min)
         linhas = []
         with ThreadPoolExecutor(max_workers=workers) as ex:
-            for nn, info, achados in ex.map(tarefa, enumerate(itens)):
-                for _mat, row in achados.items():
+            respostas = list(ex.map(tarefa, enumerate(itens)))
+            if sem := [(i, itens[i]) for i, r in enumerate(respostas) if r[2] is None]:
+                respostas = [r for r in respostas if r[2] is not None] + list(ex.map(tarefa, sem))
+            sem_resposta = sum(r[2] is None for r in respostas)
+            for nn, info, achados in respostas:
+                for _mat, row in (achados or {}).items():
                     linhas.append((nn, row.get("nome"), row.get("cargo"), row.get("lotacao"),
                                    row.get("admissao"), row.get("exoneracao"), row.get("matricula"),
                                    info["cidade"], info["ano"], info["cargo"], agora))
@@ -342,10 +349,15 @@ def coletar_mensal(anos: list[int] | None = None,
                     continue
                 raise
         total_reg += reg
+        # 30/12/2026: outubro a dezembro entraram como feitos com 0 registros — a fonte falhou, ou a folha não tinha saído
+        if sem_resposta or not reg:
+            abertas += 1
+            print(f"  {mes:02d}/{ano}: {reg} registros, {sem_resposta} consulta(s) sem resposta — mês fica em aberto", flush=True)
+            continue
         feitas.add((mes, ano))
         ckpt.write_text(json.dumps([list(c) for c in sorted(feitas)]))
         print(f"  {mes:02d}/{ano}: {reg} registros (total {total_reg})", flush=True)
-    return {"competencias": len(todas), "registros": total_reg}
+    return {"competencias": len(todas), "registros": total_reg, "em_aberto": abertas}
 
 
 if __name__ == "__main__":

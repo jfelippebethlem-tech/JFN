@@ -257,8 +257,10 @@ pipelines:
   - nome: pcrj-comissionados
     titulo: "Comissionados que foram candidatos (Prefeitura)"
     resumo: "Coleta mensal que alimenta a lista de comissionados."
-    arquivo: data/pcrj_comiss_mensal.log
-    max_stale_h: 800
+    arquivo: data/pcrj.db
+    db: data/pcrj.db
+    consulta: "SELECT MAX(coletado_em) FROM pcrj_comissionado_candidato"
+    max_stale_h: 1080
     grupo: pcrj
     nota: coleta mensal de comissionados×candidatos (pcrj_comissionado_candidato); alimenta a aba Comissionados
 
@@ -515,7 +517,7 @@ pipelines:
     grupo: base
   - nome: folha-tjrj
     titulo: "Folha: Tribunal de Justiça"
-    resumo: "Idade do mês mais recente publicado, contada do dia 1º dele."
+    resumo: "Idade do mês mais recente publicado, contada do dia 1º dele. Em 30/12/2026 a página do Tribunal respondia que não existem dados de setembro a novembro de 2026."
     arquivo: data/compliance.db
     consulta: "SELECT MAX(competencia)||'-01' FROM registros_folha WHERE fonte='tjrj_anexo8'"
     max_stale_h: 2400
