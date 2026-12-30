@@ -18,7 +18,7 @@ F = re.IGNORECASE
 
 @dataclass(frozen=True)
 class Julgado:
-    citacao: str                 # "1955/2014-Plenário" | "Súmula TCU 283" | "Súmula TCE-RJ 1"
+    citacao: str                 # "1955/2014-Plenário" | "Súmula TCU 283" | "Súmula TCE-RJ 1" | "Lei 14.133/2021, art. 15, § 1º"
     data: str                    # ISO da sessão
     lei: str = ""                # "14.133" quando o julgado só vale para editais dessa lei
 
@@ -281,6 +281,10 @@ REGRAS: tuple[Regra, ...] = (
           _r(r"compromisso[^.;]{0,80}cons[óo]rcio[^.;]{0,100}(?:registrad[oa]|(?:com|mediante|devido) registro)[^.;]{0,30}(?:cart[óo]rio|t[íi]tulos e documentos)"),
           (Julgado("3699/2019-Segunda Câmara", "2019-06-04"),),
           na_frase=_r(r"vencedor|adjudicat[áa]ri|assinatura do contrato|celebra[çc][ãa]o do contrato|contratad[ao]|antes d[ae] (?:assinatura|contrata[çc][ãa]o)")),
+    Regra("consorcio_com_patrimonio_em_dobro", "Consórcio com o dobro do patrimônio da empresa sozinha (a lei permite de 10% a 30% a mais)",
+          _r(r"\b10(?:,0+)? ?%[^;]{0,160}?(?:individua(?:l|is)|isolad)[^;]{0,60}?\b20(?:,0+)? ?%[^;.]{0,60}cons[óo]rcio"),
+          (Julgado("Lei 14.133/2021, art. 15, § 1º", "2021-04-01", "14.133"),),
+          desmente=_r(r"acr[ée]scimo de \(?[123] ?\d ?%[^.]{0,60}cons[óo]rcio")),      # «acréscimo de 20%» sobre 10% são 12%, não 20%
     Regra("periferico_do_mesmo_fabricante", "Monitor, teclado ou mouse do mesmo fabricante do computador",
           _r(r"(?:monitor|teclado|mouse)\w*[^.;]{0,120}(?:mesm[oa] (?:fabricante|marca)|(?:do|pelo) pr[óo]prio fabricante)"),
           (Julgado("1987/2014-Plenário", "2014-07-30"), Julgado("2922/2017-Segunda Câmara", "2017-03-28")),

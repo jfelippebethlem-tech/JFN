@@ -85,6 +85,10 @@ CASOS = {
         "cartório com data anterior a abertura da sessão pública.",
         "O licitante vencedor promoverá, antes da celebração do contrato, a constituição e o registro do consórcio, nos termos do compromisso de "
         "consórcio, registrado em cartório."),
+    "consorcio_com_patrimonio_em_dobro": (
+        "Lei 14.133/2021. Patrimônio líquido mínimo de 10% do valor estimado por lote para empresas individuais e, no mínimo, 20% para empresas sob "
+        "regime de consórcio.",
+        "Lei 14.133/2021. Haverá um acréscimo de 20% para o consórcio em relação ao valor exigido para os licitantes individuais."),
     "periferico_do_mesmo_fabricante": (
         "Dois monitores LED 23,8 polegadas do mesmo fabricante do computador, teclado USB.",
         "O teclado deverá ser da mesma marca do fabricante do computador, ou de outra marca desde que faça parte do portfólio."),
@@ -248,6 +252,8 @@ def test_cada_julgado_confere_na_base_oficial():
     for j in {j for r in K.REGRAS for j in r.julgados}:
         if j.citacao.startswith("Súmula TCE-RJ"):
             continue        # conferida em test_sumulas_do_tce_rj
+        if j.citacao == "Lei 14.133/2021, art. 15, § 1º":
+            continue        # «acréscimo de 10% a 30% sobre o valor exigido de licitante individual»; sancionada em 1º/4/2021
         if j.citacao.startswith("PGE-RJ"):
             continue        # orientação da PGE: texto e data lidos em SEI-080002/002365/2025 (docs. 137107649 e 138085588)
         if j.citacao.startswith("Súmula TCU"):

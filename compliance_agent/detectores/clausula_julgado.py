@@ -77,7 +77,7 @@ def _fraca(x: dict) -> bool:
 
 
 def _fonte(citacao: str) -> str:
-    return citacao if "TCE-RJ" in citacao or "TCU" in citacao else f"TCU, Acórdão {citacao}"
+    return citacao if "TCE-RJ" in citacao or "TCU" in citacao or citacao.startswith(("Lei ", "PGE-RJ")) else f"TCU, Acórdão {citacao}"
 
 
 def resultados(con: sqlite3.Connection, ca: sqlite3.Connection) -> list[tuple[str, ResultadoDetector]]:
