@@ -169,9 +169,11 @@ REGRAS: tuple[Regra, ...] = (
           _r(r"capital (?:social )?(?:m[íi]nimo )?(?:devidamente )?(?:registrado e )?integralizado"),
           (Julgado("170/2007-Plenário", "2007-02-14"), Julgado("1101/2020-Plenário", "2020-05-06"), Julgado("610/2025-Plenário", "2025-03-19", "14.133")),
           na_frase=_r(r"garantia|seguradora|banco|institui[çc][ãa]o financeira|" + _DEPOIS), contexto=_HABILITACAO),
-    Regra("atestado_com_limite_de_tempo", "Atestado só dos últimos anos (estatal)",
-          _r(r"atestad\w*[^.;]{0,160}(?:[úu]ltimos \S+ (?:\([^)]*\) )?(?:anos|meses)|emitid\w* h[áa] (?:no m[áa]ximo|menos))"),
-          (Julgado("2032/2020-Plenário", "2020-08-05", "13.303"),), ressalva=_r(r"justifica|motiva"), na_frase=_r(r"pontua|pontos")),
+    Regra("atestado_com_limite_de_tempo", "Atestado só dos últimos anos, sem motivo no texto",
+          _r(r"atestad\w*[^.;]{0,200}(?:[úu]ltimos \S+ ?(?:\([^)]*\) ?)?(?:anos|meses)|emitid\w* h[áa] (?:no m[áa]ximo|menos))|"
+             r"comprova\w*[^.;]{0,160}[úu]ltimos \S+ ?(?:\([^)]*\) ?)?(?:anos|meses)[^.;]{0,160}atestad"),
+          (Julgado("2205/2014-Segunda Câmara", "2014-05-20"), Julgado("2032/2020-Plenário", "2020-08-05", "13.303")),
+          ressalva=_r(r"(?:justific|motiv)\w*[^.;]{0,160}(?:\banos\b|[ée]poca|tempo|recent|tecnologia)"), na_frase=_r(r"pontua|pontos|balan[çc]o|exerc[íi]cio")),
     Regra("escritorio_no_local", "Escritório ou sede na cidade, na habilitação",
           _r(r"(?:possu\w+|comprova\w*|dispor|disp[õo]e)[^.;]{0,60}(?:sede|filial|escrit[óo]rio|estrutura f[íi]sica)[^.;]{0,60}(?:munic[íi]pio|cidade|estado do rio|regi[ãa]o metropolitana|raio de)"),
           (Julgado("769/2013-Plenário", "2013-04-03"),), ressalva=_r(r"justifica|motiva|tendo em vista"),
@@ -293,6 +295,23 @@ REGRAS: tuple[Regra, ...] = (
           (Julgado("3001/2011-Plenário", "2011-11-16"), Julgado("35/2019-Plenário", "2019-01-23")),
           na_frase=_r(r"local|endere[çc]o|fiscal|treinad|capacita|acompanhad|servidor|paciente|gestor|curso|vedad|n[ãa]o |acompanhament|supervis"),
           contexto=_r(r"terceiriz|dedica[çc][ãa]o exclusiva|m[ãa]o de obra|posto")),
+    # ── quinta leva: julgados das Câmaras do TCU (30/12/2026) ──
+    Regra("licenca_ambiental_na_habilitacao", "Licença ambiental já na habilitação, e não só do vencedor",
+          _r(r"(?:apresent|comprov|possu|dever|exig)\w*[^.;]{0,120}licen[çc]a (?:ambiental|de opera[çc][ãa]o)"),
+          (Julgado("6306/2021-Segunda Câmara", "2021-04-20"),), contexto=_r(r"habilita|qualifica[çc][ãa]o t[ée]cnica|aptid[ãa]o t[ée]cnic|licitante|proponente"),
+          na_frase=_r(r"inexigibilidade|condicionantes|declara[çc][ãa]o de (?:disponib|que)|obras?\b|relat[óo]rio|medi[çc][ãa]o|manifesto|providenciar|obter|\bLP\b|\bLI\b|" + _DEPOIS)),
+    Regra("credenciamento_nos_bombeiros", "Credenciamento nos bombeiros na habilitação, sem motivo no texto",
+          _r(r"(?:certificad|registr|cadastr|credenciad)\w*[^.;]{0,60}corpo de bombeiros"),
+          (Julgado("818/2025-Segunda Câmara", "2025-02-11", "14.133"),), contexto=_r(r"habilita[çc][ãa]o t[ée]cnica|qualifica[çc][ãa]o|licitante"),
+          ressalva=_r(r"decreto|c[óo]digo de seguran|justifica|motiva"), na_frase=_r(r"gerenciador|ata de registro|pre[çc]os? registrad|" + _DEPOIS)),
+    Regra("epeat_sem_equivalente", "Certificação EPEAT sem aceitar equivalente",
+          _r(r"\bEPEAT\b"), (Julgado("2796/2026-Segunda Câmara", "2026-06-16", "14.133"),),
+          ressalva=_r(r"EPEAT[^§]{0,600}(?:equivalente|similar|rotulagem|ou outr)|\bou EPEAT|EPEAT,? ou\b|(?:equivalente|similar|ou outr)[^§]{0,300}EPEAT"), ressalva_no_texto=True),
+    Regra("so_produto_nacional", "Só produto de fabricação nacional",
+          _r(r"(?:exclusivamente|somente|apenas|obrigatoriamente|dever[ãa]o? ser)[^.;]{0,50}(?:de )?(?:fabrica[çc][ãa]o|proced[êe]ncia|origem|ind[úu]stria) nacional|"
+             r"vedad\w*[^.;]{0,60}(?:produt|equipament|bens?)\w*[^.;]{0,20}(?:importad|estrangeir)"),
+          (Julgado("3769/2012-Segunda Câmara", "2012-05-31"), Julgado("7514/2022-Primeira Câmara", "2022-10-18")),
+          na_frase=_r(r"prefer[êe]ncia|margem|n[ãa]o (?:ser|[ée]) ")),
     # ── súmulas do TCE-RJ (portal do tribunal, 30/12/2026; knowledge/sumulas_tcerj.json) ──
     Regra("alvara_na_habilitacao", "Alvará de localização e funcionamento na habilitação",
           _r(r"alvar[áa][^.;]{0,40}(?:localiza[çc][ãa]o|funcionamento)"),
@@ -380,19 +399,32 @@ def _avaliar(r: Regra, frases: list[str], i: int) -> str:
     return ""
 
 
+_VISTAS: dict[int, tuple[str, ...]] = {}
+
+
+def _acionadas(frase: str) -> tuple[str, ...]:
+    """Regras cuja exigência aparece na frase. A minuta se repete: das 4,4 milhões de frases do acervo, 1 milhão são distintas."""
+    h = hash(frase)
+    if h not in _VISTAS:
+        _VISTAS[h] = tuple(r.id for r in REGRAS if r.exige.search(frase))
+    return _VISTAS[h]
+
+
 def cruzar(texto: str, *, data: str | None = None, ano: int | None = None, descartes: list | None = None) -> list[dict]:
     """Uma linha por regra que o texto contraria, com o trecho e o teste de data. `descartes` recebe (regra, filtro, trecho)."""
     u = re.sub(r"\s+", " ", texto or "")
-    lei, frases, out = lei_do_edital(u), _FRASE.split(u), []
+    lei, frases, out, onde = lei_do_edital(u), _FRASE.split(u), [], {}
+    for i, f in enumerate(frases):
+        for regra in _acionadas(f):
+            onde.setdefault(regra, []).append(i)
     for r in REGRAS:
         tempo = no_tempo(r.julgados, data=data, ano=ano, lei=lei)
-        if tempo["quando"] == "sem_julgado_da_lei" or not r.exige.search(u) or (r.objeto and not r.objeto.search(u)):
+        if tempo["quando"] == "sem_julgado_da_lei" or r.id not in onde or (r.objeto and not r.objeto.search(u)):
             continue
         no_texto = bool(r.ressalva_no_texto and r.ressalva and r.ressalva.search(u))
-        for i, f in enumerate(frases):
+        for i in onde[r.id]:
+            f = frases[i]
             m = r.exige.search(f)
-            if not m:
-                continue
             trecho = f[max(0, m.start() - 350):m.end() + 550].strip()
             filtro = "texto" if no_texto else _avaliar(r, frases, i)
             if not filtro:

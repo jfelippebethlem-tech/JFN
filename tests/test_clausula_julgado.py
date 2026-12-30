@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from pathlib import Path
 
@@ -130,6 +131,16 @@ CASOS = {
     "indicacao_de_terceirizado": (
         "Mão de obra terceirizada. A empresa contratará os empregados indicados pela Secretaria.",
         "Mão de obra terceirizada. A empresa alocará os empregados no local indicado pela Secretaria."),
+    "licenca_ambiental_na_habilitacao": (
+        "Qualificação técnica. A empresa deverá comprovar possuir Licença Ambiental de Operação.",
+        "Qualificação técnica. A empresa apresentará declaração de disponibilidade da Licença Ambiental de Operação."),
+    "credenciamento_nos_bombeiros": (
+        "Lei 14.133/2021. A licitante também deverá apresentar comprovação de estar credenciada no Corpo de Bombeiros.",
+        "Lei 14.133/2021. Habilitação: o gerenciador desta ata de preços registrados é o Corpo de Bombeiros."),
+    "epeat_sem_equivalente": (
+        "Lei 14.133/2021. O equipamento terá certificação EPEAT Gold.", "Lei 14.133/2021. O equipamento terá certificação EPEAT ou equivalente."),
+    "so_produto_nacional": (
+        "Os produtos deverão ser de fabricação nacional.", "Haverá margem de preferência para produtos exclusivamente de fabricação nacional."),
     "alvara_na_habilitacao": (
         "Habilitação: alvará de localização e funcionamento.", "Habilitação: alvará de funcionamento da vigilância sanitária."),
     "copia_autenticada_em_cartorio": (
@@ -221,9 +232,9 @@ def test_cada_julgado_confere_na_base_oficial():
         if j.citacao.startswith("Súmula TCU"):
             assert con.execute("SELECT 1 FROM tcu_sumula WHERE numero = ? AND vigente = 'true'", (j.citacao.split()[-1],)).fetchone(), j
             continue
-        numero, ano = j.citacao.split("-")[0].split("/")
-        datas = {d for (d,) in con.execute("SELECT data_sessao FROM tcu_acordao_existencia WHERE numero = ? AND ano = ? AND colegiado LIKE 'Plen%'",
-                                           (numero, ano))}
+        numero, ano, orgao = re.fullmatch(r"(\d+)/(\d{4})-(Plenário|Primeira Câmara|Segunda Câmara)", j.citacao).groups()
+        datas = {d for (d,) in con.execute("SELECT data_sessao FROM tcu_acordao_existencia WHERE numero = ? AND ano = ? AND colegiado = ?",
+                                           (numero, ano, orgao))}
         assert "/".join(reversed(j.data.split("-"))) in datas, (j, datas)
 
 
