@@ -50,7 +50,7 @@ def varrer(raiz: str):
             print(f"{f}: {exc}", file=sys.stderr)
             continue
         folhas = [p["pagina"] for p in d.get("paginas") or [] if p["perfil"] == T.NATIVA
-                  and T.perfil_pagina(p["texto"], p["imagem"], p["tracos"]) == T.ESCANEADA]
+                  and T.perfil_pagina(p["texto"], p.get("imagem") or 0.0, p.get("tracos") or 0) == T.ESCANEADA]
         if folhas and d.get("entrada_sha"):
             yield [d["doc_id"], d["entrada_sha"], len(d["paginas"]), [], folhas]
 

@@ -120,6 +120,6 @@ def test_varrer_acha_so_a_folha_escondida(tmp_path):
     d.mkdir()
     pag = {"perfil": "nativa", "tracos": 0, "chars": 300}
     (d / "a.e4.json").write_text(json.dumps({"doc_id": "sei:1", "entrada_sha": "ab" * 32, "paginas": [
-        {**pag, "pagina": 1, "imagem": 1.0, "texto": _CREA}, {**pag, "pagina": 2, "imagem": 0.05, "texto": _CREA},
+        {"pagina": 1, "perfil": "nativa", "imagem": 1.0, "texto": _CREA}, {**pag, "pagina": 2, "imagem": 0.05, "texto": _CREA},
         {**pag, "pagina": 3, "imagem": 1.0, "texto": "Atesto que a empresa executou os serviços abaixo. " * 9}]}), encoding="utf-8")
     assert list(R.varrer(str(tmp_path))) == [["sei:1", "ab" * 32, 3, [], [1]]]
