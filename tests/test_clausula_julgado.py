@@ -72,6 +72,10 @@ CASOS = {
     "garantia_de_proposta_depois_dos_lances": (
         "Lei 14.133. Pregão no SIGA. Será exigida de todas as licitantes, após o encerramento da fase de lances, a prestação de garantia de proposta de 1%.",
         "Lei 14.133. Pregão no SIGA. A garantia de proposta será apresentada com a proposta. Após o encerramento da fase de lances, haverá negociação."),
+    "vinculo_ja_existente": (
+        "Habilitação técnica. As comprovações dos profissionais acima se darão através da apresentação de CTPS, contrato de serviços ou demonstração de "
+        "participação no quadro social da empresa participante.",
+        "Habilitação técnica. O vínculo será comprovado por CTPS, contrato social, contrato de prestação de serviços ou declaração de compromisso de disponibilidade."),
     "galpao_pronto_na_habilitacao": (
         "Em relação à sede ou filial da licitante onde serão executadas as atividades de logística, em virtude do pronto início dos serviços após a "
         "assinatura do contrato, o licitante deverá apresentar a seguinte documentação: licença sanitária.",

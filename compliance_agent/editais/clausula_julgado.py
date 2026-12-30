@@ -252,6 +252,14 @@ REGRAS: tuple[Regra, ...] = (
           (Julgado("3144/2021-Plenário", "2021-12-15"), Julgado("Súmula TCE-RJ 10", "2022-11-09")),
           ressalva=_r(r"contrato de presta|contrato social|contrato particular|s[óo]cio|futura|declara[çc][ãa]o de|outr[oa]s? (?:forma|meio|instrument)|legisla[çc][ãa]o civil"),
           na_frase=_r(r"independente|sem v[íi]nculo|n[ãa]o |cargas? hor[áa]ria|rela[çc][ãa]o nominal|funcion[áa]rios|in[íi]cio d|" + _DEPOIS), contexto=_r(r"habilita|qualifica[çc][ãa]o t[ée]cnic|licitante")),
+    Regra("vinculo_ja_existente", "Vínculo do profissional já existente na habilitação, sem aceitar compromisso futuro",
+          _r(r"(?:comprova|demonstra)\w*[^.;]{0,160}(?:v[íi]nculo|quadro)[^.]{0,420}(?:CTPS|carteira de trabalho|contrato (?:social|de (?:trabalho|presta|servi)))|"
+             r"(?:CTPS|carteira de trabalho)[^.]{0,250}(?:contrato social|quadro social|contrato de (?:presta|servi))"),
+          (Julgado("Súmula TCE-RJ 10", "2022-11-09"),),
+          ressalva=_r(r"compromisso|futur[ao]|declara[çc][ãa]o (?:formal )?de (?:disponib|anu[êe]ncia|contrata[çc][ãa]o)|se (?:declarad|sagr)|na data d[ae] (?:assinatura|contrata)|"
+                      r"quando da (?:assinatura|contrata)|pr[ée]-?existente|efic[áa]cia condicionada|qualquer outro (?:documento|meio)|outr[oa]s? (?:meio|documento)s? (?:h[áa]b|id[ôo]n|equival)"),
+          na_frase=_r(r"vistori|visita|subcontrat|representante|preposto|credenciad|gerente|ou declara[çc][ãa]o|atividade econ[ôo]mica|n[ãa]o |" + _DEPOIS),
+          contexto=_r(r"habilita[çc][ãa]o|qualifica[çc][ãa]o t[ée]cnic|licitante")),
     Regra("indice_contabil_fora_do_usual", "Índice contábil acima do usual sem justificativa",
           _r(r"(?:liquidez|solv[êe]ncia)[^.;]{0,100}(?:superior|maior|m[íi]nim\w*|igual|≥|>)[^.;\d]{0,25}(?:1[,.][1-9]|[2-9][,.]\d)|"
              r"endividamento[^.;]{0,100}(?:inferior|menor|m[áa]xim\w*|igual|≤|<)[^.;\d]{0,25}0[,.][1-4]\d?\b"),
