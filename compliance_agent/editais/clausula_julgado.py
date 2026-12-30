@@ -164,7 +164,9 @@ REGRAS: tuple[Regra, ...] = (
     # ── segunda leva (30/12/2026) ──
     Regra("somatorio_vedado", "Proibido somar atestados",
           _r(r"(?:vedad\w*|n[ãa]o (?:ser[áa]|ser[ãa]o|se) (?:\w+ )?(?:admit|permit|aceit)\w*|proibid\w*)[^.;]{0,60}(?:somat[óo]rio|soma)\b[^.;]{0,60}atestado|"
-             r"atestado[^.;]{0,80}(?:vedad\w*|n[ãa]o (?:ser[áa]|se) (?:admit|permit|aceit)\w*)[^.;]{0,30}(?:somat[óo]rio|soma)\b"),
+             r"atestado[^.;]{0,80}(?:vedad\w*|n[ãa]o (?:ser[áa]|se) (?:admit|permit|aceit)\w*)[^.;]{0,30}(?:somat[óo]rio|soma)\b|"
+             # «Não serão admitidos atestados parciais [...] ou ainda somatória de atestados»; «vedado o somatório de acervos técnicos»
+             r"(?:vedad\w*|n[ãa]o ser(?:[áa]|[ãa]o) (?:admit|permit|aceit)\w*)[^.;]{0,110}(?:somat[óo]ri[ao]s?|soma) de (?:quantitativos[^.;]{0,40})?(?:atestado|acervo)"),
           (Julgado("1865/2012-Plenário", "2012-07-18"), Julgado("1153/2024-Plenário", "2024-06-12"), Julgado("1466/2025-Plenário", "2025-07-02")),
           ressalva=_r(r"justifica|complexidade|tendo em vista|uma vez que")),
     Regra("atestado_com_nota_fiscal", "Atestado só com nota fiscal ou contrato junto",
@@ -290,6 +292,21 @@ REGRAS: tuple[Regra, ...] = (
              r"(?:dist[âa]ncia|raio)[^.;]{0,60}\d+ ?(?:\([^)]*\) ?)?(?:km|quil[ôo]metro)[^.;]{0,100}oficina"),
           (Julgado("3008/2026-Plenário", "2026-11-04"),), ressalva=_r(r"justifica|motiva|tendo em vista|em raz[ãa]o"),
           contexto=_r(r"oficina"), objeto=_r(r"manuten[çc][ãa]o[^.;]{0,60}(?:ve[íi]culo|viatura|frota)")),
+    Regra("experiencia_sem_interrupcao", "Experiência ininterrupta ou toda num só cliente",
+          _r(r"(?:experi[êe]ncia|atestado)[^.;]{0,160}(?:(?:meses|anos?|per[íi]odo)[^.;]{0,30}ininterrupt\w*|ininterrupt\w*[^.;]{0,40}(?:meses|anos)|"
+             r"cont[íi]nu[ao] em (?:um )?[úu]nico cliente)|"
+             r"n[ãa]o ser(?:[áa]|[ãa]o) (?:admit|permit|aceit)\w*[^.;]{0,40}(?:somat[óo]ri[ao]s?|soma) de per[íi]odos"),
+          (Julgado("Lei 14.133/2021, art. 67, § 5º", "2021-04-01", "14.133"),),
+          contexto=_r(r"atestado|qualifica[çc][ãa]o t[ée]cnica|capacidade t[ée]cnica"),
+          na_frase=_r(r"n[ãa]o (?:havendo|h[áa]|sendo|precis|necessit|[ée] necess|ser[áa] (?:exig|necess))|sucessivos ou n[ãa]o|sem (?:a )?(?:obrigat|necess)|"
+                      r"ou n[ãa]o\b|"
+                      + _DEPOIS)),
+    Regra("raio_maximo_do_deposito", "Galpão, depósito ou cozinha a uma distância máxima, sem demonstração no texto",
+          _r(r"(?:galp[ãa]o|dep[óo]sito|armaz[ée]m|local para armazenagem|centro de distribui[çc][ãa]o|cozinha|unidade de produ[çc][ãa]o|base operacional|sede da (?:licitante|contratada|empresa))"
+             r"[^.;]{0,200}(?:dist[âa]ncia|raio)[^.;]{0,60}\d+ ?(?:\([^)]*\) ?)?(?:km|quil[ôo]metro)|"
+             r"(?:dist[âa]ncia|raio)[^.;]{0,60}\d+ ?(?:\([^)]*\) ?)?(?:km|quil[ôo]metro)[^.;]{0,120}(?:galp[ãa]o|dep[óo]sito|armaz[ée]m|cozinha|unidade de produ[çc][ãa]o)"),
+          (Julgado("6233/2009-Primeira Câmara", "2009-11-05"), Julgado("Lei 14.133/2021, art. 9º, I", "2021-04-01", "14.133")),
+          na_frase=_r(r"DMT|bota[- ]?fora|estabelecimentos|credenciad|entulho|aterro|jazida|transporte de material|SINAPI|EMOP|caminh[ãa]o basculante")),
     Regra("so_vinculo_empregaticio", "Profissional só com carteira assinada, na habilitação",
           _r(r"(?:comprova\w*|prova)[^.;]{0,80}v[íi]nculo empregat[íi]cio|v[íi]nculo[^.;]{0,60}(?:mediante|por meio d[aeo]|atrav[ée]s d[aeo])[^.;]{0,30}(?:CTPS|carteira de trabalho)"),
           (Julgado("3144/2021-Plenário", "2021-12-15"), Julgado("Súmula TCE-RJ 10", "2022-11-09")),

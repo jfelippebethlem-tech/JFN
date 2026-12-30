@@ -61,6 +61,12 @@ CASOS = {
         "Para fins de qualificação técnica: a) A CONTRATADA deverá apresentar declaração ou atestado do fabricante ou de seu representante, com "
         "firma reconhecida, comprovando a habilitação e capacidade da empresa em executar a venda e manutenções do objeto;",
         "Qualificação técnica: declaração do fabricante comprovando a capacidade de cobertura da rede satelital ofertada;"),
+    "experiencia_sem_interrupcao": (
+        "Qualificação técnica: o atestado deverá comprovar experiência de no mínimo 12 (doze) meses, ininterruptos, na execução dos serviços.",
+        "Qualificação técnica: o atestado deverá comprovar experiência de no mínimo 12 (doze) meses, sem obrigatoriedade de serem ininterruptos."),
+    "raio_maximo_do_deposito": (
+        "A cozinha central da licitante deverá estar a um raio de distância máxima de 30 km do campus.",
+        "Transporte do entulho do depósito, DMT com distância de 30 km."),
     "garantia_acima_do_teto": (
         "O vencedor comprovará a prestação de garantia no valor correspondente a 50% (cinquenta por cento) do valor total do contrato.",
         "O vencedor comprovará a prestação de garantia no valor correspondente a 5% (cinco por cento) do valor total do contrato."),
@@ -282,6 +288,7 @@ _LEI_LIDA_NO_PLANALTO = {                   # texto conferido em 30/12/2026; san
     "Lei 14.133/2021, art. 156, § 3º",      # «nem superior a 30% (trinta por cento) do valor do contrato»
     "Lei 14.133/2021, art. 67, II",         # «capacidade operacional na execução de serviços similares» (texto da Câmara dos Deputados)
     "Lei 13.303/2016, art. 58, II",         # «restrita a parcelas do objeto técnica ou economicamente relevantes» (idem; sanção em 30/6/2016)
+    "Lei 14.133/2021, art. 67, § 5º",       # «em períodos sucessivos ou não, por um prazo mínimo, que não poderá ser superior a 3 (três) anos» (idem)
     "Lei 14.133/2021, art. 98",             # «até 5% [...] majoração desse percentual para até 10%» (PDF da Câmara dos Deputados)
 }
 
@@ -416,3 +423,10 @@ def test_garantia_de_50_no_tr_e_2_na_minuta_sai_como_contradicao():
     minuta = "10.1 O Contrato conta com garantia de execução, nos moldes do artigo 96 da Lei nº 14.133/2021, correspondente a 2% (dois por cento) de seu valor anual."
     sai = [next(a for a in K.cruzar(t, ano=2026) if a["regra"] == "garantia_acima_do_teto")["contraditorio"] for t in (tr, tr + minuta)]
     assert sai == [False, True]
+
+
+def test_somatorio_vedado_le_somatoria_e_acervos():
+    for t in ("Não serão admitidos atestados parciais ou de obras inacabadas ou ainda somatória de atestados para compor a área solicitada.",
+              "Fica vedado o somatório de acervos técnicos individualizados para compor números de paradas."):
+        assert [a for a in K.cruzar(t, ano=2026) if a["regra"] == "somatorio_vedado"], t
+    assert not [a for a in K.cruzar("Será admitido o somatório de atestados.", ano=2026) if a["regra"] == "somatorio_vedado"]

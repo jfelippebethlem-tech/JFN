@@ -28,7 +28,8 @@ INOCENTE = ("Motivo da exigência escrito no processo e fora do edital publicado
 # cláusula de minuta padrão ou que o julgado só condena sem motivo nos autos: sinal fraco, nunca destaque
 FRACAS = {"consorcio_vedado", "firma_no_modelo_de_declaracao", "tres_anos_em_terceirizacao", "escritorio_no_local", "carona_sem_justificativa",
           "alvara_na_habilitacao", "vinculo_ja_existente", "pagamento_antecipado_sem_garantia",
-          "certidao_negativa_de_recuperacao", "credenciamento_nos_bombeiros", "cooperativa_barrada_pela_assinatura"}
+          "certidao_negativa_de_recuperacao", "credenciamento_nos_bombeiros", "cooperativa_barrada_pela_assinatura",
+          "raio_maximo_do_deposito"}
 
 
 def versao() -> str:
