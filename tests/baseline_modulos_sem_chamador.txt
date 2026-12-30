@@ -22,7 +22,6 @@ compliance_agent.pcrj.pipeline  # [cli]
 compliance_agent.pcrj.relatorio_candidatos  # [cli] 4 funções de teste
 compliance_agent.pcrj.resolvedor_municipio  # [cli]
 compliance_agent.pcrj.sei_prefeitura  # [cli] 7 funções de teste
-compliance_agent.receita.ingest_estabelecimentos  # [cli] 8 funções de teste
 compliance_agent.reports.html_report  # [cli]
 compliance_agent.sei_driver  # [cli]
 compliance_agent.siafe_login  # [cli]

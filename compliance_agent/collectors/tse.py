@@ -254,3 +254,5 @@ if __name__ == "__main__":
                      if httpx.head(TSE_URL_PATTERN.format(ano=a), timeout=60).status_code == 200)]
     for a in anos:
         print(json.dumps(importar_receitas(a), ensure_ascii=False), flush=True)
+    from compliance_agent.providers.eleitoral_providers import espelhar
+    print(json.dumps(espelhar(), ensure_ascii=False), flush=True)

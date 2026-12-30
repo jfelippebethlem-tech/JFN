@@ -22,6 +22,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from compliance_agent.dominio.pagamento import ob_paga_sql
 from compliance_agent.receita import ingest_estabelecimentos as I
 from tools import receita_mes as M
 
@@ -48,7 +49,8 @@ def raizes(saida: Path) -> int:
         raise RuntimeError("a lista de empresas da VM-1 não veio")
     con = sqlite3.connect(f"file:{REPLICA}/compliance.db?mode=ro", uri=True)
     try:
-        lista |= {r[0] for r in con.execute("SELECT DISTINCT substr(credor,1,8) FROM ob_orcamentaria_siafe WHERE length(credor)=14")}
+        lista |= {r[0] for r in con.execute("SELECT DISTINCT substr(credor,1,8) FROM ob_orcamentaria_siafe WHERE length(credor)=14 "
+                                          f"AND {ob_paga_sql(con)}")}
     finally:
         con.close()
     saida.write_text("\n".join(sorted(lista)) + "\n", encoding="utf-8")

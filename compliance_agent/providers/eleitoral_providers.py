@@ -152,6 +152,27 @@ def carregar_doacoes_rj(ano: int, *, url: str | None = None, min_disco_gb: float
     return inseridas
 
 
+def espelhar(origem: str | Path | None = None, uf: str = "RJ") -> dict:
+    """Refaz `doacao_tse.db` com todas as eleições de `doacoes_eleitorais` (compliance.db), que a rotina semanal renova.
+
+    30/12/2026: esta base tinha só 2022, carregada à mão em junho; quem cruzava sócio × doador não via 2018, 2020, 2024 nem 2026.
+    Troca tudo numa transação; origem sem linha não apaga o que existe."""
+    db = _conn()
+    try:
+        db.execute("ATTACH ? AS origem", (str(origem or _REPO / "data" / "compliance.db"),))
+        filtro = "FROM origem.doacoes_eleitorais WHERE uf=? AND cpf_cnpj_doador IS NOT NULL"
+        n = db.execute(f"SELECT count(*) {filtro}", (uf,)).fetchone()[0]
+        if not n:
+            raise ValueError("doacoes_eleitorais sem linha: a base de doadores ficou como estava")
+        with db:
+            db.execute("DELETE FROM doacao_tse WHERE uf=?", (uf,))
+            db.execute("INSERT INTO doacao_tse(ano,uf,doador_nome,doador_doc,beneficiario,partido,valor) SELECT ano_eleicao, uf, "
+                       f"nome_doador, cpf_cnpj_doador, nome_candidato, partido, valor {filtro}", (uf,))
+        return {"doacoes_espelhadas": n, "anos": [r[0] for r in db.execute("SELECT DISTINCT ano FROM doacao_tse ORDER BY 1")]}
+    finally:
+        db.close()
+
+
 def doador_contrato(cnpj_fornecedor: str) -> Resultado:
     """1) sócios (QSA) do fornecedor via registry. 2) procura esses CPFs/nomes em doacao_tse.
     3) devolve casamentos (sócio doou) + valor + ano + beneficiário. Sinal de CONFLITO POTENCIAL

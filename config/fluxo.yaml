@@ -1269,7 +1269,7 @@ rotinas:
     origem: [novo-20261229-tse-doacoes]
     recursos: [cpu_leve]
     nos: [vm1]
-    efeito: {descricao: a base recebeu as receitas do ano, log_contem: '"receitas": [0-9]+'}
+    efeito: {descricao: a base recebeu as receitas do ano e a de doadores foi refeita, log_contem: '(?s)"receitas": [0-9]+.*"doacoes_espelhadas": [1-9]'}
   tcerj_licitantes:
     estagio: E1
     descricao: 'TCE-RJ: licitantes vencedores e perdedores dos certames municipais (três exercícios, regravados)'

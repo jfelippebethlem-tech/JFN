@@ -87,3 +87,31 @@ def test_resultado_da_eleicao_entra_em_quem_ja_estava_gravado(tmp_path, monkeypa
         monkeypatch.setattr(T, "_csv_do_ano", lambda ano, uf="RJ", x=linha: (cab + x).encode("latin-1"))
         T._processar_ano(2026, {"FULANO DE TESTE"}, con)
     assert [tuple(r) for r in con.execute("SELECT resultado, eleito FROM tse_candidatura")] == [("ELEITO POR QP", 1)]
+
+
+def test_base_de_doadores_acompanha_todas_as_eleicoes(tmp_path, monkeypatch):
+    """30/12/2026: o cruzamento sócio × doador lia uma base à parte, parada em 2022."""
+    import sqlite3
+
+    import pytest
+    from compliance_agent.providers import eleitoral_providers as E
+    monkeypatch.setattr(E, "_DB", tmp_path / "doacao_tse.db")
+    origem = tmp_path / "c.db"
+    con = sqlite3.connect(origem)
+    con.execute("CREATE TABLE doacoes_eleitorais (ano_eleicao INT, uf TEXT, nome_doador TEXT, cpf_cnpj_doador TEXT, "
+                "nome_candidato TEXT, partido TEXT, valor REAL)")
+    con.commit()
+    db = E._conn()
+    db.execute("INSERT INTO doacao_tse VALUES (2022,'RJ','VELHA','00000000000','X','P',1)")
+    db.commit()
+    db.close()
+    with pytest.raises(ValueError):
+        E.espelhar(origem)                                   # origem vazia não apaga
+    assert E.stats()
+    con.executemany("INSERT INTO doacoes_eleitorais VALUES (?,'RJ','PESSOA A',?,'CAND','P',10)",
+                    [(2022, "00000000001"), (2026, "00000000001"), (2026, None)])
+    con.commit()
+    con.close()
+    assert E.espelhar(origem) == {"doacoes_espelhadas": 2, "anos": [2022, 2026]}
+    lidas = sqlite3.connect(tmp_path / "doacao_tse.db").execute("SELECT ano, doador_nome FROM doacao_tse ORDER BY 1").fetchall()
+    assert lidas == [(2022, "PESSOA A"), (2026, "PESSOA A")]
