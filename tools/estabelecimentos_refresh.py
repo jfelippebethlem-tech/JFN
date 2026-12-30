@@ -141,8 +141,10 @@ def main() -> int:
     print(f"montada: {r}", flush=True)
     p = subprocess.run([str(Path.home() / "bin" / "sqlite3_rsync"), str(novo), f"{VM1}:{NA_VM1}/data/receita_estab.db", "--exe",
                         f"{NA_VM1}/tools/replica/sqlite3_rsync_origem.sh"], capture_output=True, text=True, timeout=2 * 3600)
-    la = _vm1(f"cd {NA_VM1} && .venv/bin/python -c \"import sqlite3; print(sqlite3.connect('file:data/receita_estab.db?mode=ro', uri=True)"
-              ".execute('SELECT count(*) FROM estabelecimentos').fetchone()[0])\"").stdout.strip()
+    # a entrega deixa um -wal do tamanho da base (3,6 GB em 30/12/2026): recolher antes de contar
+    la = _vm1(f"cd {NA_VM1} && .venv/bin/python -c \"import sqlite3; c = sqlite3.connect('data/receita_estab.db', timeout=300); "
+              "c.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone(); "
+              "print(c.execute('SELECT count(*) FROM estabelecimentos').fetchone()[0])\"").stdout.strip()
     if p.returncode or la != str(r["agora"]):
         return sair(1, "entrega_falhou", mes=mes, rc=p.returncode, erro=(p.stderr or "")[-300:], na_vm1=la, **r)
     _vm1(f"cat > {NA_VM1}/{MARCA}", entrada=mes + "\n")
