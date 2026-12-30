@@ -314,6 +314,22 @@ LIMITES: tuple[LimiteDeFonte, ...] = (
             "As propostas estão anexadas ao processo no SEI."),
     ),
     LimiteDeFonte(
+        fonte="PNCP — `valor_homologado` igual ao estimado",
+        tipo="limite_de_dado",
+        o_que_acontece=(
+            "O homologado publicado pelo Estado pode ser só o estimado repetido. INEA, CE 002/2025: PNCP R$ 95.969.573,46; ato de "
+            "homologação (SEI-070002/004135/2025, doc. 101813943) R$ 69.290.032,04. Dos 185 certames com os dois iguais, 84 têm "
+            "contrato único no SIGA: 69 batem, 4 são menores e 11 maiores. Costuma ser real, mas não prova desconto zero; e um "
+            "fornecedor na fonte não quer dizer um licitante (ali eram 47)."),
+        caminho_alternativo="Ato de homologação ou mapa de lances no SEI; valor do contrato no SIGA.",
+        medido_em="2026-12-30",
+        titulo="PNCP: homologado igual ao estimado não prova falta de desconto",
+        em_resumo=(
+            "Às vezes o PNCP repete o valor estimado no lugar do preço final, e só mostra quem venceu."),
+        o_que_fazer=(
+            "Conferir o ato de homologação ou o mapa de lances dentro do processo."),
+    ),
+    LimiteDeFonte(
         fonte="PNCP — preço por licitante",
         tipo="limite_de_dado",
         o_que_acontece="A fonte traz o valor do CERTAME, não o lance de cada licitante (inviabiliza E.1).",

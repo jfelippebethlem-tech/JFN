@@ -138,10 +138,12 @@ class J3DescontoAnomalo(Detector):
             razoes.append(f"desconto baixo ({desc:.1%}) MAS item de preço REGULADO/tabelado — exculpatória "
                           "(desconto naturalmente baixo, margem fina) — não pontua sozinho")
         elif desc < _DESCONTO_IRRISORIO and n_concorrentes == 1:
-            # UM fornecedor: não houve disputa, e o silêncio aqui seria pior que a lacuna.
-            razoes.append(f"desconto de {desc:.1%} com 1 fornecedor: NÃO HOUVE DISPUTA — fechar no valor de "
-                          "referência é o esperado em dispensa/inexigibilidade/fracassada; a ausência de "
-                          "concorrência é achado de outra família, não deste")
+            # UM fornecedor NA FONTE não é um licitante: o PNCP só publica o vencedor. 30/12/2026, INEA CE 002/2025: um no PNCP,
+            # 47 no mapa de lances (doc. 99413260). E o homologado publicado repetia o estimado: R$ 95.969.573,46 contra
+            # R$ 69.290.032,04 no ato. Dizer «não houve disputa» era afirmar o que a fonte não mostra.
+            razoes.append(f"desconto de {desc:.1%} com 1 fornecedor na fonte: DISPUTA NÃO VERIFICADA — em "
+                          "dispensa e inexigibilidade o valor de referência é o esperado; em licitação, conferir o mapa "
+                          "de lances e o ato de homologação")
         elif desc < _DESCONTO_IRRISORIO:
             score = max(score, ancora("medio"))
             sufixo = ("" if n_concorrentes >= 2
@@ -179,10 +181,8 @@ class J3DescontoAnomalo(Detector):
             # Sem disputa, dizer "compatível com competição" é pior que calar: afirma que houve
             # concorrência onde havia um fornecedor só. Cada caso diz o que de fato ocorreu.
             if n_concorrentes == 1:
-                base = (f"desconto de {desc:.1%} com {n_concorrentes} fornecedor(es): NÃO HOUVE DISPUTA, "
-                        "logo o desconto não mede competição — fechar no valor de referência é o "
-                        "esperado em dispensa/inexigibilidade/fracassada. A ausência de concorrência é "
-                        "achado de outra família, não deste")
+                base = (f"desconto de {desc:.1%} com {n_concorrentes} fornecedor na fonte: DISPUTA NÃO VERIFICADA (o PNCP só publica o vencedor), "
+                        "logo o desconto não mede competição")
             else:
                 base = (f"desconto de {desc:.1%} compatível com competição/estimativa realista; sem recorrência de "
                         "desconto irrisório nem distância anômala do baseline da categoria — sem indício")

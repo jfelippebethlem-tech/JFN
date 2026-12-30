@@ -61,3 +61,9 @@ def test_homologado_ACIMA_do_estimado_vale_mesmo_sem_disputa():
     """Art. 59, III: pagar acima da própria estimativa não precisa de concorrência."""
     r = J3DescontoAnomalo().avaliar(_ctx(valor_homologado=120_000.0))
     assert r.score > 0, "homologar 20% acima do estimado é achado com ou sem disputa"
+
+
+def test_um_fornecedor_na_fonte_nao_prova_que_nao_houve_disputa():
+    """INEA CE 002/2025: um fornecedor no PNCP, 47 no mapa de lances. O texto não pode afirmar o que a fonte não mostra."""
+    texto = (J3DescontoAnomalo().avaliar(_ctx()).motivo_refutacao or "").upper()
+    assert "NÃO HOUVE DISPUTA" not in texto and "DISPUTA NÃO VERIFICADA" in texto
