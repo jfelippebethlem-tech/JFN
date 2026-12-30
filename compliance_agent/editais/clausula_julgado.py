@@ -232,6 +232,18 @@ REGRAS: tuple[Regra, ...] = (
           _r(r"(?:licen[çc]a|alvar[áa])[^;]{0,260}?(?:comercializa|distribui)[^;]{0,60}?de (?P<tema>medicamentos)"
              r"(?!\s*(?:/|,|e/ou|e|ou)\s*(?:insumos|produtos|correlatos|materia|saneantes|cosm))"),
           (Julgado("Lei 14.133/2021, art. 9º, I", "2021-04-01", "14.133"),), raro=12),
+    Regra("declaracao_do_fabricante_na_qualificacao", "Declaração do fabricante de que a empresa é capaz, para se habilitar",
+          # texto-padrão da SES: diz «a CONTRATADA deverá apresentar» dentro da qualificação técnica, e a regra do vínculo lia fase de contrato
+          _r(r"(?:declara[çc][ãa]o|atestado|carta)[^.;]{0,40}d[oe] (?:pr[óo]prio )?fabricante[^.;]{0,140}(?:comprovando|atestando|informando|declarando)"
+             r"[^.;]{0,60}(?:capacidade|habilita[çc]|autoriza)[^.;]{0,40}(?:empresa|licitante|proponente)"),
+          (Julgado("2938/2010-Plenário", "2010-11-03"), Julgado("920/2022-Plenário", "2022-04-27"),
+           Julgado("3023/2026-Plenário", "2026-11-04"), Julgado("Súmula TCE-RJ 21", "2024-05-08")),
+          contexto=_r(r"qualifica[çc][ãa]o t[ée]cnica|habilita[çc][ãa]o"), na_frase=_r(r"exclusiv|n[ãa]o ser[áa]|dispens")),
+    Regra("garantia_acima_do_teto", "Garantia de execução acima de 10% do contrato",
+          _r(r"garantia(?! (?:de proposta|adicional|complementar))[^.;%]{0,160}?(?<![\d,.])(?:1[1-9]|[2-9]\d)(?:,0+)? ?% ?(?:\([^)]{3,40}\) ?)?[^.;%]{0,20}d[oe] valor[^.;%]{0,30}contrat"),
+          (Julgado("1513/2026-Plenário", "2026-06-10", "14.133"), Julgado("Lei 14.133/2021, art. 98", "2021-04-01", "14.133")),
+          na_frase=_r(r"subcontrat|grande vulto|art(?:igo|\.)? ?(?:99|145)|antecipa|inexequ|multa|poder[áa] ser elevad|retomada|acr[ée]scim|supress|al[ée]m da garantia|"
+                      r"garantia[^.;]{0,30}(?:adicional|complementar)")),               # a do pagamento antecipado: Theatro, pianos (004495/2026)
     Regra("pregao_presencial", "Licitação presencial sem motivo no texto",
           _r(r"(?:na|sob a|adotada a) modalidade (?:de )?(?:preg[ãa]o|concorr[êe]ncia),? (?:na forma |sob a forma |em sua forma )?presencial|"
              r"(?:licita[çc][ãa]o|certame|preg[ãa]o|concorr[êe]ncia|sess[ãa]o p[úu]blica) (?:ser[áa] )(?:realizad[oa] )?(?:n[ao]|de|sob a|em) forma presencial"),

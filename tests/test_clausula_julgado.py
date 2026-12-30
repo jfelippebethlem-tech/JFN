@@ -57,6 +57,13 @@ CASOS = {
     "licenca_de_medicamento_em_outra_compra": (
         "Aquisição de cadeira oftalmológica. Habilitação: Alvará Sanitário para a atividade de distribuição ou comercialização de medicamentos.",
         "Aquisição de medicamentos. Habilitação: Alvará Sanitário para a atividade de distribuição ou comercialização de medicamentos."),
+    "declaracao_do_fabricante_na_qualificacao": (
+        "Para fins de qualificação técnica: a) A CONTRATADA deverá apresentar declaração ou atestado do fabricante ou de seu representante, com "
+        "firma reconhecida, comprovando a habilitação e capacidade da empresa em executar a venda e manutenções do objeto;",
+        "Qualificação técnica: declaração do fabricante comprovando a capacidade de cobertura da rede satelital ofertada;"),
+    "garantia_acima_do_teto": (
+        "O vencedor comprovará a prestação de garantia no valor correspondente a 50% (cinquenta por cento) do valor total do contrato.",
+        "O vencedor comprovará a prestação de garantia no valor correspondente a 5% (cinco por cento) do valor total do contrato."),
     "firma_reconhecida": (
         "Habilitação: procuração com firma reconhecida.", "Habilitação: a firma reconhecida só será pedida se houver dúvida sobre a assinatura."),
     "firma_no_modelo_de_declaracao": (
@@ -275,6 +282,7 @@ _LEI_LIDA_NO_PLANALTO = {                   # texto conferido em 30/12/2026; san
     "Lei 14.133/2021, art. 156, § 3º",      # «nem superior a 30% (trinta por cento) do valor do contrato»
     "Lei 14.133/2021, art. 67, II",         # «capacidade operacional na execução de serviços similares» (texto da Câmara dos Deputados)
     "Lei 13.303/2016, art. 58, II",         # «restrita a parcelas do objeto técnica ou economicamente relevantes» (idem; sanção em 30/6/2016)
+    "Lei 14.133/2021, art. 98",             # «até 5% [...] majoração desse percentual para até 10%» (PDF da Câmara dos Deputados)
 }
 
 
@@ -393,3 +401,10 @@ def test_licenca_de_medicamento_poupa_quem_compra_medicamento_ou_aceita_insumos(
            for t in ("Insumos de esterilização. " + pede + ".", "Aquisição de fraldas. " + pede + "/insumos.",
                      "Aquisição de saneantes. " + "Item: MEDICAMENTO USO HUMANO, solução. " * 13 + pede + ".")]
     assert tem == [True, False, False]
+
+
+def test_garantia_acima_do_teto_poupa_antecipacao_grande_vulto_e_subcontratacao():
+    for t in ("Além da garantia contratual, a contratada entregará uma garantia contratual complementar de 50% (cinquenta por cento) do valor total da contratação.",
+              "Em grande vulto, o percentual de garantia poderá chegar a 30% do valor inicial do contrato.",
+              "Da garantia: é permitida a subcontratação parcial, até o limite de 50% (cinquenta por cento) do valor total do Contrato."):
+        assert not [a for a in K.cruzar(t, ano=2026) if a["regra"] == "garantia_acima_do_teto"], t
