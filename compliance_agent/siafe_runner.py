@@ -102,6 +102,7 @@ _MOTIVO_LEGIVEL = {
     "mfa": "o SIAFE pediu o código de verificação e ele não chegou a tempo",
     "mfa_sem_codigo": "o código de verificação do SIAFE não chegou", "mfa_codigo_rejeitado": "o SIAFE recusou o código de verificação",
     "mfa_campo_nao_encontrado": "a tela do código de verificação não abriu", "aviso_sefaz": "o SIAFE mostrou um aviso da SEFAZ na entrada",
+    "teto_de_logins": "o limite diário de logins do SIAFE foi atingido",
     "exercicio_bloqueado": "o exercício está bloqueado no SIAFE", "exercicio_indisponivel": "o exercício não aparece no SIAFE",
     "erro_interno_siafe": "erro interno do SIAFE", "navegador_ocupado": "o navegador estava ocupado com outra coleta",
     "lock": "outra coleta do SIAFE estava em andamento", "max_tentativas": "as tentativas se esgotaram",
@@ -464,7 +465,7 @@ def imprimir_e_sair(r: dict) -> None:
     """28/12/2026: a coleta diária achou a sessão ocupada, desistiu em 20 s com rc 0 e a rotina valeu como «feita»: o dia
     ficou sem as OBs. Sessão ocupada é espera. As outras falhas seguem com o `retentar`, que avisa o dono antes do login."""
     print(json.dumps(r, ensure_ascii=False, indent=1))
-    dentro_do_aviso = r.get("erro") == "aviso_sefaz" and r.get("nao_tentei")       # 1 h sem entrar: espera, não falha
+    dentro_do_aviso = r.get("erro") in ("aviso_sefaz", "teto_de_logins") and r.get("nao_tentei")       # 1 h sem entrar: espera, não falha
     if r.get("erro") in ("lock", "navegador_ocupado") or dentro_do_aviso:
         sys.exit(RC_ADIADO)
 

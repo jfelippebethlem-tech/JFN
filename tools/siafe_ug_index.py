@@ -24,18 +24,10 @@ SAIDA = Path(__file__).resolve().parent.parent / "data" / "ug_index_siafe.json"
 
 
 async def baixar_index(ano: int) -> dict:
-    from playwright.async_api import async_playwright
-
     import compliance_agent.siafe_ob_orcamentaria as M
 
     ugs: dict[str, str] = {}
-    async with async_playwright() as pw:
-        b = await pw.chromium.launch(headless=True, args=["--no-sandbox", "--ignore-certificate-errors"])
-        ctx = await b.new_context(ignore_https_errors=True, locale="pt-BR",
-                                  timezone_id="America/Sao_Paulo",
-                                  viewport={"width": 1600, "height": 1000})
-        pg = await ctx.new_page()
-        await pg.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined})")
+    async with M.navegador() as (_, pg):
         try:
             if not (await M._login(pg, ano)).get("ok"):
                 return {"_erro": "login SIAFE falhou"}
@@ -49,7 +41,7 @@ async def baixar_index(ano: int) -> dict:
                 if m:
                     ugs[m.group(1)] = m.group(2).strip()
         finally:
-            await b.close()
+            await M._encerrar(pg, _)
     return ugs
 
 

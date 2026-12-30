@@ -53,15 +53,9 @@ def _log(m: str):
 
 async def _resolver_casa_civil() -> dict:
     """1 login p/ ler o selUg e achar o código da Casa Civil (e validar os demais)."""
-    from playwright.async_api import async_playwright
     import compliance_agent.siafe_ob_orcamentaria as M
     out = {}
-    async with async_playwright() as pw:
-        b = await pw.chromium.launch(headless=True, args=["--no-sandbox", "--ignore-certificate-errors"])
-        ctx = await b.new_context(ignore_https_errors=True, locale="pt-BR", timezone_id="America/Sao_Paulo",
-                                  viewport={"width": 1600, "height": 1000})
-        pg = await ctx.new_page()
-        await pg.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined})")
+    async with M.navegador() as (_, pg):
         try:
             if not (await M._login(pg, 2026)).get("ok"):
                 return out
@@ -74,7 +68,7 @@ async def _resolver_casa_civil() -> dict:
                     if code.isdigit():
                         out[code] = t.strip()
         finally:
-            await b.close()
+            await M._encerrar(pg, _)
     return out
 
 

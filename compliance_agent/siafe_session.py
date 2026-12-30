@@ -38,9 +38,11 @@ def _launch(pw, headless=True):
 
 
 def login_with_mfa(exercicio=2025, wait_code_s=300):
-    from compliance_agent.siafe_ob_orcamentaria import _espera_do_aviso
+    from compliance_agent.siafe_ob_orcamentaria import _espera_do_aviso, porta_antiga
     if (falta := _espera_do_aviso()) > 0:      # a mesma trava das coletas: com aviso da SEFAZ ninguém entra
         return {"status": "aviso_sefaz", "detail": f"livre em {falta / 60:.0f} min"}
+    if motivo := porta_antiga():
+        return {"status": "porta_antiga", "detail": motivo}
     U = os.environ.get("SIAFE_USER", ""); P = os.environ.get("SIAFE_PASS", "")
     if not U or not P or U.upper().startswith("SEU_"):
         return {"status": "sem_credencial"}

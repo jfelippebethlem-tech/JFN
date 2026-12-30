@@ -650,10 +650,12 @@ async def run_daily_collection(
     (use apenas quando os campos obrigatórios não vierem na tabela).
     max_details limita quantas OBs terão detalhes coletados.
     """
-    from compliance_agent.siafe_ob_orcamentaria import _espera_do_aviso
+    from compliance_agent.siafe_ob_orcamentaria import _espera_do_aviso, porta_antiga
     if (falta := _espera_do_aviso()) > 0:      # a mesma trava das coletas: com aviso da SEFAZ ninguém entra
         return {"status": "aviso_sefaz", "records_fetched": 0, "records_saved": 0,
                 "errors": [f"aviso da SEFAZ: livre em {falta / 60:.0f} min"]}
+    if motivo := porta_antiga():
+        return {"status": "porta_antiga", "records_fetched": 0, "records_saved": 0, "errors": [motivo]}
     from playwright.async_api import async_playwright
 
     init_db()

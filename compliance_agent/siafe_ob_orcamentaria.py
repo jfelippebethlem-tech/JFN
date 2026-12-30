@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
 
 from compliance_agent.database.datas_iso import coluna_gerada
@@ -283,7 +283,7 @@ async def _encerrar(pg, b):
     exercícios que logam normalmente. Logout é melhor-esforço: falhar nele não pode impedir o fechamento."""
     from playwright.async_api import Error as PWError
     if (s := _SESSAO.get()) is not None and b is s.ctx:
-        return await s.devolver(pg)
+        return                                       # janela permanente: nem sai, nem fecha
     try:
         if await _logado(pg):
             await _logout(pg)
@@ -441,12 +441,48 @@ def _carimbar_login(ok: bool) -> None:
         logger.warning("login do SIAFE não carimbado: %s", exc)
 
 
+# TETO DE LOGINS (30/12/2026, dono: «nao pode fazer dezenas de logins»). Com a janela permanente bastam um por exercício e um por
+# sessão vencida; acima disto há defeito nosso, e a coleta espera em vez de insistir.
+_LOGINS = _TRAVA_AVISO.with_name("siafe_logins.json")
+_LOGINS_PADRAO = _LOGINS
+TETO_LOGINS = 6
+SEM_ENTRAR = ("aviso_sefaz", "teto_de_logins")
+
+
+def _logins_24h(agora: float | None = None) -> list[float]:
+    if os.environ.get("PYTEST_CURRENT_TEST") and _LOGINS == _LOGINS_PADRAO:
+        return []
+    agora = time.time() if agora is None else agora
+    try:
+        return sorted(float(x) for x in json.loads(_LOGINS.read_text(encoding="utf-8")) if agora - float(x) < 86400)
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def _espera_do_teto(agora: float | None = None) -> float:
+    """Segundos até caber mais um login; 0 = cabe."""
+    agora = time.time() if agora is None else agora
+    feitos = _logins_24h(agora)
+    return max(0.0, feitos[-TETO_LOGINS] + 86400 - agora) if len(feitos) >= TETO_LOGINS else 0.0
+
+
+def _contar_login() -> None:
+    if os.environ.get("PYTEST_CURRENT_TEST") and _LOGINS == _LOGINS_PADRAO:
+        return
+    _LOGINS.write_text(json.dumps([*_logins_24h(), time.time()]), encoding="utf-8")      # sem o carimbo não há teto: erro sobe
+
+
+def porta_antiga() -> str:
+    """Motivo para uma entrada antiga (navegador próprio) não abrir; vazio = liberada à mão por JFN_SIAFE_PORTA_ANTIGA=1."""
+    if os.environ.get("JFN_SIAFE_PORTA_ANTIGA") == "1":
+        return ""
+    return "entrada antiga desligada: o SIAFE usa a janela permanente (siafe_ob_orcamentaria.navegador)"
+
+
 async def _login(pg, exercicio: int):
     """Login com a trava entre execuções: senha já recusada (mesma impressão) não vai ao SIAFE; recusa nova grava a
     trava; login ok a libera. O resto é `_login_bruto` (que recarrega o ambiente de novo)."""
     from compliance_agent.envfile import carregar_env
-    if (s := _SESSAO.get()) is not None and await s.abrir_janela(pg, exercicio):
-        return {"ok": True, "url": pg.url, "mesma_sessao": True}
     try:
         carregar_env()
     except (OSError, ValueError) as exc:
@@ -457,6 +493,11 @@ async def _login(pg, exercicio: int):
     if (falta := _espera_do_aviso()) > 0:
         return {"ok": False, "erro": "aviso_sefaz", "nao_tentei": True,
                 "detail": f"Não tentei: o SIAFE mostrou o aviso da SEFAZ há pouco; livre em {falta / 60:.0f} min."}
+    if (s := _SESSAO.get()) is not None and await s.retomar(pg, exercicio):
+        return {"ok": True, "url": pg.url, "mesma_sessao": True}
+    if (falta := _espera_do_teto()) > 0:
+        return {"ok": False, "erro": "teto_de_logins", "nao_tentei": True,
+                "detail": f"Não tentei: {TETO_LOGINS} logins nas últimas 24 h; livre em {falta / 60:.0f} min."}
     trava = _trava_ativa()
     if trava and u and p and _senha_bloqueada(u, p):
         return {**_ERRO_SENHA_INCORRETA, "nao_tentei": True,
@@ -466,6 +507,7 @@ async def _login(pg, exercicio: int):
         print(f"   [login] o anterior falhou: espero {falta:.0f} s para a sessão dele vencer", flush=True)
         await pg.wait_for_timeout(falta * 1000)
     entrou = False
+    _contar_login()
     try:
         r = await _login_bruto(pg, exercicio)
         entrou = isinstance(r, dict) and bool(r.get("ok"))
@@ -1053,90 +1095,131 @@ def _ckpt_save(exercicio: int, header: list, linhas: list):
 _PROFILE = _REPO / "data" / "siafe_profile"
 
 
-async def _novo_browser(pw, headless=True):
-    """Contexto PERSISTENTE (data/siafe_profile): preserva o cookie "dispensar MFA por 30 dias" entre
-    coletas — o código MFA só é pedido ao Mestre ~1×/mês. Retorna (ctx, pg); ctx.close() encerra tudo."""
+_AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
+
+# JANELA PERMANENTE (30/12/2026, dono: «Siafe vc nao pode fazer dezenas de logins. Use sessoes permanentes. Sem abrir e fechar janelas»).
+# O Chromium roda na própria unidade do systemd e segue vivo entre as rotinas; cada uma se liga à MESMA janela, que nunca é fechada.
+# Uma só: «O Sistema está aberto em outra janela» — o SIAFE deixa uma ativa por vez, e a janela nova derrubava a anterior.
+PORTA_JANELA = 9444
+_UNIDADE_JANELA = "jfn-siafe-janela"
+_VIVA = _REPO / "data" / "siafe_sessao_viva.json"
+_VIVA_PADRAO = _VIVA
+OCIOSA_H = 3.0            # sem rotina usando há mais que isso, `manter` deixa a sessão vencer
+
+
+def _ler_viva() -> dict:
+    if os.environ.get("PYTEST_CURRENT_TEST") and _VIVA == _VIVA_PADRAO:
+        return {}
+    try:
+        v = json.loads(_VIVA.read_text(encoding="utf-8"))
+        return v if v.get("url") and v.get("exercicio") else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def _abrir_chromium(executavel: str) -> None:
+    import subprocess
     _PROFILE.mkdir(parents=True, exist_ok=True)
-    ctx = await pw.chromium.launch_persistent_context(
-        str(_PROFILE), headless=headless, args=["--no-sandbox", "--ignore-certificate-errors"],
-        ignore_https_errors=True, locale="pt-BR", timezone_id="America/Sao_Paulo",
-        viewport={"width": 1600, "height": 1000},
-        user_agent=("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"))
-    await ctx.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined})")
-    pg = await ctx.new_page()
-    return ctx, pg
+    r = subprocess.run(
+        ["systemd-run", "--user", f"--unit={_UNIDADE_JANELA}", "--collect", "-p", "MemoryMax=2G", "--setenv=TZ=America/Sao_Paulo",
+         executavel, "--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--password-store=basic", "--no-first-run",
+         "--ignore-certificate-errors", "--lang=pt-BR", "--accept-lang=pt-BR,pt", "--window-size=1600,1000", "--disable-background-timer-throttling",
+         "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--remote-debugging-address=127.0.0.1",
+         f"--remote-debugging-port={PORTA_JANELA}", f"--user-agent={_AGENTE}", f"--user-data-dir={_PROFILE}", "about:blank"],
+        capture_output=True, text=True, timeout=30)
+    if r.returncode:
+        logger.warning("janela do SIAFE não abriu: %s", (r.stderr or "")[:200])
+
+
+async def _janela_permanente(pw):
+    """(contexto, página) do Chromium permanente; abre-o se ainda não está no ar."""
+    from playwright.async_api import Error as PWError
+    for i in range(30):
+        try:
+            nav = await pw.chromium.connect_over_cdp(f"http://127.0.0.1:{PORTA_JANELA}", timeout=15_000)
+            ctx = nav.contexts[0]
+            return ctx, (ctx.pages[0] if ctx.pages else await ctx.new_page())
+        except PWError:
+            if i == 0:
+                await asyncio.to_thread(_abrir_chromium, pw.chromium.executable_path)
+            await asyncio.sleep(1)
+    raise TimeoutError("a janela permanente do SIAFE não respondeu em 30 s")
 
 
 class Sessao:
-    """UM login para várias coletas. 29/12/2026, dono: «numa mesma sessao do siafe vc pode abrir varias janelas e operar nelas sem
-    necessidade de varios logins». Cada dia entrava e saía (47 logins em 28/12 só na releitura), e o SIAFE respondia com o aviso da
-    SEFAZ. A janela que fez o login fica aberta e segura a sessão; cada coleta seguinte abre a sua. Outro exercício sai e entra."""
+    """A ligação de um processo com a janela permanente. Terminar só desliga: a janela e o login ficam para a próxima rotina."""
 
     def __init__(self):
-        self.ctx = self.casa = self.exercicio = self._url = self._pilha = None
-        self.logins = self.janelas = 0
+        self.ctx = self.pg = self._pilha = None
+        self.logins = self.retomadas = 0
 
-    async def navegador(self, headless: bool):
+    async def navegador(self):
         from contextlib import AsyncExitStack
 
         from playwright.async_api import async_playwright
-        if self.ctx is not None:
-            return self.ctx, await self.ctx.new_page()
-        async with AsyncExitStack() as pilha:
-            await pilha.enter_async_context(browser_lock_async(nome="siafe", espera_max=900))
-            pw = await pilha.enter_async_context(async_playwright())
-            self.ctx, pg = await _novo_browser(pw, headless)
-            self._pilha = pilha.pop_all()
-        return self.ctx, pg
+        if self.ctx is None:
+            async with AsyncExitStack() as pilha:
+                await pilha.enter_async_context(browser_lock_async(nome="siafe", espera_max=900))
+                pw = await pilha.enter_async_context(async_playwright())
+                self.ctx, self.pg = await _janela_permanente(pw)
+                self._pilha = pilha.pop_all()
+        return self.ctx, self.pg
+
+    def _anotar(self, exercicio: int, url: str) -> None:
+        if os.environ.get("PYTEST_CURRENT_TEST") and _VIVA == _VIVA_PADRAO:
+            return
+        _VIVA.write_text(json.dumps({"exercicio": int(exercicio), "url": url, "usada_em": time.time()}), encoding="utf-8")
 
     def entrou(self, pg, exercicio: int) -> None:
-        self.casa, self.exercicio, self._url = pg, int(exercicio), pg.url.split("?")[0]
         self.logins += 1
+        self._anotar(exercicio, pg.url.split("?")[0])
 
-    async def abrir_janela(self, pg, exercicio: int, espera_s: int = 40) -> bool:
-        """A janela `pg` abre já logada? Não: quem chama faz o login normal."""
+    async def retomar(self, pg, exercicio: int, espera_s: int = 40, usar: bool = True) -> bool:
+        """A janela ainda está logada neste exercício? Não: quem chama faz o login. Outro exercício: sai antes."""
         from playwright.async_api import Error as PWError
-        if self.casa is None:
+        if not (v := _ler_viva()):
             return False
         try:
-            if int(exercicio) != self.exercicio:
-                if await _logado(self.casa):
-                    await _logout(self.casa)
-                self.casa = None
+            if int(exercicio) != int(v["exercicio"]):
+                if await _logado(pg):
+                    await fechar_recado(pg)
+                    await _logout(pg)
+                _VIVA.unlink(missing_ok=True)
                 return False
-            await pg.goto(self._url, wait_until="domcontentloaded", timeout=60_000)
+            await pg.goto(v["url"], wait_until="domcontentloaded", timeout=60_000)
             for _ in range(espera_s // 2):
                 await pg.wait_for_timeout(2000)
                 if await _logado(pg):
-                    self.janelas += 1
+                    await fechar_recado(pg)
+                    self.retomadas += 1
+                    if usar:
+                        self._anotar(exercicio, v["url"])
                     return True
                 if "login" in (pg.url or "").lower():
                     break
         except PWError as exc:
-            logger.warning("SIAFE: a janela nova não abriu na mesma sessão: %s", str(exc)[:160])
-        print("   [sessao] a janela nova não abriu logada: login de novo", flush=True)
-        self.casa = None
+            logger.warning("SIAFE: a janela permanente não respondeu: %s", str(exc)[:160])
+        print("   [sessao] a sessão venceu: será preciso um login", flush=True)
+        _VIVA.unlink(missing_ok=True)
         return False
 
-    async def devolver(self, pg) -> None:
-        from playwright.async_api import Error as PWError
-        if pg is not self.casa:
-            with suppress(PWError):              # janela que já caiu
-                await pg.close()
-
     async def fechar(self) -> None:
-        ctx, casa, pilha = self.ctx, self.casa, self._pilha
-        self.ctx = self.casa = self._pilha = None
-        if ctx is None:
-            return
-        try:
-            if casa is not None:
-                with suppress(Exception):        # a janela que saiu de uso pergunta se volta: sem o Sim, o «Sair» não responde
-                    await fechar_recado(casa)
-            await _encerrar(casa or await ctx.new_page(), ctx)
-        finally:
+        pilha, self.ctx, self.pg, self._pilha = self._pilha, None, None, None
+        if pilha is not None:
             await pilha.aclose()
+
+
+async def manter() -> dict:
+    """Recarrega a janela para a sessão não vencer entre duas rotinas. NUNCA faz login: sessão vencida fica para quem precisar."""
+    v = _ler_viva()
+    if not v or _espera_do_aviso() > 0:
+        return {"ok": True, "estado": "sem sessão aberta" if not v else "aviso da SEFAZ: não toquei"}
+    if time.time() - float(v.get("usada_em") or 0) > OCIOSA_H * 3600:
+        return {"ok": True, "estado": f"sem uso há mais de {OCIOSA_H:g} h: deixo vencer"}
+    async with sessao_unica() as s:
+        _, pg = await s.navegador()
+        return {"ok": True, "estado": "viva" if await s.retomar(pg, v["exercicio"], usar=False) else "venceu", "exercicio": v["exercicio"]}
 
 
 _SESSAO: ContextVar[Sessao | None] = ContextVar("siafe_sessao", default=None)
@@ -1156,22 +1239,18 @@ async def sessao_unica():
         _SESSAO.reset(ficha)
         await s.fechar()
         if s.logins:
-            print(f"   [sessao] {s.logins} login(s) para {s.logins + s.janelas} coleta(s)", flush=True)
+            print(f"   [sessao] {s.logins} login(s) para {s.logins + s.retomadas} coleta(s)", flush=True)
 
 
 @asynccontextmanager
 async def navegador(headless: bool = True):
-    """(contexto, página) do SIAFE; quem usa chama `_encerrar` ao terminar. Coleta que estoura fecha a sessão única inteira."""
-    if (s := _SESSAO.get()) is None:
-        from playwright.async_api import async_playwright
-        async with browser_lock_async(nome="siafe", espera_max=900), async_playwright() as pw:
-            yield await _novo_browser(pw, headless)
-        return
-    try:
-        yield await s.navegador(headless)
-    except BaseException:
-        await s.fechar()
-        raise
+    """(contexto, página) da janela permanente do SIAFE. Toda coleta passa por aqui; ninguém abre navegador próprio."""
+    async with sessao_unica() as s:
+        try:
+            yield await s.navegador()
+        except BaseException:
+            await s.fechar()
+            raise
 
 
 async def coletar(exercicio=2025, maxn=300, headless=True, vistos=None, linhas=None) -> dict:
@@ -1473,7 +1552,7 @@ async def _login_e_navegar(pg, exercicio: int, tentativas: int = 3) -> dict:
         except PWError as exc:
             ultimo = {"ok": False, "erro": f"{type(exc).__name__}: {str(exc)[:90]}"}
         erros.append(str(ultimo.get("erro") or "navegacao"))
-        if ultimo.get("erro") in (*_CREDENCIAL_RECUSADA, "aviso_sefaz"):      # repetir só aproxima o bloqueio da conta ou prolonga o aviso
+        if ultimo.get("erro") in (*_CREDENCIAL_RECUSADA, *SEM_ENTRAR):      # repetir só aproxima o bloqueio da conta ou prolonga o aviso
             break
         # ERRO INTERNO = sessão do usuário ainda presa no servidor. Medido em 25/10/2026: re-login 45–90 s
         # depois falha de novo; com 240 s entra. Repetir em 4 s só empilhava tentativas e gastava as três.
@@ -1878,7 +1957,11 @@ def main():
     ap.add_argument("--por-ug", default="", help="coleta TODAS as OBs de uma UG Emitente (ex: 133100 p/ ITERJ); fura o teto de 1000")
     ap.add_argument("--ug-grande", action="store_true", help="UG grande (>1000/ano): combina UG + Número 'começa com' por prefixo")
     ap.add_argument("--prefixos", default="", help="prefixos custom p/ --por-numero, separados por vírgula (ex: 2026OB0,2026OB1)")
+    ap.add_argument("--manter", action="store_true", help="recarrega a janela permanente para a sessão não vencer; nunca faz login")
     a = ap.parse_args()
+    if a.manter:
+        print(json.dumps(asyncio.run(manter()), ensure_ascii=False))
+        return
     if a.por_ug:
         fn = coletar_por_ug_grande if a.ug_grande else coletar_por_ug
         # `--prefixos` já era aceito por `coletar_por_ug_grande` e o CLI o descartava: quem

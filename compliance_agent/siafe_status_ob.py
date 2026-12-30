@@ -226,6 +226,10 @@ async def _recoletar_dias(dias: list[dict], prazo: float | None = None, db=None,
         _coletar_dia = M.coletar_por_data
     from tools.siafe_recoletar_dias import ESPERA_SESSAO_CAIDA_S, marcar_se_provado
     feitos, parou, sem_acesso = [], None, set()
+    ordem: dict[int, int] = {}           # trocar de exercício custa um login: os dias do mesmo ano vão juntos
+    for d in dias:
+        ordem.setdefault(int(d.get("exercicio")), len(ordem))
+    dias = sorted(dias, key=lambda d: ordem[int(d["exercicio"])])
     leu, nav = set(), Counter()          # exercícios lidos nesta passada; `login_nav` seguidos em cada um
     for d in dias:
         ex, cons = int(d.get("exercicio")), d.get("motivo") == "consolidacao"

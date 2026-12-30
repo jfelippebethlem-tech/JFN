@@ -68,18 +68,12 @@ async def _ler_ugs(login_url, sistema) -> list[str]:
             return json.loads(cache.read_text())
         except (OSError, ValueError) as e:
             print(f"[siafe_sweep_full] cache de UGs de S{sistema} ilegível ({type(e).__name__}) — releio do SIAFE", file=sys.stderr)
-    from playwright.async_api import async_playwright
     import compliance_agent.siafe_ob_orcamentaria as M
     import os as _os
     _os.environ["JFN_SIAFE_LOGIN_URL"] = login_url
     import importlib
     importlib.reload(M)
-    async with async_playwright() as pw:
-        b = await pw.chromium.launch(headless=True, args=["--no-sandbox", "--ignore-certificate-errors"])
-        ctx = await b.new_context(ignore_https_errors=True, locale="pt-BR", timezone_id="America/Sao_Paulo",
-                                  viewport={"width": 1600, "height": 1000})
-        pg = await ctx.new_page()
-        await pg.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined})")
+    async with M.navegador() as (_, pg):
         try:
             ano0 = ANOS["2"][0] if "siafe2" in login_url else ANOS["1"][0]
             if not (await M._login(pg, ano0)).get("ok"):
@@ -96,7 +90,7 @@ async def _ler_ugs(login_url, sistema) -> list[str]:
                 cache.write_text(json.dumps(ugs, ensure_ascii=False))
             return ugs
         finally:
-            await b.close()
+            await M._encerrar(pg, _)
 
 
 async def main():

@@ -283,9 +283,11 @@ class SIAFEBrowser:
         Fields: Usuário (CPF), Senha, Cliente (dropdown), Exercício (dropdown).
         An email OTP step may appear after submit.
         """
-        from compliance_agent.siafe_ob_orcamentaria import _espera_do_aviso
+        from compliance_agent.siafe_ob_orcamentaria import _espera_do_aviso, porta_antiga
         if (falta := _espera_do_aviso()) > 0:          # a mesma trava das coletas: com aviso da SEFAZ ninguém entra
             return {"success": False, "message": f"O SIAFE mostrou o aviso da SEFAZ; livre em {falta / 60:.0f} min."}
+        if motivo := porta_antiga():
+            return {"success": False, "message": motivo}
         await self._page.goto(SIAFE_LOGIN_URL, wait_until="networkidle", timeout=30000)
         await self._vaadin_settle(3)
         await self.screenshot("01_login_page")

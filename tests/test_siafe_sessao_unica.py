@@ -10,41 +10,34 @@ from compliance_agent import siafe_ob_orcamentaria as S
 
 class Pagina:
     def __init__(self, sis):
-        self.sis, self.url, self.fechada, self.logada = sis, "about:blank", False, False
+        self.sis, self.url, self.fechada = sis, "about:blank", False
 
     async def goto(self, url, **_):
-        self.url, self.logada = url, self.sis.viva
+        self.url = url if self.sis.viva else "https://siafe/login.jsp"
 
     async def wait_for_timeout(self, _):
-        if not self.logada:
-            self.url = "https://siafe/login.jsp"
+        pass
 
     async def evaluate(self, js, *_):
         if "'Sair'" in js:
             self.sis.viva, self.sis.saidas = False, self.sis.saidas + 1
             return None
-        return self.logada and self.sis.viva
+        return self.sis.viva and "login" not in self.url
 
     async def close(self):
         self.fechada = True
 
 
 class Sistema:
-    """Navegador e servidor de mentira: contam logins, saídas, janelas e navegadores."""
+    """Chromium permanente e servidor de mentira: contam logins, saídas e ligações."""
 
     def __init__(self):
-        self.viva, self.saidas, self.logins, self.navegadores, self.paginas, self.travas = False, 0, [], 0, [], 0
-
-    async def new_page(self):
-        self.paginas.append(Pagina(self))
-        return self.paginas[-1]
-
-    async def close(self):
-        self.viva = False
+        self.viva, self.saidas, self.logins, self.ligacoes, self.travas = False, 0, [], 0, 0
+        self.pg = Pagina(self)
 
 
 @pytest.fixture
-def sis(monkeypatch):
+def sis(monkeypatch, tmp_path):
     x = Sistema()
 
     @asynccontextmanager
@@ -58,19 +51,25 @@ def sis(monkeypatch):
     async def pw():
         yield None
 
-    async def novo(_pw, _headless=True):
-        x.navegadores += 1
-        return x, await x.new_page()
+    async def janela(_pw):
+        x.ligacoes += 1
+        return x, x.pg
 
     async def bruto(pg, ex):
         x.logins.append(ex)
-        x.viva = pg.logada = True
-        pg.url = "https://siafe/faces/workspace.jsp?_adf.ctrl-state=abc"
+        x.viva, pg.url = True, "https://siafe/faces/workspace.jsp?_adf.ctrl-state=abc"
         return {"ok": True}
+
+    async def recado(_pg):
+        return 0
     monkeypatch.setattr(S, "browser_lock_async", trava)
     monkeypatch.setattr("playwright.async_api.async_playwright", pw)
-    monkeypatch.setattr(S, "_novo_browser", novo)
+    monkeypatch.setattr(S, "_janela_permanente", janela)
     monkeypatch.setattr(S, "_login_bruto", bruto)
+    monkeypatch.setattr(S, "fechar_recado", recado)
+    monkeypatch.setattr(S, "_VIVA", tmp_path / "viva.json")
+    monkeypatch.setattr(S, "_LOGINS", tmp_path / "logins.json")
+    monkeypatch.setattr(S, "_TRAVA_AVISO", tmp_path / "aviso.json")
     return x
 
 
@@ -93,59 +92,87 @@ def _rodar(corpo):
     return asyncio.run(tudo())
 
 
-def test_doze_dias_com_um_login_e_uma_janela_para_cada(sis):
+def test_rotinas_separadas_usam_o_mesmo_login_e_a_mesma_janela(sis):
+    """Doze processos, um depois do outro: um login, nenhuma saída, janela aberta no fim."""
+    for _ in range(12):
+        assert asyncio.run(_coleta())["ok"]
+    assert (sis.logins, sis.saidas, sis.ligacoes, sis.travas, sis.pg.fechada, sis.viva) == ([2026], 0, 12, 0, False, True)
+    assert "ctrl-state" not in sis.pg.url
+
+
+def test_uma_passada_liga_uma_vez_so(sis):
     async def corpo():
-        for _ in range(12):
-            assert (await _coleta())["ok"]
-        assert [p.fechada for p in sis.paginas] == [False] + [True] * 11      # a que fez o login segura a sessão
-        assert "ctrl-state" not in sis.paginas[-1].url
+        for _ in range(5):
+            await _coleta()
     s = _rodar(corpo)
-    assert (sis.logins, sis.navegadores, sis.saidas, sis.travas, s.janelas) == ([2026], 1, 1, 0, 11)
-
-
-def test_sem_sessao_unica_nada_muda(sis):
-    async def duas():
-        await _coleta()
-        await _coleta()
-    asyncio.run(duas())
-    assert (sis.logins, sis.navegadores, sis.saidas, sis.travas) == ([2026, 2026], 2, 2, 0)
+    assert (sis.logins, sis.ligacoes, s.retomadas) == ([2026], 1, 4)
 
 
 def test_sessao_que_venceu_entra_de_novo_e_segue(sis):
-    async def corpo():
-        await _coleta()
-        sis.viva = False
-        assert (await _coleta())["ok"] and (await _coleta())["mesma_sessao"]
-    _rodar(corpo)
-    assert (sis.logins, sis.navegadores) == ([2026, 2026], 1)
+    asyncio.run(_coleta())
+    sis.viva = False
+    assert asyncio.run(_coleta())["ok"] and asyncio.run(_coleta())["mesma_sessao"]
+    assert sis.logins == [2026, 2026]
 
 
 def test_outro_exercicio_sai_e_entra(sis):
-    async def corpo():
-        for ex in (2026, 2026, 2025, 2025):
-            await _coleta(ex)
-    _rodar(corpo)
-    assert (sis.logins, sis.saidas) == ([2026, 2025], 2)
+    for ex in (2026, 2026, 2025, 2025):
+        asyncio.run(_coleta(ex))
+    assert (sis.logins, sis.saidas) == ([2026, 2025], 1)
 
 
-def test_tela_que_cai_fecha_tudo_e_solta_a_trava(sis):
-    async def corpo():
-        with pytest.raises(PWError):
-            await _coleta(erro=PWError("caiu"))
-        assert sis.travas == 0
-        await _coleta()
-    _rodar(corpo)
-    assert (sis.navegadores, sis.travas) == (2, 0)
+def test_tela_que_cai_solta_a_trava_e_nao_perde_o_login(sis):
+    with pytest.raises(PWError):
+        asyncio.run(_coleta(erro=PWError("caiu")))
+    assert sis.travas == 0
+    assert asyncio.run(_coleta())["mesma_sessao"] and sis.logins == [2026]
 
 
-def test_aninhar_usa_a_sessao_de_fora(sis):
-    async def corpo():
-        await _coleta()
-        async with S.sessao_unica():
-            await _coleta()
-        await _coleta()
-    _rodar(corpo)
-    assert sis.logins == [2026]
+def test_teto_de_logins_para_de_mandar_a_senha(sis):
+    for i in range(S.TETO_LOGINS + 3):
+        sis.viva = False
+        r = asyncio.run(_coleta())
+    assert len(sis.logins) == S.TETO_LOGINS and r["erro"] == "teto_de_logins" and r["nao_tentei"]
+    sis.viva = False
+    assert asyncio.run(S._login_e_navegar(sis.pg, 2026, tentativas=3))["erros"] == ["teto_de_logins"]      # nem insiste
+    import json
+    import time
+    S._LOGINS.write_text(json.dumps([time.time() - 90000] * 9))      # os de ontem não contam
+    assert asyncio.run(_coleta())["ok"]
+
+
+def test_com_o_aviso_da_sefaz_nem_a_janela_viva_e_tocada(sis):
+    asyncio.run(_coleta())
+    S._TRAVA_AVISO.write_text('{"horas": 1}')
+    sis.pg.url = "parada"
+    assert asyncio.run(_coleta())["erro"] == "aviso_sefaz" and sis.pg.url == "parada"
+    assert "não toquei" in asyncio.run(S.manter())["estado"] and sis.pg.url == "parada"
+
+
+def test_manter_nunca_faz_login_e_solta_a_ociosa(sis):
+    import json
+    assert asyncio.run(S.manter())["estado"] == "sem sessão aberta" and sis.ligacoes == 0
+    asyncio.run(_coleta())
+    antes = S._VIVA.read_text()
+    assert asyncio.run(S.manter())["estado"] == "viva" and S._VIVA.read_text() == antes      # manter não conta como uso
+    v = json.loads(antes)
+    S._VIVA.write_text(json.dumps(v | {"usada_em": v["usada_em"] - 4 * 3600}))
+    n = sis.ligacoes
+    assert "deixo vencer" in asyncio.run(S.manter())["estado"] and sis.ligacoes == n
+    S._VIVA.write_text(antes)
+    sis.viva = False
+    assert asyncio.run(S.manter())["estado"] == "venceu" and sis.logins == [2026]
+
+
+def test_ninguem_mais_abre_navegador_proprio_no_siafe():
+    import re
+    from pathlib import Path
+    raiz = Path(S.__file__).resolve().parent.parent
+    antigas = {"siafe_login.py", "siafe_session.py"}      # desligadas por porta_antiga()
+    achados = [f.name for f in [*raiz.glob("compliance_agent/siafe_*.py"), *raiz.glob("tools/siafe_*.py")]
+               if re.search(r"chromium\.launch|launch_persistent", f.read_text(encoding="utf-8")) and f.name not in antigas]
+    assert achados == []
+    assert S.porta_antiga()
 
 
 class TelaComFiltro:

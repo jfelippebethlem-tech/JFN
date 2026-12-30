@@ -459,6 +459,17 @@ rotinas:
     nos: [vm1]
     efeito: {descricao: 'SIAFE: dreno dos dias capados: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o estágio
         (O3–O8); até lá: rc 0 + log sem traceback'}
+  siafe_manter_janela:
+    estagio: E1
+    descricao: 'SIAFE: mantém viva a janela permanente entre as coletas; nunca faz login e solta depois de 3 h sem uso'
+    comando: ['{py}', -m, compliance_agent.siafe_ob_orcamentaria, --manter]
+    concorrencia: [siafe_sessao]
+    timeout_s: 300
+    agenda:
+    - {cron: '8-59/20 * * * *'}      # a sessão vence com 30 min parada
+    origem: [novo-20261230-janela-permanente]
+    nos: [vm1]
+    efeito: {descricao: a janela responde e diz se a sessão está viva, so_rc: 'não grava dado; o estado sai no log'}
   siafe_documento_sweep:
     estagio: E1
     descricao: 'SIAFE: varredura de documentos (NE/NL) por exercício'

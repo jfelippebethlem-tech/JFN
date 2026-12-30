@@ -130,7 +130,10 @@ itens += [(2 * 10**9 + p["obs_siafe"], p["ug"], p["exercicio"])
 # um par pode estar nas DUAS listas (parou no teto E a amostra acusa ausência) — dedup, senão a
 # passada gasta duas janelas de browser no mesmo alvo
 visto = set()
-for _, ug, ano in sorted(itens, reverse=True):
+# TROCAR DE EXERCÍCIO CUSTA UM LOGIN (30/12/2026): os pares do ano da janela aberta vão primeiro, na mesma ordem.
+from compliance_agent.siafe_ob_orcamentaria import _ler_viva
+aberto = str(_ler_viva().get("exercicio") or "")
+for _, ug, ano in sorted(sorted(itens, reverse=True), key=lambda i: str(i[2]) != aberto):
     if (ug, ano) in visto:
         continue
     visto.add((ug, ano))

@@ -87,7 +87,7 @@ def dia(monkeypatch, tmp_path):
         monkeypatch.setattr("playwright.async_api.async_playwright", Trava)
         monkeypatch.setattr("compliance_agent.siafe_adf.AdfSync", Adf)
         monkeypatch.setattr(M, "browser_lock_async", lambda **_k: Trava())
-        monkeypatch.setattr(M, "_novo_browser", browser)
+        monkeypatch.setattr(M, "_janela_permanente", browser)
         monkeypatch.setattr(M, "_set_valor", valor)
         monkeypatch.setattr(M, "_sessao_perdida", viva)
         for f in ("_login_e_navegar", "_typeahead", "_encerrar", "_esperar_linha_filtro"):
