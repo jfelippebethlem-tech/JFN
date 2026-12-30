@@ -43,6 +43,9 @@ def login(exercicio=2025, headless=True, timeout_ms=45000):
     """Tenta logar no SIAFE. Retorna dict {status, detail}.
     status: 'ok' | 'mfa' | 'erro_credencial' | 'sem_credencial' | 'pagina_inacessivel' | 'erro'."""
     u, p, placeholder = _creds()
+    from compliance_agent.siafe_ob_orcamentaria import _espera_do_aviso
+    if (falta := _espera_do_aviso()) > 0:      # a mesma trava das coletas: com aviso da SEFAZ ninguém entra
+        return {"status": "aviso_sefaz", "detail": f"livre em {falta / 60:.0f} min"}
 
     # 1) a página está acessível desta VM?
     try:
