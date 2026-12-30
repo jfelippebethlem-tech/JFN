@@ -620,6 +620,18 @@ def classificar_esfera(registro: dict, oficial: dict[str, str]) -> str:
     return _PARA_PNCP[r["esfera"]]
 
 
+def certames_municipais_sob_o_estado(con) -> dict[str, str]:
+    """{certame: 'prefeitura'|'municipios'} das compras publicadas no PNCP com o CNPJ do Estado por unidade municipal (30/12/2026: 894,
+    das quais 264 da Prefeitura e da Câmara do Rio). Quem filtra edital só pela raiz do CNPJ as conta como do Estado."""
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'pncp_certame_datas'").fetchone():
+        return {}
+    esfera = {}
+    for (u,) in con.execute("SELECT DISTINCT unidade FROM pncp_certame_datas WHERE certame LIKE '42498600%' AND unidade IS NOT NULL"):
+        esfera[u] = classificar_esfera({"orgao_cnpj": "42498600000171", "unidade_nome": u}, {})
+    return {c: esfera[u] for c, u in con.execute("SELECT certame, unidade FROM pncp_certame_datas WHERE certame LIKE '42498600%' "
+                                                 "AND unidade IS NOT NULL") if esfera[u] in ("prefeitura", "municipios")}
+
+
 def certames_da_esfera(con, esfera: str | None) -> set | None:
     """Set de `certame` cuja esfera oficial (classificar_esfera) é `esfera`
     ('estado'|'prefeitura'|'municipios'|'federal'|'outros'). None/'' = escopo RJ (estado+prefeitura);

@@ -23,6 +23,10 @@ def _bases(tmp_path):
     for i, (n, t) in enumerate(linhas.items(), 1):
         con.execute("INSERT INTO edital_documento VALUES (?, '42498600000171', 'obj', 1000, ?)", (P + n, t + LEI))
         con.execute("INSERT INTO pncp_certame_datas VALUES (?, ?, 'UERJ', ?)", (P + n, f"SEI-260007/00000{i}/2026", "2026-05-02" if i != 4 else "2026-08-01"))
+    con.execute("INSERT INTO edital_documento VALUES (?, '42498600000171', 'obj', 1000, ?)", (P + "000007/2026", VISITA + LEI))
+    con.execute("INSERT INTO pncp_certame_datas VALUES (?, '77/2026', 'PREF.MUN.DE TRES RIOS', '2026-05-02')", (P + "000007/2026",))
+    con.execute("INSERT INTO edital_documento VALUES (?, '42498600000171', 'obj', 1000, ?)", (P + "000006/2026", VISITA + LEI))
+    con.execute("INSERT INTO pncp_certame_datas VALUES (?, '006300.000617/2026-74', 'MRJ-PREFEITURA MUNICIPAL DO RIO DE JANEIRO', '2026-05-02')", (P + "000006/2026",))
     con.commit()
     return con, VO.abrir_achados(str(tmp_path / "a.db"))
 
@@ -30,7 +34,7 @@ def _bases(tmp_path):
 def test_so_a_clausula_posterior_ao_julgado_vira_achado(tmp_path):
     con, ca = _bases(tmp_path)
     n = D.gravar(con, ca)
-    assert (n["lidos"], n["faltam"], n["processos"], n["destaque"]) == (5, 0, 2, 2)
+    assert (n["lidos"], n["faltam"], n["processos"], n["destaque"]) == (7, 0, 2, 2)
     linhas = {p: (json.loads(v)["regras"], m) for p, v, m in ca.execute("SELECT processo, valores, motivo FROM achado_detector")}
     assert set(linhas) == {"SEI-260007/000001/2026", "SEI-260007/000004/2026"}          # aprendizes: julgado de 08/07/2026
     assert linhas["SEI-260007/000001/2026"][0] == ["visita_obrigatoria"] and "23/07/2014" in linhas["SEI-260007/000001/2026"][1]

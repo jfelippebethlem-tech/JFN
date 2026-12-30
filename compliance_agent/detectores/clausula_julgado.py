@@ -71,13 +71,15 @@ def texto(x: dict) -> str:
 
 def resultados(con: sqlite3.Connection, ca: sqlite3.Connection) -> list[tuple[str, ResultadoDetector]]:
     """(unidade, resultado), um por processo. Cláusula ANTERIOR ao julgado não é achado: vale a orientação da época (LINDB, art. 24)."""
+    from compliance_agent.collectors.pncp_resultados import certames_municipais_sob_o_estado
     info = {c: (p, u, o, v) for c, p, u, o, v in con.execute(
         "SELECT e.numero_controle_pncp, d.processo, d.unidade, e.objeto, e.valor_estimado FROM edital_documento e "
         "LEFT JOIN pncp_certame_datas d ON d.certame = e.numero_controle_pncp WHERE e.orgao_cnpj LIKE ?", (CNPJ_ESTADO + "%",))}
     por: dict[tuple[str, str], list[dict]] = {}
+    municipais = certames_municipais_sob_o_estado(con)
     for c, bruto in ca.execute("SELECT certame, achados FROM clausula_julgado_leitura WHERE versao = ? AND prefeitura = 0", (versao(),)):
         proc, uni, objeto, valor = info.get(c, (None, None, None, None))
-        for a in json.loads(bruto):
+        for a in json.loads(bruto) if c not in municipais else []:
             if a["quando"] == "posterior_ao_julgado":
                 por.setdefault((str(uni or "?"), processo_sei(proc) or str(proc or c)), []).append({**a, "certame": c, "objeto": objeto, "valor": valor})
     out = []

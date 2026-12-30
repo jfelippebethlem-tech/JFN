@@ -475,12 +475,14 @@ def _d_contratos_analise(p):
                ON ci.certame = ed.numero_controle_pncp
                WHERE ci.confianca > 0
                ORDER BY ci.prioridade DESC""").fetchall()
+        from compliance_agent.collectors.pncp_resultados import certames_municipais_sob_o_estado
+        municipais = certames_municipais_sob_o_estado(con)
     finally:
         con.close()
     # escopo RJ pela fonte única (Estado do RJ com todos os Poderes/órgãos autônomos + Prefeitura do Rio);
     # antes eram só as raízes 42498600/42498733 — TJRJ, ALERJ, MPRJ, UERJ… ficavam de fora
     from compliance_agent.esfera_orgao import no_rj
-    rows = [r for r in rows if no_rj(r["orgao_cnpj"] or "")]
+    rows = [r for r in rows if no_rj(r["orgao_cnpj"] or "") and municipais.get(r["nc"]) != "municipios"]
     it = []
     for r in rows:
         drivers = []

@@ -1032,6 +1032,14 @@ def _api_certames_lista_legado(esfera: str = "prefeitura", limite: int = 600, q:
         onde_esfera = ("(substr(ed.orgao_cnpj,1,8) = ?" + (
             " OR ed.orgao_cnpj IN (SELECT cnpj FROM orgao_esfera WHERE esfera = ?))" if tem_mapa else ")"))
         par_esfera = [raiz_cnpj] + ([esfera_regua] if tem_mapa else [])
+        # 30/12/2026: 37 editais da Prefeitura (R$ 351 mi estimados) publicados com o CNPJ do Estado apareciam na aba do Estado
+        from compliance_agent.collectors.pncp_resultados import certames_municipais_sob_o_estado
+        mun = certames_municipais_sob_o_estado(con)
+        troca = list(mun) if esfera == "estado" else [c for c, e in mun.items() if e == "prefeitura"]
+        if troca:
+            lista = "ed.numero_controle_pncp " + ("NOT IN" if esfera == "estado" else "IN") + " (SELECT value FROM json_each(?))"
+            onde_esfera = f"({onde_esfera} {'AND' if esfera == 'estado' else 'OR'} {lista})"
+            par_esfera.append(json.dumps(troca))
         # 29/12/2026: dispensa ANULADA com R$ 347 bi digitados somava R$ 354 bi na lista da Prefeitura. A situação vem do PNCP
         # (`pncp_certame_datas`); anulado e revogado continuam na lista, sem valor
         tem_sit = bool(con.execute("SELECT 1 FROM sqlite_master WHERE name='pncp_certame_datas'").fetchone())

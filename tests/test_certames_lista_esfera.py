@@ -57,3 +57,18 @@ def test_prefeitura_e_so_o_municipio_do_rio(rota):
 def test_esfera_fora_do_vocabulario_e_recusada_e_nao_devolve_a_tabela_inteira(rota, ruim):
     st, d = rota(esfera=ruim)
     assert st == 400 and d["ok"] is False and "itens" not in d
+
+
+def test_compra_da_prefeitura_publicada_com_o_cnpj_do_estado_vai_para_a_aba_certa(rota, tmp_path):
+    con = sqlite3.connect(tmp_path / "data" / "compliance.db")
+    con.execute("CREATE TABLE pncp_certame_datas (certame TEXT, unidade TEXT, situacao TEXT)")
+    unidades = {"000002": "MRJ-PREFEITURA MUNICIPAL DO RIO DE JANEIRO", "000003": "PREF.MUN.DE TRES RIOS",
+                "000004": "FUNDAÇÃO TEATRO MUNICIPAL DO RIO DE JANEIRO"}
+    for n, u in unidades.items():
+        con.execute("INSERT INTO edital_documento VALUES (?,?,2026,'objeto',1000)", (f"{ESTADO}-1-{n}/2026", ESTADO))
+        con.execute("INSERT INTO pncp_certame_datas VALUES (?,?,NULL)", (f"{ESTADO}-1-{n}/2026", u))
+    con.commit()
+    con.close()
+    estado, pref = rota(esfera="estado")[1], rota(esfera="prefeitura")[1]
+    assert {i["nc"][17:23] for i in estado["itens"] if i["nc"].startswith(ESTADO)} == {"000001", "000004"} and estado["resumo"]["total"] == 3
+    assert {i["nc"][17:23] for i in pref["itens"] if i["nc"].startswith(ESTADO)} == {"000002"} and pref["resumo"]["total"] == 2
