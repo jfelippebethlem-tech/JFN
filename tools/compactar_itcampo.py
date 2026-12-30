@@ -25,6 +25,7 @@ from tools import itcampo_saude as I
 RAIZ = Path(__file__).resolve().parent.parent
 LIMITE_C_PCT = 80.0            # o mesmo limite de pressão do zelador
 FOLGA_MIN_GB = 60.0            # menos que isto não paga a parada do OCR
+C_CRITICO_PCT = 90.0           # daqui para cima, cheio e sem nada a devolver é falha: alguém tem de ver
 INTERVALO_H = 20.0             # no máximo uma parada por dia
 PRAZO_S = 2 * 3600
 ESTADO = RAIZ / "data" / "itcampo_compactacao.json"
@@ -57,12 +58,13 @@ def medir() -> dict | None:
             "folga_gb": round(arquivo - int(u[1]) / 1e9, 1)}
 
 
-def decidir(m: dict, ultima: float, agora: float) -> str | None:
-    """Motivo para NÃO compactar agora; None = compactar."""
+def decidir(m: dict, ultima: float, agora: float, sobra_gb: float = 0.0) -> str | None:
+    """Motivo para NÃO compactar agora; None = compactar. `sobra_gb`: o que a última compactação não conseguiu devolver (em
+    29/12/2026, 187 dos 265 GB): sem descontar, o OCR pararia todo dia para devolver quase nada."""
     if m["c_pct"] < LIMITE_C_PCT:
         return f"C: em {m['c_pct']}% < {LIMITE_C_PCT:.0f}%"
-    if m["folga_gb"] < FOLGA_MIN_GB:
-        return f"só {m['folga_gb']} GB a devolver (mínimo {FOLGA_MIN_GB:.0f})"
+    if (novo := m["folga_gb"] - sobra_gb) < FOLGA_MIN_GB:
+        return f"só {novo:.1f} GB novos a devolver (mínimo {FOLGA_MIN_GB:.0f})"
     if agora - ultima < INTERVALO_H * 3600:
         return f"compactado há menos de {INTERVALO_H:.0f} h"
     return None
@@ -113,12 +115,12 @@ def main() -> int:
     if antes is None:
         return sair(75, "INDISPONIVEL")
     try:
-        ultima = float(json.loads(ESTADO.read_text(encoding="utf-8"))["em"])
-    except (OSError, ValueError, KeyError):
-        ultima = 0.0
-    if motivo := decidir(antes, ultima, time.time()):
-        # cheio, com o que devolver já devolvido: outra coisa enche o C: e alguém tem de ver
-        preso = antes["c_pct"] >= LIMITE_C_PCT and antes["folga_gb"] < FOLGA_MIN_GB
+        estado = json.loads(ESTADO.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        estado = {}
+    ultima, sobra = float(estado.get("em") or 0), float((estado.get("depois") or {}).get("folga_gb") or 0)
+    if motivo := decidir(antes, ultima, time.time(), sobra):
+        preso = antes["c_pct"] >= C_CRITICO_PCT
         return sair(1 if preso else 0, "cheio_sem_folga" if preso else "nao_precisa", motivo=motivo, **antes)
     if not a.aplicar:
         return sair(0, "simulado", **antes)

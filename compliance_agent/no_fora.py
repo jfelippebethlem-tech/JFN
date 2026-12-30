@@ -27,6 +27,13 @@ def _marca(host: str) -> Path:
     return Path(tempfile.gettempdir()) / f"jfn-no-fora-{host}"
 
 
+def anotar_rsync(host: str, r) -> None:
+    """rc 2 = quem respondeu não foi o rsync. 29/12/2026: o Windows do it-campo atende o ssh com o Linux parado para compactar o
+    disco, e 20 textos das VMs foram à quarentena em 15 min. Vale como nó fora: o documento espera, sem gastar tentativa."""
+    if r.returncode == 2 and "protocol" in (getattr(r, "stderr", "") or ""):
+        _marca(host).touch()
+
+
 def fora(host: str) -> bool:
     """Duas tentativas de conexão: uma só, em máquina cheia, daria por desligado um nó que está no ar."""
     marca = _marca(host)

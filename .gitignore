@@ -32,6 +32,7 @@ data/backup_socio_pj_14dig_*.csv.gz
 # Núcleo de Inteligência Progressiva: estado de runtime (calibração/aprendizado),
 # não código-fonte. Overrides, feedback, memória e diário são gerados no uso.
 data/nucleo_parametros.json
+data/itcampo_compactacao.json
 data/nucleo_feedback.json
 data/nucleo_evolucao.json
 data/nucleo_casos_ouro.json

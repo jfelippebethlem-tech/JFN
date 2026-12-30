@@ -637,6 +637,8 @@ _FALHAS_RSYNC: list[str] = []      # 16/12/2026: o erro final dizia só «não e
 
 
 def _anotar(host: str, r) -> None:
+    from compliance_agent import no_fora as NF
+    NF.anotar_rsync(host, r)
     if r.returncode != 0:
         _FALHAS_RSYNC.append(f"{host} rc={r.returncode} {(getattr(r, 'stderr', '') or '').strip()[-160:]}")
 

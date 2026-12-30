@@ -77,6 +77,7 @@ def test_no_desligado_responde_em_segundos_e_a_resposta_vale_dois_minutos(tmp_pa
 def test_binario_so_no_itcampo_espera_sem_rsync_e_sem_marcar_procura(pg, tmp_path, monkeypatch):  # noqa: F811
     con, _ = pg  # noqa: F811
     monkeypatch.setenv("JFN_NO", "vm3")
+    monkeypatch.delenv("JFN_E3_ESPELHO", raising=False)
     monkeypatch.setattr(T.A, "RAIZ", tmp_path)
     monkeypatch.setattr(AR, "cache_frio", lambda: tmp_path / "frio")
     monkeypatch.setattr(AR, "guardados_do_processo", lambda p: [])
@@ -177,3 +178,15 @@ def test_ssh_lento_nesta_maquina_nao_prova_que_o_no_caiu(monkeypatch, tmp_path):
     monkeypatch.setattr(no_fora, "_endereco", estoura)
     assert no_fora.fora("no-qualquer") is False
     assert not (tmp_path / "no-qualquer").exists()
+
+
+def test_ssh_de_pe_com_o_linux_parado_vale_como_fora(tmp_path, monkeypatch):
+    """29/12/2026: o it-campo compactando o disco; o ssh do Windows atende e o rsync recebe texto que não é dele (rc 2)."""
+    from types import SimpleNamespace
+
+    from compliance_agent import no_fora
+    monkeypatch.setattr(no_fora, "_marca", lambda host: tmp_path / host)
+    no_fora.anotar_rsync("it-campo", SimpleNamespace(returncode=23, stderr="No such file"))
+    assert not (tmp_path / "it-campo").exists()
+    no_fora.anotar_rsync("it-campo", SimpleNamespace(returncode=2, stderr="rsync error: protocol incompatibility (code 2)"))
+    assert (tmp_path / "it-campo").exists()

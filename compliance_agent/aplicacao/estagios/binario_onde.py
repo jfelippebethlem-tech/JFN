@@ -283,6 +283,7 @@ def neste_no(con, sha256: str, raiz: Path) -> Path | None:
 def buscar(con, sha256: str, raiz: Path, rodar=subprocess.run, obter=None) -> Path | None:
     """Acha o binário pelo índice: cópia local (este nó ou o HD montado aqui) ou rsync de UM arquivo do nó que o
     tem para `data/binario_cache/<sha>.pdf`. Sha conferido sempre; cópia que não confere sai do índice."""
+    from compliance_agent import no_fora as NF
     aqui = no_atual()
     destino = cache_local(raiz) / f"{sha256}.pdf"
     if (local := neste_no(con, sha256, raiz)) is not None:                               # local antes da rede
@@ -299,6 +300,7 @@ def buscar(con, sha256: str, raiz: Path, rodar=subprocess.run, obter=None) -> Pa
         rs = [f"--rsync-path={RSYNC_REMOTO[no]}"] if no in RSYNC_REMOTO else []
         r = rodar(["rsync", "-a", "--timeout=120", *rs, f"{host}:{caminho}", str(destino)], capture_output=True,
                   text=True, timeout=900)
+        NF.anotar_rsync(host, r)
         if r.returncode == 0 and destino.is_file():
             if sha256_arquivo(destino) == sha256:
                 registrar(con, sha256, aqui, destino, "localizador", destino.stat().st_size)
