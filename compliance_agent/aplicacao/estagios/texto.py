@@ -965,6 +965,7 @@ def eventos_de(ef: dict) -> list[dict]:
 
 
 def _handler(payload: dict, ctx: Contexto) -> Resultado:
+    from compliance_agent.forense.origem_arquivos import origem
     from compliance_agent.sei import fala as FL
     from compliance_agent.sei import pacote as PC
     processo, doc_id, sha = alvo_do(payload, ctx)
@@ -980,7 +981,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
         lat = caminho_lateral(processo, doc_id, sha, "e4", Path(payload["raiz_texto"]) if payload.get("raiz_texto")
                               else None)
         lat_sha = gravar_lateral(lat, {"versao": VERSAO, "processo": processo, "doc_id": doc_id, "entrada_sha": sha,
-                                       "arquivo": str(pdf), **ex})
+                                       "arquivo": str(pdf), "origem": origem(pdf), **ex})
         gravar_planilha(pdf, ex, lat)
         ef = registrar(con, processo, doc_id, sha, ex, lat, lat_sha, ctx)
     finally:

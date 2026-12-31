@@ -5924,6 +5924,53 @@ detectores:
     tier_motivo: n=8<30; amostra_nao_estratificada; ic95_sup=32.4%>25%; cobertura_desconhecida
     fp_ic95: [0.0, 0.3244]
     manchete_efetiva: false
+  padrao.concorrentes_mesma_autoria:
+    modulo: compliance_agent/padroes/concorrentes_mesma_autoria.py
+    simbolo: varrer
+    afirma: "Duas empresas que cotam ou disputam no mesmo processo têm a proposta assinada pela mesma pessoa, ou feita pelo mesmo usuário de computador"
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - data/sei_texto (origem gravada no arquivo, em código, lida pelo E4)
+    - empresas_min (razão social e natureza na Receita)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/concorrentes_mesma_autoria.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_concorrentes_mesma_autoria.py::test_positivo_a_mesma_pessoa_assina_as_duas_propostas
+    controle_negativo: tests/test_padrao_concorrentes_mesma_autoria.py::test_negativo_contador_testemunha_e_tecnico
+    hipoteses_inocentes:
+    - hipotese: "Contador, testemunha, responsável técnico ou servidor que assina papel das duas"
+      excluida_por: compliance_agent/padroes/concorrentes_mesma_autoria.py
+    - hipotese: "Fabricante ou distribuidora citada na proposta da revenda"
+      excluida_por: compliance_agent/padroes/concorrentes_mesma_autoria.py
+    - hipotese: "Modelo do edital, análise do órgão ou e-mail impresso pelo servidor"
+      excluida_por: compliance_agent/padroes/concorrentes_mesma_autoria.py
+    - hipotese: "Credenciamento ou integrantes do mesmo consórcio"
+      excluida_por: compliance_agent/padroes/concorrentes_mesma_autoria.py
+    - hipotese: "Mesmo procurador ou despachante"
+      excluida_por: null
+    - hipotese: "Grupo econômico declarado"
+      excluida_por: null
+    dominio: "processos com proposta, cotação ou habilitação de duas ou mais empresas privadas"
+    fp_medida:
+      data: "2026-12-31"
+      amostra: "os 8 achados (6 pares de empresas) do acervo do it-campo: 41.614 pastas, 41.638 peças, 1.294 com a origem do arquivo; todos com a peça citada aberta"
+      taxa: "0 falso em 8, depois de cortar os falsos das medições anteriores. Prova a mesma pessoa; não prova combinação"
+      fonte_primaria: "documentos originais nos autos (SEI)"
+      onde: "compliance_agent/padroes/concorrentes_mesma_autoria.py"
+      n: 8
+      falsos: 0
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    familia: planejamento_pesquisa_precos
+    especificacao: config/padroes/concorrentes_mesma_autoria.yaml
+    tier: 2
+    tier_motivo: n=8<30; amostra_nao_estratificada; ic95_sup=32.4%>25%; cobertura_desconhecida
+    fp_ic95: [0.0, 0.3244]
+    manchete_efetiva: false
   padrao.concorrentes_mesmo_contato:
     modulo: compliance_agent/padroes/concorrentes_mesmo_contato.py
     simbolo: varrer
