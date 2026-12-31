@@ -1,0 +1,23 @@
+id: item_medido_acima_do_contratado
+nome: Item medido acima da quantidade contratada, com saldo negativo no próprio boletim
+familia: aditivos_execucao_contratual
+origem:
+  processo: SEI-330001/000418/2024
+  caso: Cidades × Consórcio Valplat, Paty do Alferes, 12ª medição
+norma:
+  - Lei 14.133/2021, arts. 124, 125 e 132 (alteração só por termo aditivo anterior à execução)
+  - Lei 8.666/1993, art. 60, parágrafo único, e art. 65, §§1º e 2º (contratos antigos)
+  - Lei 4.320/1964, arts. 62 e 63
+sinal: >
+  Linha do boletim com saldo negativo em quantidade e em valor, em que acumulado − contratado confere nas duas contas. Forte: excesso somado de
+  R$ 50 mil ou mais, com um item a mais que o dobro do contratado. Médio: R$ 10 mil ou mais, ou havendo aditivo ou readequação nos autos.
+explicacoes_inocentes:
+  - "Boletim posterior que estornou o excesso"
+  - "Rerratificação já autorizada que o boletim ainda não trazia"
+  - "Compensação de quantidades entre itens, sem mudar o total"
+  - "Quantidade contratada digitada errado na planilha"
+controle_positivo: SEI-330001/000418/2024 (71019790, concreto fck 15 com 16,48 m³ contratados e 363,20 m³ medidos); SEI-330001/000783/2025 (99985083)
+controle_negativo: SEI-330001/000458/2026 (130014798, vidro com saldo negativo de R$ 6,25); SEI-330001/000433/2025 (98672641, medição estornada); SEI-330001/000611/2026 (134818617, glosa do período)
+nao_coberto:
+  - "Boletim sem a coluna de saldo ou com o saldo zerado à mão"
+  - "Boletim em imagem"

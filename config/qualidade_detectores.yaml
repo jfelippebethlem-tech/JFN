@@ -5803,6 +5803,47 @@ detectores:
     tier_motivo: n=2<30; amostra_nao_estratificada; ic95_sup=65.8%>25%; cobertura_desconhecida
     fp_ic95: [0.0, 0.6576]
     manchete_efetiva: false
+  padrao.item_medido_acima_do_contratado:
+    modulo: compliance_agent/padroes/item_medido_acima_do_contratado.py
+    simbolo: varrer
+    afirma: "Item medido acima da quantidade contratada, com saldo negativo no próprio boletim"
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/item_medido_acima_do_contratado.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_item_medido_acima_do_contratado.py::test_positivo_valplat_concreto_22_vezes_o_contratado
+    controle_negativo: tests/test_padrao_item_medido_acima_do_contratado.py::test_negativo_glosa_do_periodo
+    hipoteses_inocentes:
+    - hipotese: "Boletim posterior que estornou o excesso"
+      excluida_por: null
+    - hipotese: "Rerratificação já autorizada que o boletim ainda não trazia"
+      excluida_por: null
+    - hipotese: "Compensação de quantidades entre itens, sem mudar o total"
+      excluida_por: null
+    - hipotese: "Quantidade contratada digitada errado na planilha"
+      excluida_por: null
+    dominio: "boletins de medição com contratado, acumulado e saldo em quantidade e valor, legíveis nos autos"
+    fp_medida:
+      data: "2026-12-31"
+      amostra: "os 7 processos que acenderam na primeira varredura (3.345 pastas de UGs de obra); os 7 abertos no boletim original; a regra foi ajustada nesta amostra"
+      taxa: "2 falsos em 7 (estorno da Omega e glosa da Axial), excluídos por código; no acervo inteiro (16.594 pastas, 4.556 processos com boletim no título) restam os outros 5"
+      fonte_primaria: "boletim de medição nos autos (SEI)"
+      onde: "compliance_agent/padroes/item_medido_acima_do_contratado.py"
+      n: 7
+      falsos: 2
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    familia: aditivos_execucao_contratual
+    especificacao: config/padroes/item_medido_acima_do_contratado.yaml
+    tier: 2
+    tier_motivo: n=7<30; amostra_nao_estratificada; ponto=28.6%>15%; ic95_sup=64.1%>25%; cobertura_desconhecida
+    fp_ic95: [0.0822, 0.6411]
+    manchete_efetiva: false
   padrao.parceria_parcela_sem_prova_de_execucao:
     modulo: compliance_agent/padroes/parceria_parcela_sem_prova_de_execucao.py
     simbolo: varrer
