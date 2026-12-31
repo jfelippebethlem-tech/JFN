@@ -1369,10 +1369,11 @@ def test_inventario_copia_de_zero_byte_nao_vira_divergente(amb, monkeypatch):
     assert con.execute("SELECT status FROM copias WHERE chave='vazio.txt'").fetchone()[0] == "ok"
 
 
-def test_refrescar_indice_manda_snapshot_ao_hd2_e_confere_o_tamanho(amb, monkeypatch):
+def test_refrescar_indice_manda_snapshot_ao_hd1_e_sem_ele_ao_hd2(amb, monkeypatch):
     """11/12/2026: as cópias dos índices da VM-1/VM-2 pararam em 06/12 porque só o ciclo completo exportava."""
     tmp, raiz = amb
     monkeypatch.setitem(A.INDICE_REMOTO, "hd2", "hd2:indice")
+    monkeypatch.setitem(A.INDICE_REMOTO, "hd", "hd:indice")
     enviados = {}
 
     class Rc:
@@ -1383,7 +1384,14 @@ def test_refrescar_indice_manda_snapshot_ao_hd2_e_confere_o_tamanho(amb, monkeyp
         def stat(self, remoto):
             return {"Size": enviados.get(remoto)}
 
-    assert Z.refrescar_indice(Rc()) == "ok" and list(enviados) == [f"hd2:indice/{A.maquina()}.db"]
+    assert Z.refrescar_indice(Rc()) == "ok" and list(enviados) == [f"hd:indice/{A.maquina()}.db"]
+
+    class SemHd1(Rc):
+        def enviar(self, local, remoto):
+            return super().enviar(local, remoto) if remoto.startswith("hd2:") else (False, "desligado")
+
+    enviados.clear()
+    assert Z.refrescar_indice(SemHd1()) == "ok no hd2; hd: desligado" and list(enviados) == [f"hd2:indice/{A.maquina()}.db"]
 
     class RcMente(Rc):
         def stat(self, remoto):
@@ -1391,7 +1399,8 @@ def test_refrescar_indice_manda_snapshot_ao_hd2_e_confere_o_tamanho(amb, monkeyp
 
     assert Z.refrescar_indice(RcMente()).startswith("falhou")
     monkeypatch.delitem(A.INDICE_REMOTO, "hd2")
-    assert Z.refrescar_indice(Rc()) == "sem hd2 na config"
+    monkeypatch.delitem(A.INDICE_REMOTO, "hd")
+    assert Z.refrescar_indice(Rc()) == "sem hd nem hd2 na config"
 
 
 # ── 12/12/2026: destino com fallback, pré-voo sem impasse, pacote só de PDF e liberação por marcos ─────────────

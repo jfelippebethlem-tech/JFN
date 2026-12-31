@@ -47,7 +47,7 @@ def test_principal_primeiro_e_partial_velho_sai(monkeypatch, tmp_path):
 def test_sem_o_principal_usa_a_segunda_copia(monkeypatch, tmp_path):
     monkeypatch.setattr(A, "dir_indices_outros", lambda: tmp_path)
     monkeypatch.setattr(A, "maquina", lambda: "vm2")
-    segunda = next(n for n in A.PREFERENCIA_DOWNLOAD if n in A.INDICE_REMOTO and n != A.NUVENS["principal"])     # muda por máquina
+    segunda = next(n for n in (*A.DISCOS_DO_INDICE, *A.PREFERENCIA_DOWNLOAD) if n in A.INDICE_REMOTO and n != A.NUVENS["principal"])     # muda por máquina
     assert set(_SINCRONIZAR(_RC((f"{segunda}:",))).values()) == {A.INDICE_REMOTO[segunda]}
 
 

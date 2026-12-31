@@ -1259,14 +1259,16 @@ def adotar_do_hd2(con, rc: A.Rclone, ciclo: str = "") -> dict:
 
 
 def refrescar_indice(rc: A.Rclone | None = None) -> str:
-    """Cópia de FRESCOR do índice deste nó no hd2 (o 1º remoto de onde os outros nós baixam). 11/12/2026: só o ciclo
+    """Cópia de FRESCOR do índice deste nó no HD1 e, sem ele, no HD2 (31/12/2026: a cópia era regravada a cada rodada das quatro
+    máquinas no HD2, 99% ocupado com o acervo, e o HD1 estava em 1%). 11/12/2026: só o ciclo
     completo exportava o índice; com o disco folgado o `--se-precisar` pulava todo dia, as cópias da VM-1 e da VM-2
     pararam em 06/12 e a conferência do E7 noutro nó reprovava o que estava arquivado. Não substitui `exportar_indice`
     (durabilidade em 2 provedores, no ciclo): o hd2 não tem teto nem versões, o B2 guarda versão (10 GB grátis)."""
     import sqlite3
     import tempfile
-    if "hd2" not in A.INDICE_REMOTO:
-        return "sem hd2 na config"
+    discos = [d for d in A.DISCOS_DO_INDICE if d in A.INDICE_REMOTO]
+    if not discos:
+        return "sem hd nem hd2 na config"
     rc = rc or A.Rclone()
     con = A.conectar()
     try:
@@ -1275,12 +1277,15 @@ def refrescar_indice(rc: A.Rclone | None = None) -> str:
             dst = sqlite3.connect(str(snap))
             con.backup(dst)
             dst.close()
-            url = f"{A.INDICE_REMOTO['hd2']}/{snap.name}"
-            ok, err = rc.enviar(snap, url)
-            st = rc.stat(url) if ok else None
-            if st and A.tamanho_confere("hd2", st.get("Size"), snap.stat().st_size):
-                return "ok"
-            return f"falhou: {(err or 'tamanho não confere')[-200:]}"
+            falhas = []
+            for d in discos:
+                url = f"{A.INDICE_REMOTO[d]}/{snap.name}"
+                ok, err = rc.enviar(snap, url)
+                st = rc.stat(url) if ok else None
+                if st and A.tamanho_confere(d, st.get("Size"), snap.stat().st_size):
+                    return "ok" if not falhas else f"ok no {d}; {'; '.join(falhas)}"
+                falhas.append(f"{d}: {(err or 'tamanho não confere')[-200:]}")
+            return "falhou: " + "; ".join(falhas)
     except (OSError, sqlite3.Error) as e:        # frescor é acessório: nunca derruba o dia do zelador
         return f"falhou: {type(e).__name__}: {str(e)[:200]}"
     finally:

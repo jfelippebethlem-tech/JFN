@@ -81,6 +81,7 @@ def caminho_config_nuvens() -> Path:
 NUVENS: dict = {}
 DESTINOS: dict[str, str] = {}
 INDICE_REMOTO: dict[str, str] = {}
+DISCOS_DO_INDICE = ("hd", "hd2")          # cópia de frescor: HD1 primeiro (31/12/2026), o HD2 é do acervo
 PREFERENCIA_DOWNLOAD: tuple[str, ...] = ()
 POLITICA: dict[str, tuple[tuple[str, ...], ...]] = {}
 
@@ -2462,7 +2463,7 @@ def sincronizar_indices(rc: Rclone | None = None) -> dict[str, str]:
         if resto.stat().st_mtime < time.time() - PARTIAL_VELHO_S:
             resto.unlink(missing_ok=True)
     principal = NUVENS["principal"]
-    bases = [INDICE_REMOTO[n] for n in (principal, *(x for x in PREFERENCIA_DOWNLOAD if x != principal)) if n in INDICE_REMOTO]
+    bases = [INDICE_REMOTO[n] for n in dict.fromkeys((principal, *DISCOS_DO_INDICE, *PREFERENCIA_DOWNLOAD)) if n in INDICE_REMOTO]
     for maq in ("vm1", "vm2", "vm3", "itcampo"):
         if maq == maquina():
             continue

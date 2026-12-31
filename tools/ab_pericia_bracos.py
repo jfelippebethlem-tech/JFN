@@ -205,7 +205,7 @@ def _entrada(P, processo: str):
         p = P.preparar(processo, fatos, con_cap=cap, textos_lidos={}, origem=P.origem_da_ficha(ficha))
     finally:
         cap.close()
-    return p, {"ob_paga": ob, "ficha": ficha, "regras": regras, "sinais": PF.sinais_e10(processo),
+    return p, {"ob_paga": ob, "ficha": ficha, "regras": regras, "sinais": PF.sinais(processo),
                "cerebro": P.contexto_cerebro(processo)}, modelo
 
 

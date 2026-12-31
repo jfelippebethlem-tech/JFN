@@ -1608,6 +1608,52 @@ def sensor_achados() -> list[dict]:
     return out
 
 
+# CASO → REGRA (dono, 31/12/2026: «vc precisa integrar todo o aprendizado util ao sistema», «isso deveria ja ser automatico na
+# automelhoria»). `sensor_achados` só aprende com laudo automático; o que se acha lendo processo vira nota em `casos/` e ninguém
+# cobrava a regra: medido no dia, 92 casos 🔴/🟡 do Estado sem regra nenhuma que acenda no processo deles.
+# A nota encerra a cobrança com `regra: <id>` (a regra que pega o vício) ou `sem_regra: <por que não generaliza>`.
+CASOS_ARQ = DATA / "automelhoria_casos.json"
+_RX_PROCESSO = re.compile(r"\d{6}/\d{6}/\d{4}")
+
+
+def casos_sem_regra(notas, acesos: dict[str, set[str]], regras: set[str]) -> list[dict]:
+    """`notas` = (nome, texto, frontmatter); `acesos` = dígitos do processo → regras que acendem nele. Puro. Fora: município,
+    caso sem 🔴/🟡 e pagamento por TAC, que já é grave por regra do dono. O processo é o do cabeçalho; sem ele, o 1º citado."""
+    out = []
+    for nome, texto, fm in notas:
+        grau = str(fm.get("grau") or fm.get("severidade") or "")
+        if str(fm.get("esfera") or "").lower() != "estadual" or not ("🔴" in grau or "🟡" in grau):
+            continue
+        if fm.get("sem_regra") or str(fm.get("regra") or "") in regras or re.search(r"\btac\b", nome.replace("-", " "), re.I):
+            continue
+        procs = _RX_PROCESSO.findall(f"{fm.get('processo') or ''} {fm.get('processos') or ''}") or _RX_PROCESSO.findall(texto)[:1]
+        if not procs or any(acesos.get(re.sub(r"\D", "", p)) for p in procs):
+            continue
+        out.append({"caso": nome, "processo": procs[0], "grau": grau[:300], "vermelho": "🔴" in grau, "data": str(fm.get("data") or "")[:10]})
+    return sorted(out, key=lambda c: (c["vermelho"], c["data"]), reverse=True)
+
+
+def sensor_casos() -> list[dict]:
+    from compliance_agent import sinais_regras as SR
+    from compliance_agent.qualidade import sensores as Q
+    acesos = SR.acesos()
+    if not acesos:
+        raise RuntimeError("nenhuma regra publicada: não dá para dizer que caso ficou sem regra")
+    pasta = Path.home() / "vault" / "casos"
+    notas = [(a.stem, t, Q.frontmatter(t)) for a in sorted(pasta.glob("*.md")) for t in [a.read_text(encoding="utf-8", errors="replace")]]
+    if not notas:
+        raise RuntimeError(f"nenhuma nota em {pasta}")
+    ids = {f.stem for f in (_REPO / "config" / "padroes").glob("*.yaml")} | {r for v in acesos.values() for r in v}
+    faltam = casos_sem_regra(notas, acesos, ids)
+    CASOS_ARQ.write_text(json.dumps({"medido_em": datetime.now().isoformat(timespec="seconds"), "casos": faltam},
+                                    ensure_ascii=False, indent=1), encoding="utf-8")
+    instr = ("ler a nota em ~/vault/casos e as peças que ela cita; se uma regra de config/padroes devia ter pego, consertar a regra "
+             "(o caso vira controle positivo); se o vício é novo e generaliza, criar o padrão como manda docs/PADROES-DE-IRREGULARIDADE.md, "
+             "com controle positivo e negativo; se não generaliza, dizer o motivo para a nota ganhar `sem_regra:`. UMA regra por item.")
+    return [_p("detector", f"caso_sem_regra:{c['caso']}", f"caso que nenhuma regra acende ({len(faltam)} ao todo): {c['caso'][:90]}",
+               f"{c['processo']} — {c['grau']}", acao_humana=instr) for c in faltam[:3]]
+
+
 _SENSORES = {"slo": (sensor_slo, "rotinas (SLO)"), "ci": (sensor_ci, "CI"),
              "catracas": (sensor_catracas, "catracas de código"), "systemd": (sensor_systemd, "serviços"),
              "voz": (sensor_voz, "voz do Yoda"), "ronda": (sensor_ronda, "API/LLM"), "siafe": (sensor_siafe, "SIAFE"),
@@ -1634,6 +1680,7 @@ _SENSORES = {"slo": (sensor_slo, "rotinas (SLO)"), "ci": (sensor_ci, "CI"),
              "rotina_morta": (sensor_rotina_morta, "rotinas em quarentena sem cura ou presas na fila"),
              "encadeamento": (sensor_encadeamento, "elos perdidos entre etapas do fluxo"),
              "achados": (sensor_achados, "achados da perícia que ainda não viraram padrão"),
+             "casos": (sensor_casos, "casos do vault que nenhuma regra acende"),
              "avisos": (sensor_avisos, "avisos calados e quedas de serviço")}
 SENSORES = {nome: fn for nome, (fn, _) in _SENSORES.items()}
 _AREAS = tuple(rotulo for _, rotulo in _SENSORES.values())

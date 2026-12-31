@@ -184,8 +184,21 @@ def _base_publicada(repo: Path) -> str:
     return _git("rev-parse", "origin/main", cwd=repo) if a_frente else local
 
 
-def aplicar(r: dict, repo: Path = _REPO) -> dict:
-    """Leva o conserto FORTE ao main. Devolve {"aplicado": bool, "sha": ..., "motivo": ...}."""
+CORRIDA = "outro envio foi publicado durante o portão"
+PUSH_S = 1800          # o push repassa pelo portão do pre-push: com 600 s, 4 consertos JÁ no main saíram como «não aplicado»
+
+
+def aplicar(r: dict, repo: Path = _REPO, tentativas: int = 3) -> dict:
+    """Leva o conserto FORTE ao main; se outro envio entrou durante o portão, refaz sobre a ponta nova."""
+    for _ in range(tentativas):
+        ap = _aplicar(r, repo)
+        if ap["aplicado"] or not ap["motivo"].startswith(CORRIDA):
+            break
+    return ap
+
+
+def _aplicar(r: dict, repo: Path) -> dict:
+    """Devolve {"aplicado": bool, "sha": ..., "motivo": ...}."""
     if not (r.get("branch") and r.get("criterio_forte")):
         return {"aplicado": False, "motivo": r.get("criterio") or "sem conserto"}
     wt = WT_BASE / r["branch"].split("/", 1)[1]
@@ -204,15 +217,48 @@ def aplicar(r: dict, repo: Path = _REPO) -> dict:
     if not ok:
         return {"aplicado": False, "motivo": f"portão reprovou: {saida[-300:]}"}
     if _base_publicada(repo) != base:
-        return {"aplicado": False, "motivo": "outro envio foi publicado durante o portão: reaplicar na próxima rodada"}
+        return {"aplicado": False, "motivo": f"{CORRIDA}: reaplicar na próxima rodada"}
     ok, saida = _ok("git", "merge", "--ff-only", "-q", ponta, cwd=repo)
     if not ok:
         return {"aplicado": False, "motivo": f"o main andou durante o portão ou a árvore tem cópia local: {saida[-200:]}"}
-    ok, saida = _ok("git", "push", "-q", "origin", f"{ponta}:refs/heads/main", cwd=repo, timeout=600)
+    try:
+        ok, saida = _ok("git", "push", "-q", "origin", f"{ponta}:refs/heads/main", cwd=repo, timeout=PUSH_S)
+    except subprocess.TimeoutExpired:
+        ok, saida = False, f"passou de {PUSH_S // 60} min"
     _git("worktree", "remove", "--force", str(wt), cwd=repo, check=False)
     _git("branch", "-D", r["branch"], cwd=repo, check=False)
     return {"aplicado": True, "sha": ponta[:8], "motivo": "aplicado no main" + ("" if ok else
             f" — PUSH falhou ({saida[-150:]}); o main local já tem o conserto, o próximo push leva")}
+
+
+def pendentes(ledger: dict, repo: Path = _REPO) -> list[tuple[str, dict]]:
+    """Conserto forte já pago e nunca aplicado (31/12/2026: ficavam «para a próxima rodada», que não existia)."""
+    out = []
+    for assinatura, v in ledger.items():
+        br = v.get("branch")
+        if not br or (v.get("aplicacao") or {}).get("aplicado") or not str(v.get("criterio") or "").startswith("forte"):
+            continue
+        if not _ok("git", "rev-parse", "-q", "--verify", f"refs/heads/{br}", cwd=repo)[0]:
+            continue                                   # a branch saiu: aplicado ou descartado à mão
+        wt = WT_BASE / br.split("/", 1)[1]
+        if not wt.exists() and not _ok("git", "worktree", "add", "-q", str(wt), br, cwd=repo)[0]:
+            continue
+        out.append((assinatura, {"branch": br, "criterio_forte": True, "criterio": v["criterio"]}))
+    return out
+
+
+def reaplicar(ledger: dict, repo: Path = _REPO) -> int:
+    """Sem IA: só portão e git."""
+    n = 0
+    for assinatura, r in pendentes(ledger, repo):
+        try:
+            ap = aplicar(r, repo)
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            ap = {"aplicado": False, "motivo": f"{type(exc).__name__}: {str(exc)[:200]}"}
+        ledger[assinatura]["aplicacao"] = ap
+        n += ap["aplicado"]
+        print(f"[{datetime.now():%F %T}] pendente {r['branch']}: {ap['motivo'][:300]}", flush=True)
+    return n
 
 
 def avisar(res: list[dict]) -> None:
@@ -255,6 +301,9 @@ def main() -> int:
         for it in itens:
             print(it["status"], it["area"], it["titulo"][:100])
         return 0
+    if pendentes(ledger):
+        reaplicar(ledger)
+        LEDGER.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding="utf-8")
     from compliance_agent.llm import contingencia
     bloq = contingencia.motivo_bloqueio(TAREFA)
     if bloq:

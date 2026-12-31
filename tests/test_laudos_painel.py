@@ -122,7 +122,7 @@ def test_hipotese_nao_esconde_a_pericia_antiga_na_ficha(monkeypatch):
     from compliance_agent.aplicacao.estagios import pericia_ficha
     from rotas import pericias_rotinas as R
     monkeypatch.setattr(LP, "detalhe", lambda p: {"ok": True, "origem": "leitura_unica", "eixos": [{"eixo": "leitura_unica"}], "global": {"grau": None}})
-    monkeypatch.setattr(pericia_ficha, "sinais_e10", lambda p: [])
+    monkeypatch.setattr(pericia_ficha, "sinais", lambda p: [])
     monkeypatch.setattr(PI, "detalhe", lambda p: {"ok": True, "eixos": [{"eixo": "juridico"}], "global": {"grau": 2}})
     r = json.loads(R.api_pericia_integral("1/2026").body)
     assert r["global"]["grau"] == 2 and [e["eixo"] for e in r["eixos"]] == ["juridico", "leitura_unica"]

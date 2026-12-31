@@ -1167,7 +1167,7 @@ def montar_prompt(p: Preparo, fatia: Fatia, *, ob_paga: float | None, cerebro: d
     if sinais:
         # achados do E10 (detectores) — CONTEXTO: o laudo antigo citava estes blocos calculados como se fossem autos
         # (paridade O6.4: ~80 de 102 citações sem âncora); aqui eles orientam, e a prova tem de vir do documento.
-        linhas.append("SINAIS DOS DETECTORES (E10; calculados por código, NÃO são documentos dos autos e NÃO podem ser "
+        linhas.append("SINAIS DOS DETECTORES (E10 e regras da casa; calculados por código, NÃO são documentos dos autos e NÃO podem ser "
                       "citados — confirme ou afaste cada um com o documento):")
         linhas += [f"- {M.mascarar(str(x.get('detector') or '?'), fatia.mapa)[0]}: "
                    f"{M.mascarar(str(x.get('resumo') or '')[:300], fatia.mapa, estrito=True)[0]}"
@@ -2240,7 +2240,7 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
                     with closing(E8.abrir_fonte(caminho_fonte)) as fonte:
                         r = periciar(pg, processo, juiz, fatos=fatos,
                                      ob_paga=ob, cnpj=payload.get("cnpj"), cerebro=contexto_cerebro(processo), eixos=eixos,
-                                     con_cap=cap, modelo=modelo, ficha=ficha, sinais=PF.sinais_e10(processo),
+                                     con_cap=cap, modelo=modelo, ficha=ficha, sinais=PF.sinais(processo),
                                      regras=regras, publicos=publicos, revisor=revisor, revisar_por_tipo=complexo,
                                      ob_por_credor=ob_por_credor, refazer=payload.get("refazer"), fonte=fonte)
             finally:

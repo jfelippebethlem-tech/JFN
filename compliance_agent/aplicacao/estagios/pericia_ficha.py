@@ -133,6 +133,13 @@ def sinais_e10(processo: str, con=None) -> list[dict]:
     return out[:MAX_SINAIS]
 
 
+def sinais(processo: str) -> list[dict]:
+    """E10 + o que as regras de `data/padroes` e `achados.db` provaram no processo (31/12/2026: 44 regras não chegavam aqui).
+    Fora da chave de reaproveitamento da fatia: ligar não refaz leitura já paga."""
+    from compliance_agent import sinais_regras as SR
+    return sinais_e10(processo) + SR.do_processo(processo)
+
+
 def tacs(fonte: sqlite3.Connection, processo: str) -> list[dict]:
     """TAC cujo extrato no DOERJ traz o nº DESTE processo. 26/12/2026: a mesma peça publica vários termos, e o perito atribuía a este
     processo o TAC de outra empresa ou unidade (080002/025990/2026: citou o 3004/2026; o do processo é o 3021/2026)."""
