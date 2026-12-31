@@ -1,0 +1,20 @@
+id: juros_de_conta_paga_em_atraso
+nome: Multa e juros em conta de luz, água, telefone ou condomínio paga com atraso
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-080004/002028/2026
+  caso: Fatura da Enel com R$ 31.358,96 de multa, correção e juros, atestada junto com o consumo
+norma:
+  - Lei 4.320/1964 art. 63 (o que se paga é o que se deve pelo serviço)
+  - Lei 14.133/2021 art. 141 (ordem e prazo de pagamento)
+  - Lei Complementar 101/2000 art. 1º, §1º (gestão responsável)
+sinal: >
+  Linha de multa, juros ou correção por atraso impressa na fatura juntada, com valor, nos formatos da Light, Enel, Oi, TIM, água, dados e
+  condomínio. Forte: R$ 10.000,00 ou mais no processo. Médio: de R$ 500,00 até isso. Fraco: menos de R$ 500,00.
+explicacoes_inocentes:
+  - "Fatura entregue tarde pela concessionária"
+  - "Encargo contestado ou descontado antes de pagar"
+  - "Falta de repasse financeiro"
+  - "Aviso de que haverá multa depois do vencimento, que não é cobrança (excluído)"
+controle_positivo: SEI-080004/002028/2026 — fatura da Enel, documento 141077682
+controle_negativo: SEI-080001/018337/2026 — aviso de possível multa, sem cobrança

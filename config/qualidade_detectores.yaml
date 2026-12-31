@@ -5251,6 +5251,38 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.juros_de_conta_paga_em_atraso:
+    modulo: compliance_agent/padroes/juros_de_conta_paga_em_atraso.py
+    simbolo: varrer
+    afirma: Multa, juros e correção cobrados em conta de consumo por atraso do próprio órgão
+    fonte:
+    - data/sei_arquivo (faturas e boletos juntados aos autos)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/juros_de_conta_paga_em_atraso.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_juros_de_conta_paga_em_atraso.py::test_positivo_cada_concessionaria_mede_so_o_encargo
+    controle_negativo: tests/test_padrao_juros_de_conta_paga_em_atraso.py::test_negativo_aviso_de_multa_futura_e_coluna_sem_valor
+    hipoteses_inocentes:
+    - hipotese: Aviso de que haverá multa depois do vencimento, que não é cobrança
+      excluida_por: compliance_agent/padroes/juros_de_conta_paga_em_atraso.py:encargos
+    - hipotese: Segunda via da mesma conta juntada de novo
+      excluida_por: compliance_agent/padroes/juros_de_conta_paga_em_atraso.py:_do_processo
+    - hipotese: Fatura entregue tarde pela concessionária
+      excluida_por: null
+    - hipotese: Encargo contestado ou descontado antes de pagar
+      excluida_por: null
+    dominio: 'Processo com fatura ou boleto juntado que traz linha de encargo por atraso com valor (compliance_agent/padroes/juros_de_conta_paga_em_atraso.py:encargos)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/juros_de_conta_paga_em_atraso.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.multa_de_tributo_recolhido_tarde:
     modulo: compliance_agent/padroes/multa_de_tributo_recolhido_tarde.py
     simbolo: varrer
