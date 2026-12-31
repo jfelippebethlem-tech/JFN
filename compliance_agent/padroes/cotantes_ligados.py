@@ -37,6 +37,8 @@ _CADERNO_NAO = re.compile(r"habilita|original das propostas|declara[çc]", re.I)
 _CONSORCIO = re.compile(r"^\s*cons[óo]rcio\b|\bSPE\b", re.I)       # LPM e o consórcio LPM-7LAN (350003/002731/2025) não se dizem concorrentes
 # relatório do painel federal com os lances de um pregão antigo, sob o título «Cotação» (270006/010411/2025, 97627877)
 _PAINEL = re.compile(r"compras governamentais.{0,80}fornecedor vencedor", re.I | re.S)
+_IDENTICO = re.compile(r"(telefone|e-mail|endereço) idêntico entre (\d{14}) e (\d{14})")
+_CAMPO = {"telefone": "telefone", "e-mail": "email", "endereço": "endereco"}
 _NIVEL = {v: k for k, v in ANCORAS.items()}
 
 
@@ -82,6 +84,19 @@ def _sem_disputa(trecho: str, por_cnpj: dict[str, dict]) -> bool:
     return bool(m and dias and max(m[1], m[2]) > max(dias))
 
 
+def _onde(trecho: str, por_cnpj: dict[str, dict]) -> str:
+    """Onde o dado comum está. 31/12/2026: em 100005/007407/2025 as propostas trazem e-mails diferentes; o igual é o do cadastro da Receita, e
+    quem abria o documento citado não o achava."""
+    m = _IDENTICO.search(trecho)
+    if not m or m[2] not in por_cnpj or m[3] not in por_cnpj:
+        return trecho
+    k = _CAMPO[m[1]]
+    (pa, ca), (pb, cb) = [((por_cnpj[c].get("contato") or {}).get(k), (por_cnpj[c].get("cadastro") or {}).get(k)) for c in (m[2], m[3])]
+    onde = ("no cadastro da Receita" if ca and ca == cb else "nas próprias propostas" if pa and pa == pb else
+            "na proposta de uma e no cadastro da Receita da outra" if (pa and pa == cb) or (ca and ca == pb) else "")
+    return trecho.replace(m[0], f"{m[0]} ({onde})", 1) if onde else trecho
+
+
 def avaliar(processo: str, cotacoes: list[dict]) -> dict | None:
     """{grau, vinculos, cnpjs, docs} do P2, só com o que liga cotantes entre si. Contador em comum, sozinho, não conta; empresa baixada
     na data da cotação é outro vício."""
@@ -90,7 +105,7 @@ def avaliar(processo: str, cotacoes: list[dict]) -> dict | None:
     if r.status != "confirmado":
         return None
     por_cnpj = {c["cnpj"]: c for c in cotacoes}
-    trechos = [_CONTATO.sub("", e["trecho"]) for e in r.evidencia if e["fonte"] != "contador das cotações" and not _sem_disputa(e["trecho"], por_cnpj)]
+    trechos = [_onde(_CONTATO.sub("", e["trecho"]), por_cnpj) for e in r.evidencia if e["fonte"] != "contador das cotações" and not _sem_disputa(e["trecho"], por_cnpj)]
     if not trechos:
         return None
     cnpjs = sorted({c for t in trechos for c in re.findall(r"\b\d{14}\b", t)})

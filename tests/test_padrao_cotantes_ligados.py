@@ -62,3 +62,16 @@ def test_orcamentos_de_epocas_diferentes_e_painel_de_pregao_antigo():
     b["dia"] = "20261116"
     assert M.avaliar("SEI-150001/007740/2025", [a, b]) is None
     assert M._PAINEL.search("Preço (Compras Governamentais) 2: Preço do Fornecedor Vencedor CNPJ Valor da Proposta Inicial")
+
+
+def test_diz_onde_esta_o_dado_comum():
+    """100005/007407/2025: e-mail igual só no cadastro; as propostas trazem outros."""
+    a, b = "32907831000138", "47225019000108"
+    t = f"e-mail idêntico entre {a} e {b}"
+
+    def onde(pa, ca, pb, cb):
+        return M._onde(t, {a: {"contato": {"email": pa}, "cadastro": {"email": ca}}, b: {"contato": {"email": pb}, "cadastro": {"email": cb}}})
+    assert onde("x@a", "z@z", "y@b", "z@z") == t + " (no cadastro da Receita)"
+    assert onde("x@a", "p@p", "x@a", "q@q") == t + " (nas próprias propostas)"
+    assert onde("x@a", "p@p", "y@b", "x@a").endswith("(na proposta de uma e no cadastro da Receita da outra)")
+    assert onde("", "", "", "") == t and M._onde("sócio em comum", {}) == "sócio em comum"
