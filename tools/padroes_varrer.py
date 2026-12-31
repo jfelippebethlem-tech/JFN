@@ -102,6 +102,9 @@ def mem_disponivel_gb() -> float:
     return 99.0
 
 
+ESPERA_MEM_S = 600       # quanto um detector espera pela memória antes de ser adiado; cada um gasta de 0,1 a 0,8 GB (medido em 31/12/2026)
+
+
 def em_paralelo(lista: list[str], n: int, limite: int | None = None, mem_min_gb: float | None = None,
                 orcamento_s: float | None = None) -> int:
     """Cada detector num processo próprio, `n` de cada vez (19/11/2026: réplica no it-campo — 24 núcleos; os 25 em
@@ -110,8 +113,8 @@ def em_paralelo(lista: list[str], n: int, limite: int | None = None, mem_min_gb:
 
     Com `orcamento_s` (27/12/2026), o de saída mais velha vai primeiro e, passado o começo, só entra quem cabe no que
     sobra. Em ordem alfabética, a rodada cortada pelo tempo deixou de «kit» em diante dois dias sem rodar."""
-    mem_min = float(os.environ.get("JFN_PADROES_MEM_MIN_GB", "4")) if mem_min_gb is None else mem_min_gb
-    falhas, adiados = [], []
+    mem_min = float(os.environ.get("JFN_PADROES_MEM_MIN_GB", "2.5")) if mem_min_gb is None else mem_min_gb
+    falhas, adiados, sem_memoria = [], [], []
     est = {i: ultima(i) for i in lista}
     if orcamento_s:
         lista = sorted(lista, key=lambda i: est[i][0])
@@ -121,7 +124,12 @@ def em_paralelo(lista: list[str], n: int, limite: int | None = None, mem_min_gb:
         if orcamento_s and i not in primeiros and est[i][1] > orcamento_s - (time.monotonic() - t0):
             adiados.append(i)
             return
-        while mem_disponivel_gb() < mem_min:
+        limite_espera = time.monotonic() + ESPERA_MEM_S
+        while (livre := mem_disponivel_gb()) < mem_min:
+            if time.monotonic() >= limite_espera:           # 31/12/2026: esperava calado, sem fim, com a trava das regras na mão
+                sem_memoria.append(i)
+                print(json.dumps({"ev": "sem_memoria", "id": i, "livre_gb": round(livre, 1), "piso_gb": mem_min}), flush=True)
+                return
             time.sleep(30)
         cmd = [sys.executable, "-m", "tools.padroes_varrer", "--id", i] + (["--limite", str(limite)] if limite else [])
         r = subprocess.run(cmd, cwd=str(RAIZ), capture_output=True, text=True)
@@ -135,7 +143,9 @@ def em_paralelo(lista: list[str], n: int, limite: int | None = None, mem_min_gb:
         list(ex.map(um, lista))
     if adiados:
         print(json.dumps({"ev": "adiados_por_tempo", "ids": adiados}, ensure_ascii=False), flush=True)
-    return len(falhas)
+    if sem_memoria:
+        print(json.dumps({"ev": "adiados_por_memoria", "ids": sem_memoria}, ensure_ascii=False), flush=True)
+    return len(falhas) + len(sem_memoria)
 
 
 def main(argv=None) -> int:

@@ -29,7 +29,7 @@ main() {
   touch ~/jfn-replica/.marco_padroes
   local t0=$(date +%s) rc ids_arg=""
   for i in "$@"; do ids_arg="$ids_arg --id $i"; done
-  cd "$C" && PYTHONPATH="$C" JFN_PADROES_MEM_MIN_GB=${JFN_PADROES_MEM_MIN_GB:-5} timeout -k 60 5400 nice -n 15 ionice -c3 \
+  cd "$C" && PYTHONPATH="$C" JFN_PADROES_MEM_MIN_GB=${JFN_PADROES_MEM_MIN_GB:-2.5} timeout -k 60 5400 nice -n 15 ionice -c3 \
       .venv/bin/python -m tools.padroes_varrer --paralelo "$N" --orcamento-s "${JFN_PADROES_ORCAMENTO_S:-3300}" $ids_arg
   rc=$?
   # devolve à VM-1 só o que esta rodada gravou (os caches _* ficam na réplica)

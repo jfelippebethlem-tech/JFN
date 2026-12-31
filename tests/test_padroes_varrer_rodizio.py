@@ -2,6 +2,8 @@
 import json
 import os
 
+import pytest
+
 from tools import padroes_varrer as PV
 
 
@@ -89,3 +91,15 @@ def test_repetido_e_marcado_sem_sair_da_lista():
          {"processo": "SEI-420001/000007/2026", "fato": "420001 62/2021 08/2024", "prova": "b"}]
     assert marcar_repetidos(a) == 5 and len(a) == 7
     assert [x.get("repete") for x in a] == [None, "SEI-080002/000001/2026", None, None, None, None, "SEI-420001/000006/2026"]
+
+
+def test_falta_de_memoria_adia_com_aviso_em_vez_de_esperar_calado(tmp_path, monkeypatch, capsys):
+    """31/12/2026: o it-campo tinha 3,5 GB livres e o piso era 5; a rodada ficou 55 min parada, sem uma linha no log e com a trava na mão."""
+    monkeypatch.setattr(PV, "SAIDA", tmp_path)
+    monkeypatch.setattr(PV, "mem_disponivel_gb", lambda: 0.1)
+    monkeypatch.setattr(PV, "ESPERA_MEM_S", 0)
+    monkeypatch.setattr(PV.time, "sleep", lambda s: None)
+    monkeypatch.setattr(PV.subprocess, "run", lambda *a, **k: pytest.fail("não podia começar sem memória"))
+    assert PV.em_paralelo(["a", "b"], 2) == 2, "nada rodou: não é sucesso"
+    out = capsys.readouterr().out
+    assert '"adiados_por_memoria"' in out and '"a"' in out and '"b"' in out
