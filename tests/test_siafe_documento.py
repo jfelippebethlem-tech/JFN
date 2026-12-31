@@ -252,7 +252,7 @@ def test_fatia_que_se_sabe_cheia_e_dividida_sem_ler(tmp_path, monkeypatch):
     async def nada(*a, **kw):
         return True
 
-    async def colher(pg, rx, tbl=None):
+    async def colher(pg, rx, tbl=None, esperados=()):
         p = lidas[-1]
         return ["Número"], [[f"{p}{n:0{11 - len(p)}d}"] for n in range(3)] if len(p) < 11 else []
 
@@ -274,3 +274,42 @@ def test_fatia_que_se_sabe_cheia_e_dividida_sem_ler(tmp_path, monkeypatch):
     r = asyncio.run(N._colher_fatiado(pg, t, 2025, "NL", ug_ckpt="294200"))
     assert r["ok"] and not {"2025NL0", "2025NL00", "2025NL1", "2025NL10", "2025NL100"} & set(lidas)
     assert {"2025NL000", "2025NL009", "2025NL01", "2025NL101", "2025NL11", "2025NL9"} <= set(lidas)
+
+
+def test_bloco_que_demora_a_carregar_nao_se_perde(monkeypatch):
+    """31/12/2026: a fatia 2025NL197 da 294200 voltou com 90 de 100 e saiu «pronta»."""
+    import asyncio
+    import re
+
+    from tools import siafe_mapear
+
+    nums = [f"2025NL197{n:02d}" for n in range(100)]
+    pagina = type("P", (), {})()
+    pagina.y, pagina.passadas, pagina.esperas = 0, 1, []
+
+    async def ev(pg, js):
+        if "scrollHeight" in js:
+            return {"sh": 2000, "ch": 400}
+        if "scrollTop=" in js:
+            y = int(re.search(r"scrollTop=(\d+)", js).group(1))
+            pg.passadas += y == 0
+            pg.y = y
+            return None
+        if "th,td" in js:
+            return ["Número"]
+        i = min(pg.y // 20, 80)
+        return [[n] for k, n in enumerate(nums[i:i + 20], i) if not (pg.passadas == 1 and 40 <= k < 50)]     # na 1ª descida este bloco não carrega
+
+    async def dormir(ms):
+        pagina.esperas.append(ms)
+
+    pagina.wait_for_timeout = dormir
+    monkeypatch.setattr(siafe_mapear, "_ev", ev)
+    rx = re.compile(r"\b20\d\dNL\d{5}P?\b")
+    _, linhas = asyncio.run(N._colher(pagina, rx))
+    assert sorted(r[0] for r in linhas) == nums and pagina.passadas == 2
+    pagina.y, pagina.passadas = 0, 2
+    _, linhas = asyncio.run(N._colher(pagina, rx))
+    assert len(linhas) == 100 and pagina.passadas == 2, "fatia inteira não paga a segunda passada"
+    assert N.perdidas({"2025NL19700", "2025NL19703"}) == 0 and N.perdidas({"2025NL19700", "2025NL19711"}) == 10
+    assert N.perdidas({"2025NL19700"}, {"2025NL19700", "2025NL19799"}) == 1 and N.perdidas({"25040001", "25040990"}) == 0

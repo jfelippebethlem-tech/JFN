@@ -406,17 +406,47 @@ async def _filtrar_ug(pg, ug: str, tbl: str = TBL, rotulo: str = "UG Emi") -> di
     return {"ok": True, "ug": ug}
 
 
-async def _colher(pg, regex, maxn: int = 20000, tbl: str = TBL) -> tuple[list[str], list[list[str]]]:
-    """Rola o `::scroller` virtual e colhe o `::db` a cada passo (a tabela só tem ~50 linhas no DOM)."""
+def perdidas(vistos: set[str], esperados=()) -> int:
+    """Quantos números a rolagem deixou passar: os que já se sabe que existem e não vieram, e os buracos de 3 ou mais na sequência da NE, NL, GD e OB.
+    31/12/2026: metade das fatias da 294200/2025 voltou com 90 de 100; o bloco que demora a carregar era pulado, e a fatia saía «pronta»."""
+    falta = len(set(esperados) - vistos)
+    por: dict[str, list[int]] = {}
+    for n in vistos:
+        if m := re.fullmatch(r"(20\d\d(?:NE|NL|GD|OB))(\d+)P?", n):
+            por.setdefault(m.group(1), []).append(int(m.group(2)))
+    buracos = sum(b - a - 1 for ns in por.values() for a, b in zip(sorted(ns), sorted(ns)[1:]) if b - a > 3)
+    return max(falta, buracos)
+
+
+async def _colher(pg, regex, maxn: int = 20000, tbl: str = TBL, esperados=()) -> tuple[list[str], list[list[str]]]:
+    """Rola o `::scroller` virtual e colhe o `::db` a cada passo (a tabela só tem ~50 linhas no DOM). Faltou número (`perdidas`): volta ao topo e
+    passa de novo, mais devagar, até duas vezes, enquanto a nova passada trouxer linha."""
     from tools.siafe_mapear import _ev
     header = await _ev(pg, r"""()=>{const h=document.getElementById('""" + tbl + r""":tabViewerDec::ch');
         return h?[...h.querySelectorAll('th,td')].map(c=>(c.innerText||'').replace(/\s+/g,' ').trim()).filter(x=>x):[];}""")
+    vistos: set[str] = set()
+    linhas: list[list[str]] = []
+    for espera in (1100, 2500, 4000):
+        antes = len(linhas)
+        await _passada(pg, regex, maxn, tbl, espera, vistos, linhas)
+        # tela cheia no teto do servidor será fatiada: não adianta insistir nela
+        if not linhas or len(linhas) >= _PLATO or not perdidas(vistos, esperados) or (espera > 1100 and len(linhas) == antes):
+            break
+        await _ev(pg, "()=>{const s=document.getElementById('" + tbl + ":tabViewerDec::scroller');"
+                      "if(s){s.scrollTop=0;s.dispatchEvent(new Event('scroll',{bubbles:true}));}}")
+        await pg.wait_for_timeout(1500)
+    return header, linhas
+
+
+async def _passada(pg, regex, maxn: int, tbl: str, espera: int, vistos: set[str], linhas: list[list[str]]) -> None:
+    """Uma descida do topo ao fim da tabela, somando em `vistos` e `linhas` o que ainda não tinha vindo."""
+    from tools.siafe_mapear import _ev
     js_rows = (r"""()=>{const db=document.getElementById('""" + tbl + r""":tabViewerDec::db');const o=[];
         if(db)db.querySelectorAll('tr').forEach(tr=>{const t=[...tr.querySelectorAll('td')].map(td=>(td.innerText||'')
         .replace(/\s+/g,' ').trim());if(t.some(x=>x))o.push(t);});return o;}""")
     sc = tbl + ":tabViewerDec::scroller"
-    vistos, linhas, y, seco = set(), [], 0, 0
-    while len(linhas) < maxn and seco < 10:
+    y, seco, limite = 0, 0, 10 if espera == 1100 else 60       # na repetição quase tudo já foi visto: «nada novo» não é o fim
+    while len(linhas) < maxn and seco < limite:
         novos = 0
         for r in await _ev(pg, js_rows):
             m = regex.search(" ".join(r[:2]))
@@ -428,10 +458,9 @@ async def _colher(pg, regex, maxn: int = 20000, tbl: str = TBL) -> tuple[list[st
         y += int(max(geo["ch"], 300) * 0.7)
         await _ev(pg, "()=>{const s=document.getElementById('" + sc + "');if(s){s.scrollTop=" + str(y)
                   + ";s.dispatchEvent(new Event('scroll',{bubbles:true}));}}")
-        await pg.wait_for_timeout(1100)
+        await pg.wait_for_timeout(espera)
         if y >= geo["sh"] - geo["ch"] and not novos:
             break
-    return header, linhas
 
 
 def _numeros(linhas: list[list[str]], regex) -> set[str]:
@@ -633,7 +662,7 @@ async def _colher_fatiado(pg, t: dict, exercicio: int, tipo: str, ate: str | Non
     inicio = (prefixos_incrementais(base, a_partir) if a_partir else
               t["inicio"](exercicio) if t.get("inicio") else [f"{base}{d}" for d in range(10)])
     achados: set[str] = set()
-    work, fatias, total, capadas = inicio, {}, 0, []
+    work, fatias, total, capadas, com_buraco = inicio, {}, 0, [], {}
     ja_existem = conhecidos(tipo, ug_ckpt, exercicio) if ug_ckpt else []
     while work:
         if _passou(ate):               # para ENTRE fatias e sai pelo `finally` com logout: nunca no meio
@@ -647,7 +676,7 @@ async def _colher_fatiado(pg, t: dict, exercicio: int, tipo: str, ate: str | Non
             continue
         await S._set_valor(pg, '[id*="table_rtfFilter:1"] input[type="text"]:visible', pref)
         await adf.wait(); await pg.wait_for_timeout(4000)
-        header, linhas = await _colher(pg, t["re"], tbl=tbl)
+        header, linhas = await _colher(pg, t["re"], tbl=tbl, esperados={n for n in ja_existem if n.startswith(pref)})
         if not _fatia_casa(linhas, pref, t["re"]):
             return {"ok": False, "etapa": "filtro_numero_nao_aplicou", "fatia": pref, "fatias": fatias,
                     "ingeridas": total}
@@ -658,6 +687,8 @@ async def _colher_fatiado(pg, t: dict, exercicio: int, tipo: str, ate: str | Non
         if len(linhas) >= _plato(tipo):
             capadas.append(pref)               # profundidade máxima e ainda no teto: declarar, não esconder
         fatias[pref] = len(linhas)
+        if falta := perdidas(_numeros(linhas, t["re"]), {n for n in ja_existem if n.startswith(pref)}):
+            com_buraco[pref] = falta               # três passadas e ainda falta número: dizer, não esconder
         achados |= _numeros(linhas, t["re"])
         total += ingerir(exercicio, header, linhas, tipo=tipo).get("ingeridas", 0)
         if ug_ckpt:
@@ -670,7 +701,7 @@ async def _colher_fatiado(pg, t: dict, exercicio: int, tipo: str, ate: str | Non
         return {"ok": False, "etapa": "fatias_incompletas", "faltam": len(sumiram), "exemplos": sumiram[:5], "fatias": fatias,
                 "ingeridas": total}
     ckp.unlink(missing_ok=True)        # UG fechou: a próxima passada começa limpa
-    return {"ok": True, "fatias": fatias, "ingeridas": total, "capadas": capadas, "retomadas": len(feitas)}
+    return {"ok": True, "fatias": fatias, "ingeridas": total, "capadas": capadas, "com_buraco": com_buraco, "retomadas": len(feitas)}
 
 
 async def coletar_ug(ug: str, exercicio: int, tipo: str = "NE", ate: str | None = None,
