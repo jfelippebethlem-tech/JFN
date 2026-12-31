@@ -39,7 +39,7 @@ def log(m):
 def telegram(msg):
     try:
         import httpx
-        sys.path.insert(0, "/home/ubuntu/JFN")
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
         from compliance_agent.envfile import carregar_env
         carregar_env()
         tok = os.environ.get("TELEGRAM_BOT_TOKEN"); chat = os.environ.get("TELEGRAM_CHAT_ID")

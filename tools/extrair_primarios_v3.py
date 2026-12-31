@@ -8,7 +8,7 @@ import json
 import re
 import sys
 from pathlib import Path
-sys.path.insert(0, "/home/ubuntu/JFN")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools import sei_reader as SR
 from compliance_agent.sei.ocr_docs import ocr_documento
 

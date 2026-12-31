@@ -15,7 +15,7 @@ import re
 import sys
 from pathlib import Path
 
-REPO = Path("/home/ubuntu/JFN"); sys.path.insert(0, str(REPO))
+REPO = Path("/home/ubuntu/JFN"); sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 # Auto-correções FUNDACIONAIS — lições de método já pagas com erro real (semeadas idempotentemente).
 METODOS_FUNDACIONAIS = [

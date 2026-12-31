@@ -6,7 +6,7 @@ import os
 import sys
 import json
 import pathlib
-sys.path.insert(0, "/home/ubuntu/JFN")
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from compliance_agent.envfile import carregar_env
 
 INBOX = pathlib.Path.home() / "shared-brain/_handoff/from-vm2"

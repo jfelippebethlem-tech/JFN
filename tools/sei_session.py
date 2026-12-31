@@ -19,7 +19,7 @@ import json
 import sys
 from pathlib import Path
 
-_REPO = Path("/home/ubuntu/JFN"); sys.path.insert(0, str(_REPO))
+_REPO = Path("/home/ubuntu/JFN"); sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools import sei_reader as SR
 
 STATE = _REPO / "data" / "sei_cache" / "sei_storage_state.json"

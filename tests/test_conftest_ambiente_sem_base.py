@@ -92,3 +92,15 @@ def test_teste_nao_herda_a_configuracao_do_motor():
            "JFN_EVIDENCIAS_DSN": "x", "PATH": "/bin"}
     conftest._sem_o_motor(env)
     assert env == {"JFN_EVIDENCIAS_DSN": "x", "PATH": "/bin"}
+
+
+def test_nenhum_programa_vivo_poe_a_pasta_fixa_da_vm1_no_caminho_dos_modulos():
+    """31/12/2026: na VM-2 `~/JFN` é uma cópia de novembro. Quem importava `sei_session` passava a carregar módulos de lá, na
+    produção e no portão (`server` sem `_ESTADO_SCHEMA`). A raiz é a do próprio arquivo."""
+    import re
+    from pathlib import Path
+    raiz = Path(__file__).resolve().parents[1]
+    fixo = re.compile(r"""sys\.path\.(?:insert|append)\([^\n]*["']/home/|Path\(["']/home/[^\n]*sys\.path\.(?:insert|append)\([^\n]*REPO""")
+    culpados = [str(f.relative_to(raiz)) for p in ("compliance_agent", "tools", "rotas") for f in (raiz / p).rglob("*.py")
+                if "_arquivo" not in f.parts and fixo.search(f.read_text(encoding="utf-8", errors="replace"))]
+    assert culpados == []

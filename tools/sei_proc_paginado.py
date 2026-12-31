@@ -12,7 +12,7 @@ import re
 import json
 import asyncio
 from pathlib import Path
-sys.path.insert(0, "/home/ubuntu/JFN")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools import sei_reader as SR
 from tools import vm_guard as G
 from playwright.async_api import async_playwright

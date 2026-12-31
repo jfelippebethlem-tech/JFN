@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pymupdf as fitz
 
-sys.path.insert(0, "/home/ubuntu/JFN")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools import sei_reader as SR  # noqa: E402
 from tools import vm_guard as G  # noqa: E402
 from playwright.async_api import async_playwright, Error as PWError  # noqa: E402
