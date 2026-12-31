@@ -162,6 +162,50 @@ def de_pessoas(pasta: Path) -> tuple[list[tuple], set[str]]:
     return linhas, lidas
 
 
+_RX_PISO = re.compile(r"assist[eê]ncia\s+financeira\s+complementar", re.I)
+
+
+def so_do_piso(banco: Path) -> set[str]:
+    """Processos cujo termo só repassa o complemento federal do piso da enfermagem: usa o papel do TAC, mas não paga serviço sem contrato
+    (080002/036988/2026; 127 processos em 31/12/2026)."""
+    con = sqlite3.connect(f"file:{banco}?mode=ro", uri=True, timeout=60)
+    try:
+        por: dict[str, list[bool]] = {}
+        for p, objeto in con.execute("SELECT processo, objeto FROM doerj_tac WHERE processo <> ''"):
+            por.setdefault(_digitos(p), []).append(bool(_RX_PISO.search(_texto(objeto))))
+    finally:
+        con.close()
+    return {p for p, v in por.items() if all(v)}
+
+
+def do_tac(con, piso: set[str] = frozenset()) -> tuple[list[tuple], set[str]]:
+    """Pago por termo de ajuste (TAC), com empresa, período e valor da ordem bancária. 31/12/2026 MEDIDO: `tac_alvo` já trazia 154 dos
+    164 processos em que a perícia deu grave por TAC, e ela relia tudo para redescobrir (5.838 fatias em 169 processos; 158 graves)."""
+    from compliance_agent.padroes._pagamento_comum import fmt
+    if con.execute("SELECT to_regclass('public.tac_alvo')").fetchone()[0] is None:
+        print("sinais_regras: tac_alvo não existe neste banco, fica o publicado antes", file=sys.stderr)
+        return [], set()
+    rows = con.execute(
+        "SELECT a.processo, a.empresa, a.de, a.ate, a.pago, count(*) OVER w, sum(a.pago) OVER w, "
+        "EXISTS (SELECT 1 FROM public.tac_lido l WHERE l.processo = a.processo), "
+        "EXISTS (SELECT 1 FROM public.tac_apuracao x WHERE x.processo = a.processo AND x.estado = 'instaurada') "
+        "FROM public.tac_alvo a WHERE a.pago > 0 WINDOW w AS (PARTITION BY a.cnpj_raiz, left(a.processo, 6))").fetchall()
+    if not rows:                                      # tabela em regravação ou vazia: não apagar o que estava publicado
+        return [], set()
+    linhas = []
+    for p, empresa, de, ate, pago, n, soma, lido, instaurada in rows:
+        if _digitos(p) in piso:
+            continue
+        periodo = f", serviço de {_mes_br(de)}" + (f" a {_mes_br(ate)}" if ate and ate != de else "") if de else ""
+        resumo = (f"pago por termo de ajuste (TAC), sem contrato que cobrisse o serviço: R$ {fmt(pago)} em ordem bancária a {empresa}{periodo}"
+                  + (f". A mesma empresa recebeu assim em {n} processos deste órgão (R$ {fmt(soma)})" if n > 1 else "")
+                  + (". Os autos falam em apuração de responsabilidade instaurada" if instaurada else
+                     ". Nos documentos lidos não se localizou apuração de responsabilidade instaurada" if lido else ""))
+        linhas.append((_digitos(p), "pago_por_tac", 3, _texto(resumo)[:600],
+                       "serviço essencial que não podia parar enquanto a licitação corria: conferir a causa do atraso", ""))
+    return linhas, {"pago_por_tac"}
+
+
 def numerar(linhas: list[tuple]) -> list[tuple]:
     """Sem repetir texto, os mais fortes primeiro, até `MAX_POR_REGRA` por regra e processo."""
     vistos, conta, out = set(), {}, []
@@ -185,11 +229,12 @@ def publicar(con=None, raiz: Path = RAIZ) -> dict:
     a, ra = dos_padroes(raiz / "data" / "padroes")
     b, rb = dos_detectores(raiz / "data" / "achados.db")
     c, rc = de_pessoas(raiz / "data")
-    linhas, regras = numerar(a + b + c), sorted(ra | rb | rc)
-    if not regras:
-        raise RuntimeError("nenhuma regra lida: a tabela fica como está")
     proprio, con, t = con is None, con or D.conectar({}), _tabela()
     try:
+        e, re_ = do_tac(con, so_do_piso(raiz / "data" / "compliance.db"))
+        linhas, regras = numerar(a + b + c + e), sorted(ra | rb | rc | re_)
+        if not regras:
+            raise RuntimeError("nenhuma regra lida: a tabela fica como está")
         with con.transaction():
             con.execute(DDL.format(t=t))
             con.execute(f"DELETE FROM {t} WHERE regra = ANY(%s)", (regras,))
@@ -223,11 +268,12 @@ def do_processo(processo: str, con=None) -> list[dict]:
 
 
 def acesos() -> dict[str, set[str]]:
-    """Dígitos do processo → regras que acendem nele."""
+    """Dígitos do processo → regras que acendem nele. `pago_por_tac` fica fora: acende em 9 mil processos e daria por coberto um caso
+    cujo achado é outro."""
     from compliance_agent.aplicacao.estagios import detectar as D
     con, out = D.conectar({}), {}
     try:
-        for dig, regra in con.execute(f"SELECT DISTINCT processo_dig, regra FROM {_tabela()}").fetchall():
+        for dig, regra in con.execute(f"SELECT DISTINCT processo_dig, regra FROM {_tabela()} WHERE regra <> 'pago_por_tac'").fetchall():
             out.setdefault(dig, set()).add(regra)
     finally:
         con.close()

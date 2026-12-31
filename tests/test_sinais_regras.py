@@ -130,3 +130,46 @@ def test_fato_repetido_diz_onde_ja_foi_apontado(tmp_path):
     linhas, _ = SR.dos_padroes(tmp_path)
     assert ["já apontado em" in x[3] for x in linhas] == [False, False, True], "no próprio processo não há o que remeter"
     assert linhas[2][3].endswith(f"[mesmo fato já apontado em {p}: aqui, conferir só se ele vale para este pagamento]") and len(linhas[2][3]) <= 600
+
+
+class _Tac:
+    def __init__(self, rows, existe=True):
+        self.rows, self.existe = rows, existe
+
+    def execute(self, sql, args=()):
+        self.r = [("t" if self.existe else None,)] if "to_regclass" in sql else self.rows
+        return self
+
+    def fetchone(self):
+        return self.r[0]
+
+    def fetchall(self):
+        return self.r
+
+
+def test_tac_pago_chega_pronto_e_tabela_vazia_nao_apaga():
+    """31/12/2026: 154 de 164 graves de TAC já estavam em `tac_alvo`, e a perícia relia o processo para redescobrir."""
+    rows = [("080001/009848/2024", "EMPRESA X", "2024-03", "2024-04", 166413.47, 3, 500000, True, False),
+            ("080001/003395/2024", "EMPRESA Y", None, None, 197212.15, 1, 197212.15, False, False),
+            ("080001/000001/2024", "EMPRESA Z", "2024-03", "2024-03", 10, 1, 10, True, True)]
+    linhas, lidas = SR.do_tac(_Tac(rows))
+    assert lidas == {"pago_por_tac"} and [(x[0], x[2]) for x in linhas][0] == ("0800010098482024", 3)
+    x, y, z = (l[3] for l in linhas)
+    assert "R$ 166.413,47 em ordem bancária a EMPRESA X, serviço de 03/2024 a 04/2024" in x and "em 3 processos" in x and "não se localizou" in x
+    assert "serviço de" not in y.split("ordem bancária")[1] and "apuração" not in y and "processos deste órgão" not in y     # não lido: nada se afirma
+    assert "serviço de 03/2024." in z and "instaurada" in z and "não se localizou" not in z
+    assert SR.do_tac(_Tac([])) == ([], set()) and SR.do_tac(_Tac(rows, existe=False)) == ([], set())
+
+
+def test_repasse_do_piso_da_enfermagem_nao_e_servico_sem_contrato(tmp_path):
+    con = sqlite3.connect(tmp_path / "c.db")
+    con.execute("CREATE TABLE doerj_tac(processo, objeto)")
+    piso = "Tem por objeto o repasse dos recursos da “assistência financeira complementar prestada pela União”"
+    con.executemany("INSERT INTO doerj_tac VALUES(?,?)", [("SEI-080002/036988/2026", piso), ("SEI-080002/000002/2026", piso),
+                                                          ("SEI-080002/000002/2026", "indenização por serviços de limpeza"), ("SEI-080002/000003/2026", None)])
+    con.commit()
+    con.close()
+    piso = SR.so_do_piso(tmp_path / "c.db")
+    assert piso == {"0800020369882026"}                     # com serviço no meio, ou sem objeto lido, continua sinal
+    row = ("080002/036988/2026", "E", None, None, 5, 1, 5, False, False)
+    assert SR.do_tac(_Tac([row]), piso)[0] == [] and len(SR.do_tac(_Tac([row]))[0]) == 1
