@@ -6,6 +6,7 @@ D "INICIO vhdx=$(GB) GB; C livre=$([math]::Round((Get-PSDrive C).Free/1GB,1)) GB
 New-Item $pausa -ItemType File -Force | Out-Null
 try {
   & wsl.exe -d Ubuntu -u iterj -e bash /mnt/c/Users/iterj/b56/drena.sh 2>&1 | % { D "drena: $_" }
+  & wsl.exe -d Ubuntu -u root -e /usr/sbin/fstrim -v / 2>&1 | % { D "fstrim: $_" }   # sem isto o diskpart devolveu 20 de 250 GB (31/12/2026)
   Set-Service WSLService -StartupType Disabled
   & wsl.exe --shutdown; Start-Sleep 8
   Stop-Service WSLService -Force; Start-Sleep 8

@@ -1,0 +1,9 @@
+[Unit]
+Description=JFN: devolve ao arquivo do Linux os blocos já apagados (não apaga arquivo nenhum)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/fstrim -v /
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=900

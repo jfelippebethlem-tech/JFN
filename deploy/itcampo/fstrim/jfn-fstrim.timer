@@ -1,0 +1,11 @@
+# 31/12/2026: o motor traz e apaga cópias o dia todo; sem o fstrim cada gravação ocupa bloco novo e o ext4.vhdx só cresce
+# (674,6 -> 708,6 GB em 2h43, com 243 GB vazios por dentro).
+[Unit]
+Description=JFN: fstrim de hora em hora no Linux do it-campo
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1h
+
+[Install]
+WantedBy=timers.target
