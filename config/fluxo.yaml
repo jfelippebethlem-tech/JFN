@@ -467,12 +467,9 @@ rotinas:
     concorrencia: [siafe_sessao]
     timeout_s: 14400
     agenda:
-    - cron: 10 3 * * *
-      args: [--exercicio, '2025', --ate, '04:40', --max-ugs, '2']
-    - cron: 20 23 * * *
-      args: [--exercicio, '2023', --tipos, NE, --ugs, '294200,390200,296100,044100,243200,137200,110100,045200,261100,180100,317200,404310,424100,203100,020100,317100,297100,263100,210700,140100,133100,403200,317300,313300,266500,197100,135300',
-        --max-ugs, '27', --ate, '02:55', --load-max, '4.5']
-    origem: [vm1-cron-siafe-documento-sweep-py, vm1-cron-siafe-documento-sweep-py-2]
+    - cron: 10 3 * * *       # 31/12/2026: pedia só 2025, com 2026 inteiro sem NL em UG grande (180100: 23 mil citadas, 0 na base)
+      args: [--exercicios, '2026,2025,2024', --ate, '04:40', --max-ugs, '4']
+    origem: [vm1-cron-siafe-documento-sweep-py, vm1-cron-siafe-documento-sweep-py-2]   # a -2 lia 2023, que o SIAFE 2 bloqueia para a conta (limites_de_fonte)
     recursos: [navegador]
     nos: [vm1]
     efeito: {descricao: 'SIAFE: varredura de documentos (NE/NL) por exercício: rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar

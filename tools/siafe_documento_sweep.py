@@ -125,7 +125,10 @@ def fila_varios(exercicios=(2026, 2025, 2024), db=None, max_itens: int = 20, ago
         con.close()
     ordem = {"NE": 0, "NL": 1}
     chave = lambda x: (-x["valor"], x["exercicio"], ordem.get(x["tipo"], 9))   # noqa: E731
-    return (sorted(falta, key=chave) + sorted(incr, key=chave) + sorted(velha, key=chave))[:max_itens]
+    escolhidos = (sorted(falta, key=chave) + sorted(incr, key=chave) + sorted(velha, key=chave))[:max_itens]
+    # 31/12/2026: trocar de exercício é um login, e o teto é de 6 em 24 h. O valor escolhe; a leitura vai ano a ano.
+    anos = {ex: i for i, ex in enumerate(dict.fromkeys(i["exercicio"] for i in escolhidos))}
+    return sorted(escolhidos, key=lambda x: anos[x["exercicio"]])
 
 
 def bj_vencido(db=None, agora: datetime | None = None, horas: int = 20) -> bool:

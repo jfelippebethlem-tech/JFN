@@ -122,3 +122,16 @@ def test_bloqueio_judicial_relido_uma_vez_por_dia(tmp_path):
     c.close()
     assert W.bj_vencido(db=p, agora=datetime(2026, 11, 19, 10, 0)) is False
     assert W.bj_vencido(db=p, agora=datetime(2026, 11, 20, 9, 0)) is True
+
+
+def test_fila_varios_le_ano_a_ano_para_gastar_um_login_por_ano(tmp_path):
+    p = tmp_path / "anos.db"
+    c = sqlite3.connect(p)
+    c.execute("CREATE TABLE ob_orcamentaria_siafe(ug_emitente,exercicio,status,valor,credor)")
+    c.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,'Contabilizado',?,'11111111000101')", [
+        ("A", 2026, 900.0), ("B", 2025, 800.0), ("C", 2026, 700.0), ("D", 2025, 600.0), ("E", 2024, 1.0)])
+    c.commit()
+    c.close()
+    f = W.fila_varios((2026, 2025, 2024), db=p, max_itens=8, agora=datetime(2026, 12, 31, 10, 0))
+    assert [(x["ug"], x["tipo"]) for x in f] == [("A", "NE"), ("A", "NL"), ("C", "NE"), ("C", "NL"),     # 2 anos = 2 logins
+                                                 ("B", "NE"), ("B", "NL"), ("D", "NE"), ("D", "NL")]
