@@ -1,0 +1,23 @@
+id: memoria_de_outra_medicao
+nome: Memória de cálculo repete as quantidades de outra medição
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-020001/001534/2025
+  caso: Seappa × G. S. Gouvêa, contrato 034/2022
+norma:
+  - Lei 4.320/1964, arts. 62 e 63, §2º (liquidação com base nos títulos da prestação efetiva)
+  - Lei 14.133/2021, art. 140 (recebimento do objeto)
+  - Lei 8.666/1993, art. 73 (contratos antigos)
+sinal: >
+  Duas memórias de cálculo de obra ou máquina, em processos diferentes, com as mesmas quantidades (20 ou mais valores distintos com centavos).
+  Forte: todos os números do texto iguais e números SEI distantes 3 milhões ou mais. Médio: só as quantidades iguais, ou juntadas próximas.
+explicacoes_inocentes:
+  - "A mesma medição reapresentada em processo novo, com o anterior cancelado"
+  - "Aluguel por mês cheio, em que a quantidade é fixa"
+  - "Memória por posto de trabalho, igual todo mês: excluída por código"
+  - "Peça da empresa rejuntada pela fiscalização no mesmo processo: excluída por código"
+controle_positivo: SEI-020001/001534/2025 (96974545) × SEI-020001/000893/2024 (70778736), forte; SEI-020001/000570/2026 (124368761) × SEI-020001/001022/2025 (120283070), médio
+controle_negativo: SEI-030002/000316/2025 (memória por posto do DEGASE, 12 meses iguais); SEI-330001/000650/2026 (memórias rejuntadas no mesmo processo)
+nao_coberto:
+  - "Memória repetida em parte, ou dentro do mesmo processo"
+  - "Memória em imagem"

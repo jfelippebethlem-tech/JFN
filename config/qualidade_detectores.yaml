@@ -5762,6 +5762,47 @@ detectores:
     tier_motivo: n=5<30; amostra_nao_estratificada; ponto=80.0%>15%; ic95_sup=96.4%>25%; cobertura_desconhecida
     fp_ic95: [0.3755, 0.9638]
     manchete_efetiva: false
+  padrao.memoria_de_outra_medicao:
+    modulo: compliance_agent/padroes/memoria_de_outra_medicao.py
+    simbolo: varrer
+    afirma: "Memória de cálculo repete as quantidades de outra medição"
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/memoria_de_outra_medicao.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_memoria_de_outra_medicao.py::test_positivo_memoria_de_2024_na_medicao_de_2025
+    controle_negativo: tests/test_padrao_memoria_de_outra_medicao.py::test_negativo_memoria_do_mes_seguinte_com_outras_horas
+    hipoteses_inocentes:
+    - hipotese: "A mesma medição reapresentada em processo novo, com o anterior cancelado"
+      excluida_por: null
+    - hipotese: "Aluguel por mês cheio, em que a quantidade é fixa"
+      excluida_por: null
+    - hipotese: "Memória por posto de trabalho, igual todo mês: excluída por código"
+      excluida_por: null
+    - hipotese: "Peça da empresa rejuntada pela fiscalização no mesmo processo: excluída por código"
+      excluida_por: null
+    dominio: "memórias de cálculo de obra ou máquina, com 20 ou mais valores, legíveis nos autos e em processos diferentes"
+    fp_medida:
+      data: "2026-12-31"
+      amostra: "acervo inteiro da VM-1 (16.594 pastas; 490 processos com memória de cálculo no título, 1.129 memórias lidas); os 2 pares que acendem foram abertos e comparados número a número: Gouvêa é cópia (319 de 319 iguais), RPS tem 13 de 321 diferentes"
+      taxa: "0 falsos em 2; a exclusão das cópias no mesmo processo e da memória por posto foi ajustada nesta mesma base"
+      fonte_primaria: "memórias de cálculo nos autos (SEI)"
+      onde: "compliance_agent/padroes/memoria_de_outra_medicao.py"
+      n: 2
+      falsos: 0
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/memoria_de_outra_medicao.yaml
+    tier: 2
+    tier_motivo: n=2<30; amostra_nao_estratificada; ic95_sup=65.8%>25%; cobertura_desconhecida
+    fp_ic95: [0.0, 0.6576]
+    manchete_efetiva: false
   padrao.parceria_parcela_sem_prova_de_execucao:
     modulo: compliance_agent/padroes/parceria_parcela_sem_prova_de_execucao.py
     simbolo: varrer
