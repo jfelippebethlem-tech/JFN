@@ -73,6 +73,9 @@ _P6 = re.compile(r"(?:compet[eê]ncia|per[ií]odo\s+de|m[eê]s\s+(?:de\s+)?refer
                  + r"\s*(?:antecipad[oa]\s*)?(?:de\s*|/\s*)?(20\d{2})", re.I)
 # Intervalo escrito sem a palavra «período»: «fevereiro/2024 (23/01/2024 a 22/02/2024)». Só serve para ENCERRAR o ciclo.
 _CICLO = re.compile(r"(\d{1,2}/\d{1,2}/\d{4})" + _A + r"(\d{1,2}/\d{1,2}/\d{4})", re.I)
+# «Apresentação do artista X …, nos teatros A - 04/12 e B - 06/12»: o dia do serviço está no atesto e o mês é só o rótulo do formulário
+_APRESENTACAO = re.compile(r"apresenta[cç](?:[aã]o|[oõ]es)\s+(?:art[ií]stica\s+)?d[aeo]s?\s[^.;]{0,300}", re.I)
+_DIA_MES = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(20\d{2}))?(?![\d/])")
 _QUINZENA1 = re.compile(r"(?:1\s*[ªa°º]|primeira)\s*quinzena", re.I)
 _QUINZENA2 = re.compile(r"(?:2\s*[ªa°º]|segunda)\s*quinzena", re.I)
 _DECLARADA = re.compile(r"antecipad[oa]|antecipa[cç][aã]o|adiantamento|posterior(?:es)?\s+glosa|glosa\s+posterior|"
@@ -96,6 +99,8 @@ TIT_LIQUIDACAO = re.compile(r"despacho de (?:solicita|formaliza)\S* de liquida|d
 # «MÊS DE REFERÊNCIA Outubro de 2024» no formulário da Casa Civil e da Segov cobre notas de julho a outubro (SEI-420001/003297/2024)
 _DO_PAGAMENTO = re.compile(r"compet|m[eê]s\s+(?:de\s+)?refer", re.I)
 _REPASSE = re.compile(r"repasse financeiro|fundo municipal", re.I)      # transferência não tem serviço a medir (SEI-080001/000490/2026)
+# Diária de viagem do servidor é paga antes de ele viajar: não é serviço de fornecedor (SEI-270003/005311/2026)
+_DIARIA_DE_VIAGEM = re.compile(r"cotas? de di[aá]rias?|di[aá]rias?\b[^.]{0,60}\bviage(?:m|ns)|viagem a servi[cç]o", re.I)
 TIT_ALVO = re.compile("|".join((TIT_ATESTO.pattern, TIT_NF.pattern, TIT_LIQUIDACAO.pattern)), re.I)
 # Valor fixo do mês, sem prestação a medir dia a dia (medição de 24/12/2026: 10 lidos no original, 10 falsos)
 VALOR_FIXO = re.compile(r"bolsist|bolsas?\s+(?:de|dos|d[ao]s)\b|est[aá]gi[aá]ri|integra[cç][aã]o empresa|\bCIEE\b|folha de pagamento|"
@@ -182,6 +187,13 @@ def so_o_mes(trecho: str) -> bool:
     return not re.search(r"\d{1,2}\s*(?:/|de\s|a\s|à\s|at)", re.sub(r"20\d{2}", "", trecho), re.I)
 
 
+def _apresentacao_ja_feita(texto: str, assinado: date) -> bool:
+    """O atesto diz o dia de cada apresentação e todos já tinham passado (Giro Cultural, SEI-180002/003728/2026: dia 01/12, atesto em 03/12)."""
+    t = re.sub(r"\s+", " ", texto or "")
+    dias = [d for m in _APRESENTACAO.finditer(t) for x in _DIA_MES.finditer(m[0]) if (d := C.data_ymd(x[3] or assinado.year, x[2], x[1]))]
+    return bool(dias) and max(dias) <= assinado
+
+
 def _ciclo_fechado(texto: str, assinado: date, fim: date) -> bool:
     """O texto traz o intervalo exato do ciclo e ele já tinha acabado no dia do atesto."""
     t = re.sub(r"\s+", " ", texto or "")
@@ -206,7 +218,7 @@ def avaliar_atesto(texto_atesto: str, nfs: dict[str, str], pelo_numero: dict[str
     «COMPETENCIA: MARCO/2026» do modelo da NFS-e é o mês da nota, não o período do serviço (medido 27/12/2026: ~50 avisos
     novos no acervo, ~30 de agência de publicidade)."""
     if _CONCESSIONARIA.search(texto_atesto[:4000]) or VALE_BENEFICIO.search(texto_atesto[:6000]) \
-            or VALOR_FIXO.search(texto_atesto[:6000]) or (liquidacao and _REPASSE.search(texto_atesto[:6000])):
+            or VALOR_FIXO.search(texto_atesto[:6000]) or (liquidacao and (_REPASSE.search(texto_atesto[:6000]) or _DIARIA_DE_VIAGEM.search(texto_atesto[:6000]))):
         return None
     assinado = C.data_do_atesto(texto_atesto)
     if not assinado:
@@ -226,6 +238,7 @@ def avaliar_atesto(texto_atesto: str, nfs: dict[str, str], pelo_numero: dict[str
         mercadoria = mercadoria or bool(t and _NOTA_MERCADORIA.search(t[:6000]))
         ps = periodos(t) if t and not _CONCESSIONARIA.search(t[:4000]) else []
         fechado = fechado or bool(ps) and all(p[1] <= assinado for p in ps)
+    fechado = fechado or _apresentacao_ja_feita(texto_atesto, assinado)
     # A nota diz o período de verdade: se todas já tinham fechado, o mês do atesto é o do pagamento ou foi digitado errado
     if das_nfs and all(p[1] <= assinado for p, _ in das_nfs):
         fechado = True

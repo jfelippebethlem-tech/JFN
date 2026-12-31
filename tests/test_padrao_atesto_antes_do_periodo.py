@@ -385,3 +385,21 @@ def test_negativo_mes_de_referencia_do_formulario_repasse_e_vaga_mensal():
     assert A.avaliar_atesto(t, {}, liquidacao=True) is None
     nota = "SERVIÇOS 10 VAGAS MENSAIS DE ESTACIONAMENTO MENSALIDADE REFERENTE AO MÊS DE AGOSTO/2024"
     assert A.avaliar_atesto("Atestamos os serviços da nota (80362949)." + _FIM.format("08/08/2024"), {"80362949": nota}) is None
+
+
+def test_apresentacao_com_o_dia_escrito_no_atesto():
+    """31/12/2026, lidos nos autos: SEI-180002/003644/2026, 003728/2026 e 004042/2026 (relatórios de fiscalização do Giro Cultural)."""
+    base = "OBJETO: apresentação do artista. OCORRÊNCIAS: Apresentação do artista {} O serviço foi executado. NOTA FISCAL nº 148466165, referente ao mês de dezembro/2026"
+    for dia, em in (("Ara Ketu, nos teatros Armando Gonzaga - 04/12 e Mario Lago - 06/12.", "10/12/2026"),
+                    ("X no Teatro Imperator, no dia 01/12/2026.", "03/12/2026")):
+        assert A.avaliar_atesto(base.format(dia) + _FIM.format(em), {}) is None, dia
+    r = A.avaliar_atesto(base.format("X, no município de Nova Iguaçu/RJ, no dia 20/12/2026.") + _FIM.format("10/12/2026"), {})
+    assert r and r["fim"].isoformat() == "2026-12-31", "apresentação depois do atesto continua acesa"
+
+
+def test_negativo_diaria_de_viagem_do_servidor():
+    """SEI-270003/005311/2026: paga antes da viagem por natureza."""
+    t = ("visando a liquidação da despesa relacionada às cotas de diárias referente a viagem a serviço, com destino a BRASÍLIA - DF, no período de 02/12/2026 a 04/12/2026"
+         + _FIM.format("25/11/2026"))
+    assert A.avaliar_atesto(t, {}, liquidacao=True) is None
+    assert A.avaliar_atesto(t.replace("cotas de diárias referente a viagem a serviço", "nota da empresa"), {}, liquidacao=True), "controle: o mesmo pedido, de fornecedor, acende"
