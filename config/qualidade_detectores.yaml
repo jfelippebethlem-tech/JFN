@@ -5924,6 +5924,50 @@ detectores:
     tier_motivo: n=8<30; amostra_nao_estratificada; ic95_sup=32.4%>25%; cobertura_desconhecida
     fp_ic95: [0.0, 0.3244]
     manchete_efetiva: false
+  padrao.concorrentes_mesmo_contato:
+    modulo: compliance_agent/padroes/concorrentes_mesmo_contato.py
+    simbolo: varrer
+    afirma: "Duas empresas que cotam ou disputam no mesmo processo se identificam com o mesmo e-mail ou telefone, ou uma declara no papel timbrado da outra"
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - empresas_min (razão social e natureza na Receita)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/concorrentes_mesmo_contato.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_concorrentes_mesmo_contato.py::test_positivo_declaracao_de_uma_no_timbre_da_outra
+    controle_negativo: tests/test_padrao_concorrentes_mesmo_contato.py::test_negativo_empresa_que_nunca_aparece_sem_a_outra
+    hipoteses_inocentes:
+    - hipotese: "Telefone de cartório, tribunal, Fazenda ou contador que emitiu o papel"
+      excluida_por: compliance_agent/padroes/concorrentes_mesmo_contato.py
+    - hipotese: "Matriz e filial, ou dois CNPJ da mesma empresa na mesma proposta"
+      excluida_por: compliance_agent/padroes/concorrentes_mesmo_contato.py
+    - hipotese: "Integrantes do mesmo consórcio"
+      excluida_por: compliance_agent/padroes/concorrentes_mesmo_contato.py
+    - hipotese: "Mesmo despachante ou representante comercial"
+      excluida_por: null
+    - hipotese: "Grupo econômico declarado"
+      excluida_por: null
+    dominio: "processos com proposta, cotação, habilitação ou declaração de duas ou mais empresas privadas"
+    fp_medida:
+      data: "2026-12-31"
+      amostra: "os 21 achados do acervo do it-campo (40.820 pastas; 15.303 processos com peça do tipo; 6.804 contatos), todos com o trecho citado lido"
+      taxa: "0 falso em 21, depois de cortar 20 dos 41 da primeira medição; 1 caso real perdido, declarado na ficha. Prova o contato comum; não prova combinação"
+      fonte_primaria: "documentos originais nos autos (SEI)"
+      onde: "compliance_agent/padroes/concorrentes_mesmo_contato.py"
+      n: 21
+      falsos: 0
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    familia: planejamento_pesquisa_precos
+    especificacao: config/padroes/concorrentes_mesmo_contato.yaml
+    tier: 2
+    tier_motivo: n=21<30; amostra_nao_estratificada; cobertura_desconhecida
+    fp_ic95: [0.0, 0.1546]
+    manchete_efetiva: false
   padrao.signatario_do_orgao_e_socio:
     modulo: compliance_agent/padroes/signatario_do_orgao_e_socio.py
     simbolo: varrer

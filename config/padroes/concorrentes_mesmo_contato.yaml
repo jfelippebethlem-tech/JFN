@@ -1,0 +1,22 @@
+id: concorrentes_mesmo_contato
+nome: Duas empresas que cotam ou disputam no mesmo processo atendem pelo mesmo e-mail ou telefone
+familia: planejamento_pesquisa_precos
+origem:
+  processo: SEI-260007/015998/2025
+  caso: uerj-rjd-biofios-mesma-origem-de-proposta
+norma:
+  - "Lei 14.133/2021, art. 14, §1º, e art. 23"
+  - "Lei 12.529/2011, art. 36, §3º, I, d"
+  - "Código Penal, art. 337-F"
+sinal: >
+  O mesmo e-mail ou telefone está no bloco de identificação (CNPJ a até 350 letras) de duas empresas, em arquivos diferentes de proposta, cotação, habilitação ou declaração do mesmo processo; ou a declaração própria de uma está no papel timbrado da outra. Forte: timbre, ou contato que no acervo só as duas usam. Médio: contato de três a cinco empresas, ou nome do mesmo grupo. O contato sai mascarado.
+explicacoes_inocentes:
+  - "Mesmo contador, despachante ou representante comercial"
+  - "Grupo econômico declarado, que pode existir, mas não vale por dois preços independentes"
+controle_positivo: "SEI-260007/015998/2025 (127036487: declaração da Biofios no timbre da RJD) e SEI-210001/057529/2025 (103804859 e 106661345)"
+controle_negativo: "SEI-080002/005173/2024 (dois CNPJ da mesma empresa na mesma proposta), SEI-080002/008997/2024 (contador no balanço) e SEI-270114/000421/2021 (e-mails impressos juntos)"
+nao_coberto:
+  - "Autoria e data gravadas dentro do arquivo: o «gerar PDF» do SEI apaga esses dados"
+  - "Contato em imagem sem texto lido (INDISPONÍVEL, não zero)"
+  - "Empresas que usam contatos diferentes no mesmo computador"
+  - "Empresa cujo único papel no processo também cita a outra: perde o caso real SEI-270058/001822/2020 (Priom e Super DR, 20825002); aceito para não acusar contador nem filial"
