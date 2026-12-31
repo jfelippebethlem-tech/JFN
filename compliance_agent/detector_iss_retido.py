@@ -318,9 +318,47 @@ def _govbr(texto: str) -> list[dict]:
     return out
 
 
+# NFS-e nacional (DANFSe v1 e v2) e ISSnet novo. O OCR embaralha a ordem dos campos: vale a CONTA, não a posição. 31/12/2026 MEDIDO:
+# 3.686 notas com ISS retido em 1.933 processos sem leitura, 2.405 delas nacionais (140001/086007/2025: retido na nota, pago pelo bruto).
+_RE_NAC_TOTAIS = re.compile(r"VALOR\s+TOTAL\s+DA\s+NFS-?e\b(.{0,900}?)(?:TOTAIS\s+APROX|INFORMA[ÇC][ÕO]ES\s+COMPLEMENT|\Z)"
+                            r"|Total\s+de\s+Reten[çc][ãa]o\s+Valor\s+Total\s+do\s+CBS(.{0,400}?)(?:INFORMA[ÇC][ÕO]ES\s+COMPLEMENT|\Z)", re.I | re.S)
+_RE_NAC_MUNICIPAL = re.compile(r"(?:TRIBUTA[ÇC][ÃA]O\s+MUNICIPAL|QUALQUER\s+NATUREZA)(.{0,1800}?)TRIBUTA[ÇC][ÃA]O\s+(?:FEDERAL|NACIONAL)", re.I | re.S)
+_RE_NAC_FEDERAIS = tuple((n, re.compile(r + r"\s*\n\s*R\$\s*(" + _MOEDA + ")", re.I)) for n, r in (
+    ("IRRF", r"\bIRRF"), ("INSS", r"Contribui[çc][ãa]o\s+Previdenci[áa]ria\s*-\s*Retida"), ("PIS_COFINS_CSLL", r"Contribui[çc][õo]es\s+Sociais\s*-\s*Retidas")))
+
+
+def _nacional(texto: str) -> list[dict]:
+    out, ini = [], 0
+    for m in _RE_NAC_TOTAIS.finditer(texto):
+        seg, ini = texto[ini:m.end()], m.end()
+        mun = _RE_NAC_MUNICIPAL.findall(seg)
+        if not mun or not re.search(r"Retido\s+pelo\s+Tomador", mun[-1], re.I):
+            continue
+        vals = {_num(x) for x in re.findall(_MOEDA, mun[-1])}
+        aliqs = {_num(x) for x in re.findall(r"(\d{1,2}(?:,\d{1,4})?)\s*%", mun[-1])}
+        iss_de = {(b, a, i) for b in vals for a in aliqs for i in vals if 0 < i < b and _iss_confere(b, a, i)}
+        if len({i for _, _, i in iss_de}) != 1:
+            continue
+        base, aliq, iss = max(iss_de)
+        tot = {_num(x) for x in re.findall(_MOEDA, m.group(1) or m.group(2))}
+        bruto = max(tot | {base})
+        # v1 imprime só as retenções federais; v2 e ISSnet, a soma com o ISS. O líquido e a retenção têm de estar os dois na nota
+        fecha = {(round(r - (iss if com_iss else 0), 2), q) for q in tot for r in tot | {0.0} for com_iss in (True, False)
+                 if q > bruto / 2 and abs(bruto - r - (0 if com_iss else iss) - q) <= 0.011 and r - (iss if com_iss else 0) > -0.011}
+        if len(fecha) != 1:
+            continue
+        fed, liq = fecha.pop()
+        comps = {n: _num(x.group(1)) for n, rx in _RE_NAC_FEDERAIS if (x := rx.search(seg))}
+        if abs(sum(comps.values()) - fed) > 0.02:
+            comps = {"retencoes_federais_nf": fed}
+        mn = re.search(r"N[úu]mero\s+da\s+(?:NFS-?e|Nota\s+Fiscal)\s*\n\s*(\d+)", seg, re.I)
+        out.append(_nf("nacional", mn.group(1) if mn else None, bruto, iss, aliq, True, comps, liq, seg))
+    return out
+
+
 def extrair_nfs(texto: str) -> list[dict]:
     """NFs de serviço lidas e conferidas num texto. Formato que não fecha a própria conta não entra."""
-    for f in (_danfse, _futurize, _issnet, _mage, _govbr):
+    for f in (_danfse, _futurize, _issnet, _mage, _govbr, _nacional):
         r = f(texto)
         if r:
             return r

@@ -427,3 +427,88 @@ def test_govbr_iss_retido_na_nota_e_ob_pelo_bruto():
 def test_govbr_negativos_sem_retencao_e_conta_que_nao_fecha():
     assert D.extrair_nfs(govbr(2148000.0, 0.0, 2148000.0, base=0.0)) == []
     assert D.extrair_nfs(govbr(2148000.0, 107400.0, 2148000.0)) == [], "líquido maior que bruto − ISS"
+
+
+NACIONAL_V1 = """DANFSe v1.0
+Documento Auxiliar da NFS-e
+CNPJ / CPF / NIF
+11.111.111/0001-91
+TRIBUTAÇÃO MUNICIPAL
+Valor do Serviço
+R$ 159.046,75
+BC ISSQN
+R$ 159.046,75
+Alíquota Aplicada
+5,00%
+Retenção do ISSQN
+Retido pelo Tomador
+ISSQN Apurado
+R$ 7.952,34
+TRIBUTAÇÃO FEDERAL
+IRRF
+R$ 1.908,56
+Contribuição Previdenciária - Retida
+R$ 8.747,57
+Contribuições Sociais - Retidas
+-
+PIS - Débito Apuração Própria
+R$ 1.033,80
+VALOR TOTAL DA NFS-E
+Valor do Serviço
+R$ 159.046,75
+ISSQN Retido
+R$ 7.952,34
+Total das Retenções Federais
+R$ 10.656,13
+Valor Líquido da NFS-e
+R$ 140.438,28
+TOTAIS APROXIMADOS DOS TRIBUTOS
+"""
+# v2 lida por OCR: rótulos numa linha, valores embaralhados
+NACIONAL_V2_OCR = """TRIBUTAÇÃO MUNICIPAL (ISSQN)
+BC ISSQN Retido pelo Tomador R$ 30.272,06
+R$ 605.441,21 5,00 %
+TRIBUTAÇÃO FEDERAL (EXCETO CBS)
+VALOR TOTAL DA NFS-E
+R$ 605.441,21
+VALOR LÍQUIDO DA NFS-e Total do IBS/CBS VALOR LÍQUIDO DA NFS-e + IBS/CBS
+Total das Retenções (ISSQN / Federais) R$ 5.751,69 R$ 544.594,37
+R$ 60.846,84 R$ 544.594,37
+INFORMAÇÕES COMPLEMENTARES
+"""
+ISSNET_NOVO = """IDENTIFICAÇÃO DO PRESTADOR
+CNPJ/CPF/NIF: 11.111.111/0001-91
+IMPOSTO SOBRE SERVIÇO DE QUALQUER NATUREZA - ISSQN
+Tipo de Retenção: Retido pelo Tomador   Valor Dedução: R$0,00
+Base de Cálculo: R$2.939,90
+Alíquota: 5%
+Vl. ISSQN: R$147,00
+TRIBUTAÇÃO NACIONAL
+Total de Retenção
+Valor Total do CBS
+Valor Total do IBS
+Valor Total Líquido
+Valor Total da Nota Fiscal - IBS/CBS
+R$147,00
+R$25,14
+R$2,79
+R$2.792,90
+R$2.792,90
+INFORMAÇÕES COMPLEMENTARES
+"""
+
+
+def test_nfse_nacional_e_issnet_novo_sao_lidas_pela_conta():
+    """31/12/2026: 3.686 notas com ISS retido sem leitura; 140001/086007/2025 pagou R$ 2.939,90 com R$ 147,00 retidos na nota."""
+    def ler(t):
+        return [(n["formato"], n["bruto"], n["iss"], n["liquido_nf"], n["componentes"], n["iss_retido_tomador"]) for n in D.extrair_nfs(t)]
+    assert ler(NACIONAL_V1) == [("nacional", 159046.75, 7952.34, 140438.28, {"IRRF": 1908.56, "INSS": 8747.57}, True)]
+    assert ler(NACIONAL_V2_OCR) == [("nacional", 605441.21, 30272.06, 544594.37, {"retencoes_federais_nf": 30574.78}, True)]
+    assert ler(ISSNET_NOVO) == [("nacional", 2939.90, 147.0, 2792.90, {}, True)]
+    assert len(ler(NACIONAL_V1 + NACIONAL_V2_OCR)) == 2
+
+
+def test_nfse_nacional_que_nao_fecha_ou_nao_retem_nao_e_lida():
+    assert D._nacional(NACIONAL_V1.replace("Retido pelo Tomador", "Não Retido")) == []
+    assert D._nacional(NACIONAL_V1.replace("R$ 140.438,28", "R$ 140.438,82")) == []       # dígito trocado pelo OCR
+    assert D._nacional(NACIONAL_V1.replace("R$ 7.952,34\nTRIB", "R$ 7.925,34\nTRIB")) == []

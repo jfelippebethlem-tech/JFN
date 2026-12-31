@@ -153,7 +153,8 @@ def _atesto_depois(j: dict):
         quem = " e ".join(f"{q['cargo'].lower()} em {_dia_br(q['em'])}" for q in x["quem"][:2])
         yield x["processo"], "atesto_depois_da_ob", 3 if not x["outros_antes"] else 1, (
             f"pago em {_dia_br(x['pago_em'])} ({x['ob']}, R$ {fmt(x['pago'])} a {x['empresa']}) e atestado {x['dias']} dias depois: {quem} ({x['doc_id']})"), (
-            "atesto anterior que não foi juntado ou que não se leu; segunda assinatura de um atesto já feito")
+            "atesto anterior que não foi juntado ou que não se leu; segunda assinatura de um atesto já feito; ordem bancária de outro processo, com o número "
+            "digitado errado no SIAFE (conferir se ela é posterior ao serviço)")
 
 
 def _atesto_sem_cargo(j: dict):
