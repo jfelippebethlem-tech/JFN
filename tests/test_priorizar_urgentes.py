@@ -223,3 +223,22 @@ def test_peca_que_decide_o_certame_sobe_e_a_do_julgamento_ja_achado_nao(con, esq
     assert PU.adiantar_provas(con, set(), {"novo"}) == 2
     assert [_pr(con, f"texto:novo|{d}") for d in pecas] == [21, 21, 60, 60, 60, 60] and _pr(con, "texto:achado|ata") == 60
     assert PU.adiantar_provas(con, set(), {"novo"}) == 0
+
+
+def test_tac_ja_provado_vai_por_ultimo_e_nada_sai_da_fila(con, esquema_tmp):  # noqa: F811
+    """31/12/2026: 158 de 169 perícias de TAC gastaram 5.838 fatias para dar o grave que o código já sabia."""
+    assert PU.adiar_tac_provado(con, esquema_tmp, esquema_tmp) == 0                          # sem as tabelas, não mexe em nada
+    con.execute(f"CREATE TABLE {esquema_tmp}.tac_alvo(processo text, pago numeric)")
+    con.execute(f"CREATE TABLE {esquema_tmp}.sinal_regra(processo_dig text, regra text, forca int)")
+    so, mais, nao, dono = (f"080002/00000{i}/2026" for i in range(1, 5))
+    con.execute(f"INSERT INTO {esquema_tmp}.tac_alvo VALUES (%s, 5), (%s, 5), (%s, 5)", (so, mais, dono))
+    con.execute(f"INSERT INTO {esquema_tmp}.sinal_regra VALUES ('0800020000012026', 'pago_por_tac', 3), ('0800020000012026', 'x', 1), "
+                "('0800020000022026', 'diretor_socio', 3)")
+    for p, pr in ((so, 33), (mais, 33), (nao, 40), (dono, 6)):
+        fila.enfileirar(con, "periciar", f"periciar:{p}", {"processo": p}, prioridade=pr)
+        fila.enfileirar(con, "fatos", f"fatos:{p}", {"processo": p}, prioridade=pr)
+    assert PU.adiar_tac_provado(con, esquema_tmp, esquema_tmp) == 2
+    assert [_pr(con, f"periciar:{p}") for p in (so, mais, nao, dono)] == [44, 33, 40, 6]       # outro sinal e escolha do dono ficam onde estão
+    assert [_pr(con, f"fatos:{p}") for p in (so, mais, nao, dono)] == [56, 33, 40, 6]
+    assert con.execute("SELECT count(*) FROM jobs WHERE estado = 'fila'").fetchone()[0] == 8
+    assert PU.adiar_tac_provado(con, esquema_tmp, esquema_tmp) == 0

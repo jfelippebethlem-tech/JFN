@@ -260,6 +260,22 @@ def adiantar_leitura_com_pericia_a_espera(con) -> int:
         {"pr": PRIORIDADE_PERICIA_LIVRE + 1}).rowcount
 
 
+PRIORIDADE_TAC_PROVADO = {"periciar": 44, "fatos": 56}       # atrás de todos os outros do mesmo tipo (contrato: 40 e 45)
+
+
+def adiar_tac_provado(con, esquema_tac: str = "public", esquema_sinal: str = "sombra") -> int:
+    """O TAC pago já é grave por regra (24/12) e chega pronto como sinal (`sinais_regras.do_tac`): a IA lê por último o que só tem isso.
+    Continua na fila, e fica onde está o que tem outro sinal de regra ou foi posto à frente. 31/12/2026: 169 processos de TAC levaram
+    5.838 fatias, e 158 deram o grave que o código já sabia."""
+    if None in con.execute("SELECT to_regclass(%s), to_regclass(%s)", (f"{esquema_tac}.tac_alvo", f"{esquema_sinal}.sinal_regra")).fetchone():
+        return 0
+    return sum(con.execute(
+        "UPDATE jobs j SET prioridade = %(pr)s WHERE j.tipo = %(t)s AND j.estado = 'fila' AND j.prioridade BETWEEN %(de)s AND %(pr)s - 1 "
+        f"AND j.payload->>'processo' IN (SELECT processo FROM {esquema_tac}.tac_alvo WHERE pago > 0) AND NOT EXISTS (SELECT 1 FROM {esquema_sinal}.sinal_regra s "
+        "WHERE s.processo_dig = regexp_replace(j.payload->>'processo', '\\D', '', 'g') AND s.forca >= 2 AND s.regra <> 'pago_por_tac')",
+        {"pr": pr, "t": t, "de": PRIORIDADE_PERICIA_LIVRE}).rowcount for t, pr in PRIORIDADE_TAC_PROVADO.items())
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m tools.priorizar_urgentes")
     ap.add_argument("--aplicar", action="store_true")
@@ -294,6 +310,8 @@ def main(argv: list[str] | None = None) -> int:
                 r["perícias livres"] = n
             if a.aplicar and (n := adiantar_leitura_com_pericia_a_espera(con)):
                 r["leitura com perícia à espera"] = n
+            if a.aplicar and (n := adiar_tac_provado(con)):          # por último: desfaz o adiantamento dos dois passos acima
+                r["TAC já provado, no fim"] = n
         else:
             r = {t: con.execute("SELECT count(*) FROM jobs WHERE tipo = %s AND estado = 'fila' AND prioridade = %s "
                                 f"AND {_DO_URGENTE}", (t, p, sorted(procs), sorted(procs))).fetchone()[0]
