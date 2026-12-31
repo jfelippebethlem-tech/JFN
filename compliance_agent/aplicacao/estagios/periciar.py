@@ -711,6 +711,19 @@ def irmao_em_leitura(cf, con_cap, processo: str, ficha: int) -> str | None:
     return r[0] if r else None
 
 
+def teto_do_dia(pg, agora: datetime | None = None) -> datetime | None:
+    """31/12/2026: `JFN_PERICIA_POR_DIA` = N processos por dia. Batido, devolve a hora de voltar: o começo do dia seguinte no
+    Rio. Conta o laudo que leu documento; o vazio não gastou cota. Vaga em curso não conta: o dia passa de N em até o nº de vagas."""
+    n = int(os.environ.get("JFN_PERICIA_POR_DIA", "").strip() or 0)
+    if n <= 0:
+        return None
+    rio = timezone(timedelta(hours=-3))
+    dia = (agora or datetime.now(timezone.utc)).astimezone(rio).replace(hour=0, minute=0, second=0, microsecond=0)
+    feitos = pg.execute("SELECT count(DISTINCT processo) FROM laudos_v2 WHERE criado_em >= %s AND "
+                        "coalesce((cobertura->>'docs_julgados')::int, 0) > 0", (dia,)).fetchone()[0]
+    return dia + timedelta(days=1, minutes=5) if feitos >= n else None
+
+
 def modelo_da_triagem(processo: str, fonte: sqlite3.Connection) -> str:
     """Dono 29/11/2026: conta recorrente (luz, água, combustível, alimentação), repasse a/de órgão público e valor
     < R$ 1 mi vão ao Sonnet; o resto, ao Opus. Triagem ilegível ou JFN_INTEGRAL_TRIAGEM=0 = Opus.
@@ -2211,6 +2224,8 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     pg = conectar(payload.get("dsn"), payload.get("esquema"))
     try:
         from compliance_agent.fluxo import fila
+        if volta := teto_do_dia(pg):
+            raise Adiado(f"{processo}: teto de perícias do dia atingido (interruptor pericia_por_dia)", volta)
         cap = E8._conectar_captura(payload)
         try:
             cf = fila.conectar()

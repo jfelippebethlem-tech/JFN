@@ -49,7 +49,7 @@ _NUVENS = Path(__file__).resolve().parents[2] / "config" / "armazenamento_nuvens
 @dataclass(frozen=True)
 class Chave:
     env: str
-    tipo: str                       # bool | pct | vagas | remoto | tarefas
+    tipo: str                       # bool | pct | vagas | qtd | remoto | tarefas
     padrao: str | None              # None = quem consome decide (arquivo, tabela por nó, principal da config)
     descricao: str
 
@@ -134,6 +134,9 @@ CHAVES: dict[str, Chave] = {
                                       "1 = do 4º achado do mesmo ponto em diante, o de grau 1 e do mesmo tipo vem só com a prova "
                                       "(71% dos achados repetem ponto já apontado no processo) — "
                                       "estagios/periciar.pontos_repetidos; ligar só depois do teste de qualidade"),
+    "pericia_por_dia": Chave("JFN_PERICIA_POR_DIA", "qtd", None,
+                             "no máximo N processos periciados por dia (hora do Rio); o resto espera o dia seguinte sem gastar cota; "
+                             "sem valor = sem teto — estagios/periciar.teto_do_dia"),
     "pericia_lacunas_enxutas": Chave("JFN_PERICIA_LACUNAS_ENXUTAS", "bool", "0",
                                      "1 = a fatia é avisada do teto real de lacunas/diligências do laudo (73% das "
                                      "geradas eram descartadas na consolidação; 41–46% do texto da resposta) — "
@@ -233,6 +236,10 @@ def normalizar(chave: str, valor) -> str:
     if t == "vagas":
         if not v.isdigit() or not 1 <= int(v) <= 32:
             raise ValueError(f"{chave}: inteiro de 1 a 32 (veio {v!r})")
+        return str(int(v))
+    if t == "qtd":
+        if not v.isdigit() or not 1 <= int(v) <= 5000:
+            raise ValueError(f"{chave}: inteiro de 1 a 5000 (veio {v!r})")
         return str(int(v))
     if t == "tarefas":
         if not re.fullmatch(r"[a-z0-9_]+(,[a-z0-9_]+)*", v):

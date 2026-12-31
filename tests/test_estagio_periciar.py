@@ -1092,3 +1092,21 @@ def test_descricao_do_achado_guarda_a_conta_inteira(tmp_path, monkeypatch):
     a = P.ancorar_achado({"doc_id": "sei:1000001", "citacao": "Autorizo o pagamento de R$ 10.000,00 à empresa", "descricao": conta, "grau": 1,
                           "hipotese_inocente": conta, "discriminante": conta}, p.originais, p.fatias[0].mapa)
     assert a["descricao"] == a["hipotese_inocente"] == a["discriminante"] == conta
+
+
+@precisa_pg
+def test_teto_de_pericias_do_dia_espera_o_dia_seguinte_do_rio(pg, monkeypatch):
+    """31/12/2026: o dono escolhe quantos processos por dia; o laudo vazio não conta, e sem valor não há teto."""
+    from datetime import datetime, timezone
+    agora = datetime(2026, 12, 31, 15, 0, tzinfo=timezone.utc)
+    for i, (proc, em, docs) in enumerate((("a", "2026-12-31 04:00+00", 3), ("b", "2026-12-31 02:59+00", 3), ("c", "2026-12-31 12:00+00", 0),
+                                          ("d", "2026-12-31 13:00+00", 5))):
+        pg.execute("INSERT INTO laudos_v2(processo, versao, chave, vigente, estagio_versao, prompt_version, modelo, release_ia, estado_global, cobertura, "
+                   "pecas_nao_lidas, laudo, criado_em) VALUES (%s, 1, %s, true, 'x', 'x', 'x', 'x', 'INCERTO', %s::jsonb, '[]', '{}', %s)",
+                   (proc, f"{i:064d}", f'{{"docs_julgados": {docs}}}', em))
+    monkeypatch.delenv("JFN_PERICIA_POR_DIA", raising=False)
+    assert P.teto_do_dia(pg, agora) is None
+    monkeypatch.setenv("JFN_PERICIA_POR_DIA", "3")
+    assert P.teto_do_dia(pg, agora) is None          # hoje no Rio: só «a» e «d» leram documento
+    monkeypatch.setenv("JFN_PERICIA_POR_DIA", "2")
+    assert P.teto_do_dia(pg, agora) == datetime(2027, 1, 1, 3, 5, tzinfo=timezone.utc)
