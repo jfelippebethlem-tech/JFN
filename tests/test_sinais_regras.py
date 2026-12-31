@@ -117,3 +117,14 @@ def test_cruzamentos_com_a_folha_viram_sinal_sem_o_nome_da_pessoa(tmp_path):
     assert "INVENTAD" not in json.dumps(linhas) and "R$ 75.135.763,78" in linhas[5][3] and "ficha funcional" in linhas[5][4]
     (tmp_path / "pessoas_tac.json").write_text("{")
     assert SR.de_pessoas(tmp_path)[1] == {"assina_pela_empresa"}          # o ilegível não apaga o que estava publicado
+
+
+def test_fato_repetido_diz_onde_ja_foi_apontado(tmp_path):
+    p, q = "SEI-080002/000001/2026", "SEI-080002/000002/2026"
+    longo = "mapa doc 9: " + "x" * 900
+    (tmp_path / "m.json").write_text(json.dumps({"id": "m", "achados": [
+        {"processo": p, "grau": "forte", "prova": longo}, {"processo": p, "grau": "forte", "prova": "outro termo", "repete": p},
+        {"processo": q, "grau": "forte", "prova": longo, "repete": p}]}))
+    linhas, _ = SR.dos_padroes(tmp_path)
+    assert ["já apontado em" in x[3] for x in linhas] == [False, False, True], "no próprio processo não há o que remeter"
+    assert linhas[2][3].endswith(f"[mesmo fato já apontado em {p}: aqui, conferir só se ele vale para este pagamento]") and len(linhas[2][3]) <= 600

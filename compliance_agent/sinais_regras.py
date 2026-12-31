@@ -65,7 +65,10 @@ def dos_padroes(pasta: Path) -> tuple[list[tuple], set[str]]:
             m = _RX_INOCENTE.search(porque)
             resumo = _texto(a.get("prova") or a.get("evidencia") or porque)
             for p in _RX_PROC.findall(str(a.get("processo") or "")):
-                linhas.append((_digitos(p), regra, _FORCA.get(str(a.get("grau") or "").lower(), 1), resumo[:600],
+                ja = str(a.get("repete") or "")           # 31/12/2026: 1.080 de 5.653 alertas são fato já apontado em outro processo
+                nota = (f" [mesmo fato já apontado em {ja}: aqui, conferir só se ele vale para este pagamento]"
+                        if ja and resumo and _digitos(ja) != _digitos(p) else "")
+                linhas.append((_digitos(p), regra, _FORCA.get(str(a.get("grau") or "").lower(), 1), resumo[:600 - len(nota)] + nota,
                                (m.group(1) if m else "")[:300], str(d.get("gerado_em") or "")[:19]))
     return linhas, lidas
 
