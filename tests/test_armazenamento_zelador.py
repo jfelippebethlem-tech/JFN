@@ -2567,3 +2567,36 @@ def test_foto_das_nuvens_uma_vez_por_dia_na_rotina_horaria(amb, monkeypatch):
     con.execute("UPDATE journal SET quando='2026-01-01T00:00:00' WHERE acao='foto_nuvens'")
     ciclo(vazia, 20)
     assert len(fotos) == 4                              # foto velha: refaz
+
+
+def test_conteudo_novo_no_mesmo_caminho_nao_grava_por_cima_do_que_so_a_nuvem_tem(amb):
+    """31/12/2026: o SEI renumerou a árvore e o `374.html` novo tomou o lugar do antigo na nuvem e no índice."""
+    tmp, _ = amb
+    nuvem, con = NuvemFalsa(tmp / "nuvem"), A.conectar()
+    p = tmp / "dados" / "integra_150013_000591_2025" / "374.html"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    velho, novo = b"<html>declaracao</html>", b"<html>despacho de retificacao</html>"
+    chaves = []
+    for conteudo in (velho, novo, novo):
+        p.write_bytes(conteudo)
+        r = A.guardar(p, "sei_cache", apagar_local=True, rc=nuvem, con=con)
+        assert r["apagado"]
+        chaves.append(r["chave"])
+        con.execute("UPDATE unidades SET criado_em = ? WHERE chave = ?", (f"2026-12-3{len(chaves) - 1}T00:00:00", r["chave"]))
+        con.commit()
+    assert chaves[0] != chaves[1] and chaves[1].endswith(".html")
+    guardados = {r["md5"] for r in con.execute("SELECT md5 FROM unidades")}
+    assert len(guardados) == 2
+    assert A.obter(str(p), rc=nuvem).read_bytes() == novo                       # pelo caminho, o mais novo
+
+
+def test_arquivo_vivo_que_mudou_continua_substituindo_a_versao_anterior(amb):
+    tmp, _ = amb
+    nuvem, con = NuvemFalsa(tmp / "nuvem"), A.conectar()
+    p = tmp / "dados" / "vivo.db"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    chaves = set()
+    for conteudo in (b"um", b"dois"):
+        p.write_bytes(conteudo)
+        chaves.add(A.guardar(p, "sei_cache", rc=nuvem, con=con)["chave"])
+    assert len(chaves) == 1

@@ -1177,6 +1177,19 @@ def _enviar_a(con: sqlite3.Connection, rc: Rclone, u: Unidade, d: str, ciclo: st
     return status
 
 
+def _chave_sem_gravar_por_cima(con: sqlite3.Connection, u: Unidade) -> str:
+    """O mesmo caminho com OUTRO conteúdo, e o anterior já apagado do disco: a cópia na nuvem é a única dele, e o novo ganha a
+    própria chave (o pacote já tem o conteúdo na chave). 31/12/2026: a árvore do SEI foi renumerada, o `374.html` novo tomou o
+    lugar do antigo no HD2 e no índice. Arquivo vivo que só mudou de versão (backup, banco) segue substituindo."""
+    if u.tipo != "arquivo" or con.execute(
+            "SELECT 1 FROM unidades a JOIN membros m USING(chave) WHERE a.chave = ? AND a.md5 <> ? AND m.local_apagado_em IS NOT NULL "
+            "LIMIT 1", (u.chave, u.md5)).fetchone() is None:
+        return u.chave
+    pasta, _, nome = u.chave.rpartition("/")
+    p = Path(nome)
+    return f"{pasta}/{p.stem}__{u.md5[:12]}{p.suffix}"
+
+
 def enviar_unidade(con: sqlite3.Connection, rc: Rclone, u: Unidade, ciclo: str,
                    destinos: tuple[str, ...] | None = None) -> dict[str, str]:
     """Sobe a unidade e confere cada cópia NESTE ciclo. Devolve {destino: status}.
@@ -1184,6 +1197,7 @@ def enviar_unidade(con: sqlite3.Connection, rc: Rclone, u: Unidade, ciclo: str,
     Sem `destinos`: segue as VAGAS da política — vaga de um remoto só sobe nele; vaga com alternativas
     (a 2ª cópia do insubstituível) tenta, na ordem da config, o primeiro remoto que o pré-voo aceita (limite
     grátis de armazenamento e de operações); se ele falhar, o próximo. Nenhum coube → '<a|b|c>': 'recusado'."""
+    u.chave = _chave_sem_gravar_por_cima(con, u)
     registrar_unidade(con, u, ciclo)
     res: dict[str, str] = {}
     if destinos:
