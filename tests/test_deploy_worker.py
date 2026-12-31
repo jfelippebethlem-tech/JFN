@@ -84,6 +84,28 @@ def test_sha_fixo_para_no_commit_pedido_mesmo_com_origin_adiante(par):
     assert dw.main(["--sha", "abc"]) == 1                                       # SHA curto é recusado
 
 
+def test_duas_instalacoes_ao_mesmo_tempo_uma_espera_a_outra(par, monkeypatch):
+    """31/12/2026, VM-2: as duas andaram juntas e o repositório parou no meio."""
+    import threading
+    import time
+    dentro, maximo = [], []
+
+    def falso(raiz, unit, sha=None):
+        dentro.append(1)
+        maximo.append(len(dentro))
+        time.sleep(0.2)
+        dentro.pop()
+        return {"antes": "a", "head": "b", "md5": "m", "mudou": False, "recarga": False}
+    monkeypatch.setattr(dw, "RAIZ", par[1])
+    monkeypatch.setattr(dw, "deploy", falso)
+    monkeypatch.setattr(dw, "registrar_navegador", lambda raiz: False)
+    ts = [threading.Thread(target=dw.main, args=([],)) for _ in range(3)]
+    [x.start() for x in ts]
+    [x.join() for x in ts]
+    assert maximo == [1, 1, 1]
+    assert dw._git(par[1], "status", "--porcelain") == "", "a trava fica dentro do .git"
+
+
 def test_rotina_deploy_vm2_no_grafo_real_religada_na_o90():
     g = grafo.carregar()
     r = g.rotinas["deploy_vm2"]

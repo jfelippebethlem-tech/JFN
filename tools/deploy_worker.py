@@ -21,9 +21,11 @@ Idempotente: HEAD igual = "sem novidade", sem recarga. A última linha é o efei
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -94,6 +96,15 @@ def registrar_navegador(raiz: Path, cache: Path | None = None) -> bool:
     return falta
 
 
+@contextmanager
+def um_por_vez(raiz: Path):
+    """31/12/2026: o job da VM-2 e a publicação instalaram juntos; um `merge` parou entre os arquivos e o HEAD, e a máquina passou a recusar
+    toda versão nova por «código local modificado». O segundo espera o primeiro acabar."""
+    with (raiz / _git(raiz, "rev-parse", "--git-path", "jfn-deploy.lock")).open("a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
 def deploy(raiz: Path, unit: str | None, recarregar=agendar_recarga, sha: str | None = None) -> dict:
     """`sha` (religação O9.0): anda até ESTE commit (ff-only) e confere HEAD == sha — a janela fixa o SHA do main
     antes de começar, e commit novo na VM-1 durante a janela não muda o que as 3 máquinas rodam."""
@@ -130,7 +141,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if a.sha and len(a.sha) != 40:
             raise RuntimeError(f"--sha tem de ser o SHA completo (40 hex): {a.sha!r}")
-        r = deploy(RAIZ, None if a.sem_recarga else a.unit, sha=a.sha)
+        with um_por_vez(RAIZ):
+            r = deploy(RAIZ, None if a.sem_recarga else a.unit, sha=a.sha)
         if registrar_navegador(RAIZ):
             print("deploy_worker: navegador do SEI estava sem dono registrado — registrado")
     except (RuntimeError, subprocess.SubprocessError, OSError) as e:
