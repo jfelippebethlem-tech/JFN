@@ -365,6 +365,12 @@ _SQL_PENDENTES = """SELECT d.processo, d.titulo FROM documentos d LEFT JOIN tac_
  WHERE l.doc_id IS NULL AND d.processo IN (SELECT processo FROM tac_lido)"""
 
 
+# 31/12/2026: «escala» ou «folha de ponto» escrito em qualquer ponto bastava para a peça contar como relação de pessoal; 1.333 das 2.238
+# escalas e 109 das 534 folhas eram pesquisa de preços, com gente de contratos de outros órgãos. O título da peça decide.
+_NAO_E_PESSOAL = """EXISTS (SELECT 1 FROM documentos d WHERE d.processo = p.processo AND d.doc_id = p.doc_id
+ AND d.titulo ~* '^\\s*(anexo\\s+)?(pesquisa|cota[cç]|proposta|mapa (de|comparativ)|banco de pre[cç])')"""
+
+
 def _apuracao(fonte: sqlite3.Connection, con) -> dict:
     from compliance_agent.tac_pago import cadeias, por_empresa
     return tac_apuracao.sem_apuracao(con.execute(_SQL_LIDOS).fetchall(), con.execute("SELECT processo, doc_id, estado, trecho FROM tac_apuracao").fetchall(),
@@ -377,8 +383,8 @@ def _inss(fonte: sqlite3.Connection, con) -> dict:
         fonte, inss_socios.alvos(fonte, con.execute("SELECT processo, cnpj_raiz, empresa, pago FROM tac_alvo WHERE processo IN "
                                                     "(SELECT processo FROM tac_socios)").fetchall()),
         con.execute("SELECT processo, doc_id, diz FROM tac_socios").fetchall(),
-        con.execute("SELECT DISTINCT processo, '', cpf6, peca FROM tac_pessoa WHERE peca IN ('folha', 'escala') AND processo IN "
-                    "(SELECT processo FROM tac_socios)").fetchall())
+        con.execute("SELECT DISTINCT processo, '', cpf6, peca FROM tac_pessoa p WHERE peca IN ('folha', 'escala') AND processo IN "
+                    f"(SELECT processo FROM tac_socios) AND NOT {_NAO_E_PESSOAL}").fetchall())
 
 
 def ler_saida() -> dict | None:
@@ -389,8 +395,8 @@ def ler_saida() -> dict | None:
         return None
 
 
-_SQL_CRUZAR = """SELECT a.processo, a.cnpj_raiz, a.empresa, a.de, a.ate, a.pago, p.doc_id, p.cpf6, p.contexto, p.peca, p.mes
- FROM tac_pessoa p JOIN tac_alvo a USING (processo) ORDER BY p.cpf6, a.processo, p.doc_id, p.mes"""
+_SQL_CRUZAR = f"""SELECT a.processo, a.cnpj_raiz, a.empresa, a.de, a.ate, a.pago, p.doc_id, p.cpf6, p.contexto, p.peca, p.mes
+ FROM tac_pessoa p JOIN tac_alvo a USING (processo) WHERE NOT {_NAO_E_PESSOAL} ORDER BY p.cpf6, a.processo, p.doc_id, p.mes"""
 
 
 class Linhas:

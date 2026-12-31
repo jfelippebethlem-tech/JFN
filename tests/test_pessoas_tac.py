@@ -257,3 +257,14 @@ def test_linhas_do_cruzamento_vem_aos_poucos_em_ordem_e_se_repetem(pg):  # noqa:
     linhas = PT.Linhas(con)
     assert [x[7] for x in linhas] == [x[7] for x in linhas] == ["000001", "000002", "000003"]
     assert con.info.transaction_status == 0                                  # nenhuma transação aberta no banco da fila
+
+
+@precisa_pg
+def test_pesquisa_de_precos_nao_e_relacao_de_pessoal(pg):  # noqa: F811
+    """31/12/2026: «escala» dentro da pesquisa de preços trazia gente de contrato de outro órgão; 17 de 80 indícios de INSS eram isso."""
+    con, _ = pg
+    PT.gravar_alvos(con, [(P, "11222333", "EMPRESA X", "2026-10", "2026-10", 1000)])
+    for i, titulo in enumerate(("Pesquisa de Preços do processo SEI (1)", "Anexo Pesquisa banco de preços (2)", "Escala de serviço (3)", "Planilha de Medição (4)"), 1):
+        con.execute("INSERT INTO documentos(processo, doc_id, titulo, visto_em) VALUES (%s,%s,%s,now())", (P, f"sei:{i}", titulo))
+        con.execute("INSERT INTO tac_pessoa(processo, doc_id, cpf6, contexto, peca, mes) VALUES (%s,%s,%s,'C','escala','')", (P, f"sei:{i}", f"00000{i}"))
+    assert [x[6] for x in PT.Linhas(con)] == ["sei:3", "sei:4"]
