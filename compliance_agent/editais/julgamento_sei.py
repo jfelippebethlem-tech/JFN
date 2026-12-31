@@ -24,7 +24,7 @@ from compliance_agent.detectores import coletor_ata as CA
 from compliance_agent.dominio.processo_id import analisar
 from compliance_agent.editais import sessao_siga as SS
 
-VERSAO = "julg-6"
+VERSAO = "julg-7"
 DDL = """CREATE TABLE IF NOT EXISTS julgamento_sei (processo text PRIMARY KEY, certame text NOT NULL, versao text, marca bigint,
     fonte text, resultado jsonb, lido_em timestamptz)"""
 _RX_DILIGENCIA = re.compile(r"dilig[êe]ncia|sanea", re.I)
@@ -52,9 +52,14 @@ def do_siga(pecas: list[tuple[str, str, str]]) -> dict | None:
            for c, x in quedas.items() if c in fora and x["porque"]]
     massa = max((m for q in quadros.values() if (m := SS.silencio_em_massa(q["quedas"]))), key=lambda m: m["n"], default=None)
     completo = vencedor or any(q.get("mapa") for q in quadros.values())      # o mapa comparativo lista todos os participantes
+    nome = {SS._chave(p): p.get("nome") for q in quadros.values() for p in q["placar"].values()} | {c: x["nome"] for c, x in quedas.items()}
+    quando = min((m["em"] for q in quadros.values() for m in q["mensagens"]), default=None)
     return {"licitantes": len(set(lotes) | fora) if completo and lotes else None, "inabilitados": len(fora),
             "motivos": [d["motivo"] for d in det], "motivos_det": det, "vencedor_cnpj": (vencedor or {}).get("cnpj"),
-            "silencio_em_massa": massa}
+            "silencio_em_massa": massa, "sessao_em": f"{quando:%Y-%m-%d}" if quando else None,
+            # quem disputou, só com CNPJ lido na tela (piso, não a lista completa): alimenta `conluio_participacao.certames_estado`
+            "participantes": [{"cnpj": c, "nome": nome.get(c), "caiu": c in fora} for c in sorted(set(lotes) | set(quedas))
+                              if re.fullmatch(r"\d{14}", c or "")]}
 
 
 def da_ata(pecas: list[tuple[str, str, str]]) -> dict | None:

@@ -356,3 +356,69 @@ def test_homologado_implausivel_vira_ausente_nao_numero(con):
     c = cp.certames_tcerj(con)[0]
     assert c["valor_homologacao"] is None
     assert cp._resumo_certame(c)["valor_homologado_do_processo"] == "INDISPONÍVEL"
+
+
+@pytest.fixture
+def terceira():
+    """Sócios de duas concorrentes, pessoas diferentes, juntos numa 3ª empresa aberta em 13/07/2023 (padrão visto em 30/12/2026)."""
+    c = sqlite3.connect(":memory:")
+    c.executescript("CREATE TABLE socios_receita (cnpj_basico, ident, doc_socio, nome_norm, data_entrada);"
+                    "CREATE TABLE socios_reverso (doc_socio, nome_norm, cnpj_basico, qualif_cod);"
+                    "CREATE TABLE estabelecimentos (cnpj_basico, matriz_filial, data_inicio_atividade);"
+                    "CREATE TABLE empresas (cnpj_basico, razao_social);")
+    c.executemany("INSERT INTO socios_receita VALUES (?,'2',?,?,?)",
+                  [("11111111", "***111111**", "ANA A", "20120112"), ("22222222", "***222222**", "BIA B", "20200327")])
+    c.executemany("INSERT INTO socios_reverso VALUES (?,?,?,?)",
+                  [("***111111**", "ANA A", "33333333", "05"), ("***222222**", "BIA B", "33333333", "05")])
+    c.execute("INSERT INTO estabelecimentos VALUES ('33333333', '1', '20230713')")
+    c.execute("INSERT INTO empresas VALUES ('33333333', 'TERCEIRA EMPREENDIMENTOS SPE LTDA')")
+    return c
+
+
+def _juntas(data="2025-08-20", venc=()):
+    c = {"chave": "ESTADO|1", "ente": "ESTADO", "ano": 2025, "processo": "1", "data": data, "modalidade": "", "tipologia": "", "objeto": "",
+         "valor_homologacao": None, "vencedores": set(venc), "participantes": {"ALFA", "BETA"}}
+    return {("11111111", "22222222"): [{"c": c, "a": "ALFA", "b": "BETA"}]}
+
+
+def test_socios_de_concorrentes_juntos_em_terceira_empresa(terceira):
+    v, = cp.terceira_empresa(terceira, terceira, _juntas())[("11111111", "22222222")]
+    assert (v["raiz"], v["desde"], v["certames_depois"]) == ("33333333", "20230713", 1)
+    assert "ANA" not in v["via"] and "13/07/2023" in v["via"]            # nome de pessoa não sai no achado
+    assert not v["entrada_sem_data"] and "não consta da fonte" in v["via"]
+    a, = cp.concorrentes_vinculados(_juntas(), {"pares": {("11111111", "22222222"): {"vinculos": [v]}}})
+    assert (a["ambos_perdem"], a["sem_vencedor_lido"]) == (0, 1)         # vencedora não lida ≠ as duas perderam
+
+
+@pytest.mark.parametrize("sql", [
+    "UPDATE estabelecimentos SET data_inicio_atividade = '20251001'",                        # aberta depois da disputa
+    "UPDATE socios_receita SET data_entrada = '20260101' WHERE cnpj_basico = '22222222'",    # sócio que entrou depois
+    "UPDATE socios_reverso SET qualif_cod = '10'",                                           # diretor de S.A. não é sócio
+    "UPDATE empresas SET razao_social = 'COOPERATIVA DE CRÉDITO X'",
+    "UPDATE socios_receita SET nome_norm = 'OUTRA PESSOA' WHERE cnpj_basico = '22222222'",   # CPF mascarado igual, nome diferente
+    "INSERT INTO socios_receita VALUES ('22222222', '2', '***111111**', 'ANA A', '20120112')",   # sócio direto: outro screen
+])
+def test_terceira_empresa_que_nao_liga(terceira, sql):
+    terceira.execute(sql)
+    assert cp.terceira_empresa(terceira, terceira, _juntas()) == {}
+
+
+def test_certames_do_estado_vem_da_tela_e_exigem_data():
+    r = {"sessao_em": "2025-06-16", "vencedor_cnpj": "11111111000111", "participantes": [
+        {"cnpj": "11111111000111", "nome": "ALFA LTDA", "caiu": False}, {"cnpj": "22222222000122", "nome": "BETA LTDA", "caiu": True}]}
+
+    class PG:
+        def execute(self, *_):
+            return self
+
+        def fetchall(self):
+            return [("1", "c1", r), ("2", "c2", {**r, "sessao_em": None})]
+    cs, ids = cp.certames_estado(PG())
+    assert len(cs) == 1 and len(cs[0]["vencedores"]) == 1 and {v["raiz"] for v in ids.values()} == {"11111111", "22222222"}
+    assert list(cp.pares_que_concorreram(cs, ids, exige_vencedor=False)) == [("11111111", "22222222")]
+
+
+def test_entrada_de_socio_sem_data_sai_declarada(terceira):
+    terceira.execute("UPDATE socios_receita SET data_entrada = '' WHERE cnpj_basico = '22222222'")
+    v, = cp.terceira_empresa(terceira, terceira, _juntas())[("11111111", "22222222")]
+    assert v["entrada_sem_data"] and "falta também" in v["via"]

@@ -509,11 +509,82 @@ def vinculos(estab: sqlite3.Connection, pares: list[tuple[str, str]]) -> dict:
     return {"pares": out, "medida_contato": ct["medida"]}
 
 
-def pares_que_concorreram(certames: list[dict], ids: dict[str, dict]) -> dict[tuple, list[dict]]:
-    """Par de RAÍZES distintas (ambas resolvidas) → certames em que as duas disputaram (≤ 40 participantes)."""
+def certames_estado(pg) -> tuple[list[dict], dict[str, dict]]:
+    """Certames do ESTADO lidos na tela do SIGA que está nos autos (`editais/julgamento_sei`), no formato de `certames_tcerj`, e o CNPJ
+    de cada nome. Só entra quem a tela mostrou com CNPJ (piso). Sem a data da sessão, o certame fica fora: a anterioridade do elo é o achado."""
+    out, ids = [], {}
+    for proc, cert, r in pg.execute("SELECT processo, certame, resultado FROM julgamento_sei WHERE jsonb_typeof(resultado) = 'object' "
+                                    "AND jsonb_array_length(coalesce(resultado->'participantes', '[]')) > 1 ORDER BY processo").fetchall():
+        if not r.get("sessao_em"):
+            continue
+        nomes, venc = {}, set()
+        for p in r["participantes"]:
+            n = normalizar_nome(p["nome"] or "") or p["cnpj"]
+            nomes[n] = p["nome"] or p["cnpj"]
+            ids[n] = {"raiz": p["cnpj"][:8], "via": "tela do SIGA"}
+            if p["cnpj"] == r.get("vencedor_cnpj"):
+                venc.add(n)
+        out.append({"chave": f"ESTADO|{proc}", "ente": "ESTADO DO RIO DE JANEIRO", "ano": int(r["sessao_em"][:4]), "processo": proc,
+                    "certame": cert, "tipologia": "", "modalidade": "", "objeto": "", "data": r["sessao_em"], "valor_homologacao": None,
+                    "vencedores": venc, "participantes": set(nomes), "perdedores": set(nomes) - venc, "consorcio": set(), "nomes": nomes})
+    return out, ids
+
+
+# administrador, sócio, sócio-gerente, sócio incapaz, sócio menor, sócio-administrador; diretor de S.A. não é sócio (Itaú × Santander na CETIP)
+_SOCIO = ("05", "22", "28", "29", "30", "49")
+MAX_SOCIOS_TERCEIRA = 10            # clube, cooperativa e associação reúnem concorrentes sem os ligar
+_RX_COLETIVA = re.compile(r"COOPERATIVA|ASSOCIA|CONDOMINIO|SINDICATO|CLUBE", re.I)
+
+
+def terceira_empresa(con: sqlite3.Connection, estab: sqlite3.Connection, juntos: dict[tuple, list[dict]]) -> dict[tuple, list[dict]]:
+    """Concorrentes cujos sócios ou administradores (pessoas diferentes) estão juntos numa terceira empresa, aberta ANTES da disputa.
+    30/12/2026: OMEGA × NOVA ORIENTE (V&S Empreendimentos SPE, 13/07/2023) disputaram duas obras da Secretaria das Cidades em 2025 e
+    nenhum screen via: não há sócio, telefone nem sala em comum. Medido nos municípios: 24 de 286.057 pares. Elo não é fraude; diz onde ler a ata.
+    Sócio comum direto fica com `screen_coparticipacao_relacionados`; o elo usa o CPF mascarado E o nome."""
+    raizes = {r for par in juntos for r in par}
+    socios: dict[str, dict] = defaultdict(dict)
+    for r, doc, nome, entrada in con.execute("SELECT cnpj_basico, doc_socio, nome_norm, data_entrada FROM socios_receita WHERE ident = '2'"):
+        if r in raizes and doc and nome:
+            socios[r][(doc, nome)] = re.sub(r"\D", "", entrada or "")
+    membros: dict[str, set] = defaultdict(set)
+    for doc, nome, r, q in con.execute("SELECT doc_socio, nome_norm, cnpj_basico, qualif_cod FROM socios_reverso"):
+        if str(q or "").zfill(2) in _SOCIO:
+            membros[r].add((doc, nome))
+    alvo = {k for v in socios.values() for k in v}
+    de: dict[tuple, set] = defaultdict(set)
+    for r, m in membros.items():
+        if 2 <= len(m) <= MAX_SOCIOS_TERCEIRA:
+            for k in m & alvo:
+                de[k].add(r)
+    out: dict[tuple, list[dict]] = {}
+    for (a, b), lista in juntos.items():
+        if set(socios.get(a, ())) & set(socios.get(b, ())):
+            continue
+        for t in sorted({(w, x, y) for x in socios.get(a, ()) for y in socios.get(b, ()) for w in de[x] & de[y] if w not in (a, b)}):
+            w, x, y = t
+            aberta = (estab.execute("SELECT data_inicio_atividade FROM estabelecimentos WHERE cnpj_basico = ? AND matriz_filial = '1'",
+                                    (w,)).fetchone() or [""])[0] or ""
+            razao = (estab.execute("SELECT razao_social FROM empresas WHERE cnpj_basico = ?", (w,)).fetchone() or [""])[0] or ""
+            if not aberta or _RX_COLETIVA.search(_sem_acento(razao)):
+                continue
+            desde = max(aberta, socios[a][x], socios[b][y])     # a terceira aberta e os dois já sócios das concorrentes
+            sem = not socios[a][x] or not socios[b][y]           # a Receita não informou a entrada: anterioridade não provada
+            n = sum(1 for i in lista if desde < re.sub(r"\D", "", str(i["c"]["data"]))[:8])
+            if n and not any(v["raiz"] == w for v in out.get((a, b), ())):
+                out.setdefault((a, b), []).append({"tipo": "terceira_empresa", "raiz": w, "desde": desde, "certames_depois": n, "entrada_sem_data": sem, "via":
+                    f"sócios ou administradores das duas aparecem juntos na {razao or w} (raiz {w}, aberta em {aberta[6:8]}/{aberta[4:6]}/{aberta[:4]}); "
+                    f"{n} de {len(lista)} disputa(s) depois de {desde[6:8]}/{desde[4:6]}/{desde[:4]}. A data em que cada um entrou na "
+                    "terceira empresa não consta da fonte" + ("; falta também a de entrada na concorrente" if sem else "")})
+    return out
+
+
+def pares_que_concorreram(certames: list[dict], ids: dict[str, dict], *, exige_vencedor: bool = True,
+                          maximo: int = 0) -> dict[tuple, list[dict]]:
+    """Par de RAÍZES distintas (ambas resolvidas) → certames em que as duas disputaram (≤ 40 participantes, salvo `maximo`)."""
     out: dict[tuple, list[dict]] = defaultdict(list)
     for c in certames:
-        if len(c["participantes"]) < 2 or len(c["participantes"]) > MAX_PARTICIPANTES_PAR or not c["vencedores"]:
+        if len(c["participantes"]) < 2 or len(c["participantes"]) > (maximo or MAX_PARTICIPANTES_PAR) \
+                or (exige_vencedor and not c["vencedores"]):
             continue
         rs = sorted({(ids[n]["raiz"], n) for n in c["participantes"] if n in ids})
         for (ra, na), (rb, nb) in combinations(rs, 2):
@@ -522,7 +593,7 @@ def pares_que_concorreram(certames: list[dict], ids: dict[str, dict]) -> dict[tu
     return out
 
 
-_FORCA = {"socio_vigente": 3, "telefone": 2, "email": 2, "endereco": 1}
+_FORCA = {"socio_vigente": 3, "terceira_empresa": 2, "telefone": 2, "email": 2, "endereco": 1}
 
 
 def concorrentes_vinculados(juntos: dict[tuple, list[dict]], vin: dict) -> list[dict]:
@@ -543,12 +614,14 @@ def concorrentes_vinculados(juntos: dict[tuple, list[dict]], vin: dict) -> list[
         achados.append({
             "a": a, "b": b, "cnpj_raiz": {a: par[0], b: par[1]}, "certames_juntos": len(cs),
             "a_vence_b": a_vence, "b_vence_a": b_vence,
-            "ambos_vencem": sum(1 for c in cs if {a, b} <= c["vencedores"]),
-            "ambos_perdem": sum(1 for c in cs if not (c["vencedores"] & {a, b})),
+            "ambos_vencem": sum(1 for x in lista if {x["a"], x["b"]} <= x["c"]["vencedores"]),
+            # vencedora não lida nos autos (Estado) não é «as duas perderam»: fica contada à parte
+            "ambos_perdem": sum(1 for x in lista if x["c"]["vencedores"] and not x["c"]["vencedores"] & {x["a"], x["b"]}),
+            "sem_vencedor_lido": sum(1 for c in cs if not c["vencedores"]),
             "um_sempre_perde": (a_vence == 0) != (b_vence == 0) and max(a_vence, b_vence) == len(cs),
             "vinculos": v["vinculos"], "tipos_vinculo": tipos, "forca": max(_FORCA.get(t, 1) for t in tipos),
             "entes": sorted({c["ente"] for c in cs}),
-            "valor_homologado_aos_dois": _soma_vh([c for c in cs if c["vencedores"] & {a, b}]),
+            "valor_homologado_aos_dois": _soma_vh([x["c"] for x in lista if x["c"]["vencedores"] & {x["a"], x["b"]}]),
             "certames": [_resumo_certame(c) for c in sorted(cs, key=lambda c: c["data"])],
             "explicacoes_inocentes": ([{"tipo": "grupo_aparente", "detalhe": f"marca comum aparente '{g}': grupo "
                                         "econômico que disputa contra si mesmo — é o próprio indício (concorrência "
@@ -635,7 +708,7 @@ def _socio_vigente(con_db: str) -> dict[tuple, dict]:
 
 
 def levantar(con: sqlite3.Connection, estab: sqlite3.Connection | None, *, cache: Path | None = None,
-             estab_mtime: float = 0.0, db_path: str = "") -> dict:
+             estab_mtime: float = 0.0, db_path: str = "", estado: tuple[list[dict], dict[str, dict]] | None = None) -> dict:
     certames = certames_tcerj(con)
     r = analisar(certames)
     disputa = [c for c in certames if len(c["participantes"]) >= 2 and c["vencedores"]]
@@ -658,6 +731,9 @@ def levantar(con: sqlite3.Connection, estab: sqlite3.Connection | None, *, cache
     # o que a casa não resolveu: razão cortada em 50 caracteres (prefixo) e homônima com uma só no RJ
     ids.update(_ids_com_cache(estab, {n: v for n, v in nomes.items() if n not in ids}, cache, estab_mtime))
     juntos = pares_que_concorreram(disputa, ids)
+    # Estado: entra só na busca de ELO (o acaso por mercado precisa do universo do ente, que a tela do SIGA não dá)
+    for par, lista in (pares_que_concorreram(*estado, exige_vencedor=False, maximo=200) if estado else {}).items():
+        juntos[par] = juntos.get(par, []) + lista
     pares = {tuple(sorted((ids[a]["raiz"], ids[b]["raiz"]))) for a, b in _todos_os_pares(r) if a in ids and b in ids}
     vin = vinculos(estab, sorted(set(juntos) | pares))
     try:
@@ -669,15 +745,22 @@ def levantar(con: sqlite3.Connection, estab: sqlite3.Connection | None, *, cache
         if par in juntos:
             vin["pares"].setdefault(par, {"vinculos": []})["vinculos"].append(
                 {"tipo": "socio_vigente", "via": "sócio comum vigente na data: " + "; ".join(x["elos"])})
+    try:
+        ter, estado_ter = terceira_empresa(con, estab, juntos), "ok"
+    except sqlite3.OperationalError:
+        ter, estado_ter = {}, "INDISPONÍVEL (socios_receita/socios_reverso)"
+    for par, v in ter.items():
+        vin["pares"].setdefault(par, {"vinculos": []})["vinculos"].extend(v)
     viz = [a for a in concorrentes_vinculados(juntos, vin) if set(a["tipos_vinculo"]) - {"socio_vigente"}]
     r["vinculados"] = {
-        "achados": viz, "pares_resolvidos_que_concorreram": len(juntos),
+        "achados": viz, "pares_resolvidos_que_concorreram": len(juntos), "terceira_empresa": estado_ter,
+        "certames_do_estado": len(estado[0]) if estado else "INDISPONÍVEL (sem leitura das telas do SIGA)",
         "por_tipo": dict(Counter(t for a in viz for t in a["tipos_vinculo"])),
         "um_sempre_perde": sum(1 for a in viz if a["um_sempre_perde"]),
         "so_socio_vigente": {"estado": estado_soc, "pares": len(soc),
                              "onde": "tools/screen_coparticipacao_relacionados (rota de vínculos) — não repetido aqui"},
         "medida_contato": vin.get("medida_contato")}
-    ob = ob_estado(con, sorted({ids[x]["raiz"] for a in viz for x in (a["a"], a["b"])} |
+    ob = ob_estado(con, sorted({x for a in viz for x in a["cnpj_raiz"].values()} |
                                {r_ for p in pares for r_ in p}))
     for a in viz:
         a["ob_estado"] = {n: ob.get(a["cnpj_raiz"][n]) for n in (a["a"], a["b"])}
@@ -715,7 +798,13 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover
     con = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True, timeout=60)
     estab = sqlite3.connect(f"file:{a.estab}?mode=ro", uri=True) if Path(a.estab).exists() else None
     try:
-        r = levantar(con, estab, cache=CACHE_IDENTIDADE, db_path=a.db,
+        from compliance_agent.aplicacao.estagios.arvore import conectar
+        estado = certames_estado(conectar())
+    except Exception as e:  # noqa: BLE001 — sem o PG o município segue; a falta do Estado sai declarada no resultado
+        print(f"certames do Estado INDISPONÍVEIS: {type(e).__name__}")
+        estado = None
+    try:
+        r = levantar(con, estab, cache=CACHE_IDENTIDADE, db_path=a.db, estado=estado,
                      estab_mtime=Path(a.estab).stat().st_mtime if estab is not None else 0.0)
     finally:
         con.close()

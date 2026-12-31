@@ -3349,13 +3349,15 @@ detectores:
   conluio_participacao:
     modulo: compliance_agent/editais/conluio_participacao.py
     simbolo: levantar
-    afirma: Indício de conluio por participação em certame municipal (perdedor de cobertura, par inseparável, rodízio — contra o acaso do mercado e do nicho, Bonferroni) e concorrentes do mesmo certame com telefone, e-mail ou sala em comum — indício a verificar, nunca prova
+    afirma: Indício de conluio por participação em certame municipal (perdedor de cobertura, par inseparável, rodízio — contra o acaso do mercado e do nicho, Bonferroni) e concorrentes do mesmo certame (município ou Estado) com telefone, e-mail ou sala em comum, ou cujos sócios ou administradores estão juntos numa terceira empresa aberta antes da disputa — indício a verificar, nunca prova
     fonte:
     - tcerj_licitante
     - nome_cnpj_resolvido
     - empresas
     - estabelecimentos
     - socios_receita (via tools/screen_coparticipacao_relacionados)
+    - socios_reverso
+    - julgamento_sei
     - ob_orcamentaria_siafe
     grava: data/conluio/participacao.json (derivado conluio_participacao do despachante)
     consome: []
@@ -3375,6 +3377,8 @@ detectores:
       excluida_por: compliance_agent/editais/conluio_participacao.py:vinculos
     - hipotese: sócio que entrou depois do certame
       excluida_por: tools/screen_coparticipacao_relacionados.py:medir
+    - hipotese: diretores de S.A., cooperativa, clube ou terceira empresa aberta depois da disputa não ligam concorrentes
+      excluida_por: compliance_agent/editais/conluio_participacao.py:terceira_empresa
     - hipotese: grupo econômico aparente (marcado, não absolvido)
       excluida_por: null
     dominio: licitantes municipais declarados ao TCE-RJ (91 entes, 2024–2026), identificados por nome; CNPJ por nome_cnpj_resolvido + razão única/prefixo
