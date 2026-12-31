@@ -39,9 +39,8 @@ def _texto(v) -> str:
     return re.sub(r"\s+", " ", str(v or "")).strip()
 
 
-def dos_padroes(pasta: Path) -> tuple[list[tuple], set[str]]:
-    """(linhas, regras lidas). Só o `processo` do próprio achado: número citado na prova pode ser de outro caso."""
-    linhas, lidas = [], set()
+def ler_padroes(pasta: Path):
+    """(regra, arquivo lido) de cada resultado de `data/padroes`: leitor único do Lex e da perícia. O ilegível é dito e pulado."""
     for arq in sorted(pasta.glob("*.json")):
         if arq.name.startswith("_"):
             continue
@@ -50,9 +49,14 @@ def dos_padroes(pasta: Path) -> tuple[list[tuple], set[str]]:
         except (OSError, ValueError) as e:
             print(f"sinais_regras: {arq.name} ilegível, fica o publicado antes: {e}", file=sys.stderr)
             continue
-        if not isinstance(d, dict) or not isinstance(d.get("achados"), list):
-            continue
-        regra = str(d.get("id") or arq.stem)
+        if isinstance(d, dict) and isinstance(d.get("achados"), list):
+            yield str(d.get("id") or arq.stem), d
+
+
+def dos_padroes(pasta: Path) -> tuple[list[tuple], set[str]]:
+    """(linhas, regras lidas). Só o `processo` do próprio achado: número citado na prova pode ser de outro caso."""
+    linhas, lidas = [], set()
+    for regra, d in ler_padroes(pasta):
         lidas.add(regra)
         for a in d["achados"]:
             if not isinstance(a, dict):

@@ -434,16 +434,8 @@ def padroes_do_alvo(canons: set[str], cnpj: str) -> dict:
         out["motivo"] = "pasta data/padroes ausente"
         return out
     cnpj = re.sub(r"\D", "", cnpj or "")
-    for arq in sorted(raiz.glob("*.json")):
-        if arq.name.startswith("_") or arq.stat().st_size > 5_000_000:
-            continue
-        try:
-            d = json.loads(arq.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(d, dict):
-            continue
-        pid = str(d.get("id") or arq.stem)
+    from compliance_agent.sinais_regras import ler_padroes
+    for pid, d in ler_padroes(raiz):
         out["lidos"].append({"id": pid, "gerado_em": str(d.get("gerado_em") or "")[:10],
                              "n_achados": d.get("fatos_distintos") or len(d.get("achados") or [])})
         for a in d.get("achados") or []:
