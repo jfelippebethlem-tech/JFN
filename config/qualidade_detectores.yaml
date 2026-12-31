@@ -5682,6 +5682,47 @@ detectores:
     tier_motivo: n=4<30; amostra_nao_estratificada; ponto=25.0%>15%; ic95_sup=69.9%>25%; cobertura_desconhecida
     fp_ic95: [0.0456, 0.6994]
     manchete_efetiva: false
+  padrao.conta_da_parceria_para_a_propria_osc:
+    modulo: compliance_agent/padroes/conta_da_parceria_para_a_propria_osc.py
+    simbolo: varrer
+    afirma: "Dinheiro da parceria transferido para outra conta da própria entidade"
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/conta_da_parceria_para_a_propria_osc.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_conta_da_parceria_para_a_propria_osc.py::test_positivo_idj_manda_para_a_propria_conta
+    controle_negativo: tests/test_padrao_conta_da_parceria_para_a_propria_osc.py::test_negativo_poupanca_da_propria_parceria
+    hipoteses_inocentes:
+    - hipotese: "Reembolso, com nota, de despesa que a entidade adiantou"
+      excluida_por: null
+    - hipotese: "Provisão trabalhista em conta própria, prevista no plano de trabalho"
+      excluida_por: null
+    - hipotese: "Transferência errada, devolvida no mesmo dia"
+      excluida_por: null
+    - hipotese: "Aplicação na poupança da própria parceria («PARA CP»): excluída por código"
+      excluida_por: null
+    dominio: "parcerias com extrato do Bradesco legível nos autos"
+    fp_medida:
+      data: "2026-12-31"
+      amostra: "os 2 processos que acenderam na varredura do acervo da VM-1 (6 com extrato lido) e 1 controle, abertos no original"
+      taxa: "0 falsos em 2"
+      fonte_primaria: "extrato bancário nos autos (SEI)"
+      onde: "compliance_agent/padroes/conta_da_parceria_para_a_propria_osc.py"
+      n: 2
+      falsos: 0
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/conta_da_parceria_para_a_propria_osc.yaml
+    tier: 2
+    tier_motivo: n=2<30; amostra_nao_estratificada; ic95_sup=65.8%>25%; cobertura_desconhecida
+    fp_ic95: [0.0, 0.6576]
+    manchete_efetiva: false
   padrao.parceria_parcela_sem_prova_de_execucao:
     modulo: compliance_agent/padroes/parceria_parcela_sem_prova_de_execucao.py
     simbolo: varrer

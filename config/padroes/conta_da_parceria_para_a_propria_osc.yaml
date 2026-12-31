@@ -1,0 +1,23 @@
+id: conta_da_parceria_para_a_propria_osc
+nome: Dinheiro da parceria transferido para outra conta da própria entidade
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-300001/002302/2025
+  caso: SEEL × Instituto do Desporto e Juventude
+norma:
+  - Lei 13.019/2014, art. 51 (conta corrente específica da parceria)
+  - Lei 13.019/2014, art. 53 e §1º (pagamento por transferência identificada ao beneficiário final)
+  - Lei 13.019/2014, art. 73 (sanções)
+sinal: >
+  Saída da conta da parceria (transferência entre contas correntes, PIX ou TED no extrato do Bradesco) cujo favorecido é a entidade que recebeu a OB.
+  Forte: soma de R$ 500 mil ou de 10% do que entrou por OB. Médio: soma de R$ 10 mil ou mais. O que voltou à conta aparece na prova.
+explicacoes_inocentes:
+  - "Reembolso, com nota, de despesa que a entidade adiantou"
+  - "Provisão trabalhista em conta própria, prevista no plano de trabalho"
+  - "Transferência errada, devolvida no mesmo dia"
+  - "Aplicação na poupança da própria parceria («PARA CP»): excluída por código"
+controle_positivo: SEI-300001/002302/2025 (extratos 136539144, R$ 1.000.000,00 e R$ 400.000,00 em 30/12/2025)
+controle_negativo: SEI-300001/003004/2026 (extratos 135074354, só transferências para a poupança da parceria)
+nao_coberto:
+  - "Extratos do Banco do Brasil, da Caixa e de outros bancos"
+  - "Extrato só em imagem ou relação de pagamentos sem o favorecido"
