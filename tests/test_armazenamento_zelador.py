@@ -1210,13 +1210,16 @@ def test_recuperacao_copia_sumida_de_verdade_continua_falhando(amb):
 def test_hd2_de_4tb_e_destino_do_reobtivel_nos_tres_nos(monkeypatch):
     """Dono 4/12/2026: «coloquei um hd de 4tb externo no it campo. vá numerando os hds» + «jogue tudo o que puder pro
     hd de 4 tb». HD1 = `hd` (D:, 932 GB), HD2 = `hd2` (F:, 4 TB, alias para F:/JFN-Frio/porta). O HD2 vira o destino do
-    re-obtível onde existe (it-campo, VM-1, VM-2); o HD1 continua lido (o que já está lá não muda de lugar)."""
+    re-obtível onde existe (it-campo, VM-1, VM-2)."""
     monkeypatch.setenv("JFN_DESTINO_REOBTIVEL", "hd2")
     for no in ("itcampo", "vm1", "vm2", "vm3"):
         monkeypatch.setenv("JFN_MAQUINA", no)
         A.configurar()
         assert A.POLITICA["reobtivel"] == (("hd2",),) and A.DESTINOS["hd2"] == "hd2:frio"
-        assert "hd" not in A.DESTINOS and "hd" not in A.PREFERENCIA_DOWNLOAD   # HD1 aposentado em 05/12/2026
+        # HD1 religado em 30/12/2026 (dono: «Pode usar o hd1»): última opção da 2ª cópia, só pelas VMs. No Linux do it-campo o D: não é
+        # montado: gravar «no HD1» de lá encheria o C:
+        assert ("hd" in A.DESTINOS) == (no != "itcampo") and "hd" not in A.POLITICA["reobtivel"][0]
+        assert no == "itcampo" or A.POLITICA["insubstituivel"][1][-1] == "hd"
         assert A.INDICE_REMOTO["hd2"] == "hd2:indice"
     monkeypatch.setenv("JFN_MAQUINA", "vm9")
     with pytest.raises(ValueError):
