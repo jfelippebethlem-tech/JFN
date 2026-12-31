@@ -33,11 +33,11 @@ def test_atualizacao_instala_pacote_novo_e_so_reinicio_nao_atualiza(tmp_path, mo
 
 @pytest.fixture
 def maquina(tmp_path):
-    """HOME falso com uma sessão interativa viva (um `sleep` chamado claude) num tmux falso."""
+    """HOME falso com uma sessão interativa viva (um `bash` chamado claude) num tmux falso."""
     bin_ = tmp_path / "bin"
     bin_.mkdir()
-    shutil.copy("/bin/sleep", bin_ / "claude")
-    proc = subprocess.Popen([str(bin_ / "claude"), "60"])
+    shutil.copy("/bin/bash", bin_ / "claude")          # não o `sleep`: no Ubuntu novo ele é um programa só, que recusa outro nome
+    proc = subprocess.Popen([str(bin_ / "claude"), "-c", "read -t 60 < <(sleep 60); :"])
     (tmp_path / ".claude/sessions").mkdir(parents=True)
     (tmp_path / f".claude/sessions/{proc.pid}.json").write_text(json.dumps(
         {"pid": proc.pid, "sessionId": ID, "cwd": str(tmp_path), "kind": "interactive", "entrypoint": "cli",

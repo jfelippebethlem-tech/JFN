@@ -56,7 +56,8 @@ def _base():
         CREATE TABLE contratos_tcerj (fornecedor TEXT, cnpj TEXT);
         CREATE TABLE socios_fornecedor (razao TEXT, cnpj TEXT);
         CREATE TABLE empresas (razao_social TEXT, cnpj TEXT);
-        CREATE TABLE ob_orcamentaria_siafe (processo TEXT, credor TEXT, nome_credor TEXT);
+        CREATE TABLE ob_orcamentaria_siafe (processo TEXT, credor TEXT, nome_credor TEXT, status TEXT DEFAULT 'Contabilizado',
+            status_envio TEXT DEFAULT '', tipo_regularizacao TEXT DEFAULT '');
         CREATE TABLE doerj_tac (fornecedor TEXT, cnpj TEXT, valor REAL, processo TEXT);
         CREATE TABLE compras_diretas_tcerj (processo TEXT, fornecedor TEXT, valor REAL, ano_processo INT, afastamento TEXT, enquadramento_legal TEXT);
     """)
@@ -72,7 +73,7 @@ def test_cnpj_do_tac_so_com_prova_e_grafias_da_mesma_empresa_somam():
     tac = lambda nome, n, proc="": [(nome, None, 10.0, f"{proc}{i}") for i in range(n)]
     con.executemany("INSERT INTO doerj_tac VALUES (?,?,?,?)", tac("ALFA CLÍNICA MÉDICA LTDA", 2) + tac("Alfa Clinica Medica Ltda, inscrita no", 2)
                     + tac("AUTO SEG RASTREIO COMERCIO LTDA", 3) + tac("GÊMEA LTDA", 3) + tac("NOVA RAZAO LTDA", 4, "p") + tac("CEDEU LTDA", 4, "b"))
-    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?)", [(f"p{i}", "44444444000144", "ANTIGA DENOMINACAO SA") for i in range(4)]
+    con.executemany("INSERT INTO ob_orcamentaria_siafe (processo, credor, nome_credor) VALUES (?,?,?)", [(f"p{i}", "44444444000144", "ANTIGA DENOMINACAO SA") for i in range(4)]
                     + [(f"b{i}", "60746948000112", "Banco Bradesco S.a.") for i in range(4)])
     e = {x["fornecedor"]: x for x in empresas_dos_tacs(con, 3)}
     alfa = next(x for x in e.values() if x["cnpj"] == "11111111000111")

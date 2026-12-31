@@ -8,7 +8,8 @@ from tools import site_dados as S
 def _con():
     con = sqlite3.connect(":memory:")
     con.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob, ug_pagadora, data_emissao, status, status_envio, "
-                "tipo_regularizacao, credor, nome_credor, valor, exercicio)")
+                "tipo_regularizacao, credor, nome_credor, valor, exercicio, ug_emitente AS (ug_pagadora), "
+                "data_emissao_iso AS (substr(data_emissao,7,4)||'-'||substr(data_emissao,4,2)||'-'||substr(data_emissao,1,2)))")
     con.execute("CREATE TABLE orgao_esfera (cnpj, nome, esfera, poder, uf, natureza, via, prova)")
     ob = [("1", "294200", "10/11/2026", "Contabilizado", "", "", "11.222.333/0001-81", "EMPRESA REAL LTDA", 1000.0, 2026),
           ("2", "294200", "11/11/2026", "Contabilizado", "", "", "22.333.444/0001-81", "FUNDO MUNICIPAL DE SAUDE DE X", 9000.0, 2026),

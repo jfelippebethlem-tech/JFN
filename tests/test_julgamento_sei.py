@@ -61,7 +61,8 @@ class _PG:
         return self.linhas
 
 
-def test_ligar_grava_o_lido_e_retira_o_que_nao_se_confirma():
+def test_ligar_grava_o_lido_e_retira_o_que_nao_se_confirma(monkeypatch):
+    monkeypatch.setattr(J, "estado_dos_autos", lambda *_a: 0)          # lê mais três tabelas; tem o próprio teste
     con = _base()
     salvar_julgamento(con, "c9", {"licitantes": 75, "inabilitados": 14, "motivos": []}, processo_sei="SEI-260006/023436/2026")
     salvar_julgamento(con, "c8", {"licitantes": 3, "inabilitados": 1, "motivos": []})            # ata do PNCP, sem processo: fica
