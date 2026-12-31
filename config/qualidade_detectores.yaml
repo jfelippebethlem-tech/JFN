@@ -6040,6 +6040,45 @@ detectores:
     tier_motivo: amostra_nao_estratificada; cobertura_desconhecida
     fp_ic95: [0.0, 0.0803]
     manchete_efetiva: false
+  padrao.emergencia_para_data_marcada:
+    modulo: compliance_agent/padroes/emergencia_para_data_marcada.py
+    simbolo: varrer
+    afirma: "A dispensa por emergência foi motivada pela proximidade de festa de data conhecida"
+    fonte:
+    - data/sei_arquivo (justificativas, termos de referência, ofícios e atos)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/emergencia_para_data_marcada.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_emergencia_para_data_marcada.py::test_positivos_do_carnaval_e_do_reveillon
+    controle_negativo: tests/test_padrao_emergencia_para_data_marcada.py::test_negativos
+    hipoteses_inocentes:
+    - hipotese: "A urgência é equipamento parado antes do verão"
+      excluida_por: compliance_agent/padroes/emergencia_para_data_marcada.py
+    - hipotese: "A tarefa era de outro ente e só chegou ao órgão na véspera"
+      excluida_por: null
+    - hipotese: "A licitação aberta a tempo fracassou"
+      excluida_por: null
+    dominio: "processos com peça do pedido de texto legível"
+    fp_medida:
+      data: "2026-12-31"
+      amostra: "os 3 achados do acervo inteiro (27.264 processos com peça do pedido)"
+      taxa: "0 falso em 3; são 2 contratações da mesma empresa"
+      fonte_primaria: "documentos originais nos autos (SEI)"
+      onde: "compliance_agent/padroes/emergencia_para_data_marcada.py"
+      n: 3
+      falsos: 0
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    familia: carona_adesao_contratacao_direta
+    especificacao: config/padroes/emergencia_para_data_marcada.yaml
+    tier: 2
+    tier_motivo: n=3<30; amostra_nao_estratificada; ic95_sup=56.1%>25%; cobertura_desconhecida
+    fp_ic95: [0.0, 0.5615]
+    manchete_efetiva: false
   padrao.signatario_do_orgao_e_socio:
     modulo: compliance_agent/padroes/signatario_do_orgao_e_socio.py
     simbolo: varrer

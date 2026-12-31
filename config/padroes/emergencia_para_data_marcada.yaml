@@ -1,0 +1,19 @@
+id: emergencia_para_data_marcada
+nome: Dispensa por emergência para evento de data conhecida
+familia: carona_adesao_contratacao_direta
+origem:
+  processo: SEI-150002/000410/2025
+  caso: barra-br-segov-carnaval-2025-emergencia
+norma:
+  - "Lei 14.133/2021, art. 75, VIII e § 6º (emergência e apuração de quem lhe deu causa)"
+  - "Lei 14.133/2021, art. 12, VII (planejamento das contratações)"
+sinal: >
+  A peça que pede ou autoriza a dispensa emergencial diz, na mesma frase, que a proximidade do Carnaval, do Réveillon ou de outra festa de data conhecida não deixa tempo de licitar.
+explicacoes_inocentes:
+  - "A tarefa era de outro ente e só chegou ao órgão na véspera"
+  - "A licitação aberta a tempo fracassou"
+controle_positivo: "SEI-150002/000410/2025 (94315984) e SEI-420001/004392/2024 (90028839)"
+controle_negativo: "SEI-270121/000524/2021 (embarcação quebrada antes do verão)"
+nao_coberto:
+  - "Verão, eleições e ano letivo: a urgência ali costuma ser o equipamento parado ou o serviço"
+  - "Evento sem nome de festa conhecida e peça em imagem sem texto legível"
