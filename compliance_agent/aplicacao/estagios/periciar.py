@@ -854,6 +854,11 @@ PLANILHA_MIN_CHARS = 100_000
 _RX_PLANILHA = re.compile(r"PESQUISA|PRECO|PROPOSTA|ORCAMENTO|COTACAO|PLANILHA|MAPA|FOLHA|CONTRACHEQUE|HOLERITE")
 _RX_PLANILHA_FORA = re.compile(r"MEDICAO|FISCALIZACAO|ATEST|FATURA|FISCAL|LIQUIDACAO|EMPENHO|CONTRATO|ADITIVO|PARECER|"
                                r"NOTA TECNICA|TERMO DE REFER|ESTUDO TEC|EDITAL|RELATORIO|DESPACHO")
+# 31/12/2026 MEDIDO (3.575 laudos vigentes, 99 documentos): guia de FGTS, GFIP/SEFIP e comprovante de salário acima de 100 mil não têm
+# nenhum achado grave só neles; os 36 de grau 1 são quase todos o MESMO achado repetido a cada fatia, já visível na 1ª página. A relação
+# de pessoal é lida inteira por código (`pessoas_tac`). Anexo que junta certidões fica inteiro: ali havia achado no meio.
+_RX_PESSOAL = re.compile(r"\bFGTS\b|\bGFIP\b|\bSEFIP\b|COMPROVANTES? DE PAGAMENTO DE SALARIO|VALE[ -](?:TRANSPORTE|ALIMENTACAO|REFEICAO)")
+_RX_PESSOAL_FORA = re.compile(r"CERTID|CERTIFICAD|REGULARI|HABILITA|MEDICAO|FISCALIZACAO|ATEST|FATURA|NOTA FISCAL|LIQUIDACAO|EMPENHO|CONTRATO|PARECER|EDITAL|DESPACHO")
 
 
 def so_o_comeco(titulo: str, texto: str, alvo: int = ALVO_CHARS) -> int | None:
@@ -868,7 +873,8 @@ def corte_da_planilha(titulo: str, texto: str, alvo: int = ALVO_CHARS) -> int | 
     if len(texto) < PLANILHA_MIN_CHARS:
         return None
     t = unicodedata.normalize("NFKD", titulo or "").encode("ascii", "ignore").decode().upper()
-    if not _RX_PLANILHA.search(t) or _RX_PLANILHA_FORA.search(t):
+    pessoal = _RX_PESSOAL.search(t) and not _RX_PESSOAL_FORA.search(t)
+    if not pessoal and (not _RX_PLANILHA.search(t) or _RX_PLANILHA_FORA.search(t)):
         return None
     fim = texto.rfind("\n", 0, alvo)
     return fim if fim > alvo // 2 else alvo

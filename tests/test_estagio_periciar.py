@@ -1110,3 +1110,16 @@ def test_teto_de_pericias_do_dia_espera_o_dia_seguinte_do_rio(pg, monkeypatch):
     assert P.teto_do_dia(pg, agora) is None          # hoje no Rio: só «a» e «d» leram documento
     monkeypatch.setenv("JFN_PERICIA_POR_DIA", "2")
     assert P.teto_do_dia(pg, agora) == datetime(2027, 1, 1, 3, 5, tzinfo=timezone.utc)
+
+
+def test_guia_de_pessoal_enorme_vai_so_o_comeco_e_certidao_vai_inteira(monkeypatch):
+    """31/12/2026: em 99 guias e comprovantes de salário acima de 100 mil não havia grave; o mesmo achado voltava a cada fatia."""
+    monkeypatch.setenv(P.ENV_PLANILHA_INICIO, "1")
+    t = "x" * 150_000
+    for corta in ("Guia e Comprovante FGTS (138992826)", "Relatório GFIP/SEFIP (1)", "Anexo 04 COMPROVANTE DE PAGAMENTO DE SALÁRIO (143693700)",
+                  "Guia e comprovante Vale Transporte (13371730)"):
+        assert P.so_o_comeco(corta, t) == P.ALVO_CHARS, corta
+    for fica in ("Anexo Certidões e FGTS (137614516)", "Certificado de Regularidade do FGTS – CRF (1)", "Comprovante OB (1)", "Relatório de Fiscalização (1)",
+                 "Nota Fiscal e GFIP (1)"):
+        assert P.so_o_comeco(fica, t) is None, fica
+    assert P.so_o_comeco("Guia e Comprovante FGTS (1)", "x" * 99_999) is None
