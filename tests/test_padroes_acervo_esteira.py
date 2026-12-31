@@ -111,3 +111,17 @@ def test_textos_em_outro_disco_viram_atalho_e_a_busca_os_acha(tmp_path, monkeypa
     lig = arq / TAG / man["docs"][1]["texto"]
     assert lig.is_symlink() and PG.ler(arq / TAG, man, PG.docs(man)[1]) == "NOTA FISCAL valor R$ 1.234,56"
     assert PG.grep_candidatos("nota fiscal", so=[TAG]) == {TAG: [lig.name]}
+
+
+def test_texto_lido_em_outra_maquina_entra(tmp_path, capsys):
+    """31/12/2026: a planilha 74770162 (080002/002234/2024) fora lida só na VM-2, e a regra de cotações espelhadas não a via."""
+    args, texto, arq = _mundo(tmp_path)
+    fora = tmp_path / "texto_de_fora"
+    (fora / TAG).mkdir(parents=True)
+    (fora / TAG / f"sei_1000005.{SHA}.e4.json").write_text('{"chars": 4, "invalido": "", "paginas": [{"texto": "novo"}]}', encoding="utf-8")
+    (fora / "080001_000777_2026").mkdir()                                   # sem manifesto em lugar nenhum: contado, não inventado
+    args[1:2] = [str(texto), str(fora)]
+    assert E.main(args) == 0 and json.loads(capsys.readouterr().out)["sem_manifesto"] == 1
+    assert [d["i"] for d in json.loads((arq / TAG / "manifest.json").read_text())["docs"]] == [0, 1, 4]
+    rem = (RAIZ / "deploy/itcampo/replica/padroes_remoto.sh").read_text(encoding="utf-8")
+    assert rem.index("--compare-dest") < rem.index("-m tools.padroes_acervo_esteira") and rem.count("jfn-replica/texto_de_fora") == 3

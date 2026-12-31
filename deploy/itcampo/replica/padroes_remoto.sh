@@ -22,9 +22,15 @@ main() {
     timeout 600 nice -n 15 rsync -az --prune-empty-dirs --rsync-path="nice -n 19 ionice -c3 rsync" --include='integra_*/' \
         --include='integra_*/manifest.json' --exclude='*' "$no-ts:JFN-worker/data/sei_cache/" ~/jfn-replica/manifestos/$no/ \
         || echo "{\"ev\":\"manifestos_falhou\",\"no\":\"$no\"}"
+    # e o texto que só a outra máquina leu (31/12/2026: 194.292 documentos de 16.752 processos). Só o que falta aqui: --compare-dest
+    # pula o que o sei_texto daqui já tem, e o que veio antes fica na pasta. A 1ª vez são ~5 GB; se o tempo acabar, a próxima continua.
+    mkdir -p ~/jfn-replica/texto_de_fora
+    timeout 900 nice -n 15 ionice -c3 rsync -a --size-only --prune-empty-dirs --compare-dest="$B/data/sei_texto/" \
+        --rsync-path="nice -n 19 ionice -c3 rsync" --include='*/' --include='sei_*.e4.json' --include='sei_*.e5.json' --exclude='*' \
+        "$no-ts:JFN-worker/data/sei_texto/" ~/jfn-replica/texto_de_fora/ || echo "{\"ev\":\"textos_falhou\",\"no\":\"$no\"}"
   done
   # processo que só a esteira leu (texto do E4/E5 em ~/JFN-worker) entra na réplica por ligação física
-  ( cd "$C" && PYTHONPATH="$C" nice -n 15 ionice -c3 .venv/bin/python -m tools.padroes_acervo_esteira --texto "$B/data/sei_texto" \
+  ( cd "$C" && PYTHONPATH="$C" nice -n 15 ionice -c3 .venv/bin/python -m tools.padroes_acervo_esteira --texto "$B/data/sei_texto" ~/jfn-replica/texto_de_fora \
       --cache "$B/data/sei_cache" ~/jfn-replica/manifestos/vm2 ~/jfn-replica/manifestos/vm3 --arquivo "$R/sei_arquivo" --lista ~/jfn-replica/.da_esteira ) || echo '{"ev":"acervo_esteira_falhou"}'
   touch ~/jfn-replica/.marco_padroes
   local t0=$(date +%s) rc ids_arg=""
@@ -35,6 +41,11 @@ main() {
   # devolve à VM-1 só o que esta rodada gravou (os caches _* ficam na réplica)
   cd "$R/padroes" || return 1
   find . -maxdepth 1 -name '*.json' ! -name '_*' -newer ~/jfn-replica/.marco_padroes -printf '%f\n' > ~/jfn-replica/.devolver
+  # e o que o rodízio de reserva da VM-1 apagou: arquivo de lá com menos pastas lidas que o daqui, ainda dentro da semana. 31/12/2026:
+  # 11 regras estavam assim, com 482 achados a menos na VM-1 (cotacoes_diferenca_fixa: 13 de 96), e só voltariam no rodízio de cada uma
+  ssh -n -o BatchMode=yes vm1-ts 'cd JFN && .venv/bin/python -m tools.padroes_varrer --cobertura' 2>/dev/null \
+    | ( cd "$C" && PYTHONPATH="$C" .venv/bin/python -m tools.padroes_varrer --sobrepostos ) >> ~/jfn-replica/.devolver
+  sort -u -o ~/jfn-replica/.devolver ~/jfn-replica/.devolver
   local n; n=$(wc -l < ~/jfn-replica/.devolver)
   if [ "$n" -gt 0 ]; then
     rsync -a --files-from="$HOME/jfn-replica/.devolver" . vm1-ts:JFN/data/padroes/ || rc=1

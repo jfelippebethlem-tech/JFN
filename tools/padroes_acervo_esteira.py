@@ -7,7 +7,12 @@ já leem, um manifesto e `texto/NNN_titulo.e4.json.txt`, que é LIGAÇÃO FÍSIC
 decodifica): nenhum texto é copiado. Processo que a VM-1 arquivou fica como está. Documento lido por OCR leva
 `ocr_motor`, e o número dele que ainda não foi conferido rebaixa o achado (`padroes/_comum.travar_ocr_ia`).
 
-    python -m tools.padroes_acervo_esteira --texto ~/JFN-worker/data/sei_texto --cache ~/JFN-worker/data/sei_cache \\
+Cada máquina guarda só o texto que ela leu. 31/12/2026: 194.292 documentos de 16.752 processos estavam na VM-2 ou na VM-3 e não no
+it-campo; a planilha de cotações do 080002/002234/2024 (74770162), que acende `cotacoes_diferenca_fixa`, era um deles. `--texto`
+recebe também a cópia do que falta (`padroes_remoto.sh`).
+
+    python -m tools.padroes_acervo_esteira --texto ~/JFN-worker/data/sei_texto ~/jfn-replica/texto_de_fora \\
+        --cache ~/JFN-worker/data/sei_cache \\
         ~/jfn-replica/manifestos/vm2 ~/jfn-replica/manifestos/vm3 \\
         --arquivo ~/jfn-replica/data/sei_arquivo --lista ~/jfn-replica/.da_esteira
 """
@@ -35,10 +40,11 @@ def _serve(p: Path) -> bool:
     return bool(chars and int(chars[1])) and not (invalido and invalido[1])
 
 
-def laterais(pasta: Path) -> dict[str, Path]:
-    """{nº do documento: lateral que vale}: o do OCR (E5, que já traz o nativo junto) antes do nativo (E4); depois, o mais novo."""
+def laterais(*pastas: Path) -> dict[str, Path]:
+    """{nº do documento: lateral que vale}: o do OCR (E5, que já traz o nativo junto) antes do nativo (E4); depois, o mais novo.
+    Várias pastas = o mesmo processo lido em mais de uma máquina."""
     out: dict[str, tuple] = {}
-    for p in pasta.iterdir():
+    for p in (p for pasta in pastas if pasta.is_dir() for p in pasta.iterdir()):
         m = re.fullmatch(r"sei_(\d+)\.[0-9a-f]+\.e([45])\.json", p.name)
         if m and _serve(p):
             k = (m[2], p.stat().st_mtime, p)
@@ -59,12 +65,12 @@ def documentos(tag: str, caches: list[Path]) -> list[dict] | None:
     return max(achados, key=len, default=None)
 
 
-def montar(tag: str, texto: Path, caches: list[Path], destino: Path) -> int | None:
+def montar(tag: str, textos: list[Path], caches: list[Path], destino: Path) -> int | None:
     """Nº de documentos com texto do processo na réplica; None = sem manifesto da captura em nenhum dos caches."""
     docs = documentos(tag, caches)
     if docs is None:
         return None
-    lat, processo, novos = laterais(texto / tag), tag.replace("_", "/"), []
+    lat, processo, novos = laterais(*(t / tag for t in textos)), tag.replace("_", "/"), []
     for d in docs:
         nums, alheio = re.findall(r"\d{6,}", str(d.get("titulo") or "")), numero_do_contexto(d.get("contexto"))
         p = lat.get(nums[-1]) if nums else None
@@ -96,11 +102,11 @@ def montar(tag: str, texto: Path, caches: list[Path], destino: Path) -> int | No
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     for x in ("texto", "cache", "arquivo", "lista"):
-        ap.add_argument(f"--{x}", type=Path, required=True, nargs="+" if x == "cache" else None)
+        ap.add_argument(f"--{x}", type=Path, required=True, nargs="+" if x in ("cache", "texto") else None)
     a = ap.parse_args(argv)
     antes = set(a.lista.read_text(encoding="utf-8").split()) if a.lista.exists() else set()
     da_vm1 = {p.name for p in a.arquivo.iterdir()} - antes
-    alvos = sorted({p.name for p in a.texto.iterdir() if _TAG.fullmatch(p.name)} - da_vm1)
+    alvos = sorted({p.name for t in a.texto if t.is_dir() for p in t.iterdir() if _TAG.fullmatch(p.name)} - da_vm1)
     # a lista vai ANTES de montar: o que está nela o rsync da réplica não apaga (replica_sync.sh), e o que sai dela, sim
     a.lista.write_text("\n".join(alvos) + "\n", encoding="utf-8")
     n = [montar(t, a.texto, a.cache, a.arquivo) for t in alvos]

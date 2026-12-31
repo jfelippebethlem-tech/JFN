@@ -48,6 +48,29 @@ def pastas_locais() -> int:
         return 0
 
 
+def pastas_lidas(d: dict) -> int:
+    """De quantas pastas do acervo saiu este resultado."""
+    cob, funil = d.get("cobertura"), d.get("funil")
+    return max(d.get("acervo_pastas") or 0, (cob.get("pastas") or 0) if isinstance(cob, dict) else 0,
+               (funil.get("processos") or 0) if isinstance(funil, dict) else 0)
+
+
+def cobertura() -> dict[str, int]:
+    """{regra: pastas lidas} dos resultados deste nó; o ilegível fica de fora."""
+    out = {}
+    for i in ids():
+        try:
+            out[i] = pastas_lidas(json.loads((SAIDA / f"{i}.json").read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def sobrepostos(la: dict[str, int]) -> list[str]:
+    """Regras cujo resultado no outro nó (`la`) saiu de um acervo bem menor que o daqui, com o daqui ainda dentro da semana."""
+    return [i for i, n in cobertura().items() if i in la and n > 1.2 * la[i] and time.time() - ultima(i)[0] <= VALE_DO_MAIOR_S]
+
+
 def de_acervo_maior(i: str, aqui: int) -> bool:
     """A saída que está lá veio, há menos de 7 dias, de um acervo bem maior que o deste nó? 31/12/2026: a varredura do it-campo (34.953
     pastas) achou a nota 402 paga duas vezes (SEI-300001/003854/2026) e, 80 min depois, o rodízio de reserva da VM-1 (16.594) gravou zero."""
@@ -57,10 +80,7 @@ def de_acervo_maior(i: str, aqui: int) -> bool:
         velha = time.time() - f.stat().st_mtime > VALE_DO_MAIOR_S
     except (OSError, ValueError):
         return False
-    cob, funil = d.get("cobertura"), d.get("funil")
-    la = max(d.get("acervo_pastas") or 0, (cob.get("pastas") or 0) if isinstance(cob, dict) else 0,
-             (funil.get("processos") or 0) if isinstance(funil, dict) else 0)
-    return not velha and la > 1.2 * aqui
+    return not velha and pastas_lidas(d) > 1.2 * aqui
 
 
 def rodizio(orcamento_s: float, todos: list[str] | None = None) -> list[str]:
@@ -181,7 +201,15 @@ def main(argv=None) -> int:
     ap.add_argument("--limite", type=int)
     ap.add_argument("--orcamento-s", type=float, help="rodízio: saída mais velha primeiro, até gastar o orçamento")
     ap.add_argument("--paralelo", type=int, default=1, help="N detectores ao mesmo tempo, um processo cada")
+    ap.add_argument("--cobertura", action="store_true", help="JSON {regra: pastas lidas} dos resultados deste nó")
+    ap.add_argument("--sobrepostos", action="store_true", help="lê o --cobertura do outro nó e lista os .json daqui que devem ir para lá")
     a = ap.parse_args(argv)
+    if a.cobertura:
+        print(json.dumps(cobertura()))
+        return 0
+    if a.sobrepostos:
+        print("".join(f"{i}.json\n" for i in sobrepostos(json.loads(sys.stdin.read() or "{}"))), end="")
+        return 0
     paralelo = a.paralelo > 1
     lista = a.id or (rodizio(a.orcamento_s) if a.orcamento_s and not paralelo else ids())
     if paralelo and len(lista) > 1:

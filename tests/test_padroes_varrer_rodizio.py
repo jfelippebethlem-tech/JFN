@@ -116,3 +116,20 @@ def test_rodizio_de_reserva_nao_apaga_o_achado_do_acervo_maior(tmp_path, monkeyp
         (tmp_path / f"{nome}.json").write_text(json.dumps(d))
         os.utime(tmp_path / f"{nome}.json", (agora - idade * 86400,) * 2)
     assert PV.rodizio(100, ["do_itcampo", "do_itcampo_velho", "daqui", "nunca"]) == ["nunca", "do_itcampo_velho", "daqui"]
+
+
+def test_it_campo_devolve_o_que_o_rodizio_de_reserva_apagou(tmp_path, monkeypatch, capsys):
+    """31/12/2026: `cotacoes_diferenca_fixa` tinha 96 achados no it-campo e 13 na VM-1, que a rodou com metade das pastas."""
+    import io
+    import time
+    from pathlib import Path
+    monkeypatch.setattr(PV, "SAIDA", tmp_path)
+    monkeypatch.setattr(PV, "ids", lambda: ["apagado", "igual", "velho", "so_aqui", "nunca_rodou"])
+    for nome, dias in (("apagado", 2), ("igual", 2), ("velho", 8), ("so_aqui", 1)):
+        (tmp_path / f"{nome}.json").write_text(json.dumps({"cobertura": {"pastas": 34953}}))
+        os.utime(tmp_path / f"{nome}.json", (time.time() - dias * 86400,) * 2)
+    monkeypatch.setattr(PV.sys, "stdin", io.StringIO(json.dumps({"apagado": 16594, "igual": 34953, "velho": 16594})))
+    assert PV.main(["--sobrepostos"]) == 0 and capsys.readouterr().out == "apagado.json\n"
+    assert PV.main(["--cobertura"]) == 0 and json.loads(capsys.readouterr().out)["igual"] == 34953
+    remoto = (Path(PV.RAIZ) / "deploy/itcampo/replica/padroes_remoto.sh").read_text(encoding="utf-8")
+    assert remoto.index("--sobrepostos") < remoto.index("--files-from")
