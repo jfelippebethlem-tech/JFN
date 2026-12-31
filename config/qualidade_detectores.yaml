@@ -5844,6 +5844,47 @@ detectores:
     tier_motivo: n=4<30; amostra_nao_estratificada; ic95_sup=49.0%>25%; cobertura_desconhecida
     fp_ic95: [0.0, 0.4899]
     manchete_efetiva: false
+  padrao.aditivo_antes_do_parecer:
+    modulo: compliance_agent/padroes/aditivo_antes_do_parecer.py
+    simbolo: varrer
+    afirma: "Termo aditivo assinado pela empresa e pela autoridade antes do parecer jurídico"
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/aditivo_antes_do_parecer.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_aditivo_antes_do_parecer.py::test_positivo_inea_rtc_treze_dias_antes
+    controle_negativo: tests/test_padrao_aditivo_antes_do_parecer.py::test_negativo_minuta_e_termo_pre_assinado
+    hipoteses_inocentes:
+    - hipotese: "Parecer referencial ou minuta-padrão que dispensa o parecer do caso"
+      excluida_por: null
+    - hipotese: "Parecer anterior em outro processo ou ainda não capturado"
+      excluida_por: null
+    - hipotese: "Termo refeito e assinado de novo depois do parecer"
+      excluida_por: null
+    - hipotese: "Parecer sobre outro aditivo do mesmo contrato, sem ordinal escrito"
+      excluida_por: null
+    dominio: "processos com termo aditivo assinado eletronicamente pelos dois lados e parecer jurídico sobre aditivo, também assinado"
+    fp_medida:
+      data: "2026-12-31"
+      amostra: "os 4 processos que acenderam na última medida (276 comparáveis em 39.092 pastas do it-campo), abertos no original"
+      taxa: "2 falsos em 4 na última medida (parecer de apostila e de distrato), excluídos por código; restam 2. Antes, 24 termos que eram minuta assinada por quem redigiu ou parecer de outro aditivo"
+      fonte_primaria: "documentos originais nos autos (SEI)"
+      onde: "compliance_agent/padroes/aditivo_antes_do_parecer.py"
+      n: 4
+      falsos: 2
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    familia: aditivos_execucao_contratual
+    especificacao: config/padroes/aditivo_antes_do_parecer.yaml
+    tier: 2
+    tier_motivo: n=4<30; amostra_nao_estratificada; ponto=50.0%>15%; ic95_sup=85.0%>25%; cobertura_desconhecida
+    fp_ic95: [0.15, 0.85]
+    manchete_efetiva: false
   padrao.item_medido_acima_do_contratado:
     modulo: compliance_agent/padroes/item_medido_acima_do_contratado.py
     simbolo: varrer

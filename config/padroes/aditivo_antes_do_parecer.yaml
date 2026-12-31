@@ -1,0 +1,23 @@
+id: aditivo_antes_do_parecer
+nome: Termo aditivo assinado pela empresa e pela autoridade antes do parecer jurídico
+familia: aditivos_execucao_contratual
+origem:
+  processo: SEI-070002/008296/2022
+  caso: INEA × RTC Engenharia, 2º termo aditivo; FUNARJ, SEI-180002/001293/2026
+norma:
+  - "Lei 14.133/2021, art. 53, caput e §4º (análise jurídica prévia, inclusive de termos aditivos)"
+  - "Lei 8.666/1993, art. 38, parágrafo único (contratos antigos)"
+  - "Lei 13.019/2014, art. 35, VI (parcerias)"
+sinal: >
+  No mesmo processo, o termo aditivo traz a assinatura eletrônica da empresa e de autoridade do órgão, todas anteriores à primeira assinatura do parecer jurídico sobre aditivo, e nenhum parecer jurídico sobre aditivo é anterior. Forte: mesmo ordinal nos dois, até 180 dias. Médio: ordinal não lido num dos dois, até 60 dias.
+explicacoes_inocentes:
+  - "Parecer referencial ou minuta-padrão que dispensa o parecer do caso"
+  - "Parecer anterior em outro processo ou ainda não capturado"
+  - "Termo refeito e assinado de novo depois do parecer"
+  - "Parecer sobre outro aditivo do mesmo contrato, sem ordinal escrito"
+controle_positivo: "SEI-070002/008296/2022 (80658361, 09/08/2024 × 81537222, 22/08/2024); SEI-180002/001293/2026 (145901102, 06/11/2026 × 147186788, 24/11/2026)"
+controle_negativo: "SEI-270131/000550/2023 (75774446, minuta só de quem redigiu); SEI-270131/000157/2022 (42143791, só a empresa assinou); SEI-120001/011839/2022 (106819509, parecer de apostila)"
+nao_coberto:
+  - "Termo assinado em papel e digitalizado"
+  - "Autoridade que assina com cargo não listado (gerente, coordenador)"
+  - "Processo em que falta o parecer: a ausência é INDISPONÍVEL, não achado"
