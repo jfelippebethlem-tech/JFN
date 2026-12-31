@@ -149,6 +149,26 @@ def test_com_o_aviso_da_sefaz_nem_a_janela_viva_e_tocada(sis):
     assert "não toquei" in asyncio.run(S.manter())["estado"] and sis.pg.url == "parada"
 
 
+def test_manter_sai_na_hora_se_outra_rotina_usa_a_janela(sis, monkeypatch):
+    """31/12/2026, 13h24: esperou a diária até o systemd matar, e a unidade ficou «falhou». Janela que não abre continua sendo erro."""
+    asyncio.run(_coleta())
+
+    async def morta(_pw):
+        raise TimeoutError("a janela permanente do SIAFE não respondeu em 30 s")
+    monkeypatch.setattr(S, "_janela_permanente", morta)
+    with pytest.raises(TimeoutError):
+        asyncio.run(S.manter())
+    pedidos = []
+
+    @asynccontextmanager
+    async def ocupada(**k):
+        pedidos.append(k["espera_max"])
+        raise TimeoutError("browser_lock_async: não adquiriu em 0s (1 vaga(s) ocupada(s))")
+        yield
+    monkeypatch.setattr(S, "browser_lock_async", ocupada)
+    assert asyncio.run(S.manter()) == {"ok": True, "estado": "em uso por outra rotina"} and pedidos == [0]
+
+
 def test_manter_nunca_faz_login_e_solta_a_ociosa(sis):
     import json
     assert asyncio.run(S.manter())["estado"] == "sem sessão aberta" and sis.ligacoes == 0

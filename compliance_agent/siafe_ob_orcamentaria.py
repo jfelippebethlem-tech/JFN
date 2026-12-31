@@ -1161,13 +1161,13 @@ class Sessao:
         self.ctx = self.pg = self._pilha = None
         self.logins = self.retomadas = 0
 
-    async def navegador(self):
+    async def navegador(self, espera_max: float = 900):
         from contextlib import AsyncExitStack
 
         from playwright.async_api import async_playwright
         if self.ctx is None:
             async with AsyncExitStack() as pilha:
-                await pilha.enter_async_context(browser_lock_async(nome="siafe", espera_max=900))
+                await pilha.enter_async_context(browser_lock_async(nome="siafe", espera_max=espera_max))
                 pw = await pilha.enter_async_context(async_playwright())
                 self.ctx, self.pg = await _janela_permanente(pw)
                 self._pilha = pilha.pop_all()
@@ -1225,7 +1225,12 @@ async def manter() -> dict:
     if time.time() - float(v.get("usada_em") or 0) > OCIOSA_H * 3600:
         return {"ok": True, "estado": f"sem uso há mais de {OCIOSA_H:g} h: deixo vencer"}
     async with sessao_unica() as s:
-        _, pg = await s.navegador()
+        try:
+            _, pg = await s.navegador(espera_max=0)
+        except TimeoutError as exc:          # 31/12/2026: esperava 15 min pela diária e o systemd matava aos 5; quem usa a janela já a mantém viva
+            if "browser_lock_async" not in str(exc):
+                raise
+            return {"ok": True, "estado": "em uso por outra rotina"}
         return {"ok": True, "estado": "viva" if await s.retomar(pg, v["exercicio"], usar=False) else "venceu", "exercicio": v["exercicio"]}
 
 
