@@ -452,6 +452,30 @@ def ja_na_base(tipo: str, ug: str, exercicio: int, db=None) -> int:
         con.close()
 
 
+def conhecidos(tipo: str, ug: str, exercicio: int, db=None) -> list[str]:
+    """Números que já se sabe que existem na (UG, exercício): os gravados e, na NL, os que as ordens bancárias citam. Só para decidir a divisão."""
+    con, out = sqlite3.connect(db or _DB, timeout=60), set()
+    consultas = [f"SELECT numero FROM {TIPOS[tipo]['tabela']} WHERE ug_emitente=? AND exercicio=?"]
+    if tipo == "NL":
+        consultas.append("SELECT DISTINCT nl FROM ob_orcamentaria_siafe WHERE ug_emitente=? AND exercicio=? AND nl <> ''")
+    try:
+        for q in consultas:
+            try:
+                out |= {str(r[0]) for r in con.execute(q, (str(ug), int(exercicio)))}
+            except sqlite3.OperationalError as e:
+                if "no such" not in str(e):
+                    raise
+    finally:
+        con.close()
+    return sorted(out)
+
+
+def sabe_que_enche(prefixo: str, feitas: set[str], numeros: list[str], plato: int = _PLATO) -> bool:
+    """A fatia vai bater no teto, e lê-la só serviria para descobrir isso. 31/12/2026: a retomada da 294200/2025 (21 mil notas) passou 34 min
+    rolando fatias-mãe de mil linhas cujas filhas já estavam prontas, sem gravar nenhuma."""
+    return any(f.startswith(prefixo) and f != prefixo for f in feitas) or sum(n.startswith(prefixo) for n in numeros) >= plato
+
+
 def nao_voltaram(vistos, achados: set[str], feitas: set[str]) -> list[str]:
     """Números vistos na leitura geral que nenhuma fatia trouxe (fora os das fatias já colhidas numa passada anterior).
     28/12/2026: 216500/2025 mostrou o teto de 100 linhas, as fatias voltaram vazias e saiu «ok, 0 contratos»."""
@@ -610,12 +634,16 @@ async def _colher_fatiado(pg, t: dict, exercicio: int, tipo: str, ate: str | Non
               t["inicio"](exercicio) if t.get("inicio") else [f"{base}{d}" for d in range(10)])
     achados: set[str] = set()
     work, fatias, total, capadas = inicio, {}, 0, []
+    ja_existem = conhecidos(tipo, ug_ckpt, exercicio) if ug_ckpt else []
     while work:
         if _passou(ate):               # para ENTRE fatias e sai pelo `finally` com logout: nunca no meio
             return {"ok": False, "etapa": "prazo", "ate": ate, "fatias": fatias, "ingeridas": total,
                     "faltam": len(work)}
         pref = work.pop(0)
         if pref in feitas:             # retomada: fatia folha já colhida numa passada anterior (UG gigante)
+            continue
+        if (direto := _subdividir(pref, _plato(tipo), len(base), _plato(tipo))) and sabe_que_enche(pref, feitas, ja_existem, _plato(tipo)):
+            work[:0] = direto
             continue
         await S._set_valor(pg, '[id*="table_rtfFilter:1"] input[type="text"]:visible', pref)
         await adf.wait(); await pg.wait_for_timeout(4000)

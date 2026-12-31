@@ -229,3 +229,48 @@ def test_dea_sem_controle_positivo_nao_vira_completa(tmp_path):
     r = {"ok": True, "colhidas": 56}
     assert N.fechar_cobertura("DEA", "045200", 2026, r, db=tmp_path / "c.db") is False
     assert r["sem_controle_positivo"] is True
+
+
+def test_fatia_que_se_sabe_cheia_e_dividida_sem_ler(tmp_path, monkeypatch):
+    """31/12/2026: a retomada relia por 34 min as fatias-mãe de mil linhas cujas filhas já estavam prontas."""
+    import asyncio
+    import json
+    import re
+
+    db = tmp_path / "c.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE ob_orcamentaria_siafe (ug_emitente TEXT, exercicio INTEGER, nl TEXT)")
+    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES ('294200', 2025, ?)", [(f"2025NL{n:05d}",) for n in range(950)] + [("",)])
+    con.commit()
+    k = N.conhecidos("NL", "294200", 2025, db=db)               # a tabela da NL ainda não existe: não quebra
+    assert len(k) == 950 and N.conhecidos("NE", "294200", 2025, db=db) == []
+    assert N.sabe_que_enche("2025NL00", set(), k) and not N.sabe_que_enche("2025NL000", set(), k) and not N.sabe_que_enche("2025NL1", set(), k)
+    assert N.sabe_que_enche("2025NL1", {"2025NL104"}, []) and not N.sabe_que_enche("2025NL104", {"2025NL104"}, [])
+
+    lidas = []
+
+    async def nada(*a, **kw):
+        return True
+
+    async def colher(pg, rx, tbl=None):
+        p = lidas[-1]
+        return ["Número"], [[f"{p}{n:0{11 - len(p)}d}"] for n in range(3)] if len(p) < 11 else []
+
+    async def valor(pg, sel, v):
+        lidas.append(v)
+
+    from compliance_agent import siafe_adf, siafe_ob_orcamentaria as S
+    pg = type("P", (), {"wait_for_timeout": nada})()
+    monkeypatch.setattr(siafe_adf, "AdfSync", lambda pg: type("A", (), {"wait": nada})())
+    for m, nome, f in ((S, "_esperar_linha_filtro", nada), (S, "_typeahead", nada), (S, "_set_valor", valor), (N, "_colher", colher)):
+        monkeypatch.setattr(m, nome, f)
+    monkeypatch.setattr(N, "ingerir", lambda *a, **kw: {"ingeridas": 3})
+    monkeypatch.setattr(N, "registrar_fatia", lambda *a, **kw: None)
+    monkeypatch.setattr(N, "_DB", db)
+    monkeypatch.setattr(N, "_REPO", tmp_path)
+    (tmp_path / "data" / "sei_cache").mkdir(parents=True)
+    (tmp_path / "data" / "sei_cache" / "siafe_doc_NL_294200_2025.json").write_text(json.dumps(["2025NL100"]))
+    t = {"re": re.compile(r"\b20\d\dNL\d{5}P?\b")}
+    r = asyncio.run(N._colher_fatiado(pg, t, 2025, "NL", ug_ckpt="294200"))
+    assert r["ok"] and not {"2025NL0", "2025NL00", "2025NL1", "2025NL10", "2025NL100"} & set(lidas)
+    assert {"2025NL000", "2025NL009", "2025NL01", "2025NL101", "2025NL11", "2025NL9"} <= set(lidas)
