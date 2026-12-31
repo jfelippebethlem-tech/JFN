@@ -40,6 +40,16 @@ def _serve(p: Path) -> bool:
     return bool(chars and int(chars[1])) and not (invalido and invalido[1])
 
 
+def _origem(p: Path) -> list:
+    """Quem fez o arquivo (códigos que o E4 grava, `forense/origem_arquivos`). O lateral do OCR não tem: vale o E4 dos mesmos bytes, ao lado."""
+    try:
+        with p.with_name(p.name.replace(".e5.json", ".e4.json")).open("rb") as f:
+            m = re.search(rb'"origem": (\[.*?\]), "pacote"|"origem": (\[.*?\]), "paginas"', f.read(65536))
+        return json.loads(m[1] or m[2]) if m else []
+    except (OSError, ValueError):
+        return []
+
+
 def laterais(*pastas: Path) -> dict[str, Path]:
     """{nº do documento: lateral que vale}: o do OCR (E5, que já traz o nativo junto) antes do nativo (E4); depois, o mais novo.
     Várias pastas = o mesmo processo lido em mais de uma máquina."""
@@ -77,7 +87,8 @@ def montar(tag: str, textos: list[Path], caches: list[Path], destino: Path) -> i
         if p and not (alheio and alheio != processo):
             i = int(d.get("i") or 0)
             nome = f"{_slug_arquivo(str(d['titulo']), i)[:-4]}.{p.name.split('.', 2)[2]}.txt"
-            novos.append(({"i": i, "titulo": d["titulo"], "texto": f"texto/{nome}",
+            origem = _origem(p)
+            novos.append(({"i": i, "titulo": d["titulo"], "texto": f"texto/{nome}", **({"origem": origem} if origem else {}),
                            **({"ocr_motor": "reserva (E5)"} if p.name.endswith(".e5.json") else {})}, p))
     if not novos:
         return 0

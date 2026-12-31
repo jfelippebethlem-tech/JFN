@@ -1,0 +1,23 @@
+id: concorrentes_mesma_autoria
+nome: A mesma pessoa assina, ou o mesmo usuário de computador fez, as propostas de duas empresas do mesmo processo
+familia: planejamento_pesquisa_precos
+origem:
+  processo: SEI-260007/015998/2025
+  caso: uerj-rjd-biofios-mesma-origem-de-proposta
+norma:
+  - "Lei 14.133/2021, art. 14, §1º, e art. 23"
+  - "Lei 12.529/2011, art. 36, §3º, I, d"
+  - "Código Penal, art. 337-F"
+sinal: >
+  Duas empresas com proposta, cotação ou habilitação própria no mesmo processo têm em comum o CPF de quem assina como representante (texto da peça ou certificado digital) ou o autor, quem salvou, a pasta do usuário ou a impressora de rede gravados no arquivo original. Forte: elo dentro do processo. Médio: autor visto em outro processo, nome de usuário de uma palavra só, ou empresas com a mesma marca no nome. A pessoa sai só como código.
+explicacoes_inocentes:
+  - "Mesmo procurador ou despachante para as duas"
+  - "Grupo econômico declarado, que pode existir, mas não vale por dois preços independentes"
+controle_positivo: "SEI-260007/013422/2025 (133553733 e 133554271: a mesma procuradora) e SEI-260006/003239/2026 (124659198 e 131437896: o mesmo autor gravado)"
+controle_negativo: "SEI-260007/002345/2026 (técnica contábil do balanço), SEI-330002/005882/2024 (fabricante que fornece à licitante), SEI-490001/001323/2024 (análise feita pelo órgão), SEI-080001/001322/2024 (e-mail impresso pelo servidor) e SEI-070002/000408/2023 (folhas misturadas no pacote)"
+nao_coberto:
+  - "Original que saiu do disco sem ter a origem lida: INDISPONÍVEL, não zero. Em 31/12/2026 só 1.294 das 41.638 peças tinham origem; as novas ganham no E4"
+  - "PDF digitalizado ou gerado pelo SEI, que não guarda quem escreveu"
+  - "Processo que a VM-1 arquivou: o manifesto dele não recebe a origem"
+  - "Mesmo autor em empresas que nunca aparecem no mesmo processo: 123 elos, só contados na cobertura"
+  - "Peça sem CNPJ, ou com vários, em que a dona não se define: perde BFM e Vasculine (SEI-080002/008173/2024)"

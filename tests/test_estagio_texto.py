@@ -148,9 +148,15 @@ def test_registro_e_rotina_inativa():
 def test_e4_grava_transformacao_versao_e_lateral_e_e_idempotente(pg, tmp_path):
     con, nome = pg
     pdf = pdf_de(tmp_path / "001.pdf", ["nativa", "escaneada"])
+    import pymupdf
+    with pymupdf.open(pdf) as d:
+        d.set_metadata({"author": "Fulano Inventado", "creator": "Microsoft Word"})
+        d.saveIncr()
     r, ok, _, _ = rodar_e4(nome, tmp_path, pdf)
     assert ok, r.efeito["conferencia"]
     assert r.efeito["escaneadas"] == [2] and r.efeito["perfil"] == T.MISTA
+    lat = json.loads(next((tmp_path / "texto" / "270006_000236_2026").glob("*.e4.json")).read_text(encoding="utf-8"))
+    assert [o[1] for o in lat["origem"]] == ["autor"] and "Fulano" not in json.dumps(lat["origem"])      # quem fez o arquivo, só em código
     tipos = [e["tipo"] for e in r.eventos]
     assert tipos == ["texto_novo", "pagina_escaneada"]                   # E8 e E5; não vai ao E7 antes do OCR
     r2, ok2, _, _ = rodar_e4(nome, tmp_path, pdf, ficha=2)

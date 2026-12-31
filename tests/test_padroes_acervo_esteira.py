@@ -134,3 +134,15 @@ def test_so_vem_de_fora_o_documento_que_falta_e_nao_a_outra_captura():
           "80000 080002_002234_2024/sei_2.bbbb.e4.json\n",       # aqui é só a casca
           "70000 080002_002234_2024/sei_74770162.cccc.e5.json\n", "530 080002_002234_2024/sei_4.bbbb.e4.json\n", "10 lixo\n"]
     assert faltam(aqui, la) == ["080002_002234_2024/sei_2.bbbb.e4.json", "080002_002234_2024/sei_74770162.cccc.e5.json"]
+
+
+def test_origem_do_arquivo_chega_ao_manifesto_dos_padroes(tmp_path, capsys):
+    """31/12/2026: o E4 grava quem fez o arquivo (em código); o documento lido por OCR usa o E4 ao lado."""
+    args, texto, arq = _mundo(tmp_path)
+    o = [["a [1].pdf", "autor", "ab12", 2, "D:2026"]]
+    for num in (1000001, 1000002):
+        p = texto / TAG / f"sei_{num}.{SHA}.e4.json"
+        p.write_text(json.dumps(json.loads(p.read_text(encoding="utf-8")) | {"origem": o}, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    assert E.main(args) == 0
+    docs = json.loads((arq / TAG / "manifest.json").read_text(encoding="utf-8"))["docs"]
+    assert [d.get("origem") for d in docs] == [o, o]
