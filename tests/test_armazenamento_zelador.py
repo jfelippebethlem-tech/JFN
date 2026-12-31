@@ -1062,10 +1062,10 @@ def test_hd_externo_so_existe_no_it_campo_e_vira_destino_do_reobtivel_la(monkeyp
     monkeypatch.setenv("JFN_MAQUINA", "itcampo")
     monkeypatch.setenv("JFN_DESTINO_REOBTIVEL", "hd2")
     A.configurar()
-    assert A.POLITICA["reobtivel"] == (("hd2",),) and A.DESTINOS["hd2"] == "hd2:frio" and "hd" not in A.DESTINOS
+    assert A.POLITICA["reobtivel"] == (("hd2",),) and A.DESTINOS["hd2"] == "hd2:frio"
     # insubstituível: Drive + a 2ª nuvem que couber; o HD só como ÚLTIMA opção da 2ª vaga (2/12: B2 e R2 cheios e o
     # rclone do it-campo sem outras nuvens — o índice não tinha 2º lugar e todo ciclo abortava no fim)
-    assert A.POLITICA["insubstituivel"][1][-1] == "hd2" and A.INDICE_REMOTO["hd2"] == "hd2:indice"
+    assert A.POLITICA["insubstituivel"][1][-2:] == ("hd2", "hd") and A.INDICE_REMOTO["hd2"] == "hd2:indice"
     for vm in ("vm1", "vm2", "vm3"):    # dono 3/12: «use o storage que tem no hd externo do it campo» — o MESMO hd:
         monkeypatch.setenv("JFN_MAQUINA", vm)
         A.configurar()
@@ -1216,11 +1216,13 @@ def test_hd2_de_4tb_e_destino_do_reobtivel_nos_tres_nos(monkeypatch):
         monkeypatch.setenv("JFN_MAQUINA", no)
         A.configurar()
         assert A.POLITICA["reobtivel"] == (("hd2",),) and A.DESTINOS["hd2"] == "hd2:frio"
-        # HD1 religado em 30/12/2026 (dono: «Pode usar o hd1»): última opção da 2ª cópia, só pelas VMs. No Linux do it-campo o D: não é
-        # montado: gravar «no HD1» de lá encheria o C:
-        assert ("hd" in A.DESTINOS) == (no != "itcampo") and "hd" not in A.POLITICA["reobtivel"][0]
-        assert no == "itcampo" or A.POLITICA["insubstituivel"][1][-1] == "hd"
+        # HD1 montado no Linux em 31/12/2026 (dono: «Monta o hd1 no linux junto com o hd2, pra pararem de disputar»): existe nos 4 nós
+        assert A.DESTINOS["hd"] == "hd:frio" and A.POLITICA["insubstituivel"][1][-1] == "hd"
         assert A.INDICE_REMOTO["hd2"] == "hd2:indice"
+        with monkeypatch.context() as m:        # ordem de produção: o novo grava no HD1, o HD2 serve a leitura do acervo
+            m.setenv("JFN_DESTINO_REOBTIVEL", "hd,hd2,gdrive")
+            A.configurar()
+            assert A.POLITICA["reobtivel"] == (("hd", "hd2", "gdrive"),)
     monkeypatch.setenv("JFN_MAQUINA", "vm9")
     with pytest.raises(ValueError):
         A.configurar()

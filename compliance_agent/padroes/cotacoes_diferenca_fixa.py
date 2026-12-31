@@ -24,6 +24,10 @@ LEITURA (27/12/2026, vault casos/aedha-residencia-inclusiva-cotacao-de-2023-como
 aviso porque o título era «Material de Limpeza» e o mapa errava os totais de uma coluna. Título ampliado e `unitarios_do_trio`: no
 acervo (42.459 documentos), 3 mapas novos, todos dessa entidade.
 
+RETA (31/12/2026, vault casos/fserj-tac-uma-pesquisa-para-16-pagamentos.md): em 080002/022451/2026 (140112172) a Mais Clean é a Tuise
+× 0,99964 + R$ 40,33 nos 49 cargos, com erro de 1 centavo. Nem soma fixa (a diferença vai de 34,22 a 38,34) nem proporção veem isso: é a
+mesma planilha com uma parcela em reais e um percentual trocados. Mesmos graus, com preços que variem ao menos 1,5 vez entre si.
+
 INOCENTES NÃO EXCLUÍDAS: planilha-modelo comum ou preço unitário já preenchido pelo órgão no anexo (080007/001203/2023), em que só
 uma parcela fixa muda por grupo; desconto linear sobre a tabela do termo de referência (laboratórios, 080002/010092/2024); a mesma
 empresa em duas datas. Mostra origem comum das planilhas, não quem copiou nem que a contratada soubesse.
@@ -133,6 +137,27 @@ def proporcional(linhas: list[list[float]]) -> dict | None:
     return melhor
 
 
+def reta(linhas: list[list[float]]) -> dict | None:
+    """O par de colunas em que um preço é o outro × fator + valor em reais, no centavo. Os extremos dão a reta; os demais a conferem."""
+    melhor = None
+    for a in range(len(linhas[0]) if linhas else 0):
+        for b in range(a + 1, len(linhas[0])):
+            pares = sorted({(round(x[a], 2), round(x[b], 2)) for x in linhas
+                            if min(x[a], x[b]) >= 20 and not (x[a].is_integer() or x[b].is_integer())})
+            if len(pares) < 8 or pares[-1][0] < 1.5 * pares[0][0]:
+                continue
+            for x0, y0 in pares[:3]:
+                for x1, y1 in pares[-3:]:
+                    if x1 < 1.5 * x0:
+                        continue
+                    f = (y1 - y0) / (x1 - x0)
+                    k = y0 - f * x0
+                    n = sum(abs(x * f + k - y) <= 0.0201 for x, y in pares)
+                    if f > 0 and abs(k) >= MIN_DIF and (melhor is None or n > melhor["repetidos"]):
+                        melhor = {"colunas": (a + 1, b + 1), "itens": len(pares), "repetidos": n, "fator": f, "parcela": k}
+    return melhor
+
+
 def escada(linhas: list[list[float]]) -> dict | None:
     """Menor, meio e maior preço da linha sempre nos mesmos degraus (menor, +5%, +8%), mesmo com a ordem das empresas trocada
     de uma meta para outra (SEI-300002/000486/2025). Só mapa de três propostas: a coluna «menor preço» repete uma delas."""
@@ -170,7 +195,7 @@ def espelhadas(texto: str) -> dict | None:
         return r
     if _INDICE.search(texto):
         return r
-    f = next((f for f in (proporcional(m), escada(m)) if f and graduar(f["itens"], f["repetidos"])), r)
+    f = next((f for f in (proporcional(m), escada(m), reta(m)) if f and graduar(f["itens"], f["repetidos"])), r)
     if f and "fator" in f and _LABORATORIO.search(texto) and tabela_comum(m, f["colunas"][0] - 1):
         f["tabela_comum"] = True
     return f
@@ -212,6 +237,9 @@ def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
         if "escada" in b:
             como = ("as três propostas guardam sempre os mesmos degraus sobre a menor (" + " e ".join(
                 f"+{100 * (d - 1):.1f}%".replace(".", ",") for d in b["escada"]) + f") em {b['repetidos']} de {b['itens']} itens")
+        elif "parcela" in b:
+            como = (f"pela mesma conta (× {b['fator']:.5f} e R$ {b['parcela']:+.2f})".replace(".", ",")
+                    + f", no centavo, em {b['repetidos']} de {b['itens']} itens")
         elif "fator" in b:
             como = f"pela mesma proporção (× {b['fator']:.4f})".replace(".", ",") + f" em {b['repetidos']} de {b['itens']} itens"
             if b.get("tabela_comum"):

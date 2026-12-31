@@ -11,7 +11,8 @@ norma:
 sinal: >
   Em um mesmo mapa de preços, duas colunas de preço unitário diferem pelo mesmo valor em reais em itens de preços diferentes,
   por blocos, ou pela mesma proporção (080007/021971/2023: Bravo = Avelar × 1,08 nos oito cargos),
-  ou as três propostas repetem os mesmos degraus sobre a menor, em qualquer ordem (300002/000486/2025: +5% e +8%). Forte: 8 ou mais itens e ao menos 80% com a diferença repetida. Médio: 6 ou mais itens e ao menos 60%.
+  ou as três propostas repetem os mesmos degraus sobre a menor, em qualquer ordem (300002/000486/2025: +5% e +8%),
+  ou um preço é sempre o outro × fator + parcela em reais, no centavo (080002/022451/2026: Mais Clean = Tuise × 0,99964 + R$ 40,33). Forte: 8 ou mais itens e ao menos 80% com a diferença repetida. Médio: 6 ou mais itens e ao menos 60%.
 explicacoes_inocentes:
   - "Planilha-modelo comum (a do edital), em que só uma parcela fixa muda por grupo de cargos"
   - "Preço unitário já preenchido pelo órgão no anexo enviado às empresas (080007/001203/2023)"

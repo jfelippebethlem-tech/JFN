@@ -5017,7 +5017,7 @@ detectores:
   padrao.cotacoes_diferenca_fixa:
     modulo: compliance_agent/padroes/cotacoes_diferenca_fixa.py
     simbolo: varrer
-    afirma: Duas cotações do mesmo mapa diferem pelo mesmo valor em reais, por blocos de itens
+    afirma: Duas cotações do mesmo mapa diferem pelo mesmo valor em reais, pela mesma proporção ou pela mesma conta (fator e parcela), item após item
     fonte:
     - data/sei_arquivo (mapa de preços e planilha comparativa)
     - compliance.db/ob_orcamentaria_siafe (credor e valor pago)

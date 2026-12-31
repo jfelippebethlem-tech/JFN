@@ -201,3 +201,27 @@ def test_total_errado_numa_coluna_nao_apaga_a_linha():
 def test_titulo_do_anexo_sem_a_palavra_mapa():
     for t in ("Material de Limpeza_merged_page-0001 (124072985)", "Orçamento ORCAMENTO MEDICAMENTOS MARÇO 2023 (124072571)"):
         assert P._TIT.search(t)
+
+
+# Fundação Saúde, 2026 (SEI-080002/022451/2026, planilha 140112172): IDESI, Prosaúde, Tuise e Mais Clean
+_TRIO_2026 = [(4276.25, 4714.75, 5532.98, 5571.32), (5612.68, 5695.33, 6573.73, 6611.70), (5992.80, 6496.71, 7679.39, 7716.95),
+              (7147.88, 7053.24, 8269.64, 8306.99), (7726.12, 7581.97, 8897.44, 8934.57), (7800.02, 8403.86, 9911.69, 9948.44),
+              (9594.75, 11269.61, 11008.81, 11045.17), (9600.02, 9555.04, 11250.92, 11287.19), (9890.55, 10609.62, 12485.83, 12521.66),
+              (11747.22, 11563.82, 13545.03, 13580.48), (12131.28, 11921.97, 13964.79, 14000.09), (14798.55, 12544.79, 16952.77, 16986.99)]
+
+
+def test_reta_mesma_planilha_com_percentual_e_parcela_trocados():
+    r = P.reta([list(x) for x in _TRIO_2026])
+    assert (r["colunas"], r["itens"], r["repetidos"]) == ((3, 4), 12, 12)
+    assert (round(r["fator"], 4), round(r["parcela"], 1)) == (0.9996, 40.3)
+    assert P.graduar(P.comparar([list(x) for x in _TRIO_2026])["itens"], P.comparar([list(x) for x in _TRIO_2026])["repetidos"]) is None
+
+
+def test_reta_nao_acende_entre_propostas_independentes():
+    r = P.reta([list(x[:3]) for x in _TRIO_2026])
+    assert r is None or P.graduar(r["itens"], r["repetidos"]) is None
+
+
+def test_reta_pede_precos_afastados():
+    perto = [[100.11 + i, round((100.11 + i) * 1.01 + 3.5, 2)] for i in range(10)]
+    assert P.reta(perto) is None
