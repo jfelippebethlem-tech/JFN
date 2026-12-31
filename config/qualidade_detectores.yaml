@@ -5933,15 +5933,6 @@ detectores:
     - empresas_min (razão social e natureza na Receita)
     - ob_orcamentaria_siafe (_ob_paga)
     grava: data/padroes/concorrentes_mesmo_contato.json (via tools/padroes_varrer.py)
-  padrao.cotantes_ligados:
-    modulo: compliance_agent/padroes/cotantes_ligados.py
-    simbolo: varrer
-    afirma: "Empresas que cotaram no mesmo processo têm sócio, sala, telefone ou e-mail em comum"
-    fonte:
-    - data/sei_arquivo (cotações e propostas nos autos)
-    - receita_estab.db e socios_receita (cadastro e sócios da Receita)
-    - ob_orcamentaria_siafe (_ob_paga)
-    grava: data/padroes/cotantes_ligados.json (via tools/padroes_varrer.py)
     consome:
     - compliance_agent/lex_fatos.py (padroes_do_alvo)
     - compliance_agent/lex_parecer.py
@@ -5967,6 +5958,29 @@ detectores:
       fonte_primaria: "documentos originais nos autos (SEI)"
       onde: "compliance_agent/padroes/concorrentes_mesmo_contato.py"
       n: 21
+      falsos: 0
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    familia: planejamento_pesquisa_precos
+    especificacao: config/padroes/concorrentes_mesmo_contato.yaml
+    tier: 2
+    tier_motivo: n=21<30; amostra_nao_estratificada; cobertura_desconhecida
+    fp_ic95: [0.0, 0.1546]
+    manchete_efetiva: false
+  padrao.cotantes_ligados:
+    modulo: compliance_agent/padroes/cotantes_ligados.py
+    simbolo: varrer
+    afirma: "Empresas que cotaram no mesmo processo têm sócio, sala, telefone ou e-mail em comum"
+    fonte:
+    - data/sei_arquivo (cotações e propostas nos autos)
+    - receita_estab.db e socios_receita (cadastro e sócios da Receita)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/cotantes_ligados.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
     controle_positivo: tests/test_padrao_cotantes_ligados.py::test_positivo_mundial_de_ginastica
     controle_negativo: tests/test_padrao_cotantes_ligados.py::test_caderno_de_um_proponente_e_preco_publico_nao_sao_cotacao
     hipoteses_inocentes:
@@ -5990,11 +6004,6 @@ detectores:
       estratificada: false
       cobertura: null
     estado: ativo
-    familia: planejamento_pesquisa_precos
-    especificacao: config/padroes/concorrentes_mesmo_contato.yaml
-    tier: 2
-    tier_motivo: n=21<30; amostra_nao_estratificada; cobertura_desconhecida
-    fp_ic95: [0.0, 0.1546]
     familia: carona_adesao_contratacao_direta
     especificacao: config/padroes/cotantes_ligados.yaml
     tier: 2
