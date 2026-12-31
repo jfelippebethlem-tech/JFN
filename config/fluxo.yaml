@@ -1730,6 +1730,8 @@ rotinas:
     descricao: Regras de código → perícia (o que data/padroes e achados.db acharam por processo vai ao PG que a perícia lê; sem IA)
     comando: ['{py}', -m, compliance_agent.sinais_regras, publicar]
     timeout_s: 900
+    prioridade: 12                  # 31/12/2026: leva segundos e ficou 3 h sem vaga atrás de rotina pesada
+    recursos: [cpu_leve]
     agenda:
     - {cron: 40 */3 * * *}
     origem: [nova-20261231]
