@@ -163,7 +163,8 @@ def _recontratadas(cs: list[dict], ts: list[dict], lidos: list[dict]) -> list[di
             if lido and lido["resultado"] == "explicado":
                 continue
             if lido:
-                iguais = [a for a in antes if a["sei_norm"] == lido["anterior"]] or iguais
+                # `lote`: um processo com vários contratos (a SEEDUC pôs os lotes 2, 3 e 4 no 030029/005720/2023); vale o do mesmo lote
+                iguais = [a for a in antes if a["sei_norm"] == lido["anterior"] and a["contratacao"] == lido.get("lote", a["contratacao"])] or iguais
             if not (iguais or possiveis):
                 continue
             extra = {"nivel": "forte" if iguais else "a_conferir", "prova": lido["nota"] if lido else ""}

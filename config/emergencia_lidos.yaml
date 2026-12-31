@@ -7,3 +7,11 @@
    nota: 'MASP na UPA Queimados: a dispensa 352/2023 (080007/016007/2023, contrato 518/2023) cobria as UPAs Queimados e Jacarepaguá, segundo o Diário, até 03/04/2024 (1º aditivo).'}
 - {sinal: recontratada, novo: '08000200128452024', anterior: '08000701600752023', resultado: confirmado, em: 2026-12-26,
    nota: 'MASP na UPA Jacarepaguá, terceira emergência seguida: 212/2023 (080007/002687/2023), 518/2023 (080007/016007/2023) e o lote 5 do 080002/001284/2024 (doc 68173972).'}
+- {sinal: recontratada, novo: '03000100837212024', anterior: '0300290057202023', lote: '2023006891', resultado: confirmado, em: 2026-12-31,
+   nota: 'Limpeza das escolas, lote 2: a proposta 54956226 (030029/005720/2023) dá R$ 10.490.351,52 para o lote 2, o valor do contrato 2023006891; o despacho 125965841 diz que o contrato 08/2024, item 1, de 17/06/2024, é o do lote 2.'}
+- {sinal: recontratada, novo: '03000100837222024', anterior: '0300290057202023', lote: '2023006893', resultado: confirmado, em: 2026-12-31,
+   nota: 'Limpeza das escolas, lote 3: a proposta 54956226 (030029/005720/2023) dá R$ 13.921.574,04 para o lote 3, o valor do contrato 2023006893; o despacho 125965841 diz que o contrato 09/2024, item 2, de 17/06/2024, é o do lote 3.'}
+- {sinal: recontratada, novo: '03000100837232024', anterior: '0300290057202023', lote: '2023006894', resultado: confirmado, em: 2026-12-31,
+   nota: 'Limpeza das escolas, lote 4: a proposta 54956226 (030029/005720/2023) dá R$ 12.881.668,80 para o lote 4, o valor do contrato 2023006894; o despacho 125965841 diz que o contrato 10/2024, item 3, de 17/06/2024, é o do lote 4.'}
+- {sinal: recontratada, novo: '0300010758412024', resultado: explicado, em: 2026-12-31,
+   nota: 'Limpeza das escolas, contrato 31/2024: são os lotes 1, 5 e 6 (despacho 125965841); os de junho de 2024, da mesma empresa, são os lotes 2, 3 e 4.'}

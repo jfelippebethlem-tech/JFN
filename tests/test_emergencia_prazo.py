@@ -144,3 +144,18 @@ def test_lote_de_objeto_que_lista_varias_unidades_fica_a_conferir():
                         (f"9{i}{j}/2024", OUTRA, f"SEI-080002/02{i}{ord(j)}/2024", f"Tem por objeto a indenização pela prestação de serviços de limpeza, para a UPA {upa}, no período de 01/01/2020 a 31/01/2020"))
     r, = M.apurar(con, lidos=[])["recontratada"]
     assert (r["nivel"], r["anterior"], r["anteriores_possiveis"]) == ("a_conferir", None, ["08000700892542023"])
+
+
+def test_lotes_da_seeduc_num_processo_so_ligam_cada_um_ao_seu():
+    """Agile × SEEDUC: 030029/005720/2023 traz os contratos dos lotes 2, 3 e 4, e o cadastro não diz o lote (proposta 54956226; despacho 125965841)."""
+    escola = "Contratação emergencial de limpeza em ambiente escolar de forma contínua nas unidades escolares com fornecimento de mão de obra"
+    novo = "Contratação em caráter emergencial de serviços de limpeza em ambiente escolar, com dedicação exclusiva de mão de obra e aplicativo mobile"
+    con = _con([("0300290057202023", ECO, escola, "2023-08-30", None, "2024-05-01", IV), ("0300290057202023", ECO, escola, "2023-08-30", None, "2024-05-01", IV),
+                ("03000100837222024", ECO, novo, "2024-06-14", "2024-06-17", "2025-06-16", VIII)])
+    con.execute("UPDATE contratos_siga SET valor_contrato = 2000 WHERE contratacao = 'n1'")
+    lido = {"sinal": "recontratada", "novo": "03000100837222024", "anterior": "0300290057202023", "lote": "n1", "resultado": "confirmado", "nota": "x"}
+    assert [x["nivel"] for x in M.apurar(con, lidos=[])["recontratada"]] in ([], ["a_conferir"])
+    r, = M.apurar(con, lidos=[lido])["recontratada"]
+    assert (r["nivel"], r["anterior_valor"]) == ("forte", 2000)
+    do_arquivo = {x["novo"]: x for x in __import__("yaml").safe_load(M.LIDOS.read_text(encoding="utf-8"))}
+    assert do_arquivo["03000100837222024"]["lote"] == "2023006893" and do_arquivo["0300010758412024"]["resultado"] == "explicado"
