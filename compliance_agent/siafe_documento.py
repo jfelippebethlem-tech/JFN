@@ -457,7 +457,7 @@ def conhecidos(tipo: str, ug: str, exercicio: int, db=None) -> list[str]:
     con, out = sqlite3.connect(db or _DB, timeout=60), set()
     consultas = [f"SELECT numero FROM {TIPOS[tipo]['tabela']} WHERE ug_emitente=? AND exercicio=?"]
     if tipo == "NL":
-        consultas.append("SELECT DISTINCT nl FROM ob_orcamentaria_siafe WHERE ug_emitente=? AND exercicio=? AND nl <> ''")
+        consultas.append("SELECT DISTINCT nl FROM ob_orcamentaria_siafe WHERE ug_emitente=? AND exercicio=? AND status='Contabilizado' AND nl <> ''")
     try:
         for q in consultas:
             try:

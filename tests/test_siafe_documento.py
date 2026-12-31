@@ -239,8 +239,8 @@ def test_fatia_que_se_sabe_cheia_e_dividida_sem_ler(tmp_path, monkeypatch):
 
     db = tmp_path / "c.db"
     con = sqlite3.connect(db)
-    con.execute("CREATE TABLE ob_orcamentaria_siafe (ug_emitente TEXT, exercicio INTEGER, nl TEXT)")
-    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES ('294200', 2025, ?)", [(f"2025NL{n:05d}",) for n in range(950)] + [("",)])
+    con.execute("CREATE TABLE ob_orcamentaria_siafe (ug_emitente TEXT, exercicio INTEGER, status TEXT, nl TEXT)")
+    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES ('294200', 2025, 'Contabilizado', ?)", [(f"2025NL{n:05d}",) for n in range(950)] + [("",)])
     con.commit()
     k = N.conhecidos("NL", "294200", 2025, db=db)               # a tabela da NL ainda não existe: não quebra
     assert len(k) == 950 and N.conhecidos("NE", "294200", 2025, db=db) == []
