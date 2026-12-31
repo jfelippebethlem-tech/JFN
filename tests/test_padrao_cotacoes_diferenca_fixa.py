@@ -237,3 +237,22 @@ def test_o_mesmo_mapa_em_varios_processos_e_um_indicio_so():
     assert len({z["fato"] for z in x}) == 3
     assert x[0]["mapa_em_processos"] == 2 and "2 processos, com R$ 1.000,50 em OBs localizadas (o primeiro é SEI-080002/000001/2024)" in x[1]["prova"]
     assert "mapa_em_processos" not in x[2] and "mesmo mapa" not in x[2]["prova"] + x[3]["prova"], "outros CNPJ ou outra conta = outro mapa"
+
+
+def test_negativo_parcela_mais_parcela_igual_ao_total():
+    """080002/001526/2024 (90066212): composição de custo de um proponente; a 2ª coluna é 2/3 da 1ª, e a 3ª é a soma das duas."""
+    linhas = [(round(b * 3, 2), round(b * 2, 2)) for b in (141.21, 98.17, 205.33, 77.71, 310.09, 164.57, 52.43, 88.89, 121.31)]
+    def mapa(terceira):
+        return " ".join(f"CARGO{'ABCDEFGHI'[i]} NOTURNO " + " ".join(f"R$ {C.fmt(v)} R$ {C.fmt(v * 7)}" for v in (a, b, terceira(a, b)))
+                        for i, (a, b) in enumerate(linhas))
+    from compliance_agent.padroes import _pagamento_comum as C
+    from compliance_agent.padroes import cotacoes_diferenca_fixa as M
+    assert M.espelhadas(mapa(lambda a, b: a * 1.137 + len(str(b))))        # com três preços, a mesma proporção acende
+    assert M.espelhadas(mapa(lambda a, b: a + b)) is None
+
+
+def test_negativo_medicao_so_no_titulo(monkeypatch):
+    from compliance_agent.padroes import cotacoes_diferenca_fixa as M
+    monkeypatch.setattr(M.C, "ler", lambda *a, **k: (_ for _ in ()).throw(AssertionError("planilha de medição não é lida")))
+    pasta = type("P", (), {"name": "490001_001056_2025"})()
+    assert M._do_processo(pasta, {}, [{"titulo": "Planilha - Medição de reajuste 25ª (105927976)"}]) == ([], {"mapas_comparaveis": 0})

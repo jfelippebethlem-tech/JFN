@@ -5041,7 +5041,7 @@ detectores:
     fp_medida:
       data: '2026-12-27'
       amostra: 'os 43 achados da rodada de 27/12 na réplica; 19 são o mesmo jogo de cotações da manutenção (2 planilhas lidas) e os outros 24 lidos um a um'
-      taxa: '5 falsos em 43 (4 laboratórios: tabela SUS × multiplicador, agora «fraco»; Jesban 024585/2026: só par dia/noite) e 3 indeterminados (015637/2026, 010092/2024, 270057/000581/2022)'
+      taxa: '5 falsos em 43 (4 laboratórios: tabela SUS × multiplicador, agora «fraco»; Jesban 024585/2026: só par dia/noite) e 3 indeterminados (015637/2026, 010092/2024, 270057/000581/2022). 31/12: 51 achados novos com o texto das três máquinas, 25 sorteados e abertos: 2 falsos, de 2 famílias, cortadas (17 dos 270)'
       fonte_primaria: 'mapa de preços nos autos (SEI), texto extraído'
       onde: '~/vault/aprendizados/fp-medida-item-acima-cotacoes-2026-12-27.md'
       n: 43

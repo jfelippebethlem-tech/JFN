@@ -31,6 +31,11 @@ mesma planilha com uma parcela em reais e um percentual trocados. Mesmos graus, 
 SÉRIE (31/12/2026): os 219 achados eram 107 mapas; um deles está em 29 processos. O achado diz em quantos processos o mapa está, e
 `fato` conta cada mapa uma vez.
 
+FALSOS CORTADOS (31/12/2026, com os textos das três máquinas: 270 achados, 117 fortes): 17 fortes eram
+falsos. 16 vinham da mesma pesquisa (080002/001526/2024, ex.: 90066212), que é a composição de custo de um proponente: as três colunas eram
+parcela, parcela e total (423,64 + 282,43 = 706,07). O outro é planilha de medição com a palavra só no título (490001/001056/2025, 105927976).
+O corte tirou esses 17 e não mudou nenhum dos outros 253.
+
 INOCENTES NÃO EXCLUÍDAS: planilha-modelo comum ou preço unitário já preenchido pelo órgão no anexo (080007/001203/2023), em que só
 uma parcela fixa muda por grupo; desconto linear sobre a tabela do termo de referência (laboratórios, 080002/010092/2024); a mesma
 empresa em duas datas. Mostra origem comum das planilhas, não quem copiou nem que a contratada soubesse.
@@ -100,7 +105,8 @@ def unitarios_do_trio(parte: str) -> list[float]:
 def matriz(texto: str) -> list[list[float]]:
     """Linhas de item com o mesmo número de colunas (o mais frequente): linha com coluna vazia desalinha e sai."""
     linhas = [u for parte in _CORTE.split(re.sub(r"\s+", " ", texto or ""))
-              if len(u := max(unitarios([_num(x) for x in _NUM.findall(parte)]), unitarios_do_trio(parte), key=len)) >= MIN_COLUNAS]
+              if len(u := max(unitarios([_num(x) for x in _NUM.findall(parte)]), unitarios_do_trio(parte), key=len)) >= MIN_COLUNAS
+              and abs(sum(u) - 2 * max(u)) > 0.02]                       # parcela + parcela = total é composição de custo, não três cotações
     if not linhas:
         return []
     n = Counter(map(len, linhas)).most_common(1)[0][0]
@@ -217,7 +223,7 @@ def grau(r: dict) -> str | None:
 def _do_processo(pasta, man, sel) -> tuple[list[dict], dict]:
     melhor, mapas = None, 0
     for d in sel:
-        t = C.ler(pasta, man, d)
+        t = "" if _MEDICAO.search(str(d.get("titulo") or "")) else C.ler(pasta, man, d)
         if (r := espelhadas(t)) is None:
             continue
         mapas += 1
