@@ -38,11 +38,37 @@ def ultima(i: str) -> tuple[float, float]:
     return f.stat().st_mtime, seg
 
 
+VALE_DO_MAIOR_S = 7 * 86400
+
+
+def pastas_locais() -> int:
+    try:
+        return sum(1 for _ in os.scandir(RAIZ / "data" / "sei_arquivo"))
+    except OSError:
+        return 0
+
+
+def de_acervo_maior(i: str, aqui: int) -> bool:
+    """A saída que está lá veio, há menos de 7 dias, de um acervo bem maior que o deste nó? 31/12/2026: a varredura do it-campo (34.953
+    pastas) achou a nota 402 paga duas vezes (SEI-300001/003854/2026) e, 80 min depois, o rodízio de reserva da VM-1 (16.594) gravou zero."""
+    f = SAIDA / f"{i}.json"
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+        velha = time.time() - f.stat().st_mtime > VALE_DO_MAIOR_S
+    except (OSError, ValueError):
+        return False
+    cob, funil = d.get("cobertura"), d.get("funil")
+    la = max(d.get("acervo_pastas") or 0, (cob.get("pastas") or 0) if isinstance(cob, dict) else 0,
+             (funil.get("processos") or 0) if isinstance(funil, dict) else 0)
+    return not velha and la > 1.2 * aqui
+
+
 def rodizio(orcamento_s: float, todos: list[str] | None = None) -> list[str]:
     """Detectores desta rodada (19/11/2026: os 25 juntos levam ~5,2 h — não cabem numa tarefa do despachante): o de saída
     mais velha (ou nunca rodado) primeiro; entra enquanto a duração da última vez couber no que sobra. O primeiro entra
-    sempre — senão um detector mais longo que o orçamento nunca rodaria."""
-    est = {i: ultima(i) for i in (todos if todos is not None else ids())}
+    sempre — senão um detector mais longo que o orçamento nunca rodaria. Fica de fora o que um acervo maior já varreu."""
+    aqui = pastas_locais()
+    est = {i: ultima(i) for i in (todos if todos is not None else ids()) if not de_acervo_maior(i, aqui)}
     escolha, resta = [], orcamento_s
     for i in sorted(est, key=lambda i: est[i][0]):
         if not escolha or est[i][1] <= resta:
@@ -84,6 +110,7 @@ def rodar(id_: str, limite: int | None = None) -> dict:
     t0 = time.time()
     r = mod.varrer(limite=limite)
     r["segundos"] = round(time.time() - t0, 1)
+    r["acervo_pastas"] = pastas_locais()
     r["fatos_distintos"] = marcar_repetidos([a for a in r.get("achados") or [] if isinstance(a, dict)])
     SAIDA.mkdir(parents=True, exist_ok=True)
     tmp = SAIDA / f"{id_}.json.tmp"

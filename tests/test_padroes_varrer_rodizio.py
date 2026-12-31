@@ -103,3 +103,16 @@ def test_falta_de_memoria_adia_com_aviso_em_vez_de_esperar_calado(tmp_path, monk
     assert PV.em_paralelo(["a", "b"], 2) == 2, "nada rodou: não é sucesso"
     out = capsys.readouterr().out
     assert '"adiados_por_memoria"' in out and '"a"' in out and '"b"' in out
+
+
+def test_rodizio_de_reserva_nao_apaga_o_achado_do_acervo_maior(tmp_path, monkeypatch):
+    """31/12/2026: o it-campo achou a nota paga duas vezes; o rodízio da VM-1, com metade das pastas, gravou zero por cima."""
+    import time
+    monkeypatch.setattr(PV, "SAIDA", tmp_path)
+    monkeypatch.setattr(PV, "pastas_locais", lambda: 16594)
+    agora = time.time()
+    for nome, d, idade in (("do_itcampo", {"cobertura": {"pastas": 34953}}, 1), ("do_itcampo_velho", {"acervo_pastas": 34953}, 8),
+                           ("daqui", {"funil": {"processos": 16594}, "cobertura": ["x"]}, 1)):
+        (tmp_path / f"{nome}.json").write_text(json.dumps(d))
+        os.utime(tmp_path / f"{nome}.json", (agora - idade * 86400,) * 2)
+    assert PV.rodizio(100, ["do_itcampo", "do_itcampo_velho", "daqui", "nunca"]) == ["nunca", "do_itcampo_velho", "daqui"]
