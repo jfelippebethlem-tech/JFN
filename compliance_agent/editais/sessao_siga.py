@@ -51,22 +51,29 @@ CALOU = "não respondeu ou não enviou"
 # caiu sem motivo escrito DEPOIS de outra proposta ser classificada no mesmo lote: o pregoeiro encerra o julgamento e as que sobraram caem
 # juntas, em segundos (PE 080002/008913/2024: 14 às 09h31min40s, 15 s depois da classificada). Ficou atrás, não foi eliminada do páreo
 PRETERIDA = "já havia proposta classificada"
+_RX_DECIDE = re.compile(r"desclassificad|inabilitad|reprovad|n[ãa]o (?:foi|foram|encaminh|apresent|envi|atend|cumpr)|(?:acima|superior) (?:do|ao)", re.I)
+_RX_OUTRA = re.compile(rf"solicit|convoc|\bpeço\b|\blembr|participantes|\?|\bLTDA\b|\bEIRELI\b|{_CNPJ}", re.I)      # fala dirigida a outra, ou que nomeia alguém
 _RX_CLASSIFICOU = re.compile(r"Proponente\s+.{3,190}?\s*Classificado para o (?:Lote|Item) (\d{1,3})", re.S)
 MOTIVOS = (
     ("pediu para sair", r"solicit\w+ (?:formalmente )?(?:a |sua )*(?:pr[óo]pria )?desclassifica|formalmente solicitou|desist|declin|pe(?:di\w*|ço) (?:a |nossa |minha )?desclassifica"),
-    ("garantia de proposta não anexada", r"n[ãa]o\s+(?:\w+\s+){0,3}?(?:anex|apresent|envi|junt)\w*\s+(?:\w+\s+){0,2}?garantias?\s+d[ea]s?\s+propostas?"),
+    ("garantia de proposta não anexada", r"n[ãa]o\s+(?:\w+\s+){0,3}?(?:anex|apresent|envi|junt)\w*\s+(?:\w+\s+){0,2}?garantias?\s+d[ea]s?\s+propostas?|"
+                                         r"aus[êe]ncia\s+d[ea]\s+garantia\s+d[ea]\s+proposta"),
     (CALOU, r"n[ãa]o\s+(?:\w+\s+){0,4}?(?:apresent|envi|respond|manifest|encaminh|anex|inser|renov|confirmarem)|aus[êe]ncia de (?:resposta|manifesta|envio)|"
                                     r"aus[êe]ncia de respostas?|(?:confirm|manifest)\w+ (?:\w+ )?anu[êe]ncia|renova\w+ (?:d?[aeo]s? )?(?:suas? )?propostas?|"
-                                    r"transcorr\w+ o prazo|dentro do prazo|deix\w+ de (?:apresent|envi|encaminh)"),
-    ("preço dito inexequível", r"inexequ|irris[óo]ri"),
-    ("preço acima do estimado", r"acima do (?:valor )?(?:estimad|m[áa]xim|refer)|superior ao (?:valor )?(?:estimad|m[áa]xim|refer)"),
+                                    r"transcorr\w+ o prazo|dentro do prazo|deix\w+ de (?:apresent|envi|encaminh)|quedou-se inerte|amostras? n[ãa]o fo(?:i|ram) entregues?|n[ãa]o foram entregues|"
+                                    r"n[ãa]o atendeu [àa] convoca"),
+    ("preço dito inexequível", r"inexequ|irris[óo]ri|inviabilidade de (?:sua )?execu"),
+    ("preço acima do estimado", r"acima do (?:valor )?(?:estimad|m[áa]xim|refer)|superior(?:es)? ao (?:valor )?(?:estimad|m[áa]xim|refer)"),
     ("amostra ou catálogo reprovado", r"amostra|cat[áa]logo|prova de conceito"),
     ("atestado ou capacidade técnica", r"atestad|capacidade t[ée]cnic|qualifica[çc][ãa]o t[ée]cnic|acervo"),
     ("balanço, índice ou patrimônio", r"balan[çc]o|[íi]ndice|patrim[ôo]nio|econ[ôo]mico|garantia de proposta|capital social"),
     ("planilha de custos", r"planilha|composi[çc][ãa]o de custo|encargo|sal[áa]rio|\bCCT\b|conven[çc][ãa]o coletiva"),
-    ("especificação do produto", r"especifica[çc]|n[ãa]o atende (?:ao|[àa]) (?:edital|termo|descri)|marca|modelo"),
+    ("especificação do produto", r"especifica[çc]|n[ãa]o atende (?:ao|[àa]|o determinado no) (?:edital|termo|descri)|marca|modelo"),
     ("certidão, declaração ou documento", r"certid|declara[çc]|documenta|habilita|cadastr|assinatur"),
     ("impedida ou punida", r"san[çc][ãa]o|impedid|suspens|inid[ôo]ne|rescis[ãa]o"),
+    ("decisão em recurso", r"decis[ãa]o (?:da autoridade|(?:sobre|de|do|no|em) recurso)"),
+    # a tela diz onde está o motivo, não qual é: quem quiser a razão abre o documento
+    ("motivo em documento à parte", r"raz[õo]es[^.]{0,40}\bdocumento|parecer t[ée]cnico|(?:despacho|doc\.?)[^.]{0,30}\d{8,9}"),
 )
 _RX_MOTIVOS = tuple((n, re.compile(p, re.I)) for n, p in MOTIVOS)
 
@@ -328,10 +335,20 @@ def _quedas(msgs: list[dict], lote: int | None) -> list[dict]:
                       and (x in dela or re.search(r"inabilit|desclassific", x["texto"], re.I))), None)
         falas = perto or ([longe] if longe else [])
         porque = (c[4] or "").strip() or " / ".join(x["texto"][:300] for x in falas)
-        if not motivo(porque):      # «por descumprimento do item 7.1.4»: a explicação ficou numa fala anterior, da mesma queda
+        if motivo(porque) in (None, "decisão em recurso", "motivo em documento à parte"):      # «por descumprimento do item 7.1.4»: a explicação ficou numa fala anterior, da mesma queda
             exp = next((x for x in reversed(antes) if (m["em"] - x["em"]).total_seconds() <= 300 and not (anterior and x["em"] <= anterior)
                         and re.search(r"preg|governo|agente|equipe", x["autor"], re.I) and motivo(x["texto"]) == CALOU), None)
             porque = f"{exp['texto'][:300]} / {porque}" if exp else porque
+        if not porque:      # o pregoeiro derruba e explica em seguida; só até a próxima queda, e sem citar a empresa a frase tem de ser decisão
+            for x in msgs[i + 1:]:
+                depois = (x["em"] - m["em"]).total_seconds()
+                if depois > 900 or _RX_CAIU.search(x["texto"]):
+                    break
+                cita = chave and (chave in _plano(x["texto"]) or (cnpj and c[2] in x["texto"]))
+                if re.search(r"preg|governo|agente|equipe", x["autor"], re.I) and _RX_DECIDE.search(x["texto"]) and motivo(x["texto"]) \
+                        and (cita or (depois <= 300 and not _RX_OUTRA.search(x["texto"]))):
+                    porque = x["texto"][:300]
+                    break
         pedido = next((x for x in dela if _RX_CONVOCA.search(x["texto"]) and x not in falas), None)
         antes_dela = next((x for x in reversed(msgs[:i]) if (k := _RX_CLASSIFICOU.search(x["texto"])) and k[1] == c[3]), None)
         preterida = not porque and antes_dela and (m["em"] - antes_dela["em"]).total_seconds() <= 900

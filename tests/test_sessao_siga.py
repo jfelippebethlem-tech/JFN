@@ -214,3 +214,21 @@ def test_quem_caiu_depois_de_outra_ser_classificada_nao_foi_eliminado():
     assert S._quedas([{**cai, "texto": cai["texto"].replace("BETA", "GAMA").replace("22.222", "33.333")}, cai], 1)[1]["motivo"] is None
     dito = d(31, 30, "A BETA SERVICOS LTDA fica desclassificada: não apresentou o atestado.", "Pregoeiro")
     assert S._quedas([ok, dito, cai], 1)[0]["motivo"] not in (None, S.PRETERIDA)
+
+
+def test_motivo_dito_logo_depois_da_queda():
+    """260006/008476/2026: a queda às 11h06 e, em seguida, «Amostras não foram entregues»."""
+    from datetime import datetime as D
+    d = lambda mi, s, t, a="Pregoeiro": {"em": D(2026, 5, 27, 11, mi, s), "autor": a, "texto": t, "doc": "1"}  # noqa: E731
+    cai = d(6, 0, "Proponente ALFA COMERCIO LTDA (11.111.111/0001-11) Desclassificado para o Item 1.", "Sistema")
+    outra = d(6, 20, "Proponente BETA SERVICOS LTDA (22.222.222/0001-22) Desclassificado para o Item 1.", "Sistema")
+    fala = d(6, 40, "Amostras não foram entregues")
+    assert S._quedas([cai, fala], 1)[0]["motivo"] == S.CALOU
+    assert [q["motivo"] for q in S._quedas([cai, outra, fala], 1)] == [None, S.CALOU]            # a fala vale para a última queda, não para as duas
+    convoca = d(6, 40, "Convoco a GAMA EQUIPAMENTOS LTDA a enviar a documentação não apresentada pela anterior.")
+    assert S._quedas([cai, convoca], 1)[0]["motivo"] is None                                      # fala dirigida a outra empresa
+    nomeia = d(14, 0, "A ALFA COMERCIO LTDA foi desclassificada por valor superior ao estimado.")
+    assert S._quedas([cai, nomeia], 1)[0]["motivo"] == "preço acima do estimado"
+    assert S._quedas([cai, {**nomeia, "autor": "GAMA EQUIPAMENTOS LTDA"}], 1)[0]["motivo"] is None    # concorrente falando não é decisão
+    aviso = d(6, 40, "Peço especial atenção na planilha de preços: não será aceito valor acima do valor do lance; propostas acima do estimado, não.")
+    assert S._quedas([cai, aviso], 1)[0]["motivo"] is None                                        # aviso geral não é motivo da queda
