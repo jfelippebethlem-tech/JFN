@@ -232,22 +232,6 @@ def _tfe_verificados() -> dict:
         return {}
 
 
-def _faltas_tfe(exercicio: int, db: Path = DB, dia: str | None = None) -> dict[str, int]:
-    """{DD/MM/AAAA: OBs do espelho TFE daquele dia ausentes do SIAFE (mesmo número E mesma UG)}."""
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    filtro, args = "", [str(exercicio)]
-    if dia:
-        filtro, args = " AND o.data_emissao = ?", args + ["-".join(reversed(dia.split("/")))]
-    try:
-        rows = con.execute(
-            "SELECT o.data_emissao, COUNT(*) FROM ordens_bancarias o WHERE o.categoria = 'tfe_ob' "
-            "AND o.exercicio = ?" + filtro + " AND NOT EXISTS (SELECT 1 FROM ob_orcamentaria_siafe s "
-            "WHERE s.numero_ob = o.numero_ob AND s.ug_emitente = o.ug_codigo) GROUP BY 1", args).fetchall()
-    finally:
-        con.close()
-    return {"/".join(reversed(d.split("-"))): n for d, n in rows if d}
-
-
 _FALTA = ("o.categoria = 'tfe_ob' AND o.exercicio = ? AND NOT EXISTS (SELECT 1 FROM ob_orcamentaria_siafe s "
           "WHERE s.numero_ob = o.numero_ob AND s.ug_emitente = o.ug_codigo)")
 
@@ -258,6 +242,15 @@ def _consulta(db: Path, sql: str, args: tuple) -> list[tuple]:
         return con.execute(sql, args).fetchall()
     finally:
         con.close()
+
+
+def _faltas_tfe(exercicio: int, db: Path = DB, dia: str | None = None) -> dict[str, int]:
+    """{DD/MM/AAAA: OBs do espelho TFE daquele dia ausentes do SIAFE (mesmo número E mesma UG)}."""
+    filtro, args = "", (str(exercicio),)
+    if dia:
+        filtro, args = " AND o.data_emissao = ?", (*args, "-".join(reversed(dia.split("/"))))
+    rows = _consulta(db, f"SELECT o.data_emissao, COUNT(*) FROM ordens_bancarias o WHERE {_FALTA}{filtro} GROUP BY 1", args)
+    return {"/".join(reversed(d.split("-"))): n for d, n in rows if d}
 
 
 def lacunas_ug(exercicio: int, db: Path = DB) -> list[tuple[str, int, float]]:
