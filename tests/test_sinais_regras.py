@@ -141,6 +141,21 @@ def test_achados_do_tac_que_so_iam_ao_painel_viram_sinal(tmp_path):
     assert "pago em 22/04/2026 (2026OB14839, R$ 28.872,26" in linhas[2][3]
 
 
+def test_irregularidade_de_tac_e_credor_sem_beneficiario_viram_sinal(tmp_path):
+    p, q = "080002/016793/2026", "080002/016999/2026"
+    termos = [{"processo": p, "numero": "1", "doe": "2026-07-06", "valor": 1291519.56}, {"processo": q, "numero": "2", "doe": "2026-07-07", "valor": None}]
+    base = {"empresa": "CLINICA X LTDA", "texto": "2 termos para o mesmo serviço.", "conferir": "Ver se cada termo cobre equipe diferente."}
+    (tmp_path / "tac_irregularidades.json").write_text(json.dumps({"gerado_em": "2026-12-31T02:48:00+00:00", "achados": [
+        {**base, "nivel": "a_conferir", "termos": termos}, {**base, "nivel": "forte", "termos": termos[:1]}]}))
+    (tmp_path / "credor_sem_beneficiario.json").write_text(json.dumps({"gerado_em": "2026-12-31T12:58:21", "indicios": [
+        {"processo": p, "valor": 200000.0, "ordens": 1, "de": "2026-04-10", "ate": "2026-04-10", "credores": ["Cardiologia"], "pecas_lidas": 14}]}))
+    linhas, lidas = SR.de_pessoas(tmp_path)
+    assert lidas == {"tac_irregularidade", "credor_sem_beneficiario"}
+    assert [(x[1], x[2]) for x in linhas] == [("tac_irregularidade", 1), ("tac_irregularidade", 1), ("tac_irregularidade", 3), ("credor_sem_beneficiario", 2)]
+    assert f"mesmo apontamento em {q}" in linhas[0][3] and "mesmo apontamento" not in linhas[2][3] and linhas[0][5] == "2026-12-31T02:48:00"
+    assert "R$ 200.000,00 em 1 ordem(ns)" in linhas[3][3]
+
+
 def test_fato_repetido_diz_onde_ja_foi_apontado(tmp_path):
     p, q = "SEI-080002/000001/2026", "SEI-080002/000002/2026"
     longo = "mapa doc 9: " + "x" * 900

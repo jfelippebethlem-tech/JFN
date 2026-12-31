@@ -172,6 +172,27 @@ def _diretor_na_escala(j: dict):
                 f"({p['doc_id']})"), "acumulação permitida em lei e em horário compatível; homônimo"
 
 
+def _tac_irregularidade(j: dict):
+    """O apontamento é do conjunto de termos: cada processo recebe o mesmo texto e a indicação dos outros."""
+    from compliance_agent.padroes._pagamento_comum import fmt
+    for x in j["achados"]:
+        por = {t["processo"]: t for t in x["termos"]}
+        for p, d in por.items():
+            outros = [q for q in por if q != p]
+            yield p, "tac_irregularidade", {"forte": 3, "medio": 2}.get(x["nivel"], 1), (
+                f"{x['texto']} Termo publicado em {_dia_br(d['doe'])}, R$ {fmt(d['valor'] or 0)}, {x['empresa']}"
+                + (f"; mesmo apontamento em {', '.join(outros[:4])}" + (f" e mais {len(outros) - 4}" if len(outros) > 4 else "") if outros else "")), x["conferir"]
+
+
+def _credor_sem_beneficiario(j: dict):
+    from compliance_agent.padroes._pagamento_comum import fmt
+    for x in j["indicios"]:
+        yield x["processo"], "credor_sem_beneficiario", 2, (
+            f"R$ {fmt(x['valor'])} em {x['ordens']} ordem(ns) bancária(s) de {_dia_br(x['de'])} a {_dia_br(x['ate'])}, com setor do próprio órgão como credor "
+            f"({x['credores'][0]}); nas {x['pecas_lidas']} peças lidas, nenhuma tem título de relação ou folha de quem recebeu"), (
+            "a relação pode estar fora dos autos ou em peça de outro título")
+
+
 def _dia_br(d: str | None) -> str:
     return "/".join(reversed(str(d)[:10].split("-"))) if d else "data não lida"
 
@@ -181,7 +202,9 @@ PERTO_MESES = 3
 # sócio, atesto de ex-empregado, médico da SES que assina pela clínica) contavam como «sem regra» com o achado já gravado.
 _PESSOAS = {"pessoas_tac.json": {"diretor_socio": _diretor_socio, "atesta_e_recebe": _atesta_e_recebe, "inss_socios": _inss_socios,
                                  "atesto_depois_da_ob": _atesto_depois, "atesto_sem_cargo": _atesto_sem_cargo, "diretor_na_escala": _diretor_na_escala},
-            "assina_pela_empresa.json": {"assina_pela_empresa": _assina_pela_empresa}}
+            "assina_pela_empresa.json": {"assina_pela_empresa": _assina_pela_empresa},
+            "tac_irregularidades.json": {"tac_irregularidade": _tac_irregularidade},
+            "credor_sem_beneficiario.json": {"credor_sem_beneficiario": _credor_sem_beneficiario}}
 
 
 def de_pessoas(pasta: Path) -> tuple[list[tuple], set[str]]:
@@ -190,7 +213,7 @@ def de_pessoas(pasta: Path) -> tuple[list[tuple], set[str]]:
     for nome, regras in _PESSOAS.items():
         try:
             j = json.loads((pasta / nome).read_text(encoding="utf-8"))
-            em = str(j.get("em") or "")[:19]
+            em = str(j.get("em") or j.get("gerado_em") or "")[:19]
             novas = {regra: [(_digitos(p), regra, f, _texto(r)[:600], _texto(i)[:300], em) for p, regra, f, r, i in ler(j)] for regra, ler in regras.items()}
         except (OSError, ValueError, KeyError, TypeError) as e:
             print(f"sinais_regras: {nome} ilegível, fica o publicado antes: {type(e).__name__} {e}", file=sys.stderr)
