@@ -1,0 +1,22 @@
+id: mesma_medicao_em_duas_unidades
+nome: Medição de manutenção com as mesmas linhas e quantidades em duas unidades
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-080002/019126/2024
+  caso: rc-construcoes-upas-mesma-medicao-em-duas-unidades
+norma:
+  - "Lei 4.320/1964, arts. 62 e 63 (liquidação pela prestação efetiva)"
+  - "Lei 14.133/2021, arts. 117 e 140"
+  - "Lei 8.666/1993, arts. 67 e 73 (contratos antigos)"
+sinal: >
+  No mesmo processo, duas planilhas de unidades diferentes com 10 linhas ou mais de mesma descrição e mesma quantidade, e ao menos 40% da menor; só linhas em que quantidade × preço confere com o total. Forte: 20 linhas, 60% e R$ 10 mil.
+explicacoes_inocentes:
+  - "Rotina mensal igual por contrato"
+  - "Planilha de estimativa, não de medição"
+  - "Unidade trocada no título ou no corpo da planilha"
+controle_positivo: "SEI-080002/019126/2024 (81845323, UPA Campo Grande I × 81845661, UPA Santa Cruz): 40 linhas iguais de 53"
+controle_negativo: "SEI-330001/000482/2024 (72851280 × 78947179, o mesmo hospital em duas versões) e SEI-070002/022924/2024 (o próprio órgão)"
+nao_coberto:
+  - "Unidades medidas em processos diferentes"
+  - "Planilha sem o nome da unidade no texto"
+  - "Repetição de um mês para o outro na mesma unidade"
