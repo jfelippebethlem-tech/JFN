@@ -255,3 +255,19 @@ def test_pericia_com_sinal_na_frente_e_sem_ob_atras(con, esquema_tmp):  # noqa: 
     assert PU.pericia_por_rendimento(con, {pago, fraco}, esquema_tmp) == 2
     assert [_pr(con, f"periciar:{p}") for p in (sinal, pago, sem, fraco, dono, antigo)] == [29, 33, 42, 40, 6, 33]
     assert PU.pericia_por_rendimento(con, set(), esquema_tmp) == 0                      # sem leitura de OB, ninguém recua
+    assert PU.pericia_por_rendimento(con, {pago, fraco, sem}, esquema_tmp) == 1                         # a OB apareceu: volta ao lugar
+    assert _pr(con, f"periciar:{sem}") == PU.prioridades_base()["periciar"]
+
+
+def test_contrato_pago_no_processo_da_fatura_conta_como_pago():
+    import sqlite3
+    f = sqlite3.connect(":memory:")
+    f.executescript("""CREATE TABLE ob_orcamentaria_siafe(numero_ob, ug_emitente, nl, processo, valor, status, status_envio, tipo, tipo_ob, finalidade, data_emissao, tipo_regularizacao, gd);
+        CREATE TABLE ne_siafe(numero, ug_emitente, processo); CREATE TABLE nl_siafe(numero, ug_emitente, ne);
+        INSERT INTO ne_siafe VALUES ('2025NE1', '294200', 'SEI-080002/000996/2024'), ('2025NE2', '294200', 'SEI-080002/000997/2024');
+        INSERT INTO nl_siafe VALUES ('2025NL1', '294200', '2025NE1'), ('2025NL2', '180100', '2025NE2');
+        INSERT INTO ob_orcamentaria_siafe(numero_ob, ug_emitente, nl, processo, valor, status, status_envio, tipo_ob, data_emissao) VALUES
+          ('2025OB1', '294200', '2025NL1', 'SEI-080002/019020/2025', 10.0, 'Contabilizado', 'Enviado', 'Orçamentária', '07/08/2025'),
+          ('2025OB2', '180100', '2025NL2', 'SEI-080002/019021/2025', 10.0, 'Contabilizado', 'Enviado', 'Orçamentária', '07/08/2025');""")
+    r = PU.pagos_em_outro_processo(f)
+    assert "080002/000996/2024" in r and "080002/000997/2024" not in r      # empenho de mesmo número em outra UG não liga

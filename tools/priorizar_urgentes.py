@@ -50,6 +50,14 @@ def pago_por_processo(fonte: sqlite3.Connection) -> dict[str, float]:
     return soma
 
 
+def pagos_em_outro_processo(fonte: sqlite3.Connection) -> set[str]:
+    """Contrato num processo e fatura em outro: pago pelo empenho deste ou pelo que a observação da OB diz (`fatos.ob_paga_por_processo`).
+    31/12/2026: dos 905 processos «sem OB» da fila da perícia, 162 foram pagos assim (R$ 1,14 bilhão)."""
+    from compliance_agent.aplicacao.estagios.fatos import ob_paga_por_processo
+    from compliance_agent.dominio import processo_id as PI
+    return {c for k, (v, _) in ob_paga_por_processo(fonte).items() if v > 0 and (c := PI.chave_processo(k))}
+
+
 def do_periodo_couto(fonte: sqlite3.Connection) -> set[str]:
     """Processos (chave canônica) com OB paga emitida em `governo_couto.INICIO` ou depois. `data_emissao` do SIAFE é
     TEXTO DD/MM/AAAA (ordenar cru ordena por dia): compara em AAAA-MM-DD; linha fora do formato não entra."""
@@ -277,7 +285,7 @@ def adiar_tac_provado(con, esquema_tac: str = "public", esquema_sinal: str = "so
 
 
 PRIORIDADE_COM_SINAL, PRIORIDADE_SEM_OB = 29, 42
-# Sem OB no SIAFE = não pago (dono, 31/12/2026). Só vale onde a nossa cópia traz o processo da OB: até 2023 o campo veio vazio
+# Sem OB no SIAFE, nem no processo nem em outro ligado a ele = não pago (dono, 31/12/2026). Só vale onde a nossa cópia traz o processo da OB: até 2023 o campo veio vazio
 # (limites_de_fonte), e 144 de 403 processos antigos «sem OB» citam nos autos OB paga que está no SIAFE.
 ANO_COM_PROCESSO_NA_OB = 2024
 
@@ -296,6 +304,9 @@ def pericia_por_rendimento(con, pagos: set[str], esquema_sinal: str = "sombra") 
                                          "prioridade BETWEEN 30 AND 41").fetchall()
                if p and p not in pagos and p[-4:].isdigit() and int(p[-4:]) >= ANO_COM_PROCESSO_NA_OB]
         n += con.execute(base + "j.id = ANY(%(ids)s)", {"pr": PRIORIDADE_SEM_OB, "ids": sem}).rowcount
+        volta = [i for i, p in con.execute("SELECT id, payload->>'processo' FROM jobs WHERE tipo = 'periciar' AND estado = 'fila' AND "
+                                           "prioridade = %s", (PRIORIDADE_SEM_OB,)).fetchall() if p in pagos]      # apareceu a OB
+        n += con.execute("UPDATE jobs SET prioridade = %s WHERE id = ANY(%s) AND estado = 'fila'", (prioridades_base()["periciar"], volta)).rowcount
     return n
 
 
@@ -311,6 +322,7 @@ def main(argv: list[str] | None = None) -> int:
         por_lente = urgentes(fonte)
         pago = pago_por_processo(fonte)
         couto = do_periodo_couto(fonte)
+        em_outro = pagos_em_outro_processo(fonte)
     finally:
         fonte.close()
     valor, pagos = {k for k, v in pago.items() if v >= VALOR_ALTO}, {k for k, v in pago.items() if v > 0}
@@ -333,7 +345,7 @@ def main(argv: list[str] | None = None) -> int:
                 r["perícias livres"] = n
             if a.aplicar and (n := adiantar_leitura_com_pericia_a_espera(con)):
                 r["leitura com perícia à espera"] = n
-            if a.aplicar and (n := pericia_por_rendimento(con, pagos)):
+            if a.aplicar and (n := pericia_por_rendimento(con, pagos | em_outro)):
                 r["perícia por rendimento"] = n
             if a.aplicar and (n := adiar_tac_provado(con)):          # por último: desfaz o adiantamento dos dois passos acima
                 r["TAC já provado, no fim"] = n
