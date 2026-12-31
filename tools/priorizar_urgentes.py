@@ -178,11 +178,19 @@ def adiantar_quase_prontos(con) -> int:
 PRIORIDADE_PROVA = 21           # logo abaixo do que serve perícia pronta (3 a 20)
 
 
-def adiantar_provas(con, pagos: set[str]) -> int:
-    """Texto marcado `prova` na expansão (texto.peca_de_prova) de processo com OB paga. O adiamento não mexe na prioridade:
-    o job que espera um nó volta neste mesmo degrau."""
-    ids = [i for i, p in con.execute("SELECT id, payload->>'processo' FROM jobs WHERE tipo = 'texto' AND estado = 'fila' "
-                                     "AND prioridade > %s AND payload ? 'prova' ORDER BY id", (PRIORIDADE_PROVA,)) if p in pagos]
+def certames_sem_julgamento(con, esquema_captura: str = "public") -> set[str]:
+    if con.execute("SELECT to_regclass(%s)", (f"{esquema_captura}.julgamento_sei",)).fetchone()[0] is None:
+        return set()
+    return {r[0] for r in con.execute(f"SELECT processo FROM {esquema_captura}.julgamento_sei WHERE resultado IS NULL")}
+
+
+def adiantar_provas(con, pagos: set[str], certames: set[str] = frozenset()) -> int:
+    """Texto marcado `prova` na expansão (texto.peca_de_prova) de processo com OB paga, e `certame` (texto.peca_de_certame) da
+    licitação cujo julgamento ainda não foi achado. O adiamento não mexe na prioridade: o job que espera um nó volta neste
+    mesmo degrau."""
+    ids = [i for i, p, prova in con.execute("SELECT id, payload->>'processo', payload ? 'prova' FROM jobs WHERE tipo = 'texto' AND "
+                                            "estado = 'fila' AND prioridade > %s AND payload ?| ARRAY['prova', 'certame'] ORDER BY id",
+                                            (PRIORIDADE_PROVA,)) if p in (pagos if prova else certames)]
     return sum(con.execute("UPDATE jobs SET prioridade = LEAST(prioridade, %s) WHERE id = ANY(%s) AND estado = 'fila'",
                            (PRIORIDADE_PROVA, ids[i:i + LOTE_GRAVA])).rowcount for i in range(0, len(ids), LOTE_GRAVA))
 
@@ -276,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
             r = aplicar(con, procs, base, desfazer=a.desfazer, valor=valor, couto=couto, nova=nova)     # em lotes: ver LOTE_GRAVA
             if a.aplicar and (n := adiantar_quase_prontos(con)):
                 r["quase prontos"] = n
-            if a.aplicar and (n := adiantar_provas(con, pagos)):
+            if a.aplicar and (n := adiantar_provas(con, pagos, certames_sem_julgamento(con))):
                 r["provas"] = n
             if a.aplicar and (n := acordar_leitura_completa(con)):
                 r["leitura completa"] = n

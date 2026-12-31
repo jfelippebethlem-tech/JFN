@@ -104,3 +104,12 @@ def test_nenhum_programa_vivo_poe_a_pasta_fixa_da_vm1_no_caminho_dos_modulos():
     culpados = [str(f.relative_to(raiz)) for p in ("compliance_agent", "tools", "rotas") for f in (raiz / p).rglob("*.py")
                 if "_arquivo" not in f.parts and fixo.search(f.read_text(encoding="utf-8", errors="replace"))]
     assert culpados == []
+
+
+def test_toda_configuracao_yaml_abre():
+    """31/12/2026: duas fichas de regra tinham «palavra: outra» sem aspas; quem as lia como YAML caía."""
+    from pathlib import Path
+
+    import yaml
+    for f in (Path(__file__).resolve().parents[1] / "config").rglob("*.yaml"):
+        yaml.safe_load(f.read_text(encoding="utf-8"))

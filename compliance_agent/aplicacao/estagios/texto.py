@@ -1065,8 +1065,21 @@ def peca_burocratica(titulo) -> bool:
     return bool(_RX_BUROCRATICA.search(t)) and not _RX_PROVA_NO_TITULO.search(t)
 
 
+# 31/12/2026: a peça que diz quem caiu no certame e por quê. `prova` olha a despesa, e só vale em processo com OB paga: 1.042
+# licitações já capturadas esperavam o edital e a ata atrás de 600 mil textos. São 8% das peças delas.
+_RX_CERTAME = re.compile(
+    r"\bata\b(?!\s+de\s+registro)|julgamento|adjudica|homologa|habilita[çc]|classifica[çc][ãa]o(?!\s+de\s+despesa)|\brecurso\b|contrarraz|"
+    r"edital|impugna|esclarecimento|mapa\s+(?:comparativo|de\s+(?:lances|pre[çc]os))|\bpropostas?\b|\blances?\b|preg[ãa]o|dilig[êe]ncia|vencedor", re.I)
+
+
+def peca_de_certame(titulo) -> bool:
+    """Edital, ata da sessão, proposta, lances, habilitação, julgamento, recurso, adjudicação ou homologação."""
+    return bool(_RX_CERTAME.search(str(titulo or "")))
+
+
 def marca_do_titulo(titulo) -> dict:
-    return {"prova": True} if peca_de_prova(titulo) else {"burocratica": True} if peca_burocratica(titulo) else {}
+    return ({"prova": True} if peca_de_prova(titulo) else {"certame": True} if peca_de_certame(titulo) else
+            {"burocratica": True} if peca_burocratica(titulo) else {})
 
 
 def jobs_da_aquisicao(con, aquisicao_id: str) -> list[dict]:

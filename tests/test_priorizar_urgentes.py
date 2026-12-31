@@ -207,3 +207,19 @@ def test_reservado_conta_no_quase_pronto_e_segura_o_fatos_estacionado(con):
     con.execute("UPDATE jobs SET estado = 'feito', concluido_em = now() WHERE chave LIKE 'texto:%'")
     con.execute("UPDATE jobs SET iniciado_em = now() - interval '1 hour' WHERE tipo = 'fatos'")
     assert PU.acordar_leitura_completa(con) == 0
+
+
+def test_peca_que_decide_o_certame_sobe_e_a_do_julgamento_ja_achado_nao(con, esquema_tmp):  # noqa: F811
+    """31/12/2026: 1.042 licitações capturadas esperavam edital e ata atrás de 600 mil textos, por ainda não terem OB paga."""
+    from compliance_agent.aplicacao.estagios.texto import marca_do_titulo
+    con.execute(f"CREATE TABLE {esquema_tmp}.julgamento_sei (processo text, resultado jsonb)")
+    con.execute(f"INSERT INTO {esquema_tmp}.julgamento_sei VALUES ('novo', NULL), ('achado', '{{}}')")
+    pecas = {"ata": "Ata de Reunião (1)", "edital": "Edital de Licitação (2)", "risco": "Mapa de Riscos (3)",
+             "ob": "Despacho de Classificação de Despesas (4)", "ata_rp": "Pesquisa Ata de Registro de Preço (5)", "contrato": "Contrato (6)"}
+    for p in ("novo", "achado"):
+        for d, t in pecas.items():
+            fila.enfileirar(con, "texto", f"texto:{p}|{d}", {"processo": p, **marca_do_titulo(t)}, prioridade=60)
+    assert PU.certames_sem_julgamento(con, esquema_tmp) == {"novo"}
+    assert PU.adiantar_provas(con, set(), {"novo"}) == 2
+    assert [_pr(con, f"texto:novo|{d}") for d in pecas] == [21, 21, 60, 60, 60, 60] and _pr(con, "texto:achado|ata") == 60
+    assert PU.adiantar_provas(con, set(), {"novo"}) == 0

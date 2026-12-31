@@ -3,7 +3,8 @@ nome: Liquidação sobre pró-forma / importação em andamento e OB sem recebim
 familia: pagamento_atesto_retencoes_mrosc
 origem:
   processo: SEI-270006/012128/2024
-  caso: CBMERJ × Angloco — "Documento de cobrança: SEI n° (Proforma Invoice 111256454) Valor total a liquidar R$ 22.000.000,00", sem termo de recebimento; data/pericia_agentes/270006_012128_2024.json
+  caso: >-
+    CBMERJ × Angloco — "Documento de cobrança: SEI n° (Proforma Invoice 111256454) Valor total a liquidar R$ 22.000.000,00", sem termo de recebimento; data/pericia_agentes/270006_012128_2024.json
 norma:
   - Lei 4.320/1964, arts. 62 e 63 §2º
   - Lei 14.133/2021, art. 145
