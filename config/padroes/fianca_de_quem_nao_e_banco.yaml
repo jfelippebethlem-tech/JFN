@@ -1,0 +1,20 @@
+id: fianca_de_quem_nao_e_banco
+nome: Garantia do contrato em carta de fiança de empresa que não é banco
+familia: carona_adesao_contratacao_direta
+origem:
+  processo: SEI-030001/038806/2025
+  caso: cesgranrio-seeduc-simula-rj-aditivo-atestado-em-7-dias
+norma:
+  - "Lei 14.133/2021, art. 96, §1º, III (fiança bancária de banco ou instituição financeira autorizada pelo Banco Central)"
+  - "Lei 8.666/1993, art. 56, §1º, III (fiança bancária)"
+sinal: >
+  A carta de fiança está nos autos e quem se declara fiador não tem nome de banco nem de sociedade de crédito. Forte: a Receita registra atividade fora dos serviços financeiros. Médio: o cadastro do fiador não está na base local; falta conferir na relação do Banco Central.
+explicacoes_inocentes:
+  - "O órgão recusou a carta e pediu outra garantia"
+  - "A emissora tem autorização do Banco Central que o cadastro da Receita não mostra"
+controle_positivo: "SEI-030001/038806/2025 (147710063), SEI-330001/000247/2025 (143250845) e SEI-030001/109508/2024 (90486417)"
+controle_negativo: "SEI-150016/166585/2024 (103023310, Citibank), SEI-270131/000238/2023 (64818421, BNP Paribas) e SEI-030001/103373/2024 (93007510, sociedade de crédito direto)"
+nao_coberto:
+  - "Relação de instituições autorizadas do Banco Central: não há cópia local"
+  - "Carta em imagem sem texto legível, ou com o CNPJ do fiador ilegível (contada em fiador_nao_lido)"
+  - "Apólice falsa ou de seguradora sem registro na SUSEP"

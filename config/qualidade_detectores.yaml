@@ -6001,6 +6001,45 @@ detectores:
     tier_motivo: n=22<30; amostra_nao_estratificada; cobertura_desconhecida
     fp_ic95: [0.0, 0.1487]
     manchete_efetiva: false
+  padrao.fianca_de_quem_nao_e_banco:
+    modulo: compliance_agent/padroes/fianca_de_quem_nao_e_banco.py
+    simbolo: varrer
+    afirma: "A garantia do contrato é carta de fiança de empresa que não se identifica como banco"
+    fonte:
+    - data/sei_arquivo (cartas de fiança nos autos)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/fianca_de_quem_nao_e_banco.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_fianca_de_quem_nao_e_banco.py::test_positivo_le_o_fiador_e_nao_o_beneficiario
+    controle_negativo: tests/test_padrao_fianca_de_quem_nao_e_banco.py::test_banco_e_sociedade_de_credito_nao_acendem
+    hipoteses_inocentes:
+    - hipotese: "O fiador é banco ou sociedade de crédito"
+      excluida_por: compliance_agent/padroes/fianca_de_quem_nao_e_banco.py
+    - hipotese: "O órgão recusou a carta e pediu outra garantia"
+      excluida_por: null
+    - hipotese: "A emissora tem autorização do Banco Central que o cadastro da Receita não mostra"
+      excluida_por: null
+    dominio: "processos com carta de fiança de texto legível"
+    fp_medida:
+      data: "2026-12-31"
+      amostra: "os 44 achados do acervo inteiro (17 fiadores), pelo texto da carta"
+      taxa: "0 de 44 com fiador lido errado; a autorização do Banco Central não foi conferida"
+      fonte_primaria: "documentos originais nos autos (SEI)"
+      onde: "compliance_agent/padroes/fianca_de_quem_nao_e_banco.py"
+      n: 44
+      falsos: 0
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    familia: carona_adesao_contratacao_direta
+    especificacao: config/padroes/fianca_de_quem_nao_e_banco.yaml
+    tier: 2
+    tier_motivo: amostra_nao_estratificada; cobertura_desconhecida
+    fp_ic95: [0.0, 0.0803]
+    manchete_efetiva: false
   padrao.signatario_do_orgao_e_socio:
     modulo: compliance_agent/padroes/signatario_do_orgao_e_socio.py
     simbolo: varrer
