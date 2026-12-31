@@ -5885,6 +5885,45 @@ detectores:
     tier_motivo: n=4<30; amostra_nao_estratificada; ponto=50.0%>15%; ic95_sup=85.0%>25%; cobertura_desconhecida
     fp_ic95: [0.15, 0.85]
     manchete_efetiva: false
+  padrao.mesma_equipe_em_dois_contratos:
+    modulo: compliance_agent/padroes/mesma_equipe_em_dois_contratos.py
+    simbolo: varrer
+    afirma: "A mesma equipe declarada, no mesmo mês, em dois contratos do mesmo órgão"
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/mesma_equipe_em_dois_contratos.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_mesma_equipe_em_dois_contratos.py::test_positivo_k8com_mesma_equipe_no_mesmo_mes
+    controle_negativo: tests/test_padrao_mesma_equipe_em_dois_contratos.py::test_negativo_mes_diferente_mesmo_contrato_outro_orgao_ou_poucos
+    hipoteses_inocentes:
+    - hipotese: "Trabalhador dividido entre os dois contratos por escala ou meia jornada"
+      excluida_por: null
+    - hipotese: "Transferência no meio do mês"
+      excluida_por: null
+    - hipotese: "Lista copiada por engano, com outra equipe em campo"
+      excluida_por: null
+    dominio: "listas nominais de trabalhadores com CPF legível, um contrato e um mês no cabeçalho"
+    fp_medida:
+      data: "2026-12-31"
+      amostra: "os 8 pares que acendem no it-campo (1.674 listas no título, 124 com contrato e mês em 43 processos), conferidos pelo cabeçalho e pelo cruzamento de CPF"
+      taxa: "0 falso de leitura em 8; todos da mesma empresa e órgão (DEGASE × K8.COM): 5 de 2025 e 3 de 2026. Não mede a regra em outra empresa"
+      fonte_primaria: "documentos originais nos autos (SEI)"
+      onde: "compliance_agent/padroes/mesma_equipe_em_dois_contratos.py"
+      n: 8
+      falsos: 0
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/mesma_equipe_em_dois_contratos.yaml
+    tier: 2
+    tier_motivo: n=8<30; amostra_nao_estratificada; ic95_sup=32.4%>25%; cobertura_desconhecida
+    fp_ic95: [0.0, 0.3244]
+    manchete_efetiva: false
   padrao.item_medido_acima_do_contratado:
     modulo: compliance_agent/padroes/item_medido_acima_do_contratado.py
     simbolo: varrer

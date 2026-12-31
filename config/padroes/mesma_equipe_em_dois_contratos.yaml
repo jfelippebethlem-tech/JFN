@@ -1,0 +1,23 @@
+id: mesma_equipe_em_dois_contratos
+nome: A mesma equipe declarada, no mesmo mês, em dois contratos do mesmo órgão
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-030002/000310/2025
+  caso: degase-k8com-mesma-equipe-em-dois-contratos
+norma:
+  - "Lei 4.320/1964, arts. 62 e 63 (liquidação pela prestação efetiva)"
+  - "Lei 14.133/2021, arts. 117 e 121 (fiscalização e encargos por contrato)"
+  - "Lei 8.666/1993, arts. 67 e 71 (contratos antigos)"
+sinal: >
+  Duas listas nominais, em processos diferentes do mesmo órgão, cada uma com um contrato e um mês no cabeçalho; contratos diferentes, mês igual e 5 CPFs ou mais em comum (e 20% da lista menor). Sempre médio. O achado traz contagens; nome e CPF não saem.
+explicacoes_inocentes:
+  - "Trabalhador dividido entre os dois contratos por escala ou meia jornada"
+  - "Transferência no meio do mês"
+  - "Lista copiada por engano, com outra equipe em campo"
+controle_positivo: "SEI-030002/000310/2025 (92474244) × SEI-030002/000316/2025 (92476739), janeiro de 2025, 26 CPFs iguais"
+controle_negativo: "SEI-030001/002583/2025 (91015967, relação da empresa com quatro contratos)"
+nao_coberto:
+  - "Lista sem CPF ou com CPF mascarado"
+  - "Lista sem o número do contrato no cabeçalho (relação da empresa inteira)"
+  - "SEFIP e FGTS Digital, que cobrem a empresa toda"
+  - "Contratos de órgãos diferentes"
