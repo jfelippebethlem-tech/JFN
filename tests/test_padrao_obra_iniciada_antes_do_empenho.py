@@ -19,6 +19,14 @@ def test_positivo_lasc_ordem_de_inicio_antes_do_empenho():
     assert (grau, ne["numero"]) == ("forte", "2025NE01660")
 
 
+def test_positivo_boletim_da_emop_com_a_data_antes_do_rotulo():
+    """SEI-330003/003243/2025 (RR Fênix, 122744810): o PDF nativo traz as datas antes do rótulo; empenho 2025NE01387, de 29/12/2025."""
+    i = inicio_declarado("ID. MATRIC. DATA ( INDEX 121734222 ) 18/12/25 16/06/26 -5,00% DATA DE INICIO DATA DE TÉRMINO % VAR. CONTRATUAL EDIÇÃO: 13")
+    assert i == date(2025, 12, 18)
+    assert julgar(i, [_ne("2025NE01387", "29/12/2025")], date(2025, 12, 29), COBERTURA)[0] == "forte"
+    assert inicio_declarado("DATA DE INICIO DATA DE TÉRMINO % VAR. CONTRATUAL 08/10/25 07/12/25") == date(2025, 10, 8), "o leiaute antigo segue lido"
+
+
 def test_negativo_empenho_no_dia_do_inicio():
     """DER, SEI-330002/027922/2024: início, contrato e empenho em 13/03/2025."""
     assert julgar(date(2025, 3, 13), [_ne("2025NE00288", "13/03/2025")], date(2025, 3, 13), COBERTURA)[0] == "empenho_previo"

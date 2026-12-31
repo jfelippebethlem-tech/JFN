@@ -4,7 +4,7 @@
 ORIGEM (leitura dos autos, 26/12/2026): DER × LASC, SEI-330002/030655/2024 — ordem de início de 11/09/2025 (doc 116585074), primeiro
 empenho de 16/09/2025, R$ 50.000,00, para medição de R$ 1.869.045,73 até 30/09. DER × ENEX, SEI-330002/027928/2025 — ordem de
 01/10/2025 (doc 116843001), primeiro empenho de 14/10/2025. EMOP × LLX, SEI-330003/003231/2025 — boletim com início em
-08/10/2025, empenho de 01/12/2025.
+08/10/2025, empenho de 01/12/2025; EMOP × RR Fênix, SEI-330003/003243/2025 (122744810), início em 18/12/2025 e empenho em 29/12/2025.
 
 DIFERE de `empenho_depois_da_medicao` (valor da medição igual à soma dos empenhos) e de `despesa_sem_previo_empenho` (confissão
 nos autos): aqui se compara a DATA DE INÍCIO escrita pelo órgão com a data do primeiro empenho do processo do contrato.
@@ -32,6 +32,7 @@ FOLGA_DIAS, MIN_NE_NO_MES = 3, 5
 _RE_TIT = re.compile(r"ordem\s+de\s+in[ií]cio|in[ií]cio\s+d[eoa]s?\s+(?:servi|obra)|boletim|cadastr|cronograma|conclus[ãa]o\s+d[ea]\s+obra", re.I)
 _D = r"(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})\b"
 _RE_INICIO = [re.compile(x, re.I) for x in (
+    _D + r"\s+\d{1,2}/\d{1,2}/\d{2,4}\s+(?:-?\d{1,3},\d{2}\s*%\s*)?DATA DE IN[IÍ]CIO\s+DATA DE T[EÉ]RMINO",      # o mesmo boletim, no PDF nativo: as datas vêm antes do rótulo
     r"DATA DE IN[IÍ]CIO\s+DATA DE T[EÉ]RMINO.{0,40}?" + _D,                       # boletim de cadastramento da EMOP
     r"Obra iniciada\W+" + _D,                                                    # relatório de conclusão da EMOP
     r"\bIN[IÍ]CIO\s*\.{2,}\s*:\s*" + _D,                                         # cronograma da EMOP
