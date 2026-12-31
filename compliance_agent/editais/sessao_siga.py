@@ -49,8 +49,9 @@ _RX_CONVOCA = re.compile(r"solicit|convoc|apresent|enviar|envio|prazo|encaminh",
 # por que caiu, na ordem em que a frase decide (a 1ª que casa vence)
 MOTIVOS = (
     ("pediu para sair", r"solicit\w+ (?:formalmente )?(?:a |sua )*(?:pr[óo]pria )?desclassifica|formalmente solicitou|desist|declin"),
-    ("não respondeu ou não enviou", r"n[ãa]o\s+(?:\w+\s+){0,4}?(?:apresent|envi|respond|manifest|encaminh|anex)|aus[êe]ncia de (?:resposta|manifesta|envio)|"
-                                    r"aus[êe]ncia de respostas?|transcorr\w+ o prazo|dentro do prazo|deix\w+ de (?:apresent|envi|encaminh)"),
+    ("não respondeu ou não enviou", r"n[ãa]o\s+(?:\w+\s+){0,4}?(?:apresent|envi|respond|manifest|encaminh|anex|renov|confirmarem)|aus[êe]ncia de (?:resposta|manifesta|envio)|"
+                                    r"aus[êe]ncia de respostas?|(?:confirm|manifest)\w+ (?:\w+ )?anu[êe]ncia|renova\w+ (?:d?[aeo]s? )?(?:suas? )?propostas?|"
+                                    r"transcorr\w+ o prazo|dentro do prazo|deix\w+ de (?:apresent|envi|encaminh)"),
     ("preço dito inexequível", r"inexequ"),
     ("preço acima do estimado", r"acima do (?:valor )?(?:estimad|m[áa]xim|refer)|superior ao (?:valor )?(?:estimad|m[áa]xim|refer)"),
     ("amostra ou catálogo reprovado", r"amostra|cat[áa]logo|prova de conceito"),
@@ -274,6 +275,25 @@ def juntar(telas: list[tuple[str, dict]]) -> dict[tuple, dict]:
             if d and int(d[1]) == lote:
                 _anota_vencedor(q, d[2].strip(" ."), None)
     return out
+
+
+MASSA = 5           # tantas quedas seguidas «por não responder» já não são o caso de uma empresa
+
+
+def silencio_em_massa(quedas: list[dict]) -> dict | None:
+    """A maior leva seguida de quedas por falta de resposta (até 10 min entre uma e outra): {n, dia, de, ate}.
+    30/12/2026: na Secretaria das Cidades, cinco concorrências eliminaram de uma vez (163 quedas) quem não renovou a proposta em
+    cerca de 20 min de chat. Fato, não juízo: vencida a proposta, quem não a renova está liberado (Lei 14.133, art. 90, § 3º); o que
+    se apura é o aviso e o prazo dado."""
+    levas: list[list] = [[]]
+    for em in sorted(x["em"] for x in quedas if x["motivo"] == MOTIVOS[1][0]):
+        if levas[-1] and (em - levas[-1][-1]).total_seconds() > 600:
+            levas.append([])
+        levas[-1].append(em)
+    leva = max(levas, key=len)
+    if len(leva) < MASSA:
+        return None
+    return {"n": len(leva), "dia": f"{leva[0]:%d/%m/%Y}", "de": f"{min(leva):%H:%M}", "ate": f"{max(leva):%H:%M}"}
 
 
 def _quedas(msgs: list[dict], lote: int | None) -> list[dict]:

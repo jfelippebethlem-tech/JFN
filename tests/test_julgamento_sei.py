@@ -120,3 +120,17 @@ def test_dispensa_diz_fornecedores_e_nao_licitantes():
     fonte, r = J.julgar([("1", "Documento PED (1)", LOTE.replace("LICITANTES DESCLASSIFICADOS / INABILITADOS", "FORNECEDORES INABILITADOS")
                           .replace("Desclassificado para o Lote 1", "avisado"))])
     assert (fonte, r["inabilitados"]) == ("siga", 1)
+
+
+def test_silencio_em_massa_conta_so_a_leva_seguida_de_quem_nao_respondeu():
+    from datetime import datetime
+
+    from compliance_agent.editais import sessao_siga as SS
+    aviso = "Procederemos à desclassificação de todos os licitantes que não se manifestarem, conforme o item 4.8 do Edital."
+    q = [{"em": datetime(2025, 8, 22, 15, 31 + i), "motivo": SS.motivo(aviso)} for i in range(5)]
+    outro = {"em": datetime(2025, 7, 30, 14, 0), "motivo": SS.motivo("atestado de capacidade técnica insuficiente")}
+    antes = {"em": datetime(2025, 8, 22, 15, 10), "motivo": SS.motivo("diligência não respondida: a empresa não respondeu")}
+    assert SS.silencio_em_massa([antes] + q + [outro]) == {"n": 5, "dia": "22/08/2025", "de": "15:31", "ate": "15:35"}
+    assert SS.silencio_em_massa(q[:4] + [outro] * 9) is None
+    assert SS.motivo("desclassificando as propostas que não foram renovadas") == SS.MOTIVOS[1][0]
+    assert SS.motivo("As empresas que não confirmarem a anuência serão desclassificadas") == SS.MOTIVOS[1][0]

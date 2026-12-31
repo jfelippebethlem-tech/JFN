@@ -24,7 +24,7 @@ from compliance_agent.detectores import coletor_ata as CA
 from compliance_agent.dominio.processo_id import analisar
 from compliance_agent.editais import sessao_siga as SS
 
-VERSAO = "julg-3"
+VERSAO = "julg-4"
 DDL = """CREATE TABLE IF NOT EXISTS julgamento_sei (processo text PRIMARY KEY, certame text NOT NULL, versao text, marca bigint,
     fonte text, resultado jsonb, lido_em timestamptz)"""
 _RX_DILIGENCIA = re.compile(r"dilig[êe]ncia|sanea", re.I)
@@ -50,9 +50,11 @@ def do_siga(pecas: list[tuple[str, str, str]]) -> dict | None:
     fora = {c for c, e in lotes.items() if all(e)} | {c for c in quedas if c not in lotes}
     det = [{"cnpj": c, "motivo": x["porque"], "diligencia": bool(_RX_DILIGENCIA.search(x["porque"]))}
            for c, x in quedas.items() if c in fora and x["porque"]]
+    massa = max((m for q in quadros.values() if (m := SS.silencio_em_massa(q["quedas"]))), key=lambda m: m["n"], default=None)
     completo = vencedor or any(q.get("mapa") for q in quadros.values())      # o mapa comparativo lista todos os participantes
     return {"licitantes": len(set(lotes) | fora) if completo and lotes else None, "inabilitados": len(fora),
-            "motivos": [d["motivo"] for d in det], "motivos_det": det, "vencedor_cnpj": (vencedor or {}).get("cnpj")}
+            "motivos": [d["motivo"] for d in det], "motivos_det": det, "vencedor_cnpj": (vencedor or {}).get("cnpj"),
+            "silencio_em_massa": massa}
 
 
 def da_ata(pecas: list[tuple[str, str, str]]) -> dict | None:
