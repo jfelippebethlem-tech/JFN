@@ -34,6 +34,19 @@ def test_positivo_medio_com_valor_e_prazo_do_proprio_documento():
     assert a["grau"] == "medio" and a["prazo"] == 467 and a["medido"] == 18272472.28
 
 
+def test_positivo_quitandinha_metade_da_obra_em_sete_dias():
+    """SEI-330001/002080/2025, 121784427: o valor vem antes do período e o total do contrato, com uma casa decimal."""
+    r = M.ler("Total do contrato: R$ 27.434.724,0 Prazo da obra: 240 dias corridos (121004829) Relatório de medições: Medição 01 Medição 01: "
+              "R$ 13.791.452,86 1ª Medição R$ 13.791.452,86 15/12/2025 a 21/12/2025 O total medido é de R$ 13.791.452,86")
+    a = M.julgar(r["medicoes"], r["valor"], r["prazo"])
+    assert (a["grau"], a["dias"], a["prazo"], round(a["fatia"], 4)) == ("forte", 7, 240, 0.5027)
+
+
+def test_negativo_valor_depois_do_periodo_nao_vira_o_da_medicao_seguinte():
+    r = M.ler("14ª MEDIÇÃO R$ 100,00 21/09/2025 à 20/10/2025 R$ 4.527.612,82")
+    assert list(r["medicoes"].values()) == [4527612.82]
+
+
 def test_positivo_a_fiscalizacao_escreve_o_previsto_e_o_executado():
     """SEI-330001/000577/2025, 98789830."""
     r = M.ler(NOTA.format("58.832.417,05", "63,10", "6.471.741,27", "6,94"))

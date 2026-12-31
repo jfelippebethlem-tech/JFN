@@ -18,7 +18,7 @@ explicacoes_inocentes:
   - "Demolição e mobilização, que se concentram no início"
   - "Medição que acerta serviço de meses anteriores (período acima de 45 dias fica fora por código)"
   - "Cronograma desatualizado: o previsto não acompanhou a reprogramação autorizada"
-controle_positivo: SEI-490001/000249/2026 (135487241, 80,76% em 15 de 360 dias); SEI-330003/002184/2025 (111226753, 80,25% contra 11,77%); SEI-330001/000464/2025 (121267082, 24,49% em 27 de 467 dias)
+controle_positivo: SEI-490001/000249/2026 (135487241, 80,76% em 15 de 360 dias); SEI-330003/002184/2025 (111226753, 80,25% contra 11,77%); SEI-330001/000464/2025 (121267082, 24,49% em 27 de 467 dias); SEI-330001/002080/2025 (127007832, 50,27% em 7 de 240 dias); SEI-330001/001611/2024 (89855637, 57,09% contra 5,06%)
 controle_negativo: SEI-330001/001005/2024 (78630277, Ponte do Pilar, 33,09% medidos contra 34,95% previstos)
 nao_coberto:
   - "Contrato cujo valor e lista de medições só estão em imagem ou em planilha sem os rótulos lidos"

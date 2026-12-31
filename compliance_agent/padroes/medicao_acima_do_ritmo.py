@@ -3,7 +3,8 @@
 
 ORIGEM (casos do vault, 11 e 12/2026): SEHIS × Augusto Velloso, SEI-490001/000249/2026: 80,76% de um contrato de 12 meses em 15 dias;
 EMOP × FB Chaves, SEI-330003/002184/2025: 80,25% medidos no mês em que o cronograma previa 11,77%; SEIOP × Consórcio Copacabana,
-SEI-330001/000464/2025: 24,49% em 27 dos 467 dias. Também DRV na Quitandinha e Omega em Caxias, cujos autos não estão na VM-1.
+SEI-330001/000464/2025: 24,49% em 27 dos 467 dias; DRV + Geologus na Quitandinha, SEI-330001/002080/2025: 50,27% em 7 dos 240 dias (127007832);
+Omega em Caxias, SEI-330001/001611/2024: 57,09% medidos contra 5,06% previstos (89855637).
 
 SINAL: fatia = valor da medição ÷ valor do contrato; ritmo = dias do período ÷ dias do prazo.
   · forte = fatia de 40% ou mais e ao menos 4 vezes o ritmo;   · medio = fatia de 20% ou mais e ao menos 4 vezes o ritmo;
@@ -34,11 +35,14 @@ MAX_DIAS = 45                  # período maior junta meses: não é uma mediç�
 _TIT = re.compile(r"nota t[eé]cnica|atesto|atestad|medi[cç][aã]o|cronograma|planilhas? or[cç]ament|(?:termo|ordem) de in[ií]cio", re.I)
 _TIT_FORA = re.compile(r"fotogr|di[aá]rio|certid|nota fiscal|guia|folha|checklist|mem[oó]ria|funcion|reajust|cancelad", re.I)
 _MIL = r"((?:\d{1,3}\.)+\d{3},\d{2})"
-_VALOR = re.compile(r"valor\s+(?:(?:total|global|atual|atualizado)\s+)*(?:do\s+contrato|contratual)\s*(?:atual(?:izado)?\s*)?[:=–-]?\s*(?:R\$)?\s*" + _MIL, re.I)
+_VALOR = re.compile(r"(?:valor\s+(?:(?:total|global|atual|atualizado)\s+)*(?:do\s+contrato|contratual)|\btotal do contrato)\s*(?:atual(?:izado)?\s*)?[:=–-]?\s*(?:R\$)?\s*"
+                    r"((?:\d{1,3}\.)+\d{3},\d{1,2})", re.I)
 _PRAZO = re.compile(r"\bprazo\s*(?:(?:total|contratual|do contrato|da obra|de execu[cç][aã]o(?: do contrato| da obra)?)\s*)*(?:[ée] de\s*)?[:–-]?\s*"
                     r"(\d{1,4})\s*(?:\([^)]{3,60}\)\s*)?(dias|meses)", re.I)
 _LISTA = re.compile(r"(\d{2}/\d{2}/\d{4})\s*(?:a|à|até|-|–)\s*(\d{2}/\d{2}/\d{4})\s*(?:,?\s*no valor de\s*)?R\$\s*((?:\d{1,3}\.)*\d{1,3},\d{2})"
                     r"(?!\s*%|\s*Total\s+(?:do\s+Saldo|Acumulado))", re.I)          # no quadro-resumo, o valor ao lado do período é o acumulado
+# «1ª Medição R$ 13.791.452,86 15/12/2025 a 21/12/2025»: valor antes do período (nota técnica da SEIOP, 121784427)
+_LISTA_INVERTIDA = re.compile(r"medi[cç][aã]o\s*:?\s*R\$\s*((?:\d{1,3}\.)*\d{1,3},\d{2})\s*(\d{2}/\d{2}/\d{4})\s*(?:a|à|até|-|–)\s*(\d{2}/\d{2}/\d{4})(?!\s*,?\s*(?:no valor de\s*)?R\$)", re.I)
 _BOLETIM = re.compile(r"(\d{2}/\d{2}/\d{4})\s*[aáà]\s*(\d{2}/\d{2}/\d{4}).{0,900}?saldo\s+acumulado\s+medido\s+" + _MIL + r"\s+" + _MIL
                       + r"\s+(-?[\d.]*\d,\d{2})\s+" + _MIL + r"\s+\d{1,3},\d{2}\s*%", re.I)
 _DECLARADO = re.compile(r"correspondente a\s*(\d{1,3},\d{1,2})\s*%\s*do contrato[^%]{0,80}?cronograma[^%]{0,260}?correspondente a\s*(\d{1,3},\d{1,2})\s*%", re.I)
@@ -53,6 +57,8 @@ def ler(texto: str) -> dict:
     meds = {}
     for a, b, v in _LISTA.findall(t):
         meds[(C.data_br(a), C.data_br(b))] = C.num(v)
+    for v, a, b in _LISTA_INVERTIDA.findall(t):
+        meds.setdefault((C.data_br(a), C.data_br(b)), C.num(v))
     if m := _BOLETIM.search(t):
         meds[(C.data_br(m[1]), C.data_br(m[2]))] = C.num(m[4])
         valores.append(round(C.num(m[5]) + C.num(m[6]), 2))
