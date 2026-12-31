@@ -47,9 +47,11 @@ _RX_DECLARADO = re.compile(r"Declarado Vencedor para o (?:Lote|Item) (\d{1,3})\s
 _RX_CONVOCA = re.compile(r"solicit|convoc|apresent|enviar|envio|prazo|encaminh", re.I)
 
 # por que caiu, na ordem em que a frase decide (a 1ª que casa vence)
+CALOU = "não respondeu ou não enviou"
 MOTIVOS = (
     ("pediu para sair", r"solicit\w+ (?:formalmente )?(?:a |sua )*(?:pr[óo]pria )?desclassifica|formalmente solicitou|desist|declin"),
-    ("não respondeu ou não enviou", r"n[ãa]o\s+(?:\w+\s+){0,4}?(?:apresent|envi|respond|manifest|encaminh|anex|renov|confirmarem)|aus[êe]ncia de (?:resposta|manifesta|envio)|"
+    ("garantia de proposta não anexada", r"n[ãa]o\s+(?:\w+\s+){0,3}?(?:anex|apresent|envi|junt)\w*\s+(?:\w+\s+){0,2}?garantias?\s+d[ea]s?\s+propostas?"),
+    (CALOU, r"n[ãa]o\s+(?:\w+\s+){0,4}?(?:apresent|envi|respond|manifest|encaminh|anex|renov|confirmarem)|aus[êe]ncia de (?:resposta|manifesta|envio)|"
                                     r"aus[êe]ncia de respostas?|(?:confirm|manifest)\w+ (?:\w+ )?anu[êe]ncia|renova\w+ (?:d?[aeo]s? )?(?:suas? )?propostas?|"
                                     r"transcorr\w+ o prazo|dentro do prazo|deix\w+ de (?:apresent|envi|encaminh)"),
     ("preço dito inexequível", r"inexequ"),
@@ -284,9 +286,9 @@ def silencio_em_massa(quedas: list[dict]) -> dict | None:
     """A maior leva seguida de quedas por falta de resposta (até 10 min entre uma e outra): {n, dia, de, ate}.
     30/12/2026: na Secretaria das Cidades, cinco concorrências eliminaram de uma vez (163 quedas) quem não renovou a proposta em
     cerca de 20 min de chat. Fato, não juízo: vencida a proposta, quem não a renova está liberado (Lei 14.133, art. 90, § 3º); o que
-    se apura é o aviso e o prazo dado."""
+    se apura é o aviso e o prazo dado. Garantia de proposta não anexada é outro motivo: falta de documento, não silêncio."""
     levas: list[list] = [[]]
-    for em in sorted(x["em"] for x in quedas if x["motivo"] == MOTIVOS[1][0]):
+    for em in sorted(x["em"] for x in quedas if x["motivo"] == CALOU):
         if levas[-1] and (em - levas[-1][-1]).total_seconds() > 600:
             levas.append([])
         levas[-1].append(em)
@@ -361,7 +363,7 @@ def sinais(q: dict) -> dict:
                                               and not _mesmo_nome(p["nome"], venc["nome"])), key=lambda p: p["lance"])
     s["sem_motivo_na_tela"] = sum(1 for c in q["quedas"] if not c["porque"])
     s["queda_em_minutos"] = [c for c in q["quedas"] if c["min_desde_pedido"] is not None and c["min_desde_pedido"] < 120]
-    s["silencio_em_minutos"] = [c for c in q["quedas"] if c["motivo"] == MOTIVOS[1][0] and c["min_de_chance"] is not None
+    s["silencio_em_minutos"] = [c for c in q["quedas"] if c["motivo"] == CALOU and c["min_de_chance"] is not None
                                 and c["min_de_chance"] <= SILENCIO_MIN]
     return s
 

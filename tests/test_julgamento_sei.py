@@ -132,5 +132,10 @@ def test_silencio_em_massa_conta_so_a_leva_seguida_de_quem_nao_respondeu():
     antes = {"em": datetime(2025, 8, 22, 15, 10), "motivo": SS.motivo("diligência não respondida: a empresa não respondeu")}
     assert SS.silencio_em_massa([antes] + q + [outro]) == {"n": 5, "dia": "22/08/2025", "de": "15:31", "ate": "15:35"}
     assert SS.silencio_em_massa(q[:4] + [outro] * 9) is None
-    assert SS.motivo("desclassificando as propostas que não foram renovadas") == SS.MOTIVOS[1][0]
-    assert SS.motivo("As empresas que não confirmarem a anuência serão desclassificadas") == SS.MOTIVOS[1][0]
+    assert SS.motivo("desclassificando as propostas que não foram renovadas") == SS.CALOU
+    assert SS.motivo("As empresas que não confirmarem a anuência serão desclassificadas") == SS.CALOU
+    # 070001/001240/2024: 18 quedas em 7 min por garantia de proposta (pré-habilitação), não por silêncio
+    g = SS.motivo("as empresas que não anexaram suas garantias de propostas terão suas propostas desclassificadas")
+    assert g == "garantia de proposta não anexada"
+    assert SS.silencio_em_massa([{**x, "motivo": g} for x in q]) is None
+    assert SS.motivo("a empresa não apresentou a proposta readequada no prazo") == SS.CALOU
