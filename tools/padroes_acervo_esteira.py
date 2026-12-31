@@ -30,6 +30,7 @@ from compliance_agent.sei.documentos_alheios import numero_do_contexto
 from tools.sei_arquivar_do_cache import _slug_arquivo
 
 _TAG = re.compile(r"\d{6}_\d{6}_\d{4}")
+FOLGA_S = 120            # texto que chegou enquanto o processo era montado: refazer na próxima
 
 
 def _serve(p: Path) -> bool:
@@ -110,6 +111,18 @@ def montar(tag: str, textos: list[Path], caches: list[Path], destino: Path) -> i
     return len(novos)
 
 
+def em_dia(tag: str, textos: list[Path], caches: list[Path], destino: Path) -> bool:
+    """Nada do processo mudou desde que foi montado. 31/12/2026: a rodada relia os 25.516 (26 GB) e gastava 50 min antes da 1ª regra.
+    Pelo `ctime`: o rsync preserva o mtime e esconderia o texto recém-chegado."""
+    def quando(p: Path) -> float:
+        try:
+            return p.stat().st_ctime
+        except OSError:
+            return 0.0
+    fontes = [t / tag for t in textos] + [c / f"integra_{tag}" / "manifest.json" for c in caches] + [Path(__file__)]
+    return max(map(quando, fontes)) < quando(destino / tag / "manifest.json") - FOLGA_S
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     for x in ("texto", "cache", "arquivo", "lista"):
@@ -120,8 +133,9 @@ def main(argv=None) -> int:
     alvos = sorted({p.name for t in a.texto if t.is_dir() for p in t.iterdir() if _TAG.fullmatch(p.name)} - da_vm1)
     # a lista vai ANTES de montar: o que está nela o rsync da réplica não apaga (replica_sync.sh), e o que sai dela, sim
     a.lista.write_text("\n".join(alvos) + "\n", encoding="utf-8")
-    n = [montar(t, a.texto, a.cache, a.arquivo) for t in alvos]
-    print(json.dumps({"ev": "acervo_esteira", "processos": sum(bool(x) for x in n), "docs": sum(x or 0 for x in n),
+    mudou = [t for t in alvos if not em_dia(t, a.texto, a.cache, a.arquivo)]
+    n = [montar(t, a.texto, a.cache, a.arquivo) for t in mudou]
+    print(json.dumps({"ev": "acervo_esteira", "iguais": len(alvos) - len(mudou), "processos": sum(bool(x) for x in n), "docs": sum(x or 0 for x in n),
                       "sem_manifesto": n.count(None), "sem_texto": n.count(0), "da_vm1": len(da_vm1)}))
     return 0
 

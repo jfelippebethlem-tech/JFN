@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 import re
+import time
 from pathlib import Path
 
 from compliance_agent.padroes import _aditivos_comum as AD
@@ -146,3 +148,24 @@ def test_origem_do_arquivo_chega_ao_manifesto_dos_padroes(tmp_path, capsys):
     assert E.main(args) == 0
     docs = json.loads((arq / TAG / "manifest.json").read_text(encoding="utf-8"))["docs"]
     assert [d.get("origem") for d in docs] == [o, o]
+
+
+def test_so_remonta_o_processo_que_mudou(tmp_path, monkeypatch, capsys):
+    """31/12/2026: a preparação relia os 25.516 processos a cada rodada."""
+    args, texto, arq = _mundo(tmp_path)
+
+    def rodar():
+        assert E.main(args) == 0
+        r = json.loads(capsys.readouterr().out)
+        return r["iguais"], r["processos"]
+    assert rodar() == (0, 1) and rodar() == (0, 1), "montado há pouco: refaz, pode ter chegado texto no meio"
+    monkeypatch.setattr(E, "FOLGA_S", -0.001)
+    monkeypatch.setattr(E, "__file__", str(tmp_path / "nada"))
+    assert rodar() == (1, 0)
+    time.sleep(0.05)
+    novo = texto / TAG / f"sei_1000005.{SHA}.e4.json"
+    novo.write_text(json.dumps({"chars": 5, "invalido": "", "paginas": [{"texto": "chegou"}]}, sort_keys=True), encoding="utf-8")
+    os.utime(texto / TAG, (1, 1))                     # o rsync põe a data de origem, antiga
+    assert rodar() == (0, 1) and "1000005" in (arq / TAG / "manifest.json").read_text()
+    (arq / TAG / "manifest.json").unlink()
+    assert rodar() == (0, 1), "sem manifesto na réplica, monta"
