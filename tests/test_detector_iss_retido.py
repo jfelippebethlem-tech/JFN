@@ -511,4 +511,59 @@ def test_nfse_nacional_e_issnet_novo_sao_lidas_pela_conta():
 def test_nfse_nacional_que_nao_fecha_ou_nao_retem_nao_e_lida():
     assert D._nacional(NACIONAL_V1.replace("Retido pelo Tomador", "Não Retido")) == []
     assert D._nacional(NACIONAL_V1.replace("R$ 140.438,28", "R$ 140.438,82")) == []       # dígito trocado pelo OCR
-    assert D._nacional(NACIONAL_V1.replace("R$ 7.952,34\nTRIB", "R$ 7.925,34\nTRIB")) == []
+    assert D._nacional(NACIONAL_V1.replace("7.952,34", "7.925,34")) == []                 # errado num lugar só, o outro confirma
+
+
+CAXIAS = """Número da
+Nota Fiscal
+15249
+CPF/CNPJ 11.111.111/0001-91
+Vl. Total dos Serviços
+Desconto Incondicionado
+Deduções Base Cálculo
+Base de Cálculo
+Total do ISSQN
+ISSQN Retido
+Desconto Condicionado
+R$ 1.228.220,51
+R$ 0,00
+R$ 0,00
+R$ 1.228.220,51
+R$ 0,00 Sim
+R$ 0,00
+PIS
+COFINS
+INSS
+IRRF
+CSLL
+Outras Retenções Vl. ISSQN Retido
+Vl. Líquido da NotaFiscal
+R$ 7.983,43 R$ 36.846,62 R$ 135.104,26 R$ 58.954,58 R$ 12.282,21
+R$ 0,00 R$ 61.411,03
+R$ 915.638,38
+"""
+
+
+def test_nota_de_caxias_e_variacoes_da_nacional():
+    n, = D.extrair_nfs(CAXIAS)
+    assert (n["formato"], n["numero"], n["bruto"], n["iss"], n["liquido_nf"], n["iss_retido_tomador"]) == ("issnet2", "15249", 1228220.51, 61411.03, 915638.38, True)
+    assert D.extrair_nfs(CAXIAS.replace("915.638,38", "915.683,38")) == []
+    ponto = NACIONAL_V1.replace("5,00%", "5.00%")
+    depois = NACIONAL_V1.replace("5,00%", "% 5,00")
+    ir_na_descricao = NACIONAL_V1.replace("TRIBUTAÇÃO MUNICIPAL\n", "TRIBUTAÇÃO MUNICIPAL\nIR R$ 7.634,24 (4,8%)\n")
+    colunas = NACIONAL_V1.replace("Retenção do ISSQN\nRetido pelo Tomador\nISSQN Apurado\nR$ 7.952,34\n", "").replace("IRRF\n", "Retido pelo Tomador\nIRRF\n", 1)
+    for t in (ponto, depois, ir_na_descricao, colunas):
+        assert [(n["iss"], n["liquido_nf"]) for n in D.extrair_nfs(t)] == [(7952.34, 140438.28)]
+
+
+def test_nota_cancelada_ou_substituida_nao_conta(tmp_path):
+    import json
+    (tmp_path / "texto").mkdir()
+    docs = []
+    for i, (titulo, texto) in enumerate((("Nota Fiscal - NF 06 - CANCELADA (1)", NACIONAL_V1), ("Nota Fiscal - NF 118 substituida (2)", NACIONAL_V1),
+                                         ("Nota Fiscal - NF 7 (3)", "CANCELADA\n" + NACIONAL_V1), ("Nota Fiscal - NF 119 substitui a cancelada (4)", ISSNET_NOVO))):
+        (tmp_path / "texto" / f"{i}.txt").write_text(texto, encoding="utf-8")
+        docs.append({"i": i, "titulo": titulo, "texto": f"texto/{i}.txt"})
+    (tmp_path / "manifest.json").write_text(json.dumps({"docs": docs}), encoding="utf-8")
+    nfs, _, _ = D.ler_nfs_do_processo(tmp_path)
+    assert [n["bruto"] for n in nfs] == [2939.90]

@@ -59,6 +59,10 @@ ALIQ_MIN, ALIQ_MAX = 2.0, 5.0   # LC 116/2003 art. 8º-A e art. 8º, II
 # Documento que é (ou carrega) NFS-e: pelo título ou pelo arquivo declarado no manifesto.
 RE_DOC_NF = re.compile(r"nota[\s_]+fiscal|\bnfs|nfse|danfse|(?:^|[\s_])nf(?:[\s_.]|$)", re.I)
 
+# nota sem efeito, pelo título no SEI ou pelo carimbo: não é ela que se paga (240002/003347/2026, «NF 06 - CANCELADA»)
+_RE_SEM_EFEITO = re.compile(r"(?<!substitui a )(?<!substitui )\b(?:cancelad[ao]|substitu[ií]da)\b", re.I)
+_RE_CARIMBO_CANCELADA = re.compile(r"^\s*CANCELADA\s*$", re.M)
+
 _MOEDA = r"(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}"      # com ou sem ponto de milhar
 
 
@@ -112,6 +116,27 @@ def _issnet(texto: str) -> list[dict]:
         out.append(_nf("issnet", mn.group(1) if mn else None, bruto, iss, aliq, retido,
                        {"PIS": pis, "COFINS": cofins, "INSS": inss, "IRRF": irrf, "CSLL": csll, "Outras": outras},
                        liq, seg))
+    return out
+
+
+# ISSnet «NotaFiscal» (Duque de Caxias, Cuiabá): 5 valores e o «Sim», depois 7 retenções e o líquido. 31/12/2026: 286 notas sem leitura.
+_RE_ISSNET2 = re.compile(r"ISSQN Retido\s*Desconto Condicionado\s*((?:R\$\s*" + _MOEDA + r"\s*){5})(Sim|N[ãa]o)\s*R\$\s*" + _MOEDA + r"\s*PIS\s*COFINS\s*INSS\s*IRRF\s*CSLL\s*"
+                         r"Outras Reten[çc][õo]es\s*Vl\. ISSQN Retido\s*Vl\. L[íi]quido da Nota\s*Fiscal\s*((?:R\$\s*" + _MOEDA + r"\s*){8})")
+
+
+def _issnet2(texto: str) -> list[dict]:
+    out, ini = [], 0
+    for m in _RE_ISSNET2.finditer(texto):
+        seg, ini = texto[ini:m.end()], m.end()
+        bruto, _incond, _ded, base, _total = (_num(x) for x in re.findall(_MOEDA, m.group(1)))
+        *fed, iss, liq = (_num(x) for x in re.findall(_MOEDA, m.group(3)))
+        aliq = round(100 * iss / base, 2) if base else 0.0
+        retido = m.group(2).lower() == "sim" and iss > 0.004
+        if abs(bruto - sum(fed) - iss - liq) > 0.05 or (retido and not _iss_confere(base, aliq, iss)):
+            continue
+        mn = re.search(r"N[úu]mero da\s*Nota\s*Fiscal\s*\n\s*(\d+)", seg)
+        out.append(_nf("issnet2", mn.group(1) if mn else None, bruto, iss, aliq, retido,
+                       dict(zip(["PIS", "COFINS", "INSS", "IRRF", "CSLL", "Outras"], fed)), liq, seg))
     return out
 
 
@@ -327,16 +352,24 @@ _RE_NAC_FEDERAIS = tuple((n, re.compile(r + r"\s*\n\s*R\$\s*(" + _MOEDA + ")", r
     ("IRRF", r"\bIRRF"), ("INSS", r"Contribui[çc][ãa]o\s+Previdenci[áa]ria\s*-\s*Retida"), ("PIS_COFINS_CSLL", r"Contribui[çc][õo]es\s+Sociais\s*-\s*Retidas")))
 
 
+def _iss_do_bloco(bloco: str) -> set[tuple[float, float, float]]:
+    """(base, alíquota, ISS) impressos no bloco em que base × alíquota = ISS."""
+    vals = {_num(x) for x in re.findall(_MOEDA, bloco)}
+    aliqs = {float(x.replace(",", ".")) for rx in (r"(?<![\d.,])(\d{1,2}(?:[.,]\d{1,4})?)\s*%", r"%\s*(\d{1,2}[.,]\d{1,4})(?![\d.,])") for x in re.findall(rx, bloco)}
+    return {(b, a, i) for b in vals for a in aliqs for i in vals if 0 < i < b and _iss_confere(b, a, i)}
+
+
 def _nacional(texto: str) -> list[dict]:
     out, ini = [], 0
     for m in _RE_NAC_TOTAIS.finditer(texto):
         seg, ini = texto[ini:m.end()], m.end()
         mun = _RE_NAC_MUNICIPAL.findall(seg)
-        if not mun or not re.search(r"Retido\s+pelo\s+Tomador", mun[-1], re.I):
+        if not re.search(r"Retido\s+pelo\s+Tomador", seg, re.I):
             continue
-        vals = {_num(x) for x in re.findall(_MOEDA, mun[-1])}
-        aliqs = {_num(x) for x in re.findall(r"(\d{1,2}(?:,\d{1,4})?)\s*%", mun[-1])}
-        iss_de = {(b, a, i) for b in vals for a in aliqs for i in vals if 0 < i < b and _iss_confere(b, a, i)}
+        blocos = [re.split(r"BC\s+ISSQN", mun[-1], flags=re.I)[-1], mun[-1]] if mun and re.search(r"Retido\s+pelo\s+Tomador", mun[-1], re.I) else []
+        # a descrição do serviço cita «4,8% de IR», que também fecha a conta: primeiro só o que vem depois de «BC ISSQN»; a
+        # página inteira é o último recurso (o OCR lê a nota em colunas)
+        iss_de = next((c for b in (*blocos, seg) if (c := _iss_do_bloco(b))), set())
         if len({i for _, _, i in iss_de}) != 1:
             continue
         base, aliq, iss = max(iss_de)
@@ -358,7 +391,7 @@ def _nacional(texto: str) -> list[dict]:
 
 def extrair_nfs(texto: str) -> list[dict]:
     """NFs de serviço lidas e conferidas num texto. Formato que não fecha a própria conta não entra."""
-    for f in (_danfse, _futurize, _issnet, _mage, _govbr, _nacional):
+    for f in (_danfse, _futurize, _issnet, _issnet2, _mage, _govbr, _nacional):
         r = f(texto)
         if r:
             return r
@@ -538,6 +571,8 @@ def ler_nfs_do_processo(pasta: Path) -> tuple[list[dict], int, list[str]]:
         try:
             t = A.ler(pasta, d)
         except OSError:
+            continue
+        if _RE_SEM_EFEITO.search(str(d.get("titulo") or "")) or _RE_CARIMBO_CANCELADA.search(t):
             continue
         lidas = extrair_nfs(t)
         if not lidas and nf_menciona_iss_retido(t):
