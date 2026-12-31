@@ -1672,7 +1672,7 @@ rotinas:
     recursos: [cpu_leve]
     nos: [vm2]
     agenda:
-    - {cron: '40 3 * * *'}
+    - {cron: '40 3,12,18 * * *'}   # 31/12: as peças de 1.050 certames passaram à frente na fila de texto; relê só o processo que ganhou peça
     origem: [novo-20261225-julgamento-sei]
     efeito: {descricao: 'processos lidos por fonte', log_contem: 'julgamento_sei: lidos'}
   indice_certame:
