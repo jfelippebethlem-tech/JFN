@@ -68,9 +68,10 @@ def colunas(parte: str) -> tuple[float, list[float]]:
 
 def itens_acima(texto: str) -> dict | None:
     """None = não é planilha comparativa legível."""
-    if len(texto or "") > MAX_CHARS or not (_COMPARA.search(texto or "") and _COBRADO.search(texto)):
+    texto = re.sub(r"\s+", " ", texto or "")      # o teto é de texto, não de espaço: a planilha de julho (141743587) tem 71 mil caracteres e 28 mil úteis
+    if len(texto) > MAX_CHARS or not (_COMPARA.search(texto) and _COBRADO.search(texto)):
         return None
-    linhas = [r for parte in _CORTE.split(re.sub(r"\s+", " ", texto))
+    linhas = [r for parte in _CORTE.split(texto)
               if len((r := colunas(parte))[1]) >= MIN_COLUNAS]
     if not linhas:
         return None

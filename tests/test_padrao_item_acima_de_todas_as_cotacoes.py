@@ -80,3 +80,15 @@ def test_positivo_somas_depois_do_ultimo_par_nao_sao_cotacao():
     t = ("COPEIRO 4 R$ 6.982,95 R$ 27.931,79 6.268,37 R$ 25.073,48 R$ 6.240,66 R$ 24.962,64 R$ 5.596,33 R$ 22.385,32 R$ "
          "R$ 16.759,07 R$ 15.044,09 R$ 14.977,58 R$ 13.431,19 R$ FIM" + RODAPE)
     assert P.itens_acima(t)["acima"] == [(4.0, 6982.95, 6268.37)]
+
+
+def test_positivo_planilha_longa_so_de_espacos():
+    # SEI-080002/024798/2026, planilha 141743587: 71 mil caracteres, 28 mil sem os espaços; a fórmula para prematuros a R$ 1.350,00
+    t = ("Litro 32,31 R$ 1.350,00 R$ 43.618,50 350,00 R$ R$ 11.308,50 160,00 R$ R$ 5.169,60 50,10 R$ R$ 1.618,73 FIM" + RODAPE).replace(" ", " " * 4000)
+    assert len(t) > P.MAX_CHARS
+    r = P.itens_acima(t)
+    assert r["acima"] == [(32.31, 1350.0, 350.0)] and P.graduar(r) == "forte"
+
+
+def test_negativo_texto_longo_de_verdade_continua_fora():
+    assert P.itens_acima("palavra " * 9000 + RODAPE) is None
