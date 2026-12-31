@@ -406,3 +406,24 @@ def test_ob_de_outra_medicao_nao_completa_a_nf():
     # sem uma das parcelas, a OB de outra medição não pode "tapar o buraco"
     r = D._casar([_nf_scalle()], _OBS_SCALLE[:2] + [_ob("2024OB03306", "2024NL9", 3636723.87)], [])
     assert r[0]["classe"] == "INDISPONIVEL" and not r[0]["obs"]
+
+
+# ─────────────────────────── GovBR: o valor vem antes do rótulo (31/12/2026) ───────────────────────────
+
+def govbr(bruto, iss, liq, base=None):
+    v = [_br(x) for x in (bruto if base is None else base, iss, 0.0, 0.0, bruto, liq)]
+    rot = ["Base Cálculo ISSQN Retido", "Valor do ISSQN Retido", "Valor Total do ISSQN", "Valor Dedução/Descontos",
+           "Valor Total da NFS-e", "Valor Líquido da NFS-e"]
+    return "202500000000552\nNúmero da NFS-e\n0,00\nValor do ISSQN Próprio\n" + "\n".join(f"{a}\n{b}" for a, b in zip(v, rot))
+
+
+def test_govbr_iss_retido_na_nota_e_ob_pelo_bruto():
+    """SEI-180005/000917/2025: NFS-e 552, OB 2025OB00343 pelo bruto."""
+    n, = D.extrair_nfs(govbr(2148000.0, 107400.0, 2014824.0))
+    assert (n["formato"], n["bruto"], n["iss"], n["aliquota"], n["iss_retido_tomador"]) == ("govbr", 2148000.0, 107400.0, 5.0, True)
+    assert n["componentes"] == {"retencoes_federais_nf": 25776.0}
+
+
+def test_govbr_negativos_sem_retencao_e_conta_que_nao_fecha():
+    assert D.extrair_nfs(govbr(2148000.0, 0.0, 2148000.0, base=0.0)) == []
+    assert D.extrair_nfs(govbr(2148000.0, 107400.0, 2148000.0)) == [], "líquido maior que bruto − ISS"

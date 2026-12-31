@@ -295,9 +295,32 @@ def _mage(texto: str) -> list[dict]:
     return out
 
 
+# GovBR (govbr.cloud/nfse.portal, vários municípios): o valor vem ANTES do rótulo. 31/12/2026: Pisossul × Teatro Municipal,
+# SEI-180005/000917/2025, NFS-e 552 com R$ 107.400,00 de ISS retido e OB pelo bruto; nenhum extrator lia.
+_RE_GOVBR = re.compile(r"\s*".join(
+    "(" + _MOEDA + r")\s*" + r"\s+".join(rot.split()) for rot in
+    ("Base C[áa]lculo ISSQN Retido", "Valor do ISSQN Retido", "Valor Total do ISSQN", "Valor Dedu[çc][ãa]o/Descontos",
+     "Valor Total da NFS-e", "Valor L[íi]quido da NFS-e")), re.I)
+
+
+def _govbr(texto: str) -> list[dict]:
+    out, ini = [], 0
+    for m in _RE_GOVBR.finditer(texto):
+        seg, ini = texto[ini:m.end()], m.end()
+        base, iss, _total, ded, bruto, liq = (_num(x) for x in m.groups())
+        aliq = round(100 * iss / base, 2) if base else 0.0
+        resto = bruto - ded - iss - liq
+        if not _iss_confere(base, aliq, iss) or base > bruto + 0.05 or resto < -0.05:
+            continue                        # sem ISS retido, ou a NF não fecha a própria conta
+        mn = re.search(r"(\d{6,15})\s*N[úu]mero\s+da\s+NFS-e", seg)
+        out.append(_nf("govbr", mn.group(1) if mn else None, bruto, iss, aliq, True,
+                       {"retencoes_federais_nf": resto} if resto > 0.05 else {}, liq, seg))
+    return out
+
+
 def extrair_nfs(texto: str) -> list[dict]:
     """NFs de serviço lidas e conferidas num texto. Formato que não fecha a própria conta não entra."""
-    for f in (_danfse, _futurize, _issnet, _mage):
+    for f in (_danfse, _futurize, _issnet, _mage, _govbr):
         r = f(texto)
         if r:
             return r
