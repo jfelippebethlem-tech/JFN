@@ -66,7 +66,9 @@ def test_caso_sem_regra_e_cobrado_e_o_coberto_nao():
     notas = [("apagado", t, fm), ("aceso", "080002/000002/2026", fm), ("declarado", t, {**fm, "regra": "r1"}),
              ("regra-inexistente", t, {**fm, "regra": "nao_existe"}), ("nao-generaliza", t, {**fm, "sem_regra": "fato único"}),
              ("fserj-tac-x", t, fm), ("municipal", t, {**fm, "esfera": "municipal"}), ("verde", t, {**fm, "grau": "🟢"}),
-             ("sem-processo", "nada", fm)]
+             ("sem-processo", "nada", fm),
+             # 31/12/2026: conserv-upa-seap-quinze-meses-sem-contrato era cobrado porque «TAC» só estava no grau
+             ("conserv-quinze-meses", t, {**fm, "grau": "🔴 grave (15 meses seguidos por TAC)"})]
     r = casos_sem_regra(notas, {"0800020000022026": {"r1"}}, {"r1"})
     assert {c["caso"] for c in r} == {"apagado", "regra-inexistente"}
 

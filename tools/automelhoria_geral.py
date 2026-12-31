@@ -1623,13 +1623,14 @@ _RX_PROCESSO = re.compile(r"\d{6}/\d{6}/\d{4}")
 
 def casos_sem_regra(notas, acesos: dict[str, set[str]], regras: set[str]) -> list[dict]:
     """`notas` = (nome, texto, frontmatter); `acesos` = dígitos do processo → regras que acendem nele. Puro. Fora: município,
-    caso sem 🔴/🟡 e pagamento por TAC, que já é grave por regra do dono. O processo é o do cabeçalho; sem ele, o 1º citado."""
+    caso sem 🔴/🟡 e pagamento por TAC, no nome ou no motivo do grau, que já é grave por regra do dono. O processo é o do cabeçalho; sem
+    ele, o 1º citado."""
     out = []
     for nome, texto, fm in notas:
         grau = str(fm.get("grau") or fm.get("severidade") or "")
         if str(fm.get("esfera") or "").lower() != "estadual" or not ("🔴" in grau or "🟡" in grau):
             continue
-        if fm.get("sem_regra") or str(fm.get("regra") or "") in regras or re.search(r"\btac\b", nome.replace("-", " "), re.I):
+        if fm.get("sem_regra") or str(fm.get("regra") or "") in regras or re.search(r"\btacs?\b", f"{nome.replace('-', ' ')} {grau}", re.I):
             continue
         procs = _RX_PROCESSO.findall(f"{fm.get('processo') or ''} {fm.get('processos') or ''}") or _RX_PROCESSO.findall(texto)[:1]
         if not procs or any(acesos.get(re.sub(r"\D", "", p)) for p in procs):
