@@ -5251,6 +5251,38 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.desconto_do_imr_nao_aplicado:
+    modulo: compliance_agent/padroes/desconto_do_imr_nao_aplicado.py
+    simbolo: varrer
+    afirma: O desconto da fatura previsto na medição de resultado (IMR) não foi aplicado, ou o fiscal não disse o percentual de que ele depende
+    fonte:
+    - data/sei_arquivo (ficha do IMR e relatório de medição juntados aos autos)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/desconto_do_imr_nao_aplicado.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_desconto_do_imr_nao_aplicado.py::test_positivo_samu_cobriu_93_92_e_marcou_zero
+    controle_negativo: tests/test_padrao_desconto_do_imr_nao_aplicado.py::test_negativo_dentro_da_meta_e_limite_da_faixa_nao_e_medicao
+    hipoteses_inocentes:
+    - hipotese: O limite da faixa impresso na tabela lido como se fosse a medição do mês
+      excluida_por: compliance_agent/padroes/desconto_do_imr_nao_aplicado.py:executado
+    - hipotese: Dois números quaisquer da planilha dão o percentual por acaso
+      excluida_por: compliance_agent/padroes/desconto_do_imr_nao_aplicado.py:executado
+    - hipotese: As horas não cobertas já saíram da fatura e o termo de ajuste não prevê o desconto a mais
+      excluida_por: null
+    - hipotese: A medição do mês está em peça não lida
+      excluida_por: null
+    dominio: 'Processo com ficha do IMR que traz tabela de desconto por horas cobertas (compliance_agent/padroes/desconto_do_imr_nao_aplicado.py:faixas)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/desconto_do_imr_nao_aplicado.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.juros_de_conta_paga_em_atraso:
     modulo: compliance_agent/padroes/juros_de_conta_paga_em_atraso.py
     simbolo: varrer

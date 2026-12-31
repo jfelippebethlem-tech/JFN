@@ -1,0 +1,21 @@
+id: desconto_do_imr_nao_aplicado
+nome: Desconto por medição de resultado (IMR) que não foi aplicado ou nem foi aferido
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-080002/033274/2026
+  caso: SAMU com 93,92% das horas cobertas; a tabela manda descontar 4% da fatura e o relatório marca 0% aplicado (R$ 105.551,93)
+norma:
+  - Lei 14.133/2021 art. 117 (fiscalização do contrato)
+  - Lei 14.133/2021 art. 140 (recebimento do objeto)
+  - Lei 14.133/2021 art. 144 (remuneração variável conforme o desempenho)
+  - IN SEGES 5/2017, anexo VIII-A (instrumento de medição de resultado; parâmetro)
+sinal: >
+  Ficha do IMR com tabela de desconto por horas cobertas. Forte: percentual executado impresso, conferido com as horas do mesmo documento, em
+  faixa com desconto, e 0% marcado como aplicado. Médio: sem a marca de 0%, ou percentual abaixo da última faixa, em que a ficha manda
+  aplicar sanção. Fraco: a ficha não diz o percentual e nenhuma medição lida diz.
+explicacoes_inocentes:
+  - "As horas não cobertas já saíram da fatura e o termo de ajuste não prevê o desconto a mais"
+  - "A medição do mês está em peça não lida (folha de ponto, planilha)"
+  - "Horas compensadas em outro mês"
+controle_positivo: SEI-080002/033274/2026 — relatório de medição, documento 145975149
+controle_negativo: ficha com cobertura de 97,00%, faixa de desconto zero
