@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
+from compliance_agent.dominio.data_assinatura import possivel
 from compliance_agent.padroes import _pagamento_comum as C
 
 ID = "aditivo_antes_do_parecer"
@@ -44,9 +45,11 @@ def assinaturas(texto: str) -> dict | None:
     achadas = []
     for quem, dia, hora in _ASS.findall(t):
         try:
-            achadas.append((datetime.strptime(f"{dia} {hora}", "%d/%m/%Y %H:%M"), C.norm(quem).split(", ", 1)[-1][:80]))
+            quando = datetime.strptime(f"{dia} {hora}", "%d/%m/%Y %H:%M")
         except ValueError:
             continue
+        if possivel(quando.date()):
+            achadas.append((quando, C.norm(quem).split(", ", 1)[-1][:80]))
     if not achadas:
         return None
     ds = [a for a, _ in achadas]

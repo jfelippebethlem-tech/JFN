@@ -23,6 +23,7 @@ from __future__ import annotations
 import re
 
 from compliance_agent.detectores.e2_prazos import dias_uteis
+from compliance_agent.dominio.data_assinatura import possivel
 from compliance_agent.padroes import _pagamento_comum as C
 from compliance_agent.prazo_edital_pncp import feriados
 
@@ -46,7 +47,7 @@ def ler(texto: str) -> dict | None:
     """{em, nls, valor} do despacho que autoriza o pagamento; `em` = primeira assinatura."""
     t = C.norm(texto)
     m = next((m for m in _AUTORIZO.finditer(t) if not _NAO.search(t[max(0, m.start() - 60):m.end()])), None)
-    dias = [d for x in _ASS.findall(t) if (d := C.data_br(x))]
+    dias = [d for x in _ASS.findall(t) if (d := C.data_br(x)) and possivel(d)]
     if not m or not dias:
         return None
     perto = t[m.start():m.start() + 500]

@@ -44,3 +44,7 @@ def test_negativo_parecer_de_apostila_de_distrato_e_do_fiscal():
     assert M.ler_parecer("Assessoria Jurídica TERCEIRO TERMO DE APOSTILAMENTO AO CONTRATO N.º 09/2023; Segundo Termo Aditivo, Indexador nº 99013607 " + a) is None
     assert M.ler_parecer("Assessoria Jurídica ANÁLISE DE TERMO DE DISTRATO AO CONTRATO; Primeiro Termo Aditivo " + a) is None
     assert M.ler_parecer("Parecer 21: a equipe de fiscalização não sugere glosa; termo aditivo " + ASS.format("Assessora", "19/04/2024", "14:41")) is None
+
+
+def test_negativo_data_de_assinatura_impossivel_nao_conta():
+    assert M.assinaturas(ASS.format("Procurador", "22/08/2222", "10:50")) is None

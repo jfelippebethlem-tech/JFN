@@ -75,3 +75,7 @@ def test_despacho_datado_antes_da_ob_baixa_um_degrau():
     d = _d(texto.format("28 abril"))
     assert d["fecho"] == date(2026, 4, 28) and M.julgar([d], ob)[0]["grau"] == "medio"
     assert M.julgar([_d(texto.format("12 de maio"))], ob)[0]["grau"] == "forte", "escrito depois da OB: não atenua"
+
+
+def test_negativo_data_de_assinatura_impossivel_nao_conta():
+    assert M.ler(FES.format("2024NL09917", "6.000.000,00") + ASS.format("27/01/2222")) is None
