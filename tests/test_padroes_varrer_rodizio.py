@@ -132,4 +132,4 @@ def test_it_campo_devolve_o_que_o_rodizio_de_reserva_apagou(tmp_path, monkeypatc
     assert PV.main(["--sobrepostos"]) == 0 and capsys.readouterr().out == "apagado.json\n"
     assert PV.main(["--cobertura"]) == 0 and json.loads(capsys.readouterr().out)["igual"] == 34953
     remoto = (Path(PV.RAIZ) / "deploy/itcampo/replica/padroes_remoto.sh").read_text(encoding="utf-8")
-    assert remoto.index("--sobrepostos") < remoto.index("--files-from")
+    assert remoto.index("--sobrepostos") < remoto.index('--files-from="$HOME/jfn-replica/.devolver"')
