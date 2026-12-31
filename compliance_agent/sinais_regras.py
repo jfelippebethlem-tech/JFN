@@ -138,10 +138,49 @@ def _assina_pela_empresa(j: dict):
                 + ("" if x["provado_na_data"] else "; a folha coletada não cobre a data da assinatura: conferir na ficha funcional"))
 
 
+def _inss_socios(j: dict):
+    from compliance_agent.padroes._pagamento_comum import fmt
+    for x in j["inss_socios"]:
+        yield x["processo"], "inss_socios", 3 if x["nivel"] == "forte" else 1, (
+            f"{x['texto']} Quadro na Receita: {x['quadro']} sócio(s). Peças: {', '.join(x['docs'][:3])}. Teto da retenção de 11%: R$ {fmt(x['teto_retencao'])}"), (
+            "a empresa pode ter recolhido o INSS por conta própria" + ("; sócio participante de conta de participação não entra no quadro" if x["scp"] else "")
+            + ("" if x["presenca"] else "; a peça é escala, que é previsão: a folha mostra a presença"))
+
+
+def _atesto_depois(j: dict):
+    from compliance_agent.padroes._pagamento_comum import fmt
+    for x in j["atesto_depois"]:
+        quem = " e ".join(f"{q['cargo'].lower()} em {_dia_br(q['em'])}" for q in x["quem"][:2])
+        yield x["processo"], "atesto_depois_da_ob", 3 if not x["outros_antes"] else 1, (
+            f"pago em {_dia_br(x['pago_em'])} ({x['ob']}, R$ {fmt(x['pago'])} a {x['empresa']}) e atestado {x['dias']} dias depois: {quem} ({x['doc_id']})"), (
+            "atesto anterior que não foi juntado ou que não se leu; segunda assinatura de um atesto já feito")
+
+
+def _atesto_sem_cargo(j: dict):
+    for x in j["atesto_sem_cargo"]:
+        for d in x["docs"]:
+            yield d["processo"], "atesto_sem_cargo", 2, (
+                f"o serviço ({d['doc_id']}, até {_mes_br(d['servico_ate'])}) foi atestado por {x['cargo'].lower()} nomeado(a) em {_dia_br(x['nomeado_em'])}, "
+                f"depois do serviço; assinou em {_dia_br(d['assinou_em'])}"), "atesto com base em relatório de quem estava no cargo; designação anterior não publicada"
+
+
+def _diretor_na_escala(j: dict):
+    for x in j["diretor_na_escala"]:
+        for p in x["processos"]:
+            yield p["processo"], "diretor_na_escala", 3 if p["mesma_unidade"] else 2, (
+                f"{x['cargo'].lower()} de {x['unidade']} aparece em {p['plantoes']} plantão(ões) na escala da contratada {x['empresa']} em {_mes_br(p['de'])} "
+                f"({p['doc_id']})"), "acumulação permitida em lei e em horário compatível; homônimo"
+
+
+def _dia_br(d: str | None) -> str:
+    return "/".join(reversed(str(d)[:10].split("-"))) if d else "data não lida"
+
+
 PERTO_MESES = 3
 # Cruzamentos com a folha do Estado que gravam JSON próprio. 31/12/2026: rodavam e iam só ao painel; seis casos do vault (diretor
 # sócio, atesto de ex-empregado, médico da SES que assina pela clínica) contavam como «sem regra» com o achado já gravado.
-_PESSOAS = {"pessoas_tac.json": {"diretor_socio": _diretor_socio, "atesta_e_recebe": _atesta_e_recebe},
+_PESSOAS = {"pessoas_tac.json": {"diretor_socio": _diretor_socio, "atesta_e_recebe": _atesta_e_recebe, "inss_socios": _inss_socios,
+                                 "atesto_depois_da_ob": _atesto_depois, "atesto_sem_cargo": _atesto_sem_cargo, "diretor_na_escala": _diretor_na_escala},
             "assina_pela_empresa.json": {"assina_pela_empresa": _assina_pela_empresa}}
 
 

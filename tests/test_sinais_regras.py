@@ -107,11 +107,12 @@ def test_cruzamentos_com_a_folha_viram_sinal_sem_o_nome_da_pessoa(tmp_path):
               "folha_ate": "2026-12", "provado_na_data": False, "assinou_no_sei": True, "mesmo_orgao": True, "sem_fim_comercial": False,
               "pago_pelo_orgao": 75135763.78, "docs": [{"em": "2026-03-26", "processo": "080001/014855/2026", "doc_id": "sei:3", "externo": True}]}
     (tmp_path / "pessoas_tac.json").write_text(json.dumps({"em": "2026-12-31T06:00:00", "diretor_socio": [socio, {**socio, "mesma_unidade": False}],
-                                                           "atesta_e_recebe": [recebe, {**recebe, "cpf_confere": False}, {**recebe, "distancia": 12}]}))
+                                                           "atesta_e_recebe": [recebe, {**recebe, "cpf_confere": False}, {**recebe, "distancia": 12}],
+                                                           "inss_socios": [], "atesto_depois": [], "atesto_sem_cargo": [], "diretor_na_escala": []}))
     itens = [assina, {**assina, "empresa": "COOPERATIVA DE TRABALHO V"}, {**assina, "sem_fim_comercial": True}, {**assina, "mesmo_orgao": False}]
     (tmp_path / "assina_pela_empresa.json").write_text(json.dumps({"itens": itens}))
     linhas, lidas = SR.de_pessoas(tmp_path)
-    assert lidas == {"diretor_socio", "atesta_e_recebe", "assina_pela_empresa"}
+    assert lidas == {"diretor_socio", "atesta_e_recebe", "assina_pela_empresa", "inss_socios", "atesto_depois_da_ob", "atesto_sem_cargo", "diretor_na_escala"}
     assert [(x[0], x[1], x[2]) for x in linhas] == [
         ("0800020086552024", "diretor_socio", 3), ("0800020086552024", "diretor_socio", 2), ("0800020085752026", "atesta_e_recebe", 3),
         ("0800020085752026", "atesta_e_recebe", 1), ("0800020085752026", "atesta_e_recebe", 2), ("0800010148552026", "assina_pela_empresa", 3),
@@ -119,6 +120,25 @@ def test_cruzamentos_com_a_folha_viram_sinal_sem_o_nome_da_pessoa(tmp_path):
     assert "INVENTAD" not in json.dumps(linhas) and "R$ 75.135.763,78" in linhas[5][3] and "ficha funcional" in linhas[5][4]
     (tmp_path / "pessoas_tac.json").write_text("{")
     assert SR.de_pessoas(tmp_path)[1] == {"assina_pela_empresa"}          # o ilegível não apaga o que estava publicado
+
+
+def test_achados_do_tac_que_so_iam_ao_painel_viram_sinal(tmp_path):
+    p = "080002/000001/2026"
+    inss = {"processo": p, "empresa": "CLINICA X LTDA", "nivel": "forte", "quadro": 4, "scp": False, "presenca": False, "docs": ["sei:1"], "teto_retencao": 727672.0,
+            "texto": "Indício: o INSS não foi retido porque o serviço seria prestado pelos próprios sócios, mas, de 407 pessoas na escala, 1 é sócia."}
+    depois = {"processo": p, "empresa": "CLINICA X LTDA", "doc_id": "sei:2", "pago_em": "2026-04-22", "ob": "2026OB14839", "pago": 28872.26, "dias": 180,
+              "quem": [{"nome": "FULANA INVENTADA", "cargo": "DIRETORIA GERAL", "em": "2026-10-19"}], "outros_antes": 0}
+    cargo = {"nome": "FULANA INVENTADA", "cargo": "DIRETORIA TECNICA", "nomeado_em": "2026-06-16",
+             "docs": [{"processo": p, "doc_id": "sei:3", "servico_ate": "2026-01", "assinou_em": "2026-07-22"}]}
+    escala = {"nome": "FULANA INVENTADA", "empresa": "CLINICA X LTDA", "cargo": "DIRETOR", "unidade": "UPA Y",
+              "processos": [{"processo": p, "de": "2026-05", "doc_id": "sei:4", "plantoes": 12, "mesma_unidade": True}]}
+    (tmp_path / "pessoas_tac.json").write_text(json.dumps({"em": "2026-12-31T06:00:00", "diretor_socio": [], "atesta_e_recebe": [], "atesto_sem_cargo": [cargo],
+        "inss_socios": [inss, {**inss, "nivel": "a_conferir"}], "atesto_depois": [depois, {**depois, "outros_antes": 2}], "diretor_na_escala": [escala]}))
+    linhas, _ = SR.de_pessoas(tmp_path)
+    assert [(x[1], x[2]) for x in linhas] == [("inss_socios", 3), ("inss_socios", 1), ("atesto_depois_da_ob", 3), ("atesto_depois_da_ob", 1),
+                                              ("atesto_sem_cargo", 2), ("diretor_na_escala", 3)]
+    assert "INVENTADA" not in json.dumps(linhas) and "R$ 727.672,00" in linhas[0][3] and "recolhido o INSS" in linhas[0][4]
+    assert "pago em 22/04/2026 (2026OB14839, R$ 28.872,26" in linhas[2][3]
 
 
 def test_fato_repetido_diz_onde_ja_foi_apontado(tmp_path):
