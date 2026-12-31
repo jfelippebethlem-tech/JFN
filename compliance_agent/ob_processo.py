@@ -321,12 +321,51 @@ def pagos_por_empenho(con: sqlite3.Connection, processo: str) -> dict | None:
             empenhos.add(ne)
     if not achadas:
         return None
+    return {"empenhos": sorted(empenhos), **_por_processo_pagador(con, achadas)}
+
+
+def _por_processo_pagador(con: sqlite3.Connection, achadas: dict) -> dict:
     res, outros = _consolidar(achadas, _gds(con), {}), {}
     for x in res["obs"]:
         d = outros.setdefault(x["processo_siafe"] or "sem número de processo", {"n": 0, "total": 0.0})
         d["n"], d["total"] = d["n"] + 1, round(d["total"] + x["valor_efetivo"], 2)
-    return {"n": res["n"], "total": res["total"], "empenhos": sorted(empenhos), "obs": res["obs"],
+    return {"n": res["n"], "total": res["total"], "obs": res["obs"],
             "processos": dict(sorted(outros.items(), key=lambda x: -x[1]["total"]))}
+
+
+_SEI_NO_TEXTO = re.compile(r"(?<!\d)(\d{6})\s*/\s*(\d{6})\s*/\s*(20\d{2})(?!\d)")
+# OB do SIAFE com a observação do Portal: mesmo número, mesma UG e mesmo valor (o número da OB se repete entre UGs).
+# CROSS JOIN prende a ordem: com o filtro de OB paga, o SQLite começava pelo SIAFE e passava de 98 s por processo (31/12/2026).
+_JUNTA_OBSERVACAO = ("ordens_bancarias b CROSS JOIN ob_orcamentaria_siafe o ON o.numero_ob = b.numero_ob AND o.ug_emitente = b.ug_codigo "
+                     "AND abs(o.valor - b.valor) < 0.01")
+
+
+def processo_da_observacao(observacao: str | None, do_siafe: str | None) -> str | None:
+    """Chave do ÚNICO processo, fora o da própria OB, que a observação cita. Dois ou mais: não se sabe de qual é a despesa, None."""
+    citados = {chave_processo("SEI-" + "/".join(m)) for m in _SEI_NO_TEXTO.findall(observacao or "")} - {chave_processo(do_siafe), None}
+    return citados.pop() if len(citados) == 1 else None
+
+
+def pagos_por_observacao(con: sqlite3.Connection, processo: str) -> dict | None:
+    """OB paga com o número de outro processo (o da fatura) e que diz, na observação, ser despesa deste (o do contrato): «PE nº
+    001/2024, processo SEI-030029/015493/2023. Ref. junho/25», na 2025OB14154 do SEI-030001/069189/2025. Quem escreve é o órgão pagador.
+    Medido em 31/12/2026 na VM-1: dos 1.096 processos sem OB própria citados assim, 715 não tinham ligação por empenho (R$ 449,8 mi)."""
+    from compliance_agent.cruzamentos_intel import _ob_paga
+    k = chave_processo(processo)
+    if not k:
+        return None
+    cols = ", ".join("o." + c.strip() if not c.strip().startswith("'") else c for c in _select(con).split(", "))
+    try:
+        rows = con.execute(f"SELECT DISTINCT {cols}, b.observacao FROM {_JUNTA_OBSERVACAO} WHERE {_ob_paga(con, 'o')} "
+                           "AND b.observacao LIKE ?", (f"%{_canonico(k).removeprefix('SEI-')}%",)).fetchall()
+    except sqlite3.OperationalError:
+        return None
+    achadas = {}
+    for *r, texto in rows:
+        o = _linha(r)
+        if chave_processo(o["processo"]) != k and processo_da_observacao(texto, o["processo"]) == k:
+            achadas[(o["numero_ob"], o["ug_emitente"])] = {**o, "via": "observacao_da_ob"}
+    return _por_processo_pagador(con, achadas) if achadas else None
 
 
 def pagos_por_citacao(con: sqlite3.Connection, processo: str, citado_por: list[str]) -> dict | None:

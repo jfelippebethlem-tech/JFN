@@ -157,3 +157,30 @@ def test_ordem_da_fila_vale_o_que_o_empenho_pagou_em_outro_processo():
     assert {k: v[0] for k, v in m.items()} == {"080002/546/2026": 100.0, "080002/996/2024": 100.0}
     proprio = _base_com_empenho(processo_ob="SEI-080002/000996/2024")
     assert ob_paga_por_processo(proprio)["080002/996/2024"][0] == 100.0                                # nunca dobra
+
+
+def test_ficha_acha_o_pago_que_a_observacao_da_ob_liga_ao_contrato(monkeypatch, tmp_path):
+    """31/12/2026: a 2025OB14154 saiu no SEI-030001/069189/2025 (fatura) e diz «processo SEI-030029/015493/2023» (contrato)."""
+    from compliance_agent.aplicacao.estagios.fatos import ob_paga_por_processo
+    monkeypatch.setattr(FC, "FAMILIA_DB", tmp_path / "nao.db")
+    contrato = "SEI-080002/000996/2024"
+
+    def base(texto, valor=100, ug="296100", ug_nl="180100"):
+        con = _base_com_empenho(ug_nl=ug_nl)
+        con.execute("CREATE TABLE ordens_bancarias(numero_ob, ug_codigo, valor, observacao)")
+        con.execute("INSERT INTO ordens_bancarias VALUES ('2026OB00001', ?, ?, ?)", (ug, valor, texto))
+        return con
+    con = base("PD CONFORME PROCESSO PE nº 001/2024, processo SEI-080002/000996/2024. Ref. junho/25")
+    ob = PF.obs(con, contrato)
+    assert ob["estado"] == "INDISPONIVEL" and ob["pago_em_outros"]["via"] == "observacao" and ob["pago_em_outros"]["total"] == 100.0
+    assert "a observação da própria OB diz" in "\n".join(PF.bloco({"obs": ob}))
+    assert ob_paga_por_processo(con)["080002/996/2024"][0] == 100.0
+    sem_numero = base("PROCESSO SEI-080002/000996/2024")
+    sem_numero.execute("UPDATE ob_orcamentaria_siafe SET processo = ''")                    # OB de 2021 a 2023: o SIAFE não traz o número
+    assert ob_paga_por_processo(sem_numero)["080002/996/2024"][0] == 100.0
+    # negativos: dois processos citados, valor diferente, outra UG, só o próprio número da fatura
+    for ruim in (base("SEI-080002/000996/2024 e SEI-080002/000111/2024"), base("SEI-080002/000996/2024", valor=99),
+                 base("SEI-080002/000996/2024", ug="180100"), base("SEI-080002/000546/2026")):
+        assert "pago_em_outros" not in PF.obs(ruim, contrato)
+    ja = PF.obs(base("SEI-080002/000996/2024", ug_nl="296100"), contrato)["pago_em_outros"]      # o empenho já alcança: não soma de novo
+    assert ja["via"] == "empenho" and "mais_pela_observacao" not in ja

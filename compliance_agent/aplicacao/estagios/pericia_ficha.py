@@ -73,15 +73,23 @@ def obs(fonte: sqlite3.Connection, processo: str) -> dict:
 
 
 def pago_em_outros(fonte: sqlite3.Connection, processo: str) -> dict | None:
-    """Processo sem OB própria: o que saiu com o número de outro. Primeiro o vínculo contábil (empenho deste processo); sem ele, o
-    provável (empresa contratada paga em processo que cita este)."""
-    from compliance_agent.ob_processo import pagos_por_citacao, pagos_por_empenho
+    """Processo sem OB própria: o que saiu com o número de outro. Primeiro o vínculo contábil (empenho deste processo); depois o que o
+    órgão escreveu na observação da OB; sem os dois, o provável (empresa contratada paga em processo que cita este)."""
+    from compliance_agent.ob_processo import pagos_por_citacao, pagos_por_empenho, pagos_por_observacao
     p, via = pagos_por_empenho(fonte, processo), "empenho"
+    dito = pagos_por_observacao(fonte, processo)
+    if p is None and dito:
+        p, via = dito, "observacao"
     if p is None:
         fam = familia(fonte, processo)
         p, via = pagos_por_citacao(fonte, processo, [x["processo"] for x in fam.get("citado_por") or []]), "citacao"
-    return p and {"via": via, "total": p["total"], "n": p["n"], "n_processos": len(p["processos"]),
-                  "empenhos": p.get("empenhos", [])[:10], "processos": dict(list(p["processos"].items())[:10])}
+    r = p and {"via": via, "total": p["total"], "n": p["n"], "n_processos": len(p["processos"]),
+               "empenhos": p.get("empenhos", [])[:10], "processos": dict(list(p["processos"].items())[:10])}
+    if r and via == "empenho" and dito:                  # OB que a observação liga a este processo e o empenho não alcançou
+        ja = {(o["numero_ob"], o["ug"]) for o in p["obs"]}
+        if mais := [o for o in dito["obs"] if (o["numero_ob"], o["ug"]) not in ja]:
+            r["mais_pela_observacao"] = {"n": len(mais), "total": round(sum(o["valor_efetivo"] for o in mais), 2)}
+    return r
 
 
 def anotar_retencao(fonte: sqlite3.Connection, itens: list[dict]) -> None:
@@ -236,9 +244,13 @@ def bloco(f: dict | None) -> list[str]:
         if fora := ob.get("pago_em_outros"):
             ln.append((f"PAGO COM O NÚMERO DE OUTROS PROCESSOS (vínculo contábil: empenho deste processo → liquidação → OB; empenhos "
                        f"{', '.join(fora['empenhos'])})" if fora["via"] == "empenho" else
+                       "PAGO COM O NÚMERO DE OUTROS PROCESSOS (a observação da própria OB diz que a despesa é deste processo)"
+                       if fora["via"] == "observacao" else
                        "PAGO À EMPRESA CONTRATADA EM PROCESSOS QUE CITAM ESTE (vínculo PROVÁVEL, a confirmar nos autos)")
                       + f": {fora['n']} OB, total {_moeda(fora['total'])}, em {fora['n_processos']} processo(s); os maiores:")
             ln += [f"- {p} | {x['n']} OB | {_moeda(x['total'])}" for p, x in fora["processos"].items()]
+            if m := fora.get("mais_pela_observacao"):
+                ln.append(f"- além dessas, {m['n']} OB, {_moeda(m['total'])}, ligadas a este processo só pela observação da OB")
     for i in f.get("incorporadas") or []:
         ln.append(f"INCORPORAÇÃO: o SIGA registra {i['nome']} (CNPJ {i['cnpj']}) como incorporada pelo credor {i['credor']}"
                   + (f"; a Receita a dá como baixada por incorporação em {i['baixa']}. Desde essa data a incorporadora a sucede nos direitos "

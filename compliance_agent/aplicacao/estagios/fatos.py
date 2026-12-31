@@ -1353,9 +1353,11 @@ def abrir_fonte(caminho: str | Path | None = None) -> sqlite3.Connection:
 
 def ob_paga_por_processo(fonte: sqlite3.Connection) -> dict[str, tuple[float, bool]]:
     """chave do processo → (R$ de OB PAGA no SIAFE, tem OB paga emitida no período Couto). Régua canônica do pago.
-    Processo sem OB própria vale o que o EMPENHO dele pagou em outros processos (`ob_processo.pagos_por_empenho`)."""
+    Processo sem OB própria vale o que o EMPENHO dele pagou em outros processos (`ob_processo.pagos_por_empenho`) ou, sem empenho
+    ligado, o que a observação da OB diz ser despesa dele (`ob_processo.pagos_por_observacao`)."""
     from compliance_agent.dominio.pagamento import ob_paga_sql
     from compliance_agent.governo_couto import INICIO
+    from compliance_agent.ob_processo import _JUNTA_OBSERVACAO, processo_da_observacao
     from compliance_agent.ob_processo import chave_processo as cp
     iso = "substr(data_emissao,7,4)||'-'||substr(data_emissao,4,2)||'-'||substr(data_emissao,1,2)"
     out: dict[str, tuple[float, bool]] = {}
@@ -1379,7 +1381,18 @@ def ob_paga_por_processo(fonte: sqlite3.Connection) -> dict[str, tuple[float, bo
         if k and k not in out:
             v0, c0 = indiretos.get(k, (0.0, False))
             indiretos[k] = (v0 + float(v or 0.0), c0 or bool(ult and ult >= INICIO))
-    return {**indiretos, **out}
+    ditos: dict[str, tuple[float, bool]] = {}
+    try:
+        linhas = fonte.execute(f"SELECT DISTINCT o.numero_ob, o.ug_emitente, o.processo, o.valor, {iso.replace('data_emissao', 'o.data_emissao')}, "
+                               f"b.observacao FROM {_JUNTA_OBSERVACAO} WHERE b.observacao LIKE '%/______/20__%' AND (coalesce(o.processo, '') = '' OR instr(b.observacao, substr(o.processo, 5)) = 0) AND {ob_paga_sql(fonte, 'o')}")
+        for _ob, _ug, proc, v, ult, texto in linhas:
+            k = processo_da_observacao(texto, proc)
+            if k and k not in out and k not in indiretos:
+                v0, c0 = ditos.get(k, (0.0, False))
+                ditos[k] = (v0 + float(v or 0.0), c0 or bool(ult and ult >= INICIO))
+    except sqlite3.OperationalError:                      # base de teste sem o espelho do Portal
+        ditos = {}
+    return {**ditos, **indiretos, **out}
 
 
 def pastas_por_chave() -> dict[str, str]:
