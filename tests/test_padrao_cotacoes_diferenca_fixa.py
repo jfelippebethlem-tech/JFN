@@ -225,3 +225,15 @@ def test_reta_nao_acende_entre_propostas_independentes():
 def test_reta_pede_precos_afastados():
     perto = [[100.11 + i, round((100.11 + i) * 1.01 + 3.5, 2)] for i in range(10)]
     assert P.reta(perto) is None
+
+
+def test_o_mesmo_mapa_em_varios_processos_e_um_indicio_so():
+    def a(proc, conta, pago, cnpjs=("11111111000191", "22222222000191")):
+        return {"processo": proc, "prova": f"mapa de preços doc 9 ({proc[-4:]}): {conta}", "valor_pago_ob": pago, "cnpjs_no_mapa": list(cnpjs)}
+    conta = "as colunas de preço 1 e 2 diferem por valor fixo em reais em 33 de 40 itens (R$ +12,12 em 30)"
+    x = [a("SEI-080002/000002/2024", conta, 1000.5), a("SEI-080002/000001/2024", conta, None),
+         a("SEI-080002/000003/2024", conta, 7.0, ("33333333000191",)), a("SEI-080002/000004/2024", conta + " x", 9.0)]
+    P.marcar_series(x)
+    assert len({z["fato"] for z in x}) == 3
+    assert x[0]["mapa_em_processos"] == 2 and "2 processos, com R$ 1.000,50 em OBs localizadas (o primeiro é SEI-080002/000001/2024)" in x[1]["prova"]
+    assert "mapa_em_processos" not in x[2] and "mesmo mapa" not in x[2]["prova"] + x[3]["prova"], "outros CNPJ ou outra conta = outro mapa"

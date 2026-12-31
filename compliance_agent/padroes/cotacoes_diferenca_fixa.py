@@ -28,6 +28,9 @@ RETA (31/12/2026, vault casos/fserj-tac-uma-pesquisa-para-16-pagamentos.md): em 
 × 0,99964 + R$ 40,33 nos 49 cargos, com erro de 1 centavo. Nem soma fixa (a diferença vai de 34,22 a 38,34) nem proporção veem isso: é a
 mesma planilha com uma parcela em reais e um percentual trocados. Mesmos graus, com preços que variem ao menos 1,5 vez entre si.
 
+SÉRIE (31/12/2026): os 219 achados eram 107 mapas; um deles está em 29 processos. O achado diz em quantos processos o mapa está, e
+`fato` conta cada mapa uma vez.
+
 INOCENTES NÃO EXCLUÍDAS: planilha-modelo comum ou preço unitário já preenchido pelo órgão no anexo (080007/001203/2023), em que só
 uma parcela fixa muda por grupo; desconto linear sobre a tabela do termo de referência (laboratórios, 080002/010092/2024); a mesma
 empresa em duas datas. Mostra origem comum das planilhas, não quem copiou nem que a contratada soubesse.
@@ -223,6 +226,24 @@ def _do_processo(pasta, man, sel) -> tuple[list[dict], dict]:
     return ([{"processo": C.processo(pasta.name), **melhor}] if melhor else []), {"mapas_comparaveis": mapas}
 
 
+def marcar_series(achados: list[dict]) -> None:
+    """O mesmo mapa (mesma conta entre as colunas e mesmos CNPJ) em vários processos é um indício só: diz onde está e quanto pagou."""
+    series: dict[str, list[dict]] = {}
+    for a in achados:
+        conta = a["prova"].split(": ", 1)[1]
+        a["fato"] = conta + "|" + ",".join(sorted({c[:8] for c in a["cnpjs_no_mapa"]}))
+        series.setdefault(a["fato"], []).append(a)
+    for v in series.values():
+        procs = sorted({a["processo"] for a in v})
+        if len(procs) < 2:
+            continue
+        soma = f"{sum(a['valor_pago_ob'] or 0 for a in v):,.2f}".translate(str.maketrans(",.", ".,"))
+        for a in v:
+            a["mapa_em_processos"] = len(procs)
+            a["prova"] += (f"; o mesmo mapa está em {len(procs)} processos, com R$ {soma} em OBs localizadas (o primeiro é {procs[0]}): "
+                           "uma só pesquisa usada em vários pagamentos, a analisar uma vez")
+
+
 def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
     brutos, cob, _ = C.varrer_acervo(_TIT, _do_processo, so, limite)
     con = C.con_ro()
@@ -257,4 +278,5 @@ def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
                        "uma parcela fixa por grupo; a mesma empresa em duas datas. Requerer as propostas originais com memória de "
                        "cálculo, o arquivo eletrônico e a comparação sem essas colunas"),
             "fonte": "mapa de preços nos autos (SEI) × OB do SIAFE"})
+    marcar_series(achados)
     return C.resultado(ID, len(brutos), cob, achados, "data/sei_arquivo × SIAFE")
