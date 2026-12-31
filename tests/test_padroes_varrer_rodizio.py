@@ -73,6 +73,8 @@ def test_outra_rodada_em_curso_no_itcampo_e_adiado_e_nao_sucesso(tmp_path):
     assert r.returncode == 75 and "padroes_ocupado" in r.stdout
     chamada = (Path(PV.RAIZ) / "tools/padroes_no_itcampo.sh").read_text(encoding="utf-8")
     assert chamada.index('[ "$RC" -eq 75 ]') < chamada.index("rodízio local\"")
+    # 31/12/2026: o PowerShell do it-campo troca todo código de falha por 1; sem devolver o do Linux, o 75 nunca chega
+    assert "FIM='; exit $LASTEXITCODE'" in chamada and chamada.count('$FIM" <') == chamada.count("< deploy/itcampo/replica/") == 2
 
 
 def test_repetido_e_marcado_sem_sair_da_lista():

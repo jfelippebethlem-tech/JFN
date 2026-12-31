@@ -6,11 +6,12 @@
 set -u
 J=/home/ubuntu/JFN
 cd "$J" || exit 1
-S=(ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=60 it-campo 'wsl -d Ubuntu -- bash -s')
+S=(ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=60 it-campo)
+W='wsl -d Ubuntu -- bash -s'; FIM='; exit $LASTEXITCODE'   # 31/12/2026: sem isso o PowerShell de lá devolve 1 no lugar do 75
 echo "[$(date '+%F %T')] réplica → it-campo"
 # 24/12/2026: a varredura já levava 2.567 s de 2.700 e ganhou os processos da esteira (+20%): 4.800. A soma cabe nos 8.100 do job
-timeout -k 60 2400 "${S[@]}" < deploy/itcampo/replica/replica_sync.sh \
-  && timeout -k 60 4800 "${S[@]}" -- "${JFN_PADROES_PARALELO:-4}" < deploy/itcampo/replica/padroes_remoto.sh
+timeout -k 60 2400 "${S[@]}" "$W$FIM" < deploy/itcampo/replica/replica_sync.sh \
+  && timeout -k 60 4800 "${S[@]}" "$W -- ${JFN_PADROES_PARALELO:-4}$FIM" < deploy/itcampo/replica/padroes_remoto.sh
 RC=$?
 if [ "$RC" -eq 0 ]; then
   echo "[$(date '+%F %T')] it-campo ok"
